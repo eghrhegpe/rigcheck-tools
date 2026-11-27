@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+# 运行产物/大二进制一律不进代码库（AGENTS：报告数据落 reports/，不进 git）
+reports/*.blend
+reports/*.glb
+*.blend1
+# 大目录：旧资产快照 / 外来输入 / 参考图（合计 >800MB）
+legacy/
+incoming_*/
+reference/
+# 外来依赖+参考网页（three.js vendor / meshy/tripo 参考快照，按依赖不进本库）
+defect_viewer/vendor/
+defect_viewer/refs/
+# 渲染输出
+reports/anim_video/

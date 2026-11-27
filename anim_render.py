@@ -1,0 +1,189 @@
+"""anim_render.py — 把 .blend/.glb 的某条动作渲成 MP4/PNG 序列（验证「GLB→视频成品」链路）
+
+    blender -b asset.blend -P _rigcheck/anim_render.py -- \
+        --action idle --start 1 --end 96 --fps 24 \
+        --outdir _rigcheck/reports/anim_video --tag congyu_idle
+
+用途：动画探针给的是跨帧 mm 数字，视频给的是「能不能当成品看」。本脚本只把动作
+逐帧渲出来拼成视频，不判质量（质量判据见 *_anim.json 的 max_mm/over）。
+输出：MP4（H.264，Blender 自带 FFMPEG，不依赖系统 ffmpeg）+ 同名 PNG 序列。
+EEVEE 带材质、正交相机按联合包围盒取景、白底——与 shot_turnaround.py 同口径。
+"""
+import os
+import sys
+from math import radians
+
+import bpy
+import numpy as np
+from mathutils import Vector
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from riglib import pick_armature, mesh_children, bind_action, clear_pose  # noqa: E402
+
+
+def opts():
+    a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    kv, i = {}, 0
+    while i < len(a):
+        if a[i].startswith("--"):
+            if i + 1 < len(a) and not a[i + 1].startswith("--"):
+                kv[a[i].lstrip("-")] = a[i + 1]
+                i += 2
+            else:
+                kv[a[i].lstrip("-")] = "1"
+                i += 1
+        else:
+            i += 1
+    return kv
+
+
+def setup_camera(scene, meshes, o):
+    """正交相机按联合包围盒取景（含动作位移后的包围盒留余量）。o 用于读 --face。"""
+    cam = bpy.data.objects.get("anim_cam") or bpy.data.objects.new("anim_cam", bpy.data.cameras.new("anim_cam"))
+    if cam.name not in scene.collection.objects:
+        scene.collection.objects.link(cam)
+    cam.data.type = "ORTHO"
+    scene.camera = cam
+
+    pts = []
+    for m in meshes:
+        for corner in m.bound_box:
+            pts.append(m.matrix_world @ Vector(corner))
+    lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
+    hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+    center = (lo + hi) / 2
+    size = (hi - lo)
+    span = max(size.x, size.y, size.z)
+
+    # 用 to_track_quat 让相机自动朝向 center（手算 rotation_euler 极易翻）。
+    # 各资产朝向不同（芳乃脸朝 ±Y，小春脸朝 ±X）→ --axis 选轴，--face 选正/背。
+    # front 视角 = 相机在"正脸那一侧"看过去。
+    dist = span * 3.0
+    axis = o.get("axis", "Y").upper()          # Y 或 X
+    back = o.get("face", "front") == "back"
+    if axis == "Y":
+        sign = -1 if back else 1               # front: +Y 侧看 -Y
+        cam_loc = center + Vector((0, sign * dist, 0))
+    else:                                       # X
+        sign = -1 if back else 1
+        cam_loc = center + Vector((sign * dist, 0, 0))
+    cam.location = cam_loc
+    cam.rotation_euler = (center - cam_loc).to_track_quat("-Z", "Y").to_euler()
+    cam.data.ortho_scale = max(size.x, size.z) * 1.2
+
+    # 三点布光 + 亮白世界背景（此前无布光 → 发灰像塑料人偶）
+    world = scene.world or bpy.data.worlds.new("anim_bg")
+    scene.world = world
+    world.use_nodes = True
+    bg = world.node_tree.nodes.get("Background")
+    if bg:
+        bg.inputs[0].default_value = (0.85, 0.85, 0.85, 1)
+        bg.inputs[1].default_value = 1.0
+
+    # 主光（key）从正面上方打（正脸在 +Y 侧 → key 从 +Y 上方照向 -Y）
+    key_data = bpy.data.lights.new("anim_key", "SUN")
+    key_data.energy = 4.0
+    key_data.angle = radians(30)
+    key = bpy.data.objects.new("anim_key", key_data)
+    scene.collection.objects.link(key)
+    key.rotation_euler = (radians(60), 0, radians(-15))
+
+    # 补光（fill）从 -Y 侧补阴影面
+    fill_data = bpy.data.lights.new("anim_fill", "AREA")
+    fill_data.energy = 150
+    fill_data.size = 2.0
+    fill = bpy.data.objects.new("anim_fill", fill_data)
+    scene.collection.objects.link(fill)
+    fill.location = center + Vector((-1.2, -1.0, 0.3))  # -Y 侧，与 key 对着补阴影
+    direction = center - fill.location
+    fill.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
+
+    return cam
+
+
+def main():
+    o = opts()
+    outdir = o["outdir"]
+    tag = o.get("tag", "anim")
+    os.makedirs(outdir, exist_ok=True)
+
+    scene = bpy.context.scene
+    arm = pick_armature()
+    if arm is None:
+        print("NO_ARMATURE_WITH_MESH")
+        return 2
+    meshes = mesh_children(arm)
+
+    act = bpy.data.actions.get(o["action"])
+    if act is None:
+        print(f"NO_ACTION {o['action']}  have={[a.name for a in bpy.data.actions]}")
+        return 2
+    ad, slot = bind_action(arm, act)
+    # slot 名不匹配当前骨架（retarget 源骨架名残留，如 OBMatsuri_Rig）→ 复制 action 改 slot
+    # identifier 再绑，否则单 slot 兜底因「已绑到别的对象」被拒，画面不动。
+    # 注：slot 是 action 上的 identifier，不匹配说明 action 是给别的骨架写的，remap 后才能驱动本骨架。
+    want = f"OB{arm.name}"
+    if slot is None or getattr(slot, "identifier", "") != want:
+        print(f"SLOT_MISMATCH slot={getattr(slot,'identifier',None)} want={want} -> remap")
+        act2 = act.copy()
+        for s in getattr(act2, "slots", []):
+            if getattr(s, "identifier", "") != want:
+                s.identifier = want
+        ad, slot = bind_action(arm, act2)
+        print(f"SLOT_REMAP slot={getattr(slot,'identifier',None)}")
+    if slot is None:
+        print(f"WARN: no matching slot for {arm.name}, action may not drive rig")
+    act_name_final = ad.action.name
+
+    start = int(o.get("start", 1))
+    end = int(o.get("end", 96))
+    fps = int(o.get("fps", 24))
+    scene.frame_start = start
+    scene.frame_end = end
+    scene.render.fps = fps
+
+    # 白底 + EEVEE 带材质（布光/背景已在 setup_camera 里设）
+    scene.render.engine = "BLENDER_EEVEE"
+
+    setup_camera(scene, meshes, o)
+    size = int(o.get("size", 768))
+    scene.render.resolution_x = size
+    scene.render.resolution_y = size
+
+    png_dir = os.path.abspath(os.path.join(outdir, tag + "_frames"))
+    os.makedirs(png_dir, exist_ok=True)
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.filepath = os.path.join(png_dir, "f")
+    # --frames 1,30,60,90 只渲指定帧（观感验证）；默认渲整个 range
+    frames_opt = o.get("frames")
+    if frames_opt:
+        want_frames = [int(x) for x in frames_opt.split(",") if x.strip()]
+        for f in want_frames:
+            scene.frame_set(f)
+            scene.render.filepath = os.path.join(png_dir, f"f{f:04d}")
+            bpy.ops.render.render(write_still=True)
+        # 还原回 range 起点，避免后续 MP4 从中间开始
+        scene.frame_set(start)
+        print(f"PNGS {png_dir} frames={want_frames}")
+    else:
+        bpy.ops.render.render(animation=True)
+        print(f"PNGS {png_dir}")
+
+    # MP4（可选，--mp4 1）：Blender 5.2 的 image_format 枚举已去掉 FFMPEG，
+    # 只有当环境仍支持时才直接渲视频；否则由调用方拿 PNG 序列去拼。
+    fmt_items = {i.identifier for i in scene.render.image_settings.bl_rna.properties["file_format"].enum_items}
+    if o.get("mp4") and "FFMPEG" in fmt_items:
+        mp4 = os.path.abspath(os.path.join(outdir, f"{tag}.mp4"))
+        scene.render.image_settings.file_format = "FFMPEG"
+        scene.render.ffmpeg.format = "MPEG4"
+        scene.render.ffmpeg.codec = "H264"
+        scene.render.ffmpeg.constant_rate_factor = "MEDIUM"
+        scene.render.ffmpeg.audio_codec = "NONE"
+        scene.render.filepath = mp4
+        bpy.ops.render.render(animation=True)
+        print(f"VIDEO {mp4}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

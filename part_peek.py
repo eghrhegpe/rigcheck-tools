@@ -1,0 +1,284 @@
+"""part_peek.py — 生成件焊后逐件体检（part = 焊 0.1mm 后的连通块，对应 Blender「P 键 By Loose Parts」）
+
+    python _rigcheck\\part_peek.py x.obj [y.obj ...] [--json out.json] [--compare a.obj b.obj]
+
+为什么单写一个：obj_peek/rigfit 只给**全模型聚合数**（总连通块/总边界边），聚合数看不见
+「头部件是一块带空洞的壳 + 一块齿轮状虹膜」这种件级问题。本脚本焊 0.1mm 后按连通块拆件，
+逐件读拓扑健康 + 可疑件标记，回答三件事（docs/119「件→骨指定绑定」与 603 缺件台账的判据）：
+  1. 件清单：几件、各多大、边界框在哪（y 高度带定位头/胸/腿）
+  2. 每件健康：边界边(开洞)/非流形/绕向/薄壳/负体积——异常件单独拎出
+  3. 可疑件：空腔(开洞大)/齿轮(非流形密集)/薄壳(零体积) → 值得送回生成端局部重建的候选
+
+只读，不判好坏；判定（能不能绑）回 rigfit。纯 Python，与 obj_peek 同口径（焊 0.1mm 模拟内建）。
+"""
+import json
+import os
+import sys
+from collections import defaultdict
+
+# 逐件指标的展示名 + 判向（+1 变大恶化 / -1 变大改善 / 0 中性）
+_METRICS = [
+    ("verts", "顶点", ",d", 0),
+    ("faces", "面", ",d", 0),
+    ("boundary_edges", "边界边", ",d", +1),
+    ("nonmanifold_edges", "非流形边", ",d", +1),
+    ("flip_edges", "绕向冲突", ",d", +1),
+    ("sheet", "薄壳", "d", +1),
+    ("neg_vol", "负体积", "d", +1),
+]
+
+
+def load_obj(path):
+    """读 v/f，返回 (顶点坐标列表, 面索引列表)。顶点 1-based 与 OBJ 一致。"""
+    nv = 0
+    xs, ys, zs = [], [], []
+    faces = []
+    with open(path, "r", encoding="utf-8", errors="ignore") as f:
+        for line in f:
+            if line.startswith("v "):
+                nv += 1
+                p = line.split()
+                xs.append(float(p[1])); ys.append(float(p[2])); zs.append(float(p[3]))
+            elif line.startswith("f "):
+                faces.append([int(t.split("/")[0]) for t in line.split()[1:]])
+    return nv, (xs, ys, zs), faces
+
+
+def analyze(path):
+    """焊 0.1mm 后按连通块逐件体检。返回部件列表（按顶点数降序）+ 全模型汇总。"""
+    nv, (xs, ys, zs), faces = load_obj(path)
+    if nv == 0:
+        return {"file": os.path.abspath(path), "error": "零顶点"}
+
+    # 焊接映射：0.1mm 网格量化（与 obj_peek 完全同口径）
+    qmap, remap = {}, {}
+    for i, (x, y, z) in enumerate(zip(xs, ys, zs), 1):
+        key = (round(x, 4), round(y, 4), round(z, 4))
+        if key in qmap:
+            remap[i] = qmap[key]
+        else:
+            qmap[key] = i
+            remap[i] = i
+
+    wf = [[remap[v] for v in idx] for idx in faces]
+
+    # 并查集：面内顶点互连
+    parent = list(range(nv + 1))
+
+    def find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    def union(a, b):
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[rb] = ra
+
+    edge_use = defaultdict(int)
+    edge_dir = defaultdict(list)
+    for idx in wf:
+        base = idx[0]
+        for k in range(len(idx)):
+            a, b = idx[k], idx[(k + 1) % len(idx)]
+            ek = (a, b) if a < b else (b, a)
+            edge_use[ek] += 1
+            edge_dir[ek].append(1 if a < b else -1)
+            union(base, b)
+
+    # 每块累积：顶点/面/边界/非流形/绕向/体积
+    comp_verts = defaultdict(set)
+    comp_faces = defaultdict(int)
+    comp_bnd = defaultdict(int)
+    comp_nm = defaultdict(int)
+    comp_flip = defaultdict(int)
+    vol = defaultdict(float)
+    coords = list(zip(xs, ys, zs))
+    for idx in wf:
+        root = find(idx[0])
+        comp_faces[root] += 1
+        comp_verts[root].update(idx)
+        for k in range(len(idx)):
+            a, b = idx[k], idx[(k + 1) % len(idx)]
+            ek = (a, b) if a < b else (b, a)
+            if edge_use[ek] == 1:
+                comp_bnd[root] += 1
+            elif edge_use[ek] > 2:
+                comp_nm[root] += 1
+            d = edge_dir[ek]
+            if len(d) == 2 and d[0] == d[1]:
+                comp_flip[root] += 1
+        p = [coords[i - 1] for i in idx]
+        for k in range(1, len(p) - 1):
+            a, b, c = p[0], p[k], p[k + 1]
+            vol[root] += (
+                a[0] * (b[1] * c[2] - b[2] * c[1])
+                - a[1] * (b[0] * c[2] - b[2] * c[0])
+                + a[2] * (b[0] * c[1] - b[1] * c[0])
+            ) / 6.0
+
+    parts = []
+    for root, verts in comp_verts.items():
+        n = len(verts)
+        vx = [coords[v - 1][0] for v in verts]
+        vy = [coords[v - 1][1] for v in verts]
+        vz = [coords[v - 1][2] for v in verts]
+        v = vol.get(root, 0.0)
+        parts.append({
+            "root": root,
+            "verts": n,
+            "faces": comp_faces[root],
+            "boundary_edges": comp_bnd[root],
+            "nonmanifold_edges": comp_nm[root],
+            "flip_edges": comp_flip[root],
+            "sheet": 1 if abs(v) < 1e-8 else 0,
+            "neg_vol": 1 if v < 0 else 0,
+            "volume": round(v, 6),
+            # 件包围盒（Y-up 假设与 obj_peek 一致；只用于高度带定位，不当身高）
+            "bbox": [round(min(vx), 3), round(max(vx), 3),
+                     round(min(vy), 3), round(max(vy), 3),
+                     round(min(vz), 3), round(max(vz), 3)],
+        })
+    parts.sort(key=lambda p: -p["verts"])
+
+    # 可疑件标记：按比例不看绝对数（开壳件天然有边界边，绝对阈值会全误报）。
+    # 总边数 ≈ 边界边 + 2×内边；开洞占比 = 边界边 / (边界边+非流形+内边估算)。
+    # 语义：占比高 = 这件碎成很多片没连起来（空洞/齿轮），不是「一片开壳」。
+    for p in parts:
+        v = p["verts"]
+        # 估算件内边总数：面数×3（四边面 ≈ 同边数）兜底，取与边界+非流形的较大者
+        est_edges = max(p["boundary_edges"] + p["nonmanifold_edges"] + 1, p["faces"])
+        hole_ratio = p["boundary_edges"] / est_edges
+        nm_ratio = p["nonmanifold_edges"] / max(v, 1)
+        flags = []
+        if p["sheet"]:
+            flags.append("薄壳")
+        if p["neg_vol"]:
+            flags.append("负体积")
+        if hole_ratio > 0.5 and p["verts"] >= 30:
+            flags.append(f"碎{hole_ratio:.0%}")
+        elif hole_ratio > 0.5 and p["verts"] < 30:
+            # 小件开壳（零体积面片/无盖小盒）：合成案例实测暴露的盲区——
+            # sheet 体积判据对开壳无意义（四面体贡献不回零），只能靠 hole_ratio 抓。
+            flags.append(f"开壳{hole_ratio:.0%}")
+        if nm_ratio > 0.02:
+            flags.append(f"非流形{nm_ratio:.0%}")
+        p["hole_ratio"] = round(hole_ratio, 2)
+        p["nm_ratio"] = round(nm_ratio, 3)
+        p["suspect"] = " ".join(flags) if flags else ""
+
+    # 高度带定位（Y-up）：按件重心 y 归一化到身高带，辅助认头/胸/腿
+    ys_all = [coords[v - 1][1] for v in range(1, nv + 1)]
+    ymin, ymax = min(ys_all), max(ys_all)
+    h = (ymax - ymin) or 1.0
+    for p in parts:
+        cy = (p["bbox"][2] + p["bbox"][3]) / 2
+        p["y_band"] = round((cy - ymin) / h, 2)
+
+    return {
+        "file": os.path.abspath(path),
+        "mb": round(os.path.getsize(path) / 1048576, 2),
+        "verts": nv, "faces": len(faces),
+        "raw_components": len(comp_verts),
+        "parts": parts,
+    }
+
+
+def band_label(b):
+    """高度带 → 人体部位猜测（Y-up，0=脚 1=头顶）。粗分，仅供定位参考。"""
+    if b >= 0.85:
+        return "头/顶"
+    if b >= 0.70:
+        return "颈/肩"
+    if b >= 0.45:
+        return "胸/腰"
+    if b >= 0.20:
+        return "腿/臀"
+    return "脚"
+
+
+def print_report(r):
+    if "error" in r:
+        print(f"{os.path.basename(r['file'])}: {r['error']}")
+        return
+    print(f"\n== {os.path.basename(r['file'])} ==")
+    print(f"  v={r['verts']:,} f={r['faces']:,}  焊 0.1mm 后件数={r['raw_components']}  "
+          f"(原始 OBJ 文本块数=补丁, 这里是焊后真结构)")
+    hdr = _pad("件", 5) + _pad("顶点", 9) + _pad("面", 8) + _pad("边界", 7) + \
+          _pad("非流形", 8) + _pad("绕向", 7) + _pad("带", 6) + _pad("部位", 7) + "标记"
+    print("  " + hdr)
+    for i, p in enumerate(r["parts"]):
+        print("  " + _pad(f"#{i}", 5) + _pad(f"{p['verts']:,}", 9) + _pad(f"{p['faces']:,}", 8) +
+              _pad(str(p["boundary_edges"]), 7) + _pad(str(p["nonmanifold_edges"]), 8) +
+              _pad(str(p["flip_edges"]), 7) + _pad(f"{p['y_band']:.2f}", 6) +
+              _pad(band_label(p["y_band"]), 7) + p["suspect"])
+    suspects = [(i, p) for i, p in enumerate(r["parts"]) if p["suspect"]]
+    print(f"  可疑件 {len(suspects)}/{len(r['parts'])}（碎裂/非流形/薄壳/负体积，按比例判）→ "
+          f"候选：送回生成端局部重建，别整件重跑")
+    for i, p in suspects[:8]:
+        print(f"    #{i} {p['verts']:,}顶 y≈{p['y_band']:.2f}({band_label(p['y_band'])}) "
+              f"碎{p['hole_ratio']:.0%} 非流形{p['nm_ratio']:.1%} {p['suspect']}")
+
+
+def print_compare(ra, rb):
+    """两版部件清单对比：按件排序对齐，看件数/大小/异常差异。粗对齐（排序位次），不是语义匹配。"""
+    print(f"\n== 部件清单对比 {os.path.basename(ra['file'])} → {os.path.basename(rb['file'])} ==")
+    print(f"  焊后件数 {ra['raw_components']} → {rb['raw_components']}")
+    print("  ⚠️ 逐行按件大小排序对齐，不是语义匹配——remesh 后件边界会漂，同一行可能是不同部件。")
+    print("     看整列趋势（哪版可疑件集中在哪部位），别逐行当同一件对比。")
+    na, nb = ra["parts"], rb["parts"]
+    n = max(len(na), len(nb))
+    print("  " + _pad("#", 4) + _pad("A顶点", 9) + _pad("A异常", 12) +
+          _pad("B顶点", 9) + _pad("B异常", 12) + "Δ顶点")
+    for i in range(n):
+        pa = na[i] if i < len(na) else None
+        pb = nb[i] if i < len(nb) else None
+        va = f"{pa['verts']:,}" if pa else "—"
+        vb = f"{pb['verts']:,}" if pb else "—"
+        sa = pa["suspect"] if pa and pa["suspect"] else "-"
+        sb = pb["suspect"] if pb and pb["suspect"] else "-"
+        delta = f"{pb['verts'] - pa['verts']:+,}" if pa and pb else ""
+        print("  " + _pad(f"#{i}", 4) + _pad(va, 9) + _pad(sa[:11], 12) +
+              _pad(vb, 9) + _pad(sb[:11], 12) + delta)
+
+
+def _pad(s, width):
+    w = sum(2 if ord(c) > 127 else 1 for c in s)
+    return s + " " * max(0, width - w)
+
+
+def main():
+    argv = sys.argv[1:]
+    out = None
+    if "--json" in argv:
+        out = argv[argv.index("--json") + 1]
+        argv = [a for a in argv if a != out and a != "--json"]
+    compare = None
+    if "--compare" in argv:
+        i = argv.index("--compare")
+        compare = argv[i + 1:i + 3]
+        argv = argv[:i]
+
+    if compare:
+        ra, rb = analyze(compare[0]), analyze(compare[1])
+        print_report(ra); print_report(rb)
+        print_compare(ra, rb)
+        results = [ra, rb]
+    else:
+        if not argv:
+            print(__doc__); return 1
+        results = [analyze(p) for p in argv]
+        for r in results:
+            print_report(r)
+
+    if out:
+        os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+        with open(out, "w", encoding="utf-8") as f:
+            json.dump(results, f, ensure_ascii=False, indent=1)
+        print(f"\njson → {out}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

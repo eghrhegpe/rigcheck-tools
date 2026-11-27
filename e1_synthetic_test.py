@@ -1,0 +1,194 @@
+"""e1_synthetic_test.py — 合成极端案例轰炸 part_peek：已知缺陷造出来，看闸门抓不抓得住
+
+    python _rigcheck\\e1_synthetic_test.py          # 生成 OBJ + 跑 part_peek + 出战况表
+    python _rigcheck\\e1_synthetic_test.py --keep   # 只生成不测
+
+放 _rigcheck/（脚本纪律），产物落 _rigcheck/reports/synthetic/。
+每个案例是「一个已知的答案」：生成时就知道缺什么/坏什么，part_peek 的判定对答案。
+"""
+import os
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(HERE, "reports", "synthetic")
+
+
+# ---------- OBJ 构造积木 ----------
+
+class Mesh:
+    def __init__(self):
+        self.v = []   # (x,y,z)
+        self.f = []   # [i,j,k,...] 1-based
+
+    def box(self, cx, cy, cz, sx, sy, sz):
+        """加一个长方体，返回其顶点基址（1-based）。"""
+        b = len(self.v)
+        for dx in (-1, 1):
+            for dy in (-1, 1):
+                for dz in (-1, 1):
+                    self.v.append((cx + dx * sx / 2, cy + dy * sy / 2, cz + dz * sz / 2))
+        # 立方体 8 顶点布局: idx = b + (dx>0)*4 + (dy>0)*2 + (dz>0) + 1
+        q = [b + i + 1 for i in range(8)]
+        faces = [
+            [q[0], q[1], q[3], q[2]],  # y-
+            [q[4], q[6], q[7], q[5]],  # y+
+            [q[0], q[4], q[5], q[1]],  # x-
+            [q[2], q[3], q[7], q[6]],  # x+
+            [q[0], q[2], q[6], q[4]],  # z-
+            [q[1], q[5], q[7], q[3]],  # z+
+        ]
+        self.f.extend(faces)
+        return q
+
+    def open_box(self, cx, cy, cz, sx, sy, sz):
+        """无盖盒（5 面）→ 大边界边。"""
+        b = len(self.v)
+        for dx in (-1, 1):
+            for dy in (-1, 1):
+                for dz in (-1, 1):
+                    self.v.append((cx + dx * sx / 2, cy + dy * sy / 2, cz + dz * sz / 2))
+        q = [b + i + 1 for i in range(8)]
+        self.f.extend([
+            [q[0], q[1], q[3], q[2]],
+            [q[0], q[4], q[5], q[1]],
+            [q[2], q[3], q[7], q[6]],
+            [q[0], q[2], q[6], q[4]],
+            [q[1], q[5], q[7], q[3]],
+        ])
+
+    def plane(self, cx, cy, cz, sx, sy):
+        """零体积薄片。"""
+        b = len(self.v) + 1
+        self.v.extend([(cx - sx / 2, cy - sy / 2, cz), (cx + sx / 2, cy - sy / 2, cz),
+                       (cx + sx / 2, cy + sy / 2, cz), (cx - sx / 2, cy + sy / 2, cz)])
+        self.f.append([b, b + 1, b + 2, b + 3])
+
+    def flip_last_boxes(self, n_boxes):
+        """把最后 n_boxes 个四边面的绕向反转让法线朝内 → 负体积。box() 一盒 6 面全反。"""
+        nf = len(self.f)
+        for i in range(nf - 6 * n_boxes, nf):
+            self.f[i].reverse()
+
+    def write(self, path):
+        with open(path, "w") as fh:
+            for x, y, z in self.v:
+                fh.write(f"v {x:.4f} {y:.4f} {z:.4f}\n")
+            for face in self.f:
+                fh.write("f " + " ".join(str(i) for i in face) + "\n")
+
+
+def humanoid(mesh, hand="fingers", feet=True):
+    """块状小人：躯干+头+双臂+双腿。hand='fingers' 手部带 5 指小盒；'ball' 无指球桩。"""
+    mesh.box(0, 0, 0.55, 0.30, 0.18, 0.35)          # 躯干
+    mesh.box(0, 0, 0.80, 0.16, 0.16, 0.14)          # 头
+    for s in (-1, 1):
+        mesh.box(s * 0.22, 0, 0.62, 0.08, 0.08, 0.25)   # 臂
+        hx = s * 0.26
+        if hand == "fingers":
+            mesh.box(hx, 0, 0.47, 0.06, 0.10, 0.05)     # 掌
+            for k in range(5):                           # 5 指小盒
+                mesh.box(hx + s * 0.01, -0.04 + k * 0.02, 0.435, 0.03, 0.012, 0.05)
+        else:
+            mesh.box(hx, 0, 0.47, 0.07, 0.12, 0.07)      # 无指球桩
+        mesh.box(s * 0.09, 0, 0.20, 0.10, 0.10, 0.40)    # 腿
+        if feet:
+            mesh.box(s * 0.09, 0.05, 0.02, 0.10, 0.12, 0.05)  # 脚
+    return mesh
+
+
+# ---------- 案例清单（答案写死在注释里）----------
+
+def case_baseline():
+    m = humanoid(Mesh())
+    return m, "全件健康（对照）", None
+
+
+def case_no_feet():
+    m = humanoid(Mesh(), feet=False)
+    return m, "缺双脚", "feat:缺件——part_peek 测不出「件没生成」，预期漏检 ⚠️"
+
+
+def case_no_fingers():
+    m = humanoid(Mesh(), hand="ball")
+    return m, "缺手指（球桩手）", "feat:缺件——预期漏检 ⚠️"
+
+
+def case_shattered():
+    m = Mesh()
+    for i in range(60):  # 躯干碎成 60 个不相连小块
+        m.box((i % 10) * 0.04 - 0.18, (i // 10 % 2) * 0.04, 0.55 + (i // 20) * 0.04,
+              0.03, 0.03, 0.03)
+    return m, "碎成60块", "feat:件数异常（60件）+ 每件微小，可疑件应为 0（小块不触发比例阈值）——看件数"
+
+
+def case_gear():
+    m = humanoid(Mesh())
+    g = Mesh()  # 齿轮虹膜：一圈小盒互相重叠 → 焊后非流形边密集
+    import math
+    for k in range(24):
+        a = k / 24 * 2 * math.pi
+        g.box(0 + 0.03 * math.cos(a), 0 + 0.03 * math.sin(a), 0.80, 0.02, 0.02, 0.01)
+    m.v.extend(g.v)
+    base = len(m.v) - len(g.v)
+    m.f.extend([[i + base for i in face] for face in g.f])
+    return m, "齿轮虹膜（重叠盒）", "feat:非流形件——预期标 非流形/碎"
+
+
+def case_hollow():
+    m = humanoid(Mesh())
+    m.open_box(0, 0, 0.80, 0.14, 0.14, 0.12)  # 头换成无盖空壳
+    return m, "空腔壳（无盖盒头）", "feat:薄壳/开洞——预期边界边大或薄壳标记"
+
+
+def case_negvol():
+    m = humanoid(Mesh())
+    m.flip_last_boxes(1)  # 头盒绕向反转
+    return m, "负体积（法线内翻）", "feat:负体积标记"
+
+
+def case_sheet():
+    m = humanoid(Mesh())
+    m.plane(0, 0.10, 0.80, 0.12, 0.12)  # 脸前挂一片零体积面片
+    return m, "零体积薄片", "feat:薄壳标记"
+
+
+CASES = [case_baseline, case_no_feet, case_no_fingers, case_shattered,
+         case_gear, case_hollow, case_negvol, case_sheet]
+
+
+def main():
+    keep = "--keep" in sys.argv
+    os.makedirs(OUT, exist_ok=True)
+    rows = []
+    for fn in CASES:
+        m, name, expect = fn()
+        path = os.path.join(OUT, f"{fn.__name__[5:]}.obj")
+        m.write(path)
+        rows.append((fn.__name__[5:], name, expect, path))
+
+    if keep:
+        for _, _, _, p in rows:
+            print(p)
+        return
+
+    for stem, name, expect, path in rows:
+        print(f"\n{'=' * 60}\n案例: {name}  ({stem}.obj)")
+        print(f"预期: {expect}")
+        r = subprocess.run([sys.executable, os.path.join(HERE, "part_peek.py"), path],
+                           capture_output=True, text=True)
+        out = r.stdout
+        # 只打关键行：件数、可疑件、表尾件清单
+        for line in out.splitlines():
+            if any(k in line for k in ("件数", "可疑件", "⚠")):
+                print("  " + line.strip())
+        # 可疑件明细
+        tail = [l for l in out.splitlines() if l.strip().startswith("#")]
+        if tail:
+            print("  件清单（前 6 行）:")
+            for l in tail[:6]:
+                print("   " + l)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,351 @@
+#!/usr/bin/env python
+"""glb_gate.py — glTF 出库闸门（P0）
+
+只读 GLB 二进制，不依赖 Blender / 第三方库（numpy 可选，用于加速权重扫描）。
+
+用法：
+    python glb_gate.py <路径或目录> [--out report.json] [--strict] [--edge-mm 5.0]
+
+判定分三级：
+    FAIL  结构级硬错误，引擎里一定是坏的（例如有 JOINTS_0 却没有 skin）
+    WARN  可能被某个引擎容忍，但应记录/收敛（例如 >4 骨影响、joint 越界）
+    INFO  只做统计，不阻断（面数、材质数、动画名）
+
+退出码：有 FAIL（--strict 时含 WARN）→ 1，否则 0。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import struct
+import sys
+from collections import Counter
+from datetime import datetime, timezone
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rig_families import verdict as anatomy_verdict  # noqa: E402  （同目录口径模块，无第三方依赖）
+
+MAGIC = 0x46546C67
+CHUNK_JSON = 0x4E4F534A
+CHUNK_BIN = 0x004E4942
+
+COMP = {5120: ("b", 1), 5121: ("B", 1), 5122: ("h", 2),
+        5123: ("H", 2), 5125: ("I", 4), 5126: ("f", 4)}
+NUM = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT2": 4, "MAT3": 9, "MAT4": 16}
+
+# 面数预算（超出只 WARN，因为不同管线阈值不同；改这里或传参）
+VERT_WARN = 200_000
+TRIS_WARN = 300_000
+
+
+def parse_glb(path):
+    with open(path, "rb") as f:
+        data = f.read()
+    if len(data) < 12:
+        raise ValueError("file too small")
+    magic, ver, length = struct.unpack_from("<III", data, 0)
+    if magic != MAGIC:
+        raise ValueError("not a GLB (bad magic)")
+    if ver != 2:
+        raise ValueError(f"glTF version {ver}, expected 2")
+    if length != len(data):
+        # 尾部多余/截断都能说明导出被中断
+        raise ValueError(f"declared length {length} != actual {len(data)}")
+    off, js, binc = 12, None, None
+    while off < length:
+        clen, ctype = struct.unpack_from("<II", data, off)
+        chunk = data[off + 8: off + 8 + clen]
+        if ctype == CHUNK_JSON:
+            js = json.loads(chunk.decode("utf-8"))
+        elif ctype == CHUNK_BIN:
+            binc = chunk
+        off += 8 + clen
+        if off % 4:
+            off += 4 - off % 4
+    if js is None:
+        raise ValueError("no JSON chunk")
+    return js, binc, len(data)
+
+
+def accessor_rows(g, binc, idx):
+    """把 accessor 读成 list[tuple]；失败返回 None。"""
+    a = g["accessors"][idx]
+    if "sparse" in a:
+        return None
+    bv = g["bufferViews"][a["bufferView"]]
+    comp_fmt, comp_size = COMP[a["componentType"]]
+    n = NUM[a["type"]]
+    count = a["count"]
+    base = bv.get("byteOffset", 0) + a.get("byteOffset", 0)
+    stride = bv.get("byteStride") or comp_size * n
+    fmt = "<" + comp_fmt * n
+    out = []
+    for k in range(count):
+        out.append(struct.unpack_from(fmt, binc, base + k * stride))
+    return out
+
+
+def gate(path, edge_mm=0.0):
+    rec = {"file": os.path.abspath(path), "findings": []}
+    try:
+        g, binc, nbytes = parse_glb(path)
+    except Exception as e:  # noqa: BLE001 - 结构坏了就是 FAIL
+        rec["findings"].append({"level": "FAIL", "code": "PARSE", "msg": str(e)})
+        rec["verdict"] = "FAIL"
+        return rec
+
+    def add(level, code, msg):
+        rec["findings"].append({"level": level, "code": code, "msg": msg})
+
+    meshes = g.get("meshes", [])
+    skins = g.get("skins", [])
+    nodes = g.get("nodes", [])
+    joint_total = sum(len(s.get("joints", [])) for s in skins)
+
+    rec.update({
+        "bytes": nbytes,
+        "meshes": len(meshes),
+        "primitives": sum(len(m.get("primitives", [])) for m in meshes),
+        "materials": len(g.get("materials", [])),
+        "images": len(g.get("images", [])),
+        "skins": len(skins),
+        "joints": joint_total,
+        "animations": [a.get("name", f"#{i}") for i, a in enumerate(g.get("animations", []))],
+        "extensionsUsed": g.get("extensionsUsed", []),
+    })
+
+    total_verts = 0
+    total_tris = 0
+    morph = 0
+    has_j = has_w = has_j1 = False
+    wsum_bad = zero_w = 0
+    wsum_min, wsum_max = None, None
+    max_infl = 0
+    jmax = -1
+    prim_with_weight_no_skin = 0
+
+    # 权重解剖：joint 索引 → 骨名（取第一个 skin 的调色板；本项目资产均单 skin）
+    joint_names = []
+    if skins:
+        joint_names = [nodes[i].get("name", f"#{i}") for i in (skins[0].get("joints") or [])
+                       if 0 <= i < len(nodes)]
+    bone_mass = Counter()
+
+    for mi, m in enumerate(meshes):
+        for pi, p in enumerate(m.get("primitives", [])):
+            at = p.get("attributes", {})
+            morph += len(p.get("targets") or [])
+            if "POSITION" in at:
+                acc = g["accessors"][at["POSITION"]]
+                total_verts += acc.get("count", 0)
+                mn, mx = acc.get("min"), acc.get("max")
+                if mn and mx:
+                    for i in (0, 1, 2):
+                        lo = rec.setdefault("_bbox_min", [1e9, 1e9, 1e9])
+                        hi = rec.setdefault("_bbox_max", [-1e9, -1e9, -1e9])
+                        lo[i] = min(lo[i], mn[i])
+                        hi[i] = max(hi[i], mx[i])
+            if "indices" in p:
+                total_tris += g["accessors"][p["indices"]].get("count", 0) // 3
+            if "JOINTS_1" in at or "WEIGHTS_1" in at:
+                has_j1 = True
+            if "JOINTS_0" in at:
+                has_j = True
+            if "WEIGHTS_0" in at:
+                has_w = True
+            if ("JOINTS_0" in at or "WEIGHTS_0" in at) and not skins:
+                prim_with_weight_no_skin += 1
+            if "WEIGHTS_0" in at and binc is not None:
+                rows = accessor_rows(g, binc, at["WEIGHTS_0"])
+                jrows = (accessor_rows(g, binc, at["JOINTS_0"])
+                         if "JOINTS_0" in at else None)
+                if rows:
+                    for ri, row in enumerate(rows):
+                        s = sum(row)
+                        wsum_min = s if wsum_min is None else min(wsum_min, s)
+                        wsum_max = s if wsum_max is None else max(wsum_max, s)
+                        if abs(s - 1.0) > 0.01:
+                            wsum_bad += 1
+                        if s < 1e-6:
+                            zero_w += 1
+                        max_infl = max(max_infl, sum(1 for x in row if x > 1e-6))
+                        # 权重解剖：按骨累加质量（顺带，不额外遍历）
+                        if jrows and ri < len(jrows) and joint_names:
+                            for ji, wv in zip(jrows[ri], row):
+                                if wv > 1e-5 and 0 <= ji < len(joint_names):
+                                    bone_mass[joint_names[ji]] += wv
+            if "JOINTS_0" in at and binc is not None:
+                rows = accessor_rows(g, binc, at["JOINTS_0"])
+                if rows:
+                    for row in rows:
+                        jmax = max(jmax, max(row))
+
+    rec.update({
+        "vertices": total_verts,
+        "triangles": total_tris,
+        "morph_targets": morph,
+        "has_JOINTS_0": has_j,
+        "has_WEIGHTS_0": has_w,
+        "has_JOINTS_1": has_j1,
+        "max_influences": max_infl,
+        "joint_index_max": jmax,
+    })
+    if wsum_min is not None:
+        rec["weight_sum_range"] = [round(wsum_min, 6), round(wsum_max, 6)]
+        rec["weight_sum_bad_rows"] = wsum_bad
+        rec["unweighted_vertices"] = zero_w
+
+    bbmin, bbmax = rec.pop("_bbox_min", None), rec.pop("_bbox_max", None)
+    if bbmin and bbmax:
+        rec["bbox"] = {"min": [round(v, 4) for v in bbmin], "max": [round(v, 4) for v in bbmax]}
+        rec["height"] = round(bbmax[1] - bbmin[1], 4)  # glTF 约定 Y 向上
+        rec["up_extent"] = [round(bbmax[i] - bbmin[i], 4) for i in range(3)]
+
+    # ---------- 判定 ----------
+    if prim_with_weight_no_skin:
+        add("FAIL", "RIG_NO_SKIN",
+            f"{prim_with_weight_no_skin} 个 primitive 带 JOINTS_0/WEIGHTS_0，但文件里没有 skin —— "
+            "权重存在、骨架未绑定，引擎会当静态网格")
+    if has_j and not has_w:
+        add("FAIL", "RIG_NO_WEIGHTS", "有 JOINTS_0 但没有 WEIGHTS_0")
+    if has_w and not has_j:
+        add("FAIL", "RIG_NO_JOINTS", "有 WEIGHTS_0 但没有 JOINTS_0")
+    if skins and joint_total == 0:
+        add("FAIL", "RIG_EMPTY_SKIN", "skin 存在但 joints 为空")
+    if skins and jmax >= joint_total:
+        add("FAIL", "JOINT_INDEX_OOR",
+            f"JOINTS_0 里出现索引 {jmax}，但 skin 只有 {joint_total} 个 joints")
+    if zero_w:
+        add("FAIL", "UNWEIGHTED_VERTS", f"{zero_w} 个顶点权重全 0（会被甩到原点）")
+    if wsum_bad:
+        add("FAIL", "WEIGHT_SUM", f"{wsum_bad} 行权重和偏离 1.0 超过 0.01")
+
+    if has_j1:
+        add("WARN", "JOINTS_1",
+            "存在 JOINTS_1/WEIGHTS_1（>4 骨影响）；glTF 核心只允许每组 4 骨，Godot 会丢弃第二组")
+    if max_infl > 4:
+        add("WARN", "MAX_INFLUENCES", f"单顶点最多 {max_infl} 骨影响（目标 ≤4）")
+    # Unity 单个 skinned mesh 的 skin 调色板上限 256（超出会拆分或直接报错）；UE 更高、
+    # glTF 本身不设限，所以只 WARN。这条是真踩到的：ARP 导了 339 joint，其中 310 个空组。
+    if joint_total > 256:
+        add("WARN", "JOINT_PALETTE",
+            f"skin 声明 {joint_total} 个 joint，超过 Unity 单 mesh 的 256 上限（多数是空骨）")
+    if total_verts > VERT_WARN:
+        add("INFO", "VERT_BUDGET", f"{total_verts:,} 顶点，超过实时预算参考线 {VERT_WARN:,}")
+    if total_tris > TRIS_WARN:
+        add("INFO", "TRI_BUDGET", f"{total_tris:,} 三角面，超过实时预算参考线 {TRIS_WARN:,}")
+    if skins and not g.get("animations"):
+        add("INFO", "NO_ANIM", "有骨架但无动画（静态绑定交付，正常）")
+    if not skins:
+        add("INFO", "STATIC_ONLY", "无 skin：静态网格")
+
+    # ---------- 动画是不是活的（docs/133）----------
+    # 只数通道的关键帧数：整段动作里没有任何一条通道超过 2 帧 = 常量 = 死动画。
+    # 为什么必须单独查：glTF 导出器会把「没变化的通道」压成首末两帧，
+    # 形状完全合法，`channels=219` 看着一切正常，引擎里播起来却是一动不动的定格。
+    # 实测 4 件交付件就这样（丛雨 angry_01 / 芳乃 afraid / 小春 afraid / 芦花 afraid 全 2 帧）：
+    # retarget 动作的 fcurve 是四元数，而部分 DEF 骨停在欧拉模式，键被忽略。
+    # anim_probe 量的是 .blend（读数漂亮），交付的是 .glb（死的）——两者脱节无从发现。
+    anim_keys = []
+    for i, a in enumerate(g.get("animations", [])):
+        mx = 0
+        for ch in a.get("channels", []):
+            smp = a.get("samplers", [])[ch.get("sampler", 0)] if a.get("samplers") else None
+            if not smp:
+                continue
+            mx = max(mx, g["accessors"][smp["input"]].get("count", 0))
+        anim_keys.append({"name": a.get("name", f"#{i}"), "channels": len(a.get("channels", [])),
+                          "max_keys": mx})
+    if anim_keys:
+        rec["anim_keys"] = anim_keys
+        dead = [x for x in anim_keys if x["max_keys"] <= 2]
+        if dead:
+            add("FAIL", "ANIM_CONSTANT",
+                "；".join(f"{x['name']}（{x['channels']} 通道全 ≤2 帧）" for x in dead)
+                + " —— 常量动作，引擎里不会动。修：重导出前把该骨架所有 pose bone "
+                  "rotation_mode 设成 QUATERNION（四元数键在欧拉骨上会被静默忽略），"
+                  "见 docs/133")
+
+
+    # ---------- 权重解剖（docs/130）----------
+    # 只回答一件事：主骨自己背不背权重。上面那些结构项（骨数/蒙皮/权重和/无漏权顶点）
+    # 全过，四肢主骨仍可能零权重——权重全挂在 twist 子骨上，肢体只能整块刚性平移。
+    # 引擎里表现为「能动，但不弯」；而形变探针量边长拉伸，刚性转动拉伸为 0，
+    # 读数反而漂亮（Tripo 41 骨 FBX 就是这样把 78% 超线率藏成「比自家还干净」的）。
+    if bone_mass:
+        total_mass = sum(bone_mass.values())
+        anat = anatomy_verdict(dict(bone_mass), names=joint_names)
+        rec["anatomy"] = {
+            "verdict": anat["verdict"],
+            "flags": anat["flags"],
+            "bones_weighted": len(bone_mass),
+            "families": [r for r in anat["families"] if r["own_pct"] or r["helper_pct"]],
+            "top_bones": [{"bone": b, "pct": round(100 * w / total_mass, 2)}
+                          for b, w in bone_mass.most_common(5)],
+        }
+        for lvl, code, msg in anat["findings"]:
+            add(lvl, code, msg)
+
+    levels = {f["level"] for f in rec["findings"]}
+    rec["verdict"] = "FAIL" if "FAIL" in levels else ("WARN" if "WARN" in levels else "PASS")
+    return rec
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="glTF 出库闸门")
+    ap.add_argument("path", help="GLB 文件或目录（递归）")
+    ap.add_argument("--out", help="报告 JSON 路径")
+    ap.add_argument("--strict", action="store_true", help="WARN 也算失败")
+    ap.add_argument("--quiet", action="store_true", help="不打印逐文件明细")
+    args = ap.parse_args(argv)
+
+    targets = []
+    if os.path.isdir(args.path):
+        for dp, _dn, fn in os.walk(args.path):
+            for f in fn:
+                if not f.lower().endswith(".glb"):
+                    continue
+                # 全树扫描跳过中间件（AGENTS：dbg_*/diag_* 不进交付目录，
+                # 也不该进闸门统计——7 个 dbg FAIL 会淹掉真 FAIL）
+                if f.startswith(("dbg_", "diag_")) or ".work" in dp.split(os.sep):
+                    continue
+                targets.append(os.path.join(dp, f))
+    else:
+        targets.append(args.path)
+
+    records = [gate(t) for t in sorted(targets)]
+
+    counts = {"PASS": 0, "WARN": 0, "FAIL": 0}
+    for r in records:
+        counts[r["verdict"]] += 1
+        if not args.quiet:
+            flags = ",".join(f["code"] for f in r["findings"] if f["level"] != "INFO") or "-"
+            print(f'{r["verdict"]:4}  {flags:28}  {os.path.basename(r["file"])}')
+
+    print(f"\n{len(records)} 个 GLB → PASS {counts['PASS']} / WARN {counts['WARN']} / FAIL {counts['FAIL']}")
+    fails = [r for r in records if r["verdict"] == "FAIL"]
+    for r in fails:
+        print(f"\n[FAIL] {r['file']}")
+        for f in r["findings"]:
+            if f["level"] == "FAIL":
+                print(f"  - {f['code']}: {f['msg']}")
+
+    report = {
+        "generated": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
+        "root": os.path.abspath(args.path),
+        "counts": counts,
+        "records": records,
+    }
+    if args.out:
+        os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+        with open(args.out, "w", encoding="utf-8") as f:
+            json.dump(report, f, ensure_ascii=False, indent=1)
+        print(f"report → {args.out}")
+
+    bad = counts["FAIL"] or (counts["WARN"] and args.strict)
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

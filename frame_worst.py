@@ -1,0 +1,73 @@
+"""frame_worst.py — 指定动作帧，报最坏的边及其两端骨
+
+    blender -b x.blend --python frame_worst.py -- --action Idle --frame 1 --top 6
+"""
+import sys
+
+import bpy
+import numpy as np
+
+sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from riglib import bind_action  # noqa: E402
+
+
+def opts():
+    a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    kv = {}
+    for i in range(0, len(a) - 1, 2):
+        kv[a[i].lstrip("-")] = a[i + 1]
+    return kv
+
+
+o = opts()
+act_name = o.get("action", "Idle")
+frame = int(o.get("frame", 1))
+top = int(o.get("top", 6))
+
+arm = next(ob for ob in bpy.data.objects if ob.type == "ARMATURE")
+ob = next(ob for ob in bpy.data.objects if ob.type == "MESH" and len(ob.data.vertices) > 1000)
+me = ob.data
+co = np.empty(len(me.vertices) * 3)
+me.vertices.foreach_get("co", co)
+co = co.reshape(-1, 3)
+ed = np.empty(len(me.edges) * 2, dtype=np.int32)
+me.edges.foreach_get("vertices", ed)
+ed = ed.reshape(-1, 2)
+rest_len = np.linalg.norm(co[ed[:, 0]] - co[ed[:, 1]], axis=1)
+
+names = [g.name for g in ob.vertex_groups]
+dom = np.full(len(me.vertices), -1, dtype=np.int32)
+for v in me.vertices:
+    best, bw = -1, 0.0
+    for g in v.groups:
+        if g.weight > bw:
+            best, bw = g.group, g.weight
+    dom[v.index] = best
+
+act = bpy.data.actions[act_name]
+bind_action(arm, act)
+bpy.context.scene.frame_set(frame)
+dg = bpy.context.evaluated_depsgraph_get()
+pos = np.array([ob.matrix_world @ v.co for v in ob.evaluated_get(dg).data.vertices])
+ln = np.linalg.norm(pos[ed[:, 0]] - pos[ed[:, 1]], axis=1)
+delta = (ln - rest_len) * 1000.0
+
+print(f"ACTION {act.name} frame={frame}  channels:")
+for fc in act.fcurves:
+    kp = fc.keyframe_points
+    vals = [round(k.co[1], 4) for k in kp[:3]]
+    print(f"  {fc.data_path}[{fc.array_index}] keys={len(kp)} first={vals}")
+print("POSE:")
+for pb in arm.pose.bones:
+    q = pb.matrix_basis
+    if any(abs(q[i][j] - (1.0 if i == j else 0.0)) > 1e-4 for i in range(4) for j in range(4)):
+        print(f"  {pb.name:14} loc={tuple(round(x,4) for x in pb.location)} "
+              f"rot={tuple(round(x,4) for x in pb.rotation_euler)} scale={tuple(round(x,4) for x in pb.scale)}")
+order = np.argsort(-delta)[:top]
+print(f"WORST_EDGES over9mm={(delta > 9).sum()}")
+for i in order:
+    a, b = ed[i]
+    pa, pb_ = co[a], co[b]
+    print(f"  d={delta[i]:8.2f}mm len {rest_len[i]*1000:6.2f}→{ln[i]*1000:8.2f}  "
+          f"mid=({(pa[0]+pb_[0])/2:+.3f},{(pa[1]+pb_[1])/2:+.3f},{(pa[2]+pb_[2])/2:+.3f})  "
+          f"gA={names[dom[a]] if dom[a]>=0 else None} gB={names[dom[b]] if dom[b]>=0 else None}")

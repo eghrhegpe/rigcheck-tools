@@ -1,0 +1,4 @@
+[
+ {"name": "back_hair_welded", "box": [-0.26, 0.08, -0.36, 0.26, 0.40, 0.12],
+  "from": ["hand.L", "hand.R"], "min-dist": 0.12, "to": "head"}
+]

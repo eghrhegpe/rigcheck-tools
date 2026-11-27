@@ -1,0 +1,92 @@
+"""misbind_audit.py — 找出「被分到远处的骨」的顶点：权重与几何位置不符
+
+    blender -b asset.blend --python misbind_audit.py -- [--tol 0.08]
+
+对每个顶点取其主导骨，算顶点到该骨线段（rest 空间）的距离；
+超过 tol（米）记为可疑，按骨汇总。一个资产挂多个网格时全部统计，不要只看一个。
+"""
+import sys
+
+import bpy
+import numpy as np
+
+
+def opts():
+    a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    kv = {}
+    for i in range(0, len(a) - 1, 2):
+        kv[a[i].lstrip("-")] = a[i + 1]
+    return kv
+
+
+def mesh_children(arm):
+    out = []
+    for ob in bpy.data.objects:
+        if ob.type != "MESH":
+            continue
+        for m in ob.modifiers:
+            if m.type == "ARMATURE" and getattr(m, "object", None) == arm:
+                out.append(ob)
+                break
+    return out
+
+
+def main():
+    o = opts()
+    tol = float(o.get("tol", 0.1))
+    arms = [a for a in bpy.data.objects if a.type == "ARMATURE" and mesh_children(a)]
+    if not arms:
+        print("NO_ARMATURE_WITH_MESH")
+        return 2
+    arms.sort(key=lambda a: len([b for b in a.data.bones if b.use_deform]), reverse=True)
+    arm = arms[0]
+    segs = {b.name: (np.array(b.head_local), np.array(b.tail_local)) for b in arm.data.bones}
+    print(f"BONES {len(arm.data.bones)}: " + ", ".join(b.name for b in arm.data.bones))
+
+    bad, total, over_total = {}, 0, 0
+    for ob in mesh_children(arm):
+        me = ob.data
+        n = len(me.vertices)
+        co = np.empty(n * 3)
+        me.vertices.foreach_get("co", co)
+        co = co.reshape(-1, 3)
+        names = [g.name for g in ob.vertex_groups]
+        dom = np.full(n, -1, dtype=np.int32)
+        for v in me.vertices:
+            best, bw = -1, 0.0
+            for g in v.groups:
+                if g.weight > bw:
+                    best, bw = g.group, g.weight
+            dom[v.index] = best
+
+        mesh_over = 0
+        for gi, name in enumerate(names):
+            idx = np.nonzero(dom == gi)[0]
+            if len(idx) == 0 or name not in segs:
+                continue
+            h, t = segs[name]
+            d = t - h
+            L2 = float(d @ d) or 1e-9
+            p = co[idx] - h
+            u = np.clip((p @ d) / L2, 0.0, 1.0)
+            dist = np.linalg.norm(p - u[:, None] * d, axis=1)
+            over = int((dist > tol).sum())
+            mesh_over += over
+            cur = bad.setdefault(name, [0, 0.0, 0])
+            cur[0] += over
+            cur[1] = max(cur[1], float(dist.max()) if len(dist) else 0.0)
+            cur[2] += len(idx)
+        total += n
+        over_total += mesh_over
+        print(f"  MESH {ob.name:<20} verts={n:>7} over={mesh_over:>6} "
+              f"({100.0 * mesh_over / max(1, n):.1f}%)")
+
+    print(f"MISBOUND tol={tol:.3f}m  total_over={over_total} / {total} "
+          f"({100.0 * over_total / max(1, total):.2f}%)")
+    for name, (c, mx, tot) in sorted(bad.items(), key=lambda kv: -kv[1][1])[:10]:
+        print(f"  {name:<14} over={c:>6}/{tot:<6} max_dist={mx * 1000:7.1f}mm")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

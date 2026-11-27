@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>资产控制台 B — 顶部 tab 主导航增强式</title>
+<style>
+  :root { --bg:#14171c; --panel:#1b2027; --line:#2a323d; --tx:#cdd6e0; --dim:#7d8a99; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--tx);
+    font:13px/1.5 "Segoe UI",system-ui,sans-serif; overflow:hidden; }
+  * { box-sizing:border-box; }
+  button { font-family:inherit; }
+
+  /* ---------- 顶栏 ---------- */
+  #top { position:absolute; top:0; left:0; right:0; height:48px; z-index:20;
+    background:var(--panel); border-bottom:1px solid var(--line);
+    display:flex; align-items:center; gap:6px; padding:0 12px; }
+  #top .logo { font-weight:700; color:#fff; font-size:14px; margin-right:14px; }
+  #top .logo span { color:var(--dim); font-weight:400; font-size:11px; }
+  #tabs { display:flex; gap:2px; }
+  #tabs .tb { background:none; border:none; border-bottom:2px solid transparent; color:var(--dim);
+    padding:0 16px; height:46px; font-size:13px; cursor:pointer; }
+  #tabs .tb:hover { color:var(--tx); }
+  #tabs .tb.active { color:#fff; border-bottom-color:#5a9fd4; }
+  #topRight { margin-left:auto; display:flex; align-items:center; gap:8px; }
+  .pill { font-size:11px; padding:2px 9px; border-radius:10px; white-space:nowrap; }
+  .pill.PASS { background:#1d3a28; color:#7bd88f; }
+  .pill.LIMITS { background:#3a331d; color:#ffd23f; }
+  .pill.RED { background:#3a1d1d; color:#ff7b7b; }
+  .pill.DIM { background:#232b35; color:var(--dim); }
+  #gAsset { background:#232b35; color:var(--tx); border:1px solid var(--line); border-radius:4px;
+    padding:4px 6px; font-size:12px; max-width:240px; }
+  #btnDrawer { background:#2b3948; color:var(--tx); border:1px solid #3a4656; border-radius:4px;
+    padding:4px 10px; cursor:pointer; font-size:12px; }
+  #btnDrawer:hover { background:#35455a; }
+  #btnDrawer.on { background:#2f4a3a; border-color:#3f7a52; }
+
+  /* ---------- 主区 ---------- */
+  .pane { position:absolute; top:48px; left:0; right:0; bottom:34px; display:none; }
+  .pane.active { display:block; }
+  body.drawer-open .pane { right:268px; }
+  #frameWrap { position:absolute; inset:0; }
+  #frame { width:100%; height:100%; border:0; display:block; background:var(--bg); }
+  .scroll { position:absolute; inset:0; overflow-y:auto; padding:14px; }
+  .muted { color:var(--dim); font-size:12px; margin-bottom:10px; }
+
+  /* 资产总览卡片墙 */
+  #assetGrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:10px; }
+  .acard { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:10px 12px; cursor:pointer; }
+  .acard:hover { border-color:#3a4656; }
+  .acard.sel { border-color:#5a9fd4; }
+  .acard h3 { margin:0 0 4px; font-size:14px; color:#fff; }
+  .acard .st { font-size:11px; border-radius:3px; padding:1px 6px; display:inline-block; }
+  .st.PASS { background:#1d3a28; color:#7bd88f; }
+  .st.PASS_WITH_LIMITS { background:#3a331d; color:#ffd23f; }
+  .st.BLOCKED, .st.FAIL, .st.red { background:#3a1d1d; color:#ff7b7b; }
+  .st.MISSING, .st.yellow { background:#3a2f1d; color:#ffb347; }
+  .acard .meta { color:var(--dim); font-size:11px; margin:6px 0; white-space:pre-wrap; }
+  .acard .next { color:#9fc0e8; font-size:11px; white-space:pre-wrap; }
+  .acard .abtns { display:flex; gap:6px; margin-top:8px; }
+  .acard .abtns button { background:#2b3948; color:var(--tx); border:1px solid #3a4656;
+    border-radius:4px; padding:3px 10px; cursor:pointer; font-size:11px; }
+  .acard .abtns button:hover { background:#35455a; }
+  .acard img { width:100%; border-radius:4px; margin-top:8px; display:none; }
+
+  /* 进门分析 */
+  #intakeTop { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:10px 12px; }
+  #anapath { width:100%; background:#232b35; color:var(--tx); border:1px solid var(--line);
+    border-radius:4px; padding:5px 8px; font-size:12px; }
+  #anabtns { display:flex; gap:6px; margin-top:8px; }
+  #anabtns button { background:#2b3948; color:var(--tx); border:1px solid #3a4656;
+    border-radius:4px; padding:5px 14px; cursor:pointer; font-size:12px; }
+  #anabtns button:hover { background:#35455a; }
+  #anabtns button:disabled { opacity:.5; cursor:wait; }
+  #anaout { margin-top:8px; padding:6px 8px; background:#0e1116; border:1px solid var(--line);
+    border-radius:4px; font:11px/1.5 Consolas,monospace; white-space:pre-wrap; color:#a8b6c6;
+    max-height:180px; overflow-y:auto; display:none; }
+  #anaout .warn { color:#ffb347; }
+  #intakeGrid { margin-top:12px; display:grid; grid-template-columns:repeat(auto-fill,minmax(360px,1fr)); gap:10px; }
+  .irep { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:8px 10px;
+    font:11px/1.5 Consolas,monospace; cursor:pointer; max-height:180px; overflow:hidden; }
+  .irep:hover { border-color:#3a4656; }
+  .irep .ih { color:#fff; font-size:12px; font-family:"Segoe UI",system-ui; margin-bottom:4px; }
+  .irep .warn { color:#ffb347; }
+
+  /* ---------- 右侧资产库抽屉 ---------- */
+  #drawer { position:absolute; top:48px; right:0; bottom:34px; width:268px; z-index:15;
+    background:var(--panel); border-left:1px solid var(--line);
+    transform:translateX(100%); transition:transform .18s ease; display:flex; flex-direction:column; }
+  body.drawer-open #drawer { transform:none; }
+  #drawer .dh { padding:9px 12px; font-size:12px; color:#fff; border-bottom:1px solid var(--line);
+    display:flex; align-items:center; }
+  #libGrid { flex:1; overflow-y:auto; padding:8px; display:grid;
+    grid-template-columns:repeat(2,1fr); gap:8px; align-content:start; }
+  .lib { background:#232b35; border:1px solid var(--line); border-radius:6px; padding:6px; cursor:pointer; text-align:center; }
+  .lib:hover { border-color:#3a4656; }
+  .lib.sel { border-color:#5a9fd4; background:#2b3948; }
+  .lib img { width:100%; height:78px; object-fit:cover; border-radius:4px; background:#0e1116; display:block; }
+  .lib .nm { font-size:11px; color:var(--tx); margin-top:4px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+  /* ---------- 底部上下文工具条 ---------- */
+  #bot { position:absolute; left:0; right:0; bottom:0; height:34px; z-index:20;
+    background:var(--panel); border-top:1px solid var(--line);
+    display:flex; align-items:center; gap:12px; padding:0 12px; font-size:12px; }
+  #bot label { cursor:pointer; user-select:none; color:var(--tx); display:flex; align-items:center; gap:3px; }
+  #bot .spacer { margin-left:auto; }
+  #bot select { background:#232b35; color:var(--tx); border:1px solid var(--line); border-radius:4px;
+    padding:2px 4px; font-size:11px; max-width:200px; }
+  #btnCopy, #btnDefect2 { background:#2b3948; color:var(--tx); border:1px solid #3a4656; border-radius:4px;
+    padding:3px 10px; cursor:pointer; font-size:11px; }
+  #btnCopy:hover, #btnDefect2:hover { background:#35455a; }
+  #nextTxt { color:#9fc0e8; font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:420px; }
+  #toast { position:absolute; bottom:46px; left:50%; transform:translateX(-50%); z-index:40;
+    background:#1d3a28; color:#7bd88f; border:1px solid #3f7a52; border-radius:6px;
+    padding:6px 14px; font-size:12px; display:none; }
+</style>
+</head>
+<body>
+
+<div id="top">
+  <div class="logo">资产控制台 <span>B · tab 增强式</span></div>
+  <div id="tabs">
+    <button class="tb active" data-tab="assets">资产总览</button>
+    <button class="tb" data-tab="intake">进门分析</button>
+    <button class="tb" data-tab="defect">缺陷定位</button>
+  </div>
+  <div id="topRight">
+    <span class="pill DIM" id="pillPass">—</span>
+    <span class="pill DIM" id="pillLim">—</span>
+    <span class="pill DIM" id="pillRed">—</span>
+    <select id="gAsset"><option>加载中…</option></select>
+    <button id="btnDrawer">资产库 ▸</button>
+  </div>
+</div>
+
+<div id="pane-assets" class="pane active">
+  <div class="scroll">
+    <div class="muted" id="astatus">加载中…</div>
+    <div id="assetGrid"></div>
+  </div>
+</div>
+
+<div id="pane-intake" class="pane">
+  <div class="scroll">
+    <div id="intakeTop">
+      <input id="anapath" placeholder="粘贴模型绝对路径 (.glb/.obj/.zip)，如 C:\Users\...\Downloads\x.glb">
+      <div id="anabtns">
+        <button id="btnQuick">进门分析（快速层）</button>
+        <button id="btnDefect">出 defect 数据（blender 深检）</button>
+      </div>
+      <div id="anaout"></div>
+    </div>
+    <div id="intakeGrid"></div>
+  </div>
+</div>
+
+<div id="pane-defect" class="pane">
+  <div id="frameWrap"><iframe id="frame"></iframe></div>
+</div>
+
+<div id="drawer">
+  <div class="dh">资产库</div>
+  <div id="libGrid"></div>
+</div>
+
+<div id="bot">
+  <span id="botDefect" style="display:none; align-items:center; gap:12px;">
+    <label><input type="checkbox" id="vMesh" checked> 网格</label>
+    <label><input type="checkbox" id="vHeat"> 顶点热力</label>
+    <label><input type="checkbox" id="vWire"> 线框</label>
+    <label><input type="checkbox" id="vXray"> X光</label>
+    <label><input type="checkbox" id="vUv"> UV+贴图</label>
+    <label>姿态 <select id="vPose"><option>全部叠加</option></select></label>
+  </span>
+  <span id="botNext" style="display:none; align-items:center; gap:10px; min-width:0;">
+    <span id="nextTxt">—</span>
+    <button id="btnCopy">📋 复制下一步命令</button>
+    <button id="btnDefect2">缺陷定位</button>
+  </span>
+  <span class="spacer"></span>
+</div>
+
+<div id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+let STATUS = null, METAS = [], CUR = null, FRAME_READY = false;
+
+/* ---------- tab 切换 + 底栏上下文 ---------- */
+document.querySelectorAll('#tabs .tb').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#tabs .tb').forEach(x => x.classList.toggle('active', x === b));
+  for (const p of ['assets','intake','defect'])
+    $('pane-'+p).classList.toggle('active', b.dataset.tab === p);
+  const defect = b.dataset.tab === 'defect';
+  $('botDefect').style.display = defect ? 'flex' : 'none';
+  $('botNext').style.display = defect ? 'none' : 'flex';
+});
+
+/* ---------- 抽屉 ---------- */
+$('btnDrawer').onclick = () => {
+  const open = document.body.classList.toggle('drawer-open');
+  $('btnDrawer').classList.toggle('on', open);
+  $('btnDrawer').textContent = open ? '资产库 ▾' : '资产库 ▸';
+};
+
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.style.display = 'block';
+  clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 1600);
+}
+function copyText(txt) {
+  const done = () => toast('已复制到剪贴板');
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(txt).then(done).catch(() => fallbackCopy(txt, done));
+  else fallbackCopy(txt, done);
+}
+function fallbackCopy(txt, done) {
+  const ta = document.createElement('textarea');
+  ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+  document.body.appendChild(ta); ta.select();
+  try { document.execCommand('copy'); done(); } catch(e) { toast('复制失败'); }
+  document.body.removeChild(ta);
+}
+
+/* ---------- 数据源 ↔ 资产匹配（沿用 index.html 的 token 口径） ---------- */
+function matchMeta(asset) {
+  const tok = (asset.asset_id || '').split('_')[0];
+  return METAS.find(m => {
+    const nm = m.name.replace('defect_','').replace('.json','');
+    return nm.includes(asset.asset_id) || (asset.asset_id||'').includes(nm) || nm.includes(tok);
+  });
+}
+function shotDir(asset) {
+  const dirs = (STATUS.shots_dirs || []);
+  const tok = (asset.asset_id || '').split('_')[0];
+  return dirs.find(s => s.includes(tok) || s.includes((asset.dir||'').split('-').pop()));
+}
+
+/* ---------- 全局资产选择器 + 徽章 ---------- */
+function fillGlobalSelector() {
+  const sel = $('gAsset');
+  const opts = STATUS.assets.map((a,i) => {
+    const m = matchMeta(a);
+    const tag = (a.status||'').toUpperCase();
+    return `<option value="${i}" ${CUR===a?'selected':''}>${a.dir}${m?' ·有缺陷数据':' ·无数据'} · ${tag}</option>`;
+  }).join('');
+  sel.innerHTML = opts;
+}
+$('gAsset').onchange = e => {
+  const a = STATUS.assets[+e.target.value];
+  if (a) selectAsset(a);
+};
+
+function setBadges() {
+  const cnt = { pass:0, lim:0, red:0 };
+  for (const a of STATUS.assets) {
+    const s = (a.status||'').toUpperCase();
+    if (s === 'PASS') cnt.pass++;
+    else if (s === 'PASS_WITH_LIMITS') cnt.lim++;
+    else if (['BLOCKED','FAIL','MISSING'].includes(s)) cnt.red++;
+  }
+  $('pillPass').textContent = 'PASS ' + cnt.pass;
+  $('pillPass').className = 'pill ' + (cnt.pass ? 'PASS' : 'DIM');
+  $('pillLim').textContent = '超标 ' + cnt.lim;
+  $('pillLim').className = 'pill ' + (cnt.lim ? 'LIMITS' : 'DIM');
+  $('pillRed').textContent = '红 ' + cnt.red;
+  $('pillRed').className = 'pill ' + (cnt.red ? 'RED' : 'DIM');
+}
+
+/* ---------- 选中资产（全局联动：卡片高亮 + 抽屉高亮 + iframe 换数据） ---------- */
+function selectAsset(a) {
+  CUR = a;
+  document.querySelectorAll('.acard').forEach(el => el.classList.toggle('sel', el.dataset.id === a.asset_id));
+  document.querySelectorAll('.lib').forEach(el => el.classList.toggle('sel', el.dataset.id === a.asset_id));
+  const m = matchMeta(a);
+  if (m) {
+    FRAME_READY = false;
+    $('frame').src = '../index.html?data=' + encodeURIComponent(m.file);
+    $('nextTxt').textContent = '已加载缺陷数据：' + m.name + (m.sev_max!=null ? ' · 最坏 '+m.sev_max+'mm' : '');
+  } else {
+    $('nextTxt').textContent = a.dir + ' 暂无 defect 数据，可先进门分析或跑 defect 导出';
+  }
+  if (document.body.classList.contains('drawer-open') === false) {
+    // 缺陷 tab 默认收起抽屉保沉浸
+    if (document.querySelector('#tabs .tb.active').dataset.tab === 'defect') { /* 保持收起 */ }
+  }
+  fillGlobalSelector();
+}
+
+/* ---------- 资产总览卡片墙 ---------- */
+function renderAssets() {
+  const red = STATUS.red, yel = STATUS.yellow;
+  const rn = Array.isArray(red) ? red.length : (red ?? 0);
+  const yn = Array.isArray(yel) ? yel.length : (yel ?? 0);
+  $('astatus').textContent =
+    `${STATUS.assets.length} 资产 ｜ 红 ${rn} 黄 ${yn} ｜ status.json ${STATUS.generated || '—'}`;
+  $('assetGrid').innerHTML = STATUS.assets.map(a => {
+    const st = (a.status || 'MISSING').toUpperCase();
+    const glb = a.files?.glb?.exists ? `GLB ${a.files.glb.mb}MB` : 'GLB 缺';
+    const meta = `${a.tri ? a.tri.toLocaleString()+' tri' : ''}${a.joints ? ' · '+a.joints+' joints' : ''}\n${glb}${a.known_limits_n ? ' · known_limits '+a.known_limits_n : ''}`;
+    const acts = (a.actions || []).join('\n');
+    const m = matchMeta(a);
+    const sd = shotDir(a);
+    const shotImg = sd ? `<img src="/_rigcheck/reports/${sd}/${sd.replace(/^shots_/,'')}_grid.png"
+        onerror="this.style.display='none'" onload="this.style.display='block'">` : '';
+    return `<div class="acard ${CUR===a?'sel':''}" data-id="${a.asset_id}">
+      <h3>${a.dir}</h3>
+      <span class="st ${st}">${st}</span> <span style="color:var(--dim);font-size:11px;">指针 S${a.pointer ?? '—'}</span>
+      <div class="meta">${meta}</div>
+      ${acts ? `<div class="next">${acts.replace(/</g,'&lt;')}</div>` : ''}
+      <div class="abtns">
+        ${m ? `<button data-d="${m.file}">缺陷定位</button>` : ''}
+        ${a.files?.glb?.exists ? `<button data-p="${a.files.glb.path}" class="bintake">进门分析</button>` : ''}
+      </div>
+      ${shotImg}
+    </div>`;
+  }).join('');
+  $('assetGrid').querySelectorAll('.acard').forEach(el => {
+    el.onclick = ev => {
+      if (ev.target.tagName === 'BUTTON') return;
+      const a = STATUS.assets.find(x => x.asset_id === el.dataset.id);
+      if (a) { selectAsset(a); document.querySelector('#tabs .tb[data-tab="defect"]').click(); }
+    };
+  });
+  $('assetGrid').querySelectorAll('button[data-d]').forEach(b =>
+    b.onclick = ev => { ev.stopPropagation();
+      const a = STATUS.assets.find(x => x.asset_id === b.closest('.acard').dataset.id);
+      selectAsset(a); document.querySelector('#tabs .tb[data-tab="defect"]').click(); });
+  $('assetGrid').querySelectorAll('button.bintake').forEach(b =>
+    b.onclick = ev => { ev.stopPropagation();
+      $('anapath').value = b.dataset.p;
+      document.querySelector('#tabs .tb[data-tab="intake"]').click();
+      $('btnQuick').click(); });
+}
+
+/* ---------- 资产库抽屉缩略图网格 ---------- */
+function renderLibrary() {
+  $('libGrid').innerHTML = STATUS.assets.map(a => {
+    const sd = shotDir(a);
+    const tok = (a.asset_id||'').split('_')[0];
+    const img = sd
+      ? `<img src="/_rigcheck/reports/${sd}/${sd.replace(/^shots_/,'')}_grid.png" onerror="this.src='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22/>'">`
+      : `<img src="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22/>" style="display:none">`;
+    const st = (a.status||'').toUpperCase();
+    return `<div class="lib ${CUR===a?'sel':''}" data-id="${a.asset_id}" title="${a.dir} · ${st}">
+      ${sd ? img : '<div style="height:78px;display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:22px;">▢</div>'}
+      <div class="nm">${a.dir.split('-').pop()}</div>
+    </div>`;
+  }).join('');
+  $('libGrid').querySelectorAll('.lib').forEach(el =>
+    el.onclick = () => {
+      const a = STATUS.assets.find(x => x.asset_id === el.dataset.id);
+      if (a) { selectAsset(a); document.querySelector('#tabs .tb[data-tab="defect"]').click(); }
+    });
+}
+
+/* ---------- 进门分析 ---------- */
+function showAna(txt) {
+  const out = $('anaout'); out.style.display = 'block';
+  out.innerHTML = txt.split('\n').map(l => l.startsWith('⚠') ? `<span class="warn">${l}</span>` : l).join('\n');
+}
+const pathVal = () => $('anapath').value.trim();
+
+$('btnQuick').onclick = async () => {
+  if (!pathVal()) return showAna('⚠ 先填模型文件绝对路径');
+  $('btnQuick').disabled = true; showAna('分析中…（纯 Python 快速层，≤1 分钟）');
+  try {
+    const r = await (await fetch('/api/analyze', {method:'POST',
+      headers:{'Content-Type':'application/json'}, body: JSON.stringify({path: pathVal()})})).json();
+    showAna(r.error ? '⚠ ' + r.error : (r.report || '(无输出)'));
+    if (!r.error) loadIntake();
+  } catch(e) { showAna('⚠ 请求失败：' + e); }
+  finally { $('btnQuick').disabled = false; }
+};
+$('btnDefect').onclick = async () => {
+  if (!pathVal()) return showAna('⚠ 先填 .glb 绝对路径');
+  $('btnDefect').disabled = true; showAna('blender 探针跑姿态中…（1-3 分钟，别关页面）');
+  try {
+    const r = await (await fetch('/api/defect', {method:'POST',
+      headers:{'Content-Type':'application/json'}, body: JSON.stringify({path: pathVal()})})).json();
+    if (r.error) showAna('⚠ ' + r.error + '\n' + (r.log||''));
+    else {
+      showAna('✓ 已生成 ' + r.out + '\n' + (r.log||''));
+      await loadMetas();
+      const a = STATUS.assets.find(x => matchMeta(x) && matchMeta(x).file === r.out);
+      if (a) selectAsset(a);
+      document.querySelector('#tabs .tb[data-tab="defect"]').click();
+    }
+  } catch(e) { showAna('⚠ 请求失败：' + e); }
+  finally { $('btnDefect').disabled = false; }
+};
+
+async function loadIntake() {
+  try {
+    const items = await (await fetch('/api/intake')).json();
+    $('intakeGrid').innerHTML = items.map(m => {
+      const warns = m.text.split('\n').filter(l => l.startsWith('⚠'));
+      const first = m.text.split('\n')[0] || m.name;
+      return `<div class="irep" data-t="${encodeURIComponent(m.text.slice(0,8000))}">
+        <div class="ih">${first.replace('intake 进门分析: ','').slice(0,80)}
+          ${warns.length ? `<span class="warn">⚠${warns.length}</span>` : '✓'}</div>
+        ${warns.map(w => w.replace(/</g,'&lt;')).join('<br>') || '<span style="color:#7bd88f">无风险</span>'}
+      </div>`;
+    }).join('');
+    $('intakeGrid').querySelectorAll('.irep').forEach(el =>
+      el.onclick = () => showAna(decodeURIComponent(el.dataset.t)));
+  } catch(e) { $('intakeGrid').innerHTML = '<div class="muted">进门分析报告加载失败</div>'; }
+}
+
+/* ---------- 缺陷 tab：iframe 注入（隐藏内置 tab+侧栏，暴露 toggle 钩子） ---------- */
+function setupFrame() {
+  const f = $('frame');
+  f.onload = () => {
+    try {
+      const doc = f.contentDocument;
+      if (!doc) return;
+      const st = doc.createElement('style');
+      st.textContent = '#tabs{display:none!important}.pane{top:0!important}#panel{top:0!important}';
+      doc.head.appendChild(st);
+      if (doc.getElementById('tMesh')) doc.getElementById('tMesh').closest('#panel').style.top = '0';
+      FRAME_READY = true;
+      syncView();
+      buildPoseSelect();
+    } catch(e) { /* 跨域时静默 */ }
+  };
+}
+function V(id) { const d = $('frame').contentDocument; return d ? d.getElementById(id) : null; }
+function syncView() {
+  if (!FRAME_READY) return;
+  const map = { vMesh:'tMesh', vHeat:'tHeat', vWire:'tWire', vXray:'tXray', vUv:'tUv' };
+  for (const [src,dst] of Object.entries(map)) {
+    const de = V(dst), se = $(src);
+    if (de && se) { de.checked = se.checked; de.dispatchEvent(new Event('change')); }
+  }
+}
+function buildPoseSelect() {
+  const sel = $('vPose');
+  sel.innerHTML = '<option value="-1">全部叠加</option>';
+  try {
+    const recs = $('frame').contentWindow.__V;
+    const D = $('frame').contentWindow.D;
+    if (D && D.poses) {
+      D.poses.forEach((p,i) => {
+        const lbl = p.pose ? `${p.pose} ${p.axis}${p.deg>0?'+':''}${p.deg}°` : `${p.bone} ${p.axis}${p.deg>0?'+':''}${p.deg}°`;
+        const o = document.createElement('option'); o.value = i; o.textContent = `${lbl} · ${p.max_mm}mm`;
+        sel.appendChild(o);
+      });
+    }
+  } catch(e) {}
+}
+['vMesh','vHeat','vWire','vXray','vUv'].forEach(id => $(id).onchange = syncView);
+$('vPose').onchange = e => {
+  if (!FRAME_READY) return;
+  const d = $('frame').contentDocument;
+  const tAll = d.getElementById('tAll');
+  const idx = +e.target.value;
+  tAll.checked = (idx < 0);
+  tAll.dispatchEvent(new Event('change'));
+  if (idx >= 0) {
+    const list = d.getElementById('list');
+    if (list && list.children[idx]) list.children[idx].click();
+  }
+};
+
+/* ---------- 底栏（总览/进门 tab）：下一步命令一键复制 ---------- */
+function currentNextCmd() {
+  if (CUR) {
+    const acts = CUR.actions || [];
+    if (acts.length) return acts.join('\n');
+    const m = matchMeta(CUR);
+    if (m) return `python _rigcheck\\viewer_serve.py   # 打开控制台看 ${m.name}`;
+  }
+  return 'python _rigcheck\\run.py status';
+}
+$('btnCopy').onclick = () => copyText(currentNextCmd());
+$('btnDefect2').onclick = () => {
+  const m = CUR && matchMeta(CUR);
+  if (m) { selectAsset(CUR); document.querySelector('#tabs .tb[data-tab="defect"]').click(); }
+  else { document.querySelector('#tabs .tb[data-tab="intake"]').click(); $('anapath').focus(); }
+};
+
+/* ---------- 启动 ---------- */
+async function loadMetas() {
+  try { METAS = await (await fetch('/api/datasources')).json(); }
+  catch(e) { METAS = []; }
+}
+(async function init() {
+  setupFrame();
+  try { STATUS = await (await fetch('/api/status')).json(); }
+  catch(e) { STATUS = null; }
+  await loadMetas();
+  if (STATUS && STATUS.assets) {
+    setBadges();
+    // 默认选最新一份有 defect 数据的资产
+    CUR = STATUS.assets.find(a => matchMeta(a)) || STATUS.assets[0] || null;
+    renderAssets();
+    renderLibrary();
+    fillGlobalSelector();
+    selectAsset(CUR);
+    loadIntake();
+  } else {
+    $('astatus').textContent = 'status 数据不可用（裸 http.server 无 /api）；缺陷定位仍可用';
+    $('pillPass').textContent = '无 /api';
+  }
+})();
+</script>
+</body>
+</html>
