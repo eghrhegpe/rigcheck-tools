@@ -651,6 +651,11 @@ def main(argv):
         "aspect_model": round(aspect_m, 4),
         "aspect_ratio_model_over_ref": round(aspect_m / aspect_r, 4) if aspect_r else None,
         "controls": {
+            # 镜像对照的强度：实测四件 Δ 只有 0.002–0.086（三件甚至「镜像后略更贴」），
+            # 因为它只对**轮廓**做左右翻转，而近对称站姿翻转后形状仍相近。
+            # 所以它**不能单独用来判镜像**（docs/125 §四）——字段里写清楚，
+            # 免得有人只看到 Δ 就下结论。判镜像看 chirality_* 的判词。
+            "mirror_signal_strength": "weak（近对称站姿无判别力，勿据此判镜像）",
             "iou_mirrored_model": round(v_mirror, 4),
             "delta_iou_mirror": round(abs(v_all - v_mirror), 4),
             "iou_model_squeezed_0.8": round(v_sq, 4),
@@ -666,8 +671,10 @@ def main(argv):
 
     print(f"IoU={res['iou']:.4f}  躯干带宽度误差 均 {torso_err_mean:.1%} / 峰 {torso_err_max:.1%}  "
           f"长宽比 模型/设定图 = {res['aspect_ratio_model_over_ref']}")
-    print(f"对照: 镜像 IoU={v_mirror:.4f} (Δ={res['controls']['delta_iou_mirror']:.4f})  "
+    print(f"对照(弱信号·近对称站姿上无判别力，勿据此判镜像): "
+          f"镜像 IoU={v_mirror:.4f} (Δ={res['controls']['delta_iou_mirror']:.4f})  "
           f"横向压 80% IoU={v_sq:.4f} (Δ={res['controls']['delta_iou_squeeze']:.4f})")
+    print("判镜像看上面 chirality 的判词；横向比例失真看压扁 Δ")
     print(f"输出: {out_png} / {out_json}")
     return 0
 

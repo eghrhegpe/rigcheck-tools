@@ -124,6 +124,7 @@ def gate(path, edge_mm=0.0):
     max_infl = 0
     jmax = -1
     prim_with_weight_no_skin = 0
+    weights_unread = 0
 
     # 权重解剖：joint 索引 → 骨名（取第一个 skin 的调色板；本项目资产均单 skin）
     joint_names = []
@@ -158,6 +159,8 @@ def gate(path, edge_mm=0.0):
                 prim_with_weight_no_skin += 1
             if "WEIGHTS_0" in at and binc is not None:
                 rows = accessor_rows(g, binc, at["WEIGHTS_0"])
+                if rows is None:      # sparse accessor：权重扫描会整段跳过，别静默
+                    weights_unread += 1
                 jrows = (accessor_rows(g, binc, at["JOINTS_0"])
                          if "JOINTS_0" in at else None)
                 if rows:
@@ -203,6 +206,16 @@ def gate(path, edge_mm=0.0):
         rec["up_extent"] = [round(bbmax[i] - bbmin[i], 4) for i in range(3)]
 
     # ---------- 判定 ----------
+    # 多 skin：权重解剖只读第一个 skin 的 joint 调色板（本项目交付件均单 skin，但多 skin
+    # 是合法 glTF），出错声而不是静默把权重记到别的骨上（2026-11-29）。
+    if len(skins) > 1:
+        add("WARN", "MULTI_SKIN_ANATOMY",
+            f"{len(skins)} 个 skin：权重解剖只按第一个 skin 的 joint 调色板记名，"
+            "其余 skin 的权重会被漏记或错记到同名索引")
+    if weights_unread:
+        add("WARN", "WEIGHTS_SPARSE_SKIPPED",
+            f"{weights_unread} 个 primitive 的 WEIGHTS_0 是 sparse accessor，权重扫描已跳过："
+            "本报告的 weight_sum / unweighted / anatomy 段不覆盖这些 primitive")
     if prim_with_weight_no_skin:
         add("FAIL", "RIG_NO_SKIN",
             f"{prim_with_weight_no_skin} 个 primitive 带 JOINTS_0/WEIGHTS_0，但文件里没有 skin —— "

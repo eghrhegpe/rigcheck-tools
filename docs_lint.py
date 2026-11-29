@@ -123,7 +123,50 @@ def lint(root: Path):
         if p.name != "README.md" and not re.match(r"^\d{3}-", p.name):
             infos.append(f"docs/{p.name} 无三位编号前缀（收录规则见 docs/README.md 末节）")
 
+    # ⑥ 清单条目链接形态（2026-11-29 加）：反引号文件名在 GitHub 上是灰底代码、点不动，
+    #    本地看「收录了」、网页上看就是满屏断链。全量清单首列必须是 [x.md](x.md) 链接。
+    #    只查「首列恰好是一个存在的 `NNN-*.md`」的行，bullet/目录行（vrm-tutorial/）不误报。
+    section = ""
+    for i, line in enumerate(readme_text.splitlines(), 1):
+        if line.startswith("## "):
+            section = line[3:].strip()
+            continue
+        if section != "全量清单" or not line.startswith("|"):
+            continue
+        m = re.match(r"^\|\s*`(\d{3}-[\w.\-]+\.md)`\s*\|", line)
+        if m and (docs / m.group(1)).exists():
+            problems.append(f"docs/README.md:{i} 清单条目 `{m.group(1)}` 是裸文件名"
+                            f"（GitHub 渲染成代码文本点不动）→ run.py docslint --fix 一键链接化")
+
     return problems, infos
+
+
+RE_TABLE_DOC = re.compile(r"^\|\s*`(\d{3}-[\w.\-]+\.md)`\s*\|")
+
+
+def fix_links(docs_dir: Path) -> int:
+    """把「全量清单」表格首列的裸 `NNN-xxx.md` 转成 [name](name) 真链接（就地改 docs/README.md）。
+
+    只动全量清单章节、只动首列恰好是一个存在文件的行；已是链接的行（701）原样跳过。
+    返回改动行数。
+    """
+    readme = docs_dir / "README.md"
+    lines = readme.read_text(encoding="utf-8").splitlines(keepends=True)
+    section, changed = "", 0
+    for i, line in enumerate(lines):
+        if line.startswith("## "):
+            section = line[3:].strip()
+            continue
+        if section != "全量清单" or not line.startswith("|"):
+            continue
+        m = RE_TABLE_DOC.match(line)
+        if m and (docs_dir / m.group(1)).exists():
+            name = m.group(1)
+            lines[i] = line[:m.start(1) - 1] + f"[`{name}`]({name})" + line[m.end(1) + 1:]
+            changed += 1
+    if changed:
+        readme.write_text("".join(lines), encoding="utf-8")
+    return changed
 
 
 def main(argv=None) -> int:

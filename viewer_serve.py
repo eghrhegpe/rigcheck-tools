@@ -11,6 +11,8 @@ API（前端/均可直接 fetch）:
   GET  /api/intake        → [{file, mtime, kb, text}]  进门分析报告列表
   POST /api/analyze       → {"path": 绝对路径}   跑 intake 快速层, 返回报告尾部
   POST /api/defect        → {"path": .glb 绝对路径} blender 出 defect_<名>.json
+  POST /api/defect        → {"path": .glb, "mode":"anim"} 出 animdefect_<名>.json
+                            （动作逐帧超线边 + 骨归因; 2026-11-29 新增, docs/505）
                             （1-3 分钟, 同步阻塞, 前端转圈）
 
 健壮性（2026-11-29 后端审计落地, docs/105）:
@@ -72,6 +74,16 @@ def _tex_dims(b64):
         return {"w": w, "h": h, "pow2": (w & (w - 1)) == 0 and (h & (h - 1)) == 0}
     except Exception:
         return None
+
+def _kind(name):
+    """数据源类型：defect/animdefect=缺陷导出（可渲染），其余是 B 层体检读数（仅列表展示）"""
+    if name.startswith(("defect_", "animdefect_")):
+        return "defect"
+    if name.startswith("ref_overlay_"):
+        return "overlay"
+    if "_peek" in name or "rigfit" in name or name.startswith("e1_"):
+        return "intake"
+    return "misc"
 
 def defect_meta(fp):
     """读 defect json 头部摘要；按 mtime 进程内缓存（10MB 级文件多时线性收益明显）"""
@@ -142,8 +154,9 @@ class Handler(SimpleHTTPRequestHandler):
         if p == "/api/datasources":
             out = []
             # B 层进门体检 JSON（obj_peek/part_peek/uv_peek/rigfit 等）+ 缺陷导出，两类都进数据源
-            pats = ("defect_*.json", "*obj_peek*.json", "*objpeek*.json", "*part_peek*.json",
-                    "*rigfit*.json", "*uv_peek*.json", "e1_*.json", "ref_overlay_*.json")
+            pats = ("defect_*.json", "animdefect_*.json", "*obj_peek*.json", "*objpeek*.json",
+                    "*part_peek*.json", "*rigfit*.json", "*uv_peek*.json", "e1_*.json",
+                    "ref_overlay_*.json")
             seen = set()
             for pat in pats:
                 for fp in sorted(glob.glob(os.path.join(REPORTS, pat)),
@@ -151,7 +164,7 @@ class Handler(SimpleHTTPRequestHandler):
                     b = os.path.basename(fp)
                     if b not in seen:
                         seen.add(b)
-                        out.append({"file": "/_rigcheck/reports/" + b,
+                        out.append({"file": "/_rigcheck/reports/" + b, "kind": _kind(b),
                                     "name": b, "mtime": os.path.getmtime(fp),
                                     "kb": os.path.getsize(fp) // 1024, **defect_meta(fp)})
             out.sort(key=lambda x: -x["mtime"])
@@ -235,8 +248,9 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json({"report": text or "(无输出)",
                                "report_files": sorted(glob.glob(os.path.join(REPORTS, "intake", "*.txt")), key=os.path.getmtime)[-3:]})
 
-        if p == "/api/defect":       # 深检层: blender defect_export (GLB 形变模式)
+        if p == "/api/defect":       # 深检层: blender defect_export (GLB 形变模式) / 动作模式
             path = req.get("path", "")
+            mode = req.get("mode", "deform")
             if not os.path.isfile(path):
                 return self._json({"error": f"文件不存在: {path}"}, 400)
             if not path.lower().endswith(".glb"):
@@ -244,6 +258,28 @@ class Handler(SimpleHTTPRequestHandler):
             if not BLENDER:
                 return self._json({"error": "找不到 blender.exe (设 RIGCHECK_BLENDER 环境变量)"}, 500)
             stem = re.sub(r"[^\w\-]", "_", os.path.splitext(os.path.basename(path))[0])
+            if mode == "anim":
+                # 动作模式: 逐帧超线边 + 骨归因（2026-11-29, docs/505）
+                out = os.path.join(REPORTS, f"animdefect_{stem}.json")
+                cmd = [BLENDER, "-b", "--python", os.path.join(HERE, "anim_defect_export.py"),
+                       "--", "--glb", path, "--out", out]
+                for k in ("step", "top_frames", "top_edges"):
+                    if k in req:
+                        cmd += ["--" + k.replace("_", "-"), str(req[k])]
+                with _DEFECT_LOCK:
+                    try:
+                        r = subprocess.run(cmd, capture_output=True, text=True, timeout=1800, cwd=ROOT)
+                    except subprocess.TimeoutExpired:
+                        return self._json({"error": "blender 超时(>1800s)被终止"}, 504)
+                ok = False
+                try:
+                    _load_json_checked(out)
+                    ok = True
+                except Exception:
+                    pass
+                tail = "\n".join((r.stdout + r.stderr).strip().splitlines()[-12:])
+                return self._json({"ok": ok, "out": "/_rigcheck/reports/" + os.path.basename(out),
+                                   "log": tail})
             out = os.path.join(REPORTS, f"defect_{stem}.json")
             # 探针自动匹配: 现成 *_deform.json 里取与 stem 公共前缀最长者（unicorn_deform ↔ unicorn_animated）
             probe = req.get("probe")

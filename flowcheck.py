@@ -17,6 +17,9 @@ import sys, os, json, argparse, subprocess, re
 from collections import defaultdict
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+from blender_path import try_find  # noqa: E402  Blender 发现的唯一实现
 
 def sh(cmd):
     """跑探针脚本并返回 stdout；失败返回 None。"""
@@ -75,8 +78,8 @@ def obj_stats(obj_path):
         'uv_coverage': uv_faces / len(faces) if faces else 0.0,
     }
 
-BLENDER = os.environ.get('BLENDER_EXE') or os.path.join(
-    r'C:\Program Files\Blender Foundation\Blender 5.2', 'blender.exe')
+# Blender 路径统一走 blender_path.try_find()（RIGCHECK_BLENDER / BLENDER_EXE 都认），
+# 不再在这里硬编码版本——硬编码 5.2 在换版本时会让 uv_island_count 静默失败。
 
 def uv_island_count(obj_path):
     """blender -b 数 UV 岛：loop 邻接合并——同面相邻 loop + 跨面共享（同顶点+同UV）的 loop。
@@ -111,8 +114,11 @@ def uv_island_count(obj_path):
         "islands=len({find(li) for li in range(len(me.loops))})\n"
         "print('UV_ISLANDS='+str(islands))\n"
     ) % obj_path
+    bl = try_find()
+    if not bl:
+        return None, 'blender not found (set RIGCHECK_BLENDER or BLENDER_EXE)'
     try:
-        r = subprocess.run([BLENDER, '-b', '--python-expr', script],
+        r = subprocess.run([bl, '-b', '--python-expr', script],
                            capture_output=True, text=True, timeout=300,
                            encoding='utf-8', errors='replace')
     except Exception as e:
@@ -148,7 +154,7 @@ def check_stage(obj_st, glb_path, obj_path=None):
     islands, err = uv_island_count(obj_path) if obj_path else (None, 'no obj path')
     if islands is None:
         out.append(('S3', 'UV 岛数（< 60 为宜；茅场少岛大块口径）', f'ERR({err[:40]})',
-                    True, '数不出，手工核（mesh UV 编辑器看岛数）'))
+                    None, '环境问题（Blender 未找到/读取失败）：不判过也不判红；装好 Blender 后重跑'))
     else:
         ok_isl = islands <= 60
         out.append(('S3', 'UV 岛数（< 60 为宜；茅场少岛大块口径）', islands, ok_isl,
@@ -196,6 +202,18 @@ def check_stage(obj_st, glb_path, obj_path=None):
         else:
             out.append(('S2', '主骨承载（未读到 anatomy）', '-', True,
                         'glb_gate 旧版报告，重跑一次即得'))
+        # S3 第三问：材质在、贴图不在 = 白模交付（docs/135 §五#2）。
+        # 小春 17:39 那版起就是 images=0 / materials=1，材质里 baseColorTexture 为 None，
+        # 而四条闸门没有一条把「有材质但零贴图」当红项 —— 它在引擎里是纯灰模。
+        # 放进 flowcheck 而不是全树闸门：全树 62 件里 14 件命中，大半是 upstream 示例
+        # 与已废弃的中间版本（congyu_animated / *_rigged_v2 …），整树报会把真问题淹掉。
+        mats, imgs = gj.get('materials') or 0, gj.get('images') or 0
+        if mats:
+            out.append(('S3', '材质带贴图（materials>0 时 images 应 >0）',
+                        f'{mats} mat / {imgs} img', imgs > 0,
+                        '有材质但零贴图＝白模交付：贴图源文件多半已从盘上消失（导出时报 '
+                        'PACK_FAIL|missing）。别在材质里塞纯色糊过去——找回源图或从上游件重烘'
+                        if imgs == 0 else ''))
         # S4：动作是活的还是常量（docs/133）。
         # GLB 里 channels=219 看着一切正常，但整段没一条通道超过 2 帧 = 定格。
         keys = gj.get('anim_keys') or []
@@ -257,7 +275,7 @@ def main(argv=None):
         print(f'flowcheck: OBJ = {obj_path}')
         st = obj_stats(obj_path)
         print(f'  顶点 {st["verts"]} / 面 {st["faces"]} / 三角 {st["tris"]} / '
-              f'连通块 {st["components"]} / UV �占比 {st["uv_coverage"]:.2%}')
+              f'连通块 {st["components"]} / UV 占比 {st["uv_coverage"]:.2%}')
         rows = check_stage(st, glb_path, obj_path)
     # GLB 路径修正：目录模式可能没抓到根目录的 glb
     if os.path.isdir(target) and glb_path is None:
@@ -270,10 +288,15 @@ def main(argv=None):
     first_red = True
     out_json = []
     for stage, name, val, ok, hint in rows:
-        mark = 'PASS' if ok else ('FAIL' if first_red else 'WARN')
-        if not ok and first_red:
+        if ok is None:
+            mark = 'SKIP'          # 未判定（环境缺失等）：不判过、也不判红
+        elif ok:
+            mark = 'PASS'
+        elif first_red:
+            mark = 'FAIL'          # 第一次亮红即「漏步骤点」
             first_red = False
-            mark = 'FAIL'  # 第一次亮红即「漏步骤点」
+        else:
+            mark = 'WARN'
         line = f'[{mark}] {stage:<8} {name}: {val}'
         if hint: line += f'\n         ↳ {hint}'
         print(line)

@@ -27,6 +27,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import status_scan  # run.py status 的实现体（同目录，纯 stdlib 不开 Blender）
+import blender_path  # Blender 可执行文件发现的唯一实现
+from rigcheck_util import pad as _pad  # 纯 Python 侧唯一实现（status_scan 共用）
 
 HERE = Path(__file__).resolve().parent
 REPORTS = HERE / "reports"
@@ -56,12 +58,6 @@ BUDGET_TIERS = {
     # 目标 ≤1,500。bones=0 表示不查骨数（道具通常无骨）。
     "prop":      {"tri": 1500,  "bones": 0},
 }
-
-
-def _pad(s: str, width: int) -> str:
-    """按显示宽度补空格：中文算 2 列，否则表格会歪。"""
-    w = sum(2 if ord(c) > 127 else 1 for c in s)
-    return s + " " * max(0, width - w)
 
 
 def _ratio_band(ratio: float) -> str:
@@ -277,16 +273,8 @@ def cmd_status(a) -> int:
 
 
 def find_blender() -> str:
-    env = os.environ.get("RIGCHECK_BLENDER")
-    if env and Path(env).exists():
-        return env
-    cands = []
-    for root in (Path(r"C:\Program Files\Blender Foundation"), Path(r"C:\Program Files\Blender")):
-        if root.exists():
-            cands += sorted(root.glob("Blender */blender.exe"), reverse=True)
-    if not cands:
-        raise SystemExit("找不到 blender.exe，先设环境变量 RIGCHECK_BLENDER")
-    return str(cands[0])
+    """兼容旧调用名；实现已收进 blender_path.py（RIGCHECK_BLENDER / BLENDER_EXE 都认）。"""
+    return blender_path.find()
 
 
 def run(cmd: list[str], label: str, keep=None, verbose=False) -> subprocess.CompletedProcess:
@@ -552,44 +540,181 @@ def cmd_shots(a) -> int:
     return r.returncode
 
 
+def _overlay_asset_glb(ad: Path):
+    """资产目录 → (asset.json 路径, 当前指针 GLB 路径, refs 登记)"""
+    aj = ad / "asset.json" if ad.is_dir() else ad
+    if not aj.is_file():
+        return None, None, {}
+    meta = json.loads(aj.read_text(encoding="utf-8"))
+    glb = meta.get("files", {}).get("glb", "")
+    if not glb:
+        return aj, None, meta.get("refs") or {}
+    glb = str(ROOT / glb) if not Path(glb).is_absolute() else glb
+    return aj, glb, meta.get("refs") or {}
+
+
+def _overlay_ref(ad: Path, refs: dict, explicit: str = "") -> str:
+    """基准立绘的取法顺序：命令行 --ref > asset.json 的 refs.character_art（相对资产目录）。
+
+    为什么要有登记：基准立绘是**资产的事实**，不是谁在命令行里敲的路径。
+    落在 shell 历史里，换个人/换台机器就找不到「当时到底拿哪张图量的」。
+    """
+    if explicit:
+        p = Path(explicit)
+        return str(p if p.is_absolute() else (ROOT / p))
+    rel = (refs or {}).get("character_art", "")
+    if not rel:
+        return ""
+    base = ad if ad.is_dir() else ad.parent
+    return str(base / rel)
+
+
+def _overlay_run(glb: str, ref: str, outdir: Path) -> tuple:
+    """跑一次叠加，返回 (returncode, 读数 dict 或 None, 打印行)"""
+    p = Path(glb)
+    out_png = outdir / f"ref_overlay_{p.stem}.png"
+    out_json = outdir / f"ref_overlay_{p.stem}.json"
+    res = subprocess.run(
+        [sys.executable, str(HERE / "ref_overlay.py"),
+         "--glb", str(p), "--ref", str(ref), "--out", str(out_png),
+         "--json", str(out_json)],
+        capture_output=True, text=True, encoding="utf-8", errors="replace")
+    data = None
+    if out_json.is_file():
+        try:
+            data = json.loads(out_json.read_text(encoding="utf-8"))
+        except ValueError:
+            data = None
+    return res.returncode, data, (res.stdout or "")
+
+
+def _sha16(path) -> str:
+    import hashlib
+    try:
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        return h.hexdigest()[:16]
+    except OSError:
+        return ""
+
+
 def cmd_overlay(a) -> int:
     """设定图正视图 叠 模型正视图：轮廓对照 + 辅助读数（**不进闸门**，见 docs/127）"""
-    import subprocess
+    outdir = Path(a.outdir) if a.outdir else REPORTS
+    outdir.mkdir(parents=True, exist_ok=True)
+
+    # ---- 只查新鲜度：不重渲，看现有读数还作不作废（纯读文件，不开 Blender）----
+    if a.check:
+        import ref_overlay as _ro
+        cur_tool = _ro._tool_version()
+        rows = []
+        for ad in sorted(ROOT.iterdir()):
+            if not ad.is_dir():
+                continue
+            aj, glb, refs = _overlay_asset_glb(ad)
+            if aj is None or not glb or not Path(glb).exists():
+                continue
+            ref = _overlay_ref(ad, refs, "")
+            jf = REPORTS / f"ref_overlay_{Path(glb).stem}.json"
+            if not jf.is_file():
+                rows.append((ad.name, "无读数", "还没量过"))
+                continue
+            try:
+                d = json.loads(jf.read_text(encoding="utf-8"))
+            except ValueError:
+                rows.append((ad.name, "读数损坏", str(jf)))
+                continue
+            why = []
+            if d.get("glb_sha256") and d["glb_sha256"] != _sha16(glb):
+                why.append("交付件已换")
+            if d.get("ref_sha256") and ref and Path(ref).exists() and d["ref_sha256"] != _sha16(ref):
+                why.append("基准立绘已换")
+            if d.get("tool_version") and d["tool_version"] != cur_tool:
+                why.append(f"工具已变({d['tool_version']}→{cur_tool})，跨版本读数不可比")
+            rows.append((ad.name, f"IoU {d.get('iou')}", "、".join(why) if why else "FRESH"))
+        print("== 设定图叠加 读数新鲜度 ==")
+        for n, v, w in rows:
+            print(f"{n:<26}{v:<12}{w}")
+        fresh = [r for r in rows if r[2] == "FRESH"]
+        stale = [r for r in rows if r[2] not in ("FRESH", "还没量过")]
+        none = [r for r in rows if r[2] == "还没量过"]
+        print("\n" + f"{len(fresh)}/{len(rows)} 件读数新鲜"
+              + (f"；{len(stale)} 件过期 → 重跑 `run.py overlay --all`" if stale else "；无过期读数"))
+        if none:
+            print(f"     另有 {len(none)} 件没量过：" + "、".join(r[0] for r in none))
+        return 1 if stale else 0
+
+    # ---- 全树刷一遍：登记了基准立绘的件都重测，并标出「读数已过期」的 ----
+    if a.all:
+        rows, skips = [], []
+        for ad in sorted(ROOT.iterdir()):
+            if not ad.is_dir():
+                continue
+            aj, glb, refs = _overlay_asset_glb(ad)
+            if aj is None or not glb:
+                continue
+            if not Path(glb).exists():
+                skips.append((ad.name, f"指针件不存在 {glb}"))
+                continue
+            ref = _overlay_ref(ad, refs, "")
+            if not ref or not Path(ref).exists():
+                skips.append((ad.name, "没登记基准立绘（asset.json 的 refs.character_art）"))
+                continue
+            rc, data, out = _overlay_run(glb, ref, outdir)
+            if rc != 0 or not data:
+                last = [x for x in out.splitlines() if x.strip()][-1:] or ["（无输出）"]
+                skips.append((ad.name, f"拒出数/失败：{last[0][:70]}"))
+                continue
+            cur = _sha16(glb)
+            stale = bool(cur and data.get("glb_sha256") and cur != data["glb_sha256"])
+            rows.append({"asset": ad.name, "iou": data.get("iou"),
+                         "torso_mean": data.get("torso_width_err_mean"),
+                         "torso_max": data.get("torso_width_err_max"),
+                         "aspect": data.get("aspect_ratio_model_over_ref"),
+                         "pad": data.get("canvas_pad_px"), "clipped": data.get("model_clipped"),
+                         "tool_version": data.get("tool_version"),
+                         "glb_sha256": data.get("glb_sha256"), "glb_sha256_now": cur,
+                         "stale": stale, "ref": str(Path(ref).relative_to(ROOT))})
+        print("== 设定图叠加 全树刷新 ==")
+        print(f"{'资产':<14}{'IoU':>7}  {'躯干均/峰':>12}  {'长宽比':>7}  {'补白':>6}  状态")
+        for r in rows:
+            st = "STALE(文件已换)" if r["stale"] else "OK"
+            print(f"{r['asset']:<14}{r['iou']:>7.4f}  {r['torso_mean']*100:>5.1f}%/{r['torso_max']*100:>4.1f}%  "
+                  f"{r['aspect']:>7.3f}  {r['pad']:>6}  {st}")
+        for n, why in skips:
+            print(f"{n:<14}{'—':>7}  {'—':>12}  {'—':>7}  {'—':>6}  跳过：{why}")
+        summ = {"date": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                "rows": rows, "skipped": [{"asset": n, "reason": w} for n, w in skips]}
+        (outdir / "ref_overlay_all.json").write_text(
+            json.dumps(summ, ensure_ascii=False, indent=2), encoding="utf-8")
+        print("\n汇总 → " + str(outdir / "ref_overlay_all.json"))
+        return 0
+
     glb = a.glb
-    if not glb and a.asset:
-        # 用资产目录 → 直接读 asset.json 的**当前指针**件。
-        # 为什么必须这样取：交付文件名 ≠ 指针（丛雨/芳乃/小春/芦花的指针是
-        # *_sym_animated.glb，同目录的 *_tripo_animated.glb 是另一套骨架），
-        # 拿错文件读数全废（2026-11-29 本轮踩过）。
-        ad = Path(a.asset)
-        aj = ad / "asset.json" if ad.is_dir() else ad
-        if not aj.is_file():
+    ad = Path(a.asset) if a.asset else None
+    if not glb and ad is not None:
+        aj, glb, refs = _overlay_asset_glb(ad)
+        if aj is None:
             raise SystemExit(f"找不到 {aj}")
-        meta = json.loads(aj.read_text(encoding="utf-8"))
-        glb = meta.get("files", {}).get("glb", "")
         if not glb:
             raise SystemExit(f"{aj} 里没有 files.glb")
-        glb = str(ROOT / glb) if not Path(glb).is_absolute() else glb
         print(f"指针件: {glb}")
+        a.ref = a.ref or _overlay_ref(ad, refs, "")
     if not glb:
         raise SystemExit("需要 --glb 或 --asset")
     p = Path(glb)
-    r = Path(a.ref)
+    r = Path(a.ref) if a.ref else None
     if not p.exists():
         raise SystemExit(f"找不到 {p}")
-    if not r.exists():
-        raise SystemExit(f"找不到 {r}")
-    outdir = Path(a.outdir) if a.outdir else REPORTS
-    outdir.mkdir(parents=True, exist_ok=True)
-    out_png = outdir / f"ref_overlay_{p.stem}.png"
-    res = subprocess.run(
-        [sys.executable, str(HERE / "ref_overlay.py"),
-         "--glb", str(p), "--ref", str(r), "--out", str(out_png),
-         "--json", str(outdir / f"ref_overlay_{p.stem}.json")],
-        capture_output=True, text=True, encoding="utf-8", errors="replace")
-    for ln in (res.stdout or "").splitlines():
+    if not r or not r.exists():
+        raise SystemExit("需要 --ref（单张竖版立绘/设定图），"
+                         "或先在 asset.json 里登记 refs.character_art")
+    rc, data, out = _overlay_run(str(p), str(r), outdir)
+    for ln in out.splitlines():
         print(ln)
-    return res.returncode
+    return rc
 
 
 def cmd_rigfit(a) -> int:
@@ -614,7 +739,11 @@ def cmd_objdiff(a) -> int:
 
 def cmd_docslint(a) -> int:
     import docs_lint
-    problems, infos = docs_lint.lint(Path(a.path))
+    root = Path(a.path)
+    if getattr(a, "fix", False):
+        n = docs_lint.fix_links(root / "docs")
+        print(f"docslint --fix：清单条目链接化 {n} 行" + ("（已是链接，无改动）" if n == 0 else ""))
+    problems, infos = docs_lint.lint(root)
     for p in problems:
         print("× " + p)
     for i in infos:
@@ -623,8 +752,84 @@ def cmd_docslint(a) -> int:
     return 1 if problems else 0
 
 
+def cmd_toollint(a) -> int:
+    """工具索引覆盖率：`_rigcheck/*.py` 是否都在 `docs/016-*.md` 正文里挂过一行。
+
+    为什么要机器查：016 自称「全量索引」，但写出当天就有 11 个新工具没进表——
+    人肉维护的索引一旦过期，新工具就等于不存在（没人找得到它）。
+    以 stem 做整词匹配（`ref_overlay` 不会因 `ref_overlay_render` 出现而蒙混过关）。
+    """
+    root = Path(a.path).resolve()
+    docs_dir = root / "docs"
+    doc = next(iter(sorted(docs_dir.glob("016-*.md"))), None) if docs_dir.is_dir() else None
+    if doc is None:
+        print("[SKIP] 找不到 docs/016-*.md（工具仓库单独 checkout 时属正常）")
+        return 0
+    text = doc.read_text(encoding="utf-8", errors="replace")
+    here = root / "_rigcheck"
+    if not here.is_dir():
+        here = HERE
+    scripts = sorted(p.stem for p in here.glob("*.py") if p.name != "__init__.py")
+    missing, temps = [], []
+    for stem in scripts:
+        if stem.startswith("_"):
+            temps.append(stem)
+        elif not re.search(rf"(?<![A-Za-z0-9_]){re.escape(stem)}(?![A-Za-z0-9_])", text):
+            missing.append(stem)
+    if missing:
+        print(f"× 未挂进 {doc.name} 的工具 {len(missing)} 个：")
+        for s in missing:
+            print("   - " + s)
+    if temps:
+        print(f"· 临时脚本 {len(temps)} 个（_tmp_*，请清理或改名）：" + " ".join(temps))
+    print(f"\ntoollint：{len(scripts)} 个脚本 / 未挂 {len(missing)} / 临时 {len(temps)}")
+    return 1 if missing else 0
+
+
+def cmd_table(a) -> int:
+    """手写文档里的「机器可导出片段」生成 / 校验（docgen）。
+
+    为什么需要：文档全是手写 markdown，但其中「各资产现状表」「工具计数」
+    这类内容本来就能从 status.json / 目录扫导出。手抄的结果已经漂了
+    （016 标题写 92 个脚本、README 两处写 72 工具、根 README 写 89 个探针）。
+    改成 `<!-- auto:xxx -->` 生成块后，漂了会被 doctor 拦下。
+
+    --write 直接重写；--check 只报（doctor 走这条）。
+    """
+    import docgen
+    root = Path(a.path).resolve()
+    if getattr(a, "write", False):
+        n = docgen.write(root)
+        print(f"\ntable --write：重写 {n} 个文档")
+        return 0
+    problems, infos = docgen.check(root)
+    for p in problems:
+        print("× " + p)
+    for i in infos:
+        print(i)
+    print(f"\ntable-check：{len(problems)} 个过期/不一致生成块")
+    return 1 if problems else 0
+
+
+def cmd_critique(a) -> int:
+    """锐评结论台账校验（critique_log）。
+
+    锐评的结论必须落在**预先声明**的主题域里、三档之一、挂得住证据，
+    否则下一轮就没人知道当初提过什么、实现了没有。
+    """
+    import critique_log
+    root = Path(a.path).resolve()
+    problems, infos = critique_log.check(root)
+    for i in infos:
+        print("· " + i)
+    for p in problems:
+        print("× " + p)
+    print(f"\ncritique-check：{len(problems)} 个问题")
+    return 1 if problems else 0
+
+
 def cmd_doctor(a) -> int:
-    """一条命令串跑全部只读秒级体检：status + layout + docslint + flowcheck + backup_manifest。
+    """一条命令串跑全部只读秒级体检：status + layout + docslint + table + toollint + critique + flowcheck + backup_manifest。
     收编原孤儿工具（flowcheck/docs_lint/backup_manifest 不再各自为战）；提交前跑一次。"""
     def _ns_defaults():
         # doctor 复用子命令函数，补上各子命令专属参数的默认值
@@ -635,6 +840,9 @@ def cmd_doctor(a) -> int:
         ("status", lambda: cmd_status(a)),
         ("layout", lambda: cmd_layout(a)),
         ("docslint", lambda: cmd_docslint(a)),
+        ("table", lambda: cmd_table(a)),
+        ("toollint", lambda: cmd_toollint(a)),
+        ("critique", lambda: cmd_critique(a)),
         ("flowcheck", lambda: _run_flowcheck(a)),
         ("backup_manifest", _run_backup),
     ]
@@ -755,7 +963,11 @@ def main(argv=None) -> int:
                         parents=[common])
     ov.add_argument("--glb", default="", help="交付 GLB（不给就用 --asset 的当前指针件）")
     ov.add_argument("--asset", default="", help="资产目录或 asset.json → 自动取当前指针件")
-    ov.add_argument("--ref", required=True, help="单张竖版立绘/设定图 PNG")
+    ov.add_argument("--ref", default="", help="单张竖版立绘/设定图 PNG（不给就取 asset.json 的 refs.character_art）")
+    ov.add_argument("--all", action="store_true",
+                    help="全树刷一遍：登记了基准立绘的件都重测，并标出读数已过期的")
+    ov.add_argument("--check", action="store_true",
+                    help="只查新鲜度（不渲）：现有读数是否还作废（交付件/立绘/工具换没换）")
     ov.add_argument("--outdir", default="", help="默认 _rigcheck/reports/")
     ov.set_defaults(func=cmd_overlay)
 
@@ -772,12 +984,30 @@ def main(argv=None) -> int:
     od.add_argument("b")
     od.set_defaults(func=cmd_objdiff)
 
-    dl = sub.add_parser("docslint", help="文档层一致性：README 收录双向/docs 互引悬空/STAGE_DOCS 分发指向存在性",
+    dl = sub.add_parser("docslint", help="文档层一致性：README 收录双向/docs 互引悬空/STAGE_DOCS 分发指向存在性/清单条目链接形态",
                         parents=[common])
     dl.add_argument("path", nargs="?", default=".", help="仓库根")
+    dl.add_argument("--fix", action="store_true",
+                    help="把全量清单首列裸文件名 `NNN-xxx.md` 就地转成真链接 [x](x)（只动清单章节，先修后查）")
     dl.set_defaults(func=cmd_docslint)
 
-    dc = sub.add_parser("doctor", help="提交前体检：串跑 status+layout+docslint+flowcheck+backup（只读秒级）",
+    tl = sub.add_parser("toollint", help="工具索引覆盖率：_rigcheck/*.py 是否都在 docs/016 挂过一行",
+                        parents=[common])
+    tl.add_argument("path", nargs="?", default=".", help="仓库根")
+    tl.set_defaults(func=cmd_toollint)
+
+    tb = sub.add_parser("table", help="文档生成块：机器可导出片段的生成/校验（--write 重写 / 默认只报）",
+                        parents=[common])
+    tb.add_argument("path", nargs="?", default=".", help="仓库根")
+    tb.add_argument("--write", action="store_true", help="按现算结果重写所有 <!-- auto:xxx --> 块")
+    tb.set_defaults(func=cmd_table)
+
+    cr = sub.add_parser("critique", help="锐评结论台账校验：预先声明的主题域 + 三档 + 证据必挂 + 落地必填",
+                        parents=[common])
+    cr.add_argument("path", nargs="?", default=".", help="仓库根")
+    cr.set_defaults(func=cmd_critique)
+
+    dc = sub.add_parser("doctor", help="提交前体检：串跑 status+layout+docslint+toollint+flowcheck+backup（只读秒级）",
                         parents=[common])
     dc.add_argument("path", nargs="?", default=".", help="仓库根")
     dc.add_argument("--asset", default=None,

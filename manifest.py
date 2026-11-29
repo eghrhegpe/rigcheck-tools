@@ -24,6 +24,20 @@ def load(p):
         return json.load(f)
 
 
+def merge_limits(old, new, reset=False):
+    """known_limits 的保全规则：与 refs 同一套——重跑 manifest 不主动洗掉手工条目。
+
+    - reset=True：显式清空（只保留本次 --note）；
+    - new 为空：**保留旧条目**（这是 2026-11-28 多次「重跑 deliver 洗掉 known_limits」的根因）；
+    - 否则：以本次 --note 为新列表（保持 deliver「一次给全量」的语义）。
+    """
+    old = list(old or [])
+    new = list(new or [])
+    if reset:
+        return new
+    return new if new else old
+
+
 # 仓库根 = _rigcheck/ 的上一级
 _REPO_ROOT = os.path.normcase(os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir)))
 
@@ -115,6 +129,9 @@ def main():
     ap.add_argument("--anim", help="anim_probe.py 输出的 JSON（真实动作逐帧形变）")
     ap.add_argument("--bind", default="-", help="ok / no-weights / no-modifier / names-mismatch / -")
     ap.add_argument("--note", action="append", default=[])
+    ap.add_argument("--reset-limits", action="store_true",
+                    help="显式清空 known_limits 再只写本次 --note"
+                         "（默认：--note 为空时保留旧条目，防止重跑洗掉）")
     ap.add_argument("--gen", action="append", default=[],
                     metavar="K=V",
                     help="生成端信息，可重复：vendor=hunyuan model=3.0 topology=triangle "
@@ -123,6 +140,11 @@ def main():
                     metavar="PATH|VERDICT|NOTE",
                     help="同资产的多个生成件，可重复（小春=混元件+tripo 件）："
                          "\"obj原始模型（混元3d-3.0）/小春.obj|rigfit OK|1 连通块\"")
+    ap.add_argument("--ref-art", default="",
+                    help="基准立绘（设定图）相对资产目录的路径，如 "
+                         "校服-三视图/立绘姿势/朝武芳乃-原始立绘.png；"
+                         "写进 asset.json 的 refs.character_art，"
+                         "run.py overlay / --all 就靠它自动取基准")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
@@ -130,13 +152,37 @@ def main():
     probe = load(args.probe)
     anim = load(args.anim)
 
+    # gate 报告必须对得上当前 --glb：manifest 按文件路径匹配读数。
+    # 旧版匹配不到就静默丢掉 geometry/rig/glb_gate 整段，asset.json 看着生成了其实缺块。
+    if args.gate and gate is None:
+        raise SystemExit(f"--gate 文件不存在或读不了：{args.gate}")
     rec = None
-    if gate and args.glb:
+    if gate is not None and args.glb:
         target = os.path.normcase(os.path.abspath(args.glb))
         for r in gate.get("records", []):
             if os.path.normcase(os.path.abspath(r["file"])) == target:
                 rec = r
                 break
+        if rec is None:
+            raise SystemExit(
+                f"--gate {args.gate} 里没有 {args.glb} 的记录。\n"
+                "manifest 按文件路径匹配 gate 读数：换过交付文件（重导出/加贴图）后，"
+                "必须对新文件重跑 python _rigcheck\\glb_gate.py，"
+                "否则 geometry/rig/glb_gate 会整段缺失。")
+
+    # refs / known_limits 都是**手工维护**的元数据：重跑 manifest 不该把它们洗掉。
+    # 两者用同一套保全策略（merge_limits），别再一个保留一个覆盖（2026-11-29 的教训）。
+    old_doc = {}
+    if os.path.exists(args.out):
+        try:
+            with open(args.out, encoding="utf-8") as f:
+                old_doc = json.load(f)
+        except (OSError, ValueError):
+            old_doc = {}
+    refs = old_doc.get("refs") or {}
+    if args.ref_art:
+        refs["character_art"] = args.ref_art
+    limits = merge_limits(old_doc.get("known_limits"), args.note, args.reset_limits)
 
     doc = {
         "asset": args.asset,
@@ -150,7 +196,8 @@ def main():
             "glb_mb": round(os.path.getsize(args.glb) / 1048576, 1) if args.glb and os.path.exists(args.glb) else None,
         },
         "bind": args.bind,
-        "known_limits": args.note,
+        "known_limits": limits,
+        **({"refs": refs} if refs else {}),
         # 输入侧：件从哪来（多件并存时列在 variants）。没传 --gen 就不写这个键，
         # 旧台账不受影响——存量资产不追认（docs/124 §五）。
         **({"generation": _parse_gen(args.gen, args.gen_variant)}

@@ -1,0 +1,500 @@
+"""docgen — 手写文档里的「机器可导出片段」生成器 + 陈旧校验
+
+**为什么有它**：本仓库的文档全部是手写的 markdown，但其中一部分内容
+（各资产现状表、工具/脚本计数、单个资产数字）**本来就能从机读真源导出**。
+手抄的后果已经发生：
+
+- `docs/016` 标题写「92 个脚本 / 90 入库 + 2 临时」，实际 97 / 97 / 0；
+- `docs/README.md` 两处写「72 工具」、根 `README.md` 写「89 个探针与工具」；
+- 根 `README.md` 的「资产现状」表下面写着「下表由 run.py status 生成」——
+  **它其实是手抄的**，而 `docs/900` 里还有第二份手抄的同类表。
+
+两份手抄表 = 两个必然漂移的副本。
+
+**本脚本的判据**：文档里凡是「值会随资产推进而变」的内容，一律标成生成块；
+凡是「值是一次性事实快照」的（某次试验的面数），一律留在手写文档里不动
+——那是证据，不是状态。
+
+**三种记号**（刻意互不同形，各有各的坑）：
+
+1. **块级**（整表重写）——必须**独占一行**：
+
+       <!-- auto:assets-status -->
+       | 资产 | 状态 | ... |
+       <!-- /auto -->
+
+2. **行内**（只替换一小段文字）——写在句子中间：
+
+       共 <!--auto:tool-count-->97 个脚本<!--/auto -->
+
+   块级用 `<!-- auto:x -->`（**有空格**），行内用 `<!--auto:x-->`（**无空格**）：
+   记号不同形，正文里**提到**「这个块是自动生成的」那句就不会被误认成标记。
+   且两种都是 HTML 注释——渲染出来看不见，正文不会多出难看的花括号。
+
+3. **单值占位符**（一个数字）——「这个数字是活的，其余段落是历史叙述」时用：
+
+       丛雨 <!--fact:千恋万花-丛雨::tri-->49,777<!--/fact--> 面
+
+   渲染时把「值 + 注释」一起重写，注释保留（不可见），下次还能比对。
+
+**校验**：`run.py table --check`（已挂进 `doctor`）比对磁盘上的块与现在重算的块，
+不一致就红并打印差异；`--write` 直接重写。
+这让「文档漂了」从「靠人记得改」变成「提交前必然被拦」。
+"""
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import status_scan  # 机读真源：扫全树 → asset.json + 目录
+
+# 块级：`<!-- auto:NAME -->` 独占一行 … `<!-- /auto -->` 独占一行
+BLOCK_RE = re.compile(
+    r"(?m)^(?P<open>[ \t]*<!--\s*auto:(?P<name>[\w-]+)\s*-->)[ \t]*\n"
+    r"(?P<body>.*?)"
+    r"^[ \t]*<!--\s*/auto\s*-->[ \t]*$",
+    re.S,
+)
+# 行内：`<!--auto:NAME-->…<!--/auto-->`（**无空格**版，与块级不同形）
+INLINE_RE = re.compile(
+    r"(?P<open><!--auto:(?P<name>[\w-]+)-->)"
+    r"(?P<body>.*?)"
+    r"(?P<close><!--/auto-->)",
+    re.S,
+)
+# 单值：`<!--fact:资产::字段-->值<!--/fact-->`
+FACT_RE = re.compile(
+    r"(?P<open><!--fact:(?P<key>[^>]+)-->)"
+    r"(?P<body>.*?)"
+    r"(?P<close><!--/fact-->)",
+    re.S,
+)
+# 未渲染的裸占位符（写错了 / 漏了值）
+FACT_BARE_RE = re.compile(r"<!--\s*fact:[^>]+-->")
+
+# 行内代码 / 围栏代码块：正文里**提到**记号语法的地方不算真记号。
+# 用等长空格屏蔽（保持所有下标不变），匹配在屏蔽后的文本上做，替换在原文上做。
+_CODE_SPAN_RE = re.compile(r"`[^`\n]*`")
+_FENCE_RE = re.compile(r"(?ms)^```.*?^```[ \t]*$")
+
+
+def _mask_code(text: str) -> str:
+    """把行内代码与围栏代码块替换成等长空格（保持下标/长度不变）。"""
+    def _blank(m):
+        return re.sub(r"[^\n]", " ", m.group(0))
+    masked = _FENCE_RE.sub(_blank, text)
+    masked = _CODE_SPAN_RE.sub(_blank, masked)
+    return masked
+
+
+
+# ── 真源读取 ────────────────────────────────────────────────────────────────
+def _ver_rank(stem: str) -> tuple:
+    """版本号排序键：文件名里最后一个 `v<N>` 越大越新（无 v 号 = 0）。"""
+    nums = [int(n) for n in re.findall(r"[vV](\d+)", stem)]
+    return (max(nums) if nums else 0, stem)
+
+
+def _source_tri(asset_dir: Path) -> int | None:
+    """未出库资产的**生成件**三角面数（还没有 asset.json，status.json 里 tri 为 null）。
+
+    真源 = 资产目录下的原始模型件：优先 OBJ（`obj_peek` 的 tri_equiv，
+    纯 Python 读文本，秒级），没有 OBJ 再退到 GLB（`glb_gate` 直读 glTF JSON）。
+    数字口径与 `run.py rigfit` 完全一致（同一个 obj_peek）。
+
+    **版本优先**：同一资产常有多个版本件（百可花 v1 / v2-多视图），
+    取**版本号最高**的那个——与人工约定一致（百可花的「下一步」写明用 v2）。
+    """
+    import obj_peek
+    src_dirs = [d for d in asset_dir.iterdir()
+                if d.is_dir() and (d.name.startswith("obj原始模型")
+                                   or d.name.startswith("glb原始模型")
+                                   or d.name.startswith("glb智能拓扑模型"))]
+    objs = sorted(f for d in src_dirs for f in d.glob("*.obj"))
+    if objs:
+        best = max(objs, key=lambda f: _ver_rank(f.stem))
+        try:
+            return obj_peek.peek(str(best)).get("tri_equiv")
+        except Exception:
+            pass
+    glbs = sorted(f for d in src_dirs for f in d.glob("*.glb"))
+    if glbs:
+        best = max(glbs, key=lambda f: _ver_rank(f.stem))
+        try:
+            import glb_gate
+            return glb_gate.gate(str(best)).get("triangles")
+        except Exception:
+            return None
+    return None
+
+
+def _truth(root: Path) -> dict:
+    """扫一次全树，返回机读真源（不开 Blender，秒级）。"""
+    doc = status_scan.scan_tree(root)
+    assets = []
+    for a in doc["assets"]:
+        files = a.get("files") or {}
+        glb = files.get("glb") or {}
+        raw = glb.get("raw")
+        tri = a.get("tri")
+        if tri is None:
+            # 未出库：面数真源在原始生成件上（OBJ 优先，口径同 rigfit）
+            tri = _source_tri(root / a["dir"])
+        assets.append({
+            "dir": a["dir"],
+            "status": a.get("status"),
+            "asset_id": a.get("asset_id"),
+            "tri": tri,
+            "joints": a.get("joints"),
+            "morph": a.get("morph"),
+            "pointer": a.get("pointer"),
+            "known_limits_n": a.get("known_limits_n"),
+            "files": files,
+            "glb_name": Path(raw).name if raw else None,
+            "glb_stem": Path(raw).stem if raw else None,
+        })
+    return {"assets": assets, "doc": doc}
+
+
+def _tool_counts(root: Path) -> tuple[int, int]:
+    """(脚本总数, 其中 _ 开头临时脚本数)。入库数 = 总数 − 临时数。"""
+    here = root / "_rigcheck"
+    if not here.is_dir():
+        here = Path(__file__).resolve().parent
+    scripts = [p.stem for p in here.glob("*.py") if p.name != "__init__.py"]
+    return len(scripts), sum(1 for s in scripts if s.startswith("_"))
+
+
+# ── 各生成块的渲染 ──────────────────────────────────────────────────────────
+def _fmt_num(v) -> str:
+    return f"{v:,}" if isinstance(v, (int, float)) else "—"
+
+
+def _render_assets_status(root: Path, truth: dict) -> str:
+    """根 README 的「资产现状」表：资产|状态|三角面|骨数|交付 GLB 指针。"""
+    rows = ["| 资产 | 状态 | 三角面 | 骨数 | 交付 GLB 指针 |",
+            "|---|---|---|---|---|"]
+    for a in truth["assets"]:
+        st = a["status"] or "未出库"
+        tri = _fmt_num(a["tri"])
+        joints = _fmt_num(a["joints"]) if a["joints"] else "—"
+        glb = f"`{a['glb_name']}`" if a["glb_name"] else "—"
+        rows.append(f"| {a['dir']} | {st} | {tri} | {joints} | {glb} |")
+    return "\n".join(rows)
+
+
+def _render_assets_overview(root: Path, truth: dict) -> str:
+    """docs/900 §四 的机器列：资产|阶段|asset_id|面/骨|交付指针。
+
+    「下一步 / 备注」列是人写的判断（哪条 ADR 卡着），**不放进生成块**——
+    见 900 里紧跟其后的人工表。
+    """
+    rows = ["| 资产 | 阶段 | asset_id | 面/骨 | 交付指针 |",
+            "|---|---|---|---|---|"]
+    for a in truth["assets"]:
+        stage = f"S{a['pointer']}" if a.get("pointer") is not None else "—"
+        aid = a["asset_id"] if a["asset_id"] and a["asset_id"] != "-" else "—"
+        face = (f"{_fmt_num(a['tri'])}/{a['joints'] or '—'}"
+                if a["tri"] else "—")
+        ptr = f"`{a['glb_stem']}.*`" if a["glb_stem"] else "未绑骨，无 `asset.json`"
+        rows.append(f"| {a['dir']} | {stage} | {aid} | {face} | {ptr} |")
+    return "\n".join(rows)
+
+
+def _render_tool_count(root: Path, truth: dict) -> str:
+    """「N 个脚本 / M 入库 + K 临时」。"""
+    total, tmp = _tool_counts(root)
+    return f"{total} 个脚本 / {total - tmp} 入库 + {tmp} 临时"
+
+
+def _render_tool_count_short(root: Path, truth: dict) -> str:
+    total, _ = _tool_counts(root)
+    return str(total)
+
+
+# 生成块名 → (渲染函数, 期望所在文件的 glob 相对模式)
+def _render_critique_rounds(root: Path, truth: dict) -> str:
+    """锐评台账的轮次索引表：轮次|日期|覆盖域|发现数|档位分布|状态分布。"""
+    import critique_log
+    ledger = critique_log.load(Path(root))
+    rows = ["| 轮次 | 日期 | 覆盖域 | 发现 | 档位（已复核/待复核/线索） | 状态（采纳/拒绝/证伪/挂起） |",
+            "|---|---|---|---|---|---|"]
+    for rnd in ledger.get("rounds") or []:
+        fs = rnd.get("findings") or []
+        t = {k: 0 for k in critique_log.TIERS}
+        s = {k: 0 for k in critique_log.STATUSES}
+        for f in fs:
+            if f.get("tier") in t:
+                t[f["tier"]] += 1
+            if f.get("status") in s:
+                s[f["status"]] += 1
+        cats = "、".join(rnd.get("declared_categories") or []) or "—"
+        rows.append(
+            f"| {rnd.get('id', '—')} | {rnd.get('date', '—')} | {cats} | {len(fs)} "
+            f"| {t['已复核']}/{t['待复核']}/{t['线索']} "
+            f"| {s['采纳']}/{s['拒绝']}/{s['证伪']}/{s['挂起']} |")
+    if len(rows) == 2:
+        rows.append("| （台账为空） | — | — | 0 | — | — |")
+    return "\n".join(rows)
+
+
+def _render_critique_open(root: Path, truth: dict) -> str:
+    """未结清的锐评发现清单（挂起 / 待复核 / 线索）——**这是台账的真正用途**。"""
+    import critique_log
+    ledger = critique_log.load(Path(root))
+    rows = ["| 发现 | 分类 | 档位 | 状态 | 结论 | 落地 / 待办 |",
+            "|---|---|---|---|---|---|"]
+    n = 0
+    for rnd in ledger.get("rounds") or []:
+        for f in rnd.get("findings") or []:
+            if critique_log.is_open(f):
+                n += 1
+                claim = (f.get("claim") or "").replace("|", "／")
+                if len(claim) > 60:
+                    claim = claim[:58] + "…"
+                rows.append(
+                    f"| {f.get('id', '—')} | {f.get('category', '—')} | {f.get('tier', '—')} "
+                    f"| {f.get('status', '—')} | {claim} | {f.get('landed') or '—'} |")
+    if n == 0:
+        rows.append("| （无未结清项） | — | — | — | — | — |")
+    return "\n".join(rows)
+
+
+def _render_critique_coverage(root: Path, truth: dict) -> str:
+    """分类覆盖统计：每个主题域被锐评碰过几次、还有多少未结清。"""
+    import critique_log
+    ledger = critique_log.load(Path(root))
+    cnt = {c: 0 for c in critique_log.TAXONOMY}
+    open_ = {c: 0 for c in critique_log.TAXONOMY}
+    for rnd in ledger.get("rounds") or []:
+        for f in rnd.get("findings") or []:
+            c = f.get("category")
+            if c in cnt:
+                cnt[c] += 1
+                if critique_log.is_open(f):
+                    open_[c] += 1
+    rows = ["| 主题域 | 发现数 | 未结清 |", "|---|---|---|"]
+    for c in critique_log.TAXONOMY:
+        rows.append(f"| {c} | {cnt[c]} | {open_[c]} |")
+    return "\n".join(rows)
+
+
+GENERATORS = {
+    "assets-status": (_render_assets_status, ("README.md",)),
+    "assets-overview": (_render_assets_overview, ("docs/900-*.md",)),
+    "tool-count": (_render_tool_count, ("docs/016-*.md",)),
+    "tool-count-short": (_render_tool_count_short,
+                          ("docs/README.md", "README.md")),
+    "critique-rounds": (_render_critique_rounds, ("docs/critiques/README.md",)),
+    "critique-open": (_render_critique_open, ("docs/critiques/README.md",)),
+    "critique-coverage": (_render_critique_coverage,
+                           ("docs/critiques/README.md",)),
+}
+
+# fact 字段 → 取值函数
+FACT_FIELDS = {
+    "tri", "joints", "status", "glb", "blend", "known_limits_n", "morph",
+    "face_ratio",
+}
+
+
+def _render_fact(root: Path, truth: dict, key: str) -> str:
+    """单条「资产事实」：`资产::字段` → 当前值。"""
+    try:
+        dirname, field = key.split("::", 1)
+    except ValueError:
+        return f"«fact 语法错（缺 ::）：{key}»"
+    hit = next((a for a in truth["assets"] if a["dir"] == dirname), None)
+    if hit is None:
+        return f"«未知资产：{dirname}»"
+    if field not in FACT_FIELDS:
+        return f"«未知字段：{field}»"
+    glb_raw = (hit.get("files") or {}).get("glb") or {}
+    blend_raw = (hit.get("files") or {}).get("blend") or {}
+    if field == "tri":
+        return _fmt_num(hit["tri"]) if hit["tri"] else "—"
+    if field == "joints":
+        return str(hit["joints"]) if hit["joints"] else "—"
+    if field == "status":
+        return hit["status"] or "未出库"
+    if field == "glb":
+        return Path(glb_raw["raw"]).name if glb_raw.get("raw") else "—"
+    if field == "blend":
+        return Path(blend_raw["raw"]).name if blend_raw.get("raw") else "—"
+    if field == "known_limits_n":
+        n = hit.get("known_limits_n")
+        return str(n) if n is not None else "—"
+    if field == "morph":
+        return str(hit["morph"]) if hit["morph"] is not None else "—"
+    if field == "face_ratio":
+        if not (hit["tri"] and hit["joints"]):
+            return "—"
+        return f"{hit['tri'] / hit['joints']:,.0f}"
+    return f"«未知字段：{field}»"
+
+
+# ── 块定位 / 应用 ──────────────────────────────────────────────────────────
+def _targets(root: Path) -> list[Path]:
+    """所有可能含生成块的文档（按 GENERATORS 的 glob 命中 + 全库扫一遍兜底）。"""
+    out: list[Path] = []
+    for pats in GENERATORS.values():
+        for pat in pats[1]:
+            out += sorted(root.glob(pat))
+    # 兜底：任何含生成块记号的 md 都值得检查
+    for p in sorted(root.glob("**/*.md")):
+        if "_rigcheck" in p.parts or ".git" in p.parts:
+            continue
+        if p not in out:
+            out.append(p)
+    seen, uniq = set(), []
+    for p in out:
+        if p not in seen:
+            seen.add(p)
+            uniq.append(p)
+    return uniq
+
+
+def _read(doc: Path) -> str:
+    """读文档，保留原行尾（newline="" 不做统一化）。"""
+    with doc.open("r", encoding="utf-8", newline="") as f:
+        return f.read()
+
+
+def _dominant_eol(text: str) -> str:
+    """文件原本的行尾风格（\\r\\n 或 \\n）。
+
+    **为什么必须保留**：本仓库的 md 行尾不统一（README/900 是 LF，
+    016/docs/README 是 CRLF）。写文件时若一律用 `newline="\\n"`，CRLF 文件会被
+    整体改成 LF，`git diff` 变成「全文重写」——几百行假 diff，真改动被淹没。
+    """
+    crlf = text.count("\r\n")
+    lf = text.count("\n") - crlf
+    return "\r\n" if crlf > lf else "\n"
+
+
+def check(root: Path) -> tuple[list[str], list[str]]:
+    """比对磁盘上的生成块与现算的块。返回 (problems, infos)。"""
+    root = Path(root).resolve()
+    truth = _truth(root)
+    problems, infos = [], []
+
+    def _cmp(doc, label, have, want, inline: bool):
+        if have.strip() == want.strip():
+            return
+        rel = doc.relative_to(root)
+        if inline:
+            problems.append(
+                f"{rel}: 行内块 {label} 与实际不符"
+                f"（文件里 {have.strip()!r}，实际 {want.strip()!r}）")
+        else:
+            problems.append(
+                f"{rel}: 生成块 {label} 已过期"
+                f"（磁盘 {len(have.splitlines())} 行 vs 现算 {len(want.splitlines())} 行）"
+                f"→ 跑 `python _rigcheck\\run.py table --write`")
+            infos.append(f"    现算首行: {want.splitlines()[0][:90]}")
+
+    for doc in _targets(root):
+        try:
+            text = _read(doc)
+        except (OSError, UnicodeDecodeError):
+            continue
+        masked = _mask_code(text)
+        for m in BLOCK_RE.finditer(masked):
+            name = m.group("name")
+            gen = GENERATORS.get(name)
+            if gen is None:
+                problems.append(f"{doc.relative_to(root)}: 未知生成块 auto:{name}")
+                continue
+            have = text[m.start("body"):m.end("body")]
+            _cmp(doc, f"auto:{name}", have, gen[0](root, truth), inline=False)
+        for m in INLINE_RE.finditer(masked):
+            name = m.group("name")
+            gen = GENERATORS.get(name)
+            if gen is None:
+                problems.append(f"{doc.relative_to(root)}: 未知行内块 auto:{name}")
+                continue
+            have = text[m.start("body"):m.end("body")]
+            _cmp(doc, f"auto:{name}", have, gen[0](root, truth), inline=True)
+        for m in FACT_RE.finditer(masked):
+            key = m.group("key").strip()
+            want = _render_fact(root, truth, key)
+            have = text[m.start("body"):m.end("body")]
+            if have.strip() != want.strip():
+                problems.append(
+                    f"{doc.relative_to(root)}: fact 占位符 {key} 已过期"
+                    f"（文件里 {have.strip()!r}，实际 {want.strip()!r}）"
+                    f"→ 跑 `python _rigcheck\\run.py table --write`")
+        # 裸占位符（没值 / 写错语法）：一定会被抓出来。
+        # 只查**没被 FACT_RE 消费**的那些——否则正常占位符的开标记会被误报成裸的。
+        consumed = [(m.start("open"), m.start("close")) for m in FACT_RE.finditer(masked)]
+        for m in FACT_BARE_RE.finditer(masked):
+            if any(s <= m.start() < e for s, e in consumed):
+                continue
+            problems.append(
+                f"{doc.relative_to(root)}: 裸 fact 占位符 {m.group(0)!r}"
+                f"（没有值也没有闭合标记 —— 写成了 <!--fact:...--> 却没有 <!--/fact-->）")
+    return problems, infos
+
+
+def write(root: Path) -> int:
+    """把所有生成块按现算结果重写。返回改动的文件数。"""
+    root = Path(root).resolve()
+    truth = _truth(root)
+    changed = 0
+    for doc in _targets(root):
+        try:
+            text = _read(doc)
+        except (OSError, UnicodeDecodeError):
+            continue
+        if "auto:" not in text and "fact:" not in text:
+            continue
+        eol = _dominant_eol(text)
+        masked = _mask_code(text)
+
+        def _block_repl(m):
+            gen = GENERATORS.get(m.group("name"))
+            if gen is None:
+                return None
+            body = gen[0](root, truth).replace("\n", eol)
+            return f"{m.group('open')}{eol}{body}{eol}<!-- /auto -->"
+
+        def _inline_repl(m):
+            gen = GENERATORS.get(m.group("name"))
+            if gen is None:
+                return None
+            body = gen[0](root, truth).replace("\n", " ")
+            return f"{m.group('open')}{body}{m.group('close')}"
+
+        def _fact_repl(m):
+            key = m.group("key").strip()
+            val = _render_fact(root, truth, key)
+            return f"{m.group('open')}{val}{m.group('close')}"
+
+        # 在**屏蔽后的**文本上定位（正文里提到记号语法的地方不算），
+        # 但按同样的下标回原文替换（屏蔽是等长的，下标不变）。
+        edits = []
+        for m in BLOCK_RE.finditer(masked):
+            rep = _block_repl(m)
+            if rep is not None:
+                edits.append((m.start(), m.end(), rep))
+        for m in INLINE_RE.finditer(masked):
+            rep = _inline_repl(m)
+            if rep is not None:
+                edits.append((m.start(), m.end(), rep))
+        for m in FACT_RE.finditer(masked):
+            edits.append((m.start(), m.end(), _fact_repl(m)))
+        if not edits:
+            continue
+        edits.sort(key=lambda e: e[0])
+        new = text
+        for s, e, rep in reversed(edits):
+            new = new[:s] + rep + new[e:]
+        if new != text:
+            # newline=""：不做任何行尾翻译，原样写回
+            with doc.open("w", encoding="utf-8", newline="") as f:
+                f.write(new)
+            changed += 1
+            print(f"  重写生成块: {doc.relative_to(root)}")
+    return changed

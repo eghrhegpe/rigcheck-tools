@@ -10,21 +10,63 @@ obj 输入、说明.md 阶段指针；再扫 AGENTS.md / docs/*.md / 说明.md �
 输出：render() 人读摘要；scan_tree() 返回 dict 供 json 落盘（run.py 默认写
 _rigcheck/reports/status.json）。独立调试：python -I _rigcheck/status_scan.py [root]
 """
+import hashlib
 import json
 import re
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
-
-def _pad(s: str, width: int) -> str:
-    """按显示宽度补空格（中文算 2 列）。与 run.py _pad 同款——反向 import 会成环，故复制。"""
-    w = sum(2 if ord(c) > 127 else 1 for c in s)
-    return s + " " * max(0, width - w)
+# `python -I` 下单文件调试时脚本目录不在 sys.path，手动补一次。
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from rigcheck_util import pad as _pad  # noqa: E402  纯 Python 侧唯一实现（run.py 共用）
 
 
 def _mt(p: Path) -> datetime:
     return datetime.fromtimestamp(p.stat().st_mtime).astimezone()
+
+
+_SHA_MANIFEST: dict | None = None
+
+
+def _load_sha_manifest(root: Path) -> dict:
+    """backup_manifest.sha256 → {仓库相对路径(正斜杠): sha256}。
+
+    陈旧判据的复核依据：mtime 新于固化时间只说明「文件被动过」，
+    拷贝/备份盘同步也会改 mtime 而不改内容 —— 只有 sha256 变了才是真重导。
+    读不到清单时退化为 mtime-only（判据变弱但不会误杀）。
+    """
+    global _SHA_MANIFEST
+    if _SHA_MANIFEST is not None:
+        return _SHA_MANIFEST
+    out: dict = {}
+    cands = [root / "_rigcheck" / "reports" / "backup_manifest.sha256",
+             Path(__file__).resolve().parent / "reports" / "backup_manifest.sha256"]
+    for cand in cands:
+        try:
+            for line in cand.read_text(encoding="utf-8").splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                h, _, p = line.partition("  ")
+                if len(h) == 64 and p:
+                    out[p.replace("\\", "/")] = h.lower()
+            break
+        except (OSError, UnicodeDecodeError):
+            continue
+    _SHA_MANIFEST = out
+    return out
+
+
+def _sha256(p: Path) -> str | None:
+    try:
+        h = hashlib.sha256()
+        with p.open("rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    except OSError:
+        return None
 
 
 def _stage_of(stem: str) -> int:
@@ -144,7 +186,8 @@ def scan_asset(root: Path, d: Path) -> dict:
     rec["files"] = {}
     for key in ("blend", "glb"):
         raw = files.get(key)
-        ent = {"raw": raw, "exists": None, "mb": None, "mtime": None, "path": None}
+        ent = {"raw": raw, "exists": None, "mb": None, "mtime": None, "path": None,
+               "stale": None}
         if raw:
             pp = Path(raw)
             cands = [pp] if pp.is_absolute() else [root / raw, d / raw]
@@ -160,21 +203,43 @@ def scan_asset(root: Path, d: Path) -> dict:
                      f"files.{key} → {ent['path']} 不存在（asset.json {rec['generated'] or '?'} 固化）")
         rec["files"][key] = ent
 
-    # ── 新鲜度：GLB 比 asset.json 新 = 重导过没重固化（AGENTS 出库路径两坑的机读版）──
+    # ── 新鲜度：成品比 asset.json 新 = 动过；但动过≠重导 ──
+    #    拷贝/备份盘同步会改 mtime 而不改内容，2026-11-29 实测 10 条假警就是这类。
+    #    判据升级：mtime 新于固化时间 **且** sha256 与 backup_manifest 不一致 → 才算真陈旧。
+    #    （sha256 复核依据 _rigcheck/reports/backup_manifest.sha256，见 AGENTS 出库路径节）
     gen_dt = None
     if rec["generated"]:
         try:
             gen_dt = datetime.fromisoformat(rec["generated"])
         except ValueError:
             pass
+    sha_man = _load_sha_manifest(root)
     for key in ("blend", "glb"):
         ent = rec["files"][key]
-        if ent["exists"] and gen_dt:
-            mt = datetime.fromisoformat(ent["mtime"])
-            if mt - gen_dt > timedelta(seconds=120):
-                flag("yellow", "STALE_FREEZE",
-                     f"files.{key} mtime {ent['mtime']} 晚于固化时间 {rec['generated']}："
-                     f"重导过没重固化？重跑 glb_gate + manifest --note")
+        if not (ent["exists"] and gen_dt):
+            continue
+        mt = datetime.fromisoformat(ent["mtime"])
+        if mt - gen_dt <= timedelta(seconds=120):
+            continue
+        rel = str(ent["raw"]).replace("\\", "/")
+        known = sha_man.get(rel)
+        actual = _sha256(Path(ent["path"])) if known else None
+        if known and actual == known:
+            # 内容与备份清单一致 = 只是被拷贝过，固化证据仍成立
+            ent["stale"] = "copy_only"
+            continue
+        if known and actual:
+            ent["stale"] = "content_changed"
+            flag("yellow", "STALE_FREEZE",
+                 f"files.{key} mtime {ent['mtime']} 晚于固化时间 {rec['generated']}，"
+                 f"且 sha256 已变（{known[:8]}→{actual[:8]}）：真重导过没重固化？重跑 glb_gate + manifest --note")
+        else:
+            # 备份清单里没有这一条（或读不到清单）→ 无法用 sha256 复核，退回 mtime 判据
+            ent["stale"] = "unverified"
+            flag("yellow", "STALE_FREEZE",
+                 f"files.{key} mtime {ent['mtime']} 晚于固化时间 {rec['generated']}："
+                 f"重导过没重固化？重跑 glb_gate + manifest --note"
+                 + ("（备份清单无此文件，sha256 无法复核）" if not known else "（sha256 读取失败）"))
     if rec["status"] == "PASS_WITH_LIMITS" and rec["known_limits_n"] == 0:
         flag("yellow", "LIMITS_WASHED",
              "PASS_WITH_LIMITS 但 known_limits=[]：疑被 deliver 重跑洗掉（重跑要 --note 带回）")
@@ -262,7 +327,15 @@ def scan_asset(root: Path, d: Path) -> dict:
         elif objs:
             rec["actions"].append("生成件已入库未绑定：S1 体检 → S2 绑骨（003-PIPELINE §S1/§S2）")
         elif rec["views"]:
-            if obj_dir.is_dir():  # 目录在但空 → 东西曾经有，现在是丢了
+            # 有「*模型*」目录（哪怕里面是空的、或只剩预览图）说明生成件曾经存在 → 输入丢失；
+            # 连模型目录都没有才是「从没生成过」。
+            # 旧版这里读 `obj_dir`——全文件未定义，该分支一触发就 NameError，被 scan_tree 的
+            # `except Exception` 吞成一条 SCAN_ERROR 假黄旗，所以这条判断从未真正执行过
+            # （2026-11-29 修）。这也是它一直没被测到的原因，回归用例见 test_regression.py。
+            model_dirs_present = [p for p in d.iterdir()
+                                  if p.is_dir() and not p.name.startswith((".", "_"))
+                                  and p.name != "绑定成品" and "模型" in p.name]
+            if model_dirs_present:
                 rec["actions"].append("输入丢失：找回 obj原始模型 里的生成件，或重走 S0 "
                                       "（参考图合规 → Tripo 重生成带 UV/贴图的权威源，AGENTS 生成侧入口）")
             else:
