@@ -35,29 +35,13 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from probe_deform import edge_lengths, evaluate_positions, mesh_children  # noqa: E402
-from riglib import bind_action, clear_pose, neutralize_double_deform  # noqa: E402
+from riglib import bind_action, clear_pose, fetch_tris, neutralize_double_deform  # noqa: E402  （fetch_tris 曾与 defect_export 逐字各一份）
 from rigcheck_util import components, gate_mm  # noqa: E402  （R9-F3/F6：连通块与闸门口径唯一实现）
 import seam_slip as SS  # noqa: E402
 
 
 def argv_after_ddash():
     return sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-
-
-def fetch_tris(meshes, dg):
-    """每网格的三角索引（evaluated，全局序）。viewer 用它画模型表面。"""
-    out = {}
-    for ob in meshes:
-        eo = ob.evaluated_get(dg)
-        me = eo.to_mesh()
-        me.calc_loop_triangles()
-        n = len(me.loop_triangles)
-        if n:
-            t = np.empty(n * 3, dtype=np.int64)
-            me.loop_triangles.foreach_get("vertices", t)
-            out[ob.name] = t.reshape(-1, 3)
-        eo.to_mesh_clear()
-    return out
 
 
 def main():

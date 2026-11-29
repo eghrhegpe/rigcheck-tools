@@ -11,6 +11,9 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import glbchunk  # noqa: E402  （容器解析唯一实现，R9-F5）
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
+from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # 本文件无 __main__ 入口（模块级直跑），编码兜底放这里；docs/143 修复 #6
 
 REP = Path(__file__).resolve().parent / "reports"
 

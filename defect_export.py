@@ -35,29 +35,13 @@ from mathutils import Euler
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from probe_deform import clear_pose, edge_lengths, evaluate_positions, mesh_children  # noqa: E402
-from riglib import neutralize_double_deform  # noqa: E402
+from riglib import fetch_tris, neutralize_double_deform  # noqa: E402  （fetch_tris 曾与 anim_defect_export 逐字各一份）
 from rigcheck_util import components, gate_mm  # noqa: E402  （R9-F3/F6：连通块与闸门口径唯一实现）
 import seam_slip as SS  # noqa: E402
 
 
 def argv_after_ddash():
     return sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-
-
-def fetch_tris(meshes, dg):
-    """每网格的三角索引（evaluated，全局序）。无三角（纯线框件）返回空。"""
-    out = {}
-    for ob in meshes:
-        eo = ob.evaluated_get(dg)
-        me = eo.to_mesh()
-        me.calc_loop_triangles()
-        n = len(me.loop_triangles)
-        if n:
-            t = np.empty(n * 3, dtype=np.int64)
-            me.loop_triangles.foreach_get("vertices", t)
-            out[ob.name] = t.reshape(-1, 3)
-        eo.to_mesh_clear()
-    return out
 
 
 def main():
@@ -164,6 +148,9 @@ def main():
 
     # —— 姿态清单：优先抄 probe 报告的最坏条目（结构模式无姿态）——
     sel = []
+    # 姿态来源与跳过数一律进 json（R13-F5）：探针选错骨架时骨名对不上，下面整批 SKIP，
+    # 原先只在 stdout 打一行、响应只看「json 能否 load」→ 削减过的读数照报成功。
+    probe_stats = None
     if mode == "deform":
         if a.probe and os.path.exists(a.probe):
             rep = json.load(open(a.probe, encoding="utf-8"))
@@ -179,6 +166,9 @@ def main():
             for r in named:
                 sel.append({"pose": r["pose"], "bones": list(r["bones"]), "axis": r["axis"],
                             "deg": r["deg"], "src": "named"})
+            probe_stats = {"file": os.path.basename(a.probe),
+                           "armature": rep.get("armature"), "height_m": rep.get("height_m"),
+                           "single": len(singles), "named": len(named)}
             print(f"POSES_FROM_PROBE single={len(singles)} named={len(named)} ({a.probe})")
         if not sel and a.bones:
             for bn in [x.strip() for x in a.bones.split(",") if x.strip()]:
@@ -200,6 +190,7 @@ def main():
 
     sev = np.zeros(nv)  # 顶点级严重度：导出姿态里的最大边长增量
     poses_out = []
+    n_skip = 0
     for item in sel:
         clear_pose(arm)
         ok = True
@@ -212,6 +203,7 @@ def main():
             e["XYZ".index(item["axis"])] = np.deg2rad(item["deg"])
             pb.rotation_euler = Euler(e, "XYZ")
         if not ok:
+            n_skip += 1
             print(f"  SKIP {item.get('bone') or item.get('pose')}（骨不存在）")
             continue
         bpy.context.view_layer.update()
@@ -320,6 +312,7 @@ def main():
         "source": os.path.abspath(a.glb or a.obj or a.blend),
         "glb": os.path.abspath(a.glb or a.obj or a.blend),
         "mode": mode,        "probe_ref": os.path.abspath(a.probe) if a.probe else "",
+        "probe_poses": probe_stats, "poses_selected": len(sel), "skips": n_skip,
         "space": "gltf_yup_world",
         "armature": arm.name if arm else "",
         "height_m": round(height, 4),
@@ -341,8 +334,10 @@ def main():
     with open(a.out, "w", encoding="utf-8") as f:
         json.dump(report, f, ensure_ascii=False, separators=(",", ":"))
     kb = os.path.getsize(a.out) // 1024
-    print(f"DEFECT_EXPORT poses={len(poses_out)} verts={nv} edges={ne} "
+    print(f"DEFECT_EXPORT poses={len(poses_out)}/{len(sel)} skips={n_skip} verts={nv} edges={ne} "
           f"sev_max={sev.max():.1f}mm → {a.out} ({kb} KB)")
+    if sel and not poses_out:
+        print("  ⚠ 姿态清单非空却一条没跑成：探针骨架与本件骨名对不上（读数为空≠无超线）")
     return 0
 
 

@@ -13,6 +13,10 @@ from pathlib import Path
 
 import bpy
 
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from riglib import retarget_frame_loop  # noqa: E402  （重定向帧循环唯一实现，曾与 tripo_finale 逐字重复）
+
 ARGS = sys.argv[sys.argv.index("--") + 1:]
 FBX, OUT, MAPJ = ARGS[0], ARGS[1], ARGS[2]
 
@@ -65,17 +69,7 @@ def main():
         act.use_fake_user = True
         tgt.animation_data.action = act  # 先挂架再插键
         slots = list(act.slots)
-        for f in range(f0, f1 + 1):
-            bpy.context.scene.frame_set(f)
-            bpy.context.view_layer.update()
-            for spb, tpb in pairs:
-                rs = spb.bone.matrix_local.to_3x3().to_quaternion()
-                ls = mathutils.Matrix.LocRotScale(
-                    spb.location, spb.rotation_quaternion, spb.scale).to_3x3().to_quaternion()
-                d = ls @ rs.inverted()
-                rt = tpb.bone.matrix_local.to_3x3().to_quaternion()
-                tpb.rotation_quaternion = d @ rt
-                tpb.keyframe_insert("rotation_quaternion", frame=f)
+        retarget_frame_loop(pairs, f0, f1)
         tgt.animation_data.action = None
         print("RTT", new_name, "pairs", len(pairs))
 

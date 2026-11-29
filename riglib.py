@@ -88,6 +88,38 @@ def neutralize_double_deform(meshes):
     return fixed
 
 
+def edge_lengths(verts, edges):
+    """边长（rest 或 posed 顶点坐标均可），探针们的规范实现。
+
+    probe_deform / defect_export / anim_defect_export 经 probe_deform 转用；
+    worst_edges / frame_worst / pose_edge_by_obj / anim_probe 直接从这里 import
+    （此前 5 处各写一遍 np.linalg.norm 内联）。
+    """
+    d = verts[edges[:, 0]] - verts[edges[:, 1]]
+    return np.linalg.norm(d, axis=1)
+
+
+def fetch_tris(meshes, dg):
+    """每网格的三角索引（evaluated，全局序）。无三角（纯线框件）返回空。
+
+    defect_export 与 anim_defect_export 此前逐字各一份，收敛到这里。
+    """
+    import bpy  # noqa: F401  签名语境：dg 来自 bpy.context
+
+    out = {}
+    for ob in meshes:
+        eo = ob.evaluated_get(dg)
+        me = eo.to_mesh()
+        me.calc_loop_triangles()
+        n = len(me.loop_triangles)
+        if n:
+            t = np.empty(n * 3, dtype=np.int64)
+            me.loop_triangles.foreach_get("vertices", t)
+            out[ob.name] = t.reshape(-1, 3)
+        eo.to_mesh_clear()
+    return out
+
+
 def bind_action(arm, act):
     """把 act 挂到骨架上，并挑「确实属于这个骨架」的 slot。
 
@@ -110,3 +142,102 @@ def bind_action(arm, act):
             target = slots[0]
     ad.action_slot = target
     return ad, target
+
+
+def export_glb(out_path, *, animation_mode=None):
+    """交付 GLB 导出（deform-only 骨、≤4 影响、Y-up、不应用修改器）。
+
+    收敛 Tripo 线 5 处逐字重复的导出参数（tripo_anim_apply / tripo_finale /
+    tripo_move_to_sym / animlib_export / redo_idlewalk）。参数含义：
+    export_def_bones 只出形变骨；export_influence_nb=4 与打键侧
+    vertex_group_limit_total(4) 配套；export_apply=False 修改器栈不烘（引擎不导出，
+    AGENTS「.blend 视口 ≠ GLB」）；animation_mode="ACTIONS" 仅 tripo_finale
+    （多动作分轨导出）需要，单 NLA 轨交付传默认。
+    """
+    import bpy
+
+    kw = dict(filepath=out_path, export_format="GLB", use_selection=True,
+              export_def_bones=True, export_apply=False,
+              export_animations=True, export_skins=True, export_yup=True)
+    if animation_mode is not None:
+        kw["export_animation_mode"] = animation_mode
+    bpy.ops.export_scene.gltf(**kw)
+
+
+def pick_biggest_mesh(meshes):
+    """按顶点数挑主网格（不按名字，118 坑：finale 曾删错网格只留 3.9k 碎块）。
+
+    此前 6 处各写一遍 max(..., key=len(o.data.vertices))。
+    """
+    return max(meshes, key=lambda o: len(o.data.vertices))
+
+
+def depsgraph_bbox(meshes, dg):
+    """变形后联合包围盒（世界坐标，numpy）→ (lo, hi)。
+
+    depsgraph 先求值再读 evaluated mesh；此前 pose_render / hilite_render /
+    shot_turnaround / ref_overlay_render 四处各写一遍同款循环。
+    """
+    lo = np.full(3, np.inf)
+    hi = np.full(3, -np.inf)
+    for ob in meshes:
+        oe = ob.evaluated_get(dg)
+        me = oe.to_mesh()
+        co = np.empty(len(me.vertices) * 3)
+        me.vertices.foreach_get("co", co)
+        co = co.reshape(-1, 3)
+        mw = np.array(ob.matrix_world)
+        co = co @ mw[:3, :3].T + mw[:3, 3]
+        lo = np.minimum(lo, co.min(0))
+        hi = np.maximum(hi, co.max(0))
+        oe.to_mesh_clear()
+    return lo, hi
+
+
+def setup_ortho_camera(scene, center, scale, res=900):
+    """建正交相机 + Workbench MATERIAL 渲染设置（渲图脚本样板，R14-F5）。
+
+    返回相机对象；位置/朝向由调用方逐视角设（正面轴判据在各脚本，不放这里）。
+    此前 pose_render / hilite_render 等各自手写同款 12 行。
+    """
+    import bpy
+
+    cam_data = bpy.data.cameras.new("ORTHO")
+    cam_data.type = "ORTHO"
+    cam_data.ortho_scale = scale
+    cam = bpy.data.objects.new("ORTHO", cam_data)
+    scene.collection.objects.link(cam)
+    scene.camera = cam
+    scene.render.engine = "BLENDER_WORKBENCH"
+    scene.display.shading.light = "STUDIO"
+    scene.display.shading.color_type = "MATERIAL"
+    scene.display.shading.show_cavity = False
+    scene.render.film_transparent = False
+    scene.render.resolution_x = res
+    scene.render.resolution_y = res
+    scene.render.image_settings.file_format = "PNG"
+    return cam
+
+
+def retarget_frame_loop(pairs, f0, f1):
+    """逐帧重定向核心循环（Tripo 线规范实现）。
+
+    d = L(f)·R⁻¹ 的本地增量转移纯旋转：先挂 action 再 keyframe（117 坑 1）。
+    此前 rtt_tripo / tripo_finale 两处逐字复制该循环（animlib_apply 的 d 预计算
+    自 clip JSON，不走 pose bone 源侧，不适用）。
+    pairs = [(源 pose bone, 目标 pose bone)]；调用方负责挂 action 与 frame_set。
+    """
+    import bpy
+    import mathutils
+
+    for f in range(f0, f1 + 1):
+        bpy.context.scene.frame_set(f)
+        bpy.context.view_layer.update()
+        for spb, tpb in pairs:
+            rs = spb.bone.matrix_local.to_3x3().to_quaternion()
+            ls = mathutils.Matrix.LocRotScale(
+                spb.location, spb.rotation_quaternion, spb.scale).to_3x3().to_quaternion()
+            d = ls @ rs.inverted()
+            rt = tpb.bone.matrix_local.to_3x3().to_quaternion()
+            tpb.rotation_quaternion = d @ rt
+            tpb.keyframe_insert("rotation_quaternion", frame=f)

@@ -10,6 +10,57 @@ from __future__ import annotations
 # 2026-11-29 锐评 R9-F6 实测前有三种写法（0.009 / 0.9/100 / 带 max(1.0)），口径唯一而实现三份。
 GATE_HEIGHT_RATIO = 0.009
 
+# UV 岛数闸门（AGENTS「贴图阶段入口」）：>200 → 不做岛选拆件、不做反投烘贴图。
+# 此前阈值 200 散在 uv_peek / glb_uv_peek / intake_watch / e1_gate 四处。
+UV_ISLAND_GATE = 200
+
+
+def sha256_of(path, full: bool = False, short: int | None = None) -> str | None:
+    """文件 sha256（分块读，防大文件爆内存）。失败返回 None（调用方自行降级）。
+
+    收敛此前三份：run._sha16（截 16 位）、status_scan._sha256（全 hex）、
+    backup_manifest（读全文件版——大 .glb/.blend 会整块进内存，统一改分块）。
+    full=False 与 full=True 数值一致，只有内存曲线差别；short=N 截断 hexdigest。
+    """
+    import hashlib
+
+    try:
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            if full:
+                h.update(f.read())
+            else:
+                for chunk in iter(lambda: f.read(1 << 20), b""):
+                    h.update(chunk)
+        d = h.hexdigest()
+        return d[:short] if short else d
+    except OSError:
+        return None
+
+
+def ensure_utf8_stdio() -> None:
+    """把 stdout/stderr 切到 UTF-8（errors="replace"），防「GBK 控制台 + 管道重定向」下崩溃。
+
+    2026-11-30 分发测试实测：`python -I glb_uv_peek.py x.glb | tail` 在默认 GBK 编码下抛
+    `UnicodeEncodeError: 'gbk' codec can't encode character '\\u2713'`——脚本 print 的 ✓/✅/→
+    等字符不在 GBK 字符集里。本机因为设了 PYTHONUTF8=1/PYTHONIOENCODING=utf-8 才没暴露，
+    换台没设的机器 / 被 `-I` 隔离 / CI 重定向日志时就会栽。公开分发前必须自己兜底，别依赖环境变量。
+
+    - 真实控制台：Windows 走 WriteConsoleW，encoding 无关，reconfigure 多为空操作；
+    - 重定向/管道：切成 UTF-8，下游拿到的也是合法 UTF-8；
+    - 已是 UTF-8 或流不支持（已分离 / StringIO）：空操作。幂等，可重复调用。
+    """
+    import sys
+    for name in ("stdout", "stderr"):
+        s = getattr(sys, name, None)
+        rc = getattr(s, "reconfigure", None)
+        if rc is None:
+            continue
+        try:
+            rc(encoding="utf-8", errors="replace")
+        except Exception:  # noqa: BLE001  某些流不可重配，忽略即可
+            pass
+
 
 def pad(s: str, width: int) -> str:
     """按显示宽度补空格：中文算 2 列，否则表格会歪。"""
@@ -17,13 +68,14 @@ def pad(s: str, width: int) -> str:
     return s + " " * max(0, width - w)
 
 
-def gate_mm(height_m: float, floor_mm: float = 1.0) -> float:
-    """形变闸门（mm）：身高 × 0.9%，不低于 floor_mm。
+def gate_mm(height_m: float, floor_mm: float = 1.0, ratio: float | None = None) -> float:
+    """形变闸门（mm）：身高 × 0.9%（可用 ratio 覆盖，如探针的 --height-pct），不低于 floor_mm。
 
     与 defect_export / anim_defect_export / seam_slip 原写法数值等价；
     改口径只改 GATE_HEIGHT_RATIO 这一处。
     """
-    return max(float(floor_mm), float(height_m) * 1000.0 * GATE_HEIGHT_RATIO)
+    r = GATE_HEIGHT_RATIO if ratio is None else float(ratio)
+    return max(float(floor_mm), float(height_m) * 1000.0 * r)
 
 
 def parse_kv_argv(argv=None) -> dict:

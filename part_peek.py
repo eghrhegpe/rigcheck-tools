@@ -16,6 +16,11 @@ import os
 import sys
 from collections import defaultdict
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import rigcheck_util  # noqa: E402  （显式入 path 兼容 -I 隔离模式：UTF-8 stdio 兜底）
+
+rigcheck_util.ensure_utf8_stdio()
+
 # 逐件指标的展示名 + 判向（+1 变大恶化 / -1 变大改善 / 0 中性）
 _METRICS = [
     ("verts", "顶点", ",d", 0),

@@ -38,24 +38,28 @@ def merge_limits(old, new, reset=False):
     return new if new else old
 
 
-# 仓库根 = _rigcheck/ 的上一级
-_REPO_ROOT = os.path.normcase(os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir)))
+# 仓库根 = _rigcheck/ 的上一级。比较用 normcase（Windows 大小写不敏感），
+# 输出用原始大小写——否则 Windows 上 relpath 会把 README.md 写成 readme.md，
+# Linux 侧大小写敏感时解不开（R11-F4 / 分发测试实测）。
+_REPO_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir))
+_REPO_ROOT = os.path.normcase(_REPO_PATH)
 
 
 def _norm(p):
-    """把交付文件路径归一化：仓库内的绝对路径转成相对仓库根的相对路径。
+    """把交付文件路径归一化：仓库内的绝对路径转成相对仓库根的相对路径（正斜杠、保留大小写）。
 
     资产 .blend/.glb 按白名单不进 git，asset.json 若锁死绝对路径，
     换机器/挪目录即失效（莲交付件丢失即此隐患）。统一存相对路径更稳。
     """
     if not p:
         return p
-    norm = os.path.normcase(os.path.abspath(p))
+    absp = os.path.abspath(p)
+    norm = os.path.normcase(absp)
     try:
         if norm == _REPO_ROOT or norm.startswith(_REPO_ROOT + os.sep):
             # 正斜杠：Windows 上 os.path.relpath 会给反斜杠，asset.json 跨平台（Linux 渲染机/
             # 网页 viewer）解不开——与 backup_manifest.sha256 / status.json 的正斜杠口径统一（R10-F4）。
-            return os.path.relpath(norm, _REPO_ROOT).replace(os.sep, "/")
+            return os.path.relpath(absp, _REPO_PATH).replace(os.sep, "/")
     except ValueError:
         # 跨盘符等无法求相对路径的情形，保留原样
         pass
@@ -339,4 +343,7 @@ def main():
 
 
 if __name__ == "__main__":
+    import os as _os, sys as _sys
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
+    from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # GBK 控制台/管道下 print ✓⚠→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
     main()

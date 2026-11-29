@@ -11,6 +11,9 @@
 import bpy, os, sys, json
 import numpy as np
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from riglib import pick_biggest_mesh  # noqa: E402  （主网格挑选唯一实现）
+
 ROOT = sys.argv[sys.argv.index("--") + 1:][0]
 FILES = sys.argv[sys.argv.index("--") + 2:]
 
@@ -26,7 +29,7 @@ def analyze(rel):
     if not meshes or not arms:
         out["error"] = "no rig/body"
         return out
-    mesh = max(meshes, key=lambda o: len(o.data.vertices))
+    mesh = pick_biggest_mesh(meshes)
     arm = arms[0]
     mat = arm.matrix_world
 

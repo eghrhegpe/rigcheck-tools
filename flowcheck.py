@@ -20,6 +20,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 from blender_path import try_find  # noqa: E402  Blender 发现的唯一实现
+import obj_peek  # noqa: E402  （R10-F9：OBJ 解析唯一实现，obj_stats 复用）
+from rigcheck_util import ensure_utf8_stdio  # noqa: E402  （GBK 管道下 ↳/⬜ 会崩，2026-11-30 实测）
+ensure_utf8_stdio()
 
 def sh(cmd):
     """跑探针脚本并返回 stdout；失败返回 None。"""
@@ -31,51 +34,21 @@ def sh(cmd):
         return None
 
 def obj_stats(obj_path):
-    """纯 Python 数 OBJ：连通块/边界边/重合顶点/uv 面。不依赖 blender，快。"""
-    verts = []
-    faces = []
-    uvs = []
+    """OBJ 拓扑统计：复用 obj_peek.peek（唯一解析实现，R10-F9），只补 uv_coverage。
+
+    此前这里自写了一份并查集 OBJ 解析（与 obj_peek 两套口径并存，漂移风险）。
+    peek 提供 verts/faces/tri_equiv/components；uv_faces 是 flowcheck 特有指标在此补算。
+    """
+    r = obj_peek.peek(obj_path)
     uv_faces = 0
-    with open(obj_path, 'r', encoding='utf-8', errors='replace') as f:
-        for line in f:
-            if line.startswith('v '):
-                verts.append(line.split()[1:4])
-            elif line.startswith('f '):
-                faces.append([t.split('/')[0] for t in line.split()[1:]])
-            elif line.startswith('vt '):
-                uvs.append(line.split()[1:3])
-            elif line.startswith('usemtl') or line.startswith('s '):
-                pass
-    # UV 覆盖：f 里带纹理索引的面占比
     with open(obj_path, 'r', encoding='utf-8', errors='replace') as f:
         for line in f:
             if line.startswith('f ') and '/' in line:
                 uv_faces += 1
-    # 连通块（并查集）
-    parent = list(range(len(verts) + 1))
-    def find(a):
-        while parent[a] != a:
-            parent[a] = parent[parent[a]]
-            a = parent[a]
-        return a
-    def union(a, b):
-        ra, rb = find(a), find(b)
-        if ra != rb: parent[ra] = rb
-    edges = set()
-    tri = 0
-    for fc in faces:
-        idx = [int(t) for t in fc]
-        tri += max(len(idx) - 2, 0)
-        for i in range(len(idx)):
-            a, b = idx[i], idx[(i + 1) % len(idx)]
-            if a > b: a, b = b, a
-            edges.add((a, b))
-            union(a, b)
-    comps = len({find(i) for i in range(1, len(verts) + 1)})
     return {
-        'verts': len(verts), 'faces': len(faces), 'tris': tri,
-        'components': comps, 'uv_faces': uv_faces,
-        'uv_coverage': uv_faces / len(faces) if faces else 0.0,
+        'verts': r['verts'], 'faces': r['faces'], 'tris': r['tri_equiv'],
+        'components': r['components'], 'uv_faces': uv_faces,
+        'uv_coverage': uv_faces / r['faces'] if r['faces'] else 0.0,
     }
 
 # Blender 路径统一走 blender_path.try_find()（RIGCHECK_BLENDER / BLENDER_EXE 都认），

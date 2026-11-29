@@ -23,6 +23,9 @@
 """
 import bpy, os, sys, argparse
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from riglib import export_glb  # noqa: E402  （交付 GLB 导出参数唯一实现，曾 5 处逐字重复）
+
 # ── 配置表：每件的差异点（其余逻辑全共用）──────────────────────────────
 ASSETS = {
     "千恋万花-丛雨": {
@@ -131,11 +134,7 @@ def main():
         o.select_set(True)
     bpy.context.view_layer.objects.active = rig
     print("[move] exporting rig + meshes:", [o.name for o in rig_meshes])
-    bpy.ops.export_scene.gltf(
-        filepath=OUT_GLB, export_format="GLB", use_selection=True,
-        export_skins=True, export_animations=True, export_def_bones=True,
-        export_influence_nb=4, export_yup=True, export_apply=False,
-    )
+    export_glb(OUT_GLB)
     print("[move] GLB", OUT_GLB, os.path.getsize(OUT_GLB), "bytes")
     print("MOVE_DONE")
 

@@ -26,6 +26,7 @@ import status_scan  # noqa: E402
 import manifest  # noqa: E402
 import rig_families  # noqa: E402
 import glb_gate  # noqa: E402
+import blender_path  # noqa: E402
 
 
 # ───────────────────────── status_scan ─────────────────────────
@@ -219,5 +220,60 @@ class TestGlbGate(unittest.TestCase):
         self.assertIn("ANIM_CONSTANT", self._codes(rec, "FAIL"))
 
 
+class TestDistributionPortability(unittest.TestCase):
+    """公开分发/换机器：不依赖某个盘符、当前 CWD，或 gitignore 里的本地产物。"""
+
+    def test_manifest_norm_relative_forward_slash(self):
+        rel = manifest._norm(str(HERE.parent / "README.md"))
+        self.assertEqual(rel, "README.md")
+        self.assertNotIn("\\", rel)
+
+    def test_manifest_norm_outside_repo_unchanged(self):
+        p = "Z:/not/our/repo/x.glb"
+        self.assertEqual(manifest._norm(p), p)
+
+    def test_blender_path_env_override(self):
+        old = {k: os.environ.get(k) for k in ("RIGCHECK_BLENDER", "BLENDER_EXE")}
+        try:
+            os.environ["RIGCHECK_BLENDER"] = sys.executable
+            os.environ.pop("BLENDER_EXE", None)
+            self.assertEqual(blender_path.try_find(), sys.executable)
+        finally:
+            for k, v in old.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+    def test_ledger_evidence_is_shippable(self):
+        """证据必须能被公开 clone 拿到：落在 .gitignore 里的路径当场判红。"""
+        import subprocess
+        ledger = json.loads((HERE / "reports" / "critique" / "ledger.json")
+                            .read_text(encoding="utf-8"))
+        evs = [e for r in ledger.get("rounds", []) for f in r.get("findings", [])
+               for e in f.get("evidence", [])]
+
+        def ignored(repo, rel):
+            try:
+                p = subprocess.run(["git", "-C", str(repo), "check-ignore", "-q", rel],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except OSError:
+                return None
+            if p.returncode == 128:
+                return None   # 不是 git 工作区（公开 zip）：无法判定，跳过
+            return p.returncode == 0
+
+        for ev in evs:
+            if ev.startswith("_rigcheck/"):
+                repo, rel = HERE, ev[len("_rigcheck/"):]
+            else:
+                repo, rel = HERE.parent, ev
+            if ignored(repo, rel):
+                self.fail(f"证据在 .gitignore 内，公开仓库会缺：{ev}")
+
+
 if __name__ == "__main__":
+    import os as _os, sys as _sys
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
+    from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # GBK 控制台/管道下 print ✓⚠→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
     unittest.main(verbosity=2)

@@ -14,11 +14,17 @@ R9-F4 之前曾有两条互不相认的路径（下列是历史，不是现状�
 from __future__ import annotations
 
 import os
+import shutil
 from pathlib import Path
 
 _ENV = ("RIGCHECK_BLENDER", "BLENDER_EXE")
-_ROOTS = (Path(r"C:\Program Files\Blender Foundation"),
-          Path(r"C:\Program Files\Blender"))
+_WIN_ROOTS = (Path(r"C:\Program Files\Blender Foundation"),
+              Path(r"C:\Program Files\Blender"))
+# 公开分发要跨平台：mac/Linux 常见安装位。有 PATH 优先走 PATH（shutil.which）。
+_OTHER = (Path("/Applications/Blender.app/Contents/MacOS/Blender"),
+          Path("/usr/bin/blender"),
+          Path("/usr/local/bin/blender"),
+          Path("/snap/bin/blender"))
 
 
 def try_find():
@@ -27,10 +33,14 @@ def try_find():
         v = os.environ.get(key)
         if v and Path(v).exists():
             return str(v)
+    w = shutil.which("blender") or shutil.which("blender.exe")
+    if w:
+        return w
     cands = []
-    for root in _ROOTS:
+    for root in _WIN_ROOTS:
         if root.exists():
             cands += sorted(root.glob("Blender */blender.exe"), reverse=True)
+    cands += [p for p in _OTHER if p.exists()]
     return str(cands[0]) if cands else None
 
 
@@ -38,9 +48,12 @@ def find() -> str:
     """找到返回路径，找不到直接 SystemExit（给出可操作的报错）。"""
     p = try_find()
     if not p:
-        raise SystemExit("找不到 blender.exe，先设环境变量 RIGCHECK_BLENDER（或 BLENDER_EXE）")
+        raise SystemExit("找不到 blender，先设环境变量 RIGCHECK_BLENDER（或 BLENDER_EXE），或把 blender 放进 PATH")
     return p
 
 
 if __name__ == "__main__":
+    import os as _os, sys as _sys
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
+    from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # GBK 控制台/管道下 print ✓⚠→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
     print(try_find() or "")

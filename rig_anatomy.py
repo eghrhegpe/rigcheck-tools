@@ -28,6 +28,7 @@ import bpy
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rig_families import verdict as anatomy_verdict, FAMILIES  # noqa: E402
+from riglib import pick_biggest_mesh  # noqa: E402  （主网格挑选唯一实现）
 
 
 def load(path: Path):

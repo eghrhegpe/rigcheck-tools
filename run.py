@@ -29,7 +29,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import status_scan  # run.py status 的实现体（同目录，纯 stdlib 不开 Blender）
 import blender_path  # Blender 可执行文件发现的唯一实现
-from rigcheck_util import pad as _pad  # 纯 Python 侧唯一实现（status_scan 共用）
+from rigcheck_util import pad as _pad, ensure_utf8_stdio  # 纯 Python 侧唯一实现（status_scan 共用）
 
 HERE = Path(__file__).resolve().parent
 REPORTS = HERE / "reports"
@@ -303,7 +303,10 @@ def cmd_status(a, json_out=_UNSET) -> int:
     print(status_scan.render(doc))
     dest = Path(json_out) if json_out else REPORTS / "status.json"
     dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+    # 原子替换：viewer_serve 的并发读侧不会读到半截 json（R13-F1，原先直接覆写）
+    tmp = dest.with_name(dest.name + f".tmp{os.getpid()}")
+    tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, dest)
     print(f"\njson → {dest}")
     return 1 if doc["red"] else 0
 
@@ -667,15 +670,8 @@ def _overlay_run(glb: str, ref: str, outdir: Path) -> tuple:
 
 
 def _sha16(path) -> str:
-    import hashlib
-    try:
-        h = hashlib.sha256()
-        with open(path, "rb") as f:
-            for chunk in iter(lambda: f.read(1 << 20), b""):
-                h.update(chunk)
-        return h.hexdigest()[:16]
-    except OSError:
-        return ""
+    from rigcheck_util import sha256_of
+    return sha256_of(path, short=16) or ""
 
 
 def cmd_overlay(a) -> int:
@@ -853,6 +849,25 @@ def cmd_toollint(a) -> int:
     return toollint.run(root, here)
 
 
+def cmd_docdup(a) -> int:
+    """文档近重复检测：同一结论带数字养在 N 处（与 docgen「数字只活在一处」互补）。
+
+    为什么需要：docs 是知识库，重复养两份 = 每篇多一处要同步维护的副本，
+    手抄数字会漂。真正值得报的不是阶段指针样板（AGENTS 本来就要求手写固定格式），
+    而是一个编号文档几乎整个被另一个复制——独立复现记录不算（AGENTS 鼓励，
+    400↔600 那对 containment 才 5%，默认阈值 40% 不命中）。"""
+    import docdup
+    root = Path(a.path).resolve()
+    problems, infos = docdup.lint(root, include_notes=a.include_notes,
+                                  contain_pct=a.contain_pct, min_sent=a.min_sent)
+    for p in problems:
+        print("× " + p)
+    for i in infos:
+        print("· " + i)
+    print(f"\ndoc-dup：{len(problems)} 个问题 / {len(infos)} 条提醒")
+    return 1 if problems else 0
+
+
 def cmd_table(a) -> int:
     """手写文档里的「机器可导出片段」生成 / 校验（docgen）。
 
@@ -895,8 +910,42 @@ def cmd_critique(a) -> int:
     return 1 if problems else 0
 
 
+def cmd_serve(a) -> int:
+    """资产控制台正式启动（R13-F10）：入口原先是裸脚本路径 `python _rigcheck\\viewer_serve.py`，
+    收进编排器后 run.py 的命令表就是唯一入口清单，版本/契约检查也有落点。"""
+    import viewer_serve
+    return viewer_serve.main(a.port) or 0
+
+
+_RE_JS_FETCH = re.compile(r"""fetch\(\s*['"][^'"]*?/api/([a-z\-]+)""")
+_RE_PY_ROUTE = re.compile(r"""p == ["']/api/([a-z\-]+)["']""")
+
+
+def _run_viewer_contract() -> int:
+    """查看器前后端契约闸门（R13-F10）：app.js fetch 的 /api/* 必须都在 viewer_serve 里实现。
+    缺端点=前端静默拿到 404/undefined（R12-F5 的「源码有、跑起来没有」同族）；
+    后端多出来的端点只告警，不判红。"""
+    js = HERE / "defect_viewer" / "app.js"
+    py = HERE / "viewer_serve.py"
+    if not (js.exists() and py.exists()):
+        print(f"[SKIP] 查看器文件缺失（{js.name}/{py.name}）")
+        return 0
+    used = set(_RE_JS_FETCH.findall(js.read_text(encoding="utf-8", errors="replace")))
+    impl = set(_RE_PY_ROUTE.findall(py.read_text(encoding="utf-8", errors="replace")))
+    missing = sorted(used - impl)
+    idle = sorted(impl - used)
+    print(f"  前端 fetch {len(used)} 个 /api/*，后端实现 {len(impl)} 个")
+    if idle:
+        print(f"  · 后端未被前端调用：{', '.join(idle)}（只告警）")
+    if missing:
+        print(f"  × 前端调用但后端无此端点：{', '.join(missing)} → 改 viewer_serve 或删调用")
+        return 1
+    print("  ✅ 端点集合对齐")
+    return 0
+
+
 def cmd_doctor(a) -> int:
-    """一条命令串跑全部秒级体检：status + layout + docslint + table + toollint + critique + flowcheck + backup_manifest。
+    """一条命令串跑全部秒级体检：status + layout + docslint + table + toollint + critique + viewer + flowcheck + backup_manifest。
     注意不是纯只读：status 会刷新 status.json、backup 会重算 backup_manifest.sha256，其余才只读。
     收编原孤儿工具（flowcheck/docs_lint/backup_manifest 不再各自为战）；提交前跑一次。"""
     # R8-F5：不再给 Namespace 打补丁（a.json=...），改为调用处显式传参；
@@ -908,6 +957,7 @@ def cmd_doctor(a) -> int:
         ("table", lambda: cmd_table(a)),
         ("toollint", lambda: cmd_toollint(a)),
         ("critique", lambda: cmd_critique(a)),
+        ("viewer", _run_viewer_contract),
         ("flowcheck", lambda: _run_flowcheck(a.asset)),
         ("backup_manifest", _run_backup),
     ]
@@ -961,6 +1011,7 @@ def _run_backup() -> int:
 
 
 def main(argv=None) -> int:
+    ensure_utf8_stdio()  # GBK 控制台重定向时防 ✓/✅/→ 崩溃（run.py + 进程内 docgen/flowcheck 全覆盖）
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("-v", "--verbose", action="store_true", help="打印子进程全部输出")
 
@@ -1079,17 +1130,32 @@ def main(argv=None) -> int:
     tb.add_argument("--write", action="store_true", help="按现算结果重写所有 <!-- auto:xxx --> 块")
     tb.set_defaults(func=cmd_table)
 
+    dd = sub.add_parser("docdup", help="文档近重复检测：同一结论带数字养在 N 处（与 docgen「数字只活在一处」互补）",
+                        parents=[common])
+    dd.add_argument("path", nargs="?", default=".", help="仓库根")
+    dd.add_argument("--include-notes", action="store_true",
+                    help="把资产 说明.md 也纳入扫描（默认排除：手写阶段指针样板会误报）")
+    dd.add_argument("--contain-pct", type=float, default=40.0,
+                    help="文件对包含率阈值（%%，默认 40：较小文件的 40%% 片段在另一个里）")
+    dd.add_argument("--min-sent", type=int, default=24,
+                    help="跨文件逐字同句的最短长度（默认 24 字，越低误报越多）")
+    dd.set_defaults(func=cmd_docdup)
+
     cr = sub.add_parser("critique", help="锐评结论台账校验：预先声明的主题域 + 三档 + 证据必挂 + 落地必填",
                         parents=[common])
     cr.add_argument("path", nargs="?", default=".", help="仓库根")
     cr.set_defaults(func=cmd_critique)
 
-    dc = sub.add_parser("doctor", help="提交前体检：串跑 status+layout+docslint+toollint+flowcheck+backup（只读秒级）",
+    dc = sub.add_parser("doctor", help="提交前体检：串跑 status+layout+docslint+table+toollint+critique+viewer+flowcheck+backup（只读秒级）",
                         parents=[common])
     dc.add_argument("path", nargs="?", default=".", help="仓库根")
     dc.add_argument("--asset", default=None,
                     help="可选：给 flowcheck 指定单资产目录（它是单资产体检，不给则 SKIP）")
     dc.set_defaults(func=cmd_doctor)
+
+    sv = sub.add_parser("serve", help="启动资产控制台（defect_viewer，本机回环）", parents=[common])
+    sv.add_argument("--port", type=int, default=8123)
+    sv.set_defaults(func=cmd_serve)
 
     a = ap.parse_args(argv)
     return a.func(a)

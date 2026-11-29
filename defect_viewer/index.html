@@ -62,6 +62,9 @@
   details.anasec summary { cursor:pointer; }
   details.anasec li { cursor:pointer; color:#9fc0e8; }
   details.anasec li:hover { text-decoration:underline; }
+  #tab-help details { border:1px solid var(--line); border-radius:6px; padding:8px 10px; background:var(--panel); }
+  #tab-help details summary { font-size:13px; }
+  #tab-help details p { margin:8px 0 0; }
   /* ---- 正式编排 (2026-11-29 定稿 A+B: 顶栏细条 + 56px rail + 右栏抽屉 + 底栏) ---- */
   #topbar { position:absolute; top:0; left:0; right:0; height:34px; background:var(--panel);
     border-bottom:1px solid var(--line); display:flex; align-items:center; gap:10px;
@@ -159,6 +162,49 @@
   .irep:hover { border-color:#3a4656; }
   .irep .ih { color:#fff; font-size:12px; font-family:"Segoe UI",system-ui; margin-bottom:4px; }
   .irep .warn { color:#ffb347; }
+  /* ---- 控制台 2.0 阶段轴 (142/E4) ---- */
+  #rail .rsp { flex:1; }
+  #rail button:disabled { opacity:.30; cursor:not-allowed; }
+  #rail button:disabled:hover { background:none; color:var(--dim); }
+  #stepper { display:flex; gap:2px; font-size:10px; }
+  #stepper i { font-style:normal; padding:1px 5px; border-radius:3px; background:#1a2028; color:#4d5866; }
+  #stepper i.hit { background:#22321f; color:#7bd88f; }
+  #stepper i.now { background:#2b3948; color:#9fc0e8; font-weight:700; }
+  .vgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:10px; align-content:start; }
+  .vcard { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:8px 10px;
+    cursor:pointer; position:relative; font-size:11px; }
+  .vcard:hover { border-color:#3a4656; }
+  .vcard.sel { border-color:#5a9fd4; box-shadow:0 0 0 1px #5a9fd4 inset; }
+  .vcard img { width:100%; height:110px; object-fit:contain; background:#0b0d10; border-radius:4px; }
+  .vcard .nm { color:#fff; font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .vcard .bg { display:inline-block; margin:2px 3px 0 0; padding:0 6px; border-radius:8px;
+    background:#1a2028; color:var(--dim); font-variant-numeric:tabular-nums; }
+  .vcard .bg b { color:var(--tx); font-weight:600; }
+  table.pt { border-collapse:collapse; width:100%; font-size:11px; }
+  table.pt th, table.pt td { border-bottom:1px solid #232b35; padding:3px 7px; text-align:right;
+    font-variant-numeric:tabular-nums; white-space:nowrap; }
+  table.pt th { color:var(--dim); font-weight:600; position:sticky; top:0; background:var(--bg); }
+  table.pt td:first-child, table.pt th:first-child { text-align:left; }
+  .ltabs { display:flex; gap:6px; padding:8px 14px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  .ltabs button { background:#1a2029; color:var(--dim); border:1px solid #262d38; border-radius:12px;
+    padding:2px 12px; cursor:pointer; font-size:12px; }
+  .ltabs button.on { background:#2b3948; color:#9fc0e8; border-color:#3a4656; }
+  /* 统一的小按钮（R13-F9：同一段 #2b3948 内联样式原先在 app.js 里抄了 5 遍，改一次要数五处） */
+  .chipbtn { background:#2b3948; color:#9fc0e8; border:1px solid #3a4656; border-radius:10px;
+    padding:2px 10px; cursor:pointer; font-size:11px; }
+  .chipbtn:hover { background:#35455a; }
+  .chipbtn:not(.on) { background:#1a2029; color:var(--dim); border-color:#262d38; }
+  .lsec { flex:1; overflow-y:auto; }
+  .guide { padding:7px 10px; background:#241f10; border:1px solid #3a3320; border-radius:5px;
+    color:#ffd23f; font-size:12px; margin:8px 0; }
+  .guide code { color:#e6d9a8; }
+  #newForm { padding:6px 8px; border-bottom:1px solid var(--line); display:none; }
+  #newForm input { width:100%; box-sizing:border-box; margin-bottom:4px; background:#232b35;
+    color:var(--tx); border:1px solid var(--line); border-radius:4px; padding:3px 6px; font-size:11px; }
+  #newForm .row2 { display:flex; gap:4px; }
+  #newForm button { flex:1; background:#2b3948; color:var(--tx); border:1px solid #3a4656;
+    border-radius:4px; padding:3px 0; cursor:pointer; font-size:11px; }
+  #newMsg { font-size:10px; color:var(--dim); white-space:pre-wrap; max-height:60px; overflow-y:auto; }
 </style>
 <script type="importmap">
 { "imports": { "three": "./vendor/three.module.js",
@@ -168,6 +214,7 @@
 <body>
 <div id="topbar">
   <span class="logo">资产控制台</span>
+  <span id="stepper" title="当前资产阶段指针（说明.md，run.py status 解析）——S 几 = 已达几"></span>
   <span class="pill" id="pill-p">PASS —</span>
   <span class="pill" id="pill-w">超标 —</span>
   <span class="pill" id="pill-m">缺文件 —</span>
@@ -175,16 +222,19 @@
   <span class="cmd" id="statGen"></span>
   <select id="gasset"><option>— 选择资产 —</option></select>
   <span class="sp"></span>
-  <span class="cmd">python _rigcheck\viewer_serve.py</span>
+  <span class="cmd" title="正式入口（run.py 编排里也查得到；裸跑 viewer_serve.py 等价）">python _rigcheck\run.py serve</span>
   <button id="btnDrawer">资产库 ▸</button>
 </div>
 <div id="rail">
-  <button data-tab="assets" data-tip="资产总览（run.py status）">▦</button>
-  <button data-tab="intake" data-tip="进门分析（风险报告）">▧</button>
-  <button data-tab="defect" data-tip="缺陷定位（3D 叠加）" class="active">◇</button>
-  <button data-tab="refimg" data-tip="参考图（立绘/四视图 = Tripo 输入）">▣</button>
-  <button data-tab="src" data-tip="数据源（defect 清单）">◔</button>
-  <button data-tab="help" data-tip="口径速查">⚙</button>
+  <button data-tab="refimg" class="active" data-tip="素材（立绘/手办图/四视图 = Tripo 输入）">▣</button>
+  <button data-tab="variant" data-tip="变体（白模 N 版九宫格 + objdiff Δ）">▤</button>
+  <button data-tab="part" data-tip="分件（逐件体检 + part_color 对照 + 任务卡）">▥</button>
+  <button data-tab="defect" data-tip="形变（defect 3D 叠加）">◇</button>
+  <button data-tab="anim" data-tip="动作（animdefect 逐帧超线边）">▶</button>
+  <button data-tab="uv" data-tip="贴图UV（岛级读数 + UV 预览）">◈</button>
+  <button data-tab="ledger" data-tip="台账（总览/进门/数据源/口径）">≡</button>
+  <span class="rsp"></span>
+  <button id="btnRailRefresh" data-tip="重跑 run.py status 并就地重取 status/数据源/进门分析、清空前端缓存（不整页重载，3D 视口与相机不动）">⟳</button>
 </div>
 <div id="bottombar">
   <span id="bbAsset">当前资产：—</span>
@@ -193,44 +243,73 @@
 </div>
 <div id="drawer">
   <h4>资产库 <span id="drawerToggle" style="float:right; cursor:pointer;">▸ 收起</span></h4>
+  <div style="padding:0 8px 6px"><button id="btnNew" style="width:100%; background:#2b3948; color:#9fc0e8;
+    border:1px solid #3a4656; border-radius:4px; padding:3px 0; cursor:pointer; font-size:11px;">＋ 新建资产（S0 脚手架）</button></div>
+  <div id="newForm">
+    <input id="newName" placeholder="目录名：系列-角色（必填）">
+    <div class="row2">
+      <input id="newSeries" placeholder="系列（可空）">
+      <input id="newOutfit" placeholder="首套服装（可空）">
+    </div>
+    <div class="row2">
+      <button id="btnNewGo">建</button>
+      <button id="btnNewCancel">取消</button>
+    </div>
+    <div id="newMsg">按 <code>new_asset.py</code> 在仓库根建：参考图槽位 + obj原始模型 + 绑定成品 + .work + 说明.md(S0)。不建 asset.json。</div>
+  </div>
   <div id="drawerGrid"></div>
 </div>
 <div id="pane-refimg" class="pane" style="display:none; padding:14px; overflow-y:auto;">
   <h2 style="margin:0 0 4px; font-size:15px; color:#fff;">参考图 <span style="color:var(--dim);font-size:11px;" id="refimgAsset">未选资产</span></h2>
   <div style="color:var(--dim); font-size:11px; margin-bottom:10px;">
-    生成网格输入 = <b style="color:#9fc0e8">clean lineart + flat colors + 浅灰底</b>（四视图对应 Tripo 的 前/左/右/后 框）；
-    贴图投影输入 = 手办图（去描边、部件单色，<code>405</code>）。原图命名带「原始立绘/正面/左侧/右侧/背面」会被自动归类。</div>
+    命名带「原始立绘/正面/左侧/右侧/背面/手办图/线稿/T姿」的图自动归槽；口径说明在⚙或各「缺」槽位提示里。</div>
   <div id="refimgGrid"></div>
 </div>
-<div id="pane-src" class="pane" style="display:none; padding:14px; overflow-y:auto;">
-  <div id="srcGrid" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:10px;"></div>
+<div id="pane-variant" class="pane" style="display:none; padding:14px; overflow-y:auto;">
+  <h2 style="margin:0 0 4px; font-size:15px; color:#fff;">变体 <span style="color:var(--dim);font-size:11px;" id="variantAsset">未选资产</span></h2>
+  <div style="color:var(--dim); font-size:11px; margin-bottom:10px;">
+    白模文件夹 N 版（<code>119</code> §五：全保留全登记）。点一版看逐件摘要；勾选两版看 objdiff Δ 表。
+    白模 <b>vt=0 属正常形态</b>（贴图等生成端，<code>602/119</code>）。</div>
+  <div id="variantGrid" class="vgrid"></div>
+  <div id="variantDiff" style="margin-top:12px;"></div>
 </div>
-<div id="pane-help" class="pane" style="display:none; padding:16px; color:var(--tx); font-size:13px; overflow-y:auto;">
-  <h3 style="color:#fff;">控制台定位声明</h3>
-  <p>本控制台 = <b style="color:#ffd23f">闸门后质检视角</b>（AGENTS 四闸门：结构/绑定/形变/动作）。
-  生成端攻略步骤（参考图合规→出网格→像素对齐参考图→喂贴图）发生在 Tripo/生图网页与 Blender，
-  控制台不承载操作入口，只在「进门分析」拦下不合格输入（岛数闸门等）。</p>
-
-  <h3 style="color:#fff; margin-top:18px;">闸门口径（自有）</h3>
-  <p>主指标 = 边长绝对增量 mm；gate = 身高 × 0.9%。峰值与超线边数成对读，失败率不是质量分，有判别力的是最坏 mm 与超线边数（商用量级：几十~四百 mm / 141–355 条）。</p>
-  <p>接缝：同壳错位（必是可见裂口）> 跨件错位；p95 分「少数接缝点张开」与「大面积撕裂」。</p>
-  <p>岛数闸门：UV 岛 &gt; 200 → 禁采样型取色/反投（进门分析 ⚠ 行即此口径，以 uv_peek 为准——本页 UV 预览的连通块着色只是示意，<b>连通块≠UV岛≠语义部件</b>）。</p>
-  <p>贴图边长必须 2 的幂（mipmap 口径）；数据源卡片与 UV 预览左下角已带检查。</p>
-
-  <h3 style="color:#fff; margin-top:18px;">教程链路桥接（生成端判据在哪份教程）</h3>
-  <p><b>010</b> 参考图合规→建模→UV：岛系统按岛选拆件、视图工坊像素对齐参考图（覆盖 S0–S5 前段；S2–S4 绑骨/形变/动作为本仓自有闸门，教程不涉及）。</p>
-  <p><b>011</b> 节点工作站管线：九特征点修复→分类路由→抽卡门禁→四视图像素对齐→四边面/循环边拆件——<b style="color:#ffd23f">四边面/循环边与 UV 重叠率是比 200 岛闸门更前的生成端判据</b>，进门分析暂未接探测。</p>
-  <p><b>014</b> 贴图对齐→UE 部署：「对齐了才叫给答案」——先出像素对齐参考图再喂生图模型；覆盖率/丢岛数校验；最终观感只在引擎验（.blend 视口≠GLB≠引擎）。</p>
-  <p style="color:var(--dim); font-size:11px; margin-top:20px;">数据来自 blender -b 探针，本页只渲染不算指标。正式启动：仓库根 <code>python _rigcheck\viewer_serve.py</code>。</p>
+<div id="pane-part" class="pane" style="display:none; padding:14px; overflow-y:auto;">
+  <h2 style="margin:0 0 4px; font-size:15px; color:#fff;">分件预期 <span style="color:var(--dim);font-size:11px;" id="partAsset">未选资产</span></h2>
+  <div style="color:var(--dim); font-size:11px; margin-bottom:8px;">
+    件清单 × 高度带 × 可疑标记（part_peek）＋逐件纯色对照（part_color，有 meta 才关联）。
+    <b>页面不自动判绑骨路线</b>（红线①/142 D3）——判词在右侧口径速查与任务卡里。</div>
+  <div id="partPick" style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;"></div>
+  <div id="partBody"></div>
 </div>
-<div id="pane-assets" class="pane" style="display:none">
-  <div id="tab-assets">
+<div id="pane-anim" class="pane" style="display:none; padding:14px; overflow-y:auto;">
+  <h2 style="margin:0 0 4px; font-size:15px; color:#fff;">动作 <span style="color:var(--dim);font-size:11px;" id="animAsset">未选资产</span></h2>
+  <div style="color:var(--dim); font-size:11px; margin-bottom:10px;">
+    本资产动画段与逐帧读数。段数/最坏 mm 从 <code>asset.json anim_probe</code> 现读；
+    「进 3D 看撕裂」= 把 animdefect 读数载入形变页（同页换数据，<code>506</code> schema 通用）。</div>
+  <div id="animBody"></div>
+</div>
+<div id="pane-uv" class="pane" style="display:none; padding:14px; overflow-y:auto;">
+  <h2 style="margin:0 0 4px; font-size:15px; color:#fff;">贴图 UV <span style="color:var(--dim);font-size:11px;" id="uvAsset">未选资产</span></h2>
+  <div id="uvBody" style="margin-bottom:12px;"></div>
+  <div style="position:relative; background:#0b0d10; border:1px solid #2a323d; border-radius:6px; overflow:hidden;">
+    <canvas id="uvcv" width="1200" height="560" style="width:100%; display:block;"></canvas>
+    <div style="position:absolute; left:8px; top:6px; font-size:11px; color:#7d8a99;">
+      UV 预览（贴图底 + <span title="网格连通块≈UV岛但不等：拆件网格里一个岛可跨多个连通块；岛数闸门以 uv_peek 为准">连通块着色≠UV岛</span>）</div>
+    <div id="uvtex" style="position:absolute; left:8px; bottom:6px; font-size:10px; color:#7d8a99;"></div>
+  </div>
+</div>
+<div id="pane-ledger" class="pane" style="display:none; flex-direction:column;">
+  <div class="ltabs">
+    <button data-sec="assets" class="on">资产总览</button>
+    <button data-sec="intake">进门分析</button>
+    <button data-sec="src">数据源</button>
+    <button data-sec="help">口径速查</button>
+  </div>
+  <div class="lsec" id="tab-assets" style="display:block;">
     <div id="astatus">加载中…</div>
     <div id="assetGrid"></div>
   </div>
-</div>
-<div id="pane-intake" class="pane" style="display:none">
-  <div id="tab-intake">
+  <div class="lsec" id="tab-intake" style="display:none;">
     <div id="intakePane">
       <input id="anapath" placeholder="粘贴模型绝对路径 (.glb/.obj/.zip)，如 C:\Users\...\Downloads\x.glb">
       <div id="anabtns">
@@ -246,16 +325,40 @@
       <div id="intakeGrid"></div>
     </div>
   </div>
+  <div class="lsec" id="tab-src" style="display:none; padding:14px;">
+    <div id="srcGrid" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:10px;"></div>
+  </div>
+  <div class="lsec" id="tab-help" style="display:none; padding:16px; color:var(--tx); font-size:13px;">
+    <p style="color:var(--dim); font-size:11px; margin:0 0 10px;">本控制台 = 闸门后质检视角；口径细节按需展开。</p>
+    <details style="margin-bottom:10px;">
+      <summary style="cursor:pointer; color:#fff; font-weight:600;">控制台定位声明</summary>
+      <p>本控制台 = <b style="color:#ffd23f">闸门后质检视角</b>（AGENTS 四闸门：结构/绑定/形变/动作）。
+      生成端攻略步骤（参考图合规→出网格→像素对齐参考图→喂贴图）发生在 Tripo/生图网页与 Blender，
+      控制台不承载操作入口，只在「进门分析」拦下不合格输入（岛数闸门等）。</p>
+    </details>
+    <details style="margin-bottom:10px;">
+      <summary style="cursor:pointer; color:#fff; font-weight:600;">闸门口径（自有）</summary>
+      <p>主指标 = 边长绝对增量 mm；gate = 身高 × 0.9%。峰值与超线边数成对读，失败率不是质量分，有判别力的是最坏 mm 与超线边数（商用量级：几十~四百 mm / 141–355 条）。</p>
+      <p>接缝：同壳错位（必是可见裂口）&gt; 跨件错位；p95 分「少数接缝点张开」与「大面积撕裂」。</p>
+      <p>岛数闸门：UV 岛 &gt; 200 → 禁采样型取色/反投（进门分析 ⚠ 行即此口径，以 uv_peek 为准——UV 预览的连通块着色只是示意，<b>连通块≠UV岛≠语义部件</b>）。</p>
+      <p>贴图边长必须 2 的幂（mipmap 口径）；数据源卡片与贴图UV 页已带检查。</p>
+    </details>
+    <details style="margin-bottom:10px;">
+      <summary style="cursor:pointer; color:#fff; font-weight:600;">阶段轴语义（rail 为什么这么排 / 为什么灰）</summary>
+      <p>rail = S0→S5 阶段轴：<b>素材</b>(S0) → <b>变体</b>(S1) → <b>分件</b>(S1→S2) → <b>形变</b>(S2–S3) →
+      <b>动作</b>(S4) → <b>贴图UV</b>(S5)。置灰只认 <code>说明.md</code> 的指针（S 几=已达几）＋指针件存在性——
+      灰页 tooltip 给「为什么灰 + 下一步命令」，<b>显示原因不报错</b>（141 红线⑤）。</p>
+    </details>
+    <details>
+      <summary style="cursor:pointer; color:#fff; font-weight:600;">教程链路桥接（生成端判据在哪份教程）</summary>
+      <p><b>010</b> 参考图合规→建模→UV：岛系统按岛选拆件、视图工坊像素对齐参考图（覆盖 S0–S5 前段；S2–S4 绑骨/形变/动作为本仓自有闸门，教程不涉及）。</p>
+      <p><b>011</b> 节点工作站管线：九特征点修复→分类路由→抽卡门禁→四视图像素对齐→四边面/循环边拆件——<b style="color:#ffd23f">四边面/循环边与 UV 重叠率是比 200 岛闸门更前的生成端判据</b>，进门分析暂未接探测。</p>
+      <p><b>014</b> 贴图对齐→UE 部署：「对齐了才叫给答案」——先出像素对齐参考图再喂生图模型；覆盖率/丢岛数校验；最终观感只在引擎验（.blend 视口≠GLB≠引擎）。</p>
+    </details>
+    <p style="color:var(--dim); font-size:11px; margin-top:20px;">本页只渲染探针读数，不算指标。</p>
+  </div>
 </div>
-<div id="pane-defect" class="pane">
-<div id="uvpanel" style="display:none; position:absolute; right:8px; top:8px; width:420px; height:420px;
-  max-width:calc(100% - 70px); max-height:calc(100% - 60px);
-  background:#0b0d10; border:1px solid #2a323d; border-radius:6px; z-index:5; overflow:hidden;">
-  <canvas id="uvcv" width="420" height="420" style="width:100%; height:100%;"></canvas>
-  <div style="position:absolute; left:6px; top:4px; font-size:11px; color:#7d8a99;">
-    UV 预览（贴图底 + <span title="网格连通块≈UV岛但不等：拆件网格里一个岛可跨多个连通块；岛数闸门以 uv_peek 为准">连通块着色≠UV岛</span>）</div>
-  <div id="uvtex" style="position:absolute; left:6px; bottom:4px; font-size:10px; color:#7d8a99;"></div>
-</div>
+<div id="pane-defect" class="pane" style="display:none">
 <div id="panel">
   <h1>缺陷定位 <span style="color:var(--dim);font-weight:400">defect viewer</span></h1>
   <div id="srcbar">
@@ -271,7 +374,6 @@
     <label><input type="checkbox" id="tSeam" checked> 接缝</label>
     <label><input type="checkbox" id="tXray"> X光</label>
     <label><input type="checkbox" id="tPosed"> 变形形态</label>
-    <label><input type="checkbox" id="tUv"> UV+贴图</label>
     <label><input type="checkbox" id="tAll" checked> 全部姿态叠加</label>
   </div>
   <div id="legend">
@@ -283,9 +385,7 @@
     <span style="color:#7ec8e3">━</span> 变形形态（当前姿态的变形线框，点姿态列表跟随）
   </div>
   <div id="list"></div>
-  <div id="foot">数据来自 blender -b 探针，本页只渲染不算指标。<br>
-    正式启动：仓库根 <code>python _rigcheck\viewer_serve.py</code>（数据源切换 + 进门分析 + defect 导出）；
-    裸 <code>http.server</code> 也可看单份数据：<code>?data=/_rigcheck/reports/defect_xxx.json</code></div>
+  <div id="foot">数据来自 blender -b 探针，本页只渲染不算指标；裸 <code>http.server</code> 也可看单份数据：<code>?data=/_rigcheck/reports/defect_xxx.json</code>（启动命令见顶栏）</div>
 </div>
 <canvas id="c"></canvas>
 <div id="tip"></div>

@@ -27,7 +27,8 @@ from mathutils import Euler, Matrix, Vector
 # 原来这里多剥了一层目录，插进来的是仓库根而不是 _rigcheck，只有 cwd 恰好对时
 # 才能 import riglib（glb_probe 从别处调用时直接 ModuleNotFoundError）。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from riglib import neutralize_double_deform  # noqa: E402
+from riglib import mesh_children, neutralize_double_deform  # noqa: E402  （mesh_children 曾四处逐字重复，收敛 riglib）
+from rigcheck_util import gate_mm as _gate_mm  # noqa: E402  （R9-F6：闸门口径唯一实现）
 
 CORE = ("upperarm", "forearm", "hand", "thigh", "shin", "foot", "toe",
         "spine", "chest", "neck", "head", "hips")
@@ -88,18 +89,6 @@ def argv_after_ddash():
 
 def get_deform_bones(arm):
     return [b for b in arm.data.bones if b.use_deform]
-
-
-def mesh_children(arm):
-    out = []
-    for ob in bpy.data.objects:
-        if ob.type != "MESH":
-            continue
-        for m in ob.modifiers:
-            if m.type == "ARMATURE" and m.object == arm:
-                out.append(ob)
-                break
-    return out
 
 
 def clear_pose(arm):
@@ -306,7 +295,7 @@ def main():
     lo, hi = rest_bbox(rest)
     # Blender 场景里 Z 向上（glTF 导出时才转 Y-up），所以量 Z 跨度
     height = float(hi[2] - lo[2])
-    gate_mm = max(1.0, height * 1000 * args.height_pct / 100)
+    gate_mm = _gate_mm(height, ratio=args.height_pct / 100)
 
     if args.bones:
         # 跨骨架对比必须锁住"语义关节"：ARP 的形变骨是 twist/stretch 辅助骨，

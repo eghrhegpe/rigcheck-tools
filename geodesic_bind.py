@@ -114,10 +114,6 @@ def main():
         label = np.full(n, -1, dtype=np.int32)
         if o.get("mode", "geodesic") == "euclid":
             # 最小改动路线：身体沿用原有的就近归属，只对「连不通的孤岛」按接缝归属。
-            label[:] = near
-            print("  mode=euclid：身体保留原归属，只处理孤岛")
-        if o.get("mode", "geodesic") == "euclid":
-            # 最小改动路线：身体沿用原有的就近归属，只对「连不通的孤岛」按接缝归属。
             # 不跑 Dijkstra：原归属在身体上本来就是 98.9% 就近，改动只应发生在接缝处。
             label[:] = near
             unreached = np.zeros(n, dtype=bool)

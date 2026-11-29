@@ -10,7 +10,7 @@ obj 输入、说明.md 阶段指针；再扫 AGENTS.md / docs/*.md / 说明.md �
 输出：render() 人读摘要；scan_tree() 返回 dict 供 json 落盘（run.py 默认写
 _rigcheck/reports/status.json）。独立调试：python -I _rigcheck/status_scan.py [root]
 """
-import hashlib
+# sha 已走 rigcheck_util.sha256_of（收敛 run._sha16/status_scan._sha256/backup_manifest 三份）
 import json
 import re
 import sys
@@ -59,14 +59,8 @@ def _load_sha_manifest(root: Path) -> dict:
 
 
 def _sha256(p: Path) -> str | None:
-    try:
-        h = hashlib.sha256()
-        with p.open("rb") as f:
-            for chunk in iter(lambda: f.read(1 << 20), b""):
-                h.update(chunk)
-        return h.hexdigest()
-    except OSError:
-        return None
+    from rigcheck_util import sha256_of
+    return sha256_of(p)
 
 
 def _stage_of(stem: str) -> int:
@@ -326,6 +320,11 @@ def scan_asset(root: Path, d: Path) -> dict:
     ev = set()
     if checks.get("deform_probe"):
         ev.add(2)
+        # R12-F4：gate 阈值随探针读数一起带出——控制台/读者拿 worst_mm 对 gate_mm 判量级，
+        # 不用回 AGENTS.md 翻「身高×0.9%」。viewer 显示用，不算指标（真源仍是探针）。
+        dp = checks["deform_probe"]
+        rec["gate_mm"] = dp.get("gate_mm")
+        rec["height_m"] = dp.get("height_m")
     if ((checks.get("anim_probe") or {}).get("frames_sampled") or 0) > 0:
         ev.add(4)
     if rig.get("animations"):  # 可能是 int 也可能是动作名列表，只问真值
@@ -336,6 +335,34 @@ def scan_asset(root: Path, d: Path) -> dict:
     if vstage:
         ev.add(vstage)
     rec["evidence"] = sorted(ev)
+
+    # ── 台账卡摘要（R13-F6 单一真源）──
+    # 这些字段原先由 viewer_serve 读 asset.json 现场注入，等于 status_scan→viewer→app.js
+    # 三层隐式契约（改一处页面静默出 undefined）。挪到这里后 status.json 即权威，
+    # viewer 只管界面专属件（立绘启发式 art / shots 目录名）。数值仍只来自探针产物。
+    rec["known_limits"] = kl if isinstance(kl, list) else []
+    dp = checks.get("deform_probe") or {}
+    if dp:
+        worst = dp.get("worst") or []
+        rec["deform_summary"] = {
+            "poses_run": dp.get("poses_run"),
+            # over = 超线边数合计：AGENTS「峰值 mm 与超线边数成对读」，只给 mm 会被单点峰值骗
+            "over": sum((w.get("gt_edge") or 0) for w in worst),
+            "worst_bone": (worst[0].get("bone") if worst else None),
+            "worst_mm": (worst[0].get("max_mm") if worst else None),
+        }
+    apb = (checks.get("anim_probe") or {}).get("by_action") or {}
+    if apb:
+        rec["anim_summary"] = {k: {"max_mm": v.get("max_mm"),
+                                   "frames": v.get("frames"),
+                                   "worst_frame": v.get("worst_frame")}
+                               for k, v in apb.items()}
+    rec["reasons"] = (data or {}).get("reasons") or \
+        ((checks.get("anim_probe") or {}).get("reasons")) or []
+    if not rec["versions"]:
+        rec["versions"] = [{"name": v.get("name"), "stage": v.get("stage"),
+                            "exts": v.get("exts") or [], "referenced": v.get("referenced")}
+                           for v in (data or {}).get("versions") or []][:8]
 
     # ── 指针/交付失配（2026-11-29）：说明.md 声称 S{p} 完，但交付指针停在 S{r} 件上。
     # 链里根本没有 ≥S{p} 的件 → 黄旗（说明指针超前于交付事实，或该件就是 S{p} 终产物
@@ -349,9 +376,12 @@ def scan_asset(root: Path, d: Path) -> dict:
                  f"说明.md 声称 S{rec['pointer']} 完，但交付指针在 S{ref_stage} 件上且"
                  f"版本链没有 ≥S{rec['pointer']} 的件：推进说明指针，或出 S{rec['pointer']} 件后翻 asset.json 指针")
         elif above:
+            # R12-F3：两个「指针」同名异义——说明.md 指针 vs asset.json 交付指针。
+            # 文案必须用全名区分，否则「S5 完」+「当前指针 S4」在读者眼里是自相矛盾。
             rec["actions"].append(
-                f"版本链有 S{above[0]['stage']} 件 {above[0]['name']} 但非交付指针"
-                f"（当前指针 S{ref_stage or '?'}）：若 S{rec['pointer']} 已完，翻 asset.json 指针")
+                f"版本链有 S{above[0]['stage']} 件 {above[0]['name']} 高于交付指针"
+                f"（asset.json 交付指针在 S{ref_stage or '?'} 件；说明.md 声称 S{rec['pointer']}）："
+                f"若 S{rec['pointer']} 已完，翻 asset.json 指针到该件")
 
     # ── 行动清单（「想重新生成什么」就出自这里）──
     if data is None:
@@ -558,6 +588,9 @@ def render(doc: dict) -> str:
 
 
 if __name__ == "__main__":
+    import os as _os, sys as _sys
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
+    from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # GBK 控制台/管道下 print ✓⚠→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
     rt = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
     _doc = scan_tree(rt)
     print(render(_doc))

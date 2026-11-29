@@ -15,6 +15,7 @@
 
     python _rigcheck/arp_headless_patch.py "D:/GameDev/sandbox/arp_addons"
 """
+import os
 import pathlib
 import re
 import sys
@@ -68,7 +69,11 @@ def patch_space_data(root: pathlib.Path) -> str:
 
 
 def main():
-    root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "D:/GameDev/sandbox/arp_addons")
+    arg = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("ARP_ADDON_DIR", "")
+    if not arg:
+        print("用法: arp_headless_patch.py <含 auto_rig_pro 的目录>（或设 ARP_ADDON_DIR）")
+        return 2
+    root = pathlib.Path(arg)
     if not (root / "auto_rig_pro").is_dir():
         print(f"没找到 {root}/auto_rig_pro")
         return 2
@@ -78,4 +83,7 @@ def main():
 
 
 if __name__ == "__main__":
+    import os as _os, sys as _sys
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
+    from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # GBK 控制台/管道下 print ✓⚠→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
     sys.exit(main())

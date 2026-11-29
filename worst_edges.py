@@ -8,6 +8,9 @@ import bpy
 import numpy as np
 from mathutils import Matrix
 
+sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from riglib import edge_lengths  # noqa: E402  （探针边长规范实现）
+
 
 def args():
     a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -30,7 +33,7 @@ def main():
     ed = np.empty(ne * 2, dtype=np.int32)
     me.edges.foreach_get("vertices", ed)
     ed = ed.reshape(-1, 2)
-    base_len = np.linalg.norm(co[ed[:, 0]] - co[ed[:, 1]], axis=1)
+    base_len = edge_lengths(co, ed)
 
     names = [g.name for g in ob.vertex_groups]
     dom = np.full(nv, -1, dtype=np.int32)
@@ -58,7 +61,7 @@ def main():
     dg.update()
     posed = np.array([ob.matrix_world @ v.co for v in ob.evaluated_get(dg).data.vertices])
 
-    new_len = np.linalg.norm(posed[ed[:, 0]] - posed[ed[:, 1]], axis=1)
+    new_len = edge_lengths(posed, ed)
     delta = (new_len - base_len) * 1000.0
     order = np.argsort(-delta)[:top]
     print(f"BONE {bone_name} {axis}{deg:+g}°  rest_height_z={rest[:, 2].min():.3f}..{rest[:, 2].max():.3f}")

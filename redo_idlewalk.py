@@ -19,6 +19,8 @@ idle（120 帧呼吸）+ walk_cycle（60 帧步态）两 action → NLA 叠放 �
   --tex-dir D：未 pack 的贴图按 图名* 在 D 里找回路（小春 502 refit 特例，默认不开）。
 """
 import sys, os, math, bpy
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from riglib import export_glb  # noqa: E402  （交付 GLB 导出参数唯一实现，曾 5 处逐字重复）
 from mathutils import Euler
 
 W = sys.argv[sys.argv.index("--") + 1:]
@@ -161,7 +163,5 @@ bpy.ops.wm.save_as_mainfile(filepath=OUT_BLEND)
 bpy.ops.object.select_all(action="DESELECT")
 mesh.select_set(True); arm.select_set(True)
 bpy.context.view_layer.objects.active = arm
-bpy.ops.export_scene.gltf(filepath=OUT_GLB, export_format="GLB", use_selection=True,
-    export_skins=True, export_animations=True, export_def_bones=True,
-    export_influence_nb=4, export_yup=True, export_apply=False)
+export_glb(OUT_GLB)
 print("DONE|", OUT_GLB, os.path.getsize(OUT_GLB), "bytes")

@@ -14,6 +14,9 @@ import sys, os, json, struct, math
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import glbchunk  # noqa: E402  （容器解析唯一实现，R9-F5）
+import rigcheck_util  # noqa: E402  （sys.path 已含本目录：UTF-8 stdio 兜底）
+
+rigcheck_util.ensure_utf8_stdio()
 
 
 def load_glb(path):
@@ -287,7 +290,7 @@ def main(path, json_out=None):
 
     if n_vt == 0:
         verdict = "零 UV → 禁止进贴图阶段 (uv_peek 同口径)"
-    elif islands > 200:
+    elif islands > rigcheck_util.UV_ISLAND_GATE:
         verdict = "岛数超标 → 只可结构型平涂, 禁采样型取色 (602 实测)"
     elif dens and pct(0.9) / max(pct(0.1), 1) > 3:
         verdict = "PASS 但 texel 密度离散大 → 局部会糊/过密, 交付可, 反投不可"

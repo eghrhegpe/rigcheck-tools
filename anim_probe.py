@@ -16,13 +16,13 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from riglib import (bind_action, clear_pose, mesh_children, neutralize_double_deform,  # noqa: E402
-                    pick_armature, rest_arrays, xform)
+from riglib import (bind_action, clear_pose, edge_lengths, mesh_children,  # noqa: E402  （edge_lengths：探针规范实现）
+                    neutralize_double_deform, pick_armature, rest_arrays, xform)
 
 
 import os as _rcu_os, sys as _rcu_sys
 _rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
-from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
+from rigcheck_util import parse_kv_argv as opts, gate_mm as _gate_mm  # noqa: E402  （R9-F2/F6：CLI 与闸门口径唯一实现）
 
 
 def main():
@@ -46,11 +46,11 @@ def main():
         wco = xform(ob.matrix_world, co)
         lo = np.minimum(lo, wco.min(axis=0))
         hi = np.maximum(hi, wco.max(axis=0))
-        rest = np.linalg.norm(co[ed[:, 0]] - co[ed[:, 1]], axis=1)
+        rest = edge_lengths(co, ed)
         parts.append(dict(ob=ob, ed=ed, rest=rest))
 
     height = float(hi[2] - lo[2])
-    gate = max(1.0, height * 1000.0 * pct / 100.0)
+    gate = _gate_mm(height, ratio=pct / 100)
     acts = list(bpy.data.actions)
     print(f"ASSET {arm.name} height={height:.3f}m gate={gate:.1f}mm "
           f"meshes={[p['ob'].name for p in parts]} actions={[a.name for a in acts]}")
@@ -104,7 +104,7 @@ def main():
                 pos = np.empty(len(ev.vertices) * 3)
                 ev.vertices.foreach_get("co", pos)
                 pos = xform(p["ob"].matrix_world, pos.reshape(-1, 3))
-                ln = np.linalg.norm(pos[p["ed"][:, 0]] - pos[p["ed"][:, 1]], axis=1)
+                ln = edge_lengths(pos, p["ed"])
                 delta = (ln - p["rest"]) * 1000.0
                 mx = max(mx, float(delta.max()))
                 over += int((delta > gate).sum())

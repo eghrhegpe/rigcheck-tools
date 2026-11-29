@@ -217,8 +217,11 @@ def enable_arp():
     # `-b` 下偶发 "No module named 'auto_rig_pro'"：addons 目录不在 sys.path 里。
     # 优先用项目 sandbox 里那份（见 arp_headless_patch.py 的说明），再退到用户脚本目录。
     import os
-    cands = [os.environ.get("ARP_ADDON_DIR", "D:/GameDev/sandbox/arp_addons"),
-             os.path.join(bpy.utils.user_resource("SCRIPTS"), "addons")]
+    cands = []
+    _env = os.environ.get("ARP_ADDON_DIR")
+    if _env:
+        cands.append(_env)
+    cands.append(os.path.join(bpy.utils.user_resource("SCRIPTS"), "addons"))
     cands += [os.path.join(p, "addons") for p in bpy.utils.script_paths()]
     for c in cands:
         if os.path.isdir(c) and c not in sys.path:

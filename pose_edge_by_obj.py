@@ -18,6 +18,7 @@ from mathutils import Euler, Matrix
 import os as _rcu_os, sys as _rcu_sys
 _rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
+from riglib import edge_lengths  # noqa: E402  （探针边长规范实现）
 
 
 def eval_edges(objs):
@@ -76,8 +77,8 @@ def main():
         c0, ed0 = base[name]
         if len(ed) != len(ed0):
             continue
-        l0 = np.linalg.norm(c0[ed0[:, 0]] - c0[ed0[:, 1]], axis=1)
-        l1 = np.linalg.norm(co[ed[:, 0]] - co[ed[:, 1]], axis=1)
+        l0 = edge_lengths(c0, ed0)
+        l1 = edge_lengths(co, ed)
         d = np.abs(l1 - l0)
         # 同步量“接缝错位”：相邻两顶点位移向量之差。
         # 硬分段（每块 100% 一根骨）边长完全不变，但整块会滑开，边长判据看不见。

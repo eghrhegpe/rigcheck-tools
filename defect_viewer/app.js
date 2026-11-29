@@ -3,22 +3,47 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 const q = new URLSearchParams(location.search);
-const DATA = q.get('data') || '/_rigcheck/reports/defect_congyu_textured.json';
 const $ = id => document.getElementById(id);
+// 文本一律过 esc() 再进 innerHTML（R13-F9）：资产名/文件名/探针原文里出现引号或尖括号时，
+// 拼串版本会静默截断 DOM 或把文本当标签吃掉。
+const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+// 数据时点：读数/缓存的拉取时刻统一格式化，别让用户猜「这是刚跑的还是早上的」
+// 用本地时间（toISOString 是 UTC，和 status 的 +08:00 差八小时，看着像昨天的数）
+const when = t => {
+  if (!t) return '—';
+  const d = new Date(t * 1000), p = n => String(n).padStart(2, '0');
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+
+// status 提前并行拉：gate 要认「当前资产指针件」的阈值，不能等到页面后半段（R13-F4）
+const _statP = fetch('/api/status').then(r => r.ok ? r.json() : null).catch(() => null);
 
 // DATA 容错：404/坏 json 不再白屏——降级为空数据 + 在缺陷页 stats 里写明
+// R13-F3：默认值不再硬编码某件 defect 读数（原先写死 congyu_textured = 旧线件），
+// 没选数据源就老老实实空着，避免把别人的数字当本件判读。
+const DATA = q.get('data') || '';
 let D;
-try {
+if (!DATA) {
+  D = { poses: [], positions: [], triangles: [], edges: [], severity: [], components: [],
+        textures: [], seam_pairs_total: 0, gate_mm: null, no_source: true };
+  $('stats').textContent = '未选数据源：到「数据源」页挑一件 defect 读数，或从资产卡点「缺陷定位」。';
+} else try {
   $('stats').textContent = '正在加载数据…（defect json 可达数 MB）';
   const r = await fetch(DATA);
   if (!r.ok) throw new Error('HTTP ' + r.status);
   D = await r.json();
 } catch (e) {
   D = { poses: [], positions: [], triangles: [], edges: [], severity: [], components: [],
-        seam_pairs_total: 0, gate_mm: 9, load_error: String(e) };
+        textures: [], seam_pairs_total: 0, gate_mm: null, load_error: String(e) };
   $('stats').textContent = `⚠ 数据加载失败：${DATA}（${e}）。请到「数据源」选可用项。`;
 }
-const gate = D.gate_mm;
+// gate 单源（R13-F4）：阈值认「当前资产的指针件」（status_scan 从探针带出的 身高×0.9%），
+// 不是「当前加载的 json」——两者经常不是同一件（旧线/跨资产读数），拿 json 的 gate 上色会错量级。
+const _stat0 = await _statP;
+const _urlAsset = (_stat0?.assets || []).find(a => a.dir === q.get('asset')) || null;
+const gate = _urlAsset?.gate_mm || D.gate_mm || 9;
+const gateSrc = _urlAsset?.gate_mm ? '资产指针件' : (D.gate_mm ? '当前 defect json' : '缺省');
 D.poses = D.poses || [];            // 缺 poses 键的旧/坏数据归一化，防 TypeError 白屏
 // 非 defect 导出（体检/轮廓对照等 B 层读数）没有网格键，全补缺省——后面 geometry 代码才不会炸
 for (const k of ['positions', 'triangles', 'edges', 'uvs', 'severity', 'components', 'textures']) {
@@ -30,17 +55,82 @@ const sevCss = mm => mm == null ? 'var(--dim)'
 // datasources 与 DATA 并行拉（原先串行多等一次 RTT）
 const _metasP = fetch('/api/datasources').then(r => r.ok ? r.json() : null).catch(() => null);
 
-/* ---------- 编排（A+B 融合：rail 切换 + topbar 徽章/选择器 + 抽屉 + 底栏） ---------- */
-let curAsset = null, curNext = '';
-const PANESET = ['assets', 'intake', 'defect', 'src', 'refimg', 'help'];
+/* ---------- 编排 2.0（142/E4：rail=阶段轴 + 置灰 + 台账子页；A+B 骨架沿用） ---------- */
+let curAsset = null, curNext = '', curTab = 'refimg', ledSec = 'assets';
+const PANESET = ['refimg', 'variant', 'part', 'defect', 'anim', 'uv', 'ledger'];
 function showPane(k) {
-  document.querySelectorAll('#rail button').forEach(x => x.classList.toggle('active', x.dataset.tab === k));
-  for (const p of PANESET) $('pane-' + p).style.display = (p === k) ? '' : 'none';
+  curTab = k;
+  document.querySelectorAll('#rail button[data-tab]').forEach(x => x.classList.toggle('active', x.dataset.tab === k));
+  for (const p of PANESET) {
+    const el = $('pane-' + p);
+    if (el) el.style.display = (p === k) ? (p === 'ledger' ? 'flex' : '') : 'none';
+  }
 }
-document.querySelectorAll('#rail button').forEach(b => b.onclick = () => {
-  showPane(b.dataset.tab);
-  if (b.dataset.tab === 'refimg') renderRefImg();
+function ledTab(sec) {
+  ledSec = sec;
+  document.querySelectorAll('.ltabs button').forEach(b => b.classList.toggle('on', b.dataset.sec === sec));
+  document.querySelectorAll('.lsec').forEach(s => s.style.display = (s.id === 'tab-' + sec) ? '' : 'none');
+}
+document.querySelectorAll('.ltabs button').forEach(b => b.onclick = () => ledTab(b.dataset.sec));
+
+// F8 置灰：页起始阶段 > a.pointer → 灰 + tooltip 给原因与下一步（141 红线⑤显示原因不报错）
+const STAGE_MIN = { variant: 1, part: 1, defect: 2, anim: 4, uv: 5 };
+// R12-F2：每页给解锁命令，别让用户去底栏猜（底栏是资产级 action，不是本页入口）
+const STAGE_CMD = {
+  variant: 'python _rigcheck\\run.py status .   # 变体登记见 docs/119 §五',
+  part:    'python _rigcheck\\part_peek.py <obj 路逐件登记>',
+  defect:  'python _rigcheck\\run.py deliver --asset X --blend x.blend --glb x.glb --out 资产\\asset.json --poses',
+  anim:    'python _rigcheck\\anim_defect_export.py <指针 glb> --out reports/animdefect_*.json',
+  uv:      'python _rigcheck\\glb_uv_peek.py <指针 glb> --out reports/uv/<资产>/...',
+};
+const _tip0 = {};   // 原始 tooltip 存一份，解除灰态时还原
+function applyGating() {
+  const ptr = curAsset ? (curAsset.pointer ?? 0) : null;
+  const glb = !!curAsset?.files?.glb?.exists;
+  for (const b of document.querySelectorAll('#rail button[data-tab]')) {
+    const k = b.dataset.tab;
+    if (!(_tip0[k] ??= b.dataset.tip)) continue;
+    let why = null;
+    if (curAsset && STAGE_MIN[k] != null) {
+      if (k === 'defect' && !glb) why = '无指针 GLB（files.glb 不存在）——先绑骨出库：run.py deliver --poses';
+      else if (ptr < STAGE_MIN[k]) why = `指针 S${ptr} ＜ S${STAGE_MIN[k]}：本页要 S${STAGE_MIN[k]} 后的读数。解锁：${STAGE_CMD[k] || '先推进阶段指针'}`;
+    }
+    b.disabled = !!why;
+    b.dataset.tip = why ? `⛔ ${k === 'defect' ? '形变' : '此页'}灰：${why}` : _tip0[k];
+  }
+}
+function renderStepper() {
+  const ptr = curAsset?.pointer;
+  $('stepper').innerHTML = curAsset
+    ? [...Array(7).keys()].map(s =>
+        `<i class="${s === ptr ? 'now' : (ptr != null && s < ptr ? 'hit' : '')}">S${s}</i>`).join('')
+    : '';
+}
+const TABFN = { refimg: () => renderRefImg(), variant: () => renderVariant(),
+  part: () => renderPart(), anim: () => renderAnim(), uv: () => renderUVPane() };
+document.querySelectorAll('#rail button[data-tab]').forEach(b => b.onclick = () => {
+  const t = b.dataset.tab;
+  if (t === 'defect') {
+    if (!curAsset) {
+      // R12-F1：未选资产不落默认 DATA——静默渲染别人的 defect 是最危险的假读数
+      showPane(t);
+      renderStats();
+      return;
+    }
+    // E5 堵点：点「形变」必须载本资产自己的 defect 数据（认指针 GLB 首段匹配），
+    // 否则 3D 残留默认 DATA（治 Q4「形变哪坏了」在页面内答不上）。抽屉点击同款行为。
+    setAsset(curAsset.dir, 'defect');
+    return;
+  }
+  showPane(t);
+  if (t === 'ledger') ledTab(ledSec);
+  TABFN[t]?.();
 });
+// 142/E4：默认首屏=素材页（治 P1）；?tab= 深链恢复阶段轴位置（切页不丢状态）
+{
+  const _t0 = q.get('tab');
+  showPane(_t0 && PANESET.includes(_t0) ? _t0 : 'refimg');
+}
 
 /* ---------- 参考图页：一个角色的全套输入图，按 Tripo 四框语义归位 ---------- */
 const ROLE_LABEL = {
@@ -54,19 +144,38 @@ const ROLE_LABEL = {
   tpose: ['T 姿', 'T-pose 参考（生成端摆位用，不进四框）'],
 };
 const REF_ORDER = ['art', 'front', 'left', 'right', 'back', 'figma', 'lineart', 'tpose'];
-const _riCache = {};    // {dir: refimgs} 同页刷新时复用，避免每次切资产重扫盘
+/* ---------- 前端缓存（R13-F8）：原先四份手写缓存三种失效策略（参考图在晋升时删、
+   变体/UV/逐件从不删），⟳ 也不清它们，且页面不露出「看的是缓存还是现值」——
+   重跑读数后切回页面仍是旧表。统一成一份带拉取时刻的表，⟳ 整体清空、各页页头显时点。 ---------- */
+const _CACHES = {};                                                 // {表名: {键: {at, val}}}
+const cacheGet = (n, k) => _CACHES[n]?.[k]?.val;
+const cacheSet = (n, k, v) => { (_CACHES[n] ??= {})[k] = { at: Date.now(), val: v }; return v; };
+const cacheAge = (n, k) => {
+  const t = _CACHES[n]?.[k]?.at;
+  return t ? new Date(t).toTimeString().slice(0, 8) : null;
+};
+const clearCaches = () => { for (const n of Object.keys(_CACHES)) delete _CACHES[n]; };
+const cacheDel = (n, k) => { if (_CACHES[n]) delete _CACHES[n][k]; };
+// 跨块前向声明（R13-F9）：这些原先挂 window 是为了为内联 onclick 服务，
+// 而 index.html 早已没有内联 handler——模块内互相引用不需要全局命名空间。
+// 实体在 apiOK 块里赋值（没 /api 时保持空函数，调用点不炸）。
+let setAsset = () => {}, gotoDefect = () => {}, openRefImg = () => {}, postPath = () => {};
+let refreshStatHook = null;   // 模块级写操作（立绘晋升）回调 apiOK 块里的重渲染
 let _riOutfit = null;   // 当前选中服装 tab（切资产时复位）
 let _riLastDir = null;  // 记录 _riOutfit 所属资产：同资产点 tab 不复位，换资产才回主服装
 async function renderRefImg() {
   const dir = curAsset?.dir || $('gasset').value;
-  $('refimgAsset').textContent = dir && !dir.startsWith('—') ? dir : '未选资产（顶栏选一个）';
+  const hdr = t => $('refimgAsset').textContent = t;
+  hdr(dir && !dir.startsWith('—') ? dir : '未选资产（顶栏选一个）');
   const grid = $('refimgGrid');
   if (!dir || dir.startsWith('—')) { grid.innerHTML = '<div class="irep">先在顶栏选择资产。</div>'; return; }
-  let g = _riCache[dir];
+  let g = cacheGet('refimgs', dir);
   if (!g) {
     g = await fetch('/api/refimgs?dir=' + encodeURIComponent(dir)).then(r => r.json()).catch(() => null);
-    if (g) _riCache[dir] = g;
+    if (g) cacheSet('refimgs', dir, g);
   }
+  const age = cacheAge('refimgs', dir);
+  if (age) hdr(`${dir} ｜ 参考图读数 @ ${age}`);      // 数据时点上屏，过期一眼可见
   if (!g) { grid.innerHTML = '<div class="irep">⚠ 参考图接口不可达。</div>'; return; }
   if (_riLastDir !== dir) { _riOutfit = null; _riLastDir = dir; }   // 切资产时复位；点 tab（同资产）不复位
   const outfits = Object.keys(g.auth || {});
@@ -79,9 +188,8 @@ async function renderRefImg() {
       <img src="${it.url}" style="width:100%; height:150px; object-fit:contain; background:#0b0d10; border-radius:4px"
         onerror="this.style.borderColor='#e5484d'">
       <figcaption style="font-size:10px; color:var(--dim); margin-top:2px; display:flex; justify-content:space-between; gap:4px">
-        <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap" title="${it.rel}">${it.name}</span>
-        ${promote ? `<button onclick="window.promoteRef('${dir}','${role}','${it.rel.replace(/'/g,"\\'")}',this,'${(outfitTag||'').replace(/'/g,"\\'")}')"
-          style="font-size:10px; padding:0 4px; background:#2b3948; color:#9fc0e8; border:1px solid #3a4656; border-radius:3px; cursor:pointer"
+        <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap" title="${esc(it.rel)}">${esc(it.name)}</span>
+        ${promote ? `<button class="chipbtn" data-promote="${esc(it.rel)}" data-role="${esc(role)}" data-outfit="${esc(outfitTag || '')}"
           title="晋升为权威登记（写 asset.json ${outfitTag ? 'refs.outfits' : 'refs'}${g.has_asset_json ? '' : '，该资产暂无 asset.json 只拷图'}）">⇡</button>` : ''}
       </figcaption></figure>`;
   const slot = (role) => {
@@ -103,11 +211,8 @@ async function renderRefImg() {
       ${outfits.map(o => {
         const hasArt = ((g.auth[o]||{}).art||[]).length > 0;
         const on = o === active;
-        return `<button onclick="_riPickOutfit('${o}')"
-          style="font-size:11px; padding:2px 10px; cursor:pointer; border-radius:10px;
-                 background:${on?'#2b3948':'#1a2029'}; color:${on?'#9fc0e8':'var(--dim)'};
-                 border:1px solid ${on?'#3a4656':'#262d38'}">
-          ${o}${hasArt?' ·主':''}</button>`;
+        return `<button class="chipbtn${on ? ' on' : ''}" data-outfit-tab="${esc(o)}">
+          ${esc(o)}${hasArt ? ' ·主' : ''}</button>`;
       }).join('')}
       <span style="color:var(--dim); font-size:10px; align-self:center">服装层（refs.outfits，docs/138）</span></div>` : '';
   // 顶层 refs：多服装资产单列一行（overlay 主指针）；单服装存量已折进「默认」权威层。
@@ -130,56 +235,349 @@ async function renderRefImg() {
     `<div style="color:var(--dim); font-size:11px; margin-top:8px">
       权威 = <b style="color:#7bd88f">asset.json.refs${g.has_outfits ? '.outfits.&lt;服装&gt;' : ''}</b>（绿）· 推测 = <b style="color:#9fc0e8">文件名启发式</b>（蓝，点 ⇡ 晋升登记）·
       ${g.has_asset_json ? '该资产已有 asset.json' : '<span class="warn">该资产无 asset.json（推测图晋升只拷图，需先绑定出库建 asset.json 再落 refs）</span>'}</div>`;
+  // R13-F9：内联 onclick 拼字符串（服装名/图片路径带撇号即断）换成 data-* + 事件绑定
+  grid.querySelectorAll('[data-outfit-tab]').forEach(b => b.onclick = () => {
+    _riOutfit = b.dataset.outfitTab; _riLastDir = dir; renderRefImg();
+  });
+  grid.querySelectorAll('[data-promote]').forEach(b => b.onclick = () =>
+    promoteRef(dir, b.dataset.role, b.dataset.promote, b, b.dataset.outfit));
 }
-window._riPickOutfit = (o) => { _riOutfit = o; _riLastDir = curAsset?.dir || $('gasset').value; renderRefImg(); };
-window.promoteRef = async (dir, role, rel, btn, outfit) => {
+const promoteRef = async (dir, role, rel, btn, outfit) => {
   // 推测图晋升：outfit 有 → 拷入 <outfit>/参考图/<固定槽位>/ 写 refs.outfits（docs/138）；无 → 顶层 refs 存量行为
   const out = $('anaout');
   if (out) { out.style.display = 'block'; out.textContent = '登记中：' + rel + (outfit ? ' → ' + dir + '/' + outfit + '/参考图/' : ' → ' + dir + '/参考图/'); }
   const r = await fetch('/api/ref-art', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ dir, role, rel, outfit: outfit || '' }) }).then(x => x.json()).catch(e => ({ error: String(e) }));
   if (out) out.textContent = (r.ok ? '✓ ' : '⚠ ') + (r.note || r.error || r.rel);
-  delete _riCache[dir];
-  renderRefImg();
+  cacheDel('refimgs', dir);
+  await renderRefImg();
+  // R13-F7：登记改了 asset.json → 资产卡的立绘/徽章要跟着重算。
+  // 原先这里只 fetch 一次 /api/status?force=1 把响应丢掉，卡片永不更新（要手动重载才见效）。
+  if (r.ok) await refreshStatHook?.();
 };
 
-const metas = await _metasP;
+
+/* ---------- 变体页 F2 / 分件页 F3 / 动作页 F5 / 贴图UV页 F6（142/E4，全只读） ---------- */
+// 缓存统一走 _CACHES（R13-F8）：拉取时刻进表，⟳ 时整体清空，各页页头露出「读数 @ 时刻」
+async function partmap(dir) {
+  if (!dir) return null;
+  if (!cacheGet('partmap', dir)) cacheSet('partmap', dir,
+    fetch('/api/partmap?dir=' + encodeURIComponent(dir))
+      .then(r => r.json()).catch(() => ({ error: '接口不可达' })));
+  return cacheGet('partmap', dir);
+}
+const hdrAge = (id, dir, table, key) => {
+  const age = cacheAge(table, key);
+  $(id).textContent = dir ? (age ? `${dir} ｜ 读数 @ ${age}` : dir) : '未选资产';
+};
+const noAsset = (el, id) => { el.innerHTML = `<div class="irep">先在顶栏/抽屉选择资产。</div>`; $(id).textContent = '未选资产'; };
+
+let _vSel = new Set();       // 变体勾选（Δ 表选两版）
+let _vFocus = null;          // 当前看逐件摘要的版本
+let _vAsset = null;          // 以上两个选择态归属资产：换资产即清
+const stemOf = n => (n || '').replace(/\.obj$/i, '');
+async function renderVariant() {
+  const dir = curAsset?.dir;
+  if (_vAsset !== dir) { _vSel = new Set(); _vFocus = null; _vAsset = dir; }
+  $('variantAsset').textContent = dir || '未选资产';
+  const grid = $('variantGrid'), dbox = $('variantDiff');
+  if (!dir) return noAsset(grid, 'variantAsset');
+  const pm = await partmap(dir);
+  hdrAge('variantAsset', dir, 'partmap', dir);
+  if (!pm || pm.error) return grid.innerHTML = `<div class="irep">⚠ ${pm?.error || '接口失败'}<br>白模登记：python _rigcheck\\variant_scan.py --asset "${dir}"</div>`;
+  const vs = pm.variants || [];
+  if (!vs.length) return grid.innerHTML =
+    `<div class="guide">该资产没有登记到白模目录（<code>obj原始模型*/</code>）。生成件进门后跑：<br>
+     <code>python _rigcheck\\variant_scan.py --asset "${dir}"</code>（119 §五：全保留全登记）</div>`;
+  grid.innerHTML = vs.map(v => {
+    const png = (pm.pngs || []).find(p => stemOf(p.in) === stemOf(v.name));
+    const cmd = `blender -b -P _rigcheck\\part_color.py -- --in "${v.dir}\\${v.name}" --outdir _rigcheck\\reports\\${dir}_parts --tag ${stemOf(v.name)}_p --meta`;
+    const img = png?.pngs?.length
+      ? `<img src="${png.dir}${png.pngs[0]}" title="part_color ${png.tag}（${png.total_parts} 件）"
+           onerror="this.style.display='none'">`
+      : `<div style="height:110px; display:flex; align-items:center; justify-content:center; text-align:center;
+           background:#0b0d10; border-radius:4px; color:var(--dim); font-size:11px; padding:4px" title="${cmd}">无逐件渲图（点击复制渲染命令）</div>`;
+    const bg = v.registered
+      ? `<span class="bg">件 <b>${v.n_parts}</b>${v.n_suspect ? ` <span class="warn">可疑 ${v.n_suspect}</span>` : ''}</span>
+         <span class="bg">焊后块 <b>${v.raw_components}</b></span>
+         <span class="bg">v <b>${(v.verts ?? 0).toLocaleString()}</b></span>
+         <span class="bg">f <b>${(v.faces ?? 0).toLocaleString()}</b></span>`
+      : `<span class="bg warn">未登记</span>`;
+    return `<div class="vcard ${_vFocus === v.name ? 'sel' : ''}" data-n="${v.name}">
+      ${img}<div class="nm" title="${v.dir}/${v.name}">${v.name}</div>${bg}
+      <label style="display:inline-block; margin-top:4px; color:var(--dim)">
+        <input type="checkbox" class="vchk" ${_vSel.has(v.name) ? 'checked' : ''}> 选入Δ对比</label>
+    </div>`;
+  }).join('');
+  grid.querySelectorAll('.vcard').forEach(c => {
+    c.onclick = e => {
+      if (e.target.classList.contains('vchk') || e.target.closest('div[title]')?.textContent.includes('复制')) {
+        const cm = c.querySelector('div[title]')?.getAttribute('title') || '';
+        if (cm.startsWith('blender')) navigator.clipboard?.writeText(cm);
+        return;
+      }
+      _vFocus = (_vFocus === c.dataset.n) ? null : c.dataset.n; renderVariant();
+    };
+    c.querySelector('.vchk').onchange = e => {
+      e.target.checked ? _vSel.add(c.dataset.n) : _vSel.delete(c.dataset.n);
+      if (_vSel.size > 2) _vSel.delete(c.dataset.n), e.target.checked = false;
+      renderVariantDiff(pm, dbox);
+    };
+  });
+  renderVariantDiff(pm, dbox);
+}
+async function renderVariantDiff(pm, dbox) {
+  const picks = [..._vSel];
+  if (picks.length !== 2) { dbox.innerHTML = picks.length === 1
+    ? `<div style="color:var(--dim);font-size:11px">再勾一版即可出 objdiff Δ 表</div>` : ''; return; }
+  const [A, B] = picks.map(stemOf);
+  const hit = (pm.diffs || []).find(d => {
+    const da = stemOf(d.a), db = stemOf(d.b);
+    return (da === A && db === B) || (da === B && db === A);
+  });
+  if (!hit) { dbox.innerHTML = `<div class="guide">这两版没有现成 Δ 读数（组合超出登记范围）。补跑：<br>
+    <code>python _rigcheck\\run.py objdiff "&lt;A路径&gt;" "&lt;B路径&gt;" --json _rigcheck\\reports\\part\\${pm.asset}\\_diff_${A}__${B}.json</code></div>`; return; }
+  const dd = cacheGet('partjson', hit.file) || await fetch(hit.file).then(r => r.json()).catch(() => null);
+  if (!dd) return dbox.innerHTML = '<div class="irep">⚠ Δ JSON 打不开：' + esc(hit.file) + '</div>';
+  cacheSet('partjson', hit.file, dd);
+  const rows = (dd.metrics || []).map(m =>
+    `<tr><td>${m.label}</td><td>${typeof m.a === 'number' ? m.a.toLocaleString() : m.a ?? '—'}</td>
+     <td>${typeof m.b === 'number' ? m.b.toLocaleString() : m.b ?? '—'}</td>
+     <td style="color:${m.worse ? '#ff8c42' : 'var(--dim)'}">${m.delta > 0 ? '+' : ''}${typeof m.delta === 'number' ? m.delta.toLocaleString() : m.delta ?? ''}</td></tr>`).join('');
+  dbox.innerHTML = `<div style="color:#fff; font-size:13px; margin-bottom:4px">
+      objdiff Δ：${dd.a} ↔ ${dd.b}
+      ${dd.same_topology ? '<span class="bg" style="color:#7bd88f">同拓扑</span>' : ''}
+      ${dd.axes_swapped ? '<span class="bg warn">⚠ 轴向互换嫌疑（差 90°，非设计差）</span>' : ''}</div>
+    <table class="pt"><tr><th>指标</th><th>A</th><th>B</th><th>Δ(B−A)</th></tr>${rows}</table>
+    <div style="color:var(--dim); font-size:11px; margin-top:4px">
+      尺寸 A ${dd.size_m_a?.join('×')}m ｜ B ${dd.size_m_b?.join('×')}m ｜ Δ 仅呈现，判优看 119 §五（设计级比件清单，拓扑级比焊接健康）</div>`;
+}
+
+async function renderPart() {
+  const dir = curAsset?.dir;
+  $('partAsset').textContent = dir || '未选资产';
+  const pick = $('partPick'), body = $('partBody');
+  if (!dir) return noAsset(body, 'partAsset');
+  const pm = await partmap(dir);
+  hdrAge('partAsset', dir, 'partmap', dir);
+  const vs = (pm?.variants || []).filter(v => v.registered && !v.broken);
+  if (!vs.length) return body.innerHTML =
+    `<div class="guide">无已登记的逐件读数。先在「变体」页确认白模进门，再跑
+     <code>python _rigcheck\\variant_scan.py --asset "${dir}"</code></div>`;
+  if (!_vFocus || !vs.some(v => v.name === _vFocus)) _vFocus = vs[0].name;
+  pick.innerHTML = vs.map(v => `<button class="chipbtn${v.name === _vFocus ? ' on' : ''}" data-n="${esc(v.name)}">
+    ${esc(v.name)}${v.n_suspect ? ` <span class="warn">⚠${v.n_suspect}</span>` : ''}</button>`).join('');
+  pick.querySelectorAll('.pbtn').forEach(b => b.onclick = () => { _vFocus = b.dataset.n; renderPart(); });
+  const v = vs.find(x => x.name === _vFocus);
+  const full = cacheGet('partjson', v.json) || await fetch(v.json).then(r => r.json()).catch(() => null);
+  if (!full) return body.innerHTML = '<div class="irep">⚠ parts JSON 打不开：' + esc(v.json) + '</div>';
+  cacheSet('partjson', v.json, full);
+  const BAND = b => b >= .85 ? '头/顶' : b >= .70 ? '颈/肩' : b >= .45 ? '胸/腰' : b >= .20 ? '腿/臀' : '脚';
+  const png = (pm.pngs || []).find(p => p.in && p.in.replace(/\.obj$/i, '') === v.name.replace(/\.obj$/i, ''));
+  const rows = (full.parts || []).map((p, i) =>
+    `<tr><td>#${i}</td><td>${p.verts.toLocaleString()}</td><td>${p.faces.toLocaleString()}</td>
+     <td>${p.boundary_edges}</td><td>${p.nonmanifold_edges}</td><td>${p.flip_edges}</td>
+     <td>${p.y_band} ${BAND(p.y_band)}</td>
+     <td style="text-align:left;color:${p.suspect ? '#ffb347' : '#7bd88f'}">${p.suspect || '✓'}</td></tr>`).join('');
+  body.innerHTML = `
+    <div style="color:var(--dim); font-size:11px; margin-bottom:6px">
+      ${v.name} ｜ v=${full.verts.toLocaleString()} f=${full.faces.toLocaleString()} ｜ 焊 0.1mm 后 ${full.raw_components} 块 ｜ 件按顶点数降序（top ${full.parts.length}）</div>
+    <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:flex-start">
+      <div style="flex:2; min-width:420px; max-height:420px; overflow-y:auto; background:var(--panel);
+        border:1px solid var(--line); border-radius:6px; padding:6px 10px">
+        <table class="pt"><tr><th>件</th><th>顶点</th><th>面</th><th>边界</th><th>非流形</th><th>绕向</th><th>高度带</th><th style="text-align:left">标记</th></tr>${rows}</table>
+      </div>
+      <div style="flex:1; min-width:250px">
+        ${png ? png.pngs.map(n => `<img src="${png.dir}${n}" style="width:100%; border-radius:4px; margin-bottom:6px"
+              title="part_color ${png.tag}·${n}（${png.total_parts} 件，小件并灰）" onerror="this.style.display='none'">`).join('')
+            : `<div class="guide">无 part_color 渲图（有 meta 才关联，D5 不猜名）。要图就跑：<br>
+               <code>blender -b -P _rigcheck\\part_color.py -- --in "${v.dir}\\${v.name}" --outdir _rigcheck\\reports\\${dir}_parts --tag ${stemOf(v.name)}_p --meta</code></div>`}
+        <div style="background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:8px 10px;
+          font-size:11px; color:var(--dim); margin-top:6px">
+          <b style="color:#fff">绑骨口径速查（119 §四，页面不自动判路线）</b><br>
+          件边界对齐单骨影响域（解剖边界拆件/硬质附件）→ 件→骨直接指定权重 1.0；<br>
+          跨关节长壳（裙摆/大袖/躯干）与 Tripo 自由拆件 → heat + 零权重吸附；<br>
+          跨多骨域的件整件绑死必撕裂。</div>
+        <button class="taskcard" style="width:100%; margin-top:6px; background:#2b3948; color:#9fc0e8;
+          border:1px solid #3a4656; border-radius:4px; padding:4px 0; cursor:pointer; font-size:11px">📋 复制绑骨任务卡</button>
+        <div id="taskPreview" style="font:10px/1.5 Consolas,monospace; color:var(--dim); white-space:pre-wrap;
+          background:#0e1116; border:1px solid var(--line); border-radius:4px; padding:6px; margin-top:4px; display:none"></div>
+      </div>
+    </div>`;
+  const card = () => [
+    `# 绑骨任务卡 — ${dir} / ${v.name}`,
+    `白模：${v.dir}\\${v.name}`,
+    `逐件：${full.parts.length} 件（焊后 ${full.raw_components} 块，v=${full.verts} f=${full.faces}）`,
+    ...(full.parts || []).filter(p => p.suspect)
+      .map((p, i) => `⚠ 件#${i} ${p.verts}v @高度带${p.y_band}：${p.suspect}`),
+    `路线：件边界对齐单骨→整件权重1.0；跨关节长壳→heat+吸附（119 §四）`,
+    `绑前预检：python _rigcheck\\run.py rigfit "${dir}\\${v.dir}\\${v.name}"`,
+  ].join('\n');
+  const tp = body.querySelector('#taskPreview');
+  body.querySelector('.taskcard').onclick = async () => {
+    const t = card(); tp.textContent = t; tp.style.display = 'block';
+    try { await navigator.clipboard.writeText(t); } catch {}
+  };
+}
+
+async function renderAnim() {
+  const dir = curAsset?.dir, a = curAsset;
+  const body = $('animBody');
+  if (!dir) return noAsset(body, 'animAsset');
+  const anim = a?.anim_summary || {};
+  const keys = Object.keys(anim);
+  const hit = matchAssetDefect(a, 'animdefect_');   // 只认同本资产的逐帧读数（R13-F3）
+  const ads = hit.meta ? [hit.meta] : [];
+  // gate 单源（R13-F4）：本页倍数用「本资产指针件」的阈值，不用当前 json 的 gate
+  const agate = a?.gate_mm || gate;
+  $('animAsset').textContent = `${dir} · gate ${agate ?? '—'}mm（${a?.gate_mm ? '指针件 身高×0.9%' : '缺省'}）｜ ${matchNote(hit.how, '动作逐帧')}`;
+  body.innerHTML =
+    (keys.length ? `<table class="pt" style="max-width:560px"><tr><th>动作段</th><th>帧</th><th>最坏 mm</th><th>最坏帧</th><th>vs gate</th></tr>
+      ${keys.map(k => `<tr><td>${esc(k)}</td><td>${anim[k].frames ?? '—'}</td>
+        <td style="color:${sevCss(anim[k].max_mm)}">${anim[k].max_mm}</td>
+        <td>${esc(anim[k].worst_frame ?? '—')}</td>
+        <td>${agate ? (anim[k].max_mm / agate).toFixed(1) + '×' : '—'}</td></tr>`).join('')}</table>
+      <div style="color:var(--dim); font-size:11px; margin-top:4px">gate = ${agate}mm（${a?.gate_mm ? '本资产指针件 身高×0.9%，status_scan 从探针带出' : '缺省——本件无 deform 探针读数'}）；段数按指针 asset.json 现读——003 §S4 同规则</div>`
+      : `<div class="guide">该资产 ${a?.files?.glb?.exists ? '尚无 anim_probe 读数' : '还没有指针 GLB'}。
+         ${a?.files?.glb?.exists ? '' : '先走 S2 绑定出库：'}<code>python _rigcheck\\run.py deliver --asset … --poses</code><br>
+         出库后动画验收：<code>blender -b --python _rigcheck\\anim_probe.py</code>（打 FK 键前先设 IK_FK=1.0，死路表）</div>`) +
+    (ads.length ? `<div style="margin-top:10px">${ads.map(m =>
+      `<button class="adb chipbtn" data-f="${esc(m.file)}">
+        ◇ ${esc(m.name)}（${m.poses || '?'}帧 · 最坏 <b style="color:${sevCss(m.sev_max)}">${m.sev_max ?? '?'}</b>mm · ${m.kb}KB）</button>`).join('')}
+      <div style="color:var(--dim); font-size:11px">${esc(matchNote(hit.how, '动作逐帧'))} · 点开 = 载入「形变」页逐帧 3D 看撕裂位置与骨归因（506）</div></div>`
+      : `<div style="color:var(--dim); font-size:11px; margin-top:8px">${esc(matchNote(hit.how, '动作逐帧'))}。要 3D 复核撕裂：
+        台账→进门分析→「出动作 defect 数据」。</div>`);
+  body.querySelectorAll('.adb').forEach(b => b.onclick = () => gotoDefect(b.dataset.f, dir));
+}
+
+async function renderUVPane() {
+  const dir = curAsset?.dir;
+  $('uvAsset').textContent = dir || '未选资产';
+  const body = $('uvBody');
+  if (!dir) return noAsset(body, 'uvAsset');
+  if (!cacheGet('uv', dir)) cacheSet('uv', dir, fetch('/api/uv?dir=' + encodeURIComponent(dir))
+    .then(r => r.json()).catch(() => ({ error: '接口不可达' })));
+  const uv = await cacheGet('uv', dir);
+  hdrAge('uvAsset', dir, 'uv', dir);
+  const rs = uv.reports || [];
+  const isPow2 = s => { const w = +(s || 0).split('x')[0]; return w > 0 && (w & (w - 1)) === 0; };
+  body.innerHTML = (uv.error ? `<div class="irep">⚠ ${uv.error}</div>` : '') +
+    (rs.length ? `<table class="pt" style="max-width:980px"><tr>
+      <th>GLB</th><th>vt</th><th>UV岛</th><th>texel中位</th><th>最糊岛</th><th>&lt;500岛</th><th>贴图</th><th>2的幂</th><th style="text-align:left">判词</th></tr>
+      ${rs.map(r => `<tr><td><a href="${r.file?.startsWith('/') ? r.file : '/_rigcheck/reports/uv/' + encodeURIComponent(dir) + '/' + (r.file || '').replace(/\.glb$/i, '') + '_uv.json'}" target="_blank" style="color:#9fc0e8">${r.file || '?'}</a></td>
+        <td>${(r.vt ?? 0).toLocaleString()}</td>
+        <td style="color:${(r.uv_islands ?? 0) > 200 ? '#ffb347' : '#7bd88f'}">${r.uv_islands ?? '—'}</td>
+        <td>${r.texel_density_px_per_m?.median ?? '—'}</td>
+        <td style="color:${(r.island_density?.worst ?? 9e9) < 500 ? '#ff8c42' : 'var(--tx)'}">${r.island_density?.worst ?? '—'}</td>
+        <td>${r.island_density?.blurred_lt500 ?? '—'}</td>
+        <td>${r.tex_desc || '—'}</td>
+        <td>${r.tex_desc ? (isPow2(r.tex_desc) ? '✓' : '<span class="warn">⚠</span>') : '—'}</td>
+        <td style="text-align:left; white-space:normal; max-width:280px; color:${/超标|禁/.test(r.verdict || '') ? '#ffb347' : '#7bd88f'}">${(r.verdict || '—').replace(/</g, '&lt;')}</td></tr>`).join('')}</table>`
+      : `<div class="guide">该资产指针 GLB 尚无 UV 读数。登记：<br>
+         <code>python _rigcheck\\variant_scan.py --asset "${dir}"</code>（认 files.glb 指针跑 glb_uv_peek --json）<br>
+         白模/零 UV 件属正常——贴图等生成端（602/119），本页等 GLB 交付件。</div>`) +
+    `<div style="color:var(--dim); font-size:11px; margin-top:6px">
+      下方大预览用<b>当前 defect 数据</b>（${(D.uvs || []).length ? '已载入 ' + DATA.split('/').pop() : '未载入——到台账→数据源选一件 defect'}）：贴图底 + 连通块着色 UV。<b>连通块≠UV岛</b>，岛数以上表 uv_peek 读数为准。</div>`;
+  drawUV();
+}
+
+let metas = await _metasP;        // 可重算（R13-F7）：⟳ 时随 refreshStat 一起刷新，不再只能整页重载
 const apiOK = metas !== null;
+
+/* ---------- 资产 ↔ defect/animdefect 匹配（R13-F2/F3 重写） ----------
+   旧判据把 asset_id 词元（unicorn_ijn→unicorn、congyu_tripo→congyu）喂进「精确」档，
+   实测三件资产点「形变」载到的是别的资产/旧线的读数，还打成最可信的「按指针GLB前缀匹配」标签
+   （战舰少女 hit defect_unicorn.json：卡 93.81 vs 3D 127.93；丛雨 hit 旧线 textured：85.98 vs 242.07）。
+   新判据两级：① 归属——后端按读数里 glb/source 的**路径段**判定它属于哪个资产（文件名不参与）；
+   ② 同资产内只认「完整指针 GLB stem」精确命中，落空退到同资产最新一版并如实标注。
+   连同资产读数都没有 → null，调用方走空态给补跑命令（AGENTS：文件名不等于指针，宁空勿错）。 */
+const glbStemOf = a => (((a?.files || {}).glb || {}).raw || '')
+  .split(/[\\/]/).pop().replace(/\.[^.]+$/, '');
+const jsonStemOf = (name, prefix) => (name || '').replace(prefix, '').replace(/\.json$/, '');
+function matchAssetDefect(a, prefix) {
+  if (!a) return { meta: null, how: 'no-asset' };
+  const own = (metas || []).filter(m => (m.name || '').startsWith(prefix) && m.asset === a.dir)
+    .sort((x, y) => y.mtime - x.mtime);
+  const want = glbStemOf(a).toLowerCase();
+  const exact = want && own.find(m => jsonStemOf(m.name, prefix).toLowerCase() === want);
+  if (exact) return { meta: exact, how: 'exact' };
+  if (own.length) return { meta: own[0], how: 'older' };
+  return { meta: null, how: want ? 'none' : 'no-glb' };
+}
+const MATCH_NOTE = {
+  exact: '指针件精确匹配',
+  older: '同资产最新读数（非指针件，先核对版本）',
+  none: '本资产无{kind}读数',
+  'no-glb': '本资产无指针 GLB',
+  'no-asset': '未选资产',
+  foreign: '跨资产读数（勿据此判读本资产）',
+  unknown: '归属未知（读数里认不出资产目录）',
+};
+const matchNote = (how, kind = 'defect') => (MATCH_NOTE[how] || how).replace('{kind}', kind);
+
 if (apiOK) {
   const sel = $('srcsel');
   const fmt = n => n >= 1e6 ? (n/1e6).toFixed(1)+'M' : n >= 1e4 ? (n/1e3).toFixed(1)+'k' : (n??0).toLocaleString();
-  sel.innerHTML = metas.map(m => {
+  // R13-F9：原先同一文件里两份 KIND_TAG、文案还不一样（下拉「轮廓对照读数」/卡片「轮廓对照」）——收成一份
+  const KIND_TAG = { overlay: '轮廓对照', intake: '进门体检', misc: '读数' };
+  // R13-F2/F3：匹配依据现算——后端已按读数里的 glb/source 路径段判归属，词元猜法删除。
+  // 惰性函数：curAsset 在本块执行时可能还没就绪（setAsset 在后面初始化）。
+  const srcNoteFor = file => {
+    if (!file.startsWith('/_rigcheck/reports/defect_')) return '';
+    if (!curAsset) return '·' + matchNote('no-asset');
+    const m = (metas || []).find(x => x.file === file);
+    if (!m || !m.asset) return '·' + matchNote('unknown');
+    if (m.asset !== curAsset.dir) return '·' + matchNote('foreign');
+    return '·' + matchNote(jsonStemOf(m.name, 'defect_').toLowerCase() === glbStemOf(curAsset).toLowerCase()
+      ? 'exact' : 'older');
+  };
+  function renderSources() {
     // 下拉只留「名字 + 状态」，详情看数据源卡片页（原生 option 不换行，长串会溢出）
-    // 非 defect 导出（体检/轮廓对照等 B 层读数）标明类型，别用误导的「0姿态·最坏0mm」
-    const KIND_TAG = { overlay: '轮廓对照读数', intake: '进门体检读数', misc: '读数' };
-    const tag = m.error ? '⚠ 数据损坏'
-      : m.kind && m.kind !== 'defect' ? `〔${KIND_TAG[m.kind] || '读数'}·不可渲染〕`
-      : `${m.poses||0}姿态·最坏${m.sev_max??'?'}mm`;
-    return `<option value="${m.file}" ${m.file===DATA?'selected':''}>${m.name}（${tag}）</option>`;
-  }).join('');
-  sel.onchange = () => { location.search = '?data=' + sel.value + (curAsset ? '&asset=' + encodeURIComponent(curAsset.dir) : ''); };
-  // 数据源 rail 页：最坏 mm 上色阶色，坏数据源可点但带警告
-  $('srcGrid').innerHTML = metas.length ? metas.map(m => {
-    const td = m.tex_dims;
-    const texInfo = td ? ` · 贴图 ${td.w}×${td.h}${td.pow2 ? '' : ' <span class="warn">⚠ 非2的幂</span>'}` : '';
-    const KIND_TAG = { overlay: '轮廓对照', intake: '进门体检', misc: '读数' };
-    const kindTag = m.kind && m.kind !== 'defect' ? `<b>[${KIND_TAG[m.kind] || '读数'}]</b> ` : '';
-    const meta = m.error ? `<span class="warn">⚠ ${m.error.slice(0,80)}</span>`
-      : m.kind && m.kind !== 'defect'
-        ? `${m.poses||0}姿态 · ${m.kb}KB · <span style="color:var(--dim)">非缺陷导出，点开无网格可渲</span>`
-      : `${m.poses||0}姿态 · ${m.uv?fmt(m.uv)+' UV':'无UV'} · ${m.textures||0}贴图${texInfo} · <b style="color:${sevCss(m.sev_max)}">${m.sev_max??'?'}mm</b> · ${m.kb}KB`;
-    return `<div class="irep" style="cursor:pointer" data-f="${m.file}" data-bad="${m.error?1:0}" data-kind="${m.kind||'defect'}">
-      <div class="ih">${kindTag}${m.name}</div><span style="color:var(--dim)">${meta}</span></div>`;
-  }).join('') : '<div class="irep">暂无 defect 数据。先到「进门分析」粘 .glb 路径跑「出 defect 数据」。</div>';
-  $('srcGrid').querySelectorAll('.irep').forEach(el => el.onclick = () => {
-    if (el.dataset.bad === '1') { el.querySelector('.ih').textContent += '（⚠ 已损坏，加载会失败）'; return; }
-    if (el.dataset.kind && el.dataset.kind !== 'defect' && !confirm('这不是缺陷导出（无网格快照），3D 视口会是空白。仍要打开吗？')) return;
-    location.search = '?data=' + el.dataset.f + (curAsset ? '&asset=' + encodeURIComponent(curAsset.dir) : '');
-  });
+    // 没载数据时给一条占位项：否则浏览器把列表第一项显示成「已选」，看着像已加载了它的读数
+    sel.innerHTML = (DATA ? '' : '<option value="" disabled selected>— 未选数据源 —</option>') + metas.map(m => {
+      const tag = m.error ? '⚠ 数据损坏'
+        : m.kind && m.kind !== 'defect' ? `〔${KIND_TAG[m.kind] || '读数'}·不可渲染〕`
+        : `${m.poses||0}姿态·最坏${m.sev_max??'?'}mm`;
+      return `<option value="${esc(m.file)}" ${m.file===DATA?'selected':''}>${esc(m.name)}（${tag}${m.file===DATA ? srcNoteFor(DATA) : ''}）</option>`;
+    }).join('');
+    // 数据源 rail 页：归属/源件/探针/时点全部露出（R13-F2/F5/F8——认错源与读旧数都从这里可查）
+    $('srcGrid').innerHTML = metas.length ? metas.map(m => {
+      const td = m.tex_dims;
+      const texInfo = td ? ` · 贴图 ${td.w}×${td.h}${td.pow2 ? '' : ' <span class="warn">⚠ 非2的幂</span>'}` : '';
+      const kindTag = m.kind && m.kind !== 'defect' ? `<b>[${KIND_TAG[m.kind] || '读数'}]</b> ` : '';
+      const meta = m.error ? `<span class="warn">⚠ ${esc(String(m.error).slice(0,80))}</span>`
+        : m.kind && m.kind !== 'defect'
+          ? `${m.poses||0}姿态 · ${m.kb}KB · <span style="color:var(--dim)">非缺陷导出，点开无网格可渲</span>`
+        : `${m.poses||0}姿态 · ${m.uv?fmt(m.uv)+' UV':'无UV'} · ${m.textures||0}贴图${texInfo} · <b style="color:${sevCss(m.sev_max)}">${m.sev_max??'?'}mm</b> · ${m.kb}KB`;
+      const who = `<span style="color:var(--dim)">归属 ${esc(m.asset || '未知')} ｜ 源件 ${esc(m.src_name || '—')}`
+        + (m.mode ? ` ｜ 模式 ${esc(m.mode)}` : '')
+        + ` ｜ 探针 ${esc(m.probe_name || '无')}${m.skips ? ` <span class="warn">跳过 ${m.skips}</span>` : ''}`
+        + ` ｜ ${when(m.mtime)}</span>`;
+      return `<div class="irep" style="cursor:pointer" data-f="${esc(m.file)}" data-bad="${m.error?1:0}" data-kind="${m.kind||'defect'}">
+        <div class="ih">${kindTag}${esc(m.name)}${m.asset && m.asset === curAsset?.dir ? ' <span style="color:#7bd88f">·本资产</span>' : ''}</div>
+        <span style="color:var(--dim)">${meta}</span><br>${who}</div>`;
+    }).join('') : '<div class="irep">暂无 defect 数据。先到「进门分析」粘 .glb 路径跑「出 defect 数据」。</div>';
+    $('srcGrid').querySelectorAll('.irep').forEach(el => el.onclick = () => {
+      if (el.dataset.bad === '1') { el.querySelector('.ih').textContent += '（⚠ 已损坏，加载会失败）'; return; }
+      if (el.dataset.kind && el.dataset.kind !== 'defect' && !confirm('这不是缺陷导出（无网格快照），3D 视口会是空白。仍要打开吗？')) return;
+      location.search = '?data=' + el.dataset.f + (curAsset ? '&asset=' + encodeURIComponent(curAsset.dir) : '');
+    });
+  }
+  renderSources();
+  sel.onchange = () => { if (!sel.value) return; location.search = '?data=' + sel.value + (curAsset ? '&asset=' + encodeURIComponent(curAsset.dir) : ''); };
 
   const out = $('anaout');
-  const show = (txt, warn) => { out.style.display = 'block';
-    out.innerHTML = txt.split('\n').map(l => l.startsWith('⚠') ? `<span class="warn">${l}</span>` : l).join('\n'); };
+  // R13-F9：探针/报告原文一律按行建节点，不再 innerHTML——原文里有尖括号或引号就把后半段当标签吃了
+  const show = txt => {
+    out.style.display = 'block';
+    out.textContent = '';
+    for (const l of String(txt).split('\n')) {
+      const s = document.createElement('span');
+      if (l.startsWith('⚠')) s.className = 'warn';
+      s.textContent = l + '\n';
+      out.appendChild(s);
+    }
+  };
   const path = () => $('anapath').value.trim();
 
   $('btnQuick').onclick = async () => {
@@ -205,7 +603,13 @@ if (apiOK) {
         show('⚠ defect 导出失败\n' + (r.log || r.error || ''));
         return;
       }
-      show('✓ 已生成 ' + r.out + '\n' + r.log);
+      // R13-F5：把探针溯源打在结果上——选错骨架/整批 SKIP 时读数会「成功但为空」
+      show('✓ 已生成 ' + r.out
+        + '\n探针 ' + (r.probe || '无') + (r.probe_how ? `（${r.probe_how}）` : '')
+        + ` ｜ 姿态 ${r.poses ?? '?'}/${r.poses_selected ?? '?'} · 跳过 ${r.skips ?? '?'}`
+        + ((r.poses === 0 && r.poses_selected)
+            ? '\n⚠ 姿态清单非空却一条没跑成：探针骨架与本件骨名对不上（空读数≠无超线）' : '')
+        + '\n' + r.log);
       const owner = (stat?.assets || []).find(a => a.files?.glb?.path?.toLowerCase() === path().toLowerCase());
       location.search = '?data=' + r.out +
         (owner ? '&asset=' + encodeURIComponent(owner.dir) : '');
@@ -226,7 +630,7 @@ if (apiOK) {
         show('⚠ 动作 defect 导出失败\n' + (r.log || r.error || ''));
         return;
       }
-      show('✓ 已生成 ' + r.out + '\n' + r.log);
+      show('✓ 已生成 ' + r.out + (r.asset ? `\n归属 ${r.asset}` : '\n⚠ 归属未知（读数里的源件路径认不出资产目录）') + '\n' + r.log);
       const owner = (stat?.assets || []).find(a => a.files?.glb?.path?.toLowerCase() === path().toLowerCase());
       location.search = '?data=' + r.out +
         (owner ? '&asset=' + encodeURIComponent(owner.dir) : '');
@@ -244,21 +648,28 @@ if (apiOK) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ dir, path: p }) })).json();
       show(r.error ? '⚠ ' + r.error : `✓ ${r.rel}\n${r.note}`);
-      if (r.ok) { $('refartpath').value = ''; const f = await fetch('/api/status?force=1'); await f.json(); }
+      if (r.ok) { $('refartpath').value = ''; await refreshStat(); }   // R13-F7：原先把 force 响应丢掉，
+      // stat 是 const 快照 → a.art 永不重渲染，「登记成功但卡片还是没图」只能手动重载才见效
     } catch (e) { show('⚠ 请求失败：' + e); }
   };
 
   async function loadIntake() {
+    // 142/E3 结构化：flags=真风险、neutral=中性说明（白模零UV 等）、asset=归属目录——按资产分组，F7
     const items = await (await fetch('/api/intake')).json();
-    $('intakeGrid').innerHTML = items.map(m => {
-      const warns = m.text.split('\n').filter(l => l.startsWith('⚠'));
-      const first = m.text.split('\n')[0] || m.name;
-      return `<div class="irep" data-t="${encodeURIComponent(m.text.slice(0, 8000))}">
-        <div class="ih">${first.replace('intake 进门分析: ', '').slice(0, 80)}
-          ${warns.length ? `<span class="warn">⚠${warns.length}</span>` : '✓'}</div>
-        ${warns.map(w => w.replace(/</g,'&lt;')).join('<br>') || '<span style="color:#7bd88f">无风险</span>'}
-      </div>`;
-    }).join('');
+    const groups = {};
+    for (const m of items) (groups[m.asset || '（未归属资产）'] ??= []).push(m);
+    const gnames = Object.keys(groups).sort((a, b) =>
+      (a === '（未归属资产）') - (b === '（未归属资产）') || a.localeCompare(b, 'zh'));
+    $('intakeGrid').innerHTML = gnames.map(g => `
+      <div style="grid-column:1/-1; color:#fff; font-size:12px; margin-top:4px">${g}
+        <span style="color:var(--dim); font-size:10px">× ${groups[g].length} 份报告</span></div>
+      ${groups[g].map(m => `<div class="irep" data-t="${encodeURIComponent(m.text.slice(0, 8000))}">
+        <div class="ih">${m.name.replace(/^intake_?/, '').slice(0, 80)}
+          ${m.flags?.length ? `<span class="warn">⚠${m.flags.length}</span>` : '<span style="color:#7bd88f">✓</span>'}</div>
+        ${(m.flags || []).map(w => `<span class="warn">${w.replace(/</g, '&lt;')}</span>`).join('<br>') || ''}
+        ${(m.neutral || []).map(w => `<span style="color:var(--dim)">${w.replace(/</g, '&lt;')}</span>`).join('<br>') || ''}
+        ${!m.flags?.length && !m.neutral?.length ? '<span style="color:#7bd88f">无风险</span>' : ''}
+      </div>`).join('')}`).join('');
     $('intakeGrid').querySelectorAll('.irep').forEach(el => el.onclick = () => {
       if (!el.classList.contains('open')) { el.classList.add('open'); return; }  // 先展开，再点才全文到输出框
       show(decodeURIComponent(el.dataset.t));
@@ -266,19 +677,45 @@ if (apiOK) {
   }
   loadIntake();
 
-  /* ---- 资产总览 pane（run.py status 机读数据直出）+ topbar 徽章/选择器 + 抽屉 + 底栏 ---- */
-  const stat = await fetch('/api/status').then(r => r.json()).catch(() => null);
+  /* ---- 资产总览 pane（status.json 机读直出）+ topbar 徽章/选择器 + 抽屉 + 底栏 ----
+     R13-F7：这块原先是「一次性渲染」——stat 是 const 快照，写完数据只能整页 reload。
+     现在 renderOverview() 可重入：登记立绘 / 新建资产 / ⟳ 之后就地重画。 */
+  let stat = _stat0;
   const ag = $('assetGrid');
-  if (stat && stat.assets) {
+  const findAsset = dir => (stat?.assets || []).find(a => a.dir === dir);
+  const shrink = s => { s = s.replace('千恋万花-', '').replace('永不枯萎的世界与终焉之花-', '');
+    return s.length > 12 ? s.slice(0, 7) + '…' + s.slice(-4) : s; };
+
+  function paintBottomBar() {
+    if (!curAsset) return;
+    const acts = curAsset.actions || [];
+    curNext = acts[0] || '';
+    $('bbAsset').textContent = `当前资产：${curAsset.dir} · S${curAsset.pointer ?? '—'} · ${curAsset.status}`;
+    $('bbNext').textContent = curNext ||
+      (acts.length ? '' : (curAsset.status || '').startsWith('PASS') ? '（PASS：无待办命令）' : '（无 actions）');
+    $('bbNext').dataset.more = acts.length > 1 ? `+${acts.length - 1} 条` : '';
+  }
+
+  function renderOverview() {
+    if (!stat || !stat.assets) {
+      $('astatus').textContent = (stat && stat.error) || 'status 数据不可用（裸 http.server 无 /api）';
+      for (const id of ['pill-p', 'pill-w', 'pill-m', 'pill-r']) $(id).innerHTML = '—';
+      $('statGen').textContent = '';
+      return;
+    }
     const bySt = k => stat.assets.filter(a => (a.status || 'MISSING').toUpperCase() === k).length;
     $('pill-p').innerHTML = `PASS <b>${bySt('PASS')}</b>`;
     $('pill-w').innerHTML = `超标 <b>${bySt('PASS_WITH_LIMITS')}</b>`;
     $('pill-m').innerHTML = `缺文件 <b>${bySt('MISSING')}</b>`;
     $('pill-r').innerHTML = `红 <b>${bySt('BLOCKED') + bySt('FAIL')}</b>`;
-    $('statGen').textContent = 'status @ ' + stat.generated.slice(5, 19);   // 徽章数据时点露出，防过期误读
+    // 徽章数据时点 + 服务版本露出（R13-F10）：改了后端没重启，这里直接看得见
+    const v = stat.viewer;
+    $('statGen').textContent = 'status @ ' + String(stat.generated).slice(5, 19)
+      + (v ? ` ｜ viewer ${v.sha} @ ${when(v.started)}` : '');
     $('astatus').innerHTML =
       `${stat.assets.length} 资产 ｜ 红 ${stat.red?.length ?? stat.red ?? 0} 黄 ${stat.yellow?.length ?? stat.yellow ?? 0}` +
-      ` ｜ status.json ${stat.generated}` +
+      ` ｜ status.json ${esc(stat.generated)}` +
+      (v && v.sha !== undefined ? ` ｜ 服务 ${esc(v.sha)}` : '') +
       ((stat.md_dangling || []).length
         ? `<br><span class="warn">⚠ 文档悬空引用 ${stat.md_dangling.length} 处（run.py status 可看明细）</span>` : '');
     const cardOf = a => {
@@ -286,140 +723,182 @@ if (apiOK) {
       const glb = a.files?.glb?.exists ? `GLB ${a.files.glb.mb}MB` : 'GLB 缺';
       const meta = `${a.tri ? a.tri.toLocaleString()+' tri' : ''}${a.joints ? ' · '+a.joints+' joints' : ''}\n${glb}${a.known_limits_n ? ' · known_limits ' + a.known_limits_n : ''}`;
       const acts = (a.actions || []).join('\n');
-      // 「缺陷定位」按钮只指向 defect 类数据（overlay/体检读数不是渲染对象）
-      const match = metas.find(m => (m.kind || 'defect') === 'defect' && (() => {
-        const nm = m.name.replace('defect_', '').replace('.json', '');
-        return nm.includes(a.asset_id) || a.asset_id.includes(nm) ||
-               nm.includes(a.asset_id.split('_')[0]);
-      })());
-      const tok = a.asset_id.split('_')[0];      // congyu_tripo → congyu
-      const shot = (stat.shots_dirs || []).find(s => s.includes(tok) || s.includes(a.dir.split('-').pop()));
-      // 富化块: deform 摘要行 + anim sparkline + known_limits/reasons/版本链折叠
+      // 「缺陷定位」只认同资产的 defect 读数（R13-F3），overlay/体检读数不进
+      const hit = matchAssetDefect(a, 'defect_');
+      const tok = (a.asset_id || '').split('_')[0];      // congyu_tripo → congyu
+      const shot = (stat.shots_dirs || []).find(s => s.includes(tok) || s.includes((a.dir || '').split('-').pop()));
+      // 富化字段（deform_summary/anim_summary/known_limits/reasons/versions）自 2026-11-30
+      // 起由 status_scan 直接写进 status.json（R13-F6 单一真源），viewer 不再二次注入
       const ds = a.deform_summary;
-      const dsum = ds ? `<div class="dsum">形变 <b>${ds.poses_run}</b> 跑 · 最坏 <b>${ds.worst_bone}</b> <b>${ds.worst_mm}</b>mm</div>` : '';
+      // R12-F4 + R13-F6：mm 与超线边数成对读——只给峰值会被单点最大值骗
+      const gateTag = ds ? ` / gate <b>${a.gate_mm ?? '?'}</b>mm` : '';
+      const overTag = ds && ds.over != null ? ` · 超线边 <b>${ds.over.toLocaleString()}</b>` : '';
+      const dsum = ds ? `<div class="dsum">形变 <b>${ds.poses_run}</b> 跑 · 最坏 <b>${esc(ds.worst_bone)}</b> <b>${ds.worst_mm}</b>mm${overTag}${gateTag}${ds.worst_mm != null && a.gate_mm ? `（${ds.worst_mm > a.gate_mm ? '⌈' : '✓'}${(ds.worst_mm / a.gate_mm).toFixed(1)}× gate）` : ''}</div>` : '';
       const anim = a.anim_summary || {};
       const spark = Object.keys(anim).length ? `<div class="spark">${Object.values(anim)
-          .map(v => `<i style="height:${Math.max(8, Math.round(v.max_mm / (gate||9) * 10))}px" title="最坏帧 ${v.worst_frame} · ${v.max_mm}mm · ${v.frames}帧"></i>`).join('')}
-        </div><div class="spark-l">动作超标概览（柱高=max_mm/gate）· 最坏 <b>${Math.max(...Object.values(anim).map(v=>v.max_mm)).toFixed(1)}mm</b></div>` : '';
-      const vers = (a.versions || []).map(v =>
-        `<div>S${v.stage} ${v.name}${v.referenced ? ' <span style="color:#7bd88f">在链</span>' : ''}</div>`).join('');
+          .map(x => `<i style="height:${Math.max(8, Math.round(x.max_mm / (a.gate_mm || gate) * 10))}px" title="最坏帧 ${esc(x.worst_frame)} · ${x.max_mm}mm · ${x.frames}帧"></i>`).join('')}
+        </div><div class="spark-l">动作超标概览（柱高=max_mm/gate，本件 gate ${a.gate_mm ?? '—'}mm）· 最坏 <b>${Math.max(...Object.values(anim).map(x=>x.max_mm)).toFixed(1)}mm</b></div>` : '';
+      const vers = (a.versions || []).map(x =>
+        `<div>S${x.stage} ${esc(x.name)}${x.referenced ? ' <span style="color:#7bd88f">在链</span>' : ''}</div>`).join('');
       const det = (a.known_limits?.length || a.reasons?.length || vers) ? `<details>
         <summary>体检详情（known_limits / 超标原因 / 版本链）</summary>
-        ${(a.reasons||[]).map(r => `<div class="lim" style="color:#ffb347">${r.replace(/</g,'&lt;')}</div>`).join('')}
-        ${(a.known_limits||[]).map(l => `<div class="lim">${String(l).replace(/</g,'&lt;')}</div>`).join('')}
-        ${vers}
+        ${(a.reasons||[]).map(r => `<div class="lim" style="color:#ffb347">${esc(r)}</div>`).join('')}
+        ${(a.known_limits||[]).map(l => `<div class="lim">${esc(l)}</div>`).join('')}
+        ${vers ? `<div style="color:var(--dim); margin-top:4px">版本链</div>${vers}` : ''}
       </details>` : '';
-      return `<div class="acard" data-dir="${a.dir}">
-        <h3>${a.dir}</h3>
+      return `<div class="acard" data-dir="${esc(a.dir)}">
+        <h3>${esc(a.dir)}</h3>
         <span class="st ${st}">${({PASS:'● 通过',PASS_WITH_LIMITS:'▲ 超标',BLOCKED:'■ 阻断',FAIL:'■ 失败',MISSING:'○ 缺文件'})[st] || st}</span>
         <span style="color:var(--dim);font-size:11px;">指针 S${a.pointer ?? '—'}</span>
-        <div class="meta">${meta}</div>
+        <div class="meta">${esc(meta)}</div>
         ${dsum}${spark}
-        ${acts ? `<div class="next">${acts.replace(/</g,'&lt;')}</div>` : ''}
+        ${acts ? `<div class="next">${esc(acts)}</div>` : ''}
         ${det}
         <div class="abtns">
-          ${match ? `<button data-d="${match.file}" data-dir="${a.dir}" onclick="window.gotoDefect(this.dataset.d,this.dataset.dir)">缺陷定位</button>` : ''}
-          ${a.files?.glb?.exists ? `<button data-p="${a.files.glb.path}" onclick="postPath(this)">进门分析</button>` : ''}
-          <button onclick="window.openRefImg('${a.dir.replace(/'/g,"\\'")}')">▣ 参考图页</button>
+          ${hit.meta ? `<button class="chipbtn" data-d="${esc(hit.meta.file)}" data-dir="${esc(a.dir)}" title="${esc(matchNote(hit.how))}">缺陷定位</button>` : ''}
+          ${a.files?.glb?.exists ? `<button class="chipbtn" data-p="${esc(a.files.glb.path)}">进门分析</button>` : ''}
+          <button class="chipbtn" data-refimg="${esc(a.dir)}">▣ 参考图页</button>
         </div>
         ${a.art
           ? `<img class="art" src="${a.art}" style="display:block; object-fit:contain; height:120px; background:#0b0d10; cursor:pointer"
                title="${a.art_reg ? '基准立绘（已登记 refs.character_art）' : '三视图目录启发式找到的立绘（未登记，可在「进门分析」登记）'} · 点开参考图页"
-               onclick="window.openRefImg('${a.dir.replace(/'/g,"\\'")}')"
+               data-refimg="${esc(a.dir)}"
                onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph',textContent:'立绘文件丢失'}))">`
           : shot ? `<img src="/_rigcheck/reports/${shot}/${shot.replace(/^shots_/, '')}_grid.png" title="模型三视图渲图（该资产未登记基准立绘）" onerror="this.style.display='none'" onload="this.style.display='block'">`
           : '<div class="ph">无立绘</div>'}
       </div>`;
     };
     ag.innerHTML = stat.assets.map(cardOf).join('');
+    // 卡片按钮走事件绑定（R13-F9：内联 onclick + 拼路径转义是两套坑，data-* 一份就够）
+    ag.querySelectorAll('[data-p]').forEach(b => b.onclick = () => postPath(b));
+    ag.querySelectorAll('[data-refimg]').forEach(b => b.onclick = () => openRefImg(b.dataset.refimg));
+    ag.querySelectorAll('[data-d]').forEach(b => b.onclick = e => {
+      e.stopPropagation();
+      gotoDefect(b.dataset.d, b.dataset.dir);
+    });
+    ag.querySelectorAll('.acard').forEach(c => c.onclick = () => setAsset(c.dataset.dir, null));
     // 右栏抽屉：缩略图网格，点选 = 选中资产（底栏/全局选择器联动；有 defect 数据则载入）
-    const shrink = s => { s = s.replace('千恋万花-', '').replace('永不枯萎的世界与终焉之花-', '');
-      return s.length > 12 ? s.slice(0, 7) + '…' + s.slice(-4) : s; };
     $('drawerGrid').innerHTML = stat.assets.map(a => {
-      const tok = a.asset_id.split('_')[0];
-      const shot = (stat.shots_dirs || []).find(s => s.includes(tok) || s.includes(a.dir.split('-').pop()));
-      return `<div class="ditem" data-dir="${a.dir}" title="${a.dir}（S${a.pointer ?? '—'}·${a.status}）">
+      const tok = (a.asset_id || '').split('_')[0];
+      const shot = (stat.shots_dirs || []).find(s => s.includes(tok) || s.includes((a.dir || '').split('-').pop()));
+      return `<div class="ditem" data-dir="${esc(a.dir)}" title="${esc(a.dir)}（S${a.pointer ?? '—'}·${esc(a.status)}）">
         ${shot ? `<img src="/_rigcheck/reports/${shot}/${shot.replace(/^shots_/, '')}_grid.png" onerror="this.remove()" onload="this.style.display='block'">` : '<div class="ph">无图</div>'}
-        ${shrink(a.dir)}<br><span style="font-size:10px">S${a.pointer ?? '—'}</span></div>`;
+        ${esc(shrink(a.dir))}<br><span style="font-size:10px">S${a.pointer ?? '—'}</span></div>`;
     }).join('');
     // 全局资产选择器
     $('gasset').innerHTML = '<option>— 选择资产 —</option>' +
-      stat.assets.map(a => `<option value="${a.dir}">${a.dir}（S${a.pointer ?? '—'}·${a.status}）</option>`).join('');
-    const findAsset = dir => stat.assets.find(a => a.dir === dir);
-    window.setAsset = (dir, jump) => {
-      curAsset = findAsset(dir);
-      if (!curAsset) return;
-      $('bbAsset').textContent = `当前资产：${dir} · S${curAsset.pointer ?? '—'} · ${curAsset.status}`;
-      const acts = curAsset.actions || [];
-      curNext = acts[0] || '';
-      $('bbNext').textContent = curNext ||
-        (acts.length ? '' : (curAsset.status || '').startsWith('PASS') ? '（PASS：无待办命令）' : '（无 actions）');
-      $('bbNext').dataset.more = acts.length > 1 ? `+${acts.length - 1} 条` : '';
-      $('gasset').value = dir;
-      document.querySelectorAll('.ditem').forEach(d => d.classList.toggle('sel', d.dataset.dir === dir));
-      document.querySelectorAll('.acard').forEach(c => c.classList.toggle('sel', c.dataset.dir === dir));
-      // 精确匹配优先，首段前缀只作回退（防同前缀跨资产串味）；只在 defect 类里找——
-      // overlay/animdefect/体检读数不是渲染对象，混进来就是「下拉与 3D 打架」
-      const nm = curAsset.asset_id;
-      const defectMetas = metas.filter(m => (m.kind || 'defect') === 'defect');
-      const exact = defectMetas.find(m => m.name.replace('defect_', '').replace('.json', '') === nm);
-      const match = exact || defectMetas.find(m => {
-        const k = m.name.replace('defect_', '').replace('.json', '');
-        return k.includes(nm) || nm.includes(k) || k.includes(nm.split('_')[0]);
-      });
-      // srcsel 如实反映当前加载的 DATA，永不偷换——资产匹配只在 jump='defect' 时导航
-      const curMeta = metas.find(m => m.file === DATA);
-      if (curMeta) $('srcsel').value = curMeta.file;
-      if (jump === 'defect') {
-        if (match && match.file !== DATA)
-          location.search = '?data=' + match.file + '&asset=' + encodeURIComponent(dir);
-        else {
-          showPane('defect');
-          if (!match) $('bbNext').dataset.noDefect =
-            $('stats').textContent = `当前资产无 defect 数据；3D 显示的是 ${DATA.split('/').pop()}`;
-        }
-      } else if ($('pane-refimg') && $('pane-refimg').style.display !== 'none') renderRefImg();
-      if (jump === 'reload') location.search =
-        '?data=' + DATA + '&asset=' + encodeURIComponent(dir);
-    };
+      stat.assets.map(a => `<option value="${esc(a.dir)}">${esc(a.dir)}（S${a.pointer ?? '—'}·${esc(a.status)}）</option>`).join('');
     $('drawerGrid').querySelectorAll('.ditem').forEach(d =>
-      d.onclick = () => window.setAsset(d.dataset.dir, 'defect'));
-    $('gasset').onchange = e => window.setAsset(e.target.value, 'reload');
-    // URL 带了 asset 参数（刷新/跳转后恢复底栏上下文）
-    const preDir = q.get('asset');
-    if (preDir && findAsset(preDir)) window.setAsset(preDir, null);
-    window.gotoDefect = (f, dir) => location.search =
-      '?data=' + f + (dir ? '&asset=' + encodeURIComponent(dir) : '');
-    // 立绘缩略图点击 → 进该角色的参考图页（设计意图整页视图），不换 3D 数据
-    window.openRefImg = (dir) => {
-      if (findAsset(dir)) window.setAsset(dir, null);
-      showPane('refimg');
-      renderRefImg();
-    };
-    $('btnDrawer').onclick = () => {
-      const d = $('drawer'); d.classList.toggle('closed');
-      $('btnDrawer').textContent = d.classList.contains('closed') ? '资产库 ◂' : '收起 ▸';
-    };
-    $('drawerToggle').onclick = () => $('btnDrawer').onclick();
-    $('btnCopy').onclick = async () => {
-      if (!curNext) { $('bbNext').textContent = '该资产无下一步命令（PASS 或待生成）'; return; }
-      try { await navigator.clipboard.writeText(curNext); }
-      catch { const ta = document.createElement('textarea'); ta.value = curNext;
-        document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
-      $('btnCopy').textContent = '✓ 已复制'; setTimeout(() => $('btnCopy').textContent = '📋 复制下一步命令', 1500);
-    };
-  } else {
-    $('astatus').textContent = stat?.error || 'status 数据不可用（裸 http.server 无 /api）';
-    for (const id of ['pill-p', 'pill-w', 'pill-m', 'pill-r']) $(id).innerHTML = '—';
-    $('statGen').textContent = '';
+      d.onclick = () => setAsset(d.dataset.dir, 'defect'));
+    if (curAsset) curAsset = findAsset(curAsset.dir) || curAsset;
+    document.querySelectorAll('.ditem').forEach(d => d.classList.toggle('sel', d.dataset.dir === curAsset?.dir));
+    document.querySelectorAll('.acard').forEach(c => c.classList.toggle('sel', c.dataset.dir === curAsset?.dir));
+    paintBottomBar(); renderStepper(); applyGating();
   }
-  window.postPath = btn => {
-    showPane('intake');
+
+  setAsset = (dir, jump) => {
+    curAsset = findAsset(dir);
+    if (!curAsset) return;
+    paintBottomBar();
+    $('gasset').value = dir;
+    document.querySelectorAll('.ditem').forEach(d => d.classList.toggle('sel', d.dataset.dir === dir));
+    document.querySelectorAll('.acard').forEach(c => c.classList.toggle('sel', c.dataset.dir === dir));
+    renderStepper(); applyGating();
+    // srcsel 如实反映当前加载的 DATA、永不偷换；匹配依据由 renderSources 现算（含归属与精确度）
+    renderSources();
+    const hit = matchAssetDefect(curAsset, 'defect_');
+    if (jump === 'defect') {
+      if (hit.meta && hit.meta.file !== DATA)
+        location.search = '?data=' + hit.meta.file + '&asset=' + encodeURIComponent(dir);
+      else {
+        // R13-F3：没有本资产的读数就落空态（文案与补跑命令由 renderStats 统一出），
+        // 绝不静默把别的件留在 3D 里
+        showPane('defect');
+        renderStats();
+      }
+    } else if (curTab === 'refimg') renderRefImg();
+    if (jump === 'reload') location.search =
+      '?data=' + (DATA || '') + '&asset=' + encodeURIComponent(dir);
+  };
+  $('gasset').onchange = e => setAsset(e.target.value, 'reload');
+  // URL 带 asset 参数（刷新/跳转后恢复底栏上下文）；tab 参数恢复阶段轴位置（138 教训：切页不丢状态）
+  renderOverview();
+  const preDir = q.get('asset');
+  // 深链只带 asset+tab=defect（没有 ?data=）时，等价于点了一次「形变」rail：自动挑本资产匹配到的读数
+  if (preDir && findAsset(preDir)) setAsset(preDir,
+    !DATA && q.get('tab') === 'defect' ? 'defect' : null);
+  const startTab = q.get('tab');
+  if (startTab && PANESET.includes(startTab)) {
+    // 深链 ?tab= 也要真渲染一次：原先只 showPane 切显隐，页面是「有壳没内容」
+    showPane(startTab);
+    if (startTab === 'ledger') ledTab(ledSec); else TABFN[startTab]?.();
+  }
+  gotoDefect = (f, dir) => location.search =
+    '?data=' + f + (dir ? '&asset=' + encodeURIComponent(dir) : '');
+  // 立绘缩略图点击 → 进该角色的参考图页（设计意图整页视图），不换 3D 数据
+  openRefImg = (dir) => {
+    if (findAsset(dir)) setAsset(dir, null);
+    showPane('refimg');
+    renderRefImg();
+  };
+  $('btnDrawer').onclick = () => {
+    const d = $('drawer'); d.classList.toggle('closed');
+    $('btnDrawer').textContent = d.classList.contains('closed') ? '资产库 ◂' : '收起 ▸';
+  };
+  $('drawerToggle').onclick = () => $('btnDrawer').onclick();
+  $('btnCopy').onclick = async () => {
+    if (!curNext) { $('bbNext').textContent = '该资产无下一步命令（PASS 或待生成）'; return; }
+    try { await navigator.clipboard.writeText(curNext); }
+    catch { const ta = document.createElement('textarea'); ta.value = curNext;
+      document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
+    $('btnCopy').textContent = '✓ 已复制'; setTimeout(() => $('btnCopy').textContent = '📋 复制下一步命令', 1500);
+  };
+  postPath = btn => {
+    showPane('ledger'); ledTab('intake');   // 进门分析并入台账
     $('anapath').value = btn.dataset.p;
     $('btnQuick').click();
   };
+
+  // ⟳ = 重取 status + datasources + intake、清前端缓存、就地重画（R13-F7/F8：
+  // 原先 const stat 不能改写，只能 location.reload() 把整个 THREE 场景和数 MB json 重来一遍）
+  async function refreshStat() {
+    $('btnRailRefresh').disabled = true;
+    $('btnRailRefresh').textContent = '⟳…';
+    try {
+      stat = await (await fetch('/api/status?force=1')).json();
+      const ms = await (await fetch('/api/datasources')).json();
+      if (Array.isArray(ms)) metas = ms;
+      clearCaches();
+      renderSources(); renderOverview(); loadIntake();
+      if (curTab !== 'defect') TABFN[curTab]?.();
+    } catch (e) {
+      $('astatus').textContent = '⚠ 刷新失败：' + e;
+    } finally {
+      $('btnRailRefresh').disabled = false;
+      $('btnRailRefresh').textContent = '⟳';
+    }
+  }
+  $('btnRailRefresh').onclick = refreshStat;
+  // F10：抽屉「＋新建」表单 → POST /api/new-asset → 直跳素材页
+  const newForm = $('newForm');
+  $('btnNew').onclick = () => newForm.style.display = (newForm.style.display === 'block' ? '' : 'block');
+  $('btnNewCancel').onclick = () => { newForm.style.display = ''; $('newMsg').textContent = '按 new_asset.py 在仓库根建：参考图槽位 + obj原始模型 + 绑定成品 + .work + 说明.md(S0)。不建 asset.json。'; };
+  $('btnNewGo').onclick = async () => {
+    const name = $('newName').value.trim(), series = $('newSeries').value.trim(), outfit = $('newOutfit').value.trim();
+    if (!name) return $('newMsg').textContent = '⚠ 目录名必填（<系列>-<角色>）';
+    $('newMsg').textContent = '建目录中（new_asset.py + run.py status）…';
+    const r = await fetch('/api/new-asset', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, series, outfit }) }).then(x => x.json()).catch(e => ({ error: String(e) }));
+    if (r.error || !r.ok) return $('newMsg').textContent = '⚠ ' + (r.log || r.error || '创建失败');
+    $('newMsg').textContent = '✓ 已建 ' + r.dir + '\n直跳素材页…';
+    newForm.style.display = '';
+    // /api/new-asset 里后端已经跑过 run.py status，这里只需带 asset 导航；
+    // 原先 force 拉一次 status 再 location.reload()——导航本身就会重载，两句是竞态（R13-F7）
+    location.search = '?data=' + (DATA || '') + '&asset=' + encodeURIComponent(r.dir) + '&tab=refimg';
+  };
+  refreshStatHook = refreshStat;
 } else {
-  $('astatus').textContent = '裸 http.server 模式：仅缺陷定位可用；正式启动请用 python _rigcheck\\viewer_serve.py';
+  $('astatus').textContent = '裸 http.server 模式：仅缺陷定位可用；正式启动请用 python _rigcheck\\run.py serve';
 }
 
 /* ---------- 调色：mm/gate 比值 → 颜色（对数标尺，1×黄 8×紫） ---------- */
@@ -483,13 +962,8 @@ const matHeat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 
 const mesh = new THREE.Mesh(geo, matClay);
 scene.add(mesh);
 
-// ---- UV+贴图 面板 (2026-11-29 补: 贴图底 + UV 三角线框按连通块着色) ----
-const uvChk = document.getElementById('tUv'), uvPanel = document.getElementById('uvpanel');
+// ---- UV 预览（142/E4：从 defect 浮层迁到「贴图UV」主屏；D1 豁免见 142 §四） ----
 let uvReady = false;
-uvChk.addEventListener('change', () => {
-  uvPanel.style.display = uvChk.checked ? 'block' : 'none';
-  if (uvChk.checked && !uvReady) drawUV();
-});
 function drawUV() {
   const cv = document.getElementById('uvcv'), ctx = cv.getContext('2d');
   ctx.fillStyle = '#0b0d10'; ctx.fillRect(0, 0, cv.width, cv.height);
@@ -629,18 +1103,35 @@ function rebuildOverlay() {
 /* ---------- UI ---------- */
 const seamMms = allRecords.filter(r => r.type === 'seam').map(r => r.mm);
 const seamWorst = seamMms.length ? Math.max(...seamMms).toFixed(1) + 'mm' : '—';
-if (D.load_error) {
+// renderStats 是函数而不是「跑一次的语句」：#stats 的内容同时取决于加载的 DATA 和当前资产，
+// 切资产（没换数据）也要重算——原先它只在模块末尾跑一次，把 setAsset 写的空态提示盖掉。
+function renderStats() {
+const _dm = (metas || []).find(m => m.file === DATA) || {};   // 本读数的归属/探针/时点（后端带出）
+if (D.no_source) {
+  const hit = curAsset ? matchAssetDefect(curAsset, 'defect_') : null;
+  $('stats').textContent = !curAsset
+    ? '未选资产、未选数据源：3D 保持空白。'
+    : !hit.meta
+      ? `⛔ ${matchNote(hit.how)}（指针件 ${glbStemOf(curAsset) || '无 GLB'}）：3D 保持空白。`
+        + ` 补跑：python _rigcheck\\run.py deliver --asset ${curAsset.dir} --blend … --glb …`
+        + ` --out ${curAsset.dir}\\asset.json --poses`
+      : `本资产匹配到 ${hit.meta.name}（${matchNote(hit.how)}）——到「数据源」点它载入 3D。`;
+} else if (D.load_error) {
   $('stats').textContent = `⚠ 数据加载失败：${DATA}。请到「数据源」选可用项。`;
 } else if (!D.positions || !D.positions.length) {
   // 非缺陷导出（体检/轮廓对照等 B 层读数被直接打开）：无网格快照，别给一屏 NaN
-  $('stats').innerHTML = `<div class="row"><span>数据</span><b style="font-weight:400">${DATA.split('/').pop()}</b></div>` +
+  $('stats').innerHTML = `<div class="row"><span>数据</span><b style="font-weight:400">${esc(DATA.split('/').pop())}</b></div>` +
     `<span class="warn">⚠ 这不是缺陷导出（无网格/姿态快照），3D 视口与 UV 面板无内容。缺陷数据 = 数据源页带「姿态·最坏 mm」的项。</span>`;
 } else {
   // 网格行 label/value：数字走白，单位走 dim，扫读不再逐字找
-  const row = (k, v, u) => `<div class="row"><span>${k}</span><b>${v}${u ? `<i> ${u}</i>` : ''}</b></div>`;
+  const row = (k, v, u) => `<div class="row"><span>${esc(k)}</span><b>${v}${u ? `<i> ${esc(u)}</i>` : ''}</b></div>`;
+  const gateDiff = _urlAsset?.gate_mm && D.gate_mm && Math.abs(_urlAsset.gate_mm - D.gate_mm) > 0.05;
   $('stats').innerHTML =
-    `<div class="row"><span>数据</span><b style="font-weight:400">${(D.glb || D.source || '').split(/[\\/]/).pop()}${D.mode === 'structure' ? '（结构模式）' : ''}</b></div>` +
-    row('gate', gate, 'mm（身高 ' + D.height_m + 'm × 0.9%）') +
+    `<div class="row"><span>数据</span><b style="font-weight:400">${esc((D.glb || D.source || '').split(/[\\/]/).pop())}${D.mode === 'structure' ? '（结构模式）' : ''}</b></div>` +
+    row('归属', `<b style="color:${_dm.asset === curAsset?.dir ? '#7bd88f' : '#ffb347'}">${esc(_dm.asset || '未知')}</b>${_dm.asset === curAsset?.dir ? '' : ' ⚠ 与当前资产不一致'}`) +
+    row('gate', gate, `mm（${gateSrc}·身高 ${_urlAsset?.height_m ?? D.height_m ?? '?'}m × 0.9%）`) +
+    (gateDiff ? `<div class="row"><span>口径差</span><b class="warn">本 json gate ${D.gate_mm}mm ≠ 指针件 ${_urlAsset.gate_mm}mm</b></div>` : '') +
+    row('探针', `${_dm.probe_name ? esc(_dm.probe_name) : '无'}${_dm.skips ? ` <span class="warn">跳过 ${_dm.skips}</span>` : ''}`) +
     row('顶点', D.n_verts.toLocaleString()) +
     row('连通块', D.component_count ?? '—') +
     row('接缝对（静息）', D.seam_pairs_total.toLocaleString()) +
@@ -649,8 +1140,13 @@ if (D.load_error) {
     (D.poses.length
       ? row('导出姿态', `${D.poses.length}｜最坏 <span style="color:${sevCss(D.poses[0].max_mm)}">${D.poses[0].max_mm}</span>`,
             'mm / ' + D.poses[0].over + ' 边')
-      : `<div class="row"><span>导出姿态</span><b style="font-weight:400">无（结构模式）</b></div>`);
+      : `<div class="row"><span>导出姿态</span><b style="font-weight:400">${_dm.poses_selected
+          ? `<span class="warn">清单 ${_dm.poses_selected} 条却 0 跑成（探针骨架与本件骨名对不上，空读数≠无超线）</span>`
+          : '无（结构模式）'}</b></div>`) +
+    `<div class="row"><span>读数时点</span><b style="font-weight:400">${_dm.mtime ? when(_dm.mtime) : '—'}</b></div>`;
 }
+}
+renderStats();
 
 let selPose = 0;
 const list = $('list');
@@ -760,9 +1256,12 @@ canvas.addEventListener('pointerup', e => {
 camera.position.copy(center).add(new THREE.Vector3(radius * 1.1, radius * .35, radius * 1.5));
 controls.target.copy(center);
 function resize() {
-  const h = innerHeight - 60;   // topbar 34 + bottombar 26
-  renderer.setSize(innerWidth - 56, h, false);   // 左 rail 56px
-  camera.aspect = (innerWidth - 56) / h;
+  // 量真实 DOM，不抄 CSS 里的 34/26/56——那几个数一改，视口就会算成负数
+  // （three 只报一句 glViewport: negative width/height 的 WebGL 警告，页面看着只是黑屏）
+  const w = Math.max(120, innerWidth - ($('rail')?.offsetWidth || 56));
+  const h = Math.max(120, innerHeight - ($('topbar')?.offsetHeight || 34) - ($('bottombar')?.offsetHeight || 26));
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
   camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize); resize();

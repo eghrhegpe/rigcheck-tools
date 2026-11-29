@@ -17,6 +17,11 @@ import re
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import rigcheck_util  # noqa: E402  （显式入 path 兼容隔离模式：UTF-8 stdio 兜底，防 ✅/❌ 在 GBK 管道下崩）
+
+rigcheck_util.ensure_utf8_stdio()
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 from blender_path import try_find as _try_find_blender  # noqa: E402  （R9-F4：Blender 发现唯一实现）
 BLENDER = _try_find_blender() or ""   # 空串时下面的 os.path.exists 走「跳过 part_color」分支
@@ -108,7 +113,7 @@ def main():
     g1 = None if suspect is None else (suspect == 0)
     g1_txt = f"可疑件 {suspect}/{n_parts} 件" if suspect is not None else "仅 GLB，跳过（需 .obj 才能逐件体检）"
     # 闸门②：UV 岛数 + 材质数（glb 才有；obj 需先导 glb）
-    g2 = None if uv_islands is None else (uv_islands < 200 and (n_mats or 0) <= 20)
+    g2 = None if uv_islands is None else (uv_islands < rigcheck_util.UV_ISLAND_GATE and (n_mats or 0) <= 20)
     g2_txt = (f"岛数 {uv_islands} / 材质 {n_mats}" if uv_islands is not None
               else "仅 OBJ，跳过（需 .glb 才能读 UV/材质）")
     # 闸门③：手指——只能目检手部特写，脚本测不出「缺件」，诚实标待目检

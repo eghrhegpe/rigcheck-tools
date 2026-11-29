@@ -18,14 +18,19 @@ API（前端/均可直接 fetch）:
 
 健壮性（2026-11-29 后端审计落地, docs/105）:
   - ThreadingHTTPServer: 深检期间其他请求不再冻结
-  - 同端点加锁: status/defect 并发写同文件互不踩
   - subprocess 超时 try/except → 友好 JSON（504）；defect 出文件后 json.load 校验防半截文件误判成功
   - /api/status 60s 缓存（?force=1 强刷）；defect_meta 按 mtime 进程内缓存
   - stdio 强制 utf-8+replace（GBK 控制台防 UnicodeEncodeError）；open 一律 with
+R13 轮（2026-11-30 查看器代码设计锐评落地）:
+  - status/defect 各自加锁（原先 _STATUS_LOCK 定义了没用，头注还宣称加了）；status.json 写入走临时文件+os.replace 原子替换
+  - 数据源条目带 asset 归属（认 defect json 的 glb/source 路径落在哪个资产目录），前端不再靠文件名猜
+  - defect 探针自动匹配改认「GLB 皮肤名 == 探针 armature」（逐资产唯一），不再用无判别力的公共前缀
+  - 资产卡富化下沉 status_scan（单一真源），本文件只留界面专属件（立绘启发式 art / shots 目录名）
+正式入口: python _rigcheck\run.py serve [--port N]（裸跑本文件仍可用）
 安全: 只服务本机回环; 静态路径锁在仓库根内; analyze/defect 只收本机存在的文件路径
      （本机单用户威胁模型, 不再收紧路径白名单——绑定回环即边界）。
 """
-import argparse, glob, json, os, subprocess, sys, re, time, threading, shutil
+import argparse, glob, json, os, subprocess, sys, re, time, threading, shutil, struct, hashlib
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, quote, unquote, parse_qs
 
@@ -33,6 +38,22 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)                       # 仓库根
 REPORTS = os.path.join(HERE, "reports")
 PY = sys.executable
+# 本文件指纹 + 启动时间：改了后端必须重启服务，否则跑的是旧代码（R12-F5 实测踩过）
+# ——把版本露在 /api/status 里，前端顶栏可见，doctor/人一眼能判「源码 ≠ 正在跑的服务」。
+try:
+    with open(os.path.abspath(__file__), "rb") as _f:
+        VIEWER_SHA = hashlib.sha256(_f.read()).hexdigest()[:12]
+except Exception:
+    VIEWER_SHA = "unknown"
+VIEWER_STARTED = time.time()
+
+def _run(cmd, timeout):
+    """统一子进程调用。`text=True` 按 **locale** 解码，而子进程（run.py / intake_watch / blender）
+    输出里全是中文资产名——GBK 下读线程直接 UnicodeDecodeError，异常还被吞掉，
+    表现为「命令跑了、日志没了、状态没刷」。encoding 必须显式 utf-8
+    （2026-11-30 实测 /api/status 就崩在这里，只留一条线程 traceback）。"""
+    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
+                          errors="replace", timeout=timeout, cwd=ROOT)
 
 def find_blender():
     """Blender 发现已收敛到 blender_path（R9-F4）。保留本函数名与 None 语义。"""
@@ -113,6 +134,12 @@ def defect_meta(fp):
                 "uv": d.get("uv", len(d.get("uvs", [])) // 2) or 0, "textures": len(texs),
                 "tex_dims": dims,
                 "sev_max": round(worst, 2), "components": n_comps,
+                # 归属与口径（R13-F2/F5）：读数是哪件、什么模式、用了哪份探针——
+                # 只有文件名时前端只能猜，猜错就是把旧线/跨资产读数当指针件判读。
+                "mode": d.get("mode"), "skips": d.get("skips"),
+                "poses_selected": d.get("poses_selected"),
+                "src": d.get("glb") or d.get("source") or d.get("blend") or "",
+                "probe_ref": d.get("probe_ref") or "",
             }
     _META_CACHE[fp] = (mt, meta)
     return meta
@@ -259,6 +286,158 @@ def _load_json_checked(fp):
     with open(fp, encoding="utf-8") as f:
         return json.load(f)
 
+
+# ── 142/E3：F2/F3/F6 只读聚合。数据只认 E2 契约路径（reports/part|uv/<资产>/）+
+#    status.json 的 model_dirs——接口自己不扫新目录、不算指标（红线①③）。
+def _status_asset(adir):
+    try:
+        d = _load_json_checked(os.path.join(REPORTS, "status.json"))
+        return next((a for a in d.get("assets", []) if a.get("dir") == adir), None)
+    except Exception:
+        return None
+
+
+def _asset_dir_names():
+    """全资产目录名（status.json 为准，读侧容错：坏文件=空表，intake 的 asset 字段退 None）
+    60s 缓存：/api/datasources 与 /api/intake 每请求要查几十次，别每次都重读 status.json。"""
+    now = time.time()
+    if _DIRS_CACHE and now - _DIRS_CACHE[0] < 60:
+        return _DIRS_CACHE[1]
+    try:
+        names = [a.get("dir", "") for a in _load_json_checked(
+            os.path.join(REPORTS, "status.json")).get("assets", [])]
+    except Exception:
+        names = _DIRS_CACHE[1] if _DIRS_CACHE else []
+    _DIRS_CACHE[:] = [now, names]
+    return names
+
+
+_DIRS_CACHE = []
+
+
+def _asset_of(fp):
+    """读数 → 资产目录：按路径**段**命中资产目录名（不是子串，防「千恋万花」串到别的资产）。
+    defect json 自带绝对 glb/source 路径，这就是归属真源；命中不了回 None（前端标「归属未知」）。"""
+    if not fp:
+        return None
+    dirs = set(_asset_dir_names())
+    for seg in re.split(r"[\\/]+", str(fp)):
+        if seg in dirs:
+            return seg
+    return None
+
+
+def _glb_skins(fp):
+    """GLB 的 skin 节点名（= 骨架名）：只读 JSON chunk，纯 stdlib，不开 Blender。
+    用途是**选探针**——探针 json 的 armature 与交付件 skin 名逐资产唯一对应，
+    比原先「文件名公共前缀」有判别力（骨名集合无判别力：八件同 rigify 模板，重叠恒 ~0.97）。"""
+    try:
+        with open(fp, "rb") as f:
+            if f.read(4) != b"glTF":
+                return set()
+            f.read(8)                                    # version + total length
+            clen, ctype = struct.unpack("<II", f.read(8))
+            if ctype != 0x4E4F534A or clen > 200_000_000:
+                return set()
+            doc = json.loads(f.read(clen).decode("utf-8", "replace"))
+        return {s.get("name") for s in doc.get("skins", []) if s.get("name")}
+    except Exception:
+        return set()
+
+
+def _probe_match(path, stem):
+    """给 defect 导出挑一份同骨架探针：armature 名相等 > 互相包含；都不中 → (None, "无匹配探针")。
+    旧判据「与 stem 的公共前缀最长」在 stem 与探针名无关时（全 0 分）返回 glob 首个，静默用错骨架。"""
+    skins = {s.lower() for s in _glb_skins(path)}
+    cands = []
+    for fp in glob.glob(os.path.join(REPORTS, "*deform*.json")):
+        try:
+            arm = str(_load_json_checked(fp).get("armature") or "").lower()
+        except Exception:
+            continue
+        if not arm:
+            continue
+        if arm in skins:
+            cands.append((3, fp))
+        elif any(s and (s in arm or arm in s) for s in skins):
+            cands.append((2, fp))
+    if not cands:                                  # 读不到皮肤名（非蒙皮件）才退回前缀
+        pre = [(len(os.path.commonprefix([os.path.basename(c).rsplit("_deform", 1)[0], stem])), c)
+               for c in glob.glob(os.path.join(REPORTS, "*deform*.json"))]
+        best = max(pre, default=(0, None))
+        return (best[1], "按文件名前缀（骨架名未命中）") if best[0] >= 4 else (None, "无匹配探针")
+    cands.sort(key=lambda x: (-x[0], -os.path.getmtime(x[1])))
+    return cands[0][1], ("按骨架名精确" if cands[0][0] == 3 else "按骨架名近似")
+
+
+def _partmap(adir):
+    rec = _status_asset(adir)
+    out = {"asset": adir, "variants": [], "diffs": [], "pngs": [], "error": None}
+    if not adir or any(s in adir for s in ("/", "\\", "..")) or adir.startswith(("_", ".")):
+        return {**out, "error": "非法资产目录名"}
+    if rec is None:
+        return {**out, "error": "status.json 无此资产（跑 python _rigcheck/run.py status 后刷新）"}
+    pdir = os.path.join(REPORTS, "part", adir)
+    stems = {}
+    for md in rec.get("model_dirs") or []:
+        for n in md.get("objs") or []:
+            stem = os.path.splitext(n)[0]
+            e = {"name": n, "dir": md["dir"], "registered": False, "url_md": "/" + quote(md["dir"] + "/" + n)}
+            jp = os.path.join(pdir, stem + "_parts.json")
+            if os.path.isfile(jp):
+                try:
+                    r = _load_json_checked(jp)
+                    parts = r.get("parts") or []
+                    e.update(registered=True, raw_components=r.get("raw_components"),
+                             verts=r.get("verts"), faces=r.get("faces"),
+                             n_parts=len(parts),
+                             n_suspect=sum(1 for p in parts if p.get("suspect")),
+                             json="/_rigcheck/reports/part/" + adir + "/" + os.path.basename(jp))
+                except Exception:
+                    e["broken"] = True
+            stems[stem] = e
+    out["variants"] = sorted(stems.values(), key=lambda x: x["name"])
+    for fp in sorted(glob.glob(os.path.join(pdir, "_diff_*.json"))):
+        try:
+            d = _load_json_checked(fp)
+            out["diffs"].append({
+                "file": "/_rigcheck/reports/part/" + adir + "/" + os.path.basename(fp),
+                "a": d.get("a"), "b": d.get("b"), "axes_swapped": d.get("axes_swapped"),
+                "same_topology": d.get("same_topology"),
+                "worse_keys": [m["key"] for m in d.get("metrics", []) if m.get("worse")]})
+        except Exception:
+            pass
+    # part_color PNG：只认 E1e 的 <tag>_meta.json（in 字段对上本资产 obj）。
+    # 旧图（honami_parts 等无 meta）不关联——142 D5：页面给复制命令按需重渲，不猜名。
+    for mp in glob.glob(os.path.join(REPORTS, "*_parts", "*_meta.json")):
+        try:
+            m = _load_json_checked(mp)
+            stem = os.path.splitext(m.get("in") or "")[0]
+            if stem in stems:
+                rel = os.path.relpath(os.path.dirname(mp), HERE).replace("\\", "/")
+                out["pngs"].append({"in": m["in"], "tag": m.get("tag"),
+                                    "total_parts": m.get("total_parts"),
+                                    "dir": "/_rigcheck/" + rel + "/",
+                                    "pngs": m.get("pngs") or []})
+        except Exception:
+            pass
+    return out
+
+
+def _uvreports(adir):
+    out = {"asset": adir, "reports": [], "error": None}
+    if not adir or any(s in adir for s in ("/", "\\", "..")) or adir.startswith(("_", ".")):
+        return {**out, "error": "非法资产目录名"}
+    udir = os.path.join(REPORTS, "uv", adir)
+    for fp in sorted(glob.glob(os.path.join(udir, "*.json")), key=os.path.getmtime, reverse=True):
+        try:
+            out["reports"].append({"file": "/_rigcheck/reports/uv/" + adir + "/" + os.path.basename(fp),
+                                   "mtime": os.path.getmtime(fp), **_load_json_checked(fp)})
+        except Exception:
+            pass
+    return out
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=ROOT, **kw)
@@ -308,32 +487,49 @@ class Handler(SimpleHTTPRequestHandler):
                     b = os.path.basename(fp)
                     if b not in seen:
                         seen.add(b)
+                        raw = defect_meta(fp)
+                        src = raw.get("src") or ""
+                        # 别 pop：defect_meta 返回的是 _META_CACHE 里的那个 dict，改它就改坏了缓存
+                        # （首请求正常、之后 asset 恒 None——2026-11-30 实测踩过）
+                        meta = {k: v for k, v in raw.items() if k != "src"}
                         out.append({"file": "/_rigcheck/reports/" + b, "kind": _kind(b),
                                     "name": b, "mtime": os.path.getmtime(fp),
-                                    "kb": os.path.getsize(fp) // 1024, **defect_meta(fp)})
+                                    "kb": os.path.getsize(fp) // 1024,
+                                    "asset": _asset_of(src),                    # R13-F2 归属真源
+                                    "src_name": os.path.basename(src) or None,
+                                    "probe_name": os.path.basename(meta.get("probe_ref") or "") or None,
+                                    **meta})
             out.sort(key=lambda x: -x["mtime"])
             return self._json(out)
         if p == "/api/status":
             qs = urlparse(self.path).query
             force = "force=1" in qs
             sp = os.path.join(REPORTS, "status.json")
-            fresh = os.path.isfile(sp) and (time.time() - os.path.getmtime(sp) < 60)
-            if force or not fresh:
-                try:
-                    subprocess.run([PY, os.path.join(HERE, "run.py"), "status"],
-                                   capture_output=True, text=True, timeout=120, cwd=ROOT)
-                except subprocess.TimeoutExpired:
-                    pass            # 过期缓存也比 500 好
+
+            def _fresh():
+                return os.path.isfile(sp) and (time.time() - os.path.getmtime(sp) < 60)
+
+            if force or not _fresh():
+                # R13-F1：run.py status 覆写 status.json，服务是 ThreadingHTTPServer，
+                # 前端三处 ?force=1 可并发触发。锁内复检一次——等锁期间别人已刷完就别重跑。
+                with _STATUS_LOCK:
+                    if force or not _fresh():
+                        try:
+                            _run([PY, os.path.join(HERE, "run.py"), "status"], 120)
+                        except subprocess.TimeoutExpired:
+                            pass            # 过期缓存也比 500 好
             try:
                 d = _load_json_checked(sp)
             except Exception as e:
                 return self._json({"error": f"status.json 不可用: {e}"}, 500)
             d["shots_dirs"] = [os.path.basename(x) for x in glob.glob(os.path.join(REPORTS, "shots_*"))]
             d["md_dangling"] = d.get("md_dangling") or []
-            # 资产卡富化：读各资产 asset.json（known_limits 全文/reasons/版本链/体检摘要/anim 摘要）
+            d["viewer"] = {"sha": VIEWER_SHA, "started": VIEWER_STARTED, "port": self.server.server_address[1]}
+            # 界面专属富化：基准立绘（refs 登记优先，退三视图目录启发式）。
+            # 读数类字段（known_limits/deform_summary/anim_summary/reasons/versions）
+            # 2026-11-30 起由 status_scan 直接写进 status.json，本处不再二次注入（R13-F6）。
             for a in d.get("assets", []):
                 ap = os.path.join(ROOT, a.get("dir", ""), "asset.json")
-                # 立绘解析不依赖 asset.json——未入库资产（无 asset.json）也能从三视图目录启发式出图
                 a["art"], a["art_reg"] = _art_for(a.get("dir", ""), {})
                 try:
                     aj = _load_json_checked(ap)
@@ -342,40 +538,39 @@ class Handler(SimpleHTTPRequestHandler):
                 _r, _reg = _art_for(a["dir"], aj)    # 有 asset.json 时登记路径优先
                 if _r:
                     a["art"], a["art_reg"] = _r, _reg
-                a["known_limits"] = aj.get("known_limits") or []
-                ck = aj.get("checks") or {}
-                dp = ck.get("deform_probe") or {}
-                if dp:
-                    a["deform_summary"] = {
-                        "poses_run": dp.get("poses_run"), "over": sum(
-                            (w.get("gt_edge") or 0) for w in (dp.get("worst") or [])),
-                        "worst_bone": ((dp.get("worst") or [{}])[0].get("bone")),
-                        "worst_mm": ((dp.get("worst") or [{}])[0].get("max_mm")),
-                    }
-                apb = ((ck.get("anim_probe") or {}).get("by_action")) or {}
-                if apb:
-                    a["anim_summary"] = {k: {"max_mm": v.get("max_mm"),
-                                             "frames": v.get("frames"),
-                                             "worst_frame": v.get("worst_frame")}
-                                         for k, v in apb.items()}
-                a["reasons"] = aj.get("reasons") or ((ck.get("anim_probe") or {}).get("reasons")) or []
-                if not a.get("versions"):          # status.json 自带版本链, asset.json 只兜底
-                    a["versions"] = [{"name": v.get("name"), "stage": v.get("stage"),
-                                      "referenced": v.get("referenced")}
-                                     for v in (aj.get("versions") or [])][:8]
             return self._json(d)
         if p == "/api/refimgs":
             qs = parse_qs(urlparse(self.path).query)
             return self._json(_refimgs(qs.get("dir", [""])[0]) or {})
+        if p == "/api/partmap":      # 142/E3：变体(F2)+分件(F3)只读供给，数据=E2 契约路径
+            qs = parse_qs(urlparse(self.path).query)
+            return self._json(_partmap(qs.get("dir", [""])[0]))
+        if p == "/api/uv":           # 142/E3：贴图UV页(F6)读数，=E2 契约路径
+            qs = parse_qs(urlparse(self.path).query)
+            return self._json(_uvreports(qs.get("dir", [""])[0]))
         if p == "/api/intake":
             out = []
             d = os.path.join(REPORTS, "intake")
             for fp in sorted(glob.glob(os.path.join(d, "*.txt")),
                              key=os.path.getmtime, reverse=True)[:80]:
+                text = open(fp, encoding="utf-8", errors="replace").read()
+                # 142/E3：flags/neutral 以 risk_lines 对全文**现算**为准（E1f 中性化后，
+                # 历史报告的「⚠ 无 UV」不再原样上屏；txt 本体不动，分类读时统一）。
+                # asset=从首行源路径归属到资产目录（F7 台账按资产分组）；仓外路径→null。
+                flags, neutral = [], []
+                try:
+                    from intake_watch import risk_lines
+                    flags, neutral = risk_lines(text)
+                except Exception:
+                    flags = [l.strip() for l in text.splitlines() if l.strip().startswith("⚠")]
+                first = text.split("\n", 1)[0]
+                src = first.split("intake 进门分析:", 1)[-1].strip() if "intake 进门分析" in first else ""
+                asset = next((a for a in _asset_dir_names() if a and a in src.replace("\\", "/")), None)
                 out.append({"name": os.path.basename(fp),
                             "mtime": os.path.getmtime(fp),
                             "kb": os.path.getsize(fp) // 1024,
-                            "text": open(fp, encoding="utf-8", errors="replace").read()})
+                            "flags": sorted(set(flags)), "neutral": sorted(set(neutral)),
+                            "asset": asset, "text": text})
             return self._json(out)
         return super().do_GET()
 
@@ -470,13 +665,36 @@ class Handler(SimpleHTTPRequestHandler):
             if not os.path.isfile(path):
                 return self._json({"error": f"文件不存在: {path}"}, 400)
             try:
-                r = subprocess.run([PY, os.path.join(HERE, "intake_watch.py"), "--file", path],
-                                   capture_output=True, text=True, timeout=300, cwd=ROOT)
+                r = _run([PY, os.path.join(HERE, "intake_watch.py"), "--file", path], 300)
             except subprocess.TimeoutExpired:
                 return self._json({"error": "intake 分析超时(>300s)被终止"}, 504)
             text = "\n".join((r.stdout + r.stderr).strip().splitlines()[-80:])   # 前端只看尾部
             return self._json({"report": text or "(无输出)",
                                "report_files": sorted(glob.glob(os.path.join(REPORTS, "intake", "*.txt")), key=os.path.getmtime)[-3:]})
+
+        if p == "/api/new-asset":    # 142/E6 出生权（F10）：脚手架新角色目录（结构可写，红线④精确化）
+            name = (req.get("name") or "").strip()
+            series = (req.get("series") or "").strip()
+            outfit = (req.get("outfit") or "").strip()
+            argv = [PY, os.path.join(HERE, "new_asset.py"), name]
+            if series:
+                argv += ["--series", series]
+            if outfit:
+                argv += ["--outfit", outfit]
+            try:
+                r = _run(argv, 60)
+            except subprocess.TimeoutExpired:
+                return self._json({"error": "建资产超时(>60s)"}, 504)
+            if r.returncode != 0:                      # 非法名/已存在 → new_asset 自己拒（sys.exit），回 400
+                msg = (r.stdout + r.stderr).strip().splitlines()
+                return self._json({"error": msg[-1] if msg else "建资产失败"}, 400)
+            # 建成功 → 让 status 缓存过期，前端切资产时 /api/status?force=1 立刻见新目录
+            try:
+                _run([PY, os.path.join(HERE, "run.py"), "status", ROOT], 120)
+            except Exception:
+                pass
+            return self._json({"ok": True, "dir": name,
+                               "log": "\n".join((r.stdout + r.stderr).strip().splitlines()[-6:])})
 
         if p == "/api/defect":       # 深检层: blender defect_export (GLB 形变模式) / 动作模式
             path = req.get("path", "")
@@ -498,7 +716,7 @@ class Handler(SimpleHTTPRequestHandler):
                         cmd += ["--" + k.replace("_", "-"), str(req[k])]
                 with _DEFECT_LOCK:
                     try:
-                        r = subprocess.run(cmd, capture_output=True, text=True, timeout=1800, cwd=ROOT)
+                        r = _run(cmd, 1800)
                     except subprocess.TimeoutExpired:
                         return self._json({"error": "blender 超时(>1800s)被终止"}, 504)
                 ok = False
@@ -509,48 +727,76 @@ class Handler(SimpleHTTPRequestHandler):
                     pass
                 tail = "\n".join((r.stdout + r.stderr).strip().splitlines()[-12:])
                 return self._json({"ok": ok, "out": "/_rigcheck/reports/" + os.path.basename(out),
+                                   "asset": _asset_of(path),
                                    "log": tail})
             out = os.path.join(REPORTS, f"defect_{stem}.json")
-            # 探针自动匹配: 现成 *_deform.json 里取与 stem 公共前缀最长者（unicorn_deform ↔ unicorn_animated）
+            # 探针自动匹配（R13-F5）：认「GLB 皮肤名 ↔ 探针 armature」（逐资产唯一）。
+            # 旧判据是「与 stem 的公共前缀最长」，全 0 分时 max() 返回 glob 首个 →
+            # 拿别的骨架的姿态清单出数，下游整批 SKIP 仍报成功（莲→luhua、碧蓝→tripo 实测）。
             probe = req.get("probe")
+            probe_how = "显式指定" if probe else None
             if not probe:
-                cands = glob.glob(os.path.join(REPORTS, "*deform*.json"))
-                if cands:
-                    probe = max(cands, key=lambda c: len(os.path.commonprefix(
-                        [os.path.basename(c).rsplit("_deform", 1)[0], stem])))
-                    sys.stderr.write("[serve] probe 自动匹配: %s\n" % os.path.basename(probe))
+                probe, probe_how = _probe_match(path, stem)
+            sys.stderr.write("[serve] probe: %s（%s）\n" % (
+                os.path.basename(probe) if probe else "无", probe_how))
             cmd = [BLENDER, "-b", "--python", os.path.join(HERE, "defect_export.py"),
                    "--", "--glb", path, "--out", out]
             if probe:
                 cmd += ["--probe", probe]
             with _DEFECT_LOCK:
                 try:
-                    r = subprocess.run(cmd, capture_output=True, text=True, timeout=600, cwd=ROOT)
+                    r = _run(cmd, 600)
                 except subprocess.TimeoutExpired:
                     return self._json({"error": "blender 超时(>600s)被终止"}, 504)
-            # 半截输出防误判：出文件必须能整份 json.load 才算成功
-            ok = False
+            # 半截输出防误判：出文件必须能整份 json.load 才算成功；顺带把溯源字段直接回给前端
+            got = None
             try:
-                _load_json_checked(out)
-                ok = True
+                got = _load_json_checked(out)
             except Exception:
                 pass
             tail = "\n".join((r.stdout + r.stderr).strip().splitlines()[-12:])
-            return self._json({"ok": ok, "out": "/_rigcheck/reports/" + os.path.basename(out),
+            return self._json({"ok": got is not None, "out": "/_rigcheck/reports/" + os.path.basename(out),
+                               "asset": _asset_of(path),
+                               "probe": os.path.basename(probe) if probe else None,
+                               "probe_how": probe_how,
+                               "poses": len((got or {}).get("poses") or []),
+                               "poses_selected": (got or {}).get("poses_selected"),
+                               "skips": (got or {}).get("skips"),
+                               "gate_mm": (got or {}).get("gate_mm"),
                                "log": tail})
         return self._json({"error": "unknown endpoint"}, 404)
 
-def main():
+def _port_busy(port):
+    """端口是否已被本机另一个进程听着。Windows 下 socketserver 的 allow_reuse_address=1
+    让第二个服务**绑定也成功**，两个进程同端口随机分请求——新代码在跑、请求却被旧进程答了，
+    是「改了后端没重启」最难查的一种复发（2026-11-30 实测：8126 上同时挂着两个 PID）。"""
+    import socket
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(0.5)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+def main(port=8123):
+    """起服务。run.py serve 直接把 port 传进来（R13-F10：入口收进编排器）。"""
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    if _port_busy(port):
+        print(f"[viewer] × 127.0.0.1:{port} 已有服务在听——多半是上一轮没关的 viewer_serve。")
+        print("           两个进程同端口会随机分走请求，读数来自哪份代码无从判断。")
+        print("           先关旧进程，或换端口：python _rigcheck\\run.py serve --port 9000")
+        return 1
+    global VIEWER_STARTED
+    VIEWER_STARTED = time.time()
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    # flush：启动器常把输出重定向到日志/管道，无缓冲时这两行会一直压在缓冲区，
+    # 用户看不到端口，只能等请求回来才知道服务起没起（2026-11-30 实测 serve.sh >log 为空）
+    print(f"[viewer] http://127.0.0.1:{port}/_rigcheck/defect_viewer/  (viewer {VIEWER_SHA})", flush=True)
+    print(f"[viewer] blender: {BLENDER or '未找到'}", flush=True)
+    srv.serve_forever()
+    return 0
+
+if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8123)
     a = ap.parse_args()
-    srv = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
-    print(f"[viewer] http://127.0.0.1:{a.port}/_rigcheck/defect_viewer/")
-    print(f"[viewer] blender: {BLENDER or '未找到'}")
-    srv.serve_forever()
-
-if __name__ == "__main__":
-    main()
+    main(a.port)

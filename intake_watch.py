@@ -15,6 +15,9 @@
 """
 import argparse, json, os, subprocess, sys, tempfile, zipfile, time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import rigcheck_util  # noqa: E402  （岛数闸门阈值唯一来源）
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPORTS = os.path.join(HERE, "reports", "intake")
 PY = sys.executable
@@ -64,7 +67,7 @@ def risk_lines(text):
         if "uv_islands=" in low:
             try: n=int(ln.split("uv_islands=")[1].split()[0])
             except Exception: continue
-            if n > 200: flags.append(f"⚠ 岛数 {n} > 200: 禁采样型取色/反投 (AGENTS 岛数闸门)")
+            if n > rigcheck_util.UV_ISLAND_GATE: flags.append(f"⚠ 岛数 {n} > 200: 禁采样型取色/反投 (AGENTS 岛数闸门)")
         if "无 uv" in low or "vt=0" in low or "uv" in low and "零" in low:
             neutral.append("· 零 UV：白模形态正常（贴图等生成端 602/119）；进 S5 才要求 UV")
         if "no-weights" in low or "no skin" in low: flags.append("⚠ 绑定异常")
@@ -120,6 +123,9 @@ def scan(watch, state_p):
     print(f"[intake] 扫描 {watch}: 新增 {len(fresh)} 件")
 
 if __name__ == "__main__":
+    import os as _os, sys as _sys
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
+    from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # GBK 控制台/管道下 print ✓⚠→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
     ap = argparse.ArgumentParser()
     ap.add_argument("--dir"); ap.add_argument("--file"); ap.add_argument("--state",
         default=os.path.join(HERE, "reports", "intake_state.json"))

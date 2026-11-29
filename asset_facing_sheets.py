@@ -3,6 +3,9 @@ import bpy, os, sys
 import numpy as np
 from mathutils import Vector
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from riglib import pick_biggest_mesh  # noqa: E402  （主网格挑选唯一实现）
+
 ROOT = sys.argv[sys.argv.index("--") + 1:][0]
 JOBS = [
     ("congyu", "千恋万花-丛雨/绑定成品/congyu_sym_animated.glb"),
@@ -30,7 +33,7 @@ for tag, rel in JOBS:
     scene.render.resolution_y = RES
 
     meshes = [o for o in scene.objects if o.type == "MESH" and len(o.data.vertices) > 100]
-    mesh = max(meshes, key=lambda o: len(o.data.vertices))
+    mesh = pick_biggest_mesh(meshes)
     for o in scene.objects:
         o.hide_render = o.type != "MESH" or len(o.data.vertices) <= 100
     co = np.empty(len(mesh.data.vertices) * 3)

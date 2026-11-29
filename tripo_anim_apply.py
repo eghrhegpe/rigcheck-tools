@@ -28,6 +28,9 @@ GLB 烘出恒定假轨道（`docs/102`）。本脚本在打键前显式置 1.0�
 """
 import bpy, math, os, sys, glob, argparse
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from riglib import export_glb  # noqa: E402  （交付 GLB 导出参数唯一实现，曾 5 处逐字重复）
+
 # ── 配置表：每件 Tripo 线资产的差异点（其余逻辑全共用）────────────────────
 ASSETS = {
     "千恋万花-丛雨":     {"src": "congyu_tripo_angry.blend",  "base": "congyu_tripo_animated",  "prefix": "Congyu"},
@@ -206,9 +209,7 @@ def main():
     mesh.select_set(True)
     arm.select_set(True)
     bpy.context.view_layer.objects.active = arm
-    bpy.ops.export_scene.gltf(filepath=OUT_GLB, export_format="GLB", use_selection=True,
-                              export_skins=True, export_animations=True, export_def_bones=True,
-                              export_influence_nb=4, export_yup=True, export_apply=False)
+    export_glb(OUT_GLB)
     print("LH_ANIM_DONE", OUT_GLB, os.path.getsize(OUT_GLB), "bytes")
 
 

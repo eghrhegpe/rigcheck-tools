@@ -124,6 +124,33 @@ def check_docs_work_refs(root: Path):
     return stale
 
 
+# ------------------------------------------------------------------ 规则 6
+NONGBK = "✓⚠→❌✅✗"
+BPY_RE = re.compile(r"^\s*(import .*\bbpy\b|from mathutils)", re.M)
+
+
+def check_stdio_guard(here: Path):
+    """纯 Python 直跑件（有 `__main__` 入口）打印 GBK 之外的符号 → 必须兜底 stdout 编码。
+
+    成因（docs/143 修复 #6、docs/146 §四-2）：`python _rigcheck\\x.py | tail` 时子进程 stdout
+    按 locale（本机实测 cp936，且 `python -I` 会连脚本目录一并摘掉，别指望环境变量）编码，
+    `✓/⚠/→` 不在 GBK 里 → UnicodeEncodeError 直接把工具打断。
+    Blender 侧脚本（import bpy）不在名单里：它们的输出走 Blender 自己的 stdio。"""
+    hits = []
+    for p in sorted(here.glob("*.py")):
+        if p.name == "toollint.py":
+            continue
+        t = p.read_text(encoding="utf-8", errors="replace")
+        if '__main__' not in t or not any(c in t for c in NONGBK):
+            continue
+        if BPY_RE.search(t):
+            continue
+        if "ensure_utf8_stdio" in t or "reconfigure(" in t:
+            continue
+        hits.append(p.name)
+    return hits
+
+
 def run(root: Path, here: Path) -> int:
     rc = 0
 
@@ -172,10 +199,24 @@ def run(root: Path, here: Path) -> int:
         if len(stale) > 20:
             print(f"   …… 其余 {len(stale) - 20} 条略")
     print(f"toollint/docs-work-refs：{len(stale)}")
+
+    unguarded = check_stdio_guard(here)
+    if unguarded:
+        rc = 1
+        print(f"× 直跑件打印 ✓⚠→ 却没有 stdio 编码兜底 {len(unguarded)} 个"
+              "（入口加 rigcheck_util.ensure_utf8_stdio()，见 docs/143 修复 #6）：")
+        for s in unguarded[:20]:
+            print("   - " + s)
+        if len(unguarded) > 20:
+            print(f"   …… 其余 {len(unguarded) - 20} 个略")
+    print(f"toollint/stdio-guard：缺兜底 {len(unguarded)}")
     return rc
 
 
 if __name__ == "__main__":
+    import os as _os, sys as _sys
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
+    from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # GBK 控制台/管道下 print ✓⚠→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
     # 可独立跑：python _rigcheck/toollint.py（不依赖 run.py 子命令注册）
     import sys
 
