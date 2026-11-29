@@ -1,0 +1,269 @@
+"""manifest.py — 把闸门/探针结果固化成 asset.json（P1 基线）
+
+    python manifest.py --asset ch_congyu --kind character --source "..." \
+        --blend PATH --glb PATH --gate reports/glb_gate_x.json --probe reports/probe_x.json \
+        --bind no-weights --out DIR/asset.json
+
+status 由事实推导，不手填：
+    BLOCKED            闸门 FAIL，或绑定不成立
+    PASS_WITH_LIMITS   闸门 PASS 但探针有超线姿态（须在 known_limits 里写明）
+    PASS               全绿
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from datetime import datetime
+
+
+def load(p):
+    if not p or not os.path.exists(p):
+        return None
+    with open(p, encoding="utf-8") as f:
+        return json.load(f)
+
+
+# 仓库根 = _rigcheck/ 的上一级
+_REPO_ROOT = os.path.normcase(os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir)))
+
+
+def _norm(p):
+    """把交付文件路径归一化：仓库内的绝对路径转成相对仓库根的相对路径。
+
+    资产 .blend/.glb 按白名单不进 git，asset.json 若锁死绝对路径，
+    换机器/挪目录即失效（莲交付件丢失即此隐患）。统一存相对路径更稳。
+    """
+    if not p:
+        return p
+    norm = os.path.normcase(os.path.abspath(p))
+    try:
+        if norm == _REPO_ROOT or norm.startswith(_REPO_ROOT + os.sep):
+            return os.path.relpath(norm, _REPO_ROOT)
+    except ValueError:
+        # 跨盘符等无法求相对路径的情形，保留原样
+        pass
+    return p
+
+
+# 只对这几个键做数字转换。其余一律留字符串——`model=3.10` 若被转成 float 会变 3.1，
+# 版本号这类标识一旦被数值化就再也还原不回来（2026-11-29）。
+_GEN_NUMERIC = {"cost", "cost_credits", "face_count", "face_count_target",
+                "islands", "texel", "seed", "seconds"}
+
+
+def _coerce(k: str, v: str):
+    """`--gen pbr=true` → True；`--gen cost=40` → 40；`--gen model=3.10` → "3.10"。"""
+    low = v.strip().lower()
+    if low in ("true", "yes"):
+        return True
+    if low in ("false", "no"):
+        return False
+    if k not in _GEN_NUMERIC:
+        return v
+    try:
+        return int(low)
+    except ValueError:
+        pass
+    try:
+        return float(low)
+    except ValueError:
+        return v
+
+
+def _parse_gen(pairs, variants):
+    """把 `--gen k=v` / `--gen-variant "path|verdict|note"` 收成 generation 节。
+
+    为什么不另立 gen.json：同资产 N 个生成件就是 N 份台账，撞 AGENTS「单台账」纪律，
+    还要扩 .gitignore 白名单与 viewer glob。生成端信息放这里，交付实测仍归 files/checks，
+    两边各管一段、一份文件说完（docs/124 §五）。
+    """
+    if not pairs and not variants:
+        return None
+    gen = {}
+    for p in pairs:
+        if "=" not in p:
+            raise SystemExit(f"--gen 要写成 key=value：{p!r}")
+        k, v = p.split("=", 1)
+        k = k.strip()
+        if k == "variants":
+            raise SystemExit("variants 用 --gen-variant 传，不要塞进 --gen")
+        gen[k] = _coerce(k, v)
+    out = []
+    for v in variants:
+        parts = [x.strip() for x in v.split("|")]
+        item = {"path": _norm(parts[0])}
+        if len(parts) > 1 and parts[1]:
+            item["verdict"] = parts[1]
+        if len(parts) > 2 and parts[2]:
+            item["note"] = parts[2]
+        out.append(item)
+    if out:
+        gen["variants"] = out
+    return gen
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--asset", required=True)
+    ap.add_argument("--kind", default="character")
+    ap.add_argument("--source", default="")
+    ap.add_argument("--blend")
+    ap.add_argument("--glb")
+    ap.add_argument("--gate")
+    ap.add_argument("--probe")
+    ap.add_argument("--anim", help="anim_probe.py 输出的 JSON（真实动作逐帧形变）")
+    ap.add_argument("--bind", default="-", help="ok / no-weights / no-modifier / names-mismatch / -")
+    ap.add_argument("--note", action="append", default=[])
+    ap.add_argument("--gen", action="append", default=[],
+                    metavar="K=V",
+                    help="生成端信息，可重复：vendor=hunyuan model=3.0 topology=triangle "
+                         "job=<id> ref=<相对路径> cost=40")
+    ap.add_argument("--gen-variant", action="append", default=[],
+                    metavar="PATH|VERDICT|NOTE",
+                    help="同资产的多个生成件，可重复（小春=混元件+tripo 件）："
+                         "\"obj原始模型（混元3d-3.0）/小春.obj|rigfit OK|1 连通块\"")
+    ap.add_argument("--out", required=True)
+    args = ap.parse_args()
+
+    gate = load(args.gate)
+    probe = load(args.probe)
+    anim = load(args.anim)
+
+    rec = None
+    if gate and args.glb:
+        target = os.path.normcase(os.path.abspath(args.glb))
+        for r in gate.get("records", []):
+            if os.path.normcase(os.path.abspath(r["file"])) == target:
+                rec = r
+                break
+
+    doc = {
+        "asset": args.asset,
+        "kind": args.kind,
+        "source": args.source,
+        "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "files": {
+            "blend": _norm(args.blend),
+            "glb": _norm(args.glb),
+            "blend_mb": round(os.path.getsize(args.blend) / 1048576, 1) if args.blend and os.path.exists(args.blend) else None,
+            "glb_mb": round(os.path.getsize(args.glb) / 1048576, 1) if args.glb and os.path.exists(args.glb) else None,
+        },
+        "bind": args.bind,
+        "known_limits": args.note,
+        # 输入侧：件从哪来（多件并存时列在 variants）。没传 --gen 就不写这个键，
+        # 旧台账不受影响——存量资产不追认（docs/124 §五）。
+        **({"generation": _parse_gen(args.gen, args.gen_variant)}
+           if (args.gen or args.gen_variant) else {}),
+    }
+
+    if rec:
+        doc["geometry"] = {
+            "vertices": rec.get("vertices"),
+            "triangles": rec.get("triangles"),
+            "materials": rec.get("materials"),
+            "images": rec.get("images"),
+            "height_m": rec.get("height"),
+            "up_extent": rec.get("up_extent"),
+        }
+        doc["rig"] = {
+            "skins": rec.get("skins"),
+            "joints": rec.get("joints"),
+            "max_influences": rec.get("max_influences"),
+            "weight_sum_range": rec.get("weight_sum_range"),
+            "unweighted_vertices": rec.get("unweighted_vertices", 0),
+            "animations": rec.get("animations"),
+            "morph_targets": rec.get("morph_targets"),
+        }
+        doc["checks"] = doc.get("checks", {})
+        doc["checks"]["glb_gate"] = {
+            "verdict": rec.get("verdict"),
+            "findings": [f for f in rec.get("findings", []) if f["level"] != "INFO"],
+        }
+
+    if probe:
+        doc["checks"] = doc.get("checks", {})
+        doc["checks"]["deform_probe"] = {
+            "armature": probe.get("armature"),
+            "poses_run": probe.get("poses_run"),
+            "failed_poses": probe.get("failed_poses"),
+            # 旋转被约束接管（Rigify 的 DEF 骨）的次数：>0 说明这份工程的形变数字不完整，
+            # 不是资产坏，是量错了对象——得用 glb_probe.py 量导出的 GLB。
+            "poses_blocked": probe.get("poses_blocked") or 0,
+            "blocked_bones": probe.get("blocked_bones") or [],
+            "gate_mm": probe.get("gate_mm"),
+            "height_m": probe.get("height_m"),
+            "worst": probe.get("worst", [])[:5],
+            "bone_axis_outside": [
+                {"bone": b["bone"], "outside": b["outside"], "stations": b["stations"],
+                 "max_dist_mm": b["max_dist_mm"]}
+                for b in probe.get("bone_axis", []) if b["outside"] > 0
+            ][:6],
+            "roll_flags": probe.get("roll_flags", [])[:6],
+        }
+        # 命名复合姿态（P2）：多骨同时摆，对接 forge 的绑定验收口径。
+        # 单独成节，不并进 deform_probe 的 worst（那是单骨扫描）。
+        np_runs = [r for r in probe.get("named_poses", []) if "gt_edge" in r]
+        np_skipped = probe.get("named_pose_skipped") or 0
+        if np_runs or np_skipped:
+            # 一个姿态都没匹配到也要留痕：否则「0/48 通过」和「根本没跑」在 asset.json 里长得一样。
+            doc["checks"]["deform_pose"] = {
+                "named_pose_runs": probe.get("named_pose_runs"),
+                "named_pose_failed": probe.get("named_pose_failed"),
+                "named_pose_skipped": np_skipped,
+                "named_pose_blocked": probe.get("named_pose_blocked") or 0,
+                "worst": sorted(np_runs,
+                                key=lambda r: (r["gt_edge"], r["max_mm"]), reverse=True)[:5],
+            }
+
+    if anim:
+        frames = anim.get("frames", [])
+        by_action = {}
+        for f in frames:
+            key = f["action"]
+            cur = by_action.setdefault(key, {"max_mm": 0.0, "frames": 0, "worst_frame": None})
+            cur["frames"] += 1
+            if f["max_mm"] > cur["max_mm"]:
+                cur["max_mm"] = f["max_mm"]
+                cur["worst_frame"] = f["frame"]
+        doc["checks"] = doc.get("checks", {})
+        doc["checks"]["anim_probe"] = {
+            "armature": anim.get("armature"),
+            "gate_mm": anim.get("gate_mm"),
+            "frames_sampled": len(frames),
+            "by_action": by_action,
+        }
+
+    gate_bad = bool(rec and rec.get("verdict") == "FAIL")
+    bind_bad = args.bind in {"no-weights", "no-modifier", "names-mismatch"}
+    probe_bad = bool(probe and probe.get("failed_poses", 0) > 0)
+    anim_bad = bool(anim and anim.get("gate_mm")
+                    and any(a["max_mm"] > anim["gate_mm"] for a in
+                            doc.get("checks", {}).get("anim_probe", {}).get("by_action", {}).values()))
+
+    if gate_bad or bind_bad:
+        doc["status"] = "BLOCKED"
+    elif probe_bad or anim_bad:
+        doc["status"] = "PASS_WITH_LIMITS"
+    else:
+        doc["status"] = "PASS"
+    if anim_bad:
+        worst = max(doc["checks"]["anim_probe"]["by_action"].items(), key=lambda kv: kv[1]["max_mm"])
+        doc.setdefault("reasons", []).append(
+            f"文件自带动作本身超线：{worst[0]} 帧 {worst[1]['worst_frame']} 达 {worst[1]['max_mm']:.0f}mm"
+            f"（gate {anim['gate_mm']:.1f}mm）")
+    if args.bind == "no-weights":
+        doc.setdefault("reasons", []).append(
+            "有顶点带权重的顶点数 < 网格顶点数（check_bind 的 weighted<verts），"
+            "明细见 deliver 日志；注意这不等于「全部为空」，GLB 侧以 glb_gate/unweighted_vertices 为准")
+    if gate_bad:
+        doc.setdefault("reasons", []).append("GLB 结构性错误，见 checks.glb_gate.findings")
+
+    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    with open(args.out, "w", encoding="utf-8") as f:
+        json.dump(doc, f, ensure_ascii=False, indent=1)
+    print(f"{doc['status']:<18} {args.asset}  → {args.out}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,142 @@
+"""e1_gate.py — E1 闸门聚合：跑完生成端一条命令出全部判据（docs/603 E1 执行卡）
+
+    python _rigcheck\\e1_gate.py <产物.obj或.glb> [--tag vN] [--outdir reports/e1]
+
+聚合三条闸门（对应 E1 执行卡的「补没补上手指 / UV 没变差 / 件健康」）：
+  1. part_peek   → 件清单 + 可疑件 + 高度带（手指有没有、碎不碎）
+  2. glb_uv_peek → UV 岛数 + texel 密度 + 材质数分档（补件不该让 UV 变差）
+  3. part_color  → 手部特写渲染（目检 5 根手指——补手指的主判据，脚本测不出「缺件」）
+
+输出：三条判据汇总 + E1 决策建议（PASS → 推广；FAIL → 记 603 台账改走换 prompt）。
+产物是 .obj 走 part_peek，是 .glb 走 glb_uv_peek；两者都跑 part_color 全模型正面图（手指靠人眼在图上数）。
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+BLENDER = os.environ.get("RIGCHECK_BLENDER") or r"C:\Program Files\Blender Foundation\Blender 5.2\blender.exe"
+
+
+def run(cmd, **kw):
+    print(f"\n$ {' '.join(str(c) for c in cmd)}")
+    return subprocess.run([str(c) for c in cmd], capture_output=True, text=True, **kw)
+
+
+def main():
+    argv = sys.argv[1:]
+    if not argv:
+        print(__doc__)
+        return 1
+    prod = os.path.abspath(argv[0])
+    if not os.path.exists(prod):
+        print(f"找不到产物: {prod}")
+        return 1
+
+    # 参数
+    tag, outdir, json_out = "e1", os.path.abspath("reports/e1"), None
+    i = 1
+    while i < len(argv):
+        if argv[i] == "--tag":
+            tag = argv[i + 1]; i += 2
+        elif argv[i] == "--outdir":
+            outdir = os.path.abspath(argv[i + 1]); i += 2
+        elif argv[i] == "--json":
+            json_out = os.path.abspath(argv[i + 1]); i += 2
+        else:
+            i += 1
+    os.makedirs(outdir, exist_ok=True)
+
+    ext = os.path.splitext(prod)[1].lower()
+    if ext not in (".obj", ".glb"):
+        print(f"不支持的格式: {ext}（E1 闸门只吃 .obj / .glb）")
+        return 1
+    print(f"\n===== E1 闸门聚合：{os.path.basename(prod)} =====")
+
+    parts_json = os.path.join(outdir, f"{tag}_parts.json")
+    n_parts = suspect = None
+    uv_islands = n_mats = None
+
+    # 1. part_peek（OBJ 侧件清单）
+    if ext == ".obj":
+        r = run([sys.executable, os.path.join(HERE, "part_peek.py"), prod,
+                 "--json", parts_json])
+        print(r.stdout)
+        if os.path.exists(parts_json):
+            try:
+                data = json.load(open(parts_json, encoding="utf-8"))
+                # part_peek --json 顶层是「单元素 list 包 summary dict」，parts 在 dict 里
+                if isinstance(data, list):
+                    data = next((x for x in data if isinstance(x, dict)), {})
+                plist = data.get("parts", [])
+                n_parts = len(plist)
+                suspect = sum(1 for p in plist if p.get("suspect"))
+            except Exception as e:
+                print(f"[warn] 读 parts.json 失败: {e}")
+
+    # 2. glb_uv_peek（UV/材质，GLB 侧）
+    if ext == ".glb":
+        r = run([sys.executable, os.path.join(HERE, "glb_uv_peek.py"), prod])
+        print(r.stdout)
+        m = re.search(r"uv_islands=(\d+)", r.stdout)
+        if m:
+            uv_islands = int(m.group(1))
+        m = re.search(r"materials=(\d+)", r.stdout)
+        if m:
+            n_mats = int(m.group(1))
+
+    # 3. part_color 全模型正面图（补手指的主判据——纯 Python 测不出「缺件」）
+    hand_png = os.path.join(outdir, f"{tag}_front.png")
+    if os.path.exists(BLENDER):
+        run([BLENDER, "-b", "--factory-startup", "-P", os.path.join(HERE, "part_color.py"), "--",
+             "--in", prod, "--outdir", outdir, "--tag", tag,
+             "--views", "front", "--res", "700x900"])
+        # 手部判定用全模型正面图（part_color front）：T-pose 手在腰侧张开，五指/脚趾在 700x900 正面图上
+        # 已清晰可数（tripo p2 小春实测）。不再跑易框偏的 --box 手部特写——三次实测全框到空气/躯干。
+        # 目检位置：图高 60%~52%（手）、95% 以下（脚趾）两行像素带。
+    else:
+        print(f"\n[跳过 part_color] 找不到 Blender（设 RIGCHECK_BLENDER 环境变量）")
+
+    def mark(ok):
+        return "✅" if ok else ("❌" if ok is not None else "⬜ 待读数")
+
+    # 闸门①：件健康——无新增可疑件（obj 才有；glb 走不了 part_peek）
+    g1 = None if suspect is None else (suspect == 0)
+    g1_txt = f"可疑件 {suspect}/{n_parts} 件" if suspect is not None else "仅 GLB，跳过（需 .obj 才能逐件体检）"
+    # 闸门②：UV 岛数 + 材质数（glb 才有；obj 需先导 glb）
+    g2 = None if uv_islands is None else (uv_islands < 200 and (n_mats or 0) <= 20)
+    g2_txt = (f"岛数 {uv_islands} / 材质 {n_mats}" if uv_islands is not None
+              else "仅 OBJ，跳过（需 .glb 才能读 UV/材质）")
+    # 闸门③：手指——只能目检手部特写，脚本测不出「缺件」，诚实标待目检
+    g3_txt = hand_png if os.path.exists(hand_png) else "未生成（缺 Blender）"
+
+    print(f"""
+===== E1 判据汇总（读数非模板）=====
+  {'✅' if g1 else '❌' if g1 is not None else '⬜'} 件健康（part_peek）: {g1_txt}
+  {'✅' if g2 else '❌' if g2 is not None else '⬜'} UV/材质（glb_uv_peek）: {g2_txt}
+  👁 手指（全模型正面图目检，脚本测不出「缺件」）: {g3_txt}
+     → 打开正面图：双手腰部两侧张开，每手数到 5 根手指 + 脚趾分明 = 补上；无指球桩 = FAIL
+三条全过 → E1 PASS，此法推广；任一 FAIL → 记 docs/603「❌ 不值」栏，改走换 prompt/多视角整件重生成
+产物落 {outdir}/
+""")
+
+    # 机读输出（自动化消费口径，别扒 stdout）
+    if json_out:
+        doc = {
+            "file": prod, "tag": tag,
+            "gates": {
+                "part_health": None if g1 is None else {"pass": g1, "suspect": suspect, "parts": n_parts},
+                "uv_material": None if g2 is None else {"pass": g2, "uv_islands": uv_islands, "materials": n_mats},
+                "fingers_visual": {"png": g3_txt if os.path.isabs(g3_txt) else None},
+            },
+        }
+        with open(json_out, "w", encoding="utf-8") as f:
+            json.dump(doc, f, ensure_ascii=False, indent=1)
+        print(f"json → {json_out}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,209 @@
+"""shot_turnaround.py — 标准验收三视图（正交 front/side/back + 三联拼图）
+
+    blender -b --python shot_turnaround.py -- (--glb x.glb | --obj y.obj | --blend z.blend) --outdir DIR [--size 1024]
+
+为什么存在：观感裁定（贴图 v3 vs v7）、骨架目检、交付验收都需要「每次都一样的输入」。
+此前对比图是各资产 .work 临时脚本渲的，口径不一。本脚本统一口径：
+EEVEE 带材质（贴图版出 baseColor）、正交相机按联合包围盒取景、白底、Standard 变换（不调色，AI 读色不失真）。
+三张单图 + 一张三联拼图（blender 自带 numpy 横向拼接，不引 PIL）。
+只渲不判——观感裁定是人/AI 看图的事，这里只保证输入一致。
+"""
+import argparse
+import os
+import sys
+
+import bpy
+import numpy as np
+from math import radians
+from mathutils import Vector
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import facing as facing_mod          # noqa: E402  本地模块：正面轴判据
+
+
+def argv_after_ddash():
+    return sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--glb", default="")
+    ap.add_argument("--obj", default="")
+    ap.add_argument("--blend", default="")
+    ap.add_argument("--outdir", required=True)
+    ap.add_argument("--size", type=int, default=1024)
+    ap.add_argument("--front-axis", default="",
+                    help="强制正面轴（+X/-X/+Y/-Y）。不给则按骨架自动判（facing.py）")
+    a = ap.parse_args(argv_after_ddash())
+    srcs = [x for x in (a.glb, a.obj, a.blend) if x]
+    if len(srcs) != 1:
+        print("source 三选一：--glb / --obj / --blend")
+        return 2
+
+    if a.blend:
+        bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
+    else:
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        if a.glb:
+            bpy.ops.import_scene.gltf(filepath=os.path.abspath(a.glb))
+        else:
+            bpy.ops.wm.obj_import(filepath=os.path.abspath(a.obj))
+    meshes = [ob for ob in bpy.data.objects if ob.type == "MESH" and len(ob.data.polygons)]
+    if not meshes:
+        print("NO_MESH")
+        return 2
+    for ob in bpy.data.objects:
+        ob.hide_render = ob.type != "MESH"
+
+    dg = bpy.context.evaluated_depsgraph_get()
+    pts = []
+    for i, ob in enumerate(meshes):
+        eo = ob.evaluated_get(dg)
+        me = eo.to_mesh()
+        c = np.empty(len(me.vertices) * 3)
+        me.vertices.foreach_get("co", c)
+        c = c.reshape(-1, 3)
+        mw = np.array(ob.matrix_world)
+        w = c @ mw[:3, :3].T + mw[:3, 3]
+        print(f"MESH {i} {ob.name!r} verts={len(c)} polys={len(me.polygons)} "
+              f"local[{np.round(c.min(0), 3)}..{np.round(c.max(0), 3)}] "
+              f"world[{np.round(w.min(0), 3)}..{np.round(w.max(0), 3)}]")
+        pts.append(w)
+        eo.to_mesh_clear()
+    # 取景只统计 ≥100 顶点的网格：流浪助手体/碎屑（丛雨 GLB 实测混进一只 42 顶点 Icosphere，
+    # 把包围盒撑成 2m 立方体、中心拽到原点）不参与取景；渲染仍然渲全部。
+    big = [w for w in pts if len(w) >= 100] or pts
+    P = np.vstack(big)
+    lo, hi = P.min(0), P.max(0)
+    ctr = (lo + hi) / 2
+    spans = hi - lo
+    print(f"SUBJECT {len(meshes)} meshes (framing {len(big)}) span={np.round(spans, 3)} ctr={np.round(ctr, 3)}")
+
+    # 灰白世界底兼环境光 + 太阳主光；Standard 变换不调色。
+    # 两条实测教训：① world strength 0.92×1.0 + sun 3.0 会把材质整体冲淡（白底=光源，过曝）；
+    # ② film_transparent + 合成器 AlphaOver 钉底色在 5.2 headless 行为不稳定（同代码忽而透明底）已废弃。
+    # 取低 strength 世界底：bg 渲出≈0.80 灰白，环境 0.6 + 太阳 0.6 下白布≈0.96 不削顶。
+    world = bpy.data.worlds.get("World") or bpy.data.worlds.new("World")
+    bpy.context.scene.world = world
+    world.use_nodes = True
+    bg = world.node_tree.nodes.get("Background")
+    if bg:
+        bg.inputs[0].default_value = (1.0, 1.0, 1.0, 1.0)
+        bg.inputs[1].default_value = 0.6
+    sun_data = bpy.data.lights.new("sun", "SUN")
+    sun_data.energy = 0.6
+    sun = bpy.data.objects.new("sun", sun_data)
+    bpy.context.scene.collection.objects.link(sun)
+    sun.rotation_euler = (radians(50), 0, radians(30))
+
+    scene = bpy.context.scene
+    for eng in ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT", "BLENDER_WORKBENCH"):
+        try:
+            scene.render.engine = eng
+            break
+        except TypeError:
+            continue
+    try:
+        scene.eevee.taa_render_samples = 8
+    except AttributeError:
+        pass
+    try:
+        scene.view_settings.view_transform = "Standard"
+    except TypeError:
+        pass
+    print(f"ENGINE {scene.render.engine} film_transparent={scene.render.film_transparent} "
+          f"use_compositing={scene.render.use_compositing} comp_group={getattr(scene, 'compositing_node_group', None) is not None}")
+
+    cam_data = bpy.data.cameras.new("shot")
+    cam_data.type = "ORTHO"
+    cam = bpy.data.objects.new("shot", cam_data)
+    bpy.context.scene.collection.objects.link(cam)
+    scene.camera = cam
+    scene.render.resolution_x = a.size
+    scene.render.resolution_y = a.size
+
+    # 每向单独取景：正交框只看与视线垂直的两轴跨度（T-pose 的侧视图若按整体半径取会缩成小条）
+    def ortho_for(direction):
+        d = np.asarray(direction, float)
+        inplane = [i for i in range(3) if abs(d[i]) < 0.5]
+        return float(max(spans[i] for i in inplane)) * 1.15
+
+    dist = float(spans.max()) * 3
+    stem = os.path.splitext(os.path.basename(srcs[0]))[0]
+    os.makedirs(a.outdir, exist_ok=True)
+    # ---- 正面轴：默认按骨架自动判，别再硬编码 -Y ----
+    # 2026-11-29 实锤：Tripo 重绑件的 DEF-toe 指向 +Y（角色面朝 +Y），
+    # 硬编码 front=(0,-1,0) 渲出来是**背面**（芳乃：_front.png 是后脑勺，_back.png 才是正脸）。
+    front_dir, side_dir, back_dir = (0, -1, 0), (1, 0, 0), (0, 1, 0)
+    fsrc = "default(-Y)"
+    override = (a.front_axis or "").strip().upper()
+    if override:
+        m = {"+X": (1, 0, 0), "-X": (-1, 0, 0), "+Y": (0, 1, 0), "-Y": (0, -1, 0)}
+        if override not in m:
+            print(f"FRONT_AXIS_BAD {override}（可选 +X/-X/+Y/-Y）")
+            return 2
+        front_dir = m[override]
+        side_dir = (-front_dir[1], front_dir[0], 0)
+        back_dir = (-front_dir[0], -front_dir[1], 0)
+        fsrc = f"override({override})"
+    else:
+        arms = [ob for ob in bpy.context.scene.objects if ob.type == "ARMATURE"]
+        if arms:
+            arm = max(arms, key=lambda o: len(o.data.bones))
+            try:
+                info = facing_mod.detect_facing(arm)
+            except Exception as e:
+                info = {"ok": False, "reason": f"判据异常: {e}"}
+            print("FACING " + str(info))
+            if info.get("ok"):
+                f = info["facing_vec"]
+                front_dir = (float(f[0]), float(f[1]), 0.0)
+                side_dir = (-front_dir[1], front_dir[0], 0.0)
+                back_dir = (-front_dir[0], -front_dir[1], 0.0)
+                fsrc = f"rig({info['facing']} via {info['toe_bone']})"
+        else:
+            print("FACING 无骨架，按 Blender 惯例 -Y")
+    print(f"FRONT_DIR {front_dir} side={side_dir} back={back_dir} source={fsrc}")
+
+    tags = []
+    for tag, direction in (("front", front_dir), ("side", side_dir), ("back", back_dir)):
+        loc = Vector(ctr) + Vector(direction) * dist
+        cam_data.ortho_scale = ortho_for(direction)
+        cam.location = loc
+        cam.rotation_euler = (Vector(ctr) - loc).to_track_quat("-Z", "Y").to_euler()
+        path = os.path.join(a.outdir, f"{stem}_{tag}.png")
+        scene.render.filepath = path
+        bpy.ops.render.render(write_still=True)
+        if tag == "front":  # 自检：渲染当下读回刚写的文件，底色异常时这里直接暴露
+            chk = bpy.data.images.load(path, check_existing=False)
+            buf0 = np.empty(chk.size[0] * chk.size[1] * 4, dtype=np.float32)
+            chk.pixels.foreach_get(buf0)
+            print(f"SELFCHECK ft={scene.render.film_transparent} "
+                  f"world={scene.world.name if scene.world else None} "
+                  f"world_nodes={[n.type for n in scene.world.node_tree.nodes] if scene.world and scene.world.use_nodes else 'raw'} "
+                  f"bg_rgba={[round(float(v), 3) for v in buf0[:4]]} "
+                  f"cam={scene.camera.name if scene.camera else None} engine={scene.render.engine}")
+        tags.append(path)
+        print("SHOT " + path)
+
+    # 三联拼图
+    planes = []
+    for p in tags:
+        img = bpy.data.images.load(p)
+        buf = np.empty(img.size[0] * img.size[1] * 4, dtype=np.float32)
+        img.pixels.foreach_get(buf)
+        planes.append(buf.reshape(img.size[1], img.size[0], 4))
+    if len(planes) == 3 and len({p.shape for p in planes}) == 1:
+        grid = np.concatenate(planes, axis=1)
+        out = bpy.data.images.new(f"{stem}_grid", grid.shape[1], grid.shape[0], alpha=False)
+        out.pixels.foreach_set(grid.reshape(-1))
+        out.filepath_raw = os.path.join(a.outdir, f"{stem}_grid.png")
+        out.file_format = "PNG"
+        out.save()
+        print("SHOT " + out.filepath_raw)
+    print(f"SHOTS_DONE {a.outdir}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

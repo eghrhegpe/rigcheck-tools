@@ -1,0 +1,37 @@
+"""backup_manifest.py — 重算 _rigcheck/reports/backup_manifest.sha256（不进 git 的大文件指纹）
+
+    python _rigcheck/backup_manifest.py
+
+与 001-RIGCHECK.md「备份与校验」pwsh 段同口径（.blend/.glb/.fbx/.npz，跳过 node_modules/legacy，
+哈希小写、路径正斜杠）。用 Python 是因为：powershell 5.1 不认 utf8NoBOM（已截断过清单一次），
+而从 bash/Git-Bash 调 pwsh 又会吞正则里的反斜杠（2026-11-28 实测）。
+"""
+import hashlib
+import os
+
+root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+exts = {".blend", ".glb", ".fbx", ".npz"}
+rows = []
+for dp, dns, fns in os.walk(root):
+    dns[:] = [d for d in dns if d not in ("node_modules", ".git")]
+    rel_dp = dp.replace("\\", "/")
+    if "/legacy/" in rel_dp + "/" or "/.git/" in rel_dp + "/":
+        continue
+    for fn in fns:
+        if os.path.splitext(fn)[1].lower() in exts:
+            p = os.path.join(dp, fn)
+            h = hashlib.sha256(open(p, "rb").read()).hexdigest()
+            rel = os.path.relpath(p, root).replace("\\", "/")
+            rows.append((rel, h))
+rows.sort()
+out = os.path.join(root, "_rigcheck/reports/backup_manifest.sha256")
+with open(out, "w", encoding="utf-8", newline="\n") as f:
+    for rel, h in rows:
+        f.write(f"{h}  {rel}\n")
+print("count =", len(rows))
+total = sum(os.path.getsize(os.path.join(root, r)) for r, _ in rows)
+print("total = %.2f GB" % (total / 2**30))
+print("koharu rows:")
+for r, _ in rows:
+    if "koharu" in r:
+        print("  ", r)

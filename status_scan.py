@@ -1,0 +1,459 @@
+#!/usr/bin/env python3
+"""全树状态扫描（run.py status 的实现体）——纯 stdlib，不开 Blender，秒级。
+
+从磁盘事实推导每资产状态：asset.json 交付指针存在性/新鲜度、绑定成品版本链、
+obj 输入、说明.md 阶段指针；再扫 AGENTS.md / docs/*.md / 说明.md 里的交付路径
+引用找悬空指针。手写状态（003-PIPELINE 现状表、各说明.md）与它冲突时以这里的
+机读事实为准，并回头修手写记录（docs/003-PIPELINE.md 推进规则）。
+
+红（退出码 1）= 交付成品或输入丢失；黄 = 记录/指针可疑，不阻塞。
+输出：render() 人读摘要；scan_tree() 返回 dict 供 json 落盘（run.py 默认写
+_rigcheck/reports/status.json）。独立调试：python -I _rigcheck/status_scan.py [root]
+"""
+import json
+import re
+import sys
+from datetime import datetime, timedelta
+from pathlib import Path
+
+
+def _pad(s: str, width: int) -> str:
+    """按显示宽度补空格（中文算 2 列）。与 run.py _pad 同款——反向 import 会成环，故复制。"""
+    w = sum(2 if ord(c) > 127 else 1 for c in s)
+    return s + " " * max(0, width - w)
+
+
+def _mt(p: Path) -> datetime:
+    return datetime.fromtimestamp(p.stat().st_mtime).astimezone()
+
+
+def _stage_of(stem: str) -> int:
+    """绑定成品文件名 → 阶段：tex*/textured*→S5，animated→S4，rigged→S2。"""
+    n = stem.lower()
+    if "tex" in n:
+        return 5
+    if "animated" in n:
+        return 4
+    if "rigged" in n:
+        return 2
+    return 0
+
+
+def _vnum(stem: str) -> int:
+    m = re.search(r"v(\d+)", stem, re.I)
+    return int(m.group(1)) if m else 0
+
+
+def _parse_pointer(text: str):
+    """说明.md → (阶段 int|None, 出处)。从最明确的记号往下兜底，宁可报缺也不乱猜。"""
+    for pat, src in ((r"当前\s*S\s*([0-6])\s*完", "当前S<NN>完"),
+                     (r"当前阶段[：:]\s*S\s*([0-6])", "当前阶段：S<NN>")):
+        m = re.search(pat, text)
+        if m:
+            return int(m.group(1)), src
+    m = re.search(r"##\s*下一步\b(.*?)(?=\n##\s|\Z)", text, re.S)
+    if m:
+        s = re.search(r"S\s*([0-6])", m.group(1))
+        if s:
+            return int(s.group(1)), "下一步节"
+    return None, None
+
+
+_ASSET_MARKERS = ("asset.json", "说明.md", "绑定成品", "obj原始模型",
+                  "glb原始模型", "模型输出", ".work")
+
+
+def _sub_dirs(d: Path, *names: str) -> list:
+    """找 `<name>` 与带来源后缀的 `<name>（...）`（docs/124 命名规范）。
+
+    裸名（旧资产）与 `<name>（混元3d-3.0）` / `<name>（tripo3d-p2）`（新资产）同等看待，
+    同一资产允许多来源目录并存（小春 = 混元件 + tripo 件）。全角括号是定死的分隔符，
+    半角 `(` 不认——避免把 `obj原始模型(old)` 这类临时目录误认为规范目录。
+    """
+    out = []
+    for p in d.iterdir():
+        if not p.is_dir():
+            continue
+        for n in names:
+            if p.name == n or p.name.startswith(n + "（"):
+                out.append(p)
+                break
+    return out
+
+
+def _has_mesh_dirs(d: Path, ext: str) -> list:
+    """子目录里装了 `ext` 的目录（不管它叫什么名字）。
+
+    避开名录枚举：模型目录的命名法还在演进（`obj原始模型` → `obj原始模型（混元3d-3.0）`
+    → `obj智能拓扑模型（tripo3d-p2）` → `glb原始高精度模型（tripo3d-p2）`），
+    按目录名匹配永远追不上。改用文件系统事实：目录里有 .obj 就是 obj 输入侧。
+    排除 `.work`（中间件）与 `绑定成品`（那里是交付件，不是输入）。
+    """
+    out = []
+    for p in d.iterdir():
+        if not p.is_dir() or p.name.startswith((".", "_")) or p.name == "绑定成品":
+            continue
+        try:
+            if any(q.is_file() and q.suffix.lower() == ext for q in p.iterdir()):
+                out.append(p)
+        except PermissionError:
+            continue
+    return out
+
+
+def _has_sub_dir(d: Path, *names: str) -> bool:
+    return bool(_sub_dirs(d, *names))
+
+
+def _is_asset_dir(d: Path) -> bool:
+    for m in _ASSET_MARKERS:
+        if (d / m).exists() or _has_sub_dir(d, m):
+            return True
+    if any(x.is_dir() and x.name.endswith("三视图") for x in d.iterdir()):
+        return True
+    return any(x.is_file() and x.suffix.lower() in (".obj", ".blend", ".glb")
+               for x in d.iterdir())
+
+
+def scan_asset(root: Path, d: Path) -> dict:
+    rec = {"dir": d.name, "flags": [], "actions": []}
+
+    def flag(level, code, msg):
+        rec["flags"].append({"level": level, "code": code, "msg": msg})
+
+    # ── asset.json ──
+    data = None
+    aj = d / "asset.json"
+    if aj.exists():
+        try:
+            data = json.loads(aj.read_text(encoding="utf-8"))
+        except Exception as e:
+            flag("yellow", "ASSET_JSON_BAD", f"asset.json 解析失败: {e}")
+    rec["asset_id"] = (data or {}).get("asset") or "-"
+    rec["status"] = (data or {}).get("status")
+    rec["generated"] = (data or {}).get("generated")
+    kl = (data or {}).get("known_limits")
+    rec["known_limits_n"] = len(kl) if isinstance(kl, list) else None
+    geo, rig = (data or {}).get("geometry") or {}, (data or {}).get("rig") or {}
+    rec["tri"] = geo.get("triangles")
+    rec["joints"] = rig.get("joints")
+    rec["morph"] = rig.get("morph_targets")
+
+    # ── 交付指针：绝对 / 树根相对 / 资产目录相对 三种解析，逐个验存在性 ──
+    files = (data or {}).get("files") or {}
+    rec["files"] = {}
+    for key in ("blend", "glb"):
+        raw = files.get(key)
+        ent = {"raw": raw, "exists": None, "mb": None, "mtime": None, "path": None}
+        if raw:
+            pp = Path(raw)
+            cands = [pp] if pp.is_absolute() else [root / raw, d / raw]
+            hit = next((c for c in cands if c.exists()), None)
+            ent["path"] = str(hit or cands[0])
+            if hit:
+                ent["exists"] = True
+                ent["mb"] = round(hit.stat().st_size / 1048576, 1)
+                ent["mtime"] = _mt(hit).isoformat(timespec="seconds")
+            else:
+                ent["exists"] = False
+                flag("red", "DELIVERABLE_MISSING",
+                     f"files.{key} → {ent['path']} 不存在（asset.json {rec['generated'] or '?'} 固化）")
+        rec["files"][key] = ent
+
+    # ── 新鲜度：GLB 比 asset.json 新 = 重导过没重固化（AGENTS 出库路径两坑的机读版）──
+    gen_dt = None
+    if rec["generated"]:
+        try:
+            gen_dt = datetime.fromisoformat(rec["generated"])
+        except ValueError:
+            pass
+    for key in ("blend", "glb"):
+        ent = rec["files"][key]
+        if ent["exists"] and gen_dt:
+            mt = datetime.fromisoformat(ent["mtime"])
+            if mt - gen_dt > timedelta(seconds=120):
+                flag("yellow", "STALE_FREEZE",
+                     f"files.{key} mtime {ent['mtime']} 晚于固化时间 {rec['generated']}："
+                     f"重导过没重固化？重跑 glb_gate + manifest --note")
+    if rec["status"] == "PASS_WITH_LIMITS" and rec["known_limits_n"] == 0:
+        flag("yellow", "LIMITS_WASHED",
+             "PASS_WITH_LIMITS 但 known_limits=[]：疑被 deliver 重跑洗掉（重跑要 --note 带回）")
+
+    # ── 绑定成品版本链（排除 .blend1 备份；标出 asset.json 指向的那个）──
+    ref_stems = {Path(rec["files"][k]["raw"]).stem
+                 for k in ("blend", "glb") if rec["files"][k]["raw"]}
+    rec["versions"] = []
+    bound = d / "绑定成品"
+    if bound.is_dir():
+        stems = {}
+        for p in sorted(bound.iterdir()):
+            if not p.is_file() or p.name.endswith(".blend1"):
+                continue
+            if p.suffix.lower() not in (".blend", ".glb"):
+                continue
+            stems.setdefault(p.stem, set()).add(p.suffix.lower())
+        for stem, exts in stems.items():
+            rec["versions"].append({"name": stem, "stage": _stage_of(stem),
+                                    "exts": sorted(exts), "referenced": stem in ref_stems})
+        rec["versions"].sort(key=lambda v: (v["stage"], _vnum(v["name"]), v["name"]))
+
+    # ── 输入侧：obj 输入 / 外来 glb ──
+    # 不按目录名枚举（命名法还在演进），按「目录里有没有 .obj / .glb」判事实。
+    model_dirs = _has_mesh_dirs(d, ".obj")
+    objs = [p for md in model_dirs for p in md.iterdir()
+            if p.is_file() and p.suffix.lower() == ".obj"]
+    rec["obj_count"] = len(objs)
+    upstream = [p for ud in _has_mesh_dirs(d, ".glb") for p in ud.iterdir()
+                if p.is_file() and p.suffix.lower() == ".glb"]
+    rec["upstream_glb"] = len(upstream)
+    # 空模型目录 = 生成件丢失（原 INPUT_MISSING 的语义，改按「目录名含 模型 且里面空」判）
+    empty_dirs = [p for p in d.iterdir()
+                  if p.is_dir() and not p.name.startswith((".", "_"))
+                  and p.name != "绑定成品" and "模型" in p.name
+                  and not any(p.iterdir())]
+    if empty_dirs and not objs and data is None and not bound.is_dir():
+        flag("red", "INPUT_MISSING",
+             f"{empty_dirs[0].name}/ 为空且无 asset.json、无绑定成品：生成件丢失，找回或重新生成")
+    if data is None and upstream and not bound.is_dir():
+        flag("yellow", "NOT_DELIVERED",
+             f"有外来 GLB（{upstream[0].parent.name}/ 等 {len(upstream)} 个）但无 asset.json：未过闸门")
+
+    rec["has_work"] = (d / ".work").is_dir()
+    rec["views"] = sorted(x.name for x in d.iterdir()
+                          if x.is_dir() and x.name.endswith("三视图"))
+
+    # ── 说明.md 阶段指针 ──
+    rec["pointer"] = rec["pointer_src"] = None
+    sm = d / "说明.md"
+    if sm.exists():
+        try:
+            text = sm.read_text(encoding="utf-8")
+        except Exception:
+            text = ""
+        stage, src = _parse_pointer(text)
+        if stage is None:
+            flag("yellow", "POINTER_MISSING",
+                 "说明.md 无 S0-S6 阶段指针（AGENTS 要求写当前 S 几 + 下一步入口）")
+        else:
+            rec["pointer"], rec["pointer_src"] = stage, src
+    else:
+        flag("yellow", "NO_SHUOMING", "缺 说明.md（目录约定）")
+
+    # ── 证据阶段（asset.json 探针读数 + 版本链，独立于手写指针）──
+    checks = (data or {}).get("checks") or {}
+    ev = set()
+    if checks.get("deform_probe"):
+        ev.add(2)
+    if ((checks.get("anim_probe") or {}).get("frames_sampled") or 0) > 0:
+        ev.add(4)
+    if rig.get("animations"):  # 可能是 int 也可能是动作名列表，只问真值
+        ev.add(4)
+    if (geo.get("images") or 0) > 0:
+        ev.add(5)
+    vstage = max([v["stage"] for v in rec["versions"]] or [0])
+    if vstage:
+        ev.add(vstage)
+    rec["evidence"] = sorted(ev)
+
+    # ── 行动清单（「想重新生成什么」就出自这里）──
+    if data is None:
+        if upstream:
+            rec["actions"].append("外来件未过闸门：S1 起验收（obj_peek / glb_gate）或明确标为素材")
+        elif objs:
+            rec["actions"].append("生成件已入库未绑定：S1 体检 → S2 绑骨（003-PIPELINE §S1/§S2）")
+        elif rec["views"]:
+            if obj_dir.is_dir():  # 目录在但空 → 东西曾经有，现在是丢了
+                rec["actions"].append("输入丢失：找回 obj原始模型 里的生成件，或重走 S0 "
+                                      "（参考图合规 → Tripo 重生成带 UV/贴图的权威源，AGENTS 生成侧入口）")
+            else:
+                rec["actions"].append("S0 待生成：参考图合规 → Tripo 重生成带 UV/贴图的权威源（AGENTS 生成侧入口）")
+    else:
+        if any(rec["files"][k]["exists"] is False for k in ("blend", "glb")):
+            rec["actions"].append("交付成品丢失：找回原文件，或回 S2 重出（deliver --poses + --note）")
+    return rec
+
+
+# ── 文档悬空指针：扫 AGENTS.md / docs/*.md / 说明.md 里的交付路径引用 ──
+# 只认正斜杠 + 固定交付目录名；`~`/`*`/`…`/`..` 范围与通配写法直接不匹配（防误报）。
+# .work / _rigcheck/reports 等瞬态位置故意不在名单里。
+# 解析基准：AGENTS.md 按树根，docs/*.md 里 `../资产/...` 与裸 `绑定成品/...` 按任意资产目录兜底
+# （docs 里的这类引用历来是资产相对路径）。
+# 目录名可带来源后缀（docs/124：`obj原始模型（混元3d-3.0）`），全角括号为该后缀的唯一分隔符。
+# obj/glb/fbx 系的目录名还在演进（原始模型 / 智能拓扑模型 / 高精度模型），故按「前缀+模型」通配。
+_DIR_NAMES = (r"(?:(?:绑定成品|模型输出|生成基础建模)"
+              r"|(?:(?:obj|glb|fbx)[^\s`|/]*?模型|(?:三角面|四边面)原始模型))"
+              r"(?:（[^）]*）)?")
+_XSEG = r"[^\s`|()\[\]【】，。；;、'\"<>~*…×]+"      # 目录段（允许 ../ 前缀）
+_FSEG = r"[^\s`|()/\[\]【】，。；;、'\"<>~*…×/]+"    # 文件名段（不含斜杠）
+_EXTS = r"(?:blend|glb|obj|mtl|md|png|jpg)"
+_RE_REF_ABS = re.compile(rf"({_XSEG}?)/({_DIR_NAMES})/({_FSEG}\.{_EXTS})")
+_RE_REF_REL = re.compile(rf"(?<![\w\\/-])({_DIR_NAMES})/({_FSEG}\.{_EXTS})")
+
+
+def scan_md_pointers(root: Path) -> list:
+    mds = []
+    if (root / "AGENTS.md").exists():
+        mds.append(root / "AGENTS.md")
+    if (root / "docs").is_dir():
+        mds += sorted((root / "docs").glob("*.md"))
+    mds += sorted(root.glob("*/说明.md"))
+    subdirs = [d for d in root.iterdir() if d.is_dir()]
+    out = []
+    for md in mds:
+        try:
+            text = md.read_text(encoding="utf-8")
+        except Exception:
+            continue
+        misses = []
+
+        def classify(dn, fn, bases):
+            """命中任一候选算存在；否则按「有没有任何资产目录含该交付目录」分两类。"""
+            if any((b / dn / fn).exists() for b in bases):
+                return None
+            if any((sd / dn / fn).exists() for sd in subdirs):
+                return None  # docs 里的裸引用历来是资产相对路径，任一资产目录命中即过
+            if any((b / dn).is_dir() for b in bases) \
+                    or any((sd / dn).is_dir() for sd in subdirs):
+                return "file_missing"
+            return "dir_missing"
+
+        for m in _RE_REF_ABS.finditer(text):
+            x, dn, fn = m.group(1), m.group(2), m.group(3)
+            if ".." in fn or ".." in x.replace("../", ""):
+                continue
+            if not (root / x).exists() and not (md.parent / x).exists():
+                kind = "dir_missing"  # 资产目录整个不在，比单文件缺失更该报
+            else:
+                kind = classify(dn, fn, [root / x, md.parent / x])
+            if kind:
+                misses.append({"ref": f"{x}/{dn}/{fn}", "kind": kind})
+        for m in _RE_REF_REL.finditer(text):
+            dn, fn = m.group(1), m.group(2)
+            if ".." in fn:
+                continue
+            kind = classify(dn, fn, [md.parent, root])
+            if kind:
+                misses.append({"ref": f"{dn}/{fn}", "kind": kind})
+        if misses:
+            out.append({"md": md.relative_to(root).as_posix(),
+                        "misses": misses[:12], "n": len(misses)})
+    return out
+
+
+def scan_tree(root: Path) -> dict:
+    root = Path(root).resolve()
+    assets, others = [], []
+    for d in sorted(root.iterdir()):
+        if not d.is_dir() or d.name.startswith(("_", ".")):
+            continue
+        if _is_asset_dir(d):
+            try:
+                assets.append(scan_asset(root, d))
+            except Exception as e:
+                assets.append({"dir": d.name, "flags": [{"level": "yellow",
+                              "code": "SCAN_ERROR", "msg": f"扫描失败: {e!r}"}],
+                              "actions": []})
+        else:
+            others.append(d.name)
+    dangling = scan_md_pointers(root)
+    red = sum(1 for a in assets for f in a["flags"] if f["level"] == "red")
+    yellow = sum(1 for a in assets for f in a["flags"] if f["level"] == "yellow") \
+        + sum(d["n"] for d in dangling)
+    return {"generated": datetime.now().astimezone().isoformat(timespec="seconds"),
+            "root": str(root), "assets": assets, "other_dirs": others,
+            "md_dangling": dangling, "red": red, "yellow": yellow}
+
+
+def render(doc: dict) -> str:
+    L = []
+    p = L.append
+    p(f"全树状态 status（root={doc['root']}）")
+    p("")
+    p(_pad("资产", 30) + _pad("指针", 5) + _pad("证据", 12) + _pad("status", 18)
+      + _pad("交付", 6) + "红/黄")
+    for a in doc["assets"]:
+        ptr = f"S{a['pointer']}" if a.get("pointer") is not None else "—"
+        ev = "·".join(f"S{x}" for x in a.get("evidence") or []) or "—"
+        st = a.get("status") or "—"
+        fexp = a.get("files") or {}
+        if not any((fexp.get(k) or {}).get("raw") for k in ("blend", "glb")):
+            deliv = "—"
+        elif any(fexp[k]["exists"] is False for k in ("blend", "glb")):
+            deliv = "缺"
+        else:
+            deliv = "在"
+        nr = sum(1 for f in a["flags"] if f["level"] == "red")
+        ny = sum(1 for f in a["flags"] if f["level"] == "yellow")
+        p(_pad(a["dir"], 30) + _pad(ptr, 5) + _pad(ev, 12) + _pad(st, 18)
+          + _pad(deliv, 6) + f"{nr}/{ny}")
+    if doc["other_dirs"]:
+        p("\n非资产目录: " + "  ".join(doc["other_dirs"]))
+
+    acts = [(a["dir"], t) for a in doc["assets"] for t in a["actions"]]
+    ddirs = [(dd["md"], m["ref"]) for dd in doc["md_dangling"]
+             for m in dd["misses"] if m["kind"] == "dir_missing"]
+    if acts or ddirs:
+        p("\n== 要动手的资产（可能需要重新生成）==")
+        for d_, t in acts:
+            p(f"  · {d_}: {t}")
+        for md, ref in ddirs[:6]:
+            p(f"  · 文档悬空引用: {ref}（{md}）→ 核对是否已迁移/删除")
+
+    reds = [(a["dir"], f) for a in doc["assets"] for f in a["flags"] if f["level"] == "red"]
+    yels = [(a["dir"], f) for a in doc["assets"] for f in a["flags"] if f["level"] == "yellow"]
+    if reds:
+        p("\n== 红（阻塞口径，退出码 1）==")
+        for d_, f in reds:
+            p(f"  [RED] {d_} {f['code']}: {f['msg']}")
+    if yels:
+        p("\n== 黄（记录/指针可疑）==")
+        for d_, f in yels[:20]:
+            p(f"  [黄] {d_} {f['code']}: {f['msg']}")
+        if len(yels) > 20:
+            p(f"  … 还有 {len(yels) - 20} 条（status.json 看全量）")
+    if doc["md_dangling"]:
+        p("\n== 文档悬空指针 ==")
+        for dd in doc["md_dangling"]:
+            for m in dd["misses"]:
+                tag = "目录不存在" if m["kind"] == "dir_missing" else "文件不存在"
+                p(f"  {dd['md']}: {m['ref']}（{tag}）")
+
+    p("\n== 资产明细 ==")
+    for a in doc["assets"]:
+        head = f"{a['status']} @ {a['generated'][:16].replace('T', ' ')}" \
+            if a.get("generated") else "无 asset.json"
+        p(f"\n  == {a['dir']} ==  {head}")
+        chain = " → ".join(
+            v["name"] + (f"(S{v['stage']})" if v["stage"] else "")
+            + ("←指针" if v["referenced"] else "")
+            for v in a.get("versions") or [])
+        if chain:
+            p(f"    版本链: {chain}")
+        ev = "·".join(f"S{x}" for x in a.get("evidence") or [])
+        nums = f"tri {a['tri']:,} / joints {a['joints']} / morph {a.get('morph')}" \
+            if a.get("tri") else "tri/joints —（无 asset.json）"
+        p(f"    证据: {ev or '—'} | {nums}")
+        if a.get("pointer") is not None:
+            ptr = f"说明.md→S{a['pointer']}（{a['pointer_src']}）"
+        elif any(f["code"] == "NO_SHUOMING" for f in a.get("flags") or []):
+            ptr = "缺 说明.md"
+        else:
+            ptr = "说明.md 无阶段指针"
+        extra = f" + 外来glb×{a['upstream_glb']}" if a.get("upstream_glb") else ""
+        p(f"    指针: {ptr} | obj×{a.get('obj_count', '?')}{extra}"
+          f" | .work {'有' if a.get('has_work') else '无'}")
+        for f in a["flags"]:
+            p(f"    [{'红' if f['level'] == 'red' else '黄'}] {f['code']}: {f['msg']}")
+        for t in a["actions"]:
+            p(f"    → 行动: {t}")
+    p("\n已交付（PASS*）资产的下一步 = S6 终产物：等定调再动手（docs/002 §十）；"
+      "预算分档看 run.py budget。")
+    return "\n".join(L)
+
+
+if __name__ == "__main__":
+    rt = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
+    _doc = scan_tree(rt)
+    print(render(_doc))
+    print(f"\nred={_doc['red']} yellow={_doc['yellow']}（独立调试模式，不写 json）")
+    raise SystemExit(1 if _doc["red"] else 0)

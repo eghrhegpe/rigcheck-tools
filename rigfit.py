@@ -1,0 +1,170 @@
+"""rigfit.py — 绑前适配度预检：这份网格进 S2（绑定）前会撞哪堵墙
+
+    python _rigcheck\\run.py rigfit x.obj [--bones 150]
+    python _rigcheck\\run.py rigfit x.glb [--tier pc]
+
+为什么单写一个：AGENTS 说「绑不动先查规格，别先查权重」，可这套规格散在四处——
+面数预算在 budget（只吃 asset.json）、焊接三数在 obj_peek、结构/权重判定在 glb_gate、
+UV 路线判据在 602/603。生成件进门时四样都得看，没人拦着你漏看。
+本命令合成一次预检：逐项 过/注意：/超 + 判定 + 动作清单，判据全部来自已实测的墙
+（002 预算档位 / 400·600 焊接 / 601 heat 全零 / 耀星「有权重禁焊」）。只预检，不修。
+"""
+import os
+
+
+def _fmt_ratio(r: float) -> str:
+    return f"{r:,.0f}"
+
+
+def fit_obj(path: str, bones: int | None = None):
+    """OBJ：纯 Python（复用 obj_peek 的解析与焊接模拟）。返回 (rows, verdict)。"""
+    from obj_peek import peek
+    from run import BUDGET_TIERS, _ratio_band
+
+    p = peek(path)
+    tri = p["tri_equiv"]
+    rows, worst = [], "OK"
+
+    def row(level, title, detail, action=""):
+        nonlocal worst
+        rows.append((level, title, detail, action))
+        worst = {"OK": worst, "WARN": "BLOCKED" if worst == "BLOCKED" else "WARN",
+                 "BLOCKED": "BLOCKED"}[level]
+
+    # ① 面数预算（生成件目标一般是 pc；mobile 顺带报）
+    marks = []
+    for tier in ("pc", "mobile"):
+        lim = BUDGET_TIERS[tier]["tri"]
+        marks.append(f"{tier} {lim:,} {'过' if tri <= lim else '超'}")
+    row("BLOCKED" if tri > BUDGET_TIERS["pc"]["tri"] else "OK",
+        "面数", f"三角≈{tri:,}（面 {p['faces']:,} = 三角 {p['arity'].get('3', 0):,} + 四边 {p['arity'].get('4', 0):,}）｜"
+                + " / ".join(marks),
+        "超标先减面/分件再谈绑定（002）" if tri > BUDGET_TIERS["pc"]["tri"] else "")
+
+    # ② 面骨比预测（骨数还不存在，按目标骨架估；@150=pc 档、@60=最小可用）
+    bl = (bones,) if bones else (150, 60)
+    est = "｜".join(f"@{b}骨={_fmt_ratio(tri / b)}（{_ratio_band(tri / b)}）" for b in bl)
+    r60 = tri / (bones or 60)
+    row("BLOCKED" if r60 > 10000 else ("WARN" if r60 > 2000 else "OK"),
+        "面骨比", f"预测 {est}",
+        "" if r60 <= 2000 else (">10,000 绑不动这块面——先减面" if r60 > 10000
+                                else ">2,000 硬分段必现——预算二级骨链或接受 known_limits"))
+
+    # ③ 焊接（连通块 / 重合顶点；焊接模拟已内建在 peek 里）
+    if p["components"] > 100:
+        wc, wb = p["weld_components"], p["weld_boundary_edges"]
+        cut = 100 * (1 - wb / p["boundary_edges"]) if p["boundary_edges"] else 0
+        if wc <= 100:
+            row("BLOCKED", "焊接",
+                f"未焊：连通块 {p['components']:,}（<100 点碎块 {p['comp_lt_100']} 个）、"
+                f"重合顶点 {p['dup_verts']:,}、边界边 {p['boundary_edges']:,}",
+                f"先焊：模拟 0.1mm 合并后 {wc} 块、边界边 -{cut:.0f}% → 焊有效；焊完重跑本命令再谈绑骨")
+        else:
+            row("BLOCKED", "焊接",
+                f"未焊且焊不动：连通块 {p['components']:,}，模拟 0.1mm 合并后仍 {wc:,} 块",
+                "焊救不了（缝是拓扑不是输出端）——回生成端降件数/重出")
+    else:
+        row("OK", "焊接", f"连通块 {p['components']}（最大块 {p['largest_comp_pct']}%）、"
+                          f"边界边 {p['boundary_edges']:,}、非流形边 {p['nonmanifold_edges']}")
+
+    # ④ UV（决定 S5 走哪条路；岛数闸门的判据在 602/106）
+    if p["uv"] == 0:
+        row("WARN", "UV", "0 条 vt（零 UV 生成件）",
+            "S5 走底色烘焙（104）/分区纯色路线；反投受岛数闸门（>200 岛不做，602/106）")
+    else:
+        row("OK", "UV", f"{p['uv']:,} 条 vt" + ("；mtllib 引用了贴图" if p["mtllib"] else ""))
+
+    # ⑤ 翻面 / 薄片（400/600 的体检项，绑骨摆动时会暴露）
+    if p["flip_edges"] or p["sheet_comps"] or p["neg_vol_comps"]:
+        row("WARN", "翻面/薄片",
+            f"绕向冲突边 {p['flip_edges']}、负体积块 {p['neg_vol_comps']}、零体积薄片块 {p['sheet_comps']}"
+            + ("（裙片/发片：单面无厚度，摆动露背面）" if p["sheet_comps"] else ""),
+            "焊后仍非流形/翻面的话用 mesh_render --weld 目检")
+
+    # ⑥ 材质外挂
+    if p["mtllib"] and not os.path.exists(os.path.join(os.path.dirname(os.path.abspath(path)), p["mtllib"])):
+        row("WARN", "材质", f"mtllib 引用的 {p['mtllib']} 不存在",
+            "零材质件喂贴图工具没着落（芳乃 400 实测）；重导出时把 MTL+PNG 一起带")
+
+    size = p["size_m"]
+    return rows, worst, f"{os.path.basename(path)}（{p['mb']} MB）尺寸 span={size}m"
+
+
+def fit_glb(path: str, tier: str = "pc"):
+    """GLB：复用 glb_gate 的解析与结构判定（纯 Python，不开 Blender）。"""
+    import glb_gate
+    from run import BUDGET_TIERS, _ratio_band
+
+    g = glb_gate.gate(path)
+    tri, joints = g.get("triangles", 0), g.get("joints", 0)
+    rows, worst = [], "OK"
+
+    def row(level, title, detail, action=""):
+        nonlocal worst
+        rows.append((level, title, detail, action))
+        worst = {"OK": worst, "WARN": "BLOCKED" if worst == "BLOCKED" else "WARN",
+                 "BLOCKED": "BLOCKED"}[level]
+
+    # ① glb_gate 的结构/权重判定直接搬（FAIL→BLOCKED，WARN→WARN）
+    for f in g.get("findings", []):
+        if f["level"] == "INFO":
+            continue
+        row("BLOCKED" if f["level"] == "FAIL" else "WARN", f["code"], f["msg"])
+
+    # ② 面骨比（已绑件是实测值，不是预测）
+    if joints:
+        r = tri / joints
+        row("BLOCKED" if r > 10000 else ("WARN" if r > 2000 else "OK"),
+            "面骨比", f"实测 {tri:,}/{joints} = {_fmt_ratio(r)}（{_ratio_band(r)}）",
+            "" if r <= 2000 else "硬分段/绑不动——known_limits 或回生成端减面")
+
+    # ③ 预算档位
+    lim = BUDGET_TIERS[tier]["tri"]
+    blim = BUDGET_TIERS[tier]["bones"]
+    over = []
+    if tri > lim:
+        over.append(f"三角 {tri:,} > {lim:,}")
+    if blim and joints and joints < blim:
+        over.append(f"骨 {joints} < {blim}")
+    row("WARN" if over else "OK", f"预算 tier={tier}",
+        "；".join(over) if over else f"三角 {tri:,}/{lim:,} 过，骨 {joints}/{blim or '—'} 过"
+        + (f"，表情 {g.get('morph_targets', 0)}" if g.get("morph_targets") else ""))
+
+    # ④ 有权重 → 拓扑冻结（AGENTS 耀星教训，绑前/贴图前都该被提醒）
+    if g.get("has_WEIGHTS_0") or g.get("skins"):
+        row("OK", "拓扑冻结",
+            f"已绑（skin {g.get('skins', 0)} 组 / joints {joints}"
+            f" / 权重和异常行 {g.get('weight_sum_bad_rows', 0)}）",
+            "注意： 有权重禁止焊/改拓扑（跨壳共位点焊了=撕，耀星实测）；要动拓扑先重刷权重+重测")
+
+    h = g.get("height")
+    head = f"{os.path.basename(path)}（{g.get('bytes', 0) / 1048576:.1f} MB）"
+    if h:
+        head += f"高度≈{h}m｜动画 {len(g.get('animations', []))} 条"
+    return rows, worst, head
+
+
+def fit(path: str, bones: int | None = None, tier: str = "pc"):
+    ext = os.path.splitext(path)[1].lower()
+    if ext == ".obj":
+        return fit_obj(path, bones)
+    if ext == ".glb":
+        return fit_glb(path, tier)
+    if ext == ".blend":
+        raise SystemExit("blend 走 run.py audit（错绑/硬分段）+ budget（asset.json），rigfit 不开 Blender 读 blend")
+    raise SystemExit(f"不认识的类型 {ext}：rigfit 吃 .obj / .glb")
+
+
+def render(rows, verdict, header):
+    lines = [f"== rigfit {header} =="]
+    mark = {"OK": "√", "WARN": "!", "BLOCKED": "×"}   # GBK 控制台没有 过注意：，用这几个
+    for lv, title, detail, action in rows:
+        lines.append(f" {mark[lv]} {title:8s} {detail}")
+        if action:
+            lines.append(f"     -> {action}")
+    n_bad = sum(1 for lv, *_ in rows if lv == "BLOCKED")
+    n_warn = sum(1 for lv, *_ in rows if lv == "WARN")
+    tail = "可以进绑定" if verdict == "OK" else (
+        f"{n_bad} 项必修 / {n_warn} 项提醒——先做 -> 动作再往下走")
+    lines.append(f"判定 {verdict}（{tail}）")
+    return "\n".join(lines)
