@@ -1,3 +1,4 @@
+# AI生成
 """glb_uv_peek.py — GLB 侧 UV/贴图检查（uv_peek 的 GLB 分身, 2026-11-29）.
 
 用法: python _rigcheck/glb_uv_peek.py x.glb
@@ -11,24 +12,16 @@
 """
 import sys, os, json, struct, math
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import glbchunk  # noqa: E402  （容器解析唯一实现，R9-F5）
+
 
 def load_glb(path):
-    with open(path, "rb") as f:
-        data = f.read()
-    magic, ver, length = struct.unpack_from("<III", data, 0)
-    if magic != 0x46546C67:
-        raise SystemExit("不是 GLB: " + path)
-    clen, ctype = struct.unpack_from("<II", data, 12)
-    js = json.loads(data[20:20 + clen])
-    off = 20 + clen
-    binb = b""
-    while off < len(data):
-        l, t = struct.unpack_from("<II", data, off)
-        off += 8
-        if t == 0x004E4942:  # BIN
-            binb = data[off:off + l]
-        off += l
-    return js, binb
+    """容器解析已收敛到 glbchunk（R9-F5）。保持原来的 SystemExit 失败语义。"""
+    try:
+        return glbchunk.load(path)
+    except (OSError, ValueError) as e:
+        raise SystemExit(f"不是 GLB: {path}（{e}）")
 
 
 _COMP = {5120: "b", 5121: "B", 5123: "H", 5125: "I", 5126: "f"}
@@ -50,7 +43,7 @@ def array_type(ct):
     return array.array(_COMP[ct])
 
 
-def main(path):
+def main(path, json_out=None):
     js, binb = load_glb(path)
     imgs = []
     for im in js.get("images", []):
@@ -293,17 +286,52 @@ def main(path):
     print(f"  材质数分档: {mat_note}")
 
     if n_vt == 0:
-        print("  判读: 零 UV → 禁止进贴图阶段 (uv_peek 同口径)")
+        verdict = "零 UV → 禁止进贴图阶段 (uv_peek 同口径)"
     elif islands > 200:
-        print("  判读: 岛数超标 → 只可结构型平涂, 禁采样型取色 (602 实测)")
+        verdict = "岛数超标 → 只可结构型平涂, 禁采样型取色 (602 实测)"
     elif dens and pct(0.9) / max(pct(0.1), 1) > 3:
-        print("  判读: PASS 但 texel 密度离散大 → 局部会糊/过密, 交付可, 反投不可")
+        verdict = "PASS 但 texel 密度离散大 → 局部会糊/过密, 交付可, 反投不可"
     else:
-        print("  判读: PASS")
+        verdict = "PASS"
+    print(f"  判读: {verdict}")
+
+    # 142/E1c：--json 落盘（字段名=本脚本变量名，viewer F6 贴图UV页只读此 JSON 不现算）。
+    # stdout 输出与判读口径一字不动，JSON 是同一批数的镜像。
+    if json_out:
+        def _p(p):
+            return round(pct(p), 1) if dens else None
+        rep = {
+            "file": os.path.basename(path),
+            "vt": n_vt, "uv_tri": n_tri, "uv_islands": islands,
+            "texel_density_px_per_m": {"median": _p(0.5), "p10": _p(0.1), "p90": _p(0.9),
+                                       "spread_x": round(pct(0.9) / max(pct(0.1), 1), 1) if dens else None},
+            "island_density": ({"n": len(isl_dens), "worst": round(isl_dens[0], 1) if isl_dens else None,
+                                "blurred_lt500": sum(1 for d_ in isl_dens if d_ < 500)}
+                               if isl_dens else None),
+            "worst_islands_world": [{"px_per_m": round(d_, 1),
+                                     "center_xyz_m": [round(c, 3) for c in ctr]}
+                                    for d_, ctr in sorted(isl_rows)[:5]],
+            "uv_area_sum": round(uv_area_sum, 4), "degenerate_tri": degenerate,
+            "materials": len(used_mats), "textures": len(tex_sizes),
+            "tex_desc": tex_desc, "total_texels": total_texels, "images": len(imgs),
+            "mat_note": mat_note, "verdict": verdict,
+        }
+        os.makedirs(os.path.dirname(os.path.abspath(json_out)), exist_ok=True)
+        with open(json_out, "w", encoding="utf-8") as f:
+            json.dump(rep, f, ensure_ascii=False, indent=1)
+        print(f"json → {json_out}")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
+    args = [a for a in sys.argv[1:]]
+    jout = None
+    if "--json" in args:
+        j = args.index("--json")
+        if j + 1 >= len(args):
+            print("--json 需要输出路径"); sys.exit(2)
+        jout = args[j + 1]
+        args = args[:j] + args[j + 2:]
+    if not args:
         print(__doc__)
         sys.exit(1)
-    main(sys.argv[1])
+    main(args[0], json_out=jout)

@@ -53,7 +53,12 @@ def analyze_zip(p):
         pass  # 解包目录留档, 供后续人工/深检引用
 
 def risk_lines(text):
-    flags = []
+    """返回 (flags, neutral)。142/E1f：零 UV 从 ⚠ 挪到 neutral——
+    按 602/119 白模无 UV 是**正常形态**（贴图等生成端），不是风险；
+    旧版与红灯同形，把新资产流程卡死在进门第一步（141 P2）。
+    注意：uv_peek/glb_uv_peek 自身的「禁止进贴图阶段」措辞不改——那是 S5 闸门语义；
+    本函数是 S0/S1 进门语义，消费方（viewer /api/intake）以本分类为准。"""
+    flags, neutral = [], []
     for ln in text.splitlines():
         low = ln.lower()
         if "uv_islands=" in low:
@@ -61,10 +66,10 @@ def risk_lines(text):
             except Exception: continue
             if n > 200: flags.append(f"⚠ 岛数 {n} > 200: 禁采样型取色/反投 (AGENTS 岛数闸门)")
         if "无 uv" in low or "vt=0" in low or "uv" in low and "零" in low:
-            flags.append("⚠ 无 UV: 白模定位, 贴图等生成端 (602)")
+            neutral.append("· 零 UV：白模形态正常（贴图等生成端 602/119）；进 S5 才要求 UV")
         if "no-weights" in low or "no skin" in low: flags.append("⚠ 绑定异常")
         if "fail" in low and "0" not in ln: flags.append("⚠ gate 有 FAIL 项")
-    return flags
+    return flags, neutral
 
 def process(path):
     os.makedirs(REPORTS, exist_ok=True)
@@ -78,7 +83,7 @@ def process(path):
                 "  blender -b --factory-startup --python-expr \"import bpy;bpy.ops.import_scene.fbx(filepath=r'%s')\"" % path,
                 "  教训121: zip/FBX 里可能藏着 mesh+UV+贴图+动作, 先开一眼再定性"]
     else: return None
-    flags = risk_lines("\n".join(body))
+    flags, neutral = risk_lines("\n".join(body))
     ts = time.strftime("%Y%m%d_%H%M%S")
     rp = os.path.join(REPORTS, f"{ts}_{name}.txt")
     with open(rp, "w", encoding="utf-8") as fh:
@@ -86,11 +91,14 @@ def process(path):
         fh.write("\n".join(body) + "\n")
         if flags:
             fh.write("\n风险点:\n" + "\n".join(sorted(set(flags))) + "\n")
+        if neutral:
+            fh.write("\n说明(非风险):\n" + "\n".join(sorted(set(neutral))) + "\n")
         fh.write("\n深检命令(需要时):\n")
         fh.write(f"  python _rigcheck/run.py shots --glb {path}\n")
         fh.write(f"  python _rigcheck/run.py rigfit {path}\n")
     print(f"[intake] {name}: {len(flags)} 风险 → {rp}")
     for f in sorted(set(flags)): print("   ", f)
+    for n in sorted(set(neutral)): print("   ", n)
     return rp
 
 def scan(watch, state_p):

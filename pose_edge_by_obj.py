@@ -15,21 +15,9 @@ import numpy as np
 from mathutils import Euler, Matrix
 
 
-def opts():
-    a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    kv = {}
-    i = 0
-    while i < len(a):
-        if a[i].startswith("--"):
-            if i + 1 < len(a) and not a[i + 1].startswith("--"):
-                kv[a[i].lstrip("-")] = a[i + 1]
-                i += 2
-            else:
-                kv[a[i].lstrip("-")] = "1"
-                i += 1
-        else:
-            i += 1
-    return kv
+import os as _rcu_os, sys as _rcu_sys
+_rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
+from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 
 
 def eval_edges(objs):

@@ -1,3 +1,4 @@
+# AI生成
 """glb_anim_peek.py — 不打开 Blender，直接读 GLB 里的动画通道
 
     python glb_anim_peek.py file.glb [--node upper_arm.R]
@@ -11,28 +12,21 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import struct
+import sys
 from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from glbchunk import load as _load_glb  # noqa: E402  （容器解析唯一实现，R9-F5）
 
 COMP = {5120: ("b", 1), 5121: ("B", 1), 5122: ("h", 2), 5123: ("H", 2), 5125: ("I", 4), 5126: ("f", 4)}
 NCOMP = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
 
 
 def load(path):
-    raw = Path(path).read_bytes()
-    off = 12
-    js = None
-    bin_ = b""
-    while off < len(raw):
-        clen, ctype = struct.unpack_from("<II", raw, off)
-        off += 8
-        chunk = raw[off:off + clen]
-        off += clen
-        if ctype == 0x4E4F534A:
-            js = json.loads(chunk)
-        elif ctype == 0x004E4942:
-            bin_ = chunk
-    return js, bin_
+    """容器解析已收敛到 glbchunk（R9-F5）。保留函数名：本文件其余调用点不动。"""
+    return _load_glb(path)
 
 
 def read_accessor(js, bin_, idx):

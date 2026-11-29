@@ -1,3 +1,4 @@
+# AI生成
 """ref_overlay.py — 设定图(立绘)正视图 叠 模型正视图：轮廓对照 + 辅助读数
 
     python _rigcheck/ref_overlay.py --glb x.glb --ref 立绘.png --out out.png [--json out.json]
@@ -31,7 +32,6 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BLENDER_HINT = r"C:\Program Files\Blender Foundation\Blender *\blender.exe"
 FILL = (255, 0, 255)
 DBG = bool(os.environ.get("REF_OVERLAY_DEBUG"))
 
@@ -39,10 +39,9 @@ DBG = bool(os.environ.get("REF_OVERLAY_DEBUG"))
 # ---------------------------------------------------------------- 工具
 
 def find_blender():
-    import glob
-    pat = os.environ.get("RIGCHECK_BLENDER", "") or BLENDER_HINT
-    hits = sorted(glob.glob(pat)) if pat else []
-    return hits[-1] if hits else None
+    """Blender 发现已收敛到 blender_path（R9-F4）。保留本函数名与 None 语义。"""
+    from blender_path import try_find
+    return try_find()
 
 
 def _largest_component_bbox(mask, max_w=200):

@@ -53,7 +53,9 @@ def _norm(p):
     norm = os.path.normcase(os.path.abspath(p))
     try:
         if norm == _REPO_ROOT or norm.startswith(_REPO_ROOT + os.sep):
-            return os.path.relpath(norm, _REPO_ROOT)
+            # 正斜杠：Windows 上 os.path.relpath 会给反斜杠，asset.json 跨平台（Linux 渲染机/
+            # 网页 viewer）解不开——与 backup_manifest.sha256 / status.json 的正斜杠口径统一（R10-F4）。
+            return os.path.relpath(norm, _REPO_ROOT).replace(os.sep, "/")
     except ValueError:
         # 跨盘符等无法求相对路径的情形，保留原样
         pass
@@ -145,6 +147,14 @@ def main():
                          "校服-三视图/立绘姿势/朝武芳乃-原始立绘.png；"
                          "写进 asset.json 的 refs.character_art，"
                          "run.py overlay / --all 就靠它自动取基准")
+    ap.add_argument("--ref-view", action="append", default=[],
+                    metavar="OUTFIT.KEY=REL",
+                    help="服装视角登记（存储 v2 权威层），可重复。OUTFIT=服装名（如 常服），"
+                         "KEY=character_art/front/left/right/back/tpose/figma/lineart；"
+                         "REL=资产目录相对路径（指向任意现有位置，不搬文件）。"
+                         "KEY=character_art 写 refs.outfits.<服装>.character_art，"
+                         "其余写 refs.outfits.<服装>.views.<KEY>。"
+                         "单服装资产可不建 outfits，用 --ref-art 一条即够。")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
@@ -182,6 +192,22 @@ def main():
     refs = old_doc.get("refs") or {}
     if args.ref_art:
         refs["character_art"] = args.ref_art
+    # --ref-view：外科手术式写 refs.outfits（与 refs 保全策略同源：读旧 doc 合并，重跑不洗）。
+    # 格式 OUTFIT.KEY=REL，KEY=character_art 进 outfits.<服装>.character_art，
+    # 其余进 outfits.<服装>.views.<KEY>；路径指向任意现有位置（双轨），不搬文件。
+    _VIEW_KEYS = {"front", "left", "right", "back", "tpose", "figma", "lineart"}
+    for item in args.ref_view:
+        eq = item.find("=")
+        if eq <= 1 or eq + 1 >= len(item) or "." not in item[:eq]:
+            raise SystemExit(f"--ref-view 格式应为 OUTFIT.KEY=REL：{item!r}")
+        head, rel = item[:eq], item[eq + 1:]
+        outfit, key = head.rsplit(".", 1)
+        if key == "character_art":
+            refs.setdefault("outfits", {}).setdefault(outfit, {})["character_art"] = rel
+        elif key in _VIEW_KEYS:
+            refs.setdefault("outfits", {}).setdefault(outfit, {}).setdefault("views", {})[key] = rel
+        else:
+            raise SystemExit(f"--ref-view 未知 KEY={key!r}（可用：character_art / {'/'.join(sorted(_VIEW_KEYS))}）")
     limits = merge_limits(old_doc.get("known_limits"), args.note, args.reset_limits)
 
     doc = {

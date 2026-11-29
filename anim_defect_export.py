@@ -1,3 +1,4 @@
+# AI生成
 """anim_defect_export.py — 把**动作**的逐帧超线边导出成 defect_viewer 能直接渲的 JSON。
 
     blender -b --python _rigcheck/anim_defect_export.py -- --glb x.glb --out animdefect_x.json
@@ -35,6 +36,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from probe_deform import edge_lengths, evaluate_positions, mesh_children  # noqa: E402
 from riglib import bind_action, clear_pose, neutralize_double_deform  # noqa: E402
+from rigcheck_util import components, gate_mm  # noqa: E402  （R9-F3/F6：连通块与闸门口径唯一实现）
 import seam_slip as SS  # noqa: E402
 
 
@@ -56,30 +58,6 @@ def fetch_tris(meshes, dg):
             out[ob.name] = t.reshape(-1, 3)
         eo.to_mesh_clear()
     return out
-
-
-def components(nv, edges):
-    """顶点连通块 id（并查集），与 defect_export 同口径。"""
-    parent = list(range(nv))
-
-    def find(x):
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-
-    for e0, e1 in edges:
-        ra, rb = find(int(e0)), find(int(e1))
-        if ra != rb:
-            parent[ra] = rb
-    ids = {}
-    out = np.empty(nv, dtype=np.int32)
-    for i in range(nv):
-        r = find(i)
-        if r not in ids:
-            ids[r] = len(ids)
-        out[i] = ids[r]
-    return out, len(ids)
 
 
 def main():
@@ -142,7 +120,7 @@ def main():
         lo = np.minimum(lo, w.min(axis=0))
         hi = np.maximum(hi, w.max(axis=0))
     height = float(hi[2] - lo[2])
-    gate = max(1.0, height * 1000 * 0.009)
+    gate = gate_mm(height)
     print(f"HEIGHT {height:.4f}m GATE {gate:.2f}mm verts={nv} edges={ne}")
 
     tris = fetch_tris(meshes, dg)

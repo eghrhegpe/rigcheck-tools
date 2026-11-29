@@ -1,3 +1,4 @@
+# AI生成
 """defect_export.py — 把探针读数变成「哪里有问题」：最坏姿态重跑 → 超线边/接缝点坐标导出
 
     # 形变模式（GLB 交付件，超线边 + 接缝 + 顶点热力）
@@ -35,6 +36,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from probe_deform import clear_pose, edge_lengths, evaluate_positions, mesh_children  # noqa: E402
 from riglib import neutralize_double_deform  # noqa: E402
+from rigcheck_util import components, gate_mm  # noqa: E402  （R9-F3/F6：连通块与闸门口径唯一实现）
 import seam_slip as SS  # noqa: E402
 
 
@@ -56,30 +58,6 @@ def fetch_tris(meshes, dg):
             out[ob.name] = t.reshape(-1, 3)
         eo.to_mesh_clear()
     return out
-
-
-def components(nv, edges):
-    """顶点连通块 id（并查集）。碎块诊断：生成 OBJ 未焊时这个数就是 obj_peek 的连通块数。"""
-    parent = list(range(nv))
-
-    def find(x):
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-
-    for e0, e1 in edges:
-        ra, rb = find(int(e0)), find(int(e1))
-        if ra != rb:
-            parent[ra] = rb
-    ids = {}
-    out = np.empty(nv, dtype=np.int32)
-    for i in range(nv):
-        r = find(i)
-        if r not in ids:
-            ids[r] = len(ids)
-        out[i] = ids[r]
-    return out, len(ids)
 
 
 def main():
@@ -144,7 +122,7 @@ def main():
         lo = np.minimum(lo, w.min(axis=0))
         hi = np.maximum(hi, w.max(axis=0))
     height = float(hi[2] - lo[2])
-    gate = max(1.0, height * 1000 * 0.9 / 100)
+    gate = gate_mm(height)
     print(f"ASSET {arm.name if arm else '(structure)'} height={height:.3f}m gate={gate:.2f}mm meshes={len(meshes)}")
 
     # —— 全局顶点/边索引空间（按网格顺序拼接，与 seam_slip 的全局序同构）——

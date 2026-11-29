@@ -1,3 +1,4 @@
+# AI生成
 """e1_gate.py — E1 闸门聚合：跑完生成端一条命令出全部判据（docs/603 E1 执行卡）
 
     python _rigcheck\\e1_gate.py <产物.obj或.glb> [--tag vN] [--outdir reports/e1]
@@ -17,7 +18,8 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BLENDER = os.environ.get("RIGCHECK_BLENDER") or r"C:\Program Files\Blender Foundation\Blender 5.2\blender.exe"
+from blender_path import try_find as _try_find_blender  # noqa: E402  （R9-F4：Blender 发现唯一实现）
+BLENDER = _try_find_blender() or ""   # 空串时下面的 os.path.exists 走「跳过 part_color」分支
 
 
 def run(cmd, **kw):

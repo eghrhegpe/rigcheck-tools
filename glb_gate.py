@@ -1,3 +1,4 @@
+# AI生成
 #!/usr/bin/env python
 """glb_gate.py — glTF 出库闸门（P0）
 
@@ -25,10 +26,7 @@ from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rig_families import verdict as anatomy_verdict  # noqa: E402  （同目录口径模块，无第三方依赖）
-
-MAGIC = 0x46546C67
-CHUNK_JSON = 0x4E4F534A
-CHUNK_BIN = 0x004E4942
+from glbchunk import parse_strict as _parse_strict  # noqa: E402  （容器解析唯一实现，R9-F5）
 
 COMP = {5120: ("b", 1), 5121: ("B", 1), 5122: ("h", 2),
         5123: ("H", 2), 5125: ("I", 4), 5126: ("f", 4)}
@@ -40,32 +38,12 @@ TRIS_WARN = 300_000
 
 
 def parse_glb(path):
-    with open(path, "rb") as f:
-        data = f.read()
-    if len(data) < 12:
-        raise ValueError("file too small")
-    magic, ver, length = struct.unpack_from("<III", data, 0)
-    if magic != MAGIC:
-        raise ValueError("not a GLB (bad magic)")
-    if ver != 2:
-        raise ValueError(f"glTF version {ver}, expected 2")
-    if length != len(data):
-        # 尾部多余/截断都能说明导出被中断
-        raise ValueError(f"declared length {length} != actual {len(data)}")
-    off, js, binc = 12, None, None
-    while off < length:
-        clen, ctype = struct.unpack_from("<II", data, off)
-        chunk = data[off + 8: off + 8 + clen]
-        if ctype == CHUNK_JSON:
-            js = json.loads(chunk.decode("utf-8"))
-        elif ctype == CHUNK_BIN:
-            binc = chunk
-        off += 8 + clen
-        if off % 4:
-            off += 4 - off % 4
-    if js is None:
-        raise ValueError("no JSON chunk")
-    return js, binc, len(data)
+    """容器解析已收敛到 glbchunk（R9-F5）。保留函数名：本文件其余调用点不动。
+
+    严格语义（version / declared length 校验）由 glbchunk.parse_strict 保证，
+    判据（accessor / 闸门级）仍留在本文件。
+    """
+    return _parse_strict(path)
 
 
 def accessor_rows(g, binc, idx):

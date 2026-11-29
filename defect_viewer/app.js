@@ -32,12 +32,116 @@ const _metasP = fetch('/api/datasources').then(r => r.ok ? r.json() : null).catc
 
 /* ---------- 编排（A+B 融合：rail 切换 + topbar 徽章/选择器 + 抽屉 + 底栏） ---------- */
 let curAsset = null, curNext = '';
-const PANESET = ['assets', 'intake', 'defect', 'src', 'help'];
+const PANESET = ['assets', 'intake', 'defect', 'src', 'refimg', 'help'];
 function showPane(k) {
   document.querySelectorAll('#rail button').forEach(x => x.classList.toggle('active', x.dataset.tab === k));
   for (const p of PANESET) $('pane-' + p).style.display = (p === k) ? '' : 'none';
 }
-document.querySelectorAll('#rail button').forEach(b => b.onclick = () => showPane(b.dataset.tab));
+document.querySelectorAll('#rail button').forEach(b => b.onclick = () => {
+  showPane(b.dataset.tab);
+  if (b.dataset.tab === 'refimg') renderRefImg();
+});
+
+/* ---------- 参考图页：一个角色的全套输入图，按 Tripo 四框语义归位 ---------- */
+const ROLE_LABEL = {
+  art: ['原始立绘', '设定基准图。refs.character_art 指向它；overlay 轮廓对照也用它当底'],
+  figma: ['手办图', '贴图投影喂图：去描边、部件单色、无杂阴影（教程 405 炼图）'],
+  lineart: ['生成线稿', '喂 Tripo 生成网格：clean lineart + flat colors + 浅灰底（教程 107）'],
+  front: ['正面', 'Tripo 输入框「前」'],
+  left: ['左侧', 'Tripo 输入框「左」（含「侧面」名）'],
+  right: ['右侧', 'Tripo 输入框「右」'],
+  back: ['背面', 'Tripo 输入框「后」（含「后视图」名）'],
+  tpose: ['T 姿', 'T-pose 参考（生成端摆位用，不进四框）'],
+};
+const REF_ORDER = ['art', 'front', 'left', 'right', 'back', 'figma', 'lineart', 'tpose'];
+const _riCache = {};    // {dir: refimgs} 同页刷新时复用，避免每次切资产重扫盘
+let _riOutfit = null;   // 当前选中服装 tab（切资产时复位）
+let _riLastDir = null;  // 记录 _riOutfit 所属资产：同资产点 tab 不复位，换资产才回主服装
+async function renderRefImg() {
+  const dir = curAsset?.dir || $('gasset').value;
+  $('refimgAsset').textContent = dir && !dir.startsWith('—') ? dir : '未选资产（顶栏选一个）';
+  const grid = $('refimgGrid');
+  if (!dir || dir.startsWith('—')) { grid.innerHTML = '<div class="irep">先在顶栏选择资产。</div>'; return; }
+  let g = _riCache[dir];
+  if (!g) {
+    g = await fetch('/api/refimgs?dir=' + encodeURIComponent(dir)).then(r => r.json()).catch(() => null);
+    if (g) _riCache[dir] = g;
+  }
+  if (!g) { grid.innerHTML = '<div class="irep">⚠ 参考图接口不可达。</div>'; return; }
+  if (_riLastDir !== dir) { _riOutfit = null; _riLastDir = dir; }   // 切资产时复位；点 tab（同资产）不复位
+  const outfits = Object.keys(g.auth || {});
+  // 主服装 = 有原始立绘的那套；单服装存量归「默认」
+  const primary = g.primary || outfits[0];
+  const active = _riOutfit || primary || outfits[0];
+  const a = active ? (g.auth[active] || {}) : {};
+  const item = (it, role, promote, outfitTag) =>
+    `<figure style="margin:0; min-width:150px">
+      <img src="${it.url}" style="width:100%; height:150px; object-fit:contain; background:#0b0d10; border-radius:4px"
+        onerror="this.style.borderColor='#e5484d'">
+      <figcaption style="font-size:10px; color:var(--dim); margin-top:2px; display:flex; justify-content:space-between; gap:4px">
+        <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap" title="${it.rel}">${it.name}</span>
+        ${promote ? `<button onclick="window.promoteRef('${dir}','${role}','${it.rel.replace(/'/g,"\\'")}',this,'${(outfitTag||'').replace(/'/g,"\\'")}')"
+          style="font-size:10px; padding:0 4px; background:#2b3948; color:#9fc0e8; border:1px solid #3a4656; border-radius:3px; cursor:pointer"
+          title="晋升为权威登记（写 asset.json ${outfitTag ? 'refs.outfits' : 'refs'}${g.has_asset_json ? '' : '，该资产暂无 asset.json 只拷图'}）">⇡</button>` : ''}
+      </figcaption></figure>`;
+  const slot = (role) => {
+    const [label, hint] = ROLE_LABEL[role];
+    const aArr = a[role] || [], gu = g.guess ? (g.guess[role] || []) : [];
+    const aHtml = aArr.map(it => item(it, role, false)).join('');
+    const gHtml = gu.map(it => item(it, role, true, active)).join('');
+    const missing = !aArr.length && !gu.length;
+    return `<div style="flex:1; min-width:170px">
+      <div style="font-size:12px; color:${aArr.length ? '#7bd88f' : gu.length ? '#9fc0e8' : 'var(--dim)'}; margin-bottom:4px">
+        ${label}${missing ? '（缺）' : ''}${aArr.length ? ` · 权威 ${aArr.length}` : ''}${gu.length ? ` · 推测 ${gu.length}` : ''}</div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap">
+        ${aHtml}${gHtml}
+        ${missing ? `<div style="color:#5a4a2a; font-size:11px; padding:8px; border:1px dashed #3a3320; border-radius:4px; width:100%">${hint}</div>` : ''}
+      </div></div>`;
+  };
+  const tabs = outfits.length > 1 ?
+    `<div style="display:flex; gap:6px; margin-bottom:8px; flex-wrap:wrap">
+      ${outfits.map(o => {
+        const hasArt = ((g.auth[o]||{}).art||[]).length > 0;
+        const on = o === active;
+        return `<button onclick="_riPickOutfit('${o}')"
+          style="font-size:11px; padding:2px 10px; cursor:pointer; border-radius:10px;
+                 background:${on?'#2b3948':'#1a2029'}; color:${on?'#9fc0e8':'var(--dim)'};
+                 border:1px solid ${on?'#3a4656':'#262d38'}">
+          ${o}${hasArt?' ·主':''}</button>`;
+      }).join('')}
+      <span style="color:var(--dim); font-size:10px; align-self:center">服装层（refs.outfits，docs/138）</span></div>` : '';
+  // 顶层 refs：多服装资产单列一行（overlay 主指针）；单服装存量已折进「默认」权威层。
+  // 被权威槽位完全覆盖时整块隐藏——否则同一张图在权威层与顶块各显一遍
+  // （丛雨多服装、单服装存量，两侧实测都冗余）。
+  const covered = new Set();
+  const covOutfits = (g.has_outfits ? g.auth : ((g.auth['默认']||{}) ? g.auth : {}));
+  for (const o of Object.keys(covOutfits)) for (const r of REF_ORDER)
+    for (const it of (covOutfits[o][r]||[])) covered.add(it.rel);
+  const topList = {};
+  if (g.top) for (const r of Object.keys(g.top)) topList[r] = (g.top[r]||[]).filter(it => !covered.has(it.rel));
+  const top = Object.values(topList).some(v => v && v.length) ?
+    `<div style="margin-bottom:10px; padding:8px; background:#12161c; border:1px solid #232a35; border-radius:6px">
+       <div style="font-size:11px; color:#7bd88f; margin-bottom:6px">主服装指针（顶层 refs${g.has_outfits ? '，overlay 用它做轮廓对照底' : ''}）</div>
+       <div style="display:flex; gap:8px; flex-wrap:wrap">${REF_ORDER.map(r => (topList[r]||[]).map(it => item(it, r, false)).join('')).join('')}</div>
+     </div>` : '';
+  grid.innerHTML =
+    `${tabs}${top}` +
+    `<div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:6px">${REF_ORDER.map(slot).join('')}</div>` +
+    `<div style="color:var(--dim); font-size:11px; margin-top:8px">
+      权威 = <b style="color:#7bd88f">asset.json.refs${g.has_outfits ? '.outfits.&lt;服装&gt;' : ''}</b>（绿）· 推测 = <b style="color:#9fc0e8">文件名启发式</b>（蓝，点 ⇡ 晋升登记）·
+      ${g.has_asset_json ? '该资产已有 asset.json' : '<span class="warn">该资产无 asset.json（推测图晋升只拷图，需先绑定出库建 asset.json 再落 refs）</span>'}</div>`;
+}
+window._riPickOutfit = (o) => { _riOutfit = o; _riLastDir = curAsset?.dir || $('gasset').value; renderRefImg(); };
+window.promoteRef = async (dir, role, rel, btn, outfit) => {
+  // 推测图晋升：outfit 有 → 拷入 <outfit>/参考图/<固定槽位>/ 写 refs.outfits（docs/138）；无 → 顶层 refs 存量行为
+  const out = $('anaout');
+  if (out) { out.style.display = 'block'; out.textContent = '登记中：' + rel + (outfit ? ' → ' + dir + '/' + outfit + '/参考图/' : ' → ' + dir + '/参考图/'); }
+  const r = await fetch('/api/ref-art', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ dir, role, rel, outfit: outfit || '' }) }).then(x => x.json()).catch(e => ({ error: String(e) }));
+  if (out) out.textContent = (r.ok ? '✓ ' : '⚠ ') + (r.note || r.error || r.rel);
+  delete _riCache[dir];
+  renderRefImg();
+};
 
 const metas = await _metasP;
 const apiOK = metas !== null;
@@ -129,6 +233,21 @@ if (apiOK) {
     } finally { $('btnAnimDefect').disabled = false; $('btnAnimDefect').textContent = '出动作 defect 数据（逐帧超线边）'; out.classList.remove('busy'); }
   };
 
+  $('btnRefArt').onclick = async () => {
+    const p = $('refartpath').value.trim();
+    if (!p) return show('⚠ 先粘贴基准立绘绝对路径（.png/.jpg）');
+    const dir = curAsset?.dir || $('gasset').value;
+    if (!dir || dir.startsWith('—')) return show('⚠ 先在顶栏选择资产（立绘会拷入该资产目录）');
+    show(`登记中：${p} → ${dir}/基准立绘/`);
+    try {
+      const r = await (await fetch('/api/ref-art', { method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dir, path: p }) })).json();
+      show(r.error ? '⚠ ' + r.error : `✓ ${r.rel}\n${r.note}`);
+      if (r.ok) { $('refartpath').value = ''; const f = await fetch('/api/status?force=1'); await f.json(); }
+    } catch (e) { show('⚠ 请求失败：' + e); }
+  };
+
   async function loadIntake() {
     const items = await (await fetch('/api/intake')).json();
     $('intakeGrid').innerHTML = items.map(m => {
@@ -167,11 +286,12 @@ if (apiOK) {
       const glb = a.files?.glb?.exists ? `GLB ${a.files.glb.mb}MB` : 'GLB 缺';
       const meta = `${a.tri ? a.tri.toLocaleString()+' tri' : ''}${a.joints ? ' · '+a.joints+' joints' : ''}\n${glb}${a.known_limits_n ? ' · known_limits ' + a.known_limits_n : ''}`;
       const acts = (a.actions || []).join('\n');
-      const match = metas.find(m => {
+      // 「缺陷定位」按钮只指向 defect 类数据（overlay/体检读数不是渲染对象）
+      const match = metas.find(m => (m.kind || 'defect') === 'defect' && (() => {
         const nm = m.name.replace('defect_', '').replace('.json', '');
         return nm.includes(a.asset_id) || a.asset_id.includes(nm) ||
                nm.includes(a.asset_id.split('_')[0]);
-      });
+      })());
       const tok = a.asset_id.split('_')[0];      // congyu_tripo → congyu
       const shot = (stat.shots_dirs || []).find(s => s.includes(tok) || s.includes(a.dir.split('-').pop()));
       // 富化块: deform 摘要行 + anim sparkline + known_limits/reasons/版本链折叠
@@ -200,8 +320,15 @@ if (apiOK) {
         <div class="abtns">
           ${match ? `<button data-d="${match.file}" data-dir="${a.dir}" onclick="window.gotoDefect(this.dataset.d,this.dataset.dir)">缺陷定位</button>` : ''}
           ${a.files?.glb?.exists ? `<button data-p="${a.files.glb.path}" onclick="postPath(this)">进门分析</button>` : ''}
+          <button onclick="window.openRefImg('${a.dir.replace(/'/g,"\\'")}')">▣ 参考图页</button>
         </div>
-        ${shot ? `<img src="/_rigcheck/reports/${shot}/${shot.replace(/^shots_/, '')}_grid.png" onerror="this.style.display='none'" onload="this.style.display='block'">` : ''}
+        ${a.art
+          ? `<img class="art" src="${a.art}" style="display:block; object-fit:contain; height:120px; background:#0b0d10; cursor:pointer"
+               title="${a.art_reg ? '基准立绘（已登记 refs.character_art）' : '三视图目录启发式找到的立绘（未登记，可在「进门分析」登记）'} · 点开参考图页"
+               onclick="window.openRefImg('${a.dir.replace(/'/g,"\\'")}')"
+               onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph',textContent:'立绘文件丢失'}))">`
+          : shot ? `<img src="/_rigcheck/reports/${shot}/${shot.replace(/^shots_/, '')}_grid.png" title="模型三视图渲图（该资产未登记基准立绘）" onerror="this.style.display='none'" onload="this.style.display='block'">`
+          : '<div class="ph">无立绘</div>'}
       </div>`;
     };
     ag.innerHTML = stat.assets.map(cardOf).join('');
@@ -231,14 +358,18 @@ if (apiOK) {
       $('gasset').value = dir;
       document.querySelectorAll('.ditem').forEach(d => d.classList.toggle('sel', d.dataset.dir === dir));
       document.querySelectorAll('.acard').forEach(c => c.classList.toggle('sel', c.dataset.dir === dir));
-      // 精确匹配优先，首段前缀只作回退（防同前缀跨资产串味）
+      // 精确匹配优先，首段前缀只作回退（防同前缀跨资产串味）；只在 defect 类里找——
+      // overlay/animdefect/体检读数不是渲染对象，混进来就是「下拉与 3D 打架」
       const nm = curAsset.asset_id;
-      const exact = metas.find(m => m.name.replace('defect_', '').replace('.json', '') === nm);
-      const match = exact || metas.find(m => {
+      const defectMetas = metas.filter(m => (m.kind || 'defect') === 'defect');
+      const exact = defectMetas.find(m => m.name.replace('defect_', '').replace('.json', '') === nm);
+      const match = exact || defectMetas.find(m => {
         const k = m.name.replace('defect_', '').replace('.json', '');
         return k.includes(nm) || nm.includes(k) || k.includes(nm.split('_')[0]);
       });
-      if (match) $('srcsel').value = match.file;          // srcsel 始终跟随当前资产
+      // srcsel 如实反映当前加载的 DATA，永不偷换——资产匹配只在 jump='defect' 时导航
+      const curMeta = metas.find(m => m.file === DATA);
+      if (curMeta) $('srcsel').value = curMeta.file;
       if (jump === 'defect') {
         if (match && match.file !== DATA)
           location.search = '?data=' + match.file + '&asset=' + encodeURIComponent(dir);
@@ -247,7 +378,8 @@ if (apiOK) {
           if (!match) $('bbNext').dataset.noDefect =
             $('stats').textContent = `当前资产无 defect 数据；3D 显示的是 ${DATA.split('/').pop()}`;
         }
-      } else if (jump === 'reload') location.search =
+      } else if ($('pane-refimg') && $('pane-refimg').style.display !== 'none') renderRefImg();
+      if (jump === 'reload') location.search =
         '?data=' + DATA + '&asset=' + encodeURIComponent(dir);
     };
     $('drawerGrid').querySelectorAll('.ditem').forEach(d =>
@@ -258,6 +390,12 @@ if (apiOK) {
     if (preDir && findAsset(preDir)) window.setAsset(preDir, null);
     window.gotoDefect = (f, dir) => location.search =
       '?data=' + f + (dir ? '&asset=' + encodeURIComponent(dir) : '');
+    // 立绘缩略图点击 → 进该角色的参考图页（设计意图整页视图），不换 3D 数据
+    window.openRefImg = (dir) => {
+      if (findAsset(dir)) window.setAsset(dir, null);
+      showPane('refimg');
+      renderRefImg();
+    };
     $('btnDrawer').onclick = () => {
       const d = $('drawer'); d.classList.toggle('closed');
       $('btnDrawer').textContent = d.classList.contains('closed') ? '资产库 ◂' : '收起 ▸';

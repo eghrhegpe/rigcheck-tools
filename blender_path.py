@@ -1,16 +1,15 @@
 """blender_path.py — Blender 可执行文件的**唯一**发现逻辑。
 
-之前有两条互不相认的路径：
+R9-F4 之前曾有两条互不相认的路径（下列是历史，不是现状）：
   run.py / facing / ref_overlay / viewer_serve 用 `RIGCHECK_BLENDER` + glob 版本目录；
   flowcheck.py 用 `BLENDER_EXE` + 硬编码 `Blender 5.2`。
 换 Blender 版本时 flowcheck 会静默找不到（uv_island_count 返回 None → 该行判过）。
 
 这里统一：`RIGCHECK_BLENDER` → 兼容旧 `BLENDER_EXE` → glob 版本目录取最新。
 
-迁移状态（2026-11-29）：
-  已接入 run.py / flowcheck.py；
-  facing.py / ref_overlay.py / e1_gate.py / viewer_serve.py 仍是各自实现，
-  改这四处之前先读它们对 `BLENDER_HINT` 的提示文案差异，别顺手替换掉用户可读的报错。
+迁移状态（2026-11-29，R9-F4 收尾）：
+  run.py / flowcheck.py / facing.py / ref_overlay.py / e1_gate.py / viewer_serve.py
+  已全部改调 try_find()，旁路 0（toollint 规则 2 已上机器闸，出现 Blender 安装路径即红）。
 """
 from __future__ import annotations
 

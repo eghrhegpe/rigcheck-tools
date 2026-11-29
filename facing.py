@@ -1,3 +1,4 @@
+# AI生成
 """facing.py — 判定角色的「正面轴」（面朝哪边）与 rig 约定是否 canonical
 
 为什么存在（2026-11-29 实锤）：
@@ -30,7 +31,6 @@ import sys
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BLENDER_HINT = r"C:\Program Files\Blender Foundation\Blender *\blender.exe"
 
 # 骨名前缀：Rigify 生成的是 DEF-*，也有 ARP 的 ORG-*/ctrl 命名
 TOE_PATS = ("def-toe", "toe.l", "toe.r", "ball.l", "ball.r")
@@ -123,10 +123,9 @@ def _in_blender():
 
 
 def _find_blender():
-    import glob
-    pat = os.environ.get("RIGCHECK_BLENDER", "") or BLENDER_HINT
-    hits = sorted(glob.glob(pat)) if pat else []
-    return hits[-1] if hits else None
+    """Blender 发现已收敛到 blender_path（R9-F4）。保留本函数名与 None 语义。"""
+    from blender_path import try_find
+    return try_find()
 
 
 def main(argv):

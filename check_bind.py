@@ -1,14 +1,31 @@
 """check_bind.py — 检查 .blend 里 mesh 与 armature 的真实绑定关系
 
-    blender -b asset.blend --python check_bind.py
+    blender -b asset.blend --python check_bind.py [-- --out bind.json]
 
 只回答问题：这个网格到底会不会跟着骨架动？
 权重存在 ≠ 绑定成立。缺 Armature 修改器 / 修改器指向别的骨架 / 顶点组名对不上骨名，
 都会导出成 skins:0 的 GLB（引擎里就是静态模型）。
+
+R8-F2：`--out` 给出一份机器可读报告（{"records": [...]}），供 run.py 直接读，
+不再让 parse_bind 用正则反解 stdout（打印格式一改就静默失配）。人读文本照旧打印。
 """
+import json
 import sys
 
 import bpy
+
+
+def parse_argv(argv):
+    """只认 --out PATH。"""
+    out = None
+    i = 0
+    while i < len(argv):
+        if argv[i] == "--out" and i + 1 < len(argv):
+            out = argv[i + 1]
+            i += 2
+        else:
+            i += 1
+    return out
 
 
 def mod_label(m):
@@ -16,10 +33,15 @@ def mod_label(m):
     return f"{m.type}→{tgt.name}" if tgt is not None else m.type
 
 
-def main():
+def main(argv=None):
+    if argv is None:
+        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    out_path = parse_argv(argv)
+
     arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
     print(f"ARMATURES {len(arms)}: " + ", ".join(a.name for a in arms))
     bad = 0
+    recs = []
     for ob in [o for o in bpy.data.objects if o.type == "MESH"]:
         arm_mods = [m for m in ob.modifiers if m.type == "ARMATURE"]
         vg = [g.name for g in ob.vertex_groups]
@@ -66,7 +88,26 @@ def main():
         print(f"  {ob.name:<24} verts={len(ob.data.vertices):>7} vgroups={len(vg):>3} "
               f"weighted={deform:>7} wsum={wsum:>10.1f} mods={mods}  {status}"
               + (f"  +extra:{'/'.join(extra)}" if extra else ""))
+        recs.append({
+            "mesh": ob.name,
+            "verts": len(ob.data.vertices),
+            "vgroups": len(vg),
+            "weighted": deform,
+            "wsum": round(wsum, 3),
+            "mods": mods,
+            "status": status,
+            "extra": extra,
+        })
     print(f"UNBOUND_MESHES {bad}")
+    if out_path:
+        try:
+            with open(out_path, "w", encoding="utf-8") as f:
+                json.dump({"records": recs, "unbound": bad}, f, ensure_ascii=False, indent=1)
+                f.write("\n")
+            print(f"BIND_JSON → {out_path}")
+        except OSError as e:
+            print(f"BIND_JSON_FAILED {e}")
+            return 1
     return 0
 
 

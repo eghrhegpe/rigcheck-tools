@@ -40,8 +40,11 @@
   #srcsel { flex:1; background:#232b35; color:var(--tx); border:1px solid var(--line); border-radius:4px;
     padding:3px 5px; font-size:12px; }
   #anabar { padding:6px 12px; border-bottom:1px solid var(--line); }
-  #anapath { width:100%; box-sizing:border-box; background:#232b35; color:var(--tx);
+  #anapath, #refartpath { width:100%; box-sizing:border-box; background:#232b35; color:var(--tx);
     border:1px solid var(--line); border-radius:4px; padding:3px 6px; font-size:12px; }
+  #btnRefArt { background:#2b3948; color:var(--tx); border:1px solid #3a4656; border-radius:4px;
+    cursor:pointer; white-space:nowrap; font-size:12px; padding:3px 8px; }
+  #btnRefArt:hover { background:#35455a; }
   #anabtns { display:flex; gap:6px; margin-top:5px; }
   #anabtns button { flex:1; background:#2b3948; color:var(--tx); border:1px solid #3a4656;
     border-radius:4px; padding:4px 0; cursor:pointer; font-size:12px; }
@@ -179,6 +182,7 @@
   <button data-tab="assets" data-tip="资产总览（run.py status）">▦</button>
   <button data-tab="intake" data-tip="进门分析（风险报告）">▧</button>
   <button data-tab="defect" data-tip="缺陷定位（3D 叠加）" class="active">◇</button>
+  <button data-tab="refimg" data-tip="参考图（立绘/四视图 = Tripo 输入）">▣</button>
   <button data-tab="src" data-tip="数据源（defect 清单）">◔</button>
   <button data-tab="help" data-tip="口径速查">⚙</button>
 </div>
@@ -190,6 +194,13 @@
 <div id="drawer">
   <h4>资产库 <span id="drawerToggle" style="float:right; cursor:pointer;">▸ 收起</span></h4>
   <div id="drawerGrid"></div>
+</div>
+<div id="pane-refimg" class="pane" style="display:none; padding:14px; overflow-y:auto;">
+  <h2 style="margin:0 0 4px; font-size:15px; color:#fff;">参考图 <span style="color:var(--dim);font-size:11px;" id="refimgAsset">未选资产</span></h2>
+  <div style="color:var(--dim); font-size:11px; margin-bottom:10px;">
+    生成网格输入 = <b style="color:#9fc0e8">clean lineart + flat colors + 浅灰底</b>（四视图对应 Tripo 的 前/左/右/后 框）；
+    贴图投影输入 = 手办图（去描边、部件单色，<code>405</code>）。原图命名带「原始立绘/正面/左侧/右侧/背面」会被自动归类。</div>
+  <div id="refimgGrid"></div>
 </div>
 <div id="pane-src" class="pane" style="display:none; padding:14px; overflow-y:auto;">
   <div id="srcGrid" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:10px;"></div>
@@ -226,6 +237,10 @@
         <button id="btnQuick">进门分析（快速层）</button>
         <button id="btnDefect">出 defect 数据（blender 深检）</button>
         <button id="btnAnimDefect">出动作 defect 数据（逐帧超线边）</button>
+      </div>
+      <div id="refartRow" style="display:flex; gap:6px; margin-top:6px;">
+        <input id="refartpath" placeholder="粘贴基准立绘绝对路径（.png/.jpg）→ 拷入所选资产 基准立绘/ 并登记" style="flex:1">
+        <button id="btnRefArt">登记基准立绘</button>
       </div>
       <div id="anaout"></div>
       <div id="intakeGrid"></div>

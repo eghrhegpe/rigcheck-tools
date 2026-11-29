@@ -1,3 +1,4 @@
+# AI生成
 """viewer_serve.py — defect_viewer 正式启动器（2026-11-29, docs/105）
 
 替代裸 `python -m http.server`。一条命令拉起: 静态服务(仓库根) + 数据源列表 +
@@ -24,9 +25,9 @@ API（前端/均可直接 fetch）:
 安全: 只服务本机回环; 静态路径锁在仓库根内; analyze/defect 只收本机存在的文件路径
      （本机单用户威胁模型, 不再收紧路径白名单——绑定回环即边界）。
 """
-import argparse, glob, json, os, subprocess, sys, re, time, threading
+import argparse, glob, json, os, subprocess, sys, re, time, threading, shutil
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
-from urllib.parse import urlparse
+from urllib.parse import urlparse, quote, unquote, parse_qs
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)                       # 仓库根
@@ -34,12 +35,9 @@ REPORTS = os.path.join(HERE, "reports")
 PY = sys.executable
 
 def find_blender():
-    for pat in [os.environ.get("RIGCHECK_BLENDER", ""),
-                r"C:\Program Files\Blender Foundation\Blender *\blender.exe"]:
-        hits = sorted(glob.glob(pat)) if pat else []
-        if hits:
-            return hits[-1]
-    return None
+    """Blender 发现已收敛到 blender_path（R9-F4）。保留本函数名与 None 语义。"""
+    from blender_path import try_find
+    return try_find()
 
 BLENDER = find_blender()
 
@@ -119,6 +117,143 @@ def defect_meta(fp):
     _META_CACHE[fp] = (mt, meta)
     return meta
 
+IMG_EXT = (".png", ".jpg", ".jpeg", ".webp")
+
+def _art_for(asset_dir, aj):
+    """基准立绘解析（设计意图优先于产出——用户权威口径：卡片该显示原始立绘/喂 Tripo 的三视图）：
+    refs.outfits.<主服装>.character_art（v2）→ 顶层 refs.character_art（存量）→ *三视图* 目录启发式 → None
+    返回 (url 或 None, 是否已登记)。主服装 = 有 character_art 的第一套 outfits；无 outfits 则顶层即主服装。"""
+    refs = (aj.get("refs") or {}) if isinstance(aj, dict) else {}
+    rel = None
+    outfits = refs.get("outfits") or {}
+    if outfits:
+        rel = next(( (od or {}).get("character_art") for od in outfits.values() if (od or {}).get("character_art") ), None)
+    if not rel:
+        rel = refs.get("character_art")
+    if rel:
+        if os.path.isfile(os.path.join(ROOT, asset_dir, rel)):
+            return "/" + quote(asset_dir + "/" + rel.replace("\\", "/")), True
+    cands = []
+    for sub in glob.glob(os.path.join(ROOT, asset_dir, "*三视图*")):
+        for f in glob.glob(os.path.join(sub, "**", "*.*"), recursive=True):
+            if f.lower().endswith(IMG_EXT):
+                cands.append(f)
+    def _score(f):
+        n = os.path.basename(f)
+        if "原始立绘" in n: return 0
+        if "原图" in os.path.basename(os.path.dirname(f)): return 1
+        if "原图" in n: return 2
+        return 5
+    cands.sort(key=_score)
+    if cands:
+        rel = os.path.relpath(cands[0], os.path.join(ROOT, asset_dir)).replace("\\", "/")
+        return "/" + quote(asset_dir + "/" + rel), False
+    return None, False
+
+SLOT_ROLES = ("art", "front", "left", "right", "back", "figma", "lineart", "tpose")
+_OUTFIT_VIEW_KEYS = ("front", "left", "right", "back", "tpose", "figma", "lineart")
+
+
+def _refimgs(adir):
+    """一个角色的全套参考图，存储 v2 三层权威度（docs/138，取代 Charakuru 的存放职责）：
+    权威 = asset.json.refs（outfits.<服装>.{character_art,views}，旧顶层 refs 折进「默认」服装）；
+    推测 = 目录扫描+文件名关键词（只扫旧 *-三视图/ 形状，新 参考图/ 槽位目录按路径不猜名）；
+    缺槽 = Tripo 四框（前/左/右/后）与立绘/手办图槽位未填。权威/推测/缺槽页面必须显式分层，禁止混称。
+    多服装资产按服装出 tab；单服装（顶层 refs）归入「默认」服装。"""
+    base = os.path.join(ROOT, adir)
+    if not adir or not os.path.isdir(base):
+        return None
+    aj = {}
+    try:
+        aj = _load_json_checked(os.path.join(base, "asset.json"))
+    except Exception:
+        pass
+    refs = aj.get("refs") or {}
+
+    def _to_root(rel):
+        return f"{adir}/{rel}".replace("\\", "/")
+
+    def _entry(rel):
+        return {"rel": rel, "url": "/" + quote(rel), "name": rel.split("/")[-1]}
+
+    # ── 权威层：按服装分槽。refs.outfits.<服装>（v2）→ 每套服装一张槽位图；
+    #    旧顶层 refs.character_art / refs.views（无 outfits 的存量）→ 折进「默认」服装。
+    outfits = {}
+    def _blank_outfit():
+        return {r: [] for r in SLOT_ROLES}
+    out_doc = refs.get("outfits") or {}
+    for name, od in out_doc.items():
+        slot = _blank_outfit()
+        od = od or {}
+        if od.get("character_art"):
+            slot["art"].append(_entry(_to_root(od["character_art"])))
+        for role, rel in (od.get("views") or {}).items():
+            if role in _OUTFIT_VIEW_KEYS and rel:
+                slot[role].append(_entry(_to_root(rel)))
+        outfits[str(name)] = slot
+    # 顶层 refs（单服装存量，或 overlay 主指针）：有 outfits 时单列「主服装」取用，无则归「默认」
+    top = _blank_outfit()
+    if refs.get("character_art"):
+        top["art"].append(_entry(_to_root(refs["character_art"])))
+    for role, rel in (refs.get("views") or {}).items():
+        if role in _OUTFIT_VIEW_KEYS and rel:
+            top[role].append(_entry(_to_root(rel)))
+    has_top = any(top[r] for r in SLOT_ROLES)
+    if out_doc:
+        # 多服装：auth=各服装；顶层 refs 单列在 top，供资产卡「主服装」取用。
+        # 主服装 = 有原始立绘（character_art）的第一套——注意 out_doc 是 asset.json 原始结构
+        # （键是 character_art/views），不是归一化槽位（键是 art），别拿两套键名互查。
+        primary = next((str(n) for n, s in out_doc.items() if (s or {}).get("character_art")), None)
+    else:
+        # 单服装（存量）：顶层 refs 折进「默认」服装
+        if has_top:
+            outfits = {"默认": top}
+        primary = "默认" if has_top else None
+
+    # ── 推测层：扫旧目录形状（*-三视图 / *立绘* / 参考图），按文件名关键词归槽。
+    #    已在权威层（各服装 + 顶层）出现的 rel 去重，不再猜。
+    guess = _blank_outfit()
+    auth_pool = dict(outfits)
+    if has_top:
+        auth_pool["_top"] = top
+    seen = set(e["rel"] for o in auth_pool.values() for r in SLOT_ROLES for e in o[r])
+
+    def add(fp, role_hint=None):
+        n = os.path.basename(fp)
+        nlo = n.lower()
+        rel = os.path.relpath(fp, ROOT).replace("\\", "/")
+        if rel in seen:
+            return
+        if role_hint:
+            role = role_hint
+        elif "手办图" in n or "figma" in nlo: role = "figma"
+        elif "lineart" in nlo or "线稿" in n: role = "lineart"
+        elif "原始立绘" in n or "原立绘" in n or "立绘原图" in n or "原图" == os.path.splitext(n)[0]: role = "art"
+        elif "t姿" in nlo or "t-pose" in nlo or "tpose" in nlo: role = "tpose"
+        elif "正面" in nlo or "正视图" in nlo or "front" in nlo: role = "front"
+        elif "左侧" in nlo or "左视图" in nlo or "侧" in nlo or "side" in nlo: role = "left"
+        elif "右侧" in nlo or "右视图" in nlo or "right" in nlo: role = "right"
+        elif "背面" in nlo or "后视图" in nlo or "back" in nlo: role = "back"
+        else: role = "other"
+        if role not in guess:
+            return
+        seen.add(rel)
+        guess[role].append({"rel": rel, "url": "/" + quote(rel), "name": n})
+
+    for root_d, dirs, files in os.walk(base):
+        dirs[:] = [x for x in dirs if not x.startswith(".") and x not in ("绑定成品", "参考AI建模")]
+        if not any("三视图" in x or "立绘" in x or "参考图" in x for x in dirs) \
+           and not any(k in os.path.basename(root_d) for k in ("三视图", "立绘", "参考图")):
+            continue
+        for f in files:
+            if f.lower().endswith(IMG_EXT):
+                add(os.path.join(root_d, f))
+
+    return {"auth": outfits, "guess": guess, "slots": SLOT_ROLES,
+            "primary": primary, "top": top if has_top else {},
+            "has_asset_json": bool(aj), "has_outfits": bool(out_doc)}
+
+
 def _load_json_checked(fp):
     """读 json；坏文件（半截输出）抛异常"""
     with open(fp, encoding="utf-8") as f:
@@ -136,6 +271,14 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception:
                 pass
 
+    def end_headers(self):
+        # 开发页禁缓存（ESM 模块缓存是 105b 反复踩的坑：改了 app.js 老 tab 不生效）。
+        # 大图/模型走 /api 与 reports 静态件，不在此列——只 no-store 代码与页面。
+        path = getattr(self, "last_path", "")
+        if path.endswith((".js", ".html", ".css")):
+            self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+
     def _json(self, obj, code=200):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
@@ -145,6 +288,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        self.last_path = urlparse(self.path).path
         p = urlparse(self.path).path
         if p == "/":
             self.send_response(302)
@@ -189,10 +333,15 @@ class Handler(SimpleHTTPRequestHandler):
             # 资产卡富化：读各资产 asset.json（known_limits 全文/reasons/版本链/体检摘要/anim 摘要）
             for a in d.get("assets", []):
                 ap = os.path.join(ROOT, a.get("dir", ""), "asset.json")
+                # 立绘解析不依赖 asset.json——未入库资产（无 asset.json）也能从三视图目录启发式出图
+                a["art"], a["art_reg"] = _art_for(a.get("dir", ""), {})
                 try:
                     aj = _load_json_checked(ap)
                 except Exception:
                     continue
+                _r, _reg = _art_for(a["dir"], aj)    # 有 asset.json 时登记路径优先
+                if _r:
+                    a["art"], a["art_reg"] = _r, _reg
                 a["known_limits"] = aj.get("known_limits") or []
                 ck = aj.get("checks") or {}
                 dp = ck.get("deform_probe") or {}
@@ -215,6 +364,9 @@ class Handler(SimpleHTTPRequestHandler):
                                       "referenced": v.get("referenced")}
                                      for v in (aj.get("versions") or [])][:8]
             return self._json(d)
+        if p == "/api/refimgs":
+            qs = parse_qs(urlparse(self.path).query)
+            return self._json(_refimgs(qs.get("dir", [""])[0]) or {})
         if p == "/api/intake":
             out = []
             d = os.path.join(REPORTS, "intake")
@@ -234,6 +386,84 @@ class Handler(SimpleHTTPRequestHandler):
         except Exception:
             return self._json({"error": "bad json"}, 400)
         p = urlparse(self.path).path
+
+        if p == "/api/ref-art":      # 登记参考图（存储 v2）：outfit 空=顶层 refs（存量行为），
+            #                       outfit 有=服装层槽位（<outfit>/参考图/…，写 refs.outfits.<outfit>）
+            adir, path = req.get("dir", ""), req.get("path", "")
+            rel_in = req.get("rel", "")     # 仓库内相对路径（推测图晋升），优先于外部 path
+            role = req.get("role", "art")
+            outfit = (req.get("outfit") or "").strip()
+            if not os.path.isdir(os.path.join(ROOT, adir)) or adir.startswith(("_", "docs", "reports")):
+                return self._json({"error": f"资产目录不存在: {adir}"}, 400)
+            # 源文件：外部绝对 path 优先；否则仓库内 rel（晋升推测图，已在资产目录里）
+            src = path
+            if not src and rel_in:
+                cand = os.path.join(ROOT, rel_in)
+                src = cand if os.path.isfile(cand) else ""
+            if not src or not os.path.isfile(src) or not src.lower().endswith(IMG_EXT):
+                return self._json({"error": f"源图片不存在: {src or rel_in or '(未给)'}"}, 400)
+            _FIXED_VIEW = {"front", "left", "right", "back", "tpose", "lineart"}
+            if outfit:
+                # 服装层（docs/138）：固定槽位名——同一服装同一槽位=更新固定名，不新增文件
+                if role == "art":
+                    sub, bname = f"{outfit}/参考图/原始立绘", os.path.basename(src)
+                elif role in _FIXED_VIEW:
+                    sub, bname = f"{outfit}/参考图/views", f"{role}.png"     # 固定槽位名
+                elif role == "figma":
+                    sub, bname = f"{outfit}/参考图/手办图", os.path.basename(src)
+                else:
+                    return self._json({"error": f"未知 role: {role}"}, 400)
+                slot_key = role if role in _FIXED_VIEW else ("figma" if role == "figma" else "character_art")
+            else:
+                if role == "art":
+                    sub, key = "基准立绘", "character_art"
+                    bname = os.path.basename(src)
+                else:
+                    if role not in ("front", "left", "right", "back", "figma", "lineart", "tpose"):
+                        return self._json({"error": f"未知 role: {role}"}, 400)
+                    sub, key = "参考图", "views"
+                    bname = os.path.basename(src)
+            dest_dir = os.path.join(ROOT, adir, sub)
+            os.makedirs(dest_dir, exist_ok=True)
+            dest = os.path.join(dest_dir, bname)
+            if os.path.abspath(src) != os.path.abspath(dest):
+                shutil.copy(src, dest)
+            rel = f"{sub}/{bname}"
+            ap = os.path.join(ROOT, adir, "asset.json")
+            if os.path.isfile(ap):
+                try:
+                    aj = _load_json_checked(ap)
+                    refs = aj.setdefault("refs", {})
+                    if outfit:
+                        node = refs.setdefault("outfits", {}).setdefault(outfit, {})
+                        if slot_key == "character_art":
+                            node["character_art"] = rel
+                            keypath = f"outfits.{outfit}.character_art"
+                        else:
+                            node.setdefault("views", {})[slot_key] = rel
+                            keypath = f"outfits.{outfit}.views.{slot_key}"
+                    else:
+                        if key == "character_art":
+                            refs["character_art"] = rel
+                            keypath = "character_art"
+                        else:
+                            refs.setdefault("views", {})[role] = rel
+                            keypath = "views." + role
+                    with open(ap, "w", encoding="utf-8") as f:
+                        json.dump(aj, f, ensure_ascii=False, indent=2)
+                    return self._json({"ok": True, "rel": rel, "role": role, "outfit": outfit,
+                                       "registered": True,
+                                       "note": f"asset.json refs.{keypath} 已更新"})
+                except Exception as e:
+                    refview = f"--ref-view {outfit}.{slot_key}={rel}" if outfit \
+                             else f"--ref-art {rel}"
+                    return self._json({"ok": True, "rel": rel, "role": role, "outfit": outfit,
+                                       "registered": False,
+                                       "note": f"图片已拷入但 asset.json 更新失败（{e}）；"
+                                               f"手工登记: python _rigcheck\\manifest.py --asset {adir} {refview} --out {adir}\\asset.json"})
+            return self._json({"ok": True, "rel": rel, "role": role, "outfit": outfit, "registered": False,
+                               "note": f"图片已拷入 {adir}/{sub.replace('/', '')}/（该资产暂无 asset.json，refs 未落盘）；"
+                                       f"建 asset.json 后补 refs.{'outfits.' + outfit + '.' if outfit else ''}{'character_art' if role == 'art' else 'views.' + role} = {rel}"})
 
         if p == "/api/analyze":      # 快速层: intake_watch 纯 Python
             path = req.get("path", "")

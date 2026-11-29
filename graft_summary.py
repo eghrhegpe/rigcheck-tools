@@ -1,10 +1,16 @@
+# AI生成
 """把 ARP 实验的三个版本按同一口径汇总成一张表。
 
 只读 reports/ 下的 *_glb.json，不改任何资产。
 """
 import json
+import os
 import struct
+import sys
 from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import glbchunk  # noqa: E402  （容器解析唯一实现，R9-F5）
 
 REP = Path(__file__).resolve().parent / "reports"
 
@@ -18,17 +24,15 @@ CASES = [
 
 
 def glb_skin(path):
-    """从 GLB 的 JSON chunk 里读 skin joint 数，不依赖 Blender。"""
+    """从 GLB 的 JSON chunk 里读 skin joint 数，不依赖 Blender。容器解析走 glbchunk。"""
     if not path or not path.exists():
         return None, None
-    with open(path, "rb") as f:
-        magic, _, _ = struct.unpack("<III", f.read(12))
-        if magic != 0x46546C67:
-            return None, None
-        ln, kind = struct.unpack("<II", f.read(8))
-        doc = json.loads(f.read(ln))
+    try:
+        doc, _ = glbchunk.load(path)
+    except (OSError, ValueError):
+        return None, None
     skins = doc.get("skins", [])
-    return (len(skins[0].get("joints", [])) if skins else 0), doc.get("meshes", []).__len__()
+    return (len(skins[0].get("joints", [])) if skins else 0), len(doc.get("meshes", []))
 
 
 rows = []

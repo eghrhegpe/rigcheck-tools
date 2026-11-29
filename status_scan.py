@@ -87,16 +87,21 @@ def _vnum(stem: str) -> int:
 
 
 def _parse_pointer(text: str):
-    """说明.md → (阶段 int|None, 出处)。从最明确的记号往下兜底，宁可报缺也不乱猜。"""
-    for pat, src in ((r"当前\s*S\s*([0-6])\s*完", "当前S<NN>完"),
-                     (r"当前阶段[：:]\s*S\s*([0-6])", "当前阶段：S<NN>")):
-        m = re.search(pat, text)
-        if m:
-            return int(m.group(1)), src
+    """说明.md → (阶段 int|None, 出处)。从最明确的记号往下兜底，宁可报缺也不乱猜。
+    出处标签用**实际匹配到的文本**（m.group(0)），不是硬编码模板——
+    「当前S<NN>完」这种模板串曾被原样渲染进报告，读起来像坏占位符（2026-11-29）。"""
+    m = re.search(r"当前\s*S\s*([0-6])\s*完", text)
+    if m:
+        return int(m.group(1)), m.group(0)
+    m = re.search(r"当前阶段[：:]\s*S\s*([0-6])", text)
+    if m:
+        return int(m.group(1)), m.group(0)
     m = re.search(r"##\s*下一步\b(.*?)(?=\n##\s|\Z)", text, re.S)
     if m:
         s = re.search(r"S\s*([0-6])", m.group(1))
         if s:
+            # 兜底记号取的是「下一步」节——那是**下一个要做的阶段**，不是已达阶段。
+            # 渲染层按此区别显示（→S{n} vs S{n}），别把 S1 兜底读成「已过 S1」。
             return int(s.group(1)), "下一步节"
     return None, None
 
@@ -180,6 +185,9 @@ def scan_asset(root: Path, d: Path) -> dict:
     rec["tri"] = geo.get("triangles")
     rec["joints"] = rig.get("joints")
     rec["morph"] = rig.get("morph_targets")
+    # refs 此前恒 null：status_scan 全文没读 asset.json 的 refs（142 调研③）。
+    # 一行补齐 → status.json 带出基准立绘/服装登记，控制台 F1/F10 与 overlay 免枚举各 asset.json。
+    rec["refs"] = (data or {}).get("refs")
 
     # ── 交付指针：绝对 / 树根相对 / 资产目录相对 三种解析，逐个验存在性 ──
     files = (data or {}).get("files") or {}
@@ -264,10 +272,19 @@ def scan_asset(root: Path, d: Path) -> dict:
 
     # ── 输入侧：obj 输入 / 外来 glb ──
     # 不按目录名枚举（命名法还在演进），按「目录里有没有 .obj / .glb」判事实。
-    model_dirs = _has_mesh_dirs(d, ".obj")
-    objs = [p for md in model_dirs for p in md.iterdir()
+    # 142/E1b：白模目录**路径**也记进 rec["model_dirs"]（旧版只有 obj_count 数字，
+    # 控制台 F2 变体页不知道该扫哪个目录；asset.json 侧 generation.variants 有 --gen-variant
+    # 但从未用过）。路径=仓库根相对，正斜杠，与 files.*.raw 同口径。
+    _mdirs = _has_mesh_dirs(d, ".obj")
+    objs = [p for md in _mdirs for p in md.iterdir()
             if p.is_file() and p.suffix.lower() == ".obj"]
     rec["obj_count"] = len(objs)
+    rec["model_dirs"] = sorted(
+        [{"dir": str(md.relative_to(root)).replace("\\", "/"),
+          "objs": sorted(p.name for p in md.iterdir()
+                         if p.is_file() and p.suffix.lower() == ".obj")}
+         for md in _mdirs],
+        key=lambda e: e["dir"])
     upstream = [p for ud in _has_mesh_dirs(d, ".glb") for p in ud.iterdir()
                 if p.is_file() and p.suffix.lower() == ".glb"]
     rec["upstream_glb"] = len(upstream)
@@ -319,6 +336,22 @@ def scan_asset(root: Path, d: Path) -> dict:
     if vstage:
         ev.add(vstage)
     rec["evidence"] = sorted(ev)
+
+    # ── 指针/交付失配（2026-11-29）：说明.md 声称 S{p} 完，但交付指针停在 S{r} 件上。
+    # 链里根本没有 ≥S{p} 的件 → 黄旗（说明指针超前于交付事实，或该件就是 S{p} 终产物
+    # 而证据 S{p} 只来自 images 字段——两种都该人看一眼，不自动判谁对，AGENTS：冲突以机器读数为准）；
+    # 链里有 ≥S{p} 件但没被指针指 → 行动提示「翻指针」，不报黄（可能是有意的定调挂起）。
+    if data and rec["pointer"] is not None and rec["versions"]:
+        ref_stage = max((v["stage"] for v in rec["versions"] if v["referenced"]), default=0)
+        above = [v for v in rec["versions"] if v["stage"] >= rec["pointer"]]
+        if ref_stage and ref_stage < rec["pointer"] and not above:
+            flag("yellow", "POINTER_MISMATCH",
+                 f"说明.md 声称 S{rec['pointer']} 完，但交付指针在 S{ref_stage} 件上且"
+                 f"版本链没有 ≥S{rec['pointer']} 的件：推进说明指针，或出 S{rec['pointer']} 件后翻 asset.json 指针")
+        elif above:
+            rec["actions"].append(
+                f"版本链有 S{above[0]['stage']} 件 {above[0]['name']} 但非交付指针"
+                f"（当前指针 S{ref_stage or '?'}）：若 S{rec['pointer']} 已完，翻 asset.json 指针")
 
     # ── 行动清单（「想重新生成什么」就出自这里）──
     if data is None:

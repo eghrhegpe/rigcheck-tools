@@ -1,3 +1,4 @@
+# AI生成
 """seam_slip.py — 第五项检测：接缝错位（边长增量看不见的那种坏）
 
     blender -b x.blend -P seam_slip.py -- --out r.json [--deg 45] [--tol 0.006] [--bones a,b]
@@ -33,25 +34,14 @@ from mathutils.kdtree import KDTree
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from riglib import pick_armature, mesh_children, clear_pose, neutralize_double_deform  # noqa: E402
+from rigcheck_util import gate_mm  # noqa: E402  （R9-F6：闸门口径唯一实现）
 
 MAX_PAIRS = 300_000
 
 
-def opts():
-    a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    kv = {}
-    i = 0
-    while i < len(a):
-        if a[i].startswith("--"):
-            if i + 1 < len(a) and not a[i + 1].startswith("--"):
-                kv[a[i].lstrip("-")] = a[i + 1]
-                i += 2
-            else:
-                kv[a[i].lstrip("-")] = "1"
-                i += 1
-        else:
-            i += 1
-    return kv
+import os as _rcu_os, sys as _rcu_sys
+_rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
+from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 
 
 def world_verts(meshes, dg):
@@ -196,7 +186,7 @@ def main():
     rest, nall = world_verts(meshes, dg)
     z = np.concatenate([v[0][:, 2] for v in rest.values()])
     height = float(z.max() - z.min())
-    gate = float(o.get("gate", height * 1000 * 0.009))
+    gate = float(o.get("gate", gate_mm(height)))
     tol = float(o.get("tol", 0.006))
     log(f"ASSET {arm.name} height={height:.3f}m gate={gate:.2f}mm meshes={len(meshes)}")
 

@@ -240,6 +240,58 @@ def _render_critique_rounds(root: Path, truth: dict) -> str:
     return "\n".join(rows)
 
 
+_ANIM_CACHE: dict[tuple, list] = {}
+
+
+def _anims_of(path: Path) -> list[str] | str:
+    """读 GLB 的 animation 名（纯 Python，按 路径+mtime+size 缓存）。
+
+    段数在 GLB 里是可数的、人却靠手抄——docs/003 的「全部各含 5 段动作」
+    就是这样裸奔的（2026-11-29 注入改成「2 条」，doctor 静默通过）。
+    """
+    try:
+        st = path.stat()
+        key = (str(path), st.st_mtime_ns, st.st_size)
+        if key in _ANIM_CACHE:
+            return _ANIM_CACHE[key]
+        import glbchunk
+        js, _ = glbchunk.load(path)
+        names = [a.get("name") or f"anim{i}"
+                 for i, a in enumerate(js.get("animations") or [])]
+        _ANIM_CACHE[key] = names
+        return names
+    except Exception as e:
+        return f"读不了（{type(e).__name__}）"
+
+
+def _render_anim_summary(root: Path, truth: dict) -> str:
+    """逐资产「指针 GLB 的动作段数 + 轨道名」——「N 段动作」断言的机器真源。
+
+    2026-11-29 加（R7-F39）：这条断言原来只手写在 docs/003，没有任何机器槽位，
+    改了没人管。现在段数/轨道名都由 GLB 现算，漂了 `table --check` 直接红。
+    """
+    rows = ["| 资产 | 指针 GLB | 段数 | 轨道 |", "|---|---|---|---|"]
+    counts: list[int] = []
+    for a in truth["assets"]:
+        raw = ((a.get("files") or {}).get("glb") or {}).get("raw")
+        if not raw:
+            continue
+        p = root / raw
+        if not p.exists():
+            rows.append(f"| {a['dir']} | — | **缺件** | — |")
+            continue
+        an = _anims_of(p)
+        if isinstance(an, str):
+            rows.append(f"| {a['dir']} | `{a['glb_name']}` | **{an}** | — |")
+            continue
+        counts.append(len(an))
+        rows.append(f"| {a['dir']} | `{a['glb_name']}` | {len(an)} "
+                    f"| {' / '.join(an) or '—'} |")
+    if counts and len(set(counts)) == 1:
+        rows.append(f"| **合计** | {len(counts)} 件 | **{counts[0]} 段**（全树一致） | — |")
+    return "\n".join(rows)
+
+
 def _render_critique_open(root: Path, truth: dict) -> str:
     """未结清的锐评发现清单（挂起 / 待复核 / 线索）——**这是台账的真正用途**。"""
     import critique_log
@@ -254,9 +306,16 @@ def _render_critique_open(root: Path, truth: dict) -> str:
                 claim = (f.get("claim") or "").replace("|", "／")
                 if len(claim) > 60:
                     claim = claim[:58] + "…"
+                # 2026-11-29：`landed` 收窄成「只给采纳」后，未结清项的待办搬进了
+                # `plan`。索引必须照旧显示出来——只渲染 landed 会让 17 条挂起项的
+                # 「落地 / 待办」列退化成「—」，台账里有内容而人读索引看不到。
+                tail = (f.get("landed") or "").strip()
+                if not tail:
+                    plan = (f.get("plan") or "").strip()
+                    tail = f"计划：{plan}" if plan else "—"
                 rows.append(
                     f"| {f.get('id', '—')} | {f.get('category', '—')} | {f.get('tier', '—')} "
-                    f"| {f.get('status', '—')} | {claim} | {f.get('landed') or '—'} |")
+                    f"| {f.get('status', '—')} | {claim} | {tail.replace('|', '／')} |")
     if n == 0:
         rows.append("| （无未结清项） | — | — | — | — | — |")
     return "\n".join(rows)
@@ -289,6 +348,7 @@ GENERATORS = {
                           ("docs/README.md", "README.md")),
     "critique-rounds": (_render_critique_rounds, ("docs/critiques/README.md",)),
     "critique-open": (_render_critique_open, ("docs/critiques/README.md",)),
+    "anim-summary": (_render_anim_summary, ("docs/003-PIPELINE.md",)),
     "critique-coverage": (_render_critique_coverage,
                            ("docs/critiques/README.md",)),
 }
@@ -342,9 +402,11 @@ def _targets(root: Path) -> list[Path]:
     for pats in GENERATORS.values():
         for pat in pats[1]:
             out += sorted(root.glob(pat))
-    # 兜底：任何含生成块记号的 md 都值得检查
+    # 兜底：任何含生成块记号的 md 都值得检查。
+    # 跳过第三方/依赖目录（upstream 有 392 篇 md，与 toollint.SKIP_DIRS 同纪律，R10-F5）。
+    skip_parts = {"_rigcheck", ".git", "upstream", "node_modules", "venv", ".venv"}
     for p in sorted(root.glob("**/*.md")):
-        if "_rigcheck" in p.parts or ".git" in p.parts:
+        if skip_parts & set(p.parts):
             continue
         if p not in out:
             out.append(p)
@@ -374,6 +436,19 @@ def _dominant_eol(text: str) -> str:
     return "\r\n" if crlf > lf else "\n"
 
 
+def _normalize(text: str) -> str:
+    """行尾统一成 `\\n` 供匹配与生成（写回时再按原主导行尾还原）。
+
+    **为什么必须归一**（2026-11-29 实测，静默失守）：块级记号的正则用
+    `-->[ \\t]*\\n` 收行，CRLF 文件的 `-->\\r\\n` 匹配不到——于是整篇的生成块
+    **一个都解析不出来**，`table --check` 报 0 问题、`--write` 报「重写 0 个文档」，
+    doctor 全绿。实测 21 个含生成块的文档里 **13 个是 CRLF**（含 `AGENTS.md`、
+    `docs/README.md`、9 份资产 `说明.md`），保护率是**名义**的，真正受检的只有
+    8 个 LF 文件。
+    """
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
 def check(root: Path) -> tuple[list[str], list[str]]:
     """比对磁盘上的生成块与现算的块。返回 (problems, infos)。"""
     root = Path(root).resolve()
@@ -397,11 +472,13 @@ def check(root: Path) -> tuple[list[str], list[str]]:
 
     for doc in _targets(root):
         try:
-            text = _read(doc)
+            text = _normalize(_read(doc))
         except (OSError, UnicodeDecodeError):
             continue
         masked = _mask_code(text)
+        hits = 0
         for m in BLOCK_RE.finditer(masked):
+            hits += 1
             name = m.group("name")
             gen = GENERATORS.get(name)
             if gen is None:
@@ -410,6 +487,7 @@ def check(root: Path) -> tuple[list[str], list[str]]:
             have = text[m.start("body"):m.end("body")]
             _cmp(doc, f"auto:{name}", have, gen[0](root, truth), inline=False)
         for m in INLINE_RE.finditer(masked):
+            hits += 1
             name = m.group("name")
             gen = GENERATORS.get(name)
             if gen is None:
@@ -418,6 +496,7 @@ def check(root: Path) -> tuple[list[str], list[str]]:
             have = text[m.start("body"):m.end("body")]
             _cmp(doc, f"auto:{name}", have, gen[0](root, truth), inline=True)
         for m in FACT_RE.finditer(masked):
+            hits += 1
             key = m.group("key").strip()
             want = _render_fact(root, truth, key)
             have = text[m.start("body"):m.end("body")]
@@ -435,6 +514,15 @@ def check(root: Path) -> tuple[list[str], list[str]]:
             problems.append(
                 f"{doc.relative_to(root)}: 裸 fact 占位符 {m.group(0)!r}"
                 f"（没有值也没有闭合标记 —— 写成了 <!--fact:...--> 却没有 <!--/fact-->）")
+        # 记号在、却一个都没解析出来 = 静默失守（行尾/围栏屏蔽/语法写坏）。
+        # 这一条正是 2026-11-29 那次 13 篇 CRLF 文档「doctor 全绿但其实没查」的护栏。
+        # 只认「行首」的记号：正文里用反引号举例的 `<!-- auto:NAME -->`（AGENTS:70
+        # 那种）是示例不是记号，不该红。
+        if hits == 0 and re.search(r"(?m)^[ \t]*<!--\s*(?:auto:|fact:)", text):
+            problems.append(
+                f"{doc.relative_to(root)}: 行首有生成块记号，却一个都没解析出来"
+                f"——被代码围栏屏蔽了；此时该文件的生成块**完全没在受检**"
+                f"（table --check 会静默判绿）")
     return problems, infos
 
 
@@ -445,20 +533,21 @@ def write(root: Path) -> int:
     changed = 0
     for doc in _targets(root):
         try:
-            text = _read(doc)
+            raw = _read(doc)
         except (OSError, UnicodeDecodeError):
             continue
-        if "auto:" not in text and "fact:" not in text:
+        if "auto:" not in raw and "fact:" not in raw:
             continue
-        eol = _dominant_eol(text)
+        eol = _dominant_eol(raw)
+        text = _normalize(raw)
         masked = _mask_code(text)
 
         def _block_repl(m):
             gen = GENERATORS.get(m.group("name"))
             if gen is None:
                 return None
-            body = gen[0](root, truth).replace("\n", eol)
-            return f"{m.group('open')}{eol}{body}{eol}<!-- /auto -->"
+            body = gen[0](root, truth)
+            return f"{m.group('open')}\n{body}\n<!-- /auto -->"
 
         def _inline_repl(m):
             gen = GENERATORS.get(m.group("name"))
@@ -492,9 +581,11 @@ def write(root: Path) -> int:
         for s, e, rep in reversed(edits):
             new = new[:s] + rep + new[e:]
         if new != text:
-            # newline=""：不做任何行尾翻译，原样写回
+            # 归一后生成的文本是纯 \n，写回按原主导行尾还原；
+            # newline=""：不做任何行尾翻译，原样落盘（免「全文重写」的假 diff）
+            out = new.replace("\n", eol) if eol != "\n" else new
             with doc.open("w", encoding="utf-8", newline="") as f:
-                f.write(new)
+                f.write(out)
             changed += 1
             print(f"  重写生成块: {doc.relative_to(root)}")
     return changed

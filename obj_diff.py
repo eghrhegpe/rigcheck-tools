@@ -61,3 +61,34 @@ def diff(a_path: str, b_path: str) -> str:
     lines.append(f"拓扑{'未变' if same_topology else '变了'}"
                  + ("（纯权重/UV 级改动）" if same_topology else "（顶点/面数不同，权重不可直接平移）"))
     return "\n".join(lines)
+
+
+def diff_json(a_path: str, b_path: str) -> dict:
+    """142/E1d：Δ 表机读版（viewer F2 变体页读这个，不解析纯文本）。
+
+    指标真源=_METRICS（与 diff() 同一份键/label/direction，改判据只改一处）；
+    verdict 行（拓扑/轴向/MB/mtllib）同样结构化。只对比不判好坏的口径不变——
+    direction 字段就是既有语义（+1 大=改善 / -1 大=恶化 / 0 中性），worse 由它算出。
+    """
+    from obj_peek import peek
+    A, B = peek(a_path), peek(b_path)
+    metrics = []
+    for key, label, fmt, direction in _METRICS:
+        a, b = A[key], B[key]
+        d = b - a
+        worse = bool(d) and bool(direction) and (
+            (d > 0) != (direction > 0))   # 变大且方向=-1，或变小且方向=+1 → 恶化
+        metrics.append({"key": key, "label": label, "a": a, "b": b, "delta": d,
+                        "direction": direction, "worse": worse})
+    sa, sb = A["size_m"], B["size_m"]
+    axes_a = sorted(range(3), key=lambda i: -sa[i])
+    axes_b = sorted(range(3), key=lambda i: -sb[i])
+    return {
+        "a": os.path.basename(a_path), "b": os.path.basename(b_path),
+        "metrics": metrics,
+        "size_m_a": sa, "size_m_b": sb,
+        "axes_swapped": axes_a != axes_b,   # 201：主轴次序变=被旋转过，抄 rig 模板前先量轴向
+        "mb_a": A["mb"], "mb_b": B["mb"],
+        "mtllib_a": bool(A["mtllib"]), "mtllib_b": bool(B["mtllib"]),
+        "same_topology": A["verts"] == B["verts"] and A["faces"] == B["faces"],
+    }
