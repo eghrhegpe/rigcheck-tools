@@ -18,7 +18,11 @@
    该脚本按「存在即有主」核对——任何资产目录下都找不到的引用即告警（文档引用死路径）；
    找得到的列出（影子实现的检索入口）。只告警不阻断。
 
-退出码：索引缺失或 Blender 旁路 → 1；其余只告警。
+6. **stdio 编码兜底**（`143`/`146`）：纯 Python 直跑件打印 `✓⚠→` 必须有 `ensure_utf8_stdio()`。
+7. **编排台账一致**（R15-F1/F4/F8）：`rigcheck_tools.TOOLS` 是 run.py 脚本名的唯一来源；
+   台账文件必须在盘上、entry 必须是真实子命令（硬检），盘上既不在台账又无人引用的脚本列为孤儿候选（告警）。
+
+退出码：索引缺失或 Blender 旁路或台账不一致 → 1；其余只告警。
 """
 from __future__ import annotations
 
@@ -46,7 +50,9 @@ def check_index(root: Path, here: Path):
     scripts = _scripts(here)
     missing, temps = [], []
     for stem in scripts:
-        if stem.startswith("_"):
+        if stem.startswith("_") or stem.startswith("."):
+            # 点开头同样是临时件（本仓约定 `_rigcheck/.x.py` 放一次性补丁脚本）：
+            # 它们 glob `*.py` 命中却不该进工具索引——按「临时」报出来，而不是把工具计数顶高。
             temps.append(stem)
         elif not re.search(rf"(?<![A-Za-z0-9_]){re.escape(stem)}(?![A-Za-z0-9_])", text):
             missing.append(stem)
@@ -151,6 +157,71 @@ def check_stdio_guard(here: Path):
     return hits
 
 
+# ------------------------------------------------------------------ 规则 7
+def check_tools_registry(root: Path, here: Path):
+    """run.py 编排台账（rigcheck_tools.TOOLS）三方一致（R15-F1/F4/F8 落地，2026-11-30）。
+
+    ① 硬检：TOOLS 里每个 file 在盘上存在；每个 entry 是 run.py 真实子命令。
+       —— 脚本改名只改 TOOLS 即可，漏改由这里兜底（不再靠全局搜替换）。
+    ② 告警：盘上 `_rigcheck/*.py` 里既不在 TOOLS、也未被任何其它 `_rigcheck` 脚本
+       import/字符串引用的，列为「孤儿候选」——典型如 anim_probe_glb（纯孤儿副本）。
+    只告警不阻断：大量一次性试验/独立入口本就无需进编排表，硬红会把 toollint 变噪音。
+    """
+    res = {"missing": [], "bad_entry": [], "unreferenced": 0, "dup_candidates": [],
+           "n_tools": 0, "n_scripts": 0, "error": ""}
+    try:
+        import rigcheck_tools
+    except Exception as e:  # noqa: BLE001
+        res["error"] = f"无法 import rigcheck_tools：{e}"
+        return res
+    tools = rigcheck_tools.TOOLS
+    res["n_tools"] = len(tools)
+
+    for name, m in tools.items():
+        if not (here / m["file"]).is_file():
+            res["missing"].append(f"{name} → {m['file']}")
+
+    run_py = here / "run.py"
+    subcmds = set()
+    if run_py.is_file():
+        subcmds = set(re.findall(r'add_parser\(\s*"([A-Za-z0-9_]+)"',
+                                 run_py.read_text(encoding="utf-8", errors="replace")))
+    for name, m in tools.items():
+        e = m.get("entry")
+        if e and e not in subcmds:
+            res["bad_entry"].append(f"{name} → {e}")
+
+    scripts = _scripts(here)
+    res["n_scripts"] = len(scripts)
+    tool_stems = {m["file"][:-3] for m in tools.values()}
+    # 每个文件「提到」哪些脚本 stem（import / "x.py" 字面量）
+    refs = {}
+    for p in here.glob("*.py"):
+        if p.name == "__init__.py":
+            continue
+        t = p.read_text(encoding="utf-8", errors="replace")
+        mentioned = set(re.findall(r"^\s*(?:from|import)\s+([A-Za-z0-9_]+)", t, re.M))
+        mentioned |= set(re.findall(r'["\']([A-Za-z0-9_]+)\.py["\']', t))
+        refs[p.stem] = mentioned
+    orphans_all = []
+    for stem in scripts:
+        if stem in tool_stems or stem == "rigcheck_tools":
+            continue
+        referenced_elsewhere = any(stem in ms for src, ms in refs.items() if src != stem)
+        if not referenced_elsewhere:
+            orphans_all.append(stem)
+    res["unreferenced"] = len(orphans_all)
+    # 只把「名字套着另一个脚本」的列出来——真正值得人看的重复/包装器气味（如 anim_probe_glb ⊃ anim_probe）。
+    # R17-F2：双向前缀——基名在前的变体（xyz_probe 包装 probe）同样算候选，别只认「基名+后缀」一种命名。
+    stems = set(scripts)
+    for stem in orphans_all:
+        for other in stems:
+            if other != stem and len(other) >= 4 and (stem.startswith(other) or other.startswith(stem)):
+                res["dup_candidates"].append(f"{stem}（疑似 {other} 的变体/副本）")
+                break
+    return res
+
+
 def run(root: Path, here: Path) -> int:
     rc = 0
 
@@ -164,7 +235,7 @@ def run(root: Path, here: Path) -> int:
             for s in missing:
                 print("   - " + s)
         if temps:
-            print("· 临时脚本 " + str(len(temps)) + " 个（_tmp_*，请清理或改名）：" + " ".join(temps))
+            print("· 临时脚本 " + str(len(temps)) + " 个（_tmp_* 与 . 开头的一次性补丁件，请清理或改名）：" + " ".join(temps))
         print(f"toollint/index：{len(scripts)} 个脚本 / 未挂 {len(missing)} / 临时 {len(temps)}")
 
     bypass = check_blender_bypass(here)
@@ -210,6 +281,30 @@ def run(root: Path, here: Path) -> int:
         if len(unguarded) > 20:
             print(f"   …… 其余 {len(unguarded) - 20} 个略")
     print(f"toollint/stdio-guard：缺兜底 {len(unguarded)}")
+
+    tres = check_tools_registry(root, here)
+    if tres["error"]:
+        rc = 1
+        print("× " + tres["error"])
+    else:
+        if tres["missing"]:
+            rc = 1
+            print(f"× 台账里的脚本不在盘上 {len(tres['missing'])} 个（rigcheck_tools.TOOLS 与实际文件不符）：")
+            for s in tres["missing"]:
+                print("   - " + s)
+        if tres["bad_entry"]:
+            rc = 1
+            print(f"× 台账 entry 不是真实 run.py 子命令 {len(tres['bad_entry'])} 个：")
+            for s in tres["bad_entry"]:
+                print("   - " + s)
+        if tres["dup_candidates"]:
+            print(f"· 未收编且疑似重复的脚本 {len(tres['dup_candidates'])} 个"
+                  "（只告警；R15-F4——两套实现干同一件事，收编/合并/确认留档）：")
+            for s in tres["dup_candidates"]:
+                print("   - " + s)
+        print(f"toollint/tools-registry：台账 {tres['n_tools']} / 盘上 {tres['n_scripts']} / "
+              f"缺文件 {len(tres['missing'])} / 坏entry {len(tres['bad_entry'])} / "
+              f"未收编 {tres['unreferenced']}（疑似重复 {len(tres['dup_candidates'])}）")
     return rc
 
 

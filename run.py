@@ -30,46 +30,28 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import status_scan  # run.py status 的实现体（同目录，纯 stdlib 不开 Blender）
 import blender_path  # Blender 可执行文件发现的唯一实现
 from rigcheck_util import pad as _pad, ensure_utf8_stdio  # 纯 Python 侧唯一实现（status_scan 共用）
+from rigcheck_util import BUDGET_TIERS, _ratio_band  # 预算分档/档位口径（R15-F4：下沉到 util，断开 rigfit→run 反向依赖）
+from rigcheck_tools import TOOLS, DELIVER_CHAIN  # 编排脚本名集中台账（R15-F1/F8）+ deliver 三向映射（R15-F2/F9）
 
 HERE = Path(__file__).resolve().parent
 REPORTS = HERE / "reports"
 ROOT = HERE.parent
 _UNSET = object()  # R8-F5：区分「调用方没传」与「显式传 None」
 
-# 每个脚本默认回显哪些行（不写就是全吞，-v 才全打印）
-DIGEST = {
-    "probe_deform.py": ("ASSET ", "FAILED_POSES", "max=", "report →"),
-    "anim_probe.py": ("ASSET ", "  ACTION ", "report →"),
-    "weight_audit.py": ("MESH ", "influences_per_vertex", "单骨100%", "world_bbox"),
-    "misbind_audit.py": ("MISBOUND", "max_dist"),
-    "worst_edges.py": ("BONE ", "EDGES ", "d=", "OVER_LIMIT", " | "),
-    "frame_worst.py": ("ACTION ", "WORST", "d=", "loc="),
-    "pose_check.py": ("REST", "POSE ", "head="),
-}
+# 每个脚本默认回显哪些行（不写就是全吞，-v 才全打印）。
+# R15-F1/F8：不再手写——从 rigcheck_tools.TOOLS 的 digest 字段派生，脚本名与摘要同源。
+DIGEST = {m["file"]: m["digest"] for m in TOOLS.values() if m.get("digest")}
+
+
+def _script(name: str) -> str:
+    """台账键 → 文件名（等价旧字面量 "x.py"）。未知键 KeyError，逼登记。"""
+    return TOOLS[name]["file"]
 
 
 # 入场预算：只比对 asset.json 里已有的字段，不看权重、不开 Blender。
 # 三角面口径来自 VRChat 官方分档与手游二次元行业口径；骨数是工程取值（自定，非外标）。
-BUDGET_TIERS = {
-    "quest":     {"tri": 7500,  "bones": 75},
-    "vrchat-pc": {"tri": 32000, "bones": 75},
-    "mobile":    {"tri": 35000, "bones": 90},
-    "pc":        {"tri": 80000, "bones": 150},
-    # 道具档（2026-11-28 加，口径来源 docs/013「性能四维」）：道具不含形变，只卡面数。
-    # 实战链：混元 AI 拓扑最小 5,000 面 → 几何抽象成硬边 + 按法线方向减面 → 1,300 面，
-    # 目标 ≤1,500。bones=0 表示不查骨数（道具通常无骨）。
-    "prop":      {"tri": 1500,  "bones": 0},
-}
-
-
-def _ratio_band(ratio: float) -> str:
-    if ratio <= 500:
-        return "顺"
-    if ratio <= 2000:
-        return "可做"
-    if ratio <= 10000:
-        return "硬分段必现"
-    return "绑不动"
+# R15-F4：BUDGET_TIERS / _ratio_band 已下沉 rigcheck_util（上面 import），此处不再定义。
+# 保留模块级名字 `run.BUDGET_TIERS`（from-import 已绑定）供旧调用方 dot 取用。
 
 
 def cmd_budget(a) -> int:
@@ -114,19 +96,21 @@ def cmd_budget(a) -> int:
 # 软项 [S] 是存量收编清单（旧目录名、无法识别视角的图）。规范全文与词表：
 # ../002-ASSET_STANDARD.md §存放与命名（2026-11-28 定）。
 LAYOUT_SANDBOX_RE = re.compile(r"^(?:.+?-)?三视图$")   # <服装>-三视图 / 三视图
-LAYOUT_MODEL_DIRS = {"模型输出", "生成基础建模"}
 # 交付目录是标准形状（docs/002 §十一 表格），不是历史遗留——原先误列进 LEGACY，
 # 导致**每个做完绑定的资产**都永久挂一条「待收编」，做了对的事反而被记账。
 LAYOUT_DELIVERY_DIRS = {"绑定成品"}
-# 模型目录的命名法还在演进：`obj原始模型` / `obj原始模型（混元3d-3.0）` /
-# `obj智能拓扑模型（tripo3d-p2）` / `glb高精度模型（tripo3d-h3.1）`。
-# 按「obj|glb|fbx 开头 + 以 模型 结尾」通配，避免每加一个来源就回来改一次词表（docs/124）。
-LAYOUT_MODEL_DIR_RE = re.compile(
-    r"^(?:(?:obj|glb|fbx)\w*?模型|(?:三角面|四边面)原始模型)(?:（[^）]*）)?$")
+# 模型目录命名法 v3（docs/002 §11.1.1、docs/148，2026-11-30）：严格文件夹 + 宽容扩展名。
+# 新规范：`生成源（<生成端>-<版本>）`，可选二级选项名（智能网格/高精度/原始）+ 三级变体（v1..vN）。
+# 识别只认「生成源」这个定死常量，格式看扩展名不靠目录名——新生成端（hy3d/腾讯混元…）不用回来改词表。
+# 旧格式前缀名（obj原始模型/obj智能拓扑模型/glb高精度模型…）作 LEGACY 双轨兜底：存量未迁移时不判「生成件丢失」。
+# R19-F6：判定**整体**收敛到 status_scan.is_model_dir_name 单一入口（此前两处独立定义实测漂移：
+# `-变体` 尾 run 认 status 不认、LEGACY 字符类 \w vs [^\s`|/] 不一致、空目录红旗子串判过宽。
+# 对照矩阵 test_layout_names.py）。
+LAYOUT_MODEL_DIRS = status_scan.MODEL_DIRS_EXTRA   # 兼容别名（旧引用名）
 
 
 def _is_model_dir(name: str) -> bool:
-    return name in LAYOUT_MODEL_DIRS or bool(LAYOUT_MODEL_DIR_RE.match(name))
+    return status_scan.is_model_dir_name(name)
 LAYOUT_LEGACY_DIRS = {                                  # 旧目录名：不判死，迁移时并入
     "models", "3d模型", "3D模型", "obj模型", "三视图参考", "参考立绘", "views",
     "生成基础建模", "身体能动后再绑定的衣服", "parts", "常服-分件图",
@@ -412,7 +396,7 @@ def summarise_gate(path: Path) -> tuple[str, int, int]:
 def cmd_gate(a) -> int:
     out = Path(a.out) if a.out else REPORTS / "gate.json"
     out.parent.mkdir(parents=True, exist_ok=True)
-    run([sys.executable, str(HERE / "glb_gate.py"), a.path, "--out", str(out), "--quiet"],
+    run([sys.executable, str(HERE / _script("glb_gate")), a.path, "--out", str(out), "--quiet"],
         "glb_gate", verbose=a.verbose)
     verdict, ok, bad = summarise_gate(out)
     print(f"  结构闸门 {verdict}：PASS {ok} / FAIL {bad}  → {out}")
@@ -426,20 +410,20 @@ def cmd_deliver(a) -> int:
         if not f.exists():
             raise SystemExit(f"找不到 {f}")
     REPORTS.mkdir(exist_ok=True)
-    gate_rep = REPORTS / f"{asset}_gate.json"
-    bind_rep = REPORTS / f"{asset}_bind.json"
-    deform_rep = REPORTS / f"{asset}_deform.json"
-    anim_rep = REPORTS / f"{asset}_anim.json"
+    # R15-F2/F9：报告文件名后缀从 DELIVER_CHAIN 取（与 manifest 参数同表定义，改一处即三处同步）
+    _rep = {c["role"]: REPORTS / f"{asset}_{c['report']}.json" for c in DELIVER_CHAIN}
+    gate_rep, deform_rep, anim_rep = _rep["gate"], _rep["deform"], _rep["anim"]
+    bind_rep = REPORTS / f"{asset}_bind.json"  # check_bind 的报告（裁决字符串型，非文件，单列）
 
     print(f"\n== {asset} ==")
     print("1/4 结构闸门")
-    run([sys.executable, str(HERE / "glb_gate.py"), str(glb), "--out", str(gate_rep), "--quiet"],
+    run([sys.executable, str(HERE / _script("glb_gate")), str(glb), "--out", str(gate_rep), "--quiet"],
         "glb_gate", verbose=a.verbose)
     verdict, ok, bad = summarise_gate(gate_rep)
     print(f"  → {verdict} (PASS {ok} / FAIL {bad})")
 
     print("2/4 绑定")
-    p = in_blender(blend, "check_bind.py", ["--out", str(bind_rep)], verbose=a.verbose)
+    p = in_blender(blend, _script("check_bind"), ["--out", str(bind_rep)], verbose=a.verbose)
     recs = None
     try:
         recs = json.loads(bind_rep.read_text(encoding="utf-8")).get("records")
@@ -464,7 +448,7 @@ def cmd_deliver(a) -> int:
     deform_args = ["--out", str(deform_rep), "--deg", a.deg]
     if a.poses:
         deform_args.append("--poses")
-    in_blender(blend, "probe_deform.py", deform_args, verbose=a.verbose)
+    in_blender(blend, _script("probe_deform"), deform_args, verbose=a.verbose)
 
     # 带约束的骨架（Rigify DEF-*/ARP）在 .blend 里转会被约束当场覆盖，
     # 复合姿态要么 blocked、要么关键词匹配不上 → "0 runs" 空跑判过。
@@ -482,19 +466,20 @@ def cmd_deliver(a) -> int:
                 glb_args = ["--glb", str(glb), "--out", str(deform_rep), "--deg", str(a.deg)]
                 if a.poses:
                     glb_args.append("--poses")
-                cmd = [find_blender(), "-b", "--python", str(HERE / "glb_probe.py"), "--"] + glb_args
-                run(cmd, "glb_probe", keep=DIGEST.get("glb_probe.py", DIGEST["probe_deform.py"]), verbose=a.verbose)
+                cmd = [find_blender(), "-b", "--python", str(HERE / _script("glb_probe")), "--"] + glb_args
+                run(cmd, "glb_probe", keep=DIGEST.get(_script("glb_probe"), DIGEST[_script("probe_deform")]), verbose=a.verbose)
         except (OSError, ValueError) as e:
             print(f"  注意： 形变报告读取失败，跳过 GLB 补跑：{e}")
 
     print("4/4 自带动作逐帧")
-    in_blender(blend, "anim_probe.py", ["--out", str(anim_rep), "--step", a.step], verbose=a.verbose)
+    in_blender(blend, _script("anim_probe"), ["--out", str(anim_rep), "--step", a.step], verbose=a.verbose)
 
     print("固化 asset.json")
-    cmd = [sys.executable, str(HERE / "manifest.py"),
+    _flag = {c["role"]: c["manifest_flag"] for c in DELIVER_CHAIN}
+    cmd = [sys.executable, str(HERE / _script("manifest")),
            "--asset", asset, "--kind", a.kind, "--source", a.source,
            "--blend", str(blend), "--glb", str(glb),
-           "--gate", str(gate_rep), "--probe", str(deform_rep), "--anim", str(anim_rep),
+           _flag["gate"], str(gate_rep), _flag["deform"], str(deform_rep), _flag["anim"], str(anim_rep),
            "--bind", bind, "--out", a.out]
     for n in a.note or []:
         cmd += ["--note", n]
@@ -509,15 +494,15 @@ def cmd_deliver(a) -> int:
 
 def cmd_audit(a) -> int:
     print("\n== 权重分布（硬分段还是平滑）==")
-    in_blender(a.blend, "weight_audit.py", verbose=a.verbose)
+    in_blender(a.blend, _script("weight_audit"), verbose=a.verbose)
     print(f"\n== 错绑（顶点离主导骨 > {a.tol * 1000:.0f}mm）==")
-    in_blender(a.blend, "misbind_audit.py", ["--tol", a.tol], verbose=a.verbose)
+    in_blender(a.blend, _script("misbind_audit"), ["--tol", a.tol], verbose=a.verbose)
     return 0
 
 
 def cmd_where(a) -> int:
     print(f"\n== {a.bone} {a.axis}±{a.deg:g}° 最坏的边 ==")
-    in_blender(a.blend, "worst_edges.py",
+    in_blender(a.blend, _script("worst_edges"),
                ["--bone", a.bone, "--axis", a.axis, "--deg", a.deg, "--top", a.top], verbose=a.verbose)
     return 0
 
@@ -613,7 +598,7 @@ def cmd_shots(a) -> int:
     outdir = Path(a.outdir) if a.outdir else REPORTS / f"shots_{p.stem}"
     outdir.mkdir(parents=True, exist_ok=True)
     flag = "--glb" if a.glb else ("--obj" if a.obj else "--blend")
-    r = run([find_blender(), "-b", "--python", str(HERE / "shot_turnaround.py"), "--",
+    r = run([find_blender(), "-b", "--python", str(HERE / _script("shot_turnaround")), "--",
              flag, str(p), "--outdir", str(outdir), "--size", str(a.size)],
             "shot_turnaround", verbose=a.verbose)
     for f in sorted(outdir.glob("*.png")):
@@ -656,7 +641,7 @@ def _overlay_run(glb: str, ref: str, outdir: Path) -> tuple:
     out_png = outdir / f"ref_overlay_{p.stem}.png"
     out_json = outdir / f"ref_overlay_{p.stem}.json"
     res = subprocess.run(
-        [sys.executable, str(HERE / "ref_overlay.py"),
+        [sys.executable, str(HERE / _script("ref_overlay")),
          "--glb", str(p), "--ref", str(ref), "--out", str(out_png),
          "--json", str(out_json)],
         capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -926,7 +911,7 @@ def _run_viewer_contract() -> int:
     缺端点=前端静默拿到 404/undefined（R12-F5 的「源码有、跑起来没有」同族）；
     后端多出来的端点只告警，不判红。"""
     js = HERE / "defect_viewer" / "app.js"
-    py = HERE / "viewer_serve.py"
+    py = HERE / _script("viewer_serve")
     if not (js.exists() and py.exists()):
         print(f"[SKIP] 查看器文件缺失（{js.name}/{py.name}）")
         return 0
@@ -944,6 +929,36 @@ def _run_viewer_contract() -> int:
     return 0
 
 
+def _run_deliver_contract() -> int:
+    """deliver 出库链三向映射一致性（R15-F2/F9）：DELIVER_CHAIN 的 probe 必须在 TOOLS 台账、
+    report 后缀不得撞名、manifest_flag 必须确实是 manifest.py 的 argparse 参数。
+    这三处原来是字符串契约、无机器检查（探针改字段名 → manifest 静默丢块）；现在同表定义 + 这里兜底。"""
+    problems = []
+    roles = [c["role"] for c in DELIVER_CHAIN]
+    if len(roles) != len(set(roles)):
+        problems.append(f"role 撞名：{roles}")
+    reports = [c["report"] for c in DELIVER_CHAIN]
+    if len(reports) != len(set(reports)):
+        problems.append(f"report 后缀撞名：{reports}")
+    for c in DELIVER_CHAIN:
+        if c["probe"] not in TOOLS:
+            problems.append(f"{c['role']}: probe {c['probe']!r} 不在 TOOLS 台账")
+    man = HERE / _script("manifest")
+    mtxt = man.read_text(encoding="utf-8", errors="replace") if man.is_file() else ""
+    for c in DELIVER_CHAIN:
+        if f'add_argument("{c["manifest_flag"]}"' not in mtxt:
+            problems.append(f"{c['role']}: manifest.py 无参数 {c['manifest_flag']}")
+    desc = " / ".join(f"{c['role']}:{c['probe']}→*_{c['report']}.json({c['manifest_flag']})"
+                      for c in DELIVER_CHAIN)
+    if problems:
+        print(f"  × deliver 三向映射不一致 {len(problems)} 处：")
+        for p in problems:
+            print("   - " + p)
+        return 1
+    print(f"  deliver 链 {len(DELIVER_CHAIN)} 环一致：{desc}")
+    return 0
+
+
 def cmd_doctor(a) -> int:
     """一条命令串跑全部秒级体检：status + layout + docslint + table + toollint + critique + viewer + flowcheck + backup_manifest。
     注意不是纯只读：status 会刷新 status.json、backup 会重算 backup_manifest.sha256，其余才只读。
@@ -958,6 +973,7 @@ def cmd_doctor(a) -> int:
         ("toollint", lambda: cmd_toollint(a)),
         ("critique", lambda: cmd_critique(a)),
         ("viewer", _run_viewer_contract),
+        ("deliver_contract", _run_deliver_contract),
         ("flowcheck", lambda: _run_flowcheck(a.asset)),
         ("backup_manifest", _run_backup),
     ]
@@ -998,7 +1014,7 @@ def _run_backup() -> int:
     # R10-F2：backup_manifest 是「导入即执行」的模块级脚本，之前的 hasattr(...,'main')
     # 分支恒 False、真正执行靠 import 副作用。现在它提供 main() + __main__ 守卫，
     # 这里用 subprocess 跑成独立进程，别再靠导入副作用。
-    p = subprocess.run([sys.executable, str(HERE / "backup_manifest.py")],
+    p = subprocess.run([sys.executable, str(HERE / _script("backup_manifest"))],
                        capture_output=True, text=True, encoding="utf-8", errors="replace")
     lines = (p.stdout or "").strip().splitlines()
     # R11-F5：count/total 在 stdout 头部，别只取末 2 行（会被 koharu 明细挤掉）

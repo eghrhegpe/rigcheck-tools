@@ -108,18 +108,18 @@ def _source_tri(asset_dir: Path) -> int | None:
     取**版本号最高**的那个——与人工约定一致（百可花的「下一步」写明用 v2）。
     """
     import obj_peek
-    src_dirs = [d for d in asset_dir.iterdir()
-                if d.is_dir() and (d.name.startswith("obj原始模型")
-                                   or d.name.startswith("glb原始模型")
-                                   or d.name.startswith("glb智能拓扑模型"))]
-    objs = sorted(f for d in src_dirs for f in d.glob("*.obj"))
+    # R18-F1（继 R17-F4）：文件系统事实口径仍只扫一层——v3 三层（生成源（…）/智能网格/v1/）
+    # 实测漏掉全部嵌套件，且退到 GLB 时错把 `.work`/`绑定成品` 的交付件当生成件
+    # （丛雨 src_dirs=['.work','绑定成品']，读交付 GLB 49692 冒充生成件）。改调
+    # status_scan._mesh_files（排除 .work/绑定成品/参考图/服装层，生成源整棵递归）。
+    objs = sorted(status_scan._mesh_files(asset_dir, ".obj"))
     if objs:
         best = max(objs, key=lambda f: _ver_rank(f.stem))
         try:
             return obj_peek.peek(str(best)).get("tri_equiv")
         except Exception:
             pass
-    glbs = sorted(f for d in src_dirs for f in d.glob("*.glb"))
+    glbs = sorted(status_scan._mesh_files(asset_dir, ".glb"))
     if glbs:
         best = max(glbs, key=lambda f: _ver_rank(f.stem))
         try:

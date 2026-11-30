@@ -11,9 +11,11 @@ API（前端/均可直接 fetch）:
   GET  /api/datasources   → [{file, mtime, kb, poses, verts, uv, textures, sev_max}]
   GET  /api/intake        → [{file, mtime, kb, text}]  进门分析报告列表
   POST /api/analyze       → {"path": 绝对路径}   跑 intake 快速层, 返回报告尾部
-  POST /api/defect        → {"path": .glb 绝对路径} blender 出 defect_<名>.json
-  POST /api/defect        → {"path": .glb, "mode":"anim"} 出 animdefect_<名>.json
+  POST /api/defect        → {"path": .glb 绝对路径} blender 出 reports/defect/<资产>/defect_<名>.json
+  POST /api/defect        → {"path": .glb, "mode":"anim"} 出 reports/defect/<资产>/animdefect_<名>.json
                             （动作逐帧超线边 + 骨归因; 2026-11-29 新增, docs/505）
+                            （读数按资产分目录 = R13-F2 收尾，与 part/uv 的 E2 契约同构；
+                              平铺时代的 reports/defect_*.json 仍被 /api/datasources 读，同名以子目录版为准）
                             （1-3 分钟, 同步阻塞, 前端转圈）
 
 健壮性（2026-11-29 后端审计落地, docs/105）:
@@ -33,6 +35,9 @@ R13 轮（2026-11-30 查看器代码设计锐评落地）:
 import argparse, glob, json, os, subprocess, sys, re, time, threading, shutil, struct, hashlib
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, quote, unquote, parse_qs
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rigcheck_util import ensure_utf8_stdio  # noqa: E402  （UTF-8 stdio 兜底唯一实现）
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)                       # 仓库根
@@ -64,7 +69,27 @@ BLENDER = find_blender()
 
 _STATUS_LOCK = threading.Lock()     # run.py status 会写 status.json, 并发请求串行化
 _DEFECT_LOCK = threading.Lock()     # 同理, defect_<stem>.json
+_NEW_ASSET_LOCK = threading.Lock()  # new_asset.py 幂等拒绝（已存在→exit）+ status 刷新，并发建同名需串行（E7/P3）
+_RENDER_LOCK = threading.Lock()     # part_color 按需渲图（151）：同机 blender -b 并发会抢 GPU/内存，串行
+_BLENDER_HINT = ("Blender 未找到。三种配法任选："
+                 "① 环境变量 RIGCHECK_BLENDER=C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe；"
+                 "② 把 blender.exe 所在目录加进 PATH；"
+                 "③ 装到 C:\\Program Files\\Blender Foundation\\ 默认位（blender_path.py 自动发现）。"
+                 "配好后重启 serve（run.py serve）即生效。")
 _META_CACHE = {}                    # {fp: (mtime, meta)} — datasources 首屏不再每次全量解析
+
+def _path_component_ok(val: str, field: str, max_len: int = 40):
+    """用户输入拼进路径前校验（E7/P1 同类漏洞：HTTP → os.path.join）。
+    拒路径分隔符/父目录跳转/绝对路径标记，返回 None=合法，str=拒绝理由。"""
+    if not val:
+        return None                                # 空值由调用方语义决定（outfit 空=顶层）
+    if any(c in val for c in ("/", "\\", "..", ":", "*", "?", "<", ">", "|", '"')):
+        return f"{field} 不能含路径分隔符或特殊字符"
+    if val.startswith(("_", ".")):
+        return f"{field} 不能以下划线/点开头（保留前缀）"
+    if len(val) > max_len:
+        return f"{field} 过长（>{max_len}）"
+    return None
 
 def _tex_dims(b64):
     """从 base64 头解析贴图分辨率（PNG IHDR / JPEG SOF），并查 2 的幂（mipmap 口径）"""
@@ -237,13 +262,38 @@ def _refimgs(adir):
             outfits = {"默认": top}
         primary = "默认" if has_top else None
 
-    # ── 推测层：扫旧目录形状（*-三视图 / *立绘* / 参考图），按文件名关键词归槽。
-    #    已在权威层（各服装 + 顶层）出现的 rel 去重，不再猜。
+    # ── 推测层：迁移后图已住进规范槽位目录（参考图/{原始立绘,手办图,views}，docs/138），
+    #    角色判定**目录名优先**（路径由迁移保证，可靠），文件名关键词仅兜底旧散图。
+    #    旧「扫 *-三视图/」已无用——迁移后全树 0 个该夹（docs/148）。已在权威层出现的 rel 去重。
     guess = _blank_outfit()
     auth_pool = dict(outfits)
     if has_top:
         auth_pool["_top"] = top
     seen = set(e["rel"] for o in auth_pool.values() for r in SLOT_ROLES for e in o[r])
+
+    def _dir_role(rel: str):
+        """按槽位目录名定位角色（迁移后权威信号）。返回角色或 None。"""
+        parts = rel.replace("\\", "/").split("/")
+        for i, p in enumerate(parts):
+            if p == "参考图":
+                nxt = parts[i + 1] if i + 1 < len(parts) else ""
+                if nxt == "原始立绘": return "art"
+                if nxt == "手办图": return "figma"
+                if nxt == "views": return "_views"  # views 内文件名再细分 front/back…
+        return None
+
+    def _filename_role(n: str):
+        """文件名关键词兜底（旧散图）。"""
+        nlo = n.lower()
+        if "手办图" in n or "figma" in nlo: return "figma"
+        if "lineart" in nlo or "线稿" in n: return "lineart"
+        if "原始立绘" in n or "原立绘" in n or "立绘原图" in n or "原图" == os.path.splitext(n)[0]: return "art"
+        if "t姿" in nlo or "t-pose" in nlo or "tpose" in nlo: return "tpose"
+        if "正面" in nlo or "正视图" in nlo or "front" in nlo: return "front"
+        if "右侧" in nlo or "右视图" in nlo or "right" in nlo: return "right"
+        if "左侧" in nlo or "左视图" in nlo or "侧" in nlo or "side" in nlo: return "left"
+        if "背面" in nlo or "后视图" in nlo or "back" in nlo: return "back"
+        return "other"
 
     def add(fp, role_hint=None):
         n = os.path.basename(fp)
@@ -253,15 +303,19 @@ def _refimgs(adir):
             return
         if role_hint:
             role = role_hint
-        elif "手办图" in n or "figma" in nlo: role = "figma"
-        elif "lineart" in nlo or "线稿" in n: role = "lineart"
-        elif "原始立绘" in n or "原立绘" in n or "立绘原图" in n or "原图" == os.path.splitext(n)[0]: role = "art"
-        elif "t姿" in nlo or "t-pose" in nlo or "tpose" in nlo: role = "tpose"
-        elif "正面" in nlo or "正视图" in nlo or "front" in nlo: role = "front"
-        elif "左侧" in nlo or "左视图" in nlo or "侧" in nlo or "side" in nlo: role = "left"
-        elif "右侧" in nlo or "右视图" in nlo or "right" in nlo: role = "right"
-        elif "背面" in nlo or "后视图" in nlo or "back" in nlo: role = "back"
-        else: role = "other"
+        else:
+            # 目录名优先（迁移后可靠信号），文件名兜底
+            drole = _dir_role(rel)
+            if drole == "_views":
+                # views/ 内按文件名细分 front/back/left/right/tpose；判不出归 other（不误判 art）。
+                # tpose 保留：docs/002 §11.7 槽位定义 views 含 tpose（迁移遗留 T 姿图住 views/，
+                # 全判 other 会让 tpose 槽永远空、图被藏进 other）。art/figma 仍降 other。
+                role = _filename_role(n)
+                if role in ("art", "figma"): role = "other"  # views 内不会有立绘/手办整图
+            elif drole:
+                role = drole
+            else:
+                role = _filename_role(n)
         if role not in guess:
             return
         seen.add(rel)
@@ -269,8 +323,8 @@ def _refimgs(adir):
 
     for root_d, dirs, files in os.walk(base):
         dirs[:] = [x for x in dirs if not x.startswith(".") and x not in ("绑定成品", "参考AI建模")]
-        if not any("三视图" in x or "立绘" in x or "参考图" in x for x in dirs) \
-           and not any(k in os.path.basename(root_d) for k in ("三视图", "立绘", "参考图")):
+        if not any("参考图" in x or "立绘" in x or "三视图" in x for x in dirs) \
+           and not any(k in os.path.basename(root_d) for k in ("参考图", "立绘", "三视图")):
             continue
         for f in files:
             if f.lower().endswith(IMG_EXT):
@@ -327,6 +381,23 @@ def _asset_of(fp):
     return None
 
 
+def defect_out_path(src, prefix, stem):
+    """defect/animdefect 读数落盘位置：reports/defect/<资产>/<prefix>_<stem>.json（R13-F2 收尾）。
+
+    平铺时代 `defect_unicorn_tripo.json`（战舰少女）与 `defect_unicorn.json`（碧蓝航线）同族名，
+    跨资产互相看得见、按名猜归属；落进资产目录后**目录即归属**，同 stem 也不再互踩。
+    认不出资产（仓外 GLB）时落 `_unsorted/`——仍是一资产一目录，不回平铺。"""
+    adir = _asset_of(src) or "_unsorted"
+    d = os.path.join(REPORTS, "defect", adir)
+    os.makedirs(d, exist_ok=True)
+    return os.path.join(d, f"{prefix}_{stem}.json")
+
+
+def reports_url(fp):
+    """读数文件 → 前端 URL（保留子目录；平铺时代写死 `reports/` + basename 的写法在这会断链）。"""
+    return "/_rigcheck/reports/" + os.path.relpath(fp, REPORTS).replace(os.sep, "/")
+
+
 def _glb_skins(fp):
     """GLB 的 skin 节点名（= 骨架名）：只读 JSON chunk，纯 stdlib，不开 Blender。
     用途是**选探针**——探针 json 的 armature 与交付件 skin 名逐资产唯一对应，
@@ -381,7 +452,9 @@ def _partmap(adir):
     stems = {}
     for md in rec.get("model_dirs") or []:
         for n in md.get("objs") or []:
-            stem = os.path.splitext(n)[0]
+            # v3：objs 现记相对 md 的路径（可能含子层，如 智能网格/x.obj）。
+            # 读数文件名契约是 <件名>_parts.json 不带子层 → stem 取 basename。
+            stem = os.path.splitext(os.path.basename(n))[0]
             e = {"name": n, "dir": md["dir"], "registered": False, "url_md": "/" + quote(md["dir"] + "/" + n)}
             jp = os.path.join(pdir, stem + "_parts.json")
             if os.path.isfile(jp):
@@ -409,10 +482,14 @@ def _partmap(adir):
             pass
     # part_color PNG：只认 E1e 的 <tag>_meta.json（in 字段对上本资产 obj）。
     # 旧图（honami_parts 等无 meta）不关联——142 D5：页面给复制命令按需重渲，不猜名。
+    # 归属口径 = **输出目录名 `<资产>_parts`**（AGENTS「目录即归属」惯例；meta.in 只是裸文件名，
+    # 拷贝同名件会跨资产误关联——2026-11-30 模拟新用户实测 pngs 混入真丛雨图）。
     for mp in glob.glob(os.path.join(REPORTS, "*_parts", "*_meta.json")):
         try:
+            if os.path.basename(os.path.dirname(mp)) != adir + "_parts":
+                continue
             m = _load_json_checked(mp)
-            stem = os.path.splitext(m.get("in") or "")[0]
+            stem = os.path.splitext(os.path.basename(m.get("in") or ""))[0]
             if stem in stems:
                 rel = os.path.relpath(os.path.dirname(mp), HERE).replace("\\", "/")
                 out["pngs"].append({"in": m["in"], "tag": m.get("tag"),
@@ -470,14 +547,22 @@ class Handler(SimpleHTTPRequestHandler):
         self.last_path = urlparse(self.path).path
         p = urlparse(self.path).path
         if p == "/":
+            # 302 必须带上原 query：深链 /?asset=X&tab=overview 走的是根路径，
+            # 原先写死 Location 把 query 丢了 → location.search 清空 → app.js 的
+            # preDir=q.get('asset') 拿到 null，无头/分享深链都退回空态（2026-11-30 CDP 实测）。
+            qs = urlparse(self.path).query
+            loc = "/_rigcheck/defect_viewer/index.html" + (("?" + qs) if qs else "")
             self.send_response(302)
-            self.send_header("Location", "/_rigcheck/defect_viewer/index.html")
+            self.send_header("Location", loc)
             self.end_headers()
             return
         if p == "/api/datasources":
             out = []
             # B 层进门体检 JSON（obj_peek/part_peek/uv_peek/rigfit 等）+ 缺陷导出，两类都进数据源
-            pats = ("defect_*.json", "animdefect_*.json", "*obj_peek*.json", "*objpeek*.json",
+            # 缺陷读数自 R13-F2 起落 reports/defect/<资产>/；平铺 patterns 保留 = 迁移前的读数仍可读
+            pats = ("defect/*/defect_*.json", "defect/*/animdefect_*.json",
+                    "defect_*.json", "animdefect_*.json",
+                    "*obj_peek*.json", "*objpeek*.json",
                     "*part_peek*.json", "*rigfit*.json", "*uv_peek*.json", "e1_*.json",
                     "ref_overlay_*.json")
             seen = set()
@@ -485,20 +570,26 @@ class Handler(SimpleHTTPRequestHandler):
                 for fp in sorted(glob.glob(os.path.join(REPORTS, pat)),
                                  key=os.path.getmtime, reverse=True):
                     b = os.path.basename(fp)
-                    if b not in seen:
-                        seen.add(b)
-                        raw = defect_meta(fp)
-                        src = raw.get("src") or ""
-                        # 别 pop：defect_meta 返回的是 _META_CACHE 里的那个 dict，改它就改坏了缓存
-                        # （首请求正常、之后 asset 恒 None——2026-11-30 实测踩过）
-                        meta = {k: v for k, v in raw.items() if k != "src"}
-                        out.append({"file": "/_rigcheck/reports/" + b, "kind": _kind(b),
-                                    "name": b, "mtime": os.path.getmtime(fp),
-                                    "kb": os.path.getsize(fp) // 1024,
-                                    "asset": _asset_of(src),                    # R13-F2 归属真源
-                                    "src_name": os.path.basename(src) or None,
-                                    "probe_name": os.path.basename(meta.get("probe_ref") or "") or None,
-                                    **meta})
+                    rel = os.path.relpath(fp, REPORTS).replace(os.sep, "/")
+                    if rel in seen:          # 同一份文件被两条 pattern 命中（平铺 + 子目录）
+                        continue
+                    seen.add(rel)
+                    raw = defect_meta(fp)
+                    src = raw.get("src") or ""
+                    # 别 pop：defect_meta 返回的是 _META_CACHE 里的那个 dict，改它就改坏了缓存
+                    # （首请求正常、之后 asset 恒 None——2026-11-30 实测踩过）
+                    meta = {k: v for k, v in raw.items() if k != "src"}
+                    out.append({"file": "/_rigcheck/reports/" + rel, "rel": rel, "kind": _kind(b),
+                                "name": b, "mtime": os.path.getmtime(fp),
+                                "kb": os.path.getsize(fp) // 1024,
+                                "asset": _asset_of(src) or (rel.split("/")[1] if rel.startswith("defect/") else None),
+                                # R13-F2 归属真源：读数里的源路径优先，认不到退回「所在目录=资产」
+                                "src_name": os.path.basename(src) or None,
+                                "probe_name": os.path.basename(meta.get("probe_ref") or "") or None,
+                                **meta})
+            nested = {x["name"] for x in out if x["rel"].startswith("defect/")}
+            # 平铺同名副本剔掉：目录才是归属真源，留着会让前端按名命中迁移前的旧份
+            out = [x for x in out if x["rel"].startswith("defect/") or x["name"] not in nested]
             out.sort(key=lambda x: -x["mtime"])
             return self._json(out)
         if p == "/api/status":
@@ -525,6 +616,9 @@ class Handler(SimpleHTTPRequestHandler):
             d["shots_dirs"] = [os.path.basename(x) for x in glob.glob(os.path.join(REPORTS, "shots_*"))]
             d["md_dangling"] = d.get("md_dangling") or []
             d["viewer"] = {"sha": VIEWER_SHA, "started": VIEWER_STARTED, "port": self.server.server_address[1]}
+            # 环境状态（2026-11-30 指导需求）：blender 找不找得到直接告诉前端，
+            # 缺了变体页渲图按钮给「怎么配」而不是点了报错——人和 AI 都少绕路。
+            d["env"] = {"blender": BLENDER or None}
             # 界面专属富化：基准立绘（refs 登记优先，退三视图目录启发式）。
             # 读数类字段（known_limits/deform_summary/anim_summary/reasons/versions）
             # 2026-11-30 起由 status_scan 直接写进 status.json，本处不再二次注入（R13-F6）。
@@ -588,6 +682,11 @@ class Handler(SimpleHTTPRequestHandler):
             rel_in = req.get("rel", "")     # 仓库内相对路径（推测图晋升），优先于外部 path
             role = req.get("role", "art")
             outfit = (req.get("outfit") or "").strip()
+            _bad = _path_component_ok(adir, "dir", 80)   # E7/P1 同类：isdir 挡不住 ../existing
+            if not _bad:
+                _bad = _path_component_ok(outfit, "outfit")
+            if _bad:
+                return self._json({"error": _bad}, 400)
             if not os.path.isdir(os.path.join(ROOT, adir)) or adir.startswith(("_", "docs", "reports")):
                 return self._json({"error": f"资产目录不存在: {adir}"}, 400)
             # 源文件：外部绝对 path 优先；否则仓库内 rel（晋升推测图，已在资产目录里）
@@ -676,25 +775,79 @@ class Handler(SimpleHTTPRequestHandler):
             name = (req.get("name") or "").strip()
             series = (req.get("series") or "").strip()
             outfit = (req.get("outfit") or "").strip()
+            target = (req.get("target") or "").strip()     # E7：计划块（目标精度/拓扑）
+            fmt = (req.get("format") or "").strip()        # E7：导出格式（登记用）
+            multi = bool(req.get("multi"))                 # E7：多服饰声明
+            plan = (req.get("plan") or "").strip()         # E7：自由备注
             argv = [PY, os.path.join(HERE, "new_asset.py"), name]
             if series:
                 argv += ["--series", series]
             if outfit:
                 argv += ["--outfit", outfit]
+            if target:
+                argv += ["--target", target]
+            if fmt:
+                argv += ["--format", fmt]
+            if multi:
+                argv += ["--multi"]
+            if plan:
+                argv += ["--plan", plan]
             try:
-                r = _run(argv, 60)
+                with _NEW_ASSET_LOCK:                # E7/P3：并发建同名串行化
+                    r = _run(argv, 60)
+                    if r.returncode != 0:            # 非法名/已存在 → new_asset 自己拒（sys.exit），回 400
+                        msg = (r.stdout + r.stderr).strip().splitlines()
+                        return self._json({"error": msg[0] if msg else "建资产失败"}, 400)  # msg[0]：拒绝理由在首行
+                    # 建成功 → 让 status 缓存过期，前端切资产时 /api/status?force=1 立刻见新目录
+                    try:
+                        _run([PY, os.path.join(HERE, "run.py"), "status", ROOT], 120)
+                    except Exception:
+                        pass
             except subprocess.TimeoutExpired:
                 return self._json({"error": "建资产超时(>60s)"}, 504)
-            if r.returncode != 0:                      # 非法名/已存在 → new_asset 自己拒（sys.exit），回 400
-                msg = (r.stdout + r.stderr).strip().splitlines()
-                return self._json({"error": msg[-1] if msg else "建资产失败"}, 400)
-            # 建成功 → 让 status 缓存过期，前端切资产时 /api/status?force=1 立刻见新目录
-            try:
-                _run([PY, os.path.join(HERE, "run.py"), "status", ROOT], 120)
-            except Exception:
-                pass
             return self._json({"ok": True, "dir": name,
                                "log": "\n".join((r.stdout + r.stderr).strip().splitlines()[-6:])})
+
+        if p == "/api/render-variant":   # 151：变体页按需渲 part_color 平涂分色图（点卡片触发，
+            #                            不破 variant_scan「纯 Python 不开 Blender」红线）
+            adir, rel = req.get("dir", ""), req.get("obj", "")
+            if not adir or any(s in adir for s in ("/", "\\", "..")) or adir.startswith(("_", ".")):
+                return self._json({"error": "非法资产目录名"}, 400)
+            rec = _status_asset(adir)
+            if rec is None:
+                return self._json({"error": "status.json 无此资产（先跑 run.py status）"}, 404)
+            # 白名单：obj 必须是该资产 model_dirs 里登记过的相对路径——防任意路径读取/执行
+            src = None
+            for md in rec.get("model_dirs") or []:
+                for n in md.get("objs") or []:
+                    if n == rel:
+                        cand = os.path.normpath(os.path.join(ROOT, md["dir"], n))
+                        if os.path.isfile(cand):
+                            src = cand
+                        break
+                if src:
+                    break
+            if src is None:
+                return self._json({"error": f"该 obj 不在 {adir} 的登记件清单里（先跑 variant_scan）"}, 400)
+            if not BLENDER:
+                return self._json({"error": "找不到 blender.exe",
+                                   "hint": _BLENDER_HINT}, 500)
+            stem = re.sub(r"[^\w\-]", "_", os.path.splitext(os.path.basename(rel))[0])
+            outdir = os.path.join(REPORTS, adir + "_parts")
+            cmd = [BLENDER, "-b", "--factory-startup", "--python", os.path.join(HERE, "part_color.py"),
+                   "--", "--in", src, "--outdir", outdir, "--tag", stem + "_p", "--meta"]
+            with _RENDER_LOCK:
+                try:
+                    r = _run(cmd, 300)
+                except subprocess.TimeoutExpired:
+                    return self._json({"error": "blender 渲图超时(>300s)被终止"}, 504)
+            pngs = sorted(glob.glob(os.path.join(outdir, stem + "_p_*.png")))
+            if not pngs:
+                tail = "\n".join((r.stdout + r.stderr).strip().splitlines()[-6:])
+                return self._json({"error": "渲图无产物", "log": tail}, 500)
+            # partmap 缓存在前端（app.js _CACHES），后端只回 ok，前端渲完自己 cacheDel 重取
+            return self._json({"ok": True, "tag": stem + "_p", "total_parts": len(pngs),
+                               "pngs": [os.path.basename(x) for x in pngs]})
 
         if p == "/api/defect":       # 深检层: blender defect_export (GLB 形变模式) / 动作模式
             path = req.get("path", "")
@@ -708,7 +861,8 @@ class Handler(SimpleHTTPRequestHandler):
             stem = re.sub(r"[^\w\-]", "_", os.path.splitext(os.path.basename(path))[0])
             if mode == "anim":
                 # 动作模式: 逐帧超线边 + 骨归因（2026-11-29, docs/505）
-                out = os.path.join(REPORTS, f"animdefect_{stem}.json")
+                # 动作模式: 逐帧超线边 + 骨归因（2026-11-29, docs/505）
+                out = defect_out_path(path, "animdefect", stem)
                 cmd = [BLENDER, "-b", "--python", os.path.join(HERE, "anim_defect_export.py"),
                        "--", "--glb", path, "--out", out]
                 for k in ("step", "top_frames", "top_edges"):
@@ -726,10 +880,10 @@ class Handler(SimpleHTTPRequestHandler):
                 except Exception:
                     pass
                 tail = "\n".join((r.stdout + r.stderr).strip().splitlines()[-12:])
-                return self._json({"ok": ok, "out": "/_rigcheck/reports/" + os.path.basename(out),
+                return self._json({"ok": ok, "out": reports_url(out),
                                    "asset": _asset_of(path),
                                    "log": tail})
-            out = os.path.join(REPORTS, f"defect_{stem}.json")
+            out = defect_out_path(path, "defect", stem)
             # 探针自动匹配（R13-F5）：认「GLB 皮肤名 ↔ 探针 armature」（逐资产唯一）。
             # 旧判据是「与 stem 的公共前缀最长」，全 0 分时 max() 返回 glob 首个 →
             # 拿别的骨架的姿态清单出数，下游整批 SKIP 仍报成功（莲→luhua、碧蓝→tripo 实测）。
@@ -755,7 +909,7 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception:
                 pass
             tail = "\n".join((r.stdout + r.stderr).strip().splitlines()[-12:])
-            return self._json({"ok": got is not None, "out": "/_rigcheck/reports/" + os.path.basename(out),
+            return self._json({"ok": got is not None, "out": reports_url(out),
                                "asset": _asset_of(path),
                                "probe": os.path.basename(probe) if probe else None,
                                "probe_how": probe_how,
@@ -778,8 +932,7 @@ def _port_busy(port):
 def main(port=8123):
     """起服务。run.py serve 直接把 port 传进来（R13-F10：入口收进编排器）。"""
     if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+        ensure_utf8_stdio()
     if _port_busy(port):
         print(f"[viewer] × 127.0.0.1:{port} 已有服务在听——多半是上一轮没关的 viewer_serve。")
         print("           两个进程同端口会随机分走请求，读数来自哪份代码无从判断。")

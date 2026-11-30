@@ -14,6 +14,39 @@ GATE_HEIGHT_RATIO = 0.009
 # 此前阈值 200 散在 uv_peek / glb_uv_peek / intake_watch / e1_gate 四处。
 UV_ISLAND_GATE = 200
 
+# 入场预算分档（AGENTS「入场预算」）。原在 run.py，rigfit 反向 `from run import` 取用 →
+# run.py↔rigfit 软循环（R15-F4）。下沉到此（纯 Python、无 bpy），run 与 rigfit 都从这取。
+# 三角面口径来自 VRChat 官方分档与手游二次元行业口径；骨数是工程取值（自定，非外标）。
+BUDGET_TIERS = {
+    "quest":     {"tri": 7500,  "bones": 75},
+    "vrchat-pc": {"tri": 32000, "bones": 75},
+    "mobile":    {"tri": 35000, "bones": 90},
+    "pc":        {"tri": 80000, "bones": 150},
+    # 道具档（2026-11-28 加，口径来源 docs/013「性能四维」）：道具不含形变，只卡面数。
+    # 实战链：混元 AI 拓扑最小 5,000 面 → 几何抽象成硬边 + 按法线方向减面 → 1,300 面，
+    # 目标 ≤1,500。bones=0 表示不查骨数（道具通常无骨）。
+    "prop":      {"tri": 1500,  "bones": 0},
+}
+
+# 迁移快照夹（2026-11-30，docs/148）：docs/148 存储改造把旧布局整树搬来备份、按 v3 命名迁回根后，
+# 物理保留在盘上当快照，**整夹退出版本控制**（.gitignore 已排除，3.7 GB 模型也不该进 git）。
+# 快照不是交付件、不参与 STALE_FREEZE 判定（判据只认 绑定成品/ 指针），对它做全量哈希 /
+# 全树扫描 / 重复文档比对全是纯浪费（实测备份夹占 backup_manifest 的 350/718 行、doctor ~9s）。
+# 全名带全角逗号，三处 SKIP 名单（backup_manifest / toollint / docdup）都引用本常量，
+# 防「资产区结构设计」这种长中文名多处手写漂移（R19-F6 单一事实源同款规矩）。
+SNAPSHOT_BACKUP_DIR = "资产工作台改造第二环，重构资产区结构设计，模型备份"
+
+
+def _ratio_band(ratio: float) -> str:
+    """面骨比的定性档（run.py budget / rigfit 共用同一口径）。"""
+    if ratio <= 500:
+        return "顺"
+    if ratio <= 2000:
+        return "可做"
+    if ratio <= 10000:
+        return "硬分段必现"
+    return "绑不动"
+
 
 def sha256_of(path, full: bool = False, short: int | None = None) -> str | None:
     """文件 sha256（分块读，防大文件爆内存）。失败返回 None（调用方自行降级）。
@@ -106,6 +139,37 @@ def parse_kv_argv(argv=None) -> dict:
     return kv
 
 
+def load_obj_faces(path):
+    """读 OBJ 的 v/f 两类行，返回 (nv, (xs, ys, zs), faces)；顶点 1-based。
+
+    焊 0.1mm 映射（round4 量化 + qmap/remap）也在这里：weld_remap[i] = i 或更小的代表序号。
+    R16-F6：obj_peek.peek 与 part_peek.load_obj 两份逐字实现（含焊接映射）收敛到此；
+    uv_peek 不走这里——它读 vt 坐标本体与 v/vt 双索引，字段不同不算同一段逻辑。
+    """
+    nv = 0
+    xs, ys, zs = [], [], []
+    faces = []
+    with open(path, "r", encoding="utf-8", errors="ignore") as f:
+        for line in f:
+            if line.startswith("v "):
+                nv += 1
+                p = line.split()
+                xs.append(float(p[1]))
+                ys.append(float(p[2]))
+                zs.append(float(p[3]))
+            elif line.startswith("f "):
+                faces.append([int(t.split("/")[0]) for t in line.split()[1:]])
+    qmap, remap = {}, {}
+    for i, (x, y, z) in enumerate(zip(xs, ys, zs), 1):
+        key = (round(x, 4), round(y, 4), round(z, 4))
+        if key in qmap:
+            remap[i] = qmap[key]
+        else:
+            qmap[key] = i
+            remap[i] = i
+    return nv, (xs, ys, zs), faces, remap, len(qmap)
+
+
 def components(nv: int, edges):
     """顶点连通块 id（并查集）。返回 (ids: int32 数组, 块数)。
 
@@ -134,3 +198,20 @@ def components(nv: int, edges):
             ids[r] = len(ids)
         out[i] = ids[r]
     return out, len(ids)
+
+def weld_remap(xs, ys, zs):
+    """焊接模拟的量化重映射：0.1mm 网格量化坐标 → {1-based 顶点号: 合并后代表顶点号}。
+
+    R17-F5（R16-F6 的正确收敛物）：obj_peek 与 part_peek 的 qmap/remap 段逐字重复；
+    `components()` 是边列表并查集，与「按量化键合并重复坐标」不是一件事，别混用。
+    两消费方拿到 remap 后各自重建面拓扑（消费形态不同，不强并）。
+    """
+    qmap, remap = {}, {}
+    for i, (x, y, z) in enumerate(zip(xs, ys, zs), 1):
+        key = (round(x, 4), round(y, 4), round(z, 4))
+        if key in qmap:
+            remap[i] = qmap[key]
+        else:
+            qmap[key] = i
+            remap[i] = i
+    return remap

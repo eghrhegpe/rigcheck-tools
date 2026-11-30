@@ -231,9 +231,12 @@ def check(root: Path) -> tuple[list[str], list[str]]:
             if tier == _EVIDENCE_MUST_EXIST_FOR and not ev:
                 problems.append(f"{fwhere}：档位「已复核」必须挂证据路径"
                                 f"（渲染图/读数 JSON/源码行号），没有就不能算已复核")
-            # 只要写了证据就必须存在（不管档位）——写了不存在的路径等于没挂
+            # 只要写了证据就必须存在（不管档位）——写了不存在的路径等于没挂。
+            # 证据允许带源码行号（`_rigcheck/x.py:29-31`）：剥掉 :行号 段再查存在性，
+            # 整串当路径查在 Windows 下永远 False（`:` 不是合法文件名字符），R16 实测 24 假红。
             for e in ev:
-                if not (root / str(e)).exists():
+                ep = re.sub(r":[0-9]+(-[0-9]+)?$", "", str(e))
+                if not (root / ep).exists():
                     problems.append(f"{fwhere}：证据路径不存在 → `{e}`")
 
             if status == "采纳":

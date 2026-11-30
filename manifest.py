@@ -166,6 +166,26 @@ def main():
     probe = load(args.probe)
     anim = load(args.anim)
 
+    # probe/anim 报告的必需字段护栏（R15-F9 收尾）：探针顶层字段全走 .get() 容错，
+    # 探针改字段名 → 这里读出 None/0 → asset.json 静默缺块（gate 段早有 raise 护栏，这两段没有）。
+    # frames 条目字段是直接下标（KeyError 会炸），顶层才是静默面——这里只挡顶层必需键。
+    _REQUIRED = {
+        # R17-F1：poses_blocked/blocked_bones/named_poses 是 run.py「.blend 空跑→GLB 补跑」
+        # 的触发源（run.py:458-459 .get(...,0) 静默归零会让空跑伪装成通过），必须进护栏。
+        "--probe": ("--probe", probe, ("armature", "gate_mm", "height_m", "poses_run", "failed_poses",
+                                       "poses_blocked", "blocked_bones", "named_poses")),
+        "--anim": ("--anim", anim, ("armature", "gate_mm", "frames")),
+    }
+    for flag, doc_json, required in _REQUIRED.values():
+        if doc_json is None:
+            continue
+        missing = [k for k in required if k not in doc_json]
+        if missing:
+            raise SystemExit(
+                f"{flag} {args.probe if flag == '--probe' else args.anim} 缺必需字段：{missing}\n"
+                f"探针报告 schema 变了？manifest 消费端按字段名取值，缺了会静默写 None/0。"
+                f"重跑对应探针，或修 manifest 的消费字段。")
+
     # gate 报告必须对得上当前 --glb：manifest 按文件路径匹配读数。
     # 旧版匹配不到就静默丢掉 geometry/rig/glb_gate 整段，asset.json 看着生成了其实缺块。
     if args.gate and gate is None:

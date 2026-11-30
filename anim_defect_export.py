@@ -1,7 +1,7 @@
 # AI生成
 """anim_defect_export.py — 把**动作**的逐帧超线边导出成 defect_viewer 能直接渲的 JSON。
 
-    blender -b --python _rigcheck/anim_defect_export.py -- --glb x.glb --out animdefect_x.json
+    blender -b --python _rigcheck/anim_defect_export.py -- --glb x.glb --out _rigcheck/reports/defect/<资产>/animdefect_x.json
     可选：--step 2 --top-frames 40 --top-edges 200 --actions idle,walk_cycle
 
 为什么要有这个（2026-11-29）：

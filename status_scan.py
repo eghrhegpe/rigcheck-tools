@@ -100,8 +100,8 @@ def _parse_pointer(text: str):
     return None, None
 
 
-_ASSET_MARKERS = ("asset.json", "说明.md", "绑定成品", "obj原始模型",
-                  "glb原始模型", "模型输出", ".work")
+_ASSET_MARKERS = ("asset.json", "说明.md", "绑定成品", "生成源",  # 生成源 = v3 命名（docs/148）
+                  "obj原始模型", "glb原始模型", "模型输出", ".work")  # 后三个 = LEGACY 双轨兜底
 
 
 def _sub_dirs(d: Path, *names: str) -> list:
@@ -122,23 +122,80 @@ def _sub_dirs(d: Path, *names: str) -> list:
     return out
 
 
-def _has_mesh_dirs(d: Path, ext: str) -> list:
-    """子目录里装了 `ext` 的目录（不管它叫什么名字）。
+def _mesh_files(d: Path, ext: str, seen: set | None = None) -> list:
+    """资产目录下全部 `ext` 输入件（不管目录叫什么名字、在第几层）。
 
     避开名录枚举：模型目录的命名法还在演进（`obj原始模型` → `obj原始模型（混元3d-3.0）`
-    → `obj智能拓扑模型（tripo3d-p2）` → `glb原始高精度模型（tripo3d-p2）`），
-    按目录名匹配永远追不上。改用文件系统事实：目录里有 .obj 就是 obj 输入侧。
-    排除 `.work`（中间件）与 `绑定成品`（那里是交付件，不是输入）。
+    → `生成源（tripo3d-p2）/智能网格/v1`，docs/148 三层），按目录名或固定深度匹配
+    永远追不上。改用文件系统事实：路径上有 .obj 就是 obj 输入侧。
+    排除 `.work`（中间件）与 `绑定成品`（那里是交付件，不是输入），
+    以及生成源整棵内名为 `_split` 的分件夹（R19-S4，见下方注释）。
+    R18-F1：v3 层二/层三把件埋到两层以下，旧一层直扫实测漏掉 6 资产
+    （丛雨 obj_count=0 / 百可花 _source_tri=None），改整树收集。
+    服装层（docs/138：含 参考图/绑定成品/生成源 的一级子目录）是衣服不是模型，
+    里面的 .obj 是分件素材不进 obj 输入侧——与旧口径行为一致，不误收。
     """
     out = []
     for p in d.iterdir():
         if not p.is_dir() or p.name.startswith((".", "_")) or p.name == "绑定成品":
             continue
+        if p.name == "参考图" or _is_outfit_dir(p):
+            continue            # 参考图槽位/服装层：非模型输入侧
         try:
-            if any(q.is_file() and q.suffix.lower() == ext for q in p.iterdir()):
-                out.append(p)
+            if p.name == "生成源" or p.name.startswith("生成源"):
+                # 生成源整棵都算输入侧（层二选项/层三变体都在里面）。
+                # R19：排除 _split/ 分件夹——莲实测 智能网格/3-拆件/_split/{arms,face…}.obj
+                # 被当变体数进 obj_count（7≠1）。分件按**夹子**排除而非文件名
+                # （对照测试 test_variant_scan.py：S4 排 _split 6/6，S5 排分件名在中文分件/
+                # 撞 token 整模上各崩一次）。整模即便住在 3-拆件/ 里也照数。
+                out += [q for q in p.rglob("*")
+                        if q.is_file() and q.suffix.lower() == ext
+                        and "_split" not in q.relative_to(p).parts]  # R20-F1: 只看 p 以下分量，仓库路径含 _split 不误杀
+            else:
+                # 其他目录（LEGACY 旧名 / 未识别）：旧口径只看一层，保持不加深挖
+                # ——LEGACY 件历史平铺，加深会连带 .work 外的杂项目录
+                if any(q.is_file() and q.suffix.lower() == ext for q in p.iterdir()):
+                    out += [q for q in p.iterdir()
+                            if q.is_file() and q.suffix.lower() == ext]
         except PermissionError:
             continue
+    return out
+
+
+def _is_outfit_dir(d: Path) -> bool:
+    """服装层目录（docs/138）：一级子目录含 参考图/绑定成品/生成源 之一即服装。
+    status_scan 侧轻量复制（run.py 的 _is_outfit_dir 不在本模块）——只判名字，不递归。"""
+    try:
+        for c in d.iterdir():
+            if c.is_dir() and (c.name == "参考图" or c.name == "绑定成品"
+                               or c.name == "生成源" or c.name.startswith("生成源")):
+                return True
+    except PermissionError:
+        pass
+    return False
+
+
+def _has_mesh_dirs(d: Path, ext: str) -> list:
+    """装了 `ext` 的目录（不管它叫什么名字）——旧接口保留，供只认「目录」的调用方。
+
+    R18-F1：v3 多层结构下一个目录会同时装 v1..v4 变体（智能网格/），
+    「目录清单」不再等于「件清单」；要件清单用 _mesh_files()。此处返回
+    含 ext 的最外层目录（生成源按整棵命中算根），objs 字段保持兼容。
+    """
+    out = []
+    files = _mesh_files(d, ext)
+    if not files:
+        return out
+    # 按 ext 件所在的「资产根下一级」目录归组（生成源多层折回根）
+    top = {}
+    for f in files:
+        rel = f.relative_to(d)
+        first = rel.parts[0] if rel.parts else ""
+        top.setdefault(first, []).append(f)
+    for name in sorted(top):
+        p = d / name
+        if p.is_dir():
+            out.append(p)
     return out
 
 
@@ -270,22 +327,29 @@ def scan_asset(root: Path, d: Path) -> dict:
     # 控制台 F2 变体页不知道该扫哪个目录；asset.json 侧 generation.variants 有 --gen-variant
     # 但从未用过）。路径=仓库根相对，正斜杠，与 files.*.raw 同口径。
     _mdirs = _has_mesh_dirs(d, ".obj")
-    objs = [p for md in _mdirs for p in md.iterdir()
-            if p.is_file() and p.suffix.lower() == ".obj"]
+    objs = _mesh_files(d, ".obj")            # R18-F1：v3 多层件清单（目录≠件，丛雨智能网格/一目录四变体）
     rec["obj_count"] = len(objs)
     rec["model_dirs"] = sorted(
         [{"dir": str(md.relative_to(root)).replace("\\", "/"),
-          "objs": sorted(p.name for p in md.iterdir()
-                         if p.is_file() and p.suffix.lower() == ".obj")}
+          # R20-F2：objs 从已全树收集的 `objs` 里按 md 过滤——旧口径 `_mesh_files(md, ".obj")`
+          # 把 md（生成源根）当资产根扫，LEGACY 分支只扫一层，漏掉 智能网格/ 子层
+          # （实测 4 资产蕾娜/所长/莲/静羽 obj_count=1 但 model_dirs.objs=[]）。
+          "objs": sorted(str(p.relative_to(md)).replace("\\", "/")
+                         for p in objs if p.is_relative_to(md))}
          for md in _mdirs],
         key=lambda e: e["dir"])
-    upstream = [p for ud in _has_mesh_dirs(d, ".glb") for p in ud.iterdir()
-                if p.is_file() and p.suffix.lower() == ".glb"]
+    upstream = _mesh_files(d, ".glb")
     rec["upstream_glb"] = len(upstream)
-    # 空模型目录 = 生成件丢失（原 INPUT_MISSING 的语义，改按「目录名含 模型 且里面空」判）
+    # 空生成源目录 = 生成件未进门/丢失（v3 双轨认名，148）。
+    # 注意：新脚手架占位 `生成源（待定）/` 也是空的——但它同时无 asset.json 无绑定成品，
+    # 会报红旗。这是**预期信号**（生成件确实还没进门），与旧名行为一致，非误报。
+    # R19-F6：判据改用 is_model_dir_name（旧 `"模型" in name` 子串判太宽：
+    # 半角括号临时目录、`obj再贴图模型失败案例（…）`、`腾讯混元模型（…）` 这类
+    # run/layout 不认的目录，空判却认——test_layout_names.py 实测 4 处漂移全在这条）。
     empty_dirs = [p for p in d.iterdir()
                   if p.is_dir() and not p.name.startswith((".", "_"))
-                  and p.name != "绑定成品" and "模型" in p.name
+                  and p.name != "绑定成品"
+                  and is_model_dir_name(p.name)
                   and not any(p.iterdir())]
     if empty_dirs and not objs and data is None and not bound.is_dir():
         flag("red", "INPUT_MISSING",
@@ -414,16 +478,30 @@ def scan_asset(root: Path, d: Path) -> dict:
 # .work / _rigcheck/reports 等瞬态位置故意不在名单里。
 # 解析基准：AGENTS.md 按树根，docs/*.md 里 `../资产/...` 与裸 `绑定成品/...` 按任意资产目录兜底
 # （docs 里的这类引用历来是资产相对路径）。
-# 目录名可带来源后缀（docs/124：`obj原始模型（混元3d-3.0）`），全角括号为该后缀的唯一分隔符。
-# obj/glb/fbx 系的目录名还在演进（原始模型 / 智能拓扑模型 / 高精度模型），故按「前缀+模型」通配。
-_DIR_NAMES = (r"(?:(?:绑定成品|模型输出|生成基础建模)"
-              r"|(?:(?:obj|glb|fbx)[^\s`|/]*?模型|(?:三角面|四边面)原始模型))"
-              r"(?:（[^）]*）)?")
+# 目录名可带来源后缀（docs/002 §11.1.1、docs/148），全角括号为该后缀的唯一分隔符。
+# v3 新命名 `生成源（…）` 为主；旧格式前缀（obj原始模型/obj智能拓扑模型/glb高精度模型…）LEGACY 双轨兜底。
+# R19-F6：**单一事实源**——模型目录名判定只定义这一份（is_model_dir_name），
+# run.py 的 _is_model_dir 委托它（此前两处独立定义实测漂移：`-变体` 尾缀 run 认 status 不认、
+# LEGACY 前缀字符类不一致。对照矩阵见 test_layout_names.py）。
+MODEL_DIR_SRC = (r"(?:生成源(?:（[^）]*）)?(?:-[^\s]*)?"
+                 r"|(?:(?:obj|glb|fbx)[^\s`|/]*?模型|(?:三角面|四边面)原始模型))"
+                 r"(?:（[^）]*）)?")
+# 定名目录（不是 MODEL_DIR_SRC 正则能表达的）也进同一词表，三判据共用。
+MODEL_DIRS_EXTRA = {"模型输出", "生成基础建模"}
+_MODEL_DIR_RE = re.compile(r"^" + MODEL_DIR_SRC + r"$")
+
+def is_model_dir_name(name: str) -> bool:
+    """模型目录名判定的唯一入口（run.py layout / 空目录红旗 / docs 指针正则都走这里）。"""
+    return name in MODEL_DIRS_EXTRA or bool(_MODEL_DIR_RE.match(name))
+
+_DIR_NAMES = (r"(?:绑定成品|" + "|".join(sorted(MODEL_DIRS_EXTRA)) + r"|" + MODEL_DIR_SRC + r")")
 _XSEG = r"[^\s`|()\[\]【】，。；;、'\"<>~*…×]+"      # 目录段（允许 ../ 前缀）
 _FSEG = r"[^\s`|()/\[\]【】，。；;、'\"<>~*…×/]+"    # 文件名段（不含斜杠）
 _EXTS = r"(?:blend|glb|obj|mtl|md|png|jpg)"
-_RE_REF_ABS = re.compile(rf"({_XSEG}?)/({_DIR_NAMES})/({_FSEG}\.{_EXTS})")
-_RE_REF_REL = re.compile(rf"(?<![\w\\/-])({_DIR_NAMES})/({_FSEG}\.{_EXTS})")
+# v3 生成件常带中间子目录（生成源（…）/智能网格/v1/丛雨.obj），子目录 = 不含斜杠的任意段。
+_SUBSEG = r"(?:[^\s`|()\[\]【】，。；;、'\"<>~*…×/]+/)*"
+_RE_REF_ABS = re.compile(rf"({_XSEG}?)/({_DIR_NAMES})/({_SUBSEG})?({_FSEG}\.{_EXTS})")
+_RE_REF_REL = re.compile(rf"(?<![\w\\/-])({_DIR_NAMES})/({_SUBSEG})?({_FSEG}\.{_EXTS})")
 
 
 def scan_md_pointers(root: Path) -> list:
@@ -454,22 +532,22 @@ def scan_md_pointers(root: Path) -> list:
             return "dir_missing"
 
         for m in _RE_REF_ABS.finditer(text):
-            x, dn, fn = m.group(1), m.group(2), m.group(3)
-            if ".." in fn or ".." in x.replace("../", ""):
+            x, dn, sub, fn = m.group(1), m.group(2), m.group(3) or "", m.group(4)
+            if ".." in fn or ".." in x.replace("../", "") or ".." in sub:
                 continue
             if not (root / x).exists() and not (md.parent / x).exists():
                 kind = "dir_missing"  # 资产目录整个不在，比单文件缺失更该报
             else:
-                kind = classify(dn, fn, [root / x, md.parent / x])
+                kind = classify(dn + "/" + sub, fn, [root / x, md.parent / x])
             if kind:
-                misses.append({"ref": f"{x}/{dn}/{fn}", "kind": kind})
+                misses.append({"ref": f"{x}/{dn}/{sub}{fn}", "kind": kind})
         for m in _RE_REF_REL.finditer(text):
-            dn, fn = m.group(1), m.group(2)
-            if ".." in fn:
+            dn, sub, fn = m.group(1), m.group(2) or "", m.group(3)
+            if ".." in fn or ".." in sub:
                 continue
-            kind = classify(dn, fn, [md.parent, root])
+            kind = classify(dn + "/" + sub, fn, [md.parent, root])
             if kind:
-                misses.append({"ref": f"{dn}/{fn}", "kind": kind})
+                misses.append({"ref": f"{dn}/{sub}{fn}", "kind": kind})
         if misses:
             out.append({"md": md.relative_to(root).as_posix(),
                         "misses": misses[:12], "n": len(misses)})

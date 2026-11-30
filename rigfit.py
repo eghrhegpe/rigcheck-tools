@@ -19,7 +19,7 @@ def _fmt_ratio(r: float) -> str:
 def fit_obj(path: str, bones: int | None = None):
     """OBJ：纯 Python（复用 obj_peek 的解析与焊接模拟）。返回 (rows, verdict)。"""
     from obj_peek import peek
-    from run import BUDGET_TIERS, _ratio_band
+    from rigcheck_util import BUDGET_TIERS, _ratio_band
 
     p = peek(path)
     tri = p["tri_equiv"]
@@ -93,7 +93,7 @@ def fit_obj(path: str, bones: int | None = None):
 def fit_glb(path: str, tier: str = "pc"):
     """GLB：复用 glb_gate 的解析与结构判定（纯 Python，不开 Blender）。"""
     import glb_gate
-    from run import BUDGET_TIERS, _ratio_band
+    from rigcheck_util import BUDGET_TIERS, _ratio_band
 
     g = glb_gate.gate(path)
     tri, joints = g.get("triangles", 0), g.get("joints", 0)

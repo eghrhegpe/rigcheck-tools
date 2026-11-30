@@ -13,7 +13,7 @@
 import sys, os, json, struct, math
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import glbchunk  # noqa: E402  （容器解析唯一实现，R9-F5）
+import glbchunk  # noqa: E402  （容器+accessor 唯一实现，R9-F5/R16-F7）
 import rigcheck_util  # noqa: E402  （sys.path 已含本目录：UTF-8 stdio 兜底）
 
 rigcheck_util.ensure_utf8_stdio()
@@ -27,23 +27,16 @@ def load_glb(path):
         raise SystemExit(f"不是 GLB: {path}（{e}）")
 
 
-_COMP = {5120: "b", 5121: "B", 5123: "H", 5125: "I", 5126: "f"}
-_NCOMP = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
-
-
 def acc(js, binb, i):
-    a = js["accessors"][i]
-    bv = js["bufferViews"][a["bufferView"]]
-    arr = array_type(a["componentType"])
-    start = bv.get("byteOffset", 0) + a.get("byteOffset", 0)
-    n = _NCOMP[a["type"]]
-    arr.frombytes(binb[start:start + a["count"] * n * arr.itemsize])
-    return arr
+    """accessor → 扁平数值序列（原实现语义：uv/pos/索引按标量下标读）。
 
-
-def array_type(ct):
-    import array
-    return array.array(_COMP[ct])
+    R16-F7：实现收进 glbchunk.read_accessor（带 byteStride 对齐与 sparse 检测，
+    修复原版格式表缺 5122(h) 与漏 stride 的隐患）。sparse 在此视为空。
+    """
+    rows = glbchunk.read_accessor(js, binb, i)
+    if rows is None:
+        return []
+    return [x for row in rows for x in row]
 
 
 def main(path, json_out=None):

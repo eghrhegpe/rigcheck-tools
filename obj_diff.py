@@ -8,6 +8,10 @@
 一张 Δ 表读完。只对比，不判好坏——判定回 rigfit。
 """
 import os
+import sys as _sys
+
+_sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rigcheck_util import pad as _pad  # noqa: E402  （显示宽度补空格唯一实现）
 
 # (peek 键, 显示名, 格式)；direction: +1 = 变大算改善, -1 = 变大算恶化, 0 = 中性
 _METRICS = [
@@ -24,11 +28,6 @@ _METRICS = [
     ("sheet_comps",          "薄片块",    "d",  -1),
     ("uv",                   "vt 条数",   ",d",  1),
 ]
-
-
-def _pad(s: str, width: int) -> str:
-    w = sum(2 if ord(c) > 127 else 1 for c in s)
-    return s + " " * max(0, width - w)
 
 
 def diff(a_path: str, b_path: str) -> str:

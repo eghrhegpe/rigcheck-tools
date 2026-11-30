@@ -17,7 +17,7 @@ rtt_tripo.py 的超集: 重定向 + 贴图回接 + 清源 action + GLB 导出 + 
 import bpy, sys, mathutils, json
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-from riglib import export_glb, pick_biggest_mesh, retarget_frame_loop  # noqa: E402  （导出/帧循环/主网格挑选唯一实现）
+from riglib import export_glb, pick_biggest_mesh, retarget_fbx_onto  # noqa: E402  （导出/主网格/重定向编排唯一实现）
 
 ARGS = sys.argv[sys.argv.index("--") + 1:]
 
@@ -76,33 +76,11 @@ mesh.data.materials.clear()
 mesh.data.materials.append(mt)
 print("[tex]", "diffuse+normal" if TEXN else "diffuse", "attached")
 
-# 重定向 (rtt_tripo 同方法: 本地增量转移纯旋转, 先挂架再插键, fake_user)
+# 重定向 (rtt_tripo 同方法: 本地增量转移纯旋转, 先挂架再插键, fake_user)——编排收进 riglib
 before = set(bpy.data.actions)
 bpy.ops.import_scene.fbx(filepath=FBX)
 src = next(o for o in bpy.data.objects if o.type == "ARMATURE" and o.name != tgt.name)
-new_acts = [a for a in bpy.data.actions if a not in before]
-ad = src.animation_data
-act_names = []
-for src_act in new_acts:
-    act_name = (src_act.name[:24].replace(' ', '_') or "act") + "_retarget"
-    act_names.append(act_name)
-    ad.action = src_act
-    f0, f1 = (int(round(x)) for x in src_act.frame_range)
-    new_act = bpy.data.actions.new(act_name)
-    new_act.use_fake_user = True
-    tgt.animation_data_create()
-    tgt.animation_data.action = new_act
-    for pb in tgt.pose.bones:
-        pb.rotation_mode = "QUATERNION"
-    pairs = []
-    for sn, tn in MAP.items():
-        spb, tpb = src.pose.bones.get(sn), tgt.pose.bones.get(tn)
-        if spb and tpb:
-            pairs.append((spb, tpb))
-        else:
-            print("MISS", sn, "->", tn)
-    print(act_name, "pairs", len(pairs), "frames", f0, f1)
-    retarget_frame_loop(pairs, f0, f1)
+act_names = retarget_fbx_onto(src, tgt, MAP, before_acts=before)
 
 # 清导入物 (先收集后删)
 doomed = [o for o in bpy.data.objects

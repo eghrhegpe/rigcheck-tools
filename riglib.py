@@ -241,3 +241,129 @@ def retarget_frame_loop(pairs, f0, f1):
             rt = tpb.bone.matrix_local.to_3x3().to_quaternion()
             tpb.rotation_quaternion = d @ rt
             tpb.keyframe_insert("rotation_quaternion", frame=f)
+
+
+def idlewalk_keys(arm, mode=None):
+    """Tripo 线 idle/walk 合成动作打键（docs/102 铁律的打键侧唯一实现）。
+
+    idle = 120 帧呼吸循环（step 4，五骨），walk_cycle = 60 帧步态（七骨）。
+    返回 (act_i, act_w)，两 action 均已 use_fake_user；打完键后 arm 仍挂着 walk。
+    调用方负责：打键前 IK_FK=1.0（否则 FK 键被 Rigify IK 吞成假动画）、
+    POSE 模式、NLA 叠放与导出。此前 tripo_anim_apply 与 redo_idlewalk
+    两处逐字各一份（曲线数学含 1.6*sin(t)+0.4 等全同），R16-F5 收敛。
+    """
+    import bpy
+    import math
+    from mathutils import Euler
+
+    if mode is None:
+        mode = arm.pose.bones["thigh_fk.L"].rotation_mode
+
+    def key(pb_name, frame, rot_euler):
+        pb = arm.pose.bones[pb_name]
+        if mode.startswith("QUATERNION"):
+            pb.rotation_quaternion = Euler([math.radians(a) for a in rot_euler], "XYZ").to_quaternion()
+            pb.keyframe_insert("rotation_quaternion", frame=frame)
+        else:
+            pb.rotation_euler = [math.radians(a) for a in rot_euler]
+            pb.keyframe_insert("rotation_euler", frame=frame)
+
+    def reset_keys():
+        for pb in arm.pose.bones:
+            if mode.startswith("QUATERNION"):
+                pb.rotation_quaternion = (1, 0, 0, 0)
+            else:
+                pb.rotation_euler = (0, 0, 0)
+
+    # ---- idle: 120 帧呼吸循环 ----
+    cyc_i = 120
+    act_i = bpy.data.actions.new("idle")
+    act_i.use_fake_user = True
+    arm.animation_data_create()
+    arm.animation_data.action = act_i
+    reset_keys()
+    for f in range(0, cyc_i + 1, 4):
+        t = 2 * math.pi * f / cyc_i
+        key("chest", f, (1.6 * math.sin(t) + 0.4, 0, 0))
+        key("hips", f, (0.8 * math.sin(t), 0, 0))
+        key("head", f, (1.2 * math.sin(t + 1.0), 0.8 * math.sin(t * 0.5), 0))
+        key("upper_arm_fk.L", f, (0, 0, 1.5 * math.sin(t) + 2.0))
+        key("upper_arm_fk.R", f, (0, 0, -1.5 * math.sin(t) - 2.0))
+
+    # ---- walk: 60 帧步态周期 ----
+    cyc_w = 60
+    reset_keys()
+    act_w = bpy.data.actions.new("walk_cycle")
+    act_w.use_fake_user = True
+    arm.animation_data.action = act_w
+    for i in range(cyc_w + 1):
+        t = 2 * math.pi * i / cyc_w
+        lt, rt = 30 * math.sin(t), 30 * math.sin(t + math.pi)
+        lk = max(0.0, 50 * math.sin(t + math.pi * 0.5) * 0.5) if math.sin(t + math.pi * 0.5) > 0 else 0.0
+        rk = max(0.0, 50 * math.sin(t + math.pi * 1.5) * 0.5) if math.sin(t + math.pi * 1.5) > 0 else 0.0
+        la, ra = -20 * math.sin(t), 20 * math.sin(t)
+        key("thigh_fk.L", i, (-lt, 0, 0))
+        key("thigh_fk.R", i, (-rt, 0, 0))
+        key("shin_fk.L", i, (lk, 0, 0))
+        key("shin_fk.R", i, (rk, 0, 0))
+        key("upper_arm_fk.L", i, (la, 0, 0))
+        key("upper_arm_fk.R", i, (ra, 0, 0))
+        key("torso", i, (3 * math.sin(2 * t), 5, 0))
+    return act_i, act_w
+
+
+def nla_add(arm, act):
+    """把 action 挂一条新 NLA 轨（track 名 = act 名，strip 范围 = act.frame_range）。
+
+    tripo_move_to_sym 与 redo_idlewalk 的 retarget 动作挂轨循环逐字一致，收敛到这里。
+    调用方负责 animation_data_create 与 track.mute 状态。
+    """
+    track = arm.animation_data.nla_tracks.new()
+    track.name = act.name
+    fr = act.frame_range
+    strip = track.strips.new(name=act.name, start=int(fr[0]), action=act)
+    strip.action_frame_start = fr[0]
+    strip.action_frame_end = fr[1]
+    return track, strip
+
+
+def retarget_fbx_onto(src, tgt, mapping, before_acts=None, name_limit=24):
+    """FBX 导入源骨架 → 目标骨架的多 action 重定向编排（Tripo 线唯一实现，R14-F4）。
+
+    前置：源 FBX 已 import、src/tgt 已定位。做四件事：
+    ① 目标骨 rotation_mode �一 QUATERNION；② 按 mapping 配对（缺对打 MISS）；
+    ③ 逐条新 action（use_fake_user，先挂架再插键——117 坑 1/2）；④ 返回 action 名清单。
+    before_acts = import 前的 bpy.data.actions 快照（过滤源侧既有动作）；None = 全部。
+    调用方负责 NLA mute 状态与存盘（两件的清场语义不同，不放这里）。
+    """
+    import bpy
+
+    for pb in tgt.pose.bones:
+        pb.rotation_mode = "QUATERNION"
+    pairs = []
+    for sn, tn in mapping.items():
+        spb, tpb = src.pose.bones.get(sn), tgt.pose.bones.get(tn)
+        if spb and tpb:
+            pairs.append((spb, tpb))
+        else:
+            print("MISS", sn, "->", tn)
+    if not pairs:
+        raise RuntimeError("重定向映射零命中，检查 map 与骨架骨名")
+
+    ad = src.animation_data
+    acts_before = set(before_acts) if before_acts is not None else set(bpy.data.actions)
+    act_names = []
+    for src_act in [a for a in bpy.data.actions if a not in acts_before]:
+        ad.action = src_act  # 源骨架逐帧驱动靠它, 多动作要逐条重挂
+        f0, f1 = (int(round(x)) for x in src_act.frame_range)
+        act_name = (src_act.name[:name_limit].replace(' ', '_') or "act") + "_retarget"
+        new_act = bpy.data.actions.new(act_name)
+        new_act.use_fake_user = True
+        tgt.animation_data_create()
+        tgt.animation_data.action = new_act  # 先挂架再插键
+        print("SRC", src.name, len(src.data.bones), "bones  ACT", src_act.name, (f0, f1))
+        retarget_frame_loop(pairs, f0, f1)
+        tgt.animation_data.action = None
+        act_names.append(act_name)
+        print("RTT", act_name, "pairs", len(pairs))
+    return act_names

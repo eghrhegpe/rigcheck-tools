@@ -24,7 +24,7 @@
 import bpy, os, sys, argparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from riglib import export_glb  # noqa: E402  （交付 GLB 导出参数唯一实现，曾 5 处逐字重复）
+from riglib import export_glb, nla_add  # noqa: E402  （导出参数/NLA 挂轨唯一实现）
 
 # ── 配置表：每件的差异点（其余逻辑全共用）──────────────────────────────
 ASSETS = {
@@ -109,12 +109,7 @@ def main():
             print("[move] MISS action", act_name)
             continue
         act.use_fake_user = True
-        track = rig.animation_data.nla_tracks.new()
-        track.name = act_name
-        fr = act.frame_range
-        strip = track.strips.new(name=act_name, start=int(fr[0]), action=act)
-        strip.action_frame_start = fr[0]
-        strip.action_frame_end = fr[1]
+        nla_add(rig, act)
         print("[move] NLA strip:", act_name, "frames", int(fr[0]), "->", int(fr[1]))
 
     rig.animation_data.action = None

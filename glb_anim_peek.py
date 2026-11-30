@@ -18,29 +18,12 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from glbchunk import load as _load_glb  # noqa: E402  （容器解析唯一实现，R9-F5）
-
-COMP = {5120: ("b", 1), 5121: ("B", 1), 5122: ("h", 2), 5123: ("H", 2), 5125: ("I", 4), 5126: ("f", 4)}
-NCOMP = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
+from glbchunk import load as _load_glb, read_accessor  # noqa: E402  （容器+accessor 唯一实现，R9-F5/R16-F7）
 
 
 def load(path):
     """容器解析已收敛到 glbchunk（R9-F5）。保留函数名：本文件其余调用点不动。"""
     return _load_glb(path)
-
-
-def read_accessor(js, bin_, idx):
-    acc = js["accessors"][idx]
-    fmt, size = COMP[acc["componentType"]]
-    n = NCOMP[acc["type"]]
-    bv = js["bufferViews"][acc["bufferView"]]
-    start = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
-    stride = bv.get("byteStride") or size * n
-    vals = []
-    for i in range(acc["count"]):
-        o = start + i * stride
-        vals.append(struct.unpack_from("<" + fmt * n, bin_, o))
-    return vals
 
 
 def main():

@@ -21,6 +21,35 @@ MAGIC = 0x46546C67        # b"glTF"
 CHUNK_JSON = 0x4E4F534A   # b"JSON"
 CHUNK_BIN = 0x004E4942    # b"BIN\0"
 
+# accessor 分量格式表（R16-F7 收敛：此前 glb_gate / glb_anim_peek / glb_uv_peek
+# 三份各写一遍，且 glb_uv_peek 的表缺 5122(h) 与 MAT*，遇对应 accessor 直接 KeyError）
+COMPONENT_FORMAT = {5120: ("b", 1), 5121: ("B", 1), 5122: ("h", 2),
+                    5123: ("H", 2), 5125: ("I", 4), 5126: ("f", 4)}
+NUM_COMPONENTS = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4,
+                  "MAT2": 4, "MAT3": 9, "MAT4": 16}
+
+
+def read_accessor(js, binc, idx):
+    """把 accessor idx 读成 list[tuple]（每元素 n 个分量）；sparse 返回 None。
+
+    三份手写实现（glb_gate.accessor_rows / glb_anim_peek.read_accessor /
+    glb_uv_peek.acc）的收敛版：取三者的并集语义——byteStride 对齐（gate/anim_peek
+    的正确行为，uv_peek 此前漏了）、sparse 显式返回 None 不静默给错数（gate 行为）。
+    调用方自行决定 sparse 时跳过还是报错。
+    """
+    a = js["accessors"][idx]
+    if "sparse" in a:
+        return None
+    fmt, csize = COMPONENT_FORMAT[a["componentType"]]
+    n = NUM_COMPONENTS[a["type"]]
+    bv = js["bufferViews"][a["bufferView"]]
+    base = bv.get("byteOffset", 0) + a.get("byteOffset", 0)
+    stride = bv.get("byteStride") or csize * n
+    out = []
+    for k in range(a["count"]):
+        out.append(struct.unpack_from("<" + fmt * n, binc, base + k * stride))
+    return out
+
 
 def iter_chunks(data: bytes, start: int = 12):
     """按 GLB 规范遍历 chunk，产出 (ctype, payload)。chunk 头 8 字节，length 已含 padding。"""

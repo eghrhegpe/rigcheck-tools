@@ -26,11 +26,7 @@ from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rig_families import verdict as anatomy_verdict  # noqa: E402  （同目录口径模块，无第三方依赖）
-from glbchunk import parse_strict as _parse_strict  # noqa: E402  （容器解析唯一实现，R9-F5）
-
-COMP = {5120: ("b", 1), 5121: ("B", 1), 5122: ("h", 2),
-        5123: ("H", 2), 5125: ("I", 4), 5126: ("f", 4)}
-NUM = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT2": 4, "MAT3": 9, "MAT4": 16}
+from glbchunk import parse_strict as _parse_strict, read_accessor as _read_accessor  # noqa: E402  （容器+accessor 唯一实现，R9-F5/R16-F7）
 
 # 面数预算（超出只 WARN，因为不同管线阈值不同；改这里或传参）
 VERT_WARN = 200_000
@@ -47,21 +43,8 @@ def parse_glb(path):
 
 
 def accessor_rows(g, binc, idx):
-    """把 accessor 读成 list[tuple]；失败返回 None。"""
-    a = g["accessors"][idx]
-    if "sparse" in a:
-        return None
-    bv = g["bufferViews"][a["bufferView"]]
-    comp_fmt, comp_size = COMP[a["componentType"]]
-    n = NUM[a["type"]]
-    count = a["count"]
-    base = bv.get("byteOffset", 0) + a.get("byteOffset", 0)
-    stride = bv.get("byteStride") or comp_size * n
-    fmt = "<" + comp_fmt * n
-    out = []
-    for k in range(count):
-        out.append(struct.unpack_from(fmt, binc, base + k * stride))
-    return out
+    """把 accessor 读成 list[tuple]；sparse 返回 None（R16-F7：实现收进 glbchunk）。"""
+    return _read_accessor(g, binc, idx)
 
 
 def gate(path, edge_mm=0.0):

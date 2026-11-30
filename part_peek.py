@@ -18,6 +18,8 @@ from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rigcheck_util  # noqa: E402  （显式入 path 兼容 -I 隔离模式：UTF-8 stdio 兜底）
+from rigcheck_util import weld_remap  # noqa: E402  （焊接量化映射唯一实现，R17-F5）
+from rigcheck_util import pad as _pad  # noqa: E402  （显示宽度补空格唯一实现）
 
 rigcheck_util.ensure_utf8_stdio()
 
@@ -55,15 +57,8 @@ def analyze(path):
     if nv == 0:
         return {"file": os.path.abspath(path), "error": "零顶点"}
 
-    # 焊接映射：0.1mm 网格量化（与 obj_peek 完全同口径）
-    qmap, remap = {}, {}
-    for i, (x, y, z) in enumerate(zip(xs, ys, zs), 1):
-        key = (round(x, 4), round(y, 4), round(z, 4))
-        if key in qmap:
-            remap[i] = qmap[key]
-        else:
-            qmap[key] = i
-            remap[i] = i
+    # 焊接映射：0.1mm 网格量化（公共版 weld_remap，R17-F5——与 obj_peek 同源同口径）
+    remap = weld_remap(xs, ys, zs)
 
     wf = [[remap[v] for v in idx] for idx in faces]
 
@@ -246,11 +241,6 @@ def print_compare(ra, rb):
         delta = f"{pb['verts'] - pa['verts']:+,}" if pa and pb else ""
         print("  " + _pad(f"#{i}", 4) + _pad(va, 9) + _pad(sa[:11], 12) +
               _pad(vb, 9) + _pad(sb[:11], 12) + delta)
-
-
-def _pad(s, width):
-    w = sum(2 if ord(c) > 127 else 1 for c in s)
-    return s + " " * max(0, width - w)
 
 
 def main():

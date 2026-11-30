@@ -1,22 +1,24 @@
-"""glb_probe.py — 量「交付物」而不是「工程」：把 GLB 导回 Blender，用纯 FK 骨架跑 probe_deform
+"""glb_probe.py — 量「交付物」而不是「工程」：把 GLB 导回 Blender，用纯 FK 骨架跑探针
 
-    blender -b --python _rigcheck/glb_probe.py -- --glb x.glb --out r.json [--poses] [--deg 45]
+    blender -b --python _rigcheck/glb_probe.py -- --glb x.glb --out r.json [--probe deform|anim] [--poses] [--deg 45]
 
-为什么需要这条路径（不是重复 probe_deform）：
+`--probe deform`（默认）跑 probe_deform（单骨/复合姿态形变）；
+`--probe anim` 跑 anim_probe（自带动作逐帧形变），参数原样透传（--step / --height-pct）。
 
+R15-F4（2026-11-30 架构锐评）：原 `anim_probe_glb.py`（anim 版的 GLB 包装器）与 `glb_probe.py`
+（deform 版）是**两套同构的「导 GLB→runpy 探针」实现**，且 anim_probe_glb 无人接线（孤儿）。
+这里合并成一个通用包装器：`--probe` 选目标探针，两个探针共用「导 GLB 进空场景」这段。
+`anim_probe_glb.py` 已删除，其能力等价于 `glb_probe --probe anim`。
+
+为什么需要这条 GLB 路径（不是重复 .blend 探针）：
   .blend 里量的是带修改器、带控制骨、带约束的工程文件；引擎拿到的是 GLB：
   - 修改器栈不导出（CORRECTIVE_SMOOTH 直接消失）
-  - 每顶点 >4 骨被裁剪并重归一化
+  - 每顶点 >4 骨被裁剪并重归一化（export_influence_nb=4，.blend 留 heat 弥散权重）
   - 控制骨 → DEF 骨的 COPY_TRANSFORMS 被烘焙成 FK
+  莲实测（2026-11-27，150k 面 / 同一份权重）：.blend 68/126 失败最坏 43.9mm；
+  GLB 80/144 失败最坏 92.7mm（交付数字差 2 倍）。AGENTS 硬规矩：交付数字只认 GLB。
 
-  莲实测（2026-11-27，150k 面 / 同一份权重）：
-    .blend  68/126 失败，最坏 43.9 mm
-    GLB     80/144 失败，最坏 92.7 mm      ← 交付数字差 2 倍
-
-  另一类只有这条路能测：Rigify 这类骨架的 DEF 骨带约束，直接在 .blend 里摆会空转
-  （probe_deform 现在会记 BLOCKED_POSES），必须先导出 GLB 再量。
-
-参数原样透传给 probe_deform；报告格式完全一致，`blend` 字段记的是 GLB 路径。
+报告格式与被包装探针完全一致，`blend` 字段记的是 GLB 路径。
 """
 import sys
 import runpy
@@ -24,6 +26,8 @@ import runpy
 import bpy
 
 HERE = __file__.rsplit("\\", 1)[0].rsplit("/", 1)[0]
+# --probe → 被包装的探针脚本（默认 deform，与历史行为一致）
+PROBES = {"deform": "probe_deform.py", "anim": "anim_probe.py"}
 
 
 def argv_after_ddash():
@@ -33,14 +37,23 @@ def argv_after_ddash():
 def main():
     a = argv_after_ddash()
     if "--glb" not in a or "--out" not in a:
-        print("usage: blender -b --python glb_probe.py -- --glb x.glb --out r.json [--poses]")
+        print("usage: blender -b --python glb_probe.py -- --glb x.glb --out r.json "
+              "[--probe deform|anim] [--poses] [--deg 45]")
         return 2
     glb = a[a.index("--glb") + 1]
     out = a[a.index("--out") + 1]
-    passthrough = [x for x in a]
-    for flag in ("--glb", "--out"):
-        i = passthrough.index(flag)
-        del passthrough[i:i + 2]
+    probe = a[a.index("--probe") + 1] if "--probe" in a else "deform"
+    if probe not in PROBES:
+        print(f"未知 --probe {probe!r}；只支持 {sorted(PROBES)}")
+        return 2
+    # 透传给被包装探针：剔除本包装器自己的参数（--glb/--out/--probe）
+    passthrough, i = [], 0
+    while i < len(a):
+        if a[i] in ("--glb", "--out", "--probe"):
+            i += 2
+            continue
+        passthrough.append(a[i])
+        i += 1
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=glb)
@@ -52,9 +65,11 @@ def main():
         print("NO_ARMATURE_IN_GLB — 结构闸门应该先 BLOCK，这里不重复判")
         return 2
 
-    sys.argv = ["probe_deform.py", "--", "--out", out] + passthrough
-    runpy.run_path(HERE + "/probe_deform.py", run_name="__main__")
+    target = PROBES[probe]
+    sys.argv = [target, "--", "--out", out] + passthrough
+    runpy.run_path(HERE + "/" + target, run_name="__main__")
     return 0
 
 
-sys.exit(main())
+if __name__ == "__main__":
+    sys.exit(main())

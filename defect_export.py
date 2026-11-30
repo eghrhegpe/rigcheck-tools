@@ -2,12 +2,13 @@
 """defect_export.py — 把探针读数变成「哪里有问题」：最坏姿态重跑 → 超线边/接缝点坐标导出
 
     # 形变模式（GLB 交付件，超线边 + 接缝 + 顶点热力）
-    blender -b --python _rigcheck/defect_export.py -- --glb x.glb --probe probe.json --out defect.json
+    blender -b --python _rigcheck/defect_export.py -- --glb x.glb --probe probe.json --out _rigcheck/reports/defect/<资产>/defect_x.json
     # 结构模式（.blend / OBJ：真拓扑线框 + 连通块着色，无姿态——glTF 不装四边面，
     # 四边布线只能在 blend/obj 源上看；.blend 的形变不量（约束挡摆位是已知墙），数字永远走 GLB 路径）
-    blender -b --python _rigcheck/defect_export.py -- --blend x.blend --out defect.json
-    blender -b --python _rigcheck/defect_export.py -- --obj x.obj --out defect.json
+    blender -b --python _rigcheck/defect_export.py -- --blend x.blend --out _rigcheck/reports/defect/<资产>/defect_x.json
+    blender -b --python _rigcheck/defect_export.py -- --obj x.obj --out _rigcheck/reports/defect/<资产>/defect_x.json
     形变模式可选：--top-poses 10 --top-edges 400 --top-seam 200 --named 3 --bones a,b（无 probe 报告时手动点名）
+    读数按资产分目录（reports/defect/<资产>/）＝与 viewer 的 POST /api/defect 落盘同址：平铺时 defect_unicorn*.json 两件同名族分属碧蓝与战舰，跨资产互踩（docs/146 §六）。
 
 为什么不是给 probe_deform / seam_slip 加参数：
   两个探针的 JSON 只落计数与最坏值（多少条超线），视觉工作要的是「哪几条、在模型哪个位置」。

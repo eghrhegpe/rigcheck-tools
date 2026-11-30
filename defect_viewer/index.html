@@ -2,209 +2,360 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<title>资产控制台 — 总览 · 进门分析 · 缺陷定位</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>资产控制台 — 资产概览 · 阶段检查 · 缺陷定位</title>
 <style>
-  :root { --bg:#14171c; --panel:#1b2027; --line:#2a323d; --tx:#cdd6e0; --dim:#7d8a99; }
+  :root {
+    --bg:#0d1117; --bg-soft:#111722; --panel:#151c26; --panel-2:#1a2330; --panel-3:#202b3a;
+    --line:#273244; --line-soft:#1e2836; --tx:#e6edf3; --muted:#8b9aad; --dim:#607086;
+    --accent:#67e8f9; --accent-2:#818cf8; --accent-soft:#15313b;
+    --green:#4ade80; --amber:#fbbf24; --red:#fb7185; --violet:#c4b5fd;
+    --radius:14px; --radius-sm:9px; --shadow:0 18px 50px #0006;
+    --topbar-h:60px; --rail-w:190px; --bottom-h:44px; --inspector-w:304px;
+  }
+  * { box-sizing:border-box; }
   html,body { margin:0; height:100%; background:var(--bg); color:var(--tx);
-    font:13px/1.5 "Segoe UI",system-ui,sans-serif; overflow:hidden; }
-  #c { position:absolute; inset:0; }
-  #panel { position:absolute; top:0; left:0; bottom:0; width:308px; background:var(--panel);
-    border-right:1px solid var(--line); display:flex; flex-direction:column; z-index:5; }
-  #panel h1 { font-size:14px; margin:10px 12px 2px; }
-  #stats { margin:4px 12px 8px; color:var(--dim); font-size:12px; white-space:pre-wrap;
-    word-break:break-word; }
-  #stats .row { display:flex; justify-content:space-between; gap:12px; white-space:normal; }
-  #stats .row span { color:var(--dim); flex-shrink:0; }
-  #stats .row b { color:#fff; font-weight:600; font-variant-numeric:tabular-nums; text-align:right; }
-  #stats .row b i { font-style:normal; color:var(--dim); font-weight:400; font-size:11px; }
-  #toggles { display:flex; flex-wrap:wrap; gap:4px 10px; padding:6px 12px; border-top:1px solid var(--line); }
-  #toggles label { cursor:pointer; user-select:none; color:var(--tx); }
-  #legend { padding:4px 12px 8px; border-bottom:1px solid var(--line); font-size:11px; color:var(--dim); }
-  #bar { height:8px; border-radius:2px; margin:3px 0;
-    background:linear-gradient(90deg,#ffd23f 0 25%,#ff8c42 25% 50%,#e5484d 50% 75%,#c81e6e 75% 100%); }
-  #list { flex:1; overflow-y:auto; }
-  .pose { padding:5px 12px; border-bottom:1px solid var(--line); cursor:pointer; }
-  .pose:hover { background:#232b35; }
-  .pose.sel { background:#2b3948; }
-  .pose b { color:#fff; font-weight:600; }
-  .pose .m { color:var(--tx); font-variant-numeric:tabular-nums; }
-  .pose .m .r { font-size:10px; font-weight:700; padding:0 5px; border-radius:8px; margin-left:5px; }
-  .pose .o { color:var(--dim); }
-  #tip { position:absolute; display:none; background:#0e1116ee;
-    border:1px solid #3a4656; border-radius:6px; padding:7px 10px; z-index:9; pointer-events:none;
-    font-size:12px; max-width:280px; box-shadow:0 4px 16px #0009; }
-  #tip .t { color:#fff; font-weight:600; margin-bottom:2px; }
-  #tip .warn { color:#ff9b9b; }
-  #foot { padding:6px 12px; border-top:1px solid var(--line); color:var(--dim); font-size:11px; }
-  #srcbar { padding:6px 12px; border-bottom:1px solid var(--line); display:flex; gap:6px; align-items:center; }
-  #srcsel { flex:1; background:#232b35; color:var(--tx); border:1px solid var(--line); border-radius:4px;
-    padding:3px 5px; font-size:12px; }
-  #anabar { padding:6px 12px; border-bottom:1px solid var(--line); }
-  #anapath, #refartpath { width:100%; box-sizing:border-box; background:#232b35; color:var(--tx);
-    border:1px solid var(--line); border-radius:4px; padding:3px 6px; font-size:12px; }
-  #btnRefArt { background:#2b3948; color:var(--tx); border:1px solid #3a4656; border-radius:4px;
-    cursor:pointer; white-space:nowrap; font-size:12px; padding:3px 8px; }
-  #btnRefArt:hover { background:#35455a; }
-  #anabtns { display:flex; gap:6px; margin-top:5px; }
-  #anabtns button { flex:1; background:#2b3948; color:var(--tx); border:1px solid #3a4656;
-    border-radius:4px; padding:4px 0; cursor:pointer; font-size:12px; }
-  #anabtns button:hover { background:#35455a; }
-  #anabtns button:disabled { opacity:.5; cursor:wait; }
-  #anaout { max-height:150px; overflow-y:auto; margin-top:5px; padding:5px 7px; background:#0e1116;
-    border:1px solid var(--line); border-radius:4px; font:11px/1.5 Consolas,monospace;
-    white-space:pre-wrap; color:#a8b6c6; display:none; }
-  #anaout .warn { color:#ffb347; }
-  #anaout.busy { position:relative; }
-  #anaout.busy::before { content:''; position:absolute; left:0; top:0; height:2px; width:40%;
-    background:#5a9fd4; border-radius:2px; animation:indet 1.2s ease-in-out infinite; }
-  @keyframes indet { 0%{transform:translateX(-100%)} 100%{transform:translateX(350%)} }
-  details.anasec { margin-top:5px; color:var(--dim); font-size:12px; }
-  details.anasec summary { cursor:pointer; }
-  details.anasec li { cursor:pointer; color:#9fc0e8; }
-  details.anasec li:hover { text-decoration:underline; }
-  #tab-help details { border:1px solid var(--line); border-radius:6px; padding:8px 10px; background:var(--panel); }
-  #tab-help details summary { font-size:13px; }
-  #tab-help details p { margin:8px 0 0; }
-  /* ---- 正式编排 (2026-11-29 定稿 A+B: 顶栏细条 + 56px rail + 右栏抽屉 + 底栏) ---- */
-  #topbar { position:absolute; top:0; left:0; right:0; height:34px; background:var(--panel);
-    border-bottom:1px solid var(--line); display:flex; align-items:center; gap:10px;
-    padding:0 12px; z-index:9; }
-  #topbar .logo { font-size:13px; color:#fff; font-weight:600; }
-  #topbar .pill { font-size:11px; border-radius:9px; padding:1px 9px; }
-  #topbar .pill b { font-weight:700; font-size:12px; margin-left:2px; }
-  #pill-p { background:#1d3a28; color:#7bd88f; }
-  #pill-w { background:#3a331d; color:#ffd23f; }
-  #pill-m { background:#3a2f1d; color:#ffb347; }
-  #pill-r { background:#3a1d1d; color:#ff7b7b; }
-  #gasset { background:#232b35; color:var(--tx); border:1px solid var(--line); border-radius:4px;
-    padding:2px 6px; font-size:12px; max-width:300px; }
-  #topbar .sp { flex:1; }
-  #topbar .cmd { color:var(--dim); font-size:11px; }
-  #topbar button { background:#2b3948; color:var(--tx); border:1px solid #3a4656; border-radius:4px;
-    padding:2px 10px; cursor:pointer; font-size:12px; }
-  #rail { position:absolute; top:34px; left:0; bottom:26px; width:56px; background:var(--panel);
-    border-right:1px solid var(--line); display:flex; flex-direction:column; align-items:center;
-    padding-top:6px; gap:4px; z-index:8; }
-  #rail button { background:none; border:none; border-left:2px solid transparent; width:100%;
-    padding:10px 0; font-size:20px; cursor:pointer; color:var(--dim); position:relative; }
-  #rail button:hover { color:var(--tx); background:#232b35; }
-  #rail button.active { color:#5a9fd4; border-left-color:#5a9fd4; background:#1f2731; }
-  #rail button::after { content:attr(data-tip); position:absolute; left:52px; top:50%;
-    transform:translateY(-50%); background:#0e1116; border:1px solid #3a4656; border-radius:4px;
-    padding:2px 8px; font-size:12px; color:var(--tx); white-space:nowrap; opacity:0;
-    pointer-events:none; transition:opacity .12s; z-index:20; }
-  #rail button:hover::after { opacity:1; }
-  .pane { position:absolute; top:34px; left:56px; right:0; bottom:26px; }
-  #bottombar { position:absolute; left:0; right:0; bottom:0; height:26px; background:var(--panel);
-    border-top:1px solid var(--line); display:flex; align-items:center; gap:8px;
-    padding:0 10px; font-size:11px; color:var(--dim); z-index:9; }
-  #bottombar .next::after { content:attr(data-more); margin-left:8px; color:var(--dim); font-size:10px; }
-  #bottombar .next { color:#9fc0e8; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
-    flex:1; }
-  #bottombar button { background:#2b3948; color:var(--tx); border:1px solid #3a4656;
-    border-radius:3px; padding:1px 8px; cursor:pointer; font-size:11px; }
-  #drawer { position:absolute; top:34px; right:0; bottom:26px; width:212px; background:#1b2027f2;
-    border-left:1px solid var(--line); z-index:7; display:flex; flex-direction:column;
-    transition:transform .18s; }
-  #drawer.closed { transform:translateX(100%); }
-  #drawer h4 { margin:8px 10px 4px; font-size:12px; color:#fff; }
-  #drawerGrid { flex:1; overflow-y:auto; padding:4px 8px; display:grid;
-    grid-template-columns:1fr 1fr; gap:6px; align-content:start; }
-  .ditem { background:#232b35; border:1px solid var(--line); border-radius:4px; padding:4px;
-    cursor:pointer; font-size:10px; color:var(--dim); text-align:center; }
-  .ditem:hover { border-color:#5a9fd4; color:var(--tx); }
-  .ditem.sel { border-color:#5a9fd4; }
-  .ditem img { width:100%; border-radius:3px; display:none; }
-  .ditem .ph { height:52px; display:flex; align-items:center; justify-content:center;
-    background:#1a2028; border-radius:3px; margin-bottom:2px; }
-  /* 资产总览 */
-  #tab-assets { padding:14px; overflow-y:auto; }
-  #astatus { color:var(--dim); font-size:12px; margin-bottom:10px; }
-  #assetGrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:10px; }
-  .acard { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:10px 12px; }
-  .acard h3 { margin:0 0 4px; font-size:14px; color:#fff; }
-  .acard .st { font-size:11px; border-radius:3px; padding:1px 6px; display:inline-block; }
-  .st.PASS { background:#1d3a28; color:#7bd88f; }
-  .st.PASS_WITH_LIMITS { background:#3a331d; color:#ffd23f; }
-  .st.BLOCKED, .st.FAIL, .st.red { background:#3a1d1d; color:#ff7b7b; }
-  .st.MISSING, .st.yellow { background:#3a2f1d; color:#ffb347; }
-  .acard .meta { color:var(--dim); font-size:11px; margin:6px 0; white-space:pre-wrap; }
-  .acard .next { color:#9fc0e8; font-size:11px; white-space:pre-wrap; }
-  .acard .abtns { display:flex; gap:6px; margin-top:8px; }
-  .acard .abtns button { background:#2b3948; color:var(--tx); border:1px solid #3a4656;
-    border-radius:4px; padding:3px 10px; cursor:pointer; font-size:11px; }
-  .acard .abtns button:hover { background:#35455a; }
-  .acard img { width:100%; border-radius:4px; margin-top:8px; display:none; }
-  .acard.sel { border-color:#5a9fd4; }
-  .acard details { margin-top:6px; color:var(--dim); font-size:11px; }
-  .acard details summary { cursor:pointer; color:#9fc0e8; }
-  .acard details .lim { margin:4px 0; padding:5px 7px; background:#0e1116; border-radius:4px;
-    white-space:pre-wrap; max-height:110px; overflow-y:auto; }
-  .acard .dsum { color:var(--dim); font-size:11px; margin-top:4px; }
-  .acard .dsum b { color:var(--tx); font-variant-numeric:tabular-nums; }
-  .acard .spark { display:flex; gap:3px; align-items:flex-end; height:22px; margin-top:4px; }
-  .acard .spark i { background:#3a4656; min-width:2px; border-radius:1px; }
-  .acard .spark-l { font-size:10px; color:var(--dim); margin-top:2px; }
-  .acard .spark-l b { color:#ffb347; }
-  /* 进门分析 tab 主体 */
-  #tab-intake { padding:0; display:flex; }
-  #intakePane { flex:1; display:flex; flex-direction:column; padding:12px 16px; overflow:hidden; }
-  #intakeGrid { flex:1; overflow-y:auto; margin-top:10px; display:grid;
-    grid-template-columns:repeat(auto-fill,minmax(360px,1fr)); gap:10px; align-content:start; }
-  .irep { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:8px 10px;
-    font:11px/1.5 Consolas,monospace; cursor:pointer; max-height:180px; overflow:hidden;
-    position:relative; }
-  .irep.open { max-height:none; }
-  .irep::after { content:'展开 ▾'; position:absolute; left:0; right:0; bottom:0; padding-top:18px;
-    text-align:center; font:11px "Segoe UI",sans-serif; color:#9fc0e8; pointer-events:none;
-    background:linear-gradient(transparent,var(--panel)); }
-  .irep.open::after { content:'收起 ▴'; background:none; padding-top:2px; }
-  .irep:hover { border-color:#3a4656; }
-  .irep .ih { color:#fff; font-size:12px; font-family:"Segoe UI",system-ui; margin-bottom:4px; }
-  .irep .warn { color:#ffb347; }
-  /* ---- 控制台 2.0 阶段轴 (142/E4) ---- */
-  #rail .rsp { flex:1; }
-  #rail button:disabled { opacity:.30; cursor:not-allowed; }
-  #rail button:disabled:hover { background:none; color:var(--dim); }
-  #stepper { display:flex; gap:2px; font-size:10px; }
-  #stepper i { font-style:normal; padding:1px 5px; border-radius:3px; background:#1a2028; color:#4d5866; }
-  #stepper i.hit { background:#22321f; color:#7bd88f; }
-  #stepper i.now { background:#2b3948; color:#9fc0e8; font-weight:700; }
-  .vgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:10px; align-content:start; }
-  .vcard { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:8px 10px;
-    cursor:pointer; position:relative; font-size:11px; }
-  .vcard:hover { border-color:#3a4656; }
-  .vcard.sel { border-color:#5a9fd4; box-shadow:0 0 0 1px #5a9fd4 inset; }
-  .vcard img { width:100%; height:110px; object-fit:contain; background:#0b0d10; border-radius:4px; }
-  .vcard .nm { color:#fff; font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .vcard .bg { display:inline-block; margin:2px 3px 0 0; padding:0 6px; border-radius:8px;
-    background:#1a2028; color:var(--dim); font-variant-numeric:tabular-nums; }
-  .vcard .bg b { color:var(--tx); font-weight:600; }
-  table.pt { border-collapse:collapse; width:100%; font-size:11px; }
-  table.pt th, table.pt td { border-bottom:1px solid #232b35; padding:3px 7px; text-align:right;
-    font-variant-numeric:tabular-nums; white-space:nowrap; }
-  table.pt th { color:var(--dim); font-weight:600; position:sticky; top:0; background:var(--bg); }
-  table.pt td:first-child, table.pt th:first-child { text-align:left; }
-  .ltabs { display:flex; gap:6px; padding:8px 14px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
-  .ltabs button { background:#1a2029; color:var(--dim); border:1px solid #262d38; border-radius:12px;
-    padding:2px 12px; cursor:pointer; font-size:12px; }
-  .ltabs button.on { background:#2b3948; color:#9fc0e8; border-color:#3a4656; }
-  /* 统一的小按钮（R13-F9：同一段 #2b3948 内联样式原先在 app.js 里抄了 5 遍，改一次要数五处） */
-  .chipbtn { background:#2b3948; color:#9fc0e8; border:1px solid #3a4656; border-radius:10px;
-    padding:2px 10px; cursor:pointer; font-size:11px; }
-  .chipbtn:hover { background:#35455a; }
-  .chipbtn:not(.on) { background:#1a2029; color:var(--dim); border-color:#262d38; }
+    font:14px/1.55 "Segoe UI",system-ui,"Microsoft YaHei",sans-serif; overflow:hidden; }
+  button,input,select { font:inherit; }
+  button { cursor:pointer; }
+  button:disabled { cursor:not-allowed; opacity:.42; }
+  ::selection { background:#155e75; color:#fff; }
+  ::-webkit-scrollbar { width:10px; height:10px; }
+  ::-webkit-scrollbar-thumb { background:#2b3748; border:3px solid transparent; background-clip:padding-box; border-radius:10px; }
+  ::-webkit-scrollbar-thumb:hover { background:#3b4b61; border:3px solid transparent; background-clip:padding-box; }
+
+  #topbar { position:fixed; inset:0 0 auto 0; height:var(--topbar-h); z-index:40;
+    display:flex; align-items:center; gap:14px; padding:0 18px;
+    background:#0f151eeF; border-bottom:1px solid var(--line); backdrop-filter:blur(18px); }
+  .brand { display:flex; align-items:center; gap:10px; min-width:150px; }
+  .brand-mark { width:32px; height:32px; border-radius:10px; display:grid; place-items:center;
+    background:linear-gradient(135deg,var(--accent),var(--accent-2)); color:#071018; font-weight:900; font-size:17px;
+    box-shadow:0 0 24px #67e8f926; }
+  .brand strong { display:block; font-size:15px; letter-spacing:.02em; }
+  .brand small { display:block; color:var(--dim); font-size:9px; letter-spacing:.22em; margin-top:-2px; }
+  .top-divider { width:1px; height:26px; background:var(--line); }
+  .asset-picker { display:flex; align-items:center; gap:8px; min-width:0; }
+  .asset-picker > span { color:var(--dim); font-size:12px; white-space:nowrap; }
+  #gasset { width:min(330px,28vw); background:var(--panel-2); color:var(--tx); border:1px solid var(--line);
+    border-radius:9px; padding:7px 30px 7px 10px; outline:none; }
+  #gasset:focus { border-color:#0e7490; box-shadow:0 0 0 3px #0e749022; }
+  .status-badge { display:inline-flex; align-items:center; gap:6px; padding:4px 9px; border-radius:999px;
+    border:1px solid var(--line); background:var(--panel-2); color:var(--muted); font-size:11px; white-space:nowrap; }
+  .status-badge::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; }
+  .status-badge.pass { color:var(--green); background:#123020; border-color:#1d4d31; }
+  .status-badge.warn { color:var(--amber); background:#332811; border-color:#55431b; }
+  .status-badge.fail { color:var(--red); background:#3a1720; border-color:#5b2331; }
+  #stepper { display:flex; gap:3px; }
+  #stepper i { font-style:normal; min-width:24px; text-align:center; padding:2px 5px; border-radius:6px;
+    background:#161e29; color:#4d5c70; font-size:10px; border:1px solid transparent; }
+  #stepper i.hit { background:#142b20; color:#6ee7a0; }
+  #stepper i.now { background:#17313b; border-color:#245466; color:#a5f3fc; font-weight:700; }
+  .spacer { flex:1; }
+  .service-meta { color:var(--dim); font-size:10px; white-space:nowrap; }
+  .top-button,.icon-button { border:1px solid var(--line); background:var(--panel-2); color:var(--tx);
+    border-radius:9px; padding:7px 11px; font-size:12px; white-space:nowrap; transition:.15s; }
+  .top-button:hover,.icon-button:hover { background:var(--panel-3); border-color:#3a4a61; }
+  .icon-button { width:34px; height:34px; padding:0; font-size:17px; }
+  .top-button.primary { background:linear-gradient(135deg,#155e75,#4f46e5); border-color:#2563eb55; color:#fff; }
+  .top-button.primary:hover { filter:brightness(1.12); }
+  .legacy-pill { display:none; }
+
+  #rail { position:fixed; top:var(--topbar-h); left:0; bottom:var(--bottom-h); width:var(--rail-w); z-index:30;
+    background:linear-gradient(180deg,#111822,#0f151e); border-right:1px solid var(--line);
+    display:flex; flex-direction:column; padding:16px 10px 12px; gap:4px; }
+  .nav-label { padding:4px 10px 7px; color:#526178; font-size:10px; letter-spacing:.16em; text-transform:uppercase; }
+  .nav-label.secondary { margin-top:16px; }
+  #rail button[data-tab] { position:relative; display:grid; grid-template-columns:26px 1fr auto; align-items:center; gap:9px;
+    width:100%; min-height:42px; padding:7px 10px; border:1px solid transparent; border-radius:10px;
+    background:transparent; color:var(--muted); text-align:left; transition:.15s; }
+  #rail button[data-tab]:hover { background:#18212d; color:var(--tx); }
+  #rail button[data-tab].active { color:#e8fbff; border-color:#245466; background:linear-gradient(90deg,#17313b,#182133);
+    box-shadow:inset 3px 0 0 var(--accent); }
+  #rail button[data-tab]:disabled { color:#465468; background:transparent; border-color:transparent; }
+  .nav-icon { font-size:17px; text-align:center; color:#72849a; }
+  #rail button[data-tab].active .nav-icon { color:var(--accent); }
+  .nav-text { font-size:13px; font-weight:600; }
+  .nav-stage { font-size:9px; color:#526178; font-variant-numeric:tabular-nums; }
+  #rail button[data-tab].active .nav-stage { color:#67c8dc; }
+  #rail button[data-tab]::after { content:attr(data-tip); position:absolute; left:calc(100% + 10px); top:50%; transform:translateY(-50%);
+    background:#0b1018; border:1px solid #3a4a61; color:var(--tx); padding:7px 10px; border-radius:8px;
+    font-size:11px; line-height:1.45; width:250px; box-shadow:var(--shadow); opacity:0; pointer-events:none; transition:.12s; z-index:80; }
+  #rail button[data-tab]:disabled:hover::after { opacity:1; }
+  .rail-spacer { flex:1; }
+  .rail-note { margin:8px 6px 0; padding:11px 10px; border:1px solid var(--line-soft); border-radius:10px;
+    color:#9aacbf; font-size:11px; background:#111923; }
+  .rail-note span { color:var(--dim); font-size:10px; }
+
+  #workspace { position:fixed; top:var(--topbar-h); left:var(--rail-w); right:0; bottom:var(--bottom-h);
+    display:flex; min-width:0; }
+  #stageArea { flex:1; min-width:0; display:flex; flex-direction:column; background:
+    radial-gradient(1200px 600px at 70% -20%,#17283a55,transparent 60%),var(--bg); }
+  #pageHeader { flex:none; display:flex; align-items:flex-start; justify-content:space-between; gap:24px;
+    padding:24px 26px 18px; border-bottom:1px solid var(--line-soft); }
+  .eyebrow { color:var(--accent); font-size:10px; font-weight:700; letter-spacing:.16em; text-transform:uppercase; margin-bottom:5px; }
+  #pageTitle { margin:0; font-size:24px; line-height:1.25; letter-spacing:-.02em; }
+  #pageDesc { margin:7px 0 0; color:var(--muted); font-size:13px; max-width:760px; }
+  .primary-button { flex:none; border:1px solid #38bdf866; border-radius:10px; padding:9px 15px; color:#031117;
+    background:linear-gradient(135deg,var(--accent),#a5b4fc); font-weight:800; font-size:12px; box-shadow:0 8px 24px #0e749022; }
+  .primary-button:hover { filter:brightness(1.08); transform:translateY(-1px); }
+  #paneHost { position:relative; flex:1; min-height:0; }
+  .pane { position:absolute; inset:0; padding:22px 26px 28px; overflow:auto; }
+  .data-stamp { color:var(--dim); font-size:11px; margin-bottom:14px; font-variant-numeric:tabular-nums; }
+  .panel-card { background:linear-gradient(180deg,#161e29,#141b25); border:1px solid var(--line); border-radius:var(--radius);
+    box-shadow:0 12px 30px #0002; }
+
+  #inspector { width:var(--inspector-w); flex:none; background:#111822; border-left:1px solid var(--line);
+    overflow-y:auto; }
+  #inspector.closed { display:none; }
+  .inspector-head { position:sticky; top:0; z-index:2; display:flex; align-items:center; justify-content:space-between;
+    padding:17px 18px 12px; background:#111822ee; border-bottom:1px solid var(--line-soft); backdrop-filter:blur(12px); }
+  .inspector-head strong { font-size:12px; letter-spacing:.04em; }
+  .inspector-head button { border:0; background:transparent; color:var(--dim); font-size:18px; }
+  #inspectorBody { padding:16px 18px 24px; }
+  .inspector-section { margin-bottom:18px; }
+  .inspector-section h3 { margin:0 0 9px; color:var(--dim); font-size:10px; letter-spacing:.14em; text-transform:uppercase; }
+  .inspector-card { background:var(--panel); border:1px solid var(--line); border-radius:11px; padding:12px; margin-bottom:9px; }
+  .inspector-card .k { color:var(--muted); font-size:11px; }
+  .inspector-card .v { color:var(--tx); font-size:18px; font-weight:750; font-variant-numeric:tabular-nums; }
+  .inspector-card .s { color:var(--dim); font-size:10px; margin-top:2px; }
+  .metric-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .check-row { display:flex; align-items:flex-start; gap:8px; padding:7px 0; border-bottom:1px solid var(--line-soft); color:var(--muted); font-size:12px; }
+  .check-row:last-child { border-bottom:0; }
+  .check-dot { width:7px; height:7px; border-radius:50%; background:var(--dim); margin-top:6px; flex:none; }
+  .check-dot.ok { background:var(--green); box-shadow:0 0 10px #4ade8044; }
+  .check-dot.warn { background:var(--amber); box-shadow:0 0 10px #fbbf2444; }
+  .check-dot.bad { background:var(--red); box-shadow:0 0 10px #fb718544; }
+  .inspector-empty { padding:28px 8px; text-align:center; color:var(--dim); font-size:12px; }
+  .inspector-empty strong { display:block; color:var(--muted); margin-bottom:6px; font-size:13px; }
+
+  #bottombar { position:fixed; left:0; right:0; bottom:0; height:var(--bottom-h); z-index:35;
+    display:flex; align-items:center; gap:14px; padding:0 16px; background:#0f151eF5; border-top:1px solid var(--line);
+    color:var(--dim); font-size:11px; }
+  #bbAsset { white-space:nowrap; color:var(--muted); }
+  #bbNext { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#9dd9e8;
+    font-family:Consolas,"Cascadia Code",monospace; }
+  #bbNext::after { content:attr(data-more); margin-left:10px; color:var(--dim); font-family:"Segoe UI",sans-serif; }
+  #btnCopy { border:1px solid var(--line); background:var(--panel-2); color:var(--tx); border-radius:7px; padding:4px 10px; font-size:11px; }
+
+  #drawer { position:fixed; top:var(--topbar-h); right:0; bottom:var(--bottom-h); width:348px; z-index:50;
+    background:#111822F8; border-left:1px solid var(--line); box-shadow:-24px 0 60px #0007;
+    transform:translateX(0); transition:transform .2s ease; display:flex; flex-direction:column; backdrop-filter:blur(18px); }
+  #drawer.closed { transform:translateX(100%); pointer-events:none; }
+  .drawer-head { display:flex; align-items:center; justify-content:space-between; padding:18px 18px 12px; }
+  .drawer-head h2 { margin:0; font-size:16px; }
+  .drawer-head button { border:0; background:transparent; color:var(--muted); font-size:22px; line-height:1; }
+  .drawer-search { padding:0 14px 12px; }
+  #drawerSearch { width:100%; border:1px solid var(--line); border-radius:9px; background:var(--panel-2); color:var(--tx); padding:8px 10px; outline:none; }
+  #drawerSearch:focus { border-color:#0e7490; box-shadow:0 0 0 3px #0e749022; }
+  #btnNew { margin:0 14px 10px; border:1px solid #2563eb55; border-radius:9px; padding:8px 10px;
+    background:#17263b; color:#bfdbfe; font-size:12px; }
+  #newForm { padding:10px 14px 12px; border-bottom:1px solid var(--line); display:none; }
+  #newForm input { width:100%; margin-bottom:7px; background:var(--panel-2); color:var(--tx); border:1px solid var(--line); border-radius:8px; padding:7px 9px; }
+  #newForm .row2 { display:flex; gap:7px; }
+  #newForm button { flex:1; border:1px solid var(--line); background:var(--panel-3); color:var(--tx); border-radius:8px; padding:6px; }
+  #newMsg { color:var(--dim); font-size:10px; margin-top:7px; }
+  #drawerGrid { flex:1; overflow-y:auto; padding:4px 12px 18px; display:flex; flex-direction:column; gap:7px; }
+  .ditem { display:grid; grid-template-columns:52px 1fr auto; gap:10px; align-items:center; padding:8px;
+    background:var(--panel); border:1px solid var(--line-soft); border-radius:11px; color:var(--muted); cursor:pointer; text-align:left; }
+  .ditem:hover { border-color:#3b4b61; background:var(--panel-2); }
+  .ditem.sel { border-color:#0e7490; background:#152a35; box-shadow:inset 3px 0 0 var(--accent); }
+  .ditem img,.ditem .ph { width:52px; height:52px; object-fit:cover; border-radius:8px; background:#0b1018; }
+  .ditem .ph { display:grid; place-items:center; color:#475569; font-size:10px; }
+  .ditem .dname { color:var(--tx); font-size:12px; font-weight:650; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .ditem .dmeta { color:var(--dim); font-size:10px; margin-top:2px; }
+  .ditem .dstage { color:var(--accent); font-size:10px; }
+
+  .home-hero { display:grid; grid-template-columns:minmax(280px,1.1fr) minmax(300px,1fr); gap:18px; margin-bottom:18px; }
+  .hero-visual { position:relative; min-height:330px; border-radius:18px; overflow:hidden; border:1px solid var(--line);
+    background:radial-gradient(circle at 50% 30%,#26364a,#0c1118 70%); display:grid; place-items:center; }
+  .hero-visual::after { content:""; position:absolute; inset:auto 0 0; height:45%; background:linear-gradient(transparent,#0b1018dd); }
+  .hero-visual img { width:100%; height:330px; object-fit:contain; }
+  .hero-visual .hero-placeholder { color:#526178; text-align:center; }
+  .hero-visual .hero-placeholder strong { display:block; color:#8494a8; font-size:15px; margin-bottom:5px; }
+  .hero-caption { position:absolute; left:18px; right:18px; bottom:15px; z-index:2; display:flex; align-items:flex-end; justify-content:space-between; gap:12px; }
+  .hero-caption h2 { margin:0; font-size:22px; }
+  .hero-caption p { margin:3px 0 0; color:var(--muted); font-size:11px; }
+  .hero-info { display:flex; flex-direction:column; gap:12px; }
+  .hero-status { display:flex; align-items:center; gap:10px; padding:15px 16px; }
+  .hero-status .big { font-size:20px; font-weight:800; }
+  .hero-status .sub { color:var(--muted); font-size:11px; margin-top:2px; }
+  .home-metrics { display:grid; grid-template-columns:repeat(3,1fr); gap:9px; }
+  .home-metric { padding:13px; border:1px solid var(--line); border-radius:12px; background:var(--panel); }
+  .home-metric span { display:block; color:var(--dim); font-size:10px; }
+  .home-metric strong { display:block; margin-top:3px; font-size:19px; font-variant-numeric:tabular-nums; }
+  .home-actions { display:flex; gap:9px; margin-top:auto; }
+  .home-actions button { flex:1; border-radius:10px; padding:10px 12px; border:1px solid var(--line); background:var(--panel-2); color:var(--tx); font-weight:650; font-size:12px; }
+  .home-actions button.primary { background:linear-gradient(135deg,#155e75,#4f46e5); border-color:#2563eb55; color:#fff; }
+  .home-lower { display:grid; grid-template-columns:1.2fr 1fr; gap:18px; }
+  .section-title { display:flex; align-items:center; justify-content:space-between; margin:0 0 10px; }
+  .section-title h3 { margin:0; font-size:13px; }
+  .section-title span { color:var(--dim); font-size:10px; }
+  .stage-road { display:grid; grid-template-columns:repeat(7,1fr); gap:5px; }
+  .road-step { position:relative; padding:12px 4px 9px; border-radius:9px; background:#131b25; border:1px solid var(--line-soft); text-align:center; color:var(--dim); font-size:10px; }
+  .road-step.done { color:#86efac; border-color:#1d4d31; background:#12261c; }
+  .road-step.now { color:#a5f3fc; border-color:#245466; background:#17313b; }
+  .road-step b { display:block; font-size:12px; margin-bottom:2px; }
+  .limit-list { display:flex; flex-direction:column; gap:7px; }
+  .limit-item { padding:10px 11px; border:1px solid #4a3a1d; background:#241d10; border-radius:9px; color:#e7c979; font-size:11px; }
+
+  .refimg-grid { display:flex; flex-direction:column; gap:14px; }
+  .ref-tabs { display:flex; gap:7px; flex-wrap:wrap; align-items:center; }
+  .ref-tabs .hint { color:var(--dim); font-size:10px; margin-left:4px; }
+  .ref-top { padding:12px; border:1px solid #245466; background:#132631; border-radius:12px; }
+  .ref-top-title { color:#7dd3fc; font-size:11px; margin-bottom:9px; }
+  .ref-slots { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:12px; }
+  .ref-slot { padding:12px; border:1px solid var(--line); border-radius:13px; background:var(--panel); min-width:0; }
+  .ref-slot.missing { border-style:dashed; background:#121923; }
+  .ref-slot-head { display:flex; justify-content:space-between; gap:8px; color:var(--muted); font-size:11px; margin-bottom:9px; }
+  .ref-slot-head .ok { color:var(--green); }
+  .ref-slot-head .guess { color:#7dd3fc; }
+  .ref-figures { display:flex; flex-wrap:wrap; gap:8px; }
+  .ref-figure { margin:0; width:calc(50% - 4px); min-width:120px; }
+  .ref-figure img { width:100%; height:170px; object-fit:contain; background:#0b1018; border:1px solid var(--line-soft); border-radius:10px; }
+  .ref-figure figcaption { display:flex; align-items:center; justify-content:space-between; gap:5px; margin-top:5px; color:var(--dim); font-size:9px; }
+  .ref-figure figcaption span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .ref-empty { width:100%; min-height:92px; display:grid; place-items:center; text-align:center; padding:14px; color:#8a7442;
+    border:1px dashed #4a3a1d; border-radius:10px; background:#1b1710; font-size:11px; }
+  .ref-legend { color:var(--dim); font-size:10px; }
+
+  .vgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(245px,1fr)); gap:13px; }
+  .vcard { background:linear-gradient(180deg,#18212d,#141b25); border:1px solid var(--line); border-radius:14px; padding:11px; cursor:pointer; transition:.15s; }
+  .vcard:hover { border-color:#3b4b61; transform:translateY(-1px); }
+  .vcard.sel { border-color:#0e7490; box-shadow:0 0 0 1px #0e7490,0 12px 28px #0003; }
+  .vcard img { width:100%; height:180px; object-fit:contain; background:#0b1018; border-radius:10px; }
+  .vcard .nm { color:var(--tx); font-size:13px; font-weight:700; margin:9px 0 6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .bg { display:inline-block; margin:2px 4px 2px 0; padding:2px 7px; border-radius:999px; background:#111923; border:1px solid var(--line-soft); color:var(--dim); font-size:10px; }
+  .bg b { color:var(--tx); font-weight:650; }
+  .diff-panel { margin-top:16px; }
+  .diff-panel table { margin-top:10px; }
+
+  table.pt { width:100%; border-collapse:separate; border-spacing:0; font-size:12px; background:var(--panel); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  table.pt th,table.pt td { padding:9px 11px; border-bottom:1px solid var(--line-soft); text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  table.pt th { position:sticky; top:0; z-index:1; color:var(--dim); font-weight:700; font-size:10px; letter-spacing:.04em; background:#18212d; }
+  table.pt td:first-child,table.pt th:first-child { text-align:left; }
+  table.pt tr:last-child td { border-bottom:0; }
+  table.pt tbody tr:hover td { background:#1a2431; }
+  table.pt a { color:#7dd3fc; text-decoration:none; }
+  table.pt a:hover { text-decoration:underline; }
+  .segmented { display:flex; gap:7px; flex-wrap:wrap; margin-bottom:14px; }
+  .chipbtn { background:#17212d; color:var(--muted); border:1px solid var(--line); border-radius:999px; padding:5px 11px; font-size:11px; }
+  .chipbtn:hover { color:var(--tx); border-color:#3b4b61; }
+  .chipbtn.on { color:#a5f3fc; border-color:#245466; background:#17313b; }
+  .guide { padding:12px 14px; background:#241f10; border:1px solid #4a3a1d; border-radius:11px; color:#e7c979; font-size:12px; margin:10px 0; }
+  .guide code { color:#fff0b3; }
+  .warn { color:var(--amber) !important; }
+  .taskcard { width:100%; margin-top:8px; background:#17263b; color:#bfdbfe; border:1px solid #2563eb55; border-radius:10px; padding:9px; font-size:12px; }
+
+  .ltabs { display:flex; gap:7px; padding:12px 22px; border-bottom:1px solid var(--line-soft); flex-wrap:wrap; background:#111822; }
+  .ltabs button { background:transparent; color:var(--muted); border:1px solid transparent; border-radius:999px; padding:6px 13px; font-size:12px; }
+  .ltabs button:hover { color:var(--tx); background:#18212d; }
+  .ltabs button.on { color:#a5f3fc; border-color:#245466; background:#17313b; }
   .lsec { flex:1; overflow-y:auto; }
-  .guide { padding:7px 10px; background:#241f10; border:1px solid #3a3320; border-radius:5px;
-    color:#ffd23f; font-size:12px; margin:8px 0; }
-  .guide code { color:#e6d9a8; }
-  #newForm { padding:6px 8px; border-bottom:1px solid var(--line); display:none; }
-  #newForm input { width:100%; box-sizing:border-box; margin-bottom:4px; background:#232b35;
-    color:var(--tx); border:1px solid var(--line); border-radius:4px; padding:3px 6px; font-size:11px; }
-  #newForm .row2 { display:flex; gap:4px; }
-  #newForm button { flex:1; background:#2b3948; color:var(--tx); border:1px solid #3a4656;
-    border-radius:4px; padding:3px 0; cursor:pointer; font-size:11px; }
-  #newMsg { font-size:10px; color:var(--dim); white-space:pre-wrap; max-height:60px; overflow-y:auto; }
+  #tab-assets { padding:22px 26px; }
+  #astatus { color:var(--dim); font-size:11px; margin-bottom:14px; }
+  #assetGrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:14px; }
+  .acard { background:linear-gradient(180deg,#17202b,#131a24); border:1px solid var(--line); border-radius:15px; padding:15px; cursor:pointer; transition:.15s; }
+  .acard:hover { border-color:#3b4b61; transform:translateY(-1px); }
+  .acard.sel { border-color:#0e7490; box-shadow:0 0 0 1px #0e7490; }
+  .acard h3 { margin:0 0 8px; font-size:15px; }
+  .st { display:inline-block; font-size:10px; border-radius:999px; padding:3px 8px; margin-right:6px; border:1px solid var(--line); }
+  .st.PASS { background:#123020; color:#86efac; border-color:#1d4d31; }
+  .st.PASS_WITH_LIMITS { background:#332811; color:#fcd34d; border-color:#55431b; }
+  .st.BLOCKED,.st.FAIL,.st.red { background:#3a1720; color:#fda4af; border-color:#5b2331; }
+  .st.MISSING,.st.yellow { background:#332811; color:#fcd34d; border-color:#55431b; }
+  .acard .meta { color:var(--muted); font-size:11px; margin:10px 0; white-space:pre-wrap; }
+  .acard .next { color:#9dd9e8; font-size:10px; white-space:pre-wrap; font-family:Consolas,monospace; }
+  .acard .abtns { display:flex; gap:7px; margin-top:12px; flex-wrap:wrap; }
+  .acard img { width:100%; max-height:190px; object-fit:contain; border-radius:10px; margin-top:12px; background:#0b1018; }
+  .acard details { margin-top:10px; color:var(--dim); font-size:11px; }
+  .acard details summary { cursor:pointer; color:#7dd3fc; }
+  .acard .lim { margin:6px 0; padding:7px 9px; background:#0d131b; border-radius:8px; white-space:pre-wrap; }
+  .dsum { color:var(--muted); font-size:11px; margin-top:7px; }
+  .spark { display:flex; gap:4px; align-items:flex-end; height:26px; margin-top:8px; }
+  .spark i { background:#3b4b61; min-width:4px; border-radius:2px; }
+  #intakePane { padding:18px 22px; }
+  #anapath,#refartpath { background:var(--panel-2); color:var(--tx); border:1px solid var(--line); border-radius:9px; padding:8px 10px; }
+  #anabtns { display:flex; gap:8px; margin-top:9px; flex-wrap:wrap; }
+  #anabtns button,#btnRefArt { background:var(--panel-2); color:var(--tx); border:1px solid var(--line); border-radius:9px; padding:7px 11px; font-size:12px; }
+  #anabtns button:hover,#btnRefArt:hover { background:var(--panel-3); }
+  #refartRow { display:flex; gap:8px; margin-top:9px; }
+  #anaout { max-height:180px; overflow-y:auto; margin-top:10px; padding:10px 12px; background:#0a0f16; border:1px solid var(--line); border-radius:10px;
+    font:11px/1.6 Consolas,monospace; white-space:pre-wrap; color:#a8b6c6; display:none; }
+  #intakeGrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(330px,1fr)); gap:10px; margin-top:14px; align-content:start; }
+  .irep { background:var(--panel); border:1px solid var(--line); border-radius:11px; padding:11px 12px; font:11px/1.55 Consolas,monospace; cursor:pointer; }
+  .irep:hover { border-color:#3b4b61; }
+  .irep .ih { color:var(--tx); font-size:12px; font-family:"Segoe UI",sans-serif; font-weight:700; margin-bottom:5px; }
+  #tab-src,#tab-help { padding:22px 26px; }
+  #srcGrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:10px; }
+  #tab-help details { border:1px solid var(--line); border-radius:11px; padding:12px 14px; background:var(--panel); margin-bottom:10px; }
+  #tab-help summary { cursor:pointer; color:var(--tx); font-weight:650; }
+  #tab-help p { color:var(--muted); }
+
+  .defect-pane { padding:0; display:flex; overflow:hidden; }
+  #panel { position:relative; width:282px; flex:none; background:#111822; border-right:1px solid var(--line); display:flex; flex-direction:column; z-index:3; }
+  #panel h1 { font-size:13px; margin:0; padding:16px 15px 10px; color:var(--tx); }
+  #panel h1 span { color:var(--dim); font-weight:400; font-size:10px; }
+  #srcbar { padding:0 12px 10px; }
+  #srcsel { width:100%; background:var(--panel-2); color:var(--tx); border:1px solid var(--line); border-radius:8px; padding:7px; font-size:11px; }
+  #stats { margin:0 12px 10px; padding:10px; background:#0d131b; border:1px solid var(--line-soft); border-radius:10px;
+    color:var(--muted); font-size:10px; max-height:220px; overflow:auto; }
+  #stats .row { display:flex; justify-content:space-between; gap:10px; padding:3px 0; }
+  #stats .row span { color:var(--dim); flex:none; }
+  #stats .row b { color:var(--tx); font-weight:600; text-align:right; }
+  #stats .row b i { font-style:normal; color:var(--dim); font-weight:400; }
+  .layer-section { margin:0 12px 9px; border:1px solid var(--line-soft); border-radius:10px; background:#131b25; padding:8px 10px; }
+  .layer-section summary { color:var(--muted); font-size:11px; cursor:pointer; font-weight:650; }
+  #toggles { display:grid; grid-template-columns:1fr 1fr; gap:6px 8px; margin-top:8px; }
+  #toggles label { color:var(--muted); font-size:10px; cursor:pointer; }
+  #toggles input { accent-color:#0891b2; }
+  #legend { color:var(--dim); font-size:9px; margin-top:8px; line-height:1.7; }
+  #bar { height:6px; border-radius:6px; margin:4px 0; background:linear-gradient(90deg,#ffd23f 0 25%,#ff8c42 25% 50%,#e5484d 50% 75%,#c81e6e 75% 100%); }
+  .list-heading { display:flex; justify-content:space-between; padding:5px 14px 7px; color:var(--dim); font-size:10px; }
+  #list { flex:1; overflow-y:auto; border-top:1px solid var(--line-soft); }
+  .pose { padding:8px 13px; border-bottom:1px solid var(--line-soft); cursor:pointer; font-size:10px; }
+  .pose:hover { background:#17212d; }
+  .pose.sel { background:#17313b; box-shadow:inset 3px 0 0 var(--accent); }
+  .pose b { color:var(--tx); font-weight:650; }
+  .pose .m { color:var(--tx); font-variant-numeric:tabular-nums; float:right; }
+  .pose .m .r { font-size:9px; font-weight:800; padding:1px 5px; border-radius:7px; margin-left:5px; }
+  .pose .o { color:var(--dim); }
+  #foot { padding:9px 12px; border-top:1px solid var(--line); color:var(--dim); font-size:9px; }
+  #viewport { position:relative; flex:1; min-width:0; overflow:hidden; background:radial-gradient(circle at 50% 35%,#1b2938,#0b1018 75%); }
+  #c { position:absolute; inset:0; width:100%; height:100%; display:block; }
+  .viewport-hint { position:absolute; left:16px; top:14px; z-index:2; padding:6px 9px; border:1px solid #33415588; border-radius:8px;
+    background:#0b1018aa; color:#8292a6; font-size:10px; pointer-events:none; backdrop-filter:blur(8px); }
+  #tip { position:fixed; display:none; background:#0b1018f5; border:1px solid #3a4a61; border-radius:10px; padding:10px 12px;
+    z-index:100; pointer-events:none; font-size:11px; max-width:300px; box-shadow:var(--shadow); }
+  #tip .t { color:#fff; font-weight:700; margin-bottom:4px; }
+  #tip .warn { color:#fda4af; }
+  .uv-stage { position:relative; background:#0b1018; border:1px solid var(--line); border-radius:14px; overflow:hidden; margin-top:14px; }
+  #uvcv { width:100%; display:block; }
+  .uv-label { position:absolute; padding:5px 8px; background:#0b1018cc; border:1px solid #33415566; border-radius:7px; color:var(--dim); font-size:10px; }
+  .uv-label.top { left:10px; top:10px; }
+  .uv-label.bottom { left:10px; bottom:10px; }
+
+  #toast { position:fixed; left:50%; bottom:58px; transform:translate(-50%,12px); z-index:120; padding:9px 14px;
+    border:1px solid #245466; border-radius:10px; background:#132631; color:#a5f3fc; font-size:12px; opacity:0; pointer-events:none; transition:.2s; }
+  #toast.show { opacity:1; transform:translate(-50%,0); }
+
+  @media (max-width:1180px) {
+    :root { --rail-w:168px; --inspector-w:276px; }
+    .service-meta { display:none; }
+    .home-hero { grid-template-columns:1fr; }
+    .hero-visual { min-height:280px; }
+    .hero-visual img { height:280px; }
+  }
+  @media (max-width:920px) {
+    :root { --rail-w:64px; }
+    #rail { padding:12px 6px; }
+    #rail .nav-text,#rail .nav-stage,#rail .nav-label,.rail-note { display:none; }
+    #rail button[data-tab] { grid-template-columns:1fr; justify-items:center; padding:9px 0; }
+    #inspector { display:none; }
+    .asset-picker > span { display:none; }
+    #gasset { width:38vw; }
+    #stepper { display:none; }
+    .home-lower { grid-template-columns:1fr; }
+  }
 </style>
 <script type="importmap">
 { "imports": { "three": "./vendor/three.module.js",
@@ -212,184 +363,180 @@
 </script>
 </head>
 <body>
-<div id="topbar">
-  <span class="logo">资产控制台</span>
-  <span id="stepper" title="当前资产阶段指针（说明.md，run.py status 解析）——S 几 = 已达几"></span>
-  <span class="pill" id="pill-p">PASS —</span>
-  <span class="pill" id="pill-w">超标 —</span>
-  <span class="pill" id="pill-m">缺文件 —</span>
-  <span class="pill" id="pill-r">红 —</span>
-  <span class="cmd" id="statGen"></span>
-  <select id="gasset"><option>— 选择资产 —</option></select>
-  <span class="sp"></span>
-  <span class="cmd" title="正式入口（run.py 编排里也查得到；裸跑 viewer_serve.py 等价）">python _rigcheck\run.py serve</span>
-  <button id="btnDrawer">资产库 ▸</button>
-</div>
-<div id="rail">
-  <button data-tab="refimg" class="active" data-tip="素材（立绘/手办图/四视图 = Tripo 输入）">▣</button>
-  <button data-tab="variant" data-tip="变体（白模 N 版九宫格 + objdiff Δ）">▤</button>
-  <button data-tab="part" data-tip="分件（逐件体检 + part_color 对照 + 任务卡）">▥</button>
-  <button data-tab="defect" data-tip="形变（defect 3D 叠加）">◇</button>
-  <button data-tab="anim" data-tip="动作（animdefect 逐帧超线边）">▶</button>
-  <button data-tab="uv" data-tip="贴图UV（岛级读数 + UV 预览）">◈</button>
-  <button data-tab="ledger" data-tip="台账（总览/进门/数据源/口径）">≡</button>
-  <span class="rsp"></span>
-  <button id="btnRailRefresh" data-tip="重跑 run.py status 并就地重取 status/数据源/进门分析、清空前端缓存（不整页重载，3D 视口与相机不动）">⟳</button>
-</div>
-<div id="bottombar">
+<header id="topbar">
+  <div class="brand"><span class="brand-mark">R</span><div><strong>资产控制台</strong><small>RIG CHECK</small></div></div>
+  <div class="top-divider"></div>
+  <label class="asset-picker"><span>当前资产</span><select id="gasset"><option>— 选择资产 —</option></select></label>
+  <span id="assetStatus" class="status-badge">未选择资产</span>
+  <div id="stepper" title="当前资产阶段指针（说明.md，run.py status 解析）"></div>
+  <span class="spacer"></span>
+  <span id="statGen" class="service-meta"></span>
+  <span id="pill-p" class="legacy-pill"></span><span id="pill-w" class="legacy-pill"></span>
+  <span id="pill-m" class="legacy-pill"></span><span id="pill-r" class="legacy-pill"></span>
+  <button id="btnRailRefresh" class="icon-button" title="重跑 status 并刷新读数">⟳</button>
+  <button id="btnInspector" class="top-button">检查器</button>
+  <button id="btnDrawer" class="top-button primary">资产库</button>
+</header>
+
+<nav id="rail">
+  <div class="nav-label">工作流</div>
+  <button data-tab="overview" data-tip="当前资产的状态、关键指标与下一步"><span class="nav-icon">◫</span><span class="nav-text">资产概览</span><span class="nav-stage">S0–S6</span></button>
+  <button data-tab="refimg" data-tip="素材：立绘、手办图、四视图与线稿"><span class="nav-icon">▣</span><span class="nav-text">素材</span><span class="nav-stage">S0</span></button>
+  <button data-tab="variant" data-tip="变体：白模全量登记与 objdiff 对比"><span class="nav-icon">▤</span><span class="nav-text">变体</span><span class="nav-stage">S1</span></button>
+  <button data-tab="part" data-tip="分件：逐件体检、高度带与可疑标记"><span class="nav-icon">▥</span><span class="nav-text">分件</span><span class="nav-stage">S1–S2</span></button>
+  <button data-tab="defect" data-tip="形变：3D 超线边与接缝定位"><span class="nav-icon">◇</span><span class="nav-text">形变</span><span class="nav-stage">S2–S3</span></button>
+  <button data-tab="anim" data-tip="动作：逐帧超线边与骨归因"><span class="nav-icon">▶</span><span class="nav-text">动作</span><span class="nav-stage">S4</span></button>
+  <button data-tab="uv" data-tip="贴图 UV：岛数、texel 密度与预览"><span class="nav-icon">◈</span><span class="nav-text">贴图 UV</span><span class="nav-stage">S5</span></button>
+  <div class="nav-label secondary">数据</div>
+  <button data-tab="ledger" data-tip="台账：资产总览、进门分析、数据源与口径"><span class="nav-icon">≡</span><span class="nav-text">台账</span><span class="nav-stage">ALL</span></button>
+  <div class="rail-spacer"></div>
+  <div class="rail-note">结构可写 · 数值只读<br><span>新建/登记走抽屉与素材页 · 读数只认 Blender 探针</span></div>
+</nav>
+
+<main id="workspace">
+  <section id="stageArea">
+    <header id="pageHeader">
+      <div><div id="pageEyebrow" class="eyebrow"></div><h1 id="pageTitle"></h1><p id="pageDesc"></p></div>
+      <button id="pageAction" class="primary-button">资产库</button>
+    </header>
+    <div id="paneHost">
+      <section id="pane-overview" class="pane"><div id="homeBody"></div></section>
+
+      <section id="pane-refimg" class="pane">
+        <div id="refimgAsset" class="data-stamp"></div>
+        <div id="refimgGrid" class="refimg-grid"></div>
+      </section>
+
+      <section id="pane-variant" class="pane">
+        <div id="variantAsset" class="data-stamp"></div>
+        <div id="variantGrid" class="vgrid"></div>
+        <div id="variantDiff" class="diff-panel"></div>
+      </section>
+
+      <section id="pane-part" class="pane">
+        <div id="partAsset" class="data-stamp"></div>
+        <div id="partPick" class="segmented"></div>
+        <div id="partBody"></div>
+      </section>
+
+      <section id="pane-defect" class="pane defect-pane">
+        <div id="panel">
+          <h1>缺陷定位 <span>defect viewer</span></h1>
+          <div id="srcbar"><select id="srcsel"><option>加载中…</option></select></div>
+          <div id="stats">加载中…</div>
+          <details class="layer-section" open><summary>显示图层</summary><div id="toggles">
+            <label><input type="checkbox" id="tMesh" checked> 网格</label>
+            <label><input type="checkbox" id="tHeat"> 顶点热力</label>
+            <label><input type="checkbox" id="tComp"> 连通块</label>
+            <label><input type="checkbox" id="tWire"> 线框</label>
+            <label><input type="checkbox" id="tDef" checked> 形变超线</label>
+            <label><input type="checkbox" id="tSeam" checked> 接缝</label>
+            <label><input type="checkbox" id="tXray"> X 光</label>
+            <label><input type="checkbox" id="tPosed"> 变形形态</label>
+            <label><input type="checkbox" id="tAll" checked> 全部姿态</label>
+          </div></details>
+          <details class="layer-section"><summary>颜色与判读图例</summary><div id="legend">
+            <div id="bar"></div>
+            <span>边长增量 = 1×gate</span> ─ <span style="color:#ff8c42">2×</span> ─
+            <span style="color:#e5484d">4×</span> ─ <span style="color:#c81e6e">8×gate</span><br>
+            <span style="color:#ff5d5d">━</span> 同壳接缝（可见裂口）　
+            <span style="color:#ffa63f">━</span> 跨件接缝<br>
+            <span style="color:#7ec8e3">━</span> 变形形态（当前姿态）
+          </div></details>
+          <div class="list-heading"><span>姿态列表</span><span id="poseCount">0</span></div>
+          <div id="list"></div>
+          <div id="foot">数据来自 blender -b 探针；本页只渲染读数，不重新计算指标。</div>
+        </div>
+        <div id="viewport">
+          <canvas id="c"></canvas>
+          <div class="viewport-hint">拖动旋转 · 滚轮缩放 · 点击超线边查看骨归因</div>
+          <div id="tip"></div>
+        </div>
+      </section>
+
+      <section id="pane-anim" class="pane">
+        <div id="animAsset" class="data-stamp"></div>
+        <div id="animBody"></div>
+      </section>
+
+      <section id="pane-uv" class="pane">
+        <div id="uvAsset" class="data-stamp"></div>
+        <div id="uvBody"></div>
+        <div class="uv-stage">
+          <canvas id="uvcv" width="1200" height="560"></canvas>
+          <div class="uv-label top">UV 预览 · 连通块着色不等于 UV 岛</div>
+          <div id="uvtex" class="uv-label bottom"></div>
+        </div>
+      </section>
+
+      <section id="pane-ledger" class="pane" style="display:none; flex-direction:column; padding:0;">
+        <div class="ltabs">
+          <button data-sec="assets" class="on">资产总览</button>
+          <button data-sec="intake">进门分析</button>
+          <button data-sec="src">数据源</button>
+          <button data-sec="help">口径速查</button>
+        </div>
+        <div class="lsec" id="tab-assets" style="display:block;">
+          <div id="astatus">加载中…</div>
+          <div id="assetGrid"></div>
+        </div>
+        <div class="lsec" id="tab-intake" style="display:none;">
+          <div id="intakePane">
+            <input id="anapath" placeholder="粘贴模型绝对路径（.glb/.obj/.zip）">
+            <div id="anabtns">
+              <button id="btnQuick">进门分析（快速层）</button>
+              <button id="btnDefect">出 defect 数据（Blender 深检）</button>
+              <button id="btnAnimDefect">出动作 defect 数据（逐帧超线边）</button>
+            </div>
+            <div id="refartRow"><input id="refartpath" placeholder="粘贴基准立绘绝对路径（.png/.jpg）"><button id="btnRefArt">登记基准立绘</button></div>
+            <div id="anaout"></div>
+            <div id="intakeGrid"></div>
+          </div>
+        </div>
+        <div class="lsec" id="tab-src" style="display:none;">
+          <div id="srcGrid" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:10px;"></div>
+        </div>
+        <div class="lsec" id="tab-help" style="display:none;">
+          <p style="color:var(--dim);font-size:12px;margin-top:0;">本控制台 = 闸门后质检视角；口径细节按需展开。</p>
+          <details open><summary>控制台定位声明</summary><p>本控制台 = <b style="color:var(--amber)">闸门后质检视角</b>（结构 / 绑定 / 形变 / 动作）。生成端攻略步骤发生在 Tripo、生图网页与 Blender；控制台负责拦下不合格输入、定位缺陷并保留读数溯源。</p></details>
+          <details><summary>闸门口径</summary><p>主指标 = 边长绝对增量 mm；gate = 身高 × 0.9%。峰值与超线边数成对读。接缝分同壳错位与跨件错位；UV 岛 &gt; 200 禁采样型取色。</p></details>
+          <details><summary>阶段轴语义</summary><p>素材 S0 → 变体 S1 → 分件 S1–S2 → 形变 S2–S3 → 动作 S4 → 贴图 UV S5。置灰只认说明.md 的阶段指针与指针件存在性。</p></details>
+          <details><summary>数据边界</summary><p>页面只渲染 Blender 探针读数，不重新计算指标。原始 JSON、命令和探针来源均保留在数据源与详情区域。</p></details>
+        </div>
+      </section>
+    </div>
+  </section>
+
+  <aside id="inspector">
+    <div class="inspector-head"><strong>当前检查器</strong><button id="btnInspectorClose" title="收起检查器">×</button></div>
+    <div id="inspectorBody"></div>
+  </aside>
+</main>
+
+<footer id="bottombar">
   <span id="bbAsset">当前资产：—</span>
-  <span class="next" id="bbNext"></span>
-  <button id="btnCopy">📋 复制下一步命令</button>
-</div>
-<div id="drawer">
-  <h4>资产库 <span id="drawerToggle" style="float:right; cursor:pointer;">▸ 收起</span></h4>
-  <div style="padding:0 8px 6px"><button id="btnNew" style="width:100%; background:#2b3948; color:#9fc0e8;
-    border:1px solid #3a4656; border-radius:4px; padding:3px 0; cursor:pointer; font-size:11px;">＋ 新建资产（S0 脚手架）</button></div>
+  <span id="bbNext"></span>
+  <button id="btnCopy">复制下一步命令</button>
+</footer>
+
+<aside id="drawer" class="closed">
+  <div class="drawer-head"><h2>资产库</h2><button id="drawerToggle" title="收起资产库">×</button></div>
+  <div class="drawer-search"><input id="drawerSearch" placeholder="搜索资产名称或阶段…"></div>
+  <button id="btnNew">＋ 新建资产（S0 脚手架）</button>
   <div id="newForm">
-    <input id="newName" placeholder="目录名：系列-角色（必填）">
-    <div class="row2">
-      <input id="newSeries" placeholder="系列（可空）">
-      <input id="newOutfit" placeholder="首套服装（可空）">
-    </div>
-    <div class="row2">
-      <button id="btnNewGo">建</button>
-      <button id="btnNewCancel">取消</button>
-    </div>
-    <div id="newMsg">按 <code>new_asset.py</code> 在仓库根建：参考图槽位 + obj原始模型 + 绑定成品 + .work + 说明.md(S0)。不建 asset.json。</div>
+    <input id="newName" placeholder="目录名：系列-角色（必填）" maxlength="40">
+    <div class="row2"><input id="newSeries" placeholder="系列（可空）" maxlength="20"><input id="newOutfit" placeholder="首套服装（可空）" maxlength="20"></div>
+    <div class="row2"><input id="newTarget" placeholder="目标精度：高精/智能网格（可空）" maxlength="40"><input id="newFormat" placeholder="导出格式（可空）" maxlength="40"></div>
+    <label style="font-size:12px;color:#8b949e;display:flex;gap:6px;align-items:center;margin-top:4px;">
+      <input type="checkbox" id="newMulti" style="width:auto;"> 打算存多套服饰</label>
+    <input id="newPlan" placeholder="备注（可空）：如 走 Tripo 带贴图重做线" maxlength="200">
+    <div class="row2"><button id="btnNewGo">创建</button><button id="btnNewCancel">取消</button></div>
+    <div id="newMsg">按 new_asset.py 在仓库根建：参考图槽位、原始模型、绑定成品、.work 与说明.md（S0）。计划字段回填进说明.md。</div>
   </div>
   <div id="drawerGrid"></div>
-</div>
-<div id="pane-refimg" class="pane" style="display:none; padding:14px; overflow-y:auto;">
-  <h2 style="margin:0 0 4px; font-size:15px; color:#fff;">参考图 <span style="color:var(--dim);font-size:11px;" id="refimgAsset">未选资产</span></h2>
-  <div style="color:var(--dim); font-size:11px; margin-bottom:10px;">
-    命名带「原始立绘/正面/左侧/右侧/背面/手办图/线稿/T姿」的图自动归槽；口径说明在⚙或各「缺」槽位提示里。</div>
-  <div id="refimgGrid"></div>
-</div>
-<div id="pane-variant" class="pane" style="display:none; padding:14px; overflow-y:auto;">
-  <h2 style="margin:0 0 4px; font-size:15px; color:#fff;">变体 <span style="color:var(--dim);font-size:11px;" id="variantAsset">未选资产</span></h2>
-  <div style="color:var(--dim); font-size:11px; margin-bottom:10px;">
-    白模文件夹 N 版（<code>119</code> §五：全保留全登记）。点一版看逐件摘要；勾选两版看 objdiff Δ 表。
-    白模 <b>vt=0 属正常形态</b>（贴图等生成端，<code>602/119</code>）。</div>
-  <div id="variantGrid" class="vgrid"></div>
-  <div id="variantDiff" style="margin-top:12px;"></div>
-</div>
-<div id="pane-part" class="pane" style="display:none; padding:14px; overflow-y:auto;">
-  <h2 style="margin:0 0 4px; font-size:15px; color:#fff;">分件预期 <span style="color:var(--dim);font-size:11px;" id="partAsset">未选资产</span></h2>
-  <div style="color:var(--dim); font-size:11px; margin-bottom:8px;">
-    件清单 × 高度带 × 可疑标记（part_peek）＋逐件纯色对照（part_color，有 meta 才关联）。
-    <b>页面不自动判绑骨路线</b>（红线①/142 D3）——判词在右侧口径速查与任务卡里。</div>
-  <div id="partPick" style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;"></div>
-  <div id="partBody"></div>
-</div>
-<div id="pane-anim" class="pane" style="display:none; padding:14px; overflow-y:auto;">
-  <h2 style="margin:0 0 4px; font-size:15px; color:#fff;">动作 <span style="color:var(--dim);font-size:11px;" id="animAsset">未选资产</span></h2>
-  <div style="color:var(--dim); font-size:11px; margin-bottom:10px;">
-    本资产动画段与逐帧读数。段数/最坏 mm 从 <code>asset.json anim_probe</code> 现读；
-    「进 3D 看撕裂」= 把 animdefect 读数载入形变页（同页换数据，<code>506</code> schema 通用）。</div>
-  <div id="animBody"></div>
-</div>
-<div id="pane-uv" class="pane" style="display:none; padding:14px; overflow-y:auto;">
-  <h2 style="margin:0 0 4px; font-size:15px; color:#fff;">贴图 UV <span style="color:var(--dim);font-size:11px;" id="uvAsset">未选资产</span></h2>
-  <div id="uvBody" style="margin-bottom:12px;"></div>
-  <div style="position:relative; background:#0b0d10; border:1px solid #2a323d; border-radius:6px; overflow:hidden;">
-    <canvas id="uvcv" width="1200" height="560" style="width:100%; display:block;"></canvas>
-    <div style="position:absolute; left:8px; top:6px; font-size:11px; color:#7d8a99;">
-      UV 预览（贴图底 + <span title="网格连通块≈UV岛但不等：拆件网格里一个岛可跨多个连通块；岛数闸门以 uv_peek 为准">连通块着色≠UV岛</span>）</div>
-    <div id="uvtex" style="position:absolute; left:8px; bottom:6px; font-size:10px; color:#7d8a99;"></div>
-  </div>
-</div>
-<div id="pane-ledger" class="pane" style="display:none; flex-direction:column;">
-  <div class="ltabs">
-    <button data-sec="assets" class="on">资产总览</button>
-    <button data-sec="intake">进门分析</button>
-    <button data-sec="src">数据源</button>
-    <button data-sec="help">口径速查</button>
-  </div>
-  <div class="lsec" id="tab-assets" style="display:block;">
-    <div id="astatus">加载中…</div>
-    <div id="assetGrid"></div>
-  </div>
-  <div class="lsec" id="tab-intake" style="display:none;">
-    <div id="intakePane">
-      <input id="anapath" placeholder="粘贴模型绝对路径 (.glb/.obj/.zip)，如 C:\Users\...\Downloads\x.glb">
-      <div id="anabtns">
-        <button id="btnQuick">进门分析（快速层）</button>
-        <button id="btnDefect">出 defect 数据（blender 深检）</button>
-        <button id="btnAnimDefect">出动作 defect 数据（逐帧超线边）</button>
-      </div>
-      <div id="refartRow" style="display:flex; gap:6px; margin-top:6px;">
-        <input id="refartpath" placeholder="粘贴基准立绘绝对路径（.png/.jpg）→ 拷入所选资产 基准立绘/ 并登记" style="flex:1">
-        <button id="btnRefArt">登记基准立绘</button>
-      </div>
-      <div id="anaout"></div>
-      <div id="intakeGrid"></div>
-    </div>
-  </div>
-  <div class="lsec" id="tab-src" style="display:none; padding:14px;">
-    <div id="srcGrid" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:10px;"></div>
-  </div>
-  <div class="lsec" id="tab-help" style="display:none; padding:16px; color:var(--tx); font-size:13px;">
-    <p style="color:var(--dim); font-size:11px; margin:0 0 10px;">本控制台 = 闸门后质检视角；口径细节按需展开。</p>
-    <details style="margin-bottom:10px;">
-      <summary style="cursor:pointer; color:#fff; font-weight:600;">控制台定位声明</summary>
-      <p>本控制台 = <b style="color:#ffd23f">闸门后质检视角</b>（AGENTS 四闸门：结构/绑定/形变/动作）。
-      生成端攻略步骤（参考图合规→出网格→像素对齐参考图→喂贴图）发生在 Tripo/生图网页与 Blender，
-      控制台不承载操作入口，只在「进门分析」拦下不合格输入（岛数闸门等）。</p>
-    </details>
-    <details style="margin-bottom:10px;">
-      <summary style="cursor:pointer; color:#fff; font-weight:600;">闸门口径（自有）</summary>
-      <p>主指标 = 边长绝对增量 mm；gate = 身高 × 0.9%。峰值与超线边数成对读，失败率不是质量分，有判别力的是最坏 mm 与超线边数（商用量级：几十~四百 mm / 141–355 条）。</p>
-      <p>接缝：同壳错位（必是可见裂口）&gt; 跨件错位；p95 分「少数接缝点张开」与「大面积撕裂」。</p>
-      <p>岛数闸门：UV 岛 &gt; 200 → 禁采样型取色/反投（进门分析 ⚠ 行即此口径，以 uv_peek 为准——UV 预览的连通块着色只是示意，<b>连通块≠UV岛≠语义部件</b>）。</p>
-      <p>贴图边长必须 2 的幂（mipmap 口径）；数据源卡片与贴图UV 页已带检查。</p>
-    </details>
-    <details style="margin-bottom:10px;">
-      <summary style="cursor:pointer; color:#fff; font-weight:600;">阶段轴语义（rail 为什么这么排 / 为什么灰）</summary>
-      <p>rail = S0→S5 阶段轴：<b>素材</b>(S0) → <b>变体</b>(S1) → <b>分件</b>(S1→S2) → <b>形变</b>(S2–S3) →
-      <b>动作</b>(S4) → <b>贴图UV</b>(S5)。置灰只认 <code>说明.md</code> 的指针（S 几=已达几）＋指针件存在性——
-      灰页 tooltip 给「为什么灰 + 下一步命令」，<b>显示原因不报错</b>（141 红线⑤）。</p>
-    </details>
-    <details>
-      <summary style="cursor:pointer; color:#fff; font-weight:600;">教程链路桥接（生成端判据在哪份教程）</summary>
-      <p><b>010</b> 参考图合规→建模→UV：岛系统按岛选拆件、视图工坊像素对齐参考图（覆盖 S0–S5 前段；S2–S4 绑骨/形变/动作为本仓自有闸门，教程不涉及）。</p>
-      <p><b>011</b> 节点工作站管线：九特征点修复→分类路由→抽卡门禁→四视图像素对齐→四边面/循环边拆件——<b style="color:#ffd23f">四边面/循环边与 UV 重叠率是比 200 岛闸门更前的生成端判据</b>，进门分析暂未接探测。</p>
-      <p><b>014</b> 贴图对齐→UE 部署：「对齐了才叫给答案」——先出像素对齐参考图再喂生图模型；覆盖率/丢岛数校验；最终观感只在引擎验（.blend 视口≠GLB≠引擎）。</p>
-    </details>
-    <p style="color:var(--dim); font-size:11px; margin-top:20px;">本页只渲染探针读数，不算指标。</p>
-  </div>
-</div>
-<div id="pane-defect" class="pane" style="display:none">
-<div id="panel">
-  <h1>缺陷定位 <span style="color:var(--dim);font-weight:400">defect viewer</span></h1>
-  <div id="srcbar">
-    <select id="srcsel"><option>加载中…</option></select>
-  </div>
-  <div id="stats">加载中…</div>
-  <div id="toggles">
-    <label><input type="checkbox" id="tMesh" checked> 网格</label>
-    <label><input type="checkbox" id="tHeat"> 顶点热力</label>
-    <label><input type="checkbox" id="tComp"> 连通块</label>
-    <label><input type="checkbox" id="tWire"> 线框</label>
-    <label><input type="checkbox" id="tDef" checked> 形变超线</label>
-    <label><input type="checkbox" id="tSeam" checked> 接缝</label>
-    <label><input type="checkbox" id="tXray"> X光</label>
-    <label><input type="checkbox" id="tPosed"> 变形形态</label>
-    <label><input type="checkbox" id="tAll" checked> 全部姿态叠加</label>
-  </div>
-  <div id="legend">
-    <div id="bar"></div>
-    <span>边长增量 = 1×gate</span> ─ <span style="color:#ff8c42">2×</span> ─
-    <span style="color:#e5484d">4×</span> ─ <span style="color:#c81e6e">8×gate</span><br>
-    <span style="color:#ff5d5d">━</span> 同壳接缝（必是可见裂口）&nbsp;
-    <span style="color:#ffa63f">━</span> 跨件接缝<br>
-    <span style="color:#7ec8e3">━</span> 变形形态（当前姿态的变形线框，点姿态列表跟随）
-  </div>
-  <div id="list"></div>
-  <div id="foot">数据来自 blender -b 探针，本页只渲染不算指标；裸 <code>http.server</code> 也可看单份数据：<code>?data=/_rigcheck/reports/defect_xxx.json</code>（启动命令见顶栏）</div>
-</div>
-<canvas id="c"></canvas>
-<div id="tip"></div>
-</div><!-- /pane-defect -->
+</aside>
+
+<div id="toast"></div>
 <script type="module" src="app.js"></script>
 </body>
 </html>

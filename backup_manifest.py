@@ -9,9 +9,11 @@
 入口：main(argv=None) → 0。供 run.py doctor 用 subprocess 调用（R10-F2：此前是「导入即执行」
 的模块级代码，`hasattr(module,'main')` 恒 False，doctor 靠 import 副作用跑，补个 __main__ 守卫就会静默空跑）。
 """
-import hashlib
 import os
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rigcheck_util import sha256_of  # noqa: E402  （分块读，防大文件爆内存）
 
 
 def main(argv=None) -> int:
@@ -26,7 +28,7 @@ def main(argv=None) -> int:
         for fn in fns:
             if os.path.splitext(fn)[1].lower() in exts:
                 p = os.path.join(dp, fn)
-                h = hashlib.sha256(open(p, "rb").read()).hexdigest()
+                h = sha256_of(p, full=True)
                 rel = os.path.relpath(p, root).replace("\\", "/")
                 rows.append((rel, h))
     rows.sort()
