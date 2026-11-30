@@ -30,10 +30,13 @@ import os
 import re
 from pathlib import Path
 
+from rigcheck_util import SNAPSHOT_BACKUP_DIR  # 快照夹（docs/148）单一来源，勿手写中文全名
+
 # `Blender */blender.exe` / `Blender 5.2\blender.exe` 都算路径硬编码。
 RE_BLENDER_PATH = re.compile(r"Blender[^\"'\n]{0,20}blender\.exe")
 SHIM_MARK = "runpy.run_path"
 SKIP_DIRS = {".git", "upstream", "node_modules", "__pycache__", "legacy", "papers", "reference", "vendor"}
+SKIP_DIRS.add(SNAPSHOT_BACKUP_DIR)   # 快照夹整夹退出版本控制，.work 影子副本扫描别把它当第二份（149）
 
 
 def _scripts(here: Path):

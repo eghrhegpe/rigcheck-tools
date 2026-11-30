@@ -51,8 +51,15 @@ def load_obj(path):
     return nv, (xs, ys, zs), faces
 
 
-def analyze(path):
-    """焊 0.1mm 后按连通块逐件体检。返回部件列表（按顶点数降序）+ 全模型汇总。"""
+def analyze(path, vertex_maps=False):
+    """焊 0.1mm 后按连通块逐件体检。返回部件列表（按顶点数降序）+ 全模型汇总。
+
+    vertex_maps=True 时额外返回三份**逐原始顶点**数组，供 obj_three.py 纯 Python 出
+    three.js 几何（连通件分色 = components 每件一个下标，与 parts[] 同序）：
+      vertex_comp[v] = 该原始顶点所属件在 parts 里的下标（0..len(parts)-1）
+      coords         = [(x,y,z) ...] 原始 OBJ 顶点序（1-based → 这里 0-based 列表）
+    默认 False：parts.json 输出与体积完全不变（新增键只在开关下挂上）。
+    """
     nv, (xs, ys, zs), faces = load_obj(path)
     if nv == 0:
         return {"file": os.path.abspath(path), "error": "零顶点"}
@@ -176,13 +183,20 @@ def analyze(path):
         cy = (p["bbox"][2] + p["bbox"][3]) / 2
         p["y_band"] = round((cy - ymin) / h, 2)
 
-    return {
+    out = {
         "file": os.path.abspath(path),
         "mb": round(os.path.getsize(path) / 1048576, 2),
         "verts": nv, "faces": len(faces),
         "raw_components": len(comp_verts),
         "parts": parts,
     }
+    if vertex_maps:
+        # 并查集跑在**焊接代表号**上（wf = remap[v]），原始顶点 v+1 属于
+        # find(remap[v+1]) 那块；焊接消掉的重复坐标 remap 已指回代表，故覆盖全部 v。
+        root_idx = {p["root"]: i for i, p in enumerate(parts)}
+        out["vertex_comp"] = [root_idx.get(find(remap.get(v + 1, v + 1)), -1) for v in range(nv)]
+        out["coords"] = [[round(c[0], 5), round(c[1], 5), round(c[2], 5)] for c in coords]
+    return out
 
 
 def band_label(b):

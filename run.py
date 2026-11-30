@@ -13,7 +13,7 @@
 
 deliver 依次做：结构 → 绑定 → 合成形变 → 自带动作 → 固化 asset.json，
 报告落 reports/<asset>_{gate,deform,anim}.json。
-退出码：0 = 未 BLOCKED；1 = BLOCKED。
+退出码：0 = 未 BLOCKED；1 = BLOCKED；2 = 子步骤崩溃（R21-F4：rc≥2 不固化，防旧读数顶替本轮）。
 """
 from __future__ import annotations
 
@@ -416,14 +416,34 @@ def cmd_deliver(a) -> int:
     bind_rep = REPORTS / f"{asset}_bind.json"  # check_bind 的报告（裁决字符串型，非文件，单列）
 
     print(f"\n== {asset} ==")
+    # R21-F4：子步骤崩溃不得让「上一轮读数」冒充本轮（旧路径：probe 崩溃 rc=2 时
+    # reports/ 里残留旧 JSON，manifest 照常读到并固化 → 交付绿灯但本轮从未量过）。
+    # 两条护栏：每步开跑前删旧报告（崩溃 = 不产出新文件，manifest 无从读到残留）；
+    # 报告缺失或 rc≥2 一律按崩溃处理——脚本内部抛异常时 Blender 可能仍以 0/1 退出，
+    # 「文件没产出」才是崩溃的可靠判据，不能只看 rc。
+    def _fresh(rep: Path):
+        try:
+            rep.unlink()
+        except FileNotFoundError:
+            pass
+
     print("1/4 结构闸门")
-    run([sys.executable, str(HERE / _script("glb_gate")), str(glb), "--out", str(gate_rep), "--quiet"],
-        "glb_gate", verbose=a.verbose)
+    _fresh(gate_rep)
+    p = run([sys.executable, str(HERE / _script("glb_gate")), str(glb), "--out", str(gate_rep), "--quiet"],
+            "glb_gate", verbose=a.verbose)
+    if p.returncode >= 2 or not gate_rep.exists():
+        print(f"  注意： 结构闸门崩溃（rc={p.returncode}，报告{'在' if gate_rep.exists() else '缺失'}）"
+              f"——本轮无读数，不固化，退出码 2")
+        return 2
     verdict, ok, bad = summarise_gate(gate_rep)
     print(f"  → {verdict} (PASS {ok} / FAIL {bad})")
 
     print("2/4 绑定")
+    _fresh(bind_rep)
     p = in_blender(blend, _script("check_bind"), ["--out", str(bind_rep)], verbose=a.verbose)
+    if p.returncode >= 2:
+        print(f"  注意： 绑定步崩溃（rc={p.returncode}）——本轮无读数，不固化，退出码 2")
+        return 2
     recs = None
     try:
         recs = json.loads(bind_rep.read_text(encoding="utf-8")).get("records")
@@ -448,7 +468,12 @@ def cmd_deliver(a) -> int:
     deform_args = ["--out", str(deform_rep), "--deg", a.deg]
     if a.poses:
         deform_args.append("--poses")
-    in_blender(blend, _script("probe_deform"), deform_args, verbose=a.verbose)
+    _fresh(deform_rep)
+    p = in_blender(blend, _script("probe_deform"), deform_args, verbose=a.verbose)
+    if p.returncode >= 2 or not deform_rep.exists():
+        print(f"  注意： 形变步崩溃（rc={p.returncode}，报告{'在' if deform_rep.exists() else '缺失'}）"
+              f"——本轮无读数，不固化，退出码 2")
+        return 2
 
     # 带约束的骨架（Rigify DEF-*/ARP）在 .blend 里转会被约束当场覆盖，
     # 复合姿态要么 blocked、要么关键词匹配不上 → "0 runs" 空跑判过。
@@ -467,12 +492,28 @@ def cmd_deliver(a) -> int:
                 if a.poses:
                     glb_args.append("--poses")
                 cmd = [find_blender(), "-b", "--python", str(HERE / _script("glb_probe")), "--"] + glb_args
-                run(cmd, "glb_probe", keep=DIGEST.get(_script("glb_probe"), DIGEST[_script("probe_deform")]), verbose=a.verbose)
+                _fresh(deform_rep)   # 补跑前删 blend 侧 blocked 读数：补跑崩溃时它不得冒充最终读数
+                p2 = run(cmd, "glb_probe", keep=DIGEST.get(_script("glb_probe"), DIGEST[_script("probe_deform")]), verbose=a.verbose)
+                if p2.returncode >= 2 or not deform_rep.exists():
+                    print(f"  注意： GLB 形变补跑崩溃（rc={p2.returncode}，报告{'在' if deform_rep.exists() else '缺失'}）"
+                          f"——本轮无读数，不固化，退出码 2")
+                    return 2
         except (OSError, ValueError) as e:
             print(f"  注意： 形变报告读取失败，跳过 GLB 补跑：{e}")
 
-    print("4/4 自带动作逐帧")
-    in_blender(blend, _script("anim_probe"), ["--out", str(anim_rep), "--step", a.step], verbose=a.verbose)
+    print("4/4 自带动作逐帧（GLB 侧权威；AGENTS 硬规矩「交付数字只认 GLB」）")
+    # R21-F2：deliver 链 anim 环改走 glb_probe --probe anim。
+    # 旧路径（in_blender(blend, anim_probe, ...)）在 8 件交付件上实测 14/40 覆盖 + 4 幻影名
+    # （test_anim_side.py）：blend 侧动作集与 GLB 导出后不重合，读数无法对应交付件。
+    # glb_probe 要求 --glb/--out，其余参数原样透传给 anim_probe（--step）。
+    glb_anim_args = ["--glb", str(glb), "--out", str(anim_rep), "--probe", "anim", "--step", str(a.step)]
+    _fresh(anim_rep)
+    p = run([find_blender(), "-b", "--python", str(HERE / _script("glb_probe")), "--"] + glb_anim_args,
+            "glb_probe", keep=DIGEST.get(_script("glb_probe"), DIGEST[_script("anim_probe")]), verbose=a.verbose)
+    if p.returncode >= 2 or not anim_rep.exists():
+        print(f"  注意： 动作步崩溃（rc={p.returncode}，报告{'在' if anim_rep.exists() else '缺失'}）"
+              f"——本轮无读数，不固化，退出码 2")
+        return 2
 
     print("固化 asset.json")
     _flag = {c["role"]: c["manifest_flag"] for c in DELIVER_CHAIN}
@@ -489,6 +530,9 @@ def cmd_deliver(a) -> int:
         cmd += ["--gen-variant", gv]
     p = run(cmd, "manifest", verbose=a.verbose)
     print("  " + (p.stdout.strip().splitlines()[-1] if p.stdout.strip() else p.stderr.strip()[-300:]))
+    if p.returncode >= 2:
+        print("  注意： manifest 崩溃——asset.json 未固化完整，退出码 2")
+        return 2
     return 1 if (bind != "ok" or bad) else 0
 
 
@@ -899,11 +943,25 @@ def cmd_serve(a) -> int:
     """资产控制台正式启动（R13-F10）：入口原先是裸脚本路径 `python _rigcheck\\viewer_serve.py`，
     收进编排器后 run.py 的命令表就是唯一入口清单，版本/契约检查也有落点。"""
     import viewer_serve
-    return viewer_serve.main(a.port) or 0
+    # 操作日记落盘（155）：暗失败高危项全部只在服务端可观测，不落盘窗口一关证据就没。
+    log = a.log
+    if log is None:
+        log = os.path.join(HERE, "reports", "serve.log")
+    elif log.lower() == "none":
+        log = None
+    return viewer_serve.main(a.port, log) or 0
 
 
 _RE_JS_FETCH = re.compile(r"""fetch\(\s*['"][^'"]*?/api/([a-z\-]+)""")
 _RE_PY_ROUTE = re.compile(r"""p == ["']/api/([a-z\-]+)["']""")
+_RE_TESTID = re.compile(r"""data-testid=["']([^"']+)["']|setAttribute\(\s*['"]data-testid['"]\s*,\s*['"]([^"']+)['"]""")
+_RE_URLPARAM = re.compile(r"""\b[qp]\.(?:get|set|delete)\(['"]([a-z_]+)['"]""")
+
+
+def _testids(text: str) -> list:
+    """抽出页面里出现的全部 data-testid（两种写法都算：
+    HTML 字面量 data-testid="x" 与 DOM API setAttribute('data-testid','x')）。"""
+    return [(m.group(1) or m.group(2)) for m in _RE_TESTID.finditer(text)]
 
 
 def _run_viewer_contract() -> int:
@@ -926,6 +984,165 @@ def _run_viewer_contract() -> int:
         print(f"  × 前端调用但后端无此端点：{', '.join(missing)} → 改 viewer_serve 或删调用")
         return 1
     print("  ✅ 端点集合对齐")
+    return 0
+
+
+def _run_viewer_ai_contract() -> int:
+    """查看器「AI 操作契约」闸门（152）：defect_viewer/contract.json 是清单的唯一存放处。
+
+    判五件事，缺一即红：
+      1. 清单里的静态 testid 在 index.html 中**恰好出现一次**（改名/漏打/重复都红）；
+      2. 清单里的动态 testid 在 app.js 中至少出现一次（生成代码删了就红）；
+      3. 清单外的 testid（漂移）判红——契约的意义就是脚本敢照着写，漂了就等于契约失效；
+      4. URL 参数双向对齐：清单里的要被读写，app.js 用到的不能是清单外的；
+      5. window.__V 运行时 API（js_api 段）：成员在 `window.__V = {...}` 里定义、快照字段在
+         snapshot() 里返回、全局量有写入点——运行时脚本靠它读数，改字段名不能只静默变 undefined。
+    """
+    cpath = HERE / "defect_viewer" / "contract.json"
+    html = HERE / "defect_viewer" / "index.html"
+    js = HERE / "defect_viewer" / "app.js"
+    if not (cpath.exists() and html.exists() and js.exists()):
+        print("[SKIP] 查看器契约文件缺失（contract.json / index.html / app.js）")
+        return 0
+    try:
+        c = json.loads(cpath.read_text(encoding="utf-8"))
+    except Exception as e:
+        print(f"  × contract.json 解析失败：{e}")
+        return 1
+    html_s = html.read_text(encoding="utf-8", errors="replace")
+    js_s = js.read_text(encoding="utf-8", errors="replace")
+    static = {k for k in c.get("static", {}) if not k.startswith("_")}
+    dynamic = {k for k in c.get("dynamic", {}) if not k.startswith("_")}
+    params = {k for k in c.get("url_params", {}) if not k.startswith("_")}
+    problems = []
+
+    html_ids = _testids(html_s)
+    for tid in sorted(static):
+        n = html_ids.count(tid)
+        if n != 1:
+            problems.append(f"静态 testid {tid} 在 index.html 出现 {n} 次（应恰好 1 次）")
+    js_ids = _testids(js_s)
+    for tid in sorted(dynamic):
+        if tid not in js_ids:
+            problems.append(f"动态 testid {tid} 在 app.js 里没有生成点（生成代码被删了？）")
+    for tid in sorted(set(html_ids) | set(js_ids)):
+        if tid not in static and tid not in dynamic:
+            problems.append(f"testid {tid} 未登记进 contract.json（清单漂移）")
+    used_params = set(_RE_URLPARAM.findall(js_s))
+    for p in sorted(params - used_params):
+        problems.append(f"URL 参数 {p} 登记在清单里但 app.js 没读写")
+    for p in sorted(used_params - params):
+        problems.append(f"URL 参数 {p} 被 app.js 使用但没登记进 contract.json")
+
+    # 5) window.__V 运行时 API（160）：成员/快照字段/全局量三面静态核对
+    js_api = c.get("js_api", {})
+    members = {k for k in js_api.get("members", {}) if not k.startswith("_")}
+    globals_ = {k for k in js_api.get("globals", {}) if not k.startswith("_")}
+    snap_fields = {k for k in js_api.get("snapshot_fields", {}) if not k.startswith("_")}
+    m_v = re.search(r"window\.__V\s*=\s*\{(.*?)\n\};", js_s, re.S)
+    # 成员两种写法都认：`key: ...` 与 ES6 简写 `key,`
+    v_members = set(re.findall(r"(?m)^  ([A-Za-z_$][\w$]*)\s*(?::|,)", m_v.group(1))) if m_v else set()
+    for mem in sorted(members - v_members):
+        problems.append(f"js_api 成员 {mem} 登记在清单里但 window.__V 里没定义")
+    for mem in sorted(v_members - members):
+        problems.append(f"window.__V.{mem} 未登记进 contract.json 的 js_api 段（清单漂移）")
+    for g in sorted(globals_):
+        if not re.search(rf"window\.{g}\b", js_s):
+            problems.append(f"js_api 全局量 window.{g} 在 app.js 里没有写入点")
+    m_snap = re.search(r"function snapshot\(\)\s*\{(.*?)\n\}", js_s, re.S)
+    snap_body = m_snap.group(1) if m_snap else ""
+    snap_keys = set(re.findall(r"(?m)^    ([A-Za-z_$][\w$]*)\s*:", snap_body))
+    for f in sorted(snap_fields - snap_keys):
+        problems.append(f"快照字段 {f} 登记在清单里但 snapshot() 没返回")
+    for f in sorted(snap_keys - snap_fields):
+        problems.append(f"snapshot() 返回字段 {f} 未登记进 contract.json（清单漂移）")
+
+    print(f"  契约清单：静态 {len(static)} · 动态 {len(dynamic)} · URL 参数 {len(params)}"
+          f" · __V 成员 {len(members)} · 快照字段 {len(snap_fields)}")
+    if problems:
+        for p in problems:
+            print(f"  × {p}")
+        return 1
+    print("  ✅ testid 集合、URL 参数与 window.__V API 都对齐清单")
+    return 0
+
+
+def _run_viewer_a11y_contract() -> int:
+    """查看器无障碍契约闸门（154）：contract.json 的 a11y 段是清单的唯一存放处。
+
+    判四件事：
+      1. required_attrs：清单要求的 ARIA 属性在 index.html 的对应元素上**确实存在**（值也要对）；
+      2. js_attrs：运行期才设的属性（aria-expanded 等）在 app.js 里**有写入点**；
+      3. css_features：:focus-visible / prefers-reduced-motion / skip-link / visually-hidden
+         这些底座在 index.html 的样式里**不能被删**；
+      4. keyboard：声明支持的键名在 app.js 里**有处理**；
+      5. js_patterns：行为类无障碍（形状冗余的接缝分支、option 角色、inert 同步）
+         在 app.js 里**有对应代码**。
+
+    只查静态面——真浏览器里的行为（焦点是否真的交还、Tab 是否真的被圈住）由
+    viewer_a11y_check.py 验，两者互补。
+    """
+    cpath = HERE / "defect_viewer" / "contract.json"
+    html = HERE / "defect_viewer" / "index.html"
+    js = HERE / "defect_viewer" / "app.js"
+    if not (cpath.exists() and html.exists() and js.exists()):
+        print("[SKIP] 查看器无障碍契约文件缺失（contract.json / index.html / app.js）")
+        return 0
+    try:
+        c = json.loads(cpath.read_text(encoding="utf-8"))
+    except Exception as e:
+        print(f"  × contract.json 解析失败：{e}")
+        return 1
+    a11y = c.get("a11y", {})
+    html_s = html.read_text(encoding="utf-8", errors="replace")
+    js_s = js.read_text(encoding="utf-8", errors="replace")
+    problems = []
+
+    # 取 index.html 里每个 data-testid 元素所在的整段标签（属性都在标签里）
+    tags = {}
+    for m in re.finditer(r"<[a-zA-Z][^>]*?data-testid=[\"']([^\"']+)[\"'][^>]*>", html_s):
+        tags.setdefault(m.group(1), m.group(0))
+
+    for tid, attrs in (a11y.get("required_attrs") or {}).items():
+        tag = tags.get(tid)
+        if not tag:
+            problems.append(f"required_attrs：index.html 里找不到 data-testid={tid}")
+            continue
+        for a in attrs:
+            name = a.split("=")[0]
+            if (" " + name + "=") not in tag:
+                problems.append(f"{tid} 缺属性 {name}")
+            elif "=" in a:
+                want = a.split("=", 1)[1]
+                if (name + "=\"" + want + "\"") not in tag:
+                    problems.append(f"{tid} 的 {name} 应为 {want}（实际 {tag}）")
+    for tid, attrs in (a11y.get("js_attrs") or {}).items():
+        for a in attrs:
+            if f"setAttribute('{a}'" not in js_s and f'setAttribute("{a}"' not in js_s:
+                problems.append(f"js_attrs：app.js 里没有 {a} 的写入点（{tid}）")
+    for feat in a11y.get("css_features") or []:
+        if feat not in html_s:
+            problems.append(f"css_features：index.html 里找不到 {feat}")
+    for key in a11y.get("keyboard") or []:
+        if f"'{key}'" not in js_s and f'"{key}"' not in js_s:
+            problems.append(f"keyboard：app.js 里没有 {key} 的处理")
+    for tid, pats in (a11y.get("js_patterns") or {}).items():
+        if tid.startswith("_"):
+            continue
+        for pat in pats:
+            if pat not in js_s:
+                problems.append(f"js_patterns：app.js 里没有 {pat}（{tid}）")
+
+    n_attr = sum(len(v) for v in (a11y.get("required_attrs") or {}).values())
+    n_pat = sum(len(v) for k, v in (a11y.get("js_patterns") or {}).items() if not k.startswith("_"))
+    print(f"  无障碍契约：静态属性 {n_attr} 条 · 运行期属性 {len(a11y.get('js_attrs') or {})} 类 · "
+          f"CSS 底座 {len(a11y.get('css_features') or [])} · 键盘 {len(a11y.get('keyboard') or [])} 键 · "
+          f"代码片段 {n_pat}")
+    if problems:
+        for p in problems:
+            print(f"  × {p}")
+        return 1
+    print("  ✅ ARIA 属性 / CSS 底座 / 键盘处理都对齐清单")
     return 0
 
 
@@ -973,6 +1190,8 @@ def cmd_doctor(a) -> int:
         ("toollint", lambda: cmd_toollint(a)),
         ("critique", lambda: cmd_critique(a)),
         ("viewer", _run_viewer_contract),
+        ("viewer_ai_contract", _run_viewer_ai_contract),
+        ("viewer_a11y_contract", _run_viewer_a11y_contract),
         ("deliver_contract", _run_deliver_contract),
         ("flowcheck", lambda: _run_flowcheck(a.asset)),
         ("backup_manifest", _run_backup),
@@ -1008,6 +1227,15 @@ def _run_flowcheck(asset=None) -> int:
         return 0
     import flowcheck
     return flowcheck.main([str(target)])
+
+
+def cmd_flowcheck(a) -> int:
+    """R21-F5：flowcheck 此前是孤儿命令（脚本在、doctor 进程内调用，但 run.py 子命令表没有，
+    按文档跑 `run.py flowcheck .` 直接 invalid choice）。顶层入口复用同一实现；
+    显式指错路径应报错而不是静默 SKIP（SKIP 只属于 doctor 未给 --asset 的场合）。"""
+    if not Path(a.asset).exists():
+        raise SystemExit(f"找不到资产目录：{a.asset}")
+    return _run_flowcheck(a.asset)
 
 
 def _run_backup() -> int:
@@ -1162,6 +1390,11 @@ def main(argv=None) -> int:
     cr.add_argument("path", nargs="?", default=".", help="仓库根")
     cr.set_defaults(func=cmd_critique)
 
+    fc = sub.add_parser("flowcheck", help="单资产 S0–S6 流程完整性体检（抓漏步骤/带病前进；全树请逐个资产跑）",
+                        parents=[common])
+    fc.add_argument("asset", help="资产目录（单资产：取件策略会抓目录内第一个 OBJ + 绑定成品 DEC 指针 GLB）")
+    fc.set_defaults(func=cmd_flowcheck)
+
     dc = sub.add_parser("doctor", help="提交前体检：串跑 status+layout+docslint+table+toollint+critique+viewer+flowcheck+backup（只读秒级）",
                         parents=[common])
     dc.add_argument("path", nargs="?", default=".", help="仓库根")
@@ -1171,6 +1404,8 @@ def main(argv=None) -> int:
 
     sv = sub.add_parser("serve", help="启动资产控制台（defect_viewer，本机回环）", parents=[common])
     sv.add_argument("--port", type=int, default=8123)
+    sv.add_argument("--log", default=None,
+                    help="操作日记落盘路径（155）；默认 reports/serve.log，传 none 关闭")
     sv.set_defaults(func=cmd_serve)
 
     a = ap.parse_args(argv)

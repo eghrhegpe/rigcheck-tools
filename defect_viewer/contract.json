@@ -1,0 +1,248 @@
+{
+  "_doc": "查看器「AI 操作契约」——脚本/自动化可以稳定寻址与读数的元素与 URL 参数清单。run.py 的 viewer 闸门按本文件核对 index.html / app.js：清单里的必须都在、多出来的判红（漂移）。命名与口径见 docs/152。",
+  "_version": 1,
+  "static": {
+    "_doc": "index.html 里恒定存在的元素；每个 testid 在 index.html 中恰好出现一次。",
+    "vw-topbar": "顶栏容器",
+    "vw-rail": "左侧阶段轴",
+    "vw-workspace": "主工作区",
+    "vw-bottombar": "底栏",
+    "vw-asset-select": "当前资产下拉",
+    "vw-asset-status": "当前资产状态徽章",
+    "vw-stepper": "阶段指针条",
+    "vw-rail-refresh": "重跑 status 刷新",
+    "vw-drawer-toggle": "面板开合（资产库 / 检查器 tab）",
+    "vw-page-title": "页标题",
+    "vw-page-desc": "页说明",
+    "vw-page-action": "页主行动按钮",
+    "vw-service-meta": "底栏时点 badge：可见当前页读数/status 时刻，title 悬浮 status/viewer 全量",
+    "vw-toast": "提示气泡",
+    "vw-inspector": "检查器面板",
+    "vw-inspector-body": "检查器内容",
+    "vw-drawer": "资产库抽屉",
+    "vw-drawer-search": "资产库搜索框",
+    "vw-drawer-list": "资产库列表",
+    "vw-new-asset": "新建资产按钮",
+    "vw-new-form": "新建资产表单",
+    "vw-bottom-asset": "底栏当前资产",
+    "vw-bottom-next": "底栏下一步命令",
+    "vw-bottom-copy": "复制下一步命令",
+    "vw-home-body": "概览页内容",
+    "vw-refimg-grid": "素材页栅格",
+    "vw-refimg-asset": "素材页归属标注",
+    "vw-variant-grid": "变体页概览栅格（彩色分色缩略图，点卡进 3D tab）",
+    "vw-variant-tab-overview": "变体页概览 tab（默认，缩略图分栏）",
+    "vw-variant-tab-3d": "变体页 3D tab（单版白模诊断）",
+    "vw-variant-tab-data": "变体页数据表 tab（体检矩阵 / Δ / 建议）",
+    "vw-variant-diff": "变体 Δ 对比区",
+    "vw-variant-asset": "变体页归属标注",
+    "vw-part-body": "分件页内容",
+    "vw-part-asset": "分件页归属标注",
+    "vw-anim-body": "动作页内容",
+    "vw-anim-asset": "动作页归属标注",
+    "vw-uv-body": "UV 页内容",
+    "vw-uv-asset": "UV 页归属标注",
+    "vw-ledger-status": "台账状态行",
+    "vw-asset-grid": "台账资产栅格",
+    "vw-intake-grid": "进门分析栅格",
+    "vw-intake-out": "进门分析命令输出（纯文本，可直读）",
+    "vw-src-grid": "数据源栅格",
+    "vw-defect-panel": "缺陷页左侧读数栏",
+    "vw-defect-stats": "缺陷页读数汇总（纯文本，可直读）",
+    "vw-defect-src": "读数源下拉",
+    "vw-canvas": "3D 画布",
+    "vw-viewport": "3D 视口容器",
+    "vw-pose-list": "姿态列表",
+    "vw-pose-count": "姿态计数",
+    "vw-edge-panel": "超线边读数面板",
+    "vw-edge-table": "超线边读数表（纯文本，可直读；不在画布里）",
+    "vw-layer-mesh": "图层开关：网格",
+    "vw-layer-heat": "图层开关：顶点热力",
+    "vw-layer-comp": "图层开关：连通块",
+    "vw-layer-suspect": "图层开关：可疑件",
+    "vw-layer-wire": "图层开关：线框",
+    "vw-layer-deform": "图层开关：形变超线",
+    "vw-layer-seam": "图层开关：接缝",
+    "vw-layer-xray": "图层开关：X 光",
+    "vw-layer-posed": "图层开关：变形形态",
+    "vw-layer-all": "图层开关：全部姿态",
+    "vw-pane-overview": "页容器：概览",
+    "vw-pane-refimg": "页容器：素材",
+    "vw-pane-variant": "页容器：变体",
+    "vw-pane-part": "页容器：分件",
+    "vw-pane-defect": "页容器：形变",
+    "vw-pane-anim": "页容器：动作",
+    "vw-pane-uv": "页容器：贴图 UV",
+    "vw-pane-ledger": "页容器：台账",
+    "vw-tab-overview": "阶段轴按钮：概览",
+    "vw-tab-refimg": "阶段轴按钮：素材",
+    "vw-tab-variant": "阶段轴按钮：变体",
+    "vw-tab-part": "阶段轴按钮：分件",
+    "vw-tab-defect": "阶段轴按钮：形变",
+    "vw-tab-anim": "阶段轴按钮：动作",
+    "vw-tab-uv": "阶段轴按钮：贴图 UV",
+    "vw-tab-ledger": "阶段轴按钮：台账",
+    "vw-ledger-tab-assets": "台账子页按钮：资产总览",
+    "vw-ledger-tab-intake": "台账子页按钮：进门分析",
+    "vw-ledger-tab-src": "台账子页按钮：数据源",
+    "vw-ledger-tab-help": "台账子页按钮：口径速查",
+    "vw-ledger-sec-assets": "台账子页容器：资产总览",
+    "vw-ledger-sec-intake": "台账子页容器：进门分析",
+    "vw-ledger-sec-src": "台账子页容器：数据源",
+    "vw-ledger-sec-help": "台账子页容器：口径速查",
+    "vw-uvcv": "UV 预览画布",
+    "vw-variant-3d-host": "变体页就地 3D 宿主（hidden 切换；R21 并行会话接线）",
+    "vw-quad-btn": "变体页 4模同框 tab（四版 2×2 对比，再点退出）",
+    "vw-quad-labels": "四版同看标签层（静态）",
+    "vw-variant-3d-panel": "变体 3D 面板容器（静态）",
+    "vw-vlayer-comp": "变体 3D：连通件开关（静态）",
+    "vw-vlayer-mesh": "变体 3D：网格开关（静态）",
+    "vw-vlayer-suspect": "变体 3D：可疑件开关（静态）",
+    "vw-vlayer-wire": "变体 3D：线框开关（静态）",
+    "vw-dim-picker": "次级维度选择器容器（多服装/多生成源时出现，159）",
+    "vw-outfit-select": "服装下拉（多服装资产，配 option value=服装名）",
+    "vw-gen-select": "生成源下拉（多生成源资产，配 option value=源名）"
+  },
+  "dynamic": {
+    "vw-anim-card": "动作卡（配 data-file）",
+    "vw-asset-card": "台账资产卡（配 data-dir）",
+    "vw-drawer-item": "资产库条目（配 data-dir）",
+    "vw-edge-row": "超线边表行（配 data-pose-index）",
+    "vw-pose-item": "姿态列表项（配 data-pose-index）",
+    "vw-source-card": "数据源卡片（配 data-f）",
+    "vw-variant-card": "概览页变体缩略图卡（配 data-name/data-obj，点卡进 3D tab 显示该版）"
+  },
+  "url_params": {
+    "_doc": "可寻址的 URL 查询参数。改 URL = 改视图状态，脚本可据此直接落到指定读数与姿态。",
+    "asset": "资产目录名（status.json 的 dir）",
+    "tab": "阶段轴页：overview/refimg/variant/part/defect/anim/uv/ledger",
+    "data": "读数 json 的仓库相对路径",
+    "pose": "选中姿态在 D.poses 里的下标（0 起）",
+    "off": "被取消勾选的图层开关 id 全集快照，逗号分隔（如 tHeat,tWire）",
+    "outfit": "服装名（多服装资产的 refs.outfits key，如 常服/和服）",
+    "gen": "生成源名（从 生成源（xxx） 目录名派生，如 tripo3d-p2）"
+  },
+  "js_api": {
+    "_doc": "运行时 API 契约（160）：window.__V 是脚本读数的主入口（docs/152），静态闸门核对成员在 app.js 的 window.__V 对象里定义、快照字段在 snapshot() 返回；运行时校验核对活页面里成员可调用、快照字段齐全。改成员/字段名必须同步本清单与两个校验脚本。",
+    "members": {
+      "counts": "当前场景读数计数（records/def/seam/seamCross/…）",
+      "sampleDef": "前 3 条形变超线样本（含世界坐标）",
+      "switchData": "切换读数文件",
+      "renderCalls": "渲染帧计数（验循环未停）",
+      "snapshot": "结构化状态快照（JSON 可序列化）",
+      "json": "snapshot 的 JSON 字符串",
+      "setPose": "程序化选姿态并写回 URL",
+      "testids": "活 DOM 全部 testid 列表"
+    },
+    "globals": {
+      "__viewerReady": "首屏完成标志（boolean）",
+      "__viewerState": "最近一次快照（emitState 写入）",
+      "__vlog": "前端日志环形数组（vlog 写入）"
+    },
+    "snapshot_fields": {
+      "ready": "首屏完成",
+      "asset": "当前资产目录名",
+      "asset_status": "当前资产状态",
+      "tab": "当前阶段页",
+      "data": "当前读数路径",
+      "gate_mm": "gate 阈值 mm",
+      "gate_src": "gate 来源",
+      "sel_pose": "选中姿态下标",
+      "pose_count": "姿态总数",
+      "poses": "姿态摘要列表",
+      "layers": "图层开关状态",
+      "visible": "当前读数分类计数",
+      "edges_total": "超线边总数",
+      "edges_listed": "表内列出的边数",
+      "url": "当前查询串",
+      "vlog_tail": "最近 5 条前端日志"
+    }
+  },
+  "a11y": {
+    "_doc": "无障碍契约（154）。required_attrs 静态可查（index.html 里必须有）；js_attrs 由运行期设（app.js 里必须有写入点）；css_features 必须在 index.html 的样式里；keyboard 键名必须在 app.js 里出现。",
+    "required_attrs": {
+      "vw-canvas": [
+        "role=img",
+        "aria-label"
+      ],
+      "vw-uvcv": [
+        "role=img",
+        "aria-label"
+      ],
+      "vw-toast": [
+        "role=status",
+        "aria-live=polite"
+      ],
+      "vw-defect-stats": [
+        "aria-live=polite",
+        "aria-label"
+      ],
+      "vw-pose-list": [
+        "role=listbox",
+        "aria-label"
+      ],
+      "vw-drawer": [
+        "role=dialog",
+        "aria-label",
+        "aria-hidden"
+      ],
+      "vw-inspector": [
+        "role=complementary",
+        "aria-label"
+      ],
+      "vw-rail": [
+        "aria-label"
+      ],
+      "vw-workspace": [
+        "aria-labelledby"
+      ],
+      "vw-rail-refresh": [
+        "aria-label"
+      ],
+      "vw-defect-src": [
+        "aria-label"
+      ],
+      "vw-drawer-search": [
+        "aria-label"
+      ]
+    },
+    "js_attrs": {
+      "vw-drawer-toggle": [
+        "aria-expanded"
+      ]
+    },
+    "css_features": [
+      ":focus-visible",
+      "prefers-reduced-motion",
+      "skip-link",
+      "visually-hidden"
+    ],
+    "js_patterns": {
+      "_doc": "app.js 里必须存在的代码片段（行为类无障碍的落地证据）：形状冗余的接缝分支、姿态项的 ARIA 写法、抽屉的 inert 同步。",
+      "vw-pose-item": [
+        "setAttribute('role', 'option')",
+        "aria-selected"
+      ],
+      "vw-drawer-toggle": [
+        "toggleAttribute('inert'",
+        "aria-expanded"
+      ],
+      "接缝形状冗余": [
+        "seams.filter(r => r.same)",
+        "seams.filter(r => !r.same)",
+        "mkPts"
+      ]
+    },
+    "keyboard": [
+      "Escape",
+      "Tab",
+      "ArrowUp",
+      "ArrowDown",
+      "ArrowLeft",
+      "ArrowRight",
+      "Home",
+      "End",
+      "Enter"
+    ]
+  }
+}

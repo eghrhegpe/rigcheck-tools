@@ -13,3 +13,8 @@ defect_viewer/vendor/
 defect_viewer/refs/
 # 渲染输出
 reports/anim_video/
+# 临时件：_tmp_* 读数/渲染件与 _work_verify_* 一次性验证脚本（R21-F9；验证完即删，别入库）
+_tmp_*
+_work_verify_*
+# serve 操作日记（155）：运行时产物，不进库
+reports/serve.log*

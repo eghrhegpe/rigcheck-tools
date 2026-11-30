@@ -25,15 +25,21 @@ GBK 防护：main() 里 sys.stdout.reconfigure(utf-8)，否则 Windows 控制台
 from __future__ import annotations
 
 import collections
+import os
 import re
 import sys
 from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rigcheck_util import SNAPSHOT_BACKUP_DIR  # 快照夹（docs/148）单一来源
 
 # 第三方 clone 树 / 试验中间件 / 工具仓 / 引擎缓存——全排除。
 # upstream/ 尤其关键：6 个 clone 仓库 509 个 md 全是它们的，不排除则扫描是废数。
 SKIP_DIRS = {".git", "upstream", ".work", "_rigcheck", "node_modules",
              "sandbox", ".office-claw", ".workbuddy", "__pycache__",
              "legacy", "papers", "reference", "vendor"}
+SKIP_DIRS.add(SNAPSHOT_BACKUP_DIR)   # 迁移快照夹（docs/148）：整夹已退出主仓，旧版 说明.md 是
+                                     # 迁回前的历史副本，收进来 = 同一资产两份互相矛盾状态进扫描
 
 
 def _md_files(root: Path, include_notes: bool) -> list[str]:

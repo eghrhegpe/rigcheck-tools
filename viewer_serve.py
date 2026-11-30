@@ -57,8 +57,38 @@ def _run(cmd, timeout):
     输出里全是中文资产名——GBK 下读线程直接 UnicodeDecodeError，异常还被吞掉，
     表现为「命令跑了、日志没了、状态没刷」。encoding 必须显式 utf-8
     （2026-11-30 实测 /api/status 就崩在这里，只留一条线程 traceback）。"""
-    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
-                          errors="replace", timeout=timeout, cwd=ROOT)
+    t0 = time.time()
+    label = " ".join(os.path.basename(str(c)) for c in cmd[:4])
+    _oplog("subproc start %s", label)
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=timeout, cwd=ROOT)
+    except subprocess.TimeoutExpired:
+        _oplog("subproc TIMEOUT %s (>%.0fs)", label, timeout)
+        raise
+    _oplog("subproc end %s rc=%d %.1fs out=%dB err=%dB", label,
+           p.returncode, time.time() - t0, len(p.stdout or ""), len(p.stderr or ""))
+    return p
+
+
+def _oplog(msg, *args):
+    """操作日记（155）：subprocess 起止/耗时/rc、响应错误原因，全走这里 → stderr。
+    落盘由 run.py serve --log 负责（不落盘时至少控制台有一份）。"""
+    try:
+        sys.stderr.write("[serve] %s %s\n" % (
+            time.strftime("%H:%M:%S"), msg % args if args else msg))
+    except Exception:
+        pass
+
+
+def _clear_stale_out(out):
+    """跑前删旧产物（155 B2）：defect/animdefect 重跑命中同一文件名，exporter 不清旧件，
+    blender 崩在写盘前时 _load_json_checked 会拿上一版读数判成功（「半截防误判」只防半截不防整份旧文件）。"""
+    try:
+        if os.path.isfile(out):
+            os.remove(out)
+    except OSError:
+        pass
 
 def find_blender():
     """Blender 发现已收敛到 blender_path（R9-F4）。保留本函数名与 None 语义。"""
@@ -72,9 +102,9 @@ _DEFECT_LOCK = threading.Lock()     # 同理, defect_<stem>.json
 _NEW_ASSET_LOCK = threading.Lock()  # new_asset.py 幂等拒绝（已存在→exit）+ status 刷新，并发建同名需串行（E7/P3）
 _RENDER_LOCK = threading.Lock()     # part_color 按需渲图（151）：同机 blender -b 并发会抢 GPU/内存，串行
 _BLENDER_HINT = ("Blender 未找到。三种配法任选："
-                 "① 环境变量 RIGCHECK_BLENDER=C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe；"
+                 "① 环境变量 RIGCHECK_BLENDER=blender.exe 的完整路径（R9-F4：路径只许出现在 blender_path.py）；"
                  "② 把 blender.exe 所在目录加进 PATH；"
-                 "③ 装到 C:\\Program Files\\Blender Foundation\\ 默认位（blender_path.py 自动发现）。"
+                 "③ 装到 blender_path.py 的默认发现位（blender_path.py 自动发现）。"
                  "配好后重启 serve（run.py serve）即生效。")
 _META_CACHE = {}                    # {fp: (mtime, meta)} — datasources 首屏不再每次全量解析
 
@@ -202,8 +232,8 @@ def _art_for(asset_dir, aj):
         return "/" + quote(asset_dir + "/" + rel), False
     return None, False
 
-SLOT_ROLES = ("art", "front", "left", "right", "back", "figma", "lineart", "tpose")
-_OUTFIT_VIEW_KEYS = ("front", "left", "right", "back", "tpose", "figma", "lineart")
+SLOT_ROLES = ("art", "front", "left", "right", "back", "sheet", "figma", "lineart", "tpose")
+_OUTFIT_VIEW_KEYS = ("front", "left", "right", "back", "tpose", "sheet", "figma", "lineart")
 
 
 def _refimgs(adir):
@@ -289,6 +319,7 @@ def _refimgs(adir):
         if "lineart" in nlo or "线稿" in n: return "lineart"
         if "原始立绘" in n or "原立绘" in n or "立绘原图" in n or "原图" == os.path.splitext(n)[0]: return "art"
         if "t姿" in nlo or "t-pose" in nlo or "tpose" in nlo: return "tpose"
+        if "三视图" in n or "三视" in n or "组合图" in n: return "sheet"
         if "正面" in nlo or "正视图" in nlo or "front" in nlo: return "front"
         if "右侧" in nlo or "右视图" in nlo or "right" in nlo: return "right"
         if "左侧" in nlo or "左视图" in nlo or "侧" in nlo or "side" in nlo: return "left"
@@ -307,9 +338,9 @@ def _refimgs(adir):
             # 目录名优先（迁移后可靠信号），文件名兜底
             drole = _dir_role(rel)
             if drole == "_views":
-                # views/ 内按文件名细分 front/back/left/right/tpose；判不出归 other（不误判 art）。
-                # tpose 保留：docs/002 §11.7 槽位定义 views 含 tpose（迁移遗留 T 姿图住 views/，
-                # 全判 other 会让 tpose 槽永远空、图被藏进 other）。art/figma 仍降 other。
+                # views/ 内按文件名细分 front/back/left/right/tpose/sheet；判不出归 other（不误判 art）。
+                # tpose 保留：docs/002 §11.7 槽位定义 views 含 tpose；sheet = 三视图组合图（横板拼图），
+                # 全判 other 会让这两个槽永远空、图被藏进 other。art/figma 仍降 other。
                 role = _filename_role(n)
                 if role in ("art", "figma"): role = "other"  # views 内不会有立绘/手办整图
             elif drole:
@@ -319,26 +350,45 @@ def _refimgs(adir):
         if role not in guess:
             return
         seen.add(rel)
-        guess[role].append({"rel": rel, "url": "/" + quote(rel), "name": n})
+        # 防串台：推测图带服装归属，前端按当前服装 tab 过滤
+        g_outfit = None
+        if rel.startswith(adir + "/"):
+            _tail = rel[len(adir) + 1:].split("/")
+            if _tail and _tail[0] in outfits:
+                g_outfit = _tail[0]
+        guess[role].append({"rel": rel, "url": "/" + quote(rel), "name": n, "outfit": g_outfit})
 
     for root_d, dirs, files in os.walk(base):
         dirs[:] = [x for x in dirs if not x.startswith(".") and x not in ("绑定成品", "参考AI建模")]
-        if not any("参考图" in x or "立绘" in x or "三视图" in x for x in dirs) \
-           and not any(k in os.path.basename(root_d) for k in ("参考图", "立绘", "三视图")):
+        # 防呆：按「相对路径是否落在参考图区」判断，不看单层 basename——
+        # 否则 views/ 这层不含关键词会被整段跳过，三视图组合图永远不显示（丛雨实测）。
+        _rel_root = os.path.relpath(root_d, base).replace(os.sep, "/")
+        if not any(k in _rel_root for k in ("参考图", "立绘", "三视图")):
             continue
         for f in files:
             if f.lower().endswith(IMG_EXT):
                 add(os.path.join(root_d, f))
 
+    # 防呆：权威登记指向不存在的文件 = 真图静默掉进推测层的根因，必须显式报出
+    stale = []
+    for _o, _slots in list(outfits.items()) + ([("_top", top)] if has_top else []):
+        for _r, _entries in _slots.items():
+            for _e in _entries:
+                if not os.path.exists(os.path.join(ROOT, _e["rel"])):
+                    stale.append({"outfit": _o, "role": _r, "rel": _e["rel"]})
+
     return {"auth": outfits, "guess": guess, "slots": SLOT_ROLES,
             "primary": primary, "top": top if has_top else {},
-            "has_asset_json": bool(aj), "has_outfits": bool(out_doc)}
+            "has_asset_json": bool(aj), "has_outfits": bool(out_doc), "stale": stale}
 
 
 def _load_json_checked(fp):
-    """读 json；坏文件（半截输出）抛异常"""
+    """读 json；坏文件（半截输出）与非 dict 顶层（list/null 会炸调用方 .get）都抛异常"""
     with open(fp, encoding="utf-8") as f:
-        return json.load(f)
+        d = json.load(f)
+    if not isinstance(d, dict):
+        raise ValueError(f"{fp}: 顶层不是 object（{type(d).__name__}），按坏文件处理")
+    return d
 
 
 # ── 142/E3：F2/F3/F6 只读聚合。数据只认 E2 契约路径（reports/part|uv/<资产>/）+
@@ -441,6 +491,22 @@ def _probe_match(path, stem):
     return cands[0][1], ("按骨架名精确" if cands[0][0] == 3 else "按骨架名近似")
 
 
+def _whitelist_obj(rec, rel):
+    """rel 必须是该资产 model_dirs 登记过的相对路径 → 返回绝对路径，否则 None。
+    防任意路径读取/执行（render-variant / obj-three 共用同一白名单判据）。
+    （155 B4）md["dir"] 曾是全文唯一硬索引：旧版 status_scan 的 status.json 缺 dir 键
+    → KeyError → 请求无 HTTP 响应被砍、前端按钮永久卡 busy。全部改 .get。"""
+    for md in rec.get("model_dirs") or []:
+        mdir = md.get("dir")
+        if not mdir:
+            continue
+        for n in md.get("objs") or []:
+            if n == rel:
+                cand = os.path.normpath(os.path.join(ROOT, mdir, n))
+                return cand if os.path.isfile(cand) else None
+    return None
+
+
 def _partmap(adir):
     rec = _status_asset(adir)
     out = {"asset": adir, "variants": [], "diffs": [], "pngs": [], "error": None}
@@ -520,8 +586,16 @@ class Handler(SimpleHTTPRequestHandler):
         super().__init__(*a, directory=ROOT, **kw)
 
     def log_message(self, fmt, *args):
+        # （155）请求行日记：/api/ 全打（含静态 404 里带 /api/ 的）；非 /api/ 只打 4xx/5xx。
+        # 原判据只看路径含 "/api/"，把「静态资源 404」和「非 api 500」也静音了。
         first = args[0] if args else ""
-        if isinstance(first, str) and "/api/" in first:
+        is_api = isinstance(first, str) and "/api/" in first
+        code = args[1] if len(args) > 1 else ""
+        try:
+            code_n = int(str(code).split()[0])
+        except (ValueError, IndexError):
+            code_n = 0
+        if is_api or code_n >= 400:
             try:
                 sys.stderr.write("[serve] %s\n" % (fmt % args))
             except Exception:
@@ -537,6 +611,12 @@ class Handler(SimpleHTTPRequestHandler):
 
     def _json(self, obj, code=200):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        if code >= 400:
+            # 错误原因进日记（155）：400/500 的 error 字段此前是黑盒，
+            # 日志里只有一行请求行状态码，为什么拒绝只能去问前端。
+            err = obj.get("error") if isinstance(obj, dict) else obj
+            _oplog("%s %s → %s %s", self.command, self.path, code,
+                   str(err)[:200] if err else "")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -600,19 +680,28 @@ class Handler(SimpleHTTPRequestHandler):
             def _fresh():
                 return os.path.isfile(sp) and (time.time() - os.path.getmtime(sp) < 60)
 
+            d_stale = False
             if force or not _fresh():
                 # R13-F1：run.py status 覆写 status.json，服务是 ThreadingHTTPServer，
                 # 前端三处 ?force=1 可并发触发。锁内复检一次——等锁期间别人已刷完就别重跑。
                 with _STATUS_LOCK:
                     if force or not _fresh():
                         try:
-                            _run([PY, os.path.join(HERE, "run.py"), "status"], 120)
+                            st_run = _run([PY, os.path.join(HERE, "run.py"), "status"], 120)
+                            # 刷新失败 = 接下来回的是旧读数，必须显式标注（155 B3）：
+                            # 「顶栏转完圈数字看着是新的」但整棵树状态是旧的。
+                            d_stale = st_run.returncode != 0
+                            if d_stale:
+                                _oplog("status refresh rc=%d — 回旧读数(stale)", st_run.returncode)
                         except subprocess.TimeoutExpired:
-                            pass            # 过期缓存也比 500 好
+                            d_stale = True
+                            _oplog("status refresh TIMEOUT >120s — 回旧读数(stale)")
             try:
                 d = _load_json_checked(sp)
             except Exception as e:
                 return self._json({"error": f"status.json 不可用: {e}"}, 500)
+            if d_stale:
+                d["status_stale"] = True
             d["shots_dirs"] = [os.path.basename(x) for x in glob.glob(os.path.join(REPORTS, "shots_*"))]
             d["md_dangling"] = d.get("md_dangling") or []
             d["viewer"] = {"sha": VIEWER_SHA, "started": VIEWER_STARTED, "port": self.server.server_address[1]}
@@ -639,6 +728,34 @@ class Handler(SimpleHTTPRequestHandler):
         if p == "/api/partmap":      # 142/E3：变体(F2)+分件(F3)只读供给，数据=E2 契约路径
             qs = parse_qs(urlparse(self.path).query)
             return self._json(_partmap(qs.get("dir", [""])[0]))
+        if p == "/api/obj-three":    # 152：白模 .obj → three 几何 JSON（连通件分色 + 可疑件高亮）。
+            #                            纯 Python 现生成（秒级），走同一 model_dirs 白名单，缓存到 E2 契约目录。
+            qs = parse_qs(urlparse(self.path).query)
+            adir, rel = qs.get("dir", [""])[0], qs.get("obj", [""])[0]
+            if not adir or any(s in adir for s in ("/", "\\", "..")) or adir.startswith(("_", ".")):
+                return self._json({"error": "非法资产目录名"}, 400)
+            rec = _status_asset(adir)
+            if rec is None:
+                return self._json({"error": "status.json 无此资产（先跑 run.py status）"}, 404)
+            src = _whitelist_obj(rec, rel)
+            if src is None:
+                return self._json({"error": f"该 obj 不在 {adir} 的登记件清单里（先跑 variant_scan）"}, 400)
+            stem = os.path.splitext(os.path.basename(rel))[0]
+            out = os.path.join(REPORTS, "part", adir, stem + "_three.json")
+            if not (os.path.isfile(out) and os.path.getmtime(out) >= os.path.getmtime(src)):
+                try:
+                    from obj_three import build
+                    r = build(src)
+                    if "error" in r:
+                        return self._json({"error": r["error"]}, 500)
+                    os.makedirs(os.path.dirname(out), exist_ok=True)
+                    tmp = out + ".tmp"
+                    with open(tmp, "w", encoding="utf-8") as f:
+                        json.dump(r, f, ensure_ascii=False, separators=(",", ":"))
+                    os.replace(tmp, out)   # 原子替换，防半截文件（同 status 写入惯例）
+                except Exception as e:
+                    return self._json({"error": f"obj_three 生成失败: {e}"}, 500)
+            return self._json(_load_json_checked(out))
         if p == "/api/uv":           # 142/E3：贴图UV页(F6)读数，=E2 契约路径
             qs = parse_qs(urlparse(self.path).query)
             return self._json(_uvreports(qs.get("dir", [""])[0]))
@@ -669,6 +786,20 @@ class Handler(SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self):
+        try:
+            self._do_POST_inner()
+        except (BrokenPipeError, ConnectionResetError):
+            raise                       # 客户端先断开，不是服务端 bug
+        except Exception as e:
+            # 总兜底（155）：此前路由分支抛非预期异常会穿透到基类 → 客户端收到
+            # RemoteDisconnected（连接被砍、无 HTTP 响应），前端按钮永久卡 busy。
+            _oplog("500 %s %s: %r", self.command, self.path, e)
+            try:
+                self._json({"error": f"内部错误: {e!r}"}, 500)
+            except Exception:
+                pass
+
+    def _do_POST_inner(self):
         n = int(self.headers.get("Content-Length", 0))
         try:
             req = json.loads(self.rfile.read(n) or b"{}")
@@ -743,12 +874,17 @@ class Handler(SimpleHTTPRequestHandler):
                         else:
                             refs.setdefault("views", {})[role] = rel
                             keypath = "views." + role
-                    with open(ap, "w", encoding="utf-8") as f:
+                    # 原子写（155）：与 status.json 同口径 tmp+os.replace。写一半断电/被杀
+                    # 曾会留半截 asset.json → 8 处读侧 except 静默降级成「资产无立绘」。
+                    tmp = ap + ".tmp"
+                    with open(tmp, "w", encoding="utf-8") as f:
                         json.dump(aj, f, ensure_ascii=False, indent=2)
+                    os.replace(tmp, ap)
                     return self._json({"ok": True, "rel": rel, "role": role, "outfit": outfit,
                                        "registered": True,
                                        "note": f"asset.json refs.{keypath} 已更新"})
                 except Exception as e:
+                    _oplog("ref-art asset.json 更新失败 %s: %s", adir, e)
                     refview = f"--ref-view {outfit}.{slot_key}={rel}" if outfit \
                              else f"--ref-art {rel}"
                     return self._json({"ok": True, "rel": rel, "role": role, "outfit": outfit,
@@ -763,10 +899,17 @@ class Handler(SimpleHTTPRequestHandler):
             path = req.get("path", "")
             if not os.path.isfile(path):
                 return self._json({"error": f"文件不存在: {path}"}, 400)
+            # 只收 intake_watch 能解析的模型格式（R160：此前任意本机文件都会被当资产喂给分析器）
+            if not path.lower().endswith((".glb", ".obj", ".zip", ".fbx")):
+                return self._json({"error": "analyze 只收 .glb/.obj/.zip/.fbx"}, 400)
             try:
                 r = _run([PY, os.path.join(HERE, "intake_watch.py"), "--file", path], 300)
             except subprocess.TimeoutExpired:
                 return self._json({"error": "intake 分析超时(>300s)被终止"}, 504)
+            if r.returncode != 0:
+                # 156 遗留1：此前 traceback 文本被当正经报告回给前端展示
+                text = "\n".join((r.stdout + r.stderr).strip().splitlines()[-80:])
+                return self._json({"error": f"intake_watch 失败(rc={r.returncode})", "report": text}, 500)
             text = "\n".join((r.stdout + r.stderr).strip().splitlines()[-80:])   # 前端只看尾部
             return self._json({"report": text or "(无输出)",
                                "report_files": sorted(glob.glob(os.path.join(REPORTS, "intake", "*.txt")), key=os.path.getmtime)[-3:]})
@@ -799,13 +942,18 @@ class Handler(SimpleHTTPRequestHandler):
                         msg = (r.stdout + r.stderr).strip().splitlines()
                         return self._json({"error": msg[0] if msg else "建资产失败"}, 400)  # msg[0]：拒绝理由在首行
                     # 建成功 → 让 status 缓存过期，前端切资产时 /api/status?force=1 立刻见新目录
+                    # R160：此前 except/pass 吞掉刷新失败，建了资产却看不到且无日志——至少回 status_refresh 标志
+                    status_refresh = False
                     try:
-                        _run([PY, os.path.join(HERE, "run.py"), "status", ROOT], 120)
-                    except Exception:
-                        pass
+                        sr = _run([PY, os.path.join(HERE, "run.py"), "status", ROOT], 120)
+                        status_refresh = sr.returncode == 0
+                        if not status_refresh:
+                            _oplog("new-asset status refresh FAILED rc=%d", sr.returncode)
+                    except Exception as e:
+                        _oplog("new-asset status refresh ERROR %s", e)
             except subprocess.TimeoutExpired:
                 return self._json({"error": "建资产超时(>60s)"}, 504)
-            return self._json({"ok": True, "dir": name,
+            return self._json({"ok": True, "dir": name, "status_refresh": status_refresh,
                                "log": "\n".join((r.stdout + r.stderr).strip().splitlines()[-6:])})
 
         if p == "/api/render-variant":   # 151：变体页按需渲 part_color 平涂分色图（点卡片触发，
@@ -817,16 +965,7 @@ class Handler(SimpleHTTPRequestHandler):
             if rec is None:
                 return self._json({"error": "status.json 无此资产（先跑 run.py status）"}, 404)
             # 白名单：obj 必须是该资产 model_dirs 里登记过的相对路径——防任意路径读取/执行
-            src = None
-            for md in rec.get("model_dirs") or []:
-                for n in md.get("objs") or []:
-                    if n == rel:
-                        cand = os.path.normpath(os.path.join(ROOT, md["dir"], n))
-                        if os.path.isfile(cand):
-                            src = cand
-                        break
-                if src:
-                    break
+            src = _whitelist_obj(rec, rel)
             if src is None:
                 return self._json({"error": f"该 obj 不在 {adir} 的登记件清单里（先跑 variant_scan）"}, 400)
             if not BLENDER:
@@ -834,6 +973,13 @@ class Handler(SimpleHTTPRequestHandler):
                                    "hint": _BLENDER_HINT}, 500)
             stem = re.sub(r"[^\w\-]", "_", os.path.splitext(os.path.basename(rel))[0])
             outdir = os.path.join(REPORTS, adir + "_parts")
+            # 跑前删本次 tag 旧 PNG（155）：part_color.py 从不清旧图，持久目录里的旧图
+            # 在 rc=0 但渲染中途异常时仍会冒充本次产物。
+            for old in glob.glob(os.path.join(outdir, stem + "_p_*.png")):
+                try:
+                    os.remove(old)
+                except OSError:
+                    pass
             cmd = [BLENDER, "-b", "--factory-startup", "--python", os.path.join(HERE, "part_color.py"),
                    "--", "--in", src, "--outdir", outdir, "--tag", stem + "_p", "--meta"]
             with _RENDER_LOCK:
@@ -841,6 +987,11 @@ class Handler(SimpleHTTPRequestHandler):
                     r = _run(cmd, 300)
                 except subprocess.TimeoutExpired:
                     return self._json({"error": "blender 渲图超时(>300s)被终止"}, 504)
+            # 旧图冒充成功防线（155）：outdir 是持久目录，blender 崩了 glob 也会抓到上一版的
+            # PNG → 先看 rc，非 0 直接 500；rc=0 但无产物同样是失败。
+            if r.returncode != 0:
+                tail = "\n".join((r.stdout + r.stderr).strip().splitlines()[-6:])
+                return self._json({"error": f"blender 渲图失败(rc={r.returncode})", "log": tail}, 500)
             pngs = sorted(glob.glob(os.path.join(outdir, stem + "_p_*.png")))
             if not pngs:
                 tail = "\n".join((r.stdout + r.stderr).strip().splitlines()[-6:])
@@ -852,6 +1003,9 @@ class Handler(SimpleHTTPRequestHandler):
         if p == "/api/defect":       # 深检层: blender defect_export (GLB 形变模式) / 动作模式
             path = req.get("path", "")
             mode = req.get("mode", "deform")
+            # R160：此前任意 mode 值都静默落到 deform 分支并回 ok——拼错=假绿灯
+            if mode not in ("deform", "anim"):
+                return self._json({"error": f"mode 只支持 deform/anim，收到: {mode!r}"}, 400)
             if not os.path.isfile(path):
                 return self._json({"error": f"文件不存在: {path}"}, 400)
             if not path.lower().endswith(".glb"):
@@ -868,11 +1022,16 @@ class Handler(SimpleHTTPRequestHandler):
                 for k in ("step", "top_frames", "top_edges"):
                     if k in req:
                         cmd += ["--" + k.replace("_", "-"), str(req[k])]
+                _clear_stale_out(out)      # 旧读数冒充成功防线（155）：blender 崩了旧文件也判成功
                 with _DEFECT_LOCK:
                     try:
                         r = _run(cmd, 1800)
                     except subprocess.TimeoutExpired:
                         return self._json({"error": "blender 超时(>1800s)被终止"}, 504)
+                if r.returncode != 0:
+                    tail = "\n".join((r.stdout + r.stderr).strip().splitlines()[-12:])
+                    return self._json({"ok": False, "error": f"blender 动作导出失败(rc={r.returncode})",
+                                       "asset": _asset_of(path), "log": tail}, 500)
                 ok = False
                 try:
                     _load_json_checked(out)
@@ -897,11 +1056,17 @@ class Handler(SimpleHTTPRequestHandler):
                    "--", "--glb", path, "--out", out]
             if probe:
                 cmd += ["--probe", probe]
+            _clear_stale_out(out)      # 旧读数冒充成功防线（155）：同上
             with _DEFECT_LOCK:
                 try:
                     r = _run(cmd, 600)
                 except subprocess.TimeoutExpired:
                     return self._json({"error": "blender 超时(>600s)被终止"}, 504)
+            if r.returncode != 0:
+                tail = "\n".join((r.stdout + r.stderr).strip().splitlines()[-12:])
+                return self._json({"ok": False, "error": f"blender defect 导出失败(rc={r.returncode})",
+                                   "asset": _asset_of(path), "probe": os.path.basename(probe) if probe else None,
+                                   "log": tail}, 500)
             # 半截输出防误判：出文件必须能整份 json.load 才算成功；顺带把溯源字段直接回给前端
             got = None
             try:
@@ -918,6 +1083,7 @@ class Handler(SimpleHTTPRequestHandler):
                                "skips": (got or {}).get("skips"),
                                "gate_mm": (got or {}).get("gate_mm"),
                                "log": tail})
+        _oplog("404 POST %s — 前端调了不存在的端点", self.path)
         return self._json({"error": "unknown endpoint"}, 404)
 
 def _port_busy(port):
@@ -929,8 +1095,10 @@ def _port_busy(port):
         s.settimeout(0.5)
         return s.connect_ex(("127.0.0.1", port)) == 0
 
-def main(port=8123):
-    """起服务。run.py serve 直接把 port 传进来（R13-F10：入口收进编排器）。"""
+def main(port=8123, log=None):
+    """起服务。run.py serve 直接把 port 传进来（R13-F10：入口收进编排器）。
+    --log PATH（155）：stderr 同时落盘。控制台一关证据就没——暗失败审计的高危项
+    （旧图冒充成功/usc刷新静默失败）全部只在服务端可观测，不落盘等于没记。"""
     if hasattr(sys.stdout, "reconfigure"):
         ensure_utf8_stdio()
     if _port_busy(port):
@@ -938,6 +1106,25 @@ def main(port=8123):
         print("           两个进程同端口会随机分走请求，读数来自哪份代码无从判断。")
         print("           先关旧进程，或换端口：python _rigcheck\\run.py serve --port 9000")
         return 1
+    if log:
+        try:
+            _logf = open(log, "a", encoding="utf-8", buffering=1)   # line-buffered
+            class _Tee:
+                def __init__(self, *ts): self.ts = ts
+                def write(self, s):
+                    for t in self.ts:
+                        try: t.write(s)
+                        except Exception: pass
+                    return len(s)
+                def flush(self):
+                    for t in self.ts:
+                        try: t.flush()
+                        except Exception: pass
+            sys.stderr = _Tee(sys.stderr, _logf)
+            sys.stdout = _Tee(sys.stdout, _logf)
+            print(f"[viewer] 日志落盘: {log}", flush=True)
+        except OSError as e:
+            print(f"[viewer] ⚠ 日志落盘失败({e})，只出控制台", flush=True)
     global VIEWER_STARTED
     VIEWER_STARTED = time.time()
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
@@ -951,5 +1138,6 @@ def main(port=8123):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8123)
+    ap.add_argument("--log", default=None, help="stderr 同时落盘到此文件（155 操作日记）")
     a = ap.parse_args()
-    main(a.port)
+    main(a.port, a.log)

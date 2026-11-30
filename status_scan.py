@@ -213,6 +213,147 @@ def _is_asset_dir(d: Path) -> bool:
                for x in d.iterdir())
 
 
+def _renders_for(root: Path, d: Path, data: dict | None) -> list:
+    """各阶段渲染落点单一事实源（docs/158）。只登记磁盘真实存在的资源。
+
+    每项 {stage, role, label, path, url, available, note}：
+      - path = 仓库根相对路径（正斜杠），url = / 前缀供浏览器直取；两者都空表示无资源。
+      - role=cover 是 3D 资产封面主图（S1 分色 front）；role=design_basis 是设计基准立绘（S0）。
+      - S4/S5 只登记既有产物（UV JSON / anim_video 帧），没有就留空 + note，绝不新渲图。
+    匹配一律用严格目录名（AGENTS「目录即归属」），不复用前端 token 模糊匹配，避免跨资产误关联。
+    """
+    adir = d.name
+    reports = root / "_rigcheck" / "reports"
+    out = []
+
+    def add(stage, role, label, rel=None, note=None):
+        p = Path(rel) if rel else None
+        exists = bool(p and (root / p).is_file())
+        out.append({"stage": stage, "role": role, "label": label,
+                    "path": (p.as_posix() if p else None),
+                    "url": ("/" + p.as_posix() if exists else None),
+                    "available": exists, "note": note})
+
+    # ── S0 设计基准立绘：refs 登记优先，退三视图目录启发式（与 viewer _art_for 同口径）──
+    refs = (data or {}).get("refs") or {}
+    art_rel = None
+    outfits = refs.get("outfits") or {}
+    if isinstance(outfits, dict):
+        art_rel = next((o.get("character_art") for o in outfits.values()
+                        if isinstance(o, dict) and o.get("character_art")), None)
+    art_rel = art_rel or refs.get("character_art")
+    if art_rel and (d / art_rel).is_file():
+        add("S0", "design_basis", "基准立绘（设计意图）", f"{adir}/{art_rel}".replace("\\", "/"))
+    else:
+        hint = next((p for p in d.glob("*三视图*/*立绘*.*") if p.is_file()), None) or \
+               next((p for p in d.glob("*三视图*/原图/*.*") if p.is_file()), None)
+        if hint:
+            add("S0", "design_basis", "基准立绘（未登记·启发式）",
+                hint.relative_to(root).as_posix(), "散落图未登记：控制台素材页可一键登记到 refs")
+        else:
+            add("S0", "design_basis", "基准立绘（设计意图）", None, "无登记立绘，也无三视图目录候选")
+
+    # ── S1 分色渲染：严格 <adir>_parts/<tag>_meta.json，取 front 作封面 ──
+    pdir = reports / f"{adir}_parts"
+    cover_rel = None
+    views = []
+    if pdir.is_dir():
+        for mp in sorted(pdir.glob("*_meta.json")):
+            try:
+                meta = json.loads(mp.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            pngs = meta.get("pngs") or []
+            front = next((x for x in pngs if str(x).endswith("_front.png")), None)
+            if front and cover_rel is None:
+                cover_rel = f"_rigcheck/reports/{adir}_parts/{front}"
+            for x in pngs:
+                if (pdir / x).is_file():
+                    views.append({"tag": meta.get("tag"), "view": Path(x).stem.split("_")[-1],
+                                  "path": f"_rigcheck/reports/{adir}_parts/{x}"})
+    add("S1", "cover", "3D 分色正面（封面主图）", cover_rel,
+        None if cover_rel else "无 part_color 分色图：变体页点「渲这版」生成（需 Blender）")
+    out[-1]["views"] = views[:8]
+
+    # ── S1–S2 / S2–S3 / S5：严格 reports/<stage>/<adir>/ ──
+    for stage, role, label, pat, count_pat in (
+        ("S1-S2", "part", "分件读数 JSON", "*_parts.json", "*_parts.json"),
+        ("S2-S3", "defect", "形变读数 JSON", "defect_*.json", "defect_*.json"),
+        ("S5", "uv", "UV 读数 JSON", "*_uv.json", "*_uv.json"),
+    ):
+        sub = reports / role / adir
+        hit = next((p for p in sorted(sub.glob(pat))), None) if sub.is_dir() else None
+        add(stage, role, label, hit.relative_to(root).as_posix() if hit else None,
+            None if hit else f"无 {role} 读数：{role} 目录为空")
+        if hit:
+            out[-1]["count"] = len(list(sub.glob(count_pat)))
+
+    # ── S4 动作：无独立落点，只有 anim_video 序列帧；不把整段帧伪称「最坏形变专图」──
+    worst_frame = None
+    am = data.get("checks", {}).get("anim_probe") if data else None
+    if isinstance(am, dict):
+        by = am.get("by_action") or {}
+        worst_frame = next((v.get("worst_frame") for v in by.values() if v.get("worst_frame")), None)
+    add("S4", "anim", "动作最坏形变", None,
+        "无落点：逐帧读数在 anim_summary，最坏帧仅供 3D 复核；序列帧见 reports/anim_video（非专图）")
+    if worst_frame is not None:
+        out[-1]["worst_frame"] = worst_frame
+
+    # ── S6 出库：交付 GLB 在资产目录内，不走 reports ──
+    glb = ((data or {}).get("files") or {}).get("glb")
+    dglb = d / glb if glb and (d / glb).is_file() else None
+    add("S6", "deliver", "交付 GLB", dglb.relative_to(root).as_posix() if dglb else None,
+        None if dglb else "交付 GLB 不在资产目录（见 files.glb 指针）")
+
+    return out
+
+
+_GEN_SRC = re.compile(r"生成源（([^）]+)）")
+
+
+def _dimensions_for(d: Path, data: dict | None, rec: dict) -> tuple:
+    """资产两级归属维度（docs/159，不改 asset.json）：
+    outfits 从 refs.outfits 的 key 派生（单服装存量归「默认」）；
+    generations 从磁盘 `生成源（xxx）` 目录派生（旧名归「未标注」）。
+    **不能只用 rec["model_dirs"]**：它只扫 .obj，纯 GLB 生成源（tripo3d-p2 带贴图 /
+    h3.1 高精度）会被漏掉——小春/百可花/独角兽实测各有两套源却只报一套。
+    每项只带身份 + 现成引用，不重算任何探针指标。"""
+    refs = (data or {}).get("refs") or {}
+    raw = refs.get("outfits") or {}
+    outfits = []
+    if isinstance(raw, dict) and raw:
+        for name, od in raw.items():
+            od = od if isinstance(od, dict) else {}
+            rel = od.get("character_art")
+            ok = bool(rel) and (d / rel).is_file()
+            outfits.append({"name": name, "art": rel if ok else None,
+                            "url": ("/" + f"{d.name}/{rel}".replace("\\", "/")) if ok else None,
+                            "has_art": ok})
+    else:
+        rel = refs.get("character_art")
+        ok = bool(rel) and (d / rel).is_file()
+        outfits.append({"name": "默认", "art": rel if ok else None,
+                        "url": ("/" + f"{d.name}/{rel}".replace("\\", "/")) if ok else None,
+                        "has_art": ok})
+
+    # 生成源：直接扫磁盘目录名，obj / glb 都登记（model_dirs 只扫 obj，会漏纯 GLB 源）。
+    # obj_count 用 model_dirs 的现成计数补全，避免重扫文件；文件名列表不进 status（避免膨胀）。
+    # model_dirs.dir 是「资产名/生成源（xxx）」相对仓库根；这里 p.name 是末段，按后缀匹配。
+    obj_by_leaf = {md.get("dir", "").rsplit("/", 1)[-1]: (md.get("objs") or [])
+                   for md in (rec.get("model_dirs") or [])}
+    generations = []
+    for p in sorted(d.iterdir(), key=lambda x: x.name):
+        if not p.is_dir():
+            continue
+        m = _GEN_SRC.search(p.name)
+        if not m:
+            continue                      # 旧名生成目录不冒充「生成源」维度
+        full = f"{d.name}/{p.name}"
+        generations.append({"name": m.group(1), "dir": full,
+                            "obj_count": len(obj_by_leaf.get(p.name, []))})
+    return outfits, generations
+
+
 def scan_asset(root: Path, d: Path) -> dict:
     rec = {"dir": d.name, "flags": [], "actions": []}
 
@@ -320,6 +461,29 @@ def scan_asset(root: Path, d: Path) -> dict:
             rec["versions"].append({"name": stem, "stage": _stage_of(stem),
                                     "exts": sorted(exts), "referenced": stem in ref_stems})
         rec["versions"].sort(key=lambda v: (v["stage"], _vnum(v["name"]), v["name"]))
+
+    # ── S5 贴图件 UV 读数覆盖（R21-F3，2026-11-30）──
+    # reports/uv/ 此前只有 variant_scan 对「指针 GLB」跑的 glb_uv_peek 读数 → S5 贴图成品
+    # （*_textured*/*_tex*.glb）全部没进过岛数/texel 闸门（实测 8 份读数 8 份都是 S4 指针件，
+    # 台账 R21-F3）。契约：版本链里每个 S5 glb 件必须有 reports/uv/<资产>/<件名>_uv.json；
+    # 缺失 → 黄标 + 补跑命令。陈旧判据只能用 mtime（uv JSON 无 sha 字段），故只进行动提示：
+    # GLB 比读数新 = 重导后没重跑 glb_uv_peek。
+    uv_dir = root / "_rigcheck" / "reports" / "uv" / d.name
+    for v in rec["versions"]:
+        if v["stage"] != 5 or ".glb" not in v["exts"]:
+            continue
+        uj = uv_dir / f"{v['name']}_uv.json"
+        if not uj.is_file():
+            try:
+                uj_rel = str(uj.relative_to(root)).replace("\\", "/")
+            except ValueError:
+                uj_rel = str(uj)
+            flag("yellow", "S5_UV_MISSING",
+                 f"S5 贴图件 {v['name']}.glb 无 UV 读数（岛数/texel 闸门未量过该件）："
+                 f"python _rigcheck\\glb_uv_peek.py \"{d.name}/绑定成品/{v['name']}.glb\" --json \"{uj_rel}\"")
+        elif (bound / f"{v['name']}.glb").is_file() and _mt(bound / f"{v['name']}.glb") > _mt(uj):
+            rec["actions"].append(
+                f"S5 贴图件 {v['name']}.glb 比 UV 读数新：重导后重跑 glb_uv_peek（读数可能描述旧件）")
 
     # ── 输入侧：obj 输入 / 外来 glb ──
     # 不按目录名枚举（命名法还在演进），按「目录里有没有 .obj / .glb」判事实。
@@ -429,23 +593,36 @@ def scan_asset(root: Path, d: Path) -> dict:
                            for v in (data or {}).get("versions") or []][:8]
 
     # ── 指针/交付失配（2026-11-29）：说明.md 声称 S{p} 完，但交付指针停在 S{r} 件上。
-    # 链里根本没有 ≥S{p} 的件 → 黄旗（说明指针超前于交付事实，或该件就是 S{p} 终产物
-    # 而证据 S{p} 只来自 images 字段——两种都该人看一眼，不自动判谁对，AGENTS：冲突以机器读数为准）；
-    # 链里有 ≥S{p} 件但没被指针指 → 行动提示「翻指针」，不报黄（可能是有意的定调挂起）。
+    # 链里没有 ≥S{p} 的件、且证据集也没有 → 黄旗（说明指针超前于交付事实）；
+    # 链里没有但证据集有 → 行动提示（R21-F1：_stage_of 命名启发式盲区，S5 成品叫 *_rigged_vN
+    # 时链漏抓——茉子实测；谎报「没有 S5 件」会把读者引去重做已有件，对照测试
+    # test_stage_strategies.py：ev 兜底 13/13 vs 纯名字链 10/13）；
+    # 链里有比指针件更高的件 → 行动提示「翻指针」，不报黄（可能是有意的定调挂起）。
     if data and rec["pointer"] is not None and rec["versions"]:
         ref_stage = max((v["stage"] for v in rec["versions"] if v["referenced"]), default=0)
         above = [v for v in rec["versions"] if v["stage"] >= rec["pointer"]]
         if ref_stage and ref_stage < rec["pointer"] and not above:
-            flag("yellow", "POINTER_MISMATCH",
-                 f"说明.md 声称 S{rec['pointer']} 完，但交付指针在 S{ref_stage} 件上且"
-                 f"版本链没有 ≥S{rec['pointer']} 的件：推进说明指针，或出 S{rec['pointer']} 件后翻 asset.json 指针")
-        elif above:
+            if rec["pointer"] in ev:
+                rec["actions"].append(
+                    f"证据集含 S{rec['pointer']}（贴图/探针读数）但版本链无 ≥S{rec['pointer']} 件："
+                    f"S{rec['pointer']} 成品命名可能不含 tex（如 *_rigged_vN）——"
+                    f"翻 asset.json 指针到该件，或改名后重跑 status")
+            else:
+                flag("yellow", "POINTER_MISMATCH",
+                     f"说明.md 声称 S{rec['pointer']} 完，但交付指针在 S{ref_stage} 件上且"
+                     f"版本链没有 ≥S{rec['pointer']} 的件：推进说明指针，或出 S{rec['pointer']} 件后翻 asset.json 指针")
+        else:
             # R12-F3：两个「指针」同名异义——说明.md 指针 vs asset.json 交付指针。
             # 文案必须用全名区分，否则「S5 完」+「当前指针 S4」在读者眼里是自相矛盾。
-            rec["actions"].append(
-                f"版本链有 S{above[0]['stage']} 件 {above[0]['name']} 高于交付指针"
-                f"（asset.json 交付指针在 S{ref_stage or '?'} 件；说明.md 声称 S{rec['pointer']}）："
-                f"若 S{rec['pointer']} 已完，翻 asset.json 指针到该件")
+            # R21-F10：above 按 ≥ pointer 会把指针件自己算进「高于交付指针」（莲/碧蓝独角兽
+            # ptr=ref_stage=4 仍收翻指针行动 = 纯噪音）；行动清单只看严格更高的件，取最高。
+            higher = [v for v in rec["versions"] if v["stage"] > ref_stage]
+            if higher:
+                top = higher[-1]   # versions 已按 (stage, vnum) 升序
+                rec["actions"].append(
+                    f"版本链有 S{top['stage']} 件 {top['name']} 高于交付指针"
+                    f"（asset.json 交付指针在 S{ref_stage or '?'} 件；说明.md 声称 S{rec['pointer']}）："
+                    f"若 S{top['stage']} 已完，翻 asset.json 指针到该件")
 
     # ── 行动清单（「想重新生成什么」就出自这里）──
     if data is None:
@@ -470,6 +647,11 @@ def scan_asset(root: Path, d: Path) -> dict:
     else:
         if any(rec["files"][k]["exists"] is False for k in ("blend", "glb")):
             rec["actions"].append("交付成品丢失：找回原文件，或回 S2 重出（deliver --poses + --note）")
+
+    # ── 渲染落点单一事实源（docs/158）：前端只读此清单，不再各页硬编码路径 ──
+    rec["renders"] = _renders_for(root, d, data)
+    # ── 资产两级归属维度（docs/159）：服装 refs.outfits / 生成源目录名，只读派生 ──
+    rec["outfits"], rec["generations"] = _dimensions_for(d, data, rec)
     return rec
 
 

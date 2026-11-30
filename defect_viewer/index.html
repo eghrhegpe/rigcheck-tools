@@ -24,6 +24,20 @@
   ::-webkit-scrollbar-thumb { background:#2b3748; border:3px solid transparent; background-clip:padding-box; border-radius:10px; }
   ::-webkit-scrollbar-thumb:hover { background:#3b4b61; border:3px solid transparent; background-clip:padding-box; }
 
+  /* ---------- 无障碍（154）：跳链 / 焦点可见 / 隐藏文本 / 动效降级 ---------- */
+  a.skip-link { position:fixed; left:8px; top:-48px; z-index:200; padding:9px 14px; border-radius:9px;
+    background:#0e7490; color:#fff; font-size:12px; font-weight:700; text-decoration:none; transition:top .15s; }
+  a.skip-link:focus { top:8px; }
+  :focus-visible { outline:2px solid #7dd3fc; outline-offset:2px; border-radius:6px; }
+  #gasset:focus-visible,#drawerSearch:focus-visible { outline:2px solid #7dd3fc; outline-offset:2px; }
+  .visually-hidden { position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden;
+    clip:rect(0 0 0 0); clip-path:inset(50%); white-space:nowrap; border:0; }
+  /* 动效降级：系统要求「减少动效」时关掉过渡与动画（抽屉滑入、toast、卡片 hover） */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration:.001ms !important; animation-iteration-count:1 !important;
+      transition-duration:.001ms !important; scroll-behavior:auto !important; }
+  }
+
   #topbar { position:fixed; inset:0 0 auto 0; height:var(--topbar-h); z-index:40;
     display:flex; align-items:center; gap:14px; padding:0 18px;
     background:#0f151eeF; border-bottom:1px solid var(--line); backdrop-filter:blur(18px); }
@@ -51,7 +65,10 @@
   #stepper i.hit { background:#142b20; color:#6ee7a0; }
   #stepper i.now { background:#17313b; border-color:#245466; color:#a5f3fc; font-weight:700; }
   .spacer { flex:1; }
-  .service-meta { color:var(--dim); font-size:10px; white-space:nowrap; }
+  /* 时点 badge（底栏）：可见只留一个读数时刻，status/viewer 全量进 title；不占页头与内容首行 */
+  .service-meta { color:var(--dim); font-size:10px; white-space:nowrap; font-variant-numeric:tabular-nums;
+    flex-shrink:0; cursor:help; }
+  .stamp-time { display:none; }
   .top-button,.icon-button { border:1px solid var(--line); background:var(--panel-2); color:var(--tx);
     border-radius:9px; padding:7px 11px; font-size:12px; white-space:nowrap; transition:.15s; }
   .top-button:hover,.icon-button:hover { background:var(--panel-3); border-color:#3a4a61; }
@@ -90,11 +107,21 @@
     display:flex; min-width:0; }
   #stageArea { flex:1; min-width:0; display:flex; flex-direction:column; background:
     radial-gradient(1200px 600px at 70% -20%,#17283a55,transparent 60%),var(--bg); }
-  #pageHeader { flex:none; display:flex; align-items:flex-start; justify-content:space-between; gap:24px;
-    padding:24px 26px 18px; border-bottom:1px solid var(--line-soft); }
-  .eyebrow { color:var(--accent); font-size:10px; font-weight:700; letter-spacing:.16em; text-transform:uppercase; margin-bottom:5px; }
-  #pageTitle { margin:0; font-size:24px; line-height:1.25; letter-spacing:-.02em; }
-  #pageDesc { margin:7px 0 0; color:var(--muted); font-size:13px; max-width:760px; }
+  /* 全局页头（155）：左栏已是阶段轴，eyebrow 重复；#pageAction 全页砍（资产库/台账在顶栏与左栏），
+     DOM/testid 保留供契约闸校验，仅 display:none。padding/字号收紧，给下方内容让行。 */
+  #pageHeader { flex:none; display:flex; align-items:center; justify-content:space-between; gap:14px;
+    padding:10px 26px 9px; border-bottom:1px solid var(--line-soft); }
+  .eyebrow { display:none; }
+  #pageTitle { margin:0; font-size:17px; line-height:1.25; letter-spacing:-.02em; }
+  #pageDesc { margin:2px 0 0; color:var(--muted); font-size:11px; max-width:min(52vw,620px);
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  /* 次级维度选择器（159）：主档=dir 不变，服装/生成源是资产内两级归属，单项自动隐藏。 */
+  #dimPick { display:flex; gap:8px; align-items:center; flex:none; }
+  #dimPick .dim { display:flex; gap:5px; align-items:center; color:var(--dim); font-size:10px; }
+  #dimPick select { background:#0f1620; color:var(--txt); border:1px solid var(--line); border-radius:7px;
+    padding:4px 7px; font-size:11px; max-width:150px; cursor:pointer; }
+  #dimPick .dim[hidden] { display:none; }
+  #pageAction { display:none !important; }
   .primary-button { flex:none; border:1px solid #38bdf866; border-radius:10px; padding:9px 15px; color:#031117;
     background:linear-gradient(135deg,var(--accent),#a5b4fc); font-weight:800; font-size:12px; box-shadow:0 8px 24px #0e749022; }
   .primary-button:hover { filter:brightness(1.08); transform:translateY(-1px); }
@@ -104,9 +131,9 @@
   .panel-card { background:linear-gradient(180deg,#161e29,#141b25); border:1px solid var(--line); border-radius:var(--radius);
     box-shadow:0 12px 30px #0002; }
 
-  #inspector { width:var(--inspector-w); flex:none; background:#111822; border-left:1px solid var(--line);
-    overflow-y:auto; }
-  #inspector.closed { display:none; }
+  /* 检查器并入右侧合并面板，作为其中一个 tab pane（原常驻侧栏已废除） */
+  #inspector { flex:1; min-height:0; overflow-y:auto; background:transparent; border-left:0; }
+  #inspector[hidden] { display:none; }
   .inspector-head { position:sticky; top:0; z-index:2; display:flex; align-items:center; justify-content:space-between;
     padding:17px 18px 12px; background:#111822ee; border-bottom:1px solid var(--line-soft); backdrop-filter:blur(12px); }
   .inspector-head strong { font-size:12px; letter-spacing:.04em; }
@@ -137,13 +164,21 @@
   #bbNext::after { content:attr(data-more); margin-left:10px; color:var(--dim); font-family:"Segoe UI",sans-serif; }
   #btnCopy { border:1px solid var(--line); background:var(--panel-2); color:var(--tx); border-radius:7px; padding:4px 10px; font-size:11px; }
 
-  #drawer { position:fixed; top:var(--topbar-h); right:0; bottom:var(--bottom-h); width:348px; z-index:50;
+  #drawer { position:fixed; top:var(--topbar-h); right:0; bottom:var(--bottom-h); width:380px; z-index:50;
     background:#111822F8; border-left:1px solid var(--line); box-shadow:-24px 0 60px #0007;
     transform:translateX(0); transition:transform .2s ease; display:flex; flex-direction:column; backdrop-filter:blur(18px); }
   #drawer.closed { transform:translateX(100%); pointer-events:none; }
-  .drawer-head { display:flex; align-items:center; justify-content:space-between; padding:18px 18px 12px; }
-  .drawer-head h2 { margin:0; font-size:16px; }
-  .drawer-head button { border:0; background:transparent; color:var(--muted); font-size:22px; line-height:1; }
+  .drawer-head { display:flex; align-items:center; justify-content:space-between; gap:10px;
+    padding:14px 14px 12px; border-bottom:1px solid var(--line-soft); }
+  .drawer-head button { border:0; background:transparent; color:var(--muted); font-size:22px; line-height:1; flex:none; }
+  /* 面板 tab：资产库 / 检查器共用一个抽屉，按钮只用 id 绑定，不新增 data-testid（contract.json 会判漂移） */
+  .panel-tabs { display:flex; gap:3px; padding:3px; border:1px solid var(--line);
+    border-radius:10px; background:var(--panel-2); }
+  .panel-tabs button { border:0; background:transparent; color:var(--muted); padding:5px 13px;
+    border-radius:7px; font-size:12px; white-space:nowrap; }
+  .panel-tabs button[aria-pressed="true"] { background:var(--panel-3); color:var(--tx); font-weight:700; }
+  #paneLibrary { flex:1; min-height:0; display:flex; flex-direction:column; }
+  #paneLibrary[hidden] { display:none; }
   .drawer-search { padding:0 14px 12px; }
   #drawerSearch { width:100%; border:1px solid var(--line); border-radius:9px; background:var(--panel-2); color:var(--tx); padding:8px 10px; outline:none; }
   #drawerSearch:focus { border-color:#0e7490; box-shadow:0 0 0 3px #0e749022; }
@@ -170,6 +205,11 @@
     background:radial-gradient(circle at 50% 30%,#26364a,#0c1118 70%); display:grid; place-items:center; }
   .hero-visual::after { content:""; position:absolute; inset:auto 0 0; height:45%; background:linear-gradient(transparent,#0b1018dd); }
   .hero-visual img { width:100%; height:330px; object-fit:contain; }
+  /* 设计基准角标：主图已是 3D 分色，立绘退居右上小窗，一眼分清「当前资产」vs「设计意图」 */
+  .hero-basis { position:absolute; top:12px; right:12px; z-index:3; width:88px; padding:4px;
+    background:#0b1018e8; border:1px solid var(--line); border-radius:9px; text-align:center; }
+  .hero-basis img { width:100%; height:70px; object-fit:contain; border-radius:5px; background:#0b0d10; }
+  .hero-basis span { display:block; margin-top:3px; color:var(--muted); font-size:9px; letter-spacing:.06em; }
   .hero-visual .hero-placeholder { color:#526178; text-align:center; }
   .hero-visual .hero-placeholder strong { display:block; color:#8494a8; font-size:15px; margin-bottom:5px; }
   .hero-caption { position:absolute; left:18px; right:18px; bottom:15px; z-index:2; display:flex; align-items:flex-end; justify-content:space-between; gap:12px; }
@@ -203,6 +243,7 @@
   .ref-tabs .hint { color:var(--dim); font-size:10px; margin-left:4px; }
   .ref-top { padding:12px; border:1px solid #245466; background:#132631; border-radius:12px; }
   .ref-top-title { color:#7dd3fc; font-size:11px; margin-bottom:9px; }
+  .ref-stale { margin-bottom:12px; padding:9px 12px; border:1px solid #e5484d; border-radius:10px; background:#2a1416; color:#ff9b9b; font-size:11px; overflow-wrap:anywhere; }
   .ref-slots { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:12px; }
   .ref-slot { padding:12px; border:1px solid var(--line); border-radius:13px; background:var(--panel); min-width:0; }
   .ref-slot.missing { border-style:dashed; background:#121923; }
@@ -211,7 +252,7 @@
   .ref-slot-head .guess { color:#7dd3fc; }
   .ref-figures { display:flex; flex-wrap:wrap; gap:8px; }
   .ref-figure { margin:0; width:calc(50% - 4px); min-width:120px; }
-  .ref-figure img { width:100%; height:170px; object-fit:contain; background:#0b1018; border:1px solid var(--line-soft); border-radius:10px; }
+  .ref-figure img { width:100%; height:auto; max-height:170px; object-fit:contain; background:#0b1018; border:1px solid var(--line-soft); border-radius:10px; }
   .ref-figure figcaption { display:flex; align-items:center; justify-content:space-between; gap:5px; margin-top:5px; color:var(--dim); font-size:9px; }
   .ref-figure figcaption span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .ref-empty { width:100%; min-height:92px; display:grid; place-items:center; text-align:center; padding:14px; color:#8a7442;
@@ -219,6 +260,23 @@
   .ref-legend { color:var(--dim); font-size:10px; }
 
   .vgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(245px,1fr)); gap:13px; }
+  /* 全版矩阵：部位 × 变体，格颜色 = part_peek suspect 占比的展示映射 */
+  .mx-scroll { overflow-x:auto; border:1px solid var(--line); border-radius:10px; background:var(--panel); }
+  table.mx { border-collapse:collapse; width:100%; min-width:520px; font-size:11px; }
+  table.mx th { padding:8px 9px; color:var(--dim); font-weight:650; text-align:left; border-bottom:1px solid var(--line); }
+  table.mx tbody th { color:var(--tx); white-space:nowrap; }
+  .mx-cell { display:inline-block; min-width:76px; padding:6px 8px; border-radius:7px; text-align:center;
+    border:1px solid transparent; font-size:11px; }
+  .mx-cell b { font-variant-numeric:tabular-nums; }
+  .mx-cell small { display:block; color:inherit; opacity:.75; font-size:9px; margin-top:2px; max-width:130px;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .mx-cell.ok { background:#12301f; color:#7bd88f; border-color:#1d5033; }
+  .mx-cell.warn { background:#3a2b12; color:#ffcf6b; border-color:#6b4d1a; }
+  .mx-cell.bad { background:#401a1c; color:#ff8c8c; border-color:#7a2b2e; }
+  .mx-cell.na { background:#151b24; color:var(--dim); border-color:var(--line-soft); }
+  .mx-legend { display:flex; flex-wrap:wrap; gap:9px; align-items:center; margin-top:8px;
+    color:var(--dim); font-size:10px; }
+  .mx-legend .mx-cell { min-width:auto; padding:3px 7px; font-size:10px; }
   .vcard { background:linear-gradient(180deg,#18212d,#141b25); border:1px solid var(--line); border-radius:14px; padding:11px; cursor:pointer; transition:.15s; }
   .vcard:hover { border-color:#3b4b61; transform:translateY(-1px); }
   .vcard.sel { border-color:#0e7490; box-shadow:0 0 0 1px #0e7490,0 12px 28px #0003; }
@@ -292,10 +350,44 @@
   #tab-help p { color:var(--muted); }
 
   .defect-pane { padding:0; display:flex; overflow:hidden; }
+  /* 白模 3D 就地渲染（C）：白模专用面板 + 借来的 canvas 视口，不借形变页那套 10 开关 */
+  .v3d-host { display:flex; height:clamp(420px, calc(100vh - 250px), 900px); overflow:hidden;
+    border:1px solid var(--line); border-radius:12px; margin-top:14px; }
+  .v3d-host[hidden] { display:none; }
+  .vpanel { width:262px; flex:none; background:#111822; border-right:1px solid var(--line);
+    display:flex; flex-direction:column; z-index:3; overflow-y:auto; }
+  .vsummary { margin:15px 12px 10px; padding:9px 10px; background:#0d131b; border:1px solid var(--line-soft);
+    border-radius:9px; color:var(--muted); font-size:10px; line-height:1.65; }
+  #vtoggles { display:grid; grid-template-columns:1fr; gap:7px; margin-top:8px; }
+  #vtoggles label { color:var(--muted); font-size:11px; cursor:pointer; }
+  #vtoggles input { accent-color:#0891b2; }
+  #vlegend { color:var(--dim); font-size:10px; margin-top:8px; line-height:1.8; }
+  .vhint { margin-top:auto; padding:10px 13px; border-top:1px solid var(--line); color:var(--dim); font-size:9px; }
+  /* 变体页四 tab：概览=缩略图分栏 / 3D=单版白模 / 4模同框=2×2 / 数据表=矩阵
+     概览与数据表归还 #viewport；3D 与 4模同框占用借来的单例视口 */
+  .vtabs { display:flex; align-items:center; gap:8px; margin:0 0 12px; }
+  .vtabs .vt { background:#17212d; color:var(--muted); border:1px solid var(--line);
+    border-radius:8px; padding:5px 13px; font-size:12px; cursor:pointer; }
+  .vtabs .vt.on { background:#155e75; border-color:#0e7490; color:#fff; }
+  .vtabs .vt:disabled { opacity:.5; cursor:not-allowed; }
+  #vViewOverview[hidden], #vViewStage[hidden], #vViewData[hidden] { display:none; }
+  /* 概览：彩色分色缩略图分栏，点卡片进 3D tab 直显该版 */
+  #pane-variant:not(.v3d-open) .vcard img { height:180px; }
+  /* 3D / 4模同框：视口吃满剩余高度，控制面板内联；概览/数据表态还原块布局 */
+  #pane-variant.v3d-open { display:flex; flex-direction:column; overflow:hidden; }
+  #pane-variant.v3d-open #variantAsset { flex:none; margin-bottom:8px; }
+  #pane-variant.v3d-open .vtabs { flex:none; }
+  #pane-variant.v3d-open #vViewStage { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; }
+  #pane-variant.v3d-open #v3dHost { flex:1 1 auto; min-height:clamp(340px, calc(100vh - 340px), 900px);
+    height:auto; }
+  #quadLabels { position:absolute; inset:0; pointer-events:none; display:none; z-index:2; }
+  #viewport.quad-on #quadLabels { display:grid; grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr; }
+  #viewport.quad-on .viewport-hint { display:none; }
+  .qlabel { padding:7px 9px; color:#d7e3f0; font-size:11px; font-weight:700; text-shadow:0 1px 4px #000;
+    background:linear-gradient(90deg,#0b1018cc,transparent); align-self:start; justify-self:start; max-width:92%; }
+  .qlabel small { display:block; color:#9fb2c6; font-size:9px; font-weight:400; }
   #panel { position:relative; width:282px; flex:none; background:#111822; border-right:1px solid var(--line); display:flex; flex-direction:column; z-index:3; }
-  #panel h1 { font-size:13px; margin:0; padding:16px 15px 10px; color:var(--tx); }
-  #panel h1 span { color:var(--dim); font-weight:400; font-size:10px; }
-  #srcbar { padding:0 12px 10px; }
+  #srcbar { padding:16px 12px 10px; }
   #srcsel { width:100%; background:var(--panel-2); color:var(--tx); border:1px solid var(--line); border-radius:8px; padding:7px; font-size:11px; }
   #stats { margin:0 12px 10px; padding:10px; background:#0d131b; border:1px solid var(--line-soft); border-radius:10px;
     color:var(--muted); font-size:10px; max-height:220px; overflow:auto; }
@@ -309,6 +401,12 @@
   #toggles label { color:var(--muted); font-size:10px; cursor:pointer; }
   #toggles input { accent-color:#0891b2; }
   #legend { color:var(--dim); font-size:9px; margin-top:8px; line-height:1.7; }
+  /* 超线边读数表：折叠时是纯文本出口，展开时是长表——限高滚动，别把左侧栏撑爆 */
+  #edgeTable { max-height:280px; overflow:auto; font-size:9px; }
+  #edgeTable table.pt { font-size:10px; }
+  #edgeTable .row { display:flex; justify-content:space-between; gap:8px; padding:2px 0; }
+  #edgeTable .row span { color:var(--dim); }
+  #edgeTable .row b { color:var(--tx); font-weight:600; }
   #bar { height:6px; border-radius:6px; margin:4px 0; background:linear-gradient(90deg,#ffd23f 0 25%,#ff8c42 25% 50%,#e5484d 50% 75%,#c81e6e 75% 100%); }
   .list-heading { display:flex; justify-content:space-between; padding:5px 14px 7px; color:var(--dim); font-size:10px; }
   #list { flex:1; overflow-y:auto; border-top:1px solid var(--line-soft); }
@@ -340,7 +438,6 @@
 
   @media (max-width:1180px) {
     :root { --rail-w:168px; --inspector-w:276px; }
-    .service-meta { display:none; }
     .home-hero { grid-template-columns:1fr; }
     .hero-visual { min-height:280px; }
     .hero-visual img { height:280px; }
@@ -361,142 +458,194 @@
 { "imports": { "three": "./vendor/three.module.js",
                "three/addons/controls/OrbitControls.js": "./vendor/OrbitControls.js" } }
 </script>
+<script>
+// vendor 缺失白屏兜底（156）：app.js 是 module，import 解析失败 → 整个模块不执行，
+// 它内部的 window error 钩子和 __vlog 都来不及注册——必须在这里（module 之外）同步兜。
+window.addEventListener("error", function (ev) {
+  var st = document.getElementById("astatus") || document.getElementById("stats");
+  if (st && /vendor|three|404|Failed to fetch/i.test(ev.message || "")) {
+    st.textContent = "⚠ 页面依赖缺失（defect_viewer/vendor/）：" + (ev.message || "");
+    st.style.color = "#fb7185";
+  }
+});
+</script>
 </head>
 <body>
-<header id="topbar">
+<a class="skip-link" href="#workspace">跳到主内容</a>
+<header id="topbar" data-testid="vw-topbar">
   <div class="brand"><span class="brand-mark">R</span><div><strong>资产控制台</strong><small>RIG CHECK</small></div></div>
   <div class="top-divider"></div>
-  <label class="asset-picker"><span>当前资产</span><select id="gasset"><option>— 选择资产 —</option></select></label>
-  <span id="assetStatus" class="status-badge">未选择资产</span>
-  <div id="stepper" title="当前资产阶段指针（说明.md，run.py status 解析）"></div>
+  <label class="asset-picker"><span>当前资产</span><select id="gasset" data-testid="vw-asset-select"><option>— 选择资产 —</option></select></label>
+  <span id="assetStatus" data-testid="vw-asset-status" class="status-badge">未选择资产</span>
+  <div id="stepper" data-testid="vw-stepper" title="当前资产阶段指针（说明.md，run.py status 解析）"></div>
   <span class="spacer"></span>
-  <span id="statGen" class="service-meta"></span>
   <span id="pill-p" class="legacy-pill"></span><span id="pill-w" class="legacy-pill"></span>
   <span id="pill-m" class="legacy-pill"></span><span id="pill-r" class="legacy-pill"></span>
-  <button id="btnRailRefresh" class="icon-button" title="重跑 status 并刷新读数">⟳</button>
-  <button id="btnInspector" class="top-button">检查器</button>
-  <button id="btnDrawer" class="top-button primary">资产库</button>
+  <button id="btnRailRefresh" data-testid="vw-rail-refresh" class="icon-button" title="重跑 status 并刷新读数" aria-label="重跑 status 并刷新读数">⟳</button>
+  <button id="btnDrawer" data-testid="vw-drawer-toggle" class="top-button primary">资产库</button>
 </header>
 
-<nav id="rail">
+<nav id="rail" data-testid="vw-rail" aria-label="阶段轴">
   <div class="nav-label">工作流</div>
-  <button data-tab="overview" data-tip="当前资产的状态、关键指标与下一步"><span class="nav-icon">◫</span><span class="nav-text">资产概览</span><span class="nav-stage">S0–S6</span></button>
-  <button data-tab="refimg" data-tip="素材：立绘、手办图、四视图与线稿"><span class="nav-icon">▣</span><span class="nav-text">素材</span><span class="nav-stage">S0</span></button>
-  <button data-tab="variant" data-tip="变体：白模全量登记与 objdiff 对比"><span class="nav-icon">▤</span><span class="nav-text">变体</span><span class="nav-stage">S1</span></button>
-  <button data-tab="part" data-tip="分件：逐件体检、高度带与可疑标记"><span class="nav-icon">▥</span><span class="nav-text">分件</span><span class="nav-stage">S1–S2</span></button>
-  <button data-tab="defect" data-tip="形变：3D 超线边与接缝定位"><span class="nav-icon">◇</span><span class="nav-text">形变</span><span class="nav-stage">S2–S3</span></button>
-  <button data-tab="anim" data-tip="动作：逐帧超线边与骨归因"><span class="nav-icon">▶</span><span class="nav-text">动作</span><span class="nav-stage">S4</span></button>
-  <button data-tab="uv" data-tip="贴图 UV：岛数、texel 密度与预览"><span class="nav-icon">◈</span><span class="nav-text">贴图 UV</span><span class="nav-stage">S5</span></button>
+  <button data-testid="vw-tab-overview" data-tab="overview" data-tip="当前资产的状态、关键指标与下一步"><span class="nav-icon">◫</span><span class="nav-text">资产概览</span><span class="nav-stage">S0–S6</span></button>
+  <button data-testid="vw-tab-refimg" data-tab="refimg" data-tip="素材：立绘、手办图、四视图与线稿"><span class="nav-icon">▣</span><span class="nav-text">素材</span><span class="nav-stage">S0</span></button>
+  <button data-testid="vw-tab-variant" data-tab="variant" data-tip="变体：白模全量登记与 objdiff 对比"><span class="nav-icon">▤</span><span class="nav-text">变体</span><span class="nav-stage">S1</span></button>
+  <button data-testid="vw-tab-part" data-tab="part" data-tip="分件：逐件体检、高度带与可疑标记"><span class="nav-icon">▥</span><span class="nav-text">分件</span><span class="nav-stage">S1–S2</span></button>
+  <button data-testid="vw-tab-defect" data-tab="defect" data-tip="形变：3D 超线边与接缝定位"><span class="nav-icon">◇</span><span class="nav-text">形变</span><span class="nav-stage">S2–S3</span></button>
+  <button data-testid="vw-tab-anim" data-tab="anim" data-tip="动作：逐帧超线边与骨归因"><span class="nav-icon">▶</span><span class="nav-text">动作</span><span class="nav-stage">S4</span></button>
+  <button data-testid="vw-tab-uv" data-tab="uv" data-tip="贴图 UV：岛数、texel 密度与预览"><span class="nav-icon">◈</span><span class="nav-text">贴图 UV</span><span class="nav-stage">S5</span></button>
   <div class="nav-label secondary">数据</div>
-  <button data-tab="ledger" data-tip="台账：资产总览、进门分析、数据源与口径"><span class="nav-icon">≡</span><span class="nav-text">台账</span><span class="nav-stage">ALL</span></button>
+  <button data-testid="vw-tab-ledger" data-tab="ledger" data-tip="台账：资产总览、进门分析、数据源与口径"><span class="nav-icon">≡</span><span class="nav-text">台账</span><span class="nav-stage">ALL</span></button>
   <div class="rail-spacer"></div>
   <div class="rail-note">结构可写 · 数值只读<br><span>新建/登记走抽屉与素材页 · 读数只认 Blender 探针</span></div>
 </nav>
 
-<main id="workspace">
+<main id="workspace" data-testid="vw-workspace" aria-labelledby="pageTitle">
   <section id="stageArea">
     <header id="pageHeader">
-      <div><div id="pageEyebrow" class="eyebrow"></div><h1 id="pageTitle"></h1><p id="pageDesc"></p></div>
-      <button id="pageAction" class="primary-button">资产库</button>
+      <div><div id="pageEyebrow" class="eyebrow"></div><h1 id="pageTitle" data-testid="vw-page-title"></h1><p id="pageDesc" data-testid="vw-page-desc"></p></div>
+      <div id="dimPick" data-testid="vw-dim-picker">
+        <label class="dim" id="dimOutfitWrap" hidden>服装 <select id="outfitSel" data-testid="vw-outfit-select" aria-label="选择服装"></select></label>
+        <label class="dim" id="dimGenWrap" hidden>生成源 <select id="genSel" data-testid="vw-gen-select" aria-label="选择生成源"></select></label>
+      </div>
+      <button id="pageAction" data-testid="vw-page-action" class="primary-button">资产库</button>
     </header>
     <div id="paneHost">
-      <section id="pane-overview" class="pane"><div id="homeBody"></div></section>
+      <section id="pane-overview" data-testid="vw-pane-overview" class="pane"><div id="homeBody" data-testid="vw-home-body"></div></section>
 
-      <section id="pane-refimg" class="pane">
-        <div id="refimgAsset" class="data-stamp"></div>
-        <div id="refimgGrid" class="refimg-grid"></div>
+      <section id="pane-refimg" data-testid="vw-pane-refimg" class="pane">
+        <div id="refimgAsset" data-testid="vw-refimg-asset" class="data-stamp stamp-time"></div>
+        <div id="refimgGrid" data-testid="vw-refimg-grid" class="refimg-grid"></div>
       </section>
 
-      <section id="pane-variant" class="pane">
-        <div id="variantAsset" class="data-stamp"></div>
-        <div id="variantGrid" class="vgrid"></div>
-        <div id="variantDiff" class="diff-panel"></div>
+      <section id="pane-variant" data-testid="vw-pane-variant" class="pane">
+        <div id="variantAsset" data-testid="vw-variant-asset" class="data-stamp stamp-time"></div>
+        <div class="vtabs" role="tablist" aria-label="变体页视图">
+          <button id="vTabOverview" data-testid="vw-variant-tab-overview" class="vt on" role="tab" aria-selected="true">概览</button>
+          <button id="vTab3D" data-testid="vw-variant-tab-3d" class="vt" role="tab" aria-selected="false">3D</button>
+          <button id="quadBtn" data-testid="vw-quad-btn" class="vt" role="tab" aria-selected="false">4模同框</button>
+          <button id="vTabData" data-testid="vw-variant-tab-data" class="vt" role="tab" aria-selected="false">数据表</button>
+        </div>
+        <div id="vViewOverview" role="tabpanel">
+          <div id="variantGrid" data-testid="vw-variant-grid" class="vgrid"></div>
+        </div>
+        <div id="vViewStage" role="tabpanel" hidden>
+          <div id="v3dHost" class="v3d-host" data-testid="vw-variant-3d-host" hidden>
+            <div id="vPanel" class="vpanel" data-testid="vw-variant-3d-panel">
+              <div id="v3dSummary" class="vsummary">—</div>
+              <details class="layer-section" open><summary>显示图层</summary>
+                <div id="vtoggles" role="group" aria-label="白模显示图层">
+                  <label><input type="checkbox" id="vMesh" data-testid="vw-vlayer-mesh" checked> 网格</label>
+                  <label><input type="checkbox" id="vComp" data-testid="vw-vlayer-comp"> 连通块分色</label>
+                  <label><input type="checkbox" id="vSus" data-testid="vw-vlayer-suspect"> 可疑件高亮</label>
+                  <label><input type="checkbox" id="vWire" data-testid="vw-vlayer-wire"> 线框</label>
+                </div></details>
+              <details class="layer-section" open><summary>颜色图例</summary>
+                <div id="vlegend">
+                  <span style="color:#7bd88f">● 深绿</span> = 健康件　
+                  <span style="color:#ff8c42">● 橙红</span> = 可疑件<br>
+                  连通块分色 = 每块一色（碎块诊断，≠UV岛）<br>
+                  可疑判据来自 part_peek（碎/开壳/非流形/负体积），本页只画不改。
+                </div></details>
+              <div class="vhint">拖动旋转 · 滚轮缩放<br>开关只留白模相关的 4 项，形变/接缝层在「形变」页。</div>
+            </div>
+          </div>
+        </div>
+        <div id="vViewData" role="tabpanel" hidden>
+          <div id="variantDiff" data-testid="vw-variant-diff" class="diff-panel"></div>
+        </div>
       </section>
 
-      <section id="pane-part" class="pane">
-        <div id="partAsset" class="data-stamp"></div>
+      <section id="pane-part" data-testid="vw-pane-part" class="pane">
+        <div id="partAsset" data-testid="vw-part-asset" class="data-stamp stamp-time"></div>
         <div id="partPick" class="segmented"></div>
-        <div id="partBody"></div>
+        <div id="partBody" data-testid="vw-part-body"></div>
       </section>
 
-      <section id="pane-defect" class="pane defect-pane">
-        <div id="panel">
-          <h1>缺陷定位 <span>defect viewer</span></h1>
-          <div id="srcbar"><select id="srcsel"><option>加载中…</option></select></div>
-          <div id="stats">加载中…</div>
-          <details class="layer-section" open><summary>显示图层</summary><div id="toggles">
-            <label><input type="checkbox" id="tMesh" checked> 网格</label>
-            <label><input type="checkbox" id="tHeat"> 顶点热力</label>
-            <label><input type="checkbox" id="tComp"> 连通块</label>
-            <label><input type="checkbox" id="tWire"> 线框</label>
-            <label><input type="checkbox" id="tDef" checked> 形变超线</label>
-            <label><input type="checkbox" id="tSeam" checked> 接缝</label>
-            <label><input type="checkbox" id="tXray"> X 光</label>
-            <label><input type="checkbox" id="tPosed"> 变形形态</label>
-            <label><input type="checkbox" id="tAll" checked> 全部姿态</label>
+      <section id="pane-defect" data-testid="vw-pane-defect" class="pane defect-pane">
+        <div id="panel" data-testid="vw-defect-panel">
+          <div id="srcbar"><select id="srcsel" aria-label="读数源" data-testid="vw-defect-src"><option>加载中…</option></select></div>
+          <div id="stats" data-testid="vw-defect-stats" aria-live="polite" aria-label="读数汇总">加载中…</div>
+          <details class="layer-section" open><summary>显示图层</summary><div id="toggles" role="group" aria-label="显示图层">
+            <label><input type="checkbox" id="tMesh" data-testid="vw-layer-mesh" checked> 网格</label>
+            <label><input type="checkbox" id="tHeat" data-testid="vw-layer-heat"> 顶点热力</label>
+            <label><input type="checkbox" id="tComp" data-testid="vw-layer-comp"> 连通块</label>
+            <label><input type="checkbox" id="tSus" data-testid="vw-layer-suspect"> 可疑件（白模）</label>
+            <label><input type="checkbox" id="tWire" data-testid="vw-layer-wire"> 线框</label>
+            <label><input type="checkbox" id="tDef" data-testid="vw-layer-deform" checked> 形变超线</label>
+            <label><input type="checkbox" id="tSeam" data-testid="vw-layer-seam" checked> 接缝</label>
+            <label><input type="checkbox" id="tXray" data-testid="vw-layer-xray"> X 光</label>
+            <label><input type="checkbox" id="tPosed" data-testid="vw-layer-posed"> 变形形态</label>
+            <label><input type="checkbox" id="tAll" data-testid="vw-layer-all" checked> 全部姿态</label>
           </div></details>
           <details class="layer-section"><summary>颜色与判读图例</summary><div id="legend">
             <div id="bar"></div>
             <span>边长增量 = 1×gate</span> ─ <span style="color:#ff8c42">2×</span> ─
             <span style="color:#e5484d">4×</span> ─ <span style="color:#c81e6e">8×gate</span><br>
-            <span style="color:#ff5d5d">━</span> 同壳接缝（可见裂口）　
-            <span style="color:#ffa63f">━</span> 跨件接缝<br>
+            <span style="color:#ff5d5d">━</span> 同壳接缝（可见裂口·<b>实线</b>）　
+            <span style="color:#ffa63f">•</span> 跨件接缝（<b>点</b>）<br>
+            <span style="color:var(--dim)">形状是冗余编码：同壳=实线、跨件=点，不依赖辨色（154）</span><br>
             <span style="color:#7ec8e3">━</span> 变形形态（当前姿态）
           </div></details>
-          <div class="list-heading"><span>姿态列表</span><span id="poseCount">0</span></div>
-          <div id="list"></div>
+          <div class="list-heading"><span>姿态列表</span><span id="poseCount" data-testid="vw-pose-count">0</span></div>
+          <div id="list" data-testid="vw-pose-list" role="listbox" aria-label="姿态列表"></div>
+          <details class="layer-section" id="edgePanel" data-testid="vw-edge-panel">
+            <summary>超线边读数（文本出口 · 脚本可直读）</summary>
+            <div id="edgeTable" data-testid="vw-edge-table">加载中…</div>
+          </details>
           <div id="foot">数据来自 blender -b 探针；本页只渲染读数，不重新计算指标。</div>
         </div>
-        <div id="viewport">
-          <canvas id="c"></canvas>
+        <div id="viewport" data-testid="vw-viewport">
+          <canvas id="c" data-testid="vw-canvas" role="img" aria-label="3D 形变视图（读数加载中）"></canvas>
+          <div id="quadLabels" data-testid="vw-quad-labels" aria-hidden="true"></div>
           <div class="viewport-hint">拖动旋转 · 滚轮缩放 · 点击超线边查看骨归因</div>
-          <div id="tip"></div>
+          <div id="tip" aria-hidden="true"></div>
         </div>
       </section>
 
-      <section id="pane-anim" class="pane">
-        <div id="animAsset" class="data-stamp"></div>
-        <div id="animBody"></div>
+      <section id="pane-anim" data-testid="vw-pane-anim" class="pane">
+        <div id="animAsset" data-testid="vw-anim-asset" class="data-stamp"></div>
+        <div id="animBody" data-testid="vw-anim-body"></div>
       </section>
 
-      <section id="pane-uv" class="pane">
-        <div id="uvAsset" class="data-stamp"></div>
-        <div id="uvBody"></div>
+      <section id="pane-uv" data-testid="vw-pane-uv" class="pane">
+        <div id="uvAsset" data-testid="vw-uv-asset" class="data-stamp stamp-time"></div>
+        <div id="uvBody" data-testid="vw-uv-body"></div>
         <div class="uv-stage">
-          <canvas id="uvcv" width="1200" height="560"></canvas>
+          <canvas id="uvcv" data-testid="vw-uvcv" width="1200" height="560" role="img" aria-label="UV 预览"></canvas>
           <div class="uv-label top">UV 预览 · 连通块着色不等于 UV 岛</div>
           <div id="uvtex" class="uv-label bottom"></div>
         </div>
       </section>
 
-      <section id="pane-ledger" class="pane" style="display:none; flex-direction:column; padding:0;">
+      <section id="pane-ledger" data-testid="vw-pane-ledger" class="pane" style="display:none; flex-direction:column; padding:0;">
         <div class="ltabs">
-          <button data-sec="assets" class="on">资产总览</button>
-          <button data-sec="intake">进门分析</button>
-          <button data-sec="src">数据源</button>
-          <button data-sec="help">口径速查</button>
+          <button data-testid="vw-ledger-tab-assets" data-sec="assets" class="on">资产总览</button>
+          <button data-testid="vw-ledger-tab-intake" data-sec="intake">进门分析</button>
+          <button data-testid="vw-ledger-tab-src" data-sec="src">数据源</button>
+          <button data-testid="vw-ledger-tab-help" data-sec="help">口径速查</button>
         </div>
-        <div class="lsec" id="tab-assets" style="display:block;">
-          <div id="astatus">加载中…</div>
-          <div id="assetGrid"></div>
+        <div class="lsec" id="tab-assets" data-testid="vw-ledger-sec-assets" style="display:block;">
+          <div id="astatus" data-testid="vw-ledger-status">加载中…</div>
+          <div id="assetGrid" data-testid="vw-asset-grid"></div>
         </div>
-        <div class="lsec" id="tab-intake" style="display:none;">
+        <div class="lsec" id="tab-intake" data-testid="vw-ledger-sec-intake" style="display:none;">
           <div id="intakePane">
-            <input id="anapath" placeholder="粘贴模型绝对路径（.glb/.obj/.zip）">
+            <input id="anapath" placeholder="粘贴模型绝对路径（.glb/.obj/.zip）" aria-label="模型绝对路径">
             <div id="anabtns">
               <button id="btnQuick">进门分析（快速层）</button>
               <button id="btnDefect">出 defect 数据（Blender 深检）</button>
               <button id="btnAnimDefect">出动作 defect 数据（逐帧超线边）</button>
             </div>
-            <div id="refartRow"><input id="refartpath" placeholder="粘贴基准立绘绝对路径（.png/.jpg）"><button id="btnRefArt">登记基准立绘</button></div>
-            <div id="anaout"></div>
-            <div id="intakeGrid"></div>
+            <div id="refartRow"><input id="refartpath" placeholder="粘贴基准立绘绝对路径（.png/.jpg）" aria-label="基准立绘绝对路径"><button id="btnRefArt">登记基准立绘</button></div>
+            <div id="anaout" data-testid="vw-intake-out"></div>
+            <div id="intakeGrid" data-testid="vw-intake-grid"></div>
           </div>
         </div>
-        <div class="lsec" id="tab-src" style="display:none;">
-          <div id="srcGrid" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:10px;"></div>
+        <div class="lsec" id="tab-src" data-testid="vw-ledger-sec-src" style="display:none;">
+          <div id="srcGrid" data-testid="vw-src-grid" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:10px;"></div>
         </div>
-        <div class="lsec" id="tab-help" style="display:none;">
+        <div class="lsec" id="tab-help" data-testid="vw-ledger-sec-help" style="display:none;">
           <p style="color:var(--dim);font-size:12px;margin-top:0;">本控制台 = 闸门后质检视角；口径细节按需展开。</p>
           <details open><summary>控制台定位声明</summary><p>本控制台 = <b style="color:var(--amber)">闸门后质检视角</b>（结构 / 绑定 / 形变 / 动作）。生成端攻略步骤发生在 Tripo、生图网页与 Blender；控制台负责拦下不合格输入、定位缺陷并保留读数溯源。</p></details>
           <details><summary>闸门口径</summary><p>主指标 = 边长绝对增量 mm；gate = 身高 × 0.9%。峰值与超线边数成对读。接缝分同壳错位与跨件错位；UV 岛 &gt; 200 禁采样型取色。</p></details>
@@ -507,36 +656,45 @@
     </div>
   </section>
 
-  <aside id="inspector">
-    <div class="inspector-head"><strong>当前检查器</strong><button id="btnInspectorClose" title="收起检查器">×</button></div>
-    <div id="inspectorBody"></div>
-  </aside>
 </main>
 
-<footer id="bottombar">
-  <span id="bbAsset">当前资产：—</span>
-  <span id="bbNext"></span>
-  <button id="btnCopy">复制下一步命令</button>
+<footer id="bottombar" data-testid="vw-bottombar">
+  <span id="bbAsset" data-testid="vw-bottom-asset">当前资产：—</span>
+  <span id="bbNext" data-testid="vw-bottom-next"></span>
+  <span id="statGen" data-testid="vw-service-meta" class="service-meta" title=""></span>
+  <button id="btnCopy" data-testid="vw-bottom-copy">复制下一步命令</button>
 </footer>
 
-<aside id="drawer" class="closed">
-  <div class="drawer-head"><h2>资产库</h2><button id="drawerToggle" title="收起资产库">×</button></div>
-  <div class="drawer-search"><input id="drawerSearch" placeholder="搜索资产名称或阶段…"></div>
-  <button id="btnNew">＋ 新建资产（S0 脚手架）</button>
-  <div id="newForm">
-    <input id="newName" placeholder="目录名：系列-角色（必填）" maxlength="40">
-    <div class="row2"><input id="newSeries" placeholder="系列（可空）" maxlength="20"><input id="newOutfit" placeholder="首套服装（可空）" maxlength="20"></div>
-    <div class="row2"><input id="newTarget" placeholder="目标精度：高精/智能网格（可空）" maxlength="40"><input id="newFormat" placeholder="导出格式（可空）" maxlength="40"></div>
-    <label style="font-size:12px;color:#8b949e;display:flex;gap:6px;align-items:center;margin-top:4px;">
-      <input type="checkbox" id="newMulti" style="width:auto;"> 打算存多套服饰</label>
-    <input id="newPlan" placeholder="备注（可空）：如 走 Tripo 带贴图重做线" maxlength="200">
-    <div class="row2"><button id="btnNewGo">创建</button><button id="btnNewCancel">取消</button></div>
-    <div id="newMsg">按 new_asset.py 在仓库根建：参考图槽位、原始模型、绑定成品、.work 与说明.md（S0）。计划字段回填进说明.md。</div>
+<aside id="drawer" data-testid="vw-drawer" class="closed" role="dialog" aria-label="资产库" aria-hidden="true" inert>
+  <div class="drawer-head">
+    <div class="panel-tabs" role="group" aria-label="选择面板">
+      <button id="tabLibrary" aria-pressed="true">资产库</button>
+      <button id="tabInspector" aria-pressed="false">检查器</button>
+    </div>
+    <button id="drawerToggle" title="收起面板" aria-label="收起面板">×</button>
   </div>
-  <div id="drawerGrid"></div>
+  <div id="paneLibrary">
+    <div class="drawer-search"><input id="drawerSearch" data-testid="vw-drawer-search" placeholder="搜索资产名称或阶段…" aria-label="搜索资产"></div>
+    <button id="btnNew" data-testid="vw-new-asset">＋ 新建资产（S0 脚手架）</button>
+    <div id="newForm" data-testid="vw-new-form">
+      <input id="newName" placeholder="目录名：系列-角色（必填）" maxlength="40" aria-label="目录名（系列-角色）">
+      <div class="row2"><input id="newSeries" placeholder="系列（可空）" maxlength="20" aria-label="系列"><input id="newOutfit" placeholder="首套服装（可空）" maxlength="20" aria-label="首套服装"></div>
+      <div class="row2"><input id="newTarget" placeholder="目标精度：高精/智能网格（可空）" maxlength="40" aria-label="目标精度"><input id="newFormat" placeholder="导出格式（可空）" maxlength="40" aria-label="导出格式"></div>
+      <label style="font-size:12px;color:#8b949e;display:flex;gap:6px;align-items:center;margin-top:4px;">
+        <input type="checkbox" id="newMulti" style="width:auto;"> 打算存多套服饰</label>
+      <input id="newPlan" placeholder="备注（可空）：如 走 Tripo 带贴图重做线" maxlength="200" aria-label="备注">
+      <div class="row2"><button id="btnNewGo">创建</button><button id="btnNewCancel">取消</button></div>
+      <div id="newMsg">按 new_asset.py 在仓库根建：参考图槽位、原始模型、绑定成品、.work 与说明.md（S0）。计划字段回填进说明.md。</div>
+    </div>
+    <div id="drawerGrid" data-testid="vw-drawer-list"></div>
+  </div>
+  <aside id="inspector" data-testid="vw-inspector" role="complementary" aria-label="当前检查器" hidden>
+    <div class="inspector-head"><strong>当前检查器</strong><button id="btnInspectorClose" title="收起检查器" aria-label="收起检查器">×</button></div>
+    <div id="inspectorBody" data-testid="vw-inspector-body"></div>
+  </aside>
 </aside>
 
-<div id="toast"></div>
+<div id="toast" data-testid="vw-toast" role="status" aria-live="polite"></div>
 <script type="module" src="app.js"></script>
 </body>
 </html>

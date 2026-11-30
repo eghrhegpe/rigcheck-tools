@@ -44,7 +44,7 @@ TOOLS = {
     },
     "glb_probe": {
         "file": "glb_probe.py", "runner": "blender_script", "digest": None, "entry": "deliver",
-        "purpose": "在 GLB 上补跑 probe_deform（.blend 空跑时覆盖，AGENTS 硬规矩「只认 GLB」）",
+        "purpose": "GLB 侧权威探针：deliver 链 deform/anim 环最终读数源（AGENTS 硬规矩「只认 GLB」）",
     },
     "anim_probe": {
         "file": "anim_probe.py", "runner": "blender_file", "digest": ("ASSET ", "  ACTION ", "report →"),
@@ -109,5 +109,7 @@ def tool_file(name: str) -> str:
 DELIVER_CHAIN = [
     {"role": "gate",   "probe": "glb_gate",     "report": "gate",   "manifest_flag": "--gate"},
     {"role": "deform", "probe": "probe_deform", "report": "deform", "manifest_flag": "--probe"},
-    {"role": "anim",   "probe": "anim_probe",   "report": "anim",   "manifest_flag": "--anim"},
+    # R21-F2：anim 环权威读数源 = glb_probe --probe anim（交付件是 GLB，blend 侧动作集
+    # 与导出后的 GLB 动作集不重合——test_anim_side.py 实测 14/40 覆盖 + 4 幻影名）。
+    {"role": "anim",   "probe": "glb_probe",    "report": "anim",   "manifest_flag": "--anim"},
 ]

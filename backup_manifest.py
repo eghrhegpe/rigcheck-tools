@@ -13,7 +13,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rigcheck_util import sha256_of  # noqa: E402  （分块读，防大文件爆内存）
+from rigcheck_util import sha256_of, SNAPSHOT_BACKUP_DIR  # noqa: E402  （分块读，防大文件爆内存）
 
 
 def main(argv=None) -> int:
@@ -21,7 +21,10 @@ def main(argv=None) -> int:
     exts = {".blend", ".glb", ".fbx", ".npz"}
     rows = []
     for dp, dns, fns in os.walk(root):
-        dns[:] = [d for d in dns if d not in ("node_modules", ".git")]
+        # 快照夹（docs/148，整夹已退出版本控制）不进清单：它不是交付件，
+        # 全量哈希只是 doctor 白烧 ~9s（2026-11-30 实测 350/718 行都在里面）。
+        dns[:] = [d for d in dns
+                  if d not in ("node_modules", ".git") and d != SNAPSHOT_BACKUP_DIR]
         rel_dp = dp.replace("\\", "/")
         if "/legacy/" in rel_dp + "/" or "/.git/" in rel_dp + "/":
             continue
