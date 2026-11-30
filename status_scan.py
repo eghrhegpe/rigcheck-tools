@@ -572,17 +572,35 @@ def scan_asset(root: Path, d: Path) -> dict:
     dp = checks.get("deform_probe") or {}
     if dp:
         worst = dp.get("worst") or []
+        # 180：`over` 原先是 worst[:5] 的 gt_edge 之和——manifest 把 worst 截到 5 条，
+        # 于是「超线边」成了子集和（8 件实测低报 3.6~16 倍：独角兽 1,545 vs 真值 6,247，
+        # 祭 6,625 vs 105,733）。真值走 manifest 新固化的 over_total（探针 all_poses 全量）。
+        # 存量 asset.json 没这个字段时 over=None，由界面显式降级成「最坏 N 姿态合计」。
         rec["deform_summary"] = {
             "poses_run": dp.get("poses_run"),
-            # over = 超线边数合计：AGENTS「峰值 mm 与超线边数成对读」，只给 mm 会被单点峰值骗
-            "over": sum((w.get("gt_edge") or 0) for w in worst),
+            "failed_poses": dp.get("failed_poses"),
+            "over": dp.get("over_total"),
+            "over_worst5": sum((w.get("gt_edge") or 0) for w in worst),
+            "over_src": "over_total" if dp.get("over_total") is not None else "worst5",
             "worst_bone": (worst[0].get("bone") if worst else None),
             "worst_mm": (worst[0].get("max_mm") if worst else None),
         }
+        # 181：台账只能给「最坏 N 姿态子集和」的件要能被点名出来——否则 over 这个字段
+        # 在 status.json 里是 None，界面降级，却没人知道该去补哪一件、用哪份报告补。
+        if dp.get("over_total") is None:
+            flag("yellow", "OVER_NO_TOTAL",
+                 f"形变段没固化 over_total：台账「超线边」只能显示最坏 {len(worst)} 姿态之和"
+                 f"（8 件实测低报 3.6~16 倍，见 docs/181）。补法："
+                 f"python _rigcheck\\manifest.py --backfill-over --probe <同轮 probe_deform 报告> "
+                 f"--out {d.name}\\asset.json（认报告要按 worst 指纹，别按文件名）")
     apb = (checks.get("anim_probe") or {}).get("by_action") or {}
     if apb:
+        # 180：frames 是「采样到的帧数」（deliver --step 默认 4），不是动作总帧；
+        # 新键 frames_sampled 同名带出，edges_over_gate 是 anim_probe 早就算好的逐边跨帧真值。
         rec["anim_summary"] = {k: {"max_mm": v.get("max_mm"),
                                    "frames": v.get("frames"),
+                                   "frames_sampled": v.get("frames_sampled", v.get("frames")),
+                                   "edges_over_gate": v.get("edges_over_gate"),
                                    "worst_frame": v.get("worst_frame")}
                                for k, v in apb.items()}
     rec["reasons"] = (data or {}).get("reasons") or \

@@ -138,6 +138,9 @@ def main():
     ap.add_argument("--reset-limits", action="store_true",
                     help="显式清空 known_limits 再只写本次 --note"
                          "（默认：--note 为空时保留旧条目，防止重跑洗掉）")
+    ap.add_argument("--backfill-over", action="store_true",
+                    help="只往现有 asset.json 补 checks.deform_probe.over_total（180），"
+                         "不重跑整份 manifest（存量件重跑会改坏 rig.animations 等交付事实）")
     ap.add_argument("--gen", action="append", default=[],
                     metavar="K=V",
                     help="生成端信息，可重复：vendor=hunyuan model=3.0 topology=triangle "
@@ -185,6 +188,54 @@ def main():
                 f"{flag} {args.probe if flag == '--probe' else args.anim} 缺必需字段：{missing}\n"
                 f"探针报告 schema 变了？manifest 消费端按字段名取值，缺了会静默写 None/0。"
                 f"重跑对应探针，或修 manifest 的消费字段。")
+
+    # 180：存量件补 over_total 只能外科式写。实测拿盘上旧报告重跑整份 manifest：
+    # ① 缺 --gate → geometry/rig 整段消失（asset.json 看着生成了其实缺块）；
+    # ② 补上 --anim 后 rig.animations 被换成 R21-F2 之前 blend 侧报告的幻影名
+    #    （独角兽实测 5 个真动作只剩 2 个，reasons 也跟着指错动作）。
+    # 所以这里只动一个键，并保持原缩进与行尾，diff 才看得清是补数还是改版。
+    if args.backfill_over:
+        if probe is None:
+            raise SystemExit("--backfill-over 需要 --probe（真值来自探针 all_poses 全量）")
+        with open(args.out, encoding="utf-8") as f:
+            raw = f.read()
+        doc = json.loads(raw)
+        dp = (doc.get("checks") or {}).get("deform_probe")
+        if not dp:
+            raise SystemExit(f"{args.out} 没有 checks.deform_probe 段：先跑 deliver 再补")
+        # 身份核对用 armature：实测两份不同资产的报告 gate_mm/height_m/poses_run 完全相同
+        # （丛雨与独角兽都是 9.0 / 0.9995 / 438），只比这三项会放行拿错报告的补写。
+        for k in ("armature", "gate_mm", "height_m", "poses_run"):
+            if dp.get(k) is not None and probe.get(k) is not None and dp[k] != probe[k]:
+                raise SystemExit(f"--probe 与 asset.json 的 {k} 不一致（{probe[k]} vs {dp[k]}）"
+                                 f"——这份报告不是该件的，拒绝补写")
+        rows = probe.get("all_poses") or []
+        if not rows:
+            raise SystemExit("--probe 的 all_poses 为空：没有全量姿态，补不出真值")
+        # 同轮指纹：armature 相同也可能是重跑（丛雨盘上 congyu_tripo 与 probe_frame_congyu_sym
+        # 就差 1 个 failed_poses）。worst[:3] 逐字相同才认定同一轮——实测三件全中，
+        # 而按文件名 reports/<asset>_deform.json 找会漏掉 unicorn_tripo 与 probe_frame_* 两种命名。
+        _k = lambda rs: [(w.get("bone"), w.get("max_mm"), w.get("gt_edge")) for w in rs[:3]]
+        if dp.get("worst") and _k(dp["worst"]) != _k(probe.get("worst") or []):
+            raise SystemExit(f"--probe {os.path.basename(args.probe)} 的 worst[:3] 与 asset.json 不一致："
+                             f"{_k(probe.get('worst') or [])} vs {_k(dp['worst'])}——不同探针轮次，拒绝混写")
+        dp["over_total"] = sum((r.get("gt_edge") or 0) for r in rows)
+        dp["over_poses_listed"] = len(rows)
+        dp["over_src_probe"] = os.path.basename(args.probe)          # 出处自证：别再靠文件名猜
+        dp["over_src_generated"] = probe.get("generated")
+        lines = raw.splitlines()
+        ind = (len(lines[1]) - len(lines[1].lstrip())) if len(lines) > 1 else 2
+        nl = "\r\n" if "\r\n" in raw else "\n"
+        sub = sum((w.get("gt_edge") or 0) for w in (dp.get("worst") or []))
+        txt = json.dumps(doc, ensure_ascii=False, indent=ind or 2).replace("\n", nl)
+        if not raw.endswith("\n"):
+            txt = txt.rstrip("\r\n")
+        with open(args.out, "w", encoding="utf-8", newline="") as f:
+            f.write(txt)
+        print(f"BACKFILL_OVER {args.out}：over_total={dp['over_total']}（{len(rows)} 姿态全量，"
+              f"源报告 {dp['over_src_probe']} @ {dp['over_src_generated']}）"
+              f"｜旧 worst[:5] 子集和 {sub}")
+        raise SystemExit(0)
 
     # gate 报告必须对得上当前 --glb：manifest 按文件路径匹配读数。
     # 旧版匹配不到就静默丢掉 geometry/rig/glb_gate 整段，asset.json 看着生成了其实缺块。
@@ -287,10 +338,20 @@ def main():
 
     if probe:
         doc["checks"] = doc.get("checks", {})
+        # 180：worst 是「最坏前几条」，把它们的 gt_edge 相加当「超线边总数」会低报 3.6~16 倍
+        # （实测 8 件：独角兽 1,545 显示 vs 6,247 真值、祭 6,625 vs 105,733）。
+        # 真值在探针的 all_poses（截断前全量），固化成 over_total 随读数一起走。
+        _ap = probe.get("all_poses") or []
         doc["checks"]["deform_probe"] = {
             "armature": probe.get("armature"),
             "poses_run": probe.get("poses_run"),
             "failed_poses": probe.get("failed_poses"),
+            "over_total": sum((r.get("gt_edge") or 0) for r in _ap) if _ap else None,
+            "over_poses_listed": len(_ap) or None,
+            # 出处随数走（181）：存量件吃过亏——报告按「件」命名（unicorn_tripo / probe_frame_*），
+            # 按 reports/<asset>_deform.json 猜会认错轮次
+            "src_report": os.path.basename(args.probe),
+            "probe_generated": probe.get("generated"),
             # 旋转被约束接管（Rigify 的 DEF 骨）的次数：>0 说明这份工程的形变数字不完整，
             # 不是资产坏，是量错了对象——得用 glb_probe.py 量导出的 GLB。
             "poses_blocked": probe.get("poses_blocked") or 0,
@@ -322,14 +383,23 @@ def main():
 
     if anim:
         frames = anim.get("frames", [])
+        # 180：逐边跨帧最坏是动作侧真值（anim_probe L118-124 已算，manifest 原先丢掉不固化）；
+        # by_action[k].frames 只是「采样到的帧数」（deliver --step 默认 4），不是动作总帧数——
+        # 原先 app.js 直接标「N 帧」，25% 采样冒充全片。键名改成 frames_sampled，让口径自己说话。
+        es = {e.get("action"): e for e in (anim.get("edge_summary") or [])}
         by_action = {}
         for f in frames:
             key = f["action"]
-            cur = by_action.setdefault(key, {"max_mm": 0.0, "frames": 0, "worst_frame": None})
-            cur["frames"] += 1
+            cur = by_action.setdefault(key, {"max_mm": 0.0, "frames_sampled": 0, "worst_frame": None})
+            cur["frames_sampled"] += 1
             if f["max_mm"] > cur["max_mm"]:
                 cur["max_mm"] = f["max_mm"]
                 cur["worst_frame"] = f["frame"]
+        for key, cur in by_action.items():
+            cur["frames"] = cur["frames_sampled"]        # 旧键保留（存量 asset.json 与 status_scan 在读）
+            e = es.get(key) or {}
+            cur["edges_over_gate"] = e.get("edges_over_gate")
+            cur["edges_total"] = e.get("edges_total")
         doc["checks"] = doc.get("checks", {})
         doc["checks"]["anim_probe"] = {
             "armature": anim.get("armature"),

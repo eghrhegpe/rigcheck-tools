@@ -121,6 +121,14 @@ def _path_component_ok(val: str, field: str, max_len: int = 40):
         return f"{field} 过长（>{max_len}）"
     return None
 
+def _asset_dir_ok(adir: str):
+    """资产目录名单一校验源（147 A5：4 处逐字黑名单拷贝收敛到 _path_component_ok 白名单）。
+    与 _path_component_ok 的区别：资产目录名必须非空（空 = 没选资产，直接拒）。
+    返回 None=合法，str=拒绝理由。"""
+    if not adir:
+        return "资产目录名缺失"
+    return _path_component_ok(adir, "资产目录名")
+
 def _tex_dims(b64):
     """从 base64 头解析贴图分辨率（PNG IHDR / JPEG SOF），并查 2 的幂（mipmap 口径）"""
     import base64 as _b64
@@ -508,10 +516,11 @@ def _whitelist_obj(rec, rel):
 
 
 def _partmap(adir):
-    rec = _status_asset(adir)
     out = {"asset": adir, "variants": [], "diffs": [], "pngs": [], "error": None}
-    if not adir or any(s in adir for s in ("/", "\\", "..")) or adir.startswith(("_", ".")):
-        return {**out, "error": "非法资产目录名"}
+    err = _asset_dir_ok(adir)
+    if err:
+        return {**out, "error": f"非法资产目录名（{err}）"}
+    rec = _status_asset(adir)
     if rec is None:
         return {**out, "error": "status.json 无此资产（跑 python _rigcheck/run.py status 后刷新）"}
     pdir = os.path.join(REPORTS, "part", adir)
@@ -569,8 +578,9 @@ def _partmap(adir):
 
 def _uvreports(adir):
     out = {"asset": adir, "reports": [], "error": None}
-    if not adir or any(s in adir for s in ("/", "\\", "..")) or adir.startswith(("_", ".")):
-        return {**out, "error": "非法资产目录名"}
+    err = _asset_dir_ok(adir)
+    if err:
+        return {**out, "error": f"非法资产目录名（{err}）"}
     udir = os.path.join(REPORTS, "uv", adir)
     for fp in sorted(glob.glob(os.path.join(udir, "*.json")), key=os.path.getmtime, reverse=True):
         try:
@@ -732,8 +742,9 @@ class Handler(SimpleHTTPRequestHandler):
             #                            纯 Python 现生成（秒级），走同一 model_dirs 白名单，缓存到 E2 契约目录。
             qs = parse_qs(urlparse(self.path).query)
             adir, rel = qs.get("dir", [""])[0], qs.get("obj", [""])[0]
-            if not adir or any(s in adir for s in ("/", "\\", "..")) or adir.startswith(("_", ".")):
-                return self._json({"error": "非法资产目录名"}, 400)
+            err = _asset_dir_ok(adir)
+            if err:
+                return self._json({"error": f"非法资产目录名（{err}）"}, 400)
             rec = _status_asset(adir)
             if rec is None:
                 return self._json({"error": "status.json 无此资产（先跑 run.py status）"}, 404)
@@ -959,8 +970,9 @@ class Handler(SimpleHTTPRequestHandler):
         if p == "/api/render-variant":   # 151：变体页按需渲 part_color 平涂分色图（点卡片触发，
             #                            不破 variant_scan「纯 Python 不开 Blender」红线）
             adir, rel = req.get("dir", ""), req.get("obj", "")
-            if not adir or any(s in adir for s in ("/", "\\", "..")) or adir.startswith(("_", ".")):
-                return self._json({"error": "非法资产目录名"}, 400)
+            err = _asset_dir_ok(adir)
+            if err:
+                return self._json({"error": f"非法资产目录名（{err}）"}, 400)
             rec = _status_asset(adir)
             if rec is None:
                 return self._json({"error": "status.json 无此资产（先跑 run.py status）"}, 404)

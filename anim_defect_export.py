@@ -246,6 +246,8 @@ def main():
         "edges": edges_g.tolist(),
         "severity": sev.round(1).tolist(),
         "seam_pairs_total": 0,
+        # 截断规则随读数走（docs/166）：动作读数比静态多一维——帧本身也只导前 N 个
+        "top_edges": int(a.top_edges), "top_frames": int(a.top_frames),
         "component_count": int(n_comp),
         "components": comp_id.tolist(),
         "uvs": [],

@@ -325,6 +325,9 @@ def main():
         "edges": edges_g.tolist(),
         "severity": sev.round(1).tolist(),
         "seam_pairs_total": int(len(pi)),
+        # 截断规则要随读数一起走：viewer 表头披露「每姿态前 N 条」时读这里，别硬编码
+        # （docs/166：样本条数被当成超线总数读过——最大值可信、条数不可信，口径必须自证）。
+        "top_edges": int(a.top_edges), "top_seam": int(a.top_seam),
         "component_count": int(n_comp),
         "components": comp_id.tolist(),
         "uvs": uvs if n_uv else [],

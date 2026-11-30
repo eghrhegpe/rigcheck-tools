@@ -976,16 +976,31 @@ def _testids(text: str) -> list:
     return [(m.group(1) or m.group(2)) for m in _RE_TESTID.finditer(text)]
 
 
+def _viewer_js_text() -> str:
+    """查看器前端 JS 全部来源合并文本（app.js + defect_viewer/js/*.js）。
+    拆分批次（2026-11-30，docs/166 后续）把代码外提进 js/ 子模块后，
+    契约闸的 grep 面必须跟着覆盖全源——否则代码一搬就误判红。
+    testid 字面量/生成点、URL 参数读写、fetch 端点、__V 与 snapshot、
+    a11y 键盘与 js_patterns 五类证据都按「恰好出现在任一源」认定。"""
+    d = HERE / "defect_viewer"
+    parts = []
+    if (d / "app.js").exists():
+        parts.append((d / "app.js").read_text(encoding="utf-8", errors="replace"))
+    for p in sorted((d / "js").glob("*.js")):
+        parts.append(p.read_text(encoding="utf-8", errors="replace"))
+    return "\n".join(parts)
+
+
 def _run_viewer_contract() -> int:
-    """查看器前后端契约闸门（R13-F10）：app.js fetch 的 /api/* 必须都在 viewer_serve 里实现。
+    """查看器前后端契约闸门（R13-F10）：前端 fetch 的 /api/* 必须都在 viewer_serve 里实现。
     缺端点=前端静默拿到 404/undefined（R12-F5 的「源码有、跑起来没有」同族）；
     后端多出来的端点只告警，不判红。"""
-    js = HERE / "defect_viewer" / "app.js"
     py = HERE / _script("viewer_serve")
-    if not (js.exists() and py.exists()):
-        print(f"[SKIP] 查看器文件缺失（{js.name}/{py.name}）")
+    js_all = _viewer_js_text()
+    if not (js_all and py.exists()):
+        print("[SKIP] 查看器文件缺失（defect_viewer js 源/viewer_serve.py）")
         return 0
-    used = set(_RE_JS_FETCH.findall(js.read_text(encoding="utf-8", errors="replace")))
+    used = set(_RE_JS_FETCH.findall(js_all))
     impl = set(_RE_PY_ROUTE.findall(py.read_text(encoding="utf-8", errors="replace")))
     missing = sorted(used - impl)
     idle = sorted(impl - used)
@@ -1025,7 +1040,8 @@ def _run_viewer_ai_contract() -> int:
         print(f"  × contract.json 解析失败：{e}")
         return 1
     html_s = html.read_text(encoding="utf-8", errors="replace")
-    js_s = js.read_text(encoding="utf-8", errors="replace")
+    # 拆分批次后证据可能在 js/ 子模块（spec 数组/快照/全局量），核对合并源（见 _viewer_js_text）
+    js_s = _viewer_js_text()
     static = {k for k in c.get("static", {}) if not k.startswith("_")}
     dynamic = {k for k in c.get("dynamic", {}) if not k.startswith("_")}
     params = {k for k in c.get("url_params", {}) if not k.startswith("_")}
@@ -1108,7 +1124,7 @@ def _run_viewer_a11y_contract() -> int:
       1. required_attrs：清单要求的 ARIA 属性在 index.html 的对应元素上**确实存在**（值也要对）；
       2. js_attrs：运行期才设的属性（aria-expanded 等）在 app.js 里**有写入点**；
       3. css_features：:focus-visible / prefers-reduced-motion / skip-link / visually-hidden
-         这些底座在 index.html 的样式里**不能被删**；
+         这些底座在 index.html 内联样式或 viewer.css（拆分第三批外提）里**不能被删**；
       4. keyboard：声明支持的键名在 app.js 里**有处理**；
       5. js_patterns：行为类无障碍（形状冗余的接缝分支、option 角色、inert 同步）
          在 app.js 里**有对应代码**。
@@ -1119,6 +1135,7 @@ def _run_viewer_a11y_contract() -> int:
     cpath = HERE / "defect_viewer" / "contract.json"
     html = HERE / "defect_viewer" / "index.html"
     js = HERE / "defect_viewer" / "app.js"
+    css = HERE / "defect_viewer" / "viewer.css"
     if not (cpath.exists() and html.exists() and js.exists()):
         print("[SKIP] 查看器无障碍契约文件缺失（contract.json / index.html / app.js）")
         return 0
@@ -1129,7 +1146,11 @@ def _run_viewer_a11y_contract() -> int:
         return 1
     a11y = c.get("a11y", {})
     html_s = html.read_text(encoding="utf-8", errors="replace")
-    js_s = js.read_text(encoding="utf-8", errors="replace")
+    # 拆分批次后键盘处理/行为片段可能随页面域进 js/ 子模块，核对合并源（见 _viewer_js_text）
+    js_s = _viewer_js_text()
+    # 拆分第三批（2026-11-30）：<style> 外提 viewer.css 后，CSS 底座可能在这份样式文件里
+    # （index.html 若回体内联样式仍在 html_s，两边并查，不漏判）。
+    css_s = css.read_text(encoding="utf-8", errors="replace") if css.exists() else ""
     problems = []
 
     # 取 index.html 里每个 data-testid 元素所在的整段标签（属性都在标签里）
@@ -1155,8 +1176,8 @@ def _run_viewer_a11y_contract() -> int:
             if f"setAttribute('{a}'" not in js_s and f'setAttribute("{a}"' not in js_s:
                 problems.append(f"js_attrs：app.js 里没有 {a} 的写入点（{tid}）")
     for feat in a11y.get("css_features") or []:
-        if feat not in html_s:
-            problems.append(f"css_features：index.html 里找不到 {feat}")
+        if feat not in html_s and feat not in css_s:
+            problems.append(f"css_features：index.html / viewer.css 里找不到 {feat}")
     for key in a11y.get("keyboard") or []:
         if f"'{key}'" not in js_s and f'"{key}"' not in js_s:
             problems.append(f"keyboard：app.js 里没有 {key} 的处理")

@@ -18,3 +18,12 @@ _tmp_*
 _work_verify_*
 # serve 操作日记（155）：运行时产物，不进库
 reports/serve.log*
+# 证据图瘦身（2026-11-30）：HEAD 里 346 张 PNG ≈203MB，文档只引用 1 张。
+# 全部移出索引但本地保留（viewer / 复核照常用），需要时 run.py shots 重生成。
+# 只留 3 张门面图给 GitHub 首屏预览。
+*.png
+!reports/variant_redesign_quad.png
+!reports/v3d_check_variant.png
+!reports/uv_hot.png
+# 论文 PDF（5 份 ≈34MB，来源可查，需要时再下），不进库
+papers/*.pdf
