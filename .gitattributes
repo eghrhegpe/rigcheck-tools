@@ -1,0 +1,11 @@
+# 全仓行尾契约：工作区一律 LF，提交时归一为 LF。
+# 目的：Python/Node/编辑器写回 CRLF 时，Git 在哈希层静默归一，不再整文件飘红。
+* text=auto eol=lf
+
+# 二进制证据/素材：禁止任何行尾转换与 diff 文本化。
+*.png binary
+*.jpg binary
+*.pdf binary
+
+# Windows 批处理必须保留 CRLF，否则 cmd.exe 解析异常。
+serve.cmd text eol=crlf

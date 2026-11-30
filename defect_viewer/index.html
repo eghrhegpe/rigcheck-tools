@@ -363,14 +363,14 @@
   #vtoggles input { accent-color:#0891b2; }
   #vlegend { color:var(--dim); font-size:10px; margin-top:8px; line-height:1.8; }
   .vhint { margin-top:auto; padding:10px 13px; border-top:1px solid var(--line); color:var(--dim); font-size:9px; }
-  /* 变体页四 tab：概览=缩略图分栏 / 3D=单版白模 / 4模同框=2×2 / 数据表=矩阵
-     概览与数据表归还 #viewport；3D 与 4模同框占用借来的单例视口 */
+  /* 变体页五 tab：概览=缩略图分栏 / 3D=单版白模 / 4模同框=2×2 / 数据表=矩阵 / 分件预期=逐件体检
+     概览、数据表、分件预期归还 #viewport；3D 与 4模同框占用借来的单例视口 */
   .vtabs { display:flex; align-items:center; gap:8px; margin:0 0 12px; }
   .vtabs .vt { background:#17212d; color:var(--muted); border:1px solid var(--line);
     border-radius:8px; padding:5px 13px; font-size:12px; cursor:pointer; }
   .vtabs .vt.on { background:#155e75; border-color:#0e7490; color:#fff; }
   .vtabs .vt:disabled { opacity:.5; cursor:not-allowed; }
-  #vViewOverview[hidden], #vViewStage[hidden], #vViewData[hidden] { display:none; }
+  #vViewOverview[hidden], #vViewStage[hidden], #vViewData[hidden], #vViewParts[hidden] { display:none; }
   /* 概览：彩色分色缩略图分栏，点卡片进 3D tab 直显该版 */
   #pane-variant:not(.v3d-open) .vcard img { height:180px; }
   /* 3D / 4模同框：视口吃满剩余高度，控制面板内联；概览/数据表态还原块布局 */
@@ -490,7 +490,6 @@ window.addEventListener("error", function (ev) {
   <button data-testid="vw-tab-overview" data-tab="overview" data-tip="当前资产的状态、关键指标与下一步"><span class="nav-icon">◫</span><span class="nav-text">资产概览</span><span class="nav-stage">S0–S6</span></button>
   <button data-testid="vw-tab-refimg" data-tab="refimg" data-tip="素材：立绘、手办图、四视图与线稿"><span class="nav-icon">▣</span><span class="nav-text">素材</span><span class="nav-stage">S0</span></button>
   <button data-testid="vw-tab-variant" data-tab="variant" data-tip="变体：白模全量登记与 objdiff 对比"><span class="nav-icon">▤</span><span class="nav-text">变体</span><span class="nav-stage">S1</span></button>
-  <button data-testid="vw-tab-part" data-tab="part" data-tip="分件：逐件体检、高度带与可疑标记"><span class="nav-icon">▥</span><span class="nav-text">分件</span><span class="nav-stage">S1–S2</span></button>
   <button data-testid="vw-tab-defect" data-tab="defect" data-tip="形变：3D 超线边与接缝定位"><span class="nav-icon">◇</span><span class="nav-text">形变</span><span class="nav-stage">S2–S3</span></button>
   <button data-testid="vw-tab-anim" data-tab="anim" data-tip="动作：逐帧超线边与骨归因"><span class="nav-icon">▶</span><span class="nav-text">动作</span><span class="nav-stage">S4</span></button>
   <button data-testid="vw-tab-uv" data-tab="uv" data-tip="贴图 UV：岛数、texel 密度与预览"><span class="nav-icon">◈</span><span class="nav-text">贴图 UV</span><span class="nav-stage">S5</span></button>
@@ -525,6 +524,7 @@ window.addEventListener("error", function (ev) {
           <button id="vTab3D" data-testid="vw-variant-tab-3d" class="vt" role="tab" aria-selected="false">3D</button>
           <button id="quadBtn" data-testid="vw-quad-btn" class="vt" role="tab" aria-selected="false">4模同框</button>
           <button id="vTabData" data-testid="vw-variant-tab-data" class="vt" role="tab" aria-selected="false">数据表</button>
+          <button id="vTabParts" data-testid="vw-variant-tab-parts" class="vt" role="tab" aria-selected="false">分件预期</button>
         </div>
         <div id="vViewOverview" role="tabpanel">
           <div id="variantGrid" data-testid="vw-variant-grid" class="vgrid"></div>
@@ -554,12 +554,11 @@ window.addEventListener("error", function (ev) {
         <div id="vViewData" role="tabpanel" hidden>
           <div id="variantDiff" data-testid="vw-variant-diff" class="diff-panel"></div>
         </div>
-      </section>
-
-      <section id="pane-part" data-testid="vw-pane-part" class="pane">
-        <div id="partAsset" data-testid="vw-part-asset" class="data-stamp stamp-time"></div>
-        <div id="partPick" class="segmented"></div>
-        <div id="partBody" data-testid="vw-part-body"></div>
+        <div id="vViewParts" role="tabpanel" hidden data-testid="vw-variant-parts">
+          <div id="partAsset" data-testid="vw-part-asset" class="data-stamp stamp-time"></div>
+          <div id="partPick" class="segmented"></div>
+          <div id="partBody" data-testid="vw-part-body"></div>
+        </div>
       </section>
 
       <section id="pane-defect" data-testid="vw-pane-defect" class="pane defect-pane">
@@ -649,7 +648,7 @@ window.addEventListener("error", function (ev) {
           <p style="color:var(--dim);font-size:12px;margin-top:0;">本控制台 = 闸门后质检视角；口径细节按需展开。</p>
           <details open><summary>控制台定位声明</summary><p>本控制台 = <b style="color:var(--amber)">闸门后质检视角</b>（结构 / 绑定 / 形变 / 动作）。生成端攻略步骤发生在 Tripo、生图网页与 Blender；控制台负责拦下不合格输入、定位缺陷并保留读数溯源。</p></details>
           <details><summary>闸门口径</summary><p>主指标 = 边长绝对增量 mm；gate = 身高 × 0.9%。峰值与超线边数成对读。接缝分同壳错位与跨件错位；UV 岛 &gt; 200 禁采样型取色。</p></details>
-          <details><summary>阶段轴语义</summary><p>素材 S0 → 变体 S1 → 分件 S1–S2 → 形变 S2–S3 → 动作 S4 → 贴图 UV S5。置灰只认说明.md 的阶段指针与指针件存在性。</p></details>
+          <details><summary>阶段轴语义</summary><p>素材 S0 → 变体 S1（含「分件预期」第五 tab）→ 形变 S2–S3 → 动作 S4 → 贴图 UV S5。分件读数随变体登记一起取，不再单开入口；置灰只认说明.md 的阶段指针与指针件存在性。</p></details>
           <details><summary>数据边界</summary><p>页面只渲染 Blender 探针读数，不重新计算指标。原始 JSON、命令和探针来源均保留在数据源与详情区域。</p></details>
         </div>
       </section>
