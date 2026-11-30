@@ -71,8 +71,10 @@ def main():
         m = np.array(ob.matrix_world)
         ones = np.ones((len(pos), 1))
         wco = (np.concatenate([pos, ones], axis=1) @ m.T)[:, :3]
-        zmin = min(zmin, float(pos[:, 2].min()))
-        zmax = max(zmax, float(pos[:, 2].max()))
+        # 取世界 z 跨度：`pos` 是物体局部坐标，物体带变换时（多件资产常有）局部跨度≠画面纵深。
+        # 存量 8 件实测 matrix_world 全为单位阵 → 本改动对现有读数逐位不变（1.0036m 复跑一致）。
+        zmin = min(zmin, float(wco[:, 2].min()))
+        zmax = max(zmax, float(wco[:, 2].max()))
     depth_span = round(zmax - zmin, 4)
 
     acts = list(bpy.data.actions)

@@ -33,7 +33,7 @@ from mathutils.kdtree import KDTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from riglib import pick_armature, mesh_children, clear_pose, neutralize_double_deform  # noqa: E402
+from riglib import pick_armature, mesh_children, clear_pose, neutralize_double_deform, sample_world  # noqa: E402
 from rigcheck_util import gate_mm  # noqa: E402  （R9-F6：闸门口径唯一实现）
 
 MAX_PAIRS = 300_000
@@ -45,20 +45,16 @@ from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI �
 
 
 def world_verts(meshes, dg):
-    """返回 {name: (co_world N×3, owner_offset)}，按网格顺序拼成全局索引。"""
+    """seam_slip 的全局索引口径：riglib 的世界坐标快照 + 各件起点。
+
+    返回 ({name: (co_world N×3, off, n)}, 总顶点数)，按 meshes 顺序编号。
+    """
+    snap = sample_world(meshes, dg, want_edges=False)
     out, off = {}, 0
     for ob in meshes:
-        oe = ob.evaluated_get(dg)
-        me = oe.to_mesh()
-        n = len(me.vertices)
-        co = np.empty(n * 3, dtype=np.float64)
-        me.vertices.foreach_get("co", co)
-        co = co.reshape(-1, 3)
-        mw = np.array(ob.matrix_world)
-        co = co @ mw[:3, :3].T + mw[:3, 3]
-        out[ob.name] = (co, off, n)
-        off += n
-        oe.to_mesh_clear()
+        co = snap[ob.name]
+        out[ob.name] = (co, off, len(co))
+        off += len(co)
     return out, off
 
 
@@ -104,14 +100,21 @@ def dup_groups(meshes, parts, tol=0.003):
     return grp
 
 
-def build_pairs(meshes, parts, tol, log):
-    """静息下取「距离 ≤ tol 且主导骨不同」的点对。"""
-    dom_all, off = [], 0
-    for ob in meshes:
-        d = dominant_bone(ob)
-        dom_all.append(d)
-        off += len(d)
-    dom_all = np.concatenate(dom_all)
+def build_pairs(meshes, parts, tol, log, dominant=None):
+    """静息下取「距离 ≤ tol 且主导骨不同」的点对。
+
+    dominant：调用方已经算过 `dominant_bone` 时按 meshes 同序拼好传进来，
+    免得这里对同一批网格再全量扫一遍权重（defect_export 本来就要这份数）。
+    """
+    if dominant is not None:
+        dom_all, off = dominant, len(dominant)
+    else:
+        dom_all, off = [], 0
+        for ob in meshes:
+            d = dominant_bone(ob)
+            dom_all.append(d)
+            off += len(d)
+        dom_all = np.concatenate(dom_all)
 
     grp = dup_groups(meshes, parts)
     grp_all = np.zeros(off, dtype=np.int32)

@@ -14,6 +14,23 @@ GATE_HEIGHT_RATIO = 0.009
 # 此前阈值 200 散在 uv_peek / glb_uv_peek / intake_watch / e1_gate 四处。
 UV_ISLAND_GATE = 200
 
+# UV 密度分档（REV 2026-12-01b 起唯一来源；此前 500/2000 硬写在 glb_uv_peek 三处 print 里）。
+# **锚点是屏幕像素需求，不是贴图分辨率**：角色在屏上占 H 像素高、身高 h 米 → 需要 ≈H/h px/m，
+# 贴图给得比这少就肉眼可辨地糊。常见场景：VRChat/桌面半身特写 800px/1.5m≈533、
+# 全身竖屏 1080px/1.7m≈635、Quest 缩略 512px/1.6m≈320。取 500 = 「多数实拍视角的下限」，
+# 2000 = 4× 余量（特写与缩略图都不吃亏）。注意：这把尺子只在 REV 2026-12-01a（JPEG 尺寸修正）
+# 之后才有意义——旧读数整体低 2.31~3.26×，同一阈值会把好件误判成会糊（docs/139 §四轮）。
+UV_BLUR_PX_PER_M = 500
+UV_AMPLE_PX_PER_M = 2000
+# 「会糊」必须带面积：莲 113 个低密度岛若合计只占表面 1%，与裙摆整片糊不是一回事。
+# 大岛判据 = 该岛世界面积 ≥ 全网格表面积的 0.5%（1.5m 角色上约 ≥10cm²，肉眼可看清单块）。
+UV_MAJOR_ISLAND_AREA_PCT = 0.5
+# p90/p10 极差 >3× → 同一张图上「局部糊 + 局部过密」并存，反投/投影都不可用（139 §一轮实测口径）。
+UV_SPREAD_X_WARN = 3.0
+# 材质数分档：每材质一张 baseColor ≈ 一个 draw call。单图集才是引擎友好形态。
+UV_DRAWCALL_WARN = 20
+UV_DRAWCALL_BAD = 50
+
 # 入场预算分档（AGENTS「入场预算」）。原在 run.py，rigfit 反向 `from run import` 取用 →
 # run.py↔rigfit 软循环（R15-F4）。下沉到此（纯 Python、无 bpy），run 与 rigfit 都从这取。
 # 三角面口径来自 VRChat 官方分档与手游二次元行业口径；骨数是工程取值（自定，非外标）。
@@ -139,6 +156,44 @@ def parse_kv_argv(argv=None) -> dict:
     return kv
 
 
+def argv_after_ddash(argv=None) -> list:
+    """`blender -b ... --python x.py --` 之后的原始参数（喂 argparse 的那半截）。
+
+    要 key/value dict 就用 parse_kv_argv——两者是同一段切分的两种消费方式。
+    2026-12-01：此前 8 份脚本各抄一行同样的切分。
+    """
+    import sys
+
+    a = list(sys.argv if argv is None else argv)
+    return a[a.index("--") + 1:] if "--" in a else []
+
+
+def write_json(path, obj, atomic: bool = True) -> str:
+    """读数落盘唯一写法：UTF-8 + 紧凑分隔符（docs/183：读数体积直接进工具仓 pack）。
+
+    默认先写 `.tmp` 再 `os.replace`——viewer 的并发读侧不会读到半截 json（R13-F1 惯例）。
+    """
+    import json
+    import os
+
+    p = os.fspath(path)
+    d = os.path.dirname(p)
+    if d:
+        os.makedirs(d, exist_ok=True)
+
+    def _dump(target):
+        with open(target, "w", encoding="utf-8") as f:
+            json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
+
+    if not atomic:
+        _dump(p)
+    else:
+        tmp = p + ".tmp"
+        _dump(tmp)
+        os.replace(tmp, p)
+    return p
+
+
 def load_obj_faces(path):
     """读 OBJ 的 v/f 两类行，返回 (nv, (xs, ys, zs), faces)；顶点 1-based。
 
@@ -198,6 +253,56 @@ def components(nv: int, edges):
             ids[r] = len(ids)
         out[i] = ids[r]
     return out, len(ids)
+
+
+def to_gltf(w):
+    """Blender Z-up 世界坐标 → glTF 口径：(x, y, z) → (x, z, -y)。
+
+    读数与 viewer 都按 Y-up 存，凡写进 defect JSON 的位置数组一律走这里（别手抄一遍置换）。
+    """
+    return w[:, [0, 2, 1]] * [1.0, 1.0, -1.0]
+
+
+def stitch(rest, tris=None):
+    """逐件静息快照 → 全局索引空间（顶点/边/三角拼接 + Z-up→Y-up）。
+
+    `rest` = `{name: (co Nx3, edges Mx2)}`（riglib.sample_world 的输出）。
+    返回 names/voff/eoff/nv/ne/pos/edges/owner/height；给了 `tris` 就再带拼接好的全局三角。
+    坐标一律转成 glTF 口径：引擎和 defect_viewer 读的都是 Y-up。
+    2026-12-01：defect_export 与 anim_defect_export 此前各写一遍同款 20 行。
+    """
+    import numpy as np
+
+    names = list(rest.keys())
+    voff, eoff = {}, {}
+    nv = ne = 0
+    for n in names:
+        w, ev = rest[n]
+        voff[n] = nv
+        nv += len(w)
+        eoff[n] = ne
+        ne += len(ev)
+    owner = np.empty(nv, dtype=np.int64)
+    pos = np.empty((nv, 3))
+    edges_g = np.empty((ne, 2), dtype=np.int64)
+    lo = np.array([1e9] * 3)
+    hi = np.array([-1e9] * 3)
+    for k, n in enumerate(names):
+        w, ev = rest[n]
+        owner[voff[n]:voff[n] + len(w)] = k
+        pos[voff[n]:voff[n] + len(w)] = to_gltf(w)
+        edges_g[eoff[n]:eoff[n] + len(ev)] = ev + voff[n]
+        lo = np.minimum(lo, w.min(axis=0))
+        hi = np.maximum(hi, w.max(axis=0))
+    out = {
+        "names": names, "voff": voff, "eoff": eoff, "nv": nv, "ne": ne,
+        "pos": pos, "edges": edges_g, "owner": owner,
+        "height": float(hi[2] - lo[2]),   # Blender 场景 Z 向上，身高取 Z 跨度
+    }
+    if tris is not None:
+        g = [t + voff[n] for n, t in ((n, tris.get(n)) for n in names) if t is not None]
+        out["tris"] = np.concatenate(g) if g else np.empty((0, 3), dtype=np.int64)
+    return out
 
 def weld_remap(xs, ys, zs):
     """焊接模拟的量化重映射：0.1mm 网格量化坐标 → {1-based 顶点号: 合并后代表顶点号}。

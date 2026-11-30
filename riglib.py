@@ -51,13 +51,44 @@ def rest_arrays(ob):
     return co.reshape(-1, 3), ed.reshape(-1, 2)
 
 
+def sample_world(objs, dg, want_edges=True):
+    """depsgraph 求值后的**世界坐标**快照（探针侧唯一实现）。
+
+    `want_edges=True` → `{name: (co Nx3 float64, edges Mx2 int64)}`；
+    `want_edges=False` → `{name: co Nx3}`（只要 bbox / 位移的量不必再读一遍边表）。
+
+    2026-12-01：此前 `evaluated_get→to_mesh→foreach_get("co")→matrix_world→to_mesh_clear`
+    这段循环在 probe_deform、seam_slip.world_verts、本文件 depsgraph_bbox 三处各写一遍
+    （probe_deform 那份还带一个没人用的 mesh 死载荷——to_mesh_clear 之后它就是空壳）。
+    """
+    out = {}
+    for ob in objs:
+        oe = ob.evaluated_get(dg)
+        me = oe.to_mesh()
+        co = np.empty(len(me.vertices) * 3, dtype=np.float64)
+        me.vertices.foreach_get("co", co)
+        co = xform(ob.matrix_world, co.reshape(-1, 3))
+        if want_edges:
+            e = len(me.edges)
+            ev = np.empty(e * 2, dtype=np.int64)
+            me.edges.foreach_get("vertices", ev)
+            out[ob.name] = (co, ev.reshape(e, 2))
+        else:
+            out[ob.name] = co
+        oe.to_mesh_clear()
+    return out
+
+
 def clear_pose(arm, keep_mode=False):
     """清姿态回 rest。keep_mode=True 时不改 rotation_mode。
 
     默认把模式强设 XYZ 是给「手写 rotation_euler」的合成姿态探针用的
-    （probe_deform 自带同名实现，不走这里）。播放四元数动画（anim_probe）时
-    必须 keep_mode=True：把 QUATERNION 改成 XYZ 会让 rotation_quaternion 通道
-    的 fcurve 当场失效，逐帧读数全 0（2026-11-28 小春 idle/walk 实测踩中）。
+    （probe_deform / defect_export / seam_slip / worst_edges 走这条；
+    probe_deform 曾自带一份同语义实现，2026-12-01 收敛到这里）。
+    **凡要把结果存回 .blend 的脚本一律传 keep_mode=True**：四元数骨被改成欧拉后，
+    照 `rotation_quaternion` 打的键当场全死（案发与两道安全网见 `fix_anim_modes.py`）。
+    播放四元数动画（anim_probe）时同样必须 keep_mode=True：把 QUATERNION 改成 XYZ
+    会让 rotation_quaternion 通道的 fcurve 当场失效，逐帧读数全 0（2026-11-28 小春 idle/walk 实测）。
     """
     for pb in arm.pose.bones:
         pb.matrix_basis.identity()
@@ -91,9 +122,10 @@ def neutralize_double_deform(meshes):
 def edge_lengths(verts, edges):
     """边长（rest 或 posed 顶点坐标均可），探针们的规范实现。
 
-    probe_deform / defect_export / anim_defect_export 经 probe_deform 转用；
-    worst_edges / frame_worst / pose_edge_by_obj / anim_probe 直接从这里 import
-    （此前 5 处各写一遍 np.linalg.norm 内联）。
+    全部探针直接从这里 import：probe_deform / defect_export / anim_defect_export 此前
+    经 probe_deform 转用（同一实现留了第二份），2026-12-01 收掉；
+    worst_edges / frame_worst / pose_edge_by_obj / anim_probe 本来就走这里
+    （更早是 5 处各写一遍 np.linalg.norm 内联）。
     """
     d = verts[edges[:, 0]] - verts[edges[:, 1]]
     return np.linalg.norm(d, axis=1)
@@ -214,17 +246,9 @@ def depsgraph_bbox(meshes, dg):
     """
     lo = np.full(3, np.inf)
     hi = np.full(3, -np.inf)
-    for ob in meshes:
-        oe = ob.evaluated_get(dg)
-        me = oe.to_mesh()
-        co = np.empty(len(me.vertices) * 3)
-        me.vertices.foreach_get("co", co)
-        co = co.reshape(-1, 3)
-        mw = np.array(ob.matrix_world)
-        co = co @ mw[:3, :3].T + mw[:3, 3]
+    for co in sample_world(meshes, dg, want_edges=False).values():
         lo = np.minimum(lo, co.min(0))
         hi = np.maximum(hi, co.max(0))
-        oe.to_mesh_clear()
     return lo, hi
 
 

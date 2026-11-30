@@ -48,6 +48,9 @@
     "vw-uv-hot": "UV 热区定位面板容器（无热区读数时隐藏）",
     "vw-uv-hot-src": "UV 热区：当前报告来源/中位密度标注",
     "vw-uv-hot-body": "UV 热区：投影图 + 点选详情容器",
+    "vw-uv-q-method": "UV 页三问块①：方法（岛数/vt → 本地能否采样取色）——生成式静态，字面量在 js/configs.js 的 UV_Q spec",
+    "vw-uv-q-quality": "UV 页三问块②：观感（低密度岛占表面面积 + 岛分色图）——生成式静态，同上",
+    "vw-uv-q-cost": "UV 页三问块③：成本（材质数 draw call / 显存 / 2 的幂）——生成式静态，同上",
     "vw-ledger-status": "台账状态行",
     "vw-asset-grid": "台账资产栅格",
     "vw-intake-grid": "进门分析栅格",
@@ -146,7 +149,11 @@
     "vw-variant-3d-pick-chip": "3D 舞台顶部模型切换 chip（动态，配 data-n；带 ⚠可疑数，点它换单版白模）",
     "vw-uv-hot-srcbtn": "UV 热区：GLB 报告切换按钮（动态，配 data-i）",
     "vw-uv-hot-band": "UV 热区：身高带投影图（动态，y∈[0,1] × x 左右）",
-    "vw-uv-hot-pt": "UV 热区：可点选的糊岛投影点（动态，配 data-i）"
+    "vw-uv-hot-pt": "UV 热区：可点选的糊岛投影点（动态，配 data-i）",
+    "vw-uv-verdict": "UV 页顶部主判词条（chip=verdict_code + rev 陈旧标注）",
+    "vw-uv-map": "UV 岛分色图（glb_uv_peek --uvmap 产物，逐岛按密度档平涂）",
+    "vw-uv-table": "UV 逐件对照表（列=决策列，非全量指标）",
+    "vw-uv-row": "UV 逐件表行（配 data-i，点行/Enter 切换三问块的选中读数）"
   },
   "url_params": {
     "_doc": "可寻址的 URL 查询参数。改 URL = 改视图状态，脚本可据此直接落到指定读数与姿态。",

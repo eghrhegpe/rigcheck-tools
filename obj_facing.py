@@ -27,8 +27,8 @@
     输出 `LOW` 并保留候选，不做闸门判据。
 
 用法：
-  python _rigcheck/obj_facing.py x.obj                 # 人读
-  python _rigcheck/obj_facing.py x.obj --json          # 机读（一行 JSON）
+  python _rigcheck/obj_facing.py x.obj|x.glb           # 人读（GLB 走纯 Python 读 POSITION+node 世界矩阵）
+  python _rigcheck/obj_facing.py x.obj|x.glb --json    # 机读（一行 JSON）
   python _rigcheck/obj_facing.py x.obj --keep-all      # 不裁碎壳（整云口径）
   blender -b --factory-startup --python _rigcheck/obj_facing.py -- x.obj --json --in-blender
 """
@@ -44,6 +44,8 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 from rigcheck_util import ensure_utf8_stdio, load_obj_faces  # noqa: E402
+from glbchunk import load as _glb_load, read_accessor as _glb_read_accessor, \
+    mesh_primitives_world as _glb_prims  # noqa: E402  （GLB 容器/accessor/node 矩阵唯一实现）
 
 AXIS_NAME = {0: "X", 1: "Y", 2: "Z"}
 IOU_OK = 0.55          # 镜像体素 IoU 峰值：轴可信度 HIGH 线（阈值来自 docs/184 实测表）
@@ -87,6 +89,65 @@ def load_cloud(path, weld=True):
             wf.append(row)
     return P, wf, {"raw_nv": nv, "weld_nv": len(reps), "faces": len(wf),
                    "faces_dropped": len(faces) - len(wf)}
+
+
+def load_glb_cloud(path, weld=True):
+    """GLB → 点云 + 面（纯 Python，含 node 世界变换；.gltf 外部 bin 不支持→抛清晰错误）。
+
+    与 load_cloud(OBJ) 同契约（点云 + 0-based 面 + 焊读数）。之前默认路径只读 OBJ 文本，
+    传 .glb 会落到「本体点太少」静默判不出（2026-12-01 复核）——这里补上二进制 GLB 读取，
+    复用 glbchunk 的 accessor/node 世界矩阵（拆件各带变换，必须按世界坐标对齐）。
+    """
+    if path.lower().endswith(".gltf") and not path.lower().endswith(".glb"):
+        raise ValueError("纯 Python 只读 .glb（.gltf + 外部 .bin 请用 --in-blender）")
+    js, binc = _glb_load(path)
+    verts, faces = [], []
+    off = 0
+    for wm, at, idx_acc in _glb_prims(js):
+        if "POSITION" not in at:
+            continue
+        pos = _glb_read_accessor(js, binc, at["POSITION"])
+        if pos is None:                       # sparse POSITION：跳过该 primitive（glb_gate 同口径）
+            continue
+        n0 = len(pos)
+        for (x, y, z) in pos:
+            verts.append((wm[0] * x + wm[1] * y + wm[2] * z + wm[3],
+                          wm[4] * x + wm[5] * y + wm[6] * z + wm[7],
+                          wm[8] * x + wm[9] * y + wm[10] * z + wm[11]))
+        if idx_acc is not None:
+            rows = _glb_read_accessor(js, binc, idx_acc)
+            if rows is not None:
+                flat = [r[0] for r in rows]
+                for k in range(0, len(flat) - 2, 3):
+                    faces.append([off + flat[k], off + flat[k + 1], off + flat[k + 2]])
+        else:
+            for k in range(0, n0 - 2, 3):
+                faces.append([off + k, off + k + 1, off + k + 2])
+        off += n0
+    if not verts:
+        raise ValueError("GLB 里没有可读的 POSITION")
+    P = np.asarray(verts, dtype=np.float64)
+    raw_nv = len(P)
+    if not weld:
+        return P, faces, {"raw_nv": raw_nv, "weld_nv": raw_nv}
+    qmap, reps = {}, []
+    remap = np.empty(raw_nv, dtype=np.int64)
+    for i in range(raw_nv):
+        key = (round(float(P[i, 0]), 4), round(float(P[i, 1]), 4), round(float(P[i, 2]), 4))
+        if key in qmap:
+            remap[i] = qmap[key]
+        else:
+            qmap[key] = len(reps)
+            remap[i] = qmap[key]
+            reps.append(i)
+    Pw = P[reps]
+    wf = []
+    for tri in faces:
+        a, b, c = int(remap[tri[0]]), int(remap[tri[1]]), int(remap[tri[2]])
+        if len({a, b, c}) == 3:              # 焊接后退化面不进拓扑（同 OBJ 路径）
+            wf.append([a, b, c])
+    return Pw, wf, {"raw_nv": raw_nv, "weld_nv": len(reps), "faces": len(wf),
+                    "faces_dropped": len(faces) - len(wf)}
 
 
 def _comp_ids(P, faces):
@@ -358,7 +419,12 @@ def analyze(path, in_blender=False, mode="strays", render_dir=None, tag=None):
     """OBJ/GLB 路径 → 判据 dict（纯 Python；`--in-blender` 时跑导入后的世界坐标）。"""
     if in_blender:
         return _analyze_blender(path, mode, render_dir, tag)
-    P_all, faces, weld = load_cloud(path)
+    is_glb = path.lower().endswith((".glb", ".gltf"))
+    try:
+        P_all, faces, weld = load_glb_cloud(path) if is_glb else load_cloud(path)
+    except Exception as e:
+        return {"ok": False, "reason": f"读取失败（{type(e).__name__}: {e}）"
+                + ("；GLB 读不出可用 --in-blender" if is_glb else "")}
     P, shells = _body(P_all, faces, mode)
     if len(P) < 500:
         return {"ok": False, "reason": f"本体点太少（{len(P)}，剔屑后占 {shells.get('pts_kept_pct')}%）"}
@@ -366,10 +432,82 @@ def analyze(path, in_blender=False, mode="strays", render_dir=None, tag=None):
     fit = mirror_fit(P, up, hor, H)
     out = decide(P, up, hor, H, fit, sign_cues(P, fit["center"], fit["lr_axis"], fit["fb_axis"], up, H))
     out["file"] = os.path.basename(path)
-    out["frame"] = "file"
+    out["frame"] = "glb-world" if is_glb else "file"
     out["cloud"] = {"total_pts": int(len(P_all)), "body_pts": int(len(P)), **shells, **weld}
     out["note"] = "白模网格几何判据；绑骨后用 facing.py 的骨架读数复核（AGENTS：朝向不靠眼睛）"
     return out
+
+
+_AXIS_VEC = {"+X": (1, 0, 0), "-X": (-1, 0, 0),
+             "+Y": (0, 1, 0), "-Y": (0, -1, 0),
+             "+Z": (0, 0, 1), "-Z": (0, 0, -1)}
+
+
+def facing_from_arrays(P_all, polys, mode="strays"):
+    """世界坐标点云 + 面 → 朝向判据 dict（与 analyze 同算法，供场景内脚本复用）。"""
+    P, shells = _body(P_all, polys, mode)
+    if len(P) > 200000:
+        P = P[:: len(P) // 200000 + 1][:200000]
+    if len(P) < 500:
+        return {"ok": False, "reason": f"本体点太少（{len(P)}）"}
+    up, hor, H, _ext = up_frame(P)
+    fit = mirror_fit(P, up, hor, H)
+    out = decide(P, up, hor, H, fit,
+                 sign_cues(P, fit["center"], fit["lr_axis"], fit["fb_axis"], up, H))
+    out["up_world_axis"] = AXIS_NAME[up]
+    out["frame"] = "world"
+    return out
+
+
+def facing_from_scene(mode="strays"):
+    """从当前 bpy 场景（已导入的网格）读世界坐标点云 → 朝向判据 dict。
+
+    给渲染脚本（mesh_render / part_color / shot_turnaround）在导入后直接复用，
+    别再各自把 front 写死成「+X / -Y」——混元 3.x 实测面朝 ±Z，写死的视角对它是盲的。
+    """
+    import bpy
+    pts, polys = [], []
+    off = 0
+    for ob in bpy.context.scene.objects:
+        if ob.type != "MESH":
+            continue
+        me = ob.data
+        mw = np.array(ob.matrix_world, dtype=np.float64).ravel().reshape(4, 4)
+        v = np.empty((len(me.vertices), 3), dtype=np.float64)
+        me.vertices.foreach_get("co", v.ravel())
+        pts.append(v @ mw[:3, :3].T + mw[:3, 3])
+        polys += [[off + vi for vi in pl.vertices] for pl in me.polygons]
+        off += len(me.vertices)
+    if not pts:
+        return {"ok": False, "reason": "场景里没有 MESH"}
+    return facing_from_arrays(np.concatenate(pts, 0), polys, mode)
+
+
+def view_rot_for_facing(info, views):
+    """按 info 的正面朝向，把固定视角字典绕世界 up 轴旋转，使 'front' 视角正对模型正面。
+
+    返回 (rotated_views, note)。判不出 / 低置信 / up 非垂直 → 原样返回并给 WARN note，
+    不擅自改变默认视角（宁可显式提示「可能是背面」，也不静默出错图）。
+    纯刚性旋转：Tripo 件 front=+X → 旋转 0°，与历史硬编码视角逐位一致（零回归）。
+    """
+    if not info or not info.get("ok"):
+        return dict(views), "WARN 朝向判不出（%s），沿用默认 +X 假定，可能渲出背面" % (
+            (info or {}).get("reason", "无读数"))
+    if info.get("confidence") == "LOW":
+        return dict(views), ("WARN 朝向低置信（%s）；默认视角可能非正面，"
+                             "建议 run.py objface --render 复核" % info.get("reason", ""))
+    label, up = info.get("front"), info.get("up_world_axis")
+    vec = _AXIS_VEC.get(label)
+    if vec is None or up != "Z":
+        return dict(views), "WARN 朝向 %s / up=%s 非预期，沿用默认视角" % (label, up)
+    import math
+    th = math.atan2(vec[1], vec[0])           # 把 +X 转到该正面朝向的偏航角
+    c, s = math.cos(th), math.sin(th)
+    out = {}
+    for k, (x, y, z) in views.items():
+        out[k] = (round(x * c - y * s, 4), round(x * s + y * c, 4), z)
+    return out, "朝向 %s（绕Z %.0f°｜轴 %s·符号 %s）" % (
+        label, math.degrees(th), info.get("axis_confidence"), info.get("sign_confidence"))
 
 
 def render_candidates(P, fb, up, outdir, tag, res=520):

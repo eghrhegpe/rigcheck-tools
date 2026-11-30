@@ -21,8 +21,10 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -418,11 +420,18 @@ def parse_bind_records(recs: list[dict]) -> tuple[str, list[str]]:
 
 def summarise_gate(path: Path) -> tuple[str, int, int]:
     recs = json.loads(path.read_text(encoding="utf-8")).get("records", [])
-    fails = [r for r in recs if r.get("verdict") == "FAIL"]
+    # R17 素材分区：glb_gate 目录模式会把生成源件标 counted=False——
+    # 结构闸门判定只数交付区，素材读数仍在 records 里可查（看素材就指单件跑或 --all）。
+    judged = [r for r in recs if r.get("counted", True)]
+    fails = [r for r in judged if r.get("verdict") == "FAIL"]
     for r in fails:
         codes = "; ".join(f["code"] for f in r.get("findings", []) if f.get("level") == "FAIL")
         print(f"    FAIL {Path(r['file']).name}: {codes}")
-    return ("FAIL" if fails else "PASS"), len(recs) - len(fails), len(fails)
+    n_src = len(recs) - len(judged)
+    if n_src:
+        src_fail = sum(1 for r in recs if not r.get("counted", True) and r.get("verdict") == "FAIL")
+        print(f"    素材 {n_src} 条不计判定（其中 FAIL {src_fail}）：生成源件读数见 gate.json records")
+    return ("FAIL" if fails else "PASS"), len(judged) - len(fails), len(fails)
 
 
 def cmd_gate(a) -> int:
@@ -1058,6 +1067,47 @@ def _run_viewer_contract() -> int:
     return 0
 
 
+def _run_viewer_js_syntax() -> int:
+    """查看器 JS 语法闸门：按 **ESM 目标** 校验 app.js 与 js/*.js（147 §五 B12）。
+
+    为什么非要模块目标：`node --check defect_viewer/app.js` 按 CommonJS 解析，**ES module 的
+    顶层重复绑定不会报错**——而那一类坏正好是「整站空白、界面无报错」：import 进来的名字与
+    本文件顶层同名函数并存时，模块实例化直接中断（2026-12-01 实测：cache.js 导出的 `loadJson`
+    撞上 app.js:55 的顶层 `loadJson(url)`，变体页/UV/分件/参考图全空，tab_insights 从 5/5 掉到 0/5）。
+    做法是把源码复制成 `.mjs` 再 check，不碰工作区里的原文件。
+    """
+    node = shutil.which("node") or shutil.which("node.exe")
+    d = HERE / "defect_viewer"
+    jdir = d / "js"
+    files = [d / "app.js"] + (sorted(jdir.glob("*.js")) if jdir.is_dir() else [])
+    files = [p for p in files if p.exists()]
+    if not files:
+        print("[SKIP] 找不到 defect_viewer JS 源")
+        return 0
+    if node is None:
+        print("[SKIP] 本机无 node，跳过 ESM 语法校验（改动前后请手工按 .mjs 目标 check）")
+        return 0
+    bad = []
+    with tempfile.TemporaryDirectory() as td:
+        for p in files:
+            tmp = Path(td) / (p.stem + ".mjs")
+            tmp.write_bytes(p.read_bytes())
+            r = subprocess.run([node, "--check", str(tmp)],
+                               capture_output=True, text=True, encoding="utf-8", errors="replace")
+            if r.returncode != 0:
+                head = [l for l in (r.stderr or r.stdout or "").splitlines() if l.strip()][:3]
+                bad.append((p.relative_to(HERE).as_posix(), head))
+    for name, head in bad:
+        print(f"  × {name} 不是合法 ES 模块：")
+        for l in head:
+            print(f"      {l[:160]}")
+    print(f"  toollint/js-syntax：{len(files)} 个 JS 源 / ESM check 失败 {len(bad)}")
+    if bad:
+        print("    （顶层同名 = 模块实例化中断，页面全空且无报错；改名或走 import 别名，别只看不跑）")
+        return 1
+    return 0
+
+
 def _run_viewer_ai_contract() -> int:
     """查看器「AI 操作契约」闸门（152）：defect_viewer/contract.json 是清单的唯一存放处。
 
@@ -1289,6 +1339,7 @@ def cmd_doctor(a) -> int:
         ("toollint", lambda: cmd_toollint(a)),
         ("critique", lambda: cmd_critique(a)),
         ("viewer", _run_viewer_contract),
+        ("viewer_js_syntax", _run_viewer_js_syntax),
         ("viewer_ai_contract", _run_viewer_ai_contract),
         ("viewer_a11y_contract", _run_viewer_a11y_contract),
         ("deliver_contract", _run_deliver_contract),

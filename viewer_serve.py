@@ -37,7 +37,7 @@ from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, quote, unquote, parse_qs
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rigcheck_util import ensure_utf8_stdio  # noqa: E402  （UTF-8 stdio 兜底唯一实现）
+from rigcheck_util import ensure_utf8_stdio, write_json  # noqa: E402  （UTF-8 stdio 兜底唯一实现）
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)                       # 仓库根
@@ -107,6 +107,20 @@ _BLENDER_HINT = ("Blender 未找到。三种配法任选："
                  "③ 装到 blender_path.py 的默认发现位（blender_path.py 自动发现）。"
                  "配好后重启 serve（run.py serve）即生效。")
 _META_CACHE = {}                    # {fp: (mtime, meta)} — datasources 首屏不再每次全量解析
+# R14 性能轮（docs 锐评复核后落地）：以下三张表都把「每请求必付的重复解析/序列化」压成
+# 每文件 mtime 一次。缓存键含 mtime（status/intake 再加 size），文件一换自然失效，无需 ⟳。
+_RAW_JSON_CACHE = {}                # {fp: (mtime, bytes)} — obj-three 命中后直通序列化好的字节
+_PROBE_ARM_CACHE = {}               # {fp: (mtime, armature)} — 探针只扫头部字段，不整份 json.load
+_STATUS_CACHE = []                  # [(mtime,size), assets 列表] — _status_asset 与 60s 目录名缓存脱节的重复读
+_INTAKE_CACHE = {}                  # {fp: (mtime, size, row)} — intake 逐份 txt 的 flags/asset 现算结果
+# /api/datasources 的读数清单（B 层进门体检 + 缺陷导出，两类都进数据源）。
+# 提到模块级：处理器与启动预热线程共用同一份，别两处各抄一遍（抄漏 = 预热没热到）。
+# 缺陷读数自 R13-F2 起落 reports/defect/<资产>/；平铺 patterns 保留 = 迁移前的读数仍可读
+_DS_PATTERNS = ("defect/*/defect_*.json", "defect/*/animdefect_*.json",
+                "defect_*.json", "animdefect_*.json",
+                "*obj_peek*.json", "*objpeek*.json",
+                "*part_peek*.json", "*rigfit*.json", "*uv_peek*.json", "e1_*.json",
+                "ref_overlay_*.json")
 
 def _path_component_ok(val: str, field: str, max_len: int = 40):
     """用户输入拼进路径前校验（E7/P1 同类漏洞：HTTP → os.path.join）。
@@ -180,6 +194,23 @@ def defect_meta(fp):
             }
     _META_CACHE[fp] = (mt, meta)
     return meta
+
+
+def _warm_meta_cache():
+    """启动后台把数据源读数的摘要先解析完（2026-12-01 实测冷读 749ms / 20 份）。
+
+    `_META_CACHE` 按 mtime 缓存，所以这笔钱每个服务生命周期只付一次——但付的时点恰好是
+    首屏 `/api/datasources`（前端装载即打），用户看到的是「打开控制台卡 0.75 秒」。
+    放后台线程预热器：请求来了缓存已热；导出新读数仍只重解析那一个文件（mtime 变了才失效）。
+    与处理器线程一样只写 `_META_CACHE`（dict 单键赋值，无跨键不变式），不新增锁。
+    """
+    try:
+        for pat in _DS_PATTERNS:
+            for fp in glob.glob(os.path.join(REPORTS, pat)):
+                defect_meta(fp)
+    except Exception as e:                       # 预热失败不影响服务，首屏退回原路径
+        _oplog("meta 预热失败: %r", e)
+
 
 IMG_EXT = (".png", ".jpg", ".jpeg", ".webp")
 
@@ -373,12 +404,55 @@ def _load_json_checked(fp):
     return d
 
 
+def _probe_armature(fp):
+    """探针读数的顶层 "armature" 字段（R14）：实测该键都在文件头 163 字节内、先于 positions
+    大数组落盘——扫头部即可，不必为挑一份探针把 32 份 json 全量 parse（实测 59ms/调用）。
+    坏文件/无字段回 ""（调用方按「跳过」处理，与原 try/except→continue 语义一致）。"""
+    try:
+        mt = os.path.getmtime(fp)
+    except OSError:
+        return ""
+    c = _PROBE_ARM_CACHE.get(fp)
+    if c and c[0] == mt:
+        return c[1]
+    arm = ""
+    try:
+        with open(fp, encoding="utf-8", errors="strict") as f:
+            head = f.read(65536)
+        m = re.search(r'"armature"\s*:\s*"((?:[^"\\]|\\.)*)"', head)
+        if m:
+            raw = m.group(1)
+            # 值是 JSON 转义串时（\uXXXX）还原成真字符，保证与整份 parse 的结果同值
+            arm = json.loads('"' + raw + '"') if "\\" in raw else raw
+    except Exception:
+        arm = ""
+    _PROBE_ARM_CACHE[fp] = (mt, arm)
+    return arm
+
+
+def _raw_json_bytes(fp):
+    """fp → 已按 _load_json_checked 校验过的 JSON 字节串，按 mtime 缓存（R14）。
+    obj-three 这类 MB 级读数原先每请求 loads+dumps 一趟（实测 2.8MB ≈118ms），
+    现在只在文件变化后重算一次；坏文件照抛，调用方语义不变。"""
+    mt = os.path.getmtime(fp)
+    c = _RAW_JSON_CACHE.get(fp)
+    if c and c[0] == mt:
+        return c[1]
+    body = json.dumps(_load_json_checked(fp), ensure_ascii=False).encode("utf-8")
+    _RAW_JSON_CACHE[fp] = (mt, body)
+    return body
+
+
 # ── 142/E3：F2/F3/F6 只读聚合。数据只认 E2 契约路径（reports/part|uv/<资产>/）+
 #    status.json 的 model_dirs——接口自己不扫新目录、不算指标（红线①③）。
 def _status_asset(adir):
     try:
-        d = _load_json_checked(os.path.join(REPORTS, "status.json"))
-        return next((a for a in d.get("assets", []) if a.get("dir") == adir), None)
+        p = os.path.join(REPORTS, "status.json")
+        sig = (os.path.getmtime(p), os.path.getsize(p))
+        if not _STATUS_CACHE or _STATUS_CACHE[0] != sig:
+            _STATUS_CACHE[:] = [sig, _load_json_checked(p).get("assets", [])]
+        # 浅拷贝：调用方（富化/白名单校验）只读，但别把缓存条目递出去任人改写
+        return next((dict(a) for a in _STATUS_CACHE[1] if a.get("dir") == adir), None)
     except Exception:
         return None
 
@@ -454,10 +528,7 @@ def _probe_match(path, stem):
     skins = {s.lower() for s in _glb_skins(path)}
     cands = []
     for fp in glob.glob(os.path.join(REPORTS, "*deform*.json")):
-        try:
-            arm = str(_load_json_checked(fp).get("armature") or "").lower()
-        except Exception:
-            continue
+        arm = _probe_armature(fp).lower()
         if not arm:
             continue
         if arm in skins:
@@ -594,7 +665,8 @@ class Handler(SimpleHTTPRequestHandler):
         super().end_headers()
 
     def _json(self, obj, code=200):
-        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        # R14：bytes = 调用方已序列化（_raw_json_bytes 缓存直通），不再 dumps 一遍
+        body = obj if isinstance(obj, bytes) else json.dumps(obj, ensure_ascii=False).encode("utf-8")
         if code >= 400:
             # 错误原因进日记（155）：400/500 的 error 字段此前是黑盒，
             # 日志里只有一行请求行状态码，为什么拒绝只能去问前端。
@@ -622,13 +694,7 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if p == "/api/datasources":
             out = []
-            # B 层进门体检 JSON（obj_peek/part_peek/uv_peek/rigfit 等）+ 缺陷导出，两类都进数据源
-            # 缺陷读数自 R13-F2 起落 reports/defect/<资产>/；平铺 patterns 保留 = 迁移前的读数仍可读
-            pats = ("defect/*/defect_*.json", "defect/*/animdefect_*.json",
-                    "defect_*.json", "animdefect_*.json",
-                    "*obj_peek*.json", "*objpeek*.json",
-                    "*part_peek*.json", "*rigfit*.json", "*uv_peek*.json", "e1_*.json",
-                    "ref_overlay_*.json")
+            pats = _DS_PATTERNS
             seen = set()
             for pat in pats:
                 for fp in sorted(glob.glob(os.path.join(REPORTS, pat)),
@@ -697,14 +763,13 @@ class Handler(SimpleHTTPRequestHandler):
             # 2026-11-30 起由 status_scan 直接写进 status.json，本处不再二次注入（R13-F6）。
             for a in d.get("assets", []):
                 ap = os.path.join(ROOT, a.get("dir", ""), "asset.json")
-                a["art"], a["art_reg"] = _art_for(a.get("dir", ""), {})
                 try:
                     aj = _load_json_checked(ap)
                 except Exception:
-                    continue
-                _r, _reg = _art_for(a["dir"], aj)    # 有 asset.json 时登记路径优先
-                if _r:
-                    a["art"], a["art_reg"] = _r, _reg
+                    aj = {}
+                # 只跑一遍：refs 为空时 _art_for 自己就退到 *三视图* 启发式，
+                # 而启发式分支与 aj 无关——原先「先用 {} 再带 aj 各扫一遍」= 12 次重复递归 glob。
+                a["art"], a["art_reg"] = _art_for(a.get("dir", ""), aj)
             return self._json(d)
         if p == "/api/refimgs":
             qs = parse_qs(urlparse(self.path).query)
@@ -725,22 +790,27 @@ class Handler(SimpleHTTPRequestHandler):
             src = _whitelist_obj(rec, rel)
             if src is None:
                 return self._json({"error": f"该 obj 不在 {adir} 的登记件清单里（先跑 variant_scan）"}, 400)
-            stem = os.path.splitext(os.path.basename(rel))[0]
+            # 缓存键含子目录：旧版只取 basename(rel)，不同子目录同名 obj 会共用同一份
+            # _three.json → 第二件命中第一件缓存串读数（2026-12-01 复核）。rel 是相对 model_dir 的路径。
+            stem = os.path.splitext(rel.replace("\\", "/"))[0].replace("/", "__")
             out = os.path.join(REPORTS, "part", adir, stem + "_three.json")
-            if not (os.path.isfile(out) and os.path.getmtime(out) >= os.path.getmtime(src)):
+            need = True
+            if os.path.isfile(out) and os.path.getmtime(out) >= os.path.getmtime(src):
+                try:
+                    # schema 升级（新增 facing 字段）后旧缓存缺该键 → 重生成，别让前端拿到无朝向的旧 JSON
+                    need = "facing" not in json.loads(_raw_json_bytes(out))
+                except Exception:
+                    need = True
+            if need:
                 try:
                     from obj_three import build
                     r = build(src)
                     if "error" in r:
                         return self._json({"error": r["error"]}, 500)
-                    os.makedirs(os.path.dirname(out), exist_ok=True)
-                    tmp = out + ".tmp"
-                    with open(tmp, "w", encoding="utf-8") as f:
-                        json.dump(r, f, ensure_ascii=False, separators=(",", ":"))
-                    os.replace(tmp, out)   # 原子替换，防半截文件（同 status 写入惯例）
+                    write_json(out, r)   # 原子替换，防半截文件（同 status 写入惯例）
                 except Exception as e:
                     return self._json({"error": f"obj_three 生成失败: {e}"}, 500)
-            return self._json(_load_json_checked(out))
+            return self._json(_raw_json_bytes(out))
         if p == "/api/uv":           # 142/E3：贴图UV页(F6)读数，=E2 契约路径
             qs = parse_qs(urlparse(self.path).query)
             return self._json(_uvreports(qs.get("dir", [""])[0]))
@@ -749,6 +819,13 @@ class Handler(SimpleHTTPRequestHandler):
             d = os.path.join(REPORTS, "intake")
             for fp in sorted(glob.glob(os.path.join(d, "*.txt")),
                              key=os.path.getmtime, reverse=True)[:80]:
+                mt, sz = os.path.getmtime(fp), os.path.getsize(fp)
+                # R14：txt 一份只写不改（跑一次进一份报告），mtime+size 命中即复用现算结果，
+                # 免每请求全文读 + risk_lines 正则（实测 ~6ms/请求，随报告数线性涨）。
+                c = _INTAKE_CACHE.get(fp)
+                if c and c[0] == mt and c[1] == sz:
+                    out.append(dict(c[2]))
+                    continue
                 text = open(fp, encoding="utf-8", errors="replace").read()
                 # 142/E3：flags/neutral 以 risk_lines 对全文**现算**为准（E1f 中性化后，
                 # 历史报告的「⚠ 无 UV」不再原样上屏；txt 本体不动，分类读时统一）。
@@ -762,11 +839,11 @@ class Handler(SimpleHTTPRequestHandler):
                 first = text.split("\n", 1)[0]
                 src = first.split("intake 进门分析:", 1)[-1].strip() if "intake 进门分析" in first else ""
                 asset = next((a for a in _asset_dir_names() if a and a in src.replace("\\", "/")), None)
-                out.append({"name": os.path.basename(fp),
-                            "mtime": os.path.getmtime(fp),
-                            "kb": os.path.getsize(fp) // 1024,
-                            "flags": sorted(set(flags)), "neutral": sorted(set(neutral)),
-                            "asset": asset, "text": text})
+                row = {"name": os.path.basename(fp), "mtime": mt, "kb": sz // 1024,
+                       "flags": sorted(set(flags)), "neutral": sorted(set(neutral)),
+                       "asset": asset, "text": text}
+                _INTAKE_CACHE[fp] = (mt, sz, row)
+                out.append(dict(row))
             return self._json(out)
         return super().do_GET()
 
@@ -1114,6 +1191,7 @@ def main(port=8123, log=None):
     global VIEWER_STARTED
     VIEWER_STARTED = time.time()
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    threading.Thread(target=_warm_meta_cache, daemon=True, name="meta-warm").start()
     # flush：启动器常把输出重定向到日志/管道，无缓冲时这两行会一直压在缓冲区，
     # 用户看不到端口，只能等请求回来才知道服务起没起（2026-11-30 实测 serve.sh >log 为空）
     print(f"[viewer] http://127.0.0.1:{port}/_rigcheck/defect_viewer/  (viewer {VIEWER_SHA})", flush=True)

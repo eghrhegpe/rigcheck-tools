@@ -518,6 +518,36 @@
   .uv-label { position:absolute; padding:5px 8px; background:#0b1018cc; border:1px solid #33415566; border-radius:7px; color:var(--dim); font-size:10px; }
   .uv-label.top { left:10px; top:10px; }
   .uv-label.bottom { left:10px; bottom:10px; }
+  /* 139 五轮：UV 页三问块——一屏一问，每问「结论 + 关键数 + 下一步」，取代旧的 9 列一行表 */
+  .uv-verdict { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;
+    padding:10px 12px; background:#101825; border:1px solid var(--line); border-radius:12px; }
+  .uv-chip { font-size:11px; font-weight:800; letter-spacing:.04em; padding:3px 10px; border-radius:999px;
+    background:#1b2433; border:1px solid var(--line); }
+  .uv-chip.ok { color:#7bd88f; border-color:#2f6b43; }
+  .uv-chip.warn { color:#ffb347; border-color:#7a5a25; }
+  .uv-chip.bad { color:#ff8c8c; border-color:#7a2f2f; }
+  .uv-verdict-text { font-size:12px; color:var(--tx); }
+  .uv-rev { margin-left:auto; font-size:10px; color:var(--dim); font-variant-numeric:tabular-nums; }
+  .uv-rev.bad { color:#ffb347; }
+  .uv-q { margin-top:10px; padding:11px 13px; background:#0f1620; border:1px solid var(--line);
+    border-left:3px solid #3a4a61; border-radius:11px; }
+  .uv-q.ok { border-left-color:#2f6b43; }
+  .uv-q.warn { border-left-color:#7a5a25; }
+  .uv-q.bad { border-left-color:#7a2f2f; }
+  .uv-q h4 { margin:0 0 3px; font-size:13px; color:var(--tx); }
+  .uv-q-ask { margin:0 0 7px; font-size:11px; color:var(--dim); }
+  .uv-q-ans { margin:0 0 7px; font-size:12px; color:var(--tx); line-height:1.55; }
+  .uv-q-num { margin:0 0 7px; display:flex; gap:14px; flex-wrap:wrap; }
+  .uv-q-num .k { color:var(--dim); font-size:10px; }
+  .uv-q-num .v { color:var(--tx); font-size:13px; font-weight:700; font-variant-numeric:tabular-nums; }
+  .uv-q-do { margin:0; font-size:11px; color:#9fc0e8; line-height:1.55; }
+  .code.ok { color:#7bd88f; } .code.warn { color:#ffb347; } .code.bad { color:#ff8c8c; }
+  .uv-map { display:block; margin:8px 0 4px; border:1px solid var(--line); border-radius:9px;
+    image-rendering:auto; max-width:100%; height:auto; }
+  .uv-map-note { font-size:10px; color:var(--dim); margin-bottom:6px; line-height:1.5; }
+  table.uv-tbl tr { cursor:pointer; }
+  table.uv-tbl tr.on td { background:#152232; }
+  table.uv-tbl tr:focus-visible { outline:2px solid #38bdf8; outline-offset:-2px; }
   /* 165：UV 热区定位——身高带投影（y∈[0,1] × x 左右），不叠 3D 避免坐标串源 */
   .uv-hot { margin-top:12px; padding:12px 14px; background:#101825; border:1px solid var(--line); border-radius:12px; }
   .uv-hot-head { display:flex; align-items:center; gap:12px; flex-wrap:wrap; font-size:12px; color:var(--tx); }

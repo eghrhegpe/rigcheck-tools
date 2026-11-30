@@ -14,6 +14,10 @@ Edge 的 --screenshot flag 对 SPA 首页是实测死路，见 docs/150）。
 
 另外验一条正向操作：__V.setPose(i) 改姿态后 URL 里的 pose 参数跟着变（写回方向）。
 
+6. UV 页（139 五轮加）：导航到 `?tab=uv` 后，三问块/对照表在活 DOM 里、岛分色图 `naturalWidth>0`
+   （图真取得到，不是碎链）、点表行真的切换选中读数。三块是进页才渲染的生成式 DOM，
+   所以从第 1 条的 defect 页并集里摘出来单独查，不算「缺失」。
+
     python _rigcheck/viewer_contract_check.py            # 打印报告，退出码 1 = 不通过
     python _rigcheck/viewer_contract_check.py --json out.json
 """
@@ -154,9 +158,13 @@ def main():
                 dom_ids = await ev("JSON.stringify([...document.querySelectorAll('[data-testid]')]"
                                    ".map(e=>e.getAttribute('data-testid')))")
                 dom_ids = json.loads(dom_ids) if isinstance(dom_ids, str) else (dom_ids or [])
-                missing = sorted(set(static_ids) - set(dom_ids))
+                # UV 页三问块是「进 uv tab 才渲染」的生成式 DOM，本页（defect）查不到——
+                # 不算缺失，但也不放过：下面专门导航到 tab=uv 逐个查活 DOM。
+                deferred = {"vw-uv-q-method", "vw-uv-q-quality", "vw-uv-q-cost"}
+                missing = sorted(set(static_ids) - set(dom_ids) - deferred)
                 check("静态 testid 全部出现在活 DOM 里", not missing,
-                      f"{len(static_ids)} 个声明，DOM 缺 {len(missing)}：{missing[:8]}")
+                      f"{len(static_ids)} 个声明，DOM 缺 {len(missing)}：{missing[:8]}"
+                      + f"（UV 页三块延迟到 tab=uv 查，共 {len(deferred)} 个）")
 
                 # 163：形变页 tab 的声明（D_TAB_SPECS）与静态按钮必须 1:1。生成式 DOM 靠构造保证，
                 # 静态 DOM 只能显式对账——缺按钮 / testid 改名 / aria-controls 指错容器 /
@@ -223,6 +231,52 @@ def main():
                 check("__V.setPose() 改姿态并写回 URL",
                       after.get("sel_pose") == tgt and f"pose={tgt}" in (url_after or ""),
                       f"sel_pose={after.get('sel_pose')} url={url_after}")
+
+                # ── UV 页（139 五轮）：三问块是进页才渲染的生成式 DOM，静态清单只证明源码在，
+                #    这里证明「页面上真找得到 + 岛分色图真取得到 + 点行真会换读数」。
+                uv_url = f"http://127.0.0.1:{a.serve_port}/?asset={quote(a.asset)}&tab=uv"
+                cmd2 = await _cdp(ws, uv_url, "!!(window.__viewerReady && window.__V)", 45)
+
+                async def ev2(expr):
+                    r = await cmd2("Runtime.evaluate", expression=expr, returnByValue=True)
+                    if r.get("exceptionDetails"):
+                        return {"__error__": str(r["exceptionDetails"])[:300]}
+                    return r.get("result", {}).get("value")
+
+                dom_uv = json.loads(await ev2(
+                    "JSON.stringify([...document.querySelectorAll('[data-testid]')]"
+                    ".map(e=>e.getAttribute('data-testid')))") or "[]")
+                need_uv = [t for t in ("vw-uv-verdict", "vw-uv-q-method", "vw-uv-q-quality",
+                                       "vw-uv-q-cost", "vw-uv-table", "vw-uv-row") if t not in dom_uv]
+                check("UV 页三问块与对照表出现在活 DOM 里", not need_uv,
+                      f"UV 页 {len(dom_uv)} 个 testid，缺 {need_uv}")
+                img = await ev2("(function(){var i=document.querySelector('[data-testid=\"vw-uv-map\"]');"
+                                "return i?JSON.stringify([i.hidden,i.naturalWidth,i.currentSrc]):'';})()")
+                hint = await ev2("!!(document.querySelector('.uv-map-missing') && "
+                                 "!document.querySelector('.uv-map-missing').hidden)")
+                if isinstance(img, str) and img:
+                    hidden, w, src = json.loads(img)
+                    if hidden or not w:
+                        # PNG 不进库（2026-11-30 证据图瘦身）：换机器/新 clone 时图不在盘是合法态，
+                        # 但页面必须把「怎么出图」摆出来，不许空挂。
+                        check("岛分色图不在盘时给出生成命令（不空挂）", hint and w == 0 or hint,
+                              f"hidden={hidden} naturalWidth={w}")
+                    else:
+                        check("岛分色图真的取得到（非碎图）", w > 64, f"{w}px src={src[-70:]}")
+                else:
+                    # 无图（零贴图件/旧读数没出图）时不许空挂：必须给「怎么出图」的处置文案
+                    txt = await ev2("(document.querySelector('[data-testid=\"vw-uv-q-quality\"]')||{}).innerText || ''")
+                    check("岛分色图缺失时页面给出处置文案", "--uvmap" in (txt or ""),
+                          f"{(txt or '')[:90]!r}")
+                rows = await ev2("document.querySelectorAll('[data-testid=\"vw-uv-row\"]').length")
+                if (rows or 0) > 1:
+                    await ev2("document.querySelectorAll('[data-testid=\"vw-uv-row\"]')[1].click()")
+                    await asyncio.sleep(1.0)
+                    on = await ev2("(document.querySelector('[data-testid=\"vw-uv-row\"].on')||{}).dataset"
+                                   "?.i ?? null")
+                    check("点 UV 表行切换三问块的选中读数", str(on) == "1", f"选中行 data-i={on}")
+                else:
+                    check("UV 表行数 ≥1（本资产只有一份读数，跳过点选）", (rows or 0) >= 1, f"{rows} 行")
 
                 report["snapshot"] = snap
                 report["url"] = url

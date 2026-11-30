@@ -106,8 +106,14 @@ def main():
                 check("B 默认报告有 src 标注与详情", shell["srcBtns"] >= 1 and shell["pts"] >= 3
                       and "中位" in shell["src"] and "选中热区" in shell["detail"],
                       f"srcBtns={shell['srcBtns']} pts={shell['pts']}")
-                check("C 指导文案含部位与处置", any(k in shell["tip"] for k in ("平涂", "取色", "部位", "扩 UV")),
-                      shell["tip"][:90])
+                # C 的关键词跟着 139 五轮的三问处置文案改：旧列表（平涂/取色/部位/扩 UV）
+                # 对应的是「拿 verdict 串正则猜」那版措辞，现在文案出自 UV_DISPOSE[code]，
+                # 判据不变——必须同时给出**部位**与**处置**。
+                DISPOSE_KW = ("平涂", "取色", "扩 UV", "留档", "known_limits", "单图集",
+                              "draw call", "不受限", "重跑", "回生成端")
+                BAND_KW = ("脚", "腿", "臀", "胸", "腰", "颈", "肩", "头", "顶")
+                check("C 指导文案含部位与处置", any(k in shell["tip"] for k in DISPOSE_KW)
+                      and any(k in shell["tip"] for k in BAND_KW), shell["tip"][:90])
 
                 # 点第二个投影点 → 详情切换
                 before = shell["detail"]

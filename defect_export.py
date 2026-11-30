@@ -35,14 +35,9 @@ from mathutils import Euler
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from probe_deform import clear_pose, edge_lengths, evaluate_positions, mesh_children  # noqa: E402
-from riglib import fetch_tris, neutralize_double_deform  # noqa: E402  （fetch_tris 曾与 anim_defect_export 逐字各一份）
-from rigcheck_util import components, gate_mm  # noqa: E402  （R9-F3/F6：连通块与闸门口径唯一实现）
+from riglib import clear_pose, edge_lengths, fetch_tris, mesh_children, neutralize_double_deform, sample_world  # noqa: E402  （fetch_tris 曾与 anim_defect_export 逐字各一份；sample_world 是顶点采样唯一实现）
+from rigcheck_util import argv_after_ddash, components, gate_mm, stitch, to_gltf, write_json  # noqa: E402  （R9-F3/F6：连通块与闸门口径唯一实现）
 import seam_slip as SS  # noqa: E402
-
-
-def argv_after_ddash():
-    return sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 
 
 def main():
@@ -99,39 +94,15 @@ def main():
         clear_pose(arm)
     bpy.context.view_layer.update()
     dg = bpy.context.evaluated_depsgraph_get()
-    rest = evaluate_positions(meshes, dg)
+    rest = sample_world(meshes, dg)
     rest_len = {k: edge_lengths(v[0], v[1]) for k, v in rest.items()}
-    lo = np.array([1e9] * 3)
-    hi = np.array([-1e9] * 3)
-    for w, _e, _m in rest.values():
-        lo = np.minimum(lo, w.min(axis=0))
-        hi = np.maximum(hi, w.max(axis=0))
-    height = float(hi[2] - lo[2])
+    # —— 全局顶点/边/三角索引空间（拼接与轴向转换在 rigcheck_util.stitch）——
+    g = stitch(rest, tris=fetch_tris(meshes, dg))
+    names, voff, eoff, owner = g["names"], g["voff"], g["eoff"], g["owner"]
+    nv, ne, pos, edges_g, tris_flat = g["nv"], g["ne"], g["pos"], g["edges"], g["tris"]
+    height = g["height"]
     gate = gate_mm(height)
     print(f"ASSET {arm.name if arm else '(structure)'} height={height:.3f}m gate={gate:.2f}mm meshes={len(meshes)}")
-
-    # —— 全局顶点/边索引空间（按网格顺序拼接，与 seam_slip 的全局序同构）——
-    names = list(rest.keys())
-    voff, eoff = {}, {}
-    nv = ne = 0
-    for n in names:
-        w, ev, _m = rest[n]
-        voff[n] = nv
-        nv += len(w)
-        eoff[n] = ne
-        ne += len(ev)
-    owner = np.empty(nv, dtype=np.int64)
-    pos = np.empty((nv, 3))
-    edges_g = np.empty((ne, 2), dtype=np.int64)
-    for k, n in enumerate(names):
-        w, ev, _m = rest[n]
-        owner[voff[n]:voff[n] + len(w)] = k
-        # blender Z-up world → glTF Y-up world：(x, y, z) → (x, z, -y)
-        pos[voff[n]:voff[n] + len(w)] = w[:, [0, 2, 1]] * [1.0, 1.0, -1.0]
-        edges_g[eoff[n]:eoff[n] + len(ev)] = ev + voff[n]
-    tris = fetch_tris(meshes, dg)
-    tris_g = [t + voff[n] for n, t in ((n, tris.get(n)) for n in names) if t is not None]
-    tris_flat = np.concatenate(tris_g) if tris_g else np.empty((0, 3), dtype=np.int64)
 
     dom = np.empty(nv, dtype=object)
     if mode == "deform":
@@ -144,7 +115,8 @@ def main():
     # —— 接缝对（形变模式才有：静息 KD 树配对，主导骨不同 + 距离≤tol，描边副本不配对）——
     if mode == "deform":
         parts = {n: (rest[n][0], voff[n], len(rest[n][0])) for n in names}
-        pi, pj, _dom2 = SS.build_pairs(meshes, parts, 0.006, lambda m: print(f"  {m}"))
+        pi, pj, _dom2 = SS.build_pairs(meshes, parts, 0.006,
+                                       lambda m: print(f"  {m}"), dominant=dom)
         print(f"SEAM_PAIRS {len(pi)}")
 
     # —— 姿态清单：优先抄 probe 报告的最坏条目（结构模式无姿态）——
@@ -209,11 +181,11 @@ def main():
             continue
         bpy.context.view_layer.update()
         dg = bpy.context.evaluated_depsgraph_get()
-        posed = evaluate_positions(meshes, dg)
+        posed = sample_world(meshes, dg)
 
         edge_recs, pose_max, over_total = [], 0.0, 0
         for n in names:
-            w, ev, _m = posed[n]
+            w, ev = posed[n]
             if ev.shape != rest[n][1].shape:
                 continue
             d = np.abs(edge_lengths(w, ev) - rest_len[n]) * 1000.0
@@ -253,7 +225,7 @@ def main():
             pp = np.empty((nv, 3))
             for n in names:
                 w = posed[n][0]
-                pp[voff[n]:voff[n] + len(w)] = w[:, [0, 2, 1]] * [1.0, 1.0, -1.0]
+                pp[voff[n]:voff[n] + len(w)] = to_gltf(w)
             rec["posed_positions"] = pp.round(4).tolist()
         poses_out.append(rec)
         tag = rec.get("bone") or rec.get("pose")
@@ -271,24 +243,27 @@ def main():
     print(f"COMPONENTS {n_comp}")
 
     # UV 收集 (每顶点取首个 loop 的 uv; GLB 角点已拆分故基本一一对应) + 贴图外置
-    uvs = [0.0] * (nv * 2)
-    seen_uv = [False] * nv
+    # R14：逐 poly/逐 loop 的 Python 扫描换 foreach_get + np.unique——polygons 按索引序、
+    # loop_indices 连续，所以「首个 loop」= loop 索引序的首次出现，np.unique 文档保证返回首现。
+    uvs_arr = np.zeros(nv * 2)
     n_uv = 0
     for m in meshes:
         me = m.data
         if not me.uv_layers or m.name not in voff:
             continue
         off = voff[m.name]
+        nloop = len(me.loops)
+        if not nloop:
+            continue
         uvl = me.uv_layers[0]
-        for poly in me.polygons:
-            for li in poly.loop_indices:
-                vi = off + me.loops[li].vertex_index
-                if not seen_uv[vi]:
-                    u = uvl.data[li].uv
-                    uvs[2 * vi] = round(float(u[0]), 4)
-                    uvs[2 * vi + 1] = round(float(u[1]), 4)
-                    seen_uv[vi] = True
-                    n_uv += 1
+        lvid = np.empty(nloop, dtype=np.intc)
+        me.loops.foreach_get("vertex_index", lvid)
+        luv = np.empty(nloop * 2, dtype=np.float64)
+        uvl.data.foreach_get("uv", luv)
+        uniq, first = np.unique(lvid, return_index=True)
+        uvs_arr.reshape(nv, 2)[off + uniq] = np.round(luv.reshape(-1, 2)[first], 4)
+        n_uv += len(uniq)
+    uvs = uvs_arr.tolist()
     print(f"UV {n_uv}/{nv}")
     textures = []
     out_dir = os.path.dirname(os.path.abspath(a.out))
@@ -340,9 +315,7 @@ def main():
         "textures": textures,
         "poses": poses_out,
     }
-    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
-    with open(a.out, "w", encoding="utf-8") as f:
-        json.dump(report, f, ensure_ascii=False, separators=(",", ":"))
+    write_json(a.out, report)
     kb = os.path.getsize(a.out) // 1024
     print(f"DEFECT_EXPORT poses={len(poses_out)}/{len(sel)} skips={n_skip} verts={nv} edges={ne} "
           f"sev_max={sev.max():.1f}mm → {a.out} ({kb} KB)")

@@ -67,12 +67,26 @@ def fit_obj(path: str, bones: int | None = None):
         row("OK", "焊接", f"连通块 {p['components']}（最大块 {p['largest_comp_pct']}%）、"
                           f"边界边 {p['boundary_edges']:,}、非流形边 {p['nonmanifold_edges']}")
 
-    # ④ UV（决定 S5 走哪条路；岛数闸门的判据在 602/106）
+    # ④ UV（决定 S5 走哪条路；岛数闸门 602/106）
     if p["uv"] == 0:
         row("WARN", "UV", "0 条 vt（零 UV 生成件）",
-            "S5 走底色烘焙（104）/分区纯色路线；反投受岛数闸门（>200 岛不做，602/106）")
+            "贴图优先由生成端解决（602/603）；本地只做 AO/修色，反投受岛数闸门（>200 岛不做）")
     else:
-        row("OK", "UV", f"{p['uv']:,} 条 vt" + ("；mtllib 引用了贴图" if p["mtllib"] else ""))
+        det = f"{p['uv']:,} 条 vt" + ("；mtllib 引用了贴图" if p["mtllib"] else "")
+        lvl = "OK"
+        try:
+            import uv_peek
+            from rigcheck_util import UV_ISLAND_GATE
+            fv, fvt, vt, n_v, _mtl, _tex = uv_peek.parse_uv(path)
+            isl = uv_peek.uv_island_count(fv, fvt, vt, n_v)
+            det += f"；UV 岛 {isl:,}"
+            if isl > UV_ISLAND_GATE:
+                lvl = "WARN"
+                det += f"（> {UV_ISLAND_GATE} 禁采样型取色/反投，AGENTS 岛数闸门）"
+        except Exception as e:
+            det += f"；岛数判据异常 {type(e).__name__}"
+        row(lvl, "UV", det,
+            "岛数超闸门：不做岛选拆件/反投烘贴图（602/106）；UV+贴图由生成端给" if lvl == "WARN" else "")
 
     # ⑤ 翻面 / 薄片（400/600 的体检项，绑骨摆动时会暴露）
     if p["flip_edges"] or p["sheet_comps"] or p["neg_vol_comps"]:
@@ -119,6 +133,26 @@ def fit_obj(path: str, bones: int | None = None):
                  if bad else "『≥3 圈循环边』的圈数需边环游走才能数，本行只判连通性与密度"))
     except Exception as e:
         row("WARN", "关节带", f"判据异常 {type(e).__name__}: {e}", "")
+
+    # ⑨ 逐件健康（part_peek 已判：薄壳/负体积/碎/开壳/非流形，按件汇总）
+    try:
+        import part_peek
+        pa = part_peek.analyze(path)
+        ps = pa.get("parts", [])
+        sus = [q for q in ps if q.get("suspect")]
+        if sus:
+            cats = {}
+            for q in sus:
+                for w in q["suspect"].split():
+                    k = "".join(ch for ch in w if not ch.isdigit() and ch not in "%")
+                    cats[k] = cats.get(k, 0) + 1
+            detail = f"可疑件 {len(sus)}/{len(ps)}（" + " ".join(f"{k}{v}" for k, v in cats.items()) + "）"
+            row("WARN", "逐件健康", detail,
+                "裙片/发片薄壳属正常（mesh_render/变体页确认）；结构性开壳/碎件回生成端局部重建")
+        else:
+            row("OK", "逐件健康", f"{len(ps)} 件全部健康（无可疑件）")
+    except Exception as e:
+        row("WARN", "逐件健康", f"判据异常 {type(e).__name__}: {e}", "")
 
     size = p["size_m"]
     return rows, worst, f"{os.path.basename(path)}（{p['mb']} MB）尺寸 span={size}m"

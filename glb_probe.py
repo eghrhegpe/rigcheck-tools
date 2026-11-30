@@ -29,9 +29,8 @@ HERE = __file__.rsplit("\\", 1)[0].rsplit("/", 1)[0]
 # --probe → 被包装的探针脚本（默认 deform，与历史行为一致）
 PROBES = {"deform": "probe_deform.py", "anim": "anim_probe.py"}
 
-
-def argv_after_ddash():
-    return sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+sys.path.insert(0, HERE)
+from rigcheck_util import argv_after_ddash  # noqa: E402
 
 
 def main():

@@ -24,7 +24,6 @@ schema 对齐（与 defect_export.py 一致，前端零改动即可渲）：
 坐标：按 OBJ 原样输出（与 part_peek 的 bbox/y_band 同系，显示自洽即可）。
 缓存：--out 已存在且比源 obj 新 → 跳过（同 viewer_serve._want 判据）。
 """
-import json
 import os
 import sys
 from collections import defaultdict
@@ -34,6 +33,10 @@ import rigcheck_util  # noqa: E402
 from part_peek import analyze  # noqa: E402  （焊 0.1mm 连通块口径唯一实现，别在这儿重写一套）
 
 rigcheck_util.ensure_utf8_stdio()
+
+# 白模 three 几何的顶点上限护栏（见 build() 说明）。400k 顶点 ≈ 30 万面级，已能看出件形态；
+# 再大前端 positions.flat() 会明显卡死，回生成端出低面数网格更合算。
+MAX_VERTS = 400000
 
 
 def load_raw_obj(path):
@@ -55,6 +58,12 @@ def build(path):
     """源 .obj → three 几何 dict（schema 见模块头）。part_peek 的 suspect/parts 作权威口径。"""
     (xs, ys, zs), polys = load_raw_obj(path)
     nv = len(xs)
+    # 性能护栏：白模页每次「现读现生成」几何，positions 是嵌套 list、前端还要 positions.flat()
+    # 全量拷贝（app.js）。存量有 143 万面级网格（AGENTS 死路表），无上限时 build 分钟级 +
+    # JSON 数百 MB + 主线程卡死。超上限直接拒（且避开后面 part_peek 的重活），给可执行出路。
+    if nv > MAX_VERTS:
+        return {"error": f"白模顶点 {nv:,} 超过上限 {MAX_VERTS:,}：直接生成 three 几何会卡死前端。"
+                         f"先回生成端出低面数网格（docs/119 §二：减面会丢 UV，别本地硬减）再进白模页。"}
     r = analyze(path, vertex_maps=True)
     if "error" in r:
         return r
@@ -94,6 +103,22 @@ def build(path):
     bands = [part_bands[ci] if 0 <= ci < len(part_bands) else 0 for ci in vertex_comp]
 
     positions = [[round(xs[i], 4), round(ys[i], 4), round(zs[i], 4)] for i in range(nv)]
+
+    # 朝向判据（obj_facing 几何判据）：前端白模页据此显示「面朝哪」并给正/背视按钮。
+    # 判不出/异常不拦渲染，只把结论/原因塞进 facing（纯展示，不改任何几何）。
+    facing = None
+    try:
+        import obj_facing
+        fr = obj_facing.analyze(path)
+        facing = ({"front": fr.get("front"), "up_axis": fr.get("up_axis"),
+                   "axis_confidence": fr.get("axis_confidence"),
+                   "sign_confidence": fr.get("sign_confidence"),
+                   "confidence": fr.get("confidence"), "verdict": fr.get("verdict"),
+                   "front_axis_dev_deg": fr.get("front_axis_dev_deg"),
+                   "reason": fr.get("reason", "")}
+                  if fr.get("ok") else {"error": fr.get("reason", "判不出")})
+    except Exception as e:
+        facing = {"error": f"{type(e).__name__}: {e}"}
     return {
         "generated_kind": "obj_three",   # 前端据此知道白模读数（无 poses/severity）
         "source": os.path.abspath(path),
@@ -115,6 +140,7 @@ def build(path):
         "seam_pairs_total": 0,          # renderStats 对 null 直接 .toLocaleString() 炸（实测）→ 补 0 兜底
         "poses": [], "uvs": [], "textures": [],
         "parts": r["parts"],
+        "facing": facing,                # obj_facing 结论（纯展示：前端显示面朝哪 + 正/背视按钮）
     }
 
 
@@ -126,7 +152,10 @@ def out_default(path):
     ap = os.path.abspath(path)
     rel = os.path.relpath(ap, root).replace("\\", "/")
     adir = rel.split("/")[0] if not rel.startswith("..") else ""
-    stem = os.path.splitext(os.path.basename(path))[0]
+    # 缓存键含子目录（与 viewer_serve._three.json 同口径）：只取 basename 会让不同子目录
+    # 同名 obj 共用一份缓存、串读数。
+    tail = "/".join(rel.split("/")[1:]) if adir else rel
+    stem = os.path.splitext(tail)[0].replace("/", "__")
     d = os.path.join(here, "reports", "part", adir) if adir else os.path.dirname(ap)
     return os.path.join(d, stem + "_three.json")
 
@@ -147,9 +176,7 @@ def main(argv=None):
     r = build(path)
     if "error" in r:
         print(f"{os.path.basename(path)}: {r['error']}"); return 1
-    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-    with open(out, "w", encoding="utf-8") as f:
-        json.dump(r, f, ensure_ascii=False, separators=(",", ":"))
+    rigcheck_util.write_json(out, r)
     cov = sum(1 for c in r["components"] if c >= 0)
     n_sus = sum(1 for p in r["parts"] if p.get("suspect"))
     print(f"obj_three verts={r['n_verts']:,} tris={r['n_tris']:,} edges={r['n_edges']:,} "

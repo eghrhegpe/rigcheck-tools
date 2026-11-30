@@ -105,3 +105,69 @@ def parse_strict(path):
     if js is None:
         raise ValueError("no JSON chunk")
     return js, binc, len(raw)
+
+
+_IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+
+
+def _node_local(node):
+    """node 的局部矩阵（列主序展开成 row-major 16 元组，与 glb_uv_peek 同口径）。"""
+    m = node.get("matrix")
+    if m:
+        return [m[0], m[4], m[8], m[12], m[1], m[5], m[9], m[13],
+                m[2], m[6], m[10], m[14], m[3], m[7], m[11], m[15]]
+    s = node.get("scale", [1, 1, 1])
+    q = node.get("rotation", [0, 0, 0, 1])       # [x,y,z,w]
+    t = node.get("translation", [0, 0, 0])
+    R = [
+        1 - 2 * (q[1] ** 2 + q[2] ** 2), 2 * (q[0] * q[1] - q[2] * q[3]), 2 * (q[0] * q[2] + q[1] * q[3]),
+        2 * (q[0] * q[1] + q[2] * q[3]), 1 - 2 * (q[0] ** 2 + q[2] ** 2), 2 * (q[1] * q[2] - q[0] * q[3]),
+        2 * (q[0] * q[2] - q[1] * q[3]), 2 * (q[1] * q[2] + q[0] * q[3]), 1 - 2 * (q[0] ** 2 + q[1] ** 2),
+    ]
+    return [R[0] * s[0], R[1] * s[1], R[2] * s[2], t[0],
+            R[3] * s[0], R[4] * s[1], R[5] * s[2], t[1],
+            R[6] * s[0], R[7] * s[1], R[8] * s[2], t[2],
+            0, 0, 0, 1]
+
+
+def _mat_mul(a, b):
+    return [sum(a[i * 4 + k] * b[k * 4 + j] for k in range(4)) for i in range(4) for j in range(4)]
+
+
+def node_world_matrices(js):
+    """各 node 的世界矩阵（跟 glTF 场景树累乘父变换）。返回 {node_index: 16 元组}。"""
+    mats = {}
+
+    def collect(ni, pm):
+        nd = js["nodes"][ni]
+        wm = _mat_mul(pm, _node_local(nd))
+        mats[ni] = wm
+        for c in nd.get("children", []):
+            collect(c, wm)
+
+    scenes = js.get("scenes", [{"nodes": [js.get("scene", 0)]}])
+    for sc in scenes:
+        for r in sc.get("nodes", []):
+            collect(r, _IDENTITY)
+    # 未被场景引用的 mesh 节点也补上（world = 局部）
+    for ni, nd in enumerate(js.get("nodes", [])):
+        if ni not in mats:
+            mats[ni] = _node_local(nd)
+    return mats
+
+
+def mesh_primitives_world(js):
+    """逐 mesh primitive 产出 (world_matrix, attributes, indices_accessor_idx|None)。
+
+    拆件 GLB 各 mesh 带不同 node 变换，取点云/拓扑时必须按世界矩阵对齐（glb_uv_peek
+    2026-11-28 实测：不乘世界矩阵会把不同件的重合点判成同一实体）。
+    """
+    mats = node_world_matrices(js)
+    mesh_node = {}
+    for ni, nd in enumerate(js.get("nodes", [])):
+        if "mesh" in nd:
+            mesh_node.setdefault(nd["mesh"], ni)
+    for mi, mesh in enumerate(js.get("meshes", [])):
+        wm = mats.get(mesh_node.get(mi), _IDENTITY)
+        for pr in mesh.get("primitives", []):
+            yield wm, pr.get("attributes", {}), pr.get("indices")

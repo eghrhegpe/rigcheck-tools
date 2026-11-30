@@ -25,29 +25,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from riglib import mesh_children, pick_armature, clear_pose, neutralize_double_deform  # noqa: E402
-
-
-def argv_after_ddash():
-    return sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-
-
-def components(n_verts, edges):
-    """union-find（路径减半）+ 统计。返回 labels 与各分量顶点数。"""
-    parent = np.arange(n_verts, dtype=np.int64)
-
-    def find(x):
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-
-    for a, b in edges.tolist():
-        ra, rb = find(a), find(b)
-        if ra != rb:
-            parent[rb] = ra
-    lab = np.array([find(i) for i in range(n_verts)], dtype=np.int64)
-    _, inv, cnt = np.unique(lab, return_inverse=True, return_counts=True)
-    return inv, cnt
+from rigcheck_util import argv_after_ddash, components  # noqa: E402  （并查集唯一实现，计数自己 bincount）
 
 
 def main():
@@ -77,7 +55,8 @@ def main():
     ed = ed.reshape(-1, 2)
 
     print(f"MESH {me.name} verts={N} edges={len(ed)}")
-    lab, cnt = components(N, ed)
+    lab, n_comp = components(N, ed)          # rigcheck_util：返回稠密标签 + 块数
+    cnt = np.bincount(lab, minlength=n_comp)
     order = np.argsort(-cnt)
     print("COMPONENTS", [(int(i), int(cnt[i])) for i in order[:8]])
 
@@ -203,7 +182,7 @@ def main():
                     vgs[j + 1].add([vi], ww, "REPLACE")
         print(f"  weights island {pl['label']}: {len(sel)} verts -> {len(vgs)} bones")
 
-    clear_pose(arm)
+    clear_pose(arm, keep_mode=True)   # 只清姿态，不改 rotation_mode（本脚本不写 euler，且结果会存盘）
     if args.report:
         with open(args.report, "w", encoding="utf-8") as f:
             json.dump(dict(generated=datetime.now().astimezone().isoformat(timespec="seconds"),

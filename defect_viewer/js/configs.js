@@ -75,6 +75,37 @@ export const REF_ORDER = ['art', 'front', 'left', 'right', 'back', 'sheet', 'fig
 /* ---------- UV 热区（165）：归一化身高五带标签，零新指标 ---------- */
 export const BAND5 = ['脚', '腿/臀', '胸/腰', '颈/肩', '头/顶'];
 
+/* ---------- UV 页三问（docs/139 五轮，REV 2026-12-01b 起的判词三轨）----------
+   纯数据：块标题、这一问到底在决定什么、各 code 的处置文案。app.js 只做编排与读数拼装。
+   旧页面把 9 个数排成一行 + 一句 16/16 全相同的判词，用户反馈「不知道验证什么」——
+   三问各自管一个决定，互不覆盖，所以拆成三块，每块一句结论 + 一句下一步。 */
+export const UV_Q = [
+  { key: 'method', code: 'check_method', testid: 'vw-uv-q-method',
+    title: '① 方法 · 这套 UV 允不允许本地取色',
+    ask: '看 vt（有没有 UV）与岛数。岛数只决定「用哪种取色法」，不是质量分。' },
+  { key: 'quality', code: 'check_quality', testid: 'vw-uv-q-quality',
+    title: '② 观感 · 贴到人身上哪里会糊',
+    ask: '看低密度岛合计占表面的面积与大岛最糊 px/m；岛数多少本身不算红线。' },
+  { key: 'cost', code: 'check_cost', testid: 'vw-uv-q-cost',
+    title: '③ 成本 · 引擎侧付的是 draw call 还是显存',
+    ask: '看材质数（≈draw call）、总 texel→显存(RGBA8)、贴图边长是否 2 的幂。' },
+];
+export const UV_DISPOSE = {
+  NO_UV: '零 UV → 本地补不回来（602 四条取色路线全灭）。回生成端重出带 UV+PBR 的网格，剥掉自带绑定再走自家链。',
+  SAMPLE_FORBIDDEN: '别在本地做采样型取色（立绘投影/岛均值/反投烘）。要花纹回 Tripo 重出；只做部件分色就走结构型逐岛平涂（106，不受岛数限制）。',
+  SAMPLE_OK: '岛数在闸门内：可岛选拆件、可反投烘。先跑 `uv_peek.py`（OBJ）或 `glb_uv_peek.py` 复核重叠面积比再动手。',
+  BLUR_MAJOR: '大面积会糊 → 给该部位扩 UV 占比或单独出局部贴图；修不了就写进 `asset.json` 的 known_limits（`manifest.py --note`）。',
+  BLUR_MINOR: '碎贴片低密度（占表面 <0.5%）→ 肉眼不可见，留档不修；别为它重展 UV。',
+  NO_TEX: '无贴图 → 密度不可算，属正常态（灰模交付/白模）。贴图等生成端（AGENTS 生成侧入口）。',
+  DRAWCALL_BAD: '材质严重碎片化 → 回生成端把贴图落到单图集（拆件可以，逐件小贴图 = 蜂窝 UV + N 个 draw call，119 §五）。',
+  DRAWCALL_WARN: '材质数偏高 → 考虑合图集；先确认不是被盖住的静物件。',
+  NON_POT: '贴图边长非 2 的幂 → mipmap 不生效（AGENTS 贴图硬规矩），回生成端重出 2 的幂尺寸。',
+  OK: '本轨无红线，不必动。',
+};
+export const UV_CODE_CLASS = { PASS: 'ok', BLUR_MINOR: 'warn', SPREAD: 'warn', NO_TEX: 'warn',
+  SAMPLE_FORBIDDEN: 'warn', SAMPLE_OK: 'ok', NO_UV: 'bad', BLUR_MAJOR: 'bad',
+  NON_POT: 'bad', DRAWCALL_WARN: 'warn', DRAWCALL_BAD: 'bad', OK: 'ok' };
+
 /* ---------- 资产 ↔ defect/animdefect 匹配的纯数据与纯函数（R13-F2/F3）。
    matchAssetDefect 读模块级 metas，留在 app.js；这里只放归属标签与取 stem 的纯函数。 ---------- */
 export const glbStemOf = a => (((a?.files || {}).glb || {}).raw || '')

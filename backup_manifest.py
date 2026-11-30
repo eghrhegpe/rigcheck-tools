@@ -19,7 +19,7 @@ from rigcheck_util import sha256_of, SNAPSHOT_BACKUP_DIR  # noqa: E402  （分�
 def main(argv=None) -> int:
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     exts = {".blend", ".glb", ".fbx", ".npz"}
-    rows = []
+    files = []
     for dp, dns, fns in os.walk(root):
         # 快照夹（docs/148，整夹已退出版本控制）不进清单：它不是交付件，
         # 全量哈希只是 doctor 白烧 ~9s（2026-11-30 实测 350/718 行都在里面）。
@@ -30,10 +30,16 @@ def main(argv=None) -> int:
             continue
         for fn in fns:
             if os.path.splitext(fn)[1].lower() in exts:
-                p = os.path.join(dp, fn)
-                h = sha256_of(p, full=True)
-                rel = os.path.relpath(p, root).replace("\\", "/")
-                rows.append((rel, h))
+                files.append(os.path.join(dp, fn))
+    # sha256_of 分块读盘 + hashlib（CPython 对 >2KB 的 update 释放 GIL），
+    # docs/188 预哈希同款并行口径：实测 489 文件/5.34GB 串行 15.6s → 4 线程 4.6s。
+    # 输出与串行逐字节一致：rows 写盘前 rows.sort()，收集顺序无所谓。
+    from concurrent.futures import ThreadPoolExecutor
+    def _hash(p):
+        rel = os.path.relpath(p, root).replace("\\", "/")
+        return (rel, sha256_of(p, full=True))
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        rows = list(ex.map(_hash, files))
     rows.sort()
     out = os.path.join(root, "_rigcheck/reports/backup_manifest.sha256")
     with open(out, "w", encoding="utf-8", newline="\n") as f:

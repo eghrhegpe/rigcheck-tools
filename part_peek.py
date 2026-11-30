@@ -175,19 +175,28 @@ def analyze(path, vertex_maps=False):
         p["nm_ratio"] = round(nm_ratio, 3)
         p["suspect"] = " ".join(flags) if flags else ""
 
-    # 高度带定位（Y-up）：按件重心 y 归一化到身高带，辅助认头/胸/腿
-    ys_all = [coords[v - 1][1] for v in range(1, nv + 1)]
-    ymin, ymax = min(ys_all), max(ys_all)
-    h = (ymax - ymin) or 1.0
+    # 高度带定位：up 轴按包围盒最长轴动态取（默认 Y；仅当其它轴显著更长 >1.15× 才改判，
+    # 避免 T-pose 臂展≈身高时把 X 误当身高轴）。与 obj_facing.up_frame 同思路，避免
+    # part_peek 写死 Y 而 obj_facing 动态判 up → Z-up 件高度带全错、两套判据打架。
+    axes_ext = []
+    for ax in range(3):
+        vals = [coords[v - 1][ax] for v in range(1, nv + 1)]
+        axes_ext.append((max(vals) - min(vals), min(vals)))
+    up = 1
+    cand = max(range(3), key=lambda a: axes_ext[a][0])
+    if cand != 1 and axes_ext[cand][0] > axes_ext[1][0] * 1.15:
+        up = cand
+    upmin, h = axes_ext[up][1], (axes_ext[up][0] or 1.0)
     for p in parts:
-        cy = (p["bbox"][2] + p["bbox"][3]) / 2
-        p["y_band"] = round((cy - ymin) / h, 2)
+        cy = (p["bbox"][2 * up] + p["bbox"][2 * up + 1]) / 2   # bbox = x0,x1,y0,y1,z0,z1
+        p["y_band"] = round((cy - upmin) / h, 2)
 
     out = {
         "file": os.path.abspath(path),
         "mb": round(os.path.getsize(path) / 1048576, 2),
         "verts": nv, "faces": len(faces),
         "raw_components": len(comp_verts),
+        "up_axis": "XYZ"[up],
         "parts": parts,
     }
     if vertex_maps:

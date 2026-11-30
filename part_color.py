@@ -18,6 +18,9 @@ import sys
 
 from mathutils import Vector
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import obj_facing  # noqa: E402  朝向判据（别再硬编码「正面朝 +X」，混元件朝 ±Z）
+
 
 def parse_args():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -157,12 +160,16 @@ def setup_and_render(a, objs):
     dist = tall * 4.0
     aspect = w / max(1, h)
 
-    views = {
+    # 正面轴按 obj_facing 几何判据自动定（Tripo +X / 混元 ±Z，docs/184）；判不出保留默认并 WARN
+    _info = obj_facing.facing_from_scene()
+    _views0 = {
         "front": (-1, 0, 0), "back": (1, 0, 0),
         "left": (0, 1, 0), "right": (0, -1, 0),
         "q34": (-0.75, -0.65, 0.10), "q34b": (0.75, -0.65, 0.10),
         "top": (0, 0.001, 1),
     }
+    views, note = obj_facing.view_rot_for_facing(_info, _views0)
+    print("FACING " + note)
     corners = [Vector((x, y, z)) for x in (lo.x, hi.x) for y in (lo.y, hi.y) for z in (lo.z, hi.z)]
     os.makedirs(os.path.abspath(a["outdir"]), exist_ok=True)
 

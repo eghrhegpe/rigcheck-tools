@@ -100,26 +100,34 @@ def _parse_pointer(text: str):
     return None, None
 
 
+_LISTING = {}   # {str(dir): (mtime_ns, [(name, is_dir)])}，_listing() 的进程内缓存，scan_tree 开头清一次
+
 _ASSET_MARKERS = ("asset.json", "说明.md", "绑定成品", "生成源",  # 生成源 = v3 命名（docs/148）
                   "obj原始模型", "glb原始模型", "模型输出", ".work")  # 后三个 = LEGACY 双轨兜底
 
 
-def _sub_dirs(d: Path, *names: str) -> list:
-    """找 `<name>` 与带来源后缀的 `<name>（...）`（docs/124 命名规范）。
+def _listing(d: Path) -> list:
+    """目录子项清单 `[(name, is_dir)]`，按目录 mtime_ns 缓存。
 
-    裸名（旧资产）与 `<name>（混元3d-3.0）` / `<name>（tripo3d-p2）`（新资产）同等看待，
-    同一资产允许多来源目录并存（小春 = 混元件 + tripo 件）。全角括号是定死的分隔符，
-    半角 `(` 不认——避免把 `obj原始模型(old)` 这类临时目录误认为规范目录。
+    scan_tree 的头号开销不是哈希也不是正则，而是 `Path.is_dir()`：实测 2,663 次 = 134ms，
+    大头是「问某个目录在不在」这类判断各自重新 iterdir 一遍（`_is_asset_dir` 一个资产要问 9 个标记名）。
+    缓存键带 mtime_ns → 增删改子项当场失效，不会拿着上一轮的旧清单
+    （AGENTS「旧读数冒充新读数」那条对内存缓存同样成立）。
     """
-    out = []
-    for p in d.iterdir():
-        if not p.is_dir():
-            continue
-        for n in names:
-            if p.name == n or p.name.startswith(n + "（"):
-                out.append(p)
-                break
-    return out
+    key = str(d)
+    try:
+        mt = d.stat().st_mtime_ns
+    except OSError:
+        return []
+    hit = _LISTING.get(key)
+    if hit is not None and hit[0] == mt:
+        return hit[1]
+    try:
+        entries = [(p.name, p.is_dir()) for p in d.iterdir()]
+    except OSError:
+        return []
+    _LISTING[key] = (mt, entries)
+    return entries
 
 
 def _mesh_files(d: Path, ext: str, seen: set | None = None) -> list:
@@ -136,13 +144,14 @@ def _mesh_files(d: Path, ext: str, seen: set | None = None) -> list:
     里面的 .obj 是分件素材不进 obj 输入侧——与旧口径行为一致，不误收。
     """
     out = []
-    for p in d.iterdir():
-        if not p.is_dir() or p.name.startswith((".", "_")) or p.name == "绑定成品":
+    for name, isd in _listing(d):
+        if not isd or name.startswith((".", "_")) or name == "绑定成品":
             continue
-        if p.name == "参考图" or _is_outfit_dir(p):
+        p = d / name
+        if name == "参考图" or _is_outfit_dir(p):
             continue            # 参考图槽位/服装层：非模型输入侧
         try:
-            if p.name == "生成源" or p.name.startswith("生成源"):
+            if name == "生成源" or name.startswith("生成源"):
                 # 生成源整棵都算输入侧（层二选项/层三变体都在里面）。
                 # R19：排除 _split/ 分件夹——莲实测 智能网格/3-拆件/_split/{arms,face…}.obj
                 # 被当变体数进 obj_count（7≠1）。分件按**夹子**排除而非文件名
@@ -154,9 +163,10 @@ def _mesh_files(d: Path, ext: str, seen: set | None = None) -> list:
             else:
                 # 其他目录（LEGACY 旧名 / 未识别）：旧口径只看一层，保持不加深挖
                 # ——LEGACY 件历史平铺，加深会连带 .work 外的杂项目录
-                if any(q.is_file() and q.suffix.lower() == ext for q in p.iterdir()):
-                    out += [q for q in p.iterdir()
-                            if q.is_file() and q.suffix.lower() == ext]
+                # 旧版这里 `p.iterdir()` 走两遍（先 any 再列表推导），改一次清单
+                hits = [p / n for n, i in _listing(p)
+                        if not i and Path(n).suffix.lower() == ext]
+                out += hits
         except PermissionError:
             continue
     return out
@@ -164,15 +174,11 @@ def _mesh_files(d: Path, ext: str, seen: set | None = None) -> list:
 
 def _is_outfit_dir(d: Path) -> bool:
     """服装层目录（docs/138）：一级子目录含 参考图/绑定成品/生成源 之一即服装。
-    status_scan 侧轻量复制（run.py 的 _is_outfit_dir 不在本模块）——只判名字，不递归。"""
-    try:
-        for c in d.iterdir():
-            if c.is_dir() and (c.name == "参考图" or c.name == "绑定成品"
-                               or c.name == "生成源" or c.name.startswith("生成源")):
-                return True
-    except PermissionError:
-        pass
-    return False
+    status_scan 侧轻量复制（run.py 的 _is_outfit_dir 不在本模块）——只判名字，不递归。
+    注意这里 `生成源` 用裸 startswith（比 `_sub_dirs` 的「全角括号才算后缀」更宽），别并掉。"""
+    return any(isd and (n == "参考图" or n == "绑定成品"
+                        or n == "生成源" or n.startswith("生成源"))
+               for n, isd in _listing(d))
 
 
 def _has_mesh_dirs(d: Path, ext: str, files: list | None = None) -> list:
@@ -201,18 +207,22 @@ def _has_mesh_dirs(d: Path, ext: str, files: list | None = None) -> list:
     return out
 
 
-def _has_sub_dir(d: Path, *names: str) -> bool:
-    return bool(_sub_dirs(d, *names))
-
-
 def _is_asset_dir(d: Path) -> bool:
+    """资产目录判据。旧版对 9 个标记名各问一遍 `(d/m).exists() or _has_sub_dir(d,m)`，
+    而 `_has_sub_dir` 每次重新 iterdir 整个目录 → 一个资产 18 次目录遍历（实测 2,663 次
+    `is_dir()` = 134ms 的主要来源）。改成一次 `_listing` 拿全子项，判据逐条等价：
+    标记名命中「任意子项同名」或「目录同名 / 带全角括号来源后缀」（docs/124 命名规范，
+    半角 `(` 不认——避免把 `obj原始模型(old)` 这类临时目录误认为规范目录）。"""
+    entries = _listing(d)
+    names = {n for n, _ in entries}
+    dirs = {n for n, i in entries if i}
     for m in _ASSET_MARKERS:
-        if (d / m).exists() or _has_sub_dir(d, m):
+        if m in names or any(n == m or n.startswith(m + "（") for n in dirs):
             return True
-    if any(x.is_dir() and x.name.endswith("三视图") for x in d.iterdir()):
+    if any(n.endswith("三视图") for n in dirs):
         return True
-    return any(x.is_file() and x.suffix.lower() in (".obj", ".blend", ".glb")
-               for x in d.iterdir())
+    return any(not i and Path(n).suffix.lower() in (".obj", ".blend", ".glb")
+               for n, i in entries)
 
 
 def _renders_for(root: Path, d: Path, data: dict | None) -> list:
@@ -356,8 +366,54 @@ def _dimensions_for(d: Path, data: dict | None, rec: dict) -> tuple:
     return outfits, generations
 
 
-def scan_asset(root: Path, d: Path) -> dict:
+def _resolve_ptr(root: Path, d: Path, raw: str):
+    """交付指针 → (path 字符串, 命中的 Path 或 None)。
+
+    绝对 / 树根相对 / 资产目录相对三种写法按同一顺序找第一个存在的（scan_asset 与
+    `_prehash_pointers` 共用，避免预哈希查表键和现场解析出两种字符串）。
+    """
+    pp = Path(raw)
+    cands = [pp] if pp.is_absolute() else [root / raw, d / raw]
+    hit = next((c for c in cands if c.exists()), None)
+    return str(hit or cands[0]), hit
+
+
+def _prehash_pointers(root: Path, dirs) -> dict:
+    """各资产 asset.json 指到的成品，先并发哈希一次 → {path 字符串: sha256}。
+
+    形变新鲜度的 sha 复核是 scan_tree 的最大单项开销（2026-12-01 实测 16 文件 / 174 MB：
+    串行 425ms → 4 线程 172ms，摘要逐位一致；哈希是 C 实现且读盘为主，GIL 在这一步不构成瓶颈）。
+    这里按**超集**哈希（凡指针存在就算，不管 mtime 是否 120s 内），scan_asset 里的新鲜度判据
+    一字不动、只是查表，故 status.json 的 flag 顺序与内容不变；表里没有仍回退现场哈希。
+    """
+    paths = set()
+    for d in dirs:
+        aj = d / "asset.json"
+        if not aj.exists():
+            continue
+        try:
+            files = (json.loads(aj.read_text(encoding="utf-8")).get("files") or {})
+        except Exception:
+            continue
+        for key in ("blend", "glb"):
+            raw = files.get(key)
+            if raw:
+                _, hit = _resolve_ptr(root, d, raw)
+                if hit:
+                    paths.add(str(hit))
+    if not paths:
+        return {}
+    from concurrent.futures import ThreadPoolExecutor
+    from rigcheck_util import sha256_of
+
+    ordered = sorted(paths)
+    with ThreadPoolExecutor(max_workers=min(4, len(ordered))) as ex:
+        return dict(zip(ordered, ex.map(sha256_of, ordered)))
+
+
+def scan_asset(root: Path, d: Path, pre_sha: dict | None = None) -> dict:
     rec = {"dir": d.name, "flags": [], "actions": []}
+    pre_sha = pre_sha or {}
 
     def flag(level, code, msg):
         rec["flags"].append({"level": level, "code": code, "msg": msg})
@@ -391,10 +447,7 @@ def scan_asset(root: Path, d: Path) -> dict:
         ent = {"raw": raw, "exists": None, "mb": None, "mtime": None, "path": None,
                "stale": None}
         if raw:
-            pp = Path(raw)
-            cands = [pp] if pp.is_absolute() else [root / raw, d / raw]
-            hit = next((c for c in cands if c.exists()), None)
-            ent["path"] = str(hit or cands[0])
+            ent["path"], hit = _resolve_ptr(root, d, raw)
             if hit:
                 ent["exists"] = True
                 ent["mb"] = round(hit.stat().st_size / 1048576, 1)
@@ -425,7 +478,11 @@ def scan_asset(root: Path, d: Path) -> dict:
             continue
         rel = str(ent["raw"]).replace("\\", "/")
         known = sha_man.get(rel)
-        actual = _sha256(Path(ent["path"])) if known else None
+        if not known:
+            actual = None
+        else:
+            p = ent["path"]
+            actual = pre_sha[p] if p in pre_sha else _sha256(Path(p))
         if known and actual == known:
             # 内容与备份清单一致 = 只是被拷贝过，固化证据仍成立
             ent["stale"] = "copy_only"
@@ -715,6 +772,28 @@ def scan_md_pointers(root: Path) -> list:
         mds += sorted((root / "docs").glob("*.md"))
     mds += sorted(root.glob("*/说明.md"))
     subdirs = [d for d in root.iterdir() if d.is_dir()]
+    # 同一条交付路径会在 142 份文档里被反复问到（实测 1,348 次 stat / 698 个唯一路径）。
+    # 记忆化只活在本函数这一趟里 → 不存在「上一轮清单冒充这一轮」的问题。
+    memo = {}
+
+    def _cached(kind, p):
+        key = (kind, str(p))
+        v = memo.get(key)
+        if v is None:
+            v = memo[key] = (p.is_dir() if kind == "d" else p.exists())
+        return v
+
+    def classify(dn, fn, bases):
+        """命中任一候选算存在；否则按「有没有任何资产目录含该交付目录」分两类。"""
+        if any(_cached("e", b / dn / fn) for b in bases):
+            return None
+        if any(_cached("e", sd / dn / fn) for sd in subdirs):
+            return None  # docs 里的裸引用历来是资产相对路径，任一资产目录命中即过
+        if any(_cached("d", b / dn) for b in bases) \
+                or any(_cached("d", sd / dn) for sd in subdirs):
+            return "file_missing"
+        return "dir_missing"
+
     out = []
     for md in mds:
         try:
@@ -723,22 +802,11 @@ def scan_md_pointers(root: Path) -> list:
             continue
         misses = []
 
-        def classify(dn, fn, bases):
-            """命中任一候选算存在；否则按「有没有任何资产目录含该交付目录」分两类。"""
-            if any((b / dn / fn).exists() for b in bases):
-                return None
-            if any((sd / dn / fn).exists() for sd in subdirs):
-                return None  # docs 里的裸引用历来是资产相对路径，任一资产目录命中即过
-            if any((b / dn).is_dir() for b in bases) \
-                    or any((sd / dn).is_dir() for sd in subdirs):
-                return "file_missing"
-            return "dir_missing"
-
         for m in _RE_REF_ABS.finditer(text):
             x, dn, sub, fn = m.group(1), m.group(2), m.group(3) or "", m.group(4)
             if ".." in fn or ".." in x.replace("../", "") or ".." in sub:
                 continue
-            if not (root / x).exists() and not (md.parent / x).exists():
+            if not _cached("e", root / x) and not _cached("e", md.parent / x):
                 kind = "dir_missing"  # 资产目录整个不在，比单文件缺失更该报
             else:
                 kind = classify(dn + "/" + sub, fn, [root / x, md.parent / x])
@@ -759,19 +827,24 @@ def scan_md_pointers(root: Path) -> list:
 
 def scan_tree(root: Path) -> dict:
     root = Path(root).resolve()
-    assets, others = [], []
+    _LISTING.clear()   # 一趟扫描一套目录清单缓存（键带 mtime 本会自失效，清空只为别让上轮的条目常驻）
+    asset_dirs, others = [], []
     for d in sorted(root.iterdir()):
         if not d.is_dir() or d.name.startswith(("_", ".")):
             continue
         if _is_asset_dir(d):
-            try:
-                assets.append(scan_asset(root, d))
-            except Exception as e:
-                assets.append({"dir": d.name, "flags": [{"level": "yellow",
-                              "code": "SCAN_ERROR", "msg": f"扫描失败: {e!r}"}],
-                              "actions": []})
+            asset_dirs.append(d)
         else:
             others.append(d.name)
+    pre_sha = _prehash_pointers(root, asset_dirs)
+    assets = []
+    for d in asset_dirs:
+        try:
+            assets.append(scan_asset(root, d, pre_sha))
+        except Exception as e:
+            assets.append({"dir": d.name, "flags": [{"level": "yellow",
+                          "code": "SCAN_ERROR", "msg": f"扫描失败: {e!r}"}],
+                          "actions": []})
     dangling = scan_md_pointers(root)
     red = sum(1 for a in assets for f in a["flags"] if f["level"] == "red")
     yellow = sum(1 for a in assets for f in a["flags"] if f["level"] == "yellow") \

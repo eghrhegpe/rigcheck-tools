@@ -160,6 +160,22 @@ def peek(path):
     }
 
 
+def tri_only(path):
+    """只要「三角面等效」计数时的快速路径（R15，docgen `_source_tri` 专用）。
+
+    tri_equiv 只依赖 face 行的顶点度分布：这里对 f 行做与 load_obj_faces **同一 tokenize**
+    （`line.split()[1:]` 的逐行长度 → arity），折算公式逐字照抄 peek 的那行。
+    跳过 v 坐标解析、焊接映射、连通块/UV/边界/焊接模拟——实测 4MB 件 peek 1.1s → 0.2s。
+    口径不变的前提是「不重算」而是「少算」：arity 与 face 行一一对应，与 peek 全量结果位级一致。
+    """
+    arity = defaultdict(int)
+    with open(path, "r", encoding="utf-8", errors="ignore") as fh:
+        for line in fh:
+            if line.startswith("f "):
+                arity[len(line.split()) - 1] += 1
+    return arity.get(3, 0) + 2 * arity.get(4, 0) + sum((k - 2) * n for k, n in arity.items() if k > 4)
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     out = None

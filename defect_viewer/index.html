@@ -93,6 +93,11 @@ window.addEventListener("error", function (ev) {
                 <div id="vtoggles" role="group" aria-label="白模显示开关" style="margin-top:7px">
                   <label><input type="checkbox" id="vMesh" data-testid="vw-vlayer-mesh" checked> 网格</label>
                   <label><input type="checkbox" id="vWire" data-testid="vw-vlayer-wire"> 线框</label>
+                </div>
+                <div id="vViews" class="seg-modes" role="group" aria-label="白模视角" style="margin-top:7px">
+                  <button class="vview" data-view="front">正视图</button>
+                  <button class="vview" data-view="side">侧视图</button>
+                  <button class="vview" data-view="back">背视图</button>
                 </div></details>
               <details class="layer-section" open><summary>颜色图例</summary>
                 <div id="vlegend" data-testid="vw-variant-legend"></div></details>

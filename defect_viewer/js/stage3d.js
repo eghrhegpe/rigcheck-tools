@@ -35,7 +35,11 @@ export function createStage(canvas) {
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
   }
-  addEventListener('resize', resize); resize();
+  // R14：拖拽窗口每个 resize 事件都做一次强制布局读取——rAF 去重，一帧最多量一次；
+  // 导出的 resize 本体保持同步（调用方 requestAnimationFrame(resize) 的语义不变）。
+  let _rp = 0;
+  addEventListener('resize', () => { cancelAnimationFrame(_rp); _rp = requestAnimationFrame(resize); });
+  resize();
 
   return { renderer, scene, camera, controls, resize };
 }

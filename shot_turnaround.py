@@ -19,10 +19,8 @@ from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import facing as facing_mod          # noqa: E402  本地模块：正面轴判据
-
-
-def argv_after_ddash():
-    return sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+import obj_facing                     # noqa: E402  无骨架白模的几何朝向判据
+from rigcheck_util import argv_after_ddash  # noqa: E402
 
 
 def main():
@@ -162,7 +160,22 @@ def main():
                 back_dir = (-front_dir[0], -front_dir[1], 0.0)
                 fsrc = f"rig({info['facing']} via {info['toe_bone']})"
         else:
-            print("FACING 无骨架，按 Blender 惯例 -Y")
+            # 无骨架白模：用几何判据定正面轴，别按「Blender 惯例 -Y」硬编码
+            # （AGENTS：别在任何渲染/比对脚本里硬编码朝向；Tripo +X / 混元 ±Z）。
+            try:
+                info = obj_facing.facing_from_scene()
+            except Exception as e:
+                info = {"ok": False, "reason": f"obj_facing 异常: {e}"}
+            print("FACING " + str(info if info.get("ok") else info.get("reason")))
+            vec = obj_facing._AXIS_VEC.get(info.get("front")) if info.get("ok") else None
+            if vec and info.get("confidence") != "LOW" and info.get("up_world_axis") == "Z":
+                front_dir = (float(vec[0]), float(vec[1]), 0.0)
+                side_dir = (-front_dir[1], front_dir[0], 0.0)
+                back_dir = (-front_dir[0], -front_dir[1], 0.0)
+                fsrc = f"obj_facing({info['front']} {info.get('confidence')})"
+            else:
+                print("FACING 无骨架且朝向判不出/低置信，沿用 -Y 惯例（可能背面）: "
+                      + str(info.get("reason", "")))
     print(f"FRONT_DIR {front_dir} side={side_dir} back={back_dir} source={fsrc}")
 
     tags = []

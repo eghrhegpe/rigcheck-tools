@@ -116,7 +116,9 @@ def _source_tri(asset_dir: Path) -> int | None:
     if objs:
         best = max(objs, key=lambda f: _ver_rank(f.stem))
         try:
-            return obj_peek.peek(str(best)).get("tri_equiv")
+            # R15：tri 真源只要 tri_equiv → obj_peek.tri_only 快路（同一 tokenize 与折算，
+            # 实测 4 件未出库资产 2.8s→~0.9s；全量 peek 的拓扑/焊接在这里用不上）
+            return obj_peek.tri_only(str(best))
         except Exception:
             pass
     glbs = sorted(status_scan._mesh_files(asset_dir, ".glb"))
@@ -340,6 +342,42 @@ def _render_critique_coverage(root: Path, truth: dict) -> str:
     return "\n".join(rows)
 
 
+def _render_uv_census(root: Path, truth: dict) -> str:
+    """docs/139 的全资产 UV 普查表：全部读 `reports/uv/<资产>/<件>_uv.json`，一个数都不手抄。
+
+    **为什么收进生成块**：139 的旧表是 2026-11-29 手抄的，而抄的正是 `glb_uv_peek` 解 JPEG
+    尺寸偏 2 字节（宽恒 769）那版读数——手抄让「尺子错了」这件事在文档里裸奔了两天。
+    rev 列就是防线：不等于当前 `glb_uv_peek.REV` 的行标 ⚠，说明该件读数出自旧解析，须重跑。
+    """
+    import json as _json
+    import glb_uv_peek
+    base = Path(root) / "_rigcheck" / "reports" / "uv"
+
+    rows = ["| 资产 | GLB | rev | UV 岛 | 岛级 median px/m | 会糊岛（占表面%） | 大岛最糊 px/m | 材质 | 贴图尺寸 | 显存 MB | 主判词 |",
+            "|---|---|---|---|---|---|---|---|---|---|---|"]
+    n = 0
+    for rp in sorted(base.glob("*/*.json")):
+        try:
+            d = _json.loads(rp.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(d, dict) or "uv_islands" not in d:
+            continue
+        isl = d.get("island_density") or {}
+        desc = d.get("tex_desc") or "无"
+        rev = d.get("rev")
+        rev_s = rev if rev == glb_uv_peek.REV else f"⚠ {rev or '无 rev'}"
+        blur = ("—" if isl.get("blurred_lt500") is None
+                else f"{isl.get('blurred_lt500')}（{isl.get('blur_area_pct', 0)}%）")
+        rows.append(f"| {rp.parent.name} | `{d.get('file', '—')}` | {rev_s} | {d.get('uv_islands')} "
+                    f"| {isl.get('median', '—')} | {blur} | {isl.get('worst_major', '—')} "
+                    f"| {d.get('materials')} | {desc} | {d.get('vram_mb', '—')} | {d.get('verdict_code', d.get('verdict', '—'))} |")
+        n += 1
+    if not n:
+        rows.append("| （无 UV 读数，跑 `variant_scan.py --asset <目录>` 或 `glb_uv_peek.py x.glb --json …`） | — | — | — | — | — | — | — | — | — | — |")
+    return "\n".join(rows)
+
+
 GENERATORS = {
     "assets-status": (_render_assets_status, ("README.md",)),
     "assets-overview": (_render_assets_overview, ("docs/900-*.md",)),
@@ -351,6 +389,7 @@ GENERATORS = {
     "anim-summary": (_render_anim_summary, ("docs/003-PIPELINE.md",)),
     "critique-coverage": (_render_critique_coverage,
                            ("docs/critiques/README.md",)),
+    "uv-census": (_render_uv_census, ("docs/139-*.md",)),
 }
 
 # fact 字段 → 取值函数

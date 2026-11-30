@@ -13,7 +13,7 @@
 快速层纯 Python(glb_gate/glb_uv_peek/obj_peek/uv_peek); FBX 纯 Python 读不了(114),
 只提示需 blender 深检; 深检层(shots/rigfit)不在此自动跑, 报告尾部给现成命令。
 """
-import argparse, json, os, subprocess, sys, tempfile, zipfile, time
+import argparse, json, os, re, subprocess, sys, tempfile, zipfile, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rigcheck_util  # noqa: E402  （岛数闸门阈值唯一来源）
@@ -62,6 +62,7 @@ def risk_lines(text):
     注意：uv_peek/glb_uv_peek 自身的「禁止进贴图阶段」措辞不改——那是 S5 闸门语义；
     本函数是 S0/S1 进门语义，消费方（viewer /api/intake）以本分类为准。"""
     flags, neutral = [], []
+    fail_count = 0
     for ln in text.splitlines():
         low = ln.lower()
         if "uv_islands=" in low:
@@ -70,8 +71,18 @@ def risk_lines(text):
             if n > rigcheck_util.UV_ISLAND_GATE: flags.append(f"⚠ 岛数 {n} > 200: 禁采样型取色/反投 (AGENTS 岛数闸门)")
         if "无 uv" in low or "vt=0" in low or "uv" in low and "零" in low:
             neutral.append("· 零 UV：白模形态正常（贴图等生成端 602/119）；进 S5 才要求 UV")
-        if "no-weights" in low or "no skin" in low: flags.append("⚠ 绑定异常")
-        if "fail" in low and "0" not in ln: flags.append("⚠ gate 有 FAIL 项")
+        # 绑定异常：glb_gate 的 code 是 RIG_NO_SKIN / RIG_NO_WEIGHTS（下划线）。
+        # 旧版匹配 "no-weights"/"no skin"（连字符/空格）永远命中不到 → 假绿灯（2026-12-01 复核）。
+        if "rig_no_skin" in low or "rig_no_weights" in low:
+            flags.append("⚠ 绑定异常（RIG_NO_SKIN 有权重无骨架 / RIG_NO_WEIGHTS 有 JOINTS 无 WEIGHTS）")
+        # 汇总行 `... FAIL {n}`：只有 n>0 才算 FAIL。旧版 `"0" not in ln` 会被同行的 PASS 0 / WARN 0 击穿。
+        m = re.search(r"fail\s+(\d+)", low)
+        if m:
+            fail_count = max(fail_count, int(m.group(1)))
+    if fail_count > 0:
+        flags.append(f"⚠ gate 有 {fail_count} 个 FAIL 项（详见报告 [FAIL] 段）")
+    # 去重：绑定异常可能在「逐件行」与「[FAIL] 明细」两处重复命中，只报一次
+    _seen = set(); flags = [x for x in flags if not (x in _seen or _seen.add(x))]
     return flags, neutral
 
 def process(path):

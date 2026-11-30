@@ -1,7 +1,7 @@
 # AI生成
 """toollint.py — 工具仓静态规则闸门（索引覆盖 / 单一来源旁路 / 薄壳副本 / 入口约定 / docs引用的.work）
 
-五条规则（2026-11-29 锐评 R9-F4/F7/F9 落地）：
+八条规则（1–5 源自 2026-11-29 锐评 R9-F4/F7/F9，6–8 见 `143`/`146`/R15/`147` §五）：
 
 1. **索引覆盖**（原 run.py cmd_toollint 迁入）：`_rigcheck/*.py` 是否都在 `docs/016-*.md` 挂过一行。
    人肉维护的索引一旦过期，新工具就等于不存在。
@@ -21,8 +21,11 @@
 6. **stdio 编码兜底**（`143`/`146`）：纯 Python 直跑件打印 `✓⚠→` 必须有 `ensure_utf8_stdio()`。
 7. **编排台账一致**（R15-F1/F4/F8）：`rigcheck_tools.TOOLS` 是 run.py 脚本名的唯一来源；
    台账文件必须在盘上、entry 必须是真实子命令（硬检），盘上既不在台账又无人引用的脚本列为孤儿候选（告警）。
+8. **存盘件的姿态清理模式**（`147` §五 B10）：同文件里既有 `save_as_mainfile`/`save_mainfile`
+   又调 `clear_pose` 而未显式 `keep_mode=True` → 硬失败。实测 8 件交付 .blend 有 7 件全骨架是
+   QUATERNION 骨（四元数通道 136~320 条、euler 通道 0 条），默认值改模式再存盘 = 把活键改成死的。
 
-退出码：索引缺失或 Blender 旁路或台账不一致 → 1；其余只告警。
+退出码：索引缺失或 Blender 旁路或台账不一致或存盘件踩默认 → 1；其余只告警。
 """
 from __future__ import annotations
 
@@ -225,6 +228,47 @@ def check_tools_registry(root: Path, here: Path):
     return res
 
 
+# ------------------------------------------------------------------ 规则 8
+SAVE_KEYS = ("save_as_mainfile", "save_mainfile")
+
+
+def check_pose_mode_on_save(here: Path):
+    """会把 .blend 存回去的脚本，调 `clear_pose` 必须显式 `keep_mode=True`（147 §五 B10）。
+
+    实测成因（2026-12-01，不是推演）：8 件交付 .blend 里 **7 件全骨架 pose 骨是 QUATERNION**
+    （501/501、410/410；丛雨 500 XYZ + 1 QUATERNION），四元数动画通道 136~320 条、
+    `rotation_euler` 通道 **0 条**。`riglib.clear_pose()` 默认强设 XYZ 是给「手写 euler
+    合成姿态」的探针用的——探针不存盘所以没错，但同一脚本一存盘，那些 quaternion 通道当场死，
+    正是 `fix_anim_modes.py` 记录的案发路径。
+    """
+    import ast
+
+    hits = []
+    for p in sorted(here.glob("*.py")):
+        if p.name in ("toollint.py", "riglib.py"):
+            continue
+        src = p.read_text(encoding="utf-8", errors="replace")
+        if not any(k in src for k in SAVE_KEYS):
+            continue
+        try:
+            tree = ast.parse(src)
+        except SyntaxError:
+            continue
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            fn = node.func
+            name = fn.id if isinstance(fn, ast.Name) else getattr(fn, "attr", None)
+            if name != "clear_pose":
+                continue
+            km = next((k for k in node.keywords if k.arg == "keep_mode"), None)
+            keeps = km is not None and isinstance(km.value, ast.Constant) and km.value.value is True
+            if not keeps:
+                hits.append((p.name, node.lineno,
+                             (ast.get_source_segment(src, node) or "clear_pose(...)")[:70]))
+    return hits
+
+
 def run(root: Path, here: Path) -> int:
     rc = 0
 
@@ -308,6 +352,15 @@ def run(root: Path, here: Path) -> int:
         print(f"toollint/tools-registry：台账 {tres['n_tools']} / 盘上 {tres['n_scripts']} / "
               f"缺文件 {len(tres['missing'])} / 坏entry {len(tres['bad_entry'])} / "
               f"未收编 {tres['unreferenced']}（疑似重复 {len(tres['dup_candidates'])}）")
+
+    pose_hits = check_pose_mode_on_save(here)
+    if pose_hits:
+        rc = 1
+        print(f"× 存盘脚本调 clear_pose 未显式 keep_mode=True {len(pose_hits)} 处"
+              "（默认把 QUATERNION 骨改成欧拉，四元数键当场死，见 147 §五 B10）：")
+        for f, no, code in pose_hits:
+            print(f"   - {f}:{no}  {code}")
+    print(f"toollint/pose-mode：存盘件踩默认 {len(pose_hits)}")
     return rc
 
 

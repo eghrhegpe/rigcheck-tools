@@ -23,7 +23,6 @@
   bones[] = 该帧超线边的**骨归因排行**（acc_mm / 边数 / bbox）——docs/505 的核心结论就靠这个
 """
 import argparse
-import json
 import os
 import sys
 from collections import defaultdict
@@ -34,14 +33,9 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from probe_deform import edge_lengths, evaluate_positions, mesh_children  # noqa: E402
-from riglib import bind_action, clear_pose, fetch_tris, neutralize_double_deform  # noqa: E402  （fetch_tris 曾与 defect_export 逐字各一份）
-from rigcheck_util import components, gate_mm  # noqa: E402  （R9-F3/F6：连通块与闸门口径唯一实现）
+from riglib import bind_action, clear_pose, edge_lengths, fetch_tris, mesh_children, neutralize_double_deform, sample_world  # noqa: E402  （edge_lengths/fetch_tris/sample_world：探针侧唯一实现）
+from rigcheck_util import argv_after_ddash, components, gate_mm, stitch, write_json  # noqa: E402  （R9-F3/F6：连通块与闸门口径唯一实现）
 import seam_slip as SS  # noqa: E402
-
-
-def argv_after_ddash():
-    return sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 
 
 def main():
@@ -71,7 +65,7 @@ def main():
 
     bpy.context.view_layer.update()
     # rest 必须是**真静息**：GLB 导入后动画在 frame 1 就可能驱动骨架，
-    # 直接 evaluate_positions 会把「已摆好的第一帧」当成静息基线 →
+    # 直接 sample_world 会把「已摆好的第一帧」当成静息基线 →
     # 读数变成「帧间差」而不是「相对静息的形变」（实测 idle 读成 16.6mm，
     # 官方 anim_probe 是 1.4mm）。所以先静音全部 NLA + 清 pose 再取基线。
     if arm.animation_data:
@@ -82,34 +76,15 @@ def main():
     bpy.context.scene.frame_set(1)
     bpy.context.view_layer.update()
     dg = bpy.context.evaluated_depsgraph_get()
-    rest = evaluate_positions(meshes, dg)
+    rest = sample_world(meshes, dg)
     rest_len = {k: edge_lengths(v[0], v[1]) for k, v in rest.items()}
-    names = list(rest.keys())
-    voff, eoff = {}, {}
-    nv = ne = 0
-    for n in names:
-        voff[n] = nv
-        nv += len(rest[n][0])
-        eoff[n] = ne
-        ne += len(rest[n][1])
-    pos = np.empty((nv, 3))
-    edges_g = np.empty((ne, 2), dtype=np.int64)
-    lo = np.array([1e9] * 3)
-    hi = np.array([-1e9] * 3)
-    for n in names:
-        w, ev, _m = rest[n]
-        # blender Z-up world → glTF Y-up world：(x, y, z) → (x, z, -y)（与 defect_export 同）
-        pos[voff[n]:voff[n] + len(w)] = w[:, [0, 2, 1]] * [1.0, 1.0, -1.0]
-        edges_g[eoff[n]:eoff[n] + len(ev)] = ev + voff[n]
-        lo = np.minimum(lo, w.min(axis=0))
-        hi = np.maximum(hi, w.max(axis=0))
-    height = float(hi[2] - lo[2])
+    # —— 全局顶点/边/三角索引空间（拼接与轴向转换 = rigcheck_util.stitch，与 defect_export 同一条实现）——
+    g = stitch(rest, tris=fetch_tris(meshes, dg))
+    names, voff, eoff = g["names"], g["voff"], g["eoff"]
+    nv, ne, pos, edges_g, tris_flat = g["nv"], g["ne"], g["pos"], g["edges"], g["tris"]
+    height = g["height"]
     gate = gate_mm(height)
     print(f"HEIGHT {height:.4f}m GATE {gate:.2f}mm verts={nv} edges={ne}")
-
-    tris = fetch_tris(meshes, dg)
-    tris_g = [t + voff[n] for n, t in ((n, tris.get(n)) for n in names) if t is not None]
-    tris_flat = np.concatenate(tris_g) if tris_g else np.empty((0, 3), dtype=np.int64)
 
     dom = np.empty(nv, dtype=object)
     for ob in meshes:
@@ -155,14 +130,14 @@ def main():
             bpy.context.scene.frame_set(f)
             bpy.context.view_layer.update()
             dg = bpy.context.evaluated_depsgraph_get()
-            posed = evaluate_positions(meshes, dg)
+            posed = sample_world(meshes, dg)
             frame_rec = {"pose": f"{act.name} f{f}", "label": f"{act.name} · 帧{f}",
                          "action": act.name, "frame": f,
                          "max_mm": 0.0, "over": 0, "edges": [], "seam": [], "bones": []}
             frame_acc = defaultdict(float)
             frame_cnt = defaultdict(int)
             for n in names:
-                w, ev, _m = posed[n]
+                w, ev = posed[n]
                 if ev.shape != rest[n][1].shape:
                     continue
                 # 拉伸为正，与 anim_probe / glb_probe 同口径（超线边 = 边被拉长）
@@ -181,16 +156,18 @@ def main():
                     frame_rec["edges"].append([ea, eb, round(float(d[oi]), 1),
                                                str(dom[ea]), str(dom[eb])])
                 for oi in over:
-                    ea, eb = int(ev[oi, 0]) + base, int(ev[oi, 1]) + base
-                    for bn in (dom[ea], dom[eb]):
-                        frame_acc[bn] += float(d[oi]) * 0.5
+                    # R14：每边算一次 half/mid（原先帧级与动作级、两条归因各重复一遍同值累加）
+                    e0, e1 = int(ev[oi, 0]), int(ev[oi, 1])
+                    half = float(d[oi]) * 0.5
+                    mid = (w[e0] + w[e1]) * 0.5
+                    for bn in (dom[e0 + base], dom[e1 + base]):
+                        frame_acc[bn] += half
                         frame_cnt[bn] += 1
+                        acc[bn] += half
+                        cnt[bn] += 1
                         st = bbox.setdefault(bn, [1e9, 1e9, 1e9, -1e9, -1e9, -1e9])
-                        mid = (w[int(ev[oi, 0])] + w[int(ev[oi, 1])]) * 0.5
                         st[0] = min(st[0], mid[0]); st[1] = min(st[1], mid[1]); st[2] = min(st[2], mid[2])
                         st[3] = max(st[3], mid[0]); st[4] = max(st[4], mid[1]); st[5] = max(st[5], mid[2])
-                        acc[bn] += float(d[oi]) * 0.5
-                        cnt[bn] += 1
             if frame_rec["max_mm"] > worst[0]:
                 worst = (frame_rec["max_mm"], f)
             for bn, v in frame_acc.items():
@@ -255,9 +232,7 @@ def main():
         "poses": poses_out,
         "action_summary": action_summary,
     }
-    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
-    with open(a.out, "w", encoding="utf-8") as f:
-        json.dump(report, f, ensure_ascii=False, separators=(",", ":"))
+    write_json(a.out, report)
     kb = os.path.getsize(a.out) // 1024
     print(f"ANIM_DEFECT_EXPORT poses={len(poses_out)} verts={nv} edges={ne} → {a.out} ({kb} KB)")
     return 0
