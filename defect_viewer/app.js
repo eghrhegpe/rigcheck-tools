@@ -2434,7 +2434,7 @@ function drawUV() {
     }
     uvReady = true;
   };
-  const tex = (D.textures || []).find(t => t.b64);
+  const tex = (D.textures || []).find(t => t.img);
   if (tex) {
     // 贴图边长 2 的幂检查（mipmap 口径，014 教程）
     fetch('/api/datasources').then(r => r.ok ? r.json() : null).then(ms => {
@@ -2445,8 +2445,8 @@ function drawUV() {
     const im = new Image();
     im.onload = () => draw(im);
     im.onerror = () => draw(null);
-    // JPEG b64 以 "/9" 开头——按头一次定 mime、单次赋 src（原二次赋值靠浏览器取消兜底，2026-11-29 修）
-    im.src = (tex.b64[0] === '/' && tex.b64[1] === '9' ? 'data:image/jpeg;base64,' : 'data:image/png;base64,') + tex.b64;
+    // 贴图外置为读数同目录边文件（2026-12-01）：按 JSON 自身 URL 解兄弟路径，不内联 base64
+    im.src = DATA.replace(/[^/]*$/, '') + encodeURIComponent(tex.img);
   } else draw(null);
 }
 

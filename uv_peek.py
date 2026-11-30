@@ -73,7 +73,11 @@ def uv_island_count(faces_v, faces_vt, vt, n_v):
     return len({find(i) for i in range(len(parent))}) if parent else 0
 
 
-def main(path, json_out=None):
+def parse_uv(path):
+    """OBJ 文本直读 UV 拓扑（147 B5：flowcheck 的 Blender 数岛包装改吃本实现）。
+
+    返回 (faces_v, faces_vt, vt, v_count, mtllib, used_tex)。
+    """
     mtl_files, used_tex = [], []
     vt = []
     v_count = 0
@@ -98,6 +102,11 @@ def main(path, json_out=None):
                 pass
             elif p[0] == "map_Kd" and len(p) > 1:
                 used_tex.append(" ".join(p[1:]))
+    return faces_v, faces_vt, vt, v_count, mtllib, used_tex
+
+
+def main(path, json_out=None):
+    faces_v, faces_vt, vt, v_count, mtllib, used_tex = parse_uv(path)
 
     n_vt = len(vt)
     if n_vt == 0:
@@ -167,7 +176,7 @@ def main(path, json_out=None):
 
     print("uv_peek:", os.path.basename(path))
     print(f"  vt={n_vt} (faces={len(faces_v)}, uv-tri={n_tri})")
-    print(f"  uv_coverage={coverage:.3f}   (<0.5 → 排布浪费)")
+    print(f"  uv_bbox_area={coverage:.3f}   (<0.5 → 排布浪费)")
     print(f"  uv_overlap={overlap_ratio:.3f}   (64x64 栅格; >0.05 → 重叠串色, 对称件除外)")
     print(f"  degenerate_vt={degenerate}   (>0 → 塌缩采样条纹)")
     print(f"  uv_islands={islands}   (>200 → 禁岛选拆件/采样型取色, AGENTS 岛数闸门)")
@@ -190,7 +199,9 @@ def main(path, json_out=None):
         _write_json(json_out, {
             "file": os.path.basename(path), "vt": n_vt,
             "faces": len(faces_v), "uv_tri": n_tri,
-            "uv_coverage": round(coverage, 4), "uv_overlap": round(overlap_ratio, 4),
+            # 147 B5: bbox 面积改名 uv_bbox_area；旧键 uv_coverage 留一版兼容（读侧过渡）
+            "uv_bbox_area": round(coverage, 4), "uv_coverage": round(coverage, 4),
+            "uv_overlap": round(overlap_ratio, 4),
             "degenerate_vt": degenerate, "uv_islands": islands,
             "mtllib": mtllib, "textures_found": tex_found, "tex_missing": tex_missing,
             "verdict": verdict,

@@ -326,11 +326,43 @@ def run(cmd: list[str], label: str, keep=None, verbose=False) -> subprocess.Comp
     return p
 
 
-def in_blender(blend: str, script: str, args: list[str] | None = None, verbose=False):
-    cmd = [find_blender(), "-b", str(blend), "--python", str(HERE / script)]
+def run_py(script: str, args=(), label=None, verbose=False):
+    """Python 脚本族公共执行器（147 B1：此前 [sys.executable, HERE/_script(x)] 样板 5 处散抄）。"""
+    cmd = [sys.executable, str(HERE / _script(script))] + [str(x) for x in args]
+    return run(cmd, label or script, verbose=verbose)
+
+
+def run_blender(script: str, args=(), blend=None, keep=_UNSET, label=None, verbose=False):
+    """Blender -b 脚本族公共执行器（147 B1：此前 [find_blender(), "-b", …] 样板 4 处散抄）。
+
+    blend=None = 无场景启动（脚本自己 open_mainfile）；keep 缺省取 DIGEST[script]，
+    显式传 None = 不按关键词摘要（全靠 run 的 rc/stderr 通道）。
+    """
+    cmd = [find_blender(), "-b"]
+    if blend:
+        cmd += [str(blend)]
+    cmd += ["--python", str(HERE / script)]
     if args:
-        cmd += ["--"] + [str(a) for a in args]
-    return run(cmd, script, keep=DIGEST.get(script), verbose=verbose)
+        cmd += ["--"] + [str(x) for x in args]
+    if keep is _UNSET:
+        keep = DIGEST.get(script)
+    return run(cmd, label or script, keep=keep, verbose=verbose)
+
+
+def in_blender(blend: str, script: str, args: list[str] | None = None, verbose=False):
+    """旧接口（147 B1 起委托 run_blender，签名不变）。"""
+    return run_blender(script, args=args or [], blend=blend, verbose=verbose)
+
+
+def _crash(step: str, p, rep=None) -> bool:
+    """R21-F4 崩溃护栏公共判据（147 B1：deliver 4 段逐字护栏收敛）。
+    rc≥2 或报告缺失 = 崩溃（脚本抛异常时子进程可能仍以 0/1 退出，
+    「文件没产出」才是崩溃的可靠判据）。返回 True = 本轮无读数。"""
+    if p.returncode < 2 and (rep is None or rep.exists()):
+        return False
+    extra = f"，报告{'在' if rep.exists() else '缺失'}" if rep is not None else ""
+    print(f"  注意： {step}崩溃（rc={p.returncode}{extra}）——本轮无读数，不固化，退出码 2")
+    return True
 
 
 def parse_bind(text: str) -> tuple[str, list[str]]:
@@ -404,11 +436,8 @@ def cmd_gate(a) -> int:
         out.unlink()
     except FileNotFoundError:
         pass
-    p = run([sys.executable, str(HERE / _script("glb_gate")), a.path, "--out", str(out), "--quiet"],
-            "glb_gate", verbose=a.verbose)
-    if p.returncode >= 2 or not out.exists():
-        print(f"  注意： 结构闸门崩溃（rc={p.returncode}，报告{'在' if out.exists() else '缺失'}）"
-              f"——本轮无读数，退出码 2")
+    p = run_py("glb_gate", [a.path, "--out", str(out), "--quiet"], verbose=a.verbose)
+    if _crash("结构闸门", p, out):
         return 2
     verdict, ok, bad = summarise_gate(out)
     print(f"  结构闸门 {verdict}：PASS {ok} / FAIL {bad}  → {out}")
@@ -441,11 +470,8 @@ def cmd_deliver(a) -> int:
 
     print("1/4 结构闸门")
     _fresh(gate_rep)
-    p = run([sys.executable, str(HERE / _script("glb_gate")), str(glb), "--out", str(gate_rep), "--quiet"],
-            "glb_gate", verbose=a.verbose)
-    if p.returncode >= 2 or not gate_rep.exists():
-        print(f"  注意： 结构闸门崩溃（rc={p.returncode}，报告{'在' if gate_rep.exists() else '缺失'}）"
-              f"——本轮无读数，不固化，退出码 2")
+    p = run_py("glb_gate", [str(glb), "--out", str(gate_rep), "--quiet"], verbose=a.verbose)
+    if _crash("结构闸门", p, gate_rep):
         return 2
     verdict, ok, bad = summarise_gate(gate_rep)
     print(f"  → {verdict} (PASS {ok} / FAIL {bad})")
@@ -482,9 +508,7 @@ def cmd_deliver(a) -> int:
         deform_args.append("--poses")
     _fresh(deform_rep)
     p = in_blender(blend, _script("probe_deform"), deform_args, verbose=a.verbose)
-    if p.returncode >= 2 or not deform_rep.exists():
-        print(f"  注意： 形变步崩溃（rc={p.returncode}，报告{'在' if deform_rep.exists() else '缺失'}）"
-              f"——本轮无读数，不固化，退出码 2")
+    if _crash("形变步", p, deform_rep):
         return 2
 
     # 带约束的骨架（Rigify DEF-*/ARP）在 .blend 里转会被约束当场覆盖，
@@ -503,12 +527,10 @@ def cmd_deliver(a) -> int:
                 glb_args = ["--glb", str(glb), "--out", str(deform_rep), "--deg", str(a.deg)]
                 if a.poses:
                     glb_args.append("--poses")
-                cmd = [find_blender(), "-b", "--python", str(HERE / _script("glb_probe")), "--"] + glb_args
                 _fresh(deform_rep)   # 补跑前删 blend 侧 blocked 读数：补跑崩溃时它不得冒充最终读数
-                p2 = run(cmd, "glb_probe", keep=DIGEST.get(_script("glb_probe"), DIGEST[_script("probe_deform")]), verbose=a.verbose)
-                if p2.returncode >= 2 or not deform_rep.exists():
-                    print(f"  注意： GLB 形变补跑崩溃（rc={p2.returncode}，报告{'在' if deform_rep.exists() else '缺失'}）"
-                          f"——本轮无读数，不固化，退出码 2")
+                p2 = run_blender(_script("glb_probe"), glb_args,
+                                 keep=DIGEST.get(_script("glb_probe"), DIGEST[_script("probe_deform")]))
+                if _crash("GLB 形变补跑", p2, deform_rep):
                     return 2
         except (OSError, ValueError) as e:
             print(f"  注意： 形变报告读取失败，跳过 GLB 补跑：{e}")
@@ -520,27 +542,24 @@ def cmd_deliver(a) -> int:
     # glb_probe 要求 --glb/--out，其余参数原样透传给 anim_probe（--step）。
     glb_anim_args = ["--glb", str(glb), "--out", str(anim_rep), "--probe", "anim", "--step", str(a.step)]
     _fresh(anim_rep)
-    p = run([find_blender(), "-b", "--python", str(HERE / _script("glb_probe")), "--"] + glb_anim_args,
-            "glb_probe", keep=DIGEST.get(_script("glb_probe"), DIGEST[_script("anim_probe")]), verbose=a.verbose)
-    if p.returncode >= 2 or not anim_rep.exists():
-        print(f"  注意： 动作步崩溃（rc={p.returncode}，报告{'在' if anim_rep.exists() else '缺失'}）"
-              f"——本轮无读数，不固化，退出码 2")
+    p = run_blender(_script("glb_probe"), glb_anim_args,
+                    keep=DIGEST.get(_script("glb_probe"), DIGEST[_script("anim_probe")]))
+    if _crash("动作步", p, anim_rep):
         return 2
 
     print("固化 asset.json")
     _flag = {c["role"]: c["manifest_flag"] for c in DELIVER_CHAIN}
-    cmd = [sys.executable, str(HERE / _script("manifest")),
-           "--asset", asset, "--kind", a.kind, "--source", a.source,
-           "--blend", str(blend), "--glb", str(glb),
-           _flag["gate"], str(gate_rep), _flag["deform"], str(deform_rep), _flag["anim"], str(anim_rep),
-           "--bind", bind, "--out", a.out]
+    margs = ["--asset", asset, "--kind", a.kind, "--source", a.source,
+             "--blend", str(blend), "--glb", str(glb),
+             _flag["gate"], str(gate_rep), _flag["deform"], str(deform_rep), _flag["anim"], str(anim_rep),
+             "--bind", bind, "--out", a.out]
     for n in a.note or []:
-        cmd += ["--note", n]
+        margs += ["--note", n]
     for g in getattr(a, "gen", None) or []:
-        cmd += ["--gen", g]
+        margs += ["--gen", g]
     for gv in getattr(a, "gen_variant", None) or []:
-        cmd += ["--gen-variant", gv]
-    p = run(cmd, "manifest", verbose=a.verbose)
+        margs += ["--gen-variant", gv]
+    p = run_py("manifest", margs, verbose=a.verbose)
     print("  " + (p.stdout.strip().splitlines()[-1] if p.stdout.strip() else p.stderr.strip()[-300:]))
     if p.returncode >= 2:
         print("  注意： manifest 崩溃——asset.json 未固化完整，退出码 2")
@@ -549,18 +568,22 @@ def cmd_deliver(a) -> int:
 
 
 def cmd_audit(a) -> int:
+    # 147 B1：子探针崩溃不再吞（旧版 rc≥2 只打「注意」仍 return 0——静默假成功）
+    rc = 0
     print("\n== 权重分布（硬分段还是平滑）==")
-    in_blender(a.blend, _script("weight_audit"), verbose=a.verbose)
+    p = in_blender(a.blend, _script("weight_audit"), verbose=a.verbose)
+    rc = max(rc, min(p.returncode, 1) if p.returncode < 2 else 2)
     print(f"\n== 错绑（顶点离主导骨 > {a.tol * 1000:.0f}mm）==")
-    in_blender(a.blend, _script("misbind_audit"), ["--tol", a.tol], verbose=a.verbose)
-    return 0
+    p = in_blender(a.blend, _script("misbind_audit"), ["--tol", a.tol], verbose=a.verbose)
+    rc = max(rc, min(p.returncode, 1) if p.returncode < 2 else 2)
+    return rc
 
 
 def cmd_where(a) -> int:
     print(f"\n== {a.bone} {a.axis}±{a.deg:g}° 最坏的边 ==")
-    in_blender(a.blend, _script("worst_edges"),
-               ["--bone", a.bone, "--axis", a.axis, "--deg", a.deg, "--top", a.top], verbose=a.verbose)
-    return 0
+    p = in_blender(a.blend, _script("worst_edges"),
+                   ["--bone", a.bone, "--axis", a.axis, "--deg", a.deg, "--top", a.top], verbose=a.verbose)
+    return min(p.returncode, 1) if p.returncode < 2 else p.returncode
 
 
 # brief：每个阶段该读哪些 docs（指针导航，不是结论复制——结论唯一来源仍是 003 分发表与各篇）
@@ -654,9 +677,8 @@ def cmd_shots(a) -> int:
     outdir = Path(a.outdir) if a.outdir else REPORTS / f"shots_{p.stem}"
     outdir.mkdir(parents=True, exist_ok=True)
     flag = "--glb" if a.glb else ("--obj" if a.obj else "--blend")
-    r = run([find_blender(), "-b", "--python", str(HERE / _script("shot_turnaround")), "--",
-             flag, str(p), "--outdir", str(outdir), "--size", str(a.size)],
-            "shot_turnaround", verbose=a.verbose)
+    r = run_blender(_script("shot_turnaround"),
+                    [flag, str(p), "--outdir", str(outdir), "--size", str(a.size)], keep=None)
     for f in sorted(outdir.glob("*.png")):
         print("  " + str(f))
     return r.returncode
@@ -696,11 +718,9 @@ def _overlay_run(glb: str, ref: str, outdir: Path) -> tuple:
     p = Path(glb)
     out_png = outdir / f"ref_overlay_{p.stem}.png"
     out_json = outdir / f"ref_overlay_{p.stem}.json"
-    res = subprocess.run(
-        [sys.executable, str(HERE / _script("ref_overlay")),
-         "--glb", str(p), "--ref", str(ref), "--out", str(out_png),
-         "--json", str(out_json)],
-        capture_output=True, text=True, encoding="utf-8", errors="replace")
+    res = run_py("ref_overlay",
+                 ["--glb", str(p), "--ref", str(ref), "--out", str(out_png),
+                  "--json", str(out_json)], label="ref_overlay")
     data = None
     if out_json.is_file():
         try:
@@ -841,6 +861,30 @@ def cmd_rigfit(a) -> int:
     rows, verdict, header = rigfit.fit(str(p), a.bones or None, a.tier)
     print(rigfit.render(rows, verdict, header))
     return 1 if verdict == "BLOCKED" else 0
+
+
+def cmd_objface(a) -> int:
+    """白模朝向判据（无骨架件进门侧，纯 Python；--render 拉 Blender 出两候选图）。"""
+    import obj_facing
+    p = Path(a.path)
+    if not p.exists():
+        raise SystemExit(f"找不到 {p}")
+    return obj_facing.main([str(p)] + (["--json"] if a.json_out else [])
+                           + (["--mode", a.mode]) + (["--render", str(Path(a.render).resolve())] if a.render else []))
+
+
+def cmd_loops(a) -> int:
+    """关节带布线体检（002 §三「≥3 圈循环边」的可测化，纯 Python）。"""
+    import joint_loops
+    p = Path(a.path)
+    if not p.exists():
+        raise SystemExit(f"找不到 {p}")
+    args = [str(p)]
+    if a.json:
+        args += ["--json", str(Path(a.json).resolve())]
+    if a.assume_apose:
+        args += ["--assume-apose"]
+    return joint_loops.main(args)
 
 
 def cmd_objdiff(a) -> int:
@@ -1260,6 +1304,9 @@ def cmd_doctor(a) -> int:
         except SystemExit as e:  # 子命令用 SystemExit 报错
             print(f"× {e}")
             failed.append(name)
+        except Exception as e:  # 147 B6：单体检崩不得让整条 doctor 断（汇总必须在）
+            print(f"× {name} 抛 {type(e).__name__}：{e}")
+            failed.append(name)
     print("\n" + "═" * 60)
     if failed:
         print(f"doctor ❌ 未通过：{', '.join(failed)}")
@@ -1403,6 +1450,25 @@ def main(argv=None) -> int:
     rf.add_argument("--bones", type=int, default=0, help="按指定骨数预测面骨比（默认报 @150 与 @60 两档）")
     rf.add_argument("--tier", default="pc", choices=sorted(BUDGET_TIERS), help="GLB 预算档位")
     rf.set_defaults(func=cmd_rigfit)
+
+    of = sub.add_parser("objface",
+                        help="白模朝向判据（无骨架 OBJ 进门侧：镜像拟合定左右轴 + 前后平侧投票定符号，纯 Python）",
+                        parents=[common])
+    of.add_argument("path", help="生成件 .obj（或 .glb）")
+    of.add_argument("--json", dest="json_out", action="store_true", help="一行 JSON 机读")
+    of.add_argument("--mode", default="strays", choices=("strays", "main_shell", "all"),
+                    help="取点口径：剔离群碎屑（默认）/ 只最大壳 / 整云")
+    of.add_argument("--render", default=None,
+                    help="拉 Blender 沿拟合轴渲两张候选正面到该目录（符号待定时的收口）")
+    of.set_defaults(func=cmd_objface)
+
+    lp = sub.add_parser("loops",
+                        help="关节带布线体检（002 §三「≥3 圈循环边」的可测化：quad 流/贯通率/密度，纯 Python）",
+                        parents=[common])
+    lp.add_argument("path", help="生成件 .obj")
+    lp.add_argument("--json", default=None, help="读数落盘（建议 reports/joint_loops/<资产>.json）")
+    lp.add_argument("--assume-apose", action="store_true", help="按标准比例取带，不搜截面极小值")
+    lp.set_defaults(func=cmd_loops)
 
     od = sub.add_parser("objdiff", help="两个 OBJ 版本的体检数对比（焊没焊/碎块/UV/轴向），纯 Python",
                         parents=[common])

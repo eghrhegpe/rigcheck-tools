@@ -20,7 +20,7 @@ import sys
 import bpy
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-from riglib import bind_action, clear_pose, pick_armature  # noqa: E402
+from riglib import clear_pose, nla_action_map, pick_armature, solo_action  # noqa: E402
 
 
 def main():
@@ -40,28 +40,16 @@ def main():
     acts = list(bpy.data.actions)
     print("ACTIONS:", [a.name for a in acts])
 
-    # NLA 静音编排（anim_probe 规范）：存 track 名字而不是对象（wrapper 身份比较恒 False）
-    nla_map = {}
-    for t in getattr(arm.animation_data, "nla_tracks", []) or []:
-        for st in t.strips:
-            if st.action is not None:
-                nla_map[st.action.name] = t.name
+    # NLA 静音编排收敛进 riglib（147 B2；「存 track 名不存对象」坑见 nla_action_map docstring）
+    nla_map = nla_action_map(arm)
 
     out_d = {}   # bone -> {action: peak_deg}
     for act in acts:
         clear_pose(arm, keep_mode=True)   # 四元数动画不能强设 XYZ，否则 rotation_quaternion 通道失效
-        in_nla = act.name in nla_map
-        if in_nla:
-            arm.animation_data.action = None
-            for t in arm.animation_data.nla_tracks:
-                t.mute = (t.name != nla_map[act.name])
-        else:
-            for t in arm.animation_data.nla_tracks:
-                t.mute = True
-            _, slot = bind_action(arm, act)
-            if act.slots and slot is None and len(act.slots) > 1:
-                print(f"  ROT {act.name:<18} 跳过：没有属于骨架 {arm.name} 的 slot")
-                continue
+        in_nla, slot = solo_action(arm, act, nla_map)
+        if not in_nla and act.slots and slot is None and len(act.slots) > 1:
+            print(f"  ROT {act.name:<18} 跳过：没有属于骨架 {arm.name} 的 slot")
+            continue
         f0, f1 = (int(round(x)) for x in act.frame_range)
         step = max(1, (f1 - f0) // 24)
         peak = {}

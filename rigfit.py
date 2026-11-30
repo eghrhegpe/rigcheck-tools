@@ -86,6 +86,40 @@ def fit_obj(path: str, bones: int | None = None):
         row("WARN", "材质", f"mtllib 引用的 {p['mtllib']} 不存在",
             "零材质件喂贴图工具没着落（芳乃 400 实测）；重导出时把 MTL+PNG 一起带")
 
+    # ⑦ 朝向（无骨架几何判据：镜像拟合轴 + 前后平侧投票，见 obj_facing.py / docs/183）
+    try:
+        import obj_facing
+        fr = obj_facing.analyze(path)
+        if not fr.get("ok"):
+            row("WARN", "朝向", f"判不出：{fr.get('reason')}", "跑 run.py objface --render 出两候选图目检")
+        else:
+            ok = fr["verdict"] == "OK"
+            row("OK" if fr["confidence"] == "HIGH" else "WARN", "朝向",
+                f"面朝 {fr['front']}（轴 {fr['axis_confidence']}·符号 {fr['sign_confidence']}，"
+                f"矢状面 θ={fr['lr_axis_theta_deg']}° IoU {fr['mirror_iou']} 对比度 {fr['mirror_iou_contrast']}，"
+                f"up={fr['up_axis']} 身高 {fr['height_m']}m）",
+                "" if fr["confidence"] == "HIGH" else
+                f"候选 {fr['candidates']} → run.py objface \"{path}\" --render 出两图，或绑骨后 facing.py 复核")
+    except Exception as e:  # 判据挂了不该拖垮整张预检表
+        row("WARN", "朝向", f"判据异常 {type(e).__name__}: {e}", "")
+
+    # ⑧ 关节带布线（002 §三 的可测化：quad 流连通/密度，见 joint_loops.py）
+    try:
+        import joint_loops
+        jr = joint_loops.analyze(path)
+        if not jr.get("ok"):
+            row("WARN", "关节带", f"判不出：{jr.get('reason')}", "")
+        else:
+            bad = [j for j in jr["joints"] if j["verdict"] == "WARN"]
+            det = "｜".join(f"{j['joint']} quad {j.get('quad_ratio', 0):.0%}/"
+                            f"密度 {j.get('density_pts_per_pctH', '—')}" for j in jr["joints"][:3])
+            row("OK" if not bad else "WARN", "关节带",
+                f"全局四边面 {jr['quad_global_pct']}%，最差档 {jr['worst']}｜{det}",
+                ("带内 quad 流断裂/过稀：绑骨前先 remesh 或给该关节补二级骨链（173/174）"
+                 if bad else "『≥3 圈循环边』的圈数需边环游走才能数，本行只判连通性与密度"))
+    except Exception as e:
+        row("WARN", "关节带", f"判据异常 {type(e).__name__}: {e}", "")
+
     size = p["size_m"]
     return rows, worst, f"{os.path.basename(path)}（{p['mb']} MB）尺寸 span={size}m"
 

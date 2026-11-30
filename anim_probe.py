@@ -17,7 +17,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from riglib import (bind_action, clear_pose, edge_lengths, mesh_children,  # noqa: E402  （edge_lengths：探针规范实现）
-                    neutralize_double_deform, pick_armature, rest_arrays, xform)
+                    nla_action_map, neutralize_double_deform, pick_armature, rest_arrays, solo_action, xform)
 
 
 import os as _rcu_os, sys as _rcu_sys
@@ -59,31 +59,15 @@ def main():
     edge_summary = []   # 每动作一条：逐边跨帧最坏增量的汇总（真值主判据，docs/123）
     # 动作可能挂在 NLA track（glTF 导出器要求，见芳乃 anim_roundtrip）而非 current action。
     # 分层动作下 ad.action 与 NLA strip 双引用同一 action 会互相不驱动，所以优先按 NLA 走。
-    # 存 track **名字**而不是对象：bpy 集合每次遍历都新建 wrapper，`t is ref` 恒 False，
-    # 按身份比较会把所有 track 都静音 → 动作全不驱动、整表读 0.00mm（2026-11-28 小春实测）。
-    nla_map = {}   # action name -> track name
-    for t in getattr(arm.animation_data, "nla_tracks", []) or []:
-        for st in t.strips:
-            if st.action is not None:
-                nla_map[st.action.name] = t.name
+    # 静音编排收敛进 riglib（147 B2；「存 track 名不存对象」坑见 nla_action_map docstring）。
+    nla_map = nla_action_map(arm)
 
     for act in acts:
         clear_pose(arm, keep_mode=True)   # 四元数动画不能强设 XYZ，否则 rotation_quaternion 通道失效
-        in_nla = act.name in nla_map
-        if in_nla:
-            # 只留这一条 track 有效，其余静音；清 current action 避免双绑定
-            arm.animation_data.action = None
-            for t in arm.animation_data.nla_tracks:
-                t.mute = (t.name != nla_map[act.name])
-        else:
-            # 非 NLA 动作也要静音全部 track，否则交付动作持续驱动污染读数
-            # （2026-11-29 芦花重定向试验实测：afraid_retarget 被 walk 顶成 337.70mm 假数，docs/115）
-            for t in arm.animation_data.nla_tracks:
-                t.mute = True
-            _, slot = bind_action(arm, act)
-            if act.slots and slot is None and len(act.slots) > 1:
-                print(f"  ACTION {act.name:<18} 跳过：没有属于骨架 {arm.name} 的 slot")
-                continue
+        in_nla, slot = solo_action(arm, act, nla_map)
+        if not in_nla and act.slots and slot is None and len(act.slots) > 1:
+            print(f"  ACTION {act.name:<18} 跳过：没有属于骨架 {arm.name} 的 slot")
+            continue
         f0, f1 = (int(round(x)) for x in act.frame_range)
         frames = list(range(f0, f1 + 1, step))
         worst = (0.0, None, 0)

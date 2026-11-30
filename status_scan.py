@@ -175,15 +175,17 @@ def _is_outfit_dir(d: Path) -> bool:
     return False
 
 
-def _has_mesh_dirs(d: Path, ext: str) -> list:
+def _has_mesh_dirs(d: Path, ext: str, files: list | None = None) -> list:
     """装了 `ext` 的目录（不管它叫什么名字）——旧接口保留，供只认「目录」的调用方。
 
     R18-F1：v3 多层结构下一个目录会同时装 v1..v4 变体（智能网格/），
     「目录清单」不再等于「件清单」；要件清单用 _mesh_files()。此处返回
     含 ext 的最外层目录（生成源按整棵命中算根），objs 字段保持兼容。
+    147 B4：调用方若已收集过件清单（_mesh_files 结果），传 files 复用——
+    免得同一资产树整树 walk 两遍（/api/status 每 60s 触发一次的 I/O 放大）。
     """
     out = []
-    files = _mesh_files(d, ext)
+    files = files if files is not None else _mesh_files(d, ext)
     if not files:
         return out
     # 按 ext 件所在的「资产根下一级」目录归组（生成源多层折回根）
@@ -490,8 +492,9 @@ def scan_asset(root: Path, d: Path) -> dict:
     # 142/E1b：白模目录**路径**也记进 rec["model_dirs"]（旧版只有 obj_count 数字，
     # 控制台 F2 变体页不知道该扫哪个目录；asset.json 侧 generation.variants 有 --gen-variant
     # 但从未用过）。路径=仓库根相对，正斜杠，与 files.*.raw 同口径。
-    _mdirs = _has_mesh_dirs(d, ".obj")
+    # 147 B4：先收件清单，目录归组复用之（旧版 _has_mesh_dirs 内部再扫一遍 = 每资产双 walk）
     objs = _mesh_files(d, ".obj")            # R18-F1：v3 多层件清单（目录≠件，丛雨智能网格/一目录四变体）
+    _mdirs = _has_mesh_dirs(d, ".obj", files=objs)
     rec["obj_count"] = len(objs)
     rec["model_dirs"] = sorted(
         [{"dir": str(md.relative_to(root)).replace("\\", "/"),

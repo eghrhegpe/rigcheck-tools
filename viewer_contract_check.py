@@ -199,7 +199,10 @@ def main():
 
                 # 读数表默认折叠（长表），先展开再读 innerText——折叠态 innerText 是空串，
                 # 但 DOM 里的 textContent 一直可读（脚本两条路都通）。
-                await ev("(function(){var p=document.getElementById('edgePanel');if(p)p.open=true;})()")
+                # 147 B3：id 从 contract.json dom_ids 段取（不再裸写）
+                _di = contract.get("dom_ids", {})
+                await ev("(function(){var p=document.getElementById('%s');if(p)p.open=true;})()"
+                         % _di.get("edgePanel", "edgePanel"))
                 await asyncio.sleep(0.4)
                 edge_txt = await ev("(document.querySelector('[data-testid=\"vw-edge-table\"]')||{}).innerText || ''")
                 edge_txt = edge_txt if isinstance(edge_txt, str) else ""

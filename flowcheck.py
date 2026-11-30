@@ -21,6 +21,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 from blender_path import try_find  # noqa: E402  Blender 发现的唯一实现
 import obj_peek  # noqa: E402  （R10-F9：OBJ 解析唯一实现，obj_stats 复用）
+import uv_peek  # noqa: E402  （147 B5：UV 岛数唯一实现）
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402  （GBK 管道下 ↳/⬜ 会崩，2026-11-30 实测）
 ensure_utf8_stdio()
 
@@ -55,51 +56,18 @@ def obj_stats(obj_path):
 # 不再在这里硬编码版本——硬编码 5.2 在换版本时会让 uv_island_count 静默失败。
 
 def uv_island_count(obj_path):
-    """blender -b 数 UV 岛：loop 邻接合并——同面相邻 loop + 跨面共享（同顶点+同UV）的 loop。
-    返回 (岛数, 错误)。"""
-    script = (
-        "import bpy\n"
-        "bpy.ops.wm.read_homefile(use_factory_startup=True)\n"
-        "bpy.ops.wm.obj_import(filepath=r'%s')\n"
-        "me=bpy.context.selected_objects[0].data\n"
-        "uvl=me.uv_layers[0].data\n"
-        "parent=list(range(len(me.loops)))\n"
-        "def find(a):\n"
-        "    while parent[a]!=a: parent[a]=parent[parent[a]]; a=parent[a]\n"
-        "    return a\n"
-        "def union(a,b):\n"
-        "    ra,rb=find(a),find(b)\n"
-        "    if ra!=rb: parent[ra]=rb\n"
-        "# 1) 同面内相邻 loop 合并\n"
-        "for p in me.polygons:\n"
-        "    ls=list(p.loop_indices)\n"
-        "    for i in range(len(ls)):\n"
-        "        union(ls[i], ls[(i+1)%%len(ls)])\n"
-        "# 2) 跨面：同顶点+同UV坐标的 loop 合并\n"
-        "corner={}\n"
-        "for p in me.polygons:\n"
-        "    for k,li in enumerate(p.loop_indices):\n"
-        "        vi=p.vertices[k]\n"
-        "        u=uvl[li].uv\n"
-        "        key=(vi, round(u.x,4), round(u.y,4))\n"
-        "        if key in corner: union(corner[key], li)\n"
-        "        else: corner[key]=li\n"
-        "islands=len({find(li) for li in range(len(me.loops))})\n"
-        "print('UV_ISLANDS='+str(islands))\n"
-    ) % obj_path
-    bl = try_find()
-    if not bl:
-        return None, 'blender not found (set RIGCHECK_BLENDER or BLENDER_EXE)'
+    """数 UV 岛（147 B5：改吃 uv_peek 纯 Python 同口径实现，免开 Blender）。
+
+    旧版内联 30 行 bpy 脚本跑 blender -b 数岛——启动 1~2s/资产且与 uv_peek 双实现并存。
+    口径（loop 邻接 + 同顶点同 UV 合并，round 4）在 uv_peek.uv_island_count 唯一定义。
+    返回 (岛数, 错误)——签名兼容旧调用方。
+    """
     try:
-        r = subprocess.run([bl, '-b', '--python-expr', script],
-                           capture_output=True, text=True, timeout=300,
-                           encoding='utf-8', errors='replace')
+        faces_v, faces_vt, vt, v_count, _mtl, _tex = uv_peek.parse_uv(obj_path)
+        n = uv_peek.uv_island_count(faces_v, faces_vt, vt, v_count)
+        return (n, None)
     except Exception as e:
-        return None, str(e)[:60]
-    if r.returncode != 0:
-        return None, (r.stderr or '')[-60:]
-    m = re.search(r'UV_ISLANDS=(\d+)', r.stdout or '')
-    return (int(m.group(1)), None) if m else (None, 'no marker')
+        return (None, str(e)[:60])
 
 
 def check_stage(obj_st, glb_path, obj_path=None):

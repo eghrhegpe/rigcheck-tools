@@ -92,11 +92,13 @@ def main():
                 await cmd("Page.navigate",
                           url=f"http://127.0.0.1:{a.serve_port}/?asset={quote(a.asset)}&tab={a.tab}")
                 ok = False; t0 = time.time()
+                # 147 B3：id 从 contract.json dom_ids 段取（不再裸写）
+                _gid = json.load(open(os.path.join(HERE, "defect_viewer", "contract.json"),
+                                      encoding="utf-8")).get("dom_ids", {}).get("gasset", "gasset")
                 while time.time() - t0 < 25:
                     try:
                         r = await cmd("Runtime.evaluate", expression=(
-                            "document.getElementById('gasset')?"
-                            "document.getElementById('gasset').value:''"), returnByValue=True)
+                            "var e=document.getElementById('%s');e?e.value:''" % _gid), returnByValue=True)
                         if r.get("result", {}).get("value") == a.asset:
                             ok = True; break
                     except Exception:

@@ -201,6 +201,17 @@
       "vlog_tail": "最近 5 条前端日志"
     }
   },
+  "dom_ids": {
+    "_doc": "147 B3：运行时校验脚本允许引用的 DOM id 唯一清单（a11y_check/contract_check/home_shot 的裸 getElementById 收敛到这）。id → testid 对应；改 index.html 的 id 或 testid 时同步此段，静态闸门双向校验。",
+    "btnDrawer": "vw-drawer-toggle",
+    "drawer": "vw-drawer",
+    "rail": "vw-rail",
+    "c": "vw-canvas",
+    "toast": "vw-toast",
+    "list": "vw-pose-list",
+    "edgePanel": "vw-edge-panel",
+    "gasset": "vw-asset-select"
+  },
   "a11y": {
     "_doc": "无障碍契约（154）。required_attrs 静态可查（index.html 里必须有）；js_attrs 由运行期设（app.js 里必须有写入点）；css_features 必须在 index.html 的样式里；keyboard 键名必须在 app.js 里出现。",
     "required_attrs": {

@@ -24,8 +24,8 @@ severity = 该顶点在本次导出的最坏姿态里最大的边长增量(mm)�
 """
 import argparse
 import json
-import base64
 import os
+import re
 import sys
 from datetime import datetime
 
@@ -270,7 +270,7 @@ def main():
     comp_id, n_comp = components(nv, edges_g)
     print(f"COMPONENTS {n_comp}")
 
-    # UV 收集 (每顶点取首个 loop 的 uv; GLB 角点已拆分故基本一一对应) + 贴图 base64
+    # UV 收集 (每顶点取首个 loop 的 uv; GLB 角点已拆分故基本一一对应) + 贴图外置
     uvs = [0.0] * (nv * 2)
     seen_uv = [False] * nv
     n_uv = 0
@@ -291,22 +291,28 @@ def main():
                     n_uv += 1
     print(f"UV {n_uv}/{nv}")
     textures = []
+    out_dir = os.path.dirname(os.path.abspath(a.out))
     for im in bpy.data.images:
         if im.size[0] == 0 or im.users == 0:
             continue
+        tex = {"name": im.name, "w": im.size[0], "h": im.size[1], "img": ""}
         try:
             fp = bpy.path.abspath(im.filepath_raw) if im.filepath_raw else None
-            if fp and os.path.exists(fp) and os.path.getsize(fp) < 8 * 2**20:
-                b64 = base64.b64encode(open(fp, "rb").read()).decode()
-                textures.append({"name": im.name, "w": im.size[0], "h": im.size[1], "b64": b64})
-            elif im.packed_file and len(im.packed_file.data) < 8 * 2**20:
-                b64 = base64.b64encode(im.packed_file.data).decode()
-                textures.append({"name": im.name, "w": im.size[0], "h": im.size[1], "b64": b64})
+            if fp and os.path.exists(fp):
+                data, ext = open(fp, "rb").read(), os.path.splitext(fp)[1]
+            elif im.packed_file:
+                data, ext = im.packed_file.data, "." + (im.file_format or "PNG").lower()
             else:
-                textures.append({"name": im.name, "w": im.size[0], "h": im.size[1], "b64": ""})
+                data = None
+            if data:
+                fn = re.sub(r"[^\w.\-]", "_", im.name) + (ext or ".png")
+                with open(os.path.join(out_dir, fn), "wb") as fh:
+                    fh.write(data)
+                tex["img"] = fn
         except Exception as e:
             print(f"  tex skip {im.name}: {e}")
-    print(f"TEXTURES {len(textures)}")
+        textures.append(tex)
+    print(f"TEXTURES {len(textures)} 外置 {sum(1 for t in textures if t['img'])}")
 
     report = {
         "generated": datetime.now().astimezone().isoformat(timespec="seconds"),

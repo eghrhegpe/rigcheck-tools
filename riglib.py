@@ -144,6 +144,40 @@ def bind_action(arm, act):
     return ad, target
 
 
+def nla_action_map(arm):
+    """action 名 → NLA track 名映射（147 B2：三探针逐字复写收敛）。
+
+    存 track **名字**而不是对象：bpy 集合每次遍历都新建 wrapper，`t is ref` 恒 False，
+    按身份比较会把所有 track 都静音 → 动作全不驱动、整表读 0.00mm（2026-11-28 小春实测）。
+    """
+    nla_map = {}
+    for t in getattr(arm.animation_data, "nla_tracks", []) or []:
+        for st in t.strips:
+            if st.action is not None:
+                nla_map[st.action.name] = t.name
+    return nla_map
+
+
+def solo_action(arm, act, nla_map):
+    """挂单动作 + NLA 静音编排（anim_probe 规范的公共实现）。
+
+    NLA 动作：清 current action（避免双绑定互相不驱动）、只留所在 track 有效。
+    非 NLA 动作：静音全部 track（否则交付动作持续驱动污染读数——2026-11-29 芦花
+    afraid_retarget 被 walk 顶成 337.70mm 假数，docs/115），再 bind_action 挂架。
+    返回 (in_nla, slot)；slot 为 None 且 act.slots 多于一个 = 没有属于该骨架的 slot，
+    调用方应如实记「跳过」。
+    """
+    if act.name in nla_map:
+        arm.animation_data.action = None
+        for t in arm.animation_data.nla_tracks:
+            t.mute = (t.name != nla_map[act.name])
+        return True, None
+    for t in arm.animation_data.nla_tracks:
+        t.mute = True
+    _, slot = bind_action(arm, act)
+    return False, slot
+
+
 def export_glb(out_path, *, animation_mode=None):
     """交付 GLB 导出（deform-only 骨、≤4 影响、Y-up、不应用修改器）。
 

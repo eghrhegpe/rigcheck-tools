@@ -84,6 +84,11 @@ def wait_http(url, pred, limit):
 
 
 def main():
+    # 147 B3：DOM id 从 contract.json 的 dom_ids 段取（第二真源根治）——页面 JS 模板里的
+    # getElementById 在加载时用此映射替换占位符。id 改名只改 contract.json，脚本不动。
+    dom_ids = json.load(open(os.path.join(HERE, "defect_viewer", "contract.json"),
+                             encoding="utf-8"))["dom_ids"]
+    dom_ids.pop("_doc", None)
     ap = argparse.ArgumentParser()
     ap.add_argument("--asset", default="千恋万花-丛雨", help="资产目录名")
     ap.add_argument("--data", default="", help="读数 json 的仓库相对路径；缺省自动挑 poses>0 的第一项")
@@ -176,6 +181,8 @@ def main():
                     return
                 await asyncio.sleep(1.5)
                 await ev(ACC_NAME_JS)
+                # 147 B3：把 contract.json dom_ids 注入页面，后续片段用 __ID.key 取
+                await ev("window.__ID=" + json.dumps({k: k for k in dom_ids}))
 
                 # 1. 可访问名
                 unnamed = await ev("""(function(){
@@ -197,7 +204,7 @@ def main():
 
                 # 2. 收起时抽屉不可聚焦
                 inert_ok = await ev("""(function(){
-                  const d=document.getElementById('drawer');
+                  const d=document.getElementById(__ID.drawer);
                   if (!d.hasAttribute('inert')) return 'no-inert';
                   const b=d.querySelector('button,input,select'); if(!b) return 'no-control';
                   b.focus();
@@ -207,12 +214,12 @@ def main():
 
                 # 3. Escape 关抽屉 + 焦点交还
                 esc = await ev("""(function(){
-                  document.getElementById('btnDrawer').click();
-                  const opened = !document.getElementById('drawer').classList.contains('closed');
+                  document.getElementById(__ID.btnDrawer).click();
+                  const opened = !document.getElementById(__ID.drawer).classList.contains('closed');
                   document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
-                  const closed = document.getElementById('drawer').classList.contains('closed');
+                  const closed = document.getElementById(__ID.drawer).classList.contains('closed');
                   return JSON.stringify({opened, closed, focus: document.activeElement && document.activeElement.id,
-                                         exp: document.getElementById('btnDrawer').getAttribute('aria-expanded')});
+                                         exp: document.getElementById(__ID.btnDrawer).getAttribute('aria-expanded')});
                 })()""")
                 esc = json.loads(esc) if isinstance(esc, str) else (esc or {})
                 check("Escape 关闭抽屉且焦点交还触发按钮",
@@ -222,8 +229,8 @@ def main():
 
                 # 4. Tab 被圈在抽屉内
                 trap = await ev("""(function(){
-                  document.getElementById('btnDrawer').click();
-                  const d=document.getElementById('drawer');
+                  document.getElementById(__ID.btnDrawer).click();
+                  const d=document.getElementById(__ID.drawer);
                   const sel='a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])';
                   const f=[...d.querySelectorAll(sel)].filter(el=>el.getClientRects().length);
                   if(!f.length) return JSON.stringify({err:'no-focusables'});
@@ -238,10 +245,10 @@ def main():
 
                 # 5. 阶段轴方向键
                 arrow = await ev("""(function(){
-                  const btns=[...document.querySelectorAll('#rail button[data-tab]')];
+                  const btns=[...document.querySelectorAll('#'+__ID.rail+' button[data-tab]')];
                   btns[0].focus();
                   const before=document.activeElement.dataset.tab;
-                  document.getElementById('rail').dispatchEvent(
+                  document.getElementById(__ID.rail).dispatchEvent(
                     new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));
                   const after=document.activeElement.dataset.tab;
                   return JSON.stringify({before,after});
@@ -251,13 +258,13 @@ def main():
                       f"{arrow.get('before')} → {arrow.get('after')}")
 
                 # 6. 画布描述
-                lbl = await ev("(document.getElementById('c')||{}).getAttribute('aria-label')||''")
+                lbl = await ev("(document.getElementById(__ID.c)||{}).getAttribute('aria-label')||''")
                 check("画布有可读描述且含当前资产", bool(lbl) and a.asset in lbl, str(lbl)[:180])
 
                 # 7. 动效降级
                 red = await ev("""(function(){
                   const mq=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-                  const el=document.getElementById('toast');
+                  const el=document.getElementById(__ID.toast);
                   const td=getComputedStyle(el).transitionDuration;
                   return JSON.stringify({mq, td});
                 })()""")
@@ -271,12 +278,12 @@ def main():
 
                 # 8. aria-current / option 选中态
                 cur = await ev("""(function(){
-                  const act=document.querySelector('#rail button[data-tab].active');
-                  const opts=[...document.querySelectorAll('#list [role=option]')];
+                  const act=document.querySelector('#'+__ID.rail+' button[data-tab].active');
+                  const opts=[...document.querySelectorAll('#'+__ID.list+' [role=option]')];
                   const sel=opts.filter(o=>o.getAttribute('aria-selected')==='true');
                   return JSON.stringify({current: act && act.getAttribute('aria-current'),
                                          opts: opts.length, selected: sel.length,
-                                         role: document.getElementById('list').getAttribute('role')});
+                                         role: document.getElementById(__ID.list).getAttribute('role')});
                 })()""")
                 cur = json.loads(cur) if isinstance(cur, str) else (cur or {})
                 check("当前页按钮带 aria-current=page", cur.get("current") == "page", cur)
@@ -312,7 +319,7 @@ def main():
                 # pane-variant 默认隐藏，先把阶段轴切到「变体」让 5 个 tab 按钮可聚焦；
                 # 再在选中 tab 上派发 ArrowRight（bubbles 到 .vtabs 的 keydown 监听器）。
                 vtab = await ev("""(function(){
-                  const rail=[...document.querySelectorAll('#rail button[data-tab]')]
+                  const rail=[...document.querySelectorAll('#'+__ID.rail+' button[data-tab]')]
                     .find(b=>b.dataset.tab==='variant');
                   if (rail) rail.click();
                   const tl=document.querySelector('.vtabs');

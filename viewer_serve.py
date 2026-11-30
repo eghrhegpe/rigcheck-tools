@@ -129,34 +129,6 @@ def _asset_dir_ok(adir: str):
         return "资产目录名缺失"
     return _path_component_ok(adir, "资产目录名")
 
-def _tex_dims(b64):
-    """从 base64 头解析贴图分辨率（PNG IHDR / JPEG SOF），并查 2 的幂（mipmap 口径）"""
-    import base64 as _b64
-    try:
-        img = _b64.b64decode(b64[:8192] + "==")
-    except Exception:
-        return None
-    try:
-        if img[:8] == b"\x89PNG\r\n\x1a\n" and len(img) >= 24:
-            w, h = int.from_bytes(img[16:20], "big"), int.from_bytes(img[20:24], "big")
-        elif img[:2] == b"\xff\xd8":                      # JPEG: 扫 SOF0/2 段
-            i = 2
-            w = h = None
-            while i + 9 < len(img):
-                if img[i] != 0xFF: break
-                m = img[i + 1]
-                if m in (0xC0, 0xC2):
-                    h, w = int.from_bytes(img[i + 5:i + 7], "big"), int.from_bytes(img[i + 7:i + 9], "big")
-                    break
-                i += 2 + int.from_bytes(img[i + 2:i + 4], "big")
-            if w is None:
-                return None
-        else:
-            return None
-        return {"w": w, "h": h, "pow2": (w & (w - 1)) == 0 and (h & (h - 1)) == 0}
-    except Exception:
-        return None
-
 def _kind(name):
     """数据源类型：defect/animdefect=缺陷导出（可渲染），其余是 B 层体检读数（仅列表展示）"""
     if name.startswith(("defect_", "animdefect_")):
@@ -189,7 +161,9 @@ def defect_meta(fp):
             poses = d.get("poses") or []
             worst = max((p.get("max_mm", 0) for p in poses), default=0)
             texs = d.get("textures") or []
-            dims = next((t for t in (_tex_dims(x.get("b64", "")) for x in texs if x.get("b64")) if t), None)
+            dims = next(({"w": x["w"], "h": x["h"],
+                          "pow2": all(v & (v - 1) == 0 for v in (x["w"], x["h"]))}
+                         for x in texs if x.get("w") and x.get("h")), None)
             comps = d.get("components", [])
             n_comps = comps if isinstance(comps, int) else (len(comps) or None)
             meta = {
