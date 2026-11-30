@@ -158,6 +158,14 @@ def main():
                 check("静态 testid 全部出现在活 DOM 里", not missing,
                       f"{len(static_ids)} 个声明，DOM 缺 {len(missing)}：{missing[:8]}")
 
+                # 163：形变页 tab 的声明（D_TAB_SPECS）与静态按钮必须 1:1。生成式 DOM 靠构造保证，
+                # 静态 DOM 只能显式对账——缺按钮 / testid 改名 / aria-controls 指错容器 /
+                # 容器缺 role=tabpanel / DOM 多出未登记按钮，页面都会挂进 window.__dTabAudit。
+                audit = await ev("JSON.stringify(window.__dTabAudit ?? null)")
+                audit = json.loads(audit) if isinstance(audit, str) else audit
+                check("形变页 tab 声明与 DOM 一致（__dTabAudit）",
+                      isinstance(audit, list) and not audit, f"__dTabAudit={audit}")
+
                 snap = await ev("JSON.stringify(window.__V.snapshot())")
                 snap = json.loads(snap) if isinstance(snap, str) else (snap or {})
                 check("快照可读（window.__V.snapshot）", bool(snap.get("ready")),

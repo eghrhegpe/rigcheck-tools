@@ -349,7 +349,54 @@
   #tab-help summary { cursor:pointer; color:var(--tx); font-weight:650; }
   #tab-help p { color:var(--muted); }
 
-  .defect-pane { padding:0; display:flex; overflow:hidden; }
+  /* 形变页三 tab（163）：概览=结论+姿态排行 / 3D 定位=视口+图层 / 读数表=全量数字。
+     不进 tab 的只有数据源下拉——它压在 tab 栏右侧常驻，三视图共用同一读数。 */
+  .defect-pane { padding:0; display:flex; flex-direction:column; overflow:hidden; }
+  /* 数据源条不能塞进 role=tablist（语义只容 tab），放在同行的独立容器里；
+     窄屏时整行换行，不让 .vtabs 的横向滚动把下拉挤没。 */
+  .defect-head { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:10px 14px 4px; }
+  .defect-head #dTabs { flex:1 1 auto; min-width:0; margin:0; flex-wrap:wrap; }
+  .defect-head #srcbar { padding:0; display:flex; align-items:center; gap:8px; min-width:0; }
+  .defect-head #srcsel { width:auto; max-width:330px; padding:5px 8px; font-size:11px; }
+  .src-note { font-size:10px; color:var(--green); white-space:nowrap; }
+  .src-note.warn { color:var(--amber); }
+  .dview { flex:1; min-height:0; overflow:auto; padding:8px 16px 14px; display:block; }
+  .dview[hidden] { display:none !important; }
+  .dview.dstage { padding:0; overflow:hidden; display:flex; }
+  .dstage #panel { width:250px; }
+  .dstage #viewport { flex:1; min-width:0; }
+  /* 概览：四张结论卡 + 三步指引 + 姿态排行表（点行直接进 3D 并聚焦） */
+  .dwarn { margin:0 14px 8px; padding:9px 12px; border-radius:9px; border:1px solid #7c5a1a;
+    background:#2a2110; color:#ffcf7a; font-size:11px; line-height:1.65; }
+  .dwarn.bad { border-color:#7c2d35; background:#2a1216; color:#ffa8b0; }
+  .dwarn[hidden] { display:none; }
+  #dSummary { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin-bottom:12px; }
+  .dmetric { background:#111822; border:1px solid var(--line); border-radius:11px; padding:12px 14px; min-width:0; }
+  .dmetric .k { color:var(--dim); font-size:10px; }
+  .dmetric .v { color:var(--tx); font-size:23px; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.25; }
+  .dmetric .v small { font-size:10px; color:var(--dim); font-weight:400; margin-left:3px; }
+  .dmetric .s { color:var(--dim); font-size:10px; margin-top:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .dguide { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin-bottom:14px; }
+  .dstep { background:#0d131b; border:1px solid var(--line-soft); border-radius:10px; padding:10px 12px; color:var(--muted); font-size:11px; line-height:1.6; }
+  .dstep b { color:var(--tx); }
+  .dstep .n { display:inline-block; width:18px; height:18px; border-radius:50%; background:#155e75; color:#fff;
+    font-size:10px; font-weight:700; text-align:center; line-height:18px; margin-right:6px; }
+  .dsec-head { display:flex; justify-content:space-between; align-items:baseline; margin:4px 0 8px; color:var(--dim); font-size:11px; }
+  #dPoseTable table { width:100%; border-collapse:collapse; font-size:11px; }
+  #dPoseTable th { text-align:left; color:var(--dim); font-weight:600; font-size:10px; padding:6px 9px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  #dPoseTable td { padding:7px 9px; border-bottom:1px solid var(--line-soft); color:var(--muted); font-variant-numeric:tabular-nums; }
+  #dPoseTable tr.row { cursor:pointer; }
+  #dPoseTable tr.row:hover td { background:#17212d; }
+  #dPoseTable tr.row.sel td { background:#17313b; }
+  #dPoseTable td.lbl { color:var(--tx); font-weight:650; }
+  #dPoseTable .go { color:#67c8dc; white-space:nowrap; }
+  #dPoseTable .dempty { color:var(--dim); padding:14px 2px; font-size:11px; }
+  .pose-bar { position:absolute; left:16px; bottom:14px; z-index:2; max-width:calc(100% - 32px);
+    padding:6px 10px; border:1px solid #33415588; border-radius:8px; background:#0b1018cc;
+    color:#9fb2c6; font-size:10px; pointer-events:none; backdrop-filter:blur(8px); }
+  .pose-bar b { color:#e8fbff; font-weight:700; }
+  /* 视口被变体页借走时，形变页的姿态浮条不该跟过去（162 单例视口） */
+  #v3dHost .pose-bar { display:none; }
   /* 白模 3D 就地渲染（C）：白模专用面板 + 借来的 canvas 视口，不借形变页那套 10 开关 */
   .v3d-host { display:flex; height:clamp(420px, calc(100vh - 250px), 900px); overflow:hidden;
     border:1px solid var(--line); border-radius:12px; margin-top:14px; }
@@ -358,18 +405,40 @@
     display:flex; flex-direction:column; z-index:3; overflow-y:auto; }
   .vsummary { margin:15px 12px 10px; padding:9px 10px; background:#0d131b; border:1px solid var(--line-soft);
     border-radius:9px; color:var(--muted); font-size:10px; line-height:1.65; }
+  /* 161/162：诊断模式单选（互斥着色，不再让两个复选框打架） */
+  .seg-modes { display:grid; grid-template-columns:repeat(3,1fr); gap:5px; margin-top:2px; }
+  .seg-modes .vmode { border:1px solid var(--line); border-radius:7px; padding:5px 2px; font-size:10px;
+    background:#17212d; color:var(--muted); cursor:pointer; }
+  .seg-modes .vmode:hover { border-color:#3a4a61; color:var(--tx); }
+  .seg-modes .vmode.on { background:#155e75; border-color:#0e7490; color:#fff; }
   #vtoggles { display:grid; grid-template-columns:1fr; gap:7px; margin-top:8px; }
   #vtoggles label { color:var(--muted); font-size:11px; cursor:pointer; }
   #vtoggles input { accent-color:#0891b2; }
   #vlegend { color:var(--dim); font-size:10px; margin-top:8px; line-height:1.8; }
+  #vlegend .swatch { display:inline-block; width:9px; height:9px; border-radius:2px; vertical-align:middle;
+    margin-right:3px; border:1px solid #ffffff22; }
+  .vguide { color:var(--muted); font-size:10px; line-height:1.7; }
+  .vguide .guide-act { display:block; margin-top:7px; padding:5px 8px; border:1px solid #245466;
+    border-radius:7px; background:#17313b; color:#a5f3fc; cursor:pointer; text-align:center; font-size:10px; }
+  .vguide .guide-act:hover { background:#1b4150; }
+  .vguide .part-hit { color:#fff; font-weight:650; }
+  .vsummary .sum-link { color:#ffb347; text-decoration:underline dotted; cursor:pointer; }
   .vhint { margin-top:auto; padding:10px 13px; border-top:1px solid var(--line); color:var(--dim); font-size:9px; }
   /* 变体页五 tab：概览=缩略图分栏 / 3D=单版白模 / 4模同框=2×2 / 数据表=矩阵 / 分件预期=逐件体检
      概览、数据表、分件预期归还 #viewport；3D 与 4模同框占用借来的单例视口 */
-  .vtabs { display:flex; align-items:center; gap:8px; margin:0 0 12px; }
-  .vtabs .vt { background:#17212d; color:var(--muted); border:1px solid var(--line);
+  .vtabs { display:flex; align-items:center; gap:8px; margin:0 0 12px;
+    overflow-x:auto; overflow-y:hidden; flex-wrap:nowrap; scrollbar-width:thin;
+    scrollbar-color:#334155 transparent; }
+  .vtabs::-webkit-scrollbar { height:5px; }
+  .vtabs::-webkit-scrollbar-thumb { background:#334155; border-radius:3px; }
+  .vtabs .vt { flex:none; white-space:nowrap; background:#17212d; color:var(--muted); border:1px solid var(--line);
     border-radius:8px; padding:5px 13px; font-size:12px; cursor:pointer; }
   .vtabs .vt.on { background:#155e75; border-color:#0e7490; color:#fff; }
-  .vtabs .vt:disabled { opacity:.5; cursor:not-allowed; }
+  .vtabs .vt:disabled { opacity:.45; cursor:not-allowed; }
+  /* 164：能力不足时点 disabled 按钮不触发 click，但用户需要知道为什么。
+     提示条放在 tablist 外面另起一行——塞进 role=tablist 既不合 a11y，窄屏还会被横滚裁切。 */
+  #vTabsNote { margin:-4px 0 10px; color:#ffb347; font-size:10px; line-height:1.6; }
+  #vTabsNote[hidden] { display:none; }
   #vViewOverview[hidden], #vViewStage[hidden], #vViewData[hidden], #vViewParts[hidden] { display:none; }
   /* 概览：彩色分色缩略图分栏，点卡片进 3D tab 直显该版 */
   #pane-variant:not(.v3d-open) .vcard img { height:180px; }
@@ -378,6 +447,9 @@
   #pane-variant.v3d-open #variantAsset { flex:none; margin-bottom:8px; }
   #pane-variant.v3d-open .vtabs { flex:none; }
   #pane-variant.v3d-open #vViewStage { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; }
+  /* 3D 舞台顶部模型切换器：独立于概览卡片/分件 chip，共享 _vFocus 单一选择态；4模同框时隐藏 */
+  #vViewStage .v3dpick { flex:none; margin:0 0 8px; max-height:76px; overflow-y:auto; }
+  #vViewStage .v3dpick[hidden] { display:none; }
   #pane-variant.v3d-open #v3dHost { flex:1 1 auto; min-height:clamp(340px, calc(100vh - 340px), 900px);
     height:auto; }
   #quadLabels { position:absolute; inset:0; pointer-events:none; display:none; z-index:2; }
@@ -389,8 +461,12 @@
   #panel { position:relative; width:282px; flex:none; background:#111822; border-right:1px solid var(--line); display:flex; flex-direction:column; z-index:3; }
   #srcbar { padding:16px 12px 10px; }
   #srcsel { width:100%; background:var(--panel-2); color:var(--tx); border:1px solid var(--line); border-radius:8px; padding:7px; font-size:11px; }
-  #stats { margin:0 12px 10px; padding:10px; background:#0d131b; border:1px solid var(--line-soft); border-radius:10px;
-    color:var(--muted); font-size:10px; max-height:220px; overflow:auto; }
+  #stats { margin:0 0 12px; padding:10px 12px; background:#0d131b; border:1px solid var(--line-soft); border-radius:10px;
+    color:var(--muted); font-size:10px; max-height:none; overflow:visible; }
+  /* 163：读数表页是全宽，单列行会把「键 …… 值」拉到两头（中间 800px 空白）；
+     多列后按阅读顺序先填满左列（grid 两列会变成 Z 字交错）。 */
+  #dViewTable #stats { columns:2; column-gap:30px; }
+  #dViewTable #stats .row { break-inside:avoid; }
   #stats .row { display:flex; justify-content:space-between; gap:10px; padding:3px 0; }
   #stats .row span { color:var(--dim); flex:none; }
   #stats .row b { color:var(--tx); font-weight:600; text-align:right; }
@@ -431,6 +507,27 @@
   .uv-label { position:absolute; padding:5px 8px; background:#0b1018cc; border:1px solid #33415566; border-radius:7px; color:var(--dim); font-size:10px; }
   .uv-label.top { left:10px; top:10px; }
   .uv-label.bottom { left:10px; bottom:10px; }
+  /* 165：UV 热区定位——身高带投影（y∈[0,1] × x 左右），不叠 3D 避免坐标串源 */
+  .uv-hot { margin-top:12px; padding:12px 14px; background:#101825; border:1px solid var(--line); border-radius:12px; }
+  .uv-hot-head { display:flex; align-items:center; gap:12px; flex-wrap:wrap; font-size:12px; color:var(--tx); }
+  .uv-hot-pick { display:flex; gap:5px; flex-wrap:wrap; }
+  .uv-hot-pick button { background:#17212d; color:var(--muted); border:1px solid var(--line); border-radius:6px;
+    padding:3px 9px; font-size:11px; cursor:pointer; }
+  .uv-hot-pick button.on { background:#155e75; border-color:#0e7490; color:#fff; }
+  .uv-hot-src { margin-left:auto; color:var(--dim); font-size:10px; }
+  .uv-hot-body { display:flex; gap:14px; margin-top:10px; align-items:stretch; flex-wrap:wrap; }
+  .uv-band { position:relative; flex:0 0 150px; min-height:190px; border:1px solid var(--line); border-radius:9px;
+    background:linear-gradient(to top,#1b2433,#131b28); overflow:hidden; }
+  .uv-band .lbl { position:absolute; left:6px; font-size:9px; color:#8aa0b8; pointer-events:none; }
+  .uv-band .axis { position:absolute; left:49%; top:0; bottom:0; width:1px; background:#3a4a6155; pointer-events:none; }
+  .uv-band .hot { position:absolute; width:12px; height:12px; margin:-6px 0 0 -6px; border-radius:50%;
+    border:1px solid #fff8; cursor:pointer; }
+  .uv-band .hot.on { box-shadow:0 0 0 3px #ffffff55; }
+  .uv-hot-detail { flex:1 1 300px; min-width:260px; font-size:11px; color:var(--muted); line-height:1.75; }
+  .uv-hot-detail .k { color:var(--dim); }
+  .uv-hot-detail .v { color:var(--tx); }
+  .uv-hot-tip { margin-top:8px; padding-top:8px; border-top:1px solid var(--line); font-size:11px; color:#ffb347; }
+  .uv-hot-empty { color:var(--dim); font-size:11px; padding:14px 0; }
 
   #toast { position:fixed; left:50%; bottom:58px; transform:translate(-50%,12px); z-index:120; padding:9px 14px;
     border:1px solid #245466; border-radius:10px; background:#132631; color:#a5f3fc; font-size:12px; opacity:0; pointer-events:none; transition:.2s; }
@@ -519,42 +616,41 @@ window.addEventListener("error", function (ev) {
 
       <section id="pane-variant" data-testid="vw-pane-variant" class="pane">
         <div id="variantAsset" data-testid="vw-variant-asset" class="data-stamp stamp-time"></div>
-        <div class="vtabs" role="tablist" aria-label="变体页视图">
-          <button id="vTabOverview" data-testid="vw-variant-tab-overview" class="vt on" role="tab" aria-selected="true">概览</button>
-          <button id="vTab3D" data-testid="vw-variant-tab-3d" class="vt" role="tab" aria-selected="false">3D</button>
-          <button id="quadBtn" data-testid="vw-quad-btn" class="vt" role="tab" aria-selected="false">4模同框</button>
-          <button id="vTabData" data-testid="vw-variant-tab-data" class="vt" role="tab" aria-selected="false">数据表</button>
-          <button id="vTabParts" data-testid="vw-variant-tab-parts" class="vt" role="tab" aria-selected="false">分件预期</button>
-        </div>
-        <div id="vViewOverview" role="tabpanel">
+        <!-- 164：五个按钮由 app.js 的 V_TAB_SPECS 生成（DOM / 显隐 / 键盘 / 门控共用一份声明） -->
+        <div class="vtabs" id="vTabs" data-testid="vw-vtabs" role="tablist" aria-label="变体页视图"></div>
+        <div id="vTabsNote" data-testid="vw-vtabs-note" role="status" hidden></div>
+        <div id="vViewOverview" role="tabpanel" tabindex="0">
           <div id="variantGrid" data-testid="vw-variant-grid" class="vgrid"></div>
         </div>
-        <div id="vViewStage" role="tabpanel" hidden>
+        <div id="vViewStage" role="tabpanel" tabindex="0" hidden>
+          <div id="v3dPick" class="segmented v3dpick" data-testid="vw-variant-3d-pick" role="group" aria-label="3D 显示变体" hidden></div>
           <div id="v3dHost" class="v3d-host" data-testid="vw-variant-3d-host" hidden>
             <div id="vPanel" class="vpanel" data-testid="vw-variant-3d-panel">
               <div id="v3dSummary" class="vsummary">—</div>
-              <details class="layer-section" open><summary>显示图层</summary>
-                <div id="vtoggles" role="group" aria-label="白模显示图层">
+              <details class="layer-section" open><summary>诊断模式</summary>
+                <div id="vModes" class="seg-modes" role="group" aria-label="白模诊断模式">
+                  <button class="vmode" data-mode="clay" data-testid="vw-vmode-clay" aria-pressed="false">素模</button>
+                  <button class="vmode" data-mode="comp" data-testid="vw-vmode-comp" aria-pressed="false">连通块</button>
+                  <button class="vmode on" data-mode="sus" data-testid="vw-vmode-sus" aria-pressed="true">可疑件</button>
+                  <button class="vmode" data-mode="flags" data-testid="vw-vmode-flags" aria-pressed="false">判据分色</button>
+                  <button class="vmode" data-mode="band" data-testid="vw-vmode-band" aria-pressed="false">高度带</button>
+                </div>
+                <div id="vtoggles" role="group" aria-label="白模显示开关" style="margin-top:7px">
                   <label><input type="checkbox" id="vMesh" data-testid="vw-vlayer-mesh" checked> 网格</label>
-                  <label><input type="checkbox" id="vComp" data-testid="vw-vlayer-comp"> 连通块分色</label>
-                  <label><input type="checkbox" id="vSus" data-testid="vw-vlayer-suspect"> 可疑件高亮</label>
                   <label><input type="checkbox" id="vWire" data-testid="vw-vlayer-wire"> 线框</label>
                 </div></details>
               <details class="layer-section" open><summary>颜色图例</summary>
-                <div id="vlegend">
-                  <span style="color:#7bd88f">● 深绿</span> = 健康件　
-                  <span style="color:#ff8c42">● 橙红</span> = 可疑件<br>
-                  连通块分色 = 每块一色（碎块诊断，≠UV岛）<br>
-                  可疑判据来自 part_peek（碎/开壳/非流形/负体积），本页只画不改。
-                </div></details>
-              <div class="vhint">拖动旋转 · 滚轮缩放<br>开关只留白模相关的 4 项，形变/接缝层在「形变」页。</div>
+                <div id="vlegend" data-testid="vw-variant-legend"></div></details>
+              <details class="layer-section" open><summary>诊断提示</summary>
+                <div id="vGuide" class="vguide" data-testid="vw-variant-guide"></div></details>
+              <div class="vhint">拖动旋转 · 滚轮缩放 · 点件看判据<br>形变/接缝层在「形变」页。</div>
             </div>
           </div>
         </div>
-        <div id="vViewData" role="tabpanel" hidden>
+        <div id="vViewData" role="tabpanel" tabindex="0" hidden>
           <div id="variantDiff" data-testid="vw-variant-diff" class="diff-panel"></div>
         </div>
-        <div id="vViewParts" role="tabpanel" hidden data-testid="vw-variant-parts">
+        <div id="vViewParts" role="tabpanel" tabindex="0" hidden data-testid="vw-variant-parts">
           <div id="partAsset" data-testid="vw-part-asset" class="data-stamp stamp-time"></div>
           <div id="partPick" class="segmented"></div>
           <div id="partBody" data-testid="vw-part-body"></div>
@@ -562,22 +658,63 @@ window.addEventListener("error", function (ev) {
       </section>
 
       <section id="pane-defect" data-testid="vw-pane-defect" class="pane defect-pane">
-        <div id="panel" data-testid="vw-defect-panel">
-          <div id="srcbar"><select id="srcsel" aria-label="读数源" data-testid="vw-defect-src"><option>加载中…</option></select></div>
-          <div id="stats" data-testid="vw-defect-stats" aria-live="polite" aria-label="读数汇总">加载中…</div>
-          <details class="layer-section" open><summary>显示图层</summary><div id="toggles" role="group" aria-label="显示图层">
-            <label><input type="checkbox" id="tMesh" data-testid="vw-layer-mesh" checked> 网格</label>
-            <label><input type="checkbox" id="tHeat" data-testid="vw-layer-heat"> 顶点热力</label>
-            <label><input type="checkbox" id="tComp" data-testid="vw-layer-comp"> 连通块</label>
-            <label><input type="checkbox" id="tSus" data-testid="vw-layer-suspect"> 可疑件（白模）</label>
-            <label><input type="checkbox" id="tWire" data-testid="vw-layer-wire"> 线框</label>
-            <label><input type="checkbox" id="tDef" data-testid="vw-layer-deform" checked> 形变超线</label>
-            <label><input type="checkbox" id="tSeam" data-testid="vw-layer-seam" checked> 接缝</label>
-            <label><input type="checkbox" id="tXray" data-testid="vw-layer-xray"> X 光</label>
-            <label><input type="checkbox" id="tPosed" data-testid="vw-layer-posed"> 变形形态</label>
-            <label><input type="checkbox" id="tAll" data-testid="vw-layer-all" checked> 全部姿态</label>
-          </div></details>
-          <details class="layer-section"><summary>颜色与判读图例</summary><div id="legend">
+        <div class="defect-head">
+          <div id="dTabs" class="vtabs" role="tablist" aria-label="形变页视图">
+            <button id="dTabOverview" data-testid="vw-defect-tab-overview" class="vt on" role="tab" aria-selected="true" aria-controls="dViewOverview">概览</button>
+            <button id="dTab3D" data-testid="vw-defect-tab-3d" class="vt" role="tab" aria-selected="false" aria-controls="dViewStage">3D 定位</button>
+            <button id="dTabTable" data-testid="vw-defect-tab-table" class="vt" role="tab" aria-selected="false" aria-controls="dViewTable">读数表</button>
+          </div>
+          <div id="srcbar" data-testid="vw-defect-srcbar">
+            <select id="srcsel" aria-label="读数源" data-testid="vw-defect-src"><option>加载中…</option></select>
+            <span id="srcNote" data-testid="vw-defect-srcnote" class="src-note" aria-live="polite"></span>
+          </div>
+        </div>
+
+        <!-- 读数归属提示条：三 tab 共用（在 3D 页/读数表页也能看见「这不是指针件的数字」） -->
+        <div id="dWarn" class="dwarn" data-testid="vw-defect-warn" hidden></div>
+
+        <div id="dViewOverview" class="dview" role="tabpanel" tabindex="0" data-testid="vw-defect-overview">
+          <div id="dSummary" data-testid="vw-defect-summary"></div>
+          <div id="dGuide" class="dguide" data-testid="vw-defect-guide"></div>
+          <div class="dsec-head"><span>姿态排行 · 点一行进 3D 定位并自动对准最坏边</span><span id="dPoseCount">—</span></div>
+          <div id="dPoseTable" data-testid="vw-defect-pose-table"></div>
+        </div>
+
+        <div id="dViewStage" class="dview dstage" role="tabpanel" tabindex="0" hidden data-testid="vw-defect-stage">
+          <div id="panel" data-testid="vw-defect-panel">
+            <div class="list-heading"><span>姿态列表</span><span id="poseCount" data-testid="vw-pose-count">0</span></div>
+            <div id="list" data-testid="vw-pose-list" role="listbox" aria-label="姿态列表"></div>
+            <details class="layer-section" open><summary>显示图层</summary><div id="toggles" role="group" aria-label="显示图层">
+              <label><input type="checkbox" id="tMesh" data-testid="vw-layer-mesh" checked> 网格</label>
+              <label><input type="checkbox" id="tHeat" data-testid="vw-layer-heat"> 顶点热力</label>
+              <label><input type="checkbox" id="tComp" data-testid="vw-layer-comp"> 连通块</label>
+              <label><input type="checkbox" id="tSus" data-testid="vw-layer-suspect"> 可疑件（白模）</label>
+              <label><input type="checkbox" id="tWire" data-testid="vw-layer-wire"> 线框</label>
+              <label><input type="checkbox" id="tDef" data-testid="vw-layer-deform" checked> 形变超线</label>
+              <label><input type="checkbox" id="tSeam" data-testid="vw-layer-seam" checked> 接缝</label>
+              <label><input type="checkbox" id="tXray" data-testid="vw-layer-xray"> X 光</label>
+              <label><input type="checkbox" id="tPosed" data-testid="vw-layer-posed"> 变形形态</label>
+              <label><input type="checkbox" id="tAll" data-testid="vw-layer-all" checked> 全部姿态</label>
+            </div></details>
+            <div id="foot">数据来自 blender -b 探针；本页只渲染读数，不重新计算指标。</div>
+          </div>
+          <div id="viewport" data-testid="vw-viewport">
+            <div id="poseBar" data-testid="vw-defect-posebar" class="pose-bar">—</div>
+            <canvas id="c" data-testid="vw-canvas" role="img" aria-label="3D 形变视图（读数加载中）"></canvas>
+            <div id="quadLabels" data-testid="vw-quad-labels" aria-hidden="true"></div>
+            <div class="viewport-hint">拖动旋转 · 滚轮缩放 · 点左侧姿态自动对准最坏边</div>
+            <div id="tip" aria-hidden="true"></div>
+          </div>
+        </div>
+
+        <div id="dViewTable" class="dview" role="tabpanel" tabindex="0" hidden data-testid="vw-defect-table">
+          <div id="stats" data-testid="vw-defect-stats" aria-label="读数汇总">加载中…</div>
+          <div id="statsLive" data-testid="vw-defect-stats-live" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+          <details class="layer-section" id="edgePanel" data-testid="vw-edge-panel" open>
+            <summary>超线边读数（文本出口 · 脚本可直读）</summary>
+            <div id="edgeTable" data-testid="vw-edge-table">加载中…</div>
+          </details>
+          <details class="layer-section" open><summary>颜色与判读图例</summary><div id="legend">
             <div id="bar"></div>
             <span>边长增量 = 1×gate</span> ─ <span style="color:#ff8c42">2×</span> ─
             <span style="color:#e5484d">4×</span> ─ <span style="color:#c81e6e">8×gate</span><br>
@@ -586,19 +723,6 @@ window.addEventListener("error", function (ev) {
             <span style="color:var(--dim)">形状是冗余编码：同壳=实线、跨件=点，不依赖辨色（154）</span><br>
             <span style="color:#7ec8e3">━</span> 变形形态（当前姿态）
           </div></details>
-          <div class="list-heading"><span>姿态列表</span><span id="poseCount" data-testid="vw-pose-count">0</span></div>
-          <div id="list" data-testid="vw-pose-list" role="listbox" aria-label="姿态列表"></div>
-          <details class="layer-section" id="edgePanel" data-testid="vw-edge-panel">
-            <summary>超线边读数（文本出口 · 脚本可直读）</summary>
-            <div id="edgeTable" data-testid="vw-edge-table">加载中…</div>
-          </details>
-          <div id="foot">数据来自 blender -b 探针；本页只渲染读数，不重新计算指标。</div>
-        </div>
-        <div id="viewport" data-testid="vw-viewport">
-          <canvas id="c" data-testid="vw-canvas" role="img" aria-label="3D 形变视图（读数加载中）"></canvas>
-          <div id="quadLabels" data-testid="vw-quad-labels" aria-hidden="true"></div>
-          <div class="viewport-hint">拖动旋转 · 滚轮缩放 · 点击超线边查看骨归因</div>
-          <div id="tip" aria-hidden="true"></div>
         </div>
       </section>
 
@@ -610,6 +734,15 @@ window.addEventListener("error", function (ev) {
       <section id="pane-uv" data-testid="vw-pane-uv" class="pane">
         <div id="uvAsset" data-testid="vw-uv-asset" class="data-stamp stamp-time"></div>
         <div id="uvBody" data-testid="vw-uv-body"></div>
+        <div id="uvHot" data-testid="vw-uv-hot" class="uv-hot">
+          <div class="uv-hot-head">
+            <b>热区定位</b>
+            <span id="uvHotPick" class="uv-hot-pick"></span>
+            <span id="uvHotSrc" data-testid="vw-uv-hot-src" class="uv-hot-src"></span>
+          </div>
+          <div id="uvHotBody" data-testid="vw-uv-hot-body" class="uv-hot-body"></div>
+          <div id="uvHotTip" class="uv-hot-tip"></div>
+        </div>
         <div class="uv-stage">
           <canvas id="uvcv" data-testid="vw-uvcv" width="1200" height="560" role="img" aria-label="UV 预览"></canvas>
           <div class="uv-label top">UV 预览 · 连通块着色不等于 UV 岛</div>

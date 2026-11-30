@@ -183,7 +183,7 @@ def main():
                 and p.get("tab") == "variant" and p.get("vtab") == "parts"
                 and not p.get("viewPartsHidden") and p.get("rowCount", 0) > 1
                 and st.get("viewPartsHidden") and st.get("viewportParent") == "v3dHost"
-                and bk.get("viewportParent") == "pane-defect" and not bk.get("viewPartsHidden")
+                and bk.get("viewportParent") in ("pane-defect", "dViewStage") and not bk.get("viewPartsHidden")
                 and lg.get("tab") == "variant" and lg.get("vtab") == "parts"
                 and not lg.get("viewPartsHidden"))
         print("VERDICT:", "PASS" if good else "FAIL")

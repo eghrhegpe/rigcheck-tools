@@ -87,7 +87,7 @@ def main():
                     f"http://127.0.0.1:{a.serve_port}/?asset={quote(a.asset)}&tab=variant"))
                 ok = False; t0 = time.time()
                 while time.time() - t0 < 30:
-                    if await ev("!!window.__viewerReady && !!document.querySelector('#variantGrid .btn3d')"):
+                    if await ev("!!window.__viewerReady && !!document.querySelector('#variantGrid .vcard')"):
                         ok = True; break
                     await asyncio.sleep(0.4)
                 if not ok:
@@ -97,11 +97,11 @@ def main():
                   tab: new URLSearchParams(location.search).get('tab'),
                   hostHidden: document.getElementById('v3dHost').hidden,
                   canvasParent: document.getElementById('c').parentElement.id,
-                  btnCount: document.querySelectorAll('#variantGrid .btn3d').length
+                  cardCount: document.querySelectorAll('#variantGrid .vcard').length
                 }))()""")
 
                 # 点第一张有 3D 按钮的变体卡
-                await ev("document.querySelector('#variantGrid .btn3d').click()")
+                await ev("document.querySelector('#variantGrid .vcard').click()")
                 ok2 = False; t0 = time.time()
                 while time.time() - t0 < 30:
                     if await ev("!document.getElementById('v3dHost').hidden && "
@@ -131,7 +131,11 @@ def main():
                 open(variant_png, "wb").write(base64.b64decode(shot_variant["data"]))
 
                 # 切回形变页：DOM 归还 + 图层回到 S2–S3
-                await ev("document.querySelector('#rail button[data-tab=defect]').click()")
+                rail_probe = await ev("""(() => {
+                  const b = document.querySelector('#rail button[data-tab="defect"]');
+                  return { exists: !!b, disabled: b?.disabled || false, tip: b?.dataset.tip || null };
+                })()""")
+                await ev("document.querySelector('#rail button[data-tab=\"defect\"]').click()")
                 await asyncio.sleep(1.2)
                 back = await ev("""(() => ({
                   tab: new URLSearchParams(location.search).get('tab'),
@@ -146,7 +150,7 @@ def main():
 
                 shot = await cmd("Page.captureScreenshot", format="png")
                 open(a.out, "wb").write(base64.b64decode(shot["data"]))
-                return {"ready": True, "borrowed": ok2, "before": before,
+                return {"ready": True, "borrowed": ok2, "railProbe": rail_probe, "before": before,
                         "afterClick": after, "afterBackToDefect": back,
                         "shotVariant": variant_png, "shotBack": a.out}
 
@@ -155,7 +159,7 @@ def main():
         good = (result.get("borrowed") and
                 result.get("afterClick", {}).get("tab") == "variant" and
                 result.get("afterClick", {}).get("tComp") and
-                result.get("afterBackToDefect", {}).get("viewportParent") == "pane-defect" and
+                result.get("afterBackToDefect", {}).get("viewportParent") in ("pane-defect", "dViewStage") and
                 result.get("afterBackToDefect", {}).get("tDef"))
         print("VERDICT:", "PASS" if good else "FAIL")
         return 0 if good else 1

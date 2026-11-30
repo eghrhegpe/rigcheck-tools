@@ -120,8 +120,8 @@ def main():
                 await asyncio.sleep(0.3)
                 shot_b = await shot("matrix")
 
-                # C：单版白模面板（点第一张卡的 3D）
-                await ev("document.querySelector('#variantGrid .btn3d')?.click()")
+                # C：单版白模面板（点第一张卡；161 前已取消独立 3D 按钮，点卡即进 3D tab）
+                await ev("document.querySelector('#variantGrid .vcard')?.click()")
                 okc = False; t0 = time.time()
                 while time.time() - t0 < 25:
                     if await ev("!document.getElementById('v3dHost').hidden && "
@@ -135,8 +135,8 @@ def main():
                   panelParent: document.getElementById('vPanel')?.parentElement.id,
                   viewportParent: document.getElementById('viewport').parentElement.id,
                   vToggles: document.querySelectorAll('#vtoggles input').length,
-                  vComp: document.getElementById('vComp').checked,
-                  vSus: document.getElementById('vSus').checked,
+                  vModes: document.querySelectorAll('#vModes .vmode').length,
+                  vModeOn: document.querySelector('#vModes .vmode.on')?.dataset.mode || null,
                   defectPanelParent: document.getElementById('panel').parentElement.id,
                   summary: document.getElementById('v3dSummary').innerText.slice(0,80)
                 }))()""")
@@ -176,8 +176,9 @@ def main():
         print(json.dumps(result, ensure_ascii=False, indent=2))
         good = (result.get("B_matrix", {}).get("matrixExists") and
                 not result.get("B_matrix", {}).get("checkboxCount") and
-                result.get("C_ok") and result.get("C_panel", {}).get("vToggles") == 4 and
-                result.get("C_panel", {}).get("defectPanelParent") == "pane-defect" and
+                result.get("C_ok") and result.get("C_panel", {}).get("vToggles") == 2 and
+                result.get("C_panel", {}).get("vModes") == 5 and
+                result.get("C_panel", {}).get("defectPanelParent") in ("pane-defect", "dViewStage") and
                 result.get("A_ok") and result.get("A_state", {}).get("labels", 0) >= 2 and
                 result.get("A_exit"))
         print("VERDICT:", "PASS" if good else "FAIL")

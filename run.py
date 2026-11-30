@@ -396,8 +396,20 @@ def summarise_gate(path: Path) -> tuple[str, int, int]:
 def cmd_gate(a) -> int:
     out = Path(a.out) if a.out else REPORTS / "gate.json"
     out.parent.mkdir(parents=True, exist_ok=True)
-    run([sys.executable, str(HERE / _script("glb_gate")), a.path, "--out", str(out), "--quiet"],
-        "glb_gate", verbose=a.verbose)
+    # 147 A3：与 cmd_deliver 同款的 R21-F4 护栏——开跑前删旧报告（崩溃 = 不产出新文件，
+    # 旧读数不得顶替本轮），rc≥2 或报告缺失一律按崩溃处理（脚本抛异常时子进程可能以
+    # 0/1 退出，「文件没产出」才是崩溃的可靠判据）。独立跑 gate 曾无此护栏：本轮崩溃
+    # 时读到上一轮 gate.json 照常给 PASS/FAIL，文件缺失则裸 FileNotFoundError（rc=1）。
+    try:
+        out.unlink()
+    except FileNotFoundError:
+        pass
+    p = run([sys.executable, str(HERE / _script("glb_gate")), a.path, "--out", str(out), "--quiet"],
+            "glb_gate", verbose=a.verbose)
+    if p.returncode >= 2 or not out.exists():
+        print(f"  注意： 结构闸门崩溃（rc={p.returncode}，报告{'在' if out.exists() else '缺失'}）"
+              f"——本轮无读数，退出码 2")
+        return 2
     verdict, ok, bad = summarise_gate(out)
     print(f"  结构闸门 {verdict}：PASS {ok} / FAIL {bad}  → {out}")
     return 1 if bad else 0
@@ -992,6 +1004,9 @@ def _run_viewer_ai_contract() -> int:
 
     判五件事，缺一即红：
       1. 清单里的静态 testid 在 index.html 中**恰好出现一次**（改名/漏打/重复都红）；
+         例外：0 次时允许在 app.js 的 spec 数组里以字面量声明一次（`testid: 'vw-x'`），
+         即「生成式静态」——164 起变体页 5 个 tab 由 V_TAB_SPECS 生成 DOM，字面量仍在代码里，
+         运行时由 viewer_contract_check 按 static 清单逐个查活 DOM 兜住，契约强度不降；
       2. 清单里的动态 testid 在 app.js 中至少出现一次（生成代码删了就红）；
       3. 清单外的 testid（漂移）判红——契约的意义就是脚本敢照着写，漂了就等于契约失效；
       4. URL 参数双向对齐：清单里的要被读写，app.js 用到的不能是清单外的；
@@ -1017,15 +1032,31 @@ def _run_viewer_ai_contract() -> int:
     problems = []
 
     html_ids = _testids(html_s)
+    js_ids = _testids(js_s)
+    # 静态 testid 的两条合法出处：写死在 index.html，或由 app.js 的 spec 数组生成（字面量声明一次）。
+    # 「DOM 是生成的就当契约失效」是误判——脚本要的是这个 testid 一定在活 DOM 里，
+    # 那件事由 viewer_contract_check 按 static 清单逐个查，比数源码字面量更硬。
+    gen_static = []
     for tid in sorted(static):
         n = html_ids.count(tid)
-        if n != 1:
-            problems.append(f"静态 testid {tid} 在 index.html 出现 {n} 次（应恰好 1 次）")
-    js_ids = _testids(js_s)
+        if n == 1:
+            continue
+        if n == 0:
+            m = len(re.findall(r"testid\s*:\s*['\"]" + re.escape(tid) + r"['\"]", js_s))
+            if m == 1:
+                gen_static.append(tid)
+                continue
+            if m > 1:
+                problems.append(f"静态 testid {tid} 在 app.js 的 spec 里声明了 {m} 次（应恰好 1 次）")
+                continue
+        problems.append(f"静态 testid {tid} 在 index.html 出现 {n} 次、app.js spec 声明 0 次"
+                        f"（应恰好一处声明）")
     for tid in sorted(dynamic):
         if tid not in js_ids:
             problems.append(f"动态 testid {tid} 在 app.js 里没有生成点（生成代码被删了？）")
     for tid in sorted(set(html_ids) | set(js_ids)):
+        if "${" in tid:
+            continue   # 模板占位符（data-testid="${s.testid}"）：具体值由 spec 数组字面量逐个登记
         if tid not in static and tid not in dynamic:
             problems.append(f"testid {tid} 未登记进 contract.json（清单漂移）")
     used_params = set(_RE_URLPARAM.findall(js_s))
@@ -1057,8 +1088,11 @@ def _run_viewer_ai_contract() -> int:
     for f in sorted(snap_keys - snap_fields):
         problems.append(f"snapshot() 返回字段 {f} 未登记进 contract.json（清单漂移）")
 
+    gen_note = f"（其中 {len(gen_static)} 个由 app.js spec 生成：{', '.join(gen_static)}）" if gen_static else ""
     print(f"  契约清单：静态 {len(static)} · 动态 {len(dynamic)} · URL 参数 {len(params)}"
           f" · __V 成员 {len(members)} · 快照字段 {len(snap_fields)}")
+    if gen_note:
+        print(f"  · 生成式静态 testid{gen_note}")
     if problems:
         for p in problems:
             print(f"  × {p}")

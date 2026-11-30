@@ -4,7 +4,7 @@
 证明不了「焦点真的交还给触发按钮」「Tab 真的被圈在抽屉里」「降级媒体查询真的生效」。
 这三条只能拿真浏览器验——本机有 Edge，走 CDP（同 home_shot.py 那条已跑通的路由）。
 
-验什么（9 项）：
+验什么（10 类 14 项，第 14 项 154 §六 加）：
   1. 每个可见可聚焦控件都有可访问名（aria-label / 标签 / 文本 / title / placeholder）；
   2. 抽屉收起时其内部控件不可聚焦（inert 生效，否则 Tab 仍能钻进收起的抽屉）；
   3. Escape 关抽屉，且**焦点交还触发按钮**；
@@ -14,6 +14,7 @@
   7. prefers-reduced-motion 生效（计算样式里的过渡时长被压到 ~0）；
   8. 当前页按钮带 aria-current="page"；姿态项是 option 且选中态同步；
   9. skip link 存在且聚焦后可见；跨件接缝画成点（形状冗余，非只靠颜色）。
+  10. 变体页 tablist 方向键（→）漫游，roving tabindex 恰好一个 0（154 §六 补的键盘缺口）。
 
     python _rigcheck/viewer_a11y_check.py            # 打印报告，退出码 1 = 不通过
     python _rigcheck/viewer_a11y_check.py --json out.json
@@ -306,6 +307,33 @@ def main():
                     check("接缝形状冗余：同壳实线在画、跨件点分支存在（静态契约覆盖）", same > 0,
                           f"同壳实线 {same} 条 · 跨件 0 条（本读数无跨件接缝数据，"
                           f"分支由 run.py viewer_a11y_contract 的 js_patterns 覆盖）")
+
+                # 10. 变体页 tablist 方向键漫游 + roving tabindex（154 §六）
+                # pane-variant 默认隐藏，先把阶段轴切到「变体」让 5 个 tab 按钮可聚焦；
+                # 再在选中 tab 上派发 ArrowRight（bubbles 到 .vtabs 的 keydown 监听器）。
+                vtab = await ev("""(function(){
+                  const rail=[...document.querySelectorAll('#rail button[data-tab]')]
+                    .find(b=>b.dataset.tab==='variant');
+                  if (rail) rail.click();
+                  const tl=document.querySelector('.vtabs');
+                  const sel=tl && tl.querySelector('[role=tab][aria-selected="true"]');
+                  if (!sel) return JSON.stringify({err:'no-selected-tab'});
+                  sel.focus();
+                  tl.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
+                  const act=document.activeElement;
+                  return JSON.stringify({
+                    focus: act && act.id,
+                    cur: act && act.getAttribute('aria-selected'),
+                    zeros: [...tl.querySelectorAll('[role=tab]')]
+                              .filter(t=>t.tabIndex===0).map(t=>t.id) });
+                })()""")
+                vtab = json.loads(vtab) if isinstance(vtab, str) else (vtab or {})
+                # 通过标准：焦点落在 tablist 的某个按钮上、它此刻 aria-selected=true、roving 恰一个 0
+                vtab_ok = (vtab.get("focus") in ("vTabOverview", "vTab3D", "quadBtn",
+                                                 "vTabData", "vTabParts")) \
+                          and vtab.get("cur") == "true" \
+                          and len(vtab.get("zeros") or []) == 1
+                check("变体 tablist 方向键漫游（roving tabindex）", vtab_ok, vtab)
 
                 report["url"] = url
                 return True

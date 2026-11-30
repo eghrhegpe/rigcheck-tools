@@ -216,6 +216,11 @@ def main():
     refs = old_doc.get("refs") or {}
     if args.ref_art:
         refs["character_art"] = args.ref_art
+    # 147 A4：checks 与 refs/known_limits 同等级保全（AGENTS「重跑 deliver 洗掉 known_limits」
+    # 教训只修了手工元数据；机器段同样会洗——事后单独固化只传 --gate 时，旧 probe/anim
+    # 段静默消失且无必需字段护栏、status_scan 不红）。保全策略：旧 checks 打底，本次
+    # 传入的 flag 在其上覆盖（--gate 单传 → 保留旧 deform_probe/anim_probe 段，glb_gate 段刷新）。
+    _kept_checks = dict(old_doc.get("checks") or {})
     # --ref-view：外科手术式写 refs.outfits（与 refs 保全策略同源：读旧 doc 合并，重跑不洗）。
     # 格式 OUTFIT.KEY=REL，KEY=character_art 进 outfits.<服装>.character_art，
     # 其余进 outfits.<服装>.views.<KEY>；路径指向任意现有位置（双轨），不搬文件。
@@ -248,6 +253,8 @@ def main():
         "bind": args.bind,
         "known_limits": limits,
         **({"refs": refs} if refs else {}),
+        # 147 A4：旧 checks 打底（与 refs 同条件省略：全新资产无 checks 时不写空键）
+        **({"checks": _kept_checks} if _kept_checks else {}),
         # 输入侧：件从哪来（多件并存时列在 variants）。没传 --gen 就不写这个键，
         # 旧台账不受影响——存量资产不追认（docs/124 §五）。
         **({"generation": _parse_gen(args.gen, args.gen_variant)}
