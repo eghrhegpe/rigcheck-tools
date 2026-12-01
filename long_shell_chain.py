@@ -11,6 +11,21 @@
   blender -b --factory-startup -P _rigcheck/long_shell_chain.py -- \
       --blend stageB.blend --out stageC.blend \
       [--zmin 0.25 --zmax 0.85 --min-verts 200 --report report.json]
+      [--anchor DEF-spine.006] [--prefix DEF-shell] [--scan-all]
+
+--anchor 挂点（2026-12-02 忍者服 v4 实测后加）：默认 DEF-spine（=胸/腰根部）。
+  长发/马尾的链骨应挂**头骨** DEF-spine.006，否则转头时头发跟着躯干转、
+  肩一动就带走。改挂点只改驱动源，不改 rest 形态（docs/174 §三）。
+--prefix 骨名前缀：默认 DEF-shell。**必须是 DEF-**——rig_fixup.py 的补权与
+  空骨清理按 DEF- 前缀筛骨（rig_fixup.py:42），无前缀骨会被漏掉。
+--list-candidates 发现模式（2026-12-02 忍者服 v4 实测后加）：**只列候选不手术**，
+  忽略 z 窗口把全部独立壳按「被≥2 根 hostile 骨分食」列出来。
+  为什么不做成"自动全选"：实测该判据对腿（4843v，z=0.01..0.61）和
+  躯干（6433v，z=0.26..0.96）同样命中——它们**本来就该**被 spine/breast 主导，
+  对它们做链骨手术 = 把腿拆成链条，比不做更糟。**z 窗口是用来排除这类
+  "本就该属于该骨的大壳"的，不能靠自动启发式替代人判。**
+  正确用法：先 --list-candidates 看全表 → 挑出真长壳的 z 带 → 用
+  --zmin/--zmax 精确圈定再跑。
 
 判据与死路（先读）：
   - 只对「独立壳」成立；焊合壳（跨关节连体）别用，会撕壳根 → docs/176
@@ -32,11 +47,24 @@ ZMIN = float(kv("--zmin", "0.25")); ZMAX = float(kv("--zmax", "0.85"))
 MINSPAN = float(kv("--min-span", "0.12"))
 MIN_V = int(kv("--min-verts", "200")); REPORT = kv("--report")
 DROP = kv("--drop", "")  # comma bones to exclude from "hostile" bone set (e.g. foot)
+ANCHOR = kv("--anchor", "DEF-spine")   # 链骨挂点；长发挂头骨 DEF-spine.006
+PREFIX = kv("--prefix", "DEF-shell")   # 骨名前缀；必须 DEF-（rig_fixup 只认 DEF-）
+LIST_ONLY = "--list-candidates" in ARGS   # 发现模式：只列候选不手术
+IGNORE_Z = LIST_ONLY                       # 发现模式忽略 z 窗口
 
 bpy.ops.wm.open_mainfile(filepath=BLEND_IN)
-arm = next(o for o in bpy.data.objects if o.type=="ARMATURE" and any("Rig" in o.name or "rig" in o.name for _ in [0]) or o.type=="ARMATURE")
 mesh = max((o for o in bpy.data.objects if o.type=="MESH" and not o.name.startswith(("WGT-","VIS-"))),
            key=lambda o: len(o.data.vertices))
+# 骨架认网格的 ARMATURE 修改器引用，不认对象列表第一个——stageB blend 里
+# metarig 与生成件并存（tripo_stageb 不删 metarig），旧写法 next() 恒取第一个
+# 会选中 metarig，建 DEF- 骨时 KeyError（2026-12-02 忍者服 v4 实测）
+_ref = next((m.object for m in mesh.modifiers if m.type == "ARMATURE" and m.object), None)
+if _ref is not None:
+    arm = _ref
+else:
+    arm = max((o for o in bpy.data.objects if o.type == "ARMATURE"),
+              key=lambda o: len(o.data.bones))
+print("[long_shell] arm=%s mesh=%s" % (arm.name, mesh.name))
 me = mesh.data; n = len(me.vertices)
 assert all(abs(mesh.matrix_world[i][j] - (1.0 if i==j else 0.0)) < 1e-9 for i in range(4) for j in range(4)), "matrix_world 非 identity（docs/174 坑）"
 
@@ -66,7 +94,9 @@ cands = []
 for root, idxs in groups.items():
     if len(idxs) < MIN_V: continue
     p = co[idxs]; zlo, zhi = p[:,2].min(), p[:,2].max()
-    if not (zlo > ZMIN and zhi < ZMAX and zhi-zlo > MINSPAN): continue
+    # 发现模式忽略 z 窗口；手术模式仍受 z 窗口约束（排除"本就该属于该骨的大壳"）
+    if not IGNORE_Z and not (zlo > ZMIN and zhi < ZMAX): continue
+    if zhi-zlo <= MINSPAN: continue
     domn = defaultdict(int)
     for i in idxs: domn[gnames[dom[i]]] += 1
     hostiles = {k for k in domn if is_hostile(k)}
@@ -74,7 +104,21 @@ for root, idxs in groups.items():
     if len(hostiles) >= MULTI_MIN:
         cands.append(dict(idxs=sorted(idxs), zlo=float(zlo), zhi=float(zhi),
                           verts=len(idxs), bones=sorted(hostiles)))
-print("[long_shell] candidates=%d" % len(cands))
+print("[long_shell] candidates=%d (list_only=%s z=[%.3f,%.3f] min_span=%.3f)"
+      % (len(cands), LIST_ONLY, ZMIN, ZMAX, MINSPAN))
+for c in sorted(cands, key=lambda c: -c["verts"]):
+    print("  cand verts=%d z=%.3f..%.3f hostile=%s"
+          % (c["verts"], c["zlo"], c["zhi"], ",".join(c["bones"])))
+
+if LIST_ONLY:
+    print("[long_shell] 发现模式：不手术。挑出真长壳的 z 带后用 --zmin/--zmax 精确圈定。")
+    sys.exit(0)
+
+if not cands:
+    print("[long_shell] WARN 0 候选：z 窗口 [%.3f,%.3f] 可能切掉了高位长壳（如头发 z≈0.98）。"
+          " 先跑 --list-candidates 看全表。" % (ZMIN, ZMAX))
+    print("[long_shell] 不写输出（避免下游把没做手术的 blend 当成做过）")
+    sys.exit(3)
 
 # ---- 手术 ----
 bpy.context.view_layer.objects.active = arm
@@ -87,13 +131,20 @@ info = []
 for c in cands:
     chain_no += 1
     zlo, zhi = c["zlo"], c["zhi"]
-    n1, n2 = "shell%02d_01" % chain_no, "shell%02d_02" % chain_no
-    anchor = eb["DEF-spine"]
+    n1, n2 = "%s%02d_01" % (PREFIX, chain_no), "%s%02d_02" % (PREFIX, chain_no)
+    # 挂点：长发/马尾应挂头骨（DEF-spine.006），挂 DEF-spine 会跟躯干转
+    anchor = eb.get(ANCHOR)
+    if anchor is None:
+        cand = [b.name for b in eb if b.name.startswith("DEF-spine")]
+        anchor = eb.get(sorted(cand)[-1]) if cand else None
+    if anchor is None:
+        print("[long_shell] WARN 找不到挂点骨 %s，跳过链 %02d" % (ANCHOR, chain_no)); continue
     apex, z1, tail = zhi+0.02, zlo+(zhi-zlo)*0.45, zlo-0.05
     b1 = eb.new(n1); b1.head=(0,0,apex); b1.tail=(0,0,z1); b1.use_deform=True; b1.parent=anchor
     b2 = eb.new(n2); b2.head=(0,0,z1); b2.tail=(0,0,tail); b2.use_deform=True; b2.parent=b1; b2.use_connect=True
-    c["bones"] = [n1, n2]
+    c["bones"] = [n1, n2]; c["anchor"] = anchor.name
     info.append(c)
+    print("[chain %02d] anchor=%s bones=%s,%s" % (chain_no, anchor.name, n1, n2))
 bpy.ops.object.mode_set(mode="OBJECT")
 
 for ci, c in enumerate(info, 1):
