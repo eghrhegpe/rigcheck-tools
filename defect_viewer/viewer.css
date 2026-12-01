@@ -657,6 +657,35 @@
     background:#0f1a26; border:1px solid #24506a; border-radius:10px; }
   .uv-srcnote { margin-top:8px; font-size:11px; color:var(--dim); }
   .uv-srcnote.bad { color:#ffb347; }
+  /* S3.5 桥接检查：UV→贴图桥的六项停止条件，与下方 S5 三问块分层，不混成一屏数字 */
+  .s35-bridge { margin:8px 0 12px; padding:11px 13px; background:#101c26;
+    border:1px solid #2b5062; border-left:3px solid #49b7d1; border-radius:8px; }
+  .s35-bridge.empty { border-left-color:#7a5a25; background:#171410; }
+  .s35-bridge h4 { margin:0 0 8px; font-size:13px; color:var(--tx); }
+  .s35-note { font-size:10px; font-weight:400; color:var(--dim); margin-left:8px; }
+  .s35-src { display:flex; gap:10px; align-items:center; flex-wrap:wrap; font-size:11px;
+    color:var(--dim); margin-bottom:7px; }
+  .s35-src code { color:#9fc0e8; }
+  .s35-goto { background:#173243; color:#9fd8ef; border:1px solid #2b6a86; border-radius:6px;
+    padding:3px 9px; font-size:11px; cursor:pointer; }
+  .s35-goto:hover { background:#1e455c; }
+  .s35-row { display:flex; gap:9px; align-items:flex-start; padding:4px 0;
+    font-size:11px; line-height:1.5; border-top:1px solid rgba(255,255,255,.05); }
+  .s35-st { flex:none; width:14px; font-weight:700; font-variant-numeric:tabular-nums; }
+  .s35-st.pass { color:#49d18a; }
+  .s35-st.missing { color:#ffb347; }
+  .s35-st.partial { color:#9fc0e8; }
+  .s35-st.na { color:var(--dim); }
+  .s35-body { color:var(--tx); }
+  .s35-body b { font-weight:600; }
+  .s35-how { display:block; color:var(--dim); font-size:10px; }
+  /* 贴图页（docs/210）：槽位齐不齐的明细 chip + 逐材质行。复用 .uv-q/.uv-verdict/.uv-chip/.uv-tbl。 */
+  .tex-mat { margin-top:8px; font-size:11px; color:var(--tx); display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .tex-mat b { font-weight:600; min-width:6em; }
+  .tex-slot { display:inline-block; padding:2px 7px; border-radius:4px; font-size:10px;
+    border:1px solid var(--line); }
+  .tex-slot.on { color:#7bd88f; border-color:#2f6b43; background:rgba(123,216,143,.08); }
+  .tex-slot.off { color:var(--dim); border-color:var(--line); }
   /* 不在会糊线上的岛：空心 + 半透，颜色之外再给一层形状冗余（154 的口径） */
   .uv-band .hot.above { background:transparent !important; border-style:dashed; opacity:.85; }
   .uv-hot-legend { display:flex; gap:10px; flex-wrap:wrap; font-size:10px; color:var(--dim); align-items:center; }

@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rigcheck_util  # noqa: E402  （显式入 path 兼容 -I 隔离模式：UTF-8 stdio 兜底）
 from rigcheck_util import weld_remap  # noqa: E402  （焊接量化映射唯一实现，R17-F5）
 from rigcheck_util import pad as _pad  # noqa: E402  （显示宽度补空格唯一实现）
+from rigcheck_util import BAND_EDGES, BAND_NAMES  # noqa: E402  （身高带判据单源，docs/211）
 
 rigcheck_util.ensure_utf8_stdio()
 
@@ -125,6 +126,48 @@ def load_mesh(path):
     return load_obj(path)
 
 
+def _bowtie_verts(face_list):
+    """件内「非流形顶点」（蝴蝶结/两个面扇只在一点相接）计数。
+
+    文献口径：非流形顶点 = 该顶点的邻接面按「共享本顶点的边」连通后不止一块。
+    与非流形边（一脚多面）是两个独立缺陷——`nm_ratio` 只看边，看不见它；
+    χ 比 2 大多少往往就等于它的个数（2026-12-01 实测 2/3 件精确相等，docs/712 §落地二）。
+    只作读数，不进 suspect。
+    """
+    v2f = defaultdict(list)
+    for fi, idx in enumerate(face_list):
+        for v in idx:
+            v2f[v].append(fi)
+    bad = 0
+    for v, fis in v2f.items():
+        if len(fis) < 2:
+            continue
+        # 本顶点的入射边 → 面；共享同一条边即同一面扇
+        e2f = defaultdict(list)
+        for fi in fis:
+            idx = face_list[fi]
+            n = len(idx)
+            pos = idx.index(v)
+            a, b = idx[(pos - 1) % n], idx[(pos + 1) % n]
+            e2f[(a, v) if a < v else (v, a)].append(fi)
+            e2f[(b, v) if b < v else (v, b)].append(fi)
+        par = {fi: fi for fi in fis}
+        def _f(x):
+            while par[x] != x:
+                par[x] = par[par[x]]
+                x = par[x]
+            return x
+        for fl in e2f.values():
+            r0 = _f(fl[0])
+            for fi in fl[1:]:
+                r = _f(fi)
+                if r != r0:
+                    par[r] = r0
+        if len({_f(x) for x in fis}) > 1:
+            bad += 1
+    return bad
+
+
 def analyze(path, vertex_maps=False):
     """焊 0.1mm 后按连通块逐件体检。返回部件列表（按顶点数降序）+ 全模型汇总。
 
@@ -178,12 +221,14 @@ def analyze(path, vertex_maps=False):
     # 只作读数、不进 suspect —— 阈值待存量分布出来再定。
     comp_edges = defaultdict(set)
     comp_bedge = defaultdict(set)
+    comp_flist = defaultdict(list)   # 件内面索引元组（算非流形顶点用，docs/712 §落地二）
     vol = defaultdict(float)
     coords = list(zip(xs, ys, zs))
     for idx in wf:
         root = find(idx[0])
         comp_faces[root] += 1
         comp_verts[root].update(idx)
+        comp_flist[root].append(tuple(idx))
         for k in range(len(idx)):
             a, b = idx[k], idx[(k + 1) % len(idx)]
             ek = (a, b) if a < b else (b, a)
@@ -252,6 +297,8 @@ def analyze(path, vertex_maps=False):
             # b=1 且环长大 = 一条破口；b≥2 = 多个独立开口。闭合件 b=0、χ=2(1−g)。
             "boundary_loops": loops[root],
             "chi": chi,
+            # 非流形顶点（蝴蝶结）：χ 与 2 的偏差主要来自它（docs/712 §落地二）。只读数。
+            "nm_verts": _bowtie_verts(comp_flist[root]),
             "volume": round(v, 6),
             # 件包围盒（Y-up 假设与 obj_peek 一致；只用于高度带定位，不当身高）
             "bbox": [round(min(vx), 3), round(max(vx), 3),
@@ -345,16 +392,12 @@ def analyze(path, vertex_maps=False):
 
 
 def band_label(b):
-    """高度带 → 人体部位猜测（Y-up，0=脚 1=头顶）。粗分，仅供定位参考。"""
-    if b >= 0.85:
-        return "头/顶"
-    if b >= 0.70:
-        return "颈/肩"
-    if b >= 0.45:
-        return "胸/腰"
-    if b >= 0.20:
-        return "腿/臀"
-    return "脚"
+    """高度带 → 人体部位猜测（Y-up，0=脚 1=头顶）。粗分，仅供定位参考。
+    阈值不再是本文件私产：与查看器共享 rigcheck_util.BAND_EDGES/BAND_NAMES（docs/211）。"""
+    for i in range(len(BAND_NAMES) - 1, -1, -1):
+        if b >= BAND_EDGES[i]:
+            return BAND_NAMES[i]
+    return BAND_NAMES[0]
 
 
 def print_report(r):

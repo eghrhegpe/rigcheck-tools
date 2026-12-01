@@ -4,8 +4,12 @@
 // 对 import 绑定不存在——跨文件的导入在任何顶层语句执行前就已就绪。
 // 依赖状态的函数（sevCss/applyGating 等读 gate/curAsset）留在 app.js，表在这里只放数据。
 import { UV_BLUR_PX_PER_M, UV_AMPLE_PX_PER_M, UV_OVER_PX_PER_M,
+  RATIO_BAND_SMOOTH, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT,
+  BAND_EDGES as BAND_EDGES_JUDGE, BAND_NAMES as BAND_NAMES_JUDGE,
   FLAG_SPEC as FLAG_SPEC_JUDGE } from './readout_contract.js';
-export { UV_BLUR_PX_PER_M, UV_AMPLE_PX_PER_M, UV_OVER_PX_PER_M };
+export { UV_BLUR_PX_PER_M, UV_AMPLE_PX_PER_M, UV_OVER_PX_PER_M,
+  RATIO_BAND_SMOOTH, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT,
+  BAND_EDGES_JUDGE as BAND_EDGES };
 
 /* ---------- 阶段轴置灰（F8）：页起始阶段 > a.pointer → 灰 + tooltip 给原因与下一步（141 红线⑤显示原因不报错） ---------- */
 // 阶段码对齐教程层（skill 决策表 + docs/018 七站）：S1 参考图 / S2 生成 / S3 体检选版 /
@@ -14,18 +18,19 @@ export { UV_BLUR_PX_PER_M, UV_AMPLE_PX_PER_M, UV_OVER_PX_PER_M };
 // 白模阶段（S3）无骨架无权重，根本没有形变读数——旧值 3 是硬凑，已修正。
 // UV 页流程位置 S3.5（绑骨前的 UV→贴图桥，web-uv-texture.md + 硬规矩⑥）：判据属 S5 本地精修，
 // 但门控认「有没有 UV 读数」（195），不看 stage——此处 STAGE_MIN.uv 只作文档标记，applyGating 对 uv 走独立分支。
-export const STAGE_MIN = { variant: 2, defect: 4, anim: 4, uv: 3.5 };
+export const STAGE_MIN = { variant: 2, defect: 4, anim: 4, uv: 3.5, texture: 3.5 };
 // R12-F2：每页给解锁命令，别让用户去底栏猜（底栏是资产级 action，不是本页入口）
 export const STAGE_CMD = {
   variant: 'python _rigcheck\\run.py status .   # 变体登记见 docs/119 §五',
   defect:  'python _rigcheck\\run.py deliver --asset X --blend x.blend --glb x.glb --out 资产\\asset.json --poses',
   anim:    'python _rigcheck\\anim_defect_export.py <指针 glb> --out reports/defect/<资产>/animdefect_<名>.json',
   uv:      'python _rigcheck\\glb_uv_peek.py <指针 glb> --out reports/uv/<资产>/...',
+  texture: 'python _rigcheck\\glb_texture_peek.py <指针 glb> --out reports/texture/<资产>/...   # docs/210',
 };
 
 /* ---------- 阶段轴页面元数据（副标题文案） ---------- */
 // 顺序与 rail 一致（UV 是绑骨前 S3.5 桥，排在形变/动作 S4 之前）。
-export const PANESET = ['overview', 'refimg', 'variant', 'uv', 'defect', 'anim', 'ledger'];
+export const PANESET = ['overview', 'refimg', 'variant', 'uv', 'texture', 'defect', 'anim', 'ledger'];
 // 描述只留「这页看什么」，阶段看左栏、资产看顶栏、入口看台账/顶栏，不再重复陈述。
 export const PAGE_META = {
   overview: [null, '当前资产', '现状 · 关键读数 · 下一步'],
@@ -36,6 +41,7 @@ export const PAGE_META = {
   defect: [null, '形变定位', '先看结论 → 点姿态进 3D 对准最坏边 → 读数表逐边核对'],
   anim: [null, '动作验收', '动画段 · 逐帧最坏形变'],
   uv: [null, '贴图与 UV', '绑骨前的 UV→贴图桥（S3.5）· 岛数/texel/材质分档判据（S5 本地精修）'],
+  texture: [null, '贴图与材质结构', 'PBR 槽位齐不齐 · 外链闭合 · 尺寸/2的幂/材质数·显存（docs/210）'],
   ledger: [null, '资产与读数台账', '全库状态 · 进门分析 · 读数来源 · 锐评台账'],
 };
 
@@ -97,8 +103,10 @@ export const ROLE_LABEL = {
 };
 export const REF_ORDER = ['art', 'front', 'left', 'right', 'back', 'sheet', 'figma', 'lineart', 'tpose'];
 
-/* ---------- UV 热区（165）：归一化身高五带标签，零新指标 ---------- */
-export const BAND5 = ['脚', '腿/臀', '胸/腰', '颈/肩', '头/顶'];
+/* ---------- UV 热区（165）：归一化身高五带标签，零新指标 ----------
+   阈值与名称都不在前端手抄：rigcheck_util.BAND_EDGES/BAND_NAMES → 生成件 → 这里（docs/211）。
+   part_peek.band_label 用同一份，处理器的件归属和热区标签不会再各说各话。 */
+export const BAND5 = BAND_NAMES_JUDGE;
 
 /* ---------- UV 页三问（docs/139 五轮，REV 2026-12-01b 起的判词三轨）----------
    纯数据：块标题、这一问到底在决定什么、各 code 的处置文案。app.js 只做编排与读数拼装。
@@ -130,6 +138,31 @@ export const UV_DISPOSE = {
 export const UV_CODE_CLASS = { PASS: 'ok', BLUR_MINOR: 'warn', SPREAD: 'warn', NO_TEX: 'warn',
   SAMPLE_FORBIDDEN: 'warn', SAMPLE_OK: 'ok', NO_UV: 'bad', BLUR_MAJOR: 'bad',
   NON_POT: 'bad', DRAWCALL_WARN: 'warn', DRAWCALL_BAD: 'bad', OK: 'ok' };
+
+/* ---------- 贴图页两问（docs/210，REV 2026-12-01a）：PBR 槽位 / 成本。 ----------
+   与 UV 三问分工：UV 页量「UV 结构」（岛数/密度），本页量「贴图与材质结构」（槽位齐不齐/外链闭合/尺寸）。
+   两问互不覆盖：① 槽位决定引擎里有没有凹凸/自发光（此前 grep 零命中，纯靠人眼会漏）；
+   ② 成本决定 draw call/显存/2 的幂。缺 normal/emissive 是普遍现象（生成端 --enable-pbr 进 GLB 只剩 3 张），
+   只报不判负——所以 ① 不设 pass/fail，缺哪项显式列出。 */
+export const TEX_Q = [
+  { key: 'slots', code: 'check_slots', testid: 'vw-tex-q-slots',
+    title: '① 槽位 · 每个材质挂了哪几张 PBR 贴图',
+    ask: '看 baseColor/metalRough（必选）与 normal/emissive/occlusion（可选）齐不齐；外链未 pack 显式报。' },
+  { key: 'cost', code: 'check_cost', testid: 'vw-tex-q-cost',
+    title: '② 成本 · 引擎侧付的是 draw call 还是显存',
+    ask: '看材质数（≈draw call）、每张贴图尺寸与 2 的幂、总 texel→显存(RGBA8)。' },
+];
+export const TEX_DISPOSE = {
+  NO_IMAGE: '零贴图 → 灰模/白模态，属正常（芳乃私服 v4-uv 同款）。贴图等生成端（AGENTS 生成侧入口）。',
+  EXTERNAL_IMG: '外链贴图未 pack → GLB 里只有 uri 引用、读不到字节，引擎可能丢贴图。回生成端重导成 pack 内嵌。',
+  NON_POT: '贴图边长非 2 的幂 → mipmap 不生效，多远都吃最高精度。回生成端重出 2 的幂尺寸。',
+  PBR_INCOMPLETE: 'baseColor 或 metalRough 缺 → 引擎渲不出正确色/粗糙度（glTF 必选槽位）。回生成端补。',
+  DRAWCALL_BAD: '材质严重碎片化 → 回生成端把贴图落到单图集（逐件小贴图 = 蜂窝 UV + N draw call，119 §五）。',
+  DRAWCALL_WARN: '材质数偏高 → 考虑合图集；先确认不是被盖住的静物件。',
+  OK: '结构无红线。normal/emissive 缺失只登记（生成端 --enable-pbr 进 GLB 普遍只给 baseColor+metalRough），不判负。',
+};
+export const TEX_CODE_CLASS = { NO_IMAGE: 'warn', EXTERNAL_IMG: 'bad', NON_POT: 'bad',
+  PBR_INCOMPLETE: 'bad', DRAWCALL_WARN: 'warn', DRAWCALL_BAD: 'bad', OK: 'ok' };
 
 /* ---------- UV 热区配色（195）：绝对阈值分档，与 _rigcheck/glb_uv_peek.py 的 --uvmap band 同档同色 ----------
    **只为显示，不参与判定**：判据单源是 rigcheck_util 的 UV_BLUR_PX_PER_M / UV_AMPLE_PX_PER_M，
@@ -215,6 +248,15 @@ export const PART_ACTION_UNKNOWN = { label: '未识别', color: FLAG_UNKNOWN.col
 /* 开放薄面（docs/712 落地）：b/χ 判出的单片/环带/筒，视觉抽查全是正常布片（头饰/丝带/裙摆），
    part_peek 不把它们写进 suspect；这里给一个「正常薄壳」处置——带标签但不占可疑件。 */
 export const PART_ACTION_SHELL = { label: '正常薄壳', color: '#fac775', rank: 4 };
+/* 处置排序权重（docs/211）：从 FLAG_SPEC.rank 派生——rank 小 = 严重。
+   maxRank+1-rank 与原先 app.js 手抄的 4/3/2/1 逐档等价；哨兵档（薄壳 4 / 未识别 8 /
+   健康 9）不进真判据档，薄壳与未识别占 1、健康 0。新增类别时自动跟着 FLAG_SPEC 走。 */
+export const partActionWeight = act => {
+  if (!act) return 0;
+  const maxRank = Math.max(...FLAG_SPEC.map(s => s.rank));
+  if (act.rank <= maxRank) return maxRank + 1 - act.rank;
+  return act.rank === PART_ACTION_OK.rank ? 0 : 1;
+};
 export const TOPO_SHELL = new Set(['disc', 'annulus', 'tube']);
 export const TOPO_NAME = {
   closed: '闭合', closed_messy: '闭合·高亏格', disc: '单片', annulus: '环带',

@@ -1,6 +1,6 @@
 """pose_edge_by_obj.py — 摆一根骨，按物体报“边长绝对增量”最坏值
 
-    blender -b x.blend -P pose_edge_by_obj.py -- --bone mixamorig:Head --axis X --deg 45 [--glb x.glb]
+    blender -b x.blend -P pose_edge_by_obj.py -- --bone mixamorig:Head --axis X --deg 45 [--glb x.glb] [--gate 8.9 | --height 0.99]
 
 用途：整体最坏值只有一根骨的 92mm 时，需要知道是哪块网格在撕。
 按物体拆开看，通常一眼就能指到头发/衣摆/描边壳。
@@ -17,7 +17,7 @@ from mathutils import Euler, Matrix
 
 import os as _rcu_os, sys as _rcu_sys
 _rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
-from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
+from rigcheck_util import parse_kv_argv as opts, gate_mm  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 from riglib import edge_lengths  # noqa: E402  （探针边长规范实现）
 
 
@@ -47,7 +47,13 @@ def main():
     bone = o.get("bone")
     axis = o.get("axis", "X").upper()
     deg = float(o.get("deg", 45))
-    gate = float(o.get("gate", 8.91))
+    # gate 不再手抄某件的身高换算值（旧默认 8.91 = 0.99m×0.9%，对别的件是错数）。
+    # 口径：--gate 直接给 mm；否则 --height 给米走 rigcheck_util.gate_mm；都没有则不判超线。
+    gate = None
+    if o.get("gate"):
+        gate = float(o["gate"])
+    elif o.get("height"):
+        gate = gate_mm(float(o["height"]))
 
     arms = [a for a in bpy.data.objects if a.type == "ARMATURE"]
     arms.sort(key=lambda a: len(a.data.bones), reverse=True)
@@ -85,12 +91,15 @@ def main():
         da = co[ed[:, 0]] - c0[ed0[:, 0]]
         db = co[ed[:, 1]] - c0[ed0[:, 1]]
         jump = np.linalg.norm(da - db, axis=1)
-        rows.append((float(d.max()), float(np.percentile(d, 99)), int((d > gate).sum()),
+        rows.append((float(d.max()), float(np.percentile(d, 99)),
+                     int((d > gate).sum()) if gate is not None else None,
                      float(jump.max()), name))
-    rows.sort(reverse=True)
-    print(f"OBJ {'name':42s} {'maxL':>8s} {'p99L':>7s} {'gt':>5s} {'maxJump':>8s}")
+    rows.sort(key=lambda r: r[0], reverse=True)
+    print(f"OBJ {'name':42s} {'maxL':>8s} {'p99L':>7s} {'gt':>5s} {'maxJump':>8s}"
+          + ("" if gate is not None else "  （未给 --gate/--height，不判超线）"))
     for mx, p99, gt, jump, name in rows[:8]:
-        print(f"OBJ {name:42s} max={mx:8.2f}mm p99={p99:6.2f} gt={gt:5d} jump={jump:8.2f}mm")
+        gts = f"{gt:5d}" if gt is not None else "    -"
+        print(f"OBJ {name:42s} max={mx:8.2f}mm p99={p99:6.2f} gt={gts} jump={jump:8.2f}mm")
     return 0
 
 

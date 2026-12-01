@@ -46,12 +46,16 @@
     "vw-anim-asset": "动作页归属标注",
     "vw-uv-body": "UV 页内容",
     "vw-uv-asset": "UV 页归属标注",
+    "vw-tex-body": "贴图页内容（docs/210）",
+    "vw-tex-asset": "贴图页归属标注",
     "vw-uv-hot": "UV 热区定位面板容器（无热区读数时隐藏）",
     "vw-uv-hot-src": "UV 热区：当前报告来源/中位密度标注",
     "vw-uv-hot-body": "UV 热区：投影图 + 点选详情容器",
     "vw-uv-q-method": "UV 页三问块①：方法（岛数/vt → 本地能否采样取色）——生成式静态，字面量在 js/configs.js 的 UV_Q spec",
     "vw-uv-q-quality": "UV 页三问块②：观感（低密度岛占表面面积 + 岛分色图）——生成式静态，同上",
     "vw-uv-q-cost": "UV 页三问块③：成本（材质数 draw call / 显存 / 2 的幂）——生成式静态，同上",
+    "vw-tex-q-slots": "贴图页两问块①：槽位（PBR 槽位齐不齐 + 外链闭合）——生成式静态，字面量在 js/configs.js 的 TEX_Q spec",
+    "vw-tex-q-cost": "贴图页两问块②：成本（材质数 draw call / 尺寸 / 2 的幂 / 显存）——生成式静态，同上",
     "vw-ledger-status": "台账状态行",
     "vw-asset-grid": "台账资产栅格",
     "vw-intake-grid": "进门分析栅格",
@@ -100,6 +104,7 @@
     "vw-pane-defect": "页容器：形变",
     "vw-pane-anim": "页容器：动作",
     "vw-pane-uv": "页容器：贴图 UV",
+    "vw-pane-texture": "页容器：贴图与材质结构（docs/210）",
     "vw-pane-ledger": "页容器：台账",
     "vw-tab-overview": "阶段轴按钮：概览",
     "vw-tab-refimg": "阶段轴按钮：素材",
@@ -107,6 +112,7 @@
     "vw-tab-defect": "阶段轴按钮：形变",
     "vw-tab-anim": "阶段轴按钮：动作",
     "vw-tab-uv": "阶段轴按钮：贴图 UV",
+    "vw-tab-texture": "阶段轴按钮：贴图与材质结构（docs/210）",
     "vw-tab-ledger": "阶段轴按钮：台账",
     "vw-ledger-tab-assets": "台账子页按钮：资产总览",
     "vw-ledger-tab-intake": "台账子页按钮：进门分析",
@@ -189,14 +195,20 @@
     "vw-uv-ptrnote": "UV 页指针件披露条（指针 GLB 本身无贴图、自动切到带贴图件时才出现，195）",
     "vw-uv-srcnote": "UV 页大预览归属条（写明这张画布读的是哪份 defect、是否跨资产，195 与 193 同族）",
     "vw-uv-verdict": "UV 页顶部主判词条（chip=verdict_code + rev 陈旧标注）",
+    "vw-s35-bridge": "S3.5 桥接检查卡（读资产根 S3.5检查.json；未登记也显式出条，不静默）",
+    "vw-s35-row": "S3.5 桥接检查逐项行（动态，配 status=pass/missing/partial/na）",
+    "vw-s35-goto": "S3.5 桥接检查：定位权威源 UV 读数的按钮（动态，配 data-stem）",
     "vw-uv-map": "UV 岛分色图（glb_uv_peek --uvmap 产物，逐岛按密度档平涂）",
     "vw-uv-table": "UV 逐件对照表（列=决策列，非全量指标）",
-    "vw-uv-row": "UV 逐件表行（配 data-i，点行/Enter 切换三问块的选中读数）"
+    "vw-uv-row": "UV 逐件表行（配 data-i，点行/Enter 切换三问块的选中读数）",
+    "vw-tex-verdict": "贴图页顶部主判词条（chip=verdict + rev 陈旧标注，docs/210）",
+    "vw-tex-table": "贴图逐件对照表（列=材质数/贴图数/外链/verdict）",
+    "vw-tex-row": "贴图逐件表行（配 data-i，点行/Enter 切换两问块的选中读数）"
   },
   "url_params": {
     "_doc": "可寻址的 URL 查询参数。改 URL = 改视图状态，脚本可据此直接落到指定读数与姿态。",
     "asset": "资产目录名（status.json 的 dir）",
-    "tab": "阶段轴页：overview/refimg/variant/defect/anim/uv/ledger（旧值 part 兼容：映射到 variant+vtab=parts）",
+    "tab": "阶段轴页：overview/refimg/variant/defect/anim/uv/texture/ledger（旧值 part 兼容：映射到 variant+vtab=parts）",
     "vtab": "变体页内部 tab：overview/3d/quad/data/parts（parts=分件预期）",
     "vmode": "白模诊断模式：clay/comp/sus/flags/band（仅 3D tab，sus 为默认不写进 URL）",
     "data": "读数 json 的仓库相对路径",
@@ -228,6 +240,8 @@
       "ready": "首屏完成",
       "asset": "当前资产目录名",
       "asset_status": "当前资产状态",
+      "outfit": "当前服装归属（顶栏选择器/URL ?outfit 同源；208 补——脚本无需解析 URL 即知在看哪套）",
+      "gen": "当前生成源（顶栏选择器/URL ?gen 同源；208 补）",
       "tab": "当前阶段页",
       "vtab": "变体页内部 tab（非变体页为 null）",
       "vmode": "白模诊断模式（仅变体页 3D tab，其余为 null）",
@@ -389,6 +403,15 @@
       ],
       "aria-current": [
         "'aria-current'"
+      ],
+      "刷新出口统一": [
+        "emitStateHook",
+        "emitStateHook = emitState",
+        "emitStateHook();"
+      ],
+      "选择态归属守卫": [
+        "_uvHotDir !== dir",
+        "_vPicked = null;"
       ]
     },
     "keyboard": [

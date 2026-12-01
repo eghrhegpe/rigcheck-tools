@@ -271,6 +271,10 @@ def _refimgs(adir):
     except Exception:
         pass
     refs = aj.get("refs") or {}
+    # 单一事实源：主服装先看 asset.json.files.primary_outfit —— 必须与 status_scan.py
+    # 的 rec["primary_outfit"] 同口径，否则顶栏（读 status）与参考图页（读本接口）
+    # 会对同一角色给出不同服装名（2026-12-01 实测 5 个资产退化成「默认」）。
+    declared_outfit = (aj.get("files") or {}).get("primary_outfit")
 
     def _to_root(rel):
         return f"{adir}/{rel}".replace("\\", "/")
@@ -305,7 +309,7 @@ def _refimgs(adir):
         # 多服装：auth=各服装 + 顶层主服装（隐式）。顶层 refs.character_art 首段目录名
         # （如「校服」）通常不登记在 refs.outfits，但必须作为一个服装 tab 存在：
         # 否则它的图在推测层只是 outfit=None，会漏进旁套 tab（docs/716 串素材事故）。
-        main_name = implicit_main_outfit(refs, base)
+        main_name = declared_outfit or implicit_main_outfit(refs, base)
         if main_name and main_name not in outfits and has_top:
             outfits = {main_name: top, **outfits}
         elif main_name in outfits:
@@ -316,10 +320,13 @@ def _refimgs(adir):
         primary = main_name if main_name in outfits else next(
             (str(n) for n, s in out_doc.items() if (s or {}).get("character_art")), None)
     else:
-        # 单服装（存量）：顶层 refs 折进「默认」服装
+        # 单服装（存量）：顶层 refs 折进「默认」服装；但若 asset.json 已声明
+        # primary_outfit，就用声明名而不是硬造「默认」——顶栏选择器拿的是声明名，
+        # 用「默认」会让前端二次选主服装时退档，显示另一套的图（传递链分裂）。
+        name = declared_outfit or "默认"
         if has_top:
-            outfits = {"默认": top}
-        primary = "默认" if has_top else None
+            outfits = {name: top}
+        primary = name if has_top else None
 
     # ── 推测层：迁移后图已住进规范槽位目录（参考图/{原始立绘,手办图,views}，docs/138），
     #    角色判定**目录名优先**（路径由迁移保证，可靠），文件名关键词仅兜底旧散图。
@@ -500,6 +507,21 @@ def _asset_dir_names():
 _DIRS_CACHE = []
 
 
+def _invalidate_status_derived():
+    """status.json 被重写后，所有「由它派生」的缓存必须一起失效（2026-12-01 刷新审计）。
+
+    此前两处刷新出口（/api/status?force=1、/api/new-asset）只重跑了 run.py status，
+    没清这两张派生表：
+      · _DIRS_CACHE 是 60s TTL → 新建资产后最多一分钟，/api/datasources 的归属判定
+        仍拿旧目录表，新读数的 asset= 落到 None（前端显示「归属未知」）；
+      · _INTAKE_CACHE 按 txt 自身 mtime+size 缓存，但值里的 asset 字段依赖目录表——
+        txt 没变、目录表变了，缓存行就带着过期归属继续上屏。
+    与前端 critData 漏随 clearCaches 失效是同一族问题：缓存与它的依赖源不同步。
+    """
+    _DIRS_CACHE[:] = []
+    _INTAKE_CACHE.clear()
+
+
 def _asset_of(fp):
     """读数 → 资产目录：按路径**段**命中资产目录名（不是子串，防「千恋万花」串到别的资产）。
     defect json 自带绝对 glb/source 路径，这就是归属真源；命中不了回 None（前端标「归属未知」）。"""
@@ -588,6 +610,33 @@ def _whitelist_obj(rec, rel):
             if n == rel_norm or (prefix and f"{prefix}/{n}" == rel_norm):
                 cand = os.path.normpath(os.path.join(ROOT, mdir, n))
                 return cand if os.path.isfile(cand) else None
+    return None
+
+
+def _parts_json_for(rec, rel):
+    """变体名 → 对应的 part_peek *_parts.json（与 _partmap 同一 stem 规则，别再手拼 basename）。
+
+    R28-F9：obj-three 是 part_peek 判据的派生显示快照。缓存失效判据必须看到判据件的
+    mtime，否则判据重跑而 OBJ 没动时 three.json 会继续端着旧 suspect（实测 24 组活跃变体
+    12 组分叉）。这里复用 duplicate_variant_scope / variant_readout_stem，跨源/同源子目录
+    重名都按 E2 契约取同一份 parts.json。
+    """
+    adir = rec.get("dir") or ""
+    rel_norm = str(rel).replace("\\", "/")
+    dups, inner = duplicate_variant_scope(rec)
+    for md in rec.get("model_dirs") or []:
+        mdir = md.get("dir")
+        if not mdir:
+            continue
+        md_rel = str(mdir).replace("\\", "/")
+        prefix = md_rel[len(adir) + 1:] if adir and md_rel.startswith(adir + "/") else md_rel
+        for n in (md.get("objs") or []) + (md.get("glbs") or []):
+            n_norm = str(n).replace("\\", "/")
+            if n_norm != rel_norm and not (prefix and f"{prefix}/{n_norm}" == rel_norm):
+                continue
+            base = os.path.splitext(os.path.basename(n_norm))[0]
+            stem = variant_readout_stem(mdir, n_norm, base in dups, base in inner.get(mdir, set()))
+            return os.path.join(REPORTS, "part", adir, stem + "_parts.json")
     return None
 
 
@@ -681,6 +730,24 @@ def _uvreports(adir):
     for fp in sorted(glob.glob(os.path.join(udir, "*.json")), key=os.path.getmtime, reverse=True):
         try:
             out["reports"].append({"file": "/_rigcheck/reports/uv/" + adir + "/" + os.path.basename(fp),
+                                   "mtime": os.path.getmtime(fp), **_load_json_checked(fp)})
+        except Exception:
+            pass
+    return out
+
+
+def _texreports(adir):
+    """贴图/材质结构读数（docs/210 第一刀产物），与 _uvreports 同构。
+    读 reports/texture/<资产>/*.json —— 由 glb_texture_peek.py --json 产出。
+    """
+    out = {"asset": adir, "reports": [], "error": None}
+    err = _asset_dir_ok(adir)
+    if err:
+        return {**out, "error": f"非法资产目录名（{err}）"}
+    tdir = os.path.join(REPORTS, "texture", adir)
+    for fp in sorted(glob.glob(os.path.join(tdir, "*.json")), key=os.path.getmtime, reverse=True):
+        try:
+            out["reports"].append({"file": "/_rigcheck/reports/texture/" + adir + "/" + os.path.basename(fp),
                                    "mtime": os.path.getmtime(fp), **_load_json_checked(fp)})
         except Exception:
             pass
@@ -797,6 +864,8 @@ class Handler(SimpleHTTPRequestHandler):
                         except subprocess.TimeoutExpired:
                             d_stale = True
                             _oplog("status refresh TIMEOUT >120s — 回旧读数(stale)")
+                        # status 重写后，依赖它的目录名/intake 归属缓存一起失效（刷新审计）
+                        _invalidate_status_derived()
             try:
                 d = _load_json_checked(sp)
             except Exception as e:
@@ -855,8 +924,12 @@ class Handler(SimpleHTTPRequestHandler):
             # _three.json → 第二件命中第一件缓存串读数（2026-12-01 复核）。rel 是相对 model_dir 的路径。
             stem = os.path.splitext(rel.replace("\\", "/"))[0].replace("/", "__")
             out = os.path.join(REPORTS, "part", adir, stem + "_three.json")
+            # R28-F9：判据真源 = part_peek parts.json；three.json 只是它的显示派生快照。
+            # 旧判据只看源 OBJ mtime：判据重跑、OBJ 没动时缓存继续端着旧 suspect。
+            pj = _parts_json_for(rec, rel)
+            deps = [src] + ([pj] if pj and os.path.isfile(pj) else [])
             need = True
-            if os.path.isfile(out) and os.path.getmtime(out) >= os.path.getmtime(src):
+            if os.path.isfile(out) and os.path.getmtime(out) >= max(os.path.getmtime(x) for x in deps):
                 try:
                     # schema 升级（新增 facing 字段）后旧缓存缺该键 → 重生成，别让前端拿到无朝向的旧 JSON
                     need = "facing" not in json.loads(_raw_json_bytes(out))
@@ -865,7 +938,11 @@ class Handler(SimpleHTTPRequestHandler):
             if need:
                 try:
                     from obj_three import build
-                    r = build(src)
+                    # R28-F9：parts.json 是判据真源，不能让 three.json 自己重算一套"suspect"。
+                    override = None
+                    if pj and os.path.isfile(pj):
+                        override = _load_json_checked(pj).get("parts")
+                    r = build(src, parts_override=override)
                     if "error" in r:
                         return self._json({"error": r["error"]}, 500)
                     write_json(out, r)   # 原子替换，防半截文件（同 status 写入惯例）
@@ -875,6 +952,9 @@ class Handler(SimpleHTTPRequestHandler):
         if p == "/api/uv":           # 142/E3：贴图UV页(F6)读数，=E2 契约路径
             qs = parse_qs(urlparse(self.path).query)
             return self._json(_uvreports(qs.get("dir", [""])[0]))
+        if p == "/api/texture":      # 210：贴图审核页读数（PBR 槽位/外链/尺寸），=_uvreports 同构
+            qs = parse_qs(urlparse(self.path).query)
+            return self._json(_texreports(qs.get("dir", [""])[0]))
         if p == "/api/intake":
             out = []
             d = os.path.join(REPORTS, "intake")
@@ -1074,6 +1154,8 @@ class Handler(SimpleHTTPRequestHandler):
                             _oplog("new-asset status refresh FAILED rc=%d", sr.returncode)
                     except Exception as e:
                         _oplog("new-asset status refresh ERROR %s", e)
+                    # 即使 status 刷新失败也要清派生缓存：留着旧的目录表只会继续错判归属
+                    _invalidate_status_derived()
             except subprocess.TimeoutExpired:
                 return self._json({"error": "建资产超时(>60s)"}, 504)
             return self._json({"ok": True, "dir": name, "status_refresh": status_refresh,
@@ -1224,6 +1306,9 @@ def _port_busy(port):
         s.settimeout(0.5)
         return s.connect_ex(("127.0.0.1", port)) == 0
 
+class _ViewerHTTPServer(ThreadingHTTPServer):
+    request_queue_size = 128   # R28-F12：默认 5，无头 Edge 首屏并发连接挤爆队列 → ERR_CONNECTION_REFUSED（docs/211）
+
 def main(port=8123, log=None):
     """起服务。run.py serve 直接把 port 传进来（R13-F10：入口收进编排器）。
     --log PATH（155）：stderr 同时落盘。控制台一关证据就没——暗失败审计的高危项
@@ -1256,7 +1341,7 @@ def main(port=8123, log=None):
             print(f"[viewer] ⚠ 日志落盘失败({e})，只出控制台", flush=True)
     global VIEWER_STARTED
     VIEWER_STARTED = time.time()
-    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    srv = _ViewerHTTPServer(("127.0.0.1", port), Handler)
     threading.Thread(target=_warm_meta_cache, daemon=True, name="meta-warm").start()
     # flush：启动器常把输出重定向到日志/管道，无缓冲时这两行会一直压在缓冲区，
     # 用户看不到端口，只能等请求回来才知道服务起没起（2026-11-30 实测 serve.sh >log 为空）

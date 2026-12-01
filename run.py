@@ -199,6 +199,10 @@ def _layout_scan(d: Path) -> dict:
             # GUI 数据件（docs/717）：人工确认的局部重绘候选，viewer 只读渲染红/绿框；
             # 不是中间件草稿，删了 GUI 就没图可看。
             info.append(f"局部重绘候选数据（GUI 只读，docs/717）：{rel}")
+        elif name == "S3.5检查.json":
+            # GUI 数据件（docs/204）：UV→贴图桥接检查的登记载体，每项带 detail 现状 + how 补法，
+            # viewer S3.5 桥接卡读它；不是中间件草稿。判中间件会逼人删掉桥接检查数据。
+            info.append(f"S3.5 桥接检查数据（GUI 只读，docs/204）：{rel}")
         elif name.startswith(("dbg_", "diag_")):
             hard.append(f"中间件文件：{rel}")
         elif ext in LAYOUT_MID_EXTS:
@@ -455,6 +459,45 @@ def cmd_gate(a) -> int:
     verdict, ok, bad = summarise_gate(out)
     print(f"  结构闸门 {verdict}：PASS {ok} / FAIL {bad}  → {out}")
     return 1 if bad else 0
+
+
+def cmd_texture(a) -> int:
+    """贴图/材质结构检查（docs/210 第一刀）：PBR 槽位齐不齐 / 外链闭合 / 尺寸·2的幂·材质数。
+    单文件模式跑探针；结构硬伤（NO_IMAGE/EXTERNAL_IMG/NON_POT）退码 1，纯提示档退码 0。
+    """
+    from glb_texture_peek import probe_texture, _verdict  # 延迟 import，避免拖慢 run.py 启动
+    path = Path(a.path)
+    if not path.exists():
+        raise SystemExit(f"找不到 {path}")
+    r = probe_texture(str(path))
+    r["verdict"] = _verdict(r)
+    # 打印判读（与探针 main 同款，但这里走库函数避免双解析）
+    from glb_texture_peek import REV
+    print(f"== 贴图/材质结构检查 {r['file']} (rev {REV}) ==")
+    print(f"  materials={r['n_materials']}  textures={r['n_textures']}  images={r['n_images']}"
+          f"  external={r['external_images']}")
+    if r["unique_sizes"]:
+        sizes_desc = " ".join(f"{u['w']}x{u['h']}{'✓POT' if u['pot'] else '✗非2幂'}"
+                              for u in r["unique_sizes"])
+        print(f"  贴图尺寸: {sizes_desc}")
+        print(f"  总 texel={r['total_texels']:,}  显存≈{r['vram_mb']} MB (RGBA8)")
+    miss = {k: v for k, v in r["slot_missing"].items() if v > 0}
+    ext = {k: v for k, v in r["slot_external"].items() if v > 0}
+    if miss:
+        print(f"  ⚠ PBR 槽位缺失: {miss}")
+    if ext:
+        print(f"  ⚠ 外链贴图（未 pack）影响槽位: {ext}")
+    if not miss and not ext:
+        print(f"  ✓ PBR 槽位齐全、无外链")
+    print(f"  主判词: {r['verdict']}")
+    if a.out:
+        out = Path(a.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        from rigcheck_util import write_json
+        write_json(out, r)
+        print(f"  → 读数 {out}")
+    # 结构硬伤退 1（结构闸门口径），纯提示档（PBR 缺 normal/emissive、DRAWCALL_*）退 0
+    return 1 if r["verdict"] in ("NO_IMAGE", "EXTERNAL_IMG", "NON_POT") else 0
 
 
 def cmd_deliver(a) -> int:
@@ -1010,6 +1053,89 @@ def cmd_docdup(a) -> int:
     return 1 if problems else 0
 
 
+def cmd_dedup(a) -> int:
+    """统一查重入口：一条命令聚合三层重复/该动手信号（只读、不阻断）。
+
+    为什么单列命令而不塞进 doctor：查重结果是「信息提示」，重复文件 81MB 是历史事实，
+    塞进 doctor 会让提交前体检永远红（假红灯，与 layout 1327 条同病）。这里只读聚合、
+    退出码恒 0，给人看的是「该动手清单」，不是门禁。
+
+    三层：① 文件级内容重复（file_dedup，给去留建议）② 文档结论重复（docdup）
+          ③ 接手「这活干过没」/ 悬空引用（status.json 现成读数，不重跑 status 写盘）。
+    """
+    import file_dedup as fd
+    import docdup as dd
+
+    root = Path(a.path).resolve()
+    print("═" * 64)
+    print("统一查重 dedup（只读 · 不阻断 · 退出码恒 0）")
+    print("═" * 64)
+
+    # ① 文件级
+    fd_data = fd.scan(root, min_size_kb=a.min_size_kb)
+    json_path = Path(a.json_out) if getattr(a, "json_out", None) else REPORTS / "dedup_files.json"
+    try:
+        json_path.parent.mkdir(parents=True, exist_ok=True)
+        json_path.write_text(json.dumps(fd_data, ensure_ascii=False, indent=2),
+                             encoding="utf-8")
+    except OSError as e:
+        print(f"  · 读数落盘失败（不影响查重）：{e}")
+    print(f"\n【① 重复文件】{len(fd_data['groups'])} 组 / 白占 "
+          f"{fd_data['waste_bytes']/1024/1024:.1f}MB"
+          f"（≥{fd_data['min_size_kb']}KB，已排除第三方/快照/缓存）")
+    if fd_data["groups"]:
+        print(fd.format_report(fd_data, top=a.top))
+    else:
+        print("  ✅ 无重复文件")
+
+    # ② 文档级
+    if a.skip_docs:
+        print("\n【② 文档结论重复】（--skip-docs 跳过）")
+    else:
+        problems, infos = dd.lint(root, include_notes=a.include_notes)
+        print(f"\n【② 文档结论重复】{len(problems)} 个问题 / {len(infos)} 条提醒")
+        for p in problems[:a.top]:
+            print("  × " + p)
+        for i in infos:
+            print("  · " + i)
+
+    # ③ 接手级：读现成 status.json（不重跑，避免写盘）；--refresh-status 才重跑
+    if a.refresh_status:
+        cmd_status(a, json_out=None)
+    sp = REPORTS / "status.json"
+    print("\n【③ 接手查重 / 悬空引用】")
+    if not sp.exists():
+        print("  · 无 status.json，先跑 run.py status .（或加 --refresh-status）")
+    else:
+        try:
+            sj = json.loads(sp.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as e:
+            print(f"  · status.json 读失败：{e}")
+        else:
+            # red/yellow 在 status.json 里是计数(int)，md_dangling 是 list——别对 int 取 len
+            def _cnt(v):
+                return v if isinstance(v, int) else len(v or [])
+
+            red = sj.get("red", 0)
+            yellow = sj.get("yellow", 0)
+            dangling = sj.get("md_dangling") or []
+            print(f"  · 红 {_cnt(red)} / 黄 {_cnt(yellow)} / 文档悬空引用 {_cnt(dangling)}")
+            for d in (dangling[:a.top] if isinstance(dangling, list) else []):
+                if isinstance(d, dict):
+                    miss = (d.get("misses") or [{}])[0].get("ref", "?")
+                    print(f"    - {d.get('md', '?')}: {miss}"[:120])
+                else:
+                    print("    - " + str(d)[:110])
+
+    # 汇总：只列 A 级（敢删的）为「该动手」，其余交人工
+    agrade = [g for g in fd_data["groups"] if g["grade"] == "A"]
+    print("\n" + "═" * 64)
+    print(f"汇总：文件重复 {len(fd_data['groups'])} 组（其中 A 级可清理 {len(agrade)} 组）/ "
+          f"白占 {fd_data['waste_bytes']/1024/1024:.1f}MB"
+          f"　← 本命令不删任何文件，删前逐条确认")
+    return 0
+
+
 def cmd_table(a) -> int:
     """手写文档里的「机器可导出片段」生成 / 校验（docgen）。
 
@@ -1509,6 +1635,12 @@ def main(argv=None) -> int:
     g.add_argument("--out")
     g.set_defaults(func=cmd_gate)
 
+    tx = sub.add_parser("texture", help="贴图/材质结构检查：PBR 槽位/外链闭合/尺寸·2的幂·材质数（docs/210 第一刀）",
+                        parents=[common])
+    tx.add_argument("path", nargs="?", default=".", help="单个 .glb 文件")
+    tx.add_argument("--out", help="机读读数落盘路径（可选）")
+    tx.set_defaults(func=cmd_texture)
+
     b = sub.add_parser("budget", help="入场预算：面数/骨数/面骨比（不是出库闸门）", parents=[common])
     b.add_argument("path", nargs="?", default=".", help="资产树或单个 asset.json")
     b.add_argument("--tier", default="pc", choices=sorted(BUDGET_TIERS),
@@ -1651,6 +1783,18 @@ def main(argv=None) -> int:
     dd.add_argument("--min-sent", type=int, default=24,
                     help="跨文件逐字同句的最短长度（默认 24 字，越低误报越多）")
     dd.set_defaults(func=cmd_docdup)
+
+    du = sub.add_parser("dedup", help="统一查重：一条命令聚合三层（文件重复/文档结论/接手悬空），只读不阻断",
+                        parents=[common])
+    du.add_argument("path", nargs="?", default=".", help="仓库根")
+    du.add_argument("--min-size-kb", type=int, default=1, help="重复文件检测的最小文件 KB（默认 1）")
+    du.add_argument("--top", type=int, default=10, help="每层最多列几条明细（默认 10）")
+    du.add_argument("--include-notes", action="store_true", help="文档层把资产 说明.md 也纳入（默认排除）")
+    du.add_argument("--skip-docs", action="store_true", help="跳过第②层文档结论查重")
+    du.add_argument("--refresh-status", action="store_true", help="第③层前先重跑 status（会写 status.json；默认读现成）")
+    du.add_argument("--json", dest="json_out", default=None,
+                    help="把文件级读数写到指定 json（默认 _rigcheck/reports/dedup_files.json）")
+    du.set_defaults(func=cmd_dedup)
 
     cr = sub.add_parser("critique", help="锐评结论台账校验：预先声明的主题域 + 三档 + 证据必挂 + 落地必填",
                         parents=[common])

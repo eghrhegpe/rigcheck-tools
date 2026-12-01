@@ -19,7 +19,7 @@ def _fmt_ratio(r: float) -> str:
 def fit_obj(path: str, bones: int | None = None):
     """OBJ：纯 Python（复用 obj_peek 的解析与焊接模拟）。返回 (rows, verdict)。"""
     from obj_peek import peek
-    from rigcheck_util import BUDGET_TIERS, _ratio_band
+    from rigcheck_util import BUDGET_TIERS, _ratio_band, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT
 
     p = peek(path)
     tri = p["tri_equiv"]
@@ -45,9 +45,9 @@ def fit_obj(path: str, bones: int | None = None):
     bl = (bones,) if bones else (150, 60)
     est = "｜".join(f"@{b}骨={_fmt_ratio(tri / b)}（{_ratio_band(tri / b)}）" for b in bl)
     r60 = tri / (bones or 60)
-    row("BLOCKED" if r60 > 10000 else ("WARN" if r60 > 2000 else "OK"),
+    row("BLOCKED" if r60 > RATIO_BAND_HARD_SPLIT else ("WARN" if r60 > RATIO_BAND_DOABLE else "OK"),
         "面骨比", f"预测 {est}",
-        "" if r60 <= 2000 else (">10,000 绑不动这块面——先减面" if r60 > 10000
+        "" if r60 <= RATIO_BAND_DOABLE else (">10,000 绑不动这块面——先减面" if r60 > RATIO_BAND_HARD_SPLIT
                                 else ">2,000 硬分段必现——预算二级骨链或接受 known_limits"))
 
     # ③ 焊接（连通块 / 重合顶点；焊接模拟已内建在 peek 里）
@@ -161,7 +161,7 @@ def fit_obj(path: str, bones: int | None = None):
 def fit_glb(path: str, tier: str = "pc"):
     """GLB：复用 glb_gate 的解析与结构判定（纯 Python，不开 Blender）。"""
     import glb_gate
-    from rigcheck_util import BUDGET_TIERS, _ratio_band
+    from rigcheck_util import BUDGET_TIERS, _ratio_band, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT
 
     g = glb_gate.gate(path)
     tri, joints = g.get("triangles", 0), g.get("joints", 0)
@@ -182,9 +182,9 @@ def fit_glb(path: str, tier: str = "pc"):
     # ② 面骨比（已绑件是实测值，不是预测）
     if joints:
         r = tri / joints
-        row("BLOCKED" if r > 10000 else ("WARN" if r > 2000 else "OK"),
+        row("BLOCKED" if r > RATIO_BAND_HARD_SPLIT else ("WARN" if r > RATIO_BAND_DOABLE else "OK"),
             "面骨比", f"实测 {tri:,}/{joints} = {_fmt_ratio(r)}（{_ratio_band(r)}）",
-            "" if r <= 2000 else "硬分段/绑不动——known_limits 或回生成端减面")
+            "" if r <= RATIO_BAND_DOABLE else "硬分段/绑不动——known_limits 或回生成端减面")
 
     # ③ 预算档位
     lim = BUDGET_TIERS[tier]["tri"]

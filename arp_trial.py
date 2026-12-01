@@ -10,7 +10,7 @@
 
 用法：
   blender -b "莲-50k-最终绑定.blend" --python _rigcheck/arp_trial.py -- \
-      --out-blend reports/_arp_lian.blend --out-glb reports/_arp_lian.glb [--no-fingers]
+      --out-blend legacy/lian_graft/_arp_lian.blend --out-glb legacy/lian_graft/_arp_lian.glb [--no-fingers]
 
 参数：
   --no-fingers  把手指参考骨连同 *_ref 链一起删掉（拟物手角色更贴近自建 24 骨的预算）；

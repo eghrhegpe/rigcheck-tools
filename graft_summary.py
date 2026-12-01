@@ -16,13 +16,15 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把�
 from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # 本文件无 __main__ 入口（模块级直跑），编码兜底放这里；docs/143 修复 #6
 
 REP = Path(__file__).resolve().parent / "reports"
+# ARP/graft 试验大件（419MB 二进制）已从 reports/ 迁到 legacy/lian_graft/，不进库
+GRAFT = REP.parent / "legacy" / "lian_graft"
 
 CASES = [
     ("own24", "自建 24 骨（骨热权重，交付版）", "autorig_lian_own24_glb.json",
-     "../../永不枯萎的世界与终焉之花-莲/生成基础建模/莲-50k-最终绑定.glb"),
+     REP / "../../永不枯萎的世界与终焉之花-莲/生成基础建模/莲-50k-最终绑定.glb"),
     ("rigify", "Rigify 31 DEF", "autorig_lian_rigify_glb_joints16.json", None),
-    ("arp", "ARP 67 DEF（原样导出）", "autorig_lian_arp_glb.json", "_arp_lian.glb"),
-    ("graft", "ARP 权重 → 自建 24 骨（接回）", "autorig_lian_graft_glb.json", "_graft_lian.glb"),
+    ("arp", "ARP 67 DEF（原样导出）", "autorig_lian_arp_glb.json", GRAFT / "_arp_lian.glb"),
+    ("graft", "ARP 权重 → 自建 24 骨（接回）", "autorig_lian_graft_glb.json", GRAFT / "_graft_lian.glb"),
 ]
 
 
@@ -48,7 +50,7 @@ for key, label, rep, glb in CASES:
     rows.append({
         "key": key,
         "label": label,
-        "joints": glb_skin(REP / glb)[0] if glb else None,
+        "joints": glb_skin(glb)[0] if glb else None,
         "bones": len(d.get("bones_filter") or []) or None,
         "poses": d["poses_run"],
         "fail": d["failed_poses"],

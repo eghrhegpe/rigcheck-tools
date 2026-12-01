@@ -25,8 +25,25 @@ UV_ISLAND_GATE = 200
 UV_BLUR_PX_PER_M = 500
 UV_AMPLE_PX_PER_M = 2000
 # 过密档起点（岛分色图的「绿」、热区的第 4 档）。2026-12-01 从 glb_uv_peek 的 `* 5` 常量收上来：
-# 前端 configs.js 有同值镜像（doctor/toollint 的 uv-threshold-mirror 静态比对两边），改这里要一起改。
+# 前端不再手抄——本文件是单源，`toollint --write-viewer-contract` 把 UV_*/FLAG_SPEC 生成
+# defect_viewer/js/readout_contract.js，configs.js 只 import 它。改这里后重跑该命令刷新生成件即可，
+# doctor/toollint 的 uv-mirror 硬检「生成件是否过期 + configs.js 有无再抄一份」。
 UV_OVER_PX_PER_M = UV_AMPLE_PX_PER_M * 5
+
+# 面骨比定性档（run.py cmd_budget / rigfit / 变体页预算卡共用）。此前 500/2000/10000
+# 在 _ratio_band 与前端 app.js renderVariantBudget 各硬写一份，无镜像闸；2026-12-01
+# 刷新审计收成单源：本文件 → toollint --write-viewer-contract → readout_contract.js → 前端 import。
+RATIO_BAND_SMOOTH = 500
+RATIO_BAND_DOABLE = 2000
+RATIO_BAND_HARD_SPLIT = 10000
+
+# 身高带分档（Y-up，0=脚 1=头顶）。2026-12-01 职责审计收敛：此前 part_peek.band_label
+# 与查看器 app.js bandSpan 各写一份阈值，UV 热区标签还按 k*20 等分排布——真实档宽是
+# 20/25/25/15/16%，标签与档位错位。真源放这里，经生成件 → configs.js → app.js 单向下发。
+# 注意上界 1.01 是「含头顶」的哨兵，不是归一化坐标上限。
+BAND_EDGES = (0.0, 0.20, 0.45, 0.70, 0.85, 1.01)
+BAND_NAMES = ("脚", "腿/臀", "胸/腰", "颈/肩", "头/顶")
+
 # 「会糊」必须带面积：莲 113 个低密度岛若合计只占表面 1%，与裙摆整片糊不是一回事。
 # 大岛判据 = 该岛世界面积 ≥ 全网格表面积的 0.5%（1.5m 角色上约 ≥10cm²，肉眼可看清单块）。
 UV_MAJOR_ISLAND_AREA_PCT = 0.5
@@ -37,8 +54,8 @@ UV_DRAWCALL_WARN = 20
 UV_DRAWCALL_BAD = 50
 
 # 可疑件判据类别（161/162）：part_peek 的 suspect 串 → 类别码 / 处置动作。
-# 单源在这里；前端 defect_viewer/js/configs.js 是显示镜像，toollint/flag-spec-mirror 硬比对
-# code/name/tokens/action/rank——改一边必须改另一边（同 uv-threshold-mirror 的范式）。
+# 单源在这里；`toollint --write-viewer-contract` 生成 readout_contract.js，configs.js 只 import 它并按
+# code 合并显示色（FLAG_STYLE 在 configs.js，判据值不在）。改这里后重跑该命令，别在前端再抄一份表。
 # 码值沿用 161：0 健康 / 1 薄壳 / 2 负体积 / 3 碎 / 4 开壳 / 5 非流形 / 6 未识别。
 # **主类别 = 最需处置项，不是「第一个 token」**：part_peek 会把多个 flag 拼成一个串
 # （如「负体积 碎97%」），取首项会让 3D 分色（蓝=负体积）与表格处置（回生成端补面）判成两类。
@@ -93,11 +110,11 @@ SNAPSHOT_BACKUP_DIR = "资产工作台改造第二环，重构资产区结构设
 
 def _ratio_band(ratio: float) -> str:
     """面骨比的定性档（run.py budget / rigfit 共用同一口径）。"""
-    if ratio <= 500:
+    if ratio <= RATIO_BAND_SMOOTH:
         return "顺"
-    if ratio <= 2000:
+    if ratio <= RATIO_BAND_DOABLE:
         return "可做"
-    if ratio <= 10000:
+    if ratio <= RATIO_BAND_HARD_SPLIT:
         return "硬分段必现"
     return "绑不动"
 

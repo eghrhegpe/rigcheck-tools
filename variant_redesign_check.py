@@ -100,7 +100,14 @@ def main():
                         ok = True; break
                     await asyncio.sleep(0.4)
                 if not ok:
-                    return {"ready": False, "error": "variant 页未就绪"}
+                    # R28-F12：只报「未就绪」分不清 app.js 没加载（连接被拒）与渲染没跑出来。
+                    diag = await ev("""(() => ({
+                      viewerReady: !!window.__viewerReady, hasV: !!window.__V,
+                      readyState: document.readyState,
+                      scriptCount: document.scripts.length,
+                      vcard: document.querySelectorAll('#variantGrid .vcard').length
+                    }))()""")
+                    return {"ready": False, "error": "variant 页未就绪", "diag": diag}
                 errs = await ev("(window.__vlog ? window.__vlog() : [])") or []
 
                 # B：全版矩阵（无需勾选）

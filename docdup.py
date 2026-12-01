@@ -102,17 +102,29 @@ def _shingles(t: str, sh_len: int, step: int) -> set:
 
 
 # ------------------------------------------------------------------ ③ 短语扩散
+# 中文判定：_clean 剥光空白后按固定步长切短语，纯英文路径会被切成
+# "ython_rigche"/"------------" 这类碎片——实测 413 条里前 30 全 cjk=0，
+# 全是噪声（docs/查重认知）。只认含中文的句子片段，才是「同一结论」的候选。
+def _cjk_count(s: str) -> int:
+    return sum(1 for ch in s if "\u4e00" <= ch <= "\u9fff")
+
+
 def check_phrases(texts: dict, phrase_len: int = 12, step: int = 6,
-                  min_files: int = 3) -> dict:
+                  min_files: int = 3, min_cjk: int = 6) -> dict:
     """高频短语扩散 → {短语: set(文件)}。只报在 ≥min_files 个文件里出现过的，
-    供「同一结论是否养在多处」的人工判读（不阻断）。"""
+    供「同一结论是否养在多处」的人工判读（不阻断）。
+
+    min_cjk 过滤：剥空白后切出的英文路径/分隔符碎片（------------、known_limits、
+    ython_rigche）是这份 docs 仓库的固有噪声——每条都在几十个文件出现，却无语义。
+    只保留含 ≥min_cjk 个中文字符的片段，否则整份报告前 10 条全是垃圾。
+    """
     cnt: collections.Counter = collections.Counter()
     where: dict[str, set] = collections.defaultdict(set)
     for rp, t in texts.items():
         seen = set()
         for i in range(0, len(t) - phrase_len + 1, step):
             ph = t[i:i + phrase_len]
-            if ph in seen:
+            if ph in seen or _cjk_count(ph) < min_cjk:
                 continue
             seen.add(ph)
             cnt[ph] += 1
@@ -148,13 +160,15 @@ def lint(root: Path, include_notes: bool = False, contain_pct: float = 40.0,
             f"近重复文件对（包含率 {cont:.0%}，共享 {inter} 个 {30} 字片段）："
             f"{a}  <->  {b}——同一结论养在两处，选真源（并进编号文档 / 挂 auto 块 / 索引瘦一行）")
 
-    # ③ 高频短语扩散（infos——只报 top 10 摘要，不阻断）
+    # ③ 高频短语扩散（infos——不阻断）
+    # 判据：带中文的复用片段绝大多数是「跨文档正常引用」（同一结论被多处引用
+    # 是 docs 的应有之义），不是「同一结论养两处」——后者由 ② 包含率抓。
+    # 所以这里只报数量 + 一句判读提示，不再列 top10 制造焦虑（旧版 top10 还
+    # 全是 ------------ 这种无中文噪声，见 docs/查重认知）。
     spread = check_phrases(texts)
-    top = sorted(spread.items(), key=lambda x: -len(x[1]))[:10]
-    if top:
-        infos.append(f"高频短语扩散（≥3 文件）：{len(spread)} 条，top {len(top)}（供人工判读，不阻断）：")
-        for ph, ws in top:
-            infos.append(f"  [{len(ws)} 文件] {ph[:50]}")
+    if spread:
+        infos.append(f"中文复用片段（≥3 文件）：{len(spread)} 条——多为跨文档正常引用，"
+                     f"「同一结论养两处」请看上方包含率；本层不阻断。")
 
     return problems, infos
 

@@ -732,6 +732,10 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None) -> dict:
     # 「指针 ≥S5」是阶段口径，但 UV 读数由 variant_scan 认 files.glb 指针跑，S4 指针件也常有读数
     # （实测 8 件有读数的资产里 5 件指针停在 S4，页面把有数据的资产全锁在门外）。
     rec["uv_reports"] = len(list(uv_dir.glob("*.json"))) if uv_dir.is_dir() else 0
+    # 210：贴图结构读数计数（同 uv_reports 口径），供 viewer 贴图页门禁。
+    # 读数由 glb_texture_peek.py --json 产出到 reports/texture/<资产>/。
+    tex_dir = root / "_rigcheck" / "reports" / "texture" / d.name
+    rec["texture_reports"] = len(list(tex_dir.glob("*.json"))) if tex_dir.is_dir() else 0
     for v in rec["versions"]:
         if v["stage"] != 5 or ".glb" not in v["exts"]:
             continue

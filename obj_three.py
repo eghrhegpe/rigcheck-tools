@@ -67,8 +67,13 @@ def load_raw_mesh(path):
     return load_raw_obj(path)
 
 
-def build(path):
-    """源 .obj|.glb → three 几何 dict（schema 见模块头）。part_peek 的 suspect/parts 作权威口径。"""
+def build(path, parts_override=None):
+    """源 .obj|.glb → three 几何 dict（schema 见模块头）。part_peek 的 suspect/parts 作权威口径。
+
+    R28-F9：服务端必须把对应 *_parts.json 的 parts 传进来（parts_override），不要自己重跑
+    analyze 后拿新判据当权威——否则 parts.json 未随判据重跑时，3D 分色/指导栏会跟逐件表
+    对不上。几何（vertex_comp/positions）仍由本函数现算，只把件级判据换成权威读数。
+    """
     (xs, ys, zs), polys = load_raw_mesh(path)
     nv = len(xs)
     # 性能护栏：白模页每次「现读现生成」几何，positions 是嵌套 list、前端还要 positions.flat()
@@ -80,6 +85,10 @@ def build(path):
     r = analyze(path, vertex_maps=True)
     if "error" in r:
         return r
+    if parts_override is not None:
+        if not isinstance(parts_override, list) or len(parts_override) != len(r["parts"]):
+            return {"error": "parts.json 件数与现算不一致：先重跑 part_peek，别用旧读数铺 3D 色"}
+        r["parts"] = parts_override   # 判据真源；几何/连通仍用本次现算结果
     vertex_comp = r["vertex_comp"]  # 原始 1-based 顶点（列表 0-based）→ 件下标
 
     tris = []       # flat 0-based

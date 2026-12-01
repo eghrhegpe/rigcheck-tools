@@ -49,6 +49,7 @@ window.addEventListener("error", function (ev) {
   <button data-testid="vw-tab-refimg" data-tab="refimg" data-tip="素材：立绘、手办图、四视图与线稿"><span class="nav-icon">▣</span><span class="nav-text">素材</span><span class="nav-stage">S1</span></button>
   <button data-testid="vw-tab-variant" data-tab="variant" data-tip="变体：白模全量登记与 objdiff 对比"><span class="nav-icon">▤</span><span class="nav-text">变体</span><span class="nav-stage">S2</span></button>
   <button data-testid="vw-tab-uv" data-tab="uv" data-tip="贴图 UV：绑骨前的 UV→贴图桥（S3.5）；岛数/texel/材质分档判据属 S5 本地精修"><span class="nav-icon">◈</span><span class="nav-text">贴图 UV</span><span class="nav-stage">S3.5</span></button>
+  <button data-testid="vw-tab-texture" data-tab="texture" data-tip="贴图与材质结构：PBR 槽位齐不齐、外链闭合、尺寸/2的幂/材质数·显存（docs/210）"><span class="nav-icon">◈</span><span class="nav-text">贴图材质</span><span class="nav-stage">S3.5</span></button>
   <button data-testid="vw-tab-defect" data-tab="defect" data-tip="形变：3D 超线边与接缝定位（绑骨出库后）"><span class="nav-icon">◇</span><span class="nav-text">形变</span><span class="nav-stage">S4</span></button>
   <button data-testid="vw-tab-anim" data-tab="anim" data-tip="动作：逐帧超线边与骨归因"><span class="nav-icon">▶</span><span class="nav-text">动作</span><span class="nav-stage">S4</span></button>
   <div class="nav-label secondary">数据</div>
@@ -224,6 +225,11 @@ window.addEventListener("error", function (ev) {
         </div>
       </section>
 
+      <section id="pane-texture" data-testid="vw-pane-texture" class="pane" style="display:none;">
+        <div id="texAsset" data-testid="vw-tex-asset" class="data-stamp stamp-time"></div>
+        <div id="texBody" data-testid="vw-tex-body"></div>
+      </section>
+
       <section id="pane-ledger" data-testid="vw-pane-ledger" class="pane" style="display:none; flex-direction:column; padding:0;">
         <div class="ltabs">
           <button data-testid="vw-ledger-tab-assets" data-sec="assets" class="on">资产总览</button>
@@ -290,7 +296,7 @@ window.addEventListener("error", function (ev) {
           <details><summary>闸门口径</summary><p>主指标 = 边长绝对增量 mm；gate = 身高 × 0.9%。峰值与超线边数成对读。接缝分同壳错位与跨件错位；UV 岛 &gt; 200 禁采样型取色。</p></details>
           <details><summary>台账三个数各是什么</summary><p><b>形变峰值</b> = 全 438 姿态里 <code>max_mm</code> 最大的那条（asset.json <code>checks.deform_probe.peak_*</code>）；<b>撕边最多</b> = 按超线边数排序的首条（<code>worst[0]</code>），两者不同属正常，标「未取全量」说明该件还没补 <code>peak_*</code>，按 <code>manifest.py --backfill-over</code> 补。<b>超线边</b> = 全量姿态 <code>gt_edge</code> 之和（<code>over_total</code>），标「最坏5姿态合计」说明只有子集和。<b>超线姿态 N/M</b> 来自探针 <code>failed_poses</code>（语义是「超线的姿态数」，不是跑失败）。</p></details>
           <details><summary>读数新鲜度</summary><p>卡片「读数新鲜度」比的是 asset.json <code>files.*_sha</code>（固化/补写那一刻的交付件指纹）。只有 <code>backup_manifest</code> 可比时报警 <code>STALE_NO_FROZEN_SHA</code>，指纹是事后补的报警 <code>STAMPED_BASELINE</code>——两者都说明「冻结以来没变」尚未被证明，别把 <code>copy_only</code> 读成「肯定没重导」。补指纹：<code>manifest.py --stamp-sha --out 资产目录\asset.json</code>。</p></details>
-          <details><summary>阶段轴语义</summary><p>素材 S0 → 变体 S1（含「分件预期」第五 tab）→ 形变 S2–S3 → 动作 S4 → 贴图 UV S5。分件读数随变体登记一起取，不再单开入口；置灰只认说明.md 的阶段指针与指针件存在性。</p></details>
+          <details><summary>阶段轴语义</summary><p>素材 S1 → 变体 S2（含「分件预期」第五 tab）→ 贴图 UV S3.5（绑骨前的 UV→贴图桥；岛数/texel/材质分档判据属 S5 本地精修）→ 形变 S4 → 动作 S4。阶段码以 skill 决策表为准（docs/202/204），与左栏按钮上的角标逐项对应；贴图 UV 前移到形变之前，因为 UV 没验过绑骨后贴图对不上。分件读数随变体登记一起取，不再单开入口；置灰只认说明.md 的阶段指针与指针件存在性。</p></details>
           <details><summary>数据边界</summary><p>页面只渲染 Blender 探针读数，不重新计算指标。原始 JSON、命令和探针来源均保留在数据源与详情区域。</p></details>
         </div>
       </section>

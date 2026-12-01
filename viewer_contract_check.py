@@ -160,7 +160,8 @@ def main():
                 dom_ids = json.loads(dom_ids) if isinstance(dom_ids, str) else (dom_ids or [])
                 # UV 页三问块是「进 uv tab 才渲染」的生成式 DOM，本页（defect）查不到——
                 # 不算缺失，但也不放过：下面专门导航到 tab=uv 逐个查活 DOM。
-                deferred = {"vw-uv-q-method", "vw-uv-q-quality", "vw-uv-q-cost"}
+                deferred = {"vw-uv-q-method", "vw-uv-q-quality", "vw-uv-q-cost",
+                            "vw-tex-q-slots", "vw-tex-q-cost"}
                 missing = sorted(set(static_ids) - set(dom_ids) - deferred)
                 check("静态 testid 全部出现在活 DOM 里", not missing,
                       f"{len(static_ids)} 个声明，DOM 缺 {len(missing)}：{missing[:8]}"
@@ -277,6 +278,35 @@ def main():
                     check("点 UV 表行切换三问块的选中读数", str(on) == "1", f"选中行 data-i={on}")
                 else:
                     check("UV 表行数 ≥1（本资产只有一份读数，跳过点选）", (rows or 0) >= 1, f"{rows} 行")
+
+                # ── 贴图页（210）：两问块进页才渲染的生成式 DOM，同 UV 页口径。
+                #    证明「两问块 + 判词条 + 逐件表在活 DOM、点行真会换读数」。零贴图件（NO_IMAGE）
+                #    也是合法态，不额外查图——本页无图要出，槽位明细是文字 chip。
+                tex_url = f"http://127.0.0.1:{a.serve_port}/?asset={quote(a.asset)}&tab=texture"
+                cmdt = await _cdp(ws, tex_url, "!!(window.__viewerReady && window.__V)", 45)
+
+                async def evt(expr):
+                    r = await cmdt("Runtime.evaluate", expression=expr, returnByValue=True)
+                    if r.get("exceptionDetails"):
+                        return {"__error__": str(r["exceptionDetails"])[:300]}
+                    return r.get("result", {}).get("value")
+
+                dom_tex = json.loads(await evt(
+                    "JSON.stringify([...document.querySelectorAll('[data-testid]')]"
+                    ".map(e=>e.getAttribute('data-testid')))") or "[]")
+                need_tex = [t for t in ("vw-tex-verdict", "vw-tex-q-slots",
+                                        "vw-tex-q-cost", "vw-tex-table", "vw-tex-row") if t not in dom_tex]
+                check("贴图页两问块与对照表出现在活 DOM 里", not need_tex,
+                      f"贴图页 {len(dom_tex)} 个 testid，缺 {need_tex}")
+                trows = await evt("document.querySelectorAll('[data-testid=\"vw-tex-row\"]').length")
+                if (trows or 0) > 1:
+                    await evt("document.querySelectorAll('[data-testid=\"vw-tex-row\"]')[1].click()")
+                    await asyncio.sleep(1.0)
+                    ton = await evt("(document.querySelector('[data-testid=\"vw-tex-row\"].on')||{}).dataset"
+                                    "?.i ?? null")
+                    check("点贴图表行切换两问块的选中读数", str(ton) == "1", f"选中行 data-i={ton}")
+                else:
+                    check("贴图表行数 ≥1（本资产只有一份读数，跳过点选）", (trows or 0) >= 1, f"{trows} 行")
 
                 # ── 锐评台账页（194）：静态清单只证明源码在，这里证明「真取到数、列没错位、筛选真生效」。
                 #    列错位是实测抓出来的：状态格写成 <td>${cell(x)}</td>（cell 自己带 td）→
