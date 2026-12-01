@@ -128,7 +128,10 @@ def main():
                 multi_ok = (len(out_names) > 1 and pick["outfitShown"]
                             and pick["outfits"] == out_names
                             and geom.get("selW", 0) > 40 and geom.get("inView") is True)
-                gen_ok = (len(gen_names) < 2 and not pick["genShown"])  # 丛雨单源 → 隐藏
+                # 丛雨 2026-12-01 起有 2 个生成源（tripo3d-p2 + 混元3d-3.1）；单源隐藏 / 多源显示+选项匹配 两分支都覆盖
+                gen_ok = ((len(gen_names) < 2 and not pick["genShown"])
+                          or (len(gen_names) >= 2 and pick["genShown"] is True
+                              and pick["gens"] == gen_names))
 
                 # ② 切服装：角标文案与图片跟着变
                 before = await ev("""(() => ({ tag: document.querySelector('.hero-basis span')?.textContent,
@@ -201,7 +204,7 @@ def main():
                          and mg_pick.get("opts") == mg_names and "gen=" in (mg_url or ""))
                 await shot("multi_gen")
 
-                # ⑦ 变体页按生成源过滤：混元源有 1 个 .obj 变体，p2 源纯 GLB → 提示无 .obj
+                # ⑦ 变体页按生成源过滤：两源各自登记自有变体（2026-12-01 起 GLB 也登记，tripo 不再是"无 .obj 变体"）
                 await ev("document.querySelector('#rail button[data-tab=variant]').click()")
                 await asyncio.sleep(1.0)
                 v_hunyuan = await ev("""(() => ({ n: document.querySelectorAll('.vcard').length,
@@ -212,8 +215,8 @@ def main():
                 await asyncio.sleep(1.0)
                 v_tripo = await ev("""(() => ({ n: document.querySelectorAll('.vcard').length,
                     note: (document.querySelector('#variantGrid .guide')?.textContent||'').trim().slice(0,80) }))()""")
-                v_ok = (v_hunyuan["n"] == 1 and "生成源" in v_hunyuan["note"]
-                        and v_tripo["n"] == 0 and "无 .obj 变体" in v_tripo["note"])
+                v_ok = (v_hunyuan["n"] >= 1 and "生成源" in v_hunyuan["note"]
+                        and v_tripo["n"] >= 1 and "登记" in v_tripo["note"])
                 await shot("variant_filtered")
 
                 errors = await ev("(window.__vlog?window.__vlog():[]).length")

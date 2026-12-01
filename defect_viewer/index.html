@@ -27,7 +27,14 @@ window.addEventListener("error", function (ev) {
   <div class="brand"><span class="brand-mark">R</span><div><strong>资产控制台</strong><small>RIG CHECK</small></div></div>
   <div class="top-divider"></div>
   <label class="asset-picker"><span>当前资产</span><select id="gasset" data-testid="vw-asset-select"><option>— 选择资产 —</option></select></label>
-  <span id="assetStatus" data-testid="vw-asset-status" class="status-badge">未选择资产</span>
+  <!-- 198：资产上下文（服装/生成源）统一收在顶栏一处；页头不再重复放选择器。
+       199 R2：顶栏不再常驻状态徽章——全库 8/8 件都是 PASS_WITH_LIMITS，橙灯没有区分度
+       且吓唬萌新；状态仍以机读字段留在 asset.json / 概览页 hero 卡（主动查看处）。
+       两套 testid 都保留（vw-dim-picker / vw-outfit-select / vw-gen-select），只挪 DOM 归属。 -->
+  <div id="dimPick" data-testid="vw-dim-picker">
+    <label class="dim" id="dimOutfitWrap" hidden>服装 <select id="outfitSel" data-testid="vw-outfit-select" aria-label="选择服装"></select></label>
+    <label class="dim" id="dimGenWrap" hidden>生成源 <select id="genSel" data-testid="vw-gen-select" aria-label="选择生成源"></select></label>
+  </div>
   <div id="stepper" data-testid="vw-stepper" title="当前资产阶段指针（说明.md，run.py status 解析）"></div>
   <span class="spacer"></span>
   <span id="pill-p" class="legacy-pill"></span><span id="pill-w" class="legacy-pill"></span>
@@ -39,11 +46,11 @@ window.addEventListener("error", function (ev) {
 <nav id="rail" data-testid="vw-rail" aria-label="阶段轴">
   <div class="nav-label">工作流</div>
   <button data-testid="vw-tab-overview" data-tab="overview" data-tip="当前资产的状态、关键指标与下一步"><span class="nav-icon">◫</span><span class="nav-text">资产概览</span><span class="nav-stage">S0–S6</span></button>
-  <button data-testid="vw-tab-refimg" data-tab="refimg" data-tip="素材：立绘、手办图、四视图与线稿"><span class="nav-icon">▣</span><span class="nav-text">素材</span><span class="nav-stage">S0</span></button>
-  <button data-testid="vw-tab-variant" data-tab="variant" data-tip="变体：白模全量登记与 objdiff 对比"><span class="nav-icon">▤</span><span class="nav-text">变体</span><span class="nav-stage">S1</span></button>
-  <button data-testid="vw-tab-defect" data-tab="defect" data-tip="形变：3D 超线边与接缝定位"><span class="nav-icon">◇</span><span class="nav-text">形变</span><span class="nav-stage">S2–S3</span></button>
+  <button data-testid="vw-tab-refimg" data-tab="refimg" data-tip="素材：立绘、手办图、四视图与线稿"><span class="nav-icon">▣</span><span class="nav-text">素材</span><span class="nav-stage">S1</span></button>
+  <button data-testid="vw-tab-variant" data-tab="variant" data-tip="变体：白模全量登记与 objdiff 对比"><span class="nav-icon">▤</span><span class="nav-text">变体</span><span class="nav-stage">S2</span></button>
+  <button data-testid="vw-tab-uv" data-tab="uv" data-tip="贴图 UV：绑骨前的 UV→贴图桥（S3.5）；岛数/texel/材质分档判据属 S5 本地精修"><span class="nav-icon">◈</span><span class="nav-text">贴图 UV</span><span class="nav-stage">S3.5</span></button>
+  <button data-testid="vw-tab-defect" data-tab="defect" data-tip="形变：3D 超线边与接缝定位（绑骨出库后）"><span class="nav-icon">◇</span><span class="nav-text">形变</span><span class="nav-stage">S4</span></button>
   <button data-testid="vw-tab-anim" data-tab="anim" data-tip="动作：逐帧超线边与骨归因"><span class="nav-icon">▶</span><span class="nav-text">动作</span><span class="nav-stage">S4</span></button>
-  <button data-testid="vw-tab-uv" data-tab="uv" data-tip="贴图 UV：岛数、texel 密度与预览"><span class="nav-icon">◈</span><span class="nav-text">贴图 UV</span><span class="nav-stage">S5</span></button>
   <div class="nav-label secondary">数据</div>
   <button data-testid="vw-tab-ledger" data-tab="ledger" data-tip="台账：资产总览、进门分析、数据源与口径"><span class="nav-icon">≡</span><span class="nav-text">台账</span><span class="nav-stage">ALL</span></button>
   <div class="rail-spacer"></div>
@@ -54,10 +61,6 @@ window.addEventListener("error", function (ev) {
   <section id="stageArea">
     <header id="pageHeader">
       <div><div id="pageEyebrow" class="eyebrow"></div><h1 id="pageTitle" data-testid="vw-page-title"></h1><p id="pageDesc" data-testid="vw-page-desc"></p></div>
-      <div id="dimPick" data-testid="vw-dim-picker">
-        <label class="dim" id="dimOutfitWrap" hidden>服装 <select id="outfitSel" data-testid="vw-outfit-select" aria-label="选择服装"></select></label>
-        <label class="dim" id="dimGenWrap" hidden>生成源 <select id="genSel" data-testid="vw-gen-select" aria-label="选择生成源"></select></label>
-      </div>
       <button id="pageAction" data-testid="vw-page-action" class="primary-button">资产库</button>
     </header>
     <div id="paneHost">
@@ -73,6 +76,7 @@ window.addEventListener("error", function (ev) {
         <!-- 164：五个按钮由 app.js 的 V_TAB_SPECS 生成（DOM / 显隐 / 键盘 / 门控共用一份声明） -->
         <div class="vtabs" id="vTabs" data-testid="vw-vtabs" role="tablist" aria-label="变体页视图"></div>
         <div id="vTabsNote" data-testid="vw-vtabs-note" role="status" hidden></div>
+        <div id="vRedrawBanner" data-testid="vw-redraw-banner"></div>
         <div id="vViewOverview" role="tabpanel" tabindex="0">
           <div id="vBudget" data-testid="vw-variant-budget" class="vbudget" hidden></div>
           <div id="variantGrid" data-testid="vw-variant-grid" class="vgrid"></div>
@@ -90,6 +94,7 @@ window.addEventListener("error", function (ev) {
                   <button class="vmode" data-mode="flags" data-testid="vw-vmode-flags" aria-pressed="false">判据分色</button>
                   <button class="vmode" data-mode="band" data-testid="vw-vmode-band" aria-pressed="false">高度带</button>
                 </div>
+                <div id="vlegend" class="vmode-legend" data-testid="vw-variant-legend"></div>
                 <div id="vtoggles" role="group" aria-label="白模显示开关" style="margin-top:7px">
                   <label><input type="checkbox" id="vMesh" data-testid="vw-vlayer-mesh" checked> 网格</label>
                   <label><input type="checkbox" id="vWire" data-testid="vw-vlayer-wire"> 线框</label>
@@ -99,8 +104,6 @@ window.addEventListener("error", function (ev) {
                   <button class="vview" data-view="side">侧视图</button>
                   <button class="vview" data-view="back">背视图</button>
                 </div></details>
-              <details class="layer-section" open><summary>颜色图例</summary>
-                <div id="vlegend" data-testid="vw-variant-legend"></div></details>
               <details class="layer-section" open><summary>诊断提示</summary>
                 <div id="vGuide" class="vguide" data-testid="vw-variant-guide"></div></details>
               <div class="vhint">拖动旋转 · 滚轮缩放 · 点件看判据<br>形变/接缝层在「形变」页。</div>
@@ -108,6 +111,10 @@ window.addEventListener("error", function (ev) {
           </div>
         </div>
         <div id="vViewData" role="tabpanel" tabindex="0" hidden>
+          <div id="variantSelection" data-testid="vw-variant-selection" class="sel-panel">
+            <div id="variantSelectionTitle" data-testid="vw-variant-selection-title" class="sel-title"></div>
+            <div id="variantSelectionChart" data-testid="vw-variant-selection-chart" class="sel-chart"></div>
+          </div>
           <div id="variantDiff" data-testid="vw-variant-diff" class="diff-panel"></div>
         </div>
         <div id="vViewParts" role="tabpanel" tabindex="0" hidden data-testid="vw-variant-parts">
@@ -301,10 +308,7 @@ window.addEventListener("error", function (ev) {
 
 <aside id="drawer" data-testid="vw-drawer" class="closed" role="dialog" aria-label="资产库" aria-hidden="true" inert>
   <div class="drawer-head">
-    <div class="panel-tabs" role="group" aria-label="选择面板">
-      <button id="tabLibrary" aria-pressed="true">资产库</button>
-      <button id="tabInspector" aria-pressed="false">检查器</button>
-    </div>
+    <strong>资产库</strong>
     <button id="drawerToggle" title="收起面板" aria-label="收起面板">×</button>
   </div>
   <div id="paneLibrary">
@@ -322,10 +326,6 @@ window.addEventListener("error", function (ev) {
     </div>
     <div id="drawerGrid" data-testid="vw-drawer-list"></div>
   </div>
-  <aside id="inspector" data-testid="vw-inspector" role="complementary" aria-label="当前检查器" hidden>
-    <div class="inspector-head"><strong>当前检查器</strong><button id="btnInspectorClose" title="收起检查器" aria-label="收起检查器">×</button></div>
-    <div id="inspectorBody" data-testid="vw-inspector-body"></div>
-  </aside>
 </aside>
 
 <div id="toast" data-testid="vw-toast" role="status" aria-live="polite"></div>

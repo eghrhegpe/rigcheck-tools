@@ -17,8 +17,9 @@ schema 对齐（与 defect_export.py 一致，前端零改动即可渲）：
   edges       nested [[a,b],...]（真实拓扑线框，去重无向边；四边面不含对角线）
   components  FLAT   int[]（每顶点所属件在 parts 的下标；= part_peek 焊后连通块）
   suspect     FLAT   0/1[]（该顶点所在件 part_peek 是否标 suspect——纯展示，不算新数值）
-  flags       FLAT   int[]（该顶点所在件的主判据类别 0健康/1薄壳/2负体积/3碎/4开壳/5非流形；
-                            从 part_peek 已判的 suspect 字符串解析，不新算指标）
+  flags       FLAT   int[]（该顶点所在件的主类别 0健康/1薄壳/2负体积/3碎/4开壳/5非流形/6未识别；
+                            从 part_peek 已判的 suspect 字符串解析，**取最需处置项**，
+                            单源 rigcheck_util.flag_of，不新算指标）
   bands       FLAT   int[]（该顶点所在件的高度带 0脚/1腿臀/2胸腰/3颈肩/4头顶；
                             从 part_peek 已判的 y_band 映射，绑骨预期用）
   severity    空 []（白模无形变，不铺热力通道）
@@ -100,14 +101,13 @@ def build(path):
     suspect = [part_sus[ci] if 0 <= ci < len(part_sus) else 0 for ci in vertex_comp]
 
     # 161/162：判据类别 + 高度带逐顶点。全部从 part_peek 已判字段解析映射，零新增指标。
-    # 主判据取 suspect 字符串第一个 flag（薄壳/负体积/碎/开壳/非流形）——与逐件表文案同口径。
-    _FLAG_CODE = {"薄壳": 1, "负体积": 2, "碎": 3, "开壳": 4, "非流形": 5}
+    # 类别码走 rigcheck_util.flag_of（单源）：**取最需处置项，不取第一个 token**——
+    # suspect 串是多 flag 拼接（「负体积 碎97%」），取首项会让本函数铺的 3D 色
+    # 与前端表格「处置」列判成两类（存量 2381 件实测分叉 15.2%）。前端同表镜像见 configs.js。
     part_flags = []
     part_bands = []
     for p in r["parts"]:
-        first = (p.get("suspect") or "").split()[0] if p.get("suspect") else ""
-        code = next((v for k, v in _FLAG_CODE.items() if first.startswith(k)), 0)
-        part_flags.append(code)
+        part_flags.append(rigcheck_util.flag_of(p.get("suspect") or ""))
         yb = p.get("y_band") or 0
         part_bands.append(0 if yb < .20 else 1 if yb < .45 else 2 if yb < .70
                           else 3 if yb < .85 else 4)

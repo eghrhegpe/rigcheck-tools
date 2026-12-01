@@ -20,6 +20,7 @@ from pathlib import Path
 # `python -I` 下单文件调试时脚本目录不在 sys.path，手动补一次。
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rigcheck_util import pad as _pad  # noqa: E402  纯 Python 侧唯一实现（run.py 共用）
+from rigcheck_util import implicit_main_outfit  # noqa: E402  顶层主服装隐式服装（docs/716）
 
 
 def _mt(p: Path) -> datetime:
@@ -140,26 +141,37 @@ def _mesh_files(d: Path, ext: str, seen: set | None = None) -> list:
     以及生成源整棵内名为 `_split` 的分件夹（R19-S4，见下方注释）。
     R18-F1：v3 层二/层三把件埋到两层以下，旧一层直扫实测漏掉 6 资产
     （丛雨 obj_count=0 / 百可花 _source_tri=None），改整树收集。
-    服装层（docs/138：含 参考图/绑定成品/生成源 的一级子目录）是衣服不是模型，
-    里面的 .obj 是分件素材不进 obj 输入侧——与旧口径行为一致，不误收。
+    服装层（docs/138：含 参考图/绑定成品/生成源 的一级子目录）本身不是模型，
+    但其内部 `生成源（…）/…` 子树是**该服装的模型输入侧**（docs/713 B 方案）：
+    进入服装层只收生成源子树，参考图/绑定成品/散落分件素材仍排除。
+    存量 12 资产的服装层内均无生成源目录，此改动对存量零行为差。
     """
+    def _collect_model_tree(base: Path):
+        # R19：排除 _split/ 分件夹——莲实测 智能网格/3-拆件/_split/{arms,face…}.obj
+        # 被当变体数进 obj_count（7≠1）。分件按**夹子**排除而非文件名
+        # （对照测试 test_variant_scan.py：S4 排 _split 6/6，S5 排分件名在中文分件/
+        # 撞 token 整模上各崩一次）。整模即便住在 3-拆件/ 里也照数。
+        return [q for q in base.rglob("*")
+                if q.is_file() and q.suffix.lower() == ext
+                and "_split" not in q.relative_to(base).parts]  # R20-F1: 只看 base 以下分量，仓库路径含 _split 不误杀
+
     out = []
     for name, isd in _listing(d):
         if not isd or name.startswith((".", "_")) or name == "绑定成品":
             continue
         p = d / name
-        if name == "参考图" or _is_outfit_dir(p):
-            continue            # 参考图槽位/服装层：非模型输入侧
+        if name == "参考图":
+            continue            # 参考图槽位：非模型输入侧
         try:
-            if name == "生成源" or name.startswith("生成源"):
+            if _is_outfit_dir(p):
+                # 服装层：只进里面的 生成源* 子树（docs/713）。其余子目录（参考图/
+                # 绑定成品/散件）按旧口径不收——避免把这层当普通目录深挖误收分件。
+                for oname, oisd in _listing(p):
+                    if oisd and (oname == "生成源" or oname.startswith("生成源")):
+                        out += _collect_model_tree(p / oname)
+            elif name == "生成源" or name.startswith("生成源"):
                 # 生成源整棵都算输入侧（层二选项/层三变体都在里面）。
-                # R19：排除 _split/ 分件夹——莲实测 智能网格/3-拆件/_split/{arms,face…}.obj
-                # 被当变体数进 obj_count（7≠1）。分件按**夹子**排除而非文件名
-                # （对照测试 test_variant_scan.py：S4 排 _split 6/6，S5 排分件名在中文分件/
-                # 撞 token 整模上各崩一次）。整模即便住在 3-拆件/ 里也照数。
-                out += [q for q in p.rglob("*")
-                        if q.is_file() and q.suffix.lower() == ext
-                        and "_split" not in q.relative_to(p).parts]  # R20-F1: 只看 p 以下分量，仓库路径含 _split 不误杀
+                out += _collect_model_tree(p)
             else:
                 # 其他目录（LEGACY 旧名 / 未识别）：旧口径只看一层，保持不加深挖
                 # ——LEGACY 件历史平铺，加深会连带 .work 外的杂项目录
@@ -194,12 +206,19 @@ def _has_mesh_dirs(d: Path, ext: str, files: list | None = None) -> list:
     files = files if files is not None else _mesh_files(d, ext)
     if not files:
         return out
-    # 按 ext 件所在的「资产根下一级」目录归组（生成源多层折回根）
+    # 归组键 = 路径中**最后一级** 生成源* 目录（docs/713 B 方案）。
+    # 存量：生成源在资产根下一 → 与旧口径 parts[0] 完全等价；
+    # 服装层内：私服/生成源（tripo3d-p2）/智能网格/v1/x.obj → 归到
+    # 私服/生成源（tripo3d-p2），与 _dimensions_for 的 generations.dir 同键，
+    # 前端 `v.dir === gen.dir` 才能正确过滤。
     top = {}
     for f in files:
         rel = f.relative_to(d)
-        first = rel.parts[0] if rel.parts else ""
-        top.setdefault(first, []).append(f)
+        parts = rel.parts
+        gen_idx = [i for i, seg in enumerate(parts[:-1])
+                   if seg == "生成源" or seg.startswith("生成源")]
+        key = "/".join(parts[:gen_idx[-1] + 1]) if gen_idx else (parts[0] if parts else "")
+        top.setdefault(key, []).append(f)
     for name in sorted(top):
         p = d / name
         if p.is_dir():
@@ -246,14 +265,15 @@ def _renders_for(root: Path, d: Path, data: dict | None) -> list:
                     "url": ("/" + p.as_posix() if exists else None),
                     "available": exists, "note": note})
 
-    # ── S0 设计基准立绘：refs 登记优先，退三视图目录启发式（与 viewer _art_for 同口径）──
+    # ── S0 设计基准立绘：顶层 refs.character_art = 主服装指针，优先；
+    #    outfits 可能只登记旁套（芳乃：校服在顶层、私服在 outfits），不许反客为主。
+    #    顶层缺失才退 outfits 首套 character_art；再退三视图目录启发式（与 viewer _art_for 同口径）──
     refs = (data or {}).get("refs") or {}
-    art_rel = None
+    art_rel = refs.get("character_art")
     outfits = refs.get("outfits") or {}
-    if isinstance(outfits, dict):
+    if not art_rel and isinstance(outfits, dict):
         art_rel = next((o.get("character_art") for o in outfits.values()
                         if isinstance(o, dict) and o.get("character_art")), None)
-    art_rel = art_rel or refs.get("character_art")
     if art_rel and (d / art_rel).is_file():
         add("S0", "design_basis", "基准立绘（设计意图）", f"{adir}/{art_rel}".replace("\\", "/"))
     else:
@@ -333,36 +353,81 @@ def _dimensions_for(d: Path, data: dict | None, rec: dict) -> tuple:
     refs = (data or {}).get("refs") or {}
     raw = refs.get("outfits") or {}
     outfits = []
+    _primary = rec.get("primary_outfit")
+    # 单一事实源：asset.json.files.primary_outfit 已声明时直接用它，不再靠 refs.character_art
+    # 路径首段猜主服装。仅存量未声明资产才退回 implicit_main_outfit；source 把来源标出来供审计。
+    main = _primary or implicit_main_outfit(refs, str(d))
+    main_src = "asset.json" if _primary else ("derived:path" if main else "derived:default")
+
+    def _delivered(name):
+        if name == _primary or not name:
+            _slot = (rec.get("files") or {}).get("glb") or {}
+        else:
+            _slot = ((rec.get("outfit_files") or {}).get(name) or {}).get("glb") or {}
+        return bool(_slot.get("exists"))
+
     if isinstance(raw, dict) and raw:
+        # 多服装：顶层主服装（如「校服」）常常不登记进 refs.outfits，但它是主指针且有自己的
+        # 目录；不补进列表，页面服装选择器就没有它，参考图页会把它当无归属推测图漏进旁套
+        # （docs/716 串素材）。主服装排第一，与 _art_for 的「顶层优先」同口径。
+        if main and main not in raw:
+            rel = refs.get("character_art")
+            ok = bool(rel) and (d / rel).is_file()
+            outfits.append({"name": main, "art": rel if ok else None,
+                            "url": ("/" + f"{d.name}/{rel}".replace("\\", "/")) if ok else None,
+                            "has_art": ok,
+                            "delivered": _delivered(None if not _primary else main),
+                            "source": main_src})
         for name, od in raw.items():
             od = od if isinstance(od, dict) else {}
             rel = od.get("character_art")
             ok = bool(rel) and (d / rel).is_file()
             outfits.append({"name": name, "art": rel if ok else None,
                             "url": ("/" + f"{d.name}/{rel}".replace("\\", "/")) if ok else None,
-                            "has_art": ok})
+                            "has_art": ok, "delivered": _delivered(name),
+                            "source": "asset.json" if name == _primary else "derived:refs"})
+        # 主服装置顶：无论来自显式声明、隐式补位还是已登记进 refs.outfits，
+        # 页头选择器默认第一项都应是主指针指向的那套（与 _art_for「顶层优先」同口径）。
+        if main:
+            outfits.sort(key=lambda o: 0 if o["name"] == main else 1)
     else:
+        # 单服装存量：不再硬造「默认」把真实服装名（校服/和服）藏起来——
+        # 用户抱怨「看资产不知道是哪个服饰」的一大半来自这里。
         rel = refs.get("character_art")
         ok = bool(rel) and (d / rel).is_file()
-        outfits.append({"name": "默认", "art": rel if ok else None,
+        outfits.append({"name": main or "默认", "art": rel if ok else None,
                         "url": ("/" + f"{d.name}/{rel}".replace("\\", "/")) if ok else None,
-                        "has_art": ok})
+                        "has_art": ok, "delivered": _delivered(None), "source": main_src})
 
     # 生成源：直接扫磁盘目录名，obj / glb 都登记（model_dirs 只扫 obj，会漏纯 GLB 源）。
     # obj_count 用 model_dirs 的现成计数补全，避免重扫文件；文件名列表不进 status（避免膨胀）。
-    # model_dirs.dir 是「资产名/生成源（xxx）」相对仓库根；这里 p.name 是末段，按后缀匹配。
-    obj_by_leaf = {md.get("dir", "").rsplit("/", 1)[-1]: (md.get("objs") or [])
-                   for md in (rec.get("model_dirs") or [])}
+    # docs/713 B 方案：生成源可住在服装层内（私服/生成源（tripo3d-p2）/）。
+    #   - 顶层源 name 保持原样（存量深链不破）；服装层内源 name = 「服装·源」，
+    #     避免与顶层同名源在下拉里撞名；项带 outfit 归属供前端双维过滤。
+    #   - obj 计数按**完整相对路径**匹配 model_dirs.dir（不再按末段），
+    #     否则顶层与服装层内的同名生成源会串计数。
+    obj_by_dir = {(md.get("dir") or "").replace("\\", "/"): (md.get("objs") or [])
+                  for md in (rec.get("model_dirs") or [])}
     generations = []
+
+    def _add_gen(p: Path, outfit: str | None):
+        m = _GEN_SRC.search(p.name)
+        if not m:
+            return                        # 旧名生成目录不冒充「生成源」维度
+        full = f"{d.name}/{p.name}" if not outfit else f"{d.name}/{outfit}/{p.name}"
+        name = m.group(1) if not outfit else f"{outfit}·{m.group(1)}"
+        generations.append({"name": name, "dir": full, "outfit": outfit,
+                            "obj_count": len(obj_by_dir.get(full, []))})
+
     for p in sorted(d.iterdir(), key=lambda x: x.name):
         if not p.is_dir():
             continue
-        m = _GEN_SRC.search(p.name)
-        if not m:
-            continue                      # 旧名生成目录不冒充「生成源」维度
-        full = f"{d.name}/{p.name}"
-        generations.append({"name": m.group(1), "dir": full,
-                            "obj_count": len(obj_by_leaf.get(p.name, []))})
+        _add_gen(p, None)
+        # 服装层内的生成源（docs/713）：一层即可，与 _is_outfit_dir 判据同层。
+        if _is_outfit_dir(p):
+            for sp in sorted(p.iterdir(), key=lambda x: x.name):
+                if sp.is_dir() and (sp.name == "生成源" or sp.name.startswith("生成源")):
+                    _add_gen(sp, p.name)
     return outfits, generations
 
 
@@ -395,12 +460,17 @@ def _prehash_pointers(root: Path, dirs) -> dict:
             files = (json.loads(aj.read_text(encoding="utf-8")).get("files") or {})
         except Exception:
             continue
-        for key in ("blend", "glb"):
-            raw = files.get(key)
-            if raw:
-                _, hit = _resolve_ptr(root, d, raw)
-                if hit:
-                    paths.add(str(hit))
+        blocks = [files]
+        outfits = files.get("outfits")
+        if isinstance(outfits, dict):
+            blocks += [b for b in outfits.values() if isinstance(b, dict)]
+        for block in blocks:
+            for key in ("blend", "glb"):
+                raw = block.get(key)
+                if raw:
+                    _, hit = _resolve_ptr(root, d, raw)
+                    if hit:
+                        paths.add(str(hit))
     if not paths:
         return {}
     from concurrent.futures import ThreadPoolExecutor
@@ -409,6 +479,75 @@ def _prehash_pointers(root: Path, dirs) -> dict:
     ordered = sorted(paths)
     with ThreadPoolExecutor(max_workers=min(4, len(ordered))) as ex:
         return dict(zip(ordered, ex.map(sha256_of, ordered)))
+
+
+def _check_file_staleness(ent, block, label, key, pre_sha, sha_man, flag, generated,
+                          asset_dir_name=""):
+    """单交付槽的新鲜度判据（顶层 files 与 files.outfits.<服装> 共用）。
+
+    判据文本与旧版逐字一致，只把 `files.{key}` 换成调用方给的 label；多服饰的
+    冻结指纹在各服装块里，不能再去顶层找 `{key}_sha`。
+    """
+    if not ent["exists"]:
+        return
+    try:
+        gen_dt = datetime.fromisoformat(generated) if generated else None
+    except ValueError:
+        gen_dt = None
+    frozen = block.get(f"{key}_sha")
+    ent["freeze_sha"] = frozen
+    ent["sha_src"] = (block.get("sha_src") or "freeze") if frozen else None
+    if not gen_dt:
+        return
+    mt = datetime.fromisoformat(ent["mtime"])
+    touched = mt - gen_dt > timedelta(seconds=120)
+    p = ent["path"]
+    if not touched and not frozen:
+        return
+    actual = pre_sha.get(p) or _sha256(Path(p))
+    if not actual:
+        ent["stale"] = "unreadable" if touched else None
+        return
+    rel = str(ent["raw"]).replace("\\", "/")
+    known = sha_man.get(rel)
+    ent["stale_baseline"] = "freeze" if frozen else ("manifest" if known else "none")
+    if frozen:
+        if actual == frozen:
+            if touched:
+                ent["stale"] = "copy_only"
+                if ent["sha_src"] == "stamped":
+                    flag("yellow", "STAMPED_BASELINE",
+                         f"{label}.{key} 内容 = 补写指纹（{frozen[:8]}，建于 {block.get('sha_stamped')}），"
+                         f"但固化在 {generated}、文件 mtime {ent['mtime']}：冻结→mtime 之间"
+                         "是否重导过，事后指纹查不出来。要真自证就重跑 deliver/manifest 一起冻结。")
+            return
+        ent["stale"] = "content_changed"
+        flag("yellow", "STALE_FREEZE",
+             f"{label}.{key} 内容与 asset.json 的冻结指纹不一致（{frozen[:8]}→{actual[:8]}，"
+             f"指纹来源 {ent['sha_src']}，mtime {ent['mtime']} vs 固化 {generated}）："
+             "探针读数测的不是现在这份交付件 → 重跑 glb_gate + manifest --note")
+        return
+    if known:
+        if actual == known:
+            ent["stale"] = "copy_only"
+            if touched:
+                flag("yellow", "STALE_NO_FROZEN_SHA",
+                     f"{label}.{key} mtime 晚于固化时间 {generated}，内容只对上"
+                     f"backup_manifest（{known[:8]}）——该清单 doctor 每次全树重算，"
+                     f"证明不了「冻结以来」没变。补指纹："
+                     f"python _rigcheck\\manifest.py --stamp-sha --out {asset_dir_name}\\asset.json")
+            return
+        ent["stale"] = "content_changed"
+        flag("yellow", "STALE_FREEZE",
+             f"{label}.{key} mtime {ent['mtime']} 晚于固化时间 {generated}，"
+             f"且 sha256 与备份清单不一致（{known[:8]}→{actual[:8]}）："
+             "真重导过没重固化？重跑 glb_gate + manifest --note")
+        return
+    ent["stale"] = "unverified"
+    flag("yellow", "STALE_FREEZE",
+         f"{label}.{key} mtime {ent['mtime']} 晚于固化时间 {generated}："
+         "重导过没重固化？重跑 glb_gate + manifest --note（无冻结指纹、备份清单也无此文件，"
+         "sha256 无法复核）")
 
 
 def scan_asset(root: Path, d: Path, pre_sha: dict | None = None) -> dict:
@@ -441,21 +580,59 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None) -> dict:
 
     # ── 交付指针：绝对 / 树根相对 / 资产目录相对 三种解析，逐个验存在性 ──
     files = (data or {}).get("files") or {}
+    # 顶层指针的服装归属：显式 primary_outfit > 选版 gen_outfit > 顶层 refs 的服装层目录。
+    # 后者是 docs/716 的合法存量形状（如丛雨 refs.character_art=常服/...，没有 gen_outfit）。
+    rec["primary_outfit"] = (files.get("primary_outfit") or files.get("gen_outfit")
+                             or implicit_main_outfit((data or {}).get("refs") or {}, str(d))
+                             or None)
     rec["files"] = {}
-    for key in ("blend", "glb"):
+    rec["outfit_files"] = {}
+
+    def _scan_file_block(block, label):
+        out = {}
+        for key in ("blend", "glb"):
+            raw = block.get(key)
+            ent = {"raw": raw, "exists": None, "mb": None, "mtime": None, "path": None,
+                   "stale": None}
+            if raw:
+                ent["path"], hit = _resolve_ptr(root, d, raw)
+                if hit:
+                    ent["exists"] = True
+                    ent["mb"] = round(hit.stat().st_size / 1048576, 1)
+                    ent["mtime"] = _mt(hit).isoformat(timespec="seconds")
+                else:
+                    ent["exists"] = False
+                    flag("red", "DELIVERABLE_MISSING",
+                         f"{label}.{key} → {ent['path']} 不存在"
+                         f"（asset.json {rec['generated'] or '?'} 固化）")
+            out[key] = ent
+        return out
+
+    rec["files"] = _scan_file_block(files, "files")
+    rec["files"]["outfits"] = {}
+    rec["outfit_limits_n"] = {}
+    for _name, _block in (files.get("outfits") or {}).items():
+        if isinstance(_block, dict):
+            rec["outfit_files"][_name] = _scan_file_block(_block, f"files.outfits.{_name}")
+            rec["files"]["outfits"][_name] = rec["outfit_files"][_name]
+            rec["outfit_limits_n"][_name] = len(_block.get("known_limits") or [])
+
+    # ── 选版生成源指针（docs/714 §五）：FBX 权威源 + 工具链消费的派生 OBJ ──
+    # 只在登记了键的资产上验：存量资产没这两个键，不该凭空红一片。
+    for key in ("gen_fbx", "gen_obj"):
         raw = files.get(key)
-        ent = {"raw": raw, "exists": None, "mb": None, "mtime": None, "path": None,
-               "stale": None}
-        if raw:
-            ent["path"], hit = _resolve_ptr(root, d, raw)
-            if hit:
-                ent["exists"] = True
-                ent["mb"] = round(hit.stat().st_size / 1048576, 1)
-                ent["mtime"] = _mt(hit).isoformat(timespec="seconds")
-            else:
-                ent["exists"] = False
-                flag("red", "DELIVERABLE_MISSING",
-                     f"files.{key} → {ent['path']} 不存在（asset.json {rec['generated'] or '?'} 固化）")
+        if not raw:
+            continue
+        ent = {"raw": raw, "exists": None, "mb": None, "mtime": None, "path": None}
+        ent["path"], hit = _resolve_ptr(root, d, raw)
+        if hit:
+            ent["exists"] = True
+            ent["mb"] = round(hit.stat().st_size / 1048576, 1)
+            ent["mtime"] = _mt(hit).isoformat(timespec="seconds")
+        else:
+            ent["exists"] = False
+            flag("red", "GEN_SRC_MISSING",
+                 f"files.{key} → {ent['path']} 不存在（选版生成源指针；FBX 权威/OBJ 派生）")
         rec["files"][key] = ent
 
     # ── 新鲜度：成品比 asset.json 新 = 动过；但动过≠重导 ──
@@ -466,96 +643,83 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None) -> dict:
     #      ② backup_manifest.sha256 —— 全树重算的快照，doctor 每次覆盖，只能证明
     #         「距上次重算以来没变」：真重导只要跑过一次 doctor 就会被洗成 copy_only。
     #    有 ① 时只用 ①；只有 ② 时判据降级并另发 STALE_NO_FROZEN_SHA（黄）。
-    gen_dt = None
-    if rec["generated"]:
-        try:
-            gen_dt = datetime.fromisoformat(rec["generated"])
-        except ValueError:
-            pass
     sha_man = _load_sha_manifest(root)
     for key in ("blend", "glb"):
-        ent = rec["files"][key]
-        if not ent["exists"]:
+        _check_file_staleness(rec["files"][key], files, "files", key,
+                              pre_sha, sha_man, flag, rec["generated"], d.name)
+    for _name, _block in (files.get("outfits") or {}).items():
+        if not isinstance(_block, dict):
             continue
-        frozen = files.get(f"{key}_sha")
-        ent["freeze_sha"] = frozen
-        ent["sha_src"] = (files.get("sha_src") or "freeze") if frozen else None
-        if not gen_dt:
-            continue
-        mt = datetime.fromisoformat(ent["mtime"])
-        touched = mt - gen_dt > timedelta(seconds=120)
-        p = ent["path"]
-        # 冻结指纹在位时，内容比对与 mtime 无关（mtime 可被备份工具抹平，指纹不会骗人）
-        if not touched and not frozen:
-            continue
-        actual = pre_sha.get(p) or _sha256(Path(p))
-        if not actual:
-            ent["stale"] = "unreadable" if touched else None
-            continue
-        rel = str(ent["raw"]).replace("\\", "/")
-        known = sha_man.get(rel)
-        ent["stale_baseline"] = "freeze" if frozen else ("manifest" if known else "none")
-        if frozen:
-            if actual == frozen:
-                # 内容 = 指纹所测那份，mtime 只是被拷贝/同步顶高 → 固化证据仍成立
-                if touched:
-                    ent["stale"] = "copy_only"
-                    if ent["sha_src"] == "stamped":
-                        # 事后补写的指纹只覆盖「补写以来」：冻结→文件 mtime 那段仍无从证明
-                        flag("yellow", "STAMPED_BASELINE",
-                             f"files.{key} 内容 = 补写指纹（{frozen[:8]}，建于 {files.get('sha_stamped')}），"
-                             f"但固化在 {rec['generated']}、文件 mtime {ent['mtime']}：冻结→mtime 之间"
-                             "是否重导过，事后指纹查不出来。要真自证就重跑 deliver/manifest 一起冻结。")
-                continue
-            ent["stale"] = "content_changed"
-            flag("yellow", "STALE_FREEZE",
-                 f"files.{key} 内容与 asset.json 的冻结指纹不一致（{frozen[:8]}→{actual[:8]}，"
-                 f"指纹来源 {ent['sha_src']}，mtime {ent['mtime']} vs 固化 {rec['generated']}）："
-                 "探针读数测的不是现在这份交付件 → 重跑 glb_gate + manifest --note")
-            continue
-        # 无冻结指纹：只能拿备份清单兜底，而 doctor 每次重算它 → 判据自证、会洗白真重导
-        if known:
-            if actual == known:
-                ent["stale"] = "copy_only"
-                if touched:
-                    flag("yellow", "STALE_NO_FROZEN_SHA",
-                         f"files.{key} mtime 晚于固化时间 {rec['generated']}，内容只对上"
-                         f"backup_manifest（{known[:8]}）——该清单 doctor 每次全树重算，"
-                         f"证明不了「冻结以来」没变。补指纹："
-                         f"python _rigcheck\\manifest.py --stamp-sha --out {d.name}\\asset.json")
-                continue
-            ent["stale"] = "content_changed"
-            flag("yellow", "STALE_FREEZE",
-                 f"files.{key} mtime {ent['mtime']} 晚于固化时间 {rec['generated']}，"
-                 f"且 sha256 与备份清单不一致（{known[:8]}→{actual[:8]}）："
-                 "真重导过没重固化？重跑 glb_gate + manifest --note")
-            continue
-        ent["stale"] = "unverified"
-        flag("yellow", "STALE_FREEZE",
-             f"files.{key} mtime {ent['mtime']} 晚于固化时间 {rec['generated']}："
-             "重导过没重固化？重跑 glb_gate + manifest --note（无冻结指纹、备份清单也无此文件，"
-             "sha256 无法复核）")
+        _gen = _block.get("generated") or rec["generated"]
+        for key in ("blend", "glb"):
+            _ent = (rec["outfit_files"].get(_name) or {}).get(key)
+            if _ent:
+                _check_file_staleness(_ent, _block, f"files.outfits.{_name}", key,
+                                      pre_sha, sha_man, flag, _gen, d.name)
     if rec["status"] == "PASS_WITH_LIMITS" and rec["known_limits_n"] == 0:
-        flag("yellow", "LIMITS_WASHED",
-             "PASS_WITH_LIMITS 但 known_limits=[]：疑被 deliver 重跑洗掉（重跑要 --note 带回）")
+        # 多服饰：顶层 status 是各服装最坏值；若限制写在旁套块里，顶层列表为空是合法的，
+        # 不能报「被洗掉」——只有所有 PWL 块都没登记限制才是真可疑（docs/715 §四②）。
+        _outfit_has_limits = any(
+            isinstance(b, dict) and b.get("status") == "PASS_WITH_LIMITS"
+            and (b.get("known_limits") or [])
+            for b in (files.get("outfits") or {}).values())
+        if not _outfit_has_limits:
+            flag("yellow", "LIMITS_WASHED",
+                 "PASS_WITH_LIMITS 但 known_limits=[]：疑被 deliver 重跑洗掉（重跑要 --note 带回）")
+    for _name, _block in (files.get("outfits") or {}).items():
+        if not isinstance(_block, dict):
+            continue
+        if _block.get("status") == "PASS_WITH_LIMITS" and not (_block.get("known_limits") or []):
+            flag("yellow", "LIMITS_WASHED",
+                 f"files.outfits.{_name} 是 PASS_WITH_LIMITS 但 known_limits=[]："
+                 f"疑被该服装的 deliver 重跑洗掉（重跑要 --note 带回）")
 
     # ── 绑定成品版本链（排除 .blend1 备份；标出 asset.json 指向的那个）──
-    ref_stems = {Path(rec["files"][k]["raw"]).stem
-                 for k in ("blend", "glb") if rec["files"][k]["raw"]}
+    # 多服饰：顶层 绑定成品/ 归 primary_outfit；各服装层 绑定成品/ 单独归该服装，
+    # referenced 按 (服装, stem) 判定，避免两套同名件串成一条链（docs/715 §四③）。
+    ptr_by_outfit = {}
+
+    def _add_ptr(block, outfit):
+        for _k in ("blend", "glb"):
+            _raw = (block or {}).get(_k)
+            if _raw:
+                ptr_by_outfit.setdefault(outfit, set()).add(Path(_raw).stem)
+
+    _add_ptr(files, rec.get("primary_outfit") or None)
+    for _name, _block in (files.get("outfits") or {}).items():
+        if isinstance(_block, dict):
+            _add_ptr(_block, _name)
+
     rec["versions"] = []
-    bound = d / "绑定成品"
-    if bound.is_dir():
+
+    def _collect_versions(base: Path, outfit):
+        if not base.is_dir():
+            return
         stems = {}
-        for p in sorted(bound.iterdir()):
+        for p in sorted(base.iterdir()):
             if not p.is_file() or p.name.endswith(".blend1"):
                 continue
             if p.suffix.lower() not in (".blend", ".glb"):
                 continue
             stems.setdefault(p.stem, set()).add(p.suffix.lower())
+        rel_dir = str(base.relative_to(root)).replace("\\", "/")
         for stem, exts in stems.items():
-            rec["versions"].append({"name": stem, "stage": _stage_of(stem),
-                                    "exts": sorted(exts), "referenced": stem in ref_stems})
-        rec["versions"].sort(key=lambda v: (v["stage"], _vnum(v["name"]), v["name"]))
+            rec["versions"].append({
+                "name": stem, "stage": _stage_of(stem), "exts": sorted(exts),
+                "referenced": stem in ptr_by_outfit.get(outfit, set()),
+                "outfit": outfit, "dir": rel_dir,
+            })
+
+    _collect_versions(d / "绑定成品", rec.get("primary_outfit") or None)
+    for _sub in sorted(d.iterdir(), key=lambda p: p.name):
+        if not _sub.is_dir() or not _is_outfit_dir(_sub):
+            continue
+        _bd = _sub / "绑定成品"
+        if _bd.is_dir():
+            _collect_versions(_bd, _sub.name)
+    rec["versions"].sort(key=lambda v: (v.get("outfit") or "", v["stage"],
+                                        _vnum(v["name"]), v["name"]))
+    bound = d / "绑定成品"
 
     # ── S5 贴图件 UV 读数覆盖（R21-F3，2026-11-30）──
     # reports/uv/ 此前只有 variant_scan 对「指针 GLB」跑的 glb_uv_peek 读数 → S5 贴图成品
@@ -571,16 +735,18 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None) -> dict:
     for v in rec["versions"]:
         if v["stage"] != 5 or ".glb" not in v["exts"]:
             continue
+        _vdir = (root / v["dir"]) if v.get("dir") else bound
         uj = uv_dir / f"{v['name']}_uv.json"
         if not uj.is_file():
             try:
                 uj_rel = str(uj.relative_to(root)).replace("\\", "/")
             except ValueError:
                 uj_rel = str(uj)
+            _glb_rel = (v.get("dir") or f"{d.name}/绑定成品").replace("\\", "/")
             flag("yellow", "S5_UV_MISSING",
                  f"S5 贴图件 {v['name']}.glb 无 UV 读数（岛数/texel 闸门未量过该件）："
-                 f"python _rigcheck\\glb_uv_peek.py \"{d.name}/绑定成品/{v['name']}.glb\" --json \"{uj_rel}\"")
-        elif (bound / f"{v['name']}.glb").is_file() and _mt(bound / f"{v['name']}.glb") > _mt(uj):
+                 f"python _rigcheck\\glb_uv_peek.py \"{_glb_rel}/{v['name']}.glb\" --json \"{uj_rel}\"")
+        elif (_vdir / f"{v['name']}.glb").is_file() and _mt(_vdir / f"{v['name']}.glb") > _mt(uj):
             rec["actions"].append(
                 f"S5 贴图件 {v['name']}.glb 比 UV 读数新：重导后重跑 glb_uv_peek（读数可能描述旧件）")
 
@@ -856,7 +1022,11 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None) -> dict:
             else:
                 rec["actions"].append("S0 待生成：参考图合规 → Tripo 重生成带 UV/贴图的权威源（AGENTS 生成侧入口）")
     else:
-        if any(rec["files"][k]["exists"] is False for k in ("blend", "glb")):
+        _missing_deliv = any(rec["files"][k]["exists"] is False for k in ("blend", "glb"))
+        _missing_deliv = _missing_deliv or any(
+            ent["exists"] is False
+            for block in rec["outfit_files"].values() for ent in block.values())
+        if _missing_deliv:
             rec["actions"].append("交付成品丢失：找回原文件，或回 S2 重出（deliver --poses + --note）")
 
     # ── 渲染落点单一事实源（docs/158）：前端只读此清单，不再各页硬编码路径 ──
@@ -999,9 +1169,12 @@ def render(doc: dict) -> str:
         ev = "·".join(f"S{x}" for x in a.get("evidence") or []) or "—"
         st = a.get("status") or "—"
         fexp = a.get("files") or {}
-        if not any((fexp.get(k) or {}).get("raw") for k in ("blend", "glb")):
+        ofexp = a.get("outfit_files") or {}
+        _slots = [fexp.get(k) or {} for k in ("blend", "glb")]
+        _slots += [slot for block in ofexp.values() for slot in block.values()]
+        if not any(_slot.get("raw") for _slot in _slots):
             deliv = "—"
-        elif any(fexp[k]["exists"] is False for k in ("blend", "glb")):
+        elif any(_slot.get("exists") is False for _slot in _slots):
             deliv = "缺"
         else:
             deliv = "在"

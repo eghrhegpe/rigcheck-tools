@@ -82,7 +82,7 @@ class Stub:
             out.write_text(json.dumps({"records": [
                 {"file": str(self.glb), "verdict": "PASS", "findings": []}]}), encoding="utf-8")
             return _proc(cmd, 0)
-        if label == "glb_probe":
+        if label in ("glb_probe", "glb_probe.py"):
             is_anim = "--probe" in cmd and cmd[cmd.index("--probe") + 1] == "anim"
             if is_anim:
                 if self.crash == "anim":

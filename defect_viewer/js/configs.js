@@ -3,9 +3,18 @@
 // 额外收益：原先「声明必须跟着 curTab 走，放后面撞 TDZ」（app.js 163 注释）的讲究
 // 对 import 绑定不存在——跨文件的导入在任何顶层语句执行前就已就绪。
 // 依赖状态的函数（sevCss/applyGating 等读 gate/curAsset）留在 app.js，表在这里只放数据。
+import { UV_BLUR_PX_PER_M, UV_AMPLE_PX_PER_M, UV_OVER_PX_PER_M,
+  FLAG_SPEC as FLAG_SPEC_JUDGE } from './readout_contract.js';
+export { UV_BLUR_PX_PER_M, UV_AMPLE_PX_PER_M, UV_OVER_PX_PER_M };
 
 /* ---------- 阶段轴置灰（F8）：页起始阶段 > a.pointer → 灰 + tooltip 给原因与下一步（141 红线⑤显示原因不报错） ---------- */
-export const STAGE_MIN = { variant: 1, defect: 2, anim: 4, uv: 5 };
+// 阶段码对齐教程层（skill 决策表 + docs/018 七站）：S1 参考图 / S2 生成 / S3 体检选版 /
+// S4 绑骨 / S5 贴图。旧值 variant:1, defect:2 整体偏一位，rail 与概览路径图各说各话。
+// 形变属 S4（绑骨/形变闸门，s4-rigging.md）：读的是 deliver --poses 出库后的带权重 GLB 探针，
+// 白模阶段（S3）无骨架无权重，根本没有形变读数——旧值 3 是硬凑，已修正。
+// UV 页流程位置 S3.5（绑骨前的 UV→贴图桥，web-uv-texture.md + 硬规矩⑥）：判据属 S5 本地精修，
+// 但门控认「有没有 UV 读数」（195），不看 stage——此处 STAGE_MIN.uv 只作文档标记，applyGating 对 uv 走独立分支。
+export const STAGE_MIN = { variant: 2, defect: 4, anim: 4, uv: 3.5 };
 // R12-F2：每页给解锁命令，别让用户去底栏猜（底栏是资产级 action，不是本页入口）
 export const STAGE_CMD = {
   variant: 'python _rigcheck\\run.py status .   # 变体登记见 docs/119 §五',
@@ -15,7 +24,8 @@ export const STAGE_CMD = {
 };
 
 /* ---------- 阶段轴页面元数据（副标题文案） ---------- */
-export const PANESET = ['overview', 'refimg', 'variant', 'defect', 'anim', 'uv', 'ledger'];
+// 顺序与 rail 一致（UV 是绑骨前 S3.5 桥，排在形变/动作 S4 之前）。
+export const PANESET = ['overview', 'refimg', 'variant', 'uv', 'defect', 'anim', 'ledger'];
 // 描述只留「这页看什么」，阶段看左栏、资产看顶栏、入口看台账/顶栏，不再重复陈述。
 export const PAGE_META = {
   overview: [null, '当前资产', '现状 · 关键读数 · 下一步'],
@@ -25,7 +35,7 @@ export const PAGE_META = {
   // 统一成「形变定位」，副标题直接写三步路径。
   defect: [null, '形变定位', '先看结论 → 点姿态进 3D 对准最坏边 → 读数表逐边核对'],
   anim: [null, '动作验收', '动画段 · 逐帧最坏形变'],
-  uv: [null, '贴图与 UV', 'UV 岛 · texel · 贴图尺寸'],
+  uv: [null, '贴图与 UV', '绑骨前的 UV→贴图桥（S3.5）· 岛数/texel/材质分档判据（S5 本地精修）'],
   ledger: [null, '资产与读数台账', '全库状态 · 进门分析 · 读数来源 · 锐评台账'],
 };
 
@@ -122,14 +132,11 @@ export const UV_CODE_CLASS = { PASS: 'ok', BLUR_MINOR: 'warn', SPREAD: 'warn', N
   NON_POT: 'bad', DRAWCALL_WARN: 'warn', DRAWCALL_BAD: 'bad', OK: 'ok' };
 
 /* ---------- UV 热区配色（195）：绝对阈值分档，与 _rigcheck/glb_uv_peek.py 的 --uvmap band 同档同色 ----------
-   **只为显示，不参与判定**（同 UV_GATE_ISLAND 的先例）：判据单源是 rigcheck_util 的
-   UV_BLUR_PX_PER_M / UV_AMPLE_PX_PER_M，读数的 island_density.blur_px_per_m 优先于这里的镜像值。
+   **只为显示，不参与判定**：判据单源是 rigcheck_util 的 UV_BLUR_PX_PER_M / UV_AMPLE_PX_PER_M，
+   本文件只 import 生成件 readout_contract.js（toollint --write-viewer-contract 写），
+   读数的 island_density.blur_px_per_m 优先于生成值。
    旧版热区按「相对中位数比值」着色（<0.08 红 / <0.15 橙），在 median 6.5 万 px/m 的件上
    把 6,936px/m（会糊线的 13.9 倍）判成橙色临界——同页岛分色图判蓝=富余，两张图互相打脸。 */
-export const UV_BLUR_PX_PER_M = 500;      // 镜像 rigcheck_util.UV_BLUR_PX_PER_M
-export const UV_AMPLE_PX_PER_M = 2000;    // 镜像 rigcheck_util.UV_AMPLE_PX_PER_M
-export const UV_OVER_PX_PER_M = 10000;    // 镜像 rigcheck_util.UV_OVER_PX_PER_M（=AMPLE×5）
-// 三个镜像值有静态闸：`toollint` 的 uv-threshold-mirror 逐值比对 rigcheck_util（doctor 调用）。
 export const UV_HOT_COLORS = { blur: '#e24b4a', ample: '#ba7517', rich: '#378add', over: '#7bd88f' };
 export const UV_HOT_LEGEND = { blur: `会糊 <${UV_BLUR_PX_PER_M}`, ample: `临界 <${UV_AMPLE_PX_PER_M}`,
   rich: `富余 <${UV_OVER_PX_PER_M}`, over: `过密 ≥${UV_OVER_PX_PER_M}` };
@@ -161,3 +168,72 @@ export const FOCUSABLE_SEL = 'a[href],button:not([disabled]),input:not([disabled
 /* ---------- 调色标尺：mm/gate 比值 → 颜色锚点（对数标尺，1×黄 8×紫）。
    sevColor() 读模块级 gate，留 app.js；这里只放标尺数据。 ---------- */
 export const STOPS = [[1, 0xffd23f], [2, 0xff8c42], [4, 0xe5484d], [8, 0xc81e6e]];
+
+/* ---------- 可疑件判据类别（161/162，2026-12-01 收成生成件） ----------
+   判据本体在 rigcheck_util.FLAG_SPEC（obj_three 用 flag_of 生成逐顶点 flags）；
+   readout_contract.js 由 toollint --write-viewer-contract 生成，前端只 import，不再手抄。
+   本文件只保留显示色 FLAG_STYLE（按 code 合并）——判据值改 Python，改完重跑生成命令。
+   **主类别 = 最需处置项，不取「第一个 token」**：part_peek 的 suspect 是多 flag 拼接
+   （「负体积 碎97%」），取首项会让 3D 分色（蓝=负体积）与「处置」列（回生成端补面）判成两类
+   ——存量 41 份 parts.json / 2381 件实测分叉 363 件（15.2%）。
+   6 = 未识别：非空却一条都不命中时必须显式可见，别静默当健康（新类别串会伪装成深绿）。
+   tokens 用 includes 匹配，容忍前后缀与百分数（「开壳94%」「非流形3%」）。 ---------- */
+const FLAG_STYLE = {
+  3: { color: '#e24b4a', actionColor: '#ff8c42' },   // 碎裂
+  4: { color: '#ef9f27', actionColor: '#ff8c42' },   // 开壳
+  2: { color: '#85b7eb', actionColor: '#85b7eb' },   // 负体积
+  5: { color: '#b18cf0', actionColor: '#b18cf0' },   // 非流形
+  1: { color: '#fac775', actionColor: '#fac775' },   // 薄壳
+};
+export const FLAG_SPEC = FLAG_SPEC_JUDGE.map(s => {
+  const style = FLAG_STYLE[s.code];
+  if (!style) throw new Error(`FLAG_SPEC code ${s.code} 缺显示色：补 configs.js FLAG_STYLE`);
+  return { ...s, ...style };
+});
+export const FLAG_HEALTHY = { code: 0, name: '健康', color: '#3a5c46' };
+// 未识别的色刻意不在判据六色里：洋红在色轮上与暖色/蓝/紫都分得开，也不同于「可疑件」橙红。
+export const FLAG_UNKNOWN = { code: 6, name: '未识别', color: '#ff4fd8' };
+/* 体积判据不适用（2026-12-01 对齐 docs/709）：开壳/薄壳件的「体积」取决于怎么补洞，符号无定义
+   （存量 637 个负体积件 632 个是开壳/薄壳）。part_peek 记 vol_na=1、不进 suspect——它既不是
+   「负体积」也不是「健康」，中性灰单独一色，别让它伪装成深绿 ✓。只在 part 逐件读数里出现。 */
+export const VOL_NA = { code: 7, name: '体积不适用', color: '#8b93a1' };
+export const FLAG_NAME = { [FLAG_HEALTHY.code]: FLAG_HEALTHY.name, [FLAG_UNKNOWN.code]: FLAG_UNKNOWN.name,
+  [VOL_NA.code]: VOL_NA.name,
+  ...Object.fromEntries(FLAG_SPEC.map(s => [s.code, s.name])) };
+export const FLAG_COLOR = { [FLAG_HEALTHY.code]: FLAG_HEALTHY.color, [FLAG_UNKNOWN.code]: FLAG_UNKNOWN.color,
+  [VOL_NA.code]: VOL_NA.color,
+  ...Object.fromEntries(FLAG_SPEC.map(s => [s.code, s.color])) };
+export const flagCodeOf = suspect => {
+  const s = (suspect || '').trim().toLowerCase();
+  if (!s) return FLAG_HEALTHY.code;
+  const hit = FLAG_SPEC.find(sp => sp.tokens.some(t => s.includes(t)));
+  return hit ? hit.code : FLAG_UNKNOWN.code;          // 非空但不命中 = 未识别，不落健康
+};
+/* 处置视图（显示排序用，不是新指标）：只把 part_peek 现成的类别映射到处置口径（碎/开壳 合并补面）。 */
+export const PART_ACTION_OK = { label: '健康', color: '#7bd88f', rank: 9 };
+export const PART_ACTION_UNKNOWN = { label: '未识别', color: FLAG_UNKNOWN.color, rank: 8 };
+/* 开放薄面（docs/712 落地）：b/χ 判出的单片/环带/筒，视觉抽查全是正常布片（头饰/丝带/裙摆），
+   part_peek 不把它们写进 suspect；这里给一个「正常薄壳」处置——带标签但不占可疑件。 */
+export const PART_ACTION_SHELL = { label: '正常薄壳', color: '#fac775', rank: 4 };
+export const TOPO_SHELL = new Set(['disc', 'annulus', 'tube']);
+export const TOPO_NAME = {
+  closed: '闭合', closed_messy: '闭合·高亏格', disc: '单片', annulus: '环带',
+  tube: '筒', multi: '多开口',
+};
+export const TOPO_DESC = {
+  closed: 'b=0, χ=2（球面）', closed_messy: 'b=0 但 χ≠2（高亏格/内部壳）',
+  disc: 'b=1, χ≥1 一片开放面（边界是裁边）', annulus: 'b=1, χ≤0 环带/丝带',
+  tube: 'b=2, χ=0 筒（裙摆/袖筒）', multi: '多开口（b≥3 或 b=2 且 χ≠0）',
+};
+export const PART_ACTIONS = FLAG_SPEC.reduce((acc, s) =>
+  (acc.some(a => a.label === s.action) ? acc : [...acc, { label: s.action, color: s.actionColor, rank: s.rank }]), []);
+export const partActionOf = p => {
+  const s = (p && p.suspect) || '';
+  if (!s.trim()) {
+    if (p && TOPO_SHELL.has(p.topo)) return PART_ACTION_SHELL;   // 开放薄面：正常件，不占可疑
+    return PART_ACTION_OK;
+  }
+  const hit = FLAG_SPEC.find(sp => sp.tokens.some(t => s.toLowerCase().includes(t)));
+  return hit ? { label: hit.action, color: hit.actionColor, rank: hit.rank } : PART_ACTION_UNKNOWN;
+};
+

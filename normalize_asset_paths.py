@@ -2,8 +2,9 @@
 
 一次性修复工具（2026-11-28）：manifest.py 已内建归一化，但此前生成的
 asset.json 里 files.blend/glb 锁死了绝对路径，换机器/挪目录即失效（莲交付件丢失同因）。
-本脚本只改 files.blend / files.glb，其余字段（known_limits / geometry / rig / checks）
-原样保留，不重跑 Blender、不动闸门读数。用法：python normalize_asset_paths.py [root]
+本脚本只改 files.blend / files.glb（含多服饰 files.outfits.<服装> 同名槽），其余字段
+（known_limits / geometry / rig / checks）原样保留，不重跑 Blender、不动闸门读数。
+用法：python normalize_asset_paths.py [root]
 """
 from __future__ import annotations
 
@@ -44,13 +45,23 @@ def main() -> int:
             data = json.load(f)
         files = dict(data.get("files") or {})   # 保留 blend_mb/glb_mb 等兄弟键
         dirty = False
-        for k in ("blend", "glb"):
-            v = files.get(k)
-            if v:
-                nv = _norm(v)
-                if nv != v:
-                    dirty = True
-                files[k] = nv
+
+        def _norm_block(block):
+            nonlocal dirty
+            for k in ("blend", "glb"):
+                v = block.get(k)
+                if v:
+                    nv = _norm(v)
+                    if nv != v:
+                        dirty = True
+                    block[k] = nv
+
+        _norm_block(files)
+        outfits = files.get("outfits")
+        if isinstance(outfits, dict):
+            for block in outfits.values():
+                if isinstance(block, dict):
+                    _norm_block(block)
         if not dirty:
             continue
         if not DRY_RUN:
@@ -60,7 +71,7 @@ def main() -> int:
                 f.write("\n")
         changed += 1
         print(f"[{'预演' if DRY_RUN else '改'}] {aj.relative_to(ROOT)}: "
-              f"files.blend/glb → 相对路径（正斜杠）")
+              f"files.blend/glb（含 outfits.*）→ 相对路径（正斜杠）")
     print(f"完成，共{'会' if DRY_RUN else ''}改 {changed} 个 asset.json。"
           + ("（--dry-run 未落盘）" if DRY_RUN else ""))
     return 0

@@ -16,13 +16,18 @@
 分工（705 收编轮定）：**散件落 Downloads、归属未定 → 先 `run.py intake` 认领**；
 已知资产目录 + 一批变体 → 本命令。**重跑前先 `run.py brief . --asset X` 查现状**：
 已有 `.work/variants/intake.json` = 登记跑过，同内容重跑是 no-op（异内容要 --force），别闷头再来一轮。
-读数两处非重复：`.work/variants/` = 资产私有现势快照（本命令写），`reports/part/` = viewer 变体页
+  读数两处非重复：`.work/variants/` = 资产私有现势快照（本命令写），`reports/part/` = viewer 变体页
 契约（尾部经 variant_scan 刷）——同一 part_peek 源、两个消费方。
+
+FBX 入库（2026-12-01，docs/714 §五）：FBX 是权威几何源，OBJ 是工具链消费的派生物。
+`--zip` 吃 `.fbx`（单文件/目录/zip 成员均可）：FBX 原样归档，同 stem 的原始 OBJ 不再入库，
+改为当场调 `fbx_to_obj.py`（Blender 5.2 headless）生成焊后 OBJ 再体检。人手不碰 OBJ。
 """
 import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import time
 import zipfile
@@ -35,7 +40,9 @@ sys.path.insert(0, str(HERE))
 import rigcheck_util  # noqa: E402  （UTF-8 stdio 兜底，GBK 管道防崩）
 rigcheck_util.ensure_utf8_stdio()
 
-MESH = (".obj", ".glb")
+MESH = (".obj", ".glb")          # 下游工具链直接消费的格式
+FBX = (".fbx",)                  # 权威几何源：入库后必须转成 OBJ 才进体检（docs/714）
+SRC_MESH = MESH + FBX            # --zip 认的源格式
 AUX = (".mtl", ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".bin")
 DEFAULT_DST = "生成源（tripo3d-p2）/智能网格"
 
@@ -64,7 +71,7 @@ def decode_name(info):
 
 def _tag_and_stem(name):
     """`静羽-心愿-v3.zip` → (stem=静羽-心愿, tag=3)；认不出 -vN 则 tag=None（由调用方按序补号）。"""
-    base = re.sub(r"\.(zip|obj|glb)$", "", name, flags=re.I)
+    base = re.sub(r"\.(zip|obj|glb|fbx)$", "", name, flags=re.I)
     m = re.search(r"[-_ ]v(\d+)$", base, flags=re.I)
     return (base[:m.start()], m.group(1)) if m else (base, None)
 
@@ -77,6 +84,7 @@ def _safe(s, fb):
 def expand_srcs(pats):
     """--zip 吃 zip/模型文件/目录/通配串；返回按自然序排的源路径（tag 缺号时按此序补 v1..vN）。"""
     import glob as _glob
+    accepted = (".zip",) + SRC_MESH
     out = []
     for p in pats:
         hits = [Path(x) for x in _glob.glob(str(p))]
@@ -85,8 +93,8 @@ def expand_srcs(pats):
         for h in hits:
             if h.is_dir():
                 out += sorted([q for q in h.iterdir()
-                               if q.suffix.lower() in (".zip",) + MESH], key=lambda q: natural(q.name))
-            elif h.suffix.lower() in (".zip",) + MESH:
+                               if q.suffix.lower() in accepted], key=lambda q: natural(q.name))
+            elif h.suffix.lower() in accepted:
                 out.append(h)
     return sorted(out, key=lambda q: natural(q.name))
 
@@ -101,7 +109,7 @@ def _collect_members(src):
                     continue
                 nm = os.path.basename(decode_name(info))
                 ext = os.path.splitext(nm)[1].lower()
-                if ext in MESH + AUX:
+                if ext in SRC_MESH + AUX:
                     out.append((nm, z.read(info)))
             return out
         # 单文件：带上同 stem 的附属
@@ -117,7 +125,7 @@ def _plan_rename(members, stem, tag):
     mapping, used = {}, set()
     for m, _ in members:
         ext = os.path.splitext(m)[1].lower()
-        if ext in MESH:
+        if ext in SRC_MESH:
             nn = f"{stem}-v{tag}{ext}"
         elif ext == ".mtl":
             nn = f"{stem}-v{tag}.mtl"
@@ -145,8 +153,46 @@ def _fix_refs(text, mapping):
     return "".join(out)
 
 
+def _convert_fbx(fbx, obj, force):
+    """调 Blender headless 跑 fbx_to_obj.py，产出焊后 OBJ（docs/714 §五）。
+
+    先写临时文件再比对：同内容 no-op；异内容无 --force 拒绝；失败不留半个 OBJ。
+    FBX 保留原样（权威几何源），OBJ 是派生物。
+    """
+    import blender_path
+    exe = blender_path.try_find()
+    if not exe:
+        raise SystemExit("[genintake] FBX 入库需要 Blender（fbx_to_obj.py 走 bpy）——"
+                         "设 RIGCHECK_BLENDER 或把 blender 放进 PATH")
+    script = HERE / "fbx_to_obj.py"
+    if not script.exists():
+        raise SystemExit(f"[genintake] 找不到 FBX 转换工具 {script}")
+    tmp = obj.with_name(obj.name + f".tmp{os.getpid()}")
+    cmd = [exe, "-b", "--factory-startup", "-P", str(script), "--", str(fbx), str(tmp)]
+    cp = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                        text=True, encoding="utf-8", errors="replace")
+    if cp.returncode != 0 or not tmp.exists() or tmp.stat().st_size == 0:
+        tmp.unlink(missing_ok=True)
+        tail = "\n".join((cp.stdout or "").splitlines()[-12:])
+        raise SystemExit(f"[genintake] FBX→OBJ 转换失败：{fbx.name}\n{tail}")
+    payload = tmp.read_bytes()
+    if obj.exists() and obj.read_bytes() == payload:
+        tmp.unlink(missing_ok=True)
+        return False
+    if obj.exists() and not force:
+        tmp.unlink(missing_ok=True)
+        raise SystemExit(f"[genintake] {obj.name} 已存在且内容不同于 FBX 转换结果——"
+                         "确认用权威 FBX 覆盖请加 --force")
+    os.replace(tmp, obj)
+    return True
+
+
 def stage(srcs, dst, force):
-    """解包/改名进 dst，返回 [{path, tag}]（仅网格件）。同内容视为 no-op，异内容无 --force 拒绝。"""
+    """解包/改名进 dst，返回 [{path, tag, fbx?}]（仅下游可消费的网格件）。
+
+    同内容视为 no-op，异内容无 --force 拒绝。FBX 同 stem 的原始 OBJ 被判为派生物，
+    不当输入收——改由 fbx_to_obj.py 现场生成，避免「权威 FBX + 手改 OBJ」两套事实。
+    """
     dst.mkdir(parents=True, exist_ok=True)
     staged, auto = [], 0
     for src in srcs:
@@ -155,6 +201,11 @@ def stage(srcs, dst, force):
         if not tag:
             auto += 1
             tag = str(auto)
+        fbx_stems = {os.path.splitext(m)[0] for m, _ in members
+                     if os.path.splitext(m)[1].lower() in FBX}
+        members = [(m, d) for m, d in members
+                   if not (os.path.splitext(m)[1].lower() == ".obj"
+                           and os.path.splitext(m)[0] in fbx_stems)]
         mapping = _plan_rename(members, stem, tag)
         for m, data in members:
             ext = os.path.splitext(m)[1].lower()
@@ -169,8 +220,15 @@ def stage(srcs, dst, force):
             if tgt.exists() and not force and tgt.read_bytes() != payload:
                 raise SystemExit(f"[genintake] {tgt.name} 已存在且内容不同——确认要覆盖请加 --force")
             tgt.write_bytes(payload)
-            if ext in MESH:
-                staged.append({"path": tgt, "tag": f"v{tag}"})
+            if ext in SRC_MESH:
+                item = {"path": tgt, "tag": f"v{tag}"}
+                if ext in FBX:
+                    obj = tgt.with_suffix(".obj")
+                    changed = _convert_fbx(tgt, obj, force)
+                    item = {"path": obj, "tag": f"v{tag}", "fbx": tgt.name}
+                    print(f"[genintake] FBX→OBJ {tgt.name} → {obj.name}"
+                          f"（{'重写' if changed else '同内容跳过'}）")
+                staged.append(item)
         print(f"[genintake] 解包 {src.name} → " + ", ".join(sorted(mapping.values())))
     return sorted(staged, key=lambda s: natural(s["tag"]))
 
@@ -179,6 +237,9 @@ def analyze_one(p):
     """单件现势体检：全部调用既有函数（peek/part_peek/obj_facing/uv/rigfit），零新判据。"""
     import obj_peek
     import part_peek
+    if p.suffix.lower() in FBX:
+        raise SystemExit(f"[genintake] {p.name} 是 FBX 二进制，不能进体检链——"
+                         "应由 fbx_to_obj.py 先转 OBJ（docs/714 §五）")
     row = {"file": p.name}
     if p.suffix.lower() == ".obj":
         pk = obj_peek.peek(str(p))
@@ -235,6 +296,8 @@ def run(a) -> int:
     for s in staged:
         row, pp = analyze_one(s["path"])
         row["tag"] = s["tag"]
+        if s.get("fbx"):
+            row["fbx"] = str((s["path"].parent / s["fbx"]).relative_to(root)).replace("\\", "/")
         pp["file"] = str(s["path"].relative_to(root)).replace("\\", "/")  # 183：读数不带绝对路径
         wjson(work / f"{s['tag']}_part.json", pp)
         rows.append(row)
@@ -248,7 +311,8 @@ def run(a) -> int:
             wjson(work / f"diff__{x.stem}__{y.stem}.json", obj_diff.diff_json(str(x), str(y)))
     wjson(work / "intake.json", {"asset": a.asset, "dst": str(dst.relative_to(root)).replace("\\", "/"),
                                  "generated": time.strftime("%Y-%m-%dT%H:%M:%S"), "rows": rows,
-                                 "note": "genintake 现势读数（docs/705）；叙述与选版进 说明.md，本文件不代替"})
+                                 "note": "genintake 现势读数（docs/705）；FBX 为权威源、OBJ 为转换派生物（docs/714）；"
+                                         "叙述与选版进 说明.md，本文件不代替"})
 
     # 刷新 status.json（原子替换同 cmd_status）+ 变体页契约读数
     import status_scan

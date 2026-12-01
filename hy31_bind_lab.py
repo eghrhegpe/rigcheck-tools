@@ -4,11 +4,12 @@ Usage:
   python _rigcheck/hy31_bind_lab.py unicorn
   python _rigcheck/hy31_bind_lab.py run --name heat_v2 --glb path.glb --out reports.json
 """
-import argparse, csv, json, os, subprocess, sys
+import argparse, csv, json, subprocess, sys
 from pathlib import Path
 
+from blender_path import find as _find_blender
+
 ROOT = Path(__file__).resolve().parent.parent
-BLENDER = os.environ.get("BLENDER_EXE", r"C:/Program Files/Blender Foundation/Blender 5.2/blender.exe")
 
 def run(cmd, cwd=ROOT):
     print("+ " + " ".join(map(str, cmd)), flush=True)
@@ -21,7 +22,7 @@ def gate(glb, out):
     return {"verdict": rec.get("verdict","FAIL"), "findings": ";".join(f.get("code", str(f)) for f in rec.get("findings",[])), "vertices": rec.get("vertices"), "joints": rec.get("joints"), "animations": len(rec.get("animations", []))}
 
 def probe(glb, out):
-    rc = run([BLENDER, "-b", "--factory-startup", "--python", str(ROOT/"_rigcheck"/"glb_probe.py"), "--",
+    rc = run([_find_blender(), "-b", "--factory-startup", "--python", str(ROOT/"_rigcheck"/"glb_probe.py"), "--",
               "--glb", str(glb), "--out", str(out), "--poses"])
     if not out.exists(): return {"probe_error": rc.returncode or "missing report"}
     d = json.loads(out.read_text(encoding="utf-8"))

@@ -6,6 +6,8 @@
 """
 from __future__ import annotations
 
+import os
+
 # 闸门口径唯一来源：AGENTS「四条闸门」＝ 身高 × 0.9%（边长绝对增量，mm）。
 # 2026-11-29 锐评 R9-F6 实测前有三种写法（0.009 / 0.9/100 / 带 max(1.0)），口径唯一而实现三份。
 GATE_HEIGHT_RATIO = 0.009
@@ -33,6 +35,38 @@ UV_SPREAD_X_WARN = 3.0
 # 材质数分档：每材质一张 baseColor ≈ 一个 draw call。单图集才是引擎友好形态。
 UV_DRAWCALL_WARN = 20
 UV_DRAWCALL_BAD = 50
+
+# 可疑件判据类别（161/162）：part_peek 的 suspect 串 → 类别码 / 处置动作。
+# 单源在这里；前端 defect_viewer/js/configs.js 是显示镜像，toollint/flag-spec-mirror 硬比对
+# code/name/tokens/action/rank——改一边必须改另一边（同 uv-threshold-mirror 的范式）。
+# 码值沿用 161：0 健康 / 1 薄壳 / 2 负体积 / 3 碎 / 4 开壳 / 5 非流形 / 6 未识别。
+# **主类别 = 最需处置项，不是「第一个 token」**：part_peek 会把多个 flag 拼成一个串
+# （如「负体积 碎97%」），取首项会让 3D 分色（蓝=负体积）与表格处置（回生成端补面）判成两类。
+# 2026-12-01 存量 41 份 parts.json / 2381 件实测分叉 363 件（15.2%），全来自这个口径差。
+# 6 = 非空但一条都不命中：必须显式可见，别静默算健康——新类别字符串会当场变成深绿「健康」，
+# 那是最坏的假阴性（看着全过，实际没识别）。tokens 用「包含」匹配，容忍前后缀与百分数。
+FLAG_SPEC = (
+    {"code": 3, "name": "碎裂", "tokens": ("碎", "破口", "破面"), "action": "回生成端补面", "rank": 0},
+    {"code": 4, "name": "开壳", "tokens": ("开壳", "开口", "破洞"), "action": "回生成端补面", "rank": 0},
+    {"code": 2, "name": "负体积", "tokens": ("负体积", "负法线", "反法线"), "action": "本地翻法线", "rank": 1},
+    {"code": 5, "name": "非流形", "tokens": ("非流形", "nonmanifold", "non-manifold", "n-manifold"),
+     "action": "本地修边", "rank": 2},
+    {"code": 1, "name": "薄壳", "tokens": ("薄壳", "sheet"), "action": "正常薄壳", "rank": 3},
+)
+FLAG_CODE_HEALTHY = 0
+FLAG_CODE_UNKNOWN = 6
+
+
+def flag_of(suspect: str) -> int:
+    """suspect 串 → 类别码（0 空 / 6 未识别）。按 FLAG_SPEC 顺序取首个命中 = 处置优先级最高者。"""
+    s = (suspect or "").strip().lower()
+    if not s:
+        return FLAG_CODE_HEALTHY
+    for spec in FLAG_SPEC:
+        if any(t in s for t in spec["tokens"]):
+            return spec["code"]
+    return FLAG_CODE_UNKNOWN
+
 
 # 入场预算分档（AGENTS「入场预算」）。原在 run.py，rigfit 反向 `from run import` 取用 →
 # run.py↔rigfit 软循环（R15-F4）。下沉到此（纯 Python、无 bpy），run 与 rigfit 都从这取。
@@ -66,6 +100,74 @@ def _ratio_band(ratio: float) -> str:
     if ratio <= 10000:
         return "硬分段必现"
     return "绑不动"
+
+
+def variant_readout_stem(md_dir: str, rel: str, duplicate: bool = False,
+                         inner_duplicate: bool = False) -> str:
+    """变体读数文件名 stem（docs/714 多服饰 / docs/715 B4 同源子目录重名）。
+
+    存量契约是 `<件名>_parts.json`；只在**重名**时加前缀，存量文件名不变：
+    - 跨生成源重名（两套服饰都有 `xx-v1.glb`）：`<源目录 slug>__<件名>`（docs/714）；
+    - 同一生成源内不同子目录重名（如 `v1/x.obj` 与 `v2/x.obj`）：把相对路径一起写进
+      stem，即 `<源目录 slug>__<子目录>__<件名>`（仅源内重名时 `<子目录>__<件名>`），
+      否则两版读数仍会互相覆盖（docs/715 B4）。
+    """
+    rel_norm = str(rel).replace("\\", "/").strip("/")
+    stem = os.path.splitext(os.path.basename(rel_norm))[0]
+    if not duplicate and not inner_duplicate:
+        return stem
+    if inner_duplicate:
+        stem = os.path.splitext(rel_norm)[0].replace("/", "__")
+    if not duplicate:
+        return stem
+    slug = str(md_dir).replace("\\", "/").strip("/").replace("/", "__")
+    return f"{slug}__{stem}"
+
+
+def duplicate_variant_scope(rec: dict) -> tuple[set[str], dict[str, set[str]]]:
+    """返回 `(跨源重名 stem 集合, {源目录: 源内子目录重名 stem 集合})`。
+
+    跨源重名走 docs/714 的源前缀；源内子目录重名（docs/715 B4）只有 `inner` 能看见——
+    全局计数会把同一源里的 `v1/x.obj`/`v2/x.obj` 也算成重名，但仅加源前缀仍会让两者撞名。
+    """
+    counts: dict[str, int] = {}
+    per_dir: dict[str, dict[str, int]] = {}
+    for md in rec.get("model_dirs") or []:
+        d = str(md.get("dir") or "")
+        per = per_dir.setdefault(d, {})
+        for n in (md.get("objs") or []) + (md.get("glbs") or []):
+            stem = os.path.splitext(os.path.basename(str(n).replace("\\", "/")))[0]
+            counts[stem] = counts.get(stem, 0) + 1
+            per[stem] = per.get(stem, 0) + 1
+    cross = {s for s, n in counts.items() if n > 1}
+    inner = {d: {s for s, n in per.items() if n > 1} for d, per in per_dir.items() if any(n > 1 for n in per.values())}
+    return cross, inner
+
+
+def duplicate_variant_stems(rec: dict) -> set[str]:
+    """返回该资产 `model_dirs` 中跨源重名的件 stem 集合（多服饰同名生成件的判据）。"""
+    return duplicate_variant_scope(rec)[0]
+
+
+def implicit_main_outfit(refs: dict, asset_dir: str = "") -> str:
+    """多服饰：顶层 character_art 指向的「主服装」目录名（docs/716）。
+
+    顶层 refs.character_art 是主服装指针（docs/138 §五），但主服装常常**不登记**在
+    refs.outfits 里（芳乃：校服在顶层，outfits 只有私服）。UI 若只按 outfits 出 tab/过滤，
+    主服装目录里的图在推测层只是 `outfit=None`，会漏进旁套 tab（串素材事故）。
+    这里从顶层路径首段取主服装名；只有首段是资产下的真实目录、且不是参考图槽位名时才认，
+    否则返回 ""（单服装存量/顶层直接指参考图的形状）。
+    """
+    rel = (refs or {}).get("character_art") or ""
+    parts = str(rel).replace("\\", "/").strip("/").split("/")
+    if len(parts) < 2:
+        return ""
+    name = parts[0]
+    if name in ("参考图", "原始立绘", "手办图", "views", "绑定成品"):
+        return ""
+    if asset_dir and not os.path.isdir(os.path.join(asset_dir, name)):
+        return ""
+    return name
 
 
 def sha256_of(path, full: bool = False, short: int | None = None) -> str | None:

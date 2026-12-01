@@ -40,6 +40,8 @@ from urllib.parse import urlparse, quote, unquote, parse_qs
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import ensure_utf8_stdio, write_json  # noqa: E402  （UTF-8 stdio 兜底唯一实现）
+from rigcheck_util import duplicate_variant_scope, variant_readout_stem  # noqa: E402  （多服饰同名读数，docs/714）
+from rigcheck_util import implicit_main_outfit  # noqa: E402  （顶层主服装隐式 tab，docs/716）
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)                       # 仓库根
@@ -220,15 +222,16 @@ IMG_EXT = (".png", ".jpg", ".jpeg", ".webp")
 
 def _art_for(asset_dir, aj):
     """基准立绘解析（设计意图优先于产出——用户权威口径：卡片该显示原始立绘/喂 Tripo 的三视图）：
-    refs.outfits.<主服装>.character_art（v2）→ 顶层 refs.character_art（存量）→ *三视图* 目录启发式 → None
-    返回 (url 或 None, 是否已登记)。主服装 = 有 character_art 的第一套 outfits；无 outfits 则顶层即主服装。"""
+    顶层 refs.character_art（主服装指针）→ refs.outfits 首套 character_art（顶层缺登记时兜底）
+    → *三视图* 目录启发式 → None
+    返回 (url 或 None, 是否已登记)。
+    2026-12-01 修：outfits 可能只登记旁套（芳乃：校服在顶层、私服在 outfits），
+    旧顺序会把旁套当主服装显示（docs/715）；顶层才是 overlay/卡片的主指针（docs/138 §五）。"""
     refs = (aj.get("refs") or {}) if isinstance(aj, dict) else {}
-    rel = None
+    rel = refs.get("character_art")
     outfits = refs.get("outfits") or {}
-    if outfits:
+    if not rel and outfits:
         rel = next(( (od or {}).get("character_art") for od in outfits.values() if (od or {}).get("character_art") ), None)
-    if not rel:
-        rel = refs.get("character_art")
     if rel:
         if os.path.isfile(os.path.join(ROOT, asset_dir, rel)):
             return "/" + quote(asset_dir + "/" + rel.replace("\\", "/")), True
@@ -299,10 +302,19 @@ def _refimgs(adir):
             top[role].append(_entry(_to_root(rel)))
     has_top = any(top[r] for r in SLOT_ROLES)
     if out_doc:
-        # 多服装：auth=各服装；顶层 refs 单列在 top，供资产卡「主服装」取用。
-        # 主服装 = 有原始立绘（character_art）的第一套——注意 out_doc 是 asset.json 原始结构
-        # （键是 character_art/views），不是归一化槽位（键是 art），别拿两套键名互查。
-        primary = next((str(n) for n, s in out_doc.items() if (s or {}).get("character_art")), None)
+        # 多服装：auth=各服装 + 顶层主服装（隐式）。顶层 refs.character_art 首段目录名
+        # （如「校服」）通常不登记在 refs.outfits，但必须作为一个服装 tab 存在：
+        # 否则它的图在推测层只是 outfit=None，会漏进旁套 tab（docs/716 串素材事故）。
+        main_name = implicit_main_outfit(refs, base)
+        if main_name and main_name not in outfits and has_top:
+            outfits = {main_name: top, **outfits}
+        elif main_name in outfits:
+            # 主服装已显式登记：auth 顺序也置顶，与 status 页头选择器同序（docs/716）
+            outfits = {main_name: outfits[main_name],
+                       **{k: v for k, v in outfits.items() if k != main_name}}
+        # 主服装 = 顶层主指针指向的那套（不再假设「outfits 第一套」；docs/716）
+        primary = main_name if main_name in outfits else next(
+            (str(n) for n, s in out_doc.items() if (s or {}).get("character_art")), None)
     else:
         # 单服装（存量）：顶层 refs 折进「默认」服装
         if has_top:
@@ -367,12 +379,17 @@ def _refimgs(adir):
         if role not in guess:
             return
         seen.add(rel)
-        # 防串台：推测图带服装归属，前端按当前服装 tab 过滤
+        # 防串台：推测图带服装归属，前端按当前服装 tab 过滤。
+        # 归属判据不能只认 refs.outfits 键：主服装常在顶层（校服），未登记进 outfits；
+        # 只认注册表会让它的图 outfit=None，在单 tab 视图里漏进旁套（docs/716）。
+        # 因此「注册过的服装」或「长得像服装层（含 参考图/ 子目录）」都归属。
         g_outfit = None
         if rel.startswith(adir + "/"):
             _tail = rel[len(adir) + 1:].split("/")
-            if _tail and _tail[0] in outfits:
-                g_outfit = _tail[0]
+            if _tail:
+                _seg = _tail[0]
+                if _seg in outfits or os.path.isdir(os.path.join(base, _seg, "参考图")):
+                    g_outfit = _seg
         guess[role].append({"rel": rel, "url": "/" + quote(rel), "name": n, "outfit": g_outfit})
 
     for root_d, dirs, files in os.walk(base):
@@ -388,10 +405,14 @@ def _refimgs(adir):
 
     # 防呆：权威登记指向不存在的文件 = 真图静默掉进推测层的根因，必须显式报出
     stale = []
+    _stale_seen = set()
     for _o, _slots in list(outfits.items()) + ([("_top", top)] if has_top else []):
         for _r, _entries in _slots.items():
             for _e in _entries:
+                if _e["rel"] in _stale_seen:
+                    continue          # 主服装进 auth 后 top 与 auth[主服装] 同源，别报两遍
                 if not os.path.exists(os.path.join(ROOT, _e["rel"])):
+                    _stale_seen.add(_e["rel"])
                     stale.append({"outfit": _o, "role": _r, "rel": _e["rel"]})
 
     return {"auth": outfits, "guess": guess, "slots": SLOT_ROLES,
@@ -552,20 +573,26 @@ def _whitelist_obj(rec, rel):
     """rel 必须是该资产 model_dirs 登记过的相对路径（.obj/.glb）→ 返回绝对路径，否则 None。
     防任意路径读取/执行（render-variant / obj-three 共用同一白名单判据）。
     （155 B4）md["dir"] 曾是全文唯一硬索引：旧版 status_scan 的 status.json 缺 dir 键
-    → KeyError → 请求无 HTTP 响应被砍、前端按钮永久卡 busy。全部改 .get。"""
+    → KeyError → 请求无 HTTP 响应被砍、前端按钮永久卡 busy。全部改 .get。
+    docs/714：跨生成源同名件用「资产相对路径」做变体名（多服饰），这里同时接受两种写法。
+    """
+    rel_norm = str(rel).replace("\\", "/")
+    adir = rec.get("dir") or ""
     for md in rec.get("model_dirs") or []:
         mdir = md.get("dir")
         if not mdir:
             continue
+        md_rel = str(mdir).replace("\\", "/")
+        prefix = md_rel[len(adir) + 1:] if adir and md_rel.startswith(adir + "/") else md_rel
         for n in (md.get("objs") or []) + (md.get("glbs") or []):
-            if n == rel:
+            if n == rel_norm or (prefix and f"{prefix}/{n}" == rel_norm):
                 cand = os.path.normpath(os.path.join(ROOT, mdir, n))
                 return cand if os.path.isfile(cand) else None
     return None
 
 
 def _partmap(adir):
-    out = {"asset": adir, "variants": [], "diffs": [], "pngs": [], "error": None}
+    out = {"asset": adir, "variants": [], "diffs": [], "pngs": [], "selection": None, "error": None}
     err = _asset_dir_ok(adir)
     if err:
         return {**out, "error": f"非法资产目录名（{err}）"}
@@ -574,16 +601,24 @@ def _partmap(adir):
         return {**out, "error": "status.json 无此资产（跑 python _rigcheck/run.py status 后刷新）"}
     pdir = os.path.join(REPORTS, "part", adir)
     stems = {}
+    dups, inner = duplicate_variant_scope(rec)   # 多服饰/同源子目录重名：读数不能互相覆盖（docs/714、715 B4）
     for md in rec.get("model_dirs") or []:
         # R27（docs/704）：GLB 变体也进变体页；objs/glbs 同契约（相对 md 的路径）。
         for n in (md.get("objs") or []) + (md.get("glbs") or []):
             # v3：清单现记相对 md 的路径（可能含子层，如 智能网格/x.obj）。
             # 读数文件名契约是 <件名>_parts.json 不带子层 → stem 取 basename。
-            stem = os.path.splitext(os.path.basename(n))[0]
-            e = {"name": n, "dir": md["dir"], "registered": False,
+            base_stem = os.path.splitext(os.path.basename(n))[0]
+            inner_dup = base_stem in inner.get(md["dir"], set())
+            read_stem = variant_readout_stem(md["dir"], n, base_stem in dups, inner_dup)
+            md_rel = str(md["dir"]).replace("\\", "/")
+            prefix = md_rel[len(adir) + 1:] if md_rel.startswith(adir + "/") else md_rel
+            # 重名件用「资产相对路径」做唯一名，前端把 name 原样回传给 obj-three/render-variant；
+            # _whitelist_obj 同时认这种写法（docs/714）。
+            name = f"{prefix}/{n}" if (base_stem in dups or inner_dup) else n
+            e = {"name": name, "dir": md["dir"], "registered": False,
                  "format": os.path.splitext(n)[1].lower().lstrip("."),
                  "url_md": "/" + quote(md["dir"] + "/" + n)}
-            jp = os.path.join(pdir, stem + "_parts.json")
+            jp = os.path.join(pdir, read_stem + "_parts.json")
             if os.path.isfile(jp):
                 try:
                     r = _load_json_checked(jp)
@@ -595,8 +630,15 @@ def _partmap(adir):
                              json="/_rigcheck/reports/part/" + adir + "/" + os.path.basename(jp))
                 except Exception:
                     e["broken"] = True
-            stems[stem] = e
+            stems[read_stem] = e
     out["variants"] = sorted(stems.values(), key=lambda x: x["name"])
+    # 选版线索（docs/717）：variant_scan.py 已落的聚合读数，原样透传——页面不现算、不现判。
+    sp = os.path.join(pdir, "_selection.json")
+    if os.path.isfile(sp):
+        try:
+            out["selection"] = _load_json_checked(sp)
+        except Exception:
+            pass
     for fp in sorted(glob.glob(os.path.join(pdir, "_diff_*.json"))):
         try:
             d = _load_json_checked(fp)
@@ -617,6 +659,8 @@ def _partmap(adir):
                 continue
             m = _load_json_checked(mp)
             stem = os.path.splitext(os.path.basename(m.get("in") or ""))[0]
+            if stem in dups:
+                continue   # 跨源同名件：meta.in 只有裸文件名，归不到具体源，宁缺勿错
             if stem in stems:
                 rel = os.path.relpath(os.path.dirname(mp), HERE).replace("\\", "/")
                 out["pngs"].append({"in": m["in"], "tag": m.get("tag"),

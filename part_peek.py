@@ -106,9 +106,20 @@ def load_glb_mesh(path):
     return len(xs), (xs, ys, zs), faces
 
 
+_FBX_HINT = ("FBX 是 Kaydara 二进制，按 OBJ 文本读会 errors=ignore 静默吐垃圾。"
+             "先用 Blender 转焊后 OBJ："
+             "blender -b --factory-startup -P _rigcheck\\fbx_to_obj.py -- <in.fbx> <out.obj>，"
+             "再体检生成的 OBJ（docs/714 §五；genintake 入库会自动做这一步）。")
+
+
 def load_mesh(path):
-    """按扩展名分派 OBJ / GLB 读取；返回契约统一（顶点 1-based 面索引）。"""
+    """按扩展名分派 OBJ / GLB 读取；返回契约统一（顶点 1-based 面索引）。
+
+    FBX 显式报错闸门（docs/714 §五）：绝不按 OBJ 文本静默误读二进制。
+    """
     ext = os.path.splitext(path)[1].lower()
+    if ext == ".fbx":
+        raise ValueError(f"[part_peek] {path} 是 FBX，不能进 OBJ/GLB 体检链。{_FBX_HINT}")
     if ext == ".glb":
         return load_glb_mesh(path)
     return load_obj(path)
@@ -163,6 +174,10 @@ def analyze(path, vertex_maps=False):
     comp_bnd = defaultdict(int)
     comp_nm = defaultdict(int)
     comp_flip = defaultdict(int)
+    # 拓扑读数（docs/710）：件内唯一边集合（算 χ = V−E+F）与边界边集合（数边界环 b）。
+    # 只作读数、不进 suspect —— 阈值待存量分布出来再定。
+    comp_edges = defaultdict(set)
+    comp_bedge = defaultdict(set)
     vol = defaultdict(float)
     coords = list(zip(xs, ys, zs))
     for idx in wf:
@@ -172,8 +187,10 @@ def analyze(path, vertex_maps=False):
         for k in range(len(idx)):
             a, b = idx[k], idx[(k + 1) % len(idx)]
             ek = (a, b) if a < b else (b, a)
+            comp_edges[root].add(ek)
             if edge_use[ek] == 1:
                 comp_bnd[root] += 1
+                comp_bedge[root].add(ek)
             elif edge_use[ek] > 2:
                 comp_nm[root] += 1
             d = edge_dir[ek]
@@ -188,6 +205,27 @@ def analyze(path, vertex_maps=False):
                 + a[2] * (b[0] * c[1] - b[1] * c[0])
             ) / 6.0
 
+    # 边界环数 b：件内边界边按顶点连通分块，块数 = 独立破口/开口数（docs/710）。
+    # 一条长破口 b=1；蜂窝/多洞 b≫1；碎成多件在 part_peek 里本来就是多个件，b 会摊到各件上。
+    loops = {}
+    for r, es in comp_bedge.items():
+        par = {}
+        for a, b in es:
+            par.setdefault(a, a)
+            par.setdefault(b, b)
+        def _f(x):
+            while par[x] != x:
+                par[x] = par[par[x]]
+                x = par[x]
+            return x
+        for a, b in es:
+            ra, rb = _f(a), _f(b)
+            if ra != rb:
+                par[rb] = ra
+        loops[r] = len({_f(x) for x in par})
+    for r in comp_verts:
+        loops.setdefault(r, 0)
+
     parts = []
     for root, verts in comp_verts.items():
         n = len(verts)
@@ -195,6 +233,8 @@ def analyze(path, vertex_maps=False):
         vy = [coords[v - 1][1] for v in verts]
         vz = [coords[v - 1][2] for v in verts]
         v = vol.get(root, 0.0)
+        n_edges = len(comp_edges[root])
+        chi = n - n_edges + comp_faces[root]
         parts.append({
             "root": root,
             "verts": n,
@@ -203,7 +243,15 @@ def analyze(path, vertex_maps=False):
             "nonmanifold_edges": comp_nm[root],
             "flip_edges": comp_flip[root],
             "sheet": 1 if abs(v) < 1e-8 else 0,
-            "neg_vol": 1 if v < 0 else 0,
+            # 体积由散度定理沿面累加：开壳件的「体积」取决于怎么补洞，符号无定义。
+            # 存量 637 个负体积件里 632 个（99.2%）是开壳/薄壳（docs/709 §五），
+            # 所以负体积只在闭合件（无边界边、非零体积）上认，否则记 vol_na =「判据不适用」。
+            "neg_vol": 1 if (v < 0 and comp_bnd[root] == 0) else 0,
+            "vol_na": 1 if (comp_bnd[root] > 0 or abs(v) < 1e-8) else 0,
+            # 拓扑读数（docs/710，先读数不判）：b = 边界环数、chi = V−E+F。
+            # b=1 且环长大 = 一条破口；b≥2 = 多个独立开口。闭合件 b=0、χ=2(1−g)。
+            "boundary_loops": loops[root],
+            "chi": chi,
             "volume": round(v, 6),
             # 件包围盒（Y-up 假设与 obj_peek 一致；只用于高度带定位，不当身高）
             "bbox": [round(min(vx), 3), round(max(vx), 3),
@@ -214,24 +262,49 @@ def analyze(path, vertex_maps=False):
 
     # 可疑件标记：按比例不看绝对数（开壳件天然有边界边，绝对阈值会全误报）。
     # 总边数 ≈ 边界边 + 2×内边；开洞占比 = 边界边 / (边界边+非流形+内边估算)。
-    # 语义：占比高 = 这件碎成很多片没连起来（空洞/齿轮），不是「一片开壳」。
+    #
+    # 2026-12-01 起按 b/χ 分拓扑类型（docs/712 抽查：b=1 的「碎95%」视觉全是
+    # 头饰薄片/丝带/裙摆，边界是裁边不是破口）。口径：
+    #   disc    b=1 χ≥1  一片（开放薄面）
+    #   annulus b=1 χ≤0  环带/丝带
+    #   tube    b=2 χ=0  筒（裙摆/袖筒）
+    #   multi   其余开口  多开口，才可能是真缺陷
+    #   closed  b=0 χ=2  闭合；closed_messy b=0 但 χ≠2（高亏格）
+    # 前三种一律归「薄壳」（正常开放薄面，处置=正常薄壳，不送补面）；
+    # 只有 multi 才走 hole_ratio 判碎/开壳。χ 与 b 不自洽（2−b−χ 为奇，非流形边合并所致）
+    # 记 topo_odd=1，不改判据只作读数。
     for p in parts:
         v = p["verts"]
         # 估算件内边总数：面数×3（四边面 ≈ 同边数）兜底，取与边界+非流形的较大者
         est_edges = max(p["boundary_edges"] + p["nonmanifold_edges"] + 1, p["faces"])
         hole_ratio = p["boundary_edges"] / est_edges
         nm_ratio = p["nonmanifold_edges"] / max(v, 1)
+        b, chi = p["boundary_loops"], p["chi"]
+        if b == 0:
+            topo = "closed" if chi == 2 else "closed_messy"
+        elif b == 1:
+            topo = "disc" if chi >= 1 else "annulus"
+        elif b == 2 and chi == 0:
+            topo = "tube"
+        else:
+            topo = "multi"
+        p["topo"] = topo
+        p["topo_odd"] = 1 if (2 - b - chi) % 2 else 0
         flags = []
         if p["sheet"]:
+            # 零体积片（sheet=1）：真正的「无厚度面」，保留旧标签供历史读数对照。
             flags.append("薄壳")
+        # 开放薄面（disc/annulus/tube）**不拼 suspect**：docs/712 抽查四例（头饰片/丝带/
+        # 花瓣/波浪裙摆）都是正常开放面，边界是裁边不是破口。它们只写 topo 字段，
+        # 由前端「拓扑」列显示——不算可疑件、不进「回生成端补面」。
         if p["neg_vol"]:
+            # 已带闭合前提（见上方 vol_na 注释）；开壳件不会走到这里。
             flags.append("负体积")
-        if hole_ratio > 0.5 and p["verts"] >= 30:
-            flags.append(f"碎{hole_ratio:.0%}")
-        elif hole_ratio > 0.5 and p["verts"] < 30:
-            # 小件开壳（零体积面片/无盖小盒）：合成案例实测暴露的盲区——
-            # sheet 体积判据对开壳无意义（四面体贡献不回零），只能靠 hole_ratio 抓。
-            flags.append(f"开壳{hole_ratio:.0%}")
+        if hole_ratio > 0.5 and topo == "multi":
+            if p["verts"] >= 30:
+                flags.append(f"碎{hole_ratio:.0%}")
+            else:
+                flags.append(f"开壳{hole_ratio:.0%}")
         if nm_ratio > 0.02:
             flags.append(f"非流形{nm_ratio:.0%}")
         p["hole_ratio"] = round(hole_ratio, 2)
@@ -298,13 +371,17 @@ def print_report(r):
         print("  " + _pad(f"#{i}", 5) + _pad(f"{p['verts']:,}", 9) + _pad(f"{p['faces']:,}", 8) +
               _pad(str(p["boundary_edges"]), 7) + _pad(str(p["nonmanifold_edges"]), 8) +
               _pad(str(p["flip_edges"]), 7) + _pad(f"{p['y_band']:.2f}", 6) +
-              _pad(band_label(p["y_band"]), 7) + p["suspect"])
+              _pad(band_label(p["y_band"]), 7) +
+              (p["suspect"] or ("体积不适用" if p.get("vol_na") else "")))
     suspects = [(i, p) for i, p in enumerate(r["parts"]) if p["suspect"]]
+    voina = [p for p in r["parts"] if p.get("vol_na")]
     print(f"  可疑件 {len(suspects)}/{len(r['parts'])}（碎裂/非流形/薄壳/负体积，按比例判）→ "
           f"候选：送回生成端局部重建，别整件重跑")
+    if voina:
+        print(f"  体积判据不适用 {len(voina)} 件（开壳/薄壳：体积符号无定义，不算负体积也不算健康）")
     for i, p in suspects[:8]:
         print(f"    #{i} {p['verts']:,}顶 y≈{p['y_band']:.2f}({band_label(p['y_band'])}) "
-              f"碎{p['hole_ratio']:.0%} 非流形{p['nm_ratio']:.1%} {p['suspect']}")
+              f"洞占比{p['hole_ratio']:.0%} 非流形{p['nm_ratio']:.1%} {p['suspect']}")
 
 
 def print_compare(ra, rb):
@@ -342,14 +419,20 @@ def main():
         argv = argv[:i]
 
     if compare:
-        ra, rb = analyze(compare[0]), analyze(compare[1])
+        try:
+            ra, rb = analyze(compare[0]), analyze(compare[1])
+        except (ValueError, OSError) as e:
+            raise SystemExit(f"[part_peek] 读取失败：{e}")
         print_report(ra); print_report(rb)
         print_compare(ra, rb)
         results = [ra, rb]
     else:
         if not argv:
             print(__doc__); return 1
-        results = [analyze(p) for p in argv]
+        try:
+            results = [analyze(p) for p in argv]
+        except (ValueError, OSError) as e:
+            raise SystemExit(f"[part_peek] 读取失败：{e}")
         for r in results:
             print_report(r)
 

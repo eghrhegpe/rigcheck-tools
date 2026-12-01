@@ -26,6 +26,8 @@ reports/serve.log*
 !reports/variant_redesign_quad.png
 !reports/v3d_check_variant.png
 !reports/uv_hot.png
+# 锐评台账证据（R5-F1）：公开 clone 必须拿得到，别被上面的 *.png 一刀切
+!reports/koharu_chirality_4view/front_posY.png
 # 论文 PDF（5 份 ≈34MB，来源可查，需要时再下），不进库
 papers/*.pdf
 # 贴图证据瘦身（2026-12-01）：defect_export 把贴图外置成读数同目录边文件，

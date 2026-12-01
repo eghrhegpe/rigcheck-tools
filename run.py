@@ -195,6 +195,10 @@ def _layout_scan(d: Path) -> dict:
             # 候选台账：docs/702 约定「主指针未翻时候选留根」，不是旧副本也不是散落草稿。
             # 判它是中间件会逼人删掉交付证据（2026-11-29 莲图集版）。
             info.append(f"候选台账（主指针未翻时留根，翻指针后改名 asset.json）：{rel}")
+        elif name == "局部重绘候选.json":
+            # GUI 数据件（docs/717）：人工确认的局部重绘候选，viewer 只读渲染红/绿框；
+            # 不是中间件草稿，删了 GUI 就没图可看。
+            info.append(f"局部重绘候选数据（GUI 只读，docs/717）：{rel}")
         elif name.startswith(("dbg_", "diag_")):
             hard.append(f"中间件文件：{rel}")
         elif ext in LAYOUT_MID_EXTS:
@@ -455,15 +459,20 @@ def cmd_gate(a) -> int:
 
 def cmd_deliver(a) -> int:
     asset = a.asset
+    if getattr(a, "primary_outfit", ""):
+        raise SystemExit("deliver 不支持 --primary-outfit（metadata-only）：先跑 deliver，"
+                         "再用 manifest.py --primary-outfit 单独声明顶层归属")
     blend, glb = Path(a.blend).resolve(), Path(a.glb).resolve()
     for f in (blend, glb):
         if not f.exists():
             raise SystemExit(f"找不到 {f}")
     REPORTS.mkdir(exist_ok=True)
     # R15-F2/F9：报告文件名后缀从 DELIVER_CHAIN 取（与 manifest 参数同表定义，改一处即三处同步）
-    _rep = {c["role"]: REPORTS / f"{asset}_{c['report']}.json" for c in DELIVER_CHAIN}
+    # 多服饰：报告按服装分文件，否则第二套 deliver 会覆盖第一套的 gate/deform/anim 读数。
+    _tag = f"_{a.outfit}" if getattr(a, "outfit", "") else ""
+    _rep = {c["role"]: REPORTS / f"{asset}{_tag}_{c['report']}.json" for c in DELIVER_CHAIN}
     gate_rep, deform_rep, anim_rep = _rep["gate"], _rep["deform"], _rep["anim"]
-    bind_rep = REPORTS / f"{asset}_bind.json"  # check_bind 的报告（裁决字符串型，非文件，单列）
+    bind_rep = REPORTS / f"{asset}{_tag}_bind.json"  # check_bind 的报告（裁决字符串型，非文件，单列）
 
     print(f"\n== {asset} ==")
     # R21-F4：子步骤崩溃不得让「上一轮读数」冒充本轮（旧路径：probe 崩溃 rc=2 时
@@ -562,6 +571,10 @@ def cmd_deliver(a) -> int:
              "--blend", str(blend), "--glb", str(glb),
              _flag["gate"], str(gate_rep), _flag["deform"], str(deform_rep), _flag["anim"], str(anim_rep),
              "--bind", bind, "--out", a.out]
+    if getattr(a, "outfit", ""):
+        margs += ["--outfit", a.outfit]
+    if getattr(a, "primary_outfit", ""):
+        margs += ["--primary-outfit", a.primary_outfit]
     for n in a.note or []:
         margs += ["--note", n]
     for g in getattr(a, "gen", None) or []:
@@ -699,20 +712,25 @@ def cmd_shots(a) -> int:
 
 
 def _overlay_asset_glb(ad: Path):
-    """资产目录 → (asset.json 路径, 当前指针 GLB 路径, refs 登记)"""
+    """资产目录 → (asset.json 路径, 当前指针 GLB 路径, refs 登记, files.primary_outfit)"""
     aj = ad / "asset.json" if ad.is_dir() else ad
     if not aj.is_file():
-        return None, None, {}
+        return None, None, {}, ""
     meta = json.loads(aj.read_text(encoding="utf-8"))
-    glb = meta.get("files", {}).get("glb", "")
+    files = meta.get("files") or {}
+    glb = files.get("glb", "")
+    primary = files.get("primary_outfit") or files.get("gen_outfit") or ""
     if not glb:
-        return aj, None, meta.get("refs") or {}
+        return aj, None, meta.get("refs") or {}, primary
     glb = str(ROOT / glb) if not Path(glb).is_absolute() else glb
-    return aj, glb, meta.get("refs") or {}
+    return aj, glb, meta.get("refs") or {}, primary
 
 
-def _overlay_ref(ad: Path, refs: dict, explicit: str = "") -> str:
-    """基准立绘的取法顺序：命令行 --ref > asset.json 的 refs.character_art（相对资产目录）。
+def _overlay_ref(ad: Path, refs: dict, explicit: str = "", outfit: str = "",
+                 primary_outfit: str = "") -> str:
+    """基准立绘的取法顺序：命令行 --ref > 指定服装 refs.outfits.<服装>.character_art
+    > files.primary_outfit 对应的服装 refs（主服装在顶层时回退 refs.character_art）
+    > asset.json 的 refs.character_art。
 
     为什么要有登记：基准立绘是**资产的事实**，不是谁在命令行里敲的路径。
     落在 shell 历史里，换个人/换台机器就找不到「当时到底拿哪张图量的」。
@@ -720,10 +738,24 @@ def _overlay_ref(ad: Path, refs: dict, explicit: str = "") -> str:
     if explicit:
         p = Path(explicit)
         return str(p if p.is_absolute() else (ROOT / p))
+    base = ad if ad.is_dir() else ad.parent
+    if outfit:
+        od = (refs.get("outfits") or {}).get(outfit) or {}
+        rel = od.get("character_art") or ""
+        return str(base / rel) if rel else ""
+    if primary_outfit:
+        od = (refs.get("outfits") or {}).get(primary_outfit) or {}
+        rel = od.get("character_art") or ""
+        if rel:
+            return str(base / rel)
+        # 主服装常常只在顶层 refs.character_art（docs/716 的合法形状）
+        from rigcheck_util import implicit_main_outfit
+        if implicit_main_outfit(refs, str(base)) == primary_outfit:
+            rel = (refs or {}).get("character_art", "")
+            return str(base / rel) if rel else ""
     rel = (refs or {}).get("character_art", "")
     if not rel:
         return ""
-    base = ad if ad.is_dir() else ad.parent
     return str(base / rel)
 
 
@@ -751,6 +783,8 @@ def _sha16(path) -> str:
 
 def cmd_overlay(a) -> int:
     """设定图正视图 叠 模型正视图：轮廓对照 + 辅助读数（**不进闸门**，见 docs/127）"""
+    if getattr(a, "outfit", "") and (a.check or a.all):
+        raise SystemExit("--outfit 只用于单资产/单件叠加；--check/--all 按各资产主服装基准")
     outdir = Path(a.outdir) if a.outdir else REPORTS
     outdir.mkdir(parents=True, exist_ok=True)
 
@@ -762,10 +796,10 @@ def cmd_overlay(a) -> int:
         for ad in sorted(ROOT.iterdir()):
             if not ad.is_dir():
                 continue
-            aj, glb, refs = _overlay_asset_glb(ad)
+            aj, glb, refs, primary = _overlay_asset_glb(ad)
             if aj is None or not glb or not Path(glb).exists():
                 continue
-            ref = _overlay_ref(ad, refs, "")
+            ref = _overlay_ref(ad, refs, "", primary_outfit=primary)
             jf = REPORTS / f"ref_overlay_{Path(glb).stem}.json"
             if not jf.is_file():
                 rows.append((ad.name, "无读数", "还没量过"))
@@ -801,13 +835,13 @@ def cmd_overlay(a) -> int:
         for ad in sorted(ROOT.iterdir()):
             if not ad.is_dir():
                 continue
-            aj, glb, refs = _overlay_asset_glb(ad)
+            aj, glb, refs, primary = _overlay_asset_glb(ad)
             if aj is None or not glb:
                 continue
             if not Path(glb).exists():
                 skips.append((ad.name, f"指针件不存在 {glb}"))
                 continue
-            ref = _overlay_ref(ad, refs, "")
+            ref = _overlay_ref(ad, refs, "", primary_outfit=primary)
             if not ref or not Path(ref).exists():
                 skips.append((ad.name, "没登记基准立绘（asset.json 的 refs.character_art）"))
                 continue
@@ -843,14 +877,21 @@ def cmd_overlay(a) -> int:
 
     glb = a.glb
     ad = Path(a.asset) if a.asset else None
-    if not glb and ad is not None:
-        aj, glb, refs = _overlay_asset_glb(ad)
+    if ad is not None:
+        aj, auto_glb, refs, primary = _overlay_asset_glb(ad)
         if aj is None:
             raise SystemExit(f"找不到 {aj}")
         if not glb:
-            raise SystemExit(f"{aj} 里没有 files.glb")
-        print(f"指针件: {glb}")
-        a.ref = a.ref or _overlay_ref(ad, refs, "")
+            if not auto_glb:
+                raise SystemExit(f"{aj} 里没有 files.glb")
+            glb = auto_glb
+            print(f"指针件: {glb}")
+        if not a.ref and (a.outfit or not a.glb):
+            a.ref = _overlay_ref(ad, refs, "", a.outfit, primary)
+            if a.outfit and not a.ref:
+                raise SystemExit(f"asset.json 的 refs.outfits.{a.outfit}.character_art 未登记")
+            if a.outfit:
+                print(f"服装基准: {a.outfit} → {a.ref}")
     if not glb:
         raise SystemExit("需要 --glb 或 --asset")
     p = Path(glb)
@@ -858,8 +899,10 @@ def cmd_overlay(a) -> int:
     if not p.exists():
         raise SystemExit(f"找不到 {p}")
     if not r or not r.exists():
-        raise SystemExit("需要 --ref（单张竖版立绘/设定图），"
-                         "或先在 asset.json 里登记 refs.character_art")
+        hint = "asset.json 的 refs.character_art"
+        if a.outfit:
+            hint = f"asset.json 的 refs.outfits.{a.outfit}.character_art"
+        raise SystemExit(f"需要 --ref（单张竖版立绘/设定图），或先在 {hint} 里登记")
     rc, data, out = _overlay_run(str(p), str(r), outdir)
     for ln in out.splitlines():
         print(ln)
@@ -1490,6 +1533,10 @@ def main(argv=None) -> int:
     d.add_argument("--out", required=True, help="asset.json 路径（放资产目录，不是 模型输出）")
     d.add_argument("--kind", default="character")
     d.add_argument("--source", default="")
+    d.add_argument("--outfit", default="",
+                   help="多服饰：本次交付写 asset.json 的 files.outfits.<服装>，不覆盖顶层主服装指针")
+    d.add_argument("--primary-outfit", default="",
+                   help="多服饰：声明顶层 files 属于哪套服装（files.primary_outfit）")
     d.add_argument("--note", action="append", default=[])
     d.add_argument("--gen", action="append", default=[], metavar="K=V",
                    help="生成端信息直通 manifest：vendor=hunyuan model=3.0 topology=triangle")
@@ -1534,6 +1581,8 @@ def main(argv=None) -> int:
     ov.add_argument("--glb", default="", help="交付 GLB（不给就用 --asset 的当前指针件）")
     ov.add_argument("--asset", default="", help="资产目录或 asset.json → 自动取当前指针件")
     ov.add_argument("--ref", default="", help="单张竖版立绘/设定图 PNG（不给就取 asset.json 的 refs.character_art）")
+    ov.add_argument("--outfit", default="",
+                    help="多服饰资产：取 refs.outfits.<服装>.character_art 作基准（单资产/单件模式）")
     ov.add_argument("--all", action="store_true",
                     help="全树刷一遍：登记了基准立绘的件都重测，并标出读数已过期的")
     ov.add_argument("--check", action="store_true",
@@ -1625,7 +1674,8 @@ def main(argv=None) -> int:
                         parents=[common])
     gi.add_argument("asset", help="资产目录名（仓库根下）")
     gi.add_argument("--zip", dest="zips", nargs="+", required=True,
-                    help="下载包/模型文件/目录/通配，可多个（121：包名会骗人，按扩展名重命名）")
+                    help="下载包/模型文件/目录/通配，可多个（121：包名会骗人，按扩展名重命名；"
+                         "FBX 为权威源，入库自动转焊后 OBJ，docs/714）")
     gi.add_argument("--dst", default=None, help="入库子目录（默认 生成源（tripo3d-p2）/智能网格）")
     gi.add_argument("--force", action="store_true", help="允许覆盖同名异内容件")
     gi.add_argument("--root", default=str(ROOT))

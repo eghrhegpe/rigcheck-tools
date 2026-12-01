@@ -18,7 +18,9 @@ import { STAGE_MIN, STAGE_CMD, PANESET, PAGE_META, D_TAB_SPECS, D_TAB_BY_KEY,
   C_TAB_SPECS, C_TAB_BY_KEY,
   UV_Q, UV_DISPOSE, UV_CODE_CLASS,
   UV_BLUR_PX_PER_M, UV_AMPLE_PX_PER_M, UV_OVER_PX_PER_M, UV_HOT_COLORS, UV_HOT_LEGEND, UV_DISPOSE_METHOD_MUTED,
-  glbStemOf, jsonStemOf, MATCH_NOTE, matchNote, STOPS } from './js/configs.js';
+  glbStemOf, jsonStemOf, MATCH_NOTE, matchNote, STOPS,
+  FLAG_SPEC, FLAG_NAME, FLAG_COLOR, flagCodeOf, partActionOf, PART_ACTIONS, VOL_NA,
+  TOPO_NAME } from './js/configs.js';
 // 拆分第五批（2026-11-30）：右侧面板/抽屉 UI 域 → js/ui.js（panelTab 状态、开合、Escape/Tab 焦点圈定）。
 import { createUi } from './js/ui.js';
 
@@ -154,7 +156,6 @@ function showPane(k) {
     if (k === 'defect') setStageLayers('defect');
   }
   renderPageHeader();
-  renderInspector();
   if (k === 'defect') setDefectTab(dTab);   // 163：恢复上次的子页（默认概览），隐藏态与尺寸一起重算
   if (k === 'defect' || (k === 'variant' && $('v3dHost') && !$('v3dHost').hidden)) requestAnimationFrame(resize);
 }
@@ -336,16 +337,16 @@ const V_MODES = ['clay', 'comp', 'sus', 'flags', 'band'];
 let vMode = 'sus';                       // 默认可疑件总览，与旧默认观感一致
 let _vPicked = null;                     // 当前点选的件下标（射线拾取）
 const V_MODE_LABEL = { clay: '素模', comp: '连通块', sus: '可疑件', flags: '判据分色', band: '高度带' };
-// 判据类别色（与 part_peek suspect 字符串同口径，0=健康）
-const FLAG_COLOR = { 0: '#3a5c46', 1: '#fac775', 2: '#85b7eb', 3: '#e24b4a', 4: '#ef9f27', 5: '#b18cf0' };
-const FLAG_NAME = { 0: '健康', 1: '薄壳', 2: '负体积', 3: '碎裂', 4: '开壳', 5: '非流形' };
-// 与 obj_three 同一口径：主判据 = suspect 字符串第一项 → 类别码
-const flagCode = s => {
-  const first = (s || '').split()[0];
-  if (!first) return 0;
-  return first.startsWith('薄壳') ? 1 : first.startsWith('负体积') ? 2
-       : first.startsWith('碎') ? 3 : first.startsWith('开壳') ? 4
-       : first.startsWith('非流形') ? 5 : 0;
+// 判据类别色/名与「主类别 → 处置」映射的唯一声明在 js/configs.js（FLAG_SPEC，镜像 rigcheck_util）：
+// 这里不再本地再算一遍——两处各算就是 2026-12-01 那次「3D 分色蓝、表格写补面」分叉 15.2% 的来源。
+const flagCode = flagCodeOf;                 // 别名只为少改调用点；语义看 configs.js FLAG_SPEC 注释
+// 「可疑件」总览（sus 模式）的单一色：图例与顶点色同源，别再一处写 #ff8c42、一处写 FLAG_COLOR[3]。
+const SUS_COLOR = '#ff8c42';
+// 排序分 = 处置权重 × 件规模（只用于显示排序，不算质量分）。避免 40 顶点小饰件的“碎”压过 1 万顶点主体的“非流形”。
+const PART_ACTION_WEIGHT = { '回生成端补面': 4, '本地翻法线': 3, '本地修边': 2, '正常薄壳': 1, '未识别': 1, '健康': 0 };
+const partPriority = p => {
+  const a = partActionOf(p);
+  return (PART_ACTION_WEIGHT[a.label] || 0) * Math.max(1, p?.verts || 1);
 };
 const BAND_COLOR = ['#5DCAA5', '#85B7EB', '#BA7517', '#D85A30', '#7F77DD'];
 // 167-2：跨关节长壳预警——用 part_peek 现成的 bbox y 范围数覆盖了几档身高带。
@@ -405,9 +406,10 @@ function renderVariantLegend() {
   let html = '';
   if (vMode === 'clay') html = '无着色：看整体轮廓与拆件外形。判读请切到下面的诊断模式。';
   else if (vMode === 'comp') html = `每块一色（焊 0.1mm 连通块，≠UV 岛）。<br>${sw('#1D9E75', '一块一色')} 每色 = 一个独立件`;
-  else if (vMode === 'sus') html = `${sw(FLAG_COLOR[0], '深绿')} 未标记　${sw(FLAG_COLOR[3], '橙红')} 命中判据<br>判据来自 part_peek，本页只画不改；点橙红看是哪类问题。`;
-  else if (vMode === 'flags') html = Object.keys(FLAG_NAME).map(k =>
-    sw(FLAG_COLOR[k], FLAG_NAME[k])).join('　') + '<br>主判据 = 逐件表标记的第一项；点色块看数值。';
+  else if (vMode === 'sus') html = `${sw(FLAG_COLOR[0], '深绿')} 未标记　${sw(SUS_COLOR, '橙红')} 命中判据<br>判据来自 part_peek，本页只画不改；点橙红看是哪类问题。`;
+  else if (vMode === 'flags') html = [0, ...FLAG_SPEC.map(s => s.code), VOL_NA.code, 6].map(k =>
+    sw(FLAG_COLOR[k], FLAG_NAME[k])).join('　') +
+    '<br>每件只取一个主色 = 最需处置项（同件多判据时按处置优先级取最高）；洋红 = 未识别，先看同件「标记」列；灰 = 体积判据不适用（开壳件，体积符号无定义）。';
   else if (vMode === 'band') html = BAND5.map((n, i) => sw(BAND_COLOR[i], n)).join('　') +
     '<br>高度带按件重心归一化；跨关节长壳不能整件绑死。';
   el.innerHTML = html;
@@ -419,7 +421,7 @@ function renderVariantGuide(idx = _vPicked) {
   if (!parts.length) { el.innerHTML = '逐件读数加载中…'; return; }
   const pick = (idx != null && idx >= 0 && idx < parts.length) ? parts[idx] : null;
   if (pick) {
-    const s = pick.suspect || '未命中判据';
+    const s = pick.suspect || (pick.vol_na ? '无（体积判据不适用：开壳件体积符号无定义）' : '未命中判据');
     const act = `<span class="guide-act" id="vGoPartsPart">去「分件预期」看这件 →</span>`;
     const sp = bandSpan(pick);
     el.innerHTML = `<span class="part-hit">件#${idx}</span> · ${pick.verts.toLocaleString()}v @${bandLabel(pick.y_band)}<br>
@@ -436,12 +438,19 @@ function renderVariantGuide(idx = _vPicked) {
     if (c) kinds[FLAG_NAME[c]] = (kinds[FLAG_NAME[c]] || 0) + 1;
   }
   const kindText = Object.entries(kinds).map(([k, n]) => `${k} ${n}`).join(' · ') || '无';
+  const acts = {};
+  for (const p of parts) {
+    const a = partActionOf(p);
+    if (a.rank <= 3) acts[a.label] = (acts[a.label] || 0) + 1;
+  }
+  const actText = ['回生成端补面', '本地翻法线', '本地修边', '正常薄壳', '未识别']
+    .filter(k => acts[k]).map(k => `${k} ${acts[k]}`).join(' · ') || '无';
   const longBand = parts.filter(p => bandSpan(p) >= 3).length;   // 167-2：按 bbox 跨度，不再用重心 y_band 冒充跨度
   const GUIDE = {
     clay: '先看整体轮廓；发现局部异常后切「判据分色」定位。',
     comp: `焊后 ${D.raw_components ?? '—'} 块 / 登记 ${parts.length} 件。块数远大于件数 = 有碎片。`,
-    sus: `本版 <span class="part-hit">${sus} 件</span>可疑件（${kindText}）。点橙红区域看具体是哪一类。`,
-    flags: `判据分布：${kindText}。碎/开壳 → 回生成端补面；负体积 → 翻法线；非流形 → 修边。`,
+    sus: `本版 <span class="part-hit">${sus} 件</span>可疑件（${kindText}）。按处置候选：${actText}（回生成端=先目检是否真缺件）；点橙红区域看具体是哪一件。`,
+    flags: `判据分布：${kindText}。碎/开壳 → 先目检是否缺件，确认缺件才回生成端；负体积 → 翻法线；非流形 → 修边。`,
     band: `跨 ≥3 身高带的长壳 ${longBand} 件需 heat + 吸附，不能整件权重 1.0（119 §四）。`,
   };
   el.innerHTML = GUIDE[vMode] || '';
@@ -467,24 +476,54 @@ function renderPageHeader() {
 }
 // 次级维度选择器（159）：从 status 派生的 outfits[]/generations[] 填选项；单项自动隐藏。
 // 切换只改归属上下文并刷新当前页，不动主档 dir、不动读数/探针。
+// docs/713 B 方案：生成源可带 outfit 归属（服装层内的源）。可见源 = 顶层通用源
+// （outfit 空）+ 当前服装专属源。存量资产所有源 outfit 空 → 全部可见，行为不变。
+function visibleGens() {
+  const gens = (curAsset?.generations || []);
+  return gens.filter(g => !g.outfit || g.outfit === curOutfit);
+}
 function renderDimPicker() {
   const ow = $('dimOutfitWrap'), gw = $('dimGenWrap'), os = $('outfitSel'), gs = $('genSel');
   if (!ow || !gw || !os || !gs) return;
   const a = curAsset || {};
-  const outfits = a.outfits || [], gens = a.generations || [];
-  ow.hidden = outfits.length < 2;
-  gw.hidden = gens.length < 2;
-  const fill = (sel, items, cur, key) => {
+  const outfits = a.outfits || [], vg = visibleGens();
+  // 198：服装/生成源已在顶栏同一行。服装常驻显示（哪怕单套），解决"看半天不知道在看哪套"；
+  // 单套时 disabled 但仍显示名字。生成源多套才出现（docs/159）。
+  ow.hidden = !outfits.length;
+  if (outfits.length) {
+    os.disabled = outfits.length < 2;
+    os.title = outfits.length < 2 ? '当前资产只有这一套服装' : '切换服装：只切归属上下文，不改几何读数';
+    // 单一事实源可见性：悬停就知道当前服装是 asset.json 声明的，还是路径推导的。
+    const src = (outfits.find(o => o.name === curOutfit) || {}).source || '';
+    ow.title = src === 'asset.json' ? '✓ 服装归属来自 asset.json（单一事实源）'
+      : src.startsWith('derived') ? '⚠ 服装归属由路径/注册表推导，asset.json 未声明' : '';
+  } else {
+    ow.title = '';
+  }
+  const fill = (sel, items, cur) => {
     sel.innerHTML = items.map(it => `<option value="${esc(it.name)}"${it.name === cur ? ' selected' : ''}>${esc(it.name)}</option>`).join('');
   };
   fill(os, outfits, curOutfit);
-  fill(gs, gens, curGen);
+  gw.hidden = vg.length < 2;
+  fill(gs, vg, curGen);
+}
+// 服装切换：顶栏徽标与标题行下拉共用一条路径，状态永不打架。
+function setOutfit(name) {
+    curOutfit = name;
+    // docs/713：切服装后若当前生成源是别的服装专属，回退到该服装可见的第一个源，
+    // 否则变体页 find(g => g.name === curGen) 落空 → 显示成"无生成源"（误判）。
+    const vg = visibleGens();
+    if (vg.length && !vg.some(g => g.name === curGen)) {
+      curGen = vg[0].name;
+      _vActiveObj = null;
+    }
+    renderDimPicker();
+    renderHome(); renderRefImg(); TABFN[curTab]?.(); syncUrl();
+    toast('服装切到 ' + name + '（几何读数不变，仅归属上下文切换）');
 }
 function bindDimPicker() {
-  $('outfitSel')?.addEventListener('change', e => {
-    curOutfit = e.target.value;
-    renderHome(); renderRefImg(); TABFN[curTab]?.(); syncUrl();
-  });
+  // 198：顶栏只有一处服装选择器（outfitSel），不再绑已移除的 topOutfitSel
+  $('outfitSel')?.addEventListener('change', e => setOutfit(e.target.value));
   $('genSel')?.addEventListener('change', e => {
     curGen = e.target.value;
     // 切源必须清 3D 直显缓存：_vActiveObj 不清，再进 3D tab 会拿旧源 obj 名 + 新源 dir 重开（串数据，R28 实测）。
@@ -521,11 +560,6 @@ function assetVisual(a) {
   const tok = (a.asset_id || '').split('_')[0];
   const shot = (stat?.shots_dirs || []).find(s => s.includes(tok) || s.includes((a.dir || '').split('-').pop()));
   return shot ? `<img src="/_rigcheck/reports/${shot}/${shot.replace(/^shots_/, '')}_grid.png" alt="${esc(a.dir)}" onerror="this.style.display='none'">` : '';
-}
-function updateAssetStatus() {
-  const el = $('assetStatus');
-  el.className = 'status-badge ' + (curAsset ? statusClass(curAsset.status) : '');
-  el.textContent = curAsset ? `${statusLabel(curAsset.status)} · S${curAsset.pointer ?? '—'}` : '未选择资产';
 }
 function ledTab(sec) {
   ledSec = sec;
@@ -637,9 +671,10 @@ async function renderRefImg() {
   const slot = (role) => {
     const [label, hint] = ROLE_LABEL[role];
     const aArr = a[role] || [];
-    // 防串台（159）：多服装资产里，无归属推测图只在「默认/单服装」视图显示，
-    // 不重复漏进每一套服装 tab（旧口径 !it.outfit 会让同一张图出现在常服和和服两页）。
-    const multi = outfits.length > 1;
+    // 防串台（159/716）：进入多服装模式（refs.outfits 非空）后，无归属推测图一律不显示。
+    // 归属由后端 _refimgs 按服装目录给出（顶层主服装会补成隐式 tab，未登记服装目录也带归属）；
+    // 旧口径 `outfits.length > 1` 在「主服装在顶层 + 只登记一套旁套」时会漏图（docs/716）。
+    const multi = !!g.has_outfits;
     const gu = g.guess ? (g.guess[role] || []).filter(it =>
       it.outfit === active || (!it.outfit && !multi)) : [];
     const aHtml = aArr.map(it => item(it, role, false)).join('');
@@ -675,7 +710,6 @@ async function renderRefImg() {
     `<div class="ref-legend">
       权威 = <b style="color:var(--green)">asset.json.refs${g.has_outfits ? '.outfits.&lt;服装&gt;' : ''}</b> · 推测 = <b style="color:#7dd3fc">文件名启发式</b>（点「晋升」登记）·
       ${g.has_asset_json ? '该资产已有 asset.json' : '<span class="warn">该资产无 asset.json（推测图晋升只拷图，需先绑定出库建 asset.json 再落 refs）</span>'}</div>`;
-  renderInspector();
   // R13-F9：内联 onclick 拼字符串（服装名/图片路径带撇号即断）换成 data-* + 事件绑定
   grid.querySelectorAll('[data-promote]').forEach(b => b.onclick = () =>
     promoteRef(dir, b.dataset.role, b.dataset.promote, b, b.dataset.outfit));
@@ -893,8 +927,53 @@ async function renderVariant() {
     if (first) openVariant3D(first.name, dir);
   }
   renderVariantDiff({ ...pm, variants: vs }, dbox);   // 矩阵也按生成源过滤，与卡片同源
-  renderInspector();
+  renderVariantSelection(pm, vs.map(v => v.name));     // 选版图表（只读落盘 JSON，同生成源过滤）
 }
+/* ---------- 选版线索（docs/717）：只读 variant_select.py 落盘读数，页面不现算、不排名。
+   红线继承 141/155：viewer 只画不判——候选/名次来自探针 JSON，指针分叉只提示不静默改。 */
+function renderVariantSelection(pm, names) {
+  const title = $('variantSelectionTitle'), chart = $('variantSelectionChart');
+  if (!title || !chart) return;
+  const sel = pm?.selection;
+  if (!sel?.variants?.length) {
+    title.textContent = '📊 同批选版线索';
+    chart.innerHTML = `<div class="irep">无选版读数——先跑 <code>python _rigcheck\\variant_scan.py --asset "${esc(pm?.asset || '')}"</code></div>`;
+    return;
+  }
+  const vs = sel.variants.filter(v => names.includes(v.name)).sort((a, b) => a.rank - b.rank);
+  if (!vs.length) {
+    title.textContent = '📊 同批选版线索';
+    chart.innerHTML = '<div class="irep">当前生成源无逐件读数，切到有变体的生成源再看。</div>';
+    return;
+  }
+  const base = vs.find(v => v.is_baseline) || vs[0];
+  const note = base.registered_baseline
+    ? (base.pointer_matches
+        ? '✓ 与 asset.json 已登记基准版一致'
+        : `⚠ 已登记基准版 ${esc(base.registered_baseline)}，与读数候选分叉——未改指针（docs/717）`)
+    : '尚无 asset.json 基准版指针';
+  title.innerHTML = `📊 同批选版线索<span class="sel-note">${esc(sel.level || 'topology')} · 同批互比 · #名次=基准版候选序（非单项排名） · 展示映射非判据</span>`;
+  const metricRows = (sel.metrics || []).map(m => {
+    const max = Math.max(1, ...vs.map(v => Number(v.metrics?.[m.key] || 0)));
+    const rows = vs.map(v => {
+      const val = Number(v.metrics?.[m.key] || 0);
+      const pct = Math.max(0, Math.min(100, val / max * 100)).toFixed(1);
+      return `<div class="sel-row${v.is_baseline ? ' top' : ''}" data-testid="vw-variant-selection-row"
+          data-name="${esc(v.name)}" title="${esc(v.name)}：${esc(m.label)} ${val}（越低越好，同批互比）">
+          <span class="sel-name">#${v.rank} ${esc(stemOf(v.name))}</span>
+          <span class="sel-track" aria-hidden="true"><i class="sel-bar" style="width:${pct}%"></i></span>
+          <span class="sel-val">${val.toLocaleString()}</span></div>`;
+    }).join('');
+    return `<div class="sel-metric"><div class="sel-lbl">${esc(m.label)}（越低越好 · 条长按本批最大值归一，仅展示）</div>${rows}</div>`;
+  }).join('');
+  chart.innerHTML = `<div class="sel-baseline${base.registered_baseline && !base.pointer_matches ? ' warn' : ''}">
+      🧭 候选基准版：<b>${esc(stemOf(base.name))}</b> · ${esc(base.basis || '按落盘排序')}<br>${note}</div>
+    ${metricRows}
+    <div class="sel-foot">${esc(sel.caveat || '')}<br>
+      可复核：<code>python _rigcheck\\variant_select.py --asset "${esc(sel.asset || '')}"</code>
+      · 重算逐件：<code>python _rigcheck\\variant_scan.py --asset "${esc(sel.asset || '')}" --force</code></div>`;
+}
+
 /* ---------- 全版矩阵（B）：部位 × 变体，格 = part_peek 已判的 suspect 占比分色 ----------
    不勾选、不新增指标：格里的 0/1 来自 part_peek 的 suspect，绿/橙/红只是展示映射。
    行 = y_band 五档（与 part_peek.band_label 同口径），跨版按部位对齐（不做逐顶点）。 */
@@ -936,7 +1015,7 @@ async function renderVariantDiff(pm, dbox) {
       <table class="pt"><tr><th>指标</th><th>A</th><th>B</th><th>Δ(B−A)</th></tr>${trs}</table>
       <div style="color:var(--dim);font-size:10px">Δ 仅呈现；判优看 docs/119 §五（设计级比件清单，拓扑级比焊接健康）。</div></details>`;
   }));
-  const adviceHtml = await renderVariantAdvice(pm, vs.map(v => v.name), null);
+  const adviceHtml = await renderRedrawCandidates(pm, vs.map(v => v.name)) + await renderVariantAdvice(pm, vs.map(v => v.name), null);
   dbox.innerHTML = `<div style="font-size:13px;color:#fff;margin-bottom:6px">🧭 全版体检矩阵
       <span style="color:var(--dim);font-size:10px;font-weight:400">行=部位带 · 列=变体 · 格=可疑件占比（part_peek 现成读数，不新算）</span></div>
     <div class="mx-scroll"><table class="mx"><thead><tr><th>部位</th>${head}</tr></thead><tbody>${rows}</tbody></table></div>
@@ -953,6 +1032,65 @@ async function renderVariantDiff(pm, dbox) {
    口径全按 docs/119：可疑件→生成端局部重建；缺件靠多变体件清单 diff 发现；UV/贴图本地补不回。 */
 // 身高带标签：刻度表 = BAND_EDGES（与 bandSpan 同一张表，非均分），标签 = BAND5，别另抄一份阈值。
 const bandLabel = b => BAND5[Math.min(4, Math.max(0, BAND_EDGES.filter(e => b >= e).length - 1))];
+/* 局部重绘候选（人工确认的候选，不是自动判据）：JSON 只登记「从哪版哪块来 / 图在哪 / 框在哪」，
+   这里只负责把框按数据画在正视图上。没有 JSON 就静默不出卡片——不拿拓扑数字冒充设计级建议。 */
+async function renderRedrawCandidates(pm, picks) {
+  const dir = curAsset?.dir;
+  if (!dir) return '';
+  const diag = msg => `<div data-testid="vw-redraw-diag" style="border:1px dashed #7a5a3a;background:#2a2420;color:#ffb347;border-radius:8px;padding:8px;font-size:11px;margin-bottom:8px">局部重绘候选：${esc(msg)}</div>`;
+  let cj = null;
+  try {
+    const url = '/' + dir.split('/').map(encodeURIComponent).join('/') + '/局部重绘候选.json';
+    cj = await cachedJson('redraw', dir, url);
+  } catch (e) { return diag('候选 JSON 读取失败：' + String(e)); }
+  if (!cj || !Array.isArray(cj.candidates)) return diag('候选 JSON 结构不符（缺 candidates 数组）');
+  // pm.asset 是资产根目录（如「千恋万花-朝武芳乃」），服装名只在变体路径里——
+  // 只看 pm.asset 会把全部候选滤掉（2026-12-01 实测踩过），所以把当前变体路径并进范围。
+  const scope = [pm.asset || '', ...(picks || [])].join(' ');
+  const list = cj.candidates.filter(c => !c.outfit || scope.includes(c.outfit));
+  if (!list.length) return diag(`JSON 有 ${cj.candidates.length} 条候选，但当前范围未命中（当前变体：${esc(String(picks?.[0] || '无'))}）`);
+  const assetUrl = p => '/' + String(p).split('/').map(encodeURIComponent).join('/');
+  const cards = [];
+  for (const c of list) {
+    const [iw, ih] = c.render_size || [800, 1000];
+    const panels = ['baseline', 'source'].map(role => {
+      const src = c.renders?.[role];
+      if (!src) return '';
+      const boxes = (c.boxes || []).filter(b => b.panel === role).map(b =>
+        `<div title="${esc(b.label || '')}" style="position:absolute;left:${(b.x / iw * 100).toFixed(2)}%;top:${(b.y / ih * 100).toFixed(2)}%;width:${(b.w / iw * 100).toFixed(2)}%;height:${(b.h / ih * 100).toFixed(2)}%;border:3px solid ${esc(b.color || '#ff5d5d')};box-shadow:0 0 0 1px rgba(0,0,0,.65);border-radius:3px"></div>`).join('');
+      const cap = role === 'baseline'
+        ? `基准版 ${esc(c.baseline || '')} · 红框 = 这里缺`
+        : `来源版 ${esc(c.source || '')} · 绿框 = 能搬这块`;
+      return `<div style="flex:1;min-width:0;position:relative">
+        <img src="${assetUrl(src)}" alt="${cap}" style="width:100%;display:block;border-radius:6px">
+        ${boxes}
+        <div style="font-size:11px;color:var(--dim);margin-top:4px">${cap}</div>
+      </div>`;
+    }).join('');
+    cards.push(`<div class="redraw-card" data-testid="vw-redraw-candidate" style="border:1px solid #49495a;background:#23232d;border-radius:10px;padding:10px;margin-bottom:8px">
+      <div style="font-size:13px;color:#fff;font-weight:600">局部重绘候选（人工确认 · 不是自动判据）</div>
+      <div style="font-size:12px;color:#e8e8ee;margin:4px 0"><b>${esc(c.title || '')}</b> · ${esc(c.baseline || '')} ← ${esc(c.source || '')}</div>
+      <div style="font-size:12px;color:var(--dim);margin-bottom:6px">${esc(c.plain || '')}</div>
+      <div style="display:flex;gap:8px;align-items:flex-start">${panels}</div>
+      ${(c.steps || []).length ? `<div style="font-size:11px;color:var(--dim);margin-top:6px">${c.steps.map((s, i) => `${i + 1}. ${esc(s)}`).join('<br>')}</div>` : ''}
+      ${c.hint_image ? `<div style="margin-top:6px"><a href="${assetUrl(c.hint_image)}" target="_blank" rel="noopener" style="font-size:11px;color:#7ec8e3">打开完整标注图 ↗</a></div>` : ''}
+    </div>`);
+  }
+  // 概览页常驻入口条：候选卡片在「数据表」tab，萌新不该靠猜 tab 才找到（162 的教训）。
+  const banner = $('vRedrawBanner');
+  if (banner) {
+    banner.innerHTML = cards.length
+      ? `<div data-testid="vw-redraw-entry" style="display:flex;align-items:center;gap:10px;border:1px solid #6b5a34;background:#2c2618;color:#ffd166;border-radius:8px;padding:7px 10px;font-size:12px;margin-bottom:8px">
+           <span>本资产有 ${list.length} 条局部重绘候选（带图，人工确认）→ 想知道「哪里该局部重试」，点这里</span>
+           <button id="btnRedrawGo" type="button" style="margin-left:auto;background:#3a3320;color:#ffd166;border:1px solid #6b5a34;border-radius:5px;padding:3px 9px;cursor:pointer">去数据表看 ↗</button>
+         </div>`
+      : '';
+    const go = $('btnRedrawGo');
+    if (go) go.onclick = () => setVariantTab('data');
+  }
+  return cards.join('');
+}
+
 async function renderVariantAdvice(pm, picks, dd) {
   const dir = pm.asset;
   // _vSel 存的是完整相对路径（v.name），这里统一成 stem 再对 variants（键也是 stem）
@@ -968,16 +1106,28 @@ async function renderVariantAdvice(pm, picks, dd) {
   const items = [];
   for (const p of per) {
     if (p.error) { items.push(`<div class="irep">⚠ ${esc(p.name)}：${p.error}</div>`); continue; }
-    const sus = (p.full.parts || []).map((pt, i) => [i, pt]).filter(([, pt]) => pt.suspect);
+    const sus = (p.full.parts || []).map((pt, i) => ({ pt, i, act: partActionOf(pt) }))
+      .filter(({ pt }) => pt.suspect)
+      .sort((a, b) => partPriority(b.pt) - partPriority(a.pt) || b.pt.verts - a.pt.verts);
     if (sus.length) {
+      const counts = {};
+      for (const { act } of sus) counts[act.label] = (counts[act.label] || 0) + 1;
+      const countText = ['回生成端补面', '本地翻法线', '本地修边', '正常薄壳', '未识别']
+        .filter(k => counts[k]).map(k => `${k} ${counts[k]}`).join(' · ');
+      const regen = counts['回生成端补面'] || 0;
+      const regenMax = Math.max(0, ...sus.filter(({ act }) => act.label === '回生成端补面').map(({ pt }) => pt.verts || 0));
+      const allMax = Math.max(1, ...(p.full.parts || []).map(pt => pt.verts || 0));
       items.push(`<div style="margin-bottom:6px"><b style="color:#ffb347">${esc(p.name)}</b>
-        可疑 ${sus.length}/${p.full.parts.length} 件 → <b>送生成端局部重建</b>（119：坏件单独重建，别整件重跑）<br>` +
-        sus.slice(0, 8).map(([i, pt]) =>
-          `<span style="color:var(--dim)">件#${i} ${pt.verts.toLocaleString()}v @${bandLabel(pt.y_band)}（带${pt.y_band}）：${esc(pt.suspect)}</span>`)
-          .join('<br>') + (sus.length > 8 ? `<br><span style="color:var(--dim)">…共 ${sus.length} 件，全表见「逐件」页</span>` : '') + '</div>');
+        可疑 ${sus.length}/${p.full.parts.length} 件：${countText}<br>
+        ${regen ? `<b>「回生成端补面」判据命中 ${regen} 件（最大 ${regenMax.toLocaleString()}v / 主体 ${allMax.toLocaleString()}v）</b>——这是判据候选，不等于必须重生成；先看 3D/渲染是否真缺件，小件碎/开壳可能只是独立薄片。`
+                : '<b>没有命中回生成端补面的件</b>（负体积/非流形本地修，薄壳属正常）。'}<br>
+        <span style="color:var(--dim); font-size:10px">按处置必要性排序（处置权重 × 件规模：先看大件主体，小饰件不霸榜）；色点=处置类别</span><br>` +
+        sus.slice(0, 8).map(({ i, pt, act }) =>
+          `<span style="color:${act.color}">●</span> <span style="color:var(--dim)">件#${i} ${pt.verts.toLocaleString()}v @${bandLabel(pt.y_band)}（带${pt.y_band}）：${esc(pt.suspect)} → ${act.label}</span>`)
+          .join('<br>') + (sus.length > 8 ? `<br><span style="color:var(--dim)">…共 ${sus.length} 件，全表见「逐件」页</span>` : '') + `</div>`);
     } else {
       items.push(`<div style="margin-bottom:6px"><b style="color:#7bd88f">${esc(p.name)}</b>：无可疑件（拓扑健康）。
-        下一步 = 回 Tripo 重生成带 UV+贴图的版本作权威源（119：UV/贴图本地补不回来）。</div>`);
+        下一步 = 回对应生成端重生成带 UV+贴图的版本作权威源（119：UV/贴图本地补不回来）。</div>`);
     }
   }
   // 跨版比较（有 Δ 读数时）：件数差 = 设计级变体嫌疑；worse 指标 = 拓扑级判优线索
@@ -1022,7 +1172,7 @@ async function renderVariantAdvice(pm, picks, dd) {
         const bad = dh > 0.1;
         return `<tr><td>#${i}</td><td>${x.verts.toLocaleString()}</td><td>${y.verts.toLocaleString()}</td>
           <td style="color:${bad ? '#ff8c42' : 'var(--dim)'}">${dh > 0 ? '+' : ''}${dh}</td>
-          <td>${x.suspect || y.suspect ? esc((x.suspect + ' ' + y.suspect).trim()) : '✓'}</td></tr>`;
+          <td>${esc([x.suspect, y.suspect, (x.vol_na || y.vol_na) ? '体积不适用' : ''].filter(Boolean).join(' ').trim() || '✓')}</td></tr>`;
       }).join('');
       const unB = pb.parts.length - usedB.size;
       items.push(`<details style="margin-top:4px"><summary style="cursor:pointer; font-size:12px">件级Δ（A→B 质心对齐，hole_ratio 增量）</summary>
@@ -1070,22 +1220,30 @@ async function renderPart() {
   const png = (pm.pngs || []).find(p => p.in && stemOf(p.in) === stemOf(v.name));
   const nSpan = (full.parts || []).filter(p => bandSpan(p) >= 3).length;
   const nBnd = (full.parts || []).filter(p => p.verts && (p.boundary_edges || 0) / p.verts >= .05).length;
-  const rows = (full.parts || []).map((p, i) => {
+  // 显示顺序 = 处置必要性（处置权重 × 件规模）：主体大件先出现，避免 40v 小饰件的“碎”压过 1 万 v 主体。
+  // 件号仍保留 part_peek 原始下标：3D 点选、判据定位、任务卡都按同号回指。
+  const ordered = (full.parts || []).map((p, i) => ({ p, i, act: partActionOf(p) }))
+    .sort((a, b) => partPriority(b.p) - partPriority(a.p) || b.p.verts - a.p.verts);
+  const rows = ordered.map(({ p, i, act }) => {
     const sp = bandSpan(p), warn = sp >= 3;
-    return `<tr data-part="${i}"><td>#${i}</td><td>${p.verts.toLocaleString()}</td><td>${p.faces.toLocaleString()}</td>
+    return `<tr data-part="${i}"><td>#${i}</td><td style="color:${act.color}; white-space:nowrap">${act.label}</td><td>${p.verts.toLocaleString()}</td><td>${p.faces.toLocaleString()}</td>
+     <td title="b/χ 拓扑类型（docs/712）：开放薄面不算可疑件">${TOPO_NAME[p.topo] || '—'}</td>
      <td style="color:${bndTone(p)}" title="边界边/顶点 ${p.verts ? ((p.boundary_edges || 0) / p.verts * 100).toFixed(1) : '—'}%">${p.boundary_edges}</td>
      <td>${p.nonmanifold_edges}</td><td>${p.flip_edges}</td>
      <td>${p.y_band} ${bandLabel(p.y_band)}</td>
      <td style="color:${warn ? '#ffb347' : 'var(--dim)'}" title="bbox y 覆盖的身高带数">${sp} 带${warn ? ' ⚠' : ''}</td>
-     <td style="text-align:left;color:${p.suspect ? '#ffb347' : '#7bd88f'}">${p.suspect || '✓'}</td></tr>`;
+     <td style="text-align:left;color:${p.suspect ? '#ffb347' : (p.vol_na ? VOL_NA.color : '#7bd88f')}">${p.suspect ? esc(p.suspect) : (p.vol_na ? '体积不适用' : '✓')}</td></tr>`;
   }).join('');
   body.innerHTML = `
-    <div style="color:var(--dim); font-size:11px; margin-bottom:6px">
-      ${v.name} ｜ v=${full.verts.toLocaleString()} f=${full.faces.toLocaleString()} ｜ 焊 0.1mm 后 ${full.raw_components} 块 ｜ 件按顶点数降序（top ${full.parts.length}）</div>
+    <div style="color:var(--dim); font-size:11px; margin-bottom:4px">
+      ${v.name} ｜ v=${full.verts.toLocaleString()} f=${full.faces.toLocaleString()} ｜ 焊 0.1mm 后 ${full.raw_components} 块 ｜ 按处置必要性排序（处置×规模；件号=part_peek 原始件号，3D 点选同号）</div>
+    <div class="part-action-legend">${PART_ACTIONS.map(a =>
+      `<span><i style="background:${a.color}"></i>${a.label}</span>`).join('')}
+      <span style="color:var(--dim)">同分按顶点数降序；处置只组装 part_peek 现成判据，不新增指标</span></div>
     <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:flex-start">
       <div style="flex:2; min-width:420px; max-height:420px; overflow-y:auto; background:var(--panel);
         border:1px solid var(--line); border-radius:6px; padding:6px 10px">
-        <table class="pt"><tr><th>件</th><th>顶点</th><th>面</th><th title="色阶=边界边/顶点，仅展示非判据">边界</th><th>非流形</th><th>绕向</th><th>高度带</th><th title="bbox y 覆盖的身高带数">跨度</th><th style="text-align:left">标记</th></tr>${rows}</table>
+        <table class="pt"><tr><th>件</th><th>处置</th><th>顶点</th><th>面</th><th title="b/χ 拓扑类型（docs/712）">拓扑</th><th title="色阶=边界边/顶点，仅展示非判据">边界</th><th>非流形</th><th>绕向</th><th>高度带</th><th title="bbox y 覆盖的身高带数">跨度</th><th style="text-align:left">标记</th></tr>${rows}</table>
       </div>
       <div style="flex:1; min-width:250px">
         ${png ? png.pngs.map(n => `<img src="${png.dir}${n}" style="width:100%; border-radius:4px; margin-bottom:6px"
@@ -1099,7 +1257,7 @@ async function renderPart() {
           跨关节长壳（裙摆/大袖/躯干）与 Tripo 自由拆件 → heat + 零权重吸附；<br>
           跨多骨域的件整件绑死必撕裂。
           ${nSpan ? `<div style="color:#ffb347; margin-top:5px">⚠ ${nSpan} 件跨 ≥3 身高带（按 bbox，非重心）→ 长壳，不能整件绑死。</div>` : ''}
-          ${nBnd ? `<div style="color:#ff8b6b; margin-top:3px">⚠ ${nBnd} 件边界边/顶点 ≥5% → 开壳，回生成端补面（色阶只展示，非判据）。</div>` : ''}
+          ${nBnd ? `<div style="color:#ff8b6b; margin-top:3px">⚠ ${nBnd} 件边界边/顶点 ≥5% → 开放面（裙片/发片/丝带多属正常）；「拓扑」列已按 b/χ 归类，只有「多开口」且洞占比高才按碎裂/开壳处理（docs/712）。</div>` : ''}
         </div>
         <button class="taskcard" style="width:100%; margin-top:6px; background:#2b3948; color:#9fc0e8;
           border:1px solid #3a4656; border-radius:4px; padding:4px 0; cursor:pointer; font-size:11px">📋 复制绑骨任务卡</button>
@@ -1111,8 +1269,9 @@ async function renderPart() {
     `# 绑骨任务卡 — ${dir} / ${v.name}`,
     `白模：${v.dir}\\${v.name}`,
     `逐件：${full.parts.length} 件（焊后 ${full.raw_components} 块，v=${full.verts} f=${full.faces}）`,
-    ...(full.parts || []).filter(p => p.suspect)
-      .map((p, i) => `⚠ 件#${i} ${p.verts}v @高度带${p.y_band}：${p.suspect}`),
+    ...(full.parts || []).map((p, i) => ({ p, i })).filter(({ p }) => p.suspect)
+      .sort((a, b) => partPriority(b.p) - partPriority(a.p) || b.p.verts - a.p.verts)
+      .map(({ p, i }) => `⚠ 件#${i} [${partActionOf(p).label}] ${p.verts}v @高度带${p.y_band}：${p.suspect}`),
     `路线：件边界对齐单骨→整件权重1.0；跨关节长壳→heat+吸附（119 §四）`,
     `绑前预检：python _rigcheck\\run.py rigfit "${dir}\\${v.dir}\\${v.name}"`,
   ].join('\n');
@@ -1122,7 +1281,6 @@ async function renderPart() {
     try { await navigator.clipboard.writeText(t); toast('绑骨任务卡已复制'); }
     catch (e) { vlog('clipboard', false, e); toast('⚠ 复制失败——任务卡已在下方预览框，可手动选择复制'); }
   };
-  renderInspector();
 }
 
 async function renderAnim() {
@@ -1154,7 +1312,6 @@ async function renderAnim() {
       : `<div style="color:var(--dim); font-size:11px; margin-top:8px">${esc(matchNote(hit.how, '动作逐帧'))}。要 3D 复核撕裂：
         台账→进门分析→「出动作 defect 数据」。</div>`);
   body.querySelectorAll('.adb').forEach(b => b.onclick = () => gotoDefect(b.dataset.f, dir));
-  renderInspector();
 }
 
 async function renderUVPane() {
@@ -1291,7 +1448,6 @@ async function renderUVPane() {
   };
   drawUV();
   renderUVHot(rs, dir);
-  renderInspector();
 }
 
 /* UV 读数指纹：与 _rigcheck/glb_uv_peek.py 的 REV 同步——改了判据没重跑读数，页面自己说「旧判据」。
@@ -1405,7 +1561,14 @@ function matchAssetDefect(a, prefix) {
   const own = (metas || []).filter(m => (m.name || '').startsWith(prefix) && m.asset === a.dir && !m.error)
     .sort((x, y) => y.mtime - x.mtime);
   const want = glbStemOf(a).toLowerCase();
-  const exact = want && own.find(m => jsonStemOf(m.name, prefix).toLowerCase() === want);
+  // 2026-12-01 修「来自 X、不是指针件 X」自相矛盾黄条（198）：
+  // 判 exact 必须认读数内部 src 的 stem（后端 defect_meta 已透出），不是猜 json 文件名——
+  // defect_fangnai_sym.json 截成 fangnai_sym，与指针 fangnai_sym_animated 永远对不上，
+  // 而展示用的又是同一份内部 src，于是文案两端打出同一个名字。文件名不等于指针，
+  // 但内部 src 是读数自报的权威字段（AGENTS：宁空勿错反而指这种场景要认字段）。
+  const srcStem = m => (((m?.src_name || m?.src || m?.glb || m?.source || '')).split(/[\\/]/).pop() || '')
+    .replace(/\.[^.]+$/, '').toLowerCase();
+  const exact = want && own.find(m => srcStem(m) === want || jsonStemOf(m.name, prefix).toLowerCase() === want);
   if (exact) return { meta: exact, how: 'exact' };
   if (own.length) return { meta: own[0], how: 'older' };
   return { meta: null, how: want ? 'none' : 'no-glb' };
@@ -1436,7 +1599,6 @@ function renderHome() {
       $('btnNew').click();
       $('newName')?.focus();
     };
-    renderInspector();
     return;
   }
   const a = curAsset;
@@ -1480,10 +1642,6 @@ function renderHome() {
       </div>
       ${hflags.length ? `<div class="aflags" data-testid="vw-asset-flag-row" role="list">` + hflags.map(f =>
         `<span role="listitem" class="flag ${f.level}" title="${esc(f.msg)}">${f.level === 'red' ? '■' : '▲'} ${esc(f.code)}</span>`).join('') + `</div>` : ''}
-      <div class="panel-card" style="padding:14px;flex:1;">
-        <div class="section-title"><h3>阶段进度</h3><span>指针来自说明.md</span></div>
-        <div class="stage-road">${[...Array(7).keys()].map(s => `<div class="road-step ${s === stage ? 'now' : (s < stage ? 'done' : '')}"><b>S${s}</b>${['素材','变体','分件','绑定','动作','贴图','交付'][s]}</div>`).join('')}</div>
-      </div>
       <div class="home-actions">
         <button id="homeRef">查看素材</button>
         <button class="primary" id="homeDefect">${hit.meta ? '查看形变定位' : '查看阶段状态'}</button>
@@ -1513,79 +1671,10 @@ function renderHome() {
   </div>`;
   $('homeRef').onclick = () => showPane('refimg');
   $('homeDefect').onclick = () => hit.meta ? gotoDefect(hit.meta.file, a.dir) : showPane('ledger');
-  renderInspector();
-}
-
-function renderInspector() {
-  const body = $('inspectorBody');
-  if (!body) return;
-  if (!curAsset) {
-    body.innerHTML = '<div class="inspector-empty"><strong>未选择资产</strong>选择资产后，这里会显示当前阶段的检查上下文。</div>';
-    return;
-  }
-  const a = curAsset;
-  const ds = a.deform_summary || {};
-  const anim = a.anim_summary || {};
-  const clips = Object.keys(anim);
-  let html = `<div class="inspector-section"><h3>当前资产</h3>
-    <div class="inspector-card"><div class="k">${esc(a.dir)}</div><div class="v">S${a.pointer ?? '—'} · ${statusLabel(a.status)}</div><div class="s">${a.files?.glb?.exists ? '指针 GLB 存在' : '指针 GLB 缺失'}${a.gate_mm ? ` · gate ${a.gate_mm}mm` : ''}</div></div></div>`;
-  if (curTab === 'defect') {
-    const dm = (metas || []).find(m => m.file === DATA) || {};
-    const worst = D.poses?.[0];
-    html += `<div class="inspector-section"><h3>3D 读数</h3><div class="metric-grid">
-      <div class="inspector-card"><div class="k">最坏形变</div><div class="v">${worst?.max_mm ?? '—'}<small style="font-size:10px"> mm</small></div><div class="s">${worst ? esc(worst.label || worst.pose || worst.bone || '姿态') : '无姿态'}</div></div>
-      <div class="inspector-card"><div class="k">超线边</div><div class="v">${worst?.over ?? '—'}</div><div class="s">与峰值成对读</div></div>
-      <div class="inspector-card"><div class="k">接缝最坏</div><div class="v">${seamWorst}</div><div class="s">同壳 / 跨件</div></div>
-      <div class="inspector-card"><div class="k">gate</div><div class="v">${gate}<small style="font-size:10px"> mm</small></div><div class="s">${esc(gateSrc)}</div></div>
-    </div></div>
-    <div class="inspector-section"><h3>数据溯源</h3><div class="inspector-card"><div class="k">${esc(dm.name || (DATA.split('/').pop() || '未选数据源'))}</div><div class="s">归属 ${esc(dm.asset || '未知')} · ${dm.probe_name ? esc(dm.probe_name) : '无探针名'}${dm.mtime ? ' · ' + when(dm.mtime) : ''}</div></div></div>`;
-  } else if (curTab === 'anim') {
-    const worst = clips.length ? Math.max(...clips.map(k => anim[k].max_mm ?? 0)) : null;
-    html += `<div class="inspector-section"><h3>动作摘要</h3><div class="metric-grid">
-      <div class="inspector-card"><div class="k">动作段</div><div class="v">${clips.length}</div><div class="s">指针 asset.json</div></div>
-      <div class="inspector-card"><div class="k">最坏帧</div><div class="v">${worst != null ? worst.toFixed(1) : '—'}</div><div class="s">mm</div></div>
-    </div></div>
-    <div class="inspector-section"><h3>动作段</h3>${clips.length ? clips.map(k => `<div class="check-row"><span class="check-dot ${(anim[k].max_mm || 0) > (a.gate_mm || gate) ? 'warn' : 'ok'}"></span><span>${esc(k)}<br><span style="color:var(--dim);font-size:10px">${anim[k].frames_sampled ?? anim[k].frames ?? '—'} 采样帧 · ${anim[k].max_mm ?? '—'} mm${anim[k].edges_over_gate != null ? ` · 跨帧超线边 ${anim[k].edges_over_gate}` : ''}</span></span></div>`).join('') : '<div class="inspector-card"><div class="s">暂无 anim_probe 读数。</div></div>'}</div>`;
-  } else if (curTab === 'uv') {
-    const uv = cacheGet('uv', a.dir);
-    const rs = uv?.reports || [];
-    html += `<div class="inspector-section"><h3>UV 摘要</h3><div class="metric-grid">
-      <div class="inspector-card"><div class="k">读数文件</div><div class="v">${rs.length}</div><div class="s">GLB UV 报告</div></div>
-      <div class="inspector-card"><div class="k">最多 UV 岛</div><div class="v">${rs.length ? Math.max(...rs.map(r => r.uv_islands || 0)).toLocaleString() : '—'}</div><div class="s">采样型取色闸门 200</div></div>
-    </div></div>`;
-  } else if (curTab === 'variant') {
-    const pm = cacheGet('partmap', a.dir);
-    const vs = pm?.variants || [];
-    const focus = vs.find(v => v.name === _vFocus) || vs[0];
-    html += `<div class="inspector-section"><h3>变体 / 分件</h3><div class="metric-grid">
-      <div class="inspector-card"><div class="k">登记变体</div><div class="v">${vs.length}</div><div class="s">全保留全登记</div></div>
-      <div class="inspector-card"><div class="k">当前件数</div><div class="v">${focus?.n_parts ?? '—'}</div><div class="s">${focus ? esc(focus.name) : '未选择'}</div></div>
-    </div></div>`;
-    if (focus) html += `<div class="inspector-section"><h3>当前变体</h3><div class="inspector-card"><div class="k">${esc(focus.name)}</div><div class="s">${(focus.verts ?? 0).toLocaleString()} 顶点 · ${(focus.faces ?? 0).toLocaleString()} 面 · 焊后 ${focus.raw_components ?? '—'} 块${focus.n_suspect ? ` · <span class="warn">可疑 ${focus.n_suspect}</span>` : ''}</div></div></div>`;
-  } else if (curTab === 'refimg') {
-    const g = cacheGet('refimgs', a.dir);
-    const outfits = Object.keys(g?.auth || {});
-    const active = (curOutfit && g?.auth?.[curOutfit]) ? curOutfit : (g?.primary || outfits[0]);
-    const roles = g?.auth?.[active] || {};
-    const filled = REF_ORDER.filter(r => (roles[r] || []).length || (g?.guess?.[r] || []).length).length;
-    html += `<div class="inspector-section"><h3>素材完整性</h3><div class="metric-grid">
-      <div class="inspector-card"><div class="k">已覆盖槽位</div><div class="v">${filled}<small style="font-size:10px"> / ${REF_ORDER.length}</small></div><div class="s">权威 + 推测</div></div>
-      <div class="inspector-card"><div class="k">服装层</div><div class="v">${outfits.length || '—'}</div><div class="s">${active ? esc(active) : '默认'}</div></div>
-    </div></div>`;
-  }
-  html += `<div class="inspector-section"><h3>阶段检查</h3>
-    ${['refimg','variant','defect','anim','uv'].map((k, i) => {
-      const min = STAGE_MIN[k] ?? 0;
-      // 195：与 applyGating 同口径——UV 页只在该资产确有 0 份读数时才算未解锁。
-      const ok = (k === 'uv' ? a.uv_reports !== 0
-                             : (a.pointer ?? 0) >= min) && (k !== 'defect' || a.files?.glb?.exists);
-      return `<div class="check-row"><span class="check-dot ${ok ? 'ok' : 'warn'}"></span><span>${['素材','变体','形变','动作','贴图 UV'][i]}<br><span style="color:var(--dim);font-size:10px">${ok ? (k === 'uv' ? `UV 读数 ${a.uv_reports ?? '?'} 份（指针 S${a.pointer ?? '—'}）` : '阶段已解锁') : `需 S${min}${k === 'defect' ? ' 与指针 GLB' : (k === 'uv' ? ' 或 UV 读数' : '')}`}</span></span></div>`;
-    }).join('')}</div>`;
-  body.innerHTML = html;
 }
 
 /* ---------- 模块级状态：全部声明集中在初始化块之前（152 / 160 P1）----------
-   历史事故：初始化块（if (apiOK){…}）会同步调用 renderInspector()/recomputeGate()，
+   历史事故：初始化块（if (apiOK){…}）会同步调用 recomputeGate()，
    而它们读 seamWorst / gateAsset；声明若在块之后 = TDZ ReferenceError，整个模块初始化中断。
    160 起把 3D 场景与数据层状态也一并前置：新增「被初始化块同步调用」的函数时，
    不再依赖它引用的 let 恰好在块前声明——结构上消灭同类事故。只挪声明，不改调用顺序。 */
@@ -2044,7 +2133,11 @@ if (apiOK) {
     const m = (metas || []).find(x => x.file === file);
     if (!m || !m.asset) return '·' + matchNote('unknown');
     if (m.asset !== curAsset.dir) return '·' + matchNote('foreign');
-    return '·' + matchNote(jsonStemOf(m.name, 'defect_').toLowerCase() === glbStemOf(curAsset).toLowerCase()
+    // 与 matchAssetDefect 同口径：认读数内部 src 的 stem，别拿 json 文件名猜（198 自相矛盾黄条）
+    const mstem = (((m.src_name || m.src || m.glb || m.source || '')).split(/[\\/]/).pop() || '')
+      .replace(/\.[^.]+$/, '').toLowerCase();
+    return '·' + matchNote(mstem === glbStemOf(curAsset).toLowerCase()
+      || jsonStemOf(m.name, 'defect_').toLowerCase() === glbStemOf(curAsset).toLowerCase()
       ? 'exact' : 'older');
   };
   function renderSources() {
@@ -2434,8 +2527,9 @@ if (apiOK) {
         <div class="dstage">S${a.pointer ?? '—'}</div></div>`;
     }).join('');
     // 全局资产选择器
+    // 198：资产下拉只显示资产名——S4/状态由顶栏徽章单点承载，别在下拉、徽章、底栏各写一遍
     $('gasset').innerHTML = '<option>— 选择资产 —</option>' +
-      stat.assets.map(a => `<option value="${esc(a.dir)}">${esc(a.dir)}（S${a.pointer ?? '—'}·${esc(a.status)}）</option>`).join('');
+      stat.assets.map(a => `<option value="${esc(a.dir)}">${esc(a.dir)}</option>`).join('');
     $('drawerGrid').querySelectorAll('.ditem').forEach(d =>
       d.onclick = () => {
         setAsset(d.dataset.dir, 'defect');
@@ -2444,7 +2538,7 @@ if (apiOK) {
     if (curAsset) curAsset = findAsset(curAsset.dir) || curAsset;
     document.querySelectorAll('.ditem').forEach(d => d.classList.toggle('sel', d.dataset.dir === curAsset?.dir));
     document.querySelectorAll('.acard').forEach(c => c.classList.toggle('sel', c.dataset.dir === curAsset?.dir));
-    paintBottomBar(); renderStepper(); applyGating(); updateAssetStatus(); renderPageHeader();
+    paintBottomBar(); renderStepper(); applyGating(); renderPageHeader();
     const search = $('drawerSearch');
     if (search && !search.dataset.bound) {
       search.dataset.bound = '1';
@@ -2468,13 +2562,15 @@ if (apiOK) {
     // 次级维度（159）：换资产复位到该资产的第一套服装 / 第一生成源（深链参数优先）。
     const oStmt = q.get('outfit'), gStmt = q.get('gen');
     curOutfit = (curAsset.outfits || []).some(o => o.name === oStmt) ? oStmt : (curAsset.outfits || [{}])[0].name || null;
-    curGen = (curAsset.generations || []).some(g => g.name === gStmt) ? gStmt : (curAsset.generations || [{}])[0].name || null;
+    // docs/713：深链的 gen 必须在该服装可见源里；否则回退到第一个可见源。
+    const vg = visibleGens();
+    curGen = vg.some(g => g.name === gStmt) ? gStmt : (vg[0]?.name || null);
     _vActiveObj = null;   // 换资产清 3D 直显缓存，防止旧资产 obj 名 + 新 dir 重开（串数据，R28 实测）
     paintBottomBar();
     $('gasset').value = dir;
     document.querySelectorAll('.ditem').forEach(d => d.classList.toggle('sel', d.dataset.dir === dir));
     document.querySelectorAll('.acard').forEach(c => c.classList.toggle('sel', c.dataset.dir === dir));
-    renderStepper(); applyGating(); updateAssetStatus(); renderPageHeader();
+    renderStepper(); applyGating(); renderPageHeader();
     renderSources();
     const hit = matchAssetDefect(curAsset, 'defect_');
     if (jump === 'defect') {
@@ -2527,9 +2623,6 @@ if (apiOK) {
   };
   $('btnDrawer').onclick = () => togglePanel();
   $('drawerToggle').onclick = () => setDrawer(false);
-  $('btnInspectorClose').onclick = () => setDrawer(false);
-  $('tabLibrary').onclick = () => selectPanel('library');
-  $('tabInspector').onclick = () => selectPanel('inspector');
   $('btnCopy').onclick = async () => {
     if (!curNext) { toast('该资产暂无下一步命令'); return; }
     try { await navigator.clipboard.writeText(curNext); }
@@ -2596,14 +2689,13 @@ if (apiOK) {
 }
 
 /* ---------- 无障碍：键盘、焦点、ARIA 状态（154）——面板/抽屉域 → js/ui.js（拆分第五批）。
-   deps 注入：$（本文件选择器）、renderInspector（函数声明提升可前置引用，读资产状态留本文件）、
-   escapeTail（Escape 关抽屉后对 $tip 悬浮层的兜底关闭，$tip 是本文件状态）。
-   工厂调用即执行「面板默认收起 + selectPanel('library')」，与原内联顺序一致。 ---------- */
-const ui = createUi({ $, renderInspector, escapeTail: e => {
+   deps 注入：$（本文件选择器）、escapeTail（Escape 关抽屉后对 $tip 兜底关闭，$tip 是本文件状态）。
+   工厂调用即执行「抽屉默认收起」，与原内联顺序一致。203：检查器 tab 已删，无 selectPanel。 ---------- */
+const ui = createUi({ $, escapeTail: e => {
     const t = $('tip');
     if (t && t.style.display === 'block') { t.style.display = 'none'; e.preventDefault(); }
   } });
-const { selectPanel, setDrawer, openPanel, togglePanel, focusablesIn } = ui;
+const { setDrawer, openPanel, togglePanel, focusablesIn } = ui;
 
 // 阶段轴方向键：上下/左右在页之间移动，Home/End 到首尾
 $('rail').addEventListener('keydown', e => {
@@ -3185,7 +3277,7 @@ function applyData() {
   // 不是新指标——把 part_peek 已判的 suspect 布尔铺到顶点色，判据仍在探针。
   if (D.suspect && D.suspect.length === D.n_verts) {
     const sa = new Float32Array(D.suspect.length * 3);
-    const cOk = new THREE.Color(0x3a5c46), cSus = new THREE.Color(0xff8c42);
+    const cOk = new THREE.Color(0x3a5c46), cSus = new THREE.Color(SUS_COLOR);
     for (let i = 0; i < D.suspect.length; i++) {
       const c = D.suspect[i] ? cSus : cOk;
       sa[i * 3] = c.r; sa[i * 3 + 1] = c.g; sa[i * 3 + 2] = c.b;
@@ -3203,7 +3295,26 @@ function applyData() {
     }
     return new THREE.BufferAttribute(out, 3);
   };
-  flagsAttr = fillAttr(D.flags, FLAG_COLOR);
+  // 162：判据类别逐顶点色。**优先按 parts[].suspect 现算**：存量 three.json 里的 D.flags
+  // 是「首 token」旧口径（2026-12-01 前 obj_three 产出），直接铺色会与表格「处置」列判成两类
+  // （存量 2381 件实测分叉 15.2%，全落在「负体积 碎…」「薄壳 碎…」这种多判据件上）。
+  // 判据：parts 确实是 part_peek 的件清单（任一含 suspect 键）且有逐顶点件下标才重铺；
+  // 形变读数的 parts 是本页不认识的另一套结构，落到 else 走原 flags（没有就不显示图层，不假装健康）。
+  let flagArr = D.flags;
+  if (Array.isArray(D.parts) && D.parts.some(p => p && 'suspect' in p) &&
+      Array.isArray(D.components) && D.components.length === D.n_verts) {
+    // vol_na 件（开壳/薄壳：体积判据不适用）若无别的判据，涂中性灰而非健康绿（docs/709）。
+    const per = D.parts.map(p => {
+      const c = flagCode((p && p.suspect) || '');
+      return (c === 0 && p && p.vol_na) ? VOL_NA.code : c;
+    });
+    flagArr = new Array(D.n_verts);
+    for (let i = 0; i < D.n_verts; i++) {
+      const ci = D.components[i];
+      flagArr[i] = (ci >= 0 && ci < per.length) ? per[ci] : 0;
+    }
+  }
+  flagsAttr = fillAttr(flagArr, FLAG_COLOR);
   bandAttr = fillAttr(D.bands, Object.fromEntries(BAND_COLOR.map((c, i) => [i, c])));
   $('tComp').disabled = !compAttr;
   $('tSus').disabled = !susAttr;
@@ -3326,7 +3437,6 @@ if (D.no_source) {
           : '无（结构模式）'}</b></div>`) +
     `<div class="row"><span>读数时点</span><b style="font-weight:400">${_dm.mtime ? when(_dm.mtime) : '—'}</b></div>`;
   $('poseCount').textContent = String(D.poses.length);
-  renderInspector();
   syncStatsLive();
 }
   // 163：概览与读数表同源——stats 一变（换读数/换资产/空态）概览就跟着重算
@@ -3476,7 +3586,7 @@ function makeQuadScene(js, v) {
   // 分色可视化：复用 part_peek 的 suspect（已在 obj_three 铺成逐顶点 0/1），不新算指标
   const n = js.n_verts || js.positions.length;
   const col = new Float32Array(n * 3);
-  const ok = new THREE.Color(0x3a5c46), bad = new THREE.Color(0xff8c42);
+  const ok = new THREE.Color(0x3a5c46), bad = new THREE.Color(SUS_COLOR);
   for (let i = 0; i < n; i++) {
     const cc = js.suspect?.[i] ? bad : ok;
     col[i * 3] = cc.r; col[i * 3 + 1] = cc.g; col[i * 3 + 2] = cc.b;

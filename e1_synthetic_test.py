@@ -62,6 +62,35 @@ class Mesh:
             [q[1], q[5], q[7], q[3]],
         ])
 
+    def tube(self, cx, cy, cz, sx, sy, sz):
+        """两端开口的方管（4 面，缺 x−/x+）→ 2 条独立边界环（b=2，χ=0）。"""
+        b = len(self.v)
+        for dx in (-1, 1):
+            for dy in (-1, 1):
+                for dz in (-1, 1):
+                    self.v.append((cx + dx * sx / 2, cy + dy * sy / 2, cz + dz * sz / 2))
+        q = [b + i + 1 for i in range(8)]
+        self.f.extend([
+            [q[0], q[1], q[3], q[2]],  # y-
+            [q[4], q[6], q[7], q[5]],  # y+
+            [q[0], q[2], q[6], q[4]],  # z-
+            [q[1], q[5], q[7], q[3]],  # z+
+        ])
+
+    def open_corner(self, cx, cy, cz, sx, sy, sz):
+        """只留三个相邻面（缺 y+/x+/z+）→ 多开口，b≥3（判「碎/开壳」的样本）。"""
+        b = len(self.v)
+        for dx in (-1, 1):
+            for dy in (-1, 1):
+                for dz in (-1, 1):
+                    self.v.append((cx + dx * sx / 2, cy + dy * sy / 2, cz + dz * sz / 2))
+        q = [b + i + 1 for i in range(8)]
+        self.f.extend([
+            [q[0], q[1], q[3], q[2]],  # y-
+            [q[0], q[4], q[5], q[1]],  # x-
+            [q[0], q[2], q[6], q[4]],  # z-
+        ])
+
     def plane(self, cx, cy, cz, sx, sy):
         """零体积薄片。"""
         b = len(self.v) + 1
@@ -143,7 +172,7 @@ def case_gear():
 def case_hollow():
     m = humanoid(Mesh())
     m.open_box(0, 0, 0.80, 0.14, 0.14, 0.12)  # 头换成无盖空壳
-    return m, "空腔壳（无盖盒头）", "feat:薄壳/开洞——预期边界边大或薄壳标记"
+    return m, "空腔壳（无盖盒头）", "feat:开放薄面 b=1 χ=1 → 只记 topo=disc，不进 suspect（docs/712 落地）"
 
 
 def case_negvol():
@@ -152,14 +181,44 @@ def case_negvol():
     return m, "负体积（法线内翻）", "feat:负体积标记"
 
 
+def case_negvol_open():
+    """开壳（缺一面）+ 全体翻面：体积符号无定义（docs/709）。
+    改后预期：不报「负体积」（边界边>0），该件记 vol_na=体积判据不适用。"""
+    m = humanoid(Mesh())
+    b = len(m.f)
+    m.open_box(0, 0, 0.88, 0.12, 0.12, 0.10)   # 另挂一个无盖壳，避开原头盒重叠
+    for i in range(b, len(m.f)):
+        m.f[i].reverse()
+    return m, "开壳 + 翻面（负体积前提）", "feat:开壳件体积符号无定义 → 不报负体积，记 vol_na"
+
+
 def case_sheet():
     m = humanoid(Mesh())
     m.plane(0, 0.10, 0.80, 0.12, 0.12)  # 脸前挂一片零体积面片
-    return m, "零体积薄片", "feat:薄壳标记"
+    return m, "零体积薄片", "feat:单片 topo=disc；开放薄面不计可疑件（docs/712 落地）"
+
+
+def case_two_loops():
+    """方管（两端开口）→ 2 条独立边界环：b=2 / χ=0（V8−E12+F4）。
+    与「一条破口」（hollow，b=1 / χ=1）对照——这是 b 的唯一用途：分开口的个数，不是开口大小。"""
+    m = humanoid(Mesh())
+    m.tube(0, 0.20, 0.55, 0.10, 0.10, 0.10)
+    return m, "方管（两个开口）", "feat:b=2 χ=0 → topo=tube（袖筒/裙摆），不进 suspect"
+
+
+def case_multi_open():
+    """缺三面的角块：**仍是 b=1**（三条外边界经共享顶点 q0 连成一条环）。
+    这条案例的价值是反证「b 不等于缺面数」——盒类构造造不出 multi，
+    真 multi 样本只能来自存量件（docs/712：511v 件 b=3、71v 件 b=2 χ=2）。
+    新口径下它被判「薄壳」（disc），与 docs/712 抽查一致：开放薄面不送补面。"""
+    m = humanoid(Mesh())
+    m.open_corner(0, 0.20, 0.55, 0.10, 0.10, 0.10)
+    return m, "缺三面的角块（b 仍=1）", "feat:反证 b≠缺面数；b=1 → topo=disc，不进 suspect"
 
 
 CASES = [case_baseline, case_no_feet, case_no_fingers, case_shattered,
-         case_gear, case_hollow, case_negvol, case_sheet]
+         case_gear, case_hollow, case_negvol, case_negvol_open, case_sheet,
+         case_two_loops, case_multi_open]
 
 
 def main():

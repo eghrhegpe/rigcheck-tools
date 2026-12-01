@@ -13,6 +13,7 @@ part_peek / obj_diff.diff_json / glb_uv_peek 的既有读数按契约路径扫�
 落盘契约（docs/142 §E2，viewer /api/partmap|/api/uv 按此 glob，别处不扫）：
     reports/part/<资产目录名>/<件名>_parts.json     逐件体检（part_peek analyze，.obj/.glb 同口径）
     reports/part/<资产目录名>/_diff_<A>__<B>.json   同目录两两 Δ（diff_json，仅 OBJ 对）
+    reports/part/<资产目录名>/_selection.json       同批基准版线索（variant_select，只读 above parts，无质量分）
     reports/uv/<资产目录名>/<glb名>_uv.json         指针 GLB 的 UV 读数（glb_uv_peek）
     与 <资产>/.work/variants/（genintake 私有现势快照，docs/705）同 part_peek 源、不同消费方，非两份独立读数。
 
@@ -33,7 +34,9 @@ sys.path.insert(0, str(HERE))
 import part_peek          # noqa: E402  analyze(path) -> dict
 import obj_diff           # noqa: E402  diff_json(a, b) -> dict
 import glb_uv_peek        # noqa: E402  main(path, json_out=...)
+import variant_select     # noqa: E402  write_selection(root, rec, dups) -> Path | None
 from status_scan import scan_tree   # noqa: E402
+from rigcheck_util import duplicate_variant_scope, variant_readout_stem   # noqa: E402
 
 
 def _want(dst: Path, src: Path, force: bool) -> bool:
@@ -44,9 +47,10 @@ def _want(dst: Path, src: Path, force: bool) -> bool:
 
 def scan_asset(root: Path, rec: dict, force: bool, no_diff: bool) -> dict:
     adir = rec["dir"]
-    out = {"asset": adir, "parts": 0, "glbs": 0, "diffs": 0, "uv": 0, "skipped": 0}
+    out = {"asset": adir, "parts": 0, "glbs": 0, "diffs": 0, "uv": 0, "skipped": 0, "selection": 0}
     pdir = root / "_rigcheck" / "reports" / "part" / adir
     udir = root / "_rigcheck" / "reports" / "uv" / adir
+    dups, inner = duplicate_variant_scope(rec)   # 多服饰/同源子目录重名：读数防互相覆盖（docs/714、715 B4）
 
     # ── 白模逐件：model_dirs（E1b 新字段）──
     for md in rec.get("model_dirs") or []:
@@ -54,7 +58,10 @@ def scan_asset(root: Path, rec: dict, force: bool, no_diff: bool) -> dict:
         objs = sorted(mdp / n for n in md.get("objs") or [])
         glbs = sorted(mdp / n for n in md.get("glbs") or [])
         for o in objs + glbs:
-            dst = pdir / (o.stem + "_parts.json")
+            rel = str(o.relative_to(mdp)).replace("\\", "/")
+            inner_dup = o.stem in inner.get(md["dir"], set())
+            stem = variant_readout_stem(md["dir"], rel, o.stem in dups, inner_dup)
+            dst = pdir / (stem + "_parts.json")
             if not _want(dst, o, force):
                 out["skipped"] += 1
                 continue
@@ -69,7 +76,14 @@ def scan_asset(root: Path, rec: dict, force: bool, no_diff: bool) -> dict:
             pairs = list(itertools.combinations(objs, 2)) if len(objs) <= 6 \
                 else list(zip(objs, objs[1:]))
             for a, b in pairs:
-                dst = pdir / f"_diff_{a.stem}__{b.stem}.json"
+                # 多服饰跨源同名件 / 同源不同子目录重名：Δ 文件名同样得带区分前缀
+                sa = variant_readout_stem(
+                    md["dir"], str(a.relative_to(mdp)).replace("\\", "/"),
+                    a.stem in dups, a.stem in inner.get(md["dir"], set()))
+                sb = variant_readout_stem(
+                    md["dir"], str(b.relative_to(mdp)).replace("\\", "/"),
+                    b.stem in dups, b.stem in inner.get(md["dir"], set()))
+                dst = pdir / f"_diff_{sa}__{sb}.json"
                 if not _want(dst, max(a, b, key=lambda p: p.stat().st_mtime), force):
                     out["skipped"] += 1
                     continue
@@ -77,6 +91,10 @@ def scan_asset(root: Path, rec: dict, force: bool, no_diff: bool) -> dict:
                 dst.write_text(json.dumps(obj_diff.diff_json(str(a), str(b)),
                                           ensure_ascii=False, indent=1), encoding="utf-8")
                 out["diffs"] += 1
+        # 同批基准版线索（docs/717）：只读上面落盘的 parts.json 聚合，不重算几何、不给质量分。
+        # 每次扫描都覆写——排序随新变体/重算读数变化时不需要额外缓存失效判断。
+        if variant_select.write_selection(root, rec, dups, inner):
+            out["selection"] += 1
 
     # ── 指针 GLB 的 UV 读数（F6）：认 files.glb.raw，不猜文件名（红线③）──
     glb = ((rec.get("files") or {}).get("glb") or {})
@@ -111,15 +129,15 @@ def main():
             rows.append(scan_asset(root, rec, a.force, a.no_diff))
         except Exception as e:
             rows.append({"asset": rec["dir"], "error": repr(e)})
-    tot = {k: sum(r.get(k, 0) for r in rows) for k in ("parts", "glbs", "diffs", "uv", "skipped")}
+    tot = {k: sum(r.get(k, 0) for r in rows) for k in ("parts", "glbs", "diffs", "uv", "skipped", "selection")}
     for r in rows:
         if r.get("error"):
             print(f"[variant_scan] {r['asset']}: !! {r['error']}")
         else:
             print(f"[variant_scan] {r['asset']}: parts={r['parts']} (glb={r['glbs']}) "
-                  f"diffs={r['diffs']} uv={r['uv']} skip={r['skipped']}")
+                  f"diffs={r['diffs']} uv={r['uv']} skip={r['skipped']} sel={r['selection']}")
     print(f"[variant_scan] 合计 parts={tot['parts']} (glb={tot['glbs']}) diffs={tot['diffs']} "
-          f"uv={tot['uv']} skip={tot['skipped']} → reports/part/ reports/uv/")
+          f"uv={tot['uv']} skip={tot['skipped']} sel={tot['selection']} → reports/part/ reports/uv/")
     return 1 if any(r.get("error") for r in rows) else 0
 
 

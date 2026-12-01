@@ -93,6 +93,53 @@ def files_sha(blend=None, glb=None, from_files=None):
     return out
 
 
+_STATUS_RANK = {"BLOCKED": 3, "PASS_WITH_LIMITS": 2, "PASS": 1}
+
+
+def _worst_status(*statuses):
+    """多服装状态取最坏：BLOCKED > PASS_WITH_LIMITS > PASS（docs/715 §四②）。"""
+    valid = [s for s in statuses if s in _STATUS_RANK]
+    return max(valid, key=_STATUS_RANK.get) if valid else "PASS"
+
+
+def _infer_primary_outfit(refs, asset_json):
+    """从 refs.character_art 的服装层目录推断顶层 files 属于哪套（仅当目录真实存在）。
+
+    存量多服饰资产（如芳乃）没有 `files.primary_outfit`；首次交付旁套时顺手补写，
+    免去 status/overlay 靠 `gen_outfit` 或「顶层默认」猜。
+    """
+    try:
+        from rigcheck_util import implicit_main_outfit
+        return implicit_main_outfit(refs or {}, os.path.dirname(os.path.abspath(asset_json))) or ""
+    except Exception:
+        return ""
+
+
+def _file_block(blend, glb, old=None):
+    """一套服装的交付文件块（files 顶层 / files.outfits.<服装> 共用同一形状）。
+
+    顶层 files 是主服装指针 + 兼容旧读取链；`files.outfits.<服装>` 存非主服装，
+    字段与顶层同形（blend/glb/mb/指纹），这样 status/deliver 读一处就够。
+    """
+    old = old if isinstance(old, dict) else {}
+    block = {
+        "blend": _norm(blend),
+        "glb": _norm(glb),
+        "blend_mb": round(os.path.getsize(blend) / 1048576, 1) if blend and os.path.exists(blend) else None,
+        "glb_mb": round(os.path.getsize(glb) / 1048576, 1) if glb and os.path.exists(glb) else None,
+        **files_sha(blend=blend, glb=glb),
+    }
+    # gen_* 是手工登记的选版生成源事实，重跑该服装的 deliver 不能洗掉（docs/714 §五）
+    for k, v in old.items():
+        if k.startswith("gen_"):
+            block[k] = v
+    # 只补读数、没传新文件时保留旧冻结指纹；传了新文件则新指纹优先（不能被旧值覆盖）。
+    for k in ("blend_sha", "glb_sha", "sha_src", "sha_stamped"):
+        if k not in block and k in old:
+            block[k] = old[k]
+    return block
+
+
 # 180 的 worst[:3] 指纹：同一轮 probe_deform 对同一件是确定性的，逐字相等才认定同轮
 # （按文件名 reports/<asset>_deform.json 找会漏掉 unicorn_tripo 与 probe_frame_* 两种命名）。
 def worst_fingerprint(rs):
@@ -209,6 +256,31 @@ def _parse_gen(pairs, variants):
     return gen
 
 
+_VIEW_KEYS = {"front", "left", "right", "back", "tpose", "sheet", "figma", "lineart"}
+
+
+def _apply_ref_edits(refs, ref_art, ref_views):
+    """只改 refs：--ref-art 写顶层 character_art，--ref-view 写 outfits.<服装>。
+
+    这是 manifest 里唯一的 refs 写入点；调用方必须只传已有的 asset.json（见 main 的
+    metadata-only 分支），不能走整份重建——否则 files/bind/geometry/rig/checks 会被洗掉。
+    """
+    if ref_art:
+        refs["character_art"] = ref_art
+    for item in ref_views:
+        eq = item.find("=")
+        if eq <= 1 or eq + 1 >= len(item) or "." not in item[:eq]:
+            raise SystemExit(f"--ref-view 格式应为 OUTFIT.KEY=REL：{item!r}")
+        head, rel = item[:eq], item[eq + 1:]
+        outfit, key = head.rsplit(".", 1)
+        if key == "character_art":
+            refs.setdefault("outfits", {}).setdefault(outfit, {})["character_art"] = rel
+        elif key in _VIEW_KEYS:
+            refs.setdefault("outfits", {}).setdefault(outfit, {}).setdefault("views", {})[key] = rel
+        else:
+            raise SystemExit(f"--ref-view 未知 KEY={key!r}（可用：character_art / {'/'.join(sorted(_VIEW_KEYS))}）")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--asset", required=True)
@@ -220,6 +292,12 @@ def main():
     ap.add_argument("--probe")
     ap.add_argument("--anim", help="anim_probe.py 输出的 JSON（真实动作逐帧形变）")
     ap.add_argument("--bind", default="-", help="ok / no-weights / no-modifier / names-mismatch / -")
+    ap.add_argument("--outfit", default="",
+                    help="多服饰交付：把本次 --blend/--glb/读数写进 "
+                         "files.outfits.<服装>，不覆盖顶层主服装指针（docs/715 §四①）")
+    ap.add_argument("--primary-outfit", default="",
+                    help="声明顶层 files 属于哪套服装：写 files.primary_outfit；"
+                         "单用（不带交付参数）= 只改这一个键")
     ap.add_argument("--note", action="append", default=[])
     ap.add_argument("--reset-limits", action="store_true",
                     help="显式清空 known_limits 再只写本次 --note"
@@ -242,18 +320,38 @@ def main():
     ap.add_argument("--ref-art", default="",
                     help="基准立绘（设定图）相对资产目录的路径，如 "
                          "校服-三视图/立绘姿势/朝武芳乃-原始立绘.png；"
-                         "写进 asset.json 的 refs.character_art，"
-                         "run.py overlay / --all 就靠它自动取基准")
+                         "写进 asset.json 的 refs.character_art（顶层主服装槽），"
+                         "run.py overlay / --all 就靠它自动取基准。"
+                         "多服饰的第二套请用 --ref-view <服装>.character_art=REL，"
+                         "别用 --ref-art 覆盖顶层。只改 refs、不重建交付段，且要求 asset.json 已存在")
     ap.add_argument("--ref-view", action="append", default=[],
                     metavar="OUTFIT.KEY=REL",
                     help="服装视角登记（存储 v2 权威层），可重复。OUTFIT=服装名（如 常服），"
-                         "KEY=character_art/front/left/right/back/tpose/figma/lineart；"
+                         "KEY=character_art/front/left/right/back/tpose/sheet/figma/lineart；"
                          "REL=资产目录相对路径（指向任意现有位置，不搬文件）。"
+                         "只改 refs、不重建交付段，且要求 asset.json 已存在。"
                          "KEY=character_art 写 refs.outfits.<服装>.character_art，"
                          "其余写 refs.outfits.<服装>.views.<KEY>。"
                          "单服装资产可不建 outfits，用 --ref-art 一条即够。")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
+    if (args.outfit or "").strip() and (args.primary_outfit or "").strip():
+        raise SystemExit("--outfit 与 --primary-outfit 不要同用：前者写服装子块，后者改顶层归属")
+    if args.primary_outfit:
+        _primary_extra = [
+            flag for flag, val in (
+                ("--blend", args.blend), ("--glb", args.glb), ("--gate", args.gate),
+                ("--probe", args.probe), ("--anim", args.anim), ("--note", args.note),
+                ("--reset-limits", args.reset_limits), ("--gen", args.gen),
+                ("--gen-variant", args.gen_variant), ("--backfill-over", args.backfill_over),
+                ("--stamp-sha", args.stamp_sha), ("--source", args.source),
+            ) if val
+        ]
+        if args.bind != "-":
+            _primary_extra.append("--bind")
+        if _primary_extra:
+            raise SystemExit("--primary-outfit 只声明顶层 files 归属，不能和重建参数同用："
+                             + "、".join(_primary_extra))
 
     gate = load(args.gate)
     probe = load(args.probe)
@@ -338,6 +436,28 @@ def main():
     if args.stamp_sha:
         if not os.path.exists(args.out):
             raise SystemExit(f"--stamp-sha 找不到 asset.json：{args.out}")
+        outfit = (args.outfit or "").strip()
+
+        if outfit:
+            def _stamp_outfit(d):
+                fl = d.get("files") or {}
+                outfits = fl.get("outfits")
+                if not isinstance(outfits, dict) or not isinstance(outfits.get(outfit), dict):
+                    raise SystemExit(f"--stamp-sha --outfit {outfit}："
+                                     f"asset.json 没有 files.outfits.{outfit}")
+                block = outfits[outfit]
+                block = {**{k: v for k, v in block.items() if not k.endswith("_sha")},
+                         **files_sha(from_files=block), "sha_src": "stamped",
+                         "sha_stamped": datetime.now().astimezone().isoformat(timespec="seconds")}
+                d["files"] = {**fl, "outfits": {**outfits, outfit: block}}
+
+            _rewrite_preserving(args.out, _stamp_outfit)
+            block = ((load(args.out).get("files") or {}).get("outfits") or {}).get(outfit) or {}
+            got = [k for k in ("blend_sha", "glb_sha") if block.get(k)]
+            print(f"STAMP_SHA {args.out} [files.outfits.{outfit}]："
+                  f"{' '.join(got) or '两件都读不到，未写指纹'}"
+                  f"（基线自 {block.get('sha_stamped')} 起，冻结之前的漂移查不出来）")
+            raise SystemExit(0)
 
         def _stamp(d):
             fl = d.get("files") or {}
@@ -351,6 +471,40 @@ def main():
         print(f"STAMP_SHA {args.out}：{' '.join(got) or '两件都读不到，未写指纹'}"
               f"（基线自 {fl.get('sha_stamped')} 起，冻结之前的漂移查不出来）")
         raise SystemExit(0)
+
+    # --primary-outfit：只声明「顶层 files 属于哪套服装」，不重跑交付链。
+    # 存量多服饰资产（顶层 files 是私服、refs.character_art 是校服）用它把口径写清楚，
+    # overlay 默认基准按它取图，避免拿校服立绘量私服模型。
+    if args.primary_outfit and not any((
+            args.blend, args.glb, args.gate, args.probe, args.anim, args.gen,
+            args.gen_variant, args.note, args.reset_limits, args.stamp_sha,
+            args.backfill_over, args.ref_view, args.ref_art)) and args.bind == "-":
+        if not os.path.exists(args.out):
+            raise SystemExit(f"--primary-outfit 找不到 asset.json：{args.out}")
+        if (args.outfit or "").strip():
+            raise SystemExit("--outfit 与 --primary-outfit 不要同用：前者写服装子块，后者改顶层归属")
+
+        def _set_primary(d):
+            fl = d.get("files")
+            if not isinstance(fl, dict):
+                raise SystemExit("asset.json 没有 files 段，--primary-outfit 不知道该声明哪套")
+            fl["primary_outfit"] = args.primary_outfit
+            d["files"] = fl
+
+        _rewrite_preserving(args.out, _set_primary)
+        print(f"PRIMARY_OUTFIT {args.out}：files.primary_outfit={args.primary_outfit}")
+        raise SystemExit(0)
+
+    # 防呆（2026-12-01）：没有任何交付/探针输入就重建 = 把已有 asset.json 洗成空壳。
+    # refs 登记走上面的 metadata-only 分支；补读数走 --backfill-over / --stamp-sha；
+    # 整份重建必须至少带 --blend/--glb/--gate/--probe/--anim 之一（deliver 链天然满足）。
+    if (not any((args.blend, args.glb, args.gate, args.probe, args.anim,
+                 args.gen, args.gen_variant, args.note, args.reset_limits))
+            and args.bind == "-" and not (args.ref_view or args.ref_art)):
+        raise SystemExit(
+            "拒绝重建：没有任何 --blend/--glb/--gate/--probe/--anim/--gen/--note 输入。\n"
+            "只登记 refs 请用 --ref-view/--ref-art；补读数用 --backfill-over/--stamp-sha；"
+            "整份重建请按 deliver 链传参。")
 
     # gate 报告必须对得上当前 --glb：manifest 按文件路径匹配读数。
     # 旧版匹配不到就静默丢掉 geometry/rig/glb_gate 整段，asset.json 看着生成了其实缺块。
@@ -379,32 +533,66 @@ def main():
                 old_doc = json.load(f)
         except (OSError, ValueError):
             old_doc = {}
+    # --ref-view / --ref-art 是**手工元数据登记**，不是整份重建。2026-12-01 实测：
+    # 单跑 `--ref-view` 原先会继续走下面的整份 doc 组装（files/bind 取默认空值），
+    # 结果 bind: ok→-、blend/glb 指针 null、geometry/rig/checks 整段消失。
+    # 这里改成 metadata-only 分支：只允许改 refs，且必须是已有 asset.json；
+    # 与重建参数同用直接拒绝，避免“看似只登记”的入口再洗交付件。
+    _rebuild_conflicts = [
+        (flag, bool(val)) for flag, val in (
+            ("--blend", args.blend), ("--glb", args.glb), ("--gate", args.gate),
+            ("--probe", args.probe), ("--anim", args.anim), ("--note", args.note),
+            ("--reset-limits", args.reset_limits), ("--gen", args.gen),
+            ("--gen-variant", args.gen_variant), ("--backfill-over", args.backfill_over),
+            ("--stamp-sha", args.stamp_sha), ("--source", args.source),
+            ("--outfit", args.outfit), ("--primary-outfit", args.primary_outfit),
+        ) if val
+    ]
+    if args.bind != "-":
+        _rebuild_conflicts.append(("--bind", True))
+    if args.ref_view or args.ref_art:
+        if _rebuild_conflicts:
+            raise SystemExit(
+                "--ref-view/--ref-art 只登记 refs，不能和重建参数同用："
+                + "、".join(flag for flag, _ in _rebuild_conflicts)
+                + "\n先只改 refs，再单独跑 manifest 重建；否则会混写交付事实。")
+        if not os.path.exists(args.out):
+            raise SystemExit(
+                f"--ref-view/--ref-art 需要已有 asset.json：{args.out} 不存在。"
+                "先跑 deliver/manifest 生成完整文件，再登记 refs。")
+
+        def _mut_refs(d):
+            refs = d.get("refs")
+            if not isinstance(refs, dict):
+                refs = {}
+                d["refs"] = refs
+            _apply_ref_edits(refs, args.ref_art, args.ref_view)
+
+        _rewrite_preserving(args.out, _mut_refs)
+        n_view = len(args.ref_view)
+        print(f"REF_ONLY {args.out}：只更新 refs（ref-art={'是' if args.ref_art else '否'}，"
+              f"ref-view={n_view} 条）；files/bind/geometry/rig/checks 未动")
+        raise SystemExit(0)
+
     refs = old_doc.get("refs") or {}
-    if args.ref_art:
-        refs["character_art"] = args.ref_art
     # 147 A4：checks 与 refs/known_limits 同等级保全（AGENTS「重跑 deliver 洗掉 known_limits」
     # 教训只修了手工元数据；机器段同样会洗——事后单独固化只传 --gate 时，旧 probe/anim
     # 段静默消失且无必需字段护栏、status_scan 不红）。保全策略：旧 checks 打底，本次
     # 传入的 flag 在其上覆盖（--gate 单传 → 保留旧 deform_probe/anim_probe 段，glb_gate 段刷新）。
     _kept_checks = dict(old_doc.get("checks") or {})
-    # --ref-view：外科手术式写 refs.outfits（与 refs 保全策略同源：读旧 doc 合并，重跑不洗）。
-    # 格式 OUTFIT.KEY=REL，KEY=character_art 进 outfits.<服装>.character_art，
-    # 其余进 outfits.<服装>.views.<KEY>；路径指向任意现有位置（双轨），不搬文件。
-    _VIEW_KEYS = {"front", "left", "right", "back", "tpose", "figma", "lineart"}
-    for item in args.ref_view:
-        eq = item.find("=")
-        if eq <= 1 or eq + 1 >= len(item) or "." not in item[:eq]:
-            raise SystemExit(f"--ref-view 格式应为 OUTFIT.KEY=REL：{item!r}")
-        head, rel = item[:eq], item[eq + 1:]
-        outfit, key = head.rsplit(".", 1)
-        if key == "character_art":
-            refs.setdefault("outfits", {}).setdefault(outfit, {})["character_art"] = rel
-        elif key in _VIEW_KEYS:
-            refs.setdefault("outfits", {}).setdefault(outfit, {}).setdefault("views", {})[key] = rel
-        else:
-            raise SystemExit(f"--ref-view 未知 KEY={key!r}（可用：character_art / {'/'.join(sorted(_VIEW_KEYS))}）")
-    limits = merge_limits(old_doc.get("known_limits"), args.note, args.reset_limits)
+    _old_files = old_doc.get("files") or {}
+    _old_outfits = _old_files.get("outfits") if isinstance(_old_files.get("outfits"), dict) else {}
+    target_outfit = (args.outfit or "").strip()
+    if target_outfit:
+        # 非主服装：known_limits 读该服装子块，顶层主服装的条目一字不动
+        limits = merge_limits((_old_outfits.get(target_outfit) or {}).get("known_limits"),
+                              args.note, args.reset_limits)
+    else:
+        limits = merge_limits(old_doc.get("known_limits"), args.note, args.reset_limits)
 
+    _primary_decl = (args.primary_outfit or _old_files.get("primary_outfit")
+                     or _old_files.get("gen_outfit")
+                     or _infer_primary_outfit(refs, args.out))
     doc = {
         "asset": args.asset,
         "kind": args.kind,
@@ -418,20 +606,27 @@ def main():
             # 冻结指纹：status_scan 的新鲜度判据优先比这个，而不是会被 doctor 重算覆盖的
             # backup_manifest.sha256（后者只能证明「距上次重算以来没变」）
             **files_sha(blend=args.blend, glb=args.glb),
+            # docs/714 §五：选版生成源指针（FBX 权威 / OBJ 派生）与 refs 同级，
+            # 是手工登记的事实——重跑 deliver 不能像 docs/181 那样把它们洗掉。
+            **{k: v for k, v in _old_files.items() if k.startswith("gen_")},
+            # 多服饰（docs/715 §四①）：顶层 files 是**主服装**的兼容主指针；
+            # 其余服装交付在 files.outfits.<服装>，重跑主服装 deliver 不得洗掉子块。
+            **({"primary_outfit": _primary_decl} if _primary_decl else {}),
+            **({"outfits": _old_files["outfits"]} if _old_files.get("outfits") else {}),
         },
         "bind": args.bind,
         "known_limits": limits,
         **({"refs": refs} if refs else {}),
-        # 147 A4：旧 checks 打底（与 refs 同条件省略：全新资产无 checks 时不写空键）
-        **({"checks": _kept_checks} if _kept_checks else {}),
         # 输入侧：件从哪来（多件并存时列在 variants）。没传 --gen 就不写这个键，
         # 旧台账不受影响——存量资产不追认（docs/124 §五）。
         **({"generation": _parse_gen(args.gen, args.gen_variant)}
            if (args.gen or args.gen_variant) else {}),
     }
+    checks_new = {}
 
+    geom_new = rig_new = None
     if rec:
-        doc["geometry"] = {
+        geom_new = {
             "vertices": rec.get("vertices"),
             "triangles": rec.get("triangles"),
             "materials": rec.get("materials"),
@@ -439,7 +634,7 @@ def main():
             "height_m": rec.get("height"),
             "up_extent": rec.get("up_extent"),
         }
-        doc["rig"] = {
+        rig_new = {
             "skins": rec.get("skins"),
             "joints": rec.get("joints"),
             "max_influences": rec.get("max_influences"),
@@ -448,14 +643,15 @@ def main():
             "animations": rec.get("animations"),
             "morph_targets": rec.get("morph_targets"),
         }
-        doc["checks"] = doc.get("checks", {})
-        doc["checks"]["glb_gate"] = {
+        if not target_outfit:
+            doc["geometry"] = geom_new
+            doc["rig"] = rig_new
+        checks_new["glb_gate"] = {
             "verdict": rec.get("verdict"),
             "findings": [f for f in rec.get("findings", []) if f["level"] != "INFO"],
         }
 
     if probe:
-        doc["checks"] = doc.get("checks", {})
         # 180：worst 是「最坏前几条」，把它们的 gt_edge 相加当「超线边总数」会低报 3.6~16 倍
         # （实测 8 件：独角兽 1,545 显示 vs 6,247 真值、祭 6,625 vs 105,733）。
         # 真值在探针的 all_poses（截断前全量），固化成 over_total 随读数一起走。
@@ -463,7 +659,7 @@ def main():
         # 峰值同族补第二个数（12-01 审计）：worst 按 gt_edge 排序截断，`worst[0].max_mm` 是
         # 「撕边最多姿态的峰值」而非全量峰值——8 件实测 7 件低报（芳乃 64.87 vs 真 139.31）。
         _pk = peak_of(_ap)
-        doc["checks"]["deform_probe"] = {
+        checks_new["deform_probe"] = {
             "armature": probe.get("armature"),
             "poses_run": probe.get("poses_run"),
             "failed_poses": probe.get("failed_poses"),
@@ -496,7 +692,7 @@ def main():
         np_skipped = probe.get("named_pose_skipped") or 0
         if np_runs or np_skipped:
             # 一个姿态都没匹配到也要留痕：否则「0/48 通过」和「根本没跑」在 asset.json 里长得一样。
-            doc["checks"]["deform_pose"] = {
+            checks_new["deform_pose"] = {
                 "named_pose_runs": probe.get("named_pose_runs"),
                 "named_pose_failed": probe.get("named_pose_failed"),
                 "named_pose_skipped": np_skipped,
@@ -524,8 +720,7 @@ def main():
             e = es.get(key) or {}
             cur["edges_over_gate"] = e.get("edges_over_gate")
             cur["edges_total"] = e.get("edges_total")
-        doc["checks"] = doc.get("checks", {})
-        doc["checks"]["anim_probe"] = {
+        checks_new["anim_probe"] = {
             "armature": anim.get("armature"),
             "gate_mm": anim.get("gate_mm"),
             "frames_sampled": len(frames),
@@ -537,25 +732,82 @@ def main():
     probe_bad = bool(probe and probe.get("failed_poses", 0) > 0)
     anim_bad = bool(anim and anim.get("gate_mm")
                     and any(a["max_mm"] > anim["gate_mm"] for a in
-                            doc.get("checks", {}).get("anim_probe", {}).get("by_action", {}).values()))
+                            checks_new.get("anim_probe", {}).get("by_action", {}).values()))
 
     if gate_bad or bind_bad:
-        doc["status"] = "BLOCKED"
+        status = "BLOCKED"
     elif probe_bad or anim_bad:
-        doc["status"] = "PASS_WITH_LIMITS"
+        status = "PASS_WITH_LIMITS"
     else:
-        doc["status"] = "PASS"
+        status = "PASS"
+    reasons_new = []
     if anim_bad:
-        worst = max(doc["checks"]["anim_probe"]["by_action"].items(), key=lambda kv: kv[1]["max_mm"])
-        doc.setdefault("reasons", []).append(
+        worst = max(checks_new["anim_probe"]["by_action"].items(), key=lambda kv: kv[1]["max_mm"])
+        reasons_new.append(
             f"文件自带动作本身超线：{worst[0]} 帧 {worst[1]['worst_frame']} 达 {worst[1]['max_mm']:.0f}mm"
             f"（gate {anim['gate_mm']:.1f}mm）")
     if args.bind == "no-weights":
-        doc.setdefault("reasons", []).append(
+        reasons_new.append(
             "有顶点带权重的顶点数 < 网格顶点数（check_bind 的 weighted<verts），"
             "明细见 deliver 日志；注意这不等于「全部为空」，GLB 侧以 glb_gate/unweighted_vertices 为准")
     if gate_bad:
-        doc.setdefault("reasons", []).append("GLB 结构性错误，见 checks.glb_gate.findings")
+        reasons_new.append("GLB 结构性错误，见 checks.glb_gate.findings")
+
+    # ── 多服饰：非主服装交付写 files.outfits.<服装>，顶层交付事实一字不动 ──
+    if target_outfit:
+        if not os.path.exists(args.out):
+            raise SystemExit(f"--outfit {target_outfit} 需要已有 asset.json：{args.out} 不存在")
+        old_block = _old_outfits.get(target_outfit) or {}
+        # 只补读数（--gate/--probe/--anim）时沿用该服装原指针，不能把 blend/glb 写成 null。
+        _blend_src = args.blend or _resolve_out_ptr(old_block.get("blend"))
+        _glb_src = args.glb or _resolve_out_ptr(old_block.get("glb"))
+        block = {
+            **_file_block(_blend_src, _glb_src, old_block),
+            "bind": args.bind if args.bind != "-" or not old_block.get("bind") else old_block["bind"],
+            # 只补文件不重跑读数时，旧探针/限制/状态不能被空值洗掉——与顶层 `_kept_checks`
+            # 同一保全策略（docs/181：重跑 deliver 洗掉 known_limits 的教训扩到服装子块）。
+            "status": status if (gate is not None or probe is not None or anim is not None)
+                      else (old_block.get("status") or status),
+            "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
+            "checks": {**(old_block.get("checks") or {}), **checks_new},
+            "known_limits": limits,
+        }
+        if geom_new:
+            block["geometry"] = geom_new
+        elif old_block.get("geometry"):
+            block["geometry"] = old_block["geometry"]
+        if rig_new:
+            block["rig"] = rig_new
+        elif old_block.get("rig"):
+            block["rig"] = old_block["rig"]
+        if reasons_new:
+            block["reasons"] = reasons_new
+        elif old_block.get("reasons"):
+            block["reasons"] = old_block["reasons"]
+        files_new = dict(_old_files)
+        outfits_new = dict(_old_outfits)
+        outfits_new[target_outfit] = block
+        files_new["outfits"] = outfits_new
+        if not files_new.get("primary_outfit") and _primary_decl:
+            files_new["primary_outfit"] = _primary_decl
+        other_statuses = [b.get("status") for n, b in outfits_new.items()
+                          if n != target_outfit and isinstance(b, dict)]
+        overall = _worst_status(old_doc.get("status"), status, *other_statuses)
+
+        def _mut_outfit(d):
+            d["files"] = files_new
+            d["status"] = overall
+
+        _rewrite_preserving(args.out, _mut_outfit)
+        print(f"{overall:<18} {args.asset} [files.outfits.{target_outfit}] → {args.out}")
+        raise SystemExit(0)
+
+    if _kept_checks or checks_new:
+        doc["checks"] = {**_kept_checks, **checks_new}
+    other_statuses = [b.get("status") for b in _old_outfits.values() if isinstance(b, dict)]
+    doc["status"] = _worst_status(status, *other_statuses)
+    if reasons_new:
+        doc["reasons"] = reasons_new
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as f:

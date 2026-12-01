@@ -35,6 +35,7 @@ if str(HERE) not in sys.path:
 import manifest          # noqa: E402
 import status_scan       # noqa: E402
 import critique_log      # noqa: E402
+import rigcheck_util     # noqa: E402
 
 PY = sys.executable
 
@@ -116,6 +117,475 @@ class FreezeSha(unittest.TestCase):
             self.assertEqual(after["files"]["glb_sha"], sha_of(glb))
             self.assertEqual(after["files"]["sha_src"], "stamped")   # 事后补写 ≠ 冻结时写的
             self.assertTrue(after["files"]["sha_stamped"])
+
+
+class RefMetadataSurgical(unittest.TestCase):
+    """`--ref-view`/`--ref-art` 是「只登记 refs」入口，必须外科式写。
+
+    2026-12-01 实测：单跑 `--ref-view` 会继续走整份 doc 组装，`bind: ok→-`、
+    `files.blend/glb` 指针变 null、`geometry/rig/checks` 整段消失。这里把
+    「非 refs 段逐字保留」和「混用重建参数/裸重建必须拒绝」钉成回归网。
+    """
+
+    def _doc(self):
+        return {
+            "asset": "t",
+            "status": "PASS_WITH_LIMITS",
+            "generated": "2026-12-01T00:00:00+08:00",
+            "files": {"blend": "t/x.blend", "glb": "t/x.glb",
+                      "glb_sha": "0" * 64, "sha_src": "freeze"},
+            "bind": {"status": "ok", "bones": 60},
+            "geometry": {"triangles": 35000},
+            "rig": {"joints": 60},
+            "checks": {"glb_gate": {"verdict": "PASS"},
+                       "deform_probe": {"over_total": 7}},
+            "known_limits": ["腋下撕"],
+            "refs": {"character_art": "旧立绘.png",
+                     "outfits": {"常服": {"views": {"front": "f.png"}}}},
+        }
+
+    def _run(self, aj, *args):
+        return subprocess.run([PY, str(HERE / "manifest.py"), "--asset", "t", *args,
+                               "--out", str(aj)],
+                              capture_output=True, text=True, encoding="utf-8")
+
+    def _non_refs(self, d):
+        return {k: v for k, v in d.items() if k != "refs"}
+
+    def test_ref_view_only_changes_refs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            aj = Path(tmp) / "asset.json"
+            base = self._doc()
+            aj.write_bytes(json.dumps(base, ensure_ascii=False, indent=2)
+                           .replace("\n", "\r\n").encode("utf-8"))   # 存量 Windows 件
+            r = self._run(aj, "--ref-view", "居家服.tpose=和服/参考图/views/tpose.png",
+                          "--ref-view", "居家服.sheet=和服/参考图/views/sheet.png")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            blob = aj.read_bytes()
+            self.assertIn(b"\r\n", blob)                        # 行尾未被洗成 LF
+            after = json.loads(blob.decode("utf-8"))
+            self.assertEqual(self._non_refs(after), self._non_refs(base))
+            self.assertEqual(after["refs"]["character_art"], "旧立绘.png")
+            self.assertEqual(after["refs"]["outfits"]["常服"]["views"]["front"], "f.png")
+            self.assertEqual(after["refs"]["outfits"]["居家服"]["views"]["tpose"],
+                             "和服/参考图/views/tpose.png")
+            self.assertEqual(after["refs"]["outfits"]["居家服"]["views"]["sheet"],
+                             "和服/参考图/views/sheet.png")
+            self.assertEqual(after["bind"], {"status": "ok", "bones": 60})
+            self.assertEqual(after["files"]["blend"], "t/x.blend")
+
+    def test_ref_art_only_changes_character_art(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            aj = Path(tmp) / "asset.json"
+            base = self._doc()
+            aj.write_text(json.dumps(base, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            r = self._run(aj, "--ref-art", "和服/参考图/新立绘.png")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            after = json.loads(aj.read_text(encoding="utf-8"))
+            self.assertEqual(self._non_refs(after), self._non_refs(base))
+            self.assertEqual(after["refs"]["character_art"], "和服/参考图/新立绘.png")
+            self.assertEqual(after["refs"]["outfits"], base["refs"]["outfits"])
+
+    def test_ref_flags_reject_rebuild_args_and_keep_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            aj = Path(tmp) / "asset.json"
+            aj.write_text(json.dumps(self._doc(), ensure_ascii=False, indent=2) + "\n",
+                          encoding="utf-8")
+            before = aj.read_bytes()
+            r = self._run(aj, "--ref-view", "常服.back=b.png", "--glb", "x.glb")
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("不能和重建参数同用", r.stdout + r.stderr)
+            self.assertEqual(aj.read_bytes(), before)          # 拒绝前不许动盘上文件
+
+    def test_bare_rebuild_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            aj = Path(tmp) / "asset.json"
+            aj.write_text(json.dumps(self._doc(), ensure_ascii=False, indent=2) + "\n",
+                          encoding="utf-8")
+            before = aj.read_bytes()
+            r = self._run(aj)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("拒绝重建", r.stdout + r.stderr)
+            self.assertEqual(aj.read_bytes(), before)
+
+    def test_ref_view_requires_existing_asset(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            aj = Path(tmp) / "asset.json"
+            r = self._run(aj, "--ref-view", "常服.back=b.png")
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("需要已有 asset.json", r.stdout + r.stderr)
+            self.assertFalse(aj.exists())
+
+
+class OverlayOutfitRef(unittest.TestCase):
+    """多服饰 overlay：--outfit 取 refs.outfits.<服装>.character_art，不碰顶层主服装槽。"""
+
+    def test_outfit_ref_resolution(self):
+        import run
+        with tempfile.TemporaryDirectory() as tmp:
+            ad = Path(tmp) / "资产"
+            (ad / "校服").mkdir(parents=True)
+            (ad / "居家服").mkdir()
+            (ad / "校服" / "art.png").write_bytes(b"x")
+            (ad / "居家服" / "art.png").write_bytes(b"x")
+            refs = {"character_art": "校服/art.png",
+                    "outfits": {"居家服": {"character_art": "居家服/art.png"}}}
+            self.assertEqual(Path(run._overlay_ref(ad, refs, "", "居家服")).resolve(),
+                             (ad / "居家服" / "art.png").resolve())
+            self.assertEqual(Path(run._overlay_ref(ad, refs)).resolve(),
+                             (ad / "校服" / "art.png").resolve())
+            self.assertEqual(run._overlay_ref(ad, refs, "", "不存在"), "")
+            # 显式 --ref 永远优先
+            self.assertEqual(Path(run._overlay_ref(ad, refs, "居家服/art.png", "不存在")).resolve(),
+                             (Path(run.ROOT) / "居家服/art.png").resolve())
+
+
+class MultiOutfitDelivery(unittest.TestCase):
+    """多服饰交付 schema（docs/715 §四①）：顶层 files 是主服装兼容指针，
+    `files.outfits.<服装>` 存旁套交付 + 读数；版本链按 (服装, stem) 判定。"""
+
+    def _touch(self, root, rel, data=b"x"):
+        p = root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(data)
+        return p
+
+    def _run_manifest(self, aj, *args):
+        return subprocess.run([PY, str(HERE / "manifest.py"), "--asset", "角色", *args,
+                               "--out", str(aj)],
+                              capture_output=True, text=True, encoding="utf-8")
+
+    def _base_doc(self):
+        return {
+            "asset": "角色",
+            "kind": "character",
+            "status": "PASS_WITH_LIMITS",
+            "generated": "2026-12-01T00:00:00+08:00",
+            "files": {
+                "blend": "角色/绑定成品/私服_v1.blend",
+                "glb": "角色/绑定成品/私服_v1.glb",
+                "blend_sha": "a" * 64, "glb_sha": "b" * 64, "sha_src": "freeze",
+                "gen_outfit": "私服", "gen_version": "v1",
+                "outfits": {
+                    "校服": {
+                        "blend": "角色/校服/绑定成品/校服_v0.blend",
+                        "glb": "角色/校服/绑定成品/校服_v0.glb",
+                        "bind": "ok", "status": "PASS_WITH_LIMITS",
+                        "checks": {"deform_probe": {"over_total": 5}},
+                        "known_limits": ["旧校服限制"],
+                        "geometry": {"triangles": 123},
+                        "rig": {"joints": 60},
+                        "gen_outfit": "校服", "gen_version": "v0",
+                    },
+                },
+            },
+            "bind": {"status": "ok", "bones": 60},
+            "known_limits": ["主服限制"],
+            "checks": {"deform_probe": {"over_total": 7}},
+            "geometry": {"triangles": 35000},
+            "rig": {"joints": 60},
+        }
+
+    def test_outfit_delivery_does_not_touch_primary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            aj = root / "asset.json"
+            base = self._base_doc()
+            aj.write_text(json.dumps(base, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+            blend = self._touch(root, "角色/校服/绑定成品/校服_v1.blend")
+            glb = self._touch(root, "角色/校服/绑定成品/校服_v1.glb")
+            r = self._run_manifest(aj, "--outfit", "校服",
+                                   "--blend", str(blend).replace("\\", "/"),
+                                   "--glb", str(glb).replace("\\", "/"),
+                                   "--bind", "ok", "--note", "新校服限制")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            after = json.loads(aj.read_text(encoding="utf-8"))
+            # 顶层主服装指针/读数/限制一字不动
+            for k in ("blend", "glb", "blend_sha", "glb_sha", "gen_outfit", "gen_version"):
+                self.assertEqual(after["files"][k], base["files"][k], k)
+            self.assertEqual(after["checks"], base["checks"])
+            self.assertEqual(after["known_limits"], base["known_limits"])
+            self.assertEqual(after["bind"], base["bind"])
+            # primary_outfit 从既有 gen_outfit 推断；旁套块写完整字段
+            self.assertEqual(after["files"]["primary_outfit"], "私服")
+            blk = after["files"]["outfits"]["校服"]
+            self.assertEqual(blk["glb"], str(glb).replace("\\", "/"))
+            self.assertEqual(blk["known_limits"], ["新校服限制"])
+            # 只补文件不重跑读数：旧 checks/geometry/rig 必须存活，块状态不被 PASS 洗掉
+            self.assertEqual(blk["checks"], {"deform_probe": {"over_total": 5}})
+            self.assertEqual(blk["geometry"], {"triangles": 123})
+            self.assertEqual(blk["rig"], {"joints": 60})
+            self.assertEqual(blk["status"], "PASS_WITH_LIMITS")
+            self.assertEqual(after["status"], "PASS_WITH_LIMITS")   # 全资产取最坏
+
+            # 再跑一次不带 --note：旁套 known_limits 仍不能被洗掉
+            r2 = self._run_manifest(aj, "--outfit", "校服",
+                                    "--blend", str(blend).replace("\\", "/"),
+                                    "--glb", str(glb).replace("\\", "/"),
+                                    "--bind", "ok")
+            self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+            after2 = json.loads(aj.read_text(encoding="utf-8"))
+            self.assertEqual(after2["files"]["outfits"]["校服"]["known_limits"], ["新校服限制"])
+
+    def test_primary_outfit_metadata_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            aj = Path(tmp) / "asset.json"
+            base = self._base_doc()
+            aj.write_text(json.dumps(base, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+            r = self._run_manifest(aj, "--primary-outfit", "私服")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            after = json.loads(aj.read_text(encoding="utf-8"))
+            self.assertEqual(after["files"]["primary_outfit"], "私服")
+            # 除新增的 primary_outfit 外，files 与其它段逐字保留
+            self.assertEqual({k: v for k, v in after["files"].items() if k != "primary_outfit"},
+                             {k: v for k, v in base["files"].items() if k != "primary_outfit"})
+            self.assertEqual({k: v for k, v in after.items() if k != "files"},
+                             {k: v for k, v in base.items() if k != "files"})
+
+    def test_stamp_sha_outfit_block(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            aj = root / "asset.json"
+            base = self._base_doc()
+            aj.write_text(json.dumps(base, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+            b = self._touch(root, "角色/校服/绑定成品/校服_v0.blend", b"blend")
+            g = self._touch(root, "角色/校服/绑定成品/校服_v0.glb", b"glb")
+            base["files"]["outfits"]["校服"]["blend"] = str(b).replace("\\", "/")
+            base["files"]["outfits"]["校服"]["glb"] = str(g).replace("\\", "/")
+            aj.write_text(json.dumps(base, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+            r = self._run_manifest(aj, "--stamp-sha", "--outfit", "校服")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            after = json.loads(aj.read_text(encoding="utf-8"))
+            blk = after["files"]["outfits"]["校服"]
+            self.assertEqual(blk["glb_sha"], sha_of(g))
+            self.assertEqual(blk["blend_sha"], sha_of(b))
+            self.assertEqual(blk["sha_src"], "stamped")
+            self.assertEqual(after["files"]["glb"], base["files"]["glb"])   # 顶层不动
+            self.assertEqual(after["checks"], base["checks"])
+
+    def test_scan_exposes_outfit_files_and_version_chain(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            a = root / "角色"
+            for rel in ("绑定成品/私服_v1.blend", "绑定成品/私服_v1.glb",
+                        "校服/绑定成品/校服_v1.blend", "校服/绑定成品/校服_v1.glb"):
+                self._touch(a, rel)
+            doc = {
+                "asset": "角色", "status": "PASS_WITH_LIMITS",
+                "generated": "2026-12-01T00:00:00+08:00",
+                "files": {
+                    "blend": "角色/绑定成品/私服_v1.blend",
+                    "glb": "角色/绑定成品/私服_v1.glb",
+                    "primary_outfit": "私服",
+                    "outfits": {"校服": {
+                        "blend": "角色/校服/绑定成品/校服_v1.blend",
+                        "glb": "角色/校服/绑定成品/校服_v1.glb",
+                        "status": "PASS", "known_limits": []}},
+                },
+                "known_limits": ["主服限制"],
+                "refs": {"outfits": {"私服": {}, "校服": {}}},
+            }
+            (a / "asset.json").write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+            rec = status_scan.scan_asset(root, a)
+            self.assertTrue(rec["files"]["glb"]["exists"])
+            self.assertTrue(rec["outfit_files"]["校服"]["glb"]["exists"])
+            self.assertEqual(rec["outfit_limits_n"], {"校服": 0})
+            by = {(v.get("outfit"), v["name"]): v for v in rec["versions"]}
+            self.assertTrue(by[("私服", "私服_v1")]["referenced"])
+            self.assertTrue(by[("校服", "校服_v1")]["referenced"])
+            dims = {o["name"]: o for o in rec["outfits"]}
+            self.assertTrue(dims["私服"]["delivered"])
+            self.assertTrue(dims["校服"]["delivered"])
+
+    def test_overlay_prefers_primary_outfit_ref(self):
+        import run
+        with tempfile.TemporaryDirectory() as tmp:
+            ad = Path(tmp) / "角色"
+            for rel in ("校服/art.png", "私服/art.png"):
+                self._touch(ad, rel)
+            refs = {"character_art": "校服/art.png",
+                    "outfits": {"私服": {"character_art": "私服/art.png"}}}
+            self.assertEqual(Path(run._overlay_ref(ad, refs, "", primary_outfit="私服")).resolve(),
+                             (ad / "私服" / "art.png").resolve())
+            self.assertEqual(Path(run._overlay_ref(ad, refs, "", primary_outfit="校服")).resolve(),
+                             (ad / "校服" / "art.png").resolve())
+            self.assertEqual(Path(run._overlay_ref(ad, refs)).resolve(),
+                             (ad / "校服" / "art.png").resolve())
+
+
+class VariantReadoutNaming(unittest.TestCase):
+    """多服饰同名生成件：跨源读数文件名必须可区分，否则后扫的覆盖先扫的（docs/714）。"""
+
+    def test_duplicate_stems_and_namespacing(self):
+        rec = {"model_dirs": [
+            {"dir": "角色/生成源（tripo3d-p2）", "objs": ["智能网格/v1/x.obj"]},
+            {"dir": "角色/居家服/生成源（tripo3d-p2）", "objs": ["智能网格/v1/x.obj"]},
+            {"dir": "角色/居家服/生成源（tripo3d-p2）", "objs": ["智能网格/v1/y.obj"]},
+        ]}
+        self.assertEqual(rigcheck_util.duplicate_variant_stems(rec), {"x"})
+        self.assertEqual(rigcheck_util.variant_readout_stem(
+            "角色/居家服/生成源（tripo3d-p2）", "智能网格/v1/x.obj", True),
+            "角色__居家服__生成源（tripo3d-p2）__x")
+        self.assertEqual(rigcheck_util.variant_readout_stem(
+            "角色/居家服/生成源（tripo3d-p2）", "智能网格/v1/y.obj", False), "y")
+
+    def test_same_source_subdir_duplicates_are_distinct(self):
+        """docs/715 B4：同一生成源里 v1/x.obj、v2/x.obj 同名，仅源前缀不够，必须带子目录。"""
+        rec = {"model_dirs": [
+            {"dir": "角色/生成源（tripo3d-p2）", "objs": ["v1/x.obj", "v2/x.obj"]},
+        ]}
+        dups, inner = rigcheck_util.duplicate_variant_scope(rec)
+        self.assertEqual(dups, {"x"})
+        self.assertEqual(inner, {"角色/生成源（tripo3d-p2）": {"x"}})
+        a = rigcheck_util.variant_readout_stem(
+            "角色/生成源（tripo3d-p2）", "v1/x.obj", True, True)
+        b = rigcheck_util.variant_readout_stem(
+            "角色/生成源（tripo3d-p2）", "v2/x.obj", True, True)
+        self.assertEqual(a, "角色__生成源（tripo3d-p2）__v1__x")
+        self.assertEqual(b, "角色__生成源（tripo3d-p2）__v2__x")
+        self.assertNotEqual(a, b)
+
+    def test_scan_writes_both_sources_and_both_diffs(self):
+        """真跑 scan_asset：两套源各 a/b 两版 → 4 份 parts + 2 份 Δ，互不覆盖。"""
+        obj = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dirs = ("角色/生成源（tripo3d-p2）", "角色/居家服/生成源（tripo3d-p2）")
+            for d in dirs:
+                for v, n in (("v1", "a"), ("v2", "b")):
+                    p = root / d / v
+                    p.mkdir(parents=True)
+                    (p / f"{n}.obj").write_text(obj, encoding="utf-8")
+            rec = {"dir": "角色", "files": {}, "model_dirs": [
+                {"dir": d, "objs": ["v1/a.obj", "v2/b.obj"], "glbs": []} for d in dirs]}
+            import variant_scan
+            r = variant_scan.scan_asset(root, rec, force=True, no_diff=False)
+            self.assertEqual((r["parts"], r["diffs"]), (4, 2))
+            pdir = root / "_rigcheck" / "reports" / "part" / "角色"
+            names = sorted(p.name for p in pdir.iterdir())
+            parts = [n for n in names if n.endswith("_parts.json")]
+            diffs = [n for n in names if n.startswith("_diff_")]
+            self.assertEqual(len(parts), 4)          # 两套源各两版都落盘
+            self.assertEqual(len(diffs), 2)          # 同名 a/b 的 Δ 不再互相覆盖
+            self.assertTrue(any("居家服" in n for n in diffs))
+            self.assertTrue(any("居家服" in n for n in parts))
+            self.assertFalse(any(n in ("a_parts.json", "b_parts.json") for n in names))   # 重名件不许裸名落盘
+
+    def test_scan_writes_same_source_subdir_versions_without_overwrite(self):
+        """docs/715 B4：同一生成源 v1/x.obj 与 v2/x.obj 真跑 scan_asset，两份读数都要留。"""
+        obj = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            md = "角色/生成源（tripo3d-p2）"
+            for v in ("v1", "v2"):
+                p = root / md / v
+                p.mkdir(parents=True)
+                (p / "x.obj").write_text(obj, encoding="utf-8")
+            rec = {"dir": "角色", "files": {}, "model_dirs": [
+                {"dir": md, "objs": ["v1/x.obj", "v2/x.obj"], "glbs": []}]}
+            import variant_scan
+            r = variant_scan.scan_asset(root, rec, force=True, no_diff=False)
+            self.assertEqual((r["parts"], r["diffs"]), (2, 1))
+            pdir = root / "_rigcheck" / "reports" / "part" / "角色"
+            parts = sorted(p.name for p in pdir.glob("*_parts.json"))
+            self.assertEqual(len(parts), 2)
+            self.assertTrue(all("v1__x" in n or "v2__x" in n for n in parts), parts)
+
+
+class ArtPrecedence(unittest.TestCase):
+    """多服饰：顶层 refs.character_art 是主服装指针；outfits 只登记旁套时不许反客为主（docs/715）。"""
+
+    def test_top_level_beats_second_outfit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            a = root / "角色"
+            for rel in ("校服/参考图/原始立绘/main.png", "居家服/参考图/原始立绘/home.png"):
+                p = a / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(b"x")
+            aj = {"refs": {"character_art": "校服/参考图/原始立绘/main.png",
+                           "outfits": {"居家服": {"character_art": "居家服/参考图/原始立绘/home.png"}}}}
+            (a / "asset.json").write_text(json.dumps(aj, ensure_ascii=False), encoding="utf-8")
+            rec = status_scan.scan_asset(root, a)
+            s0 = next(r for r in rec["renders"] if r.get("role") == "design_basis")
+            self.assertTrue(s0["path"].endswith("校服/参考图/原始立绘/main.png"), s0)
+            import viewer_serve
+            old = viewer_serve.ROOT
+            try:
+                viewer_serve.ROOT = str(root)
+                url, reg = viewer_serve._art_for("角色", aj)
+            finally:
+                viewer_serve.ROOT = old
+            self.assertTrue(reg)
+            from urllib.parse import unquote
+            self.assertTrue(unquote(url).endswith("校服/参考图/原始立绘/main.png"), url)
+
+
+class RefImgOutfitCrosstalk(unittest.TestCase):
+    """主服装在顶层、旁套在 outfits 时，主服装的图不许以 outfit=None 漏进旁套 tab（docs/716）。"""
+
+    def _fixture(self, root):
+        a = root / "角色"
+        files = ("校服/参考图/原始立绘/main.png",
+                 "校服/参考图/views/朝武芳乃_立绘姿势_正面.png",
+                 "私服/参考图/原始立绘/private.png",
+                 "私服/参考图/views/front.png",
+                 "和服/参考图/views/back.png")     # 未登记服装：也得有归属，不许漏
+        for rel in files:
+            p = a / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(b"x")
+        aj = {"refs": {"character_art": "校服/参考图/原始立绘/main.png",
+                       "outfits": {"私服": {
+                           "character_art": "私服/参考图/原始立绘/private.png",
+                           "views": {"front": "私服/参考图/views/front.png"}}}}}
+        (a / "asset.json").write_text(json.dumps(aj, ensure_ascii=False), encoding="utf-8")
+        return a, aj
+
+    def test_main_outfit_is_implicit_tab_and_guesses_are_attributed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            a, aj = self._fixture(root)
+            import viewer_serve
+            old = viewer_serve.ROOT
+            try:
+                viewer_serve.ROOT = str(root)
+                g = viewer_serve._refimgs("角色")
+            finally:
+                viewer_serve.ROOT = old
+            self.assertEqual(set(g["auth"]), {"校服", "私服"})
+            self.assertEqual(g["primary"], "校服")
+            # 校服目录里的推测图归属校服；未登记的「和服」目录也必须归属，不能是 None
+            for role, items in g["guess"].items():
+                for it in items:
+                    self.assertTrue(it.get("outfit"), f"{role} 推测图无服装归属: {it}")
+            by_rel = {it["rel"]: it["outfit"] for role, items in g["guess"].items() for it in items}
+            self.assertEqual(by_rel.get("角色/校服/参考图/views/朝武芳乃_立绘姿势_正面.png"), "校服")
+            self.assertEqual(by_rel.get("角色/和服/参考图/views/back.png"), "和服")
+            # status 的服装选择器同样要能选到主服装（否则 UI 没有入口切到校服）
+            rec = status_scan.scan_asset(root, a)
+            self.assertEqual([o["name"] for o in rec["outfits"]], ["校服", "私服"])
+
+    def test_registered_main_outfit_still_first(self):
+        """主服装后来也登记进 refs.outfits：页头顺序仍应主服装第一（docs/716）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            a, aj = self._fixture(root)
+            aj["refs"]["outfits"]["校服"] = {
+                "character_art": "校服/参考图/原始立绘/main.png",
+                "views": {"front": "校服/参考图/views/朝武芳乃_立绘姿势_正面.png"}}
+            (a / "asset.json").write_text(json.dumps(aj, ensure_ascii=False), encoding="utf-8")
+            rec = status_scan.scan_asset(root, a)
+            self.assertEqual([o["name"] for o in rec["outfits"]], ["校服", "私服"])
+            import viewer_serve
+            old = viewer_serve.ROOT
+            try:
+                viewer_serve.ROOT = str(root)
+                g = viewer_serve._refimgs("角色")
+            finally:
+                viewer_serve.ROOT = old
+            self.assertEqual(list(g["auth"]), ["校服", "私服"])
+            self.assertEqual(g["primary"], "校服")
 
 
 class BackfillOver(unittest.TestCase):
@@ -716,6 +1186,58 @@ class CritiqueWritePaths(unittest.TestCase):
         self.assertEqual(v["detail"]["status_history"][0]["by"], "migrate")
         v2 = critique_log.api_view(root, view="detail", fid="RT-F9")
         self.assertIn("找不到发现", v2["error"])
+
+
+class GenSourcePointer(unittest.TestCase):
+    """docs/714 §五：选版生成源指针登记后，status 验存在、manifest 重建不洗掉。"""
+
+    def test_status_scan_verifies_gen_pointers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            a = root / "t"
+            a.mkdir()
+            (a / "x.blend").write_bytes(b"b")
+            (a / "x.glb").write_bytes(b"g")
+            (a / "src.fbx").write_bytes(b"Kaydara FBX Binary")
+            aj = a / "asset.json"
+            aj.write_text(json.dumps({"asset": "t", "files": {
+                "blend": "t/x.blend", "glb": "t/x.glb",
+                "gen_fbx": "t/src.fbx", "gen_obj": "t/派生.obj"}}), encoding="utf-8")
+            rec = status_scan.scan_asset(root, a)
+            self.assertTrue(rec["files"]["gen_fbx"]["exists"])
+            self.assertFalse(rec["files"]["gen_obj"]["exists"])
+            self.assertTrue(any(f["code"] == "GEN_SRC_MISSING" for f in rec["flags"]),
+                            f"flags={rec['flags']}")
+
+    def test_status_scan_no_gen_keys_is_silent_for_stock_assets(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            a = root / "t"
+            a.mkdir()
+            (a / "x.blend").write_bytes(b"b")
+            (a / "x.glb").write_bytes(b"g")
+            (a / "asset.json").write_text(json.dumps({"asset": "t", "files": {
+                "blend": "t/x.blend", "glb": "t/x.glb"}}), encoding="utf-8")
+            rec = status_scan.scan_asset(root, a)
+            self.assertNotIn("gen_fbx", rec["files"])
+            self.assertFalse(any(f["code"] == "GEN_SRC_MISSING" for f in rec["flags"]))
+
+    def test_manifest_rebuild_preserves_gen_keys(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            aj = Path(tmp) / "asset.json"
+            pointers = {"gen_fbx": "t/生成源/v4/a.fbx", "gen_obj": "t/生成源/v4/a.obj",
+                        "gen_outfit": "居家服", "gen_version": "v4"}
+            aj.write_text(json.dumps({"asset": "t", "files": {
+                "blend": "t/x.blend", "glb": "t/x.glb", **pointers}}), encoding="utf-8")
+            b, g = Path(tmp) / "x.blend", Path(tmp) / "x.glb"
+            b.write_bytes(b"b"); g.write_bytes(b"g")
+            r = subprocess.run([PY, str(HERE / "manifest.py"), "--asset", "t",
+                                "--blend", str(b), "--glb", str(g), "--out", str(aj)],
+                               capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            files = json.loads(aj.read_text(encoding="utf-8"))["files"]
+            for k, v in pointers.items():
+                self.assertEqual(files[k], v)
 
 
 if __name__ == "__main__":

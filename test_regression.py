@@ -17,6 +17,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
@@ -27,6 +28,8 @@ import manifest  # noqa: E402
 import rig_families  # noqa: E402
 import glb_gate  # noqa: E402
 import blender_path  # noqa: E402
+import part_peek  # noqa: E402
+import genintake  # noqa: E402
 
 
 # ───────────────────────── status_scan ─────────────────────────
@@ -56,6 +59,48 @@ class TestStatusScan(unittest.TestCase):
             rec = status_scan.scan_asset(root, asset)
             self.assertTrue(any("S0 待生成" in a for a in rec["actions"]),
                             f"无模型目录应判 S0 待生成，实际 actions={rec['actions']}")
+
+    def test_outfit_layer_gen_src_collected_and_dimensions(self):
+        """docs/713 B 方案：服装层内 生成源（…） 的 obj 要进输入侧、
+        generations 派生带 outfit 归属、同名源不与顶层撞名/串计数、dir 与 model_dirs 同键。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            a = root / "多服装角色"
+            (a / "校服-三视图").mkdir(parents=True)
+            (a / "校服-三视图" / "front.png").write_bytes(b"x")
+            # 顶层源（校服）
+            (a / "生成源（tripo3d-p2）" / "智能网格" / "v1").mkdir(parents=True)
+            (a / "生成源（tripo3d-p2）" / "智能网格" / "v1" / "school.obj").write_bytes(b"x")
+            # 服装层：参考图 + 同名生成源 → B 方案主角
+            (a / "居家服" / "参考图" / "views").mkdir(parents=True)
+            (a / "居家服" / "参考图" / "views" / "front.png").write_bytes(b"x")
+            (a / "居家服" / "生成源（tripo3d-p2）" / "智能网格" / "v1").mkdir(parents=True)
+            (a / "居家服" / "生成源（tripo3d-p2）" / "智能网格" / "v1" / "home.obj").write_bytes(b"x")
+            # 分件素材在服装层根：不得误收
+            (a / "居家服" / "parts.obj").write_bytes(b"x")
+            (a / "asset.json").write_text(json.dumps({"refs": {"outfits": {
+                "校服": {"character_art": "校服-三视图/front.png"},
+                "居家服": {"character_art": "居家服/参考图/views/front.png"}}}}), encoding="utf-8")
+            rec = status_scan.scan_asset(root, a)
+
+            # 1) 输入侧收两件同名源 obj，不收服装层根分件
+            self.assertEqual(rec["obj_count"], 2, f"应只收两版 obj，实际 {rec['obj_count']}")
+            # 2) model_dirs 归组键：服装层内源归到 居家服/生成源（…）
+            dirs = {md["dir"].split("多服装角色/")[-1]: md["objs"] for md in rec["model_dirs"]}
+            self.assertIn("居家服/生成源（tripo3d-p2）", dirs, f"dirs={dirs}")
+            self.assertEqual(dirs["居家服/生成源（tripo3d-p2）"], ["智能网格/v1/home.obj"])
+            # 3) generations 带 outfit + 前缀名，同名不撞
+            gens = {g["name"]: g for g in rec["generations"]}
+            self.assertEqual(set(gens), {"tripo3d-p2", "居家服·tripo3d-p2"}, f"gens={set(gens)}")
+            self.assertEqual(gens["tripo3d-p2"]["outfit"], None)
+            self.assertEqual(gens["居家服·tripo3d-p2"]["outfit"], "居家服")
+            # 4) dir 与 model_dirs 同键（前端 v.dir === gen.dir 才成立）
+            for g in rec["generations"]:
+                leaf = g["dir"].split("多服装角色/")[-1]
+                self.assertIn(leaf, dirs, f"gen.dir {leaf} 不在 model_dirs")
+                self.assertEqual(g["obj_count"], len(dirs[leaf]))
+            # 5) outfits 两服装都在（refs 派生不变）
+            self.assertEqual({o["name"] for o in rec["outfits"]}, {"校服", "居家服"})
 
 
 # ───────────────────────── manifest.merge_limits ─────────────────────────
@@ -218,6 +263,92 @@ class TestGlbGate(unittest.TestCase):
     def test_constant_anim_fails(self):
         rec = self._gate(_build([(0.25, 0.25, 0.25, 0.25)] * 3, anim=True))
         self.assertIn("ANIM_CONSTANT", self._codes(rec, "FAIL"))
+
+
+# ───────────────────────── FBX 闸门 / genintake 接线（docs/714） ─────────────────────────
+class TestFbxGate(unittest.TestCase):
+    """FBX 不能按 OBJ 文本静默读；报错必须可操作，CLI 不留 traceback。"""
+
+    def _fbx(self, tmp, name="x.fbx"):
+        p = Path(tmp) / name
+        p.write_bytes(b"Kaydara FBX Binary  \x00\x1a\x00")   # 真头，别拿文本冒充
+        return p
+
+    def test_load_mesh_rejects_fbx_with_actionable_hint(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(ValueError) as ctx:
+                part_peek.load_mesh(str(self._fbx(tmp)))
+            msg = str(ctx.exception)
+            self.assertIn("fbx_to_obj.py", msg)
+            self.assertIn("Blender", msg)
+            self.assertIn("docs/714", msg)
+
+    def test_analyze_rejects_fbx_not_silent_garbage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(ValueError):
+                part_peek.analyze(str(self._fbx(tmp)))
+
+    def test_cli_fbx_fails_cleanly(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            p = self._fbx(tmp)
+            r = subprocess.run([sys.executable, str(HERE / "part_peek.py"), str(p)],
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               text=True, encoding="utf-8", errors="replace")
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("fbx_to_obj.py", r.stdout + r.stderr)
+            self.assertNotIn("Traceback", r.stderr)
+
+    def test_gate_is_extension_based_not_content_sniffing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            upper = self._fbx(tmp, "X.FBX")
+            with self.assertRaises(ValueError):
+                part_peek.load_mesh(str(upper))
+            ok = Path(tmp) / "ok.OBJ"
+            ok.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", encoding="utf-8")
+            nv, (xs, ys, zs), faces = part_peek.load_mesh(str(ok))
+            self.assertEqual((nv, len(faces)), (3, 1))
+
+
+class TestGenintakeFbxWiring(unittest.TestCase):
+    """genintake 认 FBX、保留权威源、生成 OBJ 派生物（不在这里跑 Blender）。"""
+
+    def test_tag_and_stem_strips_fbx(self):
+        self.assertEqual(genintake._tag_and_stem("朝武芳乃-私服-v4.fbx"),
+                         ("朝武芳乃-私服", "4"))
+
+    def test_expand_srcs_accepts_fbx(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "a-v1.fbx").write_bytes(b"x")
+            (d / "b-v2.glb").write_bytes(b"x")
+            (d / "note.txt").write_bytes(b"x")
+            self.assertEqual([p.name for p in genintake.expand_srcs([str(d)])],
+                             ["a-v1.fbx", "b-v2.glb"])
+
+    def test_stage_prefers_fbx_over_sibling_obj(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sd = Path(tmp) / "src"
+            sd.mkdir()
+            fbx = sd / "x-home-v4.fbx"
+            fbx.write_bytes(b"KAYDARA")
+            (sd / "x-home-v4.obj").write_bytes(b"v 0 0 0\n")   # 生成端同包原始 OBJ
+            dst = Path(tmp) / "dst"
+            calls = []
+
+            def fake_convert(src, out, force):
+                calls.append((Path(src), Path(out), force))
+                out.write_bytes(b"CONVERTED")
+                return True
+
+            with mock.patch.object(genintake, "_convert_fbx", fake_convert):
+                staged = genintake.stage([fbx], dst, False)
+            self.assertEqual(len(staged), 1)
+            self.assertEqual(staged[0]["path"].name, "x-home-v4.obj")
+            self.assertEqual(staged[0]["fbx"], "x-home-v4.fbx")
+            self.assertEqual((dst / "x-home-v4.obj").read_bytes(), b"CONVERTED")
+            self.assertTrue((dst / "x-home-v4.fbx").exists())
+            self.assertEqual(len(calls), 1)
 
 
 class TestDistributionPortability(unittest.TestCase):
