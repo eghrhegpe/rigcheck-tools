@@ -1,13 +1,15 @@
 """intake_watch.py — 下载目录进门分析器（2026-11-29, docs/122 通用件补位）
 
 监听下载目录, 新模型文件落地后自动跑「进门三件套 + 风险分判」, 输出无脑可读的报告。
-定位: 不是渲染器(AGENTS 禁重建 HTML viewer), 是把 run.py brief/shots 的「主动查」
-变成「落地即报」。zip 先解包再分析(docs/121 教训1: 包名会骗人)。
+定位: **散件待认领的快速层**——文件还不知道属于哪个资产时用它先扫一眼（glb_gate/obj_peek/uv_peek）。
+不是渲染器(AGENTS 禁重建 HTML viewer), 只做「落地即报」; **不进资产目录、不写 .work/variants、不判 rigfit/objface**。
+**已知资产目录 + 一批生成变体要登记 → 走 `run.py genintake`（705）**，别用本工具（本工具报告落 reports/intake/，驱动不了 S0→S1）。
+zip 解包与 genintake 共用 decode_name 口径(docs/121 教训1: 包名会骗人；705 §二: 归一防漂移)。
 
 用法:
-  python _rigcheck/intake_watch.py                 # 单次扫描默认下载目录
-  python _rigcheck/intake_watch.py --dir <path> --state <json>   # 轮询模式(配 cron)
-  python _rigcheck/intake_watch.py --file <x.glb>  # 单文件即席分析
+  python _rigcheck/run.py intake                       # 单次扫描默认下载目录（~/Downloads）
+  python _rigcheck/run.py intake --dir <path> --loop 60 # 常驻轮询（与 cron 二选一）
+  python _rigcheck/run.py intake --file <x.glb|zip>     # 单文件/zip 即席分析
 
 报告落 _rigcheck/reports/intake/<时间戳>_<文件名>.txt, 风险行以 ⚠ 标记。
 快速层纯 Python(glb_gate/glb_uv_peek/obj_peek/uv_peek); FBX 纯 Python 读不了(114),
@@ -23,9 +25,12 @@ REPORTS = os.path.join(HERE, "reports", "intake")
 PY = sys.executable
 
 def run_probe(script, *args):
+    # text=True 不带 encoding 时按 **locale**（GBK）解码子进程 UTF-8 输出 → 读线程崩、stdout 变 None
+    # （viewer_serve.py:58 同款坑，2026-12-01 经 run.py intake 实测踩中）。
     r = subprocess.run([PY, os.path.join(HERE, script), *args],
-                       capture_output=True, text=True, timeout=300)
-    return (r.stdout + r.stderr).strip()
+                       capture_output=True, text=True, timeout=300,
+                       encoding="utf-8", errors="replace")
+    return ((r.stdout or "") + (r.stderr or "")).strip()
 
 def analyze_glb(p):
     out = []
@@ -42,8 +47,19 @@ def analyze_obj(p):
 def analyze_zip(p):
     d = tempfile.mkdtemp(prefix="intake_")
     try:
+        # 121 防骗名统一口径（705）：成员名走 genintake.decode_name 复原（GBK→正常），
+        # 旧版裸 extractall 让乱码名照旧落盘，与 genintake 解包两套写法会漂移。
+        import genintake
         with zipfile.ZipFile(p) as z:
-            z.extractall(d)
+            for info in z.infolist():
+                if info.is_dir():
+                    continue
+                nm = os.path.basename(genintake.decode_name(info))
+                tgt = os.path.join(d, nm)
+                if not os.path.abspath(tgt).startswith(os.path.abspath(d) + os.sep):
+                    continue  # zip-slip 防呆：只认目录内成员
+                with z.open(info) as src, open(tgt, "wb") as fh:
+                    fh.write(src.read())
         out = []
         for root, _, files in os.walk(d):
             for f in files:
@@ -108,8 +124,13 @@ def process(path):
         if neutral:
             fh.write("\n说明(非风险):\n" + "\n".join(sorted(set(neutral))) + "\n")
         fh.write("\n深检命令(需要时):\n")
-        fh.write(f"  python _rigcheck/run.py shots --glb {path}\n")
-        fh.write(f"  python _rigcheck/run.py rigfit {path}\n")
+        if ext == ".zip":
+            # 705 审计修正：旧版给 shots/rigfit {zip原路径}——两者都不吃 zip（件解在临时目录），命令必错。
+            fh.write("  入库+登记（已知资产目录）: python _rigcheck/run.py genintake <资产目录> --zip \"%s\"\n" % path)
+            fh.write("  归属未定时先人工认包，再走上一条；本报告的快速层读数不驱动 S0→S1。\n")
+        else:
+            fh.write(f"  python _rigcheck/run.py shots --glb {path}\n")
+            fh.write(f"  python _rigcheck/run.py rigfit {path}\n")
     print(f"[intake] {name}: {len(flags)} 风险 → {rp}")
     for f in sorted(set(flags)): print("   ", f)
     for n in sorted(set(neutral)): print("   ", n)
@@ -133,25 +154,31 @@ def scan(watch, state_p):
     json.dump(state, open(state_p, "w", encoding="utf-8"), ensure_ascii=False)
     print(f"[intake] 扫描 {watch}: 新增 {len(fresh)} 件")
 
-if __name__ == "__main__":
-    import os as _os, sys as _sys
-    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
-    from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # GBK 控制台/管道下 print ✓⚠→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
-    ap = argparse.ArgumentParser()
+def main(argv=None) -> int:
+    """入口收编 run.py（705：run.py 命令表是唯一入口清单，本工具此前只能直跑脚本）。"""
+    ap = argparse.ArgumentParser(prog="run.py intake")
     ap.add_argument("--dir"); ap.add_argument("--file"); ap.add_argument("--state",
         default=os.path.join(HERE, "reports", "intake_state.json"))
     ap.add_argument("--loop", type=int, default=0, metavar="SEC",
                     help="常驻模式: 每隔 SEC 秒轮询一次 (与 cron 二选一)")
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
     if a.file:
         process(a.file)
-    else:
-        watch = a.dir or os.path.join(os.path.expanduser("~"), "Downloads")
-        if a.loop:
-            print(f"[intake] 常驻监听 {watch}, 每 {a.loop}s 轮询, Ctrl+C 停止")
-            while True:
-                try: scan(watch, a.state)
-                except Exception as e: print(f"[intake] 轮询异常(继续): {e}")
-                time.sleep(a.loop)
-        else:
-            scan(watch, a.state)
+        return 0
+    watch = a.dir or os.path.join(os.path.expanduser("~"), "Downloads")
+    if a.loop:
+        print(f"[intake] 常驻监听 {watch}, 每 {a.loop}s 轮询, Ctrl+C 停止")
+        while True:
+            try:
+                scan(watch, a.state)
+            except Exception as e:
+                print(f"[intake] 轮询异常(继续): {e}")
+            time.sleep(a.loop)
+    scan(watch, a.state)
+    return 0
+
+if __name__ == "__main__":
+    import os as _os, sys as _sys
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
+    from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # GBK 控制台/管道下 print ✓⚠→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
+    sys.exit(main())

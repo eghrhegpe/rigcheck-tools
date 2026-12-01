@@ -8,6 +8,7 @@ reports/*.glb
 legacy/
 incoming_*/
 reference/
+.work/
 # 外来依赖+参考网页（three.js vendor / meshy/tripo 参考快照，按依赖不进本库）
 defect_viewer/vendor/
 defect_viewer/refs/
@@ -29,5 +30,10 @@ reports/serve.log*
 papers/*.pdf
 # 贴图证据瘦身（2026-12-01）：defect_export 把贴图外置成读数同目录边文件，
 # JSON 只留 name/w/h/img 三件证据；4K 像素本地保留、不进库（同上面 PNG 一条道理）。
+# 按「位图后缀全量」忽略，别再逐个补：只写 jpg 时漏过 jpeg —— defect_export.py 外置贴图
+# 保留原始后缀，Tripo 贴图即 .jpeg，105 张证据图漏网反复刷 git status（2026-12-01 实证）。
+# webp 提前堵；将来出现新位图格式（avif/tif…）照此加一行，别等它刷屏。
 reports/**/*.jpg
+reports/**/*.jpeg
+reports/**/*.webp
 !reports/unicompare/*.jpg

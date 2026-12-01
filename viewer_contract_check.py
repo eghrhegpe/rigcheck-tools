@@ -278,6 +278,54 @@ def main():
                 else:
                     check("UV 表行数 ≥1（本资产只有一份读数，跳过点选）", (rows or 0) >= 1, f"{rows} 行")
 
+                # ── 锐评台账页（194）：静态清单只证明源码在，这里证明「真取到数、列没错位、筛选真生效」。
+                #    列错位是实测抓出来的：状态格写成 <td>${cell(x)}</td>（cell 自己带 td）→
+                #    HTML 解析器就地拆行，整行列位左移一格，界面上「结论」列显示的是状态值。
+                crit_url = f"http://127.0.0.1:{a.serve_port}/?tab=ledger&sec=crit"
+                cmd3 = await _cdp(ws, crit_url, "!!(window.__viewerReady && window.__V)", 45)
+
+                async def ev3(expr):
+                    r = await cmd3("Runtime.evaluate", expression=expr, returnByValue=True)
+                    if r.get("exceptionDetails"):
+                        return {"__error__": str(r["exceptionDetails"])[:300]}
+                    return r.get("result", {}).get("value")
+
+                for _ in range(30):
+                    if (await ev3("document.querySelectorAll('[data-testid=\"vw-crit-row\"]').length") or 0) > 0:
+                        break
+                    await asyncio.sleep(0.5)
+                crows = await ev3("document.querySelectorAll('[data-testid=\"vw-crit-row\"]').length") or 0
+                csnap = await ev3("JSON.stringify(window.__V.snapshot().crit)")
+                csnap = json.loads(csnap) if isinstance(csnap, str) else {}
+                check("锐评台账页真取到数（/api/critique → 活 DOM 行）",
+                      crows > 0 and not csnap.get("error") and csnap.get("loaded"),
+                      f"{crows} 行 · loaded={csnap.get('loaded')} sha={csnap.get('sha12')} error={csnap.get('error')}")
+                # 196 加②：销账队列每行 11 格（发现/域/档位/状态/挂多久/计划/资产/结论/落地证伪/证据/销账）。
+                # 列错位是实测抓出来的：状态格写成 <td>${cell(x)}</td>（cell 自己带 td）→
+                # HTML 解析器就地拆行，整行列位左移一格，界面上「结论」列显示的是状态值。
+                bad = await ev3("[...document.querySelectorAll('[data-testid=\"vw-crit-row\"]')]"
+                                ".filter(r=>r.children.length!==11).length") or 0
+                check("销账队列每行 11 格（列位不错位）", bad == 0 and crows > 0,
+                      f"错位行 {bad} / {crows}")
+                # 196 加①：销账队列行数 == 快照 shown（本地筛选与服务端口径一致，不漂移）。
+                check("销账队列行数 == 快照 shown（排序源一致）",
+                      crows == (csnap.get("shown") or 0) and csnap.get("view") == "queue",
+                      f"DOM {crows} 行 vs 快照 shown={csnap.get('shown')} view={csnap.get('view')}")
+                # 196 加③：销账按钮产出的可复制命令含 --set-status <id>（界面只读，命令给终端执行）。
+                settle_cmd = await ev3("(document.querySelector('[data-testid=\"vw-crit-settle\"]')||{}).dataset.cmd||''")
+                settle_id = await ev3("(document.querySelector('[data-testid=\"vw-crit-settle\"]')||{}).closest('[data-id]')?.dataset.id||''")
+                check("销账命令含 --set-status <id>（可复制 CLI，界面不写台账）",
+                      bool(settle_cmd) and ("--set-status " + settle_id) in settle_cmd,
+                      f"cmd={settle_cmd!r} id={settle_id!r}")
+                await ev3("var s=document.getElementById('critOpen');"
+                          "s.checked=true;s.dispatchEvent(new Event('change'))")
+                await asyncio.sleep(0.6)
+                orows = await ev3("document.querySelectorAll('[data-testid=\"vw-crit-row\"]').length") or 0
+                osnap = json.loads(await ev3("JSON.stringify(window.__V.snapshot().crit)") or "{}")
+                check("「只看未结清」筛选真生效（行数=快照 open 数）",
+                      orows == (osnap.get("open") or 0) and orows <= crows,
+                      f"未结清 {orows} 行 vs 全量 {crows} 行，快照 open={osnap.get('open')}")
+
                 report["snapshot"] = snap
                 report["url"] = url
                 report["edge_text_head"] = edge_txt[:800]

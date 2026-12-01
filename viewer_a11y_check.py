@@ -4,7 +4,7 @@
 证明不了「焦点真的交还给触发按钮」「Tab 真的被圈在抽屉里」「降级媒体查询真的生效」。
 这三条只能拿真浏览器验——本机有 Edge，走 CDP（同 home_shot.py 那条已跑通的路由）。
 
-验什么（10 类 14 项，第 14 项 154 §六 加）：
+验什么（11 类，第 11 类 196 加：锐评工作区 a11y，此前锐评页 0 覆盖 R23-F9）：
   1. 每个可见可聚焦控件都有可访问名（aria-label / 标签 / 文本 / title / placeholder）；
   2. 抽屉收起时其内部控件不可聚焦（inert 生效，否则 Tab 仍能钻进收起的抽屉）；
   3. Escape 关抽屉，且**焦点交还触发按钮**；
@@ -15,6 +15,7 @@
   8. 当前页按钮带 aria-current="page"；姿态项是 option 且选中态同步；
   9. skip link 存在且聚焦后可见；跨件接缝画成点（形状冗余，非只靠颜色）。
   10. 变体页 tablist 方向键（→）漫游，roving tabindex 恰好一个 0（154 §六 补的键盘缺口）。
+  11. 锐评销账队列：tablist 选态 + roving、筛选控件可达有名、销账按钮可访问名、置灰面板带理由条（196）。
 
     python _rigcheck/viewer_a11y_check.py            # 打印报告，退出码 1 = 不通过
     python _rigcheck/viewer_a11y_check.py --json out.json
@@ -341,6 +342,78 @@ def main():
                           and vtab.get("cur") == "true" \
                           and len(vtab.get("zeros") or []) == 1
                 check("变体 tablist 方向键漫游（roving tabindex）", vtab_ok, vtab)
+
+                # 11. 锐评工作区 a11y（196，R23-F9 补：此前锐评页 0 覆盖）。
+                # 深链到销账队列，验：tablist 选态 + roving 恰一个 0、筛选控件可达且有名、
+                # 搜索框有 label、销账按钮有可访问名。置灰视图只验「理由条在置灰面板里」（不做键盘漫游）。
+                crit_url = f"http://127.0.0.1:{a.serve_port}/?tab=ledger&sec=crit"
+                await cmd("Page.navigate", url=crit_url)
+                t0 = time.time()
+                crit_ready = False
+                while time.time() - t0 < 45:
+                    if await ev("!!(window.__viewerReady && window.__V)"):
+                        crit_ready = True; break
+                    await asyncio.sleep(0.5)
+                # Page.navigate 是整页重载：上一页注入的 __accName 被清掉，重新注入再量可访问名。
+                await ev(ACC_NAME_JS)
+                crit_rows = 0
+                for _ in range(30):
+                    crit_rows = (await ev(
+                        "document.querySelectorAll('[data-testid=\"vw-crit-row\"]').length") or 0)
+                    if crit_rows > 0: break
+                    await asyncio.sleep(0.5)
+                crit_ok = crit_ready and crit_rows > 0
+                check("锐评销账队列就绪（取到数、有行）", crit_ok, f"rows={crit_rows}")
+                if crit_ok:
+                    ctabs = await ev("""(function(){
+                      const tl=document.querySelector('[data-testid=\"vw-crit-tabs\"]');
+                      if (!tl) return JSON.stringify({err:'no-tablist'});
+                      const tabs=[...tl.querySelectorAll('[role=tab]')];
+                      const live=tabs.filter(t=>!t.disabled);
+                      const sel=tabs.filter(t=>t.getAttribute('aria-selected')==='true');
+                      return JSON.stringify({
+                        zeros: live.filter(t=>t.tabIndex===0).map(t=>t.id),
+                        sel: sel.map(t=>t.id),
+                        zeroTotal: [...tl.querySelectorAll('[role=tab]')].filter(t=>t.tabIndex===0).length
+                      });
+                    })()""")
+                    ctabs = json.loads(ctabs) if isinstance(ctabs, str) else (ctabs or {})
+                    check("锐评视图 tablist 选态正确 + roving 恰一个 0",
+                          (ctabs.get("sel") or []) == ["cTabQueue"] and
+                          (ctabs.get("zeroTotal") or 0) == 1 and (ctabs.get("zeros") or []) == ["cTabQueue"],
+                          ctabs)
+                    # 筛选控件可达 + 有可访问名（accName 已在 ACC_NAME_JS 注入）
+                    cnames = await ev("""(function(){
+                      const ids=['critCat','critTier','critStatus','critSearch'];
+                      const out=[];
+                      for (const id of ids){ const el=document.getElementById(id);
+                        if(!el) out.push(id+':missing');
+                        else if(!window.__accName(el)) out.push(id+':noname'); }
+                      return JSON.stringify(out);
+                    })()""")
+                    # 导航是整页重载，__accName 缺失会返回 {__error__}；错误态一律判不通过，别让错误蒙成通过。
+                    if isinstance(cnames, dict):
+                        cnames = ["__error__: " + str(cnames)[:120]]
+                    else:
+                        cnames = json.loads(cnames) if isinstance(cnames, str) else (cnames or [])
+                    check("锐评筛选控件可达且有可访问名", not cnames,
+                          f"缺名/缺失 {cnames}" if cnames else "分类/档位/状态/搜索 四控件齐全有名")
+                    # 销账按钮有可访问名（文本「复制销账命令」）
+                    settle = await ev("""(function(){
+                      const b=document.querySelector('[data-testid=\"vw-crit-settle\"]');
+                      return b ? window.__accName(b) : '';
+                    })()""")
+                    settle_ok = (isinstance(settle, str) and settle.strip()) and not (isinstance(settle, dict))
+                    check("销账命令按钮有可访问名", settle_ok, f"accname={settle!r}")
+                    # 置灰视图的理由条写进置灰面板（不在可见 tablist，但 DOM 里该面板承载理由）
+                    why = await ev("""(function(){
+                      const p=document.getElementById('cViewConclusion');
+                      const t=p ? (p.textContent||'').trim() : '';
+                      return JSON.stringify({hidden: p? p.hidden : null, hasWhy: t.includes('未开放')});
+                    })()""")
+                    why = json.loads(why) if isinstance(why, str) else (why or {})
+                    check("置灰视图面板带理由条（不只灰，给解释）",
+                          bool(why.get("hasWhy")) and why.get("hidden") is True, why)
 
                 report["url"] = url
                 return True

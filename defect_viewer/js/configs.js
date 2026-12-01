@@ -26,7 +26,7 @@ export const PAGE_META = {
   defect: [null, '形变定位', '先看结论 → 点姿态进 3D 对准最坏边 → 读数表逐边核对'],
   anim: [null, '动作验收', '动画段 · 逐帧最坏形变'],
   uv: [null, '贴图与 UV', 'UV 岛 · texel · 贴图尺寸'],
-  ledger: [null, '资产与读数台账', '全库状态 · 进门分析 · 读数来源'],
+  ledger: [null, '资产与读数台账', '全库状态 · 进门分析 · 读数来源 · 锐评台账'],
 };
 
 /* ---------- 形变页三 tab（163）：键 → 按钮 id / testid / 容器 id / 标签 的唯一声明。
@@ -54,6 +54,21 @@ export const V_TAB_SPECS = [
 ];
 export const V_TABS = V_TAB_SPECS.map(s => s.key);
 export const V_TAB_BY_KEY = Object.fromEntries(V_TAB_SPECS.map(s => [s.key, s]));
+
+/* ---------- 锐评工作区三视图（196）：销账队列 / 结论·事实 / 覆盖与轮次。
+   与 D_TAB_SPECS/V_TAB_SPECS 同形范式：键 → 按钮 id / testid / 容器 id / 标签 的唯一声明。
+   **本轮只做「销账队列」一个视图**（docs/196 §为什么不一次做三个视图）：另两个置灰并给理由，
+   不做半成品。DOM 仍静态写在 index.html（与形变页三 tab 同判据——数组生成只会把 testid 推成
+   动态项，治不了「键→按钮/容器」映射散写，故沿用 app.js 的 audit 对账）。
+   `live` 标记本视图本轮是否可出数；`why` 是置灰理由（读到界面上，别只灰不给解释）。 ---------- */
+export const C_TAB_SPECS = [
+  { key: 'queue',     id: 'cTabQueue',     testid: 'vw-crit-tab-queue',     panel: 'cViewQueue',      label: '销账队列', live: true },
+  { key: 'conclusion', id: 'cTabConclusion', testid: 'vw-crit-tab-conclusion', panel: 'cViewConclusion', label: '结论·事实', live: false,
+    why: '存量 218 条仅 37 条含数值、metrics 全空——数值对账的回填器本轮不做，现在只能做「可靠判定」（证据/资产目录还在不在），做不了数值对账。下一轮实现。' },
+  { key: 'coverage',  id: 'cTabCoverage',  testid: 'vw-crit-tab-coverage',  panel: 'cViewCoverage',   label: '覆盖与轮次', live: false,
+    why: 'status_at 覆盖率仅 2/218，历史缺失不是界面能补的——覆盖趋势要等留痕补全后才有读数。下一轮实现。' },
+];
+export const C_TAB_BY_KEY = Object.fromEntries(C_TAB_SPECS.map(s => [s.key, s]));
 
 /* ---------- 白模借视口（162）：变体页只镜像这两个显示开关，不参与颜色编码（着色走 vMode 单选） ---------- */
 export const VMIRROR = { vMesh: 'tMesh', vWire: 'tWire' };
@@ -105,6 +120,24 @@ export const UV_DISPOSE = {
 export const UV_CODE_CLASS = { PASS: 'ok', BLUR_MINOR: 'warn', SPREAD: 'warn', NO_TEX: 'warn',
   SAMPLE_FORBIDDEN: 'warn', SAMPLE_OK: 'ok', NO_UV: 'bad', BLUR_MAJOR: 'bad',
   NON_POT: 'bad', DRAWCALL_WARN: 'warn', DRAWCALL_BAD: 'bad', OK: 'ok' };
+
+/* ---------- UV 热区配色（195）：绝对阈值分档，与 _rigcheck/glb_uv_peek.py 的 --uvmap band 同档同色 ----------
+   **只为显示，不参与判定**（同 UV_GATE_ISLAND 的先例）：判据单源是 rigcheck_util 的
+   UV_BLUR_PX_PER_M / UV_AMPLE_PX_PER_M，读数的 island_density.blur_px_per_m 优先于这里的镜像值。
+   旧版热区按「相对中位数比值」着色（<0.08 红 / <0.15 橙），在 median 6.5 万 px/m 的件上
+   把 6,936px/m（会糊线的 13.9 倍）判成橙色临界——同页岛分色图判蓝=富余，两张图互相打脸。 */
+export const UV_BLUR_PX_PER_M = 500;      // 镜像 rigcheck_util.UV_BLUR_PX_PER_M
+export const UV_AMPLE_PX_PER_M = 2000;    // 镜像 rigcheck_util.UV_AMPLE_PX_PER_M
+export const UV_OVER_PX_PER_M = 10000;    // 镜像 rigcheck_util.UV_OVER_PX_PER_M（=AMPLE×5）
+// 三个镜像值有静态闸：`toollint` 的 uv-threshold-mirror 逐值比对 rigcheck_util（doctor 调用）。
+export const UV_HOT_COLORS = { blur: '#e24b4a', ample: '#ba7517', rich: '#378add', over: '#7bd88f' };
+export const UV_HOT_LEGEND = { blur: `会糊 <${UV_BLUR_PX_PER_M}`, ample: `临界 <${UV_AMPLE_PX_PER_M}`,
+  rich: `富余 <${UV_OVER_PX_PER_M}`, over: `过密 ≥${UV_OVER_PX_PER_M}` };
+
+/* ①方法轨在存量件上是常量（16/16 份读数 SAMPLE_FORBIDDEN：Tripo 件最低 404 岛 vs 闸门 200）。
+   判词本身仍由探针给，这里只换「下一步」的呈现口径——别对已带生成端贴图的交付件喊去重做取色。 */
+export const UV_DISPOSE_METHOD_MUTED =
+  '本仓库交付件恒 >200 岛（Tripo 件实测 404~6,549），这一行只登记「本地不做采样型取色」（AGENTS 既定，贴图一律由生成端给）；不构成红线，也不进主判词。';
 
 /* ---------- 资产 ↔ defect/animdefect 匹配的纯数据与纯函数（R13-F2/F3）。
    matchAssetDefect 读模块级 metas，留在 app.js；这里只放归属标签与取 stem 的纯函数。 ---------- */

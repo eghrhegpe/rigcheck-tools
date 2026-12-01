@@ -18,9 +18,14 @@
 
 输出与 defect_export.py **同 schema**（positions/triangles/edges/severity/components/poses），
 所以 defect_viewer 一行都不用改就能渲染：
-  poses[i] = 一个动作的一帧 = {pose, label, action, frame, max_mm, over, edges[], seam[], bones[]}
+  poses[i] = 一个动作的一帧 = {pose, label, action, frame, max_mm, over, edges[],
+                                seam[], seam_over, seam_p95_mm, bones[]}
   edges[] = [顶点A, 顶点B, 增量mm, A端主导骨, B端主导骨]   ← 前端 tooltip 直接显示两端骨
+  seam[]  = 每帧 top-N 滑移样本（同 edges 列序）；seam_over = 该帧全量超线接缝对数（真值）
+            ← R24-F2 收口（docs/703）：动作通道接缝池不再恒空，同壳错位在动画里有数
   bones[] = 该帧超线边的**骨归因排行**（acc_mm / 边数 / bbox）——docs/505 的核心结论就靠这个
+截断规则随读数走（docs/166）：帧保留条件 = 有超线边 **或有超线接缝对**（旧版只认 over，
+「边干净、缝错开」的帧会静默丢失）；保留后仍只导最坏前 top-frames 个。
 """
 import argparse
 import os
@@ -45,6 +50,7 @@ def main():
     ap.add_argument("--step", type=int, default=1, help="逐帧步长（1=每帧）")
     ap.add_argument("--top-frames", type=int, default=60, help="最多导出多少个「有超线边」的帧")
     ap.add_argument("--top-edges", type=int, default=200, help="每帧最多导出多少条超线边")
+    ap.add_argument("--top-seam", type=int, default=200, help="每帧最多导出多少对接缝点（R24：动作通道补接缝池）")
     ap.add_argument("--actions", default="", help="只导这些动作（逗号分隔）；默认全部")
     ap.add_argument("--posed-frames", type=int, default=3,
                     help="导出最坏前 N 帧的变形位置快照（viewer「变形形态」层用）")
@@ -80,7 +86,7 @@ def main():
     rest_len = {k: edge_lengths(v[0], v[1]) for k, v in rest.items()}
     # —— 全局顶点/边/三角索引空间（拼接与轴向转换 = rigcheck_util.stitch，与 defect_export 同一条实现）——
     g = stitch(rest, tris=fetch_tris(meshes, dg))
-    names, voff, eoff = g["names"], g["voff"], g["eoff"]
+    names, voff, eoff, owner = g["names"], g["voff"], g["eoff"], g["owner"]
     nv, ne, pos, edges_g, tris_flat = g["nv"], g["ne"], g["pos"], g["edges"], g["tris"]
     height = g["height"]
     gate = gate_mm(height)
@@ -90,6 +96,14 @@ def main():
     for ob in meshes:
         d = SS.dominant_bone(ob)
         dom[voff[ob.name]:voff[ob.name] + len(d)] = d
+
+    # —— 接缝池（R24-F2 收口，docs/703 plan②）：旧版动作通道 seam 恒空（硬写 seam_pairs_total:0），
+    #    同壳错位（seam_slip 的盲区读数）在动画里没有任何数字。配对逻辑与 defect_export 同一条：
+    #    静息 KD 树近邻 + 主导骨不同 = 接缝对（seam_slip.build_pairs，tol 0.006 同口径）。
+    parts = {n: (rest[n][0], voff[n], len(rest[n][0])) for n in names}
+    pi, pj, _dom2 = SS.build_pairs(meshes, parts, 0.006,
+                                   lambda m: print(f"  {m}"), dominant=dom)
+    print(f"SEAM_PAIRS {len(pi)}")
 
     # 动作清单：NLA 里的 action 名 → 轨名
     nla_map = {}
@@ -133,7 +147,8 @@ def main():
             posed = sample_world(meshes, dg)
             frame_rec = {"pose": f"{act.name} f{f}", "label": f"{act.name} · 帧{f}",
                          "action": act.name, "frame": f,
-                         "max_mm": 0.0, "over": 0, "edges": [], "seam": [], "bones": []}
+                         "max_mm": 0.0, "over": 0, "edges": [], "seam": [],
+                         "seam_over": 0, "seam_p95_mm": 0.0, "bones": []}
             frame_acc = defaultdict(float)
             frame_cnt = defaultdict(int)
             for n in names:
@@ -168,6 +183,23 @@ def main():
                         st = bbox.setdefault(bn, [1e9, 1e9, 1e9, -1e9, -1e9, -1e9])
                         st[0] = min(st[0], mid[0]); st[1] = min(st[1], mid[1]); st[2] = min(st[2], mid[2])
                         st[3] = max(st[3], mid[0]); st[4] = max(st[4], mid[1]); st[5] = max(st[5], mid[2])
+            # 接缝滑移（R24-F2 收口）：与 defect_export 同口径——delta=posed-rest 逐顶点，
+            # slip=|delta[pi]−delta[pj]|。全量超线对数 seam_over + p95 落真值，top-N 样本进 seam[]。
+            # 动作通道原先 seam 恒空：同壳错位（seam_slip 盲区）在动画里现在有了数。
+            if len(pi):
+                delta = np.zeros((nv, 3))
+                for n in names:
+                    w = posed[n][0]
+                    delta[voff[n]:voff[n] + len(w)] = w - rest[n][0]
+                slip = np.linalg.norm(delta[pi] - delta[pj], axis=1) * 1000.0
+                frame_rec["seam_over"] = int((slip > gate).sum())
+                frame_rec["seam_p95_mm"] = round(float(np.percentile(slip, 95)), 1)
+                top = np.argsort(-slip)[:a.top_seam]
+                same = owner[pi[top]] == owner[pj[top]]
+                for k, i in enumerate(top):
+                    ia, ib = int(pi[i]), int(pj[i])
+                    frame_rec["seam"].append([ia, ib, round(float(slip[i]), 1), bool(same[k]),
+                                              str(dom[ia]), str(dom[ib])])
             if frame_rec["max_mm"] > worst[0]:
                 worst = (frame_rec["max_mm"], f)
             for bn, v in frame_acc.items():
@@ -178,7 +210,10 @@ def main():
                          "bbox": [round(x, 3) for x in st]})
             frame_rec["bones"].sort(key=lambda r: -r["acc_mm"])
             frame_rec["bones"] = frame_rec["bones"][:5]
-            if frame_rec["over"]:
+            # 保留条件（R24-F2 收口）：原来只看 `over`（边超线）——「边变形干净、接缝错位大」的帧
+            # （seam_slip 盲区读数的动作通道版本）会被整个丢掉。现在 `seam_over`（接缝对超线数）
+            # 同样触发保留：动作通道里同壳错位的帧不再因「没有超线边」而静默消失。
+            if frame_rec["over"] or frame_rec["seam_over"]:
                 act_frames.append(frame_rec)
 
         act_frames.sort(key=lambda r: -r["max_mm"])
@@ -222,9 +257,12 @@ def main():
         "triangles": tris_flat.tolist(),
         "edges": edges_g.tolist(),
         "severity": sev.round(1).tolist(),
-        "seam_pairs_total": 0,
+        "seam_pairs_total": int(len(pi)),
+        # R24-F2 收口：动作通道接缝真值（旧版硬写 0）——全帧接缝超线对合计 + 全量 top-200 样本里的最坏
+        "seam_over_total": int(sum(r.get("seam_over", 0) for r in poses_out)),
+        "seam_worst_mm": round(max([r["seam"][0][2] for r in poses_out if r.get("seam")] or [0.0]), 1),
         # 截断规则随读数走（docs/166）：动作读数比静态多一维——帧本身也只导前 N 个
-        "top_edges": int(a.top_edges), "top_frames": int(a.top_frames),
+        "top_edges": int(a.top_edges), "top_frames": int(a.top_frames), "top_seam": int(a.top_seam),
         "component_count": int(n_comp),
         "components": comp_id.tolist(),
         "uvs": [],

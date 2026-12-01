@@ -65,7 +65,8 @@
     "vw-defect-overview": "形变页 概览 tab 容器",
     "vw-defect-summary": "概览：四张结论卡（最坏形变/超线边/接缝最坏/gate）",
     "vw-defect-warn": "概览：读数归属提示条（非指针件/无读数时显形，精确匹配时隐藏）",
-    "vw-defect-guide": "概览：三步操作指引",
+    "vw-defect-guide": "概览：操作指引（第 4 步「口径」= 诊断≠交付判词警示行）",
+    "vw-defect-asset-level": "概览：资产级判定块容器（骨位体检/接缝错位/结构闸门明细三块 + 结构模式警示行，R24 补；渲染内容由 renderAssetLevel 生成，空态显「无读数」）",
     "vw-defect-pose-table": "概览：姿态排行表（点行进 3D 定位并聚焦）",
     "vw-defect-stage": "形变页 3D 定位 tab 容器（含单例视口）",
     "vw-defect-table": "形变页 读数表 tab 容器（stats + 逐边表 + 图例）",
@@ -110,10 +111,30 @@
     "vw-ledger-tab-intake": "台账子页按钮：进门分析",
     "vw-ledger-tab-src": "台账子页按钮：数据源",
     "vw-ledger-tab-help": "台账子页按钮：口径速查",
+    "vw-ledger-tab-crit": "台账子页按钮：锐评台账",
     "vw-ledger-sec-assets": "台账子页容器：资产总览",
     "vw-ledger-sec-intake": "台账子页容器：进门分析",
     "vw-ledger-sec-src": "台账子页容器：数据源",
     "vw-ledger-sec-help": "台账子页容器：口径速查",
+    "vw-ledger-sec-crit": "台账子页容器：锐评台账（/api/critique 只读，不写台账）",
+    "vw-crit-summary": "锐评台账摘要行（轮次/发现/未结清 + 台账指纹与取数时点）",
+    "vw-crit-filters": "锐评台账筛选条容器",
+    "vw-crit-cat": "筛选：主题域",
+    "vw-crit-tier": "筛选：档位",
+    "vw-crit-status": "筛选：状态",
+    "vw-crit-search": "搜索：结论/落地/证据关键词",
+    "vw-crit-open": "筛选：只看未结清",
+    "vw-crit-refresh": "重取台账（清前端缓存再打 /api/critique）",
+    "vw-crit-count": "命中数（aria-live，筛选后即时播报）",
+    "vw-crit-rounds": "销账队列视图内的轮次索引表容器",
+    "vw-crit-coverage": "销账队列视图内的分类覆盖表容器",
+    "vw-crit-tabs": "锐评工作区三视图 tablist 容器（销账队列/结论·事实/覆盖与轮次，196）",
+    "vw-crit-tab-queue": "锐评工作区 tab：销账队列（本轮唯一开放，默认选中）",
+    "vw-crit-tab-conclusion": "锐评工作区 tab：结论·事实（本轮置灰）",
+    "vw-crit-tab-coverage": "锐评工作区 tab：覆盖与轮次（本轮置灰）",
+    "vw-crit-queue": "销账队列视图容器（角色：未结清项按「先做哪条」排，196）",
+    "vw-crit-panel-conclusion": "结论·事实对账视图容器（本轮置灰，内置理由条）",
+    "vw-crit-panel-coverage": "覆盖与轮次视图容器（本轮置灰，内置理由条）",
     "vw-uvcv": "UV 预览画布",
     "vw-variant-3d-host": "变体页就地 3D 宿主（hidden 切换；R21 并行会话接线）",
     "vw-variant-3d-pick": "3D 舞台顶部模型切换器容器（静态；独立于概览卡/分件 chip，4模同框时隐藏）",
@@ -139,17 +160,29 @@
   "dynamic": {
     "vw-anim-card": "动作卡（配 data-file）",
     "vw-asset-card": "台账资产卡（配 data-dir）",
+    "vw-asset-flag-row": "台账资产卡的报警条（status_scan flags 逐条 chip，配 title 明细）",
+    "vw-crit-row": "锐评销账队列行（配 data-id，筛选后剩余才在 DOM 里，196）",
+    "vw-crit-settle": "销账命令按钮（动态，配 data-cmd，产出可复制 CLI 不写台账，196）",
+    "vw-crit-round": "锐评轮次索引行",
     "vw-drawer-item": "资产库条目（配 data-dir）",
     "vw-edge-row": "超线边表行（配 data-pose-index）",
     "vw-pose-item": "姿态列表项（配 data-pose-index）",
     "vw-defect-metric": "概览结论卡（四张：最坏形变/超线边/接缝最坏/gate）",
+    "vw-defect-warn-own": "跨资产读数警告条内的一键切回按钮（本资产有读数时才出现，点击切到本资产最新读数）",
+    "vw-defect-caliber": "概览第 4 步警示行：本页是诊断读数，交付判词认 asset.json known_limits/over_total 与 glb_probe",
+    "vw-rigframe": "资产级判定块·骨位体检（J2，asset.json 固化的 bone_axis_outside；空态=无越轴骨，非无数据）",
+    "vw-seam-slip": "资产级判定块·接缝错位（seam_slip 汇总，source 段归属；无归属读数时显补跑命令）",
+    "vw-glbgate": "资产级判定块·结构闸门明细（glb_gate findings 摘要；未固化时显空态）",
+    "vw-defect-structnote": "结构模式警示行：当前 DATA mode=structure（无姿态/无接缝池），只做连通块诊断（R24-F4）",
     "vw-defect-pose-row": "概览姿态排行行（配 data-pose-index，点行进 3D 定位）",
     "vw-source-card": "数据源卡片（配 data-f）",
     "vw-variant-card": "概览页变体缩略图卡（配 data-name/data-obj，点卡进 3D tab 显示该版）",
     "vw-variant-3d-pick-chip": "3D 舞台顶部模型切换 chip（动态，配 data-n；带 ⚠可疑数，点它换单版白模）",
     "vw-uv-hot-srcbtn": "UV 热区：GLB 报告切换按钮（动态，配 data-i）",
     "vw-uv-hot-band": "UV 热区：身高带投影图（动态，y∈[0,1] × x 左右）",
-    "vw-uv-hot-pt": "UV 热区：可点选的糊岛投影点（动态，配 data-i）",
+    "vw-uv-hot-pt": "UV 热区：可点选的密度最低岛投影点（动态，配 data-i；实心=低于会糊线，空心虚线=富余/过密仅登记）",
+    "vw-uv-ptrnote": "UV 页指针件披露条（指针 GLB 本身无贴图、自动切到带贴图件时才出现，195）",
+    "vw-uv-srcnote": "UV 页大预览归属条（写明这张画布读的是哪份 defect、是否跨资产，195 与 193 同族）",
     "vw-uv-verdict": "UV 页顶部主判词条（chip=verdict_code + rev 陈旧标注）",
     "vw-uv-map": "UV 岛分色图（glb_uv_peek --uvmap 产物，逐岛按密度档平涂）",
     "vw-uv-table": "UV 逐件对照表（列=决策列，非全量指标）",
@@ -165,7 +198,9 @@
     "pose": "选中姿态在 D.poses 里的下标（0 起）",
     "off": "被取消勾选的图层开关 id 全集快照，逗号分隔（如 tHeat,tWire）",
     "outfit": "服装名（多服装资产的 refs.outfits key，如 常服/和服）",
-    "gen": "生成源名（从 生成源（xxx） 目录名派生，如 tripo3d-p2）"
+    "gen": "生成源名（从 生成源（xxx） 目录名派生，如 tripo3d-p2）",
+    "sec": "台账子页：assets/intake/src/crit/help（仅 tab=ledger 且非默认 assets 时写入；?tab=ledger&sec=crit 直达锐评台账）",
+    "cview": "锐评工作区视图：queue（默认，销账队列）/conclusion/coverage（后两个本轮置灰，196；仅 tab=ledger&sec=crit 时写入）"
   },
   "js_api": {
     "_doc": "运行时 API 契约（160）：window.__V 是脚本读数的主入口（docs/152），静态闸门核对成员在 app.js 的 window.__V 对象里定义、快照字段在 snapshot() 返回；运行时校验核对活页面里成员可调用、快照字段齐全。改成员/字段名必须同步本清单与两个校验脚本。",
@@ -196,7 +231,9 @@
       "gate_src": "gate 来源",
       "sel_pose": "选中姿态下标",
       "pose_count": "姿态总数",
-      "poses": "姿态摘要列表",
+      "poses": "姿态摘要列表（每项 {i,label,max_mm,over,seam_over,bone}；bone=主骨名，195/F17 补；seam_over=该姿态全量超线接缝对数真值，R24收口补——老读数无此字段=null，与姿态表「—」列同口径；脚本答「哪根骨最坏」不用解析 #edgeTable）",
+      "asset_level": "资产级判定块机读摘要（R24）：{dir,bone_axis[],seam_slip{file,pointer_match,max_mm,p95_mm,in_over,cross_over,over_gate}|null,glb_gate{verdict,findings[]}|null}——脚本答「骨悬空/接缝错位/结构病」不解析 dlvl-* DOM；null/空=该资产无对应读数，非「无病」",
+      "seam_truth": "接缝全量真值机读（R24收口）：{full:是否新导出器带真值,worst_mm:全量最坏(seam_worst_mm,老读数null),over_total:全量超线对合计(seam_over_total,老读数null),sample_worst_mm:导出样本最大,sample_count:导出样本条数}——与概览「接缝最坏」卡的 全量/仅样本 降级标注同口径",
       "layers": "图层开关状态",
       "visible": "当前读数分类计数",
       "edges_total": "导出样本记录数（形变+接缝，非真实总数，见 edges_true_total）",
@@ -204,6 +241,7 @@
       "edges_true_total": "形变超线边真实总数（Σ poses[].over，本读数已导姿态/帧）",
       "edges_filtered": "当前筛选命中的记录数",
       "edge_filters": "读数表筛选状态 {fPose,fSeam,fCross}",
+      "crit": "锐评台账页状态 {loaded,error,sha12,rounds,findings,open,shown,view,filters}（194/196；view=当前视图，shown=销账队列命中行数）",
       "url": "当前查询串",
       "vlog_tail": "最近 5 条前端日志"
     }
@@ -222,6 +260,40 @@
   "a11y": {
     "_doc": "无障碍契约（154）。required_attrs 静态可查（index.html 里必须有）；js_attrs 由运行期设（app.js 里必须有写入点）；css_features 必须在 index.html 的样式里；keyboard 键名必须在 app.js 里出现。",
     "required_attrs": {
+      "vw-crit-cat": [
+        "aria-label"
+      ],
+      "vw-crit-tier": [
+        "aria-label"
+      ],
+      "vw-crit-status": [
+        "aria-label"
+      ],
+      "vw-crit-search": [
+        "aria-label"
+      ],
+      "vw-crit-count": [
+        "aria-live=polite"
+      ],
+      "vw-crit-tabs": [
+        "role=tablist",
+        "aria-label"
+      ],
+      "vw-crit-tab-queue": [
+        "role=tab",
+        "aria-controls",
+        "aria-selected"
+      ],
+      "vw-crit-tab-conclusion": [
+        "role=tab",
+        "aria-controls",
+        "aria-selected"
+      ],
+      "vw-crit-tab-coverage": [
+        "role=tab",
+        "aria-controls",
+        "aria-selected"
+      ],
       "vw-canvas": [
         "role=img",
         "aria-label"

@@ -203,12 +203,18 @@ def main():
                                       str(dom[ea]), str(dom[eb])])
 
         seam_recs = []
+        seam_over = seam_p95 = 0
         if len(pi):
             delta = np.zeros((nv, 3))
             for n in names:
                 w = posed[n][0]
                 delta[voff[n]:voff[n] + len(w)] = w - rest[n][0]
             slip = np.linalg.norm(delta[pi] - delta[pj], axis=1) * 1000.0
+            # R24 收口（docs/703 plan①）：滑移全量真值随姿态落盘——旧读数只有 top-N 样本，
+            # 「接缝超线对数」无从全量读（seam_slip 的 in_over/cross_over 口径，seam_slip.py:248）。
+            # seam 侧无顶点级截断问题（对数就是全量），与边侧「导出样本≠真值」区分开。
+            seam_over = int((slip > gate).sum())
+            seam_p95 = round(float(np.percentile(slip, 95)), 1)
             top = np.argsort(-slip)[:a.top_seam]
             same = owner[pi[top]] == owner[pj[top]]
             for k, i in enumerate(top):
@@ -218,7 +224,8 @@ def main():
 
         rec = {k: item[k] for k in ("bone", "pose", "bones", "axis", "deg", "src") if k in item}
         rec.update({"max_mm": round(pose_max, 2), "over": over_total,
-                    "edges": edge_recs, "seam": seam_recs})
+                    "edges": edge_recs, "seam": seam_recs,
+                    "seam_over": seam_over, "seam_p95_mm": seam_p95})
         # 变形位置快照：与 rest 同一套顶点序 + 同一 glTF Y-up 转换（(x,y,z)→(x,z,-y)），
         # 仅位置数组不同 → viewer 换 position 属性即画，不重新定朝向、无顶点序错位风险。
         if a.posed_poses:
@@ -289,6 +296,15 @@ def main():
         textures.append(tex)
     print(f"TEXTURES {len(textures)} 外置 {sum(1 for t in textures if t['img'])}")
 
+    # —— 骨架对不上的假干净守卫（R26）：deform 模式选定了姿态却全被 skip（骨名/骨架不匹配，
+    #    典型 = 拿旧骨架 probe 喂新骨架指针 GLB，如 lian_tri_anim_probe_v 的 Armature/L_CalfTwist01
+    #    喂 Lian_Rig/DEF 骨）→ 零姿态读数写出来的 seam_worst_mm 字段「在场但恒 0」，前端
+    #    seamFull=(!=null) 误读成「全量真值·干净」，把最危险件的缝病报成无缝病。拒出件，回 2。
+    if mode == "deform" and sel and not poses_out:
+        print(f"REFUSED_EMPTY_DEFORM — 选定 {len(sel)} 姿态全部 skip（骨架/骨名不匹配），"
+              f"拒写零姿态假干净读数；核对 --probe 的 armature 是否 = 目标 GLB 的骨架")
+        return 2
+
     report = {
         "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
         "source": os.path.abspath(a.glb or a.obj or a.blend),
@@ -306,6 +322,11 @@ def main():
         "edges": edges_g.tolist(),
         "severity": sev.round(1).tolist(),
         "seam_pairs_total": int(len(pi)),
+        # R24 收口：接缝全量真值聚合（seam_slip 的 in_over 口径，seam_slip.py:248）。
+        # 每姿态 rec 已带 seam_over（该姿态超线对数）；这里给「全姿态合计」供概览卡成对读。
+        "seam_over_total": int(sum(r.get("seam_over", 0) for r in poses_out)),
+        "seam_worst_mm": round(max([r.get("seam", [[]])[0][2] for r in poses_out
+                                     if r.get("seam")] or [0.0], default=0.0), 1),
         # 截断规则要随读数一起走：viewer 表头披露「每姿态前 N 条」时读这里，别硬编码
         # （docs/166：样本条数被当成超线总数读过——最大值可信、条数不可信，口径必须自证）。
         "top_edges": int(a.top_edges), "top_seam": int(a.top_seam),

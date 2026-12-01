@@ -4,7 +4,7 @@
   A. 五按钮由 V_TAB_SPECS 生成（testid/label/aria 齐全，无硬编码空壳）
   B. 4 版资产（丛雨）：五 tab 全可用，点击切换显影与 URL 同步
   C. 1 版资产（蕾娜）：4模同框禁用 + 原因可见，深链 ?vtab=quad 回退概览
-  D. 纯 GLB 源（鞍马小春/tripo3d-p2，0 版）：分件预期与 4模同框禁用 + 原因可见
+  D. GLB 变体源（百可花/tripo3d-p2，4 版）：分件预期与 4模同框启用（2026-12-01 GLB 进变体登记，docs/704）
   E. 窄屏横滚：tablist 可横向滚动、按钮不换行挤压
   F. 方向键漫游跳过禁用 tab
 
@@ -181,17 +181,21 @@ def main():
                       st4["snapshot"].get("vtab"))
                 await shot("vtabs_gate_one.png")
 
-                # D：鞍马小春纯 GLB 源（0 版）
-                await cmd("Page.navigate", url=(f"http://127.0.0.1:{a.serve_port}/?asset={quote('千恋万花-鞍马小春')}"
-                                                 "&tab=variant&gen=" + quote("tripo3d-p2")))
-                await asyncio.sleep(3.0)
+                # D：百可花纯 GLB 源（4 版已登记）——2026-12-01 起 GLB 进变体登记，
+                # part_peek 支持 GLB 后分件预期与 4模同框都应启用（旧用例断言「禁用」已反转，docs/704）。
+                await open_asset("闪耀星骑士-百可花", "&gen=" + quote("tripo3d-p2"))
                 st5 = await tab_state()
                 q5 = next(b for b in st5["buttons"] if b["key"] == "quad")
                 p5 = next(b for b in st5["buttons"] if b["key"] == "parts")
-                check("D 纯 GLB 源禁用分件预期与 4模同框",
-                      p5["disabled"] and q5["disabled"] and "GLB" in p5["title"],
-                      {"parts": p5["title"], "quad": q5["title"], "note": st5["note"]})
+                d5 = await ev("""(() => { const cs = [...document.querySelectorAll('#variantGrid .vcard')];
+                  return {n: cs.length, glb: cs.filter(c => /\\.glb$/i.test(c.dataset.name || '')).length}; })()""")
+                check("D GLB 变体源启用分件预期与 4模同框",
+                      (not p5["disabled"]) and (not q5["disabled"]) and d5["glb"] >= 2,
+                      {"parts_disabled": p5["disabled"], "quad_disabled": q5["disabled"],
+                       "cards": d5["n"], "glb_cards": d5["glb"]})
 
+                # E/F 用 1 版资产（蕾娜）：quad 禁用，方向键从 3D 跳过 quad 落数据表。
+                await open_asset("千恋万花-蕾娜")
                 # E：窄屏横滚
                 await cmd("Emulation.setDeviceMetricsOverride", width=560, height=900,
                           deviceScaleFactor=1, mobile=False)
@@ -204,7 +208,7 @@ def main():
                       nar["overflowX"] == "auto" and nar["wrap"] == "nowrap" and nar["btnNoWrap"] == "nowrap",
                       nar)
 
-                # F：方向键跳过禁用 tab（窄屏下 0 版源的两 tab 禁用）
+                # F：方向键跳过禁用 tab（1 版资产的 quad 禁用）
                 focus = await ev("""(() => { const b = document.getElementById('vTab3D'); b.focus();
                   return document.activeElement === b; })()""")
                 await ev("""document.getElementById('vTabs').dispatchEvent(

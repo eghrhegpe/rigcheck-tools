@@ -136,6 +136,9 @@ window.addEventListener("error", function (ev) {
         <div id="dViewOverview" class="dview" role="tabpanel" tabindex="0" data-testid="vw-defect-overview">
           <div id="dSummary" data-testid="vw-defect-summary"></div>
           <div id="dGuide" class="dguide" data-testid="vw-defect-guide"></div>
+          <!-- R24 资产级判定块（骨位体检/接缝错位/结构闸门明细）：报告项不进 pass/fail，
+               把 5 条探针里页面原先没接的读数（docs/703）补显——空态显「无读数」不静默 -->
+          <div id="dAssetLevel" data-testid="vw-defect-asset-level"></div>
           <div class="dsec-head"><span>姿态排行 · 点一行进 3D 定位并自动对准最坏边</span><span id="dPoseCount">—</span></div>
           <div id="dPoseTable" data-testid="vw-defect-pose-table"></div>
         </div>
@@ -206,11 +209,10 @@ window.addEventListener("error", function (ev) {
             <span id="uvHotSrc" data-testid="vw-uv-hot-src" class="uv-hot-src"></span>
           </div>
           <div id="uvHotBody" data-testid="vw-uv-hot-body" class="uv-hot-body"></div>
-          <div id="uvHotTip" class="uv-hot-tip"></div>
         </div>
         <div class="uv-stage">
-          <canvas id="uvcv" data-testid="vw-uvcv" width="1200" height="560" role="img" aria-label="UV 预览"></canvas>
-          <div class="uv-label top">UV 预览 · 连通块着色不等于 UV 岛</div>
+          <canvas id="uvcv" data-testid="vw-uvcv" width="1200" height="560" role="img" aria-label="网格分块与贴图预览（非 UV 岛图）"></canvas>
+          <div class="uv-label top">网格分块预览 · 连通块着色 ≠ UV 岛（岛看上方分色图）</div>
           <div id="uvtex" class="uv-label bottom"></div>
         </div>
       </section>
@@ -220,6 +222,7 @@ window.addEventListener("error", function (ev) {
           <button data-testid="vw-ledger-tab-assets" data-sec="assets" class="on">资产总览</button>
           <button data-testid="vw-ledger-tab-intake" data-sec="intake">进门分析</button>
           <button data-testid="vw-ledger-tab-src" data-sec="src">数据源</button>
+          <button data-testid="vw-ledger-tab-crit" data-sec="crit">锐评台账</button>
           <button data-testid="vw-ledger-tab-help" data-sec="help">口径速查</button>
         </div>
         <div class="lsec" id="tab-assets" data-testid="vw-ledger-sec-assets" style="display:block;">
@@ -242,10 +245,44 @@ window.addEventListener("error", function (ev) {
         <div class="lsec" id="tab-src" data-testid="vw-ledger-sec-src" style="display:none;">
           <div id="srcGrid" data-testid="vw-src-grid" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:10px;"></div>
         </div>
+        <div class="lsec" id="tab-crit" data-testid="vw-ledger-sec-crit" style="display:none;">
+          <div id="critSummary" data-testid="vw-crit-summary" class="guide">加载中…</div>
+          <div class="crit-bar" data-testid="vw-crit-filters">
+            <label for="critCat">分类</label>
+            <select id="critCat" data-testid="vw-crit-cat" aria-label="按主题域筛选发现"></select>
+            <label for="critTier">档位</label>
+            <select id="critTier" data-testid="vw-crit-tier" aria-label="按档位筛选发现"></select>
+            <label for="critStatus">状态</label>
+            <select id="critStatus" data-testid="vw-crit-status" aria-label="按状态筛选发现"></select>
+            <label for="critSearch">搜索</label>
+            <input id="critSearch" data-testid="vw-crit-search" type="search" aria-label="搜索锐评发现"
+                   placeholder="结论 / 落地 / 证据关键词">
+            <label class="crit-open"><input id="critOpen" data-testid="vw-crit-open" type="checkbox">只看未结清</label>
+            <button id="critRefresh" data-testid="vw-crit-refresh">重取台账</button>
+            <span id="critCount" data-testid="vw-crit-count" aria-live="polite"></span>
+          </div>
+          <div class="ctabs" role="tablist" aria-label="锐评工作区视图" data-testid="vw-crit-tabs">
+            <button id="cTabQueue" data-testid="vw-crit-tab-queue" class="vt on" role="tab" aria-controls="cViewQueue" aria-selected="true" tabindex="0">销账队列</button>
+            <button id="cTabConclusion" data-testid="vw-crit-tab-conclusion" class="vt" role="tab" aria-controls="cViewConclusion" aria-selected="false" tabindex="-1" disabled
+                    title="本轮未开放：存量无结构化数值">结论·事实</button>
+            <button id="cTabCoverage" data-testid="vw-crit-tab-coverage" class="vt" role="tab" aria-controls="cViewCoverage" aria-selected="false" tabindex="-1" disabled
+                    title="本轮未开放：历史留痕未补全">覆盖与轮次</button>
+          </div>
+          <div id="cViewQueue" data-testid="vw-crit-queue" role="tabpanel" aria-label="销账队列">
+            <details><summary>轮次索引（谁在哪一轮声明了什么范围）</summary><div id="critRounds" data-testid="vw-crit-rounds"></div></details>
+            <details><summary>分类覆盖（哪个域还没人碰）</summary><div id="critCoverage" data-testid="vw-crit-coverage"></div></details>
+          </div>
+          <div id="cViewConclusion" data-testid="vw-crit-panel-conclusion" role="tabpanel" aria-label="结论与事实对账" hidden></div>
+          <div id="cViewCoverage" data-testid="vw-crit-panel-coverage" role="tabpanel" aria-label="覆盖与轮次" hidden></div>
+        </div>
         <div class="lsec" id="tab-help" data-testid="vw-ledger-sec-help" style="display:none;">
           <p style="color:var(--dim);font-size:12px;margin-top:0;">本控制台 = 闸门后质检视角；口径细节按需展开。</p>
+          <details open><summary>本页「台账」是哪一个台账</summary><p>本页 = <b>资产与读数台账</b>（全库状态 / 进门分析 / 数据源 / 口径速查），数据只来自 <code>status.json</code> 与探针读数。
+          <b>锐评结论台账是另一件东西</b>，不在控制台里：机读真源 <code>_rigcheck/reports/critique/ledger.json</code>，人读索引 <code>docs/critiques/README.md</code>（由 <code>run.py table --write</code> 生成），校验 <code>run.py critique .</code>（已挂进 <code>doctor</code>）。两者同名不同物，别在这里找锐评发现。</p></details>
           <details open><summary>控制台定位声明</summary><p>本控制台 = <b style="color:var(--amber)">闸门后质检视角</b>（结构 / 绑定 / 形变 / 动作）。生成端攻略步骤发生在 Tripo、生图网页与 Blender；控制台负责拦下不合格输入、定位缺陷并保留读数溯源。</p></details>
           <details><summary>闸门口径</summary><p>主指标 = 边长绝对增量 mm；gate = 身高 × 0.9%。峰值与超线边数成对读。接缝分同壳错位与跨件错位；UV 岛 &gt; 200 禁采样型取色。</p></details>
+          <details><summary>台账三个数各是什么</summary><p><b>形变峰值</b> = 全 438 姿态里 <code>max_mm</code> 最大的那条（asset.json <code>checks.deform_probe.peak_*</code>）；<b>撕边最多</b> = 按超线边数排序的首条（<code>worst[0]</code>），两者不同属正常，标「未取全量」说明该件还没补 <code>peak_*</code>，按 <code>manifest.py --backfill-over</code> 补。<b>超线边</b> = 全量姿态 <code>gt_edge</code> 之和（<code>over_total</code>），标「最坏5姿态合计」说明只有子集和。<b>超线姿态 N/M</b> 来自探针 <code>failed_poses</code>（语义是「超线的姿态数」，不是跑失败）。</p></details>
+          <details><summary>读数新鲜度</summary><p>卡片「读数新鲜度」比的是 asset.json <code>files.*_sha</code>（固化/补写那一刻的交付件指纹）。只有 <code>backup_manifest</code> 可比时报警 <code>STALE_NO_FROZEN_SHA</code>，指纹是事后补的报警 <code>STAMPED_BASELINE</code>——两者都说明「冻结以来没变」尚未被证明，别把 <code>copy_only</code> 读成「肯定没重导」。补指纹：<code>manifest.py --stamp-sha --out 资产目录\asset.json</code>。</p></details>
           <details><summary>阶段轴语义</summary><p>素材 S0 → 变体 S1（含「分件预期」第五 tab）→ 形变 S2–S3 → 动作 S4 → 贴图 UV S5。分件读数随变体登记一起取，不再单开入口；置灰只认说明.md 的阶段指针与指针件存在性。</p></details>
           <details><summary>数据边界</summary><p>页面只渲染 Blender 探针读数，不重新计算指标。原始 JSON、命令和探针来源均保留在数据源与详情区域。</p></details>
         </div>

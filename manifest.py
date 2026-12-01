@@ -24,6 +24,92 @@ def load(p):
         return json.load(f)
 
 
+def _fsha(p):
+    """交付件在**固化这一刻**的内容指纹（分块读，纯 stdlib）。
+
+    为什么必须由 manifest 写：`backup_manifest.sha256` 是「全树重算」的快照，doctor 每次
+    都覆盖它，于是 `status_scan` 的 mtime 复核只能证明「距上次重算以来没变」——真重导过
+    只要跑过一次 doctor 就永久洗成 `copy_only`（2026-12-01 台账审计：8 件 mtime 比冻结晚
+    1.3~16.3h，仓内最早的清单快照已晚于该 mtime，判据不可证伪）。随读数一起冻结的这份
+    才是「探针所测的那份内容还在不在」的自证基准。件读不到 → None（判据退回备份清单）。
+    """
+    if not p or not os.path.exists(p):
+        return None
+    try:
+        import hashlib
+        h = hashlib.sha256()
+        with open(p, "rb") as f:
+            for blk in iter(lambda: f.read(1 << 20), b""):
+                h.update(blk)
+        return h.hexdigest()
+    except OSError:
+        return None
+
+
+def _resolve_out_ptr(raw):
+    """asset.json 里的交付指针（仓库相对 / 绝对）→ 绝对路径。"""
+    if not raw:
+        return None
+    return raw if os.path.isabs(raw) else os.path.join(_REPO_PATH, *raw.replace("\\", "/").split("/"))
+
+
+def _rewrite_preserving(path, mutate):
+    """外科式改一个已有 asset.json：只动 `mutate(doc)` 返回的键，保持原缩进与行尾。
+
+    与 `--backfill-over` 同一套规矩（实测整份重跑会洗掉 geometry/rig 段），diff 才看得清
+    是补数还是改版。改完 `raise SystemExit(0)` 由调用方决定。
+    """
+    with open(path, encoding="utf-8", newline="") as f:
+        raw = f.read()
+    doc = json.loads(raw)
+    mutate(doc)
+    lines = raw.splitlines()
+    ind = (len(lines[1]) - len(lines[1].lstrip())) if len(lines) > 1 else 2
+    nl = "\r\n" if "\r\n" in raw else "\n"
+    txt = json.dumps(doc, ensure_ascii=False, indent=ind or 2).replace("\n", nl)
+    if not raw.endswith("\n"):
+        txt = txt.rstrip("\r\n")
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(txt)
+    return doc
+
+
+def files_sha(blend=None, glb=None, from_files=None):
+    """交付件内容指纹 → `{"glb_sha": ..., "blend_sha": ...}`，写进 asset.json 的 files 段。
+
+    这是「冻结时刻所测内容」的自证基准：`backup_manifest.sha256` 会被 doctor 全树重算覆盖，
+    只能证明「距上次重算以来没变」。算不出的件 → 省略该键，`status_scan` 自动退回备份清单口径
+    （判据变弱但不误杀）。`from_files` = 已写好的 files 段（事后补写时按指针解析文件）。
+    """
+    out = {}
+    for key, path in (("blend", blend), ("glb", glb)):
+        if not path and isinstance(from_files, dict):
+            path = _resolve_out_ptr(from_files.get(key))
+        h = _fsha(path) if path else None
+        if h:
+            out[f"{key}_sha"] = h
+    if out and "sha_src" not in out:
+        out["sha_src"] = "stamped" if from_files is not None else "freeze"
+    return out
+
+
+# 180 的 worst[:3] 指纹：同一轮 probe_deform 对同一件是确定性的，逐字相等才认定同轮
+# （按文件名 reports/<asset>_deform.json 找会漏掉 unicorn_tripo 与 probe_frame_* 两种命名）。
+def worst_fingerprint(rs):
+    return [(w.get("bone"), w.get("max_mm"), w.get("gt_edge")) for w in (rs or [])[:3]]
+
+
+def peak_of(all_poses):
+    """all_poses 里**按 max_mm** 最坏的一条（台账「形变最坏」该用它）。
+
+    探针的 `worst` 是按 `(gt_edge, max_mm)` 排序截断的（probe_deform.py:355），所以
+    `worst[0].max_mm` 是「撕边最多的那个姿态的峰值」，不是全量峰值——8 件实测 7 件低报
+    （芳乃 64.87 显示 vs 139.31 真值，碧蓝独角兽 48.77 vs 83.38），`worst_bone` 归因也跟着偏。
+    """
+    rows = [r for r in (all_poses or []) if isinstance(r.get("max_mm"), (int, float))]
+    return max(rows, key=lambda r: r["max_mm"]) if rows else None
+
+
 def merge_limits(old, new, reset=False):
     """known_limits 的保全规则：与 refs 同一套——重跑 manifest 不主动洗掉手工条目。
 
@@ -141,6 +227,10 @@ def main():
     ap.add_argument("--backfill-over", action="store_true",
                     help="只往现有 asset.json 补 checks.deform_probe.over_total（180），"
                          "不重跑整份 manifest（存量件重跑会改坏 rig.animations 等交付事实）")
+    ap.add_argument("--stamp-sha", action="store_true",
+                    help="只往现有 asset.json 的 files 段补交付件内容指纹（glb_sha/blend_sha，"
+                         "标 sha_src=stamped），给 status_scan 一个不随 doctor 重算漂移的"
+                         "新鲜度基准；不重跑探针、不动其它段")
     ap.add_argument("--gen", action="append", default=[],
                     metavar="K=V",
                     help="生成端信息，可重复：vendor=hunyuan model=3.0 topology=triangle "
@@ -215,26 +305,51 @@ def main():
         # 同轮指纹：armature 相同也可能是重跑（丛雨盘上 congyu_tripo 与 probe_frame_congyu_sym
         # 就差 1 个 failed_poses）。worst[:3] 逐字相同才认定同一轮——实测三件全中，
         # 而按文件名 reports/<asset>_deform.json 找会漏掉 unicorn_tripo 与 probe_frame_* 两种命名。
-        _k = lambda rs: [(w.get("bone"), w.get("max_mm"), w.get("gt_edge")) for w in rs[:3]]
+        _k = worst_fingerprint
         if dp.get("worst") and _k(dp["worst"]) != _k(probe.get("worst") or []):
             raise SystemExit(f"--probe {os.path.basename(args.probe)} 的 worst[:3] 与 asset.json 不一致："
                              f"{_k(probe.get('worst') or [])} vs {_k(dp['worst'])}——不同探针轮次，拒绝混写")
-        dp["over_total"] = sum((r.get("gt_edge") or 0) for r in rows)
-        dp["over_poses_listed"] = len(rows)
-        dp["over_src_probe"] = os.path.basename(args.probe)          # 出处自证：别再靠文件名猜
-        dp["over_src_generated"] = probe.get("generated")
-        lines = raw.splitlines()
-        ind = (len(lines[1]) - len(lines[1].lstrip())) if len(lines) > 1 else 2
-        nl = "\r\n" if "\r\n" in raw else "\n"
+
+        def _fill(d):
+            p = d["checks"]["deform_probe"]
+            p["over_total"] = sum((r.get("gt_edge") or 0) for r in rows)
+            p["over_poses_listed"] = len(rows)
+            p["over_src_probe"] = os.path.basename(args.probe)      # 出处自证：别再靠文件名猜
+            p["over_src_generated"] = probe.get("generated")
+            pk = peak_of(rows)                                      # 台账「形变最坏」该用的峰值
+            if pk:
+                p["peak_mm"], p["peak_bone"] = pk.get("max_mm"), pk.get("bone")
+                p["peak_axis"], p["peak_deg"], p["peak_gt_edge"] = (
+                    pk.get("axis"), pk.get("deg"), pk.get("gt_edge"))
+
+        _rewrite_preserving(args.out, _fill)
         sub = sum((w.get("gt_edge") or 0) for w in (dp.get("worst") or []))
-        txt = json.dumps(doc, ensure_ascii=False, indent=ind or 2).replace("\n", nl)
-        if not raw.endswith("\n"):
-            txt = txt.rstrip("\r\n")
-        with open(args.out, "w", encoding="utf-8", newline="") as f:
-            f.write(txt)
-        print(f"BACKFILL_OVER {args.out}：over_total={dp['over_total']}（{len(rows)} 姿态全量，"
-              f"源报告 {dp['over_src_probe']} @ {dp['over_src_generated']}）"
-              f"｜旧 worst[:5] 子集和 {sub}")
+        new = load(args.out)["checks"]["deform_probe"]
+        print(f"BACKFILL_OVER {args.out}：over_total={new['over_total']}（{len(rows)} 姿态全量，"
+              f"源报告 {new['over_src_probe']} @ {new['over_src_generated']}）"
+              f"｜旧 worst[:5] 子集和 {sub}"
+              + (f"｜峰值补写 {new.get('peak_mm')}mm @ {new.get('peak_bone')}"
+                 if new.get("peak_mm") is not None else "｜all_poses 无 max_mm，峰值未补"))
+        raise SystemExit(0)
+
+    # --stamp-sha：只给现有 asset.json 补交付件指纹（存量 8 件当年没记，判据只能靠会被
+    # doctor 重算的 backup_manifest）。诚实标注基线建于此刻：sha_src="stamped" + 时刻，
+    # status_scan 据此把新鲜度判据标成「自补写起」而不是「自冻结起」。
+    if args.stamp_sha:
+        if not os.path.exists(args.out):
+            raise SystemExit(f"--stamp-sha 找不到 asset.json：{args.out}")
+
+        def _stamp(d):
+            fl = d.get("files") or {}
+            d["files"] = {**{k: v for k, v in fl.items() if not k.endswith("_sha")},
+                          **files_sha(from_files=fl), "sha_src": "stamped",
+                          "sha_stamped": datetime.now().astimezone().isoformat(timespec="seconds")}
+
+        doc = _rewrite_preserving(args.out, _stamp)
+        fl = doc.get("files") or {}
+        got = [k for k in ("blend_sha", "glb_sha") if fl.get(k)]
+        print(f"STAMP_SHA {args.out}：{' '.join(got) or '两件都读不到，未写指纹'}"
+              f"（基线自 {fl.get('sha_stamped')} 起，冻结之前的漂移查不出来）")
         raise SystemExit(0)
 
     # gate 报告必须对得上当前 --glb：manifest 按文件路径匹配读数。
@@ -300,6 +415,9 @@ def main():
             "glb": _norm(args.glb),
             "blend_mb": round(os.path.getsize(args.blend) / 1048576, 1) if args.blend and os.path.exists(args.blend) else None,
             "glb_mb": round(os.path.getsize(args.glb) / 1048576, 1) if args.glb and os.path.exists(args.glb) else None,
+            # 冻结指纹：status_scan 的新鲜度判据优先比这个，而不是会被 doctor 重算覆盖的
+            # backup_manifest.sha256（后者只能证明「距上次重算以来没变」）
+            **files_sha(blend=args.blend, glb=args.glb),
         },
         "bind": args.bind,
         "known_limits": limits,
@@ -342,12 +460,18 @@ def main():
         # （实测 8 件：独角兽 1,545 显示 vs 6,247 真值、祭 6,625 vs 105,733）。
         # 真值在探针的 all_poses（截断前全量），固化成 over_total 随读数一起走。
         _ap = probe.get("all_poses") or []
+        # 峰值同族补第二个数（12-01 审计）：worst 按 gt_edge 排序截断，`worst[0].max_mm` 是
+        # 「撕边最多姿态的峰值」而非全量峰值——8 件实测 7 件低报（芳乃 64.87 vs 真 139.31）。
+        _pk = peak_of(_ap)
         doc["checks"]["deform_probe"] = {
             "armature": probe.get("armature"),
             "poses_run": probe.get("poses_run"),
             "failed_poses": probe.get("failed_poses"),
             "over_total": sum((r.get("gt_edge") or 0) for r in _ap) if _ap else None,
             "over_poses_listed": len(_ap) or None,
+            **({"peak_mm": _pk.get("max_mm"), "peak_bone": _pk.get("bone"),
+                "peak_axis": _pk.get("axis"), "peak_deg": _pk.get("deg"),
+                "peak_gt_edge": _pk.get("gt_edge")} if _pk else {}),
             # 出处随数走（181）：存量件吃过亏——报告按「件」命名（unicorn_tripo / probe_frame_*），
             # 按 reports/<asset>_deform.json 猜会认错轮次
             "src_report": os.path.basename(args.probe),

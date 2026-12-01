@@ -52,6 +52,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--asset", required=True, help="资产目录名（status.json 的 dir）")
     ap.add_argument("--tab", default="overview", help="首页阶段轴：overview/refimg/defect/...")
+    ap.add_argument("--q", default="", metavar="K=V[&K=V]",
+                    help="追加到深链的额外查询参数（194：?tab=ledger&sec=crit 这类子页深链）")
     ap.add_argument("--out", default="", help="PNG 落点，默认 reports/home_shot_<资产>.png")
     ap.add_argument("--serve-port", type=int, default=8199)
     ap.add_argument("--cdp-port", type=int, default=9222)
@@ -90,7 +92,8 @@ def main():
                 await cmd("Page.enable"); await cmd("Runtime.enable")
                 # 走根路径深链：/?asset=... 经 302（已修保留 query）落到 index.html?asset=...
                 await cmd("Page.navigate",
-                          url=f"http://127.0.0.1:{a.serve_port}/?asset={quote(a.asset)}&tab={a.tab}")
+                          url=f"http://127.0.0.1:{a.serve_port}/?asset={quote(a.asset)}&tab={a.tab}"
+                              + (("&" + a.q.lstrip("&")) if a.q else ""))
                 ok = False; t0 = time.time()
                 # 147 B3：id 从 contract.json dom_ids 段取（不再裸写）
                 _gid = json.load(open(os.path.join(HERE, "defect_viewer", "contract.json"),

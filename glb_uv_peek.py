@@ -435,7 +435,7 @@ def main(path, json_out=None, uvmap_out=None, uvmap_size=1024):
     if want_uvmap and isl_rows:
         band = [(rigcheck_util.UV_BLUR_PX_PER_M, (226, 75, 74)),        # 会糊：红
                 (rigcheck_util.UV_AMPLE_PX_PER_M, (186, 117, 23)),      # 临界：橙
-                (rigcheck_util.UV_AMPLE_PX_PER_M * 5, (55, 138, 221)),  # 富余：蓝
+                (rigcheck_util.UV_OVER_PX_PER_M, (55, 138, 221)),       # 富余：蓝
                 (float("inf"), (123, 216, 143))]                       # 过密：绿
         isl_color = {}
         for r, px in isl_px.items():
@@ -514,7 +514,11 @@ def main(path, json_out=None, uvmap_out=None, uvmap_size=1024):
             "island_density": ({"n": len(isl_dens), "median": round(iden(0.5), 1), "worst": round(isl_dens[0], 1),
                                 "blurred_lt500": len(blur), "blur_area_pct": round(blur_area_pct, 3),
                                 "worst_major": worst_major, "blur_px_per_m": rigcheck_util.UV_BLUR_PX_PER_M,
-                                "major_island_area_pct": rigcheck_util.UV_MAJOR_ISLAND_AREA_PCT}
+                                "major_island_area_pct": rigcheck_util.UV_MAJOR_ISLAND_AREA_PCT,
+                                # 2026-12-01：分档边上行读数的理由同 blur_px_per_m——页面热区/图例
+                                # 不再依赖 configs.js 的镜像常量（旧镜像是 195 记过的「双源漂移」口子）。
+                                "ample_px_per_m": rigcheck_util.UV_AMPLE_PX_PER_M,
+                                "over_px_per_m": rigcheck_util.UV_OVER_PX_PER_M}
                                if isl_dens else None),
             "worst_islands_world": [{"px_per_m": round(d_, 1),
                                      "center_xyz_m": [round(c, 3) for c in ctr],

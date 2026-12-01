@@ -22,6 +22,9 @@ UV_ISLAND_GATE = 200
 # 之后才有意义——旧读数整体低 2.31~3.26×，同一阈值会把好件误判成会糊（docs/139 §四轮）。
 UV_BLUR_PX_PER_M = 500
 UV_AMPLE_PX_PER_M = 2000
+# 过密档起点（岛分色图的「绿」、热区的第 4 档）。2026-12-01 从 glb_uv_peek 的 `* 5` 常量收上来：
+# 前端 configs.js 有同值镜像（doctor/toollint 的 uv-threshold-mirror 静态比对两边），改这里要一起改。
+UV_OVER_PX_PER_M = UV_AMPLE_PX_PER_M * 5
 # 「会糊」必须带面积：莲 113 个低密度岛若合计只占表面 1%，与裙摆整片糊不是一回事。
 # 大岛判据 = 该岛世界面积 ≥ 全网格表面积的 0.5%（1.5m 角色上约 ≥10cm²，肉眼可看清单块）。
 UV_MAJOR_ISLAND_AREA_PCT = 0.5

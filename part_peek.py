@@ -1,6 +1,9 @@
 """part_peek.py — 生成件焊后逐件体检（part = 焊 0.1mm 后的连通块，对应 Blender「P 键 By Loose Parts」）
 
-    python _rigcheck\\part_peek.py x.obj [y.obj ...] [--json out.json] [--compare a.obj b.obj]
+    python _rigcheck\\part_peek.py x.obj|x.glb [y.obj ...] [--json out.json] [--compare a.obj b.obj]
+
+    GLB 支持（2026-12-01，docs/704）：纯 stdlib 读 POSITION+indices（含 node 世界矩阵），
+    与 OBJ 同口径焊 0.1mm 拆件——纯 GLB 生成源（Tripo 智能网格）终于能进变体页体检。
 
 为什么单写一个：obj_peek/rigfit 只给**全模型聚合数**（总连通块/总边界边），聚合数看不见
 「头部件是一块带空洞的壳 + 一块齿轮状虹膜」这种件级问题。本脚本焊 0.1mm 后按连通块拆件，
@@ -51,6 +54,66 @@ def load_obj(path):
     return nv, (xs, ys, zs), faces
 
 
+def load_glb_mesh(path):
+    """读 .glb 三角网格，返回与 load_obj 同契约的 (nv, (xs,ys,zs), faces)。
+
+    纯 stdlib：容器/accessor/node 世界矩阵复用 glbchunk（GLB 解析唯一实现，R9-F5）。
+    只收 mode=4 (TRIANGLES)；生成端白模实测全是纯三角面（AGENTS 格式三腿）。
+    多 mesh/多 primitive 按世界矩阵拼成一份云（拆件 GLB 各件带独立变换，必须对齐）。
+    sparse POSITION 跳过该 primitive（glb_gate 同口径，不静默给错数）。
+    """
+    from glbchunk import load as _glb_load, read_accessor as _read_accessor, \
+        node_world_matrices as _node_world_matrices
+    if path.lower().endswith(".gltf") and not path.lower().endswith(".glb"):
+        raise ValueError("纯 Python 只读 .glb（.gltf + 外部 .bin 请用 Blender）")
+    js, binc = _glb_load(path)
+    mats = _node_world_matrices(js)
+    mesh_node = {}
+    for ni, nd in enumerate(js.get("nodes", [])):
+        if "mesh" in nd:
+            mesh_node.setdefault(nd["mesh"], ni)
+    identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+    xs, ys, zs, faces = [], [], [], []
+    off = 0
+    for mi, mesh in enumerate(js.get("meshes", [])):
+        wm = mats.get(mesh_node.get(mi), identity)
+        for pr in mesh.get("primitives", []):
+            if pr.get("mode", 4) != 4 or "POSITION" not in pr.get("attributes", {}):
+                continue
+            pos = _read_accessor(js, binc, pr["attributes"]["POSITION"])
+            if pos is None:
+                continue
+            for (x, y, z) in pos:
+                xs.append(wm[0] * x + wm[1] * y + wm[2] * z + wm[3])
+                ys.append(wm[4] * x + wm[5] * y + wm[6] * z + wm[7])
+                zs.append(wm[8] * x + wm[9] * y + wm[10] * z + wm[11])
+            n0 = len(pos)
+            ia = pr.get("indices")
+            if ia is not None:
+                rows = _read_accessor(js, binc, ia)
+                if rows is None:
+                    off += n0
+                    continue
+                flat = [r[0] for r in rows]
+                for k in range(0, len(flat) - 2, 3):
+                    faces.append([off + flat[k] + 1, off + flat[k + 1] + 1, off + flat[k + 2] + 1])
+            else:
+                for k in range(0, n0 - 2, 3):
+                    faces.append([off + k + 1, off + k + 2, off + k + 3])
+            off += n0
+    if not xs:
+        raise ValueError("GLB 里没有可读的 POSITION 三角面")
+    return len(xs), (xs, ys, zs), faces
+
+
+def load_mesh(path):
+    """按扩展名分派 OBJ / GLB 读取；返回契约统一（顶点 1-based 面索引）。"""
+    ext = os.path.splitext(path)[1].lower()
+    if ext == ".glb":
+        return load_glb_mesh(path)
+    return load_obj(path)
+
+
 def analyze(path, vertex_maps=False):
     """焊 0.1mm 后按连通块逐件体检。返回部件列表（按顶点数降序）+ 全模型汇总。
 
@@ -60,7 +123,7 @@ def analyze(path, vertex_maps=False):
       coords         = [(x,y,z) ...] 原始 OBJ 顶点序（1-based → 这里 0-based 列表）
     默认 False：parts.json 输出与体积完全不变（新增键只在开关下挂上）。
     """
-    nv, (xs, ys, zs), faces = load_obj(path)
+    nv, (xs, ys, zs), faces = load_mesh(path)
     if nv == 0:
         return {"file": os.path.abspath(path), "error": "零顶点"}
 
@@ -227,7 +290,7 @@ def print_report(r):
         return
     print(f"\n== {os.path.basename(r['file'])} ==")
     print(f"  v={r['verts']:,} f={r['faces']:,}  焊 0.1mm 后件数={r['raw_components']}  "
-          f"(原始 OBJ 文本块数=补丁, 这里是焊后真结构)")
+          f"(原始输入块数=补丁, 这里是焊后真结构)")
     hdr = _pad("件", 5) + _pad("顶点", 9) + _pad("面", 8) + _pad("边界", 7) + \
           _pad("非流形", 8) + _pad("绕向", 7) + _pad("带", 6) + _pad("部位", 7) + "标记"
     print("  " + hdr)

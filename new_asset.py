@@ -47,12 +47,13 @@ TPL_SHUOMING = """# {name}
 本目录由 `new_asset.py` 脚手架（docs/142/E6）。进门三件事：
 ① 立绘进 `参考图/原始立绘/`，炼手办图进 `参考图/手办图/`（教程 `011` §2.2 / `405` 口径）；
 ② 生成件落 `生成源（{source_ph}）/`：已知名就把「{source_ph}」改成实际生成端-版本，未知名进门后按 148/002 §11.1.1 改；
-③ `python _rigcheck\\run.py rigfit <obj>` + `python _rigcheck\\variant_scan.py --asset {name}` 登记。
+③ 生成件进门登记走一条命令：`python _rigcheck\\run.py genintake {name} --zip <包/文件/通配>`
+   （解包改名+逐件体检+两两Δ+变体页刷新，`docs/705`；单件复检才用 `run.py rigfit <obj>`）。
 出库走 `run.py deliver --poses`（AGENTS 出库路径；`--poses` 必带）。
 
 ## 下一步
 
-S0 → S1：补参考图槽位 → 生成/进门 → `rigfit` 预检。
+S0 → S1：补参考图槽位 → 生成件 `run.py genintake` 登记进门（含 rigfit 预检，`docs/705`）。
 
 ## 目录表
 
@@ -113,7 +114,7 @@ def sanitize_text(text: str, max_len: int = 200) -> str:
     return text.strip()
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("name", help="资产目录名，如 千恋万花-新角色")
     ap.add_argument("--series", default=None, help="系列名（仅记录进说明.md，不改目录名）")
@@ -125,7 +126,7 @@ def main():
     ap.add_argument("--source", default=None, help="已知生成端-版本：如 tripo3d-p2 / 混元3d-3.0。给了就落 生成源（<它>）/，免进门改名（148 层一）")
     ap.add_argument("--root", default=str(ROOT))
     ap.add_argument("--dry", action="store_true", help="只打印将建什么，不落盘")
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
 
     bad = slug_ok(a.name, a.series)
     if bad:

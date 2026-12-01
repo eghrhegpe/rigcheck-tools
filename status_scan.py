@@ -460,8 +460,12 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None) -> dict:
 
     # ── 新鲜度：成品比 asset.json 新 = 动过；但动过≠重导 ──
     #    拷贝/备份盘同步会改 mtime 而不改内容，2026-11-29 实测 10 条假警就是这类。
-    #    判据升级：mtime 新于固化时间 **且** sha256 与 backup_manifest 不一致 → 才算真陈旧。
-    #    （sha256 复核依据 _rigcheck/reports/backup_manifest.sha256，见 AGENTS 出库路径节）
+    #    基准分两级（2026-12-01 审计）：
+    #      ① asset.json 的 files.*_sha —— 固化/补写那一刻的内容指纹，**随读数一起走**，
+    #         不会被别的命令改写，是「探针所测的那份内容还在不在」的自证；
+    #      ② backup_manifest.sha256 —— 全树重算的快照，doctor 每次覆盖，只能证明
+    #         「距上次重算以来没变」：真重导只要跑过一次 doctor 就会被洗成 copy_only。
+    #    有 ① 时只用 ①；只有 ② 时判据降级并另发 STALE_NO_FROZEN_SHA（黄）。
     gen_dt = None
     if rec["generated"]:
         try:
@@ -471,34 +475,66 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None) -> dict:
     sha_man = _load_sha_manifest(root)
     for key in ("blend", "glb"):
         ent = rec["files"][key]
-        if not (ent["exists"] and gen_dt):
+        if not ent["exists"]:
+            continue
+        frozen = files.get(f"{key}_sha")
+        ent["freeze_sha"] = frozen
+        ent["sha_src"] = (files.get("sha_src") or "freeze") if frozen else None
+        if not gen_dt:
             continue
         mt = datetime.fromisoformat(ent["mtime"])
-        if mt - gen_dt <= timedelta(seconds=120):
+        touched = mt - gen_dt > timedelta(seconds=120)
+        p = ent["path"]
+        # 冻结指纹在位时，内容比对与 mtime 无关（mtime 可被备份工具抹平，指纹不会骗人）
+        if not touched and not frozen:
+            continue
+        actual = pre_sha.get(p) or _sha256(Path(p))
+        if not actual:
+            ent["stale"] = "unreadable" if touched else None
             continue
         rel = str(ent["raw"]).replace("\\", "/")
         known = sha_man.get(rel)
-        if not known:
-            actual = None
-        else:
-            p = ent["path"]
-            actual = pre_sha[p] if p in pre_sha else _sha256(Path(p))
-        if known and actual == known:
-            # 内容与备份清单一致 = 只是被拷贝过，固化证据仍成立
-            ent["stale"] = "copy_only"
+        ent["stale_baseline"] = "freeze" if frozen else ("manifest" if known else "none")
+        if frozen:
+            if actual == frozen:
+                # 内容 = 指纹所测那份，mtime 只是被拷贝/同步顶高 → 固化证据仍成立
+                if touched:
+                    ent["stale"] = "copy_only"
+                    if ent["sha_src"] == "stamped":
+                        # 事后补写的指纹只覆盖「补写以来」：冻结→文件 mtime 那段仍无从证明
+                        flag("yellow", "STAMPED_BASELINE",
+                             f"files.{key} 内容 = 补写指纹（{frozen[:8]}，建于 {files.get('sha_stamped')}），"
+                             f"但固化在 {rec['generated']}、文件 mtime {ent['mtime']}：冻结→mtime 之间"
+                             "是否重导过，事后指纹查不出来。要真自证就重跑 deliver/manifest 一起冻结。")
+                continue
+            ent["stale"] = "content_changed"
+            flag("yellow", "STALE_FREEZE",
+                 f"files.{key} 内容与 asset.json 的冻结指纹不一致（{frozen[:8]}→{actual[:8]}，"
+                 f"指纹来源 {ent['sha_src']}，mtime {ent['mtime']} vs 固化 {rec['generated']}）："
+                 "探针读数测的不是现在这份交付件 → 重跑 glb_gate + manifest --note")
             continue
-        if known and actual:
+        # 无冻结指纹：只能拿备份清单兜底，而 doctor 每次重算它 → 判据自证、会洗白真重导
+        if known:
+            if actual == known:
+                ent["stale"] = "copy_only"
+                if touched:
+                    flag("yellow", "STALE_NO_FROZEN_SHA",
+                         f"files.{key} mtime 晚于固化时间 {rec['generated']}，内容只对上"
+                         f"backup_manifest（{known[:8]}）——该清单 doctor 每次全树重算，"
+                         f"证明不了「冻结以来」没变。补指纹："
+                         f"python _rigcheck\\manifest.py --stamp-sha --out {d.name}\\asset.json")
+                continue
             ent["stale"] = "content_changed"
             flag("yellow", "STALE_FREEZE",
                  f"files.{key} mtime {ent['mtime']} 晚于固化时间 {rec['generated']}，"
-                 f"且 sha256 已变（{known[:8]}→{actual[:8]}）：真重导过没重固化？重跑 glb_gate + manifest --note")
-        else:
-            # 备份清单里没有这一条（或读不到清单）→ 无法用 sha256 复核，退回 mtime 判据
-            ent["stale"] = "unverified"
-            flag("yellow", "STALE_FREEZE",
-                 f"files.{key} mtime {ent['mtime']} 晚于固化时间 {rec['generated']}："
-                 f"重导过没重固化？重跑 glb_gate + manifest --note"
-                 + ("（备份清单无此文件，sha256 无法复核）" if not known else "（sha256 读取失败）"))
+                 f"且 sha256 与备份清单不一致（{known[:8]}→{actual[:8]}）："
+                 "真重导过没重固化？重跑 glb_gate + manifest --note")
+            continue
+        ent["stale"] = "unverified"
+        flag("yellow", "STALE_FREEZE",
+             f"files.{key} mtime {ent['mtime']} 晚于固化时间 {rec['generated']}："
+             "重导过没重固化？重跑 glb_gate + manifest --note（无冻结指纹、备份清单也无此文件，"
+             "sha256 无法复核）")
     if rec["status"] == "PASS_WITH_LIMITS" and rec["known_limits_n"] == 0:
         flag("yellow", "LIMITS_WASHED",
              "PASS_WITH_LIMITS 但 known_limits=[]：疑被 deliver 重跑洗掉（重跑要 --note 带回）")
@@ -528,6 +564,10 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None) -> dict:
     # 缺失 → 黄标 + 补跑命令。陈旧判据只能用 mtime（uv JSON 无 sha 字段），故只进行动提示：
     # GLB 比读数新 = 重导后没重跑 glb_uv_peek。
     uv_dir = root / "_rigcheck" / "reports" / "uv" / d.name
+    # 195：把「本资产有几份 UV 读数」记进 rec，供 viewer 的 UV 页门禁用——
+    # 「指针 ≥S5」是阶段口径，但 UV 读数由 variant_scan 认 files.glb 指针跑，S4 指针件也常有读数
+    # （实测 8 件有读数的资产里 5 件指针停在 S4，页面把有数据的资产全锁在门外）。
+    rec["uv_reports"] = len(list(uv_dir.glob("*.json"))) if uv_dir.is_dir() else 0
     for v in rec["versions"]:
         if v["stage"] != 5 or ".glb" not in v["exts"]:
             continue
@@ -553,14 +593,26 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None) -> dict:
     objs = _mesh_files(d, ".obj")            # R18-F1：v3 多层件清单（目录≠件，丛雨智能网格/一目录四变体）
     _mdirs = _has_mesh_dirs(d, ".obj", files=objs)
     rec["obj_count"] = len(objs)
+    # R27（docs/704）：GLB 输入件也要有清单。此前 model_dirs 只扫 .obj，纯 GLB 生成源
+    # （Tripo 智能网格）只有一个 upstream_glb 计数、变体页无法登记。同目录同 stem 已有
+    # OBJ 的 GLB 不重复登记（OBJ 是白模交换腿规范件，避免同一版算两次）。
+    _obj_keys = {(str(p.parent.resolve()), p.stem.lower()) for p in objs}
+    glbs = [p for p in _mesh_files(d, ".glb")
+            if (str(p.parent.resolve()), p.stem.lower()) not in _obj_keys]
+    _gdirs = _has_mesh_dirs(d, ".glb", files=glbs)
+    _mdir_map = {str(md.relative_to(root)).replace("\\", "/"): md for md in _mdirs}
+    for gd in _gdirs:
+        _mdir_map.setdefault(str(gd.relative_to(root)).replace("\\", "/"), gd)
     rec["model_dirs"] = sorted(
-        [{"dir": str(md.relative_to(root)).replace("\\", "/"),
+        [{"dir": key,
           # R20-F2：objs 从已全树收集的 `objs` 里按 md 过滤——旧口径 `_mesh_files(md, ".obj")`
           # 把 md（生成源根）当资产根扫，LEGACY 分支只扫一层，漏掉 智能网格/ 子层
           # （实测 4 资产蕾娜/所长/莲/静羽 obj_count=1 但 model_dirs.objs=[]）。
           "objs": sorted(str(p.relative_to(md)).replace("\\", "/")
-                         for p in objs if p.is_relative_to(md))}
-         for md in _mdirs],
+                         for p in objs if p.is_relative_to(md)),
+          "glbs": sorted(str(p.relative_to(md)).replace("\\", "/")
+                         for p in glbs if p.is_relative_to(md))}
+         for key, md in _mdir_map.items()],
         key=lambda e: e["dir"])
     upstream = _mesh_files(d, ".glb")
     rec["upstream_glb"] = len(upstream)
@@ -639,12 +691,29 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None) -> dict:
         rec["deform_summary"] = {
             "poses_run": dp.get("poses_run"),
             "failed_poses": dp.get("failed_poses"),
+            # probe_deform 的 failed_poses = 「gt_edge>0 的姿态数」= 超线姿态数（不是跑失败），
+            # 名字本身是坑；台账另带一个自说明的键名，界面按它显示「超线姿态 N/M」。
+            "over_line_poses": dp.get("failed_poses"),
             "over": dp.get("over_total"),
             "over_worst5": sum((w.get("gt_edge") or 0) for w in worst),
             "over_src": "over_total" if dp.get("over_total") is not None else "worst5",
+            # 峰值走 peak_*（all_poses 按 max_mm 取最大）；存量件没补时退回 worst[0]，
+            # 并标 peak_src——worst 是按超线边数排序截断的，worst[0].max_mm 不是全量峰值
+            # （2026-12-01 实测 8 件有 7 件低报，芳乃 64.87 显示 vs 139.31 真值）。
             "worst_bone": (worst[0].get("bone") if worst else None),
             "worst_mm": (worst[0].get("max_mm") if worst else None),
+            "peak_mm": dp.get("peak_mm"),
+            "peak_bone": dp.get("peak_bone"),
+            "peak_axis": dp.get("peak_axis"),
+            "peak_deg": dp.get("peak_deg"),
+            "peak_src": "peak" if dp.get("peak_mm") is not None else "worst0",
         }
+        if dp.get("peak_mm") is None:
+            flag("yellow", "PEAK_NO_TOTAL",
+                 f"形变段没固化 peak_mm：台账「形变最坏」显示的是 worst[0]（按超线边排序的首条），"
+                 f"不是全量峰值（8 件实测 7 件低报 1.1~2.2 倍，见 docs/181 同族）。补法："
+                 f"python _rigcheck\\manifest.py --backfill-over --probe <同轮 probe_deform 报告> "
+                 f"--out {d.name}\\asset.json")
         # 181：台账只能给「最坏 N 姿态子集和」的件要能被点名出来——否则 over 这个字段
         # 在 status.json 里是 None，界面降级，却没人知道该去补哪一件、用哪份报告补。
         if dp.get("over_total") is None:
@@ -669,6 +738,70 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None) -> dict:
         rec["versions"] = [{"name": v.get("name"), "stage": v.get("stage"),
                             "exts": v.get("exts") or [], "referenced": v.get("referenced")}
                            for v in (data or {}).get("versions") or []][:8]
+
+    # ── 资产级报告项（R24，docs/703）：三条都不进闸门/不改 status，只把「已固化/已存在」的
+    # 读数搬进 status.json 供控制台透出——形变页概览的「骨位体检」「接缝错位」「结构闸门明细」
+    # 三块判读，数据源单一真源在这里（旧契约是 viewer_serve 读 asset.json 现场注入，三层隐式契约）。
+    # ① 骨位体检（R24-F1）：manifest 已固化的 J2 手骨悬空（bone_axis_outside，8 件命中但页面 0 接线）。
+    rec["bone_axis"] = dp.get("bone_axis_outside") or []
+    # ② 结构闸门明细（R24-F3）：glb_gate findings 原来只进 asset.json、控制台只见三态字母；
+    # 只摘 verdict+code+msg，不搬全量 findings 原文（status.json 保持摘要口径）。
+    gg = checks.get("glb_gate") or {}
+    rec["glb_gate_brief"] = ({"verdict": gg.get("verdict"),
+                              "findings": [{"level": f.get("level"), "code": f.get("code"),
+                                            "msg": (f.get("msg") or "")[:200]}
+                                           for f in (gg.get("findings") or [])]}
+                             if gg else None)
+    # ③ 接缝错位（R24-F2）：seam_slip 的汇总口径（p95/in_mm/in_over）没进 defect_export schema，
+    # 形变页对「边长增量看不见、错开 mm 的那种坏」零读数。归属**只认 source 字段的资产目录段**
+    # （AGENTS：不猜文件名——reports 里 ch_<id> 与 <id> 两套命名并存），source 段与资产目录
+    # 对不上时不认领；多份读数按 mtime 取最新，并留全清单供界面标「非指针件」。
+    seam_files = []
+    try:
+        rep_dir = root / "_rigcheck" / "reports"
+        for f in sorted(rep_dir.glob("*_seam*.json")):
+            try:
+                sd = json.loads(f.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            src = str(sd.get("source") or "")
+            parts = src.replace("\\", "/").split("/")
+            # source 惯例 = 绝对路径 <盘符>/<...>/assets-3d-model/<资产目录>/<子目录>/<件>。
+            # 认资产目录段 = root.name 那一段的下一段；认不出（source 缺/相对路径/非本仓）就跳过，
+            # 绝不按文件名猜归属（AGENTS：路径只认事实，别靠命名法）。
+            asset_seg = None
+            for i, seg in enumerate(parts):
+                if seg == root.name and i + 1 < len(parts):
+                    asset_seg = parts[i + 1]
+                    break
+            if asset_seg != d.name:
+                continue
+            # source 指的不是当前交付指针 GLB（asset.json files.glb）→ 旧线读数，界面要显形。
+            glb_ptr = (files.get("glb") or "").split("/")[-1]
+            seam_files.append({
+                "file": f.name,
+                "source": src,
+                "source_basename": parts[-1] if parts else None,
+                "pointer_match": bool(glb_ptr and parts and parts[-1] == glb_ptr),
+                "generated": sd.get("generated"),
+                "mtime": _mt(f).isoformat(timespec="seconds") if f.is_file() else None,
+                "deg": sd.get("deg"),
+                "gate_mm": sd.get("gate_mm"),
+                "tol_mm": sd.get("tol_mm"),
+                "over_gate": sd.get("over_gate"),
+                "poses": sd.get("poses"),
+                "worst": sd.get("worst") or [],
+            })
+    except Exception:
+        seam_files = []
+    # 选主读数：指针匹配优先（source == asset.json files.glb 的那份），同组内再按 mtime 取最新——
+    # 旧线 seam_slip（ch_ 前缀，source 指 *.blend）mtime 可能比指针件新（后补跑），按 mtime 单排会
+    # 让「旧线读数」冒充「当前指针读数」（实测莲：ch_lian 68.74mm 盖过 lian 指针 272.08mm）。
+    # 稳定排序两步：先 mtime 降序，再按「非指针」分组（True 在前），组内顺序保持 mtime 最新在前。
+    seam_files.sort(key=lambda e: e.get("mtime") or "", reverse=True)
+    seam_files.sort(key=lambda e: not e["pointer_match"])
+    rec["seam_slip"] = seam_files[0] if seam_files else None
+    rec["seam_slip_all"] = [e["file"] for e in seam_files[1:]] or None
 
     # ── 指针/交付失配（2026-11-29）：说明.md 声称 S{p} 完，但交付指针停在 S{r} 件上。
     # 链里没有 ≥S{p} 的件、且证据集也没有 → 黄旗（说明指针超前于交付事实）；

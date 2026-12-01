@@ -11,10 +11,12 @@ part_peek / obj_diff.diff_json / glb_uv_peek 的既有读数按契约路径扫�
 供 viewer F2/F3/F6 只读呈现（红线①：viewer 不算指标，脚本现成数落盘即契约）。
 
 落盘契约（docs/142 §E2，viewer /api/partmap|/api/uv 按此 glob，别处不扫）：
-    reports/part/<资产目录名>/<件名>_parts.json     逐件体检（part_peek analyze）
-    reports/part/<资产目录名>/_diff_<A>__<B>.json   同目录两两 Δ（diff_json）
+    reports/part/<资产目录名>/<件名>_parts.json     逐件体检（part_peek analyze，.obj/.glb 同口径）
+    reports/part/<资产目录名>/_diff_<A>__<B>.json   同目录两两 Δ（diff_json，仅 OBJ 对）
     reports/uv/<资产目录名>/<glb名>_uv.json         指针 GLB 的 UV 读数（glb_uv_peek）
+    与 <资产>/.work/variants/（genintake 私有现势快照，docs/705）同 part_peek 源、不同消费方，非两份独立读数。
 
+2026-12-01（docs/704）：GLB 变体也进逐件体检（Tripo 智能网格纯 GLB 源）；Δ 表暂只做 OBJ 对。
 纯 Python、不开 Blender；OBJ 上万顶点时 part_peek 焊接模拟秒级，全树一轮 <1min。
 """
 import argparse
@@ -42,7 +44,7 @@ def _want(dst: Path, src: Path, force: bool) -> bool:
 
 def scan_asset(root: Path, rec: dict, force: bool, no_diff: bool) -> dict:
     adir = rec["dir"]
-    out = {"asset": adir, "parts": 0, "diffs": 0, "uv": 0, "skipped": 0}
+    out = {"asset": adir, "parts": 0, "glbs": 0, "diffs": 0, "uv": 0, "skipped": 0}
     pdir = root / "_rigcheck" / "reports" / "part" / adir
     udir = root / "_rigcheck" / "reports" / "uv" / adir
 
@@ -50,15 +52,18 @@ def scan_asset(root: Path, rec: dict, force: bool, no_diff: bool) -> dict:
     for md in rec.get("model_dirs") or []:
         mdp = root / md["dir"]
         objs = sorted(mdp / n for n in md.get("objs") or [])
-        for o in objs:
+        glbs = sorted(mdp / n for n in md.get("glbs") or [])
+        for o in objs + glbs:
             dst = pdir / (o.stem + "_parts.json")
             if not _want(dst, o, force):
                 out["skipped"] += 1
                 continue
             os.makedirs(pdir, exist_ok=True)
-            rep = part_peek.analyze(str(o))
+            rep = part_peek.analyze(str(o))   # 2026-12-01：part_peek 已支持 .glb（docs/704）
             dst.write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
             out["parts"] += 1
+            if o.suffix.lower() == ".glb":
+                out["glbs"] += 1
         # 同目录两两 Δ（119 §五）；>6 版只比相邻对，防组合爆炸
         if not no_diff and len(objs) >= 2:
             pairs = list(itertools.combinations(objs, 2)) if len(objs) <= 6 \
@@ -106,14 +111,14 @@ def main():
             rows.append(scan_asset(root, rec, a.force, a.no_diff))
         except Exception as e:
             rows.append({"asset": rec["dir"], "error": repr(e)})
-    tot = {k: sum(r.get(k, 0) for r in rows) for k in ("parts", "diffs", "uv", "skipped")}
+    tot = {k: sum(r.get(k, 0) for r in rows) for k in ("parts", "glbs", "diffs", "uv", "skipped")}
     for r in rows:
         if r.get("error"):
             print(f"[variant_scan] {r['asset']}: !! {r['error']}")
         else:
-            print(f"[variant_scan] {r['asset']}: parts={r['parts']} diffs={r['diffs']} "
-                  f"uv={r['uv']} skip={r['skipped']}")
-    print(f"[variant_scan] 合计 parts={tot['parts']} diffs={tot['diffs']} "
+            print(f"[variant_scan] {r['asset']}: parts={r['parts']} (glb={r['glbs']}) "
+                  f"diffs={r['diffs']} uv={r['uv']} skip={r['skipped']}")
+    print(f"[variant_scan] 合计 parts={tot['parts']} (glb={tot['glbs']}) diffs={tot['diffs']} "
           f"uv={tot['uv']} skip={tot['skipped']} → reports/part/ reports/uv/")
     return 1 if any(r.get("error") for r in rows) else 0
 

@@ -1,6 +1,9 @@
-"""obj_three.py — 白模 .obj → three.js 几何 JSON（纯 Python，不开 Blender）
+"""obj_three.py — 白模 .obj|.glb → three.js 几何 JSON（纯 Python，不开 Blender）
 
-    python _rigcheck\\obj_three.py x.obj [--out reports/part/<资产>/<件名>_three.json]
+    python _rigcheck\\obj_three.py x.obj|x.glb [--out reports/part/<资产>/<件名>_three.json]
+
+    GLB 支持（2026-12-01，docs/704）：纯 GLB 生成源（Tripo 智能网格）也要能在变体页看 3D；
+    读取复用 part_peek.load_glb_mesh（glbchunk accessor/node 世界矩阵），不另写一套。
 
 为什么：缺陷页的 three 渲染器几何全来自 defect JSON 的 positions/triangles/components 数组
 （app.js applyData 实锤，零 GLB/OBJLoader 依赖）。白模 variant 页此前只有数字 + 静态平涂 PNG，
@@ -30,7 +33,7 @@ from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rigcheck_util  # noqa: E402
-from part_peek import analyze  # noqa: E402  （焊 0.1mm 连通块口径唯一实现，别在这儿重写一套）
+from part_peek import analyze, load_glb_mesh  # noqa: E402  （焊 0.1mm 连通块与 GLB 读取唯一实现，别在这儿重写一套）
 
 rigcheck_util.ensure_utf8_stdio()
 
@@ -54,9 +57,18 @@ def load_raw_obj(path):
     return (xs, ys, zs), polys
 
 
+def load_raw_mesh(path):
+    """按扩展名分派 OBJ / GLB；GLB 已是三角面，faces 同为 1-based 顶点索引。"""
+    ext = os.path.splitext(path)[1].lower()
+    if ext == ".glb":
+        _nv, (xs, ys, zs), faces = load_glb_mesh(path)
+        return (xs, ys, zs), faces
+    return load_raw_obj(path)
+
+
 def build(path):
-    """源 .obj → three 几何 dict（schema 见模块头）。part_peek 的 suspect/parts 作权威口径。"""
-    (xs, ys, zs), polys = load_raw_obj(path)
+    """源 .obj|.glb → three 几何 dict（schema 见模块头）。part_peek 的 suspect/parts 作权威口径。"""
+    (xs, ys, zs), polys = load_raw_mesh(path)
     nv = len(xs)
     # 性能护栏：白模页每次「现读现生成」几何，positions 是嵌套 list、前端还要 positions.flat()
     # 全量拷贝（app.js）。存量有 143 万面级网格（AGENTS 死路表），无上限时 build 分钟级 +
@@ -123,7 +135,9 @@ def build(path):
         "generated_kind": "obj_three",   # 前端据此知道白模读数（无 poses/severity）
         "source": os.path.abspath(path),
         "file": os.path.abspath(path),
-        "space": "obj_native",           # 坐标按 OBJ 原样，非 gltf_yup_world，别当身高
+        # 坐标空间：OBJ 原样；GLB 已应用 node 世界矩阵，是 glTF Y-up —— 两者都只用于显示，
+        # 别互相当身高比较（bbox/y_band 由 part_peek 同一份坐标算）。
+        "space": "gltf_yup_world" if str(path).lower().endswith(".glb") else "obj_native",
         "gate_mm": None,
         "n_verts": nv, "n_edges": len(edges), "n_tris": len(tris),
         "verts": r["verts"], "faces": r["faces"], "mb": r.get("mb"),

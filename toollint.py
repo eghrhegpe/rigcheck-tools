@@ -24,8 +24,11 @@
 8. **存盘件的姿态清理模式**（`147` §五 B10）：同文件里既有 `save_as_mainfile`/`save_mainfile`
    又调 `clear_pose` 而未显式 `keep_mode=True` → 硬失败。实测 8 件交付 .blend 有 7 件全骨架是
    QUATERNION 骨（四元数通道 136~320 条、euler 通道 0 条），默认值改模式再存盘 = 把活键改成死的。
+9. **UV 阈值镜像**（`docs/195`）：`defect_viewer/js/configs.js` 的 UV_BLUR/AMPLE/OVER 三个显示镜像
+   必须逐值等于 `rigcheck_util`。热区与岛分色图曾各用一套阈值（相对中位数 vs 绝对），同一座岛在
+   同页被判成相反结论；改成绝对后前端仍有镜像，只改一边就是复发口子。
 
-退出码：索引缺失或 Blender 旁路或台账不一致或存盘件踩默认 → 1；其余只告警。
+退出码：索引缺失或 Blender 旁路或台账不一致或存盘件踩默认或 UV 镜像漂移 → 1；其余只告警。
 """
 from __future__ import annotations
 
@@ -269,6 +272,31 @@ def check_pose_mode_on_save(here: Path):
     return hits
 
 
+def check_uv_threshold_mirror(here: Path):
+    """9. UV 阈值镜像（docs/195）：configs.js 的三个显示常量必须等于 rigcheck_util 的判据值。
+
+    判据单源是 rigcheck_util；前端那份是**显示镜像**（页面不引 Python，只能镜像）。
+    没有这道闸时两边各改各的，页面就会用一套阈值给读数上色、探针用另一套——195 修过一次
+    「热区按相对中位数、分色图按绝对值」的对撞，别让它以「镜像漂移」的形式复发。
+    """
+    import rigcheck_util as ru
+    js = here / "defect_viewer" / "js" / "configs.js"
+    if not js.is_file():
+        return None                      # 单独 checkout 工具仓时没有 viewer
+    src = js.read_text(encoding="utf-8", errors="replace")
+    want = (("UV_BLUR_PX_PER_M", ru.UV_BLUR_PX_PER_M),
+            ("UV_AMPLE_PX_PER_M", ru.UV_AMPLE_PX_PER_M),
+            ("UV_OVER_PX_PER_M", ru.UV_OVER_PX_PER_M))
+    bad = []
+    for name, v in want:
+        m = re.search(rf"export const {name}\s*=\s*(\d+)\s*;", src)
+        if not m:
+            bad.append((name, "缺声明", v))
+        elif int(m.group(1)) != v:
+            bad.append((name, int(m.group(1)), v))
+    return bad
+
+
 def run(root: Path, here: Path) -> int:
     rc = 0
 
@@ -361,6 +389,16 @@ def run(root: Path, here: Path) -> int:
         for f, no, code in pose_hits:
             print(f"   - {f}:{no}  {code}")
     print(f"toollint/pose-mode：存盘件踩默认 {len(pose_hits)}")
+
+    mirror = check_uv_threshold_mirror(here)
+    if mirror:
+        rc = 1
+        print(f"× UV 阈值镜像与 rigcheck_util 不一致 {len(mirror)} 处（docs/195；改判据必须两边一起改）：")
+        for name, got, want in mirror:
+            print(f"   - configs.js {name} = {got}，rigcheck_util = {want}")
+        print(f"toollint/uv-mirror：漂移 {len(mirror)}")
+    elif mirror is not None:
+        print("toollint/uv-mirror：3 个镜像值一致")
     return rc
 
 

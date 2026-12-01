@@ -217,10 +217,24 @@ def _render_tool_count_short(root: Path, truth: dict) -> str:
 
 
 # 生成块名 → (渲染函数, 期望所在文件的 glob 相对模式)
+def _ledger_for(root: Path):
+    """读锐评台账（不崩版）：返回 (doc, error_or_None)。见 critique_log.load 的 strict=False。"""
+    import critique_log
+    doc = critique_log.load(Path(root), strict=False)
+    return doc, doc.get("_error")
+
+
+_LEDGER_BROKEN = ("> ⚠ **锐评台账读不了，本表未生成**：`_rigcheck/reports/critique/ledger.json` "
+                  "不是合法 JSON（{err}）。\n>\n> 修好它再跑 `python _rigcheck\\run.py table --write .`；"
+                  "在此之前 `table --check` 会把这块报红——**这是数据坏了，不是文档过期**。")
+
+
 def _render_critique_rounds(root: Path, truth: dict) -> str:
     """锐评台账的轮次索引表：轮次|日期|覆盖域|发现数|档位分布|状态分布。"""
     import critique_log
-    ledger = critique_log.load(Path(root))
+    ledger, err = _ledger_for(root)
+    if err:
+        return _LEDGER_BROKEN.format(err=err)
     rows = ["| 轮次 | 日期 | 覆盖域 | 发现 | 档位（已复核/待复核/线索） | 状态（采纳/拒绝/证伪/挂起） |",
             "|---|---|---|---|---|---|"]
     for rnd in ledger.get("rounds") or []:
@@ -297,7 +311,9 @@ def _render_anim_summary(root: Path, truth: dict) -> str:
 def _render_critique_open(root: Path, truth: dict) -> str:
     """未结清的锐评发现清单（挂起 / 待复核 / 线索）——**这是台账的真正用途**。"""
     import critique_log
-    ledger = critique_log.load(Path(root))
+    ledger, err = _ledger_for(root)
+    if err:
+        return _LEDGER_BROKEN.format(err=err)
     rows = ["| 发现 | 分类 | 档位 | 状态 | 结论 | 落地 / 待办 |",
             "|---|---|---|---|---|---|"]
     n = 0
@@ -326,7 +342,9 @@ def _render_critique_open(root: Path, truth: dict) -> str:
 def _render_critique_coverage(root: Path, truth: dict) -> str:
     """分类覆盖统计：每个主题域被锐评碰过几次、还有多少未结清。"""
     import critique_log
-    ledger = critique_log.load(Path(root))
+    ledger, err = _ledger_for(root)
+    if err:
+        return _LEDGER_BROKEN.format(err=err)
     cnt = {c: 0 for c in critique_log.TAXONOMY}
     open_ = {c: 0 for c in critique_log.TAXONOMY}
     for rnd in ledger.get("rounds") or []:
@@ -493,6 +511,14 @@ def check(root: Path) -> tuple[list[str], list[str]]:
     root = Path(root).resolve()
     truth = _truth(root)
     problems, infos = [], []
+    # 台账坏 = 三个 critique 生成块的现算内容必然是「读不了」，此时「已过期」是连坐而非文档漂了；
+    # 先单独报一条，省得有人去跑 table --write 把三张表真写成警告（修好 JSON 再写才复原）。
+    _, led_err = _ledger_for(root)
+    if led_err:
+        problems.append(
+            f"锐评台账 JSON 坏了（{led_err[:70]}）：auto:critique-rounds/open/coverage "
+            f"三块本轮无法生成 → 先修 `_rigcheck/reports/critique/ledger.json` 再 `table --write`"
+            f"（下面这三块的「已过期」是连坐，不是文档真漂了）")
 
     def _cmp(doc, label, have, want, inline: bool):
         if have.strip() == want.strip():

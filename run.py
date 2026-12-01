@@ -669,6 +669,11 @@ def cmd_brief(a) -> int:
     if w.is_dir():
         items = sorted(p.name for p in w.iterdir() if p.suffix in (".py", ".md"))
         print(f".work 可复用 {len(items)} 个: " + " ".join(items[:12]) + ("…" if len(items) > 12 else ""))
+        # 705 冷启动卡点①的机器解法：生成批登记跑没跑过，brief 一眼可见（旧件只列顶层 .py/.md 看不见）
+        gj = w / "variants" / "intake.json"
+        if gj.is_file():
+            print(f"已登记: .work/variants/intake.json（mtime {time.strftime('%m-%d %H:%M', time.localtime(gj.stat().st_mtime))}，"
+                  "同包重跑 genintake = no-op；别闷头再来一轮）")
     nxt = _next_step_text(d)
     if nxt:
         print("下一步: " + nxt[:160])
@@ -1018,6 +1023,10 @@ def cmd_serve(a) -> int:
 
 
 _RE_JS_FETCH = re.compile(r"""fetch\(\s*['"][^'"]*?/api/([a-z\-]+)""")
+# 194：前端也经 cachedJson('表','键','/api/x?…') 与模板串间接取数（obj-three/refimgs/critique 都是），
+# 只认 `fetch(` 会把它们在「后端未被前端调用」里误报，更要命的是拼错的 URL 静默漏判。
+# 名字后面允许 `?` 或直接闭合引号（覆盖 '/api/x' 、"/api/x" 、`/api/x?dir=` 三种写法）。
+_RE_JS_API_LITERAL = re.compile(r"""['"`]/api/([a-z\-]+)(?=[?'"`])""")
 _RE_PY_ROUTE = re.compile(r"""p == ["']/api/([a-z\-]+)["']""")
 _RE_TESTID = re.compile(r"""data-testid=["']([^"']+)["']|setAttribute\(\s*['"]data-testid['"]\s*,\s*['"]([^"']+)['"]""")
 _RE_URLPARAM = re.compile(r"""\b[qp]\.(?:get|set|delete)\(['"]([a-z_]+)['"]""")
@@ -1053,7 +1062,7 @@ def _run_viewer_contract() -> int:
     if not (js_all and py.exists()):
         print("[SKIP] 查看器文件缺失（defect_viewer js 源/viewer_serve.py）")
         return 0
-    used = set(_RE_JS_FETCH.findall(js_all))
+    used = set(_RE_JS_FETCH.findall(js_all)) | set(_RE_JS_API_LITERAL.findall(js_all))
     impl = set(_RE_PY_ROUTE.findall(py.read_text(encoding="utf-8", errors="replace")))
     missing = sorted(used - impl)
     idle = sorted(impl - used)
@@ -1407,6 +1416,43 @@ def _run_backup() -> int:
     return 0 if p.returncode == 0 else 1
 
 
+def cmd_genintake(a) -> int:
+    """生成批登记一次过（docs/705）：解包改名 → 逐件体检 → 两两Δ → 刷 status/变体页 → 出表。判据零新增，全走既有函数。"""
+    import genintake
+    return genintake.run(a)
+
+
+def cmd_intake(a) -> int:
+    """下载目录进门分析（`122`）：散件/zip 落 Downloads 待认领时的快速层；已知资产+批变体走 genintake。"""
+    import intake_watch
+    argv = []
+    if a.file:
+        argv += ["--file", str(a.file)]
+    elif a.dir:
+        argv += ["--dir", str(Path(a.dir).expanduser())]
+    if getattr(a, "loop", 0):
+        argv += ["--loop", str(a.loop)]
+    if a.state:
+        argv += ["--state", str(a.state)]
+    return intake_watch.main(argv)
+
+
+def cmd_newasset(a) -> int:
+    """一键建资产脚手架（`142` E6）：按 138 槽位 + 124 命名规范 mkdir，说明.md 指 S0。"""
+    import new_asset
+    argv = [a.name]
+    for flag, key in (("--series", "series"), ("--outfit", "outfit"), ("--target", "target"),
+                      ("--format", "fmt"), ("--source", "source"), ("--plan", "plan")):
+        v = getattr(a, key, None)
+        if v:
+            argv += [flag, str(v)]
+    if a.multi:
+        argv += ["--multi"]
+    if a.dry:
+        argv += ["--dry"]
+    return new_asset.main(argv)
+
+
 def main(argv=None) -> int:
     ensure_utf8_stdio()  # GBK 控制台重定向时防 ✓/✅/→ 崩溃（run.py + 进程内 docgen/flowcheck 全覆盖）
     common = argparse.ArgumentParser(add_help=False)
@@ -1573,6 +1619,41 @@ def main(argv=None) -> int:
     dc.add_argument("--asset", default=None,
                     help="可选：给 flowcheck 指定单资产目录（它是单资产体检，不给则 SKIP）")
     dc.set_defaults(func=cmd_doctor)
+
+    gi = sub.add_parser("genintake",
+                        help="生成批登记一次过（705）：zip/模型 → 规范改名入库 → 逐件体检+两两Δ → 刷 status/变体页 → 出可贴 `说明.md` 的表（119 §五）",
+                        parents=[common])
+    gi.add_argument("asset", help="资产目录名（仓库根下）")
+    gi.add_argument("--zip", dest="zips", nargs="+", required=True,
+                    help="下载包/模型文件/目录/通配，可多个（121：包名会骗人，按扩展名重命名）")
+    gi.add_argument("--dst", default=None, help="入库子目录（默认 生成源（tripo3d-p2）/智能网格）")
+    gi.add_argument("--force", action="store_true", help="允许覆盖同名异内容件")
+    gi.add_argument("--root", default=str(ROOT))
+    gi.set_defaults(func=cmd_genintake)
+
+    it = sub.add_parser("intake",
+                        help="下载目录进门分析（122）：散件/zip 待认领时快速层；已知资产+批变体走 genintake",
+                        parents=[common])
+    it.add_argument("--dir", default=None, help="监听目录（默认 ~/Downloads）")
+    it.add_argument("--file", default=None, help="只分析这一个文件/zip")
+    it.add_argument("--state", default=None, help="增量状态 JSON（默认 reports/intake_state.json）")
+    it.add_argument("--loop", type=int, default=0, metavar="SEC", help="常驻轮询秒数（与 cron 二选一）")
+    it.set_defaults(func=cmd_intake)
+
+    na = sub.add_parser("new-asset",
+                        help="一键建资产脚手架（142 E6）：按 138 槽位 + 124 命名规范 mkdir，说明.md 指 S0；生成件进门再跑 genintake",
+                        parents=[common])
+    na.add_argument("name", help="资产目录名，如 千恋万花-新角色")
+    na.add_argument("--series", default=None)
+    na.add_argument("--outfit", default=None)
+    na.add_argument("--target", default=None)
+    na.add_argument("--format", dest="fmt", default=None)
+    na.add_argument("--multi", action="store_true")
+    na.add_argument("--plan", default=None)
+    na.add_argument("--source", default=None, help="已知生成端-版本：如 tripo3d-p2")
+    na.add_argument("--root", default=str(ROOT))
+    na.add_argument("--dry", action="store_true", help="只打印将建什么，不落盘")
+    na.set_defaults(func=cmd_newasset)
 
     sv = sub.add_parser("serve", help="启动资产控制台（defect_viewer，本机回环）", parents=[common])
     sv.add_argument("--port", type=int, default=8123)

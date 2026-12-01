@@ -32,8 +32,26 @@ export function normalizeD(d) {
   for (const k of ['positions', 'triangles', 'edges', 'uvs', 'severity', 'components', 'textures']) {
     if (d[k] == null) d[k] = [];
   }
+  // pose 级字段同口径补缺省：旧/外来源读数缺 over 会让 `worst.over.toLocaleString()` 抛 TypeError
+  // （整页半成品无报错）。max_mm 不补 0——「缺字段」要和「真 0mm」分得开，显示层走 fmtMm/ratioOf 给「—」。
+  for (const p of d.poses) {
+    if (p.over == null) p.over = 0;
+    if (p.seam == null) p.seam = [];
+    if (p.bones == null) p.bones = [];
+  }
+  // 195/F18：老读数缺 mode 字段（存量 defect_congyu_textured 数据显示「—」）：按 poses 数兜底
+  // 判结构/形变。新导出器（defect_export.py:296 / anim_defect_export.py:214）恒带 mode，此处只为宽容旧件。
+  if (d.mode == null) d.mode = d.poses.length ? 'deform' : 'structure';
   return d;
 }
+
+// 「最坏姿态」判据归显示层，不再假设 poses[0]（导出器目前按 max_mm 降序，但旧线/外来源不保证）。
+// 返回 null 表示无姿态或全部缺 max_mm。
+export const worstPose = ps => (ps || []).reduce(
+  (m, p) => (typeof p?.max_mm === 'number' && (!m || p.max_mm > m.max_mm) ? p : m), null);
+
+// mm/gate 比值呈现：缺 max_mm/gate 的读数不给 NaN×gate（defect_export 总是给，但历史读数未必）
+export const ratioOf = (mm, g) => (typeof mm === 'number' && g ? (mm / g).toFixed(1) : '—');
 export const emptyD = () => normalizeD({ poses: [], positions: [], triangles: [], edges: [],
   severity: [], components: [], textures: [], seam_pairs_total: 0, gate_mm: null });
 
@@ -44,6 +62,22 @@ export const RENDER_ROLE = { cover: 'cover', basis: 'design_basis' };
 export const deformOver = ds => !ds ? null
   : ds.over != null ? { n: ds.over, total: true }
   : ds.over_worst5 != null ? { n: ds.over_worst5, total: false } : null;
+// 12-01 同族审计：探针的 worst 按「超线边数」排序截断，所以 worst[0].max_mm 是
+// 「撕边最多那个姿态的峰值」，不是全量峰值（8 件实测 7 件低报，芳乃 64.87 vs 真 139.31）。
+// status_scan 现在带 peak_*（all_poses 按 max_mm 取最大）；存量件没补时退回 worst[0] 并标 src，
+// 界面按 src 决定是否打「未取全量峰值」的标注，别把退回值冒充峰值。
+export const deformPeak = ds => !ds ? null
+  : ds.peak_mm != null ? { mm: ds.peak_mm, bone: ds.peak_bone, full: true }
+  : ds.worst_mm != null ? { mm: ds.worst_mm, bone: ds.worst_bone, full: false } : null;
+// 「超线姿态 N/M」：probe 的字段名叫 failed_poses，语义是 gt_edge>0 的姿态数（不是跑失败）。
+// status_scan 另带了同名异义的清晰键 over_line_poses，界面只认后者，缺则不显示。
+export const overLinePoses = ds => (ds && ds.over_line_poses != null && ds.poses_run)
+  ? { n: ds.over_line_poses, m: ds.poses_run, pct: Math.round(ds.over_line_poses / ds.poses_run * 100) }
+  : null;
+// 台账报警：status_scan 的 flags 决定退出码（红=阻塞、黄=可疑），原先只进 CLI 不进界面
+// ——「卡片看着干净、status.json 里挂着 STALE_FREEZE」是显示层丢信息。这里只做分拣，
+// 具体渲染在 app.js（要写 DOM，不进纯工具层）。
+export const flagsBy = (a, level) => ((a && a.flags) || []).filter(f => f.level === level);
 export function renderOf(a, role) {
   return ((a?.renders) || []).find(r => r.role === role && r.available) || null;
 }
@@ -66,3 +100,117 @@ export function statusLabel(st) {
 // v3：model_dirs.objs 可能是相对子路径（智能网格/x.obj）——stem 一律取文件名，
 // 与读数文件名契约 <件名>_parts.json 同口径（2026-11-30 契约修复）。
 export const stemOf = n => (n || '').split('/').pop().split('\\').pop().replace(/\.obj$/i, '');
+
+/* ---------- 资产级判定块（R24 / docs/703）：骨位体检、接缝错位、结构闸门明细。
+   数据源 = status.json 三字段（status_scan R24 搬运，单一真源）：
+   - bone_axis      = asset.json 已固化的 checks.deform_probe.bone_axis_outside（J2「骨在不在肢体里」，
+                      manifest 已过滤 outside>0，列表非空 = 有越轴骨）
+   - seam_slip      = reports/*_seam*.json 按 source 资产目录段归属（不猜文件名），
+                      worst[] 按 max_mm 降序取前 20，worst[0] = 全姿态最坏一行
+   - glb_gate_brief = asset.json checks.glb_gate 的 verdict+findings 摘要
+   三条都是**报告项，不进 pass/fail**（docs/149 §一 定案）：空态必须显形「无读数」，
+   不许静默成绿。纯函数只返回 HTML，渲染与否由 app.js 定。 ---------- */
+
+// R24-F1：骨位体检。outside/stations = 骨轴 5 个采样站上落在网格外部的数量（probe_deform bone_axis_report），
+// max_dist_mm = 最远那个站到网格表面的距离。越大越像「闸门全过但骨悬空」（docs/129 小春 347mm 教训）。
+// 外层恒 .dlvl-sec + 固定 testid，内部按「有越轴骨 / 无」切 .dlvl-main / .dlvl-ok，testid 落点不漂移。
+export function boneAxisHtml(ba) {
+  ba = ba || [];
+  if (!ba.length)
+    return `<div class="dlvl-sec" data-testid="vw-rigframe"><span class="dlvl-sec-k">骨位体检（J2 · 报告项）</span>`
+    + `<div class="dlvl-ok">固化读数里无越轴骨——探针量过的骨轴采样站全在网格内</div></div>`;
+  const rows = ba.map(b =>
+    `<tr class="row"><td class="lbl">${esc(b.bone)}</td>`
+    + `<td class="bad">${b.outside}/${b.stations} 站越轴</td>`
+    + `<td class="bad">${fmtMm(b.max_dist_mm)} mm</td></tr>`).join('');
+  return `<div class="dlvl-sec" data-testid="vw-rigframe"><span class="dlvl-sec-k">骨位体检（J2 · 报告项）</span>`
+    + `<div class="dlvl-main"><b class="bad">${ba.length} 根骨越轴</b> · 骨轴采样站落在网格外侧，疑似悬空/离轴</div>`
+    + `<table class="dlvl-tab"><thead><tr><th>骨</th><th>越轴站</th><th>最远距</th></tr></thead><tbody>${rows}</tbody></table>`
+    + `<div class="dlvl-note">口径：asset.json 固化的 bone_axis_outside（manifest 取 outside>0 前 6 条）；判据细节 docs/129 J1–J4</div>`;
+}
+
+// R24-F2：接缝错位（seam_slip 汇总，「边长增量看不见、错开 mm 的那种坏」）。
+// 数必须成对读：max_mm（最坏）+ p95（大面积 vs 少数点）+ 超线对数（in_over/cross_over）；
+// over_gate 是**姿态级**（max_mm>gate 的姿态行数），别和「对数」混。
+export function seamSlipHtml(s, extra) {
+  if (!s)
+    return `<div class="dlvl-sec" data-testid="vw-seam-slip"><span class="dlvl-sec-k">接缝错位（seam_slip · 报告项）</span>`
+    + `<div class="dlvl-none">无归属读数：本资产没有 seam_slip 测量（source 段对不上的已拒认，不猜文件名）。`
+    + `补跑：blender -b --factory-startup -P seam_slip.py -- --glb &lt;指针件.glb&gt; --out reports/&lt;名&gt;_seam_slip.json</div></div>`;
+  const w = (s.worst || [])[0] || {};
+  const mm = w.max_mm;
+  const big = typeof mm === 'number' && s.gate_mm && mm > s.gate_mm;
+  const src = s.pointer_match ? '指针件' : `旧线 ${esc(s.source_basename || '?')}（≠指针件，勿当交付判读）`;
+  return `<div class="dlvl-sec" data-testid="vw-seam-slip"><span class="dlvl-sec-k">接缝错位（seam_slip · 报告项）</span>`
+    + `<div class="dlvl-main"><b class="${big ? 'bad' : ''}">${fmtMm(mm)} mm</b> 最坏滑移`
+    + ` · p95 ${fmtMm(w.p95_mm)} · 同壳/跨件 ${fmtMm(w.in_mm)}/${fmtMm(w.cross_mm)}`
+    + ` · 超线对 ${((w.in_over || 0) + (w.cross_over || 0)).toLocaleString()} · 超线姿态 ${s.over_gate}/${s.poses || '?'} · ${src}</div>`
+    + (extra && extra.length
+      ? `<div class="dlvl-note">另有 ${extra.map(x => esc(x)).join('、')} 未采用（指针匹配优先，同组按 mtime）</div>` : '')
+    + `<div class="dlvl-note">口径：同壳=同一网格内两根骨的缝（必是可见裂口），跨件=分件间的缝（可能被穿插盖住，要配图看）；读数 ${esc(s.file)}</div>`;
+}
+
+// R24-F3：结构闸门明细（glb_gate findings）。verdict 之外，PASS_WITH_LIMITS 与 PASS 的差别
+// 原来全靠 asset.json 手写 known_limits 文字——findings 明细在此透出（摘要口径，非全量原文）。
+export function glbGateBriefHtml(gg) {
+  if (!gg)
+    return `<div class="dlvl-sec" data-testid="vw-glbgate"><span class="dlvl-sec-k">结构闸门（glb_gate）</span>`
+    + `<div class="dlvl-none">未固化：asset.json 没有 checks.glb_gate（需重跑 deliver 搬运），结构病（RIG_NO_SKIN/UNWEIGHTED_VERTS/…）无从查起</div></div>`;
+  const bad = (gg.findings || []).filter(f => f.level !== 'INFO');
+  if (!bad.length)
+    return `<div class="dlvl-sec" data-testid="vw-glbgate"><span class="dlvl-sec-k">结构闸门（glb_gate · ${esc(gg.verdict || '?')}）</span>`
+    + `<div class="dlvl-ok">无 FAIL/WARN findings</div></div>`;
+  const rows = bad.map(f =>
+    `<tr class="row"><td class="lbl ${f.level === 'FAIL' ? 'bad' : ''}">${esc(f.level)} · ${esc(f.code || '')}</td><td>${esc(f.msg || '')}</td></tr>`).join('');
+  return `<div class="dlvl-sec" data-testid="vw-glbgate"><span class="dlvl-sec-k">结构闸门（glb_gate · ${esc(gg.verdict || '?')}）</span>`
+    + `<table class="dlvl-tab"><tbody>${rows}</tbody></table>`
+    + `<div class="dlvl-note">结构病不进形变判词但决定引擎侧可用性（RIG_NO_SKIN = 引擎里是静态模型）；明细口径见 glb_gate.py</div>`;
+}
+
+/* ---------- 锐评销账队列（196）：纯派生叶子，零模块状态、无副作用（docs/169 准入线）。
+   服务端已按「先做哪条」排好（critique_log.api_view 的 open_by_age），本文件只提供：
+   队列行内再筛的排序键（与服务端同口径，防止本地筛选后顺序漂移）、
+   挂起天数的呈现与色阶、计划摘要、销账命令生成。 ---------- */
+
+// 队列排序键：与 critique_log.api_view 的 open_by_age 排序**完全同口径**——
+// 挂得久在前（无留痕排最后，不猜时点）→ 有 plan 在前 → 同域聚拢 → id。
+// 本地按 cat/tier/搜索再筛后必须重排，否则展示顺序与「先做哪条」脱节。
+export const critQueueSort = list => (list || []).slice().sort((a, b) => {
+  const ag = x => (x.age_days != null ? -x.age_days : 1);   // age 大的在前；None 排最后
+  const pa = x => ((x.plan || '').trim() ? 0 : 1);           // 有 plan 的在前
+  return (ag(a) - ag(b)) || (pa(a) - pa(b))
+    || String(a.category || '').localeCompare(String(b.category || ''))
+    || String(a.id || '').localeCompare(String(b.id || ''));
+});
+
+// 挂起天数呈现：None（无留痕/迁移前就改状态）不猜，显「未知」；否则「N 天」。
+export const critAgeText = age => (age == null ? '未知' : age + ' 天');
+// 年龄色阶（纯显示，不参与判定）：拖得越久越红。0=无留痕用灰。
+export const critAgeClass = age => {
+  if (age == null) return 'age-unknown';
+  if (age <= 7)  return 'age-new';
+  if (age <= 30) return 'age-mid';
+  return 'age-old';
+};
+// 计划摘要：取第一句（句号/分号/换行截断）。**不自动填 landed**——
+// landed 只指已落地，预填没做的方案正是 R7-F15 记录的同款错误。
+export const critPlanSummary = plan => {
+  const s = String(plan || '').trim();
+  if (!s) return '';
+  const m = s.match(/^[^。；;\n]*[。；;]?/);
+  return (m ? m[0].replace(/[。；;]+$/, '') : s).slice(0, 60);
+};
+// 销账命令生成：只产出**填好参数的 CLI 命令**供人复制执行（docs/141 红线④ + AGENTS 锐评只读）。
+// 绝不自动填 --landed（plan 第一句只是提示，人要自己改成真落地事实）。
+// 用字符串直接拼接（值已 esc，路径反斜杠在 Windows 命令行是正解）。
+export function critSettleCmd(f, rootRel = '.') {
+  const id = String(f.id || '');
+  // 命令里不预填 landed；--status 给人改（采纳/拒绝/证伪/挂起 都是合法枚举）。
+  return `python _rigcheck\\critique_log.py ${rootRel} --set-status ${id} --status 采纳 --note "<填落地说明>"`;
+}
+// 推断资产呈现：带 ⓘ 标「推断」（infer_assets 是建议值，非权威归属）。
+export const critAssetsInline = assets => {
+  const a = assets || [];
+  if (!a.length) return '<span class="crit-asset-none">—</span>';
+  return a.map(x => `<span class="crit-asset" title="推断资产（由证据/落地路径反解，非权威归属）">${esc(x)}<i>ⓘ</i></span>`).join(' ');
+};

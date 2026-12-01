@@ -1,0 +1,288 @@
+# -*- coding: utf-8 -*-
+"""genintake.py — 生成批登记一次过（2026-12-01，docs/705；119 §五 的自动化落点）
+
+    python _rigcheck\\run.py genintake <资产目录名> --zip <包/文件/通配> [...] [--dst 子目录]
+
+为什么存在：p2.0 四变体登记实测手敲 ~15 条命令、~10 分钟墙钟（obj_peek×4 → part_peek×4
+→ compare×6 → rigfit×4 → status → 手写表），每步重启解释器、同一批文件被解析 4~5 遍，
+且流程全靠当轮现推。本命令把同一条链收进**一个进程**：
+  解包/重命名（121 教训：包名会骗人——zip 成员 GBK 乱码一律按扩展名重命名为规范件名，
+  mtllib/map_* 引用同步改写）→ 逐件现势体检（obj_peek/part_peek/obj_facing/uv/rigfit，
+  全部复用既有判据，**不加新判据**）→ 两两 Δ（不挑版）→
+  机读落 `.work/variants/` + 走 status_scan/variant_scan 刷新 status.json 与变体页契约 →
+  打可粘贴 markdown 表。
+边界：解包 + 读数落盘是仅有的写侧动作；**不写 `说明.md`**（叙述归代理/人），
+**不挑版、不判定路线**——判定语义与散命令完全一致（同一批函数）。
+分工（705 收编轮定）：**散件落 Downloads、归属未定 → 先 `run.py intake` 认领**；
+已知资产目录 + 一批变体 → 本命令。**重跑前先 `run.py brief . --asset X` 查现状**：
+已有 `.work/variants/intake.json` = 登记跑过，同内容重跑是 no-op（异内容要 --force），别闷头再来一轮。
+读数两处非重复：`.work/variants/` = 资产私有现势快照（本命令写），`reports/part/` = viewer 变体页
+契约（尾部经 variant_scan 刷）——同一 part_peek 源、两个消费方。
+"""
+import json
+import os
+import re
+import shutil
+import sys
+import time
+import zipfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+sys.path.insert(0, str(HERE))
+
+import rigcheck_util  # noqa: E402  （UTF-8 stdio 兜底，GBK 管道防崩）
+rigcheck_util.ensure_utf8_stdio()
+
+MESH = (".obj", ".glb")
+AUX = (".mtl", ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".bin")
+DEFAULT_DST = "生成源（tripo3d-p2）/智能网格"
+
+
+def natural(s):
+    return [int(t) if t.isdigit() else str(t).casefold() for t in re.split(r"(\d+)", str(s))]
+
+
+def decode_name(info):
+    """zip 成员名非 UTF-8 标志位时 zipfile 按 cp437 解码；按 GBK 复原出真名（121：包名骗人，扩展名不骗）。"""
+    if info.flag_bits & 0x800:
+        return info.filename
+    try:
+        raw = info.filename.encode("cp437")
+    except UnicodeEncodeError:
+        return info.filename
+    for enc in ("gbk", "utf-8"):
+        try:
+            t = raw.decode(enc)
+            if any("一" <= c <= "鿿" for c in t):
+                return t
+        except (UnicodeDecodeError, LookupError):
+            pass
+    return info.filename
+
+
+def _tag_and_stem(name):
+    """`静羽-心愿-v3.zip` → (stem=静羽-心愿, tag=3)；认不出 -vN 则 tag=None（由调用方按序补号）。"""
+    base = re.sub(r"\.(zip|obj|glb)$", "", name, flags=re.I)
+    m = re.search(r"[-_ ]v(\d+)$", base, flags=re.I)
+    return (base[:m.start()], m.group(1)) if m else (base, None)
+
+
+def _safe(s, fb):
+    t = re.sub(r"[^\w.\-]+", "_", s, flags=re.U).strip("._-")
+    return t or fb
+
+
+def expand_srcs(pats):
+    """--zip 吃 zip/模型文件/目录/通配串；返回按自然序排的源路径（tag 缺号时按此序补 v1..vN）。"""
+    import glob as _glob
+    out = []
+    for p in pats:
+        hits = [Path(x) for x in _glob.glob(str(p))]
+        if not hits and Path(p).exists():
+            hits = [Path(p)]
+        for h in hits:
+            if h.is_dir():
+                out += sorted([q for q in h.iterdir()
+                               if q.suffix.lower() in (".zip",) + MESH], key=lambda q: natural(q.name))
+            elif h.suffix.lower() in (".zip",) + MESH:
+                out.append(h)
+    return sorted(out, key=lambda q: natural(q.name))
+
+
+def _collect_members(src):
+    """一个源（zip 或模型文件）→ [(成员名, bytes)]。模型文件连同名 .mtl/.png 兄弟一起收。"""
+    if src.suffix.lower() == ".zip":
+        with zipfile.ZipFile(src) as z:
+            out = []
+            for info in z.infolist():
+                if info.is_dir():
+                    continue
+                nm = os.path.basename(decode_name(info))
+                ext = os.path.splitext(nm)[1].lower()
+                if ext in MESH + AUX:
+                    out.append((nm, z.read(info)))
+            return out
+        # 单文件：带上同 stem 的附属
+    out = [(src.name, src.read_bytes())]
+    for sib in src.parent.glob(re.escape(src.stem) + ".*"):
+        if sib != src and sib.suffix.lower() in AUX:
+            out.append((sib.name, sib.read_bytes()))
+    return out
+
+
+def _plan_rename(members, stem, tag):
+    """成员名 → 规范名映射：主网格/mtl 用 {stem}-v{tag}.*，贴图加原名尾巴防撞。"""
+    mapping, used = {}, set()
+    for m, _ in members:
+        ext = os.path.splitext(m)[1].lower()
+        if ext in MESH:
+            nn = f"{stem}-v{tag}{ext}"
+        elif ext == ".mtl":
+            nn = f"{stem}-v{tag}.mtl"
+        else:
+            nn = f"{stem}-v{tag}_{_safe(os.path.splitext(m)[0], 'aux')}{ext}"
+        i = 2
+        while nn in used:
+            nn = f"{Path(nn).stem}_{i}{Path(nn).suffix}"
+            i += 1
+        mapping[m] = nn
+        used.add(nn)
+    return mapping
+
+
+def _fix_refs(text, mapping):
+    """mtllib / map_* 行按改名映射同步，防止重命名后断引用（obj 找不着 mtl = 丢材质）。"""
+    out = []
+    for ln in text.splitlines(keepends=True):
+        m = re.match(r"^(mtllib|map_[a-zA-Z]+)\s+(\S+)", ln)
+        if m:
+            nn = mapping.get(os.path.basename(m.group(2)))
+            if nn:
+                ln = ln[:m.start(2)] + nn + ln[m.end(2):]
+        out.append(ln)
+    return "".join(out)
+
+
+def stage(srcs, dst, force):
+    """解包/改名进 dst，返回 [{path, tag}]（仅网格件）。同内容视为 no-op，异内容无 --force 拒绝。"""
+    dst.mkdir(parents=True, exist_ok=True)
+    staged, auto = [], 0
+    for src in srcs:
+        members = _collect_members(src)
+        stem, tag = _tag_and_stem(src.name)
+        if not tag:
+            auto += 1
+            tag = str(auto)
+        mapping = _plan_rename(members, stem, tag)
+        for m, data in members:
+            ext = os.path.splitext(m)[1].lower()
+            tgt = dst / mapping[m]
+            text = None
+            if ext in (".obj", ".mtl"):
+                try:
+                    text = _fix_refs(data.decode("utf-8"), mapping)
+                except UnicodeDecodeError:
+                    text = None
+            payload = text.encode("utf-8") if text is not None else data
+            if tgt.exists() and not force and tgt.read_bytes() != payload:
+                raise SystemExit(f"[genintake] {tgt.name} 已存在且内容不同——确认要覆盖请加 --force")
+            tgt.write_bytes(payload)
+            if ext in MESH:
+                staged.append({"path": tgt, "tag": f"v{tag}"})
+        print(f"[genintake] 解包 {src.name} → " + ", ".join(sorted(mapping.values())))
+    return sorted(staged, key=lambda s: natural(s["tag"]))
+
+
+def analyze_one(p):
+    """单件现势体检：全部调用既有函数（peek/part_peek/obj_facing/uv/rigfit），零新判据。"""
+    import obj_peek
+    import part_peek
+    row = {"file": p.name}
+    if p.suffix.lower() == ".obj":
+        pk = obj_peek.peek(str(p))
+        row.update(tri=pk["tri_equiv"], verts=pk["verts"], quads_pct=pk["quads_pct"],
+                   parts=pk["weld_components"], largest_pct=pk["weld_largest_pct"],
+                   boundary=pk["weld_boundary_edges"], nonmanifold=pk["weld_nonmanifold_edges"],
+                   flip=pk["flip_edges"], neg_vol=pk["neg_vol_comps"], uv=pk["uv"], mb=pk["mb"])
+        if pk["uv"]:
+            import uv_peek
+            fvs, fvts, vt, vc, _, _ = uv_peek.parse_uv(str(p))
+            row["uv_islands"] = uv_peek.uv_island_count(fvs, fvts, vt, vc)
+    else:
+        row.update(notes="GLB 件：tri/绑定/uv 走 run.py gate 与 glb_uv_peek（本表不重复解析）")
+    pp = part_peek.analyze(str(p))
+    parts = pp.get("parts") or []
+    if isinstance(pp, list):
+        pp, parts = pp[0], (pp[0].get("parts") or [])
+    band = [x.get("y_band") or 0 for x in parts] or [0]
+    row.update(part_top=max(band), foot_parts=sum(1 for b in band if b < 0.15),
+               suspect=sum(1 for x in parts if x.get("suspect")))
+    import obj_facing
+    fr = obj_facing.analyze(str(p))
+    if fr.get("ok"):
+        row.update(front=fr.get("front"), cand="/".join(fr.get("candidates") or []),
+                   sign_conf=fr.get("sign_confidence"), height_m=fr.get("height_m"))
+    else:
+        row["front"] = f"判不出({fr.get('reason','?')[:40]})"
+    import rigfit
+    _, verdict, _ = rigfit.fit(str(p))
+    row["rigfit"] = verdict
+    return row, pp
+
+
+def wjson(path, obj):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(obj, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def run(a) -> int:
+    root = Path(a.root).resolve()
+    adir = root / a.asset
+    if not adir.is_dir():
+        raise SystemExit(f"[genintake] 找不到资产目录 {adir}")
+    srcs = expand_srcs(a.zips)
+    if not srcs:
+        raise SystemExit("[genintake] --zip 没匹配到任何 zip/模型文件")
+    dst = adir / (a.dst or DEFAULT_DST)
+    t0 = time.time()
+    staged = stage(srcs, dst, bool(getattr(a, "force", False)))
+
+    # .work/variants：119 §五 要求逐版读数落资产私有沙箱
+    work = adir / ".work" / "variants"
+    rows = []
+    for s in staged:
+        row, pp = analyze_one(s["path"])
+        row["tag"] = s["tag"]
+        pp["file"] = str(s["path"].relative_to(root)).replace("\\", "/")  # 183：读数不带绝对路径
+        wjson(work / f"{s['tag']}_part.json", pp)
+        rows.append(row)
+    objs = [s["path"] for s in staged if s["path"].suffix.lower() == ".obj"]
+    if len(objs) >= 2:
+        import obj_diff
+        import itertools
+        pairs = (list(itertools.combinations(objs, 2)) if len(objs) <= 6
+                 else list(zip(objs, objs[1:])))  # >6 版只比相邻对（同 variant_scan 防组合爆炸）
+        for x, y in pairs:
+            wjson(work / f"diff__{x.stem}__{y.stem}.json", obj_diff.diff_json(str(x), str(y)))
+    wjson(work / "intake.json", {"asset": a.asset, "dst": str(dst.relative_to(root)).replace("\\", "/"),
+                                 "generated": time.strftime("%Y-%m-%dT%H:%M:%S"), "rows": rows,
+                                 "note": "genintake 现势读数（docs/705）；叙述与选版进 说明.md，本文件不代替"})
+
+    # 刷新 status.json（原子替换同 cmd_status）+ 变体页契约读数
+    import status_scan
+    import variant_scan
+    doc = status_scan.scan_tree(root)
+    dest = HERE / "reports" / "status.json"
+    tmp = dest.with_name(dest.name + f".tmp{os.getpid()}")
+    tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, dest)
+    rec = next((r for r in doc["assets"] if r["dir"] == a.asset), None)
+    vs = variant_scan.scan_asset(root, rec, True, False) if rec else {}
+    print(f"[genintake] 体检 {len(rows)} 件 · 变体契约 parts={vs.get('parts', 0)} diffs={vs.get('diffs', 0)} · {time.time() - t0:.1f}s")
+
+    # 可粘贴表（数字全部来自上面的行，别处不再手抄）
+    print("\n—— 以下 markdown 可直接贴 `说明.md` ——\n")
+    hdr = ("版本", "三角面", "顶点", "焊后件", "最大块%", "边界边", "非流形", "绕向",
+           "UV(vt/岛)", "脚件", "可疑件", "最大带", "面朝", "rigfit")
+    print("| " + " | ".join(hdr) + " |")
+    print("|" + "---|" * len(hdr))
+    for r in rows:
+        uv = f"{r.get('uv', '—')}" + (f"/{r['uv_islands']}" if r.get("uv_islands") is not None else "")
+        face = r.get("front", "—")
+        if r.get("cand") and "/" in r["cand"]:
+            face += f"→{r['cand']}({r.get('sign_conf', '')})"
+        print("| " + " | ".join(str(x) for x in (
+            r["tag"], f"{r.get('tri', '—'):,}" if isinstance(r.get('tri'), int) else r.get('tri', '—'),
+            f"{r.get('verts', '—'):,}" if isinstance(r.get('verts'), int) else r.get('verts', '—'),
+            r.get("parts", "—"), r.get("largest_pct", "—"),
+            r.get("boundary", "—"), r.get("nonmanifold", "—"), r.get("flip", "—"),
+            uv if r.get("tri") else "glb", r.get("foot_parts", "—"), r.get("suspect", "—"),
+            f"{r.get('part_top', 0):.2f}" if r.get("part_top") is not None else "—",
+            face, r.get("rigfit", "—"))) + " |")
+    if any(r.get("uv", 1) == 0 for r in rows):
+        print("\n提醒：零 UV 白模——贴图腿回生成端重出带 UV+PBR 的权威源（116）；"
+              "朝向读数置信低时绑骨前逐件 objface --render 复核（别按本表定 import 轴）。")
+    print(f"\n下一步：读数贴 `{a.asset}/说明.md`，阶段指针手写；`run.py table --write` 回填机读块。")
+    return 0

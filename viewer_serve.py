@@ -10,6 +10,8 @@
 API（前端/均可直接 fetch）:
   GET  /api/datasources   → [{file, mtime, kb, poses, verts, uv, textures, sev_max}]
   GET  /api/intake        → [{file, mtime, kb, text}]  进门分析报告列表
+  GET  /api/critique      → 锐评结论台账只读视图（轮次/发现/覆盖 + 台账指纹；真源 reports/critique/ledger.json）
+                          （196：?view=detail&id=… 取单条详情含结清留痕；无参返回形状同 194）
   POST /api/analyze       → {"path": 绝对路径}   跑 intake 快速层, 返回报告尾部
   POST /api/defect        → {"path": .glb 绝对路径} blender 出 reports/defect/<资产>/defect_<名>.json
   POST /api/defect        → {"path": .glb, "mode":"anim"} 出 reports/defect/<资产>/animdefect_<名>.json
@@ -187,7 +189,9 @@ def defect_meta(fp):
                 "sev_max": round(worst, 2), "components": n_comps,
                 # 归属与口径（R13-F2/F5）：读数是哪件、什么模式、用了哪份探针——
                 # 只有文件名时前端只能猜，猜错就是把旧线/跨资产读数当指针件判读。
-                "mode": d.get("mode"), "skips": d.get("skips"),
+                # 195/F18：老读数缺 mode（defect_congyu_textured 等早期导出）→ 按 poses 数兜底，
+                # 与前端 normalizeD 同口径（有姿态=deform、无=structure），数据源行不再显示「—」。
+                "mode": d.get("mode") or ("deform" if poses else "structure"), "skips": d.get("skips"),
                 "poses_selected": d.get("poses_selected"),
                 "src": d.get("glb") or d.get("source") or d.get("blend") or "",
                 "probe_ref": d.get("probe_ref") or "",
@@ -545,7 +549,7 @@ def _probe_match(path, stem):
 
 
 def _whitelist_obj(rec, rel):
-    """rel 必须是该资产 model_dirs 登记过的相对路径 → 返回绝对路径，否则 None。
+    """rel 必须是该资产 model_dirs 登记过的相对路径（.obj/.glb）→ 返回绝对路径，否则 None。
     防任意路径读取/执行（render-variant / obj-three 共用同一白名单判据）。
     （155 B4）md["dir"] 曾是全文唯一硬索引：旧版 status_scan 的 status.json 缺 dir 键
     → KeyError → 请求无 HTTP 响应被砍、前端按钮永久卡 busy。全部改 .get。"""
@@ -553,7 +557,7 @@ def _whitelist_obj(rec, rel):
         mdir = md.get("dir")
         if not mdir:
             continue
-        for n in md.get("objs") or []:
+        for n in (md.get("objs") or []) + (md.get("glbs") or []):
             if n == rel:
                 cand = os.path.normpath(os.path.join(ROOT, mdir, n))
                 return cand if os.path.isfile(cand) else None
@@ -571,11 +575,14 @@ def _partmap(adir):
     pdir = os.path.join(REPORTS, "part", adir)
     stems = {}
     for md in rec.get("model_dirs") or []:
-        for n in md.get("objs") or []:
-            # v3：objs 现记相对 md 的路径（可能含子层，如 智能网格/x.obj）。
+        # R27（docs/704）：GLB 变体也进变体页；objs/glbs 同契约（相对 md 的路径）。
+        for n in (md.get("objs") or []) + (md.get("glbs") or []):
+            # v3：清单现记相对 md 的路径（可能含子层，如 智能网格/x.obj）。
             # 读数文件名契约是 <件名>_parts.json 不带子层 → stem 取 basename。
             stem = os.path.splitext(os.path.basename(n))[0]
-            e = {"name": n, "dir": md["dir"], "registered": False, "url_md": "/" + quote(md["dir"] + "/" + n)}
+            e = {"name": n, "dir": md["dir"], "registered": False,
+                 "format": os.path.splitext(n)[1].lower().lstrip("."),
+                 "url_md": "/" + quote(md["dir"] + "/" + n)}
             jp = os.path.join(pdir, stem + "_parts.json")
             if os.path.isfile(jp):
                 try:
@@ -774,6 +781,16 @@ class Handler(SimpleHTTPRequestHandler):
         if p == "/api/refimgs":
             qs = parse_qs(urlparse(self.path).query)
             return self._json(_refimgs(qs.get("dir", [""])[0]) or {})
+        if p == "/api/critique":     # 194：锐评结论台账只读供给（轮次/发现/覆盖 + 台账指纹）。
+            #                            真源仍是 reports/critique/ledger.json，本接口不改台账；
+            #                            坏 JSON 由 critique_log.api_view 降级成 error 字段，不打崩请求。
+            #                            196：?view=detail&id=… 取单条详情（含结清留痕 status_history）；
+            #                            无参 / ?view=index 的返回形状与 194 一致（既有契约断言依赖它）。
+            import critique_log
+            qs = parse_qs(urlparse(self.path).query)
+            view = (qs.get("view", ["index"])[0] or "index")
+            fid = qs.get("id", [None])[0]
+            return self._json(critique_log.api_view(ROOT, view=view, fid=fid))
         if p == "/api/partmap":      # 142/E3：变体(F2)+分件(F3)只读供给，数据=E2 契约路径
             qs = parse_qs(urlparse(self.path).query)
             return self._json(_partmap(qs.get("dir", [""])[0]))
@@ -789,7 +806,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"error": "status.json 无此资产（先跑 run.py status）"}, 404)
             src = _whitelist_obj(rec, rel)
             if src is None:
-                return self._json({"error": f"该 obj 不在 {adir} 的登记件清单里（先跑 variant_scan）"}, 400)
+                return self._json({"error": f"该件不在 {adir} 的登记件清单里（先跑 variant_scan）"}, 400)
             # 缓存键含子目录：旧版只取 basename(rel)，不同子目录同名 obj 会共用同一份
             # _three.json → 第二件命中第一件缓存串读数（2026-12-01 复核）。rel 是相对 model_dir 的路径。
             stem = os.path.splitext(rel.replace("\\", "/"))[0].replace("/", "__")
@@ -1027,10 +1044,15 @@ class Handler(SimpleHTTPRequestHandler):
             rec = _status_asset(adir)
             if rec is None:
                 return self._json({"error": "status.json 无此资产（先跑 run.py status）"}, 404)
-            # 白名单：obj 必须是该资产 model_dirs 里登记过的相对路径——防任意路径读取/执行
+            # 白名单：件必须是该资产 model_dirs 里登记过的相对路径——防任意路径读取/执行
             src = _whitelist_obj(rec, rel)
             if src is None:
-                return self._json({"error": f"该 obj 不在 {adir} 的登记件清单里（先跑 variant_scan）"}, 400)
+                return self._json({"error": f"该件不在 {adir} 的登记件清单里（先跑 variant_scan）"}, 400)
+            if src.lower().endswith(".glb"):
+                # GLB 变体直接用变体页 3D 诊断（obj_three 纯 Python），不走 Blender 分色渲染：
+                # part_color 的 OBJ 导入链会把 GLB 当另一套流程，且本阶段无分色诉求。
+                return self._json({"error": "GLB 变体不走 Blender 分色渲染：直接看变体页 3D 诊断",
+                                   "hint": "GLB 已在「变体 → 3D / 4模同框」可交互查看"}, 400)
             if not BLENDER:
                 return self._json({"error": "找不到 blender.exe",
                                    "hint": _BLENDER_HINT}, 500)
