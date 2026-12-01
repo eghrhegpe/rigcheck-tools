@@ -39,7 +39,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from riglib import bind_action, clear_pose, edge_lengths, fetch_tris, mesh_children, neutralize_double_deform, sample_world  # noqa: E402  （edge_lengths/fetch_tris/sample_world：探针侧唯一实现）
-from rigcheck_util import argv_after_ddash, components, gate_mm, stitch, write_json  # noqa: E402  （R9-F3/F6：连通块与闸门口径唯一实现）
+from rigcheck_util import argv_after_ddash, components, gate_mm, repo_rel, stitch, write_json  # noqa: E402  （R9-F3/F6：连通块与闸门口径唯一实现）
 import seam_slip as SS  # noqa: E402
 
 
@@ -244,8 +244,8 @@ def main():
     comp_id, n_comp = components(nv, edges_g)
     report = {
         "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
-        "source": os.path.abspath(a.glb),
-        "glb": os.path.abspath(a.glb),
+        "source": repo_rel(a.glb),
+        "glb": repo_rel(a.glb),
         "mode": "anim",
         "space": "gltf_yup_world",
         "armature": arm.name,

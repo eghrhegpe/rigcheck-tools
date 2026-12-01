@@ -14,7 +14,7 @@ import sys
 from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rigcheck_util import load_obj_faces  # noqa: E402  （OBJ v/f 解析+焊接映射唯一实现，R16-F6）
+from rigcheck_util import load_obj_faces, repo_rel  # noqa: E402  （OBJ v/f 解析+焊接映射唯一实现，R16-F6）
 
 
 def _ufind(a, b, parent):
@@ -127,7 +127,7 @@ def peek(path):
     sheet_comps = sum(1 for v in vol.values() if abs(v) < 1e-8)
 
     return {
-        "file": os.path.abspath(path),
+        "file": repo_rel(path),
         "mb": round(os.path.getsize(path) / 1048576, 2),
         "verts": nv, "uv": nvt, "normals": nvn,
         "faces": sum(arity.values()),

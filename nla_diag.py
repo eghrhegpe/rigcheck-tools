@@ -12,7 +12,7 @@ from collections import Counter
 
 import os as _rcu_os, sys as _rcu_sys
 _rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
-from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
+from rigcheck_util import parse_kv_argv as opts, repo_rel  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 
 
 def main():
@@ -20,7 +20,7 @@ def main():
     o = opts()
     out = o.get("out", "_rigcheck/reports/nla_diag.json")
 
-    rep = {"blend": bpy.data.filepath, "armatures": [], "actions": []}
+    rep = {"blend": repo_rel(bpy.data.filepath), "armatures": [], "actions": []}
 
     for arm in bpy.data.objects:
         if arm.type != "ARMATURE":

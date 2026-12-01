@@ -19,7 +19,7 @@ def _fmt_ratio(r: float) -> str:
 def fit_obj(path: str, bones: int | None = None):
     """OBJ：纯 Python（复用 obj_peek 的解析与焊接模拟）。返回 (rows, verdict)。"""
     from obj_peek import peek
-    from rigcheck_util import BUDGET_TIERS, _ratio_band, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT
+    from rigcheck_util import BUDGET_TIERS, BONES_MIN, _ratio_band, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT
 
     p = peek(path)
     tri = p["tri_equiv"]
@@ -41,14 +41,14 @@ def fit_obj(path: str, bones: int | None = None):
                 + " / ".join(marks),
         "超标先减面/分件再谈绑定（002）" if tri > BUDGET_TIERS["pc"]["tri"] else "")
 
-    # ② 面骨比预测（骨数还不存在，按目标骨架估；@150=pc 档、@60=最小可用）
-    bl = (bones,) if bones else (150, 60)
+    # ② 面骨比预测（骨数还不存在，按目标骨架估；@pc 档目标骨数、@合规下限各报一档）
+    bl = (bones,) if bones else (BUDGET_TIERS["pc"]["bones"], BONES_MIN)
     est = "｜".join(f"@{b}骨={_fmt_ratio(tri / b)}（{_ratio_band(tri / b)}）" for b in bl)
-    r60 = tri / (bones or 60)
+    r60 = tri / (bones or BONES_MIN)
     row("BLOCKED" if r60 > RATIO_BAND_HARD_SPLIT else ("WARN" if r60 > RATIO_BAND_DOABLE else "OK"),
         "面骨比", f"预测 {est}",
-        "" if r60 <= RATIO_BAND_DOABLE else (">10,000 绑不动这块面——先减面" if r60 > RATIO_BAND_HARD_SPLIT
-                                else ">2,000 硬分段必现——预算二级骨链或接受 known_limits"))
+        "" if r60 <= RATIO_BAND_DOABLE else (f">{RATIO_BAND_HARD_SPLIT:,} 绑不动这块面——先减面" if r60 > RATIO_BAND_HARD_SPLIT
+                                else f">{RATIO_BAND_DOABLE:,} 硬分段必现——预算二级骨链或接受 known_limits"))
 
     # ③ 焊接（连通块 / 重合顶点；焊接模拟已内建在 peek 里）
     if p["components"] > 100:

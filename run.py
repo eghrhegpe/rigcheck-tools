@@ -32,7 +32,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import status_scan  # run.py status 的实现体（同目录，纯 stdlib 不开 Blender）
 import blender_path  # Blender 可执行文件发现的唯一实现
 from rigcheck_util import pad as _pad, ensure_utf8_stdio  # 纯 Python 侧唯一实现（status_scan 共用）
-from rigcheck_util import BUDGET_TIERS, _ratio_band  # 预算分档/档位口径（R15-F4：下沉到 util，断开 rigfit→run 反向依赖）
+from rigcheck_util import BUDGET_TIERS, BONES_MIN, _ratio_band  # 预算分档/档位口径（R15-F4：下沉到 util，断开 rigfit→run 反向依赖）
+from rigcheck_util import RATIO_BAND_SMOOTH, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT
 from rigcheck_tools import TOOLS, DELIVER_CHAIN  # 编排脚本名集中台账（R15-F1/F8）+ deliver 三向映射（R15-F2/F9）
 
 HERE = Path(__file__).resolve().parent
@@ -85,10 +86,11 @@ def cmd_budget(a) -> int:
     for name, tri, bones, ratio, morph, verdict in rows:
         print(_pad(name, 34) + _pad(f"{tri:,}", 13) + _pad(str(bones), 6)
               + _pad(f"{ratio:,.0f} {_ratio_band(ratio)}", 20) + _pad(str(morph), 6) + verdict)
-    print("\n面/骨分带：≤500 顺 / ≤2,000 可做 / ≤10,000 硬分段必现 / >10,000 这根骨绑不动这块面")
+    print(f"\n面/骨分带：≤{RATIO_BAND_SMOOTH:,} 顺 / ≤{RATIO_BAND_DOABLE:,} 可做 / "
+          f"≤{RATIO_BAND_HARD_SPLIT:,} 硬分段必现 / >{RATIO_BAND_HARD_SPLIT:,} 这根骨绑不动这块面")
     print("门槛来源：三角面=VRChat 与手游行业口径；骨数=工程取值（自定，非外标）。")
-    print("BONES_LOW = 未达该 tier 的目标骨数（如 pc=150），不等于不合格——"
-          "合规下限是 ≥60 且含手指链（AGENTS 绑骨入口），73 骨 Rigify 件照样 PASS_WITH_LIMITS。")
+    print(f"BONES_LOW = 未达该 tier 的目标骨数（如 pc={BUDGET_TIERS['pc']['bones']}），不等于不合格——"
+          f"合规下限是 ≥{BONES_MIN} 且含手指链（AGENTS 绑骨入口），73 骨 Rigify 件照样 PASS_WITH_LIMITS。")
     print("这不是出库闸门：超标不等于资产坏，等于这份网格不该直接进绑定。")
     return 1 if bad else 0
 
@@ -375,35 +377,11 @@ def _crash(step: str, p, rep=None) -> bool:
     return True
 
 
-def parse_bind(text: str) -> tuple[str, list[str]]:
-    """把 check_bind.py 的输出翻成 manifest 的 --bind 取值 + 人看的明细"""
-    notes, lines = [], [ln.strip() for ln in text.splitlines() if " verts=" in ln]
-    if not lines:
-        return "-", ["未解析到网格行"]
-    verdict = "ok"
-    for ln in lines:
-        m = re.search(r"verts=\s*(\d+) vgroups=\s*(\d+) weighted=\s*(\d+)", ln)
-        s = re.search(r"(OK:\S+|SKIP_\w+|NO_VGROUPS|NO_ARMATURE_MODIFIER|MODIFIER_TARGET_MISSING|VGROUP_NAMES_NOT_BONES)", ln)
-        if not m or not s:
-            continue
-        verts, weighted, status = int(m.group(1)), int(m.group(3)), s.group(1)
-        if status.startswith("SKIP"):
-            notes.append(f"{ln.split()[0]}: 跳过（场景道具，{verts} 顶点无顶点组）")
-            continue
-        notes.append(f"{ln.split()[0]}: weighted {weighted}/{verts} {status}")
-        if status == "NO_VGROUPS" or weighted < verts:
-            verdict = "no-weights" if verdict == "ok" else verdict
-        elif status in {"NO_ARMATURE_MODIFIER", "MODIFIER_TARGET_MISSING"}:
-            verdict = "no-modifier" if verdict == "ok" else verdict
-        elif status == "VGROUP_NAMES_NOT_BONES":
-            verdict = "names-mismatch" if verdict == "ok" else verdict
-    return verdict, notes
-
-
 def parse_bind_records(recs: list[dict]) -> tuple[str, list[str]]:
-    """check_bind.py --out 的 JSON → 与 parse_bind 同口径的 (verdict, notes)。
+    """check_bind.py --out 的 JSON → manifest 的 (verdict, notes) —— 绑定判据的唯一通道。
 
-    R8-F2：这是主通道；parse_bind(text) 只作旧版 check_bind 的回退。
+    R8-F2 开 JSON 通道，R31-F1 删掉旧的 stdout 正则回退：两份同构判据并存时，
+    探针改文案只会让回退那份静默漂移，不会让它报错。
     """
     notes, verdict = [], "ok"
     for r in recs or []:
@@ -540,23 +518,20 @@ def cmd_deliver(a) -> int:
     print("2/4 绑定")
     _fresh(bind_rep)
     p = in_blender(blend, _script("check_bind"), ["--out", str(bind_rep)], verbose=a.verbose)
-    if p.returncode >= 2:
-        print(f"  注意： 绑定步崩溃（rc={p.returncode}）——本轮无读数，不固化，退出码 2")
+    if _crash("绑定步", p, bind_rep):
         return 2
-    recs = None
     try:
         recs = json.loads(bind_rep.read_text(encoding="utf-8")).get("records")
     except (OSError, ValueError):
         recs = None
-    if recs is not None:
-        bind, bind_notes = parse_bind_records(recs)
-        extra = sorted({x for r in recs for x in (r.get("extra") or [])})
-    else:
-        # 旧版 check_bind（无 --out）回退：文本正则解析；有输出就提示升级
-        print("    注意： check_bind 未产出 JSON，退回文本解析（R8-F2 回退路径）")
-        bind, bind_notes = parse_bind(p.stdout)
-        extra = sorted({tok.split(":", 1)[1] for ln in p.stdout.splitlines()
-                        for tok in ln.split() if tok.startswith("+extra:")})
+    if not recs:
+        # R31-F1：绑定判据只留 JSON 一条通道。旧的文本正则回退与 parse_bind_records
+        # 是同构的两份判据，探针改文案就静默漂移——宁可不出数，不出第二份数。
+        # 空 records 同样按无读数：零网格时「没有一条不合格」不等于「全部合格」。
+        print("  注意： 绑定步 JSON 无 records——本轮无读数，不固化，退出码 2")
+        return 2
+    bind, bind_notes = parse_bind_records(recs)
+    extra = sorted({x for r in recs for x in (r.get("extra") or [])})
     print(f"  → bind={bind}" + ("" if bind == "ok" else "  注意："))
     for n in bind_notes:
         print(f"    {n}")
@@ -1506,7 +1481,8 @@ def _run_deliver_contract() -> int:
 def cmd_doctor(a) -> int:
     """一条命令串跑全部秒级体检：status + layout + docslint + table + toollint + critique + viewer + flowcheck + backup_manifest。
     注意不是纯只读：status 会刷新 status.json、backup 会重算 backup_manifest.sha256，其余才只读。
-    收编原孤儿工具（flowcheck/docs_lint/backup_manifest 不再各自为战）；提交前跑一次。"""
+    收编原孤儿工具（flowcheck/docs_lint/backup_manifest 不再各自为战）；提交前跑一次。
+    `--tests` 追加 selftest（R31-F3：test_*.py 有了执行入口）——它约 +26s，默认不串，免得「秒级」口径失真。"""
     # R8-F5：不再给 Namespace 打补丁（a.json=...），改为调用处显式传参；
     # argparse 路径（run.py status --json x）仍由 _UNSET 哨兵读 a.json。
     checks = [
@@ -1524,6 +1500,9 @@ def cmd_doctor(a) -> int:
         ("flowcheck", lambda: _run_flowcheck(a.asset)),
         ("backup_manifest", _run_backup),
     ]
+    if getattr(a, "tests", False):
+        checks.append(("selftest", lambda: cmd_selftest(
+            argparse.Namespace(only="", verbose=a.verbose))))
     failed = []
     for name, fn in checks:
         print(f"\n── doctor/{name} " + "─" * 40)
@@ -1541,6 +1520,8 @@ def cmd_doctor(a) -> int:
         print(f"doctor ❌ 未通过：{', '.join(failed)}")
         return 1
     print("doctor ✅ 全部通过")
+    if not getattr(a, "tests", False):
+        print("  · 测试件没在串里（默认只保「秒级」口径）：run.py selftest 或 doctor --tests")
     return 0
 
 
@@ -1620,6 +1601,51 @@ def cmd_newasset(a) -> int:
     if a.dry:
         argv += ["--dry"]
     return new_asset.main(argv)
+
+
+_TEST_TIMEOUT = 600   # 单件上限（秒）：全套约 26s，超 10 分钟只可能是挂住
+
+
+def cmd_selftest(a) -> int:
+    """跑 `_rigcheck/test_*.py`（R31-F3：这批件此前只在注释里被引用，没有任何执行入口）。
+
+    **cwd = 主仓根**：test_stage_strategies / test_variant_scan 按 `_rigcheck/reports/...`
+    取真树，在工具仓目录里跑会读不到件（实测一个报 `_rigcheck/_rigcheck/reports/status.json`
+    不存在、一个报「只命中 0/12 件」——都是 cwd 假设，不是判据错）。
+    一次跑全并汇总（别学旧的逐条 fail：修一条才看见下一条）。
+    """
+    files = sorted(p for p in HERE.glob("test_*.py") if not a.only or a.only in p.name)
+    if not files:
+        print(f"× 没找到测试件（--only={a.only} 过滤后为空）")
+        return 1
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")   # 子件 print ✓ 撞 GBK 控制台（docs/143）
+    rows, bad = [], []
+    t_all = time.time()
+    for p in files:
+        t0 = time.time()
+        try:
+            r = subprocess.run([sys.executable, str(p)], cwd=str(ROOT), env=env,
+                               capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", timeout=_TEST_TIMEOUT)
+            rc, out = r.returncode, (r.stdout or "") + (r.stderr or "")
+        except subprocess.TimeoutExpired:
+            rc, out = 124, f"超时 >{_TEST_TIMEOUT}s"
+        tail = [ln.strip() for ln in out.splitlines() if ln.strip()]
+        digest = tail[-1][:78] if tail else "（无输出）"
+        mark = "✓" if rc == 0 else "✗"
+        rows.append((p.name, rc, time.time() - t0, mark, digest))
+        if rc:
+            bad.append(p.name)
+        print(f"  {mark} {p.name:<24} rc={rc:<4} {time.time() - t0:5.1f}s  {digest}")
+        if rc and a.verbose:
+            for ln in tail[-25:]:
+                print("      " + ln)
+    print(f"\nselftest：{len(files) - len(bad)}/{len(files)} 通过"
+          f"（cwd=主仓根，共 {time.time() - t_all:.0f}s）")
+    if bad:
+        print("× 未通过：" + ", ".join(bad))
+        return 1
+    return 0
 
 
 def main(argv=None) -> int:
@@ -1725,7 +1751,8 @@ def main(argv=None) -> int:
     rf = sub.add_parser("rigfit", help="绑前适配度预检：面数/面骨比/焊接/UV/翻面/材质，逐项判定+动作（OBJ 纯 Python，GLB 复用 glb_gate）",
                         parents=[common])
     rf.add_argument("path", help="生成件 .obj 或交付件 .glb")
-    rf.add_argument("--bones", type=int, default=0, help="按指定骨数预测面骨比（默认报 @150 与 @60 两档）")
+    rf.add_argument("--bones", type=int, default=0,
+                    help=f"按指定骨数预测面骨比（默认报 @{BUDGET_TIERS['pc']['bones']} 与 @{BONES_MIN} 两档）")
     rf.add_argument("--tier", default="pc", choices=sorted(BUDGET_TIERS), help="GLB 预算档位")
     rf.set_defaults(func=cmd_rigfit)
 
@@ -1811,7 +1838,14 @@ def main(argv=None) -> int:
     dc.add_argument("path", nargs="?", default=".", help="仓库根")
     dc.add_argument("--asset", default=None,
                     help="可选：给 flowcheck 指定单资产目录（它是单资产体检，不给则 SKIP）")
+    dc.add_argument("--tests", action="store_true",
+                    help="把 test_*.py 也串进来跑（约 +26s，会打破 doctor 的「秒级」口径，故默认不跑）")
     dc.set_defaults(func=cmd_doctor)
+
+    st = sub.add_parser("selftest", help="跑 _rigcheck/test_*.py（cwd 固定主仓根，一次跑全并汇总）",
+                        parents=[common])
+    st.add_argument("--only", default="", help="只跑名字含此子串的测试件")
+    st.set_defaults(func=cmd_selftest)
 
     gi = sub.add_parser("genintake",
                         help="生成批登记一次过（705）：zip/模型 → 规范改名入库 → 逐件体检+两两Δ → 刷 status/变体页 → 出可贴 `说明.md` 的表（119 §五）",

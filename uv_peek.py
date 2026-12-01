@@ -155,6 +155,7 @@ def main(path, json_out=None):
 
     tex_missing = []
     tex_found = 0
+    seen = set()
     if mtllib:
         base = os.path.dirname(os.path.abspath(path))
         mtl_path = os.path.join(base, mtllib)
@@ -165,8 +166,13 @@ def main(path, json_out=None):
             with open(mtl_path, "r", encoding="utf-8", errors="replace") as f:
                 for line in f:
                     p = line.split()
-                    if p and p[0] in ("map_Kd", "map_Ks", "map_Bump", "map_Ke") and len(p) > 1:
-                        tex = " ".join(p[1:])
+                    if p and p[0] in ("map_Kd", "map_Ks", "map_Bump", "map_Ke", "map_Pr", "map_Pm") and len(p) > 1:
+                        # 文件名 = 末 token；MTL 选项参数（-bm 强度 / -s 缩放…）在中间，
+                        # 旧写法 join(p[1:]) 会把参数拼进文件名 → 假报「贴图缺失」（4Kpbr 件复现）
+                        tex = p[-1]
+                        if tex in seen:
+                            continue
+                        seen.add(tex)
                         if os.path.exists(os.path.join(mtl_dir, tex)):
                             tex_found += 1
                         else:

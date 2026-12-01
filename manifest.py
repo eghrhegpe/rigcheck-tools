@@ -14,7 +14,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 from datetime import datetime
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rigcheck_util import resolve  # noqa: E402  （读数路径读侧对偶：仓内相对/历史绝对都吃，docs/217）
 
 
 def load(p):
@@ -514,7 +518,7 @@ def main():
     if gate is not None and args.glb:
         target = os.path.normcase(os.path.abspath(args.glb))
         for r in gate.get("records", []):
-            if os.path.normcase(os.path.abspath(r["file"])) == target:
+            if os.path.normcase(str(resolve(r["file"]))) == target:
                 rec = r
                 break
         if rec is None:

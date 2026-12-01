@@ -24,7 +24,9 @@ backup_file_list.txt）排除，否则它们罗列所有文件名会让每份副
 
 只读纪律：本工具**只报不删**。要删必须人逐条确认、走回收站，不在工具里做。
 排除：第三方 clone/引擎/缓存/快照/工具源码——不排除 $dst 与 upstream 则整份报告是废数
-（实测 $dst 自带几十个 python 标准库重复文件，与本项目资产无关）。
+（实测 `$dst` = MikuMikuDance 安装包，自带 MMD 内嵌的 Python `Lib/` 标准库树，
+几十个「重复文件」全是 CPython 自带，与本项目资产无关。2026-12-02 整夹移出仓库 →
+`D:/GameDev/sandbox/MikuMikuDance`；名单保留，同名目录再出现仍跳）。
 
 GBK 防护：main() 里 sys.stdout.reconfigure(utf-8)，Windows 控制台中文路径会炸。
 """
@@ -39,7 +41,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import SNAPSHOT_BACKUP_DIR  # 单一来源（docs/148）
 
-# 整夹跳过：第三方 / 缓存 / 快照 / 引擎自带。$dst 是 Blender 便携版 python 树，
+# 整夹跳过：第三方 / 缓存 / 快照 / 引擎自带。$dst 是 MMD 安装包（自带 Python 树），
 # upstream 是 6 个第三方 clone（509 个 md），混进来结果全是它们的重复。
 SKIP_DIRS = {
     ".git", "upstream", "$dst", "node_modules", "__pycache__", ".workbuddy",
@@ -88,16 +90,20 @@ def _classify(rel: str) -> tuple[str, str]:
 def collect_refs(root: Path, targets: set[str]) -> dict[str, list[tuple[str, str]]]:
     """扫描文本文件，找 targets 里的文件名被谁引用 → {文件名: [(引用者rel, 命中字段)]}。
 
-    targets 传待判组里所有 basename。命中判据：文件名作为完整 token 出现在文本里
-    （前后不是字母数字/下划线/点/斜杠），避免 `uni_bake_n.png` 误命中 `uni_bake_n@2x.png`。
+    命中判据：文件名作为完整 token 出现在文本里（前后不是字母数字/下划线/点/斜杠），
+    避免 `uni_bake_n.png` 误命中 `uni_bake_n@2x.png`。实现为**一条按长度降序的组合正则**
+    单遍 finditer + 每文件每目标只记首现（`docs/1004` 同族 A/B：与逐目标 search 逐条等价，
+    261MB 语料 195.7s→10.1s，19.3×——逐目标 50 遍全文扫是 `run.py dedup` 190s 的全部来历）。
     字段名用于报告里说明"被谁引用"——尤其 textures[].img 是 viewer 同目录读图的硬引用。
     """
     root = Path(root).resolve()
     hits: dict[str, list[tuple[str, str]]] = {t: [] for t in targets}
-    # 按 basename 建正则，一次扫描文本比对所有目标
+    if not targets:
+        return hits
     import re
-    pats = {t: re.compile(r"(?<![A-Za-z0-9_./\\-])" + re.escape(t) + r"(?![A-Za-z0-9_./\\-])")
-            for t in targets}
+    alts = sorted(targets, key=len, reverse=True)
+    comb = re.compile(r"(?<![A-Za-z0-9_./\\-])(?:"
+                      + "|".join(re.escape(t) for t in alts) + r")(?![A-Za-z0-9_./\\-])")
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS and d not in WORK_DIRS]
         for fn in filenames:
@@ -113,11 +119,15 @@ def collect_refs(root: Path, targets: set[str]) -> dict[str, list[tuple[str, str
                 text = p.read_text(encoding="utf-8", errors="replace")
             except OSError:
                 continue
-            for t, pat in pats.items():
-                if pat.search(text):
-                    # 判定命中类型：textures[].img 是最硬的（viewer 同目录读图）
-                    kind = "textures[].img硬引用" if '"img"' in text and t in text else "引用"
-                    hits[t].append((rel, kind))
+            has_img = '"img"' in text  # 老法每命中重扫一遍全文，这里文件级判一次
+            seen: set[str] = set()
+            for m in comb.finditer(text):
+                t = m.group(0)
+                if t in seen:
+                    continue
+                seen.add(t)
+                kind = "textures[].img硬引用" if has_img else "引用"
+                hits[t].append((rel, kind))
     return hits
 
 

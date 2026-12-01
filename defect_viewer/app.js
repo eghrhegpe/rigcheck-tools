@@ -16,12 +16,13 @@ import { cacheGet, cacheSet, cacheAge, clearCaches, cacheDel, cachedJson } from 
 import { STAGE_MIN, STAGE_CMD, PANESET, PAGE_META, D_TAB_SPECS, D_TAB_BY_KEY,
   V_TAB_SPECS, V_TABS, V_TAB_BY_KEY, VMIRROR, ROLE_LABEL, REF_ORDER, BAND5, BAND_EDGES,
   C_TAB_SPECS, C_TAB_BY_KEY,
-  UV_Q, UV_DISPOSE, UV_CODE_CLASS,
-  TEX_Q, TEX_DISPOSE, TEX_CODE_CLASS,
+  UV_Q, UV_DISPOSE, UV_CODE_CLASS, uvDispose,
+  TEX_Q, TEX_DISPOSE, TEX_CODE_CLASS, texDispose,
   UV_BLUR_PX_PER_M, UV_AMPLE_PX_PER_M, UV_OVER_PX_PER_M, UV_HOT_COLORS, UV_HOT_LEGEND, UV_DISPOSE_METHOD_MUTED,
+  UV_ISLAND_GATE, BONES_MIN, BUDGET_TIERS,
   RATIO_BAND_SMOOTH, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT,
-  glbStemOf, jsonStemOf, MATCH_NOTE, matchNote, STOPS,
-  FLAG_SPEC, FLAG_NAME, FLAG_COLOR, flagCodeOf, partActionOf, PART_ACTIONS, partActionWeight, VOL_NA,
+  glbStemOf, jsonStemOf, MATCH_NOTE, matchNote, STOPS, SEV_HEX, UV_REV, TEX_REV,
+  FLAG_SPEC, FLAG_NAME, FLAG_COLOR, flagCodeOf, partActionOf, PART_ACTIONS, PART_ACTION_LABELS, partActionWeight, VOL_NA,
   TOPO_NAME } from './js/configs.js';
 // 拆分第五批（2026-11-30）：右侧面板/抽屉 UI 域 → js/ui.js（panelTab 状态、开合、Escape/Tab 焦点圈定）。
 import { createUi } from './js/ui.js';
@@ -93,9 +94,11 @@ async function loadJson(url) {
 const _stat0 = await _statP;
 let stat = _stat0;
 const _urlAsset = (_stat0?.assets || []).find(a => a.dir === q.get('asset')) || null;
-// mm/gate 四档色阶（与热力条同语义），文字侧/数据源卡共用
+// mm/gate 四档色阶（与热力条同语义），文字侧/数据源卡共用。
+// 色值不再手抄：SEV_HEX 由 configs.js 从 STOPS 派生（旧版顶档手抄成 '#ff7bd5'，与 STOPS/图例的
+// #c81e6e 分叉——同一条数据在热力条与文字表上显示两种颜色，2026-12-02 收口）。
 const sevCss = mm => mm == null ? 'var(--dim)'
-  : mm < gate*2 ? '#ffd23f' : mm < gate*4 ? '#ff8c42' : mm < gate*8 ? '#e5484d' : '#ff7bd5';
+  : mm < gate*2 ? SEV_HEX[0] : mm < gate*4 ? SEV_HEX[1] : mm < gate*8 ? SEV_HEX[2] : SEV_HEX[3];
 // datasources 与 DATA 并行拉（原先串行多等一次 RTT）
 const _metasP = fetch('/api/datasources').then(r => r.ok ? r.json() : null).catch(() => null);
 let metas = await _metasP;
@@ -463,7 +466,7 @@ async function renderVariantGuide(idx = _vPicked) {
     const a = partActionOf(p);
     acts[a.label] = (acts[a.label] || 0) + 1;
   }
-  const actText = ['回生成端补面', '本地翻法线', '本地修边', '正常薄壳', '未识别']
+  const actText = PART_ACTION_LABELS
     .filter(k => acts[k]).map(k => `${k} ${acts[k]}`).join(' · ') || '无';
   const longBand = cp.filter(p => bandSpan(p) >= 3).length;   // 167-2：按 bbox 跨度，不再用重心 y_band 冒充跨度
   const GUIDE = {
@@ -838,17 +841,19 @@ function renderVariantBudget() {
   const tri = a.tri, bones = a.joints || 0, morph = a.morph || 0;
   const ratio = bones ? tri / bones : 0;
   // 档位判据单源在 rigcheck_util（经生成件 readout_contract.js → configs.js import），
-  // 前端不再手抄 500/2000/10000——与 UV 阈值同范式，toollint/uv-mirror 一并校验防漂移。
+  // 前端不再手抄 500/2000/10000，也不抄 PC 档 80,000 / 合规下限 60——
+  // 与 UV 阈值同范式，toollint/uv-mirror 按「名字形状 + 值锁」两边一起校，防漂移。
   const band = !bones ? '骨数未知' : ratio <= RATIO_BAND_SMOOTH ? '顺' : ratio <= RATIO_BAND_DOABLE ? '可做'
     : ratio <= RATIO_BAND_HARD_SPLIT ? '硬分段必现' : '这根骨绑不动这块面';
+  const PC_TRI = BUDGET_TIERS.pc.tri, PC_BONES = BUDGET_TIERS.pc.bones;
   const bad = [];
-  if (tri > 80000) bad.push(`三角面 ${tri.toLocaleString()} > PC 档 80,000`);
-  if (bones && bones < 60) bad.push(`骨数 ${bones} < 合规下限 60（须含手指链）`);
+  if (tri > PC_TRI) bad.push(`三角面 ${tri.toLocaleString()} > PC 档 ${PC_TRI.toLocaleString()}`);
+  if (bones && bones < BONES_MIN) bad.push(`骨数 ${bones} < 合规下限 ${BONES_MIN}（须含手指链）`);
   el.hidden = false;
   el.innerHTML = `<div class="vb-title">入场预算 <span class="vb-note">按资产指针件 · 不是出库闸门 · 口径同 run.py budget</span></div>
     <div class="vb-grid">
-      <div><span>三角面</span><b style="color:${tri > 80000 ? '#ffb347' : 'var(--tx)'}">${tri.toLocaleString()}</b><i>PC 档 ≤80,000</i></div>
-      <div><span>骨</span><b style="color:${bones && bones < 60 ? '#ffb347' : 'var(--tx)'}">${bones || '—'}</b><i>下限 60 · 档位目标 150</i></div>
+      <div><span>三角面</span><b style="color:${tri > PC_TRI ? '#ffb347' : 'var(--tx)'}">${tri.toLocaleString()}</b><i>PC 档 ≤${PC_TRI.toLocaleString()}</i></div>
+      <div><span>骨</span><b style="color:${bones && bones < BONES_MIN ? '#ffb347' : 'var(--tx)'}">${bones || '—'}</b><i>下限 ${BONES_MIN} · 档位目标 ${PC_BONES}</i></div>
       <div><span>面/骨</span><b>${bones ? Math.round(ratio).toLocaleString() : '—'}</b><i>${band}</i></div>
       <div><span>表情</span><b>${morph}</b><i>morph targets</i></div>
     </div>${bad.length ? `<div class="vb-warn">⚠ ${bad.join(' · ')}</div>` : ''}`;
@@ -972,6 +977,8 @@ async function renderVariant() {
 }
 /* ---------- 选版线索（docs/717）：只读 variant_select.py 落盘读数，页面不现算、不排名。
    红线继承 141/155：viewer 只画不判——候选/名次来自探针 JSON，指针分叉只提示不静默改。 */
+/* 名次新鲜度标注（docs/720）：unpinned = 存量读数无源件指纹，既不叫「新鲜」也不叫「陈旧」。 */
+const FRESH_MARK = { stale: '旧件读数', missing: '源件丢失', unpinned: '无指纹', rev_skew: '旧判据读数' };
 function renderVariantSelection(pm, names) {
   const title = $('variantSelectionTitle'), chart = $('variantSelectionChart');
   if (!title || !chart) return;
@@ -993,22 +1000,23 @@ function renderVariantSelection(pm, names) {
         ? '✓ 与 asset.json 已登记基准版一致'
         : `⚠ 已登记基准版 ${esc(base.registered_baseline)}，与读数候选分叉——未改指针（docs/717）`)
     : '尚无 asset.json 基准版指针';
-  title.innerHTML = `📊 同批选版线索<span class="sel-note">${esc(sel.level || 'topology')} · 同批互比 · #名次=基准版候选序（非单项排名） · 展示映射非判据</span>`;
+  title.innerHTML = `📊 同批选版线索<span class="sel-note">${esc(sel.level || 'topology')} · 同批互比 · #名次=基准版候选序（非单项排名） · 展示映射非判据 · ⏳=读数新鲜度存疑、✱=同批内读数全等的派生件（docs/720）</span>`;
   const metricRows = (sel.metrics || []).map(m => {
     const max = Math.max(1, ...vs.map(v => Number(v.metrics?.[m.key] || 0)));
     const rows = vs.map(v => {
       const val = Number(v.metrics?.[m.key] || 0);
       const pct = Math.max(0, Math.min(100, val / max * 100)).toFixed(1);
       return `<div class="sel-row${v.is_baseline ? ' top' : ''}" data-testid="vw-variant-selection-row"
-          data-name="${esc(v.name)}" title="${esc(v.name)}：${esc(m.label)} ${val}（越低越好，同批互比）">
-          <span class="sel-name">#${v.rank} ${esc(stemOf(v.name))}</span>
+          data-name="${esc(v.name)}" title="${esc(v.name)}：${esc(m.label)} ${val}（越低越好，同批互比）${v.freshness_note ? ' · ' + esc(v.freshness_note) : ''}">
+          <span class="sel-name">#${v.rank}${v.rank_trusted ? '·可信#' + v.rank_trusted : ''} ${esc(stemOf(v.name))}${v.freshness && v.freshness !== 'fresh' ? ' ⏳' + (FRESH_MARK[v.freshness] || v.freshness) : ''}${v.dup_n > 1 ? ' ✱同读数×' + v.dup_n : ''}</span>
           <span class="sel-track" aria-hidden="true"><i class="sel-bar" style="width:${pct}%"></i></span>
           <span class="sel-val">${val.toLocaleString()}</span></div>`;
     }).join('');
     return `<div class="sel-metric"><div class="sel-lbl">${esc(m.label)}（越低越好 · 条长按本批最大值归一，仅展示）</div>${rows}</div>`;
   }).join('');
+  const warns = (sel.warn || []).map(w => `⏳ ${esc(w)}`).join('<br>');
   chart.innerHTML = `<div class="sel-baseline${base.registered_baseline && !base.pointer_matches ? ' warn' : ''}">
-      🧭 候选基准版：<b>${esc(stemOf(base.name))}</b> · ${esc(base.basis || '按落盘排序')}<br>${note}</div>
+      🧭 候选基准版：<b>${esc(stemOf(base.name))}</b> · ${esc(base.basis || '按落盘排序')}<br>${note}${warns ? '<br>' + warns : ''}</div>
     ${metricRows}
     <div class="sel-foot">${esc(sel.caveat || '')}<br>
       可复核：<code>python _rigcheck\\variant_select.py --asset "${esc(sel.asset || '')}"</code>
@@ -1087,7 +1095,7 @@ async function renderRedrawCandidates(pm, picks) {
   const diag = msg => `<div data-testid="vw-redraw-diag" style="border:1px dashed #7a5a3a;background:#2a2420;color:#ffb347;border-radius:8px;padding:8px;font-size:11px;margin-bottom:8px">局部重绘候选：${esc(msg)}</div>`;
   let cj = null;
   try {
-    const url = '/' + dir.split('/').map(encodeURIComponent).join('/') + '/局部重绘候选.json';
+    const url = '/api/auxjson?dir=' + encodeURIComponent(dir) + '&name=' + encodeURIComponent('局部重绘候选.json');
     cj = await cachedJson('redraw', dir, url);
   } catch (e) { return diag('候选 JSON 读取失败：' + String(e)); }
   if (!cj || !Array.isArray(cj.candidates)) return diag('候选 JSON 结构不符（缺 candidates 数组）');
@@ -1159,15 +1167,16 @@ async function renderVariantAdvice(pm, picks, dd) {
     if (sus.length) {
       const counts = {};
       for (const { act } of sus) counts[act.label] = (counts[act.label] || 0) + 1;
-      const countText = ['回生成端补面', '本地翻法线', '本地修边', '正常薄壳', '未识别']
+      const countText = PART_ACTION_LABELS
         .filter(k => counts[k]).map(k => `${k} ${counts[k]}`).join(' · ');
-      const regen = counts['回生成端补面'] || 0;
+      const regenLabel = PART_ACTION_LABELS[0];   // 处置序第一位 = 回生成端（rank 最高），别在此写死标签
+      const regen = counts[regenLabel] || 0;
       // 数据表只给「每版一句结论」。逐件清单（件号/规模/带/判据/处置）在「分件预期」tab 已经是正经表格，
       // 这里再铺 8 行圆点文字 = 同一份 part_peek 读数的劣质副本，且把矩阵挤成阅读障碍（用户 2026-12-01 反馈）。
       items.push(`<div style="margin-bottom:6px"><b style="color:#ffb347">${esc(p.name)}</b>
         可疑 ${sus.length}/${p.full.parts.length} 件：${countText}<br>
-        ${regen ? `<b>「回生成端补面」判据命中 ${regen} 件</b>——判据候选，不等于必须重生成；先看 3D/渲染是否真缺件。`
-                : '<b>没有命中回生成端补面的件</b>（负体积/非流形本地修，薄壳属正常）。'}</div>`);
+        ${regen ? `<b>「${esc(regenLabel)}」判据命中 ${regen} 件</b>——判据候选，不等于必须重生成；先看 3D/渲染是否真缺件。`
+                : `<b>没有命中${esc(regenLabel)}的件</b>（负体积/非流形本地修，薄壳属正常）。`}</div>`);
     } else {
       items.push(`<div style="margin-bottom:6px"><b style="color:#7bd88f">${esc(p.name)}</b>：无可疑件（拓扑健康）。
         下一步 = 回对应生成端重生成带 UV+贴图的版本作权威源（119：UV/贴图本地补不回来）。</div>`);
@@ -1276,7 +1285,7 @@ async function renderPart() {
   const rows = ordered.map(({ p, i, act }) => {
     const sp = bandSpan(p), warn = sp >= 3;
     return `<tr data-part="${i}"><td>#${i}</td><td style="color:${act.color}; white-space:nowrap">${act.label}</td><td>${p.verts.toLocaleString()}</td><td>${p.faces.toLocaleString()}</td>
-     <td title="b/χ 拓扑类型（docs/712）：开放薄面不算可疑件${p.nm_verts ? `；非流形顶点 ${p.nm_verts}（焊接后口径，只作信息位）` : ''}">${TOPO_NAME[p.topo] || '—'}${p.nm_verts ? `<span style="color:var(--dim); font-size:10px"> ↑${p.nm_verts}</span>` : ''}</td>
+     <td title="b/χ 拓扑类型（docs/712）：开放薄面不算可疑件${p.nm_verts ? `；非流形顶点 ${p.nm_verts}（焊接后口径，同壳自折为主，只作信息位）` : ''}${p.shells > 1 ? `；本件由 ${p.shells} 块零容差壳被 0.1mm 焊接并成 → 不同件粘在一起（拆件摆太近），docs/712 §落地四` : ''}">${TOPO_NAME[p.topo] || '—'}${p.nm_verts ? `<span style="color:var(--dim); font-size:10px"> ↑${p.nm_verts}</span>` : ''}${p.shells > 1 ? `<span style="color:var(--amber); font-size:10px"> ‡${p.shells}壳</span>` : ''}</td>
      <td style="color:${bndTone(p)}" title="边界边/顶点 ${p.verts ? ((p.boundary_edges || 0) / p.verts * 100).toFixed(1) : '—'}%">${p.boundary_edges}</td>
      <td>${p.nonmanifold_edges}</td><td>${p.flip_edges}</td>
      <td>${p.y_band} ${bandLabel(p.y_band)}</td>
@@ -1441,7 +1450,7 @@ async function renderTexturePane() {
     </div>
     ${switched ? `<div class="irep">指针件无贴图或无读数，已切到 <code>${esc(stemOf(r))}</code>；点下表可回指针件。</div>` : ''}
     <div class="uv-qs">${blocks}</div>
-    <p class="uv-q-do">下一步：${esc(TEX_DISPOSE[r.verdict] || TEX_DISPOSE.OK)}</p>
+    <p class="uv-q-do">下一步：${esc(texDispose(r.verdict))}</p>
     <div class="uv-tbl-wrap"><table class="uv-tbl" data-testid="vw-tex-table"><tbody>` +
     rs.map((x, i) => {
       const cc = TEX_CODE_CLASS[x.verdict] || 'warn';
@@ -1469,7 +1478,7 @@ async function renderS35Bridge(dir) {
   if (!dir) return empty('未选资产');
   let cj = null;
   try {
-    const url = '/' + dir.split('/').map(encodeURIComponent).join('/') + '/S3.5检查.json';
+    const url = '/api/auxjson?dir=' + encodeURIComponent(dir) + '&name=' + encodeURIComponent('S3.5检查.json');
     cj = await cachedJson('s35', dir, url);
   } catch (e) { return empty('读取失败：' + (e?.message || e)); }
   if (!cj || !Array.isArray(cj.checks)) return empty('文件不存在或结构不符');
@@ -1559,7 +1568,7 @@ async function renderUVPane() {
     const cls = muted ? 'info' : (UV_CODE_CLASS[c.code] || 'warn');
     const nums = {
       method: num('vt', (r.vt ?? 0).toLocaleString()) + num('UV 岛', r.uv_islands)
-        + num('闸门', UV_GATE_ISLAND) + num('材质', r.materials),
+        + num('闸门', UV_ISLAND_GATE) + num('材质', r.materials),
       quality: num('岛级 median', isl.median, ' px/m') + num('大岛最糊', isl.worst_major, ' px/m')
         + num('低密度岛', isl.blurred_lt500, ' 个') + num('占表面', isl.blur_area_pct, '%')
         + num('三角级极差', td.spread_x, '×'),
@@ -1583,7 +1592,7 @@ async function renderUVPane() {
       <p class="uv-q-ans"><b class="code ${cls}">${esc(c.code || '—')}</b> ${esc(c.text || '—')}</p>
       <p class="uv-q-num">${nums}</p>
       ${pic}
-      <p class="uv-q-do${muted ? ' muted' : ''}">下一步：${esc(muted ? UV_DISPOSE_METHOD_MUTED : (UV_DISPOSE[c.code] || UV_DISPOSE.OK))}</p>
+      <p class="uv-q-do${muted ? ' muted' : ''}">下一步：${esc(muted ? UV_DISPOSE_METHOD_MUTED : uvDispose(c.code))}</p>
     </section>`;
   }).join('');
 
@@ -1651,17 +1660,17 @@ async function renderUVPane() {
   renderUVHot(rs, dir);
 }
 
-/* UV 读数指纹：与 _rigcheck/glb_uv_peek.py 的 REV 同步——改了判据没重跑读数，页面自己说「旧判据」。
-   岛数闸门同源于 rigcheck_util.UV_ISLAND_GATE（200），此处只为显示，不参与判定。 */
-const UV_REV_EXPECT = '2026-12-01b';
-const UV_GATE_ISLAND = 200;
+/* UV 读数指纹：值不再手抄——UV_REV 由 readout_contract.js 从 glb_uv_peek.py 的 REV 生成，
+   toollint/uv-code-tables 双向锁（改了判据没重生成契约 = 红；前端再写裸字面量 = 红）。
+   岛数闸门同此不在此声明：值走生成件 import 的 UV_ISLAND_GATE，只用于显示、不参与判定。 */
+const UV_REV_EXPECT = UV_REV;
 /* 三问块的选中读数下标（编排状态，与 _uvHotSrc/_uvHotIdx 同族，留在 app.js 不外提）。 */
 let _uvSel = 0, _uvManual = null;   // _uvManual={dir,stem}：手动选中后不再被自动退档弹回
 
 /* 贴图页（docs/210）读数指纹与选中状态——与 UV 那套同形。
-   REV 同步 _rigcheck/glb_texture_peek.py（改判据没重跑读数，页面自己说「旧判据」）。
+   REV 走生成件 import 的 TEX_REV（同 UV_REV，不再手抄字面量）。
    _texSel/_texManual={dir,stem}：手动选中后不被自动退档弹回（同 _uvManual，195 修过的坑）。 */
-const TEX_REV_EXPECT = '2026-12-01a';
+const TEX_REV_EXPECT = TEX_REV;
 let _texSel = 0, _texManual = null;
 
 /* 165：UV 热区定位——用 glb_uv_peek 的 worst_islands_world（归一化身高带 y∈[0,1] × 左右 x）
@@ -3169,8 +3178,8 @@ function renderPoseList() {
   list.innerHTML = '';
   D.poses.forEach((p, i) => {
     const r = p.max_mm / gate;
-    const bg = r < 2 ? '#3a331d' : r < 4 ? '#3d2417' : r < 8 ? '#3a1d1d' : '#3a1430';
-    const fg = r < 2 ? '#ffd23f' : r < 4 ? '#ff8c42' : r < 8 ? '#e5484d' : '#ff7bd5';
+    const bg = r < 2 ? '#3a331d' : r < 4 ? '#3d2417' : r < 8 ? '#3a1d1d' : '#3a1430';   // 暗色底是主题变体，非 STOPS 派生，故保留手写法
+    const fg = r < 2 ? SEV_HEX[0] : r < 4 ? SEV_HEX[1] : r < 8 ? SEV_HEX[2] : SEV_HEX[3];
     const div = document.createElement('div');
     div.className = 'pose';
     div.setAttribute('data-testid', 'vw-pose-item');   // 152/AI 契约：条目可寻址（下标在 data-pose-index）

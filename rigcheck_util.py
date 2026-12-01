@@ -7,6 +7,48 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
+
+# 仓库根（本文件在 _rigcheck/ 下；AGENTS：_rigcheck 是 clone 到本目录的独立仓库）
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def repo_rel(p) -> str:
+    """读数里的件路径：仓库内一律存 POSIX 相对路径，仓库外才保留绝对路径。
+
+    AGENTS「路径只写仓库相对路径」（绝对路径换机即废；2026-12-02 实测 reports/ 读数里
+    路径型引用 48.4% 含盘符）。**消费侧必须兼容老读数的绝对形式**——
+    见 status_scan 的 seam source 归属解析；只改写侧会让旧读数当场失去归属。
+    """
+    if not p:
+        return ""
+    q = Path(str(p))
+    # 相对输入按 CWD 解析（与旧写法 os.path.abspath 同语义）：探针多由 run.py 在
+    # _rigcheck/ 或仓库根起 blender，按根拼会把 reports/ 这类相对路径接错地方。
+    q = (q if q.is_absolute() else Path.cwd() / q).resolve()
+    try:
+        return q.relative_to(REPO_ROOT).as_posix()
+    except ValueError:
+        return q.as_posix()
+
+def resolve(p):
+    """读数里的件路径 → 绝对 Path（`repo_rel` 的读侧对偶）。
+
+    相对写法先按 CWD、再按仓库根找第一个存在的（探针既可能由 run.py 在仓库根起，
+    也可能在 `_rigcheck/` 下起）；历史读数的绝对写法原样返回。
+    都不存在时返回仓库根拼的那条，让调用方自己判 `exists()` 并报「件丢失」，
+    而不是在这里静默返回一个指向 CWD 的假路径。
+    """
+    if not p:
+        return None
+    q = Path(str(p))
+    if q.is_absolute():
+        return q
+    for base in (Path.cwd(), REPO_ROOT):
+        c = base / q
+        if c.exists():
+            return c
+    return REPO_ROOT / q
 
 # 闸门口径唯一来源：AGENTS「四条闸门」＝ 身高 × 0.9%（边长绝对增量，mm）。
 # 2026-11-29 锐评 R9-F6 实测前有三种写法（0.009 / 0.9/100 / 带 max(1.0)），口径唯一而实现三份。
@@ -98,6 +140,11 @@ BUDGET_TIERS = {
     # 目标 ≤1,500。bones=0 表示不查骨数（道具通常无骨）。
     "prop":      {"tri": 1500,  "bones": 0},
 }
+
+# 骨数合规下限（AGENTS「入场预算」：≥60 且含手指链）。与 tier 的**目标骨数**是两回事——
+# pc 档目标 150，未达只报 BONES_LOW（提示该网格该补骨），不等于不合格；60 以下才是合规红线。
+# 2026-12-01 收口：此前 60 散在 run.py 提示文案、rigfit 预测档与 viewer 前端三处手抄。
+BONES_MIN = 60
 
 # 迁移快照夹（2026-11-30，docs/148）：docs/148 存储改造把旧布局整树搬来备份、按 v3 命名迁回根后，
 # 物理保留在盘上当快照，**整夹退出版本控制**（.gitignore 已排除，3.7 GB 模型也不该进 git）。

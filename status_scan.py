@@ -21,6 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rigcheck_util import pad as _pad  # noqa: E402  纯 Python 侧唯一实现（run.py 共用）
 from rigcheck_util import implicit_main_outfit  # noqa: E402  顶层主服装隐式服装（docs/716）
+from rigcheck_util import repo_rel, resolve  # noqa: E402  指针路径写侧相对化 + 读侧对偶（docs/217）
 
 
 def _mt(p: Path) -> datetime:
@@ -440,7 +441,8 @@ def _resolve_ptr(root: Path, d: Path, raw: str):
     pp = Path(raw)
     cands = [pp] if pp.is_absolute() else [root / raw, d / raw]
     hit = next((c for c in cands if c.exists()), None)
-    return str(hit or cands[0]), hit
+    # 存仓内相对（AGENTS「路径只写仓库相对路径」）；hit 仍是绝对 Path 供 exists/mtime 用
+    return repo_rel(str(hit or cands[0])), hit
 
 
 def _prehash_pointers(root: Path, dirs) -> dict:
@@ -468,9 +470,9 @@ def _prehash_pointers(root: Path, dirs) -> dict:
             for key in ("blend", "glb"):
                 raw = block.get(key)
                 if raw:
-                    _, hit = _resolve_ptr(root, d, raw)
+                    ptr, hit = _resolve_ptr(root, d, raw)
                     if hit:
-                        paths.add(str(hit))
+                        paths.add(ptr)   # 键必须与 scan_asset 查表用的 ent["path"] 同形（都是 repo_rel）
     if not paths:
         return {}
     from concurrent.futures import ThreadPoolExecutor
@@ -504,7 +506,7 @@ def _check_file_staleness(ent, block, label, key, pre_sha, sha_man, flag, genera
     p = ent["path"]
     if not touched and not frozen:
         return
-    actual = pre_sha.get(p) or _sha256(Path(p))
+    actual = pre_sha.get(p) or _sha256(resolve(p))
     if not actual:
         ent["stale"] = "unreadable" if touched else None
         return
@@ -936,14 +938,18 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None) -> dict:
                 continue
             src = str(sd.get("source") or "")
             parts = src.replace("\\", "/").split("/")
-            # source 惯例 = 绝对路径 <盘符>/<...>/assets-3d-model/<资产目录>/<子目录>/<件>。
-            # 认资产目录段 = root.name 那一段的下一段；认不出（source 缺/相对路径/非本仓）就跳过，
+            # 老读数的 source 是绝对路径（<盘符>/…/assets-3d-model/<资产目录>/…）→ 认 root.name 的下一段；
+            # 新写法是仓内相对（rigcheck_util.repo_rel）→ 首段即资产目录。两种都认不出就跳过，
             # 绝不按文件名猜归属（AGENTS：路径只认事实，别靠命名法）。
             asset_seg = None
             for i, seg in enumerate(parts):
                 if seg == root.name and i + 1 < len(parts):
                     asset_seg = parts[i + 1]
                     break
+            if asset_seg is None and parts and (root / parts[0]).is_dir():
+                # 新写法的 source 是仓库相对路径（rigcheck_util.repo_rel）：没有 root.name 段，
+                # 首段就是资产目录。只认绝对写法会让切换后的读数全体失去归属。
+                asset_seg = parts[0]
             if asset_seg != d.name:
                 continue
             # source 指的不是当前交付指针 GLB（asset.json files.glb）→ 旧线读数，界面要显形。
@@ -1109,23 +1115,52 @@ def scan_md_pointers(root: Path) -> list:
             continue
         misses = []
 
+        # 两类合法引用不算悬空（2026-12-02 加，此前一律判红逼人改死证据）：
+        # ① schema 示例/通配：`生成源（…）/…`、`_split/{face,hair}.obj`、占位名 `v1/x.obj`。
+        #    顶部注释早写了「`…`/`*`/`~` 不匹配」，但那三个字符只从段名正则里排除，
+        #    `（…）` 走的是 MODEL_DIR_SRC 的括号分支、`{}` 压根没进字符类——所以漏网。
+        # ② 行内显式声明 `dangling-ok`：文档**故意**引用已丢失的件作证据（如 docs/100 的
+        #    `莲-50k-最终绑定.blend`，正文已写「当前已不在盘」）。这类改了反而毁证据。
+        def _example(ref: str) -> bool:
+            return ("…" in ref or "{" in ref or "*" in ref
+                    or bool(re.search(r"(?:^|/)(?:x|N|X|<[^>]+>)\.(?:blend|glb|obj|mtl|png|jpg|md)$", ref)))
+
+        def _optout(pos: int) -> bool:
+            # 允许标在本行，或标在**上文 3 行内**（代码围栏里的命令不能塞注释，只能标在 ``` 之前）。
+            # range 的 stop 是开区间，取 ln-4 才是「本行 + 上 3 行」——写 ln-3 实测少一行，豁免失效。
+            ln = text.count("\n", 0, pos)
+            return any(k >= 0 and k < len(lines) and "dangling-ok" in lines[k]
+                       for k in range(ln, ln - 4, -1))
+
+        lines = text.splitlines()
         for m in _RE_REF_ABS.finditer(text):
             x, dn, sub, fn = m.group(1), m.group(2), m.group(3) or "", m.group(4)
             if ".." in fn or ".." in x.replace("../", "") or ".." in sub:
                 continue
+            ref = f"{x}/{dn}/{sub}{fn}"
+            if _example(ref) or _optout(m.start()):
+                continue
             if not _cached("e", root / x) and not _cached("e", md.parent / x):
-                kind = "dir_missing"  # 资产目录整个不在，比单文件缺失更该报
+                # x 也可能是**服装相对**前缀（docs/717 的规范写法：`私服/生成源（…）/对照记录.md`），
+                # 这类在任意资产目录下能解析出来就不算悬空——此前只把 x 当仓库根段，误报过。
+                if not any(_cached("e", sd / x) for sd in subdirs):
+                    kind = "dir_missing"  # 资产目录整个不在，比单文件缺失更该报
+                else:
+                    kind = classify(dn + "/" + sub, fn, [sd / x for sd in subdirs])
             else:
                 kind = classify(dn + "/" + sub, fn, [root / x, md.parent / x])
             if kind:
-                misses.append({"ref": f"{x}/{dn}/{sub}{fn}", "kind": kind})
+                misses.append({"ref": ref, "kind": kind})
         for m in _RE_REF_REL.finditer(text):
             dn, sub, fn = m.group(1), m.group(2) or "", m.group(3)
             if ".." in fn or ".." in sub:
                 continue
+            ref = f"{dn}/{sub}{fn}"
+            if _example(ref) or _optout(m.start()):
+                continue
             kind = classify(dn + "/" + sub, fn, [md.parent, root])
             if kind:
-                misses.append({"ref": f"{dn}/{sub}{fn}", "kind": kind})
+                misses.append({"ref": ref, "kind": kind})
         if misses:
             out.append({"md": md.relative_to(root).as_posix(),
                         "misses": misses[:12], "n": len(misses)})
@@ -1157,7 +1192,7 @@ def scan_tree(root: Path) -> dict:
     yellow = sum(1 for a in assets for f in a["flags"] if f["level"] == "yellow") \
         + sum(d["n"] for d in dangling)
     return {"generated": datetime.now().astimezone().isoformat(timespec="seconds"),
-            "root": str(root), "assets": assets, "other_dirs": others,
+            "root": repo_rel(root) or ".", "assets": assets, "other_dirs": others,  # 仓内一律相对（docs/217）
             "md_dangling": dangling, "red": red, "yellow": yellow}
 
 

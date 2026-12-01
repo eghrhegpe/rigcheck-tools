@@ -25,6 +25,7 @@ from collections import Counter
 from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rigcheck_util import repo_rel, resolve  # noqa: E402  （读数路径单源：仓内一律相对 + 读侧对偶，docs/217）
 from rig_families import verdict as anatomy_verdict  # noqa: E402  （同目录口径模块，无第三方依赖）
 from glbchunk import parse_strict as _parse_strict, read_accessor as _read_accessor, \
     NUM_COMPONENTS as _NUM_COMPONENTS  # noqa: E402  （容器+accessor 唯一实现，R9-F5/R16-F7）
@@ -84,7 +85,7 @@ def accessor_rows(g, binc, idx):
 
 
 def gate(path, edge_mm=0.0):
-    rec = {"file": os.path.abspath(path), "findings": []}
+    rec = {"file": repo_rel(path), "findings": []}
     try:
         g, binc, nbytes = parse_glb(path)
     except Exception as e:  # noqa: BLE001 - 结构坏了就是 FAIL
@@ -388,7 +389,7 @@ def main(argv=None):
     if zone_split:
         from status_scan import is_model_dir_name
         for r in records:
-            segs = os.path.dirname(os.path.abspath(r["file"])).split(os.sep)
+            segs = str(resolve(r["file"]).parent).split(os.sep)
             r["zone"] = "source" if any(is_model_dir_name(s) for s in segs) else "delivery"
             r["counted"] = r["zone"] != "source"
     else:
@@ -421,7 +422,7 @@ def main(argv=None):
 
     report = {
         "generated": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
-        "root": os.path.abspath(args.path),
+        "root": repo_rel(args.path),
         "counts": counts,
         "counts_source": counts_source,
         "records": records,

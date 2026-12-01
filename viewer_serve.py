@@ -42,6 +42,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import ensure_utf8_stdio, write_json  # noqa: E402  （UTF-8 stdio 兜底唯一实现）
 from rigcheck_util import duplicate_variant_scope, variant_readout_stem  # noqa: E402  （多服饰同名读数，docs/714）
 from rigcheck_util import implicit_main_outfit  # noqa: E402  （顶层主服装隐式 tab，docs/716）
+from rigcheck_util import resolve  # noqa: E402  （前端回传的指针路径可能是仓内相对，docs/217）
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)                       # 仓库根
@@ -146,6 +147,24 @@ def _asset_dir_ok(adir: str):
     if not adir:
         return "资产目录名缺失"
     return _path_component_ok(adir, "资产目录名")
+
+def _asset_aux_json(adir, fname):
+    """R28-F13：资产根可选登记 JSON 的统一出口（局部重绘候选/S3.5检查）。
+    缺文件回 200+{exists:false}，别让前端裸 fetch 每次加载吃一发 404+console error。
+    路径只认 status.json 登记过的资产目录 + 白名单文件名，不接受任意路径。"""
+    rec = _status_asset(str(adir or "").replace("\\", "/").rstrip("/"))
+    if rec is None:
+        return {"error": "status.json 无此资产（先跑 run.py status）"}
+    if fname not in ("局部重绘候选.json", "S3.5检查.json"):
+        return {"error": "文件名不在白名单"}
+    fp = os.path.normpath(os.path.join(ROOT, rec["dir"], fname))
+    if not fp.startswith(os.path.normpath(ROOT) + os.sep) or not os.path.isfile(fp):
+        return {"exists": False, "file": fname}
+    try:
+        return {"exists": True, **_load_json_checked(fp)}
+    except Exception as e:
+        return {"exists": True, "error": f"JSON 解析失败: {e}"}
+
 
 def _kind(name):
     """数据源类型：defect/animdefect=缺陷导出（可渲染），其余是 B 层体检读数（仅列表展示）"""
@@ -955,6 +974,9 @@ class Handler(SimpleHTTPRequestHandler):
         if p == "/api/texture":      # 210：贴图审核页读数（PBR 槽位/外链/尺寸），=_uvreports 同构
             qs = parse_qs(urlparse(self.path).query)
             return self._json(_texreports(qs.get("dir", [""])[0]))
+        if p == "/api/auxjson":      # R28-F13：资产根可选登记 JSON（缺文件=200 exists:false）
+            qs = parse_qs(urlparse(self.path).query)
+            return self._json(_asset_aux_json(qs.get("dir", [""])[0], qs.get("name", [""])[0]))
         if p == "/api/intake":
             out = []
             d = os.path.join(REPORTS, "intake")
@@ -1099,7 +1121,7 @@ class Handler(SimpleHTTPRequestHandler):
                                        f"建 asset.json 后补 refs.{'outfits.' + outfit + '.' if outfit else ''}{'character_art' if role == 'art' else 'views.' + role} = {rel}"})
 
         if p == "/api/analyze":      # 快速层: intake_watch 纯 Python
-            path = req.get("path", "")
+            path = str(resolve(req.get("path", "")) or "")
             if not os.path.isfile(path):
                 return self._json({"error": f"文件不存在: {path}"}, 400)
             # 只收 intake_watch 能解析的模型格式（R160：此前任意本机文件都会被当资产喂给分析器）
@@ -1212,7 +1234,7 @@ class Handler(SimpleHTTPRequestHandler):
                                "pngs": [os.path.basename(x) for x in pngs]})
 
         if p == "/api/defect":       # 深检层: blender defect_export (GLB 形变模式) / 动作模式
-            path = req.get("path", "")
+            path = str(resolve(req.get("path", "")) or "")
             mode = req.get("mode", "deform")
             # R160：此前任意 mode 值都静默落到 deform 分支并回 ok——拼错=假绿灯
             if mode not in ("deform", "anim"):

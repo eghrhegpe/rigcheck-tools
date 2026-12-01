@@ -5,6 +5,10 @@ asset.json 里 files.blend/glb 锁死了绝对路径，换机器/挪目录即失
 本脚本只改 files.blend / files.glb（含多服饰 files.outfits.<服装> 同名槽），其余字段
 （known_limits / geometry / rig / checks）原样保留，不重跑 Blender、不动闸门读数。
 用法：python normalize_asset_paths.py [root]
+
+**同族工具**：`relocate_paths.py`（2026-12-02）是全量口径——`reports/**/*.json` + `*/asset.json`
+里任何「整串以仓根开头」的值，且保格式/保行尾/保 mtime（`docs/217`）。本件只治 asset.json 的
+`files.*` 两键，deliver 链的历史账（`143`）仍指它，故两者都留。
 """
 from __future__ import annotations
 

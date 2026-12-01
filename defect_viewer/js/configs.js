@@ -4,12 +4,16 @@
 // 对 import 绑定不存在——跨文件的导入在任何顶层语句执行前就已就绪。
 // 依赖状态的函数（sevCss/applyGating 等读 gate/curAsset）留在 app.js，表在这里只放数据。
 import { UV_BLUR_PX_PER_M, UV_AMPLE_PX_PER_M, UV_OVER_PX_PER_M,
+  UV_ISLAND_GATE, BONES_MIN, BUDGET_TIERS, GATE_HEIGHT_RATIO,
   RATIO_BAND_SMOOTH, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT,
   BAND_EDGES as BAND_EDGES_JUDGE, BAND_NAMES as BAND_NAMES_JUDGE,
-  FLAG_SPEC as FLAG_SPEC_JUDGE } from './readout_contract.js';
+  FLAG_SPEC as FLAG_SPEC_JUDGE,
+  UV_CODES, TEX_CODES, UV_REV, TEX_REV } from './readout_contract.js';
 export { UV_BLUR_PX_PER_M, UV_AMPLE_PX_PER_M, UV_OVER_PX_PER_M,
+  UV_ISLAND_GATE, BONES_MIN, BUDGET_TIERS, GATE_HEIGHT_RATIO,
   RATIO_BAND_SMOOTH, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT,
-  BAND_EDGES_JUDGE as BAND_EDGES };
+  BAND_EDGES_JUDGE as BAND_EDGES,
+  UV_CODES, TEX_CODES, UV_REV, TEX_REV };
 
 /* ---------- 阶段轴置灰（F8）：页起始阶段 > a.pointer → 灰 + tooltip 给原因与下一步（141 红线⑤显示原因不报错） ---------- */
 // 阶段码对齐教程层（skill 决策表 + docs/018 七站）：S1 参考图 / S2 生成 / S3 体检选版 /
@@ -135,9 +139,16 @@ export const UV_DISPOSE = {
   NON_POT: '贴图边长非 2 的幂 → mipmap 不生效（AGENTS 贴图硬规矩），回生成端重出 2 的幂尺寸。',
   OK: '本轨无红线，不必动。',
 };
-export const UV_CODE_CLASS = { PASS: 'ok', BLUR_MINOR: 'warn', SPREAD: 'warn', NO_TEX: 'warn',
+/* SPREAD 键已删（2026-12-02）：glb_uv_peek 从 2026-12-01b 起就不发这个码（极差只作观感轨说明文字，
+   故意不进判词排序，见该文件 :222 注释）——留着 = 死键，且 toollint/uv-codes 按探针码表比对，多键即红。 */
+export const UV_CODE_CLASS = { PASS: 'ok', BLUR_MINOR: 'warn', NO_TEX: 'warn',
   SAMPLE_FORBIDDEN: 'warn', SAMPLE_OK: 'ok', NO_UV: 'bad', BLUR_MAJOR: 'bad',
   NON_POT: 'bad', DRAWCALL_WARN: 'warn', DRAWCALL_BAD: 'bad', OK: 'ok' };
+/* 未知码不许静默变绿（C1 收口）：旧写法 `UV_DISPOSE[c.code] || UV_DISPOSE.OK` 在探针加新码而
+   前端忘补时，会把红线渲染成「本轨无红线，不必动」——比报错更坏。这里回一句显式警示，
+   同时 toollint/uv-codes 已在提交面拦住「码表缺项」，运行时兜底只防旧读数。 */
+export const uvDispose = code => (code in UV_DISPOSE ? UV_DISPOSE[code]
+  : `未知判据码 ${code}（前端处置表缺项）——重跑 \`toollint.py --write-viewer-contract\` 并补 configs.js`);
 
 /* ---------- 贴图页两问（docs/210，REV 2026-12-01a）：PBR 槽位 / 成本。 ----------
    与 UV 三问分工：UV 页量「UV 结构」（岛数/密度），本页量「贴图与材质结构」（槽位齐不齐/外链闭合/尺寸）。
@@ -163,6 +174,9 @@ export const TEX_DISPOSE = {
 };
 export const TEX_CODE_CLASS = { NO_IMAGE: 'warn', EXTERNAL_IMG: 'bad', NON_POT: 'bad',
   PBR_INCOMPLETE: 'bad', DRAWCALL_WARN: 'warn', DRAWCALL_BAD: 'bad', OK: 'ok' };
+/* 同 uvDispose：未知码不许静默变绿（贴图页那侧同族坑，1448 行旧写法 `|| TEX_DISPOSE.OK`）。 */
+export const texDispose = code => (code in TEX_DISPOSE ? TEX_DISPOSE[code]
+  : `未知判据码 ${code}（前端处置表缺项）——重跑 \`toollint.py --write-viewer-contract\` 并补 configs.js`);
 
 /* ---------- UV 热区配色（195）：绝对阈值分档，与 _rigcheck/glb_uv_peek.py 的 --uvmap band 同档同色 ----------
    **只为显示，不参与判定**：判据单源是 rigcheck_util 的 UV_BLUR_PX_PER_M / UV_AMPLE_PX_PER_M，
@@ -201,6 +215,10 @@ export const FOCUSABLE_SEL = 'a[href],button:not([disabled]),input:not([disabled
 /* ---------- 调色标尺：mm/gate 比值 → 颜色锚点（对数标尺，1×黄 8×紫）。
    sevColor() 读模块级 gate，留 app.js；这里只放标尺数据。 ---------- */
 export const STOPS = [[1, 0xffd23f], [2, 0xff8c42], [4, 0xe5484d], [8, 0xc81e6e]];
+/* 四档文字色阶从 STOPS 派生（2026-12-02）：app.js 的 sevCss 与姿态列表曾各手抄一份同串 hex，
+   顶档还抄成了 '#ff7bd5'——与 STOPS / index.html 图例的 #c81e6e 分叉（C7）。
+   SEV_HEX[0..3] = 1×/2×/4×/8× 档；改 STOPS 这里自动跟上，别再在别处写第五个色值。 */
+export const SEV_HEX = STOPS.map(([, c]) => '#' + c.toString(16).padStart(6, '0'));
 
 /* ---------- 可疑件判据类别（161/162，2026-12-01 收成生成件） ----------
    判据本体在 rigcheck_util.FLAG_SPEC（obj_three 用 flag_of 生成逐顶点 flags）；
@@ -269,6 +287,10 @@ export const TOPO_DESC = {
 };
 export const PART_ACTIONS = FLAG_SPEC.reduce((acc, s) =>
   (acc.some(a => a.label === s.action) ? acc : [...acc, { label: s.action, color: s.actionColor, rank: s.rank }]), []);
+/* 处置候选的文案枚举（顺序 = FLAG_SPEC 出现序 + 未识别兜底）。
+   app.js 两处「按处置计数」原先各抄一份 ['回生成端补面','本地翻法线','本地修边','正常薄壳','未识别']，
+   改 FLAG_SPEC.action 措辞时这两句会静默漏项（213 同族：判据改了，抄的那份不跟）。 */
+export const PART_ACTION_LABELS = [...new Set([...PART_ACTIONS.map(a => a.label), PART_ACTION_UNKNOWN.label])];
 export const partActionOf = p => {
   const s = (p && p.suspect) || '';
   if (!s.trim()) {

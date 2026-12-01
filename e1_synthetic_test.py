@@ -104,10 +104,11 @@ class Mesh:
         for i in range(nf - 6 * n_boxes, nf):
             self.f[i].reverse()
 
-    def write(self, path):
+    def write(self, path, prec=4):
+        fmt = "{:." + str(prec) + "f}"
         with open(path, "w") as fh:
             for x, y, z in self.v:
-                fh.write(f"v {x:.4f} {y:.4f} {z:.4f}\n")
+                fh.write(f"v {fmt.format(x)} {fmt.format(y)} {fmt.format(z)}\n")
             for face in self.f:
                 fh.write("f " + " ".join(str(i) for i in face) + "\n")
 
@@ -216,9 +217,21 @@ def case_multi_open():
     return m, "缺三面的角块（b 仍=1）", "feat:反证 b≠缺面数；b=1 → topo=disc，不进 suspect"
 
 
+def case_welded_shells():
+    """两块立方体角对角相距 1e-7：坐标不同 = 两块壳，但落进同一个 0.1 mm 量化格 → 焊成一件。
+    这是 `shells` / `shell_merges` 的合成样本——存量 26 份源件里只有拆件版命中 4 处，
+    素体全为 0，不造合成就等于没有正样本（docs/712 §落地四）。需要 7 位小数才写得出这个差。"""
+    m = humanoid(Mesh())
+    m.prec = 7
+    m.box(0, 0, 1.00, 0.06, 0.06, 0.06)                      # 第一块，对角顶点 (0.03,0.03,1.03)
+    m.box(0.06 + 1e-7, 0.06 + 1e-7, 1.06 + 1e-7, 0.06, 0.06, 0.06)   # 第二块，其 (−−−) 角与之差 1e-7
+    return m, "两块壳被 0.1mm 焊并（角对角差 1e-7）", \
+        "feat:该件 shells=2、汇总 shell_merges=1 / shell_merged_parts=1（只读数，不进 suspect）"
+
+
 CASES = [case_baseline, case_no_feet, case_no_fingers, case_shattered,
          case_gear, case_hollow, case_negvol, case_negvol_open, case_sheet,
-         case_two_loops, case_multi_open]
+         case_two_loops, case_multi_open, case_welded_shells]
 
 
 def main():
@@ -228,7 +241,7 @@ def main():
     for fn in CASES:
         m, name, expect = fn()
         path = os.path.join(OUT, f"{fn.__name__[5:]}.obj")
-        m.write(path)
+        m.write(path, getattr(m, "prec", 4))
         rows.append((fn.__name__[5:], name, expect, path))
 
     if keep:
@@ -240,11 +253,15 @@ def main():
         print(f"\n{'=' * 60}\n案例: {name}  ({stem}.obj)")
         print(f"预期: {expect}")
         r = subprocess.run([sys.executable, os.path.join(HERE, "part_peek.py"), path],
-                           capture_output=True, text=True)
-        out = r.stdout
+                           capture_output=True, text=True,
+                           encoding="utf-8", errors="replace",
+                           env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        out = r.stdout or ""
+        if r.returncode:
+            print(f"  ⚠ part_peek 退出码 {r.returncode}：{(r.stderr or '').strip()[:200]}")
         # 只打关键行：件数、可疑件、表尾件清单
         for line in out.splitlines():
-            if any(k in line for k in ("件数", "可疑件", "⚠")):
+            if any(k in line for k in ("件数", "可疑件", "⚠", "零容差壳", "焊并")):
                 print("  " + line.strip())
         # 可疑件明细
         tail = [l for l in out.splitlines() if l.strip().startswith("#")]

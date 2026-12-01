@@ -27,6 +27,9 @@ reports/serve.log*
 !reports/v3d_check_variant.png
 !reports/uv_hot.png
 # 锐评台账证据（R5-F1）：公开 clone 必须拿得到，别被上面的 *.png 一刀切
+# 判据（R31-F4，接 e546b6e 账/料分治）：以 **finding 为单位**要求至少一个可出库证据指针，
+# 指向「料」（defect/part dump）的证据允许保留，但同条目必须另有账（docs / asset.json / 代码行号）。
+# 逐条判由 test_regression.test_ledger_evidence_is_shippable 兜底。
 !reports/koharu_chirality_4view/front_posY.png
 # 论文 PDF（5 份 ≈34MB，来源可查，需要时再下），不进库
 papers/*.pdf
@@ -39,3 +42,11 @@ reports/**/*.jpg
 reports/**/*.jpeg
 reports/**/*.webp
 !reports/unicompare/*.jpg
+# —— 账/料分治出库（2026-12-02，docs/219）：探针可重跑的 dump 一律不进库，本地保留 ——
+# 料 = defect_export/bone_dump/obj_three 输出（权威数已冻结在 asset.json 与小账里）
+reports/part/**/*_three.json
+reports/defect/**/*.json
+reports/*_deform.json
+# 三仓分治（2026-12-02，docs/219 §五）：reports/ 整体升级为独立账仓（嵌套分仓，路径不变）。
+# 本库=rigcheck-tools 纯代码；账 push 到 reports/ 自己的库；料依旧不进任何库。
+reports/

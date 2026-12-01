@@ -34,7 +34,7 @@ from mathutils.kdtree import KDTree
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from riglib import pick_armature, mesh_children, clear_pose, neutralize_double_deform, sample_world  # noqa: E402
-from rigcheck_util import gate_mm  # noqa: E402  （R9-F6：闸门口径唯一实现）
+from rigcheck_util import gate_mm, repo_rel  # noqa: E402  （R9-F6：闸门口径唯一实现；路径唯一归口）
 
 MAX_PAIRS = 300_000
 
@@ -256,7 +256,7 @@ def main():
 
     rep = {
         "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
-        "source": os.path.abspath(o["glb"]) if o.get("glb") else bpy.data.filepath,
+        "source": repo_rel(o["glb"] if o.get("glb") else bpy.data.filepath),
         "armature": arm.name, "meshes": len(meshes),
         "height_m": round(height, 4), "gate_mm": round(gate, 2),
         "tol_mm": round(tol * 1000, 2), "pairs": int(len(pi)),

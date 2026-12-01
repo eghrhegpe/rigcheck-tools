@@ -269,7 +269,7 @@ def check(root: Path) -> tuple[list[str], list[str]]:
             # 证据允许带源码行号（`_rigcheck/x.py:29-31`）：剥掉 :行号 段再查存在性，
             # 整串当路径查在 Windows 下永远 False（`:` 不是合法文件名字符），R16 实测 24 假红。
             for e in ev:
-                ep = re.sub(r":[0-9]+(-[0-9]+)?$", "", str(e))
+                ep = evidence_path(e)
                 if not (root / ep).exists():
                     problems.append(f"{fwhere}：证据路径不存在 → `{e}`")
 
@@ -724,7 +724,7 @@ def _missing_evidence(root: Path, ev: list[str]) -> list[str]:
     """
     miss = []
     for e in ev:
-        ep = re.sub(r":[0-9]+(-[0-9]+)?$", "", str(e)).replace("\\", "/")
+        ep = evidence_path(e)
         if not (Path(root) / ep).exists():
             miss.append(e)
     return miss
@@ -779,6 +779,16 @@ def stats(root: Path) -> dict:
 
 def _parse_list(s: str) -> list[str]:
     return [x.strip() for x in (s or "").split(",") if x.strip()]
+
+
+def evidence_path(ev) -> str:
+    """证据串 → 可查的路径。剥掉 `:行号` / `:12-34` 尾段并统一斜杠。
+
+    单源（R31-F4）：`check`、`add_finding` 写时校验、以及 test_regression 的
+    「账/账仓/料」归属判据都用这一套剥法——各剥一次就会出现「写时绿、检查时红」的双口径
+    （R23-F4 已为 Windows 的 `:` 踩过 24 条假红）。
+    """
+    return re.sub(r":[0-9]+(-[0-9]+)?$", "", str(ev)).replace("\\", "/")
 
 
 def add_round(root, rnd_id, rnd_date, scope, agents, categories) -> None:

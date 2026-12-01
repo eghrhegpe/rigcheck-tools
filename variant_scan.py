@@ -36,7 +36,7 @@ import obj_diff           # noqa: E402  diff_json(a, b) -> dict
 import glb_uv_peek        # noqa: E402  main(path, json_out=...)
 import variant_select     # noqa: E402  write_selection(root, rec, dups) -> Path | None
 from status_scan import scan_tree   # noqa: E402
-from rigcheck_util import duplicate_variant_scope, variant_readout_stem   # noqa: E402
+from rigcheck_util import duplicate_variant_scope, repo_rel, resolve, variant_readout_stem   # noqa: E402
 
 
 def _want(dst: Path, src: Path, force: bool) -> bool:
@@ -99,7 +99,7 @@ def scan_asset(root: Path, rec: dict, force: bool, no_diff: bool) -> dict:
     # ── 指针 GLB 的 UV 读数（F6）：认 files.glb.raw，不猜文件名（红线③）──
     glb = ((rec.get("files") or {}).get("glb") or {})
     if glb.get("exists") and glb.get("path"):
-        gp = Path(glb["path"])
+        gp = resolve(glb["path"])   # status 的 files.*.path 已改仓内相对（docs/217）
         dst = udir / (gp.stem + "_uv.json")
         if _want(dst, gp, force):
             os.makedirs(udir, exist_ok=True)

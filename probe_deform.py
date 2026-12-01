@@ -28,7 +28,7 @@ from mathutils import Euler, Vector
 # 才能 import riglib（glb_probe 从别处调用时直接 ModuleNotFoundError）。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from riglib import clear_pose, edge_lengths, mesh_children, neutralize_double_deform, sample_world  # noqa: E402  （mesh_children 曾四处逐字重复，收敛 riglib）
-from rigcheck_util import argv_after_ddash, gate_mm as _gate_mm  # noqa: E402  （R9-F6：闸门口径唯一实现）
+from rigcheck_util import argv_after_ddash, gate_mm as _gate_mm, repo_rel  # noqa: E402  （R9-F6：闸门口径唯一实现）
 
 CORE = ("upperarm", "forearm", "hand", "thigh", "shin", "foot", "toe",
         "spine", "chest", "neck", "head", "hips")
@@ -358,7 +358,7 @@ def main():
 
     report = {
         "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
-        "blend": bpy.data.filepath,
+        "blend": repo_rel(bpy.data.filepath),
         "blender": bpy.app.version_string,
         "armature": arm.name,
         "meshes": [m.name for m in meshes],

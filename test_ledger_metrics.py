@@ -1168,7 +1168,8 @@ class CritiqueWritePaths(unittest.TestCase):
         by = {f["id"]: f for f in v["findings"]}
         self.assertTrue(by["RT-F1"]["has_history"])
         self.assertEqual(by["RT-F1"]["age_days"], (date.today() - date(2026, 11, 1)).days)
-        self.assertEqual(by["RT-F2"]["age_days"], 0, "当天挂起 = 0 天（不是未知）")
+        self.assertEqual(by["RT-F2"]["age_days"], (date.today() - date(2026, 12, 1)).days,
+                         "有留痕就按留痕算龄（写测试那天是 0 天，隔天不该变未知）")
         # 销账队列：挂得久的在前
         self.assertEqual([f["id"] for f in v["open_by_age"]], ["RT-F1", "RT-F2"])
         self.assertEqual(v["with_history"], 2)
