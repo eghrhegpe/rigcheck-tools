@@ -140,15 +140,33 @@ def _plan_rename(members, stem, tag):
     return mapping
 
 
+MTL_TEX_KEYS = ("map_kd", "map_ka", "map_ks", "map_ke", "map_kn", "map_bump",
+                "map_pr", "map_pm", "map_d", "norm", "bump")
+
+
 def _fix_refs(text, mapping):
-    """mtllib / map_* 行按改名映射同步，防止重命名后断引用（obj 找不着 mtl = 丢材质）。"""
+    """mtllib / 材质贴图引用按改名映射同步，防止重命名后断引用（obj 找不着 mtl = 丢材质）。
+
+    贴图行的文件名**不在第二个 token 上**：Tripo 的 normal 常写成
+    `map_Bump -bm 1.0 x.jpg` / `bump -bm 1.0 x.jpg`，只认 keyword+1 会把 `-bm` 当文件名，
+    于是 normal 静默丢（12-02 六包全中）。所以整行按 token 扫，改所有命中映射的那个。
+    """
+    by_base = {os.path.basename(k): v for k, v in mapping.items()}
     out = []
     for ln in text.splitlines(keepends=True):
-        m = re.match(r"^(mtllib|map_[a-zA-Z]+)\s+(\S+)", ln)
-        if m:
-            nn = mapping.get(os.path.basename(m.group(2)))
-            if nn:
-                ln = ln[:m.start(2)] + nn + ln[m.end(2):]
+        body = ln.lstrip()
+        toks = body.split()
+        kw = toks[0].lower() if toks else ""
+        if kw == "mtllib" or kw in MTL_TEX_KEYS:
+            hit = False
+            for i in range(1, len(toks)):
+                nn = by_base.get(toks[i].replace("\\", "/").rsplit("/", 1)[-1])
+                if nn:
+                    toks[i] = nn
+                    hit = True
+            if hit:
+                eol = "\r\n" if ln.endswith("\r\n") else ("\n" if ln.endswith("\n") else "")
+                ln = ln[:len(ln) - len(body)] + " ".join(toks) + eol
         out.append(ln)
     return "".join(out)
 

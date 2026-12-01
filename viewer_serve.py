@@ -1233,6 +1233,69 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json({"ok": True, "tag": stem + "_p", "total_parts": len(pngs),
                                "pngs": [os.path.basename(x) for x in pngs]})
 
+        if p == "/api/compare-shots":   # 对照闸（2026-12-02 茉子私服背板误判后补）：
+            #                            白模基准版渲 front/back/left 三视角 → 与参考图 views
+            #                            并排目检。S3 目检缺「立绘-渲染并排对照」硬步骤的 GUI 落地。
+            adir, rel = req.get("dir", ""), req.get("obj", "")
+            err = _asset_dir_ok(adir)
+            if err:
+                return self._json({"error": f"非法资产目录名（{err}）"}, 400)
+            rec = _status_asset(adir)
+            if rec is None:
+                return self._json({"error": "status.json 无此资产（先跑 run.py status）"}, 404)
+            src = _whitelist_obj(rec, rel)
+            if src is None:
+                return self._json({"error": f"该件不在 {adir} 的登记件清单里（先跑 variant_scan）"}, 400)
+            if src.lower().endswith(".glb"):
+                return self._json({"error": "对照视图只接白模 OBJ（GLB 交付件请走 overlay/defect）"}, 400)
+            if not BLENDER:
+                return self._json({"error": "找不到 blender.exe", "hint": _BLENDER_HINT}, 500)
+            stem = re.sub(r"[^\w\-]", "_", os.path.splitext(os.path.basename(rel))[0])
+            outdir = os.path.join(REPORTS, "compare", adir)
+            os.makedirs(outdir, exist_ok=True)
+            # 跑前删本次 tag 旧 PNG（同 render-variant 155 防线：持久目录旧图会冒充本次产物）
+            for old in glob.glob(os.path.join(outdir, stem + "_c_*.png")):
+                try:
+                    os.remove(old)
+                except OSError:
+                    pass
+            cmd = [BLENDER, "-b", "--factory-startup", "--python", os.path.join(HERE, "mesh_render.py"),
+                   "--", "--in", src, "--outdir", outdir, "--tag", stem + "_c",
+                   "--views", "front,back,left"]
+            with _RENDER_LOCK:
+                try:
+                    r = _run(cmd, 300)
+                except subprocess.TimeoutExpired:
+                    return self._json({"error": "blender 渲对照图超时(>300s)被终止"}, 504)
+            if r.returncode != 0:
+                tail = "\n".join((r.stdout + r.stderr).strip().splitlines()[-6:])
+                return self._json({"error": f"blender 渲对照图失败(rc={r.returncode})", "log": tail}, 500)
+            pngs = sorted(glob.glob(os.path.join(outdir, stem + "_c_*.png")))
+            if not pngs:
+                tail = "\n".join((r.stdout + r.stderr).strip().splitlines()[-6:])
+                return self._json({"error": "渲对照图无产物", "log": tail}, 500)
+            # 顺带供参考图 views 清单：前端并排 = views|渲染 逐行比。
+            # 多服饰结构 views 住在 <资产>/<服装>/参考图/views/（docs/138 v2 槽位）——
+            # 服装归属前端显式传（outfit 选择器上下文）；未传时按请求路径第一层猜
+            # （…/<服装>/生成源/…），猜不出（智能网格这类顶层源目录）回退资产根。
+            views = []
+            outfit_req = str(req.get("outfit", "") or "").strip()
+            segs = str(rel).replace("\\", "/").split("/")
+            outfit_dir = (outfit_req if outfit_req and os.path.isdir(os.path.join(ROOT, adir, outfit_req))
+                          else (segs[0] if len(segs) > 1 and os.path.isdir(os.path.join(ROOT, adir, segs[0])) else ""))
+            search_bases = ([os.path.join(adir, outfit_dir)] if outfit_dir else []) + [adir]
+            for base in search_bases:
+                for role in ("front", "left", "right", "back", "sheet"):
+                    vp = os.path.join(ROOT, base, "参考图", "views", f"{role}.png")
+                    if os.path.isfile(vp):
+                        views.append({"role": role,
+                                      "url": "/" + quote(os.path.join(base, "参考图", "views", f"{role}.png").replace("\\", "/"))})
+                if views:                    # 服装层命中就用它（同服装对照，不混主立绘）
+                    break
+            return self._json({"ok": True, "stem": stem + "_c",
+                               "pngs": ["/_rigcheck/reports/compare/" + adir + "/" + os.path.basename(x) for x in pngs],
+                               "views": views})
+
         if p == "/api/defect":       # 深检层: blender defect_export (GLB 形变模式) / 动作模式
             path = str(resolve(req.get("path", "")) or "")
             mode = req.get("mode", "deform")

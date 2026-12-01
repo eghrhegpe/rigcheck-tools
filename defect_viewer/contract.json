@@ -162,7 +162,9 @@
     "vw-gen-select": "生成源下拉（多生成源资产，配 option value=源名）",
     "vw-vtabs": "变体页 tablist 容器（5 视图 tab，164 起由 V_TAB_SPECS 生成，154 §六 方向键漫游）",
     "vw-vtabs-note": "变体页能力门控原因条（tablist 外独立行，role=status，无禁用项时隐藏）",
-    "vw-defect-stats-live": "读数汇总的隐藏 live region（textContent 播报，innerHTML 重建不卡读屏，154 §六）"
+    "vw-defect-stats-live": "读数汇总的隐藏 live region（textContent 播报，innerHTML 重建不卡读屏，154 §六）",
+    "vw-variant-compare": "变体页 3D 面板「对照视图」按钮：白模三视角渲染与参考图 views 并排（对照闸，2026-12-02）",
+    "vw-variant-compare-box": "对照视图并排展示容器（hidden 切换；行 = 参考图|渲染图 逐对）"
   },
   "dynamic": {
     "vw-anim-card": "动作卡（配 data-file）",

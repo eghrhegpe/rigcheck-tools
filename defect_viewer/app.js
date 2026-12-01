@@ -403,6 +403,59 @@ function setVariantView(which) {
 }
 document.querySelectorAll('#vViews .vview').forEach(b => b.onclick = () => setVariantView(b.dataset.view));
 
+/* 对照闸（2026-12-02 茉子私服背板误判后补）：白模三视角渲染与参考图 views 并排。
+   S3 目检的 GUI 落地——「该不该连」的答案只在参考图里，拓扑读数只说明连了。 */
+const _vCompare = { obj: null, cache: new Map() };   // 键 = dir|obj，值 = {pngs, views}
+async function openCompareShots() {
+  if (!_vActiveObj || !curAsset) { toast('先在 3D 直显一版白模再对照'); return; }
+  const dir = curAsset.dir, obj = _vActiveObj, outfit = curOutfit || '';
+  const key = dir + '|' + obj;
+  $('vCompareBtn').disabled = true;
+  const cacheable = d => d && (d.pngs || []).length && (d.views || []).length;
+  try {
+    let d = _vCompare.cache.get(key);
+    if (d && !cacheable(d)) { _vCompare.cache.delete(key); d = null; }  // 旧坏缓存（views 空）不许复用
+    if (!d) {
+      const r = await fetch('/api/compare-shots', { method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dir, obj, outfit }) });
+      d = await r.json();
+      if (!r.ok || d.error) { toast('对照视图失败：' + (d.error || r.status)); vlog('compare-shots', false, d.error || r.status); return; }
+      if (cacheable(d)) _vCompare.cache.set(key, d);   // 同一 obj 渲一次复用；空 views 不缓存（后端修好后重按能拿到新数据）
+      vlog('compare-shots', true, `${(d.pngs || []).length} 视角`);
+    }
+    const viewByRole = {};
+    (d.views || []).forEach(v => { viewByRole[v.role] = v.url; });
+    const row = (label, refUrl, shotUrl) => `
+      <div>
+        <div style="font-size:11px;color:var(--dim);margin-bottom:3px">${esc(label)}　<small>左=参考图 · 右=白模渲染</small></div>
+        <div style="display:flex;gap:6px;align-items:stretch">
+          <img src="${refUrl}" loading="lazy" style="width:50%;min-width:0;object-fit:contain;background:#111;border-radius:6px"
+               onerror="this.style.outline='1px solid #a33'">
+          <img src="${shotUrl}" loading="lazy" style="width:50%;min-width:0;object-fit:contain;background:#111;border-radius:6px"
+               onerror="this.style.outline='1px solid #a33'">
+        </div>
+      </div>`;
+    const pairs = [
+      ['正面 front', viewByRole.front, d.pngs.find(u => u.includes('_c_front'))],
+      ['背面 back（面桥高危区）', viewByRole.back, d.pngs.find(u => u.includes('_c_back'))],
+      ['侧面 side', viewByRole.left || viewByRole.right, d.pngs.find(u => u.includes('_c_left'))],
+    ].filter(x => x[1] && x[2]);
+    if (!pairs.length) { toast('立绘 views 缺 front/back/left，配齐参考图再对照'); return; }
+    $('vCompareBody').innerHTML = pairs.map(p => row(p[0], p[1], p[2])).join('')
+      + '<div style="font-size:11px;color:#e0a030;margin-top:4px">判读：任何「立绘镂空/分层、渲染实心/粘连」= 生成端面桥嫌疑，先跑壳判读再选版。</div>';
+    $('vCompareBox').hidden = false;
+    $('vCompareBtn').textContent = '🖼 收起对照';
+  } catch (e) {
+    toast('对照视图异常：' + String(e).slice(0, 60));
+    vlog('compare-shots', false, String(e));
+  } finally { $('vCompareBtn').disabled = false; }
+}
+$('vCompareBtn').onclick = () => {
+  if ($('vCompareBox').hidden) openCompareShots();
+  else { $('vCompareBox').hidden = true; $('vCompareBtn').textContent = '🖼 对照视图'; }
+};
+
 function renderVariantLegend() {
   const el = $('vlegend'); if (!el) return;
   const sw = (c, t) => `<span class="swatch" style="background:${c}"></span>${t}`;
