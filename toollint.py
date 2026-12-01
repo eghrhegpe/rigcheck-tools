@@ -57,6 +57,7 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
 from pathlib import Path
 
 from rigcheck_util import SNAPSHOT_BACKUP_DIR  # 快照夹（docs/148）单一来源，勿手写中文全名
@@ -907,6 +908,28 @@ def check_reports_root_growth(root: Path):
     return sorted(names - set(rb.FROZEN)), sorted(set(rb.FROZEN) - names)
 
 
+def check_accounts_missing(here: Path):
+    """规则 15：账仓（`reports/` 独立仓）里**已跟踪却不在盘**的文件 = 未提交的删除。
+
+    为什么要单独一条：账仓分家（docs/219 §五）刻意保持路径不变，脚本照旧按路径读盘，
+    于是「本地删了没提交」在三个仓里都不留痕迹，只在下游静默退化——
+    `table --write` 把 33 行台账索引写成空表（docs/720 §七）、`run.py critique` 报台账不存在、
+    `test_regression.test_ledger_evidence_is_shippable` 直接 FileNotFoundError。
+    本条把隐性缺失变成显式红：**要么把删除提交掉（事实落账），要么还原**。
+    账仓还没分家的 checkout 返回 None（跳过，不误红）。
+    """
+    rep = here / "reports"
+    if not (rep / ".git").exists():
+        return None
+    cp = subprocess.run(["git", "-c", "core.quotepath=off", "ls-files", "-z"],
+                        cwd=str(rep), capture_output=True)
+    if cp.returncode != 0:
+        return None
+    # NUL 分隔（docs/219 §二 的教训：中文路径走 quotepath 转义会让 stat 全失败，报假账）
+    files = [f for f in cp.stdout.decode("utf-8", "replace").split(chr(0)) if f]
+    return sorted(f for f in files if not (rep / f.replace("/", os.sep)).exists())
+
+
 def run(root: Path, here: Path) -> int:
     rc = 0
 
@@ -1100,6 +1123,20 @@ def run(root: Path, here: Path) -> int:
             if len(added) > 15:
                 print(f"   …… 其余 {len(added) - 15} 个略")
         print(f"toollint/reports-root-frozen：新增 {len(added)} / 名单缺项 {len(gone)}")
+
+    gone15 = check_accounts_missing(here)
+    if gone15 is None:
+        print("toollint/accounts-missing：SKIP（reports/ 未独立成仓或 git 不可用）")
+    else:
+        if gone15:
+            rc = 1
+            print(f"× 账仓已跟踪却不在盘 {len(gone15)} 件（**未提交的删除**：要么提交掉，要么还原；"
+                  f"留着只会让 table/critique 静默拿空读数——`219`/`720` §七）：")
+            for n in gone15[:12]:
+                print(f"   - {n}")
+            if len(gone15) > 12:
+                print(f"   …… 其余 {len(gone15) - 12} 件略")
+        print(f"toollint/accounts-missing：缺失 {len(gone15)}")
 
     unbound = check_unbound_names(here)
     if unbound:

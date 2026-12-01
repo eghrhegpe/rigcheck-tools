@@ -1120,13 +1120,19 @@ def cmd_table(a) -> int:
     改成 `<!-- auto:xxx -->` 生成块后，漂了会被 doctor 拦下。
 
     --write 直接重写；--check 只报（doctor 走这条）。
+    **真源塌缩时两者都不动块**（docs/720 §七）：台账/UV 读数被删后现算会变成空表，
+    照写就把文档证据洗掉——所以默认拒写并点名，要覆盖得显式 `--allow-shrink`。
     """
     import docgen
     root = Path(a.path).resolve()
     if getattr(a, "write", False):
-        n = docgen.write(root)
+        n, skipped = docgen.write(root, allow_shrink=bool(getattr(a, "allow_shrink", False)))
         print(f"\ntable --write：重写 {n} 个文档")
-        return 0
+        for s in skipped:
+            print(f"  跳过（真源塌缩）: {s}")
+        if skipped:
+            print("  → 确认是「读数被删」还是「资产退役」；退役才加 `--allow-shrink` 重跑")
+        return 1 if skipped else 0
     problems, infos = docgen.check(root)
     for p in problems:
         print("× " + p)
@@ -1798,6 +1804,8 @@ def main(argv=None) -> int:
                         parents=[common])
     tb.add_argument("path", nargs="?", default=".", help="仓库根")
     tb.add_argument("--write", action="store_true", help="按现算结果重写所有 <!-- auto:xxx --> 块")
+    tb.add_argument("--allow-shrink", action="store_true",
+                    help="允许「数据行数掉一半以上/真源不在盘」的覆盖（仅资产退役时用，默认拒写）")
     tb.set_defaults(func=cmd_table)
 
     dd = sub.add_parser("docdup", help="文档近重复检测：同一结论带数字养在 N 处（与 docgen「数字只活在一处」互补）",

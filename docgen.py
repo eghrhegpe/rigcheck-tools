@@ -39,6 +39,8 @@
 
 **校验**：`run.py table --check`（已挂进 `doctor`）比对磁盘上的块与现在重算的块，
 不一致就红并打印差异；`--write` 直接重写。
+**但「现算变空」不算不一致**：`block_guard()` 在真源不在盘、或数据行数掉到一半以下时
+既不判过期也不写（`--allow-shrink` 才覆盖）——读数被批量删时，写下去就是拿空表洗文档（docs/720 §七）。
 这让「文档漂了」从「靠人记得改」变成「提交前必然被拦」。
 """
 from __future__ import annotations
@@ -410,6 +412,75 @@ GENERATORS = {
     "uv-census": (_render_uv_census, ("docs/139-*.md",)),
 }
 
+# 生成块的**真源**（仓库相对 glob）。用来判「现算为什么变空」——见 block_guard。
+SOURCES = {
+    "assets-status": ("_rigcheck/reports/status.json",),
+    "assets-overview": ("_rigcheck/reports/status.json",),
+    "tool-count": ("_rigcheck/*.py",),
+    "tool-count-short": ("_rigcheck/*.py",),
+    "critique-rounds": ("_rigcheck/reports/critique/ledger.json",),
+    "critique-open": ("_rigcheck/reports/critique/ledger.json",),
+    "critique-coverage": ("_rigcheck/reports/critique/ledger.json",),
+    "anim-summary": ("*/asset.json", "*/*/*/asset.json"),
+    "uv-census": ("_rigcheck/reports/uv/*/*.json",),
+}
+# 数据行数掉到磁盘块的这个比例以下就算塌缩（资产退役是慢事，一次砍半不是正常更新）
+SHRINK_RATIO = 0.5
+
+
+# 块尾的来源清单注（写盘时带上，比对时剥掉：旧文档没这条也不该集体判过期）
+SRC_NOTE_RE = re.compile(r"\n*<!--\s*src:[^>]*-->")
+
+
+def _src_stat(root: Path, name: str) -> str:
+    """该块声明的真源命中数，如 `_rigcheck/reports/uv/*/*.json=1`——写进块尾，也写进报红文案。"""
+    pats = SOURCES.get(name)
+    if not pats:
+        return ""
+    return " ".join(f"{g}={sum(1 for _ in Path(root).glob(g))}" for g in pats)
+
+
+def _with_src(root: Path, name: str, body: str) -> str:
+    src = _src_stat(root, name)
+    return f"{body}\n<!-- src: {src} -->" if src else body
+
+
+def _strip_src(body: str) -> str:
+    return SRC_NOTE_RE.sub("", body).strip()
+
+
+def _rows_of(md: str) -> int:
+    """markdown 表的数据行数（去掉表头与 `|---|` 分隔行）；非表块返回 0。"""
+    n = 0
+    for ln in md.splitlines():
+        s = ln.strip()
+        if not s.startswith("|"):
+            continue
+        if set(s) <= set("|-: "):
+            continue
+        n += 1
+    return max(0, n - 1)
+
+
+def block_guard(root: Path, name: str, have: str, want: str) -> str:
+    """现算块能不能覆盖磁盘块？返回 ''=可以，非 ''=**拒写的理由**。
+
+    总则（docs/720 §七）：真源不在盘、或数据行数塌缩到一半以下，一律判「真源塌缩」而不是「文档过期」。
+    起因是账仓里 `critique/ledger.json` 与 `uv/*/*.json` 被批量删走后，`table --write`
+    会把 33 行台账索引与 19 行 UV 普查表**现算成空表再写回去**——文档证据被空读数洗掉，
+    而且是静默的（`--check` 只会说「已过期，跑 --write」）。
+    宁可让 doctor 红着，也不拿空表冒充。真要看新结果，加 `--allow-shrink`。
+    """
+    pats = SOURCES.get(name)
+    if pats and not any(any(True for _ in Path(root).glob(g)) for g in pats):
+        return f"真源整批不在盘（{'、'.join(pats)}）"
+    hr, wr = _rows_of(have), _rows_of(want)
+    if hr >= 2 and wr < hr * SHRINK_RATIO:
+        return (f"现算 {wr} 行 < 磁盘 {hr} 行（掉到 {SHRINK_RATIO:.0%} 以下）"
+                + (f"，真源命中 {_src_stat(root, name)}" if SOURCES.get(name) else ""))
+    return ""
+
+
 # fact 字段 → 取值函数
 FACT_FIELDS = {
     "tri", "joints", "status", "glb", "blend", "known_limits_n", "morph",
@@ -520,10 +591,17 @@ def check(root: Path) -> tuple[list[str], list[str]]:
             f"三块本轮无法生成 → 先修 `_rigcheck/reports/critique/ledger.json` 再 `table --write`"
             f"（下面这三块的「已过期」是连坐，不是文档真漂了）")
 
-    def _cmp(doc, label, have, want, inline: bool):
-        if have.strip() == want.strip():
+    def _cmp(doc, label, have, want, inline: bool, blk: str | None = None):
+        if _strip_src(have) == _strip_src(want):
             return
         rel = doc.relative_to(root)
+        if blk is not None:
+            why = block_guard(root, blk, have, want)
+            if why:
+                problems.append(
+                    f"{rel}: 生成块 {label} **真源塌缩**（{why}）→ 本轮既不判过期也不写，"
+                    f"先确认 `_rigcheck/reports/` 里的读数是否被删（docs/720 §七）")
+                return
         if inline:
             problems.append(
                 f"{rel}: 行内块 {label} 与实际不符"
@@ -550,7 +628,8 @@ def check(root: Path) -> tuple[list[str], list[str]]:
                 problems.append(f"{doc.relative_to(root)}: 未知生成块 auto:{name}")
                 continue
             have = text[m.start("body"):m.end("body")]
-            _cmp(doc, f"auto:{name}", have, gen[0](root, truth), inline=False)
+            _cmp(doc, f"auto:{name}", have, _with_src(root, name, gen[0](root, truth)),
+                 inline=False, blk=name)
         for m in INLINE_RE.finditer(masked):
             hits += 1
             name = m.group("name")
@@ -559,7 +638,7 @@ def check(root: Path) -> tuple[list[str], list[str]]:
                 problems.append(f"{doc.relative_to(root)}: 未知行内块 auto:{name}")
                 continue
             have = text[m.start("body"):m.end("body")]
-            _cmp(doc, f"auto:{name}", have, gen[0](root, truth), inline=True)
+            _cmp(doc, f"auto:{name}", have, gen[0](root, truth), inline=True, blk=name)
         for m in FACT_RE.finditer(masked):
             hits += 1
             key = m.group("key").strip()
@@ -591,11 +670,15 @@ def check(root: Path) -> tuple[list[str], list[str]]:
     return problems, infos
 
 
-def write(root: Path) -> int:
-    """把所有生成块按现算结果重写。返回改动的文件数。"""
+def write(root: Path, allow_shrink: bool = False) -> tuple[int, list[str]]:
+    """把所有生成块按现算结果重写。返回 (改动的文件数, 因真源塌缩被跳过的块)。
+
+    `allow_shrink=True` 才允许「数据行数掉一半以上」的覆盖——留给真正的资产退役，默认拒。
+    """
     root = Path(root).resolve()
     truth = _truth(root)
     changed = 0
+    skipped: list[str] = []
     for doc in _targets(root):
         try:
             raw = _read(doc)
@@ -612,14 +695,25 @@ def write(root: Path) -> int:
             if gen is None:
                 return None
             body = gen[0](root, truth)
-            return f"{m.group('open')}\n{body}\n<!-- /auto -->"
+            why = block_guard(root, m.group("name"),
+                              text[m.start("body"):m.end("body")], body)
+            if why and not allow_shrink:
+                skipped.append(f"{doc.relative_to(root)} auto:{m.group('name')} —— {why}")
+                return None  # 保留原块：宁可红，不拿空表覆盖
+            return (f"{m.group('open')}\n"
+                    f"{_with_src(root, m.group('name'), body)}\n<!-- /auto -->")
 
         def _inline_repl(m):
             gen = GENERATORS.get(m.group("name"))
             if gen is None:
                 return None
-            body = gen[0](root, truth).replace("\n", " ")
-            return f"{m.group('open')}{body}{m.group('close')}"
+            body = gen[0](root, truth)
+            why = block_guard(root, m.group("name"),
+                              text[m.start("body"):m.end("body")], body)
+            if why and not allow_shrink:
+                skipped.append(f"{doc.relative_to(root)} auto:{m.group('name')}（行内）—— {why}")
+                return None
+            return f"{m.group('open')}{body.replace(chr(10), ' ')}{m.group('close')}"
 
         def _fact_repl(m):
             key = m.group("key").strip()
@@ -653,4 +747,4 @@ def write(root: Path) -> int:
                 f.write(out)
             changed += 1
             print(f"  重写生成块: {doc.relative_to(root)}")
-    return changed
+    return changed, skipped
