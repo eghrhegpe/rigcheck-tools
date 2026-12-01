@@ -22,12 +22,13 @@ from datetime import datetime
 
 import bpy
 import numpy as np
-from mathutils import Euler, Matrix, Vector
+from mathutils import Euler, Vector
 
 # 原来这里多剥了一层目录，插进来的是仓库根而不是 _rigcheck，只有 cwd 恰好对时
 # 才能 import riglib（glb_probe 从别处调用时直接 ModuleNotFoundError）。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from riglib import neutralize_double_deform  # noqa: E402
+from riglib import clear_pose, edge_lengths, mesh_children, neutralize_double_deform, sample_world  # noqa: E402  （mesh_children 曾四处逐字重复，收敛 riglib）
+from rigcheck_util import argv_after_ddash, gate_mm as _gate_mm  # noqa: E402  （R9-F6：闸门口径唯一实现）
 
 CORE = ("upperarm", "forearm", "hand", "thigh", "shin", "foot", "toe",
         "spine", "chest", "neck", "head", "hips")
@@ -80,32 +81,8 @@ ARP_POSES = {
 }
 
 
-def argv_after_ddash():
-    if "--" in sys.argv:
-        return sys.argv[sys.argv.index("--") + 1:]
-    return []
-
-
 def get_deform_bones(arm):
     return [b for b in arm.data.bones if b.use_deform]
-
-
-def mesh_children(arm):
-    out = []
-    for ob in bpy.data.objects:
-        if ob.type != "MESH":
-            continue
-        for m in ob.modifiers:
-            if m.type == "ARMATURE" and m.object == arm:
-                out.append(ob)
-                break
-    return out
-
-
-def clear_pose(arm):
-    for pb in arm.pose.bones:
-        pb.matrix_basis = Matrix.Identity(4)
-        pb.rotation_mode = "XYZ"
 
 
 def pose_moved(arm, rest_mats, names, eps=1e-5):
@@ -158,40 +135,15 @@ def match_exact_bones(arm, names, deform_only=True):
     return sorted(out)
 
 
-def evaluate_positions(objs, dg):
-    """返回 {obj_name: (world_verts Nx3 float64, edges Mx2 int64, me)}"""
-    snap = {}
-    for ob in objs:
-        eo = ob.evaluated_get(dg)
-        me = eo.to_mesh()
-        n = len(me.vertices)
-        co = np.empty(n * 3, dtype=np.float64)
-        me.vertices.foreach_get("co", co)
-        co = co.reshape(n, 3)
-        mw = np.array(ob.matrix_world, dtype=np.float64)
-        world = co @ mw[:3, :3].T + mw[:3, 3]
-        e = len(me.edges)
-        ev = np.empty(e * 2, dtype=np.int64)
-        me.edges.foreach_get("vertices", ev)
-        snap[ob.name] = (world, ev.reshape(e, 2), me)
-        eo.to_mesh_clear()
-    return snap
-
-
-def edge_lengths(verts, edges):
-    d = verts[edges[:, 0]] - verts[edges[:, 1]]
-    return np.linalg.norm(d, axis=1)
-
-
 def measure_pose(meshes, dg, rest, rest_len, gate_mm):
     """量当前姿态相对 rest 的边长增量。返回 dict(max_mm/p99_mm/gt_edge/gt_2x)。
     单骨扫描和复合姿态扫描共用，保证口径一致。"""
-    posed = evaluate_positions(meshes, dg)
+    posed = sample_world(meshes, dg)
     max_mm = 0.0
     gt = 0
     gt2 = 0
     p99 = 0.0
-    for name, (w, ev, _m) in posed.items():
+    for name, (w, ev) in posed.items():
         if ev.shape != rest[name][1].shape:
             continue
         L = edge_lengths(w, ev)
@@ -210,7 +162,7 @@ def measure_pose(meshes, dg, rest, rest_len, gate_mm):
 def rest_bbox(worlds):
     lo = np.array([1e9, 1e9, 1e9])
     hi = np.array([-1e9, -1e9, -1e9])
-    for ob, (w, _e, _m) in worlds.items():
+    for ob, (w, _e) in worlds.items():
         lo = np.minimum(lo, w.min(axis=0))
         hi = np.maximum(hi, w.max(axis=0))
     return lo, hi
@@ -219,6 +171,10 @@ def rest_bbox(worlds):
 def bone_axis_report(arm, meshes):
     """沿骨轴取样 → 到表面距离 / 是否落在体外"""
     out = []
+    # 静息快照只取一次：depsgraph / evaluated 对象 / 逆矩阵原先藏在「骨 × 5 采样点 × 网格」三层循环里
+    # 反复求，同一个静息姿态被重建了 5×N×M 次（本函数不改姿态，快照恒等）。
+    dg = bpy.context.evaluated_depsgraph_get()
+    snap = [(ob.evaluated_get(dg), ob.matrix_world, ob.matrix_world.inverted()) for ob in meshes]
     for b in get_deform_bones(arm):
         head = arm.matrix_world @ b.head_local
         tail = arm.matrix_world @ b.tail_local
@@ -226,13 +182,12 @@ def bone_axis_report(arm, meshes):
         for t in (0.15, 0.35, 0.5, 0.65, 0.85):
             p = head.lerp(tail, t)
             best = None
-            for ob in meshes:
-                eo = ob.evaluated_get(bpy.context.evaluated_depsgraph_get())
-                p_local = ob.matrix_world.inverted() @ p
+            for eo, mw, mwi in snap:
+                p_local = mwi @ p
                 ok, loc, nor, _idx = eo.closest_point_on_mesh(p_local)
                 if not ok:
                     continue
-                dist = (p - (ob.matrix_world @ loc)).length
+                dist = (p - (mw @ loc)).length
                 if best is None or dist < best[0]:
                     outside = (p_local - loc).dot(nor) > 0
                     best = (dist, outside)
@@ -301,12 +256,12 @@ def main():
     bpy.context.view_layer.update()
     rest_mats = {pb.name: np.array(pb.matrix) for pb in arm.pose.bones}
     dg = bpy.context.evaluated_depsgraph_get()
-    rest = evaluate_positions(meshes, dg)
+    rest = sample_world(meshes, dg)
     rest_len = {k: edge_lengths(v[0], v[1]) for k, v in rest.items()}
     lo, hi = rest_bbox(rest)
     # Blender 场景里 Z 向上（glTF 导出时才转 Y-up），所以量 Z 跨度
     height = float(hi[2] - lo[2])
-    gate_mm = max(1.0, height * 1000 * args.height_pct / 100)
+    gate_mm = _gate_mm(height, ratio=args.height_pct / 100)
 
     if args.bones:
         # 跨骨架对比必须锁住"语义关节"：ARP 的形变骨是 twist/stretch 辅助骨，

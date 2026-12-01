@@ -51,13 +51,44 @@ def rest_arrays(ob):
     return co.reshape(-1, 3), ed.reshape(-1, 2)
 
 
+def sample_world(objs, dg, want_edges=True):
+    """depsgraph 求值后的**世界坐标**快照（探针侧唯一实现）。
+
+    `want_edges=True` → `{name: (co Nx3 float64, edges Mx2 int64)}`；
+    `want_edges=False` → `{name: co Nx3}`（只要 bbox / 位移的量不必再读一遍边表）。
+
+    2026-12-01：此前 `evaluated_get→to_mesh→foreach_get("co")→matrix_world→to_mesh_clear`
+    这段循环在 probe_deform、seam_slip.world_verts、本文件 depsgraph_bbox 三处各写一遍
+    （probe_deform 那份还带一个没人用的 mesh 死载荷——to_mesh_clear 之后它就是空壳）。
+    """
+    out = {}
+    for ob in objs:
+        oe = ob.evaluated_get(dg)
+        me = oe.to_mesh()
+        co = np.empty(len(me.vertices) * 3, dtype=np.float64)
+        me.vertices.foreach_get("co", co)
+        co = xform(ob.matrix_world, co.reshape(-1, 3))
+        if want_edges:
+            e = len(me.edges)
+            ev = np.empty(e * 2, dtype=np.int64)
+            me.edges.foreach_get("vertices", ev)
+            out[ob.name] = (co, ev.reshape(e, 2))
+        else:
+            out[ob.name] = co
+        oe.to_mesh_clear()
+    return out
+
+
 def clear_pose(arm, keep_mode=False):
     """清姿态回 rest。keep_mode=True 时不改 rotation_mode。
 
     默认把模式强设 XYZ 是给「手写 rotation_euler」的合成姿态探针用的
-    （probe_deform 自带同名实现，不走这里）。播放四元数动画（anim_probe）时
-    必须 keep_mode=True：把 QUATERNION 改成 XYZ 会让 rotation_quaternion 通道
-    的 fcurve 当场失效，逐帧读数全 0（2026-11-28 小春 idle/walk 实测踩中）。
+    （probe_deform / defect_export / seam_slip / worst_edges 走这条；
+    probe_deform 曾自带一份同语义实现，2026-12-01 收敛到这里）。
+    **凡要把结果存回 .blend 的脚本一律传 keep_mode=True**：四元数骨被改成欧拉后，
+    照 `rotation_quaternion` 打的键当场全死（案发与两道安全网见 `fix_anim_modes.py`）。
+    播放四元数动画（anim_probe）时同样必须 keep_mode=True：把 QUATERNION 改成 XYZ
+    会让 rotation_quaternion 通道的 fcurve 当场失效，逐帧读数全 0（2026-11-28 小春 idle/walk 实测）。
     """
     for pb in arm.pose.bones:
         pb.matrix_basis.identity()
@@ -88,6 +119,39 @@ def neutralize_double_deform(meshes):
     return fixed
 
 
+def edge_lengths(verts, edges):
+    """边长（rest 或 posed 顶点坐标均可），探针们的规范实现。
+
+    全部探针直接从这里 import：probe_deform / defect_export / anim_defect_export 此前
+    经 probe_deform 转用（同一实现留了第二份），2026-12-01 收掉；
+    worst_edges / frame_worst / pose_edge_by_obj / anim_probe 本来就走这里
+    （更早是 5 处各写一遍 np.linalg.norm 内联）。
+    """
+    d = verts[edges[:, 0]] - verts[edges[:, 1]]
+    return np.linalg.norm(d, axis=1)
+
+
+def fetch_tris(meshes, dg):
+    """每网格的三角索引（evaluated，全局序）。无三角（纯线框件）返回空。
+
+    defect_export 与 anim_defect_export 此前逐字各一份，收敛到这里。
+    """
+    import bpy  # noqa: F401  签名语境：dg 来自 bpy.context
+
+    out = {}
+    for ob in meshes:
+        eo = ob.evaluated_get(dg)
+        me = eo.to_mesh()
+        me.calc_loop_triangles()
+        n = len(me.loop_triangles)
+        if n:
+            t = np.empty(n * 3, dtype=np.int64)
+            me.loop_triangles.foreach_get("vertices", t)
+            out[ob.name] = t.reshape(-1, 3)
+        eo.to_mesh_clear()
+    return out
+
+
 def bind_action(arm, act):
     """把 act 挂到骨架上，并挑「确实属于这个骨架」的 slot。
 
@@ -110,3 +174,254 @@ def bind_action(arm, act):
             target = slots[0]
     ad.action_slot = target
     return ad, target
+
+
+def nla_action_map(arm):
+    """action 名 → NLA track 名映射（147 B2：三探针逐字复写收敛）。
+
+    存 track **名字**而不是对象：bpy 集合每次遍历都新建 wrapper，`t is ref` 恒 False，
+    按身份比较会把所有 track 都静音 → 动作全不驱动、整表读 0.00mm（2026-11-28 小春实测）。
+    """
+    nla_map = {}
+    for t in getattr(arm.animation_data, "nla_tracks", []) or []:
+        for st in t.strips:
+            if st.action is not None:
+                nla_map[st.action.name] = t.name
+    return nla_map
+
+
+def solo_action(arm, act, nla_map):
+    """挂单动作 + NLA 静音编排（anim_probe 规范的公共实现）。
+
+    NLA 动作：清 current action（避免双绑定互相不驱动）、只留所在 track 有效。
+    非 NLA 动作：静音全部 track（否则交付动作持续驱动污染读数——2026-11-29 芦花
+    afraid_retarget 被 walk 顶成 337.70mm 假数，docs/115），再 bind_action 挂架。
+    返回 (in_nla, slot)；slot 为 None 且 act.slots 多于一个 = 没有属于该骨架的 slot，
+    调用方应如实记「跳过」。
+    """
+    if act.name in nla_map:
+        arm.animation_data.action = None
+        for t in arm.animation_data.nla_tracks:
+            t.mute = (t.name != nla_map[act.name])
+        return True, None
+    for t in arm.animation_data.nla_tracks:
+        t.mute = True
+    _, slot = bind_action(arm, act)
+    return False, slot
+
+
+def export_glb(out_path, *, animation_mode=None):
+    """交付 GLB 导出（deform-only 骨、≤4 影响、Y-up、不应用修改器）。
+
+    收敛 Tripo 线 5 处逐字重复的导出参数（tripo_anim_apply / tripo_finale /
+    tripo_move_to_sym / animlib_export / redo_idlewalk）。参数含义：
+    export_def_bones 只出形变骨；export_influence_nb=4 与打键侧
+    vertex_group_limit_total(4) 配套；export_apply=False 修改器栈不烘（引擎不导出，
+    AGENTS「.blend 视口 ≠ GLB」）；animation_mode="ACTIONS" 仅 tripo_finale
+    （多动作分轨导出）需要，单 NLA 轨交付传默认。
+    """
+    import bpy
+
+    kw = dict(filepath=out_path, export_format="GLB", use_selection=True,
+              export_def_bones=True, export_apply=False,
+              export_animations=True, export_skins=True, export_yup=True)
+    if animation_mode is not None:
+        kw["export_animation_mode"] = animation_mode
+    bpy.ops.export_scene.gltf(**kw)
+
+
+def pick_biggest_mesh(meshes):
+    """按顶点数挑主网格（不按名字，118 坑：finale 曾删错网格只留 3.9k 碎块）。
+
+    此前 6 处各写一遍 max(..., key=len(o.data.vertices))。
+    """
+    return max(meshes, key=lambda o: len(o.data.vertices))
+
+
+def depsgraph_bbox(meshes, dg):
+    """变形后联合包围盒（世界坐标，numpy）→ (lo, hi)。
+
+    depsgraph 先求值再读 evaluated mesh；此前 pose_render / hilite_render /
+    shot_turnaround / ref_overlay_render 四处各写一遍同款循环。
+    """
+    lo = np.full(3, np.inf)
+    hi = np.full(3, -np.inf)
+    for co in sample_world(meshes, dg, want_edges=False).values():
+        lo = np.minimum(lo, co.min(0))
+        hi = np.maximum(hi, co.max(0))
+    return lo, hi
+
+
+def setup_ortho_camera(scene, center, scale, res=900):
+    """建正交相机 + Workbench MATERIAL 渲染设置（渲图脚本样板，R14-F5）。
+
+    返回相机对象；位置/朝向由调用方逐视角设（正面轴判据在各脚本，不放这里）。
+    此前 pose_render / hilite_render 等各自手写同款 12 行。
+    """
+    import bpy
+
+    cam_data = bpy.data.cameras.new("ORTHO")
+    cam_data.type = "ORTHO"
+    cam_data.ortho_scale = scale
+    cam = bpy.data.objects.new("ORTHO", cam_data)
+    scene.collection.objects.link(cam)
+    scene.camera = cam
+    scene.render.engine = "BLENDER_WORKBENCH"
+    scene.display.shading.light = "STUDIO"
+    scene.display.shading.color_type = "MATERIAL"
+    scene.display.shading.show_cavity = False
+    scene.render.film_transparent = False
+    scene.render.resolution_x = res
+    scene.render.resolution_y = res
+    scene.render.image_settings.file_format = "PNG"
+    return cam
+
+
+def retarget_frame_loop(pairs, f0, f1):
+    """逐帧重定向核心循环（Tripo 线规范实现）。
+
+    d = L(f)·R⁻¹ 的本地增量转移纯旋转：先挂 action 再 keyframe（117 坑 1）。
+    此前 rtt_tripo / tripo_finale 两处逐字复制该循环（animlib_apply 的 d 预计算
+    自 clip JSON，不走 pose bone 源侧，不适用）。
+    pairs = [(源 pose bone, 目标 pose bone)]；调用方负责挂 action 与 frame_set。
+    """
+    import bpy
+    import mathutils
+
+    for f in range(f0, f1 + 1):
+        bpy.context.scene.frame_set(f)
+        bpy.context.view_layer.update()
+        for spb, tpb in pairs:
+            rs = spb.bone.matrix_local.to_3x3().to_quaternion()
+            ls = mathutils.Matrix.LocRotScale(
+                spb.location, spb.rotation_quaternion, spb.scale).to_3x3().to_quaternion()
+            d = ls @ rs.inverted()
+            rt = tpb.bone.matrix_local.to_3x3().to_quaternion()
+            tpb.rotation_quaternion = d @ rt
+            tpb.keyframe_insert("rotation_quaternion", frame=f)
+
+
+def idlewalk_keys(arm, mode=None):
+    """Tripo 线 idle/walk 合成动作打键（docs/102 铁律的打键侧唯一实现）。
+
+    idle = 120 帧呼吸循环（step 4，五骨），walk_cycle = 60 帧步态（七骨）。
+    返回 (act_i, act_w)，两 action 均已 use_fake_user；打完键后 arm 仍挂着 walk。
+    调用方负责：打键前 IK_FK=1.0（否则 FK 键被 Rigify IK 吞成假动画）、
+    POSE 模式、NLA 叠放与导出。此前 tripo_anim_apply 与 redo_idlewalk
+    两处逐字各一份（曲线数学含 1.6*sin(t)+0.4 等全同），R16-F5 收敛。
+    """
+    import bpy
+    import math
+    from mathutils import Euler
+
+    if mode is None:
+        mode = arm.pose.bones["thigh_fk.L"].rotation_mode
+
+    def key(pb_name, frame, rot_euler):
+        pb = arm.pose.bones[pb_name]
+        if mode.startswith("QUATERNION"):
+            pb.rotation_quaternion = Euler([math.radians(a) for a in rot_euler], "XYZ").to_quaternion()
+            pb.keyframe_insert("rotation_quaternion", frame=frame)
+        else:
+            pb.rotation_euler = [math.radians(a) for a in rot_euler]
+            pb.keyframe_insert("rotation_euler", frame=frame)
+
+    def reset_keys():
+        for pb in arm.pose.bones:
+            if mode.startswith("QUATERNION"):
+                pb.rotation_quaternion = (1, 0, 0, 0)
+            else:
+                pb.rotation_euler = (0, 0, 0)
+
+    # ---- idle: 120 帧呼吸循环 ----
+    cyc_i = 120
+    act_i = bpy.data.actions.new("idle")
+    act_i.use_fake_user = True
+    arm.animation_data_create()
+    arm.animation_data.action = act_i
+    reset_keys()
+    for f in range(0, cyc_i + 1, 4):
+        t = 2 * math.pi * f / cyc_i
+        key("chest", f, (1.6 * math.sin(t) + 0.4, 0, 0))
+        key("hips", f, (0.8 * math.sin(t), 0, 0))
+        key("head", f, (1.2 * math.sin(t + 1.0), 0.8 * math.sin(t * 0.5), 0))
+        key("upper_arm_fk.L", f, (0, 0, 1.5 * math.sin(t) + 2.0))
+        key("upper_arm_fk.R", f, (0, 0, -1.5 * math.sin(t) - 2.0))
+
+    # ---- walk: 60 帧步态周期 ----
+    cyc_w = 60
+    reset_keys()
+    act_w = bpy.data.actions.new("walk_cycle")
+    act_w.use_fake_user = True
+    arm.animation_data.action = act_w
+    for i in range(cyc_w + 1):
+        t = 2 * math.pi * i / cyc_w
+        lt, rt = 30 * math.sin(t), 30 * math.sin(t + math.pi)
+        lk = max(0.0, 50 * math.sin(t + math.pi * 0.5) * 0.5) if math.sin(t + math.pi * 0.5) > 0 else 0.0
+        rk = max(0.0, 50 * math.sin(t + math.pi * 1.5) * 0.5) if math.sin(t + math.pi * 1.5) > 0 else 0.0
+        la, ra = -20 * math.sin(t), 20 * math.sin(t)
+        key("thigh_fk.L", i, (-lt, 0, 0))
+        key("thigh_fk.R", i, (-rt, 0, 0))
+        key("shin_fk.L", i, (lk, 0, 0))
+        key("shin_fk.R", i, (rk, 0, 0))
+        key("upper_arm_fk.L", i, (la, 0, 0))
+        key("upper_arm_fk.R", i, (ra, 0, 0))
+        key("torso", i, (3 * math.sin(2 * t), 5, 0))
+    return act_i, act_w
+
+
+def nla_add(arm, act):
+    """把 action 挂一条新 NLA 轨（track 名 = act 名，strip 范围 = act.frame_range）。
+
+    tripo_move_to_sym 与 redo_idlewalk 的 retarget 动作挂轨循环逐字一致，收敛到这里。
+    调用方负责 animation_data_create 与 track.mute 状态。
+    """
+    track = arm.animation_data.nla_tracks.new()
+    track.name = act.name
+    fr = act.frame_range
+    strip = track.strips.new(name=act.name, start=int(fr[0]), action=act)
+    strip.action_frame_start = fr[0]
+    strip.action_frame_end = fr[1]
+    return track, strip
+
+
+def retarget_fbx_onto(src, tgt, mapping, before_acts=None, name_limit=24):
+    """FBX 导入源骨架 → 目标骨架的多 action 重定向编排（Tripo 线唯一实现，R14-F4）。
+
+    前置：源 FBX 已 import、src/tgt 已定位。做四件事：
+    ① 目标骨 rotation_mode �一 QUATERNION；② 按 mapping 配对（缺对打 MISS）；
+    ③ 逐条新 action（use_fake_user，先挂架再插键——117 坑 1/2）；④ 返回 action 名清单。
+    before_acts = import 前的 bpy.data.actions 快照（过滤源侧既有动作）；None = 全部。
+    调用方负责 NLA mute 状态与存盘（两件的清场语义不同，不放这里）。
+    """
+    import bpy
+
+    for pb in tgt.pose.bones:
+        pb.rotation_mode = "QUATERNION"
+    pairs = []
+    for sn, tn in mapping.items():
+        spb, tpb = src.pose.bones.get(sn), tgt.pose.bones.get(tn)
+        if spb and tpb:
+            pairs.append((spb, tpb))
+        else:
+            print("MISS", sn, "->", tn)
+    if not pairs:
+        raise RuntimeError("重定向映射零命中，检查 map 与骨架骨名")
+
+    ad = src.animation_data
+    acts_before = set(before_acts) if before_acts is not None else set(bpy.data.actions)
+    act_names = []
+    for src_act in [a for a in bpy.data.actions if a not in acts_before]:
+        ad.action = src_act  # 源骨架逐帧驱动靠它, 多动作要逐条重挂
+        f0, f1 = (int(round(x)) for x in src_act.frame_range)
+        act_name = (src_act.name[:name_limit].replace(' ', '_') or "act") + "_retarget"
+        new_act = bpy.data.actions.new(act_name)
+        new_act.use_fake_user = True
+        tgt.animation_data_create()
+        tgt.animation_data.action = new_act  # 先挂架再插键
+        print("SRC", src.name, len(src.data.bones), "bones  ACT", src_act.name, (f0, f1))
+        retarget_frame_loop(pairs, f0, f1)
+        tgt.animation_data.action = None
+        act_names.append(act_name)
+        print("RTT", act_name, "pairs", len(pairs))
+    return act_names

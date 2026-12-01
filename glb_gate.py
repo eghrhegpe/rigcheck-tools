@@ -1,10 +1,11 @@
+# AI生成
 #!/usr/bin/env python
 """glb_gate.py — glTF 出库闸门（P0）
 
 只读 GLB 二进制，不依赖 Blender / 第三方库（numpy 可选，用于加速权重扫描）。
 
 用法：
-    python glb_gate.py <路径或目录> [--out report.json] [--strict] [--edge-mm 5.0]
+    python glb_gate.py <路径或目录> [--out report.json] [--strict] [--all] [--edge-mm 5.0]
 
 判定分三级：
     FAIL  结构级硬错误，引擎里一定是坏的（例如有 JOINTS_0 却没有 skin）
@@ -25,14 +26,43 @@ from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rig_families import verdict as anatomy_verdict  # noqa: E402  （同目录口径模块，无第三方依赖）
+from glbchunk import parse_strict as _parse_strict, read_accessor as _read_accessor, \
+    NUM_COMPONENTS as _NUM_COMPONENTS  # noqa: E402  （容器+accessor 唯一实现，R9-F5/R16-F7）
 
-MAGIC = 0x46546C67
-CHUNK_JSON = 0x4E4F534A
-CHUNK_BIN = 0x004E4942
+try:                    # 头注既定「numpy 可选，用于加速权重扫描」，R14 把这句兑现进实现
+    import numpy as _np
+except ImportError:
+    _np = None
 
-COMP = {5120: ("b", 1), 5121: ("B", 1), 5122: ("h", 2),
-        5123: ("H", 2), 5125: ("I", 4), 5126: ("f", 4)}
-NUM = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT2": 4, "MAT3": 9, "MAT4": 16}
+_NP_DTYPE = {5120: "int8", 5121: "uint8", 5122: "int16",
+             5123: "uint16", 5125: "uint32", 5126: "float32"}
+
+
+def accessor_np(g, binc, idx):
+    """accessor → 二维 numpy 视图 (count×n)。无 numpy / sparse / 容器结构非常规一律回 None，
+    调用方退回 struct 慢路径——只加速批量扫描，不改任何读数语义。"""
+    if _np is None:
+        return None
+    a = g["accessors"][idx]
+    if "sparse" in a or a.get("componentType") not in _NP_DTYPE:
+        return None
+    n = _NUM_COMPONENTS.get(a.get("type"))
+    if not n or "bufferView" not in a:
+        return None
+    bv = g["bufferViews"][a["bufferView"]]
+    dt = _np.dtype(_NP_DTYPE[a["componentType"]]).newbyteorder("<")
+    item = dt.itemsize
+    base = bv.get("byteOffset", 0) + a.get("byteOffset", 0)
+    stride = bv.get("byteStride") or item * n
+    count = a.get("count", 0)
+    if count <= 0 or base % item or base + (count - 1) * stride + item * n > len(binc):
+        return None
+    tail = _np.frombuffer(binc, dtype=dt)[base // item:]
+    if stride == item * n:
+        if tail.size < count * n:
+            return None
+        return tail[:count * n].reshape(count, n)
+    return _np.lib.stride_tricks.as_strided(tail, shape=(count, n), strides=(stride, item))
 
 # 面数预算（超出只 WARN，因为不同管线阈值不同；改这里或传参）
 VERT_WARN = 200_000
@@ -40,50 +70,17 @@ TRIS_WARN = 300_000
 
 
 def parse_glb(path):
-    with open(path, "rb") as f:
-        data = f.read()
-    if len(data) < 12:
-        raise ValueError("file too small")
-    magic, ver, length = struct.unpack_from("<III", data, 0)
-    if magic != MAGIC:
-        raise ValueError("not a GLB (bad magic)")
-    if ver != 2:
-        raise ValueError(f"glTF version {ver}, expected 2")
-    if length != len(data):
-        # 尾部多余/截断都能说明导出被中断
-        raise ValueError(f"declared length {length} != actual {len(data)}")
-    off, js, binc = 12, None, None
-    while off < length:
-        clen, ctype = struct.unpack_from("<II", data, off)
-        chunk = data[off + 8: off + 8 + clen]
-        if ctype == CHUNK_JSON:
-            js = json.loads(chunk.decode("utf-8"))
-        elif ctype == CHUNK_BIN:
-            binc = chunk
-        off += 8 + clen
-        if off % 4:
-            off += 4 - off % 4
-    if js is None:
-        raise ValueError("no JSON chunk")
-    return js, binc, len(data)
+    """容器解析已收敛到 glbchunk（R9-F5）。保留函数名：本文件其余调用点不动。
+
+    严格语义（version / declared length 校验）由 glbchunk.parse_strict 保证，
+    判据（accessor / 闸门级）仍留在本文件。
+    """
+    return _parse_strict(path)
 
 
 def accessor_rows(g, binc, idx):
-    """把 accessor 读成 list[tuple]；失败返回 None。"""
-    a = g["accessors"][idx]
-    if "sparse" in a:
-        return None
-    bv = g["bufferViews"][a["bufferView"]]
-    comp_fmt, comp_size = COMP[a["componentType"]]
-    n = NUM[a["type"]]
-    count = a["count"]
-    base = bv.get("byteOffset", 0) + a.get("byteOffset", 0)
-    stride = bv.get("byteStride") or comp_size * n
-    fmt = "<" + comp_fmt * n
-    out = []
-    for k in range(count):
-        out.append(struct.unpack_from(fmt, binc, base + k * stride))
-    return out
+    """把 accessor 读成 list[tuple]；sparse 返回 None（R16-F7：实现收进 glbchunk）。"""
+    return _read_accessor(g, binc, idx)
 
 
 def gate(path, edge_mm=0.0):
@@ -124,6 +121,7 @@ def gate(path, edge_mm=0.0):
     max_infl = 0
     jmax = -1
     prim_with_weight_no_skin = 0
+    weights_unread = 0
 
     # 权重解剖：joint 索引 → 骨名（取第一个 skin 的调色板；本项目资产均单 skin）
     joint_names = []
@@ -156,30 +154,69 @@ def gate(path, edge_mm=0.0):
                 has_w = True
             if ("JOINTS_0" in at or "WEIGHTS_0" in at) and not skins:
                 prim_with_weight_no_skin += 1
+            fast_j = (accessor_np(g, binc, at["JOINTS_0"])
+                      if "JOINTS_0" in at and binc is not None else None)
             if "WEIGHTS_0" in at and binc is not None:
-                rows = accessor_rows(g, binc, at["WEIGHTS_0"])
-                jrows = (accessor_rows(g, binc, at["JOINTS_0"])
-                         if "JOINTS_0" in at else None)
-                if rows:
-                    for ri, row in enumerate(rows):
-                        s = sum(row)
-                        wsum_min = s if wsum_min is None else min(wsum_min, s)
-                        wsum_max = s if wsum_max is None else max(wsum_max, s)
-                        if abs(s - 1.0) > 0.01:
-                            wsum_bad += 1
-                        if s < 1e-6:
-                            zero_w += 1
-                        max_infl = max(max_infl, sum(1 for x in row if x > 1e-6))
-                        # 权重解剖：按骨累加质量（顺带，不额外遍历）
-                        if jrows and ri < len(jrows) and joint_names:
-                            for ji, wv in zip(jrows[ri], row):
-                                if wv > 1e-5 and 0 <= ji < len(joint_names):
-                                    bone_mass[joint_names[ji]] += wv
+                fast_w = accessor_np(g, binc, at["WEIGHTS_0"])
+                if fast_w is not None:
+                    # R14：逐顶点 struct+tuple 双遍历走 numpy 批量（本脚本最大单项）。
+                    # 与慢路径逐位一致：s 按分量序累加（= sum(row)）；布尔索引按 C 序展平
+                    # （= enumerate/zip 扫描序），bincount 每桶顺序累加同 Counter 逐项 +=。
+                    cnt_n, ncomp = fast_w.shape
+                    if cnt_n:
+                        w64 = fast_w.astype(_np.float64, copy=False)
+                        s = _np.zeros(cnt_n)
+                        for k in range(ncomp):
+                            s += w64[:, k]
+                        fmin, fmax = float(s.min()), float(s.max())
+                        wsum_min = fmin if wsum_min is None else min(wsum_min, fmin)
+                        wsum_max = fmax if wsum_max is None else max(wsum_max, fmax)
+                        wsum_bad += int(_np.count_nonzero(_np.abs(s - 1.0) > 0.01))
+                        zero_w += int(_np.count_nonzero(s < 1e-6))
+                        max_infl = max(max_infl,
+                                       int(_np.count_nonzero(w64 > 1e-6, axis=1).max()))
+                        if joint_names and fast_j is not None:
+                            nrow = min(cnt_n, fast_j.shape[0])  # JOINTS 较短时按原 ri<len(jrows) 截断
+                            if nrow:
+                                jf = fast_j[:nrow].astype(_np.int64, copy=False)
+                                wt = w64[:nrow]
+                                mask = (wt > 1e-5) & (jf >= 0) & (jf < len(joint_names))
+                                sel = jf[mask]
+                                if sel.size:
+                                    bsum = _np.bincount(sel, weights=wt[mask],
+                                                        minlength=len(joint_names))
+                                    for ji in _np.flatnonzero(bsum):
+                                        bone_mass[joint_names[int(ji)]] += float(bsum[int(ji)])
+                else:
+                    rows = accessor_rows(g, binc, at["WEIGHTS_0"])
+                    if rows is None:      # sparse accessor：权重扫描会整段跳过，别静默
+                        weights_unread += 1
+                    jrows = (accessor_rows(g, binc, at["JOINTS_0"])
+                             if "JOINTS_0" in at else None)
+                    if rows:
+                        for ri, row in enumerate(rows):
+                            s = sum(row)
+                            wsum_min = s if wsum_min is None else min(wsum_min, s)
+                            wsum_max = s if wsum_max is None else max(wsum_max, s)
+                            if abs(s - 1.0) > 0.01:
+                                wsum_bad += 1
+                            if s < 1e-6:
+                                zero_w += 1
+                            max_infl = max(max_infl, sum(1 for x in row if x > 1e-6))
+                            # 权重解剖：按骨累加质量（顺带，不额外遍历）
+                            if jrows and ri < len(jrows) and joint_names:
+                                for ji, wv in zip(jrows[ri], row):
+                                    if wv > 1e-5 and 0 <= ji < len(joint_names):
+                                        bone_mass[joint_names[ji]] += wv
             if "JOINTS_0" in at and binc is not None:
-                rows = accessor_rows(g, binc, at["JOINTS_0"])
-                if rows:
-                    for row in rows:
-                        jmax = max(jmax, max(row))
+                if fast_j is not None:
+                    if fast_j.size:
+                        jmax = max(jmax, int(fast_j.max()))
+                else:
+                    rows = accessor_rows(g, binc, at["JOINTS_0"])
+                    if rows:
+                        for row in rows:
+                            jmax = max(jmax, max(row))
 
     rec.update({
         "vertices": total_verts,
@@ -203,6 +240,16 @@ def gate(path, edge_mm=0.0):
         rec["up_extent"] = [round(bbmax[i] - bbmin[i], 4) for i in range(3)]
 
     # ---------- 判定 ----------
+    # 多 skin：权重解剖只读第一个 skin 的 joint 调色板（本项目交付件均单 skin，但多 skin
+    # 是合法 glTF），出错声而不是静默把权重记到别的骨上（2026-11-29）。
+    if len(skins) > 1:
+        add("WARN", "MULTI_SKIN_ANATOMY",
+            f"{len(skins)} 个 skin：权重解剖只按第一个 skin 的 joint 调色板记名，"
+            "其余 skin 的权重会被漏记或错记到同名索引")
+    if weights_unread:
+        add("WARN", "WEIGHTS_SPARSE_SKIPPED",
+            f"{weights_unread} 个 primitive 的 WEIGHTS_0 是 sparse accessor，权重扫描已跳过："
+            "本报告的 weight_sum / unweighted / anatomy 段不覆盖这些 primitive")
     if prim_with_weight_no_skin:
         add("FAIL", "RIG_NO_SKIN",
             f"{prim_with_weight_no_skin} 个 primitive 带 JOINTS_0/WEIGHTS_0，但文件里没有 skin —— "
@@ -297,36 +344,77 @@ def main(argv=None):
     ap.add_argument("path", help="GLB 文件或目录（递归）")
     ap.add_argument("--out", help="报告 JSON 路径")
     ap.add_argument("--strict", action="store_true", help="WARN 也算失败")
+    ap.add_argument("--all", action="store_true",
+                    help="目录模式扫真实全树（含 _rigcheck/upstream 等非资产区）；默认只扫资产目录，见 docs/191")
     ap.add_argument("--quiet", action="store_true", help="不打印逐文件明细")
     args = ap.parse_args(argv)
 
     targets = []
+    zone_split = False
     if os.path.isdir(args.path):
-        for dp, _dn, fn in os.walk(args.path):
-            for f in fn:
-                if not f.lower().endswith(".glb"):
-                    continue
-                # 全树扫描跳过中间件（AGENTS：dbg_*/diag_* 不进交付目录，
-                # 也不该进闸门统计——7 个 dbg FAIL 会淹掉真 FAIL）
-                if f.startswith(("dbg_", "diag_")) or ".work" in dp.split(os.sep):
-                    continue
-                targets.append(os.path.join(dp, f))
+        # R16 范围口径：「整棵树结构闸门」= 全部**交付资产目录**。实测非资产区
+        # （_rigcheck/reports 的实验副本、_rigcheck/legacy、upstream 脚手架、_animlib）
+        # 混进 8 条记录、4 个 FAIL，淹掉真闸门信号。判据直接复用 status_scan._is_asset_dir
+        # （单源，别抄第二份）；仅当扫描根 == 仓库根时过滤——调用方显式指到子目录
+        # 说明就是要看那块（--all 同义恢复）。单文件模式永不受影响。
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        roots = None
+        if not args.all and os.path.samefile(os.path.abspath(args.path), repo_root):
+            from pathlib import Path as _P
+            from status_scan import _is_asset_dir
+            roots = [d for d in sorted(_P(repo_root).iterdir())
+                     if d.is_dir() and not d.name.startswith(("_", ".")) and _is_asset_dir(d)]
+            print(f"范围：{len(roots)} 个资产目录（非资产区已排除，--all 扫真实全树）")
+        # R17 素材分区：目录模式（非 --all）把「生成源件」另列素材——路径任一目录段命中
+        # is_model_dir_name（layout/空目录红旗/指针正则共用的同一词表，含 生成源（…）、
+        # obj…模型、模型输出 等命名）。素材照扫描、照进 records，但不计判定：
+        # Tripo 原始件 TWIST_FED 是生成侧已知事实（100-AUTORIG「骨架是负担」线），
+        # 计入交付判定只会淹信号；要看它没过闸，跑单件或 --all 就是。
+        zone_split = not args.all
+        for base in (roots if roots is not None else [args.path]):
+            for dp, _dn, fn in os.walk(base):
+                for f in fn:
+                    if not f.lower().endswith(".glb"):
+                        continue
+                    # 全树扫描跳过中间件（AGENTS：dbg_*/diag_* 不进交付目录，
+                    # 也不该进闸门统计——7 个 dbg FAIL 会淹掉真 FAIL）
+                    if f.startswith(("dbg_", "diag_")) or ".work" in dp.split(os.sep):
+                        continue
+                    targets.append(os.path.join(dp, f))
     else:
         targets.append(args.path)
 
     records = [gate(t) for t in sorted(targets)]
+    if zone_split:
+        from status_scan import is_model_dir_name
+        for r in records:
+            segs = os.path.dirname(os.path.abspath(r["file"])).split(os.sep)
+            r["zone"] = "source" if any(is_model_dir_name(s) for s in segs) else "delivery"
+            r["counted"] = r["zone"] != "source"
+    else:
+        # 单文件 / --all：调用方要的就是逐件真实判定，素材照常计
+        for r in records:
+            r["counted"] = True
 
     counts = {"PASS": 0, "WARN": 0, "FAIL": 0}
+    counts_source = {"PASS": 0, "WARN": 0, "FAIL": 0}
     for r in records:
-        counts[r["verdict"]] += 1
+        (counts if r.get("counted", True) else counts_source)[r["verdict"]] += 1
         if not args.quiet:
             flags = ",".join(f["code"] for f in r["findings"] if f["level"] != "INFO") or "-"
-            print(f'{r["verdict"]:4}  {flags:28}  {os.path.basename(r["file"])}')
+            tag = "" if r.get("counted", True) else "  [素材]"
+            print(f'{r["verdict"]:4}  {flags:28}  {os.path.basename(r["file"])}{tag}')
 
-    print(f"\n{len(records)} 个 GLB → PASS {counts['PASS']} / WARN {counts['WARN']} / FAIL {counts['FAIL']}")
+    line = f"\n{len(records)} 个 GLB → PASS {counts['PASS']} / WARN {counts['WARN']} / FAIL {counts['FAIL']}"
+    n_src = sum(counts_source.values())
+    if n_src:
+        line += (f"（素材 {n_src} 条不计判定：PASS {counts_source['PASS']} / "
+                 f"WARN {counts_source['WARN']} / FAIL {counts_source['FAIL']}）")
+    print(line)
     fails = [r for r in records if r["verdict"] == "FAIL"]
     for r in fails:
-        print(f"\n[FAIL] {r['file']}")
+        tag = "" if r.get("counted", True) else "（素材，不计判定）"
+        print(f"\n[FAIL] {r['file']}{tag}")
         for f in r["findings"]:
             if f["level"] == "FAIL":
                 print(f"  - {f['code']}: {f['msg']}")
@@ -335,6 +423,7 @@ def main(argv=None):
         "generated": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
         "root": os.path.abspath(args.path),
         "counts": counts,
+        "counts_source": counts_source,
         "records": records,
     }
     if args.out:
@@ -348,4 +437,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    import os as _os, sys as _sys
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
+    from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # GBK 控制台/管道下 print ✓⚠→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
     sys.exit(main())

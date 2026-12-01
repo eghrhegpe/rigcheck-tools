@@ -17,6 +17,13 @@ import sys, os, json, argparse, subprocess, re
 from collections import defaultdict
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+from blender_path import try_find  # noqa: E402  Blender 发现的唯一实现
+import obj_peek  # noqa: E402  （R10-F9：OBJ 解析唯一实现，obj_stats 复用）
+import uv_peek  # noqa: E402  （147 B5：UV 岛数唯一实现）
+from rigcheck_util import ensure_utf8_stdio  # noqa: E402  （GBK 管道下 ↳/⬜ 会崩，2026-11-30 实测）
+ensure_utf8_stdio()
 
 def sh(cmd):
     """跑探针脚本并返回 stdout；失败返回 None。"""
@@ -28,99 +35,39 @@ def sh(cmd):
         return None
 
 def obj_stats(obj_path):
-    """纯 Python 数 OBJ：连通块/边界边/重合顶点/uv 面。不依赖 blender，快。"""
-    verts = []
-    faces = []
-    uvs = []
+    """OBJ 拓扑统计：复用 obj_peek.peek（唯一解析实现，R10-F9），只补 uv_coverage。
+
+    此前这里自写了一份并查集 OBJ 解析（与 obj_peek 两套口径并存，漂移风险）。
+    peek 提供 verts/faces/tri_equiv/components；uv_faces 是 flowcheck 特有指标在此补算。
+    """
+    r = obj_peek.peek(obj_path)
     uv_faces = 0
-    with open(obj_path, 'r', encoding='utf-8', errors='replace') as f:
-        for line in f:
-            if line.startswith('v '):
-                verts.append(line.split()[1:4])
-            elif line.startswith('f '):
-                faces.append([t.split('/')[0] for t in line.split()[1:]])
-            elif line.startswith('vt '):
-                uvs.append(line.split()[1:3])
-            elif line.startswith('usemtl') or line.startswith('s '):
-                pass
-    # UV 覆盖：f 里带纹理索引的面占比
     with open(obj_path, 'r', encoding='utf-8', errors='replace') as f:
         for line in f:
             if line.startswith('f ') and '/' in line:
                 uv_faces += 1
-    # 连通块（并查集）
-    parent = list(range(len(verts) + 1))
-    def find(a):
-        while parent[a] != a:
-            parent[a] = parent[parent[a]]
-            a = parent[a]
-        return a
-    def union(a, b):
-        ra, rb = find(a), find(b)
-        if ra != rb: parent[ra] = rb
-    edges = set()
-    tri = 0
-    for fc in faces:
-        idx = [int(t) for t in fc]
-        tri += max(len(idx) - 2, 0)
-        for i in range(len(idx)):
-            a, b = idx[i], idx[(i + 1) % len(idx)]
-            if a > b: a, b = b, a
-            edges.add((a, b))
-            union(a, b)
-    comps = len({find(i) for i in range(1, len(verts) + 1)})
     return {
-        'verts': len(verts), 'faces': len(faces), 'tris': tri,
-        'components': comps, 'uv_faces': uv_faces,
-        'uv_coverage': uv_faces / len(faces) if faces else 0.0,
+        'verts': r['verts'], 'faces': r['faces'], 'tris': r['tri_equiv'],
+        'components': r['components'], 'uv_faces': uv_faces,
+        'uv_coverage': uv_faces / r['faces'] if r['faces'] else 0.0,
     }
 
-BLENDER = os.environ.get('BLENDER_EXE') or os.path.join(
-    r'C:\Program Files\Blender Foundation\Blender 5.2', 'blender.exe')
+# Blender 路径统一走 blender_path.try_find()（RIGCHECK_BLENDER / BLENDER_EXE 都认），
+# 不再在这里硬编码版本——硬编码 5.2 在换版本时会让 uv_island_count 静默失败。
 
 def uv_island_count(obj_path):
-    """blender -b 数 UV 岛：loop 邻接合并——同面相邻 loop + 跨面共享（同顶点+同UV）的 loop。
-    返回 (岛数, 错误)。"""
-    script = (
-        "import bpy\n"
-        "bpy.ops.wm.read_homefile(use_factory_startup=True)\n"
-        "bpy.ops.wm.obj_import(filepath=r'%s')\n"
-        "me=bpy.context.selected_objects[0].data\n"
-        "uvl=me.uv_layers[0].data\n"
-        "parent=list(range(len(me.loops)))\n"
-        "def find(a):\n"
-        "    while parent[a]!=a: parent[a]=parent[parent[a]]; a=parent[a]\n"
-        "    return a\n"
-        "def union(a,b):\n"
-        "    ra,rb=find(a),find(b)\n"
-        "    if ra!=rb: parent[ra]=rb\n"
-        "# 1) 同面内相邻 loop 合并\n"
-        "for p in me.polygons:\n"
-        "    ls=list(p.loop_indices)\n"
-        "    for i in range(len(ls)):\n"
-        "        union(ls[i], ls[(i+1)%%len(ls)])\n"
-        "# 2) 跨面：同顶点+同UV坐标的 loop 合并\n"
-        "corner={}\n"
-        "for p in me.polygons:\n"
-        "    for k,li in enumerate(p.loop_indices):\n"
-        "        vi=p.vertices[k]\n"
-        "        u=uvl[li].uv\n"
-        "        key=(vi, round(u.x,4), round(u.y,4))\n"
-        "        if key in corner: union(corner[key], li)\n"
-        "        else: corner[key]=li\n"
-        "islands=len({find(li) for li in range(len(me.loops))})\n"
-        "print('UV_ISLANDS='+str(islands))\n"
-    ) % obj_path
+    """数 UV 岛（147 B5：改吃 uv_peek 纯 Python 同口径实现，免开 Blender）。
+
+    旧版内联 30 行 bpy 脚本跑 blender -b 数岛——启动 1~2s/资产且与 uv_peek 双实现并存。
+    口径（loop 邻接 + 同顶点同 UV 合并，round 4）在 uv_peek.uv_island_count 唯一定义。
+    返回 (岛数, 错误)——签名兼容旧调用方。
+    """
     try:
-        r = subprocess.run([BLENDER, '-b', '--python-expr', script],
-                           capture_output=True, text=True, timeout=300,
-                           encoding='utf-8', errors='replace')
+        faces_v, faces_vt, vt, v_count, _mtl, _tex = uv_peek.parse_uv(obj_path)
+        n = uv_peek.uv_island_count(faces_v, faces_vt, vt, v_count)
+        return (n, None)
     except Exception as e:
-        return None, str(e)[:60]
-    if r.returncode != 0:
-        return None, (r.stderr or '')[-60:]
-    m = re.search(r'UV_ISLANDS=(\d+)', r.stdout or '')
-    return (int(m.group(1)), None) if m else (None, 'no marker')
+        return (None, str(e)[:60])
 
 
 def check_stage(obj_st, glb_path, obj_path=None):
@@ -148,7 +95,7 @@ def check_stage(obj_st, glb_path, obj_path=None):
     islands, err = uv_island_count(obj_path) if obj_path else (None, 'no obj path')
     if islands is None:
         out.append(('S3', 'UV 岛数（< 60 为宜；茅场少岛大块口径）', f'ERR({err[:40]})',
-                    True, '数不出，手工核（mesh UV 编辑器看岛数）'))
+                    None, '环境问题（Blender 未找到/读取失败）：不判过也不判红；装好 Blender 后重跑'))
     else:
         ok_isl = islands <= 60
         out.append(('S3', 'UV 岛数（< 60 为宜；茅场少岛大块口径）', islands, ok_isl,
@@ -196,6 +143,18 @@ def check_stage(obj_st, glb_path, obj_path=None):
         else:
             out.append(('S2', '主骨承载（未读到 anatomy）', '-', True,
                         'glb_gate 旧版报告，重跑一次即得'))
+        # S3 第三问：材质在、贴图不在 = 白模交付（docs/135 §五#2）。
+        # 小春 17:39 那版起就是 images=0 / materials=1，材质里 baseColorTexture 为 None，
+        # 而四条闸门没有一条把「有材质但零贴图」当红项 —— 它在引擎里是纯灰模。
+        # 放进 flowcheck 而不是全树闸门：全树 62 件里 14 件命中，大半是 upstream 示例
+        # 与已废弃的中间版本（congyu_animated / *_rigged_v2 …），整树报会把真问题淹掉。
+        mats, imgs = gj.get('materials') or 0, gj.get('images') or 0
+        if mats:
+            out.append(('S3', '材质带贴图（materials>0 时 images 应 >0）',
+                        f'{mats} mat / {imgs} img', imgs > 0,
+                        '有材质但零贴图＝白模交付：贴图源文件多半已从盘上消失（导出时报 '
+                        'PACK_FAIL|missing）。别在材质里塞纯色糊过去——找回源图或从上游件重烘'
+                        if imgs == 0 else ''))
         # S4：动作是活的还是常量（docs/133）。
         # GLB 里 channels=219 看着一切正常，但整段没一条通道超过 2 帧 = 定格。
         keys = gj.get('anim_keys') or []
@@ -257,7 +216,7 @@ def main(argv=None):
         print(f'flowcheck: OBJ = {obj_path}')
         st = obj_stats(obj_path)
         print(f'  顶点 {st["verts"]} / 面 {st["faces"]} / 三角 {st["tris"]} / '
-              f'连通块 {st["components"]} / UV �占比 {st["uv_coverage"]:.2%}')
+              f'连通块 {st["components"]} / UV 占比 {st["uv_coverage"]:.2%}')
         rows = check_stage(st, glb_path, obj_path)
     # GLB 路径修正：目录模式可能没抓到根目录的 glb
     if os.path.isdir(target) and glb_path is None:
@@ -270,10 +229,15 @@ def main(argv=None):
     first_red = True
     out_json = []
     for stage, name, val, ok, hint in rows:
-        mark = 'PASS' if ok else ('FAIL' if first_red else 'WARN')
-        if not ok and first_red:
+        if ok is None:
+            mark = 'SKIP'          # 未判定（环境缺失等）：不判过、也不判红
+        elif ok:
+            mark = 'PASS'
+        elif first_red:
+            mark = 'FAIL'          # 第一次亮红即「漏步骤点」
             first_red = False
-            mark = 'FAIL'  # 第一次亮红即「漏步骤点」
+        else:
+            mark = 'WARN'
         line = f'[{mark}] {stage:<8} {name}: {val}'
         if hint: line += f'\n         ↳ {hint}'
         print(line)

@@ -1,28 +1,36 @@
 """intake_watch.py — 下载目录进门分析器（2026-11-29, docs/122 通用件补位）
 
 监听下载目录, 新模型文件落地后自动跑「进门三件套 + 风险分判」, 输出无脑可读的报告。
-定位: 不是渲染器(AGENTS 禁重建 HTML viewer), 是把 run.py brief/shots 的「主动查」
-变成「落地即报」。zip 先解包再分析(docs/121 教训1: 包名会骗人)。
+定位: **散件待认领的快速层**——文件还不知道属于哪个资产时用它先扫一眼（glb_gate/obj_peek/uv_peek）。
+不是渲染器(AGENTS 禁重建 HTML viewer), 只做「落地即报」; **不进资产目录、不写 .work/variants、不判 rigfit/objface**。
+**已知资产目录 + 一批生成变体要登记 → 走 `run.py genintake`（705）**，别用本工具（本工具报告落 reports/intake/，驱动不了 S0→S1）。
+zip 解包与 genintake 共用 decode_name 口径(docs/121 教训1: 包名会骗人；705 §二: 归一防漂移)。
 
 用法:
-  python _rigcheck/intake_watch.py                 # 单次扫描默认下载目录
-  python _rigcheck/intake_watch.py --dir <path> --state <json>   # 轮询模式(配 cron)
-  python _rigcheck/intake_watch.py --file <x.glb>  # 单文件即席分析
+  python _rigcheck/run.py intake                       # 单次扫描默认下载目录（~/Downloads）
+  python _rigcheck/run.py intake --dir <path> --loop 60 # 常驻轮询（与 cron 二选一）
+  python _rigcheck/run.py intake --file <x.glb|zip>     # 单文件/zip 即席分析
 
 报告落 _rigcheck/reports/intake/<时间戳>_<文件名>.txt, 风险行以 ⚠ 标记。
 快速层纯 Python(glb_gate/glb_uv_peek/obj_peek/uv_peek); FBX 纯 Python 读不了(114),
 只提示需 blender 深检; 深检层(shots/rigfit)不在此自动跑, 报告尾部给现成命令。
 """
-import argparse, json, os, subprocess, sys, tempfile, zipfile, time
+import argparse, json, os, re, subprocess, sys, tempfile, zipfile, time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import rigcheck_util  # noqa: E402  （岛数闸门阈值唯一来源）
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPORTS = os.path.join(HERE, "reports", "intake")
 PY = sys.executable
 
 def run_probe(script, *args):
+    # text=True 不带 encoding 时按 **locale**（GBK）解码子进程 UTF-8 输出 → 读线程崩、stdout 变 None
+    # （viewer_serve.py:58 同款坑，2026-12-01 经 run.py intake 实测踩中）。
     r = subprocess.run([PY, os.path.join(HERE, script), *args],
-                       capture_output=True, text=True, timeout=300)
-    return (r.stdout + r.stderr).strip()
+                       capture_output=True, text=True, timeout=300,
+                       encoding="utf-8", errors="replace")
+    return ((r.stdout or "") + (r.stderr or "")).strip()
 
 def analyze_glb(p):
     out = []
@@ -39,8 +47,19 @@ def analyze_obj(p):
 def analyze_zip(p):
     d = tempfile.mkdtemp(prefix="intake_")
     try:
+        # 121 防骗名统一口径（705）：成员名走 genintake.decode_name 复原（GBK→正常），
+        # 旧版裸 extractall 让乱码名照旧落盘，与 genintake 解包两套写法会漂移。
+        import genintake
         with zipfile.ZipFile(p) as z:
-            z.extractall(d)
+            for info in z.infolist():
+                if info.is_dir():
+                    continue
+                nm = os.path.basename(genintake.decode_name(info))
+                tgt = os.path.join(d, nm)
+                if not os.path.abspath(tgt).startswith(os.path.abspath(d) + os.sep):
+                    continue  # zip-slip 防呆：只认目录内成员
+                with z.open(info) as src, open(tgt, "wb") as fh:
+                    fh.write(src.read())
         out = []
         for root, _, files in os.walk(d):
             for f in files:
@@ -53,18 +72,34 @@ def analyze_zip(p):
         pass  # 解包目录留档, 供后续人工/深检引用
 
 def risk_lines(text):
-    flags = []
+    """返回 (flags, neutral)。142/E1f：零 UV 从 ⚠ 挪到 neutral——
+    按 602/119 白模无 UV 是**正常形态**（贴图等生成端），不是风险；
+    旧版与红灯同形，把新资产流程卡死在进门第一步（141 P2）。
+    注意：uv_peek/glb_uv_peek 自身的「禁止进贴图阶段」措辞不改——那是 S5 闸门语义；
+    本函数是 S0/S1 进门语义，消费方（viewer /api/intake）以本分类为准。"""
+    flags, neutral = [], []
+    fail_count = 0
     for ln in text.splitlines():
         low = ln.lower()
         if "uv_islands=" in low:
             try: n=int(ln.split("uv_islands=")[1].split()[0])
             except Exception: continue
-            if n > 200: flags.append(f"⚠ 岛数 {n} > 200: 禁采样型取色/反投 (AGENTS 岛数闸门)")
+            if n > rigcheck_util.UV_ISLAND_GATE: flags.append(f"⚠ 岛数 {n} > 200: 禁采样型取色/反投 (AGENTS 岛数闸门)")
         if "无 uv" in low or "vt=0" in low or "uv" in low and "零" in low:
-            flags.append("⚠ 无 UV: 白模定位, 贴图等生成端 (602)")
-        if "no-weights" in low or "no skin" in low: flags.append("⚠ 绑定异常")
-        if "fail" in low and "0" not in ln: flags.append("⚠ gate 有 FAIL 项")
-    return flags
+            neutral.append("· 零 UV：白模形态正常（贴图等生成端 602/119）；进 S5 才要求 UV")
+        # 绑定异常：glb_gate 的 code 是 RIG_NO_SKIN / RIG_NO_WEIGHTS（下划线）。
+        # 旧版匹配 "no-weights"/"no skin"（连字符/空格）永远命中不到 → 假绿灯（2026-12-01 复核）。
+        if "rig_no_skin" in low or "rig_no_weights" in low:
+            flags.append("⚠ 绑定异常（RIG_NO_SKIN 有权重无骨架 / RIG_NO_WEIGHTS 有 JOINTS 无 WEIGHTS）")
+        # 汇总行 `... FAIL {n}`：只有 n>0 才算 FAIL。旧版 `"0" not in ln` 会被同行的 PASS 0 / WARN 0 击穿。
+        m = re.search(r"fail\s+(\d+)", low)
+        if m:
+            fail_count = max(fail_count, int(m.group(1)))
+    if fail_count > 0:
+        flags.append(f"⚠ gate 有 {fail_count} 个 FAIL 项（详见报告 [FAIL] 段）")
+    # 去重：绑定异常可能在「逐件行」与「[FAIL] 明细」两处重复命中，只报一次
+    _seen = set(); flags = [x for x in flags if not (x in _seen or _seen.add(x))]
+    return flags, neutral
 
 def process(path):
     os.makedirs(REPORTS, exist_ok=True)
@@ -78,7 +113,7 @@ def process(path):
                 "  blender -b --factory-startup --python-expr \"import bpy;bpy.ops.import_scene.fbx(filepath=r'%s')\"" % path,
                 "  教训121: zip/FBX 里可能藏着 mesh+UV+贴图+动作, 先开一眼再定性"]
     else: return None
-    flags = risk_lines("\n".join(body))
+    flags, neutral = risk_lines("\n".join(body))
     ts = time.strftime("%Y%m%d_%H%M%S")
     rp = os.path.join(REPORTS, f"{ts}_{name}.txt")
     with open(rp, "w", encoding="utf-8") as fh:
@@ -86,11 +121,19 @@ def process(path):
         fh.write("\n".join(body) + "\n")
         if flags:
             fh.write("\n风险点:\n" + "\n".join(sorted(set(flags))) + "\n")
+        if neutral:
+            fh.write("\n说明(非风险):\n" + "\n".join(sorted(set(neutral))) + "\n")
         fh.write("\n深检命令(需要时):\n")
-        fh.write(f"  python _rigcheck/run.py shots --glb {path}\n")
-        fh.write(f"  python _rigcheck/run.py rigfit {path}\n")
+        if ext == ".zip":
+            # 705 审计修正：旧版给 shots/rigfit {zip原路径}——两者都不吃 zip（件解在临时目录），命令必错。
+            fh.write("  入库+登记（已知资产目录）: python _rigcheck/run.py genintake <资产目录> --zip \"%s\"\n" % path)
+            fh.write("  归属未定时先人工认包，再走上一条；本报告的快速层读数不驱动 S0→S1。\n")
+        else:
+            fh.write(f"  python _rigcheck/run.py shots --glb {path}\n")
+            fh.write(f"  python _rigcheck/run.py rigfit {path}\n")
     print(f"[intake] {name}: {len(flags)} 风险 → {rp}")
     for f in sorted(set(flags)): print("   ", f)
+    for n in sorted(set(neutral)): print("   ", n)
     return rp
 
 def scan(watch, state_p):
@@ -111,22 +154,31 @@ def scan(watch, state_p):
     json.dump(state, open(state_p, "w", encoding="utf-8"), ensure_ascii=False)
     print(f"[intake] 扫描 {watch}: 新增 {len(fresh)} 件")
 
-if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
+def main(argv=None) -> int:
+    """入口收编 run.py（705：run.py 命令表是唯一入口清单，本工具此前只能直跑脚本）。"""
+    ap = argparse.ArgumentParser(prog="run.py intake")
     ap.add_argument("--dir"); ap.add_argument("--file"); ap.add_argument("--state",
         default=os.path.join(HERE, "reports", "intake_state.json"))
     ap.add_argument("--loop", type=int, default=0, metavar="SEC",
                     help="常驻模式: 每隔 SEC 秒轮询一次 (与 cron 二选一)")
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
     if a.file:
         process(a.file)
-    else:
-        watch = a.dir or os.path.join(os.path.expanduser("~"), "Downloads")
-        if a.loop:
-            print(f"[intake] 常驻监听 {watch}, 每 {a.loop}s 轮询, Ctrl+C 停止")
-            while True:
-                try: scan(watch, a.state)
-                except Exception as e: print(f"[intake] 轮询异常(继续): {e}")
-                time.sleep(a.loop)
-        else:
-            scan(watch, a.state)
+        return 0
+    watch = a.dir or os.path.join(os.path.expanduser("~"), "Downloads")
+    if a.loop:
+        print(f"[intake] 常驻监听 {watch}, 每 {a.loop}s 轮询, Ctrl+C 停止")
+        while True:
+            try:
+                scan(watch, a.state)
+            except Exception as e:
+                print(f"[intake] 轮询异常(继续): {e}")
+            time.sleep(a.loop)
+    scan(watch, a.state)
+    return 0
+
+if __name__ == "__main__":
+    import os as _os, sys as _sys
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
+    from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # GBK 控制台/管道下 print ✓⚠→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
+    sys.exit(main())

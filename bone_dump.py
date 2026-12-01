@@ -35,16 +35,13 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from riglib import (bind_action, clear_pose, mesh_children, neutralize_double_deform,  # noqa: E402
-                    pick_armature)
+from riglib import (clear_pose, mesh_children, nla_action_map, neutralize_double_deform,  # noqa: E402
+                    pick_armature, solo_action)
 
 
-def opts():
-    a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    kv = {}
-    for i in range(0, len(a) - 1, 2):
-        kv[a[i].lstrip("-")] = a[i + 1]
-    return kv
+import os as _rcu_os, sys as _rcu_sys
+_rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
+from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 
 
 def main():
@@ -74,8 +71,10 @@ def main():
         m = np.array(ob.matrix_world)
         ones = np.ones((len(pos), 1))
         wco = (np.concatenate([pos, ones], axis=1) @ m.T)[:, :3]
-        zmin = min(zmin, float(pos[:, 2].min()))
-        zmax = max(zmax, float(pos[:, 2].max()))
+        # 取世界 z 跨度：`pos` 是物体局部坐标，物体带变换时（多件资产常有）局部跨度≠画面纵深。
+        # 存量 8 件实测 matrix_world 全为单位阵 → 本改动对现有读数逐位不变（1.0036m 复跑一致）。
+        zmin = min(zmin, float(wco[:, 2].min()))
+        zmax = max(zmax, float(wco[:, 2].max()))
     depth_span = round(zmax - zmin, 4)
 
     acts = list(bpy.data.actions)
@@ -83,24 +82,16 @@ def main():
         print("NO_ACTIONS")
         return 2
 
-    # 与 anim_probe 同款 NLA 处理（按 track 名静音，存名不存对象）
-    nla_map = {}
-    for t in getattr(arm.animation_data, "nla_tracks", []) or []:
-        for st in t.strips:
-            if st.action is not None:
-                nla_map[st.action.name] = t.name
+    # NLA 静音编排收敛进 riglib（147 B2；旧版此处漏「非 NLA 动作全静音」——交付动作
+    # 持续驱动会污染读数，docs/115 芦花 337mm 假数，收拢后自动补上）
+    nla_map = nla_action_map(arm)
 
     bone_names = [b.name for b in arm.data.bones if (b.use_deform or not deform_only)]
 
     rows = []
     for act in acts:
         clear_pose(arm, keep_mode=True)
-        if act.name in nla_map:
-            arm.animation_data.action = None
-            for t in arm.animation_data.nla_tracks:
-                t.mute = (t.name != nla_map[act.name])
-        else:
-            _, _slot = bind_action(arm, act)
+        solo_action(arm, act, nla_map)
         f0, f1 = (int(round(x)) for x in act.frame_range)
         frames = list(range(f0, f1 + 1, step))
         for f in frames:

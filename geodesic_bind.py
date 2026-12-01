@@ -23,24 +23,12 @@ import bpy
 import numpy as np
 
 
-def opts():
-    a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    kv = {}
-    i = 0
-    while i < len(a):
-        k = a[i].lstrip("-")
-        if i + 1 < len(a) and not a[i + 1].startswith("--"):
-            kv[k] = a[i + 1]
-            i += 2
-        else:
-            kv[k] = True          # 纯开关，别让它把后面的键值对错位
-            i += 1
-    return kv
+import os as _rcu_os, sys as _rcu_sys
+_rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
+from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 
 
-def mesh_children(arm):
-    return [ob for ob in bpy.data.objects if ob.type == "MESH"
-            and any(m.type == "ARMATURE" and getattr(m, "object", None) == arm for m in ob.modifiers)]
+from riglib import mesh_children  # noqa: E402  （R9-F3：与公共实现同体，不再内联）
 
 
 def main():
@@ -124,10 +112,6 @@ def main():
         # 多源 Dijkstra（带标签）
         dist = np.full(n, np.inf, dtype=np.float32)
         label = np.full(n, -1, dtype=np.int32)
-        if o.get("mode", "geodesic") == "euclid":
-            # 最小改动路线：身体沿用原有的就近归属，只对「连不通的孤岛」按接缝归属。
-            label[:] = near
-            print("  mode=euclid：身体保留原归属，只处理孤岛")
         if o.get("mode", "geodesic") == "euclid":
             # 最小改动路线：身体沿用原有的就近归属，只对「连不通的孤岛」按接缝归属。
             # 不跑 Dijkstra：原归属在身体上本来就是 98.9% 就近，改动只应发生在接缝处。

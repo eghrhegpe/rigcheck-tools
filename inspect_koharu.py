@@ -2,7 +2,8 @@
 import bpy, bmesh, json, os, math
 from mathutils import Vector
 
-D = r'D:/GameDev/assets-3d-model/千恋万花-鞍马小春'
+D = os.environ.get("KOHARU_DIR") or os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "千恋万花-鞍马小春")
 SRC = os.path.join(D, '鞍马小春_四边面测试_OBJ.zip')
 GLB = os.path.join(D, '鞍马小春_四边面测试.glb')
 OBJ = os.path.join(D, '_objcheck_quad', 'model.obj')

@@ -1,0 +1,444 @@
+# AI生成
+"""rigcheck_util.py — 纯 Python 侧的共用小工具（不 import bpy，任何脚本都能用）。
+
+为什么存在：`run.py` 与 `status_scan.py` 各有一份 `_pad()`，注释写着「反向 import 会成环，
+故复制」。复制就是两处会漂移的口径——抽到这里，两边 import 同一份。
+"""
+from __future__ import annotations
+
+import os
+
+# 闸门口径唯一来源：AGENTS「四条闸门」＝ 身高 × 0.9%（边长绝对增量，mm）。
+# 2026-11-29 锐评 R9-F6 实测前有三种写法（0.009 / 0.9/100 / 带 max(1.0)），口径唯一而实现三份。
+GATE_HEIGHT_RATIO = 0.009
+
+# UV 岛数闸门（AGENTS「贴图阶段入口」）：>200 → 不做岛选拆件、不做反投烘贴图。
+# 此前阈值 200 散在 uv_peek / glb_uv_peek / intake_watch / e1_gate 四处。
+UV_ISLAND_GATE = 200
+
+# UV 密度分档（REV 2026-12-01b 起唯一来源；此前 500/2000 硬写在 glb_uv_peek 三处 print 里）。
+# **锚点是屏幕像素需求，不是贴图分辨率**：角色在屏上占 H 像素高、身高 h 米 → 需要 ≈H/h px/m，
+# 贴图给得比这少就肉眼可辨地糊。常见场景：VRChat/桌面半身特写 800px/1.5m≈533、
+# 全身竖屏 1080px/1.7m≈635、Quest 缩略 512px/1.6m≈320。取 500 = 「多数实拍视角的下限」，
+# 2000 = 4× 余量（特写与缩略图都不吃亏）。注意：这把尺子只在 REV 2026-12-01a（JPEG 尺寸修正）
+# 之后才有意义——旧读数整体低 2.31~3.26×，同一阈值会把好件误判成会糊（docs/139 §四轮）。
+UV_BLUR_PX_PER_M = 500
+UV_AMPLE_PX_PER_M = 2000
+# 过密档起点（岛分色图的「绿」、热区的第 4 档）。2026-12-01 从 glb_uv_peek 的 `* 5` 常量收上来：
+# 前端不再手抄——本文件是单源，`toollint --write-viewer-contract` 把 UV_*/FLAG_SPEC 生成
+# defect_viewer/js/readout_contract.js，configs.js 只 import 它。改这里后重跑该命令刷新生成件即可，
+# doctor/toollint 的 uv-mirror 硬检「生成件是否过期 + configs.js 有无再抄一份」。
+UV_OVER_PX_PER_M = UV_AMPLE_PX_PER_M * 5
+
+# 面骨比定性档（run.py cmd_budget / rigfit / 变体页预算卡共用）。此前 500/2000/10000
+# 在 _ratio_band 与前端 app.js renderVariantBudget 各硬写一份，无镜像闸；2026-12-01
+# 刷新审计收成单源：本文件 → toollint --write-viewer-contract → readout_contract.js → 前端 import。
+RATIO_BAND_SMOOTH = 500
+RATIO_BAND_DOABLE = 2000
+RATIO_BAND_HARD_SPLIT = 10000
+
+# 身高带分档（Y-up，0=脚 1=头顶）。2026-12-01 职责审计收敛：此前 part_peek.band_label
+# 与查看器 app.js bandSpan 各写一份阈值，UV 热区标签还按 k*20 等分排布——真实档宽是
+# 20/25/25/15/16%，标签与档位错位。真源放这里，经生成件 → configs.js → app.js 单向下发。
+# 注意上界 1.01 是「含头顶」的哨兵，不是归一化坐标上限。
+BAND_EDGES = (0.0, 0.20, 0.45, 0.70, 0.85, 1.01)
+BAND_NAMES = ("脚", "腿/臀", "胸/腰", "颈/肩", "头/顶")
+
+# 「会糊」必须带面积：莲 113 个低密度岛若合计只占表面 1%，与裙摆整片糊不是一回事。
+# 大岛判据 = 该岛世界面积 ≥ 全网格表面积的 0.5%（1.5m 角色上约 ≥10cm²，肉眼可看清单块）。
+UV_MAJOR_ISLAND_AREA_PCT = 0.5
+# p90/p10 极差 >3× → 同一张图上「局部糊 + 局部过密」并存，反投/投影都不可用（139 §一轮实测口径）。
+UV_SPREAD_X_WARN = 3.0
+# 材质数分档：每材质一张 baseColor ≈ 一个 draw call。单图集才是引擎友好形态。
+UV_DRAWCALL_WARN = 20
+UV_DRAWCALL_BAD = 50
+
+# 可疑件判据类别（161/162）：part_peek 的 suspect 串 → 类别码 / 处置动作。
+# 单源在这里；`toollint --write-viewer-contract` 生成 readout_contract.js，configs.js 只 import 它并按
+# code 合并显示色（FLAG_STYLE 在 configs.js，判据值不在）。改这里后重跑该命令，别在前端再抄一份表。
+# 码值沿用 161：0 健康 / 1 薄壳 / 2 负体积 / 3 碎 / 4 开壳 / 5 非流形 / 6 未识别。
+# **主类别 = 最需处置项，不是「第一个 token」**：part_peek 会把多个 flag 拼成一个串
+# （如「负体积 碎97%」），取首项会让 3D 分色（蓝=负体积）与表格处置（回生成端补面）判成两类。
+# 2026-12-01 存量 41 份 parts.json / 2381 件实测分叉 363 件（15.2%），全来自这个口径差。
+# 6 = 非空但一条都不命中：必须显式可见，别静默算健康——新类别字符串会当场变成深绿「健康」，
+# 那是最坏的假阴性（看着全过，实际没识别）。tokens 用「包含」匹配，容忍前后缀与百分数。
+FLAG_SPEC = (
+    {"code": 3, "name": "碎裂", "tokens": ("碎", "破口", "破面"), "action": "回生成端补面", "rank": 0},
+    {"code": 4, "name": "开壳", "tokens": ("开壳", "开口", "破洞"), "action": "回生成端补面", "rank": 0},
+    {"code": 2, "name": "负体积", "tokens": ("负体积", "负法线", "反法线"), "action": "本地翻法线", "rank": 1},
+    {"code": 5, "name": "非流形", "tokens": ("非流形", "nonmanifold", "non-manifold", "n-manifold"),
+     "action": "本地修边", "rank": 2},
+    {"code": 1, "name": "薄壳", "tokens": ("薄壳", "sheet"), "action": "正常薄壳", "rank": 3},
+)
+FLAG_CODE_HEALTHY = 0
+FLAG_CODE_UNKNOWN = 6
+
+
+def flag_of(suspect: str) -> int:
+    """suspect 串 → 类别码（0 空 / 6 未识别）。按 FLAG_SPEC 顺序取首个命中 = 处置优先级最高者。"""
+    s = (suspect or "").strip().lower()
+    if not s:
+        return FLAG_CODE_HEALTHY
+    for spec in FLAG_SPEC:
+        if any(t in s for t in spec["tokens"]):
+            return spec["code"]
+    return FLAG_CODE_UNKNOWN
+
+
+# 入场预算分档（AGENTS「入场预算」）。原在 run.py，rigfit 反向 `from run import` 取用 →
+# run.py↔rigfit 软循环（R15-F4）。下沉到此（纯 Python、无 bpy），run 与 rigfit 都从这取。
+# 三角面口径来自 VRChat 官方分档与手游二次元行业口径；骨数是工程取值（自定，非外标）。
+BUDGET_TIERS = {
+    "quest":     {"tri": 7500,  "bones": 75},
+    "vrchat-pc": {"tri": 32000, "bones": 75},
+    "mobile":    {"tri": 35000, "bones": 90},
+    "pc":        {"tri": 80000, "bones": 150},
+    # 道具档（2026-11-28 加，口径来源 docs/013「性能四维」）：道具不含形变，只卡面数。
+    # 实战链：混元 AI 拓扑最小 5,000 面 → 几何抽象成硬边 + 按法线方向减面 → 1,300 面，
+    # 目标 ≤1,500。bones=0 表示不查骨数（道具通常无骨）。
+    "prop":      {"tri": 1500,  "bones": 0},
+}
+
+# 迁移快照夹（2026-11-30，docs/148）：docs/148 存储改造把旧布局整树搬来备份、按 v3 命名迁回根后，
+# 物理保留在盘上当快照，**整夹退出版本控制**（.gitignore 已排除，3.7 GB 模型也不该进 git）。
+# 快照不是交付件、不参与 STALE_FREEZE 判定（判据只认 绑定成品/ 指针），对它做全量哈希 /
+# 全树扫描 / 重复文档比对全是纯浪费（实测备份夹占 backup_manifest 的 350/718 行、doctor ~9s）。
+# 全名带全角逗号，三处 SKIP 名单（backup_manifest / toollint / docdup）都引用本常量，
+# 防「资产区结构设计」这种长中文名多处手写漂移（R19-F6 单一事实源同款规矩）。
+SNAPSHOT_BACKUP_DIR = "资产工作台改造第二环，重构资产区结构设计，模型备份"
+
+
+def _ratio_band(ratio: float) -> str:
+    """面骨比的定性档（run.py budget / rigfit 共用同一口径）。"""
+    if ratio <= RATIO_BAND_SMOOTH:
+        return "顺"
+    if ratio <= RATIO_BAND_DOABLE:
+        return "可做"
+    if ratio <= RATIO_BAND_HARD_SPLIT:
+        return "硬分段必现"
+    return "绑不动"
+
+
+def variant_readout_stem(md_dir: str, rel: str, duplicate: bool = False,
+                         inner_duplicate: bool = False) -> str:
+    """变体读数文件名 stem（docs/714 多服饰 / docs/715 B4 同源子目录重名）。
+
+    存量契约是 `<件名>_parts.json`；只在**重名**时加前缀，存量文件名不变：
+    - 跨生成源重名（两套服饰都有 `xx-v1.glb`）：`<源目录 slug>__<件名>`（docs/714）；
+    - 同一生成源内不同子目录重名（如 `v1/x.obj` 与 `v2/x.obj`）：把相对路径一起写进
+      stem，即 `<源目录 slug>__<子目录>__<件名>`（仅源内重名时 `<子目录>__<件名>`），
+      否则两版读数仍会互相覆盖（docs/715 B4）。
+    """
+    rel_norm = str(rel).replace("\\", "/").strip("/")
+    stem = os.path.splitext(os.path.basename(rel_norm))[0]
+    if not duplicate and not inner_duplicate:
+        return stem
+    if inner_duplicate:
+        stem = os.path.splitext(rel_norm)[0].replace("/", "__")
+    if not duplicate:
+        return stem
+    slug = str(md_dir).replace("\\", "/").strip("/").replace("/", "__")
+    return f"{slug}__{stem}"
+
+
+def duplicate_variant_scope(rec: dict) -> tuple[set[str], dict[str, set[str]]]:
+    """返回 `(跨源重名 stem 集合, {源目录: 源内子目录重名 stem 集合})`。
+
+    跨源重名走 docs/714 的源前缀；源内子目录重名（docs/715 B4）只有 `inner` 能看见——
+    全局计数会把同一源里的 `v1/x.obj`/`v2/x.obj` 也算成重名，但仅加源前缀仍会让两者撞名。
+    """
+    counts: dict[str, int] = {}
+    per_dir: dict[str, dict[str, int]] = {}
+    for md in rec.get("model_dirs") or []:
+        d = str(md.get("dir") or "")
+        per = per_dir.setdefault(d, {})
+        for n in (md.get("objs") or []) + (md.get("glbs") or []):
+            stem = os.path.splitext(os.path.basename(str(n).replace("\\", "/")))[0]
+            counts[stem] = counts.get(stem, 0) + 1
+            per[stem] = per.get(stem, 0) + 1
+    cross = {s for s, n in counts.items() if n > 1}
+    inner = {d: {s for s, n in per.items() if n > 1} for d, per in per_dir.items() if any(n > 1 for n in per.values())}
+    return cross, inner
+
+
+def duplicate_variant_stems(rec: dict) -> set[str]:
+    """返回该资产 `model_dirs` 中跨源重名的件 stem 集合（多服饰同名生成件的判据）。"""
+    return duplicate_variant_scope(rec)[0]
+
+
+def implicit_main_outfit(refs: dict, asset_dir: str = "") -> str:
+    """多服饰：顶层 character_art 指向的「主服装」目录名（docs/716）。
+
+    顶层 refs.character_art 是主服装指针（docs/138 §五），但主服装常常**不登记**在
+    refs.outfits 里（芳乃：校服在顶层，outfits 只有私服）。UI 若只按 outfits 出 tab/过滤，
+    主服装目录里的图在推测层只是 `outfit=None`，会漏进旁套 tab（串素材事故）。
+    这里从顶层路径首段取主服装名；只有首段是资产下的真实目录、且不是参考图槽位名时才认，
+    否则返回 ""（单服装存量/顶层直接指参考图的形状）。
+    """
+    rel = (refs or {}).get("character_art") or ""
+    parts = str(rel).replace("\\", "/").strip("/").split("/")
+    if len(parts) < 2:
+        return ""
+    name = parts[0]
+    if name in ("参考图", "原始立绘", "手办图", "views", "绑定成品"):
+        return ""
+    if asset_dir and not os.path.isdir(os.path.join(asset_dir, name)):
+        return ""
+    return name
+
+
+def sha256_of(path, full: bool = False, short: int | None = None) -> str | None:
+    """文件 sha256（分块读，防大文件爆内存）。失败返回 None（调用方自行降级）。
+
+    收敛此前三份：run._sha16（截 16 位）、status_scan._sha256（全 hex）、
+    backup_manifest（读全文件版——大 .glb/.blend 会整块进内存，统一改分块）。
+    full=False 与 full=True 数值一致，只有内存曲线差别；short=N 截断 hexdigest。
+    """
+    import hashlib
+
+    try:
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            if full:
+                h.update(f.read())
+            else:
+                for chunk in iter(lambda: f.read(1 << 20), b""):
+                    h.update(chunk)
+        d = h.hexdigest()
+        return d[:short] if short else d
+    except OSError:
+        return None
+
+
+def ensure_utf8_stdio() -> None:
+    """把 stdout/stderr 切到 UTF-8（errors="replace"），防「GBK 控制台 + 管道重定向」下崩溃。
+
+    2026-11-30 分发测试实测：`python -I glb_uv_peek.py x.glb | tail` 在默认 GBK 编码下抛
+    `UnicodeEncodeError: 'gbk' codec can't encode character '\\u2713'`——脚本 print 的 ✓/✅/→
+    等字符不在 GBK 字符集里。本机因为设了 PYTHONUTF8=1/PYTHONIOENCODING=utf-8 才没暴露，
+    换台没设的机器 / 被 `-I` 隔离 / CI 重定向日志时就会栽。公开分发前必须自己兜底，别依赖环境变量。
+
+    - 真实控制台：Windows 走 WriteConsoleW，encoding 无关，reconfigure 多为空操作；
+    - 重定向/管道：切成 UTF-8，下游拿到的也是合法 UTF-8；
+    - 已是 UTF-8 或流不支持（已分离 / StringIO）：空操作。幂等，可重复调用。
+    """
+    import sys
+    for name in ("stdout", "stderr"):
+        s = getattr(sys, name, None)
+        rc = getattr(s, "reconfigure", None)
+        if rc is None:
+            continue
+        try:
+            rc(encoding="utf-8", errors="replace")
+        except Exception:  # noqa: BLE001  某些流不可重配，忽略即可
+            pass
+
+
+def pad(s: str, width: int) -> str:
+    """按显示宽度补空格：中文算 2 列，否则表格会歪。"""
+    w = sum(2 if ord(c) > 127 else 1 for c in s)
+    return s + " " * max(0, width - w)
+
+
+def gate_mm(height_m: float, floor_mm: float = 1.0, ratio: float | None = None) -> float:
+    """形变闸门（mm）：身高 × 0.9%（可用 ratio 覆盖，如探针的 --height-pct），不低于 floor_mm。
+
+    与 defect_export / anim_defect_export / seam_slip 原写法数值等价；
+    改口径只改 GATE_HEIGHT_RATIO 这一处。
+    """
+    r = GATE_HEIGHT_RATIO if ratio is None else float(ratio)
+    return max(float(floor_mm), float(height_m) * 1000.0 * r)
+
+
+def parse_kv_argv(argv=None) -> dict:
+    """解析 Blender 侧命令行：`blender -b x.blend --python x.py -- k v k v --flag`。
+
+    返回 dict，纯开关记 "1"。下一个 token 以 `--` 开头才算开关，
+    所以 `--deg -45` 里的 `-45` 仍当值（原 13 行变体按单个 `-` 判断，会把负数吃掉）。
+    2026-11-29 锐评 R9-F2：此前 _rigcheck 有 18 处手写实现、3 个变体，收敛到这里。
+    """
+    import sys
+
+    a = list(sys.argv if argv is None else argv)
+    args = a[a.index("--") + 1:] if "--" in a else []
+    kv = {}
+    i = 0
+    while i < len(args):
+        tok = args[i]
+        if not tok.startswith("-"):
+            i += 1
+            continue
+        key = tok.lstrip("-")
+        if i + 1 < len(args) and not args[i + 1].startswith("--"):
+            kv[key] = args[i + 1]
+            i += 2
+        else:
+            kv[key] = "1"
+            i += 1
+    return kv
+
+
+def argv_after_ddash(argv=None) -> list:
+    """`blender -b ... --python x.py --` 之后的原始参数（喂 argparse 的那半截）。
+
+    要 key/value dict 就用 parse_kv_argv——两者是同一段切分的两种消费方式。
+    2026-12-01：此前 8 份脚本各抄一行同样的切分。
+    """
+    import sys
+
+    a = list(sys.argv if argv is None else argv)
+    return a[a.index("--") + 1:] if "--" in a else []
+
+
+def write_json(path, obj, atomic: bool = True) -> str:
+    """读数落盘唯一写法：UTF-8 + 紧凑分隔符（docs/183：读数体积直接进工具仓 pack）。
+
+    默认先写 `.tmp` 再 `os.replace`——viewer 的并发读侧不会读到半截 json（R13-F1 惯例）。
+    """
+    import json
+    import os
+
+    p = os.fspath(path)
+    d = os.path.dirname(p)
+    if d:
+        os.makedirs(d, exist_ok=True)
+
+    def _dump(target):
+        with open(target, "w", encoding="utf-8") as f:
+            json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
+
+    if not atomic:
+        _dump(p)
+    else:
+        tmp = p + ".tmp"
+        _dump(tmp)
+        os.replace(tmp, p)
+    return p
+
+
+def load_obj_faces(path):
+    """读 OBJ 的 v/f 两类行，返回 (nv, (xs, ys, zs), faces)；顶点 1-based。
+
+    焊 0.1mm 映射（round4 量化 + qmap/remap）也在这里：weld_remap[i] = i 或更小的代表序号。
+    R16-F6：obj_peek.peek 与 part_peek.load_obj 两份逐字实现（含焊接映射）收敛到此；
+    uv_peek 不走这里——它读 vt 坐标本体与 v/vt 双索引，字段不同不算同一段逻辑。
+    """
+    nv = 0
+    xs, ys, zs = [], [], []
+    faces = []
+    with open(path, "r", encoding="utf-8", errors="ignore") as f:
+        for line in f:
+            if line.startswith("v "):
+                nv += 1
+                p = line.split()
+                xs.append(float(p[1]))
+                ys.append(float(p[2]))
+                zs.append(float(p[3]))
+            elif line.startswith("f "):
+                faces.append([int(t.split("/")[0]) for t in line.split()[1:]])
+    qmap, remap = {}, {}
+    for i, (x, y, z) in enumerate(zip(xs, ys, zs), 1):
+        key = (round(x, 4), round(y, 4), round(z, 4))
+        if key in qmap:
+            remap[i] = qmap[key]
+        else:
+            qmap[key] = i
+            remap[i] = i
+    return nv, (xs, ys, zs), faces, remap, len(qmap)
+
+
+def components(nv: int, edges):
+    """顶点连通块 id（并查集）。返回 (ids: int32 数组, 块数)。
+
+    碎块诊断用：生成 OBJ 未焊时这个数就是 obj_peek 的连通块数。
+    2026-11-29 锐评 R9-F3：defect_export 与 anim_defect_export 曾逐字复制 22 行，收敛到这里。
+    """
+    import numpy as np
+
+    parent = list(range(nv))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for e0, e1 in edges:
+        ra, rb = find(int(e0)), find(int(e1))
+        if ra != rb:
+            parent[ra] = rb
+    ids = {}
+    out = np.empty(nv, dtype=np.int32)
+    for i in range(nv):
+        r = find(i)
+        if r not in ids:
+            ids[r] = len(ids)
+        out[i] = ids[r]
+    return out, len(ids)
+
+
+def to_gltf(w):
+    """Blender Z-up 世界坐标 → glTF 口径：(x, y, z) → (x, z, -y)。
+
+    读数与 viewer 都按 Y-up 存，凡写进 defect JSON 的位置数组一律走这里（别手抄一遍置换）。
+    """
+    return w[:, [0, 2, 1]] * [1.0, 1.0, -1.0]
+
+
+def stitch(rest, tris=None):
+    """逐件静息快照 → 全局索引空间（顶点/边/三角拼接 + Z-up→Y-up）。
+
+    `rest` = `{name: (co Nx3, edges Mx2)}`（riglib.sample_world 的输出）。
+    返回 names/voff/eoff/nv/ne/pos/edges/owner/height；给了 `tris` 就再带拼接好的全局三角。
+    坐标一律转成 glTF 口径：引擎和 defect_viewer 读的都是 Y-up。
+    2026-12-01：defect_export 与 anim_defect_export 此前各写一遍同款 20 行。
+    """
+    import numpy as np
+
+    names = list(rest.keys())
+    voff, eoff = {}, {}
+    nv = ne = 0
+    for n in names:
+        w, ev = rest[n]
+        voff[n] = nv
+        nv += len(w)
+        eoff[n] = ne
+        ne += len(ev)
+    owner = np.empty(nv, dtype=np.int64)
+    pos = np.empty((nv, 3))
+    edges_g = np.empty((ne, 2), dtype=np.int64)
+    lo = np.array([1e9] * 3)
+    hi = np.array([-1e9] * 3)
+    for k, n in enumerate(names):
+        w, ev = rest[n]
+        owner[voff[n]:voff[n] + len(w)] = k
+        pos[voff[n]:voff[n] + len(w)] = to_gltf(w)
+        edges_g[eoff[n]:eoff[n] + len(ev)] = ev + voff[n]
+        lo = np.minimum(lo, w.min(axis=0))
+        hi = np.maximum(hi, w.max(axis=0))
+    out = {
+        "names": names, "voff": voff, "eoff": eoff, "nv": nv, "ne": ne,
+        "pos": pos, "edges": edges_g, "owner": owner,
+        "height": float(hi[2] - lo[2]),   # Blender 场景 Z 向上，身高取 Z 跨度
+    }
+    if tris is not None:
+        g = [t + voff[n] for n, t in ((n, tris.get(n)) for n in names) if t is not None]
+        out["tris"] = np.concatenate(g) if g else np.empty((0, 3), dtype=np.int64)
+    return out
+
+def weld_remap(xs, ys, zs):
+    """焊接模拟的量化重映射：0.1mm 网格量化坐标 → {1-based 顶点号: 合并后代表顶点号}。
+
+    R17-F5（R16-F6 的正确收敛物）：obj_peek 与 part_peek 的 qmap/remap 段逐字重复；
+    `components()` 是边列表并查集，与「按量化键合并重复坐标」不是一件事，别混用。
+    两消费方拿到 remap 后各自重建面拓扑（消费形态不同，不强并）。
+    """
+    qmap, remap = {}, {}
+    for i, (x, y, z) in enumerate(zip(xs, ys, zs), 1):
+        key = (round(x, 4), round(y, 4), round(z, 4))
+        if key in qmap:
+            remap[i] = qmap[key]
+        else:
+            qmap[key] = i
+            remap[i] = i
+    return remap

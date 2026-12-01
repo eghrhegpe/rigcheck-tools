@@ -56,6 +56,21 @@ def lint(root: Path):
     idx = _doc_index(docs)
     readme_text = readme.read_text(encoding="utf-8")
 
+    # ①a 编号唯一（2026-11-29 加，R7-F16）：docs/105 与 docs/116 各撞成两篇，
+    #     `_doc_index` 用 setdefault 静默取排序第一篇——于是「引用 `105`」指哪篇
+    #     全看文件名排序，docslint 一声不响。撞号必须当场红：改号（取该段最小
+    #     未用号）+ 全仓改引用，否则裸引用永远有歧义。
+    dup: dict[str, list[str]] = {}
+    for p in sorted(docs.glob("*.md")):
+        m = re.match(r"^(\d{3})-", p.name)
+        if m:
+            dup.setdefault(m.group(1), []).append(p.name)
+    for num, names in sorted(dup.items()):
+        if len(names) > 1:
+            problems.append(f"docs/ 编号 `{num}` 撞成 {len(names)} 篇：{names}"
+                            f"——改号（该段最小未用号）并全仓改引用；"
+                            f"在此之前任何裸引用 `{num}` 都无法判断指哪篇")
+
     # ① README 全量清单 ↔ docs/*.md 双向收录
     for p in sorted(docs.glob("*.md")):
         if p.name != "README.md" and p.name not in readme_text:
@@ -73,6 +88,9 @@ def lint(root: Path):
         for tok in refs:
             if _resolve(tok, idx) is None:
                 problems.append(f"{md.relative_to(root).as_posix()}：引用 `{tok}` 没有对应文档")
+            elif re.fullmatch(r"\d{3}", tok) and len(dup.get(tok) or []) > 1:
+                problems.append(f"{md.relative_to(root).as_posix()}：裸编号 `{tok}` 有歧义"
+                                f"（{dup[tok]}）——写全名，别让人猜指哪篇")
         for m in RE_DOCS_PATH.finditer(text):
             if not (docs / m.group(1)).exists():
                 problems.append(f"{md.relative_to(root).as_posix()}：引用 docs/{m.group(1)} 不存在")
@@ -123,7 +141,78 @@ def lint(root: Path):
         if p.name != "README.md" and not re.match(r"^\d{3}-", p.name):
             infos.append(f"docs/{p.name} 无三位编号前缀（收录规则见 docs/README.md 末节）")
 
+    # ⑤a 资产说明.md 的目录表：首列声明的文件必须真在盘上（2026-11-29 加，R7-F40）
+    #     目录表是「这个目录里有什么」的声明，声明一个不存在的文件 = 读者按图索骥扑空，
+    #     比不写更坏。散文里提「已删除/存档」的旧文件是合法的，所以只查**表格首列**。
+    #     区间/通配写法（`v1..v4` / `校服1~4` / `*.glb`）跳过；`x.blend/.glb` 拆成两个查。
+    for asset in sorted(p for p in root.iterdir()
+                        if p.is_dir() and (p / "asset.json").exists()):
+        md = asset / "说明.md"
+        if not md.exists():
+            continue
+        for i, line in enumerate(
+                md.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+            m = re.match(r"^\|\s*`([^`\n]+\.(?:glb|blend|fbx|obj))`", line)
+            if not m:
+                continue
+            tok = m.group(1)
+            if ".." in tok or "~" in tok or "*" in tok:
+                continue
+            toks = [tok]
+            if tok.endswith(".blend/.glb"):
+                base = tok[: -len(".blend/.glb")]
+                toks = [base + ".blend", base + ".glb"]
+            for t in toks:
+                cands = [asset / t, asset / "绑定成品" / Path(t).name, root / t]
+                if not any(c.exists() for c in cands):
+                    problems.append(
+                        f"{md.relative_to(root).as_posix()}:{i} 目录表声明了盘上不存在的文件 "
+                        f"`{t}`——补文件或改这一行（声明不存在的文件比不写更坏）")
+
+    # ⑥ 清单条目链接形态（2026-11-29 加）：反引号文件名在 GitHub 上是灰底代码、点不动，
+    #    本地看「收录了」、网页上看就是满屏断链。全量清单首列必须是 [x.md](x.md) 链接。
+    #    只查「首列恰好是一个存在的 `NNN-*.md`」的行，bullet/目录行（vrm-tutorial/）不误报。
+    section = ""
+    for i, line in enumerate(readme_text.splitlines(), 1):
+        if line.startswith("## "):
+            section = line[3:].strip()
+            continue
+        if section != "全量清单" or not line.startswith("|"):
+            continue
+        m = re.match(r"^\|\s*`(\d{3}-[\w.\-]+\.md)`\s*\|", line)
+        if m and (docs / m.group(1)).exists():
+            problems.append(f"docs/README.md:{i} 清单条目 `{m.group(1)}` 是裸文件名"
+                            f"（GitHub 渲染成代码文本点不动）→ run.py docslint --fix 一键链接化")
+
     return problems, infos
+
+
+RE_TABLE_DOC = re.compile(r"^\|\s*`(\d{3}-[\w.\-]+\.md)`\s*\|")
+
+
+def fix_links(docs_dir: Path) -> int:
+    """把「全量清单」表格首列的裸 `NNN-xxx.md` 转成 [name](name) 真链接（就地改 docs/README.md）。
+
+    只动全量清单章节、只动首列恰好是一个存在文件的行；已是链接的行（701）原样跳过。
+    返回改动行数。
+    """
+    readme = docs_dir / "README.md"
+    lines = readme.read_text(encoding="utf-8").splitlines(keepends=True)
+    section, changed = "", 0
+    for i, line in enumerate(lines):
+        if line.startswith("## "):
+            section = line[3:].strip()
+            continue
+        if section != "全量清单" or not line.startswith("|"):
+            continue
+        m = RE_TABLE_DOC.match(line)
+        if m and (docs_dir / m.group(1)).exists():
+            name = m.group(1)
+            lines[i] = line[:m.start(1) - 1] + f"[`{name}`]({name})" + line[m.end(1) + 1:]
+            changed += 1
+    if changed:
+        readme.write_text("".join(lines), encoding="utf-8")
+    return changed
 
 
 def main(argv=None) -> int:
@@ -139,4 +228,7 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    import os as _os, sys as _sys
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
+    from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # GBK 控制台/管道下 print ✓⚠→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
     raise SystemExit(main())

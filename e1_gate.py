@@ -1,11 +1,20 @@
+# AI生成
 """e1_gate.py — E1 闸门聚合：跑完生成端一条命令出全部判据（docs/603 E1 执行卡）
 
     python _rigcheck\\e1_gate.py <产物.obj或.glb> [--tag vN] [--outdir reports/e1]
+                                 [--baseline 上一版.obj|.glb|上一份UV读数.json]
 
 聚合三条闸门（对应 E1 执行卡的「补没补上手指 / UV 没变差 / 件健康」）：
   1. part_peek   → 件清单 + 可疑件 + 高度带（手指有没有、碎不碎）
   2. glb_uv_peek → UV 岛数 + texel 密度 + 材质数分档（补件不该让 UV 变差）
   3. part_color  → 手部特写渲染（目检 5 根手指——补手指的主判据，脚本测不出「缺件」）
+
+闸门②的判法（2026-12-01 改，docs/195）：**相对基线不恶化**，不是绝对 <200。
+绝对 200 是「本地能不能采样取色」的方法门槛，不是质量分——Tripo 件 16/16 全超，
+按绝对值判这项等于恒 ❌（2020-12 之前一直是这个状态，检查从未起过作用）。
+  - 给 `--baseline`：岛数 ≤ 基线×1.05（向上取整）且材质数不增 → PASS；
+  - 基线自身零 UV → 视为「从无到有」，PASS；
+  - 不给基线：输出「未比较」（⬜），不再假装失败。
 
 输出：三条判据汇总 + E1 决策建议（PASS → 推广；FAIL → 记 603 台账改走换 prompt）。
 产物是 .obj 走 part_peek，是 .glb 走 glb_uv_peek；两者都跑 part_color 全模型正面图（手指靠人眼在图上数）。
@@ -16,13 +25,57 @@ import re
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import rigcheck_util  # noqa: E402  （显式入 path 兼容隔离模式：UTF-8 stdio 兜底，防 ✅/❌ 在 GBK 管道下崩）
+
+rigcheck_util.ensure_utf8_stdio()
+
 HERE = os.path.dirname(os.path.abspath(__file__))
-BLENDER = os.environ.get("RIGCHECK_BLENDER") or r"C:\Program Files\Blender Foundation\Blender 5.2\blender.exe"
+from blender_path import try_find as _try_find_blender  # noqa: E402  （R9-F4：Blender 发现唯一实现）
+BLENDER = _try_find_blender() or ""   # 空串时下面的 os.path.exists 走「跳过 part_color」分支
 
 
 def run(cmd, **kw):
     print(f"\n$ {' '.join(str(c) for c in cmd)}")
+    # encoding 必须显式 utf-8：探针输出带中文资产名，GBK 控制台下 text=True 按 locale 解码会抛
+    # UnicodeDecodeError，reader 线程吞掉后 stdout=None，下游 re.search(None) 直接崩（2026-12-01 实测）。
+    kw.setdefault("encoding", "utf-8")
+    kw.setdefault("errors", "replace")
     return subprocess.run([str(c) for c in cmd], capture_output=True, text=True, **kw)
+
+
+def baseline_uv(path):
+    """基线读数 → (uv_islands, materials)；读不出回 (None, None)。
+
+    三种输入：`.json` 直接读（glb 版带 materials，obj 版没有 → None）；
+    `.glb` 跑 glb_uv_peek 落临时 JSON；`.obj` 跑 uv_peek（它有 uv_island_count）。
+    用读数文件当基线最稳——同一口径、不依赖基线网格还在不在。
+    """
+    ext = os.path.splitext(path)[1].lower()
+    if ext == ".json":
+        try:
+            j = json.load(open(path, encoding="utf-8"))
+        except Exception as e:
+            print(f"[warn] 读基线读数失败: {e}")
+            return None, None
+        return j.get("uv_islands"), j.get("materials")
+    script = "glb_uv_peek.py" if ext == ".glb" else "uv_peek.py"
+    tmp = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".e1_baseline_tmp.json")
+    try:
+        r = run([sys.executable, os.path.join(HERE, script), path, "--json", tmp])
+        if r.returncode != 0 or not os.path.isfile(tmp):
+            print(f"[warn] 基线探针失败（{script}）：{(r.stderr or r.stdout or '')[-200:]}")
+            return None, None
+        j = json.load(open(tmp, encoding="utf-8"))
+        return j.get("uv_islands"), j.get("materials")
+    except Exception as e:
+        print(f"[warn] 读基线失败: {e}")
+        return None, None
+    finally:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
 
 
 def main():
@@ -36,7 +89,7 @@ def main():
         return 1
 
     # 参数
-    tag, outdir, json_out = "e1", os.path.abspath("reports/e1"), None
+    tag, outdir, json_out, baseline = "e1", os.path.abspath("reports/e1"), None, None
     i = 1
     while i < len(argv):
         if argv[i] == "--tag":
@@ -45,6 +98,8 @@ def main():
             outdir = os.path.abspath(argv[i + 1]); i += 2
         elif argv[i] == "--json":
             json_out = os.path.abspath(argv[i + 1]); i += 2
+        elif argv[i] == "--baseline":
+            baseline = os.path.abspath(argv[i + 1]); i += 2
         else:
             i += 1
     os.makedirs(outdir, exist_ok=True)
@@ -105,10 +160,30 @@ def main():
     # 闸门①：件健康——无新增可疑件（obj 才有；glb 走不了 part_peek）
     g1 = None if suspect is None else (suspect == 0)
     g1_txt = f"可疑件 {suspect}/{n_parts} 件" if suspect is not None else "仅 GLB，跳过（需 .obj 才能逐件体检）"
-    # 闸门②：UV 岛数 + 材质数（glb 才有；obj 需先导 glb）
-    g2 = None if uv_islands is None else (uv_islands < 200 and (n_mats or 0) <= 20)
-    g2_txt = (f"岛数 {uv_islands} / 材质 {n_mats}" if uv_islands is not None
-              else "仅 OBJ，跳过（需 .glb 才能读 UV/材质）")
+    # 闸门②：UV 岛数 + 材质数（glb 才有；obj 需先导 glb）——**相对基线不恶化**（docs/195）
+    base_isl = base_mat = None
+    if baseline:
+        if not os.path.exists(baseline):
+            print(f"[warn] --baseline 不存在：{baseline}（按未比较处理）")
+        else:
+            base_isl, base_mat = baseline_uv(baseline)
+            print(f"基线：{os.path.basename(baseline)} → 岛数 {base_isl} / 材质 {base_mat}")
+    if uv_islands is None:
+        g2, g2_txt = None, "仅 OBJ，跳过（需 .glb 才能读 UV/材质）"
+    elif base_isl is None:
+        g2, g2_txt = None, (f"岛数 {uv_islands} / 材质 {n_mats} —— 未比较"
+                            f"（加 --baseline 上一版才判；绝对 {rigcheck_util.UV_ISLAND_GATE} 不是质量分，docs/192）")
+    elif not base_isl:
+        g2, g2_txt = True, f"岛数 0→{uv_islands} / 材质 {base_mat}→{n_mats}（基线零 UV，从无到有不算变差）"
+    else:
+        cap = int(base_isl * 1.05) + 1          # 向上取整 +1：给 5% 的量化余量
+        ok_isl = uv_islands <= max(cap, base_isl)
+        ok_mat = base_mat is None or (n_mats or 0) <= base_mat
+        g2 = ok_isl and ok_mat
+        g2_txt = (f"岛数 {base_isl}→{uv_islands}（上限 {cap}）/ 材质 {base_mat}→{n_mats}"
+                  + ("" if ok_mat else " 材质增加"))
+        if not ok_isl:
+            g2_txt += f" 岛数恶化 {uv_islands - base_isl:+d}"
     # 闸门③：手指——只能目检手部特写，脚本测不出「缺件」，诚实标待目检
     g3_txt = hand_png if os.path.exists(hand_png) else "未生成（缺 Blender）"
 
@@ -128,7 +203,14 @@ def main():
             "file": prod, "tag": tag,
             "gates": {
                 "part_health": None if g1 is None else {"pass": g1, "suspect": suspect, "parts": n_parts},
-                "uv_material": None if g2 is None else {"pass": g2, "uv_islands": uv_islands, "materials": n_mats},
+                "uv_material": (None if uv_islands is None else {
+                    "pass": g2, "uv_islands": uv_islands, "materials": n_mats,
+                    # pass 可空 = 未比较（没给 --baseline）；自动化消费方别把 null 读成失败
+                    "rule": "relative_baseline" if base_isl else "uncompared",
+                    "baseline": None if base_isl is None else {
+                        "uv_islands": base_isl, "materials": base_mat,
+                        "cap_islands": int(base_isl * 1.05) + 1 if base_isl else None},
+                }),
                 "fingers_visual": {"png": g3_txt if os.path.isabs(g3_txt) else None},
             },
         }

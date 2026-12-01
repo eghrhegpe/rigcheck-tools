@@ -1,0 +1,115 @@
+# AI生成
+"""rigcheck_tools.py — run.py 编排工具的集中台账（唯一来源，纯数据，不 import 任何东西）
+
+R15-F1/F8 落地（2026-11-30 架构锐评）：此前 run.py 用字符串字面量散落地引用引擎脚本
+（DIGEST 表 7 处 + 十余处内联 `HERE/"x.py"`），脚本名一改就得全局搜替换；「哪个脚本由
+哪个子命令驱动」只藏在函数体里，新人读代码要靠全文搜索。这里把 run.py 编排的
+**按文件路径驱动的引擎脚本**收进一张表，run.py 与 toollint（规则 7）都读它——
+**改脚本名只改这张表**。
+
+（R17-F3 范围澄清）run.py 以 **模块 import** 驱动的工具——status_scan、blender_path、
+rigfit、obj_diff、docs_lint、toollint、docdup、docgen、critique_log、flowcheck——**不在本表**：
+模块改名会当场 loud ImportError，不靠字符串契约，无需台账。所以「改了模块名」不归这张表管。
+
+字段：
+  file      文件名（HERE / file 即路径）
+  runner    调用方式：
+              py          —— 直接 `python <file>`
+              blender_file—— `blender -b <blend> --python <file>`（探针读 .blend）
+              blender_script —— `blender -b --python <file>`（脚本自己 import 资产，如 glb_probe 读 GLB）
+              module      —— 进程内 `import`
+              None        —— run.py 不直接调用（遗留摘要/被别的脚本用）
+  digest    子进程 stdout 摘要回显关键词（run() 用）；None=全打印
+  entry     run.py 子命令名（None=非子命令入口：内部/遗留）
+  purpose   一句话职责（人读）
+
+toollint 规则 6 会校验三方一致：文件在盘上存在 / entry 是真实子命令 / 盘上脚本要么在本表、
+要么被别的 `_rigcheck/*.py` 引用（否则报「孤儿候选」）。
+"""
+from __future__ import annotations
+
+TOOLS = {
+    # ── 出库闸门 / 探针（deliver / gate / audit / where 驱动）─────────────────
+    "glb_gate": {
+        "file": "glb_gate.py", "runner": "py", "digest": None, "entry": "gate",
+        "purpose": "GLB 结构闸门（纯 Python 直读，含主骨承载硬判）",
+    },
+    "check_bind": {
+        "file": "check_bind.py", "runner": "blender_file", "digest": None, "entry": "deliver",
+        "purpose": "绑定体检：顶点组/权重覆盖/修改器（deliver 第 2 步）",
+    },
+    "probe_deform": {
+        "file": "probe_deform.py", "runner": "blender_file", "digest": ("ASSET ", "FAILED_POSES", "max=", "report →"),
+        "entry": "deliver", "purpose": "单骨/复合姿态形变探针（deliver 第 3 步）",
+    },
+    "glb_probe": {
+        "file": "glb_probe.py", "runner": "blender_script", "digest": None, "entry": "deliver",
+        "purpose": "GLB 侧权威探针：deliver 链 deform/anim 环最终读数源（AGENTS 硬规矩「只认 GLB」）",
+    },
+    "anim_probe": {
+        "file": "anim_probe.py", "runner": "blender_file", "digest": ("ASSET ", "  ACTION ", "report →"),
+        "entry": "deliver", "purpose": "自带动作逐帧形变探针（deliver 第 4 步）",
+    },
+    "manifest": {
+        "file": "manifest.py", "runner": "py", "digest": None, "entry": "deliver",
+        "purpose": "闸门/探针读数 → asset.json 固化（known_limits/refs 坑见 AGENTS 出库节）",
+    },
+    "weight_audit": {
+        "file": "weight_audit.py", "runner": "blender_file", "digest": ("MESH ", "influences_per_vertex", "单骨100%", "world_bbox"),
+        "entry": "audit", "purpose": "权重分布体检：硬分段还是平滑",
+    },
+    "misbind_audit": {
+        "file": "misbind_audit.py", "runner": "blender_file", "digest": ("MISBOUND", "max_dist"),
+        "entry": "audit", "purpose": "错绑体检：顶点离主导骨超阈",
+    },
+    "worst_edges": {
+        "file": "worst_edges.py", "runner": "blender_file", "digest": ("BONE ", "EDGES ", "d=", "OVER_LIMIT", " | "),
+        "entry": "where", "purpose": "指定骨/轴/角度定位最坏的边",
+    },
+    # ── 验收出图 / 控制台 ────────────────────────────────────────────────
+    "shot_turnaround": {
+        "file": "shot_turnaround.py", "runner": "blender_script", "digest": None, "entry": "shots",
+        "purpose": "EEVEE 正交三视图 + 拼图（观感裁定统一输入）",
+    },
+    "ref_overlay": {
+        "file": "ref_overlay.py", "runner": "py", "digest": None, "entry": "overlay",
+        "purpose": "设定图叠模型正视图：轮廓 IoU/分带/长宽比（辅助尺子，不进闸门）",
+    },
+    "viewer_serve": {
+        "file": "viewer_serve.py", "runner": "module", "digest": None, "entry": "serve",
+        "purpose": "资产控制台服务本体（run.py serve 正式入口）",
+    },
+    "backup_manifest": {
+        "file": "backup_manifest.py", "runner": "py", "digest": None, "entry": "doctor",
+        "purpose": "重算不进 git 的大文件指纹 sha256（doctor 串跑）",
+    },
+    # ── 遗留 DIGEST（run.py 不直接调用，保留原摘要表以免行为变化）──────────────
+    "frame_worst": {
+        "file": "frame_worst.py", "runner": None, "digest": ("ACTION ", "WORST", "d=", "loc="),
+        "entry": None, "purpose": "（遗留）逐帧最坏边摘要关键词",
+    },
+    "pose_check": {
+        "file": "pose_check.py", "runner": None, "digest": ("REST", "POSE ", "head="),
+        "entry": None, "purpose": "（遗留）姿态检查摘要关键词",
+    },
+}
+
+
+def tool_file(name: str) -> str:
+    """按台账键取文件名；未知键直接 KeyError，逼调用方登记。"""
+    return TOOLS[name]["file"]
+
+
+# ── deliver 出库链三向映射（R15-F2/F9）─────────────────────────────────────
+# 出库链里「探针 → 报告文件名后缀 → manifest 参数」三处原本各写各的（cmd_deliver 拼路径、
+# manifest argparse 另定义 —— 字符串契约无共享 schema，探针改字段就静默丢块）。
+# 收进这张表：cmd_deliver 从这拼报告名与 manifest 参数，doctor 的 deliver-contract 检查
+# 校验「probe 在 TOOLS 里 / report 后缀不撞 / manifest_flag 确实在 manifest argparse 中」。
+# 注：bind 不是文件而是 check_bind 的裁决字符串，不走本表（deliver 里单列）。
+DELIVER_CHAIN = [
+    {"role": "gate",   "probe": "glb_gate",     "report": "gate",   "manifest_flag": "--gate"},
+    {"role": "deform", "probe": "probe_deform", "report": "deform", "manifest_flag": "--probe"},
+    # R21-F2：anim 环权威读数源 = glb_probe --probe anim（交付件是 GLB，blend 侧动作集
+    # 与导出后的 GLB 动作集不重合——test_anim_side.py 实测 14/40 覆盖 + 4 幻影名）。
+    {"role": "anim",   "probe": "glb_probe",    "report": "anim",   "manifest_flag": "--anim"},
+]

@@ -15,24 +15,12 @@ import bpy
 import numpy as np
 
 
-def opts():
-    a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    kv = {}
-    i = 0
-    while i < len(a):
-        k = a[i].lstrip("-")
-        if i + 1 < len(a) and not a[i + 1].startswith("--"):
-            kv[k] = a[i + 1]
-            i += 2
-        else:
-            kv[k] = True
-            i += 1
-    return kv
+import os as _rcu_os, sys as _rcu_sys
+_rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
+from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 
 
-def mesh_children(arm):
-    return [ob for ob in bpy.data.objects if ob.type == "MESH"
-            and any(m.type == "ARMATURE" and getattr(m, "object", None) == arm for m in ob.modifiers)]
+from riglib import mesh_children  # noqa: E402  （R9-F3：与公共实现同体，不再内联）
 
 
 def main():

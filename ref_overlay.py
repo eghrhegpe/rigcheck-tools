@@ -1,3 +1,4 @@
+# AI生成
 """ref_overlay.py — 设定图(立绘)正视图 叠 模型正视图：轮廓对照 + 辅助读数
 
     python _rigcheck/ref_overlay.py --glb x.glb --ref 立绘.png --out out.png [--json out.json]
@@ -31,7 +32,6 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BLENDER_HINT = r"C:\Program Files\Blender Foundation\Blender *\blender.exe"
 FILL = (255, 0, 255)
 DBG = bool(os.environ.get("REF_OVERLAY_DEBUG"))
 
@@ -39,10 +39,9 @@ DBG = bool(os.environ.get("REF_OVERLAY_DEBUG"))
 # ---------------------------------------------------------------- 工具
 
 def find_blender():
-    import glob
-    pat = os.environ.get("RIGCHECK_BLENDER", "") or BLENDER_HINT
-    hits = sorted(glob.glob(pat)) if pat else []
-    return hits[-1] if hits else None
+    """Blender 发现已收敛到 blender_path（R9-F4）。保留本函数名与 None 语义。"""
+    from blender_path import try_find
+    return try_find()
 
 
 def _largest_component_bbox(mask, max_w=200):
@@ -651,6 +650,11 @@ def main(argv):
         "aspect_model": round(aspect_m, 4),
         "aspect_ratio_model_over_ref": round(aspect_m / aspect_r, 4) if aspect_r else None,
         "controls": {
+            # 镜像对照的强度：实测四件 Δ 只有 0.002–0.086（三件甚至「镜像后略更贴」），
+            # 因为它只对**轮廓**做左右翻转，而近对称站姿翻转后形状仍相近。
+            # 所以它**不能单独用来判镜像**（docs/125 §四）——字段里写清楚，
+            # 免得有人只看到 Δ 就下结论。判镜像看 chirality_* 的判词。
+            "mirror_signal_strength": "weak（近对称站姿无判别力，勿据此判镜像）",
             "iou_mirrored_model": round(v_mirror, 4),
             "delta_iou_mirror": round(abs(v_all - v_mirror), 4),
             "iou_model_squeezed_0.8": round(v_sq, 4),
@@ -666,11 +670,16 @@ def main(argv):
 
     print(f"IoU={res['iou']:.4f}  躯干带宽度误差 均 {torso_err_mean:.1%} / 峰 {torso_err_max:.1%}  "
           f"长宽比 模型/设定图 = {res['aspect_ratio_model_over_ref']}")
-    print(f"对照: 镜像 IoU={v_mirror:.4f} (Δ={res['controls']['delta_iou_mirror']:.4f})  "
+    print(f"对照(弱信号·近对称站姿上无判别力，勿据此判镜像): "
+          f"镜像 IoU={v_mirror:.4f} (Δ={res['controls']['delta_iou_mirror']:.4f})  "
           f"横向压 80% IoU={v_sq:.4f} (Δ={res['controls']['delta_iou_squeeze']:.4f})")
+    print("判镜像看上面 chirality 的判词；横向比例失真看压扁 Δ")
     print(f"输出: {out_png} / {out_json}")
     return 0
 
 
 if __name__ == "__main__":
+    import os as _os, sys as _sys
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
+    from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # GBK 控制台/管道下 print ✓⚠→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
     sys.exit(main(sys.argv[1:]))

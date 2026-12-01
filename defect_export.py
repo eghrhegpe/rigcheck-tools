@@ -1,12 +1,14 @@
+# AI生成
 """defect_export.py — 把探针读数变成「哪里有问题」：最坏姿态重跑 → 超线边/接缝点坐标导出
 
     # 形变模式（GLB 交付件，超线边 + 接缝 + 顶点热力）
-    blender -b --python _rigcheck/defect_export.py -- --glb x.glb --probe probe.json --out defect.json
+    blender -b --python _rigcheck/defect_export.py -- --glb x.glb --probe probe.json --out _rigcheck/reports/defect/<资产>/defect_x.json
     # 结构模式（.blend / OBJ：真拓扑线框 + 连通块着色，无姿态——glTF 不装四边面，
     # 四边布线只能在 blend/obj 源上看；.blend 的形变不量（约束挡摆位是已知墙），数字永远走 GLB 路径）
-    blender -b --python _rigcheck/defect_export.py -- --blend x.blend --out defect.json
-    blender -b --python _rigcheck/defect_export.py -- --obj x.obj --out defect.json
+    blender -b --python _rigcheck/defect_export.py -- --blend x.blend --out _rigcheck/reports/defect/<资产>/defect_x.json
+    blender -b --python _rigcheck/defect_export.py -- --obj x.obj --out _rigcheck/reports/defect/<资产>/defect_x.json
     形变模式可选：--top-poses 10 --top-edges 400 --top-seam 200 --named 3 --bones a,b（无 probe 报告时手动点名）
+    读数按资产分目录（reports/defect/<资产>/）＝与 viewer 的 POST /api/defect 落盘同址：平铺时 defect_unicorn*.json 两件同名族分属碧蓝与战舰，跨资产互踩（docs/146 §六）。
 
 为什么不是给 probe_deform / seam_slip 加参数：
   两个探针的 JSON 只落计数与最坏值（多少条超线），视觉工作要的是「哪几条、在模型哪个位置」。
@@ -22,8 +24,8 @@ severity = 该顶点在本次导出的最坏姿态里最大的边长增量(mm)�
 """
 import argparse
 import json
-import base64
 import os
+import re
 import sys
 from datetime import datetime
 
@@ -33,53 +35,9 @@ from mathutils import Euler
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from probe_deform import clear_pose, edge_lengths, evaluate_positions, mesh_children  # noqa: E402
-from riglib import neutralize_double_deform  # noqa: E402
+from riglib import clear_pose, edge_lengths, fetch_tris, mesh_children, neutralize_double_deform, sample_world  # noqa: E402  （fetch_tris 曾与 anim_defect_export 逐字各一份；sample_world 是顶点采样唯一实现）
+from rigcheck_util import argv_after_ddash, components, gate_mm, stitch, to_gltf, write_json  # noqa: E402  （R9-F3/F6：连通块与闸门口径唯一实现）
 import seam_slip as SS  # noqa: E402
-
-
-def argv_after_ddash():
-    return sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-
-
-def fetch_tris(meshes, dg):
-    """每网格的三角索引（evaluated，全局序）。无三角（纯线框件）返回空。"""
-    out = {}
-    for ob in meshes:
-        eo = ob.evaluated_get(dg)
-        me = eo.to_mesh()
-        me.calc_loop_triangles()
-        n = len(me.loop_triangles)
-        if n:
-            t = np.empty(n * 3, dtype=np.int64)
-            me.loop_triangles.foreach_get("vertices", t)
-            out[ob.name] = t.reshape(-1, 3)
-        eo.to_mesh_clear()
-    return out
-
-
-def components(nv, edges):
-    """顶点连通块 id（并查集）。碎块诊断：生成 OBJ 未焊时这个数就是 obj_peek 的连通块数。"""
-    parent = list(range(nv))
-
-    def find(x):
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-
-    for e0, e1 in edges:
-        ra, rb = find(int(e0)), find(int(e1))
-        if ra != rb:
-            parent[ra] = rb
-    ids = {}
-    out = np.empty(nv, dtype=np.int32)
-    for i in range(nv):
-        r = find(i)
-        if r not in ids:
-            ids[r] = len(ids)
-        out[i] = ids[r]
-    return out, len(ids)
 
 
 def main():
@@ -136,39 +94,15 @@ def main():
         clear_pose(arm)
     bpy.context.view_layer.update()
     dg = bpy.context.evaluated_depsgraph_get()
-    rest = evaluate_positions(meshes, dg)
+    rest = sample_world(meshes, dg)
     rest_len = {k: edge_lengths(v[0], v[1]) for k, v in rest.items()}
-    lo = np.array([1e9] * 3)
-    hi = np.array([-1e9] * 3)
-    for w, _e, _m in rest.values():
-        lo = np.minimum(lo, w.min(axis=0))
-        hi = np.maximum(hi, w.max(axis=0))
-    height = float(hi[2] - lo[2])
-    gate = max(1.0, height * 1000 * 0.9 / 100)
+    # —— 全局顶点/边/三角索引空间（拼接与轴向转换在 rigcheck_util.stitch）——
+    g = stitch(rest, tris=fetch_tris(meshes, dg))
+    names, voff, eoff, owner = g["names"], g["voff"], g["eoff"], g["owner"]
+    nv, ne, pos, edges_g, tris_flat = g["nv"], g["ne"], g["pos"], g["edges"], g["tris"]
+    height = g["height"]
+    gate = gate_mm(height)
     print(f"ASSET {arm.name if arm else '(structure)'} height={height:.3f}m gate={gate:.2f}mm meshes={len(meshes)}")
-
-    # —— 全局顶点/边索引空间（按网格顺序拼接，与 seam_slip 的全局序同构）——
-    names = list(rest.keys())
-    voff, eoff = {}, {}
-    nv = ne = 0
-    for n in names:
-        w, ev, _m = rest[n]
-        voff[n] = nv
-        nv += len(w)
-        eoff[n] = ne
-        ne += len(ev)
-    owner = np.empty(nv, dtype=np.int64)
-    pos = np.empty((nv, 3))
-    edges_g = np.empty((ne, 2), dtype=np.int64)
-    for k, n in enumerate(names):
-        w, ev, _m = rest[n]
-        owner[voff[n]:voff[n] + len(w)] = k
-        # blender Z-up world → glTF Y-up world：(x, y, z) → (x, z, -y)
-        pos[voff[n]:voff[n] + len(w)] = w[:, [0, 2, 1]] * [1.0, 1.0, -1.0]
-        edges_g[eoff[n]:eoff[n] + len(ev)] = ev + voff[n]
-    tris = fetch_tris(meshes, dg)
-    tris_g = [t + voff[n] for n, t in ((n, tris.get(n)) for n in names) if t is not None]
-    tris_flat = np.concatenate(tris_g) if tris_g else np.empty((0, 3), dtype=np.int64)
 
     dom = np.empty(nv, dtype=object)
     if mode == "deform":
@@ -181,11 +115,15 @@ def main():
     # —— 接缝对（形变模式才有：静息 KD 树配对，主导骨不同 + 距离≤tol，描边副本不配对）——
     if mode == "deform":
         parts = {n: (rest[n][0], voff[n], len(rest[n][0])) for n in names}
-        pi, pj, _dom2 = SS.build_pairs(meshes, parts, 0.006, lambda m: print(f"  {m}"))
+        pi, pj, _dom2 = SS.build_pairs(meshes, parts, 0.006,
+                                       lambda m: print(f"  {m}"), dominant=dom)
         print(f"SEAM_PAIRS {len(pi)}")
 
     # —— 姿态清单：优先抄 probe 报告的最坏条目（结构模式无姿态）——
     sel = []
+    # 姿态来源与跳过数一律进 json（R13-F5）：探针选错骨架时骨名对不上，下面整批 SKIP，
+    # 原先只在 stdout 打一行、响应只看「json 能否 load」→ 削减过的读数照报成功。
+    probe_stats = None
     if mode == "deform":
         if a.probe and os.path.exists(a.probe):
             rep = json.load(open(a.probe, encoding="utf-8"))
@@ -201,6 +139,9 @@ def main():
             for r in named:
                 sel.append({"pose": r["pose"], "bones": list(r["bones"]), "axis": r["axis"],
                             "deg": r["deg"], "src": "named"})
+            probe_stats = {"file": os.path.basename(a.probe),
+                           "armature": rep.get("armature"), "height_m": rep.get("height_m"),
+                           "single": len(singles), "named": len(named)}
             print(f"POSES_FROM_PROBE single={len(singles)} named={len(named)} ({a.probe})")
         if not sel and a.bones:
             for bn in [x.strip() for x in a.bones.split(",") if x.strip()]:
@@ -222,6 +163,7 @@ def main():
 
     sev = np.zeros(nv)  # 顶点级严重度：导出姿态里的最大边长增量
     poses_out = []
+    n_skip = 0
     for item in sel:
         clear_pose(arm)
         ok = True
@@ -234,15 +176,16 @@ def main():
             e["XYZ".index(item["axis"])] = np.deg2rad(item["deg"])
             pb.rotation_euler = Euler(e, "XYZ")
         if not ok:
+            n_skip += 1
             print(f"  SKIP {item.get('bone') or item.get('pose')}（骨不存在）")
             continue
         bpy.context.view_layer.update()
         dg = bpy.context.evaluated_depsgraph_get()
-        posed = evaluate_positions(meshes, dg)
+        posed = sample_world(meshes, dg)
 
         edge_recs, pose_max, over_total = [], 0.0, 0
         for n in names:
-            w, ev, _m = posed[n]
+            w, ev = posed[n]
             if ev.shape != rest[n][1].shape:
                 continue
             d = np.abs(edge_lengths(w, ev) - rest_len[n]) * 1000.0
@@ -260,12 +203,18 @@ def main():
                                       str(dom[ea]), str(dom[eb])])
 
         seam_recs = []
+        seam_over = seam_p95 = 0
         if len(pi):
             delta = np.zeros((nv, 3))
             for n in names:
                 w = posed[n][0]
                 delta[voff[n]:voff[n] + len(w)] = w - rest[n][0]
             slip = np.linalg.norm(delta[pi] - delta[pj], axis=1) * 1000.0
+            # R24 收口（docs/703 plan①）：滑移全量真值随姿态落盘——旧读数只有 top-N 样本，
+            # 「接缝超线对数」无从全量读（seam_slip 的 in_over/cross_over 口径，seam_slip.py:248）。
+            # seam 侧无顶点级截断问题（对数就是全量），与边侧「导出样本≠真值」区分开。
+            seam_over = int((slip > gate).sum())
+            seam_p95 = round(float(np.percentile(slip, 95)), 1)
             top = np.argsort(-slip)[:a.top_seam]
             same = owner[pi[top]] == owner[pj[top]]
             for k, i in enumerate(top):
@@ -275,14 +224,15 @@ def main():
 
         rec = {k: item[k] for k in ("bone", "pose", "bones", "axis", "deg", "src") if k in item}
         rec.update({"max_mm": round(pose_max, 2), "over": over_total,
-                    "edges": edge_recs, "seam": seam_recs})
+                    "edges": edge_recs, "seam": seam_recs,
+                    "seam_over": seam_over, "seam_p95_mm": seam_p95})
         # 变形位置快照：与 rest 同一套顶点序 + 同一 glTF Y-up 转换（(x,y,z)→(x,z,-y)），
         # 仅位置数组不同 → viewer 换 position 属性即画，不重新定朝向、无顶点序错位风险。
         if a.posed_poses:
             pp = np.empty((nv, 3))
             for n in names:
                 w = posed[n][0]
-                pp[voff[n]:voff[n] + len(w)] = w[:, [0, 2, 1]] * [1.0, 1.0, -1.0]
+                pp[voff[n]:voff[n] + len(w)] = to_gltf(w)
             rec["posed_positions"] = pp.round(4).tolist()
         poses_out.append(rec)
         tag = rec.get("bone") or rec.get("pose")
@@ -299,49 +249,68 @@ def main():
     comp_id, n_comp = components(nv, edges_g)
     print(f"COMPONENTS {n_comp}")
 
-    # UV 收集 (每顶点取首个 loop 的 uv; GLB 角点已拆分故基本一一对应) + 贴图 base64
-    uvs = [0.0] * (nv * 2)
-    seen_uv = [False] * nv
+    # UV 收集 (每顶点取首个 loop 的 uv; GLB 角点已拆分故基本一一对应) + 贴图外置
+    # R14：逐 poly/逐 loop 的 Python 扫描换 foreach_get + np.unique——polygons 按索引序、
+    # loop_indices 连续，所以「首个 loop」= loop 索引序的首次出现，np.unique 文档保证返回首现。
+    uvs_arr = np.zeros(nv * 2)
     n_uv = 0
     for m in meshes:
         me = m.data
         if not me.uv_layers or m.name not in voff:
             continue
         off = voff[m.name]
+        nloop = len(me.loops)
+        if not nloop:
+            continue
         uvl = me.uv_layers[0]
-        for poly in me.polygons:
-            for li in poly.loop_indices:
-                vi = off + me.loops[li].vertex_index
-                if not seen_uv[vi]:
-                    u = uvl.data[li].uv
-                    uvs[2 * vi] = round(float(u[0]), 4)
-                    uvs[2 * vi + 1] = round(float(u[1]), 4)
-                    seen_uv[vi] = True
-                    n_uv += 1
+        lvid = np.empty(nloop, dtype=np.intc)
+        me.loops.foreach_get("vertex_index", lvid)
+        luv = np.empty(nloop * 2, dtype=np.float64)
+        uvl.data.foreach_get("uv", luv)
+        uniq, first = np.unique(lvid, return_index=True)
+        uvs_arr.reshape(nv, 2)[off + uniq] = np.round(luv.reshape(-1, 2)[first], 4)
+        n_uv += len(uniq)
+    uvs = uvs_arr.tolist()
     print(f"UV {n_uv}/{nv}")
     textures = []
+    out_dir = os.path.dirname(os.path.abspath(a.out))
     for im in bpy.data.images:
         if im.size[0] == 0 or im.users == 0:
             continue
+        tex = {"name": im.name, "w": im.size[0], "h": im.size[1], "img": ""}
         try:
             fp = bpy.path.abspath(im.filepath_raw) if im.filepath_raw else None
-            if fp and os.path.exists(fp) and os.path.getsize(fp) < 8 * 2**20:
-                b64 = base64.b64encode(open(fp, "rb").read()).decode()
-                textures.append({"name": im.name, "w": im.size[0], "h": im.size[1], "b64": b64})
-            elif im.packed_file and len(im.packed_file.data) < 8 * 2**20:
-                b64 = base64.b64encode(im.packed_file.data).decode()
-                textures.append({"name": im.name, "w": im.size[0], "h": im.size[1], "b64": b64})
+            if fp and os.path.exists(fp):
+                data, ext = open(fp, "rb").read(), os.path.splitext(fp)[1]
+            elif im.packed_file:
+                data, ext = im.packed_file.data, "." + (im.file_format or "PNG").lower()
             else:
-                textures.append({"name": im.name, "w": im.size[0], "h": im.size[1], "b64": ""})
+                data = None
+            if data:
+                fn = re.sub(r"[^\w.\-]", "_", im.name) + (ext or ".png")
+                with open(os.path.join(out_dir, fn), "wb") as fh:
+                    fh.write(data)
+                tex["img"] = fn
         except Exception as e:
             print(f"  tex skip {im.name}: {e}")
-    print(f"TEXTURES {len(textures)}")
+        textures.append(tex)
+    print(f"TEXTURES {len(textures)} 外置 {sum(1 for t in textures if t['img'])}")
+
+    # —— 骨架对不上的假干净守卫（R26）：deform 模式选定了姿态却全被 skip（骨名/骨架不匹配，
+    #    典型 = 拿旧骨架 probe 喂新骨架指针 GLB，如 lian_tri_anim_probe_v 的 Armature/L_CalfTwist01
+    #    喂 Lian_Rig/DEF 骨）→ 零姿态读数写出来的 seam_worst_mm 字段「在场但恒 0」，前端
+    #    seamFull=(!=null) 误读成「全量真值·干净」，把最危险件的缝病报成无缝病。拒出件，回 2。
+    if mode == "deform" and sel and not poses_out:
+        print(f"REFUSED_EMPTY_DEFORM — 选定 {len(sel)} 姿态全部 skip（骨架/骨名不匹配），"
+              f"拒写零姿态假干净读数；核对 --probe 的 armature 是否 = 目标 GLB 的骨架")
+        return 2
 
     report = {
         "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
         "source": os.path.abspath(a.glb or a.obj or a.blend),
         "glb": os.path.abspath(a.glb or a.obj or a.blend),
         "mode": mode,        "probe_ref": os.path.abspath(a.probe) if a.probe else "",
+        "probe_poses": probe_stats, "poses_selected": len(sel), "skips": n_skip,
         "space": "gltf_yup_world",
         "armature": arm.name if arm else "",
         "height_m": round(height, 4),
@@ -353,18 +322,26 @@ def main():
         "edges": edges_g.tolist(),
         "severity": sev.round(1).tolist(),
         "seam_pairs_total": int(len(pi)),
+        # R24 收口：接缝全量真值聚合（seam_slip 的 in_over 口径，seam_slip.py:248）。
+        # 每姿态 rec 已带 seam_over（该姿态超线对数）；这里给「全姿态合计」供概览卡成对读。
+        "seam_over_total": int(sum(r.get("seam_over", 0) for r in poses_out)),
+        "seam_worst_mm": round(max([r.get("seam", [[]])[0][2] for r in poses_out
+                                     if r.get("seam")] or [0.0], default=0.0), 1),
+        # 截断规则要随读数一起走：viewer 表头披露「每姿态前 N 条」时读这里，别硬编码
+        # （docs/166：样本条数被当成超线总数读过——最大值可信、条数不可信，口径必须自证）。
+        "top_edges": int(a.top_edges), "top_seam": int(a.top_seam),
         "component_count": int(n_comp),
         "components": comp_id.tolist(),
         "uvs": uvs if n_uv else [],
         "textures": textures,
         "poses": poses_out,
     }
-    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
-    with open(a.out, "w", encoding="utf-8") as f:
-        json.dump(report, f, ensure_ascii=False, separators=(",", ":"))
+    write_json(a.out, report)
     kb = os.path.getsize(a.out) // 1024
-    print(f"DEFECT_EXPORT poses={len(poses_out)} verts={nv} edges={ne} "
+    print(f"DEFECT_EXPORT poses={len(poses_out)}/{len(sel)} skips={n_skip} verts={nv} edges={ne} "
           f"sev_max={sev.max():.1f}mm → {a.out} ({kb} KB)")
+    if sel and not poses_out:
+        print("  ⚠ 姿态清单非空却一条没跑成：探针骨架与本件骨名对不上（读数为空≠无超线）")
     return 0
 
 

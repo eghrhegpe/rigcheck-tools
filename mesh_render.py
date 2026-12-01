@@ -14,6 +14,9 @@ import sys
 
 from mathutils import Vector
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import obj_facing  # noqa: E402  朝向判据（别再硬编码「正面朝 +X」，混元件朝 ±Z）
+
 
 def parse_args():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -133,8 +136,11 @@ def main():
     dist = tall * 4.0
     aspect = w / max(1, h)
 
-    # 视角方向：从相机指向模型的单位向量。OBJ 里模型正面朝 +X（实测），所以 front=+X。
-    views = {
+    # 视角方向：从相机指向模型的单位向量。正面轴按 obj_facing 几何判据自动定，
+    # 不再写死「OBJ 正面朝 +X」——Tripo 实测 +X、混元 3.x 实测 ±Z（docs/184）。
+    # 判不出/低置信 → 保留默认 +X 视角并打印 WARN（宁可提示「可能背面」，不静默出错图）。
+    _info = obj_facing.facing_from_scene()
+    _views0 = {
         "front": (-1, 0, 0),
         "back": (1, 0, 0),
         "left": (0, 1, 0),
@@ -143,6 +149,8 @@ def main():
         "q34b": (0.75, -0.65, 0.10),
         "top": (0, 0.001, 1),
     }
+    views, note = obj_facing.view_rot_for_facing(_info, _views0)
+    print("FACING " + note)
     corners = [Vector((x, y, z)) for x in (lo.x, hi.x) for y in (lo.y, hi.y) for z in (lo.z, hi.z)]
 
     os.makedirs(os.path.abspath(a["outdir"]), exist_ok=True)

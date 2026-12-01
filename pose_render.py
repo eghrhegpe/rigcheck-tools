@@ -4,6 +4,7 @@
 
 用途：探针给的是毫米数字，看不出"到底好不好看"。这个脚本只干一件事——把那一帧渲出来。
 Workbench + MATERIAL 颜色，不布光，几秒出图；取景按包围盒，三视图同一标尺，可前后对比。
+正面轴按骨架自动判（facing.py，docs/125），判不出才回退 -Y 惯例。
 """
 import os
 import sys
@@ -13,25 +14,15 @@ import numpy as np
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from riglib import pick_armature, mesh_children, bind_action  # noqa: E402
+from riglib import pick_armature, mesh_children, bind_action, depsgraph_bbox, setup_ortho_camera  # noqa: E402
 
 
-def opts():
-    a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    kv = {}
-    i = 0
-    while i < len(a):
-        if a[i].startswith("--"):
-            if i + 1 < len(a) and not a[i + 1].startswith("--"):
-                kv[a[i].lstrip("-")] = a[i + 1]
-                i += 2
-            else:
-                kv[a[i].lstrip("-")] = "1"
-                i += 1
-        else:
-            i += 1
-    return kv
+import os as _rcu_os, sys as _rcu_sys
+_rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
+from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 
+
+import facing as facing_mod  # noqa: E402  （正面轴判据：docs/125「别硬编码朝向」）
 
 def main():
     o = opts()
@@ -60,19 +51,7 @@ def main():
 
     # 变形后的包围盒（先让 depsgraph 求值，否则拿的是静息位置）
     dg = bpy.context.evaluated_depsgraph_get()
-    lo = np.full(3, np.inf)
-    hi = np.full(3, -np.inf)
-    for ob in meshes:
-        oe = ob.evaluated_get(dg)
-        me = oe.to_mesh()
-        co = np.empty(len(me.vertices) * 3)
-        me.vertices.foreach_get("co", co)
-        co = co.reshape(-1, 3)
-        mw = np.array(ob.matrix_world)
-        co = co @ mw[:3, :3].T + mw[:3, 3]
-        lo = np.minimum(lo, co.min(0))
-        hi = np.maximum(hi, co.max(0))
-        oe.to_mesh_clear()
+    lo, hi = depsgraph_bbox(meshes, dg)
 
     center = (lo + hi) / 2
     height = float(hi[2] - lo[2])
@@ -81,35 +60,34 @@ def main():
     print(f"bbox center=({center[0]:.3f},{center[1]:.3f},{center[2]:.3f}) "
           f"h={height:.3f} w={width:.3f} scale={scale:.3f}")
 
-    cam_data = bpy.data.cameras.new("ORTHO")
-    cam_data.type = "ORTHO"
-    cam_data.ortho_scale = scale
-    cam = bpy.data.objects.new("ORTHO", cam_data)
-    bpy.context.scene.collection.objects.link(cam)
-    bpy.context.scene.camera = cam
-    sc = bpy.context.scene
-    sc.render.engine = "BLENDER_WORKBENCH"
-    sc.display.shading.light = "STUDIO"
-    sc.display.shading.color_type = "MATERIAL"
-    sc.display.shading.show_cavity = False
-    sc.render.film_transparent = False
-    sc.render.resolution_x = 900
-    sc.render.resolution_y = 900
-    sc.render.image_settings.file_format = "PNG"
+    cam = setup_ortho_camera(bpy.context.scene, center, scale)
 
-    views = {
-        "front": (Vector((0, -3, 0)), (np.pi / 2, 0, 0)),
-        "back": (Vector((0, 3, 0)), (np.pi / 2, 0, np.pi)),
-        "right": (Vector((3, 0, 0)), (np.pi / 2, 0, np.pi / 2)),
-        "left": (Vector((-3, 0, 0)), (np.pi / 2, 0, -np.pi / 2)),
-    }
+    # 正面轴按骨架自动判（docs/125：硬编码 front=(0,-1,0) 曾让三视图全线渲反）；
+    # 判不出（无骨架/无脚趾骨）回退 Blender 惯例 -Y 并如实打印来源。
+    front_dir, side_dir, fsrc = (0.0, -1.0, 0.0), (1.0, 0.0, 0.0), "default(-Y)"
+    try:
+        info = facing_mod.detect_facing(arm)
+    except Exception as e:
+        info = {"ok": False, "reason": f"判据异常: {e}"}
+    if info.get("ok"):
+        f = info["facing_vec"]
+        front_dir = (float(f[0]), float(f[1]), 0.0)
+        side_dir = (-front_dir[1], front_dir[0], 0.0)
+        fsrc = f"rig({info['facing']} via {info['toe_bone']})"
+    else:
+        print("FACING 自动判失败，回退 -Y:", info.get("reason"))
+    print(f"FRONT_DIR {front_dir} side={side_dir} source={fsrc}")
+
+    # 相机放在 center + 方向 × dist，朝 center 看（to_track_quat 与 shot_turnaround 同法）
+    dist = max(height, width) * 3 + 1.0
     for vname in view_names:
-        offset, rot = views[vname]
-        cam.location = Vector((center[0], center[1], center[2])) + offset
-        cam.rotation_euler = rot
-        sc.render.filepath = os.path.join(outdir, f"{tag}_{vname}.png")
+        d = {"front": front_dir, "back": tuple(-x for x in front_dir),
+             "right": side_dir, "left": tuple(-x for x in side_dir)}[vname]
+        cam.location = Vector((center[0], center[1], center[2])) + Vector(d) * dist
+        cam.rotation_euler = (Vector((center[0], center[1], center[2])) - cam.location).to_track_quat("-Z", "Y").to_euler()
+        bpy.context.scene.render.filepath = os.path.join(outdir, f"{tag}_{vname}.png")
         bpy.ops.render.render(write_still=True)
-        print(f"RENDER {sc.render.filepath}")
+        print(f"RENDER {bpy.context.scene.render.filepath}")
     return 0
 
 

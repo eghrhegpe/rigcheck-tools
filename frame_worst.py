@@ -8,15 +8,12 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-from riglib import bind_action  # noqa: E402
+from riglib import bind_action, edge_lengths  # noqa: E402  （edge_lengths：探针规范实现）
 
 
-def opts():
-    a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    kv = {}
-    for i in range(0, len(a) - 1, 2):
-        kv[a[i].lstrip("-")] = a[i + 1]
-    return kv
+import os as _rcu_os, sys as _rcu_sys
+_rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
+from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 
 
 o = opts()
@@ -33,7 +30,7 @@ co = co.reshape(-1, 3)
 ed = np.empty(len(me.edges) * 2, dtype=np.int32)
 me.edges.foreach_get("vertices", ed)
 ed = ed.reshape(-1, 2)
-rest_len = np.linalg.norm(co[ed[:, 0]] - co[ed[:, 1]], axis=1)
+rest_len = edge_lengths(co, ed)
 
 names = [g.name for g in ob.vertex_groups]
 dom = np.full(len(me.vertices), -1, dtype=np.int32)
@@ -49,7 +46,7 @@ bind_action(arm, act)
 bpy.context.scene.frame_set(frame)
 dg = bpy.context.evaluated_depsgraph_get()
 pos = np.array([ob.matrix_world @ v.co for v in ob.evaluated_get(dg).data.vertices])
-ln = np.linalg.norm(pos[ed[:, 0]] - pos[ed[:, 1]], axis=1)
+ln = edge_lengths(pos, ed)
 delta = (ln - rest_len) * 1000.0
 
 print(f"ACTION {act.name} frame={frame}  channels:")

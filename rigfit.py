@@ -19,7 +19,7 @@ def _fmt_ratio(r: float) -> str:
 def fit_obj(path: str, bones: int | None = None):
     """OBJ：纯 Python（复用 obj_peek 的解析与焊接模拟）。返回 (rows, verdict)。"""
     from obj_peek import peek
-    from run import BUDGET_TIERS, _ratio_band
+    from rigcheck_util import BUDGET_TIERS, _ratio_band, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT
 
     p = peek(path)
     tri = p["tri_equiv"]
@@ -45,9 +45,9 @@ def fit_obj(path: str, bones: int | None = None):
     bl = (bones,) if bones else (150, 60)
     est = "｜".join(f"@{b}骨={_fmt_ratio(tri / b)}（{_ratio_band(tri / b)}）" for b in bl)
     r60 = tri / (bones or 60)
-    row("BLOCKED" if r60 > 10000 else ("WARN" if r60 > 2000 else "OK"),
+    row("BLOCKED" if r60 > RATIO_BAND_HARD_SPLIT else ("WARN" if r60 > RATIO_BAND_DOABLE else "OK"),
         "面骨比", f"预测 {est}",
-        "" if r60 <= 2000 else (">10,000 绑不动这块面——先减面" if r60 > 10000
+        "" if r60 <= RATIO_BAND_DOABLE else (">10,000 绑不动这块面——先减面" if r60 > RATIO_BAND_HARD_SPLIT
                                 else ">2,000 硬分段必现——预算二级骨链或接受 known_limits"))
 
     # ③ 焊接（连通块 / 重合顶点；焊接模拟已内建在 peek 里）
@@ -67,12 +67,26 @@ def fit_obj(path: str, bones: int | None = None):
         row("OK", "焊接", f"连通块 {p['components']}（最大块 {p['largest_comp_pct']}%）、"
                           f"边界边 {p['boundary_edges']:,}、非流形边 {p['nonmanifold_edges']}")
 
-    # ④ UV（决定 S5 走哪条路；岛数闸门的判据在 602/106）
+    # ④ UV（决定 S5 走哪条路；岛数闸门 602/106）
     if p["uv"] == 0:
         row("WARN", "UV", "0 条 vt（零 UV 生成件）",
-            "S5 走底色烘焙（104）/分区纯色路线；反投受岛数闸门（>200 岛不做，602/106）")
+            "贴图优先由生成端解决（602/603）；本地只做 AO/修色，反投受岛数闸门（>200 岛不做）")
     else:
-        row("OK", "UV", f"{p['uv']:,} 条 vt" + ("；mtllib 引用了贴图" if p["mtllib"] else ""))
+        det = f"{p['uv']:,} 条 vt" + ("；mtllib 引用了贴图" if p["mtllib"] else "")
+        lvl = "OK"
+        try:
+            import uv_peek
+            from rigcheck_util import UV_ISLAND_GATE
+            fv, fvt, vt, n_v, _mtl, _tex = uv_peek.parse_uv(path)
+            isl = uv_peek.uv_island_count(fv, fvt, vt, n_v)
+            det += f"；UV 岛 {isl:,}"
+            if isl > UV_ISLAND_GATE:
+                lvl = "WARN"
+                det += f"（> {UV_ISLAND_GATE} 禁采样型取色/反投，AGENTS 岛数闸门）"
+        except Exception as e:
+            det += f"；岛数判据异常 {type(e).__name__}"
+        row(lvl, "UV", det,
+            "岛数超闸门：不做岛选拆件/反投烘贴图（602/106）；UV+贴图由生成端给" if lvl == "WARN" else "")
 
     # ⑤ 翻面 / 薄片（400/600 的体检项，绑骨摆动时会暴露）
     if p["flip_edges"] or p["sheet_comps"] or p["neg_vol_comps"]:
@@ -86,6 +100,60 @@ def fit_obj(path: str, bones: int | None = None):
         row("WARN", "材质", f"mtllib 引用的 {p['mtllib']} 不存在",
             "零材质件喂贴图工具没着落（芳乃 400 实测）；重导出时把 MTL+PNG 一起带")
 
+    # ⑦ 朝向（无骨架几何判据：镜像拟合轴 + 前后平侧投票，见 obj_facing.py / docs/183）
+    try:
+        import obj_facing
+        fr = obj_facing.analyze(path)
+        if not fr.get("ok"):
+            row("WARN", "朝向", f"判不出：{fr.get('reason')}", "跑 run.py objface --render 出两候选图目检")
+        else:
+            ok = fr["verdict"] == "OK"
+            row("OK" if fr["confidence"] == "HIGH" else "WARN", "朝向",
+                f"面朝 {fr['front']}（轴 {fr['axis_confidence']}·符号 {fr['sign_confidence']}，"
+                f"矢状面 θ={fr['lr_axis_theta_deg']}° IoU {fr['mirror_iou']} 对比度 {fr['mirror_iou_contrast']}，"
+                f"up={fr['up_axis']} 身高 {fr['height_m']}m）",
+                "" if fr["confidence"] == "HIGH" else
+                f"候选 {fr['candidates']} → run.py objface \"{path}\" --render 出两图，或绑骨后 facing.py 复核")
+    except Exception as e:  # 判据挂了不该拖垮整张预检表
+        row("WARN", "朝向", f"判据异常 {type(e).__name__}: {e}", "")
+
+    # ⑧ 关节带布线（002 §三 的可测化：quad 流连通/密度，见 joint_loops.py）
+    try:
+        import joint_loops
+        jr = joint_loops.analyze(path)
+        if not jr.get("ok"):
+            row("WARN", "关节带", f"判不出：{jr.get('reason')}", "")
+        else:
+            bad = [j for j in jr["joints"] if j["verdict"] == "WARN"]
+            det = "｜".join(f"{j['joint']} quad {j.get('quad_ratio', 0):.0%}/"
+                            f"密度 {j.get('density_pts_per_pctH', '—')}" for j in jr["joints"][:3])
+            row("OK" if not bad else "WARN", "关节带",
+                f"全局四边面 {jr['quad_global_pct']}%，最差档 {jr['worst']}｜{det}",
+                ("带内 quad 流断裂/过稀：绑骨前先 remesh 或给该关节补二级骨链（173/174）"
+                 if bad else "『≥3 圈循环边』的圈数需边环游走才能数，本行只判连通性与密度"))
+    except Exception as e:
+        row("WARN", "关节带", f"判据异常 {type(e).__name__}: {e}", "")
+
+    # ⑨ 逐件健康（part_peek 已判：薄壳/负体积/碎/开壳/非流形，按件汇总）
+    try:
+        import part_peek
+        pa = part_peek.analyze(path)
+        ps = pa.get("parts", [])
+        sus = [q for q in ps if q.get("suspect")]
+        if sus:
+            cats = {}
+            for q in sus:
+                for w in q["suspect"].split():
+                    k = "".join(ch for ch in w if not ch.isdigit() and ch not in "%")
+                    cats[k] = cats.get(k, 0) + 1
+            detail = f"可疑件 {len(sus)}/{len(ps)}（" + " ".join(f"{k}{v}" for k, v in cats.items()) + "）"
+            row("WARN", "逐件健康", detail,
+                "裙片/发片薄壳属正常（mesh_render/变体页确认）；结构性开壳/碎件回生成端局部重建")
+        else:
+            row("OK", "逐件健康", f"{len(ps)} 件全部健康（无可疑件）")
+    except Exception as e:
+        row("WARN", "逐件健康", f"判据异常 {type(e).__name__}: {e}", "")
+
     size = p["size_m"]
     return rows, worst, f"{os.path.basename(path)}（{p['mb']} MB）尺寸 span={size}m"
 
@@ -93,7 +161,7 @@ def fit_obj(path: str, bones: int | None = None):
 def fit_glb(path: str, tier: str = "pc"):
     """GLB：复用 glb_gate 的解析与结构判定（纯 Python，不开 Blender）。"""
     import glb_gate
-    from run import BUDGET_TIERS, _ratio_band
+    from rigcheck_util import BUDGET_TIERS, _ratio_band, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT
 
     g = glb_gate.gate(path)
     tri, joints = g.get("triangles", 0), g.get("joints", 0)
@@ -114,9 +182,9 @@ def fit_glb(path: str, tier: str = "pc"):
     # ② 面骨比（已绑件是实测值，不是预测）
     if joints:
         r = tri / joints
-        row("BLOCKED" if r > 10000 else ("WARN" if r > 2000 else "OK"),
+        row("BLOCKED" if r > RATIO_BAND_HARD_SPLIT else ("WARN" if r > RATIO_BAND_DOABLE else "OK"),
             "面骨比", f"实测 {tri:,}/{joints} = {_fmt_ratio(r)}（{_ratio_band(r)}）",
-            "" if r <= 2000 else "硬分段/绑不动——known_limits 或回生成端减面")
+            "" if r <= RATIO_BAND_DOABLE else "硬分段/绑不动——known_limits 或回生成端减面")
 
     # ③ 预算档位
     lim = BUDGET_TIERS[tier]["tri"]

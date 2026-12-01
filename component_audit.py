@@ -15,24 +15,11 @@ import bpy
 import numpy as np
 
 
-def opts():
-    a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    kv = {}
-    for i in range(0, len(a) - 1, 2):
-        kv[a[i].lstrip("-")] = a[i + 1]
-    return kv
+import os as _rcu_os, sys as _rcu_sys
+_rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
+from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
+from riglib import mesh_children  # noqa: E402  （曾四处逐字重复，收敛 riglib）
 
-
-def mesh_children(arm):
-    out = []
-    for ob in bpy.data.objects:
-        if ob.type != "MESH":
-            continue
-        for m in ob.modifiers:
-            if m.type == "ARMATURE" and getattr(m, "object", None) == arm:
-                out.append(ob)
-                break
-    return out
 
 
 def components(n, edges):

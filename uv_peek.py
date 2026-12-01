@@ -1,7 +1,7 @@
 """uv_peek.py — S5 侧进门检查（对应 obj_peek 的精神, 2026-11-28）.
 
 用法: python _rigcheck/uv_peek.py x.obj
-看五个数就够: vt 数 / UV 覆盖率 / 重叠面积比 / 退化 vt / MTL+贴图完整性.
+看六个数就够: vt 数 / UV 覆盖率 / 重叠面积比 / 退化 vt / MTL+贴图完整性 / UV 岛数.
 纯 Python 无依赖, OBJ 文本解析 (与 obj_peek 同口径)。
 
 判读口径 (对照 obj_peek「不为 0 = 没焊」):
@@ -11,13 +11,76 @@
 - degenerate > 0     → 塌缩 vt, 采样会出细条纹
 - missing textures   → mtllib 指向的贴图文件不存在 (芦花 v4: mtl 一个都没有)
 """
-import sys, os, math
+import sys, os, math, json
 from collections import defaultdict
 
 
-def main(path):
+def uv_island_count(faces_v, faces_vt, vt, n_v):
+    """UV 岛数：UV 空间的连通块（纯 Python，OBJ 文本直读）。
+
+    口径：loop 邻接合并——
+    ①同面相邻角合并；②**同一网格顶点上 UV 坐标相同**的角合并（跨面共享同一
+    (顶点, round(uv,4)) 即同岛；坐标不同 = 缝，分成两岛）。
+    与 flowcheck（Blender 侧 round(uv,4) 坐标键）/ glb_uv_peek（round(uv,5)+世界坐标）
+    的坐标判等口径对齐，不再按 vt 索引判等——否则「同坐标、异 vt 索引」的重复 vt
+    会多分岛，AGENTS 的岛数闸门（>200）就会在缝多的资产上误判一档。
+    负索引（OBJ 相对索引，-1=末顶点）先按元素数归一再判等，避免 -1 与 +N 同实体被分到两岛。
+    2026-11-29 R10-F6 补上数岛；R11-F1 归一负索引并改坐标键。
+    """
+    n_vt = len(vt)
+
+    def norm(idx, n):
+        # OBJ 正索引 1-based；负索引相对当前元素总数（-1 = 最后一个）
+        return idx - 1 if idx > 0 else n + idx
+
+    parent = []
+
+    def find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    def union(a, b):
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[ra] = rb
+
+    face_loops = []
+    loops = []
+    for fv, ft in zip(faces_v, faces_vt):
+        if len(ft) < 3 or any(t is None for t in ft):
+            continue
+        ids = []
+        for vi, ti in zip(fv, ft):
+            v0 = norm(vi, n_v)
+            t0 = norm(ti, n_vt)
+            coord = (round(vt[t0][0], 4), round(vt[t0][1], 4)) if 0 <= t0 < n_vt else None
+            idx = len(parent)
+            parent.append(idx)
+            loops.append((v0, coord))
+            ids.append(idx)
+        face_loops.append(ids)
+    for ids in face_loops:
+        for i in range(len(ids)):
+            union(ids[i], ids[(i + 1) % len(ids)])
+    corner_key = {}
+    for idx, key in enumerate(loops):
+        if key in corner_key:
+            union(corner_key[key], idx)
+        else:
+            corner_key[key] = idx
+    return len({find(i) for i in range(len(parent))}) if parent else 0
+
+
+def parse_uv(path):
+    """OBJ 文本直读 UV 拓扑（147 B5：flowcheck 的 Blender 数岛包装改吃本实现）。
+
+    返回 (faces_v, faces_vt, vt, v_count, mtllib, used_tex)。
+    """
     mtl_files, used_tex = [], []
     vt = []
+    v_count = 0
     faces_v, faces_vt = [], []
     mtllib = None
     with open(path, "r", encoding="utf-8", errors="replace") as f:
@@ -27,6 +90,8 @@ def main(path):
                 continue
             if p[0] == "vt":
                 vt.append((float(p[1]), float(p[2])))
+            elif p[0] == "v":
+                v_count += 1
             elif p[0] == "f":
                 corners = [c.split("/") for c in p[1:]]
                 faces_v.append([int(c[0]) for c in corners])
@@ -37,11 +102,20 @@ def main(path):
                 pass
             elif p[0] == "map_Kd" and len(p) > 1:
                 used_tex.append(" ".join(p[1:]))
+    return faces_v, faces_vt, vt, v_count, mtllib, used_tex
+
+
+def main(path, json_out=None):
+    faces_v, faces_vt, vt, v_count, mtllib, used_tex = parse_uv(path)
 
     n_vt = len(vt)
     if n_vt == 0:
         print("uv_peek:", os.path.basename(path))
         print("  vt=0  → 零 UV, 不能进贴图阶段")
+        # 白模的正常形态也要落 JSON（viewer F2 要读「vt=0 = 白模 ✓」中性判定，不是缺数）
+        if json_out:
+            _write_json(json_out, {"file": os.path.basename(path), "vt": 0,
+                                   "verdict": "零 UV → 不能进贴图阶段 (白模正常形态, 贴图等生成端)"})
         return
 
     degenerate = sum(1 for u, v in vt if not (math.isfinite(u) and math.isfinite(v))) \
@@ -77,6 +151,7 @@ def main(path):
                 overlap_cells[(int(u * 64), int(v * 64))] += 1
     overlapped_cells = sum(1 for c in overlap_cells.values() if c > 1)
     overlap_ratio = overlapped_cells / max(len(overlap_cells), 1)
+    islands = uv_island_count(faces_v, faces_vt, vt, v_count)
 
     tex_missing = []
     tex_found = 0
@@ -101,24 +176,58 @@ def main(path):
 
     print("uv_peek:", os.path.basename(path))
     print(f"  vt={n_vt} (faces={len(faces_v)}, uv-tri={n_tri})")
-    print(f"  uv_coverage={coverage:.3f}   (<0.5 → 排布浪费)")
+    print(f"  uv_bbox_area={coverage:.3f}   (<0.5 → 排布浪费)")
     print(f"  uv_overlap={overlap_ratio:.3f}   (64x64 栅格; >0.05 → 重叠串色, 对称件除外)")
     print(f"  degenerate_vt={degenerate}   (>0 → 塌缩采样条纹)")
+    print(f"  uv_islands={islands}   (>200 → 禁岛选拆件/采样型取色, AGENTS 岛数闸门)")
     print(f"  mtllib={mtllib}  textures_found={tex_found}")
     for m in tex_missing:
         print("  !! " + m)
     if n_vt == 0 or coverage == 0:
-        print("  判读: 零/退化 UV → 禁止进 S5")
+        verdict = "零/退化 UV → 禁止进 S5"
     elif tex_missing:
-        print("  判读: UV 在, 贴图链断 → 先补 mtl/贴图")
+        verdict = "UV 在, 贴图链断 → 先补 mtl/贴图"
     elif overlap_ratio > 0.5:
-        print("  判读: UV 大面积重叠 → 图集烘焙会串色; 走顶点色/烘焙通道前先重排 UV (芳乃走顶点色正是这个原因)")
+        verdict = ("UV 大面积重叠 → 图集烘焙会串色; 走顶点色/烘焙通道前先重排 UV "
+                   "(芳乃走顶点色正是这个原因)")
     else:
-        print("  判读: PASS (S5 可进)")
+        verdict = "PASS (S5 可进)"
+    print(f"  判读: {verdict}")
+
+    # 142/E1c：--json 落盘（字段名=本脚本变量名，viewer 只读此 JSON 不现算；stdout 口径不动）
+    if json_out:
+        _write_json(json_out, {
+            "file": os.path.basename(path), "vt": n_vt,
+            "faces": len(faces_v), "uv_tri": n_tri,
+            # 147 B5: bbox 面积改名 uv_bbox_area；旧键 uv_coverage 留一版兼容（读侧过渡）
+            "uv_bbox_area": round(coverage, 4), "uv_coverage": round(coverage, 4),
+            "uv_overlap": round(overlap_ratio, 4),
+            "degenerate_vt": degenerate, "uv_islands": islands,
+            "mtllib": mtllib, "textures_found": tex_found, "tex_missing": tex_missing,
+            "verdict": verdict,
+        })
+
+
+def _write_json(out, rep):
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    with open(out, "w", encoding="utf-8") as f:
+        json.dump(rep, f, ensure_ascii=False, indent=1)
+    print("json → " + out)
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
+    import os as _os, sys as _sys
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
+    from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # GBK 控制台/管道下 print ✓⚠→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
+    args = [a for a in sys.argv[1:]]
+    jout = None
+    if "--json" in args:
+        j = args.index("--json")
+        if j + 1 >= len(args):
+            print("--json 需要输出路径"); sys.exit(2)
+        jout = args[j + 1]
+        args = args[:j] + args[j + 2:]
+    if not args:
         print(__doc__)
         sys.exit(2)
-    main(sys.argv[1])
+    main(args[0], json_out=jout)

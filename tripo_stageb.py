@@ -20,6 +20,9 @@
 import bpy, sys, bmesh
 from mathutils import Vector
 
+sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from riglib import pick_biggest_mesh  # noqa: E402  （主网格挑选唯一实现，曾 6 处逐字重复）
+
 ARGS = sys.argv[sys.argv.index("--") + 1:]
 def kv(k, default=None):
     return ARGS[ARGS.index(k)+1] if k in ARGS else default
@@ -30,7 +33,7 @@ bpy.ops.wm.open_mainfile(filepath=BLEND_IN)
 import addon_utils
 addon_utils.enable("rigify", default_set=True, persistent=True)
 meshes0 = [o for o in bpy.data.objects if o.type == 'MESH']
-mesh = max(meshes0, key=lambda o: len(o.data.vertices))   # 按 top 顶点数选, 不按名字 (118 坑)
+mesh = pick_biggest_mesh(meshes0)   # 按 top 顶点数选, 不按名字 (118 坑)
 mesh.name = MESH_NAME
 meta = next((o for o in bpy.data.objects
              if o.type == 'ARMATURE' and o.name != RIG_NAME), None)

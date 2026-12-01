@@ -8,8 +8,34 @@ reports/*.glb
 legacy/
 incoming_*/
 reference/
+.work/
 # 外来依赖+参考网页（three.js vendor / meshy/tripo 参考快照，按依赖不进本库）
 defect_viewer/vendor/
 defect_viewer/refs/
 # 渲染输出
 reports/anim_video/
+# 临时件：_tmp_* 读数/渲染件与 _work_verify_* 一次性验证脚本（R21-F9；验证完即删，别入库）
+_tmp_*
+_work_verify_*
+# serve 操作日记（155）：运行时产物，不进库
+reports/serve.log*
+# 证据图瘦身（2026-11-30）：HEAD 里 346 张 PNG ≈203MB，文档只引用 1 张。
+# 全部移出索引但本地保留（viewer / 复核照常用），需要时 run.py shots 重生成。
+# 只留 3 张门面图给 GitHub 首屏预览。
+*.png
+!reports/variant_redesign_quad.png
+!reports/v3d_check_variant.png
+!reports/uv_hot.png
+# 锐评台账证据（R5-F1）：公开 clone 必须拿得到，别被上面的 *.png 一刀切
+!reports/koharu_chirality_4view/front_posY.png
+# 论文 PDF（5 份 ≈34MB，来源可查，需要时再下），不进库
+papers/*.pdf
+# 贴图证据瘦身（2026-12-01）：defect_export 把贴图外置成读数同目录边文件，
+# JSON 只留 name/w/h/img 三件证据；4K 像素本地保留、不进库（同上面 PNG 一条道理）。
+# 按「位图后缀全量」忽略，别再逐个补：只写 jpg 时漏过 jpeg —— defect_export.py 外置贴图
+# 保留原始后缀，Tripo 贴图即 .jpeg，105 张证据图漏网反复刷 git status（2026-12-01 实证）。
+# webp 提前堵；将来出现新位图格式（avif/tif…）照此加一行，别等它刷屏。
+reports/**/*.jpg
+reports/**/*.jpeg
+reports/**/*.webp
+!reports/unicompare/*.jpg

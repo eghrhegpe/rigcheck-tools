@@ -1,3 +1,4 @@
+# AI生成
 """glb_anim_peek.py — 不打开 Blender，直接读 GLB 里的动画通道
 
     python glb_anim_peek.py file.glb [--node upper_arm.R]
@@ -11,42 +12,18 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import struct
+import sys
 from pathlib import Path
 
-COMP = {5120: ("b", 1), 5121: ("B", 1), 5122: ("h", 2), 5123: ("H", 2), 5125: ("I", 4), 5126: ("f", 4)}
-NCOMP = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from glbchunk import load as _load_glb, read_accessor  # noqa: E402  （容器+accessor 唯一实现，R9-F5/R16-F7）
 
 
 def load(path):
-    raw = Path(path).read_bytes()
-    off = 12
-    js = None
-    bin_ = b""
-    while off < len(raw):
-        clen, ctype = struct.unpack_from("<II", raw, off)
-        off += 8
-        chunk = raw[off:off + clen]
-        off += clen
-        if ctype == 0x4E4F534A:
-            js = json.loads(chunk)
-        elif ctype == 0x004E4942:
-            bin_ = chunk
-    return js, bin_
-
-
-def read_accessor(js, bin_, idx):
-    acc = js["accessors"][idx]
-    fmt, size = COMP[acc["componentType"]]
-    n = NCOMP[acc["type"]]
-    bv = js["bufferViews"][acc["bufferView"]]
-    start = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
-    stride = bv.get("byteStride") or size * n
-    vals = []
-    for i in range(acc["count"]):
-        o = start + i * stride
-        vals.append(struct.unpack_from("<" + fmt * n, bin_, o))
-    return vals
+    """容器解析已收敛到 glbchunk（R9-F5）。保留函数名：本文件其余调用点不动。"""
+    return _load_glb(path)
 
 
 def main():

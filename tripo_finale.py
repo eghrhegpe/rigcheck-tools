@@ -16,6 +16,9 @@ rtt_tripo.py 的超集: 重定向 + 贴图回接 + 清源 action + GLB 导出 + 
 """
 import bpy, sys, mathutils, json
 
+sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from riglib import export_glb, pick_biggest_mesh, retarget_fbx_onto  # noqa: E402  （导出/主网格/重定向编排唯一实现）
+
 ARGS = sys.argv[sys.argv.index("--") + 1:]
 
 
@@ -44,7 +47,7 @@ MAP = json.load(open(MAPJ, encoding="utf-8")) if MAPJ else {
 bpy.ops.wm.open_mainfile(filepath=BLENDB)
 tgt = bpy.data.objects[RIG_NAME]
 meshes = [o for o in bpy.data.objects if o.type == 'MESH']
-big = max(meshes, key=lambda o: len(o.data.vertices))
+big = pick_biggest_mesh(meshes)
 for o in [o for o in meshes if o is not big]:   # 先收集后删 (StructRNA)
     bpy.data.objects.remove(o)
 mesh = big
@@ -73,42 +76,11 @@ mesh.data.materials.clear()
 mesh.data.materials.append(mt)
 print("[tex]", "diffuse+normal" if TEXN else "diffuse", "attached")
 
-# 重定向 (rtt_tripo 同方法: 本地增量转移纯旋转, 先挂架再插键, fake_user)
+# 重定向 (rtt_tripo 同方法: 本地增量转移纯旋转, 先挂架再插键, fake_user)——编排收进 riglib
 before = set(bpy.data.actions)
 bpy.ops.import_scene.fbx(filepath=FBX)
 src = next(o for o in bpy.data.objects if o.type == "ARMATURE" and o.name != tgt.name)
-new_acts = [a for a in bpy.data.actions if a not in before]
-ad = src.animation_data
-act_names = []
-for src_act in new_acts:
-    act_name = (src_act.name[:24].replace(' ', '_') or "act") + "_retarget"
-    act_names.append(act_name)
-    ad.action = src_act
-    f0, f1 = (int(round(x)) for x in src_act.frame_range)
-    new_act = bpy.data.actions.new(act_name)
-    new_act.use_fake_user = True
-    tgt.animation_data_create()
-    tgt.animation_data.action = new_act
-    for pb in tgt.pose.bones:
-        pb.rotation_mode = "QUATERNION"
-    pairs = []
-    for sn, tn in MAP.items():
-        spb, tpb = src.pose.bones.get(sn), tgt.pose.bones.get(tn)
-        if spb and tpb:
-            pairs.append((spb, tpb))
-        else:
-            print("MISS", sn, "->", tn)
-    print(act_name, "pairs", len(pairs), "frames", f0, f1)
-    for f in range(f0, f1 + 1):
-        bpy.context.scene.frame_set(f)
-        bpy.context.view_layer.update()
-        for spb, tpb in pairs:
-            rs = spb.bone.matrix_local.to_3x3().to_quaternion()
-            ls = mathutils.Matrix.LocRotScale(spb.location, spb.rotation_quaternion, spb.scale).to_3x3().to_quaternion()
-            d = ls @ rs.inverted()
-            rt = tpb.bone.matrix_local.to_3x3().to_quaternion()
-            tpb.rotation_quaternion = d @ rt
-            tpb.keyframe_insert("rotation_quaternion", frame=f)
+act_names = retarget_fbx_onto(src, tgt, MAP, before_acts=before)
 
 # 清导入物 (先收集后删)
 doomed = [o for o in bpy.data.objects
@@ -131,8 +103,5 @@ bpy.ops.object.select_all(action='DESELECT')
 tgt.select_set(True)
 mesh.select_set(True)
 bpy.context.view_layer.objects.active = tgt
-bpy.ops.export_scene.gltf(filepath=OUTGLB, export_format="GLB", use_selection=True,
-                          export_def_bones=True, export_apply=False,
-                          export_animations=True, export_animation_mode="ACTIONS",
-                          export_skins=True, export_yup=True)
+export_glb(OUTGLB, animation_mode="ACTIONS")
 print("[export]", OUTGLB)

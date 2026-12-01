@@ -29,10 +29,7 @@ import numpy as np
 import os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from riglib import pick_armature, mesh_children, clear_pose  # noqa: E402
-
-
-def argv_after_ddash():
-    return sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+from rigcheck_util import argv_after_ddash  # noqa: E402
 
 
 def region_of(name: str) -> str:
@@ -206,7 +203,10 @@ def main():
             if c is not None:
                 g.weight = float(Wn[vi, c])
 
-    clear_pose(arm)
+    # keep_mode：本脚本只刷权重、从不写 rotation_euler，没必要把骨架的 rotation_mode 改成 XYZ
+    # 再随 save_as_mainfile 存进交付件（QUATERNION 骨被改成欧拉后，照 rotation_quaternion 打的键全死，
+    # 见 fix_anim_modes.py 的案发记录）。
+    clear_pose(arm, keep_mode=True)
     bpy.ops.wm.save_as_mainfile(filepath=bpy.path.abspath(args.out), copy=True)
     print(f"SAVED → {args.out}")
     return 0

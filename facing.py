@@ -1,3 +1,4 @@
+# AI生成
 """facing.py — 判定角色的「正面轴」（面朝哪边）与 rig 约定是否 canonical
 
 为什么存在（2026-11-29 实锤）：
@@ -14,6 +15,9 @@
      若 `.L` 骨落在 -L 侧 → rig 与 canonical 不一致。
      **注意**：这一条只说明「rig 约定 vs canonical」，**不能证明身体被镜像**
      （镜像要拿网格对设定图/原始网格比，那是另一条线）。
+  3. 交付基准（2026-11-30 定，`docs/172`）：**facing = +Y**（Blender）= 引擎 **−Z**（VRM 0.x）。
+     全仓 8 件交付件实测一致 +Y；`canonical_facing` 字段按此判定，不再按 Blender 惯例 −Y。
+     朝向不对的件 = 交付后与存量件反向，必须在绑骨前定下来（偏航 180° 就够）。
 
 用法：
   python _rigcheck/facing.py x.glb            # 自动拉 blender 跑（人读）
@@ -30,10 +34,11 @@ import sys
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BLENDER_HINT = r"C:\Program Files\Blender Foundation\Blender *\blender.exe"
 
 # 骨名前缀：Rigify 生成的是 DEF-*，也有 ARP 的 ORG-*/ctrl 命名
-TOE_PATS = ("def-toe", "toe.l", "toe.r", "ball.l", "ball.r")
+TOE_PATS = ("def-toe", "toe.l", "toe.r", "ball.l", "ball.r",
+            "toes_01", "toe_01")   # ARP 骨名是 toes_01.l/.r（2026-11-30 实测漏判）；
+                                   # 不能用裸 "toe"：会吃到 toes_01 / toe_fk / toe_pole 一堆
 FOOT_PATS = ("def-foot", "foot.l", "foot.r")
 SHIN_PATS = ("def-shin", "shin.l", "shin.r", "lowerleg", "calf")
 
@@ -96,8 +101,8 @@ def detect_facing(arm):
         "base_bone": base.name,
         "toe_minus_base": [round(float(x), 4) for x in d],
         "l_side": lside,
-        "canonical_facing": (facing == "-Y"),
-        "note": "front 相机应放在 facing 一侧；只有 facing=-Y 才是 Blender 惯例",
+        "canonical_facing": (facing == "+Y"),
+        "note": "front 相机应放在 facing 一侧；本仓基准 = facing +Y（= 引擎 −Z，VRM 0.x，2026-11-30 定，见 docs/172）",
     }
 
 
@@ -123,10 +128,9 @@ def _in_blender():
 
 
 def _find_blender():
-    import glob
-    pat = os.environ.get("RIGCHECK_BLENDER", "") or BLENDER_HINT
-    hits = sorted(glob.glob(pat)) if pat else []
-    return hits[-1] if hits else None
+    """Blender 发现已收敛到 blender_path（R9-F4）。保留本函数名与 None 语义。"""
+    from blender_path import try_find
+    return try_find()
 
 
 def main(argv):

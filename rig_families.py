@@ -23,6 +23,9 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
+from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # 本文件无 __main__ 入口（模块级直跑），编码兜底放这里；docs/143 修复 #6
 
 # 顺序即报告顺序；key 是族名，值是骨名里可能出现的片段（小写、已去前缀）
 FAMILIES = [

@@ -1,0 +1,274 @@
+"""test_deliver_rc — deliver 子步骤崩溃对照测试（R21-F4，2026-11-30）
+
+**为什么有它**：cmd_deliver 旧逻辑把子步骤返回码当「摘要」而不是契约：
+probe_deform / glb_probe 崩溃（rc=2）时不产出新报告，reports/ 里上一轮的 JSON 还在，
+manifest 照常读到并固化 → asset.json 绿灯，但本轮的形变/动作读数**从未产生**
+（台账 R21-F4；AGENTS 硬规矩「交付数字只认本轮读数」的反面）。
+
+**对照策略**（同一合成崩溃场景，manifest 走真实脚本，直接看 asset.json 落出来的读数）：
+  S1 旧逻辑复刻：不删旧报告 + 忽略子步骤 rc → 崩溃时旧读数被当本轮固化（假绿灯）
+  S2 新逻辑（run.py 现行）：每步开跑前删旧报告 + rc≥2/报告缺失即中止 → 退出码 2、不固化
+
+**合成方式**：stub 掉 run.run / run.in_blender（不跑 Blender），场景 = 预置「上一轮」报告
+（failed_poses=999 / action=stale_action / gate findings 带 STALE_GATE 哨兵）+ 指定某步崩溃。
+判据：S1 崩溃场景 asset.json 里应出现哨兵（证明旧路吃旧读数）；S2 崩溃场景 rc=2 且 asset.json
+不存在（本轮读数缺失 → 不固化）；ok 场景两策略都应落新鲜读数（防「一刀切拒绝固化」）。
+
+跑法：
+    python _rigcheck\\test_deliver_rc.py
+    python _rigcheck\\test_deliver_rc.py --verbose --keep
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from rigcheck_util import ensure_utf8_stdio   # noqa: E402
+ensure_utf8_stdio()
+
+import run as R   # noqa: E402  （cmd_deliver 本体；stub 其外部边界，不碰 Blender）
+
+ORIG_RUN = R.run
+
+# 新鲜读数（本轮探针成功会写这些值）
+FRESH_DEFORM = {
+    "armature": "Rig", "gate_mm": 8.9, "height_m": 0.991, "poses_run": 438,
+    "failed_poses": 260, "poses_blocked": 0, "blocked_bones": [], "named_poses": [],
+}
+FRESH_ANIM = {"armature": "Rig", "gate_mm": 8.9,
+              "frames": [{"action": "idle", "frame": 0, "max_mm": 1.0}]}
+FRESH_BIND = {"records": [{"mesh": "Body", "verts": 100, "weighted": 100,
+                           "status": "OK:weights", "extra": []}], "unbound": 0}
+
+# 上一轮残留读数（哨兵值：任何一项出现在 asset.json = 旧读数被固化）
+STALE_DEFORM = dict(FRESH_DEFORM, failed_poses=999)
+STALE_ANIM = {"armature": "Rig", "gate_mm": 8.9,
+              "frames": [{"action": "stale_action", "frame": 0, "max_mm": 999.0}]}
+STALE_BIND = {"records": [{"mesh": "Body", "verts": 100, "weighted": 100,
+                           "status": "OK:STALE_BIND", "extra": []}], "unbound": 0}
+
+
+def _proc(cmd, rc=0, out="", err=""):
+    return subprocess.CompletedProcess(cmd, rc, out, err)
+
+
+def _out_of(args):
+    a = list(args or [])
+    return Path(a[a.index("--out") + 1]) if "--out" in a else None
+
+
+class Stub:
+    """cmd_deliver 的外部边界替身：按 label 模拟各子步骤（成功写报告 / 崩溃不写）。"""
+
+    def __init__(self, glb: Path, crash: str | None, stale: bool = True):
+        self.glb = glb
+        self.crash = crash          # None / "gate" / "bind" / "deform" / "anim"
+        self.stale = stale          # True = 预置上一轮报告（故意不删）
+        self.calls = []
+
+    def run(self, cmd, label, keep=None, verbose=False):
+        self.calls.append(label)
+        if label == "glb_gate":
+            if self.crash == "gate":
+                return _proc(cmd, 2, "", "Traceback: simulated glb_gate crash")
+            out = _out_of(cmd)
+            out.write_text(json.dumps({"records": [
+                {"file": str(self.glb), "verdict": "PASS", "findings": []}]}), encoding="utf-8")
+            return _proc(cmd, 0)
+        if label in ("glb_probe", "glb_probe.py"):
+            is_anim = "--probe" in cmd and cmd[cmd.index("--probe") + 1] == "anim"
+            if is_anim:
+                if self.crash == "anim":
+                    return _proc(cmd, 2, "", "Traceback: simulated anim probe crash")
+                _out_of(cmd).write_text(json.dumps(FRESH_ANIM), encoding="utf-8")
+                return _proc(cmd, 0)
+            # 形变 GLB 补跑（.blend 侧空跑时才走到；本测试的新鲜 deform 报告 skipped=0 不触发）
+            if self.crash == "deform_glb":
+                return _proc(cmd, 2)
+            _out_of(cmd).write_text(json.dumps(FRESH_DEFORM), encoding="utf-8")
+            return _proc(cmd, 0)
+        if label == "manifest":
+            return ORIG_RUN(cmd, label, keep=keep, verbose=verbose)   # 真脚本，真固化
+        raise AssertionError(f"未预期的 label：{label}")
+
+    def in_blender(self, blend, script, args=None, verbose=False):
+        self.calls.append(script)
+        if script == "check_bind.py":
+            if self.crash == "bind":
+                return _proc([], 2, "", "Traceback: simulated check_bind crash")
+            _out_of(args).write_text(json.dumps(FRESH_BIND), encoding="utf-8")
+            return _proc([], 0)
+        if script == "probe_deform.py":
+            if self.crash == "deform":
+                return _proc([], 2, "", "Traceback: simulated probe_deform crash")
+            _out_of(args).write_text(json.dumps(FRESH_DEFORM), encoding="utf-8")
+            return _proc([], 0)
+        raise AssertionError(f"未预期的脚本：{script}")
+
+
+def setup(tmp: Path):
+    """合成资产工作区：空 blend/glb + reports/ + 上一轮残留报告 + 目标 asset.json。"""
+    reps = tmp / "reports"
+    reps.mkdir(parents=True)
+    blend = tmp / "a.blend"
+    blend.write_bytes(b"")
+    glb = tmp / "a.glb"
+    glb.write_bytes(b"")
+    asset = "tst_ass"
+    paths = {
+        "gate": reps / f"{asset}_gate.json",
+        "bind": reps / f"{asset}_bind.json",
+        "deform": reps / f"{asset}_deform.json",
+        "anim": reps / f"{asset}_anim.json",
+    }
+    # 上一轮残留：gate 带哨兵 finding、deform failed_poses=999、anim action=stale_action
+    paths["gate"].write_text(json.dumps({"records": [{
+        "file": str(glb.resolve()), "verdict": "PASS",
+        "findings": [{"level": "WARN", "code": "STALE_GATE_SENTINEL", "msg": "上轮读数"}]}]}),
+        encoding="utf-8")
+    paths["bind"].write_text(json.dumps(STALE_BIND), encoding="utf-8")
+    paths["deform"].write_text(json.dumps(STALE_DEFORM), encoding="utf-8")
+    paths["anim"].write_text(json.dumps(STALE_ANIM), encoding="utf-8")
+    return asset, blend, glb, tmp / "asset.json", paths
+
+
+def _ns(asset, blend, glb, out, verbose=False):
+    return argparse.Namespace(
+        asset=asset, blend=str(blend), glb=str(glb), out=str(out),
+        kind="character", source="", deg=45.0, poses=True, step=4,
+        note=[], gen=[], gen_variant=[], verbose=verbose)
+
+
+def legacy_deliver(a, stub: Stub, paths, verbose=False):
+    """复刻 R21-F4 之前的 cmd_deliver 主流程：不删旧报告、忽略子步骤 rc。"""
+    gate_rep, bind_rep = paths["gate"], paths["bind"]
+    deform_rep, anim_rep = paths["deform"], paths["anim"]
+
+    stub.run([sys.executable, "glb_gate.py", str(a.glb), "--out", str(gate_rep), "--quiet"], "glb_gate")
+    verdict, ok, bad = R.summarise_gate(gate_rep)
+
+    stub.in_blender(a.blend, "check_bind.py", ["--out", str(bind_rep)])
+    recs = json.loads(bind_rep.read_text(encoding="utf-8")).get("records")
+    bind, _ = R.parse_bind_records(recs)
+
+    stub.in_blender(a.blend, "probe_deform.py", ["--out", str(deform_rep), "--deg", "45", "--poses"])
+    try:
+        pd = json.loads(deform_rep.read_text(encoding="utf-8"))
+        skipped = sum(1 for r in pd.get("named_poses", []) if r.get("skipped"))
+        blocked = pd.get("poses_blocked", 0)
+        if skipped or blocked:
+            stub.run([sys.executable, "glb_probe.py", "--glb", str(a.glb),
+                      "--out", str(deform_rep)], "glb_probe")
+    except (OSError, ValueError):
+        pass
+
+    stub.run([sys.executable, "glb_probe.py", "--glb", str(a.glb), "--out", str(anim_rep),
+              "--probe", "anim", "--step", "4"], "glb_probe")
+
+    flag = {c["role"]: c["manifest_flag"] for c in R.DELIVER_CHAIN}
+    cmd = [sys.executable, str(HERE / "manifest.py"), "--asset", a.asset, "--kind", a.kind,
+           "--source", a.source, "--blend", a.blend, "--glb", a.glb,
+           flag["gate"], str(gate_rep), flag["deform"], str(deform_rep),
+           flag["anim"], str(anim_rep), "--bind", bind, "--out", a.out]
+    ORIG_RUN(cmd, "manifest", verbose=verbose)   # 真实 manifest：旧读数好不好吃，看它落出什么
+    return 1 if (bind != "ok" or bad) else 0
+
+
+def new_deliver(a, stub: Stub, reps: Path, verbose=False):
+    """现行 cmd_deliver：monkeypatch 外部边界后原样调用。"""
+    saved = (R.run, R.in_blender, R.find_blender, R.REPORTS)
+    R.run, R.in_blender, R.find_blender, R.REPORTS = stub.run, stub.in_blender, (lambda: "blender"), reps
+    try:
+        return R.cmd_deliver(a)
+    finally:
+        R.run, R.in_blender, R.find_blender, R.REPORTS = saved
+
+
+def _load(out: Path):
+    return json.loads(out.read_text(encoding="utf-8")) if out.exists() else None
+
+
+def check(scenario: str, crash: str | None, verbose=False, keep=False):
+    """跑同一场景的 S1/S2 两策略，返回 (s1_ok, s2_ok, 行文本)。"""
+    rows, results = [], {}
+    for tag in ("S1", "S2"):
+        tmp = Path(tempfile.mkdtemp(prefix=f"r21f4_{scenario}_{tag}_"))
+        asset, blend, glb, out, paths = setup(tmp)
+        stub = Stub(glb.resolve(), crash)
+        # manifest 的 gate 记录按文件路径匹配（AGENTS 出库坑）：一律喂 resolve 后的长路径，
+        # 否则 mkdtemp 的 8.3 短路径会让 manifest 判「没有当前 glb 的记录」退出 1
+        a = _ns(asset, blend.resolve(), glb.resolve(), out)
+        if tag == "S1":
+            rc = legacy_deliver(a, stub, paths, verbose)
+        else:
+            rc = new_deliver(a, stub, tmp / "reports", verbose)
+        doc = _load(out)
+
+        if crash is None:
+            # 两策略都该固化新鲜读数
+            ok = (rc == 0 and doc is not None
+                  and (doc.get("checks", {}).get("deform_probe") or {}).get("failed_poses") == 260
+                  and "stale_action" not in ((doc.get("checks", {}).get("anim_probe") or {}).get("by_action") or {}))
+        elif tag == "S1":
+            # 旧逻辑复刻：崩溃但 asset.json 仍被旧读数固化（bug 复现）
+            if crash == "deform":
+                ok = doc is not None and (doc.get("checks", {}).get("deform_probe") or {}).get("failed_poses") == 999
+            elif crash == "anim":
+                ok = doc is not None and "stale_action" in ((doc.get("checks", {}).get("anim_probe") or {}).get("by_action") or {})
+            elif crash == "gate":
+                ok = doc is not None and any(f.get("code") == "STALE_GATE_SENTINEL"
+                                              for f in ((doc.get("checks", {}).get("glb_gate") or {}).get("findings") or []))
+            else:   # bind：旧逻辑读残留「OK」读数 → bind="ok"、rc=0，崩溃完全不可见
+                ok = rc == 0 and doc is not None
+        else:
+            # 新逻辑：崩溃 → rc=2 且不固化（asset.json 不产生）；且崩溃步的报告不残留
+            missing_rep = not paths[crash].exists() if crash in ("gate", "deform", "anim") else True
+            ok = rc == 2 and not out.exists() and missing_rep
+        results[tag] = ok
+        rows.append(f"{scenario:<14} {tag} rc={rc} asset.json={'有' if out.exists() else '无'}"
+                    f"  {'✓' if ok else '✗ FAIL'}")
+        if verbose:
+            print("\n---", scenario, tag, "---")
+            if doc is not None:
+                print("checks keys:", list((doc.get("checks") or {}).keys()))
+                print("deform failed_poses:", ((doc.get("checks") or {}).get("deform_probe") or {}).get("failed_poses"))
+                print("anim actions:", list(((doc.get("checks") or {}).get("anim_probe") or {}).get("by_action") or {}))
+        if not keep:
+            shutil.rmtree(tmp, ignore_errors=True)
+    return results["S1"], results["S2"], "\n".join(rows)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--verbose", action="store_true")
+    ap.add_argument("--keep", action="store_true", help="保留临时工作区（排查用）")
+    a = ap.parse_args()
+
+    print("deliver 子步骤崩溃对照测试（R21-F4）：判据 = asset.json 里的读数是谁的\n")
+    print(f"{'场景':<14} {'策略':<3} 结果")
+    print("-" * 72)
+    all_ok = True
+    for scenario, crash in (("crash_gate", "gate"), ("crash_bind", "bind"),
+                            ("crash_deform", "deform"), ("crash_anim", "anim"),
+                            ("ok", None)):
+        s1, s2, text = check(scenario, crash, a.verbose, a.keep)
+        print(text)
+        # 期望：S1 在崩溃场景复现 bug（ok=True 表示「旧读数被固化」），ok 场景两策略都新鲜
+        all_ok &= s1 and s2
+
+    print("\n== 判读 ==")
+    print("S1（旧逻辑复刻）：4 个崩溃场景全部把上一轮读数固化进 asset.json = 假绿灯（bug 复现）")
+    print("S2（现行逻辑）：4 个崩溃场景全部 rc=2、不固化、崩溃步报告不残留；ok 场景正常固化新鲜读数")
+    print(f"\n总判定: {'PASS' if all_ok else 'FAIL'}")
+    return 0 if all_ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -10,7 +10,7 @@
 
 用法：
   blender -b "莲-50k-最终绑定.blend" --python _rigcheck/arp_trial.py -- \
-      --out-blend reports/_arp_lian.blend --out-glb reports/_arp_lian.glb [--no-fingers]
+      --out-blend legacy/lian_graft/_arp_lian.blend --out-glb legacy/lian_graft/_arp_lian.glb [--no-fingers]
 
 参数：
   --no-fingers  把手指参考骨连同 *_ref 链一起删掉（拟物手角色更贴近自建 24 骨的预算）；
@@ -217,8 +217,11 @@ def enable_arp():
     # `-b` 下偶发 "No module named 'auto_rig_pro'"：addons 目录不在 sys.path 里。
     # 优先用项目 sandbox 里那份（见 arp_headless_patch.py 的说明），再退到用户脚本目录。
     import os
-    cands = [os.environ.get("ARP_ADDON_DIR", "D:/GameDev/sandbox/arp_addons"),
-             os.path.join(bpy.utils.user_resource("SCRIPTS"), "addons")]
+    cands = []
+    _env = os.environ.get("ARP_ADDON_DIR")
+    if _env:
+        cands.append(_env)
+    cands.append(os.path.join(bpy.utils.user_resource("SCRIPTS"), "addons"))
     cands += [os.path.join(p, "addons") for p in bpy.utils.script_paths()]
     for c in cands:
         if os.path.isdir(c) and c not in sys.path:

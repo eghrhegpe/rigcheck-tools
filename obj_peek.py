@@ -13,58 +13,56 @@ import os
 import sys
 from collections import defaultdict
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rigcheck_util import load_obj_faces  # noqa: E402  （OBJ v/f 解析+焊接映射唯一实现，R16-F6）
+
+
+def _ufind(a, b, parent):
+    """并查集 union（路径压缩）。obj_peek / part_peek 共用的小helper。"""
+    while parent[a] != a:
+        parent[a] = parent[parent[a]]
+        a = parent[a]
+    while parent[b] != b:
+        parent[b] = parent[parent[b]]
+        b = parent[b]
+    if a != b:
+        parent[b] = a
+
 
 def peek(path):
-    nv = nvt = nvn = 0
+    nv, (xs, ys, zs), faces, remap, weld_nv = load_obj_faces(path)
     arity = defaultdict(int)
-    xs, ys, zs = [], [], []
-    faces = []
+    for idx in faces:
+        arity[len(idx)] += 1
+    nvt = 0
+    nvn = 0
     mtllib = None
     with open(path, "r", encoding="utf-8", errors="ignore") as f:
         for line in f:
-            if line.startswith("v "):
-                nv += 1
-                p = line.split()
-                xs.append(float(p[1]))
-                ys.append(float(p[2]))
-                zs.append(float(p[3]))
-            elif line.startswith("vt "):
+            if line.startswith("vt "):
                 nvt += 1
             elif line.startswith("vn "):
                 nvn += 1
-            elif line.startswith("f "):
-                idx = [int(t.split("/")[0]) for t in line.split()[1:]]
-                arity[len(idx)] += 1
-                faces.append(idx)
             elif line.startswith("mtllib"):
                 mtllib = line.split(None, 1)[1].strip() if " " in line else ""
 
     # 拓扑：边使用次数、连通块（按共享顶点合并）
     parent = list(range(nv + 1))
-
-    def find(a):
-        while parent[a] != a:
-            parent[a] = parent[parent[a]]
-            a = parent[a]
-        return a
-
-    def union(a, b):
-        ra, rb = find(a), find(b)
-        if ra != rb:
-            parent[rb] = ra
-
     edge_use = defaultdict(int)
     for idx in faces:
         base = idx[0]
         for k in range(len(idx)):
             a, b = idx[k], idx[(k + 1) % len(idx)]
             edge_use[(a, b) if a < b else (b, a)] += 1
-            union(base, b)
+            _ufind(base, b, parent)
 
     used = {v for idx in faces for v in idx}
     comps = defaultdict(int)
     for v in used:
-        comps[find(v)] += 1
+        r = v
+        while parent[r] != r:
+            r = parent[r]
+        comps[r] += 1
     sizes = sorted(comps.values(), reverse=True)
 
     # 近似重合顶点：按 0.1 mm 网格量化后统计重复，用来估「焊一下能闭合多少」
@@ -79,14 +77,7 @@ def peek(path):
 
     # 焊接模拟：把 0.1 mm 内重合的顶点合并，重算连通块与边界边。
     # 这一步回答「智能网格留下的碎块，焊一下能回到几个连通块」——决定能不能绑。
-    qmap, remap = {}, {}
-    for i, (x, y, z) in enumerate(zip(xs, ys, zs), 1):
-        key = (round(x, 4), round(y, 4), round(z, 4))
-        if key in qmap:
-            remap[i] = qmap[key]
-        else:
-            qmap[key] = i
-            remap[i] = i
+    # （解析+焊接映射来自 load_obj_faces，R16-F6）
     wf = [[remap[v] for v in idx] for idx in faces]
     wparent = list(range(nv + 1))
 
@@ -105,6 +96,7 @@ def peek(path):
             ra, rb = wfind(base), wfind(b)
             if ra != rb:
                 wparent[rb] = ra
+    # 焊后连通块（按代表根归组）
     wcomps = defaultdict(int)
     for v in {v for idx in wf for v in idx}:
         wcomps[wfind(v)] += 1
@@ -156,7 +148,7 @@ def peek(path):
         "comp_top": sizes[:8],
         "comp_lt_100": sum(1 for s in sizes if s < 100),
         "dup_verts": dup,
-        "weld_verts": len(qmap),
+        "weld_verts": weld_nv,
         "weld_components": len(wcomps),
         "weld_largest_pct": round(100.0 * max(wcomps.values()) / max(1, sum(wcomps.values())), 1) if wcomps else 0.0,
         "weld_boundary_edges": sum(1 for c in wedge.values() if c == 1),
@@ -166,6 +158,22 @@ def peek(path):
         "nonmanifold_edges": nonmanifold,
         "mtllib": mtllib,
     }
+
+
+def tri_only(path):
+    """只要「三角面等效」计数时的快速路径（R15，docgen `_source_tri` 专用）。
+
+    tri_equiv 只依赖 face 行的顶点度分布：这里对 f 行做与 load_obj_faces **同一 tokenize**
+    （`line.split()[1:]` 的逐行长度 → arity），折算公式逐字照抄 peek 的那行。
+    跳过 v 坐标解析、焊接映射、连通块/UV/边界/焊接模拟——实测 4MB 件 peek 1.1s → 0.2s。
+    口径不变的前提是「不重算」而是「少算」：arity 与 face 行一一对应，与 peek 全量结果位级一致。
+    """
+    arity = defaultdict(int)
+    with open(path, "r", encoding="utf-8", errors="ignore") as fh:
+        for line in fh:
+            if line.startswith("f "):
+                arity[len(line.split()) - 1] += 1
+    return arity.get(3, 0) + 2 * arity.get(4, 0) + sum((k - 2) * n for k, n in arity.items() if k > 4)
 
 
 def main():
@@ -201,4 +209,7 @@ def main():
 
 
 if __name__ == "__main__":
+    import os as _os, sys as _sys
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
+    from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # GBK 控制台/管道下 print ✓⚠→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
     sys.exit(main())

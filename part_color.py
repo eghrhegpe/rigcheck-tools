@@ -18,11 +18,14 @@ import sys
 
 from mathutils import Vector
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import obj_facing  # noqa: E402  朝向判据（别再硬编码「正面朝 +X」，混元件朝 ±Z）
+
 
 def parse_args():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     a = {"in": None, "outdir": None, "tag": "parts", "views": "front,q34,right,back",
-         "res": "700x900", "weld": 0.0001, "max_parts": 64}
+         "res": "700x900", "weld": 0.0001, "max_parts": 64, "meta": False}
     i = 0
     while i < len(argv):
         k = argv[i]
@@ -40,6 +43,8 @@ def parse_args():
             a["weld"] = float(argv[i + 1]); i += 2
         elif k == "--max-parts":
             a["max_parts"] = int(argv[i + 1]); i += 2
+        elif k == "--meta":
+            a["meta"] = True; i += 1
         else:
             raise SystemExit("unknown arg: %s" % k)
     if not a["in"] or not a["outdir"]:
@@ -155,12 +160,16 @@ def setup_and_render(a, objs):
     dist = tall * 4.0
     aspect = w / max(1, h)
 
-    views = {
+    # 正面轴按 obj_facing 几何判据自动定（Tripo +X / 混元 ±Z，docs/184）；判不出保留默认并 WARN
+    _info = obj_facing.facing_from_scene()
+    _views0 = {
         "front": (-1, 0, 0), "back": (1, 0, 0),
         "left": (0, 1, 0), "right": (0, -1, 0),
         "q34": (-0.75, -0.65, 0.10), "q34b": (0.75, -0.65, 0.10),
         "top": (0, 0.001, 1),
     }
+    views, note = obj_facing.view_rot_for_facing(_info, _views0)
+    print("FACING " + note)
     corners = [Vector((x, y, z)) for x in (lo.x, hi.x) for y in (lo.y, hi.y) for z in (lo.z, hi.z)]
     os.makedirs(os.path.abspath(a["outdir"]), exist_ok=True)
 
@@ -190,6 +199,21 @@ def main():
     print("PARTS total=%d (rendered top %d, %d small merged to gray)" %
           (total_parts, min(total_parts, a["max_parts"]), max(0, total_parts - a["max_parts"])))
     print("PARTS top sizes:", sizes[:16])
+    # 142/E1e：--meta → 件数记录落 <outdir>/<tag>_meta.json。
+    # 此前「有图无 JSON」：PNG 在盘但件数只 print 到 stdout，viewer F3 分件页无法图↔件对应。
+    outdir = os.path.abspath(a["outdir"])
+    if a["meta"]:
+        import json as _json
+        os.makedirs(outdir, exist_ok=True)
+        meta = {"in": os.path.basename(a["in"]), "tag": a["tag"],
+                "total_parts": total_parts, "top_sizes": sizes[:a["max_parts"]],
+                "small_merged": max(0, total_parts - a["max_parts"]),
+                "weld": a["weld"], "views": a["views"].split(","),
+                "pngs": ["%s_%s.png" % (a["tag"], v) for v in a["views"].split(",")]}
+        mp = os.path.join(outdir, "%s_meta.json" % a["tag"])
+        with open(mp, "w", encoding="utf-8") as f:
+            _json.dump(meta, f, ensure_ascii=False, indent=1)
+        print("meta →", mp)
     setup_and_render(a, objs)
 
 

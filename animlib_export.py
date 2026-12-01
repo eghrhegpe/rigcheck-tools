@@ -8,7 +8,7 @@
 export_influence_nb=4 / export_yup / export_apply=False`。
 
 两条纪律：
-- **贴图必须先 pack**：交付 blend 里的图常常还指着一个 Temp 目录（芳乃指 `%TEMP%\animzip\...`），
+- **贴图必须先 pack**：交付 blend 里的图常常还指着一个 Temp 目录（芳乃指 `%%TEMP%%\\animzip\\...`），
   临时目录一清，导出就静默丢贴图。这里发现未 pack 且文件可达的一律 pack。
 - **只选网格 + 骨架导出**（`use_selection`）：Rigify 的 WGT-* 控件形状、
   Metarig、以及 rtt 带进来的 `tripo_node*` 残留都不能进交付件（`116` 坑「交付前必查 meshes=1」）。
@@ -19,6 +19,9 @@ import os
 import sys
 
 import bpy
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from riglib import export_glb, pick_biggest_mesh  # noqa: E402  （交付导出与主网格挑选唯一实现）
 
 a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 if len(a) < 2:
@@ -36,7 +39,7 @@ arm = bpy.data.objects.get(ARM) if ARM else max(
     arms, key=lambda o: sum(1 for b in o.data.bones if b.name.startswith("DEF-")))
 skinned = [o for o in bpy.data.objects if o.type == "MESH"
            and any(m.type == "ARMATURE" for m in o.modifiers)]
-mesh = bpy.data.objects.get(MESH) if MESH else max(skinned, key=lambda o: len(o.data.vertices))
+mesh = bpy.data.objects.get(MESH) if MESH else pick_biggest_mesh(skinned)
 print(f"PICK|arm={arm.name} bones={len(arm.data.bones)} mesh={mesh.name} verts={len(mesh.data.vertices)}")
 
 packed = failed = 0
@@ -63,7 +66,5 @@ arm.select_set(True)
 bpy.context.view_layer.objects.active = arm
 
 os.makedirs(os.path.dirname(os.path.abspath(OUT)) or ".", exist_ok=True)
-bpy.ops.export_scene.gltf(filepath=OUT, export_format="GLB", use_selection=True,
-                          export_skins=True, export_animations=True, export_def_bones=True,
-                          export_influence_nb=4, export_yup=True, export_apply=False)
+export_glb(OUT)
 print("DONE|", OUT, os.path.getsize(OUT), "bytes")

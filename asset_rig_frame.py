@@ -11,6 +11,9 @@
 import bpy, os, sys, json
 import numpy as np
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from riglib import pick_biggest_mesh, xform  # noqa: E402  （主网格挑选唯一实现）
+
 ROOT = sys.argv[sys.argv.index("--") + 1:][0]
 FILES = sys.argv[sys.argv.index("--") + 2:]
 
@@ -26,14 +29,15 @@ def analyze(rel):
     if not meshes or not arms:
         out["error"] = "no rig/body"
         return out
-    mesh = max(meshes, key=lambda o: len(o.data.vertices))
+    mesh = pick_biggest_mesh(meshes)
     arm = arms[0]
     mat = arm.matrix_world
 
     co = np.empty(len(mesh.data.vertices) * 3)
     mesh.data.vertices.foreach_get("co", co)
     co = co.reshape(-1, 3)
-    W = np.array([mesh.matrix_world @ __import__("mathutils").Vector(c) for c in co])
+    # R14：批量变换走 riglib.xform（原先逐顶点 Python 循环；bbox 只留 4 位，float32/64 差异不可见）
+    W = xform(np.array(mesh.matrix_world), co)
     out["mesh_bbox_min"] = [round(float(x), 4) for x in W.min(axis=0)]
     out["mesh_bbox_max"] = [round(float(x), 4) for x in W.max(axis=0)]
     zmax = float(W[:, 2].max())

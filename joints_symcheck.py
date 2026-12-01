@@ -1,20 +1,21 @@
 """批量校验同批 tripo 资产 joints.json 的左右对称性（只查不改）。
 判据：每个 left_*/right_* 关节对，x镜像和(L.x+R.x)应≈0，z差(R.z-L.z)应≈0。
 超标对 = ARP 关节定位可疑（侧偏特征挡深度检测）。
+
+判据与修复一体版 fix_joints_sym.py 共用（PAIRS/阈值/check 单点，R14-F6）：
+本件保留「多资产批量遍历 + 仓库根自动定位」的入口职责，docs/103 的批量用法不变。
 """
 import json
-import glob
 import os
+import sys
 
-PAIRS = [
-    ("left_shoulder", "right_shoulder"),
-    ("left_elbow", "right_elbow"),
-    ("left_wrist", "right_wrist"),
-    ("left_hand_tip", "right_hand_tip"),
-    ("left_thigh", "right_thigh"),
-    ("left_knee", "right_knee"),
-    ("left_ankle", "right_ankle"),
-]
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+from fix_joints_sym import check  # noqa: E402  （判据唯一实现，含 PAIRS/X_TOL/Z_TOL）
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
+from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # 本文件无 __main__ 入口（模块级直跑），编码兜底放这里；docs/143 修复 #6
 
 CANDIDATES = [
     "千恋万花-丛雨/.work/tripo_redo/joints.json",
@@ -24,10 +25,7 @@ CANDIDATES = [
     "千恋万花-马庭芦花/.work/tripo_redo/joints.json",
 ]
 
-X_TOL = 0.03   # 镜像和阈值（3cm，给肩部镜像误差留量）
-Z_TOL = 0.03   # z差阈值（3cm）
-
-ROOT = r"D:\GameDev\assets-3d-model"
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # _rigcheck 的上一级 = 资产库根
 for rel in CANDIDATES:
     path = os.path.join(ROOT, rel)
     asset = rel.split("/")[0]
@@ -36,21 +34,6 @@ for rel in CANDIDATES:
         continue
     j = json.load(open(path, encoding="utf-8"))["joints"]
     print("===", asset, "===")
-    bad = 0
-    for L, R in PAIRS:
-        if L not in j or R not in j:
-            print("  %-14s 缺关节" % L[5:])
-            continue
-        l, r = j[L], j[R]
-        xs = l[0] + r[0]
-        zd = r[2] - l[2]
-        flag = ""
-        if abs(xs) > X_TOL:
-            flag += " ★X镜像偏%.1fcm" % (xs * 100)
-        if abs(zd) > Z_TOL:
-            flag += " ★Z差%.1fcm" % (zd * 100)
-        if flag:
-            bad += 1
-        print("  %-14s x镜像和=%+.4f z差=%+.4f%s" % (L[5:], xs, zd, flag))
+    bad = check(j)
     print("  →", ("★%d 对可疑，需修" % bad) if bad else "全部对称 PASS")
     print()

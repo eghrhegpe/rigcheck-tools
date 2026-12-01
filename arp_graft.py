@@ -13,9 +13,9 @@ ARP 实测（100-AUTORIG_TRIALS.md §6）结论是：单关节超线边 586，�
 
 用法：
   blender -b --python _rigcheck/arp_graft.py -- \
-      --arp reports/_arp_lian.blend \
+      --arp legacy/lian_graft/_arp_lian.blend \
       --base "永不枯萎的世界与终焉之花-莲/生成基础建模/莲-50k-最终绑定.blend" \
-      --out-blend reports/_graft_lian.blend --out-glb reports/_graft_lian.glb [--dry]
+      --out-blend legacy/lian_graft/_graft_lian.blend --out-glb legacy/lian_graft/_graft_lian.glb [--dry]
 
 口径：只比单关节（16 语义关节 ±45°）。复合姿态跨骨架不可比，见 §六结论 3。
 """
