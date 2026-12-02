@@ -7,7 +7,9 @@ SDEF / QDEF）——最后这项才决定它能不能当"好权重"的参照。
 
 用法：
   python _rigcheck/pmx_peek.py x.pmx                  # 单个，打印
+  python _rigcheck/pmx_peek.py x.pmx --tex            # 加材质/贴图/UV 岛/壳明细
   python _rigcheck/pmx_peek.py --scan <dir> --json r.json   # 扫目录，出汇总
+  python _rigcheck/pmx_peek.py --scan <dir> --tex --json r.json  # 贴图/UV 普查
   python _rigcheck/pmx_peek.py --scan <dir> --limit 30      # 抽样
 
 口径说明：
@@ -146,7 +148,275 @@ def _morph_head_ok(r: "_R", utf16: bool) -> bool:
         r.p = save
 
 
-def parse(path: Path) -> dict:
+def _img_size(p: Path):
+    """读常见贴图头拿 (宽, 高)；认不出回 None（不改图、不依赖 Pillow）。"""
+    try:
+        with open(p, "rb") as f:
+            head = f.read(32)
+            if head[:8] == b"\x89PNG\r\n\x1a\n":
+                return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
+            if head[:2] == b"\xff\xd8":          # JPEG：扫到 SOF 段
+                f.seek(2)
+                while True:
+                    b = f.read(1)
+                    if not b:
+                        return None
+                    if b != b"\xff":
+                        continue
+                    m = f.read(1)
+                    while m == b"\xff":
+                        m = f.read(1)
+                    if not m:
+                        return None
+                    code = m[0]
+                    if code in (0xD8, 0xD9) or 0xD0 <= code <= 0xD7:
+                        continue
+                    ln = f.read(2)
+                    if len(ln) < 2:
+                        return None
+                    seg = int.from_bytes(ln, "big")
+                    if 0xC0 <= code <= 0xC3 or 0xC5 <= code <= 0xC7 \
+                            or 0xC9 <= code <= 0xCB or 0xCD <= code <= 0xCF:
+                        d = f.read(5)
+                        if len(d) < 5:
+                            return None
+                        return int.from_bytes(d[3:5], "big"), int.from_bytes(d[1:3], "big")
+                    f.seek(max(seg - 2, 0), 1)
+            if head[:2] == b"BM" and len(head) >= 26:
+                return (abs(int.from_bytes(head[18:22], "little", signed=True)),
+                        abs(int.from_bytes(head[22:26], "little", signed=True)))
+            if head[:4] == b"DDS ":
+                return (int.from_bytes(head[16:20], "little"),
+                        int.from_bytes(head[12:16], "little"))
+            # TGA 无 magic；用「图像类型 1/2/3/9/10/11 + 尺寸合理」兜底
+            if len(head) >= 18 and head[2] in (1, 2, 3, 9, 10, 11):
+                w = int.from_bytes(head[12:14], "little")
+                h = int.from_bytes(head[14:16], "little")
+                if 0 < w <= 16384 and 0 < h <= 16384:
+                    return w, h
+    except OSError:
+        return None
+    return None
+
+
+def _uv_keys(verts, uvs):
+    """每个顶点的 UV 角键 = (3D 焊后位置 id, round(u,4), round(v,4))。
+
+    PMX 顶点同时存位置/法线/UV，硬边与 UV 缝都会复制顶点——只用顶点索引会
+    把硬边也数成 UV 岛。用「位置 + UV」做键，与 OBJ 侧 uv_peek 的焊后口径同义。
+    """
+    posmap = {}
+    keys = []
+    for (x, y, z), (u, v) in zip(verts, uvs):
+        pk = (round(x, 4), round(y, 4), round(z, 4))
+        pid = posmap.get(pk)
+        if pid is None:
+            pid = len(posmap)
+            posmap[pk] = pid
+        keys.append((pid, round(u, 4), round(v, 4)))
+    return keys
+
+
+def _uv_islands_range(faces, start: int, end: int, keys) -> int:
+    """face 数组 [start,end) 内的 UV 岛数（keys 由 _uv_keys 给出）。"""
+    parent = {}
+
+    def find(a):
+        parent.setdefault(a, a)
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    def union(a, b):
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[ra] = rb
+
+    end = min(end, len(faces))
+    for i in range(max(start, 0), end - 2, 3):
+        union(keys[faces[i]], keys[faces[i + 1]])
+        union(keys[faces[i + 1]], keys[faces[i + 2]])
+    return len({find(v) for v in parent})
+
+
+def _uv_shell_stats(verts, uvs, faces) -> dict:
+    """焊后 3D 壳与 UV 岛的联合统计：岛数、壳数、每壳几个岛。
+
+    - 3D 壳：顶点位置 4 位小数（PMX 单位，约 0.008mm）量化后按面连通。
+    - UV 岛：_uv_keys 的 (位置, UV) 角键按面连通。
+    - 一壳多岛 = 同一块连续表面被 UV 缝切成多片；这是「UV 碎」的量化口径。
+    """
+    posmap = {}
+    rep = [0] * len(verts)
+    for i, (x, y, z) in enumerate(verts):
+        k = (round(x, 4), round(y, 4), round(z, 4))
+        r = posmap.get(k)
+        if r is None:
+            r = len(posmap)
+            posmap[k] = r
+        rep[i] = r
+    uv_keys = _uv_keys(verts, uvs)
+
+    ppar = list(range(len(posmap)))
+    upar = {}
+
+    def find(par, a):
+        while par[a] != a:
+            par[a] = par[par[a]]
+            a = par[a]
+        return a
+
+    def find_u(a):
+        upar.setdefault(a, a)
+        return find(upar, a)
+
+    def union(par, find_fn, a, b):
+        ra, rb = find_fn(a), find_fn(b)
+        if ra != rb:
+            par[ra] = rb
+
+    for i in range(0, len(faces) - 2, 3):
+        a, b, c = faces[i], faces[i + 1], faces[i + 2]
+        union(ppar, lambda x: find(ppar, x), rep[a], rep[b])
+        union(ppar, lambda x: find(ppar, x), rep[b], rep[c])
+        union(upar, find_u, uv_keys[a], uv_keys[b])
+        union(upar, find_u, uv_keys[b], uv_keys[c])
+
+    used_shell = {find(ppar, rep[v]) for v in faces}
+    used_island = {find_u(uv_keys[v]) for v in faces}
+    shell_islands = {}
+    for i in range(0, len(faces) - 2, 3):
+        sh = find(ppar, rep[faces[i]])
+        il = find_u(uv_keys[faces[i]])
+        shell_islands.setdefault(sh, set()).add(il)
+    bins = {"1": 0, "2-4": 0, ">=5": 0}
+    for isls in shell_islands.values():
+        n = len(isls)
+        bins["1" if n == 1 else "2-4" if n <= 4 else ">=5"] += 1
+    shells = len(used_shell)
+    islands = len(used_island)
+    return {
+        "islands": islands,
+        "shells": shells,
+        "shell_island_bins": bins,
+        "single_island_shell_pct": round(100.0 * bins["1"] / shells, 1) if shells else None,
+    }
+
+
+def _analyze_textures(path: Path, verts, uvs, faces, tex_paths, mat_tris, mat_tex) -> dict:
+    """贴图与 UV 形态统计（--tex 用）：材质/贴图对应、尺寸、岛数/壳数。"""
+    base = path.parent
+    uv_keys = _uv_keys(verts, uvs)
+    starts = []
+    acc = 0
+    for n in mat_tris:
+        starts.append(acc * 3)
+        acc += n
+
+    islands_by_mat = [
+        _uv_islands_range(faces, st, st + n * 3, uv_keys) if n else 0
+        for st, n in zip(starts, mat_tris)
+    ]
+    uv_total = sum(islands_by_mat)
+    shell_stat = _uv_shell_stats(verts, uvs, faces)
+    uv_global = shell_stat["islands"]
+    shells = shell_stat["shells"]
+
+    used, missing, invalid, no_tex = {}, [], 0, 0
+    for mi, ti in enumerate(mat_tex):
+        if ti is None or ti < 0:
+            no_tex += 1
+            continue
+        if ti >= len(tex_paths):
+            invalid += 1
+            continue
+        s = tex_paths[ti]
+        rec = used.setdefault(s, {"materials": 0, "tris": 0})
+        rec["materials"] += 1
+        rec["tris"] += mat_tris[mi]
+
+    rows = []
+    for s, rec in used.items():
+        p = Path(s.replace("\\", "/"))
+        p = p if p.is_absolute() else base / p
+        wh = _img_size(p) if p.is_file() else None
+        if not p.is_file():
+            missing.append(s)
+        rows.append({
+            "path": s.replace("\\", "/"),
+            "materials": rec["materials"],
+            "tris": rec["tris"],
+            "w": wh[0] if wh else None,
+            "h": wh[1] if wh else None,
+            "bytes": p.stat().st_size if p.is_file() else None,
+        })
+
+    sizes = [max(r["w"], r["h"]) for r in rows if r["w"] and r["h"]]
+    bins = {"<=512": 0, "1024": 0, "2048": 0, "4096": 0, ">4096": 0}
+    for s in sizes:
+        if s <= 512:
+            bins["<=512"] += 1
+        elif s <= 1024:
+            bins["1024"] += 1
+        elif s <= 2048:
+            bins["2048"] += 1
+        elif s <= 4096:
+            bins["4096"] += 1
+        else:
+            bins[">4096"] += 1
+
+    mats_with_tex = len(mat_tex) - no_tex - invalid
+    shared = sum(1 for r in rows if r["materials"] >= 2)
+    tex_mat_bins = {"1": 0, "2-4": 0, ">=5": 0}
+    for r in rows:
+        m = r["materials"]
+        tex_mat_bins["1" if m == 1 else "2-4" if m <= 4 else ">=5"] += 1
+    mat_isl_bins = {"1": 0, "2-4": 0, ">=5": 0}
+    for k in islands_by_mat:
+        mat_isl_bins["1" if k == 1 else "2-4" if k <= 4 else ">=5"] += 1
+    img_ext = {".png", ".jpg", ".jpeg", ".bmp", ".tga", ".dds", ".webp"}
+    on_disk = 0
+    if base.is_dir():
+        for root, dirs, files in os.walk(base):
+            rel = os.path.relpath(root, base)
+            if rel != "." and rel.count(os.sep) >= 1:
+                dirs[:] = []      # 只看 PMX 同目录 + 一层子目录
+            on_disk += sum(1 for f in files if os.path.splitext(f)[1].lower() in img_ext)
+
+    return {
+        "materials": len(mat_tris),
+        "materials_with_texture": mats_with_tex,
+        "materials_no_texture": no_tex,
+        "material_texture_invalid": invalid,
+        "textures_declared": len(tex_paths),
+        "textures_used_unique": len(rows),
+        "textures_shared": shared,
+        "texture_material_bins": tex_mat_bins,
+        "max_materials_per_texture": max((r["materials"] for r in rows), default=0),
+        "textures_missing": missing,
+        "images_on_disk": on_disk,
+        "texture_size_bins": bins,
+        "texture_px_max": max(sizes, default=None),
+        "texture_bytes_sum": sum(r["bytes"] or 0 for r in rows),
+        "uv_islands_total": uv_global,
+        "uv_islands_material_sum": uv_total,
+        "uv_islands_by_material": islands_by_mat,
+        "material_island_bins": mat_isl_bins,
+        "welded_shells": shells,
+        "shell_island_bins": shell_stat["shell_island_bins"],
+        "single_island_shell_pct": shell_stat["single_island_shell_pct"],
+        "islands_per_shell": round(uv_global / shells, 2) if shells else None,
+        "islands_per_material": round(uv_total / len(mat_tris), 2) if mat_tris else None,
+        "textures": rows,
+    }
+
+
+def parse(path: Path, detail: bool = False) -> dict:
+    """读 PMX。detail=True 时额外保留顶点/UV/面/材质贴图映射，供 --tex 统计。
+
+    默认 False 与旧口径完全一致（只多花 8 字节读 UV，不保留）；--scan 的汇总字段不变。
+    """
     data = path.read_bytes()
     if data[:4] != b"PMX ":
         raise PmxError(f"magic 不是 'PMX '，实际 {data[:4]!r}")
@@ -181,6 +451,8 @@ def parse(path: Path) -> dict:
     wtypes = {k: 0 for k in WEIGHT_NAMES}
     bmin = [1e30, 1e30, 1e30]
     bmax = [-1e30, -1e30, -1e30]
+    verts = [] if detail else None
+    uvs = [] if detail else None
     for _ in range(vcount):
         x, y, z = r.floats(3)
         if x < bmin[0]:
@@ -197,7 +469,12 @@ def parse(path: Path) -> dict:
             bmax[1] = y
         if z > bmax[2]:
             bmax[2] = z
-        r.skip(12 + 8 + 16 * add_uv)      # normal, uv, 附加 UV
+        r.skip(12)                         # normal
+        u, v = r.floats(2)                 # uv（PMX 顶点只存一套主 UV）
+        if detail:
+            verts.append((x, y, z))
+            uvs.append((u, v))
+        r.skip(16 * add_uv)                # 附加 UV
         wt = r.u1()
         if wt not in WEIGHT_NAMES:
             raise PmxError(f"权重类型 {wt} 未定义（顶点 {_ + 1}）")
@@ -220,20 +497,29 @@ def parse(path: Path) -> dict:
     icount = r.i4()
     if icount < 0:
         raise PmxError(f"索引数为负 {icount}")
-    r.skip(icount * i_vert)
+    faces = [] if detail else None
+    if detail:
+        for _ in range(icount):
+            faces.append(r.index(i_vert))
+    else:
+        r.skip(icount * i_vert)
     tris = icount // 3
 
     _t(f"faces idx={icount}", r)
     # ---- 贴图 ----
     tcount = r.i4()
+    tex_paths = [] if detail else None
     for _ in range(tcount):
-        r.text(utf16)
+        s = r.text(utf16)
+        if detail:
+            tex_paths.append(s)
 
     _t(f"textures={tcount}", r)
     # ---- 材质 ----
     mcount = r.i4()
     mat_tris = []
     mat_names = []
+    mat_tex = [] if detail else None
     for _ in range(mcount):
         mat_names.append(r.text(utf16))
         r.text(utf16)
@@ -242,7 +528,7 @@ def parse(path: Path) -> dict:
         r.floats(3)                        # ambient
         r.skip(1)                          # draw flag
         r.floats(4 + 1)                    # edge color, edge size
-        r.index(i_tex)                     # texture
+        tex_idx = r.index(i_tex)           # 材质主贴图
         r.index(i_tex)                     # sphere texture
         r.u1()                             # sphere mode
         shared_toon = r.u1()
@@ -253,6 +539,8 @@ def parse(path: Path) -> dict:
         r.text(utf16)                      # memo
         surf = r.i4()
         mat_tris.append(surf // 3)
+        if detail:
+            mat_tex.append(tex_idx)
 
     _t(f"materials={mcount}", r)
     # ---- 骨 ----
@@ -345,6 +633,8 @@ def parse(path: Path) -> dict:
                     width = cand
                     break
         r.skip(n * width)
+        if TRACE:
+            print(f"  morph[{morph_names[-1][:24]}] type={mtype} n={n} width={width}", file=sys.stderr)
 
     _t(f"morphs={mocount}", r)
     # ---- 显示枠（要到刚体得先过它） ----
@@ -376,7 +666,7 @@ def parse(path: Path) -> dict:
         raise PmxError(f"结果不可信（{vcount} 顶点 / {tris} 面 / {bcount} 骨），疑似错位")
 
     size_units = [bmax[i] - bmin[i] for i in range(3)]
-    return {
+    out = {
         "file": path.name,
         "version": round(version, 2),
         "encoding": "utf-16le" if utf16 else "utf-8",
@@ -403,6 +693,9 @@ def parse(path: Path) -> dict:
         "bytes": len(data),
         "parsed_bytes": r.p,
     }
+    if detail:
+        out["tex_stats"] = _analyze_textures(path, verts, uvs, faces, tex_paths, mat_tris, mat_tex)
+    return out
 
 
 def fmt_row(d: dict) -> str:
@@ -415,6 +708,46 @@ def fmt_row(d: dict) -> str:
     )
 
 
+def print_tex_detail(d: dict) -> None:
+    t = d["tex_stats"]
+    print(f"{d['file']}  · {d['name']}")
+    print(
+        f"  材质 {t['materials']}（无贴图 {t['materials_no_texture']} / 坏索引 {t['material_texture_invalid']}）"
+        f"  声明贴图 {t['textures_declared']}  实际使用 {t['textures_used_unique']}"
+        f"  共享 {t['textures_shared']}  单张最多 {t['max_materials_per_texture']} 材质"
+        f"  盘上图片 {t['images_on_disk']}"
+    )
+    print(
+        f"  UV 岛 {t['uv_islands_total']}（材质内合计 {t['uv_islands_material_sum']}）"
+        f"  焊后壳 {t['welded_shells']}  岛/壳 {t['islands_per_shell']}"
+        f"  岛/材质 {t['islands_per_material']}"
+    )
+    print(
+        "  壳按 UV 岛数 "
+        + "  ".join(f"{k}:{v}" for k, v in t["shell_island_bins"].items())
+        + f"  单岛壳 {t['single_island_shell_pct']}%   材质按 UV 岛数 "
+        + "  ".join(f"{k}:{v}" for k, v in t["material_island_bins"].items())
+        + "   贴图按材质数 "
+        + "  ".join(f"{k}:{v}" for k, v in t["texture_material_bins"].items())
+    )
+    bins = " ".join(f"{k}:{v}" for k, v in t["texture_size_bins"].items() if v)
+    if bins:
+        print(f"  贴图最大边 {bins}  最大 {t['texture_px_max']}px  合计 {t['texture_bytes_sum']/1048576:.1f}MB")
+    if t["textures_missing"]:
+        print(f"  ⚠ 缺贴图 {len(t['textures_missing'])}: {', '.join(t['textures_missing'][:6])}")
+    if t["textures"]:
+        print("  材质数 三角面  尺寸        KB  路径")
+        for r in sorted(t["textures"], key=lambda x: (-x["materials"], -(x["bytes"] or 0))):
+            wh = f"{r['w']}x{r['h']}" if r["w"] and r["h"] else "?"
+            kb = f"{(r['bytes'] or 0)/1024:.0f}" if r["bytes"] is not None else "-"
+            print(f"  {r['materials']:>4} {r['tris']:>7}  {wh:<11} {kb:>5}  {r['path']}")
+
+
+def _median(xs):
+    xs = sorted(xs)
+    return xs[len(xs) // 2] if xs else None
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="裸 Python 读 PMX（MMD）模型统计")
     ap.add_argument("pmx", nargs="?", type=Path, help="单个 .pmx")
@@ -422,6 +755,7 @@ def main(argv=None) -> int:
     ap.add_argument("--limit", type=int, default=0, help="最多解析几个（0=全部）")
     ap.add_argument("--json", type=Path, help="把结果写成 JSON")
     ap.add_argument("--full", action="store_true", help="打印每个文件")
+    ap.add_argument("--tex", action="store_true", help="读材质/贴图/UV 岛统计（比默认慢，仅 --tex 时读全量顶点面）")
     a = ap.parse_args(argv)
 
     targets = []
@@ -438,10 +772,12 @@ def main(argv=None) -> int:
     ok, bad = [], []
     for i, f in enumerate(targets, 1):
         try:
-            d = parse(f)
+            d = parse(f, detail=a.tex)
             d["path"] = str(f)
             ok.append(d)
-            if a.full or not a.scan:
+            if a.tex and not a.scan:
+                print_tex_detail(d)
+            elif a.full or not a.scan:
                 print(fmt_row(d))
         except Exception as e:  # 读不动就如实记，不编数
             bad.append({"path": str(f), "error": f"{type(e).__name__}: {e}"})
@@ -471,6 +807,35 @@ def main(argv=None) -> int:
         phys = sum(1 for d in ok if d["rigid_bodies"] > 0)
         ik = sum(1 for d in ok if d["bone_flags"]["ik"] > 0)
         print(f"  带表情 {export}/{n}   带刚体物理 {phys}/{n}   带 IK {ik}/{n}")
+
+    if a.scan and a.tex and ok:
+        ts = [d["tex_stats"] for d in ok if "tex_stats" in d]
+        if ts:
+            mats = [t["materials"] for t in ts]
+            per_mat = [t["islands_per_material"] for t in ts if t["islands_per_material"] is not None]
+            per_shell = [t["islands_per_shell"] for t in ts if t["islands_per_shell"] is not None]
+            single_shell = [t["single_island_shell_pct"] for t in ts if t["single_island_shell_pct"] is not None]
+            shared_models = sum(1 for t in ts if t["textures_shared"] > 0)
+            one_tex_models = sum(1 for t in ts if t["max_materials_per_texture"] <= 1)
+            no_tex_mats = sum(t["materials_no_texture"] for t in ts)
+            all_mats = sum(mats)
+            used = [t["textures_used_unique"] for t in ts]
+            bins = {"<=512": 0, "1024": 0, "2048": 0, "4096": 0, ">4096": 0}
+            for t in ts:
+                for k, v in t["texture_size_bins"].items():
+                    bins[k] += v
+            missing = sum(len(t["textures_missing"]) for t in ts)
+            print()
+            print(f"贴图/UV 统计（{len(ts)} 个模型）")
+            print(f"  材质/模型 中位 {_median(mats)}  min {min(mats)}  max {max(mats)}  合计 {all_mats:,}")
+            print(f"  使用贴图/模型 中位 {_median(used)}  min {min(used)}  max {max(used)}")
+            print(f"  一材质一张贴图的模型 {one_tex_models}/{len(ts)}   有共享贴图的模型 {shared_models}/{len(ts)}")
+            print(f"  无贴图材质 {no_tex_mats:,}/{all_mats:,} = {100*no_tex_mats/max(all_mats,1):.1f}%")
+            print(f"  UV 岛/材质 中位 {_median(per_mat)}  min {min(per_mat)}  max {max(per_mat)}")
+            print(f"  UV 岛/焊后壳 中位 {_median(per_shell)}  min {min(per_shell)}  max {max(per_shell)}")
+            print(f"  单岛壳占比 中位 {_median(single_shell)}%  min {min(single_shell)}%  max {max(single_shell)}%")
+            print(f"  贴图尺寸 bin（张） " + "  ".join(f"{k}:{v}" for k, v in bins.items() if v))
+            print(f"  缺贴图引用 {missing}")
 
     if a.json:
         a.json.parent.mkdir(parents=True, exist_ok=True)

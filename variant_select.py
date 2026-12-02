@@ -90,7 +90,8 @@ def aggregate(rep: dict) -> dict:
 def uv_islands_of(udir: Path, read_stem: str):
     """从归口 UV 读数（reports/uv/<资产>/<stem>_uv.json）取岛数；缺读数/零 UV 返回 None。
 
-    返回 (岛数, 新鲜度) 二元组，新鲜度沿用 docs/720 五态：uv_peek 带 `tool_rev`+`src_sha`
+    返回 (岛数, 新鲜度, 口径) 三元组，口径 = "welded"（OBJ rev3 起）| "raw"（GLB/旧读数）。
+    新鲜度沿用 docs/720 五态：uv_peek 带 `tool_rev`+`src_sha`
     （2026-12-02 评审 B4-#1 补）时同 part_peek 口径判 fresh/rev_skew；旧 OBJ 存量（无
     tool_rev，判读已随焊接感知翻转）判 unpinned，不参与「可信岛数」口径。GLB 读数（
     glb_uv_peek 落盘键同样是 `uv_islands`，`islands` 只在其 grade() 内存 dict 里——
@@ -98,23 +99,33 @@ def uv_islands_of(udir: Path, read_stem: str):
     `rev`+`glb_sha256` 但没有 OBJ 源件指纹对应物，保守按「读数在盘即 unpinned」判。
     **岛数判别力只在同源内成立**（评审 B4-#3：混元 ≈31 面/岛逐面布线 vs Tripo ≈70 面/岛
     一致布线，跨源比岛数是不同量纲——混元批岛数高不是焊接碎片也不是质量差，是 UV 策略）。
+
+    2026-12-02（uv_peek rev3）同口径收口：OBJ 读数同时带 `uv_islands`（原始导出口径）与
+    `uv_islands_welded`（0.1mm 虚拟焊接口径）。**多版比较一律取焊后口径**——原始岛数会被
+    同坐标重复顶点切碎虚高（茉子私服 v2/v3/v4 原始 2,257/2,207/2,039 → 焊后 562/630/629，
+    「v4 岛最少」的旧结论在焊后口径下不成立）。GLB 读数没有 weld 概念，仍取 `uv_islands`。
     """
     jp = udir / (read_stem + "_uv.json")
     if not jp.is_file():
-        return None, "missing"
+        return None, "missing", ""
     try:
         d = json.loads(jp.read_text(encoding="utf-8"))
     except Exception:
-        return None, "missing"
-    v = d.get("uv_islands")
+        return None, "missing", ""
+    # OBJ rev3 起优先焊后口径；GLB/旧读数回落到原始键。口径随返回值一起透出，
+    # 免得前端把「焊后 562」与「原始 2,257」并排比（这正是旧版选版错误的形态）。
+    if isinstance(d.get("uv_islands_welded"), (int, float)):
+        v, basis = d["uv_islands_welded"], "welded"
+    else:
+        v, basis = d.get("uv_islands"), "raw"
     if not isinstance(v, (int, float)):
-        return None, "unpinned"   # 零 UV 件只有 {file,vt,verdict}，无岛数键
+        return None, "unpinned", basis   # 零 UV 件只有 {file,vt,verdict}，无岛数键
     import uv_peek
     if not d.get("tool_rev"):
-        return int(v), "unpinned"   # 旧口径存量（2026-12-02 前）：判不了新鲜，别当现行判据
+        return int(v), "unpinned", basis   # 旧口径存量（2026-12-02 前）：判不了新鲜，别当现行判据
     if int(d.get("tool_rev") or 0) != uv_peek.UV_TOOL_REV:
-        return int(v), "rev_skew"
-    return int(v), "fresh"
+        return int(v), "rev_skew", basis
+    return int(v), "fresh", basis
 
 
 def registered_baseline(root: Path, adir: str) -> str:
@@ -178,10 +189,11 @@ def build(root: Path, rec: dict, dups: set | None = None, inner: dict | None = N
             # 混元批与 Tripo 批有无 UV 的组合差太大，硬排序会把零 UV 件全排到尾部假赢。
             # 带新鲜度（uv_uv freshness）：旧口径/缺指纹的岛数标注 unpinned/rev_skew，
             # **跨源比岛数是不同量纲**（评审 B4-#3），同源内比较才有效。
-            isl, isl_fresh = uv_islands_of(udir, read_stem)
+            isl, isl_fresh, isl_basis = uv_islands_of(udir, read_stem)
             if isl is not None:
                 variants[-1]["uv_islands"] = isl
                 variants[-1]["uv_freshness"] = isl_fresh
+                variants[-1]["uv_islands_basis"] = isl_basis
             variants[-1]["freshness"], variants[-1]["freshness_note"] = _fresh(rep)
     if not variants:
         return None

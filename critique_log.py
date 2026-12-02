@@ -39,7 +39,9 @@ schema 1 只有 11 个键、**零数值字段**（R23-F1）、`status_at` 只覆
 - `metrics{}`：可选结构化数值块（`peak_mm`/`over_total`/`failed_poses`/`unit`/`caliber`/`src`）。
   **只加空壳不填数**：存量条目一律缺省 → 界面显示「未结构化，不能自动对账」。
   绝不从 `claim` 散文正则抽数回填（AGENTS「文档里的机器数字一律不手抄」）。
-- `assets[]`：由证据/落地/待办路径反解的资产目录名，**标为推断值**。
+- `assets[]`：资产归属目录名。**显式写入优先**（`--add-finding/--edit-finding --assets`），
+  缺省才由证据/落地/待办路径反解；读侧用 `assets_source: explicit|inferred` 如实标源，
+  界面不得把推断值当权威归属（R23-F7）。
 
 用法：
     python _rigcheck\\run.py critique .          # 校验台账（doctor 也跑这条）
@@ -351,6 +353,23 @@ def check(root: Path) -> tuple[list[str], list[str]]:
             if asl is not None and not isinstance(asl, list):
                 problems.append(f"{fwhere}：assets 必须是数组（资产目录名）")
 
+    # R23-F8：轮次前缀冲突只告警不判红——存量裸 id（R14/R16/R18-21）是历史事实，改名会断
+    # docs 里的大量 finding 引用；新轮次由 add_round 拦（强制日期后缀），存量消费端按 date 消歧。
+    for g in round_prefix_groups(rounds):
+        ids = " / ".join(f"{x['id']}@{x['date']}" for x in g["ids"])
+        infos.append(f"轮次前缀 {g['prefix']} 命中 {len(g['ids'])} 轮：{ids}"
+                     f"——按前缀取轮前先按 id 精确命中、再按 date 消歧（R23-F8）")
+    for rnd in rounds:
+        p = round_num(rnd.get("id"))
+        if not p:
+            continue
+        bad = [str(f.get("id")) for f in (rnd.get("findings") or [])
+               if not re.match(rf"^{re.escape(p)}-F\d+$", str(f.get("id") or ""))]
+        if bad:
+            infos.append(f"轮次 {rnd.get('id')} 有 {len(bad)} 条发现 id 未带 `{p}-F<n>` 前缀"
+                         f"（{', '.join(bad[:3])}{' …' if len(bad) > 3 else ''}）"
+                         f"——按前缀取发现会漏（R23-F8）")
+
     # 全局覆盖缺口：分类表里从没被任何一轮碰过的域（值得排下一轮）
     gap = [c for c in TAXONOMY if c not in all_covered]
     if gap:
@@ -531,6 +550,9 @@ def api_view(root: Path, view: str = "index", fid: str | None = None) -> dict:
         out["error"] = doc["_error"]
         return out
     rounds = doc.get("rounds") if isinstance(doc.get("rounds"), list) else []
+    # R23-F8：轮次顺序认 date（33/33 齐全），不认 id 字符串——裸 R14 与带日期 R14 并存时
+    # 字符串排序会把 11-30 排到 12-01 后面。稳定 tiebreak 用 id。
+    rounds = sorted(rounds, key=round_key)
     asset_dirs = _asset_dirs(root)
     cnt = {c: 0 for c in TAXONOMY}
     opn = {c: 0 for c in TAXONOMY}
@@ -554,6 +576,13 @@ def api_view(root: Path, view: str = "index", fid: str | None = None) -> dict:
             if open_:
                 n_open += 1
             hist = _history(f)
+            # R23-F7：显式 `assets`（--add-finding/--edit-finding 写入）优先；缺省才从
+            # 证据/落地/待办文本反解。`assets_source` 让界面能如实标注「推断」而非当权威归属。
+            _asl = f.get("assets")
+            if isinstance(_asl, list):
+                assets, assets_src = _asl, "explicit"
+            else:
+                assets, assets_src = infer_assets(f, asset_dirs), "inferred"
             rec = {
                 "id": f.get("id"), "round": rnd.get("id"), "date": rnd.get("date"),
                 "category": c, "tier": f.get("tier"), "status": f.get("status"),
@@ -564,7 +593,8 @@ def api_view(root: Path, view: str = "index", fid: str | None = None) -> dict:
                 "status_history": hist,
                 "has_history": bool(hist),
                 "age_days": age_days(f, today),
-                "assets": infer_assets(f, asset_dirs),
+                "assets": assets,
+                "assets_source": assets_src,
                 "metrics": f.get("metrics") or None,
                 "status_at": f.get("status_at") or (hist[-1].get("at") if hist else None),
             }
@@ -577,11 +607,14 @@ def api_view(root: Path, view: str = "index", fid: str | None = None) -> dict:
                               "n": len(fs), "n_open": n_open,
                               "per_tier": t, "per_status": s})
     out["coverage"] = [{"category": c, "n": cnt[c], "open": opn[c]} for c in TAXONOMY]
+    # R23-F8：前缀冲突的机读清单（界面/脚本按前缀取轮前先看它，别 startswith 一把梭）。
+    out["round_id_collisions"] = round_prefix_groups(rounds)
     # stats 的形状**不动**（既有测试用 deep-equal 断言它，加键即红）。
     # schema 2 的两个覆盖率放顶层：留痕覆盖 = 有 status_history 的条数，
     # 结构化覆盖 = 有 metrics 的条数（存量 0 —— 指标回填器未做，见 docs/196）。
     out["with_history"] = sum(1 for f in out["findings"] if f["has_history"])
     out["with_metrics"] = sum(1 for f in out["findings"] if f.get("metrics"))
+    out["with_explicit_assets"] = sum(1 for f in out["findings"] if f.get("assets_source") == "explicit")
     out["stats"] = {"rounds": len(rounds), "findings": len(out["findings"]),
                     "open": sum(1 for f in out["findings"] if f["open"]),
                     "per_tier": {k: sum(1 for f in out["findings"] if f.get("tier") == k) for k in TIERS},
@@ -601,7 +634,7 @@ def api_view(root: Path, view: str = "index", fid: str | None = None) -> dict:
     return out
 
 
-def set_status(root, fid, status, landed=None, plan=None, falsified_by=None) -> None:
+def set_status(root, fid, status, landed=None, plan=None, falsified_by=None, note=None) -> None:
     """改一条发现的处置（挂起 → 采纳等）。R8-F4 同纪律：**枚举与必填在写之前判**，
     不靠事后再被 `check` 打回。
 
@@ -657,7 +690,9 @@ def set_status(root, fid, status, landed=None, plan=None, falsified_by=None) -> 
     f["status"] = status
     at = date.today().isoformat()
     f["status_at"] = at
-    append_history(f, status, at, by="cli")
+    # 控制台销账按钮生成的命令一直带 --note（契约 vw-crit-settle），但 CLI 原先没有这个参数
+    # → 复制出来执行直接 unrecognized arguments。补参数并写进留痕（by=cli 之外的变更说明）。
+    append_history(f, status, at, by="cli", note=(note or "").strip())
     save(root, doc)
     print(f"已改状态 {fid}：{rnd.get('id')} → {status}")
 
@@ -798,6 +833,39 @@ def _next_fid(doc: dict, round_id: str) -> str:
     return f"{prefix}-F{n + 1}"
 
 
+def round_num(round_id) -> str | None:
+    """轮次 id 的 `R<n>` 前缀（R23-F8 的唯一分组键）；不是 R<n> 形状回 None。"""
+    m = re.match(r"^R(\d+)", str(round_id or ""))
+    return f"R{m.group(1)}" if m else None
+
+
+def round_key(rnd: dict) -> tuple:
+    """轮次稳定排序键：先 `date` 再 `id`。
+
+    R23-F8：裸 id（R14/R16/R18-21）与带日期后缀的 id 混用，按 id 字符串排序会把
+    R14（11-30）排到 R14-2026-12-01-…（12-01）之后。date 是 33/33 齐全的独立字段。
+    """
+    return (str(rnd.get("date") or ""), str(rnd.get("id") or ""))
+
+
+def round_prefix_groups(rounds_):
+    """按 `R<n>` 前缀聚合轮次，只返回命中 >1 轮 id 的组（R23-F8 机读清单）。
+
+    返回 `[{"prefix": "R14", "ids": [{"id","date"}, ...]}]`。前缀是弱身份键：
+    R14 与 R14-2026-12-01-… 都归 R14，按前缀取轮会命中两轮——调用方必须先按 id 精确命中，
+    拿不到再按 date 消歧，不能只做 startswith。
+    """
+    groups: dict[str, list[dict]] = {}
+    for rnd in rounds_ or []:
+        p = round_num(rnd.get("id"))
+        if not p:
+            continue
+        groups.setdefault(p, []).append({"id": rnd.get("id"), "date": rnd.get("date")})
+    return [{"prefix": p, "ids": v}
+            for p, v in sorted(groups.items())
+            if len({str(x["id"]) for x in v}) > 1]
+
+
 def stats(root: Path) -> dict:
     root = Path(root).resolve()
     doc = load(root)
@@ -855,6 +923,16 @@ def add_round(root, rnd_id, rnd_date, scope, agents, categories) -> None:
     if not (scope or "").strip():
         raise SystemExit("--scope 必填（本轮审什么）")
     rnd_date = (rnd_date or date.today().isoformat()).strip()
+    # R23-F8：新轮次不允许与既有轮次共用 `R<n>` 前缀（存量裸 id 是历史事实，只告警；
+    # 新增一律带日期后缀，否则「按前缀取轮」从此永远命中两轮）。
+    p = round_num(rnd_id)
+    if p:
+        clash = [str(r.get("id")) for r in doc.get("rounds") or []
+                 if round_num(r.get("id")) == p]
+        if clash:
+            raise SystemExit(
+                f"轮次前缀 {p} 已被占用：{clash}——新轮次 id 必须带日期后缀"
+                f"（如 {p}-{rnd_date}-主题），别再落一个裸 {p}（R23-F8）")
     doc.setdefault("rounds", []).append({
         "id": rnd_id, "date": rnd_date, "scope": scope.strip(),
         "agents": (agents or "").strip(),
@@ -865,7 +943,8 @@ def add_round(root, rnd_id, rnd_date, scope, agents, categories) -> None:
 
 
 def add_finding(root, *, round_id, fid, category, tier, claim, status,
-                evidence=None, landed=None, plan=None, falsified_by=None) -> None:
+                evidence=None, landed=None, plan=None, falsified_by=None,
+                assets=None) -> None:
     root = Path(root).resolve()
     doc = load(root)
     rnd = next((r for r in doc.get("rounds") or [] if str(r.get("id")) == round_id), None)
@@ -920,6 +999,11 @@ def add_finding(root, *, round_id, fid, category, tier, claim, status,
         f["plan"] = plan.strip()
     if falsified_by:
         f["falsified_by"] = falsified_by.strip()
+    # R23-F7：`--assets` 原先只有 --edit-finding 消费，--add-finding 广告了却静默丢弃。
+    # 显式归属优先于读时推断（api_view 的 assets_source 据此标 explicit/inferred）。
+    asl = _parse_list(assets)
+    if asl:
+        f["assets"] = asl
     # schema 2：新增条目自带一条留痕（来源 cli——这是一次真实的写入）
     at = date.today().isoformat()
     f["status_at"] = at
@@ -961,6 +1045,7 @@ def main(argv=None) -> int:
     ap.add_argument("--evidence", help="证据路径，逗号分隔")
     ap.add_argument("--assets", help="资产归属目录名，逗号分隔（schema 2；缺省由路径推断）")
     ap.add_argument("--landed", help="已落地到哪（仅采纳）")
+    ap.add_argument("--note", help="状态变更备注（写入 status_history[].note；控制台销账命令同款）")
     ap.add_argument("--plan", help="未做的方案")
     ap.add_argument("--falsified-by", dest="falsified_by", help="被什么推翻（仅证伪）")
     args = ap.parse_args(argv)
@@ -971,7 +1056,8 @@ def main(argv=None) -> int:
         add_round(root, args.add_round, args.date, args.scope, args.agents, args.categories)
         return 0
     if args.set_status:
-        set_status(root, args.set_status, args.status, args.landed, args.plan, args.falsified_by)
+        set_status(root, args.set_status, args.status, args.landed, args.plan,
+                   args.falsified_by, args.note)
         return 0
     if args.edit_finding:
         if not any([args.claim, args.category, args.tier, args.evidence, args.assets]):
@@ -997,7 +1083,7 @@ def main(argv=None) -> int:
         add_finding(root, round_id=args.round_id, fid=args.fid, category=args.category,
                     tier=args.tier, claim=args.claim, status=args.status,
                     evidence=args.evidence, landed=args.landed, plan=args.plan,
-                    falsified_by=args.falsified_by)
+                    falsified_by=args.falsified_by, assets=args.assets)
         return 0
 
     if args.init:

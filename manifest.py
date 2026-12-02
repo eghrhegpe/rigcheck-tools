@@ -280,6 +280,13 @@ def _apply_ref_edits(refs, ref_art, ref_views):
             raise SystemExit(f"--ref-view 格式应为 OUTFIT.KEY=REL：{item!r}")
         head, rel = item[:eq], item[eq + 1:]
         outfit, key = head.rsplit(".", 1)
+        # 防呆：OUTFIT.views.KEY 会把「OUTFIT.views」当服装名，静默写出伪服装键
+        # （丛雨实测：「校服.views」/「居家服.views」就是这么来的——docs/715 §末尾的示例命令本身就多写了一层 .views）。
+        if "." in outfit:
+            raise SystemExit(
+                f"--ref-view 的服装名不能含点：{item!r}\n"
+                f"  正确写法（views 是内部段名，不写进参数）：--ref-view {head.split('.')[0]}.{key}={rel}"
+            )
         if key == "character_art":
             refs.setdefault("outfits", {}).setdefault(outfit, {})["character_art"] = rel
         elif key in _VIEW_KEYS:

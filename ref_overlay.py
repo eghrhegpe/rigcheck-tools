@@ -268,6 +268,23 @@ def refine_mask(arr, mask, key=24):
     if float(m3.sum()) < 0.9 * float(m2.sum()):
         warns.append(f"最大连通域筛选：{float(m2.sum()) / max(float(m3.sum()), 1):.2f}× 前景被保留"
                      f"（其余为噪点/碎块，已剔除）")
+
+    # ③ 满幅条带清理（2026-12-02，docs/223 §8.4）：底部地面线/边框这类伪影会降采样后
+    #    与人物脚部连通（芳乃私服 front 实测：脚底 y=975 有 49 列、y=980 满幅 814 列，中间
+    #    4 行空白被 BOX 缩放填平）→ 逃过最大连通域剔除 → bbox 横向撑满 → 守卫误判「背景混入」。
+    #    正常立绘内容不可能连续铺满整幅宽度（那要两臂横到贴两边框）——满幅整行/整列只可能是伪影。
+    #    只剔全宽整行与全高整列，不碰部分行（头发/手臂的正常横跨保留）。
+    W3 = m3.shape[1]
+    H3 = m3.shape[0]
+    fullrows = np.where(m3.sum(1) >= W3)[0]
+    fullcols = np.where(m3.sum(0) >= H3)[0]
+    if len(fullrows) or len(fullcols):
+        if len(fullrows):
+            m3[fullrows, :] = False
+        if len(fullcols):
+            m3[:, fullcols] = False
+        warns.append(f"满幅条带清理：剔整宽行 {len(fullrows)} 行（y={fullrows[:4].tolist()}）、"
+                     f"整高列 {len(fullcols)} 列（地面线/边框伪影，降采样后曾与主体连通）")
     return m3, warns
 
 
@@ -337,19 +354,6 @@ def squeeze_mask(mask, k=0.8):
 
 # ---------------------------------------------------------------- 主流程
 
-def _sha256(path):
-    """文件的 sha256（读数要能绑到确切的交付文件状态上）。"""
-    import hashlib
-    try:
-        h = hashlib.sha256()
-        with open(path, "rb") as f:
-            for chunk in iter(lambda: f.read(1 << 20), b""):
-                h.update(chunk)
-        return h.hexdigest()[:16]
-    except OSError:
-        return None
-
-
 def _mtime(path):
     import datetime
     try:
@@ -394,6 +398,7 @@ def main(argv):
     out_json = ap.get("json", "")
     view = (ap.get("view", "front") or "front").lower()
     key_tol = int(ap.get("key", 24))
+    from rigcheck_util import sha256_of   # 指纹共享版（分块读+截断，2026-12-02 收口）
     if view not in ("front", "back"):
         print("用法: --view 只认 front|back（side 未接线，docs/223）")
         return 2
@@ -637,9 +642,9 @@ def main(argv):
         # 2026-11-29 实测教训：同一天另一条线重导了四件交付件（mtime 变了），
         # 旧读数当场作废，而 JSON 里原本**没有任何东西能看出这一点**。
         "tool_version": _tool_version(),
-        "glb_sha256": _sha256(glb),
+        "glb_sha256": sha256_of(glb, short=16),   # 收口走共享版（2026-12-02），part_peek 同款
         "glb_mtime": _mtime(glb),
-        "ref_sha256": _sha256(ref),
+        "ref_sha256": sha256_of(ref, short=16),
         "ref_mtime": _mtime(ref),
         "ref_mask_mode": how,
         "ref_bbox": {"y0": ry0, "y1": ry1, "x0": rx0, "x1": rx1,

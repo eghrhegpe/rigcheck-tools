@@ -279,6 +279,46 @@ def main():
             check("「只看未结清」筛选真生效（行数=快照 open 数）",
                   orows == (osnap.get("open") or 0) and orows <= crows,
                   f"未结清 {orows} 行 vs 全量 {crows} 行，快照 open={osnap.get('open')}")
+            # R23-F7：资产筛选真生效——从下拉选一个真实归属，剩余行的「资产」格（第 7 格）
+            # 必须都含它。只比行数不够：错列/显示旧值也会让行数变少却看起来「筛了」。
+            await ev("var o=document.getElementById('critOpen');o.checked=false;"
+                     "o.dispatchEvent(new Event('change'))")
+            picked = await ev("""(function(){
+              const s=document.getElementById('critAsset'); if(!s) return '';
+              const o=[...s.options].find(x=>x.value && x.value!=='__none__');
+              if(!o) return '';
+              s.value=o.value; s.dispatchEvent(new Event('change'));
+              return o.value;
+            })()""")
+            await asyncio.sleep(0.6)
+            if picked:
+                arows = await ev("document.querySelectorAll('[data-testid=\"vw-crit-row\"]').length") or 0
+                miss = await ev("""(function(){
+                  const want=%s;
+                  return [...document.querySelectorAll('[data-testid="vw-crit-row"]')]
+                    .filter(r=>!((r.children[6]||{}).textContent||'').includes(want)).length;
+                })()""" % json.dumps(picked))
+                miss = miss if isinstance(miss, int) else 0
+                check("资产筛选真生效（剩余行都含所选资产）", arows > 0 and miss == 0,
+                      f"资产={picked} · {arows} 行 · 不含该资产的行={miss}")
+            else:
+                check("资产筛选真生效（剩余行都含所选资产）", False, "下拉里没有真实资产选项")
+            # R23-F7：轮次索引行可点筛（点击 = 把搜索框设成该轮 id，复用搜索通道）
+            rlink = await ev("""(function(){
+              const s=document.getElementById('critAsset');
+              if(s){ s.value=''; s.dispatchEvent(new Event('change')); }
+              const b=document.querySelector('[data-testid="vw-crit-round-link"]');
+              if(!b) return JSON.stringify({round:'', search:''});
+              const rid=b.dataset.round||''; b.click();
+              return JSON.stringify({round:rid,
+                                     search:(document.getElementById('critSearch')||{}).value||''});
+            })()""")
+            rlink = json.loads(rlink) if isinstance(rlink, str) else {}
+            await asyncio.sleep(0.6)
+            lrows = await ev("document.querySelectorAll('[data-testid=\"vw-crit-row\"]').length") or 0
+            check("轮次索引行可点筛（搜索框=轮次 id 且有行）",
+                  bool(rlink.get("round")) and rlink.get("search") == rlink.get("round") and lrows > 0,
+                  f"round={rlink.get('round')!r} search={rlink.get('search')!r} rows={lrows}")
 
             report["snapshot"] = snap
             report["url"] = url

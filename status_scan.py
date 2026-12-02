@@ -941,14 +941,13 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
         flag("red", "INPUT_MISSING",
              f"{empty_dirs[0].name}/ 为空且无 asset.json、无绑定成品：生成件丢失，找回或重新生成")
     if data is None and upstream and not bound.is_dir():
-        if _mat:
-            # A7（docs/1006 §四）：已标素材 → 不再黄旗。素材件不走 S1 起的验收，
-            # 但状态要在 status 里可读（rec["material"] 透出，docgen 状态列显示「素材」）。
-            rec["actions"].append(
-                "生成件已标素材（素材.json），不走验收——出库前需删掉该标记重新过闸")
-        else:
+        if not _mat:
             flag("yellow", "NOT_DELIVERED",
                  f"有外来 GLB（{upstream[0].parent.name}/ 等 {len(upstream)} 个）但无 asset.json：未过闸门")
+        # A7（docs/1006 §四）：已标素材 → 不再黄旗。素材件不走 S1 起的验收，
+        # 但状态要在 status 里可读（rec["material"] 透出，docgen 状态列显示「素材」）。
+        # 素材行动行只由下面「行动清单」段生成一次——此前两处各 append 同一行，
+        # 无绑定成品 + 标素材的件（所长）在 status 里重复出现（docs/725 R33-F1）。
 
     rec["has_work"] = (d / ".work").is_dir()
     rec["views"] = sorted(x.name for x in d.iterdir()
@@ -1185,6 +1184,7 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
                     f"若 S{top['stage']} 已完，翻 asset.json 指针到该件")
 
     # ── 行动清单（「想重新生成什么」就出自这里）──
+    # 素材行动行唯一出口在本段；943 段只留 NOT_DELIVERED 黄旗（docs/725 R33-F1）。
     if data is None:
         if upstream:
             if _mat:

@@ -39,7 +39,10 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from riglib import bind_action, clear_pose, edge_lengths, fetch_tris, import_model, mesh_children, neutralize_double_deform, sample_world  # noqa: E402  （edge_lengths/fetch_tris/sample_world：探针侧唯一实现；import_model 导入收口 2026-12-02）
-from rigcheck_util import argv_after_ddash, components, gate_mm, repo_rel, stitch, write_json  # noqa: E402  （R9-F3/F6：连通块与闸门口径唯一实现）
+from rigcheck_util import argv_after_ddash, components, gate_mm, repo_rel, sha256_of, stitch, write_json  # noqa: E402  （R9-F3/F6：连通块与闸门口径唯一实现）
+
+# 判据版本（docs/720 freshness 口径）：与 defect_export.DEFECT_TOOL_REV 同型；缺 rev 的旧读数=unpinned
+DEFECT_TOOL_REV = 1
 import seam_slip as SS  # noqa: E402
 
 
@@ -245,6 +248,10 @@ def main():
         "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
         "source": repo_rel(a.glb),
         "glb": repo_rel(a.glb),
+        # 读数指纹（2026-12-02 普查 top3③）：anim 侧原来连 probe_ref 都没有，最差一档——
+        # 补 src_sha256 + rev 与静态侧同口径（源件重导/判据升级 → 消费端判旧）
+        "src_sha256": sha256_of(a.glb, short=16),
+        "defect_rev": DEFECT_TOOL_REV,
         "mode": "anim",
         "space": "gltf_yup_world",
         "armature": arm.name,
@@ -259,7 +266,9 @@ def main():
         "seam_pairs_total": int(len(pi)),
         # R24-F2 收口：动作通道接缝真值（旧版硬写 0）——全帧接缝超线对合计 + 全量 top-200 样本里的最坏
         "seam_over_total": int(sum(r.get("seam_over", 0) for r in poses_out)),
-        "seam_worst_mm": round(max([r["seam"][0][2] for r in poses_out if r.get("seam")] or [0.0]), 1),
+        # 口径与 defect_export.py 同型：seam rec = [ia, ib, mm, same, dom_a, dom_b]，
+        # 守卫（if r.get("seam")）已保证非空；防御写法防守卫日后被删时 KeyError（2026-12-02 评审 L5）。
+        "seam_worst_mm": round(max([r.get("seam", [[]])[0][2] for r in poses_out if r.get("seam")] or [0.0]), 1),
         # 截断规则随读数走（docs/166）：动作读数比静态多一维——帧本身也只导前 N 个
         "top_edges": int(a.top_edges), "top_frames": int(a.top_frames), "top_seam": int(a.top_seam),
         "component_count": int(n_comp),

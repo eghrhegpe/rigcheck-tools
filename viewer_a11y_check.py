@@ -304,7 +304,7 @@ def main():
                       ctabs)
                 # 筛选控件可达 + 有可访问名（accName 已在 ACC_NAME_JS 注入）
                 cnames = await ev("""(function(){
-                  const ids=['critCat','critTier','critStatus','critSearch'];
+                  const ids=['critCat','critTier','critStatus','critAsset','critSearch'];
                   const out=[];
                   for (const id of ids){ const el=document.getElementById(id);
                     if(!el) out.push(id+':missing');
@@ -317,7 +317,7 @@ def main():
                 else:
                     cnames = json.loads(cnames) if isinstance(cnames, str) else (cnames or [])
                 check("锐评筛选控件可达且有可访问名", not cnames,
-                      f"缺名/缺失 {cnames}" if cnames else "分类/档位/状态/搜索 四控件齐全有名")
+                      f"缺名/缺失 {cnames}" if cnames else "分类/档位/状态/资产/搜索 五控件齐全有名")
                 # 销账按钮有可访问名（文本「复制销账命令」）
                 settle = await ev("""(function(){
                   const b=document.querySelector('[data-testid=\"vw-crit-settle\"]');

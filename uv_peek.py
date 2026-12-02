@@ -1,8 +1,14 @@
 """uv_peek.py — S5 侧进门检查（对应 obj_peek 的精神, 2026-11-28）.
 
 用法: python _rigcheck/uv_peek.py x.obj
-看六个数就够: vt 数 / UV 覆盖率 / 重叠面积比 / 退化 vt / MTL+贴图完整性 / UV 岛数.
+看这些数: vt 数 / UV 覆盖率 / 重叠面积比 / 退化 vt / MTL+贴图完整性 / UV 岛数.
 纯 Python 无依赖, OBJ 文本解析 (与 obj_peek 同口径)。
+
+岛数报两个口径（2026-12-02 加，焊接感知）：
+- `uv_islands`        = 原始索引口径（导出件原样，同坐标重复顶点会切碎岛）
+- `uv_islands_welded` = 0.1mm 虚拟焊接口径（只合并顶点，不要求先改文件）
+判闸门用焊后口径；两口径差得多且 dup_vert_pct 高才叫「未焊件岛数虚高」。
+壳数(焊后 3D 连通块)与岛数不是同一个数：一壳多岛是 UV 缝的正常结果。
 
 判读口径 (对照 obj_peek「不为 0 = 没焊」):
 - vt=0 或全 0        → 零 UV, 不能进贴图阶段 (芦花 v4 实测: 零 UV 直接烘不了)
@@ -21,10 +27,13 @@ import rigcheck_util  # noqa: E402  （load_obj_faces 焊接映射唯一实现�
 # 改判据/加字段时 +1，variant_select 靠它判「读数口径是不是现行的」——
 # 2026-12-02 教训：ae1cd85 加焊接感知前落盘的旧读数因 variant_scan 的 mtime 门控永不重算，
 # 与新口径读数混在 reports/uv/ 里消费端分辨不了（评审 B4-#1/#2）。
-UV_TOOL_REV = 2
+# rev3（2026-12-02）：加 uv_islands_welded（虚拟焊接口径），island_inflated 不再用
+# islands/weld_shells>=10 判未焊（已焊件 278 岛/26 壳=10.7 被误报「未焊件…重合顶点 0.0%」），
+# 贴图识别补 map_Ns/map_refl/map_d（Blender 重导出 MTL 用这两个键，曾少计 2 张 ⇒ textures_found=2）。
+UV_TOOL_REV = 3
 
 
-def uv_island_count(faces_v, faces_vt, vt, n_v):
+def uv_island_count(faces_v, faces_vt, vt, n_v, weld_remap=None):
     """UV 岛数：UV 空间的连通块（纯 Python，OBJ 文本直读）。
 
     口径：loop 邻接合并——
@@ -35,6 +44,12 @@ def uv_island_count(faces_v, faces_vt, vt, n_v):
     会多分岛，AGENTS 的岛数闸门（>200）就会在缝多的资产上误判一档。
     负索引（OBJ 相对索引，-1=末顶点）先按元素数归一再判等，避免 -1 与 +N 同实体被分到两岛。
     2026-11-29 R10-F6 补上数岛；R11-F1 归一负索引并改坐标键。
+
+    weld_remap（可选）: {1-based 顶点 → 1-based 代表顶点}，来自
+    rigcheck_util.load_obj_faces 的 0.1mm 量化映射。给了就按「焊后顶点」数岛
+    （虚拟焊接，不改文件）；不给就是导出件原始索引口径。两个口径都要报，
+    因为未焊件的同坐标重复顶点会把岛数切碎虚高（v1su 1,408 → 278，v3 1,568 → 432），
+    而消费端只拿一个数时无法判断该跟哪个基准比。2026-12-02。
     """
     n_vt = len(vt)
 
@@ -63,6 +78,9 @@ def uv_island_count(faces_v, faces_vt, vt, n_v):
         ids = []
         for vi, ti in zip(fv, ft):
             v0 = norm(vi, n_v)
+            if weld_remap:
+                # remap 的键是 1-based；归一后的 v0 是 0-based，换回再换出
+                v0 = weld_remap.get(v0 + 1, v0 + 1) - 1
             t0 = norm(ti, n_vt)
             coord = (round(vt[t0][0], 4), round(vt[t0][1], 4)) if 0 <= t0 < n_vt else None
             idx = len(parent)
@@ -86,9 +104,12 @@ def weld_shell_count(faces_v, remap):
     """焊后 3D 连通壳数：0.1mm 重映射 + 按共享顶点并查集（721 壳/岛对照口径）。
 
     与 uv_island_count 的 UV 岛数对照：
-    - 壳数 ≈ 岛数        → 一壳一岛（干净拆件）
-    - 岛数 >> 壳数（未焊）→ 岛数含焊接碎片，先焊再重跑 uv_peek 再判
-    - 壳数 >> 1 且脸碎   → 生成端碎壳脸（v3 实测 1,568 壳），本地贴图修补不可根除
+    - 壳数与岛数同量级     → 干净拆件（一壳一岛或一壳少数岛）
+    - 岛数 >> 壳数          → 先分清两种成因：①未焊件同坐标碎片（dup_vert_pct 高）；
+                              ②已焊件的 UV 缝/多材质分割（**正常**，v1su 焊后 278 岛/26 壳）。
+                              rev2 曾把②也判成「未焊件」，实测误报。
+    - 壳数仍大且脸区碎     → 生成端碎壳脸（v3 未焊索引壳 1,568 → 焊后 42 壳；
+                              碎壳脸按**焊后壳数**判，别拿未焊数当 3D 真相）。
     """
     parent = list(range(len(remap) + 1))
 
@@ -189,17 +210,21 @@ def main(path, json_out=None):
     overlap_ratio = overlapped_cells / max(len(overlap_cells), 1)
     islands = uv_island_count(faces_v, faces_vt, vt, v_count)
 
-    # 721 壳/岛对照 + 焊接感知：岛数可能被「同坐标重复顶点碎片」虚高（v1su 实测 1,408 岛 → 焊后 26 壳）。
+    # 721 壳/岛对照 + 焊接感知：岛数可能被「同坐标重复顶点碎片」虚高（v1su 实测 1,408 岛 → 焊后 278）。
+    # 焊后口径用同一个 0.1mm remap 做**虚拟焊接**数岛，不要求用户先改文件；
+    # 2026-12-02：只有 raw≠welded 且 dup_vert_pct 高才叫「未焊件岛数虚高」。
     nv3, _, faces3d, remap, weld_nv = rigcheck_util.load_obj_faces(path)
     weld_shells = weld_shell_count(faces3d, remap)
+    islands_welded = uv_island_count(faces_v, faces_vt, vt, v_count, weld_remap=remap)
     dup_verts = nv3 - weld_nv
     dup_vert_pct = round(100.0 * dup_verts / max(1, nv3), 1)
-    # 岛数闸门只在「壳数与岛数同量级」时可信；未焊件重合顶点占比高时岛数虚高。
-    # 评审 B4-#3（2026-12-02）：只看 dup>=20% 会漏掉**逐面布线**的未焊件——混元 v1
-    # 1913 岛 vs 焊后 2 壳（956×）但重合顶点 0.0%（它不是同坐标碎片，是每面自成一岛），
-    # 旧闸门不告警 → 消费端按 721 口径读 weld_shells=2 恰好读成「完美焊件」。补岛/壳比通道。
-    island_inflated = weld_shells < islands // 2 and (
-        dup_vert_pct >= 20.0 or islands / max(1, weld_shells) >= 10)
+    # rev2 的 islands/weld_shells>=10 通道会误报已焊件（v1su 278/26=10.7、dup 0.0%，
+    # 却输出「未焊件…重合顶点 0.0%」的自相矛盾判词）。壳/岛比不是焊接判据：
+    # 已焊件一壳多岛是 UV 缝的正常形态。未焊判据回归「焊后岛数确实减少 + 重合顶点占比高」。
+    # 混元 v1（1,913 岛/60,006 面 ≈ 每面 0.032 岛、dup 0.0%）是「逐面布线」不是未焊，
+    # 由 per_face_uv 通道单独提示；它焊后仍是 1,913 岛，不属于本判据的误判对象。
+    island_inflated = dup_vert_pct >= 20.0 and islands_welded < islands
+    per_face_uv = n_tri > 0 and (islands_welded / n_tri) >= 0.5
 
     tex_missing = []
     tex_found = 0
@@ -214,7 +239,10 @@ def main(path, json_out=None):
             with open(mtl_path, "r", encoding="utf-8", errors="replace") as f:
                 for line in f:
                     p = line.split()
-                    if p and p[0] in ("map_Kd", "map_Ks", "map_Bump", "map_Ke", "map_Pr", "map_Pm") and len(p) > 1:
+                    # Blender 重导出把 roughness/metallic 写成 map_Ns/map_refl（旧清单漏认，
+                    # 实测 4K PBR 四件套被数成 textures_found=2）；map_d 是透明度。
+                    if p and p[0] in ("map_Kd", "map_Ks", "map_Bump", "map_Ke", "map_Pr",
+                                      "map_Pm", "map_Ns", "map_refl", "map_d") and len(p) > 1:
                         # 文件名 = 末 token；MTL 选项参数（-bm 强度 / -s 缩放…）在中间，
                         # 旧写法 join(p[1:]) 会把参数拼进文件名 → 假报「贴图缺失」（4Kpbr 件复现）
                         tex = p[-1]
@@ -233,19 +261,32 @@ def main(path, json_out=None):
     print(f"  uv_bbox_area={coverage:.3f}   (<0.5 → 排布浪费)")
     print(f"  uv_overlap={overlap_ratio:.3f}   (64x64 栅格; >0.05 → 重叠串色, 对称件除外)")
     print(f"  degenerate_vt={degenerate}   (>0 → 塌缩采样条纹)")
-    print(f"  uv_islands={islands}   (>200 → 禁岛选拆件/采样型取色, AGENTS 岛数闸门)")
+    print(f"  uv_islands={islands}   (>{rigcheck_util.UV_ISLAND_GATE} → 禁岛选拆件/采样型取色, AGENTS 岛数闸门)")
+    print(f"  uv_islands_welded={islands_welded}   (0.1mm 虚拟焊接口径; 判闸门用这个)")
     print(f"  weld_shells={weld_shells}  dup_vert={dup_vert_pct}%   "
-          f"(721 壳/岛对照: 壳≈岛=干净拆件; 壳<<岛=未焊件岛数虚高)")
+          f"(721 壳/岛对照: 一壳多岛=UV 缝正常; 岛数虚高只在 dup 高且焊后下降时成立)")
     print(f"  mtllib={mtllib}  textures_found={tex_found}")
     for m in tex_missing:
         print("  !! " + m)
+    gate_msg = (f"{islands_welded} 岛（焊后口径，原始 {islands}）"
+                if islands_welded != islands else f"{islands_welded} 岛")
     if n_vt == 0 or coverage == 0:
         verdict = "零/退化 UV → 禁止进 S5"
     elif tex_missing:
         verdict = "UV 在, 贴图链断 → 先补 mtl/贴图"
     elif island_inflated:
-        verdict = (f"未焊件：岛数含焊接碎片（{islands} 岛 vs 焊后 {weld_shells} 壳, 重合顶点 {dup_vert_pct}%）"
-                   f"→ 先 obj_peek 焊接、焊后重跑本工具再判岛数闸门")
+        verdict = (f"未焊件：原始 {islands} 岛含同坐标重复顶点碎片，{gate_msg}"
+                   f"（重合顶点 {dup_vert_pct}%）→ 岛数闸门按焊后口径判"
+                   + (f"；仍 >{rigcheck_util.UV_ISLAND_GATE} → 禁采样型取色/岛选拆件"
+                      if islands_welded > rigcheck_util.UV_ISLAND_GATE
+                      else f"；≤{rigcheck_util.UV_ISLAND_GATE} 可进"))
+    elif per_face_uv:
+        verdict = (f"逐面 UV：{gate_msg} / {n_tri} 面 ≈ 每面一岛 → 重展 UV，禁采样取色"
+                   "（多材质分块也可能如此，先看材质数再定）")
+    elif islands_welded > rigcheck_util.UV_ISLAND_GATE:
+        verdict = (f"岛数 {gate_msg} >{rigcheck_util.UV_ISLAND_GATE} → 禁采样型取色/岛选拆件"
+                   + ("；生成端直出贴图不受限（overlap≈1 对称镜像叠放属常态）"
+                      if overlap_ratio > 0.5 else "；生成端直出贴图不受限"))
     elif overlap_ratio > 0.5:
         verdict = ("UV 大面积重叠 → 图集烘焙会串色; 走顶点色/烘焙通道前先重排 UV "
                    "(芳乃走顶点色正是这个原因)")
@@ -266,6 +307,10 @@ def main(path, json_out=None):
             "uv_bbox_area": round(coverage, 4), "uv_coverage": round(coverage, 4),
             "uv_overlap": round(overlap_ratio, 4),
             "degenerate_vt": degenerate, "uv_islands": islands,
+            # 焊后口径（虚拟焊接，不改文件）：消费端比较岛数用这个；`uv_islands` 保留
+            # 原始导出口径供对账。两者差 = 同坐标重复顶点造成的虚高（rev3，2026-12-02）。
+            "uv_islands_welded": islands_welded,
+            "per_face_uv": per_face_uv,
             "weld_shells": weld_shells, "dup_vert_pct": dup_vert_pct,
             "weld_hint": island_inflated,
             "mtllib": mtllib, "textures_found": tex_found, "tex_missing": tex_missing,

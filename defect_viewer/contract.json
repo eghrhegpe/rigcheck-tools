@@ -129,6 +129,7 @@
     "vw-crit-cat": "筛选：主题域",
     "vw-crit-tier": "筛选：档位",
     "vw-crit-status": "筛选：状态",
+    "vw-crit-asset": "筛选：资产归属（显式或路径推断；__none__=无资产归属）",
     "vw-crit-search": "搜索：结论/落地/证据关键词",
     "vw-crit-open": "筛选：只看未结清",
     "vw-crit-refresh": "重取台账（清前端缓存再打 /api/critique）",
@@ -173,6 +174,7 @@
     "vw-crit-row": "锐评销账队列行（配 data-id，筛选后剩余才在 DOM 里，196）",
     "vw-crit-settle": "销账命令按钮（动态，配 data-cmd，产出可复制 CLI 不写台账，196）",
     "vw-crit-round": "锐评轮次索引行",
+    "vw-crit-round-link": "锐评轮次链接按钮（配 data-round，点击把搜索框设成该轮 id 以筛发现）",
     "vw-drawer-item": "资产库条目（配 data-dir）",
     "vw-edge-row": "超线边表行（配 data-pose-index）",
     "vw-pose-item": "姿态列表项（配 data-pose-index）",
@@ -288,6 +290,9 @@
         "aria-label"
       ],
       "vw-crit-status": [
+        "aria-label"
+      ],
+      "vw-crit-asset": [
         "aria-label"
       ],
       "vw-crit-search": [

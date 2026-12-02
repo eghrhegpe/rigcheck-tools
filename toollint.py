@@ -913,6 +913,57 @@ def check_reports_root_growth(root: Path):
     return sorted(names - set(rb.FROZEN)), sorted(set(rb.FROZEN) - names)
 
 
+def check_readout_fingerprints(here: Path):
+    """规则 16：`reports/` 读数落盘最小指纹契约（2026-12-02 普查 top3 收口）。
+
+    契约：src_sha*（源件指纹，sha256 short=16）+ *rev*（判据版本）双键。病根是 H3——
+    mtime 门控下「判据升级前落盘的旧读数永不重算」，判读翻转无法察觉（uv_peek 只是治了
+    一例；Δ 读数 167 份、defect 19 份同病）。名单 `readout_fp_baseline.FROZEN_FILES`
+    只减不增（同规则 14 语义）：重跑/补指纹后随手从名单删掉。
+
+    豁免（2026-12-02 定性）：聚合台账类（_selection/_provenance/critique——聚合自带指纹的
+    实读数或人工账）、点云料类（*_three 缓存有 R28-F9 mtime 闸、*_selfint 无消费者、
+    *_deform/根级散件/legacy 是 docs/219 的「料」——逐份列白名单无意义且三家族已冻结）。
+    只管【逐件实读数】：parts / _diff_* / uv / defect / texture / s3gate。
+    """
+    import fnmatch
+    import json as _json
+    import readout_fp_baseline as fpb
+    rep = here / "reports"
+    if not rep.is_dir():
+        return None
+    frozen = set(fpb.FROZEN_FILES)
+    # 逐件实读数的落点（对应普查分类表；其余家族不在此列=不判）
+    SCOPES = [
+        ("part/*", "*_parts.json"), ("part/*", "_diff_*.json"),
+        ("uv/*", "*.json"), ("defect/*", "*.json"),
+        ("texture/*", "*.json"), ("s3gate/*", "*.json"),
+    ]
+    new_bad, frozen_hit = [], []
+    for p in rep.rglob("*.json"):
+        rel = p.relative_to(rep).as_posix()
+        if not any(fnmatch.fnmatch(rel, f"{d}/{f}") for d, f in SCOPES):
+            continue
+        try:
+            d = _json.loads(p.read_text(encoding="utf-8", errors="replace"))
+        except Exception:
+            continue
+        if not isinstance(d, dict):
+            continue
+        has_sha = any(k.startswith(("src_sha", "glb_sha256")) for k in d)
+        has_rev = "tool_rev" in d or "defect_rev" in d or "s3gate_rev" in d or "rev" in d
+        if has_sha and has_rev:
+            continue
+        if rel in frozen:
+            frozen_hit.append(rel)
+        else:
+            new_bad.append(rel)
+    # 名单缺项 = 存量已补指纹 → 提示删名单（只减不增）
+    gone = sorted(frozen - set(frozen_hit) - {f for f in frozen
+                  if not (rep / f.replace("/", os.sep)).exists()})
+    return sorted(new_bad), gone
+
+
 def check_accounts_missing(here: Path):
     """规则 15：账仓（`reports/` 独立仓）里**已跟踪却不在盘**的文件 = 未提交的删除。
 
@@ -1142,6 +1193,25 @@ def run(root: Path, here: Path) -> int:
             if len(gone15) > 12:
                 print(f"   …… 其余 {len(gone15) - 12} 件略")
         print(f"toollint/accounts-missing：缺失 {len(gone15)}")
+
+    fpres = check_readout_fingerprints(here)
+    if fpres is None:
+        print("toollint/readout-fp：SKIP（无 reports/）")
+    else:
+        new_bad, fp_gone = fpres
+        if new_bad:
+            rc = 1
+            print(f"× 读数缺指纹 {len(new_bad)} 份（最小契约 = src_sha* + *rev* 双键；"
+                  f"mtime 门控下旧读数永不重算的病根——2026-12-02 普查，`720`）：")
+            for n in new_bad[:12]:
+                print(f"   - {n}")
+            if len(new_bad) > 12:
+                print(f"   …… 其余 {len(new_bad) - 12} 份略")
+        if fp_gone:
+            print(f"· 指纹名单缺项 {len(fp_gone)} 份（已补指纹/已删 → 把 readout_fp_baseline 里的条目删掉）：")
+            for n in fp_gone[:12]:
+                print(f"   - {n}")
+        print(f"toollint/readout-fp：新增缺指纹 {len(new_bad)} / 名单缺项 {len(fp_gone)}")
 
     unbound = check_unbound_names(here)
     if unbound:

@@ -208,9 +208,12 @@ export function critSettleCmd(f, rootRel = '.') {
   // 命令里不预填 landed；--status 给人改（采纳/拒绝/证伪/挂起 都是合法枚举）。
   return `python _rigcheck\\critique_log.py ${rootRel} --set-status ${id} --status 采纳 --note "<填落地说明>"`;
 }
-// 推断资产呈现：带 ⓘ 标「推断」（infer_assets 是建议值，非权威归属）。
-export const critAssetsInline = assets => {
+// 资产归属呈现：显式写入（--assets）不标 ⓘ；读时反解的才标「推断」（infer_assets 是建议值，非权威归属）。
+export const critAssetsInline = (assets, source = 'inferred') => {
   const a = assets || [];
   if (!a.length) return '<span class="crit-asset-none">—</span>';
-  return a.map(x => `<span class="crit-asset" title="推断资产（由证据/落地路径反解，非权威归属）">${esc(x)}<i>ⓘ</i></span>`).join(' ');
+  const why = source === 'explicit'
+    ? '显式归属（--add-finding/--edit-finding --assets 写入）'
+    : '推断资产（由证据/落地路径反解，非权威归属）';
+  return a.map(x => `<span class="crit-asset" title="${why}">${esc(x)}<i>${source === 'explicit' ? '' : 'ⓘ'}</i></span>`).join(' ');
 };

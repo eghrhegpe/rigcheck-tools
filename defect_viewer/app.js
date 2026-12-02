@@ -26,6 +26,7 @@ import { STAGE_MIN, STAGE_CMD, PANESET, PAGE_META, D_TAB_SPECS, D_TAB_BY_KEY,
   TOPO_NAME } from './js/configs.js';
 // 拆分第五批（2026-11-30）：右侧面板/抽屉 UI 域 → js/ui.js（panelTab 状态、开合、Escape/Tab 焦点圈定）。
 import { createUi } from './js/ui.js';
+import { matchAssetDefect as _matchAssetDefect } from './js/match.js';
 
 let q = new URLSearchParams(location.search);   // syncUrl() 会随就地换数据/切资产重建（R13-F7）
 const $ = id => document.getElementById(id);
@@ -1070,11 +1071,15 @@ function renderVariantSelection(pm, names) {
   const warns = (sel.warn || []).map(w => `⏳ ${esc(w)}`).join('<br>');
   // uv_islands 旁挂列（720 §三② 归口 / 评审 B4-#5：首版透出了却零呈现）。只读数不排序——
   // 同源内比较有判别力，跨源是不同量纲（混元逐面布线 vs Tripo 一致布线），脚注写明。
+  // rev3 起 OBJ 读数优先焊后口径（uv_islands_basis=welded）；行内标出口径，别把
+  // 「焊后 562」与旧读数的「原始 2,257」并排当同口径（茉子私服选版错误的形态）。
   const uvRows = vs.filter(v => v.uv_islands != null);
-  const uvBlock = uvRows.length ? `<div class="sel-metric"><div class="sel-lbl">UV 岛数（只随读数展示，不参与排序；判别力=同源内，跨源是不同量纲）</div>${
+  const uvBasisTag = (v) => v.uv_islands_basis === 'welded' ? '（焊后）'
+    : v.uv_islands_basis === 'raw' ? '（原始）' : '';
+  const uvBlock = uvRows.length ? `<div class="sel-metric"><div class="sel-lbl">UV 岛数（OBJ 优先焊后口径；只随读数展示，不参与排序；判别力=同源内，跨源是不同量纲）</div>${
     uvRows.map(v => `<div class="sel-row${v.is_baseline ? ' top' : ''}" data-name="${esc(v.name)}">
       <span class="sel-name">#${v.rank} ${esc(stemOf(v.name))}${v.uv_freshness && v.uv_freshness !== 'fresh' ? ' ⏳' + (FRESH_MARK[v.uv_freshness] || v.uv_freshness) : ''}</span>
-      <span class="sel-val">${Number(v.uv_islands).toLocaleString()}${v.uv_freshness === 'unpinned' ? '（无指纹）' : ''}</span></div>`).join('')}</div>` : '';
+      <span class="sel-val">${Number(v.uv_islands).toLocaleString()}${uvBasisTag(v)}${v.uv_freshness === 'unpinned' ? '（无指纹）' : ''}</span></div>`).join('')}</div>` : '';
   chart.innerHTML = `<div class="sel-baseline${base.registered_baseline && !base.pointer_matches ? ' warn' : ''}">
       🧭 候选基准版：<b>${esc(stemOf(base.name))}</b> · ${esc(base.basis || '按落盘排序')}<br>${note}${warns ? '<br>' + warns : ''}</div>
     ${metricRows}${uvBlock}
@@ -1845,42 +1850,9 @@ function renderUVHot(rs, dir) {
    连同资产读数都没有 → null，调用方走空态给补跑命令（AGENTS：文件名不等于指针，宁空勿错）。
    glbStemOf / jsonStemOf / MATCH_NOTE / matchNote → js/configs.js（拆分第四批，纯数据/纯函数）。 */
 function matchAssetDefect(a, prefix) {
-  if (!a) return { meta: null, how: 'no-asset' };
-  // 只认健康的本资产读数：m.error（后端「⚠ 数据损坏」）的不能自动跳转/一键切回进去（= load_error 红屏），
-  // 全损坏时 own 落空退 how='none'，红条补跑指引正是损坏读数的恢复路径。
-  const own = (metas || []).filter(m => (m.name || '').startsWith(prefix) && m.asset === a.dir && !m.error)
-    .sort((x, y) => y.mtime - x.mtime);
-  const want = glbStemOf(a).toLowerCase();
-  // 2026-12-01 修「来自 X、不是指针件 X」自相矛盾黄条（198）：
-  // 判 exact 必须认读数内部 src 的 stem（后端 defect_meta 已透出），不是猜 json 文件名——
-  // defect_fangnai_sym.json 截成 fangnai_sym，与指针 fangnai_sym_animated 永远对不上，
-  // 而展示用的又是同一份内部 src，于是文案两端打出同一个名字。文件名不等于指针，
-  // 但内部 src 是读数自报的权威字段（AGENTS：宁空勿错反而指这种场景要认字段）。
-  const srcStem = m => (((m?.src_name || m?.src || m?.glb || m?.source || '')).split(/[\\/]/).pop() || '')
-    .replace(/\.[^.]+$/, '').toLowerCase();
-  const exact = want && own.filter(m => srcStem(m) === want || jsonStemOf(m.name, prefix).toLowerCase() === want);
-  // 评审 E1/E2-#1（2026-12-02）：structure 模式新件恒写 seam_worst_mm: 0.0（deform 才建接缝对），
-  // `!=null` 会把 0 当全量真值 → older 回退里压过旧 deform 全量件。mode 后端已透出（viewer_serve.py），补守卫。
-  // 注意与 1975 行模块级 `let seamFull`（页面状态）撞名——helper 带 has 后缀避开（152：模块顶层重复绑定教训）。
-  const seamHasFull = m => m.seam_worst_mm != null && m.mode !== 'structure';
-  if (exact && exact.length) {
-    // R27-F2（docs/703 §九）：「精确 stem」可能命中多个候选——旧 sample-only 件与新全量真值件
-    // 同 stem（碧蓝实测：旧 defect_unicorn.json（无 seam 字段，sample-only）抢占，新
-    // defect_unicorn_animated.json（seam=448.3 全量）不被选，seam_truth.full 假降级。
-    // 2026-12-02 评审 E1/E2-#6 核实：注释原写的 defect_unicorn_seam.json 盘上不存在，已改名）。
-    // 硬规则：**同 stem 里全量真值（带 seam_worst_mm）优先**，
-    // 同为全量取 mtime 新的；都无接缝字段（老读数/结构模式）才退回 mtime 序。
-    const full = exact.filter(seamHasFull);
-    const pick = full.length ? full.sort((x, y) => y.mtime - x.mtime)[0] : exact[0];
-    return { meta: pick, how: 'exact' };
-  }
-  if (own.length) {
-    // 同资产回退也先全量后 mtime：指针 stem 对不上时（改名/换了 stem 规则），别让旧 sample-only 件
-    // 靠 mtime 挡在新全量件前面（R26-F2 同源）。
-    const full = own.filter(seamHasFull);
-    return { meta: full.length ? full.sort((x, y) => y.mtime - x.mtime)[0] : own[0], how: 'older' };
-  }
-  return { meta: null, how: want ? 'none' : 'no-glb' };
+  // 2026-12-02 拆分第六批：实现外提到 js/match.js（metas 显式入参，进 node 单测）；
+  // 这里留同名片转发保 5 处调用点零改动。metas 是模块级 let（:104），显式传下去。
+  return _matchAssetDefect(a, prefix, metas);
 }
 
 function renderHome() {
@@ -2006,7 +1978,8 @@ let critData = null, critBusy = false;
    点击时状态已就位；声明集中在上面的模块级状态块）。 */
 const critFilters = () => ({
   cat: $('critCat')?.value || '', tier: $('critTier')?.value || '',
-  status: $('critStatus')?.value || '', q: ($('critSearch')?.value || '').trim().toLowerCase(),
+  status: $('critStatus')?.value || '', asset: $('critAsset')?.value || '',
+  q: ($('critSearch')?.value || '').trim().toLowerCase(),
   open: !!$('critOpen')?.checked,
 });
 // 证据是仓库相对路径（可带 :行号）；服务根就是仓库根，所以能直接点开——
@@ -2031,6 +2004,17 @@ function critFillSelects() {
   set('critCat', d.taxonomy || [], '全部主题域');
   set('critTier', d.tiers || [], '全部档位');
   set('critStatus', d.statuses || [], '全部状态');
+  // R23-F7：资产下拉的候选取自本批 findings 的 assets 并集（含推断值），
+  // 另给「（无资产归属）」哨兵值 __none__，用来捞回没归到任何资产的条目。
+  const ea = $('critAsset');
+  if (ea) {
+    const keep = ea.value;
+    const assets = [...new Set((d.findings || []).flatMap(x => x.assets || []))]
+      .sort((a, b) => String(a).localeCompare(String(b), 'zh'));
+    ea.innerHTML = opt('', '全部资产') + opt('__none__', '（无资产归属）')
+      + assets.map(v => opt(v, v)).join('');
+    if (keep === '__none__' || assets.includes(keep)) ea.value = keep;
+  }
 }
 async function critFetch(force) {
   critBusy = true;
@@ -2099,12 +2083,25 @@ function critRender() {
       + (f.open ? '（只看未结清）' : '') + (critBusy ? ' · 取数中…' : '');
   }
   const rd = $('critRounds');
-  if (rd) rd.innerHTML = `<table class="pt"><thead><tr><th>轮次</th><th>日期</th><th>声明域</th>
+  if (rd) {
+    rd.innerHTML = `<table class="pt"><thead><tr><th>轮次</th><th>日期</th><th>声明域</th>
       <th>发现</th><th>未结清</th><th>审什么</th></tr></thead><tbody>`
     + ((d.rounds || []).slice().reverse().map(r => `<tr data-testid="vw-crit-round">`
-      + `<td>${esc(r.id)}</td><td>${esc(r.date || '')}</td><td>${esc((r.declared_categories || []).join(' '))}</td>`
+      + `<td><button type="button" class="crit-round-link" data-testid="vw-crit-round-link"`
+      + ` data-round="${esc(r.id)}" title="只用这一轮筛发现">${esc(r.id)}</button></td>`
+      + `<td>${esc(r.date || '')}</td><td>${esc((r.declared_categories || []).join(' '))}</td>`
       + `<td>${r.n}</td><td>${r.n_open ? '<span class="warn">' + r.n_open + '</span>' : 0}</td>`
       + `<td>${esc(r.scope || '')}</td></tr>`).join('')) + '</tbody></table>';
+    // R23-F7：轮次索引行可点筛选（旧版纯静态表）。点 = 把搜索框设成该轮 id，
+    // 复用既有搜索通道（critHay 含 round），不新增筛选维度；再点「重取台账」不清搜索。
+    rd.querySelectorAll('.crit-round-link').forEach(b => {
+      b.onclick = () => {
+        const el = $('critSearch');
+        if (el) el.value = b.dataset.round || '';
+        critRender();
+      };
+    });
+  }
   const cv = $('critCoverage');
   if (cv) cv.innerHTML = `<table class="pt"><thead><tr><th>主题域</th><th>发现数</th><th>未结清</th></tr></thead><tbody>`
     + ((d.coverage || []).map(c => `<tr><td>${esc(c.category)}</td><td>${c.n}</td>`
@@ -2120,15 +2117,24 @@ function queueRows() {
   const src = f.open ? (critData.open_by_age || []) : (critData.findings || []);
   const filtered = (src || []).filter(x =>
     (!f.cat || x.category === f.cat) && (!f.tier || x.tier === f.tier) &&
-    (!f.status || x.status === f.status) && (!f.q || critHay(x).includes(f.q)));
+    (!f.status || x.status === f.status) && (!f.asset || critAssetHit(x, f.asset)) &&
+    (!f.q || critHay(x).includes(f.q)));
   return critQueueSort(filtered);
+}
+// R23-F7：资产筛选认 assets[]（显式/推断同一套读侧形状）；__none__ = 一条资产归属都没有。
+function critAssetHit(x, want) {
+  const a = x.assets || [];
+  return want === '__none__' ? !a.length : a.includes(want);
 }
 function critHay(x) {
   return [x.id, x.round, x.claim, x.landed, x.plan, x.falsified_by,
-    (x.evidence || []).join(' ')].map(v => String(v ?? '').toLowerCase()).join(' ');
+    (x.evidence || []).join(' '), (x.assets || []).join(' ')]
+    .map(v => String(v ?? '').toLowerCase()).join(' ');
 }
 function renderCritQueue(d) {
-  const box = $('cViewQueue');
+  // 只替换队列表容器，不碰 #cViewQueue 整块——否则同级的轮次索引/分类覆盖两个
+  // `<details>` 会被一并 innerHTML 掉（2026-12-02 实测 critRounds 恒 null，两张表从未显示）。
+  const box = $('critQueueTable');
   if (!box) return;
   const rows = queueRows();
   if (!rows.length) {
@@ -2154,7 +2160,7 @@ function renderCritQueue(d) {
         + `<td${x.status === '挂起' ? ' class="warn"' : ''}>${esc(x.status ?? '—')}</td>`
         + `<td><span class="${critAgeClass(x.age_days)}">${esc(critAgeText(x.age_days))}</span></td>`
         + `<td>${planCell}</td>`
-        + `<td>${critAssetsInline(x.assets)}</td>`
+        + `<td>${critAssetsInline(x.assets, x.assets_source)}</td>`
         + `<td class="crit-claim">${esc(x.claim || '')}</td>`
         + `<td>${x.landed ? `<span class="crit-landed">落地 ${esc(x.landed)}</span>`
             : x.falsified_by ? `<span class="crit-false">证伪 ${esc(x.falsified_by)}</span>` : '—'}</td>`
@@ -2656,7 +2662,7 @@ if (apiOK) {
   loadIntake();
 
   // 194：锐评台账页的筛选控件（纯前端过滤，改筛选不重新取数；「重取台账」才清缓存）
-  ['critCat', 'critTier', 'critStatus', 'critOpen'].forEach(id => {
+  ['critCat', 'critTier', 'critStatus', 'critAsset', 'critOpen'].forEach(id => {
     const el = $(id); if (el) el.onchange = () => critRender();
   });
   (() => {

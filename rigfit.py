@@ -19,7 +19,8 @@ def _fmt_ratio(r: float) -> str:
 def fit_obj(path: str, bones: int | None = None):
     """OBJ：纯 Python（复用 obj_peek 的解析与焊接模拟）。返回 (rows, verdict)。"""
     from obj_peek import peek
-    from rigcheck_util import BUDGET_TIERS, BONES_MIN, _ratio_band, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT
+    from rigcheck_util import (BUDGET_TIERS, BONES_MIN, _ratio_band, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT,
+                               S3_COMPONENT_GATE, S3_WELDED_OK_GATE)
 
     p = peek(path)
     tri = p["tri_equiv"]
@@ -51,12 +52,12 @@ def fit_obj(path: str, bones: int | None = None):
                                 else f">{RATIO_BAND_DOABLE:,} 硬分段必现——预算二级骨链或接受 known_limits"))
 
     # ③ 焊接（连通块 / 重合顶点；焊接模拟已内建在 peek 里）
-    if p["components"] > 100:
+    if p["components"] > S3_COMPONENT_GATE:
         wc, wb = p["weld_components"], p["weld_boundary_edges"]
         cut = 100 * (1 - wb / p["boundary_edges"]) if p["boundary_edges"] else 0
-        if wc <= 100:
+        if wc <= S3_WELDED_OK_GATE:
             row("BLOCKED", "焊接",
-                f"未焊：连通块 {p['components']:,}（<100 点碎块 {p['comp_lt_100']} 个）、"
+                f"未焊：连通块 {p['components']:,}（<{S3_COMPONENT_GATE} 点碎块 {p['comp_lt_100']} 个）、"
                 f"重合顶点 {p['dup_verts']:,}、边界边 {p['boundary_edges']:,}",
                 f"先焊：模拟 0.1mm 合并后 {wc} 块、边界边 -{cut:.0f}% → 焊有效；焊完重跑本命令再谈绑骨")
         else:

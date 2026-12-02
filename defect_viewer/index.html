@@ -274,6 +274,8 @@ window.addEventListener("error", function (ev) {
             <select id="critTier" data-testid="vw-crit-tier" aria-label="按档位筛选发现"></select>
             <label for="critStatus">状态</label>
             <select id="critStatus" data-testid="vw-crit-status" aria-label="按状态筛选发现"></select>
+            <label for="critAsset">资产</label>
+            <select id="critAsset" data-testid="vw-crit-asset" aria-label="按资产归属筛选发现（缺省为路径推断值）"></select>
             <label for="critSearch">搜索</label>
             <input id="critSearch" data-testid="vw-crit-search" type="search" aria-label="搜索锐评发现"
                    placeholder="结论 / 落地 / 证据关键词">
@@ -289,6 +291,7 @@ window.addEventListener("error", function (ev) {
                     title="本轮未开放：历史留痕未补全">覆盖与轮次</button>
           </div>
           <div id="cViewQueue" data-testid="vw-crit-queue" role="tabpanel" aria-label="销账队列">
+            <div id="critQueueTable"></div>
             <details><summary>轮次索引（谁在哪一轮声明了什么范围）</summary><div id="critRounds" data-testid="vw-crit-rounds"></div></details>
             <details><summary>分类覆盖（哪个域还没人碰）</summary><div id="critCoverage" data-testid="vw-crit-coverage"></div></details>
           </div>
