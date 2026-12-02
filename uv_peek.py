@@ -26,6 +26,8 @@ import rigcheck_util  # noqa: E402  （load_obj_faces 焊接映射唯一实现�
 # 判据版本（docs/720 freshness 口径，与 part_peek.TOOL_REV 同型单源）：
 # 改判据/加字段时 +1，variant_select 靠它判「读数口径是不是现行的」——
 # 2026-12-02 教训：ae1cd85 加焊接感知前落盘的旧读数因 variant_scan 的 mtime 门控永不重算，
+# （注：ae1cd85 属 2026-12-03 压缩前的工具仓历史，已不可解析；
+#   焊接感知这一改动现以 uv_peek 的 weld_shells/dup_vert_pct 实现与本注释为准。）
 # 与新口径读数混在 reports/uv/ 里消费端分辨不了（评审 B4-#1/#2）。
 # rev3（2026-12-02）：加 uv_islands_welded（虚拟焊接口径），island_inflated 不再用
 # islands/weld_shells>=10 判未焊（已焊件 278 岛/26 壳=10.7 被误报「未焊件…重合顶点 0.0%」），

@@ -131,7 +131,9 @@ def scan_asset(root: Path, rec: dict, force: bool, no_diff: bool) -> dict:
 
     # ── 同批基准版线索（docs/717）——UV 读数落定后再聚合，uv_islands/uv_freshness 才是现算的 ──
     # （write_selection 内部读 UV 读数 uv_islands_of；放 UV 循环前会拿到旧 json——
-    #   e388093 修过的顺序 bug，重构不许退回。）
+    #   e388093 修过的顺序 bug，重构不许退回。
+#   注：该哈希属 2026-12-03 压缩前的工具仓历史，已不可解析；
+#   「UV 循环先于 selection 聚合」这条判据现以本行注释与代码为准。）
     if variant_select.write_selection(root, rec, dups, inner):
         out["selection"] += 1
 

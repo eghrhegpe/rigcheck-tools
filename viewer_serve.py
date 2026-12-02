@@ -115,6 +115,8 @@ _BLENDER_HINT = ("Blender 未找到。三种配法任选："
 _META_CACHE = OrderedDict()         # {fp: (sig, meta)} — datasources 首屏不再每次全量解析
 # L3（2026-12-02 评审）：sig 是双通道指纹——≤256KB 小读数用内容 sha256（cp -p/git 还原保 mtime
 # 的改写立即失效，d21890f 还原 49 份料正是这个场景）；>256KB（24MB 级 defect 点云）用
+# （注：d21890f 属 2026-12-03 压缩前的工具仓历史，已不可解析；
+#   「还原 49 份料」这一场景的判据现以本注释与双通道指纹实现为准。）
 # (mtime_ns, size, st_ino) 身份指纹，避免每请求全量 hash 100MB。淘汰 size-aware LRU
 # （_meta_evict），只 pop 键不碰值内 dict——与下方 :849「别 pop」注释同源纪律。
 _META_SIG_SMALL = 256 * 1024
@@ -188,6 +190,9 @@ def _meta_sig(fp):
     """读数指纹（L3 双通道）：小文件内容 sha256、大文件 (mtime_ns, size, st_ino)。
 
     纯 mtime 键的病根：cp -p / git restore 保 mtime 的改写不会失效——正是 d21890f 还原
+    # 49 份料的场景（当时服务若在跑就会继续端旧摘要）。st_ino 变化 = 文件被整份替换
+    # （cp/restore 的实现路径），mtime_ns 兜住「同 inode 被原地改写」的极端。
+    # 注：d21890f 属 2026-12-03 压缩前的工具仓历史，已不可解析（见上方同族注）。
     49 份料的场景（当时服务若在跑就会继续端旧摘要）。st_ino 变化 = 文件被整份替换
     （cp/restore 的实现路径），mtime_ns 兜住「同 inode 被原地改写」的极端。
     """
@@ -257,7 +262,8 @@ def defect_meta(fp):
                 # 前端 matchAssetDefect 拿它在同 stem 候选里挑全量件，别再按 mtime 让 sample-only 旧件冒充。
                 "seam_worst_mm": d.get("seam_worst_mm"),
                 # L4（2026-12-02 评审）：同 stem 双全量件 mtime 打平时的次级键——导出器自报时间，
-                # 抗 cp -p/git 还原场景的 mtime 失真（与 d21890f 还原 49 份料同族）。老读数缺省 undefined。
+                # 抗 cp -p/git 还原场景的 mtime 失真（与 d21890f 还原 49 份料同族；该哈希属 2026-12-03
+                # 压缩前历史，已不可解析）。老读数缺省 undefined。
                 "generated": d.get("generated"),
             }
     _META_CACHE[fp] = (sig, meta)
