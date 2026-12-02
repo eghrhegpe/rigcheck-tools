@@ -10,14 +10,26 @@
 判据（几何，不靠纹理/不靠目检）：
   1. 正面轴 = 脚踝→脚趾的世界位移的水平分量方向（脚趾指哪 = 面朝哪）。
      取 DEF-toe.* 相对 DEF-foot.*；没有 toe 骨就用 shin 骨兜底。
-  2. rig 约定是否 canonical：Blender/Rigify 惯例是「面朝 -Y 时角色左手在 +X」。
+  2. rig 左右是否 canonical：Blender/Rigify 惯例是「面朝 -Y 时角色左手在 +X」。
      记 L = up × f（up=+Z，f=水平朝向向量）为解剖学左手方向；
      若 `.L` 骨落在 -L 侧 → rig 与 canonical 不一致。
      **注意**：这一条只说明「rig 约定 vs canonical」，**不能证明身体被镜像**
      （镜像要拿网格对设定图/原始网格比，那是另一条线）。
   3. 交付基准（2026-11-30 定，`docs/172`）：**facing = +Y**（Blender）= 引擎 **−Z**（VRM 0.x）。
-     全仓 8 件交付件实测一致 +Y；`canonical_facing` 字段按此判定，不再按 Blender 惯例 −Y。
+     全仓 8 件交付件实测一致 +Y。
      朝向不对的件 = 交付后与存量件反向，必须在绑骨前定下来（偏航 180° 就够）。
+
+**术语消歧（2026-12-02，R35-F1）**：本文件输出两个正交的量，过去都叫 canonical，
+于是同一批 8 件在 `docs/125`（左右标注）标「非canonical」、在 `docs/172`（朝向轴）标
+「canonical_facing=true 全绿」——读者同时读到两个相反结论。现改名：
+
+| 字段 | 指什么 | 本仓基准 |
+|---|---|---|
+| `facing_spec_ok` | **朝向轴**是否合规（面朝方向对不对） | `facing == "+Y"`（= 引擎 −Z，VRM 0.x，2026-11-30 定） |
+| `l_side` | **左右骨标注**是否 canonical（`.L` 落在解剖左手侧与否） | 与朝向轴无关；7/8 指针件非canonical（`docs/125` L2） |
+
+`canonical_facing` 旧名保留为**别名**（同值），读 JSON 的旧脚本不至于当场炸；
+新代码/新文档一律用 `facing_spec_ok`。
 
 用法：
   python _rigcheck/facing.py x.glb            # 自动拉 blender 跑（人读）
@@ -81,8 +93,11 @@ def detect_facing(arm):
     f[axis] = sign
     facing = AXIS_LABEL[(int(f[0]), int(f[1]))]
 
-    # rig 约定 vs canonical：解剖左手方向 L = up × f = (-f.y, f.x)
+    # 解剖左手方向 L = up × f = (-f.y, f.x)
     Ldir = np.array([-f[1], f[0]])
+
+    # 左右骨标注是否 canonical（`.L` 是否落在解剖左手侧）——与 `facing_spec_ok` 正交，
+    # 两个量过去都叫 canonical（2026-12-02 R35-F1 消歧改名）。
     lside = "未知"
     thL = _find_bone(arm, ("def-thigh.l", "thigh.l", "upleg.l"))
     thR = _find_bone(arm, ("def-thigh.r", "thigh.r", "upleg.r"))
@@ -92,6 +107,7 @@ def detect_facing(arm):
         if np.linalg.norm(v) > 1e-6:
             lside = "canonical(.L 在解剖左手侧)" if np.dot(v, Ldir) > 0 else \
                     "非canonical(.L 落在解剖右手侧 → rig 左右与标准相反)"
+    facing_spec_ok = (facing == "+Y")
     return {
         "ok": True,
         "armature": arm.name,
@@ -101,8 +117,11 @@ def detect_facing(arm):
         "base_bone": base.name,
         "toe_minus_base": [round(float(x), 4) for x in d],
         "l_side": lside,
-        "canonical_facing": (facing == "+Y"),
-        "note": "front 相机应放在 facing 一侧；本仓基准 = facing +Y（= 引擎 −Z，VRM 0.x，2026-11-30 定，见 docs/172）",
+        # 朝向轴是否合规（R35-F1：与 l_side 的左右 canonical 正交，旧名 canonical_facing 保留为别名）
+        "facing_spec_ok": facing_spec_ok,
+        "canonical_facing": facing_spec_ok,
+        "note": "front 相机应放在 facing 一侧；本仓基准 = facing +Y（= 引擎 −Z，VRM 0.x，2026-11-30 定，见 docs/172）。"
+                "facing_spec_ok=朝向轴是否合规；l_side=左右骨标注是否 canonical（两量正交，勿混读，见 R35-F1）",
     }
 
 

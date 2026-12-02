@@ -6,8 +6,8 @@
 权重存在 ≠ 绑定成立。缺 Armature 修改器 / 修改器指向别的骨架 / 顶点组名对不上骨名，
 都会导出成 skins:0 的 GLB（引擎里就是静态模型）。
 
-R8-F2：`--out` 给出一份机器可读报告（{"records": [...]}），供 run.py 直接读，
-不再让 parse_bind 用正则反解 stdout（打印格式一改就静默失配）。人读文本照旧打印。
+R8-F2：`--out` 给出一份机器可读报告（{"records": [...]}），供 run.py 直接读。
+人读文本照旧打印，但**不再是判据通道**——run.py deliver 拿不到 JSON 就按无读数退出（R31-F1）。
 """
 import json
 import sys

@@ -7,6 +7,48 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
+
+# 仓库根（本文件在 _rigcheck/ 下；AGENTS：_rigcheck 是 clone 到本目录的独立仓库）
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def repo_rel(p) -> str:
+    """读数里的件路径：仓库内一律存 POSIX 相对路径，仓库外才保留绝对路径。
+
+    AGENTS「路径只写仓库相对路径」（绝对路径换机即废；2026-12-02 实测 reports/ 读数里
+    路径型引用 48.4% 含盘符）。**消费侧必须兼容老读数的绝对形式**——
+    见 status_scan 的 seam source 归属解析；只改写侧会让旧读数当场失去归属。
+    """
+    if not p:
+        return ""
+    q = Path(str(p))
+    # 相对输入按 CWD 解析（与旧写法 os.path.abspath 同语义）：探针多由 run.py 在
+    # _rigcheck/ 或仓库根起 blender，按根拼会把 reports/ 这类相对路径接错地方。
+    q = (q if q.is_absolute() else Path.cwd() / q).resolve()
+    try:
+        return q.relative_to(REPO_ROOT).as_posix()
+    except ValueError:
+        return q.as_posix()
+
+def resolve(p):
+    """读数里的件路径 → 绝对 Path（`repo_rel` 的读侧对偶）。
+
+    相对写法先按 CWD、再按仓库根找第一个存在的（探针既可能由 run.py 在仓库根起，
+    也可能在 `_rigcheck/` 下起）；历史读数的绝对写法原样返回。
+    都不存在时返回仓库根拼的那条，让调用方自己判 `exists()` 并报「件丢失」，
+    而不是在这里静默返回一个指向 CWD 的假路径。
+    """
+    if not p:
+        return None
+    q = Path(str(p))
+    if q.is_absolute():
+        return q
+    for base in (Path.cwd(), REPO_ROOT):
+        c = base / q
+        if c.exists():
+            return c
+    return REPO_ROOT / q
 
 # 闸门口径唯一来源：AGENTS「四条闸门」＝ 身高 × 0.9%（边长绝对增量，mm）。
 # 2026-11-29 锐评 R9-F6 实测前有三种写法（0.009 / 0.9/100 / 带 max(1.0)），口径唯一而实现三份。
@@ -74,6 +116,54 @@ FLAG_CODE_HEALTHY = 0
 FLAG_CODE_UNKNOWN = 6
 
 
+# ── S3 白模体检判据（2026-12-02 收口，瓶颈分析 P2）────────────────────────
+# 此前这些阈值逐字散写在 part_peek / obj_peek / rigfit 三处：同一判据改一处漏两处，
+# 且「suspect 文案」成为事实契约（FLAG_SPEC 按子串反推类别码）。数值一律与旧内联版
+# 逐字相同——本轮只收口不改判据；改任何一条 = 判据变更，须带 docs 证据并 TOOL_REV+1。
+WELD_TOL_DIGITS = 4            # 0.1mm 网格量化：round(coord, 4)（米制下即 0.1mm）
+S3_ZERO_VOL_EPS = 1e-8         # 零体积薄片阈值（part_peek.sheet / obj_peek.sheet_comps 共用）
+S3_HOLE_RATIO = 0.5            # multi 件破口占比红线（docs/712：只有 multi 才走此判据）
+S3_NM_RATIO = 0.02             # 逐件非流形边/顶点占比红线（docs/119 按比例判的校准产物）
+S3_SPLIT_VERTS = 30            # 碎/开壳分界：≥30 顶点叫「碎」，以下叫「开壳」（part_peek）
+S3_COMPONENT_GATE = 100        # 未焊连通块红线（rigfit ③；docs/400 存量 929–1,073 块）
+S3_WELDED_OK_GATE = 100        # 焊后仍 >100 块 = 焊救不动，回生成端降件数（rigfit ③）
+
+
+def weld_key(x: float, y: float, z: float) -> tuple[int, int, int]:
+    """焊接量化键（唯一实现）。改 WELD_TOL_DIGITS 只改这里，别在调用方各写 round()。"""
+    return (round(x, WELD_TOL_DIGITS), round(y, WELD_TOL_DIGITS), round(z, WELD_TOL_DIGITS))
+
+
+def uf_find(parent: list, a: int) -> int:
+    """并查集 find（路径压缩）。"""
+    while parent[a] != a:
+        parent[a] = parent[parent[a]]
+        a = parent[a]
+    return a
+
+
+def uf_union(parent: list, a: int, b: int) -> None:
+    """并查集 union（按根归并）。此前 obj_peek._ufind / part_peek find+union /
+    part_peek 壳并查集 / _bowtie_verts 局部版共 4 份逐字同构实现，收敛到此。"""
+    ra, rb = uf_find(parent, a), uf_find(parent, b)
+    if ra != rb:
+        parent[rb] = ra
+
+
+def components_from_faces(faces, capacity: int):
+    """面共享顶点 → 连通块分组。并查集表按 capacity 开（调用方传 nv+1，覆盖 remap 值域与
+    未被面引用的孤立顶点）。返回 (parent, {root: 顶点集合})；调用方用 uf_find(parent, v) 取根。"""
+    parent = list(range(capacity))
+    for idx in faces:
+        for v in idx:
+            uf_union(parent, idx[0], v)
+    groups: dict[int, set] = {}
+    for idx in faces:
+        for v in idx:
+            groups.setdefault(uf_find(parent, v), set()).add(v)
+    return parent, groups
+
+
 def flag_of(suspect: str) -> int:
     """suspect 串 → 类别码（0 空 / 6 未识别）。按 FLAG_SPEC 顺序取首个命中 = 处置优先级最高者。"""
     s = (suspect or "").strip().lower()
@@ -98,6 +188,11 @@ BUDGET_TIERS = {
     # 目标 ≤1,500。bones=0 表示不查骨数（道具通常无骨）。
     "prop":      {"tri": 1500,  "bones": 0},
 }
+
+# 骨数合规下限（AGENTS「入场预算」：≥60 且含手指链）。与 tier 的**目标骨数**是两回事——
+# pc 档目标 150，未达只报 BONES_LOW（提示该网格该补骨），不等于不合格；60 以下才是合规红线。
+# 2026-12-01 收口：此前 60 散在 run.py 提示文案、rigfit 预测档与 viewer 前端三处手抄。
+BONES_MIN = 60
 
 # 迁移快照夹（2026-11-30，docs/148）：docs/148 存储改造把旧布局整树搬来备份、按 v3 命名迁回根后，
 # 物理保留在盘上当快照，**整夹退出版本控制**（.gitignore 已排除，3.7 GB 模型也不该进 git）。
@@ -338,7 +433,7 @@ def load_obj_faces(path):
                 faces.append([int(t.split("/")[0]) for t in line.split()[1:]])
     qmap, remap = {}, {}
     for i, (x, y, z) in enumerate(zip(xs, ys, zs), 1):
-        key = (round(x, 4), round(y, 4), round(z, 4))
+        key = weld_key(x, y, z)
         if key in qmap:
             remap[i] = qmap[key]
         else:
@@ -432,10 +527,11 @@ def weld_remap(xs, ys, zs):
     R17-F5（R16-F6 的正确收敛物）：obj_peek 与 part_peek 的 qmap/remap 段逐字重复；
     `components()` 是边列表并查集，与「按量化键合并重复坐标」不是一件事，别混用。
     两消费方拿到 remap 后各自重建面拓扑（消费形态不同，不强并）。
+    量化键单源 weld_key（2026-12-02 P2 收口，round(x,4) 不再逐处硬写）。
     """
     qmap, remap = {}, {}
     for i, (x, y, z) in enumerate(zip(xs, ys, zs), 1):
-        key = (round(x, 4), round(y, 4), round(z, 4))
+        key = weld_key(x, y, z)
         if key in qmap:
             remap[i] = qmap[key]
         else:

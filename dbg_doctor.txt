@@ -1,0 +1,305 @@
+
+── doctor/status ────────────────────────────────────────
+全树状态 status（root=.）
+
+资产                          指针 证据        status            交付  红/黄
+千恋万花-丛雨                 S5   S2·S4·S5  PASS_WITH_LIMITS  在    0/2
+千恋万花-常陆茉子             S5   S2·S4·S5  PASS_WITH_LIMITS  在    0/2
+千恋万花-朝武芳乃             S4   S2·S4·S5  PASS_WITH_LIMITS  在    0/0
+千恋万花-蕾娜                 S1   —          —                —    0/1
+千恋万花-鞍马小春             S4   S2·S4·S5  PASS_WITH_LIMITS  在    0/2
+千恋万花-马庭芦花             S5   S2·S4·S5  PASS_WITH_LIMITS  在    0/0
+战舰少女-独角兽               S4   S2·S4·S5  PASS_WITH_LIMITS  在    0/2
+樱花云-所长                   S1   —          —                —    0/1
+永不枯萎的世界与终焉之花-莲   S4   S2·S4·S5  PASS_WITH_LIMITS  在    0/2
+碧蓝航线-独角兽               S4   S2·S4·S5  PASS_WITH_LIMITS  在    0/2
+闪耀星骑士-百可花             S1   —          —                —    0/1
+闪耀星骑士-静羽-心愿          S1   —          —                —    0/1
+
+非资产目录: docs  reports  upstream
+
+== 要动手的资产（可能需要重新生成）==
+  · 千恋万花-丛雨: 版本链有 S5 件 congyu_textured 高于交付指针（asset.json 交付指针在 S4 件；说明.md 声称 S5）：若 S5 已完，翻 asset.json 指针到该件
+  · 千恋万花-常陆茉子: 证据集含 S5（贴图/探针读数）但版本链无 ≥S5 件：S5 成品命名可能不含 tex（如 *_rigged_vN）——翻 asset.json 指针到该件，或改名后重跑 status
+  · 千恋万花-朝武芳乃: 版本链有 S5 件 fangnai_rigged_tex 高于交付指针（asset.json 交付指针在 S4 件；说明.md 声称 S4）：若 S5 已完，翻 asset.json 指针到该件
+  · 千恋万花-蕾娜: 外来件未过闸门：S1 起验收（obj_peek / glb_gate）或明确标为素材
+  · 千恋万花-鞍马小春: 版本链有 S5 件 koharu_textured_pbr 高于交付指针（asset.json 交付指针在 S4 件；说明.md 声称 S4）：若 S5 已完，翻 asset.json 指针到该件
+  · 千恋万花-马庭芦花: 版本链有 S5 件 luhua_textured_v7 高于交付指针（asset.json 交付指针在 S4 件；说明.md 声称 S5）：若 S5 已完，翻 asset.json 指针到该件
+  · 樱花云-所长: 外来件未过闸门：S1 起验收（obj_peek / glb_gate）或明确标为素材
+  · 闪耀星骑士-百可花: 外来件未过闸门：S1 起验收（obj_peek / glb_gate）或明确标为素材
+  · 闪耀星骑士-静羽-心愿: 外来件未过闸门：S1 起验收（obj_peek / glb_gate）或明确标为素材
+
+== 黄（记录/指针可疑）==
+  [黄] 千恋万花-丛雨 STAMPED_BASELINE: files.blend 内容 = 补写指纹（c7d339ff，建于 2026-12-01T07:59:14+08:00），但固化在 2026-11-29T13:34:40+08:00、文件 mtime 2026-11-29T18:30:00+08:00：冻结→mtime 之间是否重导过，事后指纹查不出来。要真自证就重跑 deliver/manifest 一起冻结。
+  [黄] 千恋万花-丛雨 STAMPED_BASELINE: files.glb 内容 = 补写指纹（ed005377，建于 2026-12-01T07:59:14+08:00），但固化在 2026-11-29T13:34:40+08:00、文件 mtime 2026-11-29T18:30:00+08:00：冻结→mtime 之间是否重导过，事后指纹查不出来。要真自证就重跑 deliver/manifest 一起冻结。
+  [黄] 千恋万花-常陆茉子 STAMPED_BASELINE: files.blend 内容 = 补写指纹（2db98d1e，建于 2026-12-01T07:59:15+08:00），但固化在 2026-11-29T02:11:55+08:00、文件 mtime 2026-11-29T18:30:49+08:00：冻结→mtime 之间是否重导过，事后指纹查不出来。要真自证就重跑 deliver/manifest 一起冻结。
+  [黄] 千恋万花-常陆茉子 STAMPED_BASELINE: files.glb 内容 = 补写指纹（8a27c316，建于 2026-12-01T07:59:15+08:00），但固化在 2026-11-29T02:11:55+08:00、文件 mtime 2026-11-29T18:30:49+08:00：冻结→mtime 之间是否重导过，事后指纹查不出来。要真自证就重跑 deliver/manifest 一起冻结。
+  [黄] 千恋万花-蕾娜 NOT_DELIVERED: 有外来 GLB（生成源（混元3d-3.0）/ 等 1 个）但无 asset.json：未过闸门
+  [黄] 千恋万花-鞍马小春 STAMPED_BASELINE: files.blend 内容 = 补写指纹（8ed1a103，建于 2026-12-01T07:59:15+08:00），但固化在 2026-11-29T17:42:24+08:00、文件 mtime 2026-11-29T18:58:59+08:00：冻结→mtime 之间是否重导过，事后指纹查不出来。要真自证就重跑 deliver/manifest 一起冻结。
+  [黄] 千恋万花-鞍马小春 STAMPED_BASELINE: files.glb 内容 = 补写指纹（0e2720c2，建于 2026-12-01T07:59:15+08:00），但固化在 2026-11-29T17:42:24+08:00、文件 mtime 2026-11-29T18:58:59+08:00：冻结→mtime 之间是否重导过，事后指纹查不出来。要真自证就重跑 deliver/manifest 一起冻结。
+  [黄] 战舰少女-独角兽 STAMPED_BASELINE: files.blend 内容 = 补写指纹（46c9f983，建于 2026-12-01T07:59:15+08:00），但固化在 2026-11-29T10:20:24+08:00、文件 mtime 2026-11-29T18:54:50+08:00：冻结→mtime 之间是否重导过，事后指纹查不出来。要真自证就重跑 deliver/manifest 一起冻结。
+  [黄] 战舰少女-独角兽 STAMPED_BASELINE: files.glb 内容 = 补写指纹（ad315657，建于 2026-12-01T07:59:15+08:00），但固化在 2026-11-29T10:20:24+08:00、文件 mtime 2026-11-29T18:54:50+08:00：冻结→mtime 之间是否重导过，事后指纹查不出来。要真自证就重跑 deliver/manifest 一起冻结。
+  [黄] 樱花云-所长 NOT_DELIVERED: 有外来 GLB（生成源（混元3d-3.0）/ 等 1 个）但无 asset.json：未过闸门
+  [黄] 永不枯萎的世界与终焉之花-莲 STAMPED_BASELINE: files.blend 内容 = 补写指纹（82b744b9，建于 2026-12-01T07:59:15+08:00），但固化在 2026-11-29T03:54:23+08:00、文件 mtime 2026-11-29T18:55:56+08:00：冻结→mtime 之间是否重导过，事后指纹查不出来。要真自证就重跑 deliver/manifest 一起冻结。
+  [黄] 永不枯萎的世界与终焉之花-莲 STAMPED_BASELINE: files.glb 内容 = 补写指纹（a8e2e08f，建于 2026-12-01T07:59:15+08:00），但固化在 2026-11-29T03:54:23+08:00、文件 mtime 2026-11-29T18:55:56+08:00：冻结→mtime 之间是否重导过，事后指纹查不出来。要真自证就重跑 deliver/manifest 一起冻结。
+  [黄] 碧蓝航线-独角兽 STAMPED_BASELINE: files.blend 内容 = 补写指纹（28c4e83f，建于 2026-12-01T07:59:16+08:00），但固化在 2026-11-29T09:47:11+08:00、文件 mtime 2026-11-29T18:55:29+08:00：冻结→mtime 之间是否重导过，事后指纹查不出来。要真自证就重跑 deliver/manifest 一起冻结。
+  [黄] 碧蓝航线-独角兽 STAMPED_BASELINE: files.glb 内容 = 补写指纹（5cc98710，建于 2026-12-01T07:59:16+08:00），但固化在 2026-11-29T09:47:11+08:00、文件 mtime 2026-11-29T18:55:29+08:00：冻结→mtime 之间是否重导过，事后指纹查不出来。要真自证就重跑 deliver/manifest 一起冻结。
+  [黄] 闪耀星骑士-百可花 NOT_DELIVERED: 有外来 GLB（智能网格/ 等 6 个）但无 asset.json：未过闸门
+  [黄] 闪耀星骑士-静羽-心愿 NOT_DELIVERED: 有外来 GLB（生成源（混元3d-3.0）/ 等 1 个）但无 asset.json：未过闸门
+
+== 资产明细 ==
+
+  == 千恋万花-丛雨 ==  PASS_WITH_LIMITS @ 2026-11-29 13:34
+    版本链: ARP绑骨参考坐标 → ARP绑骨成品 → congyu_jindoufu_v4 → congyu_school_v4 → congyu_rigged_v2(S2) → congyu_rigged_v3(S2) → congyu_animated(S4) → congyu_sym_animated(S4)←指针 → congyu_tripo_animated(S4) → congyu_textured(S5)
+    证据: S2·S4·S5 | tri 49,777 / joints 73 / morph 0
+    指针: 说明.md→S5（当前 S5 完） | obj×18 + 外来glb×1 | .work 有
+    [黄] STAMPED_BASELINE: files.blend 内容 = 补写指纹（c7d339ff，建于 2026-12-01T07:59:14+08:00），但固化在 2026-11-29T13:34:40+08:00、文件 mtime 2026-11-29T18:30:00+08:00：冻结→mtime 之间是否重导过，事后指纹查不出来。要真自证就重跑 deliver/manifest 一起冻结。
+    [黄] STAMPED_BASELINE: files.glb 内容 = 补写指纹（ed005377，建于 2026-12-01T07:59:14+08:00），但固化在 2026-11-29T13:34:40+08:00、文件 mtime 2026-11-29T18:30:00+08:00：冻结→mtime 之间是否重导过，事后指纹查不出来。要真自证就重跑 deliver/manifest 一起冻结。
+    → 行动: 版本链有 S5 件 congyu_textured 高于交付指针（asset.json 交付指针在 S4 件；说明.md 声称 S5）：若 S5 已完，翻 asset.json 指针到该件
+
+  == 千恋万花-常陆茉子 ==  PASS_WITH_LIMITS @ 2026-11-29 02:11
+    版本链: matsuri_rigged_v4(S2) → matsuri_rigged_v5(S2) → matsuri_rigged_v6(S2) → matsuri_rigged_v7(S2) → matsuri_animated(S4) → matsuri_tripo_animated(S4)←指针
+    证据: S2·S4·S5 | tri 49,890 / joints 73 / morph 0
+    指针: 说明.md→S5（当前 S5 完） | obj×13 + 外来glb×1 | .work 有
+    [黄] STAMPED_BASELINE: files.blend 内容 = 补写指纹（2db98d1e，建于 2026-12-01T07:59:15+08:00），但固化在 2026-11-29T02:11:55+08:00、文件 mtime 2026-11-29T18:30:49+08:00：冻结→mtime 之间是否重导过，事后指纹查不出来。要真自证就重跑 deliver/manifest 一起冻结。
+    [黄] STAMPED_BASELINE: files.glb 内容 = 补写指纹（8a27c316，建于 2026-12-01T07:59:15+08:00），但固化在 2026-11-29T02:11:55+08:00、文件 mtime 2026-11-29T18:30:49+08:00：冻结→mtime 之间是否重导过，事后指纹查不出来。要真自证就重跑 deliver/manifest 一起冻结。
+    → 行动: 证据集含 S5（贴图/探针读数）但版本链无 ≥S5 件：S5 成品命名可能不含 tex（如 *_rigged_vN）——翻 asset.json 指针到该件，或改名后重跑 status
+
+  == 千恋万花-朝武芳乃 ==  PASS_WITH_LIMITS @ 2026-11-29 20:12
+    版本链: 朝武芳乃-居家服-v4-4k_rigged(S2) → 朝武芳乃-私服-v4-4k_rigged(S2) → fangnai_animated(S4) → fangnai_sym_animated(S4)←指针 → fangnai_tripo_animated(S4) → fangnai_rigged_tex(S5)
+    证据: S2·S4·S5 | tri 48,512 / joints 73 / morph 0
+    指针: 说明.md→S4（当前 S4 完） | obj×23 + 外来glb×7 | .work 有
+    → 行动: 版本链有 S5 件 fangnai_rigged_tex 高于交付指针（asset.json 交付指针在 S4 件；说明.md 声称 S4）：若 S5 已完，翻 asset.json 指针到该件
+
+  == 千恋万花-蕾娜 ==  无 asset.json
+    证据: — | tri/joints —（无 asset.json）
+    指针: 说明.md→S1（当前阶段：S1） | obj×1 + 外来glb×1 | .work 无
+    [黄] NOT_DELIVERED: 有外来 GLB（生成源（混元3d-3.0）/ 等 1 个）但无 asset.json：未过闸门
+    → 行动: 外来件未过闸门：S1 起验收（obj_peek / glb_gate）或明确标为素材
+
+  == 千恋万花-鞍马小春 ==  PASS_WITH_LIMITS @ 2026-11-29 17:42
+    版本链: koharu_rigged_v2(S2) → koharu_animated(S4) → koharu_sym_animated(S4)←指针 → koharu_tripo_animated(S4) → koharu_textured_pbr(S5)
+    证据: S2·S4·S5 | tri 59,968 / joints 73 / morph 0
+    指针: 说明.md→S4（当前 S4 完） | obj×1 + 外来glb×1 | .work 有
+    [黄] STAMPED_BASELINE: files.blend 内容 = 补写指纹（8ed1a103，建于 2026-12-01T07:59:15+08:00），但固化在 2026-11-29T17:42:24+08:00、文件 mtime 2026-11-29T18:58:59+08:00：冻结→mtime 之间是否重导过，事后指纹查不出来。要真自证就重跑 deliver/manifest 一起冻结。
+    [黄] STAMPED_BASELINE: files.glb 内容 = 补写指纹（0e2720c2，建于 2026-12-01T07:59:15+08:00），但固化在 2026-11-29T17:42:24+08:00、文件 mtime 2026-11-29T18:58:59+08:00：冻结→mtime 之间是否重导过，事后指纹查不出来。要真自证就重跑 deliver/manifest 一起冻结。
+    → 行动: 版本链有 S5 件 koharu_textured_pbr 高于交付指针（asset.json 交付指针在 S4 件；说明.md 声称 S4）：若 S5 已完，翻 asset.json 指针到该件
+
+  == 千恋万花-马庭芦花 ==  PASS_WITH_LIMITS @ 2026-11-29 19:14
+    版本链: luhua_rigged_v1(S2) → luhua_rigged_v2(S2) → luhua_animated(S4) → luhua_sym_animated(S4)←指针 → luhua_tripo_animated(S4) → luhua_textured_v3(S5) → luhua_textured_v4(S5) → luhua_textured_v5(S5) → luhua_textured_v6(S5) → luhua_textured_v7(S5)
+    证据: S2·S4·S5 | tri 52,158 / joints 73 / morph 0
+    指针: 说明.md→S5（当前 S5 完） | obj×5 + 外来glb×1 | .work 有
+    → 行动: 版本链有 S5 件 luhua_textured_v7 高于交付指针（asset.json 交付指针在 S4 件；说明.md 声称 S5）：若 S5 已完，翻 asset.json 指针到该件
+
+  == 战舰少女-独角兽 ==  PASS_WITH_LIMITS @ 2026-11-29 10:20
+    版本链: unicorn_girl_rigged(S2) → unicorn_girl_rigged_v7(S2) → unicorn_girl_animated(S4) → unicorn_tripo_animated(S4)←指针
+    证据: S2·S4·S5 | tri 45,824 / joints 73 / morph 0
+    指针: 说明.md→S4（当前 S4 完） | obj×5 + 外来glb×2 | .work 有
+    [黄] STAMPED_BASELINE: files.blend 内容 = 补写指纹（46c9f983，建于 2026-12-01T07:59:15+08:00），但固化在 2026-11-29T10:20:24+08:00、文件 mtime 2026-11-29T18:54:50+08:00：冻结→mtime 之间是否重导过，事后指纹查不出来。要真自证就重跑 deliver/manifest 一起冻结。
+    [黄] STAMPED_BASELINE: files.glb 内容 = 补写指纹（ad315657，建于 2026-12-01T07:59:15+08:00），但固化在 2026-11-29T10:20:24+08:00、文件 mtime 2026-11-29T18:54:50+08:00：冻结→mtime 之间是否重导过，事后指纹查不出来。要真自证就重跑 deliver/manifest 一起冻结。
+
+  == 樱花云-所长 ==  无 asset.json
+    证据: — | tri/joints —（无 asset.json）
+    指针: 说明.md→S1（当前阶段：S1） | obj×1 + 外来glb×1 | .work 有
+    [黄] NOT_DELIVERED: 有外来 GLB（生成源（混元3d-3.0）/ 等 1 个）但无 asset.json：未过闸门
+    → 行动: 外来件未过闸门：S1 起验收（obj_peek / glb_gate）或明确标为素材
+
+  == 永不枯萎的世界与终焉之花-莲 ==  PASS_WITH_LIMITS @ 2026-11-29 03:54
+    版本链: lian_tri_animated(S4)←指针 → lian_tri_atlas_animated(S4) → lian_tri_animated_v2(S4)
+    证据: S2·S4·S5 | tri 48,248 / joints 73 / morph 0
+    指针: 说明.md→S4（当前 S4 完） | obj×1 + 外来glb×5 | .work 有
+    [黄] STAMPED_BASELINE: files.blend 内容 = 补写指纹（82b744b9，建于 2026-12-01T07:59:15+08:00），但固化在 2026-11-29T03:54:23+08:00、文件 mtime 2026-11-29T18:55:56+08:00：冻结→mtime 之间是否重导过，事后指纹查不出来。要真自证就重跑 deliver/manifest 一起冻结。
+    [黄] STAMPED_BASELINE: files.glb 内容 = 补写指纹（a8e2e08f，建于 2026-12-01T07:59:15+08:00），但固化在 2026-11-29T03:54:23+08:00、文件 mtime 2026-11-29T18:55:56+08:00：冻结→mtime 之间是否重导过，事后指纹查不出来。要真自证就重跑 deliver/manifest 一起冻结。
+
+  == 碧蓝航线-独角兽 ==  PASS_WITH_LIMITS @ 2026-11-29 09:47
+    版本链: unicorn_animated(S4)←指针
+    证据: S2·S4·S5 | tri 51,239 / joints 73 / morph 0
+    指针: 说明.md→S4（当前 S4 完） | obj×4 + 外来glb×1 | .work 有
+    [黄] STAMPED_BASELINE: files.blend 内容 = 补写指纹（28c4e83f，建于 2026-12-01T07:59:16+08:00），但固化在 2026-11-29T09:47:11+08:00、文件 mtime 2026-11-29T18:55:29+08:00：冻结→mtime 之间是否重导过，事后指纹查不出来。要真自证就重跑 deliver/manifest 一起冻结。
+    [黄] STAMPED_BASELINE: files.glb 内容 = 补写指纹（5cc98710，建于 2026-12-01T07:59:16+08:00），但固化在 2026-11-29T09:47:11+08:00、文件 mtime 2026-11-29T18:55:29+08:00：冻结→mtime 之间是否重导过，事后指纹查不出来。要真自证就重跑 deliver/manifest 一起冻结。
+
+  == 闪耀星骑士-百可花 ==  无 asset.json
+    证据: — | tri/joints —（无 asset.json）
+    指针: 说明.md→S1（当前阶段：S1） | obj×2 + 外来glb×6 | .work 有
+    [黄] NOT_DELIVERED: 有外来 GLB（智能网格/ 等 6 个）但无 asset.json：未过闸门
+    → 行动: 外来件未过闸门：S1 起验收（obj_peek / glb_gate）或明确标为素材
+
+  == 闪耀星骑士-静羽-心愿 ==  无 asset.json
+    证据: — | tri/joints —（无 asset.json）
+    指针: 说明.md→S1（当前阶段：S1） | obj×7 + 外来glb×1 | .work 有
+    [黄] NOT_DELIVERED: 有外来 GLB（生成源（混元3d-3.0）/ 等 1 个）但无 asset.json：未过闸门
+    → 行动: 外来件未过闸门：S1 起验收（obj_peek / glb_gate）或明确标为素材
+
+已交付（PASS*）资产的下一步 = S6 终产物：等定调再动手（docs/002 §十）；预算分档看 run.py budget。
+
+json → D:\GameDev\assets-3d-model\_rigcheck\reports\status.json
+
+── doctor/layout ────────────────────────────────────────
+
+存放规范闸门 layout（12 个资产目录）
+
+资产                                    硬  软  判定
+千恋万花-丛雨                           0   0   PASS
+千恋万花-常陆茉子                       0   0   PASS
+千恋万花-朝武芳乃                       0   2   待收编
+千恋万花-蕾娜                           0   0   PASS
+千恋万花-鞍马小春                       0   0   PASS
+千恋万花-马庭芦花                       0   0   PASS
+战舰少女-独角兽                         0   0   PASS
+樱花云-所长                             0   0   PASS
+永不枯萎的世界与终焉之花-莲             0   0   PASS
+碧蓝航线-独角兽                         0   0   PASS
+闪耀星骑士-百可花                       0   0   PASS
+闪耀星骑士-静羽-心愿                    0   0   PASS
+
+== 千恋万花-朝武芳乃 ==
+  [S] 参考图目录内非图片：居家服/参考图/本轮提示词.txt
+  [S] 参考图目录内非图片：私服/参考图/views/本轮实际提示词.txt
+  [i] S3.5 桥接检查数据（GUI 只读，docs/204）：S3.5检查.json
+  [i] 局部重绘候选数据（GUI 只读，docs/717）：局部重绘候选.json
+
+== 千恋万花-蕾娜 ==
+  [i] asset.json：无（绑骨验收后由 deliver 生成，不手填）
+
+== 樱花云-所长 ==
+  [i] asset.json：无（绑骨验收后由 deliver 生成，不手填）
+
+== 永不枯萎的世界与终焉之花-莲 ==
+  [i] 候选台账（主指针未翻时留根，翻指针后改名 asset.json）：asset_atlas_candidate.json
+
+== 闪耀星骑士-百可花 ==
+  [i] asset.json：无（绑骨验收后由 deliver 生成，不手填）
+
+== 闪耀星骑士-静羽-心愿 ==
+  [i] asset.json：无（绑骨验收后由 deliver 生成，不手填）
+
+[H] 硬违规=违反存放纪律；[S] 软项=存量待收编；[i] 提示。规范全文：docs/002-ASSET_STANDARD.md §存放与命名。
+
+── doctor/docslint ────────────────────────────────────────
+× docs/719-selfintersection_rest_census_2026-12-02.md 未收录进 docs/README.md 全量清单
+· docs/1000-viewer_baseline_chart_2026-12-01.md 无三位编号前缀（收录规则见 docs/README.md 末节）
+· docs/1001-multi_outfit_delivery_schema_2026-12-01.md 无三位编号前缀（收录规则见 docs/README.md 末节）
+· docs/1002-unified_dedup_2026-12-01.md 无三位编号前缀（收录规则见 docs/README.md 末节）
+· docs/1003-part_split_bind_guide_2026-12-02.md 无三位编号前缀（收录规则见 docs/README.md 末节）
+· docs/1004-redo_weld_textured_input_2026-12-02.md 无三位编号前缀（收录规则见 docs/README.md 末节）
+
+docs-lint：1 个问题 / 5 条提醒
+
+── doctor/table ────────────────────────────────────────
+<unknown>:4: SyntaxWarning: "\m" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\m"? A raw string is also an option.
+<unknown>:3: SyntaxWarning: "\p" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\p"? A raw string is also an option.
+
+table-check：0 个过期/不一致生成块
+
+── doctor/toollint ────────────────────────────────────────
+× 未挂进 016-tool_index_2026-11-29.md 的工具 1 个：
+   - cdp_harness
+toollint/index：144 个脚本 / 未挂 1 / 临时 0
+toollint/blender-path：旁路 0
+· .work 同名副本非薄壳 2 个（只告警，R9-F7）：
+   - 千恋万花-朝武芳乃\.work\fix_weights.py
+   - 千恋万花-朝武芳乃\.work\worst_edges.py
+toollint/shim-copies：2
+· `def main():` 裸摸 sys.argv 13 个（只告警；新脚本请用 def main(argv=None)，R9-F9）：
+   - anim_rot_probe.py
+   - arp_headless_patch.py
+   - arp_trial.py
+   - e1_gate.py
+   - e1_synthetic_test.py
+   - fix_joints_sym.py
+   - geodesic_bind.py
+   - glb_probe.py
+   - island_motion_bind.py
+   - obj_peek.py
+   - part_peek.py
+   - rig_anatomy.py
+   - selfint_peek.py
+toollint/entry-conv：13
+· docs 引用的 .work 脚本找不到实体 39 条（只告警，接 R7-F22）：
+   - .work/arp73/arm_dom.py
+   - .work/arp73/arm_graph.py
+   - .work/arp73/arp73_bind.py
+   - .work/arp73/arp_bleed.py
+   - .work/arp73/arp_drag2.py
+   - .work/arp73/arp_pose_shot.py
+   - .work/arp73/axis_shot.py
+   - .work/arp73/axis_try.py
+   - .work/arp73/bone_mass.py
+   - .work/arp73/facing_verify.py
+   - .work/arp73/finger_check.py
+   - .work/arp73/frill_shell.py
+   - .work/arp73/glb_axis_unit.py
+   - .work/arp73/glb_skin_axis.py
+   - .work/arp73/hair_rebind.py
+   - .work/arp73/hair_verify2.py
+   - .work/arp73/hair_vis.py
+   - .work/arp73/heat_bind.py
+   - .work/arp73/mk73.py
+   - .work/arp73/patch_arp.py
+   …… 其余 19 条略
+toollint/docs-work-refs：39
+× 直跑件打印 ✓⚠→ 却没有 stdio 编码兜底 10 个（入口加 rigcheck_util.ensure_utf8_stdio()，见 docs/143 修复 #6）：
+   - dimension_check.py
+   - home_shot.py
+   - parts_tab_check.py
+   - selfint_peek.py
+   - tab_insights_check.py
+   - uv_hot_check.py
+   - viewer_a11y_check.py
+   - viewer_contract_check.py
+   - vmode_check.py
+   - vtabs_config_check.py
+toollint/stdio-guard：缺兜底 10
+· 未收编且疑似重复的脚本 1 个（只告警；R15-F4——两套实现干同一件事，收编/合并/确认留档）：
+   - variant_selection_check（疑似 variant_select 的变体/副本）
+toollint/tools-registry：台账 15 / 盘上 144 / 缺文件 0 / 坏entry 0 / 未收编 88（疑似重复 1）
+toollint/pose-mode：存盘件踩默认 0
+toollint/uv-mirror：12 个镜像值一致
+toollint/flag-spec-mirror：5 条类别一致
+toollint/uv-code-tables：UV 11 码 / TEX 7 码 / 两 REV 同源
+× 白模 three.json 落后 part_peek 判据 4 组（R28-F9）：
+   - 千恋万花-常陆茉子 / 智能网格/常陆茉子-校服1.obj：parts.json 新 1.0h → 重新打开 3D tab 刷新缓存
+   - 千恋万花-常陆茉子 / 智能网格/常陆茉子-校服2.obj：parts.json 新 1.0h → 重新打开 3D tab 刷新缓存
+   - 千恋万花-常陆茉子 / 智能网格/常陆茉子-校服3.obj：parts.json 新 1.0h → 重新打开 3D tab 刷新缓存
+   - 千恋万花-常陆茉子 / 智能网格/常陆茉子-校服4.obj：parts.json 新 1.0h → 重新打开 3D tab 刷新缓存
+toollint/three-cache-fresh：落后 4
+toollint/outfit-source：primary_outfit 三处同口径
+toollint/manifest-ref-safety：--ref-view/--ref-art 只改 refs；裸重建被拒
+toollint/readout-abs-path：仓内绝对路径 0 份
+toollint/reports-root-frozen：新增 0 / 名单缺项 0
+toollint/unbound-name：未绑定 0
+
+── doctor/critique ────────────────────────────────────────
+· 分类表里从未被锐评覆盖过的域：['绑定', '动作', '贴图']（排下一轮时优先挑这些）
+
+critique-check：0 个问题
+
+── doctor/viewer ────────────────────────────────────────
+  前端 fetch 15 个 /api/*，后端实现 15 个
+  ✅ 端点集合对齐
+
+── doctor/viewer_js_syntax ────────────────────────────────────────
+  toollint/js-syntax：7 个 JS 源 / ESM check 失败 0
+
+── doctor/viewer_ai_contract ────────────────────────────────────────
+  契约清单：静态 160 · 动态 39 · URL 参数 11 · __V 成员 8 · 快照字段 26
+  · 生成式静态 testid（其中 10 个由 app.js spec 生成：vw-quad-btn, vw-tex-q-cost, vw-tex-q-slots, vw-uv-q-cost, vw-uv-q-method, vw-uv-q-quality, vw-variant-tab-3d, vw-variant-tab-data, vw-variant-tab-overview, vw-variant-tab-parts）
+  ✅ testid 集合、URL 参数与 window.__V API 都对齐清单
+
+── doctor/viewer_a11y_contract ────────────────────────────────────────
+  无障碍契约：静态属性 38 条 · 运行期属性 1 类 · CSS 底座 4 · 键盘 9 键 · 代码片段 18
+  ✅ ARIA 属性 / CSS 底座 / 键盘处理都对齐清单
+
+── doctor/deliver_contract ────────────────────────────────────────
+  deliver 链 3 环一致：gate:glb_gate→*_gate.json(--gate) / deform:probe_deform→*_deform.json(--probe) / anim:glb_probe→*_anim.json(--anim)
+
+── doctor/flowcheck ────────────────────────────────────────
+[SKIP] flowcheck 需要单资产 target（取件策略还会抓 .work 里的废弃件）
+       └ 指定后才会查：run.py doctor . --asset 千恋万花-丛雨
+
+── doctor/backup_manifest ────────────────────────────────────────
+  count = 558
+  total = 5.09 GB
+
+════════════════════════════════════════════════════════════
+doctor ❌ 未通过：docslint, toollint

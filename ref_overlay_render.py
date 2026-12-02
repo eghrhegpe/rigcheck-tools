@@ -1,8 +1,14 @@
 """ref_overlay_render.py — 为「设定图 vs 模型正视图」叠加校验渲一张**对齐好的模型轮廓蒙版**
 
-    blender -b --python ref_overlay_render.py -- --glb x.glb --params p.json --out mask.png
+    blender -b --python ref_overlay_render.py -- --model x.obj|x.glb --params p.json --out mask.png
 
 只做几何→像素这一件事，不判对错（判在 ref_overlay.py）。
+
+输入两类（2026-12-02 白模接入）：
+  * 交付 GLB（带骨架）：正面轴走 facing.detect_facing（脚趾骨指向，骨架侧）——既有行为不动。
+  * 白模 OBJ / 无骨 GLB：正面轴走 obj_facing.facing_from_scene（几何镜像拟合+平侧投票，docs/184）。
+    **判不出即 FACING_FAIL 退出**——硬编码回退会让 front/back 整个翻转而读数面浑然不觉
+    （AGENTS：朝向别靠眼睛、别硬编码）。params.view = front|back，back = 相机换到背面侧。
 
 为什么这样切：
   比例与锚点必须在**渲染前**定死（否则渲完再猜比例 = 必然错位）。
@@ -32,20 +38,23 @@ from rigcheck_util import argv_after_ddash  # noqa: E402
 def main():
     argv = argv_after_ddash()
     ap = {k: v for k, v in zip(argv[0::2], argv[1::2])} if len(argv) >= 2 else {}
-    glb = ap.get("--glb", "")
+    model = ap.get("--model", "") or ap.get("--glb", "")
     params_fp = ap.get("--params", "")
     out = ap.get("--out", "")
-    if not (glb and params_fp and out):
-        print("用法: --glb x.glb --params p.json --out mask.png")
+    if not (model and params_fp and out):
+        print("用法: --model x.obj|x.glb --params p.json --out mask.png")
         return 2
     with open(params_fp, encoding="utf-8") as f:
         P = json.load(f)
+    view = str(P.get("view", "front")).lower()
+    if view not in ("front", "back"):
+        print(f"BAD_VIEW {view}（只认 front|back）")
+        return 2
 
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.gltf(filepath=os.path.abspath(glb))
-
-    meshes = [ob for ob in bpy.context.scene.objects
-              if ob.type == "MESH" and len(ob.data.polygons)]
+    import riglib
+    meshes, _arms_all, _others = riglib.import_model(model)
+    # 与旧循环同口径：只数有面的 MESH（others 不再进顶点云——旧版本就按 MESH 过滤）
+    meshes = [ob for ob in meshes if len(ob.data.polygons)]
     if not meshes:
         print("NO_MESH")
         return 2
@@ -65,23 +74,52 @@ def main():
     big = [w for w in pts if len(w) >= 100] or pts
     V = np.vstack(big)
 
-    # ---- 正面轴（自动判）----
+    # ---- 正面轴（自动判，两条路）----
+    # 有骨架 → facing.detect_facing（脚趾骨指向，既有行为逐字不动）；
+    # 无骨架 → obj_facing 几何判据（docs/184）。几何路线**判不出/低置信就退出**：
+    # 静默回退会让 front/back 整体互换而 IoU 照样出数——正是「骨架能自洽地胡说」的镜像版。
     arms = [ob for ob in bpy.context.scene.objects if ob.type == "ARMATURE"]
-    if arms:
+    geo_info = None
+    manual = str(P.get("facing_front", "") or "")
+    if manual:
+        import obj_facing
+        if manual not in obj_facing._AXIS_VEC:
+            print(f"BAD_FACING {manual}（只认 +X/-X/+Y/-Y，水平轴）")
+            return 2
+        v3 = obj_facing._AXIS_VEC[manual]
+        f = np.array([v3[0], v3[1]], float)
+        info = {"ok": True, "l_side": "manual"}
+        print(f"FACING_MANUAL front={manual}（调用方登记，未经几何/骨架复核）")
+    elif arms:
         info = facing_mod.detect_facing(max(arms, key=lambda o: len(o.data.bones)))
+        print("FACING " + str(info))
+        if not info.get("ok"):
+            print("WARN 骨架朝向判不出，沿用旧回退 -Y")
+            f = np.array([0.0, -1.0])
+        else:
+            f = np.array(info["facing_vec"], float)
     else:
-        info = {"ok": False, "reason": "无骨架"}
-    print("FACING " + str(info))
-    if info.get("ok"):
-        f = np.array(info["facing_vec"], float)
-    else:
-        f = np.array([0.0, -1.0])
-    front = np.array([f[0], f[1], 0.0])
-    # 屏幕右方向必须是**相机的** local X。相机 local Z = front（朝 -front 看，
-    # local Y ≈ +Z），右手系下 local X = local Y × local Z = up × front = (-f1, f0)。
-    # 写反成 (f1, -f0) 会让模型在画面里左右镜像：此时 px(u) = W - cx_px + …，
+        import obj_facing
+        geo_info = obj_facing.facing_from_scene()
+        lab = geo_info.get("front")
+        conf = geo_info.get("confidence")
+        print("FACING_GEO " + str({k: geo_info.get(k) for k in
+              ("front", "back", "confidence", "axis_confidence", "sign_confidence", "reason")}))
+        if not geo_info.get("ok") or conf == "LOW" or lab not in obj_facing._AXIS_VEC:
+            print("FACING_FAIL 几何正面轴判不出/低置信 → 拒出数（宁可报错不产废数；"
+                  "复核用 run.py objface 或 obj_facing --render）")
+            return 2
+        v3 = np.array(obj_facing._AXIS_VEC[lab], float)
+        f = np.array([v3[0], v3[1]])   # 世界 up=Z 假定；水平分量即 facing_vec 同义
+        info = {"ok": True, "l_side": "geometry-route"}
+
+    fd = f if view == "front" else -f   # 相机所在侧：正面看 front，背面反侧
+    # 屏幕右方向必须是**相机的** local X。相机 local Z = fd（朝 -fd 看，
+    # local Y ≈ +Z），右手系下 local X = local Y × local Z = up × fd = (-fd1, fd0)。
+    # 写反成 (fd1, -fd0) 会让模型在画面里左右镜像：此时 px(u) = W - cx_px + …，
     # 模型中心落到 W-cx_px 而不是 cx_px —— 「越对齐越偏」的根因。
-    right = np.array([-front[1], front[0], 0.0])  # 屏幕右方向 = up × front
+    front = np.array([fd[0], fd[1], 0.0])
+    right = np.array([-front[1], front[0], 0.0])  # 屏幕右方向 = up × 相机侧向
     up = np.array([0.0, 0.0, 1.0])
 
     # ---- 模型在正视平面内的跨度 ----
@@ -99,8 +137,9 @@ def main():
     # 正面朝向的角色，其**解剖左手**在观众**右手边**（面对你时人的左手在你的右边）。
     # 屏幕右向坐标 u 越大 = 越靠画面右边。若 .L 侧的加权重心 u 明显小于 .R 侧，
     # 说明「左/右」相对标准人物是反的 —— 机器可判的镜像/标签证据，不靠肉眼看图。
-    # 注意：这读的是**骨架标签 + 权重**，不是解剖本身；非canonical 骨架（Tripo 线）
-    # 会在这里报 mirrored=True，那是标签问题，别当镜像结论用。
+    # 注意：这读的是**骨架标签 + 权重**，不是解剖本身；非canonical 骨架（Tripo 线历史件）
+    # 会在这里报 L_on_screen=left，那是标签问题，别当镜像结论用。
+    # （旧注释写的 `mirrored=True` 是一个已不存在的字段——实际字段是 verdict 字符串，R35-F5 修）
     def _is_side(nm, side):
         if not nm.endswith("." + side):
             return False
@@ -133,12 +172,19 @@ def main():
         dl, dr = uL / wL, uR / wR
         left_side = "left" if dl < dr else "right"
         # 判镜像前先问一句：**这个骨架的 .L 标签本身 canonical 吗**？
-        # 非canonical 骨架（Tripo 重绑线八件）在这里必然报「.L 在屏幕左」，
+        # 非canonical 骨架（Tripo 重绑线历史件八件）在这里报「.L 在屏幕左」，
         # 那是**标签问题**，不是「角色被镜像了」——不拦住就会误读。
+        # ⚠ 注意当前指针四件 *_sym_animated 里唯小春已修正为 canonical，它报「右」——
+        #   所以「非canonical 就报左」只对历史 tripo 件成立（docs/127 §五之三，2026-12-02 补）。
         l_side = str(info.get("l_side", ""))
         canon = l_side.lower().startswith("canonical")
         if canon:
-            verdict = "未镜像(相对标准人物)" if left_side == "right" else "**镜像**(相对标准人物)"
+            # 判词口径（R35-F5，2026-12-02）：本判据只判「骨架标签与该件朝向轴是否自洽」，
+            # **不与任何外部基准比较**。旧文案写「相对标准人物」——那个基准全文无定义，
+            # 读的人会以为判过与标准人物的绝对比对。改成自洽口径，并保留旧词便于对照旧读数。
+            verdict = ("未镜像(标签-朝向自洽；旧文案「相对标准人物」无外部基准，见 R35-F5)"
+                       if left_side == "right"
+                       else "**镜像**(标签-朝向自洽；旧文案「相对标准人物」无外部基准，见 R35-F5)")
         else:
             verdict = f"不可判镜像(骨架标签非canonical: {l_side[:24]})"
         chi_txt = (f"chirality_uL={dl:.4f} uR={dr:.4f} L_on_screen={left_side} "

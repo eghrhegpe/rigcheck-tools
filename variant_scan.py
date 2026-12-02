@@ -33,16 +33,36 @@ sys.path.insert(0, str(HERE))
 
 import part_peek          # noqa: E402  analyze(path) -> dict
 import obj_diff           # noqa: E402  diff_json(a, b) -> dict
+import uv_peek            # noqa: E402  main(path, json_out=...)（OBJ 生成源 UV 归口，720 §三②）
 import glb_uv_peek        # noqa: E402  main(path, json_out=...)
 import variant_select     # noqa: E402  write_selection(root, rec, dups) -> Path | None
 from status_scan import scan_tree   # noqa: E402
-from rigcheck_util import duplicate_variant_scope, variant_readout_stem   # noqa: E402
+from rigcheck_util import duplicate_variant_scope, repo_rel, resolve, variant_readout_stem   # noqa: E402
 
 
 def _want(dst: Path, src: Path, force: bool) -> bool:
     if force or not dst.exists():
         return True
     return dst.stat().st_mtime < src.stat().st_mtime   # 源件更新过才重算
+
+
+def _iter_source_variants(root: Path, rec: dict, dups: set, inner: dict):
+    """逐件 yield (path, rel, stem)：model_dirs 全部源件（OBJ+GLB，各自 sorted）统一出口。
+
+    L1（2026-12-02 评审）：parts / diff / UV 三处循环原来各自 for md in model_dirs +
+    variant_readout_stem（同一段判定抄 3 遍），改判据时漏一处就分叉。三处差异都留在
+    调用方表达：diff 只吃 OBJ 且按 sorted(objs) 相邻/组合配对（不从本生成器过滤，
+    那会丢 sorted 顺序保证）；UV 吃 objs+glbs。
+    惰性：每 model_dir 内联构造，不预收集全树——保持「三处各扫各的」现存语义，
+    中途文件增删时各循环的可见集合互不影响。
+    """
+    for md in rec.get("model_dirs") or []:
+        mdp = root / md["dir"]
+        for o in sorted(mdp / n for n in (md.get("objs") or []) + (md.get("glbs") or [])):
+            rel = str(o.relative_to(mdp)).replace("\\", "/")
+            stem = variant_readout_stem(
+                md["dir"], rel, o.stem in dups, o.stem in inner.get(md["dir"], set()))
+            yield o, rel, stem
 
 
 def scan_asset(root: Path, rec: dict, force: bool, no_diff: bool) -> dict:
@@ -52,37 +72,37 @@ def scan_asset(root: Path, rec: dict, force: bool, no_diff: bool) -> dict:
     udir = root / "_rigcheck" / "reports" / "uv" / adir
     dups, inner = duplicate_variant_scope(rec)   # 多服饰/同源子目录重名：读数防互相覆盖（docs/714、715 B4）
 
-    # ── 白模逐件：model_dirs（E1b 新字段）──
-    for md in rec.get("model_dirs") or []:
-        mdp = root / md["dir"]
-        objs = sorted(mdp / n for n in md.get("objs") or [])
-        glbs = sorted(mdp / n for n in md.get("glbs") or [])
-        for o in objs + glbs:
-            rel = str(o.relative_to(mdp)).replace("\\", "/")
-            inner_dup = o.stem in inner.get(md["dir"], set())
-            stem = variant_readout_stem(md["dir"], rel, o.stem in dups, inner_dup)
-            dst = pdir / (stem + "_parts.json")
-            if not _want(dst, o, force):
-                out["skipped"] += 1
+    # ── 白模逐件：model_dirs（E1b 新字段）──（源件遍历走 _iter_source_variants，L1 单源）
+    for o, rel, stem in _iter_source_variants(root, rec, dups, inner):
+        dst = pdir / (stem + "_parts.json")
+        if not _want(dst, o, force):
+            out["skipped"] += 1
+            continue
+        os.makedirs(pdir, exist_ok=True)
+        rep = part_peek.analyze(str(o))   # 2026-12-01：part_peek 已支持 .glb（docs/704）
+        dst.write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+        out["parts"] += 1
+        if o.suffix.lower() == ".glb":
+            out["glbs"] += 1
+
+    # ── 同目录两两 Δ（119 §五）；>6 版只比相邻对，防组合爆炸 ──
+    # diff 只吃 OBJ 对且按 model_dir 分组（跨目录不比），objs 的 sorted 序决定相邻对语义——
+    # 所以这条循环**不**走 _iter_source_variants（objs+glbs 混流会丢配对口径），就地构造。
+    if not no_diff:
+        for md in rec.get("model_dirs") or []:
+            mdp = root / md["dir"]
+            objs = sorted(mdp / n for n in md.get("objs") or [])
+            if len(objs) < 2:
                 continue
-            os.makedirs(pdir, exist_ok=True)
-            rep = part_peek.analyze(str(o))   # 2026-12-01：part_peek 已支持 .glb（docs/704）
-            dst.write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
-            out["parts"] += 1
-            if o.suffix.lower() == ".glb":
-                out["glbs"] += 1
-        # 同目录两两 Δ（119 §五）；>6 版只比相邻对，防组合爆炸
-        if not no_diff and len(objs) >= 2:
             pairs = list(itertools.combinations(objs, 2)) if len(objs) <= 6 \
                 else list(zip(objs, objs[1:]))
             for a, b in pairs:
                 # 多服饰跨源同名件 / 同源不同子目录重名：Δ 文件名同样得带区分前缀
+                ra, rb = str(a.relative_to(mdp)).replace("\\", "/"), str(b.relative_to(mdp)).replace("\\", "/")
                 sa = variant_readout_stem(
-                    md["dir"], str(a.relative_to(mdp)).replace("\\", "/"),
-                    a.stem in dups, a.stem in inner.get(md["dir"], set()))
+                    md["dir"], ra, a.stem in dups, a.stem in inner.get(md["dir"], set()))
                 sb = variant_readout_stem(
-                    md["dir"], str(b.relative_to(mdp)).replace("\\", "/"),
-                    b.stem in dups, b.stem in inner.get(md["dir"], set()))
+                    md["dir"], rb, b.stem in dups, b.stem in inner.get(md["dir"], set()))
                 dst = pdir / f"_diff_{sa}__{sb}.json"
                 if not _want(dst, max(a, b, key=lambda p: p.stat().st_mtime), force):
                     out["skipped"] += 1
@@ -91,15 +111,34 @@ def scan_asset(root: Path, rec: dict, force: bool, no_diff: bool) -> dict:
                 dst.write_text(json.dumps(obj_diff.diff_json(str(a), str(b)),
                                           ensure_ascii=False, indent=1), encoding="utf-8")
                 out["diffs"] += 1
-        # 同批基准版线索（docs/717）：只读上面落盘的 parts.json 聚合，不重算几何、不给质量分。
-        # 每次扫描都覆写——排序随新变体/重算读数变化时不需要额外缓存失效判断。
-        if variant_select.write_selection(root, rec, dups, inner):
-            out["selection"] += 1
+
+    # ── 生成源变体的 UV 读数（720 §三②「生成源 UV 读数没归口」收口）：
+    #    OBJ 走 uv_peek（带 tool_rev+src_sha，2026-12-02 评审补指纹）、GLB 走 glb_uv_peek，
+    #    统一落 reports/uv/<资产>/，stem 复用 variant_readout_stem（跨源同名防覆盖，715 B4）。
+    for o, rel, stem in _iter_source_variants(root, rec, dups, inner):
+        udst = udir / (stem + "_uv.json")
+        if not _want(udst, o, force):
+            out["skipped"] += 1
+            continue
+        os.makedirs(udir, exist_ok=True)
+        import contextlib, io
+        with contextlib.redirect_stdout(io.StringIO()):   # 探针打印不进汇总
+            if o.suffix.lower() == ".glb":
+                glb_uv_peek.main(str(o), json_out=str(udst))
+            else:
+                uv_peek.main(str(o), json_out=str(udst))
+        out["uv"] += 1
+
+    # ── 同批基准版线索（docs/717）——UV 读数落定后再聚合，uv_islands/uv_freshness 才是现算的 ──
+    # （write_selection 内部读 UV 读数 uv_islands_of；放 UV 循环前会拿到旧 json——
+    #   e388093 修过的顺序 bug，重构不许退回。）
+    if variant_select.write_selection(root, rec, dups, inner):
+        out["selection"] += 1
 
     # ── 指针 GLB 的 UV 读数（F6）：认 files.glb.raw，不猜文件名（红线③）──
     glb = ((rec.get("files") or {}).get("glb") or {})
     if glb.get("exists") and glb.get("path"):
-        gp = Path(glb["path"])
+        gp = resolve(glb["path"])   # status 的 files.*.path 已改仓内相对（docs/217）
         dst = udir / (gp.stem + "_uv.json")
         if _want(dst, gp, force):
             os.makedirs(udir, exist_ok=True)

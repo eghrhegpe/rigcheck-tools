@@ -1,8 +1,9 @@
 # AI生成
 """toollint.py — 工具仓静态规则闸门（索引覆盖 / 单一来源旁路 / 薄壳副本 / 入口约定 / docs引用的.work）
 
-十一条规则（1–5 源自 2026-11-29 锐评 R9-F4/F7/F9，6–8 见 `143`/`146`/R15/`147` §五，
-9–11 见 `195`/`707` 与 2026-12-01 `--ref-view` 事故）：
+十五条规则（1–5 源自 2026-11-29 锐评 R9-F4/F7/F9，6–8 见 `143`/`146`/R15/`147` §五，
+9–11 见 `195`/`707` 与 2026-12-01 `--ref-view` 事故，12 见 `215` §五，13 见 `217`，
+14 见 `218`，15 见台账 R31）：
 
 1. **索引覆盖**（原 run.py cmd_toollint 迁入）：`_rigcheck/*.py` 是否都在 `docs/016-*.md` 挂过一行。
    人肉维护的索引一旦过期，新工具就等于不存在。
@@ -33,14 +34,30 @@
 11. **manifest refs 入口保全**（2026-12-01）：`manifest.py --ref-view/--ref-art` 只许改 `refs`；
    实测单跑一次就把 `bind: ok→-`、`files.blend/glb` 指针清 null、`geometry/rig/checks` 整段洗掉。
    本闸在临时 fixture 上真跑该入口，逐键比对非 refs 段；同时要求「裸重建」与「refs 混重建参数」都拒绝。
+12. **未绑定名字**（2026-12-02）：脚本里「只被读取、整个文件从未绑定」的名字即硬失败。
+    R16 收敛把 `tripo_move_to_sym.py` 的 `fr = act.frame_range` 随循环删掉、print 还在读，
+    公共脚本当场跑不起来而 `py_compile` 与前 11 条全绿——语法抓不到、对拍靠人自觉，这条补静态兜底（`215` §五）。
+13. **读数不含仓内绝对路径**（2026-12-02）：`reports/**/*.json` 与 `*/asset.json` 里，整串以本仓库根
+    开头的值即硬失败（写侧单源 `rigcheck_util.repo_rel`，读侧对偶 `resolve`）。**仓外路径允许绝对**
+    （PMX 样本合集 / `C:/Users/…` 只能绝对，相对化会变悬空串）——`docs/217`。
+14. **reports 根级散件只减不增**（2026-12-02）：根级历史一次性件 328 个冻结进
+    `reports_root_baseline.FROZEN`，名单外新散件即硬红；合法落点是 `defect/<资产>/ · part/<资产>/ ·
+    <资产>_parts/`，跨资产一次性件进 `legacy/`——`docs/218`。
+15. **Blender 宿主声明对得上实现**（2026-12-02，台账 R31-F3）：`rigcheck_tools.TOOLS` 的 `runner`
+    决定 run.py 起不起 `blender -b`，所以「文件到底 import 不 import bpy」必须与它一致。
+    说 python 却碰 bpy = 进程内 import 当场炸；说 blender 却不碰 = 白起一次 Blender。
+    台账只登记 15 件、盘上 66 件 import bpy——差额只报数不判红（一次性试验件无需进编排表），
+    但这个数就是「要不要开 Blender 只能读源码」的真实水位，收敛它才算收口。
 
 退出码：索引缺失或 Blender 旁路或台账不一致或存盘件踩默认或 UV 镜像漂移或判据镜像漂移
-或 manifest refs 入口洗交付段 → 1；其余只告警。
+或 manifest refs 入口洗交付段或未绑定名字或读数含仓内绝对路径或 reports 根级冒出名单外散件
+或宿主声明分叉 → 1；其余只告警。
 """
 from __future__ import annotations
 
 import os
 import re
+import subprocess
 from pathlib import Path
 
 from rigcheck_util import SNAPSHOT_BACKUP_DIR  # 快照夹（docs/148）单一来源，勿手写中文全名
@@ -238,6 +255,47 @@ def check_tools_registry(root: Path, here: Path):
     return res
 
 
+# ------------------------------------------------------------------ 规则 15
+BLENDER_RUNNERS = ("blender_file", "blender_script")
+
+
+def _imports_bpy(path: Path) -> bool:
+    s = path.read_text(encoding="utf-8", errors="replace")
+    if re.search(r"^\s*(?:import\s+bpy\b|from\s+bpy\b)", s, re.M):
+        return True
+    # 2026-12-02：runpy 包装器（glb_probe）自己不再顶层 import bpy——bpy 经被包装探针间接用
+    # （import_model 收口后拆掉了顶 import）。对含 runpy.run_path 的文件按「碰 bpy」判：
+    # runner=blender_script 起进程仍是对的，不判红。
+    return bool(re.search(r"\bimport\s+runpy\b", s))
+
+
+def check_blender_dep(here: Path):
+    """`TOOLS.runner` 声明 vs 文件到底碰不碰 bpy（R31-F3，接规则 7）。
+
+    runner 是 run.py 的分派依据：`blender_*` 起 `blender -b`，`py`/`module` 走进程内 python。
+    两边分叉时「这条命令要不要开 Blender」只能读源码——AGENTS 那句「秒级、不开 Blender」全靠声明。
+    `runner=None`（run.py 不直接调用）不判宿主，缺文件由规则 7 报，这里不重复。
+    返回 (mismatch, undeclared, n_bpy)；undeclared 只报数——一次性试验件本就无需进编排表（同规则 7 口径）。
+    """
+    try:
+        import rigcheck_tools
+    except Exception as e:  # noqa: BLE001
+        return [], [], 0
+    bpy_files = [p.name for p in sorted(here.glob("*.py")) if _imports_bpy(p)]
+    mismatch, declared = [], set()
+    for name, m in rigcheck_tools.TOOLS.items():
+        f = here / m["file"]
+        runner = m.get("runner")
+        if runner is None or not f.is_file():
+            continue
+        declared.add(m["file"])
+        want_blender = runner in BLENDER_RUNNERS
+        if _imports_bpy(f) != want_blender:
+            mismatch.append((name, runner, _imports_bpy(f)))
+    undeclared = [n for n in bpy_files if n not in declared]
+    return mismatch, undeclared, len(bpy_files)
+
+
 # ------------------------------------------------------------------ 规则 8
 SAVE_KEYS = ("save_as_mainfile", "save_mainfile")
 
@@ -282,12 +340,46 @@ def check_pose_mode_on_save(here: Path):
 VIEWER_CONTRACT = Path("defect_viewer") / "js" / "readout_contract.js"
 
 
-def render_viewer_contract() -> str:
+# 探针源码里的 glTF 语义名（大写蛇形但不是判据码），AST 收集时要剔除。
+_PEEK_CODE_NOISE = {"POSITION", "TEXCOORD_0"}
+
+
+def _peek_codes(here: Path, rel: str):
+    """从探针脚本源码收集它输出的判据码（大写蛇形字符串字面量）。
+
+    2026-12-02 收口（docs/213 同族）：UV/贴图三问的 code 集合此前只活在探针的 if/else 里，
+    前端处置表（configs.js 的 UV_DISPOSE/TEX_DISPOSE）手抄一份、app.js 再手抄两份 REV 字符串——
+    加一个码忘一处 = 页面静默给「绿 + 不必动」（SPREAD 就是已死的抄漏实证）。
+    用 AST 读源码而不是 import 模块：探针 import 有副作用风险，lint 必须秒级、零 import。
+    """
+    import ast
+    tree = ast.parse((here / rel).read_text(encoding="utf-8", errors="replace"))
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            v = node.value
+            if re.fullmatch(r"[A-Z][A-Z0-9_]{1,}", v) and v not in _PEEK_CODE_NOISE:
+                found.add(v)
+    return found
+
+
+def _peek_rev(here: Path, rel: str) -> str:
+    """探针脚本自记的 REV 常量（只读源码取字面量，不 import）。"""
+    m = re.search(r'^REV\s*=\s*"([^"]+)"', (here / rel).read_text(encoding="utf-8", errors="replace"), re.M)
+    if not m:
+        raise SystemExit(f"toollint: {rel} 缺 REV 常量，生成件无法渲染")
+    return m.group(1)
+
+
+def render_viewer_contract(here: Path) -> str:
     """把 rigcheck_util 的判据值渲染成前端 ES module。
 
     2026-12-01 收敛：此前 configs.js 手抄一份 UV 阈值 + FLAG_SPEC，靠两条 mirror lint 比对；
     现在只保留生成件，configs.js 从它 import，显示色留在 configs.js 的 FLAG_STYLE（按 code 合并）。
     真源仍只有 rigcheck_util 一处；改判据后跑 `python _rigcheck/toollint.py --write-viewer-contract`。
+
+    2026-12-02 扩容：UV/贴图判据码集合与两个 REV 指纹的真源在探针脚本
+    （glb_uv_peek / glb_texture_peek），由 _peek_codes/_peek_rev 从源码收集后一并导出。
     """
     import json
     import rigcheck_util as ru
@@ -303,37 +395,85 @@ def render_viewer_contract() -> str:
     )
     return (
         "// AUTO-GENERATED by _rigcheck/toollint.py --write-viewer-contract. DO NOT EDIT.\n"
-        "// Source of truth: _rigcheck/rigcheck_util.py (UV_* / RATIO_BAND_* / BAND_* / FLAG_SPEC).\n"
+        "// Source of truth: _rigcheck/rigcheck_util.py (UV_* / RATIO_BAND_* / BAND_* / FLAG_SPEC /"
+        " BUDGET_TIERS / BONES_MIN / GATE_HEIGHT_RATIO);\n"
+        "// _rigcheck/glb_uv_peek.py / glb_texture_peek.py (UV_CODES / TEX_CODES / UV_REV / TEX_REV).\n"
         "// 前端判据值只从这里 import；显示用色在 configs.js 的 FLAG_STYLE，按 code 合并。\n"
         f"export const UV_BLUR_PX_PER_M = {ru.UV_BLUR_PX_PER_M};\n"
         f"export const UV_AMPLE_PX_PER_M = {ru.UV_AMPLE_PX_PER_M};\n"
         f"export const UV_OVER_PX_PER_M = {ru.UV_OVER_PX_PER_M};\n"
+        f"export const UV_ISLAND_GATE = {ru.UV_ISLAND_GATE};\n"
+        f"export const GATE_HEIGHT_RATIO = {ru.GATE_HEIGHT_RATIO};\n"
+        f"export const BONES_MIN = {ru.BONES_MIN};\n"
         f"export const RATIO_BAND_SMOOTH = {ru.RATIO_BAND_SMOOTH};\n"
         f"export const RATIO_BAND_DOABLE = {ru.RATIO_BAND_DOABLE};\n"
         f"export const RATIO_BAND_HARD_SPLIT = {ru.RATIO_BAND_HARD_SPLIT};\n"
+        "export const BUDGET_TIERS = " + json.dumps(ru.BUDGET_TIERS, ensure_ascii=False) + ";\n"
         "export const BAND_EDGES = [" + ", ".join(str(x) for x in ru.BAND_EDGES) + "];\n"
         "export const BAND_NAMES = [" + ", ".join(json.dumps(n, ensure_ascii=False) for n in ru.BAND_NAMES) + "];\n"
         "export const FLAG_SPEC = [\n" + flags + ",\n];\n"
+        "export const UV_CODES = [" + ", ".join(json.dumps(c) for c in sorted(_peek_codes(here, "glb_uv_peek.py"))) + "];\n"
+        "export const TEX_CODES = [" + ", ".join(json.dumps(c) for c in sorted(_peek_codes(here, "glb_texture_peek.py"))) + "];\n"
+        f"export const UV_REV = {json.dumps(_peek_rev(here, 'glb_uv_peek.py'))};\n"
+        f"export const TEX_REV = {json.dumps(_peek_rev(here, 'glb_texture_peek.py'))};\n"
     )
 
 
 def write_viewer_contract(here: Path) -> Path:
     p = here / VIEWER_CONTRACT
-    p.write_text(render_viewer_contract(), encoding="utf-8")
+    p.write_text(render_viewer_contract(here), encoding="utf-8")
     return p
 
 
-def _viewer_duplicate_guards(cfg: str):
-    """configs.js 必须 import 生成件，且不许再手写判据值/判据表。
+# 判据常量的「名字形状」：含这些词根的声明 = 判据值，右边必须是引用生成件，不许写数字。
+# 只按名字不按值——`200` 在前端还出现在 top-seam 默认值、5,200 这类文案里，按值锁会误伤。
+_JUDGE_NAME_DECL = re.compile(
+    r"(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*"
+    r"(?:GATE|ISLAND|BONES_MIN|BUDGET|RATIO_BAND)[A-Za-z0-9_$]*)\s*=\s*-?[\d.]"
+)
+# 少数判据值前端是**裸字面量**用的（没有名字），只能按值锁；先实测过误伤面再往里加。
+_JUDGE_VALUE_LOCKS = (
+    (r"(?<![\d.,])80000\b", "BUDGET_TIERS.pc.tri"),
+    (r"80,000", "BUDGET_TIERS.pc.tri（文案也别写死，用 ${} 取常量）"),
+    # 处置标签数组：app.js 曾抄两份，改 FLAG_SPEC.action 措辞时静默漏项（现由 configs.js 派生）
+    (r"'回生成端补面'\s*,\s*'本地翻法线'", "PART_ACTION_LABELS（configs.js 从 FLAG_SPEC 派生）"),
+    # UV/贴图读数 REV：app.js 曾手抄 '2026-12-01b'/'2026-12-01a' 两份，探针升 REV 不重生成契约就静默失配
+    # （2026-12-02 收口：值改由生成件 UV_REV/TEX_REV 导出，字面量再现即红）
+    (r"const\s+(?:UV|TEX)_REV_EXPECT\s*=\s*['\"]", "UV_REV / TEX_REV（生成件从探针 REV 导出）"),
+)
+
+
+def _contract_names(here: Path):
+    """生成件里导出的常量名（守卫按这个名字集判定「该 import 而不是声明」）。"""
+    p = here / VIEWER_CONTRACT
+    if not p.is_file():
+        return set()
+    return set(re.findall(r"export const ([A-Za-z0-9_$]+)", p.read_text(encoding="utf-8", errors="replace")))
+
+
+def _viewer_duplicate_guards(cfg: str, here: Path, fname: str = "configs.js"):
+    """前端文件必须 import 生成件，且不许再手写判据值/判据表。
 
     放行两种合法形态：UV 三值纯 re-export（export { … } from 或 export const X = X 均不出现字面量）；
     FLAG_SPEC 允许 `export const FLAG_SPEC = FLAG_SPEC_JUDGE.map(...)` —— 这是按 code 合并显示色的
     派生，不是手写判据表。判据 = 右边引用了 import 进来的 FLAG_SPEC_JUDGE；若右边是 `[` 字面量数组
     则仍是手抄，红。
+
+    2026-12-01 补：守卫原先只扫 configs.js 且名字白名单写死，app.js 的 `UV_GATE_ISLAND = 200`
+    与裸 `80000` 因此一路绿（docs/213）。现在按「名字形状 + 值锁」两条通吃，且调用方逐个传文件。
     """
     bad = []
-    if "from './readout_contract.js'" not in cfg:
+    if fname == "configs.js" and "from './readout_contract.js'" not in cfg:
         bad.append(("configs.js", "未从 readout_contract.js import", "加 import"))
+    exported = _contract_names(here)
+    code = re.sub(r"/\*.*?\*/", "", re.sub(r"^[\t ]*//.*$", "", cfg, flags=re.M), flags=re.S)
+    for m in _JUDGE_NAME_DECL.finditer(code):
+        name = m.group(1)
+        how = f"改 import 生成件的 {name}" if name in exported else "改 import 生成件的同源常量"
+        bad.append((f"{fname}.{name}", "判据常量写成数字字面量", how))
+    for pat, src_name in _JUDGE_VALUE_LOCKS:
+        if re.search(pat, code):
+            bad.append((fname, f"裸写判据值（{src_name} 的手抄）", f"import 后引用 {src_name}"))
     for name in ("UV_BLUR_PX_PER_M", "UV_AMPLE_PX_PER_M", "UV_OVER_PX_PER_M",
                  "RATIO_BAND_SMOOTH", "RATIO_BAND_DOABLE", "RATIO_BAND_HARD_SPLIT",
                  "BAND_EDGES", "BAND_NAMES"):
@@ -342,29 +482,61 @@ def _viewer_duplicate_guards(cfg: str):
             continue
         # 手写数值（= 数字字面量）才算漂移；re-export / 引用生成件不算
         if re.search(rf"export const {name}\s*=\s*-?\d", cfg):
-            bad.append((f"configs.js.{name}", "仍有手写数值", "删掉，改 import/re-export"))
+            bad.append((f"{fname}.{name}", "仍有手写数值", "删掉，改 import/re-export"))
         elif re.search(rf"\b{name}\s*=\s*-?\d", cfg):
-            bad.append((f"configs.js.{name}", "顶层另有手写数值赋值", "只允许 import/re-export 生成件"))
+            bad.append((f"{fname}.{name}", "顶层另有手写数值赋值", "只允许 import/re-export 生成件"))
     for name in ("BAND_EDGES", "BAND5"):
         if re.search(rf"export const {name}\s*=\s*\[", cfg):
-            bad.append((f"configs.js.{name}", "仍有手写身高带阈值表", "删掉字面量，改从生成件 import"))
+            bad.append((f"{fname}.{name}", "仍有手写身高带阈值表", "删掉字面量，改从生成件 import"))
     m = re.search(r"export const FLAG_SPEC\s*=\s*", cfg)
     if m:
         tail = cfg[m.end():m.end() + 40].lstrip()
         if not tail.startswith("FLAG_SPEC_JUDGE"):
-            bad.append(("configs.js.FLAG_SPEC", "仍有手写判据表",
+            bad.append((f"{fname}.FLAG_SPEC", "仍有手写判据表",
                         "删掉字面量，改 FLAG_SPEC_JUDGE.map(…) 合并显示色"))
     return bad
 
 
+def _uv_mirror_items(ru):
+    """uv-mirror 比对的镜像项：返回 (标量项, 原文比对项)。
+
+    两道检查共用这一份清单（比对 + 打印计数），别在别处再抄一遍名字表——
+    上一版把「8 个镜像值」写死在 print 里，扩容两次后那句话就成了假话。
+    """
+    import json
+    scalars = (("UV_BLUR_PX_PER_M", ru.UV_BLUR_PX_PER_M),
+               ("UV_AMPLE_PX_PER_M", ru.UV_AMPLE_PX_PER_M),
+               ("UV_OVER_PX_PER_M", ru.UV_OVER_PX_PER_M),
+               ("UV_ISLAND_GATE", ru.UV_ISLAND_GATE),
+               ("BONES_MIN", ru.BONES_MIN),
+               ("RATIO_BAND_SMOOTH", ru.RATIO_BAND_SMOOTH),
+               ("RATIO_BAND_DOABLE", ru.RATIO_BAND_DOABLE),
+               ("RATIO_BAND_HARD_SPLIT", ru.RATIO_BAND_HARD_SPLIT),
+               # 0.009 是小数：比 float，别按 int 截断
+               ("GATE_HEIGHT_RATIO", ru.GATE_HEIGHT_RATIO))
+    literals = (("BUDGET_TIERS", json.dumps(ru.BUDGET_TIERS, ensure_ascii=False)),
+                ("BAND_EDGES", "[" + ", ".join(str(x) for x in ru.BAND_EDGES) + "]"),
+                ("BAND_NAMES", "[" + ", ".join(json.dumps(n, ensure_ascii=False) for n in ru.BAND_NAMES) + "]"))
+    return scalars, literals
+
+
+def check_uv_threshold_names(here: Path):
+    """本闸实际比对的镜像值名（打印用，勿写死数量）。"""
+    import rigcheck_util as ru
+    scalars, literals = _uv_mirror_items(ru)
+    return [n for n, _ in scalars] + [n for n, _ in literals]
+
+
 def check_uv_threshold_mirror(here: Path):
-    """9. UV 阈值单源（docs/195）：生成件 readout_contract.js 必须等于 rigcheck_util 的判据值。
+    """9. 判据值单源（docs/195 + docs/213）：生成件 readout_contract.js 必须等于 rigcheck_util，
+    且任何 viewer 源里不许再出现判据字面量。
 
     判据单源是 rigcheck_util；前端不再手抄，只 import 生成件。
     没有这道闸时生成件会悄悄过期，页面就会用一套阈值给读数上色、探针用另一套——195 修过一次
     「热区按相对中位数、分色图按绝对值」的对撞，别让它以「生成件过期」的形式复发。
+
+    镜像值清单在 _uv_mirror_items（唯一一处），打印数量也从它算，别在 print 里写死「N 个」。
     """
-    import json
     import rigcheck_util as ru
     js = here / "defect_viewer" / "js" / "configs.js"
     if not js.is_file():
@@ -373,29 +545,29 @@ def check_uv_threshold_mirror(here: Path):
     if not contract.is_file():
         return [("readout_contract.js", "缺生成件", "python _rigcheck/toollint.py --write-viewer-contract")]
     src = contract.read_text(encoding="utf-8", errors="replace")
-    want = (("UV_BLUR_PX_PER_M", ru.UV_BLUR_PX_PER_M),
-            ("UV_AMPLE_PX_PER_M", ru.UV_AMPLE_PX_PER_M),
-            ("UV_OVER_PX_PER_M", ru.UV_OVER_PX_PER_M),
-            ("RATIO_BAND_SMOOTH", ru.RATIO_BAND_SMOOTH),
-            ("RATIO_BAND_DOABLE", ru.RATIO_BAND_DOABLE),
-            ("RATIO_BAND_HARD_SPLIT", ru.RATIO_BAND_HARD_SPLIT))
+    want = _uv_mirror_items(ru)[0]
     bad = []
     for name, v in want:
-        m = re.search(rf"export const {name}\s*=\s*(\d+)\s*;", src)
+        m = re.search(rf"export const {name}\s*=\s*([0-9.]+)\s*;", src)
         if not m:
             bad.append((name, "缺声明", v))
-        elif int(m.group(1)) != v:
-            bad.append((name, int(m.group(1)), v))
-    for name, literal in (
-        ("BAND_EDGES", "[" + ", ".join(str(x) for x in ru.BAND_EDGES) + "]"),
-        ("BAND_NAMES", "[" + ", ".join(json.dumps(n, ensure_ascii=False) for n in ru.BAND_NAMES) + "]"),
-    ):
+        elif float(m.group(1)) != float(v):
+            bad.append((name, m.group(1), v))
+    for name, literal in _uv_mirror_items(ru)[1]:
         m = re.search(rf"export const {name}\s*=\s*([^;]+);", src)
         if not m:
             bad.append((name, "缺声明", literal))
         elif m.group(1).strip() != literal:
             bad.append((name, m.group(1).strip(), literal))
-    bad.extend(_viewer_duplicate_guards(js.read_text(encoding="utf-8", errors="replace")))
+    # 前端侧：判据值不许再以字面量形式出现在任何 viewer 源里（app.js 曾一路绿，docs/213）
+    for rel, fname in (("defect_viewer/app.js", "app.js"),
+                       ("defect_viewer/js/configs.js", "configs.js"),
+                       ("defect_viewer/js/util.js", "util.js"),
+                       ("defect_viewer/index.html", "index.html")):
+        f = here / rel
+        if f.is_file():
+            bad.extend(_viewer_duplicate_guards(f.read_text(encoding="utf-8", errors="replace"),
+                                                here, fname))
     return bad
 
 
@@ -439,12 +611,73 @@ def check_flag_spec_mirror(here: Path):
             if g.get(k) != w[k]:
                 bad.append((f"FLAG_SPEC[{g.get('name') or '?'}].{k}", g.get(k), w[k]))
     cfg = js.read_text(encoding="utf-8", errors="replace")
-    bad.extend(_viewer_duplicate_guards(cfg))
+    bad.extend(_viewer_duplicate_guards(cfg, here, "configs.js"))
     style = re.search(r"(?:export )?const FLAG_STYLE\s*=\s*\{(.*?)\};", cfg, re.S)
     styled = {int(x) for x in re.findall(r"(\d+)\s*:", style.group(1))} if style else set()
     missing = [s["code"] for s in ru.FLAG_SPEC if s["code"] not in styled]
     if missing:
         bad.append(("FLAG_STYLE 缺色", missing, "configs.js FLAG_STYLE 补 code"))
+    return bad
+
+
+def check_uv_code_tables(here: Path):
+    """11. UV/贴图判据码表与 REV 单源（2026-12-02 收口，docs/213 同族）：
+    ① 生成件 UV_CODES/TEX_CODES/UV_REV/TEX_REV == 探针源码 AST 收集（_peek_codes/_peek_rev）；
+    ② configs.js 的 UV_CODE_CLASS/UV_DISPOSE/TEX_CODE_CLASS/TEX_DISPOSE 键集 == 契约码表。
+    显式豁免：UV_DISPOSE = UV_CODES − {PASS}（PASS 只在 verdict 出现、从不作轨内 code，
+    见 glb_uv_peek.py grade() 返回结构）——豁免写死在这，别靠「表少一键正好对」的巧合。
+
+    没有这道闸的两个实证：SPREAD 探针 2026-12-01b 起不再发、前端死键留到本轮才删；
+    REV 字面量手抄两份、探针升 REV 不重生成契约就静默误报「rev 不符」。
+    运行时兜底（uvDispose/texDispose 显式警示）已就位，本闸管提交面：加码忘补表 = 红。
+    """
+    js = here / "defect_viewer" / "js" / "configs.js"
+    if not js.is_file():
+        return None                      # 单独 checkout 工具仓时没有 viewer
+    contract = here / VIEWER_CONTRACT
+    if not contract.is_file():
+        return [("readout_contract.js", "缺生成件", "python _rigcheck/toollint.py --write-viewer-contract")]
+    src = contract.read_text(encoding="utf-8", errors="replace")
+    cfg = js.read_text(encoding="utf-8", errors="replace")
+    bad = []
+
+    def _contract_list(name):
+        m = re.search(rf"export const {name}\s*=\s*\[(.*?)\];", src, re.S)
+        return None if m is None else set(re.findall(r'"([^"]+)"', m.group(1)))
+
+    def _contract_str(name):
+        m = re.search(rf'export const {name}\s*=\s*"([^"]*)"', src)
+        return None if m is None else m.group(1)
+
+    def _table_keys(name):
+        m = re.search(rf"export const {name}\s*=\s*\{{(.*?)\}};", cfg, re.S)
+        if m is None:
+            return None
+        body = re.sub(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"", "", m.group(1))  # 剔字符串值再取裸键
+        return set(re.findall(r"\b([A-Z][A-Z0-9_]+)\s*:", body))
+
+    for cname, probe in (("UV_CODES", "glb_uv_peek.py"), ("TEX_CODES", "glb_texture_peek.py")):
+        want = _peek_codes(here, probe)
+        got = _contract_list(cname)
+        if got is None:
+            bad.append((cname, "契约缺声明", f"重跑 --write-viewer-contract（真源 {probe}）"))
+        elif got != want:
+            bad.append((cname, f"缺{sorted(want - got)}/多{sorted(got - want)}", f"={probe} 的 {len(want)} 码"))
+    for cname, probe in (("UV_REV", "glb_uv_peek.py"), ("TEX_REV", "glb_texture_peek.py")):
+        want = _peek_rev(here, probe)
+        got = _contract_str(cname)
+        if got != want:
+            bad.append((cname, got or "契约缺声明", f"{probe} 的 REV={want}"))
+    uv_codes = _peek_codes(here, "glb_uv_peek.py")
+    tex_codes = _peek_codes(here, "glb_texture_peek.py")
+    for tname, want in (("UV_CODE_CLASS", uv_codes), ("UV_DISPOSE", uv_codes - {"PASS"}),
+                        ("TEX_CODE_CLASS", tex_codes), ("TEX_DISPOSE", tex_codes)):
+        got = _table_keys(tname)
+        if got is None:
+            bad.append((f"configs.js.{tname}", "缺声明", "补键集 = 契约码表"))
+        elif got != want:
+            bad.append((f"configs.js.{tname}", f"缺{sorted(want - got)}/多{sorted(got - want)}",
+                        f"契约码表的 {len(want)} 键"))
     return bad
 
 
@@ -609,6 +842,150 @@ def check_three_cache_freshness(here: Path):
         return [("检查自身失败", str(e), "viewer_serve._partmap/_parts_json_for")]
 
 
+def check_unbound_names(here: Path):
+    """规则 12：静态抓「只读、从未绑定」的名字（NameError 类回归）。
+
+    动因（2026-12-02 实测）：`e85b670`（R16 重复收敛，11-30）把 `tripo_move_to_sym.py` 的挂轨
+    循环换成 `riglib.nla_add()`，赋值 `fr = act.frame_range` 随循环一起删了，紧跟的 print 还在读
+    `fr` → 该公共脚本当天起一跑即崩，而 `py_compile` 与此前 11 条规则全绿（语法没错，只是名字没绑）。
+    `docs/136` §五 写了「改公共脚本先跑 9 件对拍」却没闸兜着，收敛时没人重跑。
+    口径与假阳性控制见 `unbound_scan.py`（star import 文件整份跳过、lambda 形参算绑定）。
+    """
+    import unbound_scan
+
+    hits = []
+    for p in here.glob("*.py"):
+        for ln, name, snippet in unbound_scan.scan_file(str(p)):
+            hits.append((p.name, ln, name, snippet))
+    return sorted(hits)
+
+
+REPO_PREFIXES = ("d:/gamedev/assets-3d-model/",)   # 归一化（反斜杠→正斜杠 + 小写）后的仓根前缀
+
+
+def check_readout_abs_paths(root: Path):
+    """规则 13：读数里不许再出现「仓内绝对路径」（2026-12-02，`docs/217`）。
+
+    写侧单源是 `rigcheck_util.repo_rel()`，但**存量与新增都可能漂回去**（一句 `os.path.abspath`
+    就够）——12-02 实测迁移前 495 份 JSON 里 266 份含绝对路径、519 处指向本仓库内（换机即废）。
+    本闸按「整串以仓根开头」判，**仓外路径不算违规**（PMX 商用样本合集、`C:/Users/…` 只能存绝对，
+    强行相对化会得到解析不了的悬空串）。
+    """
+    rep = root / "_rigcheck" / "reports"
+    bad = []
+    files = list(rep.glob("**/*.json")) + [p for p in root.glob("*/asset.json") if p.is_file()]
+    for p in files:
+        try:
+            txt = p.read_text(encoding="utf-8", errors="ignore").replace("\\", "/").lower()
+            # JSON 里 `\\` 替换后成 `//`，不压叠则「D:\\GameDev」形态的仓内绝对路径全体漏检（218 实测）
+            while "//" in txt:
+                txt = txt.replace("//", "/")
+        except OSError:
+            continue
+        for pre in REPO_PREFIXES:
+            if pre in txt:
+                # 抓一处样本行给人看（别只报文件名，改起来不知道改哪个字段）
+                ln = next((i for i, l in enumerate(txt.splitlines(), 1) if pre in l), 0)
+                seg = txt.split(pre, 1)[1].split('"', 1)[0][:60]
+                bad.append((p.relative_to(root).as_posix(), ln or "?", seg))
+                break
+        else:
+            # 仓根整值无尾斜杠（"root": "D:\\GameDev\\assets-3d-model"）不被带斜杠前缀抓到（218）
+            if '"d:/gamedev/assets-3d-model"' in txt:
+                bad.append((p.relative_to(root).as_posix(), "?", "<仓根整值>"))
+    return bad
+
+
+def check_reports_root_growth(root: Path):
+    """规则 14：`reports/` 根级散件只减不增（2026-12-02，`docs/218`）。
+
+    图生 3D 批量登记后根级历史散件 328 个（11-27~12-01 各轮一次性 survey/trial），
+    再散下去每轮整树扫描都要陪跑。冻结名单在 `reports_root_baseline.py`；
+    新读数的合法落点：`defect/<资产>/ · part/<资产>/ · <资产>_parts/`（S1 分色渲染约定，
+    status_scan 严格认名字），跨资产一次性件进 `legacy/`。名单缺项=散件已归档，提示随删随更。
+    """
+    rep = root / "_rigcheck" / "reports"
+    if not rep.exists():
+        return None
+    import reports_root_baseline as rb
+    # 点开头的仓库基建件（.gitignore 等）不算散件——账仓分家后 reports/ 自带仓库文件
+    names = {p.name for p in rep.iterdir() if p.is_file() and not p.name.startswith(".")}
+    return sorted(names - set(rb.FROZEN)), sorted(set(rb.FROZEN) - names)
+
+
+def check_readout_fingerprints(here: Path):
+    """规则 16：`reports/` 读数落盘最小指纹契约（2026-12-02 普查 top3 收口）。
+
+    契约：src_sha*（源件指纹，sha256 short=16）+ *rev*（判据版本）双键。病根是 H3——
+    mtime 门控下「判据升级前落盘的旧读数永不重算」，判读翻转无法察觉（uv_peek 只是治了
+    一例；Δ 读数 167 份、defect 19 份同病）。名单 `readout_fp_baseline.FROZEN_FILES`
+    只减不增（同规则 14 语义）：重跑/补指纹后随手从名单删掉。
+
+    豁免（2026-12-02 定性）：聚合台账类（_selection/_provenance/critique——聚合自带指纹的
+    实读数或人工账）、点云料类（*_three 缓存有 R28-F9 mtime 闸、*_selfint 无消费者、
+    *_deform/根级散件/legacy 是 docs/219 的「料」——逐份列白名单无意义且三家族已冻结）。
+    只管【逐件实读数】：parts / _diff_* / uv / defect / texture / s3gate。
+    """
+    import fnmatch
+    import json as _json
+    import readout_fp_baseline as fpb
+    rep = here / "reports"
+    if not rep.is_dir():
+        return None
+    frozen = set(fpb.FROZEN_FILES)
+    # 逐件实读数的落点（对应普查分类表；其余家族不在此列=不判）
+    SCOPES = [
+        ("part/*", "*_parts.json"), ("part/*", "_diff_*.json"),
+        ("uv/*", "*.json"), ("defect/*", "*.json"),
+        ("texture/*", "*.json"), ("s3gate/*", "*.json"),
+    ]
+    new_bad, frozen_hit = [], []
+    for p in rep.rglob("*.json"):
+        rel = p.relative_to(rep).as_posix()
+        if not any(fnmatch.fnmatch(rel, f"{d}/{f}") for d, f in SCOPES):
+            continue
+        try:
+            d = _json.loads(p.read_text(encoding="utf-8", errors="replace"))
+        except Exception:
+            continue
+        if not isinstance(d, dict):
+            continue
+        has_sha = any(k.startswith(("src_sha", "glb_sha256")) for k in d)
+        has_rev = "tool_rev" in d or "defect_rev" in d or "s3gate_rev" in d or "rev" in d
+        if has_sha and has_rev:
+            continue
+        if rel in frozen:
+            frozen_hit.append(rel)
+        else:
+            new_bad.append(rel)
+    # 名单缺项 = 存量已补指纹 → 提示删名单（只减不增）
+    gone = sorted(frozen - set(frozen_hit) - {f for f in frozen
+                  if not (rep / f.replace("/", os.sep)).exists()})
+    return sorted(new_bad), gone
+
+
+def check_accounts_missing(here: Path):
+    """规则 15：账仓（`reports/` 独立仓）里**已跟踪却不在盘**的文件 = 未提交的删除。
+
+    为什么要单独一条：账仓分家（docs/219 §五）刻意保持路径不变，脚本照旧按路径读盘，
+    于是「本地删了没提交」在三个仓里都不留痕迹，只在下游静默退化——
+    `table --write` 把 33 行台账索引写成空表（docs/720 §七）、`run.py critique` 报台账不存在、
+    `test_regression.test_ledger_evidence_is_shippable` 直接 FileNotFoundError。
+    本条把隐性缺失变成显式红：**要么把删除提交掉（事实落账），要么还原**。
+    账仓还没分家的 checkout 返回 None（跳过，不误红）。
+    """
+    rep = here / "reports"
+    if not (rep / ".git").exists():
+        return None
+    cp = subprocess.run(["git", "-c", "core.quotepath=off", "ls-files", "-z"],
+                        cwd=str(rep), capture_output=True)
+    if cp.returncode != 0:
+        return None
+    # NUL 分隔（docs/219 §二 的教训：中文路径走 quotepath 转义会让 stat 全失败，报假账）
+    files = [f for f in cp.stdout.decode("utf-8", "replace").split(chr(0)) if f]
+    return sorted(f for f in files if not (rep / f.replace("/", os.sep)).exists())
+
+
 def run(root: Path, here: Path) -> int:
     rc = 0
 
@@ -693,6 +1070,17 @@ def run(root: Path, here: Path) -> int:
               f"缺文件 {len(tres['missing'])} / 坏entry {len(tres['bad_entry'])} / "
               f"未收编 {tres['unreferenced']}（疑似重复 {len(tres['dup_candidates'])}）")
 
+    bdep_mis, bdep_undecl, bdep_total = check_blender_dep(here)
+    if bdep_mis:
+        rc = 1
+        print(f"× TOOLS.runner 与「文件碰不碰 bpy」分叉 {len(bdep_mis)} 个"
+              "（说 py/module 却 import bpy = 进程内 import 当场炸；"
+              "说 blender_* 却不碰 bpy = 白起一个 Blender）：")
+        for name, runner, hb in bdep_mis:
+            print(f"   - {name}: runner={runner} import_bpy={hb}")
+    print(f"toollint/blender-dep：台账宿主声明分叉 {len(bdep_mis)} / "
+          f"import bpy 未进台账 {len(bdep_undecl)}（盘上 import bpy 共 {bdep_total} 件，只报数）")
+
     pose_hits = check_pose_mode_on_save(here)
     if pose_hits:
         rc = 1
@@ -707,11 +1095,11 @@ def run(root: Path, here: Path) -> int:
         rc = 1
         print(f"× UV 阈值镜像与 rigcheck_util 不一致 {len(mirror)} 处（docs/195；改判据必须两边一起改）：")
         for name, got, want in mirror:
-            print(f"   - configs.js {name} = {got}，rigcheck_util = {want}")
+            print(f"   - {name} = {got}，rigcheck_util = {want}")
         print(f"toollint/uv-mirror：漂移 {len(mirror)}")
     elif mirror is not None:
-        # 8 = UV 三阈值 + 面骨比三档 + 身高带阈值/名称（2026-12-01 刷新审计与职责审计两次扩容）
-        print("toollint/uv-mirror：8 个镜像值一致")
+        # 计数由查出的项数给，别在 print 里写死「N 个」——扩容时这里已经是第二次说谎（曾写 8）
+        print(f"toollint/uv-mirror：{len(check_uv_threshold_names(here))} 个镜像值一致")
 
     fspec = check_flag_spec_mirror(here)
     if fspec:
@@ -724,6 +1112,18 @@ def run(root: Path, here: Path) -> int:
     elif fspec is not None:
         import rigcheck_util as ru
         print(f"toollint/flag-spec-mirror：{len(ru.FLAG_SPEC)} 条类别一致")
+
+    uvcodes = check_uv_code_tables(here)
+    if uvcodes:
+        rc = 1
+        print(f"× UV/贴图判据码表与 REV 不同源 {len(uvcodes)} 处（真源 = 探针脚本；"
+              "改判据必须重跑 --write-viewer-contract 并补 configs.js 表）：")
+        for name, got, want in uvcodes:
+            print(f"   - {name} = {got}，应为 {want}")
+        print(f"toollint/uv-code-tables：漂移 {len(uvcodes)}")
+    elif uvcodes is not None:
+        print(f"toollint/uv-code-tables：UV {len(_peek_codes(here, 'glb_uv_peek.py'))} 码 / "
+              f"TEX {len(_peek_codes(here, 'glb_texture_peek.py'))} 码 / 两 REV 同源")
 
     cache_stale = check_three_cache_freshness(here)
     if cache_stale:
@@ -753,6 +1153,75 @@ def run(root: Path, here: Path) -> int:
         print(f"toollint/manifest-ref-safety：失败 {len(refsafe)}")
     elif refsafe is not None:
         print("toollint/manifest-ref-safety：--ref-view/--ref-art 只改 refs；裸重建被拒")
+
+    absread = check_readout_abs_paths(root)
+    if absread:
+        rc = 1
+        print(f"× 读数里含「仓内绝对路径」{len(absread)} 份（换机即废；写侧走 rigcheck_util.repo_rel，"
+              f"存量用 relocate_paths.py --write，`217`）：")
+        for rel, ln, seg in absread[:15]:
+            print(f"   - {rel}:{ln}  …/{seg}")
+        if len(absread) > 15:
+            print(f"   …… 其余 {len(absread) - 15} 份略")
+    print(f"toollint/readout-abs-path：仓内绝对路径 {len(absread)} 份")
+
+    grow = check_reports_root_growth(root)
+    if grow is None:
+        print("toollint/reports-root-frozen：SKIP（单独 checkout 工具仓时无 reports/）")
+    else:
+        added, gone = grow
+        if added:
+            rc = 1
+            print(f"× reports/ 根级新增散件 {len(added)} 个（**根级冻结**：新读数进 defect/part/<资产>/ "
+                  f"或 <资产>_parts/，一次性件进 legacy/，`218`）：")
+            for n in added[:15]:
+                print(f"   - {n}")
+            if len(added) > 15:
+                print(f"   …… 其余 {len(added) - 15} 个略")
+        print(f"toollint/reports-root-frozen：新增 {len(added)} / 名单缺项 {len(gone)}")
+
+    gone15 = check_accounts_missing(here)
+    if gone15 is None:
+        print("toollint/accounts-missing：SKIP（reports/ 未独立成仓或 git 不可用）")
+    else:
+        if gone15:
+            rc = 1
+            print(f"× 账仓已跟踪却不在盘 {len(gone15)} 件（**未提交的删除**：要么提交掉，要么还原；"
+                  f"留着只会让 table/critique 静默拿空读数——`219`/`720` §七）：")
+            for n in gone15[:12]:
+                print(f"   - {n}")
+            if len(gone15) > 12:
+                print(f"   …… 其余 {len(gone15) - 12} 件略")
+        print(f"toollint/accounts-missing：缺失 {len(gone15)}")
+
+    fpres = check_readout_fingerprints(here)
+    if fpres is None:
+        print("toollint/readout-fp：SKIP（无 reports/）")
+    else:
+        new_bad, fp_gone = fpres
+        if new_bad:
+            rc = 1
+            print(f"× 读数缺指纹 {len(new_bad)} 份（最小契约 = src_sha* + *rev* 双键；"
+                  f"mtime 门控下旧读数永不重算的病根——2026-12-02 普查，`720`）：")
+            for n in new_bad[:12]:
+                print(f"   - {n}")
+            if len(new_bad) > 12:
+                print(f"   …… 其余 {len(new_bad) - 12} 份略")
+        if fp_gone:
+            print(f"· 指纹名单缺项 {len(fp_gone)} 份（已补指纹/已删 → 把 readout_fp_baseline 里的条目删掉）：")
+            for n in fp_gone[:12]:
+                print(f"   - {n}")
+        print(f"toollint/readout-fp：新增缺指纹 {len(new_bad)} / 名单缺项 {len(fp_gone)}")
+
+    unbound = check_unbound_names(here)
+    if unbound:
+        rc = 1
+        print(f"× 脚本里读到从未绑定的名字 {len(unbound)} 处（跑到该行必 NameError，语法检查看不见，`215` §五）：")
+        for f, no, name, snippet in unbound[:20]:
+            print(f"   - {f}:{no}  {name}  |  {snippet}")
+        if len(unbound) > 20:
+            print(f"   …… 其余 {len(unbound) - 20} 处略")
+    print(f"toollint/unbound-name：未绑定 {len(unbound)}")
     return rc
 
 

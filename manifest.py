@@ -14,7 +14,12 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+import sys
 from datetime import datetime
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rigcheck_util import resolve  # noqa: E402  （读数路径读侧对偶：仓内相对/历史绝对都吃，docs/217）
 
 
 def load(p):
@@ -74,15 +79,17 @@ def _rewrite_preserving(path, mutate):
     return doc
 
 
-def files_sha(blend=None, glb=None, from_files=None):
-    """交付件内容指纹 → `{"glb_sha": ..., "blend_sha": ...}`，写进 asset.json 的 files 段。
+def files_sha(blend=None, glb=None, vrm=None, from_files=None):
+    """交付件内容指纹 → `{"glb_sha": ..., "blend_sha": ..., "vrm_sha": ...}`，写进 asset.json 的 files 段。
 
     这是「冻结时刻所测内容」的自证基准：`backup_manifest.sha256` 会被 doctor 全树重算覆盖，
     只能证明「距上次重算以来没变」。算不出的件 → 省略该键，`status_scan` 自动退回备份清单口径
     （判据变弱但不误杀）。`from_files` = 已写好的 files 段（事后补写时按指针解析文件）。
     """
     out = {}
-    for key, path in (("blend", blend), ("glb", glb)):
+    # vrm 指针（files.vrm，ADR-001 样板件）同样进指纹通道：VRM 件重生成（如 licenseUrl 修复）
+    # 后 --stamp-sha 一并刷新，别让它停在旧 sha 上假绿（2026-12-02 引擎实测轮补）。
+    for key, path in (("blend", blend), ("glb", glb), ("vrm", vrm)):
         if not path and isinstance(from_files, dict):
             path = _resolve_out_ptr(from_files.get(key))
         h = _fsha(path) if path else None
@@ -134,7 +141,9 @@ def _file_block(blend, glb, old=None):
         if k.startswith("gen_"):
             block[k] = v
     # 只补读数、没传新文件时保留旧冻结指纹；传了新文件则新指纹优先（不能被旧值覆盖）。
-    for k in ("blend_sha", "glb_sha", "sha_src", "sha_stamped"):
+    # `stage` 同律：阶段指针是**手工事实**（1005 §七之二 决策：落到服装层），重跑 deliver 不许洗掉
+    # ——与 known_limits / gen_* 一个道理：洗掉后台账就退化成「只有读数、没有位置」。
+    for k in ("blend_sha", "glb_sha", "sha_src", "sha_stamped", "stage"):
         if k not in block and k in old:
             block[k] = old[k]
     return block
@@ -273,6 +282,13 @@ def _apply_ref_edits(refs, ref_art, ref_views):
             raise SystemExit(f"--ref-view 格式应为 OUTFIT.KEY=REL：{item!r}")
         head, rel = item[:eq], item[eq + 1:]
         outfit, key = head.rsplit(".", 1)
+        # 防呆：OUTFIT.views.KEY 会把「OUTFIT.views」当服装名，静默写出伪服装键
+        # （丛雨实测：「校服.views」/「居家服.views」就是这么来的——docs/715 §末尾的示例命令本身就多写了一层 .views）。
+        if "." in outfit:
+            raise SystemExit(
+                f"--ref-view 的服装名不能含点：{item!r}\n"
+                f"  正确写法（views 是内部段名，不写进参数）：--ref-view {head.split('.')[0]}.{key}={rel}"
+            )
         if key == "character_art":
             refs.setdefault("outfits", {}).setdefault(outfit, {})["character_art"] = rel
         elif key in _VIEW_KEYS:
@@ -298,6 +314,11 @@ def main():
     ap.add_argument("--primary-outfit", default="",
                     help="声明顶层 files 属于哪套服装：写 files.primary_outfit；"
                          "单用（不带交付参数）= 只改这一个键")
+    ap.add_argument("--stage", default="",
+                    help="把阶段指针固化进台账：不带 --outfit 写 `files.stage`（主服装），"
+                         "带 --outfit 写 `files.outfits.<服装>.stage`。形如 S4 / S3.5。"
+                         "单用 = 只改这一个键（1005 §七之二 决策：阶段指针落到服装层，"
+                         "asset.json 是机读真源，说明.md 只留人读入口）")
     ap.add_argument("--note", action="append", default=[])
     ap.add_argument("--reset-limits", action="store_true",
                     help="显式清空 known_limits 再只写本次 --note"
@@ -461,14 +482,19 @@ def main():
 
         def _stamp(d):
             fl = d.get("files") or {}
-            d["files"] = {**{k: v for k, v in fl.items() if not k.endswith("_sha")},
-                          **files_sha(from_files=fl), "sha_src": "stamped",
-                          "sha_stamped": datetime.now().astimezone().isoformat(timespec="seconds")}
+            merged = {**{k: v for k, v in fl.items() if not k.endswith("_sha")},
+                      **files_sha(from_files=fl), "sha_src": "stamped",
+                      "sha_stamped": datetime.now().astimezone().isoformat(timespec="seconds")}
+            # vrm_mb 同指纹一起刷：手抄过 10⁶ 口径（7.05MB 写成 7.1，实为 6.7），机器重算纠偏
+            vp = _resolve_out_ptr(fl.get("vrm"))
+            if vp and os.path.exists(vp):
+                merged["vrm_mb"] = round(os.path.getsize(vp) / 1048576, 1)
+            d["files"] = merged
 
         doc = _rewrite_preserving(args.out, _stamp)
         fl = doc.get("files") or {}
-        got = [k for k in ("blend_sha", "glb_sha") if fl.get(k)]
-        print(f"STAMP_SHA {args.out}：{' '.join(got) or '两件都读不到，未写指纹'}"
+        got = [k for k in ("blend_sha", "glb_sha", "vrm_sha") if fl.get(k)]
+        print(f"STAMP_SHA {args.out}：{' '.join(got) or '交付件都读不到，未写指纹'}"
               f"（基线自 {fl.get('sha_stamped')} 起，冻结之前的漂移查不出来）")
         raise SystemExit(0)
 
@@ -478,7 +504,7 @@ def main():
     if args.primary_outfit and not any((
             args.blend, args.glb, args.gate, args.probe, args.anim, args.gen,
             args.gen_variant, args.note, args.reset_limits, args.stamp_sha,
-            args.backfill_over, args.ref_view, args.ref_art)) and args.bind == "-":
+            args.backfill_over, args.ref_view, args.ref_art, args.stage)) and args.bind == "-":
         if not os.path.exists(args.out):
             raise SystemExit(f"--primary-outfit 找不到 asset.json：{args.out}")
         if (args.outfit or "").strip():
@@ -493,6 +519,46 @@ def main():
 
         _rewrite_preserving(args.out, _set_primary)
         print(f"PRIMARY_OUTFIT {args.out}：files.primary_outfit={args.primary_outfit}")
+        raise SystemExit(0)
+
+    # --stage：把「现在处于 S 几」从 说明.md 的手写段升成台账事实（按服装层）。
+    # 起因（docs/1005 §七之二）：莲 说明.md 顶部写「S4 完 / 下一步 S5」，12-02 新段写
+    # 「S3.5 完（水手服权威源入库），未开绑」——同一文件两个阶段真源，`_parse_pointer` 只能取一个，
+    # 于是 brief/status/table 看到的阶段与真实进度分叉。阶段落在
+    # `files.stage`（主服装）与 `files.outfits.<服装>.stage`，`status_scan` 据此派生、
+    # 与 说明.md 手写指针不符时报 `STAGE_LEDGER_CONFLICT`。
+    if args.stage:
+        raw_stage = args.stage.strip()
+        m = re.fullmatch(r"[Ss]?(\d+(?:\.\d+)?)", raw_stage)
+        if not m:
+            raise SystemExit(f"--stage 形如 S4 / S3.5，收到 {raw_stage!r}")
+        stage_norm = "S" + m.group(1)
+        if not os.path.exists(args.out):
+            raise SystemExit(f"--stage 找不到 asset.json：{args.out}")
+        if any((args.blend, args.glb, args.gate, args.probe, args.anim, args.gen,
+                args.gen_variant, args.note, args.reset_limits, args.stamp_sha,
+                args.backfill_over, args.ref_view, args.ref_art, args.primary_outfit)):
+            raise SystemExit("--stage 只改阶段键，不与其他写参数同用"
+                             "（整份重建请随后单独跑一次 --stage）")
+        outfit = (args.outfit or "").strip()
+
+        def _set_stage(d):
+            fl = d.get("files")
+            if not isinstance(fl, dict):
+                raise SystemExit("asset.json 没有 files 段，--stage 不知道该写哪")
+            if outfit:
+                outs = fl.get("outfits")
+                if not isinstance(outs, dict) or not isinstance(outs.get(outfit), dict):
+                    raise SystemExit(f"--stage --outfit {outfit}：asset.json 没有 "
+                                     f"files.outfits.{outfit}（先 `deliver --outfit {outfit}` 建块）")
+                fl = {**fl, "outfits": {**outs, outfit: {**outs[outfit], "stage": stage_norm}}}
+            else:
+                fl = {**fl, "stage": stage_norm}
+            d["files"] = fl
+
+        _rewrite_preserving(args.out, _set_stage)
+        where = f"files.outfits.{outfit}.stage" if outfit else "files.stage"
+        print(f"STAGE {args.out}：{where} = {stage_norm}")
         raise SystemExit(0)
 
     # 防呆（2026-12-01）：没有任何交付/探针输入就重建 = 把已有 asset.json 洗成空壳。
@@ -514,7 +580,7 @@ def main():
     if gate is not None and args.glb:
         target = os.path.normcase(os.path.abspath(args.glb))
         for r in gate.get("records", []):
-            if os.path.normcase(os.path.abspath(r["file"])) == target:
+            if os.path.normcase(str(resolve(r["file"]))) == target:
                 rec = r
                 break
         if rec is None:

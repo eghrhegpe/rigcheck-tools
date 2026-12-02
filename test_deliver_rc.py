@@ -14,6 +14,9 @@ manifest 照常读到并固化 → asset.json 绿灯，但本轮的形变/动作
 判据：S1 崩溃场景 asset.json 里应出现哨兵（证明旧路吃旧读数）；S2 崩溃场景 rc=2 且 asset.json
 不存在（本轮读数缺失 → 不固化）；ok 场景两策略都应落新鲜读数（防「一刀切拒绝固化」）。
 
+R31-F1 追加 crash_bind_norec：check_bind 成功但 records 为空。旧逻辑给 bind="-" 后**继续跑完**，
+asset.json 照样 PASS_WITH_LIMITS；现行逻辑按无读数中止（rc=2、不固化）。
+
 跑法：
     python _rigcheck\\test_deliver_rc.py
     python _rigcheck\\test_deliver_rc.py --verbose --keep
@@ -69,7 +72,7 @@ class Stub:
 
     def __init__(self, glb: Path, crash: str | None, stale: bool = True):
         self.glb = glb
-        self.crash = crash          # None / "gate" / "bind" / "deform" / "anim"
+        self.crash = crash          # None / "gate" / "bind" / "bind_norecords" / "deform" / "anim"
         self.stale = stale          # True = 预置上一轮报告（故意不删）
         self.calls = []
 
@@ -103,6 +106,10 @@ class Stub:
         if script == "check_bind.py":
             if self.crash == "bind":
                 return _proc([], 2, "", "Traceback: simulated check_bind crash")
+            if self.crash == "bind_norecords":
+                # check_bind 跑成功（rc=0）但一条网格记录都没有：旧逻辑 = 零记录零否决
+                _out_of(args).write_text(json.dumps({"records": [], "unbound": 0}), encoding="utf-8")
+                return _proc([], 0)
             _out_of(args).write_text(json.dumps(FRESH_BIND), encoding="utf-8")
             return _proc([], 0)
         if script == "probe_deform.py":
@@ -156,7 +163,7 @@ def legacy_deliver(a, stub: Stub, paths, verbose=False):
 
     stub.in_blender(a.blend, "check_bind.py", ["--out", str(bind_rep)])
     recs = json.loads(bind_rep.read_text(encoding="utf-8")).get("records")
-    bind, _ = R.parse_bind_records(recs)
+    bind, _ = R.parse_bind_records(recs)   # records=[] → "-"（有值，但旧逻辑不因此中止）
 
     stub.in_blender(a.blend, "probe_deform.py", ["--out", str(deform_rep), "--deg", "45", "--poses"])
     try:
@@ -225,6 +232,11 @@ def check(scenario: str, crash: str | None, verbose=False, keep=False):
             elif crash == "gate":
                 ok = doc is not None and any(f.get("code") == "STALE_GATE_SENTINEL"
                                               for f in ((doc.get("checks", {}).get("glb_gate") or {}).get("findings") or []))
+            elif crash == "bind_norecords":
+                # 旧逻辑：绑定步零记录 → bind 记成 "-"，但流程不中止，asset.json 仍是 PASS_WITH_LIMITS
+                ok = (doc is not None and doc.get("bind") == "-"
+                      and doc.get("status") == "PASS_WITH_LIMITS"
+                      and "deform_probe" in (doc.get("checks") or {}))
             else:   # bind：旧逻辑读残留「OK」读数 → bind="ok"、rc=0，崩溃完全不可见
                 ok = rc == 0 and doc is not None
         else:
@@ -245,6 +257,11 @@ def check(scenario: str, crash: str | None, verbose=False, keep=False):
     return results["S1"], results["S2"], "\n".join(rows)
 
 
+SCENARIOS = (("crash_gate", "gate"), ("crash_bind", "bind"),
+             ("crash_bind_norec", "bind_norecords"),
+             ("crash_deform", "deform"), ("crash_anim", "anim"), ("ok", None))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--verbose", action="store_true")
@@ -252,20 +269,21 @@ def main():
     a = ap.parse_args()
 
     print("deliver 子步骤崩溃对照测试（R21-F4）：判据 = asset.json 里的读数是谁的\n")
-    print(f"{'场景':<14} {'策略':<3} 结果")
+    print(f"{'场景':<16} {'策略':<3} 结果")
     print("-" * 72)
     all_ok = True
-    for scenario, crash in (("crash_gate", "gate"), ("crash_bind", "bind"),
-                            ("crash_deform", "deform"), ("crash_anim", "anim"),
-                            ("ok", None)):
+    for scenario, crash in SCENARIOS:
         s1, s2, text = check(scenario, crash, a.verbose, a.keep)
         print(text)
         # 期望：S1 在崩溃场景复现 bug（ok=True 表示「旧读数被固化」），ok 场景两策略都新鲜
         all_ok &= s1 and s2
 
+    n_crash = sum(1 for _, c in SCENARIOS if c)
     print("\n== 判读 ==")
-    print("S1（旧逻辑复刻）：4 个崩溃场景全部把上一轮读数固化进 asset.json = 假绿灯（bug 复现）")
-    print("S2（现行逻辑）：4 个崩溃场景全部 rc=2、不固化、崩溃步报告不残留；ok 场景正常固化新鲜读数")
+    print(f"S1（旧逻辑复刻）：{n_crash} 个崩溃场景全部仍落 asset.json"
+          " = 假绿灯（子步骤无读数被当成通过，或残留读数顶替本轮）")
+    print(f"S2（现行逻辑）：{n_crash} 个崩溃场景全部 rc=2、不固化、崩溃步报告不残留；"
+          "ok 场景正常固化新鲜读数")
     print(f"\n总判定: {'PASS' if all_ok else 'FAIL'}")
     return 0 if all_ok else 1
 

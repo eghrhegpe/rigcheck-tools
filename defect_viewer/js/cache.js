@@ -18,10 +18,18 @@ export const cacheDel = (n, k) => { if (_CACHES[n]) delete _CACHES[n][k]; };
 // ES module 顶层重复绑定 → 整个模块初始化中断、页面全空且无报错（2026-12-01 实测踩过）。
 // 注意 `partmap` / `uv` 两张表仍存 Promise——它们要在并发渲染里去重同一个请求，
 // 且页头 hdrAge 读的是它们，语义与这里的值缓存不同，别顺手统一。
+const _PENDING = {};                                                    // {"表名\u0000键": [Promise, 清场函数]}
 export async function cachedJson(n, k, url) {
   const hit = cacheGet(n, k);
   if (hit) return hit;
-  const v = await fetch(url).then(r => r.json()).catch(() => null);
-  if (v) cacheSet(n, k, v);
-  return v;
+  const pk = n + "\u0000" + k;
+  const inflight = _PENDING[pk];                                        // R28-F14：值缓存此前不去重，
+  if (inflight) return inflight[0];                                     // 并发首发把同一 URL 各发一遍（CDP 实测 2 次）
+  let settle;
+  const p = fetch(url).then(r => r.json()).catch(() => null)
+    .then(v => { if (v) cacheSet(n, k, v); settle && settle(); return v; });
+  const drop = () => { if (_PENDING[pk] && _PENDING[pk][0] === p) delete _PENDING[pk]; };
+  settle = drop;
+  _PENDING[pk] = [p, drop];
+  return p;
 }

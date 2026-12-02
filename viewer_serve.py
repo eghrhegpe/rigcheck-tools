@@ -35,6 +35,7 @@ R13 轮（2026-11-30 查看器代码设计锐评落地）:
      （本机单用户威胁模型, 不再收紧路径白名单——绑定回环即边界）。
 """
 import argparse, glob, json, os, subprocess, sys, re, time, threading, shutil, struct, hashlib
+from collections import OrderedDict
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, quote, unquote, parse_qs
 
@@ -42,6 +43,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import ensure_utf8_stdio, write_json  # noqa: E402  （UTF-8 stdio 兜底唯一实现）
 from rigcheck_util import duplicate_variant_scope, variant_readout_stem  # noqa: E402  （多服饰同名读数，docs/714）
 from rigcheck_util import implicit_main_outfit  # noqa: E402  （顶层主服装隐式 tab，docs/716）
+from rigcheck_util import resolve  # noqa: E402  （前端回传的指针路径可能是仓内相对，docs/217）
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)                       # 仓库根
@@ -110,7 +112,14 @@ _BLENDER_HINT = ("Blender 未找到。三种配法任选："
                  "② 把 blender.exe 所在目录加进 PATH；"
                  "③ 装到 blender_path.py 的默认发现位（blender_path.py 自动发现）。"
                  "配好后重启 serve（run.py serve）即生效。")
-_META_CACHE = {}                    # {fp: (mtime, meta)} — datasources 首屏不再每次全量解析
+_META_CACHE = OrderedDict()         # {fp: (sig, meta)} — datasources 首屏不再每次全量解析
+# L3（2026-12-02 评审）：sig 是双通道指纹——≤256KB 小读数用内容 sha256（cp -p/git 还原保 mtime
+# 的改写立即失效，d21890f 还原 49 份料正是这个场景）；>256KB（24MB 级 defect 点云）用
+# (mtime_ns, size, st_ino) 身份指纹，避免每请求全量 hash 100MB。淘汰 size-aware LRU
+# （_meta_evict），只 pop 键不碰值内 dict——与下方 :849「别 pop」注释同源纪律。
+_META_SIG_SMALL = 256 * 1024
+_META_MAX_ENTRIES = 48              # 现存 16 份 × 3 余量；pattern 可扩
+_META_MAX_BYTES = 512 * 1024 * 1024  # 16 份全驻留 102MB 的 5 倍，防大件被逐出后反复重解析
 # R14 性能轮（docs 锐评复核后落地）：以下三张表都把「每请求必付的重复解析/序列化」压成
 # 每文件 mtime 一次。缓存键含 mtime（status/intake 再加 size），文件一换自然失效，无需 ⟳。
 _RAW_JSON_CACHE = {}                # {fp: (mtime, bytes)} — obj-three 命中后直通序列化好的字节
@@ -147,6 +156,24 @@ def _asset_dir_ok(adir: str):
         return "资产目录名缺失"
     return _path_component_ok(adir, "资产目录名")
 
+def _asset_aux_json(adir, fname):
+    """R28-F13：资产根可选登记 JSON 的统一出口（局部重绘候选/S3.5检查）。
+    缺文件回 200+{exists:false}，别让前端裸 fetch 每次加载吃一发 404+console error。
+    路径只认 status.json 登记过的资产目录 + 白名单文件名，不接受任意路径。"""
+    rec = _status_asset(str(adir or "").replace("\\", "/").rstrip("/"))
+    if rec is None:
+        return {"error": "status.json 无此资产（先跑 run.py status）"}
+    if fname not in ("局部重绘候选.json", "S3.5检查.json"):
+        return {"error": "文件名不在白名单"}
+    fp = os.path.normpath(os.path.join(ROOT, rec["dir"], fname))
+    if not fp.startswith(os.path.normpath(ROOT) + os.sep) or not os.path.isfile(fp):
+        return {"exists": False, "file": fname}
+    try:
+        return {"exists": True, **_load_json_checked(fp)}
+    except Exception as e:
+        return {"exists": True, "error": f"JSON 解析失败: {e}"}
+
+
 def _kind(name):
     """数据源类型：defect/animdefect=缺陷导出（可渲染），其余是 B 层体检读数（仅列表展示）"""
     if name.startswith(("defect_", "animdefect_")):
@@ -157,11 +184,40 @@ def _kind(name):
         return "intake"
     return "misc"
 
+def _meta_sig(fp):
+    """读数指纹（L3 双通道）：小文件内容 sha256、大文件 (mtime_ns, size, st_ino)。
+
+    纯 mtime 键的病根：cp -p / git restore 保 mtime 的改写不会失效——正是 d21890f 还原
+    49 份料的场景（当时服务若在跑就会继续端旧摘要）。st_ino 变化 = 文件被整份替换
+    （cp/restore 的实现路径），mtime_ns 兜住「同 inode 被原地改写」的极端。
+    """
+    st = os.stat(fp)
+    if st.st_size <= _META_SIG_SMALL:
+        h = hashlib.sha256()
+        with open(fp, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    return (st.st_mtime_ns, st.st_size, getattr(st, "st_ino", 0))
+
+
+def _meta_evict():
+    """size-aware LRU 淘汰（只在请求路径触发；预热线程只 get/put 不淘汰，GIL 下单键赋值
+    无跨键不变式的论证不变）。只 pop 键——dict 本体由持有方引用，与 :849 注释纪律一致。"""
+    while True:
+        total = sum(os.path.getsize(fp) for fp in _META_CACHE if os.path.isfile(fp)) \
+            if len(_META_CACHE) > _META_MAX_ENTRIES else 0
+        if len(_META_CACHE) <= _META_MAX_ENTRIES and total <= _META_MAX_BYTES:
+            break
+        _META_CACHE.popitem(last=False)   # 淘汰最久未命中的
+
+
 def defect_meta(fp):
-    """读 defect json 头部摘要；按 mtime 进程内缓存（10MB 级文件多时线性收益明显）"""
-    mt = os.path.getmtime(fp)
+    """读 defect json 头部摘要；双通道指纹 + LRU 进程内缓存（10MB 级文件多时线性收益明显）"""
+    sig = _meta_sig(fp)
     c = _META_CACHE.get(fp)
-    if c and c[0] == mt:
+    if c and c[0] == sig:
+        _META_CACHE.move_to_end(fp)
         return c[1]
     try:
         with open(fp, encoding="utf-8") as f:
@@ -197,15 +253,23 @@ def defect_meta(fp):
                 "poses_selected": d.get("poses_selected"),
                 "src": d.get("glb") or d.get("source") or d.get("blend") or "",
                 "probe_ref": d.get("probe_ref") or "",
+                # R27-F2：全量接缝真值标志——新导出器带 seam_worst_mm，老读数没有。
+                # 前端 matchAssetDefect 拿它在同 stem 候选里挑全量件，别再按 mtime 让 sample-only 旧件冒充。
+                "seam_worst_mm": d.get("seam_worst_mm"),
+                # L4（2026-12-02 评审）：同 stem 双全量件 mtime 打平时的次级键——导出器自报时间，
+                # 抗 cp -p/git 还原场景的 mtime 失真（与 d21890f 还原 49 份料同族）。老读数缺省 undefined。
+                "generated": d.get("generated"),
             }
-    _META_CACHE[fp] = (mt, meta)
+    _META_CACHE[fp] = (sig, meta)
+    _META_CACHE.move_to_end(fp)
+    _meta_evict()
     return meta
 
 
 def _warm_meta_cache():
     """启动后台把数据源读数的摘要先解析完（2026-12-01 实测冷读 749ms / 20 份）。
 
-    `_META_CACHE` 按 mtime 缓存，所以这笔钱每个服务生命周期只付一次——但付的时点恰好是
+    `_META_CACHE` 按双通道指纹缓存，所以这笔钱每个服务生命周期只付一次——但付的时点恰好是
     首屏 `/api/datasources`（前端装载即打），用户看到的是「打开控制台卡 0.75 秒」。
     放后台线程预热器：请求来了缓存已热；导出新读数仍只重解析那一个文件（mtime 变了才失效）。
     与处理器线程一样只写 `_META_CACHE`（dict 单键赋值，无跨键不变式），不新增锁。
@@ -955,6 +1019,9 @@ class Handler(SimpleHTTPRequestHandler):
         if p == "/api/texture":      # 210：贴图审核页读数（PBR 槽位/外链/尺寸），=_uvreports 同构
             qs = parse_qs(urlparse(self.path).query)
             return self._json(_texreports(qs.get("dir", [""])[0]))
+        if p == "/api/auxjson":      # R28-F13：资产根可选登记 JSON（缺文件=200 exists:false）
+            qs = parse_qs(urlparse(self.path).query)
+            return self._json(_asset_aux_json(qs.get("dir", [""])[0], qs.get("name", [""])[0]))
         if p == "/api/intake":
             out = []
             d = os.path.join(REPORTS, "intake")
@@ -1099,7 +1166,7 @@ class Handler(SimpleHTTPRequestHandler):
                                        f"建 asset.json 后补 refs.{'outfits.' + outfit + '.' if outfit else ''}{'character_art' if role == 'art' else 'views.' + role} = {rel}"})
 
         if p == "/api/analyze":      # 快速层: intake_watch 纯 Python
-            path = req.get("path", "")
+            path = str(resolve(req.get("path", "")) or "")
             if not os.path.isfile(path):
                 return self._json({"error": f"文件不存在: {path}"}, 400)
             # 只收 intake_watch 能解析的模型格式（R160：此前任意本机文件都会被当资产喂给分析器）
@@ -1211,8 +1278,71 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json({"ok": True, "tag": stem + "_p", "total_parts": len(pngs),
                                "pngs": [os.path.basename(x) for x in pngs]})
 
+        if p == "/api/compare-shots":   # 对照闸（2026-12-02 茉子私服背板误判后补）：
+            #                            白模基准版渲 front/back/left 三视角 → 与参考图 views
+            #                            并排目检。S3 目检缺「立绘-渲染并排对照」硬步骤的 GUI 落地。
+            adir, rel = req.get("dir", ""), req.get("obj", "")
+            err = _asset_dir_ok(adir)
+            if err:
+                return self._json({"error": f"非法资产目录名（{err}）"}, 400)
+            rec = _status_asset(adir)
+            if rec is None:
+                return self._json({"error": "status.json 无此资产（先跑 run.py status）"}, 404)
+            src = _whitelist_obj(rec, rel)
+            if src is None:
+                return self._json({"error": f"该件不在 {adir} 的登记件清单里（先跑 variant_scan）"}, 400)
+            if src.lower().endswith(".glb"):
+                return self._json({"error": "对照视图只接白模 OBJ（GLB 交付件请走 overlay/defect）"}, 400)
+            if not BLENDER:
+                return self._json({"error": "找不到 blender.exe", "hint": _BLENDER_HINT}, 500)
+            stem = re.sub(r"[^\w\-]", "_", os.path.splitext(os.path.basename(rel))[0])
+            outdir = os.path.join(REPORTS, "compare", adir)
+            os.makedirs(outdir, exist_ok=True)
+            # 跑前删本次 tag 旧 PNG（同 render-variant 155 防线：持久目录旧图会冒充本次产物）
+            for old in glob.glob(os.path.join(outdir, stem + "_c_*.png")):
+                try:
+                    os.remove(old)
+                except OSError:
+                    pass
+            cmd = [BLENDER, "-b", "--factory-startup", "--python", os.path.join(HERE, "mesh_render.py"),
+                   "--", "--in", src, "--outdir", outdir, "--tag", stem + "_c",
+                   "--views", "front,back,left"]
+            with _RENDER_LOCK:
+                try:
+                    r = _run(cmd, 300)
+                except subprocess.TimeoutExpired:
+                    return self._json({"error": "blender 渲对照图超时(>300s)被终止"}, 504)
+            if r.returncode != 0:
+                tail = "\n".join((r.stdout + r.stderr).strip().splitlines()[-6:])
+                return self._json({"error": f"blender 渲对照图失败(rc={r.returncode})", "log": tail}, 500)
+            pngs = sorted(glob.glob(os.path.join(outdir, stem + "_c_*.png")))
+            if not pngs:
+                tail = "\n".join((r.stdout + r.stderr).strip().splitlines()[-6:])
+                return self._json({"error": "渲对照图无产物", "log": tail}, 500)
+            # 顺带供参考图 views 清单：前端并排 = views|渲染 逐行比。
+            # 多服饰结构 views 住在 <资产>/<服装>/参考图/views/（docs/138 v2 槽位）——
+            # 服装归属前端显式传（outfit 选择器上下文）；未传时按请求路径第一层猜
+            # （…/<服装>/生成源/…），猜不出（智能网格这类顶层源目录）回退资产根。
+            views = []
+            outfit_req = str(req.get("outfit", "") or "").strip()
+            segs = str(rel).replace("\\", "/").split("/")
+            outfit_dir = (outfit_req if outfit_req and os.path.isdir(os.path.join(ROOT, adir, outfit_req))
+                          else (segs[0] if len(segs) > 1 and os.path.isdir(os.path.join(ROOT, adir, segs[0])) else ""))
+            search_bases = ([os.path.join(adir, outfit_dir)] if outfit_dir else []) + [adir]
+            for base in search_bases:
+                for role in ("front", "left", "right", "back", "sheet"):
+                    vp = os.path.join(ROOT, base, "参考图", "views", f"{role}.png")
+                    if os.path.isfile(vp):
+                        views.append({"role": role,
+                                      "url": "/" + quote(os.path.join(base, "参考图", "views", f"{role}.png").replace("\\", "/"))})
+                if views:                    # 服装层命中就用它（同服装对照，不混主立绘）
+                    break
+            return self._json({"ok": True, "stem": stem + "_c",
+                               "pngs": ["/_rigcheck/reports/compare/" + adir + "/" + os.path.basename(x) for x in pngs],
+                               "views": views})
+
         if p == "/api/defect":       # 深检层: blender defect_export (GLB 形变模式) / 动作模式
-            path = req.get("path", "")
+            path = str(resolve(req.get("path", "")) or "")
             mode = req.get("mode", "deform")
             # R160：此前任意 mode 值都静默落到 deform 分支并回 ok——拼错=假绿灯
             if mode not in ("deform", "anim"):

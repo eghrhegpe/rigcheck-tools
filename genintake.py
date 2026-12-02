@@ -140,15 +140,33 @@ def _plan_rename(members, stem, tag):
     return mapping
 
 
+MTL_TEX_KEYS = ("map_kd", "map_ka", "map_ks", "map_ke", "map_kn", "map_bump",
+                "map_pr", "map_pm", "map_d", "norm", "bump")
+
+
 def _fix_refs(text, mapping):
-    """mtllib / map_* 行按改名映射同步，防止重命名后断引用（obj 找不着 mtl = 丢材质）。"""
+    """mtllib / 材质贴图引用按改名映射同步，防止重命名后断引用（obj 找不着 mtl = 丢材质）。
+
+    贴图行的文件名**不在第二个 token 上**：Tripo 的 normal 常写成
+    `map_Bump -bm 1.0 x.jpg` / `bump -bm 1.0 x.jpg`，只认 keyword+1 会把 `-bm` 当文件名，
+    于是 normal 静默丢（12-02 六包全中）。所以整行按 token 扫，改所有命中映射的那个。
+    """
+    by_base = {os.path.basename(k): v for k, v in mapping.items()}
     out = []
     for ln in text.splitlines(keepends=True):
-        m = re.match(r"^(mtllib|map_[a-zA-Z]+)\s+(\S+)", ln)
-        if m:
-            nn = mapping.get(os.path.basename(m.group(2)))
-            if nn:
-                ln = ln[:m.start(2)] + nn + ln[m.end(2):]
+        body = ln.lstrip()
+        toks = body.split()
+        kw = toks[0].lower() if toks else ""
+        if kw == "mtllib" or kw in MTL_TEX_KEYS:
+            hit = False
+            for i in range(1, len(toks)):
+                nn = by_base.get(toks[i].replace("\\", "/").rsplit("/", 1)[-1])
+                if nn:
+                    toks[i] = nn
+                    hit = True
+            if hit:
+                eol = "\r\n" if ln.endswith("\r\n") else ("\n" if ln.endswith("\n") else "")
+                ln = ln[:len(ln) - len(body)] + " ".join(toks) + eol
         out.append(ln)
     return "".join(out)
 
@@ -195,12 +213,14 @@ def stage(srcs, dst, force):
     """
     dst.mkdir(parents=True, exist_ok=True)
     staged, auto = [], 0
-    for src in srcs:
+    for oi, src in enumerate(srcs, 1):
         members = _collect_members(src)
         stem, tag = _tag_and_stem(src.name)
+        tag_src = "name"
         if not tag:
             auto += 1
             tag = str(auto)
+            tag_src = "auto"  # 文件名不带 -vN：按 --zip 通配的自然序补号（顺序 = 点击/命名顺序，非质量序）
         fbx_stems = {os.path.splitext(m)[0] for m, _ in members
                      if os.path.splitext(m)[1].lower() in FBX}
         members = [(m, d) for m, d in members
@@ -221,16 +241,56 @@ def stage(srcs, dst, force):
                 raise SystemExit(f"[genintake] {tgt.name} 已存在且内容不同——确认要覆盖请加 --force")
             tgt.write_bytes(payload)
             if ext in SRC_MESH:
-                item = {"path": tgt, "tag": f"v{tag}"}
+                item = {"path": tgt, "tag": f"v{tag}", "origin": src.name, "member": m,
+                        "tag_src": tag_src, "order": oi}
                 if ext in FBX:
                     obj = tgt.with_suffix(".obj")
                     changed = _convert_fbx(tgt, obj, force)
-                    item = {"path": obj, "tag": f"v{tag}", "fbx": tgt.name}
+                    item = dict(item, path=obj, fbx=tgt.name)
                     print(f"[genintake] FBX→OBJ {tgt.name} → {obj.name}"
                           f"（{'重写' if changed else '同内容跳过'}）")
                 staged.append(item)
         print(f"[genintake] 解包 {src.name} → " + ", ".join(sorted(mapping.values())))
     return sorted(staged, key=lambda s: natural(s["tag"]))
+
+
+def write_provenance(root: Path, asset: str, dst: Path, staged: list) -> Path:
+    """v 号位置溯源账（docs/720）：tag 取自文件名还是补号、解包顺序、包内成员原名、件指纹。
+
+    为什么要单独留一份：`.work/variants/intake.json` 不进库，全仓只剩 2 份——
+    「生成端是不是把好结果排在 v1/v4」这种问题，没有原始包名与顺序就永远只能靠印象。
+    键含 origin+member，故「一个包出多件」（命名成 -v1/_v1_2）与「四次下载」（v1..v4）两种形状都留得下。
+    """
+    from rigcheck_util import sha256_of
+    pdir = HERE / "reports" / "part" / asset
+    pdir.mkdir(parents=True, exist_ok=True)
+    dst_path = pdir / "_provenance.json"
+    doc = {"schema": 1, "asset": asset, "batches": {},
+           "note": ("genintake 入库溯源（docs/720）：tag_src=name 表示 -vN 抄自下载文件名，"
+                    "auto 表示按 --zip 自然序补号；order = 本次 --zip 的源序号；"
+                    "sha16 是入库后网格件指纹，与 *_parts.json 的 src_sha 同口径")}
+    if dst_path.is_file():
+        try:
+            old = json.loads(dst_path.read_text(encoding="utf-8"))
+            if isinstance(old.get("batches"), dict):
+                doc["batches"] = old["batches"]
+        except Exception:
+            pass  # 读不懂就重建，别拿半截脏账继续 merge
+    rel = str(dst.relative_to(root)).replace("\\", "/")
+    b = doc["batches"].setdefault(rel, {"updated": "", "variants": {}})
+    b["updated"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+    for s in staged:
+        key = f"{s['tag']}::{s.get('origin', '')}::{s.get('member', '')}"
+        b["variants"][key] = {
+            "tag": s["tag"], "tag_src": s.get("tag_src", ""), "order": s.get("order", 0),
+            "origin": s.get("origin", ""), "member": s.get("member", ""),
+            "obj": str(s["path"].relative_to(root)).replace("\\", "/"),
+            "fbx": (str((s["path"].parent / s["fbx"]).relative_to(root)).replace("\\", "/")
+                    if s.get("fbx") else ""),
+            "sha16": sha256_of(s["path"], short=16) or "",
+        }
+    dst_path.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+    return dst_path
 
 
 def analyze_one(p):
@@ -296,6 +356,9 @@ def run(a) -> int:
     for s in staged:
         row, pp = analyze_one(s["path"])
         row["tag"] = s["tag"]
+        row["tag_src"] = s.get("tag_src", "")
+        row["origin"] = s.get("origin", "")
+        row["order"] = s.get("order", 0)
         if s.get("fbx"):
             row["fbx"] = str((s["path"].parent / s["fbx"]).relative_to(root)).replace("\\", "/")
         pp["file"] = str(s["path"].relative_to(root)).replace("\\", "/")  # 183：读数不带绝对路径
@@ -313,6 +376,9 @@ def run(a) -> int:
                                  "generated": time.strftime("%Y-%m-%dT%H:%M:%S"), "rows": rows,
                                  "note": "genintake 现势读数（docs/705）；FBX 为权威源、OBJ 为转换派生物（docs/714）；"
                                          "叙述与选版进 说明.md，本文件不代替"})
+    prov = write_provenance(root, a.asset, dst, staged)
+    print(f"[genintake] 溯源账（v 号来源/顺序）→ "
+          f"{str(prov.relative_to(root)).replace(chr(92), '/')}")
 
     # 刷新 status.json（原子替换同 cmd_status）+ 变体页契约读数
     import status_scan

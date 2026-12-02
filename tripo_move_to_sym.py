@@ -109,6 +109,7 @@ def main():
             print("[move] MISS action", act_name)
             continue
         act.use_fake_user = True
+        fr = act.frame_range  # R16 收敛时这行随循环一起被删了，print 还在读 → NameError
         nla_add(rig, act)
         print("[move] NLA strip:", act_name, "frames", int(fr[0]), "->", int(fr[1]))
 

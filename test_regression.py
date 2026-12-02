@@ -102,6 +102,53 @@ class TestStatusScan(unittest.TestCase):
             # 5) outfits 两服装都在（refs 派生不变）
             self.assertEqual({o["name"] for o in rec["outfits"]}, {"校服", "居家服"})
 
+    # ── 素材标记三态（A7，docs/1006 §四；2026-12-02 评审 A7-F7：selftest 全绿但零覆盖=假绿）──
+    def _make_material_asset(self, tmp):
+        """外来 GLB、无 asset.json 的合成资产（NOT_DELIVERED 的触发前提）。"""
+        root = Path(tmp)
+        a = root / "素材测试-角色"
+        (a / "生成源（混元3d-3.0）").mkdir(parents=True)
+        (a / "生成源（混元3d-3.0）" / "g.glb").write_bytes(b"x")
+        return root, a
+
+    def test_material_mutes_not_delivered(self):
+        """标素材 → NOT_DELIVERED 黄旗消音、actions 带「已标素材」。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root, a = self._make_material_asset(tmp)
+            (a / "素材.json").write_text(
+                json.dumps({"asset": "素材测试-角色", "material": True, "reason": "仅对照"}), encoding="utf-8")
+            rec = status_scan.scan_asset(root, a)
+            codes = [f["code"] for f in rec["flags"]]
+            self.assertNotIn("NOT_DELIVERED", codes, f"标素材后不应再挂黄旗：{codes}")
+            self.assertTrue(rec["material"], "rec['material'] 应透出标记内容")
+            self.assertTrue(any("已标素材" in x for x in rec["actions"]),
+                            f"actions 应带已标素材说明：{rec['actions']}")
+
+    def test_material_bad_json_flags_and_keeps_gate(self):
+        """坏 JSON → MATERIAL_JSON_BAD 黄旗，且 NOT_DELIVERED 复挂（解析失败不享受消音）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root, a = self._make_material_asset(tmp)
+            (a / "素材.json").write_text("{坏 JSON", encoding="utf-8")
+            rec = status_scan.scan_asset(root, a)
+            codes = [f["code"] for f in rec["flags"]]
+            self.assertIn("MATERIAL_JSON_BAD", codes, f"坏 JSON 应报黄旗：{codes}")
+            self.assertIn("NOT_DELIVERED", codes, "解析失败时应回验收轨（不消音）")
+            self.assertIsNone(rec["material"])
+
+    def test_material_stale_when_delivered(self):
+        """asset.json + 素材.json 并存（矛盾态）→ MATERIAL_STALE 黄旗（评审 A7-F2：首版静默）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root, a = self._make_material_asset(tmp)
+            (a / "asset.json").write_text(json.dumps(
+                {"asset": "素材测试-角色", "status": "PASS_WITH_LIMITS",
+                 "files": {"stage": "S4", "glb": "x.glb"}}), encoding="utf-8")
+            (a / "素材.json").write_text(
+                json.dumps({"asset": "素材测试-角色", "material": True}), encoding="utf-8")
+            rec = status_scan.scan_asset(root, a)
+            codes = [f["code"] for f in rec["flags"]]
+            self.assertIn("MATERIAL_STALE", codes, f"矛盾态必须报：{codes}")
+            self.assertTrue(rec["material"], "material 仍透出（下游据此提醒摘标记）")
+
 
 # ───────────────────────── manifest.merge_limits ─────────────────────────
 class TestMergeLimits(unittest.TestCase):
@@ -377,30 +424,72 @@ class TestDistributionPortability(unittest.TestCase):
                     os.environ[k] = v
 
     def test_ledger_evidence_is_shippable(self):
-        """证据必须能被公开 clone 拿到：落在 .gitignore 里的路径当场判红。"""
-        import subprocess
-        ledger = json.loads((HERE / "reports" / "critique" / "ledger.json")
-                            .read_text(encoding="utf-8"))
-        evs = [e for r in ledger.get("rounds", []) for f in r.get("findings", [])
-               for e in f.get("evidence", [])]
+        """每条 finding 至少留一个「换台机器还拿得到」的证据指针（R5-F1，口径按 R31-F4/F10 改）。
 
-        def ignored(repo, rel):
+        三仓分治（`docs/219` §五，工具仓 `.gitignore:52` 整目录 `reports/`）之后，
+        「被 ignore 命中」不再等于「拿不到」：`reports/` 自己是个账仓。所以按**归属**分三类——
+          账   = 工具仓/主仓跟踪（代码、docs、asset.json）
+          账仓 = 落在 reports/ 且被那个独立仓跟踪
+          料   = 哪儿都没有（本地一次性 dump，可重跑，按设计不进任何库）
+        判红只看**整条 finding 只剩料**——clone 出来的人无从复核；逐条判会误伤账仓件。
+        一次报全（旧代码逐条 self.fail，修一条才看见下一条，等于把闸门伪装成会自愈）。
+        """
+        import subprocess
+        LEDGER_REPO = HERE / "reports"
+
+        def git(repo, *args):
+            """True/False = 判定结果；None = 判不了（非 git 工作区 / git 不可用）→ 不判红。"""
             try:
-                p = subprocess.run(["git", "-C", str(repo), "check-ignore", "-q", rel],
+                p = subprocess.run(["git", "-C", str(repo)] + list(args),
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             except OSError:
                 return None
             if p.returncode == 128:
-                return None   # 不是 git 工作区（公开 zip）：无法判定，跳过
+                return None
             return p.returncode == 0
 
-        for ev in evs:
-            if ev.startswith("_rigcheck/"):
-                repo, rel = HERE, ev[len("_rigcheck/"):]
-            else:
-                repo, rel = HERE.parent, ev
-            if ignored(repo, rel):
-                self.fail(f"证据在 .gitignore 内，公开仓库会缺：{ev}")
+        def tracked(repo, rel):
+            return git(repo, "ls-files", "--error-unmatch", rel)
+
+        from critique_log import evidence_path   # 剥 `:行号` 的单源（R31-F4）
+
+        def classify(ev):
+            """→ "账" | "账仓" | "料" | None（判不了不算料——别拿环境问题冒充缺陷）"""
+            p = evidence_path(ev)
+            repo, rel = ((HERE, p[len("_rigcheck/"):]) if p.startswith("_rigcheck/")
+                         else (HERE.parent, p))
+            in_code = tracked(repo, rel)
+            if in_code:
+                return "账"
+            if in_code is None:
+                return None
+            if rel.startswith("reports/") and LEDGER_REPO.is_dir():
+                return "账仓" if tracked(LEDGER_REPO, rel[len("reports/"):]) else "料"
+            return "料"
+
+        ledger = json.loads((HERE / "reports" / "critique" / "ledger.json")
+                            .read_text(encoding="utf-8"))
+        counts = {"账": 0, "账仓": 0, "料": 0, "判不了": 0}
+        bare = []
+        for r in ledger.get("rounds", []):
+            for f in r.get("findings", []):
+                evs = f.get("evidence") or []
+                if not evs:
+                    continue
+                cls = [classify(e) for e in evs]
+                for c in cls:
+                    counts["判不了" if c is None else c] += 1
+                if all(c in ("料", None) for c in cls) and "料" in cls:
+                    bare.append((f"{r.get('id')}/{f.get('id')}", evs))
+        self.assertFalse(
+            bare,
+            f"{len(bare)} 条 finding 的证据只剩「料」（三个仓都没有，换机即无从复核）：\n"
+            + "\n".join(f"  - {fid}：{', '.join(Path(e).name for e in evs)}" for fid, evs in bare)
+            + "\n  补法：加一个账指针（docs/NNN、asset.json、或代码 文件:行号）——"
+              "用 critique_log.py --edit-finding 走台账，别手改 JSON")
+        total = sum(counts.values())
+        print(f"· 台账证据 {total} 条：账 {counts['账']} / 账仓 {counts['账仓']} / "
+              f"料 {counts['料']} / 判不了 {counts['判不了']}")
 
 
 if __name__ == "__main__":

@@ -32,7 +32,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import status_scan  # run.py status 的实现体（同目录，纯 stdlib 不开 Blender）
 import blender_path  # Blender 可执行文件发现的唯一实现
 from rigcheck_util import pad as _pad, ensure_utf8_stdio  # 纯 Python 侧唯一实现（status_scan 共用）
-from rigcheck_util import BUDGET_TIERS, _ratio_band  # 预算分档/档位口径（R15-F4：下沉到 util，断开 rigfit→run 反向依赖）
+from rigcheck_util import BUDGET_TIERS, BONES_MIN, _ratio_band  # 预算分档/档位口径（R15-F4：下沉到 util，断开 rigfit→run 反向依赖）
+from rigcheck_util import RATIO_BAND_SMOOTH, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT
 from rigcheck_tools import TOOLS, DELIVER_CHAIN  # 编排脚本名集中台账（R15-F1/F8）+ deliver 三向映射（R15-F2/F9）
 
 HERE = Path(__file__).resolve().parent
@@ -85,10 +86,11 @@ def cmd_budget(a) -> int:
     for name, tri, bones, ratio, morph, verdict in rows:
         print(_pad(name, 34) + _pad(f"{tri:,}", 13) + _pad(str(bones), 6)
               + _pad(f"{ratio:,.0f} {_ratio_band(ratio)}", 20) + _pad(str(morph), 6) + verdict)
-    print("\n面/骨分带：≤500 顺 / ≤2,000 可做 / ≤10,000 硬分段必现 / >10,000 这根骨绑不动这块面")
+    print(f"\n面/骨分带：≤{RATIO_BAND_SMOOTH:,} 顺 / ≤{RATIO_BAND_DOABLE:,} 可做 / "
+          f"≤{RATIO_BAND_HARD_SPLIT:,} 硬分段必现 / >{RATIO_BAND_HARD_SPLIT:,} 这根骨绑不动这块面")
     print("门槛来源：三角面=VRChat 与手游行业口径；骨数=工程取值（自定，非外标）。")
-    print("BONES_LOW = 未达该 tier 的目标骨数（如 pc=150），不等于不合格——"
-          "合规下限是 ≥60 且含手指链（AGENTS 绑骨入口），73 骨 Rigify 件照样 PASS_WITH_LIMITS。")
+    print(f"BONES_LOW = 未达该 tier 的目标骨数（如 pc={BUDGET_TIERS['pc']['bones']}），不等于不合格——"
+          f"合规下限是 ≥{BONES_MIN} 且含手指链（AGENTS 绑骨入口），73 骨 Rigify 件照样 PASS_WITH_LIMITS。")
     print("这不是出库闸门：超标不等于资产坏，等于这份网格不该直接进绑定。")
     return 1 if bad else 0
 
@@ -203,6 +205,10 @@ def _layout_scan(d: Path) -> dict:
             # GUI 数据件（docs/204）：UV→贴图桥接检查的登记载体，每项带 detail 现状 + how 补法，
             # viewer S3.5 桥接卡读它；不是中间件草稿。判中间件会逼人删掉桥接检查数据。
             info.append(f"S3.5 桥接检查数据（GUI 只读，docs/204）：{rel}")
+        elif name == status_scan.MATERIAL_FILE:
+            # 素材标记（A7，docs/1006 §四）：run.py material 写的机读出口，status 消费；
+            # 判中间件会逼人删标记 → 黄旗复挂，等于逼人二选一。
+            info.append(f"素材标记（生成件按素材收，不走验收；docs/1006 §四）：{rel}")
         elif name.startswith(("dbg_", "diag_")):
             hard.append(f"中间件文件：{rel}")
         elif ext in LAYOUT_MID_EXTS:
@@ -375,35 +381,11 @@ def _crash(step: str, p, rep=None) -> bool:
     return True
 
 
-def parse_bind(text: str) -> tuple[str, list[str]]:
-    """把 check_bind.py 的输出翻成 manifest 的 --bind 取值 + 人看的明细"""
-    notes, lines = [], [ln.strip() for ln in text.splitlines() if " verts=" in ln]
-    if not lines:
-        return "-", ["未解析到网格行"]
-    verdict = "ok"
-    for ln in lines:
-        m = re.search(r"verts=\s*(\d+) vgroups=\s*(\d+) weighted=\s*(\d+)", ln)
-        s = re.search(r"(OK:\S+|SKIP_\w+|NO_VGROUPS|NO_ARMATURE_MODIFIER|MODIFIER_TARGET_MISSING|VGROUP_NAMES_NOT_BONES)", ln)
-        if not m or not s:
-            continue
-        verts, weighted, status = int(m.group(1)), int(m.group(3)), s.group(1)
-        if status.startswith("SKIP"):
-            notes.append(f"{ln.split()[0]}: 跳过（场景道具，{verts} 顶点无顶点组）")
-            continue
-        notes.append(f"{ln.split()[0]}: weighted {weighted}/{verts} {status}")
-        if status == "NO_VGROUPS" or weighted < verts:
-            verdict = "no-weights" if verdict == "ok" else verdict
-        elif status in {"NO_ARMATURE_MODIFIER", "MODIFIER_TARGET_MISSING"}:
-            verdict = "no-modifier" if verdict == "ok" else verdict
-        elif status == "VGROUP_NAMES_NOT_BONES":
-            verdict = "names-mismatch" if verdict == "ok" else verdict
-    return verdict, notes
-
-
 def parse_bind_records(recs: list[dict]) -> tuple[str, list[str]]:
-    """check_bind.py --out 的 JSON → 与 parse_bind 同口径的 (verdict, notes)。
+    """check_bind.py --out 的 JSON → manifest 的 (verdict, notes) —— 绑定判据的唯一通道。
 
-    R8-F2：这是主通道；parse_bind(text) 只作旧版 check_bind 的回退。
+    R8-F2 开 JSON 通道，R31-F1 删掉旧的 stdout 正则回退：两份同构判据并存时，
+    探针改文案只会让回退那份静默漂移，不会让它报错。
     """
     notes, verdict = [], "ok"
     for r in recs or []:
@@ -540,23 +522,20 @@ def cmd_deliver(a) -> int:
     print("2/4 绑定")
     _fresh(bind_rep)
     p = in_blender(blend, _script("check_bind"), ["--out", str(bind_rep)], verbose=a.verbose)
-    if p.returncode >= 2:
-        print(f"  注意： 绑定步崩溃（rc={p.returncode}）——本轮无读数，不固化，退出码 2")
+    if _crash("绑定步", p, bind_rep):
         return 2
-    recs = None
     try:
         recs = json.loads(bind_rep.read_text(encoding="utf-8")).get("records")
     except (OSError, ValueError):
         recs = None
-    if recs is not None:
-        bind, bind_notes = parse_bind_records(recs)
-        extra = sorted({x for r in recs for x in (r.get("extra") or [])})
-    else:
-        # 旧版 check_bind（无 --out）回退：文本正则解析；有输出就提示升级
-        print("    注意： check_bind 未产出 JSON，退回文本解析（R8-F2 回退路径）")
-        bind, bind_notes = parse_bind(p.stdout)
-        extra = sorted({tok.split(":", 1)[1] for ln in p.stdout.splitlines()
-                        for tok in ln.split() if tok.startswith("+extra:")})
+    if not recs:
+        # R31-F1：绑定判据只留 JSON 一条通道。旧的文本正则回退与 parse_bind_records
+        # 是同构的两份判据，探针改文案就静默漂移——宁可不出数，不出第二份数。
+        # 空 records 同样按无读数：零网格时「没有一条不合格」不等于「全部合格」。
+        print("  注意： 绑定步 JSON 无 records——本轮无读数，不固化，退出码 2")
+        return 2
+    bind, bind_notes = parse_bind_records(recs)
+    extra = sorted({x for r in recs for x in (r.get("extra") or [])})
     print(f"  → bind={bind}" + ("" if bind == "ok" else "  注意："))
     for n in bind_notes:
         print(f"    {n}")
@@ -652,27 +631,71 @@ def cmd_where(a) -> int:
 
 
 # brief：每个阶段该读哪些 docs（指针导航，不是结论复制——结论唯一来源仍是 003 分发表与各篇）
+# ⚠️ 值必须是 **tuple**：漏了尾逗号 → 值退化成字符串 → 下游 `list(...)` 把它拆成单个字符，
+#    brief 打出「该读: 1 0 2 ( I K _ F K …」这种碎片（1005 §七 同族的派生层失真，S3/S4/S6 三档全中）。
+#    由 selftest/test_brief_reads.py 钉住形状，别靠眼睛。
 STAGE_DOCS = {
     0: ("004(生成侧约束)", "011§1.3/2.2(提示词)", "014§4.2(手办图)"),
     1: ("003-S1(先焊三数)", "400/600(体检样例)", "105(结构模式看线框/碎块)"),
     2: ("103(ARP自动摆位)", "300/201(摆位坑/量轴向)", "500(metarig链式/删face)", "601(链骨四连坑)"),
-    3: ("601§方法设计(参数扫描)"),
-    4: ("102(IK_FK=1.0+span验真)"),
+    3: ("601§方法设计(参数扫描)",),
+    4: ("102(IK_FK=1.0+span验真)",),
     5: ("104(底色烘焙三坑)", "105(缺陷定位)", "602/405(取色路线全灭)"),
-    6: ("002§十(S6五步缺口)"),
+    6: ("002§十(S6五步缺口)",),
 }
 ASSET_SEG = (("芦花", 600), ("小春", 500), ("芳乃", 400), ("茉子", 300), ("丛雨", 200))
 
 
+def _stage_reads(stage) -> list:
+    """某阶段该读的 docs 条目（brief「该读」的唯一取数口）。
+    值漏尾逗号时退化成字符串——`list("abc")` 会给 ['a','b','c']，故显式兜底成单元素列表，
+    形状由 test_brief_reads.py 钉住。"""
+    sd = STAGE_DOCS.get(stage, ())
+    return [str(sd)] if isinstance(sd, str) else list(sd)
+
+
+def _work_items(w: Path):
+    """.work 可复用清单：(相对路径列表, 有脚本的私有子目录名)。
+    **限深 2 层**：只扫顶层会把「脚本进子目录」的资产报成 0 个可复用
+    （莲 .work 顶层 0 / 递归 46，分放 6 个私有子目录）——与 705 冷启动卡点①同族：
+    派生层扫不到 ≠ 盘上没有。"""
+    items = sorted(str(p.relative_to(w)).replace("\\", "/")
+                   for p in w.rglob("*")
+                   if p.suffix in (".py", ".md") and len(p.relative_to(w).parts) <= 2)
+    subs = [p.name for p in sorted(w.iterdir())
+            if p.is_dir() and any(g.suffix in (".py", ".md") for g in p.rglob("*"))]
+    return items, subs
+
+
 def _next_step_text(d: Path) -> str:
-    """说明.md「下一步」节的第一个非空行（阶段指针的落点原文）。"""
+    """说明.md「下一步」的落点原文（阶段指针的手写段）。
+
+    旧正则 `下一步[^\\n]*\\n` 命中**正文里任何一句**「…下一步入口…」再取它的下一行，
+    于是莲打印出 `> （docs/116-tripo_mesh_redo_line…` 这种断句（1005 §七 信息差一族）：
+    派生层抓到半截引用，读者以为那才是当前落点。改判据：**只认「下一步」出现在行首**
+    （标题 / 粗体段首 / 列表项）的行，取该行「下一步」之后或紧随其后的首个正文行；
+    剥掉引用符与列表符；抓不到就返回空串——宁缺不假。
+    """
     sm = d / "说明.md"
     if not sm.exists():
         return ""
-    text = sm.read_text(encoding="utf-8", errors="replace")
-    m = re.search(r"下一步[^\n]*\n((?:[^\n#][^\n]*\n?){0,3})", text)
-    lines = [ln.strip() for ln in (m.group(1).splitlines() if m else []) if ln.strip()]
-    return lines[0] if lines else ""
+    lines = sm.read_text(encoding="utf-8", errors="replace").splitlines()
+    for i, ln in enumerate(lines):
+        s = ln.strip().lstrip(">").strip()
+        s = re.sub(r"^#+\s*", "", s)
+        s = re.sub(r"^[-*]\s+", "", s)
+        s = re.sub(r"^\*\*\s*", "", s)
+        if not s.startswith("下一步"):
+            continue
+        seg = s.split("：", 1)[1] if "：" in s else ""
+        seg = seg.strip().strip("*").strip()
+        if len(seg) >= 4:
+            return seg
+        for nxt in lines[i + 1:i + 4]:          # 整行只是标题 → 取后面首个正文行
+            t = nxt.strip().lstrip(">").strip()
+            if t and not t.startswith(("#", "|", "```", "-")):
+                return t
+    return ""
 
 
 def cmd_brief(a) -> int:
@@ -698,7 +721,17 @@ def cmd_brief(a) -> int:
     d = root / rec["dir"]
     print(f"== {rec['dir']} ==")
     ptr = f"S{rec['pointer']}" if rec.get("pointer") is not None else "—"
-    print(f"阶段: 说明.md→{ptr} | asset.json {rec.get('status') or '—'} @ {str(rec.get('generated') or '')[:16]}")
+    _mat = rec.get("material")
+    print(f"阶段: 说明.md→{ptr} | asset.json {rec.get('status') or ('素材（已标，不走验收）' if _mat else '—')}"
+          f" @ {str(rec.get('generated') or '')[:16]}")
+    if _mat:
+        print(f"素材标记: 有（{_mat.get('reason') or '无原因注记'}，{_mat.get('marked') or '?'} 标）"
+              "——NOT_DELIVERED 已消音；出库先 `run.py material --asset ... --remove`")
+    _st = rec.get("stage_ledger")
+    _ost = rec.get("outfit_stages") or {}
+    if _st or _ost:
+        parts = [f"主服装={_st or '未固化'}"] + [f"{k}={v or '未固化'}" for k, v in sorted(_ost.items())]
+        print("阶段台账: " + " | ".join(parts) + "（files.stage / files.outfits.<服装>.stage，1005 §七之二）")
     chain = " → ".join(f"{v['name']}(S{v['stage']})" for v in rec.get("versions") or [])
     if chain:
         print("版本链: " + chain)
@@ -716,15 +749,26 @@ def cmd_brief(a) -> int:
     for f in rec["flags"]:
         print(f"[{'红' if f['level'] == 'red' else '黄'}] {f['code']}: {f['msg']}")
     stage = rec.get("pointer") or 0
-    reads = list(STAGE_DOCS.get(stage, ()))
+    _sd = STAGE_DOCS.get(stage, ())
+    reads = [str(_sd)] if isinstance(_sd, str) else list(_sd)   # 兜底：值漏尾逗号时也不拆成字符
+
     seg = next((sg for key, sg in ASSET_SEG if key in rec["dir"]), None)
     if seg:
         reads += [p.stem for p in sorted((root / "docs").glob(f"{seg // 100}[0-9][0-9]*.md"))]
     print("该读: " + (" ".join(reads) if reads else "—"))
     w = d / ".work"
     if w.is_dir():
-        items = sorted(p.name for p in w.iterdir() if p.suffix in (".py", ".md"))
-        print(f".work 可复用 {len(items)} 个: " + " ".join(items[:12]) + ("…" if len(items) > 12 else ""))
+        # 只扫顶层会把「脚本进子目录」的资产报成 0 个可复用（莲 .work 顶层 0 / 递归 46，
+        # 6 个私有子目录）——705 冷启动卡点①的同一族：派生层扫不到 ≠ 没有。限深 2 层。
+        items = sorted(str(p.relative_to(w)).replace("\\", "/")
+                       for p in w.rglob("*")
+                       if p.suffix in (".py", ".md") and len(p.relative_to(w).parts) <= 2)
+        subs = [p.name for p in sorted(w.iterdir())
+                if p.is_dir() and any(g.suffix in (".py", ".md") for g in p.rglob("*"))]
+        print(f".work 可复用 {len(items)} 个（限深 2 层）: " + " ".join(items[:12]) +
+              ("…" if len(items) > 12 else "") +
+              (f" | 私有子目录 {len(subs)}: " + " ".join(subs[:8]) if subs else ""))
+
         # 705 冷启动卡点①的机器解法：生成批登记跑没跑过，brief 一眼可见（旧件只列顶层 .py/.md 看不见）
         gj = w / "variants" / "intake.json"
         if gj.is_file():
@@ -802,14 +846,23 @@ def _overlay_ref(ad: Path, refs: dict, explicit: str = "", outfit: str = "",
     return str(base / rel)
 
 
-def _overlay_run(glb: str, ref: str, outdir: Path) -> tuple:
-    """跑一次叠加，返回 (returncode, 读数 dict 或 None, 打印行)"""
+def _overlay_run(glb: str, ref: str, outdir: Path, view: str = "front",
+                 front: str = "") -> tuple:
+    """跑一次叠加，返回 (returncode, 读数 dict 或 None, 打印行)
+
+    view=front|back：白模背板对照入口（docs/223）；front=±X/±Y 手工登记正面轴，
+    不给则工具自判（骨架件走脚趾骨、白模走几何判据，低置信拒出数）。
+    默认 front 时输出文件名不变（ref_overlay_<stem>.json），--check/--all 兼容。
+    """
     p = Path(glb)
-    out_png = outdir / f"ref_overlay_{p.stem}.png"
-    out_json = outdir / f"ref_overlay_{p.stem}.json"
-    res = run_py("ref_overlay",
-                 ["--glb", str(p), "--ref", str(ref), "--out", str(out_png),
-                  "--json", str(out_json)], label="ref_overlay")
+    tag = p.stem if view == "front" else f"{p.stem}_{view}"
+    out_png = outdir / f"ref_overlay_{tag}.png"
+    out_json = outdir / f"ref_overlay_{tag}.json"
+    cmd = ["--model", str(p), "--ref", str(ref), "--out", str(out_png),
+           "--json", str(out_json), "--view", view]
+    if front:
+        cmd += ["--front", front]
+    res = run_py("ref_overlay", cmd, label="ref_overlay")
     data = None
     if out_json.is_file():
         try:
@@ -946,7 +999,9 @@ def cmd_overlay(a) -> int:
         if a.outfit:
             hint = f"asset.json 的 refs.outfits.{a.outfit}.character_art"
         raise SystemExit(f"需要 --ref（单张竖版立绘/设定图），或先在 {hint} 里登记")
-    rc, data, out = _overlay_run(str(p), str(r), outdir)
+    rc, data, out = _overlay_run(str(p), str(r), outdir,
+                                 view=getattr(a, "view", "front") or "front",
+                                 front=getattr(a, "front", "") or "")
     for ln in out.splitlines():
         print(ln)
     return rc
@@ -961,6 +1016,17 @@ def cmd_rigfit(a) -> int:
     rows, verdict, header = rigfit.fit(str(p), a.bones or None, a.tier)
     print(rigfit.render(rows, verdict, header))
     return 1 if verdict == "BLOCKED" else 0
+
+
+def cmd_s3gate(a) -> int:
+    """S3 白模体检总判定：三数+逐件+UV+预算一条链，pass/fail 进退出码与 JSON。
+    人工出口（目视/参考图对照）由工具点名提示，不冒充判完（s3-inspection §对照闸）。"""
+    import s3gate
+    p = Path(a.path)
+    if not p.exists():
+        raise SystemExit(f"找不到 {p}")
+    argv = [str(p)] + (["--json", str(Path(a.json).resolve())] if a.json else [])
+    return s3gate.main(argv)
 
 
 def cmd_objface(a) -> int:
@@ -1016,6 +1082,20 @@ def cmd_docslint(a) -> int:
         print("· " + i)
     print(f"\ndocs-lint：{len(problems)} 个问题 / {len(infos)} 条提醒")
     return 1 if problems else 0
+
+
+def cmd_dead_evidence(a) -> int:
+    """死证据指针存量债清单（R36，2026-12-02）——docslint 第 ⑤ 条的销账视角。
+
+    docslint 报的是「哪条死链没销」，这个命令报的是「**每条死链销到哪一步了**」：
+    已自陈 / 未自陈 / 在不在基线。销账两条路：改指活着的等价读数，
+    或正文自陈「已出库/已转述」（措辞白名单 `docs_lint.RE_SELF_DECLARED`）。
+
+    退出码 1 = 还有未自陈的死链（还有债没销）。
+    """
+    import dead_evidence_report
+    return dead_evidence_report.main(["--root", str(a.path)] +
+                                      (["--json"] if getattr(a, "json", False) else []))
 
 
 def cmd_toollint(a) -> int:
@@ -1145,13 +1225,19 @@ def cmd_table(a) -> int:
     改成 `<!-- auto:xxx -->` 生成块后，漂了会被 doctor 拦下。
 
     --write 直接重写；--check 只报（doctor 走这条）。
+    **真源塌缩时两者都不动块**（docs/720 §七）：台账/UV 读数被删后现算会变成空表，
+    照写就把文档证据洗掉——所以默认拒写并点名，要覆盖得显式 `--allow-shrink`。
     """
     import docgen
     root = Path(a.path).resolve()
     if getattr(a, "write", False):
-        n = docgen.write(root)
+        n, skipped = docgen.write(root, allow_shrink=bool(getattr(a, "allow_shrink", False)))
         print(f"\ntable --write：重写 {n} 个文档")
-        return 0
+        for s in skipped:
+            print(f"  跳过（真源塌缩）: {s}")
+        if skipped:
+            print("  → 确认是「读数被删」还是「资产退役」；退役才加 `--allow-shrink` 重跑")
+        return 1 if skipped else 0
     problems, infos = docgen.check(root)
     for p in problems:
         print("× " + p)
@@ -1506,7 +1592,8 @@ def _run_deliver_contract() -> int:
 def cmd_doctor(a) -> int:
     """一条命令串跑全部秒级体检：status + layout + docslint + table + toollint + critique + viewer + flowcheck + backup_manifest。
     注意不是纯只读：status 会刷新 status.json、backup 会重算 backup_manifest.sha256，其余才只读。
-    收编原孤儿工具（flowcheck/docs_lint/backup_manifest 不再各自为战）；提交前跑一次。"""
+    收编原孤儿工具（flowcheck/docs_lint/backup_manifest 不再各自为战）；提交前跑一次。
+    `--tests` 追加 selftest（R31-F3：test_*.py 有了执行入口）——它约 +26s，默认不串，免得「秒级」口径失真。"""
     # R8-F5：不再给 Namespace 打补丁（a.json=...），改为调用处显式传参；
     # argparse 路径（run.py status --json x）仍由 _UNSET 哨兵读 a.json。
     checks = [
@@ -1524,6 +1611,9 @@ def cmd_doctor(a) -> int:
         ("flowcheck", lambda: _run_flowcheck(a.asset)),
         ("backup_manifest", _run_backup),
     ]
+    if getattr(a, "tests", False):
+        checks.append(("selftest", lambda: cmd_selftest(
+            argparse.Namespace(only="", verbose=a.verbose))))
     failed = []
     for name, fn in checks:
         print(f"\n── doctor/{name} " + "─" * 40)
@@ -1541,6 +1631,8 @@ def cmd_doctor(a) -> int:
         print(f"doctor ❌ 未通过：{', '.join(failed)}")
         return 1
     print("doctor ✅ 全部通过")
+    if not getattr(a, "tests", False):
+        print("  · 测试件没在串里（默认只保「秒级」口径）：run.py selftest 或 doctor --tests")
     return 0
 
 
@@ -1620,6 +1712,98 @@ def cmd_newasset(a) -> int:
     if a.dry:
         argv += ["--dry"]
     return new_asset.main(argv)
+
+
+def cmd_material(a) -> int:
+    """标素材 / 摘素材标记（A7，docs/1006 §四）：写/删资产根 素材.json。
+
+    NOT_DELIVERED 挂黄 = 外来 GLB 未过闸，此前「或明确标为素材」只有文字没有出口——
+    分不清素材件 vs 待验收件（所长/百可花/蕾娜/静羽 12-02 实测）。本命令是唯一写入口：
+    写入即生效（status 秒级重算），`--remove` 删标记回验收轨。
+    """
+    from datetime import datetime
+    d = Path(a.path).resolve()
+    if a.asset:
+        d = d / a.asset
+    if not d.is_dir():
+        print(f"[material] 资产目录不存在：{d}")
+        return 1
+    mark = d / status_scan.MATERIAL_FILE
+    if a.remove:
+        if mark.is_file():
+            # 留证后删（评审 A7-F4）：reason 是人工判断、素材.json 又不进备份链——
+            # 与 manifest「重跑不洗掉手工条目」同谨慎度，直接 unlink = 分诊依据永久丢失。
+            try:
+                old = json.loads(mark.read_text(encoding="utf-8"))
+                print(f"[material] 原标记内容：{json.dumps(old, ensure_ascii=False)}")
+            except Exception as e:
+                print(f"[material] 原标记不可读（{e}），仍按指示删除")
+            mark.unlink()
+            print(f"[material] 已摘素材标记：{status_scan.MATERIAL_FILE}（回验收轨：S1 起验收）")
+            return 0
+        print(f"[material] 本来就没有素材标记：{d.name}")
+        return 0
+    doc = {"asset": d.name, "material": True,
+           "reason": a.reason or "",
+           "marked": datetime.now().astimezone().isoformat(timespec="seconds")}
+    mark.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"[material] 已标素材：{d.name}/{status_scan.MATERIAL_FILE}")
+    print("  status 重算后 NOT_DELIVERED 黄旗消音；出库前用 --remove 摘掉重新过闸。")
+    return 0
+
+
+def cmd_vrm(a) -> int:
+    """VRM 1.0 骨名映射注入（ADR-001 S6 样板，docs/728）：给已导出的 rigged GLB
+    纯 Python 注入 `VRMC_vrm` 扩展（DEF-* → 52 语义骨），不动几何/权重/动画。
+    验收口径：注入后重跑 `glb_probe.py --poses` 数字应与注入前逐毫一致。"""
+    import vrm_inject
+    return vrm_inject.inject(Path(a.glb), Path(a.out), a.name or Path(a.glb).stem,
+                             a.author, verbose=a.verbose)
+
+
+_TEST_TIMEOUT = 600   # 单件上限（秒）：全套约 26s，超 10 分钟只可能是挂住
+
+
+def cmd_selftest(a) -> int:
+    """跑 `_rigcheck/test_*.py`（R31-F3：这批件此前只在注释里被引用，没有任何执行入口）。
+
+    **cwd = 主仓根**：test_stage_strategies / test_variant_scan 按 `_rigcheck/reports/...`
+    取真树，在工具仓目录里跑会读不到件（实测一个报 `_rigcheck/_rigcheck/reports/status.json`
+    不存在、一个报「只命中 0/12 件」——都是 cwd 假设，不是判据错）。
+    一次跑全并汇总（别学旧的逐条 fail：修一条才看见下一条）。
+    """
+    files = sorted(p for p in HERE.glob("test_*.py") if not a.only or a.only in p.name)
+    if not files:
+        print(f"× 没找到测试件（--only={a.only} 过滤后为空）")
+        return 1
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")   # 子件 print ✓ 撞 GBK 控制台（docs/143）
+    rows, bad = [], []
+    t_all = time.time()
+    for p in files:
+        t0 = time.time()
+        try:
+            r = subprocess.run([sys.executable, str(p)], cwd=str(ROOT), env=env,
+                               capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", timeout=_TEST_TIMEOUT)
+            rc, out = r.returncode, (r.stdout or "") + (r.stderr or "")
+        except subprocess.TimeoutExpired:
+            rc, out = 124, f"超时 >{_TEST_TIMEOUT}s"
+        tail = [ln.strip() for ln in out.splitlines() if ln.strip()]
+        digest = tail[-1][:78] if tail else "（无输出）"
+        mark = "✓" if rc == 0 else "✗"
+        rows.append((p.name, rc, time.time() - t0, mark, digest))
+        if rc:
+            bad.append(p.name)
+        print(f"  {mark} {p.name:<24} rc={rc:<4} {time.time() - t0:5.1f}s  {digest}")
+        if rc and a.verbose:
+            for ln in tail[-25:]:
+                print("      " + ln)
+    print(f"\nselftest：{len(files) - len(bad)}/{len(files)} 通过"
+          f"（cwd=主仓根，共 {time.time() - t_all:.0f}s）")
+    if bad:
+        print("× 未通过：" + ", ".join(bad))
+        return 1
+    return 0
 
 
 def main(argv=None) -> int:
@@ -1710,7 +1894,11 @@ def main(argv=None) -> int:
 
     ov = sub.add_parser("overlay", help="设定图正视图叠模型正视图：轮廓 IoU/分带/长宽比 + 反自欺对照（辅助尺子，不进闸门）",
                         parents=[common])
-    ov.add_argument("--glb", default="", help="交付 GLB（不给就用 --asset 的当前指针件）")
+    ov.add_argument("--glb", default="", help="模型文件（交付 GLB 或白模 OBJ；不给就用 --asset 的当前指针件）")
+    ov.add_argument("--view", default="front", choices=["front", "back"],
+                    help="对照视角：front=立绘正面（默认）；back=白模背板对照，需 --ref 配 views/back.png（docs/223）")
+    ov.add_argument("--front", default="", choices=["", "+X", "-X", "+Y", "-Y"],
+                    help="手工登记模型正面轴（白模几何判据低置信时的入口；按生成线成族，docs/184）")
     ov.add_argument("--asset", default="", help="资产目录或 asset.json → 自动取当前指针件")
     ov.add_argument("--ref", default="", help="单张竖版立绘/设定图 PNG（不给就取 asset.json 的 refs.character_art）")
     ov.add_argument("--outfit", default="",
@@ -1725,9 +1913,18 @@ def main(argv=None) -> int:
     rf = sub.add_parser("rigfit", help="绑前适配度预检：面数/面骨比/焊接/UV/翻面/材质，逐项判定+动作（OBJ 纯 Python，GLB 复用 glb_gate）",
                         parents=[common])
     rf.add_argument("path", help="生成件 .obj 或交付件 .glb")
-    rf.add_argument("--bones", type=int, default=0, help="按指定骨数预测面骨比（默认报 @150 与 @60 两档）")
+    rf.add_argument("--bones", type=int, default=0,
+                    help=f"按指定骨数预测面骨比（默认报 @{BUDGET_TIERS['pc']['bones']} 与 @{BONES_MIN} 两档）")
     rf.add_argument("--tier", default="pc", choices=sorted(BUDGET_TIERS), help="GLB 预算档位")
     rf.set_defaults(func=cmd_rigfit)
+
+    s3 = sub.add_parser("s3gate",
+                        help="S3 白模体检总判定：焊接三数+逐件suspect+UV岛闸门+预算一条链，"
+                             "pass/fail 进退出码与 --json（目视/参考图对照仍是人工出口，工具点名）",
+                        parents=[common])
+    s3.add_argument("path", help="生成件 .obj 或 .glb（FBX 先过 fbx_to_obj.py，docs/714）")
+    s3.add_argument("--json", default=None, help="判定落 JSON（建议 reports/s3gate/<件名>.json）")
+    s3.set_defaults(func=cmd_s3gate)
 
     of = sub.add_parser("objface",
                         help="白模朝向判据（无骨架 OBJ 进门侧：镜像拟合定左右轴 + 前后平侧投票定符号，纯 Python）",
@@ -1762,6 +1959,12 @@ def main(argv=None) -> int:
                     help="把全量清单首列裸文件名 `NNN-xxx.md` 就地转成真链接 [x](x)（只动清单章节，先修后查）")
     dl.set_defaults(func=cmd_docslint)
 
+    de = sub.add_parser("dead-evidence", help="死证据指针存量债清单（219 料出库后 docs 里的死链，销账用）",
+                        parents=[common])
+    de.add_argument("path", nargs="?", default=".", help="仓库根")
+    de.add_argument("--json", action="store_true", help="机读输出")
+    de.set_defaults(func=cmd_dead_evidence)
+
     tl = sub.add_parser("toollint", help="工具索引覆盖率：_rigcheck/*.py 是否都在 docs/016 挂过一行",
                         parents=[common])
     tl.add_argument("path", nargs="?", default=".", help="仓库根")
@@ -1771,6 +1974,8 @@ def main(argv=None) -> int:
                         parents=[common])
     tb.add_argument("path", nargs="?", default=".", help="仓库根")
     tb.add_argument("--write", action="store_true", help="按现算结果重写所有 <!-- auto:xxx --> 块")
+    tb.add_argument("--allow-shrink", action="store_true",
+                    help="允许「数据行数掉一半以上/真源不在盘」的覆盖（仅资产退役时用，默认拒写）")
     tb.set_defaults(func=cmd_table)
 
     dd = sub.add_parser("docdup", help="文档近重复检测：同一结论带数字养在 N 处（与 docgen「数字只活在一处」互补）",
@@ -1811,7 +2016,14 @@ def main(argv=None) -> int:
     dc.add_argument("path", nargs="?", default=".", help="仓库根")
     dc.add_argument("--asset", default=None,
                     help="可选：给 flowcheck 指定单资产目录（它是单资产体检，不给则 SKIP）")
+    dc.add_argument("--tests", action="store_true",
+                    help="把 test_*.py 也串进来跑（约 +26s，会打破 doctor 的「秒级」口径，故默认不跑）")
     dc.set_defaults(func=cmd_doctor)
+
+    st = sub.add_parser("selftest", help="跑 _rigcheck/test_*.py（cwd 固定主仓根，一次跑全并汇总）",
+                        parents=[common])
+    st.add_argument("--only", default="", help="只跑名字含此子串的测试件")
+    st.set_defaults(func=cmd_selftest)
 
     gi = sub.add_parser("genintake",
                         help="生成批登记一次过（705）：zip/模型 → 规范改名入库 → 逐件体检+两两Δ → 刷 status/变体页 → 出可贴 `说明.md` 的表（119 §五）",
@@ -1848,6 +2060,26 @@ def main(argv=None) -> int:
     na.add_argument("--root", default=str(ROOT))
     na.add_argument("--dry", action="store_true", help="只打印将建什么，不落盘")
     na.set_defaults(func=cmd_newasset)
+
+    mt = sub.add_parser("material",
+                        help="标素材/摘素材标记（A7，docs/1006 §四）：写/删资产根 素材.json，"
+                             "NOT_DELIVERED 黄旗随 status 重算消音",
+                        parents=[common])
+    mt.add_argument("--asset", required=True, help="资产目录名（仓库根下）")
+    mt.add_argument("--path", default=str(ROOT), help="仓库根（默认本仓库）")
+    mt.add_argument("--reason", default="", help="为什么按素材收（不填也行，建议写）")
+    mt.add_argument("--remove", action="store_true", help="摘掉素材标记，回验收轨")
+    mt.set_defaults(func=cmd_material)
+
+    vm = sub.add_parser("vrm",
+                        help="VRM 1.0 骨名映射注入（ADR-001 样板，docs/728）：rigged GLB → 加 VRMC_vrm 扩展，"
+                             "不动几何/权重/动画；注入后重跑探针数字应逐毫一致",
+                        parents=[common])
+    vm.add_argument("glb", help="输入 GLB（已含 DEF-* 骨架，如交付件）")
+    vm.add_argument("--out", required=True, help="输出 VRM-ready GLB")
+    vm.add_argument("--name", default="", help="VRM meta.name（默认取文件名）")
+    vm.add_argument("--author", default="assets-3d-model", help="VRM meta.authors[0]")
+    vm.set_defaults(func=cmd_vrm)   # --verbose 走 common（-v）
 
     sv = sub.add_parser("serve", help="启动资产控制台（defect_viewer，本机回环）", parents=[common])
     sv.add_argument("--port", type=int, default=8123)

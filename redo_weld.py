@@ -35,10 +35,15 @@ else:
         bpy.ops.import_scene.gltf(filepath=IN)
 
 mesh = [o for o in bpy.data.objects if o.type == "MESH" and len(o.data.polygons)]
+# 110 坑：glTF 导入会带一个「不在任何 scene、但留在 bpy.data」的 42v/80f Icosphere，
+# 对它 select_set 静默失败 → join 只警告、65 行 poll 直接崩。按视图层过滤，active 取最大件。
+in_layer = [o for o in mesh if o.name in bpy.context.view_layer.objects]
+skipped = len(mesh) - len(in_layer)
+mesh = sorted(in_layer, key=lambda o: len(o.data.polygons), reverse=True)
 if not mesh:
     print("WELD|NO_MESH"); sys.exit(1)
-print("WELD|in objects=%d verts=%d faces=%d" % (
-    len(mesh), sum(len(m.data.vertices) for m in mesh), sum(len(m.data.polygons) for m in mesh)))
+print("WELD|in objects=%d verts=%d faces=%d skipped_out_of_layer=%d" % (
+    len(mesh), sum(len(m.data.vertices) for m in mesh), sum(len(m.data.polygons) for m in mesh), skipped))
 
 bpy.ops.object.select_all(action="DESELECT")
 for m in mesh:

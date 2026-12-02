@@ -161,10 +161,6 @@ for side, jside in HANDS:
         return (round((q.x / hs + 1) / 2 * RES), round((1 - (q.y / hs + 1) / 2) * RES))
     print(f"[smart_fingers][自检] {side} wrist_px={_proj(wrist)} tip_px={_proj(tip)} mid_px={_proj(hand_mid)}")
     print(f"[smart_fingers] {side}: {len(shots)} shots")
-    _cnt = {}
-    for _f in FINGERS:
-        for _n in range(1, 5):
-            _cnt[_f + str(_n)] = sum(1 for _d in kp_files_placeholder if _f + str(_n) in _d) if False else 0
 
     # 推理
     exe = os.path.join(INF, "inference_fingers.exe")

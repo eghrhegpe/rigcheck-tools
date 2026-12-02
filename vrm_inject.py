@@ -1,0 +1,241 @@
+# -*- coding: utf-8 -*-
+"""vrm_inject.py — 给已导出的 rigged GLB 注入 VRM 1.0 `VRMC_vrm` 扩展（骨名语义映射）。
+
+ADR-001 定调（2026-12-02）：S6 垂直样板走 VRM 1.0，深度=中（骨名映射 + 基础 morph）。
+本工具做「骨名映射」这一半：**只改 GLB 的 JSON 块，加 `extensions.VRMC_vrm.humanoid`，
+不动几何 / 骨架层级 / 权重 / 动画**。因此重跑 `glb_probe.py --poses` 数字应与注入前逐毫一致
+（`002` §十 第 1 条验收口径：改名不改权重）。
+
+为什么不改 DEF-* 骨名、也不重挂节点树：
+- 改 DEF-* 名 → 破坏 `export_def_bones` 的 DEF- 前缀识别与探针关键词（`upper_arm`→`upperArm` 探针认不出）。
+- 重挂腿到 hips 下 → 转 DEF-spine 会连带腿动，形变数字当场变，违背「映射不改权重」。
+- VRM 的 `humanBones` 本就是「语义名 → glTF 节点索引」的解耦映射，retarget 按语义角色走，
+  不要求严格树父子（实测本仓 Rigify 交付件腿/臂都平铺在 armature 根下，见 docs/727）。
+
+规范核对（2026-12-02，vrm-c/vrm-specification VRMC_vrm-1.0）：
+- 扩展名 `VRMC_vrm`（**不是** `VRMC_humanoid`——docs/002 §十 旧写法有误，本工具按 spec 落地）。
+- 结构 `extensions.VRMC_vrm.humanoid.humanBones.<语义名> = {"node": <glTF节点索引>}`。
+- **15 必需骨**：hips / spine / head + 每侧 (upperArm / lowerArm / hand / upperLeg / lowerLeg / foot)。
+  chest / upperChest / neck / toes / shoulder / 手指 / twist 在 1.0 均为**可选**（0.x 里 chest/neck 必需）。
+- `meta` 段必需（name 等）。本工具写最小合法 meta，作者信息走命令行。
+
+用法（无头，纯 Python，不开 Blender）：
+    python _rigcheck/vrm_inject.py <in.glb> --out <vrm.glb> --name 莲 [--author X] [--verbose]
+退出码：0 = 注入成功且 15 必需骨全覆盖；1 = 必需骨缺失（列出缺哪些，不写文件）；2 = 输入/解析错。
+"""
+from __future__ import annotations
+import argparse
+import json
+import struct
+import sys
+from pathlib import Path
+
+# Rigify DEF-* 骨名 → VRM 1.0 humanoid 语义名。
+# 键 = VRM 语义名，值 = DEF 骨名（不含 DEF- 前缀，匹配时自动补）。
+# 依据本仓莲（Rigify human metarig）实测骨清单（docs/727）。
+# 脊柱按高度分档：spine(0.548)=hips → spine.006(0.851)=head。
+#
+# **关键约束**：VRM 1.0 `humanBones` 是严格的 55 名字 enum（`additionalProperties: false`），
+# 非法 key 会被 UniVRM 校验拒绝。`*Twist` 骨（ThighTwist/CalfTwist/ArmTwist/ForearmTwist）
+# **不在 1.0 enum 里**（0.x 有但 1.0 废除，Unity HumanBodyBones 也无 twist 槽位）。
+# Twist 骨在 VRM 1.0 走 `VRMC_node_constraint` 扩展，不进 humanoid 映射。
+RIGIFY_TO_VRM = {
+    # 躯干（1.0 必需：hips/spine/head/neck；chest/upperChest 可选）
+    "hips":        "spine",
+    "spine":       "spine.001",
+    "chest":       "spine.002",
+    "upperChest":  "spine.003",
+    "neck":        "spine.004",
+    "head":        "spine.006",   # spine.005 是 1mm 过渡骨，跳过
+    # 腿（必需 6 根：upperLeg/lowerLeg/foot ×2；toes 可选；thighTwist/calfTwist 不在 1.0 enum）
+    "leftUpperLeg":     "thigh.L",
+    "leftLowerLeg":     "shin.L",
+    "leftFoot":         "foot.L",
+    "leftToes":         "toe.L",
+    "rightUpperLeg":    "thigh.R",
+    "rightLowerLeg":    "shin.R",
+    "rightFoot":        "foot.R",
+    "rightToes":        "toe.R",
+    # 臂（必需 6 根：upperArm/lowerArm/hand ×2；shoulder 可选；armTwist/forearmTwist 不在 1.0 enum）
+    "leftShoulder":     "shoulder.L",
+    "leftUpperArm":     "upper_arm.L",
+    "leftLowerArm":     "forearm.L",
+    "leftHand":         "hand.L",
+    "rightShoulder":    "shoulder.R",
+    "rightUpperArm":    "upper_arm.R",
+    "rightLowerArm":    "forearm.R",
+    "rightHand":        "hand.R",
+}
+
+# 手指（可选，但出现必须按父子链完整）：VRM 用 Thumb/Index/Middle/Ring/Little，Rigify 用 thumb/f_index/...
+_FINGER_MAP = {
+    "Thumb":   ("thumb", ["Metacarpal", "Proximal", "Distal"]),   # thumb.01=Metacarpal(0.x 叫 Proximal)
+    "Index":   ("f_index",  ["Proximal", "Intermediate", "Distal"]),
+    "Middle":  ("f_middle", ["Proximal", "Intermediate", "Distal"]),
+    "Ring":    ("f_ring",   ["Proximal", "Intermediate", "Distal"]),
+    "Little":  ("f_pinky",  ["Proximal", "Intermediate", "Distal"]),
+}
+for _side in ("left", "right"):
+    for _vrm_f, (_def_f, _segs) in _FINGER_MAP.items():
+        for _i, _seg in enumerate(_segs, start=1):
+            RIGIFY_TO_VRM[f"{_side}{_vrm_f}{_seg}"] = f"{_def_f}.{_i:02d}.{_side[0].upper()}"
+
+# VRM 1.0 的 15 根必需骨（spec 权威；缺任一 = 不是合法 VRM humanoid）
+REQUIRED_BONES = [
+    "hips", "spine", "head",
+    "leftUpperLeg", "leftLowerLeg", "leftFoot",
+    "rightUpperLeg", "rightLowerLeg", "rightFoot",
+    "leftUpperArm", "leftLowerArm", "leftHand",
+    "rightUpperArm", "rightLowerArm", "rightHand",
+]
+
+
+def _read_glb(path: Path):
+    raw = path.read_bytes()
+    if raw[:4] != b"glTF" or len(raw) < 20:
+        raise ValueError(f"不是 GLB（缺 glTF 魔数）：{path}")
+    ver, total = struct.unpack("<II", raw[8:16])
+    off = 12
+    json_chunk = None
+    bin_chunk = None
+    bin_off = None
+    while off + 8 <= len(raw):
+        clen, ctype = struct.unpack("<II", raw[off:off + 8])
+        cdata = raw[off + 8: off + 8 + clen]
+        if ctype == 0x4E4F534A:      # 'JSON'
+            json_chunk = cdata
+        elif ctype == 0x004E4942:    # 'BIN'
+            bin_chunk = cdata
+            bin_off = off + 8
+        off += 8 + clen
+    if json_chunk is None:
+        raise ValueError(f"GLB 无 JSON 块：{path}")
+    return json.loads(json_chunk.decode("utf-8")), bin_chunk, ver
+
+
+def _write_glb(path: Path, gltf: dict, bin_chunk):
+    jb = json.dumps(gltf, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    # JSON 块必须 4 字节对齐（空格填充）
+    jb += b" " * ((4 - len(jb) % 4) % 4)
+    body = struct.pack("<II", len(jb), 0x4E4F534A) + jb
+    if bin_chunk:
+        bc = bin_chunk + b"\x00" * ((4 - len(bin_chunk) % 4) % 4)
+        body += struct.pack("<II", len(bc), 0x004E4942) + bc
+    blob = b"glTF" + struct.pack("<II", 2, 12 + len(body)) + body
+    path.write_bytes(blob)
+
+
+def build_human_bones(gltf: dict, verbose=False):
+    """返回 (humanBones dict, 已映射语义名集合, 缺失必需骨列表)。"""
+    nodes = gltf.get("nodes", [])
+    name2idx = {}
+    for i, n in enumerate(nodes):
+        nm = n.get("name")
+        if nm:
+            name2idx[nm] = i
+    human = {}
+    mapped = set()
+    missing_required = []
+    for vrm_name, def_suffix in RIGIFY_TO_VRM.items():
+        node_name = "DEF-" + def_suffix
+        idx = name2idx.get(node_name)
+        if idx is None:
+            if vrm_name in REQUIRED_BONES:
+                missing_required.append(vrm_name)
+            continue
+        human[vrm_name] = {"node": idx}
+        mapped.add(vrm_name)
+    if verbose:
+        print(f"节点总数={len(nodes)}  已映射 VRM 骨={len(mapped)}  "
+              f"必需骨命中={len([b for b in REQUIRED_BONES if b in mapped])}/15")
+        unmapped_nodes = [n for n in name2idx if n.startswith("DEF-")
+                          and n[4:] not in set(RIGIFY_TO_VRM.values())]
+        if unmapped_nodes:
+            print("未映射的 DEF 骨（VRM 无对应槽位，留作中间件）：",
+                  ", ".join(sorted(unmapped_nodes)))
+    return human, mapped, missing_required
+
+
+def inject(glb_in: Path, glb_out: Path, name: str, author: str, verbose=False,
+           no_face_z=False):
+    gltf, bin_chunk, ver = _read_glb(glb_in)
+    human, mapped, missing = build_human_bones(gltf, verbose=verbose)
+    if missing:
+        print(f"必需骨缺失 {len(missing)}/15：{', '.join(missing)} —— 拒绝写文件", file=sys.stderr)
+        return 1
+    # ── 朝向修正（2026-12-02 浏览器实渲发现，docs/737）──
+    # VRM 1.0 约定模型面朝 +Z（three-vrm 默认机位在 +Z）；本仓 8/8 交付件按 docs/172
+    # 拍板朝 −Z（VRM 0.x 口径）。不补 180° 根旋转 → 1.0 引擎默认机位看到后脑勺。
+    # 修法 = 根节点（scene[0] 的 node）加 rotation=[0,1,0,0]（绕 Y 180°，刚性旋转
+    # 不改任何边长/权重 → glb_probe 数字应逐毫不变，重导后必复核）。
+    # three-vrm 的 `rotateVRM0()` 只对 metaVersion=="0" 生效，救不了 1.0 件。
+    if not no_face_z:
+        root_idx = gltf["scenes"][gltf.get("scene", 0)]["nodes"][0]
+        root = gltf["nodes"][root_idx]
+        old = root.get("rotation")
+        if old and old != [0.0, 1.0, 0.0, 0.0]:
+            print(f"警告：根节点 {root.get('name')} 已有 rotation {old}，叠加 180° 可能不对", file=sys.stderr)
+        root["rotation"] = [0.0, 1.0, 0.0, 0.0]   # 绕 Y 轴 180°（四元数）
+        if verbose:
+            print(f"朝向修正：根节点 {root.get('name')} rotation=[0,1,0,0]（−Z → +Z，VRM 1.0 口径）")
+    exts = gltf.setdefault("extensions", {})
+    # meta 字段按 VRM 1.0 spec / three-vrm VRM1Meta：
+    # 必需 name、authors[]、licenseUrl、metaVersion="1"；avatarPermission 小写驼峰枚举。
+    exts["VRMC_vrm"] = {
+        "specVersion": "1.0",
+        "meta": {
+            "name": name,
+            "authors": [author],
+            "metaVersion": "1",
+            # VRM 1.0 正式许可地址。旧写法 `https://vrm.dev/en/vrm/license/` 是 0.x 时代的,
+            # 严格引擎会**抛错拒载**（three-vrm 默认 acceptLicenseUrls 只收这个新地址,
+            # 见 node_modules/@pixiv/three-vrm .../VRMMetaLoaderPlugin `_v1Import`）。
+            # 2026-12-02 引擎实测（docs/731 §五 / .work/vrm_engine_test）坐实:JSON 自查过但引擎拒收。
+            "licenseUrl": "https://vrm.dev/licenses/1.0/",
+            "avatarPermission": "onlyAuthor",
+            "allowExcessivelyViolentUsage": False,
+            "allowExcessivelySexualUsage": False,
+            "commercialUsage": "personalNonProfit",
+        },
+        "humanoid": {"humanBones": human},
+    }
+    used = gltf.setdefault("extensionsUsed", [])
+    if "VRMC_vrm" not in used:
+        used.append("VRMC_vrm")
+    # **不进 extensionsRequired**（2026-12-02 实测）：Blender 5.2 glTF 导入器对
+    # Required 里的未知扩展硬拒（"Extension VRMC_vrm is not available"），
+    # 本仓全部验收探针都经 Blender 导入 → 进 Required = 自断复核链。
+    # 引擎侧按 Used + extensions 对象识别 VRM（three-vrm/UniVRM 均可读），不受影响。
+    glb_out.parent.mkdir(parents=True, exist_ok=True)
+    _write_glb(glb_out, gltf, bin_chunk)
+    print(f"VRMC_vrm 注入完成：{len(mapped)} 根 VRM 骨 → {glb_out}")
+    print(f"15 必需骨全覆盖 ✓")
+    return 0
+
+
+def main():
+    ap = argparse.ArgumentParser(description="给 rigged GLB 注入 VRM 1.0 VRMC_vrm 扩展")
+    ap.add_argument("glb", help="输入 GLB（已含 DEF-* 骨架）")
+    ap.add_argument("--out", required=True, help="输出 VRM-ready GLB")
+    ap.add_argument("--name", default="", help="VRM meta.name（资产名）")
+    ap.add_argument("--author", default="assets-3d-model", help="VRM meta.author")
+    ap.add_argument("--no-face-z", action="store_true",
+                    help="不加 180° 根旋转（默认加：本仓交付件朝 −Z，VRM 1.0 约定 +Z）")
+    ap.add_argument("--verbose", action="store_true")
+    a = ap.parse_args()
+    src = Path(a.glb)
+    if not src.exists():
+        print(f"输入不存在：{src}", file=sys.stderr)
+        return 2
+    try:
+        return inject(src, Path(a.out), a.name or src.stem, a.author,
+                      verbose=a.verbose, no_face_z=a.no_face_z)
+    except Exception as e:
+        print(f"错误：{e}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from rigcheck_util import ensure_utf8_stdio; ensure_utf8_stdio()   # GBK 控制台下 ✓⚠→ 抛 UnicodeEncodeError（toollint stdio-guard）
+    sys.exit(main())

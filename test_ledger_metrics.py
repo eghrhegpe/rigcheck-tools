@@ -854,6 +854,115 @@ class CritiqueApiView(unittest.TestCase):
                                       "per_tier": {"已复核": 0, "待复核": 0, "线索": 0},
                                       "per_status": {"采纳": 0, "拒绝": 0, "证伪": 0, "挂起": 0}})
 
+    def test_assets_explicit_beats_inferred_and_flags_source(self):
+        """R23-F7：显式 --assets 优先；缺省才从证据路径反解，且读侧必须标源。"""
+        root = self._root([{
+            "id": "RT", "date": "2026-12-01", "scope": "s", "declared_categories": ["工具"],
+            "findings": [
+                {"id": "RT-F1", "category": "工具", "tier": "已复核", "status": "挂起",
+                 "claim": "显式归属", "assets": ["显式资产"]},
+                {"id": "RT-F2", "category": "工具", "tier": "已复核", "status": "挂起",
+                 "claim": "推断归属", "evidence": ["推断资产/a.py"]},
+                {"id": "RT-F3", "category": "工具", "tier": "已复核", "status": "挂起",
+                 "claim": "无归属"},
+            ]}])
+        for d in ("显式资产", "推断资产"):
+            (root / d).mkdir()
+            (root / d / "asset.json").write_text("{}", encoding="utf-8")
+        v = critique_log.api_view(root)
+        by = {f["id"]: f for f in v["findings"]}
+        self.assertEqual(by["RT-F1"]["assets"], ["显式资产"])
+        self.assertEqual(by["RT-F1"]["assets_source"], "explicit")
+        self.assertEqual(by["RT-F2"]["assets"], ["推断资产"])
+        self.assertEqual(by["RT-F2"]["assets_source"], "inferred")
+        self.assertEqual(by["RT-F3"]["assets"], [])
+        self.assertEqual(v["with_explicit_assets"], 1)
+
+    def test_rounds_sorted_by_date_not_id_string(self):
+        """R23-F8：裸 R14（11-30）必须排在 R14-2026-12-01-…（12-01）之前。"""
+        root = self._root([
+            {"id": "R14-2026-12-01-viewer", "date": "2026-12-01", "scope": "s",
+             "declared_categories": ["工具"], "findings": []},
+            {"id": "R14", "date": "2026-11-30", "scope": "s",
+             "declared_categories": ["工具"], "findings": []},
+            {"id": "R2-2026-11-29-x", "date": "2026-11-29", "scope": "s",
+             "declared_categories": ["工具"], "findings": []},
+        ])
+        v = critique_log.api_view(root)
+        self.assertEqual([r["date"] for r in v["rounds"]],
+                         ["2026-11-29", "2026-11-30", "2026-12-01"])
+        self.assertEqual(v["rounds"][1]["id"], "R14")
+
+    def test_round_id_collisions_exposed(self):
+        root = self._root([
+            {"id": "R14", "date": "2026-11-30", "scope": "s",
+             "declared_categories": ["工具"], "findings": []},
+            {"id": "R14-2026-12-01-viewer", "date": "2026-12-01", "scope": "s",
+             "declared_categories": ["工具"], "findings": []},
+            {"id": "R15-x", "date": "2026-12-01", "scope": "s",
+             "declared_categories": ["工具"], "findings": []},
+        ])
+        v = critique_log.api_view(root)
+        self.assertEqual(len(v["round_id_collisions"]), 1)
+        g = v["round_id_collisions"][0]
+        self.assertEqual(g["prefix"], "R14")
+        self.assertEqual({x["id"] for x in g["ids"]}, {"R14", "R14-2026-12-01-viewer"})
+
+    def test_check_warns_prefix_collision_and_bare_finding_ids(self):
+        """前缀冲突只告警不判红（存量历史事实）；新轮次由 add_round 拦截。"""
+        root = self._root([
+            {"id": "R14", "date": "2026-11-30", "scope": "a", "declared_categories": ["工具"],
+             "findings": [{"id": "R14-F1", "category": "工具", "tier": "待复核",
+                           "status": "拒绝", "claim": "x"}]},
+            {"id": "R14-2026-12-01-viewer", "date": "2026-12-01", "scope": "b",
+             "declared_categories": ["工具"], "findings": []},
+            {"id": "R16", "date": "2026-11-30", "scope": "c", "declared_categories": ["工具"],
+             "findings": [{"id": "F1", "category": "工具", "tier": "待复核",
+                           "status": "拒绝", "claim": "y"}]},
+            {"id": "R17-x", "date": "2026-11-30", "scope": "d", "declared_categories": ["工具"],
+             "findings": []},
+        ])
+        probs, infos = critique_log.check(root)
+        self.assertEqual(probs, [])
+        self.assertTrue(any("R14" in i and "命中 2 轮" in i for i in infos), infos)
+        self.assertTrue(any("R16" in i and "未带 `R16-F<n>`" in i for i in infos), infos)
+
+
+class CritiqueWriteGuards(unittest.TestCase):
+    """写侧护栏：CLI 广告的 --assets 不能静默丢；新轮次不许再落同前缀裸 id（R23-F7/F8）。"""
+
+    def _root(self, rounds):
+        root = Path(tempfile.mkdtemp())
+        p = root / "_rigcheck" / "reports" / "critique" / "ledger.json"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps({"schema": 2, "rounds": rounds}, ensure_ascii=False),
+                     encoding="utf-8")
+        self.addCleanup(shutil.rmtree, root, True)
+        return root
+
+    def test_add_finding_persists_explicit_assets(self):
+        root = self._root([{"id": "R99-x", "date": "2026-12-02", "scope": "s",
+                            "declared_categories": ["工具"], "findings": []}])
+        (root / "docs").mkdir()
+        (root / "docs" / "e.md").write_text("x", encoding="utf-8")
+        critique_log.add_finding(root, round_id="R99-x", fid="R99-F1", category="工具",
+                                 tier="已复核", claim="c", status="挂起",
+                                 evidence="docs/e.md", assets="甲资产, 乙资产")
+        f = critique_log.load(root)["rounds"][0]["findings"][0]
+        self.assertEqual(f["assets"], ["甲资产", "乙资产"])
+
+    def test_add_round_rejects_reused_prefix(self):
+        root = self._root([{"id": "R9", "date": "2026-11-29", "scope": "s",
+                            "declared_categories": ["工具"], "findings": []}])
+        with self.assertRaises(SystemExit) as cm:
+            critique_log.add_round(root, "R9-2026-12-02-new", "2026-12-02", "n",
+                                   "", "工具")
+        self.assertIn("R9", str(cm.exception))
+        # 唯一前缀照常放行
+        critique_log.add_round(root, "R99-2026-12-02-new", "2026-12-02", "n", "", "工具")
+        self.assertEqual([r["id"] for r in critique_log.load(root)["rounds"]],
+                         ["R9", "R99-2026-12-02-new"])
+
 
 class CritiqueSetStatus(unittest.TestCase):
     """`--set-status` 是挂起项唯一的结清通道（194 §七），所以它的护栏必须和 `add_finding` 同严：
@@ -917,6 +1026,15 @@ class CritiqueSetStatus(unittest.TestCase):
         self.assertNotIn("plan", rec)                   # 结清项不留旧 plan 混淆
         self.assertEqual(rec["status_at"], date.today().isoformat())
         self.assertEqual(critique_log.api_view(root)["stats"]["open"], 0)
+
+    def test_note_lands_in_status_history(self):
+        """控制台销账命令带 --note；CLI 必须收下并写进留痕（原先直接 unrecognized arguments）。"""
+        root = self._root(self._pending())
+        critique_log.set_status(root, "RT-F1", "拒绝", note="重复条目")
+        rec = json.loads((root / "_rigcheck" / "reports" / "critique"
+                          / "ledger.json").read_text(encoding="utf-8"))["rounds"][0]["findings"][0]
+        self.assertEqual(rec["status"], "拒绝")
+        self.assertEqual(rec["status_history"][-1].get("note"), "重复条目")
 
     def test_defer_keeps_item_open_with_new_plan(self):
         root = self._root(self._pending())
@@ -1168,7 +1286,8 @@ class CritiqueWritePaths(unittest.TestCase):
         by = {f["id"]: f for f in v["findings"]}
         self.assertTrue(by["RT-F1"]["has_history"])
         self.assertEqual(by["RT-F1"]["age_days"], (date.today() - date(2026, 11, 1)).days)
-        self.assertEqual(by["RT-F2"]["age_days"], 0, "当天挂起 = 0 天（不是未知）")
+        self.assertEqual(by["RT-F2"]["age_days"], (date.today() - date(2026, 12, 1)).days,
+                         "有留痕就按留痕算龄（写测试那天是 0 天，隔天不该变未知）")
         # 销账队列：挂得久的在前
         self.assertEqual([f["id"] for f in v["open_by_age"]], ["RT-F1", "RT-F2"])
         self.assertEqual(v["with_history"], 2)

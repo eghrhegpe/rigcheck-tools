@@ -11,7 +11,12 @@ import os
 import sys as _sys
 
 _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rigcheck_util import pad as _pad  # noqa: E402  （显示宽度补空格唯一实现）
+from rigcheck_util import pad as _pad, sha256_of   # noqa: E402  （显示宽度补空格/读数指纹唯一实现）
+
+# 读数指纹（2026-12-02 普查 top3①）：Δ 读数 167 份全缺指纹 → mtime 门控下「判据升级前
+# 落盘的旧 Δ 永不重算」。双源 sha（short=16，与 part_peek/uv_peek 同口径）+ 判据版本；
+# 消费端按「缺字段=unpinned」判新鲜（docs/720 五态）。
+DIFF_TOOL_REV = 1
 
 # (peek 键, 显示名, 格式)；direction: +1 = 变大算改善, -1 = 变大算恶化, 0 = 中性
 _METRICS = [
@@ -84,6 +89,9 @@ def diff_json(a_path: str, b_path: str) -> dict:
     axes_b = sorted(range(3), key=lambda i: -sb[i])
     return {
         "a": os.path.basename(a_path), "b": os.path.basename(b_path),
+        # 读数指纹（DIFF_TOOL_REV）：源件变过 / 判据升级 → 消费端重算（mtime 门控之外的硬依据）
+        "src_sha_a": sha256_of(a_path, short=16), "src_sha_b": sha256_of(b_path, short=16),
+        "tool_rev": DIFF_TOOL_REV,
         "metrics": metrics,
         "size_m_a": sa, "size_m_b": sb,
         "axes_swapped": axes_a != axes_b,   # 201：主轴次序变=被旋转过，抄 rig 模板前先量轴向

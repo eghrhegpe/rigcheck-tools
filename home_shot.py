@@ -12,40 +12,14 @@ gasset.value == 目标资产（= fetch 已回 + 深链已选中 + renderHome 已
 依赖 websockets（本机已装）；缺了就提示，不强塞进 stdlib 编排器。
     python _rigcheck/home_shot.py --asset 千恋万花-丛雨 [--out x.png] [--tab overview]
 """
-import os, sys, time, json, base64, argparse, tempfile, subprocess, urllib.request
+import asyncio
+import os, sys, time, json, argparse
 from urllib.parse import quote
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rigcheck_util import ensure_utf8_stdio   # docs/143 修复 #6（GBK 控制台下 print 中文会抛）
+from cdp_harness import cdp_session, HERE   # 样板单源见 docs/221
+from rigcheck_util import ensure_utf8_stdio   # docs/143 修复 #6（GBK 控制台 print ✓⚠→ 会抛）
 ensure_utf8_stdio()
-
-try:
-    import asyncio, websockets
-except ImportError:
-    sys.exit("需要 websockets：pip install websockets（本机通常已有）")
-
-HERE = os.path.dirname(os.path.abspath(__file__))          # _rigcheck
-REPO = os.path.dirname(HERE)
-EDGE = os.environ.get("EDGE", r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
-if not os.path.isfile(EDGE):
-    sys.exit(f"找不到 Edge：{EDGE}（设环境变量 EDGE 指定）")
-
-
-def http_json(url, timeout=2):
-    with urllib.request.urlopen(url, timeout=timeout) as r:
-        return json.loads(r.read().decode("utf-8"))
-
-
-def wait_http(url, pred, limit):
-    t0 = time.time()
-    while time.time() - t0 < limit:
-        try:
-            if pred(http_json(url)):
-                return True
-        except Exception:
-            pass
-        time.sleep(0.4)
-    return False
 
 
 def main():
@@ -60,64 +34,32 @@ def main():
     a = ap.parse_args()
     out = a.out or os.path.join(HERE, "reports", f"home_shot_{a.asset}.png")
 
-    serve = subprocess.Popen([sys.executable, os.path.join(HERE, "viewer_serve.py"),
-                              "--port", str(a.serve_port)], cwd=REPO,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    udd = tempfile.mkdtemp(prefix="edgehome_")
-    edge = subprocess.Popen([EDGE, "--headless", "--disable-gpu",
-                             f"--remote-debugging-port={a.cdp_port}", f"--user-data-dir={udd}",
-                             "--no-first-run", "--no-default-browser-check",
-                             "--window-size=1500,1150", "about:blank"],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    try:
-        if not wait_http(f"http://127.0.0.1:{a.serve_port}/api/status", lambda d: d.get("assets"), 15):
-            sys.exit("临时 serve 未就绪")
-        if not wait_http(f"http://127.0.0.1:{a.cdp_port}/json",
-                         lambda ts: any(t.get("type") == "page" for t in ts), 20):
-            sys.exit("headless Edge 的 CDP 未就绪")
-        page = next(t for t in http_json(f"http://127.0.0.1:{a.cdp_port}/json") if t.get("type") == "page")
+    async def run():
+        async with cdp_session(a.serve_port, a.cdp_port, prefix="home") as cdp:
+            # 走根路径深链：/?asset=... 经 302（已修保留 query）落到 index.html?asset=...
+            await cdp.go(f"http://127.0.0.1:{a.serve_port}/?asset={quote(a.asset)}&tab={a.tab}"
+                         + (("&" + a.q.lstrip("&")) if a.q else ""))
+            ok = False; t0 = time.time()
+            # 147 B3：选择器从 contract.json dom_ids 段取（不再裸写）。
+            # 注意 dom_ids 的**值是 testid**（a11y/contract 靠 {k:k} 反查 id，本件不同）：
+            # 6cd38f5 之后 gasset 的值已是 "vw-asset-select"，getElementById 恒 null → 本脚本曾恒 False。
+            # 按 data-testid 属性查才是这份清单的正确用法。
+            _tid = json.load(open(os.path.join(HERE, "defect_viewer", "contract.json"),
+                                  encoding="utf-8")).get("dom_ids", {}).get("gasset", "vw-asset-select")
+            while time.time() - t0 < 25:
+                try:
+                    if await cdp.ev("var e=document.querySelector('[data-testid=\"%s\"]');e?e.value:''" % _tid) == a.asset:
+                        ok = True; break
+                except Exception:
+                    pass
+                await asyncio.sleep(0.5)
+            await asyncio.sleep(2.0)   # 立绘 img 加载
+            await cdp.shot(out)
+            return ok
 
-        async def run():
-            async with websockets.connect(page["webSocketDebuggerUrl"], max_size=None) as ws:
-                _id = 0
-                async def cmd(method, **params):
-                    nonlocal _id; _id += 1; mid = _id
-                    await ws.send(json.dumps({"id": mid, "method": method, "params": params}))
-                    while True:
-                        msg = json.loads(await ws.recv())
-                        if msg.get("id") == mid:
-                            if "error" in msg:
-                                raise RuntimeError(msg["error"])
-                            return msg.get("result", {})
-                await cmd("Page.enable"); await cmd("Runtime.enable")
-                # 走根路径深链：/?asset=... 经 302（已修保留 query）落到 index.html?asset=...
-                await cmd("Page.navigate",
-                          url=f"http://127.0.0.1:{a.serve_port}/?asset={quote(a.asset)}&tab={a.tab}"
-                              + (("&" + a.q.lstrip("&")) if a.q else ""))
-                ok = False; t0 = time.time()
-                # 147 B3：id 从 contract.json dom_ids 段取（不再裸写）
-                _gid = json.load(open(os.path.join(HERE, "defect_viewer", "contract.json"),
-                                      encoding="utf-8")).get("dom_ids", {}).get("gasset", "gasset")
-                while time.time() - t0 < 25:
-                    try:
-                        r = await cmd("Runtime.evaluate", expression=(
-                            "var e=document.getElementById('%s');e?e.value:''" % _gid), returnByValue=True)
-                        if r.get("result", {}).get("value") == a.asset:
-                            ok = True; break
-                    except Exception:
-                        pass
-                    await asyncio.sleep(0.5)
-                await asyncio.sleep(2.0)   # 立绘 img 加载
-                shot = await cmd("Page.captureScreenshot", format="png")
-                open(out, "wb").write(base64.b64decode(shot["data"]))
-                return ok
-
-        ok = asyncio.run(run())
-        print(f"[home_shot] 选中生效={ok}  图={out}  {os.path.getsize(out)} bytes")
-        return 0 if ok else 1
-    finally:
-        edge.terminate(); serve.terminate()
-        import shutil; shutil.rmtree(udd, ignore_errors=True)
+    ok = asyncio.run(run())
+    print(f"[home_shot] 选中生效={ok}  图={out}  {os.path.getsize(out)} bytes")
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":

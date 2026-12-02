@@ -31,12 +31,15 @@ from datetime import datetime
 
 import bpy
 import numpy as np
+
+# 判据版本（docs/720 freshness 口径）：缺 rev 的旧读数=unpinned，消费端标注不阻塞
+DEFECT_TOOL_REV = 1
 from mathutils import Euler
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from riglib import clear_pose, edge_lengths, fetch_tris, mesh_children, neutralize_double_deform, sample_world  # noqa: E402  （fetch_tris 曾与 anim_defect_export 逐字各一份；sample_world 是顶点采样唯一实现）
-from rigcheck_util import argv_after_ddash, components, gate_mm, stitch, to_gltf, write_json  # noqa: E402  （R9-F3/F6：连通块与闸门口径唯一实现）
+from riglib import clear_pose, edge_lengths, fetch_tris, import_model, mesh_children, neutralize_double_deform, sample_world  # noqa: E402  （fetch_tris 曾与 anim_defect_export 逐字各一份；sample_world 是顶点采样唯一实现；import_model 导入收口 2026-12-02）
+from rigcheck_util import argv_after_ddash, components, gate_mm, repo_rel, sha256_of, stitch, to_gltf, write_json   # noqa: E402  （R9-F3/F6：连通块与闸门口径唯一实现）
 import seam_slip as SS  # noqa: E402
 
 
@@ -63,9 +66,8 @@ def main():
     pi = pj = np.empty(0, dtype=np.int64)
     mode = "deform"
     if a.glb:
-        bpy.ops.wm.read_factory_settings(use_empty=True)
-        bpy.ops.import_scene.gltf(filepath=os.path.abspath(a.glb))
-        arms = [o for o in bpy.data.objects if o.type == "ARMATURE" and mesh_children(o)]
+        _m, arms_all, _o = import_model(a.glb)
+        arms = [o for o in arms_all if mesh_children(o)]
         if not arms:
             print("NO_ARMATURE_WITH_MESH")
             return 2
@@ -77,8 +79,7 @@ def main():
             bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
             src = a.blend
         else:
-            bpy.ops.wm.read_factory_settings(use_empty=True)
-            bpy.ops.wm.obj_import(filepath=os.path.abspath(a.obj))
+            meshes, _arms, _o = import_model(a.obj)
             src = a.obj
         mode = "structure"
         meshes = sorted(
@@ -307,9 +308,13 @@ def main():
 
     report = {
         "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
-        "source": os.path.abspath(a.glb or a.obj or a.blend),
-        "glb": os.path.abspath(a.glb or a.obj or a.blend),
-        "mode": mode,        "probe_ref": os.path.abspath(a.probe) if a.probe else "",
+        "source": repo_rel(a.glb or a.obj or a.blend),
+        "glb": repo_rel(a.glb or a.obj or a.blend),
+        # 读数指纹（2026-12-02 普查 top3③）：源件变过（重导）→ 消费端按 sha 失配判旧；
+        # rev 侧按「缺 rev=unpinned」标注不阻塞（存量 19 份不重算——108MB 点云+Blender 真机，料可重跑）。
+        "src_sha256": sha256_of(a.glb or a.obj or a.blend, short=16),
+        "defect_rev": DEFECT_TOOL_REV,
+        "mode": mode,        "probe_ref": repo_rel(a.probe) if a.probe else "",
         "probe_poses": probe_stats, "poses_selected": len(sel), "skips": n_skip,
         "space": "gltf_yup_world",
         "armature": arm.name if arm else "",

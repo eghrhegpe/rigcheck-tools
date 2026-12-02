@@ -136,9 +136,9 @@ def main():
     fsrc = "default(-Y)"
     override = (a.front_axis or "").strip().upper()
     if override:
-        m = {"+X": (1, 0, 0), "-X": (-1, 0, 0), "+Y": (0, 1, 0), "-Y": (0, -1, 0)}
+        m = obj_facing._AXIS_VEC  # 收口：用判据轴表（含 ±Z），别再手写子集（2026-12-02）
         if override not in m:
-            print(f"FRONT_AXIS_BAD {override}（可选 +X/-X/+Y/-Y）")
+            print(f"FRONT_AXIS_BAD {override}（可选 " + "/".join(sorted(m)) + "）")
             return 2
         front_dir = m[override]
         side_dir = (-front_dir[1], front_dir[0], 0)

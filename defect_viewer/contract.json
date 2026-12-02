@@ -129,6 +129,7 @@
     "vw-crit-cat": "筛选：主题域",
     "vw-crit-tier": "筛选：档位",
     "vw-crit-status": "筛选：状态",
+    "vw-crit-asset": "筛选：资产归属（显式或路径推断；__none__=无资产归属）",
     "vw-crit-search": "搜索：结论/落地/证据关键词",
     "vw-crit-open": "筛选：只看未结清",
     "vw-crit-refresh": "重取台账（清前端缓存再打 /api/critique）",
@@ -162,7 +163,9 @@
     "vw-gen-select": "生成源下拉（多生成源资产，配 option value=源名）",
     "vw-vtabs": "变体页 tablist 容器（5 视图 tab，164 起由 V_TAB_SPECS 生成，154 §六 方向键漫游）",
     "vw-vtabs-note": "变体页能力门控原因条（tablist 外独立行，role=status，无禁用项时隐藏）",
-    "vw-defect-stats-live": "读数汇总的隐藏 live region（textContent 播报，innerHTML 重建不卡读屏，154 §六）"
+    "vw-defect-stats-live": "读数汇总的隐藏 live region（textContent 播报，innerHTML 重建不卡读屏，154 §六）",
+    "vw-variant-compare": "变体页 3D 面板「对照视图」按钮：白模三视角渲染与参考图 views 并排（对照闸，2026-12-02）",
+    "vw-variant-compare-box": "对照视图并排展示容器（hidden 切换；行 = 参考图|渲染图 逐对）"
   },
   "dynamic": {
     "vw-anim-card": "动作卡（配 data-file）",
@@ -171,6 +174,7 @@
     "vw-crit-row": "锐评销账队列行（配 data-id，筛选后剩余才在 DOM 里，196）",
     "vw-crit-settle": "销账命令按钮（动态，配 data-cmd，产出可复制 CLI 不写台账，196）",
     "vw-crit-round": "锐评轮次索引行",
+    "vw-crit-round-link": "锐评轮次链接按钮（配 data-round，点击把搜索框设成该轮 id 以筛发现）",
     "vw-drawer-item": "资产库条目（配 data-dir）",
     "vw-edge-row": "超线边表行（配 data-pose-index）",
     "vw-pose-item": "姿态列表项（配 data-pose-index）",
@@ -286,6 +290,9 @@
         "aria-label"
       ],
       "vw-crit-status": [
+        "aria-label"
+      ],
+      "vw-crit-asset": [
         "aria-label"
       ],
       "vw-crit-search": [

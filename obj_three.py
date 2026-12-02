@@ -142,8 +142,8 @@ def build(path, parts_override=None):
         facing = {"error": f"{type(e).__name__}: {e}"}
     return {
         "generated_kind": "obj_three",   # 前端据此知道白模读数（无 poses/severity）
-        "source": os.path.abspath(path),
-        "file": os.path.abspath(path),
+        "source": rigcheck_util.repo_rel(path),
+        "file": rigcheck_util.repo_rel(path),
         # 坐标空间：OBJ 原样；GLB 已应用 node 世界矩阵，是 glTF Y-up —— 两者都只用于显示，
         # 别互相当身高比较（bbox/y_band 由 part_peek 同一份坐标算）。
         "space": "gltf_yup_world" if str(path).lower().endswith(".glb") else "obj_native",

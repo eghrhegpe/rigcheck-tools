@@ -7,7 +7,7 @@
 
 用法（token 走环境变量，不进命令行、不进日志）：
     WB_TOKEN=ck_t_xxx python _rigcheck/gen3d_drive.py \
-        --ref "千恋万花-蕾娜/和服-三视图/蕾娜-T姿态.png" \
+        --ref "千恋万花-蕾娜/和服/参考图/views/蕾娜-T姿态.png" \
         --model 3.0 --face-count 60000 --pbr --out-json reports/gen/leina.json
 
 输出：官方脚本的 JSON 打到 --out-json（默认 stdout）。
