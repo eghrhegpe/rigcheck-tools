@@ -25,7 +25,7 @@ from collections import Counter
 from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rigcheck_util import repo_rel, resolve  # noqa: E402  （读数路径单源：仓内一律相对 + 读侧对偶，docs/217）
+from rigcheck_util import repo_rel, resolve, sha256_of  # noqa: E402  （读数路径单源：仓内一律相对 + 读侧对偶，docs/217）
 from rig_families import verdict as anatomy_verdict  # noqa: E402  （同目录口径模块，无第三方依赖）
 from glbchunk import parse_strict as _parse_strict, read_accessor as _read_accessor, \
     NUM_COMPONENTS as _NUM_COMPONENTS  # noqa: E402  （容器+accessor 唯一实现，R9-F5/R16-F7）
@@ -68,6 +68,8 @@ def accessor_np(g, binc, idx):
 # 面数预算（超出只 WARN，因为不同管线阈值不同；改这里或传参）
 VERT_WARN = 200_000
 TRIS_WARN = 300_000
+# 读数指纹（toollint 规则 16，docs/720）：改判据 = GLB_GATE_REV+1，旧读数靠版本号区分。
+GLB_GATE_REV = 1
 
 
 def parse_glb(path):
@@ -85,7 +87,8 @@ def accessor_rows(g, binc, idx):
 
 
 def gate(path, edge_mm=0.0):
-    rec = {"file": repo_rel(path), "findings": []}
+    # 逐件源指纹（规则 16）：放在 parse 之前，坏件也留溯源。
+    rec = {"file": repo_rel(path), "src_sha256": sha256_of(path, short=16), "findings": []}
     try:
         g, binc, nbytes = parse_glb(path)
     except Exception as e:  # noqa: BLE001 - 结构坏了就是 FAIL
@@ -423,6 +426,13 @@ def main(argv=None):
     report = {
         "generated": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
         "root": repo_rel(args.path),
+        # 读数指纹（toollint 规则 16，docs/720）：单件扫描给 src_sha256，目录扫描给
+        # src_sha256_list（同前缀即满足契约）；records 里逐件还带自己的 src_sha256。
+        # 改判据 = GLB_GATE_REV+1（mtime 门控下旧读数不重算的病根防线）。
+        "tool_rev": GLB_GATE_REV,
+        **({"src_sha256": sha256_of(args.path, short=16)}
+           if os.path.isfile(args.path) else
+           {"src_sha256_list": [r.get("src_sha256") for r in records]}),
         "counts": counts,
         "counts_source": counts_source,
         "records": records,

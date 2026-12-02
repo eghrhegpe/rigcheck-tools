@@ -22,13 +22,18 @@ R15-F4（2026-11-30 架构锐评）：原 `anim_probe_glb.py`（anim 版的 GLB 
 """
 import sys
 import runpy
+import json
 
 HERE = __file__.rsplit("\\", 1)[0].rsplit("/", 1)[0]
 # --probe → 被包装的探针脚本（默认 deform，与历史行为一致）
 PROBES = {"deform": "probe_deform.py", "anim": "anim_probe.py"}
+# 读数指纹（toollint 规则 16，docs/720）：GLB 口径探针的最小契约 = src_sha* + *rev*。
+# 被包装探针在 .blend 路径下 blend 字段有值、GLB 路径下为空（bpy.data.filepath 空），
+# 所以由包装器统一补：源件指纹认 --glb，判据版本随本文件。改判据 = GLB_PROBE_REV+1。
+GLB_PROBE_REV = 1
 
 sys.path.insert(0, HERE)
-from rigcheck_util import argv_after_ddash  # noqa: E402
+from rigcheck_util import argv_after_ddash, sha256_of  # noqa: E402
 import riglib  # noqa: E402  （导入收口：工厂重置+按扩展名分发唯一实现，2026-12-02）
 
 
@@ -63,8 +68,28 @@ def main():
 
     target = PROBES[probe]
     sys.argv = [target, "--", "--out", out] + passthrough
-    runpy.run_path(HERE + "/" + target, run_name="__main__")
-    return 0
+    # 内层脚本以 `sys.exit(main())` 收尾 → SystemExit 会直接穿破包装器，
+    # 指纹补写必须在它之前完成（runpy 里抛出的 exit code 带出来）。
+    try:
+        runpy.run_path(HERE + "/" + target, run_name="__main__")
+        inner_rc = 0
+    except SystemExit as e:
+        inner_rc = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
+    # 读数指纹补写（规则 16）：内层探针不知道 --glb 是哪份（它只见 --out），包装器知道。
+    # 内层探针在 .blend 直跑时 blend 字段有真值、这里为空串——一并回填，读数可溯源。
+    try:
+        with open(out, encoding="utf-8") as f:
+            d = json.load(f)
+        d["src_sha256"] = sha256_of(glb, short=16)
+        d["tool_rev"] = GLB_PROBE_REV
+        if not d.get("blend"):
+            d["blend"] = glb
+        with open(out, "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False, indent=1)
+        print(f"FINGERPRINT src_sha256={d['src_sha256']} tool_rev={GLB_PROBE_REV}")
+    except (OSError, ValueError) as e:
+        print(f"WARN 指纹补写失败（探针读数本身不受影响）：{e}", file=sys.stderr)
+    return inner_rc
 
 
 if __name__ == "__main__":

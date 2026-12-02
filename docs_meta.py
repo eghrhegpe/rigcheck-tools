@@ -193,6 +193,54 @@ def reclass(docs_dir: Path | None = None, dry: bool = False):
     return changed
 
 
+def archive(names: list[str], superseded_by: str, docs_dir: Path | None = None,
+            dry: bool = False) -> list[tuple[str, str]]:
+    """R34-F5：把指定文档转入「归档」态，并在「状态」行追加取代者指针。
+
+    判据（ADR-006 §总则「归档」）：结论已作废或被更完整的篇取代。
+    用法：docs_meta.py --archive 125 --superseded-by 172 [--dry-run]
+    归档后任何人都**不该把它当现值读**——被谁取代写进状态行，溯源闭环。
+    """
+    base = docs_dir or DOCS
+    done = []
+
+    def _resolve(n: str):
+        """编号/文件名双口径：`125` → docs/125-facing_axis_*.md；带 .md 直取。"""
+        if n.endswith(".md"):
+            return base / n
+        hits = sorted(base.glob(f"{n}-*.md")) or sorted(base.glob(f"{n}_*.md"))
+        return hits[0] if hits else None
+
+    for name in names:
+        p = _resolve(name)
+        if p is None or not p.is_file():
+            print(f"× 找不到 {name}（编号或文件名），跳过")
+            continue
+        name = p.name
+        text = p.read_text(encoding="utf-8", errors="replace")
+        h = headers_of(text)
+        if not h.get("服役"):
+            print(f"× {name} 缺头部元数据，先 --seed 再归档")
+            continue
+        if h["服役"] == "归档":
+            continue
+        new = re.sub(r"(?m)^(>\s*服役\s*[：:]\s*).*$", r"\g<1>归档", text, count=1)
+        if superseded_by:
+            rp = _resolve(superseded_by)
+            if rp is None or not rp.is_file():
+                print(f"× 取代者 {superseded_by} 不在 docs/，拒绝写入死指针")
+                continue
+            ref = rp.name
+            # 状态行追加「被 X 取代」；已有追加就跳过（幂等）
+            if "被 `" + ref + "` 取代" not in new:
+                new = re.sub(r"(?m)^(>\s*状态\s*[：:]\s*.*)$",
+                             rf"\g<1>（被 `{ref}` 取代，{superseded_by} 为现值）", new, count=1)
+        if not dry:
+            p.write_text(new, encoding="utf-8")
+        done.append((name, h["服役"]))
+    return done
+
+
 
 def first_sentence(text: str) -> str:
     """索引表里没行时的兜底：取 H1 之后第一段的第一句（≤110 字），去掉加粗与代码标记。"""
@@ -273,6 +321,21 @@ def render_index(rows_by_file: dict) -> str:
 
 def main(argv=None) -> int:
     argv = argv if argv is not None else sys.argv[1:]
+    if "--archive" in argv:
+        i = argv.index("--archive")
+        names = []
+        for a in argv[i + 1:]:
+            if a.startswith("--"):
+                break
+            names.append(a)
+        sb = dict(zip(argv[::2], argv[1::2])).get("--superseded-by")
+        if not names:
+            print("用法：docs_meta.py --archive <文件名...> --superseded-by <取代者编号>")
+            return 2
+        done = archive(names, sb or "", dry="--dry-run" in argv)
+        print(f"归档{'（未落盘）' if '--dry-run' in argv else ''}：{len(done)} 篇 → "
+              + ", ".join(n for n, _ in done))
+        return 0
     if "--reclass" in argv:
         ch = reclass(dry="--dry-run" in argv)
         from collections import Counter

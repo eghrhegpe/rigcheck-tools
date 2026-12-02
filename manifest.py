@@ -79,15 +79,17 @@ def _rewrite_preserving(path, mutate):
     return doc
 
 
-def files_sha(blend=None, glb=None, from_files=None):
-    """交付件内容指纹 → `{"glb_sha": ..., "blend_sha": ...}`，写进 asset.json 的 files 段。
+def files_sha(blend=None, glb=None, vrm=None, from_files=None):
+    """交付件内容指纹 → `{"glb_sha": ..., "blend_sha": ..., "vrm_sha": ...}`，写进 asset.json 的 files 段。
 
     这是「冻结时刻所测内容」的自证基准：`backup_manifest.sha256` 会被 doctor 全树重算覆盖，
     只能证明「距上次重算以来没变」。算不出的件 → 省略该键，`status_scan` 自动退回备份清单口径
     （判据变弱但不误杀）。`from_files` = 已写好的 files 段（事后补写时按指针解析文件）。
     """
     out = {}
-    for key, path in (("blend", blend), ("glb", glb)):
+    # vrm 指针（files.vrm，ADR-001 样板件）同样进指纹通道：VRM 件重生成（如 licenseUrl 修复）
+    # 后 --stamp-sha 一并刷新，别让它停在旧 sha 上假绿（2026-12-02 引擎实测轮补）。
+    for key, path in (("blend", blend), ("glb", glb), ("vrm", vrm)):
         if not path and isinstance(from_files, dict):
             path = _resolve_out_ptr(from_files.get(key))
         h = _fsha(path) if path else None
@@ -480,14 +482,19 @@ def main():
 
         def _stamp(d):
             fl = d.get("files") or {}
-            d["files"] = {**{k: v for k, v in fl.items() if not k.endswith("_sha")},
-                          **files_sha(from_files=fl), "sha_src": "stamped",
-                          "sha_stamped": datetime.now().astimezone().isoformat(timespec="seconds")}
+            merged = {**{k: v for k, v in fl.items() if not k.endswith("_sha")},
+                      **files_sha(from_files=fl), "sha_src": "stamped",
+                      "sha_stamped": datetime.now().astimezone().isoformat(timespec="seconds")}
+            # vrm_mb 同指纹一起刷：手抄过 10⁶ 口径（7.05MB 写成 7.1，实为 6.7），机器重算纠偏
+            vp = _resolve_out_ptr(fl.get("vrm"))
+            if vp and os.path.exists(vp):
+                merged["vrm_mb"] = round(os.path.getsize(vp) / 1048576, 1)
+            d["files"] = merged
 
         doc = _rewrite_preserving(args.out, _stamp)
         fl = doc.get("files") or {}
-        got = [k for k in ("blend_sha", "glb_sha") if fl.get(k)]
-        print(f"STAMP_SHA {args.out}：{' '.join(got) or '两件都读不到，未写指纹'}"
+        got = [k for k in ("blend_sha", "glb_sha", "vrm_sha") if fl.get(k)]
+        print(f"STAMP_SHA {args.out}：{' '.join(got) or '交付件都读不到，未写指纹'}"
               f"（基线自 {fl.get('sha_stamped')} 起，冻结之前的漂移查不出来）")
         raise SystemExit(0)
 

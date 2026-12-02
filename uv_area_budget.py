@@ -1,0 +1,449 @@
+"""uv_area_budget.py — UV 面积预算表 + 连通件渲染图（给用户选版时看的那张图）。
+
+用法:
+  python _rigcheck/uv_area_budget.py x.obj --png out.png --json out.json
+                    [--res 2048] [--height-cm 150] [--label-top 12]
+
+为什么需要它（2026-12-02）：
+  - 「利用率」只回答图集浪费多少，**不回答哪个部位贴图更清楚**；
+    真正决定清晰度的是 **texel density（px/cm）** = sqrt(UV 面积份额 / 3D 面积份额) × 分辨率。
+  - 选版时用户只能主观判「脸要不要更清楚」，得先把「脸现在拿到多少像素、相对全身是几倍」
+    变成看得见的数 + 看得见的图。
+
+输出:
+  - JSON：逐壳（0.1mm 焊后 3D 连通块）一行——
+      3D 面积份额 / UV 足迹份额 / texel density（相对全件中位 + 4K/2K 的 px/cm）
+      / 该壳被切成几个 UV 岛 / flags（过分配·欠分配·碎壳候选·多岛小件）
+  - PNG：三视连通件渲染图（每壳一色 + 大件编号 + 脸区碎壳高亮），纯 Python z-buffer，
+    不占 Blender/GPU（避免同机并发抢 GPU 的老坑，docs/149）。
+
+口径与已知边界:
+  - UV 足迹份额按**栅格独占像素**逐壳统计；镜像叠放的对称件各算全份（overlap 另由 uv_peek 报）。
+  - 3D 面积用焊后坐标算；真实尺寸未知，按 --height-cm（默认 150cm 身高）把 bbox 最大边当身高换算，
+    **绝对 px/cm 只在同假设下横比**，相对比（中位倍数）不受此影响。
+  - 碎壳候选 = 位于模型上部（高度 >60%）且 3D 面积 <0.5% 的壳（脸/发丝碎壳典型形态），
+    是**几何属性**，UV 布局改不了它——标出来是为了让人别误以为换 UV 能修。
+"""
+import sys
+import os
+import json
+import math
+from collections import defaultdict
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import rigcheck_util  # noqa: E402  （load_obj_faces 焊接映射唯一实现；sha256_of 源件指纹）
+
+rigcheck_util.ensure_utf8_stdio()  # Windows 直跑控制台编码兜底（docs/143 修复 #6）
+
+import numpy as np  # noqa: E402
+from PIL import Image, ImageDraw, ImageFont  # noqa: E402
+
+TOOL_REV = 1
+
+
+def parse_obj(path):
+    """OBJ 直读：顶点 / vt / 面（v//vt 双索引）。"""
+    verts, vts, faces = [], [], []
+    with open(path, "r", encoding="utf-8", errors="ignore") as f:
+        for line in f:
+            if line.startswith("v "):
+                p = line.split()
+                verts.append((float(p[1]), float(p[2]), float(p[3])))
+            elif line.startswith("vt "):
+                p = line.split()
+                vts.append((float(p[1]), float(p[2])))
+            elif line.startswith("f "):
+                vi, ti = [], []
+                for tok in line.split()[1:]:
+                    parts = tok.split("/")
+                    vi.append(int(parts[0]))
+                    ti.append(int(parts[1]) if len(parts) > 1 and parts[1] else None)
+                faces.append((vi, ti))
+    return verts, vts, faces
+
+
+class UF:
+    def __init__(self):
+        self.p = []
+
+    def new(self):
+        self.p.append(len(self.p))
+        return len(self.p) - 1
+
+    def find(self, a):
+        while self.p[a] != a:
+            self.p[a] = self.p[self.p[a]]
+            a = self.p[a]
+        return a
+
+    def union(self, a, b):
+        ra, rb = self.find(a), self.find(b)
+        if ra != rb:
+            self.p[rb] = ra
+
+
+def _raster(mask, x0, y0, x1, y1, x2, y2, W, H):
+    """把一个 UV 三角形填进布尔 mask（像素中心采样）。"""
+    xmin = max(int(math.floor(min(x0, x1, x2))), 0)
+    xmax = min(int(math.ceil(max(x0, x1, x2))), W - 1)
+    ymin = max(int(math.floor(min(y0, y1, y2))), 0)
+    ymax = min(int(math.ceil(max(y0, y1, y2))), H - 1)
+    if xmax < xmin or ymax < ymin:
+        return
+    xs = np.arange(xmin, xmax + 1) + 0.5
+    ys = np.arange(ymin, ymax + 1) + 0.5
+    X, Y = np.meshgrid(xs, ys)
+    d = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2)
+    if abs(d) < 1e-12:
+        return
+    w0 = ((y1 - y2) * (X - x2) + (x2 - x1) * (Y - y2)) / d
+    w1 = ((y2 - y0) * (X - x2) + (x0 - x2) * (Y - y2)) / d
+    w2 = 1.0 - w0 - w1
+    inside = (w0 >= -1e-9) & (w1 >= -1e-9) & (w2 >= -1e-9)
+    mask[ymin:ymax + 1, xmin:xmax + 1] |= inside
+
+
+def main():
+    argv = sys.argv[1:]
+    if not argv:
+        print(__doc__)
+        return 2
+
+    def opt(flag, default=None):
+        return argv[argv.index(flag) + 1] if flag in argv else default
+
+    src = argv[0]
+    png_out = opt("--png")
+    json_out = opt("--json")
+    res = int(opt("--res", "2048"))
+    height_cm = float(opt("--height-cm", "150"))
+    label_top = int(opt("--label-top", "12"))
+
+    verts, vts, faces = parse_obj(src)
+    if not vts:
+        print("没有 vt：这个文件没有 UV，先展 UV（见 .agents/skills/3d-asset-pipeline/references/s3.5-uv.md）")
+        return 1
+
+    n_v, _coords, _fs, remap, n_weld = rigcheck_util.load_obj_faces(src)
+    n_vt = len(vts)
+
+    def norm(i, n):
+        return i - 1 if i > 0 else n + i
+
+    # ---------------- 壳（0.1mm 焊后 3D 连通块）----------------
+    shell_uf = UF()
+    vmap = {}  # 1-based 焊后代表顶点 -> 壳 id
+
+    def shell_of(v1b):
+        if v1b not in vmap:
+            vmap[v1b] = shell_uf.new()
+        return vmap[v1b]
+
+    for vi, _ti in faces:
+        base = remap.get(vi[0], vi[0])
+        for v in vi[1:]:
+            b = remap.get(v, v)
+            a_id, b_id = shell_of(base), shell_of(b)
+            if a_id != b_id:
+                shell_uf.union(a_id, b_id)
+    # 归并标签
+    root_new = {}
+    for v1b, sid in list(vmap.items()):
+        r = shell_uf.find(sid)
+        if r not in root_new:
+            root_new[r] = len(root_new)
+        vmap[v1b] = root_new[r]
+    n_shell = len(root_new)
+
+    # ---------------- 岛（UV 空间连通块，坐标键口径，与 uv_peek 对齐）----------------
+    loop_uf = UF()
+    loop_key = {}
+    face_meta = []  # (shell, 该面首个 loop id)——岛的最终标签在所有 union 之后再解析
+    for vi, ti in faces:
+        if len(ti) < 3 or any(t is None for t in ti):
+            continue
+        ids, keys = [], []
+        for v, t in zip(vi, ti):
+            v0 = norm(v, n_v)
+            t0 = norm(t, n_vt)
+            coord = (round(vts[t0][0], 4), round(vts[t0][1], 4)) if 0 <= t0 < n_vt else None
+            wk = remap.get(v0 + 1, v0 + 1)
+            ids.append(loop_uf.new())
+            keys.append((wk, coord))
+        for i in range(len(ids)):
+            loop_uf.union(ids[i], ids[(i + 1) % len(ids)])
+        for i, k in enumerate(keys):
+            if k in loop_key:
+                loop_uf.union(loop_key[k], ids[i])
+            else:
+                loop_key[k] = ids[i]
+        face_meta.append((vmap[remap.get(vi[0], vi[0])], ids[0]))
+
+    # 岛标签必须在**所有 union 结束后**再解析（中途的 root 会随后续 union 失效，
+    # 提前记 root 会把同一个岛数成多个——与 uv_peek 的 415 口径对不上的根因）
+    isl_lab = {}
+    for _sh, loop_id in face_meta:
+        r = loop_uf.find(loop_id)
+        if r not in isl_lab:
+            isl_lab[r] = len(isl_lab)
+    n_island = len(isl_lab)
+    face_meta = [(sh, isl_lab[loop_uf.find(loop_id)]) for sh, loop_id in face_meta]
+
+    # ---------------- 三角化 + 面积 ----------------
+    P = np.array(verts, dtype=np.float64)
+    tris = []  # (a,b,c, uva,uvb,uvc, shell, island)
+    area3 = defaultdict(float)
+    shell_uv_area = defaultdict(float)
+    shell_islands = defaultdict(set)
+    shell_centroid = defaultdict(lambda: [0.0, 0.0, 0.0, 0])
+
+    for k, (vi, ti) in enumerate(faces):
+        if k >= len(face_meta):
+            continue
+        sh, isl = face_meta[k]
+        isl = isl_lab.get(isl, isl)
+        for j in range(1, len(vi) - 1):
+            a, b, c = norm(vi[0], n_v), norm(vi[j], n_v), norm(vi[j + 1], n_v)
+            ta, tb, tc = norm(ti[0], n_vt), norm(ti[j], n_vt), norm(ti[j + 1], n_vt)
+            if not (0 <= ta < n_vt and 0 <= tb < n_vt and 0 <= tc < n_vt):
+                continue
+            p0, p1, p2 = P[a], P[b], P[c]
+            ar = 0.5 * float(np.linalg.norm(np.cross(p1 - p0, p2 - p0)))
+            uva, uvb, uvc = vts[ta], vts[tb], vts[tc]
+            ur = 0.5 * abs((uvb[0] - uva[0]) * (uvc[1] - uva[1]) -
+                            (uvc[0] - uva[0]) * (uvb[1] - uva[1]))
+            tris.append((a, b, c, uva, uvb, uvc, sh, isl))
+            area3[sh] += ar
+            shell_uv_area[sh] += ur
+            shell_islands[sh].add(isl)
+            acc = shell_centroid[sh]
+            for p in (p0, p1, p2):
+                acc[0] += p[0]; acc[1] += p[1]; acc[2] += p[2]; acc[3] += 1
+
+    # ---------------- 尺寸换算 ----------------
+    lo, hi = P.min(axis=0), P.max(axis=0)
+    extent = float((hi - lo).max()) or 1.0
+    cm_per_unit = height_cm / extent
+    tot3 = sum(area3.values()) or 1.0
+
+    # ---------------- 逐壳 UV 足迹（栅格独占像素）----------------
+    us = [u for u, _v in vts]
+    vs = [v for _u, v in vts]
+    u0, u1v = min(us), max(us)
+    v0, v1v = min(vs), max(vs)
+    span = max(u1v - u0, v1v - v0) or 1.0
+    scale = res / span
+    W = int((u1v - u0) * scale) + 1
+    H = int((v1v - v0) * scale) + 1
+    by_shell = defaultdict(list)
+    for (a, b, c, uva, uvb, uvc, sh, isl) in tris:
+        by_shell[sh].append((uva, uvb, uvc))
+    shell_px = {}
+    for sh, tl in by_shell.items():
+        m = np.zeros((H, W), dtype=bool)
+        for uva, uvb, uvc in tl:
+            _raster(m, (uva[0] - u0) * scale, (uva[1] - v0) * scale,
+                    (uvb[0] - u0) * scale, (uvb[1] - v0) * scale,
+                    (uvc[0] - u0) * scale, (uvc[1] - v0) * scale, W, H)
+        shell_px[sh] = int(m.sum())
+
+    # ---------------- 逐壳表 + texel density ----------------
+    rows = []
+    for sh in range(n_shell):
+        a3_cm2 = area3.get(sh, 0.0) * cm_per_unit ** 2
+        foot = shell_px.get(sh, 0) / float(W * H)
+        d4 = math.sqrt((4096 ** 2) * foot / a3_cm2) if a3_cm2 > 0 and foot > 0 else None
+        d2 = math.sqrt((2048 ** 2) * foot / a3_cm2) if a3_cm2 > 0 and foot > 0 else None
+        acc = shell_centroid.get(sh)
+        cz = (acc[2] / acc[3]) if acc and acc[3] else 0.0
+        rows.append({
+            "shell": sh,
+            "area3_cm2": round(a3_cm2, 3),
+            "area3_share": round(area3.get(sh, 0.0) / tot3, 6),
+            "uv_footprint_share": round(foot, 6),
+            "uv_occ_area": round(shell_uv_area.get(sh, 0.0), 6),
+            "uv_islands": len(shell_islands.get(sh, ())),
+            "density_4k_px_per_cm": round(d4, 2) if d4 else None,
+            "density_2k_px_per_cm": round(d2, 2) if d2 else None,
+            "centroid_z": round(cz, 5),
+        })
+
+    vals = [r["density_4k_px_per_cm"] for r in rows if r["density_4k_px_per_cm"]]
+    med = float(np.median(vals)) if vals else 1.0
+    for r in rows:
+        r["density_rel_median"] = round((r["density_4k_px_per_cm"] or 0) / med, 3) if med else 0.0
+
+    zmin, zmax = float(lo[2]), float(hi[2])
+    for r in rows:
+        flags = []
+        if r["density_rel_median"] >= 2.0:
+            flags.append("OVER_ALLOCATED")
+        if r["density_rel_median"] <= 0.5 and r["area3_share"] >= 0.01:
+            flags.append("UNDER_ALLOCATED")
+        if r["uv_islands"] >= 8 and r["area3_share"] < 0.02:
+            flags.append("MANY_ISLANDS_SMALL")
+        if zmax > zmin and (r["centroid_z"] - zmin) / (zmax - zmin) > 0.6 and r["area3_share"] < 0.005:
+            flags.append("FACE_FRAGMENT_SHELL")
+        r["flags"] = flags
+
+    rows.sort(key=lambda r: -r["area3_cm2"])
+
+    out = {
+        "tool": "uv_area_budget.py",
+        "rev": TOOL_REV,
+        "src_sha": rigcheck_util.sha256_of(src, short=16),
+        "file": os.path.basename(src),
+        "note": ("shell=0.1mm 焊后 3D 连通块；area3_share=3D 面积份额；uv_footprint_share=该壳占图集的"
+                 "栅格足迹份额（镜像件各算全份）；density_rel_median=texel density 相对全件中位"
+                 "（>1 优先给到像素，<1 被摊薄）；px/cm 按 height_cm 的身高假设换算，只在同假设下横比。"),
+        "assumptions": {"height_cm": height_cm, "cm_per_unit": round(cm_per_unit, 6),
+                        "bbox_min": [round(float(x), 4) for x in lo],
+                        "bbox_max": [round(float(x), 4) for x in hi]},
+        "totals": {
+            "verts": n_v, "faces": len(faces), "welded_verts": n_weld,
+            "shells": n_shell, "uv_islands": n_island,
+            "total_area3_cm2": round(tot3 * cm_per_unit ** 2, 3),
+            "atlas_px": [W, H],
+        },
+        "density_median_4k_px_per_cm": round(med, 2),
+        "shells": rows,
+    }
+
+    if png_out:
+        render_png(tris, P, rows, n_shell, png_out, label_top)
+
+    print(json.dumps({k: out[k] for k in ("file", "totals", "density_median_4k_px_per_cm")},
+                     ensure_ascii=False, indent=1))
+    print("  shell   3D面积%  UV足迹%   密度rel  4K px/cm  岛数  flags")
+    for r in rows[:20]:
+        print("  %4d  %8.3f %8.3f %8.2f %10s %5d  %s" % (
+            r["shell"], r["area3_share"] * 100, r["uv_footprint_share"] * 100,
+            r["density_rel_median"], r["density_4k_px_per_cm"], r["uv_islands"],
+            ",".join(r["flags"])))
+    if len(rows) > 20:
+        print("  … 共 %d 壳，完整表见 JSON" % len(rows))
+
+    if json_out:
+        with open(json_out, "w", encoding="utf-8") as f:
+            json.dump(out, f, ensure_ascii=False, indent=1)
+        print("json →", json_out)
+    return 0
+
+
+def _views(lo, hi, span):
+    """三视图：up 轴按 bbox 最大延伸猜（站立件≈身高），另两轴做 front/side。
+
+    口径诚实：朝向轴的权威判据是 `run.py objface`（零骨架件），
+    本函数只保证「渲染出来是站着的」，不做面朝判定；front/side 的左右可能互换。
+    """
+    ext = hi - lo
+    up = int(np.argmax(ext))
+    h = [a for a in (0, 1, 2) if a != up]
+    names = "XYZ"
+    return [
+        ("front (depth=%s, up=%s)" % (names[h[0]], names[up]), h[0], h[1], up),
+        ("side  (depth=%s, up=%s)" % (names[h[1]], names[up]), h[1], h[0], up),
+        ("top   (depth=%s)" % names[up], up, h[0], h[1]),
+    ]
+
+
+def render_png(tris, P, rows, n_shell, out_png, label_top):
+    """三视（沿 X / Y / Z 轴）连通件着色渲染 + 大件编号 + 碎壳高亮。"""
+    lo, hi = P.min(axis=0), P.max(axis=0)
+    span = float((hi - lo).max()) or 1.0
+    rng = np.random.default_rng(11)
+    palette = [tuple(int(v) for v in rng.integers(60, 235, 3)) for _ in range(n_shell)]
+
+    frag = {r["shell"] for r in rows if "FACE_FRAGMENT_SHELL" in r["flags"]}
+    labels = [r["shell"] for r in rows[:label_top]]
+    centroid = {}
+    for r in rows:
+        centroid[r["shell"]] = None
+    # 前视用各壳质心打编号
+    shells_pts = defaultdict(list)
+    for (a, b, c, uva, uvb, uvc, sh, isl) in tris:
+        shells_pts[sh].append(a); shells_pts[sh].append(b); shells_pts[sh].append(c)
+
+    views = _views(lo, hi, span)
+    panel = 700
+    img = Image.new("RGB", (panel * 3, panel + 46), (18, 18, 22))
+    draw = ImageDraw.Draw(img)
+    try:
+        font = ImageFont.truetype("C:/Windows/Fonts/arialbd.ttf", 22)
+        fs = ImageFont.truetype("C:/Windows/Fonts/arial.ttf", 16)
+    except Exception:
+        font = ImageFont.load_default()
+        fs = font
+    try:  # 中文页脚要 CJK 字体，arial 没有 → 会画成方框
+        fcjk = ImageFont.truetype("C:/Windows/Fonts/msyh.ttc", 16)
+    except Exception:
+        fcjk = fs
+
+    for vi, (name, dep, ua, va) in enumerate(views):
+        X = (P[:, ua] - lo[ua]) / span * (panel - 40) + 20
+        Y = (1.0 - (P[:, va] - lo[va]) / span) * (panel - 40) + 30
+        pz = (P[:, dep] - lo[dep]) / span
+        zb = np.full((panel, panel), -1e18)
+        cb = np.zeros((panel, panel, 3), dtype=np.uint8)
+        for (a, b, c, uva, uvb, uvc, sh, isl) in tris:
+            x0, x1, x2 = X[a], X[b], X[c]
+            y0, y1, y2 = Y[a], Y[b], Y[c]
+            z0, z1, z2 = pz[a], pz[b], pz[c]
+            xmin = max(int(math.floor(min(x0, x1, x2))), 0)
+            xmax = min(int(math.ceil(max(x0, x1, x2))), panel - 1)
+            ymin = max(int(math.floor(min(y0, y1, y2))), 0)
+            ymax = min(int(math.ceil(max(y0, y1, y2))), panel - 1)
+            if xmax < xmin or ymax < ymin:
+                continue
+            xs = np.arange(xmin, xmax + 1) + 0.5
+            ys = np.arange(ymin, ymax + 1) + 0.5
+            XX, YY = np.meshgrid(xs, ys)
+            d = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2)
+            if abs(d) < 1e-12:
+                continue
+            w0 = ((y1 - y2) * (XX - x2) + (x2 - x1) * (YY - y2)) / d
+            w1 = ((y2 - y0) * (XX - x2) + (x0 - x2) * (YY - y2)) / d
+            w2 = 1.0 - w0 - w1
+            inside = (w0 >= -1e-9) & (w1 >= -1e-9) & (w2 >= -1e-9)
+            if not inside.any():
+                continue
+            z = w0 * z0 + w1 * z1 + w2 * z2
+            sub_z = zb[ymin:ymax + 1, xmin:xmax + 1]
+            hit = inside & (z > sub_z)
+            if not hit.any():
+                continue
+            nvec = np.cross(P[b] - P[a], P[c] - P[a])
+            nn = float(np.linalg.norm(nvec))
+            if nn > 0:
+                nvec = nvec / nn
+                if nvec[dep] > 0:
+                    nvec = -nvec
+                lam = max(0.3, float(abs(np.dot(nvec, np.array([0.4, 0.6, 0.7])))))
+            else:
+                lam = 0.6
+            col = (255, 70, 70) if sh in frag else (palette[sh] if sh < len(palette) else (200, 200, 200))
+            sub_c = cb[ymin:ymax + 1, xmin:xmax + 1]
+            sub_z[hit] = z[hit]
+            sub_c[hit] = [min(255, int(cc * lam)) for cc in col]
+        img.paste(Image.fromarray(cb), (vi * panel, 30))
+        draw.text((vi * panel + 10, 6), name, fill=(230, 230, 235), font=fs)
+        if vi == 0:
+            for sh in labels:
+                pts = shells_pts.get(sh)
+                if not pts:
+                    continue
+                arr = P[pts]
+                cx = float(arr[:, ua].mean()); cy = float(arr[:, va].mean())
+                sx = (cx - lo[ua]) / span * (panel - 40) + 20
+                sy = (1.0 - (cy - lo[va]) / span) * (panel - 40) + 30
+                draw.text((sx, sy), str(sh), fill=(255, 255, 255), font=font,
+                          stroke_width=2, stroke_fill=(0, 0, 0))
+    draw.text((10, panel + 14),
+              "每壳一色 = 0.1mm 焊后 3D 连通块；红 = 上部碎壳候选（脸/发丝，几何属性，UV 改不了）；"
+              "编号 = 面积最大的 %d 个壳" % label_top, fill=(205, 205, 212), font=fcjk)
+    img.save(out_png)
+    print("png →", out_png)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
