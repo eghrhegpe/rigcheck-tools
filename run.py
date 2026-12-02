@@ -627,27 +627,71 @@ def cmd_where(a) -> int:
 
 
 # brief：每个阶段该读哪些 docs（指针导航，不是结论复制——结论唯一来源仍是 003 分发表与各篇）
+# ⚠️ 值必须是 **tuple**：漏了尾逗号 → 值退化成字符串 → 下游 `list(...)` 把它拆成单个字符，
+#    brief 打出「该读: 1 0 2 ( I K _ F K …」这种碎片（1005 §七 同族的派生层失真，S3/S4/S6 三档全中）。
+#    由 selftest/test_brief_reads.py 钉住形状，别靠眼睛。
 STAGE_DOCS = {
     0: ("004(生成侧约束)", "011§1.3/2.2(提示词)", "014§4.2(手办图)"),
     1: ("003-S1(先焊三数)", "400/600(体检样例)", "105(结构模式看线框/碎块)"),
     2: ("103(ARP自动摆位)", "300/201(摆位坑/量轴向)", "500(metarig链式/删face)", "601(链骨四连坑)"),
-    3: ("601§方法设计(参数扫描)"),
-    4: ("102(IK_FK=1.0+span验真)"),
+    3: ("601§方法设计(参数扫描)",),
+    4: ("102(IK_FK=1.0+span验真)",),
     5: ("104(底色烘焙三坑)", "105(缺陷定位)", "602/405(取色路线全灭)"),
-    6: ("002§十(S6五步缺口)"),
+    6: ("002§十(S6五步缺口)",),
 }
 ASSET_SEG = (("芦花", 600), ("小春", 500), ("芳乃", 400), ("茉子", 300), ("丛雨", 200))
 
 
+def _stage_reads(stage) -> list:
+    """某阶段该读的 docs 条目（brief「该读」的唯一取数口）。
+    值漏尾逗号时退化成字符串——`list("abc")` 会给 ['a','b','c']，故显式兜底成单元素列表，
+    形状由 test_brief_reads.py 钉住。"""
+    sd = STAGE_DOCS.get(stage, ())
+    return [str(sd)] if isinstance(sd, str) else list(sd)
+
+
+def _work_items(w: Path):
+    """.work 可复用清单：(相对路径列表, 有脚本的私有子目录名)。
+    **限深 2 层**：只扫顶层会把「脚本进子目录」的资产报成 0 个可复用
+    （莲 .work 顶层 0 / 递归 46，分放 6 个私有子目录）——与 705 冷启动卡点①同族：
+    派生层扫不到 ≠ 盘上没有。"""
+    items = sorted(str(p.relative_to(w)).replace("\\", "/")
+                   for p in w.rglob("*")
+                   if p.suffix in (".py", ".md") and len(p.relative_to(w).parts) <= 2)
+    subs = [p.name for p in sorted(w.iterdir())
+            if p.is_dir() and any(g.suffix in (".py", ".md") for g in p.rglob("*"))]
+    return items, subs
+
+
 def _next_step_text(d: Path) -> str:
-    """说明.md「下一步」节的第一个非空行（阶段指针的落点原文）。"""
+    """说明.md「下一步」的落点原文（阶段指针的手写段）。
+
+    旧正则 `下一步[^\\n]*\\n` 命中**正文里任何一句**「…下一步入口…」再取它的下一行，
+    于是莲打印出 `> （docs/116-tripo_mesh_redo_line…` 这种断句（1005 §七 信息差一族）：
+    派生层抓到半截引用，读者以为那才是当前落点。改判据：**只认「下一步」出现在行首**
+    （标题 / 粗体段首 / 列表项）的行，取该行「下一步」之后或紧随其后的首个正文行；
+    剥掉引用符与列表符；抓不到就返回空串——宁缺不假。
+    """
     sm = d / "说明.md"
     if not sm.exists():
         return ""
-    text = sm.read_text(encoding="utf-8", errors="replace")
-    m = re.search(r"下一步[^\n]*\n((?:[^\n#][^\n]*\n?){0,3})", text)
-    lines = [ln.strip() for ln in (m.group(1).splitlines() if m else []) if ln.strip()]
-    return lines[0] if lines else ""
+    lines = sm.read_text(encoding="utf-8", errors="replace").splitlines()
+    for i, ln in enumerate(lines):
+        s = ln.strip().lstrip(">").strip()
+        s = re.sub(r"^#+\s*", "", s)
+        s = re.sub(r"^[-*]\s+", "", s)
+        s = re.sub(r"^\*\*\s*", "", s)
+        if not s.startswith("下一步"):
+            continue
+        seg = s.split("：", 1)[1] if "：" in s else ""
+        seg = seg.strip().strip("*").strip()
+        if len(seg) >= 4:
+            return seg
+        for nxt in lines[i + 1:i + 4]:          # 整行只是标题 → 取后面首个正文行
+            t = nxt.strip().lstrip(">").strip()
+            if t and not t.startswith(("#", "|", "```", "-")):
+                return t
+    return ""
 
 
 def cmd_brief(a) -> int:
@@ -674,6 +718,11 @@ def cmd_brief(a) -> int:
     print(f"== {rec['dir']} ==")
     ptr = f"S{rec['pointer']}" if rec.get("pointer") is not None else "—"
     print(f"阶段: 说明.md→{ptr} | asset.json {rec.get('status') or '—'} @ {str(rec.get('generated') or '')[:16]}")
+    _st = rec.get("stage_ledger")
+    _ost = rec.get("outfit_stages") or {}
+    if _st or _ost:
+        parts = [f"主服装={_st or '未固化'}"] + [f"{k}={v or '未固化'}" for k, v in sorted(_ost.items())]
+        print("阶段台账: " + " | ".join(parts) + "（files.stage / files.outfits.<服装>.stage，1005 §七之二）")
     chain = " → ".join(f"{v['name']}(S{v['stage']})" for v in rec.get("versions") or [])
     if chain:
         print("版本链: " + chain)
@@ -691,15 +740,26 @@ def cmd_brief(a) -> int:
     for f in rec["flags"]:
         print(f"[{'红' if f['level'] == 'red' else '黄'}] {f['code']}: {f['msg']}")
     stage = rec.get("pointer") or 0
-    reads = list(STAGE_DOCS.get(stage, ()))
+    _sd = STAGE_DOCS.get(stage, ())
+    reads = [str(_sd)] if isinstance(_sd, str) else list(_sd)   # 兜底：值漏尾逗号时也不拆成字符
+
     seg = next((sg for key, sg in ASSET_SEG if key in rec["dir"]), None)
     if seg:
         reads += [p.stem for p in sorted((root / "docs").glob(f"{seg // 100}[0-9][0-9]*.md"))]
     print("该读: " + (" ".join(reads) if reads else "—"))
     w = d / ".work"
     if w.is_dir():
-        items = sorted(p.name for p in w.iterdir() if p.suffix in (".py", ".md"))
-        print(f".work 可复用 {len(items)} 个: " + " ".join(items[:12]) + ("…" if len(items) > 12 else ""))
+        # 只扫顶层会把「脚本进子目录」的资产报成 0 个可复用（莲 .work 顶层 0 / 递归 46，
+        # 6 个私有子目录）——705 冷启动卡点①的同一族：派生层扫不到 ≠ 没有。限深 2 层。
+        items = sorted(str(p.relative_to(w)).replace("\\", "/")
+                       for p in w.rglob("*")
+                       if p.suffix in (".py", ".md") and len(p.relative_to(w).parts) <= 2)
+        subs = [p.name for p in sorted(w.iterdir())
+                if p.is_dir() and any(g.suffix in (".py", ".md") for g in p.rglob("*"))]
+        print(f".work 可复用 {len(items)} 个（限深 2 层）: " + " ".join(items[:12]) +
+              ("…" if len(items) > 12 else "") +
+              (f" | 私有子目录 {len(subs)}: " + " ".join(subs[:8]) if subs else ""))
+
         # 705 冷启动卡点①的机器解法：生成批登记跑没跑过，brief 一眼可见（旧件只列顶层 .py/.md 看不见）
         gj = w / "variants" / "intake.json"
         if gj.is_file():

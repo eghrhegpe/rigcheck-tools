@@ -715,6 +715,56 @@ def edit_finding(root, fid, *, claim=None, category=None, tier=None, evidence=No
     print(f"已改发现 {fid}（{rnd.get('id')}）")
 
 
+# 219 账/料判据（docs/219）：锐评台账的 `evidence[]` 只该指「账」——唯一存放处的读数、
+# 源码、doc。可重跑的探针 dump（`_rigcheck/reports/**` 里那些 MB 级 defect/part 导出件）
+# 按判据不进任何库，于是探针跑完后路径必然变红：台账 25 条死路径全部属于这一族（实测 16 条发现，
+# 每条都还留有 ≥1 条活证据）。红灯长期挂着 = 检查失去信号价值，真漂移会被淹在旧红里
+# （AGENTS「账仓已跟踪却不在盘一律处理掉」是同一条纪律的另一面）。
+# 所以给一个**受约束的退役出口**：只允许退役指向 `_rigcheck/reports/` 的死路径，
+# 且必须写 reason；退役项进 `evidence_retired[]` 留痕，不静默删除。
+# 指向代码/docs 的死路径不在这里处理——那是真漂移，只能改路径或改结论。
+_RETIRABLE_PREFIX = "_rigcheck/reports/"
+
+
+def prune_evidence(root, fid, reason) -> None:
+    """把一条发现里「已不存在的 dump 证据」移到 `evidence_retired[]` 留痕。"""
+    root = Path(root).resolve()
+    if not (reason or "").strip():
+        raise SystemExit("--prune-evidence 必须 --reason（退役理由：按 219 判据出库？重跑命令是什么？）")
+    doc = load(root)
+    hit = None
+    for rnd in doc.get("rounds") or []:
+        for f in rnd.get("findings") or []:
+            if str(f.get("id")) == str(fid):
+                hit = (rnd, f)
+                break
+        if hit:
+            break
+    if hit is None:
+        raise SystemExit(f"找不到发现：{fid}")
+    rnd, f = hit
+    ev = f.get("evidence") or []
+    live, dead = [], []
+    for e in ev:
+        (live if (root / evidence_path(e)).exists() else dead).append(e)
+    if not dead:
+        raise SystemExit(f"{fid} 的证据全在盘，没有可退役项")
+    out_of_scope = [e for e in dead if not evidence_path(e).replace("\\", "/").startswith(_RETIRABLE_PREFIX)]
+    if out_of_scope:
+        raise SystemExit(f"这些死证据不指向 reports/ 读数，不算「料出库」而是真断链，"
+                         f"得改路径或改结论：{out_of_scope}")
+    if not live:
+        raise SystemExit(f"{fid} 退役后一条证据都不剩——先重跑探针落账或把档位降到「待复核」，"
+                         "别把「已复核」挂在空证据上")
+    at = date.today().isoformat()
+    f.setdefault("evidence_retired", [])
+    for e in dead:
+        f["evidence_retired"].append({"path": e, "reason": reason.strip(), "date": at})
+    f["evidence"] = live
+    save(root, doc)
+    print(f"已退役 {fid} 的 {len(dead)} 条 dump 证据（留 live {len(live)} 条）")
+
+
 def _missing_evidence(root: Path, ev: list[str]) -> list[str]:
     """证据路径写时校验（剥 `:行号` 后查存在性）。
 
@@ -891,6 +941,10 @@ def main(argv=None) -> int:
                     help="改一条发现的处置（结清挂起项用；需 --status，采纳还要 --landed）")
     ap.add_argument("--edit-finding", metavar="ID",
                     help="改一条发现的内容（claim/category/tier/evidence；R23-F3）")
+    ap.add_argument("--prune-evidence", metavar="ID",
+                    help="退役一条发现里已不存在的 reports/ dump 证据（需 --reason；"
+                         "移到 evidence_retired[] 留痕，219 账/料判据）")
+    ap.add_argument("--reason", help="退役理由（配合 --prune-evidence）")
     ap.add_argument("--migrate-history", action="store_true",
                     help="schema 1→2：幂等补 status_history（不动任何原文）")
     ap.add_argument("--dry-run", action="store_true", help="只算不落盘（配合 --migrate-history）")
@@ -925,6 +979,9 @@ def main(argv=None) -> int:
                              "（--claim / --category / --tier / --evidence / --assets）")
         edit_finding(root, args.edit_finding, claim=args.claim, category=args.category,
                      tier=args.tier, evidence=args.evidence, assets=args.assets)
+        return 0
+    if args.prune_evidence:
+        prune_evidence(root, args.prune_evidence, args.reason)
         return 0
     if args.migrate_history:
         ch = migrate_history(root, dry_run=args.dry_run)

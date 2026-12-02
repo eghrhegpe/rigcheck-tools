@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 from datetime import datetime
 
@@ -138,7 +139,9 @@ def _file_block(blend, glb, old=None):
         if k.startswith("gen_"):
             block[k] = v
     # 只补读数、没传新文件时保留旧冻结指纹；传了新文件则新指纹优先（不能被旧值覆盖）。
-    for k in ("blend_sha", "glb_sha", "sha_src", "sha_stamped"):
+    # `stage` 同律：阶段指针是**手工事实**（1005 §七之二 决策：落到服装层），重跑 deliver 不许洗掉
+    # ——与 known_limits / gen_* 一个道理：洗掉后台账就退化成「只有读数、没有位置」。
+    for k in ("blend_sha", "glb_sha", "sha_src", "sha_stamped", "stage"):
         if k not in block and k in old:
             block[k] = old[k]
     return block
@@ -302,6 +305,11 @@ def main():
     ap.add_argument("--primary-outfit", default="",
                     help="声明顶层 files 属于哪套服装：写 files.primary_outfit；"
                          "单用（不带交付参数）= 只改这一个键")
+    ap.add_argument("--stage", default="",
+                    help="把阶段指针固化进台账：不带 --outfit 写 `files.stage`（主服装），"
+                         "带 --outfit 写 `files.outfits.<服装>.stage`。形如 S4 / S3.5。"
+                         "单用 = 只改这一个键（1005 §七之二 决策：阶段指针落到服装层，"
+                         "asset.json 是机读真源，说明.md 只留人读入口）")
     ap.add_argument("--note", action="append", default=[])
     ap.add_argument("--reset-limits", action="store_true",
                     help="显式清空 known_limits 再只写本次 --note"
@@ -482,7 +490,7 @@ def main():
     if args.primary_outfit and not any((
             args.blend, args.glb, args.gate, args.probe, args.anim, args.gen,
             args.gen_variant, args.note, args.reset_limits, args.stamp_sha,
-            args.backfill_over, args.ref_view, args.ref_art)) and args.bind == "-":
+            args.backfill_over, args.ref_view, args.ref_art, args.stage)) and args.bind == "-":
         if not os.path.exists(args.out):
             raise SystemExit(f"--primary-outfit 找不到 asset.json：{args.out}")
         if (args.outfit or "").strip():
@@ -497,6 +505,46 @@ def main():
 
         _rewrite_preserving(args.out, _set_primary)
         print(f"PRIMARY_OUTFIT {args.out}：files.primary_outfit={args.primary_outfit}")
+        raise SystemExit(0)
+
+    # --stage：把「现在处于 S 几」从 说明.md 的手写段升成台账事实（按服装层）。
+    # 起因（docs/1005 §七之二）：莲 说明.md 顶部写「S4 完 / 下一步 S5」，12-02 新段写
+    # 「S3.5 完（水手服权威源入库），未开绑」——同一文件两个阶段真源，`_parse_pointer` 只能取一个，
+    # 于是 brief/status/table 看到的阶段与真实进度分叉。阶段落在
+    # `files.stage`（主服装）与 `files.outfits.<服装>.stage`，`status_scan` 据此派生、
+    # 与 说明.md 手写指针不符时报 `STAGE_LEDGER_CONFLICT`。
+    if args.stage:
+        raw_stage = args.stage.strip()
+        m = re.fullmatch(r"[Ss]?(\d+(?:\.\d+)?)", raw_stage)
+        if not m:
+            raise SystemExit(f"--stage 形如 S4 / S3.5，收到 {raw_stage!r}")
+        stage_norm = "S" + m.group(1)
+        if not os.path.exists(args.out):
+            raise SystemExit(f"--stage 找不到 asset.json：{args.out}")
+        if any((args.blend, args.glb, args.gate, args.probe, args.anim, args.gen,
+                args.gen_variant, args.note, args.reset_limits, args.stamp_sha,
+                args.backfill_over, args.ref_view, args.ref_art, args.primary_outfit)):
+            raise SystemExit("--stage 只改阶段键，不与其他写参数同用"
+                             "（整份重建请随后单独跑一次 --stage）")
+        outfit = (args.outfit or "").strip()
+
+        def _set_stage(d):
+            fl = d.get("files")
+            if not isinstance(fl, dict):
+                raise SystemExit("asset.json 没有 files 段，--stage 不知道该写哪")
+            if outfit:
+                outs = fl.get("outfits")
+                if not isinstance(outs, dict) or not isinstance(outs.get(outfit), dict):
+                    raise SystemExit(f"--stage --outfit {outfit}：asset.json 没有 "
+                                     f"files.outfits.{outfit}（先 `deliver --outfit {outfit}` 建块）")
+                fl = {**fl, "outfits": {**outs, outfit: {**outs[outfit], "stage": stage_norm}}}
+            else:
+                fl = {**fl, "stage": stage_norm}
+            d["files"] = fl
+
+        _rewrite_preserving(args.out, _set_stage)
+        where = f"files.outfits.{outfit}.stage" if outfit else "files.stage"
+        print(f"STAGE {args.out}：{where} = {stage_norm}")
         raise SystemExit(0)
 
     # 防呆（2026-12-01）：没有任何交付/探针输入就重建 = 把已有 asset.json 洗成空壳。

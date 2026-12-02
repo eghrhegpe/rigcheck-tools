@@ -421,7 +421,12 @@ SOURCES = {
     "critique-rounds": ("_rigcheck/reports/critique/ledger.json",),
     "critique-open": ("_rigcheck/reports/critique/ledger.json",),
     "critique-coverage": ("_rigcheck/reports/critique/ledger.json",),
-    "anim-summary": ("*/asset.json", "*/*/*/asset.json"),
+    # 原声明带 `*/*/*/asset.json`（服装层台账），实测**全仓 0 命中且渲染器根本不读它**：
+    # `_render_anim_summary` 走 status.json 的 `truth["assets"]` 顶层 `files.glb`，
+    # 而 AGENTS 目录约定写「子目录旧副本一律删掉」、`1001` 把服装层读数放 `files.outfits`。
+    # 声明一个恒 0 的源 = block_guard 的「真源命中数」在骗人（多源歧义在生成器侧的实例）。
+    # 服装层指针的动作段数尚未进这块——挂 `1005` §七 余项，不在这里偷偷加行。
+    "anim-summary": ("_rigcheck/reports/status.json", "*/asset.json"),
     "uv-census": ("_rigcheck/reports/uv/*/*.json",),
 }
 # 数据行数掉到磁盘块的这个比例以下就算塌缩（资产退役是慢事，一次砍半不是正常更新）

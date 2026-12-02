@@ -552,7 +552,36 @@ def _check_file_staleness(ent, block, label, key, pre_sha, sha_man, flag, genera
          "sha256 无法复核）")
 
 
-def scan_asset(root: Path, d: Path, pre_sha: dict | None = None) -> dict:
+def load_adrs(root: Path) -> list:
+    """`docs/decisions/ADR-*.md` → [{adr,title,status_raw,pending,tokens}]。
+    **ADR 文件的「状态」行是待拍板事项的唯一真源**；`decisions/README.md` 那张表是人抄副本
+    （实测连「docs 有 74 篇」这种数都漂过，见 docs/ADR-006 背景）。所以 status 只从这里读。
+    tokens = 文里出现的 ascii 件名级 token（≥5 字符），用于把 ADR 挂到具体资产上。"""
+    out = []
+    dec = Path(root) / "docs" / "decisions"
+    if not dec.is_dir():
+        return out
+    for af in sorted(dec.glob("ADR-*.md")):
+        try:
+            atext = af.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        m = re.search(r"\|\s*状态\s*\|\s*(.+?)\s*\|", atext)
+        status_raw = (m.group(1) if m else "").replace("*", "").strip()
+        parts = af.stem.split("-")
+        out.append({
+            "adr": "-".join(parts[:2]) if len(parts) >= 2 else af.stem,
+            "file": f"docs/decisions/{af.name}",
+            "title": atext.splitlines()[0].lstrip("# ").strip(),
+            "status": status_raw,
+            "pending": "待拍板" in status_raw,
+            "text": atext,
+        })
+    return out
+
+
+def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
+               adrs: list | None = None) -> dict:
     rec = {"dir": d.name, "flags": [], "actions": []}
     pre_sha = pre_sha or {}
 
@@ -613,11 +642,15 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None) -> dict:
     rec["files"] = _scan_file_block(files, "files")
     rec["files"]["outfits"] = {}
     rec["outfit_limits_n"] = {}
+    rec["outfit_stages"] = {}
     for _name, _block in (files.get("outfits") or {}).items():
         if isinstance(_block, dict):
             rec["outfit_files"][_name] = _scan_file_block(_block, f"files.outfits.{_name}")
             rec["files"]["outfits"][_name] = rec["outfit_files"][_name]
             rec["outfit_limits_n"][_name] = len(_block.get("known_limits") or [])
+            # 阶段指针按服装层（docs/1005 §七之二 决策）：`manifest.py --stage --outfit <服装>` 写。
+            # 不猜、不从 说明.md 反推——没固化就是 null，由下面的 STAGE_LEDGER_MISSING 说出口。
+            rec["outfit_stages"][_name] = _block.get("stage")
 
     # ── 选版生成源指针（docs/714 §五）：FBX 权威源 + 工具链消费的派生 OBJ ──
     # 只在登记了键的资产上验：存量资产没这两个键，不该凭空红一片。
@@ -723,6 +756,76 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None) -> dict:
                                         _vnum(v["name"]), v["name"]))
     bound = d / "绑定成品"
 
+    # ── 平行台账候选 + 待拍板 ADR（1005 §六 信息差，2026-12-02）──
+    # 判据（一条，不开洞）：
+    #   ① 资产目录（含服装层）里凡是「已固化成 JSON、带 files.glb 指针、却没被 asset.json 认作交付件」
+    #      的资产级台账 = **候选指针件**；
+    #   ② `docs/decisions/ADR-*.md` 里状态=待拍板、正文点名本资产任一件名/目录名者 = **本资产待决**。
+    # 为什么要进机读层：`asset.json` 只有一个 `files` 槽位，装不下「两条路线都能交付、取舍等人拍板」。
+    # 只读 asset.json 的消费者（status / brief / table / viewer / 按 AGENTS「认 status 的 files.glb」的 AI）
+    # 于是把「已落地但没翻指针」读成「没做」——实测 `docs/1005` §二.4 就这么错了一次：
+    # 莲的图集版（1 材质 / draw call 103→1，`asset_atlas_candidate.json` PASS_WITH_LIMITS，ADR-002 待拍板）
+    # 与今天入库的水手服单图集 PBR 权威源在台账层零痕迹，报告却写成「单图集规矩失守」。
+    # 全树扫描只认 asset.json（status_scan 全文 `d / "asset.json"` 三处），4 份待拍板 ADR 无任何工具读
+    # （`grep -rn decisions _rigcheck/*.py` 只命中 docdup/docgen 的注释）。
+    ref_stems = set()
+    for _s in ptr_by_outfit.values():
+        ref_stems |= _s
+    rec["candidates"] = []
+    _cand_bases = [d] + [s for s in sorted(d.iterdir()) if s.is_dir() and _is_outfit_dir(s)]
+    for _base in _cand_bases:
+        for cj in sorted(_base.glob("asset_*.json")):
+            try:
+                cdoc = json.loads(cj.read_text(encoding="utf-8"))
+            except Exception as e:
+                flag("yellow", "ASSET_JSON_BAD", f"{cj.name} 解析失败: {e}")
+                continue
+            cfiles = cdoc.get("files") or {}
+            cglb = str(cfiles.get("glb") or "").replace("\\", "/")
+            if not cglb:
+                continue
+            stem = Path(cglb).stem
+            if stem in ref_stems:
+                continue  # 内容 == 主指针的另一份拷贝，不是候选
+            cgeo = cdoc.get("geometry") or {}
+            crig = cdoc.get("rig") or {}
+            try:
+                crel = str(cj.relative_to(root)).replace("\\", "/")
+            except ValueError:
+                crel = str(cj)
+            rec["candidates"].append({
+                "file": crel, "outfit": None if _base == d else _base.name,
+                "status": cdoc.get("status"), "glb": cglb,
+                "generated": cdoc.get("generated"),
+                # 候选件自己的阶段（`manifest --stage` 之后会有；阶段是**件级**属性——
+                # 莲实测：主指针件在 S4，而今天入库的 2Kpbr 权威源还在 S3.5 未开绑）
+                "stage": (cdoc.get("files") or {}).get("stage"),
+                "tri": cgeo.get("triangles"), "joints": crig.get("joints"),
+                "materials": cgeo.get("materials"), "images": cgeo.get("images"),
+            })
+            flag("yellow", "POINTER_CANDIDATE",
+                 f"{crel} 是已固化的候选指针件（{cdoc.get('status') or '无状态'}，{stem}.glb，"
+                 f"tri={cgeo.get('triangles')} / 材质 {cgeo.get('materials')} / 图 {cgeo.get('images')}），"
+                 f"但主指针仍是 {Path(str((files.get('glb') or '')).replace(chr(92), '/')).stem or '—'}："
+                 "翻不翻是待拍板事项，别读成「没做」")
+
+    rec["pending_decisions"] = []
+    if adrs is None:
+        adrs = load_adrs(root)
+    _adr_tokens = ({v["name"] for v in rec["versions"]} | {rec["asset_id"] or ""} |
+                   {d.name, d.name.split("-")[-1]} | {c["glb"].rsplit("/", 1)[-1].removesuffix(".glb")
+                                                     for c in rec["candidates"]})
+    _adr_tokens = {t for t in _adr_tokens if t and len(t) >= 5}
+    for a in adrs:
+        if not a["pending"] or not _adr_tokens:
+            continue
+        if not any(t in a["text"] for t in _adr_tokens):
+            continue      # 全树级 ADR（如 ADR-001/006）不点名到件，不算本资产待决
+        rec["pending_decisions"].append({"adr": a["adr"], "file": a["file"], "title": a["title"]})
+        flag("yellow", "ADR_PENDING",
+             f"{a['adr']} 状态待拍板且点名本资产（{a['title']}）：见 {a['file']}")
+
+
     # ── S5 贴图件 UV 读数覆盖（R21-F3，2026-11-30）──
     # reports/uv/ 此前只有 variant_scan 对「指针 GLB」跑的 glb_uv_peek 读数 → S5 贴图成品
     # （*_textured*/*_tex*.glb）全部没进过岛数/texel 闸门（实测 8 份读数 8 份都是 S4 指针件，
@@ -826,6 +929,35 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None) -> dict:
             rec["pointer"], rec["pointer_src"] = stage, src
     else:
         flag("yellow", "NO_SHUOMING", "缺 说明.md（目录约定）")
+
+    # ── 阶段台账（files.stage / files.outfits.<服装>.stage）vs 说明.md 手写指针 ──
+    # 判据（docs/1005 §七之二 拍板）：**阶段指针的机读真源在台账、按服装层**；说明.md 那段是人读入口。
+    # 两种不一致都要说出口：① 台账已写而手写不同 → 冲突；② 台账整段没写 → 阶段仍只在散文里（缺槽位）。
+    rec["stage_ledger"] = files.get("stage")
+    if rec["stage_ledger"] and rec.get("pointer") is not None:
+        hand = f"S{rec['pointer']}"
+        led = str(rec["stage_ledger"])
+        # `_parse_pointer` 的模板（`当前 S<N> 完`）只吃整数阶段，半阶段（S3.5）在 说明.md 里
+        # 根本写不出来——那种情况下两边不等是**手写侧的表达力缺口**，不该判成台账过期。
+        if "." in led.replace("S", "").replace("s", ""):
+            rec["actions"].append(
+                f"台账 files.stage={led} 带半步，说明.md 的「当前 S 几」模板只能写整数——"
+                f"该资产的阶段粒度需要写进 017 术语表或改 说明.md 措辞")
+        elif led.upper().replace("S", "") != hand.replace("S", ""):
+            flag("yellow", "STAGE_LEDGER_CONFLICT",
+                 f"说明.md 阶段指针→{hand}，台账 files.stage={led}："
+                 "两者必有一处过期——以实物为准改一边"
+                 f"（改台账：python _rigcheck\\manifest.py --asset {d.name} --out {d.name}\\asset.json --stage {rec['pointer']}）")
+    elif data is not None and not rec["stage_ledger"]:
+        flag("yellow", "STAGE_LEDGER_MISSING",
+             "asset.json 没有 files.stage（阶段指针还只在 说明.md 散文里）："
+             f"python _rigcheck\\manifest.py --out {d.name}\\asset.json --stage S{rec.get('pointer') if rec.get('pointer') is not None else '<S 几>'}")
+    _no_stage = [k for k, v in sorted((rec["outfit_stages"] or {}).items()) if not v]
+    if _no_stage:
+        flag("yellow", "STAGE_LEDGER_MISSING",
+             f"服装层已建块却没写阶段：{', '.join(_no_stage)}——"
+             "多套服装的阶段互不相干，顶层指针代表不了它们（莲实测顶部 S4、水手服段 S3.5）："
+             f"python _rigcheck\\manifest.py --out {d.name}\\asset.json --outfit <服装> --stage S<几>")
 
     # ── 证据阶段（asset.json 探针读数 + 版本链，独立于手写指针）──
     checks = (data or {}).get("checks") or {}
@@ -1179,10 +1311,11 @@ def scan_tree(root: Path) -> dict:
         else:
             others.append(d.name)
     pre_sha = _prehash_pointers(root, asset_dirs)
+    adrs = load_adrs(root)
     assets = []
     for d in asset_dirs:
         try:
-            assets.append(scan_asset(root, d, pre_sha))
+            assets.append(scan_asset(root, d, pre_sha, adrs))
         except Exception as e:
             assets.append({"dir": d.name, "flags": [{"level": "yellow",
                           "code": "SCAN_ERROR", "msg": f"扫描失败: {e!r}"}],
@@ -1191,9 +1324,17 @@ def scan_tree(root: Path) -> dict:
     red = sum(1 for a in assets for f in a["flags"] if f["level"] == "red")
     yellow = sum(1 for a in assets for f in a["flags"] if f["level"] == "yellow") \
         + sum(d["n"] for d in dangling)
+    # 没挂到任何资产的待拍板 ADR = 全树/治理级待决（ADR-001 终产物、ADR-005 分仓、ADR-006 文档收敛）。
+    # 它们不会变成某个资产的黄条，所以必须在这层单独说出口，否则「谁还欠着一个决定」无人知晓。
+    pending_adrs = [a for a in adrs if a["pending"]]
+    for a in pending_adrs:
+        a["assets"] = sorted({d["dir"] for d in assets
+                              if any(x["adr"] == a["adr"] for x in (d.get("pending_decisions") or []))})
+        a.pop("text", None)
     return {"generated": datetime.now().astimezone().isoformat(timespec="seconds"),
             "root": repo_rel(root) or ".", "assets": assets, "other_dirs": others,  # 仓内一律相对（docs/217）
-            "md_dangling": dangling, "red": red, "yellow": yellow}
+            "md_dangling": dangling, "red": red, "yellow": yellow,
+            "pending_adrs": pending_adrs, "global_adrs": [a for a in pending_adrs if not a["assets"]]}
 
 
 def render(doc: dict) -> str:
@@ -1252,6 +1393,17 @@ def render(doc: dict) -> str:
             for m in dd["misses"]:
                 tag = "目录不存在" if m["kind"] == "dir_missing" else "文件不存在"
                 p(f"  {dd['md']}: {m['ref']}（{tag}）")
+
+    g = doc.get("global_adrs") or []
+    if g:
+        p("\n== 待拍板决策：全树/治理级（docs/decisions 的「状态」行是唯一真源）==")
+        for a in g:
+            p(f"  · {a['adr']}（{a['status'] or '待拍板'}）{a['title']}｜不点名到件 → "
+              f"不会变成资产黄条，只有这里看得见：{a['file']}")
+    pa = doc.get("pending_adrs") or []
+    if pa:
+        p(f"\n待拍板 ADR 共 {len(pa)} 份：点名到件 {len(pa) - len(g)} 份（见各资产 ADR_PENDING），"
+          f"全树级 {len(g)} 份")
 
     p("\n== 资产明细 ==")
     for a in doc["assets"]:
