@@ -137,8 +137,9 @@ def main():
     # 正面朝向的角色，其**解剖左手**在观众**右手边**（面对你时人的左手在你的右边）。
     # 屏幕右向坐标 u 越大 = 越靠画面右边。若 .L 侧的加权重心 u 明显小于 .R 侧，
     # 说明「左/右」相对标准人物是反的 —— 机器可判的镜像/标签证据，不靠肉眼看图。
-    # 注意：这读的是**骨架标签 + 权重**，不是解剖本身；非canonical 骨架（Tripo 线）
-    # 会在这里报 mirrored=True，那是标签问题，别当镜像结论用。
+    # 注意：这读的是**骨架标签 + 权重**，不是解剖本身；非canonical 骨架（Tripo 线历史件）
+    # 会在这里报 L_on_screen=left，那是标签问题，别当镜像结论用。
+    # （旧注释写的 `mirrored=True` 是一个已不存在的字段——实际字段是 verdict 字符串，R35-F5 修）
     def _is_side(nm, side):
         if not nm.endswith("." + side):
             return False
@@ -171,12 +172,19 @@ def main():
         dl, dr = uL / wL, uR / wR
         left_side = "left" if dl < dr else "right"
         # 判镜像前先问一句：**这个骨架的 .L 标签本身 canonical 吗**？
-        # 非canonical 骨架（Tripo 重绑线八件）在这里必然报「.L 在屏幕左」，
+        # 非canonical 骨架（Tripo 重绑线历史件八件）在这里报「.L 在屏幕左」，
         # 那是**标签问题**，不是「角色被镜像了」——不拦住就会误读。
+        # ⚠ 注意当前指针四件 *_sym_animated 里唯小春已修正为 canonical，它报「右」——
+        #   所以「非canonical 就报左」只对历史 tripo 件成立（docs/127 §五之三，2026-12-02 补）。
         l_side = str(info.get("l_side", ""))
         canon = l_side.lower().startswith("canonical")
         if canon:
-            verdict = "未镜像(相对标准人物)" if left_side == "right" else "**镜像**(相对标准人物)"
+            # 判词口径（R35-F5，2026-12-02）：本判据只判「骨架标签与该件朝向轴是否自洽」，
+            # **不与任何外部基准比较**。旧文案写「相对标准人物」——那个基准全文无定义，
+            # 读的人会以为判过与标准人物的绝对比对。改成自洽口径，并保留旧词便于对照旧读数。
+            verdict = ("未镜像(标签-朝向自洽；旧文案「相对标准人物」无外部基准，见 R35-F5)"
+                       if left_side == "right"
+                       else "**镜像**(标签-朝向自洽；旧文案「相对标准人物」无外部基准，见 R35-F5)")
         else:
             verdict = f"不可判镜像(骨架标签非canonical: {l_side[:24]})"
         chi_txt = (f"chirality_uL={dl:.4f} uR={dr:.4f} L_on_screen={left_side} "

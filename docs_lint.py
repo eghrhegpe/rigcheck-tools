@@ -10,6 +10,7 @@
    文件改名/重号后它会静默指向空气。
 只查「指到的东西存不存在」，不判内容对错（内容裁决是 106 那次「v7 全部对」教训，机器替不了）。
 """
+import os
 import re
 from pathlib import Path
 
@@ -21,6 +22,82 @@ RE_REF_FILE = re.compile(r"(?<![\w\-/.])(\d{3}-[A-Za-z0-9_][\w\-]*\.md)(?![\w\-]
 RE_DOCS_PATH = re.compile(r"docs[\\/]([\w\-./]+\.md)")
 RE_SCRIPT = re.compile(r"_rigcheck[\\/]([\w\-]+\.py)")
 RE_STAGETOK = re.compile(r"^\d{3}(-[\w\-]+)?$")   # 分发表 token 合法形态（小节号 2.2 之类不算）
+
+# 证据指针（读数 dump）：`_rigcheck/reports/xxx.json` / `reports/xxx.json`。
+# 2026-12-02 加（R35-F4）：docs/219 立了「料（可重跑 dump）不进库、账才进库」的判据，
+# 于是文档里引用的 reports/*.json 会随清理消失——指针一死，那条结论就只剩一句断言，
+# 读者无从判断它与另一条矛盾结论哪条作废（这正是「左右互搏」的机制性来源之一）。
+# 本条只查**存在性**，不判结论对错；不存在的读数指针要么重跑补证，要么把结论降级为「已转述」。
+#
+# 只认「指针形态」：反引号包裹，或行内明确说「读数落/证据/报告在」；
+# 排除两类假阳性（实测各 3+ 处）：
+#   ① 文件名举例（`reports/gate.json` 的 "root" 字段、绝对路径统计里的文件名）——不是指针；
+#   ② 命令参数（`--out-json reports/gen/x.json`、`--out reports/x.png`）——产物本就不在盘。
+RE_EVIDENCE_PTR = re.compile(r"`(?:_rigcheck/)?reports/([\w\-./]+\.(?:json|png|txt)|[\w\-./]+/)`")
+RE_EVIDENCE_CTX = re.compile(r"(?:读数落|证据|报告在|读数在|输出到)\s*`?(?:_rigcheck/)?reports/([\w\-./]+\.(?:json|png|txt)|[\w\-./]+/)")
+# 命令行形态：`--out-json reports/x.json` 之类，产物不在盘是正常的
+RE_EVIDENCE_ARG = re.compile(r"--[\w\-]*(?:out|json|out-json|outdir)[=\s]+(?:_rigcheck/)?reports/")
+
+# 假阳性白名单（实测逐条核过）：占位示例 / 正文拿文件名讲字段而非指路
+EVIDENCE_EXAMPLE = {"xxx.json", "xxx.png", "xxx.txt", "xx.json", "xx.txt",
+                    "x.json", "x.png", "x.txt"}
+EVIDENCE_BY_NAME = {"gate.json", "pmx_survey.json"}
+
+# **兄弟裸名指针**（2026-12-02 实测补的盲区，R37）
+#
+# 上一版只认带 `reports/` 前缀的指针，于是文档里这种写法**闸门完全看不见**：
+#     - 读数：`_rigcheck/reports/ch_congyu_deform.json`、`congyu_seam_v3.json`、`ch_congyu_anim.json`
+# 后两个是**同一份读数清单里的兄弟**（没重复写目录），读者照样要点开——
+# 点不开就是死链，一样是「结论失去可复核性」。实测这类死链 5 处（docs/201 ×3、docs/214 ×2）。
+#
+# 认法：行内同时出现 reports 指针时，把它旁边的裸文件名按**同一份清单**解析：
+#   · 目录型指针 `reports/e1/` → 该目录下的同名文件；
+#   · 文件型指针 `reports/ch_congyu_deform.json` → `reports/` 根下的同名文件；
+#   · 再兜一层：全仓递归按 basename 找（`reports/defect/<资产>/x.json` 这类深层件也算活）。
+# 找不到 → 死链候选。
+#
+# ⚠ 只在**同一行有 reports 指针**时才认裸名——否则 `asset.json` / `contract.json`
+#   这类通用名会被全仓误判成死链（实测这类通用名满仓都是）。
+RE_BARE_SIBLING = re.compile(r"`([\w\-.]+\.(?:json|png|txt))`")
+
+# 自陈豁免（2026-12-02，R35-F4 收口时加的机器侧冻结名单 → 本轮改为读者可见口径）。
+#
+# 背景：按 docs/219 的账/料判据，料（探针可重跑的 dump）不进库，且 219 的清理把
+# **文件本身也删了**（不是「出库但本机还在」）——所以 docs 里写死的 `reports/x.json`
+# 会变成既不在库也不在本机的死链。实测 42 条 / 28 篇。
+#
+# 冻结名单的问题：机器侧豁免了，**读者看到的还是死指针**——按图索骥扑空，
+# 且读者无从知道那条结论还该不该信。所以改成**文档自陈**：文档必须在指针所在行
+# 明说该读数已出库/已转述，闸门才认；读者与机器读的是同一句话。
+#
+# 判据：指针所在**行**（或紧邻的前一行）出现下列任一自陈措辞即豁免。
+# 措辞表是白名单式——新增措辞要在这里登记，登记前一律红（防止自陈被滥用成万能钥匙）。
+RE_SELF_DECLARED = (
+    "已出库", "按 docs/219", "按 219", "料不进库",
+    "已转述", "不再在库", "已清理", "已删除", "已随 219", "已随 docs/219",
+    "读数已删", "文件已删", "机读读数已",
+)
+# 自陈豁免**只对本文档生效**，且要求该文档的指针行自己能说清——不接受「别处有说明」。
+RE_SELF_DECLARED_WINDOW = 2   # 指针行 + 前 1 行
+
+# 存量死证据指针基线（2026-12-02，R35-F4 引入 → **R37 已退休**）。
+#
+# 历史：按 docs/219 的账/料判据，料（探针可重跑的 dump）不进库，
+# 且 219 的清理**连文件一起删了** → docs 里写死的 `reports/x.json` 变成死链。
+# 当时引入机器侧冻结名单兜住 42 条存量（只减不增，销一条少一条）。
+#
+# ⚠ 2026-12-02（R37）：**本名单已清空并退休**。
+# 机器侧名单有个结构性问题：它豁免了机器，**读者看到的还是死指针**——
+# 按图索骥扑空，且读者无从知道那条结论还该不该信。
+# 换成「文档正文自陈」后，机器与读者读的是**同一句话**，
+# 42 条存量逐条销成 ① 改指活着的替代读数 ② 正文自陈「已出库/已转述」。
+#
+# 实测销账路径（复核命令）：
+#     python _rigcheck/dead_evidence_report.py       # 存量债清单
+#     python _rigcheck/dead_evidence_report.py --json
+# 销完 = 清单里 `not_self_declared` 归零。此后**不再有基线**——
+# 新增死指针一律出红（docslint 第 ⑤ 条），由文档自己负责说清为什么点不开。
+DEAD_EVIDENCE_BASELINE = frozenset()
 
 
 def _doc_index(docs: Path) -> dict:
@@ -43,6 +120,438 @@ def _resolve(token: str, idx: dict) -> str | None:
     if re.match(r"^\d{3}-", t):
         return idx.get(t[:3])
     return None
+
+
+def _line_bounds(text: str, pos: int) -> tuple[int, int]:
+    """pos 所在行的 [起, 止)。"""
+    start = text.rfind("\n", 0, pos) + 1
+    end = text.find("\n", pos)
+    if end < 0:
+        end = len(text)
+    return start, end
+
+
+def _self_declared(text: str, pos: int, ptr: str) -> bool:
+    """这个指针本身有没有「自陈已出库/已转述」。
+
+    读者与机器读同一句话：文档自己说清了这条读数不在盘了，闸门就不该再报它，
+    而读者也能在同一行看到「为什么点不开」。措辞表是白名单（RE_SELF_DECLARED），
+    新增措辞必须先登记，登记前一律红——防止自陈被滥用成万能钥匙。
+
+    **必须逐指针判定**（2026-12-02 实测修的错）：一行里出现两个指针时，
+    只有一个自陈不能把另一个也放过去——否则「a 已出库」会顺带豁免同段的 b。
+    认三种写法：
+      ① 指针所在行里有自陈措辞；
+      ② **紧邻的前一行**有自陈措辞，且该行提到这个指针的文件名
+         （「其中 a.json 已出库」这种逐个点名）；
+      ③ 指针所在行有自陈措辞，且该行**只出现这一个** reports 指针
+         （整段自陈适用于本段唯一那一个读数）。
+
+    另加 **文档头部声明**：头部「来源」行是全文的源头声明，
+    那里说清「本篇读数已出库」后，正文各处引用同一读数不必重复自陈
+    （2026-12-02 实测：docs/184 头部已声明，正文 §实测表里的同一指针却照样红）。
+    """
+    ls, le = _line_bounds(text, pos)
+    line = text[ls:le]
+    base = ptr.rstrip("/").split("/")[-1]
+
+    # 本行/本段里出现过的其他 reports 指针（用来判「本行自陈到底在说谁」）
+    seg_start = text.rfind("\n", 0, max(0, ls - 1)) + 1
+    seg = text[seg_start:le]
+    others = set()
+    for rx in (RE_EVIDENCE_PTR, RE_EVIDENCE_CTX):
+        for m in rx.finditer(seg):
+            others.add(m.group(1).rstrip(".,;:)"))
+    others.discard(ptr)
+    solo = not others          # 本段只有这一个 reports 指针 → 段内自陈适用于它
+
+    # ① **点名豁免**：指针所在行或其紧邻的前/后 1 行出现自陈措辞，
+    #    且那行**明确点名了这个指针**（「其中 a.json 已出库」）。
+    #    点名是强信号——说清了是哪个文件，所以窗口放宽到前后各 1 行。
+    #
+    #    ⚠ 关键：判定「点名」时必须**剔除指针自己的路径**——
+    #    否则 `reports/p2.json` 这个路径里天然含 `p2.json`，
+    #    同行的 `p1.json` 一自陈就会把 p2 也放过（2026-12-02 实测踩到）。
+    for near in (line, _adjacent_line(text, ls, +1), _adjacent_line(text, ls, -1)):
+        if not near:
+            continue
+        if not _has_self_wording(near):
+            continue
+        # 剥掉**别的** reports 指针路径（只剥目录、留文件名），
+        # 本指针自己的路径也要剥——否则 `reports/p2.json` 这个路径里天然含 `p2.json`，
+        # 同行的 `p1.json` 一自陈就会把 p2 也放过（2026-12-02 实测踩到）。
+        # 但本指针的**文件名**要留在残文里：剥光了点名信息就没了
+        # （docs/125 L137 实测踩到：指针路径被剥 → 残文里啥也不剩）。
+        residue = _strip_other_pointer_paths(near, keep=ptr)
+        if _named_in(residue, base, ptr):
+            return True
+
+    # ② **solo 豁免**：本行或紧邻前一行有自陈措辞，且本段只有这一个 reports 指针
+    #    （措辞没点名具体文件，但这一段只谈这一个读数，不存在歧义）。
+    if solo:
+        if _has_self_wording(line):
+            return True
+        prev = _adjacent_line(text, ls, -1)
+        if prev and _has_self_wording(prev):
+            return True
+
+    # ③ **整段豁免**：本行或紧邻前一行有自陈措辞。
+    #    「整段」= 这一段谈的就是这几个读数（段内 reports 指针 ≤ 本指针所在的那个组）。
+    #    写法上认两种：
+    #      · 措辞是**集合式点名**（「这两个读数」「上述三份 JSON」）——人读得懂指的是本段全部；
+    #      · 本行/前一行把本段所有 reports 指针**逐个点名**了。
+    if _collective_self_declared(text, ls, le, line, others, ptr):
+        return True
+
+    # ④ **文档头部声明**：头部「来源」行是全文的源头声明——
+    #    那里说清「本篇读数已出库」后，正文各处引用同一读数不必重复自陈。
+    #    只认**点名的**（头部必须点名这个指针），否则头部一句笼统的「读数已出库」
+    #    就能把全文所有指针一起放过——那等于回到机器侧静默豁免的老毛病。
+    if _header_declares(text, base, ptr):
+        return True
+
+    return False
+
+
+def _header_declares(text: str, base: str, ptr: str) -> bool:
+    """文档头部四行里有没有点名这个指针的自陈。
+
+    只看头部（前 12 行内、以 `> ` 开头的引用行）——头部是 docs/README.md
+    生成块的唯一人工源，那里的声明会显示在索引上，读者一眼看得见。
+    """
+    for i, line in enumerate(text.splitlines()[:12]):
+        if not line.startswith(">"):
+            continue
+        if not _has_self_wording(line):
+            continue
+        residue = _strip_other_pointer_paths(line, keep=ptr)
+        if _named_in(residue, base, ptr):
+            return True
+    return False
+
+
+def _strip_other_pointer_paths(s: str, keep: str) -> str:
+    """剥掉 reports 指针的**目录部分**（保留文件名），但**保留 keep 这条指针的路径**。
+
+    两个坑一起解（都是 2026-12-02 实测踩到的）：
+      ① 剥得太狠（连文件名一起剥）→ 点名信息随路径消失，真点名反而认不出来；
+      ② 剥得不够（本指针自己的路径留着）→ 路径里天然含文件名，
+         同段另一个指针的自陈会把它顺带放过。
+    所以：别人的指针剥到只剩文件名（文件名保留，用于逐个点名判定），
+    自己这条指针**整条留着**——判「本行点了谁」时它必须能被区分出来。
+    """
+    keep_base = keep.rstrip("/").split("/")[-1]
+    out = []
+    pos = 0
+    spans = []
+    for rx in (RE_EVIDENCE_PTR, RE_EVIDENCE_CTX):
+        for m in rx.finditer(s):
+            if m.group(1).rstrip(".,;:)") == keep:
+                continue
+            spans.append((m.start(), m.end()))
+    spans.sort()
+    merged = []
+    for a, b in spans:
+        if merged and a <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+        else:
+            merged.append((a, b))
+    for a, b in merged:
+        out.append(s[pos:a])
+        seg = s[a:b]
+        # 只剥目录，保留文件名
+        out.append(" " + seg.rsplit("/", 1)[-1])
+        pos = b
+    out.append(s[pos:])
+    res = "".join(out)
+    # 自己这条指针：把路径还原成裸文件名（保住区分度，去掉路径带来的假点名）
+    res = res.replace(keep, keep_base)
+    return res
+
+
+def _has_self_wording(s: str) -> bool:
+    """这段文字里有没有自陈措辞。
+
+    **先剥反引号再匹配**：文档里写「按 `docs/219` 账/料判据」时，`docs/219` 带反引号，
+    而措辞表登记的是「按 docs/219」（无反引号）——不剥就漏认，
+    于是「明明写了已出库」的文档被误报死链（2026-12-02 实测踩到 docs/125 L137）。
+    """
+    plain = s.replace("`", "")
+    return any(k in plain for k in RE_SELF_DECLARED)
+
+
+def _named_in(residue: str, base: str, ptr: str) -> bool:
+    """残文里有没有点名这个指针。
+
+    认三种点名写法（都是人读文档时真会写的）：
+      ① 完整文件名：`a.json`
+      ② 省略扩展名的 stem：`a`（写「q1/q2/q3 已出库」这种）
+      ③ 裸路径：`defect/xxx/a.json`
+    stem 判定要求**词边界**：否则 `a.json` 会被 `qa.json` 误命中。
+    """
+    if base in residue or ptr in residue:
+        return True
+    stem = base.rsplit(".", 1)[0]
+    if not stem:
+        return False
+    return re.search(r"(?<![\w.-])" + re.escape(stem) + r"(?![\w.-])", residue) is not None
+
+
+def _collective_self_declared(text: str, ls: int, le: int, line: str, others: set,
+                              ptr: str) -> bool:
+    """整段自陈：本段/本行的措辞说的是**本段全部**读数（集合式点名）。
+
+    认这两种写法（人读得懂、机器也该认）：
+      · 「这两个读数已出库」「上述三份 JSON 已删除」——显式集合词；
+      · 本行/前一行把本段所有 reports 指针**逐个点名**了。
+    """
+    if not others:
+        return False
+    collective = ("这两个读数", "这两个", "这三条", "这三条读数", "上述", "以上",
+                  "这两个文件", "这三条文件", "这些读数", "这些文件", "上述读数",
+                  "上述文件", "三份 json", "两份 json")
+    window = line
+    prev = _adjacent_line(text, ls, -1)
+    if prev:
+        window = prev + "\n" + window
+    if not _has_self_wording(window):
+        return False
+    # 集合词
+    if any(k in window for k in collective):
+        return True
+    # 逐个点名：本段所有 reports 指针都在残文里被点到
+    residue = window
+    for rx in (RE_EVIDENCE_PTR, RE_EVIDENCE_CTX):
+        residue = rx.sub(" ", residue)
+    all_ptrs = {ptr} | others
+    return all(_named_in(residue, p.rstrip("/").split("/")[-1], p) for p in all_ptrs)
+
+
+def _adjacent_line(text: str, line_start: int, direction: int) -> str:
+    """取 line_start 所在行的相邻行（direction=+1 下一行 / -1 上一行）。"""
+    if direction > 0:
+        end = text.find("\n", line_start)
+        if end < 0:
+            return ""
+        nxt = end + 1
+        nxt_end = text.find("\n", nxt)
+        return text[nxt:nxt_end if nxt_end > 0 else len(text)]
+    if line_start <= 0:
+        return ""
+    prev_end = line_start - 1
+    prev_start = text.rfind("\n", 0, prev_end) + 1
+    return text[prev_start:prev_end]
+
+
+def _resolve_sibling(root: Path, name: str, ptrs: list[str]) -> bool:
+    """兄弟裸名能不能在盘上找到。
+
+    解析顺序（先窄后宽）：
+      ① 目录型指针 → 该目录下同名文件；
+      ② 文件型指针 → `reports/` 根下同名文件；
+      ③ 全仓递归按 basename 找（深层件如 `reports/defect/<资产>/x.json`）。
+    找到任一即算活。
+    """
+    rep = root / "_rigcheck" / "reports"
+    for p in ptrs:
+        base = rep / p
+        cand = (base / name) if p.endswith("/") else (base.parent / name)
+        if cand.exists():
+            return True
+    if (rep / name).exists():
+        return True
+    return _find_by_basename(root, name)
+
+
+_BASENAME_CACHE: dict[str, set[str]] = {}
+
+
+def _find_by_basename(root: Path, name: str) -> bool:
+    """全仓递归按 basename 找（排除 .git / __pycache__）。
+
+    只认**文件**，且跳过版本控制与缓存目录——否则 `.git` 里的历史对象
+    会让任何死名都「找到」，闸门形同虚设。
+    """
+    key = str(root)
+    names = _BASENAME_CACHE.get(key)
+    if names is None:
+        names = set()
+        skip = {".git", "__pycache__", ".work", "node_modules"}
+        for dirpath, dirs, files in os.walk(root):
+            dirs[:] = [d for d in dirs if d not in skip]
+            for f in files:
+                names.add(f)
+        _BASENAME_CACHE[key] = names
+    return name in names
+
+
+def _self_declared_line(line: str, name: str) -> bool:
+    """兄弟裸名的自陈判定（在同一行里找）。
+
+    口径与 `_self_declared` 的 ① 点名一致：那行有自陈措辞**且点了这个文件的名**
+    （或整行只有这一个读数）。这里不查前后行——兄弟裸名的上下文是「同一份清单」，
+    清单通常压在一行里，跨行找会把别段的声明误算成这条的（实测踩过，见 ⑤）。
+    """
+    if not _has_self_wording(line):
+        return False
+    stem = name.rsplit(".", 1)[0]
+    if name in line:
+        return True
+    if stem and re.search(r"(?<![\w.-])" + re.escape(stem) + r"(?![\w.-])", line):
+        return True
+    # 整行只谈这一个读数 → 集合式/段式自陈适用于它
+    others = set()
+    for rx in (RE_EVIDENCE_PTR, RE_EVIDENCE_CTX):
+        for m in rx.finditer(line):
+            others.add(m.group(1).rstrip(".,;:)"))
+    for m in RE_BARE_SIBLING.finditer(line):
+        others.add(m.group(1))
+    others.discard(name)
+    return not others
+
+
+def _has_collective_wording(line: str) -> bool:
+    """行里有没有**集合式**措辞（「上述三份」「这三个读数」「均已出库」）。"""
+    plain = line.replace("`", "")
+    for k in ("上述", "以上", "这三个", "这三个读数", "这两个", "这三个文件",
+              "这些读数", "这些文件", "全部", "均已", "都已", "皆已"):
+        if k in plain:
+            return True
+    return False
+
+
+# 小句切分用的标点。**不含 `/`**——`/` 是路径分隔符，
+# 按它切会把「已随 `docs/219` 出库」劈成两半，措辞落进碎片里认不出
+# （实测 docs/152 L163：「已随 docs/219 出库」被劈成「已随 docs」+「219 出库」）。
+_CLAUSE_SPLIT = re.compile(r"[、，,；;（）()【】\[\]｜|]+")
+
+_OPEN_BRACKET = {"（": "）", "(": ")", "【": "】", "[": "]", "「": "」"}
+_CLOSE_BRACKET = set(_OPEN_BRACKET.values())
+
+
+def _attached_bracket(plain: str, name_end: int) -> str:
+    """紧跟在名字后面的括号内容（`x.json`（该件已出库）→ 取「该件已出库」）。
+
+    中文写法常把说明挂在名字后的括号里，括号一闭就只管这一个名字——
+    所以括号内容必须算进该名字的「小句」，否则真自陈被漏判（实测 docs/214 L41）。
+    """
+    i = name_end
+    while i < len(plain) and plain[i] in " \t":
+        i += 1
+    if i >= len(plain) or plain[i] not in _OPEN_BRACKET:
+        return ""
+    close = _OPEN_BRACKET[plain[i]]
+    depth = 0
+    for j in range(i, len(plain)):
+        ch = plain[j]
+        if ch in _OPEN_BRACKET:
+            depth += 1
+        elif ch in _CLOSE_BRACKET:
+            depth -= 1
+            if depth == 0:
+                return plain[i + 1:j]
+    return plain[i + 1:]
+
+
+def _self_declared_line(line: str, name: str) -> bool:
+    """兄弟裸名的自陈判定——**按小句作用域**判，不按整行。
+
+    为什么必须按小句：中文的「X（原 `a.json` 已出库、文件已删）、`b.json`、`c.json`」
+    里，「已出库」只覆盖**紧挨着它的那一个** a.json——括号一闭，后面并列的 b/c 毫厘无伤。
+    按整行判会把 b/c 一起放过（实测踩到 docs/201 L13：三个名字一个被点名、两个没点名）。
+
+    判法：把行按标点切成小句，名字落在哪个小句里，就看**那个小句**有没有自陈措辞；
+    名字后紧跟的括号内容也算进它的小句（说明常挂在括号里）。
+      · `原 `a.json` 已按 docs/219 出库` → a 所在小句有措辞 → a 豁免；
+      · `` `b.json` `` 单独成小句、无措辞 → b 照红。
+    """
+    plain = line.replace("`", "")
+    pos = plain.find(name)
+    if pos < 0:
+        stem = name.rsplit(".", 1)[0]
+        pos = plain.find(stem)
+        if pos < 0:
+            return False
+        name_end = pos + len(stem)
+    else:
+        name_end = pos + len(name)
+    # 名字所在小句的范围
+    start = 0
+    for m in _CLAUSE_SPLIT.finditer(plain):
+        if m.start() <= pos:
+            start = m.end()
+        else:
+            break
+    end = len(plain)
+    for m in _CLAUSE_SPLIT.finditer(plain):
+        if m.start() >= pos:
+            end = m.start()
+            break
+    clause = plain[start:end]
+    # 名字后紧跟的括号内容（若在括号里被标点切开，也要拿回来）
+    clause += _attached_bracket(plain, name_end)
+    if _has_self_wording(clause):
+        return True
+    # 小句里没有措辞，但整行是集合式（「上述三份读数已出库」）→ 适用于所有并列名
+    if _has_collective_wording(plain):
+        return True
+    return False
+
+
+def dead_evidence(root: Path, doc_rel: str, text: str) -> list[str]:
+    """找出这篇文档里指向不存在读数的证据指针（R35-F4，2026-12-02）。
+
+    判据与 219 的账/料总则配套：料（探针可重跑的 dump）不进库，且 219 的清理把
+    文件本身也删了 → 指针会死 → 结论失去可复核性 → 读者无从判断两套矛盾结论哪条作废。
+
+    只认指针形态（反引号包裹 / 明说「读数落」），排除三类假阳性：
+      ① 占位示例（reports/xxx.json、reports/xxx.png）；
+      ② 文件名举例（gate.json / pmx_survey.json，正文拿它讲字段名而非指路）；
+      ③ 命令参数（--out-json reports/x.json，产物本就不在盘）。
+
+    豁免两条（都要求**读者也看得见**，不能只在机器侧悄悄放行）：
+      ④ 文档自陈（指针所在处明说「已出库/已转述」）——读者看得见为什么点不开；
+      ⑤ 存量基线（DEAD_EVIDENCE_BASELINE）——过渡态，销一条少一条。
+    """
+    root = Path(root).resolve()
+    ev_dead = set()
+    for rx in (RE_EVIDENCE_PTR, RE_EVIDENCE_CTX):
+        for m in rx.finditer(text):
+            rel = m.group(1).rstrip(".,;:)")
+            if rel in EVIDENCE_EXAMPLE or rel in EVIDENCE_BY_NAME:
+                continue
+            line_start = text.rfind("\n", 0, m.start()) + 1
+            line_end = text.find("\n", m.start())
+            line = text[line_start:line_end if line_end > 0 else len(text)]
+            if RE_EVIDENCE_ARG.search(line):
+                continue
+            if not (root / "_rigcheck" / "reports" / rel).exists():
+                if _self_declared(text, m.start(), rel):
+                    continue
+                ev_dead.add(rel)
+
+    # **兄弟裸名**：同一行的清单里，没重复写目录的裸文件名（`congyu_seam_v3.json`）。
+    # 上一版闸门看不见这类死链（实测 5 处）——读者照样要点开，点不开就是死链。
+    for raw_line in text.splitlines():
+        ptrs = []
+        for rx in (RE_EVIDENCE_PTR, RE_EVIDENCE_CTX):
+            for m in rx.finditer(raw_line):
+                ptrs.append(m.group(1).rstrip(".,;:)"))
+        if not ptrs:
+            continue
+        for m in RE_BARE_SIBLING.finditer(raw_line):
+            name = m.group(1)
+            if name in EVIDENCE_EXAMPLE or name in EVIDENCE_BY_NAME:
+                continue
+            if name in ptrs:
+                continue                      # 已经被上面那条路径查过了
+            if _resolve_sibling(root, name, ptrs):
+                continue
+            if _self_declared_line(raw_line, name):
+                continue
+            ev_dead.add(name)
+
+    return sorted(r for r in ev_dead if (doc_rel, r) not in DEAD_EVIDENCE_BASELINE)
 
 
 def lint(root: Path):
@@ -111,6 +620,28 @@ def lint(root: Path):
         infos.append(f"{n_long} 篇头部「一句话」超 240 字——索引只展示前 ~160 字，"
                      "细节请留在正文（头部太长等于把索引又抄了一遍）")
 
+    # ⑧ 死证据指针**存量债**（2026-12-02 加 R36，R37 改为常驻体检）。
+    #     R35 引入机器侧冻结名单（只减不增）兜住 42 条存量；R36 把豁免口径改成
+    #     「文档正文自陈」——机器与读者读同一句话，基线随即失去存在理由。
+    #     R37：42 条逐条销完（`not_self_declared` 归零），**基线退休**。
+    #     现在改成**常驻体检**：任何一条死链没销完都报出来（含兄弟裸名口径），
+    #     不再靠「基线非空」当信号——基线空了也不代表没人欠账。
+    try:
+        import dead_evidence_report
+        _all = dead_evidence_report.scan_all(root)
+        _unsettled = [r for r in _all if not r["self_declared"]]
+        if _unsettled:
+            infos.append(
+                f"死证据指针未销账 {len(_unsettled)} 处"
+                f"（{len({r['doc'] for r in _unsettled})} 篇文档）——"
+                f"处置=改指活着的替代读数，或在正文自陈「已出库/已转述」；"
+                f"清单见 `run.py dead-evidence .`")
+        else:
+            infos.append(
+                f"死证据指针：无未销账（扫 {len(_all)} 处死链，全部已自陈或已改指活件）")
+    except Exception as _e:      # 体检项不该把整轮 lint 带崩
+        infos.append(f"死证据指针体检跳过（{type(_e).__name__}）")
+
     # ⑦ 服役=证据 的件被「现役入口层」（AGENTS / skill）点名 → 提醒（不是红：
     #     AGENTS 死路表本来就按号引证据）。但数量要看得见，否则证据档案会慢慢变成事实口径。
     ent = (root / "AGENTS.md").read_text(encoding="utf-8", errors="replace") if (root / "AGENTS.md").exists() else ""
@@ -145,6 +676,15 @@ def lint(root: Path):
         for m in RE_SCRIPT.finditer(text):
             if not (root / "_rigcheck" / m.group(1)).exists():
                 problems.append(f"{md.relative_to(root).as_posix()}：引用 _rigcheck/{m.group(1)} 不存在")
+        # ⑤ 证据指针存在性（2026-12-02 加，R35-F4）
+        # 判据与 219 的账/料总则配套：料不进库 → 指针会死 → 结论失去可复核性。
+        # 报错形态给两条出路：重跑补证，或把该结论降级为「已转述/目视」。
+        doc_rel = md.relative_to(root).as_posix()
+        for rel in dead_evidence(root, doc_rel, text):
+            problems.append(
+                f"{doc_rel}：证据指针 `_rigcheck/reports/{rel}` 不存在"
+                "——按 docs/219 账/料判据，料（可重跑 dump）不进库；"
+                "要么重跑补证，要么把该结论降级为「已转述」并在正文写明")
 
     # ③ STAGE_DOCS 阶段分发表 → 文档存在性（brief「该读」的数据源，手维护最易漂移）
     import run

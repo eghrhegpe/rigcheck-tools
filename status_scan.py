@@ -656,7 +656,10 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
 
     def _scan_file_block(block, label):
         out = {}
-        for key in ("blend", "glb"):
+        # vrm 指针（2026-12-02 加，R33-F3/docs/737）：莲样板起 files.vrm 是正式槽位，
+        # status 之前不读它 → ENGINE_READY 派生与前端显示都拿不到。只报存在性，
+        # 不做 DELIVERABLE_MISSING 红旗（vrm 是派生件，重跑 run.py vrm 即可再生）。
+        for key in ("blend", "glb", "vrm"):
             raw = block.get(key)
             ent = {"raw": raw, "exists": None, "mb": None, "mtime": None, "path": None,
                    "stale": None}
@@ -668,9 +671,15 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
                     ent["mtime"] = _mt(hit).isoformat(timespec="seconds")
                 else:
                     ent["exists"] = False
-                    flag("red", "DELIVERABLE_MISSING",
-                         f"{label}.{key} → {ent['path']} 不存在"
-                         f"（asset.json {rec['generated'] or '?'} 固化）")
+                    if key == "vrm":
+                        # vrm 是派生件（run.py vrm 一条命令再生），丢件不红旗、只标 exists=False
+                        flag("yellow", "VRM_MISSING",
+                             f"{label}.vrm → {ent['path']} 不存在：重跑 "
+                             f"python _rigcheck\\run.py vrm <glb> --out {ent['path']}")
+                    else:
+                        flag("red", "DELIVERABLE_MISSING",
+                             f"{label}.{key} → {ent['path']} 不存在"
+                             f"（asset.json {rec['generated'] or '?'} 固化）")
             out[key] = ent
         return out
 
@@ -1222,7 +1231,47 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
     rec["renders"] = _renders_for(root, d, data)
     # ── 资产两级归属维度（docs/159）：服装 refs.outfits / 生成源目录名，只读派生 ──
     rec["outfits"], rec["generations"] = _dimensions_for(d, data, rec)
+
+    # ── R33-F3 五态细分（2026-12-02 拍板落地）：显示层派生，不改 asset.json 的 status ──
+    # PASS_WITH_LIMITS 语义过载（中间件结构完整 ≠ 可投入游戏）：按 files 块派生 status_class。
+    # 判据顺序固定：BLOCKED/NOT_EVALUATED 先行，再看 VRM/贴图档，最后落 VALIDATED_WITH_LIMITS。
+    # 语义与判据全文见 docs/737 §三；台账 R33-F3 销项引用本段。
+    rec["status_class"] = _status_class(rec, data)
     return rec
+
+
+def _status_class(rec, data):
+    """R33-F3 五态派生（只读，不写回 asset.json；docs/737 §三）。
+
+    判据（区分信号 = files.vrm 在盘，即 VRM 引擎通道已走通）：
+    - NOT_EVALUATED：没 asset.json 或没 status（未走验收）
+    - QUALITY_BLOCKED：status=BLOCKED（闸门/绑定硬伤）
+    - ENGINE_READY：PASS_WITH_LIMITS + files.vrm 在盘——VRM 引擎通道就绪（莲样板，
+      docs/733 无头 E1-E7 + docs/737 浏览器实渲坐实）；GLB 侧另有已知限制，但状态标签
+      取引擎通道这一区分维度
+    - VALIDATED_WITH_LIMITS：PASS_WITH_LIMITS + 无 vrm + 交付指针 ≥S4——标准交付带已知限制
+    - RIGGED_INTERMEDIATE：PASS_WITH_LIMITS + 无 vrm + 交付指针 <S4——绑定完未贴图的中间件
+    - PASS：原样透出
+
+    `rec["pointer"]` 是说明.md 的阶段指针（人读口径）；五态只用它判「交付完没完」，
+    VRM 通道用 files.vrm 在盘判——两个只读信号，不引入新状态字段。
+    """
+    st = rec.get("status")
+    if data is None or not st:
+        return "NOT_EVALUATED"
+    if st == "BLOCKED":
+        return "QUALITY_BLOCKED"
+    if st == "PASS_WITH_LIMITS":
+        files = rec.get("files") or {}
+        vrm = files.get("vrm") or {}
+        vrm_ready = bool(vrm.get("raw")) and vrm.get("exists") is not False
+        if vrm_ready:
+            return "ENGINE_READY"
+        pointer = rec.get("pointer") or 0
+        if pointer >= 4:
+            return "VALIDATED_WITH_LIMITS"
+        return "RIGGED_INTERMEDIATE"
+    return st  # PASS 原样透出
 
 
 # ── 文档悬空指针：扫 AGENTS.md / docs/*.md / 说明.md 里的交付路径引用 ──

@@ -1084,6 +1084,20 @@ def cmd_docslint(a) -> int:
     return 1 if problems else 0
 
 
+def cmd_dead_evidence(a) -> int:
+    """死证据指针存量债清单（R36，2026-12-02）——docslint 第 ⑤ 条的销账视角。
+
+    docslint 报的是「哪条死链没销」，这个命令报的是「**每条死链销到哪一步了**」：
+    已自陈 / 未自陈 / 在不在基线。销账两条路：改指活着的等价读数，
+    或正文自陈「已出库/已转述」（措辞白名单 `docs_lint.RE_SELF_DECLARED`）。
+
+    退出码 1 = 还有未自陈的死链（还有债没销）。
+    """
+    import dead_evidence_report
+    return dead_evidence_report.main(["--root", str(a.path)] +
+                                      (["--json"] if getattr(a, "json", False) else []))
+
+
 def cmd_toollint(a) -> int:
     """工具索引覆盖率：`_rigcheck/*.py` 是否都在 `docs/016-*.md` 正文里挂过一行。
 
@@ -1944,6 +1958,12 @@ def main(argv=None) -> int:
     dl.add_argument("--fix", action="store_true",
                     help="把全量清单首列裸文件名 `NNN-xxx.md` 就地转成真链接 [x](x)（只动清单章节，先修后查）")
     dl.set_defaults(func=cmd_docslint)
+
+    de = sub.add_parser("dead-evidence", help="死证据指针存量债清单（219 料出库后 docs 里的死链，销账用）",
+                        parents=[common])
+    de.add_argument("path", nargs="?", default=".", help="仓库根")
+    de.add_argument("--json", action="store_true", help="机读输出")
+    de.set_defaults(func=cmd_dead_evidence)
 
     tl = sub.add_parser("toollint", help="工具索引覆盖率：_rigcheck/*.py 是否都在 docs/016 挂过一行",
                         parents=[common])

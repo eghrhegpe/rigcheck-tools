@@ -156,12 +156,28 @@ def build_human_bones(gltf: dict, verbose=False):
     return human, mapped, missing_required
 
 
-def inject(glb_in: Path, glb_out: Path, name: str, author: str, verbose=False):
+def inject(glb_in: Path, glb_out: Path, name: str, author: str, verbose=False,
+           no_face_z=False):
     gltf, bin_chunk, ver = _read_glb(glb_in)
     human, mapped, missing = build_human_bones(gltf, verbose=verbose)
     if missing:
         print(f"必需骨缺失 {len(missing)}/15：{', '.join(missing)} —— 拒绝写文件", file=sys.stderr)
         return 1
+    # ── 朝向修正（2026-12-02 浏览器实渲发现，docs/737）──
+    # VRM 1.0 约定模型面朝 +Z（three-vrm 默认机位在 +Z）；本仓 8/8 交付件按 docs/172
+    # 拍板朝 −Z（VRM 0.x 口径）。不补 180° 根旋转 → 1.0 引擎默认机位看到后脑勺。
+    # 修法 = 根节点（scene[0] 的 node）加 rotation=[0,1,0,0]（绕 Y 180°，刚性旋转
+    # 不改任何边长/权重 → glb_probe 数字应逐毫不变，重导后必复核）。
+    # three-vrm 的 `rotateVRM0()` 只对 metaVersion=="0" 生效，救不了 1.0 件。
+    if not no_face_z:
+        root_idx = gltf["scenes"][gltf.get("scene", 0)]["nodes"][0]
+        root = gltf["nodes"][root_idx]
+        old = root.get("rotation")
+        if old and old != [0.0, 1.0, 0.0, 0.0]:
+            print(f"警告：根节点 {root.get('name')} 已有 rotation {old}，叠加 180° 可能不对", file=sys.stderr)
+        root["rotation"] = [0.0, 1.0, 0.0, 0.0]   # 绕 Y 轴 180°（四元数）
+        if verbose:
+            print(f"朝向修正：根节点 {root.get('name')} rotation=[0,1,0,0]（−Z → +Z，VRM 1.0 口径）")
     exts = gltf.setdefault("extensions", {})
     # meta 字段按 VRM 1.0 spec / three-vrm VRM1Meta：
     # 必需 name、authors[]、licenseUrl、metaVersion="1"；avatarPermission 小写驼峰枚举。
@@ -203,6 +219,8 @@ def main():
     ap.add_argument("--out", required=True, help="输出 VRM-ready GLB")
     ap.add_argument("--name", default="", help="VRM meta.name（资产名）")
     ap.add_argument("--author", default="assets-3d-model", help="VRM meta.author")
+    ap.add_argument("--no-face-z", action="store_true",
+                    help="不加 180° 根旋转（默认加：本仓交付件朝 −Z，VRM 1.0 约定 +Z）")
     ap.add_argument("--verbose", action="store_true")
     a = ap.parse_args()
     src = Path(a.glb)
@@ -210,7 +228,8 @@ def main():
         print(f"输入不存在：{src}", file=sys.stderr)
         return 2
     try:
-        return inject(src, Path(a.out), a.name or src.stem, a.author, verbose=a.verbose)
+        return inject(src, Path(a.out), a.name or src.stem, a.author,
+                      verbose=a.verbose, no_face_z=a.no_face_z)
     except Exception as e:
         print(f"错误：{e}", file=sys.stderr)
         return 2
