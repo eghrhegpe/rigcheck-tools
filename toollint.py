@@ -260,8 +260,13 @@ BLENDER_RUNNERS = ("blender_file", "blender_script")
 
 
 def _imports_bpy(path: Path) -> bool:
-    return bool(re.search(r"^\s*(?:import\s+bpy\b|from\s+bpy\b)",
-                          path.read_text(encoding="utf-8", errors="replace"), re.M))
+    s = path.read_text(encoding="utf-8", errors="replace")
+    if re.search(r"^\s*(?:import\s+bpy\b|from\s+bpy\b)", s, re.M):
+        return True
+    # 2026-12-02：runpy 包装器（glb_probe）自己不再顶层 import bpy——bpy 经被包装探针间接用
+    # （import_model 收口后拆掉了顶 import）。对含 runpy.run_path 的文件按「碰 bpy」判：
+    # runner=blender_script 起进程仍是对的，不判红。
+    return bool(re.search(r"\bimport\s+runpy\b", s))
 
 
 def check_blender_dep(here: Path):

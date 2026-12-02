@@ -24,7 +24,7 @@ from mathutils import Euler
 
 RIG = r"D:\GameDev\assets-3d-model\_rigcheck"
 sys.path.insert(0, RIG)
-from riglib import (clear_pose, depsgraph_bbox, fetch_tris, mesh_children,  # noqa: E402
+from riglib import (clear_pose, depsgraph_bbox, fetch_tris, import_model, mesh_children,  # noqa: E402
                     pick_armature, sample_world)
 from rigcheck_util import argv_after_ddash, gate_mm  # noqa: E402
 
@@ -83,8 +83,7 @@ def main():
     deg = int(a[a.index("--deg") + 1]) if "--deg" in a else 45
     quick = "--quick" in a
 
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.gltf(filepath=glb)
+    import_model(glb)
     arm = pick_armature()
     meshes = mesh_children(arm)
     clear_pose(arm)

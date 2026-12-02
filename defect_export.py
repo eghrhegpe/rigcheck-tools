@@ -35,7 +35,7 @@ from mathutils import Euler
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from riglib import clear_pose, edge_lengths, fetch_tris, mesh_children, neutralize_double_deform, sample_world  # noqa: E402  （fetch_tris 曾与 anim_defect_export 逐字各一份；sample_world 是顶点采样唯一实现）
+from riglib import clear_pose, edge_lengths, fetch_tris, import_model, mesh_children, neutralize_double_deform, sample_world  # noqa: E402  （fetch_tris 曾与 anim_defect_export 逐字各一份；sample_world 是顶点采样唯一实现；import_model 导入收口 2026-12-02）
 from rigcheck_util import argv_after_ddash, components, gate_mm, repo_rel, stitch, to_gltf, write_json  # noqa: E402  （R9-F3/F6：连通块与闸门口径唯一实现）
 import seam_slip as SS  # noqa: E402
 
@@ -63,9 +63,8 @@ def main():
     pi = pj = np.empty(0, dtype=np.int64)
     mode = "deform"
     if a.glb:
-        bpy.ops.wm.read_factory_settings(use_empty=True)
-        bpy.ops.import_scene.gltf(filepath=os.path.abspath(a.glb))
-        arms = [o for o in bpy.data.objects if o.type == "ARMATURE" and mesh_children(o)]
+        _m, arms_all, _o = import_model(a.glb)
+        arms = [o for o in arms_all if mesh_children(o)]
         if not arms:
             print("NO_ARMATURE_WITH_MESH")
             return 2
@@ -77,8 +76,7 @@ def main():
             bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
             src = a.blend
         else:
-            bpy.ops.wm.read_factory_settings(use_empty=True)
-            bpy.ops.wm.obj_import(filepath=os.path.abspath(a.obj))
+            meshes, _arms, _o = import_model(a.obj)
             src = a.obj
         mode = "structure"
         meshes = sorted(

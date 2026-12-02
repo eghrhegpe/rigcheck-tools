@@ -425,3 +425,43 @@ def retarget_fbx_onto(src, tgt, mapping, before_acts=None, name_limit=24):
         act_names.append(act_name)
         print("RTT", act_name, "pairs", len(pairs))
     return act_names
+
+
+def import_model(path):
+    """按扩展名导入模型并返回分类对象 (meshes, armatures, others)。
+
+    为什么存在：23 个探针/导出脚本各自 `read_factory_settings(use_empty=True)` +
+    `import_scene.gltf/obj_import` 两行逐字重复（2026-12-02 盘点）；漏掉工厂重置 = 场景
+    残留出假读数。收口后工厂重置、按扩展名分发、对象分类只有这一份。
+
+    口径：
+    - **必先 read_factory_settings(use_empty=True)**——与 6 个既有探针语义一致，无场景残留；
+    - .glb/.gltf → `import_scene.gltf`；.obj → `wm.obj_import`（Blender 5.2 官方操作符）；
+      .fbx → `import_scene.fbx`（仅 fbx_to_obj 桥接用，工具链正门不收 FBX，docs/714）；
+    - filepath 一律转绝对路径（defect_export 曾以相对路径导入在 cwd 变化时静默丢件）；
+    - 返回的三类按 `o.type` 分：MESH / ARMATURE / 其他；调用方再按自己的口径过滤
+      （如 mesh_children(o) 要求「挂了网格的骨架」），本函数不做业务过滤。
+    """
+    import bpy
+    import os as _os
+
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    path = _os.path.abspath(path)
+    ext = _os.path.splitext(path)[1].lower()
+    if ext in (".glb", ".gltf"):
+        bpy.ops.import_scene.gltf(filepath=path)
+    elif ext == ".obj":
+        bpy.ops.wm.obj_import(filepath=path)
+    elif ext == ".fbx":
+        bpy.ops.import_scene.fbx(filepath=path)
+    else:
+        raise SystemExit(f"import_model: 不支持的格式 {ext} ({path})")
+    meshes, armatures, others = [], [], []
+    for o in bpy.context.scene.objects:
+        if o.type == "MESH":
+            meshes.append(o)
+        elif o.type == "ARMATURE":
+            armatures.append(o)
+        else:
+            others.append(o)
+    return meshes, armatures, others

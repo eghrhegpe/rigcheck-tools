@@ -27,6 +27,9 @@ import sys
 from pathlib import Path
 
 import bpy
+import sys as _sys, os as _os
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from riglib import import_model  # noqa: E402  （导入收口 2026-12-02：工厂重置+按扩展名分发唯一实现）
 
 
 def argv():
@@ -40,17 +43,11 @@ def argv():
 
 
 def import_any(src: Path):
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    if src.suffix.lower() == ".fbx":
-        bpy.ops.import_scene.fbx(filepath=str(src))
-    elif src.suffix.lower() in (".glb", ".gltf"):
-        bpy.ops.import_scene.gltf(filepath=str(src))
-    else:
-        raise SystemExit(f"不支持的格式 {src.suffix}")
-    arm = next((o for o in bpy.data.objects if o.type == "ARMATURE"), None)
-    if arm is None:
+    # 2026-12-02 收口：工厂重置+按扩展名分发已收进 riglib.import_model（本函数曾是第三份同构实现）
+    _meshes, arms, _o = import_model(str(src))
+    if not arms:
         raise SystemExit("源文件没有骨架")
-    return arm
+    return arms[0]
 
 
 def extract(src: Path, out_dir: Path, want: str | None):

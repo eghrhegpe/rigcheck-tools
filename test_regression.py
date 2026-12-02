@@ -102,6 +102,53 @@ class TestStatusScan(unittest.TestCase):
             # 5) outfits 两服装都在（refs 派生不变）
             self.assertEqual({o["name"] for o in rec["outfits"]}, {"校服", "居家服"})
 
+    # ── 素材标记三态（A7，docs/1006 §四；2026-12-02 评审 A7-F7：selftest 全绿但零覆盖=假绿）──
+    def _make_material_asset(self, tmp):
+        """外来 GLB、无 asset.json 的合成资产（NOT_DELIVERED 的触发前提）。"""
+        root = Path(tmp)
+        a = root / "素材测试-角色"
+        (a / "生成源（混元3d-3.0）").mkdir(parents=True)
+        (a / "生成源（混元3d-3.0）" / "g.glb").write_bytes(b"x")
+        return root, a
+
+    def test_material_mutes_not_delivered(self):
+        """标素材 → NOT_DELIVERED 黄旗消音、actions 带「已标素材」。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root, a = self._make_material_asset(tmp)
+            (a / "素材.json").write_text(
+                json.dumps({"asset": "素材测试-角色", "material": True, "reason": "仅对照"}), encoding="utf-8")
+            rec = status_scan.scan_asset(root, a)
+            codes = [f["code"] for f in rec["flags"]]
+            self.assertNotIn("NOT_DELIVERED", codes, f"标素材后不应再挂黄旗：{codes}")
+            self.assertTrue(rec["material"], "rec['material'] 应透出标记内容")
+            self.assertTrue(any("已标素材" in x for x in rec["actions"]),
+                            f"actions 应带已标素材说明：{rec['actions']}")
+
+    def test_material_bad_json_flags_and_keeps_gate(self):
+        """坏 JSON → MATERIAL_JSON_BAD 黄旗，且 NOT_DELIVERED 复挂（解析失败不享受消音）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root, a = self._make_material_asset(tmp)
+            (a / "素材.json").write_text("{坏 JSON", encoding="utf-8")
+            rec = status_scan.scan_asset(root, a)
+            codes = [f["code"] for f in rec["flags"]]
+            self.assertIn("MATERIAL_JSON_BAD", codes, f"坏 JSON 应报黄旗：{codes}")
+            self.assertIn("NOT_DELIVERED", codes, "解析失败时应回验收轨（不消音）")
+            self.assertIsNone(rec["material"])
+
+    def test_material_stale_when_delivered(self):
+        """asset.json + 素材.json 并存（矛盾态）→ MATERIAL_STALE 黄旗（评审 A7-F2：首版静默）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root, a = self._make_material_asset(tmp)
+            (a / "asset.json").write_text(json.dumps(
+                {"asset": "素材测试-角色", "status": "PASS_WITH_LIMITS",
+                 "files": {"stage": "S4", "glb": "x.glb"}}), encoding="utf-8")
+            (a / "素材.json").write_text(
+                json.dumps({"asset": "素材测试-角色", "material": True}), encoding="utf-8")
+            rec = status_scan.scan_asset(root, a)
+            codes = [f["code"] for f in rec["flags"]]
+            self.assertIn("MATERIAL_STALE", codes, f"矛盾态必须报：{codes}")
+            self.assertTrue(rec["material"], "material 仍透出（下游据此提醒摘标记）")
+
 
 # ───────────────────────── manifest.merge_limits ─────────────────────────
 class TestMergeLimits(unittest.TestCase):

@@ -12,7 +12,7 @@ import bpy, os, sys, json
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from riglib import pick_biggest_mesh, xform  # noqa: E402  （主网格挑选唯一实现）
+from riglib import import_model, pick_biggest_mesh, xform  # noqa: E402  （主网格挑选唯一实现；import_model 导入收口 2026-12-02）
 
 ROOT = sys.argv[sys.argv.index("--") + 1:][0]
 FILES = sys.argv[sys.argv.index("--") + 2:]
@@ -20,11 +20,8 @@ FILES = sys.argv[sys.argv.index("--") + 2:]
 
 def analyze(rel):
     path = os.path.join(ROOT, rel)
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.gltf(filepath=path)
-    objs = list(bpy.context.scene.objects)
-    meshes = [o for o in objs if o.type == "MESH" and len(o.data.vertices) > 100]
-    arms = [o for o in objs if o.type == "ARMATURE"]
+    meshes_all, arms, _o = import_model(path)
+    meshes = [o for o in meshes_all if len(o.data.vertices) > 100]
     out = {"file": rel}
     if not meshes or not arms:
         out["error"] = "no rig/body"

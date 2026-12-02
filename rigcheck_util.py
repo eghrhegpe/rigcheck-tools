@@ -116,6 +116,54 @@ FLAG_CODE_HEALTHY = 0
 FLAG_CODE_UNKNOWN = 6
 
 
+# ── S3 白模体检判据（2026-12-02 收口，瓶颈分析 P2）────────────────────────
+# 此前这些阈值逐字散写在 part_peek / obj_peek / rigfit 三处：同一判据改一处漏两处，
+# 且「suspect 文案」成为事实契约（FLAG_SPEC 按子串反推类别码）。数值一律与旧内联版
+# 逐字相同——本轮只收口不改判据；改任何一条 = 判据变更，须带 docs 证据并 TOOL_REV+1。
+WELD_TOL_DIGITS = 4            # 0.1mm 网格量化：round(coord, 4)（米制下即 0.1mm）
+S3_ZERO_VOL_EPS = 1e-8         # 零体积薄片阈值（part_peek.sheet / obj_peek.sheet_comps 共用）
+S3_HOLE_RATIO = 0.5            # multi 件破口占比红线（docs/712：只有 multi 才走此判据）
+S3_NM_RATIO = 0.02             # 逐件非流形边/顶点占比红线（docs/119 按比例判的校准产物）
+S3_SPLIT_VERTS = 30            # 碎/开壳分界：≥30 顶点叫「碎」，以下叫「开壳」（part_peek）
+S3_COMPONENT_GATE = 100        # 未焊连通块红线（rigfit ③；docs/400 存量 929–1,073 块）
+S3_WELDED_OK_GATE = 100        # 焊后仍 >100 块 = 焊救不动，回生成端降件数（rigfit ③）
+
+
+def weld_key(x: float, y: float, z: float) -> tuple[int, int, int]:
+    """焊接量化键（唯一实现）。改 WELD_TOL_DIGITS 只改这里，别在调用方各写 round()。"""
+    return (round(x, WELD_TOL_DIGITS), round(y, WELD_TOL_DIGITS), round(z, WELD_TOL_DIGITS))
+
+
+def uf_find(parent: list, a: int) -> int:
+    """并查集 find（路径压缩）。"""
+    while parent[a] != a:
+        parent[a] = parent[parent[a]]
+        a = parent[a]
+    return a
+
+
+def uf_union(parent: list, a: int, b: int) -> None:
+    """并查集 union（按根归并）。此前 obj_peek._ufind / part_peek find+union /
+    part_peek 壳并查集 / _bowtie_verts 局部版共 4 份逐字同构实现，收敛到此。"""
+    ra, rb = uf_find(parent, a), uf_find(parent, b)
+    if ra != rb:
+        parent[rb] = ra
+
+
+def components_from_faces(faces, capacity: int):
+    """面共享顶点 → 连通块分组。并查集表按 capacity 开（调用方传 nv+1，覆盖 remap 值域与
+    未被面引用的孤立顶点）。返回 (parent, {root: 顶点集合})；调用方用 uf_find(parent, v) 取根。"""
+    parent = list(range(capacity))
+    for idx in faces:
+        for v in idx:
+            uf_union(parent, idx[0], v)
+    groups: dict[int, set] = {}
+    for idx in faces:
+        for v in idx:
+            groups.setdefault(uf_find(parent, v), set()).add(v)
+    return parent, groups
+
+
 def flag_of(suspect: str) -> int:
     """suspect 串 → 类别码（0 空 / 6 未识别）。按 FLAG_SPEC 顺序取首个命中 = 处置优先级最高者。"""
     s = (suspect or "").strip().lower()
@@ -385,7 +433,7 @@ def load_obj_faces(path):
                 faces.append([int(t.split("/")[0]) for t in line.split()[1:]])
     qmap, remap = {}, {}
     for i, (x, y, z) in enumerate(zip(xs, ys, zs), 1):
-        key = (round(x, 4), round(y, 4), round(z, 4))
+        key = weld_key(x, y, z)
         if key in qmap:
             remap[i] = qmap[key]
         else:
@@ -479,10 +527,11 @@ def weld_remap(xs, ys, zs):
     R17-F5（R16-F6 的正确收敛物）：obj_peek 与 part_peek 的 qmap/remap 段逐字重复；
     `components()` 是边列表并查集，与「按量化键合并重复坐标」不是一件事，别混用。
     两消费方拿到 remap 后各自重建面拓扑（消费形态不同，不强并）。
+    量化键单源 weld_key（2026-12-02 P2 收口，round(x,4) 不再逐处硬写）。
     """
     qmap, remap = {}, {}
     for i, (x, y, z) in enumerate(zip(xs, ys, zs), 1):
-        key = (round(x, 4), round(y, 4), round(z, 4))
+        key = weld_key(x, y, z)
         if key in qmap:
             remap[i] = qmap[key]
         else:

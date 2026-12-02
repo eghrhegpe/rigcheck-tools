@@ -23,14 +23,13 @@ R15-F4（2026-11-30 架构锐评）：原 `anim_probe_glb.py`（anim 版的 GLB 
 import sys
 import runpy
 
-import bpy
-
 HERE = __file__.rsplit("\\", 1)[0].rsplit("/", 1)[0]
 # --probe → 被包装的探针脚本（默认 deform，与历史行为一致）
 PROBES = {"deform": "probe_deform.py", "anim": "anim_probe.py"}
 
 sys.path.insert(0, HERE)
 from rigcheck_util import argv_after_ddash  # noqa: E402
+import riglib  # noqa: E402  （导入收口：工厂重置+按扩展名分发唯一实现，2026-12-02）
 
 
 def main():
@@ -54,10 +53,8 @@ def main():
         passthrough.append(a[i])
         i += 1
 
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.gltf(filepath=glb)
-    n_mesh = sum(1 for o in bpy.data.objects if o.type == "MESH")
-    n_arm = sum(1 for o in bpy.data.objects if o.type == "ARMATURE")
+    meshes, armatures, _ = riglib.import_model(glb)
+    n_mesh, n_arm = len(meshes), len(armatures)
     print(f"IMPORTED {glb}")
     print(f"SCENE meshes={n_mesh} armatures={n_arm}")
     if not n_arm:
@@ -71,4 +68,5 @@ def main():
 
 
 if __name__ == "__main__":
+    from rigcheck_util import ensure_utf8_stdio; ensure_utf8_stdio()   # GBK 控制台下 ✓⚠→ 抛 UnicodeEncodeError（docs/143 修复 #6）
     sys.exit(main())

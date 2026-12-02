@@ -87,6 +87,36 @@ def aggregate(rep: dict) -> dict:
     }
 
 
+def uv_islands_of(udir: Path, read_stem: str):
+    """从归口 UV 读数（reports/uv/<资产>/<stem>_uv.json）取岛数；缺读数/零 UV 返回 None。
+
+    返回 (岛数, 新鲜度) 二元组，新鲜度沿用 docs/720 五态：uv_peek 带 `tool_rev`+`src_sha`
+    （2026-12-02 评审 B4-#1 补）时同 part_peek 口径判 fresh/rev_skew；旧 OBJ 存量（无
+    tool_rev，判读已随焊接感知翻转）判 unpinned，不参与「可信岛数」口径。GLB 读数（
+    glb_uv_peek 落盘键同样是 `uv_islands`，`islands` 只在其 grade() 内存 dict 里——
+    评审 B4-#4 实测 25 份 0 份有顶层 islands 键，旧注释的「GLB=islands」是错的）自带
+    `rev`+`glb_sha256` 但没有 OBJ 源件指纹对应物，保守按「读数在盘即 unpinned」判。
+    **岛数判别力只在同源内成立**（评审 B4-#3：混元 ≈31 面/岛逐面布线 vs Tripo ≈70 面/岛
+    一致布线，跨源比岛数是不同量纲——混元批岛数高不是焊接碎片也不是质量差，是 UV 策略）。
+    """
+    jp = udir / (read_stem + "_uv.json")
+    if not jp.is_file():
+        return None, "missing"
+    try:
+        d = json.loads(jp.read_text(encoding="utf-8"))
+    except Exception:
+        return None, "missing"
+    v = d.get("uv_islands")
+    if not isinstance(v, (int, float)):
+        return None, "unpinned"   # 零 UV 件只有 {file,vt,verdict}，无岛数键
+    import uv_peek
+    if not d.get("tool_rev"):
+        return int(v), "unpinned"   # 旧口径存量（2026-12-02 前）：判不了新鲜，别当现行判据
+    if int(d.get("tool_rev") or 0) != uv_peek.UV_TOOL_REV:
+        return int(v), "rev_skew"
+    return int(v), "fresh"
+
+
 def registered_baseline(root: Path, adir: str) -> str:
     """asset.json 已登记的基准版 stem（files.gen_fbx 的文件名）；无指针返回 ''。"""
     p = root / adir / "asset.json"
@@ -113,6 +143,7 @@ def build(root: Path, rec: dict, dups: set | None = None, inner: dict | None = N
         dups = _dups if dups is None else dups
         inner = _inner if inner is None else inner
     pdir = root / "_rigcheck" / "reports" / "part" / adir
+    udir = root / "_rigcheck" / "reports" / "uv" / adir
     import part_peek  # TOOL_REV 单源：判据版本从探针本体读，别在这里手抄（docs/720）
     cur_rev = part_peek.TOOL_REV
 
@@ -143,6 +174,14 @@ def build(root: Path, rec: dict, dups: set | None = None, inner: dict | None = N
                 "source": "/_rigcheck/reports/part/" + adir + "/" + jp.name,
                 "metrics": aggregate(rep),
             })
+            # 生成源 UV 岛数（720 §三② 归口）：只随读数透出，不进 ORDER 排序——
+            # 混元批与 Tripo 批有无 UV 的组合差太大，硬排序会把零 UV 件全排到尾部假赢。
+            # 带新鲜度（uv_uv freshness）：旧口径/缺指纹的岛数标注 unpinned/rev_skew，
+            # **跨源比岛数是不同量纲**（评审 B4-#3），同源内比较才有效。
+            isl, isl_fresh = uv_islands_of(udir, read_stem)
+            if isl is not None:
+                variants[-1]["uv_islands"] = isl
+                variants[-1]["uv_freshness"] = isl_fresh
             variants[-1]["freshness"], variants[-1]["freshness_note"] = _fresh(rep)
     if not variants:
         return None

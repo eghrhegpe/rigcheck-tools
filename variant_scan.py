@@ -33,6 +33,7 @@ sys.path.insert(0, str(HERE))
 
 import part_peek          # noqa: E402  analyze(path) -> dict
 import obj_diff           # noqa: E402  diff_json(a, b) -> dict
+import uv_peek            # noqa: E402  main(path, json_out=...)（OBJ 生成源 UV 归口，720 §三②）
 import glb_uv_peek        # noqa: E402  main(path, json_out=...)
 import variant_select     # noqa: E402  write_selection(root, rec, dups) -> Path | None
 from status_scan import scan_tree   # noqa: E402
@@ -93,8 +94,38 @@ def scan_asset(root: Path, rec: dict, force: bool, no_diff: bool) -> dict:
                 out["diffs"] += 1
         # 同批基准版线索（docs/717）：只读上面落盘的 parts.json 聚合，不重算几何、不给质量分。
         # 每次扫描都覆写——排序随新变体/重算读数变化时不需要额外缓存失效判断。
-        if variant_select.write_selection(root, rec, dups, inner):
-            out["selection"] += 1
+        # 注意顺序：write_selection 内部会读 UV 读数（uv_islands_of），所以 selection
+        # 必须在下方 UV 循环**之后**跑——原来放这里，--force 重算读数时 selection 拿到的
+        # 还是旧 UV json（freshness 判旧，评审 B4-#2 实测复现过一轮）。
+        # 挪法：本循环只先落 parts/diffs，selection 统一延后到 UV 循环后（见 scan_asset 尾部）。
+
+    # ── 生成源变体的 UV 读数（720 §三②「生成源 UV 读数没归口」收口）：
+    #    OBJ 走 uv_peek（带 tool_rev+src_sha，2026-12-02 评审补指纹）、GLB 走 glb_uv_peek，
+    #    统一落 reports/uv/<资产>/，stem 复用 variant_readout_stem（跨源同名防覆盖，715 B4）。
+    for md in rec.get("model_dirs") or []:
+        mdp = root / md["dir"]
+        objs = sorted(mdp / n for n in md.get("objs") or [])
+        glbs = sorted(mdp / n for n in md.get("glbs") or [])
+        for o in objs + glbs:
+            rel = str(o.relative_to(mdp)).replace("\\", "/")
+            inner_dup = o.stem in inner.get(md["dir"], set())
+            stem = variant_readout_stem(md["dir"], rel, o.stem in dups, inner_dup)
+            udst = udir / (stem + "_uv.json")
+            if not _want(udst, o, force):
+                out["skipped"] += 1
+                continue
+            os.makedirs(udir, exist_ok=True)
+            import contextlib, io
+            with contextlib.redirect_stdout(io.StringIO()):   # 探针打印不进汇总
+                if o.suffix.lower() == ".glb":
+                    glb_uv_peek.main(str(o), json_out=str(udst))
+                else:
+                    uv_peek.main(str(o), json_out=str(udst))
+            out["uv"] += 1
+
+    # ── 同批基准版线索（docs/717）——UV 读数落定后再聚合，uv_islands/uv_freshness 才是现算的 ──
+    if variant_select.write_selection(root, rec, dups, inner):
+        out["selection"] += 1
 
     # ── 指针 GLB 的 UV 读数（F6）：认 files.glb.raw，不猜文件名（红线③）──
     glb = ((rec.get("files") or {}).get("glb") or {})

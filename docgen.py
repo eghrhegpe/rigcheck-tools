@@ -158,17 +158,76 @@ def _truth(root: Path) -> dict:
             "files": files,
             "glb_name": Path(raw).name if raw else None,
             "glb_stem": Path(raw).stem if raw else None,
+            # 1005 §七 / §七之三 新增的机读槽位：生成块要能看见候选件、待拍板 ADR 与阶段台账，
+            # 否则投影层又会退化成「只认 asset.json 一个指针」——那正是 1005 首版踩的坑。
+            "flags": a.get("flags") or [],
+            "candidates": a.get("candidates") or [],
+            "pending_decisions": a.get("pending_decisions") or [],
+            "stage_ledger": a.get("stage_ledger"),
+            "outfit_stages": a.get("outfit_stages") or {},
+            # A7（docs/1006 §四）：素材标记随真源透出，状态列/下一步才说得出「素材」
+            "material": a.get("material"),
         })
-    return {"assets": assets, "doc": doc}
+    return {"assets": assets, "doc": doc, "global_adrs": doc.get("global_adrs") or []}
+
+
+def _tools_dir(root: Path) -> Path:
+    here = root / "_rigcheck"
+    return here if here.is_dir() else Path(__file__).resolve().parent
+
+
+def _git_scripts(tools: Path) -> list[str] | None:
+    """工具仓 **HEAD** 的根级 `*.py` 名单；git 不可用 / 不是仓库 / 超时报错 → None。"""
+    import subprocess
+    try:
+        r = subprocess.run(["git", "-C", str(tools), "ls-tree", "-r", "--name-only", "HEAD"],
+                           capture_output=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if r.returncode != 0:
+        return None
+    out = r.stdout.decode("utf-8", errors="replace").splitlines()
+    return [n for n in out if "/" not in n and n.endswith(".py")]
+
+
+def _is_temp(stem: str) -> bool:
+    """临时件：`_` 前缀（R21-F9 的一次性验证脚本）与点前缀（`.tmp_repro` 之类复现件）。
+    旧口径只认 `_`，于是盘上未跟踪的 `.tmp_*.py` 被算进「入库」——12-02 实测文档写
+    「153 入库」而工具仓 HEAD 只有 152（多的正是 `.tmp_repro.py`）。"""
+    return stem.startswith("_") or stem.startswith(".")
+
+
+def _root_py(names) -> list[str]:
+    """根级、非 `__init__.py` 的脚本名（HEAD 名单与盘上 glob 共用同一过滤）。"""
+    return [n for n in names if n.endswith(".py") and "/" not in n and n != "__init__.py"]
 
 
 def _tool_counts(root: Path) -> tuple[int, int]:
-    """(脚本总数, 其中 _ 开头临时脚本数)。入库数 = 总数 − 临时数。"""
-    here = root / "_rigcheck"
-    if not here.is_dir():
-        here = Path(__file__).resolve().parent
-    scripts = [p.stem for p in here.glob("*.py") if p.name != "__init__.py"]
-    return len(scripts), sum(1 for s in scripts if s.startswith("_"))
+    """(脚本总数, 其中临时件数)。入库数 = 总数 − 临时数。
+
+    **源 = 工具仓 HEAD，不是工作区 glob**：文档里的总数是「clone 工具仓会看到几件」的声明，
+    而别人正在写的 WIP（未跟踪脚本、刚删的旧件）不该让主仓文档当场变假——
+    12-02 的两个反例：我的提交报红说「实际 151」，多的是对方未提交的 `xfer_weights.py`（假红）；
+    对方刷完 `table --write` 文档写「153 入库」，多的是 `.tmp_repro.py`（假绿）。
+    git 拿不到时退回盘上 glob（工具仓单独 checkout / 无 git 环境）。
+    """
+    tools = _tools_dir(root)
+    names = _git_scripts(tools)
+    if names is None:
+        names = [p.name for p in tools.glob("*.py")]
+    stems = [n[:-3] for n in _root_py(names)]
+    return len(stems), sum(1 for s in stems if _is_temp(s))
+
+
+def _tool_wip(root: Path) -> tuple[int, int] | None:
+    """(HEAD 计数, 盘上 glob 计数)；两者相同 → None（没有 WIP 噪声，报红文案不必加口径）。"""
+    tools = _tools_dir(root)
+    names = _git_scripts(tools)
+    if names is None:
+        return None
+    head = len(_root_py(names))
+    disk = len(_root_py([p.name for p in tools.glob("*.py")]))
+    return None if head == disk else (head, disk)
 
 
 # ── 各生成块的渲染 ──────────────────────────────────────────────────────────
@@ -181,7 +240,7 @@ def _render_assets_status(root: Path, truth: dict) -> str:
     rows = ["| 资产 | 状态 | 三角面 | 骨数 | 交付 GLB 指针 |",
             "|---|---|---|---|---|"]
     for a in truth["assets"]:
-        st = a["status"] or "未出库"
+        st = a["status"] or ("素材" if a.get("material") else "未出库")
         tri = _fmt_num(a["tri"])
         joints = _fmt_num(a["joints"]) if a["joints"] else "—"
         glb = f"`{a['glb_name']}`" if a["glb_name"] else "—"
@@ -189,21 +248,60 @@ def _render_assets_status(root: Path, truth: dict) -> str:
     return "\n".join(rows)
 
 
-def _render_assets_overview(root: Path, truth: dict) -> str:
-    """docs/900 §四 的机器列：资产|阶段|asset_id|面/骨|交付指针。
+def _next_of(rec: dict) -> str:
+    """从 status 读数派生「下一步」——把 900 那列手写判断换成可重算的投影（ADR-006 / R7-F24）。
 
-    「下一步 / 备注」列是人写的判断（哪条 ADR 卡着），**不放进生成块**——
-    见 900 里紧跟其后的人工表。
+    规则一条：**台账说了什么就说什么，没说的不猜**。可用输入只有
+    `files.stage`（或回退 说明.md 手写指针）、`files.outfits.*.stage`、`pending_decisions`、
+    `POINTER_CANDIDATE`、`NOT_DELIVERED`。人写的「备注」（哪次 refit 补了手指）仍留在人工表里。
     """
-    rows = ["| 资产 | 阶段 | asset_id | 面/骨 | 交付指针 |",
-            "|---|---|---|---|---|"]
+    codes = {f["code"] for f in rec.get("flags") or []}
+    bits = []
+    led = rec.get("stage_ledger") or (f"S{rec['pointer']}" if rec.get("pointer") is not None else None)
+    led = str(led) if led is not None else None   # str() 收口：files.stage 写成 int 时 .upper() 会崩（评审 A7-F6）
+    if led:
+        try:
+            nxt = int(float(led.upper().lstrip("S"))) + 1
+            bits.append(f"{led} → 进 S{nxt}")
+        except ValueError:
+            bits.append(f"{led}（阶段值非数字，人工核）")
+    elif rec.get("material"):
+        # A7（docs/1006 §四）：已标素材 = 有意不走验收，别说「未出库」——
+        # 状态语义从「待办」翻成「已分诊」，行动只剩「想出库就摘标记」。
+        bits.append("素材（不走验收；出库先 `run.py material --remove`）")
+    else:
+        bits.append("未出库：先过 S1 闸门（`obj_peek`/`glb_gate`）或标为素材"
+                    "（`run.py material --asset <目录名>`）")
+    if "POINTER_CANDIDATE" in codes:
+        bits.append("候选件待翻指针")
+    for x in rec.get("pending_decisions") or []:
+        bits.append(f"{x['adr']} 待拍板")
+    outfits = {k: v for k, v in (rec.get("outfit_stages") or {}).items() if v}
+    if outfits:
+        bits.append("服装层 " + "、".join(f"{k} {v}" for k, v in sorted(outfits.items())))
+    return "；".join(bits)
+
+
+def _render_assets_overview(root: Path, truth: dict) -> str:
+    """docs/900 §四 的机器列：资产|阶段|asset_id|面/骨|交付指针|下一步（派生）。
+
+    「下一步」列 2026-12-02 起也生成（`_next_of`，ADR-006 / 台账 R7-F24：手写必腐）；
+    「备注」仍是人工列——那是人对着实物写的判断，没有机读源，留在紧跟其后的人工表。
+    """
+    rows = ["| 资产 | 阶段 | asset_id | 面/骨 | 交付指针 | 下一步（派生） |",
+            "|---|---|---|---|---|---|"]
     for a in truth["assets"]:
         stage = f"S{a['pointer']}" if a.get("pointer") is not None else "—"
         aid = a["asset_id"] if a["asset_id"] and a["asset_id"] != "-" else "—"
         face = (f"{_fmt_num(a['tri'])}/{a['joints'] or '—'}"
                 if a["tri"] else "—")
         ptr = f"`{a['glb_stem']}.*`" if a["glb_stem"] else "未绑骨，无 `asset.json`"
-        rows.append(f"| {a['dir']} | {stage} | {aid} | {face} | {ptr} |")
+        rows.append(f"| {a['dir']} | {stage} | {aid} | {face} | {ptr} | {_next_of(a)} |")
+    g = truth.get("global_adrs") or []
+    if g:
+        rows.append("")
+        rows.append("> 全树级待拍板（不点名到件，任何资产的行里都不会出现）："
+                    + "、".join(f"`{a['adr']}`" for a in g))
     return "\n".join(rows)
 
 
@@ -216,6 +314,50 @@ def _render_tool_count(root: Path, truth: dict) -> str:
 def _render_tool_count_short(root: Path, truth: dict) -> str:
     total, _ = _tool_counts(root)
     return str(total)
+
+
+def _adr_meta_row(text: str, key: str) -> str:
+    """ADR 元数据表里的可选行（`| 一句话 | … |` / `| 影响 | … |`）；没有 → 空串。"""
+    m = re.search(r"\|\s*" + key + r"\s*\|\s*(.+?)\s*\|", text or "")
+    return (m.group(1) if m else "").replace("*", "").strip()
+
+
+def _render_adr_table(root: Path, truth: dict) -> str:
+    """`docs/decisions/README.md` 的「现有决策」表——人工位全在 ADR 文件里，本表纯投影。
+
+    四列来源（结 ADR-006 §待决 3）：
+    - **状态**：ADR 元数据表的「状态」行——`status_scan.load_adrs` 同源，机读 `ADR_PENDING` 也只读它，
+      所以这张表不可能再存在「第二处人工维护」；
+    - **一句话**：ADR 的 `| 一句话 |` 行，缺则回落 H1 标题（去掉 `ADR-00N · ` 前缀）；
+    - **影响**：ADR 的 `| 影响 |` 行，缺则派生——有资产点名它（status 的 `pending_decisions`）就列件名，
+      待拍板又无人点名记「全树 / 治理级」，已结记「已结，看文件正文」。
+
+    手抄副本的真实危害是**稀释**而非矛盾：改之前表里三条待拍板只剩「待拍板」三个字，
+    文件里却写着挂起日期与用户倾向（ADR-001/003/005）——只看表的人不知道 ADR-005 已有明确倾向。
+    """
+    adrs = status_scan.load_adrs(root)
+    named: dict[str, list[str]] = {}
+    for a in truth["assets"]:
+        for pd in a.get("pending_decisions") or []:
+            named.setdefault(pd.get("adr") or "?", []).append(a["dir"])
+    rows = ["| ADR | 状态（派生） | 一句话 | 影响 |", "|---|---|---|---|"]
+    for a in adrs:
+        adr = a.get("adr") or "?"
+        fname = Path(a.get("file", adr + ".md")).name
+        title = _adr_meta_row(a.get("text", ""), "一句话") or \
+            re.sub(r"^" + re.escape(adr) + r"\s*·\s*", "", a.get("title") or "").strip() or "—"
+        status = (a.get("status") or "").strip() or "**缺「状态」行——ADR 必须写状态**"
+        impact = _adr_meta_row(a.get("text", ""), "影响")
+        if not impact:
+            hit = named.get(adr) or []
+            if hit:
+                impact = f"点名 {len(hit)} 件：{'、'.join(sorted(hit))}"
+            elif a.get("pending"):
+                impact = "全树 / 治理级（不点名到件）"
+            else:
+                impact = "已结，看文件正文"
+        rows.append(f"| [`{adr}`]({fname}) | {status} | {title} | {impact} |")
+    return "\n".join(rows)
 
 
 # 生成块名 → (渲染函数, 期望所在文件的 glob 相对模式)
@@ -307,6 +449,58 @@ def _render_anim_summary(root: Path, truth: dict) -> str:
                     f"| {' / '.join(an) or '—'} |")
     if counts and len(set(counts)) == 1:
         rows.append(f"| **合计** | {len(counts)} 件 | **{counts[0]} 段**（全树一致） | — |")
+    return "\n".join(rows)
+
+
+def _lead(text: str, limit: int = 160) -> str:
+    """索引展示用的截断：**人工位保留全文**，只有表里裁到一句。
+    46 篇头部超 200 字（最长 1377），直接改写头部会把只在索引里写过的细节弄丢——
+    所以裁展示层，头部由 `docs_lint` 出提醒让人自愿缩。
+    """
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    for sep in ("。", "；", ";", "，", "、", " "):
+        i = cut.rfind(sep)
+        if i >= 60:
+            return cut[:i + (1 if sep != " " else 0)].rstrip() + "…"
+    return cut.rstrip("，、;； ") + "…"
+
+
+def _render_docs_index(root: Path, truth: dict) -> str:
+    """docs 全量清单：从各篇头部的四行元数据生成（人工位在文件头，见 `docs_meta.py`）。
+
+    为什么要翻方向（ADR-006 选 A）：这张表原本 185 行**手写**，每篇正文里又各有一句自述——
+    同一事实维护两处，正是锐评台账 R7 一整轮手抄漂移（F2/F3/F7/F11/F12/F23/F24/F39）的温床。
+    搬进各篇头部后，改哪篇只改哪篇；漏写头部由 `docs_lint` 判红，缺件的后果是**这条不上索引**，
+    而「未收录」本来就有双向闸拦着——不会静默消失。
+    """
+    import docs_meta
+    entries = {}
+    for p, text in docs_meta.iter_docs(Path(root) / "docs"):
+        if p.name == "README.md":
+            continue
+        h = docs_meta.headers_of(text)
+        if not (h.get("一句话") or "").strip():
+            continue
+        entries[p.name] = h
+
+    def key(item):
+        m = re.match(r"(\d+)", item[0])
+        return (int(m.group(1)) if m else 10 ** 9, item[0])
+
+    rows = ["| 文档 | 是什么 | 服役 | 来源 | 状态 |", "|---|---|---|---|---|"]
+    n_act = n_evi = n_arc = 0
+    for name, h in sorted(entries.items(), key=key):
+        svc = h.get("服役") or "现役"
+        n_act += svc == "现役"
+        n_evi += svc == "证据"
+        n_arc += svc == "归档"
+        what = _lead(h["一句话"].replace("|", "／").strip())
+        rows.append(f"| [`{name}`]({name}) | {what} | {svc} | "
+                    f"{(h.get('来源') or '—').replace('|', '／')} | {h.get('状态') or '—'} |")
+    rows.append(f"| **合计** | {len(entries)} 篇 | 现役 {n_act} · 证据 {n_evi} · 归档 {n_arc} | 由头部生成 | "
+                f"`python _rigcheck\\run.py table --write` |")
     return "\n".join(rows)
 
 
@@ -407,15 +601,20 @@ GENERATORS = {
     "critique-rounds": (_render_critique_rounds, ("docs/critiques/README.md",)),
     "critique-open": (_render_critique_open, ("docs/critiques/README.md",)),
     "anim-summary": (_render_anim_summary, ("docs/003-PIPELINE.md",)),
+    "docs-index": (_render_docs_index, ("docs/README.md",)),
     "critique-coverage": (_render_critique_coverage,
                            ("docs/critiques/README.md",)),
     "uv-census": (_render_uv_census, ("docs/139-*.md",)),
+    "adr-table": (_render_adr_table, ("docs/decisions/README.md",)),
 }
 
 # 生成块的**真源**（仓库相对 glob）。用来判「现算为什么变空」——见 block_guard。
 SOURCES = {
     "assets-status": ("_rigcheck/reports/status.json",),
     "assets-overview": ("_rigcheck/reports/status.json",),
+    # 真源仍按**盘上** glob 数（block_guard 判的是「源目录还在不在」，与计数口径无关）；
+    # 而块里的**数字**认工具仓 HEAD——两套口径各自解决一件事：源塌缩拒写、WIP 不污染计数。
+    # 详见 _tool_counts 的 docstring。
     "tool-count": ("_rigcheck/*.py",),
     "tool-count-short": ("_rigcheck/*.py",),
     "critique-rounds": ("_rigcheck/reports/critique/ledger.json",),
@@ -427,7 +626,11 @@ SOURCES = {
     # 声明一个恒 0 的源 = block_guard 的「真源命中数」在骗人（多源歧义在生成器侧的实例）。
     # 服装层指针的动作段数尚未进这块——挂 `1005` §七 余项，不在这里偷偷加行。
     "anim-summary": ("_rigcheck/reports/status.json", "*/asset.json"),
+    "docs-index": ("docs/[0-9]*.md",),
     "uv-census": ("_rigcheck/reports/uv/*/*.json",),
+    # 决策表真源 = 各 ADR 文件本身（H1 标题 + 「状态」行），不是任何台账 JSON。
+    # 挂这条 glob 是为了 block_guard：docs/decisions/ 被清空时「现算出空表」必须拒写而不是覆盖。
+    "adr-table": ("docs/decisions/ADR-*.md",),
 }
 # 数据行数掉到磁盘块的这个比例以下就算塌缩（资产退役是慢事，一次砍半不是正常更新）
 SHRINK_RATIO = 0.5
@@ -511,7 +714,7 @@ def _render_fact(root: Path, truth: dict, key: str) -> str:
     if field == "joints":
         return str(hit["joints"]) if hit["joints"] else "—"
     if field == "status":
-        return hit["status"] or "未出库"
+        return hit["status"] or ("素材" if hit.get("material") else "未出库")
     if field == "glb":
         return Path(glb_raw["raw"]).name if glb_raw.get("raw") else "—"
     if field == "blend":
@@ -608,9 +811,15 @@ def check(root: Path) -> tuple[list[str], list[str]]:
                     f"先确认 `_rigcheck/reports/` 里的读数是否被删（docs/720 §七）")
                 return
         if inline:
+            note = ""
+            if blk in ("tool-count", "tool-count-short"):
+                wip = _tool_wip(root)
+                if wip:
+                    note = (f"（计数认工具仓 HEAD={wip[0]}；盘上 glob={wip[1]}，"
+                            f"差的是未提交/未跟踪件，不算文档的账）")
             problems.append(
                 f"{rel}: 行内块 {label} 与实际不符"
-                f"（文件里 {have.strip()!r}，实际 {want.strip()!r}）")
+                f"（文件里 {have.strip()!r}，实际 {want.strip()!r}）{note}")
         else:
             problems.append(
                 f"{rel}: 生成块 {label} 已过期"

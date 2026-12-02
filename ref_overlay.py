@@ -388,13 +388,18 @@ def main(argv):
                 i += 2
         else:
             i += 1
-    glb = ap.get("glb", "")
+    glb = ap.get("glb", "") or ap.get("model", "")
     ref = ap.get("ref", "")
     out_png = ap.get("out", "")
     out_json = ap.get("json", "")
+    view = (ap.get("view", "front") or "front").lower()
     key_tol = int(ap.get("key", 24))
+    if view not in ("front", "back"):
+        print("用法: --view 只认 front|back（side 未接线，docs/223）")
+        return 2
     if not (glb and ref and out_png):
-        print("用法: python _rigcheck/ref_overlay.py --glb x.glb --ref 立绘.png --out out.png [--json out.json]")
+        print("用法: python _rigcheck/ref_overlay.py --model x.obj|x.glb --ref 参考图.png --out out.png "
+              "[--json out.json] [--view front|back]")
         return 2
     if not os.path.isfile(glb) or not os.path.isfile(ref):
         print("输入文件不存在")
@@ -499,12 +504,13 @@ def main(argv):
     def render_mask(W_, H_, cx_px_, bottom_px_):
         """渲一张模型轮廓蒙版（canvas W_ x H_），返回 FRAME 行。"""
         p_ = {"W": W_, "H": H_, "h_ref_px": ry1 - ry0,
-              "cx_px": cx_px_, "bottom_px": bottom_px_}
+              "cx_px": cx_px_, "bottom_px": bottom_px_, "view": view,
+              "facing_front": ap.get("front", "")}
         with open(pf, "w", encoding="utf-8") as f:
             json.dump(p_, f)
         cmd = [bl, "--factory-startup", "-b", "--python",
                os.path.join(HERE, "ref_overlay_render.py"), "--",
-               "--glb", os.path.abspath(glb), "--params", pf, "--out", mask_png]
+               "--model", os.path.abspath(glb), "--params", pf, "--out", mask_png]
         pr = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             text=True, encoding="utf-8", errors="replace", timeout=900)
         last["stdout"] = pr.stdout or ""
@@ -623,6 +629,8 @@ def main(argv):
 
     res = {
         "glb": os.path.basename(glb),
+        "view": view,                    # 白模对照：front|back（对 GLB 骨架件同样生效）
+        "front_axis": ap.get("front", "") or "auto",   # auto=工具自判；±X/±Y=调用方登记
         "ref": os.path.basename(ref),
         "out_png": os.path.basename(out_png),
         # ---- 指纹：让「这读数对应哪个工具版本/哪个文件状态」机器可查 ----

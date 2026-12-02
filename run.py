@@ -205,6 +205,10 @@ def _layout_scan(d: Path) -> dict:
             # GUI 数据件（docs/204）：UV→贴图桥接检查的登记载体，每项带 detail 现状 + how 补法，
             # viewer S3.5 桥接卡读它；不是中间件草稿。判中间件会逼人删掉桥接检查数据。
             info.append(f"S3.5 桥接检查数据（GUI 只读，docs/204）：{rel}")
+        elif name == status_scan.MATERIAL_FILE:
+            # 素材标记（A7，docs/1006 §四）：run.py material 写的机读出口，status 消费；
+            # 判中间件会逼人删标记 → 黄旗复挂，等于逼人二选一。
+            info.append(f"素材标记（生成件按素材收，不走验收；docs/1006 §四）：{rel}")
         elif name.startswith(("dbg_", "diag_")):
             hard.append(f"中间件文件：{rel}")
         elif ext in LAYOUT_MID_EXTS:
@@ -717,7 +721,12 @@ def cmd_brief(a) -> int:
     d = root / rec["dir"]
     print(f"== {rec['dir']} ==")
     ptr = f"S{rec['pointer']}" if rec.get("pointer") is not None else "—"
-    print(f"阶段: 说明.md→{ptr} | asset.json {rec.get('status') or '—'} @ {str(rec.get('generated') or '')[:16]}")
+    _mat = rec.get("material")
+    print(f"阶段: 说明.md→{ptr} | asset.json {rec.get('status') or ('素材（已标，不走验收）' if _mat else '—')}"
+          f" @ {str(rec.get('generated') or '')[:16]}")
+    if _mat:
+        print(f"素材标记: 有（{_mat.get('reason') or '无原因注记'}，{_mat.get('marked') or '?'} 标）"
+              "——NOT_DELIVERED 已消音；出库先 `run.py material --asset ... --remove`")
     _st = rec.get("stage_ledger")
     _ost = rec.get("outfit_stages") or {}
     if _st or _ost:
@@ -837,14 +846,23 @@ def _overlay_ref(ad: Path, refs: dict, explicit: str = "", outfit: str = "",
     return str(base / rel)
 
 
-def _overlay_run(glb: str, ref: str, outdir: Path) -> tuple:
-    """跑一次叠加，返回 (returncode, 读数 dict 或 None, 打印行)"""
+def _overlay_run(glb: str, ref: str, outdir: Path, view: str = "front",
+                 front: str = "") -> tuple:
+    """跑一次叠加，返回 (returncode, 读数 dict 或 None, 打印行)
+
+    view=front|back：白模背板对照入口（docs/223）；front=±X/±Y 手工登记正面轴，
+    不给则工具自判（骨架件走脚趾骨、白模走几何判据，低置信拒出数）。
+    默认 front 时输出文件名不变（ref_overlay_<stem>.json），--check/--all 兼容。
+    """
     p = Path(glb)
-    out_png = outdir / f"ref_overlay_{p.stem}.png"
-    out_json = outdir / f"ref_overlay_{p.stem}.json"
-    res = run_py("ref_overlay",
-                 ["--glb", str(p), "--ref", str(ref), "--out", str(out_png),
-                  "--json", str(out_json)], label="ref_overlay")
+    tag = p.stem if view == "front" else f"{p.stem}_{view}"
+    out_png = outdir / f"ref_overlay_{tag}.png"
+    out_json = outdir / f"ref_overlay_{tag}.json"
+    cmd = ["--model", str(p), "--ref", str(ref), "--out", str(out_png),
+           "--json", str(out_json), "--view", view]
+    if front:
+        cmd += ["--front", front]
+    res = run_py("ref_overlay", cmd, label="ref_overlay")
     data = None
     if out_json.is_file():
         try:
@@ -981,7 +999,9 @@ def cmd_overlay(a) -> int:
         if a.outfit:
             hint = f"asset.json 的 refs.outfits.{a.outfit}.character_art"
         raise SystemExit(f"需要 --ref（单张竖版立绘/设定图），或先在 {hint} 里登记")
-    rc, data, out = _overlay_run(str(p), str(r), outdir)
+    rc, data, out = _overlay_run(str(p), str(r), outdir,
+                                 view=getattr(a, "view", "front") or "front",
+                                 front=getattr(a, "front", "") or "")
     for ln in out.splitlines():
         print(ln)
     return rc
@@ -996,6 +1016,17 @@ def cmd_rigfit(a) -> int:
     rows, verdict, header = rigfit.fit(str(p), a.bones or None, a.tier)
     print(rigfit.render(rows, verdict, header))
     return 1 if verdict == "BLOCKED" else 0
+
+
+def cmd_s3gate(a) -> int:
+    """S3 白模体检总判定：三数+逐件+UV+预算一条链，pass/fail 进退出码与 JSON。
+    人工出口（目视/参考图对照）由工具点名提示，不冒充判完（s3-inspection §对照闸）。"""
+    import s3gate
+    p = Path(a.path)
+    if not p.exists():
+        raise SystemExit(f"找不到 {p}")
+    argv = [str(p)] + (["--json", str(Path(a.json).resolve())] if a.json else [])
+    return s3gate.main(argv)
 
 
 def cmd_objface(a) -> int:
@@ -1669,6 +1700,44 @@ def cmd_newasset(a) -> int:
     return new_asset.main(argv)
 
 
+def cmd_material(a) -> int:
+    """标素材 / 摘素材标记（A7，docs/1006 §四）：写/删资产根 素材.json。
+
+    NOT_DELIVERED 挂黄 = 外来 GLB 未过闸，此前「或明确标为素材」只有文字没有出口——
+    分不清素材件 vs 待验收件（所长/百可花/蕾娜/静羽 12-02 实测）。本命令是唯一写入口：
+    写入即生效（status 秒级重算），`--remove` 删标记回验收轨。
+    """
+    from datetime import datetime
+    d = Path(a.path).resolve()
+    if a.asset:
+        d = d / a.asset
+    if not d.is_dir():
+        print(f"[material] 资产目录不存在：{d}")
+        return 1
+    mark = d / status_scan.MATERIAL_FILE
+    if a.remove:
+        if mark.is_file():
+            # 留证后删（评审 A7-F4）：reason 是人工判断、素材.json 又不进备份链——
+            # 与 manifest「重跑不洗掉手工条目」同谨慎度，直接 unlink = 分诊依据永久丢失。
+            try:
+                old = json.loads(mark.read_text(encoding="utf-8"))
+                print(f"[material] 原标记内容：{json.dumps(old, ensure_ascii=False)}")
+            except Exception as e:
+                print(f"[material] 原标记不可读（{e}），仍按指示删除")
+            mark.unlink()
+            print(f"[material] 已摘素材标记：{status_scan.MATERIAL_FILE}（回验收轨：S1 起验收）")
+            return 0
+        print(f"[material] 本来就没有素材标记：{d.name}")
+        return 0
+    doc = {"asset": d.name, "material": True,
+           "reason": a.reason or "",
+           "marked": datetime.now().astimezone().isoformat(timespec="seconds")}
+    mark.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"[material] 已标素材：{d.name}/{status_scan.MATERIAL_FILE}")
+    print("  status 重算后 NOT_DELIVERED 黄旗消音；出库前用 --remove 摘掉重新过闸。")
+    return 0
+
+
 _TEST_TIMEOUT = 600   # 单件上限（秒）：全套约 26s，超 10 分钟只可能是挂住
 
 
@@ -1802,7 +1871,11 @@ def main(argv=None) -> int:
 
     ov = sub.add_parser("overlay", help="设定图正视图叠模型正视图：轮廓 IoU/分带/长宽比 + 反自欺对照（辅助尺子，不进闸门）",
                         parents=[common])
-    ov.add_argument("--glb", default="", help="交付 GLB（不给就用 --asset 的当前指针件）")
+    ov.add_argument("--glb", default="", help="模型文件（交付 GLB 或白模 OBJ；不给就用 --asset 的当前指针件）")
+    ov.add_argument("--view", default="front", choices=["front", "back"],
+                    help="对照视角：front=立绘正面（默认）；back=白模背板对照，需 --ref 配 views/back.png（docs/223）")
+    ov.add_argument("--front", default="", choices=["", "+X", "-X", "+Y", "-Y"],
+                    help="手工登记模型正面轴（白模几何判据低置信时的入口；按生成线成族，docs/184）")
     ov.add_argument("--asset", default="", help="资产目录或 asset.json → 自动取当前指针件")
     ov.add_argument("--ref", default="", help="单张竖版立绘/设定图 PNG（不给就取 asset.json 的 refs.character_art）")
     ov.add_argument("--outfit", default="",
@@ -1821,6 +1894,14 @@ def main(argv=None) -> int:
                     help=f"按指定骨数预测面骨比（默认报 @{BUDGET_TIERS['pc']['bones']} 与 @{BONES_MIN} 两档）")
     rf.add_argument("--tier", default="pc", choices=sorted(BUDGET_TIERS), help="GLB 预算档位")
     rf.set_defaults(func=cmd_rigfit)
+
+    s3 = sub.add_parser("s3gate",
+                        help="S3 白模体检总判定：焊接三数+逐件suspect+UV岛闸门+预算一条链，"
+                             "pass/fail 进退出码与 --json（目视/参考图对照仍是人工出口，工具点名）",
+                        parents=[common])
+    s3.add_argument("path", help="生成件 .obj 或 .glb（FBX 先过 fbx_to_obj.py，docs/714）")
+    s3.add_argument("--json", default=None, help="判定落 JSON（建议 reports/s3gate/<件名>.json）")
+    s3.set_defaults(func=cmd_s3gate)
 
     of = sub.add_parser("objface",
                         help="白模朝向判据（无骨架 OBJ 进门侧：镜像拟合定左右轴 + 前后平侧投票定符号，纯 Python）",
@@ -1950,6 +2031,16 @@ def main(argv=None) -> int:
     na.add_argument("--root", default=str(ROOT))
     na.add_argument("--dry", action="store_true", help="只打印将建什么，不落盘")
     na.set_defaults(func=cmd_newasset)
+
+    mt = sub.add_parser("material",
+                        help="标素材/摘素材标记（A7，docs/1006 §四）：写/删资产根 素材.json，"
+                             "NOT_DELIVERED 黄旗随 status 重算消音",
+                        parents=[common])
+    mt.add_argument("--asset", required=True, help="资产目录名（仓库根下）")
+    mt.add_argument("--path", default=str(ROOT), help="仓库根（默认本仓库）")
+    mt.add_argument("--reason", default="", help="为什么按素材收（不填也行，建议写）")
+    mt.add_argument("--remove", action="store_true", help="摘掉素材标记，回验收轨")
+    mt.set_defaults(func=cmd_material)
 
     sv = sub.add_parser("serve", help="启动资产控制台（defect_viewer，本机回环）", parents=[common])
     sv.add_argument("--port", type=int, default=8123)

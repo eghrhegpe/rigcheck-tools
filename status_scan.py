@@ -245,6 +245,27 @@ def _is_asset_dir(d: Path) -> bool:
                for n, i in entries)
 
 
+# ── 素材标记（A7，docs/1006 §四）─────────────────────────────────────────────
+# 资产根 `素材.json` = 「此目录的生成件按素材收、不走 S1 起的验收」的机读出口。
+# NOT_DELIVERED 的行动行写了「或明确标为素材」但此前全仓没有这个出口——3 件实测
+# 挂黄码后分不清素材件 vs 待验收件。形状沿 asset_*.json 候选台账先例：
+# 资产根一个标记 JSON（不进 git，.gitignore 只放行 *.md 与 asset.json），
+# layout 白名单放行（run.py），status/docgen 消费派生状态。
+MATERIAL_FILE = "素材.json"
+
+
+def load_material(d: Path) -> dict | None:
+    """读资产根 素材.json；缺失/损坏返回 None（损坏时调用方报黄旗）。"""
+    p = d / MATERIAL_FILE
+    if not p.is_file():
+        return None
+    try:
+        doc = json.loads(p.read_text(encoding="utf-8"))
+        return doc if isinstance(doc, dict) else None
+    except Exception:
+        return None
+
+
 def _renders_for(root: Path, d: Path, data: dict | None) -> list:
     """各阶段渲染落点单一事实源（docs/158）。只登记磁盘真实存在的资源。
 
@@ -609,6 +630,20 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
     # 一行补齐 → status.json 带出基准立绘/服装登记，控制台 F1/F10 与 overlay 免枚举各 asset.json。
     rec["refs"] = (data or {}).get("refs")
 
+    # ── 素材标记（A7，docs/1006 §四）：资产根 素材.json = 「此目录的生成件按素材收、不走验收」的机读出口 ──
+    rec["material"] = _mat = load_material(d)
+    if (d / MATERIAL_FILE).is_file() and _mat is None:
+        flag("yellow", "MATERIAL_JSON_BAD", "素材.json 解析失败（应为 JSON 对象）——删掉或修好它")
+    if _mat and data is not None:
+        # 矛盾态（评审 A7-F2，2026-12-02）：先标素材、后又跑了 deliver——
+        # NOT_DELIVERED 分支（data is None 才进）整个跳过，无任何提醒，docgen 状态列显示交付
+        # status、status.json 里 material 仍 true → 下游谁读谁错。分诊决定以 asset.json 为准
+        # （交付事实覆盖旧分诊），但旧标记必须说出口，不能躺在盘上装一致。
+        flag("yellow", "MATERIAL_STALE",
+             f"已交付 asset.json（status={rec['status'] or '—'}）但资产根仍有素材.json："
+             "两份状态语义冲突——交付为准，摘掉旧标记："
+             f"python _rigcheck\\run.py material --asset {d.name} --remove")
+
     # ── 交付指针：绝对 / 树根相对 / 资产目录相对 三种解析，逐个验存在性 ──
     files = (data or {}).get("files") or {}
     # 顶层指针的服装归属：显式 primary_outfit > 选版 gen_outfit > 顶层 refs 的服装层目录。
@@ -906,8 +941,14 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
         flag("red", "INPUT_MISSING",
              f"{empty_dirs[0].name}/ 为空且无 asset.json、无绑定成品：生成件丢失，找回或重新生成")
     if data is None and upstream and not bound.is_dir():
-        flag("yellow", "NOT_DELIVERED",
-             f"有外来 GLB（{upstream[0].parent.name}/ 等 {len(upstream)} 个）但无 asset.json：未过闸门")
+        if _mat:
+            # A7（docs/1006 §四）：已标素材 → 不再黄旗。素材件不走 S1 起的验收，
+            # 但状态要在 status 里可读（rec["material"] 透出，docgen 状态列显示「素材」）。
+            rec["actions"].append(
+                "生成件已标素材（素材.json），不走验收——出库前需删掉该标记重新过闸")
+        else:
+            flag("yellow", "NOT_DELIVERED",
+                 f"有外来 GLB（{upstream[0].parent.name}/ 等 {len(upstream)} 个）但无 asset.json：未过闸门")
 
     rec["has_work"] = (d / ".work").is_dir()
     rec["views"] = sorted(x.name for x in d.iterdir()
@@ -1146,7 +1187,13 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
     # ── 行动清单（「想重新生成什么」就出自这里）──
     if data is None:
         if upstream:
-            rec["actions"].append("外来件未过闸门：S1 起验收（obj_peek / glb_gate）或明确标为素材")
+            if _mat:
+                rec["actions"].append(
+                    "生成件已标素材（素材.json），不走验收——出库前需删掉该标记重新过闸")
+            else:
+                rec["actions"].append(
+                    "外来件未过闸门：S1 起验收（obj_peek / glb_gate），"
+                    f"或标为素材：python _rigcheck\\run.py material --asset {d.name}")
         elif objs:
             rec["actions"].append("生成件已入库未绑定：S1 体检 → S2 绑骨（003-PIPELINE §S1/§S2）")
         elif rec["views"]:

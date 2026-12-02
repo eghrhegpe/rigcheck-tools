@@ -38,7 +38,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from riglib import bind_action, clear_pose, edge_lengths, fetch_tris, mesh_children, neutralize_double_deform, sample_world  # noqa: E402  （edge_lengths/fetch_tris/sample_world：探针侧唯一实现）
+from riglib import bind_action, clear_pose, edge_lengths, fetch_tris, import_model, mesh_children, neutralize_double_deform, sample_world  # noqa: E402  （edge_lengths/fetch_tris/sample_world：探针侧唯一实现；import_model 导入收口 2026-12-02）
 from rigcheck_util import argv_after_ddash, components, gate_mm, repo_rel, stitch, write_json  # noqa: E402  （R9-F3/F6：连通块与闸门口径唯一实现）
 import seam_slip as SS  # noqa: E402
 
@@ -56,9 +56,8 @@ def main():
                     help="导出最坏前 N 帧的变形位置快照（viewer「变形形态」层用）")
     a = ap.parse_args(argv_after_ddash())
 
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.gltf(filepath=os.path.abspath(a.glb))
-    arms = [o for o in bpy.data.objects if o.type == "ARMATURE" and mesh_children(o)]
+    _meshes, arms_all, _ = import_model(a.glb)
+    arms = [o for o in arms_all if mesh_children(o)]
     if not arms:
         print("NO_ARMATURE_WITH_MESH")
         return 2

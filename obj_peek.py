@@ -14,19 +14,8 @@ import sys
 from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rigcheck_util import load_obj_faces, repo_rel  # noqa: E402  （OBJ v/f 解析+焊接映射唯一实现，R16-F6）
-
-
-def _ufind(a, b, parent):
-    """并查集 union（路径压缩）。obj_peek / part_peek 共用的小helper。"""
-    while parent[a] != a:
-        parent[a] = parent[parent[a]]
-        a = parent[a]
-    while parent[b] != b:
-        parent[b] = parent[parent[b]]
-        b = parent[b]
-    if a != b:
-        parent[b] = a
+from rigcheck_util import (load_obj_faces, repo_rel,          # noqa: E402  （OBJ v/f 解析+焊接映射唯一实现，R16-F6）
+                           uf_find, uf_union, weld_key, S3_ZERO_VOL_EPS)  # 并查集/量化键/判据单源（2026-12-02 收口）
 
 
 def peek(path):
@@ -46,7 +35,7 @@ def peek(path):
             elif line.startswith("mtllib"):
                 mtllib = line.split(None, 1)[1].strip() if " " in line else ""
 
-    # 拓扑：边使用次数、连通块（按共享顶点合并）
+    # 拓扑：边使用次数、连通块（按共享顶点合并；uf_union 单源）
     parent = list(range(nv + 1))
     edge_use = defaultdict(int)
     for idx in faces:
@@ -54,21 +43,19 @@ def peek(path):
         for k in range(len(idx)):
             a, b = idx[k], idx[(k + 1) % len(idx)]
             edge_use[(a, b) if a < b else (b, a)] += 1
-            _ufind(base, b, parent)
+            uf_union(parent, base, b)
 
     used = {v for idx in faces for v in idx}
     comps = defaultdict(int)
     for v in used:
-        r = v
-        while parent[r] != r:
-            r = parent[r]
-        comps[r] += 1
+        comps[uf_find(parent, v)] += 1
     sizes = sorted(comps.values(), reverse=True)
 
     # 近似重合顶点：按 0.1 mm 网格量化后统计重复，用来估「焊一下能闭合多少」
+    # （量化键单源 weld_key，与 weld_remap/load_obj_faces 同口径）
     grid = defaultdict(int)
     for x, y, z in zip(xs, ys, zs):
-        grid[(round(x, 4), round(y, 4), round(z, 4))] += 1
+        grid[weld_key(x, y, z)] += 1
     dup = sum(c - 1 for c in grid.values() if c > 1)
 
     boundary = sum(1 for c in edge_use.values() if c == 1)
@@ -80,26 +67,17 @@ def peek(path):
     # （解析+焊接映射来自 load_obj_faces，R16-F6）
     wf = [[remap[v] for v in idx] for idx in faces]
     wparent = list(range(nv + 1))
-
-    def wfind(a):
-        while wparent[a] != a:
-            wparent[a] = wparent[wparent[a]]
-            a = wparent[a]
-        return a
-
     wedge = defaultdict(int)
     for idx in wf:
         base = idx[0]
         for k in range(len(idx)):
             a, b = idx[k], idx[(k + 1) % len(idx)]
             wedge[(a, b) if a < b else (b, a)] += 1
-            ra, rb = wfind(base), wfind(b)
-            if ra != rb:
-                wparent[rb] = ra
+            uf_union(wparent, base, b)
     # 焊后连通块（按代表根归组）
     wcomps = defaultdict(int)
     for v in {v for idx in wf for v in idx}:
-        wcomps[wfind(v)] += 1
+        wcomps[uf_find(wparent, v)] += 1
 
     # 法线一致性：绕向相反的两面共用一条边时，(a,b) 的遍历方向必须相反。
     # 同向 = 至少一张面朝反了（引擎里表现为黑面/翻面）。
@@ -117,14 +95,14 @@ def peek(path):
         p = [coords[i - 1] for i in idx]
         for k in range(1, len(p) - 1):
             a, b, c = p[0], p[k], p[k + 1]
-            vol[wfind(idx[0])] += (
+            vol[uf_find(wparent, idx[0])] += (
                 a[0] * (b[1] * c[2] - b[2] * c[1])
                 - a[1] * (b[0] * c[2] - b[2] * c[0])
                 + a[2] * (b[0] * c[1] - b[1] * c[0])
             ) / 6.0
     neg_vol_comps = sum(1 for v in vol.values() if v < 0)
     # 近似零体积 = 单层薄片（裙片、发片、睫毛这类没有厚度的面），绑骨摆动时会露出背面
-    sheet_comps = sum(1 for v in vol.values() if abs(v) < 1e-8)
+    sheet_comps = sum(1 for v in vol.values() if abs(v) < S3_ZERO_VOL_EPS)
 
     return {
         "file": repo_rel(path),

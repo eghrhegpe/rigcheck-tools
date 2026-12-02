@@ -14,6 +14,15 @@
 import sys, os, math, json
 from collections import defaultdict
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import rigcheck_util  # noqa: E402  （load_obj_faces 焊接映射唯一实现，R16-F6；sha256_of 源件指纹）
+
+# 判据版本（docs/720 freshness 口径，与 part_peek.TOOL_REV 同型单源）：
+# 改判据/加字段时 +1，variant_select 靠它判「读数口径是不是现行的」——
+# 2026-12-02 教训：ae1cd85 加焊接感知前落盘的旧读数因 variant_scan 的 mtime 门控永不重算，
+# 与新口径读数混在 reports/uv/ 里消费端分辨不了（评审 B4-#1/#2）。
+UV_TOOL_REV = 2
+
 
 def uv_island_count(faces_v, faces_vt, vt, n_v):
     """UV 岛数：UV 空间的连通块（纯 Python，OBJ 文本直读）。
@@ -71,6 +80,33 @@ def uv_island_count(faces_v, faces_vt, vt, n_v):
         else:
             corner_key[key] = idx
     return len({find(i) for i in range(len(parent))}) if parent else 0
+
+
+def weld_shell_count(faces_v, remap):
+    """焊后 3D 连通壳数：0.1mm 重映射 + 按共享顶点并查集（721 壳/岛对照口径）。
+
+    与 uv_island_count 的 UV 岛数对照：
+    - 壳数 ≈ 岛数        → 一壳一岛（干净拆件）
+    - 岛数 >> 壳数（未焊）→ 岛数含焊接碎片，先焊再重跑 uv_peek 再判
+    - 壳数 >> 1 且脸碎   → 生成端碎壳脸（v3 实测 1,568 壳），本地贴图修补不可根除
+    """
+    parent = list(range(len(remap) + 1))
+
+    def find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    for idx in faces_v:
+        base = remap.get(idx[0], idx[0])
+        for vi in idx[1:]:
+            b = remap.get(vi, vi)
+            ra, rb = find(base), find(b)
+            if ra != rb:
+                parent[rb] = ra
+    used = {remap[vi] for f in faces_v for vi in f if vi in remap}
+    return len({find(v) for v in used}) if used else 0
 
 
 def parse_uv(path):
@@ -153,6 +189,18 @@ def main(path, json_out=None):
     overlap_ratio = overlapped_cells / max(len(overlap_cells), 1)
     islands = uv_island_count(faces_v, faces_vt, vt, v_count)
 
+    # 721 壳/岛对照 + 焊接感知：岛数可能被「同坐标重复顶点碎片」虚高（v1su 实测 1,408 岛 → 焊后 26 壳）。
+    nv3, _, faces3d, remap, weld_nv = rigcheck_util.load_obj_faces(path)
+    weld_shells = weld_shell_count(faces3d, remap)
+    dup_verts = nv3 - weld_nv
+    dup_vert_pct = round(100.0 * dup_verts / max(1, nv3), 1)
+    # 岛数闸门只在「壳数与岛数同量级」时可信；未焊件重合顶点占比高时岛数虚高。
+    # 评审 B4-#3（2026-12-02）：只看 dup>=20% 会漏掉**逐面布线**的未焊件——混元 v1
+    # 1913 岛 vs 焊后 2 壳（956×）但重合顶点 0.0%（它不是同坐标碎片，是每面自成一岛），
+    # 旧闸门不告警 → 消费端按 721 口径读 weld_shells=2 恰好读成「完美焊件」。补岛/壳比通道。
+    island_inflated = weld_shells < islands // 2 and (
+        dup_vert_pct >= 20.0 or islands / max(1, weld_shells) >= 10)
+
     tex_missing = []
     tex_found = 0
     seen = set()
@@ -186,6 +234,8 @@ def main(path, json_out=None):
     print(f"  uv_overlap={overlap_ratio:.3f}   (64x64 栅格; >0.05 → 重叠串色, 对称件除外)")
     print(f"  degenerate_vt={degenerate}   (>0 → 塌缩采样条纹)")
     print(f"  uv_islands={islands}   (>200 → 禁岛选拆件/采样型取色, AGENTS 岛数闸门)")
+    print(f"  weld_shells={weld_shells}  dup_vert={dup_vert_pct}%   "
+          f"(721 壳/岛对照: 壳≈岛=干净拆件; 壳<<岛=未焊件岛数虚高)")
     print(f"  mtllib={mtllib}  textures_found={tex_found}")
     for m in tex_missing:
         print("  !! " + m)
@@ -193,6 +243,9 @@ def main(path, json_out=None):
         verdict = "零/退化 UV → 禁止进 S5"
     elif tex_missing:
         verdict = "UV 在, 贴图链断 → 先补 mtl/贴图"
+    elif island_inflated:
+        verdict = (f"未焊件：岛数含焊接碎片（{islands} 岛 vs 焊后 {weld_shells} 壳, 重合顶点 {dup_vert_pct}%）"
+                   f"→ 先 obj_peek 焊接、焊后重跑本工具再判岛数闸门")
     elif overlap_ratio > 0.5:
         verdict = ("UV 大面积重叠 → 图集烘焙会串色; 走顶点色/烘焙通道前先重排 UV "
                    "(芳乃走顶点色正是这个原因)")
@@ -204,11 +257,17 @@ def main(path, json_out=None):
     if json_out:
         _write_json(json_out, {
             "file": os.path.basename(path), "vt": n_vt,
+            # 源件指纹 + 判据版本（docs/720 freshness 口径）：没有它们，判据升级后旧读数
+            # 因 mtime 门控永不重算、且与 GLB 读数（无 weld 概念）缺键难辨——评审 B4-#1。
+            "src_sha": rigcheck_util.sha256_of(path, short=16),
+            "tool_rev": UV_TOOL_REV,
             "faces": len(faces_v), "uv_tri": n_tri,
             # 147 B5: bbox 面积改名 uv_bbox_area；旧键 uv_coverage 留一版兼容（读侧过渡）
             "uv_bbox_area": round(coverage, 4), "uv_coverage": round(coverage, 4),
             "uv_overlap": round(overlap_ratio, 4),
             "degenerate_vt": degenerate, "uv_islands": islands,
+            "weld_shells": weld_shells, "dup_vert_pct": dup_vert_pct,
+            "weld_hint": island_inflated,
             "mtllib": mtllib, "textures_found": tex_found, "tex_missing": tex_missing,
             "verdict": verdict,
         })

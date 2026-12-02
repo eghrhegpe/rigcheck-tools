@@ -216,6 +216,9 @@ def defect_meta(fp):
                 "poses_selected": d.get("poses_selected"),
                 "src": d.get("glb") or d.get("source") or d.get("blend") or "",
                 "probe_ref": d.get("probe_ref") or "",
+                # R27-F2：全量接缝真值标志——新导出器带 seam_worst_mm，老读数没有。
+                # 前端 matchAssetDefect 拿它在同 stem 候选里挑全量件，别再按 mtime 让 sample-only 旧件冒充。
+                "seam_worst_mm": d.get("seam_worst_mm"),
             }
     _META_CACHE[fp] = (mt, meta)
     return meta

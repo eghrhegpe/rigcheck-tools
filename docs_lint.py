@@ -79,7 +79,55 @@ def lint(root: Path):
         if not (docs / m.group(1)).exists():
             problems.append(f"README 清单指向不存在的 docs/{m.group(1)}")
 
-    # ② docs 内部互引（docs/*.md + AGENTS.md）
+    # ⑥ 头部元数据是索引的唯一人工位（2026-12-02 拍板，ADR-006 选 A；写法见 _rigcheck/docs_meta.py）
+    #     翻方向的动机：这张表原本 185 行手写、每篇正文又各有一句自述——同一事实维护两处，
+    #     就是锐评台账 R7 一整轮手抄漂移的温床。生成块 + 头部缺检 = 让「副本」不可能再存在。
+    import docs_meta
+
+    if "<!-- auto:docs-index -->" not in readme_text:
+        problems.append("docs/README.md 的「全量清单」不是 `auto:docs-index` 生成块——"
+                        "手写表下次 `table --write` 会被整段覆盖，且手抄漂移无人拦")
+    else:
+        body = readme_text.split("<!-- auto:docs-index -->", 1)[1].split("<!-- /auto", 1)[0]
+        outside = readme_text.replace(body, "")
+        hand = re.findall(r"^\|\s*\[`(\d{3,4}-[\w\-.]+\.md)`\]", outside, re.M)
+        if hand:
+            problems.append(f"docs/README.md 生成块之外还有 {len(hand)} 行手写索引：{hand[:4]}…"
+                            "——人工位在文档头部四行，删掉这些副本")
+    n_long = 0
+    for p, text in docs_meta.iter_docs(docs):
+        if p.name == "README.md":
+            continue
+        h = docs_meta.headers_of(text)
+        miss = [k for k in docs_meta.KEYS if not h.get(k)]
+        if miss:
+            problems.append(f"docs/{p.name}：缺头部元数据 {miss}（一句话/服役/来源/状态，见 docs_meta.py）")
+            continue
+        if h["服役"] not in docs_meta.SERVICES:
+            problems.append(f"docs/{p.name}：服役 `{h['服役']}` 不在 {docs_meta.SERVICES}")
+        if len(h["一句话"]) > 240:
+            n_long += 1
+    if n_long:
+        infos.append(f"{n_long} 篇头部「一句话」超 240 字——索引只展示前 ~160 字，"
+                     "细节请留在正文（头部太长等于把索引又抄了一遍）")
+
+    # ⑦ 服役=证据 的件被「现役入口层」（AGENTS / skill）点名 → 提醒（不是红：
+    #     AGENTS 死路表本来就按号引证据）。但数量要看得见，否则证据档案会慢慢变成事实口径。
+    ent = (root / "AGENTS.md").read_text(encoding="utf-8", errors="replace") if (root / "AGENTS.md").exists() else ""
+    for sp in (root / ".agents" / "skills").rglob("*.md") if (root / ".agents").exists() else []:
+        ent += sp.read_text(encoding="utf-8", errors="replace")
+    ev_hit = []
+    for p, text in docs_meta.iter_docs(docs):
+        h = docs_meta.headers_of(text)
+        if h.get("服役") != "证据":
+            continue
+        num = p.name.split("-")[0]
+        if num.isdigit() and re.search(r"(?<![\d])" + num + r"(?![\d])", ent):
+            ev_hit.append(num)
+    if ev_hit:
+        infos.append(f"AGENTS / skill 点名引用了 {len(ev_hit)} 篇服役=证据的文档（{', '.join(ev_hit[:10])}…）："
+                     "引出处合法，但别把证据档案当现行口径读——需要长期生效的那条应抽进教程层（tutorial-map §三）")
+
     targets = sorted(docs.glob("*.md")) + ([root / "AGENTS.md"] if (root / "AGENTS.md").exists() else [])
     for md in targets:
         text = md.read_text(encoding="utf-8", errors="ignore")

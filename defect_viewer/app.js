@@ -1068,9 +1068,16 @@ function renderVariantSelection(pm, names) {
     return `<div class="sel-metric"><div class="sel-lbl">${esc(m.label)}（越低越好 · 条长按本批最大值归一，仅展示）</div>${rows}</div>`;
   }).join('');
   const warns = (sel.warn || []).map(w => `⏳ ${esc(w)}`).join('<br>');
+  // uv_islands 旁挂列（720 §三② 归口 / 评审 B4-#5：首版透出了却零呈现）。只读数不排序——
+  // 同源内比较有判别力，跨源是不同量纲（混元逐面布线 vs Tripo 一致布线），脚注写明。
+  const uvRows = vs.filter(v => v.uv_islands != null);
+  const uvBlock = uvRows.length ? `<div class="sel-metric"><div class="sel-lbl">UV 岛数（只随读数展示，不参与排序；判别力=同源内，跨源是不同量纲）</div>${
+    uvRows.map(v => `<div class="sel-row${v.is_baseline ? ' top' : ''}" data-name="${esc(v.name)}">
+      <span class="sel-name">#${v.rank} ${esc(stemOf(v.name))}${v.uv_freshness && v.uv_freshness !== 'fresh' ? ' ⏳' + (FRESH_MARK[v.uv_freshness] || v.uv_freshness) : ''}</span>
+      <span class="sel-val">${Number(v.uv_islands).toLocaleString()}${v.uv_freshness === 'unpinned' ? '（无指纹）' : ''}</span></div>`).join('')}</div>` : '';
   chart.innerHTML = `<div class="sel-baseline${base.registered_baseline && !base.pointer_matches ? ' warn' : ''}">
       🧭 候选基准版：<b>${esc(stemOf(base.name))}</b> · ${esc(base.basis || '按落盘排序')}<br>${note}${warns ? '<br>' + warns : ''}</div>
-    ${metricRows}
+    ${metricRows}${uvBlock}
     <div class="sel-foot">${esc(sel.caveat || '')}<br>
       可复核：<code>python _rigcheck\\variant_select.py --asset "${esc(sel.asset || '')}"</code>
       · 重算逐件：<code>python _rigcheck\\variant_scan.py --asset "${esc(sel.asset || '')}" --force</code></div>`;
@@ -1573,8 +1580,18 @@ async function renderUVPane() {
     .then(v => { cacheSet('uv', dir, v); return v; }));
   const uv = await cacheGet('uv', dir);
   hdrAge('uvAsset', dir, 'uv', dir);
-  const rs = uv.reports || [];
   if (uv.error) { body.innerHTML = `<div class="irep">⚠ ${uv.error}</div>`; renderUVHot([], dir); return; }
+  const rs0 = uv.reports || [];
+  // 评审 B4-#6（2026-12-02）：_uvreports glob 整个 reports/uv/<资产>/，B4 归口后 OBJ 生成源的
+  // uv_peek 读数也在这里——它们无 rev/island_density/vram_mb 等字段，混进本页表格渲染出
+  // undefined 与全 — 列。本页口径 = GLB 交付件三问，OBJ 源读数过滤掉（变体页有 uv_islands 呈现）。
+  // error 早退在前：error 时 rs0 未消费，过滤块不执行。
+  const rs = rs0.filter(x => (x.file || '').toLowerCase().endsWith('.glb') || !!x.rev);
+  if (rs.length < rs0.length) {
+    const skipped = rs0.length - rs.length;
+    body.insertAdjacentHTML('afterbegin',
+      `<div class="irep">已隐去 ${skipped} 份 OBJ 生成源读数（uv_peek，无 GLB 三问字段）——白模岛数看变体页「UV 岛数」块。</div>`);
+  }
   if (!rs.length) {
     body.innerHTML = `<div class="guide">该资产指针 GLB 尚无 UV 读数。登记：<br>
       <code>python _rigcheck\\variant_scan.py --asset "${dir}"</code>（认 files.glb 指针跑 glb_uv_peek --json）<br>
@@ -1841,9 +1858,28 @@ function matchAssetDefect(a, prefix) {
   // 但内部 src 是读数自报的权威字段（AGENTS：宁空勿错反而指这种场景要认字段）。
   const srcStem = m => (((m?.src_name || m?.src || m?.glb || m?.source || '')).split(/[\\/]/).pop() || '')
     .replace(/\.[^.]+$/, '').toLowerCase();
-  const exact = want && own.find(m => srcStem(m) === want || jsonStemOf(m.name, prefix).toLowerCase() === want);
-  if (exact) return { meta: exact, how: 'exact' };
-  if (own.length) return { meta: own[0], how: 'older' };
+  const exact = want && own.filter(m => srcStem(m) === want || jsonStemOf(m.name, prefix).toLowerCase() === want);
+  // 评审 E1/E2-#1（2026-12-02）：structure 模式新件恒写 seam_worst_mm: 0.0（deform 才建接缝对），
+  // `!=null` 会把 0 当全量真值 → older 回退里压过旧 deform 全量件。mode 后端已透出（viewer_serve.py），补守卫。
+  // 注意与 1975 行模块级 `let seamFull`（页面状态）撞名——helper 带 has 后缀避开（152：模块顶层重复绑定教训）。
+  const seamHasFull = m => m.seam_worst_mm != null && m.mode !== 'structure';
+  if (exact && exact.length) {
+    // R27-F2（docs/703 §九）：「精确 stem」可能命中多个候选——旧 sample-only 件与新全量真值件
+    // 同 stem（碧蓝实测：旧 defect_unicorn.json（无 seam 字段，sample-only）抢占，新
+    // defect_unicorn_animated.json（seam=448.3 全量）不被选，seam_truth.full 假降级。
+    // 2026-12-02 评审 E1/E2-#6 核实：注释原写的 defect_unicorn_seam.json 盘上不存在，已改名）。
+    // 硬规则：**同 stem 里全量真值（带 seam_worst_mm）优先**，
+    // 同为全量取 mtime 新的；都无接缝字段（老读数/结构模式）才退回 mtime 序。
+    const full = exact.filter(seamHasFull);
+    const pick = full.length ? full.sort((x, y) => y.mtime - x.mtime)[0] : exact[0];
+    return { meta: pick, how: 'exact' };
+  }
+  if (own.length) {
+    // 同资产回退也先全量后 mtime：指针 stem 对不上时（改名/换了 stem 规则），别让旧 sample-only 件
+    // 靠 mtime 挡在新全量件前面（R26-F2 同源）。
+    const full = own.filter(seamHasFull);
+    return { meta: full.length ? full.sort((x, y) => y.mtime - x.mtime)[0] : own[0], how: 'older' };
+  }
   return { meta: null, how: want ? 'none' : 'no-glb' };
 }
 
@@ -1875,6 +1911,11 @@ function renderHome() {
     return;
   }
   const a = curAsset;
+  // 素材标记（评审 A7-F5）：快照 a.material 在盘且无交付 status 时显示「素材」徽标——
+  // 数据已在 status.json，首版前端只认 a.status，素材资产徽标显示「未知」。
+  // material 与 status 并存时 MATERIAL_STALE 黄旗已在 hflags，徽标以交付 status 为准（同 status_scan/docgen）。
+  const matBadge = (a.material && !a.status)
+    ? `<span class="status-badge mat" title="${esc(a.material.reason || '已标素材（不走验收）')} · 摘标记：run.py material --asset … --remove">素材</span>` : '';
   const ds = a.deform_summary || {};
   const anim = a.anim_summary || {};
   const clips = Object.keys(anim);
@@ -1903,10 +1944,10 @@ function renderHome() {
     <div class="hero-visual">${visual || '<div class="hero-placeholder"><strong>暂无 3D 分色或立绘</strong>可进入「变体」页渲染分色图，或「素材」页登记立绘。</div>'}
       ${basisTag}
       <div class="hero-caption"><div><h2>${esc(a.dir)}</h2><p>${a.files?.glb?.exists ? `指针 GLB · ${a.files.glb.mb}MB` : '指针 GLB 缺失'} · ${a.tri ? a.tri.toLocaleString() + ' tri' : '面数未知'}</p></div>
-      <span class="status-badge ${statusClass(a.status)}">${statusLabel(a.status)}</span></div>
+      ${matBadge || `<span class="status-badge ${statusClass(a.status)}">${statusLabel(a.status)}</span>`}</div>
     </div>
     <div class="hero-info">
-      <div class="hero-status panel-card"><div><div class="big">S${stage} · ${statusLabel(a.status)}</div><div class="sub">${a.gate_mm ? `gate ${a.gate_mm}mm（身高 × 0.9%）` : '暂无 gate 读数'}${hit.meta ? ` · ${matchNote(hit.how)}` : ''}</div></div></div>
+      <div class="hero-status panel-card"><div><div class="big">${stage >= 0 ? 'S' + stage + ' · ' : ''}${matBadge ? '素材（不走验收）' : statusLabel(a.status)}</div><div class="sub">${a.gate_mm ? `gate ${a.gate_mm}mm（身高 × 0.9%）` : '暂无 gate 读数'}${hit.meta ? ` · ${matchNote(hit.how)}` : ''}</div></div></div>
       <div class="home-metrics">
         <div class="home-metric"><span>形变峰值${pk && !pk.full ? '<small style="font-size:9px;color:var(--dim)"> worst0</small>' : ''}</span><strong>${pk ? pk.mm + '<small style="font-size:10px;color:var(--dim)"> mm</small>' : '—'}</strong></div>
         <div class="home-metric"><span>超线边${ov && !ov.total ? '<small style="font-size:9px;color:var(--dim)"> 最坏5姿态</small>' : ''}</span><strong>${ov ? ov.n.toLocaleString() : '—'}</strong></div>
@@ -2300,7 +2341,17 @@ function renderDefectOverview() {
       const btn = warn.querySelector('[data-testid="vw-defect-warn-own"]');
       if (btn) btn.onclick = () => switchData(hit.meta.file, { tab: 'defect' });
     } else if (own && how === 'exact') {
-      warn.hidden = true;
+      // 评审 E1/E2-#2（2026-12-02）：exact 命中多件时不再恒隐藏——选到「无全量真值」的旧
+      // sample-only 件（R27-F2 的病灶）用户只能从接缝卡一句旁证里看出来。exact 且带接缝
+      // 字段时披露选件依据；exact 但不带（老读数/结构模式）亮黄条提示降级口径。
+      const m = hit?.meta || {};
+      if (m.seam_worst_mm != null && m.mode !== 'structure') {
+        warn.hidden = true;
+      } else {
+        warn.hidden = false; warn.className = 'dwarn';
+        warn.innerHTML = `⚠ 本读数 <b>${esc(m.name || srcName)}</b> 无全量接缝真值（老 sample-only 或结构模式导出），`
+          + `接缝卡按「仅样本」口径显示——补全量：台账 → 进门分析 → 指针 GLB 跑「出 defect 数据」+ <code>--poses</code>。`;
+      }
     } else if (own && how === 'older') {
       warn.hidden = false; warn.className = 'dwarn';
       warn.innerHTML = `⚠ 本读数来自 <b>${esc(srcName)}</b>，不是指针件 <b>${esc(glbStemOf(curAsset) + '.glb')}</b>——`
