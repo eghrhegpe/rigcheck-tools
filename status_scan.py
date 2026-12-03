@@ -1226,7 +1226,7 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
             except Exception:
                 gtext = ""
             gm = (re.search(r"当前\s*G\s*([0-4])(?:\s*完)?", gtext)
-                  or re.search(r"生成侧[阶段：:]\s*G\s*([0-4])", gtext))
+                  or re.search(r"生成侧[阶段：:]?\s*G\s*([0-4])", gtext))
             if gm:
                 rec["stage_gen"] = f"G{gm.group(1)}"
 

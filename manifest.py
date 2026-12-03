@@ -351,6 +351,9 @@ def main():
                          "带 --outfit 写 `files.outfits.<服装>.stage`。形如 S4 / S3.5。"
                          "单用 = 只改这一个键（1005 §七之二 决策：阶段指针落到服装层，"
                          "asset.json 是机读真源，说明.md 只留人读入口）")
+    ap.add_argument("--stage-gen", default="",
+                    help="把生成侧 G-阶段写进 `files.stage_gen`（ADR-007）。形如 G0–G4。"
+                         "单用 = 只改这一个键，与 --stage 互斥")
     ap.add_argument("--note", action="append", default=[])
     ap.add_argument("--reset-limits", action="store_true",
                     help="显式清空 known_limits 再只写本次 --note"
@@ -591,6 +594,32 @@ def main():
         _rewrite_preserving(args.out, _set_stage)
         where = f"files.outfits.{outfit}.stage" if outfit else "files.stage"
         print(f"STAGE {args.out}：{where} = {stage_norm}")
+        raise SystemExit(0)
+
+    # --stage-gen（ADR-007）：生成侧 G-阶段进台账。与 --stage 同款 metadata-only 单键写。
+    if args.stage_gen:
+        raw = args.stage_gen.strip()
+        m = re.fullmatch(r"[Gg]([0-4])", raw)
+        if not m:
+            _die(f"--stage-gen 形如 G0–G4，收到 {raw!r}")
+        gen_norm = "G" + m.group(1)
+        if not os.path.exists(args.out):
+            _die(f"--stage-gen 找不到 asset.json：{args.out}")
+        if any((args.blend, args.glb, args.gate, args.probe, args.anim, args.gen,
+                args.gen_variant, args.note, args.reset_limits, args.stamp_sha,
+                args.backfill_over, args.ref_view, args.ref_art, args.primary_outfit,
+                args.stage)):
+            _die("--stage-gen 只改阶段键，不与其他写参数同用"
+                             "（整份重建请随后单独跑一次）")
+
+        def _set_stage_gen(d):
+            fl = d.get("files")
+            if not isinstance(fl, dict):
+                _die("asset.json 没有 files 段，--stage-gen 不知道该写哪")
+            d["files"] = {**fl, "stage_gen": gen_norm}
+
+        _rewrite_preserving(args.out, _set_stage_gen)
+        print(f"STAGE {args.out}：files.stage_gen = {gen_norm}")
         raise SystemExit(0)
 
     # 防呆（2026-12-01）：没有任何交付/探针输入就重建 = 把已有 asset.json 洗成空壳。
