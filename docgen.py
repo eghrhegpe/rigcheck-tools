@@ -601,14 +601,16 @@ def _render_uv_census(root: Path, truth: dict) -> str:
 
 
 GENERATORS = {
-    "assets-status": (_render_assets_status, ("README.md",)),
-    "assets-overview": (_render_assets_overview, ("docs/900-*.md",)),
+    # 「资产现状表」两块（assets-status / assets-overview）已于 2026-12-03 退役：
+    # 资产账随六仓迁移进入独立仓 rigcheck-assets，主仓 README/900 不再承载资产，
+    # 两块的真源（主仓 status.json）扫到 0 资产、块体真源塌缩拒写。
+    # 渲染器 `_render_assets_status`/`_render_assets_overview` 保留在文件内——
+    # rigcheck-assets 仓若将来要动态表，直接把注册抄回去即可（无需重写渲染器）。
     "tool-count": (_render_tool_count, ("docs/016-*.md",)),
     "tool-count-short": (_render_tool_count_short,
                           ("docs/README.md", "README.md")),
     "critique-rounds": (_render_critique_rounds, ("docs/critiques/README.md",)),
     "critique-open": (_render_critique_open, ("docs/critiques/README.md",)),
-    "anim-summary": (_render_anim_summary, ("docs/003-PIPELINE.md",)),
     "docs-index": (_render_docs_index, ("docs/README.md",)),
     "critique-coverage": (_render_critique_coverage,
                            ("docs/critiques/README.md",)),
@@ -617,9 +619,8 @@ GENERATORS = {
 }
 
 # 生成块的**真源**（仓库相对 glob）。用来判「现算为什么变空」——见 block_guard。
+# （assets-status / assets-overview 的条目随两块退役而摘除，见 GENERATORS 上方注释。）
 SOURCES = {
-    "assets-status": ("_rigcheck/reports/status.json",),
-    "assets-overview": ("_rigcheck/reports/status.json",),
     # 真源仍按**盘上** glob 数（block_guard 判的是「源目录还在不在」，与计数口径无关）；
     # 而块里的**数字**认工具仓 HEAD——两套口径各自解决一件事：源塌缩拒写、WIP 不污染计数。
     # 详见 _tool_counts 的 docstring。
@@ -628,12 +629,6 @@ SOURCES = {
     "critique-rounds": ("_rigcheck/reports/critique/ledger.json",),
     "critique-open": ("_rigcheck/reports/critique/ledger.json",),
     "critique-coverage": ("_rigcheck/reports/critique/ledger.json",),
-    # 原声明带 `*/*/*/asset.json`（服装层台账），实测**全仓 0 命中且渲染器根本不读它**：
-    # `_render_anim_summary` 走 status.json 的 `truth["assets"]` 顶层 `files.glb`，
-    # 而 AGENTS 目录约定写「子目录旧副本一律删掉」、`1001` 把服装层读数放 `files.outfits`。
-    # 声明一个恒 0 的源 = block_guard 的「真源命中数」在骗人（多源歧义在生成器侧的实例）。
-    # 服装层指针的动作段数尚未进这块——挂 `1005` §七 余项，不在这里偷偷加行。
-    "anim-summary": ("_rigcheck/reports/status.json", "*/asset.json"),
     "docs-index": ("docs/[0-9]*.md",),
     "uv-census": ("_rigcheck/reports/uv/*/*.json",),
     # 决策表真源 = 各 ADR 文件本身（H1 标题 + 「状态」行），不是任何台账 JSON。
@@ -748,7 +743,11 @@ def _targets(root: Path) -> list[Path]:
             out += sorted(root.glob(pat))
     # 兜底：任何含生成块记号的 md 都值得检查。
     # 跳过第三方/依赖目录（upstream 有 392 篇 md，与 toollint.SKIP_DIRS 同纪律，R10-F5）。
-    skip_parts = {"_rigcheck", ".git", "upstream", "node_modules", "venv", ".venv"}
+    # 四个嵌套独立仓（rigcheck-*/，各自带 .git，2026-12-03 六仓分治）：
+    # 主仓的 table 检查只看本仓文档，嵌套仓的 说明.md/生成块由各仓自己的检查管，
+    # 否则主仓 status 扫到 0 资产时会把嵌套仓里的 fact 占位符全判过期（跨界假红）。
+    skip_parts = {"_rigcheck", ".git", "upstream", "node_modules", "venv", ".venv",
+                  "rigcheck-assets", "rigcheck-binding", "rigcheck-dist", "rigcheck-open"}
     for p in sorted(root.glob("**/*.md")):
         if skip_parts & set(p.parts):
             continue
