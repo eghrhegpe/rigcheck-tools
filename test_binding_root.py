@@ -165,5 +165,43 @@ class T4_槽位回找(unittest.TestCase):
         self.assertNotIn("_待分线", a["files"]["glb"]["path"])
 
 
+
+class T5_按线子目录(unittest.TestCase):
+    """`绑定工作区（tripo-p2.0）` 这类带线名的交付目录必须被扫描侧认出来。
+
+    真树踩过：slots.deliver_subdirs 只认精确名 `绑定成品`/`绑定工作区`，
+    把丛雨三件搬进 `和服/绑定工作区（tripo-p2.0）/` 后版本链从 3 掉到 0，
+    status 却仍报绿（PASS_WITH_LIMITS）——「看不见」比「报红」危险。
+    """
+
+    def test_deliver_subdirs_sees_line_suffix(self):
+        import tempfile
+        from pathlib import Path
+        import slots
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td) / "和服"
+            (d / "绑定工作区（tripo-p2.0）").mkdir(parents=True)
+            (d / "绑定成品").mkdir()
+            names = [n for n, _ in slots.deliver_subdirs(d)]
+        self.assertEqual(names, ["绑定成品", "绑定工作区（tripo-p2.0）"])
+
+    def test_is_deliver_dir_prefix_but_is_deliver_exact(self):
+        import slots
+        self.assertTrue(slots.is_deliver_dir("绑定工作区（hunyuan3d-3.1）"))
+        self.assertTrue(slots.is_deliver_dir("绑定成品"))
+        self.assertFalse(slots.is_deliver_dir("绑定成品说明"))
+        self.assertFalse(slots.is_deliver("绑定工作区（tripo-p2.0）"))   # 精确名不含线名
+
+    def test_outfit_dir_with_line_subdir_counts_as_outfit(self):
+        """服装层只有「参考图 + 绑定工作区（线）」时也要认成服装层（否则件全丢）"""
+        import tempfile
+        from pathlib import Path
+        import status_scan as ss
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td) / "校服"
+            (d / "参考图").mkdir(parents=True)
+            (d / "绑定工作区（tripo-p2.0）").mkdir(parents=True)
+            self.assertTrue(ss._is_outfit_dir(d))
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
