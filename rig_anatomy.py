@@ -12,7 +12,7 @@
   **单看探针会把坏绑定判成好绑定。** 本脚本补的就是这条缺失的证据。
 
 判词口径（实现全在 `rig_families.py`，与 `glb_gate` 共用一份，勿在此另写）：
-  - 主骨自身权重 <1% 且同族 twist/tweak 子骨 >0 → `TWIST_FED`
+  - 主骨自身权重 <1% 且同族 twist/tweak 子骨 >5% → `TWIST_FED`（FAIL 仅 CORE 铰链）
     （形变由子骨代偿，主骨转动无直接作用，铰链处无混合）
   - 整族 0 权重 → `EMPTY_CHAIN`（主链 FAIL / 末梢 WARN；这条链不动）
   - 单骨权重占比 > 40% → `TOO_DOMINANT`（整片糊在一根骨上，只 WARN）

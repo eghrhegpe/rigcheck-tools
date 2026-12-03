@@ -570,7 +570,7 @@ def _render_uv_census(root: Path, truth: dict) -> str:
     import glb_uv_peek
     base = Path(root) / "_rigcheck" / "reports" / "uv"
 
-    rows = ["| 资产 | GLB | rev | UV 岛 | 岛级 median px/m | 会糊岛（占表面%） | 大岛最糊 px/m | 材质 | 贴图尺寸 | 显存 MB | 主判词 |",
+    rows = ["| 资产 | GLB | rev | UV 岛（焊后优先） | 岛级 median px/m | 会糊岛（占表面%） | 大岛最糊 px/m | 材质 | 贴图尺寸 | 显存 MB | 主判词 |",
             "|---|---|---|---|---|---|---|---|---|---|---|"]
     n = 0
     for rp in sorted(base.glob("*/*.json")):
@@ -578,7 +578,12 @@ def _render_uv_census(root: Path, truth: dict) -> str:
             d = _json.loads(rp.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        if not isinstance(d, dict) or "uv_islands" not in d:
+        # R38-F5：比较/展示只认焊后口径（docs/723）。OBJ 读数带 uv_islands_welded；
+        # GLB 读数没有 welded 键（其岛定义按（世界坐标, UV）建键，重复坐标已合并）。
+        isl_n = d.get("uv_islands_welded") if isinstance(d, dict) else None
+        if isl_n is None and isinstance(d, dict):
+            isl_n = d.get("uv_islands")
+        if isl_n is None:
             continue
         isl = d.get("island_density") or {}
         desc = d.get("tex_desc") or "无"
@@ -586,7 +591,7 @@ def _render_uv_census(root: Path, truth: dict) -> str:
         rev_s = rev if rev == glb_uv_peek.REV else f"⚠ {rev or '无 rev'}"
         blur = ("—" if isl.get("blurred_lt500") is None
                 else f"{isl.get('blurred_lt500')}（{isl.get('blur_area_pct', 0)}%）")
-        rows.append(f"| {rp.parent.name} | `{d.get('file', '—')}` | {rev_s} | {d.get('uv_islands')} "
+        rows.append(f"| {rp.parent.name} | `{d.get('file', '—')}` | {rev_s} | {isl_n} "
                     f"| {isl.get('median', '—')} | {blur} | {isl.get('worst_major', '—')} "
                     f"| {d.get('materials')} | {desc} | {d.get('vram_mb', '—')} | {d.get('verdict_code', d.get('verdict', '—'))} |")
         n += 1

@@ -347,7 +347,9 @@ def run(cmd: list[str], label: str, keep=None, verbose=False) -> subprocess.Comp
                     break
     # R8-F3：keep 是「人读 print 文案」当机器摘要用。探针改措辞 → 摘要静默吞成 0 行，
     # 这里至少喊一声；根治靠 R8-F2 的 JSON 通道，DIGEST 是过渡。
-    if keep and not verbose and shown == 0 and p.stdout.strip() and p.returncode == 0:
+    # R38-F38：不再要求 rc==0——探针判 FAIL（rc=1）恰恰是最该让人看的场合，
+    # 原条件把「措辞失效 + 判定不合格」同时发生的告警整个吞掉。
+    if keep and not verbose and shown == 0 and p.stdout.strip():
         print("    注意： keep 关键词 0 命中但 stdout 非空——探针文案可能改了（DIGEST 需同步）")
     if p.returncode not in (0, 1):
         tail = (p.stderr or p.stdout).strip().splitlines()[-6:]

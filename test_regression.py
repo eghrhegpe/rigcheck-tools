@@ -201,6 +201,43 @@ class TestRigFamilies(unittest.TestCase):
         self.assertIn("FAIL", self._levels(v["findings"], "TWIST_FED"))
         self.assertEqual(v["verdict"], "SUSPECT")
 
+    # ── R38-F59/F66/F67 回归钉 ──
+    def test_suffix_without_separator_is_order_independent(self):
+        """Spine01..06（无 `.`/`_` 分隔符）的头颈回退不许依赖输入顺序。"""
+        names = [f"Spine{i:02d}" for i in range(1, 7)]
+        a = rig_families.classify_all(names)
+        b = rig_families.classify_all(list(reversed(names)))
+        picked = lambda c: {k: v[0] for k, v in c.items()  # noqa: E731
+                            if v[0] in ("head", "neck")}
+        self.assertEqual(picked(a), {"Spine06": "head", "Spine05": "neck"})
+        self.assertEqual(picked(a), picked(b), "打乱输入后头颈指派颠倒（R38-F59）")
+
+    def test_twist_below_five_percent_is_not_flagged(self):
+        """主骨 <1% + twist 子骨 0.9%（低于 >5% 口径）= 正常解剖，不许判 TWIST_FED。"""
+        mass = {"DEF-upper_arm.L": 0.5, "DEF-upper_arm_twist.L": 0.9,
+                "DEF-forearm.L": 40, "DEF-thigh.L": 30, "DEF-calf.L": 28.6}
+        v = rig_families.verdict(mass, names=list(mass.keys()))
+        self.assertEqual(self._levels(v["findings"], "TWIST_FED"), [])
+        self.assertEqual(v["verdict"], "OK")
+
+    def test_non_core_twist_fed_is_warn_only(self):
+        """head 主骨 0.15% + head_ik 8%：TWIST_FED 只 WARN，不许把 verdict 打成 SUSPECT。"""
+        mass = {"DEF-upper_arm.L": 25, "DEF-forearm.L": 25,
+                "DEF-thigh.L": 25, "DEF-calf.L": 16.75,
+                "DEF-head": 0.15, "DEF-head_ik": 8.0, "DEF-spine": 0.10}
+        v = rig_families.verdict(mass, names=list(mass.keys()))
+        self.assertIn("WARN", self._levels(v["findings"], "TWIST_FED"))
+        self.assertNotIn("FAIL", self._levels(v["findings"], "TWIST_FED"))
+        self.assertEqual(v["verdict"], "OK")
+
+    def test_helper_head_ik_does_not_block_head_fallback(self):
+        """名为 head_ik 的辅助骨不许让 DEF-spine.005/.006 留在 spine 族（R38-F67）。"""
+        cls = rig_families.classify_all(
+            ["DEF-spine", "DEF-spine.004", "DEF-spine.005", "DEF-spine.006", "head_ik"])
+        self.assertEqual(cls["DEF-spine.005"][0], "neck")
+        self.assertEqual(cls["DEF-spine.006"][0], "head")
+        self.assertEqual(cls["head_ik"], ("head", True))
+
 
 # ───────────────────────── glb_gate（合成最小 GLB） ─────────────────────────
 class _Glb:
