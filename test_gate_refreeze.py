@@ -7,7 +7,10 @@
   ② 新 gate FAIL 必须升成 BLOCKED（worst wins）；
   ③ 旧 anim_probe 超线、旧 bind 不是 ok 时同样不许把状态洗白；
   ④ 旧 reasons（deform/anim 维度判词）保留，已不成立的 gate 判词剔掉；
-  ⑤ 旧 bind / known_limits / deform_probe 块原样保留，glb_gate 换新读数且带 tool_rev。
+  ⑤ 旧 bind / known_limits / deform_probe 块原样保留，glb_gate 换新读数且带 tool_rev；
+  ⑥ `--outfit` 子块走同一套 reasons 合并（旧 FAIL 判词不许残留）；
+  ⑦ 旧 gate FAIL → 本次 PASS 时剔除失效的「GLB 结构性错误」；
+  ⑧ 重跑 probe 且超线时 reasons 必须写明形变理由（status 与判词对齐）。
 
 背景（2026-12-03 实测）：`manifest.py` 的 status 只按本次传入的 `--gate/--probe/--anim`
 重算；单传 `--gate` 会把 PASS_WITH_LIMITS 洗成 PASS（deform/anim 段还在，判词却丢了）。
@@ -24,6 +27,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 PY = sys.executable
+sys.path.insert(0, str(HERE))
+from rigcheck_util import ensure_utf8_stdio   # noqa: E402
+ensure_utf8_stdio()
 
 
 def _mk(root: Path, *, status, bind="ok", checks, reasons=None, limits=None):
@@ -64,13 +70,13 @@ def _gate(glb: Path, verdict="PASS", findings=None) -> dict:
     }
 
 
-def _run(root: Path, aj: Path, glb: Path, blend: Path, gate_doc: dict):
+def _run(root: Path, aj: Path, glb: Path, blend: Path, gate_doc: dict, extra=()):
     gp = root / "gate.json"
     gp.write_text(json.dumps(gate_doc, ensure_ascii=False), encoding="utf-8")
     return subprocess.run(
         [PY, str(HERE / "manifest.py"), "--asset", "作品-角色",
          "--blend", str(blend), "--glb", str(glb), "--gate", str(gp),
-         "--out", str(aj)],
+         *extra, "--out", str(aj)],
         cwd=str(root), capture_output=True, text=True,
         encoding="utf-8", errors="replace")
 
@@ -159,6 +165,80 @@ class GateOnlyStatus(unittest.TestCase):
             after = self._load(aj)
             self.assertEqual(after["status"], "PASS")
             self.assertNotIn("reasons", after)
+
+    def test_outfit_gate_only_drops_stale_glb_reason(self):
+        """⑥ 服装子块 gate-only 刷新：旧 FAIL 的「GLB 结构性错误」须剔除，旧形变判词保留。"""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            d, glb, blend, aj = _mk(root, status="PASS_WITH_LIMITS", checks={
+                "glb_gate": {"verdict": "PASS", "findings": []},
+            })
+            outfit = "幸福乐章"
+            ob = d / "绑定成品" / f"o_{outfit}.glb"
+            ob.write_bytes(b"glTF")
+            doc = self._load(aj)
+            doc["files"]["outfits"] = {outfit: {
+                "blend": str(blend), "glb": str(ob), "bind": "ok",
+                "status": "PASS_WITH_LIMITS",
+                "checks": {
+                    "glb_gate": {"verdict": "FAIL", "findings": []},
+                    "deform_probe": {"failed_poses": 2, "over_total": 50},
+                },
+                "reasons": ["GLB 结构性错误，见 checks.glb_gate.findings",
+                            "形变超线：旧读数"],
+            }}
+            aj.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
+            r = _run(root, aj, glb, blend, _gate(ob), extra=[
+                "--outfit", outfit, "--glb", str(ob)])
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            after = self._load(aj)["files"]["outfits"][outfit]
+            self.assertEqual(after["status"], "PASS_WITH_LIMITS")
+            self.assertEqual(after["checks"]["glb_gate"]["verdict"], "PASS")
+            self.assertNotIn("GLB 结构性错误，见 checks.glb_gate.findings",
+                             after["reasons"])
+            self.assertIn("形变超线：旧读数", after["reasons"])
+
+    def test_gate_fail_to_pass_drops_stale_glb_reason(self):
+        """⑦ 旧 gate FAIL → 本次 PASS：失效的 GLB 判词剔除，形变判词仍在。"""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _, glb, blend, aj = _mk(root, status="PASS_WITH_LIMITS", checks={
+                "glb_gate": {"verdict": "FAIL", "findings": []},
+                "deform_probe": {"failed_poses": 2},
+            }, reasons=["GLB 结构性错误，见 checks.glb_gate.findings",
+                        "形变超线：旧读数"])
+            r = _run(root, aj, glb, blend, _gate(glb))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            after = self._load(aj)
+            self.assertEqual(after["status"], "PASS_WITH_LIMITS")
+            self.assertNotIn("GLB 结构性错误，见 checks.glb_gate.findings",
+                             after["reasons"])
+            self.assertIn("形变超线：旧读数", after["reasons"])
+
+    def test_probe_over_line_writes_reason(self):
+        """⑧ 重跑 probe 且超线 ⇒ reasons 必须写明形变维度的理由（status 与判词对齐）。"""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _, glb, blend, aj = _mk(root, status="PASS", checks={
+                "glb_gate": {"verdict": "PASS", "findings": []},
+            }, reasons=[])
+            probe = {
+                "armature": "rig", "tool_rev": "2026-12-03", "generated": "2026-12-03T00:00:00",
+                "failed_poses": 2, "poses_run": 48, "gate_mm": 10.0, "height_m": 1.6,
+                "all_poses": [
+                    {"bone": "DEF-spine", "axis": "X", "deg": 45, "max_mm": 88.0, "gt_edge": 120},
+                    {"bone": "DEF-thigh.L", "axis": "Z", "deg": -45, "max_mm": 40.0, "gt_edge": 30},
+                ],
+                "worst": [], "bone_axis": [], "roll_flags": [],
+                "poses_blocked": 0, "blocked_bones": [], "named_poses": [],
+            }
+            pp = root / "probe.json"
+            pp.write_text(json.dumps(probe), encoding="utf-8")
+            r = _run(root, aj, glb, blend, _gate(glb), extra=["--probe", str(pp)])
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            after = self._load(aj)
+            self.assertEqual(after["status"], "PASS_WITH_LIMITS")
+            self.assertTrue(any("形变超线" in x for x in after["reasons"]))
 
 
 if __name__ == "__main__":

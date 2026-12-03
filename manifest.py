@@ -882,6 +882,13 @@ def main():
             f"（gate {anim['gate_mm']:.1f}mm）")
     elif anim_bad:
         reasons_new.append("文件自带动作超线：沿用上次 anim_probe 读数（见 checks.anim_probe）")
+    # status 与判词对齐（R41 审计 B 缺口）：形变超线历来只进 status 不进 reasons，
+    # PASS_WITH_LIMITS 会变成「有判词却无理由」。只在**本次重跑了 probe** 时写，
+    # 沿用旧读数时旧 reasons 由下面的保留逻辑负责，避免同一维度两条措辞。
+    if probe_bad and probe is not None:
+        reasons_new.append(
+            f"形变超线：{probe.get('failed_poses') or 0} 个单骨姿态超 gate，"
+            f"明细见 checks.deform_probe")
     if _bind_val == "no-weights":
         reasons_new.append(
             "有顶点带权重的顶点数 < 网格顶点数（check_bind 的 weighted<verts），"
@@ -916,10 +923,18 @@ def main():
             block["rig"] = rig_new
         elif old_block.get("rig"):
             block["rig"] = old_block["rig"]
-        if reasons_new:
-            block["reasons"] = reasons_new
-        elif old_block.get("reasons"):
-            block["reasons"] = old_block["reasons"]
+        # reasons 与顶层同一套合并（R41 审计 C）：只补读数时保留未重跑维度的判词，
+        # 但 gate 本次重跑过，已不成立的「GLB 结构性错误」必须剔掉——不然服装块
+        # 会出现「gate PASS + GLB 结构性错误」自相矛盾的判词。顶层分支曾修过，
+        # 这里原先漏同步，属不对称回归。
+        _kept_block_reasons = []
+        if probe is None and anim is None:
+            _kept_block_reasons = [r for r in (old_block.get("reasons") or [])
+                                   if "GLB 结构性错误" not in r]
+        _reasons_block = _kept_block_reasons + [
+            r for r in reasons_new if r not in _kept_block_reasons]
+        if _reasons_block:
+            block["reasons"] = _reasons_block
         files_new = dict(_old_files)
         outfits_new = dict(_old_outfits)
         outfits_new[target_outfit] = block
