@@ -29,8 +29,23 @@ WORKDIR = ".work"                       # 本地工作区（不同步、不入�
 
 
 def is_deliver(name: str) -> bool:
-    """目录名是否交付件槽位（含别名）。"""
+    """目录名是否交付件槽位（含别名，**精确**匹配）。"""
     return name in DELIVER
+
+
+def is_deliver_dir(name: str) -> bool:
+    """目录名是否交付类目录（含**线名后缀**）：`绑定工作区（tripo-p2.0）` 也算。
+
+    为什么单开一个：`is_deliver` 管「能不能当规范名去新建」，必须精确；
+    扫描侧要看的是「这个名字是不是那类目录」，得按前缀。实测混用会漏——
+    `deliver_subdirs` 曾只认精确名，按线分包后的件在版本链里直接消失（丛雨 3→0）。
+    """
+    for d in DELIVER:
+        if name == d:
+            return True
+        if name.startswith(d + "（") and name.endswith("）"):   # 线名必须整段括号，别把「绑定成品说明」当交付目录
+            return True
+    return False
 
 
 def is_deliver_ptr(raw: str) -> bool:
@@ -69,8 +84,10 @@ def deliver_subdirs(parent):
     别名并存期用这个，别写 `parent / "绑定成品"`——那样 `绑定工作区（tripo-p2.0）` 会被漏掉。
     """
     out = []
-    for n in DELIVER:
-        p = Path(parent) / n
-        if p.is_dir():
-            out.append((n, p))
+    for d in Path(parent).iterdir() if Path(parent).is_dir() else []:
+        if d.is_dir() and is_deliver_dir(d.name):
+            out.append((d.name, d))
+    order = {n: i for i, n in enumerate(DELIVER)}
+    # 规范名在前，其余（带线名后缀）按名字排，别依赖 iterdir 的偶然顺序
+    out.sort(key=lambda x: (order.get(x[0], len(DELIVER)), x[0]))
     return out

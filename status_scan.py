@@ -191,7 +191,7 @@ def _is_outfit_dir(d: Path) -> bool:
     """服装层目录（docs/138）：一级子目录含 参考图/绑定成品/生成源 之一即服装。
     status_scan 侧轻量复制（run.py 的 _is_outfit_dir 不在本模块）——只判名字，不递归。
     注意这里 `生成源` 用裸 startswith（比 `_sub_dirs` 的「全角括号才算后缀」更宽），别并掉。"""
-    return any(isd and (n == slots.REF or slots.is_deliver(n) or slots.is_gen_src(n))
+    return any(isd and (n == slots.REF or slots.is_deliver_dir(n) or slots.is_gen_src(n))
                for n, isd in _listing(d))
 
 
