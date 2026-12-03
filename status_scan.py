@@ -851,6 +851,14 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
             if _raw:
                 ptr_by_outfit.setdefault(outfit, set()).add(Path(_raw).stem)
 
+    # 默认交付指针（files.blend/glb/vrm）不管落在哪个服装层，都算「被引用」：
+    # 它本来就是对外那一个件（S6），而 primary_outfit 常是「常服」这种层里不存在的别名
+    # （丛雨：primary=常服，件实际在 和服/ 下 → 按服装名对不上，ref 会假阴）。
+    default_stems = set()
+    for _k in ("blend", "glb", "vrm"):
+        _raw = files.get(_k)
+        if isinstance(_raw, str) and _raw:
+            default_stems.add(Path(_raw).stem)
     _add_ptr(files, rec.get("primary_outfit") or None)
     for _name, _block in (files.get("outfits") or {}).items():
         if isinstance(_block, dict):
@@ -872,7 +880,8 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
         for stem, exts in stems.items():
             rec["versions"].append({
                 "name": stem, "stage": _stage_of(stem), "exts": sorted(exts),
-                "referenced": stem in ptr_by_outfit.get(outfit, set()),
+                "referenced": (stem in ptr_by_outfit.get(outfit, set())
+                               or stem in default_stems),
                 "outfit": outfit, "dir": rel_dir,
             })
 
