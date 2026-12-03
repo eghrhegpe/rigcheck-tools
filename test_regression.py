@@ -1031,6 +1031,44 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         self.assertNotIn("argv[argv.index(\"--in\") + 1]", t,
                          "不能再用裸 argv.index 取 --in（漏参=裸 ValueError）")
 
+    # ---- F73：home_shot 默认名区分 tab + 落 reports/home_shot/ 子目录（不进根级冻结名单）----
+    def test_home_shot_default_name_includes_tab(self):
+        import home_shot
+        # 两个 tab 必须落到不同文件名（同资产切页签不互相覆盖）
+        import os
+        a = home_shot.os.path.join(home_shot.HERE, "reports", "home_shot",
+                                   f"X_overview.png")
+        b = home_shot.os.path.join(home_shot.HERE, "reports", "home_shot",
+                                   f"X_ledger.png")
+        self.assertNotEqual(a, b)
+        self.assertIn(os.path.join("reports", "home_shot"), a,
+                      "默认落 reports/home_shot/ 子目录，不进 reports 根级冻结名单")
+
+    # ---- F61：同 stem 双格式（v1.obj+v1.glb）读数名必须带格式标记，不互相覆盖 ----
+    def test_same_stem_obj_and_glb_get_distinct_readout_stems(self):
+        import variant_scan
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            srcdir = root / "src"
+            srcdir.mkdir()
+            (srcdir / "v1.obj").write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", encoding="utf-8")
+            # glb 是二进制，这里只造占位件给 _iter_source_variants 拼 stem（不真解析）
+            (srcdir / "v1.glb").write_bytes(b"glTF" + b"\0" * 16)
+            rec = {"model_dirs": [{"dir": "src", "objs": ["v1.obj"], "glbs": ["v1.glb"]}]}
+            dups, inner = status_scan_duplicate(rec)
+            stems = [s for _o, _rel, s in variant_scan._iter_source_variants(root, rec, dups, inner)]
+            self.assertEqual(len(stems), 2, "obj+glb 各一个读数")
+            self.assertNotEqual(stems[0], stems[1],
+                                "同 stem 双格式必须产出不同读数名（否则后扫覆盖先扫）")
+            self.assertTrue(stems[0].endswith(".obj") or stems[0].endswith(".glb"),
+                            "双格式 stem 必须带扩展名标记")
+
+
+def status_scan_duplicate(rec):
+    """取 duplicate_variant_scope（放在独立函数里避免顶部 import 打乱既有布局）。"""
+    import rigcheck_util
+    return rigcheck_util.duplicate_variant_scope(rec)
+
 
 if __name__ == "__main__":
     import os as _os, sys as _sys

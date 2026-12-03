@@ -177,10 +177,18 @@ def build(root: Path, rec: dict, dups: set | None = None, inner: dict | None = N
         md_rel = str(md.get("dir") or "").replace("\\", "/")
         prefix = md_rel[len(adir) + 1:] if adir and md_rel.startswith(adir + "/") else md_rel
         inner_stems = inner.get(md["dir"], set())
+        # R38-F61：与 variant_scan._iter_source_variants 对称——同 stem 双格式（v1.obj+v1.glb）
+        # 的读数名带格式标记，读侧也要按同规则拼，否则找不到文件。
+        stem_exts: dict[str, set[str]] = {}
+        for _n in (md.get("objs") or []) + (md.get("glbs") or []):
+            _s = os.path.splitext(os.path.basename(str(_n).replace("\\", "/")))[0]
+            stem_exts.setdefault(_s, set()).add(os.path.splitext(str(_n).replace("\\", "/"))[1].lower())
         for n in (md.get("objs") or []) + (md.get("glbs") or []):
             base_stem = os.path.splitext(os.path.basename(n))[0]
             inner_dup = base_stem in inner_stems
             read_stem = variant_readout_stem(md["dir"], n, base_stem in dups, inner_dup)
+            if len(stem_exts.get(base_stem, set())) > 1:
+                read_stem = f"{read_stem}{os.path.splitext(str(n).replace(r'\\', '/'))[1].lower()}"
             jp = pdir / (read_stem + "_parts.json")
             if not jp.is_file():
                 continue

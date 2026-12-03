@@ -55,13 +55,28 @@ def _iter_source_variants(root: Path, rec: dict, dups: set, inner: dict):
     那会丢 sorted 顺序保证）；UV 吃 objs+glbs。
     惰性：每 model_dir 内联构造，不预收集全树——保持「三处各扫各的」现存语义，
     中途文件增删时各循环的可见集合互不影响。
+
+    R38-F61：同一 model_dir 里 `v1.obj` 与 `v1.glb`（同一 stem、不同格式，同一变体的两种
+    落盘）共用一个 stem → 两件写进**同一个** `<stem>_parts.json`，后扫的覆盖先扫的。这里
+    按 stem 预检本源内的格式冲突，命中就给 stem 加 `.obj/.glb` 格式标记（重名前缀叠加时
+    仍以 variant_readout_stem 的前缀为准，格式标记贴在 stem 尾）。注意 duplicate_variant_scope
+    已按 (stem,ext) 判重名，obj/glb 不再互判「重名」——这里是补它管不到的「读数落盘路径
+    只有 stem 不含扩展名」这一层。
     """
     for md in rec.get("model_dirs") or []:
         mdp = root / md["dir"]
-        for o in sorted(mdp / n for n in (md.get("objs") or []) + (md.get("glbs") or [])):
+        names = (md.get("objs") or []) + (md.get("glbs") or [])
+        # 本源内 stem→扩展名集合：命中 >1 扩展名的 stem 才需要在读数名里标格式
+        stem_exts: dict[str, set[str]] = {}
+        for n in names:
+            stem = os.path.splitext(os.path.basename(str(n).replace("\\", "/")))[0]
+            stem_exts.setdefault(stem, set()).add(os.path.splitext(str(n).replace("\\", "/"))[1].lower())
+        for o in sorted(mdp / n for n in names):
             rel = str(o.relative_to(mdp)).replace("\\", "/")
             stem = variant_readout_stem(
                 md["dir"], rel, o.stem in dups, o.stem in inner.get(md["dir"], set()))
+            if len(stem_exts.get(o.stem, set())) > 1:
+                stem = f"{stem}{o.suffix.lower()}"   # 同 stem 双格式：读数名标格式，免互相覆盖
             yield o, rel, stem
 
 

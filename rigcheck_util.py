@@ -243,18 +243,26 @@ def duplicate_variant_scope(rec: dict) -> tuple[set[str], dict[str, set[str]]]:
 
     跨源重名走 docs/714 的源前缀；源内子目录重名（docs/715 B4）只有 `inner` 能看见——
     全局计数会把同一源里的 `v1/x.obj`/`v2/x.obj` 也算成重名，但仅加源前缀仍会让两者撞名。
+
+    R38-F61：重名按 `(stem, 扩展名)` 计数，不再只按 stem。同一变体的 `v1.obj` 与 `v1.glb`
+    原被互判成重名 → 两件写进**同一个** `<stem>_parts.json`，先写的被后扫的覆盖（实测
+    `_iter_source_variants` 把 objs+glbs 混流，同一 stem 落同一路径）。obj 与 glb 是
+    同一变体的两种格式、各读各的，不算重名；只有「同名同扩展名」（真正的两版变体）才加前缀。
     """
-    counts: dict[str, int] = {}
-    per_dir: dict[str, dict[str, int]] = {}
+    counts: dict[tuple[str, str], int] = {}
+    per_dir: dict[str, dict[tuple[str, str], int]] = {}
     for md in rec.get("model_dirs") or []:
         d = str(md.get("dir") or "")
         per = per_dir.setdefault(d, {})
         for n in (md.get("objs") or []) + (md.get("glbs") or []):
-            stem = os.path.splitext(os.path.basename(str(n).replace("\\", "/")))[0]
-            counts[stem] = counts.get(stem, 0) + 1
-            per[stem] = per.get(stem, 0) + 1
-    cross = {s for s, n in counts.items() if n > 1}
-    inner = {d: {s for s, n in per.items() if n > 1} for d, per in per_dir.items() if any(n > 1 for n in per.values())}
+            n = str(n).replace("\\", "/")
+            stem = os.path.splitext(os.path.basename(n))[0]
+            ext = os.path.splitext(n)[1].lower()
+            counts[(stem, ext)] = counts.get((stem, ext), 0) + 1
+            per[(stem, ext)] = per.get((stem, ext), 0) + 1
+    cross = {s for (s, _e), n in counts.items() if n > 1}
+    inner = {d: {s for (s, _e), n in per.items() if n > 1}
+             for d, per in per_dir.items() if any(n > 1 for n in per.values())}
     return cross, inner
 
 

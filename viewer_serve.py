@@ -708,6 +708,12 @@ def _parts_json_for(rec, rel):
                 continue
             base = os.path.splitext(os.path.basename(n_norm))[0]
             stem = variant_readout_stem(mdir, n_norm, base in dups, base in inner.get(mdir, set()))
+            # R38-F61：同 stem 双格式（v1.obj+v1.glb）读数名带格式标记，与 variant_scan 写侧对称
+            exts = {os.path.splitext(str(x).replace("\\", "/"))[1].lower()
+                    for x in (md.get("objs") or []) + (md.get("glbs") or [])
+                    if os.path.splitext(os.path.basename(str(x).replace("\\", "/")))[0] == base}
+            if len(exts) > 1:
+                stem = f"{stem}{os.path.splitext(n_norm)[1].lower()}"
             return os.path.join(REPORTS, "part", adir, stem + "_parts.json")
     return None
 
@@ -724,6 +730,11 @@ def _partmap(adir):
     stems = {}
     dups, inner = duplicate_variant_scope(rec)   # 多服饰/同源子目录重名：读数不能互相覆盖（docs/714、715 B4）
     for md in rec.get("model_dirs") or []:
+        # R38-F61：同 stem 双格式（v1.obj+v1.glb）读数名带格式标记，读侧按同规则拼，与写侧对称
+        _stem_exts: dict[str, set[str]] = {}
+        for _n in (md.get("objs") or []) + (md.get("glbs") or []):
+            _s = os.path.splitext(os.path.basename(str(_n).replace("\\", "/")))[0]
+            _stem_exts.setdefault(_s, set()).add(os.path.splitext(str(_n).replace("\\", "/"))[1].lower())
         # R27（docs/704）：GLB 变体也进变体页；objs/glbs 同契约（相对 md 的路径）。
         for n in (md.get("objs") or []) + (md.get("glbs") or []):
             # v3：清单现记相对 md 的路径（可能含子层，如 智能网格/x.obj）。
@@ -731,6 +742,8 @@ def _partmap(adir):
             base_stem = os.path.splitext(os.path.basename(n))[0]
             inner_dup = base_stem in inner.get(md["dir"], set())
             read_stem = variant_readout_stem(md["dir"], n, base_stem in dups, inner_dup)
+            if len(_stem_exts.get(base_stem, set())) > 1:
+                read_stem = f"{read_stem}{os.path.splitext(str(n).replace(chr(92), '/'))[1].lower()}"
             md_rel = str(md["dir"]).replace("\\", "/")
             prefix = md_rel[len(adir) + 1:] if md_rel.startswith(adir + "/") else md_rel
             # 重名件用「资产相对路径」做唯一名，前端把 name 原样回传给 obj-three/render-variant；
