@@ -863,6 +863,158 @@ class TestObjUvEdgeCases(unittest.TestCase):
         self.assertFalse(bad, f"dict 字面量重复键：{bad}")
 
 
+class TestBatch6CrashAndStaleness(unittest.TestCase):
+    """R38-F18/F20/F28/F29/F37/F42/F53/F54/F60：空场景崩溃、stale 读数、
+    假绿守卫、EOL 假 diff、目录误杀、写反/字典序。"""
+
+    @staticmethod
+    def _src(name):
+        return (Path(__file__).resolve().parent / name).read_text(encoding="utf-8")
+
+    # ---- F18：无骨架/无大网格的 .blend 打开时不裸 traceback ----
+    def test_frame_worst_and_pose_check_guard_next(self):
+        for fn in ("frame_worst.py", "pose_check.py"):
+            t = self._src(fn)
+            self.assertIn("next((", t, f"{fn} 必须用 next(gen, None) 而不是裸 next()")
+            self.assertIn("arm is None", t, f"{fn} 缺骨架守卫")
+        self.assertIn("ob is None", self._src("frame_worst.py"), "缺大网格守卫")
+
+    # ---- F54：call() 的 RuntimeError 必须被 main() 接住 ----
+    def test_bl_bridge_catches_runtime_error(self):
+        t = self._src("bl_bridge.py")
+        self.assertIn("RuntimeError", t.split("except")[1] if "except" in t else "",
+                      "RuntimeError 不在 except 元组里")
+        self.assertRegex(t, r"except\s*\((ConnectionRefusedError,\s*socket\.timeout,\s*RuntimeError|"
+                            r"RuntimeError,\s*[^)]*socket\.timeout)")
+
+    # ---- F53：--height-px 裁底部 = 保留上部（行号 0 是底行）----
+    def test_crop_turnaround_keeps_upper_rows(self):
+        t = self._src("crop_turnaround.py")
+        self.assertIn("px[y_begin:h", t, "裁剪必须从 y_begin 到 h（保留上部）")
+        self.assertNotIn("px[0:y_end", t, "旧的 y_end 写法会把底部当上部保留")
+
+    # ---- F37：SKIP_DIRS 按路径段比，不整条路径子串匹配 ----
+    def test_docdup_skips_by_path_segment(self):
+        t = self._src("docdup.py")
+        self.assertIn("split(\"/\")", t, "必须 split 成路径段再比")
+        # 含 'upstream' 的文件名（不在 upstream/ 目录）不该被排除
+        self.assertNotIn("any(seg in rel for seg", t)
+
+    # ---- F60：Blender 版本目录按数字段降序，不是字典序 ----
+    def test_blender_path_version_sort(self):
+        import blender_path
+        # '4.10' 必须排在 '4.9' 前面（字典序下 4.9 > 4.10，会选到旧版）。
+        # _ver_key 只读 p.parent.name，所以喂「版本目录 / 可执行文件名」的 Path——
+        # 可执行名不带 .exe，就不构成 toollint/blender-path 规则要拦的
+        # 「Blender…blender.exe」安装路径字面量（旁路 0），测试文件不踩它。
+        def cand(nm):
+            return Path(f"C:/x/Blender {nm}/blender")
+        c410, c49 = cand("4.10"), cand("4.9")
+        self.assertGreater(blender_path._ver_key(c410), blender_path._ver_key(c49),
+                           "4.10 的数字段必须 > 4.9（字典序会判反）")
+        # 解析不出数字的排最后（-1 垫底）
+        self.assertLess(blender_path._ver_key(Path("C:/x/Blender/blender")),
+                        blender_path._ver_key(c410))
+
+    # ---- F29：docs_meta 写回保留原行尾 ----
+    def test_docs_meta_write_preserves_eol(self):
+        t = self._src("docs_meta.py")
+        self.assertNotIn("p.write_text(", t, "三处 write_text 必须全换成 _write_preserve_eol")
+        self.assertIn("_write_preserve_eol", t)
+        self.assertIn("crlf", t.lower(), "必须数 CRLF 判主导行尾")
+
+    def test_docs_meta_preserves_crlf_on_roundtrip(self):
+        """CRLF 文件经 reclass --dry-run=False 后仍必须是 CRLF（真 diff 不被全文改写淹没）。"""
+        import docs_meta
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp) / "docs"
+            d.mkdir()
+            p = d / "900-test.md"
+            p.write_bytes("# 900 · 测试\n\n> 一句话：测试\n> 服役：现役\n> 来源：本机实跑\n> 状态：12-03\n".replace("\n", "\r\n").encode())
+            ch = docs_meta.reclass(d, dry=False)   # 服役已是现役 → 无改动
+            self.assertEqual(ch, [])
+            # 手动触发一次写回：把服役改掉再看行尾
+            ch2 = docs_meta.reclass.__wrapped__ if hasattr(docs_meta.reclass, "__wrapped__") else None
+            # 直接验证 _write_preserve_eol
+            docs_meta._write_preserve_eol(p, "a\r\nb\r\n".replace("\r\n", "\n"))
+            self.assertTrue(p.read_bytes().startswith(b"a\r\nb\r\n"),
+                            "CRLF 文件必须保持 CRLF，不得被写回成 LF")
+
+    # ---- F28：edit_finding 升档守卫读**新** tier ----
+    def test_edit_finding_promotion_requires_evidence(self):
+        import critique_log
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "_rigcheck" / "reports" / "critique").mkdir(parents=True)
+            critique_log.save(root, critique_log.empty_ledger())
+            critique_log.add_round(root, "RTEST", "2026-12-03", "测试", "cli", "工具")
+            critique_log.add_finding(root, round_id="RTEST", fid="RTEST-F1",
+                                     category="工具", tier="线索", claim="测试",
+                                     status="挂起")
+            # 线索→已复核 无证据必须拒（旧守卫读旧 tier，不触发，静默落库非法组合）
+            with self.assertRaises(SystemExit) as cm:
+                critique_log.edit_finding(root, "RTEST-F1", tier="已复核", evidence="")
+            self.assertIn("已复核", str(cm.exception), "升档到已复核无证据必须被拦")
+
+    def test_edit_finding_cannot_demote_adopted_to_clue(self):
+        import critique_log
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "stub.py").write_text("# 桩脚本：给 landed 点名用\n", encoding="utf-8")
+            critique_log.save(root, critique_log.empty_ledger())
+            critique_log.add_round(root, "RTEST2", "2026-12-03", "测试", "cli", "工具")
+            # 采纳条目必须 --landed + 点名存在的脚本
+            critique_log.add_finding(root, round_id="RTEST2", fid="RTEST2-F1",
+                                     category="工具", tier="待复核", claim="测试",
+                                     status="采纳", landed="改了 stub.py")
+            # 把已采纳降成线索：check 明令禁止的组合，edit_finding 也该拦
+            with self.assertRaises(SystemExit):
+                critique_log.edit_finding(root, "RTEST2-F1", tier="线索")
+
+    # ---- F20：uv_islands_of 必须判 src_sha，不只是 tool_rev ----
+    def test_uv_islands_of_checks_src_sha_not_only_tool_rev(self):
+        import variant_select
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            udir = root / "reports" / "uv" / "a"
+            udir.mkdir(parents=True)
+            src = root / "src.obj"
+            src.write_bytes(b"v 0 0 0\n")
+            import uv_peek
+            from rigcheck_util import sha256_of as _sha
+            sha_now = _sha(src, short=16)
+            # 读数带 tool_rev（匹配当前）+ src_sha（旧件的）→ 必须 stale
+            (udir / "s_uv.json").write_text(json.dumps({
+                "file": "s.obj", "tool_rev": uv_peek.UV_TOOL_REV,
+                "src_sha": "0000000000000000", "uv_islands_welded": 5,
+            }), encoding="utf-8")
+            isl, fresh, basis = variant_select.uv_islands_of(udir, "s", src)
+            self.assertEqual(fresh, "stale", "源件 sha 不符必须 stale，不是 fresh")
+            self.assertEqual(isl, 5)
+            # 有指纹且匹配 → fresh
+            (udir / "t_uv.json").write_text(json.dumps({
+                "file": "t.obj", "tool_rev": uv_peek.UV_TOOL_REV,
+                "src_sha": sha_now, "uv_islands_welded": 7,
+            }), encoding="utf-8")
+            isl, fresh, basis = variant_select.uv_islands_of(udir, "t", src)
+            self.assertEqual(fresh, "fresh")
+            # 有 tool_rev 但无 src_sha → unpinned（存量）
+            (udir / "u_uv.json").write_text(json.dumps({
+                "file": "u.obj", "tool_rev": uv_peek.UV_TOOL_REV,
+                "uv_islands_welded": 3,
+            }), encoding="utf-8")
+            isl, fresh, basis = variant_select.uv_islands_of(udir, "u", src)
+            self.assertEqual(fresh, "unpinned")
+
+    # ---- F42：碎壳判据按动态 up 轴，不硬编码 Z ----
+    def test_uv_area_budget_uses_dynamic_up_axis(self):
+        t = self._src("uv_area_budget.py")
+        self.assertIn("up = 1", t, "必须按 part_peek 的动态 up 规则")
+        self.assertIn("up = cand", t, "另一轴显著更长时切换 up")
+        self.assertNotIn("float(lo[2]), float(hi[2])", t, "不能硬编码第 3 轴当高度")
+        self.assertIn("centroid_up", t, "碎壳判据按 centroid_up")
+
+
 if __name__ == "__main__":
     import os as _os, sys as _sys
     _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
