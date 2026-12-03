@@ -30,6 +30,7 @@ import glb_gate  # noqa: E402
 import blender_path  # noqa: E402
 import part_peek  # noqa: E402
 import genintake  # noqa: E402
+import toollint  # noqa: E402
 
 
 # ───────────────────────── status_scan ─────────────────────────
@@ -396,6 +397,59 @@ class TestGenintakeFbxWiring(unittest.TestCase):
             self.assertEqual((dst / "x-home-v4.obj").read_bytes(), b"CONVERTED")
             self.assertTrue((dst / "x-home-v4.fbx").exists())
             self.assertEqual(len(calls), 1)
+
+
+class TestCrossRepoDocsRefs(unittest.TestCase):
+    """跨仓引用：工具仓注释引 `docs/NNN`，主仓找不到必须红（ADR-005 背景 1 的机器检查）。
+
+    误报一次这条规则就会被关掉，所以下面五条都是在钉「不误报」的那一侧：
+    测试夹具不算引用、双号缩写要拆、全名引用只判到编号、ADR 去 decisions/ 找、缺 docs 是未知不是通过。
+    """
+
+    def _mk(self, tmp, docs=("138-x.md",), files=None):
+        root = Path(tmp)
+        (root / "docs").mkdir(parents=True)
+        for d in docs:
+            (root / "docs" / d).write_text("x", encoding="utf-8")
+        here = root / "_rigcheck"
+        here.mkdir()
+        for name, body in (files or {}).items():
+            (here / name).write_text(body, encoding="utf-8")
+        return root, here
+
+    def test_dangling_number_is_flagged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, here = self._mk(tmp, files={"tool.py": '"""见 docs/138 与 docs/130"""\n'})
+            self.assertEqual([h[2] for h in toollint.check_docs_refs(root, here)], ["130"])
+
+    def test_test_files_are_fixtures_not_refs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, here = self._mk(tmp, files={"test_x.py": 'x = "docs/999-other.md"\n'})
+            self.assertEqual(toollint.check_docs_refs(root, here), [])
+
+    def test_slash_shorthand_splits_two_numbers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, here = self._mk(tmp, docs=("173-a.md",), files={"t.py": "# docs/173/174\n"})
+            self.assertEqual([h[2] for h in toollint.check_docs_refs(root, here)], ["174"])
+
+    def test_full_filename_ref_only_checks_number(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, here = self._mk(tmp, docs=("003-PIPELINE.md",), files={"t.py": "# docs/003-PIPELINE.md\n"})
+            self.assertEqual(toollint.check_docs_refs(root, here), [])
+
+    def test_adr_ref_resolves_under_decisions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, here = self._mk(tmp, files={"t.py": "# docs/decisions/ADR-005-x.md\n"})
+            (root / "docs" / "decisions").mkdir()
+            (root / "docs" / "decisions" / "ADR-005-两仓分治复盘.md").write_text("x", encoding="utf-8")
+            self.assertEqual(toollint.check_docs_refs(root, here), [])
+
+    def test_missing_docs_dir_is_unknown_not_pass(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            here = root / "_rigcheck"
+            here.mkdir()
+            self.assertIsNone(toollint.check_docs_refs(root, here))
 
 
 class TestDistributionPortability(unittest.TestCase):

@@ -163,6 +163,68 @@ def check_docs_work_refs(root: Path):
     return stale
 
 
+# ------------------------------------------------------------------ 规则 21
+DOCS_REF_RE = re.compile(
+    r"docs/((?:decisions/|critiques/|vrm-tutorial/)?(?:ADR-\d+|\d{2,4})(?:/[A-Za-z0-9]+)?)")
+_SKIP_REF_PREFIX = ("decisions/", "critiques/", "vrm-tutorial/")
+
+
+def _doc_ids(docs: Path) -> set:
+    """主仓 docs 树里的三位/四位编号集合（文件名前缀，到第一个 - _ . 为止）。"""
+    ids = set()
+    for p in docs.rglob("*.md"):
+        m = re.match(r"(\d{2,4})[-_.]", p.name)
+        if m:
+            ids.add(m.group(1))
+        elif re.fullmatch(r"\d{2,4}\.md", p.name):
+            ids.add(p.name[:-3])
+    return ids
+
+
+def check_docs_refs(root: Path, here: Path):
+    """工具仓注释里引用的 `docs/NNN`：主仓找不到 = 跨仓引用漂移（ADR-005 选项 A 的机器检查）。
+
+    为什么要有（ADR-005 背景 1）：工具仓注释引主仓 docs 编号，主仓改号/改名时没人管，
+    漂移是常态（`docs/130` 实际是 `138`，人工核对才发现）。两仓分治下 docslint 只查主仓
+    内部互引，跨仓这一半一直是裸奔；这条规则把它补上。
+
+    口径（都是为了不误报，误报一次这条规则就会被关掉）：
+      - 只扫 `_rigcheck/*.py` 的**非测试件**：`test_*.py` 里的 `docs/9NN-x.md` 是合成夹具；
+      - `docs/173/174` 这种「一句话写两号」按 `/` 拆开分别判；
+      - `docs/ADR-00X` 去 `docs/decisions/` 里按前缀找；
+      - `docs/142/E7` 这类子项编号不在文件名里，判不了就放过（只判到节号为止）；
+      - 找不到主仓 `docs/` 返回 None = 无法判定，**不是通过**（工具仓单独 checkout 属正常）。
+    """
+    docs = root / "docs"
+    if not docs.is_dir():
+        return None
+    ids = _doc_ids(docs)
+    dec = docs / "decisions"
+    adrs = {p.name for p in dec.glob("*.md")} if dec.is_dir() else set()
+    bad = []
+    for p in sorted(here.glob("*.py")):
+        if p.name.startswith("test_"):
+            continue
+        for no, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            for m in DOCS_REF_RE.finditer(line):
+                ref = m.group(1)
+                if ref.startswith(_SKIP_REF_PREFIX):
+                    ref = ref.split("/", 1)[1]
+                cands = [ref]
+                if "/" in ref and all(re.fullmatch(r"[A-Za-z0-9]+", c) for c in ref.split("/")):
+                    cands = ref.split("/")      # 173/174 这类双号缩写
+                for c in cands:
+                    if c.startswith("ADR-"):
+                        ok = any(c in name for name in adrs)
+                    elif re.fullmatch(r"\d{2,4}", c):
+                        ok = c in ids
+                    else:
+                        continue                # 142/E7：节号/子项，判不了就不报
+                    if not ok:
+                        bad.append((p.name, no, c))
+    return bad
+
+
 # ------------------------------------------------------------------ 规则 6
 NONGBK = "✓⚠→❌✅✗"
 BPY_RE = re.compile(r"^\s*(import .*\bbpy\b|from mathutils)", re.M)
@@ -1034,6 +1096,19 @@ def run(root: Path, here: Path) -> int:
         if len(stale) > 20:
             print(f"   …… 其余 {len(stale) - 20} 条略")
     print(f"toollint/docs-work-refs：{len(stale)}")
+
+    drefs = check_docs_refs(root, here)
+    if drefs is None:
+        print("[SKIP] toollint/docs-refs：找不到主仓 docs/（工具仓单独 checkout 属正常）")
+    else:
+        if drefs:
+            rc = 1
+            print(f"× 工具仓引用的 docs 编号主仓找不到 {len(drefs)} 处（跨仓引用漂移，ADR-005 背景 1）：")
+            for f, no, ref in drefs[:20]:
+                print(f"   - {f}:{no}  docs/{ref}")
+            if len(drefs) > 20:
+                print(f"   …… 其余 {len(drefs) - 20} 处略")
+        print(f"toollint/docs-refs：悬空 {len(drefs)}")
 
     unguarded = check_stdio_guard(here)
     if unguarded:
