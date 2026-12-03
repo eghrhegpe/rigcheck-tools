@@ -86,6 +86,19 @@ class TestArchived(_Base):
         self.doc("当时用了 `绑定成品/ARP绑骨成品.blend`。\n")
         self.assertEqual(self.dangling(), [])
 
+    def test_tree_relative_both_sides(self):
+        """账本键与文档引用都是树根相对（`资产/绑定成品/x`）—— 主仓实际写法
+
+        真树踩过：旧实现把账本键剥成资产相对、值却留着资产前缀，
+        而文档里的引用是树根相对，两边对不上 → 记了账照样报 10 条悬空。
+        """
+        self.asset_json({f"{ASSET}/绑定成品/congyu_animated.glb": f"{ASSET}/{ARCH}/congyu_animated.glb"})
+        dst = self.asset / ARCH / "congyu_animated.glb"
+        dst.parent.mkdir(parents=True)
+        dst.write_bytes(b"x")
+        self.doc(f"证据：`{ASSET}/绑定成品/congyu_animated.glb`。\n")
+        self.assertEqual(self.dangling(), [])
+
     def test_broken_book_does_not_break_scan(self):
         """账本写成非 dict / 值不是字符串时不能炸，只当没记"""
         (self.asset / "asset.json").write_text(

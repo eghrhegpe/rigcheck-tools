@@ -1411,14 +1411,18 @@ def _load_archived(subdirs) -> dict:
             continue
         files = data.get("files") if isinstance(data.get("files"), dict) else {}
         arch = files.get("archived") if isinstance(files.get("archived"), dict) else {}
+        def _tree(p):
+            """统一成树根相对（`资产/槽位/文件`）：账本两种写法都能写，这里补齐前缀。"""
+            p = p.replace("\\", "/").lstrip("./")
+            return p if p.startswith(sd.name + "/") else sd.name + "/" + p
+
         for old, new in arch.items():
             if not (isinstance(old, str) and isinstance(new, str) and old and new):
                 continue
-            key = old.replace("\\", "/").lstrip("./")
-            # 旧路径若写成资产级（千恋万花-丛雨/绑定成品/x），也收一条去掉资产前缀的键
-            if key.startswith(sd.name + "/"):
-                key = key[len(sd.name) + 1:]
-            out.setdefault(key, new.replace("\\", "/"))
+            old_t, new_t = _tree(old), _tree(new)
+            out.setdefault(old_t, new_t)
+            # 同时收一条去掉资产名的裸写法：老文档里 `绑定成品/x.glb` 这种资产相对引用也存在
+            out.setdefault(old_t[len(sd.name) + 1:], new_t)
     return out
 
 
@@ -1450,10 +1454,16 @@ def scan_md_pointers(root: Path, invar: bool = False) -> list:
             return None
         if any(_cached("e", sd / dn / fn) for sd in subdirs):
             return None  # docs 里的裸引用历来是资产相对路径，任一资产目录命中即过
-        new = arch.get(f"{dn.rstrip('/')}/{fn}")   # classify 传进来的 dn 尾部可能带 /
-        if new and (any(_cached("e", b / new) for b in bases)
-                    or any(_cached("e", sd / new) for sd in subdirs)):
-            return None            # 账本里有这条搬家记录，且新位置真在盘 → 不算悬空
+        # 账本查表：文档里的旧路径有「树根相对」与「资产相对」两种写法，键两形都存过，
+        # 这里两形都试（先整串，再剥掉首段资产名）。
+        key = f"{dn.rstrip('/')}/{fn}"   # classify 传进来的 dn 尾部可能带 /
+        new = arch.get(key) or arch.get(key.split("/", 1)[-1])
+        if new:
+            # 新位置也要两形比：调用方的 bases 有时是 `root/x`，有时是 `资产目录/x`
+            cands = [new] + [new.split("/", 1)[-1]]
+            if any(_cached("e", b / c) for b in bases for c in cands) \
+                    or any(_cached("e", sd / c) for sd in subdirs for c in cands):
+                return None        # 账本里有这条搬家记录，且新位置真在盘 → 不算悬空
         if any(_cached("d", b / dn) for b in bases) \
                 or any(_cached("d", sd / dn) for sd in subdirs):
             return "file_missing"
