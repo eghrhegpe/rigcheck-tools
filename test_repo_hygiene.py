@@ -93,6 +93,27 @@ class TestVerdict(_Base):
         self.assertEqual(rp.kind_of(d), "worktree")
 
 
+class TestInvar(_Base):
+    """不变量仓的判据是目录，不是扩展名（README：只收「原生生成物 + 参考图」）。"""
+
+    def test_art_and_gen_src_binaries_are_legal(self):
+        d = self.repo("rigcheck-assets",
+                      {".invar-only": "", "千恋万花-丛雨/和服/参考图/权威源立绘/a.png": "x",
+                       "千恋万花-丛雨/和服/生成源（tripo3d-p2）/智能网格/b.obj": "x"},
+                      attributes="")
+        row = rp.check_repo(d, self.root)
+        self.assertEqual(row["kind"], "invar")
+        self.assertEqual(row["verdict"], "ok", row["why"])
+        self.assertEqual(row["binary"], 2)
+
+    def test_deliverable_binary_is_violation(self):
+        d = self.repo("rigcheck-assets",
+                      {".invar-only": "", "千恋万花-丛雨/校服/绑定成品/x.glb": "x"})
+        row = rp.check_repo(d, self.root)
+        self.assertEqual(row["verdict"], "violation")
+        self.assertIn("绑定成品", row["why"][0])
+
+
 class TestDrift(_Base):
     def test_dir_with_models_without_git_reported(self):
         here = self.repo("assets-3d-model", {"asset.json": "{}"})

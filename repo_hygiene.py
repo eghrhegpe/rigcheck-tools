@@ -25,7 +25,7 @@ import json
 import subprocess
 import sys
 from collections import Counter
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 # 文本/代码后缀：进 git 是本职
 TEXT = {".md", ".json", ".py", ".txt", ".yml", ".yaml", ".toml", ".cfg", ".ini",
@@ -74,6 +74,24 @@ def find_repos(root: Path, depth: int = 3) -> list[Path]:
         if d not in out:
             out.append(d)
     return sorted(out)
+
+
+def stray_in_invar(files: list[str]) -> list[str]:
+    """不变量仓里「跑错片场」的二进制。
+
+    `rigcheck-assets/README.md` 的口径是**只收「原生生成物 + 参考图」**——立绘、三视图、
+    obj/fbx/glb、生成端贴图都是要冻结的静态件，二进制是本职，不是违例。
+    违例只可能是漏进来的产物：`绑定成品/`、截图、`.work/`。判据是目录，不是扩展名。
+    """
+    out = []
+    for f in files:
+        p = PurePosixPath(f)
+        if p.suffix.lower() not in BIN:
+            continue
+        if any(seg == "参考图" or seg.startswith("生成源") for seg in p.parts):
+            continue
+        out.append(f)
+    return out
 
 
 def classify(files: list[str]) -> tuple[Counter, Counter, Counter]:
@@ -148,7 +166,16 @@ def check_repo(repo: Path, root: Path) -> dict | None:
     kind = kind_of(repo, remote_of(repo))
     verdict, why = "ok", []
     if nb:
-        if kind in ("3d-chain", "invar"):
+        if kind == "invar":
+            # 参考图/生成源 下的二进制是本仓该收的东西（README 口径），只追产物类
+            stray = stray_in_invar(files)
+            if stray:
+                verdict = "violation"
+                why.append(f"{len(stray)} 个产物类二进制进了不变量仓"
+                           f"（如 {stray[0]}）——判据是目录：绑定成品/.work 不进")
+            else:
+                why.append(f"{nb} 个二进制都在 参考图/生成源 下，按 README 口径合规")
+        elif kind == "3d-chain":
             verdict = "violation"
             why.append(f"{nb} 个二进制进库")
             if not lfs:
