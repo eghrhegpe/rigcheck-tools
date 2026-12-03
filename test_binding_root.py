@@ -1,0 +1,120 @@
+"""test_binding_root.py — 分层第二根 + 槽位名单一事实源（2026-12-03，纯 stdlib）。
+
+盯三件事：
+
+1. **单一事实源真的收住了**：`绑定成品` 之前散在 5 个模块各写一遍字面量，
+   现在只许 `slots.py` 有。测试直接扫源码——任何非测试 py 里再出现 `"绑定成品"` 字面量就红。
+   （比"检查 import 了"更硬：import 了照样能写第二份字面量。）
+2. **跨根解析成立**：资产与交付件分居两棵树时，`--binding-root` 让指针解析出第三个/第四个候选。
+   两种写法都要能过：树根相对 `资产/绑定成品/x.glb`、资产相对 `绑定工作区（tripo-p2.0）/x.glb`。
+3. **跨根不是免检**：绑定根给错（空目录）仍然报 `DELIVERABLE_MISSING`，
+   否则这套改造等于"加个参数就全绿"。
+
+跑法：python _rigcheck\\run.py selftest --only binding_root
+"""
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+import slots        # noqa: E402
+import status_scan  # noqa: E402
+
+ASSET = "测试资产"
+
+
+def _codes(doc):
+    return [f["code"] for a in doc["assets"] for f in a["flags"]]
+
+
+def _assets_tree() -> tempfile.TemporaryDirectory:
+    """资产根：只有参考图 + 生成源，交付件不在。"""
+    td = tempfile.TemporaryDirectory()
+    root = Path(td.name)
+    a = root / ASSET
+    (a / "三视图").mkdir(parents=True)
+    gen = a / "校服" / "生成源（tripo3d-p2）"
+    gen.mkdir(parents=True)
+    (gen / "a.obj").write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", encoding="utf-8")
+    (a / "asset.json").write_text(json.dumps({
+        "asset": "t", "status": "S5",
+        "files": {
+            "glb": f"{ASSET}/{slots.DELIVER_CANON}/v4.glb",            # 树根相对（主仓实际写法）
+            "outfits": {"校服": {"glb": "绑定工作区（tripo-p2.0）/school.glb"}},  # 资产相对 + 别名 + 线名
+        },
+    }, ensure_ascii=False), encoding="utf-8")
+    return td, root
+
+
+def _binding_tree() -> tempfile.TemporaryDirectory:
+    td = tempfile.TemporaryDirectory()
+    root = Path(td.name)
+    (root / ASSET / slots.DELIVER_CANON).mkdir(parents=True)
+    (root / ASSET / slots.DELIVER_CANON / "v4.glb").write_bytes(b"glTF" + b"\0" * 8)
+    line = root / ASSET / "绑定工作区（tripo-p2.0）"
+    line.mkdir(parents=True)
+    (line / "school.glb").write_bytes(b"glTF" + b"\0" * 8)
+    return td, root
+
+
+class T1_单一事实源(unittest.TestCase):
+    def test_one_definition(self):
+        offenders = []
+        for p in HERE.glob("*.py"):
+            if p.name == "slots.py" or p.name.startswith("test_"):
+                continue
+            if '"绑定成品"' in p.read_text(encoding="utf-8", errors="replace"):
+                offenders.append(p.name)
+        self.assertEqual(offenders, [], f"这些文件还在自己写槽位名字面量：{offenders}")
+
+    def test_consumers_share_object(self):
+        self.assertIs(status_scan.DELIVER_DIRS, slots.DELIVER)
+        self.assertTrue(slots.DELIVER_CANON in status_scan._ASSET_MARKERS)
+        self.assertIs(status_scan.is_deliver_ptr, status_scan.is_deliver_ptr)  # 委托存在
+        self.assertTrue(slots.is_deliver_ptr(f"{ASSET}/{slots.DELIVER_CANON}/x.glb"))
+
+    def test_line_name(self):
+        self.assertEqual(slots.deliver_line("绑定工作区（tripo-p2.0）"), "tripo-p2.0")
+        self.assertEqual(slots.deliver_line(slots.DELIVER_CANON), "")
+
+
+class T2_跨根解析(unittest.TestCase):
+    def test_without_binding_root_is_red(self):
+        ta, ra = _assets_tree()
+        with ta:
+            doc = status_scan.scan_tree(ra, invar=False)
+        self.assertIn("DELIVERABLE_MISSING", _codes(doc))
+        self.assertEqual(doc["red"], 2, _codes(doc))
+
+    def test_with_binding_root_resolves(self):
+        ta, ra = _assets_tree()
+        tb, rb = _binding_tree()
+        with ta, tb:
+            doc = status_scan.scan_tree(ra, invar=False, bind_root=rb)
+        self.assertEqual(doc["red"], 0, _codes(doc))
+        a = doc["assets"][0]
+        self.assertTrue(a["files"]["glb"]["exists"])
+        self.assertTrue(a["outfit_files"]["校服"]["glb"]["exists"])
+        self.assertEqual(a.get("out_of_layer"), 0)
+
+
+class T3_跨根不是免检(unittest.TestCase):
+    def test_wrong_binding_root_still_red(self):
+        ta, ra = _assets_tree()
+        tb, rb = _binding_tree()
+        empty = tempfile.TemporaryDirectory()
+        with ta, tb, empty:
+            doc = status_scan.scan_tree(ra, invar=False, bind_root=Path(empty.name))
+        self.assertEqual(doc["red"], 2, _codes(doc))
+        self.assertIn("DELIVERABLE_MISSING", _codes(doc))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

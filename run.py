@@ -31,6 +31,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import slots           # 槽位名单一事实源
 import status_scan  # run.py status 的实现体（同目录，纯 stdlib 不开 Blender）
 import blender_path  # Blender 可执行文件发现的唯一实现
 from rigcheck_util import pad as _pad, ensure_utf8_stdio  # 纯 Python 侧唯一实现（status_scan 共用）
@@ -104,7 +105,7 @@ def cmd_budget(a) -> int:
 LAYOUT_SANDBOX_RE = re.compile(r"^(?:.+?-)?三视图$")   # <服装>-三视图 / 三视图
 # 交付目录是标准形状（docs/002 §十一 表格），不是历史遗留——原先误列进 LEGACY，
 # 导致**每个做完绑定的资产**都永久挂一条「待收编」，做了对的事反而被记账。
-LAYOUT_DELIVERY_DIRS = {"绑定成品"}
+LAYOUT_DELIVERY_DIRS = set(slots.DELIVER)   # 槽位名真源 slots.py
 # 模型目录命名法 v3（docs/002 §11.1.1、docs/148，2026-11-30）：严格文件夹 + 宽容扩展名。
 # 新规范：`生成源（<生成端>-<版本>）`，可选二级选项名（智能网格/高精度/原始）+ 三级变体（v1..vN）。
 # 识别只认「生成源」这个定死常量，格式看扩展名不靠目录名——新生成端（hy3d/腾讯混元…）不用回来改词表。
@@ -305,7 +306,13 @@ def cmd_status(a, json_out=_UNSET) -> int:
     invar = {"invar": True, "full": False}.get(getattr(a, "layer", "auto"))
     if invar is None:
         invar = status_scan.is_invar_layer(root)
-    doc = status_scan.scan_tree(root, invar=invar)
+    # 绑定根（2026-12-03 分层）：--binding-root 优先，其次环境变量 RIGCHECK_BINDING
+    bind_raw = getattr(a, "binding_root", "") or os.environ.get("RIGCHECK_BINDING", "")
+    bind_root = Path(bind_raw).expanduser() if bind_raw else None
+    if bind_root is not None and not bind_root.is_dir():
+        print(f"× --binding-root 不是目录：{bind_root}")
+        return 2
+    doc = status_scan.scan_tree(root, invar=invar, bind_root=bind_root)
     print(status_scan.render(doc))
     dest = Path(json_out) if json_out else REPORTS / "status.json"
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -1920,6 +1927,10 @@ def main(argv=None) -> int:
     s.add_argument("--layer", choices=["auto", "invar", "full"], default="auto",
                    help="分层：auto=仓根有 .invar-only 即按不变量层（交付件不在本层）；"
                         "invar/full 强制。不变量层只豁免交付指针，生成源丢了照样红")
+    s.add_argument("--binding-root", default="",
+                   help="绑定件所在的另一个根（分层：资产与交付件物理分居）。"
+                        "指针解析追加 <bind>/<指针> 与 <bind>/<资产名>/<指针> 两个候选；"
+                        "也可用环境变量 RIGCHECK_BINDING")
     s.add_argument("--json", help="状态 json 输出位置（默认 _rigcheck/reports/status.json）")
     s.set_defaults(func=cmd_status)
 

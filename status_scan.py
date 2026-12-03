@@ -19,6 +19,7 @@ from pathlib import Path
 
 # `python -I` 下单文件调试时脚本目录不在 sys.path，手动补一次。
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import slots
 from rigcheck_util import pad as _pad  # noqa: E402  纯 Python 侧唯一实现（run.py 共用）
 from rigcheck_util import implicit_main_outfit  # noqa: E402  顶层主服装隐式服装（docs/716）
 from rigcheck_util import repo_rel, resolve  # noqa: E402  指针路径写侧相对化 + 读侧对偶（docs/217）
@@ -104,7 +105,7 @@ def _parse_pointer(text: str):
 
 _LISTING = {}   # {str(dir): (mtime_ns, [(name, is_dir)])}，_listing() 的进程内缓存，scan_tree 开头清一次
 
-_ASSET_MARKERS = ("asset.json", "说明.md", "绑定成品", "生成源",  # 生成源 = v3 命名（docs/148）
+_ASSET_MARKERS = ("asset.json", "说明.md", slots.DELIVER_CANON, slots.GEN_SRC,  # 槽位名走 slots.py（单一事实源）
                   "obj原始模型", "glb原始模型", "模型输出", ".work")  # 后三个 = LEGACY 双轨兜底
 
 
@@ -158,7 +159,7 @@ def _mesh_files(d: Path, ext: str, seen: set | None = None) -> list:
 
     out = []
     for name, isd in _listing(d):
-        if not isd or name.startswith((".", "_")) or name == "绑定成品":
+        if not isd or name.startswith((".", "_")) or slots.is_deliver(name):
             continue
         p = d / name
         if name == "参考图":
@@ -189,8 +190,7 @@ def _is_outfit_dir(d: Path) -> bool:
     """服装层目录（docs/138）：一级子目录含 参考图/绑定成品/生成源 之一即服装。
     status_scan 侧轻量复制（run.py 的 _is_outfit_dir 不在本模块）——只判名字，不递归。
     注意这里 `生成源` 用裸 startswith（比 `_sub_dirs` 的「全角括号才算后缀」更宽），别并掉。"""
-    return any(isd and (n == "参考图" or n == "绑定成品"
-                        or n == "生成源" or n.startswith("生成源"))
+    return any(isd and (n == slots.REF or slots.is_deliver(n) or slots.is_gen_src(n))
                for n, isd in _listing(d))
 
 
@@ -251,7 +251,7 @@ def _is_asset_dir(d: Path) -> bool:
 # 有 `.invar-only` = 本根是不变量层，指向交付目录的指针一律标 layer="out"，不报红。
 # 反过来的风险必须堵住：生成源真丢了仍然是红（GEN_SRC_MISSING 不豁免），别让分层变成静音。
 INVAR_MARK = ".invar-only"
-DELIVER_DIRS = ("绑定成品", "绑定工作区")
+DELIVER_DIRS = slots.DELIVER          # 别名保留（旧引用名），真源在 slots.py
 
 
 def is_invar_layer(root: Path) -> bool:
@@ -259,13 +259,8 @@ def is_invar_layer(root: Path) -> bool:
 
 
 def is_deliver_ptr(raw: str) -> bool:
-    """指针是否指向交付目录（**任一段**命中，不看扩展名——扩展名判阶段在混元 glb 上踩过坑）。
-
-    实测有四种写法并存，只看首段会漏三种：
-      `绑定成品/x.blend`（资产相对）｜`千恋万花-丛雨/绑定成品/x.blend`（树根相对，主仓实际写法）
-      `./绑定成品/x.blend`｜`D:/GameDev/assets-3d-model/丛雨/绑定成品/x.blend`（绝对）"""
-    segs = [x for x in str(raw or "").replace("\\", "/").split("/") if x not in ("", ".", "..")]
-    return any(x in DELIVER_DIRS for x in segs)
+    """指针是否指向交付目录——实现与别名表都在 slots.py（本模块只转一层，兼容旧引用）。"""
+    return slots.is_deliver_ptr(raw)
 
 
 # ── 素材标记（A7，docs/1006 §四）─────────────────────────────────────────────
@@ -476,20 +471,27 @@ def _dimensions_for(d: Path, data: dict | None, rec: dict) -> tuple:
     return outfits, generations
 
 
-def _resolve_ptr(root: Path, d: Path, raw: str):
+def _resolve_ptr(root: Path, d: Path, raw: str, bind_root: Path | None = None):
     """交付指针 → (path 字符串, 命中的 Path 或 None)。
 
     绝对 / 树根相对 / 资产目录相对三种写法按同一顺序找第一个存在的（scan_asset 与
     `_prehash_pointers` 共用，避免预哈希查表键和现场解析出两种字符串）。
+
+    分层（2026-12-03）：绑定件住在**另一个根**时给 bind_root。指针两种写法都要能跨根解析：
+    资产相对 `绑定工作区（tripo-p2.0）/x.blend` → bind_root/资产名/…；
+    树根相对 `千恋万花-丛雨/绑定成品/x.blend` → bind_root/千恋万花-丛雨/…。
+    查序：先原有两处（同根形状不变、判据不漂），再跨根两处。
     """
     pp = Path(raw)
     cands = [pp] if pp.is_absolute() else [root / raw, d / raw]
+    if bind_root is not None:
+        cands += [bind_root / raw, bind_root / d.name / raw]
     hit = next((c for c in cands if c.exists()), None)
     # 存仓内相对（AGENTS「路径只写仓库相对路径」）；hit 仍是绝对 Path 供 exists/mtime 用
     return repo_rel(str(hit or cands[0])), hit
 
 
-def _prehash_pointers(root: Path, dirs) -> dict:
+def _prehash_pointers(root: Path, dirs, bind_root: Path | None = None) -> dict:
     """各资产 asset.json 指到的成品，先并发哈希一次 → {path 字符串: sha256}。
 
     形变新鲜度的 sha 复核是 scan_tree 的最大单项开销（2026-12-01 实测 16 文件 / 174 MB：
@@ -514,7 +516,7 @@ def _prehash_pointers(root: Path, dirs) -> dict:
             for key in ("blend", "glb"):
                 raw = block.get(key)
                 if raw:
-                    ptr, hit = _resolve_ptr(root, d, raw)
+                    ptr, hit = _resolve_ptr(root, d, raw, bind_root)
                     if hit:
                         paths.add(ptr)   # 键必须与 scan_asset 查表用的 ent["path"] 同形（都是 repo_rel）
     if not paths:
@@ -625,7 +627,8 @@ def load_adrs(root: Path) -> list:
 
 
 def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
-               adrs: list | None = None, invar: bool = False) -> dict:
+               adrs: list | None = None, invar: bool = False,
+               bind_root: Path | None = None) -> dict:
     rec = {"dir": d.name, "flags": [], "actions": [], "out_of_layer": 0}
     pre_sha = pre_sha or {}
 
@@ -687,7 +690,7 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
             ent = {"raw": raw, "exists": None, "mb": None, "mtime": None, "path": None,
                    "stale": None}
             if raw:
-                ent["path"], hit = _resolve_ptr(root, d, raw)
+                ent["path"], hit = _resolve_ptr(root, d, raw, bind_root)
                 if hit:
                     ent["exists"] = True
                     ent["mb"] = round(hit.stat().st_size / 1048576, 1)
@@ -730,7 +733,7 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
         if not raw:
             continue
         ent = {"raw": raw, "exists": None, "mb": None, "mtime": None, "path": None}
-        ent["path"], hit = _resolve_ptr(root, d, raw)
+        ent["path"], hit = _resolve_ptr(root, d, raw, bind_root)
         if hit:
             ent["exists"] = True
             ent["mb"] = round(hit.stat().st_size / 1048576, 1)
@@ -816,16 +819,16 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
                 "outfit": outfit, "dir": rel_dir,
             })
 
-    _collect_versions(d / "绑定成品", rec.get("primary_outfit") or None)
+    for _dn, _dd in slots.deliver_subdirs(d):
+        _collect_versions(_dd, rec.get("primary_outfit") or None)
     for _sub in sorted(d.iterdir(), key=lambda p: p.name):
         if not _sub.is_dir() or not _is_outfit_dir(_sub):
             continue
-        _bd = _sub / "绑定成品"
-        if _bd.is_dir():
+        for _dn, _bd in slots.deliver_subdirs(_sub):
             _collect_versions(_bd, _sub.name)
     rec["versions"].sort(key=lambda v: (v.get("outfit") or "", v["stage"],
                                         _vnum(v["name"]), v["name"]))
-    bound = d / "绑定成品"
+    bound = d / slots.DELIVER_CANON
 
     # ── 平行台账候选 + 待拍板 ADR（1005 §六 信息差，2026-12-02）──
     # 判据（一条，不开洞）：
@@ -970,7 +973,7 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
     # run/layout 不认的目录，空判却认——test_layout_names.py 实测 4 处漂移全在这条）。
     empty_dirs = [p for p in d.iterdir()
                   if p.is_dir() and not p.name.startswith((".", "_"))
-                  and p.name != "绑定成品"
+                  and p.name not in slots.DELIVER
                   and is_model_dir_name(p.name)
                   and not any(p.iterdir())]
     if empty_dirs and not objs and data is None and not bound.is_dir():
@@ -1240,7 +1243,7 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
             # （2026-11-29 修）。这也是它一直没被测到的原因，回归用例见 test_regression.py。
             model_dirs_present = [p for p in d.iterdir()
                                   if p.is_dir() and not p.name.startswith((".", "_"))
-                                  and p.name != "绑定成品" and "模型" in p.name]
+                                  and p.name not in slots.DELIVER and "模型" in p.name]
             if model_dirs_present:
                 rec["actions"].append("输入丢失：找回 obj原始模型 里的生成件，或重走 S0 "
                                       "（参考图合规 → Tripo 重生成带 UV/贴图的权威源，AGENTS 生成侧入口）")
@@ -1424,10 +1427,13 @@ def scan_md_pointers(root: Path, invar: bool = False) -> list:
     return out
 
 
-def scan_tree(root: Path, invar: bool | None = None) -> dict:
+def scan_tree(root: Path, invar: bool | None = None,
+              bind_root: Path | None = None) -> dict:
+    """全树状态。`bind_root` = 绑定件所在的另一个根（分层后资产与交付件物理分居）。"""
     root = Path(root).resolve()
     if invar is None:
         invar = is_invar_layer(root)
+    bind_root = Path(bind_root).resolve() if bind_root else None
     _LISTING.clear()   # 一趟扫描一套目录清单缓存（键带 mtime 本会自失效，清空只为别让上轮的条目常驻）
     asset_dirs, others = [], []
     for d in sorted(root.iterdir()):
@@ -1437,12 +1443,12 @@ def scan_tree(root: Path, invar: bool | None = None) -> dict:
             asset_dirs.append(d)
         else:
             others.append(d.name)
-    pre_sha = _prehash_pointers(root, asset_dirs)
+    pre_sha = _prehash_pointers(root, asset_dirs, bind_root)
     adrs = load_adrs(root)
     assets = []
     for d in asset_dirs:
         try:
-            assets.append(scan_asset(root, d, pre_sha, adrs, invar=invar))
+            assets.append(scan_asset(root, d, pre_sha, adrs, invar=invar, bind_root=bind_root))
         except Exception as e:
             assets.append({"dir": d.name, "flags": [{"level": "yellow",
                           "code": "SCAN_ERROR", "msg": f"扫描失败: {e!r}"}],
@@ -1459,7 +1465,9 @@ def scan_tree(root: Path, invar: bool | None = None) -> dict:
                               if any(x["adr"] == a["adr"] for x in (d.get("pending_decisions") or []))})
         a.pop("text", None)
     return {"generated": datetime.now().astimezone().isoformat(timespec="seconds"),
-            "root": repo_rel(root) or ".", "invar": invar, "assets": assets, "other_dirs": others,  # 仓内一律相对（docs/217）
+            "root": repo_rel(root) or ".", "invar": invar,
+            "binding_root": (repo_rel(str(bind_root)) if bind_root else None),
+            "assets": assets, "other_dirs": others,  # 仓内一律相对（docs/217）
             "md_dangling": dangling, "red": red, "yellow": yellow,
             "pending_adrs": pending_adrs, "global_adrs": [a for a in pending_adrs if not a["assets"]]}
 
@@ -1471,6 +1479,8 @@ def render(doc: dict) -> str:
     if doc.get("invar"):
         n_out = sum(a.get("out_of_layer") or 0 for a in doc["assets"])
         p(f"  分层：不变量层（{INVAR_MARK}）｜交付件不在本层，{n_out} 个交付指针按定义跳过、不报红")
+    if doc.get("binding_root"):
+        p(f"  绑定根：{doc['binding_root']}（交付指针第三、四个候选）")
     p("")
     p(_pad("资产", 30) + _pad("指针", 5) + _pad("证据", 12) + _pad("status", 18)
       + _pad("交付", 6) + "红/黄")

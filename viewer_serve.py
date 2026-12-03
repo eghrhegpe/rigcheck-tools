@@ -34,6 +34,7 @@ R13 轮（2026-11-30 查看器代码设计锐评落地）:
 安全: 只服务本机回环; 静态路径锁在仓库根内; analyze/defect 只收本机存在的文件路径
      （本机单用户威胁模型, 不再收紧路径白名单——绑定回环即边界）。
 """
+import slots
 import argparse, glob, json, os, subprocess, sys, re, time, threading, shutil, struct, hashlib
 from collections import OrderedDict
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
@@ -470,7 +471,8 @@ def _refimgs(adir):
         guess[role].append({"rel": rel, "url": "/" + quote(rel), "name": n, "outfit": g_outfit})
 
     for root_d, dirs, files in os.walk(base):
-        dirs[:] = [x for x in dirs if not x.startswith(".") and x not in ("绑定成品", "参考AI建模")]
+        dirs[:] = [x for x in dirs if not x.startswith(".")
+                    and x not in slots.DELIVER and x != "参考AI建模"]
         # 防呆：按「相对路径是否落在参考图区」判断，不看单层 basename——
         # 否则 views/ 这层不含关键词会被整段跳过，三视图组合图永远不显示（丛雨实测）。
         _rel_root = os.path.relpath(root_d, base).replace(os.sep, "/")

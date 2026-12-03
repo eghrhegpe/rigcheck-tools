@@ -1,0 +1,75 @@
+"""slots.py — 槽位名单一事实源（2026-12-03，纯 stdlib、零依赖）。
+
+**为什么要这个文件**：`绑定成品` 这一层目录名此前在 5 个模块里各写一遍字面量
+（`docs_lint.py` / `new_asset.py` / `rigcheck_util.py` / `run.py` / `status_scan.py`），
+`参考图` 的槽位名单又是另一份（`rigcheck_util` 的四元组）。改一个漏四个，实测已经漂过一次：
+`run.py` 的 `LAYOUT_DELIVERY_DIRS` 与 `status_scan` 的 `_ASSET_MARKERS` 各判各的。
+这里只放**目录名/前缀**这一层常量与两个纯函数，判据（判定次序、退出码）仍留在各模块。
+
+**分层背景**：资产拆成两根之后（不变量仓 `rigcheck-assets` + 本地绑定区），交付目录会先出现别名
+`绑定工作区`（按生成源线分：`绑定工作区（tripo-p2.0）`），老目录 `绑定成品` 不改名。
+别名表因此必须只有一份，否则「扫描认、交付不认」这种半兼容最难查。
+
+用法：
+    import slots
+    if slots.is_deliver(name): ...
+    if slots.is_deliver_ptr(raw): ...      # 指针是否指向交付件（任一段命中）
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+# ── 目录名 ────────────────────────────────────────────────────────────────
+DELIVER = ("绑定成品", "绑定工作区")   # 交付件目录：规范名在前，别名在后
+DELIVER_CANON = DELIVER[0]             # 新建时写这个（别名只用于识别，不用于生成）
+GEN_SRC = "生成源"                      # `生成源（tripo3d-p2）` 的前缀，v3 命名
+REF = "参考图"                          # 参考图槽位（原始立绘/手办图/views 在它下面）
+REF_MARKERS = (REF, "原始立绘", "手办图", "views")   # 不可当服装名/资产名用的槽位词
+WORKDIR = ".work"                       # 本地工作区（不同步、不入库）
+
+
+def is_deliver(name: str) -> bool:
+    """目录名是否交付件槽位（含别名）。"""
+    return name in DELIVER
+
+
+def is_deliver_ptr(raw: str) -> bool:
+    """指针是否指向交付目录：**任一段**命中即算，不看扩展名。
+
+    实测四种写法并存，只看首段会漏三种：
+      `绑定成品/x.blend`（资产相对）｜`千恋万花-丛雨/绑定成品/x.blend`（树根相对，主仓实际写法）
+      `./绑定成品/x.blend`｜`D:/GameDev/assets-3d-model/丛雨/绑定成品/x.blend`（绝对）
+    """
+    segs = [x for x in str(raw or "").replace("\\", "/").split("/")
+            if x not in ("", ".", "..")]
+    return any(x in DELIVER for x in segs)
+
+
+def deliver_line(name: str) -> str:
+    """从 `绑定工作区（tripo-p2.0）` 取线名 `tripo-p2.0`；无括号返回 ""。
+
+    绑定件按生成源分线（同一套服装 tripo 与混元拓扑不同、绑定参数不可复用），
+    线名是**目录名括号里的那一段**，不从 asset.json 猜。
+    """
+    s = str(name or "")
+    if "（" in s and s.endswith("）"):
+        return s[s.index("（") + 1:-1]
+    return ""
+
+
+def is_gen_src(name: str) -> bool:
+    """是否生成源目录（`生成源` 或 `生成源（…）`，也容忍 `生成源-xxx`）。"""
+    return name == GEN_SRC or name.startswith(GEN_SRC)
+
+
+def deliver_subdirs(parent):
+    """父目录下**实际存在**的交付件目录，[(名字, Path)]，按 DELIVER 顺序（规范名在前）。
+
+    别名并存期用这个，别写 `parent / "绑定成品"`——那样 `绑定工作区（tripo-p2.0）` 会被漏掉。
+    """
+    out = []
+    for n in DELIVER:
+        p = Path(parent) / n
+        if p.is_dir():
+            out.append((n, p))
+    return out

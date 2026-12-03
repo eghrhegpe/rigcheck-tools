@@ -31,6 +31,8 @@ docgen/doctor 不解析它），定位同 known_limits：声明性意图，与�
 红线（docs/141 §三）：结构可写（本脚本=结构）、测量不可写（不碰任何读数）。
 已存在则整链拒绝（幂等交给跑过的目录，不在这里覆盖）。
 """
+import slots as SLOTS
+
 import argparse
 import os
 import re
@@ -143,7 +145,7 @@ def main(argv=None):
     slots = [refroot / "原始立绘", refroot / "手办图"] + [refroot / "views" / v for v in VIEW_SLOTS]
     source_ph = a.source or "待定"          # 层一括号内容：已知生成端-版本则直接落名（148/002 §11.1.1）
     srcdir = base / f"生成源（{source_ph}）"
-    dirs = slots + [srcdir, base / "绑定成品", base / ".work"]
+    dirs = slots + [srcdir, base / SLOTS.DELIVER_CANON, base / SLOTS.WORKDIR]
 
     tag = "[dry] " if a.dry else ""
     for d in dirs:
