@@ -203,5 +203,56 @@ class T5_按线子目录(unittest.TestCase):
             (d / "绑定工作区（tripo-p2.0）").mkdir(parents=True)
             self.assertTrue(ss._is_outfit_dir(d))
 
+
+class T6_线内版本链(unittest.TestCase):
+    """按线分包后：版本链要能在服装层里发现件，且默认交付件的 referenced 不能假阴。
+
+    真树踩过两次：
+      ① deliver_subdirs 只认精确名 → 丛雨搬进 和服/绑定工作区（tripo-p2.0）/ 后版本链 3→0；
+      ② 默认交付件按 primary_outfit（「常服」）匹配，而它实际在「和服」层 → ref 假阴。
+    """
+
+    def _tree(self):
+        td = tempfile.TemporaryDirectory()
+        root = Path(td.name)
+        a = root / ASSET
+        line = a / "和服" / "绑定工作区（tripo-p2.0）"
+        line.mkdir(parents=True)
+        (a / "和服" / "参考图").mkdir(parents=True)
+        (line / "sym_animated.blend").write_bytes(b"BLENDER" + b"\0" * 8)
+        (line / "sym_animated.glb").write_bytes(b"glTF" + b"\0" * 8)
+        line2 = a / "校服" / "绑定工作区（tripo-p2.0）"
+        line2.mkdir(parents=True)
+        (a / "校服" / "参考图").mkdir(parents=True)
+        (line2 / "school_v4.blend").write_bytes(b"BLENDER" + b"\0" * 8)
+        (line2 / "school_v4.glb").write_bytes(b"glTF" + b"\0" * 8)
+        (a / "asset.json").write_text(json.dumps({
+            "asset": "t", "status": "S5", "primary_outfit": "常服",
+            "files": {
+                "blend": f"{ASSET}/和服/绑定工作区（tripo-p2.0）/sym_animated.blend",
+                "glb": f"{ASSET}/和服/绑定工作区（tripo-p2.0）/sym_animated.glb",
+                "outfits": {"校服": {"glb": "校服/绑定工作区（tripo-p2.0）/school_v4.glb"}},
+            },
+        }, ensure_ascii=False), encoding="utf-8")
+        return td, root
+
+    def test_versions_found_in_line_dir(self):
+        td, root = self._tree()
+        with td:
+            doc = status_scan.scan_tree(root, invar=False)
+        a = doc["assets"][0]
+        names = sorted(v["name"] for v in a["versions"])
+        self.assertEqual(names, ["school_v4", "sym_animated"])
+        self.assertTrue(all("绑定工作区（tripo-p2.0）" in v["dir"] for v in a["versions"]))
+        self.assertEqual({v["outfit"] for v in a["versions"]}, {"和服", "校服"})
+
+    def test_default_deliver_referenced_despite_outfit_alias(self):
+        td, root = self._tree()
+        with td:
+            doc = status_scan.scan_tree(root, invar=False)
+        v = {x["name"]: x for x in doc["assets"][0]["versions"]}
+        self.assertTrue(v["sym_animated"]["referenced"], "默认交付件被当成没引用（服装别名对不上）")
+        self.assertTrue(v["school_v4"]["referenced"])
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
