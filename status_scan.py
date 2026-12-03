@@ -245,6 +245,29 @@ def _is_asset_dir(d: Path) -> bool:
                for n, i in entries)
 
 
+# ── 分层：不变量层 vs 工作层（2026-12-03）────────────────────────────────────
+# 资产拆成两个物理根之后（rigcheck-assets 只放 参考图/生成源，绑定件留在本地工作树），
+# 「交付件不存在」在不变量层里不是缺陷、是分层定义本身。判定不猜、认仓根标记文件：
+# 有 `.invar-only` = 本根是不变量层，指向交付目录的指针一律标 layer="out"，不报红。
+# 反过来的风险必须堵住：生成源真丢了仍然是红（GEN_SRC_MISSING 不豁免），别让分层变成静音。
+INVAR_MARK = ".invar-only"
+DELIVER_DIRS = ("绑定成品", "绑定工作区")
+
+
+def is_invar_layer(root: Path) -> bool:
+    return (Path(root) / INVAR_MARK).is_file()
+
+
+def is_deliver_ptr(raw: str) -> bool:
+    """指针是否指向交付目录（**任一段**命中，不看扩展名——扩展名判阶段在混元 glb 上踩过坑）。
+
+    实测有四种写法并存，只看首段会漏三种：
+      `绑定成品/x.blend`（资产相对）｜`千恋万花-丛雨/绑定成品/x.blend`（树根相对，主仓实际写法）
+      `./绑定成品/x.blend`｜`D:/GameDev/assets-3d-model/丛雨/绑定成品/x.blend`（绝对）"""
+    segs = [x for x in str(raw or "").replace("\\", "/").split("/") if x not in ("", ".", "..")]
+    return any(x in DELIVER_DIRS for x in segs)
+
+
 # ── 素材标记（A7，docs/1006 §四）─────────────────────────────────────────────
 # 资产根 `素材.json` = 「此目录的生成件按素材收、不走 S1 起的验收」的机读出口。
 # NOT_DELIVERED 的行动行写了「或明确标为素材」但此前全仓没有这个出口——3 件实测
@@ -602,8 +625,8 @@ def load_adrs(root: Path) -> list:
 
 
 def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
-               adrs: list | None = None) -> dict:
-    rec = {"dir": d.name, "flags": [], "actions": []}
+               adrs: list | None = None, invar: bool = False) -> dict:
+    rec = {"dir": d.name, "flags": [], "actions": [], "out_of_layer": 0}
     pre_sha = pre_sha or {}
 
     def flag(level, code, msg):
@@ -671,7 +694,11 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
                     ent["mtime"] = _mt(hit).isoformat(timespec="seconds")
                 else:
                     ent["exists"] = False
-                    if key == "vrm":
+                    if invar and key != "vrm" and is_deliver_ptr(raw):
+                        # 分层：交付件不属于不变量层，指针悬空是定义不是缺陷 → 只记数、不报红
+                        ent["layer"] = "out"
+                        rec["out_of_layer"] += 1
+                    elif key == "vrm":
                         # vrm 是派生件（run.py vrm 一条命令再生），丢件不红旗、只标 exists=False
                         flag("yellow", "VRM_MISSING",
                              f"{label}.vrm → {ent['path']} 不存在：重跑 "
@@ -1305,7 +1332,7 @@ _RE_REF_ABS = re.compile(rf"({_XSEG}?)/({_DIR_NAMES})/({_SUBSEG})?({_FSEG}\.{_EX
 _RE_REF_REL = re.compile(rf"(?<![\w\\/-])({_DIR_NAMES})/({_SUBSEG})?({_FSEG}\.{_EXTS})")
 
 
-def scan_md_pointers(root: Path) -> list:
+def scan_md_pointers(root: Path, invar: bool = False) -> list:
     mds = []
     if (root / "AGENTS.md").exists():
         mds.append(root / "AGENTS.md")
@@ -1326,6 +1353,8 @@ def scan_md_pointers(root: Path) -> list:
 
     def classify(dn, fn, bases):
         """命中任一候选算存在；否则按「有没有任何资产目录含该交付目录」分两类。"""
+        if invar and any(x in DELIVER_DIRS for x in dn.split("/")):
+            return None  # 分层：交付目录不在不变量层，说明.md 指向它不算悬空
         if any(_cached("e", b / dn / fn) for b in bases):
             return None
         if any(_cached("e", sd / dn / fn) for sd in subdirs):
@@ -1395,8 +1424,10 @@ def scan_md_pointers(root: Path) -> list:
     return out
 
 
-def scan_tree(root: Path) -> dict:
+def scan_tree(root: Path, invar: bool | None = None) -> dict:
     root = Path(root).resolve()
+    if invar is None:
+        invar = is_invar_layer(root)
     _LISTING.clear()   # 一趟扫描一套目录清单缓存（键带 mtime 本会自失效，清空只为别让上轮的条目常驻）
     asset_dirs, others = [], []
     for d in sorted(root.iterdir()):
@@ -1411,12 +1442,12 @@ def scan_tree(root: Path) -> dict:
     assets = []
     for d in asset_dirs:
         try:
-            assets.append(scan_asset(root, d, pre_sha, adrs))
+            assets.append(scan_asset(root, d, pre_sha, adrs, invar=invar))
         except Exception as e:
             assets.append({"dir": d.name, "flags": [{"level": "yellow",
                           "code": "SCAN_ERROR", "msg": f"扫描失败: {e!r}"}],
                           "actions": []})
-    dangling = scan_md_pointers(root)
+    dangling = scan_md_pointers(root, invar=invar)
     red = sum(1 for a in assets for f in a["flags"] if f["level"] == "red")
     yellow = sum(1 for a in assets for f in a["flags"] if f["level"] == "yellow") \
         + sum(d["n"] for d in dangling)
@@ -1428,7 +1459,7 @@ def scan_tree(root: Path) -> dict:
                               if any(x["adr"] == a["adr"] for x in (d.get("pending_decisions") or []))})
         a.pop("text", None)
     return {"generated": datetime.now().astimezone().isoformat(timespec="seconds"),
-            "root": repo_rel(root) or ".", "assets": assets, "other_dirs": others,  # 仓内一律相对（docs/217）
+            "root": repo_rel(root) or ".", "invar": invar, "assets": assets, "other_dirs": others,  # 仓内一律相对（docs/217）
             "md_dangling": dangling, "red": red, "yellow": yellow,
             "pending_adrs": pending_adrs, "global_adrs": [a for a in pending_adrs if not a["assets"]]}
 
@@ -1437,6 +1468,9 @@ def render(doc: dict) -> str:
     L = []
     p = L.append
     p(f"全树状态 status（root={doc['root']}）")
+    if doc.get("invar"):
+        n_out = sum(a.get("out_of_layer") or 0 for a in doc["assets"])
+        p(f"  分层：不变量层（{INVAR_MARK}）｜交付件不在本层，{n_out} 个交付指针按定义跳过、不报红")
     p("")
     p(_pad("资产", 30) + _pad("指针", 5) + _pad("证据", 12) + _pad("status", 18)
       + _pad("交付", 6) + "红/黄")
@@ -1450,8 +1484,11 @@ def render(doc: dict) -> str:
         _slots += [slot for block in ofexp.values() for slot in block.values()]
         if not any(_slot.get("raw") for _slot in _slots):
             deliv = "—"
-        elif any(_slot.get("exists") is False for _slot in _slots):
+        elif any(_slot.get("exists") is False and _slot.get("layer") != "out"
+                 for _slot in _slots):
             deliv = "缺"
+        elif any(_slot.get("exists") is False for _slot in _slots):
+            deliv = "层外" if doc.get("invar") else "缺"
         else:
             deliv = "在"
         nr = sum(1 for f in a["flags"] if f["level"] == "red")
