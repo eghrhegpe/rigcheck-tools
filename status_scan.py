@@ -1475,23 +1475,30 @@ def scan_md_pointers(root: Path, invar: bool = False) -> list:
         # 这里两形都试（先整串，再剥掉首段资产名）；整串不通再按目录前缀回找。
         key = f"{dn.rstrip('/')}/{fn}"   # classify 传进来的 dn 尾部可能带 /
         new = arch.get(key) or arch.get(key.split("/", 1)[-1])
-        if new is None:
-            segs = key.split("/")
-            for _i in range(len(segs) - 1, 0, -1):
-                _prefs = ["/".join(segs[:_i]) + "/"]
-                if _i > 1:                       # 去掉首段（资产名）的另一种写法
-                    _prefs.append("/".join(segs[1:_i]) + "/")
-                for _pref in _prefs:
-                    _hit = arch.get(_pref)
-                    if _hit:
-                        _base = _hit if _hit.endswith("/") else _hit.rsplit("/", 1)[0] + "/"
-                        new = _base + "/".join(segs[_i:])
-                        break
-                if new:
-                    break
-        if new:
+        news = [new] if new else []
+        # 精确键不通就按目录前缀回找；一条命中不代表定论（多个资产搬过同名目录），
+        # 所以把每种解释都算出来，再逐个看新位置是否真在盘。
+        segs = key.split("/")
+        _aset = {x.name for x in subdirs}
+        _names = [b.name for b in bases if b.name in _aset]
+        if segs[0] in slots.DELIVER or segs[0] == slots.REF or segs[0].startswith(slots.GEN_SRC):
+            # 文档里的裸槽位路径（绑定成品/x.jpg）不带资产名，把资产名当候选补回去
+            _names += [n for n in sorted(_aset) if n not in _names]
+        for _i in range(len(segs) - 1, 0, -1):
+            _prefs = []
+            for _n in _names:
+                _prefs.append(f"{_n}/" + "/".join(segs[1 if segs[0] == _n else 0:_i]) + "/")
+            _prefs.append("/".join(segs[:_i]) + "/")
+            if _i > 1:                       # 去掉首段（资产名）的另一种写法
+                _prefs.append("/".join(segs[1:_i]) + "/")
+            for _pref in _prefs:
+                _hit = arch.get(_pref)
+                if _hit:
+                    _base = _hit if _hit.endswith("/") else _hit.rsplit("/", 1)[0] + "/"
+                    news.append(_base + "/".join(segs[_i:]))
+        for _new in news:
             # 新位置也要两形比：调用方的 bases 有时是 `root/x`，有时是 `资产目录/x`
-            cands = [new] + [new.split("/", 1)[-1]]
+            cands = [_new] + [_new.split("/", 1)[-1]]
             if any(_cached("e", b / c) for b in bases for c in cands) \
                     or any(_cached("e", sd / c) for sd in subdirs for c in cands):
                 return None        # 账本里有这条搬家记录，且新位置真在盘 → 不算悬空

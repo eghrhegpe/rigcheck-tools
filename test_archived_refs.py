@@ -126,6 +126,25 @@ class TestArchived(_Base):
         self.assertEqual(len(self.dangling()), 1)
 
 
+
+    def test_same_named_dir_in_two_assets_does_not_cross(self):
+        """两个资产都搬过同名目录（生成源（混元3d-3.1）/）时，裸目录键会互相覆盖；
+        文档指向 A 的件不能借 B 的账放行，必须用「资产名 + 目录」限定形命中 A 自己。"""
+        bk = {"生成源（混元3d-3.1）/": "神刀服/生成源（混元3d-3.1）/"}
+        self.asset_json(bk)
+        dst = self.asset / "神刀服" / "生成源（混元3d-3.1）" / "原始"
+        dst.mkdir(parents=True)
+        (dst / "x.obj").write_bytes(b"x")
+        b = self.root / "千恋万花-马庭芦花"
+        (b / "绑定成品").mkdir(parents=True)
+        (b / "asset.json").write_text(
+            json.dumps({"files": {"archived": {
+                "生成源（混元3d-3.1）/": "千恋万花-马庭芦花/和服/生成源（混元3d-3.1）/"}}},
+                ensure_ascii=False), encoding="utf-8")
+        self.doc(f"证据：`{ASSET}/生成源（混元3d-3.1）/原始/x.obj`。\n")
+        self.assertEqual(self.dangling(), [])
+
+
 if __name__ == "__main__":
     try:
         from rigcheck_util import ensure_utf8_stdio
