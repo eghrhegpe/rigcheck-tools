@@ -1,4 +1,4 @@
-"""toollint 新规则组的**实现体**（规则 17–21）。
+"""toollint 新规则组的**实现体**（规则 18–23）。
 
 为什么独立文件：toollint.py 主体在与并行开发线同时改，拆出来避免抢同一路径；
 本文件只导出纯函数，`toollint.py` 负责调用与打印。
@@ -13,12 +13,14 @@
 """
 
 import ast
+import json
+import os
 import re
 from pathlib import Path
 
 
 # ────────────────────────────────────────────────────────────────────
-# 规则 17：退出码契约（SystemExit(字符串) ⇒ rc=1，调用方常只拦 rc>=2）
+# 规则 18：退出码契约（SystemExit(字符串) ⇒ rc=1，调用方常只拦 rc>=2）
 # ────────────────────────────────────────────────────────────────────
 # 缺陷来源：R38-F33。`raise SystemExit("msg")` 在 Python 里退出码是 **1**（不是 2）。
 # 而 run.py:623 的子进程契约是 `if p.returncode >= 2:` ⇒ rc=1 被当「正常」放行。
@@ -69,7 +71,7 @@ class _SystemExitStrVisitor(ast.NodeVisitor):
 
 
 def check_exit_code_contract(here: Path):
-    """规则 17：`raise SystemExit("msg")` / `sys.exit("msg")` ⇒ 退出码是 1。
+    """规则 18：`raise SystemExit("msg")` / `sys.exit("msg")` ⇒ 退出码是 1。
 
     为什么当缺陷：项目里 `run.py` 用子进程退出码分「正常 / 校验失败 / 崩溃」三档，
     契约是 `rc >= 2` = 失败。但 `SystemExit("msg")` 出来是 **1** ⇒ 校验失败被当正常。
@@ -118,7 +120,7 @@ def _scripts_called_by_run_py(here: Path) -> set:
 
 
 # ────────────────────────────────────────────────────────────────────
-# 规则 18：脚本式测试的退出码契约（__main__ 不 sys.exit ⇒ rc 恒 0）
+# 规则 19：脚本式测试的退出码契约（__main__ 不 sys.exit ⇒ rc 恒 0）
 # ────────────────────────────────────────────────────────────────────
 # 缺陷来源：R38-F63 / R38-F65。
 # `test_variant_scan` / `test_stage_strategies` / `test_anim_side` / `test_layout_names`
@@ -129,7 +131,7 @@ def _scripts_called_by_run_py(here: Path) -> set:
 # 且该块（及其调用的 main/run）**没有** sys.exit / raise SystemExit。
 
 def check_test_exit_code(here: Path):
-    """规则 18：test_*.py 的 __main__ 必须把失败码传出去。
+    """规则 19：test_*.py 的 __main__ 必须把失败码传出去。
 
     为什么当缺陷：selftest 是本仓唯一的「判据回归」闸门，它只认子进程 rc。
     丢返回值 ⇒ 测试红了但闸门绿 ⇒ 判据漂移无人知道（R38-F63 实测：真实 rc 全 0，
@@ -173,8 +175,11 @@ def check_test_exit_code(here: Path):
                         and isinstance(f.value, ast.Name) and f.value.id == "unittest":
                     has_exit = True
                     break
-                if isinstance(f, ast.Name) and f.id == "main" and isinstance(f.ctx, ast.Load):
-                    has_exit = True   # 调 main()（可能内部自己 exit）—— 宽松放行
+                # 调 main()：只有**本文件的 main 自己带退出码**才放行（第一版无条件放行 ⇒
+                # `if __name__ == "__main__": main()` 这种最该抓的形态反而漏了；实测本仓
+                # 24 个 test 全是 sys.exit(main()) / raise SystemExit(main())/unittest.main()）。
+                if isinstance(f, ast.Name) and f.id == "main" and _func_exits(tree, "main"):
+                    has_exit = True
                     break
             if isinstance(sub, ast.Raise):
                 has_exit = True
@@ -184,19 +189,50 @@ def check_test_exit_code(here: Path):
     return sorted(hits)
 
 
+def _func_exits(tree, name: str) -> bool:
+    """模块内 `def <name>(...)` 的函数体里是否有 sys.exit / raise SystemExit / unittest.main。
+
+    （只做一层：main 里直接写退出；再深一层的转交按「没有退出码」处理，宁可报红——
+    报红的代价是看一眼加个 sys.exit，漏报的代价是判据漂移永远绿。）"""
+    for node in tree.body:
+        if not isinstance(node, ast.FunctionDef) or node.name != name:
+            continue
+        for sub in ast.walk(node):
+            if isinstance(sub, ast.Raise) and isinstance(sub.exc, ast.Call) \
+                    and isinstance(sub.exc.func, ast.Name) and sub.exc.func.id == "SystemExit":
+                return True
+            if isinstance(sub, ast.Call):
+                f = sub.func
+                if isinstance(f, ast.Name) and f.id in ("exit", "main"):
+                    return True
+                if isinstance(f, ast.Attribute) and f.attr == "exit" \
+                        and isinstance(f.value, ast.Name) and f.value.id == "sys":
+                    return True
+                if isinstance(f, ast.Attribute) and f.attr == "main" \
+                        and isinstance(f.value, ast.Name) and f.value.id == "unittest":
+                    return True
+    return False
+
+
 # ────────────────────────────────────────────────────────────────────
-# 规则 19：死兜底（a[0] or b[0] / .get(k, {}) 后直接下标）
+# 规则 20：死兜底（a[0] or b[0] / .get(k, {}) 后直接下标）
 # ────────────────────────────────────────────────────────────────────
 # 缺陷来源：R38-F71（`seamy[0] or cand[0]` —— seamy[0] 先抛 IndexError，兜底永不求值）
 #          R38-F72（`.get(k, {})` 只保护键缺失，不保护键值为 None）
 #
 # 口径：只抓**确定会抛**的形态：
-#   (a) `X[0] or Y` —— X[0] 抛 IndexError 时短路后面的兜底形同虚设
+#   (a) `X[0] or Y[0]` —— 两侧都是「取首个」，X[0] 先抛 IndexError 时 Y[0] 的兜底形同虚设
 #   (b) `X.get(k, {}).get(...)` —— 默认值是 dict，但实际值可能是 None ⇒ AttributeError
-# 豁免：链式 `.get(k, {}).get(k2, {})` 两层都带默认值（那是刻意的链式容错）。
+#
+# 两类**假阳性**（第一版误伤，写在这里防下次又收宽）：
+#   · `x[0] or 1.0` —— 数值零兜底（如 part_peek 的 `(axes_ext[up][0] or 1.0)` 防除零），
+#     不是「列表取首个」，右边是数值常量 ⇒ 不抓；
+#   · `qs.get(k, ["index"])[0] or "index"` —— `.get` 默认列表保证非空，`[0]` 不会 IndexError，
+#     `"" or "index"` 是空串兜底（viewer_serve 的 `?view=` 解析）⇒ 不抓。
+# 故 (a) 只在**两侧都是 0 下标**时成立。
 
 def check_dead_fallback(here: Path):
-    """规则 19：抓「兜底写法实际兜不住」的两种形态。
+    """规则 20：抓「兜底写法实际兜不住」的两种形态。
 
     (a) `seq[0] or fallback` —— seq 为空时 seq[0] 抛 IndexError，or 的右半永不求值。
         实测：viewer_a11y_check.py:93 `data = (seamy[0] or cand[0])["file"]` ⇒ IndexError 崩溃。
@@ -212,12 +248,15 @@ def check_dead_fallback(here: Path):
         except (OSError, SyntaxError):
             continue
         for node in ast.walk(tree):
-            # (a) BoolOp(op=Or) 且左值是 Subscript(常数 0)
+            # (a) BoolOp(op=Or) 且**两侧都是** Subscript(常数 0)（「取首个 or 取首个」才叫死兜底）
             if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or):
-                for v in node.values[:-1]:
-                    if (isinstance(v, ast.Subscript) and isinstance(v.slice, ast.Constant)
-                            and v.slice.value == 0):
-                        hits.append((p.name, node.lineno, "死兜底：seq[0] or fallback —— seq 为空时先抛 IndexError，右半永不求值"))
+                def _is_idx0(n):
+                    return (isinstance(n, ast.Subscript) and isinstance(n.slice, ast.Constant)
+                            and n.slice.value == 0)
+                for left, right in zip(node.values, node.values[1:]):
+                    if _is_idx0(left) and _is_idx0(right):
+                        hits.append((p.name, node.lineno,
+                                     "死兜底：seq[0] or cand[0] —— 左空时先抛 IndexError，右半永不求值"))
                         break
             # (b) Call(func=Attribute(attr='get'), args=[..., Constant({})]) 的结果再接 .get
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get":
@@ -234,8 +273,9 @@ def check_dead_fallback(here: Path):
                         # 只在「这个 .get 的结果直接被另一个 .get 调用」时算
                         gparent = None
                         for gp in ast.walk(tree):
+                            # 链的形状：innerCall → Attribute(attr=get, value=innerCall) → Call(func=该 Attribute)
                             if isinstance(gp, ast.Call) and isinstance(gp.func, ast.Attribute) \
-                                    and gp.func.attr == "get" and gp.func.value is parent:
+                                    and gp.func is parent:
                                 gparent = gp
                                 break
                         if gparent is not None:
@@ -246,7 +286,7 @@ def check_dead_fallback(here: Path):
 
 
 # ────────────────────────────────────────────────────────────────────
-# 规则 20：几何算式（多边形面积必须用三角扇）
+# 规则 21：几何算式（多边形面积必须用三角扇）
 # ────────────────────────────────────────────────────────────────────
 # 缺陷来源：R38-F76。head_split_scan 的面积公式对**全部顶点对**求和
 # ⇒ 含 n>3 顶点的面面积系统性虚高（quad 1.5×、五边形 2.17×）。
@@ -255,7 +295,7 @@ def check_dead_fallback(here: Path):
 # 这是形状判据，不是数值判据 —— 只能抓明显的那一类。
 
 def check_polygon_area_fan(here: Path):
-    """规则 20：多边形面积必须用三角扇（相邻顶点对），不许对全部顶点对求和。
+    """规则 21：多边形面积必须用三角扇（相邻顶点对），不许对全部顶点对求和。
 
     为什么当缺陷：面积 = Σ 相邻对的三角形面积。对全部 C(n-1,2) 个顶点对求和会把
     对角线项也计入 ⇒ 三角形正确、四边形 1.5×、五边形 2.17×（实测）。
@@ -317,7 +357,7 @@ def check_polygon_area_fan(here: Path):
 
 
 # ────────────────────────────────────────────────────────────────────
-# 规则 21：原子写的临时文件后缀（并发写盘撞车）
+# 规则 22：原子写的临时文件后缀（并发写盘撞车）
 # ────────────────────────────────────────────────────────────────────
 # 缺陷来源：R38-F1。rigcheck_util.write_json 的临时文件后缀是**固定** ".tmp"
 # ⇒ 两个进程同时写同一路径时用同一个临时名 ⇒ 互踩（Windows 上还可能 PermissionError）。
@@ -325,7 +365,7 @@ def check_polygon_area_fan(here: Path):
 # 口径：抓「临时名是定值字符串（拼接出来的字面量）」且**不含** pid/uuid/tempfile 的形态。
 
 def check_atomic_tmp_unique(here: Path):
-    """规则 21：原子写的临时文件名必须唯一（含 pid / uuid / tempfile）。
+    """规则 22：原子写的临时文件名必须唯一（含 pid / uuid / tempfile）。
 
     为什么当缺陷：固定 ".tmp" 后缀 ⇒ 并发写同一目标时两个进程抢同一个临时文件
     ⇒ 一个写坏、另一个 rename 失败（Windows 上 PermissionError）。
@@ -356,7 +396,9 @@ def check_atomic_tmp_unique(here: Path):
             if not has_tmp_lit:
                 continue
             uniq = any(
-                (isinstance(s, ast.Attribute) and s.attr in ("pid", "uuid1", "uuid4", "mkstemp"))
+                # `os.getpid()` 是 Call(func=Attribute(attr="getpid"))——第一版只认 attr=="pid"，
+                # 把 run.py:307 / genintake.py:188,388 的正确写法（`.tmp{os.getpid()}`）误报成缺陷。
+                (isinstance(s, ast.Attribute) and s.attr in ("pid", "getpid", "uuid1", "uuid4", "mkstemp"))
                 or (isinstance(s, ast.Name) and s.id in ("getpid", "uuid1", "uuid4", "mkstemp",
                                                          "NamedTemporaryFile", "time_ns", "monotonic_ns"))
                 for s in ast.walk(val))
@@ -383,4 +425,46 @@ def check_atomic_tmp_unique(here: Path):
             if used_by_replace:
                 hits.append((p.name, node.lineno,
                              f"原子写临时名 '{tgt.id}' 是定值 —— 并发写同一目标会互踩（应含 pid/uuid）"))
+    return sorted(hits)
+
+
+# ────────────────────────────────────────────────────────────────────
+# 规则 23：asset.json 的交付指针必须是「仓根相对」形态
+# ────────────────────────────────────────────────────────────────────
+# 缺陷来源：R38-F79（碧蓝航线-独角兽 的 files.blend/glb 被服装层化迁移剥掉了资产前缀，
+# 写成资产目录相对 `幸福乐章/绑定成品/x.glb`）。
+#
+# 为什么当缺陷：全库写侧（manifest._norm / deliver_layout / normalize_asset_paths）
+# 与其余 7/8 资产全是**仓根相对**（docs/714:128）；资产目录相对是第三种形态，
+# 而 `status_scan._resolve_ptr` 的「绝对 / 树根相对 / 资产目录相对」三态容错
+# 会把它照单全收 ⇒ status 全绿、无人知道。隐患：解析顺序先 root/raw 再 d/raw，
+# 仓根哪天出现同名顶层目录（如 `幸福乐章/`）指针就静默指向别的文件。
+#
+# 口径：只抓「仓根解析不中、资产目录解析中」的相对指针（= 能解析但形态不对）。
+# 两条绝对不碰：① 绝对路径（仓外件按语义仍存绝对，归 relocate_paths 管）；
+#              ② 哪都不存在的（那是 DELIVERABLE_MISSING，status 已报红，别双报）。
+
+def check_asset_ptr_canonical(root: Path):
+    """规则 23：`files.*` 的相对路径必须能按**仓根**解析（docs/714 路径口径）。"""
+    keys = ("blend", "glb", "vrm", "gen_fbx", "gen_obj")
+    hits = []
+    for aj in sorted(root.glob("*/asset.json")):
+        adir = aj.parent
+        try:
+            data = json.loads(aj.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        blocks = [("files", data.get("files") or {})]
+        for name, b in ((data.get("files") or {}).get("outfits") or {}).items():
+            if isinstance(b, dict):
+                blocks.append((f"files.outfits.{name}", b))
+        for label, block in blocks:
+            for k in keys:
+                v = block.get(k)
+                if not isinstance(v, str) or not v or os.path.isabs(v):
+                    continue
+                if (root / v).is_file():
+                    continue
+                if (adir / v).is_file():
+                    hits.append((f"{adir.name}/asset.json", f"{label}.{k}", v))
     return sorted(hits)

@@ -101,7 +101,9 @@ def main():
 
     result = asyncio.run(run())
     print(json.dumps(result, ensure_ascii=False, indent=2))
-    s, p, st, bk, lg = (result.get(k, {}) for k in ("shell", "parts", "stage", "back", "legacy"))
+    # R38-F72：`.get(k, {})` 不保护「键值为 None」——页面未就绪时 ev 返回 None，
+    # 再 .get 抛 AttributeError ⇒ 判 FAIL 的路径反成裸异常、VERDICT 打不出。先归一。
+    s, p, st, bk, lg = (result.get(k) or {} for k in ("shell", "parts", "stage", "back", "legacy"))
     good = (result.get("ready") and result.get("partsReady") and result.get("stageReady")
             and result.get("legacyReady")
             and not s.get("railPartBtn") and s.get("fiveTabs") == 5

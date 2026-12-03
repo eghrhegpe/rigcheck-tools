@@ -56,10 +56,19 @@
     `test_*.py`（`run.py selftest` 逐个跑）/ `viewer_*_check.py`（独立 CLI）。
     **为什么不直接「未收编 > 0 就红」**：那会当场红 105 件 ⇒ doctor 立刻 ❌ ⇒ 硬红变噪音
     （`docs/181` §四④）；只罚增量、不罚存量，硬红才可执行（机制照抄 `docs/218` §二）。
+18.–23. **R38 审计派生规则组**（`docs/739`，实现体在 `toollint_rules.py`）：
+    18 退出码契约（`SystemExit(字符串)` ⇒ rc=1，而 run.py 只拦 rc≥2 ⇒ deliver 假绿）、
+    19 脚本式测试的 `__main__` 必须传失败码（否则 selftest 对判据漂移零判别力）、
+    20 死兜底（`seq[0] or cand[0]` / `.get(k, {}).get(x)` 不防 None）、
+    21 多边形面积须用三角扇（全部顶点对求和会让 quad 1.5×、五边形 2.17×）、
+    22 原子写临时名必须唯一（固定 `.tmp` 并发互踩）、
+    23 `asset.json` 的 `files.*` 指针必须是仓根相对（资产目录相对会被
+    `_resolve_ptr` 三态容错藏住）。
+    存量按**文件计数**冻结在 `toollint_rules_baseline.STOCK`（只减不增）。
 
 退出码：索引缺失或 Blender 旁路或台账不一致或存盘件踩默认或 UV 镜像漂移或判据镜像漂移
 或 manifest refs 入口洗交付段或未绑定名字或读数含仓内绝对路径或 reports 根级冒出名单外散件
-或宿主声明分叉或**新增未收编的根级脚本** → 1；其余只告警。
+或宿主声明分叉或**新增未收编的根级脚本**或**规则 18–23 出现基线外新增** → 1；其余只告警。
 """
 from __future__ import annotations
 
@@ -321,7 +330,10 @@ def check_stdio_guard(here: Path):
         if p.name == "toollint.py":
             continue
         t = p.read_text(encoding="utf-8", errors="replace")
-        if '__main__' not in t or not any(c in t for c in NONGBK):
+        # 「有 __main__ 入口」要认**真正的入口块**，不是文件里出现过这个字符串——
+        # 讲这条规则的模块（toollint_rules.py 的 docstring 引用了 `if __name__ == "__main__":`）
+        # 会被子串判据误判成直跑件（R38 新规则接入时实测）。
+        if not re.search(r"(?m)^if\s+__name__\s*==", t) or not any(c in t for c in NONGBK):
             continue
         if BPY_RE.search(t):
             continue
@@ -1487,6 +1499,45 @@ def run(root: Path, here: Path) -> int:
         print(f"toollint/render-common-mirror：漂移 {len(rcm)}")
     else:
         print("toollint/render-common-mirror：三脚本口径同源 render_common")
+
+    # ── 规则 18–23：R38 审计派生规则组（实现体 toollint_rules.py；存量按文件计数冻结）──
+    # 为什么按「文件计数」而不是逐行白名单：行号会随无关编辑漂移，逐行名单一漂就误报
+    # 「新增」；计数只拦「同一文件里这类写法又变多了」。实际 < 允许 ⇒ 提示下调名单。
+    import toollint_rules as trules
+    import toollint_rules_baseline as trbase
+    r38 = [
+        ("exit-code", "SystemExit(字符串) 的退出码是 1，而 run.py 只拦 rc≥2（deliver 会假绿）",
+         trules.check_exit_code_contract(here)),
+        ("test-exit", "test_*.py 的 __main__ 不传失败码（selftest 对判据漂移零判别力）",
+         trules.check_test_exit_code(here)),
+        ("dead-fallback", "死兜底 seq[0] or cand[0] / .get(k, {}).get(x)（值为 None 时崩）",
+         trules.check_dead_fallback(here)),
+        ("polygon-fan", "多边形面积按「全部顶点对」求和（应为三角扇：quad 1.5× / 五边形 2.17×）",
+         trules.check_polygon_area_fan(here)),
+        ("atomic-tmp", "原子写临时名是定值（并发写同一目标互踩，应带 pid/uuid）",
+         trules.check_atomic_tmp_unique(here)),
+        ("asset-ptr", "files.* 指针是资产目录相对（规范 = 仓根相对，docs/714）",
+         trules.check_asset_ptr_canonical(root)),
+    ]
+    for key, why, hits in r38:
+        stock = dict(trbase.STOCK.get(key) or {})
+        byfile = {}
+        for h in hits:
+            byfile[h[0]] = byfile.get(h[0], 0) + 1
+        new_n = sum(max(0, n - stock.get(f, 0)) for f, n in byfile.items())
+        stock_n = sum(min(n, stock.get(f, 0)) for f, n in byfile.items())
+        if new_n:
+            rc = 1
+            print(f"× {why}：新增 {new_n} 处（存量 {stock_n} 处已冻结）：")
+            for f, ln, what in hits:
+                if byfile.get(f, 0) <= stock.get(f, 0):
+                    continue   # 该文件仍在存量内，不逐条打
+                print(f"   - {f}:{ln}  {what}")
+        down = sorted(f for f, n in byfile.items() if n < stock.get(f, 0))
+        if down:
+            print(f"· toollint/{key} 名单可下调：{', '.join(down)}"
+                  "（实际低于名单值 → 改小 toollint_rules_baseline.STOCK）")
+        print(f"toollint/{key}：新增 {new_n} / 存量 {stock_n}")
     return rc
 
 

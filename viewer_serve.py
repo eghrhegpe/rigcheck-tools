@@ -35,7 +35,7 @@ R13 轮（2026-11-30 查看器代码设计锐评落地）:
      （本机单用户威胁模型, 不再收紧路径白名单——绑定回环即边界）。
 """
 import slots
-import argparse, glob, json, os, subprocess, sys, re, time, threading, shutil, struct, hashlib
+import argparse, glob, json, os, subprocess, sys, re, time, threading, shutil, struct, hashlib, uuid
 from collections import OrderedDict
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, quote, unquote, parse_qs
@@ -1166,7 +1166,9 @@ class Handler(SimpleHTTPRequestHandler):
                             keypath = "views." + role
                     # 原子写（155）：与 status.json 同口径 tmp+os.replace。写一半断电/被杀
                     # 曾会留半截 asset.json → 8 处读侧 except 静默降级成「资产无立绘」。
-                    tmp = ap + ".tmp"
+                    # R38-F1：本服务是 ThreadingHTTPServer，固定 ".tmp" 会被并发请求互踩
+                    # （实测 397 次 PermissionError）⇒ tmp 必须带 pid+uuid。
+                    tmp = f"{ap}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}"
                     with open(tmp, "w", encoding="utf-8") as f:
                         json.dump(aj, f, ensure_ascii=False, indent=2)
                     os.replace(tmp, ap)

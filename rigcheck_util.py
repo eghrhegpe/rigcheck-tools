@@ -450,6 +450,7 @@ def write_json(path, obj, atomic: bool = True) -> str:
     """
     import json
     import os
+    import uuid
 
     p = os.fspath(path)
     d = os.path.dirname(p)
@@ -463,9 +464,19 @@ def write_json(path, obj, atomic: bool = True) -> str:
     if not atomic:
         _dump(p)
     else:
-        tmp = p + ".tmp"
-        _dump(tmp)
-        os.replace(tmp, p)
+        # R38-F1：临时名必须唯一——固定 ".tmp" 让并发写同一路径的两方抢同一个临时文件
+        # （Windows PermissionError；4 线程 × 150 次实测 397 次失败）。viewer_serve 是
+        # ThreadingHTTPServer ⇒ 光带 pid 不够，必须带 uuid 才达到线程级唯一。
+        tmp = f"{p}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}"
+        try:
+            _dump(tmp)
+            os.replace(tmp, p)
+        finally:
+            if os.path.exists(tmp):      # _dump/替换失败都不留半截临时件
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
     return p
 
 

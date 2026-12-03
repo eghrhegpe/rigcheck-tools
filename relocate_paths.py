@@ -179,7 +179,7 @@ def main(argv=None):
         for k, v in local["keys"].items():
             stats["keys"][k] = stats["keys"].get(k, 0) + v
         if a.write:
-            tmp = str(p) + ".tmp"
+            tmp = f"{p}.tmp{os.getpid()}"   # R38-F1：临时名带 pid，别与并发写者抢同一 .tmp
             out = json.dumps(data, **form).replace("\n", eol)
             with open(tmp, "wb") as f:
                 f.write(out.encode("utf-8"))

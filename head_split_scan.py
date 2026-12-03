@@ -65,10 +65,13 @@ def scan(path, head_band=0.85, body_band=0.60, frag_share=0.005):
     for f in faces:
         pts = [P[v - 1] for v in f]
         sh = shell_of[find(remap.get(f[0], f[0]))]
-        for i in range(len(pts)):
-            for j in range(i + 1, len(pts)):
-                ar = 0.5 * float(np.linalg.norm(np.cross(pts[i] - pts[0], pts[j] - pts[0])))
-                area[sh] += ar
+        # R38-F76：面积必须用**三角扇**（以 pts[0] 为扇心，只累加相邻对 i,i+1）。
+        # 旧写法累加全部 C(n-1,2) 个顶点对：三角形对、quad 1.5×、五边形 2.17×（越接近筒状越虚高），
+        # 且各壳虚高倍数不同 ⇒ 所有 area_share 占比字段一起失真（不是等比缩放）。
+        p0 = pts[0]
+        for i in range(1, len(pts) - 1):
+            ar = 0.5 * float(np.linalg.norm(np.cross(pts[i] - p0, pts[i + 1] - p0)))
+            area[sh] += ar
         for p in pts:
             npts[sh] += 1
             for k in range(3):
