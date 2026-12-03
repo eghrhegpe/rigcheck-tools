@@ -99,6 +99,25 @@ class TestArchived(_Base):
         self.doc(f"证据：`{ASSET}/绑定成品/congyu_animated.glb`。\n")
         self.assertEqual(self.dangling(), [])
 
+    def test_dir_level_entry_covers_whole_subtree(self):
+        """整目录搬迁：账本一条 `旧目录/ -> 新目录/` 要覆盖它下面任意文件。
+
+        生成源一搬几千个文件（`生成源（tripo3d-p2）/智能网格/x.obj` 这种），
+        逐文件记账不现实；档门只认「旧路径 → 新位置在盘」，前缀映射同样成立。
+        """
+        self.asset_json({"生成源（tripo3d-p2）/": "和服/生成源（tripo3d-p2）/"})
+        dst = self.asset / "和服" / "生成源（tripo3d-p2）" / "智能网格" / "v1.obj"
+        dst.parent.mkdir(parents=True)
+        dst.write_text("v 0 0 0\n", encoding="utf-8")
+        self.doc(f"证据：`{ASSET}/生成源（tripo3d-p2）/智能网格/v1.obj`。\n")
+        self.assertEqual(self.dangling(), [])
+
+    def test_dir_level_entry_without_target_still_dangles(self):
+        """目录级账本写了但新目录不在盘 → 照断（不许拿前缀当免检）"""
+        self.asset_json({"生成源（tripo3d-p2）/": "和服/生成源（tripo3d-p2）/"})
+        self.doc(f"证据：`{ASSET}/生成源（tripo3d-p2）/智能网格/v1.obj`。\n")
+        self.assertEqual(len(self.dangling()), 1)
+
     def test_broken_book_does_not_break_scan(self):
         """账本写成非 dict / 值不是字符串时不能炸，只当没记"""
         (self.asset / "asset.json").write_text(
