@@ -42,7 +42,8 @@ def is_deliver_ptr(raw: str) -> bool:
     """
     segs = [x for x in str(raw or "").replace("\\", "/").split("/")
             if x not in ("", ".", "..")]
-    return any(x in DELIVER for x in segs)
+    # 段名按「前缀」认，不按「完全相等」：`绑定工作区（tripo-p2.0）` 是带线名的同一槽位
+    return any(x == d or x.startswith(d) for x in segs for d in DELIVER)
 
 
 def deliver_line(name: str) -> str:

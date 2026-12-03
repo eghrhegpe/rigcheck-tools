@@ -116,5 +116,54 @@ class T3_跨根不是免检(unittest.TestCase):
         self.assertIn("DELIVERABLE_MISSING", _codes(doc))
 
 
+def _slot_binding_tree(lines=("tripo-p2.0",)) -> tempfile.TemporaryDirectory:
+    """绑定区按槽位分线：资产/服装/绑定工作区（线）/x.glb —— 与老指针路径完全不同。"""
+    td = tempfile.TemporaryDirectory()
+    root = Path(td.name)
+    for line in lines:
+        d = root / ASSET / "校服" / f"绑定工作区（{line}）"
+        d.mkdir(parents=True)
+        (d / "v4.glb").write_bytes(b"glTF" + b"\0" * 8)
+        (d / "school.glb").write_bytes(b"glTF" + b"\0" * 8)
+    return td, root
+
+
+class T4_槽位回找(unittest.TestCase):
+    """物理搬迁后不手改 asset.json：指针写老路径，文件在新槽位，靠槽位规则回找。"""
+
+    def test_flat_pointer_found_in_slot_layout(self):
+        ta, ra = _assets_tree()
+        tb, rb = _slot_binding_tree()
+        with ta, tb:
+            doc = status_scan.scan_tree(ra, invar=False, bind_root=rb)
+        a = doc["assets"][0]
+        self.assertEqual(doc["red"], 0, _codes(doc))
+        self.assertTrue(a["outfit_files"]["校服"]["glb"]["exists"])
+        self.assertEqual(a["outfit_files"]["校服"]["glb"].get("resolved_by"), "槽位回找")
+
+    def test_two_lines_same_name_is_ambiguous_not_picked(self):
+        ta, ra = _assets_tree()
+        tb, rb = _slot_binding_tree(lines=("tripo-p2.0", "混元3d-3.1"))
+        with ta, tb:
+            doc = status_scan.scan_tree(ra, invar=False, bind_root=rb)
+        codes = _codes(doc)
+        self.assertIn("DELIVER_AMBIGUOUS", codes)
+        # 不猜：歧义件不算命中，该指针仍是红
+        self.assertGreaterEqual(doc["red"], 1)
+
+    def test_holding_area_is_not_claimed(self):
+        """`_待分线` 这类收纳目录不参与回找——否则等于替人猜归属。"""
+        ta, ra = _assets_tree()
+        tb, rb = _slot_binding_tree()
+        hold = rb / ASSET / "_待分线（无服装token）"
+        hold.mkdir(parents=True)
+        (hold / "v4.glb").write_bytes(b"glTF" + b"\0" * 8)
+        with ta, tb:
+            doc = status_scan.scan_tree(ra, invar=False, bind_root=rb)
+        a = doc["assets"][0]
+        self.assertTrue(a["files"]["glb"]["exists"])   # 命中槽位那份，不是收纳区那份
+        self.assertNotIn("_待分线", a["files"]["glb"]["path"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
