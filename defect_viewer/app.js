@@ -284,6 +284,7 @@ function setVariantTab(tab) {
   }
   // 进舞台：概览/数据表时视口已归还，这里按需借回并铺场景
   if (tab === '3d') {
+    renderVariantGrid();   // 选版对照总拼图：.work 下 view_compare grid 枚举（缺图时收起块），同 renderPart 懒加载口径
     if (quadOn) exitQuad();
     renderV3dPick().then(() => {   // 舞台顶部模型 chip：独立于概览卡，同源 partmap + curGen
       // chip 渲染完再铺场景：openVariant3D 会 syncVariantFocus 兜底高亮，避免首屏 chip 无选中
@@ -459,6 +460,53 @@ $('vCompareBtn').onclick = () => {
   if ($('vCompareBox').hidden) openCompareShots();
   else { $('vCompareBox').hidden = true; $('vCompareBtn').textContent = '🖼 对照视图'; }
 };
+
+/* 选版对照总拼图（2026-12-03）：view_compare.py 落盘的多版+参考图并排 grid，递归枚举 <资产>/.work/ 下。
+   与 compare-shots 不同源：那是端点现跑 mesh_render 单版三视角；这里是既有多版总拼图（账外 .work 目录）。
+   缺图不判死——grid 是「选版看这张」的辅助尺子，缺了给可复制出图命令（同 uv.js 面积预算块口径）。 */
+let _vGridSeq = 0;   // 防竞态：只让最后一次调用落 DOM
+async function renderVariantGrid() {
+  const seq = ++_vGridSeq;
+  const wrap = $('vGridSection'), meta = $('vGridMeta'), body = $('vGridBody');
+  if (!wrap || !curAsset) { if (wrap) wrap.hidden = true; return; }
+  meta.textContent = '…';
+  let d;
+  try {
+    const r = await fetch('/api/compare-grid', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dir: curAsset.dir }) });
+    d = await r.json();
+  } catch (e) { if (seq === _vGridSeq) { meta.textContent = '取数失败'; } return; }
+  if (seq !== _vGridSeq) return;
+  const grids = (d.grids || []).slice(0, 3);   // 最新 3 份横评；更多去 .work/ 翻
+  if (!grids.length) {
+    // 空：整块收起（不留空壳），但 summary 提示一句缺图出口
+    wrap.hidden = true;
+    meta.textContent = '（无 .work 总拼图）';
+    return;
+  }
+  wrap.hidden = false;
+  wrap.open = true;
+  const fmtT = ts => new Date(ts * 1000).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const item = (g, i) => `
+    <div data-testid="vw-variant-grid-item" data-i="${i}" ${i ? 'hidden' : ''}>
+      <img src="${esc(g.url)}" width="560" style="max-width:100%;border-radius:6px;background:#111"
+           alt="选版对照总拼图：参考图顶行 + 各版三视角行内并排（${esc(g.rel)}）" loading="lazy"
+           onerror="this.style.outline='1px solid #a33'">
+      <div style="font-size:11px;color:var(--dim)">${esc(g.rel)} · ${g.kb}KB · ${fmtT(g.mtime)}（.work 未入账，只作选版横评不作交付判据）</div>
+    </div>`;
+  const pick = grids.length > 1
+    ? `<div class="uv-area-pick" role="group" aria-label="总拼图版本切换" data-testid="vw-variant-grid-pick" style="margin:4px 0">
+         ${grids.map((g, k) => `<button type="button" class="uv-area-goto${k ? '' : ' on'}" data-i="${k}" data-testid="vw-variant-grid-btn">版本 ${k + 1}</button>`).join('')}
+         <span class="dim" style="font-size:11px;margin-left:6px">最新在前，点行切</span></div>` : '';
+  body.innerHTML = pick + grids.map(item).join('')
+    + `<div style="font-size:11px;color:var(--dim)">缺某版时本地出图：<code>blender -b --factory-startup -P _rigcheck\\view_compare.py -- --models v1.obj v2.obj … --outdir &lt;资产&gt;\\.work\\viewcompare</code>（多版并排+参考图顶行，只渲不判）</div>`;
+  meta.textContent = grids.length + ' 份';
+  body.querySelectorAll('.uv-area-goto').forEach(b => b.onclick = () => {
+    body.querySelectorAll('[data-testid="vw-variant-grid-item"]').forEach(it => it.hidden = (+it.dataset.i !== +b.dataset.i));
+    body.querySelectorAll('.uv-area-goto').forEach(x => x.classList.toggle('on', x === b));
+  });
+}
 
 function renderVariantLegend() {
   const el = $('vlegend'); if (!el) return;

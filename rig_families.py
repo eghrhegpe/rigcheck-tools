@@ -101,6 +101,17 @@ def classify_all(names) -> dict:
     于是颈族恒为 0，闸门对芦花的 luhua_textured_v3..v7 全线误报 EMPTY_CHAIN。
     """
     cls = {n: family_of(n) for n in names}
+    # R38-F58：颈/头族若**整族都是 twist/tweak 形态**，它们不是代偿子骨，而是唯一承重骨。
+    # Tripo 源的颈骨就叫 NeckTwist01/02（无任何非 twist 颈骨），若全判 helper，
+    # 颈族 own=0 → 被 TWIST_FED/EMPTY_CHAIN 冤枉。只在该族没有别的非辅助骨时提升；
+    # `head_ik`/`neck_ik` 这种 ik 辅助骨不提升（仍归 F67 的辅助骨口径）。
+    for _fam in ("neck", "head"):
+        _mem = [n for n, c in cls.items() if c[0] == _fam]
+        if _mem and all(c[1] for c in (cls[n] for n in _mem)):
+            for n in _mem:
+                low = n.lower()
+                if "twist" in low or "tweak" in low:
+                    cls[n] = (_fam, False)
     # R38-F67：只认**非辅助**的 head/neck 命名骨。`head_ik`/`neck_ik` 是 IK 链常见辅助骨，
     # family_of 会把它们判成 head/neck 且 is_helper=True；旧判据不看 is_helper，
     # 于是这类骨架的回退整段跳过，DEF-spine.005/.006 留在 spine 族 → head 整族 0 权重误报。

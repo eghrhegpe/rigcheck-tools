@@ -1277,6 +1277,22 @@ def cmd_table(a) -> int:
     return 1 if problems else 0
 
 
+def cmd_magnitude(a) -> int:
+    """形变量级报告项（docs/738 方案 B / R39-F2）：峰值 / 超线边 / 每千面 + 同资产回归。
+
+    只出报告，不改交付结论（不新增硬红闸）。给 magnitude.py 一个 `run.py` 入口——
+    此前它只有 `python _rigcheck\\magnitude.py` 直跑，按「run.py 命令表是唯一入口清单」
+    等于不存在（R40 复核发现的缺口）。
+    """
+    from magnitude import main as _magnitude_main
+    argv = []
+    if getattr(a, "asset", None):
+        argv += ["--asset", a.asset]
+    if getattr(a, "json_out", None):
+        argv += ["--json", a.json_out]
+    return _magnitude_main(argv)
+
+
 def cmd_critique(a) -> int:
     """锐评结论台账校验（critique_log）。
 
@@ -2086,6 +2102,13 @@ def main(argv=None) -> int:
     tb.add_argument("--allow-shrink", action="store_true",
                     help="允许「数据行数掉一半以上/真源不在盘」的覆盖（仅资产退役时用，默认拒写）")
     tb.set_defaults(func=cmd_table)
+
+    mg = sub.add_parser("magnitude",
+                        help="形变量级报告项：峰值mm / 超线边 / 每千面 + 同资产回归（docs/738 方案 B；只报不改判）",
+                        parents=[common])
+    mg.add_argument("--asset", default=None, help="只报名字含此子串的资产（默认全树）")
+    mg.add_argument("--json", dest="json_out", default=None, help="机读读数写到指定 json")
+    mg.set_defaults(func=cmd_magnitude)
 
     dd = sub.add_parser("docdup", help="文档近重复检测：同一结论带数字养在 N 处（与 docgen「数字只活在一处」互补）",
                         parents=[common])

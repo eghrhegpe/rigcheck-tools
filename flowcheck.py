@@ -25,15 +25,6 @@ import uv_peek  # noqa: E402  （147 B5：UV 岛数唯一实现）
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402  （GBK 管道下 ↳/⬜ 会崩，2026-11-30 实测）
 ensure_utf8_stdio()
 
-def sh(cmd):
-    """跑探针脚本并返回 stdout；失败返回 None。"""
-    try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=600,
-                           encoding='utf-8', errors='replace')
-        return (r.stdout or '') if r.returncode == 0 else None
-    except Exception:
-        return None
-
 def obj_stats(obj_path):
     """OBJ 拓扑统计：复用 obj_peek.peek（唯一解析实现，R10-F9），只补 uv_coverage。
 
@@ -117,7 +108,19 @@ def check_stage(obj_st, glb_path, obj_path=None):
         import tempfile
         fd, gj_path = tempfile.mkstemp(prefix='flowcheck_glb_', suffix='.json')
         os.close(fd)
-        g = sh([sys.executable, os.path.join(HERE, 'glb_gate.py'), glb_path, '--out', gj_path])
+        # R38-F36：返回码进判定——rc>=2 = glb_gate 自己崩了，S2/S4 读数不可信（单独亮红）；
+        # rc=1 是「判定 FAIL 但报告有效」，照读。`sh()` 把非零一律吞成 None，分不出这两种。
+        try:
+            g = subprocess.run([sys.executable, os.path.join(HERE, 'glb_gate.py'),
+                                glb_path, '--out', gj_path],
+                               capture_output=True, text=True, timeout=600,
+                               encoding='utf-8', errors='replace')
+            gate_rc = g.returncode
+        except Exception:
+            gate_rc = -1
+        if gate_rc not in (0, 1):
+            out.append(('S2', 'GLB 闸门运行失败', f'rc={gate_rc}', False,
+                        'glb_gate 非判定退出（崩溃/启动失败）：S2/S4 读数不可信，先修环境/命令'))
         joints = None
         gj = {}
         if os.path.exists(gj_path):
@@ -204,7 +207,8 @@ def main(argv=None):
             for fn in files:
                 if fn.endswith('.obj'): objs.append(os.path.join(root, fn))
                 if fn.endswith('.glb'): glbs.append(os.path.join(root, fn))
-        obj_path = next((p for p in objs if '.work' in p), objs[0] if objs else None)
+        # R38-F35：.work/ 是实验中间件区（废弃版/dbg_/试验产物），不能排在真实生成件前面。
+        obj_path = next((p for p in objs if '.work' not in p), objs[0] if objs else None)
         glb_path = None
         ptr = os.path.join(target, 'asset.json')
         if os.path.exists(ptr):

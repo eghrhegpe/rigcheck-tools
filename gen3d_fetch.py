@@ -8,7 +8,7 @@
   1. 下载 OBJ zip / GLB / 预览图（结果 URL 带签名，过期即失效，趁早下）
   2. 解包：obj / mtl / 4 张 PBR 贴图（贴图保持接口原名，改了 mtl 就断链）
   3. 重命名：obj、mtl 加角色前缀，并同步 obj 首行 mtllib
-  4. 打印下一步要跑的三条体检命令
+  4. 打印下一步要跑的体检命令（按实际落下的件：OBJ / GLB 各自对应）
 
 只做「落件」，不做体检、不改 asset.json——体检结论要人看着读数写回说明.md。
 """
@@ -30,7 +30,7 @@ def fetch(json_path, out_dir, name):
         raise SystemExit(f"结果里没有 ResultFile3Ds：{json_path}（job 未完成或字段变了）")
     os.makedirs(out_dir, exist_ok=True)
 
-    obj_name, mtl_name, preview_done = None, None, False
+    obj_name, mtl_name, glb_name, preview_done = None, None, None, False
     for f in files:
         typ, url = f.get("Type"), f.get("Url")
         resp = requests.get(url, timeout=300)
@@ -53,7 +53,8 @@ def fetch(json_path, out_dir, name):
                     # 贴图保持接口原名：mtl 里写死了 texture_pbr_*，改名即断链
                     open(os.path.join(out_dir, base), "wb").write(blob)
         elif typ == "GLB":
-            open(os.path.join(out_dir, f"{name}.glb"), "wb").write(resp.content)
+            glb_name = f"{name}.glb"
+            open(os.path.join(out_dir, glb_name), "wb").write(resp.content)
 
         pu = f.get("PreviewImageUrl")
         if pu and not preview_done:
@@ -77,10 +78,17 @@ def fetch(json_path, out_dir, name):
     print(f"落件完成 → {out_dir}")
     for f in sorted(os.listdir(out_dir)):
         print(f"   {f}  {os.path.getsize(os.path.join(out_dir, f)):,} B")
-    print("\n下一步体检（三条都要跑）：")
-    print(f'   python _rigcheck\\obj_peek.py "{os.path.join(out_dir, obj_name)}"')
-    print(f'   python _rigcheck\\run.py rigfit "{os.path.join(out_dir, obj_name)}"')
-    print(f'   python _rigcheck\\glb_uv_peek.py "{os.path.join(out_dir, name + ".glb")}"')
+    # R38-F77：GLB-only 包（生成端明确支持的形态）里 obj_name=None，
+    # 原样 join 会 TypeError 崩在「落件完成」之后 —— 文件已下载却报失败，
+    # 且体检指引只打一半。按实际落下的件出命令。
+    print("\n下一步体检（有件就都要跑）：")
+    if obj_name:
+        print(f'   python _rigcheck\\obj_peek.py "{os.path.join(out_dir, obj_name)}"')
+        print(f'   python _rigcheck\\run.py rigfit "{os.path.join(out_dir, obj_name)}"')
+    else:
+        print("   （包内无 OBJ，跳过 obj_peek / rigfit）")
+    if glb_name:
+        print(f'   python _rigcheck\\glb_uv_peek.py "{os.path.join(out_dir, glb_name)}"')
 
 
 if __name__ == "__main__":

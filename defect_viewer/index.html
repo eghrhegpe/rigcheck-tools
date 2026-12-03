@@ -94,6 +94,10 @@ window.addEventListener("error", function (ev) {
                 <!-- flex:none：vPanel 是 flex column，压缩会把 box 压到 16px 只剩边框（2026-12-02 实测） -->
                 <div id="vCompareBody" style="display:flex;flex-direction:column;gap:8px"></div>
               </div>
+              <details class="layer-section" id="vGridSection" data-testid="vw-variant-grid-wrap" style="margin-top:6px">
+                <summary data-testid="vw-variant-grid-summary">📐 选版对照总拼图（view_compare）<span id="vGridMeta" data-testid="vw-variant-grid-meta" style="margin-left:6px;color:var(--dim);font-size:11px"></span></summary>
+                <div id="vGridBody" data-testid="vw-variant-grid-box" style="display:flex;flex-direction:column;gap:8px"></div>
+              </details>
               <details class="layer-section" open><summary>诊断模式</summary>
                 <div id="vModes" class="seg-modes" role="group" aria-label="白模诊断模式">
                   <button class="vmode" data-mode="clay" data-testid="vw-vmode-clay" aria-pressed="false">素模</button>

@@ -13,7 +13,7 @@ from riglib import bind_action, edge_lengths  # noqa: E402  （edge_lengths：�
 
 import os as _rcu_os, sys as _rcu_sys
 _rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
-from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
+from rigcheck_util import parse_kv_argv as opts, gate_mm  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 
 
 o = opts()
@@ -31,6 +31,10 @@ ed = np.empty(len(me.edges) * 2, dtype=np.int32)
 me.edges.foreach_get("vertices", ed)
 ed = ed.reshape(-1, 2)
 rest_len = edge_lengths(co, ed)
+# R38-F3：超线判据 = 身高 × 0.9%（rigcheck_util.gate_mm 单源），不再硬编码 9mm。
+# 旧 9mm 在 1.6m 角色上把 9~14.4mm 的边全漏判（超线边数低估 ~1.6×）。
+height = float(co[:, 2].max() - co[:, 2].min())
+gate = gate_mm(height)
 
 names = [g.name for g in ob.vertex_groups]
 dom = np.full(len(me.vertices), -1, dtype=np.int32)
@@ -61,7 +65,7 @@ for pb in arm.pose.bones:
         print(f"  {pb.name:14} loc={tuple(round(x,4) for x in pb.location)} "
               f"rot={tuple(round(x,4) for x in pb.rotation_euler)} scale={tuple(round(x,4) for x in pb.scale)}")
 order = np.argsort(-delta)[:top]
-print(f"WORST_EDGES over9mm={(delta > 9).sum()}")
+print(f"WORST_EDGES over_gate={int((delta > gate).sum())}  gate={gate:.1f}mm  height={height:.3f}m")
 for i in order:
     a, b = ed[i]
     pa, pb_ = co[a], co[b]

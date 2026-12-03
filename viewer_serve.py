@@ -1363,6 +1363,32 @@ class Handler(SimpleHTTPRequestHandler):
                                "pngs": ["/_rigcheck/reports/compare/" + adir + "/" + os.path.basename(x) for x in pngs],
                                "views": views})
 
+        if p == "/api/compare-grid":   # 选版总拼图（2026-12-03 余项落地）：枚举 <资产>/.work/**/view_compare_grid.png
+            #                        view_compare.py 落盘的多版+参考图并排总拼图（账外 .work 目录，不进 reports/）。
+            #                        与 compare-shots 不同源：那个是 mesh_render.py 现跑单版三视角；这里是 view_compare.py
+            #                        的产物（多版并排+参考图顶行+可选 q34 视角），只读枚举 + mtime，缺图时前端给可复制出图命令。
+            #                        只读端点，语义偏 GET；但同 compare-shots 一起放在 POST 处理器（资产域只读枚举同族），dir 走 req body。
+            adir = str(req.get("dir", "") or "").strip()
+            err = _asset_dir_ok(adir)
+            if err:
+                return self._json({"error": f"非法资产目录名（{err}）"}, 400)
+            base = os.path.join(ROOT, adir)
+            found = []
+            for dirpath, dirnames, filenames in os.walk(base):
+                # 只进 .work 子树（.work 是 gitignore 的资产私有目录，glob 直接递归会扫穿全资产含绑定成品大目录）
+                rel = os.path.relpath(dirpath, base)
+                if dirpath == base:
+                    dirnames[:] = [d for d in dirnames if d == ".work"]
+                for fn in filenames:
+                    if fn == "view_compare_grid.png":
+                        fp = os.path.join(dirpath, fn)
+                        st = os.stat(fp)
+                        found.append({"url": "/" + quote(os.path.relpath(fp, ROOT).replace(os.sep, "/")),
+                                       "rel": os.path.relpath(fp, base).replace(os.sep, "/"),
+                                       "mtime": st.st_mtime, "kb": st.st_size // 1024})
+            found.sort(key=lambda r: -r["mtime"])     # 最新在前；旧版留作横评（前端「版本 1/2/3」切换）
+            return self._json({"dir": adir, "grids": found})
+
         if p == "/api/defect":       # 深检层: blender defect_export (GLB 形变模式) / 动作模式
             path = str(resolve(req.get("path", "")) or "")
             mode = req.get("mode", "deform")

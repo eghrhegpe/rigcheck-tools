@@ -238,6 +238,18 @@ class TestRigFamilies(unittest.TestCase):
         self.assertEqual(cls["DEF-spine.006"][0], "head")
         self.assertEqual(cls["head_ik"], ("head", True))
 
+    def test_neck_twist_only_neck_bones_are_not_helpers(self):
+        """整族只有 NeckTwist01/02 时它们是唯一承重颈骨，不是代偿子骨（R38-F58）。
+
+        有真正的 `neck` 骨时，twist 骨仍按辅助骨算（别把两件事混成一条）。
+        """
+        cls = rig_families.classify_all(["NeckTwist01", "NeckTwist02", "DEF-spine"])
+        self.assertEqual(cls["NeckTwist01"], ("neck", False))
+        self.assertEqual(cls["NeckTwist02"], ("neck", False))
+        mixed = rig_families.classify_all(["neck", "NeckTwist01"])
+        self.assertEqual(mixed["neck"], ("neck", False))
+        self.assertEqual(mixed["NeckTwist01"], ("neck", True))
+
 
 # ───────────────────────── glb_gate（合成最小 GLB） ─────────────────────────
 class _Glb:
