@@ -102,7 +102,12 @@ def collect_refs(root: Path, targets: set[str]) -> dict[str, list[tuple[str, str
         return hits
     import re
     alts = sorted(targets, key=len, reverse=True)
-    comb = re.compile(r"(?<![A-Za-z0-9_./\\-])(?:"
+    # R38-F27：前向断言原把 `/` `\` 也列入「文件名前不能出现的字符」——路径限定引用
+    # `refs/x.png`（x 前是 `/`）因此判不命中，副本被误判「无引用/可删」（误删风险）。
+    # 路径分隔符**是**合法引用前缀，从前向字符类移除；后向断言保留 `/` `\`（`x.png/` 说明
+    # 它是目录名、`x.png.bak` 说明它是别的文件前缀，都不算文件引用）。数字前缀如
+    # `uni_bake_n@2x.png` 命中目标 `x.png` 时 x 前是 `2`，仍被 `[A-Za-z0-9]` 拦，不受影响。
+    comb = re.compile(r"(?<![A-Za-z0-9_.-])(?:"
                       + "|".join(re.escape(t) for t in alts) + r")(?![A-Za-z0-9_./\\-])")
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS and d not in WORK_DIRS]

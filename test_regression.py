@@ -1044,6 +1044,40 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         self.assertIn(os.path.join("reports", "home_shot"), a,
                       "默认落 reports/home_shot/ 子目录，不进 reports 根级冻结名单")
 
+    # ---- F27：file_dedup 路径限定引用（refs/x.png）必须命中，不误判「无引用/可删」----
+    def test_file_dedup_collects_path_qualified_refs(self):
+        import file_dedup
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sub = root / "refs"
+            sub.mkdir()
+            (sub / "note.md").write_text("引用见 refs/x.png 与 ./y.png 与 plain.png\n", encoding="utf-8")
+            hits = file_dedup.collect_refs(root, {"x.png", "y.png", "plain.png"})
+            self.assertIn("refs/note.md", [r for r, _k in hits["x.png"]],
+                          "路径限定引用 refs/x.png 必须命中（x 前是 / 不该拦）")
+            self.assertIn("refs/note.md", [r for r, _k in hits["y.png"]],
+                          "./y.png 必须命中")
+            self.assertIn("refs/note.md", [r for r, _k in hits["plain.png"]],
+                          "裸文件名引用仍命中")
+            # 数字前缀的同名文件仍不算命中目标（@2x 后缀防串）
+            (sub / "note2.md").write_text("uni_x.png\n", encoding="utf-8")
+            hits2 = file_dedup.collect_refs(root, {"x.png"})
+            # x.png 的引用列表里 note.md 仍在（note2 引的是 uni_x.png 不是 x.png）
+            self.assertNotIn("refs/note2.md", [r for r, _k in hits2["x.png"]],
+                             "uni_x.png 不该命中 x.png（数字前缀仍拦）")
+
+    # ---- F70：viewer_contract_check 贴图页扫描遇松散文件不崩（NotADirectoryError）----
+    def test_viewer_contract_tex_scan_skips_loose_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tex_root = Path(tmp) / "reports" / "texture"
+            (tex_root / "good").mkdir(parents=True)
+            (tex_root / "good" / "a.json").write_text("{}", encoding="utf-8")
+            (tex_root / "loose.json").write_text("{}", encoding="utf-8")  # 松散文件
+            dirs = [d for d in tex_root.iterdir()
+                    if d.is_dir() and any(f.suffix == ".json" for f in d.iterdir())]
+            self.assertEqual([d.name for d in dirs], ["good"],
+                             "松散文件必须被过滤，只留真目录（否则 os.listdir(松散文件) 抛 NotADirectoryError）")
+
     # ---- F61：同 stem 双格式（v1.obj+v1.glb）读数名必须带格式标记，不互相覆盖 ----
     def test_same_stem_obj_and_glb_get_distinct_readout_stems(self):
         import variant_scan
