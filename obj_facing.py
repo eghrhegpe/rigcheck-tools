@@ -44,8 +44,6 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 from rigcheck_util import ensure_utf8_stdio, load_obj_faces  # noqa: E402
-from glbchunk import load as _glb_load, read_accessor as _glb_read_accessor, \
-    mesh_primitives_world as _glb_prims  # noqa: E402  （GLB 容器/accessor/node 矩阵唯一实现）
 
 AXIS_NAME = {0: "X", 1: "Y", 2: "Z"}
 IOU_OK = 0.55          # 镜像体素 IoU 峰值：轴可信度 HIGH 线（阈值来自 docs/184 实测表）
@@ -97,33 +95,20 @@ def load_glb_cloud(path, weld=True):
     与 load_cloud(OBJ) 同契约（点云 + 0-based 面 + 焊读数）。之前默认路径只读 OBJ 文本，
     传 .glb 会落到「本体点太少」静默判不出（2026-12-01 复核）——这里补上二进制 GLB 读取，
     复用 glbchunk 的 accessor/node 世界矩阵（拆件各带变换，必须按世界坐标对齐）。
+
+    2026-12-03 收口：读面逻辑单源到 glbchunk.mesh_cloud（require_tri=True）。
+    ⚠️ 口径说明：旧实现**不检查 primitive mode**（只查 POSITION 存在），收窄到
+    require_tri=True 后，源里若有 mode != 4 的 primitive 会被静默跳过——对拍验收可抓住，
+    若真出现差异按「mode 检查口径收窄」上报、不掩盖。
+    0-based 面直接用（mesh_cloud 出 0-based）。焊接仍在本文件跑（qmap/remap 内联循环，
+    与 rigcheck_util.weld_remap 同口径的 round(...,4) 量化，但消费形态是 numpy 数组，
+    保持原样不换——行为逐位不变）。
     """
     if path.lower().endswith(".gltf") and not path.lower().endswith(".glb"):
         raise ValueError("纯 Python 只读 .glb（.gltf + 外部 .bin 请用 --in-blender）")
-    js, binc = _glb_load(path)
-    verts, faces = [], []
-    off = 0
-    for wm, at, idx_acc in _glb_prims(js):
-        if "POSITION" not in at:
-            continue
-        pos = _glb_read_accessor(js, binc, at["POSITION"])
-        if pos is None:                       # sparse POSITION：跳过该 primitive（glb_gate 同口径）
-            continue
-        n0 = len(pos)
-        for (x, y, z) in pos:
-            verts.append((wm[0] * x + wm[1] * y + wm[2] * z + wm[3],
-                          wm[4] * x + wm[5] * y + wm[6] * z + wm[7],
-                          wm[8] * x + wm[9] * y + wm[10] * z + wm[11]))
-        if idx_acc is not None:
-            rows = _glb_read_accessor(js, binc, idx_acc)
-            if rows is not None:
-                flat = [r[0] for r in rows]
-                for k in range(0, len(flat) - 2, 3):
-                    faces.append([off + flat[k], off + flat[k + 1], off + flat[k + 2]])
-        else:
-            for k in range(0, n0 - 2, 3):
-                faces.append([off + k, off + k + 1, off + k + 2])
-        off += n0
+    from glbchunk import mesh_cloud as _mesh_cloud
+    raw_nv, (xs, ys, zs), faces = _mesh_cloud(path, require_tri=True)
+    verts = [(xs[i], ys[i], zs[i]) for i in range(raw_nv)]
     if not verts:
         raise ValueError("GLB 里没有可读的 POSITION")
     P = np.asarray(verts, dtype=np.float64)

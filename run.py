@@ -513,6 +513,21 @@ def cmd_deliver(a) -> int:
     bind_rep = REPORTS / f"{asset}{_tag}_bind.json"  # check_bind 的报告（裁决字符串型，非文件，单列）
 
     print(f"\n== {asset} ==")
+    # R39-F5 / docs/738 方案 F：新交付件应落在 `绑定成品/<服装>/<生成线>/`。
+    # **只提醒、不拦、不搬**：老件重跑 deliver 是常态（重跑会洗 known_limits），
+    # 在这里拦等于把老件的正常维护路径堵死。搬件由人决定（deliver_layout 给落点）。
+    try:
+        import deliver_layout as _dl
+        _flat = [f for f in (blend, glb) if _dl.is_flat(f)]
+        if _flat:
+            print("  注意： 交付件在**平铺**的 绑定成品/ 里——新规约是 绑定成品/<服装>/<生成线>/：")
+            for f in _flat:
+                print(f"    {f}")
+            print("    落点参考：python _rigcheck\\deliver_layout.py --asset <资产> "
+                  f"--outfit <服装> --line <生成线>")
+            print("    （不拦不搬：老件重跑 deliver 是常态，指针逐位不动。）")
+    except Exception as e:      # 提醒层坏掉不许挡住交付
+        print(f"  注意： 布局提醒跳过（{e}）")
     # R21-F4：子步骤崩溃不得让「上一轮读数」冒充本轮（旧路径：probe 崩溃 rc=2 时
     # reports/ 里残留旧 JSON，manifest 照常读到并固化 → 交付绿灯但本轮从未量过）。
     # 两条护栏：每步开跑前删旧报告（崩溃 = 不产出新文件，manifest 无从读到残留）；

@@ -841,6 +841,33 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
                  f"files.outfits.{_name} 是 PASS_WITH_LIMITS 但 known_limits=[]："
                  f"疑被该服装的 deliver 重跑洗掉（重跑要 --note 带回）")
 
+    # ── 产物目录分层（R39-F5 / docs/738 方案 F）──
+    #    症状：8/8 资产的 `绑定成品/` 平铺压着「服装 × 生成线 × 版本」三维（107 个文件），
+    #    靠文件名约定区分——AGENTS 那条「文件名 ≠ 指针」硬规矩就是它的症状。
+    #    本轮只**立规约 + 报黄旗**：老件指针逐位不动（不因本方案改任何既有 asset.json），
+    #    新交付件才走 `绑定成品/<服装>/<生成线>/`。
+    #    判据：**指针文件直接坐在某个 `绑定成品/` 里**（没有下一级）= 平铺。
+    _flat_ptrs = []
+    for _label, _blk in [("files", files)] + [
+            (f"files.outfits.{_n}", _b) for _n, _b in (files.get("outfits") or {}).items()
+            if isinstance(_b, dict)]:
+        for _k in ("blend", "glb"):
+            _raw = str((_blk or {}).get(_k) or "").replace("\\", "/")
+            if not _raw:
+                continue
+            _parts = _raw.split("/")
+            if "绑定成品" in _parts:
+                _i = _parts.index("绑定成品")
+                if _i + 2 == len(_parts):        # 绑定成品/<件>.<ext> ⇒ 平铺
+                    _flat_ptrs.append(f"{_label}.{_k}={_raw}")
+    if _flat_ptrs:
+        flag("yellow", "LAYOUT_FLAT",
+             "交付指针落在**平铺**的 绑定成品/ 里（服装 × 生成线 × 版本三维压在一层，"
+             f"只能靠文件名约定区分）：{'；'.join(_flat_ptrs)}。"
+             "新规约 = 绑定成品/<服装>/<生成线>/（docs/738 方案 F）。"
+             "**老件不迁**（指针逐位不动、不批量改既有 asset.json）；"
+             "只有该资产要出第二套服装时才按需迁 + 同步改指针")
+
     # ── 判据版本漂移（R39-F1 / docs/738 方案 A）──
     #    同一份字节在判据改了之后会拿到 PASS 与 FAIL 两个结论；而冻结读数里没有规则版本
     #    ⇒ 谁也查不出（实测：鞍马小春同一 sha，asset.json 记 PASS、今日 gate 记 FAIL，
