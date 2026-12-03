@@ -630,11 +630,31 @@ class TestDistributionPortability(unittest.TestCase):
 
         from critique_log import evidence_path   # 剥 `:行号` 的单源（R31-F4）
 
+        # 六仓迁移（2026-12-03，docs/1008）：资产账（asset.json/说明.md）搬进主仓根下的
+        # 嵌套独立仓（rigcheck-assets 等），台账证据路径已补 `rigcheck-assets/` 前缀。
+        # 判「账」必须连这些仓一起查，否则整批 finding 被误判成「料」——
+        # 与 reports/ 账仓同一个道理：被 ignore ≠ 拿不到。
+        def _nested_repos():
+            out = {}
+            for d in HERE.parent.iterdir():
+                try:
+                    if d.is_dir() and (d / ".git").exists():
+                        out[d.name] = d
+                except OSError:
+                    continue
+            return out
+
+        NESTED = _nested_repos()
+
         def classify(ev):
             """→ "账" | "账仓" | "料" | None（判不了不算料——别拿环境问题冒充缺陷）"""
             p = evidence_path(ev)
             repo, rel = ((HERE, p[len("_rigcheck/"):]) if p.startswith("_rigcheck/")
                          else (HERE.parent, p))
+            if not p.startswith("_rigcheck/"):
+                seg = p.split("/", 1)[0]
+                if seg in NESTED and "/" in p:
+                    return "账" if tracked(NESTED[seg], p[len(seg) + 1:]) else "料"
             in_code = tracked(repo, rel)
             if in_code:
                 return "账"
