@@ -1,0 +1,103 @@
+"""test_archived_refs.py — 搬迁账本（asset.json `files.archived`）的回归（2026-12-03）。
+
+背景：把「无服装 token 的旧绑定件」搬进 `_待分线（无服装token）/` 会打断 45 篇历史文档里的
+精确路径（实测 60 处）。改文档 = 改写当时的证据；不改 = `md_dangling` 涨红。
+折中是搬迁时记一张账：`files.archived` 里 旧路径 → 新路径，闸门按账找新位置。
+
+三条必须钉住的语义：
+1. **有账且新位置在盘 → 不算悬空**（否则这套改造等于没做）；
+2. **有账但新位置不在盘 → 照断**（账本不是免检令牌，写错要暴露）；
+3. **没账 → 照旧断**（不能因为引入了这个机制就整体放宽）。
+
+跑法：python _rigcheck\\run.py selftest --only archived_refs
+"""
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+import status_scan as ss  # noqa: E402
+
+ASSET = "千恋万花-丛雨"
+ARCH = "绑定成品/_待分线（无服装token）"
+
+
+class _Base(unittest.TestCase):
+    def setUp(self):
+        self._td = tempfile.TemporaryDirectory()
+        self.root = Path(self._td.name)
+        self.asset = self.root / ASSET
+        (self.asset / "绑定成品").mkdir(parents=True)
+        (self.root / "docs").mkdir()
+
+    def tearDown(self):
+        self._td.cleanup()
+
+    def asset_json(self, archived=None):
+        doc = {"files": {}}
+        if archived is not None:
+            doc["files"]["archived"] = archived
+        (self.asset / "asset.json").write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+
+    def doc(self, text: str):
+        (self.root / "docs" / "900-test.md").write_text(text, encoding="utf-8")
+
+    def dangling(self):
+        return ss.scan_md_pointers(self.root)
+
+
+class TestArchived(_Base):
+    def test_moved_with_book_entry_is_clean(self):
+        """搬到新目录 + 记账 → 文档那行旧路径不再算悬空"""
+        self.asset_json({"绑定成品/congyu_rigged_v2.glb": f"{ARCH}/congyu_rigged_v2.glb"})
+        dst = self.asset / ARCH / "congyu_rigged_v2.glb"
+        dst.parent.mkdir(parents=True)
+        dst.write_bytes(b"x")
+        self.doc(f"证据：`{ASSET}/绑定成品/congyu_rigged_v2.glb` 当时读数如此。\n")
+        self.assertEqual(self.dangling(), [])
+
+    def test_book_entry_without_target_still_dangles(self):
+        """账本写了、新位置没文件 → 照断（账不是免检）"""
+        self.asset_json({"绑定成品/congyu_rigged_v2.glb": f"{ARCH}/congyu_rigged_v2.glb"})
+        self.doc(f"证据：`{ASSET}/绑定成品/congyu_rigged_v2.glb`。\n")
+        out = self.dangling()
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0]["misses"][0]["kind"], "file_missing")
+
+    def test_no_book_entry_still_dangles(self):
+        """没记账 → 与改造前一致，照断"""
+        self.asset_json()
+        self.doc(f"证据：`{ASSET}/绑定成品/congyu_rigged_v2.glb`。\n")
+        self.assertEqual(len(self.dangling()), 1)
+
+    def test_asset_relative_key_also_works(self):
+        """账本键写成资产级（千恋万花-丛雨/绑定成品/x）也要认"""
+        self.asset_json({f"{ASSET}/绑定成品/ARP绑骨成品.blend": f"{ARCH}/ARP绑骨成品.blend"})
+        dst = self.asset / ARCH / "ARP绑骨成品.blend"
+        dst.parent.mkdir(parents=True)
+        dst.write_bytes(b"x")
+        self.doc("当时用了 `绑定成品/ARP绑骨成品.blend`。\n")
+        self.assertEqual(self.dangling(), [])
+
+    def test_broken_book_does_not_break_scan(self):
+        """账本写成非 dict / 值不是字符串时不能炸，只当没记"""
+        (self.asset / "asset.json").write_text(
+            json.dumps({"files": {"archived": ["oops"]}}, ensure_ascii=False), encoding="utf-8")
+        self.doc(f"证据：`{ASSET}/绑定成品/congyu_rigged_v2.glb`。\n")   # 别用 x.glb：那是占位名，会被 _example 放过
+        self.assertEqual(len(self.dangling()), 1)
+
+
+if __name__ == "__main__":
+    try:
+        from rigcheck_util import ensure_utf8_stdio
+        ensure_utf8_stdio()
+    except Exception:
+        pass
+    unittest.main(verbosity=2)

@@ -29,9 +29,9 @@ code 稳定、可 `--json` 落地，供 skill 或脚本推导改名 / 搬迁计�
 只有**单服装资产**允许「不写 token 也算可归属」—— 一套衣服不存在歧义，
 这是推断而非掩盖，落在 json 的 `inferred_outfit` 里可核。
 
-用法：
-    python layout_audit.py D:\\GameDev\\assets-3d-model
-    python layout_audit.py <根> --json out.json
+用法（**在工具仓内跑**，槽位名来自 slots.py 单一事实源，不自己写字面量）：
+    python _rigcheck\\layout_audit.py D:\\GameDev\\assets-3d-model
+    python _rigcheck\\layout_audit.py <根> --json out.json
 退出码：0 无硬问题（可能有提醒）；1 有 A/B/C/E 级结构硬问题。
 """
 from __future__ import annotations
@@ -42,12 +42,12 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from slots import DELIVER, GEN_SRC, REF, WORKDIR, deliver_line  # noqa: E402  槽位名单一事实源
+
 MESH_EXT = (".obj", ".glb", ".blend", ".fbx")
-# 与 slots.py 同一口径（此件要能单独拷走跑，故不 import，避免路径耦合）
-DELIVER = ("绑定成品", "绑定工作区")
-GEN_PREFIX = "生成源"
-REF = "参考图"
-WORK = ".work"
+GEN_PREFIX = GEN_SRC
+WORK = WORKDIR
 HARD = {"A1", "A2", "B1", "B2", "B5", "B6", "C1", "E1"}
 # 资产根里允许存在的元目录（工具副本、动画库、阶段性产物、文档、报告、上游参考）
 META_DIRS = {"_rigcheck", "_animlib", "_stage", "docs", "reports", "upstream"}
@@ -63,6 +63,7 @@ _RE_TOKEN = re.compile(r"[A-Za-z]{3,}")
 
 
 def is_deliver(name: str) -> bool:
+    """目录名是否交付槽位。带线名的 `绑定工作区（tripo-p2.0）` 也认（前缀命中）。"""
     return any(name == d or name.startswith(d) for d in DELIVER)
 
 
@@ -71,9 +72,7 @@ def is_gen(name: str) -> bool:
 
 
 def line_of(name: str) -> str:
-    if "（" in name and name.endswith("）"):
-        return name[name.index("（") + 1:-1]
-    return ""
+    return deliver_line(name)
 
 
 def _listing(p: Path):
