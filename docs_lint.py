@@ -19,11 +19,11 @@ from pathlib import Path
 # 引用形态两种：反引号里的编号/文件名（`602`、`105-defect_viewer_2026-11-28.md`），
 # 以及不带反引号的完整文件名。裸数字（表格里的 3,493、正文「105 个」）不算引用——
 # lint 的信任比覆盖重要：宁可漏几条马虎引用，不产假阳性。
-RE_REF_BT = re.compile(r"`(\d{3}(?:-[\w\-]+)?(?:\.md)?)`")
-RE_REF_FILE = re.compile(r"(?<![\w\-/.])(\d{3}-[A-Za-z0-9_][\w\-]*\.md)(?![\w\-])")
+RE_REF_BT = re.compile(r"`((?:\d{3}|1\d{3})(?:-[\w\-]+)?(?:\.md)?)`")
+RE_REF_FILE = re.compile(r"(?<![\w\-/.])((?:\d{3}|1\d{3})-[A-Za-z0-9_][\w\-]*\.md)(?![\w\-])")
 RE_DOCS_PATH = re.compile(r"docs[\\/]([\w\-./]+\.md)")
 RE_SCRIPT = re.compile(r"_rigcheck[\\/]([\w\-]+\.py)")
-RE_STAGETOK = re.compile(r"^\d{3}(-[\w\-]+)?$")   # 分发表 token 合法形态（小节号 2.2 之类不算）
+RE_STAGETOK = re.compile(r"^(?:\d{3}|1\d{3})(-[\w\-]+)?$")   # 分发表 token 合法形态（小节号 2.2 之类不算）
 
 # 证据指针（读数 dump）：`_rigcheck/reports/xxx.json` / `reports/xxx.json`。
 # 2026-12-02 加（R35-F4）：docs/219 立了「料（可重跑 dump）不进库、账才进库」的判据，
@@ -106,7 +106,7 @@ def _doc_index(docs: Path) -> dict:
     """编号 / stem / 完整文件名 → 文件名。"""
     idx = {}
     for p in sorted(docs.glob("*.md")):
-        m = re.match(r"^(\d{3})-", p.name)
+        m = re.match(r"^(\d{3,4})-", p.name)
         if m:
             idx.setdefault(m.group(1), p.name)
         idx[p.stem] = p.name
@@ -119,8 +119,9 @@ def _resolve(token: str, idx: dict) -> str | None:
     if t in idx:
         return idx[t]
     # "003-S1" 这类「编号-节名」写法回落到编号本身（人写的是 doc 003 的 S1 节）
-    if re.match(r"^\d{3}-", t):
-        return idx.get(t[:3])
+    m = re.match(r"^(\d{3,4})-", t)
+    if m:
+        return idx.get(m.group(1))
     return None
 
 
@@ -179,14 +180,18 @@ def _self_declared(text: str, pos: int, ptr: str) -> bool:
             continue
         if not _has_self_wording(near):
             continue
-        # 剥掉**别的** reports 指针路径（只剥目录、留文件名），
-        # 本指针自己的路径也要剥——否则 `reports/p2.json` 这个路径里天然含 `p2.json`，
-        # 同行的 `p1.json` 一自陈就会把 p2 也放过（2026-12-02 实测踩到）。
-        # 但本指针的**文件名**要留在残文里：剥光了点名信息就没了
-        # （docs/125 L137 实测踩到：指针路径被剥 → 残文里啥也不剩）。
-        residue = _strip_other_pointer_paths(near, keep=ptr)
-        if _named_in(residue, base, ptr):
-            return True
+        if near is line:
+            # R38-F11：本行按**小句/括号作用域**判（名字或指针自己所在的那一处），
+            # 不再用「剥掉别人路径后残文里还有没有文件名」——旧判据把当前指针路径
+            # 还原成裸名留在残文里，对当前指针**恒真**，等于「本行有措辞」就豁免。
+            if _line_declares_name(near, base, ptr=ptr):
+                return True
+        else:
+            # 相邻行只认**裸写**的文件名（指针路径整段抹掉）——
+            # 相邻行重复写了同一条指针不算「点名」（那本来就是同一行的话）。
+            masked = _mask_pointer_spans(near.replace("`", ""))
+            if _named_in(masked, base, ptr):
+                return True
 
     # ② **solo 豁免**：本行或紧邻前一行有自陈措辞，且本段只有这一个 reports 指针
     #    （措辞没点名具体文件，但这一段只谈这一个读数，不存在歧义）。
@@ -226,49 +231,9 @@ def _header_declares(text: str, base: str, ptr: str) -> bool:
             continue
         if not _has_self_wording(line):
             continue
-        residue = _strip_other_pointer_paths(line, keep=ptr)
-        if _named_in(residue, base, ptr):
+        if _line_declares_name(line, base, ptr=ptr):
             return True
     return False
-
-
-def _strip_other_pointer_paths(s: str, keep: str) -> str:
-    """剥掉 reports 指针的**目录部分**（保留文件名），但**保留 keep 这条指针的路径**。
-
-    两个坑一起解（都是 2026-12-02 实测踩到的）：
-      ① 剥得太狠（连文件名一起剥）→ 点名信息随路径消失，真点名反而认不出来；
-      ② 剥得不够（本指针自己的路径留着）→ 路径里天然含文件名，
-         同段另一个指针的自陈会把它顺带放过。
-    所以：别人的指针剥到只剩文件名（文件名保留，用于逐个点名判定），
-    自己这条指针**整条留着**——判「本行点了谁」时它必须能被区分出来。
-    """
-    keep_base = keep.rstrip("/").split("/")[-1]
-    out = []
-    pos = 0
-    spans = []
-    for rx in (RE_EVIDENCE_PTR, RE_EVIDENCE_CTX):
-        for m in rx.finditer(s):
-            if m.group(1).rstrip(".,;:)") == keep:
-                continue
-            spans.append((m.start(), m.end()))
-    spans.sort()
-    merged = []
-    for a, b in spans:
-        if merged and a <= merged[-1][1]:
-            merged[-1] = (merged[-1][0], max(merged[-1][1], b))
-        else:
-            merged.append((a, b))
-    for a, b in merged:
-        out.append(s[pos:a])
-        seg = s[a:b]
-        # 只剥目录，保留文件名
-        out.append(" " + seg.rsplit("/", 1)[-1])
-        pos = b
-    out.append(s[pos:])
-    res = "".join(out)
-    # 自己这条指针：把路径还原成裸文件名（保住区分度，去掉路径带来的假点名）
-    res = res.replace(keep, keep_base)
-    return res
 
 
 def _has_self_wording(s: str) -> bool:
@@ -318,8 +283,10 @@ def _collective_self_declared(text: str, ls: int, le: int, line: str, others: se
         window = prev + "\n" + window
     if not _has_self_wording(window):
         return False
-    # 集合词
-    if any(k in window for k in collective):
+    # 集合词只在**括号外**才覆盖整段：写在某个名字括号里的「（均已出库）」
+    # 只管括号内那几个名字，不能把同行/同段的其它指针一起洗绿（R38-F24）。
+    flat = _strip_brackets(window)
+    if any(k in flat for k in collective):
         return True
     # 逐个点名：本段所有 reports 指针都在残文里被点到
     residue = window
@@ -387,29 +354,123 @@ def _find_by_basename(root: Path, name: str) -> bool:
     return name in names
 
 
-def _self_declared_line(line: str, name: str) -> bool:
-    """兄弟裸名的自陈判定（在同一行里找）。
+def _mask_pointer_spans(s: str) -> str:
+    """把 reports 指针（`reports/x.json` / `读数落 reports/x.json`）整段替换成空格。
 
-    口径与 `_self_declared` 的 ① 点名一致：那行有自陈措辞**且点了这个文件的名**
-    （或整行只有这一个读数）。这里不查前后行——兄弟裸名的上下文是「同一份清单」，
-    清单通常压在一行里，跨行找会把别段的声明误算成这条的（实测踩过，见 ⑤）。
+    长度与标点位置保持不动 ⇒ 小句切分结果不变；之后在残文里找**裸名字**，
+    才不会被指针自己的路径「天然含文件名」骗成点名（R38-F11 的根因：
+    旧实现把当前指针路径还原成裸文件名留在残文里，`_named_in` 对当前指针恒 True）。
     """
-    if not _has_self_wording(line):
-        return False
-    stem = name.rsplit(".", 1)[0]
-    if name in line:
-        return True
-    if stem and re.search(r"(?<![\w.-])" + re.escape(stem) + r"(?![\w.-])", line):
-        return True
-    # 整行只谈这一个读数 → 集合式/段式自陈适用于它
-    others = set()
+    chars = list(s)
     for rx in (RE_EVIDENCE_PTR, RE_EVIDENCE_CTX):
-        for m in rx.finditer(line):
-            others.add(m.group(1).rstrip(".,;:)"))
-    for m in RE_BARE_SIBLING.finditer(line):
-        others.add(m.group(1))
-    others.discard(name)
-    return not others
+        for m in rx.finditer(s):
+            for i in range(m.start(), m.end()):
+                chars[i] = " "
+    return "".join(chars)
+
+
+def _strip_brackets(s: str) -> str:
+    """抹掉所有括号内的内容（括号层级内的字符换成空格）。
+
+    R38-F24：集合词（`均已` 等）写在某个名字的括号里时只覆盖**该括号内**的名字，
+    不能把同行其它名字一起豁免——所以判「整段集合式自陈」前先把括号内容摘掉。
+    """
+    out = []
+    depth = 0
+    for ch in s:
+        if ch in _OPEN_BRACKET:
+            depth += 1
+            out.append(" ")
+        elif ch in _CLOSE_BRACKET:
+            depth = max(0, depth - 1)
+            out.append(" ")
+        else:
+            out.append(" " if depth else ch)
+    return "".join(out)
+
+
+def _clause_bounds(plain: str, pos: int, end: int):
+    """pos..end 所在小句的范围（按 `_CLAUSE_SPLIT` 切；不含括号内容）。"""
+    start = 0
+    for m in _CLAUSE_SPLIT.finditer(plain):
+        if m.start() <= pos:
+            start = m.end()
+        else:
+            break
+    stop = len(plain)
+    for m in _CLAUSE_SPLIT.finditer(plain):
+        if m.start() >= end:
+            stop = m.start()
+            break
+    return start, stop
+
+
+def _enclosing_bracket(plain: str, pos: int) -> str:
+    """pos 所在的**最内层**括号内容（不在任何括号里 → 空串）。
+
+    R38-F24 的补充：说明常写在名字外围的括号里
+    （头部 `> 来源：本机实跑（读数落 X，该读数按 219 已出库）`），
+    措辞与名字同在一个括号内 → 覆盖该括号内的名字；括号外的名字不受影响。
+    """
+    stack = []          # [(open_char, open_index)]
+    for i, ch in enumerate(plain):
+        if ch in _OPEN_BRACKET:
+            stack.append((ch, i))
+        elif ch in _CLOSE_BRACKET:
+            if not stack:
+                continue
+            _, a = stack.pop()
+            if a < pos < i:
+                return plain[a + 1:i]      # 先闭合的 = 最内层
+    return ""
+
+
+def _declared_in_clause(plain: str, pos: int, end: int) -> bool:
+    """某个名字（裸名或指针）**所在小句**里有没有自陈措辞/集合词。
+
+    三层作用域（都只覆盖名字自己）：
+      ① 名字所在小句（括号内容摘掉后判措辞）；
+      ② 名字后紧邻的括号（`x（已出库）`）；
+      ③ 名字本身处在括号内时的该层括号（头部 `（读数落 X，该读数已出库）`）。
+    括号一闭，后面的并列名字与它无关（R38-F24）。
+    """
+    a, b = _clause_bounds(plain, pos, end)
+    flat = _strip_brackets(plain[a:b])
+    if _has_self_wording(flat) or _has_collective_wording(flat):
+        return True
+    att = _attached_bracket(plain, end)
+    if att and (_has_self_wording(att) or _has_collective_wording(att)):
+        return True
+    enc = _enclosing_bracket(plain, pos)
+    if enc and (_has_self_wording(enc) or _has_collective_wording(enc)):
+        return True
+    return False
+
+
+def _line_declares_name(line: str, name: str, ptr: str = "") -> bool:
+    """这一行里，**这个文件**有没有被自陈覆盖（R38-F11 / R38-F24 的共同判据）。
+
+    认两种定位：① 行内**裸写**的文件名（指针路径已抹掉，不算）；② 指针本身
+    （`ptr` 给出时）。任一出现处所在小句 + 紧邻括号里有措辞/集合词 → 覆盖。
+    多出现处逐个判：点名写在别的括号里（`（a.json / b.json 均已出库）`）也算。
+    """
+    plain = line.replace("`", "")
+    masked = _mask_pointer_spans(plain)
+    stems = [name]
+    stem = name.rsplit(".", 1)[0]
+    if stem and stem != name:
+        stems.append(stem)
+    for st in stems:
+        for m in re.finditer(r"(?<![\w.-])" + re.escape(st) + r"(?![\w.-])", masked):
+            if _declared_in_clause(masked, m.start(), m.end()):
+                return True
+    if ptr:
+        i = plain.find(ptr)
+        while i >= 0:
+            if _declared_in_clause(masked, i, i + len(ptr)):
+                return True
+            i = plain.find(ptr, i + 1)
+    return False
 
 
 def _has_collective_wording(line: str) -> bool:
@@ -456,48 +517,18 @@ def _attached_bracket(plain: str, name_end: int) -> str:
 
 
 def _self_declared_line(line: str, name: str) -> bool:
-    """兄弟裸名的自陈判定——**按小句作用域**判，不按整行。
+    """兄弟裸名的自陈判定——**按名字所在小句**判（R38-F11 / R38-F24）。
 
     为什么必须按小句：中文的「X（原 `a.json` 已出库、文件已删）、`b.json`、`c.json`」
     里，「已出库」只覆盖**紧挨着它的那一个** a.json——括号一闭，后面并列的 b/c 毫厘无伤。
     按整行判会把 b/c 一起放过（实测踩到 docs/201 L13：三个名字一个被点名、两个没点名）。
 
-    判法：把行按标点切成小句，名字落在哪个小句里，就看**那个小句**有没有自陈措辞；
-    名字后紧跟的括号内容也算进它的小句（说明常挂在括号里）。
-      · `原 `a.json` 已按 docs/219 出库` → a 所在小句有措辞 → a 豁免；
-      · `` `b.json` `` 单独成小句、无措辞 → b 照红。
+    R38-F24 修的第二个漏洞：集合词（「均已出库」）原先按**整行**短路，
+    写在 a 的括号里也能豁免 b/c。现在集合词只在名字自己的小句/括号里生效；
+    点名写在别的括号里（`（a.json / b.json 均已出库）`）仍靠 `_line_declares_name`
+    的逐出现处扫描认出来。
     """
-    plain = line.replace("`", "")
-    pos = plain.find(name)
-    if pos < 0:
-        stem = name.rsplit(".", 1)[0]
-        pos = plain.find(stem)
-        if pos < 0:
-            return False
-        name_end = pos + len(stem)
-    else:
-        name_end = pos + len(name)
-    # 名字所在小句的范围
-    start = 0
-    for m in _CLAUSE_SPLIT.finditer(plain):
-        if m.start() <= pos:
-            start = m.end()
-        else:
-            break
-    end = len(plain)
-    for m in _CLAUSE_SPLIT.finditer(plain):
-        if m.start() >= pos:
-            end = m.start()
-            break
-    clause = plain[start:end]
-    # 名字后紧跟的括号内容（若在括号里被标点切开，也要拿回来）
-    clause += _attached_bracket(plain, name_end)
-    if _has_self_wording(clause):
-        return True
-    # 小句里没有措辞，但整行是集合式（「上述三份读数已出库」）→ 适用于所有并列名
-    if _has_collective_wording(plain):
-        return True
-    return False
+    return _line_declares_name(line, name)
 
 
 def dead_evidence(root: Path, doc_rel: str, text: str) -> list[str]:
@@ -573,7 +604,7 @@ def lint(root: Path):
     #     未用号）+ 全仓改引用，否则裸引用永远有歧义。
     dup: dict[str, list[str]] = {}
     for p in sorted(docs.glob("*.md")):
-        m = re.match(r"^(\d{3})-", p.name)
+        m = re.match(r"^(\d{3,4})-", p.name)
         if m:
             dup.setdefault(m.group(1), []).append(p.name)
     for num, names in sorted(dup.items()):
@@ -669,7 +700,7 @@ def lint(root: Path):
         for tok in refs:
             if _resolve(tok, idx) is None:
                 problems.append(f"{md.relative_to(root).as_posix()}：引用 `{tok}` 没有对应文档")
-            elif re.fullmatch(r"\d{3}", tok) and len(dup.get(tok) or []) > 1:
+            elif re.fullmatch(r"\d{3,4}", tok) and len(dup.get(tok) or []) > 1:
                 problems.append(f"{md.relative_to(root).as_posix()}：裸编号 `{tok}` 有歧义"
                                 f"（{dup[tok]}）——写全名，别让人猜指哪篇")
         for m in RE_DOCS_PATH.finditer(text):

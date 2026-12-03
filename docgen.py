@@ -59,11 +59,14 @@ BLOCK_RE = re.compile(
     r"^[ \t]*<!--\s*/auto\s*-->[ \t]*$",
     re.S,
 )
-# 行内：`<!--auto:NAME-->…<!--/auto-->`（**无空格**版，与块级不同形）
+# 行内：`<!--auto:NAME-->…<!--/auto-->`（中/无空格都认——块级写惯了
+# `<!-- auto:NAME -->`，照块级把空格带进行内块是常见手误；R38-F23：
+# 旧正则只认无空格版 ⇒ 整块既不渲染、也不触发「有记号没解析」护栏，table 静默判绿。
+# 块级 span 先由 BLOCK_RE 吃掉，行内遍历会跳过与块级重叠的匹配（见调用处）。
 INLINE_RE = re.compile(
-    r"(?P<open><!--auto:(?P<name>[\w-]+)-->)"
+    r"(?P<open><!--\s*auto:(?P<name>[\w-]+)\s*-->)"
     r"(?P<body>.*?)"
-    r"(?P<close><!--/auto-->)",
+    r"(?P<close><!--\s*/auto\s*-->)",
     re.S,
 )
 # 单值：`<!--fact:资产::字段-->值<!--/fact-->`
@@ -834,8 +837,10 @@ def check(root: Path) -> tuple[list[str], list[str]]:
             continue
         masked = _mask_code(text)
         hits = 0
+        block_spans = []
         for m in BLOCK_RE.finditer(masked):
             hits += 1
+            block_spans.append((m.start(), m.end()))
             name = m.group("name")
             gen = GENERATORS.get(name)
             if gen is None:
@@ -845,6 +850,8 @@ def check(root: Path) -> tuple[list[str], list[str]]:
             _cmp(doc, f"auto:{name}", have, _with_src(root, name, gen[0](root, truth)),
                  inline=False, blk=name)
         for m in INLINE_RE.finditer(masked):
+            if any(a <= m.start() < b for a, b in block_spans):
+                continue        # 块级记号不被行内正则重复消费
             hits += 1
             name = m.group("name")
             gen = GENERATORS.get(name)
@@ -874,9 +881,12 @@ def check(root: Path) -> tuple[list[str], list[str]]:
                 f"（没有值也没有闭合标记 —— 写成了 <!--fact:...--> 却没有 <!--/fact-->）")
         # 记号在、却一个都没解析出来 = 静默失守（行尾/围栏屏蔽/语法写坏）。
         # 这一条正是 2026-11-29 那次 13 篇 CRLF 文档「doctor 全绿但其实没查」的护栏。
-        # 只认「行首」的记号：正文里用反引号举例的 `<!-- auto:NAME -->`（AGENTS:70
-        # 那种）是示例不是记号，不该红。
-        if hits == 0 and re.search(r"(?m)^[ \t]*<!--\s*(?:auto:|fact:)", text):
+        # 查「只屏蔽行内代码、**不屏蔽围栏**」的版本：
+        #   · 反引号里举例的 `<!-- auto:NAME -->` 是示例，不该红；
+        #   · 真块被误放进围栏时必须红（那正是本护栏存在的目的）。
+        # 且不再只认行首——行内块本来就不在行首（R38-F23）。
+        guard = _CODE_SPAN_RE.sub(lambda mm: re.sub(r"[^\n]", " ", mm.group(0)), text)
+        if hits == 0 and re.search(r"<!--\s*(?:auto:|fact:)", guard):
             problems.append(
                 f"{doc.relative_to(root)}: 行首有生成块记号，却一个都没解析出来"
                 f"——被代码围栏屏蔽了；此时该文件的生成块**完全没在受检**"
@@ -942,6 +952,8 @@ def write(root: Path, allow_shrink: bool = False) -> tuple[int, list[str]]:
             if rep is not None:
                 edits.append((m.start(), m.end(), rep))
         for m in INLINE_RE.finditer(masked):
+            if any(s0 <= m.start() < e0 for s0, e0, _ in edits):
+                continue        # 块级记号已被 BLOCK_RE 消费，别重复替换
             rep = _inline_repl(m)
             if rep is not None:
                 edits.append((m.start(), m.end(), rep))

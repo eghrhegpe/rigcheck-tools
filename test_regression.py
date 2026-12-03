@@ -283,6 +283,26 @@ def _build(weights, include_skin=True, anim=False):
     return g.bytes(meshes, nodes, skins, anims)
 
 
+def _build_multi_prims(second_attrs=("JOINTS_0", "WEIGHTS_0")):
+    """两个 primitive：第一个齐全，第二个按 second_attrs 给属性（R38-F12 回归用）。"""
+    g = _Glb()
+    pos = g.acc(_VERTS, 5126, "VEC3")
+    jts = g.acc(_JOINTS, 5121, "VEC4")
+    wts = g.acc([(0.25, 0.25, 0.25, 0.25)] * 3, 5126, "VEC4")
+    idx = g.acc([0, 1, 2], 5123, "SCALAR")
+    p1 = {"attributes": {"POSITION": pos, "JOINTS_0": jts, "WEIGHTS_0": wts},
+          "indices": idx, "mode": 4}
+    attrs2 = {"POSITION": pos}
+    for k in second_attrs:
+        attrs2[k] = jts if k == "JOINTS_0" else wts
+    p2 = {"attributes": attrs2, "indices": idx, "mode": 4}
+    meshes = [{"primitives": [p1, p2]}]
+    nodes = [{"name": n} for n in _NAMES]
+    nodes.append({"name": "mesh", "mesh": 0})
+    skins = [{"joints": list(range(len(_NAMES))), "skeleton": 0}]
+    return g.bytes(meshes, nodes, skins)
+
+
 class TestGlbGate(unittest.TestCase):
     def _gate(self, data):
         fd, path = tempfile.mkstemp(suffix=".glb")
@@ -311,6 +331,23 @@ class TestGlbGate(unittest.TestCase):
     def test_constant_anim_fails(self):
         rec = self._gate(_build([(0.25, 0.25, 0.25, 0.25)] * 3, anim=True))
         self.assertIn("ANIM_CONSTANT", self._codes(rec, "FAIL"))
+
+    def test_multi_primitive_missing_joints_fails(self):
+        # A 齐全 + B 只有 WEIGHTS_0：旧文件级 OR 把结构 FAIL 洗成绿（R38-F12）
+        rec = self._gate(_build_multi_prims(("WEIGHTS_0",)))
+        self.assertIn("RIG_NO_JOINTS", self._codes(rec, "FAIL"))
+        self.assertEqual(rec.get("primitives_w_no_j"), 1)
+
+    def test_multi_primitive_missing_weights_fails(self):
+        rec = self._gate(_build_multi_prims(("JOINTS_0",)))
+        self.assertIn("RIG_NO_WEIGHTS", self._codes(rec, "FAIL"))
+        self.assertEqual(rec.get("primitives_j_no_w"), 1)
+
+    def test_multi_primitive_complete_is_clean(self):
+        rec = self._gate(_build_multi_prims())
+        fails = self._codes(rec, "FAIL")
+        self.assertNotIn("RIG_NO_JOINTS", fails)
+        self.assertNotIn("RIG_NO_WEIGHTS", fails)
 
 
 # ───────────────────────── FBX 闸门 / genintake 接线（docs/714） ─────────────────────────

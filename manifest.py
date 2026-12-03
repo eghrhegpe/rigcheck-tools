@@ -671,6 +671,13 @@ def main():
     _primary_decl = (args.primary_outfit or _old_files.get("primary_outfit")
                      or _old_files.get("gen_outfit")
                      or _infer_primary_outfit(refs, args.out))
+    # R38-F9：顶层 files 里除「本次会刷新的指针/指纹」之外的键一律兜底保留。
+    # 原先只保住 gen_* / primary_outfit / outfits —— deliver 全量重建会静默洗掉
+    # stage（阶段指针机读真源！）/ archived / vrm + vrm_mb/vrm_sha / sha_stamped，
+    # 跑完 status 随即报 STAGE_LEDGER_MISSING 或指针丢失，而 manifest 返回 0。
+    # vrm 指纹顺手按保留的指针重算（文件在盘上时 = 本刻冻结值），否则保留旧值。
+    _kept_files = {k: v for k, v in _old_files.items()
+                   if k in ("stage", "archived", "vrm", "vrm_mb", "vrm_sha", "sha_stamped")}
     doc = {
         "asset": args.asset,
         "kind": args.kind,
@@ -681,8 +688,12 @@ def main():
             "glb": _norm(args.glb),
             "blend_mb": round(os.path.getsize(args.blend) / 1048576, 1) if args.blend and os.path.exists(args.blend) else None,
             "glb_mb": round(os.path.getsize(args.glb) / 1048576, 1) if args.glb and os.path.exists(args.glb) else None,
+            # 保全键放在 files_sha 之前：本次重算的 vrm_sha 必须赢过保留值（顺序即优先级）
+            **_kept_files,
             # 冻结指纹：status_scan 的新鲜度判据优先比这个，而不是会被 doctor 重算覆盖的
             # backup_manifest.sha256（后者只能证明「距上次重算以来没变」）
+            # 注意：这里**不重算** vrm_sha——保留旧值才能让「vrm 在 stamp 后被换过」
+            # 继续被 status 抓到；重算会把漂移洗成新基线（R38-F9 只做保全）。
             **files_sha(blend=args.blend, glb=args.glb),
             # docs/714 §五：选版生成源指针（FBX 权威 / OBJ 派生）与 refs 同级，
             # 是手工登记的事实——重跑 deliver 不能像 docs/181 那样把它们洗掉。
