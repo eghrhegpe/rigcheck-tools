@@ -790,6 +790,10 @@ def cmd_brief(a) -> int:
     _tag = "成品区" if _diary.startswith("rigcheck-dist/") else ("资源区" if _diary.startswith("rigcheck-assets/") else "")
     print(f"阶段: 说明.md{f'（{_tag}）' if _tag else ''}→{ptr} | asset.json {rec.get('status') or ('素材（已标，不走验收）' if _mat else '—')}"
           f" @ {str(rec.get('generated') or '')[:16]}")
+    _g = rec.get("stage_gen")
+    if _g:
+        print(f"生成侧: {_g}（G0 参考图/G1 白模/G2 贴图/G3 焊死/G4 选版入库，ADR-007）"
+              "——上面那行是绑定侧 S 指针，两条线独立推进")
     if _mat:
         print(f"素材标记: 有（{_mat.get('reason') or '无原因注记'}，{_mat.get('marked') or '?'} 标）"
               "——NOT_DELIVERED 已消音；出库先 `run.py material --asset ... --remove`")

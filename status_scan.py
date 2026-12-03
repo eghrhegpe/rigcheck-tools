@@ -69,7 +69,11 @@ def _sha256(p: Path) -> str | None:
 
 
 def _stage_of(stem: str) -> int:
-    """绑定成品文件名 → 阶段：tex*/textured*→S5，animated→S4，rigged→S2。"""
+    """绑定成品文件名 → 阶段：tex*/textured*→S5，animated→S4，rigged→S2。
+
+    **只对绑定侧交付件成立**（调用点只扫 deliver_subdirs 的 .blend/.glb）；
+    生成侧中间态（白模/贴图/焊死）不走本函数——那两套状态编号已分治（ADR-007：
+    生成侧 G0–G4 记 files.stage_gen，绑定侧 S4–S6 记 files.stage）。"""
     n = stem.lower()
     if "tex" in n:
         return 5
@@ -1209,6 +1213,22 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
     else:
         _where = "" if sm.parent == d else f"（权威账本在 {repo_rel(sm.parent) or sm.parent}，日记须与账本同树）"
         flag("yellow", "NO_SHUOMING", f"缺 说明.md{_where}（目录约定）")
+
+    # ── 生成侧 G-阶段（ADR-007）：机读真源 = 台账 files.stage_gen（G0–G4）；
+    # 未写时从资源区日记（账本在资产目录的老布局=本目录说明.md）的 G 指针兜底读。
+    # _stage_of 文件名启发式**不再参与**生成侧判定——白模/贴图/焊死的中间态不是绑定阶段能表达的。
+    rec["stage_gen"] = files.get("stage_gen")
+    if rec["stage_gen"] is None and (data is None or "files" in (data or {})):
+        gen_diary = d / "说明.md"
+        if gen_diary.exists():
+            try:
+                gtext = gen_diary.read_text(encoding="utf-8")
+            except Exception:
+                gtext = ""
+            gm = (re.search(r"当前\s*G\s*([0-4])(?:\s*完)?", gtext)
+                  or re.search(r"生成侧[阶段：:]\s*G\s*([0-4])", gtext))
+            if gm:
+                rec["stage_gen"] = f"G{gm.group(1)}"
 
     # ── 阶段台账（files.stage / files.outfits.<服装>.stage）vs 说明.md 手写指针 ──
     # 判据（docs/1005 §七之二 拍板）：**阶段指针的机读真源在台账、按服装层**；说明.md 那段是人读入口。
