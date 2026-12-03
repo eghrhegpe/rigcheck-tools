@@ -87,8 +87,8 @@ export function createUvPane(ctx) {
       <h4>UV 面积预算 · ${esc(stem)} <span class="dim">${t.shells ?? '—'} 壳 / ${t.uv_islands ?? '—'} 岛(焊后) / 中位密度 ${dens} px/cm(4K)</span></h4>
       <img class="uv-area-img" data-testid="vw-uv-area-img" src="${esc(png)}" width="520" height="560"
         alt="连通件渲染图：模型三视，每个 0.1mm 焊后 3D 连通壳一色，大件标号，上部碎壳候选标红">
-      <div class="uv-area-hint uv-map-note" hidden>连通件图不在盘（PNG 不进库）。本地出图：
-        <code>python _rigcheck\\uv_area_budget.py ${esc(ab.file || '')} --png reports/uv/${esc(ctx.curAsset()?.dir || '')}/&lt;件名&gt;.png --json &lt;件名&gt;.json</code>
+      <div class="uv-area-hint uv-map-note" hidden>连通件图不在盘（PNG 不进库）。本地出图（**与这份 json 同目录同 stem**，否则 GUI 仍判缺）：
+        <code>python _rigcheck\\uv_area_budget.py ${esc(ab.file || '')} --png ${esc(jpath.replace(/\.json$/, '.png'))} --json ${esc(jpath)}</code>
         （texel density 相对全件中位，&gt;1 拿超额像素；碎壳是几何属性，UV 改不了）</div>
       <table class="pt uv-tbl"><tr><th>壳</th><th>3D 面积</th><th>UV 足迹</th><th>密度 rel</th><th>岛数</th><th>flags</th></tr>
       ${top.map(row).join('')}</table>
