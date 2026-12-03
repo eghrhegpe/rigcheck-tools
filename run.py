@@ -18,6 +18,8 @@ deliver 依次做：结构 → 绑定 → 合成形变 → 自带动作 → 固�
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
 import os
 import re
@@ -1589,11 +1591,66 @@ def _run_deliver_contract() -> int:
     return 0
 
 
+# ── 公开 clone 形态（doctor --public）────────────────────────────────────────
+# 公开仓只收 md + asset.json（根 .gitignore 白名单），模型二进制与 .work 不在库，
+# 读数落独立账仓 rigcheck-data。于是 status/docslint/table/critique 在公开 clone 上
+# **必然红**，且与真回归混在同一张脸上——doctor 作为「提交前闸门」在公开侧等于没有信号。
+# 处置：只把「已经知道是缺件导致的」条目按名字 + 行内正则降级为预期缺件并单列计数；
+# **没登记的 red 一律照红**。判据放宽到「已知缺件」，不放宽到「所有红」。
+# 缺件原因的实测与边界见 docs/143；入口声明见根 README「公开 clone 的预期红项」。
+PUBLIC_EXPECTED = {
+    "status": (r"(?:DELIVERABLE|GEN_SRC|VRM)_MISSING:",
+               "交付/生成件不在公开库"),
+    "docslint": (r"目录表声明了盘上不存在的文件|证据指针 `_rigcheck/reports/.*` 不存在",
+                 "说明.md 目录表/证据指针指向未入库的 .blend/.glb 与料（docs/219 账/料分治）"),
+    "table": (r"(?:fact 占位符|生成块) .* 已过期",
+              "二进制派生事实（三角面/段数）无法在无件 clone 上现算"),
+    "critique": (r"证据路径不存在",
+                 "台账证据指向被 .gitignore 的料（png/dump）"),
+}
+# `真源塌缩` 故意不登记：它意味着账仓（rigcheck-data）没 clone 到位，属于装错不是缺件，
+# 必须继续红，否则「少 clone 一个仓库」会被 --public 顺手盖掉。
+
+_RED_LINE = re.compile(r"^\s*(?:×|\[红\])")
+
+
+def classify_public(name: str, text: str) -> tuple[list[str], int]:
+    """把一次体检的 stdout 按 PUBLIC_EXPECTED 分拣：返回 (仍需算红的行, 降级条数)。
+
+    只动「以 × 或 [红] 开头的条目行」，其余输出原样保留（表头、明细、建议不动）。
+    降级行前缀换成 ·，并标注原因与 `[public]`，让读者一眼看出「这行是被豁免的，不是通过的」。
+    """
+    rule = PUBLIC_EXPECTED.get(name)
+    out, expected = [], 0
+    for ln in text.splitlines():
+        if rule and _RED_LINE.match(ln) and re.search(rule[0], ln):
+            expected += 1
+            out.append(_RED_LINE.sub(lambda m: m.group(0).replace("×", "·").replace("[红]", "·"), ln, count=1)
+                       + f"   ← [public] 预期缺件：{rule[1]}")
+            continue
+        out.append(ln)
+    return out, expected
+
+
+def _run_check(name: str, fn) -> int:
+    """跑单项体检并兜异常（147 B6：单体检崩不得让整条 doctor 断，汇总必须在）。"""
+    try:
+        return 0 if fn() == 0 else 1
+    except SystemExit as e:  # 子命令用 SystemExit 报错
+        print(f"× {e}")
+        return 1
+    except Exception as e:
+        print(f"× {name} 抛 {type(e).__name__}：{e}")
+        return 1
+
+
 def cmd_doctor(a) -> int:
     """一条命令串跑全部秒级体检：status + layout + docslint + table + toollint + critique + viewer + flowcheck + backup_manifest。
     注意不是纯只读：status 会刷新 status.json、backup 会重算 backup_manifest.sha256，其余才只读。
     收编原孤儿工具（flowcheck/docs_lint/backup_manifest 不再各自为战）；提交前跑一次。
-    `--tests` 追加 selftest（R31-F3：test_*.py 有了执行入口）——它约 +26s，默认不串，免得「秒级」口径失真。"""
+    `--tests` 追加 selftest（R31-F3：test_*.py 有了执行入口）——它约 +26s，默认不串，免得「秒级」口径失真。
+    `--public` 公开 clone 形态：二进制与账仓不在盘导致的四项结构性红降级为「预期缺件」（PUBLIC_EXPECTED），
+    显式登记以外的 red 照红；工作树体检仍跑默认模式，两者不互相代替。"""
     # R8-F5：不再给 Namespace 打补丁（a.json=...），改为调用处显式传参；
     # argparse 路径（run.py status --json x）仍由 _UNSET 哨兵读 a.json。
     checks = [
@@ -1615,21 +1672,38 @@ def cmd_doctor(a) -> int:
         checks.append(("selftest", lambda: cmd_selftest(
             argparse.Namespace(only="", verbose=a.verbose))))
     failed = []
+    public = bool(getattr(a, "public", False))
+    excused = 0
     for name, fn in checks:
         print(f"\n── doctor/{name} " + "─" * 40)
-        try:
-            if fn() != 0:
+        rc, text = 0, ""
+        if public:
+            # --public：先收 stdout，再按条目分拣。缺件降级、未登记的红照红。
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = _run_check(name, fn)
+            lines, excused_here = classify_public(name, buf.getvalue())
+            excused += excused_here
+            text = "\n".join(lines)
+        else:
+            rc = _run_check(name, fn)
+        if public:
+            print(text)
+            if any(_RED_LINE.match(ln) for ln in text.splitlines()):
                 failed.append(name)
-        except SystemExit as e:  # 子命令用 SystemExit 报错
-            print(f"× {e}")
-            failed.append(name)
-        except Exception as e:  # 147 B6：单体检崩不得让整条 doctor 断（汇总必须在）
-            print(f"× {name} 抛 {type(e).__name__}：{e}")
+            elif rc != 0 and not excused_here:
+                failed.append(name)   # 有非零退出但没打印红条（崩溃/静默失败）仍算失败
+        elif rc != 0:
             failed.append(name)
     print("\n" + "═" * 60)
     if failed:
-        print(f"doctor ❌ 未通过：{', '.join(failed)}")
+        suffix = f"（--public 已豁免 {excused} 项预期缺件）" if public else ""
+        print(f"doctor ❌ 未通过{suffix}：{', '.join(failed)}")
         return 1
+    if public:
+        print(f"doctor ✅ 通过（--public：{excused} 项预期缺件已豁免，未登记的 red 一律照红）")
+        print("  · 这是「公开 clone 形态」的判据，不代替工作树体检：有二进制的机器请跑不带 --public 的 doctor")
+        return 0
     print("doctor ✅ 全部通过")
     if not getattr(a, "tests", False):
         print("  · 测试件没在串里（默认只保「秒级」口径）：run.py selftest 或 doctor --tests")
@@ -2018,6 +2092,8 @@ def main(argv=None) -> int:
                     help="可选：给 flowcheck 指定单资产目录（它是单资产体检，不给则 SKIP）")
     dc.add_argument("--tests", action="store_true",
                     help="把 test_*.py 也串进来跑（约 +26s，会打破 doctor 的「秒级」口径，故默认不跑）")
+    dc.add_argument("--public", action="store_true",
+                    help="公开 clone 形态：把「二进制/账仓不在盘」造成的结构性红降级为预期缺件（PUBLIC_EXPECTED），未登记的 red 照红")
     dc.set_defaults(func=cmd_doctor)
 
     st = sub.add_parser("selftest", help="跑 _rigcheck/test_*.py（cwd 固定主仓根，一次跑全并汇总）",
