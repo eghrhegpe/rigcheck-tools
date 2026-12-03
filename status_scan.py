@@ -1392,6 +1392,36 @@ _RE_REF_ABS = re.compile(rf"({_XSEG}?)/({_DIR_NAMES})/({_SUBSEG})?({_FSEG}\.{_EX
 _RE_REF_REL = re.compile(rf"(?<![\w\\/-])({_DIR_NAMES})/({_SUBSEG})?({_FSEG}\.{_EXTS})")
 
 
+def _load_archived(subdirs) -> dict:
+    """{资产相对旧路径: 资产相对新路径} —— 从各资产 `asset.json.files.archived` 汇总。
+
+    为什么需要：历史文档里的路径是**当时的证据**，不该为了配合搬迁去改写 45 篇；
+    但文件搬走后那些路径也不能就这么断着（读者按图索骥会扑空）。
+    折中是搬迁时记一张账：旧路径仍在账上，闸门按账找新位置。
+    只认精确的旧路径，不做模糊匹配——账本写错就照断，不能变成免检通道。
+    """
+    out = {}
+    for sd in subdirs:
+        aj = sd / "asset.json"
+        if not aj.is_file():
+            continue
+        try:
+            data = json.loads(aj.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        files = data.get("files") if isinstance(data.get("files"), dict) else {}
+        arch = files.get("archived") if isinstance(files.get("archived"), dict) else {}
+        for old, new in arch.items():
+            if not (isinstance(old, str) and isinstance(new, str) and old and new):
+                continue
+            key = old.replace("\\", "/").lstrip("./")
+            # 旧路径若写成资产级（千恋万花-丛雨/绑定成品/x），也收一条去掉资产前缀的键
+            if key.startswith(sd.name + "/"):
+                key = key[len(sd.name) + 1:]
+            out.setdefault(key, new.replace("\\", "/"))
+    return out
+
+
 def scan_md_pointers(root: Path, invar: bool = False) -> list:
     mds = []
     if (root / "AGENTS.md").exists():
@@ -1400,6 +1430,7 @@ def scan_md_pointers(root: Path, invar: bool = False) -> list:
         mds += sorted((root / "docs").glob("*.md"))
     mds += sorted(root.glob("*/说明.md"))
     subdirs = [d for d in root.iterdir() if d.is_dir()]
+    arch = _load_archived(subdirs)   # 搬迁账本：旧路径 → 新路径
     # 同一条交付路径会在 142 份文档里被反复问到（实测 1,348 次 stat / 698 个唯一路径）。
     # 记忆化只活在本函数这一趟里 → 不存在「上一轮清单冒充这一轮」的问题。
     memo = {}
@@ -1419,6 +1450,10 @@ def scan_md_pointers(root: Path, invar: bool = False) -> list:
             return None
         if any(_cached("e", sd / dn / fn) for sd in subdirs):
             return None  # docs 里的裸引用历来是资产相对路径，任一资产目录命中即过
+        new = arch.get(f"{dn.rstrip('/')}/{fn}")   # classify 传进来的 dn 尾部可能带 /
+        if new and (any(_cached("e", b / new) for b in bases)
+                    or any(_cached("e", sd / new) for sd in subdirs)):
+            return None            # 账本里有这条搬家记录，且新位置真在盘 → 不算悬空
         if any(_cached("d", b / dn) for b in bases) \
                 or any(_cached("d", sd / dn) for sd in subdirs):
             return "file_missing"
