@@ -255,4 +255,9 @@ class T6_线内版本链(unittest.TestCase):
         self.assertTrue(v["school_v4"]["referenced"])
 
 if __name__ == "__main__":
+    try:  # 与 run.py 子进程口径一致（docs/143：GBK 控制台）
+        from rigcheck_util import ensure_utf8_stdio
+        ensure_utf8_stdio()
+    except Exception:
+        pass
     unittest.main(verbosity=2)

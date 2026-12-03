@@ -856,8 +856,10 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
             if not _raw:
                 continue
             _parts = _raw.split("/")
-            if "绑定成品" in _parts:
-                _i = _parts.index("绑定成品")
+            # 槽位名单只认 slots（2026-12-03 一事实源；test_binding_root 钉住「不许再写字面量」）。
+            # 这里保持**精确名**口径（别名目录不按平铺算），与 738 方案 F 的判据原文一致。
+            if slots.DELIVER_CANON in _parts:
+                _i = _parts.index(slots.DELIVER_CANON)
                 if _i + 2 == len(_parts):        # 绑定成品/<件>.<ext> ⇒ 平铺
                     _flat_ptrs.append(f"{_label}.{_k}={_raw}")
     if _flat_ptrs:

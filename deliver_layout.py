@@ -24,8 +24,9 @@ ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 
 from rigcheck_util import repo_rel  # noqa: E402
+import slots  # noqa: E402  （槽位名单一事实源，2026-12-03；别再写第三份「绑定成品」字面量）
 
-BIND_DIR = "绑定成品"
+BIND_DIR = slots.DELIVER_CANON
 # 生成线缺省名：AGENTS 的目录约定里生成源叫「生成源（tripo3d-p2）」等，
 # 但**具体线名由人给**——猜线名会造出一堆别名目录（同一族：别造新别名）。
 DEFAULT_LINE = "line"
