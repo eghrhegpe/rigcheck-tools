@@ -138,7 +138,8 @@ def outfit_tokens(d: Path, outfits) -> dict:
 def audit_asset(d: Path) -> dict:
     rec = {"asset": d.name, "issues": [], "outfits": [], "bind_files": 0,
            "gen_dirs": 0, "gen_in_outfit": 0, "bind_by_outfit": {},
-           "unmatched": [], "inferred_outfit": "", "outfit_tokens": {}}
+           "unmatched": [], "inferred_outfit": "", "outfit_tokens": {},
+           "default_stems": []}
 
     def add(code, msg, level="soft"):
         rec["issues"].append({"code": code,
@@ -151,6 +152,15 @@ def audit_asset(d: Path) -> dict:
 
     if not (d / "asset.json").is_file():
         add("A1", "资产根没有 asset.json（未入库，status 只能停 S1）", "hard")
+
+    # 默认件：files.blend/glb/vrm 指到的就是这套资产对外唯一的交付件。
+    # 它天生不挂服装 token（多服装时它代表主服装），搬走会让全部指针失效，
+    # 所以不能按 B5 要求它改名/进 _待分线——这一条是判据自身的边界，不是资产的问题。
+    _aj = _read_json(d / "asset.json")
+    _af = _aj.get("files") if isinstance(_aj.get("files"), dict) else {}
+    _def = {Path(str(v).replace("\\", "/")).stem for v in
+            (_af.get("blend"), _af.get("glb"), _af.get("vrm")) if v}
+    rec["default_stems"] = sorted(_def)
 
     # 服装层：含 参考图 / 生成源 / 绑定 子项的一级目录
     outfits = []
@@ -218,6 +228,8 @@ def audit_asset(d: Path) -> dict:
             hits = [o for o, ts in toks.items() if any(t and t in stem for t in ts)]
             if len(hits) == 1:
                 rec["bind_by_outfit"].setdefault(hits[0], []).append(stem)
+            elif stem in _def:
+                rec.setdefault("default_owned", []).append(stem)   # 默认交付件，不算悬空
             elif len(hits) > 1:
                 add("B6", f"{stem} 同时命中 {hits}（归属歧义，须人判，不许脚本猜）", "hard")
             else:

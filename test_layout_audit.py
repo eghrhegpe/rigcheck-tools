@@ -295,6 +295,29 @@ class TestJson(_Base):
         self.assertIn("outfit_tokens", data["assets"][0])
         self.assertIn("bind_by_outfit", data["assets"][0])
 
+class TestDefaultDeliver(_Base):
+    def test_default_deliver_stem_not_reported_as_b5(self):
+        """默认交付件（files.blend/glb 指到的）不该被要求挂服装 token。
+
+        真树误报：丛雨 congyu_sym_animated / 茉子 matsuri_tripo_animated /
+        芳乃 fangnai_sym_animated 都进了 B5——可它们就是 files.blend 指的交付件，
+        搬走等于让全部指针失效。判据要认这条边界。
+        """
+        d = self.asset("千恋万花-丛雨", {"files": {
+            "blend": "千恋万花-丛雨/绑定成品/congyu_sym_animated.blend",
+            "glb": "千恋万花-丛雨/绑定成品/congyu_sym_animated.glb",
+            "outfits": {"校服": {"glb": "x/congyu_school_v4.glb"},
+                        "神刀服": {"glb": "x/congyu_jindoufu_v4.glb"}}}})
+        _touch(d / "校服" / "生成源（tripo3d-p2）" / "a.glb")
+        _touch(d / "神刀服" / "生成源（tripo3d-p2）" / "b.glb")
+        for f in ("congyu_school_v4.glb", "congyu_jindoufu_v4.glb",
+                  "congyu_rigged_v2.glb", "congyu_sym_animated.glb"):
+            _touch(d / "绑定成品" / f)
+        rec = la.audit_asset(d)
+        self.assertIn("B5", self.codes(rec))
+        self.assertEqual(rec["unmatched"], ["congyu_rigged_v2"])
+        self.assertEqual(rec["default_stems"], ["congyu_sym_animated"])
+
 
 if __name__ == "__main__":
     try:  # 与 run.py 子进程口径一致（docs/143：GBK 控制台）
