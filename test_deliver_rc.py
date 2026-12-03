@@ -50,6 +50,11 @@ FRESH_ANIM = {"armature": "Rig", "gate_mm": 8.9,
 FRESH_BIND = {"records": [{"mesh": "Body", "verts": 100, "weighted": 100,
                            "status": "OK:weights", "extra": []}], "unbound": 0}
 
+# .blend 侧形变步「空跑」：选定姿态被 skip（约束/骨名不匹配）→ 触发 GLB 补跑。
+# R40 复核：旧版 Stub 永远写 skipped=0，`crash == "deform_glb"` 分支不可达 = 死代码；
+# 本场景把它走成真路径（补跑崩溃时 .blend 侧读数不得冒充最终读数）。
+FRESH_DEFORM_SKIPPED = dict(FRESH_DEFORM, named_poses=[{"name": "arms_up", "skipped": True}])
+
 # 上一轮残留读数（哨兵值：任何一项出现在 asset.json = 旧读数被固化）
 STALE_DEFORM = dict(FRESH_DEFORM, failed_poses=999)
 STALE_ANIM = {"armature": "Rig", "gate_mm": 8.9,

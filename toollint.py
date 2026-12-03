@@ -106,6 +106,30 @@ def _script_refs(here: Path):
     return refs
 
 
+def _entry_kind(here: Path, stem: str) -> str:
+    """孤儿脚本「其实怎么被跑」的五分（R40 复核：未收编 112 里只有一小撮真无入口）。
+
+    - test    → `run.py selftest` 逐个 subprocess 跑
+    - viewer  → `viewer_*_check.py --json` 独立 CLI
+    - blender → `blender -b --python x.py` 直跑（无 `__main__` 守卫也正常）
+    - cli     → `python x.py`
+    - lib     → 纯库件：既无 `__main__` 也不碰 bpy（真·无入口）
+
+    **别把「没有 Python 入口」直接说成「没有入口」**：Blender 侧脚本靠 `-b --python` 跑，
+    它们没有 `if __name__` 守卫是常态（docs/738 病灶 1 的复算就是按这条拆的）。
+    """
+    text = (here / f"{stem}.py").read_text(encoding="utf-8", errors="replace")
+    if stem.startswith("test_"):
+        return "test"
+    if stem.startswith("viewer_") and stem.endswith("_check"):
+        return "viewer"
+    if re.search(r"^\s*(?:import bpy|from bpy\b)", text, re.M):
+        return "blender"
+    if re.search(r"^if __name__\s*==\s*['\"]__main__['\"]", text, re.M):
+        return "cli"
+    return "lib"
+
+
 # ------------------------------------------------------------------ 规则 1
 def check_scripts_increment(root: Path, here: Path):
     """规则 17：脚本收编**只拦增量**（docs/738 方案 C / R39-F4）。
@@ -354,7 +378,7 @@ def check_tools_registry(root: Path, here: Path):
     只告警不阻断：大量一次性试验/独立入口本就无需进编排表，硬红会把 toollint 变噪音。
     """
     res = {"missing": [], "bad_entry": [], "unreferenced": 0, "dup_candidates": [],
-           "n_tools": 0, "n_scripts": 0, "error": ""}
+           "breakdown": {}, "n_tools": 0, "n_scripts": 0, "error": ""}
     try:
         import rigcheck_tools
     except Exception as e:  # noqa: BLE001
@@ -389,6 +413,12 @@ def check_tools_registry(root: Path, here: Path):
         if not referenced_elsewhere:
             orphans_all.append(stem)
     res["unreferenced"] = len(orphans_all)
+    # R40 复核：「未收编 112」不是 112 个「没有入口」——测试件有 selftest、viewer 检查有 CLI、
+    # Blender 侧脚本靠 `-b --python` 跑。按「实际怎么跑」五分，只有 lib 才是真无入口。
+    kinds = {"test": 0, "viewer": 0, "blender": 0, "cli": 0, "lib": 0}
+    for stem in orphans_all:
+        kinds[_entry_kind(here, stem)] += 1
+    res["breakdown"] = kinds
     # 只把「名字套着另一个脚本」的列出来——真正值得人看的重复/包装器气味（如 anim_probe_glb ⊃ anim_probe）。
     # R17-F2：双向前缀——基名在前的变体（xyz_probe 包装 probe）同样算候选，别只认「基名+后缀」一种命名。
     stems = set(scripts)
@@ -1312,6 +1342,13 @@ def run(root: Path, here: Path) -> int:
         print(f"toollint/tools-registry：台账 {tres['n_tools']} / 盘上 {tres['n_scripts']} / "
               f"缺文件 {len(tres['missing'])} / 坏entry {len(tres['bad_entry'])} / "
               f"未收编 {tres['unreferenced']}（疑似重复 {len(tres['dup_candidates'])}）")
+        bd = tres.get("breakdown") or {}
+        if bd:
+            print("  未收编口径：" + " / ".join(
+                f"{label} {bd.get(key, 0)}"
+                for key, label in (("test", "测试(selftest)"), ("viewer", "viewer CLI"),
+                                   ("blender", "Blender 直跑"), ("cli", "独立 CLI"),
+                                   ("lib", "纯库(真无入口)"))))
 
     # ── 规则 17：脚本收编只拦增量（存量不罚）──
     sinc = check_scripts_increment(root, here)
