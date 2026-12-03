@@ -199,8 +199,26 @@ _REPO_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir))
 _REPO_ROOT = os.path.normcase(_REPO_PATH)
 
 
+def _norm_bases():
+    """_norm 的基准仓根序列（2026-12-03 账本搬家）。
+
+    指针口径 = 「相对件实际住的仓根」：交付件住 dist 就写 dist 根相对（pack_stage 按 dist 根读），
+    生成源住 assets 就写 assets 根相对（存量 dist 账的 gen_* 全是这形，2026-12-04 芳乃实测）。
+    rigcheck-assets / rigcheck-dist 物理上是主仓子目录，`main/…` 也罩得住嵌套件——
+    **嵌套仓先判、主仓垫底**，否则存量 `千恋万花-*/…` 写法全被加前缀冲掉。
+    读侧对偶 status_scan._resolve_ptr 同口径（先同根后跨根、第一个存在为准）。
+    """
+    from rigcheck_util import auto_bind_root
+    bases = [os.path.join(_REPO_PATH, "rigcheck-assets")]
+    br = auto_bind_root(_REPO_PATH)          # 子目录布局优先，兄弟布局兜底（同一实现）
+    if br:
+        bases.append(str(br))
+    bases.append(_REPO_PATH)
+    return [b for b in bases if os.path.isdir(b)]
+
+
 def _norm(p):
-    """把交付文件路径归一化：仓库内的绝对路径转成相对仓库根的相对路径（正斜杠、保留大小写）。
+    """把交付文件路径归一化：仓库内的绝对路径转成相对**所属仓根**的相对路径（正斜杠、保留大小写）。
 
     资产 .blend/.glb 按白名单不进 git，asset.json 若锁死绝对路径，
     换机器/挪目录即失效（莲交付件丢失即此隐患）。统一存相对路径更稳。
@@ -210,10 +228,12 @@ def _norm(p):
     absp = os.path.abspath(p)
     norm = os.path.normcase(absp)
     try:
-        if norm == _REPO_ROOT or norm.startswith(_REPO_ROOT + os.sep):
-            # 正斜杠：Windows 上 os.path.relpath 会给反斜杠，asset.json 跨平台（Linux 渲染机/
-            # 网页 viewer）解不开——与 backup_manifest.sha256 / status.json 的正斜杠口径统一（R10-F4）。
-            return os.path.relpath(absp, _REPO_PATH).replace(os.sep, "/")
+        for base in _norm_bases():
+            rootn = os.path.normcase(base)
+            if norm == rootn or norm.startswith(rootn + os.sep):
+                # 正斜杠：Windows 上 os.path.relpath 会给反斜杠，asset.json 跨平台（Linux 渲染机/
+                # 网页 viewer）解不开——与 backup_manifest.sha256 / status.json 的正斜杠口径统一（R10-F4）。
+                return os.path.relpath(absp, base).replace(os.sep, "/")
     except ValueError:
         # 跨盘符等无法求相对路径的情形，保留原样
         pass

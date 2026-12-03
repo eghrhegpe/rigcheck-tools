@@ -63,6 +63,9 @@ import sys
 from datetime import date, datetime
 from pathlib import Path
 
+# 本文件自己的 ledger_path 指锐评台账（reports/critique/），与资产账本无关——跨根解析用别名引
+from rigcheck_util import ledger_path as asset_ledger_path, auto_bind_root, asset_dir_candidates
+
 # ── 预先分类（开评前定死，别在评审中临时加域）────────────────────────────
 TAXONOMY = ["结构", "绑定", "形变", "动作", "贴图", "文档", "工具", "流程"]
 
@@ -401,14 +404,18 @@ def _asset_dirs(root: Path) -> list[str]:
 
     只认「目录里有 asset.json」这一条硬信号，不猜文件名、不扫 reports/：
     台账里的证据路径常常是 `_rigcheck/reports/...`，按路径前缀猜资产名会串台。
+    2026-12-03 账本搬家后资产住在兄弟仓：枚举域 = 主仓根 + rigcheck-assets + rigcheck-dist，
+    账本经 ledger_path 跨根认（assets 根下的账删了也能从 dist 认回来）。
     """
-    out = []
-    try:
-        for p in Path(root).iterdir():
-            if p.is_dir() and (p / "asset.json").exists():
-                out.append(p.name)
-    except OSError:
-        pass
+    out = set()
+    for base in asset_dir_candidates(root):
+        bind = auto_bind_root(base)
+        try:
+            for p in base.iterdir():
+                if p.is_dir() and asset_ledger_path(p, bind).exists():
+                    out.add(p.name)
+        except OSError:
+            pass
     return sorted(out)
 
 

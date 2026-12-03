@@ -265,6 +265,12 @@ def is_deliver_ptr(raw: str) -> bool:
     return slots.is_deliver_ptr(raw)
 
 
+# ledger_path / auto_bind_root 单源在 rigcheck_util（2026-12-03 收口：全仓 ~10 个工具都要
+# 跨根认 dist 账本，放本模块会让不 import status_scan 的脚本各自再抄一份）。此处保留
+# 模块级名字给既有调用方（run.py / viewer_serve.py / 测试）dot 取用。
+from rigcheck_util import ledger_path, auto_bind_root  # noqa: E402,F401
+
+
 # ── 素材标记（A7，docs/1006 §四）─────────────────────────────────────────────
 # 资产根 `素材.json` = 「此目录的生成件按素材收、不走 S1 起的验收」的机读出口。
 # NOT_DELIVERED 的行动行写了「或明确标为素材」但此前全仓没有这个出口——3 件实测
@@ -473,7 +479,8 @@ def _dimensions_for(d: Path, data: dict | None, rec: dict) -> tuple:
     return outfits, generations
 
 
-def _resolve_ptr(root: Path, d: Path, raw: str, bind_root: Path | None = None):
+def _resolve_ptr(root: Path, d: Path, raw: str, bind_root: Path | None = None,
+                 ledger_home: Path | None = None):
     """交付指针 → (path 字符串, 命中的 Path 或 None)。
 
     绝对 / 树根相对 / 资产目录相对三种写法按同一顺序找第一个存在的（scan_asset 与
@@ -483,14 +490,21 @@ def _resolve_ptr(root: Path, d: Path, raw: str, bind_root: Path | None = None):
     资产相对 `绑定工作区（tripo-p2.0）/x.blend` → bind_root/资产名/…；
     树根相对 `千恋万花-丛雨/绑定成品/x.blend` → bind_root/千恋万花-丛雨/…。
     查序：先原有两处（同根形状不变、判据不漂），再跨根两处。
+
+    账本搬家（2026-12-04）：指针**丢失时的显示基准**跟账本的家走（ledger_home =
+    权威 asset.json 所在树根）。dist 账本写的是 dist 根相对路径，若红字仍按扫描根
+    （资源区）拼出来，等于指着一张「往资源区塞绑定成品」的假地图找丢失件——判词没错，
+    路径在误导。命中时不受影响（hit 就是真位置）。
     """
     pp = Path(raw)
     cands = [pp] if pp.is_absolute() else [root / raw, d / raw]
     if bind_root is not None:
         cands += [bind_root / raw, bind_root / d.name / raw]
     hit = next((c for c in cands if c.exists()), None)
+    miss = ledger_home / raw if (hit is None and ledger_home is not None and not pp.is_absolute()) \
+        else cands[0]
     # 存仓内相对（AGENTS「路径只写仓库相对路径」）；hit 仍是绝对 Path 供 exists/mtime 用
-    return repo_rel(str(hit or cands[0])), hit
+    return repo_rel(str(hit or miss)), hit
 
 
 def _index_binding(bind_root: Path | None) -> dict:
@@ -550,9 +564,10 @@ def _prehash_pointers(root: Path, dirs, bind_root: Path | None = None) -> dict:
     """
     paths = set()
     for d in dirs:
-        aj = d / "asset.json"
+        aj = ledger_path(d, bind_root)
         if not aj.exists():
             continue
+        home = bind_root if (bind_root and aj.parent != d) else root
         try:
             files = (json.loads(aj.read_text(encoding="utf-8")).get("files") or {})
         except Exception:
@@ -565,7 +580,7 @@ def _prehash_pointers(root: Path, dirs, bind_root: Path | None = None) -> dict:
             for key in ("blend", "glb"):
                 raw = block.get(key)
                 if raw:
-                    ptr, hit = _resolve_ptr(root, d, raw, bind_root)
+                    ptr, hit = _resolve_ptr(root, d, raw, bind_root, ledger_home=home)
                     if hit:
                         paths.add(ptr)   # 键必须与 scan_asset 查表用的 ent["path"] 同形（都是 repo_rel）
     if not paths:
@@ -686,7 +701,9 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
 
     # ── asset.json ──
     data = None
-    aj = d / "asset.json"
+    aj = ledger_path(d, bind_root)
+    # 账本搬家（2026-12-04）：指针丢失的显示基准 = 权威账本所在树根（dist 账本用 dist 路径）
+    ptr_home = bind_root if (bind_root and aj.parent != d) else root
     if aj.exists():
         try:
             data = json.loads(aj.read_text(encoding="utf-8"))
@@ -739,7 +756,7 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
             ent = {"raw": raw, "exists": None, "mb": None, "mtime": None, "path": None,
                    "stale": None}
             if raw:
-                ent["path"], hit = _resolve_ptr(root, d, raw, bind_root)
+                ent["path"], hit = _resolve_ptr(root, d, raw, bind_root, ledger_home=ptr_home)
                 if hit:
                     ent["exists"] = True
                     ent["mb"] = round(hit.stat().st_size / 1048576, 1)
@@ -791,7 +808,7 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
         if not raw:
             continue
         ent = {"raw": raw, "exists": None, "mb": None, "mtime": None, "path": None}
-        ent["path"], hit = _resolve_ptr(root, d, raw, bind_root)
+        ent["path"], hit = _resolve_ptr(root, d, raw, bind_root, ledger_home=ptr_home)
         if hit:
             ent["exists"] = True
             ent["mb"] = round(hit.stat().st_size / 1048576, 1)
@@ -1477,7 +1494,7 @@ _RE_REF_ABS = re.compile(rf"({_XSEG}?)/({_DIR_NAMES})/({_SUBSEG})?({_FSEG}\.{_EX
 _RE_REF_REL = re.compile(rf"(?<![\w\\/-])({_DIR_NAMES})/({_SUBSEG})?({_FSEG}\.{_EXTS})")
 
 
-def _load_archived(subdirs) -> dict:
+def _load_archived(subdirs, bind_root: Path | None = None) -> dict:
     """{资产相对旧路径: 资产相对新路径} —— 从各资产 `asset.json.files.archived` 汇总。
 
     为什么需要：历史文档里的路径是**当时的证据**，不该为了配合搬迁去改写 45 篇；
@@ -1487,7 +1504,7 @@ def _load_archived(subdirs) -> dict:
     """
     out = {}
     for sd in subdirs:
-        aj = sd / "asset.json"
+        aj = ledger_path(sd, bind_root)
         if not aj.is_file():
             continue
         try:
@@ -1519,7 +1536,8 @@ def _load_archived(subdirs) -> dict:
     return out
 
 
-def scan_md_pointers(root: Path, invar: bool = False) -> list:
+def scan_md_pointers(root: Path, invar: bool = False,
+                     bind_root: Path | None = None) -> list:
     mds = []
     if (root / "AGENTS.md").exists():
         mds.append(root / "AGENTS.md")
@@ -1527,7 +1545,7 @@ def scan_md_pointers(root: Path, invar: bool = False) -> list:
         mds += sorted((root / "docs").glob("*.md"))
     mds += sorted(root.glob("*/说明.md"))
     subdirs = [d for d in root.iterdir() if d.is_dir()]
-    arch = _load_archived(subdirs)   # 搬迁账本：旧路径 → 新路径
+    arch = _load_archived(subdirs, bind_root)   # 搬迁账本：旧路径 → 新路径
     # 同一条交付路径会在 142 份文档里被反复问到（实测 1,348 次 stat / 698 个唯一路径）。
     # 记忆化只活在本函数这一趟里 → 不存在「上一轮清单冒充这一轮」的问题。
     memo = {}
@@ -1573,10 +1591,13 @@ def scan_md_pointers(root: Path, invar: bool = False) -> list:
                     _base = _hit if _hit.endswith("/") else _hit.rsplit("/", 1)[0] + "/"
                     news.append(_base + "/".join(segs[_i:]))
         for _new in news:
-            # 新位置也要两形比：调用方的 bases 有时是 `root/x`，有时是 `资产目录/x`
+            # 新位置也要两形比：调用方的 bases 有时是 `root/x`，有时是 `资产目录/x`；
+            # 账本搬家进成品区后，新位置还可能在 bind_root 下（2026-12-03 分层）
             cands = [_new] + [_new.split("/", 1)[-1]]
             if any(_cached("e", b / c) for b in bases for c in cands) \
-                    or any(_cached("e", sd / c) for sd in subdirs for c in cands):
+                    or any(_cached("e", sd / c) for sd in subdirs for c in cands) \
+                    or (bind_root is not None
+                        and any(_cached("e", Path(bind_root) / c) for c in cands)):
                 return None        # 账本里有这条搬家记录，且新位置真在盘 → 不算悬空
         if any(_cached("d", b / dn) for b in bases) \
                 or any(_cached("d", sd / dn) for sd in subdirs):
@@ -1645,33 +1666,63 @@ def scan_md_pointers(root: Path, invar: bool = False) -> list:
 
 def scan_tree(root: Path, invar: bool | None = None,
               bind_root: Path | None = None) -> dict:
-    """全树状态。`bind_root` = 绑定件所在的另一个根（分层后资产与交付件物理分居）。"""
+    """全树状态。`bind_root` = 绑定件所在的另一个根（分层后资产与交付件物理分居）。
+
+    没显式给时按布局推断（`auto_bind_root`）：账本与交付件住 rigcheck-dist 之后，
+    `status rigcheck-assets` 不带参数也要跨根认账，否则删了资产仓的 asset.json 全线假红。
+
+    跨根补扫（2026-12-04）：六仓分治后资产目录住在嵌套仓里，主仓根下没有直属资产——
+    旧版只扫 `root.iterdir()`，主仓根 `status .` 看到 **0 资产**，`table --write` 就把
+    每条 fact 写成 «未知资产»（实发：10 份 说明.md 被洗，已还原）。现在扫描根是枢纽仓
+    （有 rigcheck-assets / rigcheck-dist 子目录）时把两仓的资产目录并入同一份账：
+    同名目录**资源区优先**（说明.md/生成源证据/不变量都住那边；账本搬家后 assets 侧的
+    asset.json 由 `ledger_path` 跨根回落到 dist 权威账，读数不打折），判定用**枢纽根自己的**
+    invar 口径（主仓根非不变量层 → 交付件丢失出真红，不被资源层的层外豁免洗掉）；
+    叶子仓（单独跑 `status rigcheck-assets`）行为一字不变。
+    """
     root = Path(root).resolve()
     if invar is None:
         invar = is_invar_layer(root)
-    bind_root = Path(bind_root).resolve() if bind_root else None
+    bind_root = Path(bind_root).resolve() if bind_root else auto_bind_root(root)
     _LISTING.clear()   # 一趟扫描一套目录清单缓存（键带 mtime 本会自失效，清空只为别让上轮的条目常驻）
-    asset_dirs, others = [], []
-    for d in sorted(root.iterdir()):
-        if not d.is_dir() or d.name.startswith(("_", ".")):
-            continue
-        if _is_asset_dir(d):
-            asset_dirs.append(d)
-        else:
-            others.append(d.name)
-    pre_sha = _prehash_pointers(root, asset_dirs, bind_root)
-    bind_index = _index_binding(bind_root)
+
+    def _asset_dirs_in(r: Path):
+        return [d for d in sorted(r.iterdir())
+                if d.is_dir() and not d.name.startswith(("_", ".")) and _is_asset_dir(d)]
+
+    groups = [(root, _asset_dirs_in(root))]
+    others = [d.name for d in sorted(root.iterdir())
+              if d.is_dir() and not d.name.startswith(("_", ".")) and not _is_asset_dir(d)]
+    # 枢纽仓（主仓根）：嵌套的资产仓/成品仓并入同一份账，否则主仓根扫到 0 资产
+    for sub in ("rigcheck-assets", "rigcheck-dist"):
+        nd = root / sub
+        if nd.is_dir():
+            others = [o for o in others if o != sub]
+            groups.append((nd, _asset_dirs_in(nd)))
+    seen_name, merged = set(), []     # [(组序号, 根, 目录)]，同名先到先得（资源区在成品区之前）
+    for g_i, (gr, gd) in enumerate(groups):
+        for d in gd:
+            if d.name in seen_name:
+                continue
+            seen_name.add(d.name)
+            merged.append((g_i, gr, d))
+    groups = [(gr, [d for k, g2r, d in merged if k == g_i])
+              for g_i, (gr, _) in enumerate(groups)]
+    groups = [g for g in groups if g[1]]
+    pre_sha, assets = {}, []
     adrs = load_adrs(root)
-    assets = []
-    for d in asset_dirs:
-        try:
-            assets.append(scan_asset(root, d, pre_sha, adrs, invar=invar,
-                                 bind_root=bind_root, bind_index=bind_index))
-        except Exception as e:
-            assets.append({"dir": d.name, "flags": [{"level": "yellow",
-                          "code": "SCAN_ERROR", "msg": f"扫描失败: {e!r}"}],
-                          "actions": []})
-    dangling = scan_md_pointers(root, invar=invar)
+    bind_index = _index_binding(bind_root)
+    for gr, gd in groups:
+        pre_sha.update(_prehash_pointers(gr, gd, bind_root))
+        for d in gd:
+            try:
+                assets.append(scan_asset(gr, d, pre_sha, adrs, invar=invar,
+                                         bind_root=bind_root, bind_index=bind_index))
+            except Exception as e:
+                assets.append({"dir": d.name, "flags": [{"level": "yellow",
+                              "code": "SCAN_ERROR", "msg": f"扫描失败: {e!r}"}],
+                              "actions": []})
+    dangling = scan_md_pointers(root, invar=invar, bind_root=bind_root)
     red = sum(1 for a in assets for f in a["flags"] if f["level"] == "red")
     yellow = sum(1 for a in assets for f in a["flags"] if f["level"] == "yellow") \
         + sum(d["n"] for d in dangling)

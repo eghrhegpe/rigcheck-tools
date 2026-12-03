@@ -44,6 +44,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from slots import DELIVER, GEN_SRC, REF, WORKDIR, deliver_line  # noqa: E402  槽位名单一事实源
+from rigcheck_util import ledger_path, auto_bind_root  # noqa: E402  账本权威在 dist（2026-12-03）
+
+
+def _aj(d: Path) -> Path:
+    """本资产的账本落点：资产根优先，读不到跨根认 dist（A1 判据/服装 token 共用）。"""
+    return ledger_path(d, auto_bind_root(d.parent))
 
 MESH_EXT = (".obj", ".glb", ".blend", ".fbx")
 GEN_PREFIX = GEN_SRC
@@ -103,7 +109,7 @@ def outfit_tokens(d: Path, outfits) -> dict:
     多服装时先把**所有服装共有的段**减掉（角色前缀 `congyu`、版本 `v4`），
     剩下的才是区分服装的那一段（`school` / `jindoufu`）。
     """
-    data = _read_json(d / "asset.json")
+    data = _read_json(_aj(d))
     files = data.get("files") if isinstance(data.get("files"), dict) else {}
     ptr = files.get("outfits") if isinstance(files.get("outfits"), dict) else {}
     raw = {}
@@ -150,14 +156,15 @@ def audit_asset(d: Path) -> dict:
     dirs = [n for n, isd in entries if isd and not n.startswith((".", "_"))]
     files = [n for n, isd in entries if not isd]
 
-    if not (d / "asset.json").is_file():
-        add("A1", "资产根没有 asset.json（未入库，status 只能停 S1）", "hard")
+    aj = _aj(d)
+    if not aj.is_file():
+        add("A1", "资产根与成品区都没有 asset.json（未入库，status 只能停 S1）", "hard")
 
     # 默认件：files.blend/glb/vrm 指到的就是这套资产对外唯一的交付件。
     # 它天生不挂服装 token（多服装时它代表主服装），搬走会让全部指针失效，
     # 所以不能按 B5 要求它改名/进 _待分线——这一条是判据自身的边界，不是资产的问题。
-    _aj = _read_json(d / "asset.json")
-    _af = _aj.get("files") if isinstance(_aj.get("files"), dict) else {}
+    ajdoc = _read_json(aj)
+    _af = ajdoc.get("files") if isinstance(ajdoc.get("files"), dict) else {}
     _def = {Path(str(v).replace("\\", "/")).stem for v in
             (_af.get("blend"), _af.get("glb"), _af.get("vrm")) if v}
     rec["default_stems"] = sorted(_def)
@@ -284,7 +291,7 @@ def _is_asset_dir(d: Path) -> bool:
     ③ 顶层是服装层（子项里有 参考图 / 生成源 / 绑定 / 三视图）——③ 不能漏：
     未入库的资产（无 asset.json）本来就只剩服装层可认，漏了 A1 就永远报不出来。
     """
-    if any((d / m).exists() for m in ("asset.json", "说明.md")):
+    if (d / "说明.md").exists() or _aj(d).exists():   # 账本可能已迁 dist（2026-12-03）
         return True
     if any(isd and (is_gen(n) or n == REF or is_deliver(n)) for n, isd in _listing(d)):
         return True

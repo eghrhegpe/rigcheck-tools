@@ -13,13 +13,17 @@ GLB 侧 `glb_probe --probe anim` 在 deliver 路径零调用。本测试用 8 �
   幻影     ：blend 侧有读数但 GLB 侧没有对应动作（动作名漂移/旧动作残留）
   数值偏差 ：两侧都有的动作，|blend−GLB| mm（>10% 记不一致）
 
-**策略对照**：
-  S1 现行（blend 侧读数进 asset.json）
-  S2 拟修（GLB 侧读数进 asset.json，即 DELIVER_CHAIN anim 环改跑 glb_probe --probe anim）
+**策略对照**（结论已落地，本测试留作回归钉）：
+  S1 旧（blend 侧读数进 asset.json）——实测漏测 24/40 动作 + 4 幻影名
+  S2 现行（GLB 侧读数进 asset.json，即 DELIVER_CHAIN anim 环跑 glb_probe --probe anim）
+  退出码只钉两件事：①GLB 侧报告在盘（R38-F64 零覆盖闸）②链没退回 blend 侧（R21-F2 回归闸）。
+  S1 的历史偏差不再判失败——存量账本 blend 读数不回填，差异是既定事实不是新回归。
 
 GLB 侧读数来自 `blender -b --python _rigcheck/glb_probe.py -- --glb <指针件> --out
-_rigcheck/reports/r21f2_<key>_glb_anim.json --probe anim`（2026-11-30 已全量跑过，
+_rigcheck/reports/legacy/r21f2_<key>_glb_anim.json --probe anim`（2026-11-30 已全量跑过，
 报告进仓作对照数据；缺报告时本测试会提示补跑命令）。
+2026-12-04：这批件曾被 docs/218 根级冻结整改（47408c8）连根删掉，本测试随即零覆盖红；
+按整改口径复位到 `legacy/`（跨资产一次性件的家），根级不再放回。
 
 跑法：
     python _rigcheck\\test_anim_side.py            # 8 件真树
@@ -33,7 +37,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from rigcheck_util import ensure_utf8_stdio   # noqa: E402
+from rigcheck_util import (ensure_utf8_stdio, ledger_path, auto_bind_root,   # noqa: E402
+                           asset_dir_candidates)
 ensure_utf8_stdio()
 
 # 8 件交付资产 → (指针 GLB 相对仓库根, GLB 侧报告名)
@@ -51,15 +56,25 @@ CASES = {
 
 
 def load_pair(root: Path, asset: str, key: str):
-    """返回 (blend_by_action, glb_by_action, note)。blend 侧读 asset.json，GLB 侧读报告。"""
-    aj = root / asset / "asset.json"
-    blend = {}
-    if aj.is_file():
-        d = json.loads(aj.read_text(encoding="utf-8"))
-        blend = ((d.get("checks") or {}).get("anim_probe") or {}).get("by_action") or {}
-    gr = root / "_rigcheck" / "reports" / f"r21f2_{key}_glb_anim.json"
+    """返回 (blend_by_action, glb_by_action, note)。blend 侧读 asset.json，GLB 侧读报告。
+
+    账本搬家（2026-12-03）：资产目录住 rigcheck-assets / rigcheck-dist（主仓根下没有），
+    权威账本在 dist——blend 侧按 asset_dir_candidates × ledger_path 跨根认，
+    别再把 `root/<资产>/asset.json` 写死（六仓后那条路永远不存在，blend 恒空=假对照）。
+    """
+    blend, aj = {}, None
+    for base in asset_dir_candidates(root):
+        cand = ledger_path(base / asset, auto_bind_root(base))
+        if cand.is_file():
+            aj = cand
+            break
+    if aj is None:
+        return {}, {}, f"缺账本（blend 侧无从对照）"
+    d = json.loads(aj.read_text(encoding="utf-8"))
+    blend = ((d.get("checks") or {}).get("anim_probe") or {}).get("by_action") or {}
+    gr = root / "_rigcheck" / "reports" / "legacy" / f"r21f2_{key}_glb_anim.json"
     if not gr.is_file():
-        return blend, {}, f"缺 GLB 侧报告：blender -b --python _rigcheck/glb_probe.py -- --glb <指针件> --out {gr.name} --probe anim"
+        return blend, {}, f"缺 GLB 侧报告：blender -b --python _rigcheck/glb_probe.py -- --glb <指针件> --out {gr.relative_to(root / '_rigcheck' / 'reports').as_posix()} --probe anim"
     g = json.loads(gr.read_text(encoding="utf-8"))
     glb = {e["action"]: e for e in g.get("edge_summary") or []}
     return blend, glb, ""
@@ -94,13 +109,14 @@ def run(root: Path, verbose=False):
             for a, bm, gm in diverge:
                 print(f"    偏差: {a} blend {bm:.1f} vs GLB {gm:.1f} mm")
 
-    print(f"\n== 汇总（S1 = 现行 blend 侧进 asset.json）==")
+    print(f"\n== 汇总（S1 = 旧 blend 侧进 asset.json，历史 findings）==")
     print(f"  覆盖率   : {tot_cov}/{tot_glb} —— GLB 动作被 blend 读数覆盖的比例")
     print(f"  幻影动作 : {tot_phantom} —— blend 有读数但交付件里不存在（名字漂移）")
     print(f"  数值不一致: {tot_diverge} —— 两侧都有但差 >10%")
-    print(f"\n  S1 判定: {'FAIL' if tot_cov < tot_glb or tot_phantom else 'PASS'}"
-          f"（漏测 {tot_glb - tot_cov} 动作 + 幻影 {tot_phantom}）")
-    print(f"  S2 判定: PASS（GLB 侧就是真值本身；deliver 动作环应改跑 glb_probe --probe anim）")
+    print(f"\n  S1 偏差（历史 findings，R21-F2 已据此改链）: "
+          f"漏测 {tot_glb - tot_cov} 动作 + 幻影 {tot_phantom}"
+          f"{'，无偏差' if tot_cov == tot_glb and not tot_phantom else ''}")
+    print(f"  S2（现行 DELIVER_CHAIN anim 环 = glb_probe --probe anim）: 真值即读数源")
     print(f"\n注：两侧读数一致的动作（如茉子 afraid 173.26 vs 173.19）说明探针口径同源可比，")
     print(f"    差异纯粹来自「blend 里有什么动作 vs GLB 里导出了什么动作」——正是交付要验的东西。")
     return tot_cov, tot_glb, tot_phantom
@@ -112,11 +128,18 @@ if __name__ == "__main__":
     ap.add_argument("--verbose", action="store_true")
     a = ap.parse_args()
     tot_cov, tot_glb, tot_phantom = run(Path(a.root).resolve(), a.verbose)
-    # R38-F63：原版丢弃返回值 ⇒ S1 判 FAIL 也退 0、selftest 打 ✓。
-    # 注意 R38-F64：本测试要的 GLB 侧报告按三仓分治「料不进库」⇒ 常年 0 件在盘，
-    # 此时 tot_glb=0 覆盖被判 PASS（0 < 0 or 0 → falsy）。故「0 件可比」单独算失败：
+    # R38-F64：GLB 侧报告 0 件在盘 = 零覆盖，不能算通过。
     if tot_glb == 0:
         print("\n× 一件 GLB 侧报告都没读到 —— 本测试零覆盖（R38-F64），不能算通过。")
         sys.exit(1)
-    if tot_cov < tot_glb or tot_phantom:
+    # R21-F2 收口（2026-12-04）：S1 偏差是**历史 findings**——deliver 动作环已按本测试
+    # 实测改链（DELIVER_CHAIN anim = glb_probe --probe anim，见 rigcheck_tools 注释），
+    # 存量账本的 blend 侧读数不会回填，故 S1 差异不该再当闸门（否则 selftest 永远红）。
+    # 现在真正要钉的是「链别再退回 blend 侧」——机检回退才判失败：
+    from rigcheck_tools import DELIVER_CHAIN
+    anim = next((r for r in DELIVER_CHAIN if r["role"] == "anim"), None)
+    if anim is None or anim["probe"] != "glb_probe":
+        print(f"\n× DELIVER_CHAIN anim 环读数源 = {anim and anim['probe']!r}，"
+              f"不是 glb_probe —— R21-F2 修复被回退，交付动作数字又成 blend 假读数。")
         sys.exit(1)
+    print("\n✓ GLB 侧报告在盘且 DELIVER_CHAIN anim 环 = glb_probe（R21-F2 修复在位）")

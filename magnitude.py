@@ -37,6 +37,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
+from rigcheck_util import ledger_path, auto_bind_root  # noqa: E402  跨根认 dist 账本（2026-12-03）
 
 from rigcheck_util import repo_rel, ensure_utf8_stdio  # noqa: E402
 
@@ -106,13 +107,15 @@ def collect(root: Path) -> dict:
     readings = list(_iter_readings(reports))
 
     assets = []
+    bind_root = auto_bind_root(root)
     for d in sorted(root.iterdir()):
-        if not d.is_dir() or not (d / "asset.json").is_file():
+        aj = ledger_path(d, bind_root) if d.is_dir() else None
+        if not d.is_dir() or not (aj and aj.is_file()):
             continue
         if d.name.startswith((".", "_")):
             continue
         try:
-            doc = json.loads((d / "asset.json").read_text(encoding="utf-8"))
+            doc = json.loads(aj.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
         dp = ((doc.get("checks") or {}).get("deform_probe") or {})

@@ -26,6 +26,7 @@ import sys
 from pathlib import Path
 
 import slots
+from rigcheck_util import ledger_path, auto_bind_root  # 账本权威在 dist（2026-12-03）
 
 GEN = slots.GEN_SRC          # `生成源` 前缀
 REF = slots.REF              # `参考图`
@@ -62,7 +63,7 @@ def plan(asset_dir: Path) -> list[tuple[Path, Path]]:
 
 
 def apply(asset_dir: Path, moves: list[tuple[Path, Path]]) -> int:
-    aj = asset_dir / "asset.json"
+    aj = ledger_path(asset_dir, auto_bind_root(asset_dir.parent))   # 账本可能在 dist
     if not aj.is_file():
         return 0
     data = json.loads(aj.read_text(encoding="utf-8"))
@@ -81,8 +82,9 @@ def apply(asset_dir: Path, moves: list[tuple[Path, Path]]) -> int:
 
 def run(root: Path, write: bool) -> int:
     total = 0
+    bind_root = auto_bind_root(root)
     for ad in sorted(root.iterdir()):
-        if not ad.is_dir() or not (ad / "asset.json").is_file():
+        if not ad.is_dir() or not ledger_path(ad, bind_root).is_file():
             continue
         moves = plan(ad)
         for src, dst in moves:

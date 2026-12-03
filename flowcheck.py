@@ -15,6 +15,7 @@
 """
 import sys, os, json, argparse, subprocess, re
 from collections import defaultdict
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
@@ -22,7 +23,7 @@ if HERE not in sys.path:
 from blender_path import try_find  # noqa: E402  Blender 发现的唯一实现
 import obj_peek  # noqa: E402  （R10-F9：OBJ 解析唯一实现，obj_stats 复用）
 import uv_peek  # noqa: E402  （147 B5：UV 岛数唯一实现）
-from rigcheck_util import ensure_utf8_stdio  # noqa: E402  （GBK 管道下 ↳/⬜ 会崩，2026-11-30 实测）
+from rigcheck_util import ensure_utf8_stdio, ledger_path, auto_bind_root  # noqa: E402  （GBK 管道下 ↳/⬜ 会崩，2026-11-30 实测；账本权威在 dist 2026-12-03）
 ensure_utf8_stdio()
 
 def obj_stats(obj_path):
@@ -210,15 +211,21 @@ def main(argv=None):
         # R38-F35：.work/ 是实验中间件区（废弃版/dbg_/试验产物），不能排在真实生成件前面。
         obj_path = next((p for p in objs if '.work' not in p), objs[0] if objs else None)
         glb_path = None
-        ptr = os.path.join(target, 'asset.json')
+        # 账本可能在成品区（2026-12-03 分层）；dist 账本的 files.glb 是 dist 根相对，
+        # 老资产根账本则相对资产目录——两个基准都试，取第一个真在盘上的。
+        tgt = os.path.abspath(target)
+        ptr = str(ledger_path(Path(tgt), auto_bind_root(Path(tgt).parent)))
         if os.path.exists(ptr):
             try:
                 p = json.load(open(ptr, encoding='utf-8')).get('files', {}).get('glb')
-                if p:
-                    p = p if os.path.isabs(p) else os.path.join(
-                        os.path.dirname(os.path.abspath(target)), p)
-                    if os.path.exists(p):
-                        glb_path = p
+                if p and not os.path.isabs(p):
+                    ledger_root = os.path.dirname(os.path.dirname(ptr))  # 账本父的父
+                    cands = [os.path.join(tgt, p),
+                             os.path.join(ledger_root, p),
+                             os.path.join(ledger_root, os.path.basename(tgt), p)]
+                    p = next((c for c in cands if os.path.exists(c)), None)
+                if p and os.path.exists(p):
+                    glb_path = p
             except Exception:
                 pass
         if glb_path is None:

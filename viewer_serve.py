@@ -327,6 +327,19 @@ SLOT_ROLES = ("art", "front", "left", "right", "back", "sheet", "figma", "linear
 _OUTFIT_VIEW_KEYS = ("front", "left", "right", "back", "tpose", "sheet", "figma", "lineart")
 
 
+def _ledger_file(adir):
+    """账本 asset.json 的真实落点（2026-12-03 分层定稿，与 status_scan.ledger_path 同口径）。
+
+    资产根优先；读不到回落成品区 <bind_root>/<资产名>/asset.json（auto：环境变量
+    RIGCHECK_BINDING > 兄弟目录 rigcheck-dist）。不变量仓不收状态台账，权威账本住 dist，
+    界面三处读（refs 富化 / status 基准立绘 / ref-art 写回）都必须走这里，别各拼各的。
+    """
+    import status_scan
+    from pathlib import Path as _P
+    d = _P(ROOT) / adir
+    return str(status_scan.ledger_path(d, status_scan.auto_bind_root(d.parent)))
+
+
 def _refimgs(adir):
     """一个角色的全套参考图，存储 v2 三层权威度（docs/138，取代 Charakuru 的存放职责）：
     权威 = asset.json.refs（outfits.<服装>.{character_art,views}，旧顶层 refs 折进「默认」服装）；
@@ -338,7 +351,7 @@ def _refimgs(adir):
         return None
     aj = {}
     try:
-        aj = _load_json_checked(os.path.join(base, "asset.json"))
+        aj = _load_json_checked(_ledger_file(adir))
     except Exception:
         pass
     refs = aj.get("refs") or {}
@@ -979,7 +992,7 @@ class Handler(SimpleHTTPRequestHandler):
             # 读数类字段（known_limits/deform_summary/anim_summary/reasons/versions）
             # 2026-11-30 起由 status_scan 直接写进 status.json，本处不再二次注入（R13-F6）。
             for a in d.get("assets", []):
-                ap = os.path.join(ROOT, a.get("dir", ""), "asset.json")
+                ap = _ledger_file(a.get("dir", ""))
                 try:
                     aj = _load_json_checked(ap)
                 except Exception:
@@ -1157,7 +1170,7 @@ class Handler(SimpleHTTPRequestHandler):
             if os.path.abspath(src) != os.path.abspath(dest):
                 shutil.copy(src, dest)
             rel = f"{sub}/{bname}"
-            ap = os.path.join(ROOT, adir, "asset.json")
+            ap = _ledger_file(adir)   # 权威账本在 dist 时写回 dist（refs 仍记资产相对路径）
             if os.path.isfile(ap):
                 try:
                     aj = _load_json_checked(ap)

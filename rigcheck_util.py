@@ -52,6 +52,63 @@ def resolve(p):
             return c
     return REPO_ROOT / q
 
+
+def ledger_path(d, bind_root=None):
+    """账本 asset.json 的真实落点（2026-12-03 分层定稿：单一权威账本在成品区）。
+
+    不变量仓（rigcheck-assets）按用户裁定不收状态文件——asset.json 是状态台账，
+    权威版住成品区（rigcheck-dist）。扫资产树时资产根读不到账本就回落到
+    bind_root/<资产名>/asset.json，与交付指针跨根解析（status_scan._resolve_ptr）同一套思路。
+
+    回落只在 bind_root 给了且那边真有文件时发生；否则仍返回资产根那个（不存在=无账本
+    分支，行为与旧版逐位一致，别让「没传 bind_root」的老调用突然读到别处的账）。
+    放这里（不是 status_scan）：全仓 ~10 个纯 Python 工具都 import 本文件，别各自再挑一次。
+    """
+    d = Path(d)
+    own = d / "asset.json"
+    if own.exists() or bind_root is None:
+        return own
+    alt = Path(bind_root) / d.name / "asset.json"
+    return alt if alt.exists() else own
+
+
+def auto_bind_root(root):
+    """没显式给成品区根时按布局推断：环境变量 RIGCHECK_BINDING > 兄弟目录 rigcheck-dist。
+
+    2026-12-03 成品区定稿后，`status rigcheck-assets` 不带参数也要能跨根认账本与交付件；
+    只在推断目标真存在时返回，推断不出就 None（旧行为不变）。
+    """
+    env = os.environ.get("RIGCHECK_BINDING", "")
+    if env and Path(env).is_dir():
+        return Path(env).resolve()
+    # 两种布局都认：root=rigcheck-assets 时 dist 是**兄弟**；root=主仓根时 dist 是**子目录**。
+    for sib in (Path(root).parent / "rigcheck-dist", Path(root) / "rigcheck-dist"):
+        if sib.is_dir():
+            return sib
+    return None
+
+
+def asset_dir_candidates(root):
+    """从任意一个仓根出发，列出「可能住着资产目录」的根（2026-12-03 账本搬家）。
+
+    账本权威在 dist、说明/不变量在 assets，主仓根下 `*/asset.json` 式扫描两头都够不着。
+    返回 [root 本身] + 兄弟 rigcheck-assets + 兄弟 rigcheck-dist（真存在才算，按 resolve 去重），
+    调用方拿它当「资产目录在哪些根下冒出来」的枚举域，逐个再走 ledger_path。
+    """
+    root = Path(root)
+    out, seen = [], set()
+    # 主仓根下两仓是**子目录**（rigcheck-assets/、rigcheck-dist/）；以仓根为 root 时
+    # dist 是**兄弟**——auto_bind_root 管那种情形。三种形态都收，按 resolve 去重。
+    for cand in [root, root / "rigcheck-assets", root / "rigcheck-dist", auto_bind_root(root)]:
+        if cand is None or not Path(cand).is_dir():
+            continue
+        k = str(Path(cand).resolve())
+        if k in seen:
+            continue
+        seen.add(k)
+        out.append(Path(cand))
+    return out
+
 # 闸门口径唯一来源：AGENTS「四条闸门」＝ 身高 × 0.9%（边长绝对增量，mm）。
 # 2026-11-29 锐评 R9-F6 实测前有三种写法（0.009 / 0.9/100 / 带 max(1.0)），口径唯一而实现三份。
 GATE_HEIGHT_RATIO = 0.009

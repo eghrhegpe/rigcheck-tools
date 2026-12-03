@@ -35,6 +35,7 @@ import slots           # 槽位名单一事实源
 import status_scan  # run.py status 的实现体（同目录，纯 stdlib 不开 Blender）
 import blender_path  # Blender 可执行文件发现的唯一实现
 from rigcheck_util import pad as _pad, ensure_utf8_stdio  # 纯 Python 侧唯一实现（status_scan 共用）
+from rigcheck_util import asset_dir_candidates, repo_rel  # 账本搬家：资产目录枚举域跨三仓根（2026-12-03）
 from rigcheck_util import BUDGET_TIERS, BONES_MIN, _ratio_band  # 预算分档/档位口径（R15-F4：下沉到 util，断开 rigfit→run 反向依赖）
 from rigcheck_util import RATIO_BAND_SMOOTH, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT
 from rigcheck_tools import TOOLS, DELIVER_CHAIN  # 编排脚本名集中台账（R15-F1/F8）+ deliver 三向映射（R15-F2/F9）
@@ -62,7 +63,26 @@ def _script(name: str) -> str:
 
 def cmd_budget(a) -> int:
     root = Path(a.path)
-    files = [root] if root.is_file() else sorted(root.rglob("asset.json"))
+    if root.is_file():
+        files = [root]
+    else:
+        # 账本搬家（2026-12-03）：root.rglob 只够着本仓，账本权威在 dist——
+        # 改走候选根 + ledger_path 跨根认，按 resolve 去重（assets 根与 dist 根会撞同一份账）。
+        files, seen = [], set()
+        bind_self = status_scan.auto_bind_root(root.parent)
+        direct = status_scan.ledger_path(root, bind_self)   # root 本身就是资产目录时
+        if direct.is_file():
+            files.append(direct)
+            seen.add(direct.parent.name)
+        for base in asset_dir_candidates(root):
+            bind = status_scan.auto_bind_root(base)
+            for ad in sorted(base.iterdir()):
+                if not ad.is_dir() or ad.name in seen:
+                    continue
+                lp = status_scan.ledger_path(ad, bind)
+                if lp.is_file():
+                    seen.add(ad.name)   # 同名资产跨候选根只报一次（搬家过渡期两头都有账）
+                    files.append(lp)
     if not files:
         raise SystemExit(f"{root} 下没有 asset.json")
     tier = BUDGET_TIERS[a.tier]
@@ -142,10 +162,15 @@ LAYOUT_STD_REF_DIR = "参考图"
 def _is_outfit_dir(dd: Path) -> bool:
     """服装层目录（存储 v2）：含 参考图/ 或 绑定成品/ 或任一模型目录的一级子目录。
     判据要求「子目录」里含标准件——单服装存量资产平铺（根下直接 *-三视图/）不触发此判据，
-    继续走 LAYOUT_SANDBOX_RE 的 [S] 记账。空目录/未命名杂目录不触发，落回「未识别目录」。"""
+    继续走 LAYOUT_SANDBOX_RE 的 [S] 记账。空目录/未命名杂目录不触发，落回「未识别目录」。
+    交付目录按**前缀**认（slots.is_deliver_dir）：成品区标准形状是
+    `绑定工作区（<生成线>）`（docs/738 方案 F），精确名匹配把 dist 六个服装层
+    全判成「未识别目录」（2026-12-04 实测）。"""
+    if (dd / "freeze.json").is_file():
+        return True   # 已冻结待交付的服装层（清单先进仓、成品后落）：dist 实测形状
     for c in dd.iterdir():
         if c.is_dir() and (c.name == LAYOUT_STD_REF_DIR
-                           or c.name in LAYOUT_DELIVERY_DIRS
+                           or slots.is_deliver_dir(c.name)
                            or _is_model_dir(c.name)):
             return True
     return False
@@ -208,6 +233,11 @@ def _layout_scan(d: Path) -> dict:
             # GUI 数据件（docs/204）：UV→贴图桥接检查的登记载体，每项带 detail 现状 + how 补法，
             # viewer S3.5 桥接卡读它；不是中间件草稿。判中间件会逼人删掉桥接检查数据。
             info.append(f"S3.5 桥接检查数据（GUI 只读，docs/204）：{rel}")
+        elif name == "freeze.json":
+            # 冻结层清单（pack_stage.py --mode freeze 写，2026-12-03 成品区裁定）：
+            # dist 的「清单进 git、字节挂 Release」设计里它就是交付台账，不是中间件草稿。
+            # 判硬违规会逼人在成品仓根删自己的清单。
+            info.append(f"冻结层清单（pack_stage 写，随 dist 提交）：{rel}")
         elif name == status_scan.MATERIAL_FILE:
             # 素材标记（A7，docs/1006 §四）：run.py material 写的机读出口，status 消费；
             # 判中间件会逼人删标记 → 黄旗复挂，等于逼人二选一。
@@ -244,8 +274,8 @@ def _layout_scan(d: Path) -> dict:
             else:
                 soft.append(f"根目录杂项文件：{name}")
 
-    if not (d / "asset.json").exists():
-        info.append("asset.json：无（绑骨验收后由 deliver 生成，不手填）")
+    if not status_scan.ledger_path(d, status_scan.auto_bind_root(d.parent)).exists():
+        info.append("asset.json：无（绑骨验收后由 deliver 生成，不手填；成品区有账则跨根认）")
     if not (d / "说明.md").exists():
         soft.append("缺 说明.md（资产自己的说明放根目录）")
     if "-" not in d.name:
@@ -258,13 +288,30 @@ def cmd_layout(a, json_out=_UNSET) -> int:
     if json_out is _UNSET:
         json_out = getattr(a, "json", None)
     root = Path(a.path)
-    is_tree = (root / "_rigcheck").exists()
+    # 树根识别（2026-12-04 六仓布局）：主仓根有 `_rigcheck/`；assets 仓根有 `.invar-only`；
+    # dist 仓根有 `pack_stage.py`。三种根都要下钻枚举资产目录，仓根本身不是资产目录——
+    # 旧判据只认 `_rigcheck`，`layout rigcheck-dist` 把 dist 根当一个资产，
+    # 判出 3 条假硬违规「子目录 asset.json 旧副本」，真资产树 0 件。
+    is_tree = ((root / "_rigcheck").exists()
+               or (root / ".invar-only").is_file()
+               or (root / "pack_stage.py").is_file())
     if is_tree:
         # 顶层目录 ≠ 资产目录。`upstream/`（.gitignore 里的第三方下载区）、`reports/`、
         # `docs/` 都不参与存放判定——曾扫出 864 条假硬违规，把真违规埋掉（2026-11-29）。
-        assets = sorted(p for p in root.iterdir()
-                        if p.is_dir() and not p.name.startswith(("_", "."))
-                        and status_scan._is_asset_dir(p))
+        # 嵌套仓（rigcheck-assets / rigcheck-dist）住在本根下面时一并下钻，按资产名去重。
+        assets, seen = [], set()
+
+        def _collect(base: Path):
+            for q in sorted(base.iterdir()):
+                if (q.is_dir() and not q.name.startswith(("_", "."))
+                        and status_scan._is_asset_dir(q) and q.name not in seen):
+                    seen.add(q.name)
+                    assets.append(q)
+
+        _collect(root)
+        for sub in ("rigcheck-assets", "rigcheck-dist"):
+            if (root / sub).is_dir():
+                _collect(root / sub)
     else:
         assets = [root]
     recs = [_layout_scan(d) for d in assets]
@@ -765,7 +812,7 @@ def cmd_brief(a) -> int:
     chain = " → ".join(f"{v['name']}(S{v['stage']})" for v in rec.get("versions") or [])
     if chain:
         print("版本链: " + chain)
-    aj = d / "asset.json"
+    aj = status_scan.ledger_path(d, status_scan.auto_bind_root(d.parent))
     if aj.exists():
         try:
             kl = json.loads(aj.read_text(encoding="utf-8")).get("known_limits") or []
@@ -829,8 +876,23 @@ def cmd_shots(a) -> int:
 
 
 def _overlay_asset_glb(ad: Path):
-    """资产目录 → (asset.json 路径, 当前指针 GLB 路径, refs 登记, files.primary_outfit)"""
-    aj = ad / "asset.json" if ad.is_dir() else ad
+    """资产目录 → (asset.json 路径, 当前指针 GLB 路径, refs 登记, files.primary_outfit)
+
+    账本可能住成品区（2026-12-03 分层：单一权威 asset.json 在 rigcheck-dist），
+    资产根没有就跨根认；指针按账本所在根解析（dist 账本 → dist 相对）。
+    **dist 有账就认 dist**：ledger_path 是「own 优先」，搬家过渡期 assets 侧还留着
+    旧账副本（todo 7 才 git rm），那份的 `绑定成品/` 指针已随清仓作废——
+    overlay 读它 = 恒「指针件不存在」假跳过（2026-12-04 实测 --check 0/0 的根因）。
+    """
+    if ad.is_dir():
+        bind = status_scan.auto_bind_root(ad.parent)
+        aj = status_scan.ledger_path(ad, bind)
+        if bind is not None:
+            dist_aj = Path(bind) / ad.name / "asset.json"
+            if dist_aj.is_file():
+                aj = dist_aj
+    else:
+        aj = ad
     if not aj.is_file():
         return None, None, {}, ""
     meta = json.loads(aj.read_text(encoding="utf-8"))
@@ -839,7 +901,16 @@ def _overlay_asset_glb(ad: Path):
     primary = files.get("primary_outfit") or files.get("gen_outfit") or ""
     if not glb:
         return aj, None, meta.get("refs") or {}, primary
-    glb = str(ROOT / glb) if not Path(glb).is_absolute() else glb
+    if not Path(glb).is_absolute():
+        # 指针按账本所在根解析（与 status_scan._resolve_ptr 同一查序）：
+        # dist 账本里 files.glb 是 dist 根相对（千恋万花-丛雨/和服/…/x.glb），
+        # 账本根 = 账本父的父；老资产根账本则相对扫描根。取第一个真在盘上的。
+        ledger_root = aj.parent.parent if ad.is_dir() and aj.parent != ad else ROOT
+        cands = [Path(glb), ROOT / glb, (ad / glb) if ad.is_dir() else None,
+                 ledger_root / glb,
+                 (ledger_root / ad.name / glb) if ad.is_dir() else None]
+        hit = next((c for c in cands if c and c.exists()), None)
+        glb = str(hit or (ledger_root / glb))
     return aj, glb, meta.get("refs") or {}, primary
 
 
@@ -918,31 +989,35 @@ def cmd_overlay(a) -> int:
     if a.check:
         import ref_overlay as _ro
         cur_tool = _ro._tool_version()
-        rows = []
-        for ad in sorted(ROOT.iterdir()):
-            if not ad.is_dir():
-                continue
-            aj, glb, refs, primary = _overlay_asset_glb(ad)
-            if aj is None or not glb or not Path(glb).exists():
-                continue
-            ref = _overlay_ref(ad, refs, "", primary_outfit=primary)
-            jf = REPORTS / f"ref_overlay_{Path(glb).stem}.json"
-            if not jf.is_file():
-                rows.append((ad.name, "无读数", "还没量过"))
-                continue
-            try:
-                d = json.loads(jf.read_text(encoding="utf-8"))
-            except ValueError:
-                rows.append((ad.name, "读数损坏", str(jf)))
-                continue
-            why = []
-            if d.get("glb_sha256") and d["glb_sha256"] != _sha16(glb):
-                why.append("交付件已换")
-            if d.get("ref_sha256") and ref and Path(ref).exists() and d["ref_sha256"] != _sha16(ref):
-                why.append("基准立绘已换")
-            if d.get("tool_version") and d["tool_version"] != cur_tool:
-                why.append(f"工具已变({d['tool_version']}→{cur_tool})，跨版本读数不可比")
-            rows.append((ad.name, f"IoU {d.get('iou')}", "、".join(why) if why else "FRESH"))
+        rows, seen = [], set()
+        # 账本搬家（2026-12-03）：资产目录住 rigcheck-assets / rigcheck-dist，主仓根 iterdir
+        # 够不着（实测 --check 恒 0/0「无过期读数」= 假绿）。改走候选根枚举、按名去重。
+        for base in asset_dir_candidates(ROOT):
+            for ad in sorted(base.iterdir()):
+                if not ad.is_dir() or ad.name in seen or ad.name.startswith(("_", ".")):
+                    continue
+                seen.add(ad.name)
+                aj, glb, refs, primary = _overlay_asset_glb(ad)
+                if aj is None or not glb or not Path(glb).exists():
+                    continue
+                ref = _overlay_ref(ad, refs, "", primary_outfit=primary)
+                jf = REPORTS / f"ref_overlay_{Path(glb).stem}.json"
+                if not jf.is_file():
+                    rows.append((ad.name, "无读数", "还没量过"))
+                    continue
+                try:
+                    d = json.loads(jf.read_text(encoding="utf-8"))
+                except ValueError:
+                    rows.append((ad.name, "读数损坏", str(jf)))
+                    continue
+                why = []
+                if d.get("glb_sha256") and d["glb_sha256"] != _sha16(glb):
+                    why.append("交付件已换")
+                if d.get("ref_sha256") and ref and Path(ref).exists() and d["ref_sha256"] != _sha16(ref):
+                    why.append("基准立绘已换")
+                if d.get("tool_version") and d["tool_version"] != cur_tool:
+                    why.append(f"工具已变({d['tool_version']}→{cur_tool})，跨版本读数不可比")
+                rows.append((ad.name, f"IoU {d.get('iou')}", "、".join(why) if why else "FRESH"))
         print("== 设定图叠加 读数新鲜度 ==")
         for n, v, w in rows:
             print(f"{n:<26}{v:<12}{w}")
@@ -957,35 +1032,39 @@ def cmd_overlay(a) -> int:
 
     # ---- 全树刷一遍：登记了基准立绘的件都重测，并标出「读数已过期」的 ----
     if a.all:
-        rows, skips = [], []
-        for ad in sorted(ROOT.iterdir()):
-            if not ad.is_dir():
-                continue
-            aj, glb, refs, primary = _overlay_asset_glb(ad)
-            if aj is None or not glb:
-                continue
-            if not Path(glb).exists():
-                skips.append((ad.name, f"指针件不存在 {glb}"))
-                continue
-            ref = _overlay_ref(ad, refs, "", primary_outfit=primary)
-            if not ref or not Path(ref).exists():
-                skips.append((ad.name, "没登记基准立绘（asset.json 的 refs.character_art）"))
-                continue
-            rc, data, out = _overlay_run(glb, ref, outdir)
-            if rc != 0 or not data:
-                last = [x for x in out.splitlines() if x.strip()][-1:] or ["（无输出）"]
-                skips.append((ad.name, f"拒出数/失败：{last[0][:70]}"))
-                continue
-            cur = _sha16(glb)
-            stale = bool(cur and data.get("glb_sha256") and cur != data["glb_sha256"])
-            rows.append({"asset": ad.name, "iou": data.get("iou"),
-                         "torso_mean": data.get("torso_width_err_mean"),
-                         "torso_max": data.get("torso_width_err_max"),
-                         "aspect": data.get("aspect_ratio_model_over_ref"),
-                         "pad": data.get("canvas_pad_px"), "clipped": data.get("model_clipped"),
-                         "tool_version": data.get("tool_version"),
-                         "glb_sha256": data.get("glb_sha256"), "glb_sha256_now": cur,
-                         "stale": stale, "ref": str(Path(ref).relative_to(ROOT))})
+        rows, skips, seen = [], [], set()
+        # 同 --check（2026-12-04）：主仓根 iterdir 够不着嵌套仓里的资产目录，
+        # 走候选根枚举、按名去重；ref 路径改 repo_rel（账本/立绘可能指 dist 根）。
+        for base in asset_dir_candidates(ROOT):
+            for ad in sorted(base.iterdir()):
+                if not ad.is_dir() or ad.name in seen or ad.name.startswith(("_", ".")):
+                    continue
+                seen.add(ad.name)
+                aj, glb, refs, primary = _overlay_asset_glb(ad)
+                if aj is None or not glb:
+                    continue
+                if not Path(glb).exists():
+                    skips.append((ad.name, f"指针件不存在 {glb}"))
+                    continue
+                ref = _overlay_ref(ad, refs, "", primary_outfit=primary)
+                if not ref or not Path(ref).exists():
+                    skips.append((ad.name, "没登记基准立绘（asset.json 的 refs.character_art）"))
+                    continue
+                rc, data, out = _overlay_run(glb, ref, outdir)
+                if rc != 0 or not data:
+                    last = [x for x in out.splitlines() if x.strip()][-1:] or ["（无输出）"]
+                    skips.append((ad.name, f"拒出数/失败：{last[0][:70]}"))
+                    continue
+                cur = _sha16(glb)
+                stale = bool(cur and data.get("glb_sha256") and cur != data["glb_sha256"])
+                rows.append({"asset": ad.name, "iou": data.get("iou"),
+                             "torso_mean": data.get("torso_width_err_mean"),
+                             "torso_max": data.get("torso_width_err_max"),
+                             "aspect": data.get("aspect_ratio_model_over_ref"),
+                             "pad": data.get("canvas_pad_px"), "clipped": data.get("model_clipped"),
+                             "tool_version": data.get("tool_version"),
+                             "glb_sha256": data.get("glb_sha256"), "glb_sha256_now": cur,
+                             "stale": stale, "ref": repo_rel(ref)})
         print("== 设定图叠加 全树刷新 ==")
         print(f"{'资产':<14}{'IoU':>7}  {'躯干均/峰':>12}  {'长宽比':>7}  {'补白':>6}  状态")
         for r in rows:

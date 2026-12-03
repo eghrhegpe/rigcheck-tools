@@ -16,6 +16,8 @@ import os
 import re
 from pathlib import Path
 
+from rigcheck_util import asset_dir_candidates, auto_bind_root  # 账本/说明分仓（2026-12-03）
+
 # 引用形态两种：反引号里的编号/文件名（`602`、`105-defect_viewer_2026-11-28.md`），
 # 以及不带反引号的完整文件名。裸数字（表格里的 3,493、正文「105 个」）不算引用——
 # lint 的信任比覆盖重要：宁可漏几条马虎引用，不产假阳性。
@@ -766,29 +768,42 @@ def lint(root: Path):
     #     目录表是「这个目录里有什么」的声明，声明一个不存在的文件 = 读者按图索骥扑空，
     #     比不写更坏。散文里提「已删除/存档」的旧文件是合法的，所以只查**表格首列**。
     #     区间/通配写法（`v1..v4` / `校服1~4` / `*.glb`）跳过；`x.blend/.glb` 拆成两个查。
-    for asset in sorted(p for p in root.iterdir()
-                        if p.is_dir() and (p / "asset.json").exists()):
-        md = asset / "说明.md"
-        if not md.exists():
-            continue
-        for i, line in enumerate(
-                md.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
-            m = re.match(r"^\|\s*`([^`\n]+\.(?:glb|blend|fbx|obj))`", line)
-            if not m:
+    # 2026-12-03 账本搬家：说明.md 在 assets、账本在 dist，资产目录在候选根下都可能冒出来。
+    # 这里查的是「说明.md 目录表声明的文件在不在盘上」，所以判据就一条：有 说明.md。
+    # 声明的成品件可能落 dist（同资产名目录），候选域 = 本目录 + 各候选根的同名目录。
+    _bases = asset_dir_candidates(root)
+    seen_assets = set()
+    for b in _bases:
+        for asset in sorted(b.iterdir()):
+            if not asset.is_dir() or asset.name in seen_assets:
                 continue
-            tok = m.group(1)
-            if ".." in tok or "~" in tok or "*" in tok:
+            md = asset / "说明.md"
+            if not md.exists():
                 continue
-            toks = [tok]
-            if tok.endswith(".blend/.glb"):
-                base = tok[: -len(".blend/.glb")]
-                toks = [base + ".blend", base + ".glb"]
-            for t in toks:
-                cands = [asset / t, asset / slots.DELIVER_CANON / Path(t).name, root / t]
-                if not any(c.exists() for c in cands):
-                    problems.append(
-                        f"{md.relative_to(root).as_posix()}:{i} 目录表声明了盘上不存在的文件 "
-                        f"`{t}`——补文件或改这一行（声明不存在的文件比不写更坏）")
+            seen_assets.add(asset.name)
+            try:
+                md_rel = md.relative_to(root).as_posix()
+            except ValueError:
+                md_rel = str(md)   # root 是兄弟仓外的调用方时别炸，报全路径
+            for i, line in enumerate(
+                    md.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+                m = re.match(r"^\|\s*`([^`\n]+\.(?:glb|blend|fbx|obj))`", line)
+                if not m:
+                    continue
+                tok = m.group(1)
+                if ".." in tok or "~" in tok or "*" in tok:
+                    continue
+                toks = [tok]
+                if tok.endswith(".blend/.glb"):
+                    base = tok[: -len(".blend/.glb")]
+                    toks = [base + ".blend", base + ".glb"]
+                for t in toks:
+                    cands = [asset / t, asset / slots.DELIVER_CANON / Path(t).name, root / t]
+                    cands += [bb / asset.name / t for bb in _bases if bb != asset.parent]
+                    if not any(c.exists() for c in cands):
+                        problems.append(
+                            f"{md_rel}:{i} 目录表声明了盘上不存在的文件 "
+                            f"`{t}`——补文件或改这一行（声明不存在的文件比不写更坏）")
 
     # ⑥ 清单条目链接形态（2026-11-29 加）：反引号文件名在 GitHub 上是灰底代码、点不动，
     #    本地看「收录了」、网页上看就是满屏断链。全量清单首列必须是 [x.md](x.md) 链接。

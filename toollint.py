@@ -78,6 +78,7 @@ import subprocess
 from pathlib import Path
 
 from rigcheck_util import SNAPSHOT_BACKUP_DIR  # 快照夹（docs/148）单一来源，勿手写中文全名
+from rigcheck_util import asset_dir_candidates  # 账本搬家：规则 13 跨候选根扫账本（2026-12-03）
 
 # `Blender */blender.exe` / `Blender 5.2\blender.exe` 都算路径硬编码。
 RE_BLENDER_PATH = re.compile(r"Blender[^\"'\n]{0,20}blender\.exe")
@@ -1127,7 +1128,11 @@ def check_readout_abs_paths(root: Path):
     """
     rep = root / "_rigcheck" / "reports"
     bad = []
-    files = list(rep.glob("**/*.json")) + [p for p in root.glob("*/asset.json") if p.is_file()]
+    # 账本搬家（2026-12-03）：权威账本可能在 dist，候选根下的 */asset.json 一并扫绝对路径
+    ledgers = []
+    for base in asset_dir_candidates(root):
+        ledgers += [p for p in base.glob("*/asset.json") if p.is_file()]
+    files = list(rep.glob("**/*.json")) + ledgers
     for p in files:
         try:
             txt = p.read_text(encoding="utf-8", errors="ignore").replace("\\", "/").lower()

@@ -33,7 +33,7 @@ ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 
 from rigcheck_util import (duplicate_variant_scope, resolve, sha256_of,
-                           variant_readout_stem)  # noqa: E402
+                           variant_readout_stem, ledger_path, auto_bind_root)  # noqa: E402
 
 # (键, 展示名)。全部来自 part_peek 已落盘字段，lower_better 恒真（同批互比）。
 METRICS = [
@@ -141,7 +141,8 @@ def uv_islands_of(udir: Path, read_stem: str, src_path=None):
 
 def registered_baseline(root: Path, adir: str) -> str:
     """asset.json 已登记的基准版 stem（files.gen_fbx 的文件名）；无指针返回 ''。"""
-    p = root / adir / "asset.json"
+    ad = root / adir
+    p = ledger_path(ad, auto_bind_root(root))   # 账本可能在 dist（2026-12-03）
     if not p.is_file():
         return ""
     try:

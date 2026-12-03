@@ -30,6 +30,7 @@ import sys
 from pathlib import Path
 
 import slots
+from rigcheck_util import ledger_path, auto_bind_root, asset_dir_candidates
 
 REF = slots.REF
 ART = "权威源立绘"
@@ -62,8 +63,20 @@ def outfit_block(outfit_dir: Path) -> dict:
     return block
 
 
-def build(asset_dir: Path) -> dict | None:
-    if (asset_dir / "asset.json").exists():
+def ledger_target(asset_dir: Path, bind_root: Path | None) -> Path:
+    """补档落点（2026-12-03 裁定：状态台账只住成品区）。
+
+    成品区在 → `rigcheck-dist/<资产>/asset.json`（与存量 dist 账同形）；
+    没有 dist（老环境/测试沙箱）→ 退回资产目录内，保持旧行为逐位一致。
+    """
+    if bind_root is not None:
+        return Path(bind_root) / Path(asset_dir).name / "asset.json"
+    return Path(asset_dir) / "asset.json"
+
+
+def build(asset_dir: Path, bind_root: Path | None = None) -> dict | None:
+    # 存在性走 ledger_path 跨根认：assets 侧删了账、dist 侧还有 → 不重复补档
+    if ledger_path(asset_dir, bind_root).exists():
         return None
     stage = stage_of(asset_dir / "说明.md")
     if stage is None:
@@ -93,25 +106,33 @@ def build(asset_dir: Path) -> dict | None:
 
 def run(root: Path, write: bool) -> int:
     n = 0
-    for ad in sorted(root.iterdir()):
-        if not ad.is_dir():
-            continue
-        data = build(ad)
-        if data is None:
-            continue
-        outfits = data["refs"]["outfits"]
-        print(f"补档 {ad.name}: stage {data['files']['stage']}，服装 "
-              + ", ".join(f"{k}(views={sorted(v.get('views', {}))}"
-                          + (", art=1" if v.get("character_art") else ", art=未定")
-                          + ")" for k, v in outfits.items()))
-        n += 1
-        if write:
-            mat = ad / "素材.json"
-            if mat.is_file():
-                shutil.move(str(mat), str(mat.with_suffix(".json.bak-boot")))
-            (ad / "asset.json").write_text(
-                json.dumps(data, ensure_ascii=False, indent=2) + "\n",
-                encoding="utf-8", newline="\n")
+    # 账本搬家（2026-12-03）：资产目录可能住在主仓根 / rigcheck-assets / rigcheck-dist，
+    # 枚举域走 asset_dir_candidates，按资产名去重；补档落点走 ledger_target（有 dist 进 dist）。
+    seen = set()
+    for base in asset_dir_candidates(root):
+        bind = auto_bind_root(base)
+        for ad in sorted(base.iterdir()):
+            if not ad.is_dir() or ad.name in seen:
+                continue
+            seen.add(ad.name)
+            data = build(ad, bind)
+            if data is None:
+                continue
+            outfits = data["refs"]["outfits"]
+            print(f"补档 {ad.name}: stage {data['files']['stage']}，服装 "
+                  + ", ".join(f"{k}(views={sorted(v.get('views', {}))}"
+                              + (", art=1" if v.get("character_art") else ", art=未定")
+                              + ")" for k, v in outfits.items()))
+            n += 1
+            if write:
+                mat = ad / "素材.json"
+                if mat.is_file():
+                    shutil.move(str(mat), str(mat.with_suffix(".json.bak-boot")))
+                lp = ledger_target(ad, bind)
+                lp.parent.mkdir(parents=True, exist_ok=True)
+                lp.write_text(
+                    json.dumps(data, ensure_ascii=False, indent=2) + "\n",
+                    encoding="utf-8", newline="\n")
     print(f"{'已补' if write else '待补'} {n} 个资产")
     return 0
 
