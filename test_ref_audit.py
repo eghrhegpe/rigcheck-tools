@@ -68,12 +68,23 @@ class T1_合规(_Base):
 
 
 class T2_权威源唯一(_Base):
-    def test_two_art_files_is_hard(self):
+    def test_two_art_files_with_pointer_is_soft(self):
+        """同服装多张是允许的（正面出图差时用侧身），只要有指针指明挑的是哪张。"""
         self.png(ra.ART, "a.png")
-        self.png(ra.ART, "b.png")
+        self.png(ra.ART, "b-侧身.png")
         self.png(ra.VIEW, "front.png")
         self.refs({"character_art": f"{OUTFIT}/参考图/{ra.ART}/a.png",
                    "views": {"front": f"{OUTFIT}/参考图/{ra.VIEW}/front.png"}})
+        found = self.audit()
+        self.assertEqual([f for f in found if f["level"] == "hard"], [])
+        self.assertTrue(any("备用视角" in f["msg"] for f in found), found)
+
+    def test_two_art_files_without_pointer_is_hard(self):
+        """没有指针时，脚本无法知道 AI 挑的是哪张，这才是要报的。"""
+        self.png(ra.ART, "a.png")
+        self.png(ra.ART, "b.png")
+        self.png(ra.VIEW, "front.png")
+        self.refs({"views": {"front": f"{OUTFIT}/参考图/{ra.VIEW}/front.png"}})
         hard = [f for f in self.audit() if f["level"] == "hard"]
         self.assertEqual(len(hard), 1)
         self.assertEqual(hard[0]["code"], "N1")

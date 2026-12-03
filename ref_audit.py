@@ -102,11 +102,26 @@ def audit_ref(d: Path, refs: dict, outfit: str, add, asset_level: bool = False) 
     if art_dir is None:
         add("N1", "缺 权威源立绘/：配色与花纹失去权威对照", "hard")
     else:
-        n = len(_imgs(art_dir))
+        pics = _imgs(art_dir)
+        n = len(pics)
         if n == 0:
             add("N1", f"{art_dir.name}/ 是空的", "hard")
         elif n > 1:
-            add("N1", f"{art_dir.name}/ 有 {n} 张图：权威源只能 1 张，其余进 选稿池/", "hard")
+            # 同服装多张是允许的：AI 生成时挑一张，其余当备用视角（正视图遮手臂时用侧身）。
+            # 脚本不替人删图，只钉住「挑的是哪张」可复核。
+            ptr = _art_of(refs, outfit) if not asset_level else (refs.get("character_art") or "")
+            registered = asset_level or outfit in (refs.get("outfits") or {})
+            inside = (f"{slots.REF}/{art_dir.name}/" if asset_level
+                      else f"{outfit}/{slots.REF}/{art_dir.name}/")
+            if ptr and inside in ptr:
+                add("N1", f"{art_dir.name}/ 有 {n} 张同服装立绘，refs 指向 {ptr.rsplit('/', 1)[-1]}；其余按备用视角保留（脚本不动）", "soft")
+            elif not registered:
+                add("N1", f"{art_dir.name}/ 有 {n} 张，而这套服装没登记 refs.outfits：挑哪张无从复核", "soft")
+            else:
+                add("N1", f"{art_dir.name}/ 有 {n} 张，但 refs 没指进这个目录：AI 挑哪张无从复核", "hard")
+            hits = [p.name for p in pics if any(k in p.stem for k in ("换装", "誓约", "改造"))]
+            if hits:
+                add("N1", f"其中 {len(hits)} 张看着是别的服装（{', '.join(hits[:3])}）：换装/誓约/改造通常各属一套", "soft")
         if art_dir.name == ART_OLD:
             add("N4", "参考图/原始立绘/ 待改名为 权威源立绘/（名字说的是「最早」，实际要的是「权威」）", "soft")
 
@@ -182,10 +197,9 @@ def rename_plan(ad: Path) -> list:
             continue
         for old, new in ((ART_OLD, ART), (VIEW_OLD, VIEW)):
             if (ref / old).is_dir() and not (ref / new).exists():
-                ptrs = 0
-                for outfit, body in (refs.get("outfits") or {}).items():
-                    vals = [body.get("character_art", "")] + list((body.get("views") or {}).values())
-                    ptrs += sum(1 for v in vals if v and f"/{slots.REF}/{old}/" in v)
+                body = (refs.get("outfits") or {}).get(o.name) or {}
+                vals = [body.get("character_art", "")] + list((body.get("views") or {}).values())
+                ptrs = sum(1 for v in vals if v and f"/{slots.REF}/{old}/" in v)
                 plan.append({"asset": ad.name, "outfit": o.name,
                              "from": f"{slots.REF}/{old}/", "to": f"{slots.REF}/{new}/",
                              "refs_ptrs": ptrs})
