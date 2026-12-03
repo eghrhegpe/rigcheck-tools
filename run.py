@@ -745,34 +745,16 @@ def _work_items(w: Path):
 
 
 def _next_step_text(d: Path) -> str:
-    """说明.md「下一步」的落点原文（阶段指针的手写段）。
+    """说明.md「下一步」落点原文——判据单源在 status_scan._next_step_from_lines（搬家 2026-12-04）。
 
-    旧正则 `下一步[^\\n]*\\n` 命中**正文里任何一句**「…下一步入口…」再取它的下一行，
-    于是莲打印出 `> （docs/116-tripo_mesh_redo_line…` 这种断句（1005 §七 信息差一族）：
-    派生层抓到半截引用，读者以为那才是当前落点。改判据：**只认「下一步」出现在行首**
-    （标题 / 粗体段首 / 列表项）的行，取该行「下一步」之后或紧随其后的首个正文行；
-    剥掉引用符与列表符；抓不到就返回空串——宁缺不假。
+    本包装只负责「读这个目录的 说明.md」；权威日记在哪个树由 scan_asset 按账本落点判
+    （见 rec["next_step"]），brief 优先取 rec 里的结果，不再拿 `root / rec["dir"]` 重拼目录。
     """
     sm = d / "说明.md"
     if not sm.exists():
         return ""
-    lines = sm.read_text(encoding="utf-8", errors="replace").splitlines()
-    for i, ln in enumerate(lines):
-        s = ln.strip().lstrip(">").strip()
-        s = re.sub(r"^#+\s*", "", s)
-        s = re.sub(r"^[-*]\s+", "", s)
-        s = re.sub(r"^\*\*\s*", "", s)
-        if not s.startswith("下一步"):
-            continue
-        seg = s.split("：", 1)[1] if "：" in s else ""
-        seg = seg.strip().strip("*").strip()
-        if len(seg) >= 4:
-            return seg
-        for nxt in lines[i + 1:i + 4]:          # 整行只是标题 → 取后面首个正文行
-            t = nxt.strip().lstrip(">").strip()
-            if t and not t.startswith(("#", "|", "```", "-")):
-                return t
-    return ""
+    return status_scan._next_step_from_lines(
+        sm.read_text(encoding="utf-8", errors="replace").splitlines())
 
 
 def cmd_brief(a) -> int:
@@ -795,11 +777,18 @@ def cmd_brief(a) -> int:
     rec = cands[0]
     if len(cands) > 1:
         print(f"(「{a.asset}」匹配 {len(cands)} 个，取 {rec['dir']}，精确些可再指定)")
-    d = root / rec["dir"]
+    # 目录真身（账本搬家 2026-12-04）：hub 根下资产住嵌套仓，`root / rec["dir"]` 拼不出真路径
+    # ——旧版据此读 说明.md/.work，资产在 assets/dist 时静默丢「下一步」行（派生层假缺）。
+    d = root / (rec.get("dir_path") or rec["dir"])
+    if not d.is_dir():
+        d = root / rec["dir"]
     print(f"== {rec['dir']} ==")
     ptr = f"S{rec['pointer']}" if rec.get("pointer") is not None else "—"
     _mat = rec.get("material")
-    print(f"阶段: 说明.md→{ptr} | asset.json {rec.get('status') or ('素材（已标，不走验收）' if _mat else '—')}"
+    # 权威日记按「权威账本所在树」读（scan_asset 的 rec["diary"]），显示落点在哪本
+    _diary = str(rec.get("diary") or (rec["dir"] + "/说明.md")).replace("\\", "/")
+    _tag = "成品区" if _diary.startswith("rigcheck-dist/") else ("资源区" if _diary.startswith("rigcheck-assets/") else "")
+    print(f"阶段: 说明.md{f'（{_tag}）' if _tag else ''}→{ptr} | asset.json {rec.get('status') or ('素材（已标，不走验收）' if _mat else '—')}"
           f" @ {str(rec.get('generated') or '')[:16]}")
     if _mat:
         print(f"素材标记: 有（{_mat.get('reason') or '无原因注记'}，{_mat.get('marked') or '?'} 标）"
@@ -812,7 +801,8 @@ def cmd_brief(a) -> int:
     chain = " → ".join(f"{v['name']}(S{v['stage']})" for v in rec.get("versions") or [])
     if chain:
         print("版本链: " + chain)
-    aj = status_scan.ledger_path(d, status_scan.auto_bind_root(d.parent))
+    aj = status_scan.resolve(rec["ledger"]) if rec.get("ledger") else \
+        status_scan.ledger_path(d, status_scan.auto_bind_root(d.parent))
     if aj.exists():
         try:
             kl = json.loads(aj.read_text(encoding="utf-8")).get("known_limits") or []
@@ -851,7 +841,9 @@ def cmd_brief(a) -> int:
         if gj.is_file():
             print(f"已登记: .work/variants/intake.json（mtime {time.strftime('%m-%d %H:%M', time.localtime(gj.stat().st_mtime))}，"
                   "同包重跑 genintake = no-op；别闷头再来一轮）")
-    nxt = _next_step_text(d)
+    # 下一步原文取 scan_asset 按权威日记算好的 rec["next_step"]（日记可能住成品区，
+    # 拿 d/说明.md 重读会读到生成侧那本）；老读数没这字段才回退本地读。
+    nxt = rec.get("next_step") or _next_step_text(d)
     if nxt:
         print("下一步: " + nxt[:160])
     return 1 if any(f["level"] == "red" for f in rec["flags"]) else 0

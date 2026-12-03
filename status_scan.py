@@ -105,6 +105,37 @@ def _parse_pointer(text: str):
     return None, None
 
 
+def _next_step_from_lines(lines) -> str:
+    """说明.md「下一步」的落点原文（阶段指针的手写段）——纯函数，吃行列表。
+
+    旧正则 `下一步[^\\n]*\\n` 命中**正文里任何一句**「…下一步入口…」再取它的下一行，
+    于是莲打印出 `> （docs/116-tripo_mesh_redo_line…` 这种断句（1005 §七 信息差一族）：
+    派生层抓到半截引用，读者以为那才是当前落点。改判据：**只认「下一步」出现在行首**
+    （标题 / 粗体段首 / 列表项）的行，取该行「下一步」之后或紧随其后的首个正文行；
+    剥掉引用符与列表符；抓不到就返回空串——宁缺不假。
+
+    搬家（2026-12-04）：判据从 run.py 移到这里作单源，scan_asset 读权威日记时顺带算出
+    `rec["next_step"]`，brief 直接取它——别再在 hub 根下用 `root / rec["dir"]` 重拼目录
+    （资产住嵌套仓时那条路不存在，旧版因此静默丢「下一步」行）。
+    """
+    for i, ln in enumerate(lines):
+        s = ln.strip().lstrip(">").strip()
+        s = re.sub(r"^#+\s*", "", s)
+        s = re.sub(r"^[-*]\s+", "", s)
+        s = re.sub(r"^\*\*\s*", "", s)
+        if not s.startswith("下一步"):
+            continue
+        seg = s.split("：", 1)[1] if "：" in s else ""
+        seg = seg.strip().strip("*").strip()
+        if len(seg) >= 4:
+            return seg
+        for nxt in lines[i + 1:i + 4]:          # 整行只是标题 → 取后面首个正文行
+            t = nxt.strip().lstrip(">").strip()
+            if t and not t.startswith(("#", "|", "```", "-")):
+                return t
+    return ""
+
+
 _LISTING = {}   # {str(dir): (mtime_ns, [(name, is_dir)])}，_listing() 的进程内缓存，scan_tree 开头清一次
 
 _ASSET_MARKERS = ("asset.json", "说明.md", slots.DELIVER_CANON, slots.GEN_SRC,  # 槽位名走 slots.py（单一事实源）
@@ -1152,21 +1183,32 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
                           if x.is_dir() and x.name.endswith("三视图"))
 
     # ── 说明.md 阶段指针 ──
-    rec["pointer"] = rec["pointer_src"] = None
+    # 日记搬家（2026-12-04，Option A）：说明.md 按阶段拆两本——资源区留 S0–S3.5（生成侧），
+    # 成品区留 S4–S6（绑定侧），与权威账本同树。**阶段指针的权威人读入口 = 权威账本旁边那本**
+    # （files.stage 也在同一本账里，两边必须同树比，否则生成侧日记的 S3.5 会跟成品侧台账 S5
+    # 假冲突）。账本在资产根（老布局/未搬家）时行为一字不变。
+    rec["pointer"] = rec["pointer_src"] = rec["next_step"] = None
+    rec["dir_path"] = repo_rel(d) or str(d)
     sm = d / "说明.md"
+    if aj.parent != d and bind_root is not None:
+        sm = bind_root / d.name / "说明.md"
+    rec["diary"] = repo_rel(sm) or str(sm)   # 权威人读入口落在哪本（brief/报告都按它显示）
+    rec["ledger"] = repo_rel(aj) or str(aj)  # 权威账本落点（brief 读 known_limits 不再二次解析）
     if sm.exists():
         try:
             text = sm.read_text(encoding="utf-8")
         except Exception:
             text = ""
         stage, src = _parse_pointer(text)
+        rec["next_step"] = _next_step_from_lines(text.splitlines()) or None
         if stage is None:
             flag("yellow", "POINTER_MISSING",
                  "说明.md 无 S0-S6 阶段指针（AGENTS 要求写当前 S 几 + 下一步入口）")
         else:
             rec["pointer"], rec["pointer_src"] = stage, src
     else:
-        flag("yellow", "NO_SHUOMING", "缺 说明.md（目录约定）")
+        _where = "" if sm.parent == d else f"（权威账本在 {repo_rel(sm.parent) or sm.parent}，日记须与账本同树）"
+        flag("yellow", "NO_SHUOMING", f"缺 说明.md{_where}（目录约定）")
 
     # ── 阶段台账（files.stage / files.outfits.<服装>.stage）vs 说明.md 手写指针 ──
     # 判据（docs/1005 §七之二 拍板）：**阶段指针的机读真源在台账、按服装层**；说明.md 那段是人读入口。
@@ -1183,19 +1225,19 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
                 f"该资产的阶段粒度需要写进 017 术语表或改 说明.md 措辞")
         elif led.upper().replace("S", "") != hand.replace("S", ""):
             flag("yellow", "STAGE_LEDGER_CONFLICT",
-                 f"说明.md 阶段指针→{hand}，台账 files.stage={led}："
+                 f"说明.md（{repo_rel(sm) or sm.name}）阶段指针→{hand}，台账 files.stage={led}："
                  "两者必有一处过期——以实物为准改一边"
-                 f"（改台账：python _rigcheck\\manifest.py --asset {d.name} --out {d.name}\\asset.json --stage {rec['pointer']}）")
+                 f"（改台账：python _rigcheck\\manifest.py --asset {d.name} --out {repo_rel(aj) or (d.name + '/asset.json')} --stage {rec['pointer']}）")
     elif data is not None and not rec["stage_ledger"]:
         flag("yellow", "STAGE_LEDGER_MISSING",
              "asset.json 没有 files.stage（阶段指针还只在 说明.md 散文里）："
-             f"python _rigcheck\\manifest.py --asset {d.name} --out {d.name}\\asset.json --stage S{rec.get('pointer') if rec.get('pointer') is not None else '<S 几>'}")
+             f"python _rigcheck\\manifest.py --asset {d.name} --out {repo_rel(aj) or (d.name + '/asset.json')} --stage S{rec.get('pointer') if rec.get('pointer') is not None else '<S 几>'}")
     _no_stage = [k for k, v in sorted((rec["outfit_stages"] or {}).items()) if not v]
     if _no_stage:
         flag("yellow", "STAGE_LEDGER_MISSING",
              f"服装层已建块却没写阶段：{', '.join(_no_stage)}——"
              "多套服装的阶段互不相干，顶层指针代表不了它们（莲实测顶部 S4、水手服段 S3.5）："
-             f"python _rigcheck\\manifest.py --asset {d.name} --out {d.name}\\asset.json --outfit <服装> --stage S<几>")
+             f"python _rigcheck\\manifest.py --asset {d.name} --out {repo_rel(aj) or (d.name + '/asset.json')} --outfit <服装> --stage S<几>")
 
     # ── 证据阶段（asset.json 探针读数 + 版本链，独立于手写指针）──
     checks = (data or {}).get("checks") or {}
@@ -1833,7 +1875,9 @@ def render(doc: dict) -> str:
             if a.get("tri") else "tri/joints —（无 asset.json）"
         p(f"    证据: {ev or '—'} | {nums}")
         if a.get("pointer") is not None:
-            ptr = f"说明.md→S{a['pointer']}（{a['pointer_src']}）"
+            _d = str(a.get("diary") or "说明.md").replace("\\", "/")
+            _tag = "（成品区）" if _d.startswith("rigcheck-dist/") else ""
+            ptr = f"说明.md{_tag}→S{a['pointer']}（{a['pointer_src']}）"
         elif any(f["code"] == "NO_SHUOMING" for f in a.get("flags") or []):
             ptr = "缺 说明.md"
         else:

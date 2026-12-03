@@ -147,8 +147,13 @@ def _truth(root: Path) -> dict:
         raw = glb.get("raw")
         tri = a.get("tri")
         if tri is None:
-            # 未出库：面数真源在原始生成件上（OBJ 优先，口径同 rigfit）
-            tri = _source_tri(root / a["dir"])
+            # 未出库：面数真源在原始生成件上（OBJ 优先，口径同 rigfit）。
+            # 目录按 scan 的 dir_path 拼（账本搬家 2026-12-04：hub 根下资产住嵌套仓，
+            # `root / a["dir"]` 那条路不存在 → 面数静默变 «未知»）。
+            _dd = root / (a.get("dir_path") or a["dir"])
+            if not _dd.is_dir():
+                _dd = root / a["dir"]      # 叶子仓根跑时 dir_path 会多套一层仓名，退回目录名拼
+            tri = _source_tri(_dd)
         assets.append({
             "dir": a["dir"],
             "status": a.get("status"),
