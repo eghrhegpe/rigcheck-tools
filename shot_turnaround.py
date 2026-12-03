@@ -104,11 +104,15 @@ def main():
     fsrc = "default(-Y)"
     override = (a.front_axis or "").strip().upper()
     if override:
-        m = obj_facing._AXIS_VEC  # 收口：用判据轴表（含 ±Z），别再手写子集（2026-12-02）
-        if override not in m:
-            print(f"FRONT_AXIS_BAD {override}（可选 " + "/".join(sorted(m)) + "）")
+        # R38-F51：正面轴只能取**水平**轴（±X/±Y）。_AXIS_VEC 收口表含 ±Z，但 side/right
+        # 向量由 front 的水平分量旋转 90° 得到——front=±Z 时 side_dir/back_dir 全退成
+        # (0,0,0)，相机落包围盒中心、视线零向量 → 静默渲废图（不报错）。故此处显式拒 Z。
+        horiz = {"+X", "-X", "+Y", "-Y"}
+        if override not in horiz:
+            print(f"FRONT_AXIS_BAD {override}（正面轴只认水平轴 " + "/".join(sorted(horiz))
+                  + "；±Z 是上下方向不是「面朝哪边」）")
             return 2
-        front_dir = m[override]
+        front_dir = obj_facing._AXIS_VEC[override]
         side_dir = (-front_dir[1], front_dir[0], 0)
         back_dir = (-front_dir[0], -front_dir[1], 0)
         fsrc = f"override({override})"

@@ -83,8 +83,11 @@ def main():
     manual = str(P.get("facing_front", "") or "")
     if manual:
         import obj_facing
-        if manual not in obj_facing._AXIS_VEC:
-            print(f"BAD_FACING {manual}（只认 +X/-X/+Y/-Y，水平轴）")
+        # R38-F51：正面轴只认**水平**轴。报错文案一直自称「只认 +X/-X/+Y/-Y」，但原检查用
+        # 含 ±Z 的 _AXIS_VEC 收口表放行了 Z——front=±Z 时 right 向量退化成零，u=V@right 全零、
+        # model_w=0、相机中心==相机位置 → 静默出废图。补成与文案一致的水平轴白名单。
+        if manual not in {"+X", "-X", "+Y", "-Y"}:
+            print(f"BAD_FACING {manual}（只认 +X/-X/+Y/-Y，水平轴；±Z 是上下方向不是「面朝哪边」）")
             return 2
         v3 = obj_facing._AXIS_VEC[manual]
         f = np.array([v3[0], v3[1]], float)

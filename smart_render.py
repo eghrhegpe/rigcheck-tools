@@ -24,8 +24,21 @@ import sys
 from mathutils import Vector
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-IN = argv[argv.index("--in") + 1]
-OUTDIR = argv[argv.index("--outdir") + 1]
+
+
+def _req(name):
+    """取必需参数；漏参给用法提示后以 rc=2 退出（R38-F55：argv.index 漏参原本抛
+    ValueError 裸 traceback，Blender 下打印全堆栈、退出码也不是约定的 2）。"""
+    if name not in argv:
+        print(f"用法：blender -b --factory-startup -P smart_render.py -- "
+              f"--in <obj|glb> --outdir <绝对路径> [--weld 0.0001] [--yaw 180]")
+        print(f"缺必需参数 {name}")
+        sys.exit(2)
+    return argv[argv.index(name) + 1]
+
+
+IN = _req("--in")
+OUTDIR = _req("--outdir")
 WELD = float(argv[argv.index("--weld") + 1]) if "--weld" in argv else 0.0001
 YAW_DEG = float(argv[argv.index("--yaw") + 1]) if "--yaw" in argv else 180.0
 MARGIN = 1.05

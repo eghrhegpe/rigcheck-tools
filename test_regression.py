@@ -1014,6 +1014,23 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         self.assertNotIn("float(lo[2]), float(hi[2])", t, "不能硬编码第 3 轴当高度")
         self.assertIn("centroid_up", t, "碎壳判据按 centroid_up")
 
+    # ---- F51：手动正面轴入口只认水平轴（±Z 会让 side/right 退化成零向量 → 静默渲废图）----
+    def test_front_axis_manual_entrypoints_reject_z(self):
+        t = self._src("shot_turnaround.py")
+        self.assertIn('{"+X", "-X", "+Y", "-Y"}', t,
+                      "shot_turnaround --front-axis 手动段必须用水平轴白名单")
+        t2 = self._src("ref_overlay_render.py")
+        self.assertIn('{"+X", "-X", "+Y", "-Y"}', t2,
+                      "ref_overlay_render facing_front 手动段必须用水平轴白名单")
+
+    # ---- F55：smart_render 缺必需参数给用法提示 + rc=2（不裸 ValueError traceback）----
+    def test_smart_render_missing_arg_exits_cleanly(self):
+        t = self._src("smart_render.py")
+        self.assertIn("def _req", t, "必需参数必须走 _req 收口")
+        self.assertIn("sys.exit(2)", t, "缺参以 rc=2 退出")
+        self.assertNotIn("argv[argv.index(\"--in\") + 1]", t,
+                         "不能再用裸 argv.index 取 --in（漏参=裸 ValueError）")
+
 
 if __name__ == "__main__":
     import os as _os, sys as _sys
