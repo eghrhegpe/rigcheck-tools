@@ -100,6 +100,19 @@ class T2_权威源唯一(_Base):
         self.assertEqual(sum(1 for f in found if f["code"] == "N4"), 2)
 
 
+class T2b_资产级指针(_Base):
+    def test_outfit_without_own_pointer_falls_back_to_asset_level(self):
+        """主服装的 character_art 只写在资产级时，别把服装层多张判成「无从复核」。"""
+        self.png(ra.ART, "a.png")
+        self.png(ra.ART, "b-侧身.png")
+        self.png(ra.VIEW, "front.png")
+        (self.asset / "asset.json").write_text(json.dumps({"refs": {
+            "character_art": f"{OUTFIT}/参考图/{ra.ART}/a.png",
+            "outfits": {OUTFIT: {"views": {"front": f"{OUTFIT}/参考图/{ra.VIEW}/front.png"}}}}},
+            ensure_ascii=False), encoding="utf-8")
+        self.assertEqual([f for f in self.audit() if f["level"] == "hard"], [])
+
+
 class T3_输入源(_Base):
     def test_sheet_in_input_dir_is_hard(self):
         self.png(ra.ART, "a.png")

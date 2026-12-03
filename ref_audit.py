@@ -110,6 +110,10 @@ def audit_ref(d: Path, refs: dict, outfit: str, add, asset_level: bool = False) 
             # 同服装多张是允许的：AI 生成时挑一张，其余当备用视角（正视图遮手臂时用侧身）。
             # 脚本不替人删图，只钉住「挑的是哪张」可复核。
             ptr = _art_of(refs, outfit) if not asset_level else (refs.get("character_art") or "")
+            if not ptr and not asset_level:
+                # 主服装的 character_art 只写在资产级（茉子/芦花/战舰/莲 都是这么记的）
+                top = refs.get("character_art") or ""
+                ptr = top if top.startswith(f"{outfit}/") else ""
             registered = asset_level or outfit in (refs.get("outfits") or {})
             inside = (f"{slots.REF}/{art_dir.name}/" if asset_level
                       else f"{outfit}/{slots.REF}/{art_dir.name}/")
