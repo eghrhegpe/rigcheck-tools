@@ -21,8 +21,16 @@ act_name = o.get("action", "Idle")
 frame = int(o.get("frame", 1))
 top = int(o.get("top", 6))
 
-arm = next(ob for ob in bpy.data.objects if ob.type == "ARMATURE")
-ob = next(ob for ob in bpy.data.objects if ob.type == "MESH" and len(ob.data.vertices) > 1000)
+# R38-F18：裸 next() 在空场景/纯骨架件上抛 StopIteration（bpy -b 下是裸 traceback），
+# 对齐兄弟探针：找不到就明说缺什么、以错误码退出。
+arm = next((ob for ob in bpy.data.objects if ob.type == "ARMATURE"), None)
+ob = next((ob for ob in bpy.data.objects if ob.type == "MESH" and len(ob.data.vertices) > 1000), None)
+if arm is None:
+    print("没有 ARMATURE 对象——frame_worst 要绑好骨架的件，别喂骨架/空场景")
+    sys.exit(2)
+if ob is None:
+    print("没有 >1000 顶点的 MESH 对象——frame_worst 量的是网格边长，纯骨架件没有")
+    sys.exit(2)
 me = ob.data
 co = np.empty(len(me.vertices) * 3)
 me.vertices.foreach_get("co", co)

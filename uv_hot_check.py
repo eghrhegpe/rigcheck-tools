@@ -33,8 +33,8 @@ def main():
             await cdp.go(f"http://127.0.0.1:{a.serve_port}/?asset={quote(a.asset)}&tab=uv")
             ok = await cdp.wait("!!window.__viewerReady && !document.getElementById('uvHot').hidden "
                                 "&& document.querySelectorAll('[data-testid=vw-uv-hot-pt]').length > 0", 30)
-            check("A UV 页热区面板渲染出投影点", ok,
-                  f"ready={ok}, pts={await ev('document.querySelectorAll(\"[data-testid=vw-uv-hot-pt]\").length')}")
+            n_pts = await ev("document.querySelectorAll('[data-testid=vw-uv-hot-pt]').length")
+            check("A UV 页热区面板渲染出投影点", ok, f"ready={ok}, pts={n_pts}")
 
             shell = await ev("""(() => ({
               hidden: document.getElementById('uvHot').hidden,

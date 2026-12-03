@@ -201,6 +201,11 @@ if __name__ == "__main__":
     ap.add_argument("--verbose", action="store_true")
     a = ap.parse_args()
     root = Path(a.root).resolve()
+    # 六仓迁移（2026-12-03）：资产档迁 rigcheck-assets（平级仓，仓根=资产根）；
+    # 默认 cwd 主仓根扫不到真树时，回落到 rigcheck-assets。
+    probe = sorted(p for p in root.iterdir() if p.is_dir() and (p / "asset.json").is_file())
+    if not probe and (root / "rigcheck-assets").is_dir():
+        root = root / "rigcheck-assets"
     score, fail = run(root, a.verbose)
     run_synthetic(root)
     # R38-F63：本测试原先把 run() 的返回值整个丢掉 ⇒ 判定全 0 也退 0、selftest 打 ✓。

@@ -87,7 +87,7 @@ def aggregate(rep: dict) -> dict:
     }
 
 
-def uv_islands_of(udir: Path, read_stem: str):
+def uv_islands_of(udir: Path, read_stem: str, src_path=None):
     """从归口 UV 读数（reports/uv/<资产>/<stem>_uv.json）取岛数；缺读数/零 UV 返回 None。
 
     返回 (岛数, 新鲜度, 口径) 三元组，口径 = "welded"（OBJ rev3 起）| "raw"（GLB/旧读数）。

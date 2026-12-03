@@ -243,6 +243,14 @@ def main():
     extent = float((hi - lo).max()) or 1.0
     cm_per_unit = height_cm / extent
     tot3 = sum(area3.values()) or 1.0
+    # R38-F42：碎壳判据原本硬编码第 3 轴当「高度」——Y-up 件（仓库 Y-up/Z-up 两套约定并存）
+    # 上第 3 轴是前后向，「上部碎壳」会误标/漏标。按 part_peek 的动态 up 规则：
+    # 默认 up=Y（=1），只有另一轴显著更长（>1.15×）才切换；否则 Y 是默认 up。
+    ext = [float(hi[a] - lo[a]) for a in range(3)]
+    up = 1
+    cand = max(range(3), key=lambda a: ext[a])
+    if cand != 1 and ext[cand] > ext[1] * 1.15:
+        up = cand
 
     # ---------------- 逐壳 UV 足迹（栅格独占像素）----------------
     us = [u for u, _v in vts]
@@ -273,7 +281,7 @@ def main():
         d4 = math.sqrt((4096 ** 2) * foot / a3_cm2) if a3_cm2 > 0 and foot > 0 else None
         d2 = math.sqrt((2048 ** 2) * foot / a3_cm2) if a3_cm2 > 0 and foot > 0 else None
         acc = shell_centroid.get(sh)
-        cz = (acc[2] / acc[3]) if acc and acc[3] else 0.0
+        cup = (acc[up] / acc[3]) if acc and acc[3] else 0.0
         rows.append({
             "shell": sh,
             "area3_cm2": round(a3_cm2, 3),
@@ -283,7 +291,7 @@ def main():
             "uv_islands": len(shell_islands.get(sh, ())),
             "density_4k_px_per_cm": round(d4, 2) if d4 else None,
             "density_2k_px_per_cm": round(d2, 2) if d2 else None,
-            "centroid_z": round(cz, 5),
+            "centroid_up": round(cup, 5),
         })
 
     vals = [r["density_4k_px_per_cm"] for r in rows if r["density_4k_px_per_cm"]]
@@ -291,7 +299,7 @@ def main():
     for r in rows:
         r["density_rel_median"] = round((r["density_4k_px_per_cm"] or 0) / med, 3) if med else 0.0
 
-    zmin, zmax = float(lo[2]), float(hi[2])
+    up_min, up_max = float(lo[up]), float(hi[up])
     for r in rows:
         flags = []
         if r["density_rel_median"] >= 2.0:
@@ -300,7 +308,9 @@ def main():
             flags.append("UNDER_ALLOCATED")
         if r["uv_islands"] >= 8 and r["area3_share"] < 0.02:
             flags.append("MANY_ISLANDS_SMALL")
-        if zmax > zmin and (r["centroid_z"] - zmin) / (zmax - zmin) > 0.6 and r["area3_share"] < 0.005:
+        # 上部判据按动态 up 轴（R38-F42）：质心在身高 >60% 且面积 <0.5% = 碎壳候选。
+        if up_max > up_min and (r["centroid_up"] - up_min) / (up_max - up_min) > 0.6 \
+                and r["area3_share"] < 0.005:
             flags.append("FACE_FRAGMENT_SHELL")
         r["flags"] = flags
 

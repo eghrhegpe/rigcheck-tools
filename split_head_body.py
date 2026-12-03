@@ -8,7 +8,7 @@
 切面 = 高度分数 cut（up 轴自动判）；切面上方 = 头件；下方 = 身体件；切面补洞封口。
 产出 head_part.obj / body_part.obj / cut_stats.json。
 """
-import sys, os, json
+import sys, os, json, math
 
 argv = sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else []
 if len(argv) < 2:

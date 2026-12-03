@@ -47,7 +47,11 @@ def _md_files(root: Path, include_notes: bool) -> list[str]:
     out = []
     for p in root.rglob("*.md"):
         rel = p.relative_to(root).as_posix()
-        if any(seg in rel for seg in SKIP_DIRS):
+        # R38-F37：原来对整个路径做子串匹配——SKIP_DIRS 里有 'upstream'/'legacy'，
+        # docs/735-upstream_notes.md 这种文件名含目录名的文档被整篇误排除（漏扫）。
+        # 排除的是「目录段」，就按路径段比。
+        parts = rel.split("/")
+        if any(seg in parts for seg in SKIP_DIRS):
             continue
         if not include_notes and rel != "AGENTS.md" and not rel.startswith("docs/"):
             continue

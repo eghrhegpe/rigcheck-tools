@@ -17,7 +17,12 @@ from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI �
 
 
 o = opts()
-arm = next(ob for ob in bpy.data.objects if ob.type == "ARMATURE")
+# R38-F18：裸 next() 在无骨架场景上抛 StopIteration（bpy -b 下是裸 traceback）；
+# 对齐兄弟探针：找不到就明说缺什么、以错误码退出。
+arm = next((ob for ob in bpy.data.objects if ob.type == "ARMATURE"), None)
+if arm is None:
+    print("没有 ARMATURE 对象——pose_check 要绑好骨架的件，别喂白模/空场景")
+    sys.exit(2)
 want = o.get("bones", "upper_arm.R,forearm.R,hand.R").split(",")
 
 print("REST (armature space, m):")

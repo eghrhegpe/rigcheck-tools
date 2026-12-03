@@ -43,6 +43,23 @@ KEYS = ("一句话", "服役", "来源", "状态")
 _HDR_RE = re.compile(r"^>\s*(一句话|服役|来源|状态)\s*[：:]\s*(.*)$")
 
 
+def _write_preserve_eol(path: Path, text: str):
+    """写回文件，按**原主导行尾**还原（R38-F29）。
+
+    Path.write_text(encoding="utf-8") 默认 newline=None → Windows 上把 `\n` 翻译成 `\r\n`，
+    LF 文件被整体改写成 CRLF，`git diff` 变成全文重写——真改动被几百行假 diff 淹没。
+    原文件行尾从磁盘现读（in-memory text 已被 read_text 归一化成 `\n`，不能用来判）。
+    与 docgen._dominant_eol 同判据，但不 import docgen（避免 docgen→docs_meta→docgen 循环）。
+    """
+    with path.open("r", encoding="utf-8", errors="replace", newline="") as f:
+        raw = f.read()
+    crlf = raw.count("\r\n")
+    lf = raw.count("\n") - crlf
+    eol = "\r\n" if crlf > lf else "\n"
+    with path.open("w", encoding="utf-8", newline="") as f:
+        f.write(text.replace("\n", eol) if eol != "\n" else text)
+
+
 def headers_of(text: str) -> dict:
     """取文件里第一个连续的 `> key：value` 元数据块（H1 之后）。"""
     out = {}
@@ -188,7 +205,7 @@ def reclass(docs_dir: Path | None = None, dry: bool = False):
             continue
         new = re.sub(r"(?m)^(>\s*服役\s*[：:]\s*).*$", rf"\g<1>{want}", text, count=1)
         if not dry:
-            p.write_text(new, encoding="utf-8")
+            _write_preserve_eol(p, new)  # R38-F29：按原行尾写回，避免 LF 文件被全文改写
         changed.append((p.name, h["服役"], want))
     return changed
 
@@ -236,7 +253,7 @@ def archive(names: list[str], superseded_by: str, docs_dir: Path | None = None,
                 new = re.sub(r"(?m)^(>\s*状态\s*[：:]\s*.*)$",
                              rf"\g<1>（被 `{ref}` 取代，{superseded_by} 为现值）", new, count=1)
         if not dry:
-            p.write_text(new, encoding="utf-8")
+            _write_preserve_eol(p, new)  # R38-F29：按原行尾写回
         done.append((name, h["服役"]))
     return done
 
@@ -302,7 +319,7 @@ def seed(docs_dir: Path | None = None, readme: Path | None = None, dry: bool = F
         # H1 后原本紧跟空行的，去掉重复空行
         new = re.sub(r"\n{3,}", "\n\n", "\n".join(new) + ("\n" if text.endswith("\n") else "")).splitlines()
         if not dry:
-            p.write_text("\n".join(new) + "\n", encoding="utf-8")
+            _write_preserve_eol(p, "\n".join(new) + "\n")  # R38-F29：按原行尾写回
         added.append((p.name, svc))
     return {"added": added, "skipped": skipped, "nomatch": nomatch}
 

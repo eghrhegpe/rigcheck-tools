@@ -74,7 +74,9 @@ def main(argv=None) -> int:
                       "params": {"filepath": str(Path(a.out).resolve()), "max_size": a.size}}, **hp)
         else:
             raise SystemExit(f"未知子命令 {a.cmd}")
-    except (ConnectionRefusedError, socket.timeout) as ex:
+    except (ConnectionRefusedError, socket.timeout, RuntimeError) as ex:
+        # R38-F54：deadline 超时时 call() 抛 RuntimeError（没收到完整响应），
+        # 不接住 = 用户看到裸 traceback，而不是「桥没回话」的引导信息。
         print(f"连不上 {a.host}:{a.port} —— {ex}")
         print("检查：Blender 是否以 GUI 启动、插件是否启用、server 是否点了启动")
         return 2
