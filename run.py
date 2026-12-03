@@ -301,7 +301,11 @@ def cmd_status(a, json_out=_UNSET) -> int:
     if json_out is _UNSET:
         json_out = getattr(a, "json", None)
     root = Path(a.path)
-    doc = status_scan.scan_tree(root)
+    # 分层（2026-12-03）：auto = 仓根有 .invar-only 即按不变量层扫（交付件不在本层、不报红）
+    invar = {"invar": True, "full": False}.get(getattr(a, "layer", "auto"))
+    if invar is None:
+        invar = status_scan.is_invar_layer(root)
+    doc = status_scan.scan_tree(root, invar=invar)
     print(status_scan.render(doc))
     dest = Path(json_out) if json_out else REPORTS / "status.json"
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -1913,6 +1917,9 @@ def main(argv=None) -> int:
     s = sub.add_parser("status", help="全树状态刷新：阶段指针/版本链/悬空指针/待重生成清单（只读，不开 Blender）",
                        parents=[common])
     s.add_argument("path", nargs="?", default=".", help="资产树根")
+    s.add_argument("--layer", choices=["auto", "invar", "full"], default="auto",
+                   help="分层：auto=仓根有 .invar-only 即按不变量层（交付件不在本层）；"
+                        "invar/full 强制。不变量层只豁免交付指针，生成源丢了照样红")
     s.add_argument("--json", help="状态 json 输出位置（默认 _rigcheck/reports/status.json）")
     s.set_defaults(func=cmd_status)
 
