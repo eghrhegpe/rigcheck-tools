@@ -12,6 +12,7 @@ _rigcheck/reports/status.json）。独立调试：python -I _rigcheck/status_sca
 """
 # sha 已走 rigcheck_util.sha256_of（收敛 run._sha16/status_scan._sha256/backup_manifest 三份）
 import json
+import os
 import re
 import sys
 from datetime import datetime, timedelta
@@ -491,6 +492,53 @@ def _resolve_ptr(root: Path, d: Path, raw: str, bind_root: Path | None = None):
     return repo_rel(str(hit or cands[0])), hit
 
 
+def _index_binding(bind_root: Path | None) -> dict:
+    """绑定区索引 {文件名: [绝对 Path,...]}，只收**交付目录里**的文件（深度 ≤4）。
+
+    为什么需要它：物理分层后 `asset.json` 里的指针还是老写法
+    `资产/绑定成品/x.glb`，而文件已经在 `资产/服装/绑定工作区（线）/x.glb`。
+    人不该去手改 12 份 asset.json（改完还是得再改一次），所以按**槽位规则**回找：
+      绑定根/资产/服装/绑定工作区*/x.glb ｜ 绑定根/资产/绑定成品/x.glb
+    只认 `slots.DELIVER` 的目录名、跳过 `_`/`.` 开头的（`_待分线` 这类收纳区不参与），
+    命中多份时**不猜**——退回红并把候选报出来。
+
+    实测 12 资产 28 指针：直查 0.09s，本索引 0.4s（1.4GB 树只走目录不读文件）。
+    """
+    idx: dict[str, list[Path]] = {}
+    if bind_root is None or not Path(bind_root).is_dir():
+        return idx
+    root = Path(bind_root)
+    for dp, dns, fns in os.walk(root):
+        p = Path(dp)
+        try:
+            depth = len(p.relative_to(root).parts)
+        except ValueError:
+            continue
+        if depth > 4:
+            dns[:] = []
+            continue
+        dns[:] = [d for d in dns if not d.startswith(("_", "."))]
+        # 交付目录名两种形态都认：`绑定成品`（平铺）与 `绑定工作区（tripo-p2.0）`（按线分，带括号后缀）
+        if p is not root and any(p.name == d or p.name.startswith(d) for d in slots.DELIVER):
+            for f in fns:
+                idx.setdefault(f, []).append(p / f)
+    return idx
+
+
+def _pick_by_slot(bind_index, raw: str, rec: dict, flag, label: str):
+    """槽位规则回找唯一命中；0 命中返回 None（交给原判据），多命中报黄不猜。"""
+    if not bind_index or not slots.is_deliver_ptr(raw):
+        return None
+    cands = bind_index.get(Path(str(raw)).name) or []
+    if len(cands) == 1:
+        return cands[0]
+    if len(cands) > 1:
+        shown = ", ".join(repo_rel(str(c)) for c in cands[:3])
+        flag("yellow", "DELIVER_AMBIGUOUS",
+             f"{label}: 绑定区里同名件 {len(cands)} 份（{shown}）——按线分目录或改名后再认，脚本不替你挑")
+    return None
+
+
 def _prehash_pointers(root: Path, dirs, bind_root: Path | None = None) -> dict:
     """各资产 asset.json 指到的成品，先并发哈希一次 → {path 字符串: sha256}。
 
@@ -628,7 +676,7 @@ def load_adrs(root: Path) -> list:
 
 def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
                adrs: list | None = None, invar: bool = False,
-               bind_root: Path | None = None) -> dict:
+               bind_root: Path | None = None, bind_index: dict | None = None) -> dict:
     rec = {"dir": d.name, "flags": [], "actions": [], "out_of_layer": 0}
     pre_sha = pre_sha or {}
 
@@ -697,6 +745,15 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
                     ent["mtime"] = _mt(hit).isoformat(timespec="seconds")
                 else:
                     ent["exists"] = False
+                    _hit = _pick_by_slot(bind_index, raw, rec, flag, label)
+                    if _hit is not None:
+                        ent["exists"] = True
+                        ent["path"] = repo_rel(str(_hit))
+                        ent["resolved_by"] = "槽位回找"
+                        ent["mb"] = round(_hit.stat().st_size / 1048576, 1)
+                        ent["mtime"] = _mt(_hit).isoformat(timespec="seconds")
+                        out[key] = ent
+                        continue
                     if invar and key != "vrm" and is_deliver_ptr(raw):
                         # 分层：交付件不属于不变量层，指针悬空是定义不是缺陷 → 只记数、不报红
                         ent["layer"] = "out"
@@ -1444,11 +1501,13 @@ def scan_tree(root: Path, invar: bool | None = None,
         else:
             others.append(d.name)
     pre_sha = _prehash_pointers(root, asset_dirs, bind_root)
+    bind_index = _index_binding(bind_root)
     adrs = load_adrs(root)
     assets = []
     for d in asset_dirs:
         try:
-            assets.append(scan_asset(root, d, pre_sha, adrs, invar=invar, bind_root=bind_root))
+            assets.append(scan_asset(root, d, pre_sha, adrs, invar=invar,
+                                 bind_root=bind_root, bind_index=bind_index))
         except Exception as e:
             assets.append({"dir": d.name, "flags": [{"level": "yellow",
                           "code": "SCAN_ERROR", "msg": f"扫描失败: {e!r}"}],
