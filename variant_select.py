@@ -87,7 +87,7 @@ def aggregate(rep: dict) -> dict:
     }
 
 
-def uv_islands_of(udir: Path, read_stem: str):
+def uv_islands_of(udir: Path, read_stem: str, src_path=None):
     """从归口 UV 读数（reports/uv/<资产>/<stem>_uv.json）取岛数；缺读数/零 UV 返回 None。
 
     返回 (岛数, 新鲜度, 口径) 三元组，口径 = "welded"（OBJ rev3 起）| "raw"（GLB/旧读数）。
@@ -125,6 +125,17 @@ def uv_islands_of(udir: Path, read_stem: str):
         return int(v), "unpinned", basis   # 旧口径存量（2026-12-02 前）：判不了新鲜，别当现行判据
     if int(d.get("tool_rev") or 0) != uv_peek.UV_TOOL_REV:
         return int(v), "rev_skew", basis
+    # R38-F20：原版只比 tool_rev 就判 fresh，漏了 src_sha——源件被替换/重导（同路径新内容）后
+    # 岛数仍标 fresh 上屏，违反 docs/720「新鲜度靠 src_sha+tool_rev 判」。对齐 readout_freshness：
+    # 有指纹且不符 → stale；无指纹 → unpinned（别把存量读成现行判据）。
+    if d.get("src_sha"):
+        p = Path(src_path) if src_path else None
+        if not (p and p.is_file()):
+            return int(v), "missing", basis
+        if sha256_of(p, short=16) != d.get("src_sha"):
+            return int(v), "stale", basis
+    else:
+        return int(v), "unpinned", basis
     return int(v), "fresh", basis
 
 
@@ -166,10 +177,18 @@ def build(root: Path, rec: dict, dups: set | None = None, inner: dict | None = N
         md_rel = str(md.get("dir") or "").replace("\\", "/")
         prefix = md_rel[len(adir) + 1:] if adir and md_rel.startswith(adir + "/") else md_rel
         inner_stems = inner.get(md["dir"], set())
+        # R38-F61：与 variant_scan._iter_source_variants 对称——同 stem 双格式（v1.obj+v1.glb）
+        # 的读数名带格式标记，读侧也要按同规则拼，否则找不到文件。
+        stem_exts: dict[str, set[str]] = {}
+        for _n in (md.get("objs") or []) + (md.get("glbs") or []):
+            _s = os.path.splitext(os.path.basename(str(_n).replace("\\", "/")))[0]
+            stem_exts.setdefault(_s, set()).add(os.path.splitext(str(_n).replace("\\", "/"))[1].lower())
         for n in (md.get("objs") or []) + (md.get("glbs") or []):
             base_stem = os.path.splitext(os.path.basename(n))[0]
             inner_dup = base_stem in inner_stems
             read_stem = variant_readout_stem(md["dir"], n, base_stem in dups, inner_dup)
+            if len(stem_exts.get(base_stem, set())) > 1:
+                read_stem = f"{read_stem}{os.path.splitext(str(n).replace(r'\\', '/'))[1].lower()}"
             jp = pdir / (read_stem + "_parts.json")
             if not jp.is_file():
                 continue
@@ -189,7 +208,8 @@ def build(root: Path, rec: dict, dups: set | None = None, inner: dict | None = N
             # 混元批与 Tripo 批有无 UV 的组合差太大，硬排序会把零 UV 件全排到尾部假赢。
             # 带新鲜度（uv_uv freshness）：旧口径/缺指纹的岛数标注 unpinned/rev_skew，
             # **跨源比岛数是不同量纲**（评审 B4-#3），同源内比较才有效。
-            isl, isl_fresh, isl_basis = uv_islands_of(udir, read_stem)
+            src_full = root / md["dir"] / n   # 源件盘上路径：n 相对 md["dir"]，拼出真源件给 src_sha 判据
+            isl, isl_fresh, isl_basis = uv_islands_of(udir, read_stem, src_full)
             if isl is not None:
                 variants[-1]["uv_islands"] = isl
                 variants[-1]["uv_freshness"] = isl_fresh

@@ -136,6 +136,26 @@ class RealTree(unittest.TestCase):
         self.assertNotIn("\n| [`ADR-", outside, "块外又手写了一行决策表")
 
 
+class InlineMarkerTest(unittest.TestCase):
+    """R38-F23 回归钉：行内块记号**带空格**也必须被解析。
+
+    旧 INLINE_RE 只认 `<!--auto:X-->`；照块级写法写成 `<!-- auto:X -->…<!-- /auto -->`
+    时，整块既不渲染也不触发「有记号没解析」护栏（护栏只认行首），table 静默判绿。
+    """
+
+    def test_spaced_inline_marker_parsed(self):
+        text = "工具 <!-- auto:tool-count -->190<!-- /auto --> 个脚本"
+        m = docgen.INLINE_RE.search(text)
+        self.assertIsNotNone(m, "带空格的行内记号没被解析（R38-F23）")
+        self.assertEqual(m.group("name"), "tool-count")
+
+    def test_no_space_form_still_parsed(self):
+        text = "工具 <!--auto:tool-count-->190<!--/auto--> 个"
+        m = docgen.INLINE_RE.search(text)
+        self.assertIsNotNone(m)
+        self.assertEqual(m.group("name"), "tool-count")
+
+
 if __name__ == "__main__":
     import os
     os.chdir(HERE.parent)

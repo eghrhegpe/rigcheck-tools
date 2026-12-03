@@ -215,6 +215,33 @@ class DeadEvidenceTest(unittest.TestCase):
         self.assertIn("a.json", dead)
         self.assertIn("b.json", dead)
 
+    def test_same_line_bracket_declaration_does_not_carry_to_sibling(self):
+        """R38-F11 回归钉：同句两指针、只在 a 的括号里自陈 → b 照红。
+
+        旧判据把当前指针的路径还原成裸名留在残文里，`_named_in` 对当前指针
+        恒真 ⇒ 「本行有措辞」就豁免同行全部指针。
+        """
+        body = "读数：`reports/dead_ff_a.json`（已出库）、`reports/dead_ff_b.json`\n"
+        rel = self._doc("100-ff.md", body)
+        dead = self._dead(rel, body)
+        self.assertIn("dead_ff_b.json", dead)
+        self.assertNotIn("dead_ff_a.json", dead)
+
+    def test_collective_inside_bracket_does_not_cover_outside_name(self):
+        """R38-F24 回归钉：集合词「均已」写在 a 的括号里 → 括号外的 b 照红。"""
+        body = "读数：`reports/dead_gg_a.json`（均已出库）、`reports/dead_gg_b.json`\n"
+        rel = self._doc("100-gg.md", body)
+        dead = self._dead(rel, body)
+        self.assertIn("dead_gg_b.json", dead)
+        self.assertNotIn("dead_gg_a.json", dead)
+
+    def test_collective_outside_brackets_still_covers_both(self):
+        """集合词在括号外、与两个指针同句 → 两个都豁免（既有约定，别修过头）。"""
+        body = ("读数落 `reports/dead_hh_a.json` 与 `reports/dead_hh_b.json`，"
+                "这两个读数均已出库。\n")
+        rel = self._doc("100-hh.md", body)
+        self.assertEqual([], self._dead(rel, body))
+
     def test_path_is_not_a_naming(self):
         """⚠ 回归钉：指针**自己的路径**不算点名。
 
@@ -248,6 +275,10 @@ class DeadEvidenceTest(unittest.TestCase):
         """
         body = ("机读读数 `reports/gone.json` 已按 `docs/219` 账/料判据出库（料不进库），"
                 "现存可点证据为 `reports/gone_pics/` 内 8 张对照图。\n")
+        # R38-F11 修正：这句里的 gone_pics/ 是**现存**证据，夹具里必须真的建出来。
+        # 旧判据「同行有措辞就豁免所有指针」把它一起吞了，所以夹具一直没建也不红——
+        # 那是 bug 掩盖，不是夹具正确。
+        (self.root / "_rigcheck" / "reports" / "gone_pics").mkdir()
         rel = self._doc("100-y.md", body)
         self.assertEqual([], self._dead(rel, body))
 
@@ -375,6 +406,35 @@ class DeadEvidenceTest(unittest.TestCase):
         body = "读数落 `_rigcheck/reports/gone.json`，结论见此。\n"
         rel = self._doc("100-ah.md", body)
         self.assertIn("gone.json", self._dead(rel, body))
+
+
+class DocNumberRefTest(unittest.TestCase):
+    """R38-F26 回归钉：4 位编号（docs/1000+）的引用必须被认出来。
+
+    旧正则 `\\d{3}` 只收三位 ⇒ 36 处 `docs/1001` 之类的裸引用**从不被检查**，
+    文档被删也不会红。放宽到 `\\d{3}` 或 `1\\d{3}`（不认 2026-12-01 这类日期、
+    不认 8123 这类端口号）。
+    """
+
+    def test_four_digit_tokens_recognized(self):
+        body = "见 `1001` 与 `1001-multi_outfit_delivery_schema_2026-12-01.md`。"
+        toks = [m.group(1) for m in docs_lint.RE_REF_BT.finditer(body)]
+        self.assertIn("1001", toks)
+        self.assertIn("1001-multi_outfit_delivery_schema_2026-12-01.md", toks)
+
+    def test_date_and_port_not_mistaken_for_doc_numbers(self):
+        body = "端口 `8123`；日期 `2026-12-01`；另一个 `2026-12-01b`。"
+        toks = [m.group(1) for m in docs_lint.RE_REF_BT.finditer(body)]
+        self.assertEqual([], toks)
+
+    def test_resolve_four_digit_and_section_suffix(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            (d / "1001-foo_bar.md").write_text("# x\n", encoding="utf-8")
+            idx = docs_lint._doc_index(d)
+            self.assertEqual(docs_lint._resolve("1001", idx), "1001-foo_bar.md")
+            self.assertEqual(docs_lint._resolve("1001-S2", idx), "1001-foo_bar.md")
+            self.assertIsNone(docs_lint._resolve("1009", idx))
 
 
 if __name__ == "__main__":

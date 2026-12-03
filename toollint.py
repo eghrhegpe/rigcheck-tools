@@ -48,10 +48,27 @@
     说 python 却碰 bpy = 进程内 import 当场炸；说 blender 却不碰 = 白起一次 Blender。
     台账只登记 15 件、盘上 66 件 import bpy——差额只报数不判红（一次性试验件无需进编排表），
     但这个数就是「要不要开 Blender 只能读源码」的真实水位，收敛它才算收口。
+16. **读数指纹双键**（`docs/720`，实现见 `readout_fp_baseline.py`）：读数 JSON 必须同时带
+    输入件指纹（`src_sha*`）与判据版本（`*rev*`），否则读数认不出「是同一份输入的同一套判据出的」。
+17. **脚本收编只拦增量**（2026-12-03，docs/738 方案 C / R39-F4）：根级脚本冻结进
+    `scripts_root_baseline.FROZEN`，**名单外新增且没有入口**的即硬红；存量未收编只报数。
+    「有入口」的口径：进 `rigcheck_tools.TOOLS` 台账 / 被别的根级脚本 import 或字面量引用 /
+    `test_*.py`（`run.py selftest` 逐个跑）/ `viewer_*_check.py`（独立 CLI）。
+    **为什么不直接「未收编 > 0 就红」**：那会当场红 105 件 ⇒ doctor 立刻 ❌ ⇒ 硬红变噪音
+    （`docs/181` §四④）；只罚增量、不罚存量，硬红才可执行（机制照抄 `docs/218` §二）。
+18.–23. **R38 审计派生规则组**（`docs/739`，实现体在 `toollint_rules.py`）：
+    18 退出码契约（`SystemExit(字符串)` ⇒ rc=1，而 run.py 只拦 rc≥2 ⇒ deliver 假绿）、
+    19 脚本式测试的 `__main__` 必须传失败码（否则 selftest 对判据漂移零判别力）、
+    20 死兜底（`seq[0] or cand[0]` / `.get(k, {}).get(x)` 不防 None）、
+    21 多边形面积须用三角扇（全部顶点对求和会让 quad 1.5×、五边形 2.17×）、
+    22 原子写临时名必须唯一（固定 `.tmp` 并发互踩）、
+    23 `asset.json` 的 `files.*` 指针必须是仓根相对（资产目录相对会被
+    `_resolve_ptr` 三态容错藏住）。
+    存量按**文件计数**冻结在 `toollint_rules_baseline.STOCK`（只减不增）。
 
 退出码：索引缺失或 Blender 旁路或台账不一致或存盘件踩默认或 UV 镜像漂移或判据镜像漂移
 或 manifest refs 入口洗交付段或未绑定名字或读数含仓内绝对路径或 reports 根级冒出名单外散件
-或宿主声明分叉 → 1；其余只告警。
+或宿主声明分叉或**新增未收编的根级脚本**或**规则 18–23 出现基线外新增** → 1；其余只告警。
 """
 from __future__ import annotations
 
@@ -73,7 +90,102 @@ def _scripts(here: Path):
     return sorted(p.stem for p in here.glob("*.py") if p.name != "__init__.py")
 
 
+def _script_refs(here: Path):
+    """每个根级脚本「提到」了哪些别的脚本 stem（import / "x.py" 字面量）。
+
+    单源：规则 7（tools-registry 的孤儿候选）与规则 17（增量收编闸）都用它。
+    """
+    refs = {}
+    for p in here.glob("*.py"):
+        if p.name == "__init__.py":
+            continue
+        t = p.read_text(encoding="utf-8", errors="replace")
+        mentioned = set(re.findall(r"^\s*(?:from|import)\s+([A-Za-z0-9_]+)", t, re.M))
+        mentioned |= set(re.findall(r'["\']([A-Za-z0-9_]+)\.py["\"]', t))
+        refs[p.stem] = mentioned
+    return refs
+
+
+def _entry_kind(here: Path, stem: str) -> str:
+    """孤儿脚本「其实怎么被跑」的五分（R40 复核：未收编 112 里只有一小撮真无入口）。
+
+    - test    → `run.py selftest` 逐个 subprocess 跑
+    - viewer  → `viewer_*_check.py --json` 独立 CLI
+    - blender → `blender -b --python x.py` 直跑（无 `__main__` 守卫也正常）
+    - cli     → `python x.py`
+    - lib     → 纯库件：既无 `__main__` 也不碰 bpy（真·无入口）
+
+    **别把「没有 Python 入口」直接说成「没有入口」**：Blender 侧脚本靠 `-b --python` 跑，
+    它们没有 `if __name__` 守卫是常态（docs/738 病灶 1 的复算就是按这条拆的）。
+    """
+    text = (here / f"{stem}.py").read_text(encoding="utf-8", errors="replace")
+    if stem.startswith("test_"):
+        return "test"
+    if stem.startswith("viewer_") and stem.endswith("_check"):
+        return "viewer"
+    if re.search(r"^\s*(?:import bpy|from bpy\b)", text, re.M):
+        return "blender"
+    if re.search(r"^if __name__\s*==\s*['\"]__main__['\"]", text, re.M):
+        return "cli"
+    return "lib"
+
+
 # ------------------------------------------------------------------ 规则 1
+def check_scripts_increment(root: Path, here: Path):
+    """规则 17：脚本收编**只拦增量**（docs/738 方案 C / R39-F4）。
+
+    为什么不是「未收编 > 0 就硬红」：那会当场红 105 件 ⇒ doctor 立刻 ❌ ⇒ 硬红变噪音
+    （docs/181 §四④）。**只罚增量、不罚存量**，硬红才是可执行的。
+    机制照抄 `reports_root_baseline.py`（docs/218 §二）的成熟先例：
+    冻结名单 + 「名单外新增 ⇒ 红」+ 「名单缺项随删随更」。
+
+    判据「有入口」的口径（比工具现在的 `unreferenced` 宽，因为**实测那个数虚高**）：
+      · 在 `rigcheck_tools.TOOLS` 台账里 ⇒ 收编；
+      · 被任何其它根级脚本 import / 字面量引用 ⇒ 有入口；
+      · `test_*.py` ⇒ 有入口（`run.py selftest` 的 `HERE.glob("test_*.py")` 逐个跑）；
+      · `viewer_*_check.py` ⇒ 有入口（独立 `--json` CLI，AGENTS 明写）。
+    ⇒ 存量 105 件里其实只有几十件真的「谁也调不到」；本规则只拦**新增**且真的没入口的。
+    """
+    res = {"new_unregistered": [], "stock_unregistered": [], "dropped": [],
+           "n_scripts": 0, "error": ""}
+    try:
+        from scripts_root_baseline import FROZEN
+    except Exception as e:  # noqa: BLE001
+        res["error"] = f"无法 import scripts_root_baseline：{e}"
+        return res
+    try:
+        import rigcheck_tools
+    except Exception as e:  # noqa: BLE001
+        res["error"] = f"无法 import rigcheck_tools：{e}"
+        return res
+
+    scripts = _scripts(here)
+    res["n_scripts"] = len(scripts)
+    tool_stems = {m["file"][:-3] for m in rigcheck_tools.TOOLS.values()}
+    refs = _script_refs(here)
+    reachable = set(tool_stems)
+    for stem, mentioned in refs.items():
+        if stem in tool_stems:
+            continue
+        reachable |= {m for m in mentioned if m in set(scripts)}
+
+    def has_entry(stem):
+        if stem in tool_stems:
+            return True
+        if stem.startswith("test_"):          # run.py selftest 逐个跑
+            return True
+        if stem.startswith("viewer_") and stem.endswith("_check"):
+            return True
+        return any(stem in ms for src, ms in refs.items() if src != stem)
+
+    unregistered = {s for s in scripts if not has_entry(s)}
+    frozen = set(FROZEN)
+    res["new_unregistered"] = sorted((unregistered & set(scripts)) - frozen)
+    res["stock_unregistered"] = sorted((unregistered & set(scripts)) & frozen)
+    res["dropped"] = sorted(frozen - set(scripts))
+    return res
+
+
 def check_index(root: Path, here: Path):
     docs_dir = root / "docs"
     doc = next(iter(sorted(docs_dir.glob("016-*.md"))), None) if docs_dir.is_dir() else None
@@ -163,6 +275,68 @@ def check_docs_work_refs(root: Path):
     return stale
 
 
+# ------------------------------------------------------------------ 规则 21
+DOCS_REF_RE = re.compile(
+    r"docs/((?:decisions/|critiques/|vrm-tutorial/)?(?:ADR-\d+|\d{2,4})(?:/[A-Za-z0-9]+)?)")
+_SKIP_REF_PREFIX = ("decisions/", "critiques/", "vrm-tutorial/")
+
+
+def _doc_ids(docs: Path) -> set:
+    """主仓 docs 树里的三位/四位编号集合（文件名前缀，到第一个 - _ . 为止）。"""
+    ids = set()
+    for p in docs.rglob("*.md"):
+        m = re.match(r"(\d{2,4})[-_.]", p.name)
+        if m:
+            ids.add(m.group(1))
+        elif re.fullmatch(r"\d{2,4}\.md", p.name):
+            ids.add(p.name[:-3])
+    return ids
+
+
+def check_docs_refs(root: Path, here: Path):
+    """工具仓注释里引用的 `docs/NNN`：主仓找不到 = 跨仓引用漂移（ADR-005 选项 A 的机器检查）。
+
+    为什么要有（ADR-005 背景 1）：工具仓注释引主仓 docs 编号，主仓改号/改名时没人管，
+    漂移是常态（`docs/130` 实际是 `138`，人工核对才发现）。两仓分治下 docslint 只查主仓
+    内部互引，跨仓这一半一直是裸奔；这条规则把它补上。
+
+    口径（都是为了不误报，误报一次这条规则就会被关掉）：
+      - 只扫 `_rigcheck/*.py` 的**非测试件**：`test_*.py` 里的 `docs/9NN-x.md` 是合成夹具；
+      - `docs/173/174` 这种「一句话写两号」按 `/` 拆开分别判；
+      - `docs/ADR-00X` 去 `docs/decisions/` 里按前缀找；
+      - `docs/142/E7` 这类子项编号不在文件名里，判不了就放过（只判到节号为止）；
+      - 找不到主仓 `docs/` 返回 None = 无法判定，**不是通过**（工具仓单独 checkout 属正常）。
+    """
+    docs = root / "docs"
+    if not docs.is_dir():
+        return None
+    ids = _doc_ids(docs)
+    dec = docs / "decisions"
+    adrs = {p.name for p in dec.glob("*.md")} if dec.is_dir() else set()
+    bad = []
+    for p in sorted(here.glob("*.py")):
+        if p.name.startswith("test_"):
+            continue
+        for no, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            for m in DOCS_REF_RE.finditer(line):
+                ref = m.group(1)
+                if ref.startswith(_SKIP_REF_PREFIX):
+                    ref = ref.split("/", 1)[1]
+                cands = [ref]
+                if "/" in ref and all(re.fullmatch(r"[A-Za-z0-9]+", c) for c in ref.split("/")):
+                    cands = ref.split("/")      # 173/174 这类双号缩写
+                for c in cands:
+                    if c.startswith("ADR-"):
+                        ok = any(c in name for name in adrs)
+                    elif re.fullmatch(r"\d{2,4}", c):
+                        ok = c in ids
+                    else:
+                        continue                # 142/E7：节号/子项，判不了就不报
+                    if not ok:
+                        bad.append((p.name, no, c))
+    return bad
+
+
 # ------------------------------------------------------------------ 规则 6
 NONGBK = "✓⚠→❌✅✗"
 BPY_RE = re.compile(r"^\s*(import .*\bbpy\b|from mathutils)", re.M)
@@ -180,7 +354,10 @@ def check_stdio_guard(here: Path):
         if p.name == "toollint.py":
             continue
         t = p.read_text(encoding="utf-8", errors="replace")
-        if '__main__' not in t or not any(c in t for c in NONGBK):
+        # 「有 __main__ 入口」要认**真正的入口块**，不是文件里出现过这个字符串——
+        # 讲这条规则的模块（toollint_rules.py 的 docstring 引用了 `if __name__ == "__main__":`）
+        # 会被子串判据误判成直跑件（R38 新规则接入时实测）。
+        if not re.search(r"(?m)^if\s+__name__\s*==", t) or not any(c in t for c in NONGBK):
             continue
         if BPY_RE.search(t):
             continue
@@ -201,7 +378,7 @@ def check_tools_registry(root: Path, here: Path):
     只告警不阻断：大量一次性试验/独立入口本就无需进编排表，硬红会把 toollint 变噪音。
     """
     res = {"missing": [], "bad_entry": [], "unreferenced": 0, "dup_candidates": [],
-           "n_tools": 0, "n_scripts": 0, "error": ""}
+           "breakdown": {}, "n_tools": 0, "n_scripts": 0, "error": ""}
     try:
         import rigcheck_tools
     except Exception as e:  # noqa: BLE001
@@ -227,15 +404,7 @@ def check_tools_registry(root: Path, here: Path):
     scripts = _scripts(here)
     res["n_scripts"] = len(scripts)
     tool_stems = {m["file"][:-3] for m in tools.values()}
-    # 每个文件「提到」哪些脚本 stem（import / "x.py" 字面量）
-    refs = {}
-    for p in here.glob("*.py"):
-        if p.name == "__init__.py":
-            continue
-        t = p.read_text(encoding="utf-8", errors="replace")
-        mentioned = set(re.findall(r"^\s*(?:from|import)\s+([A-Za-z0-9_]+)", t, re.M))
-        mentioned |= set(re.findall(r'["\']([A-Za-z0-9_]+)\.py["\']', t))
-        refs[p.stem] = mentioned
+    refs = _script_refs(here)
     orphans_all = []
     for stem in scripts:
         if stem in tool_stems or stem == "rigcheck_tools":
@@ -244,6 +413,12 @@ def check_tools_registry(root: Path, here: Path):
         if not referenced_elsewhere:
             orphans_all.append(stem)
     res["unreferenced"] = len(orphans_all)
+    # R40 复核：「未收编 112」不是 112 个「没有入口」——测试件有 selftest、viewer 检查有 CLI、
+    # Blender 侧脚本靠 `-b --python` 跑。按「实际怎么跑」五分，只有 lib 才是真无入口。
+    kinds = {"test": 0, "viewer": 0, "blender": 0, "cli": 0, "lib": 0}
+    for stem in orphans_all:
+        kinds[_entry_kind(here, stem)] += 1
+    res["breakdown"] = kinds
     # 只把「名字套着另一个脚本」的列出来——真正值得人看的重复/包装器气味（如 anim_probe_glb ⊃ anim_probe）。
     # R17-F2：双向前缀——基名在前的变体（xyz_probe 包装 probe）同样算候选，别只认「基名+后缀」一种命名。
     stems = set(scripts)
@@ -860,7 +1035,86 @@ def check_unbound_names(here: Path):
     return sorted(hits)
 
 
-REPO_PREFIXES = ("d:/gamedev/assets-3d-model/",)   # 归一化（反斜杠→正斜杠 + 小写）后的仓根前缀
+# 渲染口径三消费者（2026-12-03 收口：口径单源 render_common.py，`1007`）
+RENDER_CONSUMERS = ("view_compare.py", "mesh_render.py", "shot_turnaround.py")
+# 不许在消费者脚本里内联再抄的光照/相机赋值（值域=render_common 的两套 setup + create_ortho_cam）
+RENDER_INLINE_PATTERNS = [
+    re.compile(r"\.render\.engine\s*="),
+    re.compile(r"sh(ading)?\.\w+\s*="),           # scene.display.shading.* 逐参数
+    re.compile(r"\bsingle_color\s*="),
+    re.compile(r"\bbackground_color\s*=\s*\("),   # 只盯元组赋值，字符串变量名不误伤
+    re.compile(r"\bcurvature_(ridge|valley)_factor\s*="),
+    re.compile(r"\btaa_render_samples\s*="),
+    re.compile(r"\bview_transform\s*="),
+    re.compile(r"""bpy\.data\.lights\.new\(\s*["']sun"""),
+    re.compile(r"""bpy\.data\.cameras\.new\([^)]*\)\s*$"""),  # 自建相机走 create_ortho_cam
+]
+
+
+def check_render_common_mirror(here: Path):
+    """规则 15：渲染口径单源（2026-12-03 收口，`1007` / docs/016 渲染簇）。
+
+    动因：mesh_render / shot_turnaround / view_compare 各自复制 Workbench/EEVEE 光照参数，
+    view_compare 初版就漏抄了 mesh_render 的 `show_object_outline=False` 与 `render_aa="16"`
+    ——「复制口径」当场分叉的实例。收口后单源在 render_common.py，消费者只许 import 调用。
+
+    白名单制（不是全仓扫描）：ref_overlay_render 是轮廓蒙版专用通道，灰色值有意不同，
+    不归本闸管；以后新增渲染消费者就往 RENDER_CONSUMERS 里加。
+    返回漂移列表；render_common.py 本体缺失同样算漂移（防删单源退回各自内联）。
+    """
+    rc_file = here / "render_common.py"
+    if not rc_file.is_file():
+        return ["render_common.py 缺失（口径单源本体，别删）"]
+    rtext = rc_file.read_text(encoding="utf-8", errors="replace")
+    bad = []
+    for fn in ("setup_gray_workbench", "setup_tex_eevee", "create_ortho_cam"):
+        if f"def {fn}(" not in rtext:
+            bad.append(f"render_common.py 缺 {fn}()（消费者都在 import 它）")
+    for name in RENDER_CONSUMERS:
+        p = here / name
+        if not p.is_file():
+            bad.append(f"{name} 不在盘（登记在册的口径消费者）")
+            continue
+        text = p.read_text(encoding="utf-8", errors="replace")
+        if "import render_common" not in text:
+            bad.append(f"{name} 未 import render_common（口径脱源）")
+        for i, ln in enumerate(text.splitlines(), 1):
+            s = ln.strip()
+            if s.startswith("#") or "render_common." in s:
+                continue   # 注释与单源调用不算内联
+            for pat in RENDER_INLINE_PATTERNS:
+                if pat.search(ln):
+                    bad.append(f"{name}:{i} 内联渲染参数 `{s[:60]}`（改 render_common 单源，别在此再抄）")
+                    break
+    return bad
+
+
+def _repo_prefixes(root: Path) -> tuple:
+    """仓根前缀（归一化：反斜杠→正斜杠 + 小写），**运行时算，不写死字面量**。
+
+    R38-F10：本条闸门原先把仓根写死成一台机器的路径字面量 ⇒ 仓 clone 到别处
+    （换盘符 / 换目录 / Linux）后，**仓内绝对路径全体漏检**——一条「为可移植性而设」
+    的闸门自己绑死了一台机器，与 AGENTS「路径只写仓库相对路径」方向相反。
+    写侧单源是 `rigcheck_util.repo_rel()`（运行时按 `__file__` 算），闸门侧现在同源。
+
+    返回 `(带斜杠前缀元组, 仓根整值元组)`：
+      ① 带尾斜杠的仓根前缀（「…/assets-3d-model/xxx」形态）；
+      ② 仓根**整值**（「"root": "…/assets-3d-model"」，无尾斜杠，前缀匹配抓不到）。
+
+    **两个变体都留**：`root` 原样与 `resolve()` 后各一份。Windows 上短名
+    （`C:/Users/ZHUJIE~1/…`）与长名（`c:/users/zhujieling11/…`）指向同一处，
+    读数里两种写法都可能出现——只留一份 ⇒ 另一种形态全体漏检。
+
+    仓外路径（PMX 商用样本合集、`C:/Users/…`）**不算违规**——只能存绝对。
+    """
+    root = Path(root)
+    cands = []
+    for p in (root.as_posix(), Path(root).resolve().as_posix()):
+        p = p.rstrip("/").lower()
+        if p and p not in cands:
+            cands.append(p)
+    slash = tuple(c + "/" for c in cands)
+    return slash, tuple(cands)
 
 
 def check_readout_abs_paths(root: Path):
@@ -882,17 +1136,23 @@ def check_readout_abs_paths(root: Path):
                 txt = txt.replace("//", "/")
         except OSError:
             continue
-        for pre in REPO_PREFIXES:
-            if pre in txt:
-                # 抓一处样本行给人看（别只报文件名，改起来不知道改哪个字段）
-                ln = next((i for i, l in enumerate(txt.splitlines(), 1) if pre in l), 0)
-                seg = txt.split(pre, 1)[1].split('"', 1)[0][:60]
-                bad.append((p.relative_to(root).as_posix(), ln or "?", seg))
+        hit = None
+        slash, roots = _repo_prefixes(root)
+        for pre in slash:
+            if pre and pre in txt:
+                hit = pre
                 break
+        if hit:
+            # 抓一处样本行给人看（别只报文件名，改起来不知道改哪个字段）
+            ln = next((i for i, l in enumerate(txt.splitlines(), 1) if hit in l), 0)
+            seg = txt.split(hit, 1)[1].split('"', 1)[0][:60]
+            bad.append((p.relative_to(root).as_posix(), ln or "?", seg))
         else:
             # 仓根整值无尾斜杠（"root": "D:\\GameDev\\assets-3d-model"）不被带斜杠前缀抓到（218）
-            if '"d:/gamedev/assets-3d-model"' in txt:
-                bad.append((p.relative_to(root).as_posix(), "?", "<仓根整值>"))
+            for rv in roots:
+                if rv and '"%s"' % rv in txt:
+                    bad.append((p.relative_to(root).as_posix(), "?", "<仓根整值>"))
+                    break
     return bad
 
 
@@ -1035,6 +1295,19 @@ def run(root: Path, here: Path) -> int:
             print(f"   …… 其余 {len(stale) - 20} 条略")
     print(f"toollint/docs-work-refs：{len(stale)}")
 
+    drefs = check_docs_refs(root, here)
+    if drefs is None:
+        print("[SKIP] toollint/docs-refs：找不到主仓 docs/（工具仓单独 checkout 属正常）")
+    else:
+        if drefs:
+            rc = 1
+            print(f"× 工具仓引用的 docs 编号主仓找不到 {len(drefs)} 处（跨仓引用漂移，ADR-005 背景 1）：")
+            for f, no, ref in drefs[:20]:
+                print(f"   - {f}:{no}  docs/{ref}")
+            if len(drefs) > 20:
+                print(f"   …… 其余 {len(drefs) - 20} 处略")
+        print(f"toollint/docs-refs：悬空 {len(drefs)}")
+
     unguarded = check_stdio_guard(here)
     if unguarded:
         rc = 1
@@ -1069,6 +1342,36 @@ def run(root: Path, here: Path) -> int:
         print(f"toollint/tools-registry：台账 {tres['n_tools']} / 盘上 {tres['n_scripts']} / "
               f"缺文件 {len(tres['missing'])} / 坏entry {len(tres['bad_entry'])} / "
               f"未收编 {tres['unreferenced']}（疑似重复 {len(tres['dup_candidates'])}）")
+        bd = tres.get("breakdown") or {}
+        if bd:
+            print("  未收编口径：" + " / ".join(
+                f"{label} {bd.get(key, 0)}"
+                for key, label in (("test", "测试(selftest)"), ("viewer", "viewer CLI"),
+                                   ("blender", "Blender 直跑"), ("cli", "独立 CLI"),
+                                   ("lib", "纯库(真无入口)"))))
+
+    # ── 规则 17：脚本收编只拦增量（存量不罚）──
+    sinc = check_scripts_increment(root, here)
+    if sinc["error"]:
+        rc = 1
+        print("× " + sinc["error"])
+    else:
+        if sinc["new_unregistered"]:
+            rc = 1
+            print(f"× 新增未收编的根级脚本 {len(sinc['new_unregistered'])} 个"
+                  "（基线外新增 = 这次会话写的新件；要么登记进 rigcheck_tools.TOOLS、"
+                  "要么挂 run.py 子命令、要么进 docs/016 索引——见 scripts_root_baseline.py 头注）：")
+            for s in sinc["new_unregistered"]:
+                print("   - " + s + ".py")
+        if sinc["stock_unregistered"]:
+            print(f"· 存量未收编 {len(sinc['stock_unregistered'])} 个"
+                  "（基线内，只报数不红——只罚增量不罚存量，docs/218 §二「冻结即止损」）："
+                  "…… 其余略")
+        if sinc["dropped"]:
+            print(f"· 冻结名单里已不在盘的 {len(sinc['dropped'])} 个"
+                  "（基线随删随更；确认已归档再改 scripts_root_baseline.py）：…… 其余略")
+        print(f"toollint/scripts-increment：新增未收编 {len(sinc['new_unregistered'])} / "
+              f"存量未收编 {len(sinc['stock_unregistered'])} / 名单缺项 {len(sinc['dropped'])}")
 
     bdep_mis, bdep_undecl, bdep_total = check_blender_dep(here)
     if bdep_mis:
@@ -1222,6 +1525,56 @@ def run(root: Path, here: Path) -> int:
         if len(unbound) > 20:
             print(f"   …… 其余 {len(unbound) - 20} 处略")
     print(f"toollint/unbound-name：未绑定 {len(unbound)}")
+
+    rcm = check_render_common_mirror(here)
+    if rcm:
+        rc = 1
+        print(f"× 渲染口径脱源 {len(rcm)} 处（灰模/带材质光照与正交相机单源在 render_common.py，"
+              f"三脚本只许 import 调用，不许内联再抄——2026-12-03 view_compare 漏抄 outline/aa 的教训，`1007`）：")
+        for n in rcm[:20]:
+            print(f"   - {n}")
+        print(f"toollint/render-common-mirror：漂移 {len(rcm)}")
+    else:
+        print("toollint/render-common-mirror：三脚本口径同源 render_common")
+
+    # ── 规则 18–23：R38 审计派生规则组（实现体 toollint_rules.py；存量按文件计数冻结）──
+    # 为什么按「文件计数」而不是逐行白名单：行号会随无关编辑漂移，逐行名单一漂就误报
+    # 「新增」；计数只拦「同一文件里这类写法又变多了」。实际 < 允许 ⇒ 提示下调名单。
+    import toollint_rules as trules
+    import toollint_rules_baseline as trbase
+    r38 = [
+        ("exit-code", "SystemExit(字符串) 的退出码是 1，而 run.py 只拦 rc≥2（deliver 会假绿）",
+         trules.check_exit_code_contract(here)),
+        ("test-exit", "test_*.py 的 __main__ 不传失败码（selftest 对判据漂移零判别力）",
+         trules.check_test_exit_code(here)),
+        ("dead-fallback", "死兜底 seq[0] or cand[0] / .get(k, {}).get(x)（值为 None 时崩）",
+         trules.check_dead_fallback(here)),
+        ("polygon-fan", "多边形面积按「全部顶点对」求和（应为三角扇：quad 1.5× / 五边形 2.17×）",
+         trules.check_polygon_area_fan(here)),
+        ("atomic-tmp", "原子写临时名是定值（并发写同一目标互踩，应带 pid/uuid）",
+         trules.check_atomic_tmp_unique(here)),
+        ("asset-ptr", "files.* 指针是资产目录相对（规范 = 仓根相对，docs/714）",
+         trules.check_asset_ptr_canonical(root)),
+    ]
+    for key, why, hits in r38:
+        stock = dict(trbase.STOCK.get(key) or {})
+        byfile = {}
+        for h in hits:
+            byfile[h[0]] = byfile.get(h[0], 0) + 1
+        new_n = sum(max(0, n - stock.get(f, 0)) for f, n in byfile.items())
+        stock_n = sum(min(n, stock.get(f, 0)) for f, n in byfile.items())
+        if new_n:
+            rc = 1
+            print(f"× {why}：新增 {new_n} 处（存量 {stock_n} 处已冻结）：")
+            for f, ln, what in hits:
+                if byfile.get(f, 0) <= stock.get(f, 0):
+                    continue   # 该文件仍在存量内，不逐条打
+                print(f"   - {f}:{ln}  {what}")
+        down = sorted(f for f, n in byfile.items() if n < stock.get(f, 0))
+        if down:
+            print(f"· toollint/{key} 名单可下调：{', '.join(down)}"
+                  "（实际低于名单值 → 改小 toollint_rules_baseline.STOCK）")
+        print(f"toollint/{key}：新增 {new_n} / 存量 {stock_n}")
     return rc
 
 

@@ -236,7 +236,8 @@ def render(r):
             "BLOCKED": f"{n_b} 项阻断——先处理再重跑本命令"}[r["verdict"]]
     lines.append(f"判定 {r['verdict']}：{tail}")
     lines.append("人工出口（工具不判）：灰模正/背目视完整 + 三视角并排对照 参考图/views/ 无面桥嫌疑"
-                 "（s3-inspection §对照闸；白模 overlay 是待建能力）")
+                 "（s3-inspection §对照闸；白模对照已接——离线等价物 _rigcheck/view_compare.py --mode gray，"
+                 "叠加尺子 run.py overlay）")
     return "\n".join(lines)
 
 

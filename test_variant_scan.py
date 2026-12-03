@@ -201,5 +201,20 @@ if __name__ == "__main__":
     ap.add_argument("--verbose", action="store_true")
     a = ap.parse_args()
     root = Path(a.root).resolve()
-    run(root, a.verbose)
+    # 六仓迁移（2026-12-03）：资产档迁 rigcheck-assets（平级仓，仓根=资产根）；
+    # 默认 cwd 主仓根扫不到真树时，回落到 rigcheck-assets。
+    probe = sorted(p for p in root.iterdir() if p.is_dir() and (p / "asset.json").is_file())
+    if not probe and (root / "rigcheck-assets").is_dir():
+        root = root / "rigcheck-assets"
+    score, fail = run(root, a.verbose)
     run_synthetic(root)
+    # R38-F63：本测试原先把 run() 的返回值整个丢掉 ⇒ 判定全 0 也退 0、selftest 打 ✓。
+    # 2026-12-03 实测：真树 12 件 × 5 策略 = 60 格**全部 0**（资产已服装层化，
+    # 而本文件内置的策略只扫资产根的 `生成源*`；生产扫描器两种形状都吃）——
+    # 一个结构性回归就这样在「✓ 通过」后面躺了不知多久。故补两条出口：
+    if not score:
+        sys.exit(2)
+    if sum(score.values()) == 0:
+        print("\n× 真树上 5 个策略全部收 0 件 —— 不是「策略都不行」，是树形与策略不匹配"
+              "（检查资产是否已改成 服装层/ 结构，而策略仍在资产根找 `生成源*`）。")
+        sys.exit(1)

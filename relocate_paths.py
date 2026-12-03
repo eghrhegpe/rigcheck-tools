@@ -5,9 +5,13 @@
 2026-12-02 起四个探针 + status 指针都走它）。存量读数（2026-12-02 实测 `reports/**/*.json` 495 份里
 266 份含绝对路径、其中 **519 处指向本仓库内**、206 处指向仓外）不会自己变，换机即废。
 
-**只动这一种值**：整串以本仓库根开头（`D:/GameDev/assets-3d-model/…` 或反斜杠写法）。
+**只动这一种值**：整串以本仓库根开头（形如 `<仓根>/…`，反斜杠写法同样认）。
 仓外路径（PMX 商用样本合集、`C:/Users/…`）**保留绝对**——`repo_rel` 的语义就是「仓库外才留绝对」，
 强行相对化会得到一个无法解析的悬空串。
+
+**基准跟着 `--root` 走**（R38-F25）：`--root` 不只改扫描目录，**也改相对化基准**——
+判「在仓内」与写回都用该根；否则拿别的仓跑本脚本时既判不中（干跑 0 处）、
+判中也按错误的根写回（静默改错）。
 
 **格式守恒**：逐文件先做「解析 → 原样再序列化」往返测试，只有字节一致才改写
 （本仓读数有两种形态：`write_json` 的紧凑 `ensure_ascii=False` 与历史缩进件）。
@@ -36,7 +40,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rigcheck_util import REPO_ROOT, ensure_utf8_stdio, repo_rel  # noqa: E402
+from rigcheck_util import REPO_ROOT, ensure_utf8_stdio  # noqa: E402
 
 # 读数的两种已知序列化形态；往返测试命中哪种就用哪种回写
 FORMS = (
@@ -48,32 +52,68 @@ FORMS = (
 DEFAULT_GLOBS = ("_rigcheck/reports/**/*.json", "*/asset.json")   # 相对仓库根（本工具在 _rigcheck/ 下，别把两段拼反）
 
 
-def _in_repo(val: str) -> bool:
-    n = val.replace("\\", "/")
-    root = REPO_ROOT.as_posix().rstrip("/") + "/"
-    return n.startswith(root) and len(n) > len(root)
+def _root_variants(root: Path) -> list:
+    """仓根的字符串形态：原样 + resolve() 后（Windows 短名/长名各一份）。
+
+    用**字符串**前缀判，不走 `Path.relative_to`：后者在 Windows 上对
+    短名/长名、大小写都敏感 ⇒ 同一处目录会判成「不在仓内」，
+    相对化静默不生效（R38-F25 修完仍会漏的另一半）。
+    """
+    root = Path(root)
+    out = []
+    for p in (root.as_posix(), Path(root).resolve().as_posix()):
+        p = p.rstrip("/")
+        if p and p not in out:
+            out.append(p)
+    return out
 
 
-def walk_transform(node, stats):
+def _rel(v: str, root: Path) -> str:
+    """按给定仓根做相对化（`rigcheck_util.repo_rel` 的 root 参数化版本）。
+
+    R38-F25：`repo_rel` 的基准写死在 `rigcheck_util.REPO_ROOT`（= 本脚本所在仓），
+    而 `--root` 只改扫描目录 ⇒ 拿另一个仓跑本脚本时，**判「在仓内」用的是 A 仓的根、
+    相对化也按 A 仓的根**，于是对 B 仓的路径既判不中（干跑 0 处）、
+    即使判中也按错误的根写回（静默改错）。这里让基准跟着 `--root` 走。
+
+    仓外路径**原样保留**（含其原有大小写与分隔符）——仓外只能存绝对
+    （`repo_rel` 的语义），强行相对化会得到无法解析的悬空串。
+    """
+    n = str(v).replace("\\", "/")
+    for r in _root_variants(root):
+        if n.lower().startswith(r.lower() + "/"):
+            return n[len(r) + 1:]
+    return v
+
+
+def _in_repo(val: str, root: Path = None) -> bool:
+    root = Path(root) if root else REPO_ROOT
+    n = str(val).replace("\\", "/")
+    return any(n.lower().startswith(r.lower() + "/") and len(n) > len(r) + 1
+               for r in _root_variants(root))
+
+
+def walk_transform(node, stats, root: Path = None):
     """就地改写 dict/list 里的仓内绝对路径字符串，返回命中数。"""
+    root = Path(root) if root else REPO_ROOT
     if isinstance(node, dict):
         for k, v in node.items():
             if isinstance(v, str):
-                if _in_repo(v):
-                    node[k] = repo_rel(v)
+                if _in_repo(v, root):
+                    node[k] = _rel(v, root)
                     stats["hits"] += 1
                     stats["keys"][k] = stats["keys"].get(k, 0) + 1
             else:
-                walk_transform(v, stats)
+                walk_transform(v, stats, root)
     elif isinstance(node, list):
         for i, v in enumerate(node):
             if isinstance(v, str):
-                if _in_repo(v):
-                    node[i] = repo_rel(v)
+                if _in_repo(v, root):
+                    node[i] = _rel(v, root)
                     stats["hits"] += 1
                     stats["keys"]["[]"] = stats["keys"].get("[]", 0) + 1
             else:
-                walk_transform(v, stats)
+                walk_transform(v, stats, root)
     return stats
 
 
@@ -85,7 +125,13 @@ def main(argv=None):
                     help="相对仓库根的匹配式，可多次；默认 _rigcheck/reports/**/*.json 与 */asset.json")
     ap.add_argument("--root", default=None, help="仓库根（默认取 rigcheck_util.REPO_ROOT）")
     a = ap.parse_args(argv)
+    # **别 resolve()**：Windows 短名（`C:/Users/ZHUJIE~1/…`）与长名
+    # （`C:/Users/zhujieling11/…`）指向同一处，但 resolve() 只给长名，
+    # 而读数里两种写法都可能出现 ⇒ 只留长名会漏掉短名形态的仓内路径。
+    # 相对化基准的两种形态由 `_root_variants` 一并给出。
     root = Path(a.root) if a.root else REPO_ROOT
+    if not root.is_absolute():
+        root = Path.cwd() / root
     pats = a.glob or DEFAULT_GLOBS
 
     files = []
@@ -119,12 +165,12 @@ def main(argv=None):
         form = next((f for f in FORMS
                      if json.dumps(data, **f).replace("\n", eol) == text), None)
         if form is None:
-            if _has_in_repo(data):
+            if _has_in_repo(data, root):
                 n_skip_fmt += 1
                 skipped.append(p.relative_to(root).as_posix())
             continue
         local = {"hits": 0, "keys": {}}
-        walk_transform(data, local)
+        walk_transform(data, local, root)
         if not local["hits"]:
             n_clean += 1
             continue
@@ -133,7 +179,7 @@ def main(argv=None):
         for k, v in local["keys"].items():
             stats["keys"][k] = stats["keys"].get(k, 0) + v
         if a.write:
-            tmp = str(p) + ".tmp"
+            tmp = f"{p}.tmp{os.getpid()}"   # R38-F1：临时名带 pid，别与并发写者抢同一 .tmp
             out = json.dumps(data, **form).replace("\n", eol)
             with open(tmp, "wb") as f:
                 f.write(out.encode("utf-8"))
@@ -155,12 +201,13 @@ def main(argv=None):
     return 0
 
 
-def _has_in_repo(node) -> bool:
+def _has_in_repo(node, root: Path = None) -> bool:
+    root = Path(root) if root else REPO_ROOT
     if isinstance(node, dict):
-        return any(_has_in_repo(v) for v in node.values())
+        return any(_has_in_repo(v, root) for v in node.values())
     if isinstance(node, list):
-        return any(_has_in_repo(v) for v in node)
-    return isinstance(node, str) and _in_repo(node)
+        return any(_has_in_repo(v, root) for v in node)
+    return isinstance(node, str) and _in_repo(node, root)
 
 
 if __name__ == "__main__":

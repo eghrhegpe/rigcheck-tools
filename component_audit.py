@@ -100,14 +100,18 @@ def main():
             m = inv == ci
             idx = np.nonzero(m)[0]
             bi = idx[bad[idx]]
-            hist = np.bincount(dom[idx], minlength=len(names))
-            hb = np.bincount(dom[bi], minlength=len(names))
+            # R38-F16：dom=-1 = 无权重顶点。np.bincount 把 -1 当索引用会 ValueError，
+            # 整个体检中断；而无权重顶点正是本脚本该报的常态（结构闸门 UNWEIGHTED_VERTS）。
+            ow = dom[idx] >= 0
+            hist = np.bincount(dom[idx][ow], minlength=len(names))
+            hb = np.bincount(dom[bi][dom[bi] >= 0], minlength=len(names))
+            unw = int((~ow).sum())
             top_all = [(names[i], int(hist[i])) for i in np.argsort(-hist)[:3] if hist[i] > 0]
             top_bad = [(names[i], int(hb[i])) for i in np.argsort(-hb)[:3] if hb[i] > 0]
             lo, hi = co[idx].min(0) * 1000, co[idx].max(0) * 1000
             print(f"  #{ci:<6} n={int(cnt[ci]):>7} bad={int(bad_per[ci]):>6} "
                   f"({100.0 * bad_per[ci] / max(1, cnt[ci]):5.1f}%)")
-            print(f"        块内骨   : {top_all}")
+            print(f"        块内骨   : {top_all}" + (f"（无权重顶点 {unw}）" if unw else ""))
             print(f"        坏点骨   : {top_bad}")
             print(f"        bbox mm  : x[{lo[0]:.0f},{hi[0]:.0f}] "
                   f"y[{lo[1]:.0f},{hi[1]:.0f}] z[{lo[2]:.0f},{hi[2]:.0f}]")

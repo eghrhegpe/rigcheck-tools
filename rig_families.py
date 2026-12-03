@@ -52,6 +52,15 @@ CORE = {"upperarm", "forearm", "thigh", "calf"}
 
 TOO_DOMINANT_PCT = 40.0
 
+# 判据版本（R39-F1 / docs/738 方案 A）：**改 FAMILIES / CORE / TOO_DOMINANT_PCT
+# 或下面任何一条家族判词 ⇒ 必须 bump 这个串**。
+# 为什么要它：本文件是 `glb_gate` 的判据侧，族表一改，同一份字节就会拿到另一套判词，
+# 而冻结读数里原本没有版本号 ⇒ 谁也查不出（实测：鞍马小春同一 sha，asset.json 记 PASS、
+# 今日 gate 记 FAIL，成因就是这里的 CORE/EMPTY_CHAIN）。
+# 形态同 `glb_uv_peek.REV`：语义日期串，比手写整数抗「忘记 +1」。
+# 抄进冻结副本的键：`checks.glb_gate.rule_deps.rig_families`。
+RIG_FAMILIES_REV = "2026-12-03b"
+
 _PREFIX = ("def-", "org-", "mch-", "j_bip_c_", "j_bip_l_", "j_bip_r_")
 
 
@@ -69,7 +78,10 @@ def family_of(bone: str):
 
 
 def _suffix(bone: str) -> int:
-    m = re.search(r"[._](\d+)$", bone)
+    # R38-F59：不要求 `.`/`_` 分隔符——`Spine01` 与 `spine.006` 都必须是同一把尺子。
+    # 旧正则只认带分隔符的编号，`Spine01..06` 全部回 0；配合稳定排序，头颈回退的
+    # 「末骨=head / 倒数第二=neck」就变成「取决于传入顺序」，打乱输入头颈直接互换。
+    m = re.search(r"(\d+)$", bone)
     return int(m.group(1)) if m else 0
 
 
@@ -89,7 +101,21 @@ def classify_all(names) -> dict:
     于是颈族恒为 0，闸门对芦花的 luhua_textured_v3..v7 全线误报 EMPTY_CHAIN。
     """
     cls = {n: family_of(n) for n in names}
-    if any(c[0] in ("head", "neck") for c in cls.values()):
+    # R38-F58：颈/头族若**整族都是 twist/tweak 形态**，它们不是代偿子骨，而是唯一承重骨。
+    # Tripo 源的颈骨就叫 NeckTwist01/02（无任何非 twist 颈骨），若全判 helper，
+    # 颈族 own=0 → 被 TWIST_FED/EMPTY_CHAIN 冤枉。只在该族没有别的非辅助骨时提升；
+    # `head_ik`/`neck_ik` 这种 ik 辅助骨不提升（仍归 F67 的辅助骨口径）。
+    for _fam in ("neck", "head"):
+        _mem = [n for n, c in cls.items() if c[0] == _fam]
+        if _mem and all(c[1] for c in (cls[n] for n in _mem)):
+            for n in _mem:
+                low = n.lower()
+                if "twist" in low or "tweak" in low:
+                    cls[n] = (_fam, False)
+    # R38-F67：只认**非辅助**的 head/neck 命名骨。`head_ik`/`neck_ik` 是 IK 链常见辅助骨，
+    # family_of 会把它们判成 head/neck 且 is_helper=True；旧判据不看 is_helper，
+    # 于是这类骨架的回退整段跳过，DEF-spine.005/.006 留在 spine 族 → head 整族 0 权重误报。
+    if any(c[0] in ("head", "neck") and not c[1] for c in cls.values()):
         return cls
     spine = [n for n, c in cls.items() if c[0] == "spine" and not c[1]]
     spine.sort(key=_suffix)
@@ -132,10 +158,13 @@ def verdict(mass: dict, total: float | None = None, names=None) -> dict:
             lvl = "FAIL" if fam in CORE else "WARN"
             flags.append(f"EMPTY_CHAIN:{fam}（整族 0 权重）")
             findings.append((lvl, "EMPTY_CHAIN", f"{fam} 整族 0 权重：这条链在引擎里不会动"))
-        elif own < 1.0 and hlp > 0:
-            # 主骨贡献几乎为零，形变全靠同族 twist/tweak 子骨（Tripo 的典型病灶）
+        elif own < 1.0 and hlp > 5.0:
+            # 主骨贡献几乎为零，形变全靠同族 twist/tweak 子骨（Tripo 的典型病灶）。
+            # R38-F66：阈值按口径 >5%（原实现 >0 会把 0.9% 的正常微量 twist 承重判成失能）；
+            # FAIL 只属 CORE 铰链，其余族只 WARN——与 docstring 的级别表一致。
+            lvl = "FAIL" if fam in CORE else "WARN"
             flags.append(f"TWIST_FED:{fam}（主骨 {own}% / twist 子骨 {hlp}%）")
-            findings.append(("FAIL", "TWIST_FED",
+            findings.append((lvl, "TWIST_FED",
                              f"{fam} 主骨自身仅 {own}%，同族 twist 子骨吃 {hlp}%——"
                              "主骨转动不直接驱动形变，铰链处没有权重过渡（整条肢体刚性平移）"))
         elif own < 1.0 and fam in CORE:
@@ -154,7 +183,9 @@ def verdict(mass: dict, total: float | None = None, names=None) -> dict:
                              f"{b} 单骨吃 {pct:.1f}% 权重（>{TOO_DOMINANT_PCT:.0f}%）："
                              "整片糊在一根骨上，弯曲会整块拖动"))
 
-    hard = any(f.startswith(("TWIST_FED", "EMPTY_CHAIN")) for f in flags)
+    # R38-F66：verdict 只跟 findings 的**级别**走（FAIL 才算硬伤）。
+    # 旧写法按 flag 文本前缀判，非 CORE 的 WARN 也会把整副骨架打成 SUSPECT。
+    hard = any(lvl == "FAIL" for lvl, _, _ in findings)
     return {
         "families": rows,
         "flags": flags,

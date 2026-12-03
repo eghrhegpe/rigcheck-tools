@@ -55,13 +55,28 @@ def _iter_source_variants(root: Path, rec: dict, dups: set, inner: dict):
     那会丢 sorted 顺序保证）；UV 吃 objs+glbs。
     惰性：每 model_dir 内联构造，不预收集全树——保持「三处各扫各的」现存语义，
     中途文件增删时各循环的可见集合互不影响。
+
+    R38-F61：同一 model_dir 里 `v1.obj` 与 `v1.glb`（同一 stem、不同格式，同一变体的两种
+    落盘）共用一个 stem → 两件写进**同一个** `<stem>_parts.json`，后扫的覆盖先扫的。这里
+    按 stem 预检本源内的格式冲突，命中就给 stem 加 `.obj/.glb` 格式标记（重名前缀叠加时
+    仍以 variant_readout_stem 的前缀为准，格式标记贴在 stem 尾）。注意 duplicate_variant_scope
+    已按 (stem,ext) 判重名，obj/glb 不再互判「重名」——这里是补它管不到的「读数落盘路径
+    只有 stem 不含扩展名」这一层。
     """
     for md in rec.get("model_dirs") or []:
         mdp = root / md["dir"]
-        for o in sorted(mdp / n for n in (md.get("objs") or []) + (md.get("glbs") or [])):
+        names = (md.get("objs") or []) + (md.get("glbs") or [])
+        # 本源内 stem→扩展名集合：命中 >1 扩展名的 stem 才需要在读数名里标格式
+        stem_exts: dict[str, set[str]] = {}
+        for n in names:
+            stem = os.path.splitext(os.path.basename(str(n).replace("\\", "/")))[0]
+            stem_exts.setdefault(stem, set()).add(os.path.splitext(str(n).replace("\\", "/"))[1].lower())
+        for o in sorted(mdp / n for n in names):
             rel = str(o.relative_to(mdp)).replace("\\", "/")
             stem = variant_readout_stem(
                 md["dir"], rel, o.stem in dups, o.stem in inner.get(md["dir"], set()))
+            if len(stem_exts.get(o.stem, set())) > 1:
+                stem = f"{stem}{o.suffix.lower()}"   # 同 stem 双格式：读数名标格式，免互相覆盖
             yield o, rel, stem
 
 
@@ -124,14 +139,18 @@ def scan_asset(root: Path, rec: dict, force: bool, no_diff: bool) -> dict:
         import contextlib, io
         with contextlib.redirect_stdout(io.StringIO()):   # 探针打印不进汇总
             if o.suffix.lower() == ".glb":
-                glb_uv_peek.main(str(o), json_out=str(udst))
+                # uvmap 出图与 JSON 同名同目录（--uvmap 的 PNG 不进库，720 判据）：
+                # 缺图时 UV 页热区给可复制出图命令，不再是「无岛分色图」死区（茉子 v4-2k 实锤，C2）。
+                glb_uv_peek.main(str(o), json_out=str(udst), uvmap_out=str(udst.with_suffix(".png")))
             else:
                 uv_peek.main(str(o), json_out=str(udst))
         out["uv"] += 1
 
     # ── 同批基准版线索（docs/717）——UV 读数落定后再聚合，uv_islands/uv_freshness 才是现算的 ──
     # （write_selection 内部读 UV 读数 uv_islands_of；放 UV 循环前会拿到旧 json——
-    #   e388093 修过的顺序 bug，重构不许退回。）
+    #   e388093 修过的顺序 bug，重构不许退回。
+#   注：该哈希属 2026-12-03 压缩前的工具仓历史，已不可解析；
+#   「UV 循环先于 selection 聚合」这条判据现以本行注释与代码为准。）
     if variant_select.write_selection(root, rec, dups, inner):
         out["selection"] += 1
 
@@ -144,7 +163,9 @@ def scan_asset(root: Path, rec: dict, force: bool, no_diff: bool) -> dict:
             os.makedirs(udir, exist_ok=True)
             import contextlib, io
             with contextlib.redirect_stdout(io.StringIO()):   # 探针打印不进汇总
-                glb_uv_peek.main(str(gp), json_out=str(dst))
+                # 指针件与生成源变体同一口径：--uvmap 出图与 JSON 同名同目录（PNG 不进库，720 判据），
+                # 缺图时 UV 页热区给可复制出图命令，不再「无岛分色图」死区（茉子 v4-2k 实锤，C2）。
+                glb_uv_peek.main(str(gp), json_out=str(dst), uvmap_out=str(dst.with_suffix(".png")))
             out["uv"] += 1
         else:
             out["skipped"] += 1

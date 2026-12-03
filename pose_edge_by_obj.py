@@ -85,12 +85,15 @@ def main():
             continue
         l0 = edge_lengths(c0, ed0)
         l1 = edge_lengths(co, ed)
-        d = np.abs(l1 - l0)
+        # R38-F14：riglib.edge_lengths 返回**米**，而 gate 与全部打印都是 **mm**。
+        # 原先 d 未乘 1000 就与 gate 比、又按 mm 打印 ⇒ 50mm 撕裂显示成 0.05mm/gt=0，
+        # 主指标在这条读数通道完全失守。米→毫米只在这一处换，判据与打印共用 d。
+        d = np.abs(l1 - l0) * 1000.0
         # 同步量“接缝错位”：相邻两顶点位移向量之差。
         # 硬分段（每块 100% 一根骨）边长完全不变，但整块会滑开，边长判据看不见。
         da = co[ed[:, 0]] - c0[ed0[:, 0]]
         db = co[ed[:, 1]] - c0[ed0[:, 1]]
-        jump = np.linalg.norm(da - db, axis=1)
+        jump = np.linalg.norm(da - db, axis=1) * 1000.0
         rows.append((float(d.max()), float(np.percentile(d, 99)),
                      int((d > gate).sum()) if gate is not None else None,
                      float(jump.max()), name))

@@ -1,5 +1,5 @@
 # AI生成
-"""test_uv_peek — uv_peek 的「岛数双口径 + 未焊误报」回归测试（2026-12-02，UV_TOOL_REV 3）
+"""test_uv_peek — uv_peek 的「岛数双口径 + 未焊误报」回归测试（2026-12-02，UV_TOOL_REV 4）
 
 **背景**：rev2 的 `island_inflated` 用 `weld_shells < islands//2 and (dup>=20% or
 islands/shells>=10)` 判「未焊件」。壳/岛比不是焊接判据——已焊件一壳多岛是 UV 缝的正常

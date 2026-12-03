@@ -77,10 +77,17 @@ def fit_obj(path: str, bones: int | None = None):
         lvl = "OK"
         try:
             import uv_peek
-            from rigcheck_util import UV_ISLAND_GATE
+            from rigcheck_util import UV_ISLAND_GATE, load_obj_faces
             fv, fvt, vt, n_v, _mtl, _tex = uv_peek.parse_uv(path)
-            isl = uv_peek.uv_island_count(fv, fvt, vt, n_v)
-            det += f"；UV 岛 {isl:,}"
+            isl_raw = uv_peek.uv_island_count(fv, fvt, vt, n_v)
+            # R38-F57：闸门认**焊后**口径（docs/723）——传 0.1mm weld_remap，别拿原始索引
+            # 口径判：未焊件同坐标重复顶点把岛数切碎虚高，会与 uv_peek 的结论相反。
+            try:
+                _weld = load_obj_faces(path)[3]
+                isl = uv_peek.uv_island_count(fv, fvt, vt, n_v, weld_remap=_weld)
+            except Exception:
+                isl = isl_raw
+            det += f"；UV 岛 {isl:,}" + (f"（焊后；原始 {isl_raw:,}）" if isl != isl_raw else "")
             if isl > UV_ISLAND_GATE:
                 lvl = "WARN"
                 det += f"（> {UV_ISLAND_GATE} 禁采样型取色/反投，AGENTS 岛数闸门）"

@@ -118,6 +118,22 @@ class StageRead(unittest.TestCase):
             codes, _ = _codes(root)
             self.assertIn("STAGE_LEDGER_MISSING", codes)
 
+    def test_hint_is_copy_pasteable(self):
+        """提示语照抄必须能跑：`manifest.py` 的 `--asset` 是必填参数，漏了就 argparse 直接退。
+
+        2026-12-03 实测踩过：照抄 status 的提示只会得到 `error: the following arguments
+        are required: --asset`，等于把修法写成一段跑不通的命令。
+        """
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _mk(root, {})
+            _, rec = _codes(root)
+            hints = [f["msg"] for f in rec["flags"] if f["code"] == "STAGE_LEDGER_MISSING"]
+            self.assertTrue(hints)
+            for h in hints:
+                if "manifest.py" in h:
+                    self.assertIn("--asset", h, h)
+
     def test_match_is_quiet(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

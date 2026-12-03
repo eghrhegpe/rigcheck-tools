@@ -14,6 +14,7 @@ R9-F4 之前曾有两条互不相认的路径（下列是历史，不是现状�
 from __future__ import annotations
 
 import os
+import re
 import shutil
 from pathlib import Path
 
@@ -25,6 +26,12 @@ _OTHER = (Path("/Applications/Blender.app/Contents/MacOS/Blender"),
           Path("/usr/bin/blender"),
           Path("/usr/local/bin/blender"),
           Path("/snap/bin/blender"))
+
+
+def _ver_key(p: Path):
+    """'Blender 4.10/blender.exe' → (4, 10)；解析不出数字的排最后（正数升序里用 (-1,) 垫底）。"""
+    nums = re.findall(r"\d+", p.parent.name)
+    return tuple(int(x) for x in nums) if nums else (-1,)
 
 
 def try_find():
@@ -39,7 +46,10 @@ def try_find():
     cands = []
     for root in _WIN_ROOTS:
         if root.exists():
-            cands += sorted(root.glob("Blender */blender.exe"), reverse=True)
+            # R38-F60：字典序 reverse 排序在两位数小版本上选错（"4.9" > "4.10"），
+            # 装了 4.10 仍拿 4.9。按版本目录名的数字段降序排。
+            cands += sorted(root.glob("Blender */blender.exe"),
+                            key=_ver_key, reverse=True)
     cands += [p for p in _OTHER if p.exists()]
     return str(cands[0]) if cands else None
 

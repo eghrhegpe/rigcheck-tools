@@ -27,6 +27,7 @@ from datetime import datetime, timezone
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import repo_rel, resolve, sha256_of  # noqa: E402  （读数路径单源：仓内一律相对 + 读侧对偶，docs/217）
 from rig_families import verdict as anatomy_verdict  # noqa: E402  （同目录口径模块，无第三方依赖）
+from rig_families import RIG_FAMILIES_REV  # noqa: E402  （族表判据版本；随读数固化，见 R39-F1）
 from glbchunk import parse_strict as _parse_strict, read_accessor as _read_accessor, \
     NUM_COMPONENTS as _NUM_COMPONENTS  # noqa: E402  （容器+accessor 唯一实现，R9-F5/R16-F7）
 
@@ -125,6 +126,7 @@ def gate(path, edge_mm=0.0):
     max_infl = 0
     jmax = -1
     prim_with_weight_no_skin = 0
+    prim_j_no_w = prim_w_no_j = 0   # R38-F12：结构对必须逐 primitive 判（文件级 OR 会洗绿）
     weights_unread = 0
 
     # 权重解剖：joint 索引 → 骨名（取第一个 skin 的调色板；本项目资产均单 skin）
@@ -156,6 +158,10 @@ def gate(path, edge_mm=0.0):
                 has_j = True
             if "WEIGHTS_0" in at:
                 has_w = True
+            if "JOINTS_0" in at and "WEIGHTS_0" not in at:
+                prim_j_no_w += 1
+            if "WEIGHTS_0" in at and "JOINTS_0" not in at:
+                prim_w_no_j += 1
             if ("JOINTS_0" in at or "WEIGHTS_0" in at) and not skins:
                 prim_with_weight_no_skin += 1
             fast_j = (accessor_np(g, binc, at["JOINTS_0"])
@@ -229,6 +235,8 @@ def gate(path, edge_mm=0.0):
         "has_JOINTS_0": has_j,
         "has_WEIGHTS_0": has_w,
         "has_JOINTS_1": has_j1,
+        "primitives_j_no_w": prim_j_no_w,
+        "primitives_w_no_j": prim_w_no_j,
         "max_influences": max_infl,
         "joint_index_max": jmax,
     })
@@ -258,9 +266,19 @@ def gate(path, edge_mm=0.0):
         add("FAIL", "RIG_NO_SKIN",
             f"{prim_with_weight_no_skin} 个 primitive 带 JOINTS_0/WEIGHTS_0，但文件里没有 skin —— "
             "权重存在、骨架未绑定，引擎会当静态网格")
-    if has_j and not has_w:
+    # R38-F12：JOINTS_0 / WEIGHTS_0 必须**逐 primitive** 成对。
+    # 旧实现按文件级 OR（任一 primitive 有 J、任一有 W）⇒ 多 primitive 件里
+    # 「A 齐全 + B 只有 WEIGHTS_0」会把结构 FAIL 洗成绿（docs/222 RIG_NO_SKIN 同族：
+    # 引擎里那个 primitive 的权重全是无效引用）。单 primitive 行为不变。
+    if prim_j_no_w:
+        add("FAIL", "RIG_NO_WEIGHTS",
+            f"{prim_j_no_w} 个 primitive 有 JOINTS_0 但没有 WEIGHTS_0（逐 primitive 判）")
+    elif has_j and not has_w:
         add("FAIL", "RIG_NO_WEIGHTS", "有 JOINTS_0 但没有 WEIGHTS_0")
-    if has_w and not has_j:
+    if prim_w_no_j:
+        add("FAIL", "RIG_NO_JOINTS",
+            f"{prim_w_no_j} 个 primitive 有 WEIGHTS_0 但没有 JOINTS_0（逐 primitive 判）")
+    elif has_w and not has_j:
         add("FAIL", "RIG_NO_JOINTS", "有 WEIGHTS_0 但没有 JOINTS_0")
     if skins and joint_total == 0:
         add("FAIL", "RIG_EMPTY_SKIN", "skin 存在但 joints 为空")
@@ -430,6 +448,10 @@ def main(argv=None):
         # src_sha256_list（同前缀即满足契约）；records 里逐件还带自己的 src_sha256。
         # 改判据 = GLB_GATE_REV+1（mtime 门控下旧读数不重算的病根防线）。
         "tool_rev": GLB_GATE_REV,
+        # 判据侧依赖的版本（R39-F1）：本文件的判据不全在这一份里——族表判词在 rig_families.py，
+        # 那份一改（CORE / EMPTY_CHAIN / TOO_DOMINANT_PCT），同一份字节就会拿到另一套结论。
+        # 冻结读数里没有它 ⇒ 判据漂移查不出来。抄进 asset.json 的 checks.glb_gate.rule_deps。
+        "rule_deps": {"rig_families": RIG_FAMILIES_REV},
         **({"src_sha256": sha256_of(args.path, short=16)}
            if os.path.isfile(args.path) else
            {"src_sha256_list": [r.get("src_sha256") for r in records]}),

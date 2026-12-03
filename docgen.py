@@ -59,11 +59,14 @@ BLOCK_RE = re.compile(
     r"^[ \t]*<!--\s*/auto\s*-->[ \t]*$",
     re.S,
 )
-# 行内：`<!--auto:NAME-->…<!--/auto-->`（**无空格**版，与块级不同形）
+# 行内：`<!--auto:NAME-->…<!--/auto-->`（中/无空格都认——块级写惯了
+# `<!-- auto:NAME -->`，照块级把空格带进行内块是常见手误；R38-F23：
+# 旧正则只认无空格版 ⇒ 整块既不渲染、也不触发「有记号没解析」护栏，table 静默判绿。
+# 块级 span 先由 BLOCK_RE 吃掉，行内遍历会跳过与块级重叠的匹配（见调用处）。
 INLINE_RE = re.compile(
-    r"(?P<open><!--auto:(?P<name>[\w-]+)-->)"
+    r"(?P<open><!--\s*auto:(?P<name>[\w-]+)\s*-->)"
     r"(?P<body>.*?)"
-    r"(?P<close><!--/auto-->)",
+    r"(?P<close><!--\s*/auto\s*-->)",
     re.S,
 )
 # 单值：`<!--fact:资产::字段-->值<!--/fact-->`
@@ -567,7 +570,7 @@ def _render_uv_census(root: Path, truth: dict) -> str:
     import glb_uv_peek
     base = Path(root) / "_rigcheck" / "reports" / "uv"
 
-    rows = ["| 资产 | GLB | rev | UV 岛 | 岛级 median px/m | 会糊岛（占表面%） | 大岛最糊 px/m | 材质 | 贴图尺寸 | 显存 MB | 主判词 |",
+    rows = ["| 资产 | GLB | rev | UV 岛（焊后优先） | 岛级 median px/m | 会糊岛（占表面%） | 大岛最糊 px/m | 材质 | 贴图尺寸 | 显存 MB | 主判词 |",
             "|---|---|---|---|---|---|---|---|---|---|---|"]
     n = 0
     for rp in sorted(base.glob("*/*.json")):
@@ -575,7 +578,12 @@ def _render_uv_census(root: Path, truth: dict) -> str:
             d = _json.loads(rp.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        if not isinstance(d, dict) or "uv_islands" not in d:
+        # R38-F5：比较/展示只认焊后口径（docs/723）。OBJ 读数带 uv_islands_welded；
+        # GLB 读数没有 welded 键（其岛定义按（世界坐标, UV）建键，重复坐标已合并）。
+        isl_n = d.get("uv_islands_welded") if isinstance(d, dict) else None
+        if isl_n is None and isinstance(d, dict):
+            isl_n = d.get("uv_islands")
+        if isl_n is None:
             continue
         isl = d.get("island_density") or {}
         desc = d.get("tex_desc") or "无"
@@ -583,7 +591,7 @@ def _render_uv_census(root: Path, truth: dict) -> str:
         rev_s = rev if rev == glb_uv_peek.REV else f"⚠ {rev or '无 rev'}"
         blur = ("—" if isl.get("blurred_lt500") is None
                 else f"{isl.get('blurred_lt500')}（{isl.get('blur_area_pct', 0)}%）")
-        rows.append(f"| {rp.parent.name} | `{d.get('file', '—')}` | {rev_s} | {d.get('uv_islands')} "
+        rows.append(f"| {rp.parent.name} | `{d.get('file', '—')}` | {rev_s} | {isl_n} "
                     f"| {isl.get('median', '—')} | {blur} | {isl.get('worst_major', '—')} "
                     f"| {d.get('materials')} | {desc} | {d.get('vram_mb', '—')} | {d.get('verdict_code', d.get('verdict', '—'))} |")
         n += 1
@@ -593,14 +601,16 @@ def _render_uv_census(root: Path, truth: dict) -> str:
 
 
 GENERATORS = {
-    "assets-status": (_render_assets_status, ("README.md",)),
-    "assets-overview": (_render_assets_overview, ("docs/900-*.md",)),
+    # 「资产现状表」两块（assets-status / assets-overview）已于 2026-12-03 退役：
+    # 资产账随六仓迁移进入独立仓 rigcheck-assets，主仓 README/900 不再承载资产，
+    # 两块的真源（主仓 status.json）扫到 0 资产、块体真源塌缩拒写。
+    # 渲染器 `_render_assets_status`/`_render_assets_overview` 保留在文件内——
+    # rigcheck-assets 仓若将来要动态表，直接把注册抄回去即可（无需重写渲染器）。
     "tool-count": (_render_tool_count, ("docs/016-*.md",)),
     "tool-count-short": (_render_tool_count_short,
                           ("docs/README.md", "README.md")),
     "critique-rounds": (_render_critique_rounds, ("docs/critiques/README.md",)),
     "critique-open": (_render_critique_open, ("docs/critiques/README.md",)),
-    "anim-summary": (_render_anim_summary, ("docs/003-PIPELINE.md",)),
     "docs-index": (_render_docs_index, ("docs/README.md",)),
     "critique-coverage": (_render_critique_coverage,
                            ("docs/critiques/README.md",)),
@@ -609,9 +619,8 @@ GENERATORS = {
 }
 
 # 生成块的**真源**（仓库相对 glob）。用来判「现算为什么变空」——见 block_guard。
+# （assets-status / assets-overview 的条目随两块退役而摘除，见 GENERATORS 上方注释。）
 SOURCES = {
-    "assets-status": ("_rigcheck/reports/status.json",),
-    "assets-overview": ("_rigcheck/reports/status.json",),
     # 真源仍按**盘上** glob 数（block_guard 判的是「源目录还在不在」，与计数口径无关）；
     # 而块里的**数字**认工具仓 HEAD——两套口径各自解决一件事：源塌缩拒写、WIP 不污染计数。
     # 详见 _tool_counts 的 docstring。
@@ -620,12 +629,6 @@ SOURCES = {
     "critique-rounds": ("_rigcheck/reports/critique/ledger.json",),
     "critique-open": ("_rigcheck/reports/critique/ledger.json",),
     "critique-coverage": ("_rigcheck/reports/critique/ledger.json",),
-    # 原声明带 `*/*/*/asset.json`（服装层台账），实测**全仓 0 命中且渲染器根本不读它**：
-    # `_render_anim_summary` 走 status.json 的 `truth["assets"]` 顶层 `files.glb`，
-    # 而 AGENTS 目录约定写「子目录旧副本一律删掉」、`1001` 把服装层读数放 `files.outfits`。
-    # 声明一个恒 0 的源 = block_guard 的「真源命中数」在骗人（多源歧义在生成器侧的实例）。
-    # 服装层指针的动作段数尚未进这块——挂 `1005` §七 余项，不在这里偷偷加行。
-    "anim-summary": ("_rigcheck/reports/status.json", "*/asset.json"),
     "docs-index": ("docs/[0-9]*.md",),
     "uv-census": ("_rigcheck/reports/uv/*/*.json",),
     # 决策表真源 = 各 ADR 文件本身（H1 标题 + 「状态」行），不是任何台账 JSON。
@@ -740,7 +743,11 @@ def _targets(root: Path) -> list[Path]:
             out += sorted(root.glob(pat))
     # 兜底：任何含生成块记号的 md 都值得检查。
     # 跳过第三方/依赖目录（upstream 有 392 篇 md，与 toollint.SKIP_DIRS 同纪律，R10-F5）。
-    skip_parts = {"_rigcheck", ".git", "upstream", "node_modules", "venv", ".venv"}
+    # 四个嵌套独立仓（rigcheck-*/，各自带 .git，2026-12-03 六仓分治）：
+    # 主仓的 table 检查只看本仓文档，嵌套仓的 说明.md/生成块由各仓自己的检查管，
+    # 否则主仓 status 扫到 0 资产时会把嵌套仓里的 fact 占位符全判过期（跨界假红）。
+    skip_parts = {"_rigcheck", ".git", "upstream", "node_modules", "venv", ".venv",
+                  "rigcheck-assets", "rigcheck-binding", "rigcheck-dist", "rigcheck-open"}
     for p in sorted(root.glob("**/*.md")):
         if skip_parts & set(p.parts):
             continue
@@ -834,8 +841,10 @@ def check(root: Path) -> tuple[list[str], list[str]]:
             continue
         masked = _mask_code(text)
         hits = 0
+        block_spans = []
         for m in BLOCK_RE.finditer(masked):
             hits += 1
+            block_spans.append((m.start(), m.end()))
             name = m.group("name")
             gen = GENERATORS.get(name)
             if gen is None:
@@ -845,6 +854,8 @@ def check(root: Path) -> tuple[list[str], list[str]]:
             _cmp(doc, f"auto:{name}", have, _with_src(root, name, gen[0](root, truth)),
                  inline=False, blk=name)
         for m in INLINE_RE.finditer(masked):
+            if any(a <= m.start() < b for a, b in block_spans):
+                continue        # 块级记号不被行内正则重复消费
             hits += 1
             name = m.group("name")
             gen = GENERATORS.get(name)
@@ -874,9 +885,12 @@ def check(root: Path) -> tuple[list[str], list[str]]:
                 f"（没有值也没有闭合标记 —— 写成了 <!--fact:...--> 却没有 <!--/fact-->）")
         # 记号在、却一个都没解析出来 = 静默失守（行尾/围栏屏蔽/语法写坏）。
         # 这一条正是 2026-11-29 那次 13 篇 CRLF 文档「doctor 全绿但其实没查」的护栏。
-        # 只认「行首」的记号：正文里用反引号举例的 `<!-- auto:NAME -->`（AGENTS:70
-        # 那种）是示例不是记号，不该红。
-        if hits == 0 and re.search(r"(?m)^[ \t]*<!--\s*(?:auto:|fact:)", text):
+        # 查「只屏蔽行内代码、**不屏蔽围栏**」的版本：
+        #   · 反引号里举例的 `<!-- auto:NAME -->` 是示例，不该红；
+        #   · 真块被误放进围栏时必须红（那正是本护栏存在的目的）。
+        # 且不再只认行首——行内块本来就不在行首（R38-F23）。
+        guard = _CODE_SPAN_RE.sub(lambda mm: re.sub(r"[^\n]", " ", mm.group(0)), text)
+        if hits == 0 and re.search(r"<!--\s*(?:auto:|fact:)", guard):
             problems.append(
                 f"{doc.relative_to(root)}: 行首有生成块记号，却一个都没解析出来"
                 f"——被代码围栏屏蔽了；此时该文件的生成块**完全没在受检**"
@@ -942,6 +956,8 @@ def write(root: Path, allow_shrink: bool = False) -> tuple[int, list[str]]:
             if rep is not None:
                 edits.append((m.start(), m.end(), rep))
         for m in INLINE_RE.finditer(masked):
+            if any(s0 <= m.start() < e0 for s0, e0, _ in edits):
+                continue        # 块级记号已被 BLOCK_RE 消费，别重复替换
             rep = _inline_repl(m)
             if rep is not None:
                 edits.append((m.start(), m.end(), rep))

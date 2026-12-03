@@ -102,12 +102,18 @@ def main():
 
     result = asyncio.run(run())
     print(json.dumps(result, ensure_ascii=False, indent=2))
-    good = (result.get("B_matrix", {}).get("matrixExists") and
-            not result.get("B_matrix", {}).get("checkboxCount") and
-            result.get("C_ok") and result.get("C_panel", {}).get("vToggles") == 2 and
-            result.get("C_panel", {}).get("vModes") == 5 and
-            result.get("C_panel", {}).get("defectPanelParent") in ("pane-defect", "dViewStage") and
-            result.get("A_ok") and result.get("A_state", {}).get("labels", 0) >= 2 and
+    # R38-F72：`.get(k, {})` 只保护「键缺失」，不保护「键值为 None」——页面未就绪时
+    # `await ev(...)` 返回 None（cdp.ev 默认 on_error="value"）⇒ 再 .get 抛 AttributeError，
+    # 判 FAIL 的路径反成裸异常、连 VERDICT 都打不出。统一先归一再判。
+    b = result.get("B_matrix") or {}
+    c = result.get("C_panel") or {}
+    a = result.get("A_state") or {}
+    good = (b.get("matrixExists") and
+            not b.get("checkboxCount") and
+            result.get("C_ok") and c.get("vToggles") == 2 and
+            c.get("vModes") == 5 and
+            c.get("defectPanelParent") in ("pane-defect", "dViewStage") and
+            result.get("A_ok") and a.get("labels", 0) >= 2 and
             result.get("A_exit"))
     print("VERDICT:", "PASS" if good else "FAIL")
     return 0 if good else 1

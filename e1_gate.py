@@ -44,6 +44,21 @@ def run(cmd, **kw):
     return subprocess.run([str(c) for c in cmd], capture_output=True, text=True, **kw)
 
 
+def _comparable_islands(d):
+    """读数 dict → 比较口径岛数（R38-F5）。
+
+    OBJ 侧比较只认 `uv_islands_welded`（0.1mm 虚拟焊，docs/723）；原始 `uv_islands`
+    会被同坐标重复顶点切碎虚高，拿它比 = 同件不同重复顶点分布就判「恶化」。
+    GLB 侧读数没有 welded 键——glb_uv_peek 的岛定义本身以（世界坐标, UV）为键，
+    重复坐标已合并，其 `uv_islands` 就是位置合并口径，可直接用。
+    """
+    if not isinstance(d, dict):
+        return None
+    if d.get("uv_islands_welded") is not None:
+        return d["uv_islands_welded"]
+    return d.get("uv_islands")
+
+
 def baseline_uv(path):
     """基线读数 → (uv_islands, materials)；读不出回 (None, None)。
 
@@ -58,7 +73,7 @@ def baseline_uv(path):
         except Exception as e:
             print(f"[warn] 读基线读数失败: {e}")
             return None, None
-        return j.get("uv_islands"), j.get("materials")
+        return _comparable_islands(j), j.get("materials")
     script = "glb_uv_peek.py" if ext == ".glb" else "uv_peek.py"
     tmp = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".e1_baseline_tmp.json")
     try:
@@ -67,7 +82,7 @@ def baseline_uv(path):
             print(f"[warn] 基线探针失败（{script}）：{(r.stderr or r.stdout or '')[-200:]}")
             return None, None
         j = json.load(open(tmp, encoding="utf-8"))
-        return j.get("uv_islands"), j.get("materials")
+        return _comparable_islands(j), j.get("materials")
     except Exception as e:
         print(f"[warn] 读基线失败: {e}")
         return None, None

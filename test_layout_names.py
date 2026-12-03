@@ -98,4 +98,5 @@ def main():
     return drift
 
 if __name__ == "__main__":
-    main()
+    # R38-F63：main() 返回 drift 列表（非空 = 判据与期望不符），原样丢弃 ⇒ 漂移也退 0。
+    sys.exit(1 if main() else 0)

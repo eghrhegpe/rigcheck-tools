@@ -111,4 +111,12 @@ if __name__ == "__main__":
     ap.add_argument("--root", default=".")
     ap.add_argument("--verbose", action="store_true")
     a = ap.parse_args()
-    run(Path(a.root).resolve(), a.verbose)
+    tot_cov, tot_glb, tot_phantom = run(Path(a.root).resolve(), a.verbose)
+    # R38-F63：原版丢弃返回值 ⇒ S1 判 FAIL 也退 0、selftest 打 ✓。
+    # 注意 R38-F64：本测试要的 GLB 侧报告按三仓分治「料不进库」⇒ 常年 0 件在盘，
+    # 此时 tot_glb=0 覆盖被判 PASS（0 < 0 or 0 → falsy）。故「0 件可比」单独算失败：
+    if tot_glb == 0:
+        print("\n× 一件 GLB 侧报告都没读到 —— 本测试零覆盖（R38-F64），不能算通过。")
+        sys.exit(1)
+    if tot_cov < tot_glb or tot_phantom:
+        sys.exit(1)

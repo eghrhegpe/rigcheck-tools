@@ -91,7 +91,9 @@ def main():
                 # /api/datasources 不带 seam 计数，靠文件名启发——defect_ 系实测 2600 条同壳，animdefect_ 系为 0
                 seamy = [m for m in cand if m.get("name", "").startswith("defect_")
                          and not m.get("name", "").startswith("animdefect_")]
-                data = (seamy[0] or cand[0])["file"]
+                # R38-F71：原写 `(seamy[0] or cand[0])["file"]` 是死兜底——seamy 为空时
+                # seamy[0] 先抛 IndexError，右半永不求值。要的是「有同壳读数优先，否则任一读数」。
+                data = (seamy or cand)[0]["file"]
             url = (f"http://127.0.0.1:{a.serve_port}/?asset={quote(a.asset)}&tab=defect&data={quote(data)}")
             print(f"[a11y_check] 深链 {url}")
 

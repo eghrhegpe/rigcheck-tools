@@ -42,7 +42,12 @@ TOOL_REV = 1
 
 
 def parse_obj(path):
-    """OBJ 直读：顶点 / vt / 面（v//vt 双索引）。"""
+    """OBJ 直读：顶点 / vt / 面（v//vt 双索引）。
+
+    R38-F45：负索引（-1=当前末顶点）在**读取时**归一成 1-based 正索引。
+    负索引是相对「该行读到时的元素数」，事后再归一已经拿不到当时的 nv，
+    所以必须边读边换；否则 remap/vmap 的键是正数，负键一律 miss。
+    """
     verts, vts, faces = [], [], []
     with open(path, "r", encoding="utf-8", errors="ignore") as f:
         for line in f:
@@ -54,10 +59,16 @@ def parse_obj(path):
                 vts.append((float(p[1]), float(p[2])))
             elif line.startswith("f "):
                 vi, ti = [], []
+                nv_now, nvt_now = len(verts), len(vts)
                 for tok in line.split()[1:]:
                     parts = tok.split("/")
-                    vi.append(int(parts[0]))
-                    ti.append(int(parts[1]) if len(parts) > 1 and parts[1] else None)
+                    v = int(parts[0])
+                    vi.append(v if v > 0 else nv_now + v + 1)
+                    if len(parts) > 1 and parts[1]:
+                        t = int(parts[1])
+                        ti.append(t if t > 0 else nvt_now + t + 1)
+                    else:
+                        ti.append(None)
                 faces.append((vi, ti))
     return verts, vts, faces
 
@@ -158,8 +169,12 @@ def main():
     # ---------------- 岛（UV 空间连通块，坐标键口径，与 uv_peek 对齐）----------------
     loop_uf = UF()
     loop_key = {}
-    face_meta = []  # (shell, 该面首个 loop id)——岛的最终标签在所有 union 之后再解析
-    for vi, ti in faces:
+    # R38-F41/F47：face_meta 用**面索引**做键（dict），不用 list append ——
+    # 原实现只给「有完整 vt 的面」append，三角化却按全部面 enumerate：
+    # 前面夹一个无 vt 面 → 下标整体错位（合法面拿到别的面的 sh/isl，尾部还会漏），
+    # 且错位后 ti 里是 None → norm(None) 抛 TypeError。dict 键对位，天然免疫。
+    face_meta = {}  # 面索引 k -> (shell, 该面首个 loop id)；岛标签在所有 union 之后再解析
+    for k, (vi, ti) in enumerate(faces):
         if len(ti) < 3 or any(t is None for t in ti):
             continue
         ids, keys = [], []
@@ -172,22 +187,25 @@ def main():
             keys.append((wk, coord))
         for i in range(len(ids)):
             loop_uf.union(ids[i], ids[(i + 1) % len(ids)])
-        for i, k in enumerate(keys):
-            if k in loop_key:
-                loop_uf.union(loop_key[k], ids[i])
+        for i, k2 in enumerate(keys):
+            if k2 in loop_key:
+                loop_uf.union(loop_key[k2], ids[i])
             else:
-                loop_key[k] = ids[i]
-        face_meta.append((vmap[remap.get(vi[0], vi[0])], ids[0]))
+                loop_key[k2] = ids[i]
+        face_meta[k] = (vmap[remap.get(vi[0], vi[0])], ids[0])
 
     # 岛标签必须在**所有 union 结束后**再解析（中途的 root 会随后续 union 失效，
     # 提前记 root 会把同一个岛数成多个——与 uv_peek 的 415 口径对不上的根因）
     isl_lab = {}
-    for _sh, loop_id in face_meta:
+    for _sh, loop_id in face_meta.values():
         r = loop_uf.find(loop_id)
         if r not in isl_lab:
             isl_lab[r] = len(isl_lab)
     n_island = len(isl_lab)
-    face_meta = [(sh, isl_lab[loop_uf.find(loop_id)]) for sh, loop_id in face_meta]
+    # R38-F47：这里一次性把 root 换成**岛标签**并存回；下游只读标签，不再二次解析
+    # （原实现把已解析的标签又当 root 键查 isl_lab，命中别的岛就把面归错）。
+    face_meta = {k: (sh, isl_lab[loop_uf.find(loop_id)])
+                 for k, (sh, loop_id) in face_meta.items()}
 
     # ---------------- 三角化 + 面积 ----------------
     P = np.array(verts, dtype=np.float64)
@@ -198,10 +216,10 @@ def main():
     shell_centroid = defaultdict(lambda: [0.0, 0.0, 0.0, 0])
 
     for k, (vi, ti) in enumerate(faces):
-        if k >= len(face_meta):
+        meta = face_meta.get(k)
+        if meta is None:      # 无完整 vt 的面：不参与 UV 面积/岛统计（R38-F41）
             continue
-        sh, isl = face_meta[k]
-        isl = isl_lab.get(isl, isl)
+        sh, isl = meta
         for j in range(1, len(vi) - 1):
             a, b, c = norm(vi[0], n_v), norm(vi[j], n_v), norm(vi[j + 1], n_v)
             ta, tb, tc = norm(ti[0], n_vt), norm(ti[j], n_vt), norm(ti[j + 1], n_vt)
@@ -225,6 +243,14 @@ def main():
     extent = float((hi - lo).max()) or 1.0
     cm_per_unit = height_cm / extent
     tot3 = sum(area3.values()) or 1.0
+    # R38-F42：碎壳判据原本硬编码第 3 轴当「高度」——Y-up 件（仓库 Y-up/Z-up 两套约定并存）
+    # 上第 3 轴是前后向，「上部碎壳」会误标/漏标。按 part_peek 的动态 up 规则：
+    # 默认 up=Y（=1），只有另一轴显著更长（>1.15×）才切换；否则 Y 是默认 up。
+    ext = [float(hi[a] - lo[a]) for a in range(3)]
+    up = 1
+    cand = max(range(3), key=lambda a: ext[a])
+    if cand != 1 and ext[cand] > ext[1] * 1.15:
+        up = cand
 
     # ---------------- 逐壳 UV 足迹（栅格独占像素）----------------
     us = [u for u, _v in vts]
@@ -255,7 +281,7 @@ def main():
         d4 = math.sqrt((4096 ** 2) * foot / a3_cm2) if a3_cm2 > 0 and foot > 0 else None
         d2 = math.sqrt((2048 ** 2) * foot / a3_cm2) if a3_cm2 > 0 and foot > 0 else None
         acc = shell_centroid.get(sh)
-        cz = (acc[2] / acc[3]) if acc and acc[3] else 0.0
+        cup = (acc[up] / acc[3]) if acc and acc[3] else 0.0
         rows.append({
             "shell": sh,
             "area3_cm2": round(a3_cm2, 3),
@@ -265,7 +291,7 @@ def main():
             "uv_islands": len(shell_islands.get(sh, ())),
             "density_4k_px_per_cm": round(d4, 2) if d4 else None,
             "density_2k_px_per_cm": round(d2, 2) if d2 else None,
-            "centroid_z": round(cz, 5),
+            "centroid_up": round(cup, 5),
         })
 
     vals = [r["density_4k_px_per_cm"] for r in rows if r["density_4k_px_per_cm"]]
@@ -273,7 +299,7 @@ def main():
     for r in rows:
         r["density_rel_median"] = round((r["density_4k_px_per_cm"] or 0) / med, 3) if med else 0.0
 
-    zmin, zmax = float(lo[2]), float(hi[2])
+    up_min, up_max = float(lo[up]), float(hi[up])
     for r in rows:
         flags = []
         if r["density_rel_median"] >= 2.0:
@@ -282,7 +308,9 @@ def main():
             flags.append("UNDER_ALLOCATED")
         if r["uv_islands"] >= 8 and r["area3_share"] < 0.02:
             flags.append("MANY_ISLANDS_SMALL")
-        if zmax > zmin and (r["centroid_z"] - zmin) / (zmax - zmin) > 0.6 and r["area3_share"] < 0.005:
+        # 上部判据按动态 up 轴（R38-F42）：质心在身高 >60% 且面积 <0.5% = 碎壳候选。
+        if up_max > up_min and (r["centroid_up"] - up_min) / (up_max - up_min) > 0.6 \
+                and r["area3_share"] < 0.005:
             flags.append("FACE_FRAGMENT_SHELL")
         r["flags"] = flags
 

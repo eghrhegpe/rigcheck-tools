@@ -33,6 +33,10 @@ from rigcheck_util import argv_after_ddash, gate_mm as _gate_mm, repo_rel  # noq
 CORE = ("upperarm", "forearm", "hand", "thigh", "shin", "foot", "toe",
         "spine", "chest", "neck", "head", "hips")
 
+# 判据版本（R39-F1 / docs/738 方案 A）：改本文件的姿态扫描逻辑、采样角度或判词 ⇒ bump。
+# 形态同 glb_uv_peek.REV：语义日期串。冻结副本的键 = asset.json 的 checks.deform_probe.tool_rev。
+PROBE_DEFORM_REV = "2026-12-03"
+
 # 命名复合姿态（P2，对接 cxp-character-forge 的绑定验收口径）。
 # forge 要求验收抬臂/屈肘/握拳/抬腿/屈膝/扭腰/转头/步行这些**多骨同时动**的复合姿态，
 # 而单骨单轴扫描覆盖不到。每个姿态给一组**骨名关键词**：所有匹配的形变骨（含左右成对）
@@ -360,6 +364,8 @@ def main():
         "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
         "blend": repo_rel(bpy.data.filepath),
         "blender": bpy.app.version_string,
+        # 判据版本（R39-F1）：随读数走，冻结进 asset.json 的 checks.deform_probe.tool_rev。
+        "tool_rev": PROBE_DEFORM_REV,
         "armature": arm.name,
         "meshes": [m.name for m in meshes],
         "double_deform_fixed": double_fixed,

@@ -730,13 +730,19 @@ def edit_finding(root, fid, *, claim=None, category=None, tier=None, evidence=No
         raise SystemExit(f"档位不在 {TIERS}：{tier}")
     if claim is not None and not claim.strip():
         raise SystemExit("--claim 不能为空")
+    # R38-F28：守卫必须判**本调用即将写入的** tier，不是旧档位。
+    # 原先 f.get("tier") 在 evidence 块里读到旧值，升档（线索→已复核）无证据时不触发。
+    new_tier = tier if tier is not None else f.get("tier")
+    # 同时拦「已复核+采纳」以外的非法档位-状态组合：把已采纳条目降成线索。
+    if new_tier == "线索" and f.get("status") == "采纳":
+        raise SystemExit("档位「线索」不能配状态「采纳」——先把 status 降回 挂起 或 改为 证伪")
     if evidence is not None:
         ev = _parse_list(evidence)
         miss = _missing_evidence(root, ev)
         if miss:
             raise SystemExit(f"证据路径不存在：{miss}")
         f["evidence"] = ev
-        if f.get("tier") == "已复核" and not ev:
+        if new_tier == "已复核" and not ev:
             raise SystemExit("档位「已复核」必须挂证据路径")
     if category is not None:
         f["category"] = category

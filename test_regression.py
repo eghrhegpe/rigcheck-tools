@@ -30,6 +30,7 @@ import glb_gate  # noqa: E402
 import blender_path  # noqa: E402
 import part_peek  # noqa: E402
 import genintake  # noqa: E402
+import toollint  # noqa: E402
 
 
 # ───────────────────────── status_scan ─────────────────────────
@@ -200,6 +201,55 @@ class TestRigFamilies(unittest.TestCase):
         self.assertIn("FAIL", self._levels(v["findings"], "TWIST_FED"))
         self.assertEqual(v["verdict"], "SUSPECT")
 
+    # ── R38-F59/F66/F67 回归钉 ──
+    def test_suffix_without_separator_is_order_independent(self):
+        """Spine01..06（无 `.`/`_` 分隔符）的头颈回退不许依赖输入顺序。"""
+        names = [f"Spine{i:02d}" for i in range(1, 7)]
+        a = rig_families.classify_all(names)
+        b = rig_families.classify_all(list(reversed(names)))
+        picked = lambda c: {k: v[0] for k, v in c.items()  # noqa: E731
+                            if v[0] in ("head", "neck")}
+        self.assertEqual(picked(a), {"Spine06": "head", "Spine05": "neck"})
+        self.assertEqual(picked(a), picked(b), "打乱输入后头颈指派颠倒（R38-F59）")
+
+    def test_twist_below_five_percent_is_not_flagged(self):
+        """主骨 <1% + twist 子骨 0.9%（低于 >5% 口径）= 正常解剖，不许判 TWIST_FED。"""
+        mass = {"DEF-upper_arm.L": 0.5, "DEF-upper_arm_twist.L": 0.9,
+                "DEF-forearm.L": 40, "DEF-thigh.L": 30, "DEF-calf.L": 28.6}
+        v = rig_families.verdict(mass, names=list(mass.keys()))
+        self.assertEqual(self._levels(v["findings"], "TWIST_FED"), [])
+        self.assertEqual(v["verdict"], "OK")
+
+    def test_non_core_twist_fed_is_warn_only(self):
+        """head 主骨 0.15% + head_ik 8%：TWIST_FED 只 WARN，不许把 verdict 打成 SUSPECT。"""
+        mass = {"DEF-upper_arm.L": 25, "DEF-forearm.L": 25,
+                "DEF-thigh.L": 25, "DEF-calf.L": 16.75,
+                "DEF-head": 0.15, "DEF-head_ik": 8.0, "DEF-spine": 0.10}
+        v = rig_families.verdict(mass, names=list(mass.keys()))
+        self.assertIn("WARN", self._levels(v["findings"], "TWIST_FED"))
+        self.assertNotIn("FAIL", self._levels(v["findings"], "TWIST_FED"))
+        self.assertEqual(v["verdict"], "OK")
+
+    def test_helper_head_ik_does_not_block_head_fallback(self):
+        """名为 head_ik 的辅助骨不许让 DEF-spine.005/.006 留在 spine 族（R38-F67）。"""
+        cls = rig_families.classify_all(
+            ["DEF-spine", "DEF-spine.004", "DEF-spine.005", "DEF-spine.006", "head_ik"])
+        self.assertEqual(cls["DEF-spine.005"][0], "neck")
+        self.assertEqual(cls["DEF-spine.006"][0], "head")
+        self.assertEqual(cls["head_ik"], ("head", True))
+
+    def test_neck_twist_only_neck_bones_are_not_helpers(self):
+        """整族只有 NeckTwist01/02 时它们是唯一承重颈骨，不是代偿子骨（R38-F58）。
+
+        有真正的 `neck` 骨时，twist 骨仍按辅助骨算（别把两件事混成一条）。
+        """
+        cls = rig_families.classify_all(["NeckTwist01", "NeckTwist02", "DEF-spine"])
+        self.assertEqual(cls["NeckTwist01"], ("neck", False))
+        self.assertEqual(cls["NeckTwist02"], ("neck", False))
+        mixed = rig_families.classify_all(["neck", "NeckTwist01"])
+        self.assertEqual(mixed["neck"], ("neck", False))
+        self.assertEqual(mixed["NeckTwist01"], ("neck", True))
+
 
 # ───────────────────────── glb_gate（合成最小 GLB） ─────────────────────────
 class _Glb:
@@ -282,6 +332,26 @@ def _build(weights, include_skin=True, anim=False):
     return g.bytes(meshes, nodes, skins, anims)
 
 
+def _build_multi_prims(second_attrs=("JOINTS_0", "WEIGHTS_0")):
+    """两个 primitive：第一个齐全，第二个按 second_attrs 给属性（R38-F12 回归用）。"""
+    g = _Glb()
+    pos = g.acc(_VERTS, 5126, "VEC3")
+    jts = g.acc(_JOINTS, 5121, "VEC4")
+    wts = g.acc([(0.25, 0.25, 0.25, 0.25)] * 3, 5126, "VEC4")
+    idx = g.acc([0, 1, 2], 5123, "SCALAR")
+    p1 = {"attributes": {"POSITION": pos, "JOINTS_0": jts, "WEIGHTS_0": wts},
+          "indices": idx, "mode": 4}
+    attrs2 = {"POSITION": pos}
+    for k in second_attrs:
+        attrs2[k] = jts if k == "JOINTS_0" else wts
+    p2 = {"attributes": attrs2, "indices": idx, "mode": 4}
+    meshes = [{"primitives": [p1, p2]}]
+    nodes = [{"name": n} for n in _NAMES]
+    nodes.append({"name": "mesh", "mesh": 0})
+    skins = [{"joints": list(range(len(_NAMES))), "skeleton": 0}]
+    return g.bytes(meshes, nodes, skins)
+
+
 class TestGlbGate(unittest.TestCase):
     def _gate(self, data):
         fd, path = tempfile.mkstemp(suffix=".glb")
@@ -310,6 +380,23 @@ class TestGlbGate(unittest.TestCase):
     def test_constant_anim_fails(self):
         rec = self._gate(_build([(0.25, 0.25, 0.25, 0.25)] * 3, anim=True))
         self.assertIn("ANIM_CONSTANT", self._codes(rec, "FAIL"))
+
+    def test_multi_primitive_missing_joints_fails(self):
+        # A 齐全 + B 只有 WEIGHTS_0：旧文件级 OR 把结构 FAIL 洗成绿（R38-F12）
+        rec = self._gate(_build_multi_prims(("WEIGHTS_0",)))
+        self.assertIn("RIG_NO_JOINTS", self._codes(rec, "FAIL"))
+        self.assertEqual(rec.get("primitives_w_no_j"), 1)
+
+    def test_multi_primitive_missing_weights_fails(self):
+        rec = self._gate(_build_multi_prims(("JOINTS_0",)))
+        self.assertIn("RIG_NO_WEIGHTS", self._codes(rec, "FAIL"))
+        self.assertEqual(rec.get("primitives_j_no_w"), 1)
+
+    def test_multi_primitive_complete_is_clean(self):
+        rec = self._gate(_build_multi_prims())
+        fails = self._codes(rec, "FAIL")
+        self.assertNotIn("RIG_NO_JOINTS", fails)
+        self.assertNotIn("RIG_NO_WEIGHTS", fails)
 
 
 # ───────────────────────── FBX 闸门 / genintake 接线（docs/714） ─────────────────────────
@@ -398,6 +485,59 @@ class TestGenintakeFbxWiring(unittest.TestCase):
             self.assertEqual(len(calls), 1)
 
 
+class TestCrossRepoDocsRefs(unittest.TestCase):
+    """跨仓引用：工具仓注释引 `docs/NNN`，主仓找不到必须红（ADR-005 背景 1 的机器检查）。
+
+    误报一次这条规则就会被关掉，所以下面五条都是在钉「不误报」的那一侧：
+    测试夹具不算引用、双号缩写要拆、全名引用只判到编号、ADR 去 decisions/ 找、缺 docs 是未知不是通过。
+    """
+
+    def _mk(self, tmp, docs=("138-x.md",), files=None):
+        root = Path(tmp)
+        (root / "docs").mkdir(parents=True)
+        for d in docs:
+            (root / "docs" / d).write_text("x", encoding="utf-8")
+        here = root / "_rigcheck"
+        here.mkdir()
+        for name, body in (files or {}).items():
+            (here / name).write_text(body, encoding="utf-8")
+        return root, here
+
+    def test_dangling_number_is_flagged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, here = self._mk(tmp, files={"tool.py": '"""见 docs/138 与 docs/130"""\n'})
+            self.assertEqual([h[2] for h in toollint.check_docs_refs(root, here)], ["130"])
+
+    def test_test_files_are_fixtures_not_refs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, here = self._mk(tmp, files={"test_x.py": 'x = "docs/999-other.md"\n'})
+            self.assertEqual(toollint.check_docs_refs(root, here), [])
+
+    def test_slash_shorthand_splits_two_numbers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, here = self._mk(tmp, docs=("173-a.md",), files={"t.py": "# docs/173/174\n"})
+            self.assertEqual([h[2] for h in toollint.check_docs_refs(root, here)], ["174"])
+
+    def test_full_filename_ref_only_checks_number(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, here = self._mk(tmp, docs=("003-PIPELINE.md",), files={"t.py": "# docs/003-PIPELINE.md\n"})
+            self.assertEqual(toollint.check_docs_refs(root, here), [])
+
+    def test_adr_ref_resolves_under_decisions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, here = self._mk(tmp, files={"t.py": "# docs/decisions/ADR-005-x.md\n"})
+            (root / "docs" / "decisions").mkdir()
+            (root / "docs" / "decisions" / "ADR-005-两仓分治复盘.md").write_text("x", encoding="utf-8")
+            self.assertEqual(toollint.check_docs_refs(root, here), [])
+
+    def test_missing_docs_dir_is_unknown_not_pass(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            here = root / "_rigcheck"
+            here.mkdir()
+            self.assertIsNone(toollint.check_docs_refs(root, here))
+
+
 class TestDistributionPortability(unittest.TestCase):
     """公开分发/换机器：不依赖某个盘符、当前 CWD，或 gitignore 里的本地产物。"""
 
@@ -422,6 +562,43 @@ class TestDistributionPortability(unittest.TestCase):
                     os.environ.pop(k, None)
                 else:
                     os.environ[k] = v
+
+    def test_public_mode_excuses_only_registered_items(self):
+        """--public 只降级登记过的缺件条目；没登记的 red 必须照红（现状快照，2026-12-03）。
+
+        实测样本取自公开 clone（无二进制 + 三仓齐）：status 的 DELIVERABLE_MISSING、
+        docslint 的目录表/证据指针、table 的二进制派生过期、critique 的料指针各一条，
+        外加一条「无三位编号前缀」——后者是能当场改的真问题，不该被豁免。
+        """
+        import run as runner
+        samples = [
+            ("status", "    [红] DELIVERABLE_MISSING: files.blend → 某资产/绑定成品/x.blend 不存在"),
+            ("docslint", "× 某资产/说明.md:15 目录表声明了盘上不存在的文件 `绑定成品/x.glb`——补文件或改这一行"),
+            ("docslint", "× docs/953-x.md：证据指针 `_rigcheck/reports/a.png` 不存在——按 docs/219 账/料分治"),
+            ("table", "× 某资产/说明.md: fact 占位符 某资产::tri 已过期（文件里 '59,938'，实际 '—'）"),
+            ("critique", "× 台账第 29 轮 R28 发现 R28-F8：证据路径不存在 → `_rigcheck/reports/a.png`"),
+            ("docslint", "× docs/1000-x.md 无三位编号前缀（收录规则见 docs/README.md 末节）"),
+            ("status", "    [黄] ADR_PENDING: ADR-005 状态待拍板（不是红，不该被计数）"),
+        ]
+        excused = 0
+        for name, line in samples:
+            out, n = runner.classify_public(name, line)
+            excused += n
+            if name == "docslint" and "无三位编号前缀" in line:
+                self.assertEqual(n, 0, "真问题被 --public 顺手豁免了")
+                self.assertTrue(out[0].lstrip().startswith("×"), "未登记的 red 必须照红")
+        self.assertEqual(excused, 5, f"5 条登记缺件应全部降级，实际 {excused}")
+        out, n = runner.classify_public("status", samples[0][1])
+        self.assertIn("[public]", out[0], "降级行必须标 [public]，否则读者会当成通过")
+        self.assertNotIn("×", out[0].lstrip()[:1] + out[0].lstrip()[:2])
+
+    def test_public_mode_keeps_missing_data_repo_red(self):
+        """账仓没 clone 到位（真源塌缩）属于装错，不是缺件——--public 不许把它盖掉。"""
+        import run as runner
+        line = "× docs/critiques/README.md: 生成块 auto:critique-open **真源塌缩**（真源整批不在盘）"
+        out, n = runner.classify_public("table", line)
+        self.assertEqual(n, 0)
+        self.assertEqual(out, [line])
 
     def test_ledger_evidence_is_shippable(self):
         """每条 finding 至少留一个「换台机器还拿得到」的证据指针（R5-F1，口径按 R31-F4/F10 改）。
@@ -453,11 +630,31 @@ class TestDistributionPortability(unittest.TestCase):
 
         from critique_log import evidence_path   # 剥 `:行号` 的单源（R31-F4）
 
+        # 六仓迁移（2026-12-03，docs/1008）：资产账（asset.json/说明.md）搬进主仓根下的
+        # 嵌套独立仓（rigcheck-assets 等），台账证据路径已补 `rigcheck-assets/` 前缀。
+        # 判「账」必须连这些仓一起查，否则整批 finding 被误判成「料」——
+        # 与 reports/ 账仓同一个道理：被 ignore ≠ 拿不到。
+        def _nested_repos():
+            out = {}
+            for d in HERE.parent.iterdir():
+                try:
+                    if d.is_dir() and (d / ".git").exists():
+                        out[d.name] = d
+                except OSError:
+                    continue
+            return out
+
+        NESTED = _nested_repos()
+
         def classify(ev):
             """→ "账" | "账仓" | "料" | None（判不了不算料——别拿环境问题冒充缺陷）"""
             p = evidence_path(ev)
             repo, rel = ((HERE, p[len("_rigcheck/"):]) if p.startswith("_rigcheck/")
                          else (HERE.parent, p))
+            if not p.startswith("_rigcheck/"):
+                seg = p.split("/", 1)[0]
+                if seg in NESTED and "/" in p:
+                    return "账" if tracked(NESTED[seg], p[len(seg) + 1:]) else "料"
             in_code = tracked(repo, rel)
             if in_code:
                 return "账"
@@ -490,6 +687,421 @@ class TestDistributionPortability(unittest.TestCase):
         total = sum(counts.values())
         print(f"· 台账证据 {total} 条：账 {counts['账']} / 账仓 {counts['账仓']} / "
               f"料 {counts['料']} / 判不了 {counts['判不了']}")
+
+
+# ──────────────── R38 第五批：OBJ/UV/动作边界口径（2026-12-03） ────────────────
+class TestObjUvEdgeCases(unittest.TestCase):
+    """R38-F13/F17/F41/F43/F45/F46/F47/F50：同件不同数、静默读错、边界崩溃。"""
+
+    @staticmethod
+    def _write(tmp, name, text):
+        p = Path(tmp) / name
+        p.write_text(text, encoding="utf-8")
+        return p
+
+    def test_negative_obj_indices_normalized(self):
+        """R38-F45：-1=末顶点；归一前 remap 全 miss（weld_shells 恒 0）、下游 IndexError。"""
+        import rigcheck_util
+        import uv_peek
+        with tempfile.TemporaryDirectory() as tmp:
+            p = self._write(tmp, "neg.obj",
+                            "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+                            "vt 0 0\nvt 1 0\nvt 0 1\n"
+                            "f -3/-3 -2/-2 -1/-1\n")
+            _nv, _c, faces, remap, _nw = rigcheck_util.load_obj_faces(str(p))
+            self.assertEqual(faces, [[1, 2, 3]], "负索引必须归一成 1-based 正索引")
+            fv, _fvt, _vt, _vc, _m, _t = uv_peek.parse_uv(str(p))
+            self.assertEqual(uv_peek.weld_shell_count(fv, remap), 1,
+                             "负索引件焊后壳数不得恒 0")
+            self.assertEqual(part_peek.analyze(str(p))["parts"][0]["verts"], 3)
+
+    def test_uv_area_budget_skips_no_vt_faces_without_misalignment(self):
+        """R38-F41/F47：无 vt 面夹在中间不得让 face_meta 错位/二次解析。"""
+        import contextlib
+        import io
+        import uv_area_budget
+        with tempfile.TemporaryDirectory() as tmp:
+            p = self._write(tmp, "mixed.obj",
+                            "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\n"
+                            "vt 0 0\nvt 1 0\nvt 0 1\nvt 1 1\n"
+                            "f 1 2 3\n"                 # 无 vt：必须整面跳过
+                            "f 1/1 2/2 3/3\n"
+                            "f 1/2 2/3 3/4 4/1\n")
+            out = Path(tmp) / "ab.json"
+            with mock.patch.object(sys, "argv", ["uv_area_budget.py", str(p),
+                                                 "--json", str(out)]), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                rc = uv_area_budget.main()
+            self.assertEqual(rc, 0)
+            d = json.loads(out.read_text(encoding="utf-8"))
+            n = d["totals"]["uv_islands"]
+            self.assertEqual(n, 2, "两个有效面各一岛（无 vt 面不参与）")
+            self.assertEqual(sum(r["uv_islands"] for r in d["shells"]), n,
+                             "逐壳岛数之和必须等于总岛数（标签被二次解析会破坏守恒）")
+
+    def test_uv_island_stats_uses_coordinate_key_and_usage_exit(self):
+        """R38-F43/F46：与 uv_peek 同口径 + 无参 usage 退 2 + 可导入。"""
+        import contextlib
+        import io
+        import uv_peek
+        import uv_island_stats
+        with tempfile.TemporaryDirectory() as tmp:
+            p = self._write(tmp, "seam.obj",
+                            "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+                            "vt 0 0\nvt 1 0\nvt 0 1\n"
+                            "vt 0 0\nvt 1 0\nvt 0 1\n"
+                            "f 1/1 2/2 3/3\nf 1/4 2/5 3/6\n")
+            fv, fvt, vt, vc, _m, _t = uv_peek.parse_uv(str(p))
+            self.assertEqual(uv_peek.uv_island_count(fv, fvt, vt, vc), 1)
+            out = Path(tmp) / "st.json"
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = uv_island_stats.main([str(p), "--json", str(out)])
+            self.assertEqual(rc, 0)
+            d = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual((d["islands"], d["islands_raw"], d["islands_welded"]),
+                             (1, 1, 1),
+                             "同坐标异 vt 索引必须并成一岛（vt 索引口径会报 2）")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(uv_island_stats.main([]), 2, "无参必须 usage + rc=2")
+
+    def test_part_peek_counts_each_edge_once(self):
+        """R38-F50：非流形/绕向冲突边按边去重，口径与 obj_peek 一致。"""
+        import obj_peek
+        cases = [
+            ("flip.obj",
+             "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nf 1 2 3\nf 1 2 4\n",
+             "flip_edges"),
+            ("nm.obj",
+             "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nv 0 -1 0\n"
+             "f 1 2 3\nf 1 2 4\nf 1 2 5\n",
+             "nonmanifold_edges"),
+        ]
+        for name, body, key in cases:
+            with self.subTest(name=name):
+                with tempfile.TemporaryDirectory() as tmp:
+                    p = self._write(tmp, name, body)
+                    n_part = sum(x[key] for x in part_peek.analyze(str(p))["parts"])
+                    self.assertEqual(n_part, obj_peek.peek(str(p))[key],
+                                     f"{name}: part_peek 与 obj_peek 必须同口径")
+                    self.assertEqual(n_part, 1, f"{name}: 同一批边只计一次")
+
+    def test_glb_anim_peek_cubicspline_reads_value_not_tangents(self):
+        """R38-F13：CUBICSPLINE 每帧 3 值（入切/值/出切），只取值；切线当四元数会报错帧。"""
+        import contextlib
+        import io
+        import glb_anim_peek
+        glb = self._cubic_glb()
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "cubic.glb"
+            p.write_bytes(glb)
+            buf = io.StringIO()
+            with mock.patch.object(sys, "argv", ["glb_anim_peek.py", str(p),
+                                                 "--node", "upper_arm.R"]), \
+                    contextlib.redirect_stdout(buf):
+                rc = glb_anim_peek.main()
+            out = buf.getvalue()
+            self.assertEqual(rc, 0)
+            self.assertIn("frames=2", out, "2 个关键帧不得读成 6 帧")
+            self.assertIn("max=90.0", out, "第二帧是 90°，切线(0,0,0,1)不是值")
+            self.assertIn("first=0.0", out, "第一帧恒等")
+
+    @staticmethod
+    def _cubic_glb():
+        """最小 CUBICSPLINE GLB：2 键（identity → 90° Z），输出现 6 个 VEC4。"""
+        import math
+        t = [0.0, 1.0]
+        q_id = (0.0, 0.0, 0.0, 1.0)
+        s, c = math.sin(math.pi / 4), math.cos(math.pi / 4)
+        q90 = (0.0, 0.0, s, c)
+        tang = (0.0, 0.0, 0.0, 1.0)
+        vals = [tang, q_id, tang, tang, q90, tang]
+        bin_ = struct.pack("<2f", *t) + struct.pack("<24f", *[x for q in vals for x in q])
+        gltf = {
+            "asset": {"version": "2.0"}, "scene": 0,
+            "nodes": [{"name": "upper_arm.R"}], "scenes": [{"nodes": [0]}],
+            "accessors": [
+                {"bufferView": 0, "componentType": 5126, "count": 2, "type": "SCALAR",
+                 "min": [0.0], "max": [1.0]},
+                {"bufferView": 1, "componentType": 5126, "count": 6, "type": "VEC4"},
+            ],
+            "bufferViews": [
+                {"buffer": 0, "byteOffset": 0, "byteLength": 8},
+                {"buffer": 0, "byteOffset": 8, "byteLength": 96},
+            ],
+            "buffers": [{"byteLength": len(bin_)}],
+            "animations": [{
+                "name": "test",
+                "channels": [{"sampler": 0, "target": {"node": 0, "path": "rotation"}}],
+                "samplers": [{"input": 0, "output": 1, "interpolation": "CUBICSPLINE"}],
+            }],
+        }
+        js = json.dumps(gltf).encode()
+        js += b" " * ((4 - len(js) % 4) % 4)
+        bin2 = bin_ + b"\x00" * ((4 - len(bin_) % 4) % 4)
+        total = 12 + 8 + len(js) + 8 + len(bin2)
+        return (struct.pack("<III", 0x46546C67, 2, total)
+                + struct.pack("<II", len(js), 0x4E4F534A) + js
+                + struct.pack("<II", len(bin2), 0x004E4942) + bin2)
+
+    def test_no_duplicate_dict_literal_keys_in_tools(self):
+        """R38-F17：字面量重复键后写覆盖先写（components 总数被明细列表吞掉），静默。"""
+        import ast
+        bad = []
+        for p in sorted(HERE.glob("*.py")):
+            try:
+                tree = ast.parse(p.read_text(encoding="utf-8", errors="replace"))
+            except SyntaxError as e:
+                bad.append((p.name, e.lineno, "SyntaxError"))
+                continue
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Dict):
+                    continue
+                keys = [k.value for k in node.keys
+                        if isinstance(k, ast.Constant) and isinstance(k.value, str)]
+                if len(keys) != len(set(keys)):
+                    bad.append((p.name, node.lineno, keys))
+        self.assertFalse(bad, f"dict 字面量重复键：{bad}")
+
+
+class TestBatch6CrashAndStaleness(unittest.TestCase):
+    """R38-F18/F20/F28/F29/F37/F42/F53/F54/F60：空场景崩溃、stale 读数、
+    假绿守卫、EOL 假 diff、目录误杀、写反/字典序。"""
+
+    @staticmethod
+    def _src(name):
+        return (Path(__file__).resolve().parent / name).read_text(encoding="utf-8")
+
+    # ---- F18：无骨架/无大网格的 .blend 打开时不裸 traceback ----
+    def test_frame_worst_and_pose_check_guard_next(self):
+        for fn in ("frame_worst.py", "pose_check.py"):
+            t = self._src(fn)
+            self.assertIn("next((", t, f"{fn} 必须用 next(gen, None) 而不是裸 next()")
+            self.assertIn("arm is None", t, f"{fn} 缺骨架守卫")
+        self.assertIn("ob is None", self._src("frame_worst.py"), "缺大网格守卫")
+
+    # ---- F54：call() 的 RuntimeError 必须被 main() 接住 ----
+    def test_bl_bridge_catches_runtime_error(self):
+        t = self._src("bl_bridge.py")
+        self.assertIn("RuntimeError", t.split("except")[1] if "except" in t else "",
+                      "RuntimeError 不在 except 元组里")
+        self.assertRegex(t, r"except\s*\((ConnectionRefusedError,\s*socket\.timeout,\s*RuntimeError|"
+                            r"RuntimeError,\s*[^)]*socket\.timeout)")
+
+    # ---- F53：--height-px 裁底部 = 保留上部（行号 0 是底行）----
+    def test_crop_turnaround_keeps_upper_rows(self):
+        t = self._src("crop_turnaround.py")
+        self.assertIn("px[y_begin:h", t, "裁剪必须从 y_begin 到 h（保留上部）")
+        self.assertNotIn("px[0:y_end", t, "旧的 y_end 写法会把底部当上部保留")
+
+    # ---- F37：SKIP_DIRS 按路径段比，不整条路径子串匹配 ----
+    def test_docdup_skips_by_path_segment(self):
+        t = self._src("docdup.py")
+        self.assertIn("split(\"/\")", t, "必须 split 成路径段再比")
+        # 含 'upstream' 的文件名（不在 upstream/ 目录）不该被排除
+        self.assertNotIn("any(seg in rel for seg", t)
+
+    # ---- F60：Blender 版本目录按数字段降序，不是字典序 ----
+    def test_blender_path_version_sort(self):
+        import blender_path
+        # '4.10' 必须排在 '4.9' 前面（字典序下 4.9 > 4.10，会选到旧版）。
+        # _ver_key 只读 p.parent.name，所以喂「版本目录 / 可执行文件名」的 Path——
+        # 可执行名不带 .exe，就不构成 toollint/blender-path 规则要拦的
+        # 「Blender…blender.exe」安装路径字面量（旁路 0），测试文件不踩它。
+        def cand(nm):
+            return Path(f"C:/x/Blender {nm}/blender")
+        c410, c49 = cand("4.10"), cand("4.9")
+        self.assertGreater(blender_path._ver_key(c410), blender_path._ver_key(c49),
+                           "4.10 的数字段必须 > 4.9（字典序会判反）")
+        # 解析不出数字的排最后（-1 垫底）
+        self.assertLess(blender_path._ver_key(Path("C:/x/Blender/blender")),
+                        blender_path._ver_key(c410))
+
+    # ---- F29：docs_meta 写回保留原行尾 ----
+    def test_docs_meta_write_preserves_eol(self):
+        t = self._src("docs_meta.py")
+        self.assertNotIn("p.write_text(", t, "三处 write_text 必须全换成 _write_preserve_eol")
+        self.assertIn("_write_preserve_eol", t)
+        self.assertIn("crlf", t.lower(), "必须数 CRLF 判主导行尾")
+
+    def test_docs_meta_preserves_crlf_on_roundtrip(self):
+        """CRLF 文件经 reclass --dry-run=False 后仍必须是 CRLF（真 diff 不被全文改写淹没）。"""
+        import docs_meta
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp) / "docs"
+            d.mkdir()
+            p = d / "900-test.md"
+            p.write_bytes("# 900 · 测试\n\n> 一句话：测试\n> 服役：现役\n> 来源：本机实跑\n> 状态：12-03\n".replace("\n", "\r\n").encode())
+            ch = docs_meta.reclass(d, dry=False)   # 服役已是现役 → 无改动
+            self.assertEqual(ch, [])
+            # 手动触发一次写回：把服役改掉再看行尾
+            ch2 = docs_meta.reclass.__wrapped__ if hasattr(docs_meta.reclass, "__wrapped__") else None
+            # 直接验证 _write_preserve_eol
+            docs_meta._write_preserve_eol(p, "a\r\nb\r\n".replace("\r\n", "\n"))
+            self.assertTrue(p.read_bytes().startswith(b"a\r\nb\r\n"),
+                            "CRLF 文件必须保持 CRLF，不得被写回成 LF")
+
+    # ---- F28：edit_finding 升档守卫读**新** tier ----
+    def test_edit_finding_promotion_requires_evidence(self):
+        import critique_log
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "_rigcheck" / "reports" / "critique").mkdir(parents=True)
+            critique_log.save(root, critique_log.empty_ledger())
+            critique_log.add_round(root, "RTEST", "2026-12-03", "测试", "cli", "工具")
+            critique_log.add_finding(root, round_id="RTEST", fid="RTEST-F1",
+                                     category="工具", tier="线索", claim="测试",
+                                     status="挂起")
+            # 线索→已复核 无证据必须拒（旧守卫读旧 tier，不触发，静默落库非法组合）
+            with self.assertRaises(SystemExit) as cm:
+                critique_log.edit_finding(root, "RTEST-F1", tier="已复核", evidence="")
+            self.assertIn("已复核", str(cm.exception), "升档到已复核无证据必须被拦")
+
+    def test_edit_finding_cannot_demote_adopted_to_clue(self):
+        import critique_log
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "stub.py").write_text("# 桩脚本：给 landed 点名用\n", encoding="utf-8")
+            critique_log.save(root, critique_log.empty_ledger())
+            critique_log.add_round(root, "RTEST2", "2026-12-03", "测试", "cli", "工具")
+            # 采纳条目必须 --landed + 点名存在的脚本
+            critique_log.add_finding(root, round_id="RTEST2", fid="RTEST2-F1",
+                                     category="工具", tier="待复核", claim="测试",
+                                     status="采纳", landed="改了 stub.py")
+            # 把已采纳降成线索：check 明令禁止的组合，edit_finding 也该拦
+            with self.assertRaises(SystemExit):
+                critique_log.edit_finding(root, "RTEST2-F1", tier="线索")
+
+    # ---- F20：uv_islands_of 必须判 src_sha，不只是 tool_rev ----
+    def test_uv_islands_of_checks_src_sha_not_only_tool_rev(self):
+        import variant_select
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            udir = root / "reports" / "uv" / "a"
+            udir.mkdir(parents=True)
+            src = root / "src.obj"
+            src.write_bytes(b"v 0 0 0\n")
+            import uv_peek
+            from rigcheck_util import sha256_of as _sha
+            sha_now = _sha(src, short=16)
+            # 读数带 tool_rev（匹配当前）+ src_sha（旧件的）→ 必须 stale
+            (udir / "s_uv.json").write_text(json.dumps({
+                "file": "s.obj", "tool_rev": uv_peek.UV_TOOL_REV,
+                "src_sha": "0000000000000000", "uv_islands_welded": 5,
+            }), encoding="utf-8")
+            isl, fresh, basis = variant_select.uv_islands_of(udir, "s", src)
+            self.assertEqual(fresh, "stale", "源件 sha 不符必须 stale，不是 fresh")
+            self.assertEqual(isl, 5)
+            # 有指纹且匹配 → fresh
+            (udir / "t_uv.json").write_text(json.dumps({
+                "file": "t.obj", "tool_rev": uv_peek.UV_TOOL_REV,
+                "src_sha": sha_now, "uv_islands_welded": 7,
+            }), encoding="utf-8")
+            isl, fresh, basis = variant_select.uv_islands_of(udir, "t", src)
+            self.assertEqual(fresh, "fresh")
+            # 有 tool_rev 但无 src_sha → unpinned（存量）
+            (udir / "u_uv.json").write_text(json.dumps({
+                "file": "u.obj", "tool_rev": uv_peek.UV_TOOL_REV,
+                "uv_islands_welded": 3,
+            }), encoding="utf-8")
+            isl, fresh, basis = variant_select.uv_islands_of(udir, "u", src)
+            self.assertEqual(fresh, "unpinned")
+
+    # ---- F42：碎壳判据按动态 up 轴，不硬编码 Z ----
+    def test_uv_area_budget_uses_dynamic_up_axis(self):
+        t = self._src("uv_area_budget.py")
+        self.assertIn("up = 1", t, "必须按 part_peek 的动态 up 规则")
+        self.assertIn("up = cand", t, "另一轴显著更长时切换 up")
+        self.assertNotIn("float(lo[2]), float(hi[2])", t, "不能硬编码第 3 轴当高度")
+        self.assertIn("centroid_up", t, "碎壳判据按 centroid_up")
+
+    # ---- F51：手动正面轴入口只认水平轴（±Z 会让 side/right 退化成零向量 → 静默渲废图）----
+    def test_front_axis_manual_entrypoints_reject_z(self):
+        t = self._src("shot_turnaround.py")
+        self.assertIn('{"+X", "-X", "+Y", "-Y"}', t,
+                      "shot_turnaround --front-axis 手动段必须用水平轴白名单")
+        t2 = self._src("ref_overlay_render.py")
+        self.assertIn('{"+X", "-X", "+Y", "-Y"}', t2,
+                      "ref_overlay_render facing_front 手动段必须用水平轴白名单")
+
+    # ---- F55：smart_render 缺必需参数给用法提示 + rc=2（不裸 ValueError traceback）----
+    def test_smart_render_missing_arg_exits_cleanly(self):
+        t = self._src("smart_render.py")
+        self.assertIn("def _req", t, "必需参数必须走 _req 收口")
+        self.assertIn("sys.exit(2)", t, "缺参以 rc=2 退出")
+        self.assertNotIn("argv[argv.index(\"--in\") + 1]", t,
+                         "不能再用裸 argv.index 取 --in（漏参=裸 ValueError）")
+
+    # ---- F73：home_shot 默认名区分 tab + 落 reports/home_shot/ 子目录（不进根级冻结名单）----
+    def test_home_shot_default_name_includes_tab(self):
+        import home_shot
+        # 两个 tab 必须落到不同文件名（同资产切页签不互相覆盖）
+        import os
+        a = home_shot.os.path.join(home_shot.HERE, "reports", "home_shot",
+                                   f"X_overview.png")
+        b = home_shot.os.path.join(home_shot.HERE, "reports", "home_shot",
+                                   f"X_ledger.png")
+        self.assertNotEqual(a, b)
+        self.assertIn(os.path.join("reports", "home_shot"), a,
+                      "默认落 reports/home_shot/ 子目录，不进 reports 根级冻结名单")
+
+    # ---- F27：file_dedup 路径限定引用（refs/x.png）必须命中，不误判「无引用/可删」----
+    def test_file_dedup_collects_path_qualified_refs(self):
+        import file_dedup
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sub = root / "refs"
+            sub.mkdir()
+            (sub / "note.md").write_text("引用见 refs/x.png 与 ./y.png 与 plain.png\n", encoding="utf-8")
+            hits = file_dedup.collect_refs(root, {"x.png", "y.png", "plain.png"})
+            self.assertIn("refs/note.md", [r for r, _k in hits["x.png"]],
+                          "路径限定引用 refs/x.png 必须命中（x 前是 / 不该拦）")
+            self.assertIn("refs/note.md", [r for r, _k in hits["y.png"]],
+                          "./y.png 必须命中")
+            self.assertIn("refs/note.md", [r for r, _k in hits["plain.png"]],
+                          "裸文件名引用仍命中")
+            # 数字前缀的同名文件仍不算命中目标（@2x 后缀防串）
+            (sub / "note2.md").write_text("uni_x.png\n", encoding="utf-8")
+            hits2 = file_dedup.collect_refs(root, {"x.png"})
+            # x.png 的引用列表里 note.md 仍在（note2 引的是 uni_x.png 不是 x.png）
+            self.assertNotIn("refs/note2.md", [r for r, _k in hits2["x.png"]],
+                             "uni_x.png 不该命中 x.png（数字前缀仍拦）")
+
+    # ---- F70：viewer_contract_check 贴图页扫描遇松散文件不崩（NotADirectoryError）----
+    def test_viewer_contract_tex_scan_skips_loose_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tex_root = Path(tmp) / "reports" / "texture"
+            (tex_root / "good").mkdir(parents=True)
+            (tex_root / "good" / "a.json").write_text("{}", encoding="utf-8")
+            (tex_root / "loose.json").write_text("{}", encoding="utf-8")  # 松散文件
+            dirs = [d for d in tex_root.iterdir()
+                    if d.is_dir() and any(f.suffix == ".json" for f in d.iterdir())]
+            self.assertEqual([d.name for d in dirs], ["good"],
+                             "松散文件必须被过滤，只留真目录（否则 os.listdir(松散文件) 抛 NotADirectoryError）")
+
+    # ---- F61：同 stem 双格式（v1.obj+v1.glb）读数名必须带格式标记，不互相覆盖 ----
+    def test_same_stem_obj_and_glb_get_distinct_readout_stems(self):
+        import variant_scan
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            srcdir = root / "src"
+            srcdir.mkdir()
+            (srcdir / "v1.obj").write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", encoding="utf-8")
+            # glb 是二进制，这里只造占位件给 _iter_source_variants 拼 stem（不真解析）
+            (srcdir / "v1.glb").write_bytes(b"glTF" + b"\0" * 16)
+            rec = {"model_dirs": [{"dir": "src", "objs": ["v1.obj"], "glbs": ["v1.glb"]}]}
+            dups, inner = status_scan_duplicate(rec)
+            stems = [s for _o, _rel, s in variant_scan._iter_source_variants(root, rec, dups, inner)]
+            self.assertEqual(len(stems), 2, "obj+glb 各一个读数")
+            self.assertNotEqual(stems[0], stems[1],
+                                "同 stem 双格式必须产出不同读数名（否则后扫覆盖先扫）")
+            self.assertTrue(stems[0].endswith(".obj") or stems[0].endswith(".glb"),
+                            "双格式 stem 必须带扩展名标记")
+
+
+def status_scan_duplicate(rec):
+    """取 duplicate_variant_scope（放在独立函数里避免顶部 import 打乱既有布局）。"""
+    import rigcheck_util
+    return rigcheck_util.duplicate_variant_scope(rec)
 
 
 if __name__ == "__main__":

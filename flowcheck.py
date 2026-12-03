@@ -25,15 +25,6 @@ import uv_peek  # noqa: E402  （147 B5：UV 岛数唯一实现）
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402  （GBK 管道下 ↳/⬜ 会崩，2026-11-30 实测）
 ensure_utf8_stdio()
 
-def sh(cmd):
-    """跑探针脚本并返回 stdout；失败返回 None。"""
-    try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=600,
-                           encoding='utf-8', errors='replace')
-        return (r.stdout or '') if r.returncode == 0 else None
-    except Exception:
-        return None
-
 def obj_stats(obj_path):
     """OBJ 拓扑统计：复用 obj_peek.peek（唯一解析实现，R10-F9），只补 uv_coverage。
 
@@ -71,45 +62,65 @@ def uv_island_count(obj_path):
 
 
 def check_stage(obj_st, glb_path, obj_path=None):
-    """返回 [(stage, name, value, ok, hint)]，顺序即状态机。"""
+    """返回 [(stage, name, value, ok, hint)]，顺序即状态机。
+
+    R38-F34：obj_st 可为 None（单给 .glb 的调用形态）——跳过 S0/S1/S3 的 OBJ 行，
+    **GLB 侧照判**（S2 骨架/主骨承载、S3 贴图、S4 动作）。原先单 GLB 模式根本不调
+    本函数，带骨架的 GLB 也恒报「全绿」。
+    """
     out = []
-    # S0/S1：拓扑健康（唯一 OBJ 来源事实）
-    comp = obj_st['components']
-    verts = obj_st['verts']
-    frag_ratio = comp / max(verts / 1000, 1)  # 每千顶点碎块数
-    remesh = ('补救：回 S0 重生成（--face-count 60000 控面）或拓扑后分件'
-              '（茅场序 docs/014 §5.3）；入口命令见 docs/003 S0；'
-              '本地无解再联网搜 "quad remesh weld manifold fix"')
-    out.append(('S0/S1', 'OBJ 连通块数（焊后应 < 60，茅场少岛大块口径）',
-                comp, comp <= 60,
-                '>60 = 生成端碎片遗产未清。' + remesh if comp > 60 else ''))
-    out.append(('S1', '非流形/碎块率（每千顶点块数 < 2）',
-                round(frag_ratio, 2), frag_ratio < 2,
-                ('偏高 = 焊接后仍留碎片。' + remesh) if frag_ratio >= 2 else ''))
-    # S3：UV 覆盖
-    uv_cov = obj_st['uv_coverage']
-    out.append(('S3', 'UV 覆盖率（带 vt 的面占比，应 > 0.9）',
-                round(uv_cov, 3), uv_cov > 0.9,
-                '低 = UV 是事后补或没展；贴图管线上游失格' if uv_cov <= 0.9 else ''))
-    # UV 岛数：贴图反投/逐岛工具的生死指标（芳乃实测 1294 岛 = 反投 55% 根因）
-    islands, err = uv_island_count(obj_path) if obj_path else (None, 'no obj path')
-    if islands is None:
-        out.append(('S3', 'UV 岛数（< 60 为宜；茅场少岛大块口径）', f'ERR({err[:40]})',
-                    None, '环境问题（Blender 未找到/读取失败）：不判过也不判红；装好 Blender 后重跑'))
-    else:
-        ok_isl = islands <= 60
-        out.append(('S3', 'UV 岛数（< 60 为宜；茅场少岛大块口径）', islands, ok_isl,
-                    ('碎岛过多 = 反投/逐岛贴图必翻车。补救：分件后逐件展 UV'
-                     '（docs/014 §5.3），或贴图走手办图+像素对齐路线（docs/405 步骤 1-4）；'
-                     '本地无解再联网搜 "auto uv segmentation low island count"')
-                    if not ok_isl else ''))
+    if obj_st is not None:
+            # S0/S1：拓扑健康（唯一 OBJ 来源事实）
+        comp = obj_st['components']
+        verts = obj_st['verts']
+        frag_ratio = comp / max(verts / 1000, 1)  # 每千顶点碎块数
+        remesh = ('补救：回 S0 重生成（--face-count 60000 控面）或拓扑后分件'
+                  '（茅场序 docs/014 §5.3）；入口命令见 docs/003 S0；'
+                  '本地无解再联网搜 "quad remesh weld manifold fix"')
+        out.append(('S0/S1', 'OBJ 连通块数（焊后应 < 60，茅场少岛大块口径）',
+                    comp, comp <= 60,
+                    '>60 = 生成端碎片遗产未清。' + remesh if comp > 60 else ''))
+        out.append(('S1', '非流形/碎块率（每千顶点块数 < 2）',
+                    round(frag_ratio, 2), frag_ratio < 2,
+                    ('偏高 = 焊接后仍留碎片。' + remesh) if frag_ratio >= 2 else ''))
+        # S3：UV 覆盖
+        uv_cov = obj_st['uv_coverage']
+        out.append(('S3', 'UV 覆盖率（带 vt 的面占比，应 > 0.9）',
+                    round(uv_cov, 3), uv_cov > 0.9,
+                    '低 = UV 是事后补或没展；贴图管线上游失格' if uv_cov <= 0.9 else ''))
+        # UV 岛数：贴图反投/逐岛工具的生死指标（芳乃实测 1294 岛 = 反投 55% 根因）
+        islands, err = uv_island_count(obj_path) if obj_path else (None, 'no obj path')
+        if islands is None:
+            out.append(('S3', 'UV 岛数（< 60 为宜；茅场少岛大块口径）', f'ERR({err[:40]})',
+                        None, '环境问题（Blender 未找到/读取失败）：不判过也不判红；装好 Blender 后重跑'))
+        else:
+            ok_isl = islands <= 60
+            out.append(('S3', 'UV 岛数（< 60 为宜；茅场少岛大块口径）', islands, ok_isl,
+                        ('碎岛过多 = 反投/逐岛贴图必翻车。补救：分件后逐件展 UV'
+                         '（docs/014 §5.3），或贴图走手办图+像素对齐路线（docs/405 步骤 1-4）；'
+                         '本地无解再联网搜 "auto uv segmentation low island count"')
+                        if not ok_isl else ''))
     # S2/S4：GLB 侧（有才查）
     if glb_path and os.path.exists(glb_path):
-        # glb_gate.py 的 JSON 在 reports/ 下有现成读数，能跑就跑
-        rep_dir = os.path.join(HERE, 'reports')
-        os.makedirs(rep_dir, exist_ok=True)
-        gj_path = os.path.join(rep_dir, '_flowcheck_glb.json')
-        g = sh([sys.executable, os.path.join(HERE, 'glb_gate.py'), glb_path, '--out', gj_path])
+        # R38/218：这是单次诊断的中间件，读数**不进 reports/ 根级**（根级冻结，新读数进
+        # defect/part/<资产>/）。用系统临时文件，读完即删——原先落 reports/_flowcheck_glb.json，
+        # 一跑就多一个根级散件（toollint/reports-root-frozen 当场红）。
+        import tempfile
+        fd, gj_path = tempfile.mkstemp(prefix='flowcheck_glb_', suffix='.json')
+        os.close(fd)
+        # R38-F36：返回码进判定——rc>=2 = glb_gate 自己崩了，S2/S4 读数不可信（单独亮红）；
+        # rc=1 是「判定 FAIL 但报告有效」，照读。`sh()` 把非零一律吞成 None，分不出这两种。
+        try:
+            g = subprocess.run([sys.executable, os.path.join(HERE, 'glb_gate.py'),
+                                glb_path, '--out', gj_path],
+                               capture_output=True, text=True, timeout=600,
+                               encoding='utf-8', errors='replace')
+            gate_rc = g.returncode
+        except Exception:
+            gate_rc = -1
+        if gate_rc not in (0, 1):
+            out.append(('S2', 'GLB 闸门运行失败', f'rc={gate_rc}', False,
+                        'glb_gate 非判定退出（崩溃/启动失败）：S2/S4 读数不可信，先修环境/命令'))
         joints = None
         gj = {}
         if os.path.exists(gj_path):
@@ -122,6 +133,11 @@ def check_stage(obj_st, glb_path, obj_path=None):
                 joints = gj.get('joints', 0)
             except Exception:
                 pass
+            finally:
+                try:
+                    os.remove(gj_path)
+                except OSError:
+                    pass
         skin_ok = bool(joints)
         out.append(('S2', 'GLB joints > 0（有骨架）', joints, skin_ok,
                     ('0/None = 该 GLB 无骨架：引擎/动画交付须用 绑定成品/ 的带骨架版；'
@@ -191,7 +207,8 @@ def main(argv=None):
             for fn in files:
                 if fn.endswith('.obj'): objs.append(os.path.join(root, fn))
                 if fn.endswith('.glb'): glbs.append(os.path.join(root, fn))
-        obj_path = next((p for p in objs if '.work' in p), objs[0] if objs else None)
+        # R38-F35：.work/ 是实验中间件区（废弃版/dbg_/试验产物），不能排在真实生成件前面。
+        obj_path = next((p for p in objs if '.work' not in p), objs[0] if objs else None)
         glb_path = None
         ptr = os.path.join(target, 'asset.json')
         if os.path.exists(ptr):
@@ -209,9 +226,20 @@ def main(argv=None):
     else:
         if target.endswith('.obj'): obj_path = target
         elif target.endswith('.glb'): glb_path = target
+    # R38-F34 附带：显式给了路径却不存在 = 调用错误，不许静默落成「全绿」。
+    if obj_path and not os.path.exists(obj_path):
+        print(f"flowcheck: OBJ 路径不存在：{obj_path}")
+        return 1
+    if glb_path and not os.path.exists(glb_path):
+        print(f"flowcheck: GLB 路径不存在：{glb_path}")
+        return 1
     if not obj_path:
         print('flowcheck: 没找到 OBJ（贴图管线的第一交付物），只查 GLB 侧')
-        rows = [('S0-S3', '无 OBJ 可查', '-', True, '给目录或 .obj 路径可查拓扑/UV')]
+        if glb_path and os.path.exists(glb_path):
+            # R38-F34：GLB 侧必须真判（骨架/主骨承载/贴图/动作），不许落占位行。
+            rows = check_stage(None, glb_path, None)
+        else:
+            rows = [('S0-S3', '无 OBJ 可查', '-', True, '给目录或 .obj 路径可查拓扑/UV')]
     else:
         print(f'flowcheck: OBJ = {obj_path}')
         st = obj_stats(obj_path)

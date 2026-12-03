@@ -648,6 +648,20 @@
   .uv-hot-detail .v { color:var(--tx); }
   .uv-hot-tip { margin-top:8px; padding-top:8px; border-top:1px solid var(--line); font-size:11px; color:#ffb347; }
   .uv-hot-empty { color:var(--dim); font-size:11px; padding:14px 0; }
+  /* UV 面积预算（uv_area_budget.py 读数，与三问不同源：OBJ 源连通壳 + texel 密度横评） */
+  .uv-area { margin-top:12px; padding:12px 14px; background:#0f1620; border:1px solid var(--line);
+    border-left:3px solid #3a4a61; border-radius:11px; }
+  .uv-area h4 { margin:0 0 6px; font-size:13px; color:var(--tx); }
+  .uv-area h4 .dim { font-size:10px; font-weight:400; }
+  .uv-area-img { display:block; margin:8px 0 4px; border:1px solid var(--line); border-radius:9px;
+    image-rendering:auto; max-width:100%; height:auto; }
+  .uv-area-hint { margin:6px 0; }   /* 勿写 display:block——会盖掉 hidden 属性，图在盘时提示条也常亮 */
+  .uv-area-frag { margin-top:8px; font-size:11px; color:#ffb347; line-height:1.5; }
+  .uv-area-pick { display:flex; gap:5px; flex-wrap:wrap; align-items:center; margin:0 0 8px; }
+  .uv-area-pick .dim { font-size:10px; margin-left:6px; }
+  .uv-area-goto { background:#17212d; color:var(--muted); border:1px solid var(--line); border-radius:6px;
+    padding:3px 9px; font-size:11px; cursor:pointer; }
+  .uv-area-goto.on { background:#155e75; border-color:#0e7490; color:#fff; }
   /* 195：UV 页降级项样式——①方法轨中性化 + 热区绝对分档图例 + 归属披露 */
   .uv-q.info { border-left-color:#3a4a61; background:#0d131c; opacity:.92; }
   .uv-q.info h4 { color:var(--muted); }

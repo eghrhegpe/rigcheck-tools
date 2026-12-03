@@ -34,7 +34,8 @@ R13 轮（2026-11-30 查看器代码设计锐评落地）:
 安全: 只服务本机回环; 静态路径锁在仓库根内; analyze/defect 只收本机存在的文件路径
      （本机单用户威胁模型, 不再收紧路径白名单——绑定回环即边界）。
 """
-import argparse, glob, json, os, subprocess, sys, re, time, threading, shutil, struct, hashlib
+import slots
+import argparse, glob, json, os, subprocess, sys, re, time, threading, shutil, struct, hashlib, uuid
 from collections import OrderedDict
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, quote, unquote, parse_qs
@@ -115,6 +116,8 @@ _BLENDER_HINT = ("Blender 未找到。三种配法任选："
 _META_CACHE = OrderedDict()         # {fp: (sig, meta)} — datasources 首屏不再每次全量解析
 # L3（2026-12-02 评审）：sig 是双通道指纹——≤256KB 小读数用内容 sha256（cp -p/git 还原保 mtime
 # 的改写立即失效，d21890f 还原 49 份料正是这个场景）；>256KB（24MB 级 defect 点云）用
+# （注：d21890f 属 2026-12-03 压缩前的工具仓历史，已不可解析；
+#   「还原 49 份料」这一场景的判据现以本注释与双通道指纹实现为准。）
 # (mtime_ns, size, st_ino) 身份指纹，避免每请求全量 hash 100MB。淘汰 size-aware LRU
 # （_meta_evict），只 pop 键不碰值内 dict——与下方 :849「别 pop」注释同源纪律。
 _META_SIG_SMALL = 256 * 1024
@@ -188,6 +191,9 @@ def _meta_sig(fp):
     """读数指纹（L3 双通道）：小文件内容 sha256、大文件 (mtime_ns, size, st_ino)。
 
     纯 mtime 键的病根：cp -p / git restore 保 mtime 的改写不会失效——正是 d21890f 还原
+    # 49 份料的场景（当时服务若在跑就会继续端旧摘要）。st_ino 变化 = 文件被整份替换
+    # （cp/restore 的实现路径），mtime_ns 兜住「同 inode 被原地改写」的极端。
+    # 注：d21890f 属 2026-12-03 压缩前的工具仓历史，已不可解析（见上方同族注）。
     49 份料的场景（当时服务若在跑就会继续端旧摘要）。st_ino 变化 = 文件被整份替换
     （cp/restore 的实现路径），mtime_ns 兜住「同 inode 被原地改写」的极端。
     """
@@ -257,7 +263,8 @@ def defect_meta(fp):
                 # 前端 matchAssetDefect 拿它在同 stem 候选里挑全量件，别再按 mtime 让 sample-only 旧件冒充。
                 "seam_worst_mm": d.get("seam_worst_mm"),
                 # L4（2026-12-02 评审）：同 stem 双全量件 mtime 打平时的次级键——导出器自报时间，
-                # 抗 cp -p/git 还原场景的 mtime 失真（与 d21890f 还原 49 份料同族）。老读数缺省 undefined。
+                # 抗 cp -p/git 还原场景的 mtime 失真（与 d21890f 还原 49 份料同族；该哈希属 2026-12-03
+                # 压缩前历史，已不可解析）。老读数缺省 undefined。
                 "generated": d.get("generated"),
             }
     _META_CACHE[fp] = (sig, meta)
@@ -464,7 +471,8 @@ def _refimgs(adir):
         guess[role].append({"rel": rel, "url": "/" + quote(rel), "name": n, "outfit": g_outfit})
 
     for root_d, dirs, files in os.walk(base):
-        dirs[:] = [x for x in dirs if not x.startswith(".") and x not in ("绑定成品", "参考AI建模")]
+        dirs[:] = [x for x in dirs if not x.startswith(".")
+                    and x not in slots.DELIVER and x != "参考AI建模"]
         # 防呆：按「相对路径是否落在参考图区」判断，不看单层 basename——
         # 否则 views/ 这层不含关键词会被整段跳过，三视图组合图永远不显示（丛雨实测）。
         _rel_root = os.path.relpath(root_d, base).replace(os.sep, "/")
@@ -700,6 +708,12 @@ def _parts_json_for(rec, rel):
                 continue
             base = os.path.splitext(os.path.basename(n_norm))[0]
             stem = variant_readout_stem(mdir, n_norm, base in dups, base in inner.get(mdir, set()))
+            # R38-F61：同 stem 双格式（v1.obj+v1.glb）读数名带格式标记，与 variant_scan 写侧对称
+            exts = {os.path.splitext(str(x).replace("\\", "/"))[1].lower()
+                    for x in (md.get("objs") or []) + (md.get("glbs") or [])
+                    if os.path.splitext(os.path.basename(str(x).replace("\\", "/")))[0] == base}
+            if len(exts) > 1:
+                stem = f"{stem}{os.path.splitext(n_norm)[1].lower()}"
             return os.path.join(REPORTS, "part", adir, stem + "_parts.json")
     return None
 
@@ -716,6 +730,11 @@ def _partmap(adir):
     stems = {}
     dups, inner = duplicate_variant_scope(rec)   # 多服饰/同源子目录重名：读数不能互相覆盖（docs/714、715 B4）
     for md in rec.get("model_dirs") or []:
+        # R38-F61：同 stem 双格式（v1.obj+v1.glb）读数名带格式标记，读侧按同规则拼，与写侧对称
+        _stem_exts: dict[str, set[str]] = {}
+        for _n in (md.get("objs") or []) + (md.get("glbs") or []):
+            _s = os.path.splitext(os.path.basename(str(_n).replace("\\", "/")))[0]
+            _stem_exts.setdefault(_s, set()).add(os.path.splitext(str(_n).replace("\\", "/"))[1].lower())
         # R27（docs/704）：GLB 变体也进变体页；objs/glbs 同契约（相对 md 的路径）。
         for n in (md.get("objs") or []) + (md.get("glbs") or []):
             # v3：清单现记相对 md 的路径（可能含子层，如 智能网格/x.obj）。
@@ -723,6 +742,8 @@ def _partmap(adir):
             base_stem = os.path.splitext(os.path.basename(n))[0]
             inner_dup = base_stem in inner.get(md["dir"], set())
             read_stem = variant_readout_stem(md["dir"], n, base_stem in dups, inner_dup)
+            if len(_stem_exts.get(base_stem, set())) > 1:
+                read_stem = f"{read_stem}{os.path.splitext(str(n).replace(chr(92), '/'))[1].lower()}"
             md_rel = str(md["dir"]).replace("\\", "/")
             prefix = md_rel[len(adir) + 1:] if md_rel.startswith(adir + "/") else md_rel
             # 重名件用「资产相对路径」做唯一名，前端把 name 原样回传给 obj-three/render-variant；
@@ -786,15 +807,27 @@ def _partmap(adir):
 
 
 def _uvreports(adir):
-    out = {"asset": adir, "reports": [], "error": None}
+    out = {"asset": adir, "reports": [], "area_budgets": [], "error": None}
     err = _asset_dir_ok(adir)
     if err:
         return {**out, "error": f"非法资产目录名（{err}）"}
     udir = os.path.join(REPORTS, "uv", adir)
     for fp in sorted(glob.glob(os.path.join(udir, "*.json")), key=os.path.getmtime, reverse=True):
         try:
-            out["reports"].append({"file": "/_rigcheck/reports/uv/" + adir + "/" + os.path.basename(fp),
-                                   "mtime": os.path.getmtime(fp), **_load_json_checked(fp)})
+            c = _load_json_checked(fp)
+            base = os.path.basename(fp)
+            if c.get("tool") == "uv_area_budget.py":
+                # UV 面积预算（OBJ 源连通壳 + texel density，选版给用户看的图）单独出字段——
+                # 它带 rev=1，旧版会经 UV 页 !!rev 判据混进 GLB 三问表出全 — 垃圾行（2026-12-03 实锤）。
+                # jsonpath 无前导斜杠（同 glb_uv_peek 的 uvmap 字段风格），JS 侧 "/"+path 推同目录 PNG。
+                out["area_budgets"].append({**c,
+                                            "jsonpath": "_rigcheck/reports/uv/" + adir + "/" + base,
+                                            "mtime": os.path.getmtime(fp)})
+            else:
+                # GLB/OBJ 三问读数：默认 file 用 JSON 路径，读数自带的输入件名 file 可覆盖
+                # （uv.js 按输入件名匹配指针件，B4 归口契约）。
+                out["reports"].append({"file": "/_rigcheck/reports/uv/" + adir + "/" + base,
+                                       "mtime": os.path.getmtime(fp), **c})
         except Exception:
             pass
     return out
@@ -1146,7 +1179,9 @@ class Handler(SimpleHTTPRequestHandler):
                             keypath = "views." + role
                     # 原子写（155）：与 status.json 同口径 tmp+os.replace。写一半断电/被杀
                     # 曾会留半截 asset.json → 8 处读侧 except 静默降级成「资产无立绘」。
-                    tmp = ap + ".tmp"
+                    # R38-F1：本服务是 ThreadingHTTPServer，固定 ".tmp" 会被并发请求互踩
+                    # （实测 397 次 PermissionError）⇒ tmp 必须带 pid+uuid。
+                    tmp = f"{ap}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}"
                     with open(tmp, "w", encoding="utf-8") as f:
                         json.dump(aj, f, ensure_ascii=False, indent=2)
                     os.replace(tmp, ap)
@@ -1340,6 +1375,32 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json({"ok": True, "stem": stem + "_c",
                                "pngs": ["/_rigcheck/reports/compare/" + adir + "/" + os.path.basename(x) for x in pngs],
                                "views": views})
+
+        if p == "/api/compare-grid":   # 选版总拼图（2026-12-03 余项落地）：枚举 <资产>/.work/**/view_compare_grid.png
+            #                        view_compare.py 落盘的多版+参考图并排总拼图（账外 .work 目录，不进 reports/）。
+            #                        与 compare-shots 不同源：那个是 mesh_render.py 现跑单版三视角；这里是 view_compare.py
+            #                        的产物（多版并排+参考图顶行+可选 q34 视角），只读枚举 + mtime，缺图时前端给可复制出图命令。
+            #                        只读端点，语义偏 GET；但同 compare-shots 一起放在 POST 处理器（资产域只读枚举同族），dir 走 req body。
+            adir = str(req.get("dir", "") or "").strip()
+            err = _asset_dir_ok(adir)
+            if err:
+                return self._json({"error": f"非法资产目录名（{err}）"}, 400)
+            base = os.path.join(ROOT, adir)
+            found = []
+            for dirpath, dirnames, filenames in os.walk(base):
+                # 只进 .work 子树（.work 是 gitignore 的资产私有目录，glob 直接递归会扫穿全资产含绑定成品大目录）
+                rel = os.path.relpath(dirpath, base)
+                if dirpath == base:
+                    dirnames[:] = [d for d in dirnames if d == ".work"]
+                for fn in filenames:
+                    if fn == "view_compare_grid.png":
+                        fp = os.path.join(dirpath, fn)
+                        st = os.stat(fp)
+                        found.append({"url": "/" + quote(os.path.relpath(fp, ROOT).replace(os.sep, "/")),
+                                       "rel": os.path.relpath(fp, base).replace(os.sep, "/"),
+                                       "mtime": st.st_mtime, "kb": st.st_size // 1024})
+            found.sort(key=lambda r: -r["mtime"])     # 最新在前；旧版留作横评（前端「版本 1/2/3」切换）
+            return self._json({"dir": adir, "grids": found})
 
         if p == "/api/defect":       # 深检层: blender defect_export (GLB 形变模式) / 动作模式
             path = str(resolve(req.get("path", "")) or "")

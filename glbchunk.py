@@ -171,3 +171,68 @@ def mesh_primitives_world(js):
         wm = mats.get(mesh_node.get(mi), _IDENTITY)
         for pr in mesh.get("primitives", []):
             yield wm, pr.get("attributes", {}), pr.get("indices")
+
+
+def mesh_cloud(path, require_tri=True):
+    """GLB → 三角点云，返回 (nv, (xs, ys, zs), faces)。
+
+    `faces` 是 **0-based 原始面**（绝不 +1，不按任何调用方契约偏移）。
+    **绝不内置焊接**——焊不焊、怎么焊由调用方定（part_peek/obj_facing 各自跑自己的
+    焊接映射，本函数只出裸点云 + 原始面，与两处旧实现的「焊后重建」解耦）。
+
+    `require_tri=True`（默认）时执行「primitive mode != 4 (TRIANGLES) 就整块跳过」检查；
+    `require_tri=False` 时不过滤 mode，任何 mode 的 primitive 都按 3 顶点一组三角化读出
+    （仅当调用方明确知道源是纯三角时才关掉）。两处旧实现的口径差异：
+      - part_peek.load_glb_mesh：**显式检查** `pr.get("mode", 4) != 4` 并跳过（= require_tri=True）；
+      - obj_facing.load_glb_cloud：**只检查 POSITION 存在与否、不检查 mode**（= require_tri=False）。
+    本函数把「跳过 mode != 4」这个口径收成 require_tri 一个开关；调用方按自己旧契约选。
+    注意：obj_facing 旧契约不检查 mode，若其源里有 mode != 4 的 primitive，切到
+    require_tri=True 会静默少读——对拍验收会抓住（这正是收窄口径的代价，需报告不掩盖）。
+
+    POSITION 缺失（sparse）的 primitive 整块跳过（glb_gate 同口径，不静默给错数）；
+    indices sparse 也跳过该块面但仍计 off（与两处旧实现逐位一致）。
+    多 mesh/多 primitive 按 node 世界矩阵拼成一份云（拆件 GLB 各件带独立变换，必须对齐）。
+    `xs/ys/zs` 是**纯 Python list**（不是 numpy——part_peek 既有契约是 list，
+    obj_three.py 的消费方不能被换成 ndarray）。
+    """
+    if path.lower().endswith(".gltf") and not path.lower().endswith(".glb"):
+        raise ValueError("纯 Python 只读 .glb（.gltf + 外部 .bin 请用 Blender）")
+    js, binc = load(path)
+    mats = node_world_matrices(js)
+    mesh_node = {}
+    for ni, nd in enumerate(js.get("nodes", [])):
+        if "mesh" in nd:
+            mesh_node.setdefault(nd["mesh"], ni)
+    xs, ys, zs, faces = [], [], [], []
+    off = 0
+    for mi, mesh in enumerate(js.get("meshes", [])):
+        wm = mats.get(mesh_node.get(mi), _IDENTITY)
+        for pr in mesh.get("primitives", []):
+            if require_tri and pr.get("mode", 4) != 4:
+                continue
+            if "POSITION" not in pr.get("attributes", {}):
+                continue
+            pos = read_accessor(js, binc, pr["attributes"]["POSITION"])
+            if pos is None:
+                continue
+            for (x, y, z) in pos:
+                xs.append(wm[0] * x + wm[1] * y + wm[2] * z + wm[3])
+                ys.append(wm[4] * x + wm[5] * y + wm[6] * z + wm[7])
+                zs.append(wm[8] * x + wm[9] * y + wm[10] * z + wm[11])
+            n0 = len(pos)
+            ia = pr.get("indices")
+            if ia is not None:
+                rows = read_accessor(js, binc, ia)
+                if rows is None:
+                    off += n0
+                    continue
+                flat = [r[0] for r in rows]
+                for k in range(0, len(flat) - 2, 3):
+                    faces.append([off + flat[k], off + flat[k + 1], off + flat[k + 2]])
+            else:
+                for k in range(0, n0 - 2, 3):
+                    faces.append([off + k, off + k + 1, off + k + 2])
+            off += n0
+    if not xs:
+        raise ValueError("GLB 里没有可读的 POSITION 三角面")
+    return len(xs), (xs, ys, zs), faces

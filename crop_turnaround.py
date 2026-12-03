@@ -39,17 +39,18 @@ def main():
     img.pixels.foreach_get(buf)
     px = buf.reshape(h, w, 4)
 
-    # Blender 像素原点在左下，裁底部 = 保留上部
-    y_end = h - args.height_px if args.height_px > 0 else h
+    # Blender 像素原点在左下：行号 0 = 画面最底部。
+    # 裁掉底部 height_px 像素 = 保留 [height_px, h) 这些行（上部）。
+    y_begin = args.height_px if args.height_px > 0 else 0
     slices = [
         ("front", 0, x1),
         ("side", x1, x2),
         ("back", x2, w),
     ]
     os.makedirs(args.out_dir, exist_ok=True)
-    print(f"SHEET {w}x{h} split=({x1},{x2}) y_end={y_end}")
+    print(f"SHEET {w}x{h} split=({x1},{x2}) y_begin={y_begin}")
     for name, xa, xb in slices:
-        crop = px[0:y_end, xa:xb, :]
+        crop = px[y_begin:h, xa:xb, :]
         ch, cw = crop.shape[:2]
         out = bpy.data.images.new(name=f"crop_{name}", width=cw, height=ch, alpha=True)
         out.pixels.foreach_set(crop.ravel())

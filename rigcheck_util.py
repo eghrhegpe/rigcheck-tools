@@ -6,6 +6,8 @@
 """
 from __future__ import annotations
 
+import slots
+
 import os
 from pathlib import Path
 
@@ -241,18 +243,26 @@ def duplicate_variant_scope(rec: dict) -> tuple[set[str], dict[str, set[str]]]:
 
     跨源重名走 docs/714 的源前缀；源内子目录重名（docs/715 B4）只有 `inner` 能看见——
     全局计数会把同一源里的 `v1/x.obj`/`v2/x.obj` 也算成重名，但仅加源前缀仍会让两者撞名。
+
+    R38-F61：重名按 `(stem, 扩展名)` 计数，不再只按 stem。同一变体的 `v1.obj` 与 `v1.glb`
+    原被互判成重名 → 两件写进**同一个** `<stem>_parts.json`，先写的被后扫的覆盖（实测
+    `_iter_source_variants` 把 objs+glbs 混流，同一 stem 落同一路径）。obj 与 glb 是
+    同一变体的两种格式、各读各的，不算重名；只有「同名同扩展名」（真正的两版变体）才加前缀。
     """
-    counts: dict[str, int] = {}
-    per_dir: dict[str, dict[str, int]] = {}
+    counts: dict[tuple[str, str], int] = {}
+    per_dir: dict[str, dict[tuple[str, str], int]] = {}
     for md in rec.get("model_dirs") or []:
         d = str(md.get("dir") or "")
         per = per_dir.setdefault(d, {})
         for n in (md.get("objs") or []) + (md.get("glbs") or []):
-            stem = os.path.splitext(os.path.basename(str(n).replace("\\", "/")))[0]
-            counts[stem] = counts.get(stem, 0) + 1
-            per[stem] = per.get(stem, 0) + 1
-    cross = {s for s, n in counts.items() if n > 1}
-    inner = {d: {s for s, n in per.items() if n > 1} for d, per in per_dir.items() if any(n > 1 for n in per.values())}
+            n = str(n).replace("\\", "/")
+            stem = os.path.splitext(os.path.basename(n))[0]
+            ext = os.path.splitext(n)[1].lower()
+            counts[(stem, ext)] = counts.get((stem, ext), 0) + 1
+            per[(stem, ext)] = per.get((stem, ext), 0) + 1
+    cross = {s for (s, _e), n in counts.items() if n > 1}
+    inner = {d: {s for (s, _e), n in per.items() if n > 1}
+             for d, per in per_dir.items() if any(n > 1 for n in per.values())}
     return cross, inner
 
 
@@ -275,7 +285,7 @@ def implicit_main_outfit(refs: dict, asset_dir: str = "") -> str:
     if len(parts) < 2:
         return ""
     name = parts[0]
-    if name in ("参考图", "原始立绘", "手办图", "views", "绑定成品"):
+    if name in slots.REF_MARKERS + slots.DELIVER:
         return ""
     if asset_dir and not os.path.isdir(os.path.join(asset_dir, name)):
         return ""
@@ -303,6 +313,62 @@ def sha256_of(path, full: bool = False, short: int | None = None) -> str | None:
         return d[:short] if short else d
     except OSError:
         return None
+
+
+# ── 判据版本指纹（docs/738 方案 A / R39-F1）────────────────────────────────
+# 为什么不用 import 读常量：判据文件里有一批要 import bpy 的（probe_deform / anim_probe），
+# status_scan / toollint 都不开 Blender，import 即炸 ⇒ 用 AST 读源码里的字面量。
+#
+# 为什么要 rev：同一份字节在「判据改了」之后会拿到 PASS 与 FAIL 两个结论，而冻结读数
+# 里没有规则版本 ⇒ 谁也查不出（实测：鞍马小春同一 sha，asset.json 记 PASS，今日 gate 记 FAIL）。
+# 修法不是新造 hash 机制，是把各判据文件**已经有的** rev 常量抄进冻结副本。
+RULE_SOURCES = {
+    "glb_gate": ("glb_gate.py", "GLB_GATE_REV"),
+    "rig_families": ("rig_families.py", "RIG_FAMILIES_REV"),
+    "probe_deform": ("probe_deform.py", "PROBE_DEFORM_REV"),
+    "anim_probe": ("anim_probe.py", "ANIM_PROBE_REV"),
+    "glb_probe": ("glb_probe.py", "GLB_PROBE_REV"),
+}
+
+
+def tools_dir():
+    """工具仓自身目录（判据文件都在这儿；不要用 REPO_ROOT——那是主仓根）。"""
+    return Path(__file__).resolve().parent
+
+
+def read_const(path, name):
+    """读模块级常量字面量（**不 import**）。找不到 / 不是字面量 / 语法错 ⇒ None。
+
+    用 AST 而不是正则：正则会被注释里和字符串里的同名文本骗到。
+    """
+    import ast
+
+    try:
+        src = Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return None
+    for node in tree.body:
+        if not isinstance(node, ast.Assign):
+            continue
+        for tgt in node.targets:
+            if isinstance(tgt, ast.Name) and tgt.id == name:
+                try:
+                    return ast.literal_eval(node.value)
+                except (ValueError, TypeError, SyntaxError, MemoryError):
+                    return None
+    return None
+
+
+def rule_rev(key):
+    """当前判据版本号；读不到返回 None（调用方降级成 UNKNOWN，不当成「一致」）。"""
+    src = RULE_SOURCES.get(key)
+    if not src:
+        return None
+    return read_const(tools_dir() / src[0], src[1])
 
 
 def ensure_utf8_stdio() -> None:
@@ -343,6 +409,16 @@ def gate_mm(height_m: float, floor_mm: float = 1.0, ratio: float | None = None) 
     """
     r = GATE_HEIGHT_RATIO if ratio is None else float(ratio)
     return max(float(floor_mm), float(height_m) * 1000.0 * r)
+
+
+def refused_empty_deform(mode: str, n_selected: int, n_poses: int) -> bool:
+    """形变模式「选定姿态却全部 skip」= 拒出件（R26 假干净守卫；R40 补回归）。
+
+    典型：拿旧骨架 probe 喂新骨架指针 GLB → 零姿态读数写出的 `seam_worst_mm`
+    「在场但恒 0」，前端会把它读成「全量真值·干净」。判据单源在这里，
+    defect_export 只负责打印原因并回 2——**别在调用点重写这个合取式**。
+    """
+    return mode == "deform" and int(n_selected) > 0 and int(n_poses) == 0
 
 
 def parse_kv_argv(argv=None) -> dict:
@@ -392,6 +468,7 @@ def write_json(path, obj, atomic: bool = True) -> str:
     """
     import json
     import os
+    import uuid
 
     p = os.fspath(path)
     d = os.path.dirname(p)
@@ -405,9 +482,19 @@ def write_json(path, obj, atomic: bool = True) -> str:
     if not atomic:
         _dump(p)
     else:
-        tmp = p + ".tmp"
-        _dump(tmp)
-        os.replace(tmp, p)
+        # R38-F1：临时名必须唯一——固定 ".tmp" 让并发写同一路径的两方抢同一个临时文件
+        # （Windows PermissionError；4 线程 × 150 次实测 397 次失败）。viewer_serve 是
+        # ThreadingHTTPServer ⇒ 光带 pid 不够，必须带 uuid 才达到线程级唯一。
+        tmp = f"{p}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}"
+        try:
+            _dump(tmp)
+            os.replace(tmp, p)
+        finally:
+            if os.path.exists(tmp):      # _dump/替换失败都不留半截临时件
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
     return p
 
 
@@ -430,7 +517,14 @@ def load_obj_faces(path):
                 ys.append(float(p[2]))
                 zs.append(float(p[3]))
             elif line.startswith("f "):
-                faces.append([int(t.split("/")[0]) for t in line.split()[1:]])
+                # R38-F45：OBJ 负索引是「相对当前顶点数」的引用（-1 = 最后写入的 v），
+                # 原样透传会得到 ≤0 的下标 → 下游按 v-1 取坐标直接 IndexError 或读错件。
+                # 出现即归一成 1-based 正索引（nv 即当前已读顶点数）。
+                idx = []
+                for t in line.split()[1:]:
+                    v = int(t.split("/")[0])
+                    idx.append(v if v > 0 else nv + v + 1)
+                faces.append(idx)
     qmap, remap = {}, {}
     for i, (x, y, z) in enumerate(zip(xs, ys, zs), 1):
         key = weld_key(x, y, z)

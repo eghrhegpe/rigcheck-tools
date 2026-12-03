@@ -165,7 +165,11 @@
     "vw-vtabs-note": "变体页能力门控原因条（tablist 外独立行，role=status，无禁用项时隐藏）",
     "vw-defect-stats-live": "读数汇总的隐藏 live region（textContent 播报，innerHTML 重建不卡读屏，154 §六）",
     "vw-variant-compare": "变体页 3D 面板「对照视图」按钮：白模三视角渲染与参考图 views 并排（对照闸，2026-12-02）",
-    "vw-variant-compare-box": "对照视图并排展示容器（hidden 切换；行 = 参考图|渲染图 逐对）"
+    "vw-variant-compare-box": "对照视图并排展示容器（hidden 切换；行 = 参考图|渲染图 逐对）",
+    "vw-variant-grid-wrap": "选版对照总拼图块容器（details；.work 下 view_compare grid 枚举，2026-12-03；无 grid 时整块不渲染）",
+    "vw-variant-grid-summary": "选版对照总拼图 <summary>（含份数 meta）",
+    "vw-variant-grid-meta": "选版对照总拼图份数提示（summary 内联小字）",
+    "vw-variant-grid-box": "选版对照总拼图正文容器（版本切换 + 图 + 缺图出图命令）"
   },
   "dynamic": {
     "vw-anim-card": "动作卡（配 data-file）",
@@ -205,9 +209,15 @@
     "vw-uv-map": "UV 岛分色图（glb_uv_peek --uvmap 产物，逐岛按密度档平涂）",
     "vw-uv-table": "UV 逐件对照表（列=决策列，非全量指标）",
     "vw-uv-row": "UV 逐件表行（配 data-i，点行/Enter 切换三问块的选中读数）",
+    "vw-uv-area-wrap": "UV 面积预算块容器（uv_area_budget.py 读数，动态；无读数时整块不渲染，与三问不同源别混读）",
+    "vw-uv-area-img": "连通件渲染图（uv_area_budget --png 产物；PNG 不进库，缺图时隐藏并给可复制出图命令）",
+    "vw-uv-area-btn": "多版面积预算切换按钮（动态，配 data-i，横评最新 3 版）",
     "vw-tex-verdict": "贴图页顶部主判词条（chip=verdict + rev 陈旧标注，docs/210）",
     "vw-tex-table": "贴图逐件对照表（列=材质数/贴图数/外链/verdict）",
-    "vw-tex-row": "贴图逐件表行（配 data-i，点行/Enter 切换两问块的选中读数）"
+    "vw-tex-row": "贴图逐件表行（配 data-i，点行/Enter 切换两问块的选中读数）",
+    "vw-variant-grid-item": "选版对照总拼图逐版项（配 data-i，最新 3 份横评切换）",
+    "vw-variant-grid-pick": "选版对照总拼图版本切换按钮组（role=group）",
+    "vw-variant-grid-btn": "选版对照总拼图「版本 N」切换按钮"
   },
   "url_params": {
     "_doc": "可寻址的 URL 查询参数。改 URL = 改视图状态，脚本可据此直接落到指定读数与姿态。",

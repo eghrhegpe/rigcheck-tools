@@ -203,10 +203,13 @@ def main():
             #    被检资产没有 `reports/texture/<资产>/*.json` 时面板本就不渲染（212 只登记了小春），
             #    默认 --asset 丛雨 因此恒吃两条假红 → 先换一件有读数的，全树都没有才跳。
             tex_root = os.path.join(HERE, "reports", "texture")
+            # R38-F70：原外层 listdir 不分目录/文件就当候选，内层 os.listdir(tex_root, d) 遇
+            # reports/texture/ 下的**松散文件**（非目录）抛 NotADirectoryError → 整段贴图页检查崩、
+            # 跑不到。先 isdir 过滤掉非目录项。
             tex_assets = sorted(d for d in (os.listdir(tex_root) if os.path.isdir(tex_root) else [])
-                                if any(f.endswith(".json") for f in
-                                       os.listdir(os.path.join(tex_root, d))
-                                       if os.path.isdir(os.path.join(tex_root, d))))
+                                if os.path.isdir(os.path.join(tex_root, d))
+                                and any(f.endswith(".json") for f in
+                                        os.listdir(os.path.join(tex_root, d))))
             tex_asset = a.asset if a.asset in tex_assets else (tex_assets[0] if tex_assets else None)
             if not tex_asset:
                 check("贴图页两问块与对照表出现在活 DOM 里", True,

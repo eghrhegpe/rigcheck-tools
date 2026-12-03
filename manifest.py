@@ -22,6 +22,18 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import resolve  # noqa: E402  （读数路径读侧对偶：仓内相对/历史绝对都吃，docs/217）
 
 
+def _die(msg):
+    """校验类失败统一出口：stderr 打印 + **退出码 2**（R38-F33）。
+
+    为什么不写 `raise SystemExit("msg")`：那玩意儿退出码是 **1**，而 run.py 的子进程
+    契约（run.py:623 `if p.returncode >= 2:`）把 rc=1 当「判词红但跑完了」放行
+    ⇒ deliver 链里 manifest 的任何校验失败都被静默吞掉：deliver 报成功、asset.json
+    根本没写出（实测 `--gen BAD_FORMAT_NO_EQUALS` 即此形态）。校验失败必须落 2 档。
+    """
+    print(msg, file=sys.stderr)
+    raise SystemExit(2)
+
+
 def load(p):
     if not p or not os.path.exists(p):
         return None
@@ -245,11 +257,11 @@ def _parse_gen(pairs, variants):
     gen = {}
     for p in pairs:
         if "=" not in p:
-            raise SystemExit(f"--gen 要写成 key=value：{p!r}")
+            _die(f"--gen 要写成 key=value：{p!r}")
         k, v = p.split("=", 1)
         k = k.strip()
         if k == "variants":
-            raise SystemExit("variants 用 --gen-variant 传，不要塞进 --gen")
+            _die("variants 用 --gen-variant 传，不要塞进 --gen")
         gen[k] = _coerce(k, v)
     out = []
     for v in variants:
@@ -279,13 +291,13 @@ def _apply_ref_edits(refs, ref_art, ref_views):
     for item in ref_views:
         eq = item.find("=")
         if eq <= 1 or eq + 1 >= len(item) or "." not in item[:eq]:
-            raise SystemExit(f"--ref-view 格式应为 OUTFIT.KEY=REL：{item!r}")
+            _die(f"--ref-view 格式应为 OUTFIT.KEY=REL：{item!r}")
         head, rel = item[:eq], item[eq + 1:]
         outfit, key = head.rsplit(".", 1)
         # 防呆：OUTFIT.views.KEY 会把「OUTFIT.views」当服装名，静默写出伪服装键
         # （丛雨实测：「校服.views」/「居家服.views」就是这么来的——docs/715 §末尾的示例命令本身就多写了一层 .views）。
         if "." in outfit:
-            raise SystemExit(
+            _die(
                 f"--ref-view 的服装名不能含点：{item!r}\n"
                 f"  正确写法（views 是内部段名，不写进参数）：--ref-view {head.split('.')[0]}.{key}={rel}"
             )
@@ -294,7 +306,7 @@ def _apply_ref_edits(refs, ref_art, ref_views):
         elif key in _VIEW_KEYS:
             refs.setdefault("outfits", {}).setdefault(outfit, {}).setdefault("views", {})[key] = rel
         else:
-            raise SystemExit(f"--ref-view 未知 KEY={key!r}（可用：character_art / {'/'.join(sorted(_VIEW_KEYS))}）")
+            _die(f"--ref-view 未知 KEY={key!r}（可用：character_art / {'/'.join(sorted(_VIEW_KEYS))}）")
 
 
 def main():
@@ -357,7 +369,7 @@ def main():
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
     if (args.outfit or "").strip() and (args.primary_outfit or "").strip():
-        raise SystemExit("--outfit 与 --primary-outfit 不要同用：前者写服装子块，后者改顶层归属")
+        _die("--outfit 与 --primary-outfit 不要同用：前者写服装子块，后者改顶层归属")
     if args.primary_outfit:
         _primary_extra = [
             flag for flag, val in (
@@ -371,7 +383,7 @@ def main():
         if args.bind != "-":
             _primary_extra.append("--bind")
         if _primary_extra:
-            raise SystemExit("--primary-outfit 只声明顶层 files 归属，不能和重建参数同用："
+            _die("--primary-outfit 只声明顶层 files 归属，不能和重建参数同用："
                              + "、".join(_primary_extra))
 
     gate = load(args.gate)
@@ -393,7 +405,7 @@ def main():
             continue
         missing = [k for k in required if k not in doc_json]
         if missing:
-            raise SystemExit(
+            _die(
                 f"{flag} {args.probe if flag == '--probe' else args.anim} 缺必需字段：{missing}\n"
                 f"探针报告 schema 变了？manifest 消费端按字段名取值，缺了会静默写 None/0。"
                 f"重跑对应探针，或修 manifest 的消费字段。")
@@ -405,28 +417,28 @@ def main():
     # 所以这里只动一个键，并保持原缩进与行尾，diff 才看得清是补数还是改版。
     if args.backfill_over:
         if probe is None:
-            raise SystemExit("--backfill-over 需要 --probe（真值来自探针 all_poses 全量）")
+            _die("--backfill-over 需要 --probe（真值来自探针 all_poses 全量）")
         with open(args.out, encoding="utf-8") as f:
             raw = f.read()
         doc = json.loads(raw)
         dp = (doc.get("checks") or {}).get("deform_probe")
         if not dp:
-            raise SystemExit(f"{args.out} 没有 checks.deform_probe 段：先跑 deliver 再补")
+            _die(f"{args.out} 没有 checks.deform_probe 段：先跑 deliver 再补")
         # 身份核对用 armature：实测两份不同资产的报告 gate_mm/height_m/poses_run 完全相同
         # （丛雨与独角兽都是 9.0 / 0.9995 / 438），只比这三项会放行拿错报告的补写。
         for k in ("armature", "gate_mm", "height_m", "poses_run"):
             if dp.get(k) is not None and probe.get(k) is not None and dp[k] != probe[k]:
-                raise SystemExit(f"--probe 与 asset.json 的 {k} 不一致（{probe[k]} vs {dp[k]}）"
+                _die(f"--probe 与 asset.json 的 {k} 不一致（{probe[k]} vs {dp[k]}）"
                                  f"——这份报告不是该件的，拒绝补写")
         rows = probe.get("all_poses") or []
         if not rows:
-            raise SystemExit("--probe 的 all_poses 为空：没有全量姿态，补不出真值")
+            _die("--probe 的 all_poses 为空：没有全量姿态，补不出真值")
         # 同轮指纹：armature 相同也可能是重跑（丛雨盘上 congyu_tripo 与 probe_frame_congyu_sym
         # 就差 1 个 failed_poses）。worst[:3] 逐字相同才认定同一轮——实测三件全中，
         # 而按文件名 reports/<asset>_deform.json 找会漏掉 unicorn_tripo 与 probe_frame_* 两种命名。
         _k = worst_fingerprint
         if dp.get("worst") and _k(dp["worst"]) != _k(probe.get("worst") or []):
-            raise SystemExit(f"--probe {os.path.basename(args.probe)} 的 worst[:3] 与 asset.json 不一致："
+            _die(f"--probe {os.path.basename(args.probe)} 的 worst[:3] 与 asset.json 不一致："
                              f"{_k(probe.get('worst') or [])} vs {_k(dp['worst'])}——不同探针轮次，拒绝混写")
 
         def _fill(d):
@@ -456,7 +468,7 @@ def main():
     # status_scan 据此把新鲜度判据标成「自补写起」而不是「自冻结起」。
     if args.stamp_sha:
         if not os.path.exists(args.out):
-            raise SystemExit(f"--stamp-sha 找不到 asset.json：{args.out}")
+            _die(f"--stamp-sha 找不到 asset.json：{args.out}")
         outfit = (args.outfit or "").strip()
 
         if outfit:
@@ -464,7 +476,7 @@ def main():
                 fl = d.get("files") or {}
                 outfits = fl.get("outfits")
                 if not isinstance(outfits, dict) or not isinstance(outfits.get(outfit), dict):
-                    raise SystemExit(f"--stamp-sha --outfit {outfit}："
+                    _die(f"--stamp-sha --outfit {outfit}："
                                      f"asset.json 没有 files.outfits.{outfit}")
                 block = outfits[outfit]
                 block = {**{k: v for k, v in block.items() if not k.endswith("_sha")},
@@ -506,14 +518,14 @@ def main():
             args.gen_variant, args.note, args.reset_limits, args.stamp_sha,
             args.backfill_over, args.ref_view, args.ref_art, args.stage)) and args.bind == "-":
         if not os.path.exists(args.out):
-            raise SystemExit(f"--primary-outfit 找不到 asset.json：{args.out}")
+            _die(f"--primary-outfit 找不到 asset.json：{args.out}")
         if (args.outfit or "").strip():
-            raise SystemExit("--outfit 与 --primary-outfit 不要同用：前者写服装子块，后者改顶层归属")
+            _die("--outfit 与 --primary-outfit 不要同用：前者写服装子块，后者改顶层归属")
 
         def _set_primary(d):
             fl = d.get("files")
             if not isinstance(fl, dict):
-                raise SystemExit("asset.json 没有 files 段，--primary-outfit 不知道该声明哪套")
+                _die("asset.json 没有 files 段，--primary-outfit 不知道该声明哪套")
             fl["primary_outfit"] = args.primary_outfit
             d["files"] = fl
 
@@ -531,25 +543,25 @@ def main():
         raw_stage = args.stage.strip()
         m = re.fullmatch(r"[Ss]?(\d+(?:\.\d+)?)", raw_stage)
         if not m:
-            raise SystemExit(f"--stage 形如 S4 / S3.5，收到 {raw_stage!r}")
+            _die(f"--stage 形如 S4 / S3.5，收到 {raw_stage!r}")
         stage_norm = "S" + m.group(1)
         if not os.path.exists(args.out):
-            raise SystemExit(f"--stage 找不到 asset.json：{args.out}")
+            _die(f"--stage 找不到 asset.json：{args.out}")
         if any((args.blend, args.glb, args.gate, args.probe, args.anim, args.gen,
                 args.gen_variant, args.note, args.reset_limits, args.stamp_sha,
                 args.backfill_over, args.ref_view, args.ref_art, args.primary_outfit)):
-            raise SystemExit("--stage 只改阶段键，不与其他写参数同用"
+            _die("--stage 只改阶段键，不与其他写参数同用"
                              "（整份重建请随后单独跑一次 --stage）")
         outfit = (args.outfit or "").strip()
 
         def _set_stage(d):
             fl = d.get("files")
             if not isinstance(fl, dict):
-                raise SystemExit("asset.json 没有 files 段，--stage 不知道该写哪")
+                _die("asset.json 没有 files 段，--stage 不知道该写哪")
             if outfit:
                 outs = fl.get("outfits")
                 if not isinstance(outs, dict) or not isinstance(outs.get(outfit), dict):
-                    raise SystemExit(f"--stage --outfit {outfit}：asset.json 没有 "
+                    _die(f"--stage --outfit {outfit}：asset.json 没有 "
                                      f"files.outfits.{outfit}（先 `deliver --outfit {outfit}` 建块）")
                 fl = {**fl, "outfits": {**outs, outfit: {**outs[outfit], "stage": stage_norm}}}
             else:
@@ -567,7 +579,7 @@ def main():
     if (not any((args.blend, args.glb, args.gate, args.probe, args.anim,
                  args.gen, args.gen_variant, args.note, args.reset_limits))
             and args.bind == "-" and not (args.ref_view or args.ref_art)):
-        raise SystemExit(
+        _die(
             "拒绝重建：没有任何 --blend/--glb/--gate/--probe/--anim/--gen/--note 输入。\n"
             "只登记 refs 请用 --ref-view/--ref-art；补读数用 --backfill-over/--stamp-sha；"
             "整份重建请按 deliver 链传参。")
@@ -575,7 +587,7 @@ def main():
     # gate 报告必须对得上当前 --glb：manifest 按文件路径匹配读数。
     # 旧版匹配不到就静默丢掉 geometry/rig/glb_gate 整段，asset.json 看着生成了其实缺块。
     if args.gate and gate is None:
-        raise SystemExit(f"--gate 文件不存在或读不了：{args.gate}")
+        _die(f"--gate 文件不存在或读不了：{args.gate}")
     rec = None
     if gate is not None and args.glb:
         target = os.path.normcase(os.path.abspath(args.glb))
@@ -584,7 +596,7 @@ def main():
                 rec = r
                 break
         if rec is None:
-            raise SystemExit(
+            _die(
                 f"--gate {args.gate} 里没有 {args.glb} 的记录。\n"
                 "manifest 按文件路径匹配 gate 读数：换过交付文件（重导出/加贴图）后，"
                 "必须对新文件重跑 python _rigcheck\\glb_gate.py，"
@@ -618,12 +630,12 @@ def main():
         _rebuild_conflicts.append(("--bind", True))
     if args.ref_view or args.ref_art:
         if _rebuild_conflicts:
-            raise SystemExit(
+            _die(
                 "--ref-view/--ref-art 只登记 refs，不能和重建参数同用："
                 + "、".join(flag for flag, _ in _rebuild_conflicts)
                 + "\n先只改 refs，再单独跑 manifest 重建；否则会混写交付事实。")
         if not os.path.exists(args.out):
-            raise SystemExit(
+            _die(
                 f"--ref-view/--ref-art 需要已有 asset.json：{args.out} 不存在。"
                 "先跑 deliver/manifest 生成完整文件，再登记 refs。")
 
@@ -659,6 +671,13 @@ def main():
     _primary_decl = (args.primary_outfit or _old_files.get("primary_outfit")
                      or _old_files.get("gen_outfit")
                      or _infer_primary_outfit(refs, args.out))
+    # R38-F9：顶层 files 里除「本次会刷新的指针/指纹」之外的键一律兜底保留。
+    # 原先只保住 gen_* / primary_outfit / outfits —— deliver 全量重建会静默洗掉
+    # stage（阶段指针机读真源！）/ archived / vrm + vrm_mb/vrm_sha / sha_stamped，
+    # 跑完 status 随即报 STAGE_LEDGER_MISSING 或指针丢失，而 manifest 返回 0。
+    # vrm 指纹顺手按保留的指针重算（文件在盘上时 = 本刻冻结值），否则保留旧值。
+    _kept_files = {k: v for k, v in _old_files.items()
+                   if k in ("stage", "archived", "vrm", "vrm_mb", "vrm_sha", "sha_stamped")}
     doc = {
         "asset": args.asset,
         "kind": args.kind,
@@ -669,8 +688,12 @@ def main():
             "glb": _norm(args.glb),
             "blend_mb": round(os.path.getsize(args.blend) / 1048576, 1) if args.blend and os.path.exists(args.blend) else None,
             "glb_mb": round(os.path.getsize(args.glb) / 1048576, 1) if args.glb and os.path.exists(args.glb) else None,
+            # 保全键放在 files_sha 之前：本次重算的 vrm_sha 必须赢过保留值（顺序即优先级）
+            **_kept_files,
             # 冻结指纹：status_scan 的新鲜度判据优先比这个，而不是会被 doctor 重算覆盖的
             # backup_manifest.sha256（后者只能证明「距上次重算以来没变」）
+            # 注意：这里**不重算** vrm_sha——保留旧值才能让「vrm 在 stamp 后被换过」
+            # 继续被 status 抓到；重算会把漂移洗成新基线（R38-F9 只做保全）。
             **files_sha(blend=args.blend, glb=args.glb),
             # docs/714 §五：选版生成源指针（FBX 权威 / OBJ 派生）与 refs 同级，
             # 是手工登记的事实——重跑 deliver 不能像 docs/181 那样把它们洗掉。
@@ -680,7 +703,10 @@ def main():
             **({"primary_outfit": _primary_decl} if _primary_decl else {}),
             **({"outfits": _old_files["outfits"]} if _old_files.get("outfits") else {}),
         },
-        "bind": args.bind,
+        # 只补一格读数（如 --gate-only 重冻结）时 bind 没有重跑：沿用旧值，
+        # 不能洗成 "-"。deliver 链显式传 --bind（run.py），不受影响。
+        "bind": (args.bind if args.bind != "-" or not old_doc.get("bind")
+                 else old_doc.get("bind")),
         "known_limits": limits,
         **({"refs": refs} if refs else {}),
         # 输入侧：件从哪来（多件并存时列在 variants）。没传 --gen 就不写这个键，
@@ -715,6 +741,16 @@ def main():
         checks_new["glb_gate"] = {
             "verdict": rec.get("verdict"),
             "findings": [f for f in rec.get("findings", []) if f["level"] != "INFO"],
+            # 判据版本随读数走（R39-F1 / docs/738 方案 A）：探针**已经产出**了 tool_rev、
+            # rule_deps 与 src_sha256，固化时丢掉 = 判据一改旧读数静默作废而 nobody 查得出。
+            # glb_gate 把判据版本放在**报告顶层**（一次扫描一份判据版本），记录级
+            # 没有这两个键——只认 rec 会恒写 null，重冻结永远清不掉 RULE_REV_UNKNOWN
+            # （2026-12-03 实测）。记录级优先（未来按件分版本），顶层兜底。
+            "tool_rev": rec.get("tool_rev") or gate.get("tool_rev"),
+            "rule_deps": rec.get("rule_deps") or gate.get("rule_deps") or {},
+            **({"src_sha256": rec.get("src_sha256")} if rec.get("src_sha256")
+               else ({"src_sha256_list": rec.get("src_sha256_list")}
+                     if rec.get("src_sha256_list") else {})),
         }
 
     if probe:
@@ -727,6 +763,8 @@ def main():
         _pk = peak_of(_ap)
         checks_new["deform_probe"] = {
             "armature": probe.get("armature"),
+            # 判据版本随读数走（R39-F1）：探针侧的探针版本，固化后 status 才能报「判据漂移」。
+            "tool_rev": probe.get("tool_rev"),
             "poses_run": probe.get("poses_run"),
             "failed_poses": probe.get("failed_poses"),
             "over_total": sum((r.get("gt_edge") or 0) for r in _ap) if _ap else None,
@@ -763,6 +801,8 @@ def main():
                 "named_pose_failed": probe.get("named_pose_failed"),
                 "named_pose_skipped": np_skipped,
                 "named_pose_blocked": probe.get("named_pose_blocked") or 0,
+                # 同一份探针报告出来的，版本号跟 deform_probe 走（R39-F1）。
+                "tool_rev": probe.get("tool_rev"),
                 "worst": sorted(np_runs,
                                 key=lambda r: (r["gt_edge"], r["max_mm"]), reverse=True)[:5],
             }
@@ -789,16 +829,44 @@ def main():
         checks_new["anim_probe"] = {
             "armature": anim.get("armature"),
             "gate_mm": anim.get("gate_mm"),
+            # 判据版本随读数走（R39-F1）：glb_probe 侧与 anim_probe 侧各带一个，取本读数里的。
+            "tool_rev": anim.get("tool_rev"),
             "frames_sampled": len(frames),
             "by_action": by_action,
         }
 
+    # 只补一格读数（--gate-only 等）时，其余维度**没有重跑**：判词从保留的旧
+    # checks 推导，不能当成「干净」。2026-12-03 实测：单传 --gate 刷新 glb_gate
+    # 会把 PASS_WITH_LIMITS 降成 PASS（deform/anim 段还在，status 却只看本次输入），
+    # 交付台账当场降级且不报错。多服饰刷新按该服装自己的旧 checks 判。
+    _ref_checks = _kept_checks
+    _old_bind = old_doc.get("bind")
+    if target_outfit:
+        _ob = _old_outfits.get(target_outfit) or {}
+        _ref_checks = _ob.get("checks") or {}
+        _old_bind = _ob.get("bind", _old_bind)
+    _kdp = _ref_checks.get("deform_probe") or {}
+    _kap = _ref_checks.get("anim_probe") or {}
+    _kap_gate = _kap.get("gate_mm")
+    if args.bind != "-":
+        _bind_val = args.bind
+    elif isinstance(_old_bind, dict):
+        _bind_val = _old_bind.get("status") or "-"
+    elif isinstance(_old_bind, str):
+        _bind_val = _old_bind
+    else:
+        _bind_val = "-"
     gate_bad = bool(rec and rec.get("verdict") == "FAIL")
-    bind_bad = args.bind in {"no-weights", "no-modifier", "names-mismatch"}
-    probe_bad = bool(probe and probe.get("failed_poses", 0) > 0)
-    anim_bad = bool(anim and anim.get("gate_mm")
-                    and any(a["max_mm"] > anim["gate_mm"] for a in
-                            checks_new.get("anim_probe", {}).get("by_action", {}).values()))
+    bind_bad = _bind_val in {"no-weights", "no-modifier", "names-mismatch"}
+    probe_bad = (probe.get("failed_poses", 0) > 0
+                 if probe is not None else bool((_kdp.get("failed_poses") or 0) > 0))
+    anim_bad = (bool(anim.get("gate_mm") and any(
+                    a["max_mm"] > anim["gate_mm"]
+                    for a in checks_new.get("anim_probe", {}).get("by_action", {}).values()))
+                if anim is not None else bool(_kap_gate and any(
+                    (a.get("max_mm") or 0) > _kap_gate
+                    for a in (_kap.get("by_action") or {}).values()
+                    if isinstance(a, dict))))
 
     if gate_bad or bind_bad:
         status = "BLOCKED"
@@ -807,12 +875,21 @@ def main():
     else:
         status = "PASS"
     reasons_new = []
-    if anim_bad:
+    if anim_bad and anim is not None:
         worst = max(checks_new["anim_probe"]["by_action"].items(), key=lambda kv: kv[1]["max_mm"])
         reasons_new.append(
             f"文件自带动作本身超线：{worst[0]} 帧 {worst[1]['worst_frame']} 达 {worst[1]['max_mm']:.0f}mm"
             f"（gate {anim['gate_mm']:.1f}mm）")
-    if args.bind == "no-weights":
+    elif anim_bad:
+        reasons_new.append("文件自带动作超线：沿用上次 anim_probe 读数（见 checks.anim_probe）")
+    # status 与判词对齐（R41 审计 B 缺口）：形变超线历来只进 status 不进 reasons，
+    # PASS_WITH_LIMITS 会变成「有判词却无理由」。只在**本次重跑了 probe** 时写，
+    # 沿用旧读数时旧 reasons 由下面的保留逻辑负责，避免同一维度两条措辞。
+    if probe_bad and probe is not None:
+        reasons_new.append(
+            f"形变超线：{probe.get('failed_poses') or 0} 个单骨姿态超 gate，"
+            f"明细见 checks.deform_probe")
+    if _bind_val == "no-weights":
         reasons_new.append(
             "有顶点带权重的顶点数 < 网格顶点数（check_bind 的 weighted<verts），"
             "明细见 deliver 日志；注意这不等于「全部为空」，GLB 侧以 glb_gate/unweighted_vertices 为准")
@@ -822,7 +899,7 @@ def main():
     # ── 多服饰：非主服装交付写 files.outfits.<服装>，顶层交付事实一字不动 ──
     if target_outfit:
         if not os.path.exists(args.out):
-            raise SystemExit(f"--outfit {target_outfit} 需要已有 asset.json：{args.out} 不存在")
+            _die(f"--outfit {target_outfit} 需要已有 asset.json：{args.out} 不存在")
         old_block = _old_outfits.get(target_outfit) or {}
         # 只补读数（--gate/--probe/--anim）时沿用该服装原指针，不能把 blend/glb 写成 null。
         _blend_src = args.blend or _resolve_out_ptr(old_block.get("blend"))
@@ -846,10 +923,18 @@ def main():
             block["rig"] = rig_new
         elif old_block.get("rig"):
             block["rig"] = old_block["rig"]
-        if reasons_new:
-            block["reasons"] = reasons_new
-        elif old_block.get("reasons"):
-            block["reasons"] = old_block["reasons"]
+        # reasons 与顶层同一套合并（R41 审计 C）：只补读数时保留未重跑维度的判词，
+        # 但 gate 本次重跑过，已不成立的「GLB 结构性错误」必须剔掉——不然服装块
+        # 会出现「gate PASS + GLB 结构性错误」自相矛盾的判词。顶层分支曾修过，
+        # 这里原先漏同步，属不对称回归。
+        _kept_block_reasons = []
+        if probe is None and anim is None:
+            _kept_block_reasons = [r for r in (old_block.get("reasons") or [])
+                                   if "GLB 结构性错误" not in r]
+        _reasons_block = _kept_block_reasons + [
+            r for r in reasons_new if r not in _kept_block_reasons]
+        if _reasons_block:
+            block["reasons"] = _reasons_block
         files_new = dict(_old_files)
         outfits_new = dict(_old_outfits)
         outfits_new[target_outfit] = block
@@ -872,8 +957,15 @@ def main():
         doc["checks"] = {**_kept_checks, **checks_new}
     other_statuses = [b.get("status") for b in _old_outfits.values() if isinstance(b, dict)]
     doc["status"] = _worst_status(status, *other_statuses)
-    if reasons_new:
-        doc["reasons"] = reasons_new
+    # 只补一格读数时，旧 reasons 是**没重跑维度**的判词（deform/anim），不能被洗掉；
+    # 但 gate 判词本次重跑过，已不成立的「GLB 结构性错误」要剔掉再拼接。
+    _kept_reasons = []
+    if probe is None and anim is None:
+        _kept_reasons = [r for r in (old_doc.get("reasons") or [])
+                         if "GLB 结构性错误" not in r]
+    _reasons_all = _kept_reasons + [r for r in reasons_new if r not in _kept_reasons]
+    if _reasons_all:
+        doc["reasons"] = _reasons_all
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as f:

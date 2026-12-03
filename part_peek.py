@@ -62,49 +62,17 @@ def load_glb_mesh(path):
     只收 mode=4 (TRIANGLES)；生成端白模实测全是纯三角面（AGENTS 格式三腿）。
     多 mesh/多 primitive 按世界矩阵拼成一份云（拆件 GLB 各件带独立变换，必须对齐）。
     sparse POSITION 跳过该 primitive（glb_gate 同口径，不静默给错数）。
+
+    2026-12-03 收口：读面逻辑单源到 glbchunk.mesh_cloud（require_tri=True，与旧行为
+    逐位一致——旧实现显式检查 mode != 4 跳过）。mesh_cloud 出 **0-based** 面，
+    这里 +1 转成 load_obj 的 1-based 契约 ⇒ 对外契约一字不变（obj_three.py 依赖 1-based）。
     """
-    from glbchunk import load as _glb_load, read_accessor as _read_accessor, \
-        node_world_matrices as _node_world_matrices
+    from glbchunk import mesh_cloud as _mesh_cloud
     if path.lower().endswith(".gltf") and not path.lower().endswith(".glb"):
         raise ValueError("纯 Python 只读 .glb（.gltf + 外部 .bin 请用 Blender）")
-    js, binc = _glb_load(path)
-    mats = _node_world_matrices(js)
-    mesh_node = {}
-    for ni, nd in enumerate(js.get("nodes", [])):
-        if "mesh" in nd:
-            mesh_node.setdefault(nd["mesh"], ni)
-    identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
-    xs, ys, zs, faces = [], [], [], []
-    off = 0
-    for mi, mesh in enumerate(js.get("meshes", [])):
-        wm = mats.get(mesh_node.get(mi), identity)
-        for pr in mesh.get("primitives", []):
-            if pr.get("mode", 4) != 4 or "POSITION" not in pr.get("attributes", {}):
-                continue
-            pos = _read_accessor(js, binc, pr["attributes"]["POSITION"])
-            if pos is None:
-                continue
-            for (x, y, z) in pos:
-                xs.append(wm[0] * x + wm[1] * y + wm[2] * z + wm[3])
-                ys.append(wm[4] * x + wm[5] * y + wm[6] * z + wm[7])
-                zs.append(wm[8] * x + wm[9] * y + wm[10] * z + wm[11])
-            n0 = len(pos)
-            ia = pr.get("indices")
-            if ia is not None:
-                rows = _read_accessor(js, binc, ia)
-                if rows is None:
-                    off += n0
-                    continue
-                flat = [r[0] for r in rows]
-                for k in range(0, len(flat) - 2, 3):
-                    faces.append([off + flat[k] + 1, off + flat[k + 1] + 1, off + flat[k + 2] + 1])
-            else:
-                for k in range(0, n0 - 2, 3):
-                    faces.append([off + k + 1, off + k + 2, off + k + 3])
-            off += n0
-    if not xs:
-        raise ValueError("GLB 里没有可读的 POSITION 三角面")
-    return len(xs), (xs, ys, zs), faces
+    nv, (xs, ys, zs), faces = _mesh_cloud(path, require_tri=True)
+    faces = [[a + 1, b + 1, c + 1] for a, b, c in faces]
+    return nv, (xs, ys, zs), faces
 
 
 _FBX_HINT = ("FBX 是 Kaydara 二进制，按 OBJ 文本读会 errors=ignore 静默吐垃圾。"
@@ -233,13 +201,9 @@ def analyze(path, vertex_maps=False):
             ek = (a, b) if a < b else (b, a)
             comp_edges[root].add(ek)
             if edge_use[ek] == 1:
+                # 边界边只被一张面用到，逐面累加不会重复；保留原样。
                 comp_bnd[root] += 1
                 comp_bedge[root].add(ek)
-            elif edge_use[ek] > 2:
-                comp_nm[root] += 1
-            d = edge_dir[ek]
-            if len(d) == 2 and d[0] == d[1]:
-                comp_flip[root] += 1
         p = [coords[i - 1] for i in idx]
         for k in range(1, len(p) - 1):
             a, b, c = p[0], p[k], p[k + 1]
@@ -248,6 +212,18 @@ def analyze(path, vertex_maps=False):
                 - a[1] * (b[0] * c[2] - b[2] * c[0])
                 + a[2] * (b[0] * c[1] - b[1] * c[0])
             ) / 6.0
+
+    # R38-F50：非流形边与绕向冲突边必须**按边去重**（每条边只计一次），
+    # 不能挂在逐面循环里 —— 一条边被 2/3 张邻接面各见一次，旧写法报 2~3 倍，
+    # 与 obj_peek 的全局去重口径分叉（同一网格两脚本给出不同拓扑结论）。
+    # 在并查集与 comp_edges 都建好之后，按件遍历边集合，查全局 edge_use/edge_dir。
+    for root, es in comp_edges.items():
+        for ek in es:
+            if edge_use[ek] > 2:
+                comp_nm[root] += 1
+            d = edge_dir[ek]
+            if len(d) == 2 and d[0] == d[1]:
+                comp_flip[root] += 1
 
     # 边界环数 b：件内边界边按顶点连通分块，块数 = 独立破口/开口数（docs/710）。
     # 一条长破口 b=1；蜂窝/多洞 b≫1；碎成多件在 part_peek 里本来就是多个件，b 会摊到各件上。

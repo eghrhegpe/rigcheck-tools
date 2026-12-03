@@ -18,6 +18,8 @@ deliver 依次做：结构 → 绑定 → 合成形变 → 自带动作 → 固�
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
 import os
 import re
@@ -29,6 +31,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import slots           # 槽位名单一事实源
 import status_scan  # run.py status 的实现体（同目录，纯 stdlib 不开 Blender）
 import blender_path  # Blender 可执行文件发现的唯一实现
 from rigcheck_util import pad as _pad, ensure_utf8_stdio  # 纯 Python 侧唯一实现（status_scan 共用）
@@ -102,7 +105,7 @@ def cmd_budget(a) -> int:
 LAYOUT_SANDBOX_RE = re.compile(r"^(?:.+?-)?三视图$")   # <服装>-三视图 / 三视图
 # 交付目录是标准形状（docs/002 §十一 表格），不是历史遗留——原先误列进 LEGACY，
 # 导致**每个做完绑定的资产**都永久挂一条「待收编」，做了对的事反而被记账。
-LAYOUT_DELIVERY_DIRS = {"绑定成品"}
+LAYOUT_DELIVERY_DIRS = set(slots.DELIVER)   # 槽位名真源 slots.py
 # 模型目录命名法 v3（docs/002 §11.1.1、docs/148，2026-11-30）：严格文件夹 + 宽容扩展名。
 # 新规范：`生成源（<生成端>-<版本>）`，可选二级选项名（智能网格/高精度/原始）+ 三级变体（v1..vN）。
 # 识别只认「生成源」这个定死常量，格式看扩展名不靠目录名——新生成端（hy3d/腾讯混元…）不用回来改词表。
@@ -299,7 +302,17 @@ def cmd_status(a, json_out=_UNSET) -> int:
     if json_out is _UNSET:
         json_out = getattr(a, "json", None)
     root = Path(a.path)
-    doc = status_scan.scan_tree(root)
+    # 分层（2026-12-03）：auto = 仓根有 .invar-only 即按不变量层扫（交付件不在本层、不报红）
+    invar = {"invar": True, "full": False}.get(getattr(a, "layer", "auto"))
+    if invar is None:
+        invar = status_scan.is_invar_layer(root)
+    # 绑定根（2026-12-03 分层）：--binding-root 优先，其次环境变量 RIGCHECK_BINDING
+    bind_raw = getattr(a, "binding_root", "") or os.environ.get("RIGCHECK_BINDING", "")
+    bind_root = Path(bind_raw).expanduser() if bind_raw else None
+    if bind_root is not None and not bind_root.is_dir():
+        print(f"× --binding-root 不是目录：{bind_root}")
+        return 2
+    doc = status_scan.scan_tree(root, invar=invar, bind_root=bind_root)
     print(status_scan.render(doc))
     dest = Path(json_out) if json_out else REPORTS / "status.json"
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -334,7 +347,9 @@ def run(cmd: list[str], label: str, keep=None, verbose=False) -> subprocess.Comp
                     break
     # R8-F3：keep 是「人读 print 文案」当机器摘要用。探针改措辞 → 摘要静默吞成 0 行，
     # 这里至少喊一声；根治靠 R8-F2 的 JSON 通道，DIGEST 是过渡。
-    if keep and not verbose and shown == 0 and p.stdout.strip() and p.returncode == 0:
+    # R38-F38：不再要求 rc==0——探针判 FAIL（rc=1）恰恰是最该让人看的场合，
+    # 原条件把「措辞失效 + 判定不合格」同时发生的告警整个吞掉。
+    if keep and not verbose and shown == 0 and p.stdout.strip():
         print("    注意： keep 关键词 0 命中但 stdout 非空——探针文案可能改了（DIGEST 需同步）")
     if p.returncode not in (0, 1):
         tail = (p.stderr or p.stdout).strip().splitlines()[-6:]
@@ -500,6 +515,21 @@ def cmd_deliver(a) -> int:
     bind_rep = REPORTS / f"{asset}{_tag}_bind.json"  # check_bind 的报告（裁决字符串型，非文件，单列）
 
     print(f"\n== {asset} ==")
+    # R39-F5 / docs/738 方案 F：新交付件应落在 `绑定成品/<服装>/<生成线>/`。
+    # **只提醒、不拦、不搬**：老件重跑 deliver 是常态（重跑会洗 known_limits），
+    # 在这里拦等于把老件的正常维护路径堵死。搬件由人决定（deliver_layout 给落点）。
+    try:
+        import deliver_layout as _dl
+        _flat = [f for f in (blend, glb) if _dl.is_flat(f)]
+        if _flat:
+            print("  注意： 交付件在**平铺**的 绑定成品/ 里——新规约是 绑定成品/<服装>/<生成线>/：")
+            for f in _flat:
+                print(f"    {f}")
+            print("    落点参考：python _rigcheck\\deliver_layout.py --asset <资产> "
+                  f"--outfit <服装> --line <生成线>")
+            print("    （不拦不搬：老件重跑 deliver 是常态，指针逐位不动。）")
+    except Exception as e:      # 提醒层坏掉不许挡住交付
+        print(f"  注意： 布局提醒跳过（{e}）")
     # R21-F4：子步骤崩溃不得让「上一轮读数」冒充本轮（旧路径：probe 崩溃 rc=2 时
     # reports/ 里残留旧 JSON，manifest 照常读到并固化 → 交付绿灯但本轮从未量过）。
     # 两条护栏：每步开跑前删旧报告（崩溃 = 不产出新文件，manifest 无从读到残留）；
@@ -1247,6 +1277,22 @@ def cmd_table(a) -> int:
     return 1 if problems else 0
 
 
+def cmd_magnitude(a) -> int:
+    """形变量级报告项（docs/738 方案 B / R39-F2）：峰值 / 超线边 / 每千面 + 同资产回归。
+
+    只出报告，不改交付结论（不新增硬红闸）。给 magnitude.py 一个 `run.py` 入口——
+    此前它只有 `python _rigcheck\\magnitude.py` 直跑，按「run.py 命令表是唯一入口清单」
+    等于不存在（R40 复核发现的缺口）。
+    """
+    from magnitude import main as _magnitude_main
+    argv = []
+    if getattr(a, "asset", None):
+        argv += ["--asset", a.asset]
+    if getattr(a, "json_out", None):
+        argv += ["--json", a.json_out]
+    return _magnitude_main(argv)
+
+
 def cmd_critique(a) -> int:
     """锐评结论台账校验（critique_log）。
 
@@ -1589,11 +1635,66 @@ def _run_deliver_contract() -> int:
     return 0
 
 
+# ── 公开 clone 形态（doctor --public）────────────────────────────────────────
+# 公开仓只收 md + asset.json（根 .gitignore 白名单），模型二进制与 .work 不在库，
+# 读数落独立账仓 rigcheck-data。于是 status/docslint/table/critique 在公开 clone 上
+# **必然红**，且与真回归混在同一张脸上——doctor 作为「提交前闸门」在公开侧等于没有信号。
+# 处置：只把「已经知道是缺件导致的」条目按名字 + 行内正则降级为预期缺件并单列计数；
+# **没登记的 red 一律照红**。判据放宽到「已知缺件」，不放宽到「所有红」。
+# 缺件原因的实测与边界见 docs/143；入口声明见根 README「公开 clone 的预期红项」。
+PUBLIC_EXPECTED = {
+    "status": (r"(?:DELIVERABLE|GEN_SRC|VRM)_MISSING:",
+               "交付/生成件不在公开库"),
+    "docslint": (r"目录表声明了盘上不存在的文件|证据指针 `_rigcheck/reports/.*` 不存在",
+                 "说明.md 目录表/证据指针指向未入库的 .blend/.glb 与料（docs/219 账/料分治）"),
+    "table": (r"(?:fact 占位符|生成块) .* 已过期",
+              "二进制派生事实（三角面/段数）无法在无件 clone 上现算"),
+    "critique": (r"证据路径不存在",
+                 "台账证据指向被 .gitignore 的料（png/dump）"),
+}
+# `真源塌缩` 故意不登记：它意味着账仓（rigcheck-data）没 clone 到位，属于装错不是缺件，
+# 必须继续红，否则「少 clone 一个仓库」会被 --public 顺手盖掉。
+
+_RED_LINE = re.compile(r"^\s*(?:×|\[红\])")
+
+
+def classify_public(name: str, text: str) -> tuple[list[str], int]:
+    """把一次体检的 stdout 按 PUBLIC_EXPECTED 分拣：返回 (仍需算红的行, 降级条数)。
+
+    只动「以 × 或 [红] 开头的条目行」，其余输出原样保留（表头、明细、建议不动）。
+    降级行前缀换成 ·，并标注原因与 `[public]`，让读者一眼看出「这行是被豁免的，不是通过的」。
+    """
+    rule = PUBLIC_EXPECTED.get(name)
+    out, expected = [], 0
+    for ln in text.splitlines():
+        if rule and _RED_LINE.match(ln) and re.search(rule[0], ln):
+            expected += 1
+            out.append(_RED_LINE.sub(lambda m: m.group(0).replace("×", "·").replace("[红]", "·"), ln, count=1)
+                       + f"   ← [public] 预期缺件：{rule[1]}")
+            continue
+        out.append(ln)
+    return out, expected
+
+
+def _run_check(name: str, fn) -> int:
+    """跑单项体检并兜异常（147 B6：单体检崩不得让整条 doctor 断，汇总必须在）。"""
+    try:
+        return 0 if fn() == 0 else 1
+    except SystemExit as e:  # 子命令用 SystemExit 报错
+        print(f"× {e}")
+        return 1
+    except Exception as e:
+        print(f"× {name} 抛 {type(e).__name__}：{e}")
+        return 1
+
+
 def cmd_doctor(a) -> int:
     """一条命令串跑全部秒级体检：status + layout + docslint + table + toollint + critique + viewer + flowcheck + backup_manifest。
     注意不是纯只读：status 会刷新 status.json、backup 会重算 backup_manifest.sha256，其余才只读。
     收编原孤儿工具（flowcheck/docs_lint/backup_manifest 不再各自为战）；提交前跑一次。
-    `--tests` 追加 selftest（R31-F3：test_*.py 有了执行入口）——它约 +26s，默认不串，免得「秒级」口径失真。"""
+    `--tests` 追加 selftest（R31-F3：test_*.py 有了执行入口）——它约 +26s，默认不串，免得「秒级」口径失真。
+    `--public` 公开 clone 形态：二进制与账仓不在盘导致的四项结构性红降级为「预期缺件」（PUBLIC_EXPECTED），
+    显式登记以外的 red 照红；工作树体检仍跑默认模式，两者不互相代替。"""
     # R8-F5：不再给 Namespace 打补丁（a.json=...），改为调用处显式传参；
     # argparse 路径（run.py status --json x）仍由 _UNSET 哨兵读 a.json。
     checks = [
@@ -1615,21 +1716,38 @@ def cmd_doctor(a) -> int:
         checks.append(("selftest", lambda: cmd_selftest(
             argparse.Namespace(only="", verbose=a.verbose))))
     failed = []
+    public = bool(getattr(a, "public", False))
+    excused = 0
     for name, fn in checks:
         print(f"\n── doctor/{name} " + "─" * 40)
-        try:
-            if fn() != 0:
+        rc, text = 0, ""
+        if public:
+            # --public：先收 stdout，再按条目分拣。缺件降级、未登记的红照红。
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = _run_check(name, fn)
+            lines, excused_here = classify_public(name, buf.getvalue())
+            excused += excused_here
+            text = "\n".join(lines)
+        else:
+            rc = _run_check(name, fn)
+        if public:
+            print(text)
+            if any(_RED_LINE.match(ln) for ln in text.splitlines()):
                 failed.append(name)
-        except SystemExit as e:  # 子命令用 SystemExit 报错
-            print(f"× {e}")
-            failed.append(name)
-        except Exception as e:  # 147 B6：单体检崩不得让整条 doctor 断（汇总必须在）
-            print(f"× {name} 抛 {type(e).__name__}：{e}")
+            elif rc != 0 and not excused_here:
+                failed.append(name)   # 有非零退出但没打印红条（崩溃/静默失败）仍算失败
+        elif rc != 0:
             failed.append(name)
     print("\n" + "═" * 60)
     if failed:
-        print(f"doctor ❌ 未通过：{', '.join(failed)}")
+        suffix = f"（--public 已豁免 {excused} 项预期缺件）" if public else ""
+        print(f"doctor ❌ 未通过{suffix}：{', '.join(failed)}")
         return 1
+    if public:
+        print(f"doctor ✅ 通过（--public：{excused} 项预期缺件已豁免，未登记的 red 一律照红）")
+        print("  · 这是「公开 clone 形态」的判据，不代替工作树体检：有二进制的机器请跑不带 --public 的 doctor")
+        return 0
     print("doctor ✅ 全部通过")
     if not getattr(a, "tests", False):
         print("  · 测试件没在串里（默认只保「秒级」口径）：run.py selftest 或 doctor --tests")
@@ -1839,6 +1957,13 @@ def main(argv=None) -> int:
     s = sub.add_parser("status", help="全树状态刷新：阶段指针/版本链/悬空指针/待重生成清单（只读，不开 Blender）",
                        parents=[common])
     s.add_argument("path", nargs="?", default=".", help="资产树根")
+    s.add_argument("--layer", choices=["auto", "invar", "full"], default="auto",
+                   help="分层：auto=仓根有 .invar-only 即按不变量层（交付件不在本层）；"
+                        "invar/full 强制。不变量层只豁免交付指针，生成源丢了照样红")
+    s.add_argument("--binding-root", default="",
+                   help="绑定件所在的另一个根（分层：资产与交付件物理分居）。"
+                        "指针解析追加 <bind>/<指针> 与 <bind>/<资产名>/<指针> 两个候选；"
+                        "也可用环境变量 RIGCHECK_BINDING")
     s.add_argument("--json", help="状态 json 输出位置（默认 _rigcheck/reports/status.json）")
     s.set_defaults(func=cmd_status)
 
@@ -1978,6 +2103,13 @@ def main(argv=None) -> int:
                     help="允许「数据行数掉一半以上/真源不在盘」的覆盖（仅资产退役时用，默认拒写）")
     tb.set_defaults(func=cmd_table)
 
+    mg = sub.add_parser("magnitude",
+                        help="形变量级报告项：峰值mm / 超线边 / 每千面 + 同资产回归（docs/738 方案 B；只报不改判）",
+                        parents=[common])
+    mg.add_argument("--asset", default=None, help="只报名字含此子串的资产（默认全树）")
+    mg.add_argument("--json", dest="json_out", default=None, help="机读读数写到指定 json")
+    mg.set_defaults(func=cmd_magnitude)
+
     dd = sub.add_parser("docdup", help="文档近重复检测：同一结论带数字养在 N 处（与 docgen「数字只活在一处」互补）",
                         parents=[common])
     dd.add_argument("path", nargs="?", default=".", help="仓库根")
@@ -2018,6 +2150,8 @@ def main(argv=None) -> int:
                     help="可选：给 flowcheck 指定单资产目录（它是单资产体检，不给则 SKIP）")
     dc.add_argument("--tests", action="store_true",
                     help="把 test_*.py 也串进来跑（约 +26s，会打破 doctor 的「秒级」口径，故默认不跑）")
+    dc.add_argument("--public", action="store_true",
+                    help="公开 clone 形态：把「二进制/账仓不在盘」造成的结构性红降级为预期缺件（PUBLIC_EXPECTED），未登记的 red 照红")
     dc.set_defaults(func=cmd_doctor)
 
     st = sub.add_parser("selftest", help="跑 _rigcheck/test_*.py（cwd 固定主仓根，一次跑全并汇总）",

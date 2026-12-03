@@ -190,4 +190,9 @@ if __name__ == "__main__":
     ap.add_argument("--root", default=".")
     ap.add_argument("--verbose", action="store_true")
     a = ap.parse_args()
-    run(Path(a.root).resolve(), a.verbose)
+    score = run(Path(a.root).resolve(), a.verbose)
+    # R38-F63：原版丢弃 run() 返回值 ⇒ 全灭也退 0、selftest 打 ✓（本文件 0 个 assert）。
+    # 与 test_variant_scan 同族：真树若全部 0，先怀疑树形/策略不匹配，不是「策略都不行」。
+    if not score or sum(score.values()) == 0:
+        print("\n× 真树上所有策略全 0 —— 检查资产是否已服装层化而策略仍在资产根找 `生成源*`。")
+        sys.exit(1)
