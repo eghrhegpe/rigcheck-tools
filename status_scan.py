@@ -1421,9 +1421,15 @@ def _load_archived(subdirs) -> dict:
         files = data.get("files") if isinstance(data.get("files"), dict) else {}
         arch = files.get("archived") if isinstance(files.get("archived"), dict) else {}
         def _tree(p):
-            """统一成树根相对（`资产/槽位/文件`）：账本两种写法都能写，这里补齐前缀。"""
+            """统一成树根相对（`资产/槽位/文件`）：账本两种写法都能写，这里补齐前缀。
+
+            末尾带 `/` 的键 = **整目录搬迁**（`资产/生成源（tripo3d-p2）/`），
+            生成源一搬几千个文件，逐文件记账不现实，用目录前缀一条覆盖。
+            """
             p = p.replace("\\", "/").lstrip("./")
-            return p if p.startswith(sd.name + "/") else sd.name + "/" + p
+            d = "/" if p.endswith("/") else ""
+            p = p.rstrip("/")
+            return (p if p.startswith(sd.name + "/") else sd.name + "/" + p) + d
 
         for old, new in arch.items():
             if not (isinstance(old, str) and isinstance(new, str) and old and new):
@@ -1431,7 +1437,9 @@ def _load_archived(subdirs) -> dict:
             old_t, new_t = _tree(old), _tree(new)
             out.setdefault(old_t, new_t)
             # 同时收一条去掉资产名的裸写法：老文档里 `绑定成品/x.glb` 这种资产相对引用也存在
-            out.setdefault(old_t[len(sd.name) + 1:], new_t)
+            bare = old_t[len(sd.name) + 1:]
+            if bare:
+                out.setdefault(bare, new_t)
     return out
 
 
@@ -1464,9 +1472,23 @@ def scan_md_pointers(root: Path, invar: bool = False) -> list:
         if any(_cached("e", sd / dn / fn) for sd in subdirs):
             return None  # docs 里的裸引用历来是资产相对路径，任一资产目录命中即过
         # 账本查表：文档里的旧路径有「树根相对」与「资产相对」两种写法，键两形都存过，
-        # 这里两形都试（先整串，再剥掉首段资产名）。
+        # 这里两形都试（先整串，再剥掉首段资产名）；整串不通再按目录前缀回找。
         key = f"{dn.rstrip('/')}/{fn}"   # classify 传进来的 dn 尾部可能带 /
         new = arch.get(key) or arch.get(key.split("/", 1)[-1])
+        if new is None:
+            segs = key.split("/")
+            for _i in range(len(segs) - 1, 0, -1):
+                _prefs = ["/".join(segs[:_i]) + "/"]
+                if _i > 1:                       # 去掉首段（资产名）的另一种写法
+                    _prefs.append("/".join(segs[1:_i]) + "/")
+                for _pref in _prefs:
+                    _hit = arch.get(_pref)
+                    if _hit:
+                        _base = _hit if _hit.endswith("/") else _hit.rsplit("/", 1)[0] + "/"
+                        new = _base + "/".join(segs[_i:])
+                        break
+                if new:
+                    break
         if new:
             # 新位置也要两形比：调用方的 bases 有时是 `root/x`，有时是 `资产目录/x`
             cands = [new] + [new.split("/", 1)[-1]]
