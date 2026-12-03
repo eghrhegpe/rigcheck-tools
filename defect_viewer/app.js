@@ -16,17 +16,20 @@ import { cacheGet, cacheSet, cacheAge, clearCaches, cacheDel, cachedJson } from 
 import { STAGE_MIN, STAGE_CMD, PANESET, PAGE_META, D_TAB_SPECS, D_TAB_BY_KEY,
   V_TAB_SPECS, V_TABS, V_TAB_BY_KEY, VMIRROR, ROLE_LABEL, REF_ORDER, BAND5, BAND_EDGES,
   C_TAB_SPECS, C_TAB_BY_KEY,
-  UV_Q, UV_DISPOSE, UV_CODE_CLASS, uvDispose,
-  TEX_Q, TEX_DISPOSE, TEX_CODE_CLASS, texDispose,
-  UV_BLUR_PX_PER_M, UV_AMPLE_PX_PER_M, UV_OVER_PX_PER_M, UV_HOT_COLORS, UV_HOT_LEGEND, UV_DISPOSE_METHOD_MUTED,
-  UV_ISLAND_GATE, BONES_MIN, BUDGET_TIERS,
+  BONES_MIN, BUDGET_TIERS,
   RATIO_BAND_SMOOTH, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT,
-  glbStemOf, jsonStemOf, MATCH_NOTE, matchNote, STOPS, SEV_HEX, UV_REV, TEX_REV,
+  glbStemOf, jsonStemOf, MATCH_NOTE, matchNote, STOPS, SEV_HEX,
   FLAG_SPEC, FLAG_NAME, FLAG_COLOR, flagCodeOf, partActionOf, PART_ACTIONS, PART_ACTION_LABELS, partActionWeight, VOL_NA,
   TOPO_NAME } from './js/configs.js';
 // 拆分第五批（2026-11-30）：右侧面板/抽屉 UI 域 → js/ui.js（panelTab 状态、开合、Escape/Tab 焦点圈定）。
 import { createUi } from './js/ui.js';
 import { matchAssetDefect as _matchAssetDefect } from './js/match.js';
+// 拆分第七批（2026-12-03）：贴图 UV 页域（renderUVPane/renderUVHot/renderS35Bridge）→ js/uv.js；
+// 贴图材质页域（renderTexturePane）→ js/texture.js（docs/169 准入线：不读 app 顶层可变状态）。
+// 顶层 let（noAsset/hdrAge/vlog/$/curAsset/metas/DATA/curOutfit）经工厂 ctx 的 getter 注入，
+// 规避 152 那族 TDZ；渲染函数保留原名做转发（makePaneCtx 延迟建厂），TABFN/表行/S3.5 定位按钮零改动。
+import { createUvPane } from './js/uv.js';
+import { createTexturePane } from './js/texture.js';
 
 let q = new URLSearchParams(location.search);   // syncUrl() 会随就地换数据/切资产重建（R13-F7）
 const $ = id => document.getElementById(id);
@@ -717,6 +720,10 @@ document.querySelectorAll('#rail button[data-tab]').forEach(b => b.onclick = () 
 // 而 index.html 早已没有内联 handler——模块内互相引用不需要全局命名空间。
 // 实体在 apiOK 块里赋值（没 /api 时保持空函数，调用点不炸）。
 let setAsset = () => {}, gotoDefect = () => {}, openRefImg = () => {}, postPath = () => {};
+// 拆分第七批（2026-12-03）：贴图 UV 页（renderUVPane）与贴图材质页（renderTexturePane）渲染外提
+// js/uv.js / js/texture.js（docs/169 准入线：不读 app 顶层 let）。此处声明、noAsset 后建厂赋值；
+// TABFN（:695）经箭头引用，首次调用（apiOK 块/用户交互）时已赋值，不踩 TDZ。
+let renderUVPane, renderTexturePane;
 let refreshStatHook = null;   // 模块级写操作（立绘晋升）回调 apiOK 块里的重渲染
 let renderSourcesHook = () => {};   // 同上：renderSources 定义在 if (apiOK) {} 块里，块作用域，模块级 switchData 够不着
 // 状态快照的统一出口（208）：emitState 是模块末尾的 const，setAsset 在初始化段（2668）就会跑，
@@ -847,6 +854,13 @@ const hdrAge = (id, dir, table, key) => {
   if (age) paintStamp(age);
 };
 const noAsset = (el, id) => { el.innerHTML = `<div class="irep">先在顶栏/抽屉选择资产。</div>`; $(id).textContent = '未选资产'; };
+// 拆分第七批：uv/texture 两页域的外提接线。ctx 顶层 let（curAsset/metas/DATA/curOutfit）走 getter
+// 调用时求值，bandLabel/drawUV 也走 getter（定义在本文件更晚处），规避 152 那族 TDZ。
+const makeUvCtx = () => ({ $, curAsset: () => curAsset, metas: () => metas, DATA: () => DATA,
+  curOutfit: () => curOutfit, noAsset, hdrAge, vlog, drawUV: () => drawUV(), bandLabel: b => bandLabel(b) });
+const makeTexCtx = () => ({ $, curAsset: () => curAsset, noAsset, hdrAge, vlog });
+renderUVPane = createUvPane(makeUvCtx()).renderUVPane;
+renderTexturePane = createTexturePane(makeTexCtx()).renderTexturePane;
 
 let _vSel = new Set();       // 变体勾选（Δ 表选两版）
 let _vFocus = null;          // 变体页当前版本：概览卡 / 3D / 分件预期共用（161 合并后单一选择态）
@@ -1436,409 +1450,6 @@ async function renderAnim() {
       : `<div style="color:var(--dim); font-size:11px; margin-top:8px">${esc(matchNote(hit.how, '动作逐帧'))}。要 3D 复核撕裂：
         台账→进门分析→「出动作 defect 数据」。</div>`);
   body.querySelectorAll('.adb').forEach(b => b.onclick = () => gotoDefect(b.dataset.f, dir));
-}
-
-/* S3.5 桥接检查（2026-12-01）：UV 页挂 S3.5，但三问块全是 S5 本地判据。
-   skill web-uv-texture.md 停止条件要求的「利用率/可见区接缝/分辨率/去光照/PBR 四件套/四视图」，
-   项目里原本无处登记 → GUI 无从检查。本卡读资产根 S3.5检查.json（人工确认，不自动宣布通过）。
-   读取失败显式出条，不静默吞掉——2026-12-01 局部重绘候选卡踩过的坑。 */
-async function renderTexturePane() {
-  const dir = curAsset?.dir;
-  $('texAsset').textContent = dir ? '读数拉取中…' : '未选资产';
-  const body = $('texBody');
-  if (!dir) return noAsset(body, 'texAsset');
-  if (!cacheGet('texture', dir)) cacheSet('texture', dir, fetch('/api/texture?dir=' + encodeURIComponent(dir))
-    .then(r => r.json())
-    .catch(e => { vlog('texture ' + dir, false, e); cacheDel('texture', dir); return { error: '接口不可达' }; })
-    .then(v => { cacheSet('texture', dir, v); return v; }));
-  const tex = await cacheGet('texture', dir);
-  hdrAge('texAsset', dir, 'texture', dir);
-  const rs = tex.reports || [];
-  if (tex.error) { body.innerHTML = `<div class="irep">⚠ ${tex.error}</div>`; return; }
-  if (!rs.length) {
-    body.innerHTML = `<div class="guide">该资产尚无贴图结构读数。出读数：<br>
-      <code>python _rigcheck\\glb_texture_peek.py &lt;指针 glb&gt; --json reports/texture/${dir}/&lt;名&gt;_tex.json</code><br>
-      或 <code>run.py texture &lt;glb&gt;</code>（控制台看判读）。零贴图灰模件属正常态（docs/210 §六）。</div>`;
-    return;
-  }
-  // 选中件：优先「指针 GLB 同名」，落空退第一份；表行可点选切换（同 UV 页 _uvManual 口径）。
-  const want = (glbStemOf(curAsset) || '').toLowerCase();
-  const stemOf = x => (x.file || '').split('/').pop().replace(/\.glb$/i, '').toLowerCase();
-  const isPtr = x => !!want && stemOf(x) === want;
-  if (_texManual && _texManual.dir !== dir) _texManual = null;
-  if (_texManual) {
-    const mi = rs.findIndex(x => stemOf(x) === _texManual.stem);
-    if (mi >= 0) _texSel = mi;
-  } else if (_texSel >= rs.length || (want && !isPtr(rs[_texSel]))) {
-    const i = want ? rs.findIndex(isPtr) : -1;
-    _texSel = i >= 0 ? i : 0;
-  }
-  const r = rs[_texSel];
-  const ptrRow = rs.find(isPtr);
-  const switched = want && !isPtr(r) && !!ptrRow;
-  const revBad = !!TEX_REV_EXPECT && (r.rev || '') !== TEX_REV_EXPECT;
-  const num = (k, v, unit) => `<span class="k">${k}</span> <span class="v">${v ?? '—'}${unit || ''}</span>`;
-
-  // 两问块：① 槽位（PBR 槽位齐不齐 + 外链闭合）② 成本（材质数/尺寸/2的幂/显存）。
-  const slotRow = (label, s) => s?.present
-    ? `<span class="tex-slot on" title="${esc(s.desc)}">✓ ${label}${s.external ? ' ⚠外链' : ''}</span>`
-    : `<span class="tex-slot off" title="${esc(s?.desc || '')}">— ${label}</span>`;
-  const blocks = TEX_Q.map(q => {
-    const nums = q.key === 'slots'
-      ? num('材质', r.n_materials) + num('贴图', r.n_textures) + num('外链未 pack', r.external_images)
-      : num('材质数(≈draw call)', r.n_materials)
-        + num('尺寸', (r.unique_sizes || []).map(u => `${u.w}×${u.h}${u.pot ? '✓' : '⚠'}`).join(' ') || '无')
-        + num('总 texel', r.total_texels == null ? '—' : (r.total_texels / 1e6).toFixed(1), r.total_texels == null ? '' : 'M')
-        + num('显存(RGBA8)', r.vram_mb, ' MB')
-        + num('2 的幂', r.pot_ok == null ? '—' : (r.pot_ok ? '✓' : '⚠'));
-    // 逐材质槽位明细（只在①块展示）
-    const detail = q.key === 'slots'
-      ? (r.materials || []).map(m => `<div class="tex-mat"><b>${esc(m.name)}</b> `
-          + ['baseColor', 'metalRough', 'normal', 'emissive', 'occlusion'].map(k => slotRow(k, m.slots[k])).join(' ')
-          + `</div>`).join('')
-      : '';
-    const cls = TEX_CODE_CLASS[r.verdict] || 'warn';
-    return `<section class="uv-q ${cls}" data-testid="${q.testid}">
-      <h4>${q.title}</h4>
-      <p class="uv-q-ask">${q.ask}</p>
-      <p class="uv-q-ans"><b class="code ${cls}">${esc(r.verdict || '—')}</b></p>
-      <p class="uv-q-num">${nums}</p>
-      ${detail}
-    </section>`;
-  }).join('');
-
-  body.innerHTML =
-    `<div class="uv-verdict" data-testid="vw-tex-verdict">
-      <b>贴图/材质结构</b>
-      <span class="uv-chip ${TEX_CODE_CLASS[r.verdict] || 'warn'}">${esc(r.verdict || '—')}</span>
-      <span class="uv-src">${esc(r.file || '')}${revBad ? ' <span class="warn">⚠ rev 不符（旧判据）</span>' : ''}</span>
-    </div>
-    ${switched ? `<div class="irep">指针件无贴图或无读数，已切到 <code>${esc(stemOf(r))}</code>；点下表可回指针件。</div>` : ''}
-    <div class="uv-qs">${blocks}</div>
-    <p class="uv-q-do">下一步：${esc(texDispose(r.verdict))}</p>
-    <div class="uv-tbl-wrap"><table class="uv-tbl" data-testid="vw-tex-table"><tbody>` +
-    rs.map((x, i) => {
-      const cc = TEX_CODE_CLASS[x.verdict] || 'warn';
-      return `<tr data-testid="vw-tex-row" data-i="${i}" class="${i === _texSel ? 'on' : ''}" tabindex="0"
-                aria-label="切换到读数 ${esc(stemOf(x))}">
-        <td><code>${esc(stemOf(x))}</code></td>
-        <td>材质 ${x.n_materials} · 贴图 ${x.n_textures}${x.external_images ? ' · <span class="warn">外链 ' + x.external_images + '</span>' : ''}</td>
-        <td class="code ${cc}">${esc(x.verdict || '—')}</td></tr>`;
-    }).join('') +
-    `</tbody></table></div>`;
-
-  // 绑表行点击/Enter 切换（同 UV 页 _texManual 锁定口径）
-  body.querySelectorAll('tr[data-testid="vw-tex-row"]').forEach(tr => {
-    const pick = () => { _texSel = +tr.dataset.i; _texManual = { dir, stem: stemOf(rs[_texSel]) }; renderTexturePane(); };
-    tr.onclick = pick;
-    tr.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); pick(); } };
-  });
-}
-
-async function renderS35Bridge(dir) {
-  const empty = msg => ({ html: `<div class="s35-bridge empty" data-testid="vw-s35-bridge">
-      <b>S3.5 桥接检查</b> <span class="s35-st missing">未登记</span> · ${esc(msg)}。
-      在资产根建 <code>S3.5检查.json</code>，按 skill web-uv-texture.md 停止条件逐项填。
-      没有这张表，本页只能证明 S5 本地判据，证明不了 UV→贴图桥走完。</div>`, src: '' });
-  if (!dir) return empty('未选资产');
-  let cj = null;
-  try {
-    const url = '/api/auxjson?dir=' + encodeURIComponent(dir) + '&name=' + encodeURIComponent('S3.5检查.json');
-    cj = await cachedJson('s35', dir, url);
-  } catch (e) { return empty('读取失败：' + (e?.message || e)); }
-  if (!cj || !Array.isArray(cj.checks)) return empty('文件不存在或结构不符');
-  // 归属过滤：这张卡登记的是哪套衣服，就只在看那套时出现——避免把私服的 UV 状态当成校服的。
-  if (cj.outfit && curOutfit && cj.outfit !== curOutfit) {
-    return { html: `<div class="s35-bridge empty" data-testid="vw-s35-bridge">
-      <b>S3.5 桥接检查</b> · 本卡登记的是 <b>${esc(cj.outfit)}</b>，当前看 <b>${esc(curOutfit)}</b>。
-      切到「${esc(cj.outfit)}」才看这套的 UV→贴图桥状态；别把两件的读数混在一起。</div>`, src: '' };
-  }
-  const list = cj.checks.filter(c => !c.outfit || c.outfit === curOutfit);
-  const passed = list.filter(c => c.status === 'pass').length;
-  const src = cj.authoritative_source || '';
-  const stem = src.split('/').pop().replace(/\.(glb|obj|fbx)$/i, '').toLowerCase();
-  const MARK = { pass: '✓', partial: '~', missing: '!', na: '—' };
-  const rows = list.map(c => `<div class="s35-row" data-testid="vw-s35-row">
-      <span class="s35-st ${esc(c.status || 'missing')}">${MARK[c.status] || '!'}</span>
-      <span class="s35-body"><b>${esc(c.label || c.id)}</b> · ${esc(c.detail || '—')}
-        ${c.how ? `<span class="s35-how">补法：${esc(c.how)}</span>` : ''}</span></div>`).join('');
-  return {
-    html: `<section class="s35-bridge" data-testid="vw-s35-bridge">
-      <h4>S3.5 桥接检查 · ${passed}/${list.length} 已通过
-        <span class="s35-note">绑骨前的 UV→贴图桥（6 项停止条件 + 2 项登记）；下面三问是 S5 本地判据，不是这八项</span></h4>
-      ${src ? `<div class="s35-src">权威源：<code>${esc(src)}</code>
-        ${stem ? `<button type="button" class="s35-goto" data-testid="vw-s35-goto" data-stem="${esc(stem)}">在下方表里定位这份 UV 读数</button>` : ''}</div>` : ''}
-      ${rows}</section>`,
-    src: stem
-  };
-}
-
-async function renderUVPane() {
-  const dir = curAsset?.dir;
-  $('uvAsset').textContent = dir ? '读数拉取中…' : '未选资产';
-  const body = $('uvBody');
-  if (!dir) return noAsset(body, 'uvAsset');
-  if (!cacheGet('uv', dir)) cacheSet('uv', dir, fetch('/api/uv?dir=' + encodeURIComponent(dir))
-    .then(r => r.json())
-    // R14：同 partmap——失败响应不进缓存，下次进页自然重试
-    .catch(e => { vlog('uv ' + dir, false, e); cacheDel('uv', dir); return { error: '接口不可达' }; })
-    .then(v => { cacheSet('uv', dir, v); return v; }));
-  const uv = await cacheGet('uv', dir);
-  hdrAge('uvAsset', dir, 'uv', dir);
-  if (uv.error) { body.innerHTML = `<div class="irep">⚠ ${uv.error}</div>`; renderUVHot([], dir); return; }
-  const rs0 = uv.reports || [];
-  // 评审 B4-#6（2026-12-02）：_uvreports glob 整个 reports/uv/<资产>/，B4 归口后 OBJ 生成源的
-  // uv_peek 读数也在这里——它们无 rev/island_density/vram_mb 等字段，混进本页表格渲染出
-  // undefined 与全 — 列。本页口径 = GLB 交付件三问，OBJ 源读数过滤掉（变体页有 uv_islands 呈现）。
-  // error 早退在前：error 时 rs0 未消费，过滤块不执行。
-  const rs = rs0.filter(x => (x.file || '').toLowerCase().endsWith('.glb') || !!x.rev);
-  if (rs.length < rs0.length) {
-    const skipped = rs0.length - rs.length;
-    body.insertAdjacentHTML('afterbegin',
-      `<div class="irep">已隐去 ${skipped} 份 OBJ 生成源读数（uv_peek，无 GLB 三问字段）——白模岛数看变体页「UV 岛数」块。</div>`);
-  }
-  if (!rs.length) {
-    body.innerHTML = `<div class="guide">该资产指针 GLB 尚无 UV 读数。登记：<br>
-      <code>python _rigcheck\\variant_scan.py --asset "${dir}"</code>（认 files.glb 指针跑 glb_uv_peek --json）<br>
-      白模/零 UV 件属正常——贴图等生成端（602/119），本页等 GLB 交付件。</div>`;
-    renderUVHot([], dir);   // 空态必须把热区面板收起来（165 F 项）——早退不渲染就会留着上一件的图
-    return;
-  }
-  // 选中件：优先「指针 GLB 同名」的那份读数（文件名不等于指针，认 asset.json 的 files.glb.raw），
-  // 落空退到第一份；下表行可点选切换三问块。
-  // 195 补一条：指针件本身无贴图（如小春指针 koharu_sym_animated 是灰模）时，退到「带贴图的那份」并写明——
-  // 否则进页第一屏永远是「无贴图 → 密度不可算」，正是 docs/192 要治的「不知道验证什么」。
-  const want = (glbStemOf(curAsset) || '').toLowerCase();
-  const stemOf = x => (x.file || '').split('/').pop().replace(/\.glb$/i, '').toLowerCase();
-  const isPtr = x => !!want && stemOf(x) === want;
-  const hasTex = x => !!x.total_texels;
-  // 手动锁定优先：下列自动退档每次重渲染都会跑，若无条件执行，点表行/S3.5 定位按钮
-  // 刚选中的件会被弹回指针件（docs/195 声称「仍可手动回灰模件」其实一直是假的）。
-  if (_uvManual && _uvManual.dir !== dir) _uvManual = null;
-  if (_uvManual) {
-    const mi = rs.findIndex(x => stemOf(x) === _uvManual.stem);
-    if (mi >= 0) _uvSel = mi;
-  } else if (_uvSel >= rs.length || (want && !isPtr(rs[_uvSel]))) {
-    let i = want ? rs.findIndex(isPtr) : -1;
-    if (i >= 0 && !hasTex(rs[i])) {
-      const t = rs.findIndex(x => hasTex(x));
-      if (t >= 0) i = t;          // 指针件灰模 → 切到带贴图件（手动锁定时不再覆盖）
-    }
-    _uvSel = i >= 0 ? i : 0;
-  }
-  const r = rs[_uvSel];
-  const ptrRow = rs.find(isPtr);
-  const switched = want && !isPtr(r) && !!ptrRow;   // 自动从指针件切走的场合必须披露
-  const revBad = !!UV_REV_EXPECT && (r.rev || '') !== UV_REV_EXPECT;
-  const s35 = await renderS35Bridge(dir);
-  const isl = r.island_density || {}, td = r.texel_density_px_per_m || {};
-  const num = (k, v, unit) => `<span class="k">${k}</span> <span class="v">${v ?? '—'}${unit || ''}</span>`;
-
-  const blocks = UV_Q.map(q => {
-    const c = r[q.code] || {};
-    // ①方法轨在存量件上是常量：16/16 份读数全是 SAMPLE_FORBIDDEN（Tripo 件最低 404 岛 vs 闸门 200）。
-    // docs/192 把它移出主判词，但整块仍按 warn 着色 = 页面视觉重心还是那句人人相同的红字。
-    // 现降级成中性信息条；只有 NO_UV（白模件，真会阻断贴图阶段）保留告警色。
-    const muted = q.key === 'method' && c.code === 'SAMPLE_FORBIDDEN';
-    const cls = muted ? 'info' : (UV_CODE_CLASS[c.code] || 'warn');
-    const nums = {
-      method: num('vt', (r.vt ?? 0).toLocaleString()) + num('UV 岛', r.uv_islands)
-        + num('闸门', UV_ISLAND_GATE) + num('材质', r.materials),
-      quality: num('岛级 median', isl.median, ' px/m') + num('大岛最糊', isl.worst_major, ' px/m')
-        + num('低密度岛', isl.blurred_lt500, ' 个') + num('占表面', isl.blur_area_pct, '%')
-        + num('三角级极差', td.spread_x, '×'),
-      cost: num('贴图', r.tex_desc || '无')
-        + num('总 texel', r.total_texels == null ? '—' : (r.total_texels / 1e6).toFixed(1), r.total_texels == null ? '' : 'M')
-        + num('显存(RGBA8)', r.vram_mb, ' MB')
-        + num('2 的幂', r.pot_ok == null ? '—' : (r.pot_ok ? '✓' : '⚠')) + num('退化三角', r.degenerate_tri),
-    }[q.key];
-    const pic = q.key !== 'quality' ? '' : (r.uvmap
-      ? `<img class="uv-map" data-testid="vw-uv-map" src="/${r.uvmap}" width="420" height="420"
-           alt="UV 岛分色图：逐岛按密度档平涂（红=低于会糊线，橙=临界，蓝=富余，绿=过密）">
-         <div class="uv-map-note uv-map-missing" hidden>岛分色图不在盘（PNG 不进库，2026-11-30 证据图瘦身）。本地出图：<br>
-           <code>glb_uv_peek.py 件.glb --json 读数.json --uvmap 图.png</code></div>
-         <div class="uv-map-note">${r.uvmap_note ? '⚠ ' + esc(r.uvmap_note) + '。' : ''}
-           这张图画的是<b>岛级 texel 密度档</b>，不是贴图内容；一格糊不糊 = 该岛的贴图像素 ÷ 世界面积。</div>`
-      : `<div class="uv-map-note">该件没有岛分色图（零贴图，或读数出自未出图的旧版）。出图：<br>
-         <code>glb_uv_peek.py 件.glb --json 读数.json --uvmap 图.png</code></div>`);
-    return `<section class="uv-q ${cls}" data-testid="${q.testid}">
-      <h4>${q.title}${muted ? ' <span class="uv-q-flag">存量件恒定</span>' : ''}</h4>
-      <p class="uv-q-ask">${q.ask}</p>
-      <p class="uv-q-ans"><b class="code ${cls}">${esc(c.code || '—')}</b> ${esc(c.text || '—')}</p>
-      <p class="uv-q-num">${nums}</p>
-      ${pic}
-      <p class="uv-q-do${muted ? ' muted' : ''}">下一步：${esc(muted ? UV_DISPOSE_METHOD_MUTED : uvDispose(c.code))}</p>
-    </section>`;
-  }).join('');
-
-  body.innerHTML =
-    `<div class="uv-verdict" data-testid="vw-uv-verdict">
-       <span class="uv-chip ${UV_CODE_CLASS[r.verdict_code] || 'warn'}">${esc(r.verdict_code || '—')}</span>
-       <span class="uv-verdict-text">${esc(r.verdict || '—')}</span>
-       <span class="uv-rev ${revBad ? 'bad' : ''}">rev ${esc(r.rev || '无（旧版无此字段）')}${revBad ? ' ⚠ 旧判据，重跑' : ''}</span>
-     </div>
-       ${switched ? `<div class="uv-ptrnote" data-testid="vw-uv-ptrnote">指针件 <b>${esc(want)}.glb</b> 本身无贴图（${esc((ptrRow.check_quality || {}).code || 'NO_TEX')}），
-       已自动选带贴图的 <b>${esc(stemOf(r))}.glb</b>；要看灰模件点位表第一行。</div>` : ''}
-     ${s35.html}
-     ${blocks}
-     <table class="pt uv-tbl" data-testid="vw-uv-table"><tr>
-       <th>GLB</th><th>岛</th><th>岛级 median</th><th>低密度岛（占表面）</th><th>大岛最糊</th>
-       <th>材质</th><th>显存 MB</th><th>主判词</th></tr>
-       ${rs.map((x, i) => {
-        const s = x.island_density || {};
-        const cc = UV_CODE_CLASS[x.verdict_code] || 'warn';
-        return `<tr data-testid="vw-uv-row" data-i="${i}" class="${i === _uvSel ? 'on' : ''}" tabindex="0"
-            aria-label="${esc(x.file || '')} 的 UV 读数，主判词 ${esc(x.verdict_code || '')}">
-          <td>${esc(x.file || '?')}${isPtr(x) ? ' <b>指针</b>' : ''}</td>
-          <td>${x.uv_islands ?? '—'}</td><td>${s.median ?? '—'}</td>
-          <td>${s.blurred_lt500 ?? '—'}（${s.blur_area_pct ?? '—'}%）</td>
-          <td>${s.worst_major ?? '—'}</td><td>${x.materials}</td><td>${x.vram_mb ?? '—'}</td>
-          <td class="code ${cc}">${esc(x.verdict_code || '—')}</td></tr>`; }).join('')}
-     </table>
-     ${(() => {
-        /* 195：大预览的归属必须自证。它画的是「当前 defect 数据」，与上方三问块（/api/uv 读数）不同源，
-           旧文案只写「连通块≠UV岛」却没说这份数据是谁的——与 docs/193 治的「形变界面跨资产误读窗口」同族。 */
-        const m = (metas || []).find(x => x.file === DATA);
-        const own = !DATA ? 'no-data' : (!m || !m.asset) ? 'unknown'
-                    : (m.asset !== curAsset?.dir) ? 'foreign' : 'own';
-        const tag = own === 'foreign'
-          ? `⛔ ${matchNote('foreign')}：这份 defect 属于 ${esc(m.asset)}`
-          : own === 'unknown' ? `归属未知（${esc((DATA || '').split('/').pop())}）`
-          : own === 'own' ? `本资产 ${esc((DATA || '').split('/').pop())}`
-          : '未载入——到台账→数据源选一件 defect';
-        return `<div class="uv-srcnote ${own === 'foreign' ? 'bad' : ''}" data-testid="vw-uv-srcnote">
-           下方<b>网格分块预览</b>（不是 UV 岛图）读的是 <b>defect 数据</b>：${tag}。
-           ${own === 'foreign' ? '换资产不会自动换 defect，别把它的贴图与分块当本件读数。' : ''}
-           它回答「网格分几块」，<b>不回答 UV 岛</b>——岛请看 ② 观感块里的岛分色图，岛数以本表为准（139 五轮）。`;
-      })()}`;
-  // S3.5 卡的「定位权威源」按钮：直接切到那份读数，不让用户自己去表里找对应行。
-  body.querySelectorAll('[data-testid="vw-s35-goto"]').forEach(b => {
-    b.onclick = () => {
-      const i = rs.findIndex(x => stemOf(x) === b.dataset.stem);
-      if (i >= 0) { _uvSel = i; _uvManual = { dir, stem: b.dataset.stem }; renderUVPane(); }
-      else vlog('S3.5 权威源读数不在表里：' + b.dataset.stem, false);
-    };
-  });
-  body.querySelectorAll('[data-testid="vw-uv-row"]').forEach(tr => {
-    const pick = () => { _uvSel = +tr.dataset.i; _uvManual = { dir, stem: stemOf(rs[_uvSel]) }; renderUVPane(); };
-    tr.onclick = pick;
-    tr.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } };
-  });
-  // 岛分色图是本地可重生成产物（PNG 不进库）：图不在盘时不空挂，换成「怎么出图」的处置文案。
-  const map = body.querySelector('[data-testid="vw-uv-map"]');
-  if (map) map.onerror = () => {
-    map.hidden = true;
-    const h = body.querySelector('.uv-map-missing');
-    if (h) h.hidden = false;
-  };
-  drawUV();
-  renderUVHot(rs, dir);
-}
-
-/* UV 读数指纹：值不再手抄——UV_REV 由 readout_contract.js 从 glb_uv_peek.py 的 REV 生成，
-   toollint/uv-code-tables 双向锁（改了判据没重生成契约 = 红；前端再写裸字面量 = 红）。
-   岛数闸门同此不在此声明：值走生成件 import 的 UV_ISLAND_GATE，只用于显示、不参与判定。 */
-const UV_REV_EXPECT = UV_REV;
-/* 三问块的选中读数下标（编排状态，与 _uvHotSrc/_uvHotIdx 同族，留在 app.js 不外提）。 */
-let _uvSel = 0, _uvManual = null;   // _uvManual={dir,stem}：手动选中后不再被自动退档弹回
-
-/* 贴图页（docs/210）读数指纹与选中状态——与 UV 那套同形。
-   REV 走生成件 import 的 TEX_REV（同 UV_REV，不再手抄字面量）。
-   _texSel/_texManual={dir,stem}：手动选中后不被自动退档弹回（同 _uvManual，195 修过的坑）。 */
-const TEX_REV_EXPECT = TEX_REV;
-let _texSel = 0, _texManual = null;
-
-/* 165：UV 热区定位——用 glb_uv_peek 的 worst_islands_world（归一化身高带 y∈[0,1] × 左右 x）
-   做 2D 投影，不叠 3D：热区坐标属 GLB，单例视口画的是 OBJ 白模（不同源，硬叠会错位）。
-   只回答三件事：糊岛在哪个高度带/哪一侧、密度差几倍、该用什么贴图策略。零新指标。
-   195 两处口径修正：
-   ① 显隐认「有没有会糊岛」（island_density.blurred_lt500），不再认「有没有密度最低岛」——
-      旧版对 blurred=0 的件（茉子/芦花_sym/两件独角兽…）照样画 5 个点、标题写「5 个最糊岛」，
-      而那几个点其实 6,677px/m = 会糊线的 13 倍，是「富余」不是「糊」。
-   ② 配色改读**绝对阈值**（与岛分色图 glb_uv_peek 的 band 同源：会糊/临界/富余/过密），
-      不再读「相对中位数比值」——旧比值在 median 6.5 万 px/m 的件上把富余岛判成橙色临界，
-      同页两张图对同一座岛给相反结论。比值只留作详情里的次要说明。 */
-let _uvHotSrc = 0, _uvHotIdx = 0, _uvHotDir = null;
-// BAND5 / UV 绝对分档（显示镜像，判据单源仍在 rigcheck_util + glb_uv_peek）→ js/configs.js。
-function renderUVHot(rs, dir) {
-  const box = $('uvHot'); if (!box) return;
-  // 归属守卫：_uvHotSrc/_uvHotIdx 是「当前资产 rs 数组的位置语义」，换资产后旧索引会
-  // 悄悄套到新资产的另一份读数上（第 0/1 份都有热区时最隐蔽——不越界就不退档）。
-  // 与 _uvManual={dir,stem} 同族：那次只锁了三问块，热区这块一直在裸用索引。
-  if (_uvHotDir !== dir) { _uvHotSrc = -1; _uvHotIdx = 0; _uvHotDir = dir; }
-  const withHot = rs.map((r, i) => ({ i, r, hot: r.worst_islands_world || [] }))
-    .filter(x => x.hot.length && ((x.r.island_density || {}).blurred_lt500 || 0) > 0);
-  if (!withHot.length) {
-    box.hidden = true; return;
-  }
-  box.hidden = false;
-  if (!withHot.some(x => x.i === _uvHotSrc)) _uvHotSrc = withHot[0].i;
-  const cur = withHot.find(x => x.i === _uvHotSrc);
-  if (_uvHotIdx >= cur.hot.length) _uvHotIdx = 0;
-  const td = cur.r.texel_density_px_per_m || {};
-  const idn = cur.r.island_density || {};
-  const med = td.median || 0;
-  const blurLine = idn.blur_px_per_m || UV_BLUR_PX_PER_M;
-  // 分档边优先读读数自带值（glb_uv_peek 2026-12-01 起落 ample/over），configs 镜像只做旧读数兜底
-  const ampleLine = idn.ample_px_per_m || UV_AMPLE_PX_PER_M;
-  const overLine = idn.over_px_per_m || UV_OVER_PX_PER_M;
-  const file = (cur.r.file || '').split('/').pop().replace(/_uv\.json$/, '') || cur.r.file || '?';
-  const nBelow = cur.hot.filter(h => (h.px_per_m || 0) < blurLine).length;
-  $('uvHotSrc').textContent = `${file} · 会糊岛 ${nBelow}/${cur.hot.length}（<${blurLine}px/m，全件共 ${idn.blurred_lt500} 个）`
-    + ` · 中位 ${med || '—'} px/m · 极差 ${td.spread_x || '—'}×`;
-  $('uvHotPick').innerHTML = withHot.map(x => {
-    const f = (x.r.file || '').split('/').pop().replace(/_uv\.json$/, '') || '?';
-    return `<button data-testid="vw-uv-hot-srcbtn" data-i="${x.i}" class="${x.i === _uvHotSrc ? 'on' : ''}" title="${esc(f)}">${esc(f.length > 18 ? f.slice(0, 17) + '…' : f)}</button>`;
-  }).join('');
-  $('uvHotPick').querySelectorAll('button').forEach(b => b.onclick = () => {
-    _uvHotSrc = +b.dataset.i; _uvHotIdx = 0; renderUVHot(rs, dir);
-  });
-  const uvBand = px => {                       // 与 glb_uv_peek --uvmap 的 band 同档同色
-    if (px < blurLine) return { c: UV_HOT_COLORS.blur, t: '会糊' };
-    if (px < ampleLine) return { c: UV_HOT_COLORS.ample, t: '临界' };
-    if (px < overLine) return { c: UV_HOT_COLORS.rich, t: '富余' };
-    return { c: UV_HOT_COLORS.over, t: '过密' };
-  };
-  const pts = cur.hot.map((h, i) => {
-    const xyz = h.center_xyz_m || [0, 0, 0];
-    const x = Math.max(-1, Math.min(1, xyz[0] / 0.4));    // x 范围 ±0.4m → 左右半幅
-    const y = Math.max(0, Math.min(1, xyz[1]));           // y 已是归一化身高
-    const ratio = med ? (h.px_per_m || 0) / med : 0;
-    const b = uvBand(h.px_per_m || 0);
-    return { i, x, y, px: h.px_per_m, xyz, area: h.area_pct, band: bandLabel(y),
-             color: b.c, tag: b.t, ratio, below: b.t === '会糊' };
-  });
-  $('uvHotBody').innerHTML =
-    `<div class="uv-band" data-testid="vw-uv-hot-band" role="img" aria-label="热区身高带投影">
-       <div class="axis"></div>
-       ${BAND5.map((b, k) => `<span class="lbl" style="bottom:${(BAND_EDGES[k] + BAND_EDGES[k + 1]) / 2 * 100}%">${b}</span>`).join('')}
-       ${pts.map(p => `<div class="hot ${p.i === _uvHotIdx ? 'on' : ''} ${p.below ? '' : 'above'}" data-testid="vw-uv-hot-pt" data-i="${p.i}"
-          title="#${p.i} ${p.band} ${p.px}px/m ${p.tag}" style="left:${50 + p.x * 46}%; bottom:${p.y * 100}%; background:${p.color}"></div>`).join('')}
-     </div>
-     <div class="uv-hot-legend">${Object.entries(UV_HOT_LEGEND).map(([k, v]) =>
-        `<span><i style="background:${UV_HOT_COLORS[k]}"></i>${v}</span>`).join('')}
-        <span class="dim">空心 = 不在会糊线上（仅登记）</span></div>
-     <div class="uv-hot-detail" id="uvHotDetail"></div>`;
-  $('uvHotBody').querySelectorAll('.hot').forEach(el => el.onclick = () => {
-    _uvHotIdx = +el.dataset.i; renderUVHot(rs, dir);
-  });
-  const p = pts[_uvHotIdx] || pts[0];
-  // 处置文案改读 check_quality.code（139 五轮）：旧版拿 verdict 串做 `/禁|超标/` 正则猜，
-  // 判词一改文案就静默变味——机器码才是可依赖的接口。面积占比决定「值不值得修」。
-  const cq = cur.r.check_quality || {};
-  const area = (cur.r.island_density || {}).blur_area_pct;
-  const vsBlur = blurLine ? (p.px / blurLine) : 0;         // 认绝对线：会糊线的几倍/几成
-  const strategy = UV_DISPOSE[cq.code]
-    ? `【${esc(cq.code)}】低密度岛合计占表面 ${area ?? '—'}%，选中岛在<b>${p.band}</b>`
-      + `（${p.px} px/m = 会糊线 ${blurLine} 的 ${vsBlur < 1 ? vsBlur.toFixed(2) + ' 倍（低于线）' : vsBlur.toFixed(1) + ' 倍（高于线，属' + p.tag + '）'}）`
-      + `。${esc(UV_DISPOSE[cq.code])}`
-    : `选中岛在<b>${p.band}</b>，${p.px} px/m；旧版读数没有三问字段，重跑 \`glb_uv_peek --json\` 后这里会给处置。`;
-  $('uvHotDetail').innerHTML =
-    `<div><span class="k">选中热区</span> <span class="v">#${p.i} · ${p.band} · ${p.xyz.map(v => +v.toFixed(3)).join(', ')}m · <b>${p.tag}</b></span></div>
-     <div><span class="k">岛密度</span> <span class="v" style="color:${p.color}">${p.px} px/m</span>（会糊线 ${blurLine} 的 ${vsBlur.toFixed(2)}×｜中位 ${med || '—'} 的 ${(p.ratio * 100).toFixed(0)}%）
-       · <span class="k">占表面</span> <span class="v">${p.area ?? '—'}%</span></div>
-     <div><span class="k">退化三角</span> <span class="v">${cur.r.degenerate_tri ?? '—'}</span> · <span class="k">&lt;${blurLine} 岛</span> <span class="v">${cur.r.island_density?.blurred_lt500 ?? '—'}</span></div>
-     <div class="uv-hot-tip">${strategy}</div>`;
 }
 
 /* ---------- 资产 ↔ defect/animdefect 匹配（R13-F2/F3 重写） ----------

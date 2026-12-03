@@ -21,9 +21,10 @@
   无场景残留假读数（AGENTS 硬规矩：导入一律走 riglib.import_model）。
 - **朝向不硬编码**（docs/125：硬编码曾让 8 件渲反）。带骨架走 facing.detect_facing，
   无骨架白模走 obj_facing.facing_from_scene；判不出/低置信沿用默认并打印 WARN。
-- **带材质口径**复用 shot_turnaround.py：EEVEE + 世界底(0.6) + 太阳(0.6) + Standard 变换不调色，
-  贴图版出 baseColor，AI 读色不失真。灰模模式（--mode gray）隐藏材质改单色 Workbench 灰，用于白模对照。
-- **拼图**复用 shot_turnaround 的 numpy 思路；参考图用 PIL 缩放对齐（uv_area_budget 已证 PIL 可用）。
+- **带材质口径**走 `render_common.setup_tex_eevee`：EEVEE + 世界底(0.6) + 太阳(0.6) + Standard 变换不调色，
+  贴图版出 baseColor，AI 读色不失真。灰模模式（--mode gray）走 `render_common.setup_gray_workbench`，
+  单色 Workbench，用于白模对照。两套口径与 mesh_render / shot_turnaround **同源**（render_common 单源）。
+- **拼图**纯 numpy 拼接；参考图/渲染图读像素走 `render_common.load_plane`（float32 口径，不引 PIL）。
 
 布局 --layout rows：参考图一行置顶（若给了 --ref-*），其下每版一行、行内各视角横向并排，多版纵向堆叠。
 同一批次各版尽量同尺寸（同 --size 正交），行高按内容对齐。
@@ -35,12 +36,12 @@ import argparse
 
 import bpy
 import numpy as np
-from math import radians
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import facing as facing_mod          # noqa: E402  骨架正面轴判据
 import obj_facing                     # noqa: E402  无骨架白模几何朝向判据
+import render_common                  # noqa: E402  渲染口径单源（灰模/带材质/相机/像素）
 from rigcheck_util import argv_after_ddash, ensure_utf8_stdio  # noqa: E402
 import riglib                         # noqa: E402  import_model 唯一实现
 
@@ -91,67 +92,6 @@ def mesh_bbox(objs):
                 lo[i] = min(lo[i], w[i])
                 hi[i] = max(hi[i], w[i])
     return lo, hi
-
-
-def setup_scene(a, gray):
-    """架好相机 + 光照（带材质 EEVEE / 灰模 Workbench），返回 camera object。"""
-    scene = bpy.context.scene
-    if gray:
-        for eng in ("BLENDER_WORKBENCH", "BLENDER_EEVEE", "BLENDER_EEVEE_NEXT"):
-            try:
-                scene.render.engine = eng
-                break
-            except TypeError:
-                continue
-        sh = scene.display.shading
-        sh.light = "STUDIO"
-        sh.color_type = "SINGLE"
-        sh.single_color = (0.80, 0.80, 0.82)
-        sh.show_cavity = True
-        sh.cavity_type = "BOTH"
-        sh.curvature_ridge_factor = 1.2
-        sh.curvature_valley_factor = 1.2
-        sh.background_type = "VIEWPORT"
-        sh.background_color = (0.13, 0.13, 0.15)
-    else:
-        # 复用 shot_turnaround 口径：灰白世界底 + 太阳，Standard 变换不调色
-        for eng in ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT", "BLENDER_WORKBENCH"):
-            try:
-                scene.render.engine = eng
-                break
-            except TypeError:
-                continue
-        try:
-            scene.eevee.taa_render_samples = 8
-        except AttributeError:
-            pass
-        try:
-            scene.view_settings.view_transform = "Standard"
-        except TypeError:
-            pass
-        world = bpy.data.worlds.get("World") or bpy.data.worlds.new("World")
-        scene.world = world
-        world.use_nodes = True
-        bg = world.node_tree.nodes.get("Background")
-        if bg:
-            bg.inputs[0].default_value = (1.0, 1.0, 1.0, 1.0)
-            bg.inputs[1].default_value = 0.6
-        sun_data = bpy.data.lights.new("sun", "SUN")
-        sun_data.energy = 0.6
-        sun = bpy.data.objects.new("sun", sun_data)
-        scene.collection.objects.link(sun)
-        sun.rotation_euler = (radians(50), 0, radians(30))
-
-    cam_data = bpy.data.cameras.new("vc")
-    cam_data.type = "ORTHO"
-    cam = bpy.data.objects.new("vc", cam_data)
-    scene.collection.objects.link(cam)
-    scene.camera = cam
-    scene.render.resolution_x = a.size
-    scene.render.resolution_y = a.size
-    scene.render.resolution_percentage = 100
-    scene.render.image_settings.file_format = "PNG"
-    return cam, cam_data
 
 
 def detect_front(scene, override):
@@ -221,8 +161,13 @@ def render_one_model(a, path, tag, gray):
             me.polygons.foreach_set("use_smooth", [True] * len(me.polygons))
             me.update()
 
-    # 导入后重新架场景（相机 + 光照），避免被工厂重置清掉
-    cam, cam_data = setup_scene(a, gray=gray)
+    # 导入后重新架场景（相机 + 光照走 render_common 单源），避免被工厂重置清掉
+    scene = bpy.context.scene
+    if gray:
+        render_common.setup_gray_workbench(scene, a.size, a.size)
+    else:
+        render_common.setup_tex_eevee(scene, a.size, a.size)
+    cam, cam_data = render_common.create_ortho_cam(scene, "vc")
 
     # 取景只统计 ≥100 顶点的网格（流浪碎屑不参与，同 shot_turnaround 教训）
     big = [ob for ob in objs if len(ob.data.vertices) >= 100] or objs
@@ -268,29 +213,8 @@ def render_one_model(a, path, tag, gray):
 
 
 def load_plane(path, target_h):
-    """从 PNG 读回像素，按目标高度缩放，返回 float32 RGBA (H,W,4)，值域 0~1。
-
-    用 bpy.data.images.load + foreach_get 读像素（与 shot_turnaround 同口径）——
-    不用 PIL，因为 PIL 不在 Blender 的 sys.path 内（Blender 自带 numpy）。
-    缩放用 numpy 最近邻（参考图是立绘，尺寸对齐为主，非像素级精确）。
-    最终拼图写回 bpy.data.images 用 foreach_set，必须保持 float32（shot_turnaround 口径）。
-    """
-    img = bpy.data.images.load(os.path.abspath(path), check_existing=True)
-    w0, h0 = img.size
-    if h0 == 0:
-        raise RuntimeError(f"空图像 {path}")
-    if h0 != target_h:
-        w1 = max(1, int(round(w0 * target_h / h0)))
-    else:
-        w1 = w0
-    buf = np.empty(w0 * h0 * 4, dtype=np.float32)
-    img.pixels.foreach_get(buf)
-    arr = buf.reshape(h0, w0, 4)
-    if w1 == w0 and h0 == target_h:
-        return arr
-    ys = np.linspace(0, h0 - 1, target_h).astype(int)
-    xs = np.linspace(0, w0 - 1, w1).astype(int)
-    return arr[np.ix_(ys, xs)].copy()
+    """读回 PNG 像素并按目标高度缩放（float32 RGBA 0~1）——口径单源在 render_common。"""
+    return render_common.load_plane(path, target_h)
 
 
 def main():

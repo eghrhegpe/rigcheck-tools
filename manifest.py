@@ -715,6 +715,13 @@ def main():
         checks_new["glb_gate"] = {
             "verdict": rec.get("verdict"),
             "findings": [f for f in rec.get("findings", []) if f["level"] != "INFO"],
+            # 判据版本随读数走（R39-F1 / docs/738 方案 A）：探针**已经产出**了 tool_rev、
+            # rule_deps 与 src_sha256，固化时丢掉 = 判据一改旧读数静默作废而 nobody 查得出。
+            "tool_rev": rec.get("tool_rev"),
+            "rule_deps": rec.get("rule_deps") or {},
+            **({"src_sha256": rec.get("src_sha256")} if rec.get("src_sha256")
+               else ({"src_sha256_list": rec.get("src_sha256_list")}
+                     if rec.get("src_sha256_list") else {})),
         }
 
     if probe:
@@ -727,6 +734,8 @@ def main():
         _pk = peak_of(_ap)
         checks_new["deform_probe"] = {
             "armature": probe.get("armature"),
+            # 判据版本随读数走（R39-F1）：探针侧的探针版本，固化后 status 才能报「判据漂移」。
+            "tool_rev": probe.get("tool_rev"),
             "poses_run": probe.get("poses_run"),
             "failed_poses": probe.get("failed_poses"),
             "over_total": sum((r.get("gt_edge") or 0) for r in _ap) if _ap else None,
@@ -763,6 +772,8 @@ def main():
                 "named_pose_failed": probe.get("named_pose_failed"),
                 "named_pose_skipped": np_skipped,
                 "named_pose_blocked": probe.get("named_pose_blocked") or 0,
+                # 同一份探针报告出来的，版本号跟 deform_probe 走（R39-F1）。
+                "tool_rev": probe.get("tool_rev"),
                 "worst": sorted(np_runs,
                                 key=lambda r: (r["gt_edge"], r["max_mm"]), reverse=True)[:5],
             }
@@ -789,6 +800,8 @@ def main():
         checks_new["anim_probe"] = {
             "armature": anim.get("armature"),
             "gate_mm": anim.get("gate_mm"),
+            # 判据版本随读数走（R39-F1）：glb_probe 侧与 anim_probe 侧各带一个，取本读数里的。
+            "tool_rev": anim.get("tool_rev"),
             "frames_sampled": len(frames),
             "by_action": by_action,
         }

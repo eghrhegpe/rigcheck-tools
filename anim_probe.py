@@ -24,6 +24,10 @@ import os as _rcu_os, sys as _rcu_sys
 _rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
 from rigcheck_util import parse_kv_argv as opts, gate_mm as _gate_mm  # noqa: E402  （R9-F2/F6：CLI 与闸门口径唯一实现）
 
+# 判据版本（R39-F1 / docs/738 方案 A）：改本文件的采样步长、采样姿态集或判词 ⇒ bump。
+# 形态同 glb_uv_peek.REV：语义日期串。
+ANIM_PROBE_REV = "2026-12-03"
+
 
 def main():
     o = opts()
@@ -113,6 +117,9 @@ def main():
     rep = dict(generated=datetime.now().isoformat(timespec="seconds"), blend=bpy.data.filepath,
                armature=arm.name, meshes=[p["ob"].name for p in parts],
                height_m=round(height, 4), gate_mm=round(gate, 2),
+               # 判据版本（R39-F1）：改本文件的采样/判词 ⇒ bump。冻结副本的键
+               # 是 asset.json 的 checks.anim_probe.tool_rev。
+               tool_rev=ANIM_PROBE_REV,
                poses_run=len(res), frames=res, edge_summary=edge_summary)
     with open(out, "w", encoding="utf-8") as fh:
         json.dump(rep, fh, ensure_ascii=False, indent=1)

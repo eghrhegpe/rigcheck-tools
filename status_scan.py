@@ -24,6 +24,7 @@ import slots
 from rigcheck_util import pad as _pad  # noqa: E402  纯 Python 侧唯一实现（run.py 共用）
 from rigcheck_util import implicit_main_outfit  # noqa: E402  顶层主服装隐式服装（docs/716）
 from rigcheck_util import repo_rel, resolve  # noqa: E402  指针路径写侧相对化 + 读侧对偶（docs/217）
+from rigcheck_util import rule_rev  # noqa: E402  当前判据版本（AST 读常量，不 import 判据文件）
 
 
 def _mt(p: Path) -> datetime:

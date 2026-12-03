@@ -307,6 +307,62 @@ def sha256_of(path, full: bool = False, short: int | None = None) -> str | None:
         return None
 
 
+# ── 判据版本指纹（docs/738 方案 A / R39-F1）────────────────────────────────
+# 为什么不用 import 读常量：判据文件里有一批要 import bpy 的（probe_deform / anim_probe），
+# status_scan / toollint 都不开 Blender，import 即炸 ⇒ 用 AST 读源码里的字面量。
+#
+# 为什么要 rev：同一份字节在「判据改了」之后会拿到 PASS 与 FAIL 两个结论，而冻结读数
+# 里没有规则版本 ⇒ 谁也查不出（实测：鞍马小春同一 sha，asset.json 记 PASS，今日 gate 记 FAIL）。
+# 修法不是新造 hash 机制，是把各判据文件**已经有的** rev 常量抄进冻结副本。
+RULE_SOURCES = {
+    "glb_gate": ("glb_gate.py", "GLB_GATE_REV"),
+    "rig_families": ("rig_families.py", "RIG_FAMILIES_REV"),
+    "probe_deform": ("probe_deform.py", "PROBE_DEFORM_REV"),
+    "anim_probe": ("anim_probe.py", "ANIM_PROBE_REV"),
+    "glb_probe": ("glb_probe.py", "GLB_PROBE_REV"),
+}
+
+
+def tools_dir():
+    """工具仓自身目录（判据文件都在这儿；不要用 REPO_ROOT——那是主仓根）。"""
+    return Path(__file__).resolve().parent
+
+
+def read_const(path, name):
+    """读模块级常量字面量（**不 import**）。找不到 / 不是字面量 / 语法错 ⇒ None。
+
+    用 AST 而不是正则：正则会被注释里和字符串里的同名文本骗到。
+    """
+    import ast
+
+    try:
+        src = Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return None
+    for node in tree.body:
+        if not isinstance(node, ast.Assign):
+            continue
+        for tgt in node.targets:
+            if isinstance(tgt, ast.Name) and tgt.id == name:
+                try:
+                    return ast.literal_eval(node.value)
+                except (ValueError, TypeError, SyntaxError, MemoryError):
+                    return None
+    return None
+
+
+def rule_rev(key):
+    """当前判据版本号；读不到返回 None（调用方降级成 UNKNOWN，不当成「一致」）。"""
+    src = RULE_SOURCES.get(key)
+    if not src:
+        return None
+    return read_const(tools_dir() / src[0], src[1])
+
+
 def ensure_utf8_stdio() -> None:
     """把 stdout/stderr 切到 UTF-8（errors="replace"），防「GBK 控制台 + 管道重定向」下崩溃。
 

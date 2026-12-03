@@ -14,12 +14,12 @@ import sys
 
 import bpy
 import numpy as np
-from math import radians
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import facing as facing_mod          # noqa: E402  本地模块：正面轴判据
 import obj_facing                     # noqa: E402  无骨架白模的几何朝向判据
+import render_common                  # noqa: E402  渲染口径单源（带材质/相机）
 from rigcheck_util import argv_after_ddash  # noqa: E402
 
 
@@ -77,48 +77,16 @@ def main():
     spans = hi - lo
     print(f"SUBJECT {len(meshes)} meshes (framing {len(big)}) span={np.round(spans, 3)} ctr={np.round(ctr, 3)}")
 
-    # 灰白世界底兼环境光 + 太阳主光；Standard 变换不调色。
+    # 灰白世界底兼环境光 + 太阳主光；Standard 变换不调色（口径单源 render_common，与 view_compare 同源）。
     # 两条实测教训：① world strength 0.92×1.0 + sun 3.0 会把材质整体冲淡（白底=光源，过曝）；
     # ② film_transparent + 合成器 AlphaOver 钉底色在 5.2 headless 行为不稳定（同代码忽而透明底）已废弃。
     # 取低 strength 世界底：bg 渲出≈0.80 灰白，环境 0.6 + 太阳 0.6 下白布≈0.96 不削顶。
-    world = bpy.data.worlds.get("World") or bpy.data.worlds.new("World")
-    bpy.context.scene.world = world
-    world.use_nodes = True
-    bg = world.node_tree.nodes.get("Background")
-    if bg:
-        bg.inputs[0].default_value = (1.0, 1.0, 1.0, 1.0)
-        bg.inputs[1].default_value = 0.6
-    sun_data = bpy.data.lights.new("sun", "SUN")
-    sun_data.energy = 0.6
-    sun = bpy.data.objects.new("sun", sun_data)
-    bpy.context.scene.collection.objects.link(sun)
-    sun.rotation_euler = (radians(50), 0, radians(30))
-
     scene = bpy.context.scene
-    for eng in ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT", "BLENDER_WORKBENCH"):
-        try:
-            scene.render.engine = eng
-            break
-        except TypeError:
-            continue
-    try:
-        scene.eevee.taa_render_samples = 8
-    except AttributeError:
-        pass
-    try:
-        scene.view_settings.view_transform = "Standard"
-    except TypeError:
-        pass
+    render_common.setup_tex_eevee(scene, a.size, a.size)
     print(f"ENGINE {scene.render.engine} film_transparent={scene.render.film_transparent} "
           f"use_compositing={scene.render.use_compositing} comp_group={getattr(scene, 'compositing_node_group', None) is not None}")
 
-    cam_data = bpy.data.cameras.new("shot")
-    cam_data.type = "ORTHO"
-    cam = bpy.data.objects.new("shot", cam_data)
-    bpy.context.scene.collection.objects.link(cam)
-    scene.camera = cam
-    scene.render.resolution_x = a.size
-    scene.render.resolution_y = a.size
+    cam, cam_data = render_common.create_ortho_cam(scene, "shot")
 
     # 每向单独取景：正交框只看与视线垂直的两轴跨度（T-pose 的侧视图若按整体半径取会缩成小条）
     def ortho_for(direction):

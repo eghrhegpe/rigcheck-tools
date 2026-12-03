@@ -52,6 +52,15 @@ CORE = {"upperarm", "forearm", "thigh", "calf"}
 
 TOO_DOMINANT_PCT = 40.0
 
+# 判据版本（R39-F1 / docs/738 方案 A）：**改 FAMILIES / CORE / TOO_DOMINANT_PCT
+# 或下面任何一条家族判词 ⇒ 必须 bump 这个串**。
+# 为什么要它：本文件是 `glb_gate` 的判据侧，族表一改，同一份字节就会拿到另一套判词，
+# 而冻结读数里原本没有版本号 ⇒ 谁也查不出（实测：鞍马小春同一 sha，asset.json 记 PASS、
+# 今日 gate 记 FAIL，成因就是这里的 CORE/EMPTY_CHAIN）。
+# 形态同 `glb_uv_peek.REV`：语义日期串，比手写整数抗「忘记 +1」。
+# 抄进冻结副本的键：`checks.glb_gate.rule_deps.rig_families`。
+RIG_FAMILIES_REV = "2026-12-03"
+
 _PREFIX = ("def-", "org-", "mch-", "j_bip_c_", "j_bip_l_", "j_bip_r_")
 
 

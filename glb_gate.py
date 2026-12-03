@@ -27,6 +27,7 @@ from datetime import datetime, timezone
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import repo_rel, resolve, sha256_of  # noqa: E402  （读数路径单源：仓内一律相对 + 读侧对偶，docs/217）
 from rig_families import verdict as anatomy_verdict  # noqa: E402  （同目录口径模块，无第三方依赖）
+from rig_families import RIG_FAMILIES_REV  # noqa: E402  （族表判据版本；随读数固化，见 R39-F1）
 from glbchunk import parse_strict as _parse_strict, read_accessor as _read_accessor, \
     NUM_COMPONENTS as _NUM_COMPONENTS  # noqa: E402  （容器+accessor 唯一实现，R9-F5/R16-F7）
 
@@ -430,6 +431,10 @@ def main(argv=None):
         # src_sha256_list（同前缀即满足契约）；records 里逐件还带自己的 src_sha256。
         # 改判据 = GLB_GATE_REV+1（mtime 门控下旧读数不重算的病根防线）。
         "tool_rev": GLB_GATE_REV,
+        # 判据侧依赖的版本（R39-F1）：本文件的判据不全在这一份里——族表判词在 rig_families.py，
+        # 那份一改（CORE / EMPTY_CHAIN / TOO_DOMINANT_PCT），同一份字节就会拿到另一套结论。
+        # 冻结读数里没有它 ⇒ 判据漂移查不出来。抄进 asset.json 的 checks.glb_gate.rule_deps。
+        "rule_deps": {"rig_families": RIG_FAMILIES_REV},
         **({"src_sha256": sha256_of(args.path, short=16)}
            if os.path.isfile(args.path) else
            {"src_sha256_list": [r.get("src_sha256") for r in records]}),
