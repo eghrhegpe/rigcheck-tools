@@ -28,33 +28,43 @@ from pathlib import Path
 # 后两者是规规矩矩的退出码，属于正确用法。
 
 class _SystemExitStrVisitor(ast.NodeVisitor):
-    """抓 `raise SystemExit(<非纯整数字面量>)` 与 `sys.exit(<非纯整数字面量>)`。"""
+    """抓 `raise SystemExit(<字符串>)` 与 `sys.exit(<字符串>)`。
+
+    只抓**确定是字符串**的实参：str 字面量 / f-string。`sys.exit(main())` 传的是计算出的
+    int，退出码语义正确，不是缺陷（这是本规则第一版误伤 40 处的原因）。
+    """
 
     def __init__(self):
         self.hits = []
 
     @staticmethod
-    def _is_plain_int(node) -> bool:
-        """SystemExit(0) / SystemExit(2) / SystemExit(-1) 之类 = 规规矩矩的退出码，不抓。"""
-        if isinstance(node, ast.Constant) and isinstance(node.value, int) and not isinstance(node.value, bool):
+    def _is_definitely_str(node) -> bool:
+        """实参确定是字符串吗？（str 字面量 / f-string / 字符串拼接）"""
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
             return True
+        if isinstance(node, ast.JoinedStr):     # f"..."
+            return True
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            # "a" + something —— 只要有一侧是 str 字面量就算（str + str 的结果是 str）
+            for side in (node.left, node.right):
+                if isinstance(side, ast.Constant) and isinstance(side.value, str):
+                    return True
         return False
 
     def visit_Raise(self, node):
         exc = node.exc
         if isinstance(exc, ast.Call) and isinstance(exc.func, ast.Name) and exc.func.id == "SystemExit":
-            if exc.args and not self._is_plain_int(exc.args[0]):
-                self.hits.append((node.lineno, "raise SystemExit(<非整数字面量>)"))
+            if exc.args and self._is_definitely_str(exc.args[0]):
+                self.hits.append((node.lineno, "raise SystemExit(<字符串>) ⇒ 退出码 1"))
         self.generic_visit(node)
 
     def visit_Expr(self, node):
-        # sys.exit("msg") 也一样（raise 形式之外最常见的写法）
         v = node.value
         if (isinstance(v, ast.Call) and isinstance(v.func, ast.Attribute)
                 and v.func.attr == "exit" and isinstance(v.func.value, ast.Name)
                 and v.func.value.id == "sys"):
-            if v.args and not self._is_plain_int(v.args[0]):
-                self.hits.append((node.lineno, "sys.exit(<非整数字面量>)"))
+            if v.args and self._is_definitely_str(v.args[0]):
+                self.hits.append((node.lineno, "sys.exit(<字符串>) ⇒ 退出码 1"))
         self.generic_visit(node)
 
 
@@ -95,36 +105,16 @@ def check_exit_code_contract(here: Path):
 def _scripts_called_by_run_py(here: Path) -> set:
     """run.py 里**以子进程方式**调用的脚本名集合。
 
-    只认真调用点：`subprocess.run(...)` / `subprocess.Popen(...)` / `subprocess.check_output(...)`
-    的参数里出现的 "*.py" 字面量 —— 而不是全文 grep（那会把 run.py 自己和 import 到的都算进来）。
+    真源 = `rigcheck_tools.TOOLS` 的 `file` 字段（run.py 的 `run_py()` / `run_blender()`
+    都经 `_script(name)` 从该表取名）。不要 grep 源码字面量——
+    run.py 早已把 `[sys.executable, str(HERE / "x.py")]` 样板收进 `run_py()`，
+    源码里根本没有 `"manifest.py"` 这样的字面量（R15-F1 那次收编的后果）。
     """
-    import ast as _ast
-
-    run_py = here / "run.py"
-    if not run_py.exists():
-        return set()
     try:
-        tree = _ast.parse(run_py.read_text(encoding="utf-8"))
-    except (OSError, SyntaxError):
+        import rigcheck_tools
+        return {m["file"] for m in rigcheck_tools.TOOLS.values() if m.get("file")}
+    except Exception:
         return set()
-    names = set()
-    for node in _ast.walk(tree):
-        if not isinstance(node, _ast.Call):
-            continue
-        f = node.func
-        if not (isinstance(f, _ast.Attribute) and isinstance(f.value, _ast.Name)
-                and f.value.id == "subprocess"
-                and f.attr in ("run", "Popen", "check_output", "check_call")):
-            continue
-        for a in node.args:
-            for s in _ast.walk(a):
-                if isinstance(s, _ast.Constant) and isinstance(s.value, str):
-                    m = re.search(r"([\w.]+\.py)\b", s.value)
-                    if m:
-                        names.add(m.group(1))
-                elif isinstance(s, _ast.Name) and s.id.endswith("_py"):
-                    pass
-    return names
 
 
 # ────────────────────────────────────────────────────────────────────
@@ -341,8 +331,10 @@ def check_atomic_tmp_unique(here: Path):
     ⇒ 一个写坏、另一个 rename 失败（Windows 上 PermissionError）。
     实测：并发跑同一路径写读数 → 397 次 PermissionError。
 
-    识别形态：给变量赋一个形如 `X + ".tmp"` 的定值（拼接里没有 pid/uuid/时间戳调用），
-    之后 open(tmp, "w") / os.replace(tmp, ...) ⇒ 临时名固定。
+    识别形态（按原子写的**真实 idiom**，不按 open）：给变量赋一个含 ".tmp" 的定值路径，
+    之后该变量被喂给 `os.replace(...)` / `Path.replace(...)` —— 这就是「先写临时再改名」。
+    `rigcheck_util.write_json` 走的是 `tmp = p + ".tmp"` → `_dump(tmp)` → `os.replace(tmp, p)`，
+    中间那层 `_dump` 是嵌套函数，所以只盯 `open()` 会漏（本条原来就是这么漏的）。
     """
     hits = []
     for p in sorted(here.glob("*.py")):
@@ -351,7 +343,6 @@ def check_atomic_tmp_unique(here: Path):
             tree = ast.parse(src)
         except (OSError, SyntaxError):
             continue
-        # 收集所有「临时名变量」
         for node in ast.walk(tree):
             if not isinstance(node, ast.Assign) or len(node.targets) != 1:
                 continue
@@ -359,43 +350,37 @@ def check_atomic_tmp_unique(here: Path):
             if not isinstance(tgt, ast.Name):
                 continue
             val = node.value
-            # val 形如 p + ".tmp" / path + ".tmp" / f"{x}.tmp"
-            has_tmp_lit = False
-            for s in ast.walk(val):
-                if isinstance(s, ast.Constant) and isinstance(s.value, str) and ".tmp" in s.value:
-                    has_tmp_lit = True
-                    break
+            has_tmp_lit = any(
+                isinstance(s, ast.Constant) and isinstance(s.value, str) and s.value.endswith(".tmp")
+                for s in ast.walk(val))
             if not has_tmp_lit:
                 continue
-            # 拼接里有没有唯一性来源？
-            uniq = False
-            for s in ast.walk(val):
-                if isinstance(s, ast.Attribute) and s.attr in ("pid", "uuid1", "uuid4", "mkstemp"):
-                    uniq = True
-                    break
-                if isinstance(s, ast.Name) and s.id in ("getpid", "uuid1", "uuid4", "mkstemp",
-                                                       "NamedTemporaryFile", "time_ns", "monotonic_ns"):
-                    uniq = True
-                    break
+            uniq = any(
+                (isinstance(s, ast.Attribute) and s.attr in ("pid", "uuid1", "uuid4", "mkstemp"))
+                or (isinstance(s, ast.Name) and s.id in ("getpid", "uuid1", "uuid4", "mkstemp",
+                                                         "NamedTemporaryFile", "time_ns", "monotonic_ns"))
+                for s in ast.walk(val))
             if uniq:
                 continue
-            # 该变量后来被 open(..., "w") 吗？
-            used_for_write = False
+            # 该变量被喂给 os.replace / .replace(...) 吗？——「写临时再改名」的铁证
+            used_by_replace = False
             for s in ast.walk(tree):
-                if not isinstance(s, ast.Call) or len(s.args) < 2:
+                if not (isinstance(s, ast.Call) and s.args):
                     continue
-                if not (isinstance(s.func, ast.Name) and s.func.id == "open"):
+                f = s.func
+                is_replace = (
+                    (isinstance(f, ast.Attribute) and f.attr == "replace"
+                     and isinstance(f.value, ast.Name) and f.value.id == "os")
+                    or (isinstance(f, ast.Attribute) and f.attr == "replace"
+                        and not isinstance(f.value, ast.Name))
+                )
+                if not is_replace:
                     continue
-                mode = s.args[1]
-                if not (isinstance(mode, ast.Constant) and isinstance(mode.value, str) and "w" in mode.value):
-                    continue
-                for a in s.args[:1]:
-                    if isinstance(a, ast.Name) and a.id == tgt.id:
-                        used_for_write = True
-                        break
-                if used_for_write:
+                a0 = s.args[0]
+                if isinstance(a0, ast.Name) and a0.id == tgt.id:
+                    used_by_replace = True
                     break
-            if used_for_write:
+            if used_by_replace:
                 hits.append((p.name, node.lineno,
                              f"原子写临时名 '{tgt.id}' 是定值 —— 并发写同一目标会互踩（应含 pid/uuid）"))
     return sorted(hits)

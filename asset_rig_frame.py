@@ -6,7 +6,7 @@
   - 两者必须同轴，否则「骨不在肢体里」；
   - 另外比 骨架自报朝向(脚趾骨) 与 网格实际面朝（需外部确认，这里只输出骨架侧）。
 
-用法：blender -b --python asset_rig_mesh_frame.py -- <root> <glb 相对路径> [...]
+用法：blender -b --python asset_rig_frame.py -- <root> <glb 相对路径> [...]
 """
 import bpy, os, sys, json
 import numpy as np

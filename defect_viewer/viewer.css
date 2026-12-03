@@ -655,7 +655,7 @@
   .uv-area h4 .dim { font-size:10px; font-weight:400; }
   .uv-area-img { display:block; margin:8px 0 4px; border:1px solid var(--line); border-radius:9px;
     image-rendering:auto; max-width:100%; height:auto; }
-  .uv-area-hint { display:block; margin:6px 0; }
+  .uv-area-hint { margin:6px 0; }   /* 勿写 display:block——会盖掉 hidden 属性，图在盘时提示条也常亮 */
   .uv-area-frag { margin-top:8px; font-size:11px; color:#ffb347; line-height:1.5; }
   .uv-area-pick { display:flex; gap:5px; flex-wrap:wrap; align-items:center; margin:0 0 8px; }
   .uv-area-pick .dim { font-size:10px; margin-left:6px; }
