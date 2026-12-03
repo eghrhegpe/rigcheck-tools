@@ -17,6 +17,9 @@ manifest 照常读到并固化 → asset.json 绿灯，但本轮的形变/动作
 R31-F1 追加 crash_bind_norec：check_bind 成功但 records 为空。旧逻辑给 bind="-" 后**继续跑完**，
 asset.json 照样 PASS_WITH_LIMITS；现行逻辑按无读数中止（rc=2、不固化）。
 
+R40 复核追加 crash_deform_glb：.blend 侧形变步空跑（全部 skip）触发 GLB 补跑，补跑崩溃。
+旧逻辑把 .blend 侧「全 skip」读数当最终读数固化；现行逻辑先删该报告再补跑，崩溃即 rc=2。
+
 跑法：
     python _rigcheck\\test_deliver_rc.py
     python _rigcheck\\test_deliver_rc.py --verbose --keep
@@ -120,6 +123,10 @@ class Stub:
         if script == "probe_deform.py":
             if self.crash == "deform":
                 return _proc([], 2, "", "Traceback: simulated probe_deform crash")
+            if self.crash == "deform_glb":
+                # .blend 侧跑通了但全部 skip → 触发 GLB 补跑（补跑在 Stub.run 里崩）
+                _out_of(args).write_text(json.dumps(FRESH_DEFORM_SKIPPED), encoding="utf-8")
+                return _proc([], 0)
             _out_of(args).write_text(json.dumps(FRESH_DEFORM), encoding="utf-8")
             return _proc([], 0)
         raise AssertionError(f"未预期的脚本：{script}")
@@ -242,11 +249,15 @@ def check(scenario: str, crash: str | None, verbose=False, keep=False):
                 ok = (doc is not None and doc.get("bind") == "-"
                       and doc.get("status") == "PASS_WITH_LIMITS"
                       and "deform_probe" in (doc.get("checks") or {}))
+            elif crash == "deform_glb":
+                # 旧逻辑：GLB 补跑崩溃被忽略 → .blend 侧「全 skip」读数被当最终读数固化
+                ok = doc is not None
             else:   # bind：旧逻辑读残留「OK」读数 → bind="ok"、rc=0，崩溃完全不可见
                 ok = rc == 0 and doc is not None
         else:
             # 新逻辑：崩溃 → rc=2 且不固化（asset.json 不产生）；且崩溃步的报告不残留
-            missing_rep = not paths[crash].exists() if crash in ("gate", "deform", "anim") else True
+            rep_key = "deform" if crash == "deform_glb" else crash
+            missing_rep = not paths[rep_key].exists() if rep_key in ("gate", "deform", "anim") else True
             ok = rc == 2 and not out.exists() and missing_rep
         results[tag] = ok
         rows.append(f"{scenario:<14} {tag} rc={rc} asset.json={'有' if out.exists() else '无'}"
@@ -264,7 +275,8 @@ def check(scenario: str, crash: str | None, verbose=False, keep=False):
 
 SCENARIOS = (("crash_gate", "gate"), ("crash_bind", "bind"),
              ("crash_bind_norec", "bind_norecords"),
-             ("crash_deform", "deform"), ("crash_anim", "anim"), ("ok", None))
+             ("crash_deform", "deform"), ("crash_deform_glb", "deform_glb"),
+             ("crash_anim", "anim"), ("ok", None))
 
 
 def main():

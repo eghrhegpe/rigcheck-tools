@@ -39,7 +39,7 @@ from mathutils import Euler
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from riglib import clear_pose, edge_lengths, fetch_tris, import_model, mesh_children, neutralize_double_deform, sample_world  # noqa: E402  （fetch_tris 曾与 anim_defect_export 逐字各一份；sample_world 是顶点采样唯一实现；import_model 导入收口 2026-12-02）
-from rigcheck_util import argv_after_ddash, components, gate_mm, repo_rel, sha256_of, stitch, to_gltf, write_json   # noqa: E402  （R9-F3/F6：连通块与闸门口径唯一实现）
+from rigcheck_util import argv_after_ddash, components, gate_mm, refused_empty_deform, repo_rel, sha256_of, stitch, to_gltf, write_json   # noqa: E402  （R9-F3/F6：连通块与闸门口径唯一实现；R40：假干净判据单源）
 import seam_slip as SS  # noqa: E402
 
 
@@ -301,7 +301,7 @@ def main():
     #    典型 = 拿旧骨架 probe 喂新骨架指针 GLB，如 lian_tri_anim_probe_v 的 Armature/L_CalfTwist01
     #    喂 Lian_Rig/DEF 骨）→ 零姿态读数写出来的 seam_worst_mm 字段「在场但恒 0」，前端
     #    seamFull=(!=null) 误读成「全量真值·干净」，把最危险件的缝病报成无缝病。拒出件，回 2。
-    if mode == "deform" and sel and not poses_out:
+    if refused_empty_deform(mode, len(sel), len(poses_out)):
         print(f"REFUSED_EMPTY_DEFORM — 选定 {len(sel)} 姿态全部 skip（骨架/骨名不匹配），"
               f"拒写零姿态假干净读数；核对 --probe 的 armature 是否 = 目标 GLB 的骨架")
         return 2

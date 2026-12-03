@@ -116,9 +116,18 @@ with _Tree() as _t:
 # ── 回归倍数是常量（不随读数漂） ──
 check("REGRESS_RATIO=1.5", REGRESS_RATIO, 1.5)
 
+# ── ⑤ run.py 入口（R40：magnitude 原先只有直跑，命令表里不存在 = 按项目口径等于没入口）──
+import subprocess  # noqa: E402
+
+_help = subprocess.run(
+    [sys.executable, str(Path(__file__).resolve().parent / "run.py"), "magnitude", "--help"],
+    capture_output=True, text=True, encoding="utf-8", errors="replace")
+check("run.py magnitude 子命令存在", _help.returncode, 0)
+check_true("help 含 --asset", "--asset" in _help.stdout)
+
 if FAILS:
     print("FAIL")
     for f in FAILS:
         print("  -", f)
     sys.exit(1)
-print(f"PASS（{10} 项：归一面数 + 同骨架过滤 + 排除自身 + 回归正反例）")
+print(f"PASS（{12} 项：归一面数 + 同骨架过滤 + 排除自身 + 回归正反例 + run.py 入口）")

@@ -403,6 +403,16 @@ def gate_mm(height_m: float, floor_mm: float = 1.0, ratio: float | None = None) 
     return max(float(floor_mm), float(height_m) * 1000.0 * r)
 
 
+def refused_empty_deform(mode: str, n_selected: int, n_poses: int) -> bool:
+    """形变模式「选定姿态却全部 skip」= 拒出件（R26 假干净守卫；R40 补回归）。
+
+    典型：拿旧骨架 probe 喂新骨架指针 GLB → 零姿态读数写出的 `seam_worst_mm`
+    「在场但恒 0」，前端会把它读成「全量真值·干净」。判据单源在这里，
+    defect_export 只负责打印原因并回 2——**别在调用点重写这个合取式**。
+    """
+    return mode == "deform" and int(n_selected) > 0 and int(n_poses) == 0
+
+
 def parse_kv_argv(argv=None) -> dict:
     """解析 Blender 侧命令行：`blender -b x.blend --python x.py -- k v k v --flag`。
 
