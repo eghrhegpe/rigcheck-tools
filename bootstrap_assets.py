@@ -1,0 +1,132 @@
+# -*- coding: utf-8 -*-
+"""bootstrap_assets.py — 给「只有 说明.md、没有 asset.json」的资产补一份只含盘上事实的档。
+
+**为什么**：`ref_audit` 的 N1/N2 只能拿 `refs` 复核「AI 该喂哪张图」，没有 `asset.json`
+就无从复核，只能一路软提醒；`status_scan` 也读不到阶段。实测 4 个资产（蕾娜 / 樱花云-所长 /
+百可花 / 静羽-心愿）是这种形状——它们停在 S1，没有交付件，所以从没人跑 `deliver` 建过档。
+
+**只写三类可复核的东西，一个数都不编**：
+1. `files.stage`：抄各自 `说明.md` 里「当前阶段：S<n>」那行；读不到就不补（宁可缺）。
+2. `refs.outfits.<服装>.views`：按盘上实际文件名（front/left/right/back/tpose）建。
+3. `refs.outfits.<服装>.character_art`：**只在 权威源立绘/ 恰好 1 张时**登记。
+   多张意味着「还没做选择」，脚本替人选就是伪造语义——留给 N1 顶着，等人看图定。
+
+`files.blend/glb` 一律留空：S1 阶段没有交付件，写了指针就是伪造交付。
+
+旧 `素材.json`（`material: true` 那种标记）转成档内 `material/material_reason` 后改名
+`.bak-boot`——两者并存会被 `status_scan` 判 `MATERIAL_STALE`。
+
+用法：
+    python bootstrap_assets.py D:\\GameDev\\assets-3d-model            # 干跑
+    python bootstrap_assets.py D:\\GameDev\\assets-3d-model --write    # 落盘
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import shutil
+import sys
+from pathlib import Path
+
+import slots
+
+REF = slots.REF
+ART = "权威源立绘"
+VIEW = "三视图输入源"
+STAGE_RE = re.compile(r"当前阶段[:：]\s*(S[\d.]*)")
+VIEW_STEMS = ("front", "left", "right", "back", "tpose")
+
+
+def stage_of(note: Path) -> str | None:
+    """`说明.md` 里「当前阶段：S1（…）」→ "S1"；没有这句就 None（不补）。"""
+    if not note.is_file():
+        return None
+    m = STAGE_RE.search(note.read_text(encoding="utf-8", errors="ignore"))
+    return m.group(1).rstrip(".") if m else None
+
+
+def outfit_block(outfit_dir: Path) -> dict:
+    block: dict = {}
+    vdir = outfit_dir / REF / VIEW
+    views = {}
+    if vdir.is_dir():
+        for p in sorted(vdir.glob("*")):
+            if p.is_file() and p.stem in VIEW_STEMS:
+                views[p.stem] = f"{outfit_dir.name}/{REF}/{VIEW}/{p.name}"
+    if views:
+        block["views"] = views
+    arts = [p for p in (outfit_dir / REF / ART).glob("*") if p.is_file()]
+    if len(arts) == 1:                       # 唯一才登记；多张＝没选，不替人选
+        block["character_art"] = f"{outfit_dir.name}/{REF}/{ART}/{arts[0].name}"
+    return block
+
+
+def build(asset_dir: Path) -> dict | None:
+    if (asset_dir / "asset.json").exists():
+        return None
+    stage = stage_of(asset_dir / "说明.md")
+    if stage is None:
+        return None
+    outfits = {}
+    for od in sorted(asset_dir.iterdir()):
+        if od.is_dir() and (od / REF).is_dir():
+            block = outfit_block(od)
+            if block:
+                outfits[od.name] = block
+    if not outfits:
+        return None
+    data = {"asset": asset_dir.name, "kind": "character",
+            "files": {"stage": stage, "archived": {}}, "refs": {"outfits": outfits}}
+    mat = asset_dir / "素材.json"
+    if mat.is_file():
+        try:
+            m = json.loads(mat.read_text(encoding="utf-8"))
+        except Exception:
+            m = {}
+        if m.get("material"):
+            data["material"] = True
+            if m.get("reason"):
+                data["material_reason"] = m["reason"]
+    return data
+
+
+def run(root: Path, write: bool) -> int:
+    n = 0
+    for ad in sorted(root.iterdir()):
+        if not ad.is_dir():
+            continue
+        data = build(ad)
+        if data is None:
+            continue
+        outfits = data["refs"]["outfits"]
+        print(f"补档 {ad.name}: stage {data['files']['stage']}，服装 "
+              + ", ".join(f"{k}(views={sorted(v.get('views', {}))}"
+                          + (", art=1" if v.get("character_art") else ", art=未定")
+                          + ")" for k, v in outfits.items()))
+        n += 1
+        if write:
+            mat = ad / "素材.json"
+            if mat.is_file():
+                shutil.move(str(mat), str(mat.with_suffix(".json.bak-boot")))
+            (ad / "asset.json").write_text(
+                json.dumps(data, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8", newline="\n")
+    print(f"{'已补' if write else '待补'} {n} 个资产")
+    return 0
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="无 asset.json 资产补档（只写盘上事实）")
+    ap.add_argument("root", help="资产树根")
+    ap.add_argument("--write", action="store_true", help="落盘（默认干跑）")
+    a = ap.parse_args(argv)
+    return run(Path(a.root), a.write)
+
+
+if __name__ == "__main__":
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+    sys.exit(main())

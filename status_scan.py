@@ -1096,13 +1096,13 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
     elif data is not None and not rec["stage_ledger"]:
         flag("yellow", "STAGE_LEDGER_MISSING",
              "asset.json 没有 files.stage（阶段指针还只在 说明.md 散文里）："
-             f"python _rigcheck\\manifest.py --out {d.name}\\asset.json --stage S{rec.get('pointer') if rec.get('pointer') is not None else '<S 几>'}")
+             f"python _rigcheck\\manifest.py --asset {d.name} --out {d.name}\\asset.json --stage S{rec.get('pointer') if rec.get('pointer') is not None else '<S 几>'}")
     _no_stage = [k for k, v in sorted((rec["outfit_stages"] or {}).items()) if not v]
     if _no_stage:
         flag("yellow", "STAGE_LEDGER_MISSING",
              f"服装层已建块却没写阶段：{', '.join(_no_stage)}——"
              "多套服装的阶段互不相干，顶层指针代表不了它们（莲实测顶部 S4、水手服段 S3.5）："
-             f"python _rigcheck\\manifest.py --out {d.name}\\asset.json --outfit <服装> --stage S<几>")
+             f"python _rigcheck\\manifest.py --asset {d.name} --out {d.name}\\asset.json --outfit <服装> --stage S<几>")
 
     # ── 证据阶段（asset.json 探针读数 + 版本链，独立于手写指针）──
     checks = (data or {}).get("checks") or {}
