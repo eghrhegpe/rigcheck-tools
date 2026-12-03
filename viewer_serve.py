@@ -794,15 +794,27 @@ def _partmap(adir):
 
 
 def _uvreports(adir):
-    out = {"asset": adir, "reports": [], "error": None}
+    out = {"asset": adir, "reports": [], "area_budgets": [], "error": None}
     err = _asset_dir_ok(adir)
     if err:
         return {**out, "error": f"非法资产目录名（{err}）"}
     udir = os.path.join(REPORTS, "uv", adir)
     for fp in sorted(glob.glob(os.path.join(udir, "*.json")), key=os.path.getmtime, reverse=True):
         try:
-            out["reports"].append({"file": "/_rigcheck/reports/uv/" + adir + "/" + os.path.basename(fp),
-                                   "mtime": os.path.getmtime(fp), **_load_json_checked(fp)})
+            c = _load_json_checked(fp)
+            base = os.path.basename(fp)
+            if c.get("tool") == "uv_area_budget.py":
+                # UV 面积预算（OBJ 源连通壳 + texel density，选版给用户看的图）单独出字段——
+                # 它带 rev=1，旧版会经 UV 页 !!rev 判据混进 GLB 三问表出全 — 垃圾行（2026-12-03 实锤）。
+                # jsonpath 无前导斜杠（同 glb_uv_peek 的 uvmap 字段风格），JS 侧 "/"+path 推同目录 PNG。
+                out["area_budgets"].append({**c,
+                                            "jsonpath": "_rigcheck/reports/uv/" + adir + "/" + base,
+                                            "mtime": os.path.getmtime(fp)})
+            else:
+                # GLB/OBJ 三问读数：默认 file 用 JSON 路径，读数自带的输入件名 file 可覆盖
+                # （uv.js 按输入件名匹配指针件，B4 归口契约）。
+                out["reports"].append({"file": "/_rigcheck/reports/uv/" + adir + "/" + base,
+                                       "mtime": os.path.getmtime(fp), **c})
         except Exception:
             pass
     return out

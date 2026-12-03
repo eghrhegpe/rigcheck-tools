@@ -22,7 +22,10 @@ import bpy
 import numpy as np
 from mathutils import Euler
 
-RIG = r"D:\GameDev\assets-3d-model\_rigcheck"
+# 工具仓目录：从本文件位置算，**不写死机器路径**
+# （R38-F10 同族：仓根/工具目录写死成字面量 ⇒ 换机后脚本直接崩；
+#  本仓其它 Blender 脚本统一用 `os.path.dirname(os.path.abspath(__file__))`）
+RIG = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, RIG)
 from riglib import (clear_pose, depsgraph_bbox, fetch_tris, import_model, mesh_children,  # noqa: E402
                     pick_armature, sample_world)

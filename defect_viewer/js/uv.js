@@ -63,6 +63,76 @@ export function createUvPane(ctx) {
     };
   }
 
+  /* UV 面积预算（uv_area_budget.py：OBJ 源连通壳 + texel density 表，选版「哪个部位会更清楚」给用户拍板的图）。
+     与 GLB 三问不同源：三问读 glb_uv_peek（GLB 交付件），本块读 reports/uv/<资产>/ 里 tool==uv_area_budget.py 的
+     读数（viewer_serve._uvreports 已单独走 area_budgets 字段，不再混进三问表）。PNG 不进库 → 缺图给可复制出图命令。 */
+  function renderAreaBudgets(uv) {
+    const abs = uv.area_budgets || [];
+    if (!abs.length) return '';
+    const items = abs.slice(0, 3);   // 多版横评看最新的 3 份；更多去 reports 仓翻
+    const html = items.map((ab, k) => {
+      const jpath = ab.jsonpath || ('_rigcheck/reports/uv/' + (ctx.curAsset()?.dir || '') + '/' + (ab.file || '').replace(/\.obj$/i, '') + '.json');
+      const png = '/' + jpath.replace(/\.json$/, '.png');
+      const stem = jpath.split('/').pop().replace(/\.json$/, '');
+      const t = ab.totals || {};
+      const dens = (ab.density_median_4k_px_per_cm != null) ? ab.density_median_4k_px_per_cm : '—';
+      const shells = (ab.shells || []).slice();
+      const top = shells.slice(0, 12);
+      const frags = shells.filter(s => (s.flags || []).includes('FACE_FRAGMENT_SHELL'))
+        .map(s => `${s.shell}(${(s.area3_share * 100).toFixed(2)}%)`);
+      const row = s => `<tr><td>${s.shell}</td><td>${(s.area3_share * 100).toFixed(2)}%</td>
+          <td>${(s.uv_footprint_share * 100).toFixed(2)}%</td><td>${s.density_rel_median ?? '—'}</td>
+          <td>${s.uv_islands}</td><td>${(s.flags || []).join(', ') || ''}</td></tr>`;
+      return `<div class="uv-area-item" data-i="${k}" ${k ? 'hidden' : ''}>
+      <h4>UV 面积预算 · ${esc(stem)} <span class="dim">${t.shells ?? '—'} 壳 / ${t.uv_islands ?? '—'} 岛(焊后) / 中位密度 ${dens} px/cm(4K)</span></h4>
+      <img class="uv-area-img" data-testid="vw-uv-area-img" src="${esc(png)}" width="520" height="560"
+        alt="连通件渲染图：模型三视，每个 0.1mm 焊后 3D 连通壳一色，大件标号，上部碎壳候选标红">
+      <div class="uv-area-hint uv-map-note" hidden>连通件图不在盘（PNG 不进库）。本地出图：
+        <code>python _rigcheck\\uv_area_budget.py ${esc(ab.file || '')} --png reports/uv/${esc(ctx.curAsset()?.dir || '')}/&lt;件名&gt;.png --json &lt;件名&gt;.json</code>
+        （texel density 相对全件中位，&gt;1 拿超额像素；碎壳是几何属性，UV 改不了）</div>
+      <table class="pt uv-tbl"><tr><th>壳</th><th>3D 面积</th><th>UV 足迹</th><th>密度 rel</th><th>岛数</th><th>flags</th></tr>
+      ${top.map(row).join('')}</table>
+      <div class="uv-area-frag">${frags.length ? `碎壳候选（上部 &lt;0.5%）：${esc(frags.join(' · '))}` : '未标碎壳候选（上部 &gt;60% 且 3D 面积 &lt;0.5% 的壳）'}</div>
+      </div>`;
+    }).join('');
+    const pick = abs.length > 1
+      ? `<div class="uv-area-pick" role="group" aria-label="面积预算版切换">
+         ${items.map((_, k) => `<button type="button" class="${k ? 'uv-area-goto' : 'uv-area-goto on'}" data-testid="vw-uv-area-btn" data-i="${k}">版本 ${k + 1}</button>`).join('')}
+         <span class="dim">横评：最新 ${items.length} 版，点行切</span></div>` : '';
+    return `<section class="uv-area" data-testid="vw-uv-area-wrap">
+      <h4>UV 面积预算 <span class="dim">连通件密度横评（选版「哪个部位更清楚」给用户拍板的图；与上方 GLB 三问不同源，别混读）</span></h4>
+      ${pick}${html}</section>`;
+  }
+
+  /* 缺图 onerror + 面积预算版切换：PNG 不进库，主流程与「无 GLB 三问」早退分支共用。 */
+  function bindUvExtras(body) {
+    body.querySelectorAll('[data-testid="vw-uv-map"]').forEach(map => {
+      map.onerror = () => {
+        map.hidden = true;
+        const h = body.querySelector('.uv-map-missing');
+        if (h) h.hidden = false;
+      };
+    });
+    body.querySelectorAll('[data-testid="vw-uv-area-img"]').forEach(img => {
+      img.onerror = () => {
+        img.hidden = true;
+        const h = img.parentElement.querySelector('.uv-area-hint');
+        if (h) h.hidden = false;
+      };
+    });
+    body.querySelectorAll('[data-testid="vw-uv-area-btn"]').forEach(b => {
+      b.onclick = () => {
+        const i = +b.dataset.i;
+        body.querySelectorAll('.uv-area-item').forEach(it => {
+          it.hidden = (+it.dataset.i !== i);
+        });
+        body.querySelectorAll('[data-testid="vw-uv-area-btn"]').forEach(x => {
+          x.classList.toggle('on', +x.dataset.i === i);
+        });
+      };
+    });
+  }
+
   async function renderUVPane() {
     const curAsset = ctx.curAsset();
     const dir = curAsset?.dir;
@@ -91,7 +161,10 @@ export function createUvPane(ctx) {
     if (!rs.length) {
       body.innerHTML = `<div class="guide">该资产指针 GLB 尚无 UV 读数。登记：<br>
       <code>python _rigcheck\\variant_scan.py --asset "${dir}"</code>（认 files.glb 指针跑 glb_uv_peek --json）<br>
-      白模/零 UV 件属正常——贴图等生成端（602/119），本页等 GLB 交付件。</div>`;
+      白模/零 UV 件属正常——贴图等生成端（602/119），本页等 GLB 交付件。</div>`
+      + renderAreaBudgets(uv)   // 无 GLB 三问也可能有 UV 面积预算（OBJ 源选版件）——不吞
+      ;
+      bindUvExtras(body);       // 缺图 onerror / 面积预算版切换（PNG 不进库）
       renderUVHot([], dir);   // 空态必须把热区面板收起来（165 F 项）——早退不渲染就会留着上一件的图
       return;
     }
@@ -122,6 +195,7 @@ export function createUvPane(ctx) {
     const switched = want && !isPtr(r) && !!ptrRow;   // 自动从指针件切走的场合必须披露
     const revBad = !!UV_REV_EXPECT && (r.rev || '') !== UV_REV_EXPECT;
     const s35 = await renderS35Bridge(dir);
+    const areaHtml = renderAreaBudgets(uv);
     const isl = r.island_density || {}, td = r.texel_density_px_per_m || {};
     const num = (k, v, unit) => `<span class="k">${k}</span> <span class="v">${v ?? '—'}${unit || ''}</span>`;
 
@@ -171,6 +245,7 @@ export function createUvPane(ctx) {
        ${switched ? `<div class="uv-ptrnote" data-testid="vw-uv-ptrnote">指针件 <b>${esc(want)}.glb</b> 本身无贴图（${esc((ptrRow.check_quality || {}).code || 'NO_TEX')}），
        已自动选带贴图的 <b>${esc(stemOf(r))}.glb</b>；要看灰模件点位表第一行。</div>` : ''}
      ${s35.html}
+     ${areaHtml}
      ${blocks}
      <table class="pt uv-tbl" data-testid="vw-uv-table"><tr>
        <th>GLB</th><th>岛</th><th>岛级 median</th><th>低密度岛（占表面）</th><th>大岛最糊</th>
@@ -215,13 +290,8 @@ export function createUvPane(ctx) {
       tr.onclick = pick;
       tr.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } };
     });
-    // 岛分色图是本地可重生成产物（PNG 不进库）：图不在盘时不空挂，换成「怎么出图」的处置文案。
-    const map = body.querySelector('[data-testid="vw-uv-map"]');
-    if (map) map.onerror = () => {
-      map.hidden = true;
-      const h = body.querySelector('.uv-map-missing');
-      if (h) h.hidden = false;
-    };
+    // PNG 不进库（2026-11-30 证据图瘦身）：缺图不空挂，岛分色/连通件图给可复制出图命令，版切换切横评。
+    bindUvExtras(body);
     drawUV();
     renderUVHot(rs, dir);
   }

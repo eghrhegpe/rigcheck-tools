@@ -124,7 +124,9 @@ def scan_asset(root: Path, rec: dict, force: bool, no_diff: bool) -> dict:
         import contextlib, io
         with contextlib.redirect_stdout(io.StringIO()):   # 探针打印不进汇总
             if o.suffix.lower() == ".glb":
-                glb_uv_peek.main(str(o), json_out=str(udst))
+                # uvmap 出图与 JSON 同名同目录（--uvmap 的 PNG 不进库，720 判据）：
+                # 缺图时 UV 页热区给可复制出图命令，不再是「无岛分色图」死区（茉子 v4-2k 实锤，C2）。
+                glb_uv_peek.main(str(o), json_out=str(udst), uvmap_out=str(udst.with_suffix(".png")))
             else:
                 uv_peek.main(str(o), json_out=str(udst))
         out["uv"] += 1
@@ -146,7 +148,9 @@ def scan_asset(root: Path, rec: dict, force: bool, no_diff: bool) -> dict:
             os.makedirs(udir, exist_ok=True)
             import contextlib, io
             with contextlib.redirect_stdout(io.StringIO()):   # 探针打印不进汇总
-                glb_uv_peek.main(str(gp), json_out=str(dst))
+                # 指针件与生成源变体同一口径：--uvmap 出图与 JSON 同名同目录（PNG 不进库，720 判据），
+                # 缺图时 UV 页热区给可复制出图命令，不再「无岛分色图」死区（茉子 v4-2k 实锤，C2）。
+                glb_uv_peek.main(str(gp), json_out=str(dst), uvmap_out=str(dst.with_suffix(".png")))
             out["uv"] += 1
         else:
             out["skipped"] += 1

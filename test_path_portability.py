@@ -17,6 +17,7 @@
 """
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -122,10 +123,46 @@ def test_relocate_root_aware():
            f"--root 指向的仓内绝对路径被相对化：{after['glb']}")
 
 
+def test_no_machine_bound_literals():
+    """全量扫 `_rigcheck/*.py`：不许有「写死某台机器的绝对路径」的**代码字面量**。
+
+    只看**代码里的字符串常量**（AST 取真字面量，注释与 docstring 里的路径示例不算），
+    且只抓「指向本仓根」的形态（仓外绝对路径如 `C:/Windows/Fonts/…` 是系统事实，不算）。
+
+    这条是 R38-F10 的复发防线：`bend_probe.py` 曾写死 `D:\\GameDev\\assets-3d-model\\_rigcheck`
+    ⇒ 换机后脚本直接崩（比「闸门漏检」更硬的一种断链）。
+    """
+    print("· 全量扫工具脚本：不许写死本仓的绝对路径字面量")
+    import ast
+
+    here_root = Path(__file__).resolve().parent.parent
+    root_marks = {here_root.name.lower()}
+    bad = []
+    for p in sorted(HERE.glob("*.py")):
+        if p.name == "test_path_portability.py":
+            continue
+        try:
+            tree = ast.parse(p.read_text(encoding="utf-8", errors="ignore"))
+        except SyntaxError:
+            continue
+        for n in ast.walk(tree):
+            if not (isinstance(n, ast.Constant) and isinstance(n.value, str)):
+                continue
+            s = n.value.replace("\\", "/")
+            if not re.match(r"^[A-Za-z]:/", s):
+                continue
+            low = s.lower()
+            if any(m in low for m in root_marks):
+                bad.append(f"{p.name}:{n.lineno} {s[:60]}")
+    ck(not bad, f"无写死本仓绝对路径的代码字面量（发现 {len(bad)}）"
+                + ("：" + "；".join(bad[:5]) if bad else ""))
+
+
 def main() -> int:
     ensure_utf8_stdio()   # 打印 ✓/✗ 撞 GBK 控制台会崩（docs/143 修复 #6）
     print("test_path_portability：治理层可移植性闸门回归")
-    for fn in (test_repo_prefixes_runtime, test_abs_path_gate, test_relocate_root_aware):
+    for fn in (test_repo_prefixes_runtime, test_abs_path_gate, test_relocate_root_aware,
+               test_no_machine_bound_literals):
         fn()
     if FAILS:
         print(f"FAIL（{len(FAILS)} 项）")

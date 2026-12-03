@@ -205,6 +205,9 @@
     "vw-uv-map": "UV 岛分色图（glb_uv_peek --uvmap 产物，逐岛按密度档平涂）",
     "vw-uv-table": "UV 逐件对照表（列=决策列，非全量指标）",
     "vw-uv-row": "UV 逐件表行（配 data-i，点行/Enter 切换三问块的选中读数）",
+    "vw-uv-area-wrap": "UV 面积预算块容器（uv_area_budget.py 读数，动态；无读数时整块不渲染，与三问不同源别混读）",
+    "vw-uv-area-img": "连通件渲染图（uv_area_budget --png 产物；PNG 不进库，缺图时隐藏并给可复制出图命令）",
+    "vw-uv-area-btn": "多版面积预算切换按钮（动态，配 data-i，横评最新 3 版）",
     "vw-tex-verdict": "贴图页顶部主判词条（chip=verdict + rev 陈旧标注，docs/210）",
     "vw-tex-table": "贴图逐件对照表（列=材质数/贴图数/外链/verdict）",
     "vw-tex-row": "贴图逐件表行（配 data-i，点行/Enter 切换两问块的选中读数）"
