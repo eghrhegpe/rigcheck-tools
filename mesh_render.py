@@ -16,6 +16,7 @@ from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import obj_facing  # noqa: E402  朝向判据（别再硬编码「正面朝 +X」，混元件朝 ±Z）
+import render_common  # noqa: E402  灰模 Workbench 口径单源
 
 
 def parse_args():
@@ -107,31 +108,11 @@ def main():
                                         tuple(round(v, 4) for v in size)))
 
     scene = bpy.context.scene
-    scene.render.engine = "BLENDER_WORKBENCH"
-    sh = scene.display.shading
-    sh.light = "STUDIO"
-    sh.color_type = "SINGLE"
-    sh.single_color = (0.80, 0.80, 0.82)
-    sh.show_cavity = True
-    sh.cavity_type = "BOTH"
-    sh.curvature_ridge_factor = 1.2
-    sh.curvature_valley_factor = 1.2
-    sh.show_object_outline = False
-    sh.background_type = "VIEWPORT"
-    sh.background_color = (0.13, 0.13, 0.15)
-    scene.display.render_aa = "16"
-
+    # 灰模 Workbench 口径单源 render_common（与 view_compare --mode gray 同源）
     w, h = (int(x) for x in a["res"].split("x"))
-    scene.render.resolution_x = w
-    scene.render.resolution_y = h
-    scene.render.resolution_percentage = 100
-    scene.render.image_settings.file_format = "PNG"
+    render_common.setup_gray_workbench(scene, w, h)
 
-    cam_data = bpy.data.cameras.new("cam")
-    cam_data.type = "ORTHO"
-    cam = bpy.data.objects.new("cam", cam_data)
-    scene.collection.objects.link(cam)
-    scene.camera = cam
+    cam, cam_data = render_common.create_ortho_cam(scene, "cam")
 
     dist = tall * 4.0
     aspect = w / max(1, h)

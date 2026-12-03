@@ -841,6 +841,52 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
                  f"files.outfits.{_name} 是 PASS_WITH_LIMITS 但 known_limits=[]："
                  f"疑被该服装的 deliver 重跑洗掉（重跑要 --note 带回）")
 
+    # ── 判据版本漂移（R39-F1 / docs/738 方案 A）──
+    #    同一份字节在判据改了之后会拿到 PASS 与 FAIL 两个结论；而冻结读数里没有规则版本
+    #    ⇒ 谁也查不出（实测：鞍马小春同一 sha，asset.json 记 PASS、今日 gate 记 FAIL，
+    #    成因是 rig_families 的族表判词变了）。
+    #    修法不是新造 hash 机制，是把探针**已经产出**的 tool_rev / rule_deps 随读数固化进
+    #    checks（manifest 抄），这里比对当前工具的版本。
+    #    **黄旗不是红闸**：判据一改，旧读数的**数值**仍然有效，过期的只是**判词**
+    #    （红绿是交付口径，黄旗是信息位）——另开硬红闸会重犯「8/8 全红」的病。
+    _checks = (data or {}).get("checks") or {}
+    # 每个冻结块 → 它可能来自哪个判据文件（同一份读数有多个生产者时都认）
+    _rev_srcs = {
+        "glb_gate": ("glb_gate",),
+        "deform_probe": ("probe_deform",),
+        "deform_pose": ("probe_deform",),
+        "anim_probe": ("anim_probe", "glb_probe"),
+    }
+    for _ck, _srcs in _rev_srcs.items():
+        _blk = _checks.get(_ck)
+        if not isinstance(_blk, dict):
+            continue
+        _cur = {k: rule_rev(k) for k in _srcs}
+        _cur = {k: v for k, v in _cur.items() if v is not None}
+        if not _cur:
+            continue                      # 判据文件读不到版本号 → 降级不报（不当成「一致」）
+        _have = _blk.get("tool_rev")
+        if _have is None:
+            flag("yellow", "RULE_REV_UNKNOWN",
+                 f"checks.{_ck} 没记判据版本（tool_rev）——判据一改这份读数的判词就悄悄过期，"
+                 f"而现在查不出；当前判据版本 {'/'.join(f'{k}={v}' for k, v in _cur.items())}。"
+                 f"重跑一次该读数并固化即可（存量件普遍缺，属已知历史，不是坏件）")
+            continue
+        if not any(_have == v for v in _cur.values()):
+            flag("yellow", "RULE_REV_OLD",
+                 f"checks.{_ck} 记的判据版本 {_have} 与当前工具不一致"
+                 f"（当前 {'/'.join(f'{k}={v}' for k, v in _cur.items())}）——"
+                 f"这份读数的**数值**仍有效，但**判词**（红绿）可能已过期；重跑该读数即可")
+        _deps = _blk.get("rule_deps") or {}
+        for _dep_key, _dep_have in _deps.items():
+            _dep_cur = rule_rev(_dep_key)
+            if _dep_cur is None:
+                continue
+            if _dep_have != _dep_cur:
+                flag("yellow", "RULE_REV_OLD",
+                     f"checks.{_ck}.rule_deps.{_dep_key} 记 {_dep_have}，当前判据是 {_dep_cur}"
+                     f"——判据侧改过（{_dep_key}），这份读数的判词可能已过期；重跑该读数即可")
+
     # ── 绑定成品版本链（排除 .blend1 备份；标出 asset.json 指向的那个）──
     # 多服饰：顶层 绑定成品/ 归 primary_outfit；各服装层 绑定成品/ 单独归该服装，
     # referenced 按 (服装, stem) 判定，避免两套同名件串成一条链（docs/715 §四③）。
