@@ -1047,7 +1047,32 @@ def check_render_common_mirror(here: Path):
     return bad
 
 
-REPO_PREFIXES = ("d:/gamedev/assets-3d-model/",)   # 归一化（反斜杠→正斜杠 + 小写）后的仓根前缀
+def _repo_prefixes(root: Path) -> tuple:
+    """仓根前缀（归一化：反斜杠→正斜杠 + 小写），**运行时算，不写死字面量**。
+
+    R38-F10：本条闸门原先把仓根写死成一台机器的路径字面量 ⇒ 仓 clone 到别处
+    （换盘符 / 换目录 / Linux）后，**仓内绝对路径全体漏检**——一条「为可移植性而设」
+    的闸门自己绑死了一台机器，与 AGENTS「路径只写仓库相对路径」方向相反。
+    写侧单源是 `rigcheck_util.repo_rel()`（运行时按 `__file__` 算），闸门侧现在同源。
+
+    返回 `(带斜杠前缀元组, 仓根整值元组)`：
+      ① 带尾斜杠的仓根前缀（「…/assets-3d-model/xxx」形态）；
+      ② 仓根**整值**（「"root": "…/assets-3d-model"」，无尾斜杠，前缀匹配抓不到）。
+
+    **两个变体都留**：`root` 原样与 `resolve()` 后各一份。Windows 上短名
+    （`C:/Users/ZHUJIE~1/…`）与长名（`c:/users/zhujieling11/…`）指向同一处，
+    读数里两种写法都可能出现——只留一份 ⇒ 另一种形态全体漏检。
+
+    仓外路径（PMX 商用样本合集、`C:/Users/…`）**不算违规**——只能存绝对。
+    """
+    root = Path(root)
+    cands = []
+    for p in (root.as_posix(), Path(root).resolve().as_posix()):
+        p = p.rstrip("/").lower()
+        if p and p not in cands:
+            cands.append(p)
+    slash = tuple(c + "/" for c in cands)
+    return slash, tuple(cands)
 
 
 def check_readout_abs_paths(root: Path):
@@ -1069,17 +1094,23 @@ def check_readout_abs_paths(root: Path):
                 txt = txt.replace("//", "/")
         except OSError:
             continue
-        for pre in REPO_PREFIXES:
-            if pre in txt:
-                # 抓一处样本行给人看（别只报文件名，改起来不知道改哪个字段）
-                ln = next((i for i, l in enumerate(txt.splitlines(), 1) if pre in l), 0)
-                seg = txt.split(pre, 1)[1].split('"', 1)[0][:60]
-                bad.append((p.relative_to(root).as_posix(), ln or "?", seg))
+        hit = None
+        slash, roots = _repo_prefixes(root)
+        for pre in slash:
+            if pre and pre in txt:
+                hit = pre
                 break
+        if hit:
+            # 抓一处样本行给人看（别只报文件名，改起来不知道改哪个字段）
+            ln = next((i for i, l in enumerate(txt.splitlines(), 1) if hit in l), 0)
+            seg = txt.split(hit, 1)[1].split('"', 1)[0][:60]
+            bad.append((p.relative_to(root).as_posix(), ln or "?", seg))
         else:
             # 仓根整值无尾斜杠（"root": "D:\\GameDev\\assets-3d-model"）不被带斜杠前缀抓到（218）
-            if '"d:/gamedev/assets-3d-model"' in txt:
-                bad.append((p.relative_to(root).as_posix(), "?", "<仓根整值>"))
+            for rv in roots:
+                if rv and '"%s"' % rv in txt:
+                    bad.append((p.relative_to(root).as_posix(), "?", "<仓根整值>"))
+                    break
     return bad
 
 
