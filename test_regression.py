@@ -1097,6 +1097,112 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
             self.assertTrue(stems[0].endswith(".obj") or stems[0].endswith(".glb"),
                             "双格式 stem 必须带扩展名标记")
 
+    # ---- F75：cdp_harness.ev 默认吞 JS 异常，必须留痕（不能只有 None 这一个信号）----
+    def test_cdp_ev_swallowed_error_is_loud_and_recorded(self):
+        import asyncio, contextlib, io
+        cdp = _cdp_stub(exc="TypeError: x is not a function")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            val = asyncio.run(cdp.ev("boom()"))
+        self.assertIsNone(val, "默认 on_error='value' 仍返回 None（不改既有判据，避免连环改值）")
+        self.assertIn("JS 异常已吞", err.getvalue(),
+                      "吞异常必须打 stderr：原实现静默返回 None，与「值本身为空」无从区分")
+        self.assertIn("TypeError", cdp.last_error or "", "详情要落 last_error 供程序化判定")
+        self.assertEqual(cdp.error_count, 1)
+
+    def test_cdp_ev_dict_and_raise_modes_still_work(self):
+        import asyncio
+        cdp = _cdp_stub(exc="SyntaxError: unexpected token")
+        got = asyncio.run(cdp.ev("(", on_error="dict"))
+        self.assertIsInstance(got, dict)
+        self.assertIn("__error__", got, "dict 模式必须给调用方一个可判的标记")
+        with self.assertRaises(RuntimeError):
+            asyncio.run(cdp.ev("(", on_error="raise"))
+
+    def test_cdp_wait_timeout_flags_predicate_crash(self):
+        import asyncio, contextlib, io
+        cdp = _cdp_stub(exc="ReferenceError: nope is not defined")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            ok = asyncio.run(cdp.wait("nope()", limit=0.05, interval=0.01))
+        self.assertFalse(ok)
+        self.assertIn("超时≠业务失败", err.getvalue(),
+                      "谓词抛错导致的超时必须在 stderr 自带诊断，否则会被读成业务 FAIL")
+
+    # ---- F69/F74：uv_hot_check F 段「没就绪/JS 抛错」≠「面板没隐藏」----
+    def test_uv_hot_empty_state_judge(self):
+        import uv_hot_check as u
+        ok, _d, blocked = u.judge_empty_state(False, None)
+        self.assertFalse(ok)
+        self.assertTrue(blocked, "等 __viewerReady 超时 = 环境问题，不是业务 FAIL")
+        ok, _d, blocked = u.judge_empty_state(True, None)
+        self.assertFalse(ok)
+        self.assertTrue(blocked, "JS 抛错时 ev 返回 None——旧代码直接下标就是 TypeError 崩溃点")
+        ok, _d, blocked = u.judge_empty_state(True, {"__error__": "TypeError: null"})
+        self.assertFalse(ok)
+        self.assertTrue(blocked)
+        ok, _d, blocked = u.judge_empty_state(True, {"ready": True, "hidden": True})
+        self.assertTrue(ok)
+        self.assertFalse(blocked)
+        ok, _d, blocked = u.judge_empty_state(True, {"ready": True, "hidden": False})
+        self.assertFalse(ok)
+        self.assertFalse(blocked, "面板真没隐藏才是业务 FAIL")
+
+    # ---- F2：CDP 脚本写死的 reports/ 根级产物必须在冻结名单里（否跑一次规则 14 就红）----
+    def test_reports_root_baseline_covers_cdp_outputs(self):
+        import re
+        import reports_root_baseline as rb
+        pat = re.compile(r'os\.path\.join\(\s*HERE\s*,\s*"reports"\s*,\s*"([^"]*)"\s*([+,)])')
+        lits, prefs = set(), set()
+        for py in sorted(HERE.glob("*.py")):
+            if py.name == "cdp_harness.py":
+                continue        # 自身只在 docstring 里演示路径写法，不是产物
+            src = py.read_text(encoding="utf-8", errors="replace")
+            if "cdp_harness" not in src:
+                continue        # 只管 CDP 组（其余脚本的根级落点各有约定）
+            for m in pat.finditer(src):
+                name, tail = m.group(1), m.group(2)
+                if tail == "+":                     # "reports", "prefix_" + name + ".png"
+                    prefs.add(name)
+                elif tail == ")" and Path(name).suffix:   # 写死的根级文件名
+                    lits.add(name)
+                # tail == "," 或无名后缀 = join(..., <子目录>, ...)，规则 14 只管根级文件
+        missing = sorted(n for n in lits if n not in rb.FROZEN)
+        self.assertEqual(missing, [],
+                         "根级写死产物必须在 reports_root_baseline.FROZEN 里，否则脚本跑一次规则 14 转红")
+        for pre in sorted(prefs):
+            self.assertTrue(any(n.startswith(pre) for n in rb.FROZEN),
+                            f"{pre}* 整族产物一个都没登记（名单缺项）")
+        for n in ("uv_hot.png", "variant_redesign_quad.png",
+                  "variant_selection_fail.png", "vtabs_config_check.json"):
+            self.assertIn(n, rb.FROZEN, "R38-F2 补登记的 4 件必须留在名单里")
+
+
+class _StubWs:
+    """Cdp.cmd 的最小假 ws：send 记下请求，recv 把同 id 的回包还给它。"""
+
+    def __init__(self, exc=None, value=None):
+        self.sent = []
+        self._exc = exc
+        self._value = value
+
+    async def send(self, raw):
+        self.sent.append(json.loads(raw))
+
+    async def recv(self):
+        mid = self.sent[-1]["id"]
+        if self._exc is not None:
+            return json.dumps({"id": mid, "result": {
+                "result": {"type": "object"},
+                "exceptionDetails": {"text": self._exc}}})
+        return json.dumps({"id": mid, "result": {
+            "result": {"type": "string", "value": self._value}}})
+
+
+def _cdp_stub(exc=None, value=None):
+    import cdp_harness
+    return cdp_harness.Cdp(_StubWs(exc, value))
+
 
 def status_scan_duplicate(rec):
     """取 duplicate_variant_scope（放在独立函数里避免顶部 import 打乱既有布局）。"""

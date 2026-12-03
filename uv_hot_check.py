@@ -2,6 +2,9 @@
 
 用法：python _rigcheck/uv_hot_check.py [--asset 千恋万花-丛雨] [--serve-port 9000]
 只读浏览器交互，截图落 _rigcheck/reports/uv_hot_*.png，结果 JSON 打 stdout。
+
+退出码：0 PASS / 1 FAIL（业务不过）/ 2 UNKNOWN（F 段没量到——页面未就绪或 JS 异常，
+不是"面板没隐藏"；R38-F74 原把这种环境超时判成业务假红）。
 """
 import asyncio
 import os, sys, json, argparse
@@ -11,6 +14,27 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cdp_harness import cdp_session, HERE   # 样板单源见 docs/221
 from rigcheck_util import ensure_utf8_stdio   # docs/143 修复 #6（GBK 控制台 print ✓⚠→ 会抛）
 ensure_utf8_stdio()
+
+
+def judge_empty_state(env_ready, sample):
+    """F 段判据：无热区读数资产（蕾娜）必须隐藏面板 —— 返回 (ok, detail, env_blocked)。
+
+    env_blocked=True 表示**没拿到业务读数**（等就绪超时 / 取值 JS 异常 / 谓词过了但脚本内
+    ready=false），属环境问题，不能算"面板该隐藏却没隐藏"的业务 FAIL（R38-F69/F74）。
+    要求 sample 是 dict，是因为 `cdp.ev` 在 JS 抛错时返回 None（默认 on_error="value"），
+    旧代码直接 `empty["ready"]` → TypeError: 'NoneType' is not subscriptable。
+    """
+    if not env_ready:
+        return False, "页面未就绪（等 __viewerReady 超时：环境/首载问题，不是面板行为）", True
+    if not isinstance(sample, dict):
+        return False, f"取值不是 dict（{type(sample).__name__}）", True
+    if "__error__" in sample:
+        return False, "取值 JS 异常：" + str(sample["__error__"])[:160], True
+    if not sample.get("ready"):
+        return False, ("谓词过了但脚本内 ready=false：" +
+                       json.dumps(sample, ensure_ascii=False)[:160]), True
+    hidden = bool(sample.get("hidden"))
+    return hidden, json.dumps(sample, ensure_ascii=False), False
 
 
 def main():
@@ -86,21 +110,32 @@ def main():
             await cdp.shot(png)
 
             # 空态：无 UV 读数的资产应隐藏热区面板（蕾娜 reports=0）
+            # R38-F69/F74：原 `sleep(2.5)` 不等就绪 + 取值直接下标（JS 抛错时 ev 返回 None
+            # → TypeError 崩、连 VERDICT 都打不出，且"没就绪"被当"面板没隐藏"的假红）。
             await cdp.go(f"http://127.0.0.1:{a.serve_port}/?asset={quote('千恋万花-蕾娜')}&tab=uv")
-            await asyncio.sleep(2.5)
-            empty = await ev("""(() => ({
-              ready: !!window.__viewerReady,
-              hidden: document.getElementById('uvHot').hidden
-            }))()""")
-            check("F 无热区读数资产隐藏面板", empty["ready"] and empty["hidden"],
-                  json.dumps(empty, ensure_ascii=False))
+            f_ready = await cdp.wait("!!window.__viewerReady", 30)
+            f_sample = None
+            if f_ready:
+                f_sample = await ev("""(() => ({
+                  ready: !!window.__viewerReady,
+                  hidden: document.getElementById('uvHot').hidden
+                }))()""", on_error="dict")
+            ok_f, detail_f, env_blocked = judge_empty_state(f_ready, f_sample)
+            check("F 无热区读数资产隐藏面板", ok_f, detail_f)
 
-            return {"checks": checks, "verdict": "PASS" if all(c["ok"] for c in checks) else "FAIL"}
+            failed = [c for c in checks if not c["ok"]]
+            if not failed:
+                verdict = "PASS"
+            elif env_blocked and len(failed) == 1:
+                verdict = "UNKNOWN"     # 没量到 ≠ 业务不过（R38-F74）
+            else:
+                verdict = "FAIL"
+            return {"checks": checks, "verdict": verdict}
 
     result = asyncio.run(run())
     print(json.dumps(result, ensure_ascii=False, indent=2))
     print("VERDICT:", result["verdict"])
-    return 0 if result["verdict"] == "PASS" else 1
+    return {"PASS": 0, "FAIL": 1}.get(result["verdict"], 2)
 
 
 if __name__ == "__main__":

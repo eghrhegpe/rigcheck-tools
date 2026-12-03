@@ -24,6 +24,12 @@ websocket 连接、cmd/ev/shot/wait、以及 finally 里的 terminate + rmtree�
     ev(on_error=...)     "value" 忽略异常返回 None（多数）/ "dict" 返回 {"__error__"}（a11y、
                          contract）/ "raise" 抛错（vtabs、variant_selection）
     ev(await_promise=)   多数 True；contract/a11y/variant_selection 用 False
+
+**默认 "value" 不再静默**（R38-F75）：JS 抛错时除了返回 None，还会 ①把详情记进
+`cdp.last_error` ②往 stderr 打一行 `[cdp] JS 异常已吞…`。此前"页面坏了"与"页面正常但值本身为空"
+在返回值上是同一个 None，上层拿它当业务值继续算 → 崩溃或假红都无从归因（F69/F72 都是这条派生）。
+需要程序化区分时用 `on_error="dict"` 判 `__error__`，或 `on_error="raise"` 让它直接炸。
+`wait()` 超时若谓词曾抛过 JS 异常，也会补一行诊断（超时 ≠ 业务没达成）。
 """
 import asyncio
 import base64
@@ -74,6 +80,10 @@ class Cdp:
     def __init__(self, ws):
         self._ws = ws
         self._id = 0
+        # R38-F75：最近一次 ev 的 JS 异常详情（成功返回时清空）。调用方靠它把
+        # 「页面坏了」与「页面正常但值为空」分开——返回 None 本身无法区分这两件事。
+        self.last_error = None
+        self.error_count = 0
 
     async def cmd(self, method, **params):
         self._id += 1
@@ -90,22 +100,40 @@ class Cdp:
         r = await self.cmd("Runtime.evaluate", expression=expr,
                            returnByValue=True, awaitPromise=await_promise)
         if r.get("exceptionDetails"):
+            detail = str(r["exceptionDetails"])[:err_max]
+            self.last_error = detail
+            self.error_count += 1
             if on_error == "raise":
-                raise RuntimeError(str(r["exceptionDetails"])[:err_max])
+                raise RuntimeError(detail)
             if on_error == "dict":
                 return {"__error__": str(r["exceptionDetails"])[:300]}
+            # on_error="value"：历史语义是返回 None（多数脚本直接下标/get，改返回值会连环改判据），
+            # 但**不许静默**——落 last_error + 一行 stderr，否则"页面坏了"与"值本身为空"
+            # 在下游是同一个 None，只能靠崩在哪一行反推（R38-F75 根因）。
+            print(f"[cdp] JS 异常已吞（on_error=\"value\" → None）: {expr.strip()[:80]}"
+                  f"｜{detail[:200]}", file=sys.stderr)
+        else:
+            self.last_error = None
         return r.get("result", {}).get("value")
 
     async def go(self, url):
         await self.cmd("Page.navigate", url=url)
 
     async def wait(self, expr, limit=30, interval=0.4):
-        """轮询 JS 表达式直到真值；超时返回 False（不抛）。"""
+        """轮询 JS 表达式直到真值；超时返回 False（不抛）。
+
+        谓词抛 JS 异常时不会被读成"业务没达成"：ev 会记 last_error 并打 stderr，
+        超时时这里再补一行，指明"超时且谓词抛过错"（R38-F75 ③ / R38-F74）。
+        """
+        self.last_error = None
         t0 = time.time()
         while time.time() - t0 < limit:
             if await self.ev(expr):
                 return True
             await asyncio.sleep(interval)
+        if self.last_error:
+            print(f"[cdp] wait 超时 {limit}s 且谓词抛过 JS 异常（超时≠业务失败）: "
+                  f"{expr.strip()[:80]}｜{self.last_error[:160]}", file=sys.stderr)
         return False
 
     async def shot(self, path):

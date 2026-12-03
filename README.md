@@ -16,8 +16,8 @@
 
 ## 快速开始
 
-工具仓要作为子目录放进档案仓（手册 `docs/` 在档案仓，不在本仓）。**三个仓库缺一不可**：
-本仓只放代码，读数与台账在账仓 `rigcheck-data` 里，档案仓的生成块与 `status` 都从它取数。
+工具仓要作为 `_rigcheck` 子目录放进工作根（手册 `docs/` 在主仓 `AI-3d-model-library`，不在本仓）。**工具+账两仓缺一不可**：
+本仓只放代码，读数与台账在账仓 `rigcheck-data` 里，各仓的生成块与 `status` 都从它取数。
 
 ```bash
 git clone https://github.com/eghrhegpe/AI-3d-model-library.git
@@ -26,10 +26,14 @@ git clone https://github.com/eghrhegpe/rigcheck-tools.git _rigcheck
 git clone https://github.com/eghrhegpe/rigcheck-data.git  _rigcheck/reports
 ```
 
-模型按项目目录放，`asset.json` 作为骨骼信息入口。
+资产工作以**资源区 `rigcheck-assets`（或成品区 `rigcheck-dist`）为工作根**——仓根即资产根，工具链直接在里面跑：
 
 ```bash
-python _rigcheck/run.py status                 # 秒级刷状态
+git clone https://github.com/eghrhegpe/rigcheck-assets.git ../rigcheck-assets
+cd ../rigcheck-assets
+git clone https://github.com/eghrhegpe/rigcheck-tools.git _rigcheck
+git clone https://github.com/eghrhegpe/rigcheck-data.git  _rigcheck/reports
+python _rigcheck/run.py status                 # 秒级刷状态（权威台账在 rigcheck-dist）
 python _rigcheck/run.py brief . --asset 资产名  # 单个资产
 python _rigcheck/run.py doctor --public        # 公开 clone 形态体检（见下）
 python _rigcheck/run.py serve --port 9000      # 网页控制台：7 个页签（含台账）
