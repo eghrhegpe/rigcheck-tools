@@ -6,6 +6,8 @@
 """
 from __future__ import annotations
 
+import slots
+
 import os
 from pathlib import Path
 
@@ -275,7 +277,7 @@ def implicit_main_outfit(refs: dict, asset_dir: str = "") -> str:
     if len(parts) < 2:
         return ""
     name = parts[0]
-    if name in ("参考图", "原始立绘", "手办图", "views", "绑定成品"):
+    if name in slots.REF_MARKERS + slots.DELIVER:
         return ""
     if asset_dir and not os.path.isdir(os.path.join(asset_dir, name)):
         return ""

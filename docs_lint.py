@@ -10,6 +10,8 @@
    文件改名/重号后它会静默指向空气。
 只查「指到的东西存不存在」，不判内容对错（内容裁决是 106 那次「v7 全部对」教训，机器替不了）。
 """
+import slots
+
 import os
 import re
 from pathlib import Path
@@ -751,7 +753,7 @@ def lint(root: Path):
                 base = tok[: -len(".blend/.glb")]
                 toks = [base + ".blend", base + ".glb"]
             for t in toks:
-                cands = [asset / t, asset / "绑定成品" / Path(t).name, root / t]
+                cands = [asset / t, asset / slots.DELIVER_CANON / Path(t).name, root / t]
                 if not any(c.exists() for c in cands):
                     problems.append(
                         f"{md.relative_to(root).as_posix()}:{i} 目录表声明了盘上不存在的文件 "
