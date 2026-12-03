@@ -16,12 +16,14 @@
 
 ## 快速开始
 
-工具仓要作为子目录放进档案仓（手册 `docs/` 在档案仓，不在本仓）：
+工具仓要作为子目录放进档案仓（手册 `docs/` 在档案仓，不在本仓）。**三个仓库缺一不可**：
+本仓只放代码，读数与台账在账仓 `rigcheck-data` 里，档案仓的生成块与 `status` 都从它取数。
 
 ```bash
 git clone https://github.com/eghrhegpe/AI-3d-model-library.git
 cd AI-3d-model-library
 git clone https://github.com/eghrhegpe/rigcheck-tools.git _rigcheck
+git clone https://github.com/eghrhegpe/rigcheck-data.git  _rigcheck/reports
 ```
 
 模型按项目目录放，`asset.json` 作为骨骼信息入口。
@@ -29,10 +31,22 @@ git clone https://github.com/eghrhegpe/rigcheck-tools.git _rigcheck
 ```bash
 python _rigcheck/run.py status                 # 秒级刷状态
 python _rigcheck/run.py brief . --asset 资产名  # 单个资产
+python _rigcheck/run.py doctor --public        # 公开 clone 形态体检（见下）
 python _rigcheck/run.py serve --port 9000      # 网页控制台：7 个页签（含台账）
 ```
 
-读数全部落盘为 JSON，可脚本直读。给 AI 用：两仓都在时，`../docs/` 就是操作手册，它能自己跑检查、按台账出结论。
+### 公开 clone 上 `doctor` 为什么会红
+
+公开仓只收 `*.md` + `asset.json`，模型二进制、`.work/` 与「料」（探针可重跑的 png/dump）都不进任何库。
+所以 `status`/`docslint`/`table`/`critique` 在无件 clone 上**必然红**，红项与真回归混在一起，闸门就没有信号了。
+
+`doctor --public` 把这些**已登记**的缺件条降级成 `·` 并标注 `[public] 预期缺件：原因`，单列豁免计数；
+**没登记的 red 一律照红**（例如「无三位编号前缀」、以及账仓没 clone 到位时的「真源塌缩」——后者是装错，不是缺件）。
+判据放宽到「已知缺件」，不放宽到「所有红」。登记表在 `run.py` 的 `PUBLIC_EXPECTED`，新增类别要写进那里并配回归用例。
+
+有二进制的机器请跑不带 `--public` 的 `doctor`，两种模式不互相代替。
+
+读数全部落盘为 JSON，可脚本直读。给 AI 用：三仓都在时，`../docs/` 就是操作手册，它能自己跑检查、按台账出结论。
 
 ## 兼容性
 

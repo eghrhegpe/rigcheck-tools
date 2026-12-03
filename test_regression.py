@@ -30,6 +30,7 @@ import glb_gate  # noqa: E402
 import blender_path  # noqa: E402
 import part_peek  # noqa: E402
 import genintake  # noqa: E402
+import toollint  # noqa: E402
 
 
 # ───────────────────────── status_scan ─────────────────────────
@@ -398,6 +399,59 @@ class TestGenintakeFbxWiring(unittest.TestCase):
             self.assertEqual(len(calls), 1)
 
 
+class TestCrossRepoDocsRefs(unittest.TestCase):
+    """跨仓引用：工具仓注释引 `docs/NNN`，主仓找不到必须红（ADR-005 背景 1 的机器检查）。
+
+    误报一次这条规则就会被关掉，所以下面五条都是在钉「不误报」的那一侧：
+    测试夹具不算引用、双号缩写要拆、全名引用只判到编号、ADR 去 decisions/ 找、缺 docs 是未知不是通过。
+    """
+
+    def _mk(self, tmp, docs=("138-x.md",), files=None):
+        root = Path(tmp)
+        (root / "docs").mkdir(parents=True)
+        for d in docs:
+            (root / "docs" / d).write_text("x", encoding="utf-8")
+        here = root / "_rigcheck"
+        here.mkdir()
+        for name, body in (files or {}).items():
+            (here / name).write_text(body, encoding="utf-8")
+        return root, here
+
+    def test_dangling_number_is_flagged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, here = self._mk(tmp, files={"tool.py": '"""见 docs/138 与 docs/130"""\n'})
+            self.assertEqual([h[2] for h in toollint.check_docs_refs(root, here)], ["130"])
+
+    def test_test_files_are_fixtures_not_refs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, here = self._mk(tmp, files={"test_x.py": 'x = "docs/999-other.md"\n'})
+            self.assertEqual(toollint.check_docs_refs(root, here), [])
+
+    def test_slash_shorthand_splits_two_numbers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, here = self._mk(tmp, docs=("173-a.md",), files={"t.py": "# docs/173/174\n"})
+            self.assertEqual([h[2] for h in toollint.check_docs_refs(root, here)], ["174"])
+
+    def test_full_filename_ref_only_checks_number(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, here = self._mk(tmp, docs=("003-PIPELINE.md",), files={"t.py": "# docs/003-PIPELINE.md\n"})
+            self.assertEqual(toollint.check_docs_refs(root, here), [])
+
+    def test_adr_ref_resolves_under_decisions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, here = self._mk(tmp, files={"t.py": "# docs/decisions/ADR-005-x.md\n"})
+            (root / "docs" / "decisions").mkdir()
+            (root / "docs" / "decisions" / "ADR-005-两仓分治复盘.md").write_text("x", encoding="utf-8")
+            self.assertEqual(toollint.check_docs_refs(root, here), [])
+
+    def test_missing_docs_dir_is_unknown_not_pass(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            here = root / "_rigcheck"
+            here.mkdir()
+            self.assertIsNone(toollint.check_docs_refs(root, here))
+
+
 class TestDistributionPortability(unittest.TestCase):
     """公开分发/换机器：不依赖某个盘符、当前 CWD，或 gitignore 里的本地产物。"""
 
@@ -422,6 +476,43 @@ class TestDistributionPortability(unittest.TestCase):
                     os.environ.pop(k, None)
                 else:
                     os.environ[k] = v
+
+    def test_public_mode_excuses_only_registered_items(self):
+        """--public 只降级登记过的缺件条目；没登记的 red 必须照红（现状快照，2026-12-03）。
+
+        实测样本取自公开 clone（无二进制 + 三仓齐）：status 的 DELIVERABLE_MISSING、
+        docslint 的目录表/证据指针、table 的二进制派生过期、critique 的料指针各一条，
+        外加一条「无三位编号前缀」——后者是能当场改的真问题，不该被豁免。
+        """
+        import run as runner
+        samples = [
+            ("status", "    [红] DELIVERABLE_MISSING: files.blend → 某资产/绑定成品/x.blend 不存在"),
+            ("docslint", "× 某资产/说明.md:15 目录表声明了盘上不存在的文件 `绑定成品/x.glb`——补文件或改这一行"),
+            ("docslint", "× docs/953-x.md：证据指针 `_rigcheck/reports/a.png` 不存在——按 docs/219 账/料分治"),
+            ("table", "× 某资产/说明.md: fact 占位符 某资产::tri 已过期（文件里 '59,938'，实际 '—'）"),
+            ("critique", "× 台账第 29 轮 R28 发现 R28-F8：证据路径不存在 → `_rigcheck/reports/a.png`"),
+            ("docslint", "× docs/1000-x.md 无三位编号前缀（收录规则见 docs/README.md 末节）"),
+            ("status", "    [黄] ADR_PENDING: ADR-005 状态待拍板（不是红，不该被计数）"),
+        ]
+        excused = 0
+        for name, line in samples:
+            out, n = runner.classify_public(name, line)
+            excused += n
+            if name == "docslint" and "无三位编号前缀" in line:
+                self.assertEqual(n, 0, "真问题被 --public 顺手豁免了")
+                self.assertTrue(out[0].lstrip().startswith("×"), "未登记的 red 必须照红")
+        self.assertEqual(excused, 5, f"5 条登记缺件应全部降级，实际 {excused}")
+        out, n = runner.classify_public("status", samples[0][1])
+        self.assertIn("[public]", out[0], "降级行必须标 [public]，否则读者会当成通过")
+        self.assertNotIn("×", out[0].lstrip()[:1] + out[0].lstrip()[:2])
+
+    def test_public_mode_keeps_missing_data_repo_red(self):
+        """账仓没 clone 到位（真源塌缩）属于装错，不是缺件——--public 不许把它盖掉。"""
+        import run as runner
+        line = "× docs/critiques/README.md: 生成块 auto:critique-open **真源塌缩**（真源整批不在盘）"
+        out, n = runner.classify_public("table", line)
+        self.assertEqual(n, 0)
+        self.assertEqual(out, [line])
 
     def test_ledger_evidence_is_shippable(self):
         """每条 finding 至少留一个「换台机器还拿得到」的证据指针（R5-F1，口径按 R31-F4/F10 改）。
