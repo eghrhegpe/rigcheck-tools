@@ -509,7 +509,14 @@ def load_obj_faces(path):
                 ys.append(float(p[2]))
                 zs.append(float(p[3]))
             elif line.startswith("f "):
-                faces.append([int(t.split("/")[0]) for t in line.split()[1:]])
+                # R38-F45：OBJ 负索引是「相对当前顶点数」的引用（-1 = 最后写入的 v），
+                # 原样透传会得到 ≤0 的下标 → 下游按 v-1 取坐标直接 IndexError 或读错件。
+                # 出现即归一成 1-based 正索引（nv 即当前已读顶点数）。
+                idx = []
+                for t in line.split()[1:]:
+                    v = int(t.split("/")[0])
+                    idx.append(v if v > 0 else nv + v + 1)
+                faces.append(idx)
     qmap, remap = {}, {}
     for i, (x, y, z) in enumerate(zip(xs, ys, zs), 1):
         key = weld_key(x, y, z)

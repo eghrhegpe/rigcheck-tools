@@ -703,7 +703,10 @@ def main():
             **({"primary_outfit": _primary_decl} if _primary_decl else {}),
             **({"outfits": _old_files["outfits"]} if _old_files.get("outfits") else {}),
         },
-        "bind": args.bind,
+        # 只补一格读数（如 --gate-only 重冻结）时 bind 没有重跑：沿用旧值，
+        # 不能洗成 "-"。deliver 链显式传 --bind（run.py），不受影响。
+        "bind": (args.bind if args.bind != "-" or not old_doc.get("bind")
+                 else old_doc.get("bind")),
         "known_limits": limits,
         **({"refs": refs} if refs else {}),
         # 输入侧：件从哪来（多件并存时列在 variants）。没传 --gen 就不写这个键，
@@ -740,8 +743,11 @@ def main():
             "findings": [f for f in rec.get("findings", []) if f["level"] != "INFO"],
             # 判据版本随读数走（R39-F1 / docs/738 方案 A）：探针**已经产出**了 tool_rev、
             # rule_deps 与 src_sha256，固化时丢掉 = 判据一改旧读数静默作废而 nobody 查得出。
-            "tool_rev": rec.get("tool_rev"),
-            "rule_deps": rec.get("rule_deps") or {},
+            # glb_gate 把判据版本放在**报告顶层**（一次扫描一份判据版本），记录级
+            # 没有这两个键——只认 rec 会恒写 null，重冻结永远清不掉 RULE_REV_UNKNOWN
+            # （2026-12-03 实测）。记录级优先（未来按件分版本），顶层兜底。
+            "tool_rev": rec.get("tool_rev") or gate.get("tool_rev"),
+            "rule_deps": rec.get("rule_deps") or gate.get("rule_deps") or {},
             **({"src_sha256": rec.get("src_sha256")} if rec.get("src_sha256")
                else ({"src_sha256_list": rec.get("src_sha256_list")}
                      if rec.get("src_sha256_list") else {})),
@@ -829,12 +835,38 @@ def main():
             "by_action": by_action,
         }
 
+    # 只补一格读数（--gate-only 等）时，其余维度**没有重跑**：判词从保留的旧
+    # checks 推导，不能当成「干净」。2026-12-03 实测：单传 --gate 刷新 glb_gate
+    # 会把 PASS_WITH_LIMITS 降成 PASS（deform/anim 段还在，status 却只看本次输入），
+    # 交付台账当场降级且不报错。多服饰刷新按该服装自己的旧 checks 判。
+    _ref_checks = _kept_checks
+    _old_bind = old_doc.get("bind")
+    if target_outfit:
+        _ob = _old_outfits.get(target_outfit) or {}
+        _ref_checks = _ob.get("checks") or {}
+        _old_bind = _ob.get("bind", _old_bind)
+    _kdp = _ref_checks.get("deform_probe") or {}
+    _kap = _ref_checks.get("anim_probe") or {}
+    _kap_gate = _kap.get("gate_mm")
+    if args.bind != "-":
+        _bind_val = args.bind
+    elif isinstance(_old_bind, dict):
+        _bind_val = _old_bind.get("status") or "-"
+    elif isinstance(_old_bind, str):
+        _bind_val = _old_bind
+    else:
+        _bind_val = "-"
     gate_bad = bool(rec and rec.get("verdict") == "FAIL")
-    bind_bad = args.bind in {"no-weights", "no-modifier", "names-mismatch"}
-    probe_bad = bool(probe and probe.get("failed_poses", 0) > 0)
-    anim_bad = bool(anim and anim.get("gate_mm")
-                    and any(a["max_mm"] > anim["gate_mm"] for a in
-                            checks_new.get("anim_probe", {}).get("by_action", {}).values()))
+    bind_bad = _bind_val in {"no-weights", "no-modifier", "names-mismatch"}
+    probe_bad = (probe.get("failed_poses", 0) > 0
+                 if probe is not None else bool((_kdp.get("failed_poses") or 0) > 0))
+    anim_bad = (bool(anim.get("gate_mm") and any(
+                    a["max_mm"] > anim["gate_mm"]
+                    for a in checks_new.get("anim_probe", {}).get("by_action", {}).values()))
+                if anim is not None else bool(_kap_gate and any(
+                    (a.get("max_mm") or 0) > _kap_gate
+                    for a in (_kap.get("by_action") or {}).values()
+                    if isinstance(a, dict))))
 
     if gate_bad or bind_bad:
         status = "BLOCKED"
@@ -843,12 +875,14 @@ def main():
     else:
         status = "PASS"
     reasons_new = []
-    if anim_bad:
+    if anim_bad and anim is not None:
         worst = max(checks_new["anim_probe"]["by_action"].items(), key=lambda kv: kv[1]["max_mm"])
         reasons_new.append(
             f"文件自带动作本身超线：{worst[0]} 帧 {worst[1]['worst_frame']} 达 {worst[1]['max_mm']:.0f}mm"
             f"（gate {anim['gate_mm']:.1f}mm）")
-    if args.bind == "no-weights":
+    elif anim_bad:
+        reasons_new.append("文件自带动作超线：沿用上次 anim_probe 读数（见 checks.anim_probe）")
+    if _bind_val == "no-weights":
         reasons_new.append(
             "有顶点带权重的顶点数 < 网格顶点数（check_bind 的 weighted<verts），"
             "明细见 deliver 日志；注意这不等于「全部为空」，GLB 侧以 glb_gate/unweighted_vertices 为准")
@@ -908,8 +942,15 @@ def main():
         doc["checks"] = {**_kept_checks, **checks_new}
     other_statuses = [b.get("status") for b in _old_outfits.values() if isinstance(b, dict)]
     doc["status"] = _worst_status(status, *other_statuses)
-    if reasons_new:
-        doc["reasons"] = reasons_new
+    # 只补一格读数时，旧 reasons 是**没重跑维度**的判词（deform/anim），不能被洗掉；
+    # 但 gate 判词本次重跑过，已不成立的「GLB 结构性错误」要剔掉再拼接。
+    _kept_reasons = []
+    if probe is None and anim is None:
+        _kept_reasons = [r for r in (old_doc.get("reasons") or [])
+                         if "GLB 结构性错误" not in r]
+    _reasons_all = _kept_reasons + [r for r in reasons_new if r not in _kept_reasons]
+    if _reasons_all:
+        doc["reasons"] = _reasons_all
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as f:

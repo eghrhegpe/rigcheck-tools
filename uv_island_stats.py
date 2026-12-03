@@ -4,107 +4,33 @@
   python -I uv_island_stats.py <obj> [--png out.png] [--json out.json] [--res 2048]
 
 口径:
-  - 岛 = UV 空间里 vt 坐标连通（vt 索引相同即同一岛），原始口径；
+  - 岛 = UV 空间里「顶点 + 坐标」连通（坐标键口径，与 uv_peek.uv_island_count 同源）；
+    同坐标/异 vt 索引的缝角并到同一岛，不再按 vt 索引判等——后者与权威口径分叉，
+    同一缝件会多报一档岛数（R38-F43）。
+  - `islands_welded` = 0.1mm 虚拟焊接口径（与 uv_peek rev3 对齐；判闸门用这个）。
   - 面积 = 岛内三角形 UV 面积之和（重叠面积被重复计入，是"占地"不是"唯一覆盖"）；
   - unique_coverage = 栅格化后被覆盖的像素比例（唯一口径，反映真实利用率）；
   - topN_coverage = 面积最大的前 N 个岛覆盖的面积占所有岛面积的比例。
+
+R38-F46：整脚本收进 main()（导入不再执行断言），无参回 usage + rc=2，
+不再裸 IndexError；控制台编码走 ensure_utf8_stdio。
 """
-import sys, json
+import json
+import os
+import sys
 from pathlib import Path
+
 import numpy as np
-from PIL import Image
 
-argv = sys.argv[1:]
-src = Path(argv[0])
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import rigcheck_util  # noqa: E402  （load_obj_faces 焊接映射唯一实现）
+import uv_peek  # noqa: E402  （岛口径唯一实现：uv_island_labels / parse_uv）
 
-
-def getopt(flag, default=None):
-    return argv[argv.index(flag) + 1] if flag in argv else default
+TOOL_REV = 2   # rev2（R38-F43）：岛口径改坐标键 + 增 islands_welded 双口径
 
 
-res = int(getopt("--res", "2048"))
-png_out = getopt("--png")
-json_out = getopt("--json")
-
-# ---- 读 OBJ ----
-vts = []
-faces = []  # (i0,i1,i2) vt 索引
-with src.open("r", encoding="utf-8", errors="replace") as f:
-    for line in f:
-        if line.startswith("vt "):
-            p = line.split()
-            vts.append((float(p[1]), float(p[2])))
-        elif line.startswith("f "):
-            idx = []
-            for tok in line.split()[1:]:
-                parts = tok.split("/")
-                idx.append(int(parts[1]) - 1 if len(parts) > 1 and parts[1] else -1)
-            for k in range(1, len(idx) - 1):
-                faces.append((idx[0], idx[k], idx[k + 1]))
-
-uv = np.array(vts, dtype=np.float64)
-print(f"vt={len(vts)} faces={len(faces)}")
-
-# ---- 岛（UV 空间连通分量，按 vt 索引）----
-parent = list(range(len(vts)))
-
-
-def find(a):
-    while parent[a] != a:
-        parent[a] = parent[parent[a]]
-        a = parent[a]
-    return a
-
-
-def union(a, b):
-    ra, rb = find(a), find(b)
-    if ra != rb:
-        parent[rb] = ra
-
-
-for a, b, c in faces:
-    for x, y in ((a, b), (b, c), (c, a)):
-        if x >= 0 and y >= 0:
-            union(x, y)
-
-roots = {}
-for i in range(len(vts)):
-    r = find(i)
-    roots.setdefault(r, len(roots))
-island_of = np.array([roots[find(i)] for i in range(len(vts))])
-
-# ---- 逐岛面积 ----
-area = np.zeros(len(roots))
-tri_area = np.zeros(len(faces))
-valid = []
-for fi, (a, b, c) in enumerate(faces):
-    if a < 0 or b < 0 or c < 0:
-        continue
-    p0, p1, p2 = uv[a], uv[b], uv[c]
-    ar = 0.5 * abs((p1[0] - p0[0]) * (p2[1] - p0[1]) - (p2[0] - p0[0]) * (p1[1] - p0[1]))
-    tri_area[fi] = ar
-    area[island_of[a]] += ar
-    valid.append(fi)
-
-order = np.argsort(-area)
-total = area.sum()
-top = {n: float(area[order[:n]].sum() / total) for n in (1, 5, 10, 20, 50, 100)}
-big = int((area >= 0.02 * total).sum())          # ≥图集面积 2% 的岛
-sizes = np.sort(area[area > 0])[::-1]
-
-# ---- 唯一覆盖率（栅格化）----
-u0, u1 = uv[:, 0].min(), uv[:, 0].max()
-v0, v1 = uv[:, 1].min(), uv[:, 1].max()
-su = (u1 - u0) or 1.0
-sv = (v1 - v0) or 1.0
-scale = res / max(su, sv)
-W = int(su * scale) + 1
-H = int(sv * scale) + 1
-grid = np.zeros((H, W), dtype=bool)
-if len(valid) > 400000:
-    valid = valid[:400000]
-for fi in valid:
-    a, b, c = faces[fi]
+def _raster_tri(img_or_mask, uv, a, b, c, u0, v0, scale, W, H, color=None):
+    """把一个 UV 三角形按像素中心采样写进 mask（或 RGB 图）。返回是否命中。"""
     x = np.array([uv[a, 0], uv[b, 0], uv[c, 0]])
     y = np.array([uv[a, 1], uv[b, 1], uv[c, 1]])
     x = (x - u0) * scale
@@ -112,62 +38,148 @@ for fi in valid:
     xmin, xmax = max(int(np.floor(x.min())), 0), min(int(np.ceil(x.max())), W - 1)
     ymin, ymax = max(int(np.floor(y.min())), 0), min(int(np.ceil(y.max())), H - 1)
     if xmax < xmin or ymax < ymin:
-        continue
+        return
     xs = np.arange(xmin, xmax + 1) + 0.5
     ys = np.arange(ymin, ymax + 1) + 0.5
     X, Y = np.meshgrid(xs, ys)
     d = ((y[1] - y[2]) * (x[0] - x[2]) + (x[2] - x[1]) * (y[0] - y[2]))
     if abs(d) < 1e-12:
-        continue
+        return
     w0 = ((y[1] - y[2]) * (X - x[2]) + (x[2] - x[1]) * (Y - y[2])) / d
     w1 = ((y[2] - y[0]) * (X - x[2]) + (x[0] - x[2]) * (Y - y[2])) / d
     w2 = 1.0 - w0 - w1
     inside = (w0 >= -1e-9) & (w1 >= -1e-9) & (w2 >= -1e-9)
-    grid[ymin:ymax + 1, xmin:xmax + 1] |= inside
-uniq = float(grid.mean())
+    if color is None:
+        img_or_mask[ymin:ymax + 1, xmin:xmax + 1] |= inside
+    else:
+        img_or_mask[ymin:ymax + 1, xmin:xmax + 1][inside] = color
 
-# ---- 布局 PNG（按岛着色，大岛亮）----
-if png_out:
-    img = np.zeros((H, W, 3), dtype=np.uint8)
-    rng = np.random.default_rng(7)
-    colors = rng.integers(40, 255, size=(len(roots), 3), dtype=np.uint8)
-    colors[np.argsort(-area)[:20]] = np.array([255, 90, 60], dtype=np.uint8)
-    for fi in valid:
-        a, b, c = faces[fi]
-        x = np.array([uv[a, 0], uv[b, 0], uv[c, 0]])
-        y = np.array([uv[a, 1], uv[b, 1], uv[c, 1]])
-        x = (x - u0) * scale
-        y = (y - v0) * scale
-        xmin, xmax = max(int(np.floor(x.min())), 0), min(int(np.ceil(x.max())), W - 1)
-        ymin, ymax = max(int(np.floor(y.min())), 0), min(int(np.ceil(y.max())), H - 1)
-        if xmax < xmin or ymax < ymin:
-            continue
-        xs = np.arange(xmin, xmax + 1) + 0.5
-        ys = np.arange(ymin, ymax + 1) + 0.5
-        X, Y = np.meshgrid(xs, ys)
-        d = ((y[1] - y[2]) * (x[0] - x[2]) + (x[2] - x[1]) * (y[0] - y[2]))
-        if abs(d) < 1e-12:
-            continue
-        w0 = ((y[1] - y[2]) * (X - x[2]) + (x[2] - x[1]) * (Y - y[2])) / d
-        w1 = ((y[2] - y[0]) * (X - x[2]) + (x[0] - x[2]) * (Y - y[2])) / d
-        w2 = 1.0 - w0 - w1
-        inside = (w0 >= -1e-9) & (w1 >= -1e-9) & (w2 >= -1e-9)
-        img[ymin:ymax + 1, xmin:xmax + 1][inside] = colors[island_of[a]]
-    Image.fromarray(img).save(png_out)
 
-res_d = {
-    "file": src.name,
-    "vt": len(vts),
-    "faces": len(faces),
-    "islands_raw": len(roots),
-    "uv_total_area": float(total),
-    "topN_coverage": top,
-    "islands_ge_2pct": big,
-    "largest_island_pct": float(sizes[0] / total) if len(sizes) else 0.0,
-    "median_island_pct": float(np.median(sizes) / total) if len(sizes) else 0.0,
-    "unique_coverage": uniq,
-    "grid": [W, H],
-}
-print(json.dumps(res_d, ensure_ascii=False, indent=2))
-if json_out:
-    Path(json_out).write_text(json.dumps(res_d, ensure_ascii=False, indent=2), encoding="utf-8")
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv:
+        print(__doc__)
+        return 2
+
+    def getopt(flag, default=None):
+        return argv[argv.index(flag) + 1] if flag in argv else default
+
+    src = Path(argv[0])
+    if not src.is_file():
+        print(f"uv_island_stats: 文件不存在：{src}")
+        return 1
+    res = int(getopt("--res", "2048"))
+    png_out = getopt("--png")
+    json_out = getopt("--json")
+
+    # ---- 读 OBJ（解析走 uv_peek.parse_uv 单源；负索引在其内部归一）----
+    faces_v, faces_vt, vts, v_count, _mtllib, _tex = uv_peek.parse_uv(str(src))
+    if not vts:
+        print("uv_island_stats: vt=0（无 UV）")
+        return 1
+    n_vt = len(vts)
+    uv = np.array(vts, dtype=np.float64)
+    print(f"vt={n_vt} faces={len(faces_v)}")
+
+    def norm(idx, n):
+        return idx - 1 if idx > 0 else n + idx
+
+    # ---- 岛（坐标键口径，唯一实现在 uv_peek；R38-F43）----
+    corners, n_islands = uv_peek.uv_island_labels(faces_v, faces_vt, vts, v_count)
+    _nv, _coords, _fs, remap, _nw = rigcheck_util.load_obj_faces(str(src))
+    n_islands_welded = uv_peek.uv_island_labels(
+        faces_v, faces_vt, vts, v_count, weld_remap=remap)[1]
+
+    # 根 id -> 紧凑岛号（按首次出现），并把每个有效面归到岛
+    lab, island_of_face = {}, [None] * len(faces_v)
+    for fi, cs in enumerate(corners):
+        if not cs:
+            continue
+        if cs[0] not in lab:
+            lab[cs[0]] = len(lab)
+        island_of_face[fi] = lab[cs[0]]
+    n_isl_used = len(lab)
+
+    # ---- 三角化（扇形，保留多边形形态）----
+    tri_vt, tri_island = [], []
+    for fi, cs in enumerate(corners):
+        if not cs:
+            continue
+        t0s = [norm(t, n_vt) for t in faces_vt[fi]]
+        if any(not (0 <= t < n_vt) for t in t0s):
+            continue
+        for k in range(1, len(t0s) - 1):
+            tri_vt.append((t0s[0], t0s[k], t0s[k + 1]))
+            tri_island.append(island_of_face[fi])
+
+    # ---- 逐岛面积 ----
+    area = np.zeros(n_isl_used)
+    tri_area = np.zeros(len(tri_vt))
+    for ti, ((a, b, c), isl) in enumerate(zip(tri_vt, tri_island)):
+        p0, p1, p2 = uv[a], uv[b], uv[c]
+        ar = 0.5 * abs((p1[0] - p0[0]) * (p2[1] - p0[1]) - (p2[0] - p0[0]) * (p1[1] - p0[1]))
+        tri_area[ti] = ar
+        area[isl] += ar
+
+    order = np.argsort(-area)
+    total = area.sum()
+    top = {n: float(area[order[:n]].sum() / total) for n in (1, 5, 10, 20, 50, 100)} if total else \
+        {n: 0.0 for n in (1, 5, 10, 20, 50, 100)}
+    big = int((area >= 0.02 * total).sum())          # ≥图集面积 2% 的岛
+    sizes = np.sort(area[area > 0])[::-1]
+
+    # ---- 唯一覆盖率（栅格化；唯一口径，重叠只算一次）----
+    u0, u1 = uv[:, 0].min(), uv[:, 0].max()
+    v0, v1 = uv[:, 1].min(), uv[:, 1].max()
+    su = (u1 - u0) or 1.0
+    sv = (v1 - v0) or 1.0
+    scale = res / max(su, sv)
+    W = int(su * scale) + 1
+    H = int(sv * scale) + 1
+    grid = np.zeros((H, W), dtype=bool)
+    tri_use = tri_vt[:400000]     # 与旧版一致：超大件只栅格前 40 万三角
+    for a, b, c in tri_use:
+        _raster_tri(grid, uv, a, b, c, u0, v0, scale, W, H)
+    uniq = float(grid.mean())
+
+    # ---- 布局 PNG（按岛着色，大岛亮）----
+    if png_out:
+        from PIL import Image  # 延迟导入：只要读数不渲图时不需要 Pillow
+        img = np.zeros((H, W, 3), dtype=np.uint8)
+        rng = np.random.default_rng(7)
+        colors = rng.integers(40, 255, size=(max(n_isl_used, 1), 3), dtype=np.uint8)
+        colors[np.argsort(-area)[:20]] = np.array([255, 90, 60], dtype=np.uint8)
+        for (a, b, c), isl in zip(tri_use, tri_island):
+            _raster_tri(img, uv, a, b, c, u0, v0, scale, W, H, color=colors[isl])
+        Image.fromarray(img).save(png_out)
+
+    res_d = {
+        "file": src.name,
+        "tool_rev": TOOL_REV,
+        "vt": n_vt,
+        "faces": len(faces_v),
+        "triangles": len(tri_vt),
+        # 岛数三键：islands = 坐标键原始口径（= uv_peek.uv_islands）；
+        # islands_welded = 0.1mm 焊后口径（判闸门用这个）；islands_raw 为旧键兼容别名。
+        "islands": n_islands,
+        "islands_welded": n_islands_welded,
+        "islands_raw": n_islands,
+        "uv_total_area": float(total),
+        "topN_coverage": top,
+        "islands_ge_2pct": big,
+        "largest_island_pct": float(sizes[0] / total) if len(sizes) and total else 0.0,
+        "median_island_pct": float(np.median(sizes) / total) if len(sizes) and total else 0.0,
+        "unique_coverage": uniq,
+        "grid": [W, H],
+    }
+    print(json.dumps(res_d, ensure_ascii=False, indent=2))
+    if json_out:
+        Path(json_out).write_text(json.dumps(res_d, ensure_ascii=False, indent=2), encoding="utf-8")
+    return 0
+
+
+if __name__ == "__main__":
+    import os as _os, sys as _sys
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
+    from rigcheck_util import ensure_utf8_stdio as _u8; _u8()
+    raise SystemExit(main())

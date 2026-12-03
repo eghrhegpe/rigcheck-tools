@@ -56,6 +56,11 @@ def main():
                 continue
             samp = anim["samplers"][ch["sampler"]]
             quats = read_accessor(js, bin_, samp["output"])
+            # R38-F13：CUBICSPLINE 的 output 每个关键帧存 3 个值（入切线, 值, 出切线），
+            # 原样逐元素算角度 = 把切线当四元数（w 分量无意义）→ max 角度与帧号全错。
+            # 取每帧中位那个值（[1::3]）；LINEAR/STEP 每帧 1 值，原样用。
+            if samp.get("interpolation") == "CUBICSPLINE":
+                quats = quats[1::3]
             angs = []
             for q in quats:
                 w = max(-1.0, min(1.0, abs(q[3])))
@@ -69,4 +74,7 @@ def main():
 
 
 if __name__ == "__main__":
+    import os as _os, sys as _sys
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
+    from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # GBK 控制台/管道下 °/→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
     raise SystemExit(main())

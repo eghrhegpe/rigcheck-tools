@@ -187,10 +187,13 @@ summary = {
     "multi_island_components": sum(1 for r in ok if r["uv_islands"] and r["uv_islands"] > 1),
     "open_components": sum(1 for r in results if r["boundary_edges"] > 0),
     "nonmanifold_components": sum(1 for r in results if r["nonmanifold_edges"] > 0),
-    "components": results,
+    # R38-F17：明细列表必须另起键名 —— 原名也叫 "components"，与上面的总数同名，
+    # dict 字面量后写的覆盖先写的：JSON 里 components 变成 list，总组件数被静默吞掉，
+    # 机读方 int()/排序直接崩。总数保留 "components"，明细改 "component_details"。
+    "component_details": results,
 }
 Path(out_json).write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
-print("CONNCOMP", json.dumps({k: v for k, v in summary.items() if k != "components"}, ensure_ascii=False))
+print("CONNCOMP", json.dumps({k: v for k, v in summary.items() if k != "component_details"}, ensure_ascii=False))
 
 if out_obj:
     bpy.ops.object.mode_set(mode="EDIT")

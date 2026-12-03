@@ -201,13 +201,9 @@ def analyze(path, vertex_maps=False):
             ek = (a, b) if a < b else (b, a)
             comp_edges[root].add(ek)
             if edge_use[ek] == 1:
+                # 边界边只被一张面用到，逐面累加不会重复；保留原样。
                 comp_bnd[root] += 1
                 comp_bedge[root].add(ek)
-            elif edge_use[ek] > 2:
-                comp_nm[root] += 1
-            d = edge_dir[ek]
-            if len(d) == 2 and d[0] == d[1]:
-                comp_flip[root] += 1
         p = [coords[i - 1] for i in idx]
         for k in range(1, len(p) - 1):
             a, b, c = p[0], p[k], p[k + 1]
@@ -216,6 +212,18 @@ def analyze(path, vertex_maps=False):
                 - a[1] * (b[0] * c[2] - b[2] * c[0])
                 + a[2] * (b[0] * c[1] - b[1] * c[0])
             ) / 6.0
+
+    # R38-F50：非流形边与绕向冲突边必须**按边去重**（每条边只计一次），
+    # 不能挂在逐面循环里 —— 一条边被 2/3 张邻接面各见一次，旧写法报 2~3 倍，
+    # 与 obj_peek 的全局去重口径分叉（同一网格两脚本给出不同拓扑结论）。
+    # 在并查集与 comp_edges 都建好之后，按件遍历边集合，查全局 edge_use/edge_dir。
+    for root, es in comp_edges.items():
+        for ek in es:
+            if edge_use[ek] > 2:
+                comp_nm[root] += 1
+            d = edge_dir[ek]
+            if len(d) == 2 and d[0] == d[1]:
+                comp_flip[root] += 1
 
     # 边界环数 b：件内边界边按顶点连通分块，块数 = 独立破口/开口数（docs/710）。
     # 一条长破口 b=1；蜂窝/多洞 b≫1；碎成多件在 part_peek 里本来就是多个件，b 会摊到各件上。

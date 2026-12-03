@@ -669,6 +669,180 @@ class TestDistributionPortability(unittest.TestCase):
               f"料 {counts['料']} / 判不了 {counts['判不了']}")
 
 
+# ──────────────── R38 第五批：OBJ/UV/动作边界口径（2026-12-03） ────────────────
+class TestObjUvEdgeCases(unittest.TestCase):
+    """R38-F13/F17/F41/F43/F45/F46/F47/F50：同件不同数、静默读错、边界崩溃。"""
+
+    @staticmethod
+    def _write(tmp, name, text):
+        p = Path(tmp) / name
+        p.write_text(text, encoding="utf-8")
+        return p
+
+    def test_negative_obj_indices_normalized(self):
+        """R38-F45：-1=末顶点；归一前 remap 全 miss（weld_shells 恒 0）、下游 IndexError。"""
+        import rigcheck_util
+        import uv_peek
+        with tempfile.TemporaryDirectory() as tmp:
+            p = self._write(tmp, "neg.obj",
+                            "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+                            "vt 0 0\nvt 1 0\nvt 0 1\n"
+                            "f -3/-3 -2/-2 -1/-1\n")
+            _nv, _c, faces, remap, _nw = rigcheck_util.load_obj_faces(str(p))
+            self.assertEqual(faces, [[1, 2, 3]], "负索引必须归一成 1-based 正索引")
+            fv, _fvt, _vt, _vc, _m, _t = uv_peek.parse_uv(str(p))
+            self.assertEqual(uv_peek.weld_shell_count(fv, remap), 1,
+                             "负索引件焊后壳数不得恒 0")
+            self.assertEqual(part_peek.analyze(str(p))["parts"][0]["verts"], 3)
+
+    def test_uv_area_budget_skips_no_vt_faces_without_misalignment(self):
+        """R38-F41/F47：无 vt 面夹在中间不得让 face_meta 错位/二次解析。"""
+        import contextlib
+        import io
+        import uv_area_budget
+        with tempfile.TemporaryDirectory() as tmp:
+            p = self._write(tmp, "mixed.obj",
+                            "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\n"
+                            "vt 0 0\nvt 1 0\nvt 0 1\nvt 1 1\n"
+                            "f 1 2 3\n"                 # 无 vt：必须整面跳过
+                            "f 1/1 2/2 3/3\n"
+                            "f 1/2 2/3 3/4 4/1\n")
+            out = Path(tmp) / "ab.json"
+            with mock.patch.object(sys, "argv", ["uv_area_budget.py", str(p),
+                                                 "--json", str(out)]), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                rc = uv_area_budget.main()
+            self.assertEqual(rc, 0)
+            d = json.loads(out.read_text(encoding="utf-8"))
+            n = d["totals"]["uv_islands"]
+            self.assertEqual(n, 2, "两个有效面各一岛（无 vt 面不参与）")
+            self.assertEqual(sum(r["uv_islands"] for r in d["shells"]), n,
+                             "逐壳岛数之和必须等于总岛数（标签被二次解析会破坏守恒）")
+
+    def test_uv_island_stats_uses_coordinate_key_and_usage_exit(self):
+        """R38-F43/F46：与 uv_peek 同口径 + 无参 usage 退 2 + 可导入。"""
+        import contextlib
+        import io
+        import uv_peek
+        import uv_island_stats
+        with tempfile.TemporaryDirectory() as tmp:
+            p = self._write(tmp, "seam.obj",
+                            "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+                            "vt 0 0\nvt 1 0\nvt 0 1\n"
+                            "vt 0 0\nvt 1 0\nvt 0 1\n"
+                            "f 1/1 2/2 3/3\nf 1/4 2/5 3/6\n")
+            fv, fvt, vt, vc, _m, _t = uv_peek.parse_uv(str(p))
+            self.assertEqual(uv_peek.uv_island_count(fv, fvt, vt, vc), 1)
+            out = Path(tmp) / "st.json"
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = uv_island_stats.main([str(p), "--json", str(out)])
+            self.assertEqual(rc, 0)
+            d = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual((d["islands"], d["islands_raw"], d["islands_welded"]),
+                             (1, 1, 1),
+                             "同坐标异 vt 索引必须并成一岛（vt 索引口径会报 2）")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(uv_island_stats.main([]), 2, "无参必须 usage + rc=2")
+
+    def test_part_peek_counts_each_edge_once(self):
+        """R38-F50：非流形/绕向冲突边按边去重，口径与 obj_peek 一致。"""
+        import obj_peek
+        cases = [
+            ("flip.obj",
+             "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nf 1 2 3\nf 1 2 4\n",
+             "flip_edges"),
+            ("nm.obj",
+             "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nv 0 -1 0\n"
+             "f 1 2 3\nf 1 2 4\nf 1 2 5\n",
+             "nonmanifold_edges"),
+        ]
+        for name, body, key in cases:
+            with self.subTest(name=name):
+                with tempfile.TemporaryDirectory() as tmp:
+                    p = self._write(tmp, name, body)
+                    n_part = sum(x[key] for x in part_peek.analyze(str(p))["parts"])
+                    self.assertEqual(n_part, obj_peek.peek(str(p))[key],
+                                     f"{name}: part_peek 与 obj_peek 必须同口径")
+                    self.assertEqual(n_part, 1, f"{name}: 同一批边只计一次")
+
+    def test_glb_anim_peek_cubicspline_reads_value_not_tangents(self):
+        """R38-F13：CUBICSPLINE 每帧 3 值（入切/值/出切），只取值；切线当四元数会报错帧。"""
+        import contextlib
+        import io
+        import glb_anim_peek
+        glb = self._cubic_glb()
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "cubic.glb"
+            p.write_bytes(glb)
+            buf = io.StringIO()
+            with mock.patch.object(sys, "argv", ["glb_anim_peek.py", str(p),
+                                                 "--node", "upper_arm.R"]), \
+                    contextlib.redirect_stdout(buf):
+                rc = glb_anim_peek.main()
+            out = buf.getvalue()
+            self.assertEqual(rc, 0)
+            self.assertIn("frames=2", out, "2 个关键帧不得读成 6 帧")
+            self.assertIn("max=90.0", out, "第二帧是 90°，切线(0,0,0,1)不是值")
+            self.assertIn("first=0.0", out, "第一帧恒等")
+
+    @staticmethod
+    def _cubic_glb():
+        """最小 CUBICSPLINE GLB：2 键（identity → 90° Z），输出现 6 个 VEC4。"""
+        import math
+        t = [0.0, 1.0]
+        q_id = (0.0, 0.0, 0.0, 1.0)
+        s, c = math.sin(math.pi / 4), math.cos(math.pi / 4)
+        q90 = (0.0, 0.0, s, c)
+        tang = (0.0, 0.0, 0.0, 1.0)
+        vals = [tang, q_id, tang, tang, q90, tang]
+        bin_ = struct.pack("<2f", *t) + struct.pack("<24f", *[x for q in vals for x in q])
+        gltf = {
+            "asset": {"version": "2.0"}, "scene": 0,
+            "nodes": [{"name": "upper_arm.R"}], "scenes": [{"nodes": [0]}],
+            "accessors": [
+                {"bufferView": 0, "componentType": 5126, "count": 2, "type": "SCALAR",
+                 "min": [0.0], "max": [1.0]},
+                {"bufferView": 1, "componentType": 5126, "count": 6, "type": "VEC4"},
+            ],
+            "bufferViews": [
+                {"buffer": 0, "byteOffset": 0, "byteLength": 8},
+                {"buffer": 0, "byteOffset": 8, "byteLength": 96},
+            ],
+            "buffers": [{"byteLength": len(bin_)}],
+            "animations": [{
+                "name": "test",
+                "channels": [{"sampler": 0, "target": {"node": 0, "path": "rotation"}}],
+                "samplers": [{"input": 0, "output": 1, "interpolation": "CUBICSPLINE"}],
+            }],
+        }
+        js = json.dumps(gltf).encode()
+        js += b" " * ((4 - len(js) % 4) % 4)
+        bin2 = bin_ + b"\x00" * ((4 - len(bin_) % 4) % 4)
+        total = 12 + 8 + len(js) + 8 + len(bin2)
+        return (struct.pack("<III", 0x46546C67, 2, total)
+                + struct.pack("<II", len(js), 0x4E4F534A) + js
+                + struct.pack("<II", len(bin2), 0x004E4942) + bin2)
+
+    def test_no_duplicate_dict_literal_keys_in_tools(self):
+        """R38-F17：字面量重复键后写覆盖先写（components 总数被明细列表吞掉），静默。"""
+        import ast
+        bad = []
+        for p in sorted(HERE.glob("*.py")):
+            try:
+                tree = ast.parse(p.read_text(encoding="utf-8", errors="replace"))
+            except SyntaxError as e:
+                bad.append((p.name, e.lineno, "SyntaxError"))
+                continue
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Dict):
+                    continue
+                keys = [k.value for k in node.keys
+                        if isinstance(k, ast.Constant) and isinstance(k.value, str)]
+                if len(keys) != len(set(keys)):
+                    bad.append((p.name, node.lineno, keys))
+        self.assertFalse(bad, f"dict 字面量重复键：{bad}")
+
+
 if __name__ == "__main__":
     import os as _os, sys as _sys
     _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉

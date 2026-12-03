@@ -32,11 +32,13 @@ import rigcheck_util  # noqa: E402  （load_obj_faces 焊接映射唯一实现�
 # rev3（2026-12-02）：加 uv_islands_welded（虚拟焊接口径），island_inflated 不再用
 # islands/weld_shells>=10 判未焊（已焊件 278 岛/26 壳=10.7 被误报「未焊件…重合顶点 0.0%」），
 # 贴图识别补 map_Ns/map_refl/map_d（Blender 重导出 MTL 用这两个键，曾少计 2 张 ⇒ textures_found=2）。
-UV_TOOL_REV = 3
+# rev4（2026-12-03）：负索引归一修到 weld_shell_count（原先壳数恒 0），岛标签抽
+# uv_island_labels 单源（uv_island_stats 收编）；读数口径变更 → 旧读数按 revision 重算。
+UV_TOOL_REV = 4
 
 
-def uv_island_count(faces_v, faces_vt, vt, n_v, weld_remap=None):
-    """UV 岛数：UV 空间的连通块（纯 Python，OBJ 文本直读）。
+def uv_island_labels(faces_v, faces_vt, vt, n_v, weld_remap=None):
+    """UV 岛角标签（岛口径唯一实现；R38-F43 把 uv_island_stats 收编到同源）。
 
     口径：loop 邻接合并——
     ①同面相邻角合并；②**同一网格顶点上 UV 坐标相同**的角合并（跨面共享同一
@@ -52,6 +54,12 @@ def uv_island_count(faces_v, faces_vt, vt, n_v, weld_remap=None):
     （虚拟焊接，不改文件）；不给就是导出件原始索引口径。两个口径都要报，
     因为未焊件的同坐标重复顶点会把岛数切碎虚高（v1su 1,408 → 278，v3 1,568 → 432），
     而消费端只拿一个数时无法判断该跟哪个基准比。2026-12-02。
+
+    返回 (face_corners, count)：
+      face_corners 与 faces_v 同序；有效面是「逐角根 id」列表（根 id 在所有 union
+      结束后解析，可直接相等比较），被跳过的面（vt 缺失或角数 <3）为 None——
+      **按下标取、不要用「有效面计数器」错位**（R38-F41 同族教训）。
+      count = 去重根数 = 岛数。
     """
     n_vt = len(vt)
 
@@ -76,6 +84,7 @@ def uv_island_count(faces_v, faces_vt, vt, n_v, weld_remap=None):
     loops = []
     for fv, ft in zip(faces_v, faces_vt):
         if len(ft) < 3 or any(t is None for t in ft):
+            face_loops.append(None)
             continue
         ids = []
         for vi, ti in zip(fv, ft):
@@ -91,6 +100,8 @@ def uv_island_count(faces_v, faces_vt, vt, n_v, weld_remap=None):
             ids.append(idx)
         face_loops.append(ids)
     for ids in face_loops:
+        if not ids:
+            continue
         for i in range(len(ids)):
             union(ids[i], ids[(i + 1) % len(ids)])
     corner_key = {}
@@ -99,7 +110,14 @@ def uv_island_count(faces_v, faces_vt, vt, n_v, weld_remap=None):
             union(corner_key[key], idx)
         else:
             corner_key[key] = idx
-    return len({find(i) for i in range(len(parent))}) if parent else 0
+    roots = [[find(i) for i in ids] if ids else None for ids in face_loops]
+    count = len({find(i) for i in range(len(parent))}) if parent else 0
+    return roots, count
+
+
+def uv_island_count(faces_v, faces_vt, vt, n_v, weld_remap=None):
+    """UV 岛数（薄包装；口径与签名说明见 uv_island_labels 单源实现）。"""
+    return uv_island_labels(faces_v, faces_vt, vt, n_v, weld_remap)[1]
 
 
 def weld_shell_count(faces_v, remap):
@@ -113,7 +131,14 @@ def weld_shell_count(faces_v, remap):
     - 壳数仍大且脸区碎     → 生成端碎壳脸（v3 未焊索引壳 1,568 → 焊后 42 壳；
                               碎壳脸按**焊后壳数**判，别拿未焊数当 3D 真相）。
     """
-    parent = list(range(len(remap) + 1))
+    n_v = len(remap)
+
+    def norm1(vi):
+        # R38-F45：负索引是 OBJ 相对索引（-1=末顶点），remap 的键全是 1-based 正数；
+        # 原样 get() 全 miss → 用到的顶点集为空 → 壳数恒 0。先归一再查。
+        return vi if vi > 0 else n_v + vi + 1
+
+    parent = list(range(n_v + 1))
 
     def find(a):
         while parent[a] != a:
@@ -122,13 +147,15 @@ def weld_shell_count(faces_v, remap):
         return a
 
     for idx in faces_v:
-        base = remap.get(idx[0], idx[0])
-        for vi in idx[1:]:
+        ni = [norm1(v) for v in idx]
+        base = remap.get(ni[0], ni[0])
+        for vi in ni[1:]:
             b = remap.get(vi, vi)
             ra, rb = find(base), find(b)
             if ra != rb:
                 parent[rb] = ra
-    used = {remap[vi] for f in faces_v for vi in f if vi in remap}
+    used = {remap.get(norm1(v), norm1(v)) for f in faces_v for v in f
+            if 0 < norm1(v) <= n_v}
     return len({find(v) for v in used}) if used else 0
 
 
@@ -191,10 +218,11 @@ def main(path, json_out=None):
     for fv, ft in zip(faces_v, faces_vt):
         if len(ft) < 3 or any(t is None for t in ft):
             continue
-        try:
-            a, b, c = (vt[ft[0] - 1], vt[ft[1] - 1], vt[ft[2] - 1])
-        except IndexError:
+        # R38-F45：负 vt 索引是相对索引（-1=末 vt），直接 ft[i]-1 会取错/越界。
+        ia, ib, ic = (t - 1 if t > 0 else n_vt + t for t in ft[:3])
+        if not (0 <= ia < n_vt and 0 <= ib < n_vt and 0 <= ic < n_vt):
             continue
+        a, b, c = vt[ia], vt[ib], vt[ic]
         ar = tri_area(a, b, c)
         if ar <= 0:
             continue
