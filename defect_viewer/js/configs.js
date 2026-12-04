@@ -22,19 +22,20 @@ export { UV_BLUR_PX_PER_M, UV_AMPLE_PX_PER_M, UV_OVER_PX_PER_M,
 // 白模阶段（S3）无骨架无权重，根本没有形变读数——旧值 3 是硬凑，已修正。
 // UV 页流程位置 S3.5（绑骨前的 UV→贴图桥，web-uv-texture.md + 硬规矩⑥）：判据属 S5 本地精修，
 // 但门控认「有没有 UV 读数」（195），不看 stage——此处 STAGE_MIN.uv 只作文档标记，applyGating 对 uv 走独立分支。
-export const STAGE_MIN = { variant: 2, defect: 4, anim: 4, uv: 3.5, texture: 3.5 };
+// 12-04：texture 并入 UV 页后不再单独门控（原按 texture_reports===0 置灰，全库皆灰无区分度）。
+export const STAGE_MIN = { variant: 2, defect: 4, anim: 4, uv: 3.5 };
 // R12-F2：每页给解锁命令，别让用户去底栏猜（底栏是资产级 action，不是本页入口）
 export const STAGE_CMD = {
   variant: 'python _rigcheck\\run.py status .   # 变体登记见 docs/119 §五',
   defect:  'python _rigcheck\\run.py deliver --asset X --blend x.blend --glb x.glb --out 资产\\asset.json --poses',
   anim:    'python _rigcheck\\anim_defect_export.py <指针 glb> --out reports/defect/<资产>/animdefect_<名>.json',
   uv:      'python _rigcheck\\glb_uv_peek.py <指针 glb> --out reports/uv/<资产>/...',
-  texture: 'python _rigcheck\\glb_texture_peek.py <指针 glb> --out reports/texture/<资产>/...   # docs/210',
 };
 
 /* ---------- 阶段轴页面元数据（副标题文案） ---------- */
 // 顺序与 rail 一致（UV 是绑骨前 S3.5 桥，排在形变/动作 S4 之前）。
-export const PANESET = ['overview', 'refimg', 'variant', 'uv', 'texture', 'defect', 'anim', 'ledger'];
+// 12-04：贴图材质并入 UV 页折叠区，PANESET 不再有 texture（旧 tab 全库 0 份读数）。
+export const PANESET = ['overview', 'refimg', 'variant', 'uv', 'defect', 'anim', 'ledger'];
 // 描述只留「这页看什么」，阶段看左栏、资产看顶栏、入口看台账/顶栏，不再重复陈述。
 // 第 4 项 tabs：页内视图 tab 上提到标题栏 #pageTabs（12-04）。只声明有子视图的页；
 // 其余页留空 → 标题栏不渲染 tablist，不占位。键→按钮/testid/容器的唯一声明。
@@ -42,6 +43,14 @@ export const R_TAB_SPECS = [
   { key: 'refs', testid: 'vw-refimg-tab-refs', panel: 'refViewRefs', label: '参考图' },
   { key: 'new',  testid: 'vw-refimg-tab-new',  panel: 'refViewNew',  label: '新建资产' },
 ];
+
+// 12-04 UV 页大块折叠区的标题行：生成式静态 testid，字面量只在这里声明一次（契约门禁要求）。
+// 与 V_TAB_SPECS/R_TAB_SPECS 同范式——DOM 由 uv.js 模板生成，但 testid 不散落在模板参数里。
+export const UV_FOLD_SPECS = [
+  { key: 's35',  testid: 'vw-uv-s35-fold',  title: 'S3.5 桥接检查' },
+  { key: 'area', testid: 'vw-uv-area-fold', title: 'UV 面积预算' },
+];
+export const UV_FOLD_BY_KEY = Object.fromEntries(UV_FOLD_SPECS.map(s => [s.key, s]));
 export const PAGE_META = {
   overview: [null, '当前资产', '现状 · 关键读数 · 下一步', []],
   refimg: [null, '参考图与输入素材', '立绘 / 四视图 / 手办图 / 线稿', R_TAB_SPECS],
@@ -50,8 +59,7 @@ export const PAGE_META = {
   // 统一成「形变定位」，副标题直接写三步路径。
   defect: [null, '形变定位', '先看结论 → 点姿态进 3D 对准最坏边 → 读数表逐边核对', []],
   anim: [null, '动作验收', '动画段 · 逐帧最坏形变', []],
-  uv: [null, '贴图与 UV', '绑骨前的 UV→贴图桥（S3.5）· 岛数/texel/材质分档判据（S5 本地精修）', []],
-  texture: [null, '贴图与材质结构', 'PBR 槽位齐不齐 · 外链闭合 · 尺寸/2的幂/材质数·显存（docs/210）', []],
+  uv: [null, '贴图与 UV', '绑骨前的 UV→贴图桥（S3.5）· 岛数/texel/材质分档判据（S5）· 贴图材质结构折叠区（docs/210）', []],
   ledger: [null, '资产与读数台账', '全库状态 · 进门分析 · 读数来源 · 锐评台账', []],
 };
 

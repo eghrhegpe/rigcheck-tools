@@ -9,7 +9,7 @@ import { cacheGet, cacheSet, cacheDel, cachedJson } from './cache.js';
 import { UV_Q, UV_DISPOSE, UV_CODE_CLASS, uvDispose,
   UV_HOT_COLORS, UV_HOT_LEGEND, UV_DISPOSE_METHOD_MUTED, UV_ISLAND_GATE, UV_REV,
   UV_BLUR_PX_PER_M, UV_AMPLE_PX_PER_M, UV_OVER_PX_PER_M,
-  BAND5, BAND_EDGES, glbStemOf, matchNote } from './configs.js';
+  BAND5, BAND_EDGES, glbStemOf, matchNote, UV_FOLD_BY_KEY } from './configs.js';
 
 export function createUvPane(ctx) {
   // 稳定函数：解构取一次即可（ctx 里它们都是 app 顶层箭头/函数，引用不变）。
@@ -30,7 +30,7 @@ export function createUvPane(ctx) {
     const publish = payload => { window.__S35 = payload; };
     const empty = msg => {
       publish({ asset: dir || null, registered: false, note: msg, checks: [] });
-      return { html: `<div class="s35-bridge empty" data-testid="vw-s35-bridge">
+      return { label: '未登记', html: `<div class="s35-bridge empty" data-testid="vw-s35-bridge">
       <b>S3.5 桥接检查</b> <span class="s35-st missing">未登记</span> · ${esc(msg)}。
       在资产根建 <code>S3.5检查.json</code>，按 skill web-uv-texture.md 停止条件逐项填。
       没有这张表，本页只能证明 S5 本地判据，证明不了 UV→贴图桥走完。</div>`, src: '' };
@@ -47,7 +47,7 @@ export function createUvPane(ctx) {
     if (cj.outfit && curOutfit && cj.outfit !== curOutfit) {
       publish({ asset: dir, outfit: cj.outfit || null, registered: true,
                 outfit_mismatch: true, checks: [] });
-      return { html: `<div class="s35-bridge empty" data-testid="vw-s35-bridge">
+      return { label: '服装不符', html: `<div class="s35-bridge empty" data-testid="vw-s35-bridge">
       <b>S3.5 桥接检查</b> · 本卡登记的是 <b>${esc(cj.outfit)}</b>，当前看 <b>${esc(curOutfit)}</b>。
       切到「${esc(cj.outfit)}」才看这套的 UV→贴图桥状态；别把两件的读数混在一起。</div>`, src: '' };
     }
@@ -105,6 +105,7 @@ export function createUvPane(ctx) {
         ${c.how ? `<span class="s35-how">补法：${esc(c.how)}</span>` : ''}
         ${voteRow(c)}</span></div>`).join('');
     return {
+      label: `${passed}/${list.length} 已通过`,
       html: `<section class="s35-bridge" data-testid="vw-s35-bridge">
       <h4>S3.5 桥接检查 · ${passed}/${list.length} 已通过
         <span class="s35-note">绑骨前的 UV→贴图桥（停止条件 + 登记项 + 五项观感）；下面三问是 S5 本地判据，不是这张卡。
@@ -162,6 +163,17 @@ export function createUvPane(ctx) {
       <h4>UV 面积预算 <span class="dim">连通件密度横评（选版「哪个部位更清楚」给用户拍板的图；与上方 GLB 三问不同源，别混读）</span></h4>
       ${pick}${html}</section>`;
   }
+
+  /* 12-04 分层：大块默认收起，标题直接带状态（S3.5 登记数 / 面积预算版数）。
+     用原生 details：键盘可开合、展开后内部 testid 与按钮全部照旧。 */
+  const foldBlock = (key, hint, inner) => {
+    const spec = UV_FOLD_BY_KEY[key];
+    return inner
+      ? `<details class="uv-fold" data-testid="${spec.testid}">
+           <summary class="uv-fold-sum"><b>${esc(spec.title)}</b><span class="uv-fold-hint">${esc(hint)}</span></summary>
+           ${inner}</details>`
+      : '';
+  };
 
   /* 缺图 onerror + 面积预算版切换：PNG 不进库，主流程与「无 GLB 三问」早退分支共用。 */
   function bindUvExtras(body) {
@@ -221,7 +233,8 @@ export function createUvPane(ctx) {
       body.innerHTML = `<div class="guide">该资产指针 GLB 尚无 UV 读数。登记：<br>
       <code>python _rigcheck\\variant_scan.py --asset "${dir}"</code>（认 files.glb 指针跑 glb_uv_peek --json）<br>
       白模/零 UV 件属正常——贴图等生成端（602/119），本页等 GLB 交付件。</div>`
-      + renderAreaBudgets(uv)   // 无 GLB 三问也可能有 UV 面积预算（OBJ 源选版件）——不吞
+      + foldBlock('area', 'OBJ 源选版读数 · 与本页 GLB 三问不同源',
+                  renderAreaBudgets(uv))   // 无 GLB 三问也可能有 OBJ 源面积预算——不吞
       ;
       bindUvExtras(body);       // 缺图 onerror / 面积预算版切换（PNG 不进库）
       renderUVHot([], dir);   // 空态必须把热区面板收起来（165 F 项）——早退不渲染就会留着上一件的图
@@ -303,8 +316,8 @@ export function createUvPane(ctx) {
      </div>
        ${switched ? `<div class="uv-ptrnote" data-testid="vw-uv-ptrnote">指针件 <b>${esc(want)}.glb</b> 本身无贴图（${esc((ptrRow.check_quality || {}).code || 'NO_TEX')}），
        已自动选带贴图的 <b>${esc(stemOf(r))}.glb</b>；要看灰模件点位表第一行。</div>` : ''}
-     ${s35.html}
-     ${areaHtml}
+     ${foldBlock('s35', s35.label + ' · 绑骨前的 UV→贴图桥', s35.html)}
+     ${foldBlock('area', '连通件密度横评 · 与 GLB 三问不同源', areaHtml)}
      ${blocks}
      <table class="pt uv-tbl" data-testid="vw-uv-table"><tr>
        <th>GLB</th><th>岛</th><th>岛级 median</th><th>低密度岛（占表面）</th><th>大岛最糊</th>

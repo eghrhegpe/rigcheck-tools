@@ -46,8 +46,9 @@ window.addEventListener("error", function (ev) {
   <button data-testid="vw-tab-overview" data-tab="overview" data-tip="当前资产的状态、关键指标与下一步"><span class="nav-icon">◫</span><span class="nav-text">资产概览</span><span class="nav-stage">S0–S6</span></button>
   <button data-testid="vw-tab-refimg" data-tab="refimg" data-tip="素材：立绘、手办图、四视图与线稿"><span class="nav-icon">▣</span><span class="nav-text">素材</span><span class="nav-stage">S1</span></button>
   <button data-testid="vw-tab-variant" data-tab="variant" data-tip="变体：白模全量登记与 objdiff 对比"><span class="nav-icon">▤</span><span class="nav-text">变体</span><span class="nav-stage">S2</span></button>
-  <button data-testid="vw-tab-uv" data-tab="uv" data-tip="贴图 UV：绑骨前的 UV→贴图桥（S3.5）；岛数/texel/材质分档判据属 S5 本地精修"><span class="nav-icon">◈</span><span class="nav-text">贴图 UV</span><span class="nav-stage">S3.5</span></button>
-  <button data-testid="vw-tab-texture" data-tab="texture" data-tip="贴图与材质结构：PBR 槽位齐不齐、外链闭合、尺寸/2的幂/材质数·显存（docs/210）"><span class="nav-icon">◈</span><span class="nav-text">贴图材质</span><span class="nav-stage">S3.5</span></button>
+  <!-- 12-04：贴图材质并入 UV 页折叠区（全库 0 份 texture 读数，空 tab 只占导航位）。
+       旧深链 ?tab=texture 由 startTabFromUrl 映射到 uv 并展开该折叠区。 -->
+  <button data-testid="vw-tab-uv" data-tab="uv" data-tip="贴图 UV：绑骨前的 UV→贴图桥（S3.5）；岛数/texel/材质分档判据属 S5 本地精修；贴图材质结构并入本页折叠区"><span class="nav-icon">◈</span><span class="nav-text">贴图 UV</span><span class="nav-stage">S3.5</span></button>
   <div class="nav-label secondary" data-testid="vw-rail-group-bind">绑定侧 · S4–S6</div>
   <button data-testid="vw-tab-defect" data-tab="defect" data-tip="形变：3D 超线边与接缝定位（绑骨出库后）"><span class="nav-icon">◇</span><span class="nav-text">形变</span><span class="nav-stage">S4</span></button>
   <button data-testid="vw-tab-anim" data-tab="anim" data-tip="动作：逐帧超线边与骨归因"><span class="nav-icon">▶</span><span class="nav-text">动作</span><span class="nav-stage">S4</span></button>
@@ -255,27 +256,36 @@ window.addEventListener("error", function (ev) {
         <div id="animBody" data-testid="vw-anim-body"></div>
       </section>
 
+      <!-- 12-04 分层：主线（判词/三问/表）在最前，三个大块默认收起为一行标题，
+           贴图材质从独立空 tab 并进来成为第四个折叠区。details 原生可折叠，展开后
+           内部 testid 与交互全部保留，AI/脚本照旧能寻址。 -->
       <section id="pane-uv" data-testid="vw-pane-uv" class="pane">
         <div id="uvAsset" data-testid="vw-uv-asset" class="data-stamp stamp-time"></div>
         <div id="uvBody" data-testid="vw-uv-body"></div>
-        <div id="uvHot" data-testid="vw-uv-hot" class="uv-hot">
+
+        <details id="uvHot" data-testid="vw-uv-hot" class="uv-hot uv-fold">
+          <summary class="uv-fold-sum" data-testid="vw-uv-hot-fold"><b>热区定位</b><span class="uv-fold-hint">圆柱投影 · 会糊岛在身上的位置</span></summary>
           <div class="uv-hot-head">
-            <b>热区定位</b>
             <span id="uvHotPick" class="uv-hot-pick"></span>
             <span id="uvHotSrc" data-testid="vw-uv-hot-src" class="uv-hot-src"></span>
           </div>
           <div id="uvHotBody" data-testid="vw-uv-hot-body" class="uv-hot-body"></div>
-        </div>
-        <div class="uv-stage">
-          <canvas id="uvcv" data-testid="vw-uvcv" width="1200" height="560" role="img" aria-label="网格分块与贴图预览（非 UV 岛图）"></canvas>
-          <div class="uv-label top">网格分块预览 · 连通块着色 ≠ UV 岛（岛看上方分色图）</div>
-          <div id="uvtex" class="uv-label bottom"></div>
-        </div>
-      </section>
+        </details>
 
-      <section id="pane-texture" data-testid="vw-pane-texture" class="pane" style="display:none;">
-        <div id="texAsset" data-testid="vw-tex-asset" class="data-stamp stamp-time"></div>
-        <div id="texBody" data-testid="vw-tex-body"></div>
+        <details class="uv-stage uv-fold">
+          <summary class="uv-fold-sum" data-testid="vw-uv-stage-fold"><b>网格分块预览</b><span class="uv-fold-hint">连通块着色 ≠ UV 岛，岛看上方分色图</span></summary>
+          <div class="uv-stage-body">
+            <canvas id="uvcv" data-testid="vw-uvcv" width="1200" height="560" role="img" aria-label="网格分块与贴图预览（非 UV 岛图）"></canvas>
+            <div class="uv-label top">网格分块预览 · 连通块着色 ≠ UV 岛（岛看上方分色图）</div>
+            <div id="uvtex" class="uv-label bottom"></div>
+          </div>
+        </details>
+
+        <details id="uvTexFold" data-testid="vw-uv-tex-fold" class="uv-fold uv-tex-fold">
+          <summary class="uv-fold-sum" data-testid="vw-uv-tex-fold-sum"><b>贴图材质结构</b><span class="uv-fold-hint">PBR 槽位 · 外链闭合 · 尺寸/2 的幂 · 显存</span></summary>
+          <div id="texAsset" data-testid="vw-tex-asset" class="data-stamp stamp-time"></div>
+          <div id="texBody" data-testid="vw-tex-body"></div>
+        </details>
       </section>
 
       <section id="pane-ledger" data-testid="vw-pane-ledger" class="pane" style="display:none; flex-direction:column; padding:0;">

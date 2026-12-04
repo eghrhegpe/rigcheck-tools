@@ -132,6 +132,12 @@ let curOutfit = null, curGen = null;
 function startTabFromUrl() {
   const t = q.get('tab');
   if (t === 'part') { vTab = 'parts'; return 'variant'; }
+  // 12-04：贴图材质并入 UV 页。旧深链 ?tab=texture 不 404/不静默丢，落到 UV 页并展开该折叠区。
+  if (t === 'texture') {
+    const fold = document.getElementById('uvTexFold');
+    if (fold) fold.open = true;
+    return 'uv';
+  }
   const vt = q.get('vtab');
   if (t === 'variant' && V_TABS.includes(vt)) vTab = vt;
   const vm = q.get('vmode');   // 162：白模诊断模式深链
@@ -826,9 +832,7 @@ function applyGating() {
         why = `本资产 0 份 UV 读数：先跑 ${STAGE_CMD.uv}（或 variant_scan --asset 本件）`;
       // 210：texture 页同 UV 页口径——认「有没有读数」不认阶段指针（贴图读数出自生成源件，指针常停在 S3/S4）。
       // texture_reports 缺字段 = 旧 status.json，不锁（页内空态自给补跑命令）。
-      else if (k === 'texture' && curAsset.texture_reports === 0)
-        why = `本资产 0 份贴图结构读数：先跑 ${STAGE_CMD.texture}`;
-      else if (k !== 'uv' && k !== 'texture' && ptr < STAGE_MIN[k]) why = `指针 S${ptr} ＜ S${STAGE_MIN[k]}：本页要 S${STAGE_MIN[k]} 后的读数。解锁：${STAGE_CMD[k] || '先推进阶段指针'}`;
+      else if (k !== 'uv' && ptr < STAGE_MIN[k]) why = `指针 S${ptr} ＜ S${STAGE_MIN[k]}：本页要 S${STAGE_MIN[k]} 后的读数。解锁：${STAGE_CMD[k] || '先推进阶段指针'}`;
     }
     if (why) {
       b.classList.add('locked');
@@ -850,8 +854,10 @@ function renderStepper() {
         `<i class="${s === ptr ? 'now' : (ptr != null && s < ptr ? 'hit' : '')}">S${s}</i>`).join('')
     : '';
 }
+// 12-04：贴图材质并入 UV 页折叠区（全库 0 份 texture 读数，空 tab 白占导航位）。
+// renderTexturePane 保持独立域、只写 texAsset/texBody（现已移入 UV pane），仍由 AI 契约寻址。
 const TABFN = { overview: () => renderHome(), refimg: () => renderRefImg(), variant: () => renderVariant(),
-  anim: () => renderAnim(), uv: () => renderUVPane(), texture: () => renderTexturePane() };
+  anim: () => renderAnim(), uv: () => { renderUVPane(); renderTexturePane(); } };
 document.querySelectorAll('#rail button[data-tab]').forEach(b => b.onclick = () => {
   const t = b.dataset.tab;
   // 743：灰态点击不再被 disabled 吞掉，改成 toast 出灰因+解锁命令（aria-disabled 门控）
