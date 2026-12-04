@@ -494,7 +494,8 @@ def run(a) -> int:
             f"{r.get('part_top', 0):.2f}" if r.get("part_top") is not None else "—",
             face, r.get("rigfit", "—"))) + " |")
     if any(r.get("uv", 1) == 0 for r in rows):
-        print("\n提醒：零 UV 白模——贴图腿回生成端重出带 UV+PBR 的权威源（116）；"
+        print("\n提醒：零 UV 白模——单网格走 S3.5a 网页 Smart UV（Save 后导出 UV-only 件），"
+              "拆分件直接 S3.5b 贴图（skill `s3.5-uv`、docs/730）；"
               "朝向读数置信低时绑骨前逐件 objface --render 复核（别按本表定 import 轴）。")
     print(f"\n下一步：读数贴 `{a.asset}/说明.md`，阶段指针手写；`run.py table --write` 回填机读块。")
     return 0

@@ -1368,7 +1368,7 @@ async function renderVariantDiff(pm, dbox) {
 }
 
 /* ---------- 下一步建议（152）：把 part_peek/objdiff 现成读数组装成行动项，不算新数值。
-   口径全按 docs/119：可疑件→生成端局部重建；缺件靠多变体件清单 diff 发现；UV/贴图本地补不回。 */
+   口径全按 docs/119：可疑件→生成端局部重建；缺件靠多变体件清单 diff 发现；零 UV 单网格→S3.5a 网页展 UV，拆分件→S3.5b 贴图。 */
 // 身高带标签：刻度表 = BAND_EDGES（与 bandSpan 同一张表，非均分），标签 = BAND5，别另抄一份阈值。
 const bandLabel = b => BAND5[Math.min(4, Math.max(0, BAND_EDGES.filter(e => b >= e).length - 1))];
 /* 局部重绘候选（人工确认的候选，不是自动判据）：JSON 只登记「从哪版哪块来 / 图在哪 / 框在哪」，
@@ -1463,7 +1463,7 @@ async function renderVariantAdvice(pm, picks, dd) {
                 : `<b>没有命中${esc(regenLabel)}的件</b>（负体积/非流形本地修，薄壳属正常）。`}</div>`);
     } else {
       items.push(`<div style="margin-bottom:6px"><b style="color:#7bd88f">${esc(p.name)}</b>：无可疑件（拓扑健康）。
-        下一步 = 回对应生成端重生成带 UV+贴图的版本作权威源（119：UV/贴图本地补不回来）。</div>`);
+        下一步按形态分流：单网格零 UV 走 S3.5a 网页展 UV（Save 后导出），拆分件直接 S3.5b 贴图（119/s3.5-uv）。</div>`);
     }
   }
   if (per.some(p => p.full?.parts?.some(pt => pt.suspect))) {
@@ -1524,7 +1524,7 @@ async function renderVariantAdvice(pm, picks, dd) {
     }
   }
   items.push(`<div style="color:var(--dim); font-size:11px; margin-top:6px; border-top:1px solid var(--line); padding-top:4px">
-    💡 进入绑骨前：UV 与贴图一律由生成端给（本地取色四条路线全灭，602）；贴图要单图集 + 三角面（docs/116）。
+    💡 进入绑骨前：贴图由生成端/S3.5b 提供；单网格零 UV 走 S3.5a 网页展 UV（Save 后导出），拆分件直接贴图（602/730）；贴图要单图集 + 三角面（docs/116）。
     本面板只组装探针现成读数，判据全文见 docs/119。</div>`);
   return `<div style="color:#fff; font-size:13px; margin-bottom:4px">🧭 下一步建议（119 口径）</div>${items.join('')}`;
 }

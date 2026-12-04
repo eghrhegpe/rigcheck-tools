@@ -322,7 +322,7 @@ export function createUvPane(ctx) {
     if (!rs.length) {
       body.innerHTML = `${resourceBar(s35, uv)}${skipNote}<div class="guide">该资产尚无三问读数（有贴图/密度字段的 GLB 读数）。登记：<br>
       <code>python _rigcheck\\variant_scan.py --asset "${dir}"</code>（认 files.glb 指针跑 glb_uv_peek --json）<br>
-      白模/零 UV 件属正常——贴图等生成端（602/119），本页等带贴图 GLB 交付件。</div>`;
+      白模/零 UV 件属正常形态——单网格走 S3.5a 网页 Smart UV，拆分件直接 S3.5b（602/730）；本页等带贴图 GLB 交付件。</div>`;
       renderUVHot([], dir);   // 空态必须把热区面板收起来（165 F 项）——早退不渲染就会留着上一件的图
       bindResourceBar(body);
       return;

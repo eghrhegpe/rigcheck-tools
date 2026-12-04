@@ -98,7 +98,7 @@ def fit_obj(path: str, bones: int | None = None):
         except Exception as e:
             det += f"；岛数判据异常 {type(e).__name__}"
         row(lvl, "UV", det,
-            "岛数超闸门：不做岛选拆件/反投烘贴图（602/106）；UV+贴图由生成端给" if lvl == "WARN" else "")
+            "岛数超闸门：不做岛选拆件/反投烘贴图（602/106）；贴图走生成端/S3.5b" if lvl == "WARN" else "")
 
     # ⑤ 翻面 / 薄片（400/600 的体检项，绑骨摆动时会暴露）
     if p["flip_edges"] or p["sheet_comps"] or p["neg_vol_comps"]:
