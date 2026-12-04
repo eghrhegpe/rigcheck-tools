@@ -160,7 +160,8 @@ function startTabFromUrl() {
 // PAGE_META → js/configs.js（拆分第四批）。
 function showPane(k) {
   const leavingVariant = curTab === 'variant' && k !== 'variant';
-  const leavingUV = curTab === 'uv' && k !== 'uv';   // 12-04 P0：UV 判读可能持有借来的 #viewport
+  // P0/P1/P2：UV 判读、面积预算、动作页都可能持有借来的单例视口；离开任一个都按 borrower 归还。
+  const leavingBorrowed = k !== curTab && (curTab === 'uv' || curTab === 'anim');
   curTab = k;
   document.querySelectorAll('#rail button[data-tab]').forEach(x => {
     const on = x.dataset.tab === k;
@@ -175,7 +176,7 @@ function showPane(k) {
     if (el) el.style.display = (p === k) ? (flex ? 'flex' : 'block') : 'none';
   }
   // 离开借走视口的页：退出四版同看、按 borrower 归还；回形变页按 S2–S3 图层重铺
-  if (leavingVariant || leavingUV) {
+  if (leavingVariant || leavingBorrowed) {
     if (leavingVariant && typeof exitQuad === 'function') exitQuad();
     releaseViewport();
     if (k === 'defect') setStageLayers('defect');
@@ -261,6 +262,26 @@ function setAreaView(which) {
     return;
   }
   setVariantView(which === 'front' ? 'front' : 'side');
+}
+
+/* 12-04 P2：动作卡就地 3D——此前点卡必跳形变页，逐帧撕裂得在两页之间来回找。
+   数据仍走同一份 animdefect JSON（不另算姿态），只是把单例视口借到动作页；
+   形变页的 dTab 同步设为 3d，切回去时视口已归还到 #dViewStage，状态连续。 */
+async function openAnim3D(f, dir) {
+  if (!f) return;
+  // 动作卡只在本资产的动作页出现，curAsset 已经是它——不要再走首页那条 setAsset/findAsset
+  // 路径（findAsset 是初始化块内的局部函数，这里引用会在点卡时 ReferenceError）。
+  await switchData(f, { force: true });   // 不传 tab：留在动作页
+  dTab = '3d';
+  setDefectTab('3d');                    // 铺形变图层 + 姿态叠加（视口稍后搬走）
+  if (!borrowViewport($('anim3dHost'), 'anim')) return;
+  const base = String(f).replace(/\\/g, '/').split('/').pop().replace(/\.json$/i, '');
+  const nm = $('anim3dName'), mt = $('anim3dMeta');
+  if (nm) nm.textContent = base;
+  if (mt) mt.textContent = `${(D.poses || []).length} 帧 · gate ${gate ?? '—'}mm · 读数 animdefect`;
+  setDMode('heat');                      // 动作页要看的是形变热力，不是默认素模
+  requestAnimationFrame(resize);
+  $('anim3dHost')?.scrollIntoView({ block: 'nearest' });
 }
 
 /* ---------- 白模 3D 就地渲染（C）：白模专用面板 + 借视口，渲染器单例不动 ----------
@@ -530,6 +551,9 @@ function setDMode(mode, quiet = false) {
     const lb = r.closest('label');
     if (lb) lb.classList.toggle('on', on);
   });
+  // P2：动作页就地 3D 的两个按钮与形变页 dmode 同一状态，别两处显示不一致。
+  $('anim3dHeat')?.classList.toggle('on', mode === 'heat');
+  $('anim3dClay')?.classList.toggle('on', mode === 'clay');
   applySurface();
   renderDefLegend();
   if (!quiet) syncUrl();
@@ -1752,10 +1776,10 @@ async function renderAnim() {
     (ads.length ? `<div style="margin-top:10px">${ads.map(m =>
       `<button class="adb chipbtn" data-f="${esc(m.file)}" data-testid="vw-anim-card" data-file="${esc(m.file)}">
         ◇ ${esc(m.name)}（${m.poses || '?'}帧 · 最坏 <b style="color:${sevCss(m.sev_max, m.gate_mm || agate)}">${m.sev_max ?? '?'}</b>mm · ${m.kb}KB）</button>`).join('')}
-      <div style="color:var(--dim); font-size:11px">${esc(matchNote(hit.how, '动作逐帧'))} · 点开 = 载入「形变」页逐帧 3D 看撕裂位置与骨归因（506）</div></div>`
+      <div style="color:var(--dim); font-size:11px">${esc(matchNote(hit.how, '动作逐帧'))} · 点开 = 在本页就地 3D 逐帧看撕裂位置与骨归因（506），可拖动旋转、点姿态切换</div></div>`
       : `<div style="color:var(--dim); font-size:11px; margin-top:8px">${esc(matchNote(hit.how, '动作逐帧'))}。要 3D 复核撕裂：
         台账→进门分析→「出动作 defect 数据」。</div>`);
-  body.querySelectorAll('.adb').forEach(b => b.onclick = () => gotoDefect(b.dataset.f, dir));
+  body.querySelectorAll('.adb').forEach(b => b.onclick = () => openAnim3D(b.dataset.f, dir));
 }
 
 /* ---------- 资产 ↔ defect/animdefect 匹配（R13-F2/F3 重写） ----------
@@ -4370,6 +4394,10 @@ pageTabs.wire();      // 12-04：标题栏页内 tab 方向键漫游（素材页
   for (const [id, view] of [['uvAreaFront', 'front'], ['uvAreaSide', 'side'], ['uvAreaTop', 'top']]) {
     const b = $(id); if (b) b.onclick = () => setAreaView(view);
   }
+  const anClose = $('anim3dClose');
+  if (anClose) anClose.onclick = () => { releaseViewport(); requestAnimationFrame(resize); };
+  if ($('anim3dHeat')) $('anim3dHeat').onclick = () => setDMode('heat');
+  if ($('anim3dClay')) $('anim3dClay').onclick = () => setDMode('clay');
 })();
 setDefectTab(dTab);
 renderSourcesHook();   // 首屏的 renderSources 跑在 loadJson 之前，DATA/归属注记要按真数据重画一次（R13-F7）

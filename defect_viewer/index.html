@@ -262,6 +262,17 @@ window.addEventListener("error", function (ev) {
 
       <section id="pane-anim" data-testid="vw-pane-anim" class="pane">
         <div id="animAsset" data-testid="vw-anim-asset" class="data-stamp"></div>
+        <!-- 12-04 P2：动作页就地 3D——点动作卡不再跳形变页。借同一单例视口，
+             宿主复用 .uv3d-host 的 flex 列样式（#viewport 靠 flex:1 取高）。 -->
+        <div id="anim3dHost" class="uv3d-host" data-testid="vw-anim-3d-host" hidden>
+          <div class="uv3d-bar">
+            <b id="anim3dName">—</b><span id="anim3dMeta" class="uv3d-meta"></span>
+            <span class="uv3d-spacer"></span>
+            <button type="button" id="anim3dHeat" data-testid="vw-anim-3d-heat" title="按逐帧最坏边长增量看形变热力">热力</button>
+            <button type="button" id="anim3dClay" data-testid="vw-anim-3d-clay" title="素模看几何与超线边">素模</button>
+            <button type="button" id="anim3dClose" data-testid="vw-anim-3d-close" title="收起 3D，归还单例视口">收起 ✕</button>
+          </div>
+        </div>
         <div id="animBody" data-testid="vw-anim-body"></div>
       </section>
 
