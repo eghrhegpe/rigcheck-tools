@@ -127,17 +127,15 @@ let curAsset = null, curNext = '', curTab = 'overview', ledSec = 'assets';
 let dTab = 'overview', _d3dAutoFocused = false, _dReady = false;
 // 次级维度（159）：主档仍是 dir；服装/生成源是资产内两级归属，选择随资产切换复位。
 let curOutfit = null, curGen = null;
+// 12-04：旧深链 ?tab=texture 落到 UV 页贴图 tab 的暂存值（startTabFromUrl 早于初始化块，不能用 const 后置）
+let uvTabInit = null;
 // 161：旧深链 ?tab=part 兼容——分件已并入变体页第五 tab，阶段轴不再有独立入口。
 // ?vtab=parts 可直接落到分件预期；其余 vtab 值同样按 V_TABS 白名单还原。
 function startTabFromUrl() {
   const t = q.get('tab');
   if (t === 'part') { vTab = 'parts'; return 'variant'; }
-  // 12-04：贴图材质并入 UV 页。旧深链 ?tab=texture 不 404/不静默丢，落到 UV 页并展开该折叠区。
-  if (t === 'texture') {
-    const fold = document.getElementById('uvTexFold');
-    if (fold) fold.open = true;
-    return 'uv';
-  }
+  // 12-04：贴图材质并入 UV 页第五 tab。旧深链 ?tab=texture 不 404/不静默丢，落到 UV 页并选中贴图 tab。
+  if (t === 'texture') { uvTabInit = 'texture'; return 'uv'; }
   const vt = q.get('vtab');
   if (t === 'variant' && V_TABS.includes(vt)) vTab = vt;
   const vm = q.get('vmode');   // 162：白模诊断模式深链
@@ -175,7 +173,7 @@ function showPane(k) {
     if (k === 'defect') setStageLayers('defect');
   }
   renderPageHeader();
-  if (k === 'refimg') setPageTab(pageTabs.active());   // 12-04：恢复素材页上次子 tab（refs/new），面板显隐与 tab 选态同步
+  if (k === 'refimg' || k === 'uv') setPageTab(pageTabs.active());   // 12-04：恢复素材/UV 页上次子 tab，面板显隐与 tab 选态同步
   if (k === 'defect') setDefectTab(dTab);   // 163：恢复上次的子页（默认概览），隐藏态与尺寸一起重算
   if (k === 'defect' || (k === 'variant' && $('v3dHost') && !$('v3dHost').hidden)) requestAnimationFrame(resize);
   emitStateHook();   // 208：tab/vtab/vmode 是快照字段——切页必刷，初始化期是空实现不会踩 TDZ
@@ -881,9 +879,11 @@ document.querySelectorAll('#rail button[data-tab]').forEach(b => b.onclick = () 
 // 142/E4：默认首屏=素材页（治 P1）；?tab= 深链恢复阶段轴位置（切页不丢状态）
 {
   const _t0 = startTabFromUrl();
-  // 12-04：?rtab=new 直达素材页「新建资产」子 tab（与 ?vtab= 同范式）
-  const _rt = new URLSearchParams(location.search).get('rtab');
-  pageTabs.setActiveFromUrl(_rt);
+  // 12-04：?rtab=new 直达素材页「新建资产」；?utab=bridge 直达 UV 页 S3.5 桥接。
+  // 旧深链 ?tab=texture 由 startTabFromUrl 暂存 uvTabInit='texture'，也走 utab 通道。
+  const _sub = _t0 === 'uv' ? (uvTabInit || new URLSearchParams(location.search).get('utab'))
+                            : new URLSearchParams(location.search).get('rtab');
+  pageTabs.setActiveFromUrl(_sub);
   showPane(_t0 && PANESET.includes(_t0) ? _t0 : 'overview');
 }
 
@@ -1029,7 +1029,8 @@ const noAsset = (el, id) => { el.innerHTML = `<div class="irep">先在顶栏/抽
 // 拆分第七批：uv/texture 两页域的外提接线。ctx 顶层 let（curAsset/metas/DATA/curOutfit）走 getter
 // 调用时求值，bandLabel/drawUV 也走 getter（定义在本文件更晚处），规避 152 那族 TDZ。
 const makeUvCtx = () => ({ $, curAsset: () => curAsset, metas: () => metas, DATA: () => DATA,
-  curOutfit: () => curOutfit, noAsset, hdrAge, vlog, drawUV: () => drawUV(), bandLabel: b => bandLabel(b) });
+  curOutfit: () => curOutfit, noAsset, hdrAge, vlog, drawUV: () => drawUV(), bandLabel: b => bandLabel(b),
+  setUvTab: k => setPageTab(k) });   // 12-04：S3.5「定位权威源」从桥接 tab 切到判读 tab
 const makeTexCtx = () => ({ $, curAsset: () => curAsset, noAsset, hdrAge, vlog });
 renderUVPane = createUvPane(makeUvCtx()).renderUVPane;
 renderTexturePane = createTexturePane(makeTexCtx()).renderTexturePane;
@@ -3342,6 +3343,9 @@ function syncUrl(opts = {}) {
   // 12-04：素材页内部 tab 进 URL —— ?tab=refimg&rtab=new 直达新建资产（默认 refs 不写）
   const _rt = curTab === 'refimg' ? pageTabs.active() : 'refs';
   if (_rt !== 'refs') p.set('rtab', _rt); else p.delete('rtab');
+  // 12-04：UV 页五 tab 进 URL —— ?tab=uv&utab=bridge 直达 S3.5 桥接（默认 read 不写）
+  const _ut = curTab === 'uv' ? pageTabs.active() : 'read';
+  if (_ut !== 'read') p.set('utab', _ut); else p.delete('utab');
   // 161：变体页内部 tab 进 URL —— ?tab=variant&vtab=parts 可直接深链到分件预期
   if (curTab === 'variant' && vTab !== 'overview') p.set('vtab', vTab); else p.delete('vtab');
   // 194：台账子页也进 URL——?tab=ledger&sec=crit 直接深链锐评台账（脚本不必模拟点 tab）
@@ -3844,6 +3848,7 @@ function snapshot() {
     gen: curGen || null,
     tab: curTab,
     vtab: curTab === 'variant' ? vTab : null,
+    utab: curTab === 'uv' ? pageTabs.active() : null,
     vmode: curTab === 'variant' && vTab === '3d' ? vMode : null,
     // 744：形变页表面着色单选——含回落态（选了 comp/sus 但本读数无该数据 → effDMode 回落 heat），
     // 脚本据此区分「真热力」与「comp 无数据被迫回落」。

@@ -260,32 +260,35 @@ window.addEventListener("error", function (ev) {
            贴图材质从独立空 tab 并进来成为第四个折叠区。details 原生可折叠，展开后
            内部 testid 与交互全部保留，AI/脚本照旧能寻址。 -->
       <section id="pane-uv" data-testid="vw-pane-uv" class="pane">
-        <div id="uvAsset" data-testid="vw-uv-asset" class="data-stamp stamp-time"></div>
-        <div id="uvBody" data-testid="vw-uv-body"></div>
-
-        <details id="uvHot" data-testid="vw-uv-hot" class="uv-hot uv-fold">
-          <summary class="uv-fold-sum" data-testid="vw-uv-hot-fold"><b>热区定位</b><span class="uv-fold-hint">圆柱投影 · 会糊岛在身上的位置</span></summary>
-          <div class="uv-hot-head">
-            <span id="uvHotPick" class="uv-hot-pick"></span>
-            <span id="uvHotSrc" data-testid="vw-uv-hot-src" class="uv-hot-src"></span>
+        <!-- 12-04 五 tab 按数据源分：判读/S3.5/源选版/定位/贴图材质。上提到标题栏 #pageTabs，
+             生成式 tab 由 page_tabs.js 按 UV_TAB_SPECS 渲染，这里只放五个 tabpanel。 -->
+        <div id="uvViewRead" data-testid="vw-uv-view-read" class="uv-vpane" role="tabpanel">
+          <div id="uvAsset" data-testid="vw-uv-asset" class="data-stamp stamp-time"></div>
+          <div id="uvBody" data-testid="vw-uv-body"></div>
+        </div>
+        <div id="uvViewBridge" data-testid="vw-uv-view-bridge" class="uv-vpane" role="tabpanel" hidden>
+          <div id="uvBridgeBody" data-testid="vw-uv-bridge-body"></div>
+        </div>
+        <div id="uvViewArea" data-testid="vw-uv-view-area" class="uv-vpane" role="tabpanel" hidden>
+          <div id="uvAreaBody" data-testid="vw-uv-area-body"></div>
+        </div>
+        <div id="uvViewLocate" data-testid="vw-uv-view-locate" class="uv-vpane" role="tabpanel" hidden>
+          <div id="uvHot" data-testid="vw-uv-hot" class="uv-hot">
+            <div class="uv-hot-head"><b>热区定位</b>
+              <span id="uvHotPick" class="uv-hot-pick"></span>
+              <span id="uvHotSrc" data-testid="vw-uv-hot-src" class="uv-hot-src"></span></div>
+            <div id="uvHotBody" data-testid="vw-uv-hot-body" class="uv-hot-body"></div>
           </div>
-          <div id="uvHotBody" data-testid="vw-uv-hot-body" class="uv-hot-body"></div>
-        </details>
-
-        <details class="uv-stage uv-fold">
-          <summary class="uv-fold-sum" data-testid="vw-uv-stage-fold"><b>网格分块预览</b><span class="uv-fold-hint">连通块着色 ≠ UV 岛，岛看上方分色图</span></summary>
-          <div class="uv-stage-body">
+          <div class="uv-stage">
             <canvas id="uvcv" data-testid="vw-uvcv" width="1200" height="560" role="img" aria-label="网格分块与贴图预览（非 UV 岛图）"></canvas>
             <div class="uv-label top">网格分块预览 · 连通块着色 ≠ UV 岛（岛看上方分色图）</div>
             <div id="uvtex" class="uv-label bottom"></div>
           </div>
-        </details>
-
-        <details id="uvTexFold" data-testid="vw-uv-tex-fold" class="uv-fold uv-tex-fold">
-          <summary class="uv-fold-sum" data-testid="vw-uv-tex-fold-sum"><b>贴图材质结构</b><span class="uv-fold-hint">PBR 槽位 · 外链闭合 · 尺寸/2 的幂 · 显存</span></summary>
+        </div>
+        <div id="uvViewTexture" data-testid="vw-uv-view-texture" class="uv-vpane" role="tabpanel" hidden>
           <div id="texAsset" data-testid="vw-tex-asset" class="data-stamp stamp-time"></div>
           <div id="texBody" data-testid="vw-tex-body"></div>
-        </details>
+        </div>
       </section>
 
       <section id="pane-ledger" data-testid="vw-pane-ledger" class="pane" style="display:none; flex-direction:column; padding:0;">

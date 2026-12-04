@@ -9,7 +9,7 @@ import { cacheGet, cacheSet, cacheDel, cachedJson } from './cache.js';
 import { UV_Q, UV_DISPOSE, UV_CODE_CLASS, uvDispose,
   UV_HOT_COLORS, UV_HOT_LEGEND, UV_DISPOSE_METHOD_MUTED, UV_ISLAND_GATE, UV_REV,
   UV_BLUR_PX_PER_M, UV_AMPLE_PX_PER_M, UV_OVER_PX_PER_M,
-  BAND5, BAND_EDGES, glbStemOf, matchNote, UV_FOLD_BY_KEY } from './configs.js';
+  BAND5, BAND_EDGES, glbStemOf, matchNote } from './configs.js';
 
 export function createUvPane(ctx) {
   // 稳定函数：解构取一次即可（ctx 里它们都是 app 顶层箭头/函数，引用不变）。
@@ -115,7 +115,7 @@ export function createUvPane(ctx) {
         <span class="s35-body"><b>局部重试窗口已关</b> · 本卡在登记 = 已进 S3.5；网页局部重试只在白模阶段可用（每版 3 次），
         进 UV/贴图后作废回不去（docs/729）。缺件 → 接受记 <code>known_limits</code> 或回生成端重做一版重走 S3。</span></div>
       ${src ? `<div class="s35-src">权威源：<code>${esc(src)}</code>
-        ${stem ? `<button type="button" class="s35-goto" data-testid="vw-s35-goto" data-stem="${esc(stem)}">在下方表里定位这份 UV 读数</button>` : ''}</div>` : ''}
+        ${stem ? `<button type="button" class="s35-goto" data-testid="vw-s35-goto" data-stem="${esc(stem)}">切到判读 tab 定位这份 UV 读数</button>` : ''}</div>` : ''}
       ${xcheck}${rows}</section>`,
       src: stem
     };
@@ -164,18 +164,8 @@ export function createUvPane(ctx) {
       ${pick}${html}</section>`;
   }
 
-  /* 12-04 分层：大块默认收起，标题直接带状态（S3.5 登记数 / 面积预算版数）。
-     用原生 details：键盘可开合、展开后内部 testid 与按钮全部照旧。 */
-  const foldBlock = (key, hint, inner) => {
-    const spec = UV_FOLD_BY_KEY[key];
-    return inner
-      ? `<details class="uv-fold" data-testid="${spec.testid}">
-           <summary class="uv-fold-sum"><b>${esc(spec.title)}</b><span class="uv-fold-hint">${esc(hint)}</span></summary>
-           ${inner}</details>`
-      : '';
-  };
-
-  /* 缺图 onerror + 面积预算版切换：PNG 不进库，主流程与「无 GLB 三问」早退分支共用。 */
+  /* 缺图 onerror + 面积预算版切换：PNG 不进库，主流程与「无 GLB 三问」早退分支共用。
+     12-04 五 tab 后调用方传的是各 tabpanel 的 body，函数本身不关心容器是谁。 */
   function bindUvExtras(body) {
     body.querySelectorAll('[data-testid="vw-uv-map"]').forEach(map => {
       map.onerror = () => {
@@ -217,6 +207,9 @@ export function createUvPane(ctx) {
       .then(v => { cacheSet('uv', dir, v); return v; }));
     const uv = await cacheGet('uv', dir);
     hdrAge('uvAsset', dir, 'uv', dir);
+    // 五 tab 各自独立容器：换资产/重渲染时先清空，避免上一件的 S3.5/面积预算残留在新件里
+    const bridge = $('uvBridgeBody'), area = $('uvAreaBody');
+    bridge.innerHTML = ''; area.innerHTML = '';
     if (uv.error) { body.innerHTML = `<div class="irep">⚠ ${uv.error}</div>`; renderUVHot([], dir); return; }
     const rs0 = uv.reports || [];
     // 评审 B4-#6（2026-12-02）：_uvreports glob 整个 reports/uv/<资产>/，B4 归口后 OBJ 生成源的
@@ -229,14 +222,15 @@ export function createUvPane(ctx) {
       body.insertAdjacentHTML('afterbegin',
         `<div class="irep">已隐去 ${skipped} 份 OBJ 生成源读数（uv_peek，无 GLB 三问字段）——白模岛数看变体页「UV 岛数」块。</div>`);
     }
+    // S3.5 桥接与面积预算各有独立 tab：即使无 GLB 三问，也照常渲染（OBJ 源选版不依赖 GLB 读数）
+    const s35 = await renderS35Bridge(dir, rs);
+    bridge.innerHTML = s35.html;
+    area.innerHTML = renderAreaBudgets(uv);
+    bindUvExtras(area);   // 面积预算缺图 onerror / 版切换（PNG 不进库）
     if (!rs.length) {
       body.innerHTML = `<div class="guide">该资产指针 GLB 尚无 UV 读数。登记：<br>
       <code>python _rigcheck\\variant_scan.py --asset "${dir}"</code>（认 files.glb 指针跑 glb_uv_peek --json）<br>
-      白模/零 UV 件属正常——贴图等生成端（602/119），本页等 GLB 交付件。</div>`
-      + foldBlock('area', 'OBJ 源选版读数 · 与本页 GLB 三问不同源',
-                  renderAreaBudgets(uv))   // 无 GLB 三问也可能有 OBJ 源面积预算——不吞
-      ;
-      bindUvExtras(body);       // 缺图 onerror / 面积预算版切换（PNG 不进库）
+      白模/零 UV 件属正常——贴图等生成端（602/119），本页等 GLB 交付件。</div>`;
       renderUVHot([], dir);   // 空态必须把热区面板收起来（165 F 项）——早退不渲染就会留着上一件的图
       return;
     }
@@ -266,8 +260,6 @@ export function createUvPane(ctx) {
     const ptrRow = rs.find(isPtr);
     const switched = want && !isPtr(r) && !!ptrRow;   // 自动从指针件切走的场合必须披露
     const revBad = !!UV_REV_EXPECT && (r.rev || '') !== UV_REV_EXPECT;
-    const s35 = await renderS35Bridge(dir, rs);
-    const areaHtml = renderAreaBudgets(uv);
     const isl = r.island_density || {}, td = r.texel_density_px_per_m || {};
     const num = (k, v, unit) => `<span class="k">${k}</span> <span class="v">${v ?? '—'}${unit || ''}</span>`;
 
@@ -316,8 +308,6 @@ export function createUvPane(ctx) {
      </div>
        ${switched ? `<div class="uv-ptrnote" data-testid="vw-uv-ptrnote">指针件 <b>${esc(want)}.glb</b> 本身无贴图（${esc((ptrRow.check_quality || {}).code || 'NO_TEX')}），
        已自动选带贴图的 <b>${esc(stemOf(r))}.glb</b>；要看灰模件点位表第一行。</div>` : ''}
-     ${foldBlock('s35', s35.label + ' · 绑骨前的 UV→贴图桥', s35.html)}
-     ${foldBlock('area', '连通件密度横评 · 与 GLB 三问不同源', areaHtml)}
      ${blocks}
      <table class="pt uv-tbl" data-testid="vw-uv-table"><tr>
        <th>GLB</th><th>岛</th><th>岛级 median</th><th>低密度岛（占表面）</th><th>大岛最糊</th>
@@ -345,20 +335,23 @@ export function createUvPane(ctx) {
           : own === 'own' ? `本资产 ${esc((ctx.DATA() || '').split('/').pop())}`
           : '未载入——到台账→数据源选一件 defect';
         return `<div class="uv-srcnote ${own === 'foreign' ? 'bad' : ''}" data-testid="vw-uv-srcnote">
-           下方<b>网格分块预览</b>（不是 UV 岛图）读的是 <b>defect 数据</b>：${tag}。
+           <b>定位 tab</b>里的<b>网格分块预览</b>（不是 UV 岛图）读的是 <b>defect 数据</b>：${tag}。
            ${own === 'foreign' ? '换资产不会自动换 defect，别把它的贴图与分块当本件读数。' : ''}
            它回答「网格分几块」，<b>不回答 UV 岛</b>——岛请看 ② 观感块里的岛分色图，岛数以本表为准（139 五轮）。`;
       })()}`;
-    // S3.5 卡的「定位权威源」按钮：直接切到那份读数，不让用户自己去表里找对应行。
-    body.querySelectorAll('[data-testid="vw-s35-goto"]').forEach(b => {
+    // S3.5 卡的「定位权威源」按钮：切到判读 tab 并选中那份读数，不让用户自己去表里找对应行。
+    bridge.querySelectorAll('[data-testid="vw-s35-goto"]').forEach(b => {
       b.onclick = () => {
         const i = rs.findIndex(x => stemOf(x) === b.dataset.stem);
-        if (i >= 0) { _uvSel = i; _uvManual = { dir, stem: b.dataset.stem }; renderUVPane(); }
+        if (i >= 0) {
+          _uvSel = i; _uvManual = { dir, stem: b.dataset.stem }; renderUVPane();
+          ctx.setUvTab?.('read');   // 12-04 五 tab：按钮在 S3.5 页，表在判读页，得切过去才看得见
+        }
         else vlog('S3.5 权威源读数不在表里：' + b.dataset.stem, false);
       };
     });
     // R41-F3：目视三态写回（docs/1007 第四步）。按钮只由人点——AI 的动作止于出图+读快照。
-    body.querySelectorAll('[data-testid="vw-s35-verdict"]').forEach(b => {
+    bridge.querySelectorAll('[data-testid="vw-s35-verdict"]').forEach(b => {
       b.onclick = async () => {
         const id = b.dataset.id, state = b.dataset.state;
         let note = '';

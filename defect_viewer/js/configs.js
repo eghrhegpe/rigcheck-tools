@@ -44,13 +44,16 @@ export const R_TAB_SPECS = [
   { key: 'new',  testid: 'vw-refimg-tab-new',  panel: 'refViewNew',  label: '新建资产' },
 ];
 
-// 12-04 UV 页大块折叠区的标题行：生成式静态 testid，字面量只在这里声明一次（契约门禁要求）。
-// 与 V_TAB_SPECS/R_TAB_SPECS 同范式——DOM 由 uv.js 模板生成，但 testid 不散落在模板参数里。
-export const UV_FOLD_SPECS = [
-  { key: 's35',  testid: 'vw-uv-s35-fold',  title: 'S3.5 桥接检查' },
-  { key: 'area', testid: 'vw-uv-area-fold', title: 'UV 面积预算' },
+// 12-04 UV 页五 tab（按数据源分，不是按阅读链分）：判读=GLB 三问主线 / S3.5 桥接=人工登记卡 /
+// 源选版=OBJ 面积预算 / 定位=热区+网格分块 / 贴图材质=texture 读数。折叠藏不掉数据，平级视图用 tab 分开。
+// 与 V_TAB_SPECS/R_TAB_SPECS 同范式——testid 字面量只在这里声明一次（契约门禁要求）。
+export const UV_TAB_SPECS = [
+  { key: 'read',    testid: 'vw-uv-tab-read',    panel: 'uvViewRead',    label: '判读' },
+  { key: 'bridge',  testid: 'vw-uv-tab-bridge',  panel: 'uvViewBridge',  label: 'S3.5 桥接' },
+  { key: 'area',    testid: 'vw-uv-tab-area',    panel: 'uvViewArea',    label: '源选版' },
+  { key: 'locate',  testid: 'vw-uv-tab-locate',  panel: 'uvViewLocate',  label: '定位' },
+  { key: 'texture', testid: 'vw-uv-tab-texture', panel: 'uvViewTexture', label: '贴图材质' },
 ];
-export const UV_FOLD_BY_KEY = Object.fromEntries(UV_FOLD_SPECS.map(s => [s.key, s]));
 export const PAGE_META = {
   overview: [null, '当前资产', '现状 · 关键读数 · 下一步', []],
   refimg: [null, '参考图与输入素材', '立绘 / 四视图 / 手办图 / 线稿', R_TAB_SPECS],
@@ -59,7 +62,7 @@ export const PAGE_META = {
   // 统一成「形变定位」，副标题直接写三步路径。
   defect: [null, '形变定位', '先看结论 → 点姿态进 3D 对准最坏边 → 读数表逐边核对', []],
   anim: [null, '动作验收', '动画段 · 逐帧最坏形变', []],
-  uv: [null, '贴图与 UV', '绑骨前的 UV→贴图桥（S3.5）· 岛数/texel/材质分档判据（S5）· 贴图材质结构折叠区（docs/210）', []],
+  uv: [null, '贴图与 UV', '判读 · S3.5 桥接 · 源选版 · 定位 · 贴图材质（五视图按数据源分）', UV_TAB_SPECS],
   ledger: [null, '资产与读数台账', '全库状态 · 进门分析 · 读数来源 · 锐评台账', []],
 };
 

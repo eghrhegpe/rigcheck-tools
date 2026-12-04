@@ -84,8 +84,9 @@ def main():
             # 不算缺失，但也不放过：下面专门导航到 tab=uv 逐个查活 DOM。
             deferred = {"vw-uv-q-method", "vw-uv-q-quality", "vw-uv-q-cost",
                         "vw-tex-q-slots", "vw-tex-q-cost",
-                        # 12-04：两个折叠标题行由 uv.js 模板生成，进 UV 页才在活 DOM 里
-                        "vw-uv-s35-fold", "vw-uv-area-fold"}
+                        # 12-04：UV 五 tab 由 page_tabs.js 按 UV_TAB_SPECS 生成，进 UV 页才在活 DOM 里
+                        "vw-uv-tab-read", "vw-uv-tab-bridge", "vw-uv-tab-area",
+                        "vw-uv-tab-locate", "vw-uv-tab-texture"}
             missing = sorted(set(static_ids) - set(dom_ids) - deferred)
             check("静态 testid 全部出现在活 DOM 里", not missing,
                   f"{len(static_ids)} 个声明，DOM 缺 {len(missing)}：{missing[:8]}"
@@ -169,10 +170,13 @@ def main():
                 ".map(e=>e.getAttribute('data-testid')))") or "[]")
             need_uv = [t for t in ("vw-uv-verdict", "vw-uv-q-method", "vw-uv-q-quality",
                                    "vw-uv-q-cost", "vw-uv-table", "vw-uv-row",
-                                   # 12-04 分层：S3.5 卡总是生成折叠标题，面积预算按读数生成
-                                   "vw-uv-s35-fold")
+                                   # 12-04 五 tab：五个 tab 按钮与五个 tabpanel 都在活 DOM 里
+                                   "vw-uv-tab-read", "vw-uv-tab-bridge", "vw-uv-tab-area",
+                                   "vw-uv-tab-locate", "vw-uv-tab-texture",
+                                   "vw-uv-view-read", "vw-uv-view-bridge", "vw-uv-view-area",
+                                   "vw-uv-view-locate", "vw-uv-view-texture")
                        if t not in dom_uv]
-            check("UV 页三问块与对照表出现在活 DOM 里", not need_uv,
+            check("UV 页三问/对照表/五 tab 与 tabpanel 出现在活 DOM 里", not need_uv,
                   f"UV 页 {len(dom_uv)} 个 testid，缺 {need_uv}")
             img = await ev("(function(){var i=document.querySelector('[data-testid=\"vw-uv-map\"]');"
                            "return i?JSON.stringify([i.hidden,i.naturalWidth,i.currentSrc]):'';})()")
