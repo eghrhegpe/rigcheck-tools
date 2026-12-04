@@ -129,13 +129,14 @@ window.addEventListener("error", function (ev) {
               </details>
               <details class="layer-section" open><summary>诊断模式</summary>
                 <!-- 746：一个 details 里三个维度混排，看不出哪些是一伙的——补组标签（同形变页 tg-group） -->
-                <div class="tg-group">着色（互斥五选一）</div>
+                <div class="tg-group">着色（互斥六选一）</div>
                 <div id="vModes" class="seg-modes" role="group" aria-label="白模诊断模式">
                   <button class="vmode" data-mode="clay" data-testid="vw-vmode-clay" aria-pressed="false">素模</button>
                   <button class="vmode" data-mode="comp" data-testid="vw-vmode-comp" aria-pressed="false">连通块</button>
                   <button class="vmode on" data-mode="sus" data-testid="vw-vmode-sus" aria-pressed="true">可疑件</button>
                   <button class="vmode" data-mode="flags" data-testid="vw-vmode-flags" aria-pressed="false">判据分色</button>
                   <button class="vmode" data-mode="band" data-testid="vw-vmode-band" aria-pressed="false">高度带</button>
+                  <button class="vmode" data-mode="uvdensity" data-testid="vw-vmode-uvdensity" aria-pressed="false" title="逐三角形 texel density 热力图（OBJ 带 vt 的件）">UV 密度</button>
                 </div>
                 <div id="vlegend" class="vmode-legend" data-testid="vw-variant-legend"></div>
                 <div class="tg-group">基础显示</div>

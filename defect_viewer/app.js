@@ -144,7 +144,7 @@ function startTabFromUrl() {
   const vt = q.get('vtab');
   if (t === 'variant' && V_TABS.includes(vt)) vTab = vt;
   const vm = q.get('vmode');   // 162：白模诊断模式深链
-  if (vm && ['clay', 'comp', 'sus', 'flags', 'band'].includes(vm)) {
+  if (vm && ['clay', 'comp', 'sus', 'flags', 'band', 'uvdensity'].includes(vm)) {
     vMode = vm;
     // 按钮是静态 DOM，变量改了必须同步高亮，否则深链着色对了但界面还停在 sus
     document.querySelectorAll('#vModes .vmode').forEach(b => {
@@ -359,10 +359,10 @@ for (const [v, t] of Object.entries(VMIRROR)) {
 /* ---------- 162：白模诊断模式（单选）+ 动态图例 / 指导栏 ----------
    顶部摘要 = 这是什么版本（身份，静态）；颜色图例 = 当前颜色什么意思（随模式变）；
    指导栏 = 看到这个该怎么办（随模式 + 选中件变）。三者职责分开，不再把数字塞进图例。 */
-const V_MODES = ['clay', 'comp', 'sus', 'flags', 'band'];
+const V_MODES = ['clay', 'comp', 'sus', 'flags', 'band', 'uvdensity'];
 let vMode = 'sus';                       // 默认可疑件总览，与旧默认观感一致
 let _vPicked = null;                     // 当前点选的件下标（射线拾取）
-const V_MODE_LABEL = { clay: '素模', comp: '连通块', sus: '可疑件', flags: '判据分色', band: '高度带' };
+const V_MODE_LABEL = { clay: '素模', comp: '连通块', sus: '可疑件', flags: '判据分色', band: '高度带', uvdensity: 'UV 密度' };
 // 判据类别色/名与「主类别 → 处置」映射的唯一声明在 js/configs.js（FLAG_SPEC，镜像 rigcheck_util）：
 // 这里不再本地再算一遍——两处各算就是 2026-12-01 那次「3D 分色蓝、表格写补面」分叉 15.2% 的来源。
 const flagCode = flagCodeOf;                 // 别名只为少改调用点；语义看 configs.js FLAG_SPEC 注释
@@ -602,6 +602,8 @@ function renderVariantLegend() {
     '<br>每件只取一个主色 = 最需处置项（同件多判据时按处置优先级取最高）；洋红 = 未识别，先看同件「标记」列；灰 = 体积判据不适用（开壳件，体积符号无定义）。';
   else if (vMode === 'band') html = BAND5.map((n, i) => sw(BAND_COLOR[i], n)).join('　') +
     '<br>高度带按件重心归一化；跨关节长壳不能整件绑死。';
+  else if (vMode === 'uvdensity') html = sw('#2f6fd0', '低密度（挤）') + sw('#3fae8f', '中位') +
+    sw('#e0a44a', '高密度（松）') + '<br>逐三角形 UV面积/3D面积 按顶点聚合，log 归一；蓝=像素被摊薄会糊，橙=像素富余。仅 OBJ 带 vt 的件有此色。';
   el.innerHTML = html;
 }
 
@@ -1987,7 +1989,7 @@ function resize() { stage.resize(); }
    原先换一份读数是 `location.search = ...` = 整个页面（含 THREE 场景与数 MB json）重来一遍。 */
 let matClay = null, matHeat = null;
 let pos = null, posAttr = null, geo = null, heatAttr = null, compAttr = null, susAttr = null,
-    flagsAttr = null, bandAttr = null;
+    flagsAttr = null, bandAttr = null, uvDensityAttr = null;
 let mesh = null, wire = null, posed = null, posedGeo = null, posedAttr = null, marker = null;
 let defLines = null, seamLines = null, seamPoints = null, current = [];
 let posedSrc = -1, linePosArr = null, selPose = 0, uvDrawnKey = '';
@@ -3054,7 +3056,8 @@ function applySurface() {
     const attr = vMode === 'comp' ? compAttr
                : vMode === 'sus' ? susAttr
                : vMode === 'flags' ? flagsAttr
-               : vMode === 'band' ? bandAttr : null;
+               : vMode === 'band' ? bandAttr
+               : vMode === 'uvdensity' ? uvDensityAttr : null;
     if (attr) { geo.setAttribute('color', attr); mesh.material = matHeat; }
     else mesh.material = matClay;         // 素模：单色材质，不设空 heatAttr（白模 severity 为空）
     renderVariantLegend();
@@ -3418,6 +3421,7 @@ function applyData() {
   susAttr = null;
   flagsAttr = null;
   bandAttr = null;
+  uvDensityAttr = null;
   selPose = 0; posedSrc = -1;
   _d3dAutoFocused = false;   // 换读数/换资产后，下次进 3D tab 重新对准最坏姿态（163）
   if (!matClay) {
@@ -3516,9 +3520,30 @@ function applyData() {
   }
   flagsAttr = fillAttr(flagArr, FLAG_COLOR);
   bandAttr = fillAttr(D.bands, Object.fromEntries(BAND_COLOR.map((c, i) => [i, c])));
+  // 2026-12-04：OBJ 的逐顶点 UV 密度 → 连续色阶（蓝=摊薄/青=中位/橙=富余）。
+  // 数据来自 obj_three.uv_density（逐三角形 UV面积/3D面积 log 归一，非壳级统计），
+  // 无 vt 的件 / GLB 读数该数组为空 → 不建属性，下面灰掉 vmode 入口。
+  if (Array.isArray(D.uv_density) && D.uv_density.length === D.n_verts) {
+    const n = D.n_verts, ub = new Float32Array(n * 3), tmp = new THREE.Color();
+    const lo = new THREE.Color('#2f6fd0'), mid = new THREE.Color('#3fae8f'), hi = new THREE.Color('#e0a44a');
+    for (let i = 0; i < n; i++) {
+      const t = Math.max(0, Math.min(1, D.uv_density[i] ?? 0.5));
+      if (t < 0.5) tmp.copy(lo).lerp(mid, t * 2);
+      else tmp.copy(mid).lerp(hi, (t - 0.5) * 2);
+      ub[i * 3] = tmp.r; ub[i * 3 + 1] = tmp.g; ub[i * 3 + 2] = tmp.b;
+    }
+    uvDensityAttr = new THREE.BufferAttribute(ub, 3);
+  }
   // 744/745：本读数没有连通块/可疑件逐顶点数据时灰掉对应 radio（外观走 label.off，effDMode 回落 heat，图例会注明）
   dmodeOff('comp', !compAttr);
   dmodeOff('sus', !susAttr);
+  const uvBtn = document.querySelector('#vModes .vmode[data-mode="uvdensity"]');
+  if (uvBtn) {
+    const off = !uvDensityAttr;
+    uvBtn.classList.toggle('off', off);
+    uvBtn.title = off ? '本读数无 UV 密度（OBJ 无 vt 或 GLB 不带 UV）' : '逐三角形 texel density 热力图';
+    if (off && vMode === 'uvdensity') setVMode('sus', true);  // 回落，避免选了没反应
+  }
 
   // 真实拓扑线框：edges 是 me.edges——四边面源不含对角线，四边形显示为四边形
   const wireGeo = new THREE.BufferGeometry();

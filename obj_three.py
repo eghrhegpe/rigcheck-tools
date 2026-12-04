@@ -23,7 +23,11 @@ schema 对齐（与 defect_export.py 一致，前端零改动即可渲）：
   bands       FLAT   int[]（该顶点所在件的高度带 0脚/1腿臀/2胸腰/3颈肩/4头顶；
                             从 part_peek 已判的 y_band 映射，绑骨预期用）
   severity    空 []（白模无形变，不铺热力通道）
-  n_verts / verts / faces / raw_components / parts / gate_mm:null / poses:[] / uvs:[] / textures:[]
+  uvs         nested [[u,v],...] 逐顶点 UV（2026-12-04；OBJ 读 vt + v/vt 双索引，GLB 无 UV 留空）
+  uv_density  FLAT float[] 逐顶点相对 texel density（0..1，log 归一；无 UV 留空）——
+              逐三角形算 UV面积/3D面积再按顶点聚合，不用壳级 density_rel_median（存量 58/65 都=1.00，
+              壳级统计看不出拉伸；三角形级能看出局部挤压/拉伸，同 threejsdemos 的 stretch heatmap 判据）
+  n_verts / verts / faces / raw_components / parts / gate_mm:null / poses:[] / textures:[]
 
 坐标：按 OBJ 原样输出（与 part_peek 的 bbox/y_band 同系，显示自洽即可）。
 缓存：--out 已存在且比源 obj 新 → 跳过（同 viewer_serve._want 判据）。
@@ -65,6 +69,87 @@ def load_raw_mesh(path):
         _nv, (xs, ys, zs), faces = load_glb_mesh(path)
         return (xs, ys, zs), faces
     return load_raw_obj(path)
+
+
+def uv_per_vertex(path, nv, polys, coords):
+    """逐顶点 UV 与相对 texel density（OBJ only；GLB 走 glbchunk 不带 UV → 返回空）。
+
+    复用 uv_peek.parse_uv（vt/v/vt 双索引/负索引归一都已在那里收口，不重写），但按
+    **三角面**算密度：单个三角形 uv_area / area3 的相对值 → log 归一到 0..1；
+    同一顶点落在多面时取均值。壳级的 density_rel_median 在存量件里 58/65=1.00 看不出
+    拉伸，三角形级能看出局部挤压（同 threejsdemos 的 stretch heatmap 判据）。
+
+    返回 (uvs, density, meta)：uvs 长度 = nv（[[u,v],...]，无 UV 顶点 [0,0]）；
+    density 长度 = nv（0..1，无面顶点 0.5 中性）；meta = {n_vt, n_face_uv, min/max ratio}。
+    缺 vt / 面无 vt 索引 / 退化面 → 两个数组都留空列表（前端据此灰掉热力图入口）。
+    """
+    ext = os.path.splitext(path)[1].lower()
+    if ext != ".obj":
+        return [], [], {"reason": "glb-no-uv"}
+    try:
+        from uv_peek import parse_uv
+        faces_v, faces_vt, vt, _vc, _mtl, _tex = parse_uv(path)
+    except Exception as e:
+        return [], [], {"reason": f"parse-uv: {type(e).__name__}"}
+    if not vt or len(faces_v) != len(polys):
+        return [], [], {"reason": "no-vt-or-face-mismatch"}
+    n_vt = len(vt)
+    xs, ys, zs = coords
+
+    def tri_area(a, b, c):
+        return abs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) * 0.5
+
+    uvs = [[0.0, 0.0] for _ in range(nv)]
+    hit = [False] * nv
+    ratios = [[] for _ in range(nv)]   # 每顶点收集所在三角面的 uv_area / area3
+    face_ratios = []
+    # parse_uv 的面序与 load_raw_obj 的 polys 同序（都按 f 行出现序），逐面对齐
+    for _fv, ft, poly in zip(faces_v, faces_vt, polys):
+        if len(ft) < 3 or any(t is None for t in ft[:3]):
+            face_ratios.append(None); continue
+        p3 = [v - 1 for v in poly[:3]]
+        if any(v < 0 or v >= nv for v in p3):
+            face_ratios.append(None); continue
+        t3 = [(t - 1 if t > 0 else n_vt + t) for t in ft[:3]]
+        if any(t < 0 or t >= n_vt for t in t3):
+            face_ratios.append(None); continue
+        a3p = ((xs[p3[0]], ys[p3[0]], zs[p3[0]]),
+               (xs[p3[1]], ys[p3[1]], zs[p3[1]]),
+               (xs[p3[2]], ys[p3[2]], zs[p3[2]]))
+        # 3D 面积用叉积模；UV 面积用 2D 叉积。这两个是同一个三角形的两种投影，
+        # 比值 = 单位 3D 面积拿到多少 UV 面积 = texel density 的相对量（尺度无关）。
+        ux, uy, uz = (a3p[1][0] - a3p[0][0], a3p[1][1] - a3p[0][1], a3p[1][2] - a3p[0][2])
+        vx, vy, vz = (a3p[2][0] - a3p[0][0], a3p[2][1] - a3p[0][1], a3p[2][2] - a3p[0][2])
+        area3 = 0.5 * ((uy * vz - uz * vy) ** 2 + (uz * vx - ux * vz) ** 2 + (ux * vy - uy * vx) ** 2) ** 0.5
+        uv2 = (vt[t3[0]], vt[t3[1]], vt[t3[2]])
+        area_uv = tri_area(*uv2)
+        if area3 <= 1e-14 or area_uv <= 1e-14:
+            face_ratios.append(None); continue
+        ratio = area_uv / area3
+        face_ratios.append(ratio)
+        for vi, ti in zip(p3, t3):
+            if not hit[vi]:
+                uvs[vi] = [round(vt[ti][0], 5), round(vt[ti][1], 5)]
+                hit[vi] = True
+            ratios[vi].append(ratio)
+    valid = [r for r in face_ratios if r is not None]
+    if not valid:
+        return [], [], {"reason": "no-valid-face", "n_vt": n_vt}
+    # log 归一：中位=0.5，偏离按 log2 压缩（8× 差刚好铺满 0..1）
+    import math
+    srt = sorted(valid)
+    med = srt[len(srt) // 2]
+    density = []
+    for rs in ratios:
+        if not rs:
+            density.append(0.5); continue
+        r = sum(rs) / len(rs)
+        t = 0.5 + math.log2(max(r, 1e-9) / max(med, 1e-9)) / 6.0
+        density.append(round(max(0.0, min(1.0, t)), 4))
+    meta = {"n_vt": n_vt, "n_face_uv": len(valid),
+            "ratio_min": round(min(valid), 6), "ratio_med": round(med, 6),
+            "ratio_max": round(max(valid), 6)}
+    return uvs, density, meta
 
 
 def build(path, parts_override=None):
@@ -125,6 +210,10 @@ def build(path, parts_override=None):
 
     positions = [[round(xs[i], 4), round(ys[i], 4), round(zs[i], 4)] for i in range(nv)]
 
+    # 2026-12-04：OBJ 的 UV + 逐顶点 texel density（GLB 无 UV → 安静留空，不冒充有数）。
+    # 用 uv_peek.parse_uv 单源读 vt，三角形级算密度；前端据此出「UV 密度热力图」着色模式。
+    uvs, uv_density, uv_meta = uv_per_vertex(path, nv, polys, (xs, ys, zs))
+
     # 朝向判据（obj_facing 几何判据）：前端白模页据此显示「面朝哪」并给正/背视按钮。
     # 判不出/异常不拦渲染，只把结论/原因塞进 facing（纯展示，不改任何几何）。
     facing = None
@@ -161,7 +250,7 @@ def build(path, parts_override=None):
         "bands": bands,
         "severity": [],                  # 白模无形变 → 不铺热力通道
         "seam_pairs_total": 0,          # renderStats 对 null 直接 .toLocaleString() 炸（实测）→ 补 0 兜底
-        "poses": [], "uvs": [], "textures": [],
+        "poses": [], "uvs": uvs, "uv_density": uv_density, "uv_meta": uv_meta, "textures": [],
         "parts": r["parts"],
         "facing": facing,                # obj_facing 结论（纯展示：前端显示面朝哪 + 正/背视按钮）
     }
