@@ -273,6 +273,18 @@ window.addEventListener("error", function (ev) {
              生成式 tab 由 page_tabs.js 按 UV_TAB_SPECS 渲染，这里只放五个 tabpanel。 -->
         <div id="uvViewRead" data-testid="vw-uv-view-read" class="uv-vpane" role="tabpanel">
           <div id="uvAsset" data-testid="vw-uv-asset" class="data-stamp stamp-time"></div>
+          <!-- 12-04 P0：UV 判读就地 3D。借形变页单例 #viewport 挂在这里，不跳到变体页；
+               宿主必须 display:flex，否则 #viewport 的 flex:1 会塌陷成 0 高（CDP 实测）。 -->
+          <div id="uv3dHost" class="uv3d-host" data-testid="vw-uv-3d-host" hidden>
+            <div class="uv3d-bar">
+              <b id="uv3dName">—</b><span id="uv3dMeta" class="uv3d-meta"></span>
+              <span class="uv3d-spacer"></span>
+              <button type="button" id="uv3dClay" data-testid="vw-uv-3d-clay" title="切素模看几何">素模</button>
+              <button type="button" id="uv3dDensity" data-testid="vw-uv-3d-density" title="切 UV 密度热力图（与 2D 岛联动）">UV 密度</button>
+              <button type="button" id="uv3dClose" data-testid="vw-uv-3d-close" title="收起 3D，把单例视口还回形变页">收起 ✕</button>
+            </div>
+            <!-- #viewport 借来时插在本容器内 -->
+          </div>
           <div id="uvBody" data-testid="vw-uv-body"></div>
         </div>
         <div id="uvViewBridge" data-testid="vw-uv-view-bridge" class="uv-vpane" role="tabpanel" hidden>

@@ -160,6 +160,7 @@ function startTabFromUrl() {
 // PAGE_META → js/configs.js（拆分第四批）。
 function showPane(k) {
   const leavingVariant = curTab === 'variant' && k !== 'variant';
+  const leavingUV = curTab === 'uv' && k !== 'uv';   // 12-04 P0：UV 判读可能持有借来的 #viewport
   curTab = k;
   document.querySelectorAll('#rail button[data-tab]').forEach(x => {
     const on = x.dataset.tab === k;
@@ -173,10 +174,10 @@ function showPane(k) {
       (p === 'variant' && $('v3dHost') && !$('v3dHost').hidden);  // 变体页 3D 态改用 flex 列（顶部让位）
     if (el) el.style.display = (p === k) ? (flex ? 'flex' : 'block') : 'none';
   }
-  // 离开变体页：退出四版同看、把借走的视口还回形变页；回形变页按 S2–S3 图层重铺
-  if (leavingVariant) {
-    if (typeof exitQuad === 'function') exitQuad();
-    return3DToDefect();
+  // 离开借走视口的页：退出四版同看、按 borrower 归还；回形变页按 S2–S3 图层重铺
+  if (leavingVariant || leavingUV) {
+    if (leavingVariant && typeof exitQuad === 'function') exitQuad();
+    releaseViewport();
     if (k === 'defect') setStageLayers('defect');
   }
   renderPageHeader();
@@ -186,19 +187,43 @@ function showPane(k) {
   emitStateHook();   // 208：tab/vtab/vmode 是快照字段——切页必刷，初始化期是空实现不会踩 TDZ
 }
 
-/* 2026-12-04：UV 判读页「3D 密度预览」入口——切到白模 3D，自动选中本资产智能 UV OBJ 并切密度模式。
+/* 2026-12-04 P0：UV 判读页「3D 密度预览」入口——就地借形变页单例视口到判读 tab，
+   自动选中本资产智能 UV OBJ 并切密度模式。判读与 3D 同屏，不再跳到变体页打断流。
    找不到带 vt 的 OBJ 就安静退回（按钮置灰在 uv.js 侧按 isUVPreviewable 判），不猜件、不拿 GLB 冒充。 */
 async function openUVDensityPreview() {
   const dir = curAsset?.dir;
   if (!dir) return;
   const pm = await partmap(dir);
   const vs = (pm?.variants || []).filter(v => v.registered && !v.broken);
-  const uvObj = vs.find(v => /智能UV|[-_]uv\b/i.test(v.name)) || vs.find(v => /uv/i.test(v.name));
-  if (!uvObj) return;
-  showPane('variant');
-  await setVariantTab('3d');
-  await openVariant3D(uvObj.name, dir);
+  // 12-04 P0：变体 name 可带「服装/生成源/阶段/件名」路径。不按当前归属收窄会挂到
+  // 别的服装的同名智能 UV 件上（实测默认服装私服却选中居家服-v4_副本）——挂错件比没图更糟。
+  const gen = (curAsset?.generations || []).find(g => g.name === curGen);
+  const inGen = gen ? vs.filter(v => v.dir === gen.dir) : vs;
+  const inOutfit = curOutfit
+    ? inGen.filter(v => {
+        const s = String(v.name || '').replace(/\\/g, '/');
+        return s.startsWith(curOutfit + '/') || s.includes('/' + curOutfit + '/');
+      })
+    : inGen;
+  const pool = inOutfit.length ? inOutfit : inGen;
+  const uvObj = pool.find(v => /\/(智能UV|[^/]*?uv[^/]*?)\//i.test(String(v.name || '').replace(/\\/g, '/')))
+    || pool.find(v => /uv/i.test(v.name || ''));
+  if (!uvObj) return;   // 当前归属没有带 vt 的智能 UV 件：安静退回，不跨服装借件
+  if (curTab !== 'uv') showPane('uv');
+  setPageTab('read');   // 宿主在判读 tab；从别的 tab 调入口也要先回到这里
+  await switchData(`/api/obj-three?dir=${encodeURIComponent(dir)}&obj=${encodeURIComponent(uvObj.name)}`);
+  if (!borrowViewport($('uv3dHost'), 'uv')) return;
+  const nm = $('uv3dName'), mt = $('uv3dMeta');
+  if (nm) nm.textContent = stemOf(uvObj.name);
+  // faces 是整数不是数组：写 (D.faces||[]).length 会得到 undefined 并在 toLocaleString 抛错，
+  // 中断后面的 setVMode —— 上一轮实测就是「视口借来了但停在素模、2D 浮窗不出现」。
+  const nFace = Number(D.n_faces || D.faces || 0);
+  if (mt) mt.textContent = `${nFace.toLocaleString()} 面 · ${(D.uvs || []).length.toLocaleString()} vt · 读数 obj_three`;
+  setStageLayers('variant');   // 白模图层（不碰形变图层）
   setVMode('uvdensity');
+  setVariantView('front');
+  requestAnimationFrame(resize);
+  $('uv3dHost')?.scrollIntoView({ block: 'nearest' });
 }
 
 /* ---------- 白模 3D 就地渲染（C）：白模专用面板 + 借视口，渲染器单例不动 ----------
@@ -208,26 +233,45 @@ async function openUVDensityPreview() {
    不再镜像 tComp/tSus——互斥着色在 UI 上必须显式，两个都勾只会骗人。
    只剩网格与线框两个显示开关镜像 t*，不参与颜色编码。 */
 // VMIRROR → js/configs.js（拆分第四批）。
-function borrow3DToVariant() {
-  const host = $('v3dHost'), pane = $('pane-defect');
-  if (!host || !pane || !$('viewport')) return false;
-  host.appendChild($('viewport'));
+// 12-04 P0：单例视口的「谁借谁还」。此前只有 variant 借、离开 variant 固定还回 defect；
+// UV 判读要就地看 3D，就必须在同一条借还链上多一个 borrower，而不是再开 WebGL 上下文。
+let _vpBorrower = null;   // null | 'variant' | 'uv'；null = 视口在形变页 #dViewStage（默认家）
+// 白模成像管线的统一守卫：变体页 3D tab 或 UV 判读就地借来的视口，都走 obj_three 分色。
+// 三处旧守卫各写 curTab/vTab，漏一处就会在 UV 页把密度图渲染成形变的 dmode。
+const whiteStageActive = () => (curTab === 'variant' && vTab === '3d') || _vpBorrower === 'uv';
+function borrowViewport(host, who) {
+  const vp = $('viewport');
+  if (!host || !vp) return false;
+  if (_vpBorrower && _vpBorrower !== who) releaseViewport();
+  host.appendChild(vp);
   host.hidden = false;
-  // 顶部让位：四卡压成横条、视口 flex:1 吃满剩余高度（页头已全局压缩，只动变体页 3D 态）
-  $('pane-variant').classList.add('v3d-open');
-  $('pane-variant').style.display = 'flex';   // showPane 的内联 block 优先级高于 class
+  _vpBorrower = who;
+  if (who === 'variant') {
+    // 顶部让位：四卡压成横条、视口 flex:1 吃满剩余高度（页头已全局压缩，只动变体页 3D 态）
+    $('pane-variant').classList.add('v3d-open');
+    $('pane-variant').style.display = 'flex';   // showPane 的内联 block 优先级高于 class
+  }
   return true;
 }
-function return3DToDefect() {
-  const host = $('v3dHost'), pane = $('pane-defect');
-  if (!host || !pane || host.hidden) return;
-  // 163：视口现在的家是 3D 定位 tab（#dViewStage），不能再 append 到 pane 末尾——
+function borrow3DToVariant() { return borrowViewport($('v3dHost'), 'variant'); }
+function releaseViewport() {
+  const vp = $('viewport');
+  if (!vp || !_vpBorrower) return;
+  if (_vpBorrower === 'variant') {
+    const host = $('v3dHost');
+    if (host) host.hidden = true;
+    $('pane-variant').classList.remove('v3d-open');
+    if (curTab === 'variant') $('pane-variant').style.display = 'block';
+  } else if (_vpBorrower === 'uv') {
+    const host = $('uv3dHost');
+    if (host) host.hidden = true;
+  }
+  _vpBorrower = null;
+  // 默认家仍是形变页 3D 定位 tab（#dViewStage），不能再 append 到 pane 末尾——
   // 那会落到 tab 外面，切概览时跟着露出来。
-  ($('dViewStage') || pane).appendChild($('viewport'));
-  host.hidden = true;
-  $('pane-variant').classList.remove('v3d-open');
-  if (curTab === 'variant') $('pane-variant').style.display = 'block';
+  ($('dViewStage') || $('pane-defect')).appendChild(vp);
 }
+function return3DToDefect() { releaseViewport(); }
 /* 变体页五 tab（161）：概览=分色缩略图 / 3D=单版白模 / 4模同框=2×2 / 数据表=矩阵 / 分件预期=逐件体检。
    分件预期从阶段轴独立模块搬回这里（docs/161）：变体登记已含逐件读数与可疑判据，
    再开一个 rail 入口属于重复建模。概览是默认落地页：先看四版外观，点卡片才进 3D。
@@ -416,6 +460,9 @@ function setVMode(mode, quiet = false) {
     b.classList.toggle('on', on);
     b.setAttribute('aria-pressed', on ? 'true' : 'false');
   });
+  // P0：UV 就地 3D 的两个模式按钮与变体页 vModes 同步高亮（同一 vMode，不能两处状态分叉）
+  $('uv3dClay')?.classList.toggle('on', mode === 'clay');
+  $('uv3dDensity')?.classList.toggle('on', mode === 'uvdensity');
   applySurface();
   renderVariantGuide();
   if (!quiet) syncUrl();
@@ -718,6 +765,12 @@ const pageTabs = createPageTabHost({
     if (window.__pendingNewForm) {
       delete window.__pendingNewForm;
       $('newName')?.focus();
+    }
+  },
+  onChange: (page, key) => {
+    if (page === 'uv' && key !== 'read' && _vpBorrower === 'uv') {
+      releaseViewport();
+      requestAnimationFrame(resize);
     }
   },
 });
@@ -3106,7 +3159,7 @@ function applySurface() {
   if (!mesh) return;
   // 162：白模单版页走独立 vMode 单选，和形变页 t* 完全解耦。
   // 旧代码两个开关都勾时 sus 静默覆盖 comp，UI 却显示两个都亮 —— 现在必须显式选一种。
-  if (curTab === 'variant' && vTab === '3d' && D.generated_kind === 'obj_three') {
+  if (whiteStageActive() && D.generated_kind === 'obj_three') {
     const attr = vMode === 'comp' ? compAttr
                : vMode === 'sus' ? susAttr
                : vMode === 'flags' ? flagsAttr
@@ -3254,7 +3307,7 @@ function uv2dHit(u, v) {
 }
 function uv2dSync() {
   const box = $('uv2dFloat'); if (!box) return;
-  const ok = !!(vMode === 'uvdensity' && curTab === 'variant' && vTab === '3d' &&
+  const ok = !!(vMode === 'uvdensity' && whiteStageActive() &&
                 D.generated_kind === 'obj_three' && uv2dEnsureBase());
   box.hidden = !ok;
   if (!ok) { if (uv2dHiMesh) uv2dHiMesh.visible = false; return; }
@@ -3941,7 +3994,7 @@ canvas.addEventListener('pointerdown', e => downXY = [e.clientX, e.clientY]);
 canvas.addEventListener('pointerup', e => {
   if (!downXY || Math.hypot(e.clientX - downXY[0], e.clientY - downXY[1]) > 4) return;
   // 162：白模单版页走射线拾取件 → 指导栏显示该件判据；形变页仍走下面的叠加边拾取。
-  if (curTab === 'variant' && vTab === '3d' && D.generated_kind === 'obj_three' && mesh) {
+  if (whiteStageActive() && D.generated_kind === 'obj_three' && mesh) {
     const rect = canvas.getBoundingClientRect();
     const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1,
       -((e.clientY - rect.top) / rect.height) * 2 + 1);
@@ -4239,6 +4292,14 @@ renderStats();
 _dReady = true;       // 163：数据层就绪后才允许 tab 渲染内容（早期 showPane 只切壳，避免读未初始化的 gate/seam）
 wireDefectTabs();     // 163：tab 点击/漫游接线只跑一次，且顺手对账 D_TAB_SPECS ↔ DOM
 pageTabs.wire();      // 12-04：标题栏页内 tab 方向键漫游（素材页 refs/new）
+/* P0：UV 就地 3D 的工具条按钮。关闭必须走 releaseViewport()（按 borrower 归还），
+   不能直接 display:none——那会让活渲染器留在隐藏宿主里空转。 */
+(function wireUV3DControls() {
+  const close = $('uv3dClose'), clay = $('uv3dClay'), dens = $('uv3dDensity');
+  if (close) close.onclick = () => { releaseViewport(); requestAnimationFrame(resize); };
+  if (clay) clay.onclick = () => setVMode('clay');
+  if (dens) dens.onclick = () => setVMode('uvdensity');
+})();
 setDefectTab(dTab);
 renderSourcesHook();   // 首屏的 renderSources 跑在 loadJson 之前，DATA/归属注记要按真数据重画一次（R13-F7）
 renderer.setAnimationLoop(() => {

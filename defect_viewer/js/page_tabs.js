@@ -9,7 +9,7 @@ import { esc } from './util.js';
 
 const HOSTED = { variant: 'vTabs', defect: 'dTabs' };
 
-export function createPageTabHost({ getPage, syncUrl, onEnterNew }) {
+export function createPageTabHost({ getPage, syncUrl, onEnterNew, onChange }) {
   const host = document.getElementById('pageTabs');
   let active = 'refs';   // 生成式 tab 的当前键（素材页 refs/new）；深链由 setActiveFromUrl 注入
 
@@ -70,6 +70,8 @@ export function createPageTabHost({ getPage, syncUrl, onEnterNew }) {
       b.tabIndex = x.key === active ? 0 : -1;   // 154 §六：roving tabindex
     }
     if (getPage() === 'refimg' && active === 'new') onEnterNew?.();
+    // P0：UV 判读的 3D 宿主只在 read tab。切到别的 tab 必须归还单例视口，否则隐藏面板里挂活渲染器。
+    onChange?.(getPage(), active);
     // 初始化期 showPane 早于 let 变量就绪（docs/152 TDZ 坑），syncUrl 兜底同原 3263 行
     try { syncUrl(); } catch (_) {}
   }
