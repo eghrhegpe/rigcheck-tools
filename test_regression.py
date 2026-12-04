@@ -87,6 +87,16 @@ class TestStatusScan(unittest.TestCase):
 
             # 1) 输入侧收两件同名源 obj，不收服装层根分件
             self.assertEqual(rec["obj_count"], 2, f"应只收两版 obj，实际 {rec['obj_count']}")
+            # 1b) R42-F5 口径 = 逐服装层各算：顶层源记 name=None、服装层内源记服装名。
+            #     只断合计的话，「两件都在顶层」与「顶层1+居家服1」读数完全相同——
+            #     这正是 obj_count 数字无业务含义的原因（R42-F5）。
+            #     分组顺序按盘上 iterdir 顺序（Windows 不保证），断言前排序。
+            self.assertEqual(
+                sorted((e["name"] or "", e["obj_count"]) for e in rec["obj_by_outfit"]),
+                [("", 1), ("居家服", 1)],
+                f"obj_by_outfit={rec['obj_by_outfit']}")
+            self.assertEqual(sum(e["obj_count"] for e in rec["obj_by_outfit"]), rec["obj_count"],
+                             "分组之和必须等于合计（两套读数不许分家）")
             # 2) model_dirs 归组键：服装层内源归到 居家服/生成源（…）
             dirs = {md["dir"].split("多服装角色/")[-1]: md["objs"] for md in rec["model_dirs"]}
             self.assertIn("居家服/生成源（tripo3d-p2）", dirs, f"dirs={dirs}")

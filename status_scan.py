@@ -183,20 +183,17 @@ def _listing(d: Path) -> list:
     return entries
 
 
-def _mesh_files(d: Path, ext: str, seen: set | None = None) -> list:
-    """资产目录下全部 `ext` 输入件（不管目录叫什么名字、在第几层）。
+def _mesh_files_by_outfit(d: Path, ext: str) -> dict:
+    """资产目录下的 `ext` 输入件，**按服装层分组**：`{服装名 or None: [路径...]}`。
 
-    避开名录枚举：模型目录的命名法还在演进（`obj原始模型` → `obj原始模型（混元3d-3.0）`
-    → `生成源（tripo3d-p2）/智能网格/v1`，docs/148 三层），按目录名或固定深度匹配
-    永远追不上。改用文件系统事实：路径上有 .obj 就是 obj 输入侧。
-    排除 `.work`（中间件）与 `绑定成品`（那里是交付件，不是输入），
-    以及生成源整棵内名为 `_split` 的分件夹（R19-S4，见下方注释）。
-    R18-F1：v3 层二/层三把件埋到两层以下，旧一层直扫实测漏掉 6 资产
-    （丛雨 obj_count=0 / 百可花 _source_tri=None），改整树收集。
-    服装层（docs/138：含 参考图/绑定成品/生成源 的一级子目录）本身不是模型，
-    但其内部 `生成源（…）/…` 子树是**该服装的模型输入侧**（docs/713 B 方案）：
-    进入服装层只收生成源子树，参考图/绑定成品/散落分件素材仍排除。
-    存量 12 资产的服装层内均无生成源目录，此改动对存量零行为差。
+    None 键 = 不住在任何服装层里的输入件（顶层 `生成源（…）`/LEGACY 平铺目录）。
+
+    R42-F5（2026-12-04 拍板：obj_count 口径 = **逐服装层各算**）的发现层实现。
+    为什么必须与 `_mesh_files` 同源：两份发现逻辑必然漂——`test_variant_scan` 的
+    五个策略副本就是这么废掉的（副本在服装层 case 上 0≠生产 2，真树段还照打 ✓）。
+    故 `_mesh_files` 反过来由本函数 flatten（见其函数体），本文件只有这一处遍历。
+
+    口径本身的口径说明（为什么「逐服装层」而不是「逐资产求和」）见 docs/739 §4.21。
     """
     def _collect_model_tree(base: Path):
         # R19：排除 _split/ 分件夹——莲实测 智能网格/3-拆件/_split/{arms,face…}.obj
@@ -207,7 +204,7 @@ def _mesh_files(d: Path, ext: str, seen: set | None = None) -> list:
                 if q.is_file() and q.suffix.lower() == ext
                 and "_split" not in q.relative_to(base).parts]  # R20-F1: 只看 base 以下分量，仓库路径含 _split 不误杀
 
-    out = []
+    groups: dict = {}
     for name, isd in _listing(d):
         if not isd or name.startswith((".", "_")) or slots.is_deliver(name):
             continue
@@ -220,20 +217,39 @@ def _mesh_files(d: Path, ext: str, seen: set | None = None) -> list:
                 # 绑定成品/散件）按旧口径不收——避免把这层当普通目录深挖误收分件。
                 for oname, oisd in _listing(p):
                     if oisd and (oname == "生成源" or oname.startswith("生成源")):
-                        out += _collect_model_tree(p / oname)
+                        groups.setdefault(name, []).extend(_collect_model_tree(p / oname))
             elif name == "生成源" or name.startswith("生成源"):
                 # 生成源整棵都算输入侧（层二选项/层三变体都在里面）。
-                out += _collect_model_tree(p)
+                groups.setdefault(None, []).extend(_collect_model_tree(p))
             else:
                 # 其他目录（LEGACY 旧名 / 未识别）：旧口径只看一层，保持不加深挖
                 # ——LEGACY 件历史平铺，加深会连带 .work 外的杂项目录
                 # 旧版这里 `p.iterdir()` 走两遍（先 any 再列表推导），改一次清单
-                hits = [p / n for n, i in _listing(p)
-                        if not i and Path(n).suffix.lower() == ext]
-                out += hits
+                groups.setdefault(None, []).extend(
+                    p / n for n, i in _listing(p)
+                    if not i and Path(n).suffix.lower() == ext)
         except PermissionError:
             continue
-    return out
+    return groups
+
+
+def _mesh_files(d: Path, ext: str, seen: set | None = None) -> list:
+    """资产目录下全部 `ext` 输入件（不管目录叫什么名字、在第几层）。
+
+    避开名录枚举：模型目录的命名法还在演进（`obj原始模型` → `obj原始模型（混元3d-3.0）`
+    → `生成源（tripo3d-p2）/智能网格/v1`，docs/148 三层），按目录名或固定深度匹配
+    永远追不上。改用文件系统事实：路径上有 .obj 就是 obj 输入侧。
+    排除 `.work`（中间件）与 `绑定成品`（那里是交付件，不是输入），
+    以及生成源整棵内名为 `_split` 的分件夹（R19-S4）。
+    R18-F1：v3 层二/层三把件埋到两层以下，旧一层直扫实测漏掉 6 资产
+    （丛雨 obj_count=0 / 百可花 _source_tri=None），改整树收集。
+    服装层（docs/138：含 参考图/绑定成品/生成源 的一级子目录）本身不是模型，
+    但其内部 `生成源（…）/…` 子树是**该服装的模型输入侧**（docs/713 B 方案）：
+    进入服装层只收生成源子树，参考图/绑定成品/散落分件素材仍排除。
+
+    实现 = `_mesh_files_by_outfit` 的 flatten（R42-F5：单源，别再写第二套发现逻辑）。
+    """
+    return [f for files in _mesh_files_by_outfit(d, ext).values() for f in files]
 
 
 def _is_outfit_dir(d: Path) -> bool:
@@ -1232,9 +1248,16 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
     # 控制台 F2 变体页不知道该扫哪个目录；asset.json 侧 generation.variants 有 --gen-variant
     # 但从未用过）。路径=仓库根相对，正斜杠，与 files.*.raw 同口径。
     # 147 B4：先收件清单，目录归组复用之（旧版 _has_mesh_dirs 内部再扫一遍 = 每资产双 walk）
-    objs = _mesh_files(d, ".obj")            # R18-F1：v3 多层件清单（目录≠件，丛雨智能网格/一目录四变体）
+    # R42-F5：口径 = 逐服装层各算。一次分组遍历同时得出「合计」和「分组」，
+    # 别为了分组再 `_mesh_files` 一遍（两遍遍历 = 两套读数迟早分家的起点）。
+    _obj_groups = _mesh_files_by_outfit(d, ".obj")
+    objs = [f for files in _obj_groups.values() for f in files]   # R18-F1：v3 多层件清单（目录≠件，丛雨智能网格/一目录四变体）
     _mdirs = _has_mesh_dirs(d, ".obj", files=objs)
     rec["obj_count"] = len(objs)
+    # 逐服装层计数：`name=None` = 不住在任何服装层里的顶层输入件（诊断上要能分辨，
+    # 否则「合计 19」看不出是 4 套各 4 件还是 1 套 19 件——R42-F5 的原始病灶）。
+    rec["obj_by_outfit"] = [{"name": k, "obj_count": len(v)}
+                            for k, v in _obj_groups.items() if v]
     # R27（docs/704）：GLB 输入件也要有清单。此前 model_dirs 只扫 .obj，纯 GLB 生成源
     # （Tripo 智能网格）只有一个 upstream_glb 计数、变体页无法登记。同目录同 stem 已有
     # OBJ 的 GLB 不重复登记（OBJ 是白模交换腿规范件，避免同一版算两次）。
@@ -2055,7 +2078,13 @@ def render(doc: dict) -> str:
         else:
             ptr = "说明.md 无阶段指针"
         extra = f" + 外来glb×{a['upstream_glb']}" if a.get("upstream_glb") else ""
-        p(f"    指针: {ptr} | obj×{a.get('obj_count', '?')}{extra}"
+        # R42-F5：口径 = 逐服装层各算。合计对多服装资产没有信息量（丛雨 19 看不出是
+        # 4 套各几件还是 1 套 19 件），故多组时把分组展开；单组时合计已说明一切，不啰嗦。
+        _by = a.get("obj_by_outfit") or []
+        _splits = ""
+        if len(_by) > 1:
+            _splits = "（" + "/".join(f"{e['name'] or '顶层'}{e['obj_count']}" for e in _by) + "）"
+        p(f"    指针: {ptr} | obj×{a.get('obj_count', '?')}{_splits}{extra}"
           f" | .work {'有' if a.get('has_work') else '无'}")
         for f in a["flags"]:
             p(f"    [{'红' if f['level'] == 'red' else '黄'}] {f['code']}: {f['msg']}")
