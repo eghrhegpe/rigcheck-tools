@@ -127,6 +127,9 @@ _META_MAX_BYTES = 512 * 1024 * 1024  # 16 份全驻留 102MB 的 5 倍，防大�
 # 每文件 mtime 一次。缓存键含 mtime（status/intake 再加 size），文件一换自然失效，无需 ⟳。
 _RAW_JSON_CACHE = {}                # {fp: (mtime, bytes)} — obj-three 命中后直通序列化好的字节
 _PROBE_ARM_CACHE = {}               # {fp: (mtime, armature)} — 探针只扫头部字段，不整份 json.load
+# 生成侧字节凭据（锐评 2026-12-04）：partmap 变体带源件 sha256 短指纹，GUI 亮出
+# 「测过的字节才算」；按 mtime+size 缓存，源件重导自动失效，不大文件全量重 hash。
+_SRC_SHA_CACHE = {}                 # {fp: (mtime, size, sha16)}
 _STATUS_CACHE = []                  # [(mtime,size), assets 列表] — _status_asset 与 60s 目录名缓存脱节的重复读
 _INTAKE_CACHE = {}                  # {fp: (mtime, size, row)} — intake 逐份 txt 的 flags/asset 现算结果
 # /api/datasources 的读数清单（B 层进门体检 + 缺陷导出，两类都进数据源）。
@@ -693,8 +696,8 @@ def _whitelist_obj(rec, rel):
         prefix = md_rel[len(adir) + 1:] if adir and md_rel.startswith(adir + "/") else md_rel
         for n in (md.get("objs") or []) + (md.get("glbs") or []):
             if n == rel_norm or (prefix and f"{prefix}/{n}" == rel_norm):
-                cand = os.path.normpath(os.path.join(ROOT, mdir, n))
-                return cand if os.path.isfile(cand) else None
+                cand = _asset_file("", os.path.join(mdir, n))
+                return cand if cand and os.path.isfile(cand) else None
     return None
 
 
@@ -731,6 +734,37 @@ def _parts_json_for(rec, rel):
     return None
 
 
+def _asset_file(adir, rel):
+    """登记件 → 绝对路径，跨资产物理根解析（账本搬家 0c4ef6d 收口漏网：_whitelist_obj
+    原先只拼 ROOT/<资产>/，资产搬进 rigcheck-assets/ 后 3D 直显与 src_sha 全部落空）。
+    顺序 = 主仓根 → rigcheck-assets → rigcheck-dist，与 status_scan.scan_tree 枢纽合并同名优先序一致。"""
+    for base in (ROOT,
+                 os.path.join(ROOT, "rigcheck-assets"),
+                 os.path.join(ROOT, "rigcheck-dist")):
+        cand = os.path.normpath(os.path.join(base, adir, rel))
+        if os.path.isfile(cand):
+            return cand
+    return None
+
+
+def _src_sha(fp):
+    """源件 sha256 前 16 位（生成侧字节凭据）。同 _RAW_JSON_CACHE 口径：mtime 变即失效。"""
+    try:
+        st = os.stat(fp)
+        hit = _SRC_SHA_CACHE.get(fp)
+        if hit and (hit[0], hit[1]) == (st.st_mtime_ns, st.st_size):
+            return hit[2]
+        h = hashlib.sha256()
+        with open(fp, 'rb') as f:
+            for chunk in iter(lambda: f.read(1 << 20), b''):
+                h.update(chunk)
+        sha = h.hexdigest()[:16]
+        _SRC_SHA_CACHE[fp] = (st.st_mtime_ns, st.st_size, sha)
+        return sha
+    except OSError:
+        return None
+
+
 def _partmap(adir):
     out = {"asset": adir, "variants": [], "diffs": [], "pngs": [], "selection": None, "error": None}
     err = _asset_dir_ok(adir)
@@ -764,7 +798,8 @@ def _partmap(adir):
             name = f"{prefix}/{n}" if (base_stem in dups or inner_dup) else n
             e = {"name": name, "dir": md["dir"], "registered": False,
                  "format": os.path.splitext(n)[1].lower().lstrip("."),
-                 "url_md": "/" + quote(md["dir"] + "/" + n)}
+                 "url_md": "/" + quote(md["dir"] + "/" + n),
+                 "src_sha": _src_sha(_asset_file("", os.path.join(md["dir"], n)) or "")}
             jp = os.path.join(pdir, read_stem + "_parts.json")
             if os.path.isfile(jp):
                 try:

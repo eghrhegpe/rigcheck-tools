@@ -92,7 +92,9 @@ export function createUvPane(ctx) {
         （texel density 相对全件中位，&gt;1 拿超额像素；碎壳是几何属性，UV 改不了）</div>
       <table class="pt uv-tbl"><tr><th>壳</th><th>3D 面积</th><th>UV 足迹</th><th>密度 rel</th><th>岛数</th><th>flags</th></tr>
       ${top.map(row).join('')}</table>
-      <div class="uv-area-frag">${frags.length ? `碎壳候选（上部 &lt;0.5%）：${esc(frags.join(' · '))}` : '未标碎壳候选（上部 &gt;60% 且 3D 面积 &lt;0.5% 的壳）'}</div>
+      <div class="uv-area-frag">${frags.length
+        ? `碎壳候选（上部 &lt;0.5%）：${esc(frags.join(' · '))}。碎壳脸回生成端处理：走 skill <code>head-part-texture</code>（头部独立件单独出图）或局部重绘——重出整件是抽卡、不可复现（docs/721）`
+        : '未标碎壳候选（上部 &gt;60% 且 3D 面积 &lt;0.5% 的壳）'}</div>
       </div>`;
     }).join('');
     const pick = abs.length > 1

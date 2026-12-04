@@ -252,7 +252,8 @@ async function openVariant3D(obj, dir) {
       return f.error
         ? `<span style="color:#e0a030">朝向判不出（${esc(f.error)}）</span><br>`
         : `面朝 <b>${esc(f.front || '?')}</b>（轴 ${esc(f.axis_confidence || '?')}·符号 ${esc(f.sign_confidence || '?')}）<br>`; })()}
-    <span style="color:var(--dim)">读数：obj_three（纯 Python）</span>`;
+    <span style="color:var(--dim)">读数：obj_three（纯 Python）</span>
+    ${vv.src_sha ? `<br><span style="color:var(--dim)">源件 sha <code title="测过的字节才算：与 s3gate 过闸/归档件比对">${esc(vv.src_sha)}</code></span>` : ''}`;
   $('vSumSus').onclick = () => setVariantTab('parts');   // 可疑数直达逐件表（162）
   setStageLayers('variant');   // S1：铺白模图层（vMode 单独管着色）
   setVariantView('front');     // 载入即按朝向判据摆正面相机（D.facing 随 obj_three 读数来；Tripo 实测面朝 ±X，不摆=默认 +Z 斜着看）
