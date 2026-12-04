@@ -66,7 +66,7 @@ def main():
             pose = min(a.pose, max(0, cand[0]["poses"] - 1))
 
             url = (f"http://127.0.0.1:{a.serve_port}/?asset={quote(a.asset)}&tab=defect"
-                   f"&data={quote(data)}&pose={pose}&off=tHeat")
+                   f"&data={quote(data)}&pose={pose}&off=tWire")
             print(f"[contract_check] 深链 {url}")
             # 旧口径：awaitPromise 不设（False），异常返回 {"__error__"} 而非抛
             async def ev(expr):
@@ -123,8 +123,8 @@ def main():
             check("?pose= 深链选中对应姿态", snap.get("sel_pose") == pose,
                   f"期望 {pose}，实际 {snap.get('sel_pose')}")
             layers = snap.get("layers") or {}
-            check("?off= 深链还原图层开关", layers.get("tHeat") is False and layers.get("tDef") is True,
-                  f"tHeat={layers.get('tHeat')} tDef={layers.get('tDef')}")
+            check("?off= 深链还原图层开关", layers.get("tWire") is False and layers.get("tDef") is True,
+                  f"tWire={layers.get('tWire')} tDef={layers.get('tDef')}")
             check("读数已加载（缺陷 json 到位）", (snap.get("pose_count") or 0) > 0,
                   f"pose_count={snap.get('pose_count')} gate={snap.get('gate_mm')}")
 

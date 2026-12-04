@@ -168,10 +168,15 @@ window.addEventListener("error", function (ev) {
             <div class="list-heading"><span>姿态列表</span><span id="poseCount" data-testid="vw-pose-count">0</span></div>
             <div id="list" data-testid="vw-pose-list" role="listbox" aria-label="姿态列表"></div>
             <details class="layer-section" open><summary>显示图层</summary><div id="toggles" role="group" aria-label="显示图层">
+              <!-- 744：表面着色三选一改单选组（争同一顶点色槽，旧 tHeat/tComp/tSus 复选框靠 sus>comp>heat
+                   静默优先级「两个亮着只有一个生效」= 162 判过的骗人态）；其余开关是加法叠加，保持复选框 -->
+              <div class="dmode" role="radiogroup" aria-label="表面着色" data-testid="vw-dmode-group">
+                <label><input type="radio" name="dmode" value="clay" data-testid="vw-dmode-clay" checked> 素模</label>
+                <label><input type="radio" name="dmode" value="heat" data-testid="vw-dmode-heat"> 顶点热力</label>
+                <label><input type="radio" name="dmode" value="comp" data-testid="vw-dmode-comp"> 连通块</label>
+                <label><input type="radio" name="dmode" value="sus" data-testid="vw-dmode-sus"> 可疑件（白模）</label>
+              </div>
               <label><input type="checkbox" id="tMesh" data-testid="vw-layer-mesh" checked> 网格</label>
-              <label><input type="checkbox" id="tHeat" data-testid="vw-layer-heat"> 顶点热力</label>
-              <label><input type="checkbox" id="tComp" data-testid="vw-layer-comp"> 连通块</label>
-              <label><input type="checkbox" id="tSus" data-testid="vw-layer-suspect"> 可疑件（白模）</label>
               <label><input type="checkbox" id="tWire" data-testid="vw-layer-wire"> 线框</label>
               <label><input type="checkbox" id="tDef" data-testid="vw-layer-deform" checked> 形变超线</label>
               <label><input type="checkbox" id="tSeam" data-testid="vw-layer-seam" checked> 接缝</label>
@@ -204,12 +209,7 @@ window.addEventListener("error", function (ev) {
           </details>
           <details class="layer-section" open><summary>颜色与判读图例</summary><div id="legend">
             <div id="bar"></div>
-            <span>边长增量 = 1×gate</span> ─ <span style="color:#ff8c42">2×</span> ─
-            <span style="color:#e5484d">4×</span> ─ <span style="color:#c81e6e">8×gate</span><br>
-            <span style="color:#ff5d5d">━</span> 同壳接缝（可见裂口·<b>实线</b>）　
-            <span style="color:#ffa63f">•</span> 跨件接缝（<b>点</b>）<br>
-            <span style="color:var(--dim)">形状是冗余编码：同壳=实线、跨件=点，不依赖辨色（154）</span><br>
-            <span style="color:#7ec8e3">━</span> 变形形态（当前姿态）
+            <div id="defLegend" data-testid="vw-defect-legend"></div>
           </div></details>
         </div>
       </section>

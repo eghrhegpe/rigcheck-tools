@@ -4,7 +4,7 @@
 // 拆分第二批（2026-11-30）：固定舞台（renderer/scene/camera/controls/灯/网格/resize/动效）外提 js/stage3d.js；
 // 叠加层、拾取、渲染循环、quad 同框仍在本文件（耦合数据层与 a11y 静态契约的 app.js 文本 grep）。
 import * as THREE from 'three';
-import { esc, fmtMm, boneName, TOGGLE_IDS, when, normalizeD, emptyD, deformOver,
+import { esc, fmtMm, boneName, TOGGLE_IDS, D_MODES, when, normalizeD, emptyD, deformOver,
   RENDER_ROLE, renderOf, imgTag, statusClass, statusLabel, stemOf,
   worstPose, ratioOf, deformPeak, overLinePoses, flagsBy,
   critQueueSort, critAgeText, critAgeClass, critPlanSummary, critSettleCmd, critAssetsInline,
@@ -321,7 +321,7 @@ async function ensureVariant3D() {
 })();
 
 const STAGE_LAYERS = {
-  variant: { tMesh: 1, tComp: 1, tSus: 1, tAll: 1 },   // S1：连通块分色 + 可疑件高亮
+  variant: { tMesh: 1 },   // 744：着色随 162/744 改单选（vMode/dmode），预设不再置 tComp/tSus 复选框
   defect:  { tMesh: 1, tDef: 1, tSeam: 1 },             // S2–S3：形变超线 + 接缝（166：并集不当默认，见 selectPose）
 };
 function setStageLayers(stage) {
@@ -390,6 +390,59 @@ function setVMode(mode, quiet = false) {
   if (!quiet) syncUrl();
 }
 document.querySelectorAll('#vModes .vmode').forEach(b => b.onclick = () => setVMode(b.dataset.mode));
+
+/* ---------- 744：形变页表面着色单选（dmode） ----------
+   旧 tHeat/tComp/tSus 三个复选框争同一个顶点色槽，靠 applySurface 的 sus>comp>heat 静默
+   优先级——两个亮着只有一个生效 = 162 判过的骗人态。改单选组（?dmode= 承载，与变体页
+   vmode 同范式）：clay 素模 / heat 顶点热力 / comp 连通块 / sus 可疑件。
+   comp/sus 在本读数无数据（compAttr/susAttr 为 null）时自动回落 heat——选了没反应仍是
+   骗人，回落+图例注明比灰牌更省一层交互（灰牌留给「页根本不可用」的情形）。
+   D_MODES → js/util.js（与 TOGGLE_IDS 同址，纯数据无状态）。 */
+let dmode = 'clay';   // 744：默认素模，与旧三复选框全不勾（applySurface 走 matClay 灰）观感一致
+const D_MODE_LABEL = { clay: '素模', heat: '顶点热力', comp: '连通块', sus: '可疑件' };
+function setDMode(mode, quiet = false) {
+  if (!D_MODES.includes(mode)) return;
+  dmode = mode;
+  document.querySelectorAll('input[name="dmode"]').forEach(r => {
+    const on = r.value === mode;
+    r.checked = on;
+  });
+  applySurface();
+  renderDefLegend();
+  if (!quiet) syncUrl();
+}
+// 当前生效的着色：选了 comp/sus 但本读数没该数据时回落 heat（不静默，图例会注明为什么）
+function effDMode() {
+  if (dmode === 'comp' && !compAttr) return 'heat';
+  if (dmode === 'sus' && !susAttr) return 'heat';
+  return dmode;
+}
+// 744：形变页图例改动态（按「当前着色 + 当前激活叠层」重画，旧静态 #legend 图文无关）——
+// 着色行随 effDMode（回落态会注「已回落」）、热力标尺 #bar 仅 heat 显、叠层行随各 checkbox。
+// 调用点：setDMode / applyToggles（换数据·切 stage 全量重铺）/ tDef·tSeam·tPosed 的 onchange
+// （tXray 是材质透明度修饰，不进图例行）。
+function renderDefLegend() {
+  const el = $('defLegend'); if (!el) return;
+  const bar = $('bar');
+  const sw = (c, t) => `<span class="swatch" style="background:${c}"></span>${t}`;
+  const eff = effDMode();
+  if (bar) bar.style.display = (eff === 'heat') ? '' : 'none';
+  let html;
+  if (eff === 'clay') html = '素模（灰）：看整体轮廓与形变叠加，不做顶点着色。';
+  else if (eff === 'heat')
+    html = `顶点热力：边长增量 ` + [1, 2, 4, 8].map((m, i) => `<span style="color:${SEV_HEX[i]}">${m}×gate</span>`).join(' ─ ') + '<br>';
+  else if (eff === 'comp') html = `连通块：每块一色（焊 0.1mm，≠UV 岛）<br>`;
+  else html = `${sw(FLAG_COLOR[0], '未标记')} ${sw(SUS_COLOR, '可疑件')}<br>判据来自 part_peek，本页只画不改。<br>`;
+  if (eff !== dmode)
+    html += `<span style="color:#ffb347">⚠ 选了 ${D_MODE_LABEL[dmode]} 但本读数无该逐顶点数据，已回落热力</span><br>`;
+  // 叠层（加法叠加，各自跟 checkbox，与着色互不影响）
+  const over = [];
+  if ($('tDef').checked) over.push(`<span style="color:${SEV_HEX[3]}">━</span> 形变超线（按热力分档）`);
+  if ($('tSeam').checked) over.push(`<span style="color:#ff5d5d">━</span> 同壳接缝（实线）　<span style="color:#ffa63f">•</span> 跨件接缝（点）`);
+  if ($('tPosed').checked) over.push(`<span style="color:#7ec8e3">━</span> 变形形态（当前姿态）`);
+  if (over.length) html += '<b>叠加层：</b>' + over.join('　');
+  el.innerHTML = html;
+}
 
 /* 白模正/侧/背视：按 obj_facing 判出的正面轴把相机摆到对应方位（判不出退默认 +Z 同侧） */
 function setVariantView(which) {
@@ -2914,10 +2967,14 @@ function applySurface() {
     renderVariantLegend();
     return;
   }
-  const useSus = $('tSus').checked && susAttr;
-  const useComp = ($('tComp').checked && compAttr) || useSus;
-  geo.setAttribute('color', useSus ? susAttr : useComp ? compAttr : heatAttr);
-  mesh.material = ($('tHeat').checked || useComp) ? matHeat : matClay;
+  // 744：形变页着色按 dmode 单选分发（不再读 tHeat/tComp/tSus 三个复选框——互斥改显式单选，
+  // comp/sus 无数据时 effDMode 回落 heat）。白模单版页仍走 vMode，两者互不越界。
+  const eff = effDMode();
+  const attr = eff === 'sus' ? susAttr
+             : eff === 'comp' ? compAttr
+             : eff === 'heat' ? heatAttr : null;
+  if (attr) { geo.setAttribute('color', attr); mesh.material = matHeat; }
+  else mesh.material = matClay;   // clay：单色材质
 }
 
 /* 复选框 → 图层状态：换数据后按当前勾选重铺一遍（初始态即 index.html 的默认值） */
@@ -2928,6 +2985,7 @@ function applyToggles() {
   if (posed) posed.visible = $('tPosed').checked && canPosed;
   setPosed(posed && posed.visible && D.poses[selPose]?.posed_positions ? selPose : -1);
   applySurface();
+  renderDefLegend();   // 744：换数据 / 切 stage 时叠层与回落态可能变，图例随全量重铺
 }
 
 /* ---------- 姿态选中（点击与键盘共用一条路径，154）---------- */
@@ -3215,6 +3273,8 @@ function syncUrl(opts = {}) {
   if (D.poses.length) p.set('pose', String(selPose)); else p.delete('pose');
   const off = TOGGLE_IDS.filter(id => { const el = $(id); return el && !el.checked; });
   if (off.length) p.set('off', off.join(',')); else p.delete('off');
+  // 744：表面着色单选进 URL（与变体页 vmode 同范式；默认 clay 不写，省一截）
+  if (dmode !== 'clay') p.set('dmode', dmode); else p.delete('dmode');
   history.replaceState(null, '', '?' + p.toString());
   q = new URLSearchParams(p);   // 深链判据（q）跟着 URL 走，别停在首次加载的参数上（URLSearchParams 没有 clear()）
   // 208：syncUrl 是所有视图状态变更（切页/切 tab/切模式/切姿态/换归属）的唯一汇聚点，
@@ -3239,6 +3299,9 @@ function restoreUrlState() {
       const el = $(id); if (el) el.checked = false;
     }
   }
+  // 744：?dmode= 深链还原表面着色（quiet=true 不触发 syncUrl 回写，避免 restore 阶段自我打架）
+  const dm = q.get('dmode');
+  if (dm && D_MODES.includes(dm)) setDMode(dm, true);
 }
 
 /* ---------- 快照网格 + 叠加层重建 ---------- */
@@ -3265,8 +3328,9 @@ function applyData() {
     allRecords = []; current = []; seamWorst = '—'; seamFull = false; seamWorstNote = '';
     $('list').innerHTML = '';
     $('edgeTable').textContent = '无超线边读数（本读数没有网格快照）。';
-    $('tComp').disabled = $('tPosed').disabled = true;
-    $('tSus').disabled = true;
+    $('tPosed').disabled = true;
+    // 744：着色单选组——无网格快照时 comp/sus radio 灰掉（素模/热力仍可）
+    document.querySelectorAll('input[name="dmode"][value="comp"], input[name="dmode"][value="sus"]').forEach(r => r.disabled = true);
     drawUV();
     return;
   }
@@ -3346,8 +3410,9 @@ function applyData() {
   }
   flagsAttr = fillAttr(flagArr, FLAG_COLOR);
   bandAttr = fillAttr(D.bands, Object.fromEntries(BAND_COLOR.map((c, i) => [i, c])));
-  $('tComp').disabled = !compAttr;
-  $('tSus').disabled = !susAttr;
+  // 744：本读数没有连通块/可疑件逐顶点数据时灰掉对应 radio（effDMode 回落 heat，图例会注明）
+  document.querySelector('input[name="dmode"][value="comp"]').disabled = !compAttr;
+  document.querySelector('input[name="dmode"][value="sus"]').disabled = !susAttr;
 
   // 真实拓扑线框：edges 是 me.edges——四边面源不含对角线，四边形显示为四边形
   const wireGeo = new THREE.BufferGeometry();
@@ -3490,12 +3555,13 @@ function focusWorst(p) {
 
 /* ---------- 开关（一次注册：闭包读的是 let 绑定，换数据后自动指向新件） ---------- */
 $('tMesh').onchange = e => { if (mesh) mesh.visible = e.target.checked; };
-$('tHeat').onchange = applySurface;
-$('tComp').onchange = applySurface;
+// 744：表面着色改 dmode 单选组——radio 自带互斥，change 走 setDMode（不再读 tHeat/tComp/tSus 复选框）
+document.querySelectorAll('input[name="dmode"]').forEach(r => r.onchange = () => setDMode(r.value));
 $('tWire').onchange = e => { if (wire) wire.visible = e.target.checked; };
-$('tDef').onchange = () => { if (defLines) defLines.visible = $('tDef').checked; };
+$('tDef').onchange = () => { if (defLines) defLines.visible = $('tDef').checked; renderDefLegend(); };
 $('tSeam').onchange = () => { const on = $('tSeam').checked;
   if (seamLines) seamLines.visible = on; if (seamPoints) seamPoints.visible = on;   // 154 §六：同壳线与跨件点同属「接缝」图层，开关要管住两个
+  renderDefLegend();
 };
 $('tAll').onchange = () => rebuildOverlay();
 /* 166：读数表筛选只改「看得见哪些行」，不改口径——表头仍同时披露真实总数与导出样本。
@@ -3514,6 +3580,7 @@ $('tPosed').onchange = e => {
   } else {
     setPosed(-1); rebuildOverlay();
   }
+  renderDefLegend();
 };
 $('tXray').onchange = e => {
   for (const m of [matClay, matHeat]) {
@@ -3694,6 +3761,9 @@ function snapshot() {
     tab: curTab,
     vtab: curTab === 'variant' ? vTab : null,
     vmode: curTab === 'variant' && vTab === '3d' ? vMode : null,
+    // 744：形变页表面着色单选——含回落态（选了 comp/sus 但本读数无该数据 → effDMode 回落 heat），
+    // 脚本据此区分「真热力」与「comp 无数据被迫回落」。
+    dmode: curTab === 'defect' ? effDMode() : null,
     data: DATA || null,
     // R41-F3：读数归属三元组（与 #dWarn 同源 dataOwnership()）——脚本读跨资产读数不必自算：
     // data_owner=读数归属资产目录（null=认不出），data_foreign=true 时下方数字/3D 属于别人。

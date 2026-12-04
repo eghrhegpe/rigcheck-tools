@@ -16,7 +16,11 @@ export const fmtMm = v => (typeof v === 'number' ? String(Math.round(v * 100) / 
 export const boneName = b => (typeof b === 'string' ? b : (b && b.bone) || '');
 // 图层开关 id 全集：URL 的 ?off= 与状态快照的 layers 都按这张表走（改开关清单只改这里）。
 // 顺序 = index.html 里的勾选顺序，读数与快照都稳定。
-export const TOGGLE_IDS = ['tMesh', 'tHeat', 'tComp', 'tSus', 'tWire', 'tDef', 'tSeam', 'tXray', 'tPosed', 'tAll'];
+// 744：tHeat/tComp/tSus 退出——表面着色改 dmode 单选组（?dmode= 承载，util 不读可变状态，
+// 单选的读写留在 app.js），「未勾选快照」语义表达不了互斥单选；layers 只收真复选框。
+export const TOGGLE_IDS = ['tMesh', 'tWire', 'tDef', 'tSeam', 'tXray', 'tPosed', 'tAll'];
+// 着色单选值全集（与 index.html name=dmode 的 radio 一一对应；app.js setDMode 按它校验）
+export const D_MODES = ['clay', 'heat', 'comp', 'sus'];
 
 // 数据时点：读数/缓存的拉取时刻统一格式化，别让用户猜「这是刚跑的还是早上的」
 // 用本地时间（toISOString 是 UTC，和 status 的 +08:00 差八小时，看着像昨天的数）
