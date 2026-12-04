@@ -167,6 +167,61 @@ def _asset_dir_ok(adir: str):
         return "资产目录名缺失"
     return _path_component_ok(adir, "资产目录名")
 
+
+def _repo_path_ok(rel, what="路径"):
+    """`rel` 必须是**仓库内相对路径**，返回 `(绝对路径, None)`；越界返回 `(None, 理由)`。
+
+    R38-F4/F19 单源：`POST /api/ref-art` 的 `rel`（推测图晋升）与 `GET /api/refimgs?dir=`
+    原先都直接 `os.path.join(ROOT, 输入)`，只判 `isfile`/`isdir`——`../` 一跳就出仓，
+    `os.path.join` 遇绝对路径（`C:\\Windows`）**直接丢掉前缀**返回其本身。两处实测都能
+    读到仓外 PNG（refimgs 还把目录存在性泄露成 url）。
+
+    判据放在解析后的**绝对路径**上（不是字符串前缀）：`assetsX/../outside` 这类绕过
+    字符串前缀检查的写法也挡得住；Windows 走 `normcase` 比，避免大小写差异被当成越界。
+    """
+    if not isinstance(rel, str) or not rel.strip():
+        return None, f"{what}缺失"
+    if os.path.isabs(rel) or re.match(r"^[A-Za-z]:", rel):
+        return None, f"{what}必须是仓库内相对路径（不接受绝对路径）"
+    full = os.path.abspath(os.path.join(ROOT, rel))
+    root = os.path.abspath(ROOT)
+    nf, nr = os.path.normcase(full), os.path.normcase(root)
+    if nf != nr and not nf.startswith(nr + os.sep):
+        return None, f"{what}越出仓库根（{rel}）"
+    return full, None
+
+
+def _ref_art_src(adir, path, rel_in):
+    """`POST /api/ref-art` 的源图解析，返回 `(src, err)`（R38-F4）。
+
+    两条入口的边界不同，别混成一条：
+    - `path` = 用户粘贴的**本机绝对路径**（设计允许，界面「基准立绘」框就是干这个的）——
+      只判存在 + 扩展名；
+    - `rel` = 前端从 `/api/refimgs` 拿到的**仓库内相对路径**（推测图晋升），必须落在
+      `ROOT/<adir>/` 内：这个端点的语义是「把这资产目录里已有的推测图升格成权威」，
+      跨资产/越仓的复制不是它该干的事。
+    """
+    if path:
+        if os.path.isfile(path):
+            return path, None
+        return "", f"源图片不存在: {path}"
+    if not rel_in:
+        return "", "源图片不存在: (未给 path / rel)"
+    full, why = _repo_path_ok(rel_in, "rel")
+    if why:
+        return "", why
+    # 落点边界按**资产的物理根**判（账本搬家后资产可能在 rigcheck-assets/）：只要在
+    # 「某个物理根/<adir>/」之内就行——这样「refimgs 改发 rigcheck-assets/… 前缀 rel」
+    # 的修法不用回头再改这里。
+    nfull = os.path.normcase(full)
+    inside = any(nfull.startswith(os.path.normcase(os.path.abspath(os.path.join(b, adir))) + os.sep)
+                 for b in _asset_bases())
+    if not inside:
+        return "", f"rel 必须在该资产目录内（{adir}/…），收到 {rel_in}"
+    if not os.path.isfile(full):
+        return "", f"源图片不存在: {rel_in}"
+    return full, None
+
 def _asset_aux_json(adir, fname):
     """R28-F13：资产根可选登记 JSON 的统一出口（局部重绘候选/S3.5检查）。
     缺文件回 200+{exists:false}，别让前端裸 fetch 每次加载吃一发 404+console error。
@@ -442,7 +497,10 @@ def _refimgs(adir):
     缺槽 = Tripo 四框（前/左/右/后）与立绘/手办图槽位未填。权威/推测/缺槽页面必须显式分层，禁止混称。
     多服装资产按服装出 tab；单服装（顶层 refs）归入「默认」服装。"""
     base = os.path.join(ROOT, adir)
-    if not adir or not os.path.isdir(base):
+    # R38-F19：本函数原只看 isdir——`dir=../仓外目录` 一样能进（越界读 + 目录存在性泄露）。
+    # 资产目录名同样走单一白名单校验；GET 端还有一层 400（见 do_GET），这里是给直接调用方
+    # （测试 / 内部预热）的兜底：非法名一律当「没有这个资产」，别退化成扫盘。
+    if _asset_dir_ok(adir) or _repo_path_ok(adir, "资产目录名")[1] or not os.path.isdir(base):
         return None
     aj = {}
     try:
@@ -826,13 +884,22 @@ def _parts_json_for(rec, rel):
     return None
 
 
+def _asset_bases():
+    """资产可能落盘的三个物理根（顺序 = 主仓根 → rigcheck-assets → rigcheck-dist）。
+
+    2026-12-03 账本搬家后资产住兄弟仓，仍在主仓内的子目录；本文件的路径解析都得问这里，
+    别各拼各的（`_asset_file` 与 `_ref_art_src` 共用一套顺序）。
+    """
+    return (ROOT,
+            os.path.join(ROOT, "rigcheck-assets"),
+            os.path.join(ROOT, "rigcheck-dist"))
+
+
 def _asset_file(adir, rel):
     """登记件 → 绝对路径，跨资产物理根解析（账本搬家 0c4ef6d 收口漏网：_whitelist_obj
     原先只拼 ROOT/<资产>/，资产搬进 rigcheck-assets/ 后 3D 直显与 src_sha 全部落空）。
     顺序 = 主仓根 → rigcheck-assets → rigcheck-dist，与 status_scan.scan_tree 枢纽合并同名优先序一致。"""
-    for base in (ROOT,
-                 os.path.join(ROOT, "rigcheck-assets"),
-                 os.path.join(ROOT, "rigcheck-dist")):
+    for base in _asset_bases():
         cand = os.path.normpath(os.path.join(base, adir, rel))
         if os.path.isfile(cand):
             return cand
@@ -1130,7 +1197,14 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(d)
         if p == "/api/refimgs":
             qs = parse_qs(urlparse(self.path).query)
-            return self._json(_refimgs(qs.get("dir", [""])[0]) or {})
+            _adir = qs.get("dir", [""])[0]
+            # R38-F19：本端点原先把 dir 直接交给 _refimgs（只判 isdir）→ `dir=../仓外` 能越根扫图。
+            # 与 partmap/uv/obj-three 同口径：先过资产目录名白名单，非法即 400（不再静默回 {}，
+            # 否则前端把「被拒」读成「这资产没参考图」）。
+            _err = _asset_dir_ok(_adir)
+            if _err:
+                return self._json({"error": f"非法资产目录名（{_err}）"}, 400)
+            return self._json(_refimgs(_adir) or {})
         if p == "/api/critique":     # 194：锐评结论台账只读供给（轮次/发现/覆盖 + 台账指纹）。
             #                            真源仍是 reports/critique/ledger.json，本接口不改台账；
             #                            坏 JSON 由 critique_log.api_view 降级成 error 字段，不打崩请求。
@@ -1263,13 +1337,13 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"error": _bad}, 400)
             if not os.path.isdir(os.path.join(ROOT, adir)) or adir.startswith(("_", "docs", "reports")):
                 return self._json({"error": f"资产目录不存在: {adir}"}, 400)
-            # 源文件：外部绝对 path 优先；否则仓库内 rel（晋升推测图，已在资产目录里）
-            src = path
-            if not src and rel_in:
-                cand = os.path.join(ROOT, rel_in)
-                src = cand if os.path.isfile(cand) else ""
-            if not src or not os.path.isfile(src) or not src.lower().endswith(IMG_EXT):
-                return self._json({"error": f"源图片不存在: {src or rel_in or '(未给)'}"}, 400)
+            # 源文件：外部绝对 path 优先；否则仓库内 rel（晋升推测图）。两条入口的边界不同，
+            # 单源在 _ref_art_src（R38-F4）：path 允许本机绝对路径，rel 必须在该资产目录内。
+            src, _src_err = _ref_art_src(adir, path, rel_in)
+            if _src_err:
+                return self._json({"error": _src_err}, 400)
+            if not src.lower().endswith(IMG_EXT):
+                return self._json({"error": f"源图片格式不支持（只收 {'/'.join(IMG_EXT)}）: {src}"}, 400)
             _FIXED_VIEW = {"front", "left", "right", "back", "tpose", "lineart"}
             if outfit:
                 # 服装层（docs/138）：固定槽位名——同一服装同一槽位=更新固定名，不新增文件

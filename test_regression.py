@@ -1299,6 +1299,75 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         self.assertIn('"rev": REV', src, "`rev` 要保留：viewer 贴图UV页照旧读它")
 
 
+    # ---- F4/F19：viewer_serve 的仓内路径边界（两个端点各漏一种）----
+    def test_repo_path_ok_rejects_escape(self):
+        import viewer_serve as vs
+        for bad in ("../x.png", "../../x.png", "/etc/passwd", "C:\\Windows\\a.png",
+                    "资产/../../x.png", ""):
+            self.assertIsNotNone(vs._repo_path_ok(bad, "rel")[1], f"{bad!r} 应被判越界/非法")
+        ok, why = vs._repo_path_ok("资产/三视图/a.png", "rel")
+        self.assertIsNone(why)
+        self.assertTrue(ok.replace("\\", "/").endswith("资产/三视图/a.png"),
+                        "合法相对路径要解析成 ROOT 下的绝对路径")
+
+    def test_ref_art_src_requires_inside_asset(self):
+        import tempfile
+        from pathlib import Path as _P
+        import viewer_serve as vs
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _P(tmp)
+            (root / "角色" / "三视图").mkdir(parents=True)
+            (root / "角色" / "三视图" / "a.png").write_bytes(b"png")
+            (root / "别的角色").mkdir()
+            (root / "别的角色" / "b.png").write_bytes(b"png")
+            old = vs.ROOT
+            try:
+                vs.ROOT = str(root)
+                src, err = vs._ref_art_src("角色", "", "角色/三视图/a.png")   # 本资产内 → 放行
+                self.assertEqual(err, None)
+                self.assertTrue(src.replace("\\", "/").endswith("角色/三视图/a.png"))
+                # 跨资产 / 越仓：这个端点的语义是「把本资产目录里的推测图升格」，不是搬图
+                for rel in ("别的角色/b.png", "../x.png", "角色/../../x.png"):
+                    _s, e = vs._ref_art_src("角色", "", rel)
+                    self.assertEqual(_s, "", f"{rel} 不该被接受")
+                    self.assertTrue(e)
+                # 外部绝对 path 是**设计允许**的（界面「基准立绘」框贴本机路径）
+                ext = str(root / "别的角色" / "b.png")
+                self.assertEqual(vs._ref_art_src("角色", ext, "")[1], None)
+            finally:
+                vs.ROOT = old
+
+    def test_refimgs_rejects_traversal_dir(self):
+        import tempfile
+        from pathlib import Path as _P
+        import viewer_serve as vs
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _P(tmp)
+            outside = root.parent / (root.name + "_outside")   # 与 ROOT 平级的仓外目录
+            (outside / "参考图" / "views").mkdir(parents=True)
+            (outside / "参考图" / "views" / "front.png").write_bytes(b"png")
+            (root / "角色").mkdir()
+            old = vs.ROOT
+            try:
+                vs.ROOT = str(root)
+                self.assertIsNone(vs._refimgs("../" + outside.name),
+                                  "`dir=../仓外目录` 必须拒绝（原实现只看 isdir，越根扫图）")
+                self.assertIsNone(vs._refimgs("/etc"), "绝对路径 dir 必须拒绝")
+                self.assertIsNone(vs._refimgs(""), "空 dir 必须拒绝")
+                self.assertIsNotNone(vs._refimgs("角色"), "合法资产目录不能被误拒")
+            finally:
+                vs.ROOT = old
+
+    def test_viewer_ref_endpoints_use_single_guard(self):
+        src = (HERE / "viewer_serve.py").read_text(encoding="utf-8")
+        self.assertIn("_ref_art_src(adir, path, rel_in)", src,
+                      "ref-art 的源图解析必须走单源（两条入口边界不同，别在 handler 里再拼一遍）")
+        self.assertIn("_asset_dir_ok(_adir)", src,
+                      "refimgs 的 dir 必须先过资产目录名白名单（R38-F19）")
+        self.assertNotIn('src = cand if os.path.isfile(cand) else ""', src,
+                         "旧的「join 后只判 isfile」已删（越出仓库根也能过）")
+
+
 class _StubWs:
     """Cdp.cmd 的最小假 ws：send 记下请求，recv 把同 id 的回包还给它。"""
 
