@@ -37,7 +37,8 @@ import uv_peek            # noqa: E402  main(path, json_out=...)（OBJ 生成源
 import glb_uv_peek        # noqa: E402  main(path, json_out=...)
 import variant_select     # noqa: E402  write_selection(root, rec, dups) -> Path | None
 from status_scan import scan_tree   # noqa: E402
-from rigcheck_util import duplicate_variant_scope, repo_rel, resolve, variant_readout_stem   # noqa: E402
+from rigcheck_util import (duplicate_variant_scope, repo_rel, reports_root, resolve,  # noqa: E402
+                           variant_readout_stem)
 
 
 def _want(dst: Path, src: Path, force: bool) -> bool:
@@ -80,11 +81,18 @@ def _iter_source_variants(root: Path, rec: dict, dups: set, inner: dict):
             yield o, rel, stem
 
 
-def scan_asset(root: Path, rec: dict, force: bool, no_diff: bool) -> dict:
+def scan_asset(root: Path, rec: dict, force: bool, no_diff: bool,
+               tool_root: Path | None = None) -> dict:
+    """`root` 是资产根（源件/账本）；读数只落 reports，落点由 `tool_root` 决定。
+
+    六仓分治后两者常不在一棵树：老调用/临时树是单仓布局（root 自己带 reports），
+    生产 main 显式传脚本位置推导的 ROOT，资产根换成 rigcheck-assets 也不会写错地方。
+    """
     adir = rec["dir"]
     out = {"asset": adir, "parts": 0, "glbs": 0, "diffs": 0, "uv": 0, "skipped": 0, "selection": 0}
-    pdir = root / "_rigcheck" / "reports" / "part" / adir
-    udir = root / "_rigcheck" / "reports" / "uv" / adir
+    rep = reports_root(tool_root or root)
+    pdir = rep / "part" / adir
+    udir = rep / "uv" / adir
     dups, inner = duplicate_variant_scope(rec)   # 多服饰/同源子目录重名：读数防互相覆盖（docs/714、715 B4）
 
     # ── 白模逐件：model_dirs（E1b 新字段）──（源件遍历走 _iter_source_variants，L1 单源）
@@ -151,7 +159,7 @@ def scan_asset(root: Path, rec: dict, force: bool, no_diff: bool) -> dict:
     #   e388093 修过的顺序 bug，重构不许退回。
 #   注：该哈希属 2026-12-03 压缩前的工具仓历史，已不可解析；
 #   「UV 循环先于 selection 聚合」这条判据现以本行注释与代码为准。）
-    if variant_select.write_selection(root, rec, dups, inner):
+    if variant_select.write_selection(root, rec, dups, inner, tool_root=tool_root):
         out["selection"] += 1
 
     # ── 指针 GLB 的 UV 读数（F6）：认 files.glb.raw，不猜文件名（红线③）──
@@ -186,7 +194,7 @@ def main():
         if a.asset and rec["dir"] != a.asset:
             continue
         try:
-            rows.append(scan_asset(root, rec, a.force, a.no_diff))
+            rows.append(scan_asset(root, rec, a.force, a.no_diff, tool_root=ROOT))
         except Exception as e:
             rows.append({"asset": rec["dir"], "error": repr(e)})
     tot = {k: sum(r.get(k, 0) for r in rows) for k in ("parts", "glbs", "diffs", "uv", "skipped", "selection")}

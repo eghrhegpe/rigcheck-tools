@@ -9,6 +9,7 @@ viewer 把 UV / 贴图页整页置灰，且全程无一处报错。
   1. 单源 `reports_root()` 指向工具仓，不随资产根漂；
   2. 从枢纽根与资产子仓根扫同一份资产，`uv_reports` 必须一致且非零（换根不换结果）；
   3. 权威根无读数但别的根有 → 打 `UV_REPORTS_PATH_MISMATCH`，错位不再静默。
+另钉 variant_scan / variant_select：换资产根后 parts/uv/selection 仍落工具仓。
 
 跑法：python _rigcheck\\run.py selftest --only reports_root
 """
@@ -60,13 +61,14 @@ class T1_单源指向工具仓(unittest.TestCase):
         self.assertEqual(rigcheck_util.reports_root(Path("/tmp/tool")),
                          Path("/tmp/tool") / "_rigcheck" / "reports")
 
-    def test_no_bare_reports_join_in_status_scan(self):
+    def test_no_bare_reports_join_in_consumers(self):
         """除错位哨兵的反查外，非 util 模块不许再按任意根拼 reports。"""
         offenders = []
-        for ln in (HERE / "status_scan.py").read_text(encoding="utf-8").splitlines():
-            if ('root / "_rigcheck" / "reports"' in ln
-                    and "stray" not in ln and "单仓布局" not in ln):
-                offenders.append(ln.strip())
+        for name in ("status_scan.py", "variant_scan.py", "variant_select.py"):
+            for ln in (HERE / name).read_text(encoding="utf-8").splitlines():
+                if ('root / "_rigcheck" / "reports"' in ln
+                        and "stray" not in ln and "单仓布局" not in ln):
+                    offenders.append(f"{name}: {ln.strip()}")
         self.assertEqual(offenders, [], f"还在裸拼 reports 路径：{offenders}")
 
 
@@ -120,6 +122,42 @@ class T3_错位不静默(unittest.TestCase):
             doc = status_scan.scan_tree(leaf, invar=False, tool_root=tool)
             self.assertEqual(doc["assets"][0]["uv_reports"], 0)
             self.assertNotIn("UV_REPORTS_PATH_MISMATCH", _codes(doc))
+
+
+class T4_variant读数不随资产根漂(unittest.TestCase):
+    """variant_scan/select 的 root 是资产根；parts/uv/selection 只落工具仓的报告根。"""
+
+    def test_variant_readouts_land_in_tool_root_for_both_asset_roots(self):
+        import variant_scan
+        import variant_select
+        obj = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            tool = base / "hub"
+            roots = [tool / "rigcheck-assets", tool / "rigcheck-dist"]
+            rec = {"dir": ASSET, "files": {}, "model_dirs": [
+                {"dir": f"{ASSET}/生成源", "objs": ["x.obj"], "glbs": []}]}
+            for root in roots:
+                p = root / ASSET / "生成源"
+                p.mkdir(parents=True)
+                (p / "x.obj").write_text(obj, encoding="utf-8")
+
+            rep = rigcheck_util.reports_root(tool)
+            out = variant_scan.scan_asset(roots[0], rec, force=True,
+                                          no_diff=True, tool_root=tool)
+            self.assertEqual(out["parts"], 1, out)
+            for rel in (f"part/{ASSET}/x_parts.json", f"uv/{ASSET}/x_uv.json",
+                        f"part/{ASSET}/_selection.json"):
+                self.assertTrue((rep / rel).is_file(), f"读数没落工具仓：{rel}")
+            for root in roots:
+                self.assertFalse((root / "_rigcheck").exists(), "资产根下不该长 reports")
+
+            a = variant_select.build(roots[0], rec, tool_root=tool)
+            b = variant_select.build(roots[1], rec, tool_root=tool)
+            self.assertIsNotNone(a)
+            self.assertIsNotNone(b)
+            key = lambda s: [(v["name"], v["rank"], v["source"]) for v in s["variants"]]
+            self.assertEqual(key(a), key(b), "换资产根后基准版聚合结果变了")
 
 
 if __name__ == "__main__":
