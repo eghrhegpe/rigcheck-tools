@@ -82,10 +82,15 @@ class T1_归属判据(unittest.TestCase):
                 self.assertTrue(inferred, "没证据的必须标推定，不能冒充登记")
 
     def test_显式归属优先(self):
+        # 读数自带 outfit 时不再被文件名/路径 token 或 primary 改写——这是产出端改造生效的前提
         got, inferred = outfit_scope.classify(
             self.idx, "fangnai_sym_animated.glb", explicit="私服")
         self.assertEqual(got, "私服")
         self.assertFalse(inferred)
+        out2 = outfit_scope.with_outfit(
+            self.idx, {"file": "fangnai_sym_animated.glb", "outfit": "私服"}, "file")
+        self.assertEqual(out2["outfit"], "私服")
+        self.assertFalse(out2["outfit_inferred"])
 
     def test_未登记服装名不接管(self):
         got, inferred = outfit_scope.classify(
@@ -106,11 +111,59 @@ class T1_归属判据(unittest.TestCase):
         self.assertFalse(out["outfit_inferred"])
         self.assertNotIn("outfit", rec)
 
+    def test_with_outfit_保留存量推定标记(self):
+        # 存量迁移写进文件里的 inferred=True 不能被显式分支洗白成自证
+        rec = {"file": "fangnai_v1.json", "outfit": "校服", "outfit_inferred": True}
+        out = outfit_scope.with_outfit(self.idx, rec, "file")
+        self.assertEqual(out["outfit"], "校服")
+        self.assertTrue(out["outfit_inferred"], "存量推定件必须原样带推定")
+
+    def test_with_outfit_自证件不误标推定(self):
+        rec = {"file": "fangnai_sifu_v4_uv.json", "outfit": "私服", "outfit_inferred": False}
+        out = outfit_scope.with_outfit(self.idx, rec, "file")
+        self.assertFalse(out["outfit_inferred"])
+
     def test_无服装资产仍安静工作(self):
         idx = outfit_scope.build_index({"dir": "单套资产", "outfits": []})
         got, inferred = outfit_scope.classify(idx, "a_v1.glb")
         self.assertIsNone(got)
         self.assertFalse(inferred)
+
+
+class T2_产出端入口(unittest.TestCase):
+    """2026-12-04 第二轮：Blender 工具落盘时写 outfit，与读取端同一把尺。"""
+
+    def test_out路径反查资产名(self):
+        self.assertEqual(outfit_scope.asset_from_outpath(
+            "_rigcheck/reports/defect/千恋万花-朝武芳乃/defect_x.json"), "千恋万花-朝武芳乃")
+        self.assertEqual(outfit_scope.asset_from_outpath(
+            r"_rigcheck\reports\uv\千恋万花-朝武芳乃\area.json"), "千恋万花-朝武芳乃")
+        self.assertIsNone(outfit_scope.asset_from_outpath("defect_x.json"))
+
+    def test_stamp_source_显式优先(self):
+        idx = outfit_scope.build_index(ASSET)
+        self.assertEqual(outfit_scope.stamp_source(idx, "绑定成品/fangnai.glb", explicit="私服"),
+                         ("私服", False))
+
+    def test_stamp_source_老路径经指针反查自证(self):
+        idx = outfit_scope.build_index(ASSET)
+        # 存量老路径「绑定成品/fangnai.glb」丢了服装层，但 stem 命中 files.glb 指针（校服）
+        # → 仍判为自证，不标推定；这正是之前 viewer 能反查、但工具自己没写出来的那条证据
+        self.assertEqual(outfit_scope.stamp_source(idx, "绑定成品/fangnai_sym_animated.glb"),
+                         ("校服", False))
+
+    def test_stamp_source_无线索标推定(self):
+        idx = outfit_scope.build_index(ASSET)
+        self.assertEqual(outfit_scope.stamp_source(idx, "random_v1.glb"), ("校服", True))
+
+    def test_两工具落盘都带outfit字段(self):
+        # 静态守卫：Blender 脚本不能在本环境 import bpy 直接跑，钉住 report 里有 outfit 键
+        for fn in ("defect_export.py", "anim_defect_export.py"):
+            with self.subTest(fn=fn):
+                src = (HERE / fn).read_text(encoding="utf-8")
+                self.assertIn('"outfit": _outfit', src, f"{fn} 没写 outfit 字段")
+                self.assertIn('"outfit_inferred": _inferred', src, f"{fn} 没写 inferred 标记")
+                self.assertIn("OS.status_index", src, f"{fn} 没走同一判据")
 
 
 if __name__ == "__main__":

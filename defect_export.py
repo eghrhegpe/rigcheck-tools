@@ -41,6 +41,7 @@ sys.path.insert(0, HERE)
 from riglib import clear_pose, edge_lengths, fetch_tris, import_model, mesh_children, neutralize_double_deform, sample_world  # noqa: E402  （fetch_tris 曾与 anim_defect_export 逐字各一份；sample_world 是顶点采样唯一实现；import_model 导入收口 2026-12-02）
 from rigcheck_util import argv_after_ddash, components, gate_mm, refused_empty_deform, repo_rel, sha256_of, stitch, to_gltf, write_json   # noqa: E402  （R9-F3/F6：连通块与闸门口径唯一实现；R40：假干净判据单源）
 import seam_slip as SS  # noqa: E402
+import outfit_scope as OS  # noqa: E402  （2026-12-04：读数落盘写 outfit，与读取端同一把尺）
 
 
 def main():
@@ -58,6 +59,8 @@ def main():
     ap.add_argument("--deg", type=float, default=45.0)
     ap.add_argument("--posed-poses", type=int, default=3,
                     help="导出最坏前 N 个姿态的变形位置快照（viewer「变形形态」层用；0=不带，省体积）")
+    ap.add_argument("--outfit", default="",
+                    help="本读数归属服装（如 私服/校服）。不传则从源路径按 outfit_scope 判据推定并标 outfit_inferred")
     a = ap.parse_args(argv_after_ddash())
 
     if sum(bool(x) for x in (a.glb, a.obj, a.blend)) != 1:
@@ -306,10 +309,17 @@ def main():
               f"拒写零姿态假干净读数；核对 --probe 的 armature 是否 = 目标 GLB 的骨架")
         return 2
 
+    # 服装归属写进读数本体：显式 --outfit 优先，否则从源路径按同一判据推定。
+    # 存量老路径（绑定成品/xxx.glb）会落到 primary + inferred=True，UI 上照实标「推定」。
+    _src_rel = repo_rel(a.glb or a.obj or a.blend)
+    _idx = OS.status_index(OS.asset_from_outpath(a.out))
+    _outfit, _inferred = OS.stamp_source(_idx, _src_rel, explicit=a.outfit or None)
     report = {
         "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
-        "source": repo_rel(a.glb or a.obj or a.blend),
+        "source": _src_rel,
         "glb": repo_rel(a.glb or a.obj or a.blend),
+        "outfit": _outfit,
+        "outfit_inferred": _inferred,
         # 读数指纹（2026-12-02 普查 top3③）：源件变过（重导）→ 消费端按 sha 失配判旧；
         # rev 侧按「缺 rev=unpinned」标注不阻塞（存量 19 份不重算——108MB 点云+Blender 真机，料可重跑）。
         "src_sha256": sha256_of(a.glb or a.obj or a.blend, short=16),

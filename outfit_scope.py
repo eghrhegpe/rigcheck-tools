@@ -139,7 +139,53 @@ def classify(index, *texts, explicit=None, primary_fallback=True):
 
 
 def with_outfit(index, record, *fields, explicit_field="outfit"):
-    """给一条读数附加归属水印（不改入参）。字段缺失时用 record 自身兜底。"""
+    """给一条读数附加归属水印（不改入参）。字段缺失时用 record 自身兜底。
+
+    2026-12-04：读数自带 outfit 时 classify 会走显式分支返回 inferred=False；
+    但存量迁移写进去的 outfit 可能是「无线索→primary」的推定件，不能因为改走显式分支
+    就洗白成自证。读数明确写了 outfit_inferred=True 的必须原样保留。
+    """
     vals = [record.get(f) for f in fields] if fields else [record]
     out, inferred = classify(index, *vals, explicit=record.get(explicit_field))
+    if (record.get(explicit_field) == out and record.get("outfit_inferred") is True):
+        inferred = True
     return {**record, "outfit": out, "outfit_inferred": inferred}
+
+
+# —— 产出端入口（2026-12-04 第二轮）——
+# 上面函数是读取端水印；下面两个给 Blender 工具在落盘时用同一把尺，
+# 让新读数自带 outfit，不再把服装层抹掉后留给 viewer 推定。
+def asset_from_outpath(out_path):
+    """从 --out 路径反推资产名：reports/<kind>/<资产>/xxx.json。认不出返回 None。"""
+    parts = [p for p in str(out_path or "").replace("\\", "/").split("/") if p]
+    for i, p in enumerate(parts[:-1]):
+        if p in ("defect", "uv", "texture"):
+            return parts[i + 1]
+    return None
+
+
+def status_index(asset_dir, reports_dir=None):
+    """读 status.json 里指定资产记录 → build_index。缺文件/缺资产返回空 index（判据退化为路径 token）。"""
+    import json
+    rd = reports_dir or os.path.join(os.path.dirname(os.path.abspath(__file__)), "reports")
+    fp = os.path.join(rd, "status.json")
+    if not os.path.exists(fp):
+        return build_index({})
+    try:
+        with open(fp, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except Exception:
+        return build_index({})
+    for a in data.get("assets", []) or []:
+        if a.get("dir") == asset_dir:
+            return build_index(a)
+    return build_index({})
+
+
+def stamp_source(index, source, explicit=None):
+    """产出端唯一入口：给定源路径（+可选显式 --outfit），返回 (outfit, inferred)。
+
+    工具落盘时把这两个值写进读数；读取端 _stamp_outfit 见 outfit 字段即走显式分支，
+    不再退回文件名 token / primary 推定。
+    """
+    return classify(index, source or "", explicit=explicit)

@@ -47,6 +47,7 @@ from rigcheck_util import argv_after_ddash, components, edge_delta_mm, gate_mm, 
 # 2 = R38-F15 改绝对增量 + R38-F52 真写 posed_positions（旧读数按 revision 重算）
 DEFECT_TOOL_REV = 2
 import seam_slip as SS  # noqa: E402
+import outfit_scope as OS  # noqa: E402  （2026-12-04：读数落盘写 outfit，与读取端同一把尺）
 
 
 def main():
@@ -60,6 +61,8 @@ def main():
     ap.add_argument("--actions", default="", help="只导这些动作（逗号分隔）；默认全部")
     ap.add_argument("--posed-frames", type=int, default=3,
                     help="导出最坏前 N 帧的变形位置快照（viewer「变形形态」层用；与 rest 同顶点序 + 同 glTF Y-up）")
+    ap.add_argument("--outfit", default="",
+                    help="本读数归属服装（如 私服/校服）。不传则从源路径按 outfit_scope 判据推定并标 outfit_inferred")
     a = ap.parse_args(argv_after_ddash())
 
     _meshes, arms_all, _ = import_model(a.glb)
@@ -282,10 +285,15 @@ def main():
         print(f"POSED_POSITIONS {got} 帧（viewer 变形形态层；--posed-frames={a.posed_frames}）")
 
     comp_id, n_comp = components(nv, edges_g)
+    _src_rel = repo_rel(a.glb)
+    _idx = OS.status_index(OS.asset_from_outpath(a.out))
+    _outfit, _inferred = OS.stamp_source(_idx, _src_rel, explicit=a.outfit or None)
     report = {
         "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
-        "source": repo_rel(a.glb),
+        "source": _src_rel,
         "glb": repo_rel(a.glb),
+        "outfit": _outfit,
+        "outfit_inferred": _inferred,
         # 读数指纹（2026-12-02 普查 top3③）：anim 侧原来连 probe_ref 都没有，最差一档——
         # 补 src_sha256 + rev 与静态侧同口径（源件重导/判据升级 → 消费端判旧）
         "src_sha256": sha256_of(a.glb, short=16),
