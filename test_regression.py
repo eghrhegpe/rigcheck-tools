@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import os
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -1614,6 +1615,65 @@ class TestBatch16DeformProvenance(unittest.TestCase):
             codes = [f["code"] for f in rec["flags"]]
             self.assertNotIn("DEFORM_SOURCE_UNRECORDED", codes)
             self.assertNotIn("DEFORM_BLEND_SIDE_OPTIMISTIC", codes)
+
+
+class TestBatch17TestFalseGreen(unittest.TestCase):
+    """第十七批（R38-F64/F68/F78）：三个「测试看着在测、其实零覆盖/自证」的出口。
+
+    共同病根不是探针算错，是**测试与生产/资产树脱钩**：
+      F64 要的 GLB 侧报告被「料不进库」清走后永远不在盘 → 每件 SKIP → 0/0 覆盖率仍判 PASS；
+      F68 阶段判据复制了一份生产 `_stage_of`，没有任何断言把两份钉在一起；
+      F78 策略只扫资产根 `生成源*`，资产已服装层化 → 60 格全 0 也退 0。
+    本条只钉**出口**（零覆盖必须红、口径必须同一函数对象），判据数值本身不重复断言。
+    """
+
+    def _script(self, name, *args, cwd=None):
+        return subprocess.run([sys.executable, str(HERE / name), *args],
+                              cwd=str(cwd or HERE.parent),
+                              capture_output=True, text=True,
+                              encoding="utf-8", errors="replace")
+
+    def test_anim_side_zero_coverage_is_red(self):
+        """F64：一件 GLB 侧报告都没读到 → 退 1（旧版 0/0 覆盖率 +「S1 判定: PASS」+ rc=0）。"""
+        with tempfile.TemporaryDirectory() as td:
+            r = self._script("test_anim_side.py", "--root", td)
+            self.assertEqual(r.returncode, 1, (r.stdout + r.stderr)[-800:])
+            self.assertIn("零覆盖", r.stdout)
+
+    def test_anim_side_legacy_reports_really_on_disk(self):
+        """F64 的另一半：真树上 8 件的 GLB 侧报告必须在盘（不在 = 又回到每件 SKIP 的假绿）。"""
+        r = self._script("test_anim_side.py")
+        self.assertEqual(r.returncode, 0, (r.stdout + r.stderr)[-800:])
+        self.assertIn("✓ GLB 侧报告在盘", r.stdout)
+        self.assertNotIn("[SKIP]", r.stdout, "真树不该再有 SKIP 件")
+        self.assertNotIn("覆盖率   : 0/0", r.stdout)
+
+    def test_variant_scan_all_zero_is_red(self):
+        """F78：12 件目录都在、5 策略全收 0 件 → 退 1（旧版退 0，selftest 还打 ✓）。"""
+        import test_variant_scan as V
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            for n in V.GROUND_TRUTH:
+                (root / n).mkdir()      # 目录在、生成源不在 → 每策略 0 件
+            r = self._script("test_variant_scan.py", "--root", str(root))
+            self.assertEqual(r.returncode, 1, (r.stdout + r.stderr)[-800:])
+            self.assertIn("树形与策略不匹配", r.stdout)
+
+    def test_variant_scan_missing_assets_exit_2(self):
+        """R19-F4 护栏（F78 引为对照）：真树缺件必须 rc=2，不许 0/0 假全过。"""
+        with tempfile.TemporaryDirectory() as td:
+            r = self._script("test_variant_scan.py", "--root", td)
+            self.assertEqual(r.returncode, 2, (r.stdout + r.stderr)[-800:])
+
+    def test_stage_strategies_uses_production_stage_of(self):
+        """F68：S1「现行实现」必须是生产函数本身，副本删掉且不许回来。"""
+        src = (HERE / "test_stage_strategies.py").read_text(encoding="utf-8")
+        self.assertIn("from status_scan import _stage_of as _name_stage", src)
+        self.assertNotIn("def _name_stage(", src)
+        import status_scan
+        import test_stage_strategies as T
+        self.assertIs(T._name_stage, status_scan._stage_of,
+                      "S1 口径必须与生产同一函数对象（副本又会悄悄漂）")
 
 
 class _StubWs:
