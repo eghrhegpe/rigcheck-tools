@@ -17,6 +17,7 @@ import re
 from pathlib import Path
 
 from rigcheck_util import asset_dir_candidates, auto_bind_root  # 账本/说明分仓（2026-12-03）
+from rigcheck_util import reports_root, effective_tool_root  # 读数/脚本在工具仓，不随 --path 资产根漂（2026-12-04 docs/753）
 
 # 引用形态两种：反引号里的编号/文件名（`602`、`105-defect_viewer_2026-11-28.md`），
 # 以及不带反引号的完整文件名。裸数字（表格里的 3,493、正文「105 个」）不算引用——
@@ -323,7 +324,7 @@ def _resolve_sibling(root: Path, name: str, ptrs: list[str]) -> bool:
       ③ 全仓递归按 basename 找（深层件如 `reports/defect/<资产>/x.json`）。
     找到任一即算活。
     """
-    rep = root / "_rigcheck" / "reports"
+    rep = reports_root(effective_tool_root(root))
     for p in ptrs:
         base = rep / p
         cand = (base / name) if p.endswith("/") else (base.parent / name)
@@ -560,7 +561,7 @@ def dead_evidence(root: Path, doc_rel: str, text: str) -> list[str]:
             line = text[line_start:line_end if line_end > 0 else len(text)]
             if RE_EVIDENCE_ARG.search(line):
                 continue
-            if not (root / "_rigcheck" / "reports" / rel).exists():
+            if not (reports_root(effective_tool_root(root)) / rel).exists():
                 if _self_declared(text, m.start(), rel):
                     continue
                 ev_dead.add(rel)
@@ -709,7 +710,7 @@ def lint(root: Path):
             if not (docs / m.group(1)).exists():
                 problems.append(f"{md.relative_to(root).as_posix()}：引用 docs/{m.group(1)} 不存在")
         for m in RE_SCRIPT.finditer(text):
-            if not (root / "_rigcheck" / m.group(1)).exists():
+            if not (effective_tool_root(root) / "_rigcheck" / m.group(1)).exists():
                 problems.append(f"{md.relative_to(root).as_posix()}：引用 _rigcheck/{m.group(1)} 不存在")
         # ⑤ 证据指针存在性（2026-12-02 加，R35-F4）
         # 判据与 219 的账/料总则配套：料不进库 → 指针会死 → 结论失去可复核性。

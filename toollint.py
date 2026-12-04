@@ -82,6 +82,7 @@ from pathlib import Path
 from rigcheck_util import SNAPSHOT_BACKUP_DIR  # 快照夹（docs/148）单一来源，勿手写中文全名
 from rigcheck_util import asset_dir_candidates  # 账本搬家：规则 13 跨候选根扫账本（2026-12-03）
 import rigcheck_util  # 规则 16 指纹判定单源（R38-F8：judge_readout_fingerprint）
+from rigcheck_util import reports_root, effective_tool_root  # 规则 13/14 扫工具仓，不随 --path 资产根漂（docs/753）
 
 # `Blender */blender.exe` / `Blender 5.2\blender.exe` 都算路径硬编码。
 RE_BLENDER_PATH = re.compile(r"Blender[^\"'\n]{0,20}blender\.exe")
@@ -1129,7 +1130,7 @@ def check_readout_abs_paths(root: Path):
     本闸按「整串以仓根开头」判，**仓外路径不算违规**（PMX 商用样本合集、`C:/Users/…` 只能存绝对，
     强行相对化会得到解析不了的悬空串）。
     """
-    rep = root / "_rigcheck" / "reports"
+    rep = reports_root(effective_tool_root(root))
     bad = []
     # 账本搬家（2026-12-03）：权威账本可能在 dist，候选根下的 */asset.json 一并扫绝对路径
     ledgers = []
@@ -1154,12 +1155,12 @@ def check_readout_abs_paths(root: Path):
             # 抓一处样本行给人看（别只报文件名，改起来不知道改哪个字段）
             ln = next((i for i, l in enumerate(txt.splitlines(), 1) if hit in l), 0)
             seg = txt.split(hit, 1)[1].split('"', 1)[0][:60]
-            bad.append((p.relative_to(root).as_posix(), ln or "?", seg))
+            bad.append((rigcheck_util.repo_rel(p), ln or "?", seg))
         else:
             # 仓根整值无尾斜杠（"root": "D:\\GameDev\\assets-3d-model"）不被带斜杠前缀抓到（218）
             for rv in roots:
                 if rv and '"%s"' % rv in txt:
-                    bad.append((p.relative_to(root).as_posix(), "?", "<仓根整值>"))
+                    bad.append((rigcheck_util.repo_rel(p), "?", "<仓根整值>"))
                     break
     return bad
 
@@ -1172,7 +1173,7 @@ def check_reports_root_growth(root: Path):
     新读数的合法落点：`defect/<资产>/ · part/<资产>/ · <资产>_parts/`（S1 分色渲染约定，
     status_scan 严格认名字），跨资产一次性件进 `legacy/`。名单缺项=散件已归档，提示随删随更。
     """
-    rep = root / "_rigcheck" / "reports"
+    rep = reports_root(effective_tool_root(root))
     if not rep.exists():
         return None
     import reports_root_baseline as rb

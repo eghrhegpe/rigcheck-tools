@@ -574,6 +574,48 @@ def cmd_texture(a) -> int:
     return 1 if r["verdict"] in ("NO_IMAGE", "EXTERNAL_IMG", "NON_POT") else 0
 
 
+def cmd_multipart(a) -> int:
+    """原生多部件 GLB 的 L0 结构 + 逐件 UV/贴图审计（docs/751）。
+
+    退出码同探针：0 = L0 无 ERROR（成本判词 DRAWCALL_BAD 不算结构坏）；1 = L0 有 ERROR；
+    2 = 用法错误。观感密度仍归 glb_uv_peek，本命令不产 S3 闸门判词。
+    """
+    from multipart_audit import REV, TINY_TEX_SIDE, probe_multipart, probe_obj  # 延迟 import
+    path = Path(a.path)
+    if path.is_dir() or not path.exists() or path.suffix.lower() not in (".glb", ".obj"):
+        print(f"用法错误：multipart 只接受存在的单个 .glb / .obj 文件，收到 {path}", file=sys.stderr)
+        return 2
+    r = probe_obj(str(path)) if path.suffix.lower() == ".obj" else probe_multipart(str(path))
+    s = r["summary"]
+    print(f"== 多部件逐件审计 {r['file']} (rev {REV}) ==")
+    l0 = r["l0"]
+    print(f"  L0: {'OK' if l0['ok'] else 'ERROR'}  errors={l0['n_errors']} warnings={l0['n_warnings']}")
+    for i in l0["issues"][:10]:
+        print(f"    [{i['severity']}] {i['code']} @ {i['where']}: {i['msg']}")
+    if l0["n_errors"] + l0["n_warnings"] > 10:
+        print(f"    … 另有 {l0['n_errors'] + l0['n_warnings'] - 10} 条，详见 --out 读数")
+    if s:
+        print(f"  parts={s['n_parts']}  drawcalls={s['n_drawcalls']}  材质={s['n_materials_used']}"
+              f"  有UV={s['n_uv_parts']}  有贴图={s['n_tex_parts']}")
+        ext_label = "缺贴图件" if r.get("format") == "obj" else "外链"
+        print(f"  UV岛合计={s['n_islands']}  小贴图≤{TINY_TEX_SIDE}²={s['n_tiny_tex']}"
+              f"  非POT={s['n_non_pot']}  {ext_label}={s['n_external_tex']}  显存≈{s['vram_mb']}MB")
+        for p in r["parts"][:12]:
+            print(f"    {p['name']}: {p['verts']}v/{p['tris']}t 岛={p['islands']}"
+                  f" 贴图={(p['slots'].get('baseColor') or {}).get('w', 0)}px"
+                  f" flags={','.join(p['flags']) or '-'}")
+        if len(r["parts"]) > 12:
+            print(f"    … 另有 {len(r['parts']) - 12} 件，详见 --out 读数")
+    print(f"  判词: {r['verdict_code']}  码: {r['codes']}")
+    if a.out:
+        out = Path(a.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        from rigcheck_util import write_json
+        write_json(out, r)
+        print(f"  → 读数 {out}")
+    return 1 if not l0["ok"] else 0
+
+
 def deform_needs_glb(pd: dict) -> tuple[bool, str]:
     """.blend 侧形变读数能不能当交付数：不能就返回 (True, 为什么)。
 
@@ -2269,6 +2311,12 @@ def main(argv=None) -> int:
     tx.add_argument("path", nargs="?", default=".", help="单个 .glb 文件")
     tx.add_argument("--out", help="机读读数落盘路径（可选）")
     tx.set_defaults(func=cmd_texture)
+
+    mp = sub.add_parser("multipart", help="原生多部件 GLB/OBJ：L0 结构闸 + 逐件 UV/岛/贴图/POT/小图/draw call（docs/751）",
+                        parents=[common])
+    mp.add_argument("path", nargs="?", default=".", help="单个 .glb / .obj 文件")
+    mp.add_argument("--out", help="机读读数落盘路径（可选）")
+    mp.set_defaults(func=cmd_multipart)
 
     b = sub.add_parser("budget", help="入场预算：面数/骨数/面骨比（不是出库闸门）", parents=[common])
     b.add_argument("path", nargs="?", default=".", help="资产树或单个 asset.json")

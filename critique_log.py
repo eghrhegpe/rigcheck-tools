@@ -65,6 +65,7 @@ from pathlib import Path
 
 # 本文件自己的 ledger_path 指锐评台账（reports/critique/），与资产账本无关——跨根解析用别名引
 from rigcheck_util import ledger_path as asset_ledger_path, auto_bind_root, asset_dir_candidates
+from rigcheck_util import reports_root, effective_tool_root  # 账本在工具仓，不随 --path 资产根漂（docs/753）
 
 # ── 预先分类（开评前定死，别在评审中临时加域）────────────────────────────
 TAXONOMY = ["结构", "绑定", "形变", "动作", "贴图", "文档", "工具", "流程"]
@@ -122,7 +123,7 @@ def _missing_script_refs(root: Path, text: str) -> list[str]:
         name = Path(tok).name
         if "/" not in tok:
             if any(_find_local(base, name) for base in
-                   (root / "_rigcheck", root / "docs", root)):
+                   (effective_tool_root(root) / "_rigcheck", root / "docs", root)):
                 continue
         missing.append(tok)
     return missing
@@ -139,7 +140,8 @@ def _claims_new_script_no_ref(text: str) -> bool:
 
 
 def ledger_path(root: Path) -> Path:
-    return Path(root) / "_rigcheck" / "reports" / "critique" / "ledger.json"
+    # 账本权威在工具仓；主仓根恰好同址，资产根/成品根下不能再各拼一份（docs/753）。
+    return reports_root(effective_tool_root(root)) / "critique" / "ledger.json"
 
 
 def empty_ledger() -> dict:

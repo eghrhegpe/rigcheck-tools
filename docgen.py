@@ -51,6 +51,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import status_scan  # 机读真源：扫全树 → asset.json + 目录
+from rigcheck_util import reports_root, effective_tool_root  # UV 普查表读工具仓，不随 --path 漂（docs/753）
 
 # 块级：`<!-- auto:NAME -->` 独占一行 … `<!-- /auto -->` 独占一行
 BLOCK_RE = re.compile(
@@ -573,7 +574,7 @@ def _render_uv_census(root: Path, truth: dict) -> str:
     """
     import json as _json
     import glb_uv_peek
-    base = Path(root) / "_rigcheck" / "reports" / "uv"
+    base = reports_root(effective_tool_root(root)) / "uv"
 
     rows = ["| 资产 | GLB | rev | UV 岛（焊后优先） | 岛级 median px/m | 会糊岛（占表面%） | 大岛最糊 px/m | 材质 | 贴图尺寸 | 显存 MB | 主判词 |",
             "|---|---|---|---|---|---|---|---|---|---|---|"]

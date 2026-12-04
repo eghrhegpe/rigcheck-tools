@@ -848,6 +848,9 @@ class CritiqueApiView(unittest.TestCase):
     def test_view_missing_ledger_is_not_an_error_crash(self):
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root, True)
+        # 账本按单源落在工具仓（docs/753）：假树要自带 `_rigcheck/reports` 才算独立仓根，
+        # 否则 effective_tool_root 会回落到真工具仓、读到真账本。
+        (root / "_rigcheck" / "reports").mkdir(parents=True)
         v = critique_log.api_view(root)
         self.assertFalse(v["exists"])
         self.assertEqual(v["stats"], {"rounds": 0, "findings": 0, "open": 0,

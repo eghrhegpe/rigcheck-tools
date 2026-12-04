@@ -24,7 +24,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 
-from rigcheck_util import auto_bind_root, repo_rel  # noqa: E402
+from rigcheck_util import auto_bind_root, default_asset_root, repo_rel  # noqa: E402
 import slots  # noqa: E402  （槽位名单一事实源，2026-12-03；别再写第三份「绑定成品」字面量）
 
 WORKDIR_PREFIX = slots.DELIVER[1]      # `绑定工作区（<生成线>）`：新交付目录
@@ -41,7 +41,7 @@ def _dist_root() -> Path:
 def _asset_candidates():
     """资产目录枚举域：成品区优先、资源区兜底（同名以成品区为准）。"""
     seen = {}
-    for root in (_dist_root(), ROOT / "rigcheck-assets"):
+    for root in (_dist_root(), default_asset_root()):
         if not root.is_dir():
             continue
         for d in sorted(root.iterdir()):

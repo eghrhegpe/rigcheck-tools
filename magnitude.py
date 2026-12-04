@@ -38,6 +38,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 from rigcheck_util import ledger_path, auto_bind_root  # noqa: E402  跨根认 dist 账本（2026-12-03）
+from rigcheck_util import reports_root, effective_tool_root  # noqa: E402  形变读数在工具仓（docs/753）
 
 from rigcheck_util import repo_rel, ensure_utf8_stdio  # noqa: E402
 
@@ -103,7 +104,7 @@ def _belongs(asset_dir: str, r: dict) -> bool:
 
 def collect(root: Path) -> dict:
     """扫全树，返回 {"assets": [...], "readings": N}。"""
-    reports = root / "_rigcheck" / "reports"
+    reports = reports_root(effective_tool_root(root))
     readings = list(_iter_readings(reports))
 
     assets = []

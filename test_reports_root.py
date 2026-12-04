@@ -62,9 +62,16 @@ class T1_单源指向工具仓(unittest.TestCase):
                          Path("/tmp/tool") / "_rigcheck" / "reports")
 
     def test_no_bare_reports_join_in_consumers(self):
-        """除错位哨兵的反查外，非 util 模块不许再按任意根拼 reports。"""
+        """除错位哨兵的反查外，非 util 模块不许再按任意根拼 reports。
+
+        docs/753：A 档 6 个生产模块曾按 `传入root / "_rigcheck" / "reports"` 拼，
+        主仓根恰好对、资产根/成品根静默读空（magnitude 实测 44→0）。
+        """
         offenders = []
-        for name in ("status_scan.py", "variant_scan.py", "variant_select.py"):
+        consumers = ("status_scan.py", "variant_scan.py", "variant_select.py",
+                     "docs_lint.py", "toollint.py", "critique_log.py",
+                     "dead_evidence_report.py", "docgen.py", "magnitude.py")
+        for name in consumers:
             for ln in (HERE / name).read_text(encoding="utf-8").splitlines():
                 if ('root / "_rigcheck" / "reports"' in ln
                         and "stray" not in ln and "单仓布局" not in ln):
@@ -198,6 +205,40 @@ class T5_S35卡归属带出(unittest.TestCase):
             _asset_json(leaf)
             rec = status_scan.scan_tree(leaf, invar=False, tool_root=tool)["assets"][0]
             self.assertNotIn("s35_outfit", rec)
+
+
+class T5_A档跨根读数一致(unittest.TestCase):
+    """docs/753：docs_lint/toollint/critique_log/magnitude 等换根后仍读同一份工具仓。"""
+
+    def test_magnitude_read_count_stable_across_roots(self):
+        import magnitude
+        tool = rigcheck_util.REPO_ROOT
+        roots = (tool, tool / "rigcheck-assets", tool / "rigcheck-dist")
+        counts = [magnitude.collect(r).get("n_readings") for r in roots
+                  if r.is_dir()]
+        self.assertTrue(counts and counts[0] > 0, f"主仓根应读到形变读数：{counts}")
+        self.assertTrue(all(c == counts[0] for c in counts),
+                        f"换根后读数份数必须一致（docs/753）：{counts}")
+
+    def test_critique_ledger_root_stable(self):
+        import critique_log
+        tool = rigcheck_util.REPO_ROOT
+        want = rigcheck_util.reports_root() / "critique" / "ledger.json"
+        for r in (tool, tool / "rigcheck-assets", tool / "rigcheck-dist"):
+            if not r.is_dir():
+                continue
+            self.assertEqual(critique_log.ledger_path(r).resolve(), want.resolve())
+
+    def test_docgen_uv_census_stable_across_roots(self):
+        # 真调渲染函数：换根后 UV 普查表行数必须一致（原先资产根下读到 0 行）
+        import docgen
+        tool = rigcheck_util.REPO_ROOT
+        truth = docgen._truth(tool)
+        counts = [len(docgen._render_uv_census(r, truth).splitlines()) for r in
+                  (tool, tool / "rigcheck-assets", tool / "rigcheck-dist") if r.is_dir()]
+        self.assertTrue(counts and counts[0] > 2, f"主仓根应渲染出 UV 表：{counts}")
+        self.assertTrue(all(c == counts[0] for c in counts),
+                        f"换根后 UV 表行数必须一致（docs/753）：{counts}")
 
 
 if __name__ == "__main__":

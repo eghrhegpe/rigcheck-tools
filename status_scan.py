@@ -1043,7 +1043,9 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
     #    完全不读它，观感判据在 S3.5/S5/交付三处各活一次。这里只做信息位（黄旗）：
     #    有文件 → 点名未结清项；没文件且已到 S4+ → 登记缺位（零 UV 特例可忽略）。
     _s35p = None
-    for _base in (d, root / "rigcheck-assets" / d.name, root / "rigcheck-dist" / d.name):
+    # 资产根枚举走单源（嵌套/平级六仓布局都认 docs/753）；d 是资产目录本身，排在最前保持原语义。
+    from rigcheck_util import asset_dir_candidates as _adc
+    for _base in (d, *(_r / d.name for _r in _adc(root))):
         if (_base / "S3.5检查.json").is_file():
             _s35p = _base / "S3.5检查.json"
             break

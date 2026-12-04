@@ -49,6 +49,7 @@ from rigcheck_util import duplicate_variant_scope, variant_readout_stem  # noqa:
 from rigcheck_util import implicit_main_outfit  # noqa: E402  （顶层主服装隐式 tab，docs/716）
 from rigcheck_util import repo_rel  # noqa: E402  （路径只写仓库相对，docs/217）
 from rigcheck_util import resolve  # noqa: E402  （前端回传的指针路径可能是仓内相对，docs/217）
+from rigcheck_util import asset_dir_candidates  # noqa: E402  （资产根枚举单一实现，兼容嵌套/平级六仓布局 docs/753）
 from outfit_scope import build_index as _outfit_index, with_outfit as _stamp_outfit  # noqa: E402  读数服装水印单一判据
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -975,9 +976,9 @@ def _asset_bases():
     2026-12-03 账本搬家后资产住兄弟仓，仍在主仓内的子目录；本文件的路径解析都得问这里，
     别各拼各的（`_asset_file` 与 `_ref_art_src` 共用一套顺序）。
     """
-    return (ROOT,
-            os.path.join(ROOT, "rigcheck-assets"),
-            os.path.join(ROOT, "rigcheck-dist"))
+    # 单源枚举：主仓根 + 资源区 + 成品区，兼容两仓是主仓子目录（当前）或兄弟目录（平级布局）。
+    # 原先写死 ROOT/<仓名>，平级布局下 ROOT 下没有这两仓 → 资产整条链静默失效（docs/753）。
+    return tuple(asset_dir_candidates(ROOT))
 
 
 def _asset_root(adir):
