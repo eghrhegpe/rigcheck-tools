@@ -231,6 +231,20 @@ export function critSettleCmd(f, rootRel = '.') {
   return `python _rigcheck\\critique_log.py ${rootRel} --set-status ${id} --status 采纳 --note "<填落地说明>"`;
 }
 // 资产归属呈现：显式写入（--assets）不标 ⓘ；读时反解的才标「推断」（infer_assets 是建议值，非权威归属）。
+/** UV 读数归口：按读数字段分类，不按文件后缀。
+ *  为什么（2026-12-04 芳乃四档样本）：后缀已和内容脱钩——「贴图生成（4Kpbr）」的旧读数 file 写 .obj、
+ *  岛数还是 uv_peek 的 1615 原始口径；「智能UV」是 .glb 却 textures=0。按 .endsWith('.glb') || !!rev
+ *  分类，会把带贴图档当白模隐去。字段自己说话：有三问字段 → 判读页；只有 vt/岛数 → 源选版。
+ *  'threeq' = glb_uv_peek 读数（含 rev/verdict_code/密度/texel/贴图字段）；'source' = uv_peek 源读数。
+ */
+export function uvReadKind(x) {
+  if (!x || typeof x !== 'object') return 'source';
+  const has3q = x.rev != null || x.verdict_code != null || x.island_density != null ||
+    x.texel_density_px_per_m != null || x.total_texels != null ||
+    x.textures != null || x.tex_desc != null;
+  return has3q ? 'threeq' : 'source';
+}
+
 export const critAssetsInline = (assets, source = 'inferred') => {
   const a = assets || [];
   if (!a.length) return '<span class="crit-asset-none">—</span>';

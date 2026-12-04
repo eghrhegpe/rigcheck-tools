@@ -4,7 +4,7 @@
 // app 局部函数（noAsset/hdrAge/vlog/drawUV/bandLabel）同走 ctx——bandLabel 在 app.js 1154 行、
 // 定义晚于 ctx 创建点，必须箭头延迟求值。纯表/阈值 import configs/readout_contract（顶层就绪）。
 // 域内闭环：三问块选中态（_uvSel/_uvManual）与热区态（_uvHotSrc/_uvHotIdx/_uvHotDir）随工厂闭包，不外泄。
-import { esc } from './util.js';
+import { esc, uvReadKind } from './util.js';
 import { cacheGet, cacheSet, cacheDel, cachedJson } from './cache.js';
 import { UV_Q, UV_DISPOSE, UV_CODE_CLASS, uvDispose,
   UV_HOT_COLORS, UV_HOT_LEGEND, UV_DISPOSE_METHOD_MUTED, UV_ISLAND_GATE, UV_REV,
@@ -193,10 +193,10 @@ export function createUvPane(ctx) {
      uv_peek 读数被滤掉，只在判读页留一行「已隐去 N 份」——六份私服生成源文件明明有读数
      却看不到，等于白跑。这里把被滤的份数原样列在源选版 tab：无 rev/无三问字段，只给
      岛数/vt/工具口径，明示「不是 GLB 三问、不能混进观感判定」，按文件名排序方便按版本找。 */
-  function renderObjSources(uv, glbRs) {
+  function renderObjSources(uv) {
     const all = uv.reports || [];
-    const glbSet = new Set(glbRs.map(x => x.file));
-    const objs = all.filter(x => !glbSet.has(x.file) && !(x.rev) && !String(x.file || '').toLowerCase().endsWith('.glb'));
+    // 与判读页同一把尺：按读数字段归口，不再看 file 后缀（4Kpbr 旧 .obj 读数曾因此被误隐）。
+    const objs = all.filter(x => uvReadKind(x) === 'source');
     if (!objs.length) return '';
     objs.sort((a, b) => String(a.file || '').localeCompare(String(b.file || '')));
     const rows = objs.map(x => {
@@ -213,9 +213,9 @@ export function createUvPane(ctx) {
     });
     const gtxt = Object.entries(groups).map(([k, n]) => `${esc(k)} ×${n}`).join(' · ');
     return `<section class="uv-objsrc" data-testid="vw-uv-objsrc">
-      <h4>OBJ 生成源 UV 读数 <span class="dim">${objs.length} 份 · 三问表未收，此处补全（岛数/vt 是 uv_peek 口径，不能当 GLB 观感判据）</span></h4>
-      <div class="uv-objsrc-note">判读页只列 GLB 交付件（有 rev/三问字段）；OBJ 源读数没有 texel/材质/显存，混进表会出全 — 垃圾行。
-        要看白模岛数就看这里，或到变体页「UV 岛数」块；要判贴图糊不糊仍以判读页 GLB 三问为准。</div>
+      <h4>OBJ 生成源 UV 读数 <span class="dim">${objs.length} 份 · 只有岛数/vt（uv_peek 口径），无贴图与密度字段，不能当观感判据</span></h4>
+      <div class="uv-objsrc-note">归口按读数字段，不看文件后缀：带贴图/密度的档（含 2K/4K/PBR）已进判读页横比表；这里只留旧 uv_peek 源读数。
+        要看白模岛数就看这里，或到变体页「UV 岛数」块；判贴图糊不糊以判读页三问为准。</div>
       <div class="uv-objsrc-groups">${gtxt}</div>
       <table class="pt uv-tbl"><tr><th>生成源文件</th><th>UV 岛</th><th>vt</th><th>工具</th></tr>${rows}</table>
     </section>`;
@@ -265,7 +265,7 @@ export function createUvPane(ctx) {
       <button type="button" class="uv-resbar-i ${cls}" data-gototab="bridge" data-testid="vw-uv-resbar-s35"
         title="切到 S3.5 桥接 tab 看逐项检查">S3.5 桥接 <b>${esc(s35Txt)}</b> →</button>
       <button type="button" class="uv-resbar-i ${nArea ? 'ok' : 'off'}" data-gototab="area"
-        data-testid="vw-uv-resbar-area" title="切到源选版 tab 看面积预算图与被隐去的 OBJ 源读数">源选版 <b>${nArea ? nArea + ' 份面积预算' : '无面积预算'}</b> →</button>
+        data-testid="vw-uv-resbar-area" title="切到源选版 tab 看面积预算图与 uv_peek 源读数">源选版 <b>${nArea ? nArea + ' 份面积预算' : '无面积预算'}</b> →</button>
       <span class="uv-resbar-branch" data-testid="vw-uv-branch-note"
         title="docs/730：整模走 S3.5a Smart UV→S3.5b 贴图；拆分件 S3.6 直接贴图。贴图是两条分支共同下游，UV 只属整模分支">
         分支：贴图是共同下游，UV 只属整模（docs/730）</span>
@@ -299,25 +299,25 @@ export function createUvPane(ctx) {
     bridge.innerHTML = ''; area.innerHTML = '';
     if (uv.error) { body.innerHTML = `<div class="irep">⚠ ${uv.error}</div>`; renderUVHot([], dir); return; }
     const rs0 = uv.reports || [];
-    // 评审 B4-#6（2026-12-02）：_uvreports glob 整个 reports/uv/<资产>/，B4 归口后 OBJ 生成源的
-    // uv_peek 读数也在这里——它们无 rev/island_density/vram_mb 等字段，混进本页表格渲染出
-    // undefined 与全 — 列。本页口径 = GLB 交付件三问，OBJ 源读数过滤掉（变体页有 uv_islands 呈现）。
+    // 2026-12-04 归口改按读数字段（util.uvReadKind），不再按 file 后缀/rev：
+    // 4Kpbr 旧读数 file=.obj 却带贴图、智能UV 是 .glb 却 textures=0——后缀与内容早已脱钩。
+    // 三问字段齐的（贴图/密度/rev）进判读横比表，只有 vt/岛数的 uv_peek 源读数归源选版。
     // error 早退在前：error 时 rs0 未消费，过滤块不执行。
-    const rs = rs0.filter(x => (x.file || '').toLowerCase().endsWith('.glb') || !!x.rev);
-    if (rs.length < rs0.length) {
-      const skipped = rs0.length - rs.length;
-      body.insertAdjacentHTML('afterbegin',
-        `<div class="irep">已隐去 ${skipped} 份 OBJ 生成源读数（uv_peek，无 GLB 三问字段）——白模岛数看变体页「UV 岛数」块。</div>`);
-    }
+    const rs = rs0.filter(x => uvReadKind(x) === 'threeq');
+    const skipped = rs0.length - rs.length;
+    // 必须拼进 body.innerHTML 模板：insertAdjacentHTML 插入的内容会被随后的整体赋值冲掉（12-04 CDP 实测）。
+    const skipNote = skipped
+      ? `<div class="irep">另有 ${skipped} 份 uv_peek 源读数（只有岛数/vt，无贴图与密度字段）收在源选版 tab——不做观感判据。</div>`
+      : '';
     // S3.5 桥接与面积预算各有独立 tab：即使无 GLB 三问，也照常渲染（OBJ 源选版不依赖 GLB 读数）
     const s35 = await renderS35Bridge(dir, rs);
     bridge.innerHTML = s35.html;
-    area.innerHTML = renderAreaBudgets(uv) + renderObjSources(uv, rs);
+    area.innerHTML = renderAreaBudgets(uv) + renderObjSources(uv);
     bindUvExtras(area);   // 面积预算缺图 onerror / 版切换（PNG 不进库）
     if (!rs.length) {
-      body.innerHTML = `${resourceBar(s35, uv)}<div class="guide">该资产指针 GLB 尚无 UV 读数。登记：<br>
+      body.innerHTML = `${resourceBar(s35, uv)}${skipNote}<div class="guide">该资产尚无三问读数（有贴图/密度字段的 GLB 读数）。登记：<br>
       <code>python _rigcheck\\variant_scan.py --asset "${dir}"</code>（认 files.glb 指针跑 glb_uv_peek --json）<br>
-      白模/零 UV 件属正常——贴图等生成端（602/119），本页等 GLB 交付件。</div>`;
+      白模/零 UV 件属正常——贴图等生成端（602/119），本页等带贴图 GLB 交付件。</div>`;
       renderUVHot([], dir);   // 空态必须把热区面板收起来（165 F 项）——早退不渲染就会留着上一件的图
       bindResourceBar(body);
       return;
@@ -390,6 +390,7 @@ export function createUvPane(ctx) {
 
     body.innerHTML =
       `${resourceBar(s35, uv)}
+     ${skipNote}
      <div class="uv-verdict" data-testid="vw-uv-verdict">
        <span class="uv-chip ${UV_CODE_CLASS[r.verdict_code] || 'warn'}">${esc(r.verdict_code || '—')}</span>
        <span class="uv-verdict-text">${esc(r.verdict || '—')}</span>
@@ -399,8 +400,8 @@ export function createUvPane(ctx) {
        已自动选带贴图的 <b>${esc(stemOf(r))}.glb</b>；要看灰模件点位表第一行。</div>` : ''}
      ${blocks}
      <table class="pt uv-tbl" data-testid="vw-uv-table"><tr>
-       <th>GLB</th><th>岛</th><th>岛级 median</th><th>低密度岛（占表面）</th><th>大岛最糊</th>
-       <th>材质</th><th>显存 MB</th><th>主判词</th></tr>
+       <th>读数件</th><th>岛</th><th>岛级 median</th><th>低密度岛（占表面）</th><th>大岛最糊</th>
+       <th>贴图</th><th>材质</th><th>显存 MB</th><th>主判词</th></tr>
        ${rs.map((x, i) => {
         const s = x.island_density || {};
         const cc = UV_CODE_CLASS[x.verdict_code] || 'warn';
@@ -409,7 +410,9 @@ export function createUvPane(ctx) {
           <td>${esc(x.file || '?')}${isPtr(x) ? ' <b>指针</b>' : ''}</td>
           <td>${x.uv_islands ?? '—'}</td><td>${s.median ?? '—'}</td>
           <td>${s.blurred_lt500 ?? '—'}（${s.blur_area_pct ?? '—'}%）</td>
-          <td>${s.worst_major ?? '—'}</td><td>${x.materials}</td><td>${x.vram_mb ?? '—'}</td>
+          <td>${s.worst_major ?? '—'}</td>
+          <td>${x.tex_desc && x.tex_desc !== '无' ? `${esc(x.tex_desc)} ×${x.textures ?? 1}` : '无'}</td>
+          <td>${x.materials}</td><td>${x.vram_mb ?? '—'}</td>
           <td class="code ${cc}">${esc(x.verdict_code || '—')}</td></tr>`; }).join('')}
      </table>
      ${(() => {
