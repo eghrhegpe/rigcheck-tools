@@ -496,6 +496,45 @@
   #dPoseTable td.lbl { color:var(--tx); font-weight:650; }
   #dPoseTable .go { color:#67c8dc; white-space:nowrap; }
   #dPoseTable .dempty { color:var(--dim); padding:14px 2px; font-size:11px; }
+  /* 2026-12-04：姿态排行条形图（js/pose_chart.js）——图找异常，行内数值保精确。
+     条长=最坏 mm（线性），每行同位的黄竖线连成 gate 基准线，红=超线。 */
+  #dPoseTable .pc-tools { display:flex; align-items:center; gap:10px; margin:2px 0 8px; }
+  #dPoseTable .pc-filter { background:#16222f; color:#9fb2c6; border:1px solid var(--line);
+    border-radius:6px; padding:4px 10px; font-size:11px; cursor:pointer; }
+  #dPoseTable .pc-filter:hover { border-color:#4b7f93; color:#d7e9f2; }
+  #dPoseTable .pc-filter.on { background:#17313b; color:#8fe3ff; border-color:#3e7a8c; }
+  #dPoseTable .pc-tools-note { color:var(--dim); font-size:10px; }
+  #dPoseTable .pose-chart { border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  #dPoseTable .pc-head, #dPoseTable .pc-row {
+    display:grid; grid-template-columns:minmax(120px,180px) minmax(110px,1fr) minmax(340px,auto) 18px;
+    align-items:center; gap:10px; padding:0 10px;
+  }
+  #dPoseTable .pc-head { height:26px; color:var(--dim); font-size:10px;
+    background:#111822; border-bottom:1px solid var(--line); }
+  #dPoseTable .pc-row { width:100%; min-height:29px; background:transparent; color:var(--muted);
+    border:0; border-bottom:1px solid var(--line-soft); text-align:left; cursor:pointer;
+    font:inherit; font-size:11px; font-variant-numeric:tabular-nums; }
+  #dPoseTable .pc-row:last-child { border-bottom:0; }
+  #dPoseTable .pc-row:hover { background:#17212d; }
+  #dPoseTable .pc-row.sel { background:#17313b; }
+  #dPoseTable .pc-row.hot .pc-nm { color:#ffb0b0; }
+  #dPoseTable .pc-nm { color:var(--tx); font-weight:650; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #dPoseTable .pc-track { position:relative; display:block; height:12px; border-radius:3px; background:#0d141d; }
+  #dPoseTable .pc-fill { position:absolute; left:0; top:0; bottom:0; border-radius:3px; opacity:.9; }
+  #dPoseTable .pc-row.hot .pc-fill { box-shadow:0 0 0 1px #ff8f8f88; }
+  #dPoseTable .pc-gate, #dPoseTable .pc-gate-tip { position:absolute; top:-2px; bottom:-2px;
+    width:1px; background:#f0c674; opacity:.85; pointer-events:none; }
+  #dPoseTable .pc-gate-tip { top:0; bottom:0; font-style:normal; }
+  #dPoseTable .pc-gate-tip::after { content:attr(data-label); position:absolute; left:4px; top:6px;
+    color:#f0c674; font-size:9px; white-space:nowrap; }
+  #dPoseTable .pc-vals { display:flex; gap:12px; align-items:center; white-space:nowrap; overflow:hidden; }
+  #dPoseTable .pc-vals > span { color:var(--dim); }
+  #dPoseTable .pc-mm { color:var(--tx); font-weight:700; min-width:48px; }
+  #dPoseTable .pc-ratio { color:#d7b46a; min-width:34px; }
+  #dPoseTable .pc-bone { color:#9fb2c6; overflow:hidden; text-overflow:ellipsis; }
+  #dPoseTable .pc-go { color:#67c8dc; text-align:center; }
+  #dPoseTable .pc-foot { color:var(--dim); font-size:10px; padding:6px 10px; background:#111822;
+    border-top:1px solid var(--line); }
   .pose-bar { position:absolute; left:16px; bottom:14px; z-index:2; max-width:calc(100% - 32px);
     padding:6px 10px; border:1px solid #33415588; border-radius:8px; background:#0b1018cc;
     color:#9fb2c6; font-size:10px; pointer-events:none; backdrop-filter:blur(8px); }

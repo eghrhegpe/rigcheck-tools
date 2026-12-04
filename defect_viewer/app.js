@@ -31,6 +31,8 @@ import { matchAssetDefect as _matchAssetDefect } from './js/match.js';
 // 规避 152 那族 TDZ；渲染函数保留原名做转发（makePaneCtx 延迟建厂），TABFN/表行/S3.5 定位按钮零改动。
 import { createUvPane } from './js/uv.js';
 import { createTexturePane } from './js/texture.js';
+// 2026-12-04：形变姿态排行改横向条形图（gate 阈值线 + 超线染红），纯渲染模块不读顶层状态。
+import { poseChartHtml } from './js/pose_chart.js';
 
 let q = new URLSearchParams(location.search);   // syncUrl() 会随就地换数据/切资产重建（R13-F7）
 // 12-04：深链首值单独冻结——syncUrl 会在首屏渲染期重建 q（姿态 off/off 等），
@@ -2132,6 +2134,60 @@ function dataOwnership() {
   };
 }
 
+/* 2026-12-04：姿态排行从 8 列纯数字表改成「横向条形图 + 行内数值」。
+   图负责找异常（条长/门槛线/红），数值列原样保留做精确读数；
+   「仅看超线」把 123 行压到十几行，点行仍走原 setDefectTab + selectPose 契约。 */
+let _poseHotOnly = false;
+function renderPoseTable(poses, gate, selPose, worst) {
+  const tb = $('dPoseTable'), cnt = $('dPoseCount');
+  if (!tb) return;
+  // 排序副本：D.poses 的原始下标是 URL/探针口径，排序不能就地改（selectPose 按下标索引）
+  const order = poses.map((p, i) => ({ p, i }))
+    .sort((a, b) => (b.p.max_mm || 0) - (a.p.max_mm || 0));
+  const shown = _poseHotOnly ? order.filter(x => (x.p.max_mm || 0) >= gate) : order;
+  const full = Math.max(...order.map(x => x.p.max_mm || 0), gate, 0);
+  const rows = shown.map(({ p, i }) => {
+    const mm = p.max_mm || 0;
+    const hot = mm >= gate;
+    const bone = p.bones?.[0] ? boneName(p.bones[0]) : '—';
+    const seam = p.seam_over != null ? p.seam_over.toLocaleString() : '—';
+    const seamN = (p.seam || []).length;
+    const seamTop = D.top_seam ?? 200;
+    const mmText = `${fmtMm(mm)} mm`;
+    const ratio = ratioOf(mm, gate);
+    const detail = `${poseLabel(p)}：最坏 ${mmText}，${ratio}×gate，超线边 ${p.over}，`
+      + `接缝超线 ${seam}${p.seam_over == null ? '（老读数无全量真值，重出 defect 补）' : ''}，`
+      + `接缝样本 ${seamN}（top-${seamTop} 非全量），主骨 ${bone}`;
+    return {
+      i, mm, hot, sel: i === selPose,
+      label: esc(poseLabel(p)),
+      color: hot ? '#ff6b6b' : sevCss(mm, gate),
+      mmText, ratioText: `${ratio}×`, overText: String(p.over ?? 0),
+      seamText: seam, seamNText: String(seamN), seamTop, bone: esc(bone),
+      aria: esc(`${detail}，进 3D 定位`), title: esc(detail),
+    };
+  });
+  const hotN = order.filter(x => (x.p.max_mm || 0) >= gate).length;
+  const tools = order.length ? `<div class="pc-tools" role="group" aria-label="姿态排行筛选">`
+    + `<button type="button" class="pc-filter${_poseHotOnly ? ' on' : ''}" data-testid="vw-pose-hot-filter"`
+    + ` aria-pressed="${_poseHotOnly}">${_poseHotOnly ? '显示全部' : '仅看超线'}</button>`
+    + `<span class="pc-tools-note">${_poseHotOnly
+      ? `${shown.length}/${order.length} 姿态超线`
+      : `${order.length} 姿态 · 超线 ${hotN} 个`}</span></div>` : '';
+  tb.innerHTML = tools + (shown.length
+    ? poseChartHtml({ rows, gate, scaleMax: full, selPose,
+      gateText: esc(`${fmtMm(gate)}mm`), fullText: esc(`${fmtMm(full)}mm`) })
+    : `<div class="dempty">${order.length
+      ? '本读数没有超线姿态，点「显示全部」看全量。'
+      : '本读数 0 姿态（结构模式）。要看形变级读数，重出带 <code>--poses</code> 的 defect（资产控制台：台账 → 进门分析 → 出 defect 数据）。'}</div>`);
+  const filter = tb.querySelector('.pc-filter');
+  if (filter) filter.onclick = () => { _poseHotOnly = !_poseHotOnly; renderPoseTable(poses, gate, selPose, worst); };
+  tb.querySelectorAll('button.pc-row').forEach(btn => {
+    btn.onclick = () => { setDefectTab('3d'); selectPose(Number(btn.dataset.poseIndex)); };
+  });
+  if (cnt) cnt.textContent = poses.length ? `${poses.length} 个姿态 · 最坏 ${fmtMm(worst.max_mm)}mm` : '0 个姿态';
+}
+
 function renderDefectOverview() {
   const box = $('dSummary'), tb = $('dPoseTable'), cnt = $('dPoseCount'), guide = $('dGuide');
   if (!box || !tb) return;
@@ -2227,25 +2283,7 @@ function renderDefectOverview() {
   if (caliber) caliber.innerHTML =
     `<div class="dstep dstep-note" data-testid="vw-defect-caliber"><b>口径</b>：本页数字是<b>诊断读数</b>（defect_export 重跑姿态导坐标），`
     + `不是交付判词——交付以 <code>asset.json</code> 的 <code>known_limits</code>/<code>over_total</code> 与 glb_probe 为准，两者可分叉。</div>`;
-  // 排序副本：D.poses 的原始下标是 URL/探针口径，排序不能就地改（selectPose 按下标索引）
-  const order = poses.map((p, i) => ({ p, i }))
-    .sort((a, b) => (b.p.max_mm || 0) - (a.p.max_mm || 0));
-  tb.innerHTML = order.length
-    ? `<table><thead><tr><th>姿态</th><th>最坏</th><th>×gate</th><th>超线边（真值）</th><th>接缝超线（真值）</th><th>接缝样本</th><th>主骨</th><th></th></tr></thead><tbody>`
-      + order.map(({ p, i }) => `<tr class="row${i === selPose ? ' sel' : ''}" data-testid="vw-defect-pose-row" data-pose-index="${i}">`
-        + `<td class="lbl">${esc(poseLabel(p))}</td>`
-        + `<td style="color:${sevCss(p.max_mm)}">${fmtMm(p.max_mm)} mm</td>`
-        + `<td>${ratioOf(p.max_mm, gate)}×</td>`
-        + `<td>${p.over}</td><td>${p.seam_over != null ? p.seam_over.toLocaleString() : '<span style="color:var(--dim)" title="老读数无全量真值，重出 defect 补">—</span>'}</td>`
-        + `<td title="top-${D.top_seam ?? 200} 导出样本，非全量">${(p.seam || []).length}</td>`
-        + `<td>${p.bones?.[0] ? esc(boneName(p.bones[0])) : '—'}</td>`
-        + `<td class="go">进 3D →</td></tr>`).join('')
-      + `</tbody></table>`
-    : `<div class="dempty">本读数 0 姿态（结构模式）。要看形变级读数，重出带 <code>--poses</code> 的 defect（资产控制台：台账 → 进门分析 → 出 defect 数据）。</div>`;
-  tb.querySelectorAll('tr.row').forEach(tr => {
-    tr.onclick = () => { setDefectTab('3d'); selectPose(Number(tr.dataset.poseIndex)); };
-  });
-  if (cnt) cnt.textContent = poses.length ? `${poses.length} 个姿态 · 最坏 ${fmtMm(worst.max_mm)}mm` : '0 个姿态';
+  renderPoseTable(poses, gate, selPose, worst);
   renderPoseBar();
 }
 
