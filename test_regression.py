@@ -1925,6 +1925,35 @@ class TestBatch21CompareViewsOutfit(unittest.TestCase):
             self.assertEqual([x["role"] for x in v], ["front", "left"])
             self.assertTrue(all("/假资产/参考图/" in u for u in self._urls(v)))
 
+    def test_jpg_views_resolved(self):
+        """三视图是 .jpg 时也要解析（R42-F2 补搬暴露）。
+
+        原实现写死 `{role}.png`：碧蓝航线-独角兽 的 front/back/left 是 jpg，搬到位后
+        仍然解析不出，对照视图静默返回空——「搬完了但看不见」比没搬更难发现。
+        """
+        import viewer_serve
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            d = root / "幸福乐章" / "参考图" / "三视图输入源"
+            d.mkdir(parents=True)
+            for r in ("front", "left", "back"):
+                (d / f"{r}.jpg").write_bytes(b"jpg")
+            v = viewer_serve._compare_views(str(root), "假资产", "幸福乐章", "幸福乐章/生成源/x.obj")
+            self.assertEqual([x["role"] for x in v], ["front", "left", "back"])
+            self.assertTrue(all(u.endswith(".jpg") for u in self._urls(v)), self._urls(v))
+
+    def test_png_wins_over_jpg_in_same_slot(self):
+        """同槽位 png/jpg 并存时认 png（顺序即优先级，别让扩展名遍历改变存量结果）。"""
+        import viewer_serve
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            d = root / "和服" / "参考图" / "三视图输入源"
+            d.mkdir(parents=True)
+            (d / "front.png").write_bytes(b"png")
+            (d / "front.jpg").write_bytes(b"jpg")
+            v = viewer_serve._compare_views(str(root), "假资产", "和服", "和服/生成源/x.obj")
+            self.assertEqual(self._urls(v), ["/假资产/和服/参考图/三视图输入源/front.png"])
+
 
 if __name__ == "__main__":
     import os as _os, sys as _sys

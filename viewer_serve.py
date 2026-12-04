@@ -1007,6 +1007,11 @@ def _asset_rel_url(adir, rel):
 # 旧名的资产还没迁完（docs/138 v2）。
 _VIEW_SLOTS = ("三视图输入源", "views", "整件三视图")
 
+# 槽位内的图片扩展名（R42-F2 补搬时暴露）：原实现只认 `{role}.png`，而
+# 碧蓝航线-独角兽 的三视图是 .jpg（front/back/left 全是 jpg）——搬到位也解析不出来，
+# 对照视图静默给空。refimgs 侧走的是「按角色词识别 + 任意扩展名」，这里与之对齐。
+_VIEW_EXTS = (".png", ".jpg", ".jpeg", ".webp")
+
 
 def _compare_views(aroot, adir, outfit_req, rel):
     """对照闸要并排的参考图 views（R38-F31 后端侧）：返回 [{role, url}]。
@@ -1028,9 +1033,12 @@ def _compare_views(aroot, adir, outfit_req, rel):
         for role in ("front", "left", "right", "back", "sheet"):
             vp = None
             for slot in _VIEW_SLOTS:
-                cand = os.path.join(aroot, rel_base, "参考图", slot, f"{role}.png")
-                if os.path.isfile(cand):
-                    vp = cand
+                for ext in _VIEW_EXTS:
+                    cand = os.path.join(aroot, rel_base, "参考图", slot, f"{role}{ext}")
+                    if os.path.isfile(cand):
+                        vp = cand
+                        break
+                if vp:
                     break
             if vp:
                 views.append({"role": role,

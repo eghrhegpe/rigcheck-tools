@@ -1584,6 +1584,55 @@ def _run_viewer_js_syntax() -> int:
     return 0
 
 
+def _run_archived_plan() -> int:
+    """搬迁账与盘面一致性（R42-F2）：`files.archived` 的每条都该是**已执行**的记录。
+
+    2026-12-03/04 那次结构重排是手工按清单执行的：账与 refs 先写成目标态，文件随后搬。
+    搬到两个「独角兽」时中断（选稿池目录没建、第二批没启动），于是 20 条账变成
+    「旧位置还在、新位置没有」——refs 指向新位置全 404，而账本自己看起来完全正常：
+    75 条 refs 里只有 3 条露出症状，其余 17 条因为没人引用所以静默。
+    这类「账预填、盘没跟」只能靠闸门报，否则下次还是等人偶然撞见。
+
+    只报「旧在 · 新缺」这一种：都在 = 复制未清（可容忍）；都缺 = 件真丢，
+    另有 DELIVERABLE_MISSING 管，不在这里重复。
+    """
+    dist = ROOT / "rigcheck-dist"
+    if not dist.is_dir():
+        print("[SKIP] 无 rigcheck-dist，跳过搬迁账一致性检查")
+        return 0
+    bases = [ROOT / "rigcheck-assets", dist, ROOT]
+
+    def hit(rel: str) -> bool:
+        rel = str(rel).replace("\\", "/")
+        for b in bases:
+            p = b / rel
+            if rel.endswith("/"):
+                if p.is_dir():
+                    return True
+            elif p.is_file():
+                return True
+        return False
+
+    bad, n = [], 0
+    for ap in sorted(dist.glob("*/asset.json")):
+        try:
+            data = json.loads(ap.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        arch = (data.get("files") or {}).get("archived")
+        if not isinstance(arch, dict):
+            continue
+        for old, new in arch.items():
+            n += 1
+            if hit(old) and not hit(new):
+                bad.append((ap.parent.name, old, new))
+    for asset, old, new in bad:
+        print(f"  × {asset}：账说已搬走，盘上还在旧位置 —— {old}")
+        print(f"      新位置缺：{new}")
+    print(f"  toollint/archived-plan：{n} 条账 / 未执行 {len(bad)}")
+    return 1 if bad else 0
+
+
 def _run_viewer_js_tests() -> int:
     """查看器 JS 单测闸门（R38-F32）：node 直跑 `defect_viewer/js/*.test.mjs`。
 
@@ -1965,6 +2014,7 @@ def cmd_doctor(a) -> int:
         ("layout", lambda: cmd_layout(a, json_out=None)),
         ("docslint", lambda: cmd_docslint(a)),
         ("table", lambda: cmd_table(a)),
+        ("archived_plan", _run_archived_plan),
         ("toollint", lambda: cmd_toollint(a)),
         ("critique", lambda: cmd_critique(a)),
         ("viewer", _run_viewer_contract),
