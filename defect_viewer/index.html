@@ -291,6 +291,18 @@ window.addEventListener("error", function (ev) {
           <div id="uvBridgeBody" data-testid="vw-uv-bridge-body"></div>
         </div>
         <div id="uvViewArea" data-testid="vw-uv-view-area" class="uv-vpane" role="tabpanel" hidden>
+          <!-- 12-04 P1：面积预算就地 3D——替换静态三视的「只能看不能转」。借同一单例视口；
+               flex 列必需，否则 #viewport 的 flex:1 塌陷（P0 CDP 实测）。 -->
+          <div id="uvArea3dHost" class="uv3d-host" data-testid="vw-uv-area3d-host" hidden>
+            <div class="uv3d-bar">
+              <b id="uvArea3dName">—</b><span id="uvArea3dMeta" class="uv3d-meta"></span>
+              <span class="uv3d-spacer"></span>
+              <button type="button" id="uvAreaFront" data-testid="vw-uv-area3d-front" title="按面积图例的正视看">正视</button>
+              <button type="button" id="uvAreaSide" data-testid="vw-uv-area3d-side" title="侧视（转着看壳分布）">侧视</button>
+              <button type="button" id="uvAreaTop" data-testid="vw-uv-area3d-top" title="顶视">顶视</button>
+              <button type="button" id="uvArea3dClose" data-testid="vw-uv-area3d-close" title="收起 3D，把单例视口还回形变页">收起 ✕</button>
+            </div>
+          </div>
           <div id="uvAreaBody" data-testid="vw-uv-area-body"></div>
         </div>
         <div id="uvViewLocate" data-testid="vw-uv-view-locate" class="uv-vpane" role="tabpanel" hidden>

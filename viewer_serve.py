@@ -1643,6 +1643,38 @@ class Handler(SimpleHTTPRequestHandler):
                 except Exception as e:
                     return self._json({"error": f"obj_three 生成失败: {e}"}, 500)
             return self._json(_raw_json_bytes(out))
+        if p == "/api/area3d":       # 12-04 P1：面积预算 three 视图（顶点→壳 + 权威壳色）
+            qs = parse_qs(urlparse(self.path).query)
+            adir, rel = qs.get("dir", [""])[0], qs.get("obj", [""])[0]
+            err = _asset_dir_ok(adir)
+            if err:
+                return self._json({"error": f"非法资产目录名（{err}）"}, 400)
+            rec = _status_asset(adir)
+            if rec is None:
+                return self._json({"error": "status.json 无此资产（先跑 run.py status）"}, 404)
+            src = _whitelist_obj(rec, rel)
+            if src is None:
+                return self._json({"error": f"该件不在 {adir} 的登记件清单里（先跑 variant_scan）"}, 400)
+            # 壳色只读存量权威 JSON，不在此重算面积/密度；按 file basename 认件，多版取最新。
+            base = os.path.basename(src)
+            cands = []
+            for jp in glob.glob(os.path.join(REPORTS, "uv", adir, "**", "*.json"), recursive=True):
+                try:
+                    d = _load_json_checked(jp)
+                    if d.get("tool") == "uv_area_budget.py" and os.path.basename(str(d.get("file") or "")) == base:
+                        cands.append((os.path.getmtime(jp), jp))
+                except Exception:
+                    continue
+            if not cands:
+                return self._json({"error": f"{base} 无 uv_area_budget 读数（先跑 uv_area_budget.py --json）"}, 404)
+            try:
+                from uv_area_budget import area3d_build
+                r = area3d_build(src, max(cands)[1])
+                if "error" in r:
+                    return self._json(r, 500)
+                return self._json(r)
+            except Exception as e:
+                return self._json({"error": f"area3d 生成失败: {e}"}, 500)
         if p == "/api/uv":           # 142/E3：贴图UV页(F6)读数，=E2 契约路径
             qs = parse_qs(urlparse(self.path).query)
             return self._json(_uvreports(qs.get("dir", [""])[0]))

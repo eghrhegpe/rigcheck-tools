@@ -172,6 +172,8 @@ export function createUvPane(ctx) {
       return `<div class="uv-area-item" data-i="${k}" ${k ? 'hidden' : ''}>
       <h4>UV 面积预算 · ${esc(stem)} <span class="dim">${t.shells ?? '—'} 壳 / ${t.uv_islands ?? '—'} 岛(焊后) / 中位密度 ${dens} px/cm(4K)</span></h4>
       <div class="uv-area-legend" data-testid="vw-uv-area-legend">颜色 = 该壳 3D 面积份额（蓝小→黄棕大）；红 = 上部碎壳候选；编号 = 最大 12 壳。密度过/欠分配见下表 flags 列。</div>
+      <button type="button" class="uv-resbar-i" data-open-area3d="${k}" data-testid="vw-uv-area3d-open"
+        title="就地借单例视口渲染这份面积预算的壳色（与下表同源），可拖动旋转；静态三视留作对照">3D 实时看 →</button>
       <img class="uv-area-img" data-testid="vw-uv-area-img" src="${esc(png)}" width="520"
         alt="连通件渲染图：模型三视，每个 0.1mm 焊后 3D 连通壳一色（蓝小→黄棕大），大件标号，上部碎壳候选标红">
       <div class="uv-area-hint uv-map-note" hidden>连通件图不在盘（PNG 不进库）。本地出图（**与这份 json 同目录同 stem**，否则 GUI 仍判缺）：
@@ -251,7 +253,12 @@ export function createUvPane(ctx) {
         body.querySelectorAll('[data-testid="vw-uv-area-btn"]').forEach(x => {
           x.classList.toggle('on', +x.dataset.i === i);
         });
+        // 3D 正开着就跟着换版本，别让画面停在上一份预算的壳色上。
+        if (!ctx.$('uvArea3dHost')?.hidden) ctx.openArea3DPreview?.(i);
       };
+    });
+    body.querySelectorAll('[data-open-area3d]').forEach(b => {
+      b.onclick = () => ctx.openArea3DPreview?.(+b.dataset.openArea3d);
     });
   }
 

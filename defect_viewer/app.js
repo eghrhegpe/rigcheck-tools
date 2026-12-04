@@ -226,6 +226,43 @@ async function openUVDensityPreview() {
   $('uv3dHost')?.scrollIntoView({ block: 'nearest' });
 }
 
+/* 12-04 P1：面积预算「3D 实时看」——就地借同一单例视口，把静态三视换成可转的壳色模型。
+   壳色只读 uv_area_budget 的权威 JSON（/api/area3d），不在这里重算密度/份额。
+   找不到与这份预算同名的登记 OBJ 就安静退回，不拿别的版本冒充。 */
+async function openArea3DPreview(i = 0) {
+  const dir = curAsset?.dir;
+  if (!dir) return;
+  const uv = await fetch('/api/uv?dir=' + encodeURIComponent(dir)).then(r => r.json()).catch(() => null);
+  const ab = (uv?.area_budgets || [])[i];
+  if (!ab) return;
+  const pm = await partmap(dir);
+  const base = String(ab.file || '').replace(/\\/g, '/').split('/').pop();
+  const v = (pm?.variants || []).find(x =>
+    String(x.name || '').replace(/\\/g, '/').split('/').pop() === base);
+  if (!v) return;
+  if (curTab !== 'uv') showPane('uv');
+  setPageTab('area');
+  await switchData(`/api/area3d?dir=${encodeURIComponent(dir)}&obj=${encodeURIComponent(v.name)}`, { force: true });
+  if (!borrowViewport($('uvArea3dHost'), 'uv')) return;
+  const nm = $('uvArea3dName'), mt = $('uvArea3dMeta');
+  if (nm) nm.textContent = base.replace(/\.obj$/i, '');
+  if (mt) mt.textContent = `${D.n_shells ?? '—'} 壳 · ${(D.n_tris || 0).toLocaleString()} 面 · 壳色来自 uv_area_budget JSON`;
+  applySurface();
+  setAreaView('front');
+  requestAnimationFrame(resize);
+  $('uvArea3dHost')?.scrollIntoView({ block: 'nearest' });
+}
+function setAreaView(which) {
+  if (which === 'top') {
+    if (!geo || !center) return;
+    camera.position.copy(center).add(new THREE.Vector3(0, Math.max(radius, 1e-3) * 2.6, 0));
+    camera.up.set(0, 0, -1);
+    controls.target.copy(center); controls.update();
+    return;
+  }
+  setVariantView(which === 'front' ? 'front' : 'side');
+}
+
 /* ---------- 白模 3D 就地渲染（C）：白模专用面板 + 借视口，渲染器单例不动 ----------
    不新建 canvas / WebGL 上下文 —— 只把 #viewport 搬进变体页的 #v3dHost；
    形变页的 #panel 留在原处（那 10 个开关对白模无意义）。
@@ -235,7 +272,7 @@ async function openUVDensityPreview() {
 // VMIRROR → js/configs.js（拆分第四批）。
 // 12-04 P0：单例视口的「谁借谁还」。此前只有 variant 借、离开 variant 固定还回 defect；
 // UV 判读要就地看 3D，就必须在同一条借还链上多一个 borrower，而不是再开 WebGL 上下文。
-let _vpBorrower = null;   // null | 'variant' | 'uv'；null = 视口在形变页 #dViewStage（默认家）
+let _vpBorrower = null, _vpHostId = null;   // null | 'variant' | 'uv'；null = 视口在形变页 #dViewStage（默认家）
 // 白模成像管线的统一守卫：变体页 3D tab 或 UV 判读就地借来的视口，都走 obj_three 分色。
 // 三处旧守卫各写 curTab/vTab，漏一处就会在 UV 页把密度图渲染成形变的 dmode。
 const whiteStageActive = () => (curTab === 'variant' && vTab === '3d') || _vpBorrower === 'uv';
@@ -243,8 +280,14 @@ function borrowViewport(host, who) {
   const vp = $('viewport');
   if (!host || !vp) return false;
   if (_vpBorrower && _vpBorrower !== who) releaseViewport();
+  // 同一 borrower 换宿主（UV 判读 → 源选版）：直接搬 canvas，不要归还再借——
+  // 归还会把视口塞回形变页一帧，且把旧宿主的 hidden 状态留在错误的地方。
+  if (_vpHostId && _vpHostId !== host.id) {
+    const old = $(_vpHostId); if (old) old.hidden = true;
+  }
   host.appendChild(vp);
   host.hidden = false;
+  _vpHostId = host.id;
   _vpBorrower = who;
   if (who === 'variant') {
     // 顶部让位：四卡压成横条、视口 flex:1 吃满剩余高度（页头已全局压缩，只动变体页 3D 态）
@@ -258,14 +301,12 @@ function releaseViewport() {
   const vp = $('viewport');
   if (!vp || !_vpBorrower) return;
   if (_vpBorrower === 'variant') {
-    const host = $('v3dHost');
-    if (host) host.hidden = true;
     $('pane-variant').classList.remove('v3d-open');
     if (curTab === 'variant') $('pane-variant').style.display = 'block';
-  } else if (_vpBorrower === 'uv') {
-    const host = $('uv3dHost');
-    if (host) host.hidden = true;
   }
+  // 宿主统一按 _vpHostId 收起（P0 的 uv3dHost / P1 的 uvArea3dHost 都走这里）
+  if (_vpHostId) { const h = $(_vpHostId); if (h) h.hidden = true; }
+  _vpHostId = null;
   _vpBorrower = null;
   // 默认家仍是形变页 3D 定位 tab（#dViewStage），不能再 append 到 pane 末尾——
   // 那会落到 tab 外面，切概览时跟着露出来。
@@ -768,7 +809,9 @@ const pageTabs = createPageTabHost({
     }
   },
   onChange: (page, key) => {
-    if (page === 'uv' && key !== 'read' && _vpBorrower === 'uv') {
+    // P0/P1：宿主属于哪个 tab 就只在那个 tab 留视口；切走必归还，别在隐藏面板里挂活上下文。
+    const UV3D_TAB = { uv3dHost: 'read', uvArea3dHost: 'area' };
+    if (page === 'uv' && _vpBorrower === 'uv' && UV3D_TAB[_vpHostId] !== key) {
       releaseViewport();
       requestAnimationFrame(resize);
     }
@@ -1108,7 +1151,8 @@ const noAsset = (el, id) => { el.innerHTML = `<div class="irep">先在顶栏/抽
 const makeUvCtx = () => ({ $, curAsset: () => curAsset, metas: () => metas, DATA: () => DATA,
   curOutfit: () => curOutfit, noAsset, hdrAge, vlog, drawUV: () => drawUV(), bandLabel: b => bandLabel(b),
   setUvTab: k => setPageTab(k),   // 12-04：S3.5「定位权威源」从桥接 tab 切到判读 tab
-  openUVDensityPreview: () => openUVDensityPreview() });  // 12-04：判读页→白模 3D 密度预览
+  openUVDensityPreview: () => openUVDensityPreview(),   // 12-04 P0：判读页就地 3D 密度预览
+  openArea3DPreview: i => openArea3DPreview(i) });      // 12-04 P1：源选版就地 3D 面积壳色
 const makeTexCtx = () => ({ $, curAsset: () => curAsset, noAsset, hdrAge, vlog });
 renderUVPane = createUvPane(makeUvCtx()).renderUVPane;
 renderTexturePane = createTexturePane(makeTexCtx()).renderTexturePane;
@@ -2060,7 +2104,7 @@ function resize() { stage.resize(); }
    原先换一份读数是 `location.search = ...` = 整个页面（含 THREE 场景与数 MB json）重来一遍。 */
 let matClay = null, matHeat = null;
 let pos = null, posAttr = null, geo = null, heatAttr = null, compAttr = null, susAttr = null,
-    flagsAttr = null, bandAttr = null, uvDensityAttr = null;
+    flagsAttr = null, bandAttr = null, uvDensityAttr = null, area3dAttr = null;
 let mesh = null, wire = null, posed = null, posedGeo = null, posedAttr = null, marker = null;
 let defLines = null, seamLines = null, seamPoints = null, current = [];
 let posedSrc = -1, linePosArr = null, selPose = 0, uvDrawnKey = '';
@@ -3157,6 +3201,13 @@ function setPosed(i) {
 
 function applySurface() {
   if (!mesh) return;
+  // P1 面积预算：这份读数只有一种有意义的着色（壳面积份额），不让 vMode/dmode 插手——
+  // 两个着色状态机都作用于形变/OBJ 白模，套到面积图上只会让人以为颜色是别的判据。
+  if (whiteStageActive() && D.generated_kind === 'area3d' && area3dAttr) {
+    geo.setAttribute('color', area3dAttr);
+    mesh.material = matHeat;
+    return;
+  }
   // 162：白模单版页走独立 vMode 单选，和形变页 t* 完全解耦。
   // 旧代码两个开关都勾时 sus 静默覆盖 comp，UI 却显示两个都亮 —— 现在必须显式选一种。
   if (whiteStageActive() && D.generated_kind === 'obj_three') {
@@ -3684,6 +3735,7 @@ function applyData() {
   flagsAttr = null;
   bandAttr = null;
   uvDensityAttr = null;
+  area3dAttr = null;
   uv2dKey = ''; uv2dBase = null; uv2dGrid = null; uv2dHover = -1; uv2dRange = null;
   if (uv2dHiMesh) { scene.remove(uv2dHiMesh); uv2dHiMesh.geometry.dispose(); uv2dHiMesh.material.dispose(); uv2dHiMesh = null; }
   selPose = 0; posedSrc = -1;
@@ -3720,7 +3772,9 @@ function applyData() {
   radius = geo.boundingBox.getSize(new THREE.Vector3()).length() / 2;
 
   // 顶点热力色（severity：导出姿态里的最大边长增量）
-  const sevArr = D.severity;
+  // P1 面积预算读数没有形变 severity（也不该假装「无超线」）；空数组让热力色走默认绿，
+  // 实际画面由 area3dAttr 的壳色覆盖，不会被当成判据读。
+  const sevArr = D.severity || (D.generated_kind === 'area3d' ? new Array(D.n_verts).fill(0) : []);
   const heat = new Float32Array(sevArr.length * 3);
   for (let i = 0; i < sevArr.length; i++) {
     const c = sevArr[i] <= gate ? new THREE.Color(0x3a5c46) : sevColor(sevArr[i]);
@@ -3799,6 +3853,18 @@ function applyData() {
     }
     uvDensityAttr = new THREE.BufferAttribute(ub, 3);
   }
+  // P1 面积预算：壳色来自权威 area_budget JSON 的 _area_color（同一色阶函数出的 hex），
+  // 碎壳按 PNG 同款标红。不在这里重算份额——判据只有 CLI 那一份。
+  if (D.generated_kind === 'area3d' && Array.isArray(D.vertex_shell) &&
+      D.vertex_shell.length === D.n_verts && Array.isArray(D.shells)) {
+    const ac = new Float32Array(D.n_verts * 3), tmp = new THREE.Color();
+    for (let i = 0; i < D.n_verts; i++) {
+      const sh = D.shells[D.vertex_shell[i]];
+      tmp.set(sh?.frag ? '#ff4d4f' : (sh?.color || '#607086'));
+      ac[i * 3] = tmp.r; ac[i * 3 + 1] = tmp.g; ac[i * 3 + 2] = tmp.b;
+    }
+    area3dAttr = new THREE.BufferAttribute(ac, 3);
+  }
   // 744/745：本读数没有连通块/可疑件逐顶点数据时灰掉对应 radio（外观走 label.off，effDMode 回落 heat，图例会注明）
   dmodeOff('comp', !compAttr);
   dmodeOff('sus', !susAttr);
@@ -3813,7 +3879,7 @@ function applyData() {
   // 真实拓扑线框：edges 是 me.edges——四边面源不含对角线，四边形显示为四边形
   const wireGeo = new THREE.BufferGeometry();
   wireGeo.setAttribute('position', posAttr);
-  wireGeo.setIndex(D.edges.flat());
+  wireGeo.setIndex((D.edges || []).flat());
   wire = new THREE.LineSegments(wireGeo,
     new THREE.LineBasicMaterial({ color: 0x5a6673, transparent: true, opacity: .5 }));
   scene.add(wire);
@@ -3823,7 +3889,7 @@ function applyData() {
   posedGeo = new THREE.BufferGeometry();
   posedAttr = new THREE.BufferAttribute(new Float32Array(pos), 3);   // 专用缓冲，选姿态就地覆写用（R14）
   posedGeo.setAttribute('position', posedAttr);
-  posedGeo.setIndex(D.edges.flat());
+  posedGeo.setIndex((D.edges || []).flat());
   posed = new THREE.LineSegments(posedGeo,
     new THREE.LineBasicMaterial({ color: 0x7ec8e3, transparent: true, opacity: .85 }));
   scene.add(posed);
@@ -4299,6 +4365,11 @@ pageTabs.wire();      // 12-04：标题栏页内 tab 方向键漫游（素材页
   if (close) close.onclick = () => { releaseViewport(); requestAnimationFrame(resize); };
   if (clay) clay.onclick = () => setVMode('clay');
   if (dens) dens.onclick = () => setVMode('uvdensity');
+  const aClose = $('uvArea3dClose');
+  if (aClose) aClose.onclick = () => { releaseViewport(); requestAnimationFrame(resize); };
+  for (const [id, view] of [['uvAreaFront', 'front'], ['uvAreaSide', 'side'], ['uvAreaTop', 'top']]) {
+    const b = $(id); if (b) b.onclick = () => setAreaView(view);
+  }
 })();
 setDefectTab(dTab);
 renderSourcesHook();   // 首屏的 renderSources 跑在 loadJson 之前，DATA/归属注记要按真数据重画一次（R13-F7）

@@ -93,6 +93,98 @@ class UF:
             self.p[rb] = ra
 
 
+def shell_of_vertices(faces, remap):
+    """0.1mm 焊后 3D 连通壳的唯一实现 → (vmap, n_shell)。
+
+    vmap 键是 1-based 焊后代表顶点，值是 0..n_shell-1 的壳号。CLI 与 /api/area3d
+    必须共用这一份：两处各写 union-find，壳号会漂移（实测与 part_peek 的 component
+    同数量但顶点匹配仅 18%），颜色就会挂到错误的壳上——比没有图更糟。
+    """
+    uf = UF()
+    vmap = {}
+
+    def shell_of(v1b):
+        if v1b not in vmap:
+            vmap[v1b] = uf.new()
+        return vmap[v1b]
+
+    for vi, _ti in faces:
+        base = remap.get(vi[0], vi[0])
+        for v in vi[1:]:
+            b = remap.get(v, v)
+            a_id, b_id = shell_of(base), shell_of(b)
+            if a_id != b_id:
+                uf.union(a_id, b_id)
+    root_new = {}
+    for v1b, sid in list(vmap.items()):
+        r = uf.find(sid)
+        if r not in root_new:
+            root_new[r] = len(root_new)
+        vmap[v1b] = root_new[r]
+    return vmap, len(root_new)
+
+
+def vertex_shell_map(src):
+    """原始顶点 1-based → 壳号（列表 0-based），供 /api/area3d 上色。
+    与 CLI 的 shell_of_vertices 同源；无 vt 也照算（几何壳不依赖 UV）。"""
+    verts, _vts, faces = parse_obj(src)
+    n_v, _coords, _fs, remap, _n_weld = rigcheck_util.load_obj_faces(src)
+    vmap, n_shell = shell_of_vertices(faces, remap)
+    return [vmap.get(remap.get(i, i), -1) for i in range(1, n_v + 1)], n_shell, n_v
+
+
+def area3d_build(src, area_json):
+    """面积预算的 three 显示数据：几何 + 顶点→壳 + 权威壳色（12-04 P1）。
+
+    色与份额只读存量 area_budget JSON，不在 API 里重算密度/面积——那是 CLI 的判据，
+    两处各算迟早分叉。几何用原始顶点全量三角化（含无 vt 面），壳映射走同源
+    vertex_shell_map，所以颜色不会挂错壳。
+    """
+    with open(area_json, encoding="utf-8") as f:
+        rec = json.load(f)
+    if rec.get("tool") != "uv_area_budget.py":
+        return {"error": "不是 uv_area_budget.py 读数，不能拿它的壳色上模型"}
+    vmap, n_shell, n_v = vertex_shell_map(src)
+    verts, _vts, faces = parse_obj(src)
+    P = [float(x) for xyz in verts for x in xyz]
+    tris = []
+    for vi, _ti in faces:
+        a = vi[0] - 1 if vi[0] > 0 else n_v + vi[0]
+        for j in range(1, len(vi) - 1):
+            b = vi[j] - 1 if vi[j] > 0 else n_v + vi[j]
+            c = vi[j + 1] - 1 if vi[j + 1] > 0 else n_v + vi[j + 1]
+            if 0 <= a < n_v and 0 <= b < n_v and 0 <= c < n_v:
+                tris += [a, b, c]
+    by_sh = {}
+    for r in rec.get("shells") or []:
+        sh = int(r.get("shell", -1))
+        c = _area_color(float(r.get("area3_share") or 0.0))
+        frag = "FACE_FRAGMENT_SHELL" in (r.get("flags") or [])
+        by_sh[sh] = {
+            "shell": sh,
+            "share": r.get("area3_share"),
+            "color": "#%02x%02x%02x" % c,
+            # 碎壳候选按 PNG 同款标红，不能只靠色阶（图例已写明「红=上部碎壳候选」）
+            "frag": frag,
+            "islands": r.get("uv_islands"),
+            "density": r.get("density_rel_median"),
+        }
+    return {
+        "generated_kind": "area3d",
+        "file": os.path.basename(src),
+        "area_json": os.path.basename(area_json),
+        "n_verts": n_v, "n_tris": len(tris) // 3, "n_faces": len(tris) // 3,
+        "n_shells": n_shell,
+        # 形变/接缝/UV 密度字段此读数没有，给空壳让 applyData 能复用同一几何管线；
+        # 别塞假 0  severity（那会被误读成「无超线」的判据）， severity 由前端按空处理。
+        "edges": [], "poses": [], "parts": [], "facing": {}, "gate_mm": None,
+        "positions": P, "triangles": tris, "vertex_shell": vmap,
+        "shells": [by_sh.get(i, {"shell": i, "share": 0, "color": "#273244", "frag": False})
+                   for i in range(n_shell)],
+        "totals": rec.get("totals") or {},
+    }
+
+
 def _raster(mask, x0, y0, x1, y1, x2, y2, W, H):
     """把一个 UV 三角形填进布尔 mask（像素中心采样）。"""
     xmin = max(int(math.floor(min(x0, x1, x2))), 0)
@@ -142,29 +234,8 @@ def main():
         return i - 1 if i > 0 else n + i
 
     # ---------------- 壳（0.1mm 焊后 3D 连通块）----------------
-    shell_uf = UF()
-    vmap = {}  # 1-based 焊后代表顶点 -> 壳 id
-
-    def shell_of(v1b):
-        if v1b not in vmap:
-            vmap[v1b] = shell_uf.new()
-        return vmap[v1b]
-
-    for vi, _ti in faces:
-        base = remap.get(vi[0], vi[0])
-        for v in vi[1:]:
-            b = remap.get(v, v)
-            a_id, b_id = shell_of(base), shell_of(b)
-            if a_id != b_id:
-                shell_uf.union(a_id, b_id)
-    # 归并标签
-    root_new = {}
-    for v1b, sid in list(vmap.items()):
-        r = shell_uf.find(sid)
-        if r not in root_new:
-            root_new[r] = len(root_new)
-        vmap[v1b] = root_new[r]
-    n_shell = len(root_new)
+    # 12-04 P1：唯一实现抽到 shell_of_vertices()，/api/area3d 复用——两处各算会壳号漂移。
+    vmap, n_shell = shell_of_vertices(faces, remap)
 
     # ---------------- 岛（UV 空间连通块，坐标键口径，与 uv_peek 对齐）----------------
     loop_uf = UF()
