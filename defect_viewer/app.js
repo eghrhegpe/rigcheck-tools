@@ -3872,7 +3872,7 @@ function applyData() {
   if (uvBtn) {
     const off = !uvDensityAttr;
     uvBtn.classList.toggle('off', off);
-    uvBtn.title = off ? '本读数无 UV 密度（OBJ 无 vt 或 GLB 不带 UV）' : '逐三角形 texel density 热力图';
+    uvBtn.title = off ? '本读数无 UV 密度（OBJ 无 vt / GLB 无 TEXCOORD_0）' : '逐三角形 texel density 热力图';
     if (off && vMode === 'uvdensity') setVMode('sus', true);  // 回落，避免选了没反应
   }
 

@@ -4,6 +4,7 @@
 本测试钉住三态：有 vt 的 OBJ 出 uvs + uv_density；无 vt 的 OBJ 安静留空；GLB 也留空。
 密度用逐三角形 UV面积/3D面积（非壳级 density_rel_median——后者存量 58/65=1.00 看不出拉伸）。
 """
+import json
 import os
 import sys
 import tempfile
@@ -30,6 +31,35 @@ def _write_obj(path, with_vt=True):
     ]
     with open(path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
+
+
+def _write_glb(path, with_uv=True):
+    """最小单三角 GLB（无外部依赖）：3 顶点 POSITION + 可选 TEXCOORD_0。"""
+    import struct
+    pos = struct.pack("<9f", 0, 0, 0, 1, 0, 0, 0, 1, 0)
+    uvb = struct.pack("<6f", 0, 0, 1, 0, 0, 1) if with_uv else b""
+    idx = struct.pack("<3H", 0, 1, 2)
+    binb = pos + uvb + idx
+    views = [{"buffer": 0, "byteOffset": 0, "byteLength": 36, "target": 34962}]
+    accs = [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}]
+    attrs = {"POSITION": 0}
+    if with_uv:
+        views.append({"buffer": 0, "byteOffset": 36, "byteLength": 24, "target": 34962})
+        accs.append({"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC2"})
+        attrs["TEXCOORD_0"] = 1
+    views.append({"buffer": 0, "byteOffset": len(pos) + len(uvb), "byteLength": 6, "target": 34963})
+    accs.append({"bufferView": len(views) - 1, "componentType": 5123, "count": 3, "type": "SCALAR"})
+    js = {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}],
+          "nodes": [{"mesh": 0}], "meshes": [{"primitives": [{"attributes": attrs, "indices": len(accs) - 1}]}],
+          "buffers": [{"byteLength": len(binb)}], "bufferViews": views, "accessors": accs}
+    jb = json.dumps(js, ensure_ascii=False).encode("utf-8")
+    jb += b" " * ((4 - len(jb) % 4) % 4)
+    binb += b"\0" * ((4 - len(binb) % 4) % 4)
+    total = 12 + 8 + len(jb) + 8 + len(binb)
+    with open(path, "wb") as f:
+        f.write(struct.pack("<III", 0x46546C67, 2, total))
+        f.write(struct.pack("<II", len(jb), 0x4E4F534A) + jb)
+        f.write(struct.pack("<II", len(binb), 0x004E4942) + binb)
 
 
 class TestObjThreeUV(unittest.TestCase):
@@ -66,12 +96,36 @@ class TestObjThreeUV(unittest.TestCase):
         self.assertEqual(r["uv_density"], [])
         self.assertEqual(r["uv_meta"].get("reason"), "no-vt-or-face-mismatch")
 
-    def test_glb_has_empty_uv_and_density(self):
-        # 不依赖真实 GLB：uv_per_vertex 按扩展名分派，.glb 直接返回空（不解析文件）
-        uvs, density, meta = obj_three.uv_per_vertex("fake.glb", 4, [], ([], [], []))
+    def test_glb_with_uv_has_per_vertex_density(self):
+        """12-04 P1-B：GLB 的 TEXCOORD_0 与 OBJ 的 vt 同口径出数（此前直接空）。"""
+        path = os.path.join(self.td.name, "with_uv.glb")
+        _write_glb(path, with_uv=True)
+        uvs, density, meta = obj_three.uv_per_vertex(path, 3, [[1, 2, 3]], ([0, 1, 0], [0, 0, 1], [0, 0, 0]))
+        self.assertEqual(len(uvs), 3)
+        self.assertEqual(len(density), 3)
+        self.assertEqual(meta.get("source"), "glb-TEXCOORD_0")
+
+    def test_glb_without_uv_stays_empty(self):
+        """无 TEXCOORD_0 的 GLB 安静留空，不拿零 UV 冒充有效读数。"""
+        path = os.path.join(self.td.name, "no_uv.glb")
+        _write_glb(path, with_uv=False)
+        uvs, density, meta = obj_three.uv_per_vertex(path, 3, [[1, 2, 3]], ([0, 1, 0], [0, 0, 1], [0, 0, 0]))
         self.assertEqual(uvs, [])
         self.assertEqual(density, [])
-        self.assertEqual(meta, {"reason": "glb-no-uv"})
+        self.assertEqual(meta.get("reason"), "glb-no-TEXCOORD_0")
+
+    def test_real_glb_matches_obj_layout(self):
+        """真件对拍：同一交付的 GLB/OBJ 密度中位接近（同源 UV，焊后顶点数不同）。"""
+        base = os.path.join(HERE, "..", "rigcheck-assets", "千恋万花-朝武芳乃", "私服",
+                            "生成源（tripo3d-p2）", "智能UV")
+        g = os.path.join(base, "朝武芳乃-私服-v4-uv.glb")
+        o = os.path.join(base, "朝武芳乃-私服-v4-uv.obj")
+        if not (os.path.isfile(g) and os.path.isfile(o)):
+            self.skipTest("真件不在盘（数据仓独立）")
+        dg, do = obj_three.build(g), obj_three.build(o)
+        self.assertEqual(len(dg["uvs"]), dg["n_verts"])
+        self.assertEqual(len(dg["uv_density"]), dg["n_verts"])
+        self.assertLess(abs(dg["uv_meta"]["ratio_med"] - do["uv_meta"]["ratio_med"]), 0.1)
 
     def test_density_differs_for_unequal_uv_patches(self):
         """两个三角形 UV 面积差 4× → 密度应分叉（证明确实按三角形算，非恒中位）。"""

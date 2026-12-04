@@ -183,7 +183,7 @@
     "vw-vmode-sus": "诊断模式：可疑件总览（默认）",
     "vw-vmode-flags": "诊断模式：判据分色（碎/开壳/非流形/负体积/薄壳）",
     "vw-vmode-band": "诊断模式：高度带（脚/腿臀/胸腰/颈肩/头顶）",
-    "vw-vmode-uvdensity": "诊断模式：UV 密度热力图（逐三角形 UV面积/3D面积的顶点聚合，蓝=摊薄/青=中位/橙=富余；无 vt 的 OBJ 或 GLB 读数置灰不可点）",
+    "vw-vmode-uvdensity": "诊断模式：UV 密度热力图（逐三角形 UV面积/3D面积的顶点聚合，蓝=摊薄/青=中位/橙=富余；OBJ 读 vt、GLB 读 TEXCOORD_0 同口径；两者都无 UV 才置灰）",
     "vw-uv2d-float": "UV 密度模式下 3D 视口右下角的 2D UV 岛分布浮窗（动态；非该模式隐藏）",
     "vw-uv2d-canvas": "2D UV 岛分布画布（动态；按 uv_density 着色，悬停三角面高亮对应 3D 面）",
     "vw-uv2d-info": "UV 岛联动读数条（动态；显示悬停/点选面的密度与 UV 坐标）",
