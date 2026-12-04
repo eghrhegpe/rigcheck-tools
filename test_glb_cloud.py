@@ -20,18 +20,28 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent   # 主仓根 D:\GameDev\assets-3d-model
-# 2026-12-03 六仓迁移后资产档在 rigcheck-assets（仓根=资产根）；主仓只留方法文档。
-# 资产根取「主仓内存在该资产目录」或「平级 rigcheck-assets 仓」，两边都兼容。
-_ASSETS_ROOT = ROOT if (ROOT / "千恋万花-丛雨" / "asset.json").is_file() \
-    else ROOT / "rigcheck-assets"
-# 二进制（.glb）不进任何 git：成品仍在 `3d模型原存放区`，指针路径与 assets 仓同名对齐。
-_BIN_ROOTS = [_ASSETS_ROOT, ROOT.parent / "3d模型原存放区"]
 RIG = Path(__file__).resolve().parent            # _rigcheck
 sys.path.insert(0, str(RIG))
 
 import part_peek   # noqa: E402
 import obj_facing  # noqa: E402
 from glbchunk import mesh_cloud  # noqa: E402
+from rigcheck_util import ledger_path, auto_bind_root, asset_dir_candidates  # noqa: E402
+
+# 2026-12-03 六仓迁移 + 账本搬家：资产目录可能住主仓根 / rigcheck-assets / rigcheck-dist，
+# 权威账本按 ledger_path 跨根认（assets 侧 git rm 后从 dist 认回来），不再猜单根。
+# 二进制（.glb）不进任何 git：成品仍在 `3d模型原存放区`，指针路径与账本所在仓同名对齐。
+_ASSET_BASES = asset_dir_candidates(ROOT)
+_BIND = auto_bind_root(ROOT)
+_BIN_ROOTS = _ASSET_BASES + [ROOT.parent / "3d模型原存放区"]
+
+
+def _ledger(adir):
+    for base in _ASSET_BASES:
+        lp = ledger_path(base / adir, _BIND)
+        if lp.is_file():
+            return lp
+    return _ASSET_BASES[0] / adir / "asset.json"   # 都不在盘：让上层 open 报可读的失败
 
 FAILS = []
 
@@ -54,15 +64,16 @@ ASSETS = [
 
 
 def glb_path(adir):
-    aj = json.load(open(_ASSETS_ROOT / adir / "asset.json", encoding="utf-8"))
+    aj = json.load(open(_ledger(adir), encoding="utf-8"))
     rel = aj["files"]["glb"]
     for root in _BIN_ROOTS:
         p = root / rel
         if p.is_file():
             return p
     # 六仓后二进制树目录结构与指针路径不再逐级对齐（绑定成品→服装分层），
-    # 退化为按文件名递归找一次（多命中时优先「绑定工作区（生成线）」= 成品级指针对）。
-    for root in _BIN_ROOTS[1:]:
+    # 退化为按文件名在外部成品区递归找一次（多命中时优先「绑定工作区（生成线）」= 成品级指针对；
+    # 不 rglob 仓根——三仓树大且直查已覆盖，扫全盘只为兜底不值）。
+    for root in [ROOT.parent / "3d模型原存放区"]:
         hits = list(root.rglob(Path(rel).name))
         if len(hits) == 1:
             return hits[0]
@@ -95,7 +106,7 @@ for adir, label in ASSETS:
     p = glb_path(adir)
     if not p.is_file():
         continue
-    aj = json.load(open(_ASSETS_ROOT / adir / "asset.json", encoding="utf-8"))
+    aj = json.load(open(_ledger(adir), encoding="utf-8"))
     want = aj["geometry"]["triangles"]
     r = part_peek.analyze(str(p))
     got = r.get("faces", -1)

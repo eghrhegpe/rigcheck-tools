@@ -178,6 +178,24 @@ def peak_of(all_poses):
     return max(rows, key=lambda r: r["max_mm"]) if rows else None
 
 
+def s3_block(s3):
+    """s3gate --json → checks.s3gate（R41-F2：S4 入口的机器证据）。
+
+    判据版本随读数走（与 glb_gate 同款）：s3gate_rev 记成 tool_rev，status 可比对。
+    checks 只留非 PASS 行（PASS 行没有行动信息）；readouts 保全三数/件数/岛数。
+    """
+    return {
+        "verdict": s3.get("verdict"),
+        "rc": s3.get("rc"),
+        "tool_rev": s3.get("s3gate_rev"),
+        "src_file": os.path.basename(str(s3.get("file") or "")),
+        "src_sha256": s3.get("src_sha"),
+        "checks": [c for c in (s3.get("checks") or [])
+                   if isinstance(c, dict) and c.get("level") != "PASS"],
+        "readouts": s3.get("readouts"),
+    }
+
+
 def merge_limits(old, new, reset=False):
     """known_limits 的保全规则：与 refs 同一套——重跑 manifest 不主动洗掉手工条目。
 
@@ -199,8 +217,26 @@ _REPO_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir))
 _REPO_ROOT = os.path.normcase(_REPO_PATH)
 
 
+def _norm_bases():
+    """_norm 的基准仓根序列（2026-12-03 账本搬家）。
+
+    指针口径 = 「相对件实际住的仓根」：交付件住 dist 就写 dist 根相对（pack_stage 按 dist 根读），
+    生成源住 assets 就写 assets 根相对（存量 dist 账的 gen_* 全是这形，2026-12-04 芳乃实测）。
+    rigcheck-assets / rigcheck-dist 物理上是主仓子目录，`main/…` 也罩得住嵌套件——
+    **嵌套仓先判、主仓垫底**，否则存量 `千恋万花-*/…` 写法全被加前缀冲掉。
+    读侧对偶 status_scan._resolve_ptr 同口径（先同根后跨根、第一个存在为准）。
+    """
+    from rigcheck_util import auto_bind_root
+    bases = [os.path.join(_REPO_PATH, "rigcheck-assets")]
+    br = auto_bind_root(_REPO_PATH)          # 子目录布局优先，兄弟布局兜底（同一实现）
+    if br:
+        bases.append(str(br))
+    bases.append(_REPO_PATH)
+    return [b for b in bases if os.path.isdir(b)]
+
+
 def _norm(p):
-    """把交付文件路径归一化：仓库内的绝对路径转成相对仓库根的相对路径（正斜杠、保留大小写）。
+    """把交付文件路径归一化：仓库内的绝对路径转成相对**所属仓根**的相对路径（正斜杠、保留大小写）。
 
     资产 .blend/.glb 按白名单不进 git，asset.json 若锁死绝对路径，
     换机器/挪目录即失效（莲交付件丢失即此隐患）。统一存相对路径更稳。
@@ -210,10 +246,12 @@ def _norm(p):
     absp = os.path.abspath(p)
     norm = os.path.normcase(absp)
     try:
-        if norm == _REPO_ROOT or norm.startswith(_REPO_ROOT + os.sep):
-            # 正斜杠：Windows 上 os.path.relpath 会给反斜杠，asset.json 跨平台（Linux 渲染机/
-            # 网页 viewer）解不开——与 backup_manifest.sha256 / status.json 的正斜杠口径统一（R10-F4）。
-            return os.path.relpath(absp, _REPO_PATH).replace(os.sep, "/")
+        for base in _norm_bases():
+            rootn = os.path.normcase(base)
+            if norm == rootn or norm.startswith(rootn + os.sep):
+                # 正斜杠：Windows 上 os.path.relpath 会给反斜杠，asset.json 跨平台（Linux 渲染机/
+                # 网页 viewer）解不开——与 backup_manifest.sha256 / status.json 的正斜杠口径统一（R10-F4）。
+                return os.path.relpath(absp, base).replace(os.sep, "/")
     except ValueError:
         # 跨盘符等无法求相对路径的情形，保留原样
         pass
@@ -319,6 +357,8 @@ def main():
     ap.add_argument("--gate")
     ap.add_argument("--probe")
     ap.add_argument("--anim", help="anim_probe.py 输出的 JSON（真实动作逐帧形变）")
+    ap.add_argument("--s3gate", help="s3gate.py --json 输出的 JSON（S3 白模总判定；"
+                    "冻结进 checks.s3gate，让 S4 入口有机器证据「S3 已过」）")
     ap.add_argument("--bind", default="-", help="ok / no-weights / no-modifier / names-mismatch / -")
     ap.add_argument("--outfit", default="",
                     help="多服饰交付：把本次 --blend/--glb/读数写进 "
@@ -331,6 +371,9 @@ def main():
                          "带 --outfit 写 `files.outfits.<服装>.stage`。形如 S4 / S3.5。"
                          "单用 = 只改这一个键（1005 §七之二 决策：阶段指针落到服装层，"
                          "asset.json 是机读真源，说明.md 只留人读入口）")
+    ap.add_argument("--stage-gen", default="",
+                    help="把生成侧 G-阶段写进 `files.stage_gen`（ADR-007）。形如 G0–G4。"
+                         "单用 = 只改这一个键，与 --stage 互斥")
     ap.add_argument("--note", action="append", default=[])
     ap.add_argument("--reset-limits", action="store_true",
                     help="显式清空 known_limits 再只写本次 --note"
@@ -374,7 +417,8 @@ def main():
         _primary_extra = [
             flag for flag, val in (
                 ("--blend", args.blend), ("--glb", args.glb), ("--gate", args.gate),
-                ("--probe", args.probe), ("--anim", args.anim), ("--note", args.note),
+                ("--probe", args.probe), ("--anim", args.anim), ("--s3gate", args.s3gate),
+                ("--note", args.note),
                 ("--reset-limits", args.reset_limits), ("--gen", args.gen),
                 ("--gen-variant", args.gen_variant), ("--backfill-over", args.backfill_over),
                 ("--stamp-sha", args.stamp_sha), ("--source", args.source),
@@ -389,6 +433,7 @@ def main():
     gate = load(args.gate)
     probe = load(args.probe)
     anim = load(args.anim)
+    s3g = load(args.s3gate)
 
     # probe/anim 报告的必需字段护栏（R15-F9 收尾）：探针顶层字段全走 .get() 容错，
     # 探针改字段名 → 这里读出 None/0 → asset.json 静默缺块（gate 段早有 raise 护栏，这两段没有）。
@@ -399,16 +444,44 @@ def main():
         "--probe": ("--probe", probe, ("armature", "gate_mm", "height_m", "poses_run", "failed_poses",
                                        "poses_blocked", "blocked_bones", "named_poses")),
         "--anim": ("--anim", anim, ("armature", "gate_mm", "frames")),
+        # R41-F2：s3gate 的判定/读数口径变了而这里照抄 None = 冻结一份查不出的假证据。
+        "--s3gate": ("--s3gate", s3g, ("file", "src_sha", "s3gate_rev", "verdict", "rc", "checks")),
     }
+    _REQ_PATHS = {"--probe": args.probe, "--anim": args.anim, "--s3gate": args.s3gate}
     for flag, doc_json, required in _REQUIRED.values():
         if doc_json is None:
             continue
         missing = [k for k in required if k not in doc_json]
         if missing:
             _die(
-                f"{flag} {args.probe if flag == '--probe' else args.anim} 缺必需字段：{missing}\n"
+                f"{flag} {_REQ_PATHS[flag]} 缺必需字段：{missing}\n"
                 f"探针报告 schema 变了？manifest 消费端按字段名取值，缺了会静默写 None/0。"
                 f"重跑对应探针，或修 manifest 的消费字段。")
+
+    # --s3gate 单传 = 外科式补固化（与 --backfill-over 同规矩）。不能走整份重建：
+    # 没有 --blend/--glb 时 files 指针会被写成 null（交付台账当场丢指针）。
+    # 带重建参数时走正常 checks_new 路径（deliver 透传即此形）。
+    if s3g and not any((args.blend, args.glb, args.gate, args.probe, args.anim,
+                        args.gen, args.gen_variant, args.note, args.reset_limits)) \
+            and args.bind == "-" and not (args.ref_view or args.ref_art):
+        if not os.path.exists(args.out):
+            _die(f"--s3gate 单传需要已有 asset.json：{args.out} 不存在。"
+                 "先跑 deliver/manifest 生成完整文件")
+        _outfit = (args.outfit or "").strip()
+
+        def _mut_s3(d):
+            if _outfit:
+                blk = (d.setdefault("files", {}).setdefault("outfits", {})
+                       .setdefault(_outfit, {}))
+                blk.setdefault("checks", {})["s3gate"] = s3_block(s3g)
+            else:
+                d.setdefault("checks", {})["s3gate"] = s3_block(s3g)
+
+        _rewrite_preserving(args.out, _mut_s3)
+        print(f"S3GATE_ONLY {args.out}：只更新 checks.s3gate"
+              + (f"（服装 {_outfit}）" if _outfit else "")
+              + "；files/bind/known_limits 未动")
+        raise SystemExit(0)
 
     # 180：存量件补 over_total 只能外科式写。实测拿盘上旧报告重跑整份 manifest：
     # ① 缺 --gate → geometry/rig 整段消失（asset.json 看着生成了其实缺块）；
@@ -571,6 +644,32 @@ def main():
         _rewrite_preserving(args.out, _set_stage)
         where = f"files.outfits.{outfit}.stage" if outfit else "files.stage"
         print(f"STAGE {args.out}：{where} = {stage_norm}")
+        raise SystemExit(0)
+
+    # --stage-gen（ADR-007）：生成侧 G-阶段进台账。与 --stage 同款 metadata-only 单键写。
+    if args.stage_gen:
+        raw = args.stage_gen.strip()
+        m = re.fullmatch(r"[Gg]([0-4])", raw)
+        if not m:
+            _die(f"--stage-gen 形如 G0–G4，收到 {raw!r}")
+        gen_norm = "G" + m.group(1)
+        if not os.path.exists(args.out):
+            _die(f"--stage-gen 找不到 asset.json：{args.out}")
+        if any((args.blend, args.glb, args.gate, args.probe, args.anim, args.gen,
+                args.gen_variant, args.note, args.reset_limits, args.stamp_sha,
+                args.backfill_over, args.ref_view, args.ref_art, args.primary_outfit,
+                args.stage)):
+            _die("--stage-gen 只改阶段键，不与其他写参数同用"
+                             "（整份重建请随后单独跑一次）")
+
+        def _set_stage_gen(d):
+            fl = d.get("files")
+            if not isinstance(fl, dict):
+                _die("asset.json 没有 files 段，--stage-gen 不知道该写哪")
+            d["files"] = {**fl, "stage_gen": gen_norm}
+
+        _rewrite_preserving(args.out, _set_stage_gen)
+        print(f"STAGE {args.out}：files.stage_gen = {gen_norm}")
         raise SystemExit(0)
 
     # 防呆（2026-12-01）：没有任何交付/探针输入就重建 = 把已有 asset.json 洗成空壳。
@@ -753,11 +852,24 @@ def main():
                      if rec.get("src_sha256_list") else {})),
         }
 
+    # S3 白模总判定（R41-F2）：此前 s3gate 的 verdict 只进 stdout/--json，S4 开绑入口
+    # 没有机器证据「S3 已过」，全靠人记得先跑。冻结进 checks.s3gate（判据版本随读数走，
+    # 与 glb_gate 同款），status 即可比对版本、点名未固化件。
+    if s3g:
+        checks_new["s3gate"] = s3_block(s3g)
+
     if probe:
         # 180：worst 是「最坏前几条」，把它们的 gt_edge 相加当「超线边总数」会低报 3.6~16 倍
         # （实测 8 件：独角兽 1,545 显示 vs 6,247 真值、祭 6,625 vs 105,733）。
         # 真值在探针的 all_poses（截断前全量），固化成 over_total 随读数一起走。
         _ap = probe.get("all_poses") or []
+        # 读数出处（R38-F6）：新报告自带 measured_from；存量报告没有该字段时按 blend 路径判
+        # （glb_probe 把 blend 回填成 GLB 路径，故「.glb 结尾」= GLB 侧）。判不出就 None，
+        # 不猜——宁可在 status 里显示「来源未记」也不给一个看起来确定的假来源。
+        _mf = probe.get("measured_from")
+        if not _mf:
+            _b = str(probe.get("blend") or "").lower()
+            _mf = "glb" if _b.endswith(".glb") else ("blend" if _b else None)
         # 峰值同族补第二个数（12-01 审计）：worst 按 gt_edge 排序截断，`worst[0].max_mm` 是
         # 「撕边最多姿态的峰值」而非全量峰值——8 件实测 7 件低报（芳乃 64.87 vs 真 139.31）。
         _pk = peak_of(_ap)
@@ -765,6 +877,19 @@ def main():
             "armature": probe.get("armature"),
             # 判据版本随读数走（R39-F1）：探针侧的探针版本，固化后 status 才能报「判据漂移」。
             "tool_rev": probe.get("tool_rev"),
+            # 读数「从哪儿量的」＋「哪些形变引擎里没有」（R38-F6）：此前 non_exported_modifiers
+            # 在探针侧采集、stdout 里明写「读数偏乐观」，固化时整段丢弃 → asset.json 看不出
+            # 这份 over_total/peak_mm 是 .blend 侧读数，交付通道里没有任何痕迹能揭穿它。
+            "measured_from": _mf,
+            "non_exported_modifiers": [
+                {"mesh": x.get("mesh"), "type": x.get("type")}
+                for x in (probe.get("non_exported_modifiers") or []) if isinstance(x, dict)
+            ][:8],
+            "double_deform_fixed": probe.get("double_deform_fixed") or [],
+            # 偏乐观 = .blend 侧读数 + 存在不随 GLB 走的修改器。给一个显式词，consumer 不用
+            # 自己拿两个字段拼判据（status 会据此点名要求重跑 deliver）。
+            **({"readout_caveat": "blend_side_optimistic"}
+               if (_mf != "glb" and probe.get("non_exported_modifiers")) else {}),
             "poses_run": probe.get("poses_run"),
             "failed_poses": probe.get("failed_poses"),
             "over_total": sum((r.get("gt_edge") or 0) for r in _ap) if _ap else None,

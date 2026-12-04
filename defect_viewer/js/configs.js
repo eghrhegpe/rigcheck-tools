@@ -22,31 +22,48 @@ export { UV_BLUR_PX_PER_M, UV_AMPLE_PX_PER_M, UV_OVER_PX_PER_M,
 // 白模阶段（S3）无骨架无权重，根本没有形变读数——旧值 3 是硬凑，已修正。
 // UV 页流程位置 S3.5（绑骨前的 UV→贴图桥，web-uv-texture.md + 硬规矩⑥）：判据属 S5 本地精修，
 // 但门控认「有没有 UV 读数」（195），不看 stage——此处 STAGE_MIN.uv 只作文档标记，applyGating 对 uv 走独立分支。
-export const STAGE_MIN = { variant: 2, defect: 4, anim: 4, uv: 3.5, texture: 3.5 };
+// 12-04：texture 并入 UV 页后不再单独门控（原按 texture_reports===0 置灰，全库皆灰无区分度）。
+export const STAGE_MIN = { variant: 2, defect: 4, anim: 4, uv: 3.5 };
 // R12-F2：每页给解锁命令，别让用户去底栏猜（底栏是资产级 action，不是本页入口）
 export const STAGE_CMD = {
   variant: 'python _rigcheck\\run.py status .   # 变体登记见 docs/119 §五',
   defect:  'python _rigcheck\\run.py deliver --asset X --blend x.blend --glb x.glb --out 资产\\asset.json --poses',
   anim:    'python _rigcheck\\anim_defect_export.py <指针 glb> --out reports/defect/<资产>/animdefect_<名>.json',
   uv:      'python _rigcheck\\glb_uv_peek.py <指针 glb> --out reports/uv/<资产>/...',
-  texture: 'python _rigcheck\\glb_texture_peek.py <指针 glb> --out reports/texture/<资产>/...   # docs/210',
 };
 
 /* ---------- 阶段轴页面元数据（副标题文案） ---------- */
 // 顺序与 rail 一致（UV 是绑骨前 S3.5 桥，排在形变/动作 S4 之前）。
-export const PANESET = ['overview', 'refimg', 'variant', 'uv', 'texture', 'defect', 'anim', 'ledger'];
+// 12-04：贴图材质并入 UV 页折叠区，PANESET 不再有 texture（旧 tab 全库 0 份读数）。
+export const PANESET = ['overview', 'refimg', 'variant', 'uv', 'defect', 'anim', 'ledger'];
 // 描述只留「这页看什么」，阶段看左栏、资产看顶栏、入口看台账/顶栏，不再重复陈述。
+// 第 4 项 tabs：页内视图 tab 上提到标题栏 #pageTabs（12-04）。只声明有子视图的页；
+// 其余页留空 → 标题栏不渲染 tablist，不占位。键→按钮/testid/容器的唯一声明。
+export const R_TAB_SPECS = [
+  { key: 'refs', testid: 'vw-refimg-tab-refs', panel: 'refViewRefs', label: '参考图' },
+  { key: 'new',  testid: 'vw-refimg-tab-new',  panel: 'refViewNew',  label: '新建资产' },
+];
+
+// 12-04 UV 页五 tab（按数据源分，不是按阅读链分）：判读=GLB 三问主线 / S3.5 桥接=人工登记卡 /
+// 源选版=OBJ 面积预算 / 定位=热区+网格分块 / 贴图材质=texture 读数。折叠藏不掉数据，平级视图用 tab 分开。
+// 与 V_TAB_SPECS/R_TAB_SPECS 同范式——testid 字面量只在这里声明一次（契约门禁要求）。
+export const UV_TAB_SPECS = [
+  { key: 'read',    testid: 'vw-uv-tab-read',    panel: 'uvViewRead',    label: '判读' },
+  { key: 'bridge',  testid: 'vw-uv-tab-bridge',  panel: 'uvViewBridge',  label: 'S3.5 桥接' },
+  { key: 'area',    testid: 'vw-uv-tab-area',    panel: 'uvViewArea',    label: '源选版' },
+  { key: 'locate',  testid: 'vw-uv-tab-locate',  panel: 'uvViewLocate',  label: '定位' },
+  { key: 'texture', testid: 'vw-uv-tab-texture', panel: 'uvViewTexture', label: '贴图材质' },
+];
 export const PAGE_META = {
-  overview: [null, '当前资产', '现状 · 关键读数 · 下一步'],
-  refimg: [null, '参考图与输入素材', '立绘 / 四视图 / 手办图 / 线稿'],
-  variant: [null, '白模变体', '生成端变体 · 拓扑与焊接健康 · 分件预期'],
+  overview: [null, '当前资产', '现状 · 关键读数 · 下一步', []],
+  refimg: [null, '参考图与输入素材', '立绘 / 四视图 / 手办图 / 线稿', R_TAB_SPECS],
+  variant: [null, '白模变体', '生成端变体 · 拓扑与焊接健康 · 分件预期', []],
   // 163：rail 叫「形变」、页内叫「缺陷定位」是同一页两个名字（用户反馈看不懂怎么操作）。
   // 统一成「形变定位」，副标题直接写三步路径。
-  defect: [null, '形变定位', '先看结论 → 点姿态进 3D 对准最坏边 → 读数表逐边核对'],
-  anim: [null, '动作验收', '动画段 · 逐帧最坏形变'],
-  uv: [null, '贴图与 UV', '绑骨前的 UV→贴图桥（S3.5）· 岛数/texel/材质分档判据（S5 本地精修）'],
-  texture: [null, '贴图与材质结构', 'PBR 槽位齐不齐 · 外链闭合 · 尺寸/2的幂/材质数·显存（docs/210）'],
-  ledger: [null, '资产与读数台账', '全库状态 · 进门分析 · 读数来源 · 锐评台账'],
+  defect: [null, '形变定位', '先看结论 → 点姿态进 3D 对准最坏边 → 读数表逐边核对', []],
+  anim: [null, '动作验收', '动画段 · 逐帧最坏形变', []],
+  uv: [null, '贴图与 UV', '判读 · S3.5 桥接 · 源选版 · 定位 · 贴图材质（五视图按数据源分）', UV_TAB_SPECS],
+  ledger: [null, '资产与读数台账', '全库状态 · 进门分析 · 读数来源 · 锐评台账', []],
 };
 
 /* ---------- 形变页三 tab（163）：键 → 按钮 id / testid / 容器 id / 标签 的唯一声明。
@@ -75,18 +92,15 @@ export const V_TAB_SPECS = [
 export const V_TABS = V_TAB_SPECS.map(s => s.key);
 export const V_TAB_BY_KEY = Object.fromEntries(V_TAB_SPECS.map(s => [s.key, s]));
 
-/* ---------- 锐评工作区三视图（196）：销账队列 / 结论·事实 / 覆盖与轮次。
+/* ---------- 锐评工作区视图（196/746）：当前仅销账队列。
    与 D_TAB_SPECS/V_TAB_SPECS 同形范式：键 → 按钮 id / testid / 容器 id / 标签 的唯一声明。
-   **本轮只做「销账队列」一个视图**（docs/196 §为什么不一次做三个视图）：另两个置灰并给理由，
-   不做半成品。DOM 仍静态写在 index.html（与形变页三 tab 同判据——数组生成只会把 testid 推成
+   **当前只有「销账队列」一个视图**（docs/196 否决三个视图并做；746 清掉两个永久置灰 tab：
+   点击被吞、键盘漫游排除、深链只认 live，连理由条都渲染不到，是纯死界面对象；理由移回 196）。
+   DOM 仍静态写在 index.html（与形变页三 tab 同判据——数组生成只会把 testid 推成
    动态项，治不了「键→按钮/容器」映射散写，故沿用 app.js 的 audit 对账）。
-   `live` 标记本视图本轮是否可出数；`why` 是置灰理由（读到界面上，别只灰不给解释）。 ---------- */
+   `live` 标记视图是否可出数，将来加视图时复用。 ---------- */
 export const C_TAB_SPECS = [
-  { key: 'queue',     id: 'cTabQueue',     testid: 'vw-crit-tab-queue',     panel: 'cViewQueue',      label: '销账队列', live: true },
-  { key: 'conclusion', id: 'cTabConclusion', testid: 'vw-crit-tab-conclusion', panel: 'cViewConclusion', label: '结论·事实', live: false,
-    why: '存量 218 条仅 37 条含数值、metrics 全空——数值对账的回填器本轮不做，现在只能做「可靠判定」（证据/资产目录还在不在），做不了数值对账。下一轮实现。' },
-  { key: 'coverage',  id: 'cTabCoverage',  testid: 'vw-crit-tab-coverage',  panel: 'cViewCoverage',   label: '覆盖与轮次', live: false,
-    why: 'status_at 覆盖率仅 2/218，历史缺失不是界面能补的——覆盖趋势要等留痕补全后才有读数。下一轮实现。' },
+  { key: 'queue', id: 'cTabQueue', testid: 'vw-crit-tab-queue', panel: 'cViewQueue', label: '销账队列', live: true },
 ];
 export const C_TAB_BY_KEY = Object.fromEntries(C_TAB_SPECS.map(s => [s.key, s]));
 
@@ -128,12 +142,12 @@ export const UV_Q = [
     ask: '看材质数（≈draw call）、总 texel→显存(RGBA8)、贴图边长是否 2 的幂。' },
 ];
 export const UV_DISPOSE = {
-  NO_UV: '零 UV → 本地补不回来（602 四条取色路线全灭）。回生成端重出带 UV+PBR 的网格，剥掉自带绑定再走自家链。',
+  NO_UV: '零 UV → 当前件没有 UV 可贴图。单网格走 S3.5a 网页 Smart UV（Save 后导出 UV-only 件），拆分件直接 S3.5b（602/730）。',
   SAMPLE_FORBIDDEN: '别在本地做采样型取色（立绘投影/岛均值/反投烘）。要花纹回 Tripo 重出；只做部件分色就走结构型逐岛平涂（106，不受岛数限制）。',
   SAMPLE_OK: '岛数在闸门内：可岛选拆件、可反投烘。先跑 `uv_peek.py`（OBJ）或 `glb_uv_peek.py` 复核重叠面积比再动手。',
   BLUR_MAJOR: '大面积会糊 → 给该部位扩 UV 占比或单独出局部贴图；修不了就写进 `asset.json` 的 known_limits（`manifest.py --note`）。',
   BLUR_MINOR: '碎贴片低密度（占表面 <0.5%）→ 肉眼不可见，留档不修；别为它重展 UV。',
-  NO_TEX: '无贴图 → 密度不可算，属正常态（灰模交付/白模）。贴图等生成端（AGENTS 生成侧入口）。',
+  NO_TEX: '无贴图 → 密度不可算，属正常态（灰模交付/白模）。贴图由生成端/S3.5b 提供。',
   DRAWCALL_BAD: '材质严重碎片化 → 回生成端把贴图落到单图集（拆件可以，逐件小贴图 = 蜂窝 UV + N 个 draw call，119 §五）。',
   DRAWCALL_WARN: '材质数偏高 → 考虑合图集；先确认不是被盖住的静物件。',
   NON_POT: '贴图边长非 2 的幂 → mipmap 不生效（AGENTS 贴图硬规矩），回生成端重出 2 的幂尺寸。',
@@ -191,7 +205,7 @@ export const UV_HOT_LEGEND = { blur: `会糊 <${UV_BLUR_PX_PER_M}`, ample: `临�
 /* ①方法轨在存量件上是常量（16/16 份读数 SAMPLE_FORBIDDEN：Tripo 件最低 404 岛 vs 闸门 200）。
    判词本身仍由探针给，这里只换「下一步」的呈现口径——别对已带生成端贴图的交付件喊去重做取色。 */
 export const UV_DISPOSE_METHOD_MUTED =
-  '本仓库交付件恒 >200 岛（Tripo 件实测 404~6,549），这一行只登记「本地不做采样型取色」（AGENTS 既定，贴图一律由生成端给）；不构成红线，也不进主判词。';
+  '本仓库交付件恒 >200 岛（Tripo 件实测 404~6,549），这一行只登记「本地不做采样型取色」（贴图由生成端/S3.5b 提供）；不构成红线，也不进主判词。';
 
 /* ---------- 资产 ↔ defect/animdefect 匹配的纯数据与纯函数（R13-F2/F3）。
    matchAssetDefect 读模块级 metas，留在 app.js；这里只放归属标签与取 stem 的纯函数。 ---------- */

@@ -36,6 +36,7 @@ if str(HERE) not in sys.path:
 
 import docs_lint      # noqa: E402
 from rigcheck_util import ensure_utf8_stdio      # noqa: E402
+from rigcheck_util import reports_root, effective_tool_root  # noqa: E402  （docs/753 读数在工具仓）
 ensure_utf8_stdio()
 
 
@@ -103,7 +104,7 @@ def _walk_pointers(root: Path, text: str):
             line = text[ls:le if le > 0 else len(text)]
             if docs_lint.RE_EVIDENCE_ARG.search(line):
                 continue
-            if (root / "_rigcheck" / "reports" / rel).exists():
+            if (reports_root(effective_tool_root(root)) / rel).exists():
                 continue
             if rel in seen:
                 continue

@@ -176,6 +176,25 @@ def bind_action(arm, act):
     return ad, target
 
 
+def iter_fcurves(act):
+    """动作的全部 fcurve（4.x 挂 `act.fcurves`；5.x 走 layers→strips→channelbags）。
+
+    Blender 5.2 实测：`act.fcurves` **属性已不存在**（不是返回空），直接遍历会
+    `AttributeError: 'Action' object has no attribute 'fcurves'`——2026-12-04 用合成件
+    跑 `frame_worst` 时当场炸在打印通道那一步（读数本身没错，但脚本崩了等于没读数）。
+    同族实现原先散在 `fbx_rig_dump._iter_fcurves`、`fix_anim_modes.all_fcurves`、
+    `action_probe` 内联三处；这里收一个公共口，新脚本别再自己判版本。
+    """
+    legacy = getattr(act, "fcurves", None)
+    if legacy is not None:
+        yield from legacy
+        return
+    for layer in getattr(act, "layers", []) or []:
+        for strip in getattr(layer, "strips", []) or []:
+            for bag in getattr(strip, "channelbags", []) or []:
+                yield from bag.fcurves
+
+
 def nla_action_map(arm):
     """action 名 → NLA track 名映射（147 B2：三探针逐字复写收敛）。
 

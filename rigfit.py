@@ -11,6 +11,10 @@ UV 路线判据在 602/603。生成件进门时四样都得看，没人拦着你
 """
 import os
 
+# 判据版本：改本文件的预检门槛（或它引用的 BUDGET_TIERS/RATIO_BAND_*）必须 +1，
+# 否则 --json 读数的判词会在阈值改动后静默过期（docs/738 方案 A、R41-F2）。
+RIGFIT_REV = 1
+
 
 def _fmt_ratio(r: float) -> str:
     return f"{r:,.0f}"
@@ -94,7 +98,7 @@ def fit_obj(path: str, bones: int | None = None):
         except Exception as e:
             det += f"；岛数判据异常 {type(e).__name__}"
         row(lvl, "UV", det,
-            "岛数超闸门：不做岛选拆件/反投烘贴图（602/106）；UV+贴图由生成端给" if lvl == "WARN" else "")
+            "岛数超闸门：不做岛选拆件/反投烘贴图（602/106）；贴图走生成端/S3.5b" if lvl == "WARN" else "")
 
     # ⑤ 翻面 / 薄片（400/600 的体检项，绑骨摆动时会暴露）
     if p["flip_edges"] or p["sheet_comps"] or p["neg_vol_comps"]:

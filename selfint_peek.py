@@ -1,6 +1,6 @@
 r"""selfint_peek.py — rest 姿态的面-面自交检查（有效性四条件里我们唯一没查的那条）
 
-    python _rigcheck\selfint_peek.py x.obj|x.glb [--json 读数.json] [--top 8]
+    python _rigcheck\selfint_peek.py x.obj|x.glb [--json 读数.json] [--top 8] [--max-pairs 4000]
 
 为什么要有它：网格有效性四条件（edge-manifold / vertex-manifold / **intersection-free** /
 orientable，见 docs/709 引的综述线）里，前三条 `part_peek` 已落读数（`nonmanifold_edges` /
@@ -42,6 +42,10 @@ EPS = 1e-9
 # 交点离三角形边的最小相对距离（占三角形面积的比例）：低于它算「贴着边走」，不算穿透。
 EDGE_MARGIN = 1e-4
 AUDIT_MAX = 0        # >0 时附带前 N 对穿透的坐标明细（人工复核用）
+# 每三角形候选对上限：纯防御（大三角 AABB 覆盖全场时是 O(n²) 内存）。
+# R38-F44：撞上限的那部分候选原先**静默丢弃**，而密集穿插区恰好是第一个被丢的
+# （大三角 AABB 与几千个小三角重叠 → 它自己的候选先被截）。现在撞限即进读数。
+MAX_PAIRS_PER_TRI = 4000
 
 
 def triangulate(faces):
@@ -58,12 +62,19 @@ def tri_aabb(co, tris):
     return p.min(axis=1), p.max(axis=1)
 
 
-def sweep_pairs(lo, hi, max_pairs_per_tri=4000):
-    """按 x 轴排序扫描出 AABB 可能重叠的面对（含共享顶点，后面再滤）。"""
+def sweep_pairs(lo, hi, max_pairs_per_tri=MAX_PAIRS_PER_TRI):
+    """按 x 轴排序扫描出 AABB 可能重叠的面对（含共享顶点，后面再滤）。
+
+    返回 `(pairs, truncated)`：`truncated` 是撞到 `max_pairs_per_tri` 上限的三角形个数。
+    >0 表示这些三角形的后续候选**没进 pairs**，下游 selfint_pairs / same_part / cross_part /
+    rate_per_1k_tris / depth_max_mm 一律是低估（R38-F44：原实现静默丢弃，读数看起来
+    「只有 0 对自交」而真相是「多到数不完」）。调用方必须把该标记带进报告。
+    """
     order = np.argsort(lo[:, 0], kind="stable")
     lo, hi = lo[order], hi[order]
     pairs = []
     n = len(lo)
+    truncated = 0
     j = 1
     for i in range(n):
         # 前进窗口：hi[i] 之后没有候选
@@ -75,10 +86,15 @@ def sweep_pairs(lo, hi, max_pairs_per_tri=4000):
                     and lo[k, 2] <= hi[i, 2] and lo[i, 2] <= hi[k, 2]):
                 pairs.append((int(order[i]), int(order[k])))
                 cnt += 1
-                if cnt > max_pairs_per_tri:
+                if cnt >= max_pairs_per_tri:
+                    # 撞限：窗口里剩下的 k 不再进 pairs。不逐个数了（那正是要防的 O(n²)），
+                    # 只记「这个三角形的候选被截过」。
+                    if k + 1 < n and lo[k + 1, 0] <= hi[i, 0]:
+                        truncated += 1
                     break
             k += 1
-    return np.array(pairs, dtype=np.int64) if pairs else np.zeros((0, 2), dtype=np.int64)
+    return (np.array(pairs, dtype=np.int64) if pairs
+            else np.zeros((0, 2), dtype=np.int64)), truncated
 
 
 def _inside_2d(pt, tri, nrm, margin):
@@ -138,7 +154,7 @@ def shared_vertices(tris, i, j):
     return len(set(int(x) for x in tris[i]) & set(int(x) for x in tris[j]))
 
 
-def run(path, top=8, margin=EDGE_MARGIN, audit=0):
+def run(path, top=8, margin=EDGE_MARGIN, audit=0, max_pairs=MAX_PAIRS_PER_TRI):
     t0 = time.time()
     res = analyze(path, vertex_maps=True)
     if "error" in res:
@@ -151,7 +167,7 @@ def run(path, top=8, margin=EDGE_MARGIN, audit=0):
 
     span = co.max(axis=0) - co.min(axis=0)
     lo, hi = tri_aabb(co, tris)
-    pairs = sweep_pairs(lo, hi)
+    pairs, trunc_tris = sweep_pairs(lo, hi, max_pairs)
     # 滤掉共顶点的相邻面对（含只贴一点的）
     if len(pairs):
         sv = np.array([shared_vertices(tris, i, j) for i, j in pairs], dtype=np.int8)
@@ -206,6 +222,10 @@ def run(path, top=8, margin=EDGE_MARGIN, audit=0):
         "verts": nv, "tris": int(len(tris)), "parts": len(parts),
         "bbox_span": [round(float(v), 3) for v in span],
         "candidate_pairs": int(len(pairs)),
+        # 截断 = 读数低估。这两项必须与 selfint_pairs 一起读（R38-F44）
+        "candidate_pairs_cap": int(max_pairs),
+        "truncated_tris": int(trunc_tris),
+        "readout_truncated": bool(trunc_tris > 0),
         "selfint_pairs": len(hits),
         # 深度分档：0.5mm 以下在引擎里基本看不出来，10mm 以上是肉眼级穿插
         "depth_ge_0p5mm": int((dep >= 0.5).sum()),
@@ -234,6 +254,9 @@ def print_report(r):
     print(f"  margin={r.get('edge_margin')} 三角 {r['tris']:,} / 件 {r['parts']} / 候选对 {r['candidate_pairs']:,} "
           f"→ 严格穿透 {r['selfint_pairs']} 对（同件 {r['same_part']} / 跨件 {r['cross_part']}）"
           f"｜每千面 {r['rate_per_1k_tris']} ｜ {r['sec']}s")
+    if r.get("readout_truncated"):
+        print(f"  ⚠ 候选对截断：{r['truncated_tris']} 个三角形撞到上限 {r['candidate_pairs_cap']}/三角形，"
+              f"它们的后续候选未参与判定 → 以上穿透计数是**低估**（用 --max-pairs 放大重测）")
     if r.get("selfint_pairs"):
         print(f"  穿出深度：≥0.5mm {r['depth_ge_0p5mm']} / ≥2mm {r['depth_ge_2mm']} "
               f"/ ≥10mm {r['depth_ge_10mm']}，最大 {r['depth_max_mm']}mm；穿透角中位 {r['angle_median_deg']}°")
@@ -244,13 +267,14 @@ def print_report(r):
 def main():
     # 与 part_peek 同调用形状：`selfint_peek.py x.obj`（不带 --），也容忍 blender 的 `--`
     args = [x for x in sys.argv[1:] if x != "--"]
-    _KV = ("--top", "--margin", "--audit", "--json")
+    _KV = ("--top", "--margin", "--audit", "--json", "--max-pairs")
     vals = {k: (args[args.index(k) + 1] if k in args else None) for k in _KV}
     skip = {i + 1 for i, x in enumerate(args) if x in _KV}
     paths = [x for i, x in enumerate(args) if not x.startswith("--") and i not in skip]
     top = int(vals["--top"]) if vals["--top"] else 8
     margin = float(vals["--margin"]) if vals["--margin"] else EDGE_MARGIN
     audit = int(vals["--audit"]) if vals["--audit"] else 0
+    max_pairs = int(vals["--max-pairs"]) if vals["--max-pairs"] else MAX_PAIRS_PER_TRI
     json_out = vals["--json"]
     if not paths:
         print(__doc__)
@@ -258,7 +282,7 @@ def main():
     results = []
     for p in paths:
         try:
-            r = run(p, top=top, margin=margin, audit=audit)
+            r = run(p, top=top, margin=margin, audit=audit, max_pairs=max_pairs)
         except (ValueError, OSError) as e:
             print(f"[selfint_peek] {p} 读取失败：{e}")
             continue

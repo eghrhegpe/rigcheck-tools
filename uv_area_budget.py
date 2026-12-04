@@ -93,6 +93,98 @@ class UF:
             self.p[rb] = ra
 
 
+def shell_of_vertices(faces, remap):
+    """0.1mm 焊后 3D 连通壳的唯一实现 → (vmap, n_shell)。
+
+    vmap 键是 1-based 焊后代表顶点，值是 0..n_shell-1 的壳号。CLI 与 /api/area3d
+    必须共用这一份：两处各写 union-find，壳号会漂移（实测与 part_peek 的 component
+    同数量但顶点匹配仅 18%），颜色就会挂到错误的壳上——比没有图更糟。
+    """
+    uf = UF()
+    vmap = {}
+
+    def shell_of(v1b):
+        if v1b not in vmap:
+            vmap[v1b] = uf.new()
+        return vmap[v1b]
+
+    for vi, _ti in faces:
+        base = remap.get(vi[0], vi[0])
+        for v in vi[1:]:
+            b = remap.get(v, v)
+            a_id, b_id = shell_of(base), shell_of(b)
+            if a_id != b_id:
+                uf.union(a_id, b_id)
+    root_new = {}
+    for v1b, sid in list(vmap.items()):
+        r = uf.find(sid)
+        if r not in root_new:
+            root_new[r] = len(root_new)
+        vmap[v1b] = root_new[r]
+    return vmap, len(root_new)
+
+
+def vertex_shell_map(src):
+    """原始顶点 1-based → 壳号（列表 0-based），供 /api/area3d 上色。
+    与 CLI 的 shell_of_vertices 同源；无 vt 也照算（几何壳不依赖 UV）。"""
+    verts, _vts, faces = parse_obj(src)
+    n_v, _coords, _fs, remap, _n_weld = rigcheck_util.load_obj_faces(src)
+    vmap, n_shell = shell_of_vertices(faces, remap)
+    return [vmap.get(remap.get(i, i), -1) for i in range(1, n_v + 1)], n_shell, n_v
+
+
+def area3d_build(src, area_json):
+    """面积预算的 three 显示数据：几何 + 顶点→壳 + 权威壳色（12-04 P1）。
+
+    色与份额只读存量 area_budget JSON，不在 API 里重算密度/面积——那是 CLI 的判据，
+    两处各算迟早分叉。几何用原始顶点全量三角化（含无 vt 面），壳映射走同源
+    vertex_shell_map，所以颜色不会挂错壳。
+    """
+    with open(area_json, encoding="utf-8") as f:
+        rec = json.load(f)
+    if rec.get("tool") != "uv_area_budget.py":
+        return {"error": "不是 uv_area_budget.py 读数，不能拿它的壳色上模型"}
+    vmap, n_shell, n_v = vertex_shell_map(src)
+    verts, _vts, faces = parse_obj(src)
+    P = [float(x) for xyz in verts for x in xyz]
+    tris = []
+    for vi, _ti in faces:
+        a = vi[0] - 1 if vi[0] > 0 else n_v + vi[0]
+        for j in range(1, len(vi) - 1):
+            b = vi[j] - 1 if vi[j] > 0 else n_v + vi[j]
+            c = vi[j + 1] - 1 if vi[j + 1] > 0 else n_v + vi[j + 1]
+            if 0 <= a < n_v and 0 <= b < n_v and 0 <= c < n_v:
+                tris += [a, b, c]
+    by_sh = {}
+    for r in rec.get("shells") or []:
+        sh = int(r.get("shell", -1))
+        c = _area_color(float(r.get("area3_share") or 0.0))
+        frag = "FACE_FRAGMENT_SHELL" in (r.get("flags") or [])
+        by_sh[sh] = {
+            "shell": sh,
+            "share": r.get("area3_share"),
+            "color": "#%02x%02x%02x" % c,
+            # 碎壳候选按 PNG 同款标红，不能只靠色阶（图例已写明「红=上部碎壳候选」）
+            "frag": frag,
+            "islands": r.get("uv_islands"),
+            "density": r.get("density_rel_median"),
+        }
+    return {
+        "generated_kind": "area3d",
+        "file": os.path.basename(src),
+        "area_json": os.path.basename(area_json),
+        "n_verts": n_v, "n_tris": len(tris) // 3, "n_faces": len(tris) // 3,
+        "n_shells": n_shell,
+        # 形变/接缝/UV 密度字段此读数没有，给空壳让 applyData 能复用同一几何管线；
+        # 别塞假 0  severity（那会被误读成「无超线」的判据）， severity 由前端按空处理。
+        "edges": [], "poses": [], "parts": [], "facing": {}, "gate_mm": None,
+        "positions": P, "triangles": tris, "vertex_shell": vmap,
+        "shells": [by_sh.get(i, {"shell": i, "share": 0, "color": "#273244", "frag": False})
+                   for i in range(n_shell)],
+        "totals": rec.get("totals") or {},
+    }
+
+
 def _raster(mask, x0, y0, x1, y1, x2, y2, W, H):
     """把一个 UV 三角形填进布尔 mask（像素中心采样）。"""
     xmin = max(int(math.floor(min(x0, x1, x2))), 0)
@@ -142,29 +234,8 @@ def main():
         return i - 1 if i > 0 else n + i
 
     # ---------------- 壳（0.1mm 焊后 3D 连通块）----------------
-    shell_uf = UF()
-    vmap = {}  # 1-based 焊后代表顶点 -> 壳 id
-
-    def shell_of(v1b):
-        if v1b not in vmap:
-            vmap[v1b] = shell_uf.new()
-        return vmap[v1b]
-
-    for vi, _ti in faces:
-        base = remap.get(vi[0], vi[0])
-        for v in vi[1:]:
-            b = remap.get(v, v)
-            a_id, b_id = shell_of(base), shell_of(b)
-            if a_id != b_id:
-                shell_uf.union(a_id, b_id)
-    # 归并标签
-    root_new = {}
-    for v1b, sid in list(vmap.items()):
-        r = shell_uf.find(sid)
-        if r not in root_new:
-            root_new[r] = len(root_new)
-        vmap[v1b] = root_new[r]
-    n_shell = len(root_new)
+    # 12-04 P1：唯一实现抽到 shell_of_vertices()，/api/area3d 复用——两处各算会壳号漂移。
+    vmap, n_shell = shell_of_vertices(faces, remap)
 
     # ---------------- 岛（UV 空间连通块，坐标键口径，与 uv_peek 对齐）----------------
     loop_uf = UF()
@@ -375,18 +446,38 @@ def _views(lo, hi, span):
     ]
 
 
+# 密度/面积色阶锚点（冷→暖）。面积份额跨 ~2 个数量级，取对数映射；
+# 碎壳红单独留给 FACE_FRAGMENT_SHELL，色阶里刻意不含红，避免语义撞车。
+_AREA_RAMP = [(40, 92, 168), (44, 150, 190), (86, 190, 170), (214, 196, 96), (238, 148, 62)]
+
+
+def _area_color(share):
+    """3D 面积份额 → 色阶。share 是该壳 area3_share（0..1），对数放大尾部。"""
+    s = max(0.0, min(1.0, share))
+    t = math.log10(s * 100.0 + 1.0) / math.log10(101.0)  # 0→0, 0.01→.5, 1→1
+    x = t * (len(_AREA_RAMP) - 1)
+    i = min(int(x), len(_AREA_RAMP) - 2)
+    f = x - i
+    a, b = _AREA_RAMP[i], _AREA_RAMP[i + 1]
+    return tuple(int(a[k] + (b[k] - a[k]) * f) for k in range(3))
+
+
 def render_png(tris, P, rows, n_shell, out_png, label_top):
-    """三视（沿 X / Y / Z 轴）连通件着色渲染 + 大件编号 + 碎壳高亮。"""
+    """三视（沿 X / Y / Z 轴）连通件渲染 + 大件编号 + 碎壳高亮。
+
+    2026-12-04：随机调色板换成面积份额语义色阶（原版每壳随机 RGB，粉紫乱炖无判据），
+    碎壳红/编号保留；2× 超采样抗锯齿；色条图例说明颜色 = 面积份额。
+    密度相对值（density_rel_median）在存量件里 58/65 都是 1.00，不适合做主色阶——
+    它仍逐壳写在表格 flags 列（OVER/UNDER_ALLOCATED），图只标几何碎壳。
+    """
     lo, hi = P.min(axis=0), P.max(axis=0)
     span = float((hi - lo).max()) or 1.0
-    rng = np.random.default_rng(11)
-    palette = [tuple(int(v) for v in rng.integers(60, 235, 3)) for _ in range(n_shell)]
+    by_shell = {r["shell"]: r for r in rows}
+    palette = [_area_color(by_shell[s].get("area3_share", 0.0) if s in by_shell else 0.0)
+               for s in range(max(n_shell, 0))]
 
     frag = {r["shell"] for r in rows if "FACE_FRAGMENT_SHELL" in r["flags"]}
     labels = [r["shell"] for r in rows[:label_top]]
-    centroid = {}
-    for r in rows:
-        centroid[r["shell"]] = None
     # 前视用各壳质心打编号
     shells_pts = defaultdict(list)
     for (a, b, c, uva, uvb, uvc, sh, isl) in tris:
@@ -394,33 +485,38 @@ def render_png(tris, P, rows, n_shell, out_png, label_top):
 
     views = _views(lo, hi, span)
     panel = 700
-    img = Image.new("RGB", (panel * 3, panel + 46), (18, 18, 22))
+    ss = 2                      # 2× 超采样：软件光栅化没有 MSAA，只能画大缩回
+    foot = 92                   # 页脚：色条 + 两行说明
+    W, H = panel * 3, panel + foot
+    img = Image.new("RGB", (W * ss, H * ss), (18, 18, 22))
     draw = ImageDraw.Draw(img)
     try:
-        font = ImageFont.truetype("C:/Windows/Fonts/arialbd.ttf", 22)
-        fs = ImageFont.truetype("C:/Windows/Fonts/arial.ttf", 16)
+        font = ImageFont.truetype("C:/Windows/Fonts/arialbd.ttf", 22 * ss)
+        fs = ImageFont.truetype("C:/Windows/Fonts/arial.ttf", 16 * ss)
     except Exception:
         font = ImageFont.load_default()
         fs = font
-    try:  # 中文页脚要 CJK 字体，arial 没有 → 会画成方框
-        fcjk = ImageFont.truetype("C:/Windows/Fonts/msyh.ttc", 16)
+    try:  # 图例/页脚有中文，arial 没有字形 → 会画成方框；统一用 CJK 字体
+        fcjk = ImageFont.truetype("C:/Windows/Fonts/msyh.ttc", 15 * ss)
+        fleg = ImageFont.truetype("C:/Windows/Fonts/msyh.ttc", 13 * ss)
     except Exception:
         fcjk = fs
+        fleg = fs
 
     for vi, (name, dep, ua, va) in enumerate(views):
         X = (P[:, ua] - lo[ua]) / span * (panel - 40) + 20
         Y = (1.0 - (P[:, va] - lo[va]) / span) * (panel - 40) + 30
         pz = (P[:, dep] - lo[dep]) / span
-        zb = np.full((panel, panel), -1e18)
-        cb = np.zeros((panel, panel, 3), dtype=np.uint8)
+        zb = np.full((panel * ss, panel * ss), -1e18)
+        cb = np.zeros((panel * ss, panel * ss, 3), dtype=np.uint8)
         for (a, b, c, uva, uvb, uvc, sh, isl) in tris:
-            x0, x1, x2 = X[a], X[b], X[c]
-            y0, y1, y2 = Y[a], Y[b], Y[c]
+            x0, x1, x2 = [v * ss for v in (X[a], X[b], X[c])]
+            y0, y1, y2 = [v * ss for v in (Y[a], Y[b], Y[c])]
             z0, z1, z2 = pz[a], pz[b], pz[c]
             xmin = max(int(math.floor(min(x0, x1, x2))), 0)
-            xmax = min(int(math.ceil(max(x0, x1, x2))), panel - 1)
+            xmax = min(int(math.ceil(max(x0, x1, x2))), panel * ss - 1)
             ymin = max(int(math.floor(min(y0, y1, y2))), 0)
-            ymax = min(int(math.ceil(max(y0, y1, y2))), panel - 1)
+            ymax = min(int(math.ceil(max(y0, y1, y2))), panel * ss - 1)
             if xmax < xmin or ymax < ymin:
                 continue
             xs = np.arange(xmin, xmax + 1) + 0.5
@@ -453,8 +549,8 @@ def render_png(tris, P, rows, n_shell, out_png, label_top):
             sub_c = cb[ymin:ymax + 1, xmin:xmax + 1]
             sub_z[hit] = z[hit]
             sub_c[hit] = [min(255, int(cc * lam)) for cc in col]
-        img.paste(Image.fromarray(cb), (vi * panel, 30))
-        draw.text((vi * panel + 10, 6), name, fill=(230, 230, 235), font=fs)
+        img.paste(Image.fromarray(cb), (vi * panel * ss, 30 * ss))
+        draw.text((vi * panel * ss + 10 * ss, 6 * ss), name, fill=(230, 230, 235), font=fs)
         if vi == 0:
             for sh in labels:
                 pts = shells_pts.get(sh)
@@ -462,13 +558,32 @@ def render_png(tris, P, rows, n_shell, out_png, label_top):
                     continue
                 arr = P[pts]
                 cx = float(arr[:, ua].mean()); cy = float(arr[:, va].mean())
-                sx = (cx - lo[ua]) / span * (panel - 40) + 20
-                sy = (1.0 - (cy - lo[va]) / span) * (panel - 40) + 30
+                sx = (cx - lo[ua]) / span * (panel - 40) * ss + 20 * ss
+                sy = (1.0 - (cy - lo[va]) / span) * (panel - 40) * ss + 30 * ss
                 draw.text((sx, sy), str(sh), fill=(255, 255, 255), font=font,
-                          stroke_width=2, stroke_fill=(0, 0, 0))
-    draw.text((10, panel + 14),
-              "每壳一色 = 0.1mm 焊后 3D 连通块；红 = 上部碎壳候选（脸/发丝，几何属性，UV 改不了）；"
-              "编号 = 面积最大的 %d 个壳" % label_top, fill=(205, 205, 212), font=fcjk)
+                          stroke_width=2 * ss, stroke_fill=(0, 0, 0))
+
+    # 图例：面积份额色条（对数刻度） + 两行说明
+    lx, ly, lw, lh = 10 * ss, (panel + 10) * ss, 300 * ss, 10 * ss
+    for i in range(lw):
+        t = i / max(lw - 1, 1)
+        x = t * (len(_AREA_RAMP) - 1)
+        k = min(int(x), len(_AREA_RAMP) - 2)
+        f = x - k
+        a, b = _AREA_RAMP[k], _AREA_RAMP[k + 1]
+        c = tuple(int(a[j] + (b[j] - a[j]) * f) for j in range(3))
+        draw.rectangle((lx + i, ly, lx + i, ly + lh), fill=c)
+    draw.rectangle((lx, ly, lx + lw, ly + lh), outline=(110, 110, 120), width=ss)
+    draw.text((lx + lw + 10 * ss, ly - 2 * ss),
+              "壳面积份额（对数）：小 ← → 大", fill=(205, 205, 212), font=fleg)
+    draw.text((10 * ss, (panel + 28) * ss),
+              "颜色 = 该壳 3D 面积份额（0.1mm 焊后连通块）；编号 = 面积最大的 %d 个壳" % label_top,
+              fill=(205, 205, 212), font=fcjk)
+    draw.text((10 * ss, (panel + 52) * ss),
+              "红 = 上部碎壳候选（几何属性，UV 改不了）；密度过/欠分配见右侧表格 flags 列",
+              fill=(205, 205, 212), font=fcjk)
+
+    img = img.resize((W, H), Image.LANCZOS)  # 缩回原尺寸 = 抗锯齿
     img.save(out_png)
     print("png →", out_png)
 

@@ -46,9 +46,18 @@ TOOLS = {
         "file": "glb_probe.py", "runner": "blender_script", "digest": None, "entry": "deliver",
         "purpose": "GLB 侧权威探针：deliver 链 deform/anim 环最终读数源（AGENTS 硬规矩「只认 GLB」）",
     },
+    "glb_export": {
+        "file": "glb_export.py", "runner": "blender_file", "digest": ("PACK|", "EXPORT|", "DONE|"),
+        "entry": "glb_export",
+        "purpose": "blend→glb 轻导出（12-04 新政策）：云端拿到 blend 后重建 glb 跑探针，不重跑 deliver、不洗 known_limits",
+    },
     "anim_probe": {
         "file": "anim_probe.py", "runner": "blender_file", "digest": ("ASSET ", "  ACTION ", "report →"),
         "entry": "deliver", "purpose": "自带动作逐帧形变探针（deliver 第 4 步）",
+    },
+    "glb_to_obj": {
+        "file": "glb_to_obj.py", "runner": "blender_script", "digest": None, "entry": None,
+        "purpose": "交付 GLB → 开发 OBJ（保留 UV）补缺 OBJ 的三问件；人工 blender -P 调用，非 run.py 子命令（docs/750）",
     },
     "manifest": {
         "file": "manifest.py", "runner": "py", "digest": None, "entry": "deliver",

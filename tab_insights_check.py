@@ -2,6 +2,7 @@
 
 用法：python _rigcheck/tab_insights_check.py [--asset 千恋万花-丛雨]
 只读浏览器交互，截图落 _rigcheck/reports/tab_insights.png，结果 JSON 打 stdout。
+12-04：预算归类到概览页「读数摘要」——A/B 在概览页验，C/D/E 回变体页。
 """
 import asyncio
 import os, sys, json, argparse
@@ -36,16 +37,19 @@ def main():
                 print(("  ✅ " if ok else "  × ") + name + (f" — {detail}" if detail else ""))
 
             await cdp.emulate()
-            await cdp.go(base + "/?asset=" + quote(a.asset) + "&tab=variant")
-            ok = await cdp.wait("!!window.__viewerReady && !document.getElementById('vBudget').hidden", 30)
+            # 12-04：预算归到概览页读数摘要（不再是变体页）；A/B 在概览页验归属与读数
+            await cdp.go(base + "/?asset=" + quote(a.asset) + "&tab=overview")
+            ok = await cdp.wait("!!window.__viewerReady && !!document.getElementById('vBudget')", 30)
             budget = await ev("""(() => {
               const e=document.getElementById('vBudget');
+              if(!e) return { hidden:true, txt:'', nums:[], inSummary:false };
               return { hidden:e.hidden, txt:e.textContent.replace(/\\s+/g,' ').trim(),
-                       nums:[...e.querySelectorAll('.vb-grid b')].map(x=>x.textContent.trim()) };
+                       nums:[...e.querySelectorAll('.vb-grid b')].map(x=>x.textContent.trim()),
+                       inSummary:!!e.closest('.home-lower') };
             })()""")
-            check("A 预算汇总条渲染出四项读数", ok and len(budget["nums"]) == 4
-                  and "入场预算" in budget["txt"],
-                  f"nums={budget['nums']}")
+            check("A 预算汇总条渲染出四项读数（概览页读数摘要内）", ok and len(budget["nums"]) == 4
+                  and "入场预算" in budget["txt"] and budget["inSummary"],
+                  f"nums={budget['nums']}, inSummary={budget['inSummary']}")
 
             st = http_json(base + "/api/status")
             aa = next((x for x in st["assets"] if x["dir"] == a.asset), None)
@@ -53,6 +57,10 @@ def main():
             check("B 预算三角面与 status.json 一致", bool(tri_txt) and tri_txt in budget["txt"],
                   f"expect={tri_txt}")
 
+            # C/D/E 在变体页：通过标题栏 tab 切过去（不重开页面，保持同一会话）
+            await ev("document.querySelector('[data-testid=vw-tab-variant]').click()")
+            await cdp.wait("!!document.getElementById('variantGrid')", 15)
+            await asyncio.sleep(0.6)
             # 切到分件预期 tab
             await ev("document.querySelector('[data-testid=vw-variant-tab-parts]').click()")
             await asyncio.sleep(1.2)

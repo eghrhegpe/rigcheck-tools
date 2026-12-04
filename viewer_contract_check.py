@@ -66,7 +66,7 @@ def main():
             pose = min(a.pose, max(0, cand[0]["poses"] - 1))
 
             url = (f"http://127.0.0.1:{a.serve_port}/?asset={quote(a.asset)}&tab=defect"
-                   f"&data={quote(data)}&pose={pose}&off=tHeat")
+                   f"&data={quote(data)}&pose={pose}&off=tWire")
             print(f"[contract_check] 深链 {url}")
             # 旧口径：awaitPromise 不设（False），异常返回 {"__error__"} 而非抛
             async def ev(expr):
@@ -83,7 +83,10 @@ def main():
             # UV 页三问块是「进 uv tab 才渲染」的生成式 DOM，本页（defect）查不到——
             # 不算缺失，但也不放过：下面专门导航到 tab=uv 逐个查活 DOM。
             deferred = {"vw-uv-q-method", "vw-uv-q-quality", "vw-uv-q-cost",
-                        "vw-tex-q-slots", "vw-tex-q-cost"}
+                        "vw-tex-q-slots", "vw-tex-q-cost",
+                        # 12-04：UV 五 tab 由 page_tabs.js 按 UV_TAB_SPECS 生成，进 UV 页才在活 DOM 里
+                        "vw-uv-tab-read", "vw-uv-tab-bridge", "vw-uv-tab-area",
+                        "vw-uv-tab-locate", "vw-uv-tab-texture"}
             missing = sorted(set(static_ids) - set(dom_ids) - deferred)
             check("静态 testid 全部出现在活 DOM 里", not missing,
                   f"{len(static_ids)} 个声明，DOM 缺 {len(missing)}：{missing[:8]}"
@@ -123,8 +126,8 @@ def main():
             check("?pose= 深链选中对应姿态", snap.get("sel_pose") == pose,
                   f"期望 {pose}，实际 {snap.get('sel_pose')}")
             layers = snap.get("layers") or {}
-            check("?off= 深链还原图层开关", layers.get("tHeat") is False and layers.get("tDef") is True,
-                  f"tHeat={layers.get('tHeat')} tDef={layers.get('tDef')}")
+            check("?off= 深链还原图层开关", layers.get("tWire") is False and layers.get("tDef") is True,
+                  f"tWire={layers.get('tWire')} tDef={layers.get('tDef')}")
             check("读数已加载（缺陷 json 到位）", (snap.get("pose_count") or 0) > 0,
                   f"pose_count={snap.get('pose_count')} gate={snap.get('gate_mm')}")
 
@@ -166,8 +169,14 @@ def main():
                 "JSON.stringify([...document.querySelectorAll('[data-testid]')]"
                 ".map(e=>e.getAttribute('data-testid')))") or "[]")
             need_uv = [t for t in ("vw-uv-verdict", "vw-uv-q-method", "vw-uv-q-quality",
-                                   "vw-uv-q-cost", "vw-uv-table", "vw-uv-row") if t not in dom_uv]
-            check("UV 页三问块与对照表出现在活 DOM 里", not need_uv,
+                                   "vw-uv-q-cost", "vw-uv-table", "vw-uv-row",
+                                   # 12-04 五 tab：五个 tab 按钮与五个 tabpanel 都在活 DOM 里
+                                   "vw-uv-tab-read", "vw-uv-tab-bridge", "vw-uv-tab-area",
+                                   "vw-uv-tab-locate", "vw-uv-tab-texture",
+                                   "vw-uv-view-read", "vw-uv-view-bridge", "vw-uv-view-area",
+                                   "vw-uv-view-locate", "vw-uv-view-texture")
+                       if t not in dom_uv]
+            check("UV 页三问/对照表/五 tab 与 tabpanel 出现在活 DOM 里", not need_uv,
                   f"UV 页 {len(dom_uv)} 个 testid，缺 {need_uv}")
             img = await ev("(function(){var i=document.querySelector('[data-testid=\"vw-uv-map\"]');"
                            "return i?JSON.stringify([i.hidden,i.naturalWidth,i.currentSrc]):'';})()")

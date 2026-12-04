@@ -52,6 +52,108 @@ def resolve(p):
             return c
     return REPO_ROOT / q
 
+
+def reports_root(tool_root=None):
+    """探针读数与渲染的权威落点根 = **工具仓**的 `_rigcheck/reports/`。
+
+    六仓分治踩坑（2026-12-04）：`scan_asset` 曾把调用方传进来的**资产根**当工具根，
+    拼出 `rigcheck-assets/_rigcheck/reports/uv/<资产>`，磁盘上 146 份 UV 读数全数成 0，
+    viewer 的 UV / 贴图页据此静默置灰。资产根由 `scan_tree` 的资产组决定，可能是主仓根、
+    rigcheck-assets 或 rigcheck-dist；而 reports 只住工具仓，跟资产根在哪个仓无关。
+
+    `tool_root` 仅供测试注入临时工具仓；生产一律不传，取本文件解析出的 REPO_ROOT。
+    所有 reports 路径都从本函数出发，别再写 `<任意根> / "_rigcheck" / "reports"`——
+    这正是"单一事实源定义了却没被这条路径消费"的坑。
+    """
+    return Path(tool_root or REPO_ROOT) / "_rigcheck" / "reports"
+
+
+def effective_tool_root(asset_root, tool_root=None):
+    """本轮的工具仓根：显式给 > 单仓布局探测 > REPO_ROOT。
+
+    六仓分治后资产根可能是 rigcheck-assets/ 或 rigcheck-dist/，而工具仓（reports/docs 所在）
+    另在一处；但老调用与临时树仍是「资产根自己就是工具根」的单仓布局。若只在 scan_asset
+    里写 if/else 判断，这张「哪个根管哪类文件」的地图又散了一份——放这里跟
+    `reports_root` / `ledger_path` / `auto_bind_root` 并列，调用方不自己挑。
+    """
+    if tool_root is not None:
+        return Path(tool_root)
+    a = Path(asset_root)
+    return a if (a / "_rigcheck" / "reports").is_dir() else REPO_ROOT
+
+
+def ledger_path(d, bind_root=None):
+    """账本 asset.json 的真实落点（2026-12-03 分层定稿：单一权威账本在成品区）。
+
+    不变量仓（rigcheck-assets）按用户裁定不收状态文件——asset.json 是状态台账，
+    权威版住成品区（rigcheck-dist）。扫资产树时资产根读不到账本就回落到
+    bind_root/<资产名>/asset.json，与交付指针跨根解析（status_scan._resolve_ptr）同一套思路。
+
+    回落只在 bind_root 给了且那边真有文件时发生；否则仍返回资产根那个（不存在=无账本
+    分支，行为与旧版逐位一致，别让「没传 bind_root」的老调用突然读到别处的账）。
+    放这里（不是 status_scan）：全仓 ~10 个纯 Python 工具都 import 本文件，别各自再挑一次。
+    """
+    d = Path(d)
+    own = d / "asset.json"
+    if own.exists() or bind_root is None:
+        return own
+    alt = Path(bind_root) / d.name / "asset.json"
+    return alt if alt.exists() else own
+
+
+def auto_bind_root(root):
+    """没显式给成品区根时按布局推断：环境变量 RIGCHECK_BINDING > 兄弟目录 rigcheck-dist。
+
+    2026-12-03 成品区定稿后，`status rigcheck-assets` 不带参数也要能跨根认账本与交付件；
+    只在推断目标真存在时返回，推断不出就 None（旧行为不变）。
+    """
+    env = os.environ.get("RIGCHECK_BINDING", "")
+    if env and Path(env).is_dir():
+        return Path(env).resolve()
+    # 两种布局都认：root=rigcheck-assets 时 dist 是**兄弟**；root=主仓根时 dist 是**子目录**。
+    for sib in (Path(root).parent / "rigcheck-dist", Path(root) / "rigcheck-dist"):
+        if sib.is_dir():
+            return sib
+    return None
+
+
+def default_asset_root() -> Path:
+    """新角色/生成件的默认落点 = 资源区仓 rigcheck-assets（12-04 六仓口径）。
+
+    此前 new_asset 与 run.py genintake 各有一份：前者 12-04 已改为探测资源区，
+    后者还写死主仓 ROOT，导致「new-asset 建进资源区 → genintake 还得手动传 --root」。
+    抽到 util 让两个入口共用单一实现，防第三处脚手架再漂（docs/740 六仓落点表）。
+
+    嵌套 B（REPO_ROOT/rigcheck-assets）优先，平级 A（REPO_ROOT.parent/...）次之；
+    两者都不在时仍指嵌套位，让调用方的落点自检报「不在 git 仓内」而非静默建歪。
+    """
+    for cand in (REPO_ROOT / "rigcheck-assets", REPO_ROOT.parent / "rigcheck-assets"):
+        if cand.is_dir():
+            return cand
+    return REPO_ROOT / "rigcheck-assets"
+
+
+def asset_dir_candidates(root):
+    """从任意一个仓根出发，列出「可能住着资产目录」的根（2026-12-03 账本搬家）。
+
+    账本权威在 dist、说明/不变量在 assets，主仓根下 `*/asset.json` 式扫描两头都够不着。
+    返回 [root 本身] + 兄弟 rigcheck-assets + 兄弟 rigcheck-dist（真存在才算，按 resolve 去重），
+    调用方拿它当「资产目录在哪些根下冒出来」的枚举域，逐个再走 ledger_path。
+    """
+    root = Path(root)
+    out, seen = [], set()
+    # 主仓根下两仓是**子目录**（rigcheck-assets/、rigcheck-dist/）；以仓根为 root 时
+    # dist 是**兄弟**——auto_bind_root 管那种情形。三种形态都收，按 resolve 去重。
+    for cand in [root, root / "rigcheck-assets", root / "rigcheck-dist", auto_bind_root(root)]:
+        if cand is None or not Path(cand).is_dir():
+            continue
+        k = str(Path(cand).resolve())
+        if k in seen:
+            continue
+        seen.add(k)
+        out.append(Path(cand))
+    return out
+
 # 闸门口径唯一来源：AGENTS「四条闸门」＝ 身高 × 0.9%（边长绝对增量，mm）。
 # 2026-11-29 锐评 R9-F6 实测前有三种写法（0.009 / 0.9/100 / 带 max(1.0)），口径唯一而实现三份。
 GATE_HEIGHT_RATIO = 0.009
@@ -180,6 +282,8 @@ def flag_of(suspect: str) -> int:
 # 入场预算分档（AGENTS「入场预算」）。原在 run.py，rigfit 反向 `from run import` 取用 →
 # run.py↔rigfit 软循环（R15-F4）。下沉到此（纯 Python、无 bpy），run 与 rigfit 都从这取。
 # 三角面口径来自 VRChat 官方分档与手游二次元行业口径；骨数是工程取值（自定，非外标）。
+# 判据版本：改 BUDGET_TIERS 或 RATIO_BAND_* 必须 +1（docs/738 方案 A：读数随判据版本冻结）。
+BUDGET_REV = 1
 BUDGET_TIERS = {
     "quest":     {"tri": 7500,  "bones": 75},
     "vrchat-pc": {"tri": 32000, "bones": 75},
@@ -328,6 +432,13 @@ RULE_SOURCES = {
     "probe_deform": ("probe_deform.py", "PROBE_DEFORM_REV"),
     "anim_probe": ("anim_probe.py", "ANIM_PROBE_REV"),
     "glb_probe": ("glb_probe.py", "GLB_PROBE_REV"),
+    # S3 白模总判定（S4 入口证据）：R41-F2 前 s3gate 的 verdict 只进 stdout/--json，
+    # 固化侧没人消费——S4 开绑没有机器证据「S3 已过」。
+    "s3gate": ("s3gate.py", "S3GATE_REV"),
+    # CLI 机读出口（R41-F2）：budget/rigfit 的 --json 也是共享判词，
+    # 阈值一改旧 JSON 的结论同样会悄悄过期，故一并登记版本。
+    "budget": ("rigcheck_util.py", "BUDGET_REV"),
+    "rigfit": ("rigfit.py", "RIGFIT_REV"),
 }
 
 
@@ -409,6 +520,78 @@ def gate_mm(height_m: float, floor_mm: float = 1.0, ratio: float | None = None) 
     """
     r = GATE_HEIGHT_RATIO if ratio is None else float(ratio)
     return max(float(floor_mm), float(height_m) * 1000.0 * r)
+
+
+def keep_posed_positions(poses_out, limit, build):
+    """给「最坏前 limit 条」挂变形位置快照，其余剥掉；返回实际挂上的条数（R38-F52）。
+
+    build(rec) → 该帧的 (nv,3) 坐标 list，拿不到就返回 None（**宁可不挂，也不挂空壳**：
+    半张快照会让 viewer 画错顶点序，比置灰更坏）。poses_out 必须已按 max_mm 降序排好。
+    """
+    n = 0
+    for rec in poses_out[:max(0, limit)]:
+        pp = build(rec)
+        if pp is not None:
+            rec["posed_positions"] = pp
+            n += 1
+    for rec in poses_out[max(0, limit):]:
+        rec.pop("posed_positions", None)   # 形态快照只留最坏前 N 帧（体积控制）
+    return n
+
+
+REV_NAMED_KEYS = ("tool_rev", "defect_rev", "s3gate_rev")
+SRC_SHA_PREFIXES = ("src_sha", "glb_sha256")
+
+
+def judge_readout_fingerprint(d):
+    """读数最小指纹判定：返回 `(code, detail)`，`code` 为 `ok` 时才算过（R38-F8）。
+
+    契约（`docs/720`）：`src_sha*`（源件指纹）+ `*rev*`（**判据版本**）双键。病根是
+    「判据升级前落盘的旧读数永不重算」——可这个契约只有在 rev **说得清是谁算的**时才有用。
+
+    原实现把裸 `rev` 当 `tool_rev` 的同义词（`"rev" in d` 即放行），于是两种病都进来了：
+    ① **假绿**：随手写个 `rev: 7` 就算「有判据版本」，值是什么从不追问；
+    ② **无从追责**：`reports/uv/` 里 46 份读数靠裸 `rev` 过闸，值至少三种语义
+    （`"2026-12-01b"` = `glb_uv_peek.REV`、整数 1/2 = 各一次性脚本自己的 rev），
+    没有一处能答「这份读数是哪版判据算的」。
+
+    现在的判据：裸 `rev` 必须**成对**出现才能归属——`tool`（自报生产者脚本名，一次性
+    脚本的通行写法）或 `glb_sha256`（`glb_uv_peek` 的源指纹键，它及后继都写这个键名）。
+    只有 `src_sha` + 裸 `rev` 的读数判 `rev_unattributed`：要它补具名 `tool_rev`，不再
+    拿一个无主的数字换绿。具名键（`tool_rev`/`defect_rev`/`s3gate_rev`）本身即归属，照旧放行。
+    """
+    if not isinstance(d, dict):
+        return "no_dict", ""
+    if any(k in d for k in REV_NAMED_KEYS):
+        has_src = any(k.startswith(SRC_SHA_PREFIXES) for k in d)
+        return ("ok" if has_src else "no_sha"), ""
+    if "rev" not in d:
+        return "no_rev", ""
+    has_src = any(k.startswith(SRC_SHA_PREFIXES) for k in d)
+    if not has_src:
+        return "no_sha", ""
+    if "tool" in d:
+        return "ok", str(d.get("tool"))[:60]
+    if "glb_sha256" in d:
+        return "ok", "glb_uv_peek"
+    return "rev_unattributed", repr(d.get("rev"))[:40]
+
+
+def edge_delta_mm(ln, rest):
+    """边长**绝对**增量（mm）——拉伸与压缩都算正，形变/动作探针的唯一口径（R38-F15）。
+
+    病根：`frame_worst` / `anim_probe` / `worst_edges` / `anim_defect_export` 各自抄了一遍
+    `(ln - rest) * 1000`，带符号 ⇒ 压缩型撕裂（边被压短）delta<0，永不超过 gate：
+    裙摆夹腿、发丝压缩、手指握拳这类**以压缩为主**的形变整类漏报（实测 rest=100mm→85mm，
+    gate 8.91mm：`probe_deform` 报 over=1/max=15.00，四支报 over=0/max=-15.00）。
+    AGENTS 主指标写的是「边长绝对增量(mm)」，`probe_deform` / `defect_export` 也是 `np.abs`。
+    数值口径收在这一条：以后改口径只改这里，别再让四支各漂一次。
+
+    numpy 延迟 import：本模块被 `run.py` 等纯 python 侧 import，不能因为缺 numpy 就打不开
+    （探针侧本来就跑在 Blender 的 numpy 里）。
+    """
+    import numpy as np
+    return np.abs(np.asarray(ln, dtype=np.float64) - np.asarray(rest, dtype=np.float64)) * 1000.0
 
 
 def refused_empty_deform(mode: str, n_selected: int, n_poses: int) -> bool:

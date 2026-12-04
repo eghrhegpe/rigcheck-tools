@@ -8,11 +8,13 @@
   python _rigcheck/viewer_serve.py --port 9000
 
 API（前端/均可直接 fetch）:
-  GET  /api/datasources   → [{file, mtime, kb, poses, verts, uv, textures, sev_max}]
+  GET  /api/datasources   → [{file, mtime, kb, poses, verts, uv, textures, sev_max, gate_mm}]
   GET  /api/intake        → [{file, mtime, kb, text}]  进门分析报告列表
   GET  /api/critique      → 锐评结论台账只读视图（轮次/发现/覆盖 + 台账指纹；真源 reports/critique/ledger.json）
                           （196：?view=detail&id=… 取单条详情含结清留痕；无参返回形状同 194）
   POST /api/analyze       → {"path": 绝对路径}   跑 intake 快速层, 返回报告尾部
+  POST /api/verdict       → {"dir","outfit","id":"fv_*","state":"complete|suspect|uncertain","note"}
+                            人工目视三态写回资产根 S3.5检查.json（docs/1007；AI 不出观感结论）
   POST /api/defect        → {"path": .glb 绝对路径} blender 出 reports/defect/<资产>/defect_<名>.json
   POST /api/defect        → {"path": .glb, "mode":"anim"} 出 reports/defect/<资产>/animdefect_<名>.json
                             （动作逐帧超线边 + 骨归因; 2026-11-29 新增, docs/505）
@@ -37,6 +39,7 @@ R13 轮（2026-11-30 查看器代码设计锐评落地）:
 import slots
 import argparse, glob, json, os, subprocess, sys, re, time, threading, shutil, struct, hashlib, uuid
 from collections import OrderedDict
+from datetime import date, datetime
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, quote, unquote, parse_qs
 
@@ -44,7 +47,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import ensure_utf8_stdio, write_json  # noqa: E402  （UTF-8 stdio 兜底唯一实现）
 from rigcheck_util import duplicate_variant_scope, variant_readout_stem  # noqa: E402  （多服饰同名读数，docs/714）
 from rigcheck_util import implicit_main_outfit  # noqa: E402  （顶层主服装隐式 tab，docs/716）
+from rigcheck_util import repo_rel  # noqa: E402  （路径只写仓库相对，docs/217）
 from rigcheck_util import resolve  # noqa: E402  （前端回传的指针路径可能是仓内相对，docs/217）
+from rigcheck_util import asset_dir_candidates  # noqa: E402  （资产根枚举单一实现，兼容嵌套/平级六仓布局 docs/753）
+from outfit_scope import build_index as _outfit_index, with_outfit as _stamp_outfit  # noqa: E402  读数服装水印单一判据
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)                       # 仓库根
@@ -108,6 +114,7 @@ _STATUS_LOCK = threading.Lock()     # run.py status 会写 status.json, 并发�
 _DEFECT_LOCK = threading.Lock()     # 同理, defect_<stem>.json
 _NEW_ASSET_LOCK = threading.Lock()  # new_asset.py 幂等拒绝（已存在→exit）+ status 刷新，并发建同名需串行（E7/P3）
 _RENDER_LOCK = threading.Lock()     # part_color 按需渲图（151）：同机 blender -b 并发会抢 GPU/内存，串行
+_VERDICT_LOCK = threading.Lock()    # R41-F3：S3.5 三态写回是 read-modify-write，并发点击会互相覆盖
 _BLENDER_HINT = ("Blender 未找到。三种配法任选："
                  "① 环境变量 RIGCHECK_BLENDER=blender.exe 的完整路径（R9-F4：路径只许出现在 blender_path.py）；"
                  "② 把 blender.exe 所在目录加进 PATH；"
@@ -127,6 +134,9 @@ _META_MAX_BYTES = 512 * 1024 * 1024  # 16 份全驻留 102MB 的 5 倍，防大�
 # 每文件 mtime 一次。缓存键含 mtime（status/intake 再加 size），文件一换自然失效，无需 ⟳。
 _RAW_JSON_CACHE = {}                # {fp: (mtime, bytes)} — obj-three 命中后直通序列化好的字节
 _PROBE_ARM_CACHE = {}               # {fp: (mtime, armature)} — 探针只扫头部字段，不整份 json.load
+# 生成侧字节凭据（锐评 2026-12-04）：partmap 变体带源件 sha256 短指纹，GUI 亮出
+# 「测过的字节才算」；按 mtime+size 缓存，源件重导自动失效，不大文件全量重 hash。
+_SRC_SHA_CACHE = {}                 # {fp: (mtime, size, sha16)}
 _STATUS_CACHE = []                  # [(mtime,size), assets 列表] — _status_asset 与 60s 目录名缓存脱节的重复读
 _INTAKE_CACHE = {}                  # {fp: (mtime, size, row)} — intake 逐份 txt 的 flags/asset 现算结果
 # /api/datasources 的读数清单（B 层进门体检 + 缺陷导出，两类都进数据源）。
@@ -159,22 +169,208 @@ def _asset_dir_ok(adir: str):
         return "资产目录名缺失"
     return _path_component_ok(adir, "资产目录名")
 
+
+def _is_inside(path, parent):
+    """`path` 是否在 `parent` 之内（解析后绝对路径比，Windows 走 normcase）。"""
+    p = os.path.normcase(os.path.abspath(path))
+    q = os.path.normcase(os.path.abspath(parent))
+    return p == q or p.startswith(q + os.sep)
+
+
+def _repo_path_ok(rel, what="路径"):
+    """`rel` 必须是**仓库内相对路径**，返回 `(绝对路径, None)`；越界返回 `(None, 理由)`。
+
+    R38-F4/F19 单源：`POST /api/ref-art` 的 `rel`（推测图晋升）与 `GET /api/refimgs?dir=`
+    原先都直接 `os.path.join(ROOT, 输入)`，只判 `isfile`/`isdir`——`../` 一跳就出仓，
+    `os.path.join` 遇绝对路径（`C:\\Windows`）**直接丢掉前缀**返回其本身。两处实测都能
+    读到仓外 PNG（refimgs 还把目录存在性泄露成 url）。
+
+    判据放在解析后的**绝对路径**上（不是字符串前缀）：`assetsX/../outside` 这类绕过
+    字符串前缀检查的写法也挡得住；Windows 走 `normcase` 比，避免大小写差异被当成越界。
+    """
+    if not isinstance(rel, str) or not rel.strip():
+        return None, f"{what}缺失"
+    if os.path.isabs(rel) or re.match(r"^[A-Za-z]:", rel):
+        return None, f"{what}必须是仓库内相对路径（不接受绝对路径）"
+    full = os.path.abspath(os.path.join(ROOT, rel))
+    root = os.path.abspath(ROOT)
+    nf, nr = os.path.normcase(full), os.path.normcase(root)
+    if nf != nr and not nf.startswith(nr + os.sep):
+        return None, f"{what}越出仓库根（{rel}）"
+    return full, None
+
+
+def _ref_art_src(adir, path, rel_in):
+    """`POST /api/ref-art` 的源图解析，返回 `(src, err)`（R38-F4）。
+
+    两条入口的边界不同，别混成一条：
+    - `path` = 用户粘贴的**本机绝对路径**（设计允许，界面「基准立绘」框就是干这个的）——
+      只判存在 + 扩展名；
+    - `rel` = 前端从 `/api/refimgs` 拿到的**资产内相对路径**（推测图晋升；带不带资产名前缀
+      两种历史写法都认），必须落在该资产的**物理根**内：这个端点的语义是「把这资产目录里
+      已有的推测图升格成权威」，跨资产/越仓的复制不是它该干的事。
+    """
+    if path:
+        if os.path.isfile(path):
+            return path, None
+        return "", f"源图片不存在: {path}"
+    if not rel_in:
+        return "", "源图片不存在: (未给 path / rel)"
+    rel_n = str(rel_in).replace("\\", "/").strip().lstrip("/")
+    if os.path.isabs(rel_in) or re.match(r"^[A-Za-z]:", rel_n):
+        return "", "rel 必须是资产内相对路径（不接受绝对路径）"
+    # R42-F1：资产可能住 rigcheck-assets/ / rigcheck-dist，`ROOT/<rel>` 那套解析会直接把
+    # 真存在的图判成「不存在」（参考图页的每个「晋升」按钮都会 400）。
+    root = _asset_root(adir)
+    if root is None:
+        return "", f"资产目录不存在: {adir}"
+    for cand in (os.path.join(root, rel_n),                     # 资产内相对（refs 口径）
+                 os.path.join(os.path.dirname(root), rel_n)):   # 带资产名前缀（refimgs 口径）
+        full = os.path.abspath(os.path.normpath(cand))
+        if not _is_inside(full, root):
+            continue
+        if os.path.isfile(full):
+            return full, None
+    return "", f"rel 必须在该资产目录内且存在（{adir}/…），收到 {rel_in}"
+
+REF_SLOT_DIRS = {"art": "权威源立绘", "figma": "手办图"}   # 服装层槽位目录（2026-12-03 定名）
+_FLAT_VIEW_ROLES = ("front", "left", "right", "back", "tpose", "lineart")
+
+
+def ref_art_dest(asset_root, outfit, role, src_name):
+    """`POST /api/ref-art` 的落点计算 —— 纯函数，给 handler 与回归共用（R42-F1）。
+
+    返回 `(dest_dir, sub, bname, refs_key, refs_slot)`；role 不支持时五项全 None。
+
+    两条不变式（旧实现两条都破）：
+    1. **落点必须在资产物理根内**。旧版按 `ROOT + 资产名 + 槽位` 三元拼接，资产搬进
+       `rigcheck-assets/` 后会在主仓根新建一个同名目录、把图拷进去，而 `refs` 记的是
+       **资产相对**路径 ⇒ 图与指针分家（且主仓根多一个脏目录，`repo_hygiene` 也认得出）。
+    2. **槽位目录用 2026-12-03 定名**（`权威源立绘` / `三视图输入源`）。写侧还写旧名
+       `原始立绘` / `views` 的话，`refs` 指新名、图落旧名，页面又是空槽。
+    """
+    bname = os.path.basename(str(src_name))
+    if outfit:
+        if role == "art":
+            sub = f"{outfit}/参考图/{REF_SLOT_DIRS['art']}"
+            return os.path.join(asset_root, sub), sub, bname, None, "character_art"
+        if role in _FLAT_VIEW_ROLES:
+            sub = f"{outfit}/参考图/三视图输入源"
+            return os.path.join(asset_root, sub), sub, f"{role}.png", None, role
+        if role == "figma":
+            sub = f"{outfit}/参考图/{REF_SLOT_DIRS['figma']}"
+            return os.path.join(asset_root, sub), sub, bname, None, "figma"
+        return (None,) * 5
+    if role == "art":
+        return os.path.join(asset_root, "基准立绘"), "基准立绘", bname, "character_art", None
+    if role not in ("front", "left", "right", "back", "figma", "lineart", "tpose"):
+        return (None,) * 5
+    return os.path.join(asset_root, "参考图"), "参考图", bname, "views", None
+
+
 def _asset_aux_json(adir, fname):
     """R28-F13：资产根可选登记 JSON 的统一出口（局部重绘候选/S3.5检查）。
     缺文件回 200+{exists:false}，别让前端裸 fetch 每次加载吃一发 404+console error。
-    路径只认 status.json 登记过的资产目录 + 白名单文件名，不接受任意路径。"""
+    路径只认 status.json 登记过的资产目录 + 白名单文件名，不接受任意路径。
+
+    2026-12-04 修跨根断链：资产搬进 rigcheck-assets/ 后，旧实现只拼 ROOT/<资产>/，
+    S3.5检查.json 明明在资产根却永远读不到（桥卡全树都显示「未登记」）。改走 _asset_file
+    的三根顺序（主仓根 → rigcheck-assets → rigcheck-dist），与交付件/源件同一套解析。"""
     rec = _status_asset(str(adir or "").replace("\\", "/").rstrip("/"))
     if rec is None:
         return {"error": "status.json 无此资产（先跑 run.py status）"}
     if fname not in ("局部重绘候选.json", "S3.5检查.json"):
         return {"error": "文件名不在白名单"}
-    fp = os.path.normpath(os.path.join(ROOT, rec["dir"], fname))
-    if not fp.startswith(os.path.normpath(ROOT) + os.sep) or not os.path.isfile(fp):
+    fp = _asset_file(rec["dir"], fname)
+    if fp is None:
         return {"exists": False, "file": fname}
     try:
         return {"exists": True, **_load_json_checked(fp)}
     except Exception as e:
         return {"exists": True, "error": f"JSON 解析失败: {e}"}
+
+
+# ── S3.5 目视三态写回（R41-F3 / docs/1007 第四步）─────────────────────────
+# 三态是**人的裁定**：AI 只渲图/读快照，按钮由用户点。status 沿用既有词表
+# pass/partial；verdict 保留 complete/suspect/uncertain，别把「有嫌疑」与
+# 「不确定」压成同一个 partial 后无法区分。
+_S35_VERDICT_STATES = {
+    "complete": ("pass", "完整"),
+    "suspect": ("partial", "有嫌疑"),
+    "uncertain": ("partial", "不确定"),
+}
+
+
+def _s35_apply_verdict(adir, outfit, item_id, state, note=""):
+    """把一条 fv_* 目视三态写回资产根 S3.5检查.json。
+    返回 (payload, http_status)。只写 fv_* 项——其余停止条件项是清单状态，不是观感裁定。"""
+    err = _asset_dir_ok(str(adir or ""))
+    if err:
+        return {"error": f"非法资产目录名（{err}）"}, 400
+    outfit = str(outfit or "").strip()
+    if outfit:
+        err = _path_component_ok(outfit, "outfit")
+        if err:
+            return {"error": err}, 400
+    item_id = str(item_id or "").strip()
+    if not re.fullmatch(r"fv_[a-z0-9_]+", item_id):
+        return {"error": "只接受 fv_* 观感项（docs/1007 五项清单）"}, 400
+    if state not in _S35_VERDICT_STATES:
+        return {"error": "state 只支持 " + "/".join(_S35_VERDICT_STATES)}, 400
+    rec = _status_asset(adir)
+    if rec is None:
+        return {"error": "status.json 无此资产（先跑 run.py status）"}, 404
+    with _VERDICT_LOCK:
+        fp = _asset_file(rec["dir"], "S3.5检查.json")
+        if fp is None:
+            return {"error": "资产根无 S3.5检查.json",
+                    "hint": "按 s35-bridge-check/v1 建表（docs/204、s3.5-texture）后再逐项判定"}, 404
+        try:
+            cj = _load_json_checked(fp)
+        except Exception as e:
+            return {"error": f"S3.5检查.json 解析失败: {e}"}, 500
+        if not isinstance(cj.get("checks"), list):
+            return {"error": "S3.5检查.json 缺 checks 数组"}, 400
+        if cj.get("outfit") and outfit and cj["outfit"] != outfit:
+            return {"error": f"表登记的是 {cj['outfit']}，与当前服装 {outfit} 不一致"}, 409
+        chk = next((c for c in cj["checks"]
+                    if isinstance(c, dict) and c.get("id") == item_id), None)
+        if chk is None:
+            return {"error": f"{item_id} 不在本表 checks 里（旧版 fourview 汇总项请先拆五项）"}, 404
+        status, label = _S35_VERDICT_STATES[state]
+        now = datetime.now().astimezone()
+        chk["status"] = status
+        chk["verdict"] = state
+        chk["verdict_label"] = label
+        chk["verdict_at"] = now.isoformat(timespec="seconds")
+        chk["verdict_by"] = os.environ.get("USERNAME") or os.environ.get("USER") or "local"
+        if note and str(note).strip():
+            chk["verdict_note"] = str(note).strip()[:500]
+        else:
+            chk.pop("verdict_note", None)
+        cj["updated"] = date.today().isoformat()
+        log = cj.setdefault("verdict_log", [])
+        if isinstance(log, list):
+            log.append({"id": item_id, "state": state, "at": chk["verdict_at"],
+                        "by": chk["verdict_by"], "note": chk.get("verdict_note") or ""})
+            del log[:-100]                       # 只留最近 100 条，防表无限长
+        tmp = f"{fp}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}"
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(cj, f, ensure_ascii=False, indent=2)
+                f.write("\n")
+            os.replace(tmp, fp)
+        except OSError as e:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            return {"error": f"写回失败: {e}"}, 500
+        rows = [c for c in cj["checks"] if isinstance(c, dict)]
+        passed = sum(1 for c in rows if c.get("status") == "pass")
+        return {"ok": True, "id": item_id, "status": status, "verdict": state,
+                "verdict_label": label, "verdict_note": chk.get("verdict_note") or "",
+                "passed": passed, "total": len(rows), "file": repo_rel(fp)}, 200
 
 
 def _kind(name):
@@ -251,6 +447,10 @@ def defect_meta(fp):
                 "uv": d.get("uv", len(d.get("uvs", [])) // 2) or 0, "textures": len(texs),
                 "tex_dims": dims,
                 "sev_max": round(worst, 2), "components": n_comps,
+                # R38-F32：色阶阈值必须跟读数走。前端原先只有「当前资产 gate」一个来源，
+                # 数据源页给跨资产/旧线读数上色时用的却是当前资产的阈值——同一屏两种口径。
+                # 这里把每份读数自己的 gate 带出去（老读数缺省 None，前端回退当前 gate 并在文案里保留口径）。
+                "gate_mm": d.get("gate_mm"),
                 # 归属与口径（R13-F2/F5）：读数是哪件、什么模式、用了哪份探针——
                 # 只有文件名时前端只能猜，猜错就是把旧线/跨资产读数当指针件判读。
                 # 195/F18：老读数缺 mode（defect_congyu_textured 等早期导出）→ 按 poses 数兜底，
@@ -299,32 +499,65 @@ def _art_for(asset_dir, aj):
     2026-12-01 修：outfits 可能只登记旁套（芳乃：校服在顶层、私服在 outfits），
     旧顺序会把旁套当主服装显示（docs/715）；顶层才是 overlay/卡片的主指针（docs/138 §五）。"""
     refs = (aj.get("refs") or {}) if isinstance(aj, dict) else {}
+    root = _asset_root(asset_dir)      # R42-F1：资产可能在 rigcheck-assets/ / rigcheck-dist
+    if root is None:
+        return None, False
     rel = refs.get("character_art")
     outfits = refs.get("outfits") or {}
     if not rel and outfits:
         rel = next(( (od or {}).get("character_art") for od in outfits.values() if (od or {}).get("character_art") ), None)
     if rel:
-        if os.path.isfile(os.path.join(ROOT, asset_dir, rel)):
-            return "/" + quote(asset_dir + "/" + rel.replace("\\", "/")), True
+        if os.path.isfile(os.path.join(root, rel.replace("\\", "/"))):
+            return _asset_rel_url(asset_dir, rel), True
+    # 启发式只走「参考图/立绘/三视图」这几层（资产树里的生成源/绑定成品很大，别全走）
     cands = []
-    for sub in glob.glob(os.path.join(ROOT, asset_dir, "*三视图*")):
-        for f in glob.glob(os.path.join(sub, "**", "*.*"), recursive=True):
+    for dirpath, dirnames, filenames in os.walk(root):
+        rd = os.path.relpath(dirpath, root).replace(os.sep, "/")
+        depth = 0 if rd == "." else rd.count("/") + 1
+        if depth >= 4:
+            dirnames[:] = []
+            continue
+        # 第 0/1 层是服装/子目录（名字任意），再往下只进槽位目录
+        dirnames[:] = [d for d in dirnames if not d.startswith(".") and
+                       (depth < 2 or any(k in d for k in ("参考图", "三视图", "立绘", "手办图")))]
+        if not any(k in rd for k in ("参考图", "三视图", "立绘")):
+            continue
+        for f in filenames:
             if f.lower().endswith(IMG_EXT):
-                cands.append(f)
+                cands.append(os.path.join(dirpath, f))
     def _score(f):
         n = os.path.basename(f)
+        d = os.path.basename(os.path.dirname(f))
         if "原始立绘" in n: return 0
-        if "原图" in os.path.basename(os.path.dirname(f)): return 1
-        if "原图" in n: return 2
+        if "权威源立绘" in d: return 1
+        if "原图" in d or "原图" in n: return 2
+        if "三视图" in n or "整件三视图" in d: return 3
         return 5
     cands.sort(key=_score)
     if cands:
-        rel = os.path.relpath(cands[0], os.path.join(ROOT, asset_dir)).replace("\\", "/")
-        return "/" + quote(asset_dir + "/" + rel), False
+        rel = os.path.relpath(cands[0], root).replace("\\", "/")
+        return _asset_rel_url(asset_dir, rel), False
     return None, False
 
 SLOT_ROLES = ("art", "front", "left", "right", "back", "sheet", "figma", "lineart", "tpose")
 _OUTFIT_VIEW_KEYS = ("front", "left", "right", "back", "tpose", "sheet", "figma", "lineart")
+
+
+def _ledger_file(adir):
+    """账本 asset.json 的真实落点（2026-12-03 分层定稿，与 status_scan.ledger_path 同口径）。
+
+    资产根优先；读不到回落成品区 <bind_root>/<资产名>/asset.json（auto：环境变量
+    RIGCHECK_BINDING > 兄弟目录 rigcheck-dist）。不变量仓不收状态台账，权威账本住 dist，
+    界面三处读（refs 富化 / status 基准立绘 / ref-art 写回）都必须走这里，别各拼各的。
+    """
+    import status_scan
+    from pathlib import Path as _P
+    # R42-F1：资产本体的物理位置先解析（资产根优先读账本，读不到回落成品区）——
+    # 旧版固定 `ROOT/<资产>`，资产在 rigcheck-assets/ 时连「资产根有账本」这条支路都进不去，
+    # 百可花/静羽这种账本住资产根的会直接判「无账本」。
+    _r = _asset_root(adir)
+    d = _P(_r) if _r else _P(ROOT) / adir
+    return str(status_scan.ledger_path(d, status_scan.auto_bind_root(d.parent)))
 
 
 def _refimgs(adir):
@@ -333,12 +566,18 @@ def _refimgs(adir):
     推测 = 目录扫描+文件名关键词（只扫旧 *-三视图/ 形状，新 参考图/ 槽位目录按路径不猜名）；
     缺槽 = Tripo 四框（前/左/右/后）与立绘/手办图槽位未填。权威/推测/缺槽页面必须显式分层，禁止混称。
     多服装资产按服装出 tab；单服装（顶层 refs）归入「默认」服装。"""
-    base = os.path.join(ROOT, adir)
-    if not adir or not os.path.isdir(base):
+    # R42-F1：base 走 `_asset_root` 跨三物理根解析。旧版写死 `ROOT/<资产>/`，资产搬进
+    # `rigcheck-assets/` 后 isdir 为假直接 return None ⇒ 12 个资产的参考图页**全空**，
+    # 且无报错无黄旗（前端只当「这资产没参考图」）。
+    base = _asset_root(adir)
+    # R38-F19：本函数原只看 isdir——`dir=../仓外目录` 一样能进（越界读 + 目录存在性泄露）。
+    # 资产目录名同样走单一白名单校验；GET 端还有一层 400（见 do_GET），这里是给直接调用方
+    # （测试 / 内部预热）的兜底：非法名一律当「没有这个资产」，别退化成扫盘。
+    if _asset_dir_ok(adir) or _repo_path_ok(adir, "资产目录名")[1] or base is None:
         return None
     aj = {}
     try:
-        aj = _load_json_checked(os.path.join(base, "asset.json"))
+        aj = _load_json_checked(_ledger_file(adir))
     except Exception:
         pass
     refs = aj.get("refs") or {}
@@ -409,14 +648,24 @@ def _refimgs(adir):
     seen = set(e["rel"] for o in auth_pool.values() for r in SLOT_ROLES for e in o[r])
 
     def _dir_role(rel: str):
-        """按槽位目录名定位角色（迁移后权威信号）。返回角色或 None。"""
+        """按槽位目录名定位角色（迁移后权威信号）。返回角色或 None。
+
+        R42-F1：槽位目录 2026-12-03 已改名成 `参考图/{权威源立绘,三视图输入源,整件三视图}`
+        （`asset.json.refs` 也早已按新名登记），旧名保留作存量别名——只认旧名会让
+        **所有**推测图都判不出角色、整层退化成 other。
+        """
         parts = rel.replace("\\", "/").split("/")
         for i, p in enumerate(parts):
             if p == "参考图":
                 nxt = parts[i + 1] if i + 1 < len(parts) else ""
-                if nxt == "原始立绘": return "art"
-                if nxt == "手办图": return "figma"
-                if nxt == "views": return "_views"  # views 内文件名再细分 front/back…
+                if nxt in ("权威源立绘", "原始立绘"):
+                    return "art"
+                if nxt == "手办图":
+                    return "figma"
+                if nxt in ("整件三视图",):
+                    return "sheet"
+                if nxt in ("三视图输入源", "views", "views2"):
+                    return "_views"  # views 内文件名再细分 front/back…
         return None
 
     def _filename_role(n: str):
@@ -436,7 +685,10 @@ def _refimgs(adir):
     def add(fp, role_hint=None):
         n = os.path.basename(fp)
         nlo = n.lower()
-        rel = os.path.relpath(fp, ROOT).replace("\\", "/")
+        # R42-F1：rel 一律「资产相对」（<资产>/…），与权威层 `_to_root` 同一口径。
+        # 旧版按 `relpath(fp, ROOT)` 算，资产在 rigcheck-assets 时会得到
+        # `rigcheck-assets/<资产>/…`——与权威层拼出的 URL 不同前缀，同一页两套路径。
+        rel = os.path.relpath(fp, os.path.dirname(base)).replace("\\", "/")
         if rel in seen:
             return
         if role_hint:
@@ -490,7 +742,7 @@ def _refimgs(adir):
             for _e in _entries:
                 if _e["rel"] in _stale_seen:
                     continue          # 主服装进 auth 后 top 与 auth[主服装] 同源，别报两遍
-                if not os.path.exists(os.path.join(ROOT, _e["rel"])):
+                if not os.path.exists(os.path.join(os.path.dirname(base), _e["rel"])):
                     _stale_seen.add(_e["rel"])
                     stale.append({"outfit": _o, "role": _r, "rel": _e["rel"]})
 
@@ -680,8 +932,8 @@ def _whitelist_obj(rec, rel):
         prefix = md_rel[len(adir) + 1:] if adir and md_rel.startswith(adir + "/") else md_rel
         for n in (md.get("objs") or []) + (md.get("glbs") or []):
             if n == rel_norm or (prefix and f"{prefix}/{n}" == rel_norm):
-                cand = os.path.normpath(os.path.join(ROOT, mdir, n))
-                return cand if os.path.isfile(cand) else None
+                cand = _asset_file("", os.path.join(mdir, n))
+                return cand if cand and os.path.isfile(cand) else None
     return None
 
 
@@ -718,6 +970,149 @@ def _parts_json_for(rec, rel):
     return None
 
 
+def _asset_bases():
+    """资产可能落盘的三个物理根（顺序 = 主仓根 → rigcheck-assets → rigcheck-dist）。
+
+    2026-12-03 账本搬家后资产住兄弟仓，仍在主仓内的子目录；本文件的路径解析都得问这里，
+    别各拼各的（`_asset_file` 与 `_ref_art_src` 共用一套顺序）。
+    """
+    # 单源枚举：主仓根 + 资源区 + 成品区，兼容两仓是主仓子目录（当前）或兄弟目录（平级布局）。
+    # 原先写死 ROOT/<仓名>，平级布局下 ROOT 下没有这两仓 → 资产整条链静默失效（docs/753）。
+    return tuple(asset_dir_candidates(ROOT))
+
+
+def _asset_root(adir):
+    """资产目录的**物理**绝对路径（按 `_asset_bases()` 顺序取第一个存在的），没有则 None。
+
+    R42-F1：URL 口径定为「**资产相对**」——`/<资产>/<资产内相对路径>`，物理根只是实现细节。
+    所有 `ROOT/<资产>` 的旧拼法都得换成这里，否则资产一搬家（2026-12-03 搬进
+    `rigcheck-assets/`）就整条链静默失效：`isdir` 为假 → 返回空 → 前端读成「这资产没图」。
+    """
+    if not adir:
+        return None
+    for b in _asset_bases():
+        d = os.path.normpath(os.path.join(b, adir))
+        if os.path.isdir(d):
+            return os.path.abspath(d)
+    return None
+
+
+def _asset_rel_url(adir, rel):
+    """资产内相对路径 → 可直接给 <img src> 的 URL（口径见 `_asset_root`）。
+
+    rel 一律**不含**资产名前缀（= `asset.json.refs` 的写法），拼前缀只在这里做一次。
+    """
+    return "/" + quote(f"{adir}/{str(rel).replace(os.sep, '/').lstrip('/')}")
+
+
+# 参考图 views 的槽位目录：先认新名（三视图输入源），再退旧名（views / 整件三视图）——
+# 旧名的资产还没迁完（docs/138 v2）。
+_VIEW_SLOTS = ("三视图输入源", "views", "整件三视图")
+
+# 槽位内的图片扩展名（R42-F2 补搬时暴露）：原实现只认 `{role}.png`，而
+# 碧蓝航线-独角兽 的三视图是 .jpg（front/back/left 全是 jpg）——搬到位也解析不出来，
+# 对照视图静默给空。refimgs 侧走的是「按角色词识别 + 任意扩展名」，这里与之对齐。
+_VIEW_EXTS = (".png", ".jpg", ".jpeg", ".webp")
+
+
+def _compare_views(aroot, adir, outfit_req, rel):
+    """对照闸要并排的参考图 views（R38-F31 后端侧）：返回 [{role, url}]。
+
+    为什么单拎出来：这段决定「对照时并排的是哪套衣服的立绘」，三档回退
+    （显式 outfit → 请求路径首段 → 资产根）与「服装层命中即停、不混主立绘」
+    全是易错分支，而它原先埋在 HTTP 处理器里——只能真跑一遍 blender 渲图才碰得到，
+    F31 的前端缓存键正是踩在「同一 obj 不同 outfit 解析出不同 views」这个前提上。
+    抽出来后可用假目录单测，不必等 blender。
+
+    aroot = 资产物理根（`_asset_root` 的结果，可能为 ""）。
+    """
+    views = []
+    segs = str(rel).replace("\\", "/").split("/")
+    outfit_dir = (outfit_req if outfit_req and os.path.isdir(os.path.join(aroot, outfit_req))
+                  else (segs[0] if len(segs) > 1 and os.path.isdir(os.path.join(aroot, segs[0])) else ""))
+    search_bases = ([outfit_dir] if outfit_dir else []) + [""]
+    for rel_base in search_bases:
+        for role in ("front", "left", "right", "back", "sheet"):
+            vp = None
+            for slot in _VIEW_SLOTS:
+                for ext in _VIEW_EXTS:
+                    cand = os.path.join(aroot, rel_base, "参考图", slot, f"{role}{ext}")
+                    if os.path.isfile(cand):
+                        vp = cand
+                        break
+                if vp:
+                    break
+            if vp:
+                views.append({"role": role,
+                              "url": _asset_rel_url(adir, os.path.relpath(vp, aroot))})
+        if views:                    # 服装层命中就用它（同服装对照，不混主立绘）
+            break
+    return views
+
+
+def _asset_file(adir, rel):
+    """登记件 → 绝对路径，跨资产物理根解析（账本搬家 0c4ef6d 收口漏网：_whitelist_obj
+    原先只拼 ROOT/<资产>/，资产搬进 rigcheck-assets/ 后 3D 直显与 src_sha 全部落空）。
+    顺序 = 主仓根 → rigcheck-assets → rigcheck-dist，与 status_scan.scan_tree 枢纽合并同名优先序一致。"""
+    for base in _asset_bases():
+        cand = os.path.normpath(os.path.join(base, adir, rel))
+        if os.path.isfile(cand):
+            return cand
+    return None
+
+
+def _src_sha(fp):
+    """源件 sha256 前 16 位（生成侧字节凭据）。同 _RAW_JSON_CACHE 口径：mtime 变即失效。"""
+    try:
+        st = os.stat(fp)
+        hit = _SRC_SHA_CACHE.get(fp)
+        if hit and (hit[0], hit[1]) == (st.st_mtime_ns, st.st_size):
+            return hit[2]
+        h = hashlib.sha256()
+        with open(fp, 'rb') as f:
+            for chunk in iter(lambda: f.read(1 << 20), b''):
+                h.update(chunk)
+        sha = h.hexdigest()[:16]
+        _SRC_SHA_CACHE[fp] = (st.st_mtime_ns, st.st_size, sha)
+        return sha
+    except OSError:
+        return None
+
+
+def _multipart_for(pdir, name):
+    """变体 → multipart 读数摘要（docs/751：分件预期 tab 的逐件 UV/贴图块数据源）。
+
+    文件名契约与 docs/751 落盘约定一致：`<read_stem>_multipart.json`（GLB）/
+    `<read_stem>_obj_multipart.json`（OBJ），read_stem 与变体读数 `<stem>_parts.json`
+    同 stem 规则（variant_readout_stem，含重名格式后缀）。只回读侧要组装的字段
+    （summary/verdict/codes/l0/parts），全量读数不进 partmap 响应——parts 逐件行由
+    前端按 `file` 字段经 cachedJson 懒加载（分件预期 tab 本来就是这个口径）。
+    """
+    stem = os.path.splitext(os.path.basename(str(name)))[0]
+    ext = os.path.splitext(str(name))[1].lower()
+    # 候选按扩展名对齐：OBJ 变体先试 _obj_multipart.json，GLB 先试 _multipart.json。
+    # 同名 stem 两契约文件并存时（v1.obj + v1.glb 都跑过），错序会让 OBJ 变体
+    # 挂上 GLB 读数（2026-12-04 实测：verdict 串成 GLB 的 DRAWCALL_BAD）。
+    cands = (("_obj_multipart.json", "_multipart.json") if ext == ".obj"
+             else ("_multipart.json", "_obj_multipart.json"))
+    for suffix in cands:
+        fp = os.path.join(pdir, stem + suffix)
+        if not os.path.isfile(fp):
+            continue
+        try:
+            d = _load_json_checked(fp)
+        except Exception:
+            return {"broken": True, "json": "/_rigcheck/reports/part/" + os.path.basename(pdir)
+                    + "/" + stem + suffix}
+        if ext == ".obj":
+            d.setdefault("format", "obj")
+        return {"file": d.get("file"), "rev": d.get("rev"), "verdict": d.get("verdict_code"),
+                "codes": d.get("codes"), "format": d.get("format"),
+                "l0": d.get("l0"), "summary": d.get("summary"), "parts": d.get("parts") or [],
+                "json": "/_rigcheck/reports/part/" + os.path.basename(pdir) + "/" + stem + suffix}
+    return None
+
+
 def _partmap(adir):
     out = {"asset": adir, "variants": [], "diffs": [], "pngs": [], "selection": None, "error": None}
     err = _asset_dir_ok(adir)
@@ -751,7 +1146,8 @@ def _partmap(adir):
             name = f"{prefix}/{n}" if (base_stem in dups or inner_dup) else n
             e = {"name": name, "dir": md["dir"], "registered": False,
                  "format": os.path.splitext(n)[1].lower().lstrip("."),
-                 "url_md": "/" + quote(md["dir"] + "/" + n)}
+                 "url_md": "/" + quote(md["dir"] + "/" + n),
+                 "src_sha": _src_sha(_asset_file("", os.path.join(md["dir"], n)) or "")}
             jp = os.path.join(pdir, read_stem + "_parts.json")
             if os.path.isfile(jp):
                 try:
@@ -766,6 +1162,13 @@ def _partmap(adir):
                     e["broken"] = True
             stems[read_stem] = e
     out["variants"] = sorted(stems.values(), key=lambda x: x["name"])
+    # 原生多部件件（tripo_part_N 既成事实）的 multipart 逐件 UV/贴图读数按 stem 挂到变体
+    # （2026-12-04，docs/751 分件预期 tab 的 join 数据源）。**独立键 multipart**，不动
+    # parts[]（白模 part_peek 口径）——两套判词体系别混，前端 join 逻辑见 js/multipart_join.js。
+    for e in out["variants"]:
+        mp = _multipart_for(pdir, e["name"])
+        if mp:
+            e["multipart"] = mp
     # 选版线索（docs/717）：variant_scan.py 已落的聚合读数，原样透传——页面不现算、不现判。
     sp = os.path.join(pdir, "_selection.json")
     if os.path.isfile(sp):
@@ -806,11 +1209,212 @@ def _partmap(adir):
     return out
 
 
+def _glb_bbox(fp):
+    """GLB 全部 POSITION accessor 的联合包围盒（min/max 三元组），纯 stdlib 只读 JSON chunk。
+    用途：UV 热区投影到正视图——shot_turnaround 按 mesh bbox 取景，只有同一口径才能把
+    center_xyz_m 落到图上正确位置。节点变换不读（交付 GLB 的 mesh 节点多为单位阵；读错
+    比不读更糟，故缺变换时只取 accessor 原始范围并在 hot_view.scale_note 里披露）。
+    返回 (lo, hi) 或 None。open 一律 with、解码 replace，沿用 _glb_skins 口径。"""
+    try:
+        with open(fp, "rb") as f:
+            if f.read(4) != b"glTF":
+                return None
+            f.read(8)
+            clen, ctype = struct.unpack("<II", f.read(8))
+            if ctype != 0x4E4F534A or clen > 200_000_000:
+                return None
+            doc = json.loads(f.read(clen).decode("utf-8", "replace"))
+        accs = doc.get("accessors") or []
+        lo = [float("inf")] * 3
+        hi = [float("-inf")] * 3
+        hit = 0
+        for m in doc.get("meshes") or []:
+            for pr in m.get("primitives") or []:
+                ai = (pr.get("attributes") or {}).get("POSITION")
+                if ai is None or ai >= len(accs):
+                    continue
+                a = accs[ai]
+                mn, mx = a.get("min"), a.get("max")
+                if not mn or not mx or len(mn) < 3 or len(mx) < 3:
+                    continue
+                hit += 1
+                for k in range(3):
+                    lo[k] = min(lo[k], float(mn[k]))
+                    hi[k] = max(hi[k], float(mx[k]))
+        return (lo, hi) if hit else None
+    except Exception:
+        return None
+
+
+def _find_asset_glb(adir, stem):
+    """按 stem 找交付 GLB：资产根直属 → asset.json 的 files.glb / outfits[].glb 指针。
+    交付 GLB 多在「校服/绑定工作区（tripo-p2.0）/」这类深层目录（asset.json 指针带完整
+    资产相对路径），只认根直属会让绝大多数件的热区投影静默失效（2026-12-04 芳乃实测）。"""
+    hit = _asset_file(adir, stem + ".glb")
+    if hit:
+        return hit
+    try:
+        rec = _status_asset(adir) or {}
+        aj = _asset_file(adir, "asset.json")
+        if not aj:
+            return None
+        with open(aj, encoding="utf-8") as f:
+            d = json.load(f)
+        files = d.get("files") or {}
+        cands = [files.get("glb")]
+        cands += [(o or {}).get("glb") for o in (files.get("outfits") or {}).values()]
+        for rel in cands:
+            if not rel or os.path.splitext(os.path.basename(str(rel)))[0].lower() != stem.lower():
+                continue
+            norm = str(rel).replace("\\", "/")
+            # 指针可能是「资产/子目录/件.glb」或纯资产内相对路径；两种都试
+            if norm.startswith(adir + "/"):
+                sub = norm[len(adir) + 1:]
+            else:
+                sub = norm
+            found = _asset_file(adir, sub)
+            if found:
+                return found
+    except Exception:
+        pass
+    return None
+
+
+def _uv_hot_view(adir, stem, hot):
+    """热区投影到标准正视图：给出底图 URL + 每个点的屏幕百分比坐标与身高带。
+    没有底图 / GLB / bbox 时返回 None——定位页退回原 2D 身高带，不空挂。
+    口径（与 shot_turnaround.py 一致）：正方形正交相机、按 bbox 最长边 ×1.15 取景、
+    正脸在 +Y 侧（docs/172）；热区 center_xyz_m 是 glTF Y-up，屏幕 y 取身高轴翻转。
+    scale_note 披露两处近似（节点变换未读 / facing 未逐件判），避免图看着准就当尺子用。"""
+    front = os.path.join(REPORTS, "shots_" + stem, stem + "_front.png")
+    if not os.path.isfile(front):
+        return None
+    glb = _find_asset_glb(adir, stem)
+    if not glb:
+        return None
+    box = _glb_bbox(glb)
+    if not box:
+        return None
+    lo, hi = box
+    # 正交取景：中心 = bbox 中点，半幅 = max(span_x, span_y) / 2 * 1.15（glTF Y-up）
+    ctr = [(lo[k] + hi[k]) / 2 for k in range(3)]
+    half = max(hi[0] - lo[0], hi[1] - lo[1], 1e-6) / 2 * 1.15
+    pts = []
+    for h in hot or []:
+        xyz = h.get("center_xyz_m") or [0, 0, 0]
+        if len(xyz) < 2:
+            continue
+        # 屏幕 0~100%：x 向右为正；y 向上为正 → 屏幕 y 翻转
+        px = 50 + (float(xyz[0]) - ctr[0]) / half * 50
+        py = 50 - (float(xyz[1]) - ctr[1]) / half * 50
+        pts.append({"px": round(px, 1), "py": round(py, 1),
+                    "xyz": xyz, "px_per_m": h.get("px_per_m"), "area_pct": h.get("area_pct")})
+    return {"front": "/_rigcheck/reports/shots_" + stem + "/" + stem + "_front.png",
+            "points": pts, "half_m": round(half, 4), "center": [round(v, 4) for v in ctr],
+            "scale_note": "示意投影：按交付 GLB 顶点 bbox + 标准正交取景（×1.15 留白）算；"
+                          "未逐节点变换与逐件 facing，底图仅用于「糊岛在身体哪里」的目视定位，不作像素尺。"}
+
+
+def _uv_mesh(adir, stem):
+    """判读件的精简几何（three 直吃）：POSITION + TEXCOORD_0 + indices + bbox。
+
+    2026-12-04：UV 判读页此前只有三问数字与一张 2D 岛分色图，能定位身体部位的 three
+    在「变体」页的 OBJ 白模里，两边不同源、要人脑对接。这里让判读页直接渲染**当前选中
+    的交付 GLB**（pygltflib 不用，复用 glbchunk 纯 stdlib），岛分色图当纹理贴上 UV ——
+    3D 热力图与 2D 分色图同源同色，也不再绕 OBJ 生成源冒充交付件。
+
+    只读属性，不改盘上文件；顶点上限保护，避免超大件把浏览器 WebGL 拖死。
+    node 变换同样不读（与 _glb_bbox / _uv_hot_view 同口径），bbox 只用于归一化取景。
+    """
+    MAX_VERTS = 120_000
+    glb = _find_asset_glb(adir, stem)
+    matched = "exact" if glb else None
+    if not glb:
+        # 读数记的是「当时喂给 glb_uv_peek 的输入名」，交付件可能后来改名为 *_rigged.glb，
+        # 或大小写/连字符写法不同（芳乃 4k / 4K 实测）。按归一化 stem 兜底找同件，
+        # 并把匹配方式回给前端披露——绝不拿别的服装/别的版本冒充同源几何。
+        norm = lambda s: re.sub(r"[-_]", "", s).lower()
+        for base in _asset_bases():
+            root = os.path.join(base, adir)
+            if not os.path.isdir(root):
+                continue
+            for fp in glob.glob(os.path.join(root, "**", "*.glb"), recursive=True):
+                b = os.path.splitext(os.path.basename(fp))[0]
+                if norm(b) == norm(stem) or norm(b) == norm(stem + "_rigged"):
+                    glb, matched = fp, "rigged"
+                    break
+            if glb:
+                break
+    if not glb:
+        return {"error": f"找不到 {stem}.glb（资产根 / asset.json 指针 / 归一化改名都没有）；"
+                         "读数仍有效，几何视图跳过"}
+    try:
+        import glbchunk
+        doc, binb = glbchunk.load(glb)
+        accs = doc.get("accessors") or []
+        positions, uvs, indices = [], [], []
+        vbase = 0
+        for m in doc.get("meshes") or []:
+            for pr in m.get("primitives") or []:
+                attrs = pr.get("attributes") or {}
+                pi, ti = attrs.get("POSITION"), attrs.get("TEXCOORD_0")
+                if pi is None or ti is None or pi >= len(accs) or ti >= len(accs):
+                    continue
+                if vbase >= MAX_VERTS:
+                    break
+                prows = glbchunk.read_accessor(doc, binb, pi)
+                urows = glbchunk.read_accessor(doc, binb, ti)
+                if not prows or not urows:
+                    continue
+                n = min(len(prows), len(urows), MAX_VERTS - vbase)
+                ii = pr.get("indices")
+                irows = (glbchunk.read_accessor(doc, binb, ii)
+                         if ii is not None and ii < len(accs) else None)
+                if not irows:
+                    irows = [[k] for k in range(n)]
+                for row in prows[:n]:
+                    positions.extend(float(v) for v in row[:3])
+                for row in urows[:n]:
+                    uvs.extend(float(v) for v in row[:2])
+                for row in irows:
+                    if row and 0 <= int(row[0]) < n:
+                        indices.append(int(row[0]) + vbase)
+                vbase += n
+        if not positions:
+            return {"error": "GLB 没有可读的 POSITION/TEXCOORD_0（可能是无 UV 白模）"}
+        lo = [min(positions[k::3]) for k in range(3)]
+        hi = [max(positions[k::3]) for k in range(3)]
+        return {"stem": stem, "source": repo_rel(glb), "match": matched,
+                "positions": positions, "uvs": uvs, "indices": indices, "bbox": [lo, hi],
+                "vertices": vbase, "triangles": len(indices) // 3,
+                "truncated": vbase >= MAX_VERTS}
+    except Exception as e:
+        return {"error": f"GLB 几何读取失败: {e}"}
+
+
+def _uv_map_fallback(adir, base, c):
+    """读数 uvmap 空但同 stem 的 PNG 在盘 → 补登记路径（reports 是生成物不进库，只能在
+    读侧兜底；改 JSON 会被下次重跑冲掉，2026-12-04 芳乃实测）。返回新 c，不改源文件。"""
+    if c.get("uvmap"):
+        return c
+    stem = base[:-5] if base.lower().endswith(".json") else base
+    if stem.lower().endswith("_uv"):            # 读数名 <件>_uv.json → 图名 <件>_uvmap.png
+        stem = stem[:-3]
+    png = stem + "_uvmap.png"
+    if not os.path.isfile(os.path.join(REPORTS, "uv", adir, png)):
+        return c
+    return {**c, "uvmap": "_rigcheck/reports/uv/" + adir + "/" + png,
+            "uvmap_note": (str(c.get("uvmap_note") or "") + " 此图为同 stem 在盘读数补登记（JSON 字段曾漏写）。").strip()}
+
+
 def _uvreports(adir):
     out = {"asset": adir, "reports": [], "area_budgets": [], "error": None}
     err = _asset_dir_ok(adir)
     if err:
         return {**out, "error": f"非法资产目录名（{err}）"}
+    # 12-04：每条读数带 outfit 水印。前端按顶栏服装过滤，不再拿 mtime 前 3 份
+    # 当「版本 1/2/3」——真树三份面积预算分别是居家服/校服/私服，旧口径必挂错。
+    idx = _outfit_index(_status_asset(adir) or {})
     udir = os.path.join(REPORTS, "uv", adir)
     for fp in sorted(glob.glob(os.path.join(udir, "*.json")), key=os.path.getmtime, reverse=True):
         try:
@@ -820,14 +1424,23 @@ def _uvreports(adir):
                 # UV 面积预算（OBJ 源连通壳 + texel density，选版给用户看的图）单独出字段——
                 # 它带 rev=1，旧版会经 UV 页 !!rev 判据混进 GLB 三问表出全 — 垃圾行（2026-12-03 实锤）。
                 # jsonpath 无前导斜杠（同 glb_uv_peek 的 uvmap 字段风格），JS 侧 "/"+path 推同目录 PNG。
-                out["area_budgets"].append({**c,
-                                            "jsonpath": "_rigcheck/reports/uv/" + adir + "/" + base,
-                                            "mtime": os.path.getmtime(fp)})
+                out["area_budgets"].append(_stamp_outfit(idx, {
+                    **c,
+                    "jsonpath": "_rigcheck/reports/uv/" + adir + "/" + base,
+                    "mtime": os.path.getmtime(fp)}, "file", base))
             else:
                 # GLB/OBJ 三问读数：默认 file 用 JSON 路径，读数自带的输入件名 file 可覆盖
                 # （uv.js 按输入件名匹配指针件，B4 归口契约）。
-                out["reports"].append({"file": "/_rigcheck/reports/uv/" + adir + "/" + base,
-                                       "mtime": os.path.getmtime(fp), **c})
+                c = _uv_map_fallback(adir, base, c)
+                # 热区正视图投影：只在 GLB 件 + 有热区时算（OBJ 源无 world 坐标/无标准三视图）
+                if str(c.get("file", "")).lower().endswith(".glb") and c.get("worst_islands_world"):
+                    hv = _uv_hot_view(adir, os.path.splitext(str(c["file"]).split("/")[-1])[0],
+                                      c["worst_islands_world"])
+                    if hv:
+                        c = {**c, "hot_view": hv}
+                out["reports"].append(_stamp_outfit(idx, {
+                    "file": "/_rigcheck/reports/uv/" + adir + "/" + base,
+                    "mtime": os.path.getmtime(fp), **c}, "file", base))
         except Exception:
             pass
     return out
@@ -841,11 +1454,14 @@ def _texreports(adir):
     err = _asset_dir_ok(adir)
     if err:
         return {**out, "error": f"非法资产目录名（{err}）"}
+    idx = _outfit_index(_status_asset(adir) or {})
     tdir = os.path.join(REPORTS, "texture", adir)
     for fp in sorted(glob.glob(os.path.join(tdir, "*.json")), key=os.path.getmtime, reverse=True):
         try:
-            out["reports"].append({"file": "/_rigcheck/reports/texture/" + adir + "/" + os.path.basename(fp),
-                                   "mtime": os.path.getmtime(fp), **_load_json_checked(fp)})
+            base = os.path.basename(fp)
+            out["reports"].append(_stamp_outfit(idx, {
+                "file": "/_rigcheck/reports/texture/" + adir + "/" + base,
+                "mtime": os.path.getmtime(fp), **_load_json_checked(fp)}, "file", base))
         except Exception:
             pass
     return out
@@ -854,6 +1470,29 @@ def _texreports(adir):
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=ROOT, **kw)
+
+    def translate_path(self, path):
+        """静态件**资产相对 URL** 的解析（R42-F1）。
+
+        口径：`/<资产>/<资产内相对路径>` —— 与 `asset.json.refs` / `_refimgs` 返回的 url 一致，
+        物理根（主仓根 / `rigcheck-assets` / `rigcheck-dist`）由服务端解析，前端不感知。
+
+        旧实现只有 `directory=ROOT`：资产 2026-12-03 搬进 `rigcheck-assets/` 后，
+        `/千恋万花-丛雨/和服/参考图/…` 一律 404（实测），而 HTML 本身照常打开 ⇒
+        用户看到的是「图全没了」，日志里连一条 /api/ 错误都没有。
+        """
+        p = super().translate_path(path)
+        if os.path.exists(p):
+            return p                     # 主仓根下有（含 /rigcheck-assets/… 这种物理路径 URL）
+        rel = unquote(urlparse(path).path).lstrip("/")
+        segs = [s for s in rel.split("/") if s and s not in (".", "..")]
+        if len(segs) < 2:
+            return p
+        root = _asset_root(segs[0])
+        if root is None:
+            return p
+        cand = os.path.abspath(os.path.normpath(os.path.join(root, *segs[1:])))
+        return cand if _is_inside(cand, root) else p
 
     def log_message(self, fmt, *args):
         # （155）请求行日记：/api/ 全打（含静态 404 里带 /api/ 的）；非 /api/ 只打 4xx/5xx。
@@ -911,6 +1550,7 @@ class Handler(SimpleHTTPRequestHandler):
             out = []
             pats = _DS_PATTERNS
             seen = set()
+            outfit_idx = {}   # asset → 归属索引；几十份读数共查一次 status.json
             for pat in pats:
                 for fp in sorted(glob.glob(os.path.join(REPORTS, pat)),
                                  key=os.path.getmtime, reverse=True):
@@ -924,14 +1564,21 @@ class Handler(SimpleHTTPRequestHandler):
                     # 别 pop：defect_meta 返回的是 _META_CACHE 里的那个 dict，改它就改坏了缓存
                     # （首请求正常、之后 asset 恒 None——2026-11-30 实测踩过）
                     meta = {k: v for k, v in raw.items() if k != "src"}
-                    out.append({"file": "/_rigcheck/reports/" + rel, "rel": rel, "kind": _kind(b),
-                                "name": b, "mtime": os.path.getmtime(fp),
-                                "kb": os.path.getsize(fp) // 1024,
-                                "asset": _asset_of(src) or (rel.split("/")[1] if rel.startswith("defect/") else None),
-                                # R13-F2 归属真源：读数里的源路径优先，认不到退回「所在目录=资产」
-                                "src_name": os.path.basename(src) or None,
-                                "probe_name": os.path.basename(meta.get("probe_ref") or "") or None,
-                                **meta})
+                    asset = _asset_of(src) or (rel.split("/")[1] if rel.startswith("defect/") else None)
+                    if asset not in outfit_idx:
+                        outfit_idx[asset] = _outfit_index(_status_asset(asset) or {})
+                    entry = {"file": "/_rigcheck/reports/" + rel, "rel": rel, "kind": _kind(b),
+                             "name": b, "mtime": os.path.getmtime(fp),
+                             "kb": os.path.getsize(fp) // 1024,
+                             "asset": asset,
+                             # R13-F2 归属真源：读数里的源路径优先，认不到退回「所在目录=资产」
+                             "src_name": os.path.basename(src) or None,
+                             "probe_name": os.path.basename(meta.get("probe_ref") or "") or None,
+                             **meta}
+                    # 12-04：形变/动作读数也带服装水印，前端按顶栏服装分组；
+                    # 不在这里删跨服装项——数据源页是诊断入口，删了就没法追旧读数。
+                    out.append(_stamp_outfit(outfit_idx[asset], entry,
+                                             "name", "src_name", str(meta.get("source") or "")))
             nested = {x["name"] for x in out if x["rel"].startswith("defect/")}
             # 平铺同名副本剔掉：目录才是归属真源，留着会让前端按名命中迁移前的旧份
             out = [x for x in out if x["rel"].startswith("defect/") or x["name"] not in nested]
@@ -979,7 +1626,7 @@ class Handler(SimpleHTTPRequestHandler):
             # 读数类字段（known_limits/deform_summary/anim_summary/reasons/versions）
             # 2026-11-30 起由 status_scan 直接写进 status.json，本处不再二次注入（R13-F6）。
             for a in d.get("assets", []):
-                ap = os.path.join(ROOT, a.get("dir", ""), "asset.json")
+                ap = _ledger_file(a.get("dir", ""))
                 try:
                     aj = _load_json_checked(ap)
                 except Exception:
@@ -990,7 +1637,14 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(d)
         if p == "/api/refimgs":
             qs = parse_qs(urlparse(self.path).query)
-            return self._json(_refimgs(qs.get("dir", [""])[0]) or {})
+            _adir = qs.get("dir", [""])[0]
+            # R38-F19：本端点原先把 dir 直接交给 _refimgs（只判 isdir）→ `dir=../仓外` 能越根扫图。
+            # 与 partmap/uv/obj-three 同口径：先过资产目录名白名单，非法即 400（不再静默回 {}，
+            # 否则前端把「被拒」读成「这资产没参考图」）。
+            _err = _asset_dir_ok(_adir)
+            if _err:
+                return self._json({"error": f"非法资产目录名（{_err}）"}, 400)
+            return self._json(_refimgs(_adir) or {})
         if p == "/api/critique":     # 194：锐评结论台账只读供给（轮次/发现/覆盖 + 台账指纹）。
             #                            真源仍是 reports/critique/ledger.json，本接口不改台账；
             #                            坏 JSON 由 critique_log.api_view 降级成 error 字段，不打崩请求。
@@ -1028,8 +1682,10 @@ class Handler(SimpleHTTPRequestHandler):
             need = True
             if os.path.isfile(out) and os.path.getmtime(out) >= max(os.path.getmtime(x) for x in deps):
                 try:
-                    # schema 升级（新增 facing 字段）后旧缓存缺该键 → 重生成，别让前端拿到无朝向的旧 JSON
-                    need = "facing" not in json.loads(_raw_json_bytes(out))
+                    # schema 升级后旧缓存缺字段 → 重生成，别让前端拿到残缺读数。
+                    # facing(2026-12-01) / uv_density(2026-12-04)：前者朝向判据，后者逐顶点 UV 密度热力图。
+                    _cached = json.loads(_raw_json_bytes(out))
+                    need = any(k not in _cached for k in ("facing", "uv_density"))
                 except Exception:
                     need = True
             if need:
@@ -1046,9 +1702,50 @@ class Handler(SimpleHTTPRequestHandler):
                 except Exception as e:
                     return self._json({"error": f"obj_three 生成失败: {e}"}, 500)
             return self._json(_raw_json_bytes(out))
+        if p == "/api/area3d":       # 12-04 P1：面积预算 three 视图（顶点→壳 + 权威壳色）
+            qs = parse_qs(urlparse(self.path).query)
+            adir, rel = qs.get("dir", [""])[0], qs.get("obj", [""])[0]
+            err = _asset_dir_ok(adir)
+            if err:
+                return self._json({"error": f"非法资产目录名（{err}）"}, 400)
+            rec = _status_asset(adir)
+            if rec is None:
+                return self._json({"error": "status.json 无此资产（先跑 run.py status）"}, 404)
+            src = _whitelist_obj(rec, rel)
+            if src is None:
+                return self._json({"error": f"该件不在 {adir} 的登记件清单里（先跑 variant_scan）"}, 400)
+            # 壳色只读存量权威 JSON，不在此重算面积/密度；按 file basename 认件，多版取最新。
+            base = os.path.basename(src)
+            cands = []
+            for jp in glob.glob(os.path.join(REPORTS, "uv", adir, "**", "*.json"), recursive=True):
+                try:
+                    d = _load_json_checked(jp)
+                    if d.get("tool") == "uv_area_budget.py" and os.path.basename(str(d.get("file") or "")) == base:
+                        cands.append((os.path.getmtime(jp), jp))
+                except Exception:
+                    continue
+            if not cands:
+                return self._json({"error": f"{base} 无 uv_area_budget 读数（先跑 uv_area_budget.py --json）"}, 404)
+            try:
+                from uv_area_budget import area3d_build
+                r = area3d_build(src, max(cands)[1])
+                if "error" in r:
+                    return self._json(r, 500)
+                return self._json(r)
+            except Exception as e:
+                return self._json({"error": f"area3d 生成失败: {e}"}, 500)
         if p == "/api/uv":           # 142/E3：贴图UV页(F6)读数，=E2 契约路径
             qs = parse_qs(urlparse(self.path).query)
             return self._json(_uvreports(qs.get("dir", [""])[0]))
+        if p == "/api/uvmesh":       # 2026-12-04：判读页 three 视图，读同源交付 GLB 的精简几何
+            qs = parse_qs(urlparse(self.path).query)
+            adir, stem = qs.get("dir", [""])[0], qs.get("stem", [""])[0]
+            err = _asset_dir_ok(adir)
+            if err:
+                return self._json({"error": f"非法资产目录名（{err}）"}, 400)
+            if not re.fullmatch(r"[\w\u4e00-\u9fff.\-]+", stem or ""):
+                return self._json({"error": "非法 stem"}, 400)
+            return self._json(_uv_mesh(adir, stem))
         if p == "/api/texture":      # 210：贴图审核页读数（PBR 槽位/外链/尺寸），=_uvreports 同构
             qs = parse_qs(urlparse(self.path).query)
             return self._json(_texreports(qs.get("dir", [""])[0]))
@@ -1121,43 +1818,26 @@ class Handler(SimpleHTTPRequestHandler):
                 _bad = _path_component_ok(outfit, "outfit")
             if _bad:
                 return self._json({"error": _bad}, 400)
-            if not os.path.isdir(os.path.join(ROOT, adir)) or adir.startswith(("_", "docs", "reports")):
+            root = _asset_root(adir)     # R42-F1：资产住 rigcheck-assets/ 时旧判据必假
+            if root is None or adir.startswith(("_", "docs", "reports")):
                 return self._json({"error": f"资产目录不存在: {adir}"}, 400)
-            # 源文件：外部绝对 path 优先；否则仓库内 rel（晋升推测图，已在资产目录里）
-            src = path
-            if not src and rel_in:
-                cand = os.path.join(ROOT, rel_in)
-                src = cand if os.path.isfile(cand) else ""
-            if not src or not os.path.isfile(src) or not src.lower().endswith(IMG_EXT):
-                return self._json({"error": f"源图片不存在: {src or rel_in or '(未给)'}"}, 400)
-            _FIXED_VIEW = {"front", "left", "right", "back", "tpose", "lineart"}
-            if outfit:
-                # 服装层（docs/138）：固定槽位名——同一服装同一槽位=更新固定名，不新增文件
-                if role == "art":
-                    sub, bname = f"{outfit}/参考图/原始立绘", os.path.basename(src)
-                elif role in _FIXED_VIEW:
-                    sub, bname = f"{outfit}/参考图/views", f"{role}.png"     # 固定槽位名
-                elif role == "figma":
-                    sub, bname = f"{outfit}/参考图/手办图", os.path.basename(src)
-                else:
-                    return self._json({"error": f"未知 role: {role}"}, 400)
-                slot_key = role if role in _FIXED_VIEW else ("figma" if role == "figma" else "character_art")
-            else:
-                if role == "art":
-                    sub, key = "基准立绘", "character_art"
-                    bname = os.path.basename(src)
-                else:
-                    if role not in ("front", "left", "right", "back", "figma", "lineart", "tpose"):
-                        return self._json({"error": f"未知 role: {role}"}, 400)
-                    sub, key = "参考图", "views"
-                    bname = os.path.basename(src)
-            dest_dir = os.path.join(ROOT, adir, sub)
+            # 源文件：外部绝对 path 优先；否则仓库内 rel（晋升推测图）。两条入口的边界不同，
+            # 单源在 _ref_art_src（R38-F4）：path 允许本机绝对路径，rel 必须在该资产目录内。
+            src, _src_err = _ref_art_src(adir, path, rel_in)
+            if _src_err:
+                return self._json({"error": _src_err}, 400)
+            if not src.lower().endswith(IMG_EXT):
+                return self._json({"error": f"源图片格式不支持（只收 {'/'.join(IMG_EXT)}）: {src}"}, 400)
+            # 落点计算单源在 ref_art_dest（纯函数，R42-F1）：物理根 + 新槽位名 + refs 键
+            dest_dir, sub, bname, key, slot_key = ref_art_dest(root, outfit, role, src)
+            if dest_dir is None:
+                return self._json({"error": f"未知 role: {role}"}, 400)
             os.makedirs(dest_dir, exist_ok=True)
             dest = os.path.join(dest_dir, bname)
             if os.path.abspath(src) != os.path.abspath(dest):
                 shutil.copy(src, dest)
             rel = f"{sub}/{bname}"
-            ap = os.path.join(ROOT, adir, "asset.json")
+            ap = _ledger_file(adir)   # 权威账本在 dist 时写回 dist（refs 仍记资产相对路径）
             if os.path.isfile(ap):
                 try:
                     aj = _load_json_checked(ap)
@@ -1199,6 +1879,12 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json({"ok": True, "rel": rel, "role": role, "outfit": outfit, "registered": False,
                                "note": f"图片已拷入 {adir}/{sub.replace('/', '')}/（该资产暂无 asset.json，refs 未落盘）；"
                                        f"建 asset.json 后补 refs.{'outfits.' + outfit + '.' if outfit else ''}{'character_art' if role == 'art' else 'views.' + role} = {rel}"})
+
+        if p == "/api/verdict":      # R41-F3：目视三态写回 S3.5检查.json 的 fv_* 项（docs/1007）
+            out, code = _s35_apply_verdict(req.get("dir", ""), req.get("outfit", ""),
+                                           req.get("id", ""), req.get("state", ""),
+                                           req.get("note", ""))
+            return self._json(out, code)
 
         if p == "/api/analyze":      # 快速层: intake_watch 纯 Python
             path = str(resolve(req.get("path", "")) or "")
@@ -1354,24 +2040,10 @@ class Handler(SimpleHTTPRequestHandler):
             if not pngs:
                 tail = "\n".join((r.stdout + r.stderr).strip().splitlines()[-6:])
                 return self._json({"error": "渲对照图无产物", "log": tail}, 500)
-            # 顺带供参考图 views 清单：前端并排 = views|渲染 逐行比。
-            # 多服饰结构 views 住在 <资产>/<服装>/参考图/views/（docs/138 v2 槽位）——
-            # 服装归属前端显式传（outfit 选择器上下文）；未传时按请求路径第一层猜
-            # （…/<服装>/生成源/…），猜不出（智能网格这类顶层源目录）回退资产根。
-            views = []
-            outfit_req = str(req.get("outfit", "") or "").strip()
-            segs = str(rel).replace("\\", "/").split("/")
-            outfit_dir = (outfit_req if outfit_req and os.path.isdir(os.path.join(ROOT, adir, outfit_req))
-                          else (segs[0] if len(segs) > 1 and os.path.isdir(os.path.join(ROOT, adir, segs[0])) else ""))
-            search_bases = ([os.path.join(adir, outfit_dir)] if outfit_dir else []) + [adir]
-            for base in search_bases:
-                for role in ("front", "left", "right", "back", "sheet"):
-                    vp = os.path.join(ROOT, base, "参考图", "views", f"{role}.png")
-                    if os.path.isfile(vp):
-                        views.append({"role": role,
-                                      "url": "/" + quote(os.path.join(base, "参考图", "views", f"{role}.png").replace("\\", "/"))})
-                if views:                    # 服装层命中就用它（同服装对照，不混主立绘）
-                    break
+            # 参考图 views 清单（与渲染图逐行并排）：解析在 _compare_views，含
+            # 「显式 outfit → 路径首段 → 资产根」三档回退与「命中即停不混主立绘」（R38-F31 后端侧）。
+            aroot = _asset_root(adir) or ""      # R42-F1：资产可能在 rigcheck-assets/
+            views = _compare_views(aroot, adir, str(req.get("outfit", "") or "").strip(), rel)
             return self._json({"ok": True, "stem": stem + "_c",
                                "pngs": ["/_rigcheck/reports/compare/" + adir + "/" + os.path.basename(x) for x in pngs],
                                "views": views})
@@ -1385,9 +2057,18 @@ class Handler(SimpleHTTPRequestHandler):
             err = _asset_dir_ok(adir)
             if err:
                 return self._json({"error": f"非法资产目录名（{err}）"}, 400)
-            base = os.path.join(ROOT, adir)
+            base = _asset_root(adir)      # R42-F1：资产搬进 rigcheck-assets/ 后旧拼法扫空树
+            if base is None:
+                return self._json({"error": f"资产目录不存在: {adir}"}, 400)
+            # 12-04：按顶栏服装收窄搜索范围。服装层有自己的 .work 就从那一层进去，
+            # 不再扫全资产——开发和服时不该被校服的选版总拼图混进来（挂错图比没图更糟）。
+            outfit = str(req.get("outfit", "") or "").strip()
+            idx = _outfit_index(_status_asset(adir) or {})
+            scoped = os.path.join(base, outfit, ".work") if outfit else base
+            if not os.path.isdir(scoped):
+                scoped = base
             found = []
-            for dirpath, dirnames, filenames in os.walk(base):
+            for dirpath, dirnames, filenames in os.walk(scoped):
                 # 只进 .work 子树（.work 是 gitignore 的资产私有目录，glob 直接递归会扫穿全资产含绑定成品大目录）
                 rel = os.path.relpath(dirpath, base)
                 if dirpath == base:
@@ -1396,11 +2077,17 @@ class Handler(SimpleHTTPRequestHandler):
                     if fn == "view_compare_grid.png":
                         fp = os.path.join(dirpath, fn)
                         st = os.stat(fp)
-                        found.append({"url": "/" + quote(os.path.relpath(fp, ROOT).replace(os.sep, "/")),
-                                       "rel": os.path.relpath(fp, base).replace(os.sep, "/"),
-                                       "mtime": st.st_mtime, "kb": st.st_size // 1024})
+                        rec = _stamp_outfit(idx, {
+                            "url": _asset_rel_url(adir, rel),
+                            "rel": os.path.relpath(fp, base).replace(os.sep, "/"),
+                            "mtime": st.st_mtime, "kb": st.st_size // 1024}, "rel")
+                        if outfit and rec["outfit"] != outfit:
+                            continue
+                        found.append(rec)
             found.sort(key=lambda r: -r["mtime"])     # 最新在前；旧版留作横评（前端「版本 1/2/3」切换）
-            return self._json({"dir": adir, "grids": found})
+            return self._json({"dir": adir, "outfit": outfit,
+                               "scoped": os.path.normpath(scoped) != os.path.normpath(base),
+                               "grids": found})
 
         if p == "/api/defect":       # 深检层: blender defect_export (GLB 形变模式) / 动作模式
             path = str(resolve(req.get("path", "")) or "")

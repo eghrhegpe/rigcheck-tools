@@ -119,18 +119,34 @@ def tri_area2(ax, ay, bx, by, cx, cy):
     return (bx-ax)*(cy-ay) - (by-ay)*(cx-ax)
 
 
+def _box_area(box):
+    """(lo_u, hi_u, lo_v, hi_v) 的面积；空/退化盒返回 0（调用方据此跳过比值）。"""
+    if not box:
+        return 0.0
+    du = max(0.0, box[1] - box[0]); dv = max(0.0, box[3] - box[2])
+    return du * dv
+
+
 def overlap_area(t1, t2):
-    """2D 三角形相交布尔判定（快速预筛）：分离轴 = 两三角形的 6 条边法线。"""
+    """2D 三角形相交布尔判定（快速预筛）：分离轴 = 两三角形的 6 条边法线。
+
+    R38-F48 病根（比「余量太大」更实）：原实现第一组循环里 `s1` 用循环变量 `A/B` 投影。
+    遍历 t1 的边时 A/B=t1，`s1` 是 t1、`s2` 是 t2，三条轴有效；**遍历 t2 的边时 A/B 已
+    变成 t2**，于是 `s1` 与 `s2` 都投影 t2 自身（逐字相同的两条区间），后三条轴恒重叠、
+    零区分力。SAT 实际只用了 t1 的 3 条轴 → 对凸形不完备，共顶点/共边的邻接对被判重叠
+    （随机 20 万对实测 5.8% 假阳，且全部是 `clip_area == 0`）。现固定 s1 投影 t1、
+    s2 投影 t2，6 轴都有效：只剩「真重叠」才返回 True。
+    """
     a1 = [t1[0], t1[2], t1[4]]; b1 = [t1[1], t1[3], t1[5]]
     a2 = [t2[0], t2[2], t2[4]]; b2 = [t2[1], t2[3], t2[5]]
-    # 分离轴 = 两三角形的 6 条边法线
+    # 分离轴 = 两三角形的 6 条边法线；投影基准随边取（平移不改区间关系）
     for (A, B) in ((a1, b1), (a2, b2)):
         for e in range(3):
             ex = A[(e+1) % 3] - A[e]; ey = B[(e+1) % 3] - B[e]
             nx, ny = ey, -ex
             if nx == 0.0 and ny == 0.0:
                 continue
-            s1 = [nx*(A[i]-A[e]) + ny*(B[i]-B[e]) for i in range(3)]
+            s1 = [nx*(a1[i]-A[e]) + ny*(b1[i]-B[e]) for i in range(3)]
             s2 = [nx*(a2[i]-A[e]) + ny*(b2[i]-B[e]) for i in range(3)]
             lo1, hi1 = min(s1), max(s1)
             lo2, hi2 = min(s2), max(s2)
@@ -266,17 +282,22 @@ def probe(path):
     for k, v in sig.items():
         if len(v) > 1 and len(set(map(tuple, v))) > 1:
             mirrored += len(v) - 1
-    # 逐材质明细：重叠与利用率只在材质内有语义
+    # 逐材质明细：重叠与利用率只在材质内有语义。每材质带自己的 UV bbox → 各自的铺满度
+    # （R38-F49：跨材质的 bbox 与面积不可比，只有材质内比值有判别力）
     def mat_name(mk):
         marr = js.get("materials", [])
         if isinstance(mk, int) and 0 <= mk < len(marr):
             return marr[mk].get("name") or mk
         return mk
     mat_rows = defaultdict(lambda: [0, 0.0, 0, 0.0])  # tris, area, overlapped, over_area
+    mat_box = defaultdict(lambda: [1e9, -1e9, 1e9, -1e9])
     for i, d in enumerate(data):
         r = mat_rows[d[7]]
         r[0] += 1
         r[1] += d[4]
+        bb = mat_box[d[7]]
+        bb[0] = min(bb[0], d[0]); bb[1] = max(bb[1], d[1])
+        bb[2] = min(bb[2], d[2]); bb[3] = max(bb[3], d[3])
         if i in overlapped:
             r[2] += 1
             r[3] += d[4]
@@ -286,8 +307,12 @@ def probe(path):
         "uv_area": round(r[1], 4),
         "overlap_tri_frac": round(r[2] / r[0], 4) if r[0] else 0,
         "overlap_area_frac": round(r[3] / r[1], 6) if r[1] else 0,
+        # 材质内铺满度：面积 / 本材质 UV bbox 面积（0-1 有语义，>1 只可能是壳叠放）
+        "fill_ratio": (round(r[1] / _box_area(mat_box[mk]), 4)
+                       if _box_area(mat_box[mk]) > 0 else None),
     } for mk, r in mat_rows.items()]
     per_mat.sort(key=lambda x: -x["tris"])
+    box_area = _box_area(ubox) if ubox else 0.0
     return {
         "glb": os.path.basename(path),
         "tris_total": n,
@@ -295,7 +320,19 @@ def probe(path):
         "degenerate": degen,
         "flipped_winding": flipped,
         "uv_area_sum": round(total_area, 4),
-        "utilization": round(total_area / 1.0, 4),  # 相对 [0,1]² 的铺满度（近似：不并集去重）
+        # R38-F49：这里原本叫 utilization 但分母恒为 1.0（[0,1]² 的整块面积），
+        # 与 uv_bbox 不联动 —— UV 只铺 0–0.5 的合法件报 0.25（真铺满度是 1.0），
+        # 多材质各自铺满 [0,1]² 的件因面积累加报 >1。现拆成两个各说各话的字段：
+        #   area_in_unit_square = 面积和 / 1.0（用了几张整块 UV，多材质可累加到 >1，合法）
+        #   utilization         = 面积和 / uv_bbox 面积（真铺满度；**只在单材质时有语义**）
+        # 多材质时面积和可跨 UV 空间叠加、bbox 却是并集 → 比值无意义，给 None 而不是编个数，
+        # 逐材质看 per_material[*].fill_ratio（那才是材质内的铺满度）。
+        "uv_bbox_area": round(box_area, 4),
+        "area_in_unit_square": round(total_area / 1.0, 4),
+        "single_material": len(mat_rows) <= 1,
+        "utilization": (round(total_area / box_area, 4)
+                        if (box_area > 0 and len(mat_rows) <= 1) else None),
+        "utilization_basis": "uv_bbox" if len(mat_rows) <= 1 else "per_material",
         "uv_bbox": [round(x, 4) for x in ubox] if ubox else None,
         "material_count": len(mat_rows),
         "per_material": per_mat[:12],  # 按三角形数取前 12 个材质

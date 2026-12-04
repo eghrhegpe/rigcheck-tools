@@ -366,6 +366,10 @@ def main():
         "blender": bpy.app.version_string,
         # 判据版本（R39-F1）：随读数走，冻结进 asset.json 的 checks.deform_probe.tool_rev。
         "tool_rev": PROBE_DEFORM_REV,
+        # 读数「从哪儿量的」（R38-F6）：.blend 侧带修改器栈与约束，GLB 侧才是引擎拿到的几何。
+        # 本文件直跑一律 blend；glb_probe.py 包一层后把该字段改写成 glb。
+        # 不改变任何数字 ⇒ 不算判据变更，bump 与否只看扫描逻辑（别拿它去刷 tool_rev）。
+        "measured_from": "blend",
         "armature": arm.name,
         "meshes": [m.name for m in meshes],
         "double_deform_fixed": double_fixed,

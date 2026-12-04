@@ -18,6 +18,8 @@ import os
 import re
 from pathlib import Path
 
+from rigcheck_util import asset_dir_candidates  # 账本搬家：规则 23 跨候选根枚举（2026-12-03）
+
 
 # ────────────────────────────────────────────────────────────────────
 # 规则 18：退出码契约（SystemExit(字符串) ⇒ rc=1，调用方常只拦 rc>=2）
@@ -445,26 +447,40 @@ def check_atomic_tmp_unique(here: Path):
 #              ② 哪都不存在的（那是 DELIVERABLE_MISSING，status 已报红，别双报）。
 
 def check_asset_ptr_canonical(root: Path):
-    """规则 23：`files.*` 的相对路径必须能按**仓根**解析（docs/714 路径口径）。"""
+    """规则 23：`files.*` 的相对路径必须能按**账本所在仓的仓根**解析（docs/714 路径口径）。
+
+    2026-12-03 账本搬家：权威账本在成品区（rigcheck-dist），它的 `files.*` 是 **dist 根相对**
+    （pack_stage 按 dist 根读）。所以判据基准 = 账本的上一级目录（`aj.parent.parent`），
+    主仓账本仍按主仓根判，两种住法同一口径；跨仓根的枚举走 asset_dir_candidates。
+    """
     keys = ("blend", "glb", "vrm", "gen_fbx", "gen_obj")
     hits = []
-    for aj in sorted(root.glob("*/asset.json")):
-        adir = aj.parent
-        try:
-            data = json.loads(aj.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        blocks = [("files", data.get("files") or {})]
-        for name, b in ((data.get("files") or {}).get("outfits") or {}).items():
-            if isinstance(b, dict):
-                blocks.append((f"files.outfits.{name}", b))
-        for label, block in blocks:
-            for k in keys:
-                v = block.get(k)
-                if not isinstance(v, str) or not v or os.path.isabs(v):
-                    continue
-                if (root / v).is_file():
-                    continue
-                if (adir / v).is_file():
-                    hits.append((f"{adir.name}/asset.json", f"{label}.{k}", v))
+    seen = set()
+    bases = [root] + [b for b in asset_dir_candidates(root) if b != root]
+    for base in bases:
+        for aj in sorted(base.glob("*/asset.json")):
+            if str(aj.resolve()) in seen:
+                continue
+            seen.add(str(aj.resolve()))
+            adir = aj.parent
+            canon = aj.parent.parent   # 账本自己住的仓根：主仓 or dist
+            try:
+                data = json.loads(aj.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            blocks = [("files", data.get("files") or {})]
+            for name, b in ((data.get("files") or {}).get("outfits") or {}).items():
+                if isinstance(b, dict):
+                    blocks.append((f"files.outfits.{name}", b))
+            for label, block in blocks:
+                for k in keys:
+                    v = block.get(k)
+                    if not isinstance(v, str) or not v or os.path.isabs(v):
+                        continue
+                    if (canon / v).is_file():
+                        continue
+                    if (adir / v).is_file():
+                        rel = f"{adir.name}/asset.json" if base == root else \
+                            f"{base.name}/{adir.name}/asset.json"
+                        hits.append((rel, f"{label}.{k}", v))
     return sorted(hits)

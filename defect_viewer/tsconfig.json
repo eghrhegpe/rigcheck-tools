@@ -1,0 +1,28 @@
+// defect_viewer 前端类型检查配置（2026-12-04，配套 doctor 的 viewer_types 闸门）。
+// 范围只有 js/**：那 11 个模块是从 app.js 拆出来的纯逻辑/弱 DOM 层，错误密度 0.03/KB，
+// 加类型是净收益；app.js 本体 258KB 有 255 条（226 条是 `dataset`/`checked` on Element 那类
+// DOM 类型缺省），全量开 checkJs 只会让人学会无视红字——本仓这一轮整轮审计就在打「假绿」。
+//
+// 用法（无 node_modules、不产出任何文件）：
+//   npx -y -p typescript@7 tsc -p _rigcheck/defect_viewer/tsconfig.json
+// doctor 的 viewer_types 项会自动跑；本机没有 tsc/npx 时该项 SKIP（不红）。
+//
+// 三条纪律：
+//   1. 不映射 three 到 vendor/three.module.js —— 打包产物推出来的类型不准，见 js/globals.d.ts；
+//   2. 不 include app.js —— 见上；
+//   3. 新拆出的模块放进 js/ 即自动受检，`let x = () => {}` 这类零参占位符会被当场点名。
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "strict": false,
+    "noImplicitAny": false
+  },
+  "include": ["js/**/*.js", "js/**/*.d.ts"]
+}

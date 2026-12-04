@@ -13,6 +13,13 @@
 bundle（e546b6e^ 树）里，已逐份还原。docs/100 §十 / 181 的数字按文件名指向这批根级件，
 且 194 的冻结指纹判据以「盘上读数」为复核基——故按「名单加条目需写明理由」留在根级并入名单，
 不迁 legacy（改 docs 引用路径的风险大于收益，同 4 件活账先例）。
+2026-12-03 +4（R38-F2）：`uv_hot_check` / `variant_redesign_check` / `variant_selection_check` /
+`vtabs_config_check` 的**必落产物**有 4 件从没进名单——脚本一跑就让本规则转红（退出码 1），
+而它们不是新散件，是长期脚本的固定文件名（`uv_hot.png`、`variant_redesign_quad.png` 在账仓
+`.gitignore` 里还被 `!` 点名放行，docs/165、192、155 也按根级路径引用）。
+按「加条目=需写明理由」并入名单，不改脚本落点（改落点要同步 docs 路径 + viewer 引用，
+风险大于收益）。防复发靠回归 `test_reports_root_baseline_covers_cdp_outputs`：
+扫描根级脚本里 `reports/` 的写死文件名，名单外即红。
 口径不变：
 新读数一律进 `reports/defect/<资产>/ · reports/part/<资产>/ · reports/<资产>_parts/`
 （S1 分色渲染件，status_scan 严格认这个名字），跨资产一次性件进 `legacy/`；
@@ -86,6 +93,7 @@ FROZEN = frozenset(
     "tab_insights.png",
     "unicorn_deform.json",
     "unicorn_tripo_deform.json",
+    "uv_hot.png",
     "v3d_check.png",
     "v3d_check_161.png",
     "v3d_check_161_variant.png",
@@ -104,8 +112,10 @@ FROZEN = frozenset(
     "variant_data_compact_check.png",
     "variant_quad_wide.png",
     "variant_redesign_matrix.png",
+    "variant_redesign_quad.png",
     "variant_redesign_single_panel.png",
     "variant_selection_check.png",
+    "variant_selection_fail.png",
     "variant_tab_read_wide.png",
     "variant_tab_visual.png",
     "variant_tab_visual_wide.png",
@@ -117,6 +127,7 @@ FROZEN = frozenset(
     "verify_topbar_199_r3.png",
     "vmode_flags.png",
     "vmode_link.png",
+    "vtabs_config_check.json",
     "vtabs_config_full.png",
     "vtabs_config_narrow.png",
     "vtabs_gate_one.png",

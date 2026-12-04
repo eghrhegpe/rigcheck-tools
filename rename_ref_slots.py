@@ -24,6 +24,7 @@ import sys
 from pathlib import Path
 
 import slots
+from rigcheck_util import ledger_path, auto_bind_root  # 账本权威在 dist（2026-12-03）
 
 RENAMES = [("原始立绘", "权威源立绘"), ("views", "三视图输入源")]
 
@@ -57,7 +58,7 @@ def run(root: Path, write: bool) -> int:
     for ad in sorted(root.iterdir()):
         if not ad.is_dir() or ad.name.startswith((".", "_")):
             continue
-        aj = ad / "asset.json"
+        aj = ledger_path(ad, auto_bind_root(root))   # 账本在 dist 时读回 dist 写回 dist
         data = json.loads(aj.read_text(encoding="utf-8")) if aj.is_file() else None
         todo = []
         for holder in _ref_dirs(ad):

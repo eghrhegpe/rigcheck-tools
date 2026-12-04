@@ -25,42 +25,55 @@ from rigcheck_util import pad as _pad  # noqa: E402  纯 Python 侧唯一实现�
 from rigcheck_util import implicit_main_outfit  # noqa: E402  顶层主服装隐式服装（docs/716）
 from rigcheck_util import repo_rel, resolve  # noqa: E402  指针路径写侧相对化 + 读侧对偶（docs/217）
 from rigcheck_util import rule_rev  # noqa: E402  当前判据版本（AST 读常量，不 import 判据文件）
+from rigcheck_util import REPO_ROOT, reports_root, effective_tool_root  # noqa: E402  reports 只住工具仓，与资产根无关（六仓分治）
 
 
 def _mt(p: Path) -> datetime:
     return datetime.fromtimestamp(p.stat().st_mtime).astimezone()
 
 
-_SHA_MANIFEST: dict | None = None
+_SHA_MANIFEST: tuple | None = None   # (清单绝对路径, mtime_ns, size, {rel: sha}) —— 键带数据源指纹
 
 
-def _load_sha_manifest(root: Path) -> dict:
+def _load_sha_manifest(tool_root: Path) -> dict:
     """backup_manifest.sha256 → {仓库相对路径(正斜杠): sha256}。
 
     陈旧判据的复核依据：mtime 新于固化时间只说明「文件被动过」，
     拷贝/备份盘同步也会改 mtime 而不改内容 —— 只有 sha256 变了才是真重导。
     读不到清单时退化为 mtime-only（判据变弱但不会误杀）。
+
+    R38-F40：缓存原来只有 `is not None` 一个条件、**永不失效**。同进程第二次 status
+    （`run.py status` 后接 `brief`，或循环里反复调 scan_tree）会拿第一次的旧清单判
+    `stale_baseline=manifest` 分支 —— 这期间 backup_manifest 重算过也看不到。
+    现按清单文件的 (mtime_ns, size) 失效：缓存键跟数据源走，重算立刻生效；
+    清单不存在/读不出时**不写缓存**（退化 mtime-only，下次出现能读到）。
     """
     global _SHA_MANIFEST
-    if _SHA_MANIFEST is not None:
-        return _SHA_MANIFEST
-    out: dict = {}
-    cands = [root / "_rigcheck" / "reports" / "backup_manifest.sha256",
+    cands = [reports_root(tool_root) / "backup_manifest.sha256",
              Path(__file__).resolve().parent / "reports" / "backup_manifest.sha256"]
     for cand in cands:
         try:
-            for line in cand.read_text(encoding="utf-8").splitlines():
-                line = line.strip()
-                if not line:
-                    continue
-                h, _, p = line.partition("  ")
-                if len(h) == 64 and p:
-                    out[p.replace("\\", "/")] = h.lower()
-            break
+            st = cand.stat()
+        except OSError:
+            continue
+        key = (str(cand), st.st_mtime_ns, st.st_size)
+        if _SHA_MANIFEST is not None and _SHA_MANIFEST[0] == key:
+            return _SHA_MANIFEST[1]
+        try:
+            text = cand.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
-    _SHA_MANIFEST = out
-    return out
+        out: dict = {}
+        for line in text.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            h, _, p = line.partition("  ")
+            if len(h) == 64 and p:
+                out[p.replace("\\", "/")] = h.lower()
+        _SHA_MANIFEST = (key, out)
+        return out
+    return {}
 
 
 def _sha256(p: Path) -> str | None:
@@ -69,7 +82,11 @@ def _sha256(p: Path) -> str | None:
 
 
 def _stage_of(stem: str) -> int:
-    """绑定成品文件名 → 阶段：tex*/textured*→S5，animated→S4，rigged→S2。"""
+    """绑定成品文件名 → 阶段：tex*/textured*→S5，animated→S4，rigged→S2。
+
+    **只对绑定侧交付件成立**（调用点只扫 deliver_subdirs 的 .blend/.glb）；
+    生成侧中间态（白模/贴图/焊死）不走本函数——那两套状态编号已分治（ADR-007：
+    生成侧 G0–G4 记 files.stage_gen，绑定侧 S4–S6 记 files.stage）。"""
     n = stem.lower()
     if "tex" in n:
         return 5
@@ -105,6 +122,37 @@ def _parse_pointer(text: str):
     return None, None
 
 
+def _next_step_from_lines(lines) -> str:
+    """说明.md「下一步」的落点原文（阶段指针的手写段）——纯函数，吃行列表。
+
+    旧正则 `下一步[^\\n]*\\n` 命中**正文里任何一句**「…下一步入口…」再取它的下一行，
+    于是莲打印出 `> （docs/116-tripo_mesh_redo_line…` 这种断句（1005 §七 信息差一族）：
+    派生层抓到半截引用，读者以为那才是当前落点。改判据：**只认「下一步」出现在行首**
+    （标题 / 粗体段首 / 列表项）的行，取该行「下一步」之后或紧随其后的首个正文行；
+    剥掉引用符与列表符；抓不到就返回空串——宁缺不假。
+
+    搬家（2026-12-04）：判据从 run.py 移到这里作单源，scan_asset 读权威日记时顺带算出
+    `rec["next_step"]`，brief 直接取它——别再在 hub 根下用 `root / rec["dir"]` 重拼目录
+    （资产住嵌套仓时那条路不存在，旧版因此静默丢「下一步」行）。
+    """
+    for i, ln in enumerate(lines):
+        s = ln.strip().lstrip(">").strip()
+        s = re.sub(r"^#+\s*", "", s)
+        s = re.sub(r"^[-*]\s+", "", s)
+        s = re.sub(r"^\*\*\s*", "", s)
+        if not s.startswith("下一步"):
+            continue
+        seg = s.split("：", 1)[1] if "：" in s else ""
+        seg = seg.strip().strip("*").strip()
+        if len(seg) >= 4:
+            return seg
+        for nxt in lines[i + 1:i + 4]:          # 整行只是标题 → 取后面首个正文行
+            t = nxt.strip().lstrip(">").strip()
+            if t and not t.startswith(("#", "|", "```", "-")):
+                return t
+    return ""
+
+
 _LISTING = {}   # {str(dir): (mtime_ns, [(name, is_dir)])}，_listing() 的进程内缓存，scan_tree 开头清一次
 
 _ASSET_MARKERS = ("asset.json", "说明.md", slots.DELIVER_CANON, slots.GEN_SRC,  # 槽位名走 slots.py（单一事实源）
@@ -135,20 +183,17 @@ def _listing(d: Path) -> list:
     return entries
 
 
-def _mesh_files(d: Path, ext: str, seen: set | None = None) -> list:
-    """资产目录下全部 `ext` 输入件（不管目录叫什么名字、在第几层）。
+def _mesh_files_by_outfit(d: Path, ext: str) -> dict:
+    """资产目录下的 `ext` 输入件，**按服装层分组**：`{服装名 or None: [路径...]}`。
 
-    避开名录枚举：模型目录的命名法还在演进（`obj原始模型` → `obj原始模型（混元3d-3.0）`
-    → `生成源（tripo3d-p2）/智能网格/v1`，docs/148 三层），按目录名或固定深度匹配
-    永远追不上。改用文件系统事实：路径上有 .obj 就是 obj 输入侧。
-    排除 `.work`（中间件）与 `绑定成品`（那里是交付件，不是输入），
-    以及生成源整棵内名为 `_split` 的分件夹（R19-S4，见下方注释）。
-    R18-F1：v3 层二/层三把件埋到两层以下，旧一层直扫实测漏掉 6 资产
-    （丛雨 obj_count=0 / 百可花 _source_tri=None），改整树收集。
-    服装层（docs/138：含 参考图/绑定成品/生成源 的一级子目录）本身不是模型，
-    但其内部 `生成源（…）/…` 子树是**该服装的模型输入侧**（docs/713 B 方案）：
-    进入服装层只收生成源子树，参考图/绑定成品/散落分件素材仍排除。
-    存量 12 资产的服装层内均无生成源目录，此改动对存量零行为差。
+    None 键 = 不住在任何服装层里的输入件（顶层 `生成源（…）`/LEGACY 平铺目录）。
+
+    R42-F5（2026-12-04 拍板：obj_count 口径 = **逐服装层各算**）的发现层实现。
+    为什么必须与 `_mesh_files` 同源：两份发现逻辑必然漂——`test_variant_scan` 的
+    五个策略副本就是这么废掉的（副本在服装层 case 上 0≠生产 2，真树段还照打 ✓）。
+    故 `_mesh_files` 反过来由本函数 flatten（见其函数体），本文件只有这一处遍历。
+
+    口径本身的口径说明（为什么「逐服装层」而不是「逐资产求和」）见 docs/739 §4.21。
     """
     def _collect_model_tree(base: Path):
         # R19：排除 _split/ 分件夹——莲实测 智能网格/3-拆件/_split/{arms,face…}.obj
@@ -159,7 +204,7 @@ def _mesh_files(d: Path, ext: str, seen: set | None = None) -> list:
                 if q.is_file() and q.suffix.lower() == ext
                 and "_split" not in q.relative_to(base).parts]  # R20-F1: 只看 base 以下分量，仓库路径含 _split 不误杀
 
-    out = []
+    groups: dict = {}
     for name, isd in _listing(d):
         if not isd or name.startswith((".", "_")) or slots.is_deliver(name):
             continue
@@ -172,20 +217,39 @@ def _mesh_files(d: Path, ext: str, seen: set | None = None) -> list:
                 # 绑定成品/散件）按旧口径不收——避免把这层当普通目录深挖误收分件。
                 for oname, oisd in _listing(p):
                     if oisd and (oname == "生成源" or oname.startswith("生成源")):
-                        out += _collect_model_tree(p / oname)
+                        groups.setdefault(name, []).extend(_collect_model_tree(p / oname))
             elif name == "生成源" or name.startswith("生成源"):
                 # 生成源整棵都算输入侧（层二选项/层三变体都在里面）。
-                out += _collect_model_tree(p)
+                groups.setdefault(None, []).extend(_collect_model_tree(p))
             else:
                 # 其他目录（LEGACY 旧名 / 未识别）：旧口径只看一层，保持不加深挖
                 # ——LEGACY 件历史平铺，加深会连带 .work 外的杂项目录
                 # 旧版这里 `p.iterdir()` 走两遍（先 any 再列表推导），改一次清单
-                hits = [p / n for n, i in _listing(p)
-                        if not i and Path(n).suffix.lower() == ext]
-                out += hits
+                groups.setdefault(None, []).extend(
+                    p / n for n, i in _listing(p)
+                    if not i and Path(n).suffix.lower() == ext)
         except PermissionError:
             continue
-    return out
+    return groups
+
+
+def _mesh_files(d: Path, ext: str, seen: set | None = None) -> list:
+    """资产目录下全部 `ext` 输入件（不管目录叫什么名字、在第几层）。
+
+    避开名录枚举：模型目录的命名法还在演进（`obj原始模型` → `obj原始模型（混元3d-3.0）`
+    → `生成源（tripo3d-p2）/智能网格/v1`，docs/148 三层），按目录名或固定深度匹配
+    永远追不上。改用文件系统事实：路径上有 .obj 就是 obj 输入侧。
+    排除 `.work`（中间件）与 `绑定成品`（那里是交付件，不是输入），
+    以及生成源整棵内名为 `_split` 的分件夹（R19-S4）。
+    R18-F1：v3 层二/层三把件埋到两层以下，旧一层直扫实测漏掉 6 资产
+    （丛雨 obj_count=0 / 百可花 _source_tri=None），改整树收集。
+    服装层（docs/138：含 参考图/绑定成品/生成源 的一级子目录）本身不是模型，
+    但其内部 `生成源（…）/…` 子树是**该服装的模型输入侧**（docs/713 B 方案）：
+    进入服装层只收生成源子树，参考图/绑定成品/散落分件素材仍排除。
+
+    实现 = `_mesh_files_by_outfit` 的 flatten（R42-F5：单源，别再写第二套发现逻辑）。
+    """
+    return [f for files in _mesh_files_by_outfit(d, ext).values() for f in files]
 
 
 def _is_outfit_dir(d: Path) -> bool:
@@ -265,6 +329,12 @@ def is_deliver_ptr(raw: str) -> bool:
     return slots.is_deliver_ptr(raw)
 
 
+# ledger_path / auto_bind_root 单源在 rigcheck_util（2026-12-03 收口：全仓 ~10 个工具都要
+# 跨根认 dist 账本，放本模块会让不 import status_scan 的脚本各自再抄一份）。此处保留
+# 模块级名字给既有调用方（run.py / viewer_serve.py / 测试）dot 取用。
+from rigcheck_util import ledger_path, auto_bind_root  # noqa: E402,F401
+
+
 # ── 素材标记（A7，docs/1006 §四）─────────────────────────────────────────────
 # 资产根 `素材.json` = 「此目录的生成件按素材收、不走 S1 起的验收」的机读出口。
 # NOT_DELIVERED 的行动行写了「或明确标为素材」但此前全仓没有这个出口——3 件实测
@@ -286,7 +356,7 @@ def load_material(d: Path) -> dict | None:
         return None
 
 
-def _renders_for(root: Path, d: Path, data: dict | None) -> list:
+def _renders_for(root: Path, d: Path, data: dict | None, tool_root: Path | None = None) -> list:
     """各阶段渲染落点单一事实源（docs/158）。只登记磁盘真实存在的资源。
 
     每项 {stage, role, label, path, url, available, note}：
@@ -296,12 +366,16 @@ def _renders_for(root: Path, d: Path, data: dict | None) -> list:
     匹配一律用严格目录名（AGENTS「目录即归属」），不复用前端 token 模糊匹配，避免跨资产误关联。
     """
     adir = d.name
-    reports = root / "_rigcheck" / "reports"
+    tool_root = Path(tool_root or REPO_ROOT)
+    reports = reports_root(tool_root)
     out = []
 
-    def add(stage, role, label, rel=None, note=None):
+    def add(stage, role, label, rel=None, note=None, base=None):
+        # rel 有两种口径：仓库根相对（`_rigcheck/reports/...` → 工具根）、资产相对
+        # （`<资产>/三视图/...` → 资产根）。六仓分治后两者不再是同一个根，按 base 选。
         p = Path(rel) if rel else None
-        exists = bool(p and (root / p).is_file())
+        b = Path(base) if base else root
+        exists = bool(p and (b / p).is_file())
         out.append({"stage": stage, "role": role, "label": label,
                     "path": (p.as_posix() if p else None),
                     "url": ("/" + p.as_posix() if exists else None),
@@ -346,7 +420,8 @@ def _renders_for(root: Path, d: Path, data: dict | None) -> list:
                     views.append({"tag": meta.get("tag"), "view": Path(x).stem.split("_")[-1],
                                   "path": f"_rigcheck/reports/{adir}_parts/{x}"})
     add("S1", "cover", "3D 分色正面（封面主图）", cover_rel,
-        None if cover_rel else "无 part_color 分色图：变体页点「渲这版」生成（需 Blender）")
+        None if cover_rel else "无 part_color 分色图：变体页点「渲这版」生成（需 Blender）",
+        base=tool_root)
     out[-1]["views"] = views[:8]
 
     # ── S1–S2 / S2–S3 / S5：严格 reports/<stage>/<adir>/ ──
@@ -357,14 +432,14 @@ def _renders_for(root: Path, d: Path, data: dict | None) -> list:
     ):
         sub = reports / role / adir
         hit = next((p for p in sorted(sub.glob(pat))), None) if sub.is_dir() else None
-        add(stage, role, label, hit.relative_to(root).as_posix() if hit else None,
-            None if hit else f"无 {role} 读数：{role} 目录为空")
+        add(stage, role, label, hit.relative_to(tool_root).as_posix() if hit else None,
+            None if hit else f"无 {role} 读数：{role} 目录为空", base=tool_root)
         if hit:
             out[-1]["count"] = len(list(sub.glob(count_pat)))
 
     # ── S4 动作：无独立落点，只有 anim_video 序列帧；不把整段帧伪称「最坏形变专图」──
     worst_frame = None
-    am = data.get("checks", {}).get("anim_probe") if data else None
+    am = (data.get("checks") or {}).get("anim_probe") if data else None
     if isinstance(am, dict):
         by = am.get("by_action") or {}
         worst_frame = next((v.get("worst_frame") for v in by.values() if v.get("worst_frame")), None)
@@ -473,7 +548,8 @@ def _dimensions_for(d: Path, data: dict | None, rec: dict) -> tuple:
     return outfits, generations
 
 
-def _resolve_ptr(root: Path, d: Path, raw: str, bind_root: Path | None = None):
+def _resolve_ptr(root: Path, d: Path, raw: str, bind_root: Path | None = None,
+                 ledger_home: Path | None = None):
     """交付指针 → (path 字符串, 命中的 Path 或 None)。
 
     绝对 / 树根相对 / 资产目录相对三种写法按同一顺序找第一个存在的（scan_asset 与
@@ -483,14 +559,21 @@ def _resolve_ptr(root: Path, d: Path, raw: str, bind_root: Path | None = None):
     资产相对 `绑定工作区（tripo-p2.0）/x.blend` → bind_root/资产名/…；
     树根相对 `千恋万花-丛雨/绑定成品/x.blend` → bind_root/千恋万花-丛雨/…。
     查序：先原有两处（同根形状不变、判据不漂），再跨根两处。
+
+    账本搬家（2026-12-04）：指针**丢失时的显示基准**跟账本的家走（ledger_home =
+    权威 asset.json 所在树根）。dist 账本写的是 dist 根相对路径，若红字仍按扫描根
+    （资源区）拼出来，等于指着一张「往资源区塞绑定成品」的假地图找丢失件——判词没错，
+    路径在误导。命中时不受影响（hit 就是真位置）。
     """
     pp = Path(raw)
     cands = [pp] if pp.is_absolute() else [root / raw, d / raw]
     if bind_root is not None:
         cands += [bind_root / raw, bind_root / d.name / raw]
     hit = next((c for c in cands if c.exists()), None)
+    miss = ledger_home / raw if (hit is None and ledger_home is not None and not pp.is_absolute()) \
+        else cands[0]
     # 存仓内相对（AGENTS「路径只写仓库相对路径」）；hit 仍是绝对 Path 供 exists/mtime 用
-    return repo_rel(str(hit or cands[0])), hit
+    return repo_rel(str(hit or miss)), hit
 
 
 def _index_binding(bind_root: Path | None) -> dict:
@@ -550,9 +633,10 @@ def _prehash_pointers(root: Path, dirs, bind_root: Path | None = None) -> dict:
     """
     paths = set()
     for d in dirs:
-        aj = d / "asset.json"
+        aj = ledger_path(d, bind_root)
         if not aj.exists():
             continue
+        home = bind_root if (bind_root and aj.parent != d) else root
         try:
             files = (json.loads(aj.read_text(encoding="utf-8")).get("files") or {})
         except Exception:
@@ -565,7 +649,7 @@ def _prehash_pointers(root: Path, dirs, bind_root: Path | None = None) -> dict:
             for key in ("blend", "glb"):
                 raw = block.get(key)
                 if raw:
-                    ptr, hit = _resolve_ptr(root, d, raw, bind_root)
+                    ptr, hit = _resolve_ptr(root, d, raw, bind_root, ledger_home=home)
                     if hit:
                         paths.add(ptr)   # 键必须与 scan_asset 查表用的 ent["path"] 同形（都是 repo_rel）
     if not paths:
@@ -677,16 +761,25 @@ def load_adrs(root: Path) -> list:
 
 def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
                adrs: list | None = None, invar: bool = False,
-               bind_root: Path | None = None, bind_index: dict | None = None) -> dict:
+               bind_root: Path | None = None, bind_index: dict | None = None,
+               tool_root: Path | None = None) -> dict:
+    """`root` = 资产根（账本/指针/说明）；`tool_root` = 工具仓根（reports/docs）。
+
+    六仓分治前两者恒等，故旧代码全程用 `root`；分治后资产目录住 rigcheck-assets/
+    rigcheck-dist，而 reports 只住主仓的 `_rigcheck/`。混用会把 UV/贴图读数全数成 0。
+    """
     rec = {"dir": d.name, "flags": [], "actions": [], "out_of_layer": 0}
     pre_sha = pre_sha or {}
+    tool_root = effective_tool_root(root, tool_root)   # 显式 > 单仓探测 > REPO_ROOT（单源在 util）
 
     def flag(level, code, msg):
         rec["flags"].append({"level": level, "code": code, "msg": msg})
 
     # ── asset.json ──
     data = None
-    aj = d / "asset.json"
+    aj = ledger_path(d, bind_root)
+    # 账本搬家（2026-12-04）：指针丢失的显示基准 = 权威账本所在树根（dist 账本用 dist 路径）
+    ptr_home = bind_root if (bind_root and aj.parent != d) else root
     if aj.exists():
         try:
             data = json.loads(aj.read_text(encoding="utf-8"))
@@ -739,7 +832,7 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
             ent = {"raw": raw, "exists": None, "mb": None, "mtime": None, "path": None,
                    "stale": None}
             if raw:
-                ent["path"], hit = _resolve_ptr(root, d, raw, bind_root)
+                ent["path"], hit = _resolve_ptr(root, d, raw, bind_root, ledger_home=ptr_home)
                 if hit:
                     ent["exists"] = True
                     ent["mb"] = round(hit.stat().st_size / 1048576, 1)
@@ -764,6 +857,16 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
                         flag("yellow", "VRM_MISSING",
                              f"{label}.vrm → {ent['path']} 不存在：重跑 "
                              f"python _rigcheck\\run.py vrm <glb> --out {ent['path']}")
+                    elif key == "glb" and (
+                            (rec["files"].get("blend") or {}).get("exists") is True
+                            or (out.get("blend") or {}).get("exists") is True):
+                        # 12-04 拍板（docs/742 云开）：glb 是 blend 的派生产物（blend→导出），
+                        # 工程源 blend 在库时 glb 缺失 = 待重建而非交付丢失 → 降黄旗，
+                        # 重建通道 run.py glb-export（只导主网格+骨架，不重跑 deliver/不洗 known_limits）
+                        flag("yellow", "GLB_REBUILDABLE",
+                             f"{label}.glb → {ent['path']} 不存在但 blend 工程源在库：glb 为派生件，"
+                             f"重建 python _rigcheck\\run.py glb-export <blend> <该路径>；"
+                             f"交付验收前需重建并复核指针 sha")
                     else:
                         flag("red", "DELIVERABLE_MISSING",
                              f"{label}.{key} → {ent['path']} 不存在"
@@ -791,7 +894,7 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
         if not raw:
             continue
         ent = {"raw": raw, "exists": None, "mb": None, "mtime": None, "path": None}
-        ent["path"], hit = _resolve_ptr(root, d, raw, bind_root)
+        ent["path"], hit = _resolve_ptr(root, d, raw, bind_root, ledger_home=ptr_home)
         if hit:
             ent["exists"] = True
             ent["mb"] = round(hit.stat().st_size / 1048576, 1)
@@ -810,7 +913,7 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
     #      ② backup_manifest.sha256 —— 全树重算的快照，doctor 每次覆盖，只能证明
     #         「距上次重算以来没变」：真重导只要跑过一次 doctor 就会被洗成 copy_only。
     #    有 ① 时只用 ①；只有 ② 时判据降级并另发 STALE_NO_FROZEN_SHA（黄）。
-    sha_man = _load_sha_manifest(root)
+    sha_man = _load_sha_manifest(tool_root)
     for key in ("blend", "glb"):
         _check_file_staleness(rec["files"][key], files, "files", key,
                               pre_sha, sha_man, flag, rec["generated"], d.name)
@@ -885,6 +988,8 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
         "deform_probe": ("probe_deform",),
         "deform_pose": ("probe_deform",),
         "anim_probe": ("anim_probe", "glb_probe"),
+        # S3 白模总判定（R41-F2）：S4 入口证据，与 glb_gate 同款比对。
+        "s3gate": ("s3gate",),
     }
     for _ck, _srcs in _rev_srcs.items():
         _blk = _checks.get(_ck)
@@ -915,6 +1020,60 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
                 flag("yellow", "RULE_REV_OLD",
                      f"checks.{_ck}.rule_deps.{_dep_key} 记 {_dep_have}，当前判据是 {_dep_cur}"
                      f"——判据侧改过（{_dep_key}），这份读数的判词可能已过期；重跑该读数即可")
+
+    # ── S3 判定未固化（R41-F2）──
+    #    S4 是绑定入口；资产已到 S4/S5 而 checks.s3gate 缺失 = 「S3 已过」只有人记得。
+    #    存量件普遍缺（本机制 2026-12-04 才落地）——黄旗信息位，不是坏件。
+    _stage_num = 0
+    for _st in [files.get("stage")] + [b.get("stage") for b in
+                                       (files.get("outfits") or {}).values()
+                                       if isinstance(b, dict)]:
+        _m = re.search(r"S(\d+)", str(_st or ""))
+        if _m:
+            _stage_num = max(_stage_num, int(_m.group(1)))
+    if _stage_num >= 4 and not isinstance(_checks.get("s3gate"), dict):
+        flag("yellow", "S3GATE_NOT_FROZEN",
+             "已到 S4+ 但 checks.s3gate 缺失——「S3 白模判定已过」没有机器证据，"
+             "S4 入口只能靠人记得先跑。补法：python _rigcheck\\run.py s3gate <S3基准件> "
+             "--json reports\\s3gate\\<件名>.json，再 manifest.py --s3gate 该报告"
+             "（存量件普遍缺，属已知历史，不是坏件）")
+
+    # ── 贴图观感五项（fv_*）登记状态（R41-F1）──
+    #    S3.5检查.json 是人工观感清单的唯一落点（docs/204、docs/1007）；此前 deliver/status
+    #    完全不读它，观感判据在 S3.5/S5/交付三处各活一次。这里只做信息位（黄旗）：
+    #    有文件 → 点名未结清项；没文件且已到 S4+ → 登记缺位（零 UV 特例可忽略）。
+    _s35p = None
+    # 资产根枚举走单源（嵌套/平级六仓布局都认 docs/753）；d 是资产目录本身，排在最前保持原语义。
+    from rigcheck_util import asset_dir_candidates as _adc
+    for _base in (d, *(_r / d.name for _r in _adc(root))):
+        if (_base / "S3.5检查.json").is_file():
+            _s35p = _base / "S3.5检查.json"
+            break
+    _s35_outfit = None   # 12-04：卡登记的服装，供前端默认落点对齐（1642 行 _dimensions_for 后校验）
+    if _s35p is not None:
+        try:
+            _s35 = json.loads(_s35p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            flag("yellow", "S35_CHECK_BAD", "S3.5检查.json 解析失败——贴图观感登记表损坏")
+        else:
+            _s35_outfit = str(_s35.get("outfit") or "").strip() or None
+            _rows = [c for c in (_s35.get("checks") or []) if isinstance(c, dict)]
+            # 未结清 = status 未 pass 或 verdict 仍是「有嫌疑/不确定」。
+            # 后者防手改表把 status 写成 pass、却留着 suspect 的三态（写回端点本身不会产生这种组合）。
+            _open = [str(c.get("id") or "?") for c in _rows
+                     if str(c.get("id") or "").startswith("fv_")
+                     and (c.get("status") in ("missing", "partial")
+                          or c.get("verdict") in ("suspect", "uncertain"))]
+            _pass = sum(1 for c in _rows if c.get("status") == "pass")
+            if _open:
+                flag("yellow", "S35_FV_OPEN",
+                     f"贴图观感五项未结清：{', '.join(_open)}"
+                     f"（S3.5检查.json 共 {_pass}/{len(_rows)} 通过）——观感结论是人工出口，"
+                     "交付前逐项问用户并写回对应 fv_* 项")
+    elif _stage_num >= 4:
+        flag("yellow", "S35_CHECK_ABSENT",
+             "已到 S4+ 但资产根无 S3.5检查.json——贴图观感五项（接缝/颜色/串色/糊/四视图）"
+             "没有登记处（零 UV/生成端直出贴图特例可忽略；规范 docs/1007、s3.5-texture）")
 
     # ── 绑定成品版本链（排除 .blend1 备份；标出 asset.json 指向的那个）──
     # 多服饰：顶层 绑定成品/ 归 primary_outfit；各服装层 绑定成品/ 单独归该服装，
@@ -1048,14 +1207,26 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
     # 台账 R21-F3）。契约：版本链里每个 S5 glb 件必须有 reports/uv/<资产>/<件名>_uv.json；
     # 缺失 → 黄标 + 补跑命令。陈旧判据只能用 mtime（uv JSON 无 sha 字段），故只进行动提示：
     # GLB 比读数新 = 重导后没重跑 glb_uv_peek。
-    uv_dir = root / "_rigcheck" / "reports" / "uv" / d.name
+    # 六仓分治：reports 只住工具仓，不能用资产根拼（根错位曾把 146 份读数全数成 0）。
+    uv_root = reports_root(tool_root)
+    uv_dir = uv_root / "uv" / d.name
     # 195：把「本资产有几份 UV 读数」记进 rec，供 viewer 的 UV 页门禁用——
     # 「指针 ≥S5」是阶段口径，但 UV 读数由 variant_scan 认 files.glb 指针跑，S4 指针件也常有读数
     # （实测 8 件有读数的资产里 5 件指针停在 S4，页面把有数据的资产全锁在门外）。
     rec["uv_reports"] = len(list(uv_dir.glob("*.json"))) if uv_dir.is_dir() else 0
+    if rec["uv_reports"] == 0:
+        # 静默 0 哨兵：权威根下没数，但资产根/主仓根下有 → 读数落错根或读侧挑错根。
+        #  viewer 认 uv_reports===0 置灰 UV 页，此前这类错位全程无一处报错。
+        stray = next((p for p in (root / "_rigcheck" / "reports" / "uv" / d.name,
+                                  REPO_ROOT / "_rigcheck" / "reports" / "uv" / d.name)
+                      if p != uv_dir and p.is_dir() and any(p.glob("*.json"))), None)
+        if stray:
+            flag("yellow", "UV_REPORTS_PATH_MISMATCH",
+                 f"权威 reports/uv/{d.name}/ 无读数，但 {repo_rel(stray) or stray} 下有 "
+                 f"{len(list(stray.glob('*.json')))} 份：读数落错根，viewer 的 UV 页会据此置灰")
     # 210：贴图结构读数计数（同 uv_reports 口径），供 viewer 贴图页门禁。
     # 读数由 glb_texture_peek.py --json 产出到 reports/texture/<资产>/。
-    tex_dir = root / "_rigcheck" / "reports" / "texture" / d.name
+    tex_dir = uv_root / "texture" / d.name
     rec["texture_reports"] = len(list(tex_dir.glob("*.json"))) if tex_dir.is_dir() else 0
     for v in rec["versions"]:
         if v["stage"] != 5 or ".glb" not in v["exts"]:
@@ -1064,7 +1235,7 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
         uj = uv_dir / f"{v['name']}_uv.json"
         if not uj.is_file():
             try:
-                uj_rel = str(uj.relative_to(root)).replace("\\", "/")
+                uj_rel = str(uj.relative_to(tool_root)).replace("\\", "/")
             except ValueError:
                 uj_rel = str(uj)
             _glb_rel = (v.get("dir") or f"{d.name}/绑定成品").replace("\\", "/")
@@ -1081,9 +1252,16 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
     # 控制台 F2 变体页不知道该扫哪个目录；asset.json 侧 generation.variants 有 --gen-variant
     # 但从未用过）。路径=仓库根相对，正斜杠，与 files.*.raw 同口径。
     # 147 B4：先收件清单，目录归组复用之（旧版 _has_mesh_dirs 内部再扫一遍 = 每资产双 walk）
-    objs = _mesh_files(d, ".obj")            # R18-F1：v3 多层件清单（目录≠件，丛雨智能网格/一目录四变体）
+    # R42-F5：口径 = 逐服装层各算。一次分组遍历同时得出「合计」和「分组」，
+    # 别为了分组再 `_mesh_files` 一遍（两遍遍历 = 两套读数迟早分家的起点）。
+    _obj_groups = _mesh_files_by_outfit(d, ".obj")
+    objs = [f for files in _obj_groups.values() for f in files]   # R18-F1：v3 多层件清单（目录≠件，丛雨智能网格/一目录四变体）
     _mdirs = _has_mesh_dirs(d, ".obj", files=objs)
     rec["obj_count"] = len(objs)
+    # 逐服装层计数：`name=None` = 不住在任何服装层里的顶层输入件（诊断上要能分辨，
+    # 否则「合计 19」看不出是 4 套各 4 件还是 1 套 19 件——R42-F5 的原始病灶）。
+    rec["obj_by_outfit"] = [{"name": k, "obj_count": len(v)}
+                            for k, v in _obj_groups.items() if v]
     # R27（docs/704）：GLB 输入件也要有清单。此前 model_dirs 只扫 .obj，纯 GLB 生成源
     # （Tripo 智能网格）只有一个 upstream_glb 计数、变体页无法登记。同目录同 stem 已有
     # OBJ 的 GLB 不重复登记（OBJ 是白模交换腿规范件，避免同一版算两次）。
@@ -1135,21 +1313,48 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
                           if x.is_dir() and x.name.endswith("三视图"))
 
     # ── 说明.md 阶段指针 ──
-    rec["pointer"] = rec["pointer_src"] = None
+    # 日记搬家（2026-12-04，Option A）：说明.md 按阶段拆两本——资源区留 S0–S3.5（生成侧），
+    # 成品区留 S4–S6（绑定侧），与权威账本同树。**阶段指针的权威人读入口 = 权威账本旁边那本**
+    # （files.stage 也在同一本账里，两边必须同树比，否则生成侧日记的 S3.5 会跟成品侧台账 S5
+    # 假冲突）。账本在资产根（老布局/未搬家）时行为一字不变。
+    rec["pointer"] = rec["pointer_src"] = rec["next_step"] = None
+    rec["dir_path"] = repo_rel(d) or str(d)
     sm = d / "说明.md"
+    if aj.parent != d and bind_root is not None:
+        sm = bind_root / d.name / "说明.md"
+    rec["diary"] = repo_rel(sm) or str(sm)   # 权威人读入口落在哪本（brief/报告都按它显示）
+    rec["ledger"] = repo_rel(aj) or str(aj)  # 权威账本落点（brief 读 known_limits 不再二次解析）
     if sm.exists():
         try:
             text = sm.read_text(encoding="utf-8")
         except Exception:
             text = ""
         stage, src = _parse_pointer(text)
+        rec["next_step"] = _next_step_from_lines(text.splitlines()) or None
         if stage is None:
             flag("yellow", "POINTER_MISSING",
                  "说明.md 无 S0-S6 阶段指针（AGENTS 要求写当前 S 几 + 下一步入口）")
         else:
             rec["pointer"], rec["pointer_src"] = stage, src
     else:
-        flag("yellow", "NO_SHUOMING", "缺 说明.md（目录约定）")
+        _where = "" if sm.parent == d else f"（权威账本在 {repo_rel(sm.parent) or sm.parent}，日记须与账本同树）"
+        flag("yellow", "NO_SHUOMING", f"缺 说明.md{_where}（目录约定）")
+
+    # ── 生成侧 G-阶段（ADR-007）：机读真源 = 台账 files.stage_gen（G0–G4）；
+    # 未写时从资源区日记（账本在资产目录的老布局=本目录说明.md）的 G 指针兜底读。
+    # _stage_of 文件名启发式**不再参与**生成侧判定——白模/贴图/焊死的中间态不是绑定阶段能表达的。
+    rec["stage_gen"] = files.get("stage_gen")
+    if rec["stage_gen"] is None and (data is None or "files" in (data or {})):
+        gen_diary = d / "说明.md"
+        if gen_diary.exists():
+            try:
+                gtext = gen_diary.read_text(encoding="utf-8")
+            except Exception:
+                gtext = ""
+            gm = (re.search(r"当前\s*G\s*([0-4])(?:\s*完)?", gtext)
+                  or re.search(r"生成侧[阶段：:]?\s*G\s*([0-4])", gtext))
+            if gm:
+                rec["stage_gen"] = f"G{gm.group(1)}"
 
     # ── 阶段台账（files.stage / files.outfits.<服装>.stage）vs 说明.md 手写指针 ──
     # 判据（docs/1005 §七之二 拍板）：**阶段指针的机读真源在台账、按服装层**；说明.md 那段是人读入口。
@@ -1166,19 +1371,19 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
                 f"该资产的阶段粒度需要写进 017 术语表或改 说明.md 措辞")
         elif led.upper().replace("S", "") != hand.replace("S", ""):
             flag("yellow", "STAGE_LEDGER_CONFLICT",
-                 f"说明.md 阶段指针→{hand}，台账 files.stage={led}："
+                 f"说明.md（{repo_rel(sm) or sm.name}）阶段指针→{hand}，台账 files.stage={led}："
                  "两者必有一处过期——以实物为准改一边"
-                 f"（改台账：python _rigcheck\\manifest.py --asset {d.name} --out {d.name}\\asset.json --stage {rec['pointer']}）")
+                 f"（改台账：python _rigcheck\\manifest.py --asset {d.name} --out {repo_rel(aj) or (d.name + '/asset.json')} --stage {rec['pointer']}）")
     elif data is not None and not rec["stage_ledger"]:
         flag("yellow", "STAGE_LEDGER_MISSING",
              "asset.json 没有 files.stage（阶段指针还只在 说明.md 散文里）："
-             f"python _rigcheck\\manifest.py --asset {d.name} --out {d.name}\\asset.json --stage S{rec.get('pointer') if rec.get('pointer') is not None else '<S 几>'}")
+             f"python _rigcheck\\manifest.py --asset {d.name} --out {repo_rel(aj) or (d.name + '/asset.json')} --stage S{rec.get('pointer') if rec.get('pointer') is not None else '<S 几>'}")
     _no_stage = [k for k, v in sorted((rec["outfit_stages"] or {}).items()) if not v]
     if _no_stage:
         flag("yellow", "STAGE_LEDGER_MISSING",
              f"服装层已建块却没写阶段：{', '.join(_no_stage)}——"
              "多套服装的阶段互不相干，顶层指针代表不了它们（莲实测顶部 S4、水手服段 S3.5）："
-             f"python _rigcheck\\manifest.py --asset {d.name} --out {d.name}\\asset.json --outfit <服装> --stage S<几>")
+             f"python _rigcheck\\manifest.py --asset {d.name} --out {repo_rel(aj) or (d.name + '/asset.json')} --outfit <服装> --stage S<几>")
 
     # ── 证据阶段（asset.json 探针读数 + 版本链，独立于手写指针）──
     checks = (data or {}).get("checks") or {}
@@ -1232,7 +1437,32 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
             "peak_axis": dp.get("peak_axis"),
             "peak_deg": dp.get("peak_deg"),
             "peak_src": "peak" if dp.get("peak_mm") is not None else "worst0",
+            # R38-F6：这份数是「工程里量的」还是「交付件里量的」必须随摘要带出——界面/读表
+            # 的人拿 over_total 对 gate_mm 判量级时，得知道两边可能差 2 倍（莲实测）。
+            "measured_from": dp.get("measured_from"),
+            "readout_caveat": dp.get("readout_caveat"),
+            "non_exported_modifiers": sorted({x.get("type") for x in
+                                              (dp.get("non_exported_modifiers") or [])
+                                              if isinstance(x, dict)}),
         }
+        # R38-F6：AGENTS 硬规矩是「交付数字只认 GLB」，但固化通道原先不记出处 →
+        # .blend 侧读数可以一路绿灯进 asset.json。三条判读：
+        #   ① 明确标了「偏乐观」（.blend + 有非导出修改器）→ 红：这份数不能用；
+        #   ② 有非导出修改器但没标（老固化器写的）→ 红：同样的病，只是没留痕；
+        #   ③ 看不出出处 → 黄：可能一直是 .blend 侧，重跑 deliver 即可补。
+        _neb = sorted({x.get("type") for x in (dp.get("non_exported_modifiers") or [])
+                       if isinstance(x, dict)})
+        if dp.get("readout_caveat") == "blend_side_optimistic" or (
+                _neb and dp.get("measured_from") != "glb"):
+            flag("red", "DEFORM_BLEND_SIDE_OPTIMISTIC",
+                 f"形变读数是 .blend 侧量的，且工程里有 {len(_neb)} 类修改器 glTF 不导出"
+                 f"（{', '.join(_neb)}）→ 引擎里没有这些形变，over_total/peak_mm 偏乐观，"
+                 f"不能当交付数。补法：重跑 deliver（形变步见非骨架修改器即自动切 GLB 侧）")
+        elif not dp.get("measured_from"):
+            flag("yellow", "DEFORM_SOURCE_UNRECORDED",
+                 "形变段没记读数出处（measured_from）：分不清 over_total/peak_mm 量的是 .blend "
+                 "工程还是交付 GLB——修改器栈不导出、每顶点>4 骨被裁剪归一，两边实测可差 2 倍"
+                 "（AGENTS 硬规矩「交付数字只认 GLB」）。补法：重跑 deliver，固化后带 measured_from=glb")
         if dp.get("peak_mm") is None:
             flag("yellow", "PEAK_NO_TOTAL",
                  f"形变段没固化 peak_mm：台账「形变最坏」显示的是 worst[0]（按超线边排序的首条），"
@@ -1283,7 +1513,7 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
     # 对不上时不认领；多份读数按 mtime 取最新，并留全清单供界面标「非指针件」。
     seam_files = []
     try:
-        rep_dir = root / "_rigcheck" / "reports"
+        rep_dir = reports_root(tool_root)
         for f in sorted(rep_dir.glob("*_seam*.json")):
             try:
                 sd = json.loads(f.read_text(encoding="utf-8"))
@@ -1397,12 +1627,27 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
             ent["exists"] is False
             for block in rec["outfit_files"].values() for ent in block.values())
         if _missing_deliv:
-            rec["actions"].append("交付成品丢失：找回原文件，或回 S2 重出（deliver --poses + --note）")
+            # 12-04 拍板（docs/742 云开）：有 blend 工程源 = glb 可重建，动作指向 deliver；
+            # 连 blend 也没了才是真丢失，回 S2 重出。主块任一 blend 在、或任一服装块
+            # 自带 blend 在，都算「有源」——别让服装块缺 blend 误指主块 blend 重建
+            _blend_avail = ((rec["files"].get("blend") or {}).get("exists") is True
+                            or any((b.get("blend") or {}).get("exists") is True
+                                   for b in rec["outfit_files"].values()))
+            if _blend_avail:
+                rec["actions"].append("glb 缺失（派生件，blend 工程源在库）："
+                                      "重跑 deliver --poses（完整验收，固化指针 sha）；"
+                                      "仅预览可 glb-export 快导")
+            else:
+                rec["actions"].append("交付成品丢失：找回原文件，或回 S2 重出（deliver --poses + --note）")
 
     # ── 渲染落点单一事实源（docs/158）：前端只读此清单，不再各页硬编码路径 ──
-    rec["renders"] = _renders_for(root, d, data)
+    rec["renders"] = _renders_for(root, d, data, tool_root)
     # ── 资产两级归属维度（docs/159）：服装 refs.outfits / 生成源目录名，只读派生 ──
     rec["outfits"], rec["generations"] = _dimensions_for(d, data, rec)
+    # 12-04：S3.5 卡登记的服装带出给前端做默认落点（卡是观感归属权威；默认落错服装会让卡永远空）。
+    # 只在它是本资产合法服装时采信——手写 JSON 的死值不能污染前端选择器（同 primary_outfit 死值教训）。
+    if _s35_outfit and any(o.get("name") == _s35_outfit for o in rec["outfits"]):
+        rec["s35_outfit"] = _s35_outfit
 
     # ── R33-F3 五态细分（2026-12-02 拍板落地）：显示层派生，不改 asset.json 的 status ──
     # PASS_WITH_LIMITS 语义过载（中间件结构完整 ≠ 可投入游戏）：按 files 块派生 status_class。
@@ -1477,7 +1722,7 @@ _RE_REF_ABS = re.compile(rf"({_XSEG}?)/({_DIR_NAMES})/({_SUBSEG})?({_FSEG}\.{_EX
 _RE_REF_REL = re.compile(rf"(?<![\w\\/-])({_DIR_NAMES})/({_SUBSEG})?({_FSEG}\.{_EXTS})")
 
 
-def _load_archived(subdirs) -> dict:
+def _load_archived(subdirs, bind_root: Path | None = None) -> dict:
     """{资产相对旧路径: 资产相对新路径} —— 从各资产 `asset.json.files.archived` 汇总。
 
     为什么需要：历史文档里的路径是**当时的证据**，不该为了配合搬迁去改写 45 篇；
@@ -1487,7 +1732,7 @@ def _load_archived(subdirs) -> dict:
     """
     out = {}
     for sd in subdirs:
-        aj = sd / "asset.json"
+        aj = ledger_path(sd, bind_root)
         if not aj.is_file():
             continue
         try:
@@ -1519,7 +1764,8 @@ def _load_archived(subdirs) -> dict:
     return out
 
 
-def scan_md_pointers(root: Path, invar: bool = False) -> list:
+def scan_md_pointers(root: Path, invar: bool = False,
+                     bind_root: Path | None = None) -> list:
     mds = []
     if (root / "AGENTS.md").exists():
         mds.append(root / "AGENTS.md")
@@ -1527,7 +1773,7 @@ def scan_md_pointers(root: Path, invar: bool = False) -> list:
         mds += sorted((root / "docs").glob("*.md"))
     mds += sorted(root.glob("*/说明.md"))
     subdirs = [d for d in root.iterdir() if d.is_dir()]
-    arch = _load_archived(subdirs)   # 搬迁账本：旧路径 → 新路径
+    arch = _load_archived(subdirs, bind_root)   # 搬迁账本：旧路径 → 新路径
     # 同一条交付路径会在 142 份文档里被反复问到（实测 1,348 次 stat / 698 个唯一路径）。
     # 记忆化只活在本函数这一趟里 → 不存在「上一轮清单冒充这一轮」的问题。
     memo = {}
@@ -1573,10 +1819,13 @@ def scan_md_pointers(root: Path, invar: bool = False) -> list:
                     _base = _hit if _hit.endswith("/") else _hit.rsplit("/", 1)[0] + "/"
                     news.append(_base + "/".join(segs[_i:]))
         for _new in news:
-            # 新位置也要两形比：调用方的 bases 有时是 `root/x`，有时是 `资产目录/x`
+            # 新位置也要两形比：调用方的 bases 有时是 `root/x`，有时是 `资产目录/x`；
+            # 账本搬家进成品区后，新位置还可能在 bind_root 下（2026-12-03 分层）
             cands = [_new] + [_new.split("/", 1)[-1]]
             if any(_cached("e", b / c) for b in bases for c in cands) \
-                    or any(_cached("e", sd / c) for sd in subdirs for c in cands):
+                    or any(_cached("e", sd / c) for sd in subdirs for c in cands) \
+                    or (bind_root is not None
+                        and any(_cached("e", Path(bind_root) / c) for c in cands)):
                 return None        # 账本里有这条搬家记录，且新位置真在盘 → 不算悬空
         if any(_cached("d", b / dn) for b in bases) \
                 or any(_cached("d", sd / dn) for sd in subdirs):
@@ -1644,34 +1893,73 @@ def scan_md_pointers(root: Path, invar: bool = False) -> list:
 
 
 def scan_tree(root: Path, invar: bool | None = None,
-              bind_root: Path | None = None) -> dict:
-    """全树状态。`bind_root` = 绑定件所在的另一个根（分层后资产与交付件物理分居）。"""
+              bind_root: Path | None = None,
+              tool_root: Path | None = None) -> dict:
+    """全树状态。`bind_root` = 绑定件所在的另一个根（分层后资产与交付件物理分居）。
+
+    `tool_root` = 工具仓根（reports/docs 所在），默认 `REPO_ROOT`；与 `root`（被扫的资产根）
+    分开传，六仓分治后两者不再是同一个目录。
+
+    没显式给时按布局推断（`auto_bind_root`）：账本与交付件住 rigcheck-dist 之后，
+    `status rigcheck-assets` 不带参数也要跨根认账，否则删了资产仓的 asset.json 全线假红。
+
+    跨根补扫（2026-12-04）：六仓分治后资产目录住在嵌套仓里，主仓根下没有直属资产——
+    旧版只扫 `root.iterdir()`，主仓根 `status .` 看到 **0 资产**，`table --write` 就把
+    每条 fact 写成 «未知资产»（实发：10 份 说明.md 被洗，已还原）。现在扫描根是枢纽仓
+    （有 rigcheck-assets / rigcheck-dist 子目录）时把两仓的资产目录并入同一份账：
+    同名目录**资源区优先**（说明.md/生成源证据/不变量都住那边；账本搬家后 assets 侧的
+    asset.json 由 `ledger_path` 跨根回落到 dist 权威账，读数不打折），判定用**枢纽根自己的**
+    invar 口径（主仓根非不变量层 → 交付件丢失出真红，不被资源层的层外豁免洗掉）；
+    叶子仓（单独跑 `status rigcheck-assets`）行为一字不变。
+    """
     root = Path(root).resolve()
     if invar is None:
         invar = is_invar_layer(root)
-    bind_root = Path(bind_root).resolve() if bind_root else None
-    _LISTING.clear()   # 一趟扫描一套目录清单缓存（键带 mtime 本会自失效，清空只为别让上轮的条目常驻）
-    asset_dirs, others = [], []
-    for d in sorted(root.iterdir()):
-        if not d.is_dir() or d.name.startswith(("_", ".")):
-            continue
-        if _is_asset_dir(d):
-            asset_dirs.append(d)
-        else:
-            others.append(d.name)
-    pre_sha = _prehash_pointers(root, asset_dirs, bind_root)
-    bind_index = _index_binding(bind_root)
+    bind_root = Path(bind_root).resolve() if bind_root else auto_bind_root(root)
+    # 一趟扫描一套缓存：目录清单 + sha 清单都从盘上重读（R38-F40：后者原来永不变，
+    # 同进程第二轮 status 会拿上一轮的旧清单判 stale_baseline=manifest）
+    global _SHA_MANIFEST
+    _LISTING.clear()
+    _SHA_MANIFEST = None
+
+    def _asset_dirs_in(r: Path):
+        return [d for d in sorted(r.iterdir())
+                if d.is_dir() and not d.name.startswith(("_", ".")) and _is_asset_dir(d)]
+
+    groups = [(root, _asset_dirs_in(root))]
+    others = [d.name for d in sorted(root.iterdir())
+              if d.is_dir() and not d.name.startswith(("_", ".")) and not _is_asset_dir(d)]
+    # 枢纽仓（主仓根）：嵌套的资产仓/成品仓并入同一份账，否则主仓根扫到 0 资产
+    for sub in ("rigcheck-assets", "rigcheck-dist"):
+        nd = root / sub
+        if nd.is_dir():
+            others = [o for o in others if o != sub]
+            groups.append((nd, _asset_dirs_in(nd)))
+    seen_name, merged = set(), []     # [(组序号, 根, 目录)]，同名先到先得（资源区在成品区之前）
+    for g_i, (gr, gd) in enumerate(groups):
+        for d in gd:
+            if d.name in seen_name:
+                continue
+            seen_name.add(d.name)
+            merged.append((g_i, gr, d))
+    groups = [(gr, [d for k, g2r, d in merged if k == g_i])
+              for g_i, (gr, _) in enumerate(groups)]
+    groups = [g for g in groups if g[1]]
+    pre_sha, assets = {}, []
     adrs = load_adrs(root)
-    assets = []
-    for d in asset_dirs:
-        try:
-            assets.append(scan_asset(root, d, pre_sha, adrs, invar=invar,
-                                 bind_root=bind_root, bind_index=bind_index))
-        except Exception as e:
-            assets.append({"dir": d.name, "flags": [{"level": "yellow",
-                          "code": "SCAN_ERROR", "msg": f"扫描失败: {e!r}"}],
-                          "actions": []})
-    dangling = scan_md_pointers(root, invar=invar)
+    bind_index = _index_binding(bind_root)
+    for gr, gd in groups:
+        pre_sha.update(_prehash_pointers(gr, gd, bind_root))
+        for d in gd:
+            try:
+                assets.append(scan_asset(gr, d, pre_sha, adrs, invar=invar,
+                                         bind_root=bind_root, bind_index=bind_index,
+                                         tool_root=tool_root))
+            except Exception as e:
+                assets.append({"dir": d.name, "flags": [{"level": "yellow",
+                              "code": "SCAN_ERROR", "msg": f"扫描失败: {e!r}"}],
+                              "actions": []})
+    dangling = scan_md_pointers(root, invar=invar, bind_root=bind_root)
     red = sum(1 for a in assets for f in a["flags"] if f["level"] == "red")
     yellow = sum(1 for a in assets for f in a["flags"] if f["level"] == "yellow") \
         + sum(d["n"] for d in dangling)
@@ -1710,8 +1998,16 @@ def render(doc: dict) -> str:
         ofexp = a.get("outfit_files") or {}
         _slots = [fexp.get(k) or {} for k in ("blend", "glb")]
         _slots += [slot for block in ofexp.values() for slot in block.values()]
+        # 12-04 拍板（docs/742 云开）：交付列区分「可重建」（glb 缺但 blend 工程源在库）
+        # 与「缺」（blend 也没了 = 真丢失）——与 GLB_REBUILDABLE 黄旗同判据
+        _glb_missing = any((s or {}).get("exists") is False and (s or {}).get("layer") != "out"
+                          for s in [fexp.get("glb")] + [b.get("glb") for b in ofexp.values()])
+        _blend_present = ((fexp.get("blend") or {}).get("exists") is True
+                          or any((b.get("blend") or {}).get("exists") is True for b in ofexp.values()))
         if not any(_slot.get("raw") for _slot in _slots):
             deliv = "—"
+        elif _glb_missing and _blend_present:
+            deliv = "可重建"
         elif any(_slot.get("exists") is False and _slot.get("layer") != "out"
                  for _slot in _slots):
             deliv = "缺"
@@ -1782,13 +2078,21 @@ def render(doc: dict) -> str:
             if a.get("tri") else "tri/joints —（无 asset.json）"
         p(f"    证据: {ev or '—'} | {nums}")
         if a.get("pointer") is not None:
-            ptr = f"说明.md→S{a['pointer']}（{a['pointer_src']}）"
+            _d = str(a.get("diary") or "说明.md").replace("\\", "/")
+            _tag = "（成品区）" if _d.startswith("rigcheck-dist/") else ""
+            ptr = f"说明.md{_tag}→S{a['pointer']}（{a['pointer_src']}）"
         elif any(f["code"] == "NO_SHUOMING" for f in a.get("flags") or []):
             ptr = "缺 说明.md"
         else:
             ptr = "说明.md 无阶段指针"
         extra = f" + 外来glb×{a['upstream_glb']}" if a.get("upstream_glb") else ""
-        p(f"    指针: {ptr} | obj×{a.get('obj_count', '?')}{extra}"
+        # R42-F5：口径 = 逐服装层各算。合计对多服装资产没有信息量（丛雨 19 看不出是
+        # 4 套各几件还是 1 套 19 件），故多组时把分组展开；单组时合计已说明一切，不啰嗦。
+        _by = a.get("obj_by_outfit") or []
+        _splits = ""
+        if len(_by) > 1:
+            _splits = "（" + "/".join(f"{e['name'] or '顶层'}{e['obj_count']}" for e in _by) + "）"
+        p(f"    指针: {ptr} | obj×{a.get('obj_count', '?')}{_splits}{extra}"
           f" | .work {'有' if a.get('has_work') else '无'}")
         for f in a["flags"]:
             p(f"    [{'红' if f['level'] == 'red' else '黄'}] {f['code']}: {f['msg']}")

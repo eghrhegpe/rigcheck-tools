@@ -24,6 +24,7 @@ import sys
 from pathlib import Path
 
 import slots
+from rigcheck_util import ledger_path, auto_bind_root  # 账本权威在 dist（2026-12-03）
 from ref_audit import SHEET, VIEW, _imgs
 
 KEYS = ("front", "left", "right", "back", "tpose")
@@ -64,7 +65,7 @@ def run(root: Path, write: bool) -> int:
     for ad in sorted(root.iterdir()):
         if not ad.is_dir() or ad.name.startswith((".", "_")):
             continue
-        aj = ad / "asset.json"
+        aj = ledger_path(ad, auto_bind_root(root))   # 账本在 dist 时读回 dist（refs 仍资产相对）
         data = json.loads(aj.read_text(encoding="utf-8")) if aj.is_file() else None
         for holder in _holders(ad):
             outfit = None if holder == ad else holder.name

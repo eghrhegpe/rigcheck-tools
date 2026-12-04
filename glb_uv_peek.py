@@ -158,7 +158,7 @@ def grade(m):
 
     **为什么要拆**：旧 verdict 只由「岛数>200」一个条件决定，存量 16 份读数 100% 输出同一句
     「岛数超标 → 只可结构型平涂, 禁采样型取色」——页面上等于零信息，而且它对**已经带着生成端贴图的交付件**
-    喊「禁采样」，是一件我们根本不做的事（AGENTS：贴图等生成端，本地不取色）。三问各管一个决定，互不覆盖：
+    喊「禁采样」，是一件我们根本不做的事（贴图由生成端/S3.5b 提供，本地不取色）。三问各管一个决定，互不覆盖：
 
       method  = 岛数 vs 闸门 → 只回答「本地能不能采样取色」，不评价好坏；
       quality = 会糊岛的**面积**（不是岛数）→ 回答「观感要不要修 / 写不写 known_limits」；
@@ -171,7 +171,7 @@ def grade(m):
 
     # —— 问一：归属与方法（岛数）——
     if m.get("vt", 0) == 0:
-        out["method"], out["method_code"] = "零 UV → 禁止进贴图阶段（本地展不出可用 UV，回生成端：602/119）", "NO_UV"
+        out["method"], out["method_code"] = "零 UV → 当前件无 UV 可采样；单网格走 S3.5a 网页 Smart UV（Save 后导出），拆分件直接 S3.5b（602/730）", "NO_UV"
     elif m["islands"] > rigcheck_util.UV_ISLAND_GATE:
         out["method"], out["method_code"] = (
             f"岛数 {m['islands']} > {rigcheck_util.UV_ISLAND_GATE}：本地采样型取色（立绘投影/岛均值/反投烘）禁做"
@@ -197,7 +197,7 @@ def grade(m):
         if m.get("spread_x", 0) > rigcheck_util.UV_SPREAD_X_WARN and out["quality_code"] != "BLUR_MAJOR":
             out["quality"] += f"；极差 {m['spread_x']}× >{rigcheck_util.UV_SPREAD_X_WARN} → 局部糊/过密并存，反投不可"
     else:
-        out["quality"], out["quality_code"] = "无贴图 → 密度不可算（贴图等生成端，602）", "NO_TEX"
+        out["quality"], out["quality_code"] = "无贴图 → 密度不可算（贴图由生成端/S3.5b 提供，602）", "NO_TEX"
 
     # —— 问三：成本（draw call vs 显存，两笔分开说）——
     nm, tex = m.get("materials", 0), m.get("total_texels", 0)
@@ -233,7 +233,7 @@ def grade(m):
                       "NON_POT": "PASS_WITH_LIMITS（贴图边长非 2 的幂，mipmap 不生效）",
                       "DRAWCALL_WARN": "PASS_WITH_LIMITS（材质数偏高，建议合图集）",
                       "DRAWCALL_BAD": "PASS_WITH_LIMITS（材质严重碎片化，引擎侧 draw call 超标）",
-                      "NO_UV": "BLOCKED（零 UV，禁进贴图阶段）"}[prim]
+                      "NO_UV": "BLOCKED（零 UV：当前件无 UV 可采样，先补 UV 再贴图）"}[prim]
     return out
 
 
@@ -507,6 +507,9 @@ def main(path, json_out=None, uvmap_out=None, uvmap_size=1024):
             return round(pct(p), 1) if dens else None
         rep = {
             "rev": REV, "glb_sha256": rigcheck_util.sha256_of(path, short=16),
+            # R38-F8：裸 `rev` 在规则 16 里说不上「是谁算的」（值有日期串/整数两种语义），
+            # 补具名键后新读数天然可归属；`rev` 保留给既有消费方（viewer 贴图UV页读 rev）。
+            "tool_rev": REV,
             "file": os.path.basename(path),
             "vt": n_vt, "uv_tri": n_tri, "uv_islands": islands,
             "texel_density_px_per_m": {"median": _p(0.5), "p10": _p(0.1), "p90": _p(0.9),

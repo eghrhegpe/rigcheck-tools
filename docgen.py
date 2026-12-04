@@ -51,6 +51,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import status_scan  # 机读真源：扫全树 → asset.json + 目录
+from rigcheck_util import reports_root, effective_tool_root  # UV 普查表读工具仓，不随 --path 漂（docs/753）
 
 # 块级：`<!-- auto:NAME -->` 独占一行 … `<!-- /auto -->` 独占一行
 BLOCK_RE = re.compile(
@@ -147,8 +148,13 @@ def _truth(root: Path) -> dict:
         raw = glb.get("raw")
         tri = a.get("tri")
         if tri is None:
-            # 未出库：面数真源在原始生成件上（OBJ 优先，口径同 rigfit）
-            tri = _source_tri(root / a["dir"])
+            # 未出库：面数真源在原始生成件上（OBJ 优先，口径同 rigfit）。
+            # 目录按 scan 的 dir_path 拼（账本搬家 2026-12-04：hub 根下资产住嵌套仓，
+            # `root / a["dir"]` 那条路不存在 → 面数静默变 «未知»）。
+            _dd = root / (a.get("dir_path") or a["dir"])
+            if not _dd.is_dir():
+                _dd = root / a["dir"]      # 叶子仓根跑时 dir_path 会多套一层仓名，退回目录名拼
+            tri = _source_tri(_dd)
         assets.append({
             "dir": a["dir"],
             "status": a.get("status"),
@@ -568,7 +574,7 @@ def _render_uv_census(root: Path, truth: dict) -> str:
     """
     import json as _json
     import glb_uv_peek
-    base = Path(root) / "_rigcheck" / "reports" / "uv"
+    base = reports_root(effective_tool_root(root)) / "uv"
 
     rows = ["| 资产 | GLB | rev | UV 岛（焊后优先） | 岛级 median px/m | 会糊岛（占表面%） | 大岛最糊 px/m | 材质 | 贴图尺寸 | 显存 MB | 主判词 |",
             "|---|---|---|---|---|---|---|---|---|---|---|"]

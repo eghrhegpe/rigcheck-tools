@@ -27,6 +27,7 @@ import sys
 from pathlib import Path
 
 import slots
+from rigcheck_util import ledger_path, auto_bind_root  # 账本权威在 dist（2026-12-03）
 
 # ── 新分区名（本文件是它们的单一事实源） ──────────────────────────────────
 ART = "权威源立绘"           # 游戏原生立绘，1 张，只做核对，不当生成输入
@@ -64,7 +65,7 @@ def is_outfit(d: Path) -> bool:
 
 
 def _refs(ad: Path) -> dict:
-    p = ad / "asset.json"
+    p = ledger_path(ad, auto_bind_root(ad.parent))   # 账本可能在 dist（2026-12-03）
     if not p.is_file():
         return {}
     try:

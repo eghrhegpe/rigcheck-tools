@@ -58,6 +58,13 @@ FRESH_BIND = {"records": [{"mesh": "Body", "verts": 100, "weighted": 100,
 # 本场景把它走成真路径（补跑崩溃时 .blend 侧读数不得冒充最终读数）。
 FRESH_DEFORM_SKIPPED = dict(FRESH_DEFORM, named_poses=[{"name": "arms_up", "skipped": True}])
 
+# R38-F6 场景：.blend 侧有**非骨架修改器**（glTF 不导出该形变）→ 读数偏乐观，必须改量 GLB。
+# 两份读数故意给不同 failed_poses：固化里出现哪个数，就说明固化的是哪一侧。
+FRESH_DEFORM_NONEXPORT = dict(
+    FRESH_DEFORM, failed_poses=111, measured_from="blend",
+    non_exported_modifiers=[{"mesh": "Body", "type": "CORRECTIVE_SMOOTH", "name": "CS"}])
+FRESH_DEFORM_GLB = dict(FRESH_DEFORM, measured_from="glb")
+
 # 上一轮残留读数（哨兵值：任何一项出现在 asset.json = 旧读数被固化）
 STALE_DEFORM = dict(FRESH_DEFORM, failed_poses=999)
 STALE_ANIM = {"armature": "Rig", "gate_mm": 8.9,
@@ -100,10 +107,12 @@ class Stub:
                     return _proc(cmd, 2, "", "Traceback: simulated anim probe crash")
                 _out_of(cmd).write_text(json.dumps(FRESH_ANIM), encoding="utf-8")
                 return _proc(cmd, 0)
-            # 形变 GLB 补跑（.blend 侧空跑时才走到；本测试的新鲜 deform 报告 skipped=0 不触发）
+            # 形变 GLB 补跑（.blend 侧空跑/有非导出修改器时才走到）
             if self.crash == "deform_glb":
                 return _proc(cmd, 2)
-            _out_of(cmd).write_text(json.dumps(FRESH_DEFORM), encoding="utf-8")
+            _out_of(cmd).write_text(json.dumps(
+                FRESH_DEFORM_GLB if self.crash == "deform_nonexport" else FRESH_DEFORM),
+                encoding="utf-8")
             return _proc(cmd, 0)
         if label == "manifest":
             return ORIG_RUN(cmd, label, keep=keep, verbose=verbose)   # 真脚本，真固化
@@ -126,6 +135,10 @@ class Stub:
             if self.crash == "deform_glb":
                 # .blend 侧跑通了但全部 skip → 触发 GLB 补跑（补跑在 Stub.run 里崩）
                 _out_of(args).write_text(json.dumps(FRESH_DEFORM_SKIPPED), encoding="utf-8")
+                return _proc([], 0)
+            if self.crash == "deform_nonexport":
+                # R38-F6：复合姿态全跑通，但工程里有 glTF 不带的修改器 → 仍须改量 GLB
+                _out_of(args).write_text(json.dumps(FRESH_DEFORM_NONEXPORT), encoding="utf-8")
                 return _proc([], 0)
             _out_of(args).write_text(json.dumps(FRESH_DEFORM), encoding="utf-8")
             return _proc([], 0)
@@ -230,7 +243,20 @@ def check(scenario: str, crash: str | None, verbose=False, keep=False):
             rc = new_deliver(a, stub, tmp / "reports", verbose)
         doc = _load(out)
 
-        if crash is None:
+        if crash == "deform_nonexport":
+            # R38-F6：旧逻辑把「.blend 侧偏乐观读数」直接固化（111 + 标了偏乐观）；
+            # 现行逻辑改量 GLB（260、measured_from=glb、无 caveat）。
+            dp = ((doc or {}).get("checks") or {}).get("deform_probe") or {}
+            if tag == "S1":
+                ok = (doc is not None and dp.get("failed_poses") == 111
+                      and dp.get("measured_from") == "blend"
+                      and dp.get("readout_caveat") == "blend_side_optimistic"
+                      and dp.get("non_exported_modifiers"))
+            else:
+                ok = (rc == 0 and doc is not None and dp.get("failed_poses") == 260
+                      and dp.get("measured_from") == "glb"
+                      and not dp.get("readout_caveat"))
+        elif crash is None:
             # 两策略都该固化新鲜读数
             ok = (rc == 0 and doc is not None
                   and (doc.get("checks", {}).get("deform_probe") or {}).get("failed_poses") == 260
@@ -276,6 +302,7 @@ def check(scenario: str, crash: str | None, verbose=False, keep=False):
 SCENARIOS = (("crash_gate", "gate"), ("crash_bind", "bind"),
              ("crash_bind_norec", "bind_norecords"),
              ("crash_deform", "deform"), ("crash_deform_glb", "deform_glb"),
+             ("deform_nonexport", "deform_nonexport"),
              ("crash_anim", "anim"), ("ok", None))
 
 

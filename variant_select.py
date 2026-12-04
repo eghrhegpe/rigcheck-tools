@@ -32,8 +32,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 
-from rigcheck_util import (duplicate_variant_scope, resolve, sha256_of,
-                           variant_readout_stem)  # noqa: E402
+from rigcheck_util import (duplicate_variant_scope, reports_root, resolve, sha256_of,  # noqa: E402
+                           variant_readout_stem, ledger_path, auto_bind_root)
 
 # (键, 展示名)。全部来自 part_peek 已落盘字段，lower_better 恒真（同批互比）。
 METRICS = [
@@ -141,7 +141,8 @@ def uv_islands_of(udir: Path, read_stem: str, src_path=None):
 
 def registered_baseline(root: Path, adir: str) -> str:
     """asset.json 已登记的基准版 stem（files.gen_fbx 的文件名）；无指针返回 ''。"""
-    p = root / adir / "asset.json"
+    ad = root / adir
+    p = ledger_path(ad, auto_bind_root(root))   # 账本可能在 dist（2026-12-03）
     if not p.is_file():
         return ""
     try:
@@ -155,8 +156,12 @@ def registered_baseline(root: Path, adir: str) -> str:
 
 
 def build(root: Path, rec: dict, dups: set | None = None, inner: dict | None = None,
-          adir: str | None = None) -> dict | None:
-    """按资产登记的生成源分组，聚合并排序；没有任何逐件读数时返回 None。"""
+          adir: str | None = None, tool_root: Path | None = None) -> dict | None:
+    """按资产登记的生成源分组，聚合并排序；没有任何逐件读数时返回 None。
+
+    `tool_root` 钉住读数所在的工具仓（reports 不随资产根漂）；省略时按单仓布局
+    兼容老调用——生产 main 与 variant_scan 透传显式根。
+    """
     adir = adir or rec.get("dir")
     if not adir:
         return None
@@ -164,8 +169,9 @@ def build(root: Path, rec: dict, dups: set | None = None, inner: dict | None = N
         _dups, _inner = duplicate_variant_scope(rec)
         dups = _dups if dups is None else dups
         inner = _inner if inner is None else inner
-    pdir = root / "_rigcheck" / "reports" / "part" / adir
-    udir = root / "_rigcheck" / "reports" / "uv" / adir
+    rep = reports_root(tool_root or root)
+    pdir = rep / "part" / adir
+    udir = rep / "uv" / adir
     import part_peek  # TOOL_REV 单源：判据版本从探针本体读，别在这里手抄（docs/720）
     cur_rev = part_peek.TOOL_REV
 
@@ -278,11 +284,11 @@ def build(root: Path, rec: dict, dups: set | None = None, inner: dict | None = N
 
 
 def write_selection(root: Path, rec: dict, dups: set | None = None,
-                    inner: dict | None = None) -> Path | None:
-    sel = build(root, rec, dups, inner)
+                    inner: dict | None = None, tool_root: Path | None = None) -> Path | None:
+    sel = build(root, rec, dups, inner, tool_root=tool_root)
     if not sel:
         return None
-    pdir = root / "_rigcheck" / "reports" / "part" / sel["asset"]
+    pdir = reports_root(tool_root or root) / "part" / sel["asset"]
     os.makedirs(pdir, exist_ok=True)
     dst = pdir / "_selection.json"
     dst.write_text(json.dumps(sel, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -303,7 +309,7 @@ def main(argv=None) -> int:
     if rec is None:
         print(f"[variant_select] status.json 无此资产：{a.asset}")
         return 1
-    sel = build(root, rec)
+    sel = build(root, rec, tool_root=ROOT)
     if not sel:
         print("[variant_select] 无逐件读数（先跑 variant_scan.py）")
         return 1
@@ -322,7 +328,7 @@ def main(argv=None) -> int:
             print(f"  #{v['rank']} {v['name']}: 可疑{m['n_suspect']} 非流形{m['nonmanifold']} "
                   f"绕向{m['flip']} 焊后块{m['components']} 边界{m['boundary']}")
     if a.write:
-        dst = write_selection(root, rec)
+        dst = write_selection(root, rec, tool_root=ROOT)
         print(f"[variant_select] 已落盘 {dst}")
     return 0
 

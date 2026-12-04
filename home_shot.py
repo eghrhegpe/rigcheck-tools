@@ -29,9 +29,14 @@ def main():
     ap.add_argument("--q", default="", metavar="K=V[&K=V]",
                     help="追加到深链的额外查询参数（194：?tab=ledger&sec=crit 这类子页深链）")
     ap.add_argument("--out", default="", help="PNG 落点，默认 reports/home_shot/<资产>_<tab>.png")
+    ap.add_argument("--viewport", default="", metavar="WxH",
+                    help="CSS 视口，如 1280x720；默认取 CDP_VIEWPORT 或 1500x1150。"
+                         "系统缩放 125%% 的真实浏览器约 1280x720，出对照图请显式传本参数")
     ap.add_argument("--serve-port", type=int, default=8199)
     ap.add_argument("--cdp-port", type=int, default=9222)
     a = ap.parse_args()
+    from cdp_harness import parse_viewport
+    vw, vh = parse_viewport(a.viewport or os.environ.get("CDP_VIEWPORT", ""))
     # R38-F73：默认名原为 home_shot_<资产>.png（不含 tab），同资产切 --tab=ledger 与
     # overview 会互相覆盖；且落 reports/ 根级 → 触发 toollint 规则 14 冻结名单（新增即红）。
     # 改为 reports/home_shot/<资产>_<tab>.png：文件名区分 tab + 落专用子目录（目录即归属）。
@@ -39,7 +44,8 @@ def main():
     os.makedirs(os.path.dirname(out), exist_ok=True)
 
     async def run():
-        async with cdp_session(a.serve_port, a.cdp_port, prefix="home") as cdp:
+        async with cdp_session(a.serve_port, a.cdp_port, prefix="home",
+                               viewport=(vw, vh)) as cdp:
             # 走根路径深链：/?asset=... 经 302（已修保留 query）落到 index.html?asset=...
             await cdp.go(f"http://127.0.0.1:{a.serve_port}/?asset={quote(a.asset)}&tab={a.tab}"
                          + (("&" + a.q.lstrip("&")) if a.q else ""))
@@ -62,7 +68,7 @@ def main():
             return ok
 
     ok = asyncio.run(run())
-    print(f"[home_shot] 选中生效={ok}  图={out}  {os.path.getsize(out)} bytes")
+    print(f"[home_shot] 选中生效={ok}  视口={vw}x{vh}  图={out}  {os.path.getsize(out)} bytes")
     return 0 if ok else 1
 
 

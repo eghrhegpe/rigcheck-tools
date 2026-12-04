@@ -30,7 +30,7 @@ PROBES = {"deform": "probe_deform.py", "anim": "anim_probe.py"}
 # 读数指纹（toollint 规则 16，docs/720）：GLB 口径探针的最小契约 = src_sha* + *rev*。
 # 被包装探针在 .blend 路径下 blend 字段有值、GLB 路径下为空（bpy.data.filepath 空），
 # 所以由包装器统一补：源件指纹认 --glb，判据版本随本文件。改判据 = GLB_PROBE_REV+1。
-GLB_PROBE_REV = 1
+GLB_PROBE_REV = 2   # 2 = 不再覆盖内层探针的 tool_rev（见下方 setdefault，R38-F15）
 
 sys.path.insert(0, HERE)
 from rigcheck_util import argv_after_ddash, sha256_of  # noqa: E402
@@ -81,12 +81,20 @@ def main():
         with open(out, encoding="utf-8") as f:
             d = json.load(f)
         d["src_sha256"] = sha256_of(glb, short=16)
-        d["tool_rev"] = GLB_PROBE_REV
+        # 判据版本跟着**判它的那个探针**走：内层已写（probe_deform.PROBE_DEFORM_REV /
+        # anim_probe.ANIM_PROBE_REV）就保留，包装器版本只补缺。原实现无条件覆盖 ⇒ 改 anim
+        # 判据时旧 anim 读数仍按包装器版本"看起来新鲜"，连 deform 一起 bump 又让没变的
+        # 形变读数集体标旧（R38-F15）。
+        d.setdefault("tool_rev", GLB_PROBE_REV)
+        # 读数出处（R38-F6）：包装器就是「量交付件」的那条路，内层探针写的是 blend，
+        # 这里必须改写成 glb——否则 asset.json 固化后读者分不清这份 over_total/peak_mm
+        # 量的是工程还是引擎里的几何（F6 的病根就是全链路分不清）。
+        d["measured_from"] = "glb"
         if not d.get("blend"):
             d["blend"] = glb
         with open(out, "w", encoding="utf-8") as f:
             json.dump(d, f, ensure_ascii=False, indent=1)
-        print(f"FINGERPRINT src_sha256={d['src_sha256']} tool_rev={GLB_PROBE_REV}")
+        print(f"FINGERPRINT src_sha256={d['src_sha256']} tool_rev={d['tool_rev']}")
     except (OSError, ValueError) as e:
         print(f"WARN 指纹补写失败（探针读数本身不受影响）：{e}", file=sys.stderr)
     return inner_rc
