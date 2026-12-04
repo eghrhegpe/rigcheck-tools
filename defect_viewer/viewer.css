@@ -709,6 +709,13 @@
   .uv-q.info h4 { color:var(--muted); }
   .uv-q-flag { font-size:10px; font-weight:400; color:var(--dim); border:1px solid var(--line);
     border-radius:999px; padding:1px 7px; vertical-align:2px; }
+  /* 阶段来源标签（12-04）：同页混着 S5 判据 / S3.5 人工桥 / G2 贴图结构三种证据，
+     每块挂标签说明它属于哪条阶段线；只标注来源，不改数据、不折叠（docs/730、204、ADR-007）。 */
+  .uv-stage-tag { font-size:10px; font-weight:400; border-radius:999px; padding:1px 7px;
+    margin-left:6px; vertical-align:2px; white-space:nowrap; }
+  .uv-stage-tag.st-s5 { color:#9fc0e8; border:1px solid #35556e; background:#122532; }
+  .uv-stage-tag.st-s35 { color:#c9a6e8; border:1px solid #5a4274; background:#1e1730; }
+  .uv-stage-tag.st-g2 { color:#7fd6a5; border:1px solid #2b6b4f; background:#10241a; }
   .uv-q-do.muted { color:var(--dim); }
   .code.info { color:var(--muted); }
   .uv-ptrnote { margin:8px 0 0; padding:8px 11px; font-size:11px; color:#9fc0e8;
@@ -726,6 +733,8 @@
   .uv-resbar-i.off { color:var(--dim); }
   .uv-resbar-i:hover { border-color:#49b7d1; }
   .uv-resbar-i:focus-visible { outline:2px solid #49b7d1; outline-offset:2px; }
+  .uv-resbar-branch { font-size:10px; color:var(--dim); border-left:1px solid var(--line);
+    padding-left:8px; cursor:help; }
   /* S3.5 桥接检查：UV→贴图桥的六项停止条件，与下方 S5 三问块分层，不混成一屏数字 */
   .s35-bridge { margin:8px 0 12px; padding:11px 13px; background:#101c26;
     border:1px solid #2b5062; border-left:3px solid #49b7d1; border-radius:8px; }

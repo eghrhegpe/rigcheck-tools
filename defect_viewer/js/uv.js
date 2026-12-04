@@ -31,7 +31,7 @@ export function createUvPane(ctx) {
     const empty = msg => {
       publish({ asset: dir || null, registered: false, note: msg, checks: [] });
       return { label: '未登记', html: `<div class="s35-bridge empty" data-testid="vw-s35-bridge">
-      <b>S3.5 桥接检查</b> <span class="s35-st missing">未登记</span> · ${esc(msg)}。
+      <b>S3.5 桥接检查</b><span class="uv-stage-tag st-s35" data-testid="vw-uv-stage-s35">S3.5a→b 人工桥</span> <span class="s35-st missing">未登记</span> · ${esc(msg)}。
       在资产根建 <code>S3.5检查.json</code>，按 skill web-uv-texture.md 停止条件逐项填。
       没有这张表，本页只能证明 S5 本地判据，证明不了 UV→贴图桥走完。</div>`, src: '' };
     };
@@ -48,7 +48,7 @@ export function createUvPane(ctx) {
       publish({ asset: dir, outfit: cj.outfit || null, registered: true,
                 outfit_mismatch: true, checks: [] });
       return { label: '服装不符', html: `<div class="s35-bridge empty" data-testid="vw-s35-bridge">
-      <b>S3.5 桥接检查</b> · 本卡登记的是 <b>${esc(cj.outfit)}</b>，当前看 <b>${esc(curOutfit)}</b>。
+      <b>S3.5 桥接检查</b><span class="uv-stage-tag st-s35" data-testid="vw-uv-stage-s35">S3.5a→b 人工桥</span> · 本卡登记的是 <b>${esc(cj.outfit)}</b>，当前看 <b>${esc(curOutfit)}</b>。
       切到「${esc(cj.outfit)}」才看这套的 UV→贴图桥状态；别把两件的读数混在一起。</div>`, src: '' };
     }
     // 未登记服装（curOutfit 为空）的资产读到带 outfit 的旧表时，不能把所有行都过滤掉：
@@ -124,6 +124,7 @@ export function createUvPane(ctx) {
       label: `${passed}/${list.length} 已通过`,
       html: `<section class="s35-bridge" data-testid="vw-s35-bridge">
       <h4>S3.5 桥接检查 · ${passed}/${list.length} 已通过
+        <span class="uv-stage-tag st-s35" data-testid="vw-uv-stage-s35">S3.5a→b 人工桥</span>
         <span class="s35-note">绑骨前的 UV→贴图桥（停止条件 + 登记项 + 五项观感）；下面三问是 S5 本地判据，不是这张卡。
         贴图观感五项（fv_*）在行内点三态——结论写回 S3.5检查.json，AI 不出观感结论（docs/1007）</span></h4>
       <div class="s35-row" data-testid="vw-s35-retrywin">
@@ -232,6 +233,9 @@ export function createUvPane(ctx) {
         title="切到 S3.5 桥接 tab 看逐项检查">S3.5 桥接 <b>${esc(s35Txt)}</b> →</button>
       <button type="button" class="uv-resbar-i ${nArea ? 'ok' : 'off'}" data-gototab="area"
         data-testid="vw-uv-resbar-area" title="切到源选版 tab 看连通件面积预算图">源选版 <b>${nArea ? nArea + ' 份' : '无读数'}</b> →</button>
+      <span class="uv-resbar-branch" data-testid="vw-uv-branch-note"
+        title="docs/730：整模走 S3.5a Smart UV→S3.5b 贴图；拆分件 S3.6 直接贴图。贴图是两条分支共同下游，UV 只属整模分支">
+        分支：贴图是共同下游，UV 只属整模（docs/730）</span>
     </div>`;
   }
 
@@ -342,7 +346,7 @@ export function createUvPane(ctx) {
         : `<div class="uv-map-note">该件没有岛分色图（零贴图，或读数出自未出图的旧版）。出图：<br>
          <code>glb_uv_peek.py 件.glb --json 读数.json --uvmap 图.png</code></div>`);
       return `<section class="uv-q ${cls}" data-testid="${q.testid}">
-      <h4>${q.title}${muted ? ' <span class="uv-q-flag">存量件恒定</span>' : ''}</h4>
+      <h4>${q.title}<span class="uv-stage-tag st-s5"${q.key === 'method' ? ' data-testid="vw-uv-stage-s5"' : ''}>S5 本地判据</span>${muted ? ' <span class="uv-q-flag">存量件恒定</span>' : ''}</h4>
       <p class="uv-q-ask">${q.ask}</p>
       <p class="uv-q-ans"><b class="code ${cls}">${esc(c.code || '—')}</b> ${esc(c.text || '—')}</p>
       <p class="uv-q-num">${nums}</p>

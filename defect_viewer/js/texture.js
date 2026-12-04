@@ -27,7 +27,8 @@ export function createTexturePane(ctx) {
     const rs = tex.reports || [];
     if (tex.error) { body.innerHTML = `<div class="irep">⚠ ${tex.error}</div>`; return; }
     if (!rs.length) {
-      body.innerHTML = `<div class="guide">该资产尚无贴图结构读数。出读数：<br>
+      body.innerHTML = `<div class="guide"><span class="uv-stage-tag st-g2" data-testid="vw-uv-stage-g2">G2 贴图生成 · 结构读数</span>
+      该资产尚无贴图结构读数。出读数：<br>
       <code>python _rigcheck\\glb_texture_peek.py &lt;指针 glb&gt; --json reports/texture/${dir}/&lt;名&gt;_tex.json</code><br>
       或 <code>run.py texture &lt;glb&gt;</code>（控制台看判读）。零贴图灰模件属正常态（docs/210 §六）。</div>`;
       return;
@@ -70,7 +71,7 @@ export function createTexturePane(ctx) {
         : '';
       const cls = TEX_CODE_CLASS[r.verdict] || 'warn';
       return `<section class="uv-q ${cls}" data-testid="${q.testid}">
-      <h4>${q.title}</h4>
+      <h4>${q.title}<span class="uv-stage-tag st-g2"${q.key === 'slots' ? ' data-testid="vw-uv-stage-g2"' : ''}>G2 贴图生成 · 结构读数</span></h4>
       <p class="uv-q-ask">${q.ask}</p>
       <p class="uv-q-ans"><b class="code ${cls}">${esc(r.verdict || '—')}</b></p>
       <p class="uv-q-num">${nums}</p>
