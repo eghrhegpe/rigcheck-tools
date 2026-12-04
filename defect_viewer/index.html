@@ -37,8 +37,6 @@ window.addEventListener("error", function (ev) {
   </div>
   <div id="stepper" data-testid="vw-stepper" title="当前资产阶段指针（说明.md，run.py status 解析）"></div>
   <span class="spacer"></span>
-  <span id="pill-p" class="legacy-pill"></span><span id="pill-w" class="legacy-pill"></span>
-  <span id="pill-m" class="legacy-pill"></span><span id="pill-r" class="legacy-pill"></span>
   <button id="btnRailRefresh" data-testid="vw-rail-refresh" class="icon-button" title="重跑 status 并刷新读数" aria-label="重跑 status 并刷新读数">⟳</button>
   <button id="btnDrawer" data-testid="vw-drawer-toggle" class="top-button primary">资产库</button>
 </header>
@@ -63,7 +61,6 @@ window.addEventListener("error", function (ev) {
   <section id="stageArea">
     <header id="pageHeader">
       <div><div id="pageEyebrow" class="eyebrow"></div><h1 id="pageTitle" data-testid="vw-page-title"></h1><p id="pageDesc" data-testid="vw-page-desc"></p></div>
-      <button id="pageAction" data-testid="vw-page-action" class="primary-button">资产库</button>
     </header>
     <div id="paneHost">
       <section id="pane-overview" data-testid="vw-pane-overview" class="pane"><div id="homeBody" data-testid="vw-home-body"></div></section>
@@ -189,6 +186,12 @@ window.addEventListener("error", function (ev) {
               <label><input type="checkbox" id="tXray" data-testid="vw-layer-xray"> X 光</label>
               <label><input type="checkbox" id="tAll" data-testid="vw-layer-all"> 全部姿态（并集）</label>
             </div></details>
+            <!-- 744/746：图例随「当前着色 + 激活叠层」动态重画（renderDefLegend），服务的是 3D 视图；
+                 746 从读数表页挪到此处，让看 3D 着色时当场能读到颜色含义，id/testid 全不动 -->
+            <details class="layer-section" open><summary>颜色与判读图例</summary><div id="legend">
+              <div id="bar"></div>
+              <div id="defLegend" data-testid="vw-defect-legend"></div>
+            </div></details>
             <div id="foot">数据来自 blender -b 探针；本页只渲染读数，不重新计算指标。</div>
           </div>
           <div id="viewport" data-testid="vw-viewport">
@@ -212,10 +215,6 @@ window.addEventListener("error", function (ev) {
             </div>
             <div id="edgeTable" data-testid="vw-edge-table">加载中…</div>
           </details>
-          <details class="layer-section" open><summary>颜色与判读图例</summary><div id="legend">
-            <div id="bar"></div>
-            <div id="defLegend" data-testid="vw-defect-legend"></div>
-          </div></details>
         </div>
       </section>
 
@@ -295,18 +294,14 @@ window.addEventListener("error", function (ev) {
           </div>
           <div class="ctabs" role="tablist" aria-label="锐评工作区视图" data-testid="vw-crit-tabs">
             <button id="cTabQueue" data-testid="vw-crit-tab-queue" class="vt on" role="tab" aria-controls="cViewQueue" aria-selected="true" tabindex="0">销账队列</button>
-            <button id="cTabConclusion" data-testid="vw-crit-tab-conclusion" class="vt" role="tab" aria-controls="cViewConclusion" aria-selected="false" tabindex="-1" disabled
-                    title="本轮未开放：存量无结构化数值">结论·事实</button>
-            <button id="cTabCoverage" data-testid="vw-crit-tab-coverage" class="vt" role="tab" aria-controls="cViewCoverage" aria-selected="false" tabindex="-1" disabled
-                    title="本轮未开放：历史留痕未补全">覆盖与轮次</button>
+            <!-- 746：结论·事实 / 覆盖与轮次两个永久置灰 tab 已删——点击被吞、键盘漫游排除、深链只认 live，
+                 连内置的「本轮未开放」理由条都渲染不到，是纯死界面对象。理由移回 docs/196。 -->
           </div>
           <div id="cViewQueue" data-testid="vw-crit-queue" role="tabpanel" aria-label="销账队列">
             <div id="critQueueTable"></div>
             <details><summary>轮次索引（谁在哪一轮声明了什么范围）</summary><div id="critRounds" data-testid="vw-crit-rounds"></div></details>
             <details><summary>分类覆盖（哪个域还没人碰）</summary><div id="critCoverage" data-testid="vw-crit-coverage"></div></details>
           </div>
-          <div id="cViewConclusion" data-testid="vw-crit-panel-conclusion" role="tabpanel" aria-label="结论与事实对账" hidden></div>
-          <div id="cViewCoverage" data-testid="vw-crit-panel-coverage" role="tabpanel" aria-label="覆盖与轮次" hidden></div>
         </div>
         <div class="lsec" id="tab-help" data-testid="vw-ledger-sec-help" style="display:none;">
           <p style="color:var(--dim);font-size:12px;margin-top:0;">本控制台 = 闸门后质检视角；口径细节按需展开。</p>

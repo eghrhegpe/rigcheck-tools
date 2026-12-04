@@ -16,7 +16,6 @@
     "vw-drawer-toggle": "抽屉开合（纯资产库，203 删检查器 tab）",
     "vw-page-title": "页标题",
     "vw-page-desc": "页说明",
-    "vw-page-action": "页主行动按钮",
     "vw-service-meta": "底栏时点 badge：可见当前页读数/status 时刻，title 悬浮 status/viewer 全量",
     "vw-toast": "提示气泡",
     "vw-drawer": "资产库抽屉",
@@ -142,13 +141,9 @@
     "vw-crit-count": "命中数（aria-live，筛选后即时播报）",
     "vw-crit-rounds": "销账队列视图内的轮次索引表容器",
     "vw-crit-coverage": "销账队列视图内的分类覆盖表容器",
-    "vw-crit-tabs": "锐评工作区三视图 tablist 容器（销账队列/结论·事实/覆盖与轮次，196）",
-    "vw-crit-tab-queue": "锐评工作区 tab：销账队列（本轮唯一开放，默认选中）",
-    "vw-crit-tab-conclusion": "锐评工作区 tab：结论·事实（本轮置灰）",
-    "vw-crit-tab-coverage": "锐评工作区 tab：覆盖与轮次（本轮置灰）",
+    "vw-crit-tabs": "锐评工作区 tablist 容器（当前仅销账队列，196/746）",
+    "vw-crit-tab-queue": "锐评工作区 tab：销账队列（唯一视图，默认选中）",
     "vw-crit-queue": "销账队列视图容器（角色：未结清项按「先做哪条」排，196）",
-    "vw-crit-panel-conclusion": "结论·事实对账视图容器（本轮置灰，内置理由条）",
-    "vw-crit-panel-coverage": "覆盖与轮次视图容器（本轮置灰，内置理由条）",
     "vw-uvcv": "UV 预览画布",
     "vw-variant-3d-host": "变体页就地 3D 宿主（hidden 切换；R21 并行会话接线）",
     "vw-variant-3d-pick": "3D 舞台顶部模型切换器容器（静态；独立于概览卡/分件 chip，4模同框时隐藏）",
@@ -240,7 +235,7 @@
     "outfit": "服装名（多服装资产的 refs.outfits key，如 常服/和服）",
     "gen": "生成源名（从 生成源（xxx） 目录名派生，如 tripo3d-p2）",
     "sec": "台账子页：assets/intake/src/crit/help（仅 tab=ledger 且非默认 assets 时写入；?tab=ledger&sec=crit 直达锐评台账）",
-    "cview": "锐评工作区视图：queue（默认，销账队列）/conclusion/coverage（后两个本轮置灰，196；仅 tab=ledger&sec=crit 时写入）",
+    "cview": "锐评工作区视图：queue（默认，销账队列；746 起唯一视图，默认值不写入 URL）",
     "dmode": "形变页表面着色单选：clay/heat/comp/sus（默认 clay 不写，744；旧 off=tHeat 语义已并入）"
   },
   "js_api": {
@@ -331,16 +326,6 @@
         "aria-label"
       ],
       "vw-crit-tab-queue": [
-        "role=tab",
-        "aria-controls",
-        "aria-selected"
-      ],
-      "vw-crit-tab-conclusion": [
-        "role=tab",
-        "aria-controls",
-        "aria-selected"
-      ],
-      "vw-crit-tab-coverage": [
         "role=tab",
         "aria-controls",
         "aria-selected"

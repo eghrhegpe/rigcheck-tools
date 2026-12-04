@@ -75,18 +75,15 @@ export const V_TAB_SPECS = [
 export const V_TABS = V_TAB_SPECS.map(s => s.key);
 export const V_TAB_BY_KEY = Object.fromEntries(V_TAB_SPECS.map(s => [s.key, s]));
 
-/* ---------- 锐评工作区三视图（196）：销账队列 / 结论·事实 / 覆盖与轮次。
+/* ---------- 锐评工作区视图（196/746）：当前仅销账队列。
    与 D_TAB_SPECS/V_TAB_SPECS 同形范式：键 → 按钮 id / testid / 容器 id / 标签 的唯一声明。
-   **本轮只做「销账队列」一个视图**（docs/196 §为什么不一次做三个视图）：另两个置灰并给理由，
-   不做半成品。DOM 仍静态写在 index.html（与形变页三 tab 同判据——数组生成只会把 testid 推成
+   **当前只有「销账队列」一个视图**（docs/196 否决三个视图并做；746 清掉两个永久置灰 tab：
+   点击被吞、键盘漫游排除、深链只认 live，连理由条都渲染不到，是纯死界面对象；理由移回 196）。
+   DOM 仍静态写在 index.html（与形变页三 tab 同判据——数组生成只会把 testid 推成
    动态项，治不了「键→按钮/容器」映射散写，故沿用 app.js 的 audit 对账）。
-   `live` 标记本视图本轮是否可出数；`why` 是置灰理由（读到界面上，别只灰不给解释）。 ---------- */
+   `live` 标记视图是否可出数，将来加视图时复用。 ---------- */
 export const C_TAB_SPECS = [
-  { key: 'queue',     id: 'cTabQueue',     testid: 'vw-crit-tab-queue',     panel: 'cViewQueue',      label: '销账队列', live: true },
-  { key: 'conclusion', id: 'cTabConclusion', testid: 'vw-crit-tab-conclusion', panel: 'cViewConclusion', label: '结论·事实', live: false,
-    why: '存量 218 条仅 37 条含数值、metrics 全空——数值对账的回填器本轮不做，现在只能做「可靠判定」（证据/资产目录还在不在），做不了数值对账。下一轮实现。' },
-  { key: 'coverage',  id: 'cTabCoverage',  testid: 'vw-crit-tab-coverage',  panel: 'cViewCoverage',   label: '覆盖与轮次', live: false,
-    why: 'status_at 覆盖率仅 2/218，历史缺失不是界面能补的——覆盖趋势要等留痕补全后才有读数。下一轮实现。' },
+  { key: 'queue', id: 'cTabQueue', testid: 'vw-crit-tab-queue', panel: 'cViewQueue', label: '销账队列', live: true },
 ];
 export const C_TAB_BY_KEY = Object.fromEntries(C_TAB_SPECS.map(s => [s.key, s]));
 

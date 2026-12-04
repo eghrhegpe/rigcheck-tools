@@ -660,7 +660,7 @@ function gotoPartExpected(idx) {
 }
 function renderPageHeader() {
   const meta = PAGE_META[curTab] || PAGE_META.overview;
-  // eyebrow/pageAction 已全局隐藏（155）：左栏=阶段轴，顶栏=资产库/刷新，台账页左侧直达。
+  // eyebrow 已全局隐藏（155/746），pageAction 已删：左栏=阶段轴，顶栏=资产库/刷新，台账页左侧直达。
   // DOM/testid 保留供契约闸校验，不再写文案也不绑 onclick。
   $('pageTitle').textContent = meta[1];
   $('pageDesc').textContent = meta[2];
@@ -1771,7 +1771,7 @@ let cView = 'queue';   // 锐评工作区当前视图（C_TAB_SPECS.key）
 
 function setCView(key) {
   const spec = C_TAB_BY_KEY[key];
-  if (!spec || !spec.live) { cView = spec ? key : 'queue'; }   // 置灰视图不可点入
+  if (!spec || !spec.live) { cView = 'queue'; }   // 未知/不可出数的视图退回 queue（746：置灰视图已删）
   for (const s of C_TAB_SPECS) {
     const p = $(s.panel); if (p) p.hidden = (s.key !== cView);
     const b = $(s.id); if (!b) continue;
@@ -1784,7 +1784,7 @@ function setCView(key) {
 function critRender() {
   const box = $('critTable');
   if (box) box.remove();   // 旧平铺表容器已移除（196：改视图 tab + 销账队列），清掉遗留节点
-  // 196：深链 ?cview= 还原（只认 live 视图；置灰视图深链不生效，退回 queue，不猜）
+  // 196/746：深链 ?cview= 还原（只认 live 视图；未知值退回 queue，不猜）
   const cviewParam = q.get('cview');
   if (cviewParam && C_TAB_BY_KEY[cviewParam] && C_TAB_BY_KEY[cviewParam].live) cView = cviewParam;
   setCView(cView);
@@ -1802,14 +1802,6 @@ function critRender() {
         + ` ｜ 留痕 ${d.with_history ?? '?'}/${st.findings} · 结构化 ${d.with_metrics ?? '?'}/${st.findings}`
         + ` ｜ 台账 <code>${esc(d.sha12 || '—')}</code> @ ${esc(String(d.generated || '').slice(5, 16))}`
         + `（校验 <code>run.py critique .</code>，人读索引 <code>docs/critiques/README.md</code>）`;
-  }
-  // 视图 tab 的置灰理由条：只有当前未选中的置灰视图才显形，选中态不给多余解释。
-  for (const s of C_TAB_SPECS) {
-    if (!s.live) {
-      const p = $(s.panel);
-      if (p && p.hidden === (s.key !== cView)) p.innerHTML =
-        `<div class="crit-disabled-view">⛔ 「${esc(s.label)}」本轮未开放：${esc(s.why)}</div>`;
-    }
   }
   if (cView === 'queue') renderCritQueue(d);
   const cnt = $('critCount');
@@ -1985,7 +1977,7 @@ function auditDefectTabs() {
   return bad;
 }
 
-/* 196：锐评工作区三视图 tab 的声明与 DOM 对账（与 auditDefectTabs 同口径）。
+/* 196/746：锐评工作区 tab 的声明与 DOM 对账（与 auditDefectTabs 同口径）。
    静态 DOM 靠 audit 保证「键→按钮/容器」映射不散写：加一个 tab 只改 C_TAB_SPECS 一处，
    漏改 DOM 会被这里抓到（testid / aria-controls / role=tabpanel 逐项对）。 */
 function auditCritTabs() {
@@ -2420,7 +2412,7 @@ if (apiOK) {
   const crf = $('critRefresh');
   if (crf) crf.onclick = () => critFetch(true);
   // 196：锐评工作区视图 tab（点击 + roving tabindex 方向键漫游，与 154 §六/形变页同口径）。
-  // 置灰视图（live=false）的按钮已 disabled，不进漫游、不可点入。
+  // 746：置灰视图已删；:not([disabled]) 留作将来门控视图的兜底。
   const cViewBtns = () => document.querySelectorAll('.ctabs button:not([disabled])');
   const roveCView = (from, dir) => {
     const bs = [...cViewBtns()];
@@ -2478,15 +2470,9 @@ if (apiOK) {
   function renderOverview() {
     if (!stat || !stat.assets) {
       $('astatus').textContent = (stat && stat.error) || 'status 数据不可用（裸 http.server 无 /api）';
-      for (const id of ['pill-p', 'pill-w', 'pill-m', 'pill-r']) $(id).innerHTML = '—';
       _svcMeta = ''; paintStamp(null);
       return;
     }
-    const bySt = k => stat.assets.filter(a => (a.status || 'MISSING').toUpperCase() === k).length;
-    $('pill-p').innerHTML = `PASS <b>${bySt('PASS')}</b>`;
-    $('pill-w').innerHTML = `超标 <b>${bySt('PASS_WITH_LIMITS')}</b>`;
-    $('pill-m').innerHTML = `缺文件 <b>${bySt('MISSING')}</b>`;
-    $('pill-r').innerHTML = `红 <b>${bySt('BLOCKED') + bySt('FAIL')}</b>`;
     // 服务版本露出（R13-F10）：status/viewer 全量进 _svcMeta，由 paintStamp 挂到 badge 的 title
     const v = stat.viewer;
     _svcMeta = 'status @ ' + String(stat.generated).slice(5, 19)

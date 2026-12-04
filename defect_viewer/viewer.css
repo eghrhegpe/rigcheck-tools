@@ -72,7 +72,6 @@
   .icon-button { width:34px; height:34px; padding:0; font-size:17px; }
   .top-button.primary { background:linear-gradient(135deg,#155e75,#4f46e5); border-color:#2563eb55; color:#fff; }
   .top-button.primary:hover { filter:brightness(1.12); }
-  .legacy-pill { display:none; }
 
   #rail { position:fixed; top:var(--topbar-h); left:0; bottom:var(--bottom-h); width:var(--rail-w); z-index:30;
     background:linear-gradient(180deg,#111822,#0f151e); border-right:1px solid var(--line);
@@ -107,8 +106,8 @@
     display:flex; min-width:0; }
   #stageArea { flex:1; min-width:0; display:flex; flex-direction:column; background:
     radial-gradient(1200px 600px at 70% -20%,#17283a55,transparent 60%),var(--bg); }
-  /* 全局页头（155）：左栏已是阶段轴，eyebrow 重复；#pageAction 全页砍（资产库/台账在顶栏与左栏），
-     DOM/testid 保留供契约闸校验，仅 display:none。padding/字号收紧，给下方内容让行。 */
+  /* 全局页头（155/746）：左栏已是阶段轴，eyebrow 重复；页主行动按钮已删（资产库/台账在顶栏与左栏），
+     padding/字号收紧，给下方内容让行。 */
   #pageHeader { flex:none; display:flex; align-items:center; justify-content:space-between; gap:14px;
     padding:10px 26px 9px; border-bottom:1px solid var(--line-soft); }
   .eyebrow { display:none; }
@@ -125,7 +124,6 @@
   #dimPick select { background:#0f1620; color:#e6f9ff; border:1px solid #3a8fa4; border-radius:6px;
     font-size:12px; font-weight:700; padding:3px 6px; max-width:130px; cursor:pointer; }
   #dimPick select:disabled { cursor:default; color:#8fb9c4; border-color:#2c4a52; }
-  #pageAction { display:none !important; }
   .primary-button { flex:none; border:1px solid #38bdf866; border-radius:10px; padding:9px 15px; color:#031117;
     background:linear-gradient(135deg,var(--accent),#a5b4fc); font-weight:800; font-size:12px; box-shadow:0 8px 24px #0e749022; }
   .primary-button:hover { filter:brightness(1.08); transform:translateY(-1px); }
@@ -343,7 +341,7 @@
   .ctabs button:hover:not(:disabled) { color:var(--tx); background:#0f1620; }
   .ctabs button.on { color:var(--tx); border-bottom-color:#0e7490; font-weight:600; }
   .ctabs button:disabled { color:var(--dim); cursor:not-allowed; opacity:.55; }
-  #cViewQueue, #cViewConclusion, #cViewCoverage { padding:12px 22px; }
+  #cViewQueue { padding:12px 22px; }
   /* 销账队列行（196）：比旧平铺表多「挂多久/计划/资产」三列。 */
   .crit-queue { width:100%; border-collapse:collapse; font-size:12px; }
   .crit-queue th { text-align:left; color:var(--muted); font-weight:500;
@@ -366,8 +364,6 @@
   .settle-btn { background:#123020; color:#86efac; border:1px solid #1d4d31;
     border-radius:8px; padding:3px 9px; font-size:11px; cursor:pointer; white-space:nowrap; }
   .settle-btn:hover { background:#1a3d28; }
-  /* 置灰视图的理由条（结论·事实 / 覆盖与轮次）*/
-  .crit-disabled-view { color:var(--dim); font-size:12px; padding:14px 4px; }
   #tab-assets { padding:22px 26px; }
   #astatus { color:var(--dim); font-size:11px; margin-bottom:14px; }
   #assetGrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:14px; }
