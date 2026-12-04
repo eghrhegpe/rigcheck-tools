@@ -47,6 +47,44 @@ AUX = (".mtl", ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".bin")
 DEFAULT_DST = "生成源（tripo3d-p2）/智能网格"
 
 
+def _check_landing(root: Path, dst: Path) -> None:
+    """入库前落点自检（12-04 云端 AI 卡点 P1）——只认仓 + 验 ignore，不碰判据。
+
+    三件事，任一失败即 SystemExit，在 stage() 写盘之前拦下：
+      1. 资产根必须在 git 仓内；
+      2. 该仓必须是资源区 rigcheck-assets（认仓名或 remote，防把生成源塞成品区/主仓）；
+      3. 目标落点不能被该仓 .gitignore 吃掉（git add 再多次也进不去）。
+    不解析 git 输出里的中文路径（Git 会加引号转义），只看退出码与原文。
+    """
+    def _git(args, cwd):
+        try:
+            p = subprocess.run(["git", *args], cwd=str(cwd), text=True,
+                               capture_output=True, encoding="utf-8", errors="replace")
+            return p.returncode, (p.stdout or "").strip(), (p.stderr or "").strip()
+        except OSError as exc:
+            return 127, "", str(exc)
+
+    rc, top, err = _git(["rev-parse", "--show-toplevel"], root)
+    if rc != 0:
+        raise SystemExit(f"[genintake] 落点校验：资产根 {root} 不在 git 仓内（{err}）。"
+                         "生成源必须进资源区仓 rigcheck-assets 的 <资产>/ 下。")
+    top = Path(top).resolve()
+    rc, url, _ = _git(["config", "--get", "remote.origin.url"], top)
+    if "rigcheck-assets" not in top.name.lower() and "rigcheck-assets" not in url.lower():
+        raise SystemExit(f"[genintake] 落点校验：当前仓 {top}（remote={url or '无'}）不是资源区 "
+                         "rigcheck-assets。生成源放这里云端 AI 拿不到，也会和成品区双源分歧。")
+    try:
+        rel = dst.relative_to(top)
+    except ValueError:
+        raise SystemExit(f"[genintake] 落点校验：落点 {dst} 不在仓根 {top} 内。")
+    rc, out, err = _git(["check-ignore", "-v", "--", rel.as_posix()], top)
+    if rc == 0:
+        raise SystemExit(f"[genintake] 落点校验：{rel.as_posix()} 被 .gitignore 吃掉（{out}）。"
+                         "git add 再多次也进不去；换 <资产>/生成源（<来源>）/。")
+    if rc != 1:
+        raise SystemExit(f"[genintake] 落点校验：git check-ignore 异常 rc={rc} {err}")
+
+
 def natural(s):
     return [int(t) if t.isdigit() else str(t).casefold() for t in re.split(r"(\d+)", str(s))]
 
@@ -342,11 +380,14 @@ def run(a) -> int:
     root = Path(a.root).resolve()
     adir = root / a.asset
     if not adir.is_dir():
-        raise SystemExit(f"[genintake] 找不到资产目录 {adir}")
+        raise SystemExit(f"[genintake] 找不到资产目录 {adir}。"
+                         f"资产在资源区子仓时记得传 --root（嵌套布局 rigcheck-assets / "
+                         f"平级布局 ../rigcheck-assets）；当前 root={root}")
     srcs = expand_srcs(a.zips)
     if not srcs:
         raise SystemExit("[genintake] --zip 没匹配到任何 zip/模型文件")
     dst = adir / (a.dst or DEFAULT_DST)
+    _check_landing(root, dst)  # 写盘前拦：放错仓/被 ignore 立刻退，不留半截字节
     t0 = time.time()
     staged = stage(srcs, dst, bool(getattr(a, "force", False)))
 
