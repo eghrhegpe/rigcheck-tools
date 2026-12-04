@@ -326,6 +326,9 @@
   .vbudget .vb-grid b { font-size:15px; color:var(--tx); line-height:1.35; }
   .vbudget .vb-grid i { font-size:10px; color:var(--dim); font-style:normal; }
   .vbudget .vb-warn { margin-top:7px; font-size:11px; color:#ffb347; }
+  /* 12-04：预算并入概览页「读数摘要」卡——去独立外壳，避免双重边框；归属文案已写进 vb-note */
+  .home-lower #vBudget { background:transparent; border:0; border-bottom:1px solid var(--line-soft);
+    border-radius:0; padding:0 0 10px; margin:0 0 10px; }
   .guide { padding:12px 14px; background:#241f10; border:1px solid #4a3a1d; border-radius:11px; color:#e7c979; font-size:12px; margin:10px 0; }
   .guide code { color:#fff0b3; }
   .warn { color:var(--amber) !important; }

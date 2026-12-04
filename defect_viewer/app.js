@@ -1056,15 +1056,15 @@ async function renderV3dPick() {
     openVariant3D(obj, curAsset.dir);
   });
 }
-/* ---------- 预算汇总（167-1）：status.json 现成的 tri/joints/morph，零新指标 ----------
+/* ---------- 预算汇总（167-1 / 12-04 归类）：status.json 现成的 tri/joints/morph，零新指标 ----------
    口径抄 run.py cmd_budget（rigcheck_util.BUDGET_TIERS pc 档）：≤80k 面 / 骨数下限 60
    （150 是档位目标不是合规线）；面骨比 ≤500 顺 / ≤2,000 可做 / ≤10,000 硬分段必现。
-   注意：这是**资产指针件**读数，不是本版白模——变体页看形态，预算看最终交付网格。 */
-function renderVariantBudget() {
-  const el = $('vBudget');
-  if (!el) return;
+   12-04 归类：这是**已绑定交付件（资产指针件）**读数，不是绑骨前的白模。
+   docs/167 当初为「不新增 tab」把它塞进变体页概览，导致交付件骨数与白模卡片同屏、
+   用户误以为白模带骨；现在并进概览页「读数摘要」，与「结构/绑定 73 joints」同类同卡。 */
+function assetBudgetHtml() {
   const a = curAsset;
-  if (!a || !a.tri) { el.hidden = true; el.innerHTML = ''; return; }
+  if (!a || !a.tri) return '';
   const tri = a.tri, bones = a.joints || 0, morph = a.morph || 0;
   const ratio = bones ? tri / bones : 0;
   // 档位判据单源在 rigcheck_util（经生成件 readout_contract.js → configs.js import），
@@ -1076,14 +1076,14 @@ function renderVariantBudget() {
   const bad = [];
   if (tri > PC_TRI) bad.push(`三角面 ${tri.toLocaleString()} > PC 档 ${PC_TRI.toLocaleString()}`);
   if (bones && bones < BONES_MIN) bad.push(`骨数 ${bones} < 合规下限 ${BONES_MIN}（须含手指链）`);
-  el.hidden = false;
-  el.innerHTML = `<div class="vb-title">入场预算 <span class="vb-note">按资产指针件 · 不是出库闸门 · 口径同 run.py budget</span></div>
+  return `<div id="vBudget" data-testid="vw-asset-budget" class="vbudget">
+    <div class="vb-title">入场预算 <span class="vb-note">已绑定交付件（资产指针件）· 不是白模 · 不是出库闸门 · 口径同 run.py budget</span></div>
     <div class="vb-grid">
       <div><span>三角面</span><b style="color:${tri > PC_TRI ? '#ffb347' : 'var(--tx)'}">${tri.toLocaleString()}</b><i>PC 档 ≤${PC_TRI.toLocaleString()}</i></div>
       <div><span>骨</span><b style="color:${bones && bones < BONES_MIN ? '#ffb347' : 'var(--tx)'}">${bones || '—'}</b><i>下限 ${BONES_MIN} · 档位目标 ${PC_BONES}</i></div>
       <div><span>面/骨</span><b>${bones ? Math.round(ratio).toLocaleString() : '—'}</b><i>${band}</i></div>
       <div><span>表情</span><b>${morph}</b><i>morph targets</i></div>
-    </div>${bad.length ? `<div class="vb-warn">⚠ ${bad.join(' · ')}</div>` : ''}`;
+    </div>${bad.length ? `<div class="vb-warn">⚠ ${bad.join(' · ')}</div>` : ''}</div>`;
 }
 
 async function renderVariant() {
@@ -1091,7 +1091,7 @@ async function renderVariant() {
   if (_vAsset !== dir) { _vSel = new Set(); _vFocus = null; _vAsset = dir; }
   $('variantAsset').textContent = dir ? '读数拉取中…' : '未选资产';
   const grid = $('variantGrid'), dbox = $('variantDiff');
-  renderVariantBudget();   // 167-1：预算汇总跟着当前资产走（换资产/刷新后重画）
+  // 12-04：预算已归类到概览页「读数摘要」（assetBudgetHtml），变体页只管白模选版。
   if (!dir) return noAsset(grid, 'variantAsset');
   const pm = await partmap(dir);
   hdrAge('variantAsset', dir, 'partmap', dir);
@@ -1716,7 +1716,8 @@ function renderHome() {
   </div>
   <div class="home-lower">
     <div class="panel-card" style="padding:16px;">
-      <div class="section-title"><h3>读数摘要</h3><span>峰值与超线边成对读</span></div>
+      <div class="section-title"><h3>读数摘要</h3><span>交付件预算 · 峰值与超线边成对读</span></div>
+      ${assetBudgetHtml()}
       <table class="pt"><thead><tr><th>检查</th><th>结果</th><th>说明</th></tr></thead><tbody>
         <tr><td>结构 / 绑定</td><td>${a.files?.glb?.exists ? '<span style="color:var(--green)">指针件存在</span>' : '<span class="warn">缺指针 GLB</span>'}</td><td>${a.joints ? a.joints + ' joints' : '骨数未知'}</td></tr>
         <tr><td>形变峰值</td><td>${pk ? pk.mm + ' mm' : '—'}</td><td>${pk ? esc(pk.bone) + (pk.full ? '' : '（worst 首条，未取全量）') : '暂无探针读数'}${olp ? ` · ${olp.n}/${olp.m} 姿态超线` : ''}</td></tr>

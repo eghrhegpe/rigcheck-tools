@@ -35,7 +35,6 @@
     "vw-refimg-grid": "素材页栅格",
     "vw-refimg-asset": "素材页归属标注",
     "vw-variant-grid": "变体页概览栅格（彩色分色缩略图，点卡进 3D tab）",
-    "vw-variant-budget": "变体页概览预算汇总条（tri/骨/面骨比/表情，按资产指针件读数）",
     "vw-variant-tab-overview": "变体页概览 tab（默认，缩略图分栏）",
     "vw-variant-tab-3d": "变体页 3D tab（单版白模诊断）",
     "vw-variant-tab-data": "变体页数据表 tab（体检矩阵 / Δ / 建议）",
@@ -179,6 +178,7 @@
   },
   "dynamic": {
     "vw-anim-card": "动作卡（配 data-file）",
+    "vw-asset-budget": "概览页「读数摘要」卡内预算汇总条（动态生成：无 tri 不渲染；tri/骨/面骨比/表情按已绑定交付件/资产指针件读数，非白模）",
     "vw-asset-card": "台账资产卡（配 data-dir）",
     "vw-asset-flag-row": "台账资产卡的报警条（status_scan flags 逐条 chip，配 title 明细）",
     "vw-crit-row": "锐评销账队列行（配 data-id，筛选后剩余才在 DOM 里，196）",
