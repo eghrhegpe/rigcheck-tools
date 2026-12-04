@@ -1837,10 +1837,14 @@ def _run_flowcheck(asset=None) -> int:
 
     原先这里写 `flowcheck.main()`：argparse 缺 target 当场报错，且 main() 从不返回退出码，
     于是 doctor 永远 ❌（假红灯——和 layout 那 1327 条同一种病，2026-11-29）。
-    现在：有 `--asset` 就查那一个；没有就显式 SKIP，既不记失败、也不伪装通过。"""
+    现在：有 `--asset` 就查那一个；没有就显式 SKIP，既不记失败、也不伪装通过。
+    **R41-F2 试过默认逐资产**：实测 0/10 全绿——flowcheck 的取件策略会抓到生成源里的
+    拆分态 OBJ（UV 缝逐面拆点），S0/S1 连通块与 S3 岛数都按**原始索引**数（丛雨 50,956 块，
+    焊后口径不是这个数），假红压过真信号。接线前要先修 flowcheck 的焊后口径与选件策略，
+    不能把假红塞进提交闸门。"""
     target = asset
     if not target or not Path(target).exists():
-        print("[SKIP] flowcheck 需要单资产 target（取件策略还会抓 .work 里的废弃件）")
+        print("[SKIP] flowcheck 需要单资产 target（取件策略还会抓 .work/生成源里的废弃件）")
         print("       └ 指定后才会查：run.py doctor . --asset 千恋万花-丛雨")
         return 0
     import flowcheck

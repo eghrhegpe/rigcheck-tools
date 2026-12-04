@@ -206,6 +206,8 @@
     "vw-s35-bridge": "S3.5 桥接检查卡（读资产根 S3.5检查.json；未登记也显式出条，不静默）",
     "vw-s35-row": "S3.5 桥接检查逐项行（动态，配 status=pass/missing/partial/na）",
     "vw-s35-goto": "S3.5 桥接检查：定位权威源 UV 读数的按钮（动态，配 data-stem）",
+    "vw-s35-xcheck": "S3.5 桥接检查：桥卡全 pass 但权威源无 GLB 读数的红条（目视清单不替代读数闸门）",
+    "vw-s35-retrywin": "S3.5 桥接检查：局部重试窗口已关提示（进 UV/贴图后网页重试作废，docs/729）",
     "vw-uv-map": "UV 岛分色图（glb_uv_peek --uvmap 产物，逐岛按密度档平涂）",
     "vw-uv-table": "UV 逐件对照表（列=决策列，非全量指标）",
     "vw-uv-row": "UV 逐件表行（配 data-i，点行/Enter 切换三问块的选中读数）",

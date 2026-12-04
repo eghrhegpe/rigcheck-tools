@@ -987,6 +987,36 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
              "--json reports\\s3gate\\<件名>.json，再 manifest.py --s3gate 该报告"
              "（存量件普遍缺，属已知历史，不是坏件）")
 
+    # ── 贴图观感五项（fv_*）登记状态（R41-F1）──
+    #    S3.5检查.json 是人工观感清单的唯一落点（docs/204、docs/1007）；此前 deliver/status
+    #    完全不读它，观感判据在 S3.5/S5/交付三处各活一次。这里只做信息位（黄旗）：
+    #    有文件 → 点名未结清项；没文件且已到 S4+ → 登记缺位（零 UV 特例可忽略）。
+    _s35p = None
+    for _base in (d, root / "rigcheck-assets" / d.name, root / "rigcheck-dist" / d.name):
+        if (_base / "S3.5检查.json").is_file():
+            _s35p = _base / "S3.5检查.json"
+            break
+    if _s35p is not None:
+        try:
+            _s35 = json.loads(_s35p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            flag("yellow", "S35_CHECK_BAD", "S3.5检查.json 解析失败——贴图观感登记表损坏")
+        else:
+            _rows = [c for c in (_s35.get("checks") or []) if isinstance(c, dict)]
+            _open = [str(c.get("id") or "?") for c in _rows
+                     if c.get("status") in ("missing", "partial")
+                     and str(c.get("id") or "").startswith("fv_")]
+            _pass = sum(1 for c in _rows if c.get("status") == "pass")
+            if _open:
+                flag("yellow", "S35_FV_OPEN",
+                     f"贴图观感五项未结清：{', '.join(_open)}"
+                     f"（S3.5检查.json 共 {_pass}/{len(_rows)} 通过）——观感结论是人工出口，"
+                     "交付前逐项问用户并写回对应 fv_* 项")
+    elif _stage_num >= 4:
+        flag("yellow", "S35_CHECK_ABSENT",
+             "已到 S4+ 但资产根无 S3.5检查.json——贴图观感五项（接缝/颜色/串色/糊/四视图）"
+             "没有登记处（零 UV/生成端直出贴图特例可忽略；规范 docs/1007、s3.5-texture）")
+
     # ── 绑定成品版本链（排除 .blend1 备份；标出 asset.json 指向的那个）──
     # 多服饰：顶层 绑定成品/ 归 primary_outfit；各服装层 绑定成品/ 单独归该服装，
     # referenced 按 (服装, stem) 判定，避免两套同名件串成一条链（docs/715 §四③）。
