@@ -16,7 +16,9 @@ export function createPageTabHost({ getPage, syncUrl, onEnterNew }) {
   const specsFor = page => PAGE_META[page]?.[3] || [];
 
   function showHosted(id) {
-    host.querySelectorAll(':scope > .vtabs').forEach(el => { el.hidden = el.id !== id; });
+    // `:scope > .vtabs` 命中的是托管 tab 容器；Element 上不声明 hidden，按 HTMLElement 取（checkJs）。
+    const els = /** @type {NodeListOf<HTMLElement>} */ (host.querySelectorAll(':scope > .vtabs'));
+    els.forEach(el => { el.hidden = el.id !== id; });
   }
 
   function render() {

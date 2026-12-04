@@ -1584,6 +1584,57 @@ def _run_viewer_js_syntax() -> int:
     return 0
 
 
+def _find_tsc() -> list | None:
+    """找 tsc：PATH 上的独立安装优先，其次走 npx（本仓无 package.json/node_modules）。"""
+    tsc = shutil.which("tsc")
+    if tsc:
+        return [tsc]
+    npx = shutil.which("npx")
+    if npx:
+        return [npx, "-y", "-p", "typescript@7", "tsc"]
+    return None
+
+
+def _run_viewer_tscheck() -> int:
+    """查看器 js/ 类型检查（2026-12-04）：`tsc --checkJs` 只覆盖 `js/**`，app.js 与 vendor 不入范围。
+
+    为什么不查 app.js：实测 2026-12-04，app.js 258KB / 255 条，其中 226 条是
+    `dataset`/`checked`/`value` on Element 这类 DOM 类型缺省，17 条是 `let setAsset = () => {}`
+    零参占位符；全量开 checkJs 的净效果是让人学会无视红字，与「假绿」是同一种病。
+    js/ 那 11 个模块 106KB 只有 3 条，加类型是净收益——而且拆分越往后，新模块自动受检。
+
+    本仓不装 node_modules：仓库里只有 tsconfig.json 与 js/globals.d.ts 两个源文件，
+    tsc 由 npx 从本机缓存拉起（首次约 3s，之后秒级）。本机无 tsc/npx 时 SKIP，不判红。
+    """
+    cfg = HERE / "defect_viewer" / "tsconfig.json"
+    if not cfg.exists():
+        print("[SKIP] 没有 defect_viewer/tsconfig.json")
+        return 0
+    cmd = _find_tsc()
+    if cmd is None:
+        print("[SKIP] 本机无 tsc/npx，跳过 js/ 类型检查")
+        print("    （手工跑：npx -y -p typescript@7 tsc -p _rigcheck/defect_viewer/tsconfig.json）")
+        return 0
+    try:
+        r = subprocess.run(cmd + ["-p", str(cfg), "--pretty", "false"],
+                           cwd=str(HERE.parent), capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=180)
+    except subprocess.TimeoutExpired:
+        print("[SKIP] tsc 超时 >180s（首次拉包或网络慢），本次不判")
+        return 0
+    errs = [ln for ln in ((r.stdout or "") + (r.stderr or "")).splitlines() if "error TS" in ln]
+    if not errs:
+        n = len(list((HERE / "defect_viewer" / "js").glob("*.js")))
+        print(f"  toollint/viewer-types：{n} 个 js/ 模块 / tsc --checkJs 0 错")
+        return 0
+    for ln in errs[:15]:
+        print("  × " + ln.replace(str(HERE.parent) + "/", "")[:170])
+    if len(errs) > 15:
+        print(f"    …… 共 {len(errs)} 条，只列前 15")
+    print(f"  toollint/viewer-types：{len(errs)} 条类型错误（改 JSDoc 标注或 js/globals.d.ts）")
+    return 1
+
+
 def _run_viewer_ai_contract() -> int:
     """查看器「AI 操作契约」闸门（152）：defect_viewer/contract.json 是清单的唯一存放处。
 
@@ -1855,7 +1906,7 @@ def _run_check(name: str, fn) -> int:
 
 
 def cmd_doctor(a) -> int:
-    """一条命令串跑全部秒级体检：status + layout + docslint + table + toollint + critique + viewer + flowcheck + backup_manifest。
+    """一条命令串跑全部秒级体检：status + layout + docslint + table + toollint + critique + viewer（契约/JS 语法/类型/a11y）+ flowcheck + backup_manifest。
     注意不是纯只读：status 会刷新 status.json、backup 会重算 backup_manifest.sha256，其余才只读。
     收编原孤儿工具（flowcheck/docs_lint/backup_manifest 不再各自为战）；提交前跑一次。
     `--tests` 追加 selftest（R31-F3：test_*.py 有了执行入口）——它约 +26s，默认不串，免得「秒级」口径失真。
@@ -1872,6 +1923,7 @@ def cmd_doctor(a) -> int:
         ("critique", lambda: cmd_critique(a)),
         ("viewer", _run_viewer_contract),
         ("viewer_js_syntax", _run_viewer_js_syntax),
+        ("viewer_types", _run_viewer_tscheck),
         ("viewer_ai_contract", _run_viewer_ai_contract),
         ("viewer_a11y_contract", _run_viewer_a11y_contract),
         ("deliver_contract", _run_deliver_contract),
