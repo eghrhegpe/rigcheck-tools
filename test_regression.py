@@ -261,6 +261,66 @@ class TestRigFamilies(unittest.TestCase):
         self.assertEqual(mixed["neck"], ("neck", False))
         self.assertEqual(mixed["NeckTwist01"], ("neck", True))
 
+    # ── R38-F7：外部骨架规范（Mixamo / 3ds Max Biped）的骨名别名 ──
+    def test_mixamo_and_biped_core_families_resolve(self):
+        """Mixamo 的 Arm/UpLeg/Leg 与 Biped 的 `Bip01 L Arm` 必须归进 CORE 三族。
+
+        修前这 7 根全归 None ⇒ upperarm/thigh/calf 整族 0 权重 ⇒ CORE 硬判 FAIL：
+        一份完全正常的 Mixamo 骨架被判「这条链在引擎里不会动」，而其中 LeftUpLeg
+        恰恰是承重最大的那根。这不是普通假红，是把存在的肢体断言成不存在。
+        """
+        cases = {
+            "mixamorig:LeftArm": "upperarm", "mixamorig:RightArm": "upperarm",
+            "mixamorig:LeftUpLeg": "thigh", "mixamorig:RightUpLeg": "thigh",
+            "mixamorig:LeftLeg": "calf", "mixamorig:RightLeg": "calf",
+            "Bip01 L Arm": "upperarm", "Bip01 R Arm": "upperarm",
+        }
+        for bone, want in cases.items():
+            self.assertEqual(rig_families.family_of(bone)[0], want, f"{bone} 应归 {want}")
+
+    def test_mixamo_skeleton_verdict_is_ok(self):
+        """整副 Mixamo 骨架（承重正常）不许报 CORE EMPTY_CHAIN。
+
+        逐族给权重而不是只给 CORE：verdict 的 rows 是 12 族全量，只喂四肢会让
+        hip/spine 等族空着——那些是 WARN 不影响 verdict，但读数不真实。
+        """
+        names = ["mixamorig:Hips", "mixamorig:Spine", "mixamorig:Spine1",
+                 "mixamorig:Spine2", "mixamorig:Neck", "mixamorig:Head",
+                 "mixamorig:LeftShoulder", "mixamorig:LeftArm", "mixamorig:LeftForeArm",
+                 "mixamorig:LeftHand", "mixamorig:RightShoulder", "mixamorig:RightArm",
+                 "mixamorig:RightForeArm", "mixamorig:RightHand",
+                 "mixamorig:LeftUpLeg", "mixamorig:LeftLeg", "mixamorig:LeftFoot",
+                 "mixamorig:RightUpLeg", "mixamorig:RightLeg", "mixamorig:RightFoot"]
+        mass = {"mixamorig:Hips": 200, "mixamorig:Spine": 150, "mixamorig:Spine1": 100,
+                "mixamorig:Spine2": 100, "mixamorig:Neck": 50, "mixamorig:Head": 100,
+                "mixamorig:LeftShoulder": 50, "mixamorig:LeftArm": 150,
+                "mixamorig:LeftForeArm": 100, "mixamorig:LeftHand": 50,
+                "mixamorig:RightShoulder": 50, "mixamorig:RightArm": 150,
+                "mixamorig:RightForeArm": 100, "mixamorig:RightHand": 50,
+                "mixamorig:LeftUpLeg": 400, "mixamorig:LeftLeg": 300,
+                "mixamorig:LeftFoot": 100, "mixamorig:RightUpLeg": 400,
+                "mixamorig:RightLeg": 300, "mixamorig:RightFoot": 100}
+        v = rig_families.verdict(mass, names=names)
+        core_empty = [f for lvl, code, _ in v["findings"]
+                      if code == "EMPTY_CHAIN" and lvl == "FAIL"]
+        self.assertEqual(core_empty, [], f"正常 Mixamo 骨架被误判：{v['findings']}")
+        self.assertEqual(v["verdict"], "OK")
+        own = {r["family"]: r["own_pct"] for r in v["families"]}
+        for fam in ("upperarm", "thigh", "calf"):
+            self.assertGreater(own[fam], 0, f"{fam} 族 own_pct={own[fam]}，别名没生效")
+
+    def test_bare_arm_alias_does_not_swallow_forearm(self):
+        """别名只能按结尾认，不许把裸 "arm" 加进 upperarm keys。
+
+        FAMILIES 是「先命中先归」且 upperarm 排在 forearm 之前 —— 裸子串 "arm"
+        会把 forearm/lowerarm 整族吃进上臂族，那是比原缺陷更坏的错分。
+        """
+        self.assertEqual(rig_families.family_of("LeftForeArm")[0], "forearm")
+        self.assertEqual(rig_families.family_of("DEF-lower_arm.L")[0], "forearm")
+        self.assertEqual(rig_families.family_of("lowerarm_l")[0], "forearm")
+        self.assertEqual(rig_families.family_of("upperarm_l")[0], "upperarm")
+        self.assertEqual(rig_families.family_of("upper_arm.L")[0], "upperarm")
+
 
 # ───────────────────────── glb_gate（合成最小 GLB） ─────────────────────────
 class _Glb:
@@ -494,6 +554,75 @@ class TestGenintakeFbxWiring(unittest.TestCase):
             self.assertEqual((dst / "x-home-v4.obj").read_bytes(), b"CONVERTED")
             self.assertTrue((dst / "x-home-v4.fbx").exists())
             self.assertEqual(len(calls), 1)
+
+
+class TestBatch25GenintakeTags(unittest.TestCase):
+    """R38-F21：补号要避让同批显式 -vN；zip 同名成员不许静默覆盖。
+
+    两条都是「静默丢数据」形态：不报错、不崩，只是后一个把前一个盖掉——
+    intake.json 的 rows 仍两行，看上去一切正常。
+    """
+
+    def _zip(self, path, members):
+        import zipfile
+        items = members.items() if isinstance(members, dict) else members
+        with zipfile.ZipFile(path, "w") as z:
+            for nm, data in items:
+                z.writestr(nm, data)
+
+    def test_auto_tag_avoids_explicit_vN(self):
+        """无号包与 b-v1.zip 同批 → 补号必须跳到 v2，两个源不能都拿 v1。
+
+        旧实现 auto 从 1 递增且不看别的源 ⇒ 两件都叫 v1 ⇒ run() 写同一个
+        v1_part.json，后者覆盖前者（前一件的逐件体检读数丢失）。
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            self._zip(d / "甲.zip", {"m.obj": "o"})
+            self._zip(d / "乙-v1.zip", {"m.obj": "o"})
+            staged = genintake.stage([d / "甲.zip", d / "乙-v1.zip"], d / "out", False)
+            by_src = {s["origin"]: (s["tag"], s["tag_src"]) for s in staged}
+            self.assertEqual(by_src["乙-v1.zip"], ("v1", "name"), by_src)
+            self.assertEqual(by_src["甲.zip"], ("v2", "auto"),
+                             f"补号撞了显式 -v1：{by_src}")
+            self.assertEqual(len({s["tag"] for s in staged}), 2, "同批 tag 必须唯一")
+
+    def test_two_auto_sources_still_get_v1_v2(self):
+        """没有显式号时行为不变：仍是 v1/v2（别为了避让把正常补号也推迟）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            self._zip(d / "a.zip", {"m.obj": "o"})
+            self._zip(d / "b.zip", {"m.obj": "o"})
+            staged = genintake.stage([d / "a.zip", d / "b.zip"], d / "out", False)
+            self.assertEqual(sorted(s["tag"] for s in staged), ["v1", "v2"])
+
+    def test_duplicate_mesh_member_in_zip_is_rejected(self):
+        """一个包里 a/x.obj 与 b/x.obj 同名主网格 → 报错，不许静默改名多算一个变体。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            self._zip(d / "重名.zip", {"a/x.obj": "o", "b/x.obj": "o"})
+            with self.assertRaises(SystemExit) as cm:
+                genintake.stage([d / "重名.zip"], d / "out", False)
+            msg = str(cm.exception)
+            self.assertIn("同名成员", msg)
+            self.assertIn("a/x.obj", msg)
+            self.assertIn("b/x.obj", msg)
+
+    def test_duplicate_aux_member_keeps_both(self):
+        """贴图同名不算错，但两份都要在盘（旧实现后一个覆盖前一个）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            self._zip(d / "贴图重名.zip",
+                      [("m.obj", "o"), ("a/t.png", b"1"), ("b/t.png", b"2")])
+            staged = genintake.stage([d / "贴图重名.zip"], d / "out", False)
+            self.assertEqual(len(staged), 1)
+            files = sorted(p.name for p in (d / "out").iterdir())
+            # stem 取自 zip 文件名（不是成员名），故期望名带「贴图重名-」前缀
+            self.assertIn("贴图重名-v1_t.png", files, files)
+            self.assertIn("贴图重名-v1_t_2.png", files, files)
+            # 两份内容各自保住（不是同一份写两遍）
+            self.assertEqual((d / "out" / "贴图重名-v1_t.png").read_bytes(), b"1")
+            self.assertEqual((d / "out" / "贴图重名-v1_t_2.png").read_bytes(), b"2")
 
 
 class TestCrossRepoDocsRefs(unittest.TestCase):
@@ -1973,6 +2102,81 @@ class TestBatch21CompareViewsOutfit(unittest.TestCase):
             (d / "front.jpg").write_bytes(b"jpg")
             v = viewer_serve._compare_views(str(root), "假资产", "和服", "和服/生成源/x.obj")
             self.assertEqual(self._urls(v), ["/假资产/和服/参考图/三视图输入源/front.png"])
+
+
+class TestBatch25BackupManifest(unittest.TestCase):
+    """R38-F30：清单范围（不收第三方 upstream 与账仓产物）+ 差集自检（真丢件 rc=1）。
+
+    这条的原病是「范围与目的相反」：清单的用途是给**要备份的字节**留底，却把
+    upstream/ 里那批无再分发授权的第三方依赖也哈希进去（604 行里 5 行），
+    而件静默消失与「清单本来就没它」长得一模一样——没有差集，丢了也看不出来。
+    """
+
+    def _mk(self, tmp, files):
+        root = Path(tmp)
+        for rel, data in files.items():
+            p = root / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(data)
+        return root
+
+    def test_upstream_and_reports_excluded(self):
+        """upstream/ 与两处 reports/（现行账仓 + 主仓历史残留）都不进清单。"""
+        import backup_manifest
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._mk(tmp, {
+                "upstream/a.glb": b"third-party",
+                "reports/gen/b.glb": b"dump",
+                "_rigcheck/reports/c.glb": b"dump",
+                "rigcheck-dist/d.glb": b"deliver",
+                "rigcheck-assets/e.blend": b"source",
+                "note.txt": b"x",
+            })
+            got = sorted(backup_manifest._collect(str(root)))
+            self.assertEqual(got, ["rigcheck-assets/e.blend", "rigcheck-dist/d.glb"])
+
+    def test_real_loss_makes_rc_1_and_is_idempotent(self):
+        """上轮清单有、本轮盘上没有 ⇒ [丢件] + rc=1；重写后再跑 rc=0（不重复报警）。"""
+        import io as _io
+        import contextlib
+        import backup_manifest
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._mk(tmp, {"rigcheck-dist/d.glb": b"d", "rigcheck-dist/x.glb": b"x"})
+            (root / "_rigcheck" / "reports").mkdir(parents=True)
+            (root / "_rigcheck" / "reports" / "backup_manifest.sha256").write_text(
+                "h1  rigcheck-dist/d.glb\nh2  rigcheck-dist/x.glb\n", encoding="utf-8")
+            (root / "rigcheck-dist" / "x.glb").unlink()      # 件真没了
+
+            buf = _io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = backup_manifest.main([], root=str(root))
+            out = buf.getvalue()
+            self.assertEqual(rc, 1, out)
+            self.assertIn("[丢件] rigcheck-dist/x.glb", out)
+
+            buf2 = _io.StringIO()
+            with contextlib.redirect_stdout(buf2):
+                rc2 = backup_manifest.main([], root=str(root))
+            self.assertEqual(rc2, 0, buf2.getvalue())
+            self.assertNotIn("[丢件]", buf2.getvalue())
+
+    def test_rule_removal_is_not_loss(self):
+        """按新规则被排除的旧行（upstream/）不算丢件——否则首次按新口径跑就一片红。"""
+        import io as _io
+        import contextlib
+        import backup_manifest
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._mk(tmp, {"rigcheck-dist/d.glb": b"d"})
+            (root / "_rigcheck" / "reports").mkdir(parents=True)
+            (root / "_rigcheck" / "reports" / "backup_manifest.sha256").write_text(
+                "h1  upstream/a.glb\nh2  rigcheck-dist/d.glb\n", encoding="utf-8")
+            buf = _io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = backup_manifest.main([], root=str(root))
+            out = buf.getvalue()
+            self.assertEqual(rc, 0, out)
+            self.assertIn("[规则排除] upstream/a.glb", out)
+            self.assertNotIn("[丢件]", out)
 
 
 if __name__ == "__main__":

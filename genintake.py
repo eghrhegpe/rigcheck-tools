@@ -138,17 +138,43 @@ def expand_srcs(pats):
 
 
 def _collect_members(src):
-    """一个源（zip 或模型文件）→ [(成员名, bytes)]。模型文件连同名 .mtl/.png 兄弟一起收。"""
+    """一个源（zip 或模型文件）→ [(成员名, bytes)]。模型文件连同名 .mtl/.png 兄弟一起收。
+
+    R38-F21：zip 成员历史上只取 **basename**，不同目录的同名成员会撞成一条
+    （`a/x.obj` 与 `b/x.obj` 都变 `x.obj`）——下游 `_plan_rename` 以成员名为键，
+    后一个覆盖前一个的映射，最终只落一个文件，前一份静默消失（intake 行仍是两行）。
+    按扩展名分档处置：
+      · 网格/mtl 同名 → **报错**：一个包里两条同名主网格，没法判断该算一件还是两件，
+        静默改名会凭空多算一个变体（变体数直接进下游体检与选稿），必须让人拆包确认；
+      · 其余附属件（贴图等）同名 → 加 `_2/_3` 后缀保留两份：贴图撞名是打包噪音，
+        丢掉才是真丢数据。
+    """
     if src.suffix.lower() == ".zip":
         with zipfile.ZipFile(src) as z:
-            out = []
+            out, seen = [], {}
             for info in z.infolist():
                 if info.is_dir():
                     continue
-                nm = os.path.basename(decode_name(info))
+                full = decode_name(info).replace("\\", "/")
+                nm = os.path.basename(full)
                 ext = os.path.splitext(nm)[1].lower()
-                if ext in SRC_MESH + AUX:
-                    out.append((nm, z.read(info)))
+                if ext not in SRC_MESH + AUX:
+                    continue
+                if nm in seen:
+                    if ext in SRC_MESH or ext == ".mtl":
+                        raise SystemExit(
+                            f"[genintake] {src.name} 里有同名成员 {nm}："
+                            f"{seen[nm]} 与 {full}\n"
+                            "  一个包里两条同名网格/mtl 分不清该算一件还是两件——"
+                            "请拆包后分别入库（静默改名会凭空多算一个变体）")
+                    stem0, ext0 = os.path.splitext(nm)
+                    i = 2
+                    while f"{stem0}_{i}{ext0}" in seen:
+                        i += 1
+                    nm = f"{stem0}_{i}{ext0}"
+                    print(f"[genintake] {src.name} 内附属件重名：{full} → {nm}")
+                seen[nm] = full
+                out.append((nm, z.read(info)))
             return out
         # 单文件：带上同 stem 的附属
     out = [(src.name, src.read_bytes())]
@@ -250,14 +276,29 @@ def stage(srcs, dst, force):
     不当输入收——改由 fbx_to_obj.py 现场生成，避免「权威 FBX + 手改 OBJ」两套事实。
     """
     dst.mkdir(parents=True, exist_ok=True)
-    staged, auto = [], 0
+    # R38-F21：补号必须避让同批的显式 -vN。旧实现 auto 从 1 逐个递增、完全不看别的源，
+    # 于是「无号包 + b-v1.zip」两个源都拿到 tag=1 → 下游按 tag 写同一个 v1_part.json，
+    # 后处理的覆盖前者（intake.json 的 rows 仍两行，前一件的逐件体检读数静默丢失）。
+    # 口径：补号取「最小未占用正整数」——同批内 tag 唯一，且尽量贴近文件名的自然序。
+    _taken = {int(t) for t in (_tag_and_stem(s.name)[1] for s in srcs)
+              if t and t.isdigit()}
+    auto = 0
+
+    def _next_auto() -> int:
+        nonlocal auto
+        while True:
+            auto += 1
+            if auto not in _taken:
+                _taken.add(auto)
+                return auto
+
+    staged = []
     for oi, src in enumerate(srcs, 1):
         members = _collect_members(src)
         stem, tag = _tag_and_stem(src.name)
         tag_src = "name"
         if not tag:
-            auto += 1
-            tag = str(auto)
+            tag = str(_next_auto())
             tag_src = "auto"  # 文件名不带 -vN：按 --zip 通配的自然序补号（顺序 = 点击/命名顺序，非质量序）
         fbx_stems = {os.path.splitext(m)[0] for m, _ in members
                      if os.path.splitext(m)[1].lower() in FBX}

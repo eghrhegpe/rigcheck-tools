@@ -59,7 +59,7 @@ TOO_DOMINANT_PCT = 40.0
 # 今日 gate 记 FAIL，成因就是这里的 CORE/EMPTY_CHAIN）。
 # 形态同 `glb_uv_peek.REV`：语义日期串，比手写整数抗「忘记 +1」。
 # 抄进冻结副本的键：`checks.glb_gate.rule_deps.rig_families`。
-RIG_FAMILIES_REV = "2026-12-03b"
+RIG_FAMILIES_REV = "2026-12-04"
 
 _PREFIX = ("def-", "org-", "mch-", "j_bip_c_", "j_bip_l_", "j_bip_r_")
 
@@ -71,6 +71,20 @@ def family_of(bone: str):
         n = n.replace(p, "")
     n = re.sub(r"[._]?\d+$", "", n)
     is_helper = ("twist" in n) or ("tweak" in n) or ("roll" in n) or ("ik" in n)
+    # R38-F7：外部骨架规范的三处命名缺口（自家命名完全不含这三种形态）：
+    #  · Mixamo / 3ds Max Biped 的**上臂**就叫 `Arm`（`LeftArm` / `Bip01 L Arm`）。
+    #    "arm" 不能直接加进 FAMILIES 的 upperarm keys——FAMILIES 是「先命中先归」，
+    #    upperarm 排在 forearm 之前，裸 "arm" 会把 forearm/lowerarm 整族吃进上臂族。
+    #    故按**结尾**判，并显式排除 fore/lower/upper（这三个本来就归 forearm/upperarm）。
+    #  · Mixamo 的**大腿**叫 `UpLeg`（不是 `UpperLeg`，少一个字母）；**小腿**叫 `Leg`。
+    #    子串匹配差这一个字母就归不上，三族全空 → CORE 硬判 FAIL（真实承重最大的腿骨
+    #    被断言「整族 0 权重」）。upleg 必须先于 leg 判，否则被 leg 结尾吃掉。
+    if n.endswith("arm") and not any(k in n for k in ("fore", "lower", "upper")):
+        return "upperarm", is_helper
+    if n.endswith("upleg"):
+        return "thigh", is_helper
+    if n.endswith("leg"):
+        return "calf", is_helper
     for fam, keys in FAMILIES:
         if any(k in n for k in keys):
             return fam, is_helper
