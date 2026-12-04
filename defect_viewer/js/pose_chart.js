@@ -12,6 +12,7 @@
  *                             字符串字段由调用方 esc 过，本模块只拼模板。
  * @param {number} o.gate      gate mm
  * @param {number} o.scaleMax  条形满格参考（通常取全量最坏 mm）
+ * @param {number} o.selPose   当前选中姿态下标（高亮行；调用方 defect_tabs.js 传入）
  * @param {string} o.gateText  gate 标注文案（已 esc）
  * @param {string} o.fullText  满格标注文案（已 esc）
  */

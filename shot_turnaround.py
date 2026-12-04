@@ -9,6 +9,7 @@ EEVEE 带材质（贴图版出 baseColor）、正交相机按联合包围盒取�
 只渲不判——观感裁定是人/AI 看图的事，这里只保证输入一致。
 """
 import argparse
+import json
 import os
 import sys
 
@@ -149,6 +150,16 @@ def main():
                 print("FACING 无骨架且朝向判不出/低置信，沿用 -Y 惯例（可能背面）: "
                       + str(info.get("reason", "")))
     print(f"FRONT_DIR {front_dir} side={side_dir} back={back_dir} source={fsrc}")
+
+    # facing sidecar（2026-12-04，UV 热区投影消费）：把本件判出的正面轴落到 outdir/facing.json，
+    # 让 viewer_serve._uv_hot_view 读侧能按 facing 选投影平面（docs/754 §二：+X 件补底图会横轴错位）。
+    # 纯 stdout 不够——侧读端不拉 blender，只能从盘上的 sidecar 拿。
+    facing_side = {"stem": stem, "front_dir": [round(float(v), 4) for v in front_dir],
+                   "side_dir": [round(float(v), 4) for v in side_dir],
+                   "back_dir": [round(float(v), 4) for v in back_dir],
+                   "source": fsrc, "blender_axis": f"{front_dir[0]:+.0f}X {front_dir[1]:+.0f}Y".strip()}
+    with open(os.path.join(a.outdir, f"{stem}_facing.json"), "w", encoding="utf-8") as f:
+        json.dump(facing_side, f, ensure_ascii=False, indent=2)
 
     tags = []
     for tag, direction in (("front", front_dir), ("side", side_dir), ("back", back_dir)):

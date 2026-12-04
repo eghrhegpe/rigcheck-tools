@@ -1280,16 +1280,69 @@ def _find_asset_glb(adir, stem):
     return None
 
 
+def _find_asset_glb_norm(adir, stem):
+    """资产根 glob 兜底：读数 stem 可能是历史生成版本名（连字符/大小写/`*_rigged` 变体），
+    交付件后来改名。按归一化 stem 找同件（芳乃 4k/4K 实测），绝不拿别的服装/别的版本冒充。
+    返回 (path, matched) 或 (None, None)。matched: "norm"=归一化命中 / "rigged"=改名为 *_rigged。
+    """
+    norm = lambda s: re.sub(r"[-_]", "", s).lower()
+    for base in _asset_bases():
+        root = os.path.join(base, adir)
+        if not os.path.isdir(root):
+            continue
+        for fp in glob.glob(os.path.join(root, "**", "*.glb"), recursive=True):
+            b = os.path.splitext(os.path.basename(fp))[0]
+            if norm(b) == norm(stem):
+                return fp, "norm"
+            if norm(b) == norm(stem + "_rigged"):
+                return fp, "rigged"
+    return None, None
+
+
 def _uv_hot_view(adir, stem, hot):
     """热区投影到标准正视图：给出底图 URL + 每个点的屏幕百分比坐标与身高带。
-    没有底图 / GLB / bbox 时返回 None——定位页退回原 2D 身高带，不空挂。
-    口径（与 shot_turnaround.py 一致）：正方形正交相机、按 bbox 最长边 ×1.15 取景、
-    正脸在 +Y 侧（docs/172）；热区 center_xyz_m 是 glTF Y-up，屏幕 y 取身高轴翻转。
-    scale_note 披露两处近似（节点变换未读 / facing 未逐件判），避免图看着准就当尺子用。"""
+    没有底图 / GLB / bbox / facing sidecar 时返回 None——定位页退回原 2D 身高带，不空挂。
+
+    投影口径（2026-12-04 facing-aware，docs/754 §二课题收口）：
+    底图由 shot_turnaround.py 渲，正交相机放在 facing 侧朝内看、按 bbox 最长边×1.15 取景；
+    center_xyz_m 是 glTF Y-up 世界坐标（与 _glb_bbox 同空间）。屏幕横轴按逐件 facing 选：
+      facing  屏幕横轴   镜像系数（px = 50 + mirror × (u - ctr)/half × 50）
+      +Z      x          +1
+      -Z      x          -1
+      +X      z          -1
+      -X      z          +1
+    镜像由 v×u 右手叉积推出（u=+Y，v=正面视向量）；底图正面必须朝内、上向 +Y，
+    这是 shot_turnaround.py 相机 to_track_quat("-Z","Y") 的既有行为。
+    必须有 facing sidecar（shot_turnaround 落盘的 <stem>_facing.json）才投影——没有就退回
+    身高带，不猜默认轴（docs/754：独角兽 +X 硬套 x/y 会横轴错位）。scale_note 披露两处
+    近似（节点变换未读 / facing sidecar 缺失时退回），避免图看着准就当尺子用。"""
     front = os.path.join(REPORTS, "shots_" + stem, stem + "_front.png")
     if not os.path.isfile(front):
         return None
+    sidecar = os.path.join(REPORTS, "shots_" + stem, stem + "_facing.json")
+    try:
+        with open(sidecar, encoding="utf-8") as f:
+            face = json.load(f)
+    except Exception:
+        return None
+    # blender front_dir（+X/-X/+Y/-Y，z 恒 0）→ glTF 投影参数（横轴下标 + 镜像系数）。
+    # 推导（glTF Y-up，相机在 facing 侧朝内看，v=相机视向，屏幕右 r=v×u，u=+Y；
+    # blender 与 glTF 绕 X 旋转互换 y/z，x 同向）：
+    #   blender +Y(=glTF -Z)：v=(0,0,1) r=(-1,0,0) → 投影 x、mirror=-1
+    #   blender -Y(=glTF +Z)：v=(0,0,-1) r=(1,0,0) → 投影 x、mirror=+1
+    #   blender +X(=glTF +X)：v=(-1,0,0) r=(0,0,-1) → 投影 z、mirror=-1
+    #   blender -X(=glTF -X)：v=(1,0,0) r=(0,0,1) → 投影 z、mirror=+1
+    # 存量 5 件里 blender +Y（丛雨/茉子/芦花 = glTF -Z）旧代码无镜像=错向；本表已纠。
+    fd = face.get("front_dir") or [0, 0]
+    fx, fy = float(fd[0]), float(fd[1])
+    proj = {(0, 1): (0, -1), (0, -1): (0, 1), (1, 0): (2, -1), (-1, 0): (2, 1)}.get((int(fx), int(fy)))
+    if not proj:
+        return None
+    ui, mirror = proj
     glb = _find_asset_glb(adir, stem)
+    if not glb:
+        # 交付件改名/历史版本 stem 兜底（_uv_mesh 同源逻辑，见 _find_asset_glb_norm）。
+        glb, _ = _find_asset_glb_norm(adir, stem)
     if not glb:
         return None
     box = _glb_bbox(glb)
@@ -1297,6 +1350,8 @@ def _uv_hot_view(adir, stem, hot):
         return None
     lo, hi = box
     # 正交取景：中心 = bbox 中点，半幅 = max(span_x, span_y) / 2 * 1.15（glTF Y-up）
+    # 半幅口径与 facing 解耦：仍取 x/y 最长边。face=±X 时画面横轴换 z，但 z 跨度 ≤ x/y 跨度，
+    # 按 x/y 取景只会更宽松（多留白不裁边），保持与 shot_turnaround ortho_for 同族。
     ctr = [(lo[k] + hi[k]) / 2 for k in range(3)]
     half = max(hi[0] - lo[0], hi[1] - lo[1], 1e-6) / 2 * 1.15
     pts = []
@@ -1304,15 +1359,23 @@ def _uv_hot_view(adir, stem, hot):
         xyz = h.get("center_xyz_m") or [0, 0, 0]
         if len(xyz) < 2:
             continue
-        # 屏幕 0~100%：x 向右为正；y 向上为正 → 屏幕 y 翻转
-        px = 50 + (float(xyz[0]) - ctr[0]) / half * 50
+        # 屏幕 0~100%：px 由 facing 选轴（ui）+ mirror 定；py 向上为正 → 屏幕 y 翻转
+        u = float(xyz[ui]) - ctr[ui]
+        px = 50 + mirror * u / half * 50
         py = 50 - (float(xyz[1]) - ctr[1]) / half * 50
         pts.append({"px": round(px, 1), "py": round(py, 1),
                     "xyz": xyz, "px_per_m": h.get("px_per_m"), "area_pct": h.get("area_pct")})
+    src = face.get("source") or ""
     return {"front": "/_rigcheck/reports/shots_" + stem + "/" + stem + "_front.png",
             "points": pts, "half_m": round(half, 4), "center": [round(v, 4) for v in ctr],
-            "scale_note": "示意投影：按交付 GLB 顶点 bbox + 标准正交取景（×1.15 留白）算；"
-                          "未逐节点变换与逐件 facing，底图仅用于「糊岛在身体哪里」的目视定位，不作像素尺。"}
+            "facing_axis": face.get("blender_axis") or "",
+            "facing_source": src,
+            "proj_axis": ["x", "y", "z"][ui],
+            "mirror": mirror,
+            "scale_note": ("示意投影：按交付 GLB 顶点 bbox + 标准正交取景（×1.15 留白）算；"
+                           f"正面轴由 shot_turnaround 逐件判（{face.get('blender_axis') or '?'}，{src}）、"
+                           f"投影取 {['x', 'y', 'z'][ui]} 轴{'（镜像）' if mirror < 0 else ''}。"
+                           "未逐节点变换，底图仅用于「糊岛在身体哪里」的目视定位，不作像素尺。")}
 
 
 def _uv_mesh(adir, stem):
@@ -1333,18 +1396,7 @@ def _uv_mesh(adir, stem):
         # 读数记的是「当时喂给 glb_uv_peek 的输入名」，交付件可能后来改名为 *_rigged.glb，
         # 或大小写/连字符写法不同（芳乃 4k / 4K 实测）。按归一化 stem 兜底找同件，
         # 并把匹配方式回给前端披露——绝不拿别的服装/别的版本冒充同源几何。
-        norm = lambda s: re.sub(r"[-_]", "", s).lower()
-        for base in _asset_bases():
-            root = os.path.join(base, adir)
-            if not os.path.isdir(root):
-                continue
-            for fp in glob.glob(os.path.join(root, "**", "*.glb"), recursive=True):
-                b = os.path.splitext(os.path.basename(fp))[0]
-                if norm(b) == norm(stem) or norm(b) == norm(stem + "_rigged"):
-                    glb, matched = fp, "rigged"
-                    break
-            if glb:
-                break
+        glb, matched = _find_asset_glb_norm(adir, stem)
     if not glb:
         return {"error": f"找不到 {stem}.glb（资产根 / asset.json 指针 / 归一化改名都没有）；"
                          "读数仍有效，几何视图跳过"}

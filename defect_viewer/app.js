@@ -35,6 +35,8 @@ import { createTexturePane } from './js/texture.js';
 import { poseChartHtml } from './js/pose_chart.js';
 // 2026-12-04：分件预期 tab 的 multipart 逐件 UV/贴图 join（docs/751），纯函数模块不读顶层状态。
 import { multipartRow, flagChipsHtml, multipartSummaryHtml } from './js/multipart_join.js';
+// 2026-12-05：形变页 tab 机件 + 姿态排行域外提（docs/169 第八批），工厂 ctx 注入不读顶层状态。
+import { createDefectTabs } from './js/defect_tabs.js';
 
 let q = new URLSearchParams(location.search);   // syncUrl() 会随就地换数据/切资产重建（R13-F7）
 // 12-04：深链首值单独冻结——syncUrl 会在首屏渲染期重建 q（姿态 off/off 等），
@@ -1222,6 +1224,22 @@ const makeTexCtx = () => ({ $, curAsset: () => curAsset, curOutfit: () => curOut
 renderUVPane = createUvPane(makeUvCtx()).renderUVPane;
 renderTexturePane = createTexturePane(makeTexCtx()).renderTexturePane;
 
+// 拆分第八批（2026-12-05）：形变页 tab 机件 + 姿态排行域外提 js/defect_tabs.js。
+// ctx 顶层 let（D/gate/selPose/dTab）走 getter 调用时求值；sevCss/poseLabel/setDefectTab/
+// selectPose/resize/renderDefectOverview/renderEdgeTable 定义在本文件更晚处，同走箭头延迟，
+// 规避 152 那族 TDZ。setDefectTab/dataOwnership 留在 app.js（前者写 dTab 状态、后者被
+// snapshot() 引用是归属判定单源，docs/193 F8）。
+const makeDefectTabsCtx = () => ({ $, D: () => D, gate: () => gate, selPose: () => selPose,
+  dTab: () => dTab, sevCss, poseLabel: p => poseLabel(p),
+  setDefectTab: t => setDefectTab(t), selectPose: i => selectPose(i), resize: () => resize(),
+  renderDefectOverview: () => renderDefectOverview(), renderEdgeTable: () => renderEdgeTable() });
+const defectTabs = createDefectTabs(makeDefectTabsCtx());
+const auditDefectTabs = defectTabs.auditDefectTabs;
+const auditCritTabs = defectTabs.auditCritTabs;
+const wireDefectTabs = defectTabs.wireDefectTabs;
+const renderPoseBar = defectTabs.renderPoseBar;
+const renderPoseTable = defectTabs.renderPoseTable;
+
 let _vSel = new Set();       // 变体勾选（Δ 表选两版）
 let _vFocus = null;          // 变体页当前版本：概览卡 / 3D / 分件预期共用（161 合并后单一选择态）
 let _vAsset = null;          // 以上选择态归属资产：换资产即清
@@ -2256,85 +2274,9 @@ function setDefectTab(tab) {
   }
 }
 
-/* 163：静态 DOM 与 D_TAB_SPECS 的对账（生成式 DOM 靠构造保证，这里只能显式查）。
-   漏改一处（改名、换 testid、改 aria-controls）不会白屏，只在控制台留一行告警。
-   与 doctor 的 AI 契约闸互补：那边查「契约声明 ↔ DOM」，这里查「代码声明 ↔ DOM」。 */
-function auditDefectTabs() {
-  const bad = [], ids = new Set();
-  for (const s of D_TAB_SPECS) {
-    ids.add(s.id);
-    const b = $(s.id);
-    if (!b) { bad.push(`缺按钮 #${s.id}`); continue; }
-    if (b.dataset.testid !== s.testid) bad.push(`#${s.id} testid=${b.dataset.testid}，声明是 ${s.testid}`);
-    if (b.getAttribute('aria-controls') !== s.panel) bad.push(`#${s.id} aria-controls=${b.getAttribute('aria-controls')}，声明是 ${s.panel}`);
-    if ($(s.panel)?.getAttribute('role') !== 'tabpanel') bad.push(`#${s.panel} 缺 role=tabpanel`);
-  }
-  document.querySelectorAll('#dTabs button.vt').forEach(b => {
-    if (!ids.has(b.id)) bad.push(`DOM 里多出未登记的 tab #${b.id || '(无 id)'}`);
-  });
-  if (bad.length) console.warn('[163] 形变页 tab 声明与 DOM 不一致：' + bad.join('；'));
-  return bad;
-}
-
-/* 196/746：锐评工作区 tab 的声明与 DOM 对账（与 auditDefectTabs 同口径）。
-   静态 DOM 靠 audit 保证「键→按钮/容器」映射不散写：加一个 tab 只改 C_TAB_SPECS 一处，
-   漏改 DOM 会被这里抓到（testid / aria-controls / role=tabpanel 逐项对）。 */
-function auditCritTabs() {
-  const bad = [], ids = new Set();
-  for (const s of C_TAB_SPECS) {
-    ids.add(s.id);
-    const b = $(s.id);
-    if (!b) { bad.push(`缺按钮 #${s.id}`); continue; }
-    if (b.dataset.testid !== s.testid) bad.push(`#${s.id} testid=${b.dataset.testid}，声明是 ${s.testid}`);
-    if (b.getAttribute('aria-controls') !== s.panel) bad.push(`#${s.id} aria-controls=${b.getAttribute('aria-controls')}，声明是 ${s.panel}`);
-    if ($(s.panel)?.getAttribute('role') !== 'tabpanel') bad.push(`#${s.panel} 缺 role=tabpanel`);
-  }
-  document.querySelectorAll('.ctabs button.vt').forEach(b => {
-    if (!ids.has(b.id)) bad.push(`DOM 里多出未登记的 tab #${b.id || '(无 id)'}`);
-  });
-  if (bad.length) console.warn('[196] 锐评工作区 tab 声明与 DOM 不一致：' + bad.join('；'));
-  return bad;
-}
-
-/* 163：tablist 接线（点击 + ←→/Home/End 漫游，与变体页 vtabKeys 同一口径，154 §六）。
-   顶层只跑一次：放在数据渲染里会随重绘叠加 keydown，方向键按一下走两格。 */
-function wireDefectTabs() {
-  const bar = $('dTabs');
-  if (!bar || bar.dataset.wired) return;
-  bar.dataset.wired = '1';
-  for (const s of D_TAB_SPECS) {
-    const b = $(s.id); if (!b) continue;
-    b.onclick = () => setDefectTab(s.key);
-  }
-  bar.addEventListener('keydown', e => {
-    const specs = D_TAB_SPECS.filter(s => { const b = $(s.id); return b && !b.disabled; });
-    const btns = specs.map(s => $(s.id));
-    const i = btns.indexOf(document.activeElement);
-    if (i < 0) return;
-    let j = i;
-    if (e.key === 'ArrowRight') j = (i + 1) % btns.length;
-    else if (e.key === 'ArrowLeft') j = (i - 1 + btns.length) % btns.length;
-    else if (e.key === 'Home') j = 0;
-    else if (e.key === 'End') j = btns.length - 1;
-    else return;
-    e.preventDefault();
-    btns[j].focus();
-    if (specs[j].key !== dTab) setDefectTab(specs[j].key);
-  });
-  // 对账结果挂到 window：走查脚本/人工都能一句话读到（与 __vlog 同一口径，不额外弹窗打扰）
-  window.__dTabAudit = auditDefectTabs();
-}
-
-function renderPoseBar() {
-  const el = $('poseBar');
-  if (!el) return;
-  const p = D.poses && D.poses[selPose];
-  if (!p) { el.textContent = '未选姿态'; return; }
-  // 163 顺手修：bones 是字符串数组（探针导出 DEF-spine 这类骨名），旧写法 .bone 一直是 undefined
-  const bone = (p.bones && p.bones.length) ? ` · 主骨 ${esc(boneName(p.bones[0]))}` : '';
-  el.innerHTML = `当前姿态 <b>${esc(poseLabel(p))}</b> · <b style="color:${sevCss(p.max_mm)}">${fmtMm(p.max_mm)}mm</b>`
-    + `（${ratioOf(p.max_mm, gate)}×gate）· ${p.over} 条超线边${bone}`;
-}
+/* 163/196：tab 对账与接线（auditDefectTabs/auditCritTabs/wireDefectTabs）与姿态条/排行表
+   （renderPoseBar/renderPoseTable/_poseHotOnly）→ js/defect_tabs.js（拆分第八批，2026-12-05）。
+   app.js 只留转发（文件头 const 绑定）；setDefectTab/dataOwnership 留在本文件（见各注释）。 */
 
 function dataOwnership() {
   // R41-F3：读数归属判定**单源**——DOM 警告条与 snapshot 共用这一份，别再各写一套
@@ -2350,60 +2292,6 @@ function dataOwnership() {
     foreign: !!(curAsset && owner && owner !== curAsset.dir) || crossOutfit,
     own: !!(curAsset && owner === curAsset.dir) && !crossOutfit,
   };
-}
-
-/* 2026-12-04：姿态排行从 8 列纯数字表改成「横向条形图 + 行内数值」。
-   图负责找异常（条长/门槛线/红），数值列原样保留做精确读数；
-   「仅看超线」把 123 行压到十几行，点行仍走原 setDefectTab + selectPose 契约。 */
-let _poseHotOnly = false;
-function renderPoseTable(poses, gate, selPose, worst) {
-  const tb = $('dPoseTable'), cnt = $('dPoseCount');
-  if (!tb) return;
-  // 排序副本：D.poses 的原始下标是 URL/探针口径，排序不能就地改（selectPose 按下标索引）
-  const order = poses.map((p, i) => ({ p, i }))
-    .sort((a, b) => (b.p.max_mm || 0) - (a.p.max_mm || 0));
-  const shown = _poseHotOnly ? order.filter(x => (x.p.max_mm || 0) >= gate) : order;
-  const full = Math.max(...order.map(x => x.p.max_mm || 0), gate, 0);
-  const rows = shown.map(({ p, i }) => {
-    const mm = p.max_mm || 0;
-    const hot = mm >= gate;
-    const bone = p.bones?.[0] ? boneName(p.bones[0]) : '—';
-    const seam = p.seam_over != null ? p.seam_over.toLocaleString() : '—';
-    const seamN = (p.seam || []).length;
-    const seamTop = D.top_seam ?? 200;
-    const mmText = `${fmtMm(mm)} mm`;
-    const ratio = ratioOf(mm, gate);
-    const detail = `${poseLabel(p)}：最坏 ${mmText}，${ratio}×gate，超线边 ${p.over}，`
-      + `接缝超线 ${seam}${p.seam_over == null ? '（老读数无全量真值，重出 defect 补）' : ''}，`
-      + `接缝样本 ${seamN}（top-${seamTop} 非全量），主骨 ${bone}`;
-    return {
-      i, mm, hot, sel: i === selPose,
-      label: esc(poseLabel(p)),
-      color: hot ? '#ff6b6b' : sevCss(mm, gate),
-      mmText, ratioText: `${ratio}×`, overText: String(p.over ?? 0),
-      seamText: seam, seamNText: String(seamN), seamTop, bone: esc(bone),
-      aria: esc(`${detail}，进 3D 定位`), title: esc(detail),
-    };
-  });
-  const hotN = order.filter(x => (x.p.max_mm || 0) >= gate).length;
-  const tools = order.length ? `<div class="pc-tools" role="group" aria-label="姿态排行筛选">`
-    + `<button type="button" class="pc-filter${_poseHotOnly ? ' on' : ''}" data-testid="vw-pose-hot-filter"`
-    + ` aria-pressed="${_poseHotOnly}">${_poseHotOnly ? '显示全部' : '仅看超线'}</button>`
-    + `<span class="pc-tools-note">${_poseHotOnly
-      ? `${shown.length}/${order.length} 姿态超线`
-      : `${order.length} 姿态 · 超线 ${hotN} 个`}</span></div>` : '';
-  tb.innerHTML = tools + (shown.length
-    ? poseChartHtml({ rows, gate, scaleMax: full, selPose,
-      gateText: esc(`${fmtMm(gate)}mm`), fullText: esc(`${fmtMm(full)}mm`) })
-    : `<div class="dempty">${order.length
-      ? '本读数没有超线姿态，点「显示全部」看全量。'
-      : '本读数 0 姿态（结构模式）。要看形变级读数，重出带 <code>--poses</code> 的 defect（资产控制台：台账 → 进门分析 → 出 defect 数据）。'}</div>`);
-  const filter = tb.querySelector('.pc-filter');
-  if (filter) filter.onclick = () => { _poseHotOnly = !_poseHotOnly; renderPoseTable(poses, gate, selPose, worst); };
-  tb.querySelectorAll('button.pc-row').forEach(btn => {
-    btn.onclick = () => { setDefectTab('3d'); selectPose(Number(btn.dataset.poseIndex)); };
-  });
-  if (cnt) cnt.textContent = poses.length ? `${poses.length} 个姿态 · 最坏 ${fmtMm(worst.max_mm)}mm` : '0 个姿态';
 }
 
 function renderDefectOverview() {
