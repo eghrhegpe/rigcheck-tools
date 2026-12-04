@@ -5,6 +5,7 @@
 // 定义晚于 ctx 创建点，必须箭头延迟求值。纯表/阈值 import configs/readout_contract（顶层就绪）。
 // 域内闭环：三问块选中态（_uvSel/_uvManual）与热区态（_uvHotSrc/_uvHotIdx/_uvHotDir）随工厂闭包，不外泄。
 import { esc, uvReadKind } from './util.js';
+import { scopeRows, outfitTag, scopeNote } from './outfit_scope.js';
 import { createUv3d } from './uv3d.js';
 import { cacheGet, cacheSet, cacheDel, cachedJson } from './cache.js';
 import { UV_Q, UV_DISPOSE, UV_CODE_CLASS, uvDispose,
@@ -17,6 +18,8 @@ export function createUvPane(ctx) {
   const { $, noAsset, hdrAge, vlog, drawUV, bandLabel } = ctx;
   // 顶层 let 态：域内私有，随工厂闭包（同 app.js 1742/1761 原声明，注释随迁）。
   let _uvSel = 0, _uvManual = null;   // _uvManual={dir,stem}：手动选中后不再被自动退档弹回
+  let _uvScopeOutfit = null;          // 12-04：选中态归属哪套；顶栏换服装即清，不把别套选行带过来
+  let _areaScoped = [];               // 面积预算「版本 1/2/3」按钮对应的过滤后列表（3D 预览按对象取，不按原始下标）
   let _uvHotSrc = 0, _uvHotIdx = 0, _uvHotDir = null;
   // 判读页 three 视图（2026-12-04）：canvas 随 body.innerHTML 重建，实例与单点 WebGL context
   // 按元素身份复用/重建，避免每次点表行都泄漏一个 renderer。
@@ -152,10 +155,15 @@ export function createUvPane(ctx) {
   /* UV 面积预算（uv_area_budget.py：OBJ 源连通壳 + texel density 表，选版「哪个部位会更清楚」给用户拍板的图）。
      与 GLB 三问不同源：三问读 glb_uv_peek（GLB 交付件），本块读 reports/uv/<资产>/ 里 tool==uv_area_budget.py 的
      读数（viewer_serve._uvreports 已单独走 area_budgets 字段，不再混进三问表）。PNG 不进库 → 缺图给可复制出图命令。 */
-  function renderAreaBudgets(uv) {
-    const abs = uv.area_budgets || [];
-    if (!abs.length) return '';
-    const items = abs.slice(0, 3);   // 多版横评看最新的 3 份；更多去 reports 仓翻
+  function renderAreaBudgets(uv, outfit) {
+    _areaScoped = [];
+    const sc = scopeRows(uv.area_budgets || [], outfit);
+    const abs = sc.rows;
+    const hiddenNote = scopeNote(sc.hidden, '面积预算', outfit, 'vw-uv-hidden-area');
+    if (!abs.length) return hiddenNote
+      ? `<section class="uv-area" data-testid="vw-uv-area-wrap">${hiddenNote}</section>` : '';
+    const items = abs.slice(0, 3);   // 本服装最多 3 版横评；更多去 reports 仓翻
+    _areaScoped = items;             // 按钮 data-i 是过滤后下标，3D 预览必须按对象取
     const html = items.map((ab, k) => {
       const jpath = ab.jsonpath || ('_rigcheck/reports/uv/' + (ctx.curAsset()?.dir || '') + '/' + (ab.file || '').replace(/\.obj$/i, '') + '.json');
       const png = '/' + jpath.replace(/\.json$/, '.png');
@@ -170,7 +178,7 @@ export function createUvPane(ctx) {
           <td>${(s.uv_footprint_share * 100).toFixed(2)}%</td><td>${s.density_rel_median ?? '—'}</td>
           <td>${s.uv_islands}</td><td>${(s.flags || []).join(', ') || ''}</td></tr>`;
       return `<div class="uv-area-item" data-i="${k}" ${k ? 'hidden' : ''}>
-      <h4>UV 面积预算 · ${esc(stem)} <span class="dim">${t.shells ?? '—'} 壳 / ${t.uv_islands ?? '—'} 岛(焊后) / 中位密度 ${dens} px/cm(4K)</span></h4>
+      <h4>UV 面积预算 · ${esc(outfitTag(ab))} · ${esc(stem)} <span class="dim">${t.shells ?? '—'} 壳 / ${t.uv_islands ?? '—'} 岛(焊后) / 中位密度 ${dens} px/cm(4K)</span></h4>
       <div class="uv-area-legend" data-testid="vw-uv-area-legend">颜色 = 该壳 3D 面积份额（蓝小→黄棕大）；红 = 上部碎壳候选；编号 = 最大 12 壳。密度过/欠分配见下表 flags 列。</div>
       <button type="button" class="uv-resbar-i" data-open-area3d="${k}" data-testid="vw-uv-area3d-open"
         title="就地借单例视口渲染这份面积预算的壳色（与下表同源），可拖动旋转；静态三视留作对照">3D 实时看 →</button>
@@ -186,24 +194,28 @@ export function createUvPane(ctx) {
         : '未标碎壳候选（上部 &gt;60% 且 3D 面积 &lt;0.5% 的壳）'}</div>
       </div>`;
     }).join('');
-    const pick = abs.length > 1
+    const pick = items.length > 1
       ? `<div class="uv-area-pick" role="group" aria-label="面积预算版切换">
-         ${items.map((_, k) => `<button type="button" class="${k ? 'uv-area-goto' : 'uv-area-goto on'}" data-testid="vw-uv-area-btn" data-i="${k}">版本 ${k + 1}</button>`).join('')}
-         <span class="dim">横评：最新 ${items.length} 版，点行切</span></div>` : '';
+         ${items.map((ab, k) => `<button type="button" class="${k ? 'uv-area-goto' : 'uv-area-goto on'}" data-testid="vw-uv-area-btn" data-i="${k}"
+           title="${esc(ab.file || '')}">${esc(outfitTag(ab))} · ${esc(String(ab.file || '').split('/').pop().replace(/\.obj$/i, '').slice(0, 20))}</button>`).join('')}
+         <span class="dim">当前服装 ${esc(outfit || '未选')} · ${items.length} 版横评，点行切</span></div>` : '';
     return `<section class="uv-area" data-testid="vw-uv-area-wrap">
-      <h4>UV 面积预算 <span class="dim">连通件密度横评（选版「哪个部位更清楚」给用户拍板的图；与上方 GLB 三问不同源，别混读）</span></h4>
-      ${pick}${html}</section>`;
+      <h4>UV 面积预算 <span class="dim">只列当前服装（${esc(outfit || '未选')}）的连通件密度横评；与上方 GLB 三问不同源，别混读</span></h4>
+      ${hiddenNote}${pick}${html}</section>`;
   }
 
   /* OBJ 生成源 UV 读数（2026-12-04）：判读页只认 GLB 交付件三问（rev/.glb），24 份 OBJ 源
      uv_peek 读数被滤掉，只在判读页留一行「已隐去 N 份」——六份私服生成源文件明明有读数
      却看不到，等于白跑。这里把被滤的份数原样列在源选版 tab：无 rev/无三问字段，只给
      岛数/vt/工具口径，明示「不是 GLB 三问、不能混进观感判定」，按文件名排序方便按版本找。 */
-  function renderObjSources(uv) {
+  function renderObjSources(uv, outfit) {
     const all = uv.reports || [];
     // 与判读页同一把尺：按读数字段归口，不再看 file 后缀（4Kpbr 旧 .obj 读数曾因此被误隐）。
-    const objs = all.filter(x => uvReadKind(x) === 'source');
-    if (!objs.length) return '';
+    const sc = scopeRows(all.filter(x => uvReadKind(x) === 'source'), outfit);
+    const objs = sc.rows;
+    const hiddenNote = scopeNote(sc.hidden, 'OBJ 源读数', outfit, 'vw-uv-hidden-obj');
+    if (!objs.length) return hiddenNote
+      ? `<section class="uv-objsrc" data-testid="vw-uv-objsrc">${hiddenNote}</section>` : '';
     objs.sort((a, b) => String(a.file || '').localeCompare(String(b.file || '')));
     const rows = objs.map(x => {
       const name = String(x.file || '').split('/').pop().replace(/_uv\.json$/, '');
@@ -219,7 +231,8 @@ export function createUvPane(ctx) {
     });
     const gtxt = Object.entries(groups).map(([k, n]) => `${esc(k)} ×${n}`).join(' · ');
     return `<section class="uv-objsrc" data-testid="vw-uv-objsrc">
-      <h4>OBJ 生成源 UV 读数 <span class="dim">${objs.length} 份 · 只有岛数/vt（uv_peek 口径），无贴图与密度字段，不能当观感判据</span></h4>
+      <h4>OBJ 生成源 UV 读数 · ${esc(outfit || '全资产')} <span class="dim">${objs.length} 份 · 只有岛数/vt（uv_peek 口径），无贴图与密度字段，不能当观感判据</span></h4>
+      ${hiddenNote}
       <div class="uv-objsrc-note">归口按读数字段，不看文件后缀：带贴图/密度的档（含 2K/4K/PBR）已进判读页横比表；这里只留旧 uv_peek 源读数。
         要看白模岛数就看这里，或到变体页「UV 岛数」块；判贴图糊不糊以判读页三问为准。</div>
       <div class="uv-objsrc-groups">${gtxt}</div>
@@ -254,11 +267,12 @@ export function createUvPane(ctx) {
           x.classList.toggle('on', +x.dataset.i === i);
         });
         // 3D 正开着就跟着换版本，别让画面停在上一份预算的壳色上。
-        if (!ctx.$('uvArea3dHost')?.hidden) ctx.openArea3DPreview?.(i);
+        // data-i 是过滤后下标，传对象而不是原始序号——否则私服视图会打开居家服预算。
+        if (!ctx.$('uvArea3dHost')?.hidden && _areaScoped[i]) ctx.openArea3DPreview?.(_areaScoped[i]);
       };
     });
     body.querySelectorAll('[data-open-area3d]').forEach(b => {
-      b.onclick = () => ctx.openArea3DPreview?.(+b.dataset.openArea3d);
+      b.onclick = () => { const ab = _areaScoped[+b.dataset.openArea3d]; if (ab) ctx.openArea3DPreview?.(ab); };
     });
   }
 
@@ -266,13 +280,13 @@ export function createUvPane(ctx) {
      源选版面积预算都藏在子 tab 里——资源全的资产（芳乃 27 读数/3 面积预算/S3.5 表）不点
      就永远看不见。这里把"这套 UV 能不能交给贴图"的进度直接露头，点一下跳对应 tab。
      口径：数字一律取自 s35.label 与 uv.area_budgets（与子 tab 同源），不另算一份。 */
-  function resourceBar(s35, uv) {
-    const nArea = (uv.area_budgets || []).length;
+  function resourceBar(s35, uv, outfit) {
+    const nArea = scopeRows(uv.area_budgets || [], outfit).rows.length;
     const s35Txt = s35?.label || '未登记';
     const m = /^(\d+)\/(\d+) 已通过$/.exec(s35Txt);
     const cls = !m ? 'off' : (m[1] === m[2] ? 'ok' : 'warn');
     return `<div class="uv-resbar" data-testid="vw-uv-resource-bar">
-      <span class="uv-resbar-t">本资产 UV 资源</span>
+      <span class="uv-resbar-t">当前服装（${esc(outfit || '未选')}）UV 资源</span>
       <button type="button" class="uv-resbar-i ${cls}" data-gototab="bridge" data-testid="vw-uv-resbar-s35"
         title="切到 S3.5 桥接 tab 看逐项检查">S3.5 桥接 <b>${esc(s35Txt)}</b> →</button>
       <button type="button" class="uv-resbar-i ${nArea ? 'ok' : 'off'}" data-gototab="area"
@@ -303,6 +317,9 @@ export function createUvPane(ctx) {
     $('uvAsset').textContent = dir ? '读数拉取中…' : '未选资产';
     const body = $('uvBody');
     if (!dir) return noAsset(body, 'uvAsset');
+    const outfit = ctx.curOutfit() || '';
+    // 顶栏换服装：选中行/手动锁定跟着失效，不能把别套的读数带过来。
+    if (_uvScopeOutfit !== outfit) { _uvSel = 0; _uvManual = null; _uvScopeOutfit = outfit; }
     if (!cacheGet('uv', dir)) cacheSet('uv', dir, fetch('/api/uv?dir=' + encodeURIComponent(dir))
       .then(r => r.json())
       // R14：同 partmap——失败响应不进缓存，下次进页自然重试
@@ -319,19 +336,21 @@ export function createUvPane(ctx) {
     // 4Kpbr 旧读数 file=.obj 却带贴图、智能UV 是 .glb 却 textures=0——后缀与内容早已脱钩。
     // 三问字段齐的（贴图/密度/rev）进判读横比表，只有 vt/岛数的 uv_peek 源读数归源选版。
     // error 早退在前：error 时 rs0 未消费，过滤块不执行。
-    const rs = rs0.filter(x => uvReadKind(x) === 'threeq');
-    const skipped = rs0.length - rs.length;
+    const threeqAll = rs0.filter(x => uvReadKind(x) === 'threeq');
+    const scoped = scopeRows(threeqAll, outfit);
+    const rs = scoped.rows;
+    const skipped = rs0.length - threeqAll.length;
     // 必须拼进 body.innerHTML 模板：insertAdjacentHTML 插入的内容会被随后的整体赋值冲掉（12-04 CDP 实测）。
-    const skipNote = skipped
+    const skipNote = (skipped
       ? `<div class="irep">另有 ${skipped} 份 uv_peek 源读数（只有岛数/vt，无贴图与密度字段）收在源选版 tab——不做观感判据。</div>`
-      : '';
+      : '') + scopeNote(scoped.hidden, '三问读数', outfit, 'vw-uv-hidden-threeq');
     // S3.5 桥接与面积预算各有独立 tab：即使无 GLB 三问，也照常渲染（OBJ 源选版不依赖 GLB 读数）
     const s35 = await renderS35Bridge(dir, rs);
     bridge.innerHTML = s35.html;
-    area.innerHTML = renderAreaBudgets(uv) + renderObjSources(uv);
+    area.innerHTML = renderAreaBudgets(uv, outfit) + renderObjSources(uv, outfit);
     bindUvExtras(area);   // 面积预算缺图 onerror / 版切换（PNG 不进库）
     if (!rs.length) {
-      body.innerHTML = `${resourceBar(s35, uv)}${skipNote}<div class="guide">该资产尚无三问读数（有贴图/密度字段的 GLB 读数）。登记：<br>
+      body.innerHTML = `${resourceBar(s35, uv, outfit)}${skipNote}<div class="guide">当前服装「${esc(outfit || '未选')}」尚无三问读数（有贴图/密度字段的 GLB 读数）。登记：<br>
       <code>python _rigcheck\\variant_scan.py --asset "${dir}"</code>（认 files.glb 指针跑 glb_uv_peek --json）<br>
       白模/零 UV 件属正常形态——单网格走 S3.5a 网页 Smart UV，拆分件直接 S3.5b（602/730）；本页等带贴图 GLB 交付件。</div>`;
       renderUVHot([], dir);   // 空态必须把热区面板收起来（165 F 项）——早退不渲染就会留着上一件的图
@@ -406,7 +425,7 @@ export function createUvPane(ctx) {
     }).join('');
 
     body.innerHTML =
-      `${resourceBar(s35, uv)}
+      `${resourceBar(s35, uv, outfit)}
      ${skipNote}
      <div class="uv-verdict" data-testid="vw-uv-verdict">
        <span class="uv-chip ${UV_CODE_CLASS[r.verdict_code] || 'warn'}">${esc(r.verdict_code || '—')}</span>

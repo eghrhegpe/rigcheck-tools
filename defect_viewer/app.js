@@ -230,15 +230,32 @@ async function openUVDensityPreview() {
 /* 12-04 P1：面积预算「3D 实时看」——就地借同一单例视口，把静态三视换成可转的壳色模型。
    壳色只读 uv_area_budget 的权威 JSON（/api/area3d），不在这里重算密度/份额。
    找不到与这份预算同名的登记 OBJ 就安静退回，不拿别的版本冒充。 */
-async function openArea3DPreview(i = 0) {
+async function openArea3DPreview(rec) {
   const dir = curAsset?.dir;
-  if (!dir) return;
-  const uv = await fetch('/api/uv?dir=' + encodeURIComponent(dir)).then(r => r.json()).catch(() => null);
-  const ab = (uv?.area_budgets || [])[i];
+  if (!dir || !rec) return;
+  // 12-04：入参是 UV 页按当前服装过滤后的预算对象。旧口径传 mtime 序号，
+  // 私服视图点「3D 实时看」会打开居家服的壳色——挂错图比没图更糟。
+  let ab = rec;
+  if (typeof rec === 'number') {
+    const uv = await fetch('/api/uv?dir=' + encodeURIComponent(dir)).then(r => r.json()).catch(() => null);
+    ab = (uv?.area_budgets || [])[rec];
+  }
   if (!ab) return;
+  if (curOutfit && ab.outfit && ab.outfit !== curOutfit) return;
   const pm = await partmap(dir);
   const base = String(ab.file || '').replace(/\\/g, '/').split('/').pop();
-  const v = (pm?.variants || []).find(x =>
+  // 同名 OBJ 在多个服装下都可能有登记：先按生成源、再按服装收窄，不能靠 basename 全库找。
+  const vs = (pm?.variants || []).filter(v => v.registered && !v.broken);
+  const gen = (curAsset?.generations || []).find(g => g.name === curGen);
+  let pool = gen ? vs.filter(v => v.dir === gen.dir) : vs;
+  if (curOutfit) {
+    const own = pool.filter(v => {
+      const s = String(v.name || '').replace(/\\/g, '/');
+      return s.startsWith(curOutfit + '/') || s.includes('/' + curOutfit + '/');
+    });
+    if (own.length) pool = own;
+  }
+  const v = pool.find(x =>
     String(x.name || '').replace(/\\/g, '/').split('/').pop() === base);
   if (!v) return;
   if (curTab !== 'uv') showPane('uv');
@@ -269,6 +286,12 @@ function setAreaView(which) {
    形变页的 dTab 同步设为 3d，切回去时视口已归还到 #dViewStage，状态连续。 */
 async function openAnim3D(f, dir) {
   if (!f) return;
+  // 12-04：深链/旧状态可能绕过动作页的服装闸；这里再挡一次，别把别套逐帧读数搬进当前视口。
+  const srcMeta = (metas || []).find(x => x.file === f);
+  if (curOutfit && srcMeta?.outfit && srcMeta.outfit !== curOutfit) {
+    toast(`这份逐帧读数属于「${srcMeta.outfit}」，当前看「${curOutfit}」——已挡下`);
+    return;
+  }
   // 动作卡只在本资产的动作页出现，curAsset 已经是它——不要再走首页那条 setAsset/findAsset
   // 路径（findAsset 是初始化块内的局部函数，这里引用会在点卡时 ReferenceError）。
   await switchData(f, { force: true });   // 不传 tab：留在动作页
@@ -678,6 +701,12 @@ $('vCompareBtn').onclick = () => {
 let _vGridSeq = 0;   // 防竞态：只让最后一次调用落 DOM
 async function renderVariantGrid() {
   const seq = ++_vGridSeq;
+  // 按钮写归属+短路径，不写「版本 1/2/3」——序号在不同服装下会指向不同件，这正是挂错图的来源。
+  const outfitTagGrid = g => {
+    const tag = g?.outfit ? `${g.outfit}${g.outfit_inferred ? '·推定' : ''}` : '未归属';
+    const rel = String(g?.rel || '').replace(/\\/g, '/').split('/').filter(Boolean).slice(-2).join('/');
+    return `${tag} · ${rel || '总拼图'}`;
+  };
   const wrap = $('vGridSection'), meta = $('vGridMeta'), body = $('vGridBody');
   if (!wrap || !curAsset) { if (wrap) wrap.hidden = true; return; }
   meta.textContent = '…';
@@ -685,7 +714,7 @@ async function renderVariantGrid() {
   try {
     const r = await fetch('/api/compare-grid', { method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ dir: curAsset.dir }) });
+      body: JSON.stringify({ dir: curAsset.dir, outfit: curOutfit || '' }) });
     d = await r.json();
   } catch (e) { if (seq === _vGridSeq) { meta.textContent = '取数失败'; } return; }
   if (seq !== _vGridSeq) return;
@@ -693,7 +722,7 @@ async function renderVariantGrid() {
   if (!grids.length) {
     // 空：整块收起（不留空壳），但 summary 提示一句缺图出口
     wrap.hidden = true;
-    meta.textContent = '（无 .work 总拼图）';
+    meta.textContent = `（当前服装「${curOutfit || '未选'}」无 .work 总拼图）`;
     return;
   }
   wrap.hidden = false;
@@ -708,11 +737,12 @@ async function renderVariantGrid() {
     </div>`;
   const pick = grids.length > 1
     ? `<div class="uv-area-pick" role="group" aria-label="总拼图版本切换" data-testid="vw-variant-grid-pick" style="margin:4px 0">
-         ${grids.map((g, k) => `<button type="button" class="uv-area-goto${k ? '' : ' on'}" data-i="${k}" data-testid="vw-variant-grid-btn">版本 ${k + 1}</button>`).join('')}
-         <span class="dim" style="font-size:11px;margin-left:6px">最新在前，点行切</span></div>` : '';
+         ${grids.map((g, k) => `<button type="button" class="uv-area-goto${k ? '' : ' on'}" data-i="${k}" data-testid="vw-variant-grid-btn"
+           title="${esc(g.rel)}">${esc(outfitTagGrid(g))}</button>`).join('')}
+         <span class="dim" style="font-size:11px;margin-left:6px">当前服装 · 最新在前，点行切</span></div>` : '';
   body.innerHTML = pick + grids.map(item).join('')
     + `<div style="font-size:11px;color:var(--dim)">缺某版时本地出图：<code>blender -b --factory-startup -P _rigcheck\\view_compare.py -- --models v1.obj v2.obj … --outdir &lt;资产&gt;\\.work\\viewcompare</code>（多版并排+参考图顶行，只渲不判）</div>`;
-  meta.textContent = grids.length + ' 份';
+  meta.textContent = `当前服装「${curOutfit || '未选'}」· ${grids.length} 份`;
   body.querySelectorAll('.uv-area-goto').forEach(b => b.onclick = () => {
     body.querySelectorAll('[data-testid="vw-variant-grid-item"]').forEach(it => it.hidden = (+it.dataset.i !== +b.dataset.i));
     body.querySelectorAll('.uv-area-goto').forEach(x => x.classList.toggle('on', x === b));
@@ -863,7 +893,7 @@ function renderDimPicker() {
   ow.hidden = !outfits.length;
   if (outfits.length) {
     os.disabled = outfits.length < 2;
-    os.title = outfits.length < 2 ? '当前资产只有这一套服装' : '切换服装：只切归属上下文，不改几何读数';
+    os.title = outfits.length < 2 ? '当前资产只有这一套服装' : '切换服装：UV/贴图/形变/选版总拼图都收敛到这一套';
     // 单一事实源可见性：悬停就知道当前服装是 asset.json 声明的，还是路径推导的。
     const src = (outfits.find(o => o.name === curOutfit) || {}).source || '';
     ow.title = src === 'asset.json' ? '✓ 服装归属来自 asset.json（单一事实源）'
@@ -880,6 +910,10 @@ function renderDimPicker() {
 }
 // 服装切换：顶栏徽标与标题行下拉共用一条路径，状态永不打架。
 function setOutfit(name) {
+    // 12-04：单例视口里若还开着上一套的 UV/面积/动作 3D，先归还再重渲染——
+    // 留着就是「顶栏写和服、画面还是校服 mesh」，与挂错图同级。
+    const hadBorrow = !!_vpBorrower;
+    if (hadBorrow) releaseViewport();
     curOutfit = name;
     // docs/713：切服装后若当前生成源是别的服装专属，回退到该服装可见的第一个源，
     // 否则变体页 find(g => g.name === curGen) 落空 → 显示成"无生成源"（误判）。
@@ -896,9 +930,13 @@ function setOutfit(name) {
       _vPicked = null;   // 同换源路径：服装切换改了 parts 清单，旧拾取下标失效
     }
     renderDimPicker();
-    renderHome(); renderRefImg(); TABFN[curTab]?.(); syncUrl();
+    renderHome(); renderRefImg();
+    // defect 页不在 TABFN（它有自己的 dTab 子页），换服装必须单独重绘归属警告条——
+    // 否则顶栏已切到校服、红条还写着「这份属于校服，当前看私服」。
+    if (curTab === 'defect') setDefectTab(dTab); else TABFN[curTab]?.();
+    syncUrl();
     emitStateHook();   // 服装是快照里的归属维度（208）；切完不刷，脚本读到的还是上一套
-    toast('服装切到 ' + name + '（几何读数不变，仅归属上下文切换）');
+    toast('服装切到 ' + name + '（UV/贴图/形变/选版按本套收敛' + (hadBorrow ? '；3D 预览已收起' : '') + '）');
 }
 function bindDimPicker() {
   // 198：顶栏只有一处服装选择器（outfitSel），不再绑已移除的 topOutfitSel
@@ -1177,7 +1215,8 @@ const makeUvCtx = () => ({ $, curAsset: () => curAsset, metas: () => metas, DATA
   setUvTab: k => setPageTab(k),   // 12-04：S3.5「定位权威源」从桥接 tab 切到判读 tab
   openUVDensityPreview: () => openUVDensityPreview(),   // 12-04 P0：判读页就地 3D 密度预览
   openArea3DPreview: i => openArea3DPreview(i) });      // 12-04 P1：源选版就地 3D 面积壳色
-const makeTexCtx = () => ({ $, curAsset: () => curAsset, noAsset, hdrAge, vlog });
+const makeTexCtx = () => ({ $, curAsset: () => curAsset, curOutfit: () => curOutfit,
+  noAsset, hdrAge, vlog });
 renderUVPane = createUvPane(makeUvCtx()).renderUVPane;
 renderTexturePane = createTexturePane(makeTexCtx()).renderTexturePane;
 
@@ -1757,12 +1796,21 @@ async function renderAnim() {
   const keys = Object.keys(anim);
   const hit = matchAssetDefect(a, 'animdefect_');   // 只认同本资产的逐帧读数（R13-F3）
   const ads = hit.meta ? [hit.meta] : [];
+  // 12-04：动作段表源于指针 GLB（资产级 summary），逐帧读数自带服装水印。
+  // 指针属于校服时，在私服/居家服视图整表都不该出现——数字看着像当前这套，其实是别套的。
+  const animOutfit = hit.meta?.outfit || null;
+  if (curOutfit && animOutfit && animOutfit !== curOutfit) {
+    body.innerHTML = `<div class="guide" data-testid="vw-anim-scope">当前服装「${esc(curOutfit)}」没有动作读数；
+      已隐藏归属「${esc(animOutfit)}」的指针动作表与逐帧读数。切顶栏到那套查看，别把两套的撕裂数字混读。</div>`;
+    return;
+  }
   // gate 单源（R13-F4）：本页倍数用「本资产指针件」的阈值，不用当前 json 的 gate
   // R38-F32：颜色也必须跟着这条走——anim 来自 a.anim_summary（指针件），
   // 旧实现颜色用模块级 gate（当前加载的 json），于是同一行「颜色按 json、倍数按指针件」。
   const agate = a?.gate_mm || gate;
   // 资产名归顶栏单一事实源；这里只留 gate 口径与匹配链判别（R13-F3/F4）
-  $('animAsset').textContent = `gate ${agate ?? '—'}mm（${a?.gate_mm ? '指针件 身高×0.9%' : '缺省'}）｜ ${matchNote(hit.how, '动作逐帧')}`;
+  $('animAsset').textContent = `gate ${agate ?? '—'}mm（${a?.gate_mm ? '指针件 身高×0.9%' : '缺省'}）｜ `
+    + `归属 ${animOutfit || '未登记'}${hit.meta?.outfit_inferred ? '（推定）' : ''} ｜ ${matchNote(hit.how, '动作逐帧')}`;
   body.innerHTML =
     (keys.length ? `<table class="pt" style="max-width:560px"><tr><th>动作段</th><th>帧</th><th>最坏 mm</th><th>最坏帧</th><th>vs gate</th></tr>
       ${keys.map(k => `<tr><td>${esc(k)}</td><td>${anim[k].frames ?? '—'}</td>
@@ -1854,6 +1902,10 @@ function renderHome() {
   // 12-01 同族：峰值有「全量 peak」与「worst[0]」两种口径，撕边最多姿态是第三个数
   const pk = deformPeak(ds), olp = overLinePoses(ds);
   const hflags = [...flagsBy(a, 'red'), ...flagsBy(a, 'yellow')];
+  // 12-04：首页形变/动作数字来自指针 GLB，不是当前服装另算的一份。
+  // 多服装资产指针常停在主服装，不写清楚就会被读成「当前这套的形变」。
+  const pointerOutfit = String(a.files?.glb?.raw || '').replace(/\\/g, '/').split('/')[1] || '';
+  const pointerOff = !!(curOutfit && pointerOutfit && pointerOutfit !== curOutfit);
   body.innerHTML = `<div class="home-hero">
     <div class="hero-visual">${visual || '<div class="hero-placeholder"><strong>暂无 3D 分色或立绘</strong>可进入「变体」页渲染分色图，或「素材」页登记立绘。</div>'}
       ${basisTag}
@@ -1862,6 +1914,8 @@ function renderHome() {
     </div>
     <div class="hero-info">
       <div class="hero-status panel-card"><div><div class="big">${stage >= 0 ? 'S' + stage + ' · ' : ''}${matBadge ? '素材（不走验收）' : statusLabel(a.status)}</div><div class="sub">${a.stage_gen ? `生成侧 ${esc(a.stage_gen)} · ` : ''}${a.gate_mm ? `gate ${a.gate_mm}mm（身高 × 0.9%）` : '暂无 gate 读数'}${hit.meta ? ` · ${matchNote(hit.how)}` : ''}</div></div></div>
+      ${pointerOff ? `<div class="guide" data-testid="vw-home-pointer-outfit">下面形变/动作数字来自指针件（${esc(pointerOutfit)}），`
+        + `当前看的是「${esc(curOutfit)}」——不是这一套的读数；切顶栏到 ${esc(pointerOutfit)} 再看判读。</div>` : ''}
       <div class="home-metrics">
         <div class="home-metric"><span>形变峰值${pk && !pk.full ? '<small style="font-size:9px;color:var(--dim)"> worst0</small>' : ''}</span><strong>${pk ? pk.mm + '<small style="font-size:10px;color:var(--dim)"> mm</small>' : '—'}</strong></div>
         <div class="home-metric"><span>超线边${ov && !ov.total ? '<small style="font-size:9px;color:var(--dim)"> 最坏5姿态</small>' : ''}</span><strong>${ov ? ov.n.toLocaleString() : '—'}</strong></div>
@@ -2248,10 +2302,14 @@ function dataOwnership() {
   // （docs/193 F8 的教训：人侧封了、AI 侧没封，就是因为两条实现）。
   const dm = (metas || []).find(m => m.file === DATA) || {};
   const owner = dm.asset || null;
+  // 12-04：归属不只看资产，还要看服装。同资产但别套的形变读数不比跨资产更可信——
+  // 私服视图读校服的姿态峰值，一样是挂错。这里和 DOM 警告条共用一份判定。
+  const outfit = dm.outfit || null;
+  const crossOutfit = !!(curOutfit && outfit && outfit !== curOutfit);
   return {
-    owner,
-    foreign: !!(curAsset && owner && owner !== curAsset.dir),
-    own: !!(curAsset && owner === curAsset.dir),
+    owner, outfit, crossOutfit,
+    foreign: !!(curAsset && owner && owner !== curAsset.dir) || crossOutfit,
+    own: !!(curAsset && owner === curAsset.dir) && !crossOutfit,
   };
 }
 
@@ -2322,12 +2380,13 @@ function renderDefectOverview() {
   const hit = curAsset ? matchAssetDefect(curAsset, 'defect_') : null;
   const warn = $('dWarn');
   if (warn) {
+    warn.removeAttribute('data-testid');   // 跨服装标记只属于当前这次判定，别残留到下一套
     const how = hit?.how;
     const srcName = (D.glb || D.source || '').split(/[\\/]/).pop() || '未知源件';
     // 判据先看「已加载这份读数归谁」，再看「本资产最好匹配是哪份」——只看后者有两种坏法：
     // ① 本资产有 exact 读数、用户从下拉选了别人的读数对照 → 警告静默隐藏（跨资产误读窗口）；
     // ② 本资产无读数时提示「3D 无网格」，可 3D 明明在画别人的网格（实测冲突态：警告+旧表格并存）。
-    const { owner: dmOwner, foreign, own } = dataOwnership();
+    const { owner: dmOwner, foreign, own, outfit: dmOutfit, crossOutfit } = dataOwnership();
     if (!curAsset) {
       warn.hidden = false; warn.className = 'dwarn';
       warn.textContent = '未选资产：下面数字只代表这份 json 本身，未与任何资产指针件核对。';
@@ -2337,6 +2396,11 @@ function renderDefectOverview() {
       // 白模视图（变体页 3D tab 借用的 obj-three 读数）：恒属当前资产、无 defect 读数可归属，
       // 说「归属未知/跨资产」都不对口（obj_three.build 返回体没有 asset 字段，metas 里也找不到它）→ 隐藏
       warn.hidden = true;
+    } else if (crossOutfit) {
+      warn.hidden = false; warn.className = 'dwarn bad';
+      warn.setAttribute('data-testid', 'vw-defect-scope');
+      warn.innerHTML = `⛔ 跨服装读数：这份形变读数归 <b>${esc(dmOutfit)}</b>，当前看 <b>${esc(curOutfit)}</b>——`
+        + `下方姿态数字与 3D 都是那套的，勿据此判读本套。切顶栏到 ${esc(dmOutfit)} 再看判读。`;
     } else if (foreign) {
       warn.hidden = false; warn.className = 'dwarn bad';
       warn.innerHTML = `⛔ 跨资产读数：这份读数归属 <b>${esc(dmOwner)}</b>，不是当前资产 <b>${esc(curAsset.dir)}</b>——`
@@ -2464,21 +2528,27 @@ if (apiOK) {
     const optFor = m => {
       const tag = m.error ? '⚠ 数据损坏'
         : m.kind && m.kind !== 'defect' ? `〔${KIND_TAG[m.kind] || '读数'}·不可渲染〕`
-        : `${m.poses||0}姿态·最坏${m.sev_max??'?'}mm`;
+        : `${m.poses||0}姿态·最坏${m.sev_max??'?'}mm`
+          + (m.outfit ? `·${m.outfit}${m.outfit_inferred ? '?' : ''}` : '·归属未登记');
       return `<option value="${esc(m.file)}" ${m.file===DATA?'selected':''}>${esc(m.name)}（${tag}${m.file===DATA ? srcNoteFor(DATA) : ''}）</option>`;
     };
-    const mine = [], other = [], inert = [];
+    // 12-04：同资产也按当前服装分组。形变/动作读数不再因为「同资产」就混进判读，
+    // 但数据源页是诊断入口，别套项保留在独立分组里，能查、能切，不默认混入。
+    const mine = [], other = [], inert = [], otherOutfit = [];
     for (const m of metas) {
       if (m.error || (m.kind && m.kind !== 'defect')) inert.push(m);
-      else if (curAsset && m.asset === curAsset.dir) mine.push(m);
-      else other.push(m);
+      else if (curAsset && m.asset === curAsset.dir) {
+        if (curOutfit && m.outfit && m.outfit !== curOutfit) otherOutfit.push(m);
+        else mine.push(m);
+      } else other.push(m);
     }
     mine.sort((a, b) => (b.mtime || 0) - (a.mtime || 0));
     other.sort((a, b) => String(a.asset || '').localeCompare(String(b.asset || '')) || (b.mtime || 0) - (a.mtime || 0));
     const grp = (label, arr) => arr.length
       ? `<optgroup label="${esc(label)}">${arr.map(optFor).join('')}</optgroup>` : '';
     sel.innerHTML = (DATA ? '' : '<option value="" disabled selected>— 未选数据源 —</option>')
-      + grp(`本资产 · ${mine.length} 份`, mine)
+      + grp(`本资产 · ${curOutfit || '全部'} · ${mine.length} 份`, mine)
+      + (otherOutfit.length ? grp(`本资产 · 其他服装 · ${otherOutfit.length} 份（不混入本套判读）`, otherOutfit) : '')
       + grp(`其他资产 · ${other.length} 份（参照，勿据此判读本资产）`, other)
       + grp(`不可渲染读数 · ${inert.length} 份（体检/轮廓对照，无网格快照）`, inert);
     // 常驻徽章：当前读数归属 + 匹配档位（指针件精确 / 同资产旧版 / 跨资产），数据源页看全量
@@ -2499,7 +2569,7 @@ if (apiOK) {
         : m.kind && m.kind !== 'defect'
           ? `${m.poses||0}姿态 · ${m.kb}KB · <span style="color:var(--dim)">非缺陷导出，点开无网格可渲</span>`
         : `${m.poses||0}姿态 · ${m.uv?fmt(m.uv)+' UV':'无UV'} · ${m.textures||0}贴图${texInfo} · <b style="color:${sevCss(m.sev_max, m.gate_mm || gate)}">${m.sev_max??'?'}mm</b> · ${m.kb}KB`;
-      const who = `<span style="color:var(--dim)">归属 ${esc(m.asset || '未知')} ｜ 源件 ${esc(m.src_name || '—')}`
+      const who = `<span style="color:var(--dim)">归属 ${esc(m.asset || '未知')}${m.outfit ? ` · ${esc(m.outfit)}${m.outfit_inferred ? '（推定）' : ''}` : ''} ｜ 源件 ${esc(m.src_name || '—')}`
         + (m.mode ? ` ｜ 模式 ${esc(m.mode)}` : '')
         + ` ｜ 探针 ${esc(m.probe_name || '无')}${m.skips ? ` <span class="warn">跳过 ${m.skips}</span>` : ''}`
         + ` ｜ ${when(m.mtime)}</span>`;
@@ -4256,6 +4326,9 @@ function snapshot() {
     // 208：归属三元组 asset/outfit/gen——顶栏与 URL 都有这三件，快照此前只给 asset，
     // 脚本无法回答「现在看的是哪套衣服/哪个生成源」，只能去解析 URL 字符串。
     outfit: curOutfit || null,
+    // 12-04：当前加载的形变读数与顶栏服装是否同套——AI/脚本不再自己解析文件名判断挂错。
+    data_outfit: (metas || []).find(m => m.file === DATA)?.outfit || null,
+    data_cross_outfit: dataOwnership().crossOutfit,
     gen: curGen || null,
     tab: curTab,
     vtab: curTab === 'variant' ? vTab : null,

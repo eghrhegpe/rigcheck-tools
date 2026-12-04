@@ -19,14 +19,16 @@ import sys
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 if len(argv) < 2:
-    raise SystemExit("用法: blender -b --factory-startup -P glb_to_obj.py -- <in.glb> <out.obj>")
+    print("用法: blender -b --factory-startup -P glb_to_obj.py -- <in.glb> <out.obj>", file=sys.stderr)
+    raise SystemExit(2)   # run.py 只拦 rc≥2；字符串 SystemExit 是 rc=1，会被当成功（docs/218）
 src, dst = os.path.abspath(argv[0]), os.path.abspath(argv[1])
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=src)
 meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]
 if not meshes:
-    raise SystemExit(f"GLB 无 MESH: {src}")
+    print("GLB 无 MESH: " + src, file=sys.stderr)
+    raise SystemExit(2)
 print("IMPORT meshes=%d polys=%d verts=%d" % (
     len(meshes),
     sum(len(m.data.polygons) for m in meshes),

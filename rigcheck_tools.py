@@ -55,6 +55,10 @@ TOOLS = {
         "file": "anim_probe.py", "runner": "blender_file", "digest": ("ASSET ", "  ACTION ", "report →"),
         "entry": "deliver", "purpose": "自带动作逐帧形变探针（deliver 第 4 步）",
     },
+    "glb_to_obj": {
+        "file": "glb_to_obj.py", "runner": "blender_script", "digest": None, "entry": None,
+        "purpose": "交付 GLB → 开发 OBJ（保留 UV）补缺 OBJ 的三问件；人工 blender -P 调用，非 run.py 子命令（docs/750）",
+    },
     "manifest": {
         "file": "manifest.py", "runner": "py", "digest": None, "entry": "deliver",
         "purpose": "闸门/探针读数 → asset.json 固化（known_limits/refs 坑见 AGENTS 出库节）",

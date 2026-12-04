@@ -49,6 +49,7 @@ from rigcheck_util import duplicate_variant_scope, variant_readout_stem  # noqa:
 from rigcheck_util import implicit_main_outfit  # noqa: E402  （顶层主服装隐式 tab，docs/716）
 from rigcheck_util import repo_rel  # noqa: E402  （路径只写仓库相对，docs/217）
 from rigcheck_util import resolve  # noqa: E402  （前端回传的指针路径可能是仓内相对，docs/217）
+from outfit_scope import build_index as _outfit_index, with_outfit as _stamp_outfit  # noqa: E402  读数服装水印单一判据
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)                       # 仓库根
@@ -1369,6 +1370,9 @@ def _uvreports(adir):
     err = _asset_dir_ok(adir)
     if err:
         return {**out, "error": f"非法资产目录名（{err}）"}
+    # 12-04：每条读数带 outfit 水印。前端按顶栏服装过滤，不再拿 mtime 前 3 份
+    # 当「版本 1/2/3」——真树三份面积预算分别是居家服/校服/私服，旧口径必挂错。
+    idx = _outfit_index(_status_asset(adir) or {})
     udir = os.path.join(REPORTS, "uv", adir)
     for fp in sorted(glob.glob(os.path.join(udir, "*.json")), key=os.path.getmtime, reverse=True):
         try:
@@ -1378,9 +1382,10 @@ def _uvreports(adir):
                 # UV 面积预算（OBJ 源连通壳 + texel density，选版给用户看的图）单独出字段——
                 # 它带 rev=1，旧版会经 UV 页 !!rev 判据混进 GLB 三问表出全 — 垃圾行（2026-12-03 实锤）。
                 # jsonpath 无前导斜杠（同 glb_uv_peek 的 uvmap 字段风格），JS 侧 "/"+path 推同目录 PNG。
-                out["area_budgets"].append({**c,
-                                            "jsonpath": "_rigcheck/reports/uv/" + adir + "/" + base,
-                                            "mtime": os.path.getmtime(fp)})
+                out["area_budgets"].append(_stamp_outfit(idx, {
+                    **c,
+                    "jsonpath": "_rigcheck/reports/uv/" + adir + "/" + base,
+                    "mtime": os.path.getmtime(fp)}, "file", base))
             else:
                 # GLB/OBJ 三问读数：默认 file 用 JSON 路径，读数自带的输入件名 file 可覆盖
                 # （uv.js 按输入件名匹配指针件，B4 归口契约）。
@@ -1391,8 +1396,9 @@ def _uvreports(adir):
                                       c["worst_islands_world"])
                     if hv:
                         c = {**c, "hot_view": hv}
-                out["reports"].append({"file": "/_rigcheck/reports/uv/" + adir + "/" + base,
-                                       "mtime": os.path.getmtime(fp), **c})
+                out["reports"].append(_stamp_outfit(idx, {
+                    "file": "/_rigcheck/reports/uv/" + adir + "/" + base,
+                    "mtime": os.path.getmtime(fp), **c}, "file", base))
         except Exception:
             pass
     return out
@@ -1406,11 +1412,14 @@ def _texreports(adir):
     err = _asset_dir_ok(adir)
     if err:
         return {**out, "error": f"非法资产目录名（{err}）"}
+    idx = _outfit_index(_status_asset(adir) or {})
     tdir = os.path.join(REPORTS, "texture", adir)
     for fp in sorted(glob.glob(os.path.join(tdir, "*.json")), key=os.path.getmtime, reverse=True):
         try:
-            out["reports"].append({"file": "/_rigcheck/reports/texture/" + adir + "/" + os.path.basename(fp),
-                                   "mtime": os.path.getmtime(fp), **_load_json_checked(fp)})
+            base = os.path.basename(fp)
+            out["reports"].append(_stamp_outfit(idx, {
+                "file": "/_rigcheck/reports/texture/" + adir + "/" + base,
+                "mtime": os.path.getmtime(fp), **_load_json_checked(fp)}, "file", base))
         except Exception:
             pass
     return out
@@ -1499,6 +1508,7 @@ class Handler(SimpleHTTPRequestHandler):
             out = []
             pats = _DS_PATTERNS
             seen = set()
+            outfit_idx = {}   # asset → 归属索引；几十份读数共查一次 status.json
             for pat in pats:
                 for fp in sorted(glob.glob(os.path.join(REPORTS, pat)),
                                  key=os.path.getmtime, reverse=True):
@@ -1512,14 +1522,21 @@ class Handler(SimpleHTTPRequestHandler):
                     # 别 pop：defect_meta 返回的是 _META_CACHE 里的那个 dict，改它就改坏了缓存
                     # （首请求正常、之后 asset 恒 None——2026-11-30 实测踩过）
                     meta = {k: v for k, v in raw.items() if k != "src"}
-                    out.append({"file": "/_rigcheck/reports/" + rel, "rel": rel, "kind": _kind(b),
-                                "name": b, "mtime": os.path.getmtime(fp),
-                                "kb": os.path.getsize(fp) // 1024,
-                                "asset": _asset_of(src) or (rel.split("/")[1] if rel.startswith("defect/") else None),
-                                # R13-F2 归属真源：读数里的源路径优先，认不到退回「所在目录=资产」
-                                "src_name": os.path.basename(src) or None,
-                                "probe_name": os.path.basename(meta.get("probe_ref") or "") or None,
-                                **meta})
+                    asset = _asset_of(src) or (rel.split("/")[1] if rel.startswith("defect/") else None)
+                    if asset not in outfit_idx:
+                        outfit_idx[asset] = _outfit_index(_status_asset(asset) or {})
+                    entry = {"file": "/_rigcheck/reports/" + rel, "rel": rel, "kind": _kind(b),
+                             "name": b, "mtime": os.path.getmtime(fp),
+                             "kb": os.path.getsize(fp) // 1024,
+                             "asset": asset,
+                             # R13-F2 归属真源：读数里的源路径优先，认不到退回「所在目录=资产」
+                             "src_name": os.path.basename(src) or None,
+                             "probe_name": os.path.basename(meta.get("probe_ref") or "") or None,
+                             **meta}
+                    # 12-04：形变/动作读数也带服装水印，前端按顶栏服装分组；
+                    # 不在这里删跨服装项——数据源页是诊断入口，删了就没法追旧读数。
+                    out.append(_stamp_outfit(outfit_idx[asset], entry,
+                                             "name", "src_name", str(meta.get("source") or "")))
             nested = {x["name"] for x in out if x["rel"].startswith("defect/")}
             # 平铺同名副本剔掉：目录才是归属真源，留着会让前端按名命中迁移前的旧份
             out = [x for x in out if x["rel"].startswith("defect/") or x["name"] not in nested]
@@ -2001,8 +2018,15 @@ class Handler(SimpleHTTPRequestHandler):
             base = _asset_root(adir)      # R42-F1：资产搬进 rigcheck-assets/ 后旧拼法扫空树
             if base is None:
                 return self._json({"error": f"资产目录不存在: {adir}"}, 400)
+            # 12-04：按顶栏服装收窄搜索范围。服装层有自己的 .work 就从那一层进去，
+            # 不再扫全资产——开发和服时不该被校服的选版总拼图混进来（挂错图比没图更糟）。
+            outfit = str(req.get("outfit", "") or "").strip()
+            idx = _outfit_index(_status_asset(adir) or {})
+            scoped = os.path.join(base, outfit, ".work") if outfit else base
+            if not os.path.isdir(scoped):
+                scoped = base
             found = []
-            for dirpath, dirnames, filenames in os.walk(base):
+            for dirpath, dirnames, filenames in os.walk(scoped):
                 # 只进 .work 子树（.work 是 gitignore 的资产私有目录，glob 直接递归会扫穿全资产含绑定成品大目录）
                 rel = os.path.relpath(dirpath, base)
                 if dirpath == base:
@@ -2011,11 +2035,17 @@ class Handler(SimpleHTTPRequestHandler):
                     if fn == "view_compare_grid.png":
                         fp = os.path.join(dirpath, fn)
                         st = os.stat(fp)
-                        found.append({"url": _asset_rel_url(adir, rel),
-                                       "rel": os.path.relpath(fp, base).replace(os.sep, "/"),
-                                       "mtime": st.st_mtime, "kb": st.st_size // 1024})
+                        rec = _stamp_outfit(idx, {
+                            "url": _asset_rel_url(adir, rel),
+                            "rel": os.path.relpath(fp, base).replace(os.sep, "/"),
+                            "mtime": st.st_mtime, "kb": st.st_size // 1024}, "rel")
+                        if outfit and rec["outfit"] != outfit:
+                            continue
+                        found.append(rec)
             found.sort(key=lambda r: -r["mtime"])     # 最新在前；旧版留作横评（前端「版本 1/2/3」切换）
-            return self._json({"dir": adir, "grids": found})
+            return self._json({"dir": adir, "outfit": outfit,
+                               "scoped": os.path.normpath(scoped) != os.path.normpath(base),
+                               "grids": found})
 
         if p == "/api/defect":       # 深检层: blender defect_export (GLB 形变模式) / 动作模式
             path = str(resolve(req.get("path", "")) or "")

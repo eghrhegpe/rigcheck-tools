@@ -83,6 +83,7 @@ FROZEN = frozenset(
     "glb_gate",
     "glb_probe",
     "glb_texture_peek",
+    "glb_to_obj",
     "glb_uv_overlap_peek",
     "glb_uv_peek",
     "glbchunk",
