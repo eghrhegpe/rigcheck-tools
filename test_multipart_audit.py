@@ -117,6 +117,8 @@ def main() -> int:
             ("B 件 NO_UV", "NO_UV" in r["parts"][1]["flags"], True),
             ("B 件 NO_TEX", "NO_TEX" in r["parts"][1]["flags"], True),
             ("裸件不计岛", r["parts"][1].get("islands"), 0),
+            ("summary 自带 rev", s.get("rev"), "2026-12-04a"),
+            ("summary 自带 file 溯源", s.get("file", "").endswith("good.glb"), True),
         ]
         for name, got, want in cases:
             ok = got == want
@@ -173,6 +175,8 @@ def main() -> int:
             ("OBJ 小图件数(32²)", so.get("n_tiny_tex"), 2),
             ("OBJ 断链件数", so.get("n_external_tex"), 2),
             ("OBJ 判词含 MISSING_TEX_FILE", "MISSING_TEX_FILE" in ro["codes"], True),
+            ("OBJ summary 自带 rev", so.get("rev"), "2026-12-04a"),
+            ("OBJ summary 自带 file 溯源", so.get("file", "").endswith("x.obj"), True),
         ]
         for name, got, want in obj_cases:
             ok = got == want

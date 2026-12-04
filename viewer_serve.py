@@ -1079,6 +1079,40 @@ def _src_sha(fp):
         return None
 
 
+def _multipart_for(pdir, name):
+    """变体 → multipart 读数摘要（docs/751：分件预期 tab 的逐件 UV/贴图块数据源）。
+
+    文件名契约与 docs/751 落盘约定一致：`<read_stem>_multipart.json`（GLB）/
+    `<read_stem>_obj_multipart.json`（OBJ），read_stem 与变体读数 `<stem>_parts.json`
+    同 stem 规则（variant_readout_stem，含重名格式后缀）。只回读侧要组装的字段
+    （summary/verdict/codes/l0/parts），全量读数不进 partmap 响应——parts 逐件行由
+    前端按 `file` 字段经 cachedJson 懒加载（分件预期 tab 本来就是这个口径）。
+    """
+    stem = os.path.splitext(os.path.basename(str(name)))[0]
+    ext = os.path.splitext(str(name))[1].lower()
+    # 候选按扩展名对齐：OBJ 变体先试 _obj_multipart.json，GLB 先试 _multipart.json。
+    # 同名 stem 两契约文件并存时（v1.obj + v1.glb 都跑过），错序会让 OBJ 变体
+    # 挂上 GLB 读数（2026-12-04 实测：verdict 串成 GLB 的 DRAWCALL_BAD）。
+    cands = (("_obj_multipart.json", "_multipart.json") if ext == ".obj"
+             else ("_multipart.json", "_obj_multipart.json"))
+    for suffix in cands:
+        fp = os.path.join(pdir, stem + suffix)
+        if not os.path.isfile(fp):
+            continue
+        try:
+            d = _load_json_checked(fp)
+        except Exception:
+            return {"broken": True, "json": "/_rigcheck/reports/part/" + os.path.basename(pdir)
+                    + "/" + stem + suffix}
+        if ext == ".obj":
+            d.setdefault("format", "obj")
+        return {"file": d.get("file"), "rev": d.get("rev"), "verdict": d.get("verdict_code"),
+                "codes": d.get("codes"), "format": d.get("format"),
+                "l0": d.get("l0"), "summary": d.get("summary"), "parts": d.get("parts") or [],
+                "json": "/_rigcheck/reports/part/" + os.path.basename(pdir) + "/" + stem + suffix}
+    return None
+
+
 def _partmap(adir):
     out = {"asset": adir, "variants": [], "diffs": [], "pngs": [], "selection": None, "error": None}
     err = _asset_dir_ok(adir)
@@ -1128,6 +1162,13 @@ def _partmap(adir):
                     e["broken"] = True
             stems[read_stem] = e
     out["variants"] = sorted(stems.values(), key=lambda x: x["name"])
+    # 原生多部件件（tripo_part_N 既成事实）的 multipart 逐件 UV/贴图读数按 stem 挂到变体
+    # （2026-12-04，docs/751 分件预期 tab 的 join 数据源）。**独立键 multipart**，不动
+    # parts[]（白模 part_peek 口径）——两套判词体系别混，前端 join 逻辑见 js/multipart_join.js。
+    for e in out["variants"]:
+        mp = _multipart_for(pdir, e["name"])
+        if mp:
+            e["multipart"] = mp
     # 选版线索（docs/717）：variant_scan.py 已落的聚合读数，原样透传——页面不现算、不现判。
     sp = os.path.join(pdir, "_selection.json")
     if os.path.isfile(sp):

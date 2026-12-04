@@ -187,8 +187,10 @@ def check_structure(js: dict, binb: bytes) -> list:
         else:
             add(_issue("WARN", "EXTERNAL_IMAGE", f"images[{ii}]", "外链贴图不在 GLB 内，尺寸读不到"))
     for mi, m in enumerate(mats):
-        for slot, path, _desc in PBR_SLOTS:
-            ref = _slot_at(m, path)
+        # 循环变量别叫 path：check_structure 没有同名参数，但 probe_multipart/probe_obj 有，
+        # 统一改名防「同名遮蔽输入路径」（2026-12-04 summary.file 被写成槽路径的根因）。
+        for slot, slot_path, _desc in PBR_SLOTS:
+            ref = _slot_at(m, slot_path)
             if ref is not None and not _valid_idx(ref.get("index"), len(texs)):
                 add(_issue("ERROR", "MATERIAL_TEX_OOR", f"materials[{mi}].{slot}",
                            f"texture index={ref.get('index')} 越界"))
@@ -321,8 +323,8 @@ def probe_multipart(path: str) -> dict:
             mat = mats[mat_i] if _valid_idx(mat_i, len(mats)) else {}
             slots = {}
             used_tex = set()
-            for slot, path, _desc in PBR_SLOTS:
-                ref = _slot_at(mat, path)
+            for slot, slot_path, _desc in PBR_SLOTS:
+                ref = _slot_at(mat, slot_path)
                 if ref is None:
                     continue
                 tix = ref.get("index")
@@ -357,6 +359,9 @@ def probe_multipart(path: str) -> dict:
                     if not p["external"] and p["w"] > 0})
     total_texels = sum(w * h for w, h in sizes)
     summary = {
+        # rev/file 冗余进 summary：读侧（viewer_serve._multipart_for）只取 summary 组装
+        # 前端块，不必为拿版本信息去读顶层——读数独立可溯源（docs/738 判据版本随读数固化同款）。
+        "rev": REV, "file": rigcheck_util.repo_rel(str(path)),
         "n_parts": len(parts),
         "n_materials_used": len(mats_used),
         "n_primitives": len(parts),
@@ -556,6 +561,7 @@ def probe_obj(path: str) -> dict:
     sizes = sorted({(tex_meta[fn]["w"], tex_meta[fn]["h"]) for fn in used_imgs})
     total_texels = sum(w * h for w, h in sizes)
     summary = {
+        "rev": REV, "file": rigcheck_util.repo_rel(str(path)),   # 同 GLB 路：summary 自带版本溯源
         "n_parts": len(parts),
         "n_materials_used": len({m for p in parts for m in p["material_name"].split(",") if m}),
         "n_primitives": len(parts),

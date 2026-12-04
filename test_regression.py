@@ -1515,6 +1515,59 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         self.assertNotIn('src = cand if os.path.isfile(cand) else ""', src,
                          "旧的「join 后只判 isfile」已删（越出仓库根也能过）")
 
+    # ---- 2026-12-04：分件预期 tab 的 multipart 读数挂接（docs/751，viewer_serve._multipart_for）----
+    def test_multipart_for_stem_and_json_url(self):
+        import tempfile
+        import viewer_serve as vs
+        with tempfile.TemporaryDirectory() as tmp:
+            pdir = Path(tmp)
+            # GLB 契约：<stem>_multipart.json
+            (pdir / "莲-水手服_v1_multipart.json").write_text(
+                json.dumps({"rev": "2026-12-04a", "file": "莲-水手服_v1.glb",
+                            "verdict_code": "DRAWCALL_BAD", "codes": ["DRAWCALL_BAD"],
+                            "l0": {"ok": True, "n_errors": 0, "n_warnings": 1, "issues": []},
+                            "summary": {"n_parts": 103, "n_drawcalls": 103, "n_islands": 6569,
+                                        "vram_mb": 16.2},
+                            "parts": [{"part": 0, "name": "tripo_part_0", "verts": 100,
+                                       "islands": 3, "flags": [], "slots": {}}]}),
+                encoding="utf-8")
+            # OBJ 契约：<stem>_obj_multipart.json
+            (pdir / "莲-水手服_v1_obj_multipart.json").write_text(
+                json.dumps({"rev": "2026-12-04a", "file": "莲-水手服_v1.obj", "format": "obj",
+                            "verdict_code": "L0_ERROR", "codes": ["L0_ERROR"],
+                            "l0": {"ok": False, "n_errors": 2, "n_warnings": 0, "issues": []},
+                            "summary": {"n_parts": 103, "n_drawcalls": 103, "n_islands": 6571},
+                            "parts": []}),
+                encoding="utf-8")
+            old = vs.REPORTS
+            try:
+                vs.REPORTS = tmp
+                # GLB 变体：stem 命中，format 由探针自报
+                e = {"name": "莲-水手服_v1.glb"}
+                r = vs._multipart_for(pdir, e["name"])
+                self.assertIsNotNone(r)
+                self.assertEqual(r["verdict"], "DRAWCALL_BAD")
+                self.assertEqual(r["summary"]["n_parts"], 103)
+                self.assertTrue(r["json"].endswith("/莲-水手服_v1_multipart.json"))
+                # OBJ 变体：同名 stem 也命中 obj 契约文件，format=obj
+                e2 = {"name": "莲-水手服_v1.obj"}
+                r2 = vs._multipart_for(pdir, e2["name"])
+                self.assertIsNotNone(r2)
+                self.assertEqual(r2["format"], "obj")
+                self.assertEqual(r2["verdict"], "L0_ERROR")
+                self.assertTrue(r2["json"].endswith("/莲-水手服_v1_obj_multipart.json"))
+                # 没跑 multipart 的变体：不挂键，别猜
+                self.assertIsNone(vs._multipart_for(pdir, "丛雨-和服1.glb"))
+            finally:
+                vs.REPORTS = old
+
+    def test_partmap_hooks_multipart_key(self):
+        """_partmap 变体循环必须调用 _multipart_for 并写 e["multipart"]（独立键，别并进 parts[]）。"""
+        src = (HERE / "viewer_serve.py").read_text(encoding="utf-8")
+        self.assertIn('e["multipart"] = mp', src,
+                      "multipart 挂接必须走独立键（白模 parts[] 是 part_peek 口径，别混两套判词）")
+        self.assertIn("_multipart_for(pdir, e[\"name\"])", src)
+
     # ---- R42-F1：资产相对 URL 口径（资产住 rigcheck-assets/ + 槽位目录改名）----
     def _tmp_asset_tree(self, root):
         """在 <root>/rigcheck-assets/资产A 下摆一套 2026-12-03 定名的参考图槽位。"""

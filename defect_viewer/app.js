@@ -33,6 +33,8 @@ import { createUvPane } from './js/uv.js';
 import { createTexturePane } from './js/texture.js';
 // 2026-12-04：形变姿态排行改横向条形图（gate 阈值线 + 超线染红），纯渲染模块不读顶层状态。
 import { poseChartHtml } from './js/pose_chart.js';
+// 2026-12-04：分件预期 tab 的 multipart 逐件 UV/贴图 join（docs/751），纯函数模块不读顶层状态。
+import { multipartRow, flagChipsHtml, multipartSummaryHtml } from './js/multipart_join.js';
 
 let q = new URLSearchParams(location.search);   // syncUrl() 会随就地换数据/切资产重建（R13-F7）
 // 12-04：深链首值单独冻结——syncUrl 会在首屏渲染期重建 q（姿态 off/off 等），
@@ -1764,12 +1766,40 @@ async function renderPart() {
           ${nBnd ? `<div style="color:#ff8b6b; margin-top:3px">⚠ ${nBnd} 件边界边/顶点 ≥5% → 开放面（裙片/发片/丝带多属正常）；「拓扑」列已按 b/χ 归类，只有「多开口」且洞占比高才按碎裂/开壳处理（docs/712）。</div>` : ''}
           <div style="margin-top:4px">「拓扑」列右上角 ↑N = 非流形顶点（蝴蝶结，两片面只在一个点相接）；这是焊接后口径，接缝处会天然出现，**只作信息位不进可疑件**——χ 比 2 多出的量多半就是它（docs/712 §落地二）。</div>
         </div>
+        ${mpHtml}
         <button class="taskcard" style="width:100%; margin-top:6px; background:#2b3948; color:#9fc0e8;
           border:1px solid #3a4656; border-radius:4px; padding:4px 0; cursor:pointer; font-size:11px">📋 复制绑骨任务卡</button>
         <div id="taskPreview" style="font:10px/1.5 Consolas,monospace; color:var(--dim); white-space:pre-wrap;
           background:#0e1116; border:1px solid var(--line); border-radius:4px; padding:6px; margin-top:4px; display:none"></div>
       </div>
     </div>`;
+  // multipart 逐件 UV/贴图块（docs/751）：与白模表同 tab 并列，件号同序展示。
+  // join 口径在 js/multipart_join.js（顶点数守卫）；本块只组装不判——判词来自
+  // multipart_audit（run.py multipart），观感密度仍归 glb_uv_peek，岛数闸只认焊后口径。
+  const mp = v.multipart;
+  let mpHtml = '';
+  if (mp?.broken) {
+    mpHtml = `<div class="guide" style="margin-top:6px">⚠ multipart 读数打不开：${esc(mp.json || '')}（重跑 <code>run.py multipart</code>）</div>`;
+  } else if (mp) {
+    const mpParts = mp.parts || [];
+    const mpRows = ordered.map(({ p, i }) => {
+      const r = multipartRow(full.parts, mpParts, i);
+      const fl = flagChipsHtml(r.flags);
+      const warn = r.aligned ? '' : ' <span class="warn">件序未对齐</span>';
+      return `<tr${r.aligned ? '' : ' style="opacity:.55"'}><td>#${i}</td><td>${r.verts.toLocaleString()}</td>
+        <td>${r.islands ?? '—'}</td><td>${r.uvLayers || '—'}</td><td>${esc(r.materialName || '—')}</td>
+        <td>${esc(r.baseTex)}${r.slotCount > 1 ? ` <span class="bg">${r.slotCount} 槽</span>` : ''}</td>
+        <td style="text-align:left">${fl || '<span style="color:var(--dim)">—</span>'}${warn}</td></tr>`;
+    }).join('');
+    mpHtml = `<details style="margin-top:8px;border-top:1px solid var(--line);padding-top:6px">
+      <summary style="cursor:pointer;font-size:12px;color:#fff">📦 逐件 UV / 贴图（multipart 直读，件号同序）</summary>
+      <div style="margin:4px 0;font-size:11px">${multipartSummaryHtml(mp)}</div>
+      <div style="max-height:300px;overflow-y:auto;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 10px">
+        <table class="pt"><tr><th>件</th><th>顶点</th><th title="逐件 UV 岛（本件内事实读数，不进 200 采样闸）">岛</th><th>UV层</th><th>材质</th><th>baseColor</th><th style="text-align:left">判词</th></tr>${mpRows}</table>
+      </div>
+      <div style="color:var(--dim);font-size:10px;margin-top:2px">岛数=本件内 UV 岛事实（焊后口径见 docs/723，别混 200 采样闸）；「件序未对齐」= 本行白模与 multipart 顶点数对不上，跨表列别混读。观感密度（会糊岛/px·m）仍归 glb_uv_peek。</div>
+    </details>`;
+  }
   const card = () => [
     `# 绑骨任务卡 — ${dir} / ${v.name}`,
     `白模：${v.dir}\\${v.name}`,
