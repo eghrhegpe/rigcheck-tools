@@ -522,7 +522,7 @@ async function openCompareShots() {
 }
 $('vCompareBtn').onclick = () => {
   if ($('vCompareBox').hidden) openCompareShots();
-  else { $('vCompareBox').hidden = true; $('vCompareBtn').textContent = '🖼 对照视图'; }
+  else { $('vCompareBox').hidden = true; $('vCompareBtn').textContent = '🖼 单版实渲对照'; }
 };
 
 /* 选版对照总拼图（2026-12-03）：view_compare.py 落盘的多版+参考图并排 grid，递归枚举 <资产>/.work/ 下。
@@ -3023,7 +3023,11 @@ function updateCanvasLabel() {
 function renderPoseList() {
   const list = $('list');
   list.innerHTML = '';
-  D.poses.forEach((p, i) => {
+  // 746：与概览榜单同口径按 max_mm 降序——概览点第一行（最坏）进 3D 后，最坏也该在第一行。
+  // 显示顺序不影响口径：data-pose-index / onclick / URL 仍用 D.poses 原始下标。
+  const order = D.poses.map((p, i) => ({ p, i }))
+    .sort((a, b) => (b.p.max_mm || 0) - (a.p.max_mm || 0));
+  order.forEach(({ p, i }) => {
     const r = p.max_mm / gate;
     const bg = r < 2 ? '#3a331d' : r < 4 ? '#3d2417' : r < 8 ? '#3a1d1d' : '#3a1430';   // 暗色底是主题变体，非 STOPS 派生，故保留手写法
     const fg = r < 2 ? SEV_HEX[0] : r < 4 ? SEV_HEX[1] : r < 8 ? SEV_HEX[2] : SEV_HEX[3];
@@ -3051,8 +3055,9 @@ function renderPoseList() {
 }
 
 function markSel() {
-  [...$('list').children].forEach((el, i) => {
-    const on = i === selPose;
+  // 746：列表按 max_mm 排序后 DOM 顺序 ≠ 原始下标，选中态认 data-pose-index（探针/URL 口径）
+  [...$('list').children].forEach(el => {
+    const on = Number(el.dataset.poseIndex) === selPose;
     el.classList.toggle('sel', on);
     el.setAttribute('aria-selected', on ? 'true' : 'false');   // 154：选中态不只靠底色
     el.tabIndex = on ? 0 : -1;                                  // 漫游 tabindex

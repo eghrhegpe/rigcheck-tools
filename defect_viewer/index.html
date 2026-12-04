@@ -86,17 +86,19 @@ window.addEventListener("error", function (ev) {
             <div id="vPanel" class="vpanel" data-testid="vw-variant-3d-panel">
               <div id="v3dSummary" class="vsummary">—</div>
               <button id="vCompareBtn" data-testid="vw-variant-compare" class="vmode" style="width:100%;margin:7px 0"
-                      title="白模三视角渲染与参考图 views 并排对照（对照闸）">🖼 对照视图</button>
+                      title="现跑单版白模三视角与参考图 views 并排（对照闸）；多版横评在下方 .work 拼图">🖼 单版实渲对照</button>
               <div id="vCompareBox" data-testid="vw-variant-compare-box" hidden
                    style="border:1px solid #444;border-radius:8px;padding:8px;margin-bottom:8px;max-height:46vh;overflow:auto;flex:none">
                 <!-- flex:none：vPanel 是 flex column，压缩会把 box 压到 16px 只剩边框（2026-12-02 实测） -->
                 <div id="vCompareBody" style="display:flex;flex-direction:column;gap:8px"></div>
               </div>
               <details class="layer-section" id="vGridSection" data-testid="vw-variant-grid-wrap" style="margin-top:6px">
-                <summary data-testid="vw-variant-grid-summary">📐 选版对照总拼图（view_compare）<span id="vGridMeta" data-testid="vw-variant-grid-meta" style="margin-left:6px;color:var(--dim);font-size:11px"></span></summary>
+                <summary data-testid="vw-variant-grid-summary">📐 多版横评拼图（.work，非交付判据）<span id="vGridMeta" data-testid="vw-variant-grid-meta" style="margin-left:6px;color:var(--dim);font-size:11px"></span></summary>
                 <div id="vGridBody" data-testid="vw-variant-grid-box" style="display:flex;flex-direction:column;gap:8px"></div>
               </details>
               <details class="layer-section" open><summary>诊断模式</summary>
+                <!-- 746：一个 details 里三个维度混排，看不出哪些是一伙的——补组标签（同形变页 tg-group） -->
+                <div class="tg-group">着色（互斥五选一）</div>
                 <div id="vModes" class="seg-modes" role="group" aria-label="白模诊断模式">
                   <button class="vmode" data-mode="clay" data-testid="vw-vmode-clay" aria-pressed="false">素模</button>
                   <button class="vmode" data-mode="comp" data-testid="vw-vmode-comp" aria-pressed="false">连通块</button>
@@ -105,10 +107,12 @@ window.addEventListener("error", function (ev) {
                   <button class="vmode" data-mode="band" data-testid="vw-vmode-band" aria-pressed="false">高度带</button>
                 </div>
                 <div id="vlegend" class="vmode-legend" data-testid="vw-variant-legend"></div>
+                <div class="tg-group">基础显示</div>
                 <div id="vtoggles" role="group" aria-label="白模显示开关" style="margin-top:7px">
                   <label><input type="checkbox" id="vMesh" data-testid="vw-vlayer-mesh" checked> 网格</label>
                   <label><input type="checkbox" id="vWire" data-testid="vw-vlayer-wire"> 线框</label>
                 </div>
+                <div class="tg-group">视角</div>
                 <div id="vViews" class="seg-modes" role="group" aria-label="白模视角" style="margin-top:7px">
                   <button class="vview" data-view="front">正视图</button>
                   <button class="vview" data-view="side">侧视图</button>
@@ -162,7 +166,7 @@ window.addEventListener("error", function (ev) {
 
         <div id="dViewStage" class="dview dstage" role="tabpanel" tabindex="0" hidden data-testid="vw-defect-stage">
           <div id="panel" data-testid="vw-defect-panel">
-            <div class="list-heading"><span>姿态列表</span><span id="poseCount" data-testid="vw-pose-count">0</span></div>
+            <div class="list-heading"><span>姿态序列 · 按最坏形变排序</span><span id="poseCount" data-testid="vw-pose-count">0</span></div>
             <div id="list" data-testid="vw-pose-list" role="listbox" aria-label="姿态列表"></div>
             <details class="layer-section" open><summary>显示图层</summary><div id="toggles" role="group" aria-label="显示图层">
               <!-- 744/745：着色改 dmode 单选组（互斥显式化），radio 套分段 pill（原生语义保留）；

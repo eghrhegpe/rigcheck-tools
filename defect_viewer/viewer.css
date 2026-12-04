@@ -563,7 +563,7 @@
      ②dmode 四 radio 套分段 pill（.on/.off 由 setDMode/applyData JS 同步，与 vMode 同形；
        radio 控件视觉隐藏但保留 DOM 与焦点，键盘方向键/读屏/checked 全不变，
        焦点圈画在 label 上——:focus-within，别用 :has()（库内无先例）） */
-  #toggles .tg-group { grid-column:1/-1; color:#526178; font-size:9px; letter-spacing:.14em;
+  .layer-section .tg-group { grid-column:1/-1; color:#526178; font-size:9px; letter-spacing:.14em;
     text-transform:uppercase; padding:3px 0 0; }
   .dmode { grid-column:1/-1; display:grid; grid-template-columns:1fr 1fr; gap:5px; }
   .dmode input { position:absolute; opacity:0; width:1px; height:1px; margin:-1px; }
