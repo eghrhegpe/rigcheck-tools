@@ -507,6 +507,9 @@ def main(path, json_out=None, uvmap_out=None, uvmap_size=1024):
             return round(pct(p), 1) if dens else None
         rep = {
             "rev": REV, "glb_sha256": rigcheck_util.sha256_of(path, short=16),
+            # R38-F8：裸 `rev` 在规则 16 里说不上「是谁算的」（值有日期串/整数两种语义），
+            # 补具名键后新读数天然可归属；`rev` 保留给既有消费方（viewer 贴图UV页读 rev）。
+            "tool_rev": REV,
             "file": os.path.basename(path),
             "vt": n_vt, "uv_tri": n_tri, "uv_islands": islands,
             "texel_density_px_per_m": {"median": _p(0.5), "p10": _p(0.1), "p90": _p(0.9),

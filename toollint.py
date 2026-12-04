@@ -50,6 +50,8 @@
     但这个数就是「要不要开 Blender 只能读源码」的真实水位，收敛它才算收口。
 16. **读数指纹双键**（`docs/720`，实现见 `readout_fp_baseline.py`）：读数 JSON 必须同时带
     输入件指纹（`src_sha*`）与判据版本（`*rev*`），否则读数认不出「是同一份输入的同一套判据出的」。
+    判据版本还须**说得清是谁算的**：裸 `rev` 只在与 `tool`（自报生产者）或 `glb_sha256`
+    （`glb_uv_peek` 键对）成对时才算，否则判 `rev_unattributed`（R38-F8）。
 17. **脚本收编只拦增量**（2026-12-03，docs/738 方案 C / R39-F4）：根级脚本冻结进
     `scripts_root_baseline.FROZEN`，**名单外新增且没有入口**的即硬红；存量未收编只报数。
     「有入口」的口径：进 `rigcheck_tools.TOOLS` 台账 / 被别的根级脚本 import 或字面量引用 /
@@ -79,6 +81,7 @@ from pathlib import Path
 
 from rigcheck_util import SNAPSHOT_BACKUP_DIR  # 快照夹（docs/148）单一来源，勿手写中文全名
 from rigcheck_util import asset_dir_candidates  # 账本搬家：规则 13 跨候选根扫账本（2026-12-03）
+import rigcheck_util  # 规则 16 指纹判定单源（R38-F8：judge_readout_fingerprint）
 
 # `Blender */blender.exe` / `Blender 5.2\blender.exe` 都算路径硬编码。
 RE_BLENDER_PATH = re.compile(r"Blender[^\"'\n]{0,20}blender\.exe")
@@ -1204,7 +1207,7 @@ def check_readout_fingerprints(here: Path):
         ("uv/*", "*.json"), ("defect/*", "*.json"),
         ("texture/*", "*.json"), ("s3gate/*", "*.json"),
     ]
-    new_bad, frozen_hit = [], []
+    new_bad, frozen_hit, unattributed = [], [], []
     for p in rep.rglob("*.json"):
         rel = p.relative_to(rep).as_posix()
         if not any(fnmatch.fnmatch(rel, f"{d}/{f}") for d, f in SCOPES):
@@ -1215,18 +1218,21 @@ def check_readout_fingerprints(here: Path):
             continue
         if not isinstance(d, dict):
             continue
-        has_sha = any(k.startswith(("src_sha", "glb_sha256")) for k in d)
-        has_rev = "tool_rev" in d or "defect_rev" in d or "s3gate_rev" in d or "rev" in d
-        if has_sha and has_rev:
+        # 判据单源在 rigcheck_util（R38-F8）：裸 `rev` 只有在带 `tool`/`glb_sha256` 时
+        # 才算「说得出是谁算的」，否则既不能放行（假绿）也不该混进「缺指纹」（看不出该补什么）。
+        code, detail = rigcheck_util.judge_readout_fingerprint(d)
+        if code == "ok":
             continue
         if rel in frozen:
             frozen_hit.append(rel)
+        elif code == "rev_unattributed":
+            unattributed.append((rel, detail))
         else:
             new_bad.append(rel)
     # 名单缺项 = 存量已补指纹 → 提示删名单（只减不增）
     gone = sorted(frozen - set(frozen_hit) - {f for f in frozen
                   if not (rep / f.replace("/", os.sep)).exists()})
-    return sorted(new_bad), gone
+    return sorted(new_bad), gone, sorted(unattributed)
 
 
 def check_accounts_missing(here: Path):
@@ -1506,7 +1512,7 @@ def run(root: Path, here: Path) -> int:
     if fpres is None:
         print("toollint/readout-fp：SKIP（无 reports/）")
     else:
-        new_bad, fp_gone = fpres
+        new_bad, fp_gone, unattributed = fpres
         if new_bad:
             rc = 1
             print(f"× 读数缺指纹 {len(new_bad)} 份（最小契约 = src_sha* + *rev* 双键；"
@@ -1515,11 +1521,22 @@ def run(root: Path, here: Path) -> int:
                 print(f"   - {n}")
             if len(new_bad) > 12:
                 print(f"   …… 其余 {len(new_bad) - 12} 份略")
+        if unattributed:
+            rc = 1
+            print(f"× 读数裸 `rev` 无归属 {len(unattributed)} 份（R38-F8：裸 rev 不是判据版本的"
+                  f"同义词——值是什么从不追问，等于「写个数字就换绿」）：")
+            for n, det in unattributed[:12]:
+                print(f"   - {n}  rev={det}")
+            if len(unattributed) > 12:
+                print(f"   …… 其余 {len(unattributed) - 12} 份略")
+            print("   修法：改用具名键（tool_rev / defect_rev / s3gate_rev）；"
+                  "一次性脚本至少写成 {tool: \"<脚本名>.py\", rev: N} 让 rev 说得出是谁算的")
         if fp_gone:
             print(f"· 指纹名单缺项 {len(fp_gone)} 份（已补指纹/已删 → 把 readout_fp_baseline 里的条目删掉）：")
             for n in fp_gone[:12]:
                 print(f"   - {n}")
-        print(f"toollint/readout-fp：新增缺指纹 {len(new_bad)} / 名单缺项 {len(fp_gone)}")
+        print(f"toollint/readout-fp：新增缺指纹 {len(new_bad)} / 裸 rev 无归属 "
+              f"{len(unattributed)} / 名单缺项 {len(fp_gone)}")
 
     unbound = check_unbound_names(here)
     if unbound:

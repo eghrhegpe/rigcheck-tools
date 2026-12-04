@@ -34,7 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import slots           # 槽位名单一事实源
 import status_scan  # run.py status 的实现体（同目录，纯 stdlib 不开 Blender）
 import blender_path  # Blender 可执行文件发现的唯一实现
-from rigcheck_util import pad as _pad, ensure_utf8_stdio  # 纯 Python 侧唯一实现（status_scan 共用）
+from rigcheck_util import pad as _pad, ensure_utf8_stdio, write_json  # 纯 Python 侧唯一实现（status_scan 共用）
 from rigcheck_util import asset_dir_candidates, repo_rel  # 账本搬家：资产目录枚举域跨三仓根（2026-12-03）
 from rigcheck_util import BUDGET_TIERS, BONES_MIN, _ratio_band  # 预算分档/档位口径（R15-F4：下沉到 util，断开 rigfit→run 反向依赖）
 from rigcheck_util import RATIO_BAND_SMOOTH, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT
@@ -115,6 +115,17 @@ def cmd_budget(a) -> int:
     print(f"BONES_LOW = 未达该 tier 的目标骨数（如 pc={BUDGET_TIERS['pc']['bones']}），不等于不合格——"
           f"合规下限是 ≥{BONES_MIN} 且含手指链（AGENTS 绑骨入口），73 骨 Rigify 件照样 PASS_WITH_LIMITS。")
     print("这不是出库闸门：超标不等于资产坏，等于这份网格不该直接进绑定。")
+    if getattr(a, "json", ""):
+        write_json(a.json, {
+            "tool": "budget", "tier": a.tier,
+            "limits": {"tri": tier["tri"], "bones": tier["bones"]},
+            "rows": [{"asset": name, "triangles": tri, "bones": bones,
+                      "ratio": round(ratio, 2), "morph_targets": morph,
+                      "flags": (verdict if verdict != "OK" else "")}
+                     for name, tri, bones, ratio, morph, verdict in rows],
+            "bad": bad, "total": len(rows),
+        })
+        print(f"\nJSON 落盘：{a.json}")
     return 1 if bad else 0
 
 
@@ -1122,6 +1133,16 @@ def cmd_rigfit(a) -> int:
         raise SystemExit(f"找不到 {p}")
     rows, verdict, header = rigfit.fit(str(p), a.bones or None, a.tier)
     print(rigfit.render(rows, verdict, header))
+    if getattr(a, "json", ""):
+        write_json(a.json, {
+            "tool": "rigfit", "file": repo_rel(p), "tier": a.tier,
+            "verdict": verdict, "header": header,
+            "rows": [{"level": lv, "title": title, "detail": detail, "action": action}
+                     for lv, title, detail, action in rows],
+            "blocked": sum(1 for lv, *_ in rows if lv == "BLOCKED"),
+            "warn": sum(1 for lv, *_ in rows if lv == "WARN"),
+        })
+        print(f"\nJSON 落盘：{a.json}")
     return 1 if verdict == "BLOCKED" else 0
 
 
@@ -2028,6 +2049,7 @@ def main(argv=None) -> int:
     b.add_argument("path", nargs="?", default=".", help="资产树或单个 asset.json")
     b.add_argument("--tier", default="pc", choices=sorted(BUDGET_TIERS),
                    help="目标档位：quest / vrchat-pc / mobile / pc")
+    b.add_argument("--json", default="", help="机读读数落盘（R41-F2：供 manifest/status 固化，不再只靠 stdout）")
     b.set_defaults(func=cmd_budget)
 
     l = sub.add_parser("layout", help="存放规范闸门：目录形状/中间件/asset.json 唯一性", parents=[common])
@@ -2124,6 +2146,7 @@ def main(argv=None) -> int:
     rf.add_argument("--bones", type=int, default=0,
                     help=f"按指定骨数预测面骨比（默认报 @{BUDGET_TIERS['pc']['bones']} 与 @{BONES_MIN} 两档）")
     rf.add_argument("--tier", default="pc", choices=sorted(BUDGET_TIERS), help="GLB 预算档位")
+    rf.add_argument("--json", default="", help="机读判定落盘（R41-F2：S4 入口证据可固化，不再只靠 stdout）")
     rf.set_defaults(func=cmd_rigfit)
 
     s3 = sub.add_parser("s3gate",

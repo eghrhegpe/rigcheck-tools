@@ -488,6 +488,44 @@ def keep_posed_positions(poses_out, limit, build):
     return n
 
 
+REV_NAMED_KEYS = ("tool_rev", "defect_rev", "s3gate_rev")
+SRC_SHA_PREFIXES = ("src_sha", "glb_sha256")
+
+
+def judge_readout_fingerprint(d):
+    """读数最小指纹判定：返回 `(code, detail)`，`code` 为 `ok` 时才算过（R38-F8）。
+
+    契约（`docs/720`）：`src_sha*`（源件指纹）+ `*rev*`（**判据版本**）双键。病根是
+    「判据升级前落盘的旧读数永不重算」——可这个契约只有在 rev **说得清是谁算的**时才有用。
+
+    原实现把裸 `rev` 当 `tool_rev` 的同义词（`"rev" in d` 即放行），于是两种病都进来了：
+    ① **假绿**：随手写个 `rev: 7` 就算「有判据版本」，值是什么从不追问；
+    ② **无从追责**：`reports/uv/` 里 46 份读数靠裸 `rev` 过闸，值至少三种语义
+    （`"2026-12-01b"` = `glb_uv_peek.REV`、整数 1/2 = 各一次性脚本自己的 rev），
+    没有一处能答「这份读数是哪版判据算的」。
+
+    现在的判据：裸 `rev` 必须**成对**出现才能归属——`tool`（自报生产者脚本名，一次性
+    脚本的通行写法）或 `glb_sha256`（`glb_uv_peek` 的源指纹键，它及后继都写这个键名）。
+    只有 `src_sha` + 裸 `rev` 的读数判 `rev_unattributed`：要它补具名 `tool_rev`，不再
+    拿一个无主的数字换绿。具名键（`tool_rev`/`defect_rev`/`s3gate_rev`）本身即归属，照旧放行。
+    """
+    if not isinstance(d, dict):
+        return "no_dict", ""
+    if any(k in d for k in REV_NAMED_KEYS):
+        has_src = any(k.startswith(SRC_SHA_PREFIXES) for k in d)
+        return ("ok" if has_src else "no_sha"), ""
+    if "rev" not in d:
+        return "no_rev", ""
+    has_src = any(k.startswith(SRC_SHA_PREFIXES) for k in d)
+    if not has_src:
+        return "no_sha", ""
+    if "tool" in d:
+        return "ok", str(d.get("tool"))[:60]
+    if "glb_sha256" in d:
+        return "ok", "glb_uv_peek"
+    return "rev_unattributed", repr(d.get("rev"))[:40]
+
+
 def edge_delta_mm(ln, rest):
     """边长**绝对**增量（mm）——拉伸与压缩都算正，形变/动作探针的唯一口径（R38-F15）。
 

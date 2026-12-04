@@ -1234,6 +1234,71 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
                          "原实现无条件覆盖 ⇒ 改 anim 判据会连 deform 读数一起标旧")
 
 
+    # ---- F8：规则 16 的 `rev` 兜底不许把「写个数字」当成「判据版本」----
+    def test_readout_fp_rejects_bare_rev_without_owner(self):
+        import rigcheck_util as u
+        # 原实现 `"rev" in d` 即放行 ⇒ 随手 rev=7 换绿；现在必须要求 rev 说得出是谁算的
+        code, _ = u.judge_readout_fingerprint({"src_sha": "a" * 16, "rev": 7})
+        self.assertEqual(code, "rev_unattributed")
+        # 反证：真实存量里那 15 份一次性脚本读数都带 tool，能归属（所以不该被红）
+        code2, owner = u.judge_readout_fingerprint(
+            {"src_sha": "a" * 16, "rev": 1, "tool": "eye_px.py"})
+        self.assertEqual((code2, owner), ("ok", "eye_px.py"))
+
+    def test_readout_fp_accepts_attributed_forms(self):
+        import rigcheck_util as u
+        ok = [
+            {"src_sha": "a" * 16, "tool_rev": "2026-12-04"},              # 具名键
+            {"src_sha256": "a" * 16, "defect_rev": 2},                    # defect 家族具名键
+            {"src_sha": "a" * 16, "s3gate_rev": 1},                       # s3gate
+            {"glb_sha256": "a" * 16, "rev": "2026-12-01b"},               # glb_uv_peek 键对
+            {"src_sha": "a" * 16, "rev": 2, "tool": "eye_px.py"},         # 自报生产者
+        ]
+        for d in ok:
+            self.assertEqual(u.judge_readout_fingerprint(d)[0], "ok", d)
+
+    def test_readout_fp_reports_missing_half(self):
+        import rigcheck_util as u
+        self.assertEqual(u.judge_readout_fingerprint({"src_sha": "a" * 16})[0], "no_rev")
+        self.assertEqual(u.judge_readout_fingerprint({"rev": 1})[0], "no_sha")
+        self.assertEqual(u.judge_readout_fingerprint({"tool_rev": 1})[0], "no_sha")
+        # samecheck 形态：`rev` 是轴反向命中数、只嵌在 axis_hits 内，顶层无指纹键
+        self.assertEqual(u.judge_readout_fingerprint(
+            {"axis_hits": {"z0": {"rev": 900}}})[0], "no_rev")
+
+    def test_toollint_rule16_uses_single_source(self):
+        src = (HERE / "toollint.py").read_text(encoding="utf-8")
+        self.assertIn("judge_readout_fingerprint", src, "规则 16 必须走 rigcheck_util 的判据单源")
+        self.assertNotIn('or "rev" in d', src,
+                         "裸 rev 兜底已删（R38-F8）；再写回来就是「任意值放行」的假绿")
+
+    def test_rule16_flags_unattributed_end_to_end(self):
+        """行为级：真造一个 reports/ 让规则 16 跑，裸 rev 必须在 unattributed 桶里。"""
+        import tempfile
+        from pathlib import Path as _P
+        import toollint
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _P(tmp)
+            uv = root / "reports" / "uv" / "某资产"
+            uv.mkdir(parents=True)
+            (uv / "bare_rev.json").write_text(
+                json.dumps({"src_sha": "a" * 16, "rev": 7}), encoding="utf-8")
+            (uv / "named.json").write_text(
+                json.dumps({"src_sha": "a" * 16, "tool_rev": 2}), encoding="utf-8")
+            (uv / "glbpeek.json").write_text(
+                json.dumps({"glb_sha256": "b" * 16, "rev": "2026-12-01b"}), encoding="utf-8")
+            new_bad, gone, unattributed = toollint.check_readout_fingerprints(root)
+            self.assertEqual(new_bad, [], "有 src_sha 只是 rev 无归属，不该混进「缺指纹」")
+            self.assertEqual([r for r, _ in unattributed], ["uv/某资产/bare_rev.json"])
+            self.assertEqual(gone, [])
+
+    def test_glb_uv_peek_writes_named_tool_rev(self):
+        src = (HERE / "glb_uv_peek.py").read_text(encoding="utf-8")
+        self.assertIn('"tool_rev": REV', src,
+                      "新读数必须带具名判据版本键（裸 rev 保留给 viewer，但不能当唯一指纹）")
+        self.assertIn('"rev": REV', src, "`rev` 要保留：viewer 贴图UV页照旧读它")
+
+
 class _StubWs:
     """Cdp.cmd 的最小假 ws：send 记下请求，recv 把同 id 的回包还给它。"""
 

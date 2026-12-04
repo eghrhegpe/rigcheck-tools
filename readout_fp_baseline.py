@@ -15,6 +15,13 @@
 # parts / _diff_* / uv / defect（+texture/s3gate 前瞻）；聚合台账（selection/provenance/critique）
 # 与点云料（three/selfint/deform/根级散件/legacy）不在此域。
 FROZEN_FILES = [
+    # R38-F8（2026-12-04）：规则 16 不再把裸 `rev` 当判据版本的同义词，要求 rev **说得出
+    # 是谁算的**（具名键 `tool_rev`，或与 `tool`/`glb_sha256` 成对）。这两份是「一次性脚本
+    # 直写 `{src_sha, rev}`、没记 `tool`」的存量：生产者脚本已归档进 `绑定过程石山/`，
+    # 无从回溯是哪一版算的，值也不能代填 ⇒ 按存量冻结（名单只减不增）。要解冻就重跑
+    # uv 读数（`uv_peek` 走 `tool_rev` 契约），跑完把这两条删掉。
+    "uv/千恋万花-常陆茉子/island_stats_A_20261202.json",
+    "uv/千恋万花-常陆茉子/island_stats_B_20261202.json",
     # part_peek 契约（src_sha+tool_rev）落地前的 2 份旧件——重算秒级，但重跑会带
     # `--force` 连锁语义，留给触碰它们的下一轮顺手补：
     "part/千恋万花-朝武芳乃/fangnai_plain.obj_parts.json",
