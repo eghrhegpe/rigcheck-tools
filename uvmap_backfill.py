@@ -10,6 +10,7 @@ three 视图呈白剪影。reports 是账仓、PNG 是可重跑「料」不进 g
   python _rigcheck/uvmap_backfill.py --apply --asset 千恋万花-朝武芳乃   # 限定资产
 
 判据：三问产物字段（同 uvReadKind）+ 几何可读（同源 GLB 有 POSITION/TEXCOORD_0）
++ 有贴图可算密度（textures>0，否则 glb_uv_peek 按设计不出分色图——白模白剪影属预期）
 + 缺同 stem uvmap。已有图一律跳过，不覆盖（账仓 mtime/内容不动）。
 """
 import os, sys, glob, json, argparse
@@ -17,6 +18,8 @@ import os, sys, glob, json, argparse
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
+from rigcheck_util import ensure_utf8_stdio  # noqa: E402  （直跑件打印 ✓⚠→ 的 GBK 兜底，docs/143 #6）
+ensure_utf8_stdio()
 
 import glb_uv_peek
 import viewer_serve as vs
@@ -42,6 +45,10 @@ def targets(asset=None):
             if c.get("tool") == "uv_area_budget.py":
                 continue
             if not any(k in c for k in THREEQ):
+                continue
+            # 无贴图件：glb_uv_peek 无 isl_rows → 不出图，3D 白剪影是预期（docs/749 边界），
+            # 不算「可补缺口」。不靠文件后缀，靠读数的 textures 字段（与 uvReadKind 同口径）。
+            if not c.get("textures"):
                 continue
             base = os.path.basename(fp)
             stem = os.path.splitext(os.path.basename(str(c.get("file") or "")))[0]
@@ -84,7 +91,14 @@ def main():
         for adir, base, glb, png in rows:
             try:
                 glb_uv_peek.main(glb, uvmap_out=png)   # 默认 1024，逐岛密度分色
-                ok += 1
+                # main 在 isl_rows 空时静默跳绘仍返回 None——查文件才算真成功，
+                # 否则「无贴图但 textures 字段误写」会把缺口报成已补。
+                if os.path.isfile(png) and os.path.getsize(png) > 0:
+                    ok += 1
+                else:
+                    print(f"FAIL {adir}/{base}: 未产出 PNG（GLB 可能无贴图可算密度）",
+                          file=sys.stderr)
+                    fail += 1
             except Exception as e:
                 print(f"FAIL {adir}/{base}: {e}", file=sys.stderr)
                 fail += 1

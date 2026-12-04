@@ -187,6 +187,7 @@ FROZEN = frozenset(
     "uv_island_stats",
     "uv_layout_png",
     "uv_peek",
+    "uvmap_backfill",
     "v3d_check",
     "variant_redesign_check",
     "variant_scan",
