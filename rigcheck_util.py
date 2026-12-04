@@ -237,6 +237,8 @@ def flag_of(suspect: str) -> int:
 # 入场预算分档（AGENTS「入场预算」）。原在 run.py，rigfit 反向 `from run import` 取用 →
 # run.py↔rigfit 软循环（R15-F4）。下沉到此（纯 Python、无 bpy），run 与 rigfit 都从这取。
 # 三角面口径来自 VRChat 官方分档与手游二次元行业口径；骨数是工程取值（自定，非外标）。
+# 判据版本：改 BUDGET_TIERS 或 RATIO_BAND_* 必须 +1（docs/738 方案 A：读数随判据版本冻结）。
+BUDGET_REV = 1
 BUDGET_TIERS = {
     "quest":     {"tri": 7500,  "bones": 75},
     "vrchat-pc": {"tri": 32000, "bones": 75},
@@ -388,6 +390,10 @@ RULE_SOURCES = {
     # S3 白模总判定（S4 入口证据）：R41-F2 前 s3gate 的 verdict 只进 stdout/--json，
     # 固化侧没人消费——S4 开绑没有机器证据「S3 已过」。
     "s3gate": ("s3gate.py", "S3GATE_REV"),
+    # CLI 机读出口（R41-F2）：budget/rigfit 的 --json 也是共享判词，
+    # 阈值一改旧 JSON 的结论同样会悄悄过期，故一并登记版本。
+    "budget": ("rigcheck_util.py", "BUDGET_REV"),
+    "rigfit": ("rigfit.py", "RIGFIT_REV"),
 }
 
 

@@ -266,7 +266,7 @@
       "data_owner": "读数归属资产目录（metas.asset；null=认不出；R41-F3 与 #dWarn 同源 dataOwnership()）",
       "data_foreign": "读数是否跨资产：true=下方数字与 3D 属于 data_owner、不是当前 asset（R41-F3；别再让脚本自算归属）",
       "caliber": "数字口径枚举：diagnostic=本页是诊断读数不是交付判词，交付认 asset.json 的 known_limits/over_total（193 F16）",
-      "s35": "S3.5 桥卡机读镜像（uv.js renderS35Bridge 写 window.__S35）：{asset,outfit,registered,updated,authoritative_source,checks[{id,label,status,verdict,verdict_at}]}；verdict=人工三态 complete|suspect|uncertain，null=未裁定（R41-F3）",
+      "s35": "S3.5 桥卡机读镜像（uv.js renderS35Bridge 写 window.__S35）：{asset,outfit,registered,updated,authoritative_source,checks[{id,label,status,verdict,verdict_label,verdict_at,verdict_by,verdict_note}]}；verdict=人工三态 complete|suspect|uncertain，null=未裁定；note/by 是人给出的判定理由与操作者（R41-F3）",
       "gate_mm": "gate 阈值 mm",
       "gate_src": "gate 来源",
       "sel_pose": "选中姿态下标",

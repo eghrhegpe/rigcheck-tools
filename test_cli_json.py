@@ -21,7 +21,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 PY = sys.executable
 sys.path.insert(0, str(HERE))
-from rigcheck_util import ensure_utf8_stdio  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio, rule_rev  # noqa: E402
 ensure_utf8_stdio()
 
 FAILS = []
@@ -57,6 +57,7 @@ with tempfile.TemporaryDirectory() as td:
     check("budget rc（BONES_LOW 应非 0）", p.returncode, 1)
     doc = json.loads(out.read_text(encoding="utf-8"))
     check("budget tool", doc.get("tool"), "budget")
+    check("budget tool_rev", doc.get("tool_rev"), rule_rev("budget"))
     check("budget bad", doc.get("bad"), 1)
     check("budget total", doc.get("total"), 1)
     row = (doc.get("rows") or [{}])[0]
@@ -88,6 +89,7 @@ f 5 1 4 8
     check_true("rigfit rc 非崩溃", p.returncode in (0, 1), f"rc={p.returncode}")
     doc = json.loads(out.read_text(encoding="utf-8"))
     check("rigfit tool", doc.get("tool"), "rigfit")
+    check("rigfit tool_rev", doc.get("tool_rev"), rule_rev("rigfit"))
     check_true("rigfit verdict 三态", doc.get("verdict") in ("OK", "WARN", "BLOCKED"), doc.get("verdict"))
     check_true("rigfit rows 非空", len(doc.get("rows") or []) >= 5, len(doc.get("rows") or []))
     lv = {r.get("level") for r in doc.get("rows") or []}
@@ -98,4 +100,4 @@ if FAILS:
     for f in FAILS:
         print("  -", f)
     sys.exit(1)
-print("PASS（12 项：budget/rigfit 机读出口结构与退出码）")
+print("PASS（14 项：budget/rigfit 机读出口结构、判据版本与退出码）")

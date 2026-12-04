@@ -11,6 +11,10 @@ UV 路线判据在 602/603。生成件进门时四样都得看，没人拦着你
 """
 import os
 
+# 判据版本：改本文件的预检门槛（或它引用的 BUDGET_TIERS/RATIO_BAND_*）必须 +1，
+# 否则 --json 读数的判词会在阈值改动后静默过期（docs/738 方案 A、R41-F2）。
+RIGFIT_REV = 1
+
 
 def _fmt_ratio(r: float) -> str:
     return f"{r:,.0f}"

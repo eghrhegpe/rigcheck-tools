@@ -41,7 +41,7 @@ export function createUvPane(ctx) {
       const url = '/api/auxjson?dir=' + encodeURIComponent(dir) + '&name=' + encodeURIComponent('S3.5检查.json');
       cj = await cachedJson('s35', dir, url);
     } catch (e) { return empty('读取失败：' + (e?.message || e)); }
-    if (!cj || !Array.isArray(cj.checks)) return empty('文件不存在或结构不符');
+    if (!cj || !Array.isArray(cj.checks)) return empty(cj?.error || '文件不存在或结构不符');
     // 归属过滤：这张卡登记的是哪套衣服，就只在看那套时出现——避免把私服的 UV 状态当成校服的。
     const curOutfit = ctx.curOutfit();
     if (cj.outfit && curOutfit && cj.outfit !== curOutfit) {
@@ -51,15 +51,24 @@ export function createUvPane(ctx) {
       <b>S3.5 桥接检查</b> · 本卡登记的是 <b>${esc(cj.outfit)}</b>，当前看 <b>${esc(curOutfit)}</b>。
       切到「${esc(cj.outfit)}」才看这套的 UV→贴图桥状态；别把两件的读数混在一起。</div>`, src: '' };
     }
-    const list = cj.checks.filter(c => !c.outfit || c.outfit === curOutfit);
+    // 未登记服装（curOutfit 为空）的资产读到带 outfit 的旧表时，不能把所有行都过滤掉：
+    // 文件级 outfit 就是这张表的归属，空当前值 = 没得比，按全表展示。
+    const list = cj.checks.filter(c => !c.outfit || !curOutfit || c.outfit === curOutfit);
     const passed = list.filter(c => c.status === 'pass').length;
     const src = cj.authoritative_source || '';
-    const stem = src.split('/').pop().replace(/\.(glb|obj|fbx)$/i, '').toLowerCase();
+    // 手写 JSON 可能用 Windows 反斜杠：取 basename 时两种分隔符都认。
+    const srcBase = src.split(/[\\/]/).pop();
+    const stem = srcBase.replace(/\.(glb|obj|fbx)$/i, '').toLowerCase();
+    // 快照要回答的不只是「过没过」，还有「人为什么这么判」：verdict_label/note/by
+    // 由写回端点落盘，这里一并外露，AI 读 snapshot 就不再需要二次解析 S3.5检查.json。
     publish({ asset: dir, outfit: cj.outfit || null, registered: true,
               updated: cj.updated || null, authoritative_source: src || null,
               checks: list.map(c => ({ id: c.id || null, label: c.label || null,
                 status: c.status || null, verdict: c.verdict || null,
-                verdict_at: c.verdict_at || null })) });
+                verdict_label: c.verdict_label || null,
+                verdict_at: c.verdict_at || null,
+                verdict_by: c.verdict_by || null,
+                verdict_note: c.verdict_note || null })) });
     // 交叉验证（锐评 2026-12-04）：人工卡的 status=pass 与本页 GLB 读数互检——
     // 桥卡全 pass 但权威源 stem 在读数表里找不到（没跑过 glb_uv_peek / OBJ 源被 B4 过滤）→ 红条披露。
     // 数值仍以读数表为准，这里只拦「目视清单替代读数闸门」的假绿。
@@ -69,7 +78,7 @@ export function createUvPane(ctx) {
       if (!hit) xcheck = `<div class="s35-row" data-testid="vw-s35-xcheck" style="color:#c81e6e">
         <span class="s35-st missing">!</span>
         <span class="s35-body"><b>读数缺位</b> · 桥卡 ${passed}/${list.length} 全 pass，但权威源 <code>${esc(stem || '(空)')}</code>
-        在下方 GLB 读数表里没有对应份——先跑 <code>glb_uv_peek.py ${esc(src.split('/').pop() || '权威源')}</code> 再认这张卡。</span></div>`;
+        在下方 GLB 读数表里没有对应份——先跑 <code>glb_uv_peek.py ${esc(srcBase || '权威源')}</code> 再认这张卡。</span></div>`;
     }
     const MARK = { pass: '✓', partial: '~', missing: '!', na: '—' };
     // docs/1007：贴图观感五项（fv_*）必须逐项问用户、三态记录。按钮只出现在 fv_* 行；

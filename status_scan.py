@@ -1003,9 +1003,12 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
             flag("yellow", "S35_CHECK_BAD", "S3.5检查.json 解析失败——贴图观感登记表损坏")
         else:
             _rows = [c for c in (_s35.get("checks") or []) if isinstance(c, dict)]
+            # 未结清 = status 未 pass 或 verdict 仍是「有嫌疑/不确定」。
+            # 后者防手改表把 status 写成 pass、却留着 suspect 的三态（写回端点本身不会产生这种组合）。
             _open = [str(c.get("id") or "?") for c in _rows
-                     if c.get("status") in ("missing", "partial")
-                     and str(c.get("id") or "").startswith("fv_")]
+                     if str(c.get("id") or "").startswith("fv_")
+                     and (c.get("status") in ("missing", "partial")
+                          or c.get("verdict") in ("suspect", "uncertain"))]
             _pass = sum(1 for c in _rows if c.get("status") == "pass")
             if _open:
                 flag("yellow", "S35_FV_OPEN",

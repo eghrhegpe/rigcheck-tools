@@ -21,6 +21,7 @@ from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 import viewer_serve as vs  # noqa: E402
 ensure_utf8_stdio()
 
+_ORIG_ASSET_FILE = vs._asset_file
 FAILS = []
 
 
@@ -124,9 +125,27 @@ with tempfile.TemporaryDirectory() as td:
     check("无表 rc", code, 404)
     check_true("无表不落盘", not any(ad.iterdir()))
 
+# ── ⑥ 跨根读取：资产搬进 rigcheck-assets/ 后仍能读到表（R41-F3 修复回归）──
+# 旧实现只拼 ROOT/<资产>/，搬仓后桥卡全树「未登记」；这里用临时 ROOT 钉三根解析。
+with tempfile.TemporaryDirectory() as td:
+    ad = Path(td) / "rigcheck-assets" / "作品-角色"
+    ad.mkdir(parents=True)
+    (ad / "S3.5检查.json").write_text(json.dumps(_table(), ensure_ascii=False), encoding="utf-8")
+    _old_root = vs.ROOT
+    vs.ROOT = Path(td)
+    vs._status_asset = lambda adir: {"dir": "作品-角色"} if adir == "作品-角色" else None
+    vs._asset_file = _ORIG_ASSET_FILE      # ⑤ 的 fake 只覆盖临时根，⑥ 要验三根解析
+    try:
+        out = vs._asset_aux_json("作品-角色", "S3.5检查.json")
+    finally:
+        vs.ROOT = _old_root
+    check("跨根读取 exists", out.get("exists"), True)
+    check("跨根读取 checks", len(out.get("checks") or []), 4)
+    check_true("跨根读取不含错误", "error" not in out, out.get("error"))
+
 if FAILS:
     print("FAIL")
     for f in FAILS:
         print("  -", f)
     sys.exit(1)
-print("PASS（16 项：三态语义 + 只改目标项 + 四类护栏 + 无表不创建）")
+print("PASS（19 项：三态语义 + 只改目标项 + 四类护栏 + 无表不创建 + 跨根读取）")

@@ -36,7 +36,7 @@ import status_scan  # run.py status 的实现体（同目录，纯 stdlib 不开
 import blender_path  # Blender 可执行文件发现的唯一实现
 from rigcheck_util import pad as _pad, ensure_utf8_stdio, write_json  # 纯 Python 侧唯一实现（status_scan 共用）
 from rigcheck_util import asset_dir_candidates, repo_rel  # 账本搬家：资产目录枚举域跨三仓根（2026-12-03）
-from rigcheck_util import BUDGET_TIERS, BONES_MIN, _ratio_band  # 预算分档/档位口径（R15-F4：下沉到 util，断开 rigfit→run 反向依赖）
+from rigcheck_util import BUDGET_TIERS, BONES_MIN, _ratio_band, rule_rev  # 预算分档/档位口径（R15-F4：下沉到 util，断开 rigfit→run 反向依赖）
 from rigcheck_util import RATIO_BAND_SMOOTH, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT
 from rigcheck_tools import TOOLS, DELIVER_CHAIN  # 编排脚本名集中台账（R15-F1/F8）+ deliver 三向映射（R15-F2/F9）
 
@@ -118,6 +118,8 @@ def cmd_budget(a) -> int:
     if getattr(a, "json", ""):
         write_json(a.json, {
             "tool": "budget", "tier": a.tier,
+            # 判据版本随读数冻结（docs/738 方案 A）：阈值一改，旧 JSON 的判词可识别过期。
+            "tool_rev": rule_rev("budget"),
             "limits": {"tri": tier["tri"], "bones": tier["bones"]},
             "rows": [{"asset": name, "triangles": tri, "bones": bones,
                       "ratio": round(ratio, 2), "morph_targets": morph,
@@ -1136,6 +1138,7 @@ def cmd_rigfit(a) -> int:
     if getattr(a, "json", ""):
         write_json(a.json, {
             "tool": "rigfit", "file": repo_rel(p), "tier": a.tier,
+            "tool_rev": rule_rev("rigfit"),
             "verdict": verdict, "header": header,
             "rows": [{"level": lv, "title": title, "detail": detail, "action": action}
                      for lv, title, detail, action in rows],
