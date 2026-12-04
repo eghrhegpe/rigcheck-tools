@@ -120,7 +120,8 @@ window.addEventListener("error", function (ev) {
                 </div></details>
               <details class="layer-section" open><summary>诊断提示</summary>
                 <div id="vGuide" class="vguide" data-testid="vw-variant-guide"></div></details>
-              <div class="vhint">拖动旋转 · 滚轮缩放 · 点件看判据<br>形变/接缝层在「形变」页。</div>
+              <!-- 746：统一操作提示模板「拖动 · 缩放 · 点选」；删第二行导航（左栏已有「形变」tab） -->
+              <div class="vhint">拖动旋转 · 滚轮缩放 · 点件看判据</div>
             </div>
           </div>
         </div>
@@ -157,6 +158,8 @@ window.addEventListener("error", function (ev) {
         <div id="dViewOverview" class="dview" role="tabpanel" tabindex="0" data-testid="vw-defect-overview">
           <div id="dSummary" data-testid="vw-defect-summary"></div>
           <div id="dGuide" class="dguide" data-testid="vw-defect-guide"></div>
+          <!-- 746：口径警示（诊断≠交付判词）是安全线，从三步引导里拆出常驻，不跟引导一起收起 -->
+          <div id="dCaliber"></div>
           <!-- R24 资产级判定块（骨位体检/接缝错位/结构闸门明细）：报告项不进 pass/fail，
                把 5 条探针里页面原先没接的读数（docs/703）补显——空态显「无读数」不静默 -->
           <div id="dAssetLevel" data-testid="vw-defect-asset-level"></div>
@@ -196,13 +199,12 @@ window.addEventListener("error", function (ev) {
               <div id="bar"></div>
               <div id="defLegend" data-testid="vw-defect-legend"></div>
             </div></details>
-            <div id="foot">数据来自 blender -b 探针；本页只渲染读数，不重新计算指标。</div>
           </div>
           <div id="viewport" data-testid="vw-viewport">
             <div id="poseBar" data-testid="vw-defect-posebar" class="pose-bar">—</div>
             <canvas id="c" data-testid="vw-canvas" role="img" aria-label="3D 形变视图（读数加载中）"></canvas>
             <div id="quadLabels" data-testid="vw-quad-labels" aria-hidden="true"></div>
-            <div class="viewport-hint">拖动旋转 · 滚轮缩放 · 点左侧姿态自动对准最坏边</div>
+            <div class="viewport-hint">拖动旋转 · 滚轮缩放 · 点姿态自动对准最坏边</div>
             <div id="tip" aria-hidden="true"></div>
           </div>
         </div>

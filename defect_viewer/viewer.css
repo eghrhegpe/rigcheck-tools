@@ -435,14 +435,16 @@
   .dmetric .v { color:var(--tx); font-size:23px; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.25; }
   .dmetric .v small { font-size:10px; color:var(--dim); font-weight:400; margin-left:3px; }
   .dmetric .s { color:var(--dim); font-size:10px; margin-top:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .dguide { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin-bottom:14px; }
+  /* 746：三步引导从 3 列大卡压成一行紧凑提示；口径警示拆到 #dCaliber 常驻（安全线不随引导收起） */
+  .dguide { margin-bottom:8px; }
+  .dstep-quick { background:#0d131b; border:1px solid var(--line-soft); border-radius:10px; padding:8px 12px;
+    color:var(--muted); font-size:11px; line-height:1.6; }
+  .dstep-quick b { color:var(--tx); }
   .dstep { background:#0d131b; border:1px solid var(--line-soft); border-radius:10px; padding:10px 12px; color:var(--muted); font-size:11px; line-height:1.6; }
   .dstep b { color:var(--tx); }
-  .dstep .n { display:inline-block; width:18px; height:18px; border-radius:50%; background:#155e75; color:#fff;
-    font-size:10px; font-weight:700; text-align:center; line-height:18px; margin-right:6px; }
-  /* 195/F16：第 4 步「口径」是警示行（诊断≠交付判词）——全宽独占 + 黄边，别混进三步的 3 列 grid 里 */
-  .dstep-note { grid-column:1/-1; border-color:#7c5a1a; background:#241f12; }
-  .dstep-note .n { background:#7c5a1a; }
+  /* 195/F16：口径警示黄边（诊断≠交付判词），与紧凑引导分开常驻 */
+  .dstep-note { border-color:#7c5a1a; background:#241f12; }
+  #dCaliber { margin-bottom:14px; }
   .dsec-head { display:flex; justify-content:space-between; align-items:baseline; margin:4px 0 8px; color:var(--dim); font-size:11px; }
   /* R24 资产级判定块（骨位体检 / 接缝错位 / 结构闸门明细）：报告项，不进 pass/fail（docs/149 §一 定案）——
      视觉降级于 dmetric 结论卡（小一号、左侧色条），但空态必须显形「无读数」，不许静默成绿（703 §三） */
@@ -600,7 +602,6 @@
   .pose .m { color:var(--tx); font-variant-numeric:tabular-nums; float:right; }
   .pose .m .r { font-size:9px; font-weight:800; padding:1px 5px; border-radius:7px; margin-left:5px; }
   .pose .o { color:var(--dim); }
-  #foot { padding:9px 12px; border-top:1px solid var(--line); color:var(--dim); font-size:9px; }
   #viewport { position:relative; flex:1; min-width:0; overflow:hidden; background:radial-gradient(circle at 50% 35%,#1b2938,#0b1018 75%); }
   #c { position:absolute; inset:0; width:100%; height:100%; display:block; }
   .viewport-hint { position:absolute; left:16px; top:14px; z-index:2; padding:6px 9px; border:1px solid #33415588; border-radius:8px;

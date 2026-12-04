@@ -2113,6 +2113,7 @@ function renderDefectOverview() {
   if (!hasMesh) {
     box.innerHTML = '';
     if (guide) guide.innerHTML = '';
+    if ($('dCaliber')) $('dCaliber').innerHTML = '';
     tb.innerHTML = `<div class="dempty">${esc(($('stats')?.textContent || '').trim()
       || '暂无读数：到「台账 → 数据源」选一份 defect 读数，或从资产卡点「缺陷定位」。')}</div>`;
     if (cnt) cnt.textContent = '—';
@@ -2132,12 +2133,15 @@ function renderDefectOverview() {
     metric('gate', `${gate}<small>mm</small>`,
       `${gateSrc} · 身高 ${D.height_m ?? ga?.height_m ?? '?'}m × 0.9%${dm.asset ? ` · 读数归属 ${dm.asset}` : ''}`),
   ].join('');
+  // 746：三步引导压成一行常驻（新手指引不该默认折叠，老手也不再被三张大卡占地方）；
+  // 口径警示是安全线，拆到 #dCaliber 常驻，不随引导收起。testid 原样保留。
   if (guide) guide.innerHTML =
-    `<div class="dstep"><span class="n">1</span><b>选姿态</b>：下表点一行，或进「3D 定位」点左侧列表。</div>`
-    + `<div class="dstep"><span class="n">2</span><b>看模型</b>：相机自动对准最坏边。红线=超线边，实线=同壳裂口，点=跨件。</div>`
-    + `<div class="dstep"><span class="n">3</span><b>查数字</b>：「读数表」有逐条边（姿态/类型/mm/顶点/主导骨），脚本可直读。</div>`
-    + `<div class="dstep dstep-note" data-testid="vw-defect-caliber"><span class="n">4</span><b>口径</b>：本页数字是<b>诊断读数</b>（defect_export 重跑姿态导坐标），`
-      + `不是交付判词——交付以 <code>asset.json</code> 的 <code>known_limits</code>/<code>over_total</code> 与 glb_probe 为准，两者可分叉。</div>`;
+    `<div class="dstep-quick">选姿态（排行/3D 列表点一行）→ 看模型（自动对准最坏边）→ 查数字（读数表逐条边）。`
+    + `红线=超线边 · 实线=同壳裂口 · 点=跨件。</div>`;
+  const caliber = $('dCaliber');
+  if (caliber) caliber.innerHTML =
+    `<div class="dstep dstep-note" data-testid="vw-defect-caliber"><b>口径</b>：本页数字是<b>诊断读数</b>（defect_export 重跑姿态导坐标），`
+    + `不是交付判词——交付以 <code>asset.json</code> 的 <code>known_limits</code>/<code>over_total</code> 与 glb_probe 为准，两者可分叉。</div>`;
   // 排序副本：D.poses 的原始下标是 URL/探针口径，排序不能就地改（selectPose 按下标索引）
   const order = poses.map((p, i) => ({ p, i }))
     .sort((a, b) => (b.p.max_mm || 0) - (a.p.max_mm || 0));
