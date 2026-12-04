@@ -4,29 +4,22 @@
 
 用法: python -I face_crop.py <obj> <texture.jpg> [--out crop.png] [--json out.json]
 """
-import sys, json, math
+import os, sys, json, math
 from collections import defaultdict
 import numpy as np
 from PIL import Image
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # -I 摘掉脚本目录，补回
+from rigcheck_util import load_obj_vt   # OBJ v/vt/f 解析唯一实现（R43-F6 收敛）
 
 obj, tex = sys.argv[1], sys.argv[2]
 def opt(f, d=None):
     return sys.argv[sys.argv.index(f)+1] if f in sys.argv else d
 
 def parse(path):
-    verts, vts, faces = [], [], []
-    for line in open(path, encoding="utf-8", errors="ignore"):
-        if line.startswith("v "):
-            p = line.split(); verts.append((float(p[1]), float(p[2]), float(p[3])))
-        elif line.startswith("vt "):
-            p = line.split(); vts.append((float(p[1]), float(p[2])))
-        elif line.startswith("f "):
-            vi, ti = [], []
-            for tok in line.split()[1:]:
-                parts = tok.split("/")
-                vi.append(int(parts[0])); ti.append(int(parts[1]) if len(parts) > 1 and parts[1] else None)
-            faces.append((vi, ti))
-    return verts, vts, faces
+    # R43-F6：收敛到 rigcheck_util.load_obj_vt；返回 1-based 正索引（负索引读时归一），
+    # 与本文件下方 norm(i,n)=i-1 if i>0 的取值口径一致。
+    return load_obj_vt(path)
 
 verts, vts, faces = parse(obj)
 nv, nvt = len(verts), len(vts)

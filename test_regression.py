@@ -2235,6 +2235,64 @@ class TestBatch25BackupManifest(unittest.TestCase):
             self.assertNotIn("[丢件]", out)
 
 
+class TestStatePrimitives(unittest.TestCase):
+    """R43-F3/F6：跨进程锁 / 原子文本写 / 带 vt 的共享 OBJ 解析 / schema 版本。"""
+
+    def test_file_lock_blocks_while_held(self):
+        import threading
+        import time
+        import rigcheck_util as u
+        with tempfile.TemporaryDirectory() as d:
+            target = os.path.join(d, "state.json")
+            cm = u.file_lock(target, timeout=5)
+            cm.__enter__()
+            got = {"b": False}
+
+            def worker():
+                with u.file_lock(target, timeout=5):
+                    got["b"] = True
+
+            tb = threading.Thread(target=worker)
+            tb.start()
+            time.sleep(0.25)
+            self.assertFalse(got["b"], "锁被占用时第二个获取者不得拿到")
+            cm.__exit__(None, None, None)
+            tb.join(timeout=5)
+            self.assertTrue(got["b"], "释放后第二个获取者必须拿到")
+
+    def test_atomic_write_text_leaves_no_tmp(self):
+        import rigcheck_util as u
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "x.txt")
+            u.atomic_write_text(p, "hello\n", newline="")
+            self.assertEqual(Path(p).read_text(encoding="utf-8"), "hello\n")
+            self.assertEqual([f for f in os.listdir(d) if ".tmp." in f], [],
+                             "原子写不得残留临时件")
+
+    def test_load_obj_vt_normalizes_negative_indices(self):
+        import rigcheck_util as u
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "v.obj")
+            Path(p).write_text(
+                "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\n"
+                "f 1/1 2/2 3/3\nf -3/-3 -2/-2 -1/-1\n", encoding="utf-8")
+            verts, vts, faces = u.load_obj_vt(p)
+            self.assertEqual((len(verts), len(vts)), (3, 3))
+            self.assertEqual(faces[1], ([1, 2, 3], [1, 2, 3]),
+                             "负索引必须归一成 1-based 正索引")
+
+    def test_manifest_schema_only_on_full_build_not_surgical(self):
+        import manifest
+        self.assertEqual(manifest.ASSET_SCHEMA, 1)
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "asset.json")
+            Path(p).write_text('{\n  "asset": "x",\n  "files": {}\n}\n', encoding="utf-8")
+            manifest._rewrite_preserving(p, lambda doc: doc["files"].__setitem__("stage", "S4"))
+            d2 = json.loads(Path(p).read_text(encoding="utf-8"))
+            self.assertEqual(d2["files"]["stage"], "S4")
+            self.assertNotIn("schema", d2, "外科改必须保持最小 diff，不引入 schema 键")
+
+
 if __name__ == "__main__":
     import os as _os, sys as _sys
     _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉

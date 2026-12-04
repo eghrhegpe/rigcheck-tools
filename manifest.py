@@ -19,7 +19,10 @@ import sys
 from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rigcheck_util import resolve  # noqa: E402  （读数路径读侧对偶：仓内相对/历史绝对都吃，docs/217）
+from rigcheck_util import resolve, atomic_write_text  # noqa: E402  （读数路径读侧对偶 + 原子写，docs/217 / R43-F3）
+
+# asset.json 形态版本（R43-F3）：缺省=0（R43 前的老件）。改结构时 bump 并在读侧做迁移。
+ASSET_SCHEMA = 1
 
 
 def _die(msg):
@@ -86,8 +89,8 @@ def _rewrite_preserving(path, mutate):
     txt = json.dumps(doc, ensure_ascii=False, indent=ind or 2).replace("\n", nl)
     if not raw.endswith("\n"):
         txt = txt.rstrip("\r\n")
-    with open(path, "w", encoding="utf-8", newline="") as f:
-        f.write(txt)
+    # R43-F3：原子落盘（原 write 非原子——中途崩会把 asset.json 写成半截）
+    atomic_write_text(path, txt, newline="")
     return doc
 
 
@@ -778,6 +781,7 @@ def main():
     _kept_files = {k: v for k, v in _old_files.items()
                    if k in ("stage", "archived", "vrm", "vrm_mb", "vrm_sha", "sha_stamped")}
     doc = {
+        "schema": ASSET_SCHEMA,   # R43-F3：形态版本，老件缺此键视为 0
         "asset": args.asset,
         "kind": args.kind,
         "source": args.source,
@@ -1093,8 +1097,8 @@ def main():
         doc["reasons"] = _reasons_all
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-    with open(args.out, "w", encoding="utf-8") as f:
-        json.dump(doc, f, ensure_ascii=False, indent=1)
+    # R43-F3：原子落盘（原 json.dump 直写非原子，中途崩=半截 asset.json）
+    atomic_write_text(args.out, json.dumps(doc, ensure_ascii=False, indent=1))
     print(f"{doc['status']:<18} {args.asset}  → {args.out}")
 
 

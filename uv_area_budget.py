@@ -44,33 +44,10 @@ TOOL_REV = 1
 def parse_obj(path):
     """OBJ 直读：顶点 / vt / 面（v//vt 双索引）。
 
-    R38-F45：负索引（-1=当前末顶点）在**读取时**归一成 1-based 正索引。
-    负索引是相对「该行读到时的元素数」，事后再归一已经拿不到当时的 nv，
-    所以必须边读边换；否则 remap/vmap 的键是正数，负键一律 miss。
+    R43-F6：实现已收敛到 rigcheck_util.load_obj_vt（唯一实现）。负索引在读该行时
+    归一成 1-based 正索引（R38-F45）的语义保留在新实现里。
     """
-    verts, vts, faces = [], [], []
-    with open(path, "r", encoding="utf-8", errors="ignore") as f:
-        for line in f:
-            if line.startswith("v "):
-                p = line.split()
-                verts.append((float(p[1]), float(p[2]), float(p[3])))
-            elif line.startswith("vt "):
-                p = line.split()
-                vts.append((float(p[1]), float(p[2])))
-            elif line.startswith("f "):
-                vi, ti = [], []
-                nv_now, nvt_now = len(verts), len(vts)
-                for tok in line.split()[1:]:
-                    parts = tok.split("/")
-                    v = int(parts[0])
-                    vi.append(v if v > 0 else nv_now + v + 1)
-                    if len(parts) > 1 and parts[1]:
-                        t = int(parts[1])
-                        ti.append(t if t > 0 else nvt_now + t + 1)
-                    else:
-                        ti.append(None)
-                faces.append((vi, ti))
-    return verts, vts, faces
+    return rigcheck_util.load_obj_vt(path)
 
 
 class UF:
