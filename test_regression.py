@@ -1105,6 +1105,9 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         import critique_log
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
+            # 隔离：临时树必须自带 _rigcheck/reports，否则 effective_tool_root 回落真工具仓、
+            # save/add_round 把真 ledger 洗成假轮次（2026-12-04 实测 RTEST2 覆盖 42 轮真账）。
+            (root / "_rigcheck" / "reports" / "critique").mkdir(parents=True)
             (root / "stub.py").write_text("# 桩脚本：给 landed 点名用\n", encoding="utf-8")
             critique_log.save(root, critique_log.empty_ledger())
             critique_log.add_round(root, "RTEST2", "2026-12-03", "测试", "cli", "工具")
