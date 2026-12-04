@@ -168,6 +168,13 @@ def _asset_dir_ok(adir: str):
     return _path_component_ok(adir, "资产目录名")
 
 
+def _is_inside(path, parent):
+    """`path` 是否在 `parent` 之内（解析后绝对路径比，Windows 走 normcase）。"""
+    p = os.path.normcase(os.path.abspath(path))
+    q = os.path.normcase(os.path.abspath(parent))
+    return p == q or p.startswith(q + os.sep)
+
+
 def _repo_path_ok(rel, what="路径"):
     """`rel` 必须是**仓库内相对路径**，返回 `(绝对路径, None)`；越界返回 `(None, 理由)`。
 
@@ -197,9 +204,9 @@ def _ref_art_src(adir, path, rel_in):
     两条入口的边界不同，别混成一条：
     - `path` = 用户粘贴的**本机绝对路径**（设计允许，界面「基准立绘」框就是干这个的）——
       只判存在 + 扩展名；
-    - `rel` = 前端从 `/api/refimgs` 拿到的**仓库内相对路径**（推测图晋升），必须落在
-      `ROOT/<adir>/` 内：这个端点的语义是「把这资产目录里已有的推测图升格成权威」，
-      跨资产/越仓的复制不是它该干的事。
+    - `rel` = 前端从 `/api/refimgs` 拿到的**资产内相对路径**（推测图晋升；带不带资产名前缀
+      两种历史写法都认），必须落在该资产的**物理根**内：这个端点的语义是「把这资产目录里
+      已有的推测图升格成权威」，跨资产/越仓的复制不是它该干的事。
     """
     if path:
         if os.path.isfile(path):
@@ -207,20 +214,57 @@ def _ref_art_src(adir, path, rel_in):
         return "", f"源图片不存在: {path}"
     if not rel_in:
         return "", "源图片不存在: (未给 path / rel)"
-    full, why = _repo_path_ok(rel_in, "rel")
-    if why:
-        return "", why
-    # 落点边界按**资产的物理根**判（账本搬家后资产可能在 rigcheck-assets/）：只要在
-    # 「某个物理根/<adir>/」之内就行——这样「refimgs 改发 rigcheck-assets/… 前缀 rel」
-    # 的修法不用回头再改这里。
-    nfull = os.path.normcase(full)
-    inside = any(nfull.startswith(os.path.normcase(os.path.abspath(os.path.join(b, adir))) + os.sep)
-                 for b in _asset_bases())
-    if not inside:
-        return "", f"rel 必须在该资产目录内（{adir}/…），收到 {rel_in}"
-    if not os.path.isfile(full):
-        return "", f"源图片不存在: {rel_in}"
-    return full, None
+    rel_n = str(rel_in).replace("\\", "/").strip().lstrip("/")
+    if os.path.isabs(rel_in) or re.match(r"^[A-Za-z]:", rel_n):
+        return "", "rel 必须是资产内相对路径（不接受绝对路径）"
+    # R42-F1：资产可能住 rigcheck-assets/ / rigcheck-dist，`ROOT/<rel>` 那套解析会直接把
+    # 真存在的图判成「不存在」（参考图页的每个「晋升」按钮都会 400）。
+    root = _asset_root(adir)
+    if root is None:
+        return "", f"资产目录不存在: {adir}"
+    for cand in (os.path.join(root, rel_n),                     # 资产内相对（refs 口径）
+                 os.path.join(os.path.dirname(root), rel_n)):   # 带资产名前缀（refimgs 口径）
+        full = os.path.abspath(os.path.normpath(cand))
+        if not _is_inside(full, root):
+            continue
+        if os.path.isfile(full):
+            return full, None
+    return "", f"rel 必须在该资产目录内且存在（{adir}/…），收到 {rel_in}"
+
+REF_SLOT_DIRS = {"art": "权威源立绘", "figma": "手办图"}   # 服装层槽位目录（2026-12-03 定名）
+_FLAT_VIEW_ROLES = ("front", "left", "right", "back", "tpose", "lineart")
+
+
+def ref_art_dest(asset_root, outfit, role, src_name):
+    """`POST /api/ref-art` 的落点计算 —— 纯函数，给 handler 与回归共用（R42-F1）。
+
+    返回 `(dest_dir, sub, bname, refs_key, refs_slot)`；role 不支持时五项全 None。
+
+    两条不变式（旧实现两条都破）：
+    1. **落点必须在资产物理根内**。旧版按 `ROOT + 资产名 + 槽位` 三元拼接，资产搬进
+       `rigcheck-assets/` 后会在主仓根新建一个同名目录、把图拷进去，而 `refs` 记的是
+       **资产相对**路径 ⇒ 图与指针分家（且主仓根多一个脏目录，`repo_hygiene` 也认得出）。
+    2. **槽位目录用 2026-12-03 定名**（`权威源立绘` / `三视图输入源`）。写侧还写旧名
+       `原始立绘` / `views` 的话，`refs` 指新名、图落旧名，页面又是空槽。
+    """
+    bname = os.path.basename(str(src_name))
+    if outfit:
+        if role == "art":
+            sub = f"{outfit}/参考图/{REF_SLOT_DIRS['art']}"
+            return os.path.join(asset_root, sub), sub, bname, None, "character_art"
+        if role in _FLAT_VIEW_ROLES:
+            sub = f"{outfit}/参考图/三视图输入源"
+            return os.path.join(asset_root, sub), sub, f"{role}.png", None, role
+        if role == "figma":
+            sub = f"{outfit}/参考图/{REF_SLOT_DIRS['figma']}"
+            return os.path.join(asset_root, sub), sub, bname, None, "figma"
+        return (None,) * 5
+    if role == "art":
+        return os.path.join(asset_root, "基准立绘"), "基准立绘", bname, "character_art", None
+    if role not in ("front", "left", "right", "back", "figma", "lineart", "tpose"):
+        return (None,) * 5
+    return os.path.join(asset_root, "参考图"), "参考图", bname, "views", None
+
 
 def _asset_aux_json(adir, fname):
     """R28-F13：资产根可选登记 JSON 的统一出口（局部重绘候选/S3.5检查）。
@@ -449,28 +493,44 @@ def _art_for(asset_dir, aj):
     2026-12-01 修：outfits 可能只登记旁套（芳乃：校服在顶层、私服在 outfits），
     旧顺序会把旁套当主服装显示（docs/715）；顶层才是 overlay/卡片的主指针（docs/138 §五）。"""
     refs = (aj.get("refs") or {}) if isinstance(aj, dict) else {}
+    root = _asset_root(asset_dir)      # R42-F1：资产可能在 rigcheck-assets/ / rigcheck-dist
+    if root is None:
+        return None, False
     rel = refs.get("character_art")
     outfits = refs.get("outfits") or {}
     if not rel and outfits:
         rel = next(( (od or {}).get("character_art") for od in outfits.values() if (od or {}).get("character_art") ), None)
     if rel:
-        if os.path.isfile(os.path.join(ROOT, asset_dir, rel)):
-            return "/" + quote(asset_dir + "/" + rel.replace("\\", "/")), True
+        if os.path.isfile(os.path.join(root, rel.replace("\\", "/"))):
+            return _asset_rel_url(asset_dir, rel), True
+    # 启发式只走「参考图/立绘/三视图」这几层（资产树里的生成源/绑定成品很大，别全走）
     cands = []
-    for sub in glob.glob(os.path.join(ROOT, asset_dir, "*三视图*")):
-        for f in glob.glob(os.path.join(sub, "**", "*.*"), recursive=True):
+    for dirpath, dirnames, filenames in os.walk(root):
+        rd = os.path.relpath(dirpath, root).replace(os.sep, "/")
+        depth = 0 if rd == "." else rd.count("/") + 1
+        if depth >= 4:
+            dirnames[:] = []
+            continue
+        # 第 0/1 层是服装/子目录（名字任意），再往下只进槽位目录
+        dirnames[:] = [d for d in dirnames if not d.startswith(".") and
+                       (depth < 2 or any(k in d for k in ("参考图", "三视图", "立绘", "手办图")))]
+        if not any(k in rd for k in ("参考图", "三视图", "立绘")):
+            continue
+        for f in filenames:
             if f.lower().endswith(IMG_EXT):
-                cands.append(f)
+                cands.append(os.path.join(dirpath, f))
     def _score(f):
         n = os.path.basename(f)
+        d = os.path.basename(os.path.dirname(f))
         if "原始立绘" in n: return 0
-        if "原图" in os.path.basename(os.path.dirname(f)): return 1
-        if "原图" in n: return 2
+        if "权威源立绘" in d: return 1
+        if "原图" in d or "原图" in n: return 2
+        if "三视图" in n or "整件三视图" in d: return 3
         return 5
     cands.sort(key=_score)
     if cands:
-        rel = os.path.relpath(cands[0], os.path.join(ROOT, asset_dir)).replace("\\", "/")
-        return "/" + quote(asset_dir + "/" + rel), False
+        rel = os.path.relpath(cands[0], root).replace("\\", "/")
+        return _asset_rel_url(asset_dir, rel), False
     return None, False
 
 SLOT_ROLES = ("art", "front", "left", "right", "back", "sheet", "figma", "lineart", "tpose")
@@ -486,7 +546,11 @@ def _ledger_file(adir):
     """
     import status_scan
     from pathlib import Path as _P
-    d = _P(ROOT) / adir
+    # R42-F1：资产本体的物理位置先解析（资产根优先读账本，读不到回落成品区）——
+    # 旧版固定 `ROOT/<资产>`，资产在 rigcheck-assets/ 时连「资产根有账本」这条支路都进不去，
+    # 百可花/静羽这种账本住资产根的会直接判「无账本」。
+    _r = _asset_root(adir)
+    d = _P(_r) if _r else _P(ROOT) / adir
     return str(status_scan.ledger_path(d, status_scan.auto_bind_root(d.parent)))
 
 
@@ -496,11 +560,14 @@ def _refimgs(adir):
     推测 = 目录扫描+文件名关键词（只扫旧 *-三视图/ 形状，新 参考图/ 槽位目录按路径不猜名）；
     缺槽 = Tripo 四框（前/左/右/后）与立绘/手办图槽位未填。权威/推测/缺槽页面必须显式分层，禁止混称。
     多服装资产按服装出 tab；单服装（顶层 refs）归入「默认」服装。"""
-    base = os.path.join(ROOT, adir)
+    # R42-F1：base 走 `_asset_root` 跨三物理根解析。旧版写死 `ROOT/<资产>/`，资产搬进
+    # `rigcheck-assets/` 后 isdir 为假直接 return None ⇒ 12 个资产的参考图页**全空**，
+    # 且无报错无黄旗（前端只当「这资产没参考图」）。
+    base = _asset_root(adir)
     # R38-F19：本函数原只看 isdir——`dir=../仓外目录` 一样能进（越界读 + 目录存在性泄露）。
     # 资产目录名同样走单一白名单校验；GET 端还有一层 400（见 do_GET），这里是给直接调用方
     # （测试 / 内部预热）的兜底：非法名一律当「没有这个资产」，别退化成扫盘。
-    if _asset_dir_ok(adir) or _repo_path_ok(adir, "资产目录名")[1] or not os.path.isdir(base):
+    if _asset_dir_ok(adir) or _repo_path_ok(adir, "资产目录名")[1] or base is None:
         return None
     aj = {}
     try:
@@ -575,14 +642,24 @@ def _refimgs(adir):
     seen = set(e["rel"] for o in auth_pool.values() for r in SLOT_ROLES for e in o[r])
 
     def _dir_role(rel: str):
-        """按槽位目录名定位角色（迁移后权威信号）。返回角色或 None。"""
+        """按槽位目录名定位角色（迁移后权威信号）。返回角色或 None。
+
+        R42-F1：槽位目录 2026-12-03 已改名成 `参考图/{权威源立绘,三视图输入源,整件三视图}`
+        （`asset.json.refs` 也早已按新名登记），旧名保留作存量别名——只认旧名会让
+        **所有**推测图都判不出角色、整层退化成 other。
+        """
         parts = rel.replace("\\", "/").split("/")
         for i, p in enumerate(parts):
             if p == "参考图":
                 nxt = parts[i + 1] if i + 1 < len(parts) else ""
-                if nxt == "原始立绘": return "art"
-                if nxt == "手办图": return "figma"
-                if nxt == "views": return "_views"  # views 内文件名再细分 front/back…
+                if nxt in ("权威源立绘", "原始立绘"):
+                    return "art"
+                if nxt == "手办图":
+                    return "figma"
+                if nxt in ("整件三视图",):
+                    return "sheet"
+                if nxt in ("三视图输入源", "views", "views2"):
+                    return "_views"  # views 内文件名再细分 front/back…
         return None
 
     def _filename_role(n: str):
@@ -602,7 +679,10 @@ def _refimgs(adir):
     def add(fp, role_hint=None):
         n = os.path.basename(fp)
         nlo = n.lower()
-        rel = os.path.relpath(fp, ROOT).replace("\\", "/")
+        # R42-F1：rel 一律「资产相对」（<资产>/…），与权威层 `_to_root` 同一口径。
+        # 旧版按 `relpath(fp, ROOT)` 算，资产在 rigcheck-assets 时会得到
+        # `rigcheck-assets/<资产>/…`——与权威层拼出的 URL 不同前缀，同一页两套路径。
+        rel = os.path.relpath(fp, os.path.dirname(base)).replace("\\", "/")
         if rel in seen:
             return
         if role_hint:
@@ -656,7 +736,7 @@ def _refimgs(adir):
             for _e in _entries:
                 if _e["rel"] in _stale_seen:
                     continue          # 主服装进 auth 后 top 与 auth[主服装] 同源，别报两遍
-                if not os.path.exists(os.path.join(ROOT, _e["rel"])):
+                if not os.path.exists(os.path.join(os.path.dirname(base), _e["rel"])):
                     _stale_seen.add(_e["rel"])
                     stale.append({"outfit": _o, "role": _r, "rel": _e["rel"]})
 
@@ -895,6 +975,30 @@ def _asset_bases():
             os.path.join(ROOT, "rigcheck-dist"))
 
 
+def _asset_root(adir):
+    """资产目录的**物理**绝对路径（按 `_asset_bases()` 顺序取第一个存在的），没有则 None。
+
+    R42-F1：URL 口径定为「**资产相对**」——`/<资产>/<资产内相对路径>`，物理根只是实现细节。
+    所有 `ROOT/<资产>` 的旧拼法都得换成这里，否则资产一搬家（2026-12-03 搬进
+    `rigcheck-assets/`）就整条链静默失效：`isdir` 为假 → 返回空 → 前端读成「这资产没图」。
+    """
+    if not adir:
+        return None
+    for b in _asset_bases():
+        d = os.path.normpath(os.path.join(b, adir))
+        if os.path.isdir(d):
+            return os.path.abspath(d)
+    return None
+
+
+def _asset_rel_url(adir, rel):
+    """资产内相对路径 → 可直接给 <img src> 的 URL（口径见 `_asset_root`）。
+
+    rel 一律**不含**资产名前缀（= `asset.json.refs` 的写法），拼前缀只在这里做一次。
+    """
+    return "/" + quote(f"{adir}/{str(rel).replace(os.sep, '/').lstrip('/')}")
+
+
 def _asset_file(adir, rel):
     """登记件 → 绝对路径，跨资产物理根解析（账本搬家 0c4ef6d 收口漏网：_whitelist_obj
     原先只拼 ROOT/<资产>/，资产搬进 rigcheck-assets/ 后 3D 直显与 src_sha 全部落空）。
@@ -1061,6 +1165,29 @@ def _texreports(adir):
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=ROOT, **kw)
+
+    def translate_path(self, path):
+        """静态件**资产相对 URL** 的解析（R42-F1）。
+
+        口径：`/<资产>/<资产内相对路径>` —— 与 `asset.json.refs` / `_refimgs` 返回的 url 一致，
+        物理根（主仓根 / `rigcheck-assets` / `rigcheck-dist`）由服务端解析，前端不感知。
+
+        旧实现只有 `directory=ROOT`：资产 2026-12-03 搬进 `rigcheck-assets/` 后，
+        `/千恋万花-丛雨/和服/参考图/…` 一律 404（实测），而 HTML 本身照常打开 ⇒
+        用户看到的是「图全没了」，日志里连一条 /api/ 错误都没有。
+        """
+        p = super().translate_path(path)
+        if os.path.exists(p):
+            return p                     # 主仓根下有（含 /rigcheck-assets/… 这种物理路径 URL）
+        rel = unquote(urlparse(path).path).lstrip("/")
+        segs = [s for s in rel.split("/") if s and s not in (".", "..")]
+        if len(segs) < 2:
+            return p
+        root = _asset_root(segs[0])
+        if root is None:
+            return p
+        cand = os.path.abspath(os.path.normpath(os.path.join(root, *segs[1:])))
+        return cand if _is_inside(cand, root) else p
 
     def log_message(self, fmt, *args):
         # （155）请求行日记：/api/ 全打（含静态 404 里带 /api/ 的）；非 /api/ 只打 4xx/5xx。
@@ -1335,7 +1462,8 @@ class Handler(SimpleHTTPRequestHandler):
                 _bad = _path_component_ok(outfit, "outfit")
             if _bad:
                 return self._json({"error": _bad}, 400)
-            if not os.path.isdir(os.path.join(ROOT, adir)) or adir.startswith(("_", "docs", "reports")):
+            root = _asset_root(adir)     # R42-F1：资产住 rigcheck-assets/ 时旧判据必假
+            if root is None or adir.startswith(("_", "docs", "reports")):
                 return self._json({"error": f"资产目录不存在: {adir}"}, 400)
             # 源文件：外部绝对 path 优先；否则仓库内 rel（晋升推测图）。两条入口的边界不同，
             # 单源在 _ref_art_src（R38-F4）：path 允许本机绝对路径，rel 必须在该资产目录内。
@@ -1344,28 +1472,10 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"error": _src_err}, 400)
             if not src.lower().endswith(IMG_EXT):
                 return self._json({"error": f"源图片格式不支持（只收 {'/'.join(IMG_EXT)}）: {src}"}, 400)
-            _FIXED_VIEW = {"front", "left", "right", "back", "tpose", "lineart"}
-            if outfit:
-                # 服装层（docs/138）：固定槽位名——同一服装同一槽位=更新固定名，不新增文件
-                if role == "art":
-                    sub, bname = f"{outfit}/参考图/原始立绘", os.path.basename(src)
-                elif role in _FIXED_VIEW:
-                    sub, bname = f"{outfit}/参考图/views", f"{role}.png"     # 固定槽位名
-                elif role == "figma":
-                    sub, bname = f"{outfit}/参考图/手办图", os.path.basename(src)
-                else:
-                    return self._json({"error": f"未知 role: {role}"}, 400)
-                slot_key = role if role in _FIXED_VIEW else ("figma" if role == "figma" else "character_art")
-            else:
-                if role == "art":
-                    sub, key = "基准立绘", "character_art"
-                    bname = os.path.basename(src)
-                else:
-                    if role not in ("front", "left", "right", "back", "figma", "lineart", "tpose"):
-                        return self._json({"error": f"未知 role: {role}"}, 400)
-                    sub, key = "参考图", "views"
-                    bname = os.path.basename(src)
-            dest_dir = os.path.join(ROOT, adir, sub)
+            # 落点计算单源在 ref_art_dest（纯函数，R42-F1）：物理根 + 新槽位名 + refs 键
+            dest_dir, sub, bname, key, slot_key = ref_art_dest(root, outfit, role, src)
+            if dest_dir is None:
+                return self._json({"error": f"未知 role: {role}"}, 400)
             os.makedirs(dest_dir, exist_ok=True)
             dest = os.path.join(dest_dir, bname)
             if os.path.abspath(src) != os.path.abspath(dest):
@@ -1581,15 +1691,23 @@ class Handler(SimpleHTTPRequestHandler):
             views = []
             outfit_req = str(req.get("outfit", "") or "").strip()
             segs = str(rel).replace("\\", "/").split("/")
-            outfit_dir = (outfit_req if outfit_req and os.path.isdir(os.path.join(ROOT, adir, outfit_req))
-                          else (segs[0] if len(segs) > 1 and os.path.isdir(os.path.join(ROOT, adir, segs[0])) else ""))
-            search_bases = ([os.path.join(adir, outfit_dir)] if outfit_dir else []) + [adir]
-            for base in search_bases:
+            aroot = _asset_root(adir) or ""      # R42-F1：资产可能在 rigcheck-assets/
+            outfit_dir = (outfit_req if outfit_req and os.path.isdir(os.path.join(aroot, outfit_req))
+                          else (segs[0] if len(segs) > 1 and os.path.isdir(os.path.join(aroot, segs[0])) else ""))
+            search_bases = ([outfit_dir] if outfit_dir else []) + [""]
+            # 槽位目录先认新名（三视图输入源），再退旧名（views）——旧名的资产还没迁完
+            _VIEW_SLOTS = ("三视图输入源", "views", "整件三视图")
+            for rel_base in search_bases:
                 for role in ("front", "left", "right", "back", "sheet"):
-                    vp = os.path.join(ROOT, base, "参考图", "views", f"{role}.png")
-                    if os.path.isfile(vp):
+                    vp = None
+                    for slot in _VIEW_SLOTS:
+                        cand = os.path.join(aroot, rel_base, "参考图", slot, f"{role}.png")
+                        if os.path.isfile(cand):
+                            vp = cand
+                            break
+                    if vp:
                         views.append({"role": role,
-                                      "url": "/" + quote(os.path.join(base, "参考图", "views", f"{role}.png").replace("\\", "/"))})
+                                      "url": _asset_rel_url(adir, os.path.relpath(vp, aroot))})
                 if views:                    # 服装层命中就用它（同服装对照，不混主立绘）
                     break
             return self._json({"ok": True, "stem": stem + "_c",
@@ -1605,7 +1723,9 @@ class Handler(SimpleHTTPRequestHandler):
             err = _asset_dir_ok(adir)
             if err:
                 return self._json({"error": f"非法资产目录名（{err}）"}, 400)
-            base = os.path.join(ROOT, adir)
+            base = _asset_root(adir)      # R42-F1：资产搬进 rigcheck-assets/ 后旧拼法扫空树
+            if base is None:
+                return self._json({"error": f"资产目录不存在: {adir}"}, 400)
             found = []
             for dirpath, dirnames, filenames in os.walk(base):
                 # 只进 .work 子树（.work 是 gitignore 的资产私有目录，glob 直接递归会扫穿全资产含绑定成品大目录）
@@ -1616,7 +1736,7 @@ class Handler(SimpleHTTPRequestHandler):
                     if fn == "view_compare_grid.png":
                         fp = os.path.join(dirpath, fn)
                         st = os.stat(fp)
-                        found.append({"url": "/" + quote(os.path.relpath(fp, ROOT).replace(os.sep, "/")),
+                        found.append({"url": _asset_rel_url(adir, rel),
                                        "rel": os.path.relpath(fp, base).replace(os.sep, "/"),
                                        "mtime": st.st_mtime, "kb": st.st_size // 1024})
             found.sort(key=lambda r: -r["mtime"])     # 最新在前；旧版留作横评（前端「版本 1/2/3」切换）

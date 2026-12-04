@@ -1372,6 +1372,119 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         self.assertNotIn('src = cand if os.path.isfile(cand) else ""', src,
                          "旧的「join 后只判 isfile」已删（越出仓库根也能过）")
 
+    # ---- R42-F1：资产相对 URL 口径（资产住 rigcheck-assets/ + 槽位目录改名）----
+    def _tmp_asset_tree(self, root):
+        """在 <root>/rigcheck-assets/资产A 下摆一套 2026-12-03 定名的参考图槽位。"""
+        from pathlib import Path as _P
+        a = _P(root) / "rigcheck-assets" / "资产A"
+        for sub, fn in (("和服/参考图/权威源立绘", "立绘.png"),
+                        ("和服/参考图/三视图输入源", "front.png"),
+                        ("和服/参考图/三视图输入源", "left.png"),
+                        ("和服/参考图/整件三视图", "三视图.png")):
+            d = a / sub
+            d.mkdir(parents=True, exist_ok=True)
+            (d / fn).write_bytes(b"png")
+        return a
+
+    def test_refimgs_resolves_assets_under_rigcheck_assets(self):
+        """资产搬进 rigcheck-assets/ 后 refimgs 必须仍非空（R42-F1：12 个资产全空过）。"""
+        import tempfile
+        from pathlib import Path as _P
+        import viewer_serve as vs
+        with tempfile.TemporaryDirectory() as tmp:
+            self._tmp_asset_tree(tmp)
+            old = vs.ROOT
+            try:
+                vs.ROOT = tmp
+                r = vs._refimgs("资产A")
+                self.assertIsNotNone(r, "资产在 rigcheck-assets/ 时必须能解析（旧版 base 拼 ROOT 直接 None）")
+                guess = r.get("guess") or {}
+                self.assertEqual([e["name"] for e in guess.get("art", [])], ["立绘.png"],
+                                 "权威源立绘/ 必须判 art（旧 _dir_role 只认「原始立绘」，整层落空）")
+                self.assertEqual(sorted(e["name"] for e in guess.get("front", [])), ["front.png"],
+                                 "三视图输入源/ 必须按文件名细分 front（旧名 views 换成新名）")
+                self.assertEqual([e["name"] for e in guess.get("sheet", [])], ["三视图.png"],
+                                 "整件三视图/ 必须判 sheet")
+                for role, items in guess.items():
+                    for e in items:
+                        self.assertTrue(e["rel"].startswith("资产A/"),
+                                        f"rel 必须是「资产相对」（实际 {e['rel']}）：与权威层 _to_root 同口径")
+                        self.assertTrue(e["url"].startswith("/%E8%B5%84%E4%BA%A7A/") or
+                                        e["url"].startswith("/资产A/"),
+                                        f"url 必须带资产名前缀（实际 {e['url']}）")
+            finally:
+                vs.ROOT = old
+
+    def test_art_for_finds_slot_art_under_assets_root(self):
+        """卡片立绘：rgcheck-assets 下的权威源立绘要被 `_art_for` 启发式认出来（R42-F1 同根因）。"""
+        import tempfile
+        import viewer_serve as vs
+        with tempfile.TemporaryDirectory() as tmp:
+            self._tmp_asset_tree(tmp)
+            old = vs.ROOT
+            try:
+                vs.ROOT = tmp
+                url, reg = vs._art_for("资产A", {})
+                self.assertFalse(reg, "没登记 refs 时必须标「未登记」")
+                self.assertTrue(url and url.endswith("%E7%AB%8B%E7%BB%98.png"),
+                                f"应挑中权威源立绘/立绘.png（实际 {url}）")
+            finally:
+                vs.ROOT = old
+
+    def test_ref_art_dest_uses_asset_root_and_new_slots(self):
+        """登记落点：必须在资产物理根内 + 写新槽位名（旧版会在主仓根造同名目录）。"""
+        import viewer_serve as vs
+        root = str(__import__("pathlib").Path("X:/rigcheck-assets/资产A"))
+        d, sub, b, key, slot = vs.ref_art_dest(root, "和服", "art", "c:/tmp/a.png")
+        self.assertEqual(sub, "和服/参考图/权威源立绘", "写侧槽位必须与 refs 读侧同名（2026-12-03 定名）")
+        self.assertEqual((b, key, slot), ("a.png", None, "character_art"))
+        self.assertTrue(d.replace("\\", "/").startswith(root.replace("\\", "/")),
+                        "落点必须在资产物理根内")
+        self.assertEqual(vs.ref_art_dest(root, "和服", "front", "a.png")[2], "front.png",
+                         "三视图固定槽位名")
+        self.assertEqual(vs.ref_art_dest(root, "和服", "front", "a.png")[1], "和服/参考图/三视图输入源")
+        self.assertEqual(vs.ref_art_dest(root, "", "art", "a.png")[3], "character_art",
+                         "顶层 refs 存量分支保留")
+        self.assertEqual(vs.ref_art_dest(root, "和服", "bogus", "a.png")[0], None,
+                         "未知 role 必须显式拒绝，别落进某个默认槽位")
+
+    def test_handler_serves_asset_relative_url(self):
+        """静态件：`/<资产>/…` 必须能从 rigcheck-assets/ 解析出来（否则页面上所有图 404）。"""
+        import tempfile
+        from pathlib import Path as _P
+        import viewer_serve as vs
+        with tempfile.TemporaryDirectory() as tmp:
+            a = self._tmp_asset_tree(tmp)
+            old = vs.ROOT
+            try:
+                vs.ROOT = tmp
+                h = object.__new__(vs.Handler)      # 只要 directory 属性，不碰 socket
+                h.directory = tmp
+                got = vs.Handler.translate_path(h, "/资产A/和服/参考图/权威源立绘/立绘.png")
+                self.assertEqual(_P(got).resolve(), (a / "和服/参考图/权威源立绘/立绘.png").resolve())
+                # 旧物理路径 URL 仍要能开（/rigcheck-assets/… 直接在主仓根下找得到）
+                got2 = vs.Handler.translate_path(h, "/rigcheck-assets/资产A/和服/参考图/整件三视图/三视图.png")
+                self.assertTrue(_P(got2).is_file(), "物理路径 URL 不许回归")
+                # 越界：不许解析到资产根之外
+                esc = vs.Handler.translate_path(h, "/资产A/../../etc/passwd")
+                self.assertFalse(_P(esc).resolve().is_relative_to(a),
+                                 "越界解析不许落回资产根内（这里只验证不会吃到仓外真文件）")
+                self.assertFalse(_P(esc).is_file(), "越界 URL 不许命中真文件")
+            finally:
+                vs.ROOT = old
+
+    def test_viewer_paths_single_source(self):
+        """路径解析单源：不许再有 `ROOT/<资产>` 式拼接（R42-F1 的复发闸）。"""
+        src = (HERE / "viewer_serve.py").read_text(encoding="utf-8")
+        for bad in ("base = os.path.join(ROOT, adir)",
+                    "os.path.join(ROOT, adir, sub)",
+                    'f"{outfit}/参考图/原始立绘"',
+                    'f"{outfit}/参考图/views"'):
+            self.assertNotIn(bad, src, f"旧拼法必须已清（{bad}）")
+        self.assertIn("_asset_root(adir)", src, "资产物理根解析走 _asset_root")
+        self.assertIn("ref_art_dest(root, outfit, role, src)", src,
+                      "登记落点必须走纯函数（handler 里别再内联分支）")
+
 
     # ---- F22：frame_worst 的动作编排必须与 anim_probe 同源（NLA 静音 + 清姿态）----
     def test_frame_worst_reuses_family_pose_orchestration(self):
