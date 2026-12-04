@@ -873,11 +873,16 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
 
     # ---- F18：无骨架/无大网格的 .blend 打开时不裸 traceback ----
     def test_frame_worst_and_pose_check_guard_next(self):
+        # R38-F18 的原意 = 不许裸 next() 炸 StopIteration。R38-F22 把 frame_worst 的骨架/网格
+        # 挑选收进 riglib（pick_armature / mesh_children），守卫形态随之变成「返回 None 就明说
+        # 缺什么并 exit 2」——两种形态都合规，但必须有一个。
         for fn in ("frame_worst.py", "pose_check.py"):
             t = self._src(fn)
-            self.assertIn("next((", t, f"{fn} 必须用 next(gen, None) 而不是裸 next()")
+            self.assertTrue("next((" in t or "pick_armature()" in t,
+                            f"{fn} 必须用 next(gen, None) 或 riglib.pick_armature 而不是裸 next()")
             self.assertIn("arm is None", t, f"{fn} 缺骨架守卫")
-        self.assertIn("ob is None", self._src("frame_worst.py"), "缺大网格守卫")
+        fw = self._src("frame_worst.py")
+        self.assertIn("if not body:", fw, "缺大网格守卫（没有 >1000 顶点件要明说）")
 
     # ---- F54：call() 的 RuntimeError 必须被 main() 接住 ----
     def test_bl_bridge_catches_runtime_error(self):
@@ -1366,6 +1371,58 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
                       "refimgs 的 dir 必须先过资产目录名白名单（R38-F19）")
         self.assertNotIn('src = cand if os.path.isfile(cand) else ""', src,
                          "旧的「join 后只判 isfile」已删（越出仓库根也能过）")
+
+
+    # ---- F22：frame_worst 的动作编排必须与 anim_probe 同源（NLA 静音 + 清姿态）----
+    def test_frame_worst_reuses_family_pose_orchestration(self):
+        src = (HERE / "frame_worst.py").read_text(encoding="utf-8")
+        for need in ("solo_action(arm, act, nla_map)", "nla_action_map(arm)",
+                     "clear_pose(arm, keep_mode=True)",
+                     "neutralize_double_deform(meshes)",
+                     "pick_armature()", "mesh_children(arm)"):
+            self.assertIn(need, src, f"frame_worst 缺 {need}（与 anim_probe/worst_edges 同族口径）")
+        # 旧实现只 bind_action + frame_set：NLA 轨上的交付动作会读到「叠加姿态」
+        self.assertNotIn("bind_action(arm, act)\nbpy.context.scene.frame_set", src,
+                         "裸 bind_action + frame_set 已删（NLA 轨资产读到的是叠加姿态）")
+        # rest 边长必须在 clear_pose 之后取，否则「打开时是摆好姿势的 .blend」rest 就不是 rest
+        i_clear = src.index("clear_pose(arm, keep_mode=True)")
+        i_rest = src.index("rest_len = edge_lengths(")
+        self.assertLess(i_clear, i_rest, "rest 边长要在回 rest 之后量")
+        # 世界系坐标：局部 co 当世界用在带缩放/旋转的件上边长与身高全偏
+        self.assertIn("_world_co(", src)
+        self.assertNotIn("np.array([ob.matrix_world @ v.co for v in", src)
+
+    def test_frame_worst_handles_missing_action(self):
+        src = (HERE / "frame_worst.py").read_text(encoding="utf-8")
+        self.assertIn('bpy.data.actions.get(act_name)', src,
+                      "动作名写错要明说缺哪个（旧版 bpy.data.actions[name] 抛 KeyError 裸 traceback）")
+        self.assertIn("return 2", src, "找不到件/动作要以错误码退出，不要抛裸异常")
+
+    def test_iter_fcurves_handles_both_blender_apis(self):
+        """Blender 5.2 实测：Action 没有 .fcurves 属性（不是空），直遍历 AttributeError。"""
+        import riglib
+
+        class _Act4:                      # 4.x：直接挂 fcurves
+            fcurves = ["a", "b"]
+
+        class _Bag:
+            fcurves = ["c"]
+
+        class _Strip:
+            channelbags = [_Bag()]
+
+        class _Layer:
+            strips = [_Strip()]
+
+        class _Act5:                      # 5.x：layers→strips→channelbags
+            layers = [_Layer()]
+
+        self.assertEqual(list(riglib.iter_fcurves(_Act4())), ["a", "b"])
+        self.assertEqual(list(riglib.iter_fcurves(_Act5())), ["c"])
+        self.assertEqual(list(riglib.iter_fcurves(object())), [], "两套都没有时给空，不要抛")
+        src = (HERE / "frame_worst.py").read_text(encoding="utf-8")
+        self.assertIn("iter_fcurves(act)", src)
+        self.assertNotIn("in act.fcurves", src, "别直接遍历 act.fcurves（5.2 上直接 AttributeError）")
 
 
 class _StubWs:
