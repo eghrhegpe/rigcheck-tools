@@ -39,22 +39,7 @@ import os
 import re
 import sys
 from pathlib import Path
-
-ROOT = Path(__file__).resolve().parent.parent   # 仓库根（工具在 _rigcheck/ 里）
-
-
-def default_asset_root() -> Path:
-    """新角色默认落点 = 资源区仓 rigcheck-assets（12-04 六仓口径修正）。
-
-    此前默认 ROOT（主仓），但主仓 .gitignore 白名单只收 md/json —— 参考图的
-    .gitkeep 与生成源字节全被吃掉，且紧接着跑 genintake 落点自检会被拦。
-    嵌套 B（仓内 rigcheck-assets）优先，平级 A（../rigcheck-assets）次之；
-    两者都不在时仍指嵌套位，让下面的落点校验报出「不在 git 仓内」而非静默建歪。
-    """
-    for cand in (ROOT / "rigcheck-assets", ROOT.parent / "rigcheck-assets"):
-        if cand.is_dir():
-            return cand
-    return ROOT / "rigcheck-assets"
+from rigcheck_util import default_asset_root  # 落点探测唯一实现（嵌套 B / 平级 A）
 
 
 def check_asset_root(root: Path) -> None:

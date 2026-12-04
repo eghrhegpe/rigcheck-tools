@@ -88,6 +88,22 @@ def auto_bind_root(root):
     return None
 
 
+def default_asset_root() -> Path:
+    """新角色/生成件的默认落点 = 资源区仓 rigcheck-assets（12-04 六仓口径）。
+
+    此前 new_asset 与 run.py genintake 各有一份：前者 12-04 已改为探测资源区，
+    后者还写死主仓 ROOT，导致「new-asset 建进资源区 → genintake 还得手动传 --root」。
+    抽到 util 让两个入口共用单一实现，防第三处脚手架再漂（docs/740 六仓落点表）。
+
+    嵌套 B（REPO_ROOT/rigcheck-assets）优先，平级 A（REPO_ROOT.parent/...）次之；
+    两者都不在时仍指嵌套位，让调用方的落点自检报「不在 git 仓内」而非静默建歪。
+    """
+    for cand in (REPO_ROOT / "rigcheck-assets", REPO_ROOT.parent / "rigcheck-assets"):
+        if cand.is_dir():
+            return cand
+    return REPO_ROOT / "rigcheck-assets"
+
+
 def asset_dir_candidates(root):
     """从任意一个仓根出发，列出「可能住着资产目录」的根（2026-12-03 账本搬家）。
 

@@ -35,7 +35,7 @@ import slots           # 槽位名单一事实源
 import status_scan  # run.py status 的实现体（同目录，纯 stdlib 不开 Blender）
 import blender_path  # Blender 可执行文件发现的唯一实现
 from rigcheck_util import pad as _pad, ensure_utf8_stdio, write_json  # 纯 Python 侧唯一实现（status_scan 共用）
-from rigcheck_util import asset_dir_candidates, repo_rel  # 账本搬家：资产目录枚举域跨三仓根（2026-12-03）
+from rigcheck_util import asset_dir_candidates, repo_rel, default_asset_root  # 账本搬家：资产目录枚举域跨三仓根（2026-12-03）
 from rigcheck_util import BUDGET_TIERS, BONES_MIN, _ratio_band, rule_rev  # 预算分档/档位口径（R15-F4：下沉到 util，断开 rigfit→run 反向依赖）
 from rigcheck_util import RATIO_BAND_SMOOTH, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT
 from rigcheck_tools import TOOLS, DELIVER_CHAIN  # 编排脚本名集中台账（R15-F1/F8）+ deliver 三向映射（R15-F2/F9）
@@ -2344,7 +2344,6 @@ def main(argv=None) -> int:
                          "FBX 为权威源，入库自动转焊后 OBJ，docs/714）")
     gi.add_argument("--dst", default=None, help="入库子目录（默认 生成源（tripo3d-p2）/智能网格）")
     gi.add_argument("--force", action="store_true", help="允许覆盖同名异内容件")
-    from new_asset import default_asset_root  # 复用资源区落点探测（嵌套 B / 平级 A），不另起一套
     gi.add_argument("--root", default=str(default_asset_root()),
                     help="资产根（默认自动探测资源区 rigcheck-assets：嵌套 B / 平级 A 都认；"
                          "生成源放错仓会被落点自检拦下，显式传则覆盖，docs/740）")
