@@ -235,13 +235,18 @@ export function critSettleCmd(f, rootRel = '.') {
  *  为什么（2026-12-04 芳乃四档样本）：后缀已和内容脱钩——「贴图生成（4Kpbr）」的旧读数 file 写 .obj、
  *  岛数还是 uv_peek 的 1615 原始口径；「智能UV」是 .glb 却 textures=0。按 .endsWith('.glb') || !!rev
  *  分类，会把带贴图档当白模隐去。字段自己说话：有三问字段 → 判读页；只有 vt/岛数 → 源选版。
- *  'threeq' = glb_uv_peek 读数（含 rev/verdict_code/密度/texel/贴图字段）；'source' = uv_peek 源读数。
+ *
+ *  'threeq' = glb_uv_peek 的三问产物字段（verdict/密度/texel/贴图/world 热区/面积）；
+ *  'source' = uv_peek 源读数（只有 vt/岛数）及其它工具读数。
+ *  rev 只是工具 schema 版本：eye_px/face_crop/cut_head/uv_conncomp 等源工具也写 rev=1/2，
+ *  单独拿它当三问证据会让这类读数混进判读页报「找不到 GLB」（2026-12-04 全模型 12 资产实扫，10 条误判）。
  */
 export function uvReadKind(x) {
   if (!x || typeof x !== 'object') return 'source';
-  const has3q = x.rev != null || x.verdict_code != null || x.island_density != null ||
+  const has3q = x.verdict_code != null || x.island_density != null ||
     x.texel_density_px_per_m != null || x.total_texels != null ||
-    x.textures != null || x.tex_desc != null;
+    x.textures != null || x.tex_desc != null ||
+    x.worst_islands_world != null || x.uv_area_sum != null;
   return has3q ? 'threeq' : 'source';
 }
 

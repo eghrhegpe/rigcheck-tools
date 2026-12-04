@@ -45,5 +45,18 @@ const eq = (actual, want, label) => {
   eq(uvReadKind('x.glb'), 'source', '非对象 → source');
 }
 
+// ---- ⑤ rev 只是工具 schema 版本，非三问产物的不能进判读页 ----
+// 2026-12-04 全模型 12 资产实扫：10 条 eye_px/face_crop/cut_head/uv_conncomp 读数带 rev=1/2
+// 却无 verdict/密度/texel/贴图字段，旧判据把它们混进三问表 → 3D 报「找不到 GLB」。
+{
+  eq(uvReadKind({ file: 'eye_px_4k.json', tool: 'eye_px.py', rev: 1 }), 'source', 'eye_px rev=1 → source');
+  eq(uvReadKind({ file: 'eye_px_unicorn_facecrop.json', tool: 'eye_px.py', rev: 2 }), 'source', 'eye_px rev=2 → source');
+  eq(uvReadKind({ file: 'face_crop.obj', tool: 'face_crop.py', rev: 1 }), 'source', 'face_crop rev=1 → source');
+  eq(uvReadKind({ file: 'cut_head.json', tool: 'cut_head.py', rev: 1 }), 'source', 'cut_head rev=1 → source');
+  eq(uvReadKind({ file: 'uv_ab.json', tool: 'uv_peek.py + uv_island_stats.py', rev: 1 }), 'source', 'uv_peek 组合 rev=1 → source');
+  eq(uvReadKind({ file: 'export_0.obj', rev: 1 }), 'source', '裸 rev=1 → source（无三问产物）');
+  eq(uvReadKind({ file: 'x.glb', rev: '2026-12-01b', worst_islands_world: [{ xyz: [1, 2, 3] }] }), 'threeq', 'rev + world 热区 → threeq');
+}
+
 console.log(`uv_kind: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
