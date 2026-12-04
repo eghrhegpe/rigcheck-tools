@@ -12,7 +12,8 @@
     <角色>/参考图/原始立绘/  手办图/    槽位目录（views/{front,left,right,back,tpose}）
     <角色>/生成源（待定）/                生成件落件位（148/002 §11.1.1：层一常量 `生成源（<端>-<版本>）`，
                                           占位名故意带「待定」逼进门后按实际生成端改名）
-    <角色>/绑定成品/  <角色>/.work/     交付位 / 试验位（.gitignore 已有 .work 排除）
+    <角色>/.work/                       试验位（.gitignore 已有 .work 排除）
+交付件不在资源区建：成品区 `rigcheck-dist/<角色>/<服装>/绑定工作区（<生成线>）/`，首次 deliver 时落（docs/740）。
 不建 asset.json——manifest.py 出库时生成，status 由事实推导，手填即违规（AGENTS 目录约定）。
 
 生成源三层（docs/148 / 002 §11.1.1，取代 124 格式前缀目录名）：
@@ -63,7 +64,8 @@ S0 → S1：补参考图槽位 → 生成件 `run.py genintake` 登记进门（�
 |---|---|
 | `参考图/` | 原始立绘 / views×{nviews} / 手办图 槽位（138 三层权威） |
 | `生成源（{source_ph}）/` | 生成件落件位（进门按实际生成端-版本改名，`148`/`002 §11.1.1`） |
-| `绑定成品/` | 各环节较好一版 .blend/.glb（出库指针从这里取） |
+
+交付件不落本目录：成品区 `rigcheck-dist/{name}/`（权威 `asset.json` + S4–S6 说明 + `<服装>/绑定工作区（<生成线>）/`，`docs/740`）。
 
 ## 计划（建账时登记 · 非读数）
 
@@ -145,7 +147,7 @@ def main(argv=None):
     slots = [refroot / "原始立绘", refroot / "手办图"] + [refroot / "views" / v for v in VIEW_SLOTS]
     source_ph = a.source or "待定"          # 层一括号内容：已知生成端-版本则直接落名（148/002 §11.1.1）
     srcdir = base / f"生成源（{source_ph}）"
-    dirs = slots + [srcdir, base / SLOTS.DELIVER_CANON, base / SLOTS.WORKDIR]
+    dirs = slots + [srcdir, base / SLOTS.WORKDIR]
 
     tag = "[dry] " if a.dry else ""
     for d in dirs:

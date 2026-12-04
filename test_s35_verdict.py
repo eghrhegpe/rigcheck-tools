@@ -1,0 +1,132 @@
+# -*- coding: utf-8 -*-
+"""test_s35_verdict.py — S3.5 目视三态写回（R41-F3 / docs/1007）
+
+**它钉什么**：
+  ① fv_* 三态按钮的写回语义：complete→status pass、suspect/uncertain→status partial，
+     但 verdict 保留三态原值（不能把「有嫌疑」与「不确定」压成同一个 partial 后无法区分）；
+  ② 写回只改目标项：同表其它项、top-level note / authoritative_source 一字不动；
+  ③ 只收 fv_* id（旧版 fourview 汇总项必须拆五项）；非法 state / 服装不符 / 无表都明确拒绝；
+  ④ 原子写 + verdict_log 留痕（谁、何时、什么状态）。
+
+跑法：`python _rigcheck\\test_s35_verdict.py`（或 `run.py selftest --only s35_verdict`）
+"""
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from rigcheck_util import ensure_utf8_stdio  # noqa: E402
+import viewer_serve as vs  # noqa: E402
+ensure_utf8_stdio()
+
+FAILS = []
+
+
+def check(name, got, want):
+    if got != want:
+        FAILS.append(f"{name}: got {got!r}, want {want!r}")
+
+
+def check_true(name, cond, detail=""):
+    if not cond:
+        FAILS.append(f"{name}: 条件不成立 {detail}")
+
+
+def _table():
+    return {
+        "schema": "s35-bridge-check/v1",
+        "asset": "作品-角色",
+        "outfit": "私服",
+        "updated": "2026-12-01",
+        "note": "人工确认表",
+        "authoritative_source": "私服/x.glb",
+        "checks": [
+            {"id": "uv_saved", "label": "UV 已生成", "status": "pass", "detail": "vt=100"},
+            {"id": "fv_seam_slip", "label": "接缝错位", "status": "missing", "detail": "未做"},
+            {"id": "fv_color_shift", "label": "颜色跑位", "status": "missing", "detail": "未做"},
+            {"id": "fourview", "label": "旧汇总项", "status": "missing", "detail": "旧版"},
+        ],
+    }
+
+
+def _setup(td, table=None):
+    ad = Path(td) / "作品-角色"
+    ad.mkdir()
+    fp = ad / "S3.5检查.json"
+    fp.write_text(json.dumps(table or _table(), ensure_ascii=False, indent=2), encoding="utf-8")
+    return ad, fp
+
+
+with tempfile.TemporaryDirectory() as td:
+    ad, fp = _setup(td)
+
+    def fake_status(adir):
+        return {"dir": "作品-角色"} if adir == "作品-角色" else None
+
+    def fake_asset_file(adir, rel):
+        p = Path(td) / adir / rel
+        return str(p) if p.is_file() else None
+
+    vs._status_asset = fake_status
+    vs._asset_file = fake_asset_file
+
+    # ── ① suspect：status=partial，verdict 三态原值 + note + 留痕 ──
+    out, code = vs._s35_apply_verdict("作品-角色", "私服", "fv_seam_slip", "suspect", "领口 3mm 错位")
+    check("suspect rc", code, 200)
+    check("suspect status", out.get("status"), "partial")
+    check("suspect verdict", out.get("verdict"), "suspect")
+    doc = json.loads(fp.read_text(encoding="utf-8"))
+    row = next(c for c in doc["checks"] if c["id"] == "fv_seam_slip")
+    check("落盘 status", row.get("status"), "partial")
+    check("落盘 verdict", row.get("verdict"), "suspect")
+    check("落盘 label", row.get("verdict_label"), "有嫌疑")
+    check("落盘 note", row.get("verdict_note"), "领口 3mm 错位")
+    check("其它项不动", next(c for c in doc["checks"] if c["id"] == "uv_saved").get("status"), "pass")
+    check("top note 不动", doc.get("note"), "人工确认表")
+    check("top source 不动", doc.get("authoritative_source"), "私服/x.glb")
+    check("verdict_log 留痕", (doc.get("verdict_log") or [{}])[-1].get("state"), "suspect")
+
+    # ── ② complete：同项改判后旧说明清掉，status 回 pass ──
+    out, code = vs._s35_apply_verdict("作品-角色", "私服", "fv_seam_slip", "complete", "")
+    check("complete rc", code, 200)
+    doc = json.loads(fp.read_text(encoding="utf-8"))
+    row = next(c for c in doc["checks"] if c["id"] == "fv_seam_slip")
+    check("complete status", row.get("status"), "pass")
+    check("complete 清旧 note", "verdict_note" not in row, True)
+
+    # ── ③ uncertain 也是 partial，但 verdict 可区分 ──
+    out, code = vs._s35_apply_verdict("作品-角色", "私服", "fv_color_shift", "uncertain", "")
+    check("uncertain rc", code, 200)
+    doc = json.loads(fp.read_text(encoding="utf-8"))
+    row = next(c for c in doc["checks"] if c["id"] == "fv_color_shift")
+    check("uncertain status", row.get("status"), "partial")
+    check("uncertain verdict", row.get("verdict"), "uncertain")
+
+    # ── ④ 护栏：非 fv_* / 非法 state / 服装不符 / 无表 ──
+    out, code = vs._s35_apply_verdict("作品-角色", "私服", "fourview", "complete", "")
+    check("旧 fourview 拒绝 rc", code, 400)
+    out, code = vs._s35_apply_verdict("作品-角色", "私服", "fv_seam_slip", "maybe", "")
+    check("非法 state rc", code, 400)
+    out, code = vs._s35_apply_verdict("作品-角色", "校服", "fv_seam_slip", "complete", "")
+    check("服装不符 rc", code, 409)
+    out, code = vs._s35_apply_verdict("不存在", "", "fv_seam_slip", "complete", "")
+    check("无资产 rc", code, 404)
+
+# ── ⑤ 无表：明确 404，不凭空创建 ──
+with tempfile.TemporaryDirectory() as td:
+    ad = Path(td) / "作品-角色"
+    ad.mkdir()
+    vs._status_asset = lambda adir: {"dir": "作品-角色"} if adir == "作品-角色" else None
+    vs._asset_file = lambda adir, rel: None
+    out, code = vs._s35_apply_verdict("作品-角色", "", "fv_seam_slip", "complete", "")
+    check("无表 rc", code, 404)
+    check_true("无表不落盘", not any(ad.iterdir()))
+
+if FAILS:
+    print("FAIL")
+    for f in FAILS:
+        print("  -", f)
+    sys.exit(1)
+print("PASS（16 项：三态语义 + 只改目标项 + 四类护栏 + 无表不创建）")

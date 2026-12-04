@@ -13,6 +13,8 @@ API（前端/均可直接 fetch）:
   GET  /api/critique      → 锐评结论台账只读视图（轮次/发现/覆盖 + 台账指纹；真源 reports/critique/ledger.json）
                           （196：?view=detail&id=… 取单条详情含结清留痕；无参返回形状同 194）
   POST /api/analyze       → {"path": 绝对路径}   跑 intake 快速层, 返回报告尾部
+  POST /api/verdict       → {"dir","outfit","id":"fv_*","state":"complete|suspect|uncertain","note"}
+                            人工目视三态写回资产根 S3.5检查.json（docs/1007；AI 不出观感结论）
   POST /api/defect        → {"path": .glb 绝对路径} blender 出 reports/defect/<资产>/defect_<名>.json
   POST /api/defect        → {"path": .glb, "mode":"anim"} 出 reports/defect/<资产>/animdefect_<名>.json
                             （动作逐帧超线边 + 骨归因; 2026-11-29 新增, docs/505）
@@ -37,6 +39,7 @@ R13 轮（2026-11-30 查看器代码设计锐评落地）:
 import slots
 import argparse, glob, json, os, subprocess, sys, re, time, threading, shutil, struct, hashlib, uuid
 from collections import OrderedDict
+from datetime import date, datetime
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, quote, unquote, parse_qs
 
@@ -44,6 +47,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import ensure_utf8_stdio, write_json  # noqa: E402  （UTF-8 stdio 兜底唯一实现）
 from rigcheck_util import duplicate_variant_scope, variant_readout_stem  # noqa: E402  （多服饰同名读数，docs/714）
 from rigcheck_util import implicit_main_outfit  # noqa: E402  （顶层主服装隐式 tab，docs/716）
+from rigcheck_util import repo_rel  # noqa: E402  （路径只写仓库相对，docs/217）
 from rigcheck_util import resolve  # noqa: E402  （前端回传的指针路径可能是仓内相对，docs/217）
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -108,6 +112,7 @@ _STATUS_LOCK = threading.Lock()     # run.py status 会写 status.json, 并发�
 _DEFECT_LOCK = threading.Lock()     # 同理, defect_<stem>.json
 _NEW_ASSET_LOCK = threading.Lock()  # new_asset.py 幂等拒绝（已存在→exit）+ status 刷新，并发建同名需串行（E7/P3）
 _RENDER_LOCK = threading.Lock()     # part_color 按需渲图（151）：同机 blender -b 并发会抢 GPU/内存，串行
+_VERDICT_LOCK = threading.Lock()    # R41-F3：S3.5 三态写回是 read-modify-write，并发点击会互相覆盖
 _BLENDER_HINT = ("Blender 未找到。三种配法任选："
                  "① 环境变量 RIGCHECK_BLENDER=blender.exe 的完整路径（R9-F4：路径只许出现在 blender_path.py）；"
                  "② 把 blender.exe 所在目录加进 PATH；"
@@ -165,19 +170,106 @@ def _asset_dir_ok(adir: str):
 def _asset_aux_json(adir, fname):
     """R28-F13：资产根可选登记 JSON 的统一出口（局部重绘候选/S3.5检查）。
     缺文件回 200+{exists:false}，别让前端裸 fetch 每次加载吃一发 404+console error。
-    路径只认 status.json 登记过的资产目录 + 白名单文件名，不接受任意路径。"""
+    路径只认 status.json 登记过的资产目录 + 白名单文件名，不接受任意路径。
+
+    2026-12-04 修跨根断链：资产搬进 rigcheck-assets/ 后，旧实现只拼 ROOT/<资产>/，
+    S3.5检查.json 明明在资产根却永远读不到（桥卡全树都显示「未登记」）。改走 _asset_file
+    的三根顺序（主仓根 → rigcheck-assets → rigcheck-dist），与交付件/源件同一套解析。"""
     rec = _status_asset(str(adir or "").replace("\\", "/").rstrip("/"))
     if rec is None:
         return {"error": "status.json 无此资产（先跑 run.py status）"}
     if fname not in ("局部重绘候选.json", "S3.5检查.json"):
         return {"error": "文件名不在白名单"}
-    fp = os.path.normpath(os.path.join(ROOT, rec["dir"], fname))
-    if not fp.startswith(os.path.normpath(ROOT) + os.sep) or not os.path.isfile(fp):
+    fp = _asset_file(rec["dir"], fname)
+    if fp is None:
         return {"exists": False, "file": fname}
     try:
         return {"exists": True, **_load_json_checked(fp)}
     except Exception as e:
         return {"exists": True, "error": f"JSON 解析失败: {e}"}
+
+
+# ── S3.5 目视三态写回（R41-F3 / docs/1007 第四步）─────────────────────────
+# 三态是**人的裁定**：AI 只渲图/读快照，按钮由用户点。status 沿用既有词表
+# pass/partial；verdict 保留 complete/suspect/uncertain，别把「有嫌疑」与
+# 「不确定」压成同一个 partial 后无法区分。
+_S35_VERDICT_STATES = {
+    "complete": ("pass", "完整"),
+    "suspect": ("partial", "有嫌疑"),
+    "uncertain": ("partial", "不确定"),
+}
+
+
+def _s35_apply_verdict(adir, outfit, item_id, state, note=""):
+    """把一条 fv_* 目视三态写回资产根 S3.5检查.json。
+    返回 (payload, http_status)。只写 fv_* 项——其余停止条件项是清单状态，不是观感裁定。"""
+    err = _asset_dir_ok(str(adir or ""))
+    if err:
+        return {"error": f"非法资产目录名（{err}）"}, 400
+    outfit = str(outfit or "").strip()
+    if outfit:
+        err = _path_component_ok(outfit, "outfit")
+        if err:
+            return {"error": err}, 400
+    item_id = str(item_id or "").strip()
+    if not re.fullmatch(r"fv_[a-z0-9_]+", item_id):
+        return {"error": "只接受 fv_* 观感项（docs/1007 五项清单）"}, 400
+    if state not in _S35_VERDICT_STATES:
+        return {"error": "state 只支持 " + "/".join(_S35_VERDICT_STATES)}, 400
+    rec = _status_asset(adir)
+    if rec is None:
+        return {"error": "status.json 无此资产（先跑 run.py status）"}, 404
+    with _VERDICT_LOCK:
+        fp = _asset_file(rec["dir"], "S3.5检查.json")
+        if fp is None:
+            return {"error": "资产根无 S3.5检查.json",
+                    "hint": "按 s35-bridge-check/v1 建表（docs/204、s3.5-texture）后再逐项判定"}, 404
+        try:
+            cj = _load_json_checked(fp)
+        except Exception as e:
+            return {"error": f"S3.5检查.json 解析失败: {e}"}, 500
+        if not isinstance(cj.get("checks"), list):
+            return {"error": "S3.5检查.json 缺 checks 数组"}, 400
+        if cj.get("outfit") and outfit and cj["outfit"] != outfit:
+            return {"error": f"表登记的是 {cj['outfit']}，与当前服装 {outfit} 不一致"}, 409
+        chk = next((c for c in cj["checks"]
+                    if isinstance(c, dict) and c.get("id") == item_id), None)
+        if chk is None:
+            return {"error": f"{item_id} 不在本表 checks 里（旧版 fourview 汇总项请先拆五项）"}, 404
+        status, label = _S35_VERDICT_STATES[state]
+        now = datetime.now().astimezone()
+        chk["status"] = status
+        chk["verdict"] = state
+        chk["verdict_label"] = label
+        chk["verdict_at"] = now.isoformat(timespec="seconds")
+        chk["verdict_by"] = os.environ.get("USERNAME") or os.environ.get("USER") or "local"
+        if note and str(note).strip():
+            chk["verdict_note"] = str(note).strip()[:500]
+        else:
+            chk.pop("verdict_note", None)
+        cj["updated"] = date.today().isoformat()
+        log = cj.setdefault("verdict_log", [])
+        if isinstance(log, list):
+            log.append({"id": item_id, "state": state, "at": chk["verdict_at"],
+                        "by": chk["verdict_by"], "note": chk.get("verdict_note") or ""})
+            del log[:-100]                       # 只留最近 100 条，防表无限长
+        tmp = f"{fp}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}"
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(cj, f, ensure_ascii=False, indent=2)
+                f.write("\n")
+            os.replace(tmp, fp)
+        except OSError as e:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            return {"error": f"写回失败: {e}"}, 500
+        rows = [c for c in cj["checks"] if isinstance(c, dict)]
+        passed = sum(1 for c in rows if c.get("status") == "pass")
+        return {"ok": True, "id": item_id, "status": status, "verdict": state,
+                "verdict_label": label, "verdict_note": chk.get("verdict_note") or "",
+                "passed": passed, "total": len(rows), "file": repo_rel(fp)}, 200
 
 
 def _kind(name):
@@ -1247,6 +1339,12 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json({"ok": True, "rel": rel, "role": role, "outfit": outfit, "registered": False,
                                "note": f"图片已拷入 {adir}/{sub.replace('/', '')}/（该资产暂无 asset.json，refs 未落盘）；"
                                        f"建 asset.json 后补 refs.{'outfits.' + outfit + '.' if outfit else ''}{'character_art' if role == 'art' else 'views.' + role} = {rel}"})
+
+        if p == "/api/verdict":      # R41-F3：目视三态写回 S3.5检查.json 的 fv_* 项（docs/1007）
+            out, code = _s35_apply_verdict(req.get("dir", ""), req.get("outfit", ""),
+                                           req.get("id", ""), req.get("state", ""),
+                                           req.get("note", ""))
+            return self._json(out, code)
 
         if p == "/api/analyze":      # 快速层: intake_watch 纯 Python
             path = str(resolve(req.get("path", "")) or "")

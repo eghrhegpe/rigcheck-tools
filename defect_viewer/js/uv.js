@@ -25,10 +25,16 @@ export function createUvPane(ctx) {
      项目里原本无处登记 → GUI 无从检查。本卡读资产根 S3.5检查.json（人工确认，不自动宣布通过）。
      读取失败显式出条，不静默吞掉——2026-12-01 局部重绘候选卡踩过的坑。 */
   async function renderS35Bridge(dir, uvReports) {
-    const empty = msg => ({ html: `<div class="s35-bridge empty" data-testid="vw-s35-bridge">
+    // R41-F3：把桥卡状态同步进 window.__S35，由 app.js snapshot() 以 s35 字段外露。
+    // 目的：AI/脚本答「五项观感哪些还没裁定」不必解析 DOM；这是人机判定的共享读口。
+    const publish = payload => { window.__S35 = payload; };
+    const empty = msg => {
+      publish({ asset: dir || null, registered: false, note: msg, checks: [] });
+      return { html: `<div class="s35-bridge empty" data-testid="vw-s35-bridge">
       <b>S3.5 桥接检查</b> <span class="s35-st missing">未登记</span> · ${esc(msg)}。
       在资产根建 <code>S3.5检查.json</code>，按 skill web-uv-texture.md 停止条件逐项填。
-      没有这张表，本页只能证明 S5 本地判据，证明不了 UV→贴图桥走完。</div>`, src: '' });
+      没有这张表，本页只能证明 S5 本地判据，证明不了 UV→贴图桥走完。</div>`, src: '' };
+    };
     if (!dir) return empty('未选资产');
     let cj = null;
     try {
@@ -39,6 +45,8 @@ export function createUvPane(ctx) {
     // 归属过滤：这张卡登记的是哪套衣服，就只在看那套时出现——避免把私服的 UV 状态当成校服的。
     const curOutfit = ctx.curOutfit();
     if (cj.outfit && curOutfit && cj.outfit !== curOutfit) {
+      publish({ asset: dir, outfit: cj.outfit || null, registered: true,
+                outfit_mismatch: true, checks: [] });
       return { html: `<div class="s35-bridge empty" data-testid="vw-s35-bridge">
       <b>S3.5 桥接检查</b> · 本卡登记的是 <b>${esc(cj.outfit)}</b>，当前看 <b>${esc(curOutfit)}</b>。
       切到「${esc(cj.outfit)}」才看这套的 UV→贴图桥状态；别把两件的读数混在一起。</div>`, src: '' };
@@ -47,6 +55,11 @@ export function createUvPane(ctx) {
     const passed = list.filter(c => c.status === 'pass').length;
     const src = cj.authoritative_source || '';
     const stem = src.split('/').pop().replace(/\.(glb|obj|fbx)$/i, '').toLowerCase();
+    publish({ asset: dir, outfit: cj.outfit || null, registered: true,
+              updated: cj.updated || null, authoritative_source: src || null,
+              checks: list.map(c => ({ id: c.id || null, label: c.label || null,
+                status: c.status || null, verdict: c.verdict || null,
+                verdict_at: c.verdict_at || null })) });
     // 交叉验证（锐评 2026-12-04）：人工卡的 status=pass 与本页 GLB 读数互检——
     // 桥卡全 pass 但权威源 stem 在读数表里找不到（没跑过 glb_uv_peek / OBJ 源被 B4 过滤）→ 红条披露。
     // 数值仍以读数表为准，这里只拦「目视清单替代读数闸门」的假绿。
@@ -59,14 +72,34 @@ export function createUvPane(ctx) {
         在下方 GLB 读数表里没有对应份——先跑 <code>glb_uv_peek.py ${esc(src.split('/').pop() || '权威源')}</code> 再认这张卡。</span></div>`;
     }
     const MARK = { pass: '✓', partial: '~', missing: '!', na: '—' };
+    // docs/1007：贴图观感五项（fv_*）必须逐项问用户、三态记录。按钮只出现在 fv_* 行；
+    // 旧版 `fourview` 汇总项不再给按钮——先按 skill 五项拆 id，别用一个笼统勾代替逐项裁定。
+    const VOTE = [['complete', '完整'], ['suspect', '有嫌疑'], ['uncertain', '不确定']];
+    const voteRow = c => {
+      if (!/^fv_/.test(String(c.id || ''))) {
+        return c.id === 'fourview'
+          ? `<span class="s35-vmeta">旧版汇总项——按 skill 五项拆成 fv_* id 后逐项判定（docs/1007）</span>` : '';
+      }
+      const cur = c.verdict || '';
+      const btns = VOTE.map(([st, label]) =>
+        `<button type="button" class="s35-vbtn${cur === st ? ' on' : ''}" data-testid="vw-s35-verdict"
+          data-id="${esc(c.id)}" data-state="${st}" aria-pressed="${cur === st ? 'true' : 'false'}"
+          >${label}</button>`).join('');
+      const meta = c.verdict_at
+        ? `<span class="s35-vmeta">${esc(String(c.verdict_at).replace('T', ' ').slice(0, 16))}${c.verdict_by ? ' · ' + esc(c.verdict_by) : ''}</span>`
+        : '';
+      return `<span class="s35-votes" role="group" aria-label="${esc(c.label || c.id)} 目视三态">${btns}${meta}</span>`;
+    };
     const rows = list.map(c => `<div class="s35-row" data-testid="vw-s35-row">
       <span class="s35-st ${esc(c.status || 'missing')}">${MARK[c.status] || '!'}</span>
       <span class="s35-body"><b>${esc(c.label || c.id)}</b> · ${esc(c.detail || '—')}
-        ${c.how ? `<span class="s35-how">补法：${esc(c.how)}</span>` : ''}</span></div>`).join('');
+        ${c.how ? `<span class="s35-how">补法：${esc(c.how)}</span>` : ''}
+        ${voteRow(c)}</span></div>`).join('');
     return {
       html: `<section class="s35-bridge" data-testid="vw-s35-bridge">
       <h4>S3.5 桥接检查 · ${passed}/${list.length} 已通过
-        <span class="s35-note">绑骨前的 UV→贴图桥（6 项停止条件 + 2 项登记）；下面三问是 S5 本地判据，不是这八项</span></h4>
+        <span class="s35-note">绑骨前的 UV→贴图桥（停止条件 + 登记项 + 五项观感）；下面三问是 S5 本地判据，不是这张卡。
+        贴图观感五项（fv_*）在行内点三态——结论写回 S3.5检查.json，AI 不出观感结论（docs/1007）</span></h4>
       <div class="s35-row" data-testid="vw-s35-retrywin">
         <span class="s35-st missing">🔒</span>
         <span class="s35-body"><b>局部重试窗口已关</b> · 本卡在登记 = 已进 S3.5；网页局部重试只在白模阶段可用（每版 3 次），
@@ -300,6 +333,32 @@ export function createUvPane(ctx) {
         const i = rs.findIndex(x => stemOf(x) === b.dataset.stem);
         if (i >= 0) { _uvSel = i; _uvManual = { dir, stem: b.dataset.stem }; renderUVPane(); }
         else vlog('S3.5 权威源读数不在表里：' + b.dataset.stem, false);
+      };
+    });
+    // R41-F3：目视三态写回（docs/1007 第四步）。按钮只由人点——AI 的动作止于出图+读快照。
+    body.querySelectorAll('[data-testid="vw-s35-verdict"]').forEach(b => {
+      b.onclick = async () => {
+        const id = b.dataset.id, state = b.dataset.state;
+        let note = '';
+        if (state !== 'complete') {
+          note = (window.prompt(`记录「${b.textContent}」说明：部位/现象（可留空）`) || '').trim();
+        }
+        const grp = b.closest('.s35-votes');
+        if (grp) grp.querySelectorAll('button').forEach(x => { x.disabled = true; });
+        try {
+          const r = await fetch('/api/verdict', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ dir, outfit: ctx.curOutfit() || '', id, state, note })
+          });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok || !j.ok) throw new Error(j.error || ('HTTP ' + r.status));
+          vlog(`S3.5 ${id} → ${j.verdict_label || state}（${j.passed}/${j.total} 通过）`, true);
+          cacheDel('s35', dir);
+          renderUVPane();
+        } catch (e) {
+          vlog('S3.5 判定写回失败：' + (e?.message || e), false);
+          if (grp) grp.querySelectorAll('button').forEach(x => { x.disabled = false; });
+        }
       };
     });
     body.querySelectorAll('[data-testid="vw-uv-row"]').forEach(tr => {

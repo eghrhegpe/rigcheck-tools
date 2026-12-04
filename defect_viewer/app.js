@@ -3688,6 +3688,11 @@ function snapshot() {
     // 本页数字是**诊断读数**不是交付判词（docs/193 F16）；交付只认 asset.json 的
     // known_limits/over_total。给机读枚举，AI 别把 poses[].over 当验收结论。
     caliber: 'diagnostic',
+    // R41-F3：S3.5 桥卡的机读镜像（uv.js renderS35Bridge 写入 window.__S35）——
+    // 人点过的三态裁定是共享状态，脚本答「五项观感还差哪几项」不必解析 DOM。
+    // 归属守卫：只认当前资产的镜像；切资产后没重渲染过 UV 页时旧镜像必须显式 null，
+    // 别让脚本把上一件的 fv_* 结论当本件（与 data_owner 同族的跨资产误读）。
+    s35: (window.__S35 && curAsset && window.__S35.asset === curAsset.dir) ? window.__S35 : null,
     gate_mm: gate,
     gate_src: gateSrc,
     sel_pose: selPose,

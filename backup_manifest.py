@@ -1,4 +1,7 @@
-"""backup_manifest.py — 重算 _rigcheck/reports/backup_manifest.sha256（不进 git 的大文件指纹）
+"""backup_manifest.py — 重算 _rigcheck/reports/backup_manifest.sha256（重资产二进制指纹）
+
+清单口径 `.blend/.glb/.fbx/.npz`：既覆盖资源区在库的生成源，也覆盖不进任何 git 的
+石山/成品大字节（`docs/740` 分仓后两者都在盘上，指纹仍按同一张清单留底）。
 
     python _rigcheck/backup_manifest.py
 
