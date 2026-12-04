@@ -8,7 +8,7 @@
   python _rigcheck/viewer_serve.py --port 9000
 
 API（前端/均可直接 fetch）:
-  GET  /api/datasources   → [{file, mtime, kb, poses, verts, uv, textures, sev_max}]
+  GET  /api/datasources   → [{file, mtime, kb, poses, verts, uv, textures, sev_max, gate_mm}]
   GET  /api/intake        → [{file, mtime, kb, text}]  进门分析报告列表
   GET  /api/critique      → 锐评结论台账只读视图（轮次/发现/覆盖 + 台账指纹；真源 reports/critique/ledger.json）
                           （196：?view=detail&id=… 取单条详情含结清留痕；无参返回形状同 194）
@@ -445,6 +445,10 @@ def defect_meta(fp):
                 "uv": d.get("uv", len(d.get("uvs", [])) // 2) or 0, "textures": len(texs),
                 "tex_dims": dims,
                 "sev_max": round(worst, 2), "components": n_comps,
+                # R38-F32：色阶阈值必须跟读数走。前端原先只有「当前资产 gate」一个来源，
+                # 数据源页给跨资产/旧线读数上色时用的却是当前资产的阈值——同一屏两种口径。
+                # 这里把每份读数自己的 gate 带出去（老读数缺省 None，前端回退当前 gate 并在文案里保留口径）。
+                "gate_mm": d.get("gate_mm"),
                 # 归属与口径（R13-F2/F5）：读数是哪件、什么模式、用了哪份探针——
                 # 只有文件名时前端只能猜，猜错就是把旧线/跨资产读数当指针件判读。
                 # 195/F18：老读数缺 mode（defect_congyu_textured 等早期导出）→ 按 poses 数兜底，
@@ -997,6 +1001,43 @@ def _asset_rel_url(adir, rel):
     rel 一律**不含**资产名前缀（= `asset.json.refs` 的写法），拼前缀只在这里做一次。
     """
     return "/" + quote(f"{adir}/{str(rel).replace(os.sep, '/').lstrip('/')}")
+
+
+# 参考图 views 的槽位目录：先认新名（三视图输入源），再退旧名（views / 整件三视图）——
+# 旧名的资产还没迁完（docs/138 v2）。
+_VIEW_SLOTS = ("三视图输入源", "views", "整件三视图")
+
+
+def _compare_views(aroot, adir, outfit_req, rel):
+    """对照闸要并排的参考图 views（R38-F31 后端侧）：返回 [{role, url}]。
+
+    为什么单拎出来：这段决定「对照时并排的是哪套衣服的立绘」，三档回退
+    （显式 outfit → 请求路径首段 → 资产根）与「服装层命中即停、不混主立绘」
+    全是易错分支，而它原先埋在 HTTP 处理器里——只能真跑一遍 blender 渲图才碰得到，
+    F31 的前端缓存键正是踩在「同一 obj 不同 outfit 解析出不同 views」这个前提上。
+    抽出来后可用假目录单测，不必等 blender。
+
+    aroot = 资产物理根（`_asset_root` 的结果，可能为 ""）。
+    """
+    views = []
+    segs = str(rel).replace("\\", "/").split("/")
+    outfit_dir = (outfit_req if outfit_req and os.path.isdir(os.path.join(aroot, outfit_req))
+                  else (segs[0] if len(segs) > 1 and os.path.isdir(os.path.join(aroot, segs[0])) else ""))
+    search_bases = ([outfit_dir] if outfit_dir else []) + [""]
+    for rel_base in search_bases:
+        for role in ("front", "left", "right", "back", "sheet"):
+            vp = None
+            for slot in _VIEW_SLOTS:
+                cand = os.path.join(aroot, rel_base, "参考图", slot, f"{role}.png")
+                if os.path.isfile(cand):
+                    vp = cand
+                    break
+            if vp:
+                views.append({"role": role,
+                              "url": _asset_rel_url(adir, os.path.relpath(vp, aroot))})
+        if views:                    # 服装层命中就用它（同服装对照，不混主立绘）
+            break
+    return views
 
 
 def _asset_file(adir, rel):
@@ -1684,32 +1725,10 @@ class Handler(SimpleHTTPRequestHandler):
             if not pngs:
                 tail = "\n".join((r.stdout + r.stderr).strip().splitlines()[-6:])
                 return self._json({"error": "渲对照图无产物", "log": tail}, 500)
-            # 顺带供参考图 views 清单：前端并排 = views|渲染 逐行比。
-            # 多服饰结构 views 住在 <资产>/<服装>/参考图/views/（docs/138 v2 槽位）——
-            # 服装归属前端显式传（outfit 选择器上下文）；未传时按请求路径第一层猜
-            # （…/<服装>/生成源/…），猜不出（智能网格这类顶层源目录）回退资产根。
-            views = []
-            outfit_req = str(req.get("outfit", "") or "").strip()
-            segs = str(rel).replace("\\", "/").split("/")
+            # 参考图 views 清单（与渲染图逐行并排）：解析在 _compare_views，含
+            # 「显式 outfit → 路径首段 → 资产根」三档回退与「命中即停不混主立绘」（R38-F31 后端侧）。
             aroot = _asset_root(adir) or ""      # R42-F1：资产可能在 rigcheck-assets/
-            outfit_dir = (outfit_req if outfit_req and os.path.isdir(os.path.join(aroot, outfit_req))
-                          else (segs[0] if len(segs) > 1 and os.path.isdir(os.path.join(aroot, segs[0])) else ""))
-            search_bases = ([outfit_dir] if outfit_dir else []) + [""]
-            # 槽位目录先认新名（三视图输入源），再退旧名（views）——旧名的资产还没迁完
-            _VIEW_SLOTS = ("三视图输入源", "views", "整件三视图")
-            for rel_base in search_bases:
-                for role in ("front", "left", "right", "back", "sheet"):
-                    vp = None
-                    for slot in _VIEW_SLOTS:
-                        cand = os.path.join(aroot, rel_base, "参考图", slot, f"{role}.png")
-                        if os.path.isfile(cand):
-                            vp = cand
-                            break
-                    if vp:
-                        views.append({"role": role,
-                                      "url": _asset_rel_url(adir, os.path.relpath(vp, aroot))})
-                if views:                    # 服装层命中就用它（同服装对照，不混主立绘）
-                    break
+            views = _compare_views(aroot, adir, str(req.get("outfit", "") or "").strip(), rel)
             return self._json({"ok": True, "stem": stem + "_c",
                                "pngs": ["/_rigcheck/reports/compare/" + adir + "/" + os.path.basename(x) for x in pngs],
                                "views": views})

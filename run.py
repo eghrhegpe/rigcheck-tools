@@ -1584,6 +1584,52 @@ def _run_viewer_js_syntax() -> int:
     return 0
 
 
+def _run_viewer_js_tests() -> int:
+    """查看器 JS 单测闸门（R38-F32）：node 直跑 `defect_viewer/js/*.test.mjs`。
+
+    为什么要这道闸：`js/match.test.mjs` 自 2026-12-02 就在仓里（锁 matchAssetDefect 的四条
+    复现路径），但**没有任何命令会跑它**——只靠人记得敲的测试和没有测试是同一件事，
+    正是 R38 第十七批在打的「假覆盖」（报告在盘≠覆盖在跑）。
+    色阶外提（`util.sevHex`）之所以值，前提也是它的单测真进闸：否则「抽出来可测」
+    只是把闭包换成一个更没人看的文件。
+
+    单测自报「N 通过 / M 失败」并以退出码收口，这里只按退出码判、把断言数汇总打印。
+    本机无 node 时 SKIP 不判红（与 viewer_js_syntax 同口径）。
+    """
+    node = shutil.which("node") or shutil.which("node.exe")
+    jdir = HERE / "defect_viewer" / "js"
+    files = sorted(jdir.glob("*.test.mjs")) if jdir.is_dir() else []
+    if not files:
+        print("[SKIP] defect_viewer/js 下没有 *.test.mjs")
+        return 0
+    if node is None:
+        print("[SKIP] 本机无 node，跳过查看器 JS 单测（手工：node defect_viewer/js/<x>.test.mjs）")
+        return 0
+    bad, n_pass = [], 0
+    for p in files:
+        try:
+            r = subprocess.run([node, str(p)], capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", timeout=120,
+                               cwd=str(HERE.parent))
+        except subprocess.TimeoutExpired:
+            bad.append((p.name, ["超时 >120s"]))
+            continue
+        out = (r.stdout or "") + (r.stderr or "")
+        # 两种收尾口径都认：match.test.mjs 的英文「N pass / M fail」与中文「N 通过 / M 失败」
+        m = re.search(r"(\d+)\s*(?:通过|pass)\s*/\s*(\d+)\s*(?:失败|fail)", out)
+        if m:
+            n_pass += int(m.group(1))
+        if r.returncode != 0:
+            tail = [l for l in out.splitlines() if l.strip()][-4:]
+            bad.append((p.name, tail))
+    for name, tail in bad:
+        print(f"  × {name} 失败：")
+        for l in tail:
+            print(f"      {l[:160]}")
+    print(f"  toollint/viewer-js-tests：{len(files)} 个测试件 / {n_pass} 项断言 / 失败 {len(bad)}")
+    return 1 if bad else 0
+
+
 def _find_tsc() -> list | None:
     """找 tsc：PATH 上的独立安装优先，其次走 npx（本仓无 package.json/node_modules）。"""
     tsc = shutil.which("tsc")
@@ -1923,6 +1969,7 @@ def cmd_doctor(a) -> int:
         ("critique", lambda: cmd_critique(a)),
         ("viewer", _run_viewer_contract),
         ("viewer_js_syntax", _run_viewer_js_syntax),
+        ("viewer_js_tests", _run_viewer_js_tests),
         ("viewer_types", _run_viewer_tscheck),
         ("viewer_ai_contract", _run_viewer_ai_contract),
         ("viewer_a11y_contract", _run_viewer_a11y_contract),

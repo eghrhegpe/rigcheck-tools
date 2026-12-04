@@ -1,7 +1,12 @@
 // defect_viewer 纯工具层（拆分第一批，docs/166 后续）——从 app.js 原样外提，行为零改动。
 // 准入标准：不读模块顶层可变状态（D/stat/gate/curAsset…）、无副作用。
 // 依赖状态的函数（sevCss/assetVisual/loadJson/paintStamp…）留在 app.js，别顺手搬进来。
-// 注意本文件的 import 图：只允许依赖浏览器全局（document/fetch），不得反向 import app.js。
+// 边界细则（R38-F32）：状态**包装层**留 app.js，**纯本体**可以下移——sevCss 仍读闭包 gate，
+// 但它只是 `sevHex(mm, g)` 的一层默认参数包装，档位/色值只有 util 这一处。
+// 注意本文件的 import 图：只允许依赖浏览器全局（document/fetch）与 js/configs.js 的只读表，
+// 不得反向 import app.js（configs.js 不 import 本文件，无环）。
+
+import { SEV_HEX } from './configs.js';
 
 // 文本一律过 esc() 再进 innerHTML（R13-F9）：资产名/文件名/探针原文里出现引号或尖括号时，
 // 拼串版本会静默截断 DOM 或把文本当标签吃掉。
@@ -56,6 +61,19 @@ export const worstPose = ps => (ps || []).reduce(
 
 // mm/gate 比值呈现：缺 max_mm/gate 的读数不给 NaN×gate（defect_export 总是给，但历史读数未必）
 export const ratioOf = (mm, g) => (typeof mm === 'number' && g ? (mm / g).toFixed(1) : '—');
+
+/* mm/gate 四档色阶的本体（R38-F32）。**gate 是显式入参**，不是闭包变量：
+   旧形态只有 app.js 里的 sevCss(mm)，阈值取自模块级 gate——同一行出现「数据来自 A、阈值来自 B」
+   时无从分辨，而且闭包变量让它根本没法单测（这正是 F32 能活这么久的原因）。
+   现在调用方必须自己选阈值：形变页/姿态列表传当前读数自己的 gate，
+   动作页（数据来自指针 asset.json）与数据源卡（跨资产读数）传各自的 gate。
+   返回 -1 表示无读数或无有效阈值，由调用方决定占位色（app.js 的 sevCss 给 var(--dim)）。
+   口径收紧一处：非数值不再靠隐式转换上色——旧形态里 `"12"` 这类字符串按数值比较、
+   `"abc"` 这种 NaN 会一路落到顶档红（把坏数据画成最坏）。盘上实测 0 份字符串型读数，
+   这里按「非数值 = 无读数」给灰，别把解析失败伪装成最高危。 */
+export const sevBand = (mm, g) => (typeof mm !== 'number' || !g) ? -1
+  : mm < g * 2 ? 0 : mm < g * 4 ? 1 : mm < g * 8 ? 2 : 3;
+export const sevHex = (mm, g) => { const b = sevBand(mm, g); return b < 0 ? null : SEV_HEX[b]; };
 export const emptyD = () => normalizeD({ poses: [], positions: [], triangles: [], edges: [],
   severity: [], components: [], textures: [], seam_pairs_total: 0, gate_mm: null });
 

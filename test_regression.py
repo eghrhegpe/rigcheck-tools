@@ -1775,6 +1775,157 @@ def status_scan_duplicate(rec):
     return rigcheck_util.duplicate_variant_scope(rec)
 
 
+# ───────────────────────── 第二十一批 ─────────────────────────
+class TestBatch21GateSourceAndCompareCache(unittest.TestCase):
+    """第二十一批（R38-F31/F32）：色阶阈值跟数据走、对照缓存键补 outfit 维度。
+
+    F32 的真实形态不是「阈值写错」，是**同一行两个来源**：动作页的 max_mm 来自指针
+    `asset.json`，倍数按 `agate` 算，颜色却按模块级 `gate`（当前加载的 json）上色。
+    两套都是合法数值、页面照常出数，只有把倍数和颜色对读才发现口径打架——
+    所以这里钉的是**调用点传了哪个 gate**（色阶本体由 JS 单测 `js/sev.test.mjs` 钉边界）。
+
+    F31 是缓存键漏维度：后端 `/api/compare-shots` 按 outfit 选参考图 views，
+    键里只有 `dir|obj` 时切服装直接命中旧缓存、连请求都不发。
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        p = HERE / "defect_viewer" / "app.js"
+        cls.app = p.read_text(encoding="utf-8", errors="replace") if p.is_file() else ""
+
+    def test_app_js_present(self):
+        if not self.app:
+            self.skipTest("单独 checkout 工具仓时没有 defect_viewer")
+        self.assertGreater(len(self.app), 10000)
+
+    def test_sevcss_wrapper_delegates_with_explicit_gate(self):
+        """sevCss 退化成「默认取本页 gate」的包装，档位本体只在 util.sevHex 一处。"""
+        if not self.app:
+            self.skipTest("没有 defect_viewer")
+        self.assertIn("const sevCss = (mm, g = gate) => sevHex(mm, g)", self.app,
+                      "sevCss 必须保留默认 gate 参数并委托 sevHex（档位本体单源）")
+        self.assertNotIn("mm < gate*2 ? SEV_HEX[0]", self.app,
+                         "档位计算不许回到 app.js 手写（那是 F32 的复发形态）")
+
+    def test_anim_row_color_uses_pointer_gate(self):
+        """动作页颜色必须跟倍数同源（a.anim_summary 来自指针件 → agate）。"""
+        if not self.app:
+            self.skipTest("没有 defect_viewer")
+        self.assertIn("sevCss(anim[k].max_mm, agate)", self.app,
+                      "动作表色阶没传 agate：同一行「倍数按指针件、颜色按 json」（F32）")
+        self.assertNotRegex(self.app, r"sevCss\(anim\[k\]\.max_mm\)",
+                            "动作表还留着不传 gate 的旧调用")
+
+    def test_anim_card_color_uses_each_reading_gate(self):
+        """动作页下方读数卡：每份 animdefect 用自己的 gate，缺省退 agate。"""
+        if not self.app:
+            self.skipTest("没有 defect_viewer")
+        self.assertIn("sevCss(m.sev_max, m.gate_mm || agate)", self.app)
+
+    def test_datasource_card_color_uses_each_reading_gate(self):
+        """数据源页列的是跨资产/旧线读数，拿当前资产 gate 上色 = 一屏两种口径。"""
+        if not self.app:
+            self.skipTest("没有 defect_viewer")
+        self.assertIn("sevCss(m.sev_max, m.gate_mm || gate)", self.app)
+
+    def test_compare_cache_key_includes_outfit(self):
+        if not self.app:
+            self.skipTest("没有 defect_viewer")
+        self.assertIn("const key = dir + '|' + obj + '|' + outfit;", self.app,
+                      "对照缓存键漏 outfit → 切服装显示上一套参考图（F31）")
+
+    def test_defect_meta_carries_gate_mm(self):
+        """后端把每份读数自己的 gate 带出去——前端 F32 的显式阈值靠这个字段。"""
+        import viewer_serve
+        with tempfile.TemporaryDirectory() as tmp:
+            fp = Path(tmp) / "defect_x.json"
+            fp.write_text(json.dumps({"poses": [{"max_mm": 12.3}], "gate_mm": 9.11}),
+                          encoding="utf-8")
+            meta = viewer_serve.defect_meta(str(fp))
+            self.assertEqual(meta.get("gate_mm"), 9.11,
+                             "defect_meta 不带 gate_mm：数据源卡只能退回当前资产阈值（F32-b）")
+
+    def test_defect_meta_without_gate_is_none(self):
+        """老/坏读数缺 gate_mm 时给 None，不许编一个 9 冒充真值。"""
+        import viewer_serve
+        with tempfile.TemporaryDirectory() as tmp:
+            fp = Path(tmp) / "defect_old.json"
+            fp.write_text(json.dumps({"poses": [{"max_mm": 3.0}]}), encoding="utf-8")
+            meta = viewer_serve.defect_meta(str(fp))
+            self.assertIn("gate_mm", meta)
+            self.assertIsNone(meta["gate_mm"])
+
+
+class TestBatch21CompareViewsOutfit(unittest.TestCase):
+    """对照闸的参考图解析（R38-F31 后端侧）：三档回退 + 命中即停。
+
+    F31 的前端缓存键之所以必须带 outfit，前提就是「同一 obj、不同服装 → 解析出不同 views」。
+    这段逻辑原先埋在 HTTP 处理器里，只能真跑 blender 渲图才碰得到；抽成 `_compare_views`
+    后用假目录就能钉住：显式 outfit 优先、猜不出退路径首段、再退资产根、服装层命中不混主立绘。
+    """
+
+    def _tree(self, tmp):
+        root = Path(tmp)
+        for slot_dir, roles in (
+            (("和服", "参考图", "views"), ("front", "left", "back")),
+            (("校服", "参考图", "三视图输入源"), ("front",)),
+            (("参考图", "views"), ("front", "left")),          # 资产根兜底
+        ):
+            d = root.joinpath(*slot_dir)
+            d.mkdir(parents=True, exist_ok=True)
+            for r in roles:
+                (d / f"{r}.png").write_bytes(b"png")
+        return root
+
+    @staticmethod
+    def _urls(views):
+        """URL 逐段 percent-encode（资产/服装是中文）——断言前先解码，别把编码当行为。"""
+        from urllib.parse import unquote
+        return [unquote(v["url"]) for v in views]
+
+    def test_explicit_outfit_wins(self):
+        import viewer_serve
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._tree(tmp)
+            v = viewer_serve._compare_views(str(root), "假资产", "和服", "和服/生成源/x.obj")
+            self.assertEqual([x["role"] for x in v], ["front", "left", "back"])
+            self.assertTrue(all("/假资产/和服/" in u for u in self._urls(v)),
+                            f"显式 outfit 没生效或混进了资产根立绘：{self._urls(v)}")
+
+    def test_outfit_beats_path_segment(self):
+        """显式 outfit 与路径首段不一致时，认显式那个（选择器上下文才是用户看到的）。"""
+        import viewer_serve
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._tree(tmp)
+            v = viewer_serve._compare_views(str(root), "假资产", "校服", "和服/生成源/x.obj")
+            self.assertEqual(self._urls(v), ["/假资产/校服/参考图/三视图输入源/front.png"])
+
+    def test_falls_back_to_path_segment(self):
+        import viewer_serve
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._tree(tmp)
+            v = viewer_serve._compare_views(str(root), "假资产", "", "校服/生成源/x.obj")
+            self.assertEqual(self._urls(v), ["/假资产/校服/参考图/三视图输入源/front.png"])
+
+    def test_unknown_outfit_falls_back_to_segment(self):
+        """outfit 传了但目录不存在（改名/删服装）→ 退路径首段，不返回空。"""
+        import viewer_serve
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._tree(tmp)
+            v = viewer_serve._compare_views(str(root), "假资产", "已删的服装", "和服/生成源/x.obj")
+            self.assertEqual([x["role"] for x in v], ["front", "left", "back"])
+            self.assertTrue(all("/和服/" in u for u in self._urls(v)))
+
+    def test_top_level_obj_falls_back_to_asset_root(self):
+        """智能网格这类顶层源目录：首段不是服装目录 → 用资产根立绘。"""
+        import viewer_serve
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._tree(tmp)
+            v = viewer_serve._compare_views(str(root), "假资产", "", "model/x.obj")
+            self.assertEqual([x["role"] for x in v], ["front", "left"])
+            self.assertTrue(all("/假资产/参考图/" in u for u in self._urls(v)))
+
+
 if __name__ == "__main__":
     import os as _os, sys as _sys
     _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉

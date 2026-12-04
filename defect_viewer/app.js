@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { esc, fmtMm, boneName, TOGGLE_IDS, D_MODES, when, normalizeD, emptyD, deformOver,
   RENDER_ROLE, renderOf, imgTag, statusClass, statusLabel, stemOf,
-  worstPose, ratioOf, deformPeak, overLinePoses, flagsBy,
+  worstPose, ratioOf, deformPeak, overLinePoses, flagsBy, sevHex,
   critQueueSort, critAgeText, critAgeClass, critPlanSummary, critSettleCmd, critAssetsInline,
   boneAxisHtml, seamSlipHtml, glbGateBriefHtml } from './js/util.js';
 import { createStage } from './js/stage3d.js';
@@ -102,8 +102,11 @@ const _urlAsset = (_stat0?.assets || []).find(a => a.dir === q.get('asset')) || 
 // mm/gate 四档色阶（与热力条同语义），文字侧/数据源卡共用。
 // 色值不再手抄：SEV_HEX 由 configs.js 从 STOPS 派生（旧版顶档手抄成 '#ff7bd5'，与 STOPS/图例的
 // #c81e6e 分叉——同一条数据在热力条与文字表上显示两种颜色，2026-12-02 收口）。
-const sevCss = mm => mm == null ? 'var(--dim)'
-  : mm < gate*2 ? SEV_HEX[0] : mm < gate*4 ? SEV_HEX[1] : mm < gate*8 ? SEV_HEX[2] : SEV_HEX[3];
+// R38-F32：档位本体下移到 util.sevHex(mm, g)，gate 改**显式入参**，这里只剩「默认取本页 gate」。
+// 默认值保留是因为形变页/姿态列表的数据（D.poses）与 recomputeGate 的 gate 同源；
+// 数据来自别处（动作页的指针 asset.json、数据源卡里跨资产的读数）必须显式传各自 gate，
+// 否则「倍数按 A、颜色按 B」这种同行分叉会一路绿到用户眼前。
+const sevCss = (mm, g = gate) => sevHex(mm, g) || 'var(--dim)';
 // datasources 与 DATA 并行拉（原先串行多等一次 RTT）
 const _metasP = fetch('/api/datasources').then(r => r.ok ? r.json() : null).catch(() => null);
 let metas = await _metasP;
@@ -476,11 +479,15 @@ document.querySelectorAll('#vViews .vview').forEach(b => b.onclick = () => setVa
 
 /* 对照闸（2026-12-02 茉子私服背板误判后补）：白模三视角渲染与参考图 views 并排。
    S3 目检的 GUI 落地——「该不该连」的答案只在参考图里，拓扑读数只说明连了。 */
-const _vCompare = { obj: null, cache: new Map() };   // 键 = dir|obj，值 = {pngs, views}
+const _vCompare = { obj: null, cache: new Map() };   // 键 = dir|obj|outfit，值 = {pngs, views}
 async function openCompareShots() {
   if (!_vActiveObj || !curAsset) { toast('先在 3D 直显一版白模再对照'); return; }
   const dir = curAsset.dir, obj = _vActiveObj, outfit = curOutfit || '';
-  const key = dir + '|' + obj;
+  // 键必须带 outfit（R38-F31）：后端按 outfit 选参考图 views（<资产>/<服装>/参考图/views/，
+  // view_serve 的 outfit → 首段 → 根 三档回退）。键里只有 dir|obj 时，先看「和服」再切「校服」
+  // 会直接命中旧缓存、连请求都不发，页面显示上一套衣服的参考图，白模却是当前这版——
+  // 而对照闸的全部价值就在「这张立绘和这个白模」是不是同一套。
+  const key = dir + '|' + obj + '|' + outfit;
   $('vCompareBtn').disabled = true;
   const cacheable = d => d && (d.pngs || []).length && (d.views || []).length;
   try {
@@ -492,7 +499,7 @@ async function openCompareShots() {
         body: JSON.stringify({ dir, obj, outfit }) });
       d = await r.json();
       if (!r.ok || d.error) { toast('对照视图失败：' + (d.error || r.status)); vlog('compare-shots', false, d.error || r.status); return; }
-      if (cacheable(d)) _vCompare.cache.set(key, d);   // 同一 obj 渲一次复用；空 views 不缓存（后端修好后重按能拿到新数据）
+      if (cacheable(d)) _vCompare.cache.set(key, d);   // 同一 obj+outfit 渲一次复用；空 views 不缓存（后端修好后重按能拿到新数据）
       vlog('compare-shots', true, `${(d.pngs || []).length} 视角`);
     }
     const viewByRole = {};
@@ -1598,13 +1605,15 @@ async function renderAnim() {
   const hit = matchAssetDefect(a, 'animdefect_');   // 只认同本资产的逐帧读数（R13-F3）
   const ads = hit.meta ? [hit.meta] : [];
   // gate 单源（R13-F4）：本页倍数用「本资产指针件」的阈值，不用当前 json 的 gate
+  // R38-F32：颜色也必须跟着这条走——anim 来自 a.anim_summary（指针件），
+  // 旧实现颜色用模块级 gate（当前加载的 json），于是同一行「颜色按 json、倍数按指针件」。
   const agate = a?.gate_mm || gate;
   // 资产名归顶栏单一事实源；这里只留 gate 口径与匹配链判别（R13-F3/F4）
   $('animAsset').textContent = `gate ${agate ?? '—'}mm（${a?.gate_mm ? '指针件 身高×0.9%' : '缺省'}）｜ ${matchNote(hit.how, '动作逐帧')}`;
   body.innerHTML =
     (keys.length ? `<table class="pt" style="max-width:560px"><tr><th>动作段</th><th>帧</th><th>最坏 mm</th><th>最坏帧</th><th>vs gate</th></tr>
       ${keys.map(k => `<tr><td>${esc(k)}</td><td>${anim[k].frames ?? '—'}</td>
-        <td style="color:${sevCss(anim[k].max_mm)}">${anim[k].max_mm}</td>
+        <td style="color:${sevCss(anim[k].max_mm, agate)}">${anim[k].max_mm}</td>
         <td>${esc(anim[k].worst_frame ?? '—')}</td>
         <td>${agate ? (anim[k].max_mm / agate).toFixed(1) + '×' : '—'}</td></tr>`).join('')}</table>
       <div style="color:var(--dim); font-size:11px; margin-top:4px">gate = ${agate}mm（${a?.gate_mm ? '本资产指针件 身高×0.9%，status_scan 从探针带出' : '缺省——本件无 deform 探针读数'}）；段数按指针 asset.json 现读——003 §S4 同规则</div>`
@@ -1613,7 +1622,7 @@ async function renderAnim() {
          出库后动画验收：<code>blender -b --python _rigcheck\\anim_probe.py</code>（打 FK 键前先设 IK_FK=1.0，死路表）</div>`) +
     (ads.length ? `<div style="margin-top:10px">${ads.map(m =>
       `<button class="adb chipbtn" data-f="${esc(m.file)}" data-testid="vw-anim-card" data-file="${esc(m.file)}">
-        ◇ ${esc(m.name)}（${m.poses || '?'}帧 · 最坏 <b style="color:${sevCss(m.sev_max)}">${m.sev_max ?? '?'}</b>mm · ${m.kb}KB）</button>`).join('')}
+        ◇ ${esc(m.name)}（${m.poses || '?'}帧 · 最坏 <b style="color:${sevCss(m.sev_max, m.gate_mm || agate)}">${m.sev_max ?? '?'}</b>mm · ${m.kb}KB）</button>`).join('')}
       <div style="color:var(--dim); font-size:11px">${esc(matchNote(hit.how, '动作逐帧'))} · 点开 = 载入「形变」页逐帧 3D 看撕裂位置与骨归因（506）</div></div>`
       : `<div style="color:var(--dim); font-size:11px; margin-top:8px">${esc(matchNote(hit.how, '动作逐帧'))}。要 3D 复核撕裂：
         台账→进门分析→「出动作 defect 数据」。</div>`);
@@ -2291,6 +2300,8 @@ if (apiOK) {
       noteEl.classList.toggle('warn', !!note && /非指针|跨资产|未知|无/.test(note));
     }
     // 数据源 rail 页：归属/源件/探针/时点全部露出（R13-F2/F5/F8——认错源与读旧数都从这里可查）
+    // R38-F32：这里列的是**跨资产/旧线**的读数，色阶必须用每份读数自己的 gate（后端 defect_meta 带出），
+    // 拿当前资产的 gate 给别人的读数上色 = 同一屏两种口径（与动作页同一个病，面更大）。
     $('srcGrid').innerHTML = metas.length ? metas.map(m => {
       const td = m.tex_dims;
       const texInfo = td ? ` · 贴图 ${td.w}×${td.h}${td.pow2 ? '' : ' <span class="warn">⚠ 非2的幂</span>'}` : '';
@@ -2298,7 +2309,7 @@ if (apiOK) {
       const meta = m.error ? `<span class="warn">⚠ ${esc(String(m.error).slice(0,80))}</span>`
         : m.kind && m.kind !== 'defect'
           ? `${m.poses||0}姿态 · ${m.kb}KB · <span style="color:var(--dim)">非缺陷导出，点开无网格可渲</span>`
-        : `${m.poses||0}姿态 · ${m.uv?fmt(m.uv)+' UV':'无UV'} · ${m.textures||0}贴图${texInfo} · <b style="color:${sevCss(m.sev_max)}">${m.sev_max??'?'}mm</b> · ${m.kb}KB`;
+        : `${m.poses||0}姿态 · ${m.uv?fmt(m.uv)+' UV':'无UV'} · ${m.textures||0}贴图${texInfo} · <b style="color:${sevCss(m.sev_max, m.gate_mm || gate)}">${m.sev_max??'?'}mm</b> · ${m.kb}KB`;
       const who = `<span style="color:var(--dim)">归属 ${esc(m.asset || '未知')} ｜ 源件 ${esc(m.src_name || '—')}`
         + (m.mode ? ` ｜ 模式 ${esc(m.mode)}` : '')
         + ` ｜ 探针 ${esc(m.probe_name || '无')}${m.skips ? ` <span class="warn">跳过 ${m.skips}</span>` : ''}`
