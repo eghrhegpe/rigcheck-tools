@@ -53,6 +53,35 @@ def resolve(p):
     return REPO_ROOT / q
 
 
+def reports_root(tool_root=None):
+    """探针读数与渲染的权威落点根 = **工具仓**的 `_rigcheck/reports/`。
+
+    六仓分治踩坑（2026-12-04）：`scan_asset` 曾把调用方传进来的**资产根**当工具根，
+    拼出 `rigcheck-assets/_rigcheck/reports/uv/<资产>`，磁盘上 146 份 UV 读数全数成 0，
+    viewer 的 UV / 贴图页据此静默置灰。资产根由 `scan_tree` 的资产组决定，可能是主仓根、
+    rigcheck-assets 或 rigcheck-dist；而 reports 只住工具仓，跟资产根在哪个仓无关。
+
+    `tool_root` 仅供测试注入临时工具仓；生产一律不传，取本文件解析出的 REPO_ROOT。
+    所有 reports 路径都从本函数出发，别再写 `<任意根> / "_rigcheck" / "reports"`——
+    这正是"单一事实源定义了却没被这条路径消费"的坑。
+    """
+    return Path(tool_root or REPO_ROOT) / "_rigcheck" / "reports"
+
+
+def effective_tool_root(asset_root, tool_root=None):
+    """本轮的工具仓根：显式给 > 单仓布局探测 > REPO_ROOT。
+
+    六仓分治后资产根可能是 rigcheck-assets/ 或 rigcheck-dist/，而工具仓（reports/docs 所在）
+    另在一处；但老调用与临时树仍是「资产根自己就是工具根」的单仓布局。若只在 scan_asset
+    里写 if/else 判断，这张「哪个根管哪类文件」的地图又散了一份——放这里跟
+    `reports_root` / `ledger_path` / `auto_bind_root` 并列，调用方不自己挑。
+    """
+    if tool_root is not None:
+        return Path(tool_root)
+    a = Path(asset_root)
+    return a if (a / "_rigcheck" / "reports").is_dir() else REPO_ROOT
+
+
 def ledger_path(d, bind_root=None):
     """账本 asset.json 的真实落点（2026-12-03 分层定稿：单一权威账本在成品区）。
 

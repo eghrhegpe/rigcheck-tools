@@ -25,6 +25,7 @@ from rigcheck_util import pad as _pad  # noqa: E402  纯 Python 侧唯一实现�
 from rigcheck_util import implicit_main_outfit  # noqa: E402  顶层主服装隐式服装（docs/716）
 from rigcheck_util import repo_rel, resolve  # noqa: E402  指针路径写侧相对化 + 读侧对偶（docs/217）
 from rigcheck_util import rule_rev  # noqa: E402  当前判据版本（AST 读常量，不 import 判据文件）
+from rigcheck_util import REPO_ROOT, reports_root, effective_tool_root  # noqa: E402  reports 只住工具仓，与资产根无关（六仓分治）
 
 
 def _mt(p: Path) -> datetime:
@@ -34,7 +35,7 @@ def _mt(p: Path) -> datetime:
 _SHA_MANIFEST: tuple | None = None   # (清单绝对路径, mtime_ns, size, {rel: sha}) —— 键带数据源指纹
 
 
-def _load_sha_manifest(root: Path) -> dict:
+def _load_sha_manifest(tool_root: Path) -> dict:
     """backup_manifest.sha256 → {仓库相对路径(正斜杠): sha256}。
 
     陈旧判据的复核依据：mtime 新于固化时间只说明「文件被动过」，
@@ -48,7 +49,7 @@ def _load_sha_manifest(root: Path) -> dict:
     清单不存在/读不出时**不写缓存**（退化 mtime-only，下次出现能读到）。
     """
     global _SHA_MANIFEST
-    cands = [root / "_rigcheck" / "reports" / "backup_manifest.sha256",
+    cands = [reports_root(tool_root) / "backup_manifest.sha256",
              Path(__file__).resolve().parent / "reports" / "backup_manifest.sha256"]
     for cand in cands:
         try:
@@ -339,7 +340,7 @@ def load_material(d: Path) -> dict | None:
         return None
 
 
-def _renders_for(root: Path, d: Path, data: dict | None) -> list:
+def _renders_for(root: Path, d: Path, data: dict | None, tool_root: Path | None = None) -> list:
     """各阶段渲染落点单一事实源（docs/158）。只登记磁盘真实存在的资源。
 
     每项 {stage, role, label, path, url, available, note}：
@@ -349,12 +350,16 @@ def _renders_for(root: Path, d: Path, data: dict | None) -> list:
     匹配一律用严格目录名（AGENTS「目录即归属」），不复用前端 token 模糊匹配，避免跨资产误关联。
     """
     adir = d.name
-    reports = root / "_rigcheck" / "reports"
+    tool_root = Path(tool_root or REPO_ROOT)
+    reports = reports_root(tool_root)
     out = []
 
-    def add(stage, role, label, rel=None, note=None):
+    def add(stage, role, label, rel=None, note=None, base=None):
+        # rel 有两种口径：仓库根相对（`_rigcheck/reports/...` → 工具根）、资产相对
+        # （`<资产>/三视图/...` → 资产根）。六仓分治后两者不再是同一个根，按 base 选。
         p = Path(rel) if rel else None
-        exists = bool(p and (root / p).is_file())
+        b = Path(base) if base else root
+        exists = bool(p and (b / p).is_file())
         out.append({"stage": stage, "role": role, "label": label,
                     "path": (p.as_posix() if p else None),
                     "url": ("/" + p.as_posix() if exists else None),
@@ -399,7 +404,8 @@ def _renders_for(root: Path, d: Path, data: dict | None) -> list:
                     views.append({"tag": meta.get("tag"), "view": Path(x).stem.split("_")[-1],
                                   "path": f"_rigcheck/reports/{adir}_parts/{x}"})
     add("S1", "cover", "3D 分色正面（封面主图）", cover_rel,
-        None if cover_rel else "无 part_color 分色图：变体页点「渲这版」生成（需 Blender）")
+        None if cover_rel else "无 part_color 分色图：变体页点「渲这版」生成（需 Blender）",
+        base=tool_root)
     out[-1]["views"] = views[:8]
 
     # ── S1–S2 / S2–S3 / S5：严格 reports/<stage>/<adir>/ ──
@@ -410,8 +416,8 @@ def _renders_for(root: Path, d: Path, data: dict | None) -> list:
     ):
         sub = reports / role / adir
         hit = next((p for p in sorted(sub.glob(pat))), None) if sub.is_dir() else None
-        add(stage, role, label, hit.relative_to(root).as_posix() if hit else None,
-            None if hit else f"无 {role} 读数：{role} 目录为空")
+        add(stage, role, label, hit.relative_to(tool_root).as_posix() if hit else None,
+            None if hit else f"无 {role} 读数：{role} 目录为空", base=tool_root)
         if hit:
             out[-1]["count"] = len(list(sub.glob(count_pat)))
 
@@ -739,9 +745,16 @@ def load_adrs(root: Path) -> list:
 
 def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
                adrs: list | None = None, invar: bool = False,
-               bind_root: Path | None = None, bind_index: dict | None = None) -> dict:
+               bind_root: Path | None = None, bind_index: dict | None = None,
+               tool_root: Path | None = None) -> dict:
+    """`root` = 资产根（账本/指针/说明）；`tool_root` = 工具仓根（reports/docs）。
+
+    六仓分治前两者恒等，故旧代码全程用 `root`；分治后资产目录住 rigcheck-assets/
+    rigcheck-dist，而 reports 只住主仓的 `_rigcheck/`。混用会把 UV/贴图读数全数成 0。
+    """
     rec = {"dir": d.name, "flags": [], "actions": [], "out_of_layer": 0}
     pre_sha = pre_sha or {}
+    tool_root = effective_tool_root(root, tool_root)   # 显式 > 单仓探测 > REPO_ROOT（单源在 util）
 
     def flag(level, code, msg):
         rec["flags"].append({"level": level, "code": code, "msg": msg})
@@ -884,7 +897,7 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
     #      ② backup_manifest.sha256 —— 全树重算的快照，doctor 每次覆盖，只能证明
     #         「距上次重算以来没变」：真重导只要跑过一次 doctor 就会被洗成 copy_only。
     #    有 ① 时只用 ①；只有 ② 时判据降级并另发 STALE_NO_FROZEN_SHA（黄）。
-    sha_man = _load_sha_manifest(root)
+    sha_man = _load_sha_manifest(tool_root)
     for key in ("blend", "glb"):
         _check_file_staleness(rec["files"][key], files, "files", key,
                               pre_sha, sha_man, flag, rec["generated"], d.name)
@@ -1174,14 +1187,26 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
     # 台账 R21-F3）。契约：版本链里每个 S5 glb 件必须有 reports/uv/<资产>/<件名>_uv.json；
     # 缺失 → 黄标 + 补跑命令。陈旧判据只能用 mtime（uv JSON 无 sha 字段），故只进行动提示：
     # GLB 比读数新 = 重导后没重跑 glb_uv_peek。
-    uv_dir = root / "_rigcheck" / "reports" / "uv" / d.name
+    # 六仓分治：reports 只住工具仓，不能用资产根拼（根错位曾把 146 份读数全数成 0）。
+    uv_root = reports_root(tool_root)
+    uv_dir = uv_root / "uv" / d.name
     # 195：把「本资产有几份 UV 读数」记进 rec，供 viewer 的 UV 页门禁用——
     # 「指针 ≥S5」是阶段口径，但 UV 读数由 variant_scan 认 files.glb 指针跑，S4 指针件也常有读数
     # （实测 8 件有读数的资产里 5 件指针停在 S4，页面把有数据的资产全锁在门外）。
     rec["uv_reports"] = len(list(uv_dir.glob("*.json"))) if uv_dir.is_dir() else 0
+    if rec["uv_reports"] == 0:
+        # 静默 0 哨兵：权威根下没数，但资产根/主仓根下有 → 读数落错根或读侧挑错根。
+        #  viewer 认 uv_reports===0 置灰 UV 页，此前这类错位全程无一处报错。
+        stray = next((p for p in (root / "_rigcheck" / "reports" / "uv" / d.name,
+                                  REPO_ROOT / "_rigcheck" / "reports" / "uv" / d.name)
+                      if p != uv_dir and p.is_dir() and any(p.glob("*.json"))), None)
+        if stray:
+            flag("yellow", "UV_REPORTS_PATH_MISMATCH",
+                 f"权威 reports/uv/{d.name}/ 无读数，但 {repo_rel(stray) or stray} 下有 "
+                 f"{len(list(stray.glob('*.json')))} 份：读数落错根，viewer 的 UV 页会据此置灰")
     # 210：贴图结构读数计数（同 uv_reports 口径），供 viewer 贴图页门禁。
     # 读数由 glb_texture_peek.py --json 产出到 reports/texture/<资产>/。
-    tex_dir = root / "_rigcheck" / "reports" / "texture" / d.name
+    tex_dir = uv_root / "texture" / d.name
     rec["texture_reports"] = len(list(tex_dir.glob("*.json"))) if tex_dir.is_dir() else 0
     for v in rec["versions"]:
         if v["stage"] != 5 or ".glb" not in v["exts"]:
@@ -1190,7 +1215,7 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
         uj = uv_dir / f"{v['name']}_uv.json"
         if not uj.is_file():
             try:
-                uj_rel = str(uj.relative_to(root)).replace("\\", "/")
+                uj_rel = str(uj.relative_to(tool_root)).replace("\\", "/")
             except ValueError:
                 uj_rel = str(uj)
             _glb_rel = (v.get("dir") or f"{d.name}/绑定成品").replace("\\", "/")
@@ -1461,7 +1486,7 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
     # 对不上时不认领；多份读数按 mtime 取最新，并留全清单供界面标「非指针件」。
     seam_files = []
     try:
-        rep_dir = root / "_rigcheck" / "reports"
+        rep_dir = reports_root(tool_root)
         for f in sorted(rep_dir.glob("*_seam*.json")):
             try:
                 sd = json.loads(f.read_text(encoding="utf-8"))
@@ -1589,7 +1614,7 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
                 rec["actions"].append("交付成品丢失：找回原文件，或回 S2 重出（deliver --poses + --note）")
 
     # ── 渲染落点单一事实源（docs/158）：前端只读此清单，不再各页硬编码路径 ──
-    rec["renders"] = _renders_for(root, d, data)
+    rec["renders"] = _renders_for(root, d, data, tool_root)
     # ── 资产两级归属维度（docs/159）：服装 refs.outfits / 生成源目录名，只读派生 ──
     rec["outfits"], rec["generations"] = _dimensions_for(d, data, rec)
 
@@ -1837,8 +1862,12 @@ def scan_md_pointers(root: Path, invar: bool = False,
 
 
 def scan_tree(root: Path, invar: bool | None = None,
-              bind_root: Path | None = None) -> dict:
+              bind_root: Path | None = None,
+              tool_root: Path | None = None) -> dict:
     """全树状态。`bind_root` = 绑定件所在的另一个根（分层后资产与交付件物理分居）。
+
+    `tool_root` = 工具仓根（reports/docs 所在），默认 `REPO_ROOT`；与 `root`（被扫的资产根）
+    分开传，六仓分治后两者不再是同一个目录。
 
     没显式给时按布局推断（`auto_bind_root`）：账本与交付件住 rigcheck-dist 之后，
     `status rigcheck-assets` 不带参数也要跨根认账，否则删了资产仓的 asset.json 全线假红。
@@ -1893,7 +1922,8 @@ def scan_tree(root: Path, invar: bool | None = None,
         for d in gd:
             try:
                 assets.append(scan_asset(gr, d, pre_sha, adrs, invar=invar,
-                                         bind_root=bind_root, bind_index=bind_index))
+                                         bind_root=bind_root, bind_index=bind_index,
+                                         tool_root=tool_root))
             except Exception as e:
                 assets.append({"dir": d.name, "flags": [{"level": "yellow",
                               "code": "SCAN_ERROR", "msg": f"扫描失败: {e!r}"}],
