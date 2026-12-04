@@ -44,15 +44,16 @@ window.addEventListener("error", function (ev) {
 </header>
 
 <nav id="rail" data-testid="vw-rail" aria-label="阶段轴">
-  <div class="nav-label">工作流</div>
+  <div class="nav-label" data-testid="vw-rail-group-gen">生成侧 · S0–S3.5</div>
   <button data-testid="vw-tab-overview" data-tab="overview" data-tip="当前资产的状态、关键指标与下一步"><span class="nav-icon">◫</span><span class="nav-text">资产概览</span><span class="nav-stage">S0–S6</span></button>
   <button data-testid="vw-tab-refimg" data-tab="refimg" data-tip="素材：立绘、手办图、四视图与线稿"><span class="nav-icon">▣</span><span class="nav-text">素材</span><span class="nav-stage">S1</span></button>
   <button data-testid="vw-tab-variant" data-tab="variant" data-tip="变体：白模全量登记与 objdiff 对比"><span class="nav-icon">▤</span><span class="nav-text">变体</span><span class="nav-stage">S2</span></button>
   <button data-testid="vw-tab-uv" data-tab="uv" data-tip="贴图 UV：绑骨前的 UV→贴图桥（S3.5）；岛数/texel/材质分档判据属 S5 本地精修"><span class="nav-icon">◈</span><span class="nav-text">贴图 UV</span><span class="nav-stage">S3.5</span></button>
   <button data-testid="vw-tab-texture" data-tab="texture" data-tip="贴图与材质结构：PBR 槽位齐不齐、外链闭合、尺寸/2的幂/材质数·显存（docs/210）"><span class="nav-icon">◈</span><span class="nav-text">贴图材质</span><span class="nav-stage">S3.5</span></button>
+  <div class="nav-label secondary" data-testid="vw-rail-group-bind">绑定侧 · S4–S6</div>
   <button data-testid="vw-tab-defect" data-tab="defect" data-tip="形变：3D 超线边与接缝定位（绑骨出库后）"><span class="nav-icon">◇</span><span class="nav-text">形变</span><span class="nav-stage">S4</span></button>
   <button data-testid="vw-tab-anim" data-tab="anim" data-tip="动作：逐帧超线边与骨归因"><span class="nav-icon">▶</span><span class="nav-text">动作</span><span class="nav-stage">S4</span></button>
-  <div class="nav-label secondary">数据</div>
+  <div class="nav-label secondary" data-testid="vw-rail-group-data">数据</div>
   <button data-testid="vw-tab-ledger" data-tab="ledger" data-tip="台账：资产总览、进门分析、数据源与口径"><span class="nav-icon">≡</span><span class="nav-text">台账</span><span class="nav-stage">ALL</span></button>
   <div class="rail-spacer"></div>
   <div class="rail-note">结构可写 · 数值只读<br><span>新建/登记走抽屉与素材页 · 读数只认 Blender 探针</span></div>

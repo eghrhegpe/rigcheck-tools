@@ -706,6 +706,9 @@ function ledTab(sec) {
 document.querySelectorAll('.ltabs button').forEach(b => b.onclick = () => { ledTab(b.dataset.sec); syncUrl({}); });
 
 // F8 置灰：STAGE_MIN / STAGE_CMD → js/configs.js（拆分第四批）。
+// 743：灰牌改 aria-disabled+class（不再用原生 disabled）——原生 disabled 会把点击整个吞掉，
+// 「点了没反应」正是卡点的第一反馈形态；变体页 224 行同款教训（把原因放在看得见的地方）。
+// 灰因存 dataset.locktip，点击/回车走 toast 出灰因+解锁命令；方向键漫游不受影响。
 const _tip0 = {};   // 原始 tooltip 存一份，解除灰态时还原
 function applyGating() {
   const ptr = curAsset ? (curAsset.pointer ?? 0) : null;
@@ -727,8 +730,17 @@ function applyGating() {
         why = `本资产 0 份贴图结构读数：先跑 ${STAGE_CMD.texture}`;
       else if (k !== 'uv' && k !== 'texture' && ptr < STAGE_MIN[k]) why = `指针 S${ptr} ＜ S${STAGE_MIN[k]}：本页要 S${STAGE_MIN[k]} 后的读数。解锁：${STAGE_CMD[k] || '先推进阶段指针'}`;
     }
-    b.disabled = !!why;
-    b.dataset.tip = why ? `⛔ ${k === 'defect' ? '形变' : '此页'}灰：${why}` : _tip0[k];
+    if (why) {
+      b.classList.add('locked');
+      b.setAttribute('aria-disabled', 'true');
+      b.dataset.locktip = why;
+      b.dataset.tip = `⛔ ${k === 'defect' ? '形变' : '此页'}灰：${why}`;
+    } else {
+      b.classList.remove('locked');
+      b.removeAttribute('aria-disabled');
+      delete b.dataset.locktip;
+      b.dataset.tip = _tip0[k];
+    }
   }
 }
 function renderStepper() {
@@ -742,6 +754,8 @@ const TABFN = { overview: () => renderHome(), refimg: () => renderRefImg(), vari
   anim: () => renderAnim(), uv: () => renderUVPane(), texture: () => renderTexturePane() };
 document.querySelectorAll('#rail button[data-tab]').forEach(b => b.onclick = () => {
   const t = b.dataset.tab;
+  // 743：灰态点击不再被 disabled 吞掉，改成 toast 出灰因+解锁命令（aria-disabled 门控）
+  if (b.dataset.locktip) { toast('⛔ ' + b.dataset.locktip); return; }
   if (t === 'defect') {
     if (!curAsset) {
       // R12-F1：未选资产不落默认 DATA——静默渲染别人的 defect 是最危险的假读数
