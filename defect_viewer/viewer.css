@@ -562,6 +562,24 @@
   #toggles { display:grid; grid-template-columns:1fr 1fr; gap:6px 8px; margin-top:8px; }
   #toggles label { color:var(--muted); font-size:10px; cursor:pointer; }
   #toggles input { accent-color:#0891b2; }
+  /* 745：「显示图层」视觉重组（语义/契约零改动，纯视觉）——
+     ①组标签跨双列立分界（表面着色/基础层/叠加层/修饰），治 11 行平铺看不出哪些一伙；
+     ②dmode 四 radio 套分段 pill（.on/.off 由 setDMode/applyData JS 同步，与 vMode 同形；
+       radio 控件视觉隐藏但保留 DOM 与焦点，键盘方向键/读屏/checked 全不变，
+       焦点圈画在 label 上——:focus-within，别用 :has()（库内无先例）） */
+  #toggles .tg-group { grid-column:1/-1; color:#526178; font-size:9px; letter-spacing:.14em;
+    text-transform:uppercase; padding:3px 0 0; }
+  .dmode { grid-column:1/-1; display:grid; grid-template-columns:1fr 1fr; gap:5px; }
+  .dmode input { position:absolute; opacity:0; width:1px; height:1px; margin:-1px; }
+  .dmode label { position:relative; display:flex; align-items:center; justify-content:center;
+    border:1px solid var(--line); border-radius:7px; padding:5px 4px; background:#17212d;
+    transition:.15s; }
+  .dmode label span { font-size:10px; font-weight:600; }
+  .dmode label:hover { border-color:#3a4a61; color:var(--tx); }
+  .dmode label.on { background:#155e75; border-color:#0e7490; }
+  .dmode label.on span { color:#fff; }
+  .dmode label.off { opacity:.45; cursor:not-allowed; }
+  .dmode label:focus-within { outline:2px solid #67e8f9; outline-offset:1px; }
   #legend { color:var(--dim); font-size:9px; margin-top:8px; line-height:1.7; }
   /* 超线边读数表：折叠时是纯文本出口，展开时是长表——限高滚动，别把左侧栏撑爆 */
   #edgeTable { max-height:280px; overflow:auto; font-size:9px; }

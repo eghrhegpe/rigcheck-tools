@@ -403,9 +403,13 @@ const D_MODE_LABEL = { clay: '素模', heat: '顶点热力', comp: '连通块', 
 function setDMode(mode, quiet = false) {
   if (!D_MODES.includes(mode)) return;
   dmode = mode;
+  // 745：radio 控件视觉隐藏、外观交给 label（.on=选中、.off=本读数无该数据不可选）；
+  // 原生语义保留（checked/键盘/读屏照旧），这里只同步 label 类
   document.querySelectorAll('input[name="dmode"]').forEach(r => {
     const on = r.value === mode;
     r.checked = on;
+    const lb = r.closest('label');
+    if (lb) lb.classList.toggle('on', on);
   });
   applySurface();
   renderDefLegend();
@@ -416,6 +420,12 @@ function effDMode() {
   if (dmode === 'comp' && !compAttr) return 'heat';
   if (dmode === 'sus' && !susAttr) return 'heat';
   return dmode;
+}
+// 745：radio 视觉隐藏、外观在 label 上——灰态单源：disabled 与 label.off 同步
+// （radio disabled 本身仍在 DOM，键盘/读屏能感知不可用，.off 只是把它画灰）
+function dmodeOff(value, off) {
+  const r = document.querySelector(`input[name="dmode"][value="${value}"]`);
+  if (r) { r.disabled = off; r.closest('label')?.classList.toggle('off', off); }
 }
 // 744：形变页图例改动态（按「当前着色 + 当前激活叠层」重画，旧静态 #legend 图文无关）——
 // 着色行随 effDMode（回落态会注「已回落」）、热力标尺 #bar 仅 heat 显、叠层行随各 checkbox。
@@ -3329,8 +3339,8 @@ function applyData() {
     $('list').innerHTML = '';
     $('edgeTable').textContent = '无超线边读数（本读数没有网格快照）。';
     $('tPosed').disabled = true;
-    // 744：着色单选组——无网格快照时 comp/sus radio 灰掉（素模/热力仍可）
-    document.querySelectorAll('input[name="dmode"][value="comp"], input[name="dmode"][value="sus"]').forEach(r => r.disabled = true);
+    // 744/745：着色单选组——无网格快照时 comp/sus 灰掉（素模/热力仍可）
+    dmodeOff('comp', true); dmodeOff('sus', true);
     drawUV();
     return;
   }
@@ -3410,9 +3420,9 @@ function applyData() {
   }
   flagsAttr = fillAttr(flagArr, FLAG_COLOR);
   bandAttr = fillAttr(D.bands, Object.fromEntries(BAND_COLOR.map((c, i) => [i, c])));
-  // 744：本读数没有连通块/可疑件逐顶点数据时灰掉对应 radio（effDMode 回落 heat，图例会注明）
-  document.querySelector('input[name="dmode"][value="comp"]').disabled = !compAttr;
-  document.querySelector('input[name="dmode"][value="sus"]').disabled = !susAttr;
+  // 744/745：本读数没有连通块/可疑件逐顶点数据时灰掉对应 radio（外观走 label.off，effDMode 回落 heat，图例会注明）
+  dmodeOff('comp', !compAttr);
+  dmodeOff('sus', !susAttr);
 
   // 真实拓扑线框：edges 是 me.edges——四边面源不含对角线，四边形显示为四边形
   const wireGeo = new THREE.BufferGeometry();
