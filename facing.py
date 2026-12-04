@@ -36,6 +36,10 @@
   python _rigcheck/facing.py x.glb --json     # 机读
   blender -b --python _rigcheck/facing.py -- x.glb --json   # blender 内直接跑
 
+渲染侧另有一组**纯函数**（不 import bpy，可在 CPython 侧测）：`parse_front_axis` /
+`resolve_front` / `front_cam_offset` / `front_ortho_width` —— 「朝向 → 相机摆哪、取景多宽」。
+第一个消费者是 `anim_render.py`（R38-F56：它原先默认硬编码 +Y，脸朝 ±X 的件渲出侧视图当正面）。
+
 退出码：0=判得出；1=判不出（无骨架）。
 """
 import json
@@ -123,6 +127,67 @@ def detect_facing(arm):
         "note": "front 相机应放在 facing 一侧；本仓基准 = facing +Y（= 引擎 −Z，VRM 0.x，2026-11-30 定，见 docs/172）。"
                 "facing_spec_ok=朝向轴是否合规；l_side=左右骨标注是否 canonical（两量正交，勿混读，见 R35-F1）",
     }
+
+
+# ── 朝向 → 相机摆放（R38-F56）──────────────────────────────────────────────
+# 动因：`anim_render.py` 把正面轴默认写死 +Y，脸朝 ±X 的资产（`docs/103` 小春当时实测
+# 脸朝 ±X）不带 `--axis` 就跑 → 相机在 +Y 侧，等于从侧方拍「正面」，而 `pose_render` /
+# `shot_turnaround` 早已走 detect_facing。把「显式覆盖 → 骨架判据 → 交付基准回退」的优先级
+# 与相机位移一并收在这里，免得下一个渲染脚本再各写一遍（写死一次就复现一次 `docs/125` 的渲反）。
+FRONT_AXES = {"+X": (1.0, 0.0), "-X": (-1.0, 0.0), "+Y": (0.0, 1.0), "-Y": (0.0, -1.0)}
+FRONT_FALLBACK = (0.0, 1.0)   # 本仓交付基准 = facing +Y（`docs/172`：Blender +Y = 引擎 −Z）
+
+
+def parse_front_axis(value):
+    """`--axis` 值 → (水平单位向量, 规范化标签)；非法 → (None, 原因)。
+
+    只认水平四向：±Z 是上下，不是「脸朝哪边」——front=±Z 时 side/back 向量会退化成零向量，
+    相机落包围盒中心、视线零向量，静默渲废图（R38-F51 在 shot_turnaround 实锤过）。
+    裸写 `X` / `y` 按正方向理解（历史命令行只有单字母）。
+    """
+    s = (value or "").strip().upper()
+    if not s:
+        return None, "空值"
+    if s[0] not in "+-":
+        s = "+" + s
+    if s in FRONT_AXES:
+        return FRONT_AXES[s], s
+    return None, f"{value!r} 不是水平正面轴（只认 {'/'.join(FRONT_AXES)}）"
+
+
+def resolve_front(arm, override=None):
+    """正面朝向：显式覆盖优先 → 骨架脚趾骨判据 → 交付基准 +Y 回退。
+
+    返回 `(front2d, source, note)`。source 是来源标签（写进日志，事后能分辨「自动判的」
+    还是「人指定的」）；note 非空表示走了回退，值是原因。
+    """
+    if override:
+        vec, detail = parse_front_axis(override)
+        if vec is not None:
+            return vec, f"override({detail})", ""
+        return FRONT_FALLBACK, "fallback(+Y)", f"--axis {detail}，回退 +Y"
+    try:
+        info = detect_facing(arm)
+    except Exception as e:                       # noqa: BLE001 —— 判据崩了不该让整次渲染失败
+        info = {"ok": False, "reason": f"判据异常: {e}"}
+    if info.get("ok"):
+        f = info["facing_vec"]
+        return (float(f[0]), float(f[1])), f"rig({info['facing']} via {info['toe_bone']})", ""
+    return FRONT_FALLBACK, "fallback(+Y)", str(info.get("reason") or "判不出朝向")
+
+
+def front_cam_offset(front, dist, back=False):
+    """相机相对取景中心的水平位移：从 front 侧看过来；back=True 换到对面。"""
+    s = -1.0 if back else 1.0
+    return (front[0] * s * dist, front[1] * s * dist, 0.0)
+
+
+def front_ortho_width(size, front):
+    """正交相机横向取景宽度 = 垂直于视线的那个水平轴跨度。
+
+    脸朝 ±X 时画面横轴是 Y —— 仍按 `max(size.x, size.z)` 取景会把 Y 方向的肩宽裁掉。
+    """
+    return size[1] if abs(front[0]) > 0.5 else size[0]
 
 
 def analyze_scene():

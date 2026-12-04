@@ -2,7 +2,12 @@
 
     blender -b asset.blend -P _rigcheck/anim_render.py -- \
         --action idle --start 1 --end 96 --fps 24 \
-        --outdir _rigcheck/reports/anim_video --tag congyu_idle
+        --outdir _rigcheck/reports/anim_video --tag congyu_idle \
+        [--axis +X|-X|+Y|-Y] [--face front|back]
+
+正面轴默认**按骨架脚趾骨自动判**（`facing.detect_facing`，与 pose_render/shot_turnaround
+同源），`--axis` 只作显式覆盖。R38-F56 前这里默认硬编码 +Y：脸朝 ±X 的资产不带 --axis
+直接跑，相机在 +Y 侧 → 从侧方拍「正面」，画面没有任何报错。
 
 用途：动画探针给的是跨帧 mm 数字，视频给的是「能不能当成品看」。本脚本只把动作
 逐帧渲出来拼成视频，不判质量（质量判据见 *_anim.json 的 max_mm/over）。
@@ -19,6 +24,7 @@ from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from riglib import pick_armature, mesh_children, bind_action, clear_pose  # noqa: E402
+from facing import resolve_front, front_cam_offset, front_ortho_width  # noqa: E402
 
 
 def opts():
@@ -37,8 +43,11 @@ def opts():
     return kv
 
 
-def setup_camera(scene, meshes, o):
-    """正交相机按联合包围盒取景（含动作位移后的包围盒留余量）。o 用于读 --face。"""
+def setup_camera(scene, meshes, arm, o):
+    """正交相机按联合包围盒取景（含动作位移后的包围盒留余量）。
+
+    正面轴与布光都跟骨架朝向走（`--axis` 仅作显式覆盖），不再按 +Y 写死。
+    """
     cam = bpy.data.objects.get("anim_cam") or bpy.data.objects.new("anim_cam", bpy.data.cameras.new("anim_cam"))
     if cam.name not in scene.collection.objects:
         scene.collection.objects.link(cam)
@@ -56,20 +65,20 @@ def setup_camera(scene, meshes, o):
     span = max(size.x, size.y, size.z)
 
     # 用 to_track_quat 让相机自动朝向 center（手算 rotation_euler 极易翻）。
-    # 各资产朝向不同（芳乃脸朝 ±Y，小春脸朝 ±X）→ --axis 选轴，--face 选正/背。
-    # front 视角 = 相机在"正脸那一侧"看过去。
+    # 正面轴：--axis 显式覆盖 → 骨架脚趾骨自动判（与 pose_render/shot_turnaround 同源）
+    # → 交付基准 +Y 兜底。R38-F56 前这里是 `axis = o.get('axis', 'Y')` 硬编码：脸朝 ±X
+    # 的资产不带 --axis 直接跑，相机在 +Y 侧，等于从侧方拍「正面」且不报错。
     dist = span * 3.0
-    axis = o.get("axis", "Y").upper()          # Y 或 X
+    front, fsrc, why = resolve_front(arm, o.get("axis"))
     back = o.get("face", "front") == "back"
-    if axis == "Y":
-        sign = -1 if back else 1               # front: +Y 侧看 -Y
-        cam_loc = center + Vector((0, sign * dist, 0))
-    else:                                       # X
-        sign = -1 if back else 1
-        cam_loc = center + Vector((sign * dist, 0, 0))
+    cam_loc = center + Vector(front_cam_offset(front, dist, back))
     cam.location = cam_loc
     cam.rotation_euler = (center - cam_loc).to_track_quat("-Z", "Y").to_euler()
-    cam.data.ortho_scale = max(size.x, size.z) * 1.2
+    # 横向取景按「垂直于视线的水平轴」算：脸朝 ±X 时画面横轴是 Y，仍用 size.x 会裁掉肩宽。
+    cam.data.ortho_scale = max(front_ortho_width(size, front), size.z) * 1.2
+    print(f"CAM front={front} source={fsrc} face={'back' if back else 'front'} "
+          f"loc=({cam_loc.x:.2f},{cam_loc.y:.2f},{cam_loc.z:.2f}) ortho={cam.data.ortho_scale:.2f}"
+          + (f"  ⚠ {why}" if why else ""))
 
     # 三点布光 + 亮白世界背景（此前无布光 → 发灰像塑料人偶）
     world = scene.world or bpy.data.worlds.new("anim_bg")
@@ -80,23 +89,27 @@ def setup_camera(scene, meshes, o):
         bg.inputs[0].default_value = (0.85, 0.85, 0.85, 1)
         bg.inputs[1].default_value = 1.0
 
-    # 主光（key）从正面上方打（正脸在 +Y 侧 → key 从 +Y 上方照向 -Y）
+    # 主光（key）从正面上方打：位置跟着 front 走（原先写死在 +Y，脸朝 ±X 的件等于侧光）
     key_data = bpy.data.lights.new("anim_key", "SUN")
     key_data.energy = 4.0
     key_data.angle = radians(30)
     key = bpy.data.objects.new("anim_key", key_data)
     scene.collection.objects.link(key)
-    key.rotation_euler = (radians(60), 0, radians(-15))
+    key_loc = center + Vector((front[0] * span * 1.5, front[1] * span * 1.5, span * 1.5))
+    key.location = key_loc
+    key.rotation_euler = (center - key_loc).to_track_quat("-Z", "Y").to_euler()
 
-    # 补光（fill）从 -Y 侧补阴影面
+    # 补光（fill）从背面偏一侧补阴影面（side = 解剖左手，与 facing 同定义）
     fill_data = bpy.data.lights.new("anim_fill", "AREA")
     fill_data.energy = 150
     fill_data.size = 2.0
     fill = bpy.data.objects.new("anim_fill", fill_data)
     scene.collection.objects.link(fill)
-    fill.location = center + Vector((-1.2, -1.0, 0.3))  # -Y 侧，与 key 对着补阴影
-    direction = center - fill.location
-    fill.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
+    side = (-front[1], front[0])
+    fill_loc = center + Vector((-front[0] * 1.2 + side[0] * 1.0,
+                                -front[1] * 1.2 + side[1] * 1.0, 0.3))
+    fill.location = fill_loc
+    fill.rotation_euler = (center - fill_loc).to_track_quat("-Z", "Y").to_euler()
 
     return cam
 
@@ -145,7 +158,7 @@ def main():
     # 白底 + EEVEE 带材质（布光/背景已在 setup_camera 里设）
     scene.render.engine = "BLENDER_EEVEE"
 
-    setup_camera(scene, meshes, o)
+    setup_camera(scene, meshes, arm, o)
     size = int(o.get("size", 768))
     scene.render.resolution_x = size
     scene.render.resolution_y = size
