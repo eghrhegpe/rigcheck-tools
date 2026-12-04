@@ -33,6 +33,11 @@ import { createUvPane } from './js/uv.js';
 import { createTexturePane } from './js/texture.js';
 
 let q = new URLSearchParams(location.search);   // syncUrl() 会随就地换数据/切资产重建（R13-F7）
+// 12-04：深链首值单独冻结——syncUrl 会在首屏渲染期重建 q（姿态 off/off 等），
+// 重建后 q 里已无原始 outfit/gen 深链；setAsset 初始化必须读这一份，否则
+// 「S3.5 卡默认落点」会把显式 ?outfit= 深链顶掉（实测校服深链被私服覆盖）。
+const Q_INIT = new URLSearchParams(location.search);
+let _setAssetFirstCall = true;
 const $ = id => document.getElementById(id);
 
 // 右侧合并面板当前 tab（panelTab）→ js/ui.js 内部状态（拆分第五批），外部经 ui.panelTab() 读。
@@ -2694,10 +2699,23 @@ if (apiOK) {
     // 12-04：服装初值必须落在**有可见生成源**的那套上——asset.json 的 files.primary_outfit
     // 可能是历史死值（丛雨=常服，但 5 个 generation 全是和服/居家服/校服/神刀服），
     // 直接取 outfits[0] → visibleGens() 空 → curGen=null → renderVariant 把全库 19 卡铺出来。
-    const oStmt = q.get('outfit'), gStmt = q.get('gen');
+    // 首次初始化读冻结深链 Q_INIT（见模块顶）：syncUrl 在首屏渲染期会重建 q，
+    // 原始 ?outfit=/?gen= 已丢，读 q 会让 S3.5 卡默认落点顶掉显式深链。
+    // 首次之后读 q——用户手动切换/换资产要按当前 URL 走，不能被初始深链钉死。
+    const _srcQ = _setAssetFirstCall ? Q_INIT : q;
+    _setAssetFirstCall = false;
+    const oStmt = _srcQ.get('outfit'), gStmt = _srcQ.get('gen');
     const allOutfits = curAsset.outfits || [];
     const pickOutfit = allOutfits.some(o => o.name === oStmt) ? oStmt : null;
-    curOutfit = pickOutfit || allOutfits.find(o => visibleGensFor(curAsset, o.name).length)?.name
+    // 12-04：无深链时优先落 S3.5 卡登记的服装（status_scan 已按 outfits 校验后带出 s35_outfit）。
+    // 卡是贴图观感归属的权威；默认落错服装会让 S3.5 tab 永远只剩一句「切到 X」，12 项登记全看不到。
+    // 前端再校验一次合法性与可见生成源——手写卡的死值不能复现常服那个坑（curGen=null → 全铺）。
+    const s35Name = curAsset.s35_outfit;
+    const s35Pick = !pickOutfit && s35Name
+      && allOutfits.some(o => o.name === s35Name)
+      && visibleGensFor(curAsset, s35Name).length ? s35Name : null;
+    curOutfit = pickOutfit || s35Pick
+      || allOutfits.find(o => visibleGensFor(curAsset, o.name).length)?.name
       || allOutfits[0]?.name || null;
     // docs/713：深链的 gen 必须在该服装可见源里；否则回退到第一个可见源。
     const vg = visibleGens();

@@ -160,6 +160,46 @@ class T4_variant读数不随资产根漂(unittest.TestCase):
             self.assertEqual(key(a), key(b), "换资产根后基准版聚合结果变了")
 
 
+class T5_S35卡归属带出(unittest.TestCase):
+    """S3.5 卡登记的服装带进 status rec，供前端默认落点对齐；死值不许污染。"""
+
+    def _tree(self, td, s35_outfit):
+        base = Path(td)
+        tool = base / "tool"
+        leaf = tool / "rigcheck-assets"
+        a = _asset_json(leaf)
+        aj = json.loads((a / "asset.json").read_text(encoding="utf-8"))
+        aj["files"]["primary_outfit"] = "校服"
+        aj["refs"] = {"outfits": {"私服": {}}}
+        (a / "asset.json").write_text(json.dumps(aj, ensure_ascii=False), encoding="utf-8")
+        (a / "S3.5检查.json").write_text(json.dumps({
+            "schema": "s35-bridge-check/v1", "outfit": s35_outfit,
+            "checks": [{"id": "uv_saved", "status": "pass"}],
+        }, ensure_ascii=False), encoding="utf-8")
+        return tool, leaf
+
+    def test_registered_outfit_is_exposed(self):
+        with tempfile.TemporaryDirectory() as td:
+            tool, leaf = self._tree(td, "私服")
+            rec = status_scan.scan_tree(leaf, invar=False, tool_root=tool)["assets"][0]
+            self.assertEqual([o["name"] for o in rec["outfits"]], ["校服", "私服"])
+            self.assertEqual(rec.get("s35_outfit"), "私服")
+
+    def test_stale_outfit_is_dropped(self):
+        with tempfile.TemporaryDirectory() as td:
+            tool, leaf = self._tree(td, "居家服")   # 卡写死旧服装，asset 里没有
+            rec = status_scan.scan_tree(leaf, invar=False, tool_root=tool)["assets"][0]
+            self.assertNotIn("s35_outfit", rec)
+
+    def test_no_card_stays_absent(self):
+        with tempfile.TemporaryDirectory() as td:
+            tool = Path(td) / "tool"
+            leaf = tool / "rigcheck-assets"
+            _asset_json(leaf)
+            rec = status_scan.scan_tree(leaf, invar=False, tool_root=tool)["assets"][0]
+            self.assertNotIn("s35_outfit", rec)
+
+
 if __name__ == "__main__":
     from rigcheck_util import ensure_utf8_stdio
     ensure_utf8_stdio()          # GBK 控制台直跑：断言消息里的 ✓⚠→ 会抛 UnicodeEncodeError（docs/143 #6）

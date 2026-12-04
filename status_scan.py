@@ -1047,12 +1047,14 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
         if (_base / "S3.5检查.json").is_file():
             _s35p = _base / "S3.5检查.json"
             break
+    _s35_outfit = None   # 12-04：卡登记的服装，供前端默认落点对齐（1642 行 _dimensions_for 后校验）
     if _s35p is not None:
         try:
             _s35 = json.loads(_s35p.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             flag("yellow", "S35_CHECK_BAD", "S3.5检查.json 解析失败——贴图观感登记表损坏")
         else:
+            _s35_outfit = str(_s35.get("outfit") or "").strip() or None
             _rows = [c for c in (_s35.get("checks") or []) if isinstance(c, dict)]
             # 未结清 = status 未 pass 或 verdict 仍是「有嫌疑/不确定」。
             # 后者防手改表把 status 写成 pass、却留着 suspect 的三态（写回端点本身不会产生这种组合）。
@@ -1640,6 +1642,10 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
     rec["renders"] = _renders_for(root, d, data, tool_root)
     # ── 资产两级归属维度（docs/159）：服装 refs.outfits / 生成源目录名，只读派生 ──
     rec["outfits"], rec["generations"] = _dimensions_for(d, data, rec)
+    # 12-04：S3.5 卡登记的服装带出给前端做默认落点（卡是观感归属权威；默认落错服装会让卡永远空）。
+    # 只在它是本资产合法服装时采信——手写 JSON 的死值不能污染前端选择器（同 primary_outfit 死值教训）。
+    if _s35_outfit and any(o.get("name") == _s35_outfit for o in rec["outfits"]):
+        rec["s35_outfit"] = _s35_outfit
 
     # ── R33-F3 五态细分（2026-12-02 拍板落地）：显示层派生，不改 asset.json 的 status ──
     # PASS_WITH_LIMITS 语义过载（中间件结构完整 ≠ 可投入游戏）：按 files 块派生 status_class。
