@@ -167,8 +167,9 @@ export function createUvPane(ctx) {
           <td>${s.uv_islands}</td><td>${(s.flags || []).join(', ') || ''}</td></tr>`;
       return `<div class="uv-area-item" data-i="${k}" ${k ? 'hidden' : ''}>
       <h4>UV 面积预算 · ${esc(stem)} <span class="dim">${t.shells ?? '—'} 壳 / ${t.uv_islands ?? '—'} 岛(焊后) / 中位密度 ${dens} px/cm(4K)</span></h4>
-      <img class="uv-area-img" data-testid="vw-uv-area-img" src="${esc(png)}" width="520" height="560"
-        alt="连通件渲染图：模型三视，每个 0.1mm 焊后 3D 连通壳一色，大件标号，上部碎壳候选标红">
+      <div class="uv-area-legend" data-testid="vw-uv-area-legend">颜色 = 该壳 3D 面积份额（蓝小→黄棕大）；红 = 上部碎壳候选；编号 = 最大 12 壳。密度过/欠分配见下表 flags 列。</div>
+      <img class="uv-area-img" data-testid="vw-uv-area-img" src="${esc(png)}" width="520"
+        alt="连通件渲染图：模型三视，每个 0.1mm 焊后 3D 连通壳一色（蓝小→黄棕大），大件标号，上部碎壳候选标红">
       <div class="uv-area-hint uv-map-note" hidden>连通件图不在盘（PNG 不进库）。本地出图（**与这份 json 同目录同 stem**，否则 GUI 仍判缺）：
         <code>python _rigcheck\\uv_area_budget.py ${esc(ab.file || '')} --png ${esc(jpath.replace(/\.json$/, '.png'))} --json ${esc(jpath)}</code>
         （texel density 相对全件中位，&gt;1 拿超额像素；碎壳是几何属性，UV 改不了）</div>
@@ -186,6 +187,38 @@ export function createUvPane(ctx) {
     return `<section class="uv-area" data-testid="vw-uv-area-wrap">
       <h4>UV 面积预算 <span class="dim">连通件密度横评（选版「哪个部位更清楚」给用户拍板的图；与上方 GLB 三问不同源，别混读）</span></h4>
       ${pick}${html}</section>`;
+  }
+
+  /* OBJ 生成源 UV 读数（2026-12-04）：判读页只认 GLB 交付件三问（rev/.glb），24 份 OBJ 源
+     uv_peek 读数被滤掉，只在判读页留一行「已隐去 N 份」——六份私服生成源文件明明有读数
+     却看不到，等于白跑。这里把被滤的份数原样列在源选版 tab：无 rev/无三问字段，只给
+     岛数/vt/工具口径，明示「不是 GLB 三问、不能混进观感判定」，按文件名排序方便按版本找。 */
+  function renderObjSources(uv, glbRs) {
+    const all = uv.reports || [];
+    const glbSet = new Set(glbRs.map(x => x.file));
+    const objs = all.filter(x => !glbSet.has(x.file) && !(x.rev) && !String(x.file || '').toLowerCase().endsWith('.glb'));
+    if (!objs.length) return '';
+    objs.sort((a, b) => String(a.file || '').localeCompare(String(b.file || '')));
+    const rows = objs.map(x => {
+      const name = String(x.file || '').split('/').pop().replace(/_uv\.json$/, '');
+      const isl = x.uv_islands ?? '—';
+      return `<tr data-testid="vw-uv-obj-row"><td>${esc(name)}</td><td>${esc(isl)}</td>
+        <td>${esc(x.vt ?? '—')}</td><td>${esc(x.tool || 'uv_peek.py')}</td></tr>`;
+    }).join('');
+    const groups = {};
+    objs.forEach(x => {
+      const name = String(x.file || '').split('/').pop().replace(/_uv\.json$/, '');
+      const key = name.replace(/[-_]v\d+.*$/i, '') || name;
+      groups[key] = (groups[key] || 0) + 1;
+    });
+    const gtxt = Object.entries(groups).map(([k, n]) => `${esc(k)} ×${n}`).join(' · ');
+    return `<section class="uv-objsrc" data-testid="vw-uv-objsrc">
+      <h4>OBJ 生成源 UV 读数 <span class="dim">${objs.length} 份 · 三问表未收，此处补全（岛数/vt 是 uv_peek 口径，不能当 GLB 观感判据）</span></h4>
+      <div class="uv-objsrc-note">判读页只列 GLB 交付件（有 rev/三问字段）；OBJ 源读数没有 texel/材质/显存，混进表会出全 — 垃圾行。
+        要看白模岛数就看这里，或到变体页「UV 岛数」块；要判贴图糊不糊仍以判读页 GLB 三问为准。</div>
+      <div class="uv-objsrc-groups">${gtxt}</div>
+      <table class="pt uv-tbl"><tr><th>生成源文件</th><th>UV 岛</th><th>vt</th><th>工具</th></tr>${rows}</table>
+    </section>`;
   }
 
   /* 缺图 onerror + 面积预算版切换：PNG 不进库，主流程与「无 GLB 三问」早退分支共用。
@@ -232,7 +265,7 @@ export function createUvPane(ctx) {
       <button type="button" class="uv-resbar-i ${cls}" data-gototab="bridge" data-testid="vw-uv-resbar-s35"
         title="切到 S3.5 桥接 tab 看逐项检查">S3.5 桥接 <b>${esc(s35Txt)}</b> →</button>
       <button type="button" class="uv-resbar-i ${nArea ? 'ok' : 'off'}" data-gototab="area"
-        data-testid="vw-uv-resbar-area" title="切到源选版 tab 看连通件面积预算图">源选版 <b>${nArea ? nArea + ' 份' : '无读数'}</b> →</button>
+        data-testid="vw-uv-resbar-area" title="切到源选版 tab 看面积预算图与被隐去的 OBJ 源读数">源选版 <b>${nArea ? nArea + ' 份面积预算' : '无面积预算'}</b> →</button>
       <span class="uv-resbar-branch" data-testid="vw-uv-branch-note"
         title="docs/730：整模走 S3.5a Smart UV→S3.5b 贴图；拆分件 S3.6 直接贴图。贴图是两条分支共同下游，UV 只属整模分支">
         分支：贴图是共同下游，UV 只属整模（docs/730）</span>
@@ -279,7 +312,7 @@ export function createUvPane(ctx) {
     // S3.5 桥接与面积预算各有独立 tab：即使无 GLB 三问，也照常渲染（OBJ 源选版不依赖 GLB 读数）
     const s35 = await renderS35Bridge(dir, rs);
     bridge.innerHTML = s35.html;
-    area.innerHTML = renderAreaBudgets(uv);
+    area.innerHTML = renderAreaBudgets(uv) + renderObjSources(uv, rs);
     bindUvExtras(area);   // 面积预算缺图 onerror / 版切换（PNG 不进库）
     if (!rs.length) {
       body.innerHTML = `${resourceBar(s35, uv)}<div class="guide">该资产指针 GLB 尚无 UV 读数。登记：<br>
@@ -502,8 +535,28 @@ export function createUvPane(ctx) {
       return { i, x, y, px: h.px_per_m, xyz, area: h.area_pct, band: bandLabel(y),
                color: b.c, tag: b.t, ratio, below: b.t === '会糊' };
     });
+    // 正视图叠点（2026-12-04）：后端 _uv_hot_view 给出底图 + 每点屏幕百分比。
+    // 与身高带同源同序（同一 hot 数组），颜色/选中态共用 uvBand()，两张图点同一个岛。
+    // 没有底图（无 shots / GLB / bbox）就不渲染，退回身高带——不空挂一张坏图。
+    const hv = cur.r.hot_view;
+    const view = hv && hv.points && hv.points.length
+      ? `<div class="uv-hot-view" data-testid="vw-uv-hot-view">
+         <div class="uv-hot-view-cap">标准正视图 · 热区示意叠点 <span class="dim">同一岛与左侧身高带同色</span></div>
+         <div class="uv-hot-view-canvas" role="img" aria-label="正视图叠加热区点：点击圆点看该岛详情">
+           <img src="${esc(hv.front)}" alt="交付 GLB 标准正视图" loading="lazy">
+           ${hv.points.map((q, i) => {
+             const b = uvBand(q.px_per_m || 0);
+             const below = b.t === '会糊';
+             return `<button type="button" class="hot ${i === _uvHotIdx ? 'on' : ''} ${below ? '' : 'above'}"
+               data-testid="vw-uv-hot-vpt" data-i="${i}" title="#${i} ${bandLabel((q.xyz || [])[1] || 0)} ${q.px_per_m}px/m ${b.t}"
+               style="left:${q.px}%; top:${q.py}%; background:${b.c}"><span>${i + 1}</span></button>`;
+           }).join('')}
+         </div>
+         <div class="uv-hot-view-note">${esc(hv.scale_note || '')}</div>
+       </div>` : '';
     $('uvHotBody').innerHTML =
-      `<div class="uv-band" data-testid="vw-uv-hot-band" role="img" aria-label="热区身高带投影">
+      `${view}
+     <div class="uv-band" data-testid="vw-uv-hot-band" role="img" aria-label="热区身高带投影">
        <div class="axis"></div>
        ${BAND5.map((b, k) => `<span class="lbl" style="bottom:${(BAND_EDGES[k] + BAND_EDGES[k + 1]) / 2 * 100}%">${b}</span>`).join('')}
        ${pts.map(p => `<div class="hot ${p.i === _uvHotIdx ? 'on' : ''} ${p.below ? '' : 'above'}" data-testid="vw-uv-hot-pt" data-i="${p.i}"

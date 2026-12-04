@@ -1166,6 +1166,127 @@ def _partmap(adir):
     return out
 
 
+def _glb_bbox(fp):
+    """GLB 全部 POSITION accessor 的联合包围盒（min/max 三元组），纯 stdlib 只读 JSON chunk。
+    用途：UV 热区投影到正视图——shot_turnaround 按 mesh bbox 取景，只有同一口径才能把
+    center_xyz_m 落到图上正确位置。节点变换不读（交付 GLB 的 mesh 节点多为单位阵；读错
+    比不读更糟，故缺变换时只取 accessor 原始范围并在 hot_view.scale_note 里披露）。
+    返回 (lo, hi) 或 None。open 一律 with、解码 replace，沿用 _glb_skins 口径。"""
+    try:
+        with open(fp, "rb") as f:
+            if f.read(4) != b"glTF":
+                return None
+            f.read(8)
+            clen, ctype = struct.unpack("<II", f.read(8))
+            if ctype != 0x4E4F534A or clen > 200_000_000:
+                return None
+            doc = json.loads(f.read(clen).decode("utf-8", "replace"))
+        accs = doc.get("accessors") or []
+        lo = [float("inf")] * 3
+        hi = [float("-inf")] * 3
+        hit = 0
+        for m in doc.get("meshes") or []:
+            for pr in m.get("primitives") or []:
+                ai = (pr.get("attributes") or {}).get("POSITION")
+                if ai is None or ai >= len(accs):
+                    continue
+                a = accs[ai]
+                mn, mx = a.get("min"), a.get("max")
+                if not mn or not mx or len(mn) < 3 or len(mx) < 3:
+                    continue
+                hit += 1
+                for k in range(3):
+                    lo[k] = min(lo[k], float(mn[k]))
+                    hi[k] = max(hi[k], float(mx[k]))
+        return (lo, hi) if hit else None
+    except Exception:
+        return None
+
+
+def _find_asset_glb(adir, stem):
+    """按 stem 找交付 GLB：资产根直属 → asset.json 的 files.glb / outfits[].glb 指针。
+    交付 GLB 多在「校服/绑定工作区（tripo-p2.0）/」这类深层目录（asset.json 指针带完整
+    资产相对路径），只认根直属会让绝大多数件的热区投影静默失效（2026-12-04 芳乃实测）。"""
+    hit = _asset_file(adir, stem + ".glb")
+    if hit:
+        return hit
+    try:
+        rec = _status_asset(adir) or {}
+        aj = _asset_file(adir, "asset.json")
+        if not aj:
+            return None
+        with open(aj, encoding="utf-8") as f:
+            d = json.load(f)
+        files = d.get("files") or {}
+        cands = [files.get("glb")]
+        cands += [(o or {}).get("glb") for o in (files.get("outfits") or {}).values()]
+        for rel in cands:
+            if not rel or os.path.splitext(os.path.basename(str(rel)))[0].lower() != stem.lower():
+                continue
+            norm = str(rel).replace("\\", "/")
+            # 指针可能是「资产/子目录/件.glb」或纯资产内相对路径；两种都试
+            if norm.startswith(adir + "/"):
+                sub = norm[len(adir) + 1:]
+            else:
+                sub = norm
+            found = _asset_file(adir, sub)
+            if found:
+                return found
+    except Exception:
+        pass
+    return None
+
+
+def _uv_hot_view(adir, stem, hot):
+    """热区投影到标准正视图：给出底图 URL + 每个点的屏幕百分比坐标与身高带。
+    没有底图 / GLB / bbox 时返回 None——定位页退回原 2D 身高带，不空挂。
+    口径（与 shot_turnaround.py 一致）：正方形正交相机、按 bbox 最长边 ×1.15 取景、
+    正脸在 +Y 侧（docs/172）；热区 center_xyz_m 是 glTF Y-up，屏幕 y 取身高轴翻转。
+    scale_note 披露两处近似（节点变换未读 / facing 未逐件判），避免图看着准就当尺子用。"""
+    front = os.path.join(REPORTS, "shots_" + stem, stem + "_front.png")
+    if not os.path.isfile(front):
+        return None
+    glb = _find_asset_glb(adir, stem)
+    if not glb:
+        return None
+    box = _glb_bbox(glb)
+    if not box:
+        return None
+    lo, hi = box
+    # 正交取景：中心 = bbox 中点，半幅 = max(span_x, span_y) / 2 * 1.15（glTF Y-up）
+    ctr = [(lo[k] + hi[k]) / 2 for k in range(3)]
+    half = max(hi[0] - lo[0], hi[1] - lo[1], 1e-6) / 2 * 1.15
+    pts = []
+    for h in hot or []:
+        xyz = h.get("center_xyz_m") or [0, 0, 0]
+        if len(xyz) < 2:
+            continue
+        # 屏幕 0~100%：x 向右为正；y 向上为正 → 屏幕 y 翻转
+        px = 50 + (float(xyz[0]) - ctr[0]) / half * 50
+        py = 50 - (float(xyz[1]) - ctr[1]) / half * 50
+        pts.append({"px": round(px, 1), "py": round(py, 1),
+                    "xyz": xyz, "px_per_m": h.get("px_per_m"), "area_pct": h.get("area_pct")})
+    return {"front": "/_rigcheck/reports/shots_" + stem + "/" + stem + "_front.png",
+            "points": pts, "half_m": round(half, 4), "center": [round(v, 4) for v in ctr],
+            "scale_note": "示意投影：按交付 GLB 顶点 bbox + 标准正交取景（×1.15 留白）算；"
+                          "未逐节点变换与逐件 facing，底图仅用于「糊岛在身体哪里」的目视定位，不作像素尺。"}
+
+
+def _uv_map_fallback(adir, base, c):
+    """读数 uvmap 空但同 stem 的 PNG 在盘 → 补登记路径（reports 是生成物不进库，只能在
+    读侧兜底；改 JSON 会被下次重跑冲掉，2026-12-04 芳乃实测）。返回新 c，不改源文件。"""
+    if c.get("uvmap"):
+        return c
+    stem = base[:-5] if base.lower().endswith(".json") else base
+    if stem.lower().endswith("_uv"):            # 读数名 <件>_uv.json → 图名 <件>_uvmap.png
+        stem = stem[:-3]
+    png = stem + "_uvmap.png"
+    if not os.path.isfile(os.path.join(REPORTS, "uv", adir, png)):
+        return c
+    return {**c, "uvmap": "_rigcheck/reports/uv/" + adir + "/" + png,
+            "uvmap_note": (str(c.get("uvmap_note") or "") + " 此图为同 stem 在盘读数补登记（JSON 字段曾漏写）。").strip()}
+
+
 def _uvreports(adir):
     out = {"asset": adir, "reports": [], "area_budgets": [], "error": None}
     err = _asset_dir_ok(adir)
@@ -1186,6 +1307,13 @@ def _uvreports(adir):
             else:
                 # GLB/OBJ 三问读数：默认 file 用 JSON 路径，读数自带的输入件名 file 可覆盖
                 # （uv.js 按输入件名匹配指针件，B4 归口契约）。
+                c = _uv_map_fallback(adir, base, c)
+                # 热区正视图投影：只在 GLB 件 + 有热区时算（OBJ 源无 world 坐标/无标准三视图）
+                if str(c.get("file", "")).lower().endswith(".glb") and c.get("worst_islands_world"):
+                    hv = _uv_hot_view(adir, os.path.splitext(str(c["file"]).split("/")[-1])[0],
+                                      c["worst_islands_world"])
+                    if hv:
+                        c = {**c, "hot_view": hv}
                 out["reports"].append({"file": "/_rigcheck/reports/uv/" + adir + "/" + base,
                                        "mtime": os.path.getmtime(fp), **c})
         except Exception:
@@ -1418,8 +1546,10 @@ class Handler(SimpleHTTPRequestHandler):
             need = True
             if os.path.isfile(out) and os.path.getmtime(out) >= max(os.path.getmtime(x) for x in deps):
                 try:
-                    # schema 升级（新增 facing 字段）后旧缓存缺该键 → 重生成，别让前端拿到无朝向的旧 JSON
-                    need = "facing" not in json.loads(_raw_json_bytes(out))
+                    # schema 升级后旧缓存缺字段 → 重生成，别让前端拿到残缺读数。
+                    # facing(2026-12-01) / uv_density(2026-12-04)：前者朝向判据，后者逐顶点 UV 密度热力图。
+                    _cached = json.loads(_raw_json_bytes(out))
+                    need = any(k not in _cached for k in ("facing", "uv_density"))
                 except Exception:
                     need = True
             if need:
