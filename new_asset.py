@@ -42,6 +42,50 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent   # 仓库根（工具在 _rigcheck/ 里）
 
+
+def default_asset_root() -> Path:
+    """新角色默认落点 = 资源区仓 rigcheck-assets（12-04 六仓口径修正）。
+
+    此前默认 ROOT（主仓），但主仓 .gitignore 白名单只收 md/json —— 参考图的
+    .gitkeep 与生成源字节全被吃掉，且紧接着跑 genintake 落点自检会被拦。
+    嵌套 B（仓内 rigcheck-assets）优先，平级 A（../rigcheck-assets）次之；
+    两者都不在时仍指嵌套位，让下面的落点校验报出「不在 git 仓内」而非静默建歪。
+    """
+    for cand in (ROOT / "rigcheck-assets", ROOT.parent / "rigcheck-assets"):
+        if cand.is_dir():
+            return cand
+    return ROOT / "rigcheck-assets"
+
+
+def check_asset_root(root: Path) -> None:
+    """落点自检（12-04）：只认资源区仓，防新角色建进主仓被 gitignore 静默吃掉。
+
+    认仓名或 remote（与 genintake._check_landing 同一口径），不解析 git 输出里的
+    中文路径（Git 会加引号转义），只看退出码与原文。dry 也拦——预览一个错落点
+    比不预览更误导。
+    """
+    import subprocess
+
+    def _git(args, cwd):
+        try:
+            p = subprocess.run(["git", *args], cwd=str(cwd), text=True,
+                               capture_output=True, encoding="utf-8", errors="replace")
+            return p.returncode, (p.stdout or "").strip(), (p.stderr or "").strip()
+        except OSError as exc:
+            return 127, "", str(exc)
+
+    rc, top, err = _git(["rev-parse", "--show-toplevel"], root)
+    if rc != 0:
+        raise SystemExit(f"[new-asset] 落点校验：{root} 不在 git 仓内（{err}）。"
+                         "新角色必须建在资源区仓 rigcheck-assets 下（先按 REPO_MAP bootstrap clone）。")
+    top = Path(top).resolve()
+    rc, url, _ = _git(["config", "--get", "remote.origin.url"], top)
+    if "rigcheck-assets" not in top.name.lower() and "rigcheck-assets" not in url.lower():
+        raise SystemExit(f"[new-asset] 落点校验：当前仓 {top}（remote={url or '无'}）不是资源区 "
+                         "rigcheck-assets。参考图/生成源放这里会被 gitignore 吃掉，"
+                         "genintake 也会拦——新角色请建在资源区。")
+
+
 VIEW_SLOTS = ("front", "left", "right", "back", "tpose")
 
 TPL_SHUOMING = """# {name}
@@ -50,8 +94,10 @@ TPL_SHUOMING = """# {name}
 本目录由 `new_asset.py` 脚手架（docs/142/E6）。进门三件事：
 ① 立绘进 `参考图/原始立绘/`，炼手办图进 `参考图/手办图/`（教程 `011` §2.2 / `405` 口径）；
 ② 生成件落 `生成源（{source_ph}）/`：已知名就把「{source_ph}」改成实际生成端-版本，未知名进门后按 148/002 §11.1.1 改；
-③ 生成件进门登记走一条命令：`python _rigcheck\\run.py genintake {name} --zip <包/文件/通配>`
-   （解包改名+逐件体检+两两Δ+变体页刷新，`docs/705`；单件复检才用 `run.py rigfit <obj>`）。
+③ 生成件进门登记走一条命令：`python _rigcheck\\run.py genintake {name} --zip <包/文件/通配> --root <资源区仓>`
+   （资产在资源区仓，`--root` 必传：嵌套布局 B 传 `rigcheck-assets`，平级 A 传 `../rigcheck-assets`；
+    不传会被 genintake 落点校验拦下。解包改名+逐件体检+两两Δ+变体页刷新，`docs/705`；
+    单件复检才用 `run.py rigfit <obj>`）。
 出库走 `run.py deliver --poses`（AGENTS 出库路径；`--poses` 必带）。
 
 ## 下一步
@@ -128,9 +174,13 @@ def main(argv=None):
     ap.add_argument("--multi", action="store_true", help="打算存多套服饰（登记进计划块；决定后续加服装层）")
     ap.add_argument("--plan", default=None, help="自由备注（计划块一行，散文）")
     ap.add_argument("--source", default=None, help="已知生成端-版本：如 tripo3d-p2 / 混元3d-3.0。给了就落 生成源（<它>）/，免进门改名（148 层一）")
-    ap.add_argument("--root", default=str(ROOT))
+    ap.add_argument("--root", default=str(default_asset_root()),
+                    help="资产根（默认探测资源区 rigcheck-assets；嵌套 B / 平级 A 都认）")
     ap.add_argument("--dry", action="store_true", help="只打印将建什么，不落盘")
     a = ap.parse_args(argv)
+
+    root = Path(a.root).resolve()
+    check_asset_root(root)          # 建目录前拦：放主仓会被 gitignore 吃掉 + genintake 也会拦
 
     bad = slug_ok(a.name, a.series)
     if bad:

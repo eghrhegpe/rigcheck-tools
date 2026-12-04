@@ -907,6 +907,33 @@ def cmd_shots(a) -> int:
     return r.returncode
 
 
+def cmd_glb_export(a) -> int:
+    """blend→glb 轻导出（12-04）：只导 glb，不重跑 deliver、不洗 known_limits。
+
+    glb 已从所有仓移除（派生产物），但 gate / glb_probe / shots 全吃 glb。云端或新机
+    clone 到 blend 后用本命令就地重建一份，跑完探针即可，台账一个字节不动。
+    """
+    src = Path(a.blend).resolve()
+    if not src.is_file():
+        raise SystemExit(f"[glb-export] 找不到 blend：{src}")
+    if src.suffix.lower() != ".blend":
+        raise SystemExit(f"[glb-export] 输入必须是 .blend（不是派生产物 glb）：{src}")
+    out = Path(a.out).resolve() if a.out else src.with_suffix(".glb")
+    if out == src:
+        raise SystemExit("[glb-export] 输出不能覆盖输入 blend")
+    if out.exists() and not a.force:
+        raise SystemExit(f"[glb-export] {out} 已存在（--force 覆盖；默认不碰已有 glb）")
+    args = [str(out)]
+    if a.mesh:
+        args += ["--mesh", str(a.mesh)]
+    if a.arm:
+        args += ["--arm", str(a.arm)]
+    r = run_blender(_script("glb_export"), args, blend=src, keep=None)
+    if r.returncode == 0:
+        print(f"[glb-export] 完成：{out}（台账未动）")
+    return r.returncode
+
+
 def _overlay_asset_glb(ad: Path):
     """资产目录 → (asset.json 路径, 当前指针 GLB 路径, refs 登记, files.primary_outfit)
 
@@ -1961,6 +1988,8 @@ def cmd_newasset(a) -> int:
         argv += ["--multi"]
     if a.dry:
         argv += ["--dry"]
+    if getattr(a, "root", None):        # 12-04：此前 run.py 收了 --root 却从不转发（死参数）
+        argv += ["--root", str(a.root)]
     return new_asset.main(argv)
 
 
@@ -2142,6 +2171,17 @@ def main(argv=None) -> int:
     br.add_argument("path", nargs="?", default=".", help="资产树根")
     br.add_argument("--asset", default="", help="资产目录名子串，如 芦花 / luhua")
     br.set_defaults(func=cmd_brief)
+
+    ge = sub.add_parser("glb_export",
+                        help="blend→glb 轻导出（12-04 新政策）：云端拿到 blend 后重建 glb 跑探针，"
+                             "不重跑 deliver、不洗 known_limits",
+                        parents=[common])
+    ge.add_argument("blend", help="输入 .blend（成品区仓 clone 即得）")
+    ge.add_argument("--out", default=None, help="输出 .glb（默认 blend 同目录同名）")
+    ge.add_argument("--mesh", default=None, help="指定主蒙皮网格名（默认顶点数最多）")
+    ge.add_argument("--arm", default=None, help="指定骨架名（默认 DEF- 骨最多）")
+    ge.add_argument("--force", action="store_true", help="允许覆盖同名 glb")
+    ge.set_defaults(func=cmd_glb_export)
 
     sh = sub.add_parser("shots", help="标准验收三视图：正交 front/side/back + 三联拼图 → reports/shots_*",
                         parents=[common])
@@ -2327,7 +2367,8 @@ def main(argv=None) -> int:
     na.add_argument("--multi", action="store_true")
     na.add_argument("--plan", default=None)
     na.add_argument("--source", default=None, help="已知生成端-版本：如 tripo3d-p2")
-    na.add_argument("--root", default=str(ROOT))
+    na.add_argument("--root", default=None,
+                    help="资产根（默认自动探测资源区 rigcheck-assets；嵌套 B / 平级 A 都认）")
     na.add_argument("--dry", action="store_true", help="只打印将建什么，不落盘")
     na.set_defaults(func=cmd_newasset)
 
