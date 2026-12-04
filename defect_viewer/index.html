@@ -61,19 +61,50 @@ window.addEventListener("error", function (ev) {
   <section id="stageArea">
     <header id="pageHeader">
       <div><div id="pageEyebrow" class="eyebrow"></div><h1 id="pageTitle" data-testid="vw-page-title"></h1><p id="pageDesc" data-testid="vw-page-desc"></p></div>
+      <!-- 12-04：页内视图 tab 上提至标题栏（治「内容区往死里堆 tab」）。宿主本身只占位：
+           素材页在里头生成 .pt 按钮；变体/形变的 #vTabs/#dTabs 整块挂进来，状态机与 3D 视口借还不动。
+           role 由 js/page_tabs.js 按当前页在 tablist/presentation 间切换，避免嵌套 tablist。 -->
+      <div id="pageTabs" data-testid="vw-page-tabs" class="ptabs-host" role="presentation">
+        <div class="vtabs" id="vTabs" data-testid="vw-vtabs" role="tablist" aria-label="变体页视图" hidden></div>
+        <div id="dTabs" class="vtabs" role="tablist" aria-label="形变页视图" hidden>
+          <button id="dTabOverview" data-testid="vw-defect-tab-overview" class="vt on" role="tab" aria-selected="true" aria-controls="dViewOverview">概览</button>
+          <button id="dTab3D" data-testid="vw-defect-tab-3d" class="vt" role="tab" aria-selected="false" aria-controls="dViewStage">3D 定位</button>
+          <button id="dTabTable" data-testid="vw-defect-tab-table" class="vt" role="tab" aria-selected="false" aria-controls="dViewTable">读数表</button>
+        </div>
+      </div>
     </header>
     <div id="paneHost">
       <section id="pane-overview" data-testid="vw-pane-overview" class="pane"><div id="homeBody" data-testid="vw-home-body"></div></section>
 
       <section id="pane-refimg" data-testid="vw-pane-refimg" class="pane">
-        <div id="refimgAsset" data-testid="vw-refimg-asset" class="data-stamp stamp-time"></div>
-        <div id="refimgGrid" data-testid="vw-refimg-grid" class="refimg-grid"></div>
+        <!-- 12-04：素材页两子 tab（参考图/新建资产），tab 按钮在标题栏 #pageTabs。
+             两块面板独立 tabpanel；testid / POST /api/new-asset / 建完跳转全不变。 -->
+        <div id="refViewRefs" role="tabpanel" tabindex="0" data-testid="vw-refview-refs">
+          <div id="refimgAsset" data-testid="vw-refimg-asset" class="data-stamp stamp-time"></div>
+          <div id="refimgGrid" data-testid="vw-refimg-grid" class="refimg-grid"></div>
+        </div>
+        <div id="refViewNew" role="tabpanel" tabindex="0" data-testid="vw-refview-new" hidden>
+          <section class="panel-card newasset-card">
+            <button id="btnNew" data-testid="vw-new-asset">＋ 新建资产（S0 脚手架）</button>
+            <p class="hint">按 <code>new_asset.py</code> 在仓库根建目录骨架（参考图槽位 / 原始模型 / 绑定成品 / .work / 说明.md）；建完留在本页补参考图。</p>
+            <div id="newForm" data-testid="vw-new-form">
+              <input id="newName" placeholder="目录名：系列-角色（必填）" maxlength="40" aria-label="目录名（系列-角色）">
+              <div class="row2"><input id="newSeries" placeholder="系列（可空）" maxlength="20" aria-label="系列"><input id="newOutfit" placeholder="首套服装（可空）" maxlength="20" aria-label="首套服装"></div>
+              <div class="row2"><input id="newTarget" placeholder="目标精度：高精/智能网格（可空）" maxlength="40" aria-label="目标精度"><input id="newFormat" placeholder="导出格式（可空）" maxlength="40" aria-label="导出格式"></div>
+              <label style="font-size:12px;color:#8b949e;display:flex;gap:6px;align-items:center;margin:2px 0 8px;">
+                <input type="checkbox" id="newMulti" style="width:auto;"> 打算存多套服饰</label>
+              <input id="newPlan" placeholder="备注（可空）：如 走 Tripo 带贴图重做线" maxlength="200" aria-label="备注">
+              <div class="row2"><button id="btnNewGo">创建</button><button id="btnNewCancel">取消</button></div>
+              <div id="newMsg">按 new_asset.py 在仓库根建：参考图槽位、原始模型、绑定成品、.work 与说明.md（S0）。计划字段回填进说明.md。</div>
+            </div>
+          </section>
+        </div>
       </section>
 
       <section id="pane-variant" data-testid="vw-pane-variant" class="pane">
         <div id="variantAsset" data-testid="vw-variant-asset" class="data-stamp stamp-time"></div>
-        <!-- 164：五个按钮由 app.js 的 V_TAB_SPECS 生成（DOM / 显隐 / 键盘 / 门控共用一份声明） -->
-        <div class="vtabs" id="vTabs" data-testid="vw-vtabs" role="tablist" aria-label="变体页视图"></div>
+        <!-- 164：五个按钮由 app.js 的 V_TAB_SPECS 生成，DOM 已上提标题栏 #pageTabs；
+             门控原因条留在内容区（不放 role=tablist 里，窄屏横滚会裁切）。 -->
         <div id="vTabsNote" data-testid="vw-vtabs-note" role="status" hidden></div>
         <div id="vRedrawBanner" data-testid="vw-redraw-banner"></div>
         <div id="vViewOverview" role="tabpanel" tabindex="0">
@@ -141,11 +172,7 @@ window.addEventListener("error", function (ev) {
 
       <section id="pane-defect" data-testid="vw-pane-defect" class="pane defect-pane">
         <div class="defect-head">
-          <div id="dTabs" class="vtabs" role="tablist" aria-label="形变页视图">
-            <button id="dTabOverview" data-testid="vw-defect-tab-overview" class="vt on" role="tab" aria-selected="true" aria-controls="dViewOverview">概览</button>
-            <button id="dTab3D" data-testid="vw-defect-tab-3d" class="vt" role="tab" aria-selected="false" aria-controls="dViewStage">3D 定位</button>
-            <button id="dTabTable" data-testid="vw-defect-tab-table" class="vt" role="tab" aria-selected="false" aria-controls="dViewTable">读数表</button>
-          </div>
+          <!-- 形变页三 tab 已上提标题栏 #pageTabs；这里只留三视图共用的读数源条。 -->
           <div id="srcbar" data-testid="vw-defect-srcbar">
             <select id="srcsel" aria-label="读数源" data-testid="vw-defect-src"><option>加载中…</option></select>
             <span id="srcNote" data-testid="vw-defect-srcnote" class="src-note" aria-live="polite"></span>
@@ -340,17 +367,7 @@ window.addEventListener("error", function (ev) {
   </div>
   <div id="paneLibrary">
     <div class="drawer-search"><input id="drawerSearch" data-testid="vw-drawer-search" placeholder="搜索资产名称或阶段…" aria-label="搜索资产"></div>
-    <button id="btnNew" data-testid="vw-new-asset">＋ 新建资产（S0 脚手架）</button>
-    <div id="newForm" data-testid="vw-new-form">
-      <input id="newName" placeholder="目录名：系列-角色（必填）" maxlength="40" aria-label="目录名（系列-角色）">
-      <div class="row2"><input id="newSeries" placeholder="系列（可空）" maxlength="20" aria-label="系列"><input id="newOutfit" placeholder="首套服装（可空）" maxlength="20" aria-label="首套服装"></div>
-      <div class="row2"><input id="newTarget" placeholder="目标精度：高精/智能网格（可空）" maxlength="40" aria-label="目标精度"><input id="newFormat" placeholder="导出格式（可空）" maxlength="40" aria-label="导出格式"></div>
-      <label style="font-size:12px;color:#8b949e;display:flex;gap:6px;align-items:center;margin-top:4px;">
-        <input type="checkbox" id="newMulti" style="width:auto;"> 打算存多套服饰</label>
-      <input id="newPlan" placeholder="备注（可空）：如 走 Tripo 带贴图重做线" maxlength="200" aria-label="备注">
-      <div class="row2"><button id="btnNewGo">创建</button><button id="btnNewCancel">取消</button></div>
-      <div id="newMsg">按 new_asset.py 在仓库根建：参考图槽位、原始模型、绑定成品、.work 与说明.md（S0）。计划字段回填进说明.md。</div>
-    </div>
+    <!-- 12-04：新建表单已迁到素材页（大页面填 7 字段更顺，建完直跳那里）；抽屉只留搜索 + 列表。 -->
     <div id="drawerGrid" data-testid="vw-drawer-list"></div>
   </div>
 </aside>

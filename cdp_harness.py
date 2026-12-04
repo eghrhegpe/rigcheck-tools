@@ -56,6 +56,28 @@ HERE = os.path.dirname(os.path.abspath(__file__))          # _rigcheck
 REPO = os.path.dirname(HERE)
 EDGE = os.environ.get("EDGE", r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
 
+# 视口单一源（2026-12-04）：headless Edge 的 --window-size 偶发被忽略，退化成 500×320；
+# 而旧脚本里 emulate 默认值 1500×1150 又比用户真实浏览器宽（系统缩放下约 1280 CSS px），
+# 截图与肉眼观感对不上。统一从 CDP_VIEWPORT=WxH 读，缺省沿用 1500×1150 不破坏既有基线。
+VIEWPORT_ENV = "CDP_VIEWPORT"
+DEFAULT_VIEWPORT = (1500, 1150)
+
+
+def parse_viewport(spec):
+    """'1280x720' / '1280,720' → (1280, 720)；空值 → 默认。非法直接报错，不静默。"""
+    if not spec:
+        return DEFAULT_VIEWPORT
+    try:
+        parts = str(spec).lower().replace("x", ",").split(",")
+        if len(parts) != 2:
+            raise ValueError
+        w, h = int(parts[0]), int(parts[1])
+        if not (320 <= w <= 7680 and 240 <= h <= 4320):
+            raise ValueError
+        return w, h
+    except (ValueError, TypeError):
+        sys.exit(f"[cdp] 视口格式错：{spec!r}，应为 WxH（如 1280x720）")
+
 
 def http_json(url, timeout=3):
     with urllib.request.urlopen(url, timeout=timeout) as r:
@@ -84,6 +106,7 @@ class Cdp:
         # 「页面坏了」与「页面正常但值为空」分开——返回 None 本身无法区分这两件事。
         self.last_error = None
         self.error_count = 0
+        self.viewport = None  # emulate() 后记录，shot() 落图时打印，杜绝"图大图小"无据可查
 
     async def cmd(self, method, **params):
         self._id += 1
@@ -137,24 +160,33 @@ class Cdp:
         return False
 
     async def shot(self, path):
+        # 实际视口以 emulate() 记录为准；未锁过则报"窗口参数"（可能被 Edge 忽略）。
+        vp = self.viewport or "未锁（靠 --window-size，可能退化 500×320）"
+        print(f"[cdp] shot {os.path.basename(path)} 视口={vp}", file=sys.stderr)
         s = await self.cmd("Page.captureScreenshot", format="png")
         with open(path, "wb") as f:
             f.write(base64.b64decode(s["data"]))
         return path
 
-    async def emulate(self, width=1500, height=1150):
+    async def emulate(self, width=None, height=None):
         # headless Edge 偶尔忽略 --window-size 以 500×320 起，截图退化成小图——
         # CDP 显式锁视口，保证截图尺寸与断言一致（variant_redesign 实测注释）。
+        # 不传参时取 CDP_VIEWPORT（默认 1500×1150），让所有脚本共享一个可调口径。
+        if width is None or height is None:
+            width, height = parse_viewport(os.environ.get(VIEWPORT_ENV))
         await self.cmd("Emulation.setDeviceMetricsOverride", width=width, height=height,
                        deviceScaleFactor=1, mobile=False)
+        self.viewport = f"{width}×{height} @1x"
 
 
 @contextlib.asynccontextmanager
 async def cdp_session(serve_port, cdp_port, *, with_serve=True, serve_cmd=None,
-                      serve_cwd=None, window="1500,1150", prefix="cdp"):
+                      serve_cwd=None, window="1500,1150", prefix="cdp", viewport=None):
     """起（可选临时 serve +）headless Edge，等 CDP 就绪，连上 page；退出时统一收摊。
 
     就绪失败沿用旧脚本口径直接 sys.exit（消息进 stderr、退出码 1）。
+    viewport=(w,h) 可选：给了就在 yield 前显式锁视口（推荐出图脚本用，绕开
+    --window-size 被 Edge 忽略的坑）；不给则保持旧行为，脚本自己调 emulate()。
     """
     if not os.path.isfile(EDGE):
         sys.exit(f"找不到 Edge：{EDGE}（设环境变量 EDGE 指定）")
@@ -184,6 +216,8 @@ async def cdp_session(serve_port, cdp_port, *, with_serve=True, serve_cmd=None,
             cdp = Cdp(ws)
             await cdp.cmd("Page.enable")
             await cdp.cmd("Runtime.enable")
+            if viewport:
+                await cdp.emulate(*viewport)
             yield cdp
     finally:
         edge.terminate()

@@ -114,6 +114,14 @@
   #pageTitle { margin:0; font-size:17px; line-height:1.25; letter-spacing:-.02em; }
   #pageDesc { margin:2px 0 0; color:var(--muted); font-size:11px; max-width:min(52vw,620px);
     white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  /* 12-04：页内视图 tab 上提标题栏（治内容区堆 tab）。宿主只占位：
+     素材页生成 .pt 按钮；变体/形变的 #vTabs/#dTabs 整块挂这里，沿用原 .vtabs 外观与键盘。 */
+  #pageHeader #pageTabs { flex:none; margin:0; min-width:0; max-width:min(52vw,640px); }
+  #pageHeader #pageTabs[hidden], #pageTabs > .vtabs[hidden] { display:none; }
+  #pageTabs > .vtabs { margin:0; }
+  #pageTabs .pt { flex:none; white-space:nowrap; background:#17212d; color:var(--muted);
+    border:1px solid var(--line); border-radius:8px; padding:6px 13px; font-size:12px; cursor:pointer; }
+  #pageTabs .pt.on { background:#155e75; border-color:#0e7490; color:#fff; }
   /* 198：资产上下文（服装/生成源）统一收进顶栏，页头不再重复。
      高对比徽标风格（沿用 197 的顶栏配色）：任何阶段/页面都能一眼看到当前服饰与生成源。 */
   #dimPick { display:flex; gap:7px; align-items:center; flex:none; }
@@ -154,13 +162,21 @@
   .drawer-search { padding:0 14px 12px; }
   #drawerSearch { width:100%; border:1px solid var(--line); border-radius:9px; background:var(--panel-2); color:var(--tx); padding:8px 10px; outline:none; }
   #drawerSearch:focus { border-color:#0e7490; box-shadow:0 0 0 3px #0e749022; }
-  #btnNew { margin:0 14px 10px; border:1px solid #2563eb55; border-radius:9px; padding:8px 10px;
+  /* 12-04：新建表单从抽屉迁到素材页大区域——7 字段两列铺开，不再挤 380px 抽屉；
+     只动布局，testid / POST /api/new-asset / 建完跳转逻辑全不变。 */
+  .newasset-card { margin-top:18px; padding:16px 18px; max-width:760px; }
+  .newasset-card .hint { color:var(--dim); font-size:11px; margin:8px 0 0; }
+  .newasset-card .hint code { color:#93c5fd; }
+  #btnNew { border:1px solid #2563eb55; border-radius:9px; padding:8px 12px;
     background:#17263b; color:#bfdbfe; font-size:12px; }
-  #newForm { padding:10px 14px 12px; border-bottom:1px solid var(--line); display:none; }
-  #newForm input { width:100%; margin-bottom:7px; background:var(--panel-2); color:var(--tx); border:1px solid var(--line); border-radius:8px; padding:7px 9px; }
-  #newForm .row2 { display:flex; gap:7px; }
-  #newForm button { flex:1; border:1px solid var(--line); background:var(--panel-3); color:var(--tx); border-radius:8px; padding:6px; }
-  #newMsg { color:var(--dim); font-size:10px; margin-top:7px; }
+  #newForm { padding:14px 0 0; margin-top:14px; border-top:1px solid var(--line-soft); display:none; max-width:640px; }
+  #newForm input, #newForm .row2 input { width:100%; margin-bottom:8px; background:var(--panel-2); color:var(--tx);
+    border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  #newForm label input[type=checkbox] { width:auto; }
+  #newForm .row2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  #newForm button { flex:1; border:1px solid var(--line); background:var(--panel-3); color:var(--tx);
+    border-radius:8px; padding:8px; }
+  #newMsg { color:var(--dim); font-size:11px; margin-top:9px; white-space:pre-line; }
   #drawerGrid { flex:1; overflow-y:auto; padding:4px 12px 18px; display:flex; flex-direction:column; gap:7px; }
   .ditem { display:grid; grid-template-columns:52px 1fr auto; gap:10px; align-items:center; padding:8px;
     background:var(--panel); border:1px solid var(--line-soft); border-radius:11px; color:var(--muted); cursor:pointer; text-align:left; }
@@ -213,6 +229,8 @@
   .limit-list { display:flex; flex-direction:column; gap:7px; }
   .limit-item { padding:10px 11px; border:1px solid #4a3a1d; background:#241d10; border-radius:9px; color:#e7c979; font-size:11px; }
 
+  /* 12-04：素材页两子 tab（参考图/新建资产）各自的 tabpanel */
+  #refViewRefs[hidden], #refViewNew[hidden] { display:none !important; }
   .refimg-grid { display:flex; flex-direction:column; gap:14px; }
   .ref-tabs { display:flex; gap:7px; flex-wrap:wrap; align-items:center; }
   .ref-tabs .hint { color:var(--dim); font-size:10px; margin-left:4px; }

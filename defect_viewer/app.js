@@ -10,6 +10,7 @@ import { esc, fmtMm, boneName, TOGGLE_IDS, D_MODES, when, normalizeD, emptyD, de
   critQueueSort, critAgeText, critAgeClass, critPlanSummary, critSettleCmd, critAssetsInline,
   boneAxisHtml, seamSlipHtml, glbGateBriefHtml } from './js/util.js';
 import { createStage } from './js/stage3d.js';
+import { createPageTabHost } from './js/page_tabs.js';
 // 拆分第四批（2026-11-30）：缓存表 → js/cache.js；纯数据配置（tab 声明/置灰表/标签文案/调色标尺锚点）→ js/configs.js。
 // 读模块级可变状态的函数（sevColor/applyGating/matchAssetDefect…）留在本文件，表只放数据。
 import { cacheGet, cacheSet, cacheAge, clearCaches, cacheDel, cachedJson } from './js/cache.js';
@@ -165,6 +166,7 @@ function showPane(k) {
     if (k === 'defect') setStageLayers('defect');
   }
   renderPageHeader();
+  if (k === 'refimg') setPageTab(pageTabs.active());   // 12-04：恢复素材页上次子 tab（refs/new），面板显隐与 tab 选态同步
   if (k === 'defect') setDefectTab(dTab);   // 163：恢复上次的子页（默认概览），隐藏态与尺寸一起重算
   if (k === 'defect' || (k === 'variant' && $('v3dHost') && !$('v3dHost').hidden)) requestAnimationFrame(resize);
   emitStateHook();   // 208：tab/vtab/vmode 是快照字段——切页必刷，初始化期是空实现不会踩 TDZ
@@ -664,15 +666,37 @@ function renderPageHeader() {
   // DOM/testid 保留供契约闸校验，不再写文案也不绑 onclick。
   $('pageTitle').textContent = meta[1];
   $('pageDesc').textContent = meta[2];
+  pageTabs.render();
   renderDimPicker();
 }
+
+/* 12-04：标题栏页内 tab 宿主（实现见 js/page_tabs.js）。素材页生成式按钮；
+   变体/形变的 #vTabs/#dTabs 整块挂进宿主，3D 视口借还与门控状态机仍在 app.js 原处。 */
+const pageTabs = createPageTabHost({
+  getPage: () => curTab,
+  syncUrl,
+  onEnterNew: () => {
+    // 进「新建资产」tab 即展开表单（tab 名已是动作，不该再点第二次按钮）；
+    // 从概览页跳来时额外把焦点交给首个字段。
+    const nf = $('newForm');
+    if (nf && nf.style.display !== 'block') nf.style.display = 'block';
+    if (window.__pendingNewForm) {
+      delete window.__pendingNewForm;
+      $('newName')?.focus();
+    }
+  },
+});
+const setPageTab = key => pageTabs.set(key);
 // 次级维度选择器（159）：从 status 派生的 outfits[]/generations[] 填选项；单项自动隐藏。
 // 切换只改归属上下文并刷新当前页，不动主档 dir、不动读数/探针。
 // docs/713 B 方案：生成源可带 outfit 归属（服装层内的源）。可见源 = 顶层通用源
 // （outfit 空）+ 当前服装专属源。存量资产所有源 outfit 空 → 全部可见，行为不变。
 function visibleGens() {
-  const gens = (curAsset?.generations || []);
-  return gens.filter(g => !g.outfit || g.outfit === curOutfit);
+  return visibleGensFor(curAsset, curOutfit);
+}
+// 12-04：抽成纯函数供 setAsset 初始化挑服装用（当时 curOutfit 还没赋值，不能走 visibleGens）。
+function visibleGensFor(asset, outfit) {
+  return (asset?.generations || []).filter(g => !g.outfit || g.outfit === outfit);
 }
 function renderDimPicker() {
   const ow = $('dimOutfitWrap'), gw = $('dimGenWrap'), os = $('outfitSel'), gs = $('genSel');
@@ -704,8 +728,14 @@ function setOutfit(name) {
     curOutfit = name;
     // docs/713：切服装后若当前生成源是别的服装专属，回退到该服装可见的第一个源，
     // 否则变体页 find(g => g.name === curGen) 落空 → 显示成"无生成源"（误判）。
+    // 12-04：该服装**无可见源**时（如 asset.json 死值「常服」），旧逻辑留着别服装的 curGen
+    // → 顶栏写常服、卡片却是和服；现在清空，让 renderVariant 出「无可见生成源」提示。
     const vg = visibleGens();
-    if (vg.length && !vg.some(g => g.name === curGen)) {
+    if (!vg.length) {
+      curGen = null;
+      _vActiveObj = null;
+      _vPicked = null;
+    } else if (!vg.some(g => g.name === curGen)) {
       curGen = vg[0].name;
       _vActiveObj = null;
       _vPicked = null;   // 同换源路径：服装切换改了 parts 清单，旧拾取下标失效
@@ -838,6 +868,9 @@ document.querySelectorAll('#rail button[data-tab]').forEach(b => b.onclick = () 
 // 142/E4：默认首屏=素材页（治 P1）；?tab= 深链恢复阶段轴位置（切页不丢状态）
 {
   const _t0 = startTabFromUrl();
+  // 12-04：?rtab=new 直达素材页「新建资产」子 tab（与 ?vtab= 同范式）
+  const _rt = new URLSearchParams(location.search).get('rtab');
+  pageTabs.setActiveFromUrl(_rt);
   showPane(_t0 && PANESET.includes(_t0) ? _t0 : 'overview');
 }
 
@@ -875,7 +908,7 @@ async function renderRefImg() {
   const hdr = t => $('refimgAsset').textContent = t;
   hdr(!dir || dir.startsWith('—') ? '未选资产（顶栏选一个）' : '参考图读数');
   const grid = $('refimgGrid');
-  if (!dir || dir.startsWith('—')) { grid.innerHTML = '<div class="irep">先在顶栏选择资产。</div>'; return; }
+  if (!dir || dir.startsWith('—')) { grid.innerHTML = '<div class="irep">先在顶栏选择资产，或在下方直接新建一件（S0 脚手架）。</div>'; return; }
   const g = await cachedJson('refimgs', dir, '/api/refimgs?dir=' + encodeURIComponent(dir));
   const age = cacheAge('refimgs', dir);
   if (age) paintStamp(age);   // 时点进底栏 badge；页内 stamp 已隐藏（资产名 = 顶栏单一事实源）
@@ -1067,11 +1100,20 @@ async function renderVariant() {
   // 生成源次级维度（159）：按选中源过滤变体（v.dir = 资产名/生成源（xxx））。
   // 变体按生成源过滤，不拿别源的件冒充（防串显示）。GLB 源 2026-12-01 起也进登记（docs/704）。
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
+  // 12-04：curGen 落空（服装无可见源 / 深链 gen 失效）不再 vs=vsAll 全铺——
+  // 那会把 5 套服装 19 张卡混成一片。只显示提示 + 空网格，把选择权交回顶栏。
+  if (!gen && (curAsset?.generations || []).length) {
+    applyVariantTabGate(0, null);
+    return grid.innerHTML = `<div class="guide" style="grid-column:1/-1">
+      当前服装「${esc(curOutfit || '未选')}」没有可见的生成源（asset.json 的服装归属可能与生成源不一致）。
+      请在顶栏切换服装 / 生成源；要修根因改 <code>asset.json</code> 的 <code>files.primary_outfit</code>。</div>`;
+  }
   const vs = gen ? vsAll.filter(v => v.dir === gen.dir) : vsAll;
   applyVariantTabGate(vs.filter(v => v.registered && !v.broken).length, gen?.name);  // 164 能力门控
-  const genNote = gen && (curAsset.generations || []).length > 1
-    ? `<div class="guide" style="grid-column:1/-1">当前生成源 <b>${esc(gen.name)}</b> ·
-       ${vs.length ? `登记 ${vs.length} 个变体` : '该源无变体读数（先跑 variant_scan）'}</div>` : '';
+  // 12-04：常规态不再复读顶栏生成源 + 卡片数量（.guide 是琥珀警告底，摆常规信息=假报警）。
+  // 只留真异常：当前源一个变体读数都没有，给出可执行的下一步。
+  const genNote = gen && !vs.length
+    ? `<div class="guide" style="grid-column:1/-1">生成源「${esc(gen.name)}」无变体读数（先跑 variant_scan）</div>` : '';
   if (!vsAll.length) return grid.innerHTML =
     `<div class="guide">该资产没有登记到白模目录（<code>obj原始模型*/</code> 或 <code>生成源*/</code>）。生成件进门后跑：<br>
      <code>python _rigcheck\\variant_scan.py --asset "${dir}"</code>（119 §五：全保留全登记）</div>`;
@@ -1613,9 +1655,10 @@ function renderHome() {
     $('homeOpenDrawer').onclick = () => togglePanel('library');
     // 空状态 = 最想建资产的时刻（docs/142/E6 出生权原先只藏在抽屉里，首页没入口）
     $('homeNew').onclick = () => {
-      if ($('drawer').classList.contains('closed') || ui.panelTab() !== 'library') openPanel('library');
-      $('btnNew').click();
-      $('newName')?.focus();
+      // 12-04：表单在素材页「新建资产」子 tab——直达该 tab 并展开（不再绕抽屉）
+      window.__pendingNewForm = true;
+      showPane('refimg');
+      setPageTab('new');
     };
     return;
   }
@@ -2056,6 +2099,8 @@ function renderDefectOverview() {
   const poses = D.poses || [];
   const hasMesh = !!(D.positions && D.positions.length);
   const ga = gateAsset();
+  // 12-04：既有 bug——下方 gate 指标原引用作用域外的 dm，整页 uncaught。归属判读统一走 dataOwnership 单源。
+  const _dmOwner = dataOwnership().owner;
   // 163：先回答「这是谁的数字」再给结论——旧页只有一个小徽章，用户看不出自己在读别人的件。
   const hit = curAsset ? matchAssetDefect(curAsset, 'defect_') : null;
   const warn = $('dWarn');
@@ -2131,7 +2176,7 @@ function renderDefectOverview() {
             : '最坏姿态下 · 与峰值成对读'),
     metric('接缝最坏', seamWorst, seamWorstNote || '导出样本内最坏 · 同壳+跨件合批'),
     metric('gate', `${gate}<small>mm</small>`,
-      `${gateSrc} · 身高 ${D.height_m ?? ga?.height_m ?? '?'}m × 0.9%${dm.asset ? ` · 读数归属 ${dm.asset}` : ''}`),
+      `${gateSrc} · 身高 ${D.height_m ?? ga?.height_m ?? '?'}m × 0.9%${_dmOwner ? ` · 读数归属 ${_dmOwner}` : ''}`),
   ].join('');
   // 746：三步引导压成一行常驻（新手指引不该默认折叠，老手也不再被三张大卡占地方）；
   // 口径警示是安全线，拆到 #dCaliber 常驻，不随引导收起。testid 原样保留。
@@ -2627,8 +2672,14 @@ if (apiOK) {
     curAsset = findAsset(dir);
     if (!curAsset) return;
     // 次级维度（159）：换资产复位到该资产的第一套服装 / 第一生成源（深链参数优先）。
+    // 12-04：服装初值必须落在**有可见生成源**的那套上——asset.json 的 files.primary_outfit
+    // 可能是历史死值（丛雨=常服，但 5 个 generation 全是和服/居家服/校服/神刀服），
+    // 直接取 outfits[0] → visibleGens() 空 → curGen=null → renderVariant 把全库 19 卡铺出来。
     const oStmt = q.get('outfit'), gStmt = q.get('gen');
-    curOutfit = (curAsset.outfits || []).some(o => o.name === oStmt) ? oStmt : (curAsset.outfits || [{}])[0].name || null;
+    const allOutfits = curAsset.outfits || [];
+    const pickOutfit = allOutfits.some(o => o.name === oStmt) ? oStmt : null;
+    curOutfit = pickOutfit || allOutfits.find(o => visibleGensFor(curAsset, o.name).length)?.name
+      || allOutfits[0]?.name || null;
     // docs/713：深链的 gen 必须在该服装可见源里；否则回退到第一个可见源。
     const vg = visibleGens();
     curGen = vg.some(g => g.name === gStmt) ? gStmt : (vg[0]?.name || null);
@@ -2740,7 +2791,12 @@ if (apiOK) {
   $('btnRailRefresh').onclick = refreshStat;
   // F10：抽屉「＋新建」表单 → POST /api/new-asset → 直跳素材页
   const newForm = $('newForm');
-  $('btnNew').onclick = () => newForm.style.display = (newForm.style.display === 'block' ? '' : 'block');
+  $('btnNew').onclick = () => {
+    const open = newForm.style.display !== 'block';
+    newForm.style.display = open ? 'block' : '';
+    // 12-04：素材页表单在参考图下方，展开后把焦点与视图带到首个字段（读屏与滚动双收益）
+    if (open) $('newName')?.focus();
+  };
   $('btnNewCancel').onclick = () => { newForm.style.display = ''; $('newMsg').textContent = '按 new_asset.py 在仓库根建：参考图槽位 + obj原始模型 + 绑定成品 + .work + 说明.md(S0)。计划字段回填进说明.md。不建 asset.json。'; };
   $('btnNewGo').onclick = async () => {
     const name = $('newName').value.trim(), series = $('newSeries').value.trim(), outfit = $('newOutfit').value.trim();
@@ -3263,6 +3319,9 @@ function syncUrl(opts = {}) {
   if (dir) p.set('asset', dir);
   const tab = opts.tab ?? curTab;
   if (tab) p.set('tab', tab);
+  // 12-04：素材页内部 tab 进 URL —— ?tab=refimg&rtab=new 直达新建资产（默认 refs 不写）
+  const _rt = curTab === 'refimg' ? pageTabs.active() : 'refs';
+  if (_rt !== 'refs') p.set('rtab', _rt); else p.delete('rtab');
   // 161：变体页内部 tab 进 URL —— ?tab=variant&vtab=parts 可直接深链到分件预期
   if (curTab === 'variant' && vTab !== 'overview') p.set('vtab', vTab); else p.delete('vtab');
   // 194：台账子页也进 URL——?tab=ledger&sec=crit 直接深链锐评台账（脚本不必模拟点 tab）
@@ -3886,6 +3945,7 @@ applyData();
 renderStats();
 _dReady = true;       // 163：数据层就绪后才允许 tab 渲染内容（早期 showPane 只切壳，避免读未初始化的 gate/seam）
 wireDefectTabs();     // 163：tab 点击/漫游接线只跑一次，且顺手对账 D_TAB_SPECS ↔ DOM
+pageTabs.wire();      // 12-04：标题栏页内 tab 方向键漫游（素材页 refs/new）
 setDefectTab(dTab);
 renderSourcesHook();   // 首屏的 renderSources 跑在 loadJson 之前，DATA/归属注记要按真数据重画一次（R13-F7）
 renderer.setAnimationLoop(() => {
