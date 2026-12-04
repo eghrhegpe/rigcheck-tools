@@ -1676,6 +1676,73 @@ class TestBatch17TestFalseGreen(unittest.TestCase):
                       "S1 口径必须与生产同一函数对象（副本又会悄悄漂）")
 
 
+class TestBatch19StatusCache(unittest.TestCase):
+    """第十九批（R38-F40）：`backup_manifest` 清单缓存必须随数据源失效。
+
+    病根：`_load_sha_manifest` 的缓存判据只有 `if _SHA_MANIFEST is not None: return`，
+    **永不失效**；`scan_tree` 只清 `_LISTING`。同进程第二次 status（`run.py status`
+    接 `brief`、或循环里反复扫）会拿第一次的旧清单判 `stale_baseline=manifest` 分支，
+    这期间 backup_manifest 重算过也看不到。现按清单 (mtime_ns, size) 失效 +
+    scan_tree 每趟置 None。四条各自钉一个失效条件。
+    """
+
+    H1 = "a" * 64
+    H2 = "b" * 64
+
+    def _root(self, tmp, body=None):
+        root = Path(tmp)
+        rep = root / "_rigcheck" / "reports"
+        rep.mkdir(parents=True, exist_ok=True)
+        man = rep / "backup_manifest.sha256"
+        if body is not None:
+            man.write_text(body, encoding="utf-8")
+        return root, man
+
+    def test_manifest_change_invalidates_cache(self):
+        import status_scan
+        with tempfile.TemporaryDirectory() as tmp:
+            root, man = self._root(tmp, f"{self.H1}  x.blend\n")
+            status_scan._SHA_MANIFEST = None
+            self.assertEqual(status_scan._load_sha_manifest(root), {"x.blend": self.H1})
+            man.write_text(f"{self.H2}  x.blend\n{self.H2}  y.blend\n", encoding="utf-8")
+            got = status_scan._load_sha_manifest(root)
+            self.assertEqual(got.get("x.blend"), self.H2, "清单改了还返回旧 sha = 缓存永不变（F40）")
+            self.assertIn("y.blend", got, "新加的行必须读到")
+
+    def test_same_size_touched_is_reread(self):
+        """等长改写（sha 变、行数不变）：只靠 size 检测不出来，mtime_ns 那半必须生效。"""
+        import status_scan
+        with tempfile.TemporaryDirectory() as tmp:
+            root, man = self._root(tmp, f"{self.H1}  x.blend\n")
+            status_scan._SHA_MANIFEST = None
+            status_scan._load_sha_manifest(root)
+            man.write_text(f"{self.H2}  x.blend\n", encoding="utf-8")   # 长度相同
+            st = man.stat()
+            os.utime(man, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))  # 显式推进 1ms
+            self.assertEqual(status_scan._load_sha_manifest(root).get("x.blend"), self.H2)
+
+    def test_manifest_created_later_is_picked_up(self):
+        """清单从无到有：旧实现把「读不到 ⇒ {}」也缓存了，之后永远读不到。"""
+        import status_scan
+        with tempfile.TemporaryDirectory() as tmp:
+            root, man = self._root(tmp)
+            status_scan._SHA_MANIFEST = None
+            status_scan._load_sha_manifest(root)        # 退回真仓清单或空
+            man.write_text(f"{self.H1}  late.blend\n", encoding="utf-8")
+            self.assertEqual(status_scan._load_sha_manifest(root).get("late.blend"), self.H1,
+                             "清单后出现也必须能读到（旧的空结果被永久缓存）")
+
+    def test_scan_tree_starts_from_fresh_cache(self):
+        import status_scan
+        with tempfile.TemporaryDirectory() as tmp:
+            root, _man = self._root(tmp, f"{self.H1}  x.blend\n")
+            status_scan._SHA_MANIFEST = (("哨兵", 0, 0), {"stale.blend": self.H2})
+            status_scan.scan_tree(root)
+            cached = status_scan._SHA_MANIFEST
+            self.assertTrue(cached is None or "stale.blend" not in cached[1],
+                            "scan_tree 必须让上一趟的清单缓存失效（F40 的进程内泄漏点）")
+
+
 class _StubWs:
     """Cdp.cmd 的最小假 ws：send 记下请求，recv 把同 id 的回包还给它。"""
 

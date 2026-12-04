@@ -34,11 +34,15 @@ REV = "2026-12-01a"
 
 # PBR 槽位清单：glTF 2.0 材质可挂的贴图槽位（按引擎语义分组）
 PBR_SLOTS = [
+    # slot_path 可以是单路径（list[str]），也可以是**候选路径列表**（list[list[str]]，取第一个命中的）。
+    # R42-F4（第十九批顺带发现，见 `docs/739` §4.16）：normal 原先只认 `normalMap` —— 那是自家早期写法，
+    # glTF 2.0 规范的键是 `normalTexture`。实测百可花/静羽各有 3 张图（含法线）却被报
+    # `normal: 1` 缺失，读数与盘上不符。现规范名优先、旧名兼容。
     ("baseColor",   ["pbrMetallicRoughness", "baseColorTexture"],        "必选·颜色/底色"),
     ("metalRough",  ["pbrMetallicRoughness", "metallicRoughnessTexture"], "必选·B=metallic G=roughness"),
-    ("normal",      ["normalMap"],              "可选·凹凸（缺=引擎无凹凸）"),
-    ("emissive",    ["emissiveTexture"],        "可选·自发光（缺=引擎无自发光）"),
-    ("occlusion",   ["occlusionTexture"],       "可选·环境光遮蔽"),
+    ("normal",      [["normalTexture"], ["normalMap"]],  "可选·凹凸（缺=引擎无凹凸）"),
+    ("emissive",    ["emissiveTexture"],                "可选·自发光（缺=引擎无自发光）"),
+    ("occlusion",   ["occlusionTexture"],               "可选·环境光遮蔽"),
 ]
 
 
@@ -58,13 +62,22 @@ def _pot_ok(w, h):
 
 
 def _slot_at(mat, path):
-    """按路径取材质上的贴图槽位 dict（如 {'index':0,...}），无则 None。"""
-    cur = mat
-    for k in path:
-        if not isinstance(cur, dict) or k not in cur:
-            return None
-        cur = cur[k]
-    return cur if isinstance(cur, dict) else None
+    """按路径取材质上的贴图槽位 dict（如 {'index':0,...}），无则 None。
+
+    `path` 可以是单路径 `["a","b"]`，也可以是候选列表 `[["a"],["b"]]`（取第一个命中的）。
+    候选形式给「规范名 + 历史别名」用（见 `PBR_SLOTS` 的 normal 槽）。
+    """
+    paths = path if path and isinstance(path[0], list) else [path]
+    for p in paths:
+        cur = mat
+        for k in p:
+            if not isinstance(cur, dict) or k not in cur:
+                cur = None
+                break
+            cur = cur[k]
+        if isinstance(cur, dict):
+            return cur
+    return None
 
 
 def probe_texture(path):

@@ -520,13 +520,30 @@ def cmd_gate(a) -> int:
 
 def cmd_texture(a) -> int:
     """贴图/材质结构检查（docs/210 第一刀）：PBR 槽位齐不齐 / 外链闭合 / 尺寸·2的幂·材质数。
-    单文件模式跑探针；结构硬伤（NO_IMAGE/EXTERNAL_IMG/NON_POT）退码 1，纯提示档退码 0。
+
+    退出码三档（R38-F39：原先「用法错误」与「结构硬伤」同为 1，CI 分不清是件坏了还是命令写错了）：
+      0 = 通过（或只有纯提示档：PBR 缺 normal/emissive、DRAWCALL_*）
+      1 = 结构硬伤（NO_IMAGE / EXTERNAL_IMG / NON_POT）
+      2 = 用法错误（路径不存在、给了目录、不是 .glb、探针拒绝解析）—— 与项目 `rc>=2 = 没跑成` 契约一致
     """
     from glb_texture_peek import probe_texture, _verdict  # 延迟 import，避免拖慢 run.py 启动
     path = Path(a.path)
+    if path.is_dir():
+        print(f"用法错误：texture 只接受单个 .glb 文件，收到目录 {path}。"
+              f"\n  例：python _rigcheck\\run.py texture rigcheck-dist\\<资产>\\x.glb", file=sys.stderr)
+        return 2
     if not path.exists():
-        raise SystemExit(f"找不到 {path}")
-    r = probe_texture(str(path))
+        print(f"用法错误：找不到 {path}", file=sys.stderr)
+        return 2
+    if path.suffix.lower() != ".glb":
+        print(f"用法错误：texture 只读 .glb，收到 {path.name}"
+              f"（{'无扩展名' if not path.suffix else path.suffix}）", file=sys.stderr)
+        return 2
+    try:
+        r = probe_texture(str(path))
+    except SystemExit as e:      # load_glb 的「不是 GLB」等拒绝 → 用法错误，不是件坏了
+        print(f"用法错误：{e}", file=sys.stderr)
+        return 2
     r["verdict"] = _verdict(r)
     # 打印判读（与探针 main 同款，但这里走库函数避免双解析）
     from glb_texture_peek import REV

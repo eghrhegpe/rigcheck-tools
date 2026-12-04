@@ -31,7 +31,7 @@ def _mt(p: Path) -> datetime:
     return datetime.fromtimestamp(p.stat().st_mtime).astimezone()
 
 
-_SHA_MANIFEST: dict | None = None
+_SHA_MANIFEST: tuple | None = None   # (清单绝对路径, mtime_ns, size, {rel: sha}) —— 键带数据源指纹
 
 
 def _load_sha_manifest(root: Path) -> dict:
@@ -40,27 +40,39 @@ def _load_sha_manifest(root: Path) -> dict:
     陈旧判据的复核依据：mtime 新于固化时间只说明「文件被动过」，
     拷贝/备份盘同步也会改 mtime 而不改内容 —— 只有 sha256 变了才是真重导。
     读不到清单时退化为 mtime-only（判据变弱但不会误杀）。
+
+    R38-F40：缓存原来只有 `is not None` 一个条件、**永不失效**。同进程第二次 status
+    （`run.py status` 后接 `brief`，或循环里反复调 scan_tree）会拿第一次的旧清单判
+    `stale_baseline=manifest` 分支 —— 这期间 backup_manifest 重算过也看不到。
+    现按清单文件的 (mtime_ns, size) 失效：缓存键跟数据源走，重算立刻生效；
+    清单不存在/读不出时**不写缓存**（退化 mtime-only，下次出现能读到）。
     """
     global _SHA_MANIFEST
-    if _SHA_MANIFEST is not None:
-        return _SHA_MANIFEST
-    out: dict = {}
     cands = [root / "_rigcheck" / "reports" / "backup_manifest.sha256",
              Path(__file__).resolve().parent / "reports" / "backup_manifest.sha256"]
     for cand in cands:
         try:
-            for line in cand.read_text(encoding="utf-8").splitlines():
-                line = line.strip()
-                if not line:
-                    continue
-                h, _, p = line.partition("  ")
-                if len(h) == 64 and p:
-                    out[p.replace("\\", "/")] = h.lower()
-            break
+            st = cand.stat()
+        except OSError:
+            continue
+        key = (str(cand), st.st_mtime_ns, st.st_size)
+        if _SHA_MANIFEST is not None and _SHA_MANIFEST[0] == key:
+            return _SHA_MANIFEST[1]
+        try:
+            text = cand.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
-    _SHA_MANIFEST = out
-    return out
+        out: dict = {}
+        for line in text.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            h, _, p = line.partition("  ")
+            if len(h) == 64 and p:
+                out[p.replace("\\", "/")] = h.lower()
+        _SHA_MANIFEST = (key, out)
+        return out
+    return {}
 
 
 def _sha256(p: Path) -> str | None:
@@ -1844,7 +1856,11 @@ def scan_tree(root: Path, invar: bool | None = None,
     if invar is None:
         invar = is_invar_layer(root)
     bind_root = Path(bind_root).resolve() if bind_root else auto_bind_root(root)
-    _LISTING.clear()   # 一趟扫描一套目录清单缓存（键带 mtime 本会自失效，清空只为别让上轮的条目常驻）
+    # 一趟扫描一套缓存：目录清单 + sha 清单都从盘上重读（R38-F40：后者原来永不变，
+    # 同进程第二轮 status 会拿上一轮的旧清单判 stale_baseline=manifest）
+    global _SHA_MANIFEST
+    _LISTING.clear()
+    _SHA_MANIFEST = None
 
     def _asset_dirs_in(r: Path):
         return [d for d in sorted(r.iterdir())
