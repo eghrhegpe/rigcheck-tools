@@ -652,10 +652,14 @@ def cmd_deliver(a) -> int:
     REPORTS.mkdir(exist_ok=True)
     # R15-F2/F9：报告文件名后缀从 DELIVER_CHAIN 取（与 manifest 参数同表定义，改一处即三处同步）
     # 多服饰：报告按服装分文件，否则第二套 deliver 会覆盖第一套的 gate/deform/anim 读数。
+    # 落点 legacy/：deliver 链读数属跨资产一次性件（docs/218 根级冻结，toollint SKIP_DIRS 豁免 legacy）；
+    # 曾硬编码根级，每轮 deliver 都触发 reports-root-frozen 红，事后手搬（matsuri 先例同在 legacy/）。
+    _rep_dir = REPORTS / "legacy"
+    _rep_dir.mkdir(exist_ok=True)
     _tag = f"_{a.outfit}" if getattr(a, "outfit", "") else ""
-    _rep = {c["role"]: REPORTS / f"{asset}{_tag}_{c['report']}.json" for c in DELIVER_CHAIN}
+    _rep = {c["role"]: _rep_dir / f"{asset}{_tag}_{c['report']}.json" for c in DELIVER_CHAIN}
     gate_rep, deform_rep, anim_rep = _rep["gate"], _rep["deform"], _rep["anim"]
-    bind_rep = REPORTS / f"{asset}{_tag}_bind.json"  # check_bind 的报告（裁决字符串型，非文件，单列）
+    bind_rep = _rep_dir / f"{asset}{_tag}_bind.json"  # check_bind 的报告（裁决字符串型，非文件，单列）
 
     print(f"\n== {asset} ==")
     # R39-F5 / docs/738 方案 F：新交付件应落在 `绑定成品/<服装>/<生成线>/`。

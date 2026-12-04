@@ -146,19 +146,21 @@ class Stub:
 
 
 def setup(tmp: Path):
-    """合成资产工作区：空 blend/glb + reports/ + 上一轮残留报告 + 目标 asset.json。"""
+    """合成资产工作区：空 blend/glb + reports/legacy/ + 上一轮残留报告 + 目标 asset.json。
+    残留报告落 legacy/：现行 cmd_deliver 读数写 legacy/（docs/218 根级冻结），
+    S2 路径要能读到残留才测得出「旧读数被新鲜读数替换」。"""
     reps = tmp / "reports"
-    reps.mkdir(parents=True)
+    (reps / "legacy").mkdir(parents=True)
     blend = tmp / "a.blend"
     blend.write_bytes(b"")
     glb = tmp / "a.glb"
     glb.write_bytes(b"")
     asset = "tst_ass"
     paths = {
-        "gate": reps / f"{asset}_gate.json",
-        "bind": reps / f"{asset}_bind.json",
-        "deform": reps / f"{asset}_deform.json",
-        "anim": reps / f"{asset}_anim.json",
+        "gate": reps / "legacy" / f"{asset}_gate.json",
+        "bind": reps / "legacy" / f"{asset}_bind.json",
+        "deform": reps / "legacy" / f"{asset}_deform.json",
+        "anim": reps / "legacy" / f"{asset}_anim.json",
     }
     # 上一轮残留：gate 带哨兵 finding、deform failed_poses=999、anim action=stale_action
     paths["gate"].write_text(json.dumps({"records": [{
