@@ -405,7 +405,7 @@ def _renders_for(root: Path, d: Path, data: dict | None) -> list:
 
     # ── S4 动作：无独立落点，只有 anim_video 序列帧；不把整段帧伪称「最坏形变专图」──
     worst_frame = None
-    am = data.get("checks", {}).get("anim_probe") if data else None
+    am = (data.get("checks") or {}).get("anim_probe") if data else None
     if isinstance(am, dict):
         by = am.get("by_action") or {}
         worst_frame = next((v.get("worst_frame") for v in by.values() if v.get("worst_frame")), None)
@@ -816,6 +816,16 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
                         flag("yellow", "VRM_MISSING",
                              f"{label}.vrm → {ent['path']} 不存在：重跑 "
                              f"python _rigcheck\\run.py vrm <glb> --out {ent['path']}")
+                    elif key == "glb" and (
+                            (rec["files"].get("blend") or {}).get("exists") is True
+                            or (out.get("blend") or {}).get("exists") is True):
+                        # 12-04 拍板（docs/742 云开）：glb 是 blend 的派生产物（blend→导出），
+                        # 工程源 blend 在库时 glb 缺失 = 待重建而非交付丢失 → 降黄旗，
+                        # 重建通道 run.py glb-export（只导主网格+骨架，不重跑 deliver/不洗 known_limits）
+                        flag("yellow", "GLB_REBUILDABLE",
+                             f"{label}.glb → {ent['path']} 不存在但 blend 工程源在库：glb 为派生件，"
+                             f"重建 python _rigcheck\\run.py glb-export <blend> <该路径>；"
+                             f"交付验收前需重建并复核指针 sha")
                     else:
                         flag("red", "DELIVERABLE_MISSING",
                              f"{label}.{key} → {ent['path']} 不存在"
@@ -1553,7 +1563,18 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
             ent["exists"] is False
             for block in rec["outfit_files"].values() for ent in block.values())
         if _missing_deliv:
-            rec["actions"].append("交付成品丢失：找回原文件，或回 S2 重出（deliver --poses + --note）")
+            # 12-04 拍板（docs/742 云开）：有 blend 工程源 = glb 可重建，动作指向 deliver；
+            # 连 blend 也没了才是真丢失，回 S2 重出。主块任一 blend 在、或任一服装块
+            # 自带 blend 在，都算「有源」——别让服装块缺 blend 误指主块 blend 重建
+            _blend_avail = ((rec["files"].get("blend") or {}).get("exists") is True
+                            or any((b.get("blend") or {}).get("exists") is True
+                                   for b in rec["outfit_files"].values()))
+            if _blend_avail:
+                rec["actions"].append("glb 缺失（派生件，blend 工程源在库）："
+                                      "重跑 deliver --poses（完整验收，固化指针 sha）；"
+                                      "仅预览可 glb-export 快导")
+            else:
+                rec["actions"].append("交付成品丢失：找回原文件，或回 S2 重出（deliver --poses + --note）")
 
     # ── 渲染落点单一事实源（docs/158）：前端只读此清单，不再各页硬编码路径 ──
     rec["renders"] = _renders_for(root, d, data)
@@ -1900,8 +1921,16 @@ def render(doc: dict) -> str:
         ofexp = a.get("outfit_files") or {}
         _slots = [fexp.get(k) or {} for k in ("blend", "glb")]
         _slots += [slot for block in ofexp.values() for slot in block.values()]
+        # 12-04 拍板（docs/742 云开）：交付列区分「可重建」（glb 缺但 blend 工程源在库）
+        # 与「缺」（blend 也没了 = 真丢失）——与 GLB_REBUILDABLE 黄旗同判据
+        _glb_missing = any((s or {}).get("exists") is False and (s or {}).get("layer") != "out"
+                          for s in [fexp.get("glb")] + [b.get("glb") for b in ofexp.values()])
+        _blend_present = ((fexp.get("blend") or {}).get("exists") is True
+                          or any((b.get("blend") or {}).get("exists") is True for b in ofexp.values()))
         if not any(_slot.get("raw") for _slot in _slots):
             deliv = "—"
+        elif _glb_missing and _blend_present:
+            deliv = "可重建"
         elif any(_slot.get("exists") is False and _slot.get("layer") != "out"
                  for _slot in _slots):
             deliv = "缺"
