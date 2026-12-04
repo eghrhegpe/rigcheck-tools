@@ -680,6 +680,8 @@ def cmd_deliver(a) -> int:
         margs += ["--gen", g]
     for gv in getattr(a, "gen_variant", None) or []:
         margs += ["--gen-variant", gv]
+    if getattr(a, "s3gate", ""):
+        margs += ["--s3gate", a.s3gate]
     p = run_py("manifest", margs, verbose=a.verbose)
     print("  " + (p.stdout.strip().splitlines()[-1] if p.stdout.strip() else p.stderr.strip()[-300:]))
     if p.returncode >= 2:
@@ -2062,6 +2064,8 @@ def main(argv=None) -> int:
     d.add_argument("--step", type=int, default=4)
     d.add_argument("--poses", action="store_true",
                    help="形变步追加命名复合姿态（抬臂/步行等），对接 forge 的绑定验收口径")
+    d.add_argument("--s3gate", default="",
+                   help="可选：s3gate.py --json 报告；透传 manifest 冻结 checks.s3gate")
     d.set_defaults(func=cmd_deliver)
 
     u = sub.add_parser("audit", help="权重硬分段/错绑体检", parents=[common])

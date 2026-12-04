@@ -385,6 +385,9 @@ RULE_SOURCES = {
     "probe_deform": ("probe_deform.py", "PROBE_DEFORM_REV"),
     "anim_probe": ("anim_probe.py", "ANIM_PROBE_REV"),
     "glb_probe": ("glb_probe.py", "GLB_PROBE_REV"),
+    # S3 白模总判定（S4 入口证据）：R41-F2 前 s3gate 的 verdict 只进 stdout/--json，
+    # 固化侧没人消费——S4 开绑没有机器证据「S3 已过」。
+    "s3gate": ("s3gate.py", "S3GATE_REV"),
 }
 
 

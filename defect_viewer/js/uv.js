@@ -24,7 +24,7 @@ export function createUvPane(ctx) {
      skill web-uv-texture.md 停止条件要求的「利用率/可见区接缝/分辨率/去光照/PBR 四件套/四视图」，
      项目里原本无处登记 → GUI 无从检查。本卡读资产根 S3.5检查.json（人工确认，不自动宣布通过）。
      读取失败显式出条，不静默吞掉——2026-12-01 局部重绘候选卡踩过的坑。 */
-  async function renderS35Bridge(dir) {
+  async function renderS35Bridge(dir, uvReports) {
     const empty = msg => ({ html: `<div class="s35-bridge empty" data-testid="vw-s35-bridge">
       <b>S3.5 桥接检查</b> <span class="s35-st missing">未登记</span> · ${esc(msg)}。
       在资产根建 <code>S3.5检查.json</code>，按 skill web-uv-texture.md 停止条件逐项填。
@@ -47,6 +47,17 @@ export function createUvPane(ctx) {
     const passed = list.filter(c => c.status === 'pass').length;
     const src = cj.authoritative_source || '';
     const stem = src.split('/').pop().replace(/\.(glb|obj|fbx)$/i, '').toLowerCase();
+    // 交叉验证（锐评 2026-12-04）：人工卡的 status=pass 与本页 GLB 读数互检——
+    // 桥卡全 pass 但权威源 stem 在读数表里找不到（没跑过 glb_uv_peek / OBJ 源被 B4 过滤）→ 红条披露。
+    // 数值仍以读数表为准，这里只拦「目视清单替代读数闸门」的假绿。
+    let xcheck = '';
+    if (passed === list.length && list.length && uvReports) {
+      const hit = stem && uvReports.some(x => (x.file || '').toLowerCase().startsWith(stem));
+      if (!hit) xcheck = `<div class="s35-row" data-testid="vw-s35-xcheck" style="color:#c81e6e">
+        <span class="s35-st missing">!</span>
+        <span class="s35-body"><b>读数缺位</b> · 桥卡 ${passed}/${list.length} 全 pass，但权威源 <code>${esc(stem || '(空)')}</code>
+        在下方 GLB 读数表里没有对应份——先跑 <code>glb_uv_peek.py ${esc(src.split('/').pop() || '权威源')}</code> 再认这张卡。</span></div>`;
+    }
     const MARK = { pass: '✓', partial: '~', missing: '!', na: '—' };
     const rows = list.map(c => `<div class="s35-row" data-testid="vw-s35-row">
       <span class="s35-st ${esc(c.status || 'missing')}">${MARK[c.status] || '!'}</span>
@@ -56,9 +67,13 @@ export function createUvPane(ctx) {
       html: `<section class="s35-bridge" data-testid="vw-s35-bridge">
       <h4>S3.5 桥接检查 · ${passed}/${list.length} 已通过
         <span class="s35-note">绑骨前的 UV→贴图桥（6 项停止条件 + 2 项登记）；下面三问是 S5 本地判据，不是这八项</span></h4>
+      <div class="s35-row" data-testid="vw-s35-retrywin">
+        <span class="s35-st missing">🔒</span>
+        <span class="s35-body"><b>局部重试窗口已关</b> · 本卡在登记 = 已进 S3.5；网页局部重试只在白模阶段可用（每版 3 次），
+        进 UV/贴图后作废回不去（docs/729）。缺件 → 接受记 <code>known_limits</code> 或回生成端重做一版重走 S3。</span></div>
       ${src ? `<div class="s35-src">权威源：<code>${esc(src)}</code>
         ${stem ? `<button type="button" class="s35-goto" data-testid="vw-s35-goto" data-stem="${esc(stem)}">在下方表里定位这份 UV 读数</button>` : ''}</div>` : ''}
-      ${rows}</section>`,
+      ${xcheck}${rows}</section>`,
       src: stem
     };
   }
@@ -196,7 +211,7 @@ export function createUvPane(ctx) {
     const ptrRow = rs.find(isPtr);
     const switched = want && !isPtr(r) && !!ptrRow;   // 自动从指针件切走的场合必须披露
     const revBad = !!UV_REV_EXPECT && (r.rev || '') !== UV_REV_EXPECT;
-    const s35 = await renderS35Bridge(dir);
+    const s35 = await renderS35Bridge(dir, rs);
     const areaHtml = renderAreaBudgets(uv);
     const isl = r.island_density || {}, td = r.texel_density_px_per_m || {};
     const num = (k, v, unit) => `<span class="k">${k}</span> <span class="v">${v ?? '—'}${unit || ''}</span>`;

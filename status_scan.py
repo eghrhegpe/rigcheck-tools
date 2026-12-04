@@ -937,6 +937,8 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
         "deform_probe": ("probe_deform",),
         "deform_pose": ("probe_deform",),
         "anim_probe": ("anim_probe", "glb_probe"),
+        # S3 白模总判定（R41-F2）：S4 入口证据，与 glb_gate 同款比对。
+        "s3gate": ("s3gate",),
     }
     for _ck, _srcs in _rev_srcs.items():
         _blk = _checks.get(_ck)
@@ -967,6 +969,23 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
                 flag("yellow", "RULE_REV_OLD",
                      f"checks.{_ck}.rule_deps.{_dep_key} 记 {_dep_have}，当前判据是 {_dep_cur}"
                      f"——判据侧改过（{_dep_key}），这份读数的判词可能已过期；重跑该读数即可")
+
+    # ── S3 判定未固化（R41-F2）──
+    #    S4 是绑定入口；资产已到 S4/S5 而 checks.s3gate 缺失 = 「S3 已过」只有人记得。
+    #    存量件普遍缺（本机制 2026-12-04 才落地）——黄旗信息位，不是坏件。
+    _stage_num = 0
+    for _st in [files.get("stage")] + [b.get("stage") for b in
+                                       (files.get("outfits") or {}).values()
+                                       if isinstance(b, dict)]:
+        _m = re.search(r"S(\d+)", str(_st or ""))
+        if _m:
+            _stage_num = max(_stage_num, int(_m.group(1)))
+    if _stage_num >= 4 and not isinstance(_checks.get("s3gate"), dict):
+        flag("yellow", "S3GATE_NOT_FROZEN",
+             "已到 S4+ 但 checks.s3gate 缺失——「S3 白模判定已过」没有机器证据，"
+             "S4 入口只能靠人记得先跑。补法：python _rigcheck\\run.py s3gate <S3基准件> "
+             "--json reports\\s3gate\\<件名>.json，再 manifest.py --s3gate 该报告"
+             "（存量件普遍缺，属已知历史，不是坏件）")
 
     # ── 绑定成品版本链（排除 .blend1 备份；标出 asset.json 指向的那个）──
     # 多服饰：顶层 绑定成品/ 归 primary_outfit；各服装层 绑定成品/ 单独归该服装，

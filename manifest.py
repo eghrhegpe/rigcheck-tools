@@ -178,6 +178,24 @@ def peak_of(all_poses):
     return max(rows, key=lambda r: r["max_mm"]) if rows else None
 
 
+def s3_block(s3):
+    """s3gate --json → checks.s3gate（R41-F2：S4 入口的机器证据）。
+
+    判据版本随读数走（与 glb_gate 同款）：s3gate_rev 记成 tool_rev，status 可比对。
+    checks 只留非 PASS 行（PASS 行没有行动信息）；readouts 保全三数/件数/岛数。
+    """
+    return {
+        "verdict": s3.get("verdict"),
+        "rc": s3.get("rc"),
+        "tool_rev": s3.get("s3gate_rev"),
+        "src_file": os.path.basename(str(s3.get("file") or "")),
+        "src_sha256": s3.get("src_sha"),
+        "checks": [c for c in (s3.get("checks") or [])
+                   if isinstance(c, dict) and c.get("level") != "PASS"],
+        "readouts": s3.get("readouts"),
+    }
+
+
 def merge_limits(old, new, reset=False):
     """known_limits 的保全规则：与 refs 同一套——重跑 manifest 不主动洗掉手工条目。
 
@@ -339,6 +357,8 @@ def main():
     ap.add_argument("--gate")
     ap.add_argument("--probe")
     ap.add_argument("--anim", help="anim_probe.py 输出的 JSON（真实动作逐帧形变）")
+    ap.add_argument("--s3gate", help="s3gate.py --json 输出的 JSON（S3 白模总判定；"
+                    "冻结进 checks.s3gate，让 S4 入口有机器证据「S3 已过」）")
     ap.add_argument("--bind", default="-", help="ok / no-weights / no-modifier / names-mismatch / -")
     ap.add_argument("--outfit", default="",
                     help="多服饰交付：把本次 --blend/--glb/读数写进 "
@@ -397,7 +417,8 @@ def main():
         _primary_extra = [
             flag for flag, val in (
                 ("--blend", args.blend), ("--glb", args.glb), ("--gate", args.gate),
-                ("--probe", args.probe), ("--anim", args.anim), ("--note", args.note),
+                ("--probe", args.probe), ("--anim", args.anim), ("--s3gate", args.s3gate),
+                ("--note", args.note),
                 ("--reset-limits", args.reset_limits), ("--gen", args.gen),
                 ("--gen-variant", args.gen_variant), ("--backfill-over", args.backfill_over),
                 ("--stamp-sha", args.stamp_sha), ("--source", args.source),
@@ -412,6 +433,7 @@ def main():
     gate = load(args.gate)
     probe = load(args.probe)
     anim = load(args.anim)
+    s3g = load(args.s3gate)
 
     # probe/anim 报告的必需字段护栏（R15-F9 收尾）：探针顶层字段全走 .get() 容错，
     # 探针改字段名 → 这里读出 None/0 → asset.json 静默缺块（gate 段早有 raise 护栏，这两段没有）。
@@ -422,16 +444,44 @@ def main():
         "--probe": ("--probe", probe, ("armature", "gate_mm", "height_m", "poses_run", "failed_poses",
                                        "poses_blocked", "blocked_bones", "named_poses")),
         "--anim": ("--anim", anim, ("armature", "gate_mm", "frames")),
+        # R41-F2：s3gate 的判定/读数口径变了而这里照抄 None = 冻结一份查不出的假证据。
+        "--s3gate": ("--s3gate", s3g, ("file", "src_sha", "s3gate_rev", "verdict", "rc", "checks")),
     }
+    _REQ_PATHS = {"--probe": args.probe, "--anim": args.anim, "--s3gate": args.s3gate}
     for flag, doc_json, required in _REQUIRED.values():
         if doc_json is None:
             continue
         missing = [k for k in required if k not in doc_json]
         if missing:
             _die(
-                f"{flag} {args.probe if flag == '--probe' else args.anim} 缺必需字段：{missing}\n"
+                f"{flag} {_REQ_PATHS[flag]} 缺必需字段：{missing}\n"
                 f"探针报告 schema 变了？manifest 消费端按字段名取值，缺了会静默写 None/0。"
                 f"重跑对应探针，或修 manifest 的消费字段。")
+
+    # --s3gate 单传 = 外科式补固化（与 --backfill-over 同规矩）。不能走整份重建：
+    # 没有 --blend/--glb 时 files 指针会被写成 null（交付台账当场丢指针）。
+    # 带重建参数时走正常 checks_new 路径（deliver 透传即此形）。
+    if s3g and not any((args.blend, args.glb, args.gate, args.probe, args.anim,
+                        args.gen, args.gen_variant, args.note, args.reset_limits)) \
+            and args.bind == "-" and not (args.ref_view or args.ref_art):
+        if not os.path.exists(args.out):
+            _die(f"--s3gate 单传需要已有 asset.json：{args.out} 不存在。"
+                 "先跑 deliver/manifest 生成完整文件")
+        _outfit = (args.outfit or "").strip()
+
+        def _mut_s3(d):
+            if _outfit:
+                blk = (d.setdefault("files", {}).setdefault("outfits", {})
+                       .setdefault(_outfit, {}))
+                blk.setdefault("checks", {})["s3gate"] = s3_block(s3g)
+            else:
+                d.setdefault("checks", {})["s3gate"] = s3_block(s3g)
+
+        _rewrite_preserving(args.out, _mut_s3)
+        print(f"S3GATE_ONLY {args.out}：只更新 checks.s3gate"
+              + (f"（服装 {_outfit}）" if _outfit else "")
+              + "；files/bind/known_limits 未动")
+        raise SystemExit(0)
 
     # 180：存量件补 over_total 只能外科式写。实测拿盘上旧报告重跑整份 manifest：
     # ① 缺 --gate → geometry/rig 整段消失（asset.json 看着生成了其实缺块）；
@@ -801,6 +851,12 @@ def main():
                else ({"src_sha256_list": rec.get("src_sha256_list")}
                      if rec.get("src_sha256_list") else {})),
         }
+
+    # S3 白模总判定（R41-F2）：此前 s3gate 的 verdict 只进 stdout/--json，S4 开绑入口
+    # 没有机器证据「S3 已过」，全靠人记得先跑。冻结进 checks.s3gate（判据版本随读数走，
+    # 与 glb_gate 同款），status 即可比对版本、点名未固化件。
+    if s3g:
+        checks_new["s3gate"] = s3_block(s3g)
 
     if probe:
         # 180：worst 是「最坏前几条」，把它们的 gt_edge 相加当「超线边总数」会低报 3.6~16 倍
