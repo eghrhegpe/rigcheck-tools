@@ -1648,22 +1648,32 @@ class TestBatch17TestFalseGreen(unittest.TestCase):
         self.assertNotIn("[SKIP]", r.stdout, "真树不该再有 SKIP 件")
         self.assertNotIn("覆盖率   : 0/0", r.stdout)
 
-    def test_variant_scan_all_zero_is_red(self):
-        """F78：12 件目录都在、5 策略全收 0 件 → 退 1（旧版退 0，selftest 还打 ✓）。"""
-        import test_variant_scan as V
-        with tempfile.TemporaryDirectory() as td:
-            root = Path(td)
-            for n in V.GROUND_TRUTH:
-                (root / n).mkdir()      # 目录在、生成源不在 → 每策略 0 件
-            r = self._script("test_variant_scan.py", "--root", str(root))
-            self.assertEqual(r.returncode, 1, (r.stdout + r.stderr)[-800:])
-            self.assertIn("树形与策略不匹配", r.stdout)
+    def test_variant_scan_binds_production_mesh_files(self):
+        """R42-F3：真树段退役后，口径必须绑生产函数本尊，副本/GROUND_TRUTH 不许回来。
 
-    def test_variant_scan_missing_assets_exit_2(self):
-        """R19-F4 护栏（F78 引为对照）：真树缺件必须 rc=2，不许 0/0 假全过。"""
-        with tempfile.TemporaryDirectory() as td:
-            r = self._script("test_variant_scan.py", "--root", td)
-            self.assertEqual(r.returncode, 2, (r.stdout + r.stderr)[-800:])
+        为什么留这条而不是留原来的 all_zero/missing_assets 两条：那两条测的是真树段的
+        出口码（全 0 退 1、缺件退 2），真树退役后它们要么带 AttributeError、要么靠
+        argparse「未知 --root」侥幸退 2 —— 测的东西已经不在了。退役后唯一的失败模式是
+        「副本悄悄漂」，而 F68 已在 test_stage_strategies 上验过这个形态（副本给 0、
+        生产给 2，见 docs/739 §4.20）。故判据 = 源码里必须是生产函数、且不许有副本。
+        """
+        src = (HERE / "test_variant_scan.py").read_text(encoding="utf-8")
+        self.assertIn("status_scan._mesh_files", src)
+        # 断的是**代码形态**，不是裸词——docstring 里为了交代退役理由必然提到
+        # GROUND_TRUTH / 策略名，那不是复活，别误杀（本轮已踩过一次）。
+        for gone in ("GROUND_TRUTH = {", "STRATEGIES = {",
+                     "def s1_rglob_all(", "def s4_exclude_split(", "def _src_dirs("):
+            self.assertNotIn(gone, src, f"真树段/策略副本 `{gone}` 已退役，不许回来")
+
+    def test_variant_scan_selfcheck_is_red(self):
+        """R42-F3：退役后判定必须是硬断言 —— --selfcheck 把首个 case 真值 +1 必须 rc=1。
+
+        沿用 R19-F4 的「防 0/0 假全过」精神：一个恒真的判定比没有判定更坏，因为它占着
+        selftest 的一个 ✓。自检模式就是给这份判定装的压力测试。
+        """
+        r = self._script("test_variant_scan.py", "--selfcheck")
+        self.assertEqual(r.returncode, 1, (r.stdout + r.stderr)[-800:])
+        self.assertIn("自检·真值+1", r.stdout)
 
     def test_stage_strategies_uses_production_stage_of(self):
         """F68：S1「现行实现」必须是生产函数本身，副本删掉且不许回来。"""
