@@ -2344,7 +2344,10 @@ def main(argv=None) -> int:
                          "FBX 为权威源，入库自动转焊后 OBJ，docs/714）")
     gi.add_argument("--dst", default=None, help="入库子目录（默认 生成源（tripo3d-p2）/智能网格）")
     gi.add_argument("--force", action="store_true", help="允许覆盖同名异内容件")
-    gi.add_argument("--root", default=str(ROOT))
+    from new_asset import default_asset_root  # 复用资源区落点探测（嵌套 B / 平级 A），不另起一套
+    gi.add_argument("--root", default=str(default_asset_root()),
+                    help="资产根（默认自动探测资源区 rigcheck-assets：嵌套 B / 平级 A 都认；"
+                         "生成源放错仓会被落点自检拦下，显式传则覆盖，docs/740）")
     gi.set_defaults(func=cmd_genintake)
 
     it = sub.add_parser("intake",
