@@ -557,6 +557,30 @@ def cmd_texture(a) -> int:
     return 1 if r["verdict"] in ("NO_IMAGE", "EXTERNAL_IMG", "NON_POT") else 0
 
 
+def deform_needs_glb(pd: dict) -> tuple[bool, str]:
+    """.blend 侧形变读数能不能当交付数：不能就返回 (True, 为什么)。
+
+    两条判据（AGENTS 硬规矩「交付数字只认 GLB」的机器化，R38-F6）：
+      ① 空跑：带约束的骨架（Rigify DEF-*/ARP）在 .blend 里转被约束当场覆盖，
+         复合姿态 blocked / 关键词匹配不上 → "0 runs" 会被当成判过；
+      ② 非骨架修改器：glTF 不把修改器栈烘进几何（CORRECTIVE_SMOOTH/SUBSURF…），
+         引擎里没有这些形变，而 probe_deform 量的是依赖图求值后的网格 →
+         .blend 读数偏乐观。此前 ② 完全不在触发条件里，且 `non_exported_modifiers`
+         在 manifest 固化时整段丢弃（F6 病根：asset.json 看不出它是 .blend 侧读数）。
+    两条都只看报告字段，不猜文件名，纯函数（可单测、不碰 Blender）。
+    """
+    skipped = sum(1 for r in (pd.get("named_poses") or []) if r.get("skipped"))
+    blocked = pd.get("poses_blocked") or 0
+    nex = pd.get("non_exported_modifiers") or []
+    why = []
+    if skipped or blocked:
+        why.append(f"复合姿态空跑 skipped={skipped} blocked={blocked}")
+    if nex:
+        kinds = sorted({str(x.get("type") or x) if isinstance(x, dict) else str(x) for x in nex})
+        why.append(f"{len(nex)} 个非骨架修改器不随 GLB 走（{','.join(kinds)}）")
+    return (bool(why), "；".join(why))
+
+
 def cmd_deliver(a) -> int:
     asset = a.asset
     if getattr(a, "primary_outfit", ""):
@@ -641,29 +665,26 @@ def cmd_deliver(a) -> int:
     if _crash("形变步", p, deform_rep):
         return 2
 
-    # 带约束的骨架（Rigify DEF-*/ARP）在 .blend 里转会被约束当场覆盖，
-    # 复合姿态要么 blocked、要么关键词匹配不上 → "0 runs" 空跑判过。
-    # AGENTS.md 的硬规矩是「交付数字只认 GLB」：这里检测到空跑就用 GLB 补跑覆盖，
-    # 不改变无约束资产的历史口径。报告格式与 probe_deform 完全一致，manifest 可直接吃。
-    if a.poses:
-        try:
-            pd = json.loads(deform_rep.read_text(encoding="utf-8"))
-            skipped = sum(1 for r in pd.get("named_poses", []) if r.get("skipped"))
-            blocked = pd.get("poses_blocked", 0)
-            if skipped or blocked:
-                print(f"  注意： .blend 形变步空跑（skipped={skipped} blocked={blocked}），改用 GLB 重跑")
-                # glb_probe 自己 import GLB，不能走 in_blender(glb,...) —— Blender 打不开 GLB。
-                # 它要求 --glb/--out，其余参数原样透传给 probe_deform。
-                glb_args = ["--glb", str(glb), "--out", str(deform_rep), "--deg", str(a.deg)]
-                if a.poses:
-                    glb_args.append("--poses")
-                _fresh(deform_rep)   # 补跑前删 blend 侧 blocked 读数：补跑崩溃时它不得冒充最终读数
-                p2 = run_blender(_script("glb_probe"), glb_args,
-                                 keep=DIGEST.get(_script("glb_probe"), DIGEST[_script("probe_deform")]))
-                if _crash("GLB 形变补跑", p2, deform_rep):
-                    return 2
-        except (OSError, ValueError) as e:
-            print(f"  注意： 形变报告读取失败，跳过 GLB 补跑：{e}")
+    # 交付数字只认 GLB（AGENTS 硬规矩）。两条触发走同一段补跑（判据在 deform_needs_glb）：
+    # 空跑 = 约束把旋转接管；非骨架修改器 = glTF 不带修改器栈、引擎几何与 .blend 不同。
+    # 不改变无约束且无修改器资产的历史口径（它们 .blend 读数逐位不变）。
+    try:
+        pd = json.loads(deform_rep.read_text(encoding="utf-8"))
+        need_glb, why = deform_needs_glb(pd)
+        if need_glb:
+            print(f"  注意： .blend 形变读数不作交付数（{why}），改用 GLB 重跑")
+            # glb_probe 自己 import GLB，不能走 in_blender(glb,...) —— Blender 打不开 GLB。
+            # 它要求 --glb/--out，其余参数原样透传给 probe_deform。
+            glb_args = ["--glb", str(glb), "--out", str(deform_rep), "--deg", str(a.deg)]
+            if a.poses:
+                glb_args.append("--poses")
+            _fresh(deform_rep)   # 补跑前删 blend 侧读数：补跑崩溃时它不得冒充最终读数
+            p2 = run_blender(_script("glb_probe"), glb_args,
+                             keep=DIGEST.get(_script("glb_probe"), DIGEST[_script("probe_deform")]))
+            if _crash("GLB 形变补跑", p2, deform_rep):
+                return 2
+    except (OSError, ValueError) as e:
+        print(f"  注意： 形变报告读取失败，跳过 GLB 补跑：{e}")
 
     print("4/4 自带动作逐帧（GLB 侧权威；AGENTS 硬规矩「交付数字只认 GLB」）")
     # R21-F2：deliver 链 anim 环改走 glb_probe --probe anim。
@@ -1865,7 +1886,13 @@ def _run_flowcheck(asset=None) -> int:
     **R41-F2 试过默认逐资产**：实测 0/10 全绿——flowcheck 的取件策略会抓到生成源里的
     拆分态 OBJ（UV 缝逐面拆点），S0/S1 连通块与 S3 岛数都按**原始索引**数（丛雨 50,956 块，
     焊后口径不是这个数），假红压过真信号。接线前要先修 flowcheck 的焊后口径与选件策略，
-    不能把假红塞进提交闸门。"""
+    不能把假红塞进提交闸门。
+    **R41-F6 前提已修（2026-12-04，R41 复核轮）**：flowcheck 的 S0/S1 切 0.1mm 焊后口径、
+    S3 判据对象按 files.glb 指针定（有指针判 GLB 贴图、OBJ 源只出信息行）、UV token
+    `v//vn` 不再算有 UV、覆盖>0 而岛=0 判自洽 FAIL（test_flowcheck_target 18 项钉）。
+    8 资产实测假红已消：5 件全绿；剩 3 红都是真信号（小春 0 权重待拍板、两独角兽
+    交付件缺失）。doctor 默认仍 SKIP——两独角兽的指针缺失已由 status 报
+    DELIVERABLE_MISSING，接进 doctor 会与 status 同因双报；接法留待拍板，别重复试。"""
     target = asset
     if not target or not Path(target).exists():
         print("[SKIP] flowcheck 需要单资产 target（取件策略还会抓 .work/生成源里的废弃件）")

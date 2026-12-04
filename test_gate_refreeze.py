@@ -241,5 +241,40 @@ class GateOnlyStatus(unittest.TestCase):
             self.assertTrue(any("形变超线" in x for x in after["reasons"]))
 
 
+    def test_deform_provenance_frozen_into_asset_json(self):
+        """⑨ R38-F6：读数出处与非导出修改器必须随数固化。
+
+        旧版 manifest 只抄 verdict/findings 之外的统计值，把探针采集的 non_exported_modifiers
+        整段丢弃 → asset.json 看不出 over_total/peak_mm 量的是工程还是交付 GLB。
+        """
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _, glb, blend, aj = _mk(root, status="PASS", checks={}, reasons=[])
+            base = {"armature": "rig", "tool_rev": "2026-12-03", "poses_run": 48,
+                    "failed_poses": 2, "gate_mm": 10.0, "height_m": 1.6, "worst": [],
+                    "bone_axis": [], "roll_flags": [], "poses_blocked": 0, "blocked_bones": [],
+                    "named_poses": [], "all_poses": [{"bone": "DEF-spine", "axis": "X", "deg": 45,
+                                                      "max_mm": 88.0, "gt_edge": 120}]}
+            pp = root / "probe.json"
+            pd = dict(base, measured_from="blend", non_exported_modifiers=[
+                {"mesh": "Body", "type": "CORRECTIVE_SMOOTH", "name": "CS"}])
+            pp.write_text(json.dumps(pd), encoding="utf-8")
+            r = _run(root, aj, glb, blend, _gate(glb), extra=["--probe", str(pp)])
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            dp = self._load(aj)["checks"]["deform_probe"]
+            self.assertEqual(dp["measured_from"], "blend")
+            self.assertEqual(dp["readout_caveat"], "blend_side_optimistic")
+            self.assertEqual(dp["non_exported_modifiers"],
+                             [{"mesh": "Body", "type": "CORRECTIVE_SMOOTH"}])
+            # GLB 侧报告：出处 glb + 无修改器 ⇒ 不带偏乐观标记（别把合格件也标黑）
+            pp.write_text(json.dumps(dict(base, measured_from="glb",
+                                          non_exported_modifiers=[])), encoding="utf-8")
+            r = _run(root, aj, glb, blend, _gate(glb), extra=["--probe", str(pp)])
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            dp = self._load(aj)["checks"]["deform_probe"]
+            self.assertEqual(dp["measured_from"], "glb")
+            self.assertNotIn("readout_caveat", dp)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -86,6 +86,10 @@ def main():
         # 判据时旧 anim 读数仍按包装器版本"看起来新鲜"，连 deform 一起 bump 又让没变的
         # 形变读数集体标旧（R38-F15）。
         d.setdefault("tool_rev", GLB_PROBE_REV)
+        # 读数出处（R38-F6）：包装器就是「量交付件」的那条路，内层探针写的是 blend，
+        # 这里必须改写成 glb——否则 asset.json 固化后读者分不清这份 over_total/peak_mm
+        # 量的是工程还是引擎里的几何（F6 的病根就是全链路分不清）。
+        d["measured_from"] = "glb"
         if not d.get("blend"):
             d["blend"] = glb
         with open(out, "w", encoding="utf-8") as f:

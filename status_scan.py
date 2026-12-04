@@ -1363,7 +1363,32 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
             "peak_axis": dp.get("peak_axis"),
             "peak_deg": dp.get("peak_deg"),
             "peak_src": "peak" if dp.get("peak_mm") is not None else "worst0",
+            # R38-F6：这份数是「工程里量的」还是「交付件里量的」必须随摘要带出——界面/读表
+            # 的人拿 over_total 对 gate_mm 判量级时，得知道两边可能差 2 倍（莲实测）。
+            "measured_from": dp.get("measured_from"),
+            "readout_caveat": dp.get("readout_caveat"),
+            "non_exported_modifiers": sorted({x.get("type") for x in
+                                              (dp.get("non_exported_modifiers") or [])
+                                              if isinstance(x, dict)}),
         }
+        # R38-F6：AGENTS 硬规矩是「交付数字只认 GLB」，但固化通道原先不记出处 →
+        # .blend 侧读数可以一路绿灯进 asset.json。三条判读：
+        #   ① 明确标了「偏乐观」（.blend + 有非导出修改器）→ 红：这份数不能用；
+        #   ② 有非导出修改器但没标（老固化器写的）→ 红：同样的病，只是没留痕；
+        #   ③ 看不出出处 → 黄：可能一直是 .blend 侧，重跑 deliver 即可补。
+        _neb = sorted({x.get("type") for x in (dp.get("non_exported_modifiers") or [])
+                       if isinstance(x, dict)})
+        if dp.get("readout_caveat") == "blend_side_optimistic" or (
+                _neb and dp.get("measured_from") != "glb"):
+            flag("red", "DEFORM_BLEND_SIDE_OPTIMISTIC",
+                 f"形变读数是 .blend 侧量的，且工程里有 {len(_neb)} 类修改器 glTF 不导出"
+                 f"（{', '.join(_neb)}）→ 引擎里没有这些形变，over_total/peak_mm 偏乐观，"
+                 f"不能当交付数。补法：重跑 deliver（形变步见非骨架修改器即自动切 GLB 侧）")
+        elif not dp.get("measured_from"):
+            flag("yellow", "DEFORM_SOURCE_UNRECORDED",
+                 "形变段没记读数出处（measured_from）：分不清 over_total/peak_mm 量的是 .blend "
+                 "工程还是交付 GLB——修改器栈不导出、每顶点>4 骨被裁剪归一，两边实测可差 2 倍"
+                 "（AGENTS 硬规矩「交付数字只认 GLB」）。补法：重跑 deliver，固化后带 measured_from=glb")
         if dp.get("peak_mm") is None:
             flag("yellow", "PEAK_NO_TOTAL",
                  f"形变段没固化 peak_mm：台账「形变最坏」显示的是 worst[0]（按超线边排序的首条），"

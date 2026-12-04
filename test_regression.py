@@ -1538,6 +1538,84 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         self.assertNotIn("in act.fcurves", src, "别直接遍历 act.fcurves（5.2 上直接 AttributeError）")
 
 
+class TestBatch16DeformProvenance(unittest.TestCase):
+    """第十六批（R38-F6）：交付形变读数的「出处」必须随数走。
+
+    病根两条，各自钉一个：
+      ① 触发条件只认「空跑」，工程里有 glTF 不导出的修改器时照样把 .blend 侧读数当交付数；
+      ② manifest 固化时把探针采集的 non_exported_modifiers 整段丢弃 → asset.json 看不出
+         这份 over_total/peak_mm 是工程里量的（引擎里没有那些形变，读数偏乐观）。
+    """
+
+    def test_deform_needs_glb_covers_both_triggers(self):
+        import run as R
+        self.assertEqual(R.deform_needs_glb(
+            {"named_poses": [], "poses_blocked": 0, "non_exported_modifiers": []}), (False, ""),
+            "干净工程不该触发补跑（历史口径逐位不变）")
+        need, why = R.deform_needs_glb({"named_poses": [{"skipped": True}]})
+        self.assertTrue(need)
+        self.assertIn("空跑", why)
+        need, why = R.deform_needs_glb({"poses_blocked": 3})
+        self.assertTrue(need)
+        self.assertIn("blocked=3", why)
+        need, why = R.deform_needs_glb({"non_exported_modifiers": [
+            {"mesh": "Body", "type": "CORRECTIVE_SMOOTH"}]})
+        self.assertTrue(need, "有非导出修改器就必须改量 GLB（F6 的第二只脚）")
+        self.assertIn("CORRECTIVE_SMOOTH", why)
+
+    def test_glb_rerun_not_gated_on_poses(self):
+        """旧实现整段包在 `if a.poses:` 里：不带 --poses 的单骨扫描路径连补跑机会都没有。"""
+        src = (HERE / "run.py").read_text(encoding="utf-8")
+        self.assertIn("need_glb, why = deform_needs_glb(pd)", src)
+        self.assertNotIn("    if a.poses:\n        try:\n            pd = json.loads", src)
+
+    def test_probes_stamp_measured_from(self):
+        """探针侧必须自报出处：.blend 直跑 = blend，glb_probe 包装后 = glb（不改数字、不 bump rev）。"""
+        dsrc = (HERE / "probe_deform.py").read_text(encoding="utf-8")
+        gsrc = (HERE / "glb_probe.py").read_text(encoding="utf-8")
+        self.assertIn('"measured_from": "blend"', dsrc)
+        self.assertIn('d["measured_from"] = "glb"', gsrc)
+
+    def _rec(self, tmp, dp):
+        root = Path(tmp)
+        a = root / "占位-角色"
+        (a / "校服-三视图").mkdir(parents=True)
+        (a / "校服-三视图" / "front.png").write_bytes(b"x")
+        (a / "asset.json").write_text(json.dumps(
+            {"checks": {"deform_probe": dp}}, ensure_ascii=False), encoding="utf-8")
+        return status_scan.scan_asset(root, a)
+
+    def test_status_turns_red_on_blend_side_optimistic(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rec = self._rec(tmp, {
+                "poses_run": 438, "failed_poses": 111, "over_total": 100, "peak_mm": 50.0,
+                "measured_from": "blend", "readout_caveat": "blend_side_optimistic",
+                "non_exported_modifiers": [{"mesh": "Body", "type": "CORRECTIVE_SMOOTH"}]})
+            hit = [f for f in rec["flags"] if f["code"] == "DEFORM_BLEND_SIDE_OPTIMISTIC"]
+            self.assertEqual(len(hit), 1, [f["code"] for f in rec["flags"]])
+            self.assertEqual(hit[0]["level"], "red", "偏乐观的读数不能只当提示")
+            self.assertIn("CORRECTIVE_SMOOTH", hit[0]["msg"])
+            ds = rec["deform_summary"]
+            self.assertEqual(ds["measured_from"], "blend")
+            self.assertEqual(ds["non_exported_modifiers"], ["CORRECTIVE_SMOOTH"])
+
+    def test_status_flags_unrecorded_source_but_not_when_glb(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rec = self._rec(tmp, {"poses_run": 438, "failed_poses": 0,
+                                  "over_total": 0, "peak_mm": 1.0})
+            codes = [f["code"] for f in rec["flags"]]
+            self.assertIn("DEFORM_SOURCE_UNRECORDED", codes)
+            self.assertNotIn("DEFORM_BLEND_SIDE_OPTIMISTIC", codes)
+            lvl = [f["level"] for f in rec["flags"] if f["code"] == "DEFORM_SOURCE_UNRECORDED"]
+            self.assertEqual(lvl, ["yellow"], "出处未记是「要补」不是「不能用」")
+        with tempfile.TemporaryDirectory() as tmp:
+            rec = self._rec(tmp, {"poses_run": 438, "failed_poses": 0, "over_total": 0,
+                                  "peak_mm": 1.0, "measured_from": "glb"})
+            codes = [f["code"] for f in rec["flags"]]
+            self.assertNotIn("DEFORM_SOURCE_UNRECORDED", codes)
+            self.assertNotIn("DEFORM_BLEND_SIDE_OPTIMISTIC", codes)
+
+
 class _StubWs:
     """Cdp.cmd 的最小假 ws：send 记下请求，recv 把同 id 的回包还给它。"""
 

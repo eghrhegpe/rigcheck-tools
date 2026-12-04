@@ -863,6 +863,13 @@ def main():
         # （实测 8 件：独角兽 1,545 显示 vs 6,247 真值、祭 6,625 vs 105,733）。
         # 真值在探针的 all_poses（截断前全量），固化成 over_total 随读数一起走。
         _ap = probe.get("all_poses") or []
+        # 读数出处（R38-F6）：新报告自带 measured_from；存量报告没有该字段时按 blend 路径判
+        # （glb_probe 把 blend 回填成 GLB 路径，故「.glb 结尾」= GLB 侧）。判不出就 None，
+        # 不猜——宁可在 status 里显示「来源未记」也不给一个看起来确定的假来源。
+        _mf = probe.get("measured_from")
+        if not _mf:
+            _b = str(probe.get("blend") or "").lower()
+            _mf = "glb" if _b.endswith(".glb") else ("blend" if _b else None)
         # 峰值同族补第二个数（12-01 审计）：worst 按 gt_edge 排序截断，`worst[0].max_mm` 是
         # 「撕边最多姿态的峰值」而非全量峰值——8 件实测 7 件低报（芳乃 64.87 vs 真 139.31）。
         _pk = peak_of(_ap)
@@ -870,6 +877,19 @@ def main():
             "armature": probe.get("armature"),
             # 判据版本随读数走（R39-F1）：探针侧的探针版本，固化后 status 才能报「判据漂移」。
             "tool_rev": probe.get("tool_rev"),
+            # 读数「从哪儿量的」＋「哪些形变引擎里没有」（R38-F6）：此前 non_exported_modifiers
+            # 在探针侧采集、stdout 里明写「读数偏乐观」，固化时整段丢弃 → asset.json 看不出
+            # 这份 over_total/peak_mm 是 .blend 侧读数，交付通道里没有任何痕迹能揭穿它。
+            "measured_from": _mf,
+            "non_exported_modifiers": [
+                {"mesh": x.get("mesh"), "type": x.get("type")}
+                for x in (probe.get("non_exported_modifiers") or []) if isinstance(x, dict)
+            ][:8],
+            "double_deform_fixed": probe.get("double_deform_fixed") or [],
+            # 偏乐观 = .blend 侧读数 + 存在不随 GLB 走的修改器。给一个显式词，consumer 不用
+            # 自己拿两个字段拼判据（status 会据此点名要求重跑 deliver）。
+            **({"readout_caveat": "blend_side_optimistic"}
+               if (_mf != "glb" and probe.get("non_exported_modifiers")) else {}),
             "poses_run": probe.get("poses_run"),
             "failed_poses": probe.get("failed_poses"),
             "over_total": sum((r.get("gt_edge") or 0) for r in _ap) if _ap else None,
