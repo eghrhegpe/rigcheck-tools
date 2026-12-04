@@ -1177,6 +1177,62 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
                   "variant_selection_fail.png", "vtabs_config_check.json"):
             self.assertIn(n, rb.FROZEN, "R38-F2 补登记的 4 件必须留在名单里")
 
+    # ---- F15：边长增量必须是**绝对**口径（压缩侧也进 gate），且口径单源 ----
+    def test_edge_delta_mm_counts_compression(self):
+        import rigcheck_util as u
+        # rest 100mm → posed 85mm = 压短 15mm。旧带符号口径下 delta=-15 恒不 > gate（8.91mm），
+        # 四支探针把「裙摆夹腿/握拳/发丝压缩」整类漏报，而 probe_deform 报 15.00mm/over=1。
+        gate = u.gate_mm(0.99)                      # ≈8.91mm，见 R38-F15 复现参数
+        comp = float(u.edge_delta_mm([0.085], [0.100])[0])
+        stretch = float(u.edge_delta_mm([0.100], [0.085])[0])
+        self.assertAlmostEqual(comp, 15.0, places=6)
+        self.assertAlmostEqual(stretch, 15.0, places=6)
+        self.assertGreater(comp, gate, "压缩 15mm 必须被判超线（旧口径 this 恒 False）")
+
+    def test_probes_share_absolute_delta_helper(self):
+        for name in ("anim_probe.py", "frame_worst.py", "worst_edges.py", "anim_defect_export.py"):
+            src = (HERE / name).read_text(encoding="utf-8")
+            self.assertIn("edge_delta_mm(", src, f"{name} 必须走口径单源 rigcheck_util.edge_delta_mm")
+            self.assertNotRegex(src, r"\bdelta\s*=\s*\(ln\s*-\s*[^)]*\)\s*\*\s*1000",
+                                f"{name} 又写成带符号增量了（压缩侧整类漏报）")
+
+    # ---- F52：--posed-frames 必须真写 posed_positions（旧版只有 pop，恒空操作）----
+    def test_posed_positions_attached_and_pruned(self):
+        import rigcheck_util as u
+        poses = [{"max_mm": 20 - i} for i in range(5)]        # 已按 max_mm 降序
+        calls = []
+
+        def build(rec):
+            calls.append(rec["max_mm"])
+            if rec["max_mm"] == 19:      # 模拟「该帧拓扑对不上，取不到坐标」
+                return None
+            return [[0.0, 0.0, 0.0]]
+
+        got = u.keep_posed_positions(poses, 3, build)
+        self.assertEqual(len(calls), 3, "只给最坏前 N 条建快照（不把每帧坐标都留内存）")
+        self.assertEqual(got, 2, "build 返回 None 的那条不许挂空壳")
+        self.assertIn("posed_positions", poses[0])
+        self.assertNotIn("posed_positions", poses[1])
+        self.assertIn("posed_positions", poses[2])
+        for rec in poses[3:]:
+            self.assertNotIn("posed_positions", rec, "最坏前 N 之外必须剥掉（体积控制）")
+
+    def test_anim_defect_export_wires_posed_positions(self):
+        src = (HERE / "anim_defect_export.py").read_text(encoding="utf-8")
+        self.assertIn("keep_posed_positions(poses_out, a.posed_frames", src,
+                      "--posed-frames 必须真的接到快照写入（旧版全文件只有 pop）")
+        self.assertIn("to_gltf(w)", src, "快照要与 rest 同 glTF Y-up 转换，否则 viewer 画出来是歪的")
+        self.assertNotIn('for r in poses_out[a.posed_frames:]:\n            r.pop("posed_positions", None)',
+                         src, "旧的恒空 pop 循环已收进 keep_posed_positions")
+
+    # ---- F15 连带：包装器不许覆盖内层探针的判据版本（否则 bump 传染到无关读数）----
+    def test_glb_probe_keeps_inner_tool_rev(self):
+        src = (HERE / "glb_probe.py").read_text(encoding="utf-8")
+        self.assertIn('d.setdefault("tool_rev", GLB_PROBE_REV)', src,
+                      "内层 probe 自己写了 tool_rev 就保留（判据版本跟着判它的探针走）")
+        self.assertNotIn('d["tool_rev"] = GLB_PROBE_REV', src,
+                         "原实现无条件覆盖 ⇒ 改 anim 判据会连 deform 读数一起标旧")
+
 
 class _StubWs:
     """Cdp.cmd 的最小假 ws：send 记下请求，recv 把同 id 的回包还给它。"""

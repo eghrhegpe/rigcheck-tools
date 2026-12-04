@@ -471,6 +471,40 @@ def gate_mm(height_m: float, floor_mm: float = 1.0, ratio: float | None = None) 
     return max(float(floor_mm), float(height_m) * 1000.0 * r)
 
 
+def keep_posed_positions(poses_out, limit, build):
+    """给「最坏前 limit 条」挂变形位置快照，其余剥掉；返回实际挂上的条数（R38-F52）。
+
+    build(rec) → 该帧的 (nv,3) 坐标 list，拿不到就返回 None（**宁可不挂，也不挂空壳**：
+    半张快照会让 viewer 画错顶点序，比置灰更坏）。poses_out 必须已按 max_mm 降序排好。
+    """
+    n = 0
+    for rec in poses_out[:max(0, limit)]:
+        pp = build(rec)
+        if pp is not None:
+            rec["posed_positions"] = pp
+            n += 1
+    for rec in poses_out[max(0, limit):]:
+        rec.pop("posed_positions", None)   # 形态快照只留最坏前 N 帧（体积控制）
+    return n
+
+
+def edge_delta_mm(ln, rest):
+    """边长**绝对**增量（mm）——拉伸与压缩都算正，形变/动作探针的唯一口径（R38-F15）。
+
+    病根：`frame_worst` / `anim_probe` / `worst_edges` / `anim_defect_export` 各自抄了一遍
+    `(ln - rest) * 1000`，带符号 ⇒ 压缩型撕裂（边被压短）delta<0，永不超过 gate：
+    裙摆夹腿、发丝压缩、手指握拳这类**以压缩为主**的形变整类漏报（实测 rest=100mm→85mm，
+    gate 8.91mm：`probe_deform` 报 over=1/max=15.00，四支报 over=0/max=-15.00）。
+    AGENTS 主指标写的是「边长绝对增量(mm)」，`probe_deform` / `defect_export` 也是 `np.abs`。
+    数值口径收在这一条：以后改口径只改这里，别再让四支各漂一次。
+
+    numpy 延迟 import：本模块被 `run.py` 等纯 python 侧 import，不能因为缺 numpy 就打不开
+    （探针侧本来就跑在 Blender 的 numpy 里）。
+    """
+    import numpy as np
+    return np.abs(np.asarray(ln, dtype=np.float64) - np.asarray(rest, dtype=np.float64)) * 1000.0
+
+
 def refused_empty_deform(mode: str, n_selected: int, n_poses: int) -> bool:
     """形变模式「选定姿态却全部 skip」= 拒出件（R26 假干净守卫；R40 补回归）。
 

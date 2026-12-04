@@ -24,6 +24,8 @@
   seam[]  = 每帧 top-N 滑移样本（同 edges 列序）；seam_over = 该帧全量超线接缝对数（真值）
             ← R24-F2 收口（docs/703）：动作通道接缝池不再恒空，同壳错位在动画里有数
   bones[] = 该帧超线边的**骨归因排行**（acc_mm / 边数 / bbox）——docs/505 的核心结论就靠这个
+  posed_positions = 最坏前 `--posed-frames` 帧的变形位置（与 rest 同顶点序 + 同 glTF Y-up，
+            只位置不同 → viewer 换 position 属性即画；R38-F52 前此项从不写入）
 截断规则随读数走（docs/166）：帧保留条件 = 有超线边 **或有超线接缝对**（旧版只认 over，
 「边干净、缝错开」的帧会静默丢失）；保留后仍只导最坏前 top-frames 个。
 """
@@ -39,10 +41,11 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from riglib import bind_action, clear_pose, edge_lengths, fetch_tris, import_model, mesh_children, neutralize_double_deform, sample_world  # noqa: E402  （edge_lengths/fetch_tris/sample_world：探针侧唯一实现；import_model 导入收口 2026-12-02）
-from rigcheck_util import argv_after_ddash, components, gate_mm, repo_rel, sha256_of, stitch, write_json  # noqa: E402  （R9-F3/F6：连通块与闸门口径唯一实现）
+from rigcheck_util import argv_after_ddash, components, edge_delta_mm, gate_mm, keep_posed_positions, repo_rel, sha256_of, stitch, to_gltf, write_json  # noqa: E402  （R9-F3/F6：连通块与闸门口径唯一实现）
 
 # 判据版本（docs/720 freshness 口径）：与 defect_export.DEFECT_TOOL_REV 同型；缺 rev 的旧读数=unpinned
-DEFECT_TOOL_REV = 1
+# 2 = R38-F15 改绝对增量 + R38-F52 真写 posed_positions（旧读数按 revision 重算）
+DEFECT_TOOL_REV = 2
 import seam_slip as SS  # noqa: E402
 
 
@@ -56,7 +59,7 @@ def main():
     ap.add_argument("--top-seam", type=int, default=200, help="每帧最多导出多少对接缝点（R24：动作通道补接缝池）")
     ap.add_argument("--actions", default="", help="只导这些动作（逗号分隔）；默认全部")
     ap.add_argument("--posed-frames", type=int, default=3,
-                    help="导出最坏前 N 帧的变形位置快照（viewer「变形形态」层用）")
+                    help="导出最坏前 N 帧的变形位置快照（viewer「变形形态」层用；与 rest 同顶点序 + 同 glTF Y-up）")
     a = ap.parse_args(argv_after_ddash())
 
     _meshes, arms_all, _ = import_model(a.glb)
@@ -123,19 +126,29 @@ def main():
     poses_out = []
     action_summary = {}
 
-    for act in acts:
+    def bind_for_action(act):
+        """NLA 静音 + 绑定：主循环与 `--posed-frames` 二次采样共用（R38-F52，别各抄一份）。
+
+        返回 bind_action 的 slot（走 NLA 轨的分支返回 None，与旧行为一致：只对非 NLA 分支
+        判「动作 slot 不属于该骨架」）。
+        """
         clear_pose(arm, keep_mode=True)
         if act.name in nla_map:
             arm.animation_data.action = None
             for t in arm.animation_data.nla_tracks:
                 t.mute = (t.name != nla_map[act.name])
-        else:
-            for t in arm.animation_data.nla_tracks:
-                t.mute = True
-            ad, slot = bind_action(arm, act)
-            if slot is None and getattr(act, "slots", None):
-                print(f"  SKIP {act.name}: 动作 slot 不属于该骨架")
-                continue
+            return None
+        for t in arm.animation_data.nla_tracks:
+            t.mute = True
+        _ad, slot = bind_action(arm, act)
+        return slot
+
+    for act in acts:
+        in_nla = act.name in nla_map
+        slot = bind_for_action(act)
+        if not in_nla and slot is None and getattr(act, "slots", None):
+            print(f"  SKIP {act.name}: 动作 slot 不属于该骨架")
+            continue
         f0, f1 = (int(round(x)) for x in act.frame_range)
         acc = defaultdict(float)
         cnt = defaultdict(int)
@@ -157,8 +170,10 @@ def main():
                 w, ev = posed[n]
                 if ev.shape != rest[n][1].shape:
                     continue
-                # 拉伸为正，与 anim_probe / glb_probe 同口径（超线边 = 边被拉长）
-                d = (edge_lengths(w, ev) - rest_len[n]) * 1000.0
+                # R38-F15：**绝对**增量（拉伸与压缩都计正），口径单源 rigcheck_util.edge_delta_mm。
+                # 旧版带符号：压缩边 d<0 永不 > gate ⇒ 裙摆夹腿/握拳/发丝压缩整类不进超线池，
+                # 与文件头自称的「边长绝对增量（mm）」自相矛盾。
+                d = edge_delta_mm(edge_lengths(w, ev), rest_len[n])
                 gi = eoff[n] + np.arange(len(ev))
                 np.maximum.at(sev, edges_g[gi][:, 0], d)
                 np.maximum.at(sev, edges_g[gi][:, 1], d)
@@ -240,8 +255,31 @@ def main():
 
     poses_out.sort(key=lambda r: -r["max_mm"])
     if a.posed_frames > 0:
-        for r in poses_out[a.posed_frames:]:
-            r.pop("posed_positions", None)
+        # R38-F52：`--posed-frames` 原先是**死参数**（全文件只有 pop、从无赋值）⇒ viewer
+        # 判 `D.poses.some(p => p.posed_positions)` 恒假，「变形形态」层对动作读数永久置灰。
+        # 现在按最终排序取最坏前 N 条，**二次摆到该帧**再采位置（只采 N 帧，不把每帧坐标
+        # 都留在内存里；大件 nv×3×8B × 60 帧会吃掉上百 MB）。
+        by_name = {x.name: x for x in acts}
+
+        def _positions(rec):
+            act = by_name.get(rec.get("action"))
+            if act is None:
+                return None
+            bind_for_action(act)
+            bpy.context.scene.frame_set(int(rec["frame"]))
+            bpy.context.view_layer.update()
+            dg2 = bpy.context.evaluated_depsgraph_get()
+            posed2 = sample_world(meshes, dg2)
+            pp = np.empty((nv, 3), dtype=np.float64)
+            for n in names:
+                w = posed2[n][0]
+                if len(w) != len(rest[n][0]):
+                    return None     # 拓扑对不上就不挂空壳（同主循环的 shape 守卫）
+                pp[voff[n]:voff[n] + len(w)] = to_gltf(w)
+            return pp.round(4).tolist()
+
+        got = keep_posed_positions(poses_out, a.posed_frames, _positions)
+        print(f"POSED_POSITIONS {got} 帧（viewer 变形形态层；--posed-frames={a.posed_frames}）")
 
     comp_id, n_comp = components(nv, edges_g)
     report = {

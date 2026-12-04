@@ -16,7 +16,7 @@ from mathutils import Matrix  # noqa: F401  （留作摆姿扩展；当前 rotat
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from riglib import (clear_pose, edge_lengths, mesh_children,  # noqa: E402
                     neutralize_double_deform, pick_armature)
-from rigcheck_util import gate_mm  # noqa: E402
+from rigcheck_util import edge_delta_mm, gate_mm  # noqa: E402
 
 
 def args():
@@ -100,17 +100,22 @@ def main():
     bpy.context.view_layer.update()
     dg.update()
 
-    deltas, dom_all, ed_all, mesh_of, part_of = [], [], [], [], []
+    signed, deltas, dom_all, ed_all, mesh_of, part_of = [], [], [], [], [], []
     off = 0
     for pi, p in enumerate(parts):
         n = len(p["base"])
         posed = _world_co(p["ob"], dg)
-        deltas.append((edge_lengths(posed, p["ed"]) - p["base"]) * 1000.0)
+        ln = edge_lengths(posed, p["ed"])
+        signed.append((ln - p["base"]) * 1000.0)      # 仅用于显示方向（负=被压短）
+        deltas.append(edge_delta_mm(ln, p["base"]))   # 判据/排序口径（R38-F15）
         dom_all.append(p["dom"])
         ed_all.append(p["ed"] + off)
         mesh_of.extend([p["ob"].name] * n)
         part_of.extend([pi] * n)
         off += n
+    # R38-F15：判据/排序用**绝对**增量（压缩也计正）；显示保留符号（负=被压短）。
+    # 带符号口径下压缩边全被当「没超线」，压缩型撕裂在骨归因里整类消失。
+    sgn = np.concatenate(signed)
     delta = np.concatenate(deltas)
     dom_all = np.concatenate(dom_all)
     ed_all = np.concatenate(ed_all)
@@ -122,11 +127,12 @@ def main():
     over = delta > gate
     print(f"BONE {bone_name} {axis}{deg:+g}°  rest_height_z={height:.3f}m  gate={gate:.1f}mm")
     print(f"EDGES total={len(delta)}  >gate({gate:.1f}mm)={int(over.sum())} "
-          f"({100.0 * over.sum() / len(delta):.2f}%)  >2×gate={int((delta > 2 * gate).sum())}")
+          f"({100.0 * over.sum() / len(delta):.2f}%)  >2×gate={int((delta > 2 * gate).sum())}"
+          f"  判据=|Δ|（含压缩）")
     for i in order:
         a, b = ed_all[i]
         pi = part_of[i]
-        print(f"  d={delta[i]:8.2f}mm  mesh={mesh_of[i]}  "
+        print(f"  d={sgn[i]:+8.2f}mm  |d|={delta[i]:.2f}  mesh={mesh_of[i]}  "
               f"gA={gname(pi, int(dom_all[a]))} gB={gname(pi, int(dom_all[b]))}")
     # 按主导骨对统计超线边
     pairs = {}

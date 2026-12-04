@@ -13,7 +13,7 @@ from riglib import bind_action, edge_lengths  # noqa: E402  （edge_lengths：�
 
 import os as _rcu_os, sys as _rcu_sys
 _rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
-from rigcheck_util import parse_kv_argv as opts, gate_mm  # noqa: E402  （R9-F2：CLI 解析唯一实现）
+from rigcheck_util import edge_delta_mm, parse_kv_argv as opts, gate_mm  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 
 
 o = opts()
@@ -59,7 +59,9 @@ bpy.context.scene.frame_set(frame)
 dg = bpy.context.evaluated_depsgraph_get()
 pos = np.array([ob.matrix_world @ v.co for v in ob.evaluated_get(dg).data.vertices])
 ln = edge_lengths(pos, ed)
-delta = (ln - rest_len) * 1000.0
+# R38-F15：绝对增量（拉伸与压缩都计正）。带符号口径下压缩边 delta<0，既进不了
+# WORST_EDGES 排序也不计入 over_gate —— 压缩型撕裂整类看不见；口径单源 edge_delta_mm。
+delta = edge_delta_mm(ln, rest_len)
 
 print(f"ACTION {act.name} frame={frame}  channels:")
 for fc in act.fcurves:
@@ -73,10 +75,11 @@ for pb in arm.pose.bones:
         print(f"  {pb.name:14} loc={tuple(round(x,4) for x in pb.location)} "
               f"rot={tuple(round(x,4) for x in pb.rotation_euler)} scale={tuple(round(x,4) for x in pb.scale)}")
 order = np.argsort(-delta)[:top]
-print(f"WORST_EDGES over_gate={int((delta > gate).sum())}  gate={gate:.1f}mm  height={height:.3f}m")
+print(f"WORST_EDGES over_gate={int((delta > gate).sum())}  gate={gate:.1f}mm  "
+      f"height={height:.3f}m  排序=|Δ|（含压缩，看 len 列判方向）")
 for i in order:
     a, b = ed[i]
     pa, pb_ = co[a], co[b]
-    print(f"  d={delta[i]:8.2f}mm len {rest_len[i]*1000:6.2f}→{ln[i]*1000:8.2f}  "
+    print(f"  |d|={delta[i]:8.2f}mm len {rest_len[i]*1000:6.2f}→{ln[i]*1000:8.2f}  "
           f"mid=({(pa[0]+pb_[0])/2:+.3f},{(pa[1]+pb_[1])/2:+.3f},{(pa[2]+pb_[2])/2:+.3f})  "
           f"gA={names[dom[a]] if dom[a]>=0 else None} gB={names[dom[b]] if dom[b]>=0 else None}")

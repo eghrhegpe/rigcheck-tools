@@ -22,11 +22,11 @@ from riglib import (bind_action, clear_pose, edge_lengths, mesh_children,  # noq
 
 import os as _rcu_os, sys as _rcu_sys
 _rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
-from rigcheck_util import parse_kv_argv as opts, gate_mm as _gate_mm  # noqa: E402  （R9-F2/F6：CLI 与闸门口径唯一实现）
+from rigcheck_util import edge_delta_mm, parse_kv_argv as opts, gate_mm as _gate_mm  # noqa: E402  （R9-F2/F6：CLI 与闸门口径唯一实现）
 
 # 判据版本（R39-F1 / docs/738 方案 A）：改本文件的采样步长、采样姿态集或判词 ⇒ bump。
 # 形态同 glb_uv_peek.REV：语义日期串。
-ANIM_PROBE_REV = "2026-12-03"
+ANIM_PROBE_REV = "2026-12-04"   # 2026-12-04 = R38-F15 改绝对增量（压缩侧纳入 over/worst）
 
 
 def main():
@@ -93,7 +93,9 @@ def main():
                 ev.vertices.foreach_get("co", pos)
                 pos = xform(p["ob"].matrix_world, pos.reshape(-1, 3))
                 ln = edge_lengths(pos, p["ed"])
-                delta = (ln - p["rest"]) * 1000.0
+                # R38-F15：绝对增量（拉伸与压缩都计正）。带符号口径下压缩型撕裂 delta<0
+                # 恒不 > gate ⇒ 裙摆夹腿/握拳/发丝压缩整类漏报；口径单源 rigcheck_util.edge_delta_mm。
+                delta = edge_delta_mm(ln, p["rest"])
                 mx = max(mx, float(delta.max()))
                 over += int((delta > gate).sum())
                 sl = edge_slices[i]
