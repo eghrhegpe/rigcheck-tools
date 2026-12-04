@@ -266,6 +266,8 @@ export function createUvPane(ctx) {
         title="切到 S3.5 桥接 tab 看逐项检查">S3.5 桥接 <b>${esc(s35Txt)}</b> →</button>
       <button type="button" class="uv-resbar-i ${nArea ? 'ok' : 'off'}" data-gototab="area"
         data-testid="vw-uv-resbar-area" title="切到源选版 tab 看面积预算图与 uv_peek 源读数">源选版 <b>${nArea ? nArea + ' 份面积预算' : '无面积预算'}</b> →</button>
+      <button type="button" class="uv-resbar-i" data-open-uv3d="1" data-testid="vw-uv-resbar-3d"
+        title="切到白模 3D，自动加载本资产智能 UV OBJ 并切 UV 密度模式；可转可看 2D 岛联动">3D 密度预览 →</button>
       <span class="uv-resbar-branch" data-testid="vw-uv-branch-note"
         title="docs/730：整模走 S3.5a Smart UV→S3.5b 贴图；拆分件 S3.6 直接贴图。贴图是两条分支共同下游，UV 只属整模分支">
         分支：贴图是共同下游，UV 只属整模（docs/730）</span>
@@ -278,6 +280,9 @@ export function createUvPane(ctx) {
     host.querySelectorAll('[data-gototab]').forEach(b => {
       // 与 S3.5 卡「定位权威源」按钮同一条切 tab 路径（app.js 注入的 ctx.setUvTab → setPageTab）。
       b.onclick = () => ctx.setUvTab?.(b.dataset.gototab);
+    });
+    host.querySelectorAll('[data-open-uv3d]').forEach(b => {
+      b.onclick = () => ctx.openUVDensityPreview?.();
     });
   }
 

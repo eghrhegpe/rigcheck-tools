@@ -184,6 +184,21 @@ function showPane(k) {
   emitStateHook();   // 208：tab/vtab/vmode 是快照字段——切页必刷，初始化期是空实现不会踩 TDZ
 }
 
+/* 2026-12-04：UV 判读页「3D 密度预览」入口——切到白模 3D，自动选中本资产智能 UV OBJ 并切密度模式。
+   找不到带 vt 的 OBJ 就安静退回（按钮置灰在 uv.js 侧按 isUVPreviewable 判），不猜件、不拿 GLB 冒充。 */
+async function openUVDensityPreview() {
+  const dir = curAsset?.dir;
+  if (!dir) return;
+  const pm = await partmap(dir);
+  const vs = (pm?.variants || []).filter(v => v.registered && !v.broken);
+  const uvObj = vs.find(v => /智能UV|[-_]uv\b/i.test(v.name)) || vs.find(v => /uv/i.test(v.name));
+  if (!uvObj) return;
+  showPane('variant');
+  await setVariantTab('3d');
+  await openVariant3D(uvObj.name, dir);
+  setVMode('uvdensity');
+}
+
 /* ---------- 白模 3D 就地渲染（C）：白模专用面板 + 借视口，渲染器单例不动 ----------
    不新建 canvas / WebGL 上下文 —— 只把 #viewport 搬进变体页的 #v3dHost；
    形变页的 #panel 留在原处（那 10 个开关对白模无意义）。
@@ -1037,7 +1052,8 @@ const noAsset = (el, id) => { el.innerHTML = `<div class="irep">先在顶栏/抽
 // 调用时求值，bandLabel/drawUV 也走 getter（定义在本文件更晚处），规避 152 那族 TDZ。
 const makeUvCtx = () => ({ $, curAsset: () => curAsset, metas: () => metas, DATA: () => DATA,
   curOutfit: () => curOutfit, noAsset, hdrAge, vlog, drawUV: () => drawUV(), bandLabel: b => bandLabel(b),
-  setUvTab: k => setPageTab(k) });   // 12-04：S3.5「定位权威源」从桥接 tab 切到判读 tab
+  setUvTab: k => setPageTab(k),   // 12-04：S3.5「定位权威源」从桥接 tab 切到判读 tab
+  openUVDensityPreview: () => openUVDensityPreview() });  // 12-04：判读页→白模 3D 密度预览
 const makeTexCtx = () => ({ $, curAsset: () => curAsset, noAsset, hdrAge, vlog });
 renderUVPane = createUvPane(makeUvCtx()).renderUVPane;
 renderTexturePane = createTexturePane(makeTexCtx()).renderTexturePane;
@@ -3061,6 +3077,7 @@ function applySurface() {
     if (attr) { geo.setAttribute('color', attr); mesh.material = matHeat; }
     else mesh.material = matClay;         // 素模：单色材质，不设空 heatAttr（白模 severity 为空）
     renderVariantLegend();
+    uv2dSync();
     return;
   }
   // 744：形变页着色按 dmode 单选分发（不再读 tHeat/tComp/tSus 三个复选框——互斥改显式单选，
@@ -3071,6 +3088,160 @@ function applySurface() {
              : eff === 'heat' ? heatAttr : null;
   if (attr) { geo.setAttribute('color', attr); mesh.material = matHeat; }
   else mesh.material = matClay;   // clay：单色材质
+  uv2dSync();
+}
+
+/* ---------- 2026-12-04：2D UV 岛 ↔ 3D 面联动（仅 UV 密度模式）----------
+   底图 + 空间网格缓存：4 万面只画一次，hover 只重贴底图 + 描一个三角。
+   3D 高亮用独立临时 mesh，不碰主 geo 顶点色（切模式/拾取互不污染）。
+   var 声明避免 applySurface 早期调用撞 let 的 TDZ。 */
+var uv2dBase = null, uv2dGrid = null, uv2dKey = '', uv2dHover = -1, uv2dHiMesh = null;
+const UV2D_N = 32;
+// 2026-12-04 对比度：obj_three 的 log 归一按「8× 差铺满刻度」设计，但真实件多落在 p05=0.27~p95=0.64，
+// 直接铺色 77% 的面挤在青绿中段。这里按当前件的 p05/p95 拉伸到 0..1（超出钳制），
+// 3D 顶点色与 2D 岛图共用同一映射；数据本身不动，仍是「偏离中位」的如实相对判据。
+var uv2dRange = null;
+function uv2dStretch(t) {
+  if (!uv2dRange) return t;
+  const [lo, hi] = uv2dRange;
+  return Math.max(0, Math.min(1, (t - lo) / Math.max(1e-6, hi - lo)));
+}
+function uv2dComputeRange() {
+  const a = Array.isArray(D.uv_density) ? D.uv_density : null;
+  if (!a || a.length < 100) { uv2dRange = null; return; }
+  // 步长采样：4 万顶点取 1/16 即 2500 个，足够估分位；排序一次 O(n log n) 可接受
+  const s = [];
+  for (let i = 0; i < a.length; i += 16) s.push(a[i]);
+  s.sort((x, y) => x - y);
+  uv2dRange = [s[Math.floor(s.length * 0.05)], s[Math.floor(s.length * 0.95)]];
+}
+function uv2dColor(t) {
+  const lo = [47, 111, 208], mid = [63, 174, 143], hi = [224, 164, 74];
+  const x = uv2dStretch(Number.isFinite(t) ? t : 0.5);
+  const a = x < 0.5 ? lo : mid, b = x < 0.5 ? mid : hi, f = x < 0.5 ? x * 2 : (x - 0.5) * 2;
+  return [Math.round(a[0] + (b[0] - a[0]) * f), Math.round(a[1] + (b[1] - a[1]) * f),
+          Math.round(a[2] + (b[2] - a[2]) * f)];
+}
+function uv2dInTri(px, py, x0, y0, x1, y1, x2, y2) {
+  const d1 = (px - x1) * (y0 - y1) - (x0 - x1) * (py - y1);
+  const d2 = (px - x2) * (y1 - y2) - (x1 - x2) * (py - y2);
+  const d3 = (px - x0) * (y2 - y0) - (x2 - x0) * (py - y0);
+  return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
+}
+function uv2dEnsureBase() {
+  const cv = $('uv2dCanvas');
+  if (!cv || !Array.isArray(D.uvs) || !Array.isArray(D.triangles) || !Array.isArray(D.uv_density)) return false;
+  if (D.uvs.length !== D.n_verts || D.uv_density.length !== D.n_verts) return false;
+  const key = `${DATA}|${D.n_verts}|${D.triangles.length}`;
+  if (key === uv2dKey && uv2dBase) return true;
+  uv2dKey = key;
+  const W = cv.width, H = cv.height;
+  uv2dBase = document.createElement('canvas'); uv2dBase.width = W; uv2dBase.height = H;
+  const bc = uv2dBase.getContext('2d');
+  bc.fillStyle = '#0b0d10'; bc.fillRect(0, 0, W, H);
+  uv2dGrid = new Map();
+  const tri = D.triangles, uvs = D.uvs, den = D.uv_density;
+  for (let f = 0; f < tri.length; f += 3) {
+    // uvs 是 [[u,v],...] 嵌套数组（obj_three 的 schema），不是扁平 [u,v,u,v,...]
+    const p0 = uvs[tri[f]], p1 = uvs[tri[f + 1]], p2 = uvs[tri[f + 2]];
+    if (!p0 || !p1 || !p2) continue;
+    const u0 = p0[0], v0 = p0[1], u1 = p1[0], v1 = p1[1], u2 = p2[0], v2 = p2[1];
+    if (![u0, v0, u1, v1, u2, v2].every(Number.isFinite)) continue;
+    const d = (den[tri[f]] + den[tri[f + 1]] + den[tri[f + 2]]) / 3;
+    const [r, g, b] = uv2dColor(d);
+    bc.fillStyle = `rgb(${r},${g},${b})`;
+    bc.beginPath();
+    bc.moveTo(u0 * W, (1 - v0) * H); bc.lineTo(u1 * W, (1 - v1) * H); bc.lineTo(u2 * W, (1 - v2) * H);
+    bc.closePath(); bc.fill();
+    const gx0 = Math.max(0, Math.min(UV2D_N - 1, Math.floor(Math.min(u0, u1, u2) * UV2D_N)));
+    const gx1 = Math.max(0, Math.min(UV2D_N - 1, Math.floor(Math.max(u0, u1, u2) * UV2D_N)));
+    const gy0 = Math.max(0, Math.min(UV2D_N - 1, Math.floor(Math.min(v0, v1, v2) * UV2D_N)));
+    const gy1 = Math.max(0, Math.min(UV2D_N - 1, Math.floor(Math.max(v0, v1, v2) * UV2D_N)));
+    for (let gy = gy0; gy <= gy1; gy++) for (let gx = gx0; gx <= gx1; gx++) {
+      const k = gy * UV2D_N + gx;
+      let cell = uv2dGrid.get(k); if (!cell) { cell = []; uv2dGrid.set(k, cell); }
+      cell.push(f / 3);
+    }
+  }
+  return true;
+}
+function uv2dPaint(f) {
+  const cv = $('uv2dCanvas'); if (!cv || !uv2dBase) return;
+  const ctx = cv.getContext('2d'), W = cv.width, H = cv.height;
+  ctx.drawImage(uv2dBase, 0, 0);
+  uv2dHover = f;
+  if (f >= 0 && Array.isArray(D.triangles)) {
+    const t = D.triangles, uvs = D.uvs;
+    ctx.beginPath();
+    for (let k = 0; k < 3; k++) {
+      const p = uvs[t[f * 3 + k]]; if (!p) continue;
+      const x = p[0] * W, y = (1 - p[1]) * H;
+      if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke();
+  }
+}
+function uv2dShowHi(f) {
+  if (!uv2dHiMesh) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(12), 3)); // 4 点闭合线框
+    const m = new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: 1 });
+    uv2dHiMesh = new THREE.Line(g, m); uv2dHiMesh.renderOrder = 999; uv2dHiMesh.visible = false;
+    scene.add(uv2dHiMesh);
+  }
+  if (f < 0 || !pos || !Array.isArray(D.triangles)) { uv2dHiMesh.visible = false; return; }
+  const t = D.triangles, arr = uv2dHiMesh.geometry.attributes.position.array;
+  for (let k = 0; k < 3; k++) {
+    const vi = t[f * 3 + k] * 3;
+    arr[k * 3] = pos[vi]; arr[k * 3 + 1] = pos[vi + 1]; arr[k * 3 + 2] = pos[vi + 2];
+  }
+  arr[9] = arr[0]; arr[10] = arr[1]; arr[11] = arr[2]; // 闭合
+  uv2dHiMesh.geometry.attributes.position.needsUpdate = true;
+  uv2dHiMesh.geometry.computeBoundingSphere();
+  uv2dHiMesh.visible = true;
+}
+function uv2dHit(u, v) {
+  if (!uv2dGrid) return -1;
+  const gx = Math.max(0, Math.min(UV2D_N - 1, Math.floor(u * UV2D_N)));
+  const gy = Math.max(0, Math.min(UV2D_N - 1, Math.floor(v * UV2D_N)));
+  const cand = uv2dGrid.get(gy * UV2D_N + gx) || [];
+  const tri = D.triangles, uvs = D.uvs;
+  for (const f of cand) {
+    const p0 = uvs[tri[f * 3]], p1 = uvs[tri[f * 3 + 1]], p2 = uvs[tri[f * 3 + 2]];
+    if (!p0 || !p1 || !p2) continue;
+    if (uv2dInTri(u, v, p0[0], p0[1], p1[0], p1[1], p2[0], p2[1])) return f;
+  }
+  return -1;
+}
+function uv2dSync() {
+  const box = $('uv2dFloat'); if (!box) return;
+  const ok = !!(vMode === 'uvdensity' && curTab === 'variant' && vTab === '3d' &&
+                D.generated_kind === 'obj_three' && uv2dEnsureBase());
+  box.hidden = !ok;
+  if (!ok) { if (uv2dHiMesh) uv2dHiMesh.visible = false; return; }
+  uv2dPaint(uv2dHover);
+  uv2dShowHi(uv2dHover);
+}
+{
+  const cv = $('uv2dCanvas');
+  if (cv) {
+    cv.addEventListener('pointermove', e => {
+      if ($('uv2dFloat').hidden) return;
+      const r = cv.getBoundingClientRect();
+      const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+      if (x < 0 || x > 1 || y < 0 || y > 1) return;
+      const f = uv2dHit(x, 1 - y);
+      uv2dPaint(f); uv2dShowHi(f);
+      const info = $('uv2dInfo');
+      if (info) info.innerHTML = f < 0 ? 'UV 间隙（无面）'
+        : `面 <b>#${f}</b> · 密度 <b>${(D.uv_density[D.triangles[f * 3]] ?? 0).toFixed(2)}</b> · 3D 已高亮`;
+    });
+    cv.addEventListener('pointerleave', () => {
+      uv2dPaint(-1); uv2dShowHi(-1);
+      const info = $('uv2dInfo'); if (info) info.textContent = '—';
+    });
+  }
 }
 
 /* 复选框 → 图层状态：换数据后按当前勾选重铺一遍（初始态即 index.html 的默认值） */
@@ -3422,6 +3593,8 @@ function applyData() {
   flagsAttr = null;
   bandAttr = null;
   uvDensityAttr = null;
+  uv2dKey = ''; uv2dBase = null; uv2dGrid = null; uv2dHover = -1; uv2dRange = null;
+  if (uv2dHiMesh) { scene.remove(uv2dHiMesh); uv2dHiMesh.geometry.dispose(); uv2dHiMesh.material.dispose(); uv2dHiMesh = null; }
   selPose = 0; posedSrc = -1;
   _d3dAutoFocused = false;   // 换读数/换资产后，下次进 3D tab 重新对准最坏姿态（163）
   if (!matClay) {
@@ -3524,10 +3697,11 @@ function applyData() {
   // 数据来自 obj_three.uv_density（逐三角形 UV面积/3D面积 log 归一，非壳级统计），
   // 无 vt 的件 / GLB 读数该数组为空 → 不建属性，下面灰掉 vmode 入口。
   if (Array.isArray(D.uv_density) && D.uv_density.length === D.n_verts) {
+    uv2dComputeRange();   // 与 2D 岛图共用同一 p05~p95 拉伸区间
     const n = D.n_verts, ub = new Float32Array(n * 3), tmp = new THREE.Color();
     const lo = new THREE.Color('#2f6fd0'), mid = new THREE.Color('#3fae8f'), hi = new THREE.Color('#e0a44a');
     for (let i = 0; i < n; i++) {
-      const t = Math.max(0, Math.min(1, D.uv_density[i] ?? 0.5));
+      const t = uv2dStretch(Number.isFinite(D.uv_density[i]) ? D.uv_density[i] : 0.5);
       if (t < 0.5) tmp.copy(lo).lerp(mid, t * 2);
       else tmp.copy(mid).lerp(hi, (t - 0.5) * 2);
       ub[i * 3] = tmp.r; ub[i * 3 + 1] = tmp.g; ub[i * 3 + 2] = tmp.b;
@@ -3735,10 +3909,23 @@ canvas.addEventListener('pointerup', e => {
       -((e.clientY - rect.top) / rect.height) * 2 + 1);
     const rc = new THREE.Raycaster();
     rc.setFromCamera(ndc, camera);
-    const vi = rc.intersectObject(mesh, false)[0]?.face?.a;
+    const hit = rc.intersectObject(mesh, false)[0];
+    const vi = hit?.face?.a;
     const ci = vi != null ? D.components?.[vi] : null;
     _vPicked = ci ?? null;
     renderVariantGuide(_vPicked);
+    // 2026-12-04：UV 密度模式下点 3D 面 → 反查该面第一个角顶点的 UV 落点，高亮 2D 岛。
+    if (vMode === 'uvdensity' && vi != null && !$('uv2dFloat').hidden && uv2dBase) {
+      let f = -1;
+      for (let t = 0; t < D.triangles.length; t += 3)
+        if (D.triangles[t] === vi || D.triangles[t + 1] === vi || D.triangles[t + 2] === vi) { f = t / 3; break; }
+      if (f >= 0) {
+        const p = D.uvs[vi];
+        uv2dPaint(f); uv2dShowHi(f);
+        const info = $('uv2dInfo');
+        if (info) info.innerHTML = `3D 点选 → UV 面 <b>#${f}</b> · (${p ? p[0].toFixed(3) : '?'}, ${p ? p[1].toFixed(3) : '?'})`;
+      }
+    }
     return;
   }
   if (!pos || !pos.length) return;

@@ -233,6 +233,14 @@ window.addEventListener("error", function (ev) {
             <canvas id="c" data-testid="vw-canvas" role="img" aria-label="3D 形变视图（读数加载中）"></canvas>
             <div id="quadLabels" data-testid="vw-quad-labels" aria-hidden="true"></div>
             <div class="viewport-hint">拖动旋转 · 滚轮缩放 · 点姿态自动对准最坏边</div>
+            <!-- 2026-12-04：UV 密度模式的 2D 岛分布联动窗。只在白模 3D tab + uvdensity 显示；
+                 悬停 2D 三角面高亮 3D 对应面，点 3D 面反向定位 2D。 -->
+            <div id="uv2dFloat" class="uv2d-float" data-testid="vw-uv2d-float" hidden>
+              <div class="uv2d-hd">UV 岛分布 <span class="uv2d-x">悬停联动 3D</span></div>
+              <canvas id="uv2dCanvas" data-testid="vw-uv2d-canvas" width="280" height="280"
+                      role="img" aria-label="UV 岛分布，按密度着色，悬停高亮对应 3D 面"></canvas>
+              <div id="uv2dInfo" class="uv2d-info" data-testid="vw-uv2d-info">—</div>
+            </div>
             <div id="tip" aria-hidden="true"></div>
           </div>
         </div>
