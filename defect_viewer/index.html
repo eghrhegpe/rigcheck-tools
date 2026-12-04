@@ -168,26 +168,26 @@ window.addEventListener("error", function (ev) {
             <div class="list-heading"><span>姿态列表</span><span id="poseCount" data-testid="vw-pose-count">0</span></div>
             <div id="list" data-testid="vw-pose-list" role="listbox" aria-label="姿态列表"></div>
             <details class="layer-section" open><summary>显示图层</summary><div id="toggles" role="group" aria-label="显示图层">
-              <!-- 744/745：表面着色改 dmode 单选组（互斥显式化）；745 视觉重组——radio 套分段 pill
-                   （原生语义保留：键盘方向键/读屏/checked 状态不变，外观交 CSS :has），
-                   7 个 checkbox 按语义分三组两列，治「11 行平铺看不出哪些是一伙的」 -->
-              <div class="tg-group">表面着色（互斥）</div>
-              <div class="dmode" role="radiogroup" aria-label="表面着色" data-testid="vw-dmode-group">
+              <!-- 744/745：着色改 dmode 单选组（互斥显式化），radio 套分段 pill（原生语义保留）；
+                   本块按「新手视线漏斗」重排四组：基础显示→着色→缺陷叠加→高级修饰（罕用），
+                   只动顺序与组标签，testid、checked、绑定、契约零改动 -->
+              <div class="tg-group">基础显示</div>
+              <label><input type="checkbox" id="tMesh" data-testid="vw-layer-mesh" checked> 网格</label>
+              <label><input type="checkbox" id="tWire" data-testid="vw-layer-wire"> 线框</label>
+              <div class="tg-group">着色（互斥四选一）</div>
+              <div class="dmode" role="radiogroup" aria-label="着色" data-testid="vw-dmode-group">
                 <label class="on"><input type="radio" name="dmode" value="clay" data-testid="vw-dmode-clay" checked><span>素模</span></label>
                 <label><input type="radio" name="dmode" value="heat" data-testid="vw-dmode-heat"><span>热力</span></label>
                 <label><input type="radio" name="dmode" value="comp" data-testid="vw-dmode-comp"><span>连通块</span></label>
                 <label><input type="radio" name="dmode" value="sus" data-testid="vw-dmode-sus"><span>可疑件</span></label>
               </div>
-              <div class="tg-group">基础层</div>
-              <label><input type="checkbox" id="tMesh" data-testid="vw-layer-mesh" checked> 网格</label>
-              <label><input type="checkbox" id="tWire" data-testid="vw-layer-wire"> 线框</label>
-              <div class="tg-group">叠加层</div>
+              <div class="tg-group">缺陷叠加</div>
               <label><input type="checkbox" id="tDef" data-testid="vw-layer-deform" checked> 形变超线</label>
               <label><input type="checkbox" id="tSeam" data-testid="vw-layer-seam" checked> 接缝</label>
               <label><input type="checkbox" id="tPosed" data-testid="vw-layer-posed"> 变形形态</label>
-              <div class="tg-group">修饰</div>
-              <label><input type="checkbox" id="tAll" data-testid="vw-layer-all"> 全部姿态（并集）</label>
+              <div class="tg-group">高级修饰（罕用）</div>
               <label><input type="checkbox" id="tXray" data-testid="vw-layer-xray"> X 光</label>
+              <label><input type="checkbox" id="tAll" data-testid="vw-layer-all"> 全部姿态（并集）</label>
             </div></details>
             <div id="foot">数据来自 blender -b 探针；本页只渲染读数，不重新计算指标。</div>
           </div>
