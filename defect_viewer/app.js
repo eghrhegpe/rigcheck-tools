@@ -1968,6 +1968,18 @@ function renderPoseBar() {
     + `（${ratioOf(p.max_mm, gate)}×gate）· ${p.over} 条超线边${bone}`;
 }
 
+function dataOwnership() {
+  // R41-F3：读数归属判定**单源**——DOM 警告条与 snapshot 共用这一份，别再各写一套
+  // （docs/193 F8 的教训：人侧封了、AI 侧没封，就是因为两条实现）。
+  const dm = (metas || []).find(m => m.file === DATA) || {};
+  const owner = dm.asset || null;
+  return {
+    owner,
+    foreign: !!(curAsset && owner && owner !== curAsset.dir),
+    own: !!(curAsset && owner === curAsset.dir),
+  };
+}
+
 function renderDefectOverview() {
   const box = $('dSummary'), tb = $('dPoseTable'), cnt = $('dPoseCount'), guide = $('dGuide');
   if (!box || !tb) return;
@@ -1975,7 +1987,6 @@ function renderDefectOverview() {
   const poses = D.poses || [];
   const hasMesh = !!(D.positions && D.positions.length);
   const ga = gateAsset();
-  const dm = (metas || []).find(m => m.file === DATA) || {};
   // 163：先回答「这是谁的数字」再给结论——旧页只有一个小徽章，用户看不出自己在读别人的件。
   const hit = curAsset ? matchAssetDefect(curAsset, 'defect_') : null;
   const warn = $('dWarn');
@@ -1985,9 +1996,7 @@ function renderDefectOverview() {
     // 判据先看「已加载这份读数归谁」，再看「本资产最好匹配是哪份」——只看后者有两种坏法：
     // ① 本资产有 exact 读数、用户从下拉选了别人的读数对照 → 警告静默隐藏（跨资产误读窗口）；
     // ② 本资产无读数时提示「3D 无网格」，可 3D 明明在画别人的网格（实测冲突态：警告+旧表格并存）。
-    const dmOwner = dm.asset || null;
-    const foreign = !!(curAsset && dmOwner && dmOwner !== curAsset.dir);
-    const own = !!(curAsset && dmOwner === curAsset.dir);
+    const { owner: dmOwner, foreign, own } = dataOwnership();
     if (!curAsset) {
       warn.hidden = false; warn.className = 'dwarn';
       warn.textContent = '未选资产：下面数字只代表这份 json 本身，未与任何资产指针件核对。';
@@ -3672,6 +3681,13 @@ function snapshot() {
     vtab: curTab === 'variant' ? vTab : null,
     vmode: curTab === 'variant' && vTab === '3d' ? vMode : null,
     data: DATA || null,
+    // R41-F3：读数归属三元组（与 #dWarn 同源 dataOwnership()）——脚本读跨资产读数不必自算：
+    // data_owner=读数归属资产目录（null=认不出），data_foreign=true 时下方数字/3D 属于别人。
+    data_owner: dataOwnership().owner,
+    data_foreign: dataOwnership().foreign,
+    // 本页数字是**诊断读数**不是交付判词（docs/193 F16）；交付只认 asset.json 的
+    // known_limits/over_total。给机读枚举，AI 别把 poses[].over 当验收结论。
+    caliber: 'diagnostic',
     gate_mm: gate,
     gate_src: gateSrc,
     sel_pose: selPose,
