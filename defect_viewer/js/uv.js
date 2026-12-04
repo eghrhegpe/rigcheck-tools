@@ -5,6 +5,7 @@
 // 定义晚于 ctx 创建点，必须箭头延迟求值。纯表/阈值 import configs/readout_contract（顶层就绪）。
 // 域内闭环：三问块选中态（_uvSel/_uvManual）与热区态（_uvHotSrc/_uvHotIdx/_uvHotDir）随工厂闭包，不外泄。
 import { esc, uvReadKind } from './util.js';
+import { createUv3d } from './uv3d.js';
 import { cacheGet, cacheSet, cacheDel, cachedJson } from './cache.js';
 import { UV_Q, UV_DISPOSE, UV_CODE_CLASS, uvDispose,
   UV_HOT_COLORS, UV_HOT_LEGEND, UV_DISPOSE_METHOD_MUTED, UV_ISLAND_GATE, UV_REV,
@@ -17,6 +18,9 @@ export function createUvPane(ctx) {
   // 顶层 let 态：域内私有，随工厂闭包（同 app.js 1742/1761 原声明，注释随迁）。
   let _uvSel = 0, _uvManual = null;   // _uvManual={dir,stem}：手动选中后不再被自动退档弹回
   let _uvHotSrc = 0, _uvHotIdx = 0, _uvHotDir = null;
+  // 判读页 three 视图（2026-12-04）：canvas 随 body.innerHTML 重建，实例与单点 WebGL context
+  // 按元素身份复用/重建，避免每次点表行都泄漏一个 renderer。
+  let _uv3d = null, _uv3dCanvas = null, _uv3dCtx = null;
   // UV 读数指纹：值不手抄——UV_REV 由 readout_contract.js 从 glb_uv_peek.py 生成，toollint/uv-code-tables 双向锁。
   const UV_REV_EXPECT = UV_REV;
 
@@ -302,7 +306,7 @@ export function createUvPane(ctx) {
     // 五 tab 各自独立容器：换资产/重渲染时先清空，避免上一件的 S3.5/面积预算残留在新件里
     const bridge = $('uvBridgeBody'), area = $('uvAreaBody');
     bridge.innerHTML = ''; area.innerHTML = '';
-    if (uv.error) { body.innerHTML = `<div class="irep">⚠ ${uv.error}</div>`; renderUVHot([], dir); return; }
+    if (uv.error) { body.innerHTML = `<div class="irep">⚠ ${uv.error}</div>`; renderUVHot([], dir); _uv3d?.clear(); _uv3dCtx = null; return; }
     const rs0 = uv.reports || [];
     // 2026-12-04 归口改按读数字段（util.uvReadKind），不再按 file 后缀/rev：
     // 4Kpbr 旧读数 file=.obj 却带贴图、智能UV 是 .glb 却 textures=0——后缀与内容早已脱钩。
@@ -324,6 +328,7 @@ export function createUvPane(ctx) {
       <code>python _rigcheck\\variant_scan.py --asset "${dir}"</code>（认 files.glb 指针跑 glb_uv_peek --json）<br>
       白模/零 UV 件属正常形态——单网格走 S3.5a 网页 Smart UV，拆分件直接 S3.5b（602/730）；本页等带贴图 GLB 交付件。</div>`;
       renderUVHot([], dir);   // 空态必须把热区面板收起来（165 F 项）——早退不渲染就会留着上一件的图
+      _uv3d?.clear(); _uv3dCtx = null;   // 同源 3D 也收起来，别留上一件的几何
       bindResourceBar(body);
       return;
     }
@@ -403,6 +408,23 @@ export function createUvPane(ctx) {
      </div>
        ${switched ? `<div class="uv-ptrnote" data-testid="vw-uv-ptrnote">指针件 <b>${esc(want)}.glb</b> 本身无贴图（${esc((ptrRow.check_quality || {}).code || 'NO_TEX')}），
        已自动选带贴图的 <b>${esc(stemOf(r))}.glb</b>；要看灰模件点位表第一行。</div>` : ''}
+     <section class="uv-3d-card" data-testid="vw-uv-3d-card">
+       <div class="uv-3d-head"><b>判读视图 · ${esc(stemOf(r))}</b>
+         <span class="dim">同源交付 GLB 的 three 渲染（不是变体页的 OBJ 白模）</span>
+         <span class="uv-3d-tip">拖动旋转 · 滚轮缩放 · 点编号跳定位（圆点也可点）</span>
+         <span class="uv-3d-jumps" data-testid="vw-uv-3d-jumps" role="group" aria-label="热区岛跳定位">
+           ${(r.worst_islands_world || []).map((h, i) =>
+             `<button type="button" data-testid="vw-uv-3d-jump" data-i="${i}" title="第 ${i + 1} 岛 ${h.px_per_m ?? '—'} px/m">#${i + 1}</button>`).join('')}
+         </span></div>
+       <div class="uv-3d-wrap">
+         <canvas id="uv3dCanvas" data-testid="vw-uv-3d-canvas" role="img"
+           aria-label="当前读数件的 three 渲染：按岛 texel 密度档着色，圆点为会糊/临界岛"></canvas>
+         <div class="uv-3d-note" id="uv3dNote" data-testid="vw-uv-3d-note" hidden></div>
+       </div>
+       <div class="uv-3d-foot">颜色取本件岛分色图（与 ② 的 2D 图同档同色），几何与数字同读一份交付 GLB——
+         点表行换件、点圆点跳定位。${Object.entries(UV_HOT_LEGEND).map(([k, v]) =>
+           `<i style="background:${UV_HOT_COLORS[k]}"></i>${esc(v)}`).join('')}</div>
+     </section>
      ${blocks}
      <table class="pt uv-tbl" data-testid="vw-uv-table"><tr>
        <th>读数件</th><th>岛</th><th>岛级 median</th><th>低密度岛（占表面）</th><th>大岛最糊</th>
@@ -478,11 +500,46 @@ export function createUvPane(ctx) {
       tr.onclick = pick;
       tr.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } };
     });
+    // 3D 卡上的岛号按钮：WebGL 圆点拾取属增强，键盘/脚本走这条稳定的 DOM 路径跳定位。
+    body.querySelectorAll('[data-testid="vw-uv-3d-jump"]').forEach(b => {
+      b.onclick = () => {
+        _uvHotSrc = _uvSel; _uvHotDir = dir; _uvHotIdx = +b.dataset.i;
+        ctx.setUvTab?.('locate');
+        renderUVHot(rs, dir);
+      };
+    });
     // PNG 不进库（2026-11-30 证据图瘦身）：缺图不空挂，岛分色/连通件图给可复制出图命令，版切换切横评。
     bindUvExtras(body);
     bindResourceBar(body);
     drawUV();
     renderUVHot(rs, dir);
+    // 3D 判读视图：几何/纹理/热区全取当前选中读数件，与上方三问同源。
+    // canvas 随 body.innerHTML 重建 → 只在元素身份变化时换实例，避免泄漏 WebGL context。
+    const c3 = $('uv3dCanvas');
+    if (c3) {
+      if (_uv3dCanvas !== c3) {
+        _uv3d?.dispose();
+        _uv3dCtx = null;
+        _uv3d = createUv3d(c3, $('uv3dNote'), i => {
+          if (!_uv3dCtx) return;
+          _uvHotSrc = _uv3dCtx.i; _uvHotDir = _uv3dCtx.dir; _uvHotIdx = i;
+          ctx.setUvTab?.('locate');
+          renderUVHot(_uv3dCtx.rs, _uv3dCtx.dir);
+        });
+        _uv3dCanvas = c3;
+      }
+      _uv3dCtx = { rs, dir, i: _uvSel };
+      const idn = r.island_density || {};
+      const hotColors = (r.worst_islands_world || []).map(h => {
+        const px = h.px_per_m || 0;
+        if (px < (idn.blur_px_per_m || UV_BLUR_PX_PER_M)) return UV_HOT_COLORS.blur;
+        if (px < (idn.ample_px_per_m || UV_AMPLE_PX_PER_M)) return UV_HOT_COLORS.ample;
+        if (px < (idn.over_px_per_m || UV_OVER_PX_PER_M)) return UV_HOT_COLORS.rich;
+        return UV_HOT_COLORS.over;
+      });
+      _uv3d.setData('/api/uvmesh?dir=' + encodeURIComponent(dir) + '&stem=' + encodeURIComponent(stemOf(r)),
+                    r.uvmap ? '/' + r.uvmap : '', r.worst_islands_world || [], hotColors);
+    }
   }
 
   /* 165：UV 热区定位——用 glb_uv_peek 的 worst_islands_world（归一化身高带 y∈[0,1] × 左右 x）
@@ -574,6 +631,8 @@ export function createUvPane(ctx) {
         `<span><i style="background:${UV_HOT_COLORS[k]}"></i>${v}</span>`).join('')}
         <span class="dim">空心 = 不在会糊线上（仅登记）</span></div>
      <div class="uv-hot-detail" id="uvHotDetail"></div>`;
+    // 3D 判读视图的选中态与身高带同索引；热区源不是判读表选中件时清空高亮，避免两件岛号对串。
+    _uv3d?.setHot(cur.i === _uvSel ? _uvHotIdx : -1);
     $('uvHotBody').querySelectorAll('.hot').forEach(el => el.onclick = () => {
       _uvHotIdx = +el.dataset.i; renderUVHot(rs, dir);
     });

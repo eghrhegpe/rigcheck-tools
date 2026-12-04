@@ -1272,6 +1272,83 @@ def _uv_hot_view(adir, stem, hot):
                           "未逐节点变换与逐件 facing，底图仅用于「糊岛在身体哪里」的目视定位，不作像素尺。"}
 
 
+def _uv_mesh(adir, stem):
+    """判读件的精简几何（three 直吃）：POSITION + TEXCOORD_0 + indices + bbox。
+
+    2026-12-04：UV 判读页此前只有三问数字与一张 2D 岛分色图，能定位身体部位的 three
+    在「变体」页的 OBJ 白模里，两边不同源、要人脑对接。这里让判读页直接渲染**当前选中
+    的交付 GLB**（pygltflib 不用，复用 glbchunk 纯 stdlib），岛分色图当纹理贴上 UV ——
+    3D 热力图与 2D 分色图同源同色，也不再绕 OBJ 生成源冒充交付件。
+
+    只读属性，不改盘上文件；顶点上限保护，避免超大件把浏览器 WebGL 拖死。
+    node 变换同样不读（与 _glb_bbox / _uv_hot_view 同口径），bbox 只用于归一化取景。
+    """
+    MAX_VERTS = 120_000
+    glb = _find_asset_glb(adir, stem)
+    matched = "exact" if glb else None
+    if not glb:
+        # 读数记的是「当时喂给 glb_uv_peek 的输入名」，交付件可能后来改名为 *_rigged.glb，
+        # 或大小写/连字符写法不同（芳乃 4k / 4K 实测）。按归一化 stem 兜底找同件，
+        # 并把匹配方式回给前端披露——绝不拿别的服装/别的版本冒充同源几何。
+        norm = lambda s: re.sub(r"[-_]", "", s).lower()
+        for base in _asset_bases():
+            root = os.path.join(base, adir)
+            if not os.path.isdir(root):
+                continue
+            for fp in glob.glob(os.path.join(root, "**", "*.glb"), recursive=True):
+                b = os.path.splitext(os.path.basename(fp))[0]
+                if norm(b) == norm(stem) or norm(b) == norm(stem + "_rigged"):
+                    glb, matched = fp, "rigged"
+                    break
+            if glb:
+                break
+    if not glb:
+        return {"error": f"找不到 {stem}.glb（资产根 / asset.json 指针 / 归一化改名都没有）；"
+                         "读数仍有效，几何视图跳过"}
+    try:
+        import glbchunk
+        doc, binb = glbchunk.load(glb)
+        accs = doc.get("accessors") or []
+        positions, uvs, indices = [], [], []
+        vbase = 0
+        for m in doc.get("meshes") or []:
+            for pr in m.get("primitives") or []:
+                attrs = pr.get("attributes") or {}
+                pi, ti = attrs.get("POSITION"), attrs.get("TEXCOORD_0")
+                if pi is None or ti is None or pi >= len(accs) or ti >= len(accs):
+                    continue
+                if vbase >= MAX_VERTS:
+                    break
+                prows = glbchunk.read_accessor(doc, binb, pi)
+                urows = glbchunk.read_accessor(doc, binb, ti)
+                if not prows or not urows:
+                    continue
+                n = min(len(prows), len(urows), MAX_VERTS - vbase)
+                ii = pr.get("indices")
+                irows = (glbchunk.read_accessor(doc, binb, ii)
+                         if ii is not None and ii < len(accs) else None)
+                if not irows:
+                    irows = [[k] for k in range(n)]
+                for row in prows[:n]:
+                    positions.extend(float(v) for v in row[:3])
+                for row in urows[:n]:
+                    uvs.extend(float(v) for v in row[:2])
+                for row in irows:
+                    if row and 0 <= int(row[0]) < n:
+                        indices.append(int(row[0]) + vbase)
+                vbase += n
+        if not positions:
+            return {"error": "GLB 没有可读的 POSITION/TEXCOORD_0（可能是无 UV 白模）"}
+        lo = [min(positions[k::3]) for k in range(3)]
+        hi = [max(positions[k::3]) for k in range(3)]
+        return {"stem": stem, "source": repo_rel(glb), "match": matched,
+                "positions": positions, "uvs": uvs, "indices": indices, "bbox": [lo, hi],
+                "vertices": vbase, "triangles": len(indices) // 3,
+                "truncated": vbase >= MAX_VERTS}
+    except Exception as e:
+        return {"error": f"GLB 几何读取失败: {e}"}
+
+
 def _uv_map_fallback(adir, base, c):
     """读数 uvmap 空但同 stem 的 PNG 在盘 → 补登记路径（reports 是生成物不进库，只能在
     读侧兜底；改 JSON 会被下次重跑冲掉，2026-12-04 芳乃实测）。返回新 c，不改源文件。"""
@@ -1569,6 +1646,15 @@ class Handler(SimpleHTTPRequestHandler):
         if p == "/api/uv":           # 142/E3：贴图UV页(F6)读数，=E2 契约路径
             qs = parse_qs(urlparse(self.path).query)
             return self._json(_uvreports(qs.get("dir", [""])[0]))
+        if p == "/api/uvmesh":       # 2026-12-04：判读页 three 视图，读同源交付 GLB 的精简几何
+            qs = parse_qs(urlparse(self.path).query)
+            adir, stem = qs.get("dir", [""])[0], qs.get("stem", [""])[0]
+            err = _asset_dir_ok(adir)
+            if err:
+                return self._json({"error": f"非法资产目录名（{err}）"}, 400)
+            if not re.fullmatch(r"[\w\u4e00-\u9fff.\-]+", stem or ""):
+                return self._json({"error": "非法 stem"}, 400)
+            return self._json(_uv_mesh(adir, stem))
         if p == "/api/texture":      # 210：贴图审核页读数（PBR 槽位/外链/尺寸），=_uvreports 同构
             qs = parse_qs(urlparse(self.path).query)
             return self._json(_texreports(qs.get("dir", [""])[0]))
