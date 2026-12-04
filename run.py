@@ -2397,7 +2397,7 @@ def main(argv=None) -> int:
     ge.add_argument("--force", action="store_true", help="允许覆盖同名 glb")
     ge.set_defaults(func=cmd_glb_export)
 
-    sh = sub.add_parser("shots", help="标准验收三视图：正交 front/side/back + 三联拼图 → reports/shots_*",
+    sh = sub.add_parser("shots", help="标准验收三视图：正交 front/side/back + 三联拼图 → reports/shots_*；同址落 <stem>_facing.json（逐件正面轴，供 UV 热区投影选平面）",
                         parents=[common])
     sh.add_argument("--glb", default="")
     sh.add_argument("--obj", default="")
