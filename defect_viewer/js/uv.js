@@ -56,6 +56,21 @@ export function createUvPane(ctx) {
     const list = cj.checks.filter(c => !c.outfit || !curOutfit || c.outfit === curOutfit);
     const passed = list.filter(c => c.status === 'pass').length;
     const src = cj.authoritative_source || '';
+    // 12-04 试跑：权威源预览图只认卡里人工登记的相对路径，不从 GLB 路径猜图——
+    // 同目录可能是四视图/立绘/旧版 layout，猜错比不挂更糟（docs/1007 人工出口同一口径）。
+    const preview = String(cj.authoritative_preview || '').trim();
+    const firstSeg = preview.replace(/\\/g, '/').split('/')[0];
+    const outfitNames = (ctx.curAsset()?.outfits || []).map(o => o?.name || o).filter(Boolean);
+    // 路径自核对：首段若是「另一个已知服装」的目录名，说明人把路径写错了——直接挡住。
+    // 这是挂错图的最高风险点：卡归属私服却登记校服的图，图比文字更像证据，更得拦。
+    const crossOutfit = !!cj.outfit && !!firstSeg && firstSeg !== cj.outfit
+      && outfitNames.includes(firstSeg);
+    // 挂图闸门：卡登记 outfit 时只有当前正看同一套才挂；curOutfit 为空（没得比）也不挂。
+    const previewOk = !!preview && !!dir && !crossOutfit && (!cj.outfit || cj.outfit === curOutfit);
+    const previewUrl = previewOk
+      ? '/' + [dir, ...preview.replace(/\\/g, '/').split('/').filter(Boolean)]
+          .map(encodeURIComponent).join('/')
+      : '';
     // 手写 JSON 可能用 Windows 反斜杠：取 basename 时两种分隔符都认。
     const srcBase = src.split(/[\\/]/).pop();
     const stem = srcBase.replace(/\.(glb|obj|fbx)$/i, '').toLowerCase();
@@ -63,6 +78,7 @@ export function createUvPane(ctx) {
     // 由写回端点落盘，这里一并外露，AI 读 snapshot 就不再需要二次解析 S3.5检查.json。
     publish({ asset: dir, outfit: cj.outfit || null, registered: true,
               updated: cj.updated || null, authoritative_source: src || null,
+              authoritative_preview: preview || null,
               checks: list.map(c => ({ id: c.id || null, label: c.label || null,
                 status: c.status || null, verdict: c.verdict || null,
                 verdict_label: c.verdict_label || null,
@@ -116,6 +132,13 @@ export function createUvPane(ctx) {
         进 UV/贴图后作废回不去（docs/729）。缺件 → 接受记 <code>known_limits</code> 或回生成端重做一版重走 S3。</span></div>
       ${src ? `<div class="s35-src">权威源：<code>${esc(src)}</code>
         ${stem ? `<button type="button" class="s35-goto" data-testid="vw-s35-goto" data-stem="${esc(stem)}">切到判读 tab 定位这份 UV 读数</button>` : ''}</div>` : ''}
+      ${crossOutfit ? `<div class="s35-preview bad" data-testid="vw-s35-preview-bad">
+        <b>预览图已挡下</b> · 登记路径首段 <code>${esc(firstSeg)}</code> 是另一套衣服，但本卡归属 <b>${esc(cj.outfit)}</b>；
+        先改 <code>authoritative_preview</code>，别让图替卡说话。</div>` : ''}
+      ${previewUrl ? `<div class="s35-preview" data-testid="vw-s35-preview">
+        <a href="${esc(previewUrl)}" target="_blank" rel="noopener" title="打开原图">
+          <img src="${esc(previewUrl)}" alt="S3.5 权威源登记预览图" loading="lazy"></a>
+        <span class="s35-preview-note">登记预览：<code>${esc(preview)}</code> · 人工登记，仅本卡 <b>${esc(cj.outfit || '全资产')}</b> 显示</span></div>` : ''}
       ${xcheck}${rows}</section>`,
       src: stem
     };
@@ -194,6 +217,33 @@ export function createUvPane(ctx) {
     });
   }
 
+  /* 判读页顶部资源导航条（2026-12-04）：默认进页只看得到 S5 三问，S3.5 桥接完成度与
+     源选版面积预算都藏在子 tab 里——资源全的资产（芳乃 27 读数/3 面积预算/S3.5 表）不点
+     就永远看不见。这里把"这套 UV 能不能交给贴图"的进度直接露头，点一下跳对应 tab。
+     口径：数字一律取自 s35.label 与 uv.area_budgets（与子 tab 同源），不另算一份。 */
+  function resourceBar(s35, uv) {
+    const nArea = (uv.area_budgets || []).length;
+    const s35Txt = s35?.label || '未登记';
+    const m = /^(\d+)\/(\d+) 已通过$/.exec(s35Txt);
+    const cls = !m ? 'off' : (m[1] === m[2] ? 'ok' : 'warn');
+    return `<div class="uv-resbar" data-testid="vw-uv-resource-bar">
+      <span class="uv-resbar-t">本资产 UV 资源</span>
+      <button type="button" class="uv-resbar-i ${cls}" data-gototab="bridge" data-testid="vw-uv-resbar-s35"
+        title="切到 S3.5 桥接 tab 看逐项检查">S3.5 桥接 <b>${esc(s35Txt)}</b> →</button>
+      <button type="button" class="uv-resbar-i ${nArea ? 'ok' : 'off'}" data-gototab="area"
+        data-testid="vw-uv-resbar-area" title="切到源选版 tab 看连通件面积预算图">源选版 <b>${nArea ? nArea + ' 份' : '无读数'}</b> →</button>
+    </div>`;
+  }
+
+  /* 导航条点击：只切 tab，不改读数选中态（读数仍由各 tab 自己的选择逻辑管）。
+     早退分支也要绑——无 GLB 读数时 S3.5/源选版反而是唯一有内容的视图。 */
+  function bindResourceBar(host) {
+    host.querySelectorAll('[data-gototab]').forEach(b => {
+      // 与 S3.5 卡「定位权威源」按钮同一条切 tab 路径（app.js 注入的 ctx.setUvTab → setPageTab）。
+      b.onclick = () => ctx.setUvTab?.(b.dataset.gototab);
+    });
+  }
+
   async function renderUVPane() {
     const curAsset = ctx.curAsset();
     const dir = curAsset?.dir;
@@ -228,10 +278,11 @@ export function createUvPane(ctx) {
     area.innerHTML = renderAreaBudgets(uv);
     bindUvExtras(area);   // 面积预算缺图 onerror / 版切换（PNG 不进库）
     if (!rs.length) {
-      body.innerHTML = `<div class="guide">该资产指针 GLB 尚无 UV 读数。登记：<br>
+      body.innerHTML = `${resourceBar(s35, uv)}<div class="guide">该资产指针 GLB 尚无 UV 读数。登记：<br>
       <code>python _rigcheck\\variant_scan.py --asset "${dir}"</code>（认 files.glb 指针跑 glb_uv_peek --json）<br>
       白模/零 UV 件属正常——贴图等生成端（602/119），本页等 GLB 交付件。</div>`;
       renderUVHot([], dir);   // 空态必须把热区面板收起来（165 F 项）——早退不渲染就会留着上一件的图
+      bindResourceBar(body);
       return;
     }
     // 选中件：优先「指针 GLB 同名」的那份读数（文件名不等于指针，认 asset.json 的 files.glb.raw），
@@ -301,7 +352,8 @@ export function createUvPane(ctx) {
     }).join('');
 
     body.innerHTML =
-      `<div class="uv-verdict" data-testid="vw-uv-verdict">
+      `${resourceBar(s35, uv)}
+     <div class="uv-verdict" data-testid="vw-uv-verdict">
        <span class="uv-chip ${UV_CODE_CLASS[r.verdict_code] || 'warn'}">${esc(r.verdict_code || '—')}</span>
        <span class="uv-verdict-text">${esc(r.verdict || '—')}</span>
        <span class="uv-rev ${revBad ? 'bad' : ''}">rev ${esc(r.rev || '无（旧版无此字段）')}${revBad ? ' ⚠ 旧判据，重跑' : ''}</span>
@@ -383,6 +435,7 @@ export function createUvPane(ctx) {
     });
     // PNG 不进库（2026-11-30 证据图瘦身）：缺图不空挂，岛分色/连通件图给可复制出图命令，版切换切横评。
     bindUvExtras(body);
+    bindResourceBar(body);
     drawUV();
     renderUVHot(rs, dir);
   }

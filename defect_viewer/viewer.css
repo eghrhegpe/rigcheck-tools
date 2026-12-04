@@ -715,6 +715,17 @@
     background:#0f1a26; border:1px solid #24506a; border-radius:10px; }
   .uv-srcnote { margin-top:8px; font-size:11px; color:var(--dim); }
   .uv-srcnote.bad { color:#ffb347; }
+  /* 判读页顶部资源导航条：S5 三问之外的 S3.5/源选版进度露头，点一下跳子 tab */
+  .uv-resbar { display:flex; flex-wrap:wrap; align-items:center; gap:7px; margin:0 0 10px; }
+  .uv-resbar-t { font-size:11px; color:var(--dim); }
+  .uv-resbar-i { font:inherit; font-size:11px; padding:3px 9px; border-radius:999px; cursor:pointer;
+    background:#101c26; border:1px solid var(--line); color:var(--muted); }
+  .uv-resbar-i b { font-weight:500; }
+  .uv-resbar-i.ok { color:#7fd6a5; border-color:#2b6b4f; }
+  .uv-resbar-i.warn { color:#ffb347; border-color:#7a5620; }
+  .uv-resbar-i.off { color:var(--dim); }
+  .uv-resbar-i:hover { border-color:#49b7d1; }
+  .uv-resbar-i:focus-visible { outline:2px solid #49b7d1; outline-offset:2px; }
   /* S3.5 桥接检查：UV→贴图桥的六项停止条件，与下方 S5 三问块分层，不混成一屏数字 */
   .s35-bridge { margin:8px 0 12px; padding:11px 13px; background:#101c26;
     border:1px solid #2b5062; border-left:3px solid #49b7d1; border-radius:8px; }
@@ -724,6 +735,14 @@
   .s35-src { display:flex; gap:10px; align-items:center; flex-wrap:wrap; font-size:11px;
     color:var(--dim); margin-bottom:7px; }
   .s35-src code { color:#9fc0e8; }
+  .s35-preview { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:0 0 8px;
+    font-size:11px; color:var(--dim); }
+  .s35-preview a { flex:none; display:block; border:1px solid #2b5062; border-radius:6px;
+    background:#0b1820; line-height:0; }
+  .s35-preview img { width:150px; height:110px; object-fit:contain; image-rendering:auto; }
+  .s35-preview.bad { color:#ff8f6b; border-left:2px solid #c4553b; padding-left:8px; }
+  .s35-preview.bad code { color:#ffb347; word-break:break-all; }
+  .s35-preview-note code { color:#9fc0e8; word-break:break-all; }
   .s35-goto { background:#173243; color:#9fd8ef; border:1px solid #2b6a86; border-radius:6px;
     padding:3px 9px; font-size:11px; cursor:pointer; }
   .s35-goto:hover { background:#1e455c; }
