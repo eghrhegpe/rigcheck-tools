@@ -41,5 +41,7 @@ export function createStage(canvas) {
   addEventListener('resize', () => { cancelAnimationFrame(_rp); _rp = requestAnimationFrame(resize); });
   resize();
 
-  return { renderer, scene, camera, controls, resize };
+  // grid 交给调用方：X 光模式下要整块隐藏（app.js 的 #tXray），此前只建不导出 → 那行 `grid.visible`
+  // 成了悬空引用，点了就 ReferenceError（2026-12-04 用 tsc --checkJs 的 TS2304 抓出来）。
+  return { renderer, scene, camera, controls, resize, grid };
 }

@@ -3283,8 +3283,10 @@ function drawUV() {
    152：全程 vlog 分步日记 + 总 try/catch。任一环节炸（applyData 几何/渲染、renderStats 文案、
    renderSources 归属）都留栈——不再像本轮「点了没反应、数据其实已加载、但页没切过去」静默死。 */
 async function switchData(url, opts = {}) {
-  try {
+  // next 提到 try 外：catch 里要用它报「失败在哪份数据」，放 try 内就是块级作用域，
+  // catch 读不到 → 数据加载失败时错误处理器自己抛 ReferenceError，原始错误被吞（2026-12-04 tsc 抓出）。
   const next = url || '';
+  try {
   if (opts.fresh) {   // 刚跑完 defect 导出：新文件要先进数据源，否则下拉与归属都对不上
     await metasFresh();
     cacheDel('defect', next);   // R14：同名重导 = 内容已更新，读数缓存必须作废再取
@@ -3653,7 +3655,7 @@ $('tXray').onchange = e => {
     m.transparent = e.target.checked; m.opacity = e.target.checked ? .3 : 1;
     m.depthWrite = !e.target.checked; m.needsUpdate = true;
   }
-  grid.visible = !e.target.checked;
+  stage.grid.visible = !e.target.checked;
 };
 
 /* ---------- 拾取：屏幕空间最近叠加边 ---------- */
