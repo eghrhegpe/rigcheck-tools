@@ -381,8 +381,8 @@ def run(a) -> int:
     adir = root / a.asset
     if not adir.is_dir():
         raise SystemExit(f"[genintake] 找不到资产目录 {adir}。"
-                         f"资产在资源区子仓时记得传 --root（嵌套布局 rigcheck-assets / "
-                         f"平级布局 ../rigcheck-assets）；当前 root={root}")
+                         f"默认根已指向资源区 rigcheck-assets；资产名拼错、或资产在别的仓时"
+                         f"显式传 --root 覆盖（嵌套 B / 平级 A 自动认）；当前 root={root}")
     srcs = expand_srcs(a.zips)
     if not srcs:
         raise SystemExit("[genintake] --zip 没匹配到任何 zip/模型文件")

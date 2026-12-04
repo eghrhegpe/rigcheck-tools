@@ -79,9 +79,9 @@ TPL_SHUOMING = """# {name}
 本目录由 `new_asset.py` 脚手架（docs/142/E6）。进门三件事：
 ① 立绘进 `参考图/原始立绘/`，炼手办图进 `参考图/手办图/`（教程 `011` §2.2 / `405` 口径）；
 ② 生成件落 `生成源（{source_ph}）/`：已知名就把「{source_ph}」改成实际生成端-版本，未知名进门后按 148/002 §11.1.1 改；
-③ 生成件进门登记走一条命令：`python _rigcheck\\run.py genintake {name} --zip <包/文件/通配> --root <资源区仓>`
-   （资产在资源区仓，`--root` 必传：嵌套布局 B 传 `rigcheck-assets`，平级 A 传 `../rigcheck-assets`；
-    不传会被 genintake 落点校验拦下。解包改名+逐件体检+两两Δ+变体页刷新，`docs/705`；
+③ 生成件进门登记走一条命令：`python _rigcheck\\run.py genintake {name} --zip <包/文件/通配>`
+   （`--root` 默认自动探测资源区 rigcheck-assets，嵌套 B / 平级 A 都认，不用手传；
+    仅资产建在别的仓时才显式传 `--root` 覆盖。解包改名+逐件体检+两两Δ+变体页刷新，`docs/705`；
     单件复检才用 `run.py rigfit <obj>`）。
 出库走 `run.py deliver --poses`（AGENTS 出库路径；`--poses` 必带）。
 
