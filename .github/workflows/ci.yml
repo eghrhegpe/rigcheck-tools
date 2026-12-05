@@ -95,7 +95,25 @@ jobs:
           done
 
       - name: toollint（退出码按「新增违规数」判，不是只看打印）
-        run: python main/_rigcheck/toollint.py
+        run: |
+          set +e
+          python main/_rigcheck/toollint.py 2>&1 | tee /tmp/toollint.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            # 判红的不必是这台机器上常见的那些项：把红项本身钉进注解，
+            # 匿名看 run 页的人也能一次读到（run #1 的教训）。
+            echo "::error::toollint rc=$rc，红项："
+            grep -E '^×|^   - ' /tmp/toollint.log | head -30 | while IFS= read -r l; do echo "::error::$l"; done
+          fi
+          exit "$rc"
 
-      - name: 回归（146 用例，纯 stdlib 不起 Blender）
-        run: python main/_rigcheck/test_regression.py
+      - name: 回归（157 用例，纯 stdlib 不起 Blender）
+        run: |
+          set +e
+          python main/_rigcheck/test_regression.py 2>&1 | tee /tmp/regression.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::回归失败（rc=$rc），末 30 行："
+            tail -30 /tmp/regression.log | while IFS= read -r l; do echo "::error::$l"; done
+          fi
+          exit "$rc"
