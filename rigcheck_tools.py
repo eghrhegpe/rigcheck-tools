@@ -104,6 +104,10 @@ TOOLS = {
         "file": "bone_cover.py", "runner": "blender_file", "digest": ("COVER ",),
         "doc": "docs/782", "what": "骨周围有没有皮：方位分桶覆盖率（单层壳也能判）",
     },
+    "split_audit": {
+        "file": "split_audit.py", "runner": "blender_file", "digest": ("SPLIT ",),
+        "doc": "docs/789", "what": "拆没拆件：对象数/材质数/最大连通壳占比",
+    },
     "bone_solid": {
         "file": "bone_solid.py", "runner": "blender_file", "digest": ("SOUP ", "BONE ", "SOLID "),
         "entry": "solid",

@@ -782,6 +782,20 @@ def cmd_cover(a) -> int:
     return min(p.returncode, 1) if p.returncode < 2 else p.returncode
 
 
+def cmd_split(a) -> int:
+    """拆没拆件：对象数 / 材质数 / 最大连通壳占比（docs/789）。
+
+    与 weights/cover 的分工：那些问「这块皮绑得对不对」，本命令问「这块皮是不是
+    和别的部位焊死在一起」。实测四件交付都是 1 个 Body + 132 个 WGT 辅助件、材质 1 个。
+    """
+    argv = []
+    if a.out:
+        argv += ["--out", a.out]
+    p = run_blender(_script("split_audit"), argv, blend=a.blend,
+                    keep=("SPLIT ", "  "), verbose=a.verbose)
+    return min(p.returncode, 1) if p.returncode < 2 else p.returncode
+
+
 def cmd_inside(a) -> int:
     """骨在不在皮里（docs/778）：骨段采样到最近表面的有符号距离。
 
@@ -2704,6 +2718,12 @@ def main(argv=None) -> int:
     bc.add_argument("--bins", type=int, default=0, help="方位桶数（默认 12）")
     bc.add_argument("--radius", type=float, default=None, help="固定半径 mm（默认按骨长自适应）")
     bc.set_defaults(func=cmd_cover)
+
+    bs2 = sub.add_parser("split", help="拆没拆件：对象数/材质数/最大连通壳占比（docs/789）",
+                         parents=[common])
+    bs2.add_argument("--blend", required=True)
+    bs2.add_argument("--out", default=None)
+    bs2.set_defaults(func=cmd_split)
 
     bi = sub.add_parser("inside", help="骨在不在皮里：骨段采样到最近表面的有符号距离（docs/778）",
                         parents=[common])
