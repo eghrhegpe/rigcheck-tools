@@ -274,6 +274,7 @@ async function openArea3DPreview(rec) {
   setPageTab('area');
   await switchData(`/api/area3d?dir=${encodeURIComponent(dir)}&obj=${encodeURIComponent(v.name)}`, { force: true });
   if (!borrowViewport($('uvArea3dHost'), 'uv')) return;
+  setVMode('clay', true);   // 壳色走 area3d 自己的 attr，不继承上一眼 UV 密度的模式/按钮高亮
   const nm = $('uvArea3dName'), mt = $('uvArea3dMeta');
   if (nm) nm.textContent = base.replace(/\.obj$/i, '');
   if (mt) mt.textContent = `${D.n_shells ?? '—'} 壳 · ${(D.n_tris || 0).toLocaleString()} 面 · 壳色来自 uv_area_budget JSON`;
