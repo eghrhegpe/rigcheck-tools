@@ -71,15 +71,15 @@ def main():
                                          ledger()), "DEFORM_FAIL_KNOWN")
 
     # ── 5. 交付件：形变全绿 / 没测 ──
-    ok_split = {"split": {"verdict": "SPLIT_OK", "parts": 5, "materials": 3,
-                          "max_shell_share": 0.2, "named_parts": 4}}
-    ok_split["checks"] = ledger(failed=0)
+    ok_split = ledger(failed=0)
+    ok_split["split"] = {"verdict": "SPLIT_OK", "parts": 5, "materials": 3,
+                         "max_shell_share": 0.2, "named_parts": 4}
     check("delivered-clean", _verdict(rec("PASS", ok_split, 5, "VALIDATED_WITH_LIMITS",
                                           split=ok_split["split"]), ok_split), "PASS")
     check("delivered-no-split", _verdict(rec("PASS", ledger(failed=0), 5, "VALIDATED_WITH_LIMITS"),
                                          ledger(failed=0)), "SPLIT_UNKNOWN")
     check("delivered-unmeasured", _verdict(rec("PASS", {"checks": {}}, 5, "VALIDATED_WITH_LIMITS"),
-                                           {"checks": {}}), "SPLIT_UNKNOWN")
+                                           {"checks": {}}), "PASS_NO_DEFORM")
 
     # ── 6. BLOCKED 优先 ──
     check("blocked", _verdict(rec("BLOCKED", ledger(), 5, "QUALITY_BLOCKED"), ledger()), "BLOCKED")
