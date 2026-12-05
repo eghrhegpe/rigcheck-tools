@@ -3511,6 +3511,49 @@ class TestOutfitLiteralFree(unittest.TestCase):
                               "%s 里 force=1 的 http_json 没给 timeout（默认 3s 扛不住强刷）" % fn)
 
 
+class TestTableGate(unittest.TestCase):
+    """`run.py table --check`：生成块新鲜度的闸门（docs/781）。
+
+    三个坑各钉一条：
+    ① 文档里到处写着 `table --check`，但 argparse 之前不认这个旗标（直接 usage 报错）；
+    ② `--write` 与 `--check` 必须互斥——一个改盘一个只读，同给是操作者搞不清意图；
+    ③ CI 必须真的跑这道闸（不是只在本机 doctor 里）。
+    """
+
+    def test_check_flag_is_accepted(self):
+        """只验旗标被 argparse 认识 + 帮助里写着（**不**验仓库新鲜度）。
+
+        为什么不去跑真树：这是共享工作区，兄弟会话随时会加文档，索引因此每秒都可能
+        过期——把「现在新鲜」写进单测，等于给测试装了个随机失败源。新鲜度归 CI 里
+        那条 `table main --check` 步骤管：它跑的是**已提交的树**，那里不新鲜就是真问题。
+        """
+        import subprocess
+        r = subprocess.run([sys.executable, os.path.join(HERE, "run.py"), "table", "--help"],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr[-500:])
+        self.assertIn("--check", r.stdout)
+
+    def test_write_and_check_are_exclusive(self):
+        import subprocess
+        r = subprocess.run([sys.executable, os.path.join(HERE, "run.py"),
+                            "table", str(HERE.parent), "--write", "--check"],
+                           capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("not allowed with", r.stderr)
+
+    def test_drift_makes_it_red(self):
+        import argparse
+        import run as run_mod
+        fake = argparse.Namespace(path=str(HERE.parent), write=False,
+                                  check=True, allow_shrink=False)
+        with mock.patch("docgen.check", return_value=(["docs/README.md: 生成块 auto:docs-index 已过期"], [])):
+            self.assertEqual(run_mod.cmd_table(fake), 1)
+
+    def test_ci_runs_the_gate(self):
+        wf = (HERE / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn("table main --check", wf)
+
+
 class TestRunCheckRegistry(unittest.TestCase):
     """`run.py check`：13 个「能落盘读数」的脚本终于有调用方（12-05）。
 

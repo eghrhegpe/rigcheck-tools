@@ -854,9 +854,12 @@ def check(root: Path) -> tuple[list[str], list[str]]:
                 f"{rel}: 行内块 {label} 与实际不符"
                 f"（文件里 {have.strip()!r}，实际 {want.strip()!r}）{note}")
         else:
+            hn, wn = len(have.splitlines()), len(want.splitlines())
+            # 行数相同而内容不同是最常见的一种（加一篇文档、索引条目挪一位），
+            # 老文案「磁盘 256 行 vs 现算 256 行」读起来像没错，等于把线索说丢了。
+            shape = f"同为 {hn} 行但内容不同" if hn == wn else f"磁盘 {hn} 行 vs 现算 {wn} 行"
             problems.append(
-                f"{rel}: 生成块 {label} 已过期"
-                f"（磁盘 {len(have.splitlines())} 行 vs 现算 {len(want.splitlines())} 行）"
+                f"{rel}: 生成块 {label} 已过期（{shape}）"
                 f"→ 跑 `python _rigcheck\\run.py table --write`")
             infos.append(f"    现算首行: {want.splitlines()[0][:90]}")
 
