@@ -139,6 +139,32 @@ def _entry_kind(here: Path, stem: str) -> str:
 
 
 # ------------------------------------------------------------------ 规则 1
+# 未收编脚本的**形态分桶**（2026-12-05）。此前只有一个数字「存量 66 个」，
+# 数字说不出该拿它们怎么办：42 个碰 bpy（只能 Blender 里跑）、16 个有 main（能直接当 CLI）、
+# 8 个两者都不是（纯库）。三种处置完全不同，混在一个数字里永远只能「冻结即止损」。
+#
+# 分桶不改变判红口径（新增且无入口仍然红），只是把存量从「66」变成「42/16/8」，
+# 让下一轮能按桶定规则，而不是按数字冻名单。
+_KIND_BLENDER = "blender"      # import bpy：只能 Blender 里跑，收编时 entry=None
+_KIND_CLI = "cli"              # 无 bpy + 有 def main：能直接当 CLI，收编时要补 --json
+_KIND_LIB = "lib"              # 都没有：纯库，登记 lib 或并入调用方
+
+
+def script_kind(here: Path, stem: str) -> str:
+    """→ "blender" / "cli" / "lib"。只看形态，不看内容对错。"""
+    p = here / f"{stem}.py"
+    try:
+        src = p.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return _KIND_LIB
+    import re as _re
+    if _re.search(r"^\s*import\s+bpy\b", src, _re.M):
+        return _KIND_BLENDER
+    if _re.search(r"^\s*def\s+main\s*\(", src, _re.M):
+        return _KIND_CLI
+    return _KIND_LIB
+
+
 def check_scripts_increment(root: Path, here: Path):
     """规则 17：脚本收编**只拦增量**（docs/738 方案 C / R39-F4）。
 
@@ -187,6 +213,7 @@ def check_scripts_increment(root: Path, here: Path):
         return any(stem in ms for src, ms in refs.items() if src != stem)
 
     unregistered = {s for s in scripts if not has_entry(s)}
+    res["buckets"] = {s: script_kind(here, s) for s in sorted(unregistered)}
     frozen = set(FROZEN)
     res["new_unregistered"] = sorted((unregistered & set(scripts)) - frozen)
     res["stock_unregistered"] = sorted((unregistered & set(scripts)) & frozen)
@@ -1381,9 +1408,14 @@ def run(root: Path, here: Path) -> int:
             for s in sinc["new_unregistered"]:
                 print("   - " + s + ".py")
         if sinc["stock_unregistered"]:
+            bk = sinc.get("buckets") or {}
+            n_b = sum(1 for s in sinc["stock_unregistered"] if bk.get(s) == _KIND_BLENDER)
+            n_c = sum(1 for s in sinc["stock_unregistered"] if bk.get(s) == _KIND_CLI)
+            n_l = sum(1 for s in sinc["stock_unregistered"] if bk.get(s) == _KIND_LIB)
             print(f"· 存量未收编 {len(sinc['stock_unregistered'])} 个"
-                  "（基线内，只报数不红——只罚增量不罚存量，docs/218 §二「冻结即止损」）："
-                  "…… 其余略")
+                  f"（基线内，只报数不红——只罚增量不罚存量，docs/218 §二「冻结即止损」）："
+                  f"Blender 直跑 {n_b} / 独立 CLI {n_c} / 纯库 {n_l}"
+                  "——三种处置不同，按桶定规则见 docs/760 §四")
         if sinc["dropped"]:
             print(f"· 冻结名单里已不在盘的 {len(sinc['dropped'])} 个"
                   "（基线随删随更；确认已归档再改 scripts_root_baseline.py）：…… 其余略")

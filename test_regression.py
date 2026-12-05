@@ -2844,6 +2844,40 @@ class TestManifestModes(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 
+class TestScriptKind(unittest.TestCase):
+    """未收编脚本的形态分桶（12-05）：只有数字「存量 66」说不出该拿它们怎么办。
+
+    口径见 toollint.script_kind——碰 bpy 的只能 Blender 里跑、有 main 的能直接当 CLI、
+    两者都不是的是纯库。分桶不改变判红（新增无入口仍红），只让存量从数字变成结构。
+    """
+
+    def _mk(self, tmp, name, body):
+        p = Path(tmp) / name
+        p.write_text(body, encoding="utf-8")
+        return p
+
+    def test_three_buckets(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self._mk(tmp, "b.py", "import os\nimport bpy\nbpy.ops.x()\n")
+            self._mk(tmp, "c.py", "import os\n\ndef main():\n    pass\n")
+            self._mk(tmp, "l.py", "def helper():\n    pass\n")
+            h = Path(tmp)
+            self.assertEqual(toollint.script_kind(h, "b"), "blender")
+            self.assertEqual(toollint.script_kind(h, "c"), "cli")
+            self.assertEqual(toollint.script_kind(h, "l"), "lib")
+            self.assertEqual(toollint.script_kind(h, "缺失"), "lib", "读不到按纯库算，不炸")
+
+    def test_stock_buckets_add_up(self):
+        """存量 66 必须 = blender + cli + lib：分桶漏掉任何一个，报告就会自相矛盾。"""
+        res = toollint.check_scripts_increment(HERE.parent, HERE)
+        bk = res.get("buckets") or {}
+        stock = res["stock_unregistered"]
+        self.assertTrue(stock, "本仓应有存量未收编（基线非空）")
+        for s in stock:
+            self.assertIn(s, bk, f"{s} 未分类")
+        self.assertEqual(len(stock), len([s for s in bk if s in set(stock)]))
+
+
 class TestDocsLintCli(unittest.TestCase):
     """docs_lint 的两个哑巴缺陷（12-05 补 CI 时撞出来的）。
 
