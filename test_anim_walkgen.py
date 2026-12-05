@@ -66,6 +66,8 @@ def main():
         ("press_foot(", "压平脚掌这一步丢了"),
         ("bob_mm", "髋高没把 bob 算进 drop：脚会悬空 8mm"),
         ("m[-1]", "支撑窗口没按环找段：右腿行程会读成 250/300"),
+        ("elbow_sign(", "肘没接上（rest 63° 被当成 0°，只摆上臂=僵尸手）"),
+        ("forearm_fk", "没给 forearm_fk 打键"),
     ]:
         if needle not in src:
             FAILS.append(f"源码守卫：{why}（缺 `{needle}`）")
@@ -79,7 +81,7 @@ def main():
         for f in FAILS:
             print("  -", f)
         return 1
-    print("PASS test_anim_walkgen（相位 5 + 约束 3 + 守卫 10）")
+    print("PASS test_anim_walkgen（相位 5 + 约束 3 + 守卫 12）")
     return 0
 
 

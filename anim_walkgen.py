@@ -52,6 +52,9 @@ def _args(argv):
     ap.add_argument("--bob", type=float, default=8.0, help="髋上下 mm")
     ap.add_argument("--sway", type=float, default=6.0, help="髋左右 mm")
     ap.add_argument("--iters", type=int, default=18, help="每帧 IK 迭代次数")
+    ap.add_argument("--arm-swing", type=float, default=18.0, help="上臂前后摆（度）")
+    ap.add_argument("--elbow", type=float, default=8.0, help="肘基础屈曲（度，叠加在 rest 上）")
+    ap.add_argument("--elbow-swing", type=float, default=6.0, help="肘随摆动的额外屈曲（度）")
     ap.add_argument("--smooth", type=int, default=0,
                     help="关键帧圆周平滑半径（帧）；默认 0——平滑关节角会抖出 18mm 脚位误差")
     ap.add_argument("--drop-stills", action="store_true",
@@ -244,6 +247,35 @@ def knee_sign(arm, side):
     return 1.0 if k1 >= k0 else -1.0
 
 
+def elbow_sign(arm, side):
+    """转 forearm_fk.X +8°，肘角变大（更屈）还是变小——各件轴不一致，别硬编码。
+
+    实测丛雨 rest 肘已是 63°（不是直的），所以只能加 5–12°，不能拉直。
+    """
+    ua = arm.pose.bones.get(f"upper_arm_fk.{side}")
+    fa = arm.pose.bones.get(f"forearm_fk.{side}")
+    if not (ua and fa):
+        return 0.0
+    clear_pose(arm, keep_mode=True)
+    bpy.context.view_layer.update()
+
+    def ang():
+        a = np.array((arm.matrix_world @ ua.tail) - (arm.matrix_world @ ua.head))
+        b = np.array((arm.matrix_world @ fa.tail) - (arm.matrix_world @ fa.head))
+        c = np.dot(a, b) / max(1e-9, np.linalg.norm(a) * np.linalg.norm(b))
+        return float(np.degrees(np.arccos(np.clip(c, -1, 1))))
+
+    a0 = ang()
+    fa.rotation_mode = "XYZ"
+    old = tuple(fa.rotation_euler)
+    fa.rotation_euler = (old[0] + math.radians(8.0), old[1], old[2])
+    bpy.context.view_layer.update()
+    a1 = ang()
+    fa.rotation_euler = old
+    bpy.context.view_layer.update()
+    return 1.0 if a1 >= a0 else -1.0
+
+
 def _amp(arm, act):
     """整段幅度：手/脚/头标记点相对均值的最大偏离（mm），与 anim_limits 同口径。"""
     marks = [pb for pb in (arm.pose.bones.get(n) for n in
@@ -320,6 +352,12 @@ def main(argv=None):
         bpy.context.view_layer.update()
         ksign[s] = knee_sign(arm, s)
     print("KNEE_SIGN", {k: int(v) for k, v in ksign.items()})
+    esign = {}
+    for s in "LR":
+        clear_pose(arm, keep_mode=True)
+        bpy.context.view_layer.update()
+        esign[s] = elbow_sign(arm, s)
+    print("ELBOW_SIGN", {k: int(v) for k, v in esign.items()})
 
     act = bpy.data.actions.new("walk_cycle_v2")
     act.use_fake_user = True
@@ -390,13 +428,20 @@ def main(argv=None):
             fk = arm.pose.bones.get(f"foot_fk.{s}")
             rec.setdefault(f, {})[s] = (tuple(th.rotation_euler), tuple(sh.rotation_euler),
                                         tuple(fk.rotation_euler) if fk is not None else None)
-        # 手臂反向摆（只给上臂，肘保持）
+        # 手臂前后反向摆 + 肘随摆动加屈曲（rest 肘已 63°，只加 8±6°）
         for s, sign in (("L", 1.0), ("R", -1.0)):
+            p_arm = sign * math.sin(2 * math.pi * t)   # >0 = 该侧手臂向前
             ua = arm.pose.bones.get(f"upper_arm_fk.{s}")
             if ua is not None:
                 ua.rotation_mode = "XYZ"
-                ua.rotation_euler = (math.radians(18.0) * sign * math.sin(2 * math.pi * t), 0.0, 0.0)
+                ua.rotation_euler = (math.radians(a.arm_swing) * p_arm, 0.0, 0.0)
                 rec.setdefault(f, {})[f"ua.{s}"] = tuple(ua.rotation_euler)
+            fa = arm.pose.bones.get(f"forearm_fk.{s}")
+            if fa is not None and esign.get(s):
+                fa.rotation_mode = "XYZ"
+                flex = a.elbow + a.elbow_swing * (0.5 + 0.5 * p_arm)
+                fa.rotation_euler = (esign[s] * math.radians(flex), 0.0, 0.0)
+                rec.setdefault(f, {})[f"fa.{s}"] = tuple(fa.rotation_euler)
 
     # 两段式打键：解算时不挂 action（否则 update 会用旧曲线覆盖姿态），
     # 全部解完再把记录值写进曲线。先 frame_set 再赋值、再 insert，中间不 update。
@@ -423,6 +468,13 @@ def main(argv=None):
                 fk.rotation_euler = fkv
                 fk.keyframe_insert("rotation_euler", frame=f)
         for s in "LR":
+            fkey = f"fa.{s}"
+            if fkey in d:
+                fa = arm.pose.bones.get(f"forearm_fk.{s}")
+                if fa is not None:
+                    fa.rotation_mode = "XYZ"
+                    fa.rotation_euler = d[fkey]
+                    fa.keyframe_insert("rotation_euler", frame=f)
             key = f"ua.{s}"
             if key in d:
                 ua = arm.pose.bones.get(f"upper_arm_fk.{s}")
