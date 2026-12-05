@@ -2308,6 +2308,86 @@ class TestStatePrimitives(unittest.TestCase):
                              "带 print 的与窄 except 不算")
 
 
+class TestR43F7DigestGuardrail(unittest.TestCase):
+    """R43-F7：DIGEST 子串摘要的失效只能被看见，不能被静默接受。
+
+    run.py 的 keep 机制拿「探针 print 的文案」当机器摘要（rigcheck_tools.digest）。
+    探针改一句措辞 → 摘要静默吞成 0 行，而 run() 只打一行「注意」不红。
+    本类把「token 必须仍在探针源码里」钉成硬闸门，并钉住告警通道本身没被顺手删掉。
+    """
+
+    def _digest_tools(self):
+        import rigcheck_tools
+        return [m for m in rigcheck_tools.TOOLS.values() if m.get("digest")]
+
+    def test_digest_tokens_still_present_in_probe_sources(self):
+        import rigcheck_tools
+        here = Path(rigcheck_tools.__file__).resolve().parent
+        rows = self._digest_tools()
+        self.assertGreater(len(rows), 0, "台账里没有任何带 digest 的项——检查逻辑等于空转")
+        missing = []
+        for m in rows:
+            src = (here / m["file"]).read_text(encoding="utf-8", errors="replace")
+            for t in m["digest"]:
+                if t not in src:
+                    missing.append(f"{m['file']}:{t!r}")
+        self.assertEqual(missing, [],
+                         "DIGEST token 从探针源码消失 = 摘要静默断掉（R43-F7）")
+
+    def test_run_keep_none_does_not_warn_on_zero_hit(self):
+        import contextlib, io
+        import run as runmod
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            runmod.run([sys.executable, "-c", "print('X' * 40)"], label="t", keep=None)
+        self.assertNotIn("keep 关键词 0 命中", buf.getvalue(),
+                         "keep=None（不按关键词摘要）不得误报『0 命中』——"
+                         "audit/where --out 落盘时正是走这条")
+
+    def test_run_keep_tokens_still_warn_when_zero_hit(self):
+        import contextlib, io
+        import run as runmod
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            runmod.run([sys.executable, "-c", "print('X' * 40)"], label="t",
+                        keep=("ZZZ_NO_SUCH_TOKEN",))
+        self.assertIn("keep 关键词 0 命中", buf.getvalue(),
+                       "文案漂移的告警通道必须还在（不能被上一修一起删掉）")
+
+    def test_run_keeps_matching_digest_lines(self):
+        import contextlib, io
+        import run as runmod
+        code = "print('BONE chest 45deg'); print('junk line')"
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            runmod.run([sys.executable, "-c", code], label="t", keep=("BONE ",))
+        shown = buf.getvalue()
+        self.assertIn("BONE chest 45deg", shown, "命中的行必须被摘要出来")
+        self.assertNotIn("junk line", shown, "未命中的行必须被吞掉")
+
+    def test_in_blender_takes_single_args_list_not_spread(self):
+        """in_blender/run_blender 只收**一个** args 列表——别写 `, *q, verbose=…`。
+
+        R43-F7 实测坑：`in_blender(b, s, ["--out", x], *q, verbose=…)` 里 *q 非空就
+        「got multiple values for argument 'verbose'」直接崩，*q 为空则**静默丢掉**
+        quiet（探针照常逐行刷屏，且 run() 报「keep 关键词 0 命中」假警报）。
+        正确写法先拼成一个 list。本测试钉签名契约 + 真复现那个 TypeError，不起 Blender。
+        """
+        import inspect
+        import run as runmod
+        # ① 签名契约：args 是单个列表参数，不是可变位置参数
+        for fn in (runmod.in_blender, runmod.run_blender):
+            sig = inspect.signature(fn)
+            self.assertIn("args", sig.parameters, f"{fn.__name__} 必须有 args 参数")
+            self.assertNotEqual(sig.parameters["args"].kind,
+                                inspect.Parameter.VAR_POSITIONAL,
+                                f"{fn.__name__} 的 args 必须是列表而非 *args")
+        # ② 真复现：in_blender 多传一个位置参数 ⇒ 必须 TypeError，不得静默吞掉
+        with self.assertRaises(TypeError):
+            runmod.in_blender("b.blend", "s.py", ["--out", "x.json"],
+                              ["--quiet"], verbose=False)
+
+
 if __name__ == "__main__":
     import os as _os, sys as _sys
     _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉

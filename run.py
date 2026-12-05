@@ -580,15 +580,20 @@ def cmd_audit(a) -> int:
     rc = 0
     out = getattr(a, "out", None)
     stem = Path(out).with_suffix("") if out else None
-    q = ["--quiet"] if out else []   # 落盘时探针逐行给人看的输出关掉，改读 JSON
+    # 落盘时探针的人读输出关掉、改读 JSON；keep=None 显式关掉 DIGEST 子串摘要——
+    # 否则 quiet 把关键词全吞掉，run() 会打出「keep 关键词 0 命中」的假警报
+    # （R43-F7 实测：DIGEST 正是这条通道的病根，不能拿它当「已修」的证明）。
+    q = ["--quiet"] if out else []
+    keep = None if out else _UNSET
     print("\n== 权重分布（硬分段还是平滑）==")
-    p = in_blender(a.blend, _script("weight_audit"),
-                    ["--out", str(stem) + ".weight.json"] if stem else [], *q, verbose=a.verbose)
+    p = run_blender(_script("weight_audit"),
+                    (["--out", str(stem) + ".weight.json"] if stem else []) + q,
+                    blend=a.blend, keep=keep, verbose=a.verbose)
     rc = max(rc, min(p.returncode, 1) if p.returncode < 2 else 2)
     print(f"\n== 错绑（顶点离主导骨 > {a.tol * 1000:.0f}mm）==")
-    p = in_blender(a.blend, _script("misbind_audit"),
-                    ["--tol", a.tol] + (["--out", str(stem) + ".misbind.json"] if stem else []), *q,
-                    verbose=a.verbose)
+    p = run_blender(_script("misbind_audit"),
+                    ["--tol", a.tol] + (["--out", str(stem) + ".misbind.json"] if stem else []) + q,
+                    blend=a.blend, keep=keep, verbose=a.verbose)
     rc = max(rc, min(p.returncode, 1) if p.returncode < 2 else 2)
     return rc
 
@@ -597,10 +602,10 @@ def cmd_where(a) -> int:
     """指定骨/轴/角度定位最坏的边（147 A1）。R43-F7：补 --out 机读出口。"""
     print(f"\n== {a.bone} {a.axis}±{a.deg:g}° 最坏的边 ==")
     out = getattr(a, "out", None)
-    extra = ["--out", out, "--quiet"] if out else []
-    p = in_blender(a.blend, _script("worst_edges"),
-                   ["--bone", a.bone, "--axis", a.axis, "--deg", a.deg, "--top", a.top, *extra],
-                   verbose=a.verbose)
+    p = run_blender(_script("worst_edges"),
+                    ["--bone", a.bone, "--axis", a.axis, "--deg", a.deg, "--top", a.top]
+                    + (["--out", out, "--quiet"] if out else []),
+                    blend=a.blend, keep=None if out else _UNSET, verbose=a.verbose)
     return min(p.returncode, 1) if p.returncode < 2 else p.returncode
 
 
