@@ -10,6 +10,8 @@
 """
 import json
 import sys
+
+from rigcheck_util import ensure_utf8_stdio
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -97,6 +99,7 @@ def render(c: dict) -> str:
 
 
 def main(argv=None):
+    ensure_utf8_stdio()
     argv = list(sys.argv[1:] if argv is None else argv)
     root = Path(__file__).resolve().parent.parent
     dist = root / "rigcheck-dist"
