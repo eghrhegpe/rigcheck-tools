@@ -116,54 +116,67 @@ def _fmt_row(r):
             f"disp90={r['dyn_p90_mm']}mm L={r['bone_len_mm']}mm → {r['verdict']}")
 
 
-def collect(arm, body, pairs, deg, thr):
-    """对每个 (chain, side) 转一次控制骨，返回读数行。"""
+def collect(arm, meshes, pairs, deg, thr, shots=None):
+    """对每个 (chain, side) 转一次控制骨，返回读数行。
+
+    R44-F2（2026-12-06）：从「只量最大的那个网格」改成**全部挂该骨架的网格拼起来量**。
+    拆分件资产（小春 58 件）里手/脚各自是独立网格，旧版只量 body，转手骨 moved=0 被判 NO_DRIVER——
+    实际是「手上根本没有被量的顶点」。
+    """
     from math import radians
 
-    names = [g.name for g in body.vertex_groups]
-    bone_names = [b.name for b in arm.data.bones]
-    segs = {b.name: (np.array(b.head_local), np.array(b.tail_local)) for b in arm.data.bones}
+    mesh_list = list(meshes)
 
     def verts():
         dg = bpy.context.evaluated_depsgraph_get()
-        ev = body.evaluated_get(dg)
-        me = ev.to_mesh()
-        a = np.empty(len(me.vertices) * 3)
-        me.vertices.foreach_get("co", a)
-        a = a.reshape(-1, 3).copy()
-        ev.to_mesh_clear()
-        return a
+        out = []
+        for ob in mesh_list:
+            ev = ob.evaluated_get(dg)
+            me = ev.to_mesh()
+            a = np.empty(len(me.vertices) * 3)
+            me.vertices.foreach_get("co", a)
+            M = np.array(ob.matrix_world)
+            a = a.reshape(-1, 3) @ M[:3, :3].T + M[:3, 3]
+            out.append(a)
+            ev.to_mesh_clear()
+        return np.concatenate(out) if out else np.zeros((0, 3))
 
-    dom = []
-    for v in body.data.vertices:
-        best, bw = -1, 0.0
-        for g in v.groups:
-            if g.weight > bw:
-                best, bw = g.group, g.weight
-        dom.append(names[best] if best >= 0 else "NONE")
-    dom = np.array(dom)
-
-    nv = len(body.data.vertices)
-    gmap = {}
-    for gi, gn in enumerate(names):
-        for ch, s in pairs:
-            if chain_owns(gn, ch, s):
-                gmap.setdefault((ch, s), set()).add(gi)
-    own = {k: np.zeros(nv) for k in pairs}
-    for v in body.data.vertices:
-        for g in v.groups:
-            for k, gis in gmap.items():
-                if g.group in gis:
-                    own[k][v.index] += g.weight
+    # 逐网格：顶点主导骨名 + 各链权重和 + 该网格在总数组里的切片
+    dom_parts, own = [], {}
+    slices = []
+    off = 0
+    for ob in mesh_list:
+        names = [g.name for g in ob.vertex_groups]
+        n = len(ob.data.vertices)
+        dom = np.array(["NONE"] * n, dtype=object)
+        for v in ob.data.vertices:
+            best, bw = -1, 0.0
+            for g in v.groups:
+                if g.weight > bw:
+                    best, bw = g.group, g.weight
+            if best >= 0:
+                dom[v.index] = names[best]
+        dom_parts.append(dom)
+        for ch, sd in pairs:
+            w = np.zeros(n)
+            for v in ob.data.vertices:
+                for g in v.groups:
+                    if 0 <= g.group < len(names) and chain_owns(names[g.group], ch, sd):
+                        w[v.index] += g.weight
+            own.setdefault((ch, sd), []).append(w)
+        slices.append((ob.name, off, off + n))
+        off += n
+    dom = np.concatenate(dom_parts) if dom_parts else np.array([], dtype=object)
+    own = {k: np.concatenate(v) for k, v in own.items()}
 
     bpy.context.view_layer.update()
     base = verts()
     rows = []
-    for ch, s in pairs:
-        driver = resolve_driver(bone_names, ch, s)
+    for ch, sd in pairs:
+        driver = resolve_driver([b.name for b in arm.data.bones], ch, sd)
         used, disp = None, np.zeros(len(base))
         if driver:
-            for cand in [driver] + [c for c in driver_candidates(ch, s) if c != driver]:
+            for cand in [driver] + [c for c in driver_candidates(ch, sd) if c != driver]:
                 pb = arm.pose.bones.get(cand)
                 if pb is None:
                     continue
@@ -177,33 +190,38 @@ def collect(arm, body, pairs, deg, thr):
                     used, disp = cand, d
                     break
         if used is None:
-            rows.append(dict(chain=ch, side=s, driver=None, moved=0, pure=0, purity=0.0,
+            rows.append(dict(chain=ch, side=sd, driver=None, moved=0, pure=0, purity=0.0,
                              seize=0, dist_p50_mm=0.0, dist_p90_mm=0.0, bone_len_mm=0.0,
-                             dyn_p50_mm=0.0, dyn_p90_mm=0.0, top_dom=[], verdict="NO_DRIVER",
-                             tried=driver_candidates(ch, s)))
+                             dyn_p50_mm=0.0, dyn_p90_mm=0.0, top_dom=[],
+                             verdict="NO_GEOM" if driver else "NO_DRIVER",
+                             tried=driver_candidates(ch, sd)))
             continue
         mask = disp > thr
         moved = int(mask.sum())
-        pure = int((mask & (own[(ch, s)] > PURE_W)).sum())
-        cands = [n for n in segs if chain_owns(n, ch, s)]
+        pure = int((mask & (own[(ch, sd)] > PURE_W)).sum())
+        segs = [np.array(b.head_local) for b in arm.data.bones if chain_owns(b.name, ch, sd)]
+        tails = [np.array(b.tail_local) for b in arm.data.bones if chain_owns(b.name, ch, sd)]
         dist = np.full(len(base), 9.9)
-        for n in cands:
-            h, t = segs[n]
+        for h, t in zip(segs, tails):
             dd = t - h
             L2 = float(dd @ dd) or 1e-9
             u = np.clip(((base - h) @ dd) / L2, 0.0, 1.0)
             dist = np.minimum(dist, np.linalg.norm(base - h - u[:, None] * dd, axis=1))
         dist *= 1000.0
-        ref = f"{REF_BONE.get(ch, 'DEF-' + ch)}.{s}" if s else REF_BONE.get(ch, "DEF-" + ch)
+        ref = f"{REF_BONE.get(ch, 'DEF-' + ch)}.{sd}" if sd else REF_BONE.get(ch, "DEF-" + ch)
         blen = 0.0
-        if ref in segs:
-            h, t = segs[ref]
-            blen = float(np.linalg.norm(t - h)) * 1000.0
+        rb = arm.data.bones.get(ref)
+        if rb is not None:
+            blen = float((np.array(rb.tail_local) - np.array(rb.head_local)).__abs__().sum()) * 0 + \
+                float(np.linalg.norm(np.array(rb.tail_local) - np.array(rb.head_local))) * 1000.0
         comp = {}
         for n in dom[mask]:
             comp[n] = comp.get(n, 0) + 1
+        if shots is not None:
+            shots.append({"chain": ch, "side": sd, "driver": used, "disp": disp,
+                          "mask": mask, "own": own[(ch, sd)], "slices": slices})
         rows.append(dict(
-            chain=ch, side=s, driver=used, moved=moved, pure=pure,
+            chain=ch, side=sd, driver=used, moved=moved, pure=pure,
             purity=round(100.0 * pure / max(1, moved), 1), seize=moved - pure,
             dist_p50_mm=round(float(np.median(dist[mask])) if moved else 0.0, 1),
             dist_p90_mm=round(float(np.percentile(dist[mask], 90)) if moved else 0.0, 1),
@@ -211,8 +229,65 @@ def collect(arm, body, pairs, deg, thr):
             dyn_p50_mm=round(float(np.median(disp[mask])) if moved else 0.0, 1),
             dyn_p90_mm=round(float(np.percentile(disp[mask], 90)) if moved else 0.0, 1),
             top_dom=sorted(comp.items(), key=lambda kv: -kv[1])[:5],
-            verdict=chain_verdict(moved, pure, used, ch), tried=driver_candidates(ch, s)))
+            verdict=chain_verdict(moved, pure, used, ch), tried=driver_candidates(ch, sd)))
     return rows
+
+
+def render_tint(arm, meshes, shot, outdir, tag, res=760):
+    """把「真该动 / 被别处带走 / 没动」直接染在网格上（顶点色），正交出前+侧两张。
+
+    红 = 动且本链权重 > PURE_W（该动的）；蓝 = 动但本链几乎没权重（漏出去的）；灰 = 没动。
+    这是 weight_probe 数字的图版：数字说「动了 2404 个点，只有 168 个是纯净的」，图直接指出是哪些。
+    """
+    import os
+
+    from mathutils import Vector
+
+    from mesh_tint import tint_by_vertex, use_vertex_color
+    from riglib import depsgraph_bbox, mesh_children, setup_ortho_camera
+    import facing as facing_mod
+
+    mask, own = shot["mask"], shot["own"]
+    colors = {}
+    for name, a, b in shot.get("slices", []):
+        cols = np.tile(np.array([0.62, 0.62, 0.65], np.float32), (b - a, 1))
+        m, o = mask[a:b], own[a:b]
+        cols[m & (o > PURE_W)] = (0.95, 0.15, 0.12)
+        cols[m & (o <= PURE_W)] = (0.10, 0.45, 1.00)
+        colors[name] = cols
+    tint_by_vertex(list(meshes), colors)
+
+    scene = bpy.context.scene
+    scene.render.engine = "BLENDER_WORKBENCH"
+    dg = bpy.context.evaluated_depsgraph_get()
+    lo, hi = depsgraph_bbox(mesh_children(arm), dg)
+    center = (lo + hi) / 2
+    scale = max(float(hi[2] - lo[2]), float(hi[0] - lo[0]), float(hi[1] - lo[1])) * 1.08
+    cam = setup_ortho_camera(scene, center, scale, res=res)
+    use_vertex_color(scene)
+
+    front = np.array([0.0, -1.0, 0.0])
+    try:
+        info = facing_mod.detect_facing(arm)
+        if info.get("ok"):
+            f = info["facing_vec"]
+            front = np.array([float(f[0]), float(f[1]), 0.0])
+            front /= np.linalg.norm(front)
+    except Exception:
+        pass
+    side = np.array([-front[1], front[0], 0.0])
+    os.makedirs(outdir, exist_ok=True)
+    outs = []
+    for name, d in (("front", front), ("side", side)):
+        cam.location = Vector(center) + Vector(d) * (scale * 4.0)
+        cam.rotation_euler = (Vector(center) - cam.location).to_track_quat("-Z", "Y").to_euler()
+        bpy.context.view_layer.update()
+        path = os.path.join(outdir, f"{tag}_{name}.png")
+        scene.render.filepath = path
+        bpy.ops.render.render(write_still=True)
+        outs.append(path)
+    print(f"TINT {tag}: 红={int((mask & (own > PURE_W)).sum())} 蓝={int((mask & (own <= PURE_W)).sum())} → {outs[0]}")
+    return outs
 
 
 def main(argv=None):
@@ -235,11 +310,13 @@ def main(argv=None):
         pb.rotation_mode = "XYZ"
         if "IK_FK" in pb:
             pb["IK_FK"] = 1.0
-    body = max(mesh_children(arm), key=lambda m: len(m.data.vertices))
+    meshes = mesh_children(arm)
 
     pairs = list(dict.fromkeys((ch, s) for ch in chains for s in sides))
-    rows = collect(arm, body, pairs, deg, thr)
-    doc = {"tool_rev": PROBE_REV, "mesh": body.name, "pure_w": PURE_W,
+    tintdir = o.get("tintdir")
+    shots = [] if tintdir else None
+    rows = collect(arm, meshes, pairs, deg, thr, shots=shots)
+    doc = {"tool_rev": PROBE_REV, "meshes": [m.name for m in meshes], "pure_w": PURE_W,
            "deg": deg, "thr_mm": thr, "expect": {k: list(v) for k, v in EXPECT.items()},
            "chains": rows}
     if not quiet:
@@ -249,6 +326,20 @@ def main(argv=None):
                 print("  moved_dom: " + ", ".join(f"{n}:{c}" for n, c in r["top_dom"]))
     bad = [r for r in rows if r["verdict"] in ("LEAK", "NO_GEOM", "NO_DRIVER")]
     print(f"PROBE {'FAIL' if bad else 'OK'} {len(bad)}/{len(rows)}")
+    if tintdir:
+        from math import radians
+        for sh in shots:
+            if not sh["driver"]:
+                continue
+            pb = arm.pose.bones.get(sh["driver"])
+            if pb is None:
+                continue
+            pb.rotation_mode = "XYZ"
+            pb.rotation_euler = (radians(deg), 0.0, 0.0)
+            bpy.context.view_layer.update()
+            render_tint(arm, meshes, sh, tintdir, f"{sh['chain']}{sh['side']}")
+            pb.rotation_euler = (0.0, 0.0, 0.0)
+            bpy.context.view_layer.update()
     if o.get("out"):
         p = Path(o["out"])
         p.parent.mkdir(parents=True, exist_ok=True)
