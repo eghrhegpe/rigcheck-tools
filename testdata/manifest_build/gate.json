@@ -1,0 +1,48 @@
+{
+ "generated": "2026-12-05T10:00:00+08:00",
+ "root": "",
+ "tool_rev": "glb_gate-2026-12-05",
+ "counts": {
+  "PASS": 1,
+  "WARN": 0,
+  "FAIL": 0
+ },
+ "counts_source": {
+  "PASS": 1,
+  "WARN": 0,
+  "FAIL": 0
+ },
+ "records": [
+  {
+   "file": "testdata/manifest_build/fake_asset.glb",
+   "bytes": 32,
+   "meshes": 1,
+   "primitives": 1,
+   "materials": 2,
+   "images": 1,
+   "skins": 1,
+   "joints": 73,
+   "vertices": 57834,
+   "triangles": 50801,
+   "morph_targets": 0,
+   "max_influences": 4,
+   "weight_sum_range": [
+    0.99,
+    1.01
+   ],
+   "unweighted_vertices": 0,
+   "height": 1.55,
+   "up_extent": [
+    0.62,
+    1.55,
+    0.38
+   ],
+   "animations": [
+    "idle"
+   ],
+   "findings": [],
+   "verdict": "PASS",
+   "counted": true
+  }
+ ]
+}

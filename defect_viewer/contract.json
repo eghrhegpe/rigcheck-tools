@@ -326,6 +326,8 @@
       "asset": "当前资产目录名",
       "asset_status": "当前资产状态",
       "outfit": "当前服装归属（顶栏选择器/URL ?outfit 同源；208 补——脚本无需解析 URL 即知在看哪套）",
+      "data_outfit": "当前读数文件自身的服装归属（metas 里该 file 的 outfit；null=认不出；12-04 补——与 outfit 区分「顶栏选的」和「这份数字属于的」）",
+      "data_cross_outfit": "读数是否跨服装：true=下方数字属于另一套服装、不是顶栏当前服装（12-04 补；同源 dataOwnership().crossOutfit）",
       "gen": "当前生成源（顶栏选择器/URL ?gen 同源；208 补）",
       "tab": "当前阶段页",
       "vtab": "变体页内部 tab（非变体页为 null）",

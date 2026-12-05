@@ -1,0 +1,28 @@
+{
+ "generated": "2026-12-05T10:00:00+08:00",
+ "blend": "fixture.blend",
+ "armature": "Armature",
+ "height_m": 1.55,
+ "gate_mm": 9.0,
+ "poses_run": 12,
+ "tool_rev": "anim_probe-2026-12-05",
+ "frames": [
+  {
+   "action": "walk",
+   "frame": 0,
+   "max_mm": 11.7
+  },
+  {
+   "action": "walk",
+   "frame": 8,
+   "max_mm": 13.2
+  }
+ ],
+ "edge_summary": [
+  {
+   "action": "walk",
+   "edges_over_gate": 9,
+   "edges_total": 1200
+  }
+ ]
+}

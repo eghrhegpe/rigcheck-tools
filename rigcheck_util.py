@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import slots
 
+import contextlib
 import os
+import time
 from pathlib import Path
 
 # 仓库根（本文件在 _rigcheck/ 下；AGENTS：_rigcheck 是 clone 到本目录的独立仓库）
@@ -127,6 +129,13 @@ def default_asset_root() -> Path:
     嵌套 B（REPO_ROOT/rigcheck-assets）优先，平级 A（REPO_ROOT.parent/...）次之；
     两者都不在时仍指嵌套位，让调用方的落点自检报「不在 git 仓内」而非静默建歪。
     """
+    # RIGCHECK_ASSET_ROOT：显式覆盖（12-05 加）。两处需要它：
+    # ① 测试——子进程（new_asset / genintake）认的是这个函数，不认调用方的 cwd，
+    #    没有覆盖就只能往真资源区建目录，端点的成功路径根本没法验；
+    # ② 资产放在别的仓/别的盘时，此前只能给每条命令手传 --root，漏一条就建歪。
+    _env = os.environ.get("RIGCHECK_ASSET_ROOT", "").strip()
+    if _env:
+        return Path(_env)
     for cand in (REPO_ROOT / "rigcheck-assets", REPO_ROOT.parent / "rigcheck-assets"):
         if cand.is_dir():
             return cand
@@ -681,6 +690,94 @@ def write_json(path, obj, atomic: bool = True) -> str:
     return p
 
 
+# ── 跨进程锁 / 原子文本写（R43-F3：共享状态件「读-改-写」防多会话丢更新）────────────
+def _lock_acquire(fh) -> bool:
+    """对已打开的锁文件 fh 加**非阻塞**排他锁；成功 True，被别人占用 False。"""
+    fh.seek(0)
+    try:
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
+
+
+def _lock_release(fh) -> None:
+    fh.seek(0)
+    try:
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+    except OSError:
+        pass
+
+
+@contextlib.contextmanager
+def file_lock(target, timeout: float = 10.0, poll: float = 0.05):
+    """跨进程排他锁（建议锁，旁路文件 `<target>.lock`）。
+
+    用途：共享状态件的「读-改-写」事务（锐评 ledger、asset.json），防 AGENTS 明确警告的
+    「同工作区多会话并行」互相丢更新（最后写者覆盖）。**只保护走本锁的写者**——绕过它直接
+    write_text 的代码不在保护内，所以共享件写路径要「本锁 + 原子写」一起用。
+    Windows 用 msvcrt.locking（按字节区间加锁，故锁文件先写满 1 字节），POSIX 用 fcntl.flock。
+    拿不到锁按 poll 重试，超 timeout 秒抛 TimeoutError（不无限挂）。
+    """
+    target = os.fspath(target)
+    lock_path = target + ".lock"
+    d = os.path.dirname(lock_path)
+    if d:
+        os.makedirs(d, exist_ok=True)
+    fh = open(lock_path, "a+b")
+    try:
+        if os.name == "nt":
+            fh.seek(0, os.SEEK_END)
+            if fh.tell() == 0:           # 锁区域需有 1 字节可锁
+                fh.write(b"\0"); fh.flush()
+        deadline = time.monotonic() + timeout
+        while not _lock_acquire(fh):
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"拿不到文件锁：{lock_path}（{timeout}s 超时）")
+            time.sleep(poll)
+        try:
+            yield fh
+        finally:
+            _lock_release(fh)
+    finally:
+        fh.close()
+
+
+def atomic_write_text(path, text: str, newline: str | None = None) -> str:
+    """原子写文本：唯一临时名 → os.replace（并发读侧永远读不到半截件）。
+
+    newline 传 None 用默认翻译；传 "" 则不做行尾翻译（manifest 的 CRLF 保真靠这个）。
+    与 write_json 同款「唯一临时名 + replace」纪律（R38-F1 并发写同一路径抢临时文件）。
+    """
+    import uuid
+    p = os.fspath(path)
+    d = os.path.dirname(p)
+    if d:
+        os.makedirs(d, exist_ok=True)
+    tmp = f"{p}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}"
+    try:
+        with open(tmp, "w", encoding="utf-8", newline=newline) as f:
+            f.write(text)
+        os.replace(tmp, p)
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+    return p
+
+
 def load_obj_faces(path):
     """读 OBJ 的 v/f 两类行，返回 (nv, (xs, ys, zs), faces)；顶点 1-based。
 
@@ -717,6 +814,42 @@ def load_obj_faces(path):
             qmap[key] = i
             remap[i] = i
     return nv, (xs, ys, zs), faces, remap, len(qmap)
+
+
+def load_obj_vt(path):
+    """读 OBJ 的 v / vt / f 三类行，返回 (verts, vts, faces)。
+
+    verts=[(x,y,z)...]（0-based 列表，按出现顺序）；vts=[(u,v)...]；
+    faces=[(vi, ti)]，vi/ti 均为 **1-based 正索引**（负索引在读该行时按当前元素数归一，见
+    R38-F45；事后再归一已拿不到当时的 nv/nvt），ti 缺 vt 的位置为 None。
+
+    为什么单独一个、不复用 load_obj_faces：这里需要 vt 坐标本体与 v/vt 双索引，和
+    load_obj_faces 的「v/f + 焊接映射」是不同契约（uv_peek 同理不走 load_obj_faces）。
+    R43-F6：uv_area_budget.parse_obj 与 face_crop.parse 两份逐字实现收敛到此。
+    """
+    verts, vts, faces = [], [], []
+    with open(path, "r", encoding="utf-8", errors="ignore") as f:
+        for line in f:
+            if line.startswith("v "):
+                p = line.split()
+                verts.append((float(p[1]), float(p[2]), float(p[3])))
+            elif line.startswith("vt "):
+                p = line.split()
+                vts.append((float(p[1]), float(p[2])))
+            elif line.startswith("f "):
+                vi, ti = [], []
+                nv_now, nvt_now = len(verts), len(vts)
+                for tok in line.split()[1:]:
+                    parts = tok.split("/")
+                    v = int(parts[0])
+                    vi.append(v if v > 0 else nv_now + v + 1)
+                    if len(parts) > 1 and parts[1]:
+                        t = int(parts[1])
+                        ti.append(t if t > 0 else nvt_now + t + 1)
+                    else:
+                        ti.append(None)
+                faces.append((vi, ti))
+    return verts, vts, faces
 
 
 def components(nv: int, edges):
@@ -815,3 +948,21 @@ def weld_remap(xs, ys, zs):
             qmap[key] = i
             remap[i] = i
     return remap
+
+
+def emit_json(obj, path=None, echo=True):
+    """检查脚本的标准出口：stdout 一份给人看，给了 `--json` 再落一份给机器读。
+
+    为什么要统一（docs/760 §四 第三步）：这批检查脚本此前只往 stdout 打 JSON，
+    人点得开、机器读不了——想拿它当证据，要么 parse 终端输出，要么手抄。
+    落盘之后 reports/ 里就有一份可以被账本/回归直接引用的读数。
+    """
+    import json as _json
+    text = _json.dumps(obj, ensure_ascii=False, indent=2)
+    if echo:
+        print(text)
+    if path:
+        p = Path(path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text + "\n", encoding="utf-8")
+    return obj

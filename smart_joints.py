@@ -58,13 +58,15 @@ def px2world_top(kp, b):
 def run_view(ai_dir, viewpoint, threshold=None):
     exe = os.path.join(ai_dir, "inference", f"inference_{viewpoint}.exe")
     if not os.path.isfile(exe):
-        sys.exit(f"[smart_joints] 缺推理程序: {exe}")
+        print(f"[smart_joints] 缺推理程序: {exe}", file=sys.stderr)
+        sys.exit(2)
     out = subprocess.run([exe, f"{viewpoint}1.jpg"] + ([threshold] if threshold else []),
                          capture_output=True, text=True, cwd=ai_dir)
     kp_file = os.path.join(ai_dir, "inference", f"{viewpoint}1_kp.py")
     if not os.path.isfile(kp_file):
         print(out.stdout[-500:] if out.stdout else "", out.stderr[-500:] if out.stderr else "")
-        sys.exit(f"[smart_joints] {viewpoint} 推理无输出（kp 文件缺失）")
+        print(f"[smart_joints] {viewpoint} 推理无输出（kp 文件缺失）", file=sys.stderr)
+        sys.exit(2)
     return fetch_kp(kp_file)
 
 
@@ -82,10 +84,12 @@ def main():
     # info.dat 版本检查（ARP AI_files_check_version 要求 >=1.20）
     info = os.path.join(args.ai, "info.dat")
     if not os.path.isfile(info):
-        sys.exit(f"[smart_joints] 缺 {info}")
+        print(f"[smart_joints] 缺 {info}", file=sys.stderr)
+        sys.exit(2)
     ver = float(open(info, encoding="utf-8").readline().strip().split("=")[1])
     if ver < 1.20:
-        sys.exit(f"[smart_joints] AI 包版本 {ver} < 1.20")
+        print(f"[smart_joints] AI 包版本 {ver} < 1.20", file=sys.stderr)
+        sys.exit(2)
 
     # 拷 JPG 进推理目录（exe 按 cwd 相对路径找图）
     inf_dir = os.path.join(args.ai, "inference")
@@ -152,7 +156,8 @@ def main():
             "left_knee", "right_knee", "left_ankle", "right_ankle"]
     missing = [n for n in need if n not in world or any(c is None for c in world[n])]
     if missing:
-        sys.exit(f"[smart_joints] 关键点缺失/不全: {missing}")
+        print(f"[smart_joints] 关键点缺失/不全: {missing}", file=sys.stderr)
+        sys.exit(2)
 
     joints = {
         "frame": "ARP(+Z up, facing -Y)",

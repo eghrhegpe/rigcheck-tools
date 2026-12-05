@@ -9,6 +9,7 @@ EEVEE 带材质（贴图版出 baseColor）、正交相机按联合包围盒取�
 只渲不判——观感裁定是人/AI 看图的事，这里只保证输入一致。
 """
 import argparse
+import json
 import os
 import sys
 
@@ -83,6 +84,7 @@ def main():
     # 取低 strength 世界底：bg 渲出≈0.80 灰白，环境 0.6 + 太阳 0.6 下白布≈0.96 不削顶。
     scene = bpy.context.scene
     render_common.setup_tex_eevee(scene, a.size, a.size)
+    render_common.relink_missing_images()   # R45：dist 的 blend 引生成源相对路径，搬仓后必断
     print(f"ENGINE {scene.render.engine} film_transparent={scene.render.film_transparent} "
           f"use_compositing={scene.render.use_compositing} comp_group={getattr(scene, 'compositing_node_group', None) is not None}")
 
@@ -150,6 +152,16 @@ def main():
                       + str(info.get("reason", "")))
     print(f"FRONT_DIR {front_dir} side={side_dir} back={back_dir} source={fsrc}")
 
+    # facing sidecar（2026-12-04，UV 热区投影消费）：把本件判出的正面轴落到 outdir/facing.json，
+    # 让 viewer_serve._uv_hot_view 读侧能按 facing 选投影平面（docs/754 §二：+X 件补底图会横轴错位）。
+    # 纯 stdout 不够——侧读端不拉 blender，只能从盘上的 sidecar 拿。
+    facing_side = {"stem": stem, "front_dir": [round(float(v), 4) for v in front_dir],
+                   "side_dir": [round(float(v), 4) for v in side_dir],
+                   "back_dir": [round(float(v), 4) for v in back_dir],
+                   "source": fsrc, "blender_axis": f"{front_dir[0]:+.0f}X {front_dir[1]:+.0f}Y".strip()}
+    with open(os.path.join(a.outdir, f"{stem}_facing.json"), "w", encoding="utf-8") as f:
+        json.dump(facing_side, f, ensure_ascii=False, indent=2)
+
     tags = []
     for tag, direction in (("front", front_dir), ("side", side_dir), ("back", back_dir)):
         loc = Vector(ctr) + Vector(direction) * dist
@@ -159,6 +171,8 @@ def main():
         path = os.path.join(a.outdir, f"{stem}_{tag}.png")
         scene.render.filepath = path
         bpy.ops.render.render(write_still=True)
+        if os.environ.get("RIGCHECK_BG_FILL", "").strip():
+            render_common.composite_over(path, float(os.environ["RIGCHECK_BG_FILL"]))
         if tag == "front":  # 自检：渲染当下读回刚写的文件，底色异常时这里直接暴露
             chk = bpy.data.images.load(path, check_existing=False)
             buf0 = np.empty(chk.size[0] * chk.size[1] * 4, dtype=np.float32)

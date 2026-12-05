@@ -1,6 +1,6 @@
 """test_regression.py — `_rigcheck/` 的第一张回归网（纯 stdlib unittest，不依赖 Blender）。
 
-为什么要有：90 个脚本、1.4 万行，四条闸门是唯一验收口径，但闸门自己零测试。
+为什么要有：225 个脚本、5.8 万行（12-05 实测，建网时是 90 个/1.4 万行），四条闸门是唯一验收口径，但闸门自己零测试。
 `docs/132` 记录 `EMPTY_CHAIN` 判词被自己推翻四次——这类易错逻辑必须有 golden 用例，
 否则「顺手优化」一次就静默改掉判据。
 
@@ -10,6 +10,8 @@
 """
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import struct
@@ -24,6 +26,8 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
+import rigcheck_util  # noqa: E402
+import viewer_serve  # noqa: E402
 import status_scan  # noqa: E402
 import manifest  # noqa: E402
 import rig_families  # noqa: E402
@@ -32,6 +36,7 @@ import blender_path  # noqa: E402
 import part_peek  # noqa: E402
 import genintake  # noqa: E402
 import toollint  # noqa: E402
+import docs_lint  # noqa: E402
 
 
 # ───────────────────────── status_scan ─────────────────────────
@@ -687,8 +692,10 @@ class TestDistributionPortability(unittest.TestCase):
         self.assertNotIn("\\", rel)
 
     def test_manifest_norm_outside_repo_unchanged(self):
-        p = "Z:/not/our/repo/x.glb"
-        self.assertEqual(manifest._norm(p), p)
+        # 两种写法都要守住：正斜杠与反斜杠。POSIX 上旧实现会把它们当相对路径拼 CWD，
+        # 产出 `_rigcheck/Z:/…` 写进账本（12-05 Linux 实测红）。
+        for p in ("Z:/not/our/repo/x.glb", r"Z:\not\our\repo\x.glb", "/tmp/not/our/repo/x.glb"):
+            self.assertEqual(manifest._norm(p), p, p)
 
     def test_blender_path_env_override(self):
         old = {k: os.environ.get(k) for k in ("RIGCHECK_BLENDER", "BLENDER_EXE")}
@@ -2233,6 +2240,1886 @@ class TestBatch25BackupManifest(unittest.TestCase):
             self.assertEqual(rc, 0, out)
             self.assertIn("[规则排除] upstream/a.glb", out)
             self.assertNotIn("[丢件]", out)
+
+
+class TestStatePrimitives(unittest.TestCase):
+    """R43-F3/F6：跨进程锁 / 原子文本写 / 带 vt 的共享 OBJ 解析 / schema 版本。"""
+
+    def test_file_lock_blocks_while_held(self):
+        import threading
+        import time
+        import rigcheck_util as u
+        with tempfile.TemporaryDirectory() as d:
+            target = os.path.join(d, "state.json")
+            cm = u.file_lock(target, timeout=5)
+            cm.__enter__()
+            got = {"b": False}
+
+            def worker():
+                with u.file_lock(target, timeout=5):
+                    got["b"] = True
+
+            tb = threading.Thread(target=worker)
+            tb.start()
+            time.sleep(0.25)
+            self.assertFalse(got["b"], "锁被占用时第二个获取者不得拿到")
+            cm.__exit__(None, None, None)
+            tb.join(timeout=5)
+            self.assertTrue(got["b"], "释放后第二个获取者必须拿到")
+
+    def test_atomic_write_text_leaves_no_tmp(self):
+        import rigcheck_util as u
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "x.txt")
+            u.atomic_write_text(p, "hello\n", newline="")
+            self.assertEqual(Path(p).read_text(encoding="utf-8"), "hello\n")
+            self.assertEqual([f for f in os.listdir(d) if ".tmp." in f], [],
+                             "原子写不得残留临时件")
+
+    def test_load_obj_vt_normalizes_negative_indices(self):
+        import rigcheck_util as u
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "v.obj")
+            Path(p).write_text(
+                "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\n"
+                "f 1/1 2/2 3/3\nf -3/-3 -2/-2 -1/-1\n", encoding="utf-8")
+            verts, vts, faces = u.load_obj_vt(p)
+            self.assertEqual((len(verts), len(vts)), (3, 3))
+            self.assertEqual(faces[1], ([1, 2, 3], [1, 2, 3]),
+                             "负索引必须归一成 1-based 正索引")
+
+    def test_manifest_schema_only_on_full_build_not_surgical(self):
+        import manifest
+        self.assertEqual(manifest.ASSET_SCHEMA, 1)
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "asset.json")
+            Path(p).write_text('{\n  "asset": "x",\n  "files": {}\n}\n', encoding="utf-8")
+            manifest._rewrite_preserving(p, lambda doc: doc["files"].__setitem__("stage", "S4"))
+            d2 = json.loads(Path(p).read_text(encoding="utf-8"))
+            self.assertEqual(d2["files"]["stage"], "S4")
+            self.assertNotIn("schema", d2, "外科改必须保持最小 diff，不引入 schema 键")
+
+    def test_silent_broad_except_rule_counts_only_silent_swallows(self):
+        import toollint_rules as tr
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "bad.py").write_text(
+                "try:\n    x = 1\nexcept Exception:\n    pass\ntry:\n    y = 2\nexcept:\n    continue\n",
+                encoding="utf-8")
+            Path(d, "ok.py").write_text(
+                "try:\n    x = 1\nexcept Exception as e:\n    print(e)\n"
+                "try:\n    z = 3\nexcept ValueError:\n    pass\n",
+                encoding="utf-8")
+            hits = tr.check_silent_broad_except(Path(d))
+            self.assertEqual(sorted(f for f, _ln, _w in hits), ["bad.py", "bad.py"],
+                             "只数『except Exception/裸 except 后仅 pass/continue』，"
+                             "带 print 的与窄 except 不算")
+
+
+class TestR43F7DigestGuardrail(unittest.TestCase):
+    """R43-F7：DIGEST 子串摘要的失效只能被看见，不能被静默接受。
+
+    run.py 的 keep 机制拿「探针 print 的文案」当机器摘要（rigcheck_tools.digest）。
+    探针改一句措辞 → 摘要静默吞成 0 行，而 run() 只打一行「注意」不红。
+    本类把「token 必须仍在探针源码里」钉成硬闸门，并钉住告警通道本身没被顺手删掉。
+    """
+
+    def _digest_tools(self):
+        import rigcheck_tools
+        return [m for m in rigcheck_tools.TOOLS.values() if m.get("digest")]
+
+    def test_digest_tokens_still_present_in_probe_sources(self):
+        import rigcheck_tools
+        here = Path(rigcheck_tools.__file__).resolve().parent
+        rows = self._digest_tools()
+        self.assertGreater(len(rows), 0, "台账里没有任何带 digest 的项——检查逻辑等于空转")
+        missing = []
+        for m in rows:
+            src = (here / m["file"]).read_text(encoding="utf-8", errors="replace")
+            for t in m["digest"]:
+                if t not in src:
+                    missing.append(f"{m['file']}:{t!r}")
+        self.assertEqual(missing, [],
+                         "DIGEST token 从探针源码消失 = 摘要静默断掉（R43-F7）")
+
+    def test_run_keep_none_does_not_warn_on_zero_hit(self):
+        import contextlib, io
+        import run as runmod
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            runmod.run([sys.executable, "-c", "print('X' * 40)"], label="t", keep=None)
+        self.assertNotIn("keep 关键词 0 命中", buf.getvalue(),
+                         "keep=None（不按关键词摘要）不得误报『0 命中』——"
+                         "audit/where --out 落盘时正是走这条")
+
+    def test_run_keep_tokens_still_warn_when_zero_hit(self):
+        import contextlib, io
+        import run as runmod
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            runmod.run([sys.executable, "-c", "print('X' * 40)"], label="t",
+                        keep=("ZZZ_NO_SUCH_TOKEN",))
+        self.assertIn("keep 关键词 0 命中", buf.getvalue(),
+                       "文案漂移的告警通道必须还在（不能被上一修一起删掉）")
+
+    def test_run_keeps_matching_digest_lines(self):
+        import contextlib, io
+        import run as runmod
+        code = "print('BONE chest 45deg'); print('junk line')"
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            runmod.run([sys.executable, "-c", code], label="t", keep=("BONE ",))
+        shown = buf.getvalue()
+        self.assertIn("BONE chest 45deg", shown, "命中的行必须被摘要出来")
+        self.assertNotIn("junk line", shown, "未命中的行必须被吞掉")
+
+    def test_in_blender_takes_single_args_list_not_spread(self):
+        """in_blender/run_blender 只收**一个** args 列表——别写 `, *q, verbose=…`。
+
+        R43-F7 实测坑：`in_blender(b, s, ["--out", x], *q, verbose=…)` 里 *q 非空就
+        「got multiple values for argument 'verbose'」直接崩，*q 为空则**静默丢掉**
+        quiet（探针照常逐行刷屏，且 run() 报「keep 关键词 0 命中」假警报）。
+        正确写法先拼成一个 list。本测试钉签名契约 + 真复现那个 TypeError，不起 Blender。
+        """
+        import inspect
+        import run as runmod
+        # ① 签名契约：args 是单个列表参数，不是可变位置参数
+        for fn in (runmod.in_blender, runmod.run_blender):
+            sig = inspect.signature(fn)
+            self.assertIn("args", sig.parameters, f"{fn.__name__} 必须有 args 参数")
+            self.assertNotEqual(sig.parameters["args"].kind,
+                                inspect.Parameter.VAR_POSITIONAL,
+                                f"{fn.__name__} 的 args 必须是列表而非 *args")
+        # ② 真复现：in_blender 多传一个位置参数 ⇒ 必须 TypeError，不得静默吞掉
+        with self.assertRaises(TypeError):
+            runmod.in_blender("b.blend", "s.py", ["--out", "x.json"],
+                              ["--quiet"], verbose=False)
+
+
+class TestLedgerContract(unittest.TestCase):
+    """asset.json 字段契约（12-05）：形状错不落盘，未知键只提醒。
+
+    口径不是拍脑袋：`_REQUIRED_TOP` 的每个键都来自 rigcheck-dist 8 本真账的实测
+    （12-05 全量扫描，8/8 全有）。这条测试守的是**闸门本身**——判据改松了要红。
+    """
+
+    def _doc(self):
+        return {
+            "asset": "ch_x", "kind": "character", "source": "", "generated": "2026-12-05T00:00:00+08:00",
+            "files": {"blend": "a.blend", "glb": "a.glb", "blend_mb": 1.0, "glb_mb": 2.0},
+            "bind": "ok", "known_limits": [],
+            "geometry": {"triangles": 1000, "vertices": 500, "height_m": 1.6, "up_extent": [0, 1]},
+            "rig": {"joints": 73, "animations": []},
+            "checks": {"glb_gate": {"verdict": "PASS"}},
+            "status": "PASS", "refs": {"character_art": "a.png"},
+        }
+
+    def test_valid_doc_passes(self):
+        errs, warns = manifest.validate_ledger(self._doc())
+        self.assertEqual((errs, warns), ([], []))
+
+    def test_missing_required_key_is_error(self):
+        d = self._doc()
+        del d["files"]
+        errs, _ = manifest.validate_ledger(d)
+        self.assertTrue(any("缺必需键 files" in e for e in errs), errs)
+
+    def test_wrong_type_is_error(self):
+        d = self._doc()
+        d["geometry"]["triangles"] = "1000"      # 旧账被手改成字符串 = 下游 int() 直接炸
+        errs, _ = manifest.validate_ledger(d)
+        self.assertTrue(any("geometry.triangles" in e and "int" in e for e in errs), errs)
+
+    def test_bool_is_not_int(self):
+        d = self._doc()
+        d["rig"]["joints"] = True                # isinstance(True, int) 为真 → 必须显式挡
+        errs, _ = manifest.validate_ledger(d)
+        self.assertTrue(any("rig.joints" in e for e in errs), errs)
+
+    def test_unknown_key_warns_only(self):
+        d = self._doc()
+        d["files"]["vrm_spring_v2"] = "x.glb"    # 形状演进：新键不该判成故障
+        errs, warns = manifest.validate_ledger(d)
+        self.assertEqual(errs, [])
+        self.assertTrue(any("vrm_spring_v2" in w for w in warns), warns)
+
+    def test_outfit_block_is_validated_like_top(self):
+        d = self._doc()
+        d["files"]["outfits"] = {"校服": {"glb": 5}}   # 子块也是整套账的迷你版
+        errs, _ = manifest.validate_ledger(d)
+        self.assertTrue(any("files.outfits.校服.glb" in e for e in errs), errs)
+
+    def test_fresh_build_without_old_ledger_can_write(self):
+        """首写（没有旧账可继承）必须能落盘——12-05 实测被自家契约锁死。
+
+        两道锁：①`doc` 组装把空 refs 省了键，而 `refs` 是 _REQUIRED_TOP → 判「缺必需键」；
+        ②只交付 GLB 的件 `files.blend` 真是 null，契约要求 str → 逼调用方编假指针。
+        前者改成无条件写 `{}`，后者给 files 段的指针/体积加 nullable（null = 该形态不存在）。
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            glb = tdir / "a.glb"
+            glb.write_bytes(b"\x00" * 32)
+            gate = tdir / "gate.json"
+            gate.write_text(json.dumps({
+                # 记录形状照 glb_gate 真输出抄：geometry/rig 段就从这些键取数，
+                # 少一个键 manifest 会写成 null，契约当场红（不是测试的假红，是真的半份账）
+                "records": [{
+                    "file": str(glb), "bytes": 32, "meshes": 1, "primitives": 1,
+                    "materials": 1, "images": 0, "skins": 1, "joints": 30,
+                    "vertices": 100, "triangles": 80, "morph_targets": 0,
+                    "max_influences": 4, "weight_sum_range": [0.99, 1.01],
+                    "unweighted_vertices": 0, "height": 1.6, "up_extent": [0.4, 1.6, 0.3],
+                    "animations": [], "findings": [], "verdict": "PASS", "counted": True,
+                }],
+            }, ensure_ascii=False), encoding="utf-8")
+            out = tdir / "asset.json"
+            r = subprocess.run(
+                [sys.executable, str(HERE / "manifest.py"), "--asset", "x", "--gate", str(gate),
+                 "--glb", str(glb), "--out", str(out)],
+                capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            doc = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual(doc["refs"], {}, "空 refs 要写成 {}，不能省键")
+            self.assertIsNone(doc["files"]["blend"], "只交付 GLB 时 blend 真就是 null")
+            chk = subprocess.run([sys.executable, str(HERE / "manifest.py"), "--check", str(out)],
+                                 capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
+            self.assertIn("0 错 / 0 条提醒", chk.stdout + chk.stderr)
+
+    def test_nullable_file_key_still_checks_non_null_type(self):
+        """nullable 只放行 None：blend=5 这类错类型照红。"""
+        d = self._doc()
+        d["files"]["blend"] = 5
+        errs, _ = manifest.validate_ledger(d)
+        self.assertTrue(any("files.blend" in e for e in errs), errs)
+
+    def test_check_cli_uses_rc2_not_rc1(self):
+        """校验失败必须落 2 档：rc=1 会被 run.py 当「判词红但跑完了」放行（R38-F33）。"""
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            good = Path(tmp) / "good.json"
+            bad = Path(tmp) / "bad.json"
+            good.write_text(json.dumps(self._doc(), ensure_ascii=False), encoding="utf-8")
+            d = self._doc()
+            d["geometry"]["triangles"] = "1000"
+            bad.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+            ok = subprocess.run([sys.executable, str(HERE / "manifest.py"), "--check", str(good)],
+                                capture_output=True, text=True, encoding="utf-8")
+            ng = subprocess.run([sys.executable, str(HERE / "manifest.py"), "--check", str(bad)],
+                                capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+            self.assertEqual(ng.returncode, 2, ng.stdout + ng.stderr)
+            self.assertIn("geometry.triangles", ng.stdout + ng.stderr)
+
+
+
+class TestScanAssetSnapshot(unittest.TestCase):
+    """scan_asset 拆分（12-05）的快照网：整段 rec 与 testdata/scan_asset_golden.json 相等。
+
+    为什么是整段而不是点几个字段：896 行拆成 9 个收集器，最常见的回归是「某段少回写
+    一个共享值」——症状会出现在**别的段**的字段上（判据版本那段少写 checks，台账卡
+    摘要整块变 null），点测抓不到。拆分当轮的验收是真树 status.json 逐字节相等；
+    这张网守的是之后每一次「顺手优化」。
+
+    夹具刻意压了多服饰 + 阶段指针 + 探针读数 + 说明.md 指针四类分支；
+    文件 mtime 用固定 epoch，否则每条 flag 的时间戳都会漂。
+    """
+
+    FIXED_MTIME = 1796486400  # 2026-12-06T00:00:00+08:00
+
+    def _build(self, root):
+        d = root / "ch_gold"
+        (d / "常服" / "绑定工作区（tripo）").mkdir(parents=True)
+        (d / "参考图").mkdir()
+        (d / "说明.md").write_text("# ch_gold\n\n> 阶段：S4\n> 下一步：S5 贴图\n", encoding="utf-8")
+        (d / "参考图" / "立绘.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 64)
+        blend = d / "常服" / "绑定工作区（tripo）" / "ch_gold.blend"
+        glb = d / "常服" / "绑定工作区（tripo）" / "ch_gold.glb"
+        blend.write_bytes(b"BLENDER" + b"0" * 1024)
+        glb.write_bytes(b"glTF" + b"0" * 2048)
+        for p in (blend, glb, d / "参考图" / "立绘.png"):
+            os.utime(p, (self.FIXED_MTIME, self.FIXED_MTIME))
+        doc = {
+            "schema": 1, "asset": "ch_gold", "kind": "character", "source": "tripo",
+            "generated": "2026-12-05T00:00:00+08:00",
+            "files": {
+                "blend": "常服/绑定工作区（tripo）/ch_gold.blend",
+                "glb": "常服/绑定工作区（tripo）/ch_gold.glb",
+                "blend_mb": 0.0, "glb_mb": 0.0,
+                "primary_outfit": "常服", "stage": "S4",
+                "outfits": {"常服": {
+                    "blend": "常服/绑定工作区（tripo）/ch_gold.blend",
+                    "glb": "常服/绑定工作区（tripo）/ch_gold.glb",
+                    "stage": "S4", "status": "PASS_WITH_LIMITS",
+                    "known_limits": ["腋下撕 12mm"], "bind": "ok",
+                }},
+            },
+            "bind": "ok", "known_limits": ["腋下撕 12mm"],
+            "geometry": {"vertices": 1000, "triangles": 1800, "materials": 2, "images": 1,
+                         "height_m": 1.6, "up_extent": [0.0, 1.6]},
+            "rig": {"skins": 1, "joints": 73, "max_influences": 4,
+                    "weight_sum_range": [1.0, 1.0], "unweighted_vertices": 0,
+                    "animations": ["idle"], "morph_targets": 3},
+            "checks": {"glb_gate": {"verdict": "PASS"},
+                       "deform_probe": {"gate_mm": 14.4, "height_m": 1.6, "poses_run": 12,
+                                        "failed_poses": 2, "worst": [], "over_total": 40}},
+            "status": "PASS_WITH_LIMITS",
+            "refs": {"character_art": "参考图/立绘.png"},
+        }
+        (d / "asset.json").write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+        return d
+
+    @classmethod
+    def _utc_times(cls, obj):
+        """把带时区的 ISO 时间统一折算到 UTC 再比。
+
+        快照守的是语义，不是「哪台机器在哪个时区格式化了它」：golden 在 +08:00 的机器上
+        固化（`2026-12-06T00:00:00+08:00`），UTC runner 上同一 mtime 会写成
+        `2026-12-05T16:00:00+00:00`——12-05 的 run #4 就红在这里。裸日期（无时区）
+        保持原样，避免把「本地时区歧义」偷偷抹平。
+        """
+        from datetime import datetime, timezone
+        if isinstance(obj, dict):
+            return {k: cls._utc_times(v) for k, v in obj.items()}
+        if isinstance(obj, list):
+            return [cls._utc_times(v) for v in obj]
+        if isinstance(obj, str) and len(obj) >= 19 and obj[4] == "-" and obj[10] == "T":
+            try:
+                dt = datetime.fromisoformat(obj)
+            except ValueError:
+                return obj
+            if dt.tzinfo is not None:
+                return dt.astimezone(timezone.utc).isoformat()
+        return obj
+
+    def test_scan_asset_matches_golden(self):
+        golden_p = HERE / "testdata" / "scan_asset_golden.json"
+        self.assertTrue(golden_p.is_file(), f"缺快照 {golden_p}")
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            d = self._build(t)
+            rec = status_scan.scan_asset(t, d, tool_root=t)
+        rec = self._utc_times(json.loads(json.dumps(rec).replace(str(t), "<ROOT>")))
+        got = json.dumps(rec, ensure_ascii=False, sort_keys=True, indent=1)
+        want = json.dumps(self._utc_times(json.loads(golden_p.read_text(encoding="utf-8"))),
+                          ensure_ascii=False, sort_keys=True, indent=1)
+        if got != want:
+            import difflib
+            diff = list(difflib.unified_diff(want.splitlines(), got.splitlines(),
+                                             "golden", "now", n=1))[:40]
+            self.fail("scan_asset 快照漂移（拆分后语义变了？）：\n" + "\n".join(diff))
+
+
+
+class TestBrowserDiscovery(unittest.TestCase):
+    """无头浏览器的发现口径（12-05）：原先硬编码 Windows Edge 路径，Linux/CI 全线 sys.exit。
+
+    这条守的是「换机器还跑得起来」——不是浏览器本身的功能：
+    env 显式指定必须赢过 PATH，全部落空必须返回 None 让上层给可操作报错（不是抛 FileNotFound）。
+    """
+
+    def _mod(self):
+        try:
+            import cdp_harness
+        except SystemExit:
+            self.skipTest("本机无 websockets：cdp_harness 在 import 阶段就退出")
+        except ImportError:
+            self.skipTest("cdp_harness 不可导入")
+        return cdp_harness
+
+    def test_env_override_wins(self):
+        m = self._mod()
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "chrome"
+            fake.write_text("#!/bin/sh\n", encoding="utf-8")
+            old = {k: os.environ.get(k) for k in m._BROWSER_ENVS}
+            try:
+                for k in m._BROWSER_ENVS:
+                    os.environ.pop(k, None)
+                os.environ["RIGCHECK_BROWSER"] = str(fake)
+                self.assertEqual(m.find_browser(), str(fake))
+            finally:
+                for k, v in old.items():
+                    if v is None:
+                        os.environ.pop(k, None)
+                    else:
+                        os.environ[k] = v
+
+    def test_chrome_preferred_over_edge(self):
+        # runner 自带 microsoft-edge 158，在这个镜像里起不来（12-05 实测）；
+        # 顺序偏好是行为约定，不是口味——Chrome 系必须排在 Edge 之前。
+        m = self._mod()
+        names = list(m._BROWSER_NAMES)
+        first_chrome = min(names.index(n) for n in names if "chrome" in n or "chromium" in n)
+        first_edge = min(names.index(n) for n in names if "edge" in n)
+        self.assertLess(first_chrome, first_edge)
+
+    def test_none_when_nothing_found(self):
+        m = self._mod()
+        old = {k: os.environ.get(k) for k in m._BROWSER_ENVS}
+        old_which, old_paths = m.shutil.which, m._BROWSER_PATHS
+        try:
+            for k in m._BROWSER_ENVS:
+                os.environ.pop(k, None)
+            m.shutil.which = lambda *_a, **_k: None
+            m._BROWSER_PATHS = ()
+            self.assertIsNone(m.find_browser())
+        finally:
+            m.shutil.which, m._BROWSER_PATHS = old_which, old_paths
+            for k, v in old.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+
+
+class TestViewerContractFixture(unittest.TestCase):
+    """契约夹具（12-05）：完整 contract 靠它进 CI，夹具本身必须先有网。
+
+    为什么要测夹具：`viewer_contract_check.py --fixture` 的断言是「页面上有这张表/这行」，
+    夹具少一个字段 → 页面渲染空态 → 有些检查项照样 True（比如「缺失时给处置文案」）。
+    夹具被改坏而 CI 仍绿，就是最难查的那种假绿。
+    """
+
+    FROOT = HERE / "testdata" / "viewer_fixture"
+
+    def _defect(self):
+        ps = sorted((self.FROOT / "defect").glob("*/defect_*.json"))
+        self.assertTrue(ps, "缺 defect 夹具")
+        return json.loads(ps[0].read_text(encoding="utf-8"))
+
+    def test_defect_fixture_is_renderable(self):
+        d = self._defect()
+        nv = len(d["positions"])
+        self.assertEqual(nv, d["n_verts"])
+        self.assertEqual(len(d["edges"]), d["n_edges"])
+        self.assertEqual(len(d["triangles"]), d["n_tris"] * 3)
+        for a, b in d["edges"]:
+            self.assertLess(max(a, b), nv)
+        self.assertGreater(d["gate_mm"], 0)
+        self.assertTrue(str(d["glb"]).endswith(".glb"))
+        # --pose 默认 3、随后 min(3, poses-1)：少于 2 条姿态会让深链检查退化成 0 号
+        self.assertGreaterEqual(len(d["poses"]), 2)
+        for p in d["poses"]:
+            self.assertGreater(p["max_mm"], 0)
+            self.assertTrue(p["edges"], "姿态没有超线边 → 边表 0 行，检查会红")
+            for row in p["edges"]:
+                self.assertEqual(len(row), 5, "边记录必须是 [a, b, mm, domA, domB]")
+                self.assertLess(max(row[0], row[1]), nv)
+
+    def test_uv_fixture_has_threeq_marker(self):
+        ps = sorted((self.FROOT / "uv").glob("*/*.json"))
+        self.assertTrue(ps, "缺 uv 夹具")
+        d = json.loads(ps[0].read_text(encoding="utf-8"))
+        markers = ("verdict_code", "island_density", "texel_density_px_per_m", "total_texels",
+                   "textures", "tex_desc", "worst_islands_world", "uv_area_sum")
+        self.assertTrue(any(d.get(k) is not None for k in markers),
+                        "没有三问字段 → 前端归为 uv_peek 源读数，UV 页不渲染判读表")
+        # 与真实指针读数同 stem 会让页面按 stem 选回第一行，点行切换永远停在 0
+        self.assertNotEqual(d.get("file"), "congyu_sym_animated.glb")
+
+    def test_serve_appends_fixture_entries(self):
+        try:
+            import viewer_serve
+        except SystemExit:
+            self.skipTest("viewer_serve 导入期退出")
+        old = os.environ.get("RIGCHECK_FIXTURE_DATASOURCES")
+        try:
+            os.environ["RIGCHECK_FIXTURE_DATASOURCES"] = str(self.FROOT)
+            entries = viewer_serve._fixture_entries()
+        finally:
+            if old is None:
+                os.environ.pop("RIGCHECK_FIXTURE_DATASOURCES", None)
+            else:
+                os.environ["RIGCHECK_FIXTURE_DATASOURCES"] = old
+        self.assertEqual(len(entries), 1)
+        e = entries[0]
+        self.assertTrue(e["fixture"])
+        self.assertGreater(e["poses"], 0, "poses 为 0 时完整 contract 仍会挂在「没有可用读数」")
+        self.assertTrue(e["file"].startswith("/_rigcheck/testdata/viewer_fixture/"))
+
+
+class TestManifestBuildGolden(unittest.TestCase):
+    """写账路径的快照网（12-05）：拆 `main`（767 行）前必须先有的网。
+
+    为什么此前没有：`TestLedgerContract` 9 条全是 `--check`（读侧），写路径一份真输入
+    都重放不了——`--probe/--anim` 要 Blender，历史 gate 读数指向已搬家的旧布局。
+    所以夹具是「gate 读数按 glb_gate 真形状手写 + probe/anim 合成」，与查看器契约夹具同法。
+
+    两本 golden 各守一条判词路径：
+      · golden_a：clean → PASS，无 reasons；
+      · golden_b：probe 4 个超线姿态 + anim 帧超 gate → PASS_WITH_LIMITS + 2 条 reasons +
+        `deform_pose` 段落（命名复合姿态只有在有读数时才出现）。
+    比的是整个 doc（去 `generated`）——767 行搬完，任何一段少回写都会在这里逐字段现形。
+    """
+
+    FROOT = HERE / "testdata" / "manifest_build"   # CI 从仓根起跑：别信 cwd
+
+    def _build(self, tag, probe, anim):
+        out = Path(tempfile.mkdtemp()) / "asset.json"
+        r = subprocess.run(
+            [sys.executable, str(HERE / "manifest.py"),
+             "--asset", f"fixture_{tag}", "--kind", "character", "--source", "tripo",
+             "--gate", str(self.FROOT / "gate.json"),
+             "--glb", str(self.FROOT / "fake_asset.glb"),
+             "--probe", str(self.FROOT / probe), "--anim", str(self.FROOT / anim),
+             "--bind", "ok", "--out", str(out)],
+            capture_output=True, text=True, encoding="utf-8", cwd=str(HERE))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        doc = json.loads(out.read_text(encoding="utf-8"))
+        doc.pop("generated", None)
+        return doc
+
+    def _assert_golden(self, doc, name):
+        want = json.loads((self.FROOT / name).read_text(encoding="utf-8"))
+        self.assertEqual(doc, want, f"与 {name} 不一致（逐键 diff 见上）")
+
+    def test_clean_build_matches_golden(self):
+        self._assert_golden(self._build("a", "probe_ok.json", "anim_ok.json"), "golden_a.json")
+
+    def test_flagged_build_matches_golden(self):
+        self._assert_golden(self._build("b", "probe_bad.json", "anim_bad.json"), "golden_b.json")
+
+    def test_outfit_block_matches_golden(self):
+        """服装子块（`--outfit`）：顶层交付事实一字不动，子块合并式重写。
+
+        这条同时守住 12-05 修的两个「只修了顶层」的对称性缺口：
+        子块的 `blend: null`（只交付 GLB）必须放行、子块的 `reasons` 必须算已登记键。
+        """
+        out = Path(tempfile.mkdtemp()) / "asset.json"
+        base = ["--asset", "fixture_o", "--kind", "character", "--gate", str(self.FROOT / "gate.json"),
+                "--glb", str(self.FROOT / "fake_asset.glb"),
+                "--probe", str(self.FROOT / "probe_bad.json"), "--bind", "ok", "--out", str(out)]
+        r = subprocess.run([sys.executable, str(HERE / "manifest.py"), *base],
+                           capture_output=True, text=True, encoding="utf-8", cwd=str(HERE))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        r = subprocess.run([sys.executable, str(HERE / "manifest.py"), *base, "--outfit", "校服"],
+                           capture_output=True, text=True, encoding="utf-8", cwd=str(HERE))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        doc = json.loads(out.read_text(encoding="utf-8"))
+        doc.pop("generated", None)
+        files = doc.get("files") or {}          # 不用 k.get(a, {}).get(b)：值为 None 时崩（toollint 规则）
+        for blk in (files.get("outfits") or {}).values():
+            blk.pop("generated", None)
+        self.assertEqual(doc, json.loads((self.FROOT / "golden_outfit.json").read_text(encoding="utf-8")))
+
+
+class TestManifestModes(unittest.TestCase):
+    """四个 metadata-only / 补写模式（12-05 从 main 搬成 _mode_*）：搬完必须还跑得动。
+
+    这些模式此前**零测试**——它们各自 `raise SystemExit(0)`，从不回主流程，
+    所以 golden 覆盖不到；而它们又是唯一能「只改一格」的入口，坏了没人发现。
+    """
+
+    FROOT = HERE / "testdata" / "manifest_build"   # CI 从仓根起跑：别信 cwd
+
+    def _run(self, *extra):
+        return subprocess.run([sys.executable, str(HERE / "manifest.py"), *extra],
+                              capture_output=True, text=True, encoding="utf-8", cwd=str(HERE))
+
+    def test_four_modes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "a.json"
+            r = self._run("--asset", "fixture_a", "--gate", str(self.FROOT / "gate.json"),
+                          "--glb", str(self.FROOT / "fake_asset.glb"),
+                          "--probe", str(self.FROOT / "probe_bad.json"), "--out", str(out))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+            r = self._run("--asset", "fixture_a", "--backfill-over",
+                          "--probe", str(self.FROOT / "probe_bad.json"), "--out", str(out))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn("BACKFILL_OVER", r.stdout)
+            self.assertEqual(json.loads(out.read_text(encoding="utf-8"))["checks"]["deform_probe"]
+                             ["over_total"], 9, "两姿态 gt_edge 6+3 全量和")
+
+            for flag, field, want in (("--stamp-sha", "glb_sha", None),
+                                      ("--stage", "stage", "S4"),
+                                      ("--stage-gen", "stage_gen", "G2")):
+                extra = [flag] + ([want] if want else []) + ["--out", str(out)]
+                r = self._run("--asset", "fixture_a", *extra)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                fl = json.loads(out.read_text(encoding="utf-8"))["files"]
+                self.assertIn(field, fl, f"{flag} 没写 {field}")
+                if want:
+                    self.assertEqual(fl[field], want)
+
+            r = self._run("--check", str(out))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+
+class TestScriptKind(unittest.TestCase):
+    """未收编脚本的形态分桶（12-05）：只有数字「存量 66」说不出该拿它们怎么办。
+
+    口径见 toollint.script_kind——碰 bpy 的只能 Blender 里跑、有 main 的能直接当 CLI、
+    两者都不是的是纯库。分桶不改变判红（新增无入口仍红），只让存量从数字变成结构。
+    """
+
+    def _mk(self, tmp, name, body):
+        p = Path(tmp) / name
+        p.write_text(body, encoding="utf-8")
+        return p
+
+    def test_three_buckets(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self._mk(tmp, "b.py", "import os\nimport bpy\nbpy.ops.x()\n")
+            self._mk(tmp, "c.py", "import os\n\ndef main():\n    pass\n")
+            self._mk(tmp, "l.py", "def helper():\n    pass\n")
+            h = Path(tmp)
+            self.assertEqual(toollint.script_kind(h, "b"), "blender")
+            self.assertEqual(toollint.script_kind(h, "c"), "cli")
+            self.assertEqual(toollint.script_kind(h, "l"), "lib")
+            self.assertEqual(toollint.script_kind(h, "缺失"), "lib", "读不到按纯库算，不炸")
+
+    def test_stock_buckets_add_up(self):
+        """存量 66 必须 = blender + cli + lib：分桶漏掉任何一个，报告就会自相矛盾。"""
+        res = toollint.check_scripts_increment(HERE.parent, HERE)
+        bk = res.get("buckets") or {}
+        stock = res["stock_unregistered"]
+        self.assertTrue(stock, "本仓应有存量未收编（基线非空）")
+        for s in stock:
+            self.assertIn(s, bk, f"{s} 未分类")
+        self.assertEqual(len(stock), len([s for s in bk if s in set(stock)]))
+
+
+class TestCliJsonContract(unittest.TestCase):
+    """`--json` 落盘契约（12-05，docs/760 §四 第三步）。
+
+    这批检查脚本此前只往 stdout 打 JSON：人点得开、机器读不了。`--json <path>`
+    是「同一份读数落一份盘」，不是换格式——所以 stdout 必须照旧，落盘内容必须能解析回
+    同一个 dict。这条测试同时钉住「哪些脚本已经接了」：新增一个就该在这里加一行，
+    掉一个立刻红（不许悄悄回退成只能人读）。
+    """
+
+    # 已接 `--json` 的脚本（按登记顺序；只增不减，减少说明有人回退了）
+    WIRED = ["e1_gate", "head_split_scan", "redraw_candidates",
+             "parts_tab_check", "dimension_check", "vtabs_config_check",
+             "render_registry_check", "tab_insights_check",
+             "variant_selection_check", "variant_redesign_check", "normalize_asset_paths",
+             "arp_headless_patch", "e1_synthetic_test"]
+    # 没接 --json 但**已经有落盘件**：hy31_bind_lab 写 summary.json + summary.csv，
+    # 机器读得动，不需要再加一层。列在这里是为了让「谁还没接」这件事有个明确答案。
+    ALREADY_WRITES = ["hy31_bind_lab"]
+
+    def test_wired_scripts_advertise_json(self):
+        for stem in self.WIRED:
+            src = (HERE / (stem + ".py")).read_text(encoding="utf-8", errors="ignore")
+            self.assertIn('"--json"', src, f"{stem} 没有 --json 参数")
+
+    def test_emit_json_writes_same_bytes_as_stdout(self):
+        buf = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "sub" / "r.json"     # 父目录不存在也得能落
+            with contextlib.redirect_stdout(buf):
+                rigcheck_util.emit_json({"verdict": "PASS", "n": 1}, out)
+            self.assertEqual(json.loads(out.read_text(encoding="utf-8")),
+                             {"verdict": "PASS", "n": 1})
+            self.assertEqual(json.loads(buf.getvalue()), {"verdict": "PASS", "n": 1})
+
+    def test_normalize_records_what_it_changed(self):
+        """`normalize_asset_paths --json` 必须记「改了哪本账、哪个槽」，而不是只报个数。
+
+        顺带钉住一个踩过的坑：`--json <path>` 的值不以 `--` 开头，旧的位置参数解析
+        会把它当 root（实测把 ROOT 设成了 /tmp/x.json，然后安静地「改了 0 个账」）。
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "某资产").mkdir()
+            aj = root / "某资产" / "asset.json"
+            aj.write_text(json.dumps({"files": {"blend": str(root / "某资产" / "a.blend"),
+                                                "glb": "某资产/b.glb"}},
+                                     ensure_ascii=False), encoding="utf-8")
+            out = root / "out" / "nap.json"
+            r = subprocess.run([sys.executable, str(HERE / "normalize_asset_paths.py"),
+                                str(root), "--json", str(out)],
+                               capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            doc = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual(doc["root"], str(root), "--json 的值不能被当成 root")
+            self.assertEqual(doc["changed"], 1)
+            self.assertEqual(doc["entries"][0]["asset_json"], "某资产/asset.json")
+            self.assertFalse(doc["entries"][0]["dry_run"])
+            self.assertEqual(json.loads(aj.read_text(encoding="utf-8"))["files"]["blend"],
+                             "某资产/a.blend")
+
+    def test_arp_patch_reports_structured_steps_and_is_idempotent(self):
+        """`arp_headless_patch --json`：两步各自的状态要能机器读，第二次必须 `already`。
+
+        此前它 print 的是「auto_rig: 已打 2 处」这种人话——幂等补丁打了没有、哪一步
+        没找到片段，只能人看终端。结构化之后 run.py / 账本才有东西可引。
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "auto_rig_pro" / "src"
+            src.mkdir(parents=True)
+            (src / "reset_all_controllers.py").write_text(
+                "def reset_all_controllers():\n    pass\n\nreset_all_controllers()\n",
+                encoding="utf-8")
+            (src / "auto_rig.py").write_text(
+                "def f():\n    bpy.context.space_data.overlay.show_relationship_lines = False\n",
+                encoding="utf-8")
+            out = root / "r.json"
+            cmd = [sys.executable, str(HERE / "arp_headless_patch.py"), str(root), "--json", str(out)]
+            r1 = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r1.returncode, 0, r1.stderr)
+            d1 = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual([s["status"] for s in d1["steps"]], ["applied", "applied"], d1)
+            self.assertEqual(d1["verdict"], "PASS")
+            self.assertIn("headless_patch", (src / "auto_rig.py").read_text(encoding="utf-8"))
+
+            r2 = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r2.returncode, 0, r2.stderr)
+            d2 = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual([s["status"] for s in d2["steps"]], ["already", "already"], d2)
+
+    def test_e1_synthetic_records_every_case(self):
+        """`e1_synthetic_test --json`：12 个案例每个一条记录（stem/rc/命中行）。
+
+        它是**诊断批跑**，没有 PASS/FAIL 闸门语义——所以 JSON 里也不编一个 verdict，
+        只把「跑了哪些案例、退出码多少、命中了哪几行」记清楚。少一个案例 = 批跑漏跑。
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "e1.json"
+            r = subprocess.run([sys.executable, str(HERE / "e1_synthetic_test.py"), "--json", str(out)],
+                               capture_output=True, text=True, encoding="utf-8", timeout=300)
+            self.assertEqual(r.returncode, 0, (r.stderr or "")[-400:])
+            doc = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual(doc["case_count"], len(doc["cases"]))
+            self.assertGreaterEqual(doc["case_count"], 12)
+            for c in doc["cases"]:
+                self.assertIn("rc", c)
+                self.assertTrue(c["stem"])
+            stems = {c["stem"] for c in doc["cases"]}
+            self.assertIn("welded_shells", stems, "焊并合成案例必须在批跑里")
+
+    def test_emit_json_echo_false_keeps_stdout_clean(self):
+        """`tab_insights_check` 的 stdout 是人读的行：落盘时不能顺手打印 JSON。"""
+        buf = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            with contextlib.redirect_stdout(buf):
+                rigcheck_util.emit_json({"x": 1}, Path(tmp) / "q.json", echo=False)
+            self.assertEqual(buf.getvalue(), "")
+
+
+class TestViewerEndpointInventory(unittest.TestCase):
+    """契约闸自己不能瞎：`doctor/viewer` 的端点盘点必须认 `_POST_ROUTES` 字典。
+
+    拆 `_do_POST_inner` 那次（docs/767），8 个 POST 端点从 `p == '/api/x'` 搬进了
+    字典派发，而盘点正则只认 `p == '...'` → 8 个端点被一边倒地判成「前端调用但
+    后端没有」。闸门失效比端点缺失更危险：它把「修好了」报成「坏了」，或者反过来
+    在你以为有网的时候其实没网。
+    """
+
+    def test_post_routes_are_counted(self):
+        import run as run_mod
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = run_mod._run_viewer_contract()
+        out = buf.getvalue()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("端点集合对齐", out)
+        # 8 条 POST 端点一条都不能在「前端调用但后端没有」里
+        for name in ("ref-art", "verdict", "analyze", "new-asset",
+                     "render-variant", "compare-shots", "compare-grid", "defect"):
+            self.assertNotIn(name, out.split("前端调用但后端无此端点")[-1] if "无此端点" in out else "",
+                             "%s 被判成后端没有" % name)
+
+
+class TestViewerPostEndpoints(unittest.TestCase):
+    """`viewer_serve._do_POST_inner` 的端点契约（12-05，拆它之前先织的网）。
+
+    这个函数 375 行、8 个端点，此前**一条测试都没有**：它只在浏览器点按钮时才被走到，
+    拒绝路径（400/404）连人都不一定见过。这里用假的请求对象直接驱动路由，
+    把「哪个端点、什么输入、回什么码、回什么理由」钉成表。
+
+    为什么先织网再拆：这是**写侧**（会落盘/起子进程），拆坏了不是报错而是
+    「按钮点下去静默成功」——比读侧重构危险一个量级。
+    """
+
+    class _H(viewer_serve.Handler):
+        """不走 BaseHTTPRequestHandler.__init__（那要真 socket），只留路由用到的四个东西：
+        path / command / headers / rfile，加上把 `_json` 的响应截下来的 send_*。"""
+
+        def __init__(self, path, payload):
+            self.path, self.command = path, "POST"
+            b = json.dumps(payload).encode("utf-8")
+            self.headers = {"Content-Length": str(len(b))}
+            self.rfile, self.wfile = io.BytesIO(b), io.BytesIO()
+            self.code = None
+
+        def send_response(self, code): self.code = code
+        def send_header(self, k, v): pass
+        def end_headers(self): pass
+        def log_message(self, *a): pass
+
+    def _call(self, path, payload):
+        h = self._H(path, payload)
+        h._do_POST_inner()
+        body = h.wfile.getvalue().decode("utf-8", "replace")
+        return h.code, (json.loads(body) if body else None)
+
+    def test_rejections_table(self):
+        """每个端点至少一条拒绝路径：输入非法时回 4xx + 一句人能看懂的 error。
+
+        覆盖的是「路由有没有接对、拒绝理由有没有丢」——这是拆函数时最容易切坏的地方
+        （把 branch 搬走时漏了一句 return，就会继续往下走别的分支）。
+        """
+        cases = [
+            ("/api/nope",           {},                                      404, "unknown endpoint"),
+            ("/api/ref-art",        {"dir": "../evil", "path": "x.png"},      400, "dir 不能含路径分隔符"),
+            ("/api/ref-art",        {},                                       400, "资产目录不存在"),
+            ("/api/verdict",        {"dir": "不存在-资产", "id": "a", "state": "pass"}, 400, "只接受 fv_*"),
+            ("/api/analyze",        {"path": "/tmp/不存在.glb"},               400, "文件不存在"),
+            ("/api/new-asset",      {"name": "../evil"},                      400, "名字不能含路径分隔符"),
+            ("/api/render-variant", {"dir": "不存在-资产"},                    404, "无此资产"),
+            ("/api/compare-shots",  {"dir": "不存在-资产"},                    404, "无此资产"),
+            ("/api/compare-grid",   {"dir": "不存在-资产"},                    400, "资产目录不存在"),
+            ("/api/defect",         {"dir": "不存在-资产"},                    400, "文件不存在"),
+        ]
+        for path, payload, code, frag in cases:
+            with self.subTest(path=path, payload=payload):
+                got_code, doc = self._call(path, payload)
+                self.assertEqual(got_code, code, doc)
+                self.assertIn(frag, (doc or {}).get("error", ""), doc)
+
+    def test_verdict_success_writes_back_and_trims_log(self):
+        """目视三态写回：真写一份 S3.5检查.json，验状态/日志/上限/备注四件事。
+
+        这是 8 个端点里唯一「成功路径能纯本地验」的一个——不碰 Blender、不碰 GLB，
+        只要把 `_status_asset` 和 `_asset_file` 指到临时树。其余端点（ref-art 真拷图、
+        new-asset 真建目录、render-variant 真起 Blender）仍需要夹具资产树与桩。
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fp = root / "S3.5检查.json"
+            doc = {"outfit": "居家服", "checks": [{"id": "fv_art"}, {"id": "fv_uv"}]}
+            fp.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+            rec = {"dir": "假资产"}
+
+            def call(payload):
+                with mock.patch.object(viewer_serve, "_status_asset", return_value=rec), \
+                     mock.patch.object(viewer_serve, "_asset_file", return_value=str(fp)):
+                    return self._call("/api/verdict", payload)
+
+            code, body = call({"dir": "假资产", "outfit": "居家服", "id": "fv_art",
+                               "state": "complete", "note": " 纹理清晰 "})
+            self.assertEqual(code, 200, body)
+            self.assertEqual(body["verdict"], "complete")
+            self.assertEqual(body["status"], "pass")
+            self.assertEqual((body["passed"], body["total"]), (1, 2))
+
+            after = json.loads(fp.read_text(encoding="utf-8"))
+            chk = next(c for c in after["checks"] if c["id"] == "fv_art")
+            self.assertEqual(chk["status"], "pass")
+            self.assertEqual(chk["verdict_label"], "完整")
+            self.assertEqual(chk["verdict_note"], "纹理清晰", "备注两端空白要去掉")
+            self.assertIn("updated", after)
+            self.assertEqual(len(after["verdict_log"]), 1)
+
+            # 备注传空 = 清掉旧备注，而不是留着上一次的
+            call({"dir": "假资产", "outfit": "居家服", "id": "fv_art",
+                  "state": "suspect", "note": ""})
+            after = json.loads(fp.read_text(encoding="utf-8"))
+            chk = next(c for c in after["checks"] if c["id"] == "fv_art")
+            self.assertNotIn("verdict_note", chk)
+            self.assertEqual(chk["status"], "partial")
+            self.assertEqual(len(after["verdict_log"]), 2, "每次写回都留一条流水")
+
+            # 服装不一致 → 409，而不是把这条裁定写进另一套服装的表
+            code, body = call({"dir": "假资产", "outfit": "和服", "id": "fv_art",
+                               "state": "complete"})
+            self.assertEqual(code, 409, body)
+            self.assertIn("不一致", body["error"])
+
+    def test_ref_art_copies_and_registers(self):
+        """参考图登记成功路径：真拷一张图、真改 asset.json 的 refs。
+
+        这是前端最常走的写端点（挑图 → 登记 → 变体页立刻有封面）。它的成功路径此前
+        也零测试，而它同时做两件有副作用的事：拷字节、改账本。测四件：
+        文件真落到资产内、refs 写对键、返回体带 rel、以及「没有账本时不假装登记成功」。
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "假资产"
+            root.mkdir()
+            src = Path(tmp) / "封面.png"
+            src.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 32)
+            ledger = root / "asset.json"
+            ledger.write_text(json.dumps({"refs": {}}, ensure_ascii=False), encoding="utf-8")
+
+            with mock.patch.object(viewer_serve, "_asset_root", return_value=str(root)):
+                code, body = self._call("/api/ref-art",
+                                        {"dir": "假资产", "path": str(src), "role": "art"})
+            self.assertEqual(code, 200, body)
+            self.assertTrue(body.get("ok"), body)
+            self.assertTrue(body.get("registered"), body)
+            dest = root / body["rel"]
+            self.assertTrue(dest.is_file(), f"图没拷进资产: {body['rel']}")
+            self.assertEqual(dest.read_bytes(), src.read_bytes())
+            aj = json.loads(ledger.read_text(encoding="utf-8"))
+            self.assertEqual(aj["refs"]["character_art"], body["rel"])
+
+            # 服装层槽位：refs.outfits.<服装>.views.<role>
+            with mock.patch.object(viewer_serve, "_asset_root", return_value=str(root)):
+                code, body = self._call("/api/ref-art",
+                                        {"dir": "假资产", "path": str(src),
+                                         "role": "front", "outfit": "居家服"})
+            self.assertEqual(code, 200, body)
+            aj = json.loads(ledger.read_text(encoding="utf-8"))
+            self.assertEqual(aj["refs"]["outfits"]["居家服"]["views"]["front"], body["rel"])
+
+            # 没有 asset.json：图照拷，但必须明说「refs 未落盘」，不能报 registered=True
+            ledger.unlink()
+            with mock.patch.object(viewer_serve, "_asset_root", return_value=str(root)):
+                code, body = self._call("/api/ref-art",
+                                        {"dir": "假资产", "path": str(src), "role": "art"})
+            self.assertEqual(code, 200, body)
+            self.assertFalse(body.get("registered"), body)
+            self.assertIn("未落盘", body.get("note", ""), body)
+
+    def test_defect_requires_blender_with_actionable_hint(self):
+        """没配 Blender 时回 500，但必须给出「怎么配」——`RIGCHECK_BLENDER` 那条提示。
+
+        CI 里没有 Blender，所以这条路径在线上是**常态**而不是异常；只说「失败」，
+        用户只能猜。提示里三个候选路径来自 blender_path.py，别在这里重抄一份。
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            glb = Path(tmp) / "a.glb"
+            glb.write_bytes(b"glTF" + b"\0" * 28)
+            with mock.patch.object(viewer_serve, "BLENDER", None):
+                code, body = self._call("/api/defect", {"path": str(glb)})
+            self.assertEqual(code, 500, body)
+            self.assertIn("RIGCHECK_BLENDER", body["error"])
+
+    def test_defect_blender_failure_is_500_with_log_tail(self):
+        """Blender 跑挂了：500 + rc + 末 12 行日志；残件必须被清掉（不许旧读数冒充成功）。"""
+        from collections import namedtuple
+        R = namedtuple("R", "returncode stdout stderr")
+        with tempfile.TemporaryDirectory() as tmp:
+            glb = Path(tmp) / "a.glb"
+            glb.write_bytes(b"glTF" + b"\0" * 28)
+            out = viewer_serve.defect_out_path(str(glb), "defect", "a")
+            Path(out).parent.mkdir(parents=True, exist_ok=True)
+            Path(out).write_text('{"stale": true}', encoding="utf-8")   # 上一轮留下的假读数
+
+            lines = "\n".join(f"line{i}" for i in range(30))
+            with mock.patch.object(viewer_serve, "BLENDER", "/fake/blender"), \
+                 mock.patch.object(viewer_serve, "_run", return_value=R(1, lines, "")):
+                code, body = self._call("/api/defect", {"path": str(glb)})
+            self.assertEqual(code, 500, body)
+            self.assertFalse(body["ok"], body)
+            self.assertIn("rc=1", body["error"])
+            self.assertEqual(body["log"].count("\n"), 11, "只留末 12 行")
+            self.assertFalse(Path(out).exists(), "跑之前必须清旧件，否则旧的会被当新成功")
+
+    def test_defect_no_output_file_is_ok_false_not_500(self):
+        """rc=0 但没出文件 = 半截输出：回 200 + ok:false，而不是假装成功。
+
+        与上面的区别是「Blender 说自己成功了」——这时不能信 rc，只能信文件能不能整份解析。
+        """
+        from collections import namedtuple
+        R = namedtuple("R", "returncode stdout stderr")
+        with tempfile.TemporaryDirectory() as tmp:
+            glb = Path(tmp) / "a.glb"
+            glb.write_bytes(b"glTF" + b"\0" * 28)
+            with mock.patch.object(viewer_serve, "BLENDER", "/fake/blender"), \
+                 mock.patch.object(viewer_serve, "_run", return_value=R(0, "done", "")):
+                code, body = self._call("/api/defect", {"path": str(glb)})
+            self.assertEqual(code, 200, body)
+            self.assertFalse(body["ok"], body)
+            self.assertEqual(body["poses"], 0)
+
+    def test_defect_anim_mode_reports_its_own_failure(self):
+        """动作模式的失败文案必须说「动作导出」，不能和形变模式串台。"""
+        from collections import namedtuple
+        R = namedtuple("R", "returncode stdout stderr")
+        with tempfile.TemporaryDirectory() as tmp:
+            glb = Path(tmp) / "a.glb"
+            glb.write_bytes(b"glTF" + b"\0" * 28)
+            with mock.patch.object(viewer_serve, "BLENDER", "/fake/blender"), \
+                 mock.patch.object(viewer_serve, "_run", return_value=R(1, "", "boom")):
+                code, body = self._call("/api/defect", {"path": str(glb), "mode": "anim"})
+            self.assertEqual(code, 500, body)
+            self.assertIn("动作导出失败", body["error"])
+
+    def test_new_asset_creates_scaffold_and_survives_status_failure(self):
+        """`/api/new-asset` 成功路径：真建目录（子进程认 `RIGCHECK_ASSET_ROOT`）。
+
+        这条测试的钥匙是 `rigcheck_util.default_asset_root()` 的 env 覆盖：
+        `new_asset.py` 是被当子进程起的，它不认调用方 cwd，只认这个函数——
+        没有覆盖就只能往真资源区建目录，端点的成功路径永远没法验。
+        status 刷新那一步用桩顶掉（真跑 `run.py status` 要 12 秒），
+        同时钉住「刷新失败也必须把目录留下、并在返回体里说清楚」。
+        """
+        from collections import namedtuple
+        from rigcheck_util import default_asset_root
+        R = namedtuple("R", "returncode stdout stderr")
+        orig_run = viewer_serve._run
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "rigcheck-assets"
+            root.mkdir()
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            subprocess.run(["git", "-C", str(root), "remote", "add", "origin",
+                            "https://github.com/x/rigcheck-assets.git"], check=True)
+
+            def fake_run(cmd, timeout=0):
+                if any(str(c).endswith("new_asset.py") for c in cmd):
+                    return orig_run(cmd, timeout)          # 真建，别桩掉被测行为
+                return R(1, "", "status 刷新失败（桩）")     # 只桩掉那 12 秒
+
+            with mock.patch.dict(os.environ, {"RIGCHECK_ASSET_ROOT": str(root)}), \
+                 mock.patch.object(viewer_serve, "_run", side_effect=fake_run):
+                self.assertEqual(str(default_asset_root()), str(root), "env 覆盖没生效")
+                code, body = self._call("/api/new-asset",
+                                        {"name": "测试角色", "series": "测试系列"})
+            self.assertEqual(code, 200, body)
+            self.assertTrue(body["ok"], body)
+            made = root / "测试角色"
+            self.assertTrue(made.is_dir(), "目录没建出来")
+            self.assertTrue((made / "说明.md").is_file(), "说明.md 没落盘")
+            self.assertTrue((made / "参考图").is_dir(), "参考图槽位没建")
+            self.assertFalse(body["status_refresh"], "桩返回 rc=1，刷新必须如实报 false")
+
+    def test_new_asset_refuses_root_outside_asset_repo(self):
+        """落点在「不像资源区」的 git 仓里时要拒建：放主仓会被 gitignore 吃掉。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "随便一个仓"
+            root.mkdir()
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            with mock.patch.dict(os.environ, {"RIGCHECK_ASSET_ROOT": str(root)}):
+                code, body = self._call("/api/new-asset", {"name": "测试角色"})
+            self.assertEqual(code, 400, body)
+            self.assertIn("资源区", body["error"])
+            self.assertFalse((root / "测试角色").exists(), "拒绝时不能留下半截目录")
+
+    def test_analyze_reports_tail_and_refuses_silent_traceback(self):
+        """`/api/analyze` 的两条出口：成功只回尾部（前端只看尾部），失败把 rc 与原文分开。
+
+        156 号那件事：intake_watch 的 traceback 曾被当成「正经报告」回给前端展示。
+        所以失败必须 `error` 带 rc、`report` 带原文——两者分开，界面才分得清「读数」和「崩了」。
+        """
+        from collections import namedtuple
+        R = namedtuple("R", "returncode stdout stderr")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "a.glb"
+            f.write_bytes(b"glTF" + b"\0" * 28)
+
+            with mock.patch.object(viewer_serve, "_run",
+                                   return_value=R(0, "[intake] a.glb: 0 风险\n    ✓ OK", "")):
+                code, body = self._call("/api/analyze", {"path": str(f)})
+            self.assertEqual(code, 200, body)
+            self.assertIn("[intake]", body["report"])
+            self.assertIsInstance(body["report_files"], list)
+            self.assertLessEqual(len(body["report_files"]), 3, "只回最近 3 份报告")
+
+            with mock.patch.object(viewer_serve, "_run",
+                                   return_value=R(1, "", "Traceback (most recent call last):\n  ...")):
+                code, body = self._call("/api/analyze", {"path": str(f)})
+            self.assertEqual(code, 500, body)
+            self.assertIn("rc=1", body["error"])
+            self.assertIn("Traceback", body["report"], "原文要保留在 report 里，不进 error")
+
+    def test_ref_art_rejects_non_image_suffix(self):
+        """源不是图片后缀就拒：否则任意本机文件都会被拷进资产目录。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "假资产"
+            root.mkdir()
+            src = Path(tmp) / "笔记.txt"
+            src.write_text("x", encoding="utf-8")
+            with mock.patch.object(viewer_serve, "_asset_root", return_value=str(root)):
+                code, body = self._call("/api/ref-art",
+                                        {"dir": "假资产", "path": str(src)})
+            self.assertEqual(code, 400, body)
+            self.assertIn("格式不支持", body["error"])
+
+    def test_verdict_log_keeps_last_100(self):
+        """`verdict_log` 只留最近 100 条：表无限长会拖慢前端首屏，且没人会翻第 101 条。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            fp = Path(tmp) / "S3.5检查.json"
+            fp.write_text(json.dumps({"checks": [{"id": "fv_art"}], "verdict_log": []},
+                                     ensure_ascii=False), encoding="utf-8")
+            with mock.patch.object(viewer_serve, "_status_asset", return_value={"dir": "假资产"}), \
+                 mock.patch.object(viewer_serve, "_asset_file", return_value=str(fp)):
+                for _ in range(105):
+                    self._call("/api/verdict", {"dir": "假资产", "id": "fv_art",
+                                                "state": "uncertain"})
+            log = json.loads(fp.read_text(encoding="utf-8"))["verdict_log"]
+            self.assertEqual(len(log), 100)
+
+    def test_bad_json_is_400(self):
+        h = self._H("/api/verdict", {})
+        h.headers["Content-Length"] = "5"
+        h.rfile = io.BytesIO(b"{oops")
+        h._do_POST_inner()
+        self.assertEqual(h.code, 400)
+        self.assertIn("bad json", h.wfile.getvalue().decode("utf-8"))
+
+    def test_unknown_endpoint_reports_not_silent(self):
+        """未知端點必須回 404 且**有 body**：此前只写一行 oplog 就 return，
+        前端拿到空响应会一直 busy（同 155 号那类「按钮永久转圈」）。"""
+        code, doc = self._call("/api/definitely-not-a-route", {})
+        self.assertEqual(code, 404)
+        self.assertEqual(doc, {"error": "unknown endpoint"})
+
+
+class TestStatusSchema(unittest.TestCase):
+    """`status.json` 的字段契约（docs/773 P0）：56 键 × 68 消费者，得有 schema。
+
+    测四件事：①当前产物必须通过；②缺必填键要报；③未知键要报（这是「加字段必须
+    同步 schema」的唯一执行点）；④类型错要带得上路径（`assets[3].outfits[0].has_art`），
+    否则 68 个消费者里谁会挂根本定位不到。
+    """
+
+    def setUp(self):
+        import status_schema
+        self.sch = status_schema
+
+    def _doc(self):
+        return {"generated": "x", "root": ".", "invar": False, "binding_root": "d",
+                "assets": [self._asset()], "other_dirs": [], "md_dangling": [],
+                "red": 0, "yellow": 0, "pending_adrs": [], "global_adrs": []}
+
+    def _asset(self):
+        """合成一件**schema 完备**的资产，而不是拿账仓快照当夹具。
+
+        快照可能早于生产端（CI 里就是），拿它当夹具等于让「必填键」测试
+        随快照新旧飘。合成件按 spec 逐键造值，schema 改了就自动跟上。
+        """
+        return self._sample(("obj", self.sch.ASSET))
+
+    def _sample(self, spec):
+        sch = self.sch
+        if isinstance(spec, tuple) and spec and spec[0] == "opt":
+            return self._sample(spec[1])
+        if isinstance(spec, str):
+            # 联合类型优先取 null：可空字段在真实产物里本来就可能空，
+            # 造了非空值反而会把「嵌套形状」当成必填来测（deform 就是这种坑）。
+            allowed = spec.split("|")
+            t = "null" if "null" in allowed else allowed[0]
+            return {"str": "x", "int": 0, "float": 0.0, "bool": False,
+                    "list": [], "dict": {}, "null": None}[t]
+        kind, sub = spec
+        if kind == "dict":
+            return {"样本服装": self._sample(sub)}
+        if kind == "list":
+            return [self._sample(sub)] if sub is not None else []
+        if kind == "obj":
+            fields = sub if sub is not None else sch.ASSET
+            out = {}
+            for k, sp in fields.items():
+                if isinstance(sp, tuple) and sp and sp[0] == "opt":
+                    continue          # 可选键默认不出现，专门测「缺了也不报」
+                out[k] = self._sample(sp)
+            return out
+        raise AssertionError(f"未知 spec {spec!r}")
+
+    def _snapshot(self):
+        import json
+        path = os.path.join(HERE, "reports", "status.json")
+        if not os.path.exists(path):
+            self.skipTest("账仓无 status.json")
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+
+    def test_repo_snapshot_has_no_drift(self):
+        """CI 口径：未知键 / 类型错一律红，「缺必填键」豁免。
+
+        CI clone 的是账仓快照，且本机推不动账仓（无该仓密钥），所以快照可能早于
+        当前生产端——少几个新键是「旧」，不是「坏」。真正要防的漂移方向是：生产端
+        冒出一个 schema 不认识的键、或把类型改了。那两条不豁免。
+        """
+        errs = self.sch.validate(self._snapshot(), require_all=False)
+        self.assertEqual(errs, [], "\n".join(errs[:10]))
+
+    def test_repo_snapshot_fully_conforms_when_fresh(self):
+        """本机口径：快照跟生产端同代时，必填键也得齐。快照旧了就 skip（不算绿）。"""
+        errs = self.sch.validate(self._snapshot())
+        if any("缺必填键" in e for e in errs):
+            self.skipTest("账仓快照早于当前生产端；本地跑 run.py status . 后重跑即严查")
+        self.assertEqual(errs, [], "\n".join(errs[:10]))
+
+    def test_missing_required_key(self):
+        doc = self._doc()
+        del doc["assets"][0]["dir"]
+        errs = self.sch.validate(doc)
+        self.assertTrue(any("缺必填键 dir" in e for e in errs), errs)
+
+    def test_unknown_key_is_an_error(self):
+        doc = self._doc()
+        doc["assets"][0]["brand_new_field"] = 1
+        errs = self.sch.validate(doc)
+        self.assertTrue(any("未知键 brand_new_field" in e for e in errs), errs)
+
+    def test_no_strict_allows_unknown_key(self):
+        doc = self._doc()
+        doc["assets"][0]["brand_new_field"] = 1
+        self.assertEqual(self.sch.validate(doc, strict=False), [])
+
+    def test_wrong_type_carries_path(self):
+        doc = self._doc()
+        if not doc["assets"][0].get("outfits"):
+            self.skipTest("该资产没有 outfits 元素")
+        doc["assets"][0]["outfits"][0]["has_art"] = "yes"
+        errs = self.sch.validate(doc)
+        self.assertTrue(any("assets[0].outfits[0].has_art" in e and "bool" in e for e in errs), errs)
+
+    def test_deform_shape_is_checked_when_present(self):
+        """deform 是 `dict|null`，光「是 dict」不算数——里面缺键要报。"""
+        doc = self._doc()
+        doc["assets"][0]["deform"] = {}
+        errs = self.sch.validate(doc)
+        self.assertTrue(any("assets[0].deform" in e and "缺必填键" in e for e in errs), errs)
+
+    def test_optional_key_may_be_absent(self):
+        doc = self._doc()
+        doc["assets"][0].pop("gate_mm", None)
+        errs = [e for e in self.sch.validate(doc) if "gate_mm" in e]
+        self.assertEqual(errs, [])
+
+
+class TestOutfitLiteralFree(unittest.TestCase):
+    """浏览器检查不得写死服装名（12-05 服饰改名 和服→私服 等，三条判据当场全红）。
+
+    改名是数据侧的正常动作，检查该跟着数据走；写死字面量会让「数据改了」表现为
+    「功能坏了」。这里钉两件事：①写死的服装名不再出现；②会触发 status 强刷的
+    http_json 必须显式给超时（默认 3s，而强刷实测 11~12s，必然 TimeoutError）。
+    """
+
+    LITERALS = ("\u548c\u670d", "\u6821\u670d", "\u5c45\u5bb6\u670d", "\u795e\u5200\u670d")  # 和服/校服/居家服/神刀服
+    FILES = ("dimension_check.py", "render_registry_check.py")
+
+    def test_no_hardcoded_outfit_literal_in_code(self):
+        import io, tokenize
+        for fn in self.FILES:
+            path = os.path.join(HERE, fn)
+            with open(path, encoding="utf-8") as f:
+                src = f.read()
+            # 只在「字符串字面量」里查，注释里提到旧名属正常史料
+            for tok in tokenize.generate_tokens(io.StringIO(src).readline):
+                if tok.type == tokenize.STRING:
+                    for lit in self.LITERALS:
+                        self.assertNotIn(lit, tok.string,
+                                         "%s:%d 字符串里写死了服装名 %s" % (fn, tok.start[0], lit))
+
+    def test_force_refresh_has_explicit_timeout(self):
+        import re
+        for fn in self.FILES:
+            src = open(os.path.join(HERE, fn), encoding="utf-8").read()
+            for m in re.finditer(r"http_json\([^)]*force=1[^)]*\)", src):
+                self.assertIn("timeout=", m.group(0),
+                              "%s 里 force=1 的 http_json 没给 timeout（默认 3s 扛不住强刷）" % fn)
+
+
+class TestTableGate(unittest.TestCase):
+    """`run.py table --check`：生成块新鲜度的闸门（docs/781）。
+
+    三个坑各钉一条：
+    ① 文档里到处写着 `table --check`，但 argparse 之前不认这个旗标（直接 usage 报错）；
+    ② `--write` 与 `--check` 必须互斥——一个改盘一个只读，同给是操作者搞不清意图；
+    ③ CI 必须真的跑这道闸（不是只在本机 doctor 里）。
+    """
+
+    def test_check_flag_is_accepted(self):
+        """只验旗标被 argparse 认识 + 帮助里写着（**不**验仓库新鲜度）。
+
+        为什么不去跑真树：这是共享工作区，兄弟会话随时会加文档，索引因此每秒都可能
+        过期——把「现在新鲜」写进单测，等于给测试装了个随机失败源。新鲜度归 CI 里
+        那条 `table main --check` 步骤管：它跑的是**已提交的树**，那里不新鲜就是真问题。
+        """
+        import subprocess
+        r = subprocess.run([sys.executable, os.path.join(HERE, "run.py"), "table", "--help"],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr[-500:])
+        self.assertIn("--check", r.stdout)
+
+    def test_write_and_check_are_exclusive(self):
+        import subprocess
+        r = subprocess.run([sys.executable, os.path.join(HERE, "run.py"),
+                            "table", str(HERE.parent), "--write", "--check"],
+                           capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("not allowed with", r.stderr)
+
+    def test_drift_makes_it_red(self):
+        import argparse
+        import run as run_mod
+        fake = argparse.Namespace(path=str(HERE.parent), write=False,
+                                  check=True, allow_shrink=False)
+        with mock.patch("docgen.check", return_value=(["docs/README.md: 生成块 auto:docs-index 已过期"], [])):
+            self.assertEqual(run_mod.cmd_table(fake), 1)
+
+    def test_ci_runs_the_gate(self):
+        wf = (HERE / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn("table main --check", wf)
+
+
+class TestHardcodedAssetName(unittest.TestCase):
+    """规则 25：代码字面量里不许写死资产名/服装名（docs/773 轴 2，`1014`）。
+
+    要钉的不是「能不能扫到名字」，而是**边界**：说明文案、测试夹具、冻结基线算不算数。
+    边界搞错了这条规则就变成噪音源——人一烦就把它加白，等于没这条规则。
+    """
+
+    def _tree(self):
+        import json
+        import tempfile
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "reports").mkdir()
+        (tmp / "reports" / "status.json").write_text(json.dumps({"assets": [
+            {"dir": "千恋万花-丛雨", "asset_id": "congyu_tripo",
+             "outfits": [{"name": "私服"}, {"name": "默认"}]},
+        ]}, ensure_ascii=False), encoding="utf-8")
+        return tmp
+
+    def test_code_literal_is_flagged(self):
+        import toollint_rules as tr
+        tmp = self._tree()
+        (tmp / "foo.py").write_text(
+            'X = "千恋万花-丛雨/绑定成品/a.glb"\nY = "丛雨"\n', encoding="utf-8")
+        hits = tr.check_hardcoded_asset_name(tmp)
+        self.assertEqual(len(hits), 2, hits)
+        self.assertTrue(all(h[0] == "foo.py" for h in hits))
+
+    def test_docstring_and_help_text_are_not(self):
+        """说明文案里的例子（`help="资产目录名，如 千恋万花-丛雨"`）是写给人看的，不算耦合。"""
+        import toollint_rules as tr
+        tmp = self._tree()
+        (tmp / "bar.py").write_text(
+            '"""丛雨那条线的历史：丛雨 2026-12-02 起 gen 全挂服装名。"""\n'
+            'import argparse\n'
+            'ap = argparse.ArgumentParser()\n'
+            'ap.add_argument("--asset", help="资产目录名，如 千恋万花-丛雨")\n'
+            'V = "默认"\n', encoding="utf-8")
+        self.assertEqual(tr.check_hardcoded_asset_name(tmp), [])
+
+    def test_whitelist_test_files_baselines_and_name_ok(self):
+        import toollint_rules as tr
+        tmp = self._tree()
+        (tmp / "test_x.py").write_text('A = "千恋万花-丛雨"\n', encoding="utf-8")
+        (tmp / "readout_fp_baseline.py").write_text('F = ["千恋万花-丛雨"]\n', encoding="utf-8")
+        (tmp / "ok.py").write_text('B = "千恋万花-丛雨"  # name-ok: 这条是冻结的旧件路径\n',
+                                   encoding="utf-8")
+        self.assertEqual(tr.check_hardcoded_asset_name(tmp), [])
+
+    def test_no_snapshot_means_skip_not_red(self):
+        """拿不到 status.json 时判据无从谈起——跳过，不误红（工具仓单独 checkout 场景）。"""
+        import toollint_rules as tr
+        import tempfile
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "foo.py").write_text('X = "千恋万花-丛雨"\n', encoding="utf-8")
+        self.assertEqual(tr.check_hardcoded_asset_name(tmp), [])
+
+    def test_registered_in_toollint_with_frozen_literals(self):
+        """规则必须真挂在 toollint 里，且冻结清单覆盖整个当前实测——否则第一天就红。"""
+        import name_lint_baseline as nlbase
+        src = (HERE / "toollint.py").read_text(encoding="utf-8")
+        self.assertIn("check_hardcoded_asset_name", src)
+        self.assertIn("name_lint_verdict", src)
+        self.assertGreater(sum(sum(v.values()) for v in nlbase.FROZEN.values()), 0)
+
+    def test_freeze_is_by_literal_not_by_count(self):
+        """数据改名让**同一行**多匹配一个名字 → 不许报新增（这是按总数冻结的假红）。"""
+        import toollint_rules as tr
+        frozen = {"a.py": {"参考（旧注：和服 指反）": 1}}
+        hits = [("a.py", 7, "和服", "参考（旧注：和服 指反）")]
+        self.assertEqual(tr.name_lint_verdict(hits, frozen), ([], []))
+
+    def test_same_literal_twice_counts(self):
+        """同一条字面量多写一遍 = 新增（冻结的是次数，不是「这个文件里出现过」）。"""
+        import toollint_rules as tr
+        frozen = {"a.py": {"千恋万花-丛雨/绑定成品/x.glb": 1}}
+        hits = [("a.py", 7, "丛雨", "千恋万花-丛雨/绑定成品/x.glb"),
+                ("a.py", 9, "丛雨", "千恋万花-丛雨/绑定成品/x.glb")]
+        new, gone = tr.name_lint_verdict(hits, frozen)
+        self.assertEqual(len(new), 1)
+        self.assertEqual(new[0][1], 9)
+        self.assertEqual(gone, [])
+
+    def test_removed_literal_suggests_tightening(self):
+        import toollint_rules as tr
+        frozen = {"a.py": {"千恋万花-丛雨": 2}}
+        new, gone = tr.name_lint_verdict([("a.py", 3, "丛雨", "千恋万花-丛雨")], frozen)
+        self.assertEqual(new, [])
+        self.assertEqual(gone, [("a.py", "千恋万花-丛雨")])
+
+
+class TestTripoPipelineConfig(unittest.TestCase):
+    """例外表搬家（docs/1015，P2 后半）：两张表的**现状快照**，改一个字节都得先改这里。
+
+    这两张表原来写死在 `tripo_anim_apply.py` / `tripo_move_to_sym.py` 的 `ASSETS` 里。
+    搬进 `configs/tripo_pipeline.json` 时最大的风险不是丢一行，而是**悄悄改了一个值**：
+    源件名、Rig 匹配串这种串写错一个字符，脚本跑起来不报错、只是再也找不到对象。
+    所以期望值照抄重构前的表，一条一条锁住。
+    """
+
+    ANIM = {
+        "千恋万花-丛雨": {"src": "congyu_tripo_angry.blend",
+                          "base": "congyu_tripo_animated", "prefix": "Congyu"},
+        "千恋万花-常陆茉子": {"src": "matsuri_tripo_afraid.blend",
+                              "base": "matsuri_tripo_animated", "prefix": "Matsuri"},
+        "千恋万花-朝武芳乃": {"src": "fangnai_tripo_afraid.blend",
+                              "base": "fangnai_tripo_animated", "prefix": "Fangnai"},
+        "千恋万花-鞍马小春": {"src": "koharu_tripo_afraid.blend",
+                              "base": "koharu_tripo_animated", "prefix": "Koharu",
+                              "relink": "refit"},
+        "千恋万花-马庭芦花": {"src": "luhua_tripo_afraid.blend",
+                              "base": "luhua_tripo_animated", "prefix": "Luhua"},
+    }
+    SYM = {
+        "千恋万花-丛雨": {"new": ".work/tripo_redo/stageB_sym.blend",
+                          "old": ".work/tripo_redo/congyu_tripo_animated.blend",
+                          "out": "congyu_sym_animated",
+                          "actions": ["idle", "walk_cycle", "angry_01_retarget"],
+                          "rig_match": "Congyu_Rig"},
+        "千恋万花-马庭芦花": {"new": ".work/tripo_redo/stageB_sym.blend",
+                              "old": ".work/tripo_redo/luhua_tripo_animated.blend",
+                              "out": "luhua_sym_animated",
+                              "actions": ["idle", "walk_cycle", "afraid_retarget"],
+                              "rig_match": "Luhua_Rig"},
+        "千恋万花-鞍马小春": {"new": ".work/tripo_redo/stageB_sym.blend",
+                              "old": ".work/tripo_redo/koharu_tripo_animated.blend",
+                              "out": "koharu_sym_animated",
+                              "actions": ["idle", "walk_cycle", "afraid_retarget"],
+                              "rig_match": "Sym_Rig"},
+        "千恋万花-朝武芳乃": {"new": ".work/tripo_redo/stageB_sym.blend",
+                              "old": "绑定成品/fangnai_tripo_animated.blend",
+                              "out": "fangnai_sym_animated",
+                              "actions": ["idle", "walk_cycle", "afraid_retarget"],
+                              "rig_match": "Sym"},
+    }
+
+    def test_anim_table_matches_snapshot(self):
+        import tripo_pipeline as tp
+        self.assertEqual(tp.section("anim"), self.ANIM)
+
+    def test_sym_table_matches_snapshot(self):
+        import tripo_pipeline as tp
+        self.assertEqual(tp.section("sym"), self.SYM)
+
+    def test_legs_are_independent(self):
+        """`sym` 只有 4 件（茉子没跑这一腿）——段缺 = 没跑，不是错，别把两腿的键强行对齐。"""
+        import tripo_pipeline as tp
+        self.assertEqual(set(tp.section("anim")), set(self.ANIM))
+        self.assertEqual(set(tp.section("sym")), set(self.SYM))
+        self.assertNotEqual(set(self.ANIM), set(self.SYM))
+
+    def test_unknown_asset_lists_available(self):
+        import tripo_pipeline as tp
+        with self.assertRaises(SystemExit) as cm:
+            tp.cfg("不存在的资产", "sym")
+        self.assertIn("可用：", str(cm.exception))
+
+    def test_scripts_resolve_paths_from_config(self):
+        """真跑一遍 main() 到 `open_mainfile` 之前：打印出的路径必须来自 JSON。
+
+        为什么值得这么绕：这两个脚本是 Blender 直跑件，`import bpy` 在测试环境里没有，
+        于是「从数据读」这件事最容易变成「改了 import、键盘路径仍是旧的」——只测
+        `tripo_pipeline.section()` 是测不出这个的。桩只挡到打开文件那一步，之后全是 Blender。
+        """
+        import contextlib
+        import io
+        import runpy
+        import tempfile
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "bpy.py").write_text(
+            "from unittest.mock import MagicMock\n"
+            "class Bag:\n"
+            "    def __getitem__(self, k): return MagicMock()\n"
+            "    def __iter__(self): return iter([])\n"
+            "    def __getattr__(self, n): return MagicMock()\n"
+            "ops = MagicMock()\n"
+            "ops.wm.open_mainfile = MagicMock(side_effect=SystemExit('SMOKE_STOP'))\n"
+            "data = MagicMock(); data.objects = Bag(); data.actions = Bag(); data.images = Bag()\n"
+            "context = MagicMock(); context.scene = MagicMock(); context.view_layer = MagicMock()\n",
+            encoding="utf-8")
+        (tmp / "riglib.py").write_text(
+            "def export_glb(*a, **k): pass\n"
+            "def idlewalk_keys(*a, **k):\n"
+            "    from unittest.mock import MagicMock\n"
+            "    a1 = MagicMock(); a1.name = 'idle'\n"
+            "    a2 = MagicMock(); a2.name = 'walk'\n"
+            "    return a1, a2\n"
+            "def nla_add(*a, **k): pass\n", encoding="utf-8")
+        saved_argv, saved_path = sys.argv[:], sys.path[:]
+        sys.path.insert(0, str(tmp))
+        try:
+            for script, want in (("tripo_anim_apply.py", "congyu_tripo_angry.blend"),
+                                 ("tripo_move_to_sym.py", "stageB_sym.blend")):
+                sys.argv = ["blender", "--", "--asset", "千恋万花-丛雨", "--repo", str(tmp)]
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    with self.assertRaises(SystemExit):
+                        runpy.run_path(str(HERE / script), run_name="__main__")
+                self.assertIn(want, buf.getvalue(), f"{script} 的路径没从 configs 读")
+        finally:
+            sys.argv[:] = saved_argv
+            sys.path[:] = saved_path
+            sys.modules.pop("bpy", None)
+            sys.modules.pop("riglib", None)
+
+    def test_scripts_no_longer_inline_the_table(self):
+        """脚本里不许再有这张表，也不许再出现资产名（规则 25 对这两个文件必须是 0）。"""
+        import toollint_rules as tr
+        for fn in ("tripo_anim_apply.py", "tripo_move_to_sym.py"):
+            src = (HERE / fn).read_text(encoding="utf-8")
+            self.assertNotIn("ASSETS = {", src, f"{fn} 还留着内联表")
+            self.assertIn("tripo_pipeline", src, f"{fn} 没从数据读")
+        hits = [h for h in tr.check_hardcoded_asset_name(HERE)
+                if h[0] in ("tripo_anim_apply.py", "tripo_move_to_sym.py")]
+        self.assertEqual(hits, [])
+
+
+class TestJointsSymScan(unittest.TestCase):
+    """joints 对称检查从「点名」改成「扫盘」（docs/1016，P2 第二档试点）。
+
+    钉的是**等价 + 覆盖**：原来那 5 条路径一条不能丢（换了写法却少扫一件，等于静默漏检），
+    同时新落盘的 joints.json 必须**不改代码**就进检查。
+    """
+
+    LEGACY = {
+        "千恋万花-丛雨/.work/tripo_redo/joints.json",
+        "千恋万花-常陆茉子/.work/tripo_redo/joints.json",
+        "千恋万花-常陆茉子/.work/smart/joints.json",
+        "千恋万花-鞍马小春/.work/tripo_redo/joints.json",
+        "千恋万花-马庭芦花/.work/tripo_redo/joints.json",
+    }
+    JOINT = {"joints": {"left_shoulder": [-0.15, 0, 0.5], "right_shoulder": [0.15, 0, 0.5],
+                        "left_elbow": [-0.2, 0, 0.4], "right_elbow": [0.2, 0, 0.4]}}
+
+    def _tree(self, rel_paths):
+        import json
+        import tempfile
+        tmp = Path(tempfile.mkdtemp())
+        for rel in rel_paths:
+            f = tmp / rel
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(json.dumps(self.JOINT), encoding="utf-8")
+        return tmp
+
+    def test_legacy_five_are_all_still_scanned(self):
+        import joints_symcheck as js
+        tmp = self._tree(self.LEGACY)
+        got = {p.relative_to(tmp).as_posix() for p in js.candidates(tmp)}
+        self.assertEqual(got, self.LEGACY)
+
+    def test_new_asset_needs_no_code_change(self):
+        """新资产只要落了 `.work/<sub>/joints.json` 就自动进检查——这就是本条的全部意义。"""
+        import joints_symcheck as js
+        extra = "千恋万花-蕾娜/.work/tripo_redo/joints.json"
+        tmp = self._tree(self.LEGACY | {extra})
+        got = {p.relative_to(tmp).as_posix() for p in js.candidates(tmp)}
+        self.assertEqual(got, self.LEGACY | {extra})
+
+    def test_work_without_joints_is_skip_not_silence(self):
+        """有 `.work/` 但没有 joints.json 要打 SKIP：否则「扫到 0 份」会被读成「全对称」。"""
+        import contextlib
+        import io
+        import joints_symcheck as js
+        tmp = self._tree(self.LEGACY)
+        (tmp / "千恋万花-朝武芳乃" / ".work" / "tripo_redo").mkdir(parents=True)
+        self.assertIn("千恋万花-朝武芳乃", js.orphans(tmp))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            js.main(tmp)
+        out = buf.getvalue()
+        self.assertIn("SKIP 千恋万花-朝武芳乃", out)
+        self.assertIn("扫到 5 份", out)
+        self.assertNotIn("MISS", out)
+
+    def test_tool_dir_work_is_not_an_asset(self):
+        """工具仓自己的 `_rigcheck/.work` 不是资产，别在 SKIP 里冒出来。"""
+        import joints_symcheck as js
+        tmp = self._tree([])
+        (tmp / "_rigcheck" / ".work" / "x").mkdir(parents=True)
+        self.assertEqual(js.orphans(tmp), [])
+
+    def test_no_asset_name_literal_left(self):
+        import toollint_rules as tr
+        hits = [h for h in tr.check_hardcoded_asset_name(HERE) if h[0] == "joints_symcheck.py"]
+        self.assertEqual(hits, [])
+
+
+class TestCheckDefaultsDerived(unittest.TestCase):
+    """10 个浏览器检查件的默认资产从 `status.json` 派生（docs/1017，P2 第二档）。
+
+    两条必须同时成立：
+    ① **等价**：当前数据下派生结果就是原来的字面量（否则页面行为变了，而我没法在这里起浏览器）；
+    ② **不再依赖名字**：源码里不许再有 `default="千恋万花-…"`。
+    """
+
+    LEGACY = {
+        "parts_tab_check.py": ("max_parts", "千恋万花-朝武芳乃"),
+        "v3d_check.py": ("max_parts", "千恋万花-朝武芳乃"),
+        "variant_selection_check.py": ("max_parts", "千恋万花-朝武芳乃"),
+        "render_registry_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
+        "tab_insights_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
+        "vmode_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
+        "viewer_a11y_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
+        "viewer_contract_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
+        "variant_redesign_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
+        "dimension_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
+    }
+
+    def _fixture(self):
+        """按 2026-12-05 的真实形状造一份快照（顺序也照抄：`first_*` 靠 assets[] 顺序）。"""
+        import json
+        import tempfile
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "reports").mkdir()
+        def a(d, outfits, objs, gens):
+            return {"dir": d,
+                    "outfits": [{"name": n} for n in outfits],
+                    "obj_by_outfit": [{"name": n, "obj_count": c} for n, c in objs],
+                    "generations": [{"name": f"g{i}", "outfit": o} for i, o in enumerate(gens)]}
+        doc = {"assets": [
+            a("千恋万花-丛雨", ["私服", "制服", "寝間着", "刀服"],
+              [("刀服", 4), ("制服", 5), ("寝間着", 4), ("私服", 6)],
+              ["刀服", "制服", "寝間着", "私服", "私服"]),
+            a("千恋万花-常陆茉子", ["制服", "忍者服", "私服1", "私服2"],
+              [("制服", 6), ("忍者服", 5), ("私服1", 5), ("私服2", 6)],
+              ["制服", "制服", "忍者服", "私服1", "私服2"]),
+            a("千恋万花-朝武芳乃", ["制服", "私服", "寝衣装"],
+              [("制服", 6), ("寝衣装", 7), ("私服", 11)],
+              ["制服", "制服", "寝衣装", "寝衣装", "私服"]),
+            a("千恋万花-蕾娜", ["默认"], [("默认", 1)], [None]),
+            a("千恋万花-鞍马小春", ["私服"], [("私服", 1), (None, 1)],
+              [None, None, "私服"]),
+        ]}
+        (tmp / "reports" / "status.json").write_text(
+            json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+        return tmp
+
+    def test_derived_equals_legacy_on_todays_shape(self):
+        import target_pick as tp
+        tmp = self._fixture()
+        for fn, (prof, want) in self.LEGACY.items():
+            self.assertEqual(tp.pick(prof, tmp), want, f"{fn} 的派生结果变了 → 页面行为会跟着变")
+
+    def test_profiles_are_real_properties_on_live_snapshot(self):
+        """真快照上不钉名字，只钉「选中的那件确实满足该 profile」。"""
+        import target_pick as tp
+        assets = {a["dir"]: a for a in tp.load(HERE.parent)}
+        if not assets:
+            self.skipTest("没有 status.json（工具仓单独 checkout）")
+        first = assets[tp.pick("first_multi_outfit")]
+        self.assertGreaterEqual(len(first.get("outfits") or []), 2)
+        rich = assets[tp.pick("max_parts")]
+        self.assertEqual(sum(x.get("obj_count") or 0 for x in rich["obj_by_outfit"]),
+                         max(sum(x.get("obj_count") or 0 for x in a["obj_by_outfit"])
+                             for a in assets.values() if a.get("obj_by_outfit")))
+        gen = assets[tp.pick("multi_gen_single_outfit")]
+        self.assertLessEqual(len(gen.get("outfits") or []), 1)
+
+    def test_missing_snapshot_refuses_instead_of_guessing(self):
+        import tempfile
+        import target_pick as tp
+        with self.assertRaises(SystemExit) as cm:
+            tp.pick("first_multi_outfit", Path(tempfile.mkdtemp()))
+        self.assertIn("请显式", str(cm.exception))
+        self.assertIn("--asset", str(cm.exception))
+
+    def test_scripts_have_no_literal_default_left(self):
+        for fn in self.LEGACY:
+            src = (HERE / fn).read_text(encoding="utf-8")
+            self.assertNotIn('default="千恋万花', src, f"{fn} 还写着名字当默认值")
+            self.assertIn('target_pick.pick("', src, f"{fn} 没走派生")
+
+class TestTargetPickPortability(unittest.TestCase):
+    """默认目标派生器的「歧义 / 跨工程」边界（docs/1017 §五）。
+
+    担心的是两件事，这里各钉两条：
+    - **歧义**：并列（两件零件数一样多）不许「取第一个」糊过去，必须报错让人选；
+    - **跨工程**：换库/换 cwd 时要么明确落在哪个库（env / 工具仓所在库优先），
+      要么报错并列出「找过哪」——绝不允许静默选到另一个库的资产。
+    """
+
+    def _lib(self, assets):
+        import json
+        import tempfile
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "_rigcheck" / "reports").mkdir(parents=True)
+        (tmp / "_rigcheck" / "reports" / "status.json").write_text(
+            json.dumps({"assets": assets}, ensure_ascii=False), encoding="utf-8")
+        return tmp
+
+    @staticmethod
+    def _a(d, outfits, objs):
+        return {"dir": d, "outfits": [{"name": n} for n in outfits],
+                "obj_by_outfit": [{"name": n, "obj_count": c} for n, c in objs],
+                "generations": []}
+
+    def test_env_root_wins(self):
+        import os
+        import target_pick as tp
+        lib = self._lib([self._a("某个库的资产", ["私服", "制服"], [("私服", 3)])])
+        old = os.environ.get(tp.ENV_ROOT)
+        os.environ[tp.ENV_ROOT] = str(lib)
+        try:
+            self.assertEqual(tp.pick("first_multi_outfit"), "某个库的资产")
+        finally:
+            if old is None:
+                os.environ.pop(tp.ENV_ROOT, None)
+            else:
+                os.environ[tp.ENV_ROOT] = old
+
+    def test_tool_repo_library_beats_cwd(self):
+        """工具仓住在库里时，cwd 在别的库也不换库（否则同一个检查件两天跑两个资产）。"""
+        import os
+        import target_pick as tp
+        other = self._lib([self._a("别的库的资产", ["私服", "制服"], [("私服", 9)])])
+        saved = os.getcwd()
+        old = os.environ.pop(tp.ENV_ROOT, None)
+        try:
+            os.chdir(other)
+            got = tp.pick("first_multi_outfit")
+            self.assertNotEqual(got, "别的库的资产")
+            self.assertEqual(tp.find_root(), tp.DEFAULT_ROOT)
+        finally:
+            os.chdir(saved)
+            if old is not None:
+                os.environ[tp.ENV_ROOT] = old
+
+    def test_tie_is_ambiguous_and_refused(self):
+        import target_pick as tp
+        lib = self._lib([self._a("甲", ["私服"], [("私服", 5)]),
+                         self._a("乙", ["私服"], [("私服", 5)])])
+        with self.assertRaises(SystemExit) as cm:
+            tp.pick("max_parts", lib)
+        msg = str(cm.exception)
+        self.assertIn("并列", msg)
+        self.assertIn("甲", msg)
+        self.assertIn("乙", msg)
+
+    def test_missing_snapshot_says_where_it_looked(self):
+        import os
+        import tempfile
+        import target_pick as tp
+        old = os.environ.pop(tp.ENV_ROOT, None)
+        try:
+            with self.assertRaises(SystemExit) as cm:
+                tp.pick("max_parts", Path(tempfile.mkdtemp()))
+            msg = str(cm.exception)
+            self.assertIn("找过", msg)
+            self.assertIn(tp.ENV_ROOT, msg)
+        finally:
+            if old is not None:
+                os.environ[tp.ENV_ROOT] = old
+
+    def test_tripo_config_drift_detects_stale_key(self):
+        """config 的键改名后没跟着改 = 那件资产永远不被跑，而表里看着还在。"""
+        import json
+        import tempfile
+        import tripo_pipeline as tp
+        lib = self._lib([self._a("当前资产", ["私服"], [("私服", 1)])])
+        cfg = lib / "_rigcheck" / "configs"
+        cfg.mkdir(parents=True)
+        (cfg / "tripo_pipeline.json").write_text(json.dumps(
+            {"assets": {"改名前的旧名": {"anim": {"src": "x.blend"}}}}), encoding="utf-8")
+        self.assertEqual(tp.drift(lib), ["改名前的旧名"])
+
+class TestRunCheckRegistry(unittest.TestCase):
+    """`run.py check`：13 个「能落盘读数」的脚本终于有调用方（12-05）。
+
+    这张表的价值不在于省几条命令，而是把三件事固定下来：**谁在跑**、**落到哪**、
+    **会不会改盘**。改盘的（arp 补丁 / 路径归一）默认拒绝执行——这两条一跑就改 asset.json。
+    """
+
+    def _ns(self, **kw):
+        import argparse
+        base = dict(list=False, name=None, json_out=None, args=None,
+                    allow_write=False, print_cmd=False)
+        base.update(kw)
+        return argparse.Namespace(**base)
+
+    def test_every_registered_script_exists_and_takes_json(self):
+        """表里每一项都必须是真脚本，且真的收了 `--json`——否则「统一入口」是假的。"""
+        import run as R
+        self.assertGreaterEqual(len(R.CHECKS), 13)
+        for name, (script, need_serve, mutates) in R.CHECKS.items():
+            f = HERE / script
+            self.assertTrue(f.is_file(), f"{name} → {script} 不存在")
+            self.assertIn("--json", f.read_text(encoding="utf-8", errors="ignore"),
+                          f"{name} → {script} 没有 --json")
+
+    def test_list_and_unknown_name(self):
+        import run as R
+        self.assertEqual(R.cmd_check(self._ns(list=True)), 0)
+        self.assertEqual(R.cmd_check(self._ns(name="不存在的检查")), 2)
+
+    def test_mutating_check_requires_allow_write(self):
+        import run as R
+        self.assertEqual(R.cmd_check(self._ns(name="normalize-paths")), 2,
+                         "会改盘的检查不许默认执行")
+
+    def test_print_cmd_does_not_run(self):
+        import run as R
+        with mock.patch("subprocess.run") as run_spy:
+            rc = R.cmd_check(self._ns(name="parts-tab", print_cmd=True))
+        self.assertEqual(rc, 0)
+        run_spy.assert_not_called()
+
+    def test_runs_script_and_reports_json_path(self):
+        """真跑一个小脚本：读数落盘、rc 透传。用临时注册项，不碰真资产。"""
+        import run as R
+        import contextlib
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "fake_check.py"
+            script.write_text(
+                "import sys, json\n"
+                "out = sys.argv[sys.argv.index('--json') + 1]\n"
+                "open(out, 'w', encoding='utf-8').write(json.dumps({'ok': True}))\n"
+                "sys.exit(3)\n", encoding="utf-8")
+            out = Path(tmp) / "r.json"
+            with mock.patch.dict(R.CHECKS, {"fake": (str(script), False, False)}), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                rc = R.cmd_check(self._ns(name="fake", json_out=str(out)))
+            self.assertEqual(rc, 3, "rc 必须原样透传——检查失败不能被 run.py 吃掉")
+            self.assertEqual(json.loads(out.read_text(encoding="utf-8")), {"ok": True})
+
+
+class TestDocsLintCli(unittest.TestCase):
+    """docs_lint 的两个哑巴缺陷（12-05 补 CI 时撞出来的）。
+
+    ① `__main__` 调 `main()` 不给 argv，而 `main(argv)` 一直拿 `argv[0]` 当根目录
+       → `python docs_lint.py main` 静默 lint 了 cwd，报「docs/README.md 不存在」。
+       参数被吃掉比报错更坏：看起来像仓坏了。
+    ② 资产仓在 CI 里是 sparse 检出（只落 `说明.md`），目录表检查必然全红，
+       而红的原因是「没有字节」，不是「声明错了」。现在显式跳过并打一行说明。
+    """
+
+    def _tree(self, d):
+        root = Path(d)
+        (root / "docs").mkdir()
+        (root / "docs" / "README.md").write_text("# 索引\n", encoding="utf-8")
+        asset = root / "rigcheck-assets" / "某件"
+        asset.mkdir(parents=True)
+        (asset / "说明.md").write_text(
+            "| 文件 | 说明 |\n|---|---|\n| `不存在.fbx` | 声明了一个盘上没有的文件 |\n",
+            encoding="utf-8")
+        return root
+
+    def test_root_arg_is_honoured(self):
+        """传根目录就必须查那个根，而不是 cwd。旧代码在仓根跑会返回 0（查了 cwd）。"""
+        with tempfile.TemporaryDirectory() as d:
+            empty = Path(d) / "空树"
+            empty.mkdir()
+            import contextlib, io
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = docs_lint.main([str(empty)])
+            self.assertEqual(rc, 1,
+                             "空树没有 docs/README.md，必须判 1——判 0 说明根参数被吃了")
+
+    def test_sparse_assets_skip_is_stated(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = self._tree(d)
+            problems, infos = docs_lint.lint(root)
+            self.assertTrue(any("不存在.fbx" in p for p in problems),
+                            f"完整树里声明不存在的文件必须报红：{problems}")
+            with mock.patch.dict(os.environ, {"RIGCHECK_DOCSLINT_SKIP_ASSETS": "1"}):
+                problems2, infos2 = docs_lint.lint(root)
+            self.assertFalse(any("不存在.fbx" in p for p in problems2))
+            self.assertTrue(any("跳过" in i for i in infos2), infos2)
 
 
 if __name__ == "__main__":

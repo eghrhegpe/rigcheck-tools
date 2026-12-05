@@ -17,7 +17,7 @@ from urllib.parse import quote
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cdp_harness import cdp_session, HERE   # 样板单源见 docs/221
-from rigcheck_util import ensure_utf8_stdio   # docs/143 修复 #6（GBK 控制台 print ✓⚠→ 会抛）
+from rigcheck_util import ensure_utf8_stdio, emit_json   # docs/143 修复 #6（GBK 控制台 print ✓⚠→ 会抛）
 ensure_utf8_stdio()
 
 
@@ -25,6 +25,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--serve-port", type=int, default=9000)
     ap.add_argument("--cdp-port", type=int, default=9241)
+    ap.add_argument("--json", default=None, help="结果 JSON 落盘路径（给了就写；stdout 照旧）")
     a = ap.parse_args()
 
     report = {"checks": [], "verdict": "FAIL"}
@@ -168,7 +169,7 @@ def main():
     except Exception as e:
         report["error"] = str(e)[:500]
         print("  × 异常：", str(e)[:300])
-    print(json.dumps(report, ensure_ascii=False, indent=2))
+    emit_json(report, a.json)
     with open(os.path.join(HERE, "reports", "vtabs_config_check.json"), "w", encoding="utf-8") as f:
         json.dump(report, f, ensure_ascii=False, indent=2)
     sys.exit(0 if report.get("verdict") == "PASS" else 1)

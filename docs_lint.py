@@ -772,39 +772,46 @@ def lint(root: Path):
     # 2026-12-03 账本搬家：说明.md 在 assets、账本在 dist，资产目录在候选根下都可能冒出来。
     # 这里查的是「说明.md 目录表声明的文件在不在盘上」，所以判据就一条：有 说明.md。
     # 声明的成品件可能落 dist（同资产名目录），候选域 = 本目录 + 各候选根的同名目录。
-    _bases = asset_dir_candidates(root)
-    seen_assets = set()
-    for b in _bases:
-        for asset in sorted(b.iterdir()):
-            if not asset.is_dir() or asset.name in seen_assets:
-                continue
-            md = asset / "说明.md"
-            if not md.exists():
-                continue
-            seen_assets.add(asset.name)
-            try:
-                md_rel = md.relative_to(root).as_posix()
-            except ValueError:
-                md_rel = str(md)   # root 是兄弟仓外的调用方时别炸，报全路径
-            for i, line in enumerate(
-                    md.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
-                m = re.match(r"^\|\s*`([^`\n]+\.(?:glb|blend|fbx|obj))`", line)
-                if not m:
+    # CI 里资产仓是 sparse 检出（`--filter=blob:none` + 只落 `说明.md`），模型字节
+    # 根本不在盘——这一段的判据必然全红，而红的原因不是声明错了，是没有输入。
+    # 显式跳过并**说出来**：静默 skip 是假绿的另一面（docs/756 的教训）。
+    if os.environ.get("RIGCHECK_DOCSLINT_SKIP_ASSETS") == "1":
+        infos.append("资产 说明.md 目录表检查跳过（RIGCHECK_DOCSLINT_SKIP_ASSETS=1，"
+                     "CI 资产仓是 sparse 检出：模型字节不在盘，判据没有输入）")
+    else:
+        _bases = asset_dir_candidates(root)
+        seen_assets = set()
+        for b in _bases:
+            for asset in sorted(b.iterdir()):
+                if not asset.is_dir() or asset.name in seen_assets:
                     continue
-                tok = m.group(1)
-                if ".." in tok or "~" in tok or "*" in tok:
+                md = asset / "说明.md"
+                if not md.exists():
                     continue
-                toks = [tok]
-                if tok.endswith(".blend/.glb"):
-                    base = tok[: -len(".blend/.glb")]
-                    toks = [base + ".blend", base + ".glb"]
-                for t in toks:
-                    cands = [asset / t, asset / slots.DELIVER_CANON / Path(t).name, root / t]
-                    cands += [bb / asset.name / t for bb in _bases if bb != asset.parent]
-                    if not any(c.exists() for c in cands):
-                        problems.append(
-                            f"{md_rel}:{i} 目录表声明了盘上不存在的文件 "
-                            f"`{t}`——补文件或改这一行（声明不存在的文件比不写更坏）")
+                seen_assets.add(asset.name)
+                try:
+                    md_rel = md.relative_to(root).as_posix()
+                except ValueError:
+                    md_rel = str(md)   # root 是兄弟仓外的调用方时别炸，报全路径
+                for i, line in enumerate(
+                        md.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+                    m = re.match(r"^\|\s*`([^`\n]+\.(?:glb|blend|fbx|obj))`", line)
+                    if not m:
+                        continue
+                    tok = m.group(1)
+                    if ".." in tok or "~" in tok or "*" in tok:
+                        continue
+                    toks = [tok]
+                    if tok.endswith(".blend/.glb"):
+                        base = tok[: -len(".blend/.glb")]
+                        toks = [base + ".blend", base + ".glb"]
+                    for t in toks:
+                        cands = [asset / t, asset / slots.DELIVER_CANON / Path(t).name, root / t]
+                        cands += [bb / asset.name / t for bb in _bases if bb != asset.parent]
+                        if not any(c.exists() for c in cands):
+                            problems.append(
+                                f"{md_rel}:{i} 目录表声明了盘上不存在的文件 "
+                                f"`{t}`——补文件或改这一行（声明不存在的文件比不写更坏）")
 
     # ⑥ 清单条目链接形态（2026-11-29 加）：反引号文件名在 GitHub 上是灰底代码、点不动，
     #    本地看「收录了」、网页上看就是满屏断链。全量清单首列必须是 [x.md](x.md) 链接。
@@ -868,4 +875,8 @@ if __name__ == "__main__":
     import os as _os, sys as _sys
     _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
     from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # GBK 控制台/管道下 print ✓⚠→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
-    raise SystemExit(main())
+    # 传 argv 是有意义的：`main(argv=None)` 一直在读 `argv[0]` 当根目录，但入口
+    # 从来不给——于是 `python docs_lint.py main` 静默地 lint 了 cwd（12-05 实测：
+    # 在 CI 布局里传 main 却报「docs/README.md 不存在」，因为 cwd 是 /tmp/ci4）。
+    # 参数被吃掉比报错更坏：看起来像仓坏了。
+    raise SystemExit(main(_sys.argv[1:]))

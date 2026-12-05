@@ -1,0 +1,117 @@
+# -*- coding: utf-8 -*-
+"""test_code_index.py — 符号/引用反查的判据（R44-F2/F3 落地）
+
+**它钉什么**：
+  ① `symbols` 能在 AST 层找到「函数在哪」（`cmd_brief` 命中的是 run.py 且带行号）；
+  ② `refs` 能答「谁 import 了我」（uv_peek 的 import 边含 flowcheck）、
+     「谁只是字符串提到我」与「哪些 docs 引我」分开报；
+  ③ run.py 模块 import 驱动的脚本（code_index 自己）不被误报成「无入口」；
+  ④ 输出路径是仓内相对（可换机），不是绝对路径；
+  ⑤ 非法正则退化为字面量搜，不崩；
+  ⑥ `run.py symbols/refs` 子命令接线可用（--json 顶层 list/dict）。
+
+跑法：`python _rigcheck\\test_code_index.py`（或 `run.py selftest --only code_index`）
+"""
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+PY = sys.executable
+sys.path.insert(0, str(HERE))
+import code_index  # noqa: E402
+
+FAILS = []
+
+
+def check(name, got, want):
+    if got != want:
+        FAILS.append(f"{name}: got {got!r}, want {want!r}")
+
+
+def check_true(name, cond, detail=""):
+    if not cond:
+        FAILS.append(f"{name}: 条件不成立 {detail}")
+
+
+def run(*argv):
+    return subprocess.run([PY, str(HERE / "run.py")] + list(argv),
+                          capture_output=True, text=True, encoding="utf-8", errors="replace")
+
+
+MODS = code_index.scan_modules(HERE)
+
+# ── ① symbols：函数定位 ──
+hits = code_index.search(MODS, r"^cmd_brief$")
+check("cmd_brief 命中数", len(hits), 1)
+if hits:
+    check("cmd_brief 文件", hits[0]["file"], "run.py")
+    check("cmd_brief 类型", hits[0]["kind"], "def")
+    check_true("cmd_brief 行号>0", hits[0]["line"] > 0)
+    check_true("cmd_brief 带 docstring", "单资产简报" in hits[0]["doc"])
+
+# 模块自身也能被搜到；test_* 默认不出现
+check("默认不含 test_*", any(h["file"].startswith("test_") for h in
+                             code_index.search(MODS, "test_", limit=0)), False)
+check_true("--tests 含 test_*", any(h["file"].startswith("test_") for h in
+                                    code_index.search(MODS, "test_", include_tests=True, limit=0)))
+
+# 中文 docstring 搜（--doc）
+zh = code_index.search(MODS, "超线", in_doc=True, limit=0)
+check_true("docstring 中文可搜", len(zh) > 0)
+
+# ⑤ 非法正则退化
+rx, warn = code_index._compile("(")
+check_true("非法正则给告警", bool(warn))
+check_true("非法正则仍可编译", rx is not None)
+
+# ── ② refs：import 边 / 字符串提及 / docs 三分 ──
+ref_uv = code_index.references("uv_peek", MODS)
+check_true("uv_peek 找到", ref_uv.get("found"))
+check_true("uv_peek 被 flowcheck import", "flowcheck" in ref_uv["importers"], ref_uv["importers"])
+check_true("uv_peek 有字符串提及", len(ref_uv["mentions"]) > 0)
+check_true("uv_peek 被 docs 引用", ref_uv["docs_total"] > 0)
+check_true("refs 文件路径是仓内相对", ref_uv["file"].startswith("_rigcheck/"), ref_uv["file"])
+
+# ③ run.py 模块 import 驱动的不算无入口
+ref_ci = code_index.references("code_index", MODS)
+check_true("code_index 被 run.py import", ref_ci.get("imported_by_run"))
+check_true("code_index 不是 TOOLS 台账件", not ref_ci.get("in_tools"))
+
+# 未知名有候选、不抛
+ref_x = code_index.references("uv_peek_zzz", MODS)
+check("未知目标 found", ref_x.get("found"), False)
+check_true("未知目标给相近候选", isinstance(ref_x.get("candidates"), list))
+
+# 进了 TOOLS 台账但 run.py 不直接调（entry=None）的一次性工具：不冒充子命令
+ref_bs = code_index.references("batch_shots_backfill", MODS)
+check_true("台账件识别", ref_bs.get("in_tools"))
+check_true("entry=None 不被当成子命令", not ref_bs.get("entry"), ref_bs.get("entry"))
+
+# ── ⑥ 子命令接线 ──
+p = run("symbols", "cmd_refs", "--json")
+check("symbols rc", p.returncode, 0)
+try:
+    arr = json.loads(p.stdout)
+    check_true("symbols --json 是 list", isinstance(arr, list) and len(arr) >= 1)
+except json.JSONDecodeError:
+    FAILS.append(f"symbols --json 不是 JSON：{p.stdout[:120]}")
+
+p = run("refs", "uv_peek", "--json")
+check("refs rc", p.returncode, 0)
+try:
+    obj = json.loads(p.stdout)
+    check_true("refs --json 是 dict 且 found", isinstance(obj, dict) and obj.get("found"))
+except json.JSONDecodeError:
+    FAILS.append(f"refs --json 不是 JSON：{p.stdout[:120]}")
+
+p = run("refs", "no_such_script_zzz")
+check("未知脚本 rc=2", p.returncode, 2)
+
+if FAILS:
+    for f in FAILS:
+        print("✗ " + f)
+    print(f"test_code_index：{len(FAILS)} 项未过")
+    sys.exit(1)
+print("test_code_index：全部通过")

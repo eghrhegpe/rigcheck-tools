@@ -1,6 +1,6 @@
 """验证「变体页就地 3D」：点白模变体的 🧊 3D 不跳页、自动勾 S1 图层、切回形变页归还 DOM。
 
-用法：python _rigcheck/v3d_check.py [--asset 千恋万花-朝武芳乃] [--out reports/v3d_check.png]
+用法：python _rigcheck/v3d_check.py [--asset <资产目录名>] [--out reports/v3d_check.png]
 只读浏览器交互，不改交付件；结果以 JSON 打到 stdout。
 """
 import asyncio
@@ -9,11 +9,12 @@ from urllib.parse import quote
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cdp_harness import cdp_session, HERE   # 样板单源见 docs/221
+import target_pick  # 默认查哪一件从 status.json 派生（docs/1017）
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--asset", default="千恋万花-朝武芳乃")
+    ap.add_argument("--asset", default=target_pick.pick("max_parts"))
     ap.add_argument("--out", default=os.path.join(HERE, "reports", "v3d_check.png"))
     ap.add_argument("--serve-port", type=int, default=8201)
     ap.add_argument("--cdp-port", type=int, default=9224)

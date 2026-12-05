@@ -25,39 +25,8 @@ import bpy, os, sys, argparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from riglib import export_glb, nla_add  # noqa: E402  （导出参数/NLA 挂轨唯一实现）
+from tripo_pipeline import cfg as _cfg  # noqa: E402  （每件差异点住在 configs/tripo_pipeline.json，docs/1015）
 
-# ── 配置表：每件的差异点（其余逻辑全共用）──────────────────────────────
-ASSETS = {
-    "千恋万花-丛雨": {
-        "new": ".work/tripo_redo/stageB_sym.blend",
-        "old": ".work/tripo_redo/congyu_tripo_animated.blend",
-        "out": "congyu_sym_animated",
-        "actions": ["idle", "walk_cycle", "angry_01_retarget"],
-        "rig_match": "Congyu_Rig",
-    },
-    "千恋万花-马庭芦花": {
-        "new": ".work/tripo_redo/stageB_sym.blend",
-        "old": ".work/tripo_redo/luhua_tripo_animated.blend",
-        "out": "luhua_sym_animated",
-        "actions": ["idle", "walk_cycle", "afraid_retarget"],
-        "rig_match": "Luhua_Rig",
-    },
-    "千恋万花-鞍马小春": {
-        "new": ".work/tripo_redo/stageB_sym.blend",
-        "old": ".work/tripo_redo/koharu_tripo_animated.blend",
-        "out": "koharu_sym_animated",
-        "actions": ["idle", "walk_cycle", "afraid_retarget"],
-        "rig_match": "Sym_Rig",
-    },
-    "千恋万花-朝武芳乃": {
-        # 芳乃的旧 blend 落在 绑定成品/（不是 .work/tripo_redo/），且骨架名匹配串是 "Sym"
-        "new": ".work/tripo_redo/stageB_sym.blend",
-        "old": "绑定成品/fangnai_tripo_animated.blend",
-        "out": "fangnai_sym_animated",
-        "actions": ["idle", "walk_cycle", "afraid_retarget"],
-        "rig_match": "Sym",
-    },
-}
 # 动作帧长（用于 frame_end = max + 1；与原始脚本的 CYC 表一致）
 CYC = {"idle": 120, "walk_cycle": 60, "afraid_retarget": 63, "angry_01_retarget": 85}
 
@@ -74,9 +43,7 @@ def _argv():
 
 def main():
     a = _argv()
-    if a.asset not in ASSETS:
-        raise SystemExit(f"未知资产 {a.asset!r}；可用：{'、'.join(ASSETS)}")
-    cfg = ASSETS[a.asset]
+    cfg = _cfg(a.asset, "sym")   # 不认识的资产在数据层就报错（列出可用件）
     repo = a.repo or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     asset_root = os.path.join(repo, a.asset)
     NEW_BLEND = os.path.join(asset_root, cfg["new"])

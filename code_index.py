@@ -1,0 +1,261 @@
+# AI生成
+"""code_index.py — 代码级反查：符号在哪（symbols）/ 谁引用了它（refs）。
+
+动机（锐评 R44-F2/F3，2026-12-05）：`_rigcheck` 221 个顶层脚本、57,175 行、1,145 个顶层
+函数，而现役三张图（`run.py --help` 子命令、`rigcheck_tools.TOOLS`、`docs/016` 索引）都停在
+**文件级**；调用关系一半是字符串契约（144 个脚本只被别的脚本以字符串/注释提及），问
+「这个数字在哪算的」「改这个签名会炸谁」只能全仓 grep。本模块补这两条只读通道：
+
+    run.py symbols <正则>     # 顶层函数/类/模块命中（AST，不 import 被执行件）
+    run.py refs <脚本词干>    # import 边 / 字符串提及 / run.py 登记 / docs 引用
+
+口径（写清楚，别当完整调用图）：
+  · import 边只认 AST 的 `import x` / `from x import`；`importlib`、`__import__`、
+    subprocess 起 `x.py` 仍算「字符串提及」——本仓大量脚本是 path-driven，这是事实不是缺陷。
+  · `refs` 的 docs 侧扫 `docs/*.md` 的裸词干出现，不做语义判断。
+  · 只读：不 import 被扫模块、不写任何文件（--json 只打 stdout）。
+
+纯 stdlib，可单跑，也被 `run.py` 以模块 import 驱动（不进 `rigcheck_tools.TOOLS` 台账）。
+"""
+from __future__ import annotations
+
+import argparse
+import ast
+import json
+import re
+import sys
+import warnings
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+
+from rigcheck_util import ensure_utf8_stdio  # noqa: E402  直跑时 ✓/→ 撞 GBK 控制台（docs/143）
+
+_MAX_MENTIONS = 60
+_MAX_DOCS = 12
+
+
+def repo_rel(p: Path, root: Path) -> str:
+    """仓内相对路径（可换机）；仓外回退文件名。"""
+    try:
+        return p.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError:
+        return p.as_posix()
+
+
+def _first_doc_line(node) -> str:
+    d = ast.get_docstring(node) or ""
+    for line in d.strip().splitlines():
+        if line.strip():
+            return " ".join(line.split())[:90]
+    return ""
+
+
+def scan_modules(here: Path = HERE) -> dict:
+    """AST 扫根级 `*.py` → {词干: {path, doc, imports, defs}}。
+
+    解析失败的文件跳过并在 `_parse_errors` 里留名（不静默消失）。
+    """
+    mods, errors = {}, []
+    for p in sorted(here.glob("*.py")):
+        stem = p.stem
+        try:
+            src = p.read_text(encoding="utf-8", errors="replace")
+            # 存量脚本里有非法转义串（Path 字面量），ast.parse 会往 stderr 喷 SyntaxWarning
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                tree = ast.parse(src)
+        except (SyntaxError, ValueError) as e:
+            errors.append(f"{p.name}: {e}")
+            continue
+        imports = set()
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Import):
+                for a in n.names:
+                    imports.add(a.name.split(".")[0])
+            elif isinstance(n, ast.ImportFrom) and n.level == 0 and n.module:
+                imports.add(n.module.split(".")[0])
+        defs = []
+        for n in tree.body:
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                kind = "class" if isinstance(n, ast.ClassDef) else "def"
+                defs.append({"name": n.name, "kind": kind,
+                             "line": n.lineno, "doc": _first_doc_line(n)})
+        mods[stem] = {
+            "path": p,
+            "doc": _first_doc_line(tree),
+            "imports": sorted(i for i in imports if i != stem),
+            "defs": defs,
+            "text": src,
+        }
+    mods["_parse_errors"] = errors
+    return mods
+
+
+def _compile(pattern: str):
+    try:
+        return re.compile(pattern, re.I), None
+    except re.error as e:
+        return re.compile(re.escape(pattern), re.I), f"正则不合法（{e}），已按字面量搜"
+
+
+def search(mods: dict, pattern: str, in_doc: bool = False,
+           include_tests: bool = False, limit: int = 40) -> list:
+    """按名字（`in_doc=True` 时并搜 docstring）找模块/函数/类。"""
+    rx, _ = _compile(pattern)
+    hits = []
+    for stem, m in mods.items():
+        if stem == "_parse_errors" or (not include_tests and stem.startswith("test_")):
+            continue
+        if rx.search(stem) or (in_doc and rx.search(m["doc"])):
+            hits.append({"file": stem + ".py", "line": 1, "kind": "module",
+                         "name": stem, "doc": m["doc"]})
+        for d in m["defs"]:
+            if rx.search(d["name"]) or (in_doc and rx.search(d["doc"])):
+                hits.append({"file": stem + ".py", "line": d["line"], "kind": d["kind"],
+                             "name": d["name"], "doc": d["doc"]})
+    hits.sort(key=lambda x: (x["file"], x["line"]))
+    return hits[:limit] if limit and limit > 0 else hits
+
+
+def _run_subcommands(run_py: Path) -> set:
+    """从 run.py 文本取子命令名（不执行 argparse）。"""
+    try:
+        text = run_py.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return set()
+    return set(re.findall(r'add_parser\(\s*"([a-z0-9-]+)"', text))
+
+
+def _tools_entry() -> dict:
+    """`rigcheck_tools.TOOLS`：{脚本词干: entry}；导入失败返回空（单独 checkout 工具仓时正常）。"""
+    try:
+        import rigcheck_tools
+        return {m["file"][:-3]: m.get("entry") for m in rigcheck_tools.TOOLS.values()}
+    except Exception:  # noqa: BLE001 —— 台账是纯数据，读不到只影响登记一栏
+        return {}
+
+
+def references(target: str, mods: dict, root: Path = ROOT) -> dict:
+    """反查一个脚本词干：import 边 / 字符串提及 / 入口登记 / docs 引用。"""
+    stem = Path(target).stem
+    mods_wo = {k: v for k, v in mods.items() if k != "_parse_errors"}
+    if stem not in mods_wo:
+        cands = sorted(k for k in mods_wo if stem in k)
+        return {"target": target, "found": False, "candidates": cands}
+    importers, mentions = [], []
+    pat = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(stem)}(?![A-Za-z0-9_])")
+    for other, m in mods_wo.items():
+        if other == stem:
+            continue
+        if stem in m["imports"]:
+            importers.append(other)
+        for no, line in enumerate(m["text"].splitlines(), 1):
+            if pat.search(line):
+                mentions.append((other, no))
+                if len(mentions) >= _MAX_MENTIONS:
+                    break
+        if len(mentions) >= _MAX_MENTIONS:
+            break
+    entry = _tools_entry().get(stem)
+    if entry is None and stem in _run_subcommands(root / "_rigcheck" / "run.py"):
+        entry = stem
+    imported_by_run = stem in ((mods_wo.get("run") or {}).get("imports") or [])
+    docs_all = []
+    for d in sorted((root / "docs").glob("*.md")):
+        try:
+            if pat.search(d.read_text(encoding="utf-8", errors="replace")):
+                docs_all.append(d.name)
+        except OSError:
+            continue
+    return {
+        "target": target, "found": True, "file": repo_rel(mods_wo[stem]["path"], root),
+        "doc": mods_wo[stem]["doc"],
+        "entry": entry,
+        "in_tools": stem in _tools_entry(),
+        "imported_by_run": imported_by_run,
+        "importers": sorted(importers),
+        "mentions": mentions,
+        "docs": docs_all[:_MAX_DOCS],
+        "docs_total": len(docs_all),
+    }
+
+
+def _emit_symbols(args, mods) -> int:
+    rx, warn = _compile(args.pattern)
+    if warn:
+        print(f"· {warn}")
+    hits = search(mods, args.pattern, in_doc=args.doc,
+                  include_tests=args.tests, limit=args.limit)
+    if args.json:
+        print(json.dumps(hits, ensure_ascii=False, indent=1))
+    elif not hits:
+        print(f"没有命中「{args.pattern}」（名字；加 --doc 也搜 docstring，--tests 含 test_*）")
+    else:
+        print(f"命中 {len(hits)} 个符号（名字{'+docstring' if args.doc else ''}；"
+              f"文件:行  类型  名字  首行 docstring）：")
+        for h in hits:
+            print(f"  {h['file']}:{h['line']}  {h['kind']:<7} {h['name']:<28} {h['doc']}")
+    return 0 if hits else 2
+
+
+def _emit_refs(args, mods) -> int:
+    info = references(args.target, mods, Path(args.root))
+    if args.json:
+        print(json.dumps(info, ensure_ascii=False, indent=1))
+        return 0 if info.get("found") else 2
+    if not info.get("found"):
+        print(f"× 没有脚本叫「{args.target}」。相近：{', '.join(info['candidates'][:10]) or '无'}")
+        return 2
+    print(f"== {info['target']} == {info['file']}")
+    if info["doc"]:
+        print(f"   docstring: {info['doc']}")
+    if info["in_tools"]:
+        print(f"   入口: TOOLS 台账（entry={info['entry']}）")
+    elif info["entry"]:
+        print(f"   入口: run.py 子命令 {info['entry']}")
+    elif info["imported_by_run"]:
+        print("   入口: run.py 模块 import 驱动（子命令见 run.py --help；模块改名会当场 ImportError）")
+    else:
+        print("   入口: 无 run.py 登记（独立 CLI / 被引用 / 一次性件；用户要自己敲 python x.py）")
+    if info["importers"]:
+        print(f"   import 边（AST）{len(info['importers'])}: " + ", ".join(info["importers"]))
+    else:
+        print("   import 边（AST）: 无——按路径/字符串驱动，IDE 跳不到这里")
+    if info["mentions"]:
+        print(f"   字符串/注释提及 {len(info['mentions'])} 处（文件:行，封顶 {_MAX_MENTIONS}）:")
+        for f, no in info["mentions"][:15]:
+            print(f"     {f}.py:{no}")
+        if len(info["mentions"]) > 15:
+            print(f"     …… 其余 {len(info['mentions']) - 15} 处略")
+    print(f"   docs 引用 {info['docs_total']} 篇"
+          + ("：" + " ".join(info["docs"]) if info["docs"] else ""))
+    return 0
+
+
+def main(argv=None) -> int:
+    ensure_utf8_stdio()  # 直跑 `python code_index.py` 时 ✓/→ 撞 GBK 控制台（docs/143）
+    ap = argparse.ArgumentParser(description="代码级反查：symbols / refs（只读）")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("symbols", help="顶层函数/类/模块名反查（AST）")
+    s.add_argument("pattern")
+    s.add_argument("--doc", action="store_true", help="docstring 也参与匹配")
+    s.add_argument("--tests", action="store_true", help="含 test_* 脚本")
+    s.add_argument("--limit", type=int, default=40, help="封顶条数，0=全部")
+    s.add_argument("--json", action="store_true")
+    r = sub.add_parser("refs", help="谁 import / 提到 / 登记了这个脚本，哪些 docs 引它")
+    r.add_argument("target")
+    r.add_argument("--root", default=str(ROOT), help="仓库根（扫 docs/ 用）")
+    r.add_argument("--json", action="store_true")
+    args = ap.parse_args(argv)
+    mods = scan_modules(HERE)
+    for e in mods.get("_parse_errors") or []:
+        print(f"· 解析失败跳过：{e}", file=sys.stderr)
+    if args.cmd == "symbols":
+        return _emit_symbols(args, mods)
+    return _emit_refs(args, mods)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

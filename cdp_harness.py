@@ -37,6 +37,7 @@ import contextlib
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -54,7 +55,112 @@ except ImportError:
 
 HERE = os.path.dirname(os.path.abspath(__file__))          # _rigcheck
 REPO = os.path.dirname(HERE)
-EDGE = os.environ.get("EDGE", r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
+# 浏览器发现（12-05）：原先硬编码 Windows Edge 路径 —— 于是整组「真浏览器契约/截图」脚本
+# 在 Linux（云端第一跳、CI）上全部直接 sys.exit，前端等于没有可跑的闸门。
+# 口径：显式 env > PATH 里的常见名 > Windows/macOS 安装位。EDGE 仍作兼容名保留。
+_BROWSER_ENVS = ("RIGCHECK_BROWSER", "EDGE", "CHROME_PATH", "CHROMIUM_PATH")
+# 顺序即偏好：Chrome 系在前，Edge 垫底。理由不是口味——GitHub runner 自带
+# microsoft-edge 158，它在这个镜像里起不来（12-05 实测：dbus 刷屏 + CDP 永不就绪），
+# 而 google-chrome 正常。Windows 作者机的 PATH 里本来就没有 chrome，仍落到 Edge 安装位。
+_BROWSER_NAMES = ("google-chrome", "google-chrome-stable", "chrome",
+                  "chromium", "chromium-browser",
+                  "msedge", "microsoft-edge", "microsoft-edge-stable")
+_BROWSER_PATHS = (
+    r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+    r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+    r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+    r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+)
+
+
+def browser_candidates():
+    """全部候选，按偏好排序、去重。挑一个就用第一个；起不来就顺次换下一个。"""
+    import shutil
+    out = []
+    for ev in _BROWSER_ENVS:
+        p = os.environ.get(ev)
+        if p and os.path.isfile(p) and p not in out:
+            out.append(p)
+    for name in _BROWSER_NAMES:
+        w = shutil.which(name)
+        if w and w not in out:
+            out.append(w)
+    for p in _BROWSER_PATHS:
+        if os.path.isfile(p) and p not in out:
+            out.append(p)
+    return out
+
+
+def find_browser():
+    """返回首选候选；找不到 → None（调用方给可操作报错）。"""
+    cands = browser_candidates()
+    return cands[0] if cands else None
+
+
+EDGE = find_browser() or ""
+
+
+def browser_died_message(errlog_path, lines=20, exe=None):
+    """CDP 没起来时的报错必须是可归因的：哪个浏览器、什么版本、它自己说了什么。"""
+    try:
+        with open(errlog_path, encoding="utf-8", errors="replace") as f:
+            tail = "".join(f.readlines()[-lines:]).strip()
+    except Exception as e:                      # 日志都没了也要说清
+        tail = f"（读不到浏览器日志：{e}）"
+    exe = exe or EDGE
+    ver = ""
+    try:
+        ver = subprocess.run([exe, "--version"], capture_output=True, text=True,
+                             timeout=20).stdout.strip()
+    except Exception as e:            # 说不出版本也要说出来，别让报错缺一截
+        ver = f"（--version 取不到：{e}）"
+    return (f"headless 浏览器 CDP 未就绪（20s）：{exe or '（未找到）'} {ver}\n"
+            f"  常见原因：沙箱（加 --no-sandbox）/ /dev/shm 太小（--disable-dev-shm-usage）"
+            f" / 无 GPU 时 WebGL 起不来（swiftshader 参数已在用）\n"
+            f"  浏览器 stderr 末 {lines} 行：\n{tail}")
+
+
+def _spawn_and_wait(cand, cdp_port, window, prefix, ready_timeout=20):
+    """起一个候选浏览器并等 CDP 就绪。成功 (proc, errlog, udd, "")，失败 (None, None, None, 归因)。
+
+    每个候选各自一个 user-data-dir 与日志：失败的那台要能独立归因，
+    不能被下一台的成功掩盖，也不能泄漏临时目录给下一台。
+    """
+    udd = tempfile.mkdtemp(prefix=f"edge{prefix}_")
+    # root 下 Chromium 拒绝启动（容器/CI 的常见形态）——按 uid 判，不靠环境变量开关
+    # 无 GPU 的 Linux/容器里 Chromium 起不来 WebGL（THREE.WebGLRenderer 直接抛
+    # "Error creating WebGL context"）——Windows Edge 有硬件 GL，所以这个坑只在新平台出现。
+    # SwiftShader 软件光栅是官方给 headless 的路；新内核需显式允许（--enable-unsafe-swiftshader）。
+    extra = ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
+    # 沙箱：root（容器）与 CI runner 上都常因 user namespace 受限而秒退，报错只有一句
+    # 「CDP 未就绪」。CI 环境不加沙箱只影响这台一次性机器，不影响用户数据。
+    if ((hasattr(os, "geteuid") and os.geteuid() == 0)
+            or os.environ.get("CI") or os.path.exists("/.dockerenv")):
+        extra += ["--no-sandbox", "--disable-dev-shm-usage"]
+    # stderr 落文件而不是 DEVNULL：否则「Chrome 为什么死」被删掉，只剩一句「CDP 未就绪」
+    errlog = tempfile.NamedTemporaryFile(prefix=f"edge{prefix}_", suffix=".log", delete=False)
+    proc = subprocess.Popen([cand, "--headless", "--disable-gpu", *extra,
+                             f"--remote-debugging-port={cdp_port}", f"--user-data-dir={udd}",
+                             "--no-first-run", "--no-default-browser-check",
+                             f"--window-size={window}", "about:blank"],
+                            stdout=subprocess.DEVNULL, stderr=errlog)
+    if wait_http(f"http://127.0.0.1:{cdp_port}/json",
+                 lambda ts: any(t.get("type") == "page" for t in ts), ready_timeout):
+        return proc, errlog, udd, ""
+    why = browser_died_message(errlog.name, exe=cand).replace("（20s）", f"（{ready_timeout}s）")
+    proc.terminate()
+    try:
+        proc.wait(timeout=5)
+    except Exception:
+        proc.kill()
+    try:
+        errlog.close()
+    except Exception as e:            # 关不了日志不影响归因，但要留痕（否则等于静默）
+        print(f"[cdp] 关浏览器日志失败：{e}", file=sys.stderr)
+    shutil.rmtree(udd, ignore_errors=True)   # 失败那台的临时 profile 立刻清掉，别堆在 /tmp
+    return None, None, None, why
 
 # 视口单一源（2026-12-04）：headless Edge 的 --window-size 偶发被忽略，退化成 500×320；
 # 而旧脚本里 emulate 默认值 1500×1150 又比用户真实浏览器宽（系统缩放下约 1280 CSS px），
@@ -188,28 +294,46 @@ async def cdp_session(serve_port, cdp_port, *, with_serve=True, serve_cmd=None,
     viewport=(w,h) 可选：给了就在 yield 前显式锁视口（推荐出图脚本用，绕开
     --window-size 被 Edge 忽略的坑）；不给则保持旧行为，脚本自己调 emulate()。
     """
-    if not os.path.isfile(EDGE):
-        sys.exit(f"找不到 Edge：{EDGE}（设环境变量 EDGE 指定）")
+    cands = browser_candidates()
+    if not cands:
+        sys.exit("找不到无头浏览器：设 RIGCHECK_BROWSER（或 EDGE）指向 chrome/chromium/edge "
+                 "可执行文件；PATH 里已找过 google-chrome/chromium/msedge")
     serve = None
     if with_serve:
+        # 端口已被占 = 上一次的 serve 没退干净（Ctrl-C / 超时被杀）。旧实现会照常起新的、
+        # 新进程 bind 失败、检查连上**旧进程**——旧进程的 env/根目录可能完全是另一套，
+        # 于是「绿」得莫名其妙（12-05 夹具首跑就撞上：连的是没注入夹具的旧服务）。
+        with socket.socket() as _s:
+            _s.settimeout(0.5)
+            if _s.connect_ex(("127.0.0.1", serve_port)) == 0:
+                sys.exit(f"端口 {serve_port} 已被占用（旧 serve 未退？）：先停掉它，"
+                         f"或用 --serve-port 换一个")
         serve = subprocess.Popen(
             serve_cmd or [sys.executable, os.path.join(HERE, "viewer_serve.py"),
                           "--port", str(serve_port)],
             cwd=serve_cwd or (HERE if serve_cmd else REPO),
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    udd = tempfile.mkdtemp(prefix=f"edge{prefix}_")
-    edge = subprocess.Popen([EDGE, "--headless", "--disable-gpu",
-                             f"--remote-debugging-port={cdp_port}", f"--user-data-dir={udd}",
-                             "--no-first-run", "--no-default-browser-check",
-                             f"--window-size={window}", "about:blank"],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    edge = errlog = None
+    failures = []
+    udd = None
+    for cand in cands:
+        proc, log, udd_try, why = _spawn_and_wait(cand, cdp_port, window, prefix)
+        if proc:
+            edge, errlog, udd = proc, log, udd_try
+            if cand != EDGE:
+                print(f"[cdp] 用 {cand}（首选起不来，已顺延）", file=sys.stderr)
+            break
+        failures.append(why)
+    if edge is None:
+        # 逐个都试过：把每台的归因一起贴出来，别让人猜是哪台、为什么
+        sys.exit("没有候选浏览器能起来（共试 %d 个）：\n%s" % (len(cands), "\n".join(failures)))
     try:
         if with_serve and not wait_http(f"http://127.0.0.1:{serve_port}/api/status",
                                         lambda d: d.get("assets"), 20):
             sys.exit("临时 serve 未就绪")
         if not wait_http(f"http://127.0.0.1:{cdp_port}/json",
                          lambda ts: any(t.get("type") == "page" for t in ts), 20):
-            sys.exit("headless Edge 的 CDP 未就绪")
+            sys.exit(browser_died_message(errlog.name))
         page = next(t for t in http_json(f"http://127.0.0.1:{cdp_port}/json")
                     if t.get("type") == "page")
         async with websockets.connect(page["webSocketDebuggerUrl"], max_size=None) as ws:
@@ -220,6 +344,11 @@ async def cdp_session(serve_port, cdp_port, *, with_serve=True, serve_cmd=None,
                 await cdp.emulate(*viewport)
             yield cdp
     finally:
+        if errlog is not None:
+            try:
+                errlog.close()
+            except Exception as e:    # 同上：收摊失败要说，不静默
+                print(f"[cdp] 关浏览器日志失败：{e}", file=sys.stderr)
         edge.terminate()
         try:
             edge.wait(timeout=5)

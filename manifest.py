@@ -19,7 +19,10 @@ import sys
 from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rigcheck_util import resolve  # noqa: E402  （读数路径读侧对偶：仓内相对/历史绝对都吃，docs/217）
+from rigcheck_util import resolve, atomic_write_text  # noqa: E402  （读数路径读侧对偶 + 原子写，docs/217 / R43-F3）
+
+# asset.json 形态版本（R43-F3）：缺省=0（R43 前的老件）。改结构时 bump 并在读侧做迁移。
+ASSET_SCHEMA = 1
 
 
 def _die(msg):
@@ -34,12 +37,161 @@ def _die(msg):
     raise SystemExit(2)
 
 
+# ── asset.json 字段契约（12-05）：只校**形状**，不校业务值 ─────────────────────
+# 现状快照（rigcheck-dist 8 本真账全量扫描，12-05）：13 个顶层键，asset/kind/source/
+# generated/files/bind/known_limits/geometry/rig/checks/status/refs 8/8 全有，
+# reasons 6/8，schema 仅新写件有（老件缺 = 0）。下面这张表就是那份读数的固化。
+#
+# 为什么现在补：`ASSET_SCHEMA` 从 R43-F3 埋到今天，全仓**没有一处读它**；scan_asset /
+# docgen / viewer 三个读侧各自认字段，谁写错类型都只能等下游炸或静默成 0。
+# 口径三条：
+#   1. 已知键类型错 = 错（rc 2，不落盘）——类型是客观的，不存在「这次例外」；
+#   2. 未知键 = 提醒不阻断——形状会演进（vrm_spring 12-02 才加），不能把演进判成故障；
+#   3. 缺 required = 错——下游按这些键取数，少一个就是半份账。
+_REQUIRED_TOP = {
+    "asset": str, "kind": str, "source": str, "generated": str,
+    "files": dict, "bind": str, "known_limits": list,
+    "geometry": dict, "rig": dict, "checks": dict, "status": str, "refs": dict,
+}
+_OPTIONAL_TOP = {"reasons": list, "schema": int}
+_FILE_STR = ("blend", "glb", "vrm", "gen_fbx", "gen_obj", "gen_outfit", "gen_version",
+             "primary_outfit", "stage", "stage_gen", "vrm_spring", "deliverable_lost",
+             "blend_sha", "glb_sha", "vrm_sha", "vrm_spring_sha", "sha_src", "sha_stamped")
+_FILE_NUM = ("blend_mb", "glb_mb", "vrm_mb", "vrm_spring_mb")
+_FILE_DICT = ("outfits", "archived")
+_GEO_INT = ("vertices", "triangles", "materials", "images")
+_GEO_NUM = ("height_m",)
+_GEO_LIST = ("up_extent",)
+_RIG_INT = ("skins", "joints", "max_influences", "unweighted_vertices", "morph_targets")
+_RIG_LIST = ("weight_sum_range", "animations")
+# 服装子块是「整套账的迷你版」：deliver --outfit 写的形状必须与顶层同校（docs/715）
+# 服装子块会写 reasons（顶层同名字段在 _OPTIONAL_TOP）：子块自己的判词列表，
+# 不登记就会被当「契约外键」——12-05 实测 --outfit 路径每次都刷两行提醒。
+_BLOCK_EXTRA = {"bind": str, "status": str, "generated": str,
+                "known_limits": list, "checks": dict, "geometry": dict, "rig": dict,
+                "reasons": list}
+
+
+def _type_ok(v, spec) -> bool:
+    """JSON 的 true/false 在 Python 里是 int 的子类——数字位不许被 bool 冒充。"""
+    if spec is int:
+        return isinstance(v, int) and not isinstance(v, bool)
+    if spec is float:
+        return isinstance(v, (int, float)) and not isinstance(v, bool)
+    return isinstance(v, spec)
+
+
+def _shape(block, spec: dict, path: str, errs: list, warns: list, extra_ok=True,
+           nullable=frozenset()):
+    """按 spec 校一个 dict 段；未登记的键只提醒（口径 2）。
+
+    `nullable` 里的键值是 None 时跳过（None 在这里是一个**有意义的取值**：该形态不存在），
+    但仍算「已登记」——不能借 nullable 免掉契约外键提醒。
+    """
+    for k, want in spec.items():
+        if k in block and block[k] is None and k in nullable:
+            continue
+        if k in block and not _type_ok(block[k], want):
+            errs.append(f"{path}.{k}: 期望 {want.__name__}，实际 "
+                        f"{type(block[k]).__name__}"
+                        f"{'（null）' if block[k] is None else ''}")
+    if extra_ok:
+        for k in block:
+            if k not in spec:
+                warns.append(f"{path}.{k}：契约外键（形状演进请同步 validate_ledger）")
+
+
+def validate_ledger(doc, path: str = "<doc>", require_full: bool = True):
+    """→ (errors, warnings)。errors 非空时调用方**必须不落盘**（R21-F4 同律）。
+
+    `require_full=False` 给外科式补写（--stage / --ref-art / --stamp-sha）用：只校
+    「在场键的类型」，不要求整份账齐全——那些入口的契约是「只动一格」，强求 kind/files
+    会把老账的一次阶段回填变成一次整账重写（test_manifest_schema_only_on_full_build_not_surgical
+    守的就是这条边界）。整份交付仍走严格要求。
+    """
+    errs, warns = [], []
+    if not isinstance(doc, dict):
+        return [f"{path}: 顶层不是对象（实际 {type(doc).__name__}）"], warns
+    for k, want in _REQUIRED_TOP.items():
+        if k not in doc:
+            if require_full:
+                errs.append(f"{path}: 缺必需键 {k}")
+        elif not _type_ok(doc[k], want):
+            errs.append(f"{path}.{k}: 期望 {want.__name__}，实际 {type(doc[k]).__name__}")
+    _shape({k: doc[k] for k in _OPTIONAL_TOP if k in doc}, _OPTIONAL_TOP, path, errs, warns)
+    for k in doc:
+        if k not in _REQUIRED_TOP and k not in _OPTIONAL_TOP:
+            warns.append(f"{path}.{k}：契约外键（形状演进请同步 validate_ledger）")
+
+    files = doc.get("files")
+    if isinstance(files, dict):
+        _file_block_shape(files, f"{path}.files", errs, warns)
+
+    geo = doc.get("geometry")
+    if isinstance(geo, dict):
+        _shape(geo, {**{k: int for k in _GEO_INT}, **{k: float for k in _GEO_NUM},
+                     **{k: list for k in _GEO_LIST}}, f"{path}.geometry", errs, warns)
+
+    rig = doc.get("rig")
+    if isinstance(rig, dict):
+        _shape(rig, {**{k: int for k in _RIG_INT}, **{k: list for k in _RIG_LIST}},
+               f"{path}.rig", errs, warns)
+
+    checks = doc.get("checks")
+    if isinstance(checks, dict):
+        for k, v in checks.items():
+            if not isinstance(v, dict):
+                errs.append(f"{path}.checks.{k}: 期望 dict（判词段），实际 {type(v).__name__}")
+
+    refs = doc.get("refs")
+    if isinstance(refs, dict):
+        if "character_art" in refs and not isinstance(refs["character_art"], str):
+            errs.append(f"{path}.refs.character_art: 期望 str")
+        if "outfits" in refs and not isinstance(refs["outfits"], dict):
+            errs.append(f"{path}.refs.outfits: 期望 dict")
+    return errs, warns
+
+
+# files 段里「没有就是 null」的键：件指针与体积。只交付 GLB 的件 blend 真是 null，
+# 把它判成类型错会逼调用方编一个 ""（假指针）或「0 MB」（假体积）。字符串元数据
+# （stage / primary_outfit / sha_src 等）不在其中：那些缺了是还没登记，不是不存在。
+_NULLABLE_FILE = ({"blend", "glb", "vrm", "gen_fbx", "gen_obj"} | set(_FILE_NUM))
+
+
+def _file_block_shape(block: dict, path: str, errs: list, warns: list):
+    """files 段（顶层或服装子块）同一套形状；服装子块额外带 bind/status/checks 等整账键。"""
+    spec = {**{k: str for k in _FILE_STR}, **{k: float for k in _FILE_NUM},
+            **{k: dict for k in _FILE_DICT}}
+    _shape(block, spec, path, errs, warns, nullable=_NULLABLE_FILE)
+
+    outfits = block.get("outfits")
+    if isinstance(outfits, dict):
+        for name, sub in outfits.items():
+            if not isinstance(sub, dict):
+                errs.append(f"{path}.outfits.{name}: 期望 dict（服装子块），实际 {type(sub).__name__}")
+                continue
+            # nullable 要一起传：子块和顶层是「同一套形状」，顶层放行 blend:null，
+            # 子块也必须放行——不然只交付 GLB 的服装子块永远落不了盘（12-05 实测）。
+            _shape(sub, {**spec, **_BLOCK_EXTRA}, f"{path}.outfits.{name}", errs, warns,
+                   nullable=_NULLABLE_FILE)
+
+
+def _enforce_contract(doc, path: str, require_full: bool = True):
+    """落盘前闸门：错误不写、提醒照写（rc 2 由 _die 负责）。"""
+    errs, warns = validate_ledger(doc, path, require_full=require_full)
+    for w in warns:
+        print("· " + w)
+    if errs:
+        _die(f"× asset.json 不符合字段契约，未落盘（{path}）：\n"
+             + "\n".join("  - " + e for e in errs)
+             + "\n  口径见 manifest.py `validate_ledger`；存量账问题先修账再补写。")
+
+
 def load(p):
     if not p or not os.path.exists(p):
         return None
     with open(p, encoding="utf-8") as f:
         return json.load(f)
-
 
 def _fsha(p):
     """交付件在**固化这一刻**的内容指纹（分块读，纯 stdlib）。
@@ -86,8 +238,9 @@ def _rewrite_preserving(path, mutate):
     txt = json.dumps(doc, ensure_ascii=False, indent=ind or 2).replace("\n", nl)
     if not raw.endswith("\n"):
         txt = txt.rstrip("\r\n")
-    with open(path, "w", encoding="utf-8", newline="") as f:
-        f.write(txt)
+    _enforce_contract(doc, path, require_full=False)   # 12-05：外科式补写不许把坏形状写深一层
+    # R43-F3：原子落盘（原 write 非原子——中途崩会把 asset.json 写成半截）
+    atomic_write_text(path, txt, newline="")
     return doc
 
 
@@ -243,6 +396,12 @@ def _norm(p):
     """
     if not p:
         return p
+    # 外平台绝对路径（POSIX 上的 `Z:/…`、`Z:\…`）：本机 os.path 不认它是绝对，
+    # abspath 会把它当**相对**路径拼上 CWD → 产出 `_rigcheck/Z:/not/our/x.glb`
+    # 这种伪相对路径写进权威账本（Linux 云端复现，12-05）。与下面「跨盘符 ValueError
+    # 保留原样」同一口径：求不出相对就不改写。Windows 上 `Z:/…` 本来就进不了这个分支。
+    if os.name != "nt" and re.match(r"^[A-Za-z]:[\\/]", p):
+        return p
     absp = os.path.abspath(p)
     norm = os.path.normcase(absp)
     try:
@@ -347,9 +506,140 @@ def _apply_ref_edits(refs, ref_art, ref_views):
             _die(f"--ref-view 未知 KEY={key!r}（可用：character_art / {'/'.join(sorted(_VIEW_KEYS))}）")
 
 
-def main():
+def _checks_from_probe(probe, src_path):
+    """→ `checks` 段落（deform_probe / 可选 deform_pose）。搬自 main，逻辑逐字未改。
+
+    只读入参：`probe` 是 glb_probe 的 JSON，`src_path` 只用于 `src_report` 追源。
+    独立成函数不是为了短：这里 8 处「别低报」的口径注释（180 / 181 / R38-F6 /
+    R39-F1）混在 767 行里没人会读到，读不到就会再犯一次。
+    """
+    if not probe:
+        return {}          # 没传 --probe 与「传了空文件」同义：不产段
+    out = {}
+    # 180：worst 是「最坏前几条」，把它们的 gt_edge 相加当「超线边总数」会低报 3.6~16 倍
+    # （实测 8 件：独角兽 1,545 显示 vs 6,247 真值、祭 6,625 vs 105,733）。
+    # 真值在探针的 all_poses（截断前全量），固化成 over_total 随读数一起走。
+    _ap = probe.get("all_poses") or []
+    # 读数出处（R38-F6）：新报告自带 measured_from；存量报告没有该字段时按 blend 路径判
+    # （glb_probe 把 blend 回填成 GLB 路径，故「.glb 结尾」= GLB 侧）。判不出就 None，
+    # 不猜——宁可在 status 里显示「来源未记」也不给一个看起来确定的假来源。
+    _mf = probe.get("measured_from")
+    if not _mf:
+        _b = str(probe.get("blend") or "").lower()
+        _mf = "glb" if _b.endswith(".glb") else ("blend" if _b else None)
+    # 峰值同族补第二个数（12-01 审计）：worst 按 gt_edge 排序截断，`worst[0].max_mm` 是
+    # 「撕边最多姿态的峰值」而非全量峰值——8 件实测 7 件低报（芳乃 64.87 vs 真 139.31）。
+    _pk = peak_of(_ap)
+    out["deform_probe"] = {
+        "armature": probe.get("armature"),
+        # 判据版本随读数走（R39-F1）：探针侧的探针版本，固化后 status 才能报「判据漂移」。
+        "tool_rev": probe.get("tool_rev"),
+        # 读数「从哪儿量的」＋「哪些形变引擎里没有」（R38-F6）：此前 non_exported_modifiers
+        # 在探针侧采集、stdout 里明写「读数偏乐观」，固化时整段丢弃 → asset.json 看不出
+        # 这份 over_total/peak_mm 是 .blend 侧读数，交付通道里没有任何痕迹能揭穿它。
+        "measured_from": _mf,
+        "non_exported_modifiers": [
+            {"mesh": x.get("mesh"), "type": x.get("type")}
+            for x in (probe.get("non_exported_modifiers") or []) if isinstance(x, dict)
+        ][:8],
+        "double_deform_fixed": probe.get("double_deform_fixed") or [],
+        # 偏乐观 = .blend 侧读数 + 存在不随 GLB 走的修改器。给一个显式词，consumer 不用
+        # 自己拿两个字段拼判据（status 会据此点名要求重跑 deliver）。
+        **({"readout_caveat": "blend_side_optimistic"}
+           if (_mf != "glb" and probe.get("non_exported_modifiers")) else {}),
+        "poses_run": probe.get("poses_run"),
+        "failed_poses": probe.get("failed_poses"),
+        "over_total": sum((r.get("gt_edge") or 0) for r in _ap) if _ap else None,
+        "over_poses_listed": len(_ap) or None,
+        **({"peak_mm": _pk.get("max_mm"), "peak_bone": _pk.get("bone"),
+            "peak_axis": _pk.get("axis"), "peak_deg": _pk.get("deg"),
+            "peak_gt_edge": _pk.get("gt_edge")} if _pk else {}),
+        # 出处随数走（181）：存量件吃过亏——报告按「件」命名（unicorn_tripo / probe_frame_*），
+        # 按 reports/<asset>_deform.json 猜会认错轮次
+        "src_report": os.path.basename(src_path),
+        "probe_generated": probe.get("generated"),
+        # 旋转被约束接管（Rigify 的 DEF 骨）的次数：>0 说明这份工程的形变数字不完整，
+        # 不是资产坏，是量错了对象——得用 glb_probe.py 量导出的 GLB。
+        "poses_blocked": probe.get("poses_blocked") or 0,
+        "blocked_bones": probe.get("blocked_bones") or [],
+        "gate_mm": probe.get("gate_mm"),
+        "height_m": probe.get("height_m"),
+        "worst": probe.get("worst", [])[:5],
+        "bone_axis_outside": [
+            {"bone": b["bone"], "outside": b["outside"], "stations": b["stations"],
+             "max_dist_mm": b["max_dist_mm"]}
+            for b in probe.get("bone_axis", []) if b["outside"] > 0
+        ][:6],
+        "roll_flags": probe.get("roll_flags", [])[:6],
+    }
+    # 命名复合姿态（P2）：多骨同时摆，对接 forge 的绑定验收口径。
+    # 单独成节，不并进 deform_probe 的 worst（那是单骨扫描）。
+    np_runs = [r for r in probe.get("named_poses", []) if "gt_edge" in r]
+    np_skipped = probe.get("named_pose_skipped") or 0
+    if np_runs or np_skipped:
+        # 一个姿态都没匹配到也要留痕：否则「0/48 通过」和「根本没跑」在 asset.json 里长得一样。
+        out["deform_pose"] = {
+            "named_pose_runs": probe.get("named_pose_runs"),
+            "named_pose_failed": probe.get("named_pose_failed"),
+            "named_pose_skipped": np_skipped,
+            "named_pose_blocked": probe.get("named_pose_blocked") or 0,
+            # 同一份探针报告出来的，版本号跟 deform_probe 走（R39-F1）。
+            "tool_rev": probe.get("tool_rev"),
+            "worst": sorted(np_runs,
+                            key=lambda r: (r["gt_edge"], r["max_mm"]), reverse=True)[:5],
+        }
+    return out
+
+def _checks_from_anim(anim):
+    """→ `checks` 段落（anim_probe）。搬自 main，逻辑逐字未改。
+
+    逐边跨帧最坏是动作侧真值（anim_probe 已算，manifest 原先整段丢掉）；
+    `frames` 与 `frames_sampled` 双写是存量兼容——app.js 曾把「采样帧数」当
+    「全片帧数」标（180 的教训），键名里的 sampled 就是那次的疤。
+    """
+    if not anim:
+        return {}
+    out = {}
+    frames = anim.get("frames", [])
+    # 180：逐边跨帧最坏是动作侧真值（anim_probe L118-124 已算，manifest 原先丢掉不固化）；
+    # by_action[k].frames 只是「采样到的帧数」（deliver --step 默认 4），不是动作总帧数——
+    # 原先 app.js 直接标「N 帧」，25% 采样冒充全片。键名改成 frames_sampled，让口径自己说话。
+    es = {e.get("action"): e for e in (anim.get("edge_summary") or [])}
+    by_action = {}
+    for f in frames:
+        key = f["action"]
+        cur = by_action.setdefault(key, {"max_mm": 0.0, "frames_sampled": 0, "worst_frame": None})
+        cur["frames_sampled"] += 1
+        if f["max_mm"] > cur["max_mm"]:
+            cur["max_mm"] = f["max_mm"]
+            cur["worst_frame"] = f["frame"]
+    for key, cur in by_action.items():
+        cur["frames"] = cur["frames_sampled"]        # 旧键保留（存量 asset.json 与 status_scan 在读）
+        e = es.get(key) or {}
+        cur["edges_over_gate"] = e.get("edges_over_gate")
+        cur["edges_total"] = e.get("edges_total")
+    out["anim_probe"] = {
+        "armature": anim.get("armature"),
+        "gate_mm": anim.get("gate_mm"),
+        # 判据版本随读数走（R39-F1）：glb_probe 侧与 anim_probe 侧各带一个，取本读数里的。
+        "tool_rev": anim.get("tool_rev"),
+        "frames_sampled": len(frames),
+        "by_action": by_action,
+    }
+    return out
+
+
+def _arg_parser():
+    """命令行声明（24 个参数、65 行）——`main` 骨架里最不该占篇幅的一段。
+
+    搬出来只为可读：想知道 manifest 能吃什么，只读这一个函数；
+    想知道账怎么算，不必先翻过 24 条 add_argument。
+    """
     ap = argparse.ArgumentParser()
-    ap.add_argument("--asset", required=True)
+    ap.add_argument("--asset", help="资产 id；--check 时不需要")
+    ap.add_argument("--check", metavar="ASSET_JSON", default="",
+                    help="只读审计：按字段契约校一本现有 asset.json，不写盘。"
+                         "errors → rc 2，提醒 → ·，全过 → rc 0")
     ap.add_argument("--kind", default="character")
     ap.add_argument("--source", default="")
     ap.add_argument("--blend")
@@ -409,8 +699,320 @@ def main():
                          "KEY=character_art 写 refs.outfits.<服装>.character_art，"
                          "其余写 refs.outfits.<服装>.views.<KEY>。"
                          "单服装资产可不建 outfits，用 --ref-art 一条即够。")
-    ap.add_argument("--out", required=True)
+    ap.add_argument("--out", help="asset.json 输出路径；--check 时不需要")
+    return ap
+
+
+def _verdict(rec, bind_val, probe, anim, checks, kept_deform, kept_anim, kept_anim_gate):
+    """→ (status, reasons_new)。搬自 main，判据逐字未改。
+
+    这里是全仓唯一把「读数」翻成「判词」的地方，四条 bad 各自有来历：
+      · gate_bad  —— GLB 结构性错误（骨架/权重/网格），直接 BLOCKED；
+      · bind_bad  —— BLENDER 侧权重缺失，同样 BLOCKED；
+      · probe_bad —— 单骨形变超 gate（用**本次**读数；没重跑才回落到旧读数）；
+      · anim_bad  —— 文件自带动作逐帧超 gate（同上回落逻辑）。
+    只在本次重跑该维度时才写 reasons，避免与「保留的旧 reasons」重复两条措辞（R41 审计）。
+    """
+    gate_bad = bool(rec and rec.get("verdict") == "FAIL")
+    bind_bad = bind_val in {"no-weights", "no-modifier", "names-mismatch"}
+    probe_bad = (probe.get("failed_poses", 0) > 0
+                 if probe is not None else bool((kept_deform.get("failed_poses") or 0) > 0))
+    anim_bad = (bool(anim.get("gate_mm") and any(
+                    a["max_mm"] > anim["gate_mm"]
+                    for a in checks.get("anim_probe", {}).get("by_action", {}).values()))
+                if anim is not None else bool(kept_anim_gate and any(
+                    (a.get("max_mm") or 0) > kept_anim_gate
+                    for a in (kept_anim.get("by_action") or {}).values()
+                    if isinstance(a, dict))))
+
+    if gate_bad or bind_bad:
+        status = "BLOCKED"
+    elif probe_bad or anim_bad:
+        status = "PASS_WITH_LIMITS"
+    else:
+        status = "PASS"
+    reasons_new = []
+    if anim_bad and anim is not None:
+        worst = max(checks["anim_probe"]["by_action"].items(), key=lambda kv: kv[1]["max_mm"])
+        reasons_new.append(
+            f"文件自带动作本身超线：{worst[0]} 帧 {worst[1]['worst_frame']} 达 {worst[1]['max_mm']:.0f}mm"
+            f"（gate {anim['gate_mm']:.1f}mm）")
+    elif anim_bad:
+        reasons_new.append("文件自带动作超线：沿用上次 anim_probe 读数（见 checks.anim_probe）")
+    # status 与判词对齐（R41 审计 B 缺口）：形变超线历来只进 status 不进 reasons，
+    # PASS_WITH_LIMITS 会变成「有判词却无理由」。只在**本次重跑了 probe** 时写，
+    # 沿用旧读数时旧 reasons 由下面的保留逻辑负责，避免同一维度两条措辞。
+    if probe_bad and probe is not None:
+        reasons_new.append(
+            f"形变超线：{probe.get('failed_poses') or 0} 个单骨姿态超 gate，"
+            f"明细见 checks.deform_probe")
+    if bind_val == "no-weights":
+        reasons_new.append(
+            "有顶点带权重的顶点数 < 网格顶点数（check_bind 的 weighted<verts），"
+            "明细见 deliver 日志；注意这不等于「全部为空」，GLB 侧以 glb_gate/unweighted_vertices 为准")
+    if gate_bad:
+        reasons_new.append("GLB 结构性错误，见 checks.glb_gate.findings")
+    return status, reasons_new
+
+
+def _mode_backfill_over(args, probe):
+    """"--backfill-over：拿探针的 all_poses 全量重算 over_total/峰值，只改这一格。"
+
+为什么独立：这是**整份重写的例外**——不重建账，只把「最坏前 N 条」那段的真值补正。
+两道身份核对（armature/gate_mm/height_m/poses_run + worst[:3] 指纹）比什么都重要：
+实测丛雨与独角兽的 gate_mm/height_m/poses_run 完全相同，只比那三项会放行拿错报告的补写。
+    """
+    if probe is None:
+        _die("--backfill-over 需要 --probe（真值来自探针 all_poses 全量）")
+    with open(args.out, encoding="utf-8") as f:
+        raw = f.read()
+    doc = json.loads(raw)
+    dp = (doc.get("checks") or {}).get("deform_probe")
+    if not dp:
+        _die(f"{args.out} 没有 checks.deform_probe 段：先跑 deliver 再补")
+    # 身份核对用 armature：实测两份不同资产的报告 gate_mm/height_m/poses_run 完全相同
+    # （丛雨与独角兽都是 9.0 / 0.9995 / 438），只比这三项会放行拿错报告的补写。
+    for k in ("armature", "gate_mm", "height_m", "poses_run"):
+        if dp.get(k) is not None and probe.get(k) is not None and dp[k] != probe[k]:
+            _die(f"--probe 与 asset.json 的 {k} 不一致（{probe[k]} vs {dp[k]}）"
+                             f"——这份报告不是该件的，拒绝补写")
+    rows = probe.get("all_poses") or []
+    if not rows:
+        _die("--probe 的 all_poses 为空：没有全量姿态，补不出真值")
+    # 同轮指纹：armature 相同也可能是重跑（丛雨盘上 congyu_tripo 与 probe_frame_congyu_sym
+    # 就差 1 个 failed_poses）。worst[:3] 逐字相同才认定同一轮——实测三件全中，
+    # 而按文件名 reports/<asset>_deform.json 找会漏掉 unicorn_tripo 与 probe_frame_* 两种命名。
+    _k = worst_fingerprint
+    if dp.get("worst") and _k(dp["worst"]) != _k(probe.get("worst") or []):
+        _die(f"--probe {os.path.basename(args.probe)} 的 worst[:3] 与 asset.json 不一致："
+                         f"{_k(probe.get('worst') or [])} vs {_k(dp['worst'])}——不同探针轮次，拒绝混写")
+
+    def _fill(d):
+        p = d["checks"]["deform_probe"]
+        p["over_total"] = sum((r.get("gt_edge") or 0) for r in rows)
+        p["over_poses_listed"] = len(rows)
+        p["over_src_probe"] = os.path.basename(args.probe)      # 出处自证：别再靠文件名猜
+        p["over_src_generated"] = probe.get("generated")
+        pk = peak_of(rows)                                      # 台账「形变最坏」该用的峰值
+        if pk:
+            p["peak_mm"], p["peak_bone"] = pk.get("max_mm"), pk.get("bone")
+            p["peak_axis"], p["peak_deg"], p["peak_gt_edge"] = (
+                pk.get("axis"), pk.get("deg"), pk.get("gt_edge"))
+
+    _rewrite_preserving(args.out, _fill)
+    sub = sum((w.get("gt_edge") or 0) for w in (dp.get("worst") or []))
+    new = load(args.out)["checks"]["deform_probe"]
+    print(f"BACKFILL_OVER {args.out}：over_total={new['over_total']}（{len(rows)} 姿态全量，"
+          f"源报告 {new['over_src_probe']} @ {new['over_src_generated']}）"
+          f"｜旧 worst[:5] 子集和 {sub}"
+          + (f"｜峰值补写 {new.get('peak_mm')}mm @ {new.get('peak_bone')}"
+             if new.get("peak_mm") is not None else "｜all_poses 无 max_mm，峰值未补"))
+    raise SystemExit(0)
+
+
+def _mode_stamp_sha(args):
+    """"--stamp-sha：给现有 asset.json 补交付件指纹（存量件当年没记）。"
+
+诚实标注基线建于此刻：`sha_src="stamped"` + 时刻，status_scan 据此把新鲜度判据标成
+「自补写起」而不是「自冻结起」。有 --outfit 时只戳那套服装的子块。
+    """
+    if not os.path.exists(args.out):
+        _die(f"--stamp-sha 找不到 asset.json：{args.out}")
+    outfit = (args.outfit or "").strip()
+
+    if outfit:
+        def _stamp_outfit(d):
+            fl = d.get("files") or {}
+            outfits = fl.get("outfits")
+            if not isinstance(outfits, dict) or not isinstance(outfits.get(outfit), dict):
+                _die(f"--stamp-sha --outfit {outfit}："
+                                 f"asset.json 没有 files.outfits.{outfit}")
+            block = outfits[outfit]
+            block = {**{k: v for k, v in block.items() if not k.endswith("_sha")},
+                     **files_sha(from_files=block), "sha_src": "stamped",
+                     "sha_stamped": datetime.now().astimezone().isoformat(timespec="seconds")}
+            d["files"] = {**fl, "outfits": {**outfits, outfit: block}}
+
+        _rewrite_preserving(args.out, _stamp_outfit)
+        block = ((load(args.out).get("files") or {}).get("outfits") or {}).get(outfit) or {}
+        got = [k for k in ("blend_sha", "glb_sha") if block.get(k)]
+        print(f"STAMP_SHA {args.out} [files.outfits.{outfit}]："
+              f"{' '.join(got) or '两件都读不到，未写指纹'}"
+              f"（基线自 {block.get('sha_stamped')} 起，冻结之前的漂移查不出来）")
+        raise SystemExit(0)
+
+    def _stamp(d):
+        fl = d.get("files") or {}
+        merged = {**{k: v for k, v in fl.items() if not k.endswith("_sha")},
+                  **files_sha(from_files=fl), "sha_src": "stamped",
+                  "sha_stamped": datetime.now().astimezone().isoformat(timespec="seconds")}
+        # vrm_mb 同指纹一起刷：手抄过 10⁶ 口径（7.05MB 写成 7.1，实为 6.7），机器重算纠偏
+        vp = _resolve_out_ptr(fl.get("vrm"))
+        if vp and os.path.exists(vp):
+            merged["vrm_mb"] = round(os.path.getsize(vp) / 1048576, 1)
+        d["files"] = merged
+
+    doc = _rewrite_preserving(args.out, _stamp)
+    fl = doc.get("files") or {}
+    got = [k for k in ("blend_sha", "glb_sha", "vrm_sha") if fl.get(k)]
+    print(f"STAMP_SHA {args.out}：{' '.join(got) or '交付件都读不到，未写指纹'}"
+          f"（基线自 {fl.get('sha_stamped')} 起，冻结之前的漂移查不出来）")
+    raise SystemExit(0)
+
+# --primary-outfit：只声明「顶层 files 属于哪套服装」，不重跑交付链。
+# 存量多服饰资产（顶层 files 是私服、refs.character_art 是校服）用它把口径写清楚，
+# overlay 默认基准按它取图，避免拿校服立绘量私服模型。
+
+
+def _mode_stage(args):
+    """"--stage：metadata-only 单键写，把阶段号落到 files.stage（或服装子块的 .stage）。"
+
+与整份重建互斥：只动这一格，其余原样。
+    """
+    raw_stage = args.stage.strip()
+    m = re.fullmatch(r"[Ss]?(\d+(?:\.\d+)?)", raw_stage)
+    if not m:
+        _die(f"--stage 形如 S4 / S3.5，收到 {raw_stage!r}")
+    stage_norm = "S" + m.group(1)
+    if not os.path.exists(args.out):
+        _die(f"--stage 找不到 asset.json：{args.out}")
+    if any((args.blend, args.glb, args.gate, args.probe, args.anim, args.gen,
+            args.gen_variant, args.note, args.reset_limits, args.stamp_sha,
+            args.backfill_over, args.ref_view, args.ref_art, args.primary_outfit)):
+        _die("--stage 只改阶段键，不与其他写参数同用"
+                         "（整份重建请随后单独跑一次 --stage）")
+    outfit = (args.outfit or "").strip()
+
+    def _set_stage(d):
+        fl = d.get("files")
+        if not isinstance(fl, dict):
+            _die("asset.json 没有 files 段，--stage 不知道该写哪")
+        if outfit:
+            outs = fl.get("outfits")
+            if not isinstance(outs, dict) or not isinstance(outs.get(outfit), dict):
+                _die(f"--stage --outfit {outfit}：asset.json 没有 "
+                                 f"files.outfits.{outfit}（先 `deliver --outfit {outfit}` 建块）")
+            fl = {**fl, "outfits": {**outs, outfit: {**outs[outfit], "stage": stage_norm}}}
+        else:
+            fl = {**fl, "stage": stage_norm}
+        d["files"] = fl
+
+    _rewrite_preserving(args.out, _set_stage)
+    where = f"files.outfits.{outfit}.stage" if outfit else "files.stage"
+    print(f"STAGE {args.out}：{where} = {stage_norm}")
+    raise SystemExit(0)
+
+
+def _mode_stage_gen(args):
+    """"--stage-gen（ADR-007）：生成侧 G-阶段进台账，与 --stage 同款单键写。"
+    """
+    raw = args.stage_gen.strip()
+    m = re.fullmatch(r"[Gg]([0-4])", raw)
+    if not m:
+        _die(f"--stage-gen 形如 G0–G4，收到 {raw!r}")
+    gen_norm = "G" + m.group(1)
+    if not os.path.exists(args.out):
+        _die(f"--stage-gen 找不到 asset.json：{args.out}")
+    if any((args.blend, args.glb, args.gate, args.probe, args.anim, args.gen,
+            args.gen_variant, args.note, args.reset_limits, args.stamp_sha,
+            args.backfill_over, args.ref_view, args.ref_art, args.primary_outfit,
+            args.stage)):
+        _die("--stage-gen 只改阶段键，不与其他写参数同用"
+                         "（整份重建请随后单独跑一次）")
+
+    def _set_stage_gen(d):
+        fl = d.get("files")
+        if not isinstance(fl, dict):
+            _die("asset.json 没有 files 段，--stage-gen 不知道该写哪")
+        d["files"] = {**fl, "stage_gen": gen_norm}
+
+    _rewrite_preserving(args.out, _set_stage_gen)
+    print(f"STAGE {args.out}：files.stage_gen = {gen_norm}")
+    raise SystemExit(0)
+
+
+def _mode_outfit(args, target_outfit, old_doc, old_files, old_outfits, primary_decl, limits, status, reasons_new, checks_new, geom_new, rig_new, probe, anim, gate):
+    """非主服装交付：写 `files.outfits.<服装>` 子块，顶层交付事实一字不动。
+
+    为什么独立成模式：服装子块是「整套账的迷你版」，但它与顶层**不对称**——顶层是
+    覆盖式重建，子块是合并式重写（只补读数时旧指针/旧判词/旧限制都要保住）。
+    历史上这两个分支各修过一次却漏了对面（R41 审计 C：子块出现「gate PASS + GLB
+    结构性错误」自相矛盾的判词，就是顶层修了、这里没同步）。放在一起写，才看得见谁缺了谁。
+    """
+    # ── 多服饰：非主服装交付写 files.outfits.<服装>，顶层交付事实一字不动 ──
+    if target_outfit:
+        if not os.path.exists(args.out):
+            _die(f"--outfit {target_outfit} 需要已有 asset.json：{args.out} 不存在")
+        old_block = old_outfits.get(target_outfit) or {}
+        # 只补读数（--gate/--probe/--anim）时沿用该服装原指针，不能把 blend/glb 写成 null。
+        _blend_src = args.blend or _resolve_out_ptr(old_block.get("blend"))
+        _glb_src = args.glb or _resolve_out_ptr(old_block.get("glb"))
+        block = {
+            **_file_block(_blend_src, _glb_src, old_block),
+            "bind": args.bind if args.bind != "-" or not old_block.get("bind") else old_block["bind"],
+            # 只补文件不重跑读数时，旧探针/限制/状态不能被空值洗掉——与顶层 `_kept_checks`
+            # 同一保全策略（docs/181：重跑 deliver 洗掉 known_limits 的教训扩到服装子块）。
+            "status": status if (gate is not None or probe is not None or anim is not None)
+                      else (old_block.get("status") or status),
+            "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
+            "checks": {**(old_block.get("checks") or {}), **checks_new},
+            "known_limits": limits,
+        }
+        if geom_new:
+            block["geometry"] = geom_new
+        elif old_block.get("geometry"):
+            block["geometry"] = old_block["geometry"]
+        if rig_new:
+            block["rig"] = rig_new
+        elif old_block.get("rig"):
+            block["rig"] = old_block["rig"]
+        # reasons 与顶层同一套合并（R41 审计 C）：只补读数时保留未重跑维度的判词，
+        # 但 gate 本次重跑过，已不成立的「GLB 结构性错误」必须剔掉——不然服装块
+        # 会出现「gate PASS + GLB 结构性错误」自相矛盾的判词。顶层分支曾修过，
+        # 这里原先漏同步，属不对称回归。
+        _kept_block_reasons = []
+        if probe is None and anim is None:
+            _kept_block_reasons = [r for r in (old_block.get("reasons") or [])
+                                   if "GLB 结构性错误" not in r]
+        _reasons_block = _kept_block_reasons + [
+            r for r in reasons_new if r not in _kept_block_reasons]
+        if _reasons_block:
+            block["reasons"] = _reasons_block
+        files_new = dict(old_files)
+        outfits_new = dict(old_outfits)
+        outfits_new[target_outfit] = block
+        files_new["outfits"] = outfits_new
+        if not files_new.get("primary_outfit") and primary_decl:
+            files_new["primary_outfit"] = primary_decl
+        other_statuses = [b.get("status") for n, b in outfits_new.items()
+                          if n != target_outfit and isinstance(b, dict)]
+        overall = _worst_status(old_doc.get("status"), status, *other_statuses)
+
+        def _mut_outfit(d):
+            d["files"] = files_new
+            d["status"] = overall
+
+        _rewrite_preserving(args.out, _mut_outfit)
+        print(f"{overall:<18} {args.asset} [files.outfits.{target_outfit}] → {args.out}")
+        raise SystemExit(0)
+
+
+def main():
+    ap = _arg_parser()
     args = ap.parse_args()
+    if args.check:
+        doc = load(args.check)
+        if doc is None:
+            _die(f"--check 读不到 {args.check}")
+        errs, warns = validate_ledger(doc, args.check)
+        for w in warns:
+            print("· " + w)
+        for e in errs:
+            print("× " + e)
+        print(f"账本契约：{len(errs)} 错 / {len(warns)} 条提醒（{args.check}）")
+        raise SystemExit(2 if errs else 0)
+    if not args.asset or not args.out:
+        ap.error("--asset 与 --out 必填（除非用 --check 只读审计）")
     if (args.outfit or "").strip() and (args.primary_outfit or "").strip():
         _die("--outfit 与 --primary-outfit 不要同用：前者写服装子块，后者改顶层归属")
     if args.primary_outfit:
@@ -489,103 +1091,14 @@ def main():
     #    （独角兽实测 5 个真动作只剩 2 个，reasons 也跟着指错动作）。
     # 所以这里只动一个键，并保持原缩进与行尾，diff 才看得清是补数还是改版。
     if args.backfill_over:
-        if probe is None:
-            _die("--backfill-over 需要 --probe（真值来自探针 all_poses 全量）")
-        with open(args.out, encoding="utf-8") as f:
-            raw = f.read()
-        doc = json.loads(raw)
-        dp = (doc.get("checks") or {}).get("deform_probe")
-        if not dp:
-            _die(f"{args.out} 没有 checks.deform_probe 段：先跑 deliver 再补")
-        # 身份核对用 armature：实测两份不同资产的报告 gate_mm/height_m/poses_run 完全相同
-        # （丛雨与独角兽都是 9.0 / 0.9995 / 438），只比这三项会放行拿错报告的补写。
-        for k in ("armature", "gate_mm", "height_m", "poses_run"):
-            if dp.get(k) is not None and probe.get(k) is not None and dp[k] != probe[k]:
-                _die(f"--probe 与 asset.json 的 {k} 不一致（{probe[k]} vs {dp[k]}）"
-                                 f"——这份报告不是该件的，拒绝补写")
-        rows = probe.get("all_poses") or []
-        if not rows:
-            _die("--probe 的 all_poses 为空：没有全量姿态，补不出真值")
-        # 同轮指纹：armature 相同也可能是重跑（丛雨盘上 congyu_tripo 与 probe_frame_congyu_sym
-        # 就差 1 个 failed_poses）。worst[:3] 逐字相同才认定同一轮——实测三件全中，
-        # 而按文件名 reports/<asset>_deform.json 找会漏掉 unicorn_tripo 与 probe_frame_* 两种命名。
-        _k = worst_fingerprint
-        if dp.get("worst") and _k(dp["worst"]) != _k(probe.get("worst") or []):
-            _die(f"--probe {os.path.basename(args.probe)} 的 worst[:3] 与 asset.json 不一致："
-                             f"{_k(probe.get('worst') or [])} vs {_k(dp['worst'])}——不同探针轮次，拒绝混写")
-
-        def _fill(d):
-            p = d["checks"]["deform_probe"]
-            p["over_total"] = sum((r.get("gt_edge") or 0) for r in rows)
-            p["over_poses_listed"] = len(rows)
-            p["over_src_probe"] = os.path.basename(args.probe)      # 出处自证：别再靠文件名猜
-            p["over_src_generated"] = probe.get("generated")
-            pk = peak_of(rows)                                      # 台账「形变最坏」该用的峰值
-            if pk:
-                p["peak_mm"], p["peak_bone"] = pk.get("max_mm"), pk.get("bone")
-                p["peak_axis"], p["peak_deg"], p["peak_gt_edge"] = (
-                    pk.get("axis"), pk.get("deg"), pk.get("gt_edge"))
-
-        _rewrite_preserving(args.out, _fill)
-        sub = sum((w.get("gt_edge") or 0) for w in (dp.get("worst") or []))
-        new = load(args.out)["checks"]["deform_probe"]
-        print(f"BACKFILL_OVER {args.out}：over_total={new['over_total']}（{len(rows)} 姿态全量，"
-              f"源报告 {new['over_src_probe']} @ {new['over_src_generated']}）"
-              f"｜旧 worst[:5] 子集和 {sub}"
-              + (f"｜峰值补写 {new.get('peak_mm')}mm @ {new.get('peak_bone')}"
-                 if new.get("peak_mm") is not None else "｜all_poses 无 max_mm，峰值未补"))
-        raise SystemExit(0)
+        _mode_backfill_over(args, probe)
 
     # --stamp-sha：只给现有 asset.json 补交付件指纹（存量 8 件当年没记，判据只能靠会被
     # doctor 重算的 backup_manifest）。诚实标注基线建于此刻：sha_src="stamped" + 时刻，
     # status_scan 据此把新鲜度判据标成「自补写起」而不是「自冻结起」。
     if args.stamp_sha:
-        if not os.path.exists(args.out):
-            _die(f"--stamp-sha 找不到 asset.json：{args.out}")
-        outfit = (args.outfit or "").strip()
+        _mode_stamp_sha(args)
 
-        if outfit:
-            def _stamp_outfit(d):
-                fl = d.get("files") or {}
-                outfits = fl.get("outfits")
-                if not isinstance(outfits, dict) or not isinstance(outfits.get(outfit), dict):
-                    _die(f"--stamp-sha --outfit {outfit}："
-                                     f"asset.json 没有 files.outfits.{outfit}")
-                block = outfits[outfit]
-                block = {**{k: v for k, v in block.items() if not k.endswith("_sha")},
-                         **files_sha(from_files=block), "sha_src": "stamped",
-                         "sha_stamped": datetime.now().astimezone().isoformat(timespec="seconds")}
-                d["files"] = {**fl, "outfits": {**outfits, outfit: block}}
-
-            _rewrite_preserving(args.out, _stamp_outfit)
-            block = ((load(args.out).get("files") or {}).get("outfits") or {}).get(outfit) or {}
-            got = [k for k in ("blend_sha", "glb_sha") if block.get(k)]
-            print(f"STAMP_SHA {args.out} [files.outfits.{outfit}]："
-                  f"{' '.join(got) or '两件都读不到，未写指纹'}"
-                  f"（基线自 {block.get('sha_stamped')} 起，冻结之前的漂移查不出来）")
-            raise SystemExit(0)
-
-        def _stamp(d):
-            fl = d.get("files") or {}
-            merged = {**{k: v for k, v in fl.items() if not k.endswith("_sha")},
-                      **files_sha(from_files=fl), "sha_src": "stamped",
-                      "sha_stamped": datetime.now().astimezone().isoformat(timespec="seconds")}
-            # vrm_mb 同指纹一起刷：手抄过 10⁶ 口径（7.05MB 写成 7.1，实为 6.7），机器重算纠偏
-            vp = _resolve_out_ptr(fl.get("vrm"))
-            if vp and os.path.exists(vp):
-                merged["vrm_mb"] = round(os.path.getsize(vp) / 1048576, 1)
-            d["files"] = merged
-
-        doc = _rewrite_preserving(args.out, _stamp)
-        fl = doc.get("files") or {}
-        got = [k for k in ("blend_sha", "glb_sha", "vrm_sha") if fl.get(k)]
-        print(f"STAMP_SHA {args.out}：{' '.join(got) or '交付件都读不到，未写指纹'}"
-              f"（基线自 {fl.get('sha_stamped')} 起，冻结之前的漂移查不出来）")
-        raise SystemExit(0)
-
-    # --primary-outfit：只声明「顶层 files 属于哪套服装」，不重跑交付链。
-    # 存量多服饰资产（顶层 files 是私服、refs.character_art 是校服）用它把口径写清楚，
-    # overlay 默认基准按它取图，避免拿校服立绘量私服模型。
     if args.primary_outfit and not any((
             args.blend, args.glb, args.gate, args.probe, args.anim, args.gen,
             args.gen_variant, args.note, args.reset_limits, args.stamp_sha,
@@ -613,64 +1126,11 @@ def main():
     # `files.stage`（主服装）与 `files.outfits.<服装>.stage`，`status_scan` 据此派生、
     # 与 说明.md 手写指针不符时报 `STAGE_LEDGER_CONFLICT`。
     if args.stage:
-        raw_stage = args.stage.strip()
-        m = re.fullmatch(r"[Ss]?(\d+(?:\.\d+)?)", raw_stage)
-        if not m:
-            _die(f"--stage 形如 S4 / S3.5，收到 {raw_stage!r}")
-        stage_norm = "S" + m.group(1)
-        if not os.path.exists(args.out):
-            _die(f"--stage 找不到 asset.json：{args.out}")
-        if any((args.blend, args.glb, args.gate, args.probe, args.anim, args.gen,
-                args.gen_variant, args.note, args.reset_limits, args.stamp_sha,
-                args.backfill_over, args.ref_view, args.ref_art, args.primary_outfit)):
-            _die("--stage 只改阶段键，不与其他写参数同用"
-                             "（整份重建请随后单独跑一次 --stage）")
-        outfit = (args.outfit or "").strip()
-
-        def _set_stage(d):
-            fl = d.get("files")
-            if not isinstance(fl, dict):
-                _die("asset.json 没有 files 段，--stage 不知道该写哪")
-            if outfit:
-                outs = fl.get("outfits")
-                if not isinstance(outs, dict) or not isinstance(outs.get(outfit), dict):
-                    _die(f"--stage --outfit {outfit}：asset.json 没有 "
-                                     f"files.outfits.{outfit}（先 `deliver --outfit {outfit}` 建块）")
-                fl = {**fl, "outfits": {**outs, outfit: {**outs[outfit], "stage": stage_norm}}}
-            else:
-                fl = {**fl, "stage": stage_norm}
-            d["files"] = fl
-
-        _rewrite_preserving(args.out, _set_stage)
-        where = f"files.outfits.{outfit}.stage" if outfit else "files.stage"
-        print(f"STAGE {args.out}：{where} = {stage_norm}")
-        raise SystemExit(0)
+        _mode_stage(args)
 
     # --stage-gen（ADR-007）：生成侧 G-阶段进台账。与 --stage 同款 metadata-only 单键写。
     if args.stage_gen:
-        raw = args.stage_gen.strip()
-        m = re.fullmatch(r"[Gg]([0-4])", raw)
-        if not m:
-            _die(f"--stage-gen 形如 G0–G4，收到 {raw!r}")
-        gen_norm = "G" + m.group(1)
-        if not os.path.exists(args.out):
-            _die(f"--stage-gen 找不到 asset.json：{args.out}")
-        if any((args.blend, args.glb, args.gate, args.probe, args.anim, args.gen,
-                args.gen_variant, args.note, args.reset_limits, args.stamp_sha,
-                args.backfill_over, args.ref_view, args.ref_art, args.primary_outfit,
-                args.stage)):
-            _die("--stage-gen 只改阶段键，不与其他写参数同用"
-                             "（整份重建请随后单独跑一次）")
-
-        def _set_stage_gen(d):
-            fl = d.get("files")
-            if not isinstance(fl, dict):
-                _die("asset.json 没有 files 段，--stage-gen 不知道该写哪")
-            d["files"] = {**fl, "stage_gen": gen_norm}
-
-        _rewrite_preserving(args.out, _set_stage_gen)
-        print(f"STAGE {args.out}：files.stage_gen = {gen_norm}")
-        raise SystemExit(0)
+        _mode_stage_gen(args)
 
     # 防呆（2026-12-01）：没有任何交付/探针输入就重建 = 把已有 asset.json 洗成空壳。
     # refs 登记走上面的 metadata-only 分支；补读数走 --backfill-over / --stamp-sha；
@@ -778,6 +1238,7 @@ def main():
     _kept_files = {k: v for k, v in _old_files.items()
                    if k in ("stage", "archived", "vrm", "vrm_mb", "vrm_sha", "sha_stamped")}
     doc = {
+        "schema": ASSET_SCHEMA,   # R43-F3：形态版本，老件缺此键视为 0
         "asset": args.asset,
         "kind": args.kind,
         "source": args.source,
@@ -807,7 +1268,10 @@ def main():
         "bind": (args.bind if args.bind != "-" or not old_doc.get("bind")
                  else old_doc.get("bind")),
         "known_limits": limits,
-        **({"refs": refs} if refs else {}),
+        # refs 是 _REQUIRED_TOP 之一：空也要写 {}。12-05 实测：门新件首写（没有旧账可继承）
+        # 时这里把键省了，_enforce_contract 判「缺必需键 refs」→ 首写路径被自家契约锁死。
+        # 空对象是「还没有参考图」这个事实，缺键是「半份账」，两者不能混。
+        "refs": refs,
         # 输入侧：件从哪来（多件并存时列在 variants）。没传 --gen 就不写这个键，
         # 旧台账不受影响——存量资产不追认（docs/124 §五）。
         **({"generation": _parse_gen(args.gen, args.gen_variant)}
@@ -858,107 +1322,8 @@ def main():
     if s3g:
         checks_new["s3gate"] = s3_block(s3g)
 
-    if probe:
-        # 180：worst 是「最坏前几条」，把它们的 gt_edge 相加当「超线边总数」会低报 3.6~16 倍
-        # （实测 8 件：独角兽 1,545 显示 vs 6,247 真值、祭 6,625 vs 105,733）。
-        # 真值在探针的 all_poses（截断前全量），固化成 over_total 随读数一起走。
-        _ap = probe.get("all_poses") or []
-        # 读数出处（R38-F6）：新报告自带 measured_from；存量报告没有该字段时按 blend 路径判
-        # （glb_probe 把 blend 回填成 GLB 路径，故「.glb 结尾」= GLB 侧）。判不出就 None，
-        # 不猜——宁可在 status 里显示「来源未记」也不给一个看起来确定的假来源。
-        _mf = probe.get("measured_from")
-        if not _mf:
-            _b = str(probe.get("blend") or "").lower()
-            _mf = "glb" if _b.endswith(".glb") else ("blend" if _b else None)
-        # 峰值同族补第二个数（12-01 审计）：worst 按 gt_edge 排序截断，`worst[0].max_mm` 是
-        # 「撕边最多姿态的峰值」而非全量峰值——8 件实测 7 件低报（芳乃 64.87 vs 真 139.31）。
-        _pk = peak_of(_ap)
-        checks_new["deform_probe"] = {
-            "armature": probe.get("armature"),
-            # 判据版本随读数走（R39-F1）：探针侧的探针版本，固化后 status 才能报「判据漂移」。
-            "tool_rev": probe.get("tool_rev"),
-            # 读数「从哪儿量的」＋「哪些形变引擎里没有」（R38-F6）：此前 non_exported_modifiers
-            # 在探针侧采集、stdout 里明写「读数偏乐观」，固化时整段丢弃 → asset.json 看不出
-            # 这份 over_total/peak_mm 是 .blend 侧读数，交付通道里没有任何痕迹能揭穿它。
-            "measured_from": _mf,
-            "non_exported_modifiers": [
-                {"mesh": x.get("mesh"), "type": x.get("type")}
-                for x in (probe.get("non_exported_modifiers") or []) if isinstance(x, dict)
-            ][:8],
-            "double_deform_fixed": probe.get("double_deform_fixed") or [],
-            # 偏乐观 = .blend 侧读数 + 存在不随 GLB 走的修改器。给一个显式词，consumer 不用
-            # 自己拿两个字段拼判据（status 会据此点名要求重跑 deliver）。
-            **({"readout_caveat": "blend_side_optimistic"}
-               if (_mf != "glb" and probe.get("non_exported_modifiers")) else {}),
-            "poses_run": probe.get("poses_run"),
-            "failed_poses": probe.get("failed_poses"),
-            "over_total": sum((r.get("gt_edge") or 0) for r in _ap) if _ap else None,
-            "over_poses_listed": len(_ap) or None,
-            **({"peak_mm": _pk.get("max_mm"), "peak_bone": _pk.get("bone"),
-                "peak_axis": _pk.get("axis"), "peak_deg": _pk.get("deg"),
-                "peak_gt_edge": _pk.get("gt_edge")} if _pk else {}),
-            # 出处随数走（181）：存量件吃过亏——报告按「件」命名（unicorn_tripo / probe_frame_*），
-            # 按 reports/<asset>_deform.json 猜会认错轮次
-            "src_report": os.path.basename(args.probe),
-            "probe_generated": probe.get("generated"),
-            # 旋转被约束接管（Rigify 的 DEF 骨）的次数：>0 说明这份工程的形变数字不完整，
-            # 不是资产坏，是量错了对象——得用 glb_probe.py 量导出的 GLB。
-            "poses_blocked": probe.get("poses_blocked") or 0,
-            "blocked_bones": probe.get("blocked_bones") or [],
-            "gate_mm": probe.get("gate_mm"),
-            "height_m": probe.get("height_m"),
-            "worst": probe.get("worst", [])[:5],
-            "bone_axis_outside": [
-                {"bone": b["bone"], "outside": b["outside"], "stations": b["stations"],
-                 "max_dist_mm": b["max_dist_mm"]}
-                for b in probe.get("bone_axis", []) if b["outside"] > 0
-            ][:6],
-            "roll_flags": probe.get("roll_flags", [])[:6],
-        }
-        # 命名复合姿态（P2）：多骨同时摆，对接 forge 的绑定验收口径。
-        # 单独成节，不并进 deform_probe 的 worst（那是单骨扫描）。
-        np_runs = [r for r in probe.get("named_poses", []) if "gt_edge" in r]
-        np_skipped = probe.get("named_pose_skipped") or 0
-        if np_runs or np_skipped:
-            # 一个姿态都没匹配到也要留痕：否则「0/48 通过」和「根本没跑」在 asset.json 里长得一样。
-            checks_new["deform_pose"] = {
-                "named_pose_runs": probe.get("named_pose_runs"),
-                "named_pose_failed": probe.get("named_pose_failed"),
-                "named_pose_skipped": np_skipped,
-                "named_pose_blocked": probe.get("named_pose_blocked") or 0,
-                # 同一份探针报告出来的，版本号跟 deform_probe 走（R39-F1）。
-                "tool_rev": probe.get("tool_rev"),
-                "worst": sorted(np_runs,
-                                key=lambda r: (r["gt_edge"], r["max_mm"]), reverse=True)[:5],
-            }
-
-    if anim:
-        frames = anim.get("frames", [])
-        # 180：逐边跨帧最坏是动作侧真值（anim_probe L118-124 已算，manifest 原先丢掉不固化）；
-        # by_action[k].frames 只是「采样到的帧数」（deliver --step 默认 4），不是动作总帧数——
-        # 原先 app.js 直接标「N 帧」，25% 采样冒充全片。键名改成 frames_sampled，让口径自己说话。
-        es = {e.get("action"): e for e in (anim.get("edge_summary") or [])}
-        by_action = {}
-        for f in frames:
-            key = f["action"]
-            cur = by_action.setdefault(key, {"max_mm": 0.0, "frames_sampled": 0, "worst_frame": None})
-            cur["frames_sampled"] += 1
-            if f["max_mm"] > cur["max_mm"]:
-                cur["max_mm"] = f["max_mm"]
-                cur["worst_frame"] = f["frame"]
-        for key, cur in by_action.items():
-            cur["frames"] = cur["frames_sampled"]        # 旧键保留（存量 asset.json 与 status_scan 在读）
-            e = es.get(key) or {}
-            cur["edges_over_gate"] = e.get("edges_over_gate")
-            cur["edges_total"] = e.get("edges_total")
-        checks_new["anim_probe"] = {
-            "armature": anim.get("armature"),
-            "gate_mm": anim.get("gate_mm"),
-            # 判据版本随读数走（R39-F1）：glb_probe 侧与 anim_probe 侧各带一个，取本读数里的。
-            "tool_rev": anim.get("tool_rev"),
-            "frames_sampled": len(frames),
-            "by_action": by_action,
-        }
+    checks_new.update(_checks_from_probe(probe, args.probe))
+    checks_new.update(_checks_from_anim(anim))
 
     # 只补一格读数（--gate-only 等）时，其余维度**没有重跑**：判词从保留的旧
     # checks 推导，不能当成「干净」。2026-12-03 实测：单传 --gate 刷新 glb_gate
@@ -981,102 +1346,14 @@ def main():
         _bind_val = _old_bind
     else:
         _bind_val = "-"
-    gate_bad = bool(rec and rec.get("verdict") == "FAIL")
-    bind_bad = _bind_val in {"no-weights", "no-modifier", "names-mismatch"}
-    probe_bad = (probe.get("failed_poses", 0) > 0
-                 if probe is not None else bool((_kdp.get("failed_poses") or 0) > 0))
-    anim_bad = (bool(anim.get("gate_mm") and any(
-                    a["max_mm"] > anim["gate_mm"]
-                    for a in checks_new.get("anim_probe", {}).get("by_action", {}).values()))
-                if anim is not None else bool(_kap_gate and any(
-                    (a.get("max_mm") or 0) > _kap_gate
-                    for a in (_kap.get("by_action") or {}).values()
-                    if isinstance(a, dict))))
+    status, reasons_new = _verdict(rec, _bind_val, probe, anim, checks_new,
+                                   _kdp, _kap, _kap_gate)
 
-    if gate_bad or bind_bad:
-        status = "BLOCKED"
-    elif probe_bad or anim_bad:
-        status = "PASS_WITH_LIMITS"
-    else:
-        status = "PASS"
-    reasons_new = []
-    if anim_bad and anim is not None:
-        worst = max(checks_new["anim_probe"]["by_action"].items(), key=lambda kv: kv[1]["max_mm"])
-        reasons_new.append(
-            f"文件自带动作本身超线：{worst[0]} 帧 {worst[1]['worst_frame']} 达 {worst[1]['max_mm']:.0f}mm"
-            f"（gate {anim['gate_mm']:.1f}mm）")
-    elif anim_bad:
-        reasons_new.append("文件自带动作超线：沿用上次 anim_probe 读数（见 checks.anim_probe）")
-    # status 与判词对齐（R41 审计 B 缺口）：形变超线历来只进 status 不进 reasons，
-    # PASS_WITH_LIMITS 会变成「有判词却无理由」。只在**本次重跑了 probe** 时写，
-    # 沿用旧读数时旧 reasons 由下面的保留逻辑负责，避免同一维度两条措辞。
-    if probe_bad and probe is not None:
-        reasons_new.append(
-            f"形变超线：{probe.get('failed_poses') or 0} 个单骨姿态超 gate，"
-            f"明细见 checks.deform_probe")
-    if _bind_val == "no-weights":
-        reasons_new.append(
-            "有顶点带权重的顶点数 < 网格顶点数（check_bind 的 weighted<verts），"
-            "明细见 deliver 日志；注意这不等于「全部为空」，GLB 侧以 glb_gate/unweighted_vertices 为准")
-    if gate_bad:
-        reasons_new.append("GLB 结构性错误，见 checks.glb_gate.findings")
-
-    # ── 多服饰：非主服装交付写 files.outfits.<服装>，顶层交付事实一字不动 ──
     if target_outfit:
-        if not os.path.exists(args.out):
-            _die(f"--outfit {target_outfit} 需要已有 asset.json：{args.out} 不存在")
-        old_block = _old_outfits.get(target_outfit) or {}
-        # 只补读数（--gate/--probe/--anim）时沿用该服装原指针，不能把 blend/glb 写成 null。
-        _blend_src = args.blend or _resolve_out_ptr(old_block.get("blend"))
-        _glb_src = args.glb or _resolve_out_ptr(old_block.get("glb"))
-        block = {
-            **_file_block(_blend_src, _glb_src, old_block),
-            "bind": args.bind if args.bind != "-" or not old_block.get("bind") else old_block["bind"],
-            # 只补文件不重跑读数时，旧探针/限制/状态不能被空值洗掉——与顶层 `_kept_checks`
-            # 同一保全策略（docs/181：重跑 deliver 洗掉 known_limits 的教训扩到服装子块）。
-            "status": status if (gate is not None or probe is not None or anim is not None)
-                      else (old_block.get("status") or status),
-            "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
-            "checks": {**(old_block.get("checks") or {}), **checks_new},
-            "known_limits": limits,
-        }
-        if geom_new:
-            block["geometry"] = geom_new
-        elif old_block.get("geometry"):
-            block["geometry"] = old_block["geometry"]
-        if rig_new:
-            block["rig"] = rig_new
-        elif old_block.get("rig"):
-            block["rig"] = old_block["rig"]
-        # reasons 与顶层同一套合并（R41 审计 C）：只补读数时保留未重跑维度的判词，
-        # 但 gate 本次重跑过，已不成立的「GLB 结构性错误」必须剔掉——不然服装块
-        # 会出现「gate PASS + GLB 结构性错误」自相矛盾的判词。顶层分支曾修过，
-        # 这里原先漏同步，属不对称回归。
-        _kept_block_reasons = []
-        if probe is None and anim is None:
-            _kept_block_reasons = [r for r in (old_block.get("reasons") or [])
-                                   if "GLB 结构性错误" not in r]
-        _reasons_block = _kept_block_reasons + [
-            r for r in reasons_new if r not in _kept_block_reasons]
-        if _reasons_block:
-            block["reasons"] = _reasons_block
-        files_new = dict(_old_files)
-        outfits_new = dict(_old_outfits)
-        outfits_new[target_outfit] = block
-        files_new["outfits"] = outfits_new
-        if not files_new.get("primary_outfit") and _primary_decl:
-            files_new["primary_outfit"] = _primary_decl
-        other_statuses = [b.get("status") for n, b in outfits_new.items()
-                          if n != target_outfit and isinstance(b, dict)]
-        overall = _worst_status(old_doc.get("status"), status, *other_statuses)
+        _mode_outfit(args, target_outfit, old_doc, _old_files, _old_outfits,
+                     _primary_decl, limits, status, reasons_new, checks_new,
+                     geom_new, rig_new, probe, anim, gate)
 
-        def _mut_outfit(d):
-            d["files"] = files_new
-            d["status"] = overall
-
-        _rewrite_preserving(args.out, _mut_outfit)
-        print(f"{overall:<18} {args.asset} [files.outfits.{target_outfit}] → {args.out}")
-        raise SystemExit(0)
 
     if _kept_checks or checks_new:
         doc["checks"] = {**_kept_checks, **checks_new}
@@ -1093,8 +1370,9 @@ def main():
         doc["reasons"] = _reasons_all
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-    with open(args.out, "w", encoding="utf-8") as f:
-        json.dump(doc, f, ensure_ascii=False, indent=1)
+    _enforce_contract(doc, args.out)   # 12-05：先把形状关，再落盘
+    # R43-F3：原子落盘（原 json.dump 直写非原子，中途崩=半截 asset.json）
+    atomic_write_text(args.out, json.dumps(doc, ensure_ascii=False, indent=1))
     print(f"{doc['status']:<18} {args.asset}  → {args.out}")
 
 

@@ -1,0 +1,40 @@
+{
+ "tool": "glb_uv_peek.py",
+ "rev": 3,
+ "fixture": true,
+ "file": "congyu_fixture_threeq.glb",
+ "verdict_code": "PASS",
+ "verdict": "夹具：岛级密度过闸（合成读数，只为跑通页面契约）",
+ "vt": 1234,
+ "uv_islands": 4,
+ "materials": 2,
+ "textures": 1,
+ "tex_desc": "2048×2048",
+ "vram_mb": 12.5,
+ "island_density": {
+  "median": 820.0,
+  "blurred_lt500": 0,
+  "blur_area_pct": 0.0,
+  "worst_major": 910.0,
+  "worst": 910.0
+ },
+ "texel_density_px_per_m": {
+  "median": 820.0,
+  "spread_x": 1.4
+ },
+ "worst_islands_world": [],
+ "check_method": {
+  "code": "OK",
+  "text": "vt 齐"
+ },
+ "check_quality": {
+  "code": "PASS",
+  "text": "岛级密度过闸"
+ },
+ "check_cost": {
+  "code": "PASS",
+  "text": "显存 12.5MB"
+ },
+ "outfit": "和服",
+ "generated": "2026-12-05T00:00:00+08:00"
+}

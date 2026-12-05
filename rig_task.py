@@ -1,0 +1,121 @@
+# -*- coding: utf-8 -*-
+"""rig_task.py — 给一个资产出「任务卡」：现在在哪个阶段、卡在哪、下一步跑什么
+
+    python3 _rigcheck/run.py task rigcheck-dist/千恋万花-丛雨
+    python3 _rigcheck/run.py task --all
+
+为什么要有（docs/792）：60+ 子命令、20+ 判据散在各处，人每次都要自己拼「现在该干什么」。
+任务卡把「阶段 → 阻塞 → 下一步命令 → 验收命令 → 识图要求」固化成一张纸，
+不再靠记忆决定先跑 splitgate 还是先跑 cover。
+"""
+import json
+import sys
+
+from rigcheck_util import ensure_utf8_stdio
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+STAGES = ["S1 素材", "S2 拆件", "S3 绑骨", "S4 权重", "S5 动作", "S6 交付"]
+
+
+def _load(p):
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def card(asset_dir: Path, reports: Path | None = None) -> dict:
+    reports = reports or (Path(__file__).resolve().parent / "reports")
+    a = _load(asset_dir / "asset.json")
+    split = _load(reports / "split" / f"{asset_dir.name}.json")
+    gate = _load(reports / "split_gate" / f"{asset_dir.name}.json")
+    blends = sorted(asset_dir.rglob("*.blend"))
+    glbs = sorted(asset_dir.rglob("*.glb"))
+    limits = (a or {}).get("known_limits") or []
+    checks = (a or {}).get("checks") or {}
+
+    stage, blocker, todo, verify = "S1 素材", [], [], []
+    if not a:
+        blocker.append("无 asset.json（还是素材，没进流水线）")
+        todo.append("python3 _rigcheck/run.py where <path>   # 先看盘上有什么")
+    else:
+        stage = "S6 交付"
+        sg = (gate or {}).get("verdict")
+        sp = (split or {}).get("verdict")
+        if sg in ("SPLIT_FAIL", "MONOLITH") or sp in ("SPLIT_FAIL", "MONOLITH"):
+            stage = "S2 拆件"
+            codes = [c.get("msg", "") for c in (gate or {}).get("codes", [])[:3]]
+            detail = "；".join(codes) if codes else "只读了 split 读数（未跑 splitgate）"
+            blocker.append(f"拆件门禁 {sg or sp}：{detail}")
+            todo.append("python3 _rigcheck/run.py splitgate <blend>   # 六条判据 G1–G6")
+            verify.append("splitgate → SPLIT_PASS 后再进绑骨")
+        elif not blends:
+            stage = "S3 绑骨"
+            blocker.append("没有 .blend 工程源")
+        else:
+            dp = (checks.get("deform_probe") or {})
+            failed = dp.get("failed_poses") or 0
+            if not (a.get("rig") or {}).get("joints"):
+                stage = "S3 绑骨"
+                blocker.append("asset.json 里没有 rig.joints：还没绑或没登记")
+            elif failed:
+                stage = "S4 权重"
+                blocker.append(f"单骨姿态失败 {failed}/{dp.get('poses_run')} "
+                               f"（{failed / max(1, dp.get('poses_run')):.0%}）")
+                todo.append("python3 _rigcheck/run.py cover --blend <blend> --radius 40 --isolate leg.L")
+                todo.append("python3 _rigcheck/run.py weights --blend <blend>")
+                verify.append("deform_probe failed_poses 归零")
+            elif not (a.get("rig") or {}).get("animations"):
+                stage = "S5 动作"
+                blocker.append("没有动作")
+                todo.append("python3 _rigcheck/run.py walkgen --blend <blend>")
+            elif not glbs:
+                stage = "S6 交付"
+                blocker.append("glb 缺失（派生件）")
+                todo.append("python3 _rigcheck/run.py deliver --poses <asset>")
+    return dict(asset=asset_dir.name, stage=stage, blockers=blocker, todo=todo,
+                verify=verify, limits=limits, blends=len(blends), glbs=len(glbs),
+                split=(gate or {}).get("verdict") or (split or {}).get("verdict"),
+                joints=((a or {}).get("rig") or {}).get("joints"),
+                materials=(((a or {}).get("geometry") or {}).get("materials")))
+
+
+def render(c: dict) -> str:
+    out = [f"■ {c['asset']}  →  {c['stage']}"]
+    if c["blockers"]:
+        out.append("  卡在：" + "；".join(c["blockers"]))
+    for t in c["todo"]:
+        out.append("  下一步：" + t)
+    for v in c["verify"]:
+        out.append("  验收：" + v)
+    out.append(f"  现状：blend {c['blends']} / glb {c['glbs']} / joints {c['joints']} / "
+               f"材质 {c['materials']} / 拆件 {c['split'] or '未测'}")
+    if c["limits"]:
+        out.append("  已知限制：" + "；".join(str(x) for x in c["limits"][:4]))
+    out.append("  识图：正面/侧面/45°/背面 rest 四视 + walk 12 帧侧面连拍（docs/791）")
+    return "\n".join(out)
+
+
+def main(argv=None):
+    ensure_utf8_stdio()
+    argv = list(sys.argv[1:] if argv is None else argv)
+    root = Path(__file__).resolve().parent.parent
+    dist = root / "rigcheck-dist"
+    if "--all" in argv:
+        dirs = sorted(d for d in dist.iterdir() if d.is_dir() and not d.name.startswith("."))
+    elif argv:
+        p = Path(argv[0])
+        dirs = [p if p.is_absolute() else (root / p)]
+    else:
+        print(__doc__)
+        return 2
+    for d in dirs:
+        print(render(card(d)))
+        print()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

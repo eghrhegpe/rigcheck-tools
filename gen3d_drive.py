@@ -52,14 +52,16 @@ def main():
 
     token = os.environ.get("WB_TOKEN", "").strip()
     if not token:
-        sys.exit("WB_TOKEN 环境变量为空：先取凭据再跑，别写进脚本历史")
+        print("WB_TOKEN 环境变量为空：先取凭据再跑，别写进脚本历史", file=sys.stderr)
+        sys.exit(2)
 
     argv = [SKILL]
     if args.status:
         argv += ["status", args.status, "--type", "3d"]
     else:
         if not args.ref and not args.ref_url:
-            sys.exit("需要 --ref / --ref-url（或 --status 查已有任务）")
+            print("需要 --ref / --ref-url（或 --status 查已有任务）", file=sys.stderr)
+            sys.exit(2)
         argv += ["3d"]
         if args.prompt:
             argv.append(args.prompt)          # positional 必须在选项前
@@ -67,7 +69,8 @@ def main():
             argv += ["--image-url", args.ref_url]
         else:
             if not os.path.isfile(args.ref):
-                sys.exit(f"参考图不存在：{args.ref}")
+                print(f"参考图不存在：{args.ref}", file=sys.stderr)
+                sys.exit(2)
             b64 = base64.b64encode(open(args.ref, "rb").read()).decode()
             argv += ["--image-base64", b64]
         if args.multi_view:

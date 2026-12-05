@@ -23,15 +23,20 @@ import sys
 MARK = "headless_patch"
 
 
-def patch_reset(root: pathlib.Path) -> str:
+def _step(target, status, detail):
+    """每一步的结果都长成同一个形状：机器读 status，人读 detail。"""
+    return {"target": target, "status": status, "detail": detail}
+
+
+def patch_reset(root: pathlib.Path) -> dict:
     p = root / "auto_rig_pro" / "src" / "reset_all_controllers.py"
     raw = p.read_bytes().decode("utf-8")
     if MARK in raw:
-        return "reset_all_controllers: 已打过"
+        return _step("reset_all_controllers", "already", "已打过")
     pat = re.compile(r"^reset_all_controllers\(\)\s*$", re.M)
     m = pat.search(raw)
     if not m:
-        return "reset_all_controllers: 未找到裸调用（版本可能变了）"
+        return _step("reset_all_controllers", "not_found", "未找到裸调用（版本可能变了）")
     guard = (
         "import bpy as _bpy\n"
         "try:\n"
@@ -44,14 +49,14 @@ def patch_reset(root: pathlib.Path) -> str:
         guard = guard.replace("import bpy as _bpy\n", "", 1)
     raw = raw[:m.start()] + guard.rstrip("\n") + raw[m.end():]
     p.write_bytes(raw.encode("utf-8"))
-    return "reset_all_controllers: 已打"
+    return _step("reset_all_controllers", "applied", "已打 1 处")
 
 
-def patch_space_data(root: pathlib.Path) -> str:
+def patch_space_data(root: pathlib.Path) -> dict:
     p = root / "auto_rig_pro" / "src" / "auto_rig.py"
     raw = p.read_bytes().decode("utf-8")
     if MARK in raw:
-        return "auto_rig: 已打过"
+        return _step("auto_rig", "already", "已打过")
     pat = re.compile(r"^( *)(bpy\.context\.space_data\.overlay\.show_relationship_lines = False)\s*$", re.M)
 
     def rep(m):
@@ -63,22 +68,37 @@ def patch_space_data(root: pathlib.Path) -> str:
 
     out, n = pat.subn(rep, raw)
     if n == 0:
-        return "auto_rig: 未找到目标片段"
+        return _step("auto_rig", "not_found", "未找到目标片段")
     p.write_bytes(out.encode("utf-8"))
-    return f"auto_rig: 已打 {n} 处"
+    return _step("auto_rig", "applied", f"已打 {n} 处")
 
 
 def main():
-    arg = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("ARP_ADDON_DIR", "")
+    argv = list(sys.argv[1:])
+    # `--json <path>`：这脚本此前只 print「已打 2 处」这种人话，机器读不了——
+    # 幂等补丁到底打了没有、哪一步没找到片段，全得靠人看终端。
+    json_out = None
+    if "--json" in argv:
+        i = argv.index("--json")
+        json_out = argv[i + 1] if len(argv) > i + 1 else "arp_headless_patch.json"
+        del argv[i:i + 2]
+    arg = argv[0] if argv else os.environ.get("ARP_ADDON_DIR", "")
     if not arg:
-        print("用法: arp_headless_patch.py <含 auto_rig_pro 的目录>（或设 ARP_ADDON_DIR）")
+        print("用法: arp_headless_patch.py <含 auto_rig_pro 的目录>（或设 ARP_ADDON_DIR）[--json out.json]")
         return 2
     root = pathlib.Path(arg)
     if not (root / "auto_rig_pro").is_dir():
         print(f"没找到 {root}/auto_rig_pro")
         return 2
-    print(patch_reset(root))
-    print(patch_space_data(root))
+    steps = [patch_reset(root), patch_space_data(root)]
+    for st in steps:
+        print(f"{st['target']}: {st['detail']}")
+    if json_out:
+        from rigcheck_util import emit_json
+        emit_json({"root": str(root), "steps": steps,
+                   "verdict": "PASS" if all(s["status"] in ("applied", "already") for s in steps)
+                              else "FAIL"},
+                  json_out, echo=False)
     return 0
 
 

@@ -1,0 +1,337 @@
+{
+ "actions": [],
+ "asset_id": "ch_gold",
+ "bone_axis": [],
+ "candidates": [],
+ "deform": {
+  "fail_ratio": 0.16666666666666666,
+  "failed_poses": 2,
+  "gate_mm": 14.4,
+  "over_total": 40,
+  "peak_mm": null,
+  "poses_run": 12,
+  "verdict": "DEFORM_FAIL_KNOWN"
+ },
+ "deform_summary": {
+  "failed_poses": 2,
+  "measured_from": null,
+  "non_exported_modifiers": [],
+  "over": 40,
+  "over_line_poses": 2,
+  "over_src": "over_total",
+  "over_worst5": 0,
+  "peak_axis": null,
+  "peak_bone": null,
+  "peak_deg": null,
+  "peak_mm": null,
+  "peak_src": "worst0",
+  "poses_run": 12,
+  "readout_caveat": null,
+  "worst_bone": null,
+  "worst_mm": null
+ },
+ "diary": "<ROOT>/ch_gold/说明.md",
+ "dir": "ch_gold",
+ "dir_path": "<ROOT>/ch_gold",
+ "evidence": [
+  2,
+  4,
+  5
+ ],
+ "files": {
+  "blend": {
+   "exists": true,
+   "freeze_sha": null,
+   "mb": 0.0,
+   "mtime": "2026-12-05T16:00:00+00:00",
+   "path": "<ROOT>/ch_gold/常服/绑定工作区（tripo）/ch_gold.blend",
+   "raw": "常服/绑定工作区（tripo）/ch_gold.blend",
+   "sha_src": null,
+   "stale": "unverified",
+   "stale_baseline": "none"
+  },
+  "glb": {
+   "exists": true,
+   "freeze_sha": null,
+   "mb": 0.0,
+   "mtime": "2026-12-05T16:00:00+00:00",
+   "path": "<ROOT>/ch_gold/常服/绑定工作区（tripo）/ch_gold.glb",
+   "raw": "常服/绑定工作区（tripo）/ch_gold.glb",
+   "sha_src": null,
+   "stale": "unverified",
+   "stale_baseline": "none"
+  },
+  "outfits": {
+   "常服": {
+    "blend": {
+     "exists": true,
+     "freeze_sha": null,
+     "mb": 0.0,
+     "mtime": "2026-12-05T16:00:00+00:00",
+     "path": "<ROOT>/ch_gold/常服/绑定工作区（tripo）/ch_gold.blend",
+     "raw": "常服/绑定工作区（tripo）/ch_gold.blend",
+     "sha_src": null,
+     "stale": "unverified",
+     "stale_baseline": "none"
+    },
+    "glb": {
+     "exists": true,
+     "freeze_sha": null,
+     "mb": 0.0,
+     "mtime": "2026-12-05T16:00:00+00:00",
+     "path": "<ROOT>/ch_gold/常服/绑定工作区（tripo）/ch_gold.glb",
+     "raw": "常服/绑定工作区（tripo）/ch_gold.glb",
+     "sha_src": null,
+     "stale": "unverified",
+     "stale_baseline": "none"
+    },
+    "vrm": {
+     "exists": null,
+     "mb": null,
+     "mtime": null,
+     "path": null,
+     "raw": null,
+     "stale": null
+    }
+   }
+  },
+  "vrm": {
+   "exists": null,
+   "mb": null,
+   "mtime": null,
+   "path": null,
+   "raw": null,
+   "stale": null
+  }
+ },
+ "flags": [
+  {
+   "code": "STALE_FREEZE",
+   "level": "yellow",
+   "msg": "files.blend mtime 2026-12-06T00:00:00+08:00 晚于固化时间 2026-12-05T00:00:00+08:00：重导过没重固化？重跑 glb_gate + manifest --note（无冻结指纹、备份清单也无此文件，sha256 无法复核）"
+  },
+  {
+   "code": "STALE_FREEZE",
+   "level": "yellow",
+   "msg": "files.glb mtime 2026-12-06T00:00:00+08:00 晚于固化时间 2026-12-05T00:00:00+08:00：重导过没重固化？重跑 glb_gate + manifest --note（无冻结指纹、备份清单也无此文件，sha256 无法复核）"
+  },
+  {
+   "code": "STALE_FREEZE",
+   "level": "yellow",
+   "msg": "files.outfits.常服.blend mtime 2026-12-06T00:00:00+08:00 晚于固化时间 2026-12-05T00:00:00+08:00：重导过没重固化？重跑 glb_gate + manifest --note（无冻结指纹、备份清单也无此文件，sha256 无法复核）"
+  },
+  {
+   "code": "STALE_FREEZE",
+   "level": "yellow",
+   "msg": "files.outfits.常服.glb mtime 2026-12-06T00:00:00+08:00 晚于固化时间 2026-12-05T00:00:00+08:00：重导过没重固化？重跑 glb_gate + manifest --note（无冻结指纹、备份清单也无此文件，sha256 无法复核）"
+  },
+  {
+   "code": "RULE_REV_UNKNOWN",
+   "level": "yellow",
+   "msg": "checks.glb_gate 没记判据版本（tool_rev）——判据一改这份读数的判词就悄悄过期，而现在查不出；当前判据版本 glb_gate=1。重跑一次该读数并固化即可（存量件普遍缺，属已知历史，不是坏件）"
+  },
+  {
+   "code": "RULE_REV_UNKNOWN",
+   "level": "yellow",
+   "msg": "checks.deform_probe 没记判据版本（tool_rev）——判据一改这份读数的判词就悄悄过期，而现在查不出；当前判据版本 probe_deform=2026-12-03。重跑一次该读数并固化即可（存量件普遍缺，属已知历史，不是坏件）"
+  },
+  {
+   "code": "S3GATE_NOT_FROZEN",
+   "level": "yellow",
+   "msg": "已到 S4+ 但 checks.s3gate 缺失——「S3 白模判定已过」没有机器证据，S4 入口只能靠人记得先跑。补法：python _rigcheck\\run.py s3gate <S3基准件> --json reports\\s3gate\\<件名>.json，再 manifest.py --s3gate 该报告（存量件普遍缺，属已知历史，不是坏件）"
+  },
+  {
+   "code": "S35_CHECK_ABSENT",
+   "level": "yellow",
+   "msg": "已到 S4+ 但资产根无 S3.5检查.json——贴图观感五项（接缝/颜色/串色/糊/四视图）没有登记处（零 UV/生成端直出贴图特例可忽略；规范 docs/1007、s3.5-texture）"
+  },
+  {
+   "code": "POINTER_MISSING",
+   "level": "yellow",
+   "msg": "说明.md 无 S0-S6 阶段指针（AGENTS 要求写当前 S 几 + 下一步入口）"
+  },
+  {
+   "code": "DEFORM_SOURCE_UNRECORDED",
+   "level": "yellow",
+   "msg": "形变段没记读数出处（measured_from）：分不清 over_total/peak_mm 量的是 .blend 工程还是交付 GLB——修改器栈不导出、每顶点>4 骨被裁剪归一，两边实测可差 2 倍（AGENTS 硬规矩「交付数字只认 GLB」）。补法：重跑 deliver，固化后带 measured_from=glb"
+  },
+  {
+   "code": "PEAK_NO_TOTAL",
+   "level": "yellow",
+   "msg": "形变段没固化 peak_mm：台账「形变最坏」显示的是 worst[0]（按超线边排序的首条），不是全量峰值（8 件实测 7 件低报 1.1~2.2 倍，见 docs/181 同族）。补法：python _rigcheck\\manifest.py --backfill-over --probe <同轮 probe_deform 报告> --out ch_gold\\asset.json"
+  }
+ ],
+ "gate_mm": 14.4,
+ "gate_verdict": "PASS",
+ "generated": "2026-12-04T16:00:00+00:00",
+ "generations": [],
+ "glb_gate_brief": {
+  "findings": [],
+  "verdict": "PASS"
+ },
+ "has_work": false,
+ "height_m": 1.6,
+ "joints": 73,
+ "known_limits": [
+  "腋下撕 12mm"
+ ],
+ "known_limits_n": 1,
+ "ledger": "<ROOT>/ch_gold/asset.json",
+ "material": null,
+ "model_dirs": [],
+ "morph": 3,
+ "next_step": "S5 贴图",
+ "obj_by_outfit": [],
+ "obj_count": 0,
+ "out_of_layer": 0,
+ "outfit_files": {
+  "常服": {
+   "blend": {
+    "exists": true,
+    "freeze_sha": null,
+    "mb": 0.0,
+    "mtime": "2026-12-05T16:00:00+00:00",
+    "path": "<ROOT>/ch_gold/常服/绑定工作区（tripo）/ch_gold.blend",
+    "raw": "常服/绑定工作区（tripo）/ch_gold.blend",
+    "sha_src": null,
+    "stale": "unverified",
+    "stale_baseline": "none"
+   },
+   "glb": {
+    "exists": true,
+    "freeze_sha": null,
+    "mb": 0.0,
+    "mtime": "2026-12-05T16:00:00+00:00",
+    "path": "<ROOT>/ch_gold/常服/绑定工作区（tripo）/ch_gold.glb",
+    "raw": "常服/绑定工作区（tripo）/ch_gold.glb",
+    "sha_src": null,
+    "stale": "unverified",
+    "stale_baseline": "none"
+   },
+   "vrm": {
+    "exists": null,
+    "mb": null,
+    "mtime": null,
+    "path": null,
+    "raw": null,
+    "stale": null
+   }
+  }
+ },
+ "outfit_limits_n": {
+  "常服": 1
+ },
+ "outfit_stages": {
+  "常服": "S4"
+ },
+ "outfits": [
+  {
+   "art": "参考图/立绘.png",
+   "delivered": true,
+   "has_art": true,
+   "name": "常服",
+   "source": "asset.json",
+   "url": "/ch_gold/参考图/立绘.png"
+  }
+ ],
+ "pending_decisions": [],
+ "pointer": null,
+ "pointer_src": null,
+ "primary_outfit": "常服",
+ "reasons": [],
+ "refs": {
+  "character_art": "参考图/立绘.png"
+ },
+ "renders": [
+  {
+   "available": true,
+   "label": "基准立绘（设计意图）",
+   "note": null,
+   "path": "ch_gold/参考图/立绘.png",
+   "role": "design_basis",
+   "stage": "S0",
+   "url": "/ch_gold/参考图/立绘.png"
+  },
+  {
+   "available": false,
+   "label": "3D 分色正面（封面主图）",
+   "note": "无 part_color 分色图：变体页点「渲这版」生成（需 Blender）",
+   "path": null,
+   "role": "cover",
+   "stage": "S1",
+   "url": null,
+   "views": []
+  },
+  {
+   "available": false,
+   "label": "分件读数 JSON",
+   "note": "无 part 读数：part 目录为空",
+   "path": null,
+   "role": "part",
+   "stage": "S1-S2",
+   "url": null
+  },
+  {
+   "available": false,
+   "label": "形变读数 JSON",
+   "note": "无 defect 读数：defect 目录为空",
+   "path": null,
+   "role": "defect",
+   "stage": "S2-S3",
+   "url": null
+  },
+  {
+   "available": false,
+   "label": "UV 读数 JSON",
+   "note": "无 uv 读数：uv 目录为空",
+   "path": null,
+   "role": "uv",
+   "stage": "S5",
+   "url": null
+  },
+  {
+   "available": false,
+   "label": "动作最坏形变",
+   "note": "无落点：逐帧读数在 anim_summary，最坏帧仅供 3D 复核；序列帧见 reports/anim_video（非专图）",
+   "path": null,
+   "role": "anim",
+   "stage": "S4",
+   "url": null
+  },
+  {
+   "available": true,
+   "label": "交付 GLB",
+   "note": null,
+   "path": "ch_gold/常服/绑定工作区（tripo）/ch_gold.glb",
+   "role": "deliver",
+   "stage": "S6",
+   "url": "/ch_gold/常服/绑定工作区（tripo）/ch_gold.glb"
+  }
+ ],
+ "seam_slip": null,
+ "seam_slip_all": null,
+ "split": null,
+ "stage_gen": null,
+ "stage_ledger": "S4",
+ "status": "PASS_WITH_LIMITS",
+ "status_class": "RIGGED_INTERMEDIATE",
+ "texture_reports": 0,
+ "tri": 1800,
+ "upstream_glb": 0,
+ "uv_reports": 0,
+ "verdict": "DEFORM_FAIL_KNOWN",
+ "versions": [
+  {
+   "dir": "ch_gold/常服/绑定工作区（tripo）",
+   "exts": [
+    ".blend",
+    ".glb"
+   ],
+   "name": "ch_gold",
+   "outfit": "常服",
+   "referenced": true,
+   "stage": 0
+  }
+ ],
+ "views": []
+}

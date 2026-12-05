@@ -1,4 +1,4 @@
-"""toollint 规则 18–22 的存量冻结名单（R38 审计，`docs/739`；机制照 `reports_root_baseline`）。
+"""toollint 规则 18–24 的存量冻结名单（R38 审计，`docs/739`；机制照 `reports_root_baseline`）。
 
 **口径 = 按文件计数的「只减不增」**，不是逐行白名单：
   · 行号会随无关编辑漂移，逐行名单一漂就误报「新增」；计数口径容忍代码移动，
@@ -27,5 +27,42 @@ STOCK = {
         "test_deliver_rc.py": 5,
         "v3d_check.py": 4,
         "vmode_check.py": 12,
+    },
+    # 规则 24（R43-F5）：`except Exception/BaseException`（或裸 except）后仅 pass/continue 的
+    # 静默吞未知异常。存量按文件计数冻结（2026-12-05 普查：32 文件 / 51 处）。
+    # 只减不增：修好一处就从本表下调，同一文件变多即红。
+    "silent-broad-except": {
+        "add_island_bones.py": 1,
+        "bootstrap_assets.py": 1,
+        "cdp_harness.py": 1,
+        "docdup.py": 1,
+        "docgen.py": 1,
+        "file_dedup.py": 1,
+        "flowcheck.py": 1,
+        "gen_into_outfit.py": 1,
+        "genintake.py": 1,
+        "home_shot.py": 1,
+        "hot_sidecar_backfill.py": 1,
+        "intake_watch.py": 1,
+        "layout_audit.py": 1,
+        "long_shell_chain.py": 1,
+        "normalize_views.py": 1,
+        "ref_audit.py": 1,
+        "ref_overlay.py": 1,
+        "rename_ref_slots.py": 1,
+        "repo_hygiene.py": 1,
+        "rigcheck_util.py": 1,
+        "run.py": 1,
+        "smart_fingers.py": 1,
+        "status_scan.py": 6,
+        "test_archived_refs.py": 1,
+        "test_binding_root.py": 1,
+        "test_layout_audit.py": 1,
+        "toollint.py": 1,
+        "turntable_render.py": 1,
+        "uv_conncomp_probe.py": 1,
+        "uvmap_backfill.py": 1,
+        "variant_select.py": 1,
+        "viewer_serve.py": 15,
     },
 }

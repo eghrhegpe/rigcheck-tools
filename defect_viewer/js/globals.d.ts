@@ -22,4 +22,8 @@ interface Window {
   __viewerState?: Record<string, unknown>;
   /** 运行时读数 API（contract.json 的 js_api 段逐个锁成员）。 */
   __V?: Record<string, (...args: any[]) => any>;
+  /** 形变页 tab 声明 ↔ DOM 对账结果（defect_tabs.js wireDefectTabs 写，走查脚本读）。 */
+  __dTabAudit?: string[];
+  /** 锐评工作区 tab 对账结果（同 __dTabAudit 口径，app.js 顶层写）。 */
+  __cTabAudit?: string[];
 }

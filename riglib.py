@@ -484,3 +484,31 @@ def import_model(path):
         else:
             others.append(o)
     return meshes, armatures, others
+
+
+def is_hidden(ob):
+    """对象是否被任何一层可见性开关挡住：视口/渲染/集合/层集。"""
+    import bpy  # noqa: F401
+
+    if getattr(ob, "hide_viewport", False) or getattr(ob, "hide_render", False):
+        return True
+    try:
+        if ob.hide_get():
+            return True
+    except Exception as e:
+        # 不许静默（R43-F5 / 规则 24）：问不到隐藏状态时按「可见」继续，读数会偏乐观，
+        # 那就得让人看见这句话——bone_cover 的「缺件」结论全靠这个判断
+        print(f"WARN is_hidden: hide_get 不可用（{e}）——按可见处理，读数可能偏乐观")
+    try:
+        return not ob.visible_get()
+    except Exception:
+        return False
+
+
+def visible_meshes(arm):
+    """绑到该骨架、且当前真的可见的网格。隐藏的不许进任何统计。
+
+    docs/788：此前 mesh_children 只看 Armature 修改器，隐藏件照样被算进去——
+    于是「检查左小腿」时裙子/发丝/对侧腿全在圈里，读数与「腿到底缺不缺」无关。
+    """
+    return [m for m in mesh_children(arm) if not is_hidden(m)]

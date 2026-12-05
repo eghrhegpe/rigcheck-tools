@@ -1,0 +1,58 @@
+{
+ "generated": "2026-12-05T10:00:00+08:00",
+ "blend": "fixture.blend",
+ "armature": "Armature",
+ "tool_rev": "glb_probe-2026-12-05",
+ "measured_from": "blend",
+ "height_m": 1.55,
+ "gate_mm": 9.0,
+ "poses_run": 96,
+ "failed_poses": 4,
+ "poses_blocked": 0,
+ "blocked_bones": [],
+ "all_poses": [
+  {
+   "bone": "DEF-forearm.L",
+   "axis": "Z",
+   "deg": -45,
+   "gt_edge": 6,
+   "max_mm": 12.4
+  },
+  {
+   "bone": "DEF-thigh.R",
+   "axis": "X",
+   "deg": 45,
+   "gt_edge": 3,
+   "max_mm": 9.8
+  }
+ ],
+ "worst": [
+  {
+   "bone": "DEF-forearm.L",
+   "axis": "Z",
+   "deg": -45,
+   "gt_edge": 6,
+   "max_mm": 12.4
+  }
+ ],
+ "bone_axis": [],
+ "roll_flags": [],
+ "non_exported_modifiers": [
+  {
+   "mesh": "Body",
+   "type": "CORRECTIVE_SMOOTH"
+  }
+ ],
+ "double_deform_fixed": [],
+ "named_poses": [
+  {
+   "name": "T",
+   "gt_edge": 1,
+   "max_mm": 9.5
+  }
+ ],
+ "named_pose_runs": 1,
+ "named_pose_failed": 1,
+ "named_pose_skipped": 0,
+ "named_pose_blocked": 0
+}

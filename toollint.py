@@ -67,10 +67,13 @@
     23 `asset.json` 的 `files.*` 指针必须是仓根相对（资产目录相对会被
     `_resolve_ptr` 三态容错藏住）。
     存量按**文件计数**冻结在 `toollint_rules_baseline.STOCK`（只减不增）。
+24. **静默吞异常只罚增量**（R43-F5）：`except Exception/BaseException`（或裸 except）后函数体
+    仅 `pass/continue` ＝把未知异常降级成「看起来正常」，是「假读数 / 静默 skip」的温床。
+    存量按文件计数冻结在 `toollint_rules_baseline.STOCK["silent-broad-except"]`，同一文件变多即红。
 
 退出码：索引缺失或 Blender 旁路或台账不一致或存盘件踩默认或 UV 镜像漂移或判据镜像漂移
 或 manifest refs 入口洗交付段或未绑定名字或读数含仓内绝对路径或 reports 根级冒出名单外散件
-或宿主声明分叉或**新增未收编的根级脚本**或**规则 18–23 出现基线外新增** → 1；其余只告警。
+或宿主声明分叉或**新增未收编的根级脚本**或**规则 18–24 出现基线外新增** → 1；其余只告警。
 """
 from __future__ import annotations
 
@@ -136,6 +139,34 @@ def _entry_kind(here: Path, stem: str) -> str:
 
 
 # ------------------------------------------------------------------ 规则 1
+# 未收编脚本的**形态分桶**（2026-12-05）。此前只有一个数字「存量 66 个」，
+# 数字说不出该拿它们怎么办：42 个碰 bpy（只能 Blender 里跑）、16 个有 main（能直接当 CLI）、
+# 8 个两者都不是（纯库）。三种处置完全不同，混在一个数字里永远只能「冻结即止损」。
+#
+# 分桶不改变判红口径（新增且无入口仍然红），只是把存量从「66」变成「42/16/8」，
+# 让下一轮能按桶定规则，而不是按数字冻名单。
+_KIND_BLENDER = "blender"      # import bpy：只能 Blender 里跑，收编时 entry=None
+_KIND_CLI = "cli"              # 无 bpy + 有 def main：能直接当 CLI，收编时要补 --json
+_KIND_LIB = "lib"              # 都没有：纯库，登记 lib 或并入调用方
+
+
+def script_kind(here: Path, stem: str) -> str:
+    """→ "blender" / "cli" / "lib"。只看形态，不看内容对错。"""
+    p = here / f"{stem}.py"
+    try:
+        src = p.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return _KIND_LIB
+    import re as _re
+    # 用「词」而不是「行首」：实测 gen3d_drive 的 `import bpy` 不在行首（条件 import），
+    # 行首匹配会把它归成 CLI，与 toollint 自己的 blender-dep 规则打架。
+    if _re.search(r"\bimport\s+bpy\b", src):
+        return _KIND_BLENDER
+    if _re.search(r"^\s*def\s+main\s*\(", src, _re.M):
+        return _KIND_CLI
+    return _KIND_LIB
+
+
 def check_scripts_increment(root: Path, here: Path):
     """规则 17：脚本收编**只拦增量**（docs/738 方案 C / R39-F4）。
 
@@ -184,6 +215,7 @@ def check_scripts_increment(root: Path, here: Path):
         return any(stem in ms for src, ms in refs.items() if src != stem)
 
     unregistered = {s for s in scripts if not has_entry(s)}
+    res["buckets"] = {s: script_kind(here, s) for s in sorted(unregistered)}
     frozen = set(FROZEN)
     res["new_unregistered"] = sorted((unregistered & set(scripts)) - frozen)
     res["stock_unregistered"] = sorted((unregistered & set(scripts)) & frozen)
@@ -904,7 +936,9 @@ def check_manifest_ref_surgical(here: Path):
         "generated": "2026-12-01T00:00:00+08:00",
         "files": {"blend": "t/x.blend", "glb": "t/x.glb",
                   "glb_sha": "0" * 64, "sha_src": "freeze"},
-        "bind": {"status": "ok", "bones": 60},
+        # bind 在真账里是判词字符串（rigcheck-dist 8/8），不是对象——夹具按真形状写，
+        # 否则 manifest 的字段契约会先把它挡掉，测不到本意（12-05）
+        "bind": "ok",
         "geometry": {"triangles": 35000},
         "rig": {"joints": 60},
         "checks": {"glb_gate": {"verdict": "PASS"}},
@@ -1376,9 +1410,14 @@ def run(root: Path, here: Path) -> int:
             for s in sinc["new_unregistered"]:
                 print("   - " + s + ".py")
         if sinc["stock_unregistered"]:
+            bk = sinc.get("buckets") or {}
+            n_b = sum(1 for s in sinc["stock_unregistered"] if bk.get(s) == _KIND_BLENDER)
+            n_c = sum(1 for s in sinc["stock_unregistered"] if bk.get(s) == _KIND_CLI)
+            n_l = sum(1 for s in sinc["stock_unregistered"] if bk.get(s) == _KIND_LIB)
             print(f"· 存量未收编 {len(sinc['stock_unregistered'])} 个"
-                  "（基线内，只报数不红——只罚增量不罚存量，docs/218 §二「冻结即止损」）："
-                  "…… 其余略")
+                  f"（基线内，只报数不红——只罚增量不罚存量，docs/218 §二「冻结即止损」）："
+                  f"Blender 直跑 {n_b} / 独立 CLI {n_c} / 纯库 {n_l}"
+                  "——三种处置不同，按桶定规则见 docs/760 §四")
         if sinc["dropped"]:
             print(f"· 冻结名单里已不在盘的 {len(sinc['dropped'])} 个"
                   "（基线随删随更；确认已归档再改 scripts_root_baseline.py）：…… 其余略")
@@ -1578,6 +1617,8 @@ def run(root: Path, here: Path) -> int:
          trules.check_atomic_tmp_unique(here)),
         ("asset-ptr", "files.* 指针是资产目录相对（规范 = 仓根相对，docs/714）",
          trules.check_asset_ptr_canonical(root)),
+        ("silent-broad-except", "静默吞未知异常（except Exception 后仅 pass/continue）只罚增量，R43-F5",
+         trules.check_silent_broad_except(here)),
     ]
     for key, why, hits in r38:
         stock = dict(trbase.STOCK.get(key) or {})
@@ -1598,6 +1639,41 @@ def run(root: Path, here: Path) -> int:
             print(f"· toollint/{key} 名单可下调：{', '.join(down)}"
                   "（实际低于名单值 → 改小 toollint_rules_baseline.STOCK）")
         print(f"toollint/{key}：新增 {new_n} / 存量 {stock_n}")
+    # ── 例外表的键必须还是当前资产（改名/删件后那一腿静默不跑，docs/1017 §五）──
+    try:
+        import tripo_pipeline as _tpipe
+        drift = _tpipe.drift(here)
+    except Exception:
+        drift = []
+    if drift:
+        rc = 1
+        print(f"× configs/tripo_pipeline.json 有 {len(drift)} 个键不是当前资产"
+              "（按全名取配置 → 旧键永远读不到，那件看起来在表里、其实每次都被跳过）：")
+        for k in drift:
+            print(f"   - {k}")
+    print(f"toollint/tripo-config：漂移 {len(drift)}")
+
+    # ── 规则 25：写死资产名（按**字面量**冻结，docs/1017 §七）──
+    # 不用「每文件 N 处」的总数口径：名字表从 status 派生，数据一改名，存量代码的旧字面量
+    # 会突然多匹配一个名字，总数就变——会对着一行没动过的代码报红（实测 obj_facing 的「和服」注记）。
+    import name_lint_baseline as nlbase
+    hl = trules.check_hardcoded_asset_name(here)
+    new_h, gone_h = trules.name_lint_verdict(hl, nlbase.FROZEN)
+    if new_h:
+        rc = 1
+        print(f"× 脚本代码字面量里新写死资产名/服装名 {len(new_h)} 处"
+              "（该从 status 派生，改名会静默失效；docs/773 轴 2）：")
+        for f, no, lit in new_h[:20]:
+            print(f"   - {f}:{no}  「{lit[:60]}」")
+        if len(new_h) > 20:
+            print(f"   …… 其余 {len(new_h) - 20} 处略")
+        print("   改法三选一：搬进数据（configs/*.json 或 asset.json）/ 改成从 status 派生 / "
+              "确属冻结件就加 `# name-ok: 理由`")
+    if gone_h:
+        print(f"· 规则 25 名单可收紧 {len(gone_h)} 条（字面量已不在或次数变少 → 改小 name_lint_baseline.FROZEN）：")
+        for f, lit in gone_h[:8]:
+            print(f"   - {f}  「{lit[:50]}」")
+    print(f"toollint/hardcoded-asset-name：新增 {len(new_h)} / 冻结 {sum(sum(v.values()) for v in nlbase.FROZEN.values())}")
     return rc
 
 

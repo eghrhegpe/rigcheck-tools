@@ -29,6 +29,10 @@ toollint 规则 6 会校验三方一致：文件在盘上存在 / entry 是真�
 from __future__ import annotations
 
 TOOLS = {
+    "eye_island_probe": {
+        "file": "eye_island_probe.py", "runner": "py", "digest": None, "entry": "eyeprobe",
+        "purpose": "眼部 UV 岛准入探针：眼睛是独立件/独立岛，还是画在脸贴图的像素（docs/778）",
+    },
     # ── 出库闸门 / 探针（deliver / gate / audit / where 驱动）─────────────────
     "glb_gate": {
         "file": "glb_gate.py", "runner": "py", "digest": None, "entry": "gate",
@@ -59,6 +63,16 @@ TOOLS = {
         "file": "glb_to_obj.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "交付 GLB → 开发 OBJ（保留 UV）补缺 OBJ 的三问件；人工 blender -P 调用，非 run.py 子命令（docs/750）",
     },
+    "pack_textures": {
+        "file": "pack_textures.py", "runner": "blender_script", "digest": None, "entry": None,
+        "purpose": "贴图打包（R45）：把能解析的贴图 pack 进绑定工程 blend 并原路径重存，"
+                   "dist 自包含、clone 即能渲；--dry-run 报表 / --apply 打包+回读校验（docs/016）",
+    },
+    "texture_transfer": {
+        "file": "texture_transfer.py", "runner": "blender_script", "digest": None, "entry": None,
+        "purpose": "跨拓扑贴图迁移（R46）：24 旋转群×镜像对齐 → Cycles 射线烘焙 → 最近表面投影补洞 → "
+                   "两路一致性合成；--save-blend 接 pack（docs/016）",
+    },
     "manifest": {
         "file": "manifest.py", "runner": "py", "digest": None, "entry": "deliver",
         "purpose": "闸门/探针读数 → asset.json 固化（known_limits/refs 坑见 AGENTS 出库节）",
@@ -70,6 +84,57 @@ TOOLS = {
     "misbind_audit": {
         "file": "misbind_audit.py", "runner": "blender_file", "digest": ("MISBOUND", "max_dist"),
         "entry": "audit", "purpose": "错绑体检：顶点离主导骨超阈",
+    },
+    "deform_controls_sweep": {
+        "file": "deform_controls_sweep.py", "runner": "blender_file",
+        "digest": ("CONTROLS_SWEEP", " via "),
+        "entry": "controls", "purpose": "控制骨口径形变复测：摆 DEF-x → x_fk 跑整轮姿态（docs/763）",
+    },
+    "anim_playback": {
+        "file": "anim_playback.py", "runner": "blender_file",
+        "digest": ("ARM ", "CLIP ", "AFTER ", "FIX "),
+        "entry": "playback", "purpose": "动作播后体检：腿/臂/脚摆 + IK_FK/slot 修复（docs/764）",
+    },
+    "normals_audit": {
+        "file": "normals_audit.py", "runner": "blender_file",
+        "digest": ("PIECE ", "NORMALS ", "FIXED ", "WROTE "), "entry": "normals",
+        "purpose": "布片朝向体检：整片翻面 / 片内局部翻面 / 重复面（docs/780）",
+    },
+    "bone_cover": {
+        "file": "bone_cover.py", "runner": "blender_file", "digest": ("COVER ",),
+        "doc": "docs/782", "what": "骨周围有没有皮：方位分桶覆盖率（单层壳也能判）",
+    },
+    "split_gate": {
+        "file": "split_gate.py", "runner": "blender_file", "digest": ("件数", "判词"),
+        "doc": "docs/1018", "what": "拆件门禁：六条判据任一 ERROR 即非零退出（G1–G6）",
+    },
+    "split_audit": {
+        "file": "split_audit.py", "runner": "blender_file", "digest": ("SPLIT ",),
+        "doc": "docs/789", "what": "拆没拆件：对象数/材质数/最大连通壳占比",
+    },
+    "bone_solid": {
+        "file": "bone_solid.py", "runner": "blender_file", "digest": ("SOUP ", "BONE ", "SOLID "),
+        "entry": "solid",
+        "purpose": "广义缠绕数（GWN）判骨在皮里，开口/多层三角汤可加（docs/778）",
+    },
+    "bone_inside": {
+        "file": "bone_inside.py", "runner": "blender_file", "digest": ("BONE ", "INSIDE "),
+        "entry": "inside",
+        "purpose": "骨在不在皮里：骨段采样到最近表面的有符号距离（docs/778）",
+    },
+    "weight_probe": {
+        "file": "weight_probe.py", "runner": "blender_file", "digest": ("CHAIN ", "PROBE "),
+        "entry": "weights",
+        "purpose": "动态权重探针：转控制骨量差分位移，purity 判权重是否被布/腿抢走（docs/774）",
+    },
+    "anim_limits": {
+        "file": "anim_limits.py", "runner": "blender_file", "digest": ("CLIP ",),
+        "entry": "limits", "purpose": "动作可用性体检：关节超限/左右同相/骨长拉伸（docs/765）",
+    },
+    "anim_walkgen": {
+        "file": "anim_walkgen.py", "runner": "blender_file",
+        "digest": ("KNEE_SIGN", "GEN ", "DROP_STILLS", "WROTE"),
+        "entry": "walkgen", "purpose": "程序化步态：轨迹+数值IK+脚掌压平（docs/766）",
     },
     "worst_edges": {
         "file": "worst_edges.py", "runner": "blender_file", "digest": ("BONE ", "EDGES ", "d=", "OVER_LIMIT", " | "),
@@ -92,6 +157,15 @@ TOOLS = {
         "file": "backup_manifest.py", "runner": "py", "digest": None, "entry": "doctor",
         "purpose": "重算不进 git 的大文件指纹 sha256（doctor 串跑）",
     },
+    # ── 一次性回填工具（run.py 不直接调；docs/754 §二收口后不再需要，留档）──────
+    "batch_shots_backfill": {
+        "file": "batch_shots_backfill.py", "runner": None, "digest": None, "entry": None,
+        "purpose": "批量补 UV 热区底图 front/side/back/grid + facing sidecar（dry-run 默认，--apply 真渲）",
+    },
+    "hot_sidecar_backfill": {
+        "file": "hot_sidecar_backfill.py", "runner": None, "digest": None, "entry": None,
+        "purpose": "已有三视图但缺 _facing.json 的存量热区件补 sidecar（调 facing.py --json，不重渲）",
+    },
     # ── 遗留 DIGEST（run.py 不直接调用，保留原摘要表以免行为变化）──────────────
     "frame_worst": {
         "file": "frame_worst.py", "runner": None, "digest": ("ACTION ", "WORST", "d=", "loc="),
@@ -103,6 +177,37 @@ TOOLS = {
     },
 }
 
+# ── 12-05：按桶收编第一层 —— 15 个「无台账、能直接跑」的独立 CLI ─────────────
+# toollint 的「有入口」口径（台账/被引用/test_*/viewer_*_check）意味着这 15 个按定义都无引用：
+# 人点得开、机器读不了（15 个里只有 3 个有 --json）。这里先登记成 py / entry=None ——
+# 有主、无子命令，把「孤儿」变成「待接线的点」；第二步再逐个补 --json 接到 run.py。
+# （gen3d_drive 不在这里：它 import bpy，归 Blender 桶，见 04aca18。）
+_BUCKET_CLI_12_05 = {
+    "dimension_check": "验证资产次级维度选择器（docs/159）：服装/生成源从 status 派生、切服装联动封",
+    "e1_gate": "e1_gate.py — E1 闸门聚合：跑完生成端一条命令出全部判据（docs/603 E",
+    "e1_synthetic_test": "e1_synthetic_test.py — 合成极端案例轰炸 part_peek：已知缺陷",
+    "head_split_scan": "head_split_scan.py — 头身分离可行性扫描（连通域口径）。",
+    "hy31_bind_lab": "Run and compare candidate bindings for one Hua",
+    "normalize_asset_paths": "normalize_asset_paths.py — 把存量 asset.json 的绝对路",
+    "parts_tab_check": "验证「分件预期」收敛为变体页第五 tab（docs/161）：阶段轴无独立分件入口、",
+    "redraw_candidates": "局部重绘候选 JSON 的只读体检（docs/119 §五.3 登记规范的机器校验）。",
+    "render_registry_check": "验证渲染落点单一事实源（docs/158）：封面主图=3D 分色、设计基准降角标、清单字段完",
+    "smart_joints": "smart_joints.py — ARP AI 关节反解（smart_metarig 流程",
+    "tab_insights_check": "验证 167 三项「补进现有 tab」的运行时行为：预算汇总 / 跨关节跨度预警 / 边界边",
+    "variant_redesign_check": "验证变体页重做（C 白模面板 / A 四版同看 / B 全版矩阵）。",
+    "variant_selection_check": "验证「选版线索图表」在真浏览器里渲染的是落盘读数，不是前端现算。",
+    "vtabs_config_check": "验证变体页五 tab 的配置驱动与能力门控（164）。",
+}
+for _stem, _purpose in _BUCKET_CLI_12_05.items():
+    TOOLS.setdefault(_stem, {"file": f"{_stem}.py", "runner": "py",
+                            "digest": None, "entry": None, "purpose": _purpose})
+# gen3d_drive 有 def main，但 import bpy（条件 import，不在行首）——它只能进 Blender：
+# 登记成 py 的话，进程内 import 当场炸，toollint 的 blender-dep 也会判红（分桶按「碰不碰 bpy」优先）。
+TOOLS["gen3d_drive"] = {"file": "gen3d_drive.py", "runner": "blender_script",
+                        "digest": None, "entry": None,
+                        "purpose": "通用 3D 生成驱动：本地参考图 -> WorkBuddy 内置 3D 接口（混元）"}
+# 既然改成 Blender 语义，就别让它留在 CLI 表里自相矛盾
+_BUCKET_CLI_12_05.pop("gen3d_drive", None)
 
 def tool_file(name: str) -> str:
     """按台账键取文件名；未知键直接 KeyError，逼调用方登记。"""
