@@ -139,8 +139,12 @@ def cmd_budget(a) -> int:
 
 
 
-def cmd_status(a, json_out=_UNSET) -> int:
-    """全树状态刷新（只读，不开 Blender）：阶段指针/版本链/悬空指针/待重生成清单。"""
+def cmd_status(a, json_out=_UNSET, write=True) -> int:
+    """全树状态刷新（只读，不开 Blender）：阶段指针/版本链/悬空指针/待重生成清单。
+
+    `write=False`：只算不落盘（doctor 默认走这条）。体检是「看」不是「记账」——
+    每台机器体检完各写一份 status.json，六仓分治辛苦统一的账又会分叉（R44-F1）。
+    """
     if json_out is _UNSET:
         json_out = getattr(a, "json", None)
     root = Path(a.path)
@@ -156,6 +160,9 @@ def cmd_status(a, json_out=_UNSET) -> int:
         return 2
     doc = status_scan.scan_tree(root, invar=invar, bind_root=bind_root)
     print(status_scan.render(doc))
+    if not write:
+        print("\njson → （未写盘：doctor 只读体检；要刷新加 --write）")
+        return 1 if doc["red"] else 0
     dest = Path(json_out) if json_out else REPORTS / "status.json"
     dest.parent.mkdir(parents=True, exist_ok=True)
     # 原子替换：viewer_serve 的并发读侧不会读到半截 json（R13-F1，原先直接覆写）
@@ -1882,15 +1889,21 @@ def _run_check(name: str, fn) -> int:
 
 def cmd_doctor(a) -> int:
     """一条命令串跑全部秒级体检：status + layout + docslint + table + toollint + critique + viewer（契约/JS 语法/类型/a11y）+ flowcheck + backup_manifest。
-    注意不是纯只读：status 会刷新 status.json、backup 会重算 backup_manifest.sha256，其余才只读。
+    **默认只读**（R44-F1，2026-12-05）：status 只算不落盘、backup 走 `--dry-run`；
+    原先两处会写 `status.json` 与 `backup_manifest.sha256`，于是每台机器体一次检就各写
+    一本账，树自己长出两处未提交改动，且首跑还红一次（清单刚被它改写）。
+    要刷新这两本账，显式加 `--write`。
     收编原孤儿工具（flowcheck/docs_lint/backup_manifest 不再各自为战）；提交前跑一次。
     `--tests` 追加 selftest（R31-F3：test_*.py 有了执行入口）——它约 +26s，默认不串，免得「秒级」口径失真。
     `--public` 公开 clone 形态：二进制与账仓不在盘导致的四项结构性红降级为「预期缺件」（PUBLIC_EXPECTED），
-    显式登记以外的 red 照红；工作树体检仍跑默认模式，两者不互相代替。"""
+    显式登记以外的 red 照红；工作树体检仍跑默认模式，两者不互相代替。
+    backup 在只读模式下逐件差集**只作信息**（清单属于「算它的那台机器」）：`[丢件]` 不判红，
+    只在 `--write` 里当真（要覆盖清单，丢件必须先看见）。"""
     # R8-F5：不再给 Namespace 打补丁（a.json=...），改为调用处显式传参；
     # argparse 路径（run.py status --json x）仍由 _UNSET 哨兵读 a.json。
+    write = bool(getattr(a, "write", False))
     checks = [
-        ("status", lambda: cmd_status(a, json_out=None)),
+        ("status", lambda: cmd_status(a, json_out=None, write=write)),
         ("layout", lambda: cmd_layout(a, json_out=None)),
         ("docslint", lambda: cmd_docslint(a)),
         ("table", lambda: cmd_table(a)),
@@ -1905,7 +1918,7 @@ def cmd_doctor(a) -> int:
         ("viewer_a11y_contract", _run_viewer_a11y_contract),
         ("deliver_contract", _run_deliver_contract),
         ("flowcheck", lambda: _run_flowcheck(a.asset)),
-        ("backup_manifest", _run_backup),
+        ("backup_manifest", lambda: _run_backup(dry=not write)),
     ]
     if getattr(a, "tests", False):
         checks.append(("selftest", lambda: cmd_selftest(
@@ -1944,6 +1957,8 @@ def cmd_doctor(a) -> int:
         print("  · 这是「公开 clone 形态」的判据，不代替工作树体检：有二进制的机器请跑不带 --public 的 doctor")
         return 0
     print("doctor ✅ 全部通过")
+    if not write:
+        print("  · 只读体检：status.json / backup_manifest.sha256 未写盘（这两本账要刷新加 --write）")
     if not getattr(a, "tests", False):
         print("  · 测试件没在串里（默认只保「秒级」口径）：run.py selftest 或 doctor --tests")
     return 0
@@ -1984,19 +1999,41 @@ def cmd_flowcheck(a) -> int:
     return _run_flowcheck(a.asset)
 
 
-def _run_backup() -> int:
+def _run_backup(dry: bool = False) -> int:
     # R10-F2：backup_manifest 是「导入即执行」的模块级脚本，之前的 hasattr(...,'main')
     # 分支恒 False、真正执行靠 import 副作用。现在它提供 main() + __main__ 守卫，
     # 这里用 subprocess 跑成独立进程，别再靠导入副作用。
-    p = subprocess.run([sys.executable, str(HERE / _script("backup_manifest"))],
-                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    # R44-F1：doctor 默认 dry（只读）——重算会按本机盘面重写清单，等于体检自己改账。
+    argv = [sys.executable, str(HERE / _script("backup_manifest"))] + (["--dry-run"] if dry else [])
+    p = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace")
     lines = (p.stdout or "").strip().splitlines()
+    if dry:
+        # R44-F2：只读体检里逐件差集**只作信息**。清单是「哪台机器算的」的快照，
+        # 旧清单里的不入库字节（`.work/`、`绑定过程石山/`、dist 的派生物 glb、
+        # `_animlib/src/`）在别的机器上本来就没有——按件判红就是假红（R41-F2 同族）。
+        # 谁写谁负责：要按本机盘面重算、让丢件拦下，走 `doctor --write`（那边 rc 照真判）。
+        delta = next((ln.strip() for ln in lines if ln.startswith("delta =")), "")
+        zones = [ln.strip() for ln in lines if "[缺区]" in ln]
+        lost = [ln.strip() for ln in lines if "[丢件]" in ln]
+        if delta:
+            print("  " + delta)
+        for ln in zones:
+            print("  " + ln)
+        for ln in lost[:3]:
+            print("  " + ln)
+        if lost:
+            print(f"  · 只读：旧清单另有 {len(lost)} 条指纹本机找不到（跨机/跨时刻清单的正常形态，"
+                  "不判红；要按本机重算并让丢件拦下，加 --write）")
+        print("  --dry-run：未写盘")
+        return 0
     # R11-F5：count/total 在 stdout 头部，别只取末 2 行（会被 koharu 明细挤掉）
     keep = [ln for ln in lines if "count =" in ln or "total =" in ln]
     for ln in (keep or lines[-2:]):
         print("  " + ln)
     if p.returncode != 0:
-        print("  " + (p.stderr or "").strip()[-300:])
+        tail = [ln for ln in lines if "[丢件]" in ln][:8] + (p.stderr or "").strip().splitlines()[-2:]
+        for ln in tail:
+            print("  " + ln.strip())
     return 0 if p.returncode == 0 else 1
 
 
@@ -2399,6 +2436,8 @@ def main(argv=None) -> int:
                     help="把 test_*.py 也串进来跑（约 +26s，会打破 doctor 的「秒级」口径，故默认不跑）")
     dc.add_argument("--public", action="store_true",
                     help="公开 clone 形态：把「二进制/账仓不在盘」造成的结构性红降级为预期缺件（PUBLIC_EXPECTED），未登记的 red 照红")
+    dc.add_argument("--write", action="store_true",
+                    help="允许体检写盘：刷新 status.json 与 backup_manifest.sha256（默认只读，不写这两本账）")
     dc.set_defaults(func=cmd_doctor)
 
     st = sub.add_parser("selftest", help="跑 _rigcheck/test_*.py（cwd 固定主仓根，一次跑全并汇总）",

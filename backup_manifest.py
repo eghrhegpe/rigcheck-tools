@@ -15,6 +15,12 @@
     （首次按新口径跑时 upstream/reports 那一批会自然消失），真丢件才 rc=1——
     没有这一步，件静默消失和「清单本来就没有它」长得一模一样。
 
+**R44-F1 第三条口径**（2026-12-05）：**整区不在 ≠ 丢件**。条目最上层目录在本机根本
+不存在时报 `[缺区]`（如公开 clone 没有 `.work/`，旧清单里 260 行 `.work/…` 指纹全在别的
+机器上写出），不计丢件、不判 rc；目录在而件没了仍是 `[丢件]` + rc=1。没有这一条，
+`doctor` 在公开 clone 上首跑必红一次，并顺手按盘面重写清单——一棵树每体一次检就自己
+长出未提交改动（体检自带一次假红，见 `test_doctor_readonly.py`）。
+
 与 001-RIGCHECK.md「备份与校验」pwsh 段同口径（.blend/.glb/.fbx/.npz，跳过 node_modules/legacy，
 哈希小写、路径正斜杠）。用 Python 是因为：powershell 5.1 不认 utf8NoBOM（已截断过清单一次），
 而从 bash/Git-Bash 调 pwsh 又会吞正则里的反斜杠（2026-11-28 实测）。
@@ -77,13 +83,26 @@ def _collect(root: str) -> list:
     return files
 
 
-def _diff(old: dict, new: dict):
-    """(规则排除的消失, 真丢件, 新增)。规则排除不算丢件——见模块 docstring。"""
+def _zone_missing(root: str, rel: str) -> bool:
+    """该条目的**最上层目录**在本机根本不存在（整区没有，不是件丢了）。
+
+    `.work/` 是入库前的暂存/石山区（不进任何 git），公开 clone 上天然没有；旧清单里
+    它的指纹在别的机器上写出，于是本机一跑就被判成「260 个件丢了」。按件判会把
+    「这台机器没有那块工作区」和「那件被删了」混成一张脸——2026-12-05 实测正是这条
+    让 `doctor --public` 首跑红、并顺手按盘面重写了整份清单。
+    """
+    return not os.path.exists(os.path.join(root, rel.split("/", 1)[0]))
+
+
+def _diff(old: dict, new: dict, root: str = ""):
+    """(规则排除的消失, 真丢件, 新增, 缺区)。规则排除与整区不在都不算丢件。"""
     gone = sorted(r for r in old if r not in new)
     gone_hard = [r for r in gone if not _excluded_by_rule(r)]
     gone_rule = [r for r in gone if _excluded_by_rule(r)]
+    gone_zone = [r for r in gone_hard if _zone_missing(root, r)]
+    gone_hard = [r for r in gone_hard if not _zone_missing(root, r)]
     added = sorted(r for r in new if r not in old)
-    return gone_rule, gone_hard, added
+    return gone_rule, gone_hard, added, gone_zone
 
 
 def main(argv=None, root=None) -> int:
@@ -105,13 +124,17 @@ def main(argv=None, root=None) -> int:
     # ── 差集自检（R38-F30）──
     old = _read_old(out)
     new = {rel: h for rel, h in rows}
-    gone_rule, gone_hard, added = _diff(old, new)
-    print(f"delta = +{len(added)} -{len(gone_rule) + len(gone_hard)}"
-          f"（其中规则排除 -{len(gone_rule)}）")
+    gone_rule, gone_hard, added, gone_zone = _diff(old, new, root)
+    print(f"delta = +{len(added)} -{len(gone_rule) + len(gone_hard) + len(gone_zone)}"
+          f"（其中规则排除 -{len(gone_rule)} / 本机缺区 -{len(gone_zone)}）")
     for r in gone_rule[:8]:
         print(f"  [规则排除] {r}")
     if len(gone_rule) > 8:
         print(f"  [规则排除] …还有 {len(gone_rule) - 8} 条")
+    zones = sorted({r.split("/", 1)[0] for r in gone_zone})
+    for z in zones:
+        n = sum(1 for r in gone_zone if r.split("/", 1)[0] == z)
+        print(f"  [缺区] {z}/（本机没有这一区，{n} 条指纹不计丢件；重算即按本机盘面收敛）")
     for r in gone_hard:
         print(f"  [丢件] {r}  —— 旧清单有、本轮盘上找不到（删除/移走/被误排除）")
 
