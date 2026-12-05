@@ -377,8 +377,11 @@ def main():
         horiz = np.array([-d[1], d[0], 0.0])
         if np.linalg.norm(horiz) < 1e-6:
             horiz = right
+        # 底图直接用静息渲染：剪影是真阴影，不再靠重心采样点描（密网格上会成铅笔稿）
+        base = load_png(os.path.join(outdir, f"{tag}_rest_{v}.png"), res)
+        lum = base[..., :3].mean(axis=2)
         canvas = np.zeros((res, res, 4), dtype=np.float32)
-        canvas[..., :3] = 0.13
+        canvas[..., :3] = np.dstack([lum * 0.45] * 3)   # 压暗的静息形体
         canvas[..., 3] = 1.0
         for ob in meshes:
             m = sel[ob.name]
@@ -391,10 +394,6 @@ def main():
                 continue
             Tk, ik = T[keep], tidx[keep]
             dk = dv[ik].mean(axis=1)
-            for b in BARY:  # 静息剪影也按重心采样填实，只涂三角顶点会成筛子
-                pts_s = Tk[:, 0] * b[0] + Tk[:, 1] * b[1] + Tk[:, 2] * b[2]
-                x, y, ok = project(pts_s, center, horiz, up, scale, res)
-                splat(canvas, x[ok], y[ok], np.tile([0.24, 0.24, 0.26], (int(ok.sum()), 1)), radius=1)
             hot = dk > 0.0005
             if not hot.any():
                 continue
@@ -402,9 +401,11 @@ def main():
             for b in BARY:
                 pts_b = Tk[hot, 0] * b[0] + Tk[hot, 1] * b[1] + Tk[hot, 2] * b[2]
                 x, y, ok = project(pts_b, center, horiz, up, scale, res)
-                splat(canvas, x[ok], y[ok], cols[ok], radius=1)
-        lit = int((canvas[..., :3].max(axis=2) > 0.20).sum())
-        print(f"DIFF {v} 着色={lit}/{res * res}")
+                # 热色与底图亮度混一点，保留体积感（纯平涂会像贴纸）
+                lum_here = np.interp(y[ok], np.arange(res), np.arange(res) * 0)  # 占位，下面用采样亮度
+                splat(canvas, x[ok], y[ok], cols[ok] * 0.88 + 0.12 * 0.30, radius=3)
+        lit = int((canvas[..., :3].max(axis=2) > 0.55).sum())
+        print(f"DIFF {v} 热区={lit}px")
         save_png(canvas, os.path.join(outdir, f"{tag}_diff_{v}.png"))
         diffs[v] = canvas
 

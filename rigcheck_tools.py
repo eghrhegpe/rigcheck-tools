@@ -112,6 +112,10 @@ TOOLS = {
         "file": "skill_cmd_check.py", "runner": "python", "digest": ("C1", "C2", "判词"),
         "doc": "docs/1022", "what": "技能包命令对账：skill 里写的 run.py 子命令与 *.py 是否真的存在",
     },
+    "ikfk_wire": {
+        "file": "ikfk_wire.py", "runner": "blender_file", "digest": ("WIRE", "VERIFY", "判词"),
+        "doc": "docs/1022", "what": "修控制层空转：FK/IK 成对拷贝去重（FK=1、IK=0）并双模验证",
+    },
     "limb_probe": {
         "file": "limb_probe.py", "runner": "blender_file", "digest": ("DISP", "MODE", "CONTAM", "判词"),
         "doc": "docs/1022", "what": "肢体件特写探针：只动一根骨、只框这段、出静息/摆后/差异三联图",
