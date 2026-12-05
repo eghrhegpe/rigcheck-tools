@@ -2577,6 +2577,24 @@ def cmd_selftest(a) -> int:
     return 0
 
 
+def cmd_entrycheck(a) -> int:
+    """入口收敛守卫（docs/1020）：AGENTS 只许是红线，skill 才是操作事实源。
+
+    E1 AGENTS ≤70 行 / E2 主 skill 有「三层事实源」声明 / E3 references 链接闭合 /
+    E4 AGENTS 无操作代码块。任一不过退 1，防止操作手册慢慢长回 AGENTS。
+    """
+    import entry_check
+
+    rows = entry_check.check(Path("."))
+    bad = 0
+    print(f"== 入口收敛守卫 (rev {entry_check.ENTRY_REV}) ==")
+    for code, name, ok, msg in rows:
+        print(f"  [{'OK' if ok else 'FAIL'}] {code} {name}：{msg}")
+        bad += 0 if ok else 1
+    print(f"  判词: {'ENTRY_OK' if not bad else 'ENTRY_DRIFT'}")
+    return 0 if not bad else 1
+
+
 def cmd_splitgate(a) -> int:
     """拆分形态门禁（docs/1018）：绑定件与成品都必须是部件拆分形态。
 
@@ -2779,6 +2797,10 @@ def main(argv=None) -> int:
     bs2.add_argument("--blend", required=True)
     bs2.add_argument("--out", default=None)
     bs2.set_defaults(func=cmd_split)
+
+    ec = sub.add_parser("entrycheck", help="入口收敛守卫：AGENTS 只许是红线、skill 是操作事实源（docs/1020）",
+                        parents=[common])
+    ec.set_defaults(func=cmd_entrycheck)
 
     sg = sub.add_parser("splitgate", help="拆分形态门禁：绑定件/成品必须部件拆分（docs/1018）",
                         parents=[common])
