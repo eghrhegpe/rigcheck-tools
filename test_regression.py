@@ -2444,6 +2444,51 @@ class TestLedgerContract(unittest.TestCase):
         errs, _ = manifest.validate_ledger(d)
         self.assertTrue(any("files.outfits.校服.glb" in e for e in errs), errs)
 
+    def test_fresh_build_without_old_ledger_can_write(self):
+        """首写（没有旧账可继承）必须能落盘——12-05 实测被自家契约锁死。
+
+        两道锁：①`doc` 组装把空 refs 省了键，而 `refs` 是 _REQUIRED_TOP → 判「缺必需键」；
+        ②只交付 GLB 的件 `files.blend` 真是 null，契约要求 str → 逼调用方编假指针。
+        前者改成无条件写 `{}`，后者给 files 段的指针/体积加 nullable（null = 该形态不存在）。
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            glb = tdir / "a.glb"
+            glb.write_bytes(b"\x00" * 32)
+            gate = tdir / "gate.json"
+            gate.write_text(json.dumps({
+                # 记录形状照 glb_gate 真输出抄：geometry/rig 段就从这些键取数，
+                # 少一个键 manifest 会写成 null，契约当场红（不是测试的假红，是真的半份账）
+                "records": [{
+                    "file": str(glb), "bytes": 32, "meshes": 1, "primitives": 1,
+                    "materials": 1, "images": 0, "skins": 1, "joints": 30,
+                    "vertices": 100, "triangles": 80, "morph_targets": 0,
+                    "max_influences": 4, "weight_sum_range": [0.99, 1.01],
+                    "unweighted_vertices": 0, "height": 1.6, "up_extent": [0.4, 1.6, 0.3],
+                    "animations": [], "findings": [], "verdict": "PASS", "counted": True,
+                }],
+            }, ensure_ascii=False), encoding="utf-8")
+            out = tdir / "asset.json"
+            r = subprocess.run(
+                [sys.executable, str(HERE / "manifest.py"), "--asset", "x", "--gate", str(gate),
+                 "--glb", str(glb), "--out", str(out)],
+                capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            doc = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual(doc["refs"], {}, "空 refs 要写成 {}，不能省键")
+            self.assertIsNone(doc["files"]["blend"], "只交付 GLB 时 blend 真就是 null")
+            chk = subprocess.run([sys.executable, str(HERE / "manifest.py"), "--check", str(out)],
+                                 capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
+            self.assertIn("0 错 / 0 条提醒", chk.stdout + chk.stderr)
+
+    def test_nullable_file_key_still_checks_non_null_type(self):
+        """nullable 只放行 None：blend=5 这类错类型照红。"""
+        d = self._doc()
+        d["files"]["blend"] = 5
+        errs, _ = manifest.validate_ledger(d)
+        self.assertTrue(any("files.blend" in e for e in errs), errs)
+
     def test_check_cli_uses_rc2_not_rc1(self):
         """校验失败必须落 2 档：rc=1 会被 run.py 当「判词红但跑完了」放行（R38-F33）。"""
         import subprocess

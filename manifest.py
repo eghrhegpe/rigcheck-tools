@@ -78,9 +78,16 @@ def _type_ok(v, spec) -> bool:
     return isinstance(v, spec)
 
 
-def _shape(block, spec: dict, path: str, errs: list, warns: list, extra_ok=True):
-    """按 spec 校一个 dict 段；未登记的键只提醒（口径 2）。"""
+def _shape(block, spec: dict, path: str, errs: list, warns: list, extra_ok=True,
+           nullable=frozenset()):
+    """按 spec 校一个 dict 段；未登记的键只提醒（口径 2）。
+
+    `nullable` 里的键值是 None 时跳过（None 在这里是一个**有意义的取值**：该形态不存在），
+    但仍算「已登记」——不能借 nullable 免掉契约外键提醒。
+    """
     for k, want in spec.items():
+        if k in block and block[k] is None and k in nullable:
+            continue
         if k in block and not _type_ok(block[k], want):
             errs.append(f"{path}.{k}: 期望 {want.__name__}，实际 "
                         f"{type(block[k]).__name__}"
@@ -142,11 +149,18 @@ def validate_ledger(doc, path: str = "<doc>", require_full: bool = True):
     return errs, warns
 
 
+# files 段里「没有就是 null」的键：件指针与体积。只交付 GLB 的件 blend 真是 null，
+# 把它判成类型错会逼调用方编一个 ""（假指针）或「0 MB」（假体积）。字符串元数据
+# （stage / primary_outfit / sha_src 等）不在其中：那些缺了是还没登记，不是不存在。
+_NULLABLE_FILE = ({"blend", "glb", "vrm", "gen_fbx", "gen_obj"} | set(_FILE_NUM))
+
+
 def _file_block_shape(block: dict, path: str, errs: list, warns: list):
     """files 段（顶层或服装子块）同一套形状；服装子块额外带 bind/status/checks 等整账键。"""
     spec = {**{k: str for k in _FILE_STR}, **{k: float for k in _FILE_NUM},
             **{k: dict for k in _FILE_DICT}}
-    _shape(block, spec, path, errs, warns)
+    _shape(block, spec, path, errs, warns, nullable=_NULLABLE_FILE)
+
     outfits = block.get("outfits")
     if isinstance(outfits, dict):
         for name, sub in outfits.items():
@@ -963,7 +977,10 @@ def main():
         "bind": (args.bind if args.bind != "-" or not old_doc.get("bind")
                  else old_doc.get("bind")),
         "known_limits": limits,
-        **({"refs": refs} if refs else {}),
+        # refs 是 _REQUIRED_TOP 之一：空也要写 {}。12-05 实测：门新件首写（没有旧账可继承）
+        # 时这里把键省了，_enforce_contract 判「缺必需键 refs」→ 首写路径被自家契约锁死。
+        # 空对象是「还没有参考图」这个事实，缺键是「半份账」，两者不能混。
+        "refs": refs,
         # 输入侧：件从哪来（多件并存时列在 variants）。没传 --gen 就不写这个键，
         # 旧台账不受影响——存量资产不追认（docs/124 §五）。
         **({"generation": _parse_gen(args.gen, args.gen_variant)}
