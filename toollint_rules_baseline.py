@@ -32,12 +32,11 @@ STOCK = {
     # 静默吞未知异常。存量按文件计数冻结（2026-12-05 普查：32 文件 / 51 处）。
     # 只减不增：修好一处就从本表下调，同一文件变多即红。
     # 规则 25（P2，docs/773 轴 2 / `1014`）：代码字面量里写死资产名/服装名。
-    # 存量 24 文件 / 59 处（2026-12-05 初测 77/26；tripo 两腿已搬进 configs/tripo_pipeline.json，docs/1015）。**不是「都该改掉」**：这张表本身就是待搬的
+    # 存量 23 文件 / 54 处（2026-12-05：初测 77/26；tripo 两腿搬进 configs/tripo_pipeline.json → docs/1015；joints 对称检查改成扫盘 → docs/1016）。**不是「都该改掉」**：这张表本身就是待搬的
     # 「资产例外表」（某件的源 blend 名、Rig 前缀、旧件落点）——把它们搬进 asset.json 时
     # 逐件下调；新脚本一进来就写死人名，直接红。
     "hardcoded-asset-name": {
         "batch_shots_backfill.py": 16,
-        "joints_symcheck.py": 5,
         "vtabs_config_check.py": 5,
         "asset_facing_sheets.py": 4,
         "inspect_koharu.py": 3,

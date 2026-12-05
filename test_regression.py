@@ -3745,6 +3745,76 @@ class TestTripoPipelineConfig(unittest.TestCase):
         self.assertEqual(hits, [])
 
 
+class TestJointsSymScan(unittest.TestCase):
+    """joints 对称检查从「点名」改成「扫盘」（docs/1016，P2 第二档试点）。
+
+    钉的是**等价 + 覆盖**：原来那 5 条路径一条不能丢（换了写法却少扫一件，等于静默漏检），
+    同时新落盘的 joints.json 必须**不改代码**就进检查。
+    """
+
+    LEGACY = {
+        "千恋万花-丛雨/.work/tripo_redo/joints.json",
+        "千恋万花-常陆茉子/.work/tripo_redo/joints.json",
+        "千恋万花-常陆茉子/.work/smart/joints.json",
+        "千恋万花-鞍马小春/.work/tripo_redo/joints.json",
+        "千恋万花-马庭芦花/.work/tripo_redo/joints.json",
+    }
+    JOINT = {"joints": {"left_shoulder": [-0.15, 0, 0.5], "right_shoulder": [0.15, 0, 0.5],
+                        "left_elbow": [-0.2, 0, 0.4], "right_elbow": [0.2, 0, 0.4]}}
+
+    def _tree(self, rel_paths):
+        import json
+        import tempfile
+        tmp = Path(tempfile.mkdtemp())
+        for rel in rel_paths:
+            f = tmp / rel
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(json.dumps(self.JOINT), encoding="utf-8")
+        return tmp
+
+    def test_legacy_five_are_all_still_scanned(self):
+        import joints_symcheck as js
+        tmp = self._tree(self.LEGACY)
+        got = {p.relative_to(tmp).as_posix() for p in js.candidates(tmp)}
+        self.assertEqual(got, self.LEGACY)
+
+    def test_new_asset_needs_no_code_change(self):
+        """新资产只要落了 `.work/<sub>/joints.json` 就自动进检查——这就是本条的全部意义。"""
+        import joints_symcheck as js
+        extra = "千恋万花-蕾娜/.work/tripo_redo/joints.json"
+        tmp = self._tree(self.LEGACY | {extra})
+        got = {p.relative_to(tmp).as_posix() for p in js.candidates(tmp)}
+        self.assertEqual(got, self.LEGACY | {extra})
+
+    def test_work_without_joints_is_skip_not_silence(self):
+        """有 `.work/` 但没有 joints.json 要打 SKIP：否则「扫到 0 份」会被读成「全对称」。"""
+        import contextlib
+        import io
+        import joints_symcheck as js
+        tmp = self._tree(self.LEGACY)
+        (tmp / "千恋万花-朝武芳乃" / ".work" / "tripo_redo").mkdir(parents=True)
+        self.assertIn("千恋万花-朝武芳乃", js.orphans(tmp))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            js.main(tmp)
+        out = buf.getvalue()
+        self.assertIn("SKIP 千恋万花-朝武芳乃", out)
+        self.assertIn("扫到 5 份", out)
+        self.assertNotIn("MISS", out)
+
+    def test_tool_dir_work_is_not_an_asset(self):
+        """工具仓自己的 `_rigcheck/.work` 不是资产，别在 SKIP 里冒出来。"""
+        import joints_symcheck as js
+        tmp = self._tree([])
+        (tmp / "_rigcheck" / ".work" / "x").mkdir(parents=True)
+        self.assertEqual(js.orphans(tmp), [])
+
+    def test_no_asset_name_literal_left(self):
+        import toollint_rules as tr
+        hits = [h for h in tr.check_hardcoded_asset_name(HERE) if h[0] == "joints_symcheck.py"]
+        self.assertEqual(hits, [])
+
+
 class TestRunCheckRegistry(unittest.TestCase):
     """`run.py check`：13 个「能落盘读数」的脚本终于有调用方（12-05）。
 
