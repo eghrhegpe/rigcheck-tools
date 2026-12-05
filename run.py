@@ -723,6 +723,27 @@ def cmd_playback(a) -> int:
     return min(p.returncode, 1) if p.returncode < 2 else p.returncode
 
 
+def cmd_normals(a) -> int:
+    """布片朝向体检（docs/780）：哪一片是整片翻面、哪一片是重复面。
+
+    `--fix-consistency` 用 recalc_face_normals 把**片内**绕序统一（不动整片朝向）。
+    为什么需要：w 为负只可能是朝向反了，而这片资产 57 片里 FLIPPED=0——是片内局部翻面；
+    修完 661 面后，芳乃右臂 t=+0.8 从 **-1.03 → -0.30**，仍然 <0.5 ⇒ 那条手臂确实没袖子。
+    """
+    argv = []
+    if a.out:
+        argv += ["--out", a.out]
+    if a.fix_consistency:
+        argv += ["--fix-consistency"]
+    if a.fix_flip:
+        argv += ["--fix-flip", a.fix_flip]
+    if a.strict:
+        argv += ["--strict"]
+    p = run_blender(_script("normals_audit"), argv, blend=a.blend,
+                    keep=("PIECE ", "NORMALS ", "FIXED ", "WROTE "), verbose=a.verbose)
+    return min(p.returncode, 1) if p.returncode < 2 else p.returncode
+
+
 def cmd_solid(a) -> int:
     """广义缠绕数判「骨在皮里」（docs/778）：对开口/多层/自交的三角汤也成立。
 
@@ -2638,6 +2659,16 @@ def main(argv=None) -> int:
     pb.add_argument("--write", default=None, help="--fix 的另存路径（必须显式给，不原地覆盖）")
     pb.add_argument("--strict", action="store_true", help="有非 PLAYS 的 clip ⇒ 退出码 3")
     pb.set_defaults(func=cmd_playback)
+
+    na = sub.add_parser("normals", help="布片朝向体检：整片翻面 / 片内局部翻面 / 重复面（docs/780）",
+                        parents=[common])
+    na.add_argument("--blend", required=True)
+    na.add_argument("--out", default=None)
+    na.add_argument("--fix-consistency", dest="fix_consistency", action="store_true",
+                    help="recalc_face_normals 统一片内绕序（不改整片朝向）")
+    na.add_argument("--fix-flip", dest="fix_flip", default=None, help="修复后另存路径")
+    na.add_argument("--strict", action="store_true", help="有 FLIPPED/DOUBLE ⇒ 退出码 3")
+    na.set_defaults(func=cmd_normals)
 
     bs = sub.add_parser("solid", help="广义缠绕数判「骨在皮里」：开口/多层/自交三角汤也成立（docs/778）",
                         parents=[common])
