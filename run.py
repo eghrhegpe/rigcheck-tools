@@ -163,7 +163,7 @@ def cmd_status(a, json_out=_UNSET, write=True) -> int:
     if not write:
         print("\njson → （未写盘：doctor 只读体检；要刷新加 --write）")
         return 1 if doc["red"] else 0
-    # 生产端自检（docs/777）：status 是 68 个消费者的出口，写盘前先过 schema。
+    # 生产端自检（docs/778）：status 是 68 个消费者的出口，写盘前先过 schema。
     # 只告警不改 rc——rc 语义归「红条」（交付件缺失等），schema 违规是另一件事；
     # doctor/status_schema 会把同一条判成红，所以不会漏。
     try:
@@ -367,7 +367,7 @@ def cmd_morph(a) -> int:
 
 
 def cmd_eyeprobe(a) -> int:
-    """眼部 UV 岛准入探针：眼睛是独立件/独立岛，还是画在脸贴图上的像素（docs/777）。"""
+    """眼部 UV 岛准入探针：眼睛是独立件/独立岛，还是画在脸贴图上的像素（docs/778）。"""
     import eye_island_probe as eip
     path = Path(a.path)
     if not path.is_file() or path.suffix.lower() != ".glb":
@@ -723,8 +723,26 @@ def cmd_playback(a) -> int:
     return min(p.returncode, 1) if p.returncode < 2 else p.returncode
 
 
+def cmd_solid(a) -> int:
+    """广义缠绕数判「骨在皮里」（docs/778）：对开口/多层/自交的三角汤也成立。
+
+    与 `inside`（裸距离）的分工：`inside` 只能报「离最近表面多远」，无法回答「在不在里面」——
+    这份资产 48 个壳全带边界边，那个问题在距离口径下没有定义。GWN 用有符号立体角和回答它，
+    而且**可加**：w = Σ w_piece，「逐件隐藏再算」与「一次求和」等价。
+    实测丛雨 hand.L w=-0.03、芳乃 -0.34、莲 -0.02（手骨在所有几何之外）、芦花 0.89。
+    """
+    argv = []
+    if a.out:
+        argv += ["--out", a.out]
+    if a.strict:
+        argv += ["--strict"]
+    p = run_blender(_script("bone_solid"), argv, blend=a.blend,
+                    keep=("SOUP ", "BONE ", "SOLID "), verbose=a.verbose)
+    return min(p.returncode, 1) if p.returncode < 2 else p.returncode
+
+
 def cmd_inside(a) -> int:
-    """骨在不在皮里（docs/777）：骨段采样到最近表面的有符号距离。
+    """骨在不在皮里（docs/778）：骨段采样到最近表面的有符号距离。
 
     与 `audit`/`weights` 的分工：那两个问「权重对不对」，本命令问「骨有没有露在皮外」。
     实测四件 73 根 DEF 骨全部在内，最浅 49mm（芳乃 `DEF-shoulder.R`）——所以穿模
@@ -741,7 +759,7 @@ def cmd_inside(a) -> int:
 
 
 def cmd_weights(a) -> int:
-    """动态权重探针（docs/777）：转一根控制骨，量「谁真的跟着动」。
+    """动态权重探针（docs/778）：转一根控制骨，量「谁真的跟着动」。
 
     与 `audit`（misbind_audit，欧氏距离）的分工：距离判据在 T-pose 上会放行——
     手伸出去，双马尾/袖口/裙片欧氏上就在手 5–10cm 内。本命令不看距离，看**形变后位移**：
@@ -2186,7 +2204,7 @@ def cmd_check(a) -> int:
 
 
 def _run_status_schema() -> int:
-    """校验盘上 `reports/status.json` 的字段契约（docs/773 P0、docs/777）。
+    """校验盘上 `reports/status.json` 的字段契约（docs/773 P0、docs/778）。
 
     只读：不重算 status，只查快照形状。改过生成器就先 `run.py status .` 再体检，
     否则查的是旧快照（报「未知键」时先确认这一点，别急着改 schema）。
@@ -2508,7 +2526,7 @@ def main(argv=None) -> int:
                    help='并联形态键探针：name=key1,key2;name2=key（给了才跑；空=只跑结构闸门）')
     g.set_defaults(func=cmd_gate)
 
-    ep = sub.add_parser("eyeprobe", help="眼部 UV 岛准入探针：眼睛是独立件还是画在脸贴图上（docs/777）",
+    ep = sub.add_parser("eyeprobe", help="眼部 UV 岛准入探针：眼睛是独立件还是画在脸贴图上（docs/778）",
                         parents=[common])
     ep.add_argument("path", nargs="?", default=".", help="单个 .glb 文件")
     ep.add_argument("--out", help="机读读数落盘路径（可选）")
@@ -2621,7 +2639,14 @@ def main(argv=None) -> int:
     pb.add_argument("--strict", action="store_true", help="有非 PLAYS 的 clip ⇒ 退出码 3")
     pb.set_defaults(func=cmd_playback)
 
-    bi = sub.add_parser("inside", help="骨在不在皮里：骨段采样到最近表面的有符号距离（docs/777）",
+    bs = sub.add_parser("solid", help="广义缠绕数判「骨在皮里」：开口/多层/自交三角汤也成立（docs/778）",
+                        parents=[common])
+    bs.add_argument("--blend", required=True)
+    bs.add_argument("--out", default=None)
+    bs.add_argument("--strict", action="store_true", help="有 OUT/THIN ⇒ 退出码 3")
+    bs.set_defaults(func=cmd_solid)
+
+    bi = sub.add_parser("inside", help="骨在不在皮里：骨段采样到最近表面的有符号距离（docs/778）",
                         parents=[common])
     bi.add_argument("--blend", required=True)
     bi.add_argument("--skin", type=float, default=2.0, help="贴皮门限（mm），低于它算风险")
@@ -2629,7 +2654,7 @@ def main(argv=None) -> int:
     bi.add_argument("--strict", action="store_true", help="有 BARE ⇒ 退出码 3")
     bi.set_defaults(func=cmd_inside)
 
-    wp = sub.add_parser("weights", help="动态权重探针：转控制骨，量「谁真的跟着动」（docs/777）",
+    wp = sub.add_parser("weights", help="动态权重探针：转控制骨，量「谁真的跟着动」（docs/778）",
                         parents=[common])
     wp.add_argument("--blend", required=True)
     wp.add_argument("--chain", default="hand,leg", help="hand/arm/leg，逗号分隔")
