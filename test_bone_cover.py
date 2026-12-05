@@ -89,9 +89,17 @@ truth("不许判定用有符号距离", ".dot(nrm)" not in src and ".dot(nor)" n
 truth("必须用方位分桶", "azimuth_profile" in src and "arctan2" in src)
 truth("必须跳过细骨", "THIN_BONE" in src and "MIN_LEN_MM" in src)
 
+# ── 6. 源码守卫：隐藏件不许进统计、隔离后只判本区间的骨（docs/788）
+truth("必须过滤隐藏对象", "is_hidden" in src or "visible_meshes" in src)
+truth("收网格后必须过 is_hidden", "if not is_hidden(m)" in src)
+truth("必须输出 hidden_skipped", "hidden_skipped" in src)
+truth("必须有区间隔离", "isolate" in src and "in_scope" in src)
+truth("隔离外必须标 SKIPPED 而非 EXPOSED", "SKIPPED" in src)
+truth("隔离必须按主导骨筛顶点", "keep_groups" in src and "max(v.groups" in src)
+
 if FAIL:
     print(f"FAIL {len(FAIL)}")
     for f in FAIL:
         print("  ×", f)
     sys.exit(1)
-print("PASS 24 项")
+print("PASS 30 项")

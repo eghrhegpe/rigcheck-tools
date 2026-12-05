@@ -47,6 +47,10 @@ PARTIAL_COVER = 0.90
 FAR_MM = 150.0
 SAMPLE_T = (0.2, 0.5, 0.8)
 MIN_LEN_MM = 40.0          # 短于此的骨（指骨、脚趾）顶点密度撑不满方位桶，不判
+CHAIN_PREFIX = {"leg": ("thigh", "shin", "foot", "toe", "pelvis"),
+                "arm": ("shoulder", "upper_arm", "forearm", "hand"),
+                "hand": ("hand", "palm", "f_index", "f_middle", "f_ring", "f_pinky", "thumb"),
+                "torso": ("spine", "chest", "neck", "head")}
 
 
 def cover_verdict(cover, med_r_mm, exposed=EXPOSED_COVER, partial=PARTIAL_COVER, far_mm=FAR_MM):
@@ -101,25 +105,94 @@ def azimuth_profile(points, head, tail, radius_mm, bins=BINS, with_profile=False
     return cov, med, int(keep.sum())
 
 
+def chain_of(bone_name):
+    """DEF-shin.L → ("leg","L")；用于 --isolate leg.L 只看该区间的皮。"""
+    n = bone_name.replace("DEF-", "")
+    for chain, prefixes in CHAIN_PREFIX.items():
+        if any(n.startswith(p) for p in prefixes):
+            return chain
+    return None
+
+
+def _isolate_keep(bone_name, isolate):
+    """isolate 形如 leg.L / arm.R：返回该区间全部顶点组名（含 .001 变体）。"""
+    want_chain, _, want_side = isolate.partition(".")
+    keep = set()
+    for ob in bpy.data.objects:
+        if ob.type != "MESH":
+            continue
+        for g in ob.vertex_groups:
+            c = chain_of(g.name)
+            if c != want_chain:
+                continue
+            side = "L" if g.name.endswith(".L") or g.name.endswith(".L.001") else (
+                "R" if g.name.endswith(".R") or g.name.endswith(".R.001") else "")
+            if want_side and side != want_side:
+                continue
+            keep.add(g.name)
+    return keep
+
+
+def in_scope(bone_name, isolate):
+    """isolate 给定时，只有该区间的骨参与判定；其余标 SKIPPED，不进 EXPOSED 计数。"""
+    if not isolate:
+        return True
+    want_chain, _, want_side = isolate.partition(".")
+    if chain_of(bone_name) != want_chain:
+        return False
+    if not want_side:
+        return True
+    side = "L" if (bone_name.endswith(".L") or bone_name.endswith(".L.001")) else (
+        "R" if (bone_name.endswith(".R") or bone_name.endswith(".R.001")) else "")
+    return side == want_side
+
+
+def _points_of(meshes, keep_groups=None):
+    """收集可见网格顶点；keep_groups 给定时只取「主导骨落在该集合」的顶点（区间隔离）。"""
+    pts = []
+    for ob in meshes:
+        mw = ob.matrix_world
+        names = [g.name for g in ob.vertex_groups]
+        if keep_groups is None:
+            pts += [tuple(mw @ v.co) for v in ob.data.vertices]
+            continue
+        for v in ob.data.vertices:
+            if not v.groups:
+                continue
+            top = max(v.groups, key=lambda g: g.weight)
+            if names[top.group] in keep_groups:
+                pts.append(tuple(mw @ v.co))
+    return pts
+
+
 def _main(o):
-    from riglib import mesh_children, pick_armature
+    from riglib import is_hidden, mesh_children, pick_armature
 
     bins = int(o.get("bins", BINS))
     rfix = o.get("radius")
     quiet = "quiet" in o
     arm = pick_armature()
-    meshes = [m for m in mesh_children(arm) if not m.name.startswith("WGT-")]
+    cand = [m for m in mesh_children(arm) if not m.name.startswith("WGT-")]
+    meshes = [m for m in cand if not is_hidden(m)]
+    hidden_skipped = len(cand) - len(meshes)
     if not meshes:
         print("NO_MESH")
         return 2
-    pts = []
-    for ob in meshes:
-        mw = ob.matrix_world
-        pts += [tuple(mw @ v.co) for v in ob.data.vertices]
+    isolate = o.get("isolate")
+    keep = _isolate_keep(None, isolate) if isolate else None
+    pts = _points_of(meshes, keep)
+    meta = {"hidden_skipped": hidden_skipped, "isolate": o.get("isolate"), "iso_pts": len(pts)}
+    if not pts:
+        print("NO_POINTS")
+        return 2
     aw = arm.matrix_world
     rows = []
     for b in arm.data.bones:
         if not b.use_deform:
+            continue
+        if not in_scope(b.name, isolate):
+            rows.append(dict(bone=b.name, len_mm=round((aw @ b.tail_local - aw @ b.head_local).length * 1000.0, 1),
+                             radius_mm=None, cover=None, med_r_mm=None, n=0, prof="", verdict="SKIPPED"))
             continue
         h, t = aw @ b.head_local, aw @ b.tail_local
         ln_mm = (t - h).length * 1000.0
@@ -135,21 +208,26 @@ def _main(o):
                          cover=None if cov is None else round(cov, 2),
                          med_r_mm=None if med is None else round(med, 1),
                          n=n, prof=prof, verdict=v))
-    return rows, quiet, o
+    return rows, quiet, o, meta
 
 
 def main(argv=None):
     o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
-    rows, quiet, o = _main(o)
+    _r = _main(o)
+    if not isinstance(_r, tuple):
+        return _r
+    rows, quiet, o, meta = _r
     bad = [r for r in rows if r["verdict"] == "EXPOSED"]
     part = [r for r in rows if r["verdict"] == "PARTIAL"]
     far = [r for r in rows if r["verdict"] == "FAR"]
     hand_bad = [r for r in bad if any(k in r["bone"] for k in ("hand", "palm"))]
     thin = [r for r in rows if r["verdict"] == "THIN_BONE"]
-    doc = {"tool_rev": COVER_REV, "bins": int(o.get("bins", BINS)),
+    skipped = [r for r in rows if r["verdict"] == "SKIPPED"]
+    doc = {"tool_rev": COVER_REV, **meta,
+           "bins": int(o.get("bins", BINS)),
            "n_deform": len(rows), "exposed": len(bad), "partial": len(part), "far": len(far),
            "exposed_hand": len(hand_bad), "thin_skipped": len(thin),
-           "judged": len(rows) - len(thin), "bones": rows}
+           "judged": len(rows) - len(thin) - len(skipped), "skipped": len(skipped), "bones": rows}
     if not quiet:
         order = sorted([r for r in rows if r["cover"] is not None], key=lambda r: (r["cover"], r["bone"]))
         for r in order:
@@ -157,8 +235,9 @@ def main(argv=None):
                 continue                            # 只打有问题的，否则 73 行刷屏
             print(f"COVER {r['bone']:<20} cover={r['cover']:>4.2f} med_r={str(r['med_r_mm']):>7}mm "
                   f"n={r['n']:>5} R={r['radius_mm']:>5.1f} [{r['prof']}] → {r['verdict']}")
-    print(f"COVER deform={len(rows)} judged={len(rows) - len(thin)} EXPOSED={len(bad)} "
-          f"PARTIAL={len(part)} FAR={len(far)} thin_skip={len(thin)} exposed_hand={len(hand_bad)}")
+    print(f"COVER deform={len(rows)} judged={len(rows) - len(thin) - len(skipped)} EXPOSED={len(bad)} "
+          f"PARTIAL={len(part)} FAR={len(far)} thin_skip={len(thin)} exposed_hand={len(hand_bad)} "
+          f"hidden_skipped={meta['hidden_skipped']} isolate={meta['isolate'] or '-'} pts={meta['iso_pts']}")
     if o.get("out"):
         p = Path(o["out"])
         p.parent.mkdir(parents=True, exist_ok=True)
