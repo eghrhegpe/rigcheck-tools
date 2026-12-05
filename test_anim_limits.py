@@ -44,6 +44,9 @@ def main():
     # 阈表本身别被随手改松
     check("膝下界为负且小", LIMITS["knee"][0] <= -3.0, True)
     check("肘上界合理", 140.0 <= LIMITS["elbow"][1] <= 160.0, True)
+    # 绝对角口径：下界必须是 0（直臂），不是 -3——本库 bind 肘 1.7–63° 不等，
+    # 按「相对 rest 增量」判会把「把手放下来」当成过伸（docs/771）
+    check("肘下界=直臂（绝对角口径）", LIMITS["elbow"][0], 0.0)
 
     src = (Path(__file__).resolve().parent / "anim_limits.py").read_text(encoding="utf-8")
     if "keep_mode=True" not in src:

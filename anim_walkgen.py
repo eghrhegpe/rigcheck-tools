@@ -52,8 +52,15 @@ def _args(argv):
     ap.add_argument("--bob", type=float, default=8.0, help="髋上下 mm")
     ap.add_argument("--sway", type=float, default=6.0, help="髋左右 mm")
     ap.add_argument("--iters", type=int, default=18, help="每帧 IK 迭代次数")
+    ap.add_argument("--arms-down", default="auto", choices=["auto", "off"],
+                    help="T/A-pose 绑定的件把手放下来（莲 rest 手高=肩高，不放手就是僵尸直伸）")
     ap.add_argument("--arm-swing", type=float, default=18.0, help="上臂前后摆（度）")
-    ap.add_argument("--elbow", type=float, default=8.0, help="肘基础屈曲（度，叠加在 rest 上）")
+    ap.add_argument("--lean", type=float, default=3.0,
+                    help="上身前倾（度，正值=前倾；作用在 spine_fk.X，负 X 才是前倾）")
+    ap.add_argument("--chest-twist", type=float, default=5.0, help="胸椎反向扭转（度，绕 spine_fk.Y）")
+    ap.add_argument("--elbow", type=float, default=25.0,
+                    help="肘的**绝对**目标角（度，0=直臂）。各件 bind 肘 35–63° 不等，"
+                         "给增量会把这件掰直、把那件掰反（实测芦花 -33°过伸）")
     ap.add_argument("--elbow-swing", type=float, default=6.0, help="肘随摆动的额外屈曲（度）")
     ap.add_argument("--smooth", type=int, default=0,
                     help="关键帧圆周平滑半径（帧）；默认 0——平滑关节角会抖出 18mm 脚位误差")
@@ -276,6 +283,112 @@ def elbow_sign(arm, side):
     return 1.0 if a1 >= a0 else -1.0
 
 
+def arm_down(arm, side, target_z_mm, limit=100.0):
+    """把「T/A-pose 绑定的手」放下来：绕最能降手的轴转，二分到目标手高。
+
+    四件实测 rest 手高：丛雨 528 / 芳乃 432 / 芦花 497（都在髋下，自然下垂），
+    莲 **762**（肩 758，手在肩高——这是 T-pose 绑定）。同一套参数套上去，
+    莲就成了「僵尸直伸手」。
+    """
+    ua = arm.pose.bones.get(f"upper_arm_fk.{side}")
+    hand = arm.pose.bones.get(f"DEF-hand.{side}")
+    if ua is None or hand is None:
+        return None
+
+    def hz():
+        return float((arm.matrix_world @ hand.head).z * 1000.0)
+
+    clear_pose(arm, keep_mode=True)
+    bpy.context.view_layer.update()
+    z0 = hz()
+    if z0 <= target_z_mm + 20.0:
+        return None                      # 已经垂下来了，不用动
+    best = None
+    for idx in range(3):
+        ua.rotation_mode = "XYZ"
+        r = [0.0, 0.0, 0.0]
+        r[idx] = math.radians(15.0)
+        ua.rotation_euler = r
+        bpy.context.view_layer.update()
+        dz = hz() - z0
+        ua.rotation_euler = (0.0, 0.0, 0.0)
+        bpy.context.view_layer.update()
+        if best is None or abs(dz) > abs(best[2]):
+            best = (idx, 1.0 if dz < 0 else -1.0, dz)
+    idx, sgn, _ = best
+    lo, hi = 0.0, limit
+    for _ in range(12):
+        mid = (lo + hi) / 2.0
+        r = [0.0, 0.0, 0.0]
+        r[idx] = sgn * math.radians(mid)
+        ua.rotation_euler = r
+        bpy.context.view_layer.update()
+        if hz() > target_z_mm:
+            lo = mid
+        else:
+            hi = mid
+    ua.rotation_euler = (0.0, 0.0, 0.0)
+    bpy.context.view_layer.update()
+    return (idx, sgn, (lo + hi) / 2.0)
+
+
+def probe_axis(arm, side, bone, kind):
+    """逐轴 +8° 看效果，挑出「这件的这根骨」真正的轴。
+
+    kind="swing"：要求 DEF-hand 的 y 位移最大（前后摆），符号取 +y。
+    kind="bend" ：要求肘角变化最大（屈伸），符号取「角度变大」。
+
+    为什么不能硬编码 X：莲的 rest 肘只有 1.7°、丛雨 63°，同样 +X 8° 一件是
+    抬手一件是屈肘（实测莲被摆成「僵尸手」直伸向前）。
+    """
+    pb = arm.pose.bones.get(bone)
+    if pb is None:
+        return 0, 1.0
+    pb.rotation_mode = "XYZ"
+    clear_pose(arm, keep_mode=True)
+    bpy.context.view_layer.update()
+    hand = arm.pose.bones.get(f"DEF-hand.{side}")
+    ua = arm.pose.bones.get(f"DEF-upper_arm.{side}")
+    fa = arm.pose.bones.get(f"DEF-forearm.{side}")
+
+    def hand_y():
+        return float((arm.matrix_world @ hand.head)[1]) if hand else 0.0
+
+    def ang():
+        a = np.array((arm.matrix_world @ ua.tail) - (arm.matrix_world @ ua.head))
+        b = np.array((arm.matrix_world @ fa.tail) - (arm.matrix_world @ fa.head))
+        c = np.dot(a, b) / max(1e-9, np.linalg.norm(a) * np.linalg.norm(b))
+        return float(np.degrees(np.arccos(np.clip(c, -1, 1))))
+
+    y0, a0 = hand_y(), ang()
+    best = (0, 1.0, -1e9)
+    for idx in range(3):
+        r = [0.0, 0.0, 0.0]
+        r[idx] = math.radians(8.0)
+        pb.rotation_euler = r
+        bpy.context.view_layer.update()
+        score = (hand_y() - y0) * 1000.0 if kind == "swing" else (ang() - a0)
+        pb.rotation_euler = (0.0, 0.0, 0.0)
+        bpy.context.view_layer.update()
+        if abs(score) > abs(best[2]):
+            best = (idx, 1.0 if score >= 0 else -1.0, score)
+        y0_now = hand_y()
+        y0 = y0_now if kind == "swing" else y0
+    return best[0], best[1]
+
+
+def rest_elbow(arm, side):
+    """rest 时的肘角（度）——各件 35–63° 不等，`--elbow` 按绝对角给，转成增量。"""
+    ua = arm.pose.bones.get(f"DEF-upper_arm.{side}")
+    fa = arm.pose.bones.get(f"DEF-forearm.{side}")
+    if not (ua and fa):
+        return 0.0
+    a = np.array((arm.matrix_world @ ua.tail) - (arm.matrix_world @ ua.head))
+    b = np.array((arm.matrix_world @ fa.tail) - (arm.matrix_world @ fa.head))
+    c = np.dot(a, b) / max(1e-9, np.linalg.norm(a) * np.linalg.norm(b))
+    return float(np.degrees(np.arccos(np.clip(c, -1, 1))))
+
+
 def _amp(arm, act):
     """整段幅度：手/脚/头标记点相对均值的最大偏离（mm），与 anim_limits 同口径。"""
     marks = [pb for pb in (arm.pose.bones.get(n) for n in
@@ -352,11 +465,25 @@ def main(argv=None):
         bpy.context.view_layer.update()
         ksign[s] = knee_sign(arm, s)
     print("KNEE_SIGN", {k: int(v) for k, v in ksign.items()})
-    esign = {}
+    esign, elbow0, ax_u, ax_e = {}, {}, {}, {}
     for s in "LR":
         clear_pose(arm, keep_mode=True)
         bpy.context.view_layer.update()
-        esign[s] = elbow_sign(arm, s)
+        elbow0[s] = rest_elbow(arm, s)
+        ax_u[s] = probe_axis(arm, s, f"upper_arm_fk.{s}", "swing")
+        ax_e[s] = probe_axis(arm, s, f"forearm_fk.{s}", "bend")
+        esign[s] = ax_e[s][1]
+    print("REST_ELBOW", {k: round(v, 1) for k, v in elbow0.items()})
+    downs = {}
+    if a.arms_down == "auto":
+        hz_hip = float((arm.matrix_world @ arm.pose.bones["hips"].head).z * 1000.0)
+        for s_ in "LR":
+            clear_pose(arm, keep_mode=True)
+            bpy.context.view_layer.update()
+            downs[s_] = arm_down(arm, s_, hz_hip - 120.0)
+        print("ARMS_DOWN", {k: (v[0], int(v[1]), round(v[2], 1)) if v else None
+                            for k, v in downs.items()})
+    print("ARM_AXIS", {k: (ax_u[k][0], int(ax_u[k][1]), ax_e[k][0], int(ax_e[k][1])) for k in "LR"})
     print("ELBOW_SIGN", {k: int(v) for k, v in esign.items()})
 
     act = bpy.data.actions.new("walk_cycle_v2")
@@ -434,13 +561,27 @@ def main(argv=None):
             ua = arm.pose.bones.get(f"upper_arm_fk.{s}")
             if ua is not None:
                 ua.rotation_mode = "XYZ"
-                ua.rotation_euler = (math.radians(a.arm_swing) * p_arm, 0.0, 0.0)
+                r = [0.0, 0.0, 0.0]
+                dn = downs.get(s)
+                if dn:
+                    r[dn[0]] += dn[1] * math.radians(dn[2])
+                r[ax_u[s][0]] += math.radians(a.arm_swing) * p_arm * ax_u[s][1]
+                ua.rotation_euler = tuple(r)
                 rec.setdefault(f, {})[f"ua.{s}"] = tuple(ua.rotation_euler)
+            if s == "L":
+                sp = arm.pose.bones.get("spine_fk.002")
+                if sp is not None and a.chest_twist:
+                    sp.rotation_mode = "XYZ"
+                    sp.rotation_euler = (-math.radians(a.lean),
+                                         math.radians(a.chest_twist) * p_arm, 0.0)
+                    rec.setdefault(f, {})["spine"] = tuple(sp.rotation_euler)
             fa = arm.pose.bones.get(f"forearm_fk.{s}")
             if fa is not None and esign.get(s):
                 fa.rotation_mode = "XYZ"
-                flex = a.elbow + a.elbow_swing * (0.5 + 0.5 * p_arm)
-                fa.rotation_euler = (esign[s] * math.radians(flex), 0.0, 0.0)
+                want = max(8.0, a.elbow + a.elbow_swing * (0.5 + 0.5 * p_arm))
+                r = [0.0, 0.0, 0.0]
+                r[ax_e[s][0]] = esign[s] * math.radians(want - elbow0[s])
+                fa.rotation_euler = tuple(r)
                 rec.setdefault(f, {})[f"fa.{s}"] = tuple(fa.rotation_euler)
 
     # 两段式打键：解算时不挂 action（否则 update 会用旧曲线覆盖姿态），
@@ -467,6 +608,12 @@ def main(argv=None):
                 fk.rotation_mode = "XYZ"
                 fk.rotation_euler = fkv
                 fk.keyframe_insert("rotation_euler", frame=f)
+        if "spine" in d:
+            sp = arm.pose.bones.get("spine_fk.002")
+            if sp is not None:
+                sp.rotation_mode = "XYZ"
+                sp.rotation_euler = d["spine"]
+                sp.keyframe_insert("rotation_euler", frame=f)
         for s in "LR":
             fkey = f"fa.{s}"
             if fkey in d:

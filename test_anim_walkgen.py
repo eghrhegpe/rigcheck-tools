@@ -68,6 +68,8 @@ def main():
         ("m[-1]", "支撑窗口没按环找段：右腿行程会读成 250/300"),
         ("elbow_sign(", "肘没接上（rest 63° 被当成 0°，只摆上臂=僵尸手）"),
         ("forearm_fk", "没给 forearm_fk 打键"),
+        ("probe_axis(", "轴没按件探：莲会被摆成僵尸直伸"),
+        ("arm_down(", "缺 T-pose 绑定的放手（莲 rest 手高=肩高）"),
     ]:
         if needle not in src:
             FAILS.append(f"源码守卫：{why}（缺 `{needle}`）")
@@ -81,7 +83,7 @@ def main():
         for f in FAILS:
             print("  -", f)
         return 1
-    print("PASS test_anim_walkgen（相位 5 + 约束 3 + 守卫 12）")
+    print("PASS test_anim_walkgen（相位 5 + 约束 3 + 守卫 14）")
     return 0
 
 

@@ -47,7 +47,10 @@ REV = 1
 # 解剖阈（相对 rest 的增量，度）。宽到只抓「明显不可能」，不抓「跳得丑」。
 LIMITS = {
     "knee": (-3.0, 150.0),     # 负 = 反关节
-    "elbow": (-3.0, 155.0),
+    # 肘按**绝对角**判（0 = 直臂）。按「相对 rest 的增量」判是错的：本库的
+    # bind 肘就是 63°（丛雨/芳乃/芦花/莲 四件实测），腿一抬 -3° 下界立刻把
+    # 「把手放下来」当成过伸（docs/771）。
+    "elbow": (0.0, 158.0),
     "hip": (-40.0, 140.0),
     "ankle": (-45.0, 60.0),
 }
@@ -180,8 +183,7 @@ def measure(arm, act, sides=("L", "R")):
                 _signed(arm, _vec(arm, b["shin"]), _vec(arm, b["foot"]), b["foot"])
                 - base[side]["ankle"])
             per_side[side]["elbow"].append(
-                _signed(arm, _vec(arm, b["upper"]), _vec(arm, b["fore"]), b["fore"])
-                - base[side]["elbow"])
+                _signed(arm, _vec(arm, b["upper"]), _vec(arm, b["fore"]), b["fore"]))
             per_side[side]["hip"].append(
                 _signed(arm, _vec(arm, b["thigh"]), np.array([0.0, 0.0, -1.0]), b["thigh"])
                 - base[side]["hip"])
