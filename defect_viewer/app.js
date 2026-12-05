@@ -36,6 +36,7 @@ import { poseChartHtml } from './js/pose_chart.js';
 import { poseOrder, poseRowView } from './js/pose_rows.js';
 import { statsRows, statsRowHtml } from './js/stats_rows.js';
 import { seamSummary, poseSummary, gateSummary } from './js/defect_summary.js';
+import { groupSources, sourceTag, groupLabel } from './js/source_picker.js';
 // 2026-12-04：分件预期 tab 的 multipart 逐件 UV/贴图 join（docs/751），纯函数模块不读顶层状态。
 import { multipartRow, flagChipsHtml, multipartSummaryHtml, semTargetIndex } from './js/multipart_join.js';
 // 2026-12-05：形变页 tab 机件 + 姿态排行域外提（docs/169 第八批），工厂 ctx 注入不读顶层状态。
@@ -2079,8 +2080,7 @@ function renderAssetLevel() {
 if (apiOK) {
   const sel = $('srcsel');
   const fmt = n => n >= 1e6 ? (n/1e6).toFixed(1)+'M' : n >= 1e4 ? (n/1e3).toFixed(1)+'k' : (n??0).toLocaleString();
-  // R13-F9：原先同一文件里两份 KIND_TAG、文案还不一样（下拉「轮廓对照读数」/卡片「轮廓对照」）——收成一份
-  const KIND_TAG = { overlay: '轮廓对照', intake: '进门体检', misc: '读数' };
+  // R13-F9：KIND_TAG 只有一份，住在 js/source_picker.js（docs/1028）；下拉标签也由它出。
   // R13-F2/F3：匹配依据现算——后端已按读数里的 glb/source 路径段判归属，词元猜法删除。
   // 惰性函数：curAsset 在本块执行时可能还没就绪（setAsset 在后面初始化）。
   const srcNoteFor = file => {
@@ -2102,31 +2102,20 @@ if (apiOK) {
     // 其中 14 份是体检/轮廓对照（选了无网格），跟变体页「只列本资产产物」的口径差太远。
     // 只分组不过滤：跨资产对照与深链调试仍要能选到，但第一屏先看到自己的。
     const optFor = m => {
-      const tag = m.error ? '⚠ 数据损坏'
-        : m.kind && m.kind !== 'defect' ? `〔${KIND_TAG[m.kind] || '读数'}·不可渲染〕`
-        : `${m.poses||0}姿态·最坏${m.sev_max??'?'}mm`
-          + (m.outfit ? `·${m.outfit}${m.outfit_inferred ? '?' : ''}` : '·归属未登记');
+      const tag = sourceTag(m);   // 判据在 js/source_picker.js（docs/1028）
       return `<option value="${esc(m.file)}" ${m.file===DATA?'selected':''}>${esc(m.name)}（${tag}${m.file===DATA ? srcNoteFor(DATA) : ''}）</option>`;
     };
     // 12-04：同资产也按当前服装分组。形变/动作读数不再因为「同资产」就混进判读，
     // 但数据源页是诊断入口，别套项保留在独立分组里，能查、能切，不默认混入。
-    const mine = [], other = [], inert = [], otherOutfit = [];
-    for (const m of metas) {
-      if (m.error || (m.kind && m.kind !== 'defect')) inert.push(m);
-      else if (curAsset && m.asset === curAsset.dir) {
-        if (curOutfit && m.outfit && m.outfit !== curOutfit) otherOutfit.push(m);
-        else mine.push(m);
-      } else other.push(m);
-    }
-    mine.sort((a, b) => (b.mtime || 0) - (a.mtime || 0));
-    other.sort((a, b) => String(a.asset || '').localeCompare(String(b.asset || '')) || (b.mtime || 0) - (a.mtime || 0));
-    const grp = (label, arr) => arr.length
-      ? `<optgroup label="${esc(label)}">${arr.map(optFor).join('')}</optgroup>` : '';
+    // 分桶与两套排序在 js/source_picker.groupSources（docs/1028），这里只拼 optgroup。
+    const { mine, other, inert, otherOutfit } = groupSources(metas, { curAssetDir: curAsset?.dir, curOutfit });
+    const grp = (text, arr, tail = '') => arr.length
+      ? `<optgroup label="${esc(groupLabel(text, arr.length, tail))}">${arr.map(optFor).join('')}</optgroup>` : '';
     sel.innerHTML = (DATA ? '' : '<option value="" disabled selected>— 未选数据源 —</option>')
-      + grp(`本资产 · ${curOutfit || '全部'} · ${mine.length} 份`, mine)
-      + (otherOutfit.length ? grp(`本资产 · 其他服装 · ${otherOutfit.length} 份（不混入本套判读）`, otherOutfit) : '')
-      + grp(`其他资产 · ${other.length} 份（参照，勿据此判读本资产）`, other)
-      + grp(`不可渲染读数 · ${inert.length} 份（体检/轮廓对照，无网格快照）`, inert);
+      + grp(`本资产 · ${curOutfit || '全部'}`, mine)
+      + grp('本资产 · 其他服装', otherOutfit, '（不混入本套判读）')
+      + grp('其他资产', other, '（参照，勿据此判读本资产）')
+      + grp('不可渲染读数', inert, '（体检/轮廓对照，无网格快照）');
     // 常驻徽章：当前读数归属 + 匹配档位（指针件精确 / 同资产旧版 / 跨资产），数据源页看全量
     const noteEl = $('srcNote');
     if (noteEl) {
