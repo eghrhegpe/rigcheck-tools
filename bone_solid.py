@@ -121,6 +121,32 @@ def _main(o):
         print(f"SOUP tris={len(T)} pieces={len(pieces)}")
     A, B, C = P[T[:, 0]], P[T[:, 1]], P[T[:, 2]]
 
+    def w_at(q):
+        a, bb, c = A - q, B - q, C - q
+        la, lb, lc = (np.linalg.norm(x, axis=1) for x in (a, bb, c))
+        num = np.einsum("ij,ij->i", a, np.cross(bb, c))
+        den = la * lb * lc + np.einsum("ij,ij->i", a, bb) * lc + \
+            np.einsum("ij,ij->i", a, c) * lb + np.einsum("ij,ij->i", bb, c) * la
+        return float(np.sum(2.0 * np.arctan2(num, den)) / (4 * np.pi))
+
+    walk = str(o.get("walk", ""))
+    if walk:
+        # 沿「肘 → 手尾」这条轴扫 w，找皮是从哪里断的（袖口位置）。
+        # t=0 肘、t=1 手尾；>1 = 手外面还有没有袖子。
+        for side in [x for x in str(o.get("side", "L,R")).split(",") if x]:
+            fo = arm.data.bones.get(f"DEF-forearm.{side}")
+            hd = arm.data.bones.get(f"DEF-hand.{side}")
+            if not (fo and hd):
+                print(f"WALK {walk}.{side} NO_BONES")
+                continue
+            h = np.array(fo.head_local)
+            t = np.array(hd.tail_local)
+            seq = []
+            for u in (-0.2, 0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.35):
+                seq.append(f"{u:+.2f}:{w_at(h + (t - h) * u):+.2f}")
+            print(f"WALK {walk}.{side} arm_mm={(np.linalg.norm(t - h) * 1000):.1f} " + " ".join(seq))
+        return [], quiet, o
+
     rows = []
     for b in arm.data.bones:
         if not b.use_deform:
