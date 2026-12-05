@@ -2597,11 +2597,45 @@ def cmd_entrycheck(a) -> int:
     return 0 if not bad else 1
 
 
+def cmd_guard(a) -> int:
+    """仓库级守卫编排（docs/796）：注册表逐个跑，一张总表，聚合退出码。"""
+    import guard
+    argv = []
+    if getattr(a, "fast", False):
+        argv.append("--fast")
+    if getattr(a, "only", None):
+        argv += ["--only", a.only]
+    return guard.main(argv)
+
+
 def cmd_spec(a) -> int:
     """判据口径唯一出口（docs/795）：常量从脚本 AST 读，文档只引用。"""
     import spec
     argv = ["--md"] if getattr(a, "md", False) else (["--check"] if getattr(a, "check", False) else [])
     return spec.main(argv)
+
+
+def cmd_limbprobe(a) -> int:
+    """肢体件特写探针（docs/1022）：只动一根骨、只框这段、出静息/摆后/差异三联图。
+
+    「绑脚却只看得到全身」「转 35° 其实 0.05mm」这类假通过，靠它当场暴露：
+    控制骨空转自动降级到形变骨直摆，并列出本腿之外被带动的骨。
+    """
+    argv = ["--bone", a.bone, "--deg", str(a.deg), "--axis", a.axis]
+    if a.outdir:
+        argv += ["--outdir", a.outdir]
+    if a.tag:
+        argv += ["--tag", a.tag]
+    if a.no_pair:
+        argv += ["--pair", "0"]
+    path = Path(a.path)
+    if not path.exists():
+        print(f"用法错误：找不到 {path}", file=sys.stderr)
+        return 2
+    p = run_blender(_script("limb_probe"), argv, blend=str(path),
+                    keep=("RESOLVE", "BONE", "MODE", "RAW", "DISP", "CONTAM", "DIFF", "SAVE", "JSON", "判词"),
+                    verbose=a.verbose)
+    return min(p.returncode, 2)
 
 
 def cmd_splitgate(a) -> int:
@@ -2812,6 +2846,12 @@ def main(argv=None) -> int:
                         parents=[common])
     ec.set_defaults(func=cmd_entrycheck)
 
+    gd = sub.add_parser("guard", help="仓库级守卫编排：文档/入口/工具/口径（docs/796）",
+                        parents=[common])
+    gd.add_argument("--fast", action="store_true", help="跳过慢检查（toollint/docslint）")
+    gd.add_argument("--only", default=None, help="逗号分隔：entry,spec,docs,tools")
+    gd.set_defaults(func=cmd_guard)
+
     sp = sub.add_parser("spec", help="判据口径唯一出口：脚本常量 + 权威文档（docs/795）",
                         parents=[common])
     sp.add_argument("--md", action="store_true", help="输出 markdown 表")
@@ -2824,6 +2864,17 @@ def main(argv=None) -> int:
     sg.add_argument("--strict", action="store_true", help="逐件都必须带绑定，不许豁免")
     sg.add_argument("--out", default=None)
     sg.set_defaults(func=cmd_splitgate)
+
+    lp = sub.add_parser("limbprobe", help="肢体件特写探针：只框这段，出静息/摆后/差异三联图（docs/1022）",
+                        parents=[common])
+    lp.add_argument("path", help=".blend")
+    lp.add_argument("--bone", required=True, help="foot.L / shin.R / thigh.L …（控制骨名或形变骨名均可）")
+    lp.add_argument("--deg", type=float, default=35.0)
+    lp.add_argument("--axis", default="X", choices=["X", "Y", "Z"])
+    lp.add_argument("--outdir", default=None)
+    lp.add_argument("--tag", default=None)
+    lp.add_argument("--no-pair", action="store_true", help="只框这一侧，不并左右腿")
+    lp.set_defaults(func=cmd_limbprobe)
 
     bi = sub.add_parser("inside", help="骨在不在皮里：骨段采样到最近表面的有符号距离（docs/778）",
                         parents=[common])

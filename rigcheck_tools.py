@@ -108,6 +108,14 @@ TOOLS = {
         "file": "split_gate.py", "runner": "blender_file", "digest": ("件数", "判词"),
         "doc": "docs/793", "what": "拆件门禁：六条判据任一 ERROR 即非零退出（G1–G6）",
     },
+    "skill_cmd_check": {
+        "file": "skill_cmd_check.py", "runner": "python", "digest": ("C1", "C2", "判词"),
+        "doc": "docs/1022", "what": "技能包命令对账：skill 里写的 run.py 子命令与 *.py 是否真的存在",
+    },
+    "limb_probe": {
+        "file": "limb_probe.py", "runner": "blender_file", "digest": ("DISP", "MODE", "CONTAM", "判词"),
+        "doc": "docs/1022", "what": "肢体件特写探针：只动一根骨、只框这段、出静息/摆后/差异三联图",
+    },
     "split_audit": {
         "file": "split_audit.py", "runner": "blender_file", "digest": ("SPLIT ",),
         "doc": "docs/793", "what": "拆没拆件：对象数/材质数/最大连通壳占比",
