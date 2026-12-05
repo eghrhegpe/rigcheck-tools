@@ -64,7 +64,7 @@ def auto_radius(bone_len_mm, lo=R_MIN_MM, hi=R_MAX_MM, factor=R_FACTOR):
     return min(hi, max(lo, bone_len_mm * factor))
 
 
-def azimuth_profile(points, head, tail, radius_mm, bins=BINS):
+def azimuth_profile(points, head, tail, radius_mm, bins=BINS, with_profile=False):
     """points: [(x,y,z)]（世界）→ (cover, med_r_mm, n)。
 
     只统计「沿骨轴 ∈ [-0.05, len+0.05] 且到轴 ≤ radius」的点，按方位角分桶。
@@ -75,7 +75,7 @@ def azimuth_profile(points, head, tail, radius_mm, bins=BINS):
     ax = t - h
     ln = float(np.linalg.norm(ax))
     if ln < 1e-9 or not points:
-        return 0.0, None, 0
+        return (0.0, None, 0, "." * bins) if with_profile else (0.0, None, 0)
     ax = ax / ln
     up = np.array([0.0, 0.0, 1.0]) if abs(ax[2]) < 0.9 else np.array([0.0, 1.0, 0.0])
     e1 = np.cross(ax, up)
@@ -88,13 +88,17 @@ def azimuth_profile(points, head, tail, radius_mm, bins=BINS):
     r = np.linalg.norm(proj, axis=1)
     keep = (u > -0.05) & (u < ln + 0.05) & (r <= radius_mm / 1000.0) & (r > 1e-6)
     if not keep.any():
-        return 0.0, None, 0
+        return (0.0, None, 0, "." * bins) if with_profile else (0.0, None, 0)
     ang = np.arctan2(proj[keep] @ e2, proj[keep] @ e1)
     idx = ((ang + np.pi) / (2 * np.pi) * bins).astype(int) % bins
     hit = np.zeros(bins, bool)
     hit[idx] = True
     cov = float(hit.sum()) / bins
-    return cov, float(np.median(r[keep]) * 1000.0), int(keep.sum())
+    med = float(np.median(r[keep]) * 1000.0)
+    if with_profile:
+        # 桶串：桶 0 = 方位角 -180°，按逆时针。中间连续几个 '.' = 那一侧整片没面。
+        return cov, med, int(keep.sum()), "".join("#" if x else "." for x in hit)
+    return cov, med, int(keep.sum())
 
 
 def _main(o):
@@ -125,12 +129,12 @@ def _main(o):
             cov, med, n = None, None, 0
             v = "THIN_BONE"
         else:
-            cov, med, n = azimuth_profile(pts, h, t, R, bins)
+            cov, med, n, prof = azimuth_profile(pts, h, t, R, bins, with_profile=True)
             v = cover_verdict(cov, med)
         rows.append(dict(bone=b.name, len_mm=round(ln_mm, 1), radius_mm=round(R, 1),
                          cover=None if cov is None else round(cov, 2),
                          med_r_mm=None if med is None else round(med, 1),
-                         n=n, verdict=v))
+                         n=n, prof=prof, verdict=v))
     return rows, quiet, o
 
 
@@ -152,7 +156,7 @@ def main(argv=None):
             if r["verdict"] == "COVERED":
                 continue                            # 只打有问题的，否则 73 行刷屏
             print(f"COVER {r['bone']:<20} cover={r['cover']:>4.2f} med_r={str(r['med_r_mm']):>7}mm "
-                  f"n={r['n']:>5} R={r['radius_mm']}mm len={r['len_mm']:>6}mm → {r['verdict']}")
+                  f"n={r['n']:>5} R={r['radius_mm']:>5.1f} [{r['prof']}] → {r['verdict']}")
     print(f"COVER deform={len(rows)} judged={len(rows) - len(thin)} EXPOSED={len(bad)} "
           f"PARTIAL={len(part)} FAR={len(far)} thin_skip={len(thin)} exposed_hand={len(hand_bad)}")
     if o.get("out"):
