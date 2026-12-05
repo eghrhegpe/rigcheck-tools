@@ -9,6 +9,8 @@
 import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from weight_util import dominant, group_names  # noqa: E402
+
 from mesh_tint import tint_by_vertex, use_vertex_color  # noqa: E402
 
 import bpy
@@ -30,7 +32,7 @@ _rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 
 
-from riglib import mesh_children  # noqa: E402  （R9-F3：与公共实现同体，不再内联）
+from riglib import mesh_children, rest_coords  # noqa: E402  （R9-F3：与公共实现同体，不再内联）
 
 
 def main():
@@ -53,20 +55,12 @@ def main():
     for ob in mesh_children(arm):
         me = ob.data
         n = len(me.vertices)
-        co = np.empty(n * 3)
-        me.vertices.foreach_get("co", co)
-        co = co.reshape(-1, 3)
+        co = rest_coords(ob)
         lo_all = np.minimum(lo_all, co.min(0))
         hi_all = np.maximum(hi_all, co.max(0))
 
-        names = [g.name for g in ob.vertex_groups]
-        dom = np.full(n, -1, dtype=np.int32)
-        for v in me.vertices:
-            best, bw = -1, 0.0
-            for g in v.groups:
-                if g.weight > bw:
-                    best, bw = g.group, g.weight
-            dom[v.index] = best
+        names = group_names(ob)
+        dom = dominant(names, me.vertices)
 
         # 逐顶点上色（旧版按面片投票选材质槽：面跨两根骨时整片只能挑一个，边界粗）
         cols = np.tile(np.array([0.72, 0.72, 0.72], np.float32), (len(me.vertices), 1))

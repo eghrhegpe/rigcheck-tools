@@ -20,27 +20,15 @@ from math import radians
 
 import bpy
 import numpy as np
+
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 from riglib import pick_armature, mesh_children, bind_action, clear_pose  # noqa: E402
 from facing import resolve_front, front_cam_offset, front_ortho_width  # noqa: E402
 
 
-def opts():
-    a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    kv, i = {}, 0
-    while i < len(a):
-        if a[i].startswith("--"):
-            if i + 1 < len(a) and not a[i + 1].startswith("--"):
-                kv[a[i].lstrip("-")] = a[i + 1]
-                i += 2
-            else:
-                kv[a[i].lstrip("-")] = "1"
-                i += 1
-        else:
-            i += 1
-    return kv
 
 
 def setup_camera(scene, meshes, arm, o):

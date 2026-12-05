@@ -17,6 +17,8 @@ import numpy as np
 
 import os as _rcu_os, sys as _rcu_sys
 _rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
+from mesh_topo import component_labels  # noqa: E402
+
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 
 
@@ -82,19 +84,7 @@ def main():
         ed = ed.reshape(-1, 2)
         names = [g.name for g in ob.vertex_groups]
 
-        parent = list(range(n))
-
-        def find(x):
-            while parent[x] != x:
-                parent[x] = parent[parent[x]]
-                x = parent[x]
-            return x
-
-        for a, b in ed:
-            ra, rb = find(int(a)), find(int(b))
-            if ra != rb:
-                parent[rb] = ra
-        roots = np.array([find(i) for i in range(n)], dtype=np.int64)
+        roots = component_labels(n, ed)
         uniq, inv, cnt = np.unique(roots, return_inverse=True, return_counts=True)
         body_id = int(cnt.argmax())
         print(f"\nMESH {ob.name} verts={n} comps={len(uniq)} body={int(cnt[body_id])}")

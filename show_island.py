@@ -18,6 +18,8 @@ from mathutils import Vector
 
 import os as _rcu_os, sys as _rcu_sys
 _rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
+from mesh_topo import component_labels  # noqa: E402
+
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 
 
@@ -45,21 +47,12 @@ def main():
         me.edges.foreach_get("vertices", ed)
         ed = ed.reshape(-1, 2)
 
-        parent = list(range(n))
-
-        def find(x):
-            while parent[x] != x:
-                parent[x] = parent[parent[x]]
-                x = parent[x]
-            return x
-
-        for a, b in ed:
-            ra, rb = find(int(a)), find(int(b))
-            if ra != rb:
-                parent[rb] = ra
-        roots = np.array([find(i) for i in range(n)], dtype=np.int64)
+        roots = component_labels(n, ed)
         uniq, inv, cnt = np.unique(roots, return_inverse=True, return_counts=True)
         order = np.argsort(-cnt)
+        if len(uniq) <= rank:          # rank 越界不是「没有岛」，是这件的块数比默认少
+            print(f"· {ob.name} 只有 {len(uniq)} 块，跳过 rank={rank}")
+            continue
         pick = int(order[rank])
         sel = inv == pick
         zs = co[sel, 2]

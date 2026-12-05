@@ -8,16 +8,19 @@
 import sys
 
 import bpy
+
 import numpy as np
 
 
 import os as _rcu_os, sys as _rcu_sys
 _rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
+from weight_util import dominant, group_names  # noqa: E402
+
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 
 
 from limb_geom import seg_dist  # noqa: E402
-from riglib import mesh_children  # noqa: E402  （R9-F3：与公共实现同体，不再内联）
+from riglib import mesh_children, rest_coords  # noqa: E402  （R9-F3：与公共实现同体，不再内联）
 
 
 def main():
@@ -37,17 +40,9 @@ def main():
     for ob in mesh_children(arm):
         me = ob.data
         n = len(me.vertices)
-        co = np.empty(n * 3)
-        me.vertices.foreach_get("co", co)
-        co = co.reshape(-1, 3)
-        names = [g.name for g in ob.vertex_groups]
-        dom = np.full(n, -1, dtype=np.int32)
-        for v in me.vertices:
-            best, bw = -1, 0.0
-            for g in v.groups:
-                if g.weight > bw:
-                    best, bw = g.group, g.weight
-            dom[v.index] = best
+        co = rest_coords(ob)
+        names = group_names(ob)
+        dom = dominant(names, me.vertices)
 
         print(f"\nMESH {ob.name} verts={n} groups={len(names)}")
 

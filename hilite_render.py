@@ -9,17 +9,20 @@ Workbench 引擎 + MATERIAL 颜色（取材质 viewport 色），不需要灯光
 import sys
 
 import bpy
+
 import numpy as np
 from mathutils import Vector
 
 
 import os as _rcu_os, sys as _rcu_sys
 _rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
+from weight_util import dominant, group_names  # noqa: E402
+
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 
 
 from limb_geom import seg_dist  # noqa: E402
-from riglib import mesh_children, pick_armature, depsgraph_bbox, setup_ortho_camera  # noqa: E402  （R9-F3/R14-F5）
+from riglib import mesh_children, pick_armature, depsgraph_bbox, setup_ortho_camera, rest_coords  # noqa: E402  （R9-F3/R14-F5）
 import facing as facing_mod  # noqa: E402
 from mesh_tint import tint_by_vertex, use_vertex_color  # noqa: E402  （正面轴判据：docs/125「别硬编码朝向」）
 
@@ -42,18 +45,10 @@ def main():
     for ob in mesh_children(arm):
         me = ob.data
         n = len(me.vertices)
-        co = np.empty(n * 3)
-        me.vertices.foreach_get("co", co)
-        co = co.reshape(-1, 3)
+        co = rest_coords(ob)
 
-        names = [g.name for g in ob.vertex_groups]
-        dom = np.full(n, -1, dtype=np.int32)
-        for v in me.vertices:
-            best, bw = -1, 0.0
-            for g in v.groups:
-                if g.weight > bw:
-                    best, bw = g.group, g.weight
-            dom[v.index] = best
+        names = group_names(ob)
+        dom = dominant(names, me.vertices)
         dist = np.full(n, np.inf)
         for gi, name in enumerate(names):
             idx = np.nonzero(dom == gi)[0]

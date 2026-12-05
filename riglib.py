@@ -42,14 +42,20 @@ def xform(mw, co):
     return co @ m[:3, :3].T + m[:3, 3]
 
 
-def rest_arrays(ob):
-    """rest 空间的顶点坐标与边索引（numpy）"""
+def rest_coords(ob):
+    """rest 空间顶点坐标（本地，不碰矩阵）；8 个脚本各抄过一遍的 5 行。"""
     me = ob.data
     co = np.empty(len(me.vertices) * 3)
     me.vertices.foreach_get("co", co)
+    return co.reshape(-1, 3)
+
+
+def rest_arrays(ob):
+    """rest 空间的顶点坐标与边索引（numpy）"""
+    me = ob.data
     ed = np.empty(len(me.edges) * 2, dtype=np.int32)
     me.edges.foreach_get("vertices", ed)
-    return co.reshape(-1, 3), ed.reshape(-1, 2)
+    return rest_coords(ob), ed.reshape(-1, 2)
 
 
 def sample_world(objs, dg, want_edges=True):

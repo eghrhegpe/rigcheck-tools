@@ -20,15 +20,19 @@ import sys
 import time
 
 import bpy
+
 import numpy as np
 
 
 import os as _rcu_os, sys as _rcu_sys
 _rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
+from weight_util import dominant, group_names  # noqa: E402
+from mesh_topo import component_labels  # noqa: E402
+
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 
 
-from riglib import mesh_children  # noqa: E402  （R9-F3：与公共实现同体，不再内联）
+from riglib import mesh_children, rest_coords  # noqa: E402  （R9-F3：与公共实现同体，不再内联）
 
 
 def main():
@@ -47,21 +51,13 @@ def main():
         t0 = time.time()
         me = ob.data
         n = len(me.vertices)
-        co = np.empty(n * 3)
-        me.vertices.foreach_get("co", co)
-        co = co.reshape(-1, 3)
+        co = rest_coords(ob)
         ed = np.empty(len(me.edges) * 2, dtype=np.int32)
         me.edges.foreach_get("vertices", ed)
         ed = ed.reshape(-1, 2)
 
-        names = [g.name for g in ob.vertex_groups]
-        dom = np.full(n, -1, dtype=np.int32)
-        for v in me.vertices:
-            best, bw = -1, 0.0
-            for g in v.groups:
-                if g.weight > bw:
-                    best, bw = g.group, g.weight
-            dom[v.index] = best
+        names = group_names(ob)
+        dom = dominant(names, me.vertices)
 
         # 每根骨的轴向距离
         segs = {}
@@ -150,19 +146,7 @@ def main():
         if True:
             import mathutils
 
-            parent = list(range(n))
-
-            def find(x):
-                while parent[x] != x:
-                    parent[x] = parent[parent[x]]
-                    x = parent[x]
-                return x
-
-            for a, b in ed:
-                ra, rb = find(int(a)), find(int(b))
-                if ra != rb:
-                    parent[rb] = ra
-            roots = np.array([find(i) for i in range(n)], dtype=np.int64)
+            roots = component_labels(n, ed)
             uniq, inv, cnt = np.unique(roots, return_inverse=True, return_counts=True)
             body_id = int(cnt.argmax())
             body = np.nonzero(inv == body_id)[0]

@@ -120,6 +120,26 @@ TOOLS = {
         "file": "test_limb_geom.py", "runner": "python", "digest": ("判词",),
         "doc": "docs/1022", "what": "部位探针纯函数判据：侧别/词干/色带/投影/取景（裸 python，9 例）",
     },
+    "mesh_topo": {
+        "file": "mesh_topo.py", "runner": "none", "digest": (),
+        "doc": "docs/1022", "what": "并查集唯一实现（union_find / component_labels），三处内联收口",
+    },
+    "test_mesh_topo": {
+        "file": "test_mesh_topo.py", "runner": "python", "digest": ("判词",),
+        "doc": "docs/1022", "what": "并查集判据 5 条（同边同根/跨块不并/孤立点/union 返回值）",
+    },
+    "weight_util": {
+        "file": "weight_util.py", "runner": "none", "digest": (),
+        "doc": "docs/1022", "what": "逐顶点权重的唯一读法（主导组 / 链权重和），八处循环收口（dupe_audit 一簇）",
+    },
+    "test_weight_util": {
+        "file": "test_weight_util.py", "runner": "python", "digest": ("判词",),
+        "doc": "docs/1022", "what": "权重读法判据：并列取先出现 / 0 权不算主导 / allow 排除选区组",
+    },
+    "dupe_audit": {
+        "file": "dupe_audit.py", "runner": "python", "digest": (),
+        "doc": "docs/1022", "what": "重复窗口扫描：找出同一段逻辑抄了几份（按 长度×份数 排序，只报候选）",
+    },
     "mesh_tint": {
         "file": "mesh_tint.py", "runner": "none", "digest": (),
         "doc": "docs/1022", "what": "把可疑顶点直接染到网格上（顶点色，sRGB→线性），供各涂色脚本共用",
