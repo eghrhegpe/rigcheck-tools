@@ -63,6 +63,14 @@ def setup_gray_workbench(scene, size_x=800, size_y=800):
     scene.render.image_settings.file_format = "PNG"
 
 
+def _envf(name, default):
+    """读 float 环境变量；缺省或解析失败回落到 default（不因一个笔误换掉整条口径）。"""
+    try:
+        return float(os.environ.get(name, default))
+    except (TypeError, ValueError):
+        return float(default)
+
+
 def setup_tex_eevee(scene, size_x=800, size_y=800):
     """带材质 EEVEE 口径（唯一消费者：shot_turnaround.py, view_compare.py）。
 
@@ -83,15 +91,27 @@ def setup_tex_eevee(scene, size_x=800, size_y=800):
         scene.view_settings.view_transform = "Standard"
     except TypeError:
         pass
+    # R45 试运行（2026-12-05）：底/太阳可临时覆盖，用于同机位前后对比；
+    # 不设环境变量时与此前的口径逐位相同（0.6 / 0.6）。
+    bg_strength = _envf("RIGCHECK_WORLD_BG", 0.6)
+    sun_energy = _envf("RIGCHECK_SUN", 0.6)
+    # 深底合成（R45 试验）：底色不参与照明，主体亮度保持不变，只把透明区填成指定灰。
+    # RIGCHECK_BG_FILL=0.16（sRGB 近似 #2a2a2e 的线性值）时才会开。
+    paint = os.environ.get("RIGCHECK_BG_FILL", "").strip()
+    if paint:
+        try:
+            scene.render.film_transparent = True
+        except AttributeError:
+            pass
     world = bpy.data.worlds.get("World") or bpy.data.worlds.new("World")
     scene.world = world
     world.use_nodes = True
     bg = world.node_tree.nodes.get("Background")
     if bg:
         bg.inputs[0].default_value = (1.0, 1.0, 1.0, 1.0)
-        bg.inputs[1].default_value = 0.6
+        bg.inputs[1].default_value = bg_strength
     sun_data = bpy.data.lights.new("sun", "SUN")
-    sun_data.energy = 0.6
+    sun_data.energy = sun_energy
     sun = bpy.data.objects.new("sun", sun_data)
     scene.collection.objects.link(sun)
     sun.rotation_euler = (radians(50), 0, radians(30))
@@ -99,6 +119,96 @@ def setup_tex_eevee(scene, size_x=800, size_y=800):
     scene.render.resolution_y = size_y
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = "PNG"
+
+
+def _asset_of(path):
+    """取 `rigcheck-assets/<资产>/<服装>/…` 或 `rigcheck-dist/<资产>/<服装>/…` 里的两级。
+
+    返回 (资产, 服装)；不在六仓布局里返回 ("", "")。用目录名比对而不是「共享路径段计数」——
+    后者会把仓库公共前缀（/home/user/dev/AI-3d-model-library）也算成共享，等于不设防
+    （2026-12-05 实测：小春和服被接到丛雨和服的同名通用图，渲出来一片花屏）。
+    """
+    parts = path.replace("\\", "/").split("/")
+    for i, seg in enumerate(parts):
+        if seg in ("rigcheck-dist", "rigcheck-assets") and i + 2 < len(parts):
+            return parts[i + 1], parts[i + 2]
+    return "", ""
+
+
+def relink_missing_images(root=None, verbose=True):
+    """把「指针还在、文件不在」的贴图接回资产仓（R45，2026-12-05 实测）。
+
+    dist 里的绑定工程 blend 用相对路径引生成源（`//../../生成源（tripo-p2）/智能网格/x.jpg`），
+    搬到 rigcheck-dist 后那个兄弟目录不存在 → `bpy.data.images[..].size == (0, 0)`，
+    Blender 缺图按**洋红**渲，于是「三视图全是品红」。不是没渲贴图，是图没接上。
+
+    同名件不止一个时（资产仓实测 24 个文件名重名：`texture_pbr_20250901.png` 10 处、
+    `front.png` 18 处），按「与 blend 所在路径共享的目录段最多」取，并在有歧义时打印候选数；
+    仍无同名件就留着缺（不猜、不换别的图）。返回接回的张数。
+    """
+    base = root or os.environ.get("RIGCHECK_ASSET_ROOT", "") or os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "rigcheck-assets")
+    missing = [i for i in bpy.data.images
+               if i.source == "FILE" and i.filepath and 0 in tuple(i.size)]
+    if not missing:
+        return 0
+    index = {}
+    for dp, dns, fns in os.walk(base):
+        dns[:] = [d for d in dns if d not in (".git", "node_modules", "__pycache__")]
+        for fn in fns:
+            if fn.lower().endswith((".jpg", ".jpeg", ".png", ".tga", ".exr", ".tif", ".tiff")):
+                index.setdefault(fn, []).append(os.path.join(dp, fn))
+    mine = _asset_of(bpy.data.filepath)
+    fixed = 0
+    for img in missing:
+        cands = index.get(os.path.basename(img.filepath), [])
+        if not cands:
+            if verbose:
+                print(f"RELINK 缺图无同名件：{img.filepath}")
+            continue
+        # 同名件必须与本 blend **同一资产**才算候选，服装相同优先。
+        # 通用命名图（`texture_pbr_20250901.png` 仓里有 10 份）跨资产借会张冠李戴。
+        if mine[0]:
+            same = [c for c in cands if _asset_of(c)[0] == mine[0]]
+            same_g = [c for c in same if _asset_of(c)[1] == mine[1]]
+            if same_g:
+                same = same_g
+            if not same:
+                if verbose:
+                    print(f"RELINK 跳过 {os.path.basename(img.filepath)}：{len(cands)} 处同名"
+                          f"但无本资产件（不跨资产借图）")
+                continue
+            if verbose and len(cands) > len(same):
+                print(f"RELINK {os.path.basename(img.filepath)}：{len(cands)} 处同名里"
+                      f"只有 {len(same)} 处本资产，取其一")
+            cands = same
+        img.filepath = cands[0]
+        img.reload()
+        fixed += 1
+        if verbose and len(cands) == 1:
+            print(f"RELINK {os.path.basename(img.filepath)} ← {cands[0]}")
+    print(f"RELINK {fixed}/{len(missing)} 张贴图接回（根 {base}）")
+    return fixed
+
+
+def composite_over(path, fill=0.16):
+    """把带 alpha 的 PNG 合成到纯色底上（线性 → 直接写回 sRGB 图）。
+
+    Blender 里的 pixels 是 float 线性值，写 PNG 时按 sRGB 编码；这里只做 alpha 混合，
+    不碰色彩变换，所以 fill 要按**线性**给（0.16 ≈ #6b6b6b 的 sRGB 观感偏深）。
+    """
+    img = bpy.data.images.load(path, check_existing=False)
+    w, h = img.size
+    buf = np.empty(w * h * 4, dtype=np.float32)
+    img.pixels.foreach_get(buf)
+    a = buf.reshape(-1, 4)
+    alpha = a[:, 3:4]
+    a[:, :3] = a[:, :3] * alpha + float(fill) * (1.0 - alpha)
+    a[:, 3] = 1.0
+    img.pixels.foreach_set(a.reshape(-1))
+    img.filepath_raw = path
+    img.file_format = "PNG"
+    img.save()
 
 
 def create_ortho_cam(scene, name="cam"):
