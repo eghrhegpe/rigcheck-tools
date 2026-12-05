@@ -81,6 +81,11 @@ TOOLS = {
         "file": "misbind_audit.py", "runner": "blender_file", "digest": ("MISBOUND", "max_dist"),
         "entry": "audit", "purpose": "错绑体检：顶点离主导骨超阈",
     },
+    "deform_controls_sweep": {
+        "file": "deform_controls_sweep.py", "runner": "blender_file",
+        "digest": ("CONTROLS_SWEEP", " via "),
+        "entry": "controls", "purpose": "控制骨口径形变复测：摆 DEF-x → x_fk 跑整轮姿态（docs/763）",
+    },
     "worst_edges": {
         "file": "worst_edges.py", "runner": "blender_file", "digest": ("BONE ", "EDGES ", "d=", "OVER_LIMIT", " | "),
         "entry": "where", "purpose": "指定骨/轴/角度定位最坏的边",
@@ -122,6 +127,37 @@ TOOLS = {
     },
 }
 
+# ── 12-05：按桶收编第一层 —— 15 个「无台账、能直接跑」的独立 CLI ─────────────
+# toollint 的「有入口」口径（台账/被引用/test_*/viewer_*_check）意味着这 15 个按定义都无引用：
+# 人点得开、机器读不了（15 个里只有 3 个有 --json）。这里先登记成 py / entry=None ——
+# 有主、无子命令，把「孤儿」变成「待接线的点」；第二步再逐个补 --json 接到 run.py。
+# （gen3d_drive 不在这里：它 import bpy，归 Blender 桶，见 04aca18。）
+_BUCKET_CLI_12_05 = {
+    "dimension_check": "验证资产次级维度选择器（docs/159）：服装/生成源从 status 派生、切服装联动封",
+    "e1_gate": "e1_gate.py — E1 闸门聚合：跑完生成端一条命令出全部判据（docs/603 E",
+    "e1_synthetic_test": "e1_synthetic_test.py — 合成极端案例轰炸 part_peek：已知缺陷",
+    "head_split_scan": "head_split_scan.py — 头身分离可行性扫描（连通域口径）。",
+    "hy31_bind_lab": "Run and compare candidate bindings for one Hua",
+    "normalize_asset_paths": "normalize_asset_paths.py — 把存量 asset.json 的绝对路",
+    "parts_tab_check": "验证「分件预期」收敛为变体页第五 tab（docs/161）：阶段轴无独立分件入口、",
+    "redraw_candidates": "局部重绘候选 JSON 的只读体检（docs/119 §五.3 登记规范的机器校验）。",
+    "render_registry_check": "验证渲染落点单一事实源（docs/158）：封面主图=3D 分色、设计基准降角标、清单字段完",
+    "smart_joints": "smart_joints.py — ARP AI 关节反解（smart_metarig 流程",
+    "tab_insights_check": "验证 167 三项「补进现有 tab」的运行时行为：预算汇总 / 跨关节跨度预警 / 边界边",
+    "variant_redesign_check": "验证变体页重做（C 白模面板 / A 四版同看 / B 全版矩阵）。",
+    "variant_selection_check": "验证「选版线索图表」在真浏览器里渲染的是落盘读数，不是前端现算。",
+    "vtabs_config_check": "验证变体页五 tab 的配置驱动与能力门控（164）。",
+}
+for _stem, _purpose in _BUCKET_CLI_12_05.items():
+    TOOLS.setdefault(_stem, {"file": f"{_stem}.py", "runner": "py",
+                            "digest": None, "entry": None, "purpose": _purpose})
+# gen3d_drive 有 def main，但 import bpy（条件 import，不在行首）——它只能进 Blender：
+# 登记成 py 的话，进程内 import 当场炸，toollint 的 blender-dep 也会判红（分桶按「碰不碰 bpy」优先）。
+TOOLS["gen3d_drive"] = {"file": "gen3d_drive.py", "runner": "blender_script",
+                        "digest": None, "entry": None,
+                        "purpose": "通用 3D 生成驱动：本地参考图 -> WorkBuddy 内置 3D 接口（混元）"}
+# 既然改成 Blender 语义，就别让它留在 CLI 表里自相矛盾
+_BUCKET_CLI_12_05.pop("gen3d_drive", None)
 
 def tool_file(name: str) -> str:
     """按台账键取文件名；未知键直接 KeyError，逼调用方登记。"""
