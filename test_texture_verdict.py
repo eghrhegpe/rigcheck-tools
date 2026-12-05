@@ -25,14 +25,19 @@ ensure_utf8_stdio()
 
 _ORIG_ASSET_FILE = vs._asset_file
 FAILS = []
+CHECKS = 0   # 计数在 check/check_true 里累加：别让 PASS 行的手写数字变成又一句假话
 
 
 def check(name, got, want):
+    global CHECKS
+    CHECKS += 1
     if got != want:
         FAILS.append(f"{name}: got {got!r}, want {want!r}")
 
 
 def check_true(name, cond, detail=""):
+    global CHECKS
+    CHECKS += 1
     if not cond:
         FAILS.append(f"{name}: 条件不成立 {detail}")
 
@@ -166,4 +171,4 @@ if FAILS:
     for f in FAILS:
         print("  -", f)
     sys.exit(1)
-print("PASS（19 项：三态语义 + 只改目标项 + 四类护栏 + 无表不创建 + 跨根读取）")
+print(f"PASS（{CHECKS} 项：三态语义 + 只改目标项 + 四类护栏 + 无表不创建 + 跨根读取 + 旧名回落）")
