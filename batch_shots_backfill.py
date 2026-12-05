@@ -25,36 +25,44 @@ from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
 ensure_utf8_stdio()
 
-# Blender 5.2 安装路径（本机实测，AGENTS 规定本机已有 blender）
-BLENDER = r"C:\Program Files\Blender Foundation\Blender 5.2\blender.exe"
-SHOT_SCRIPT = str(HERE / "shot_turnaround.py")
+from blender_path import try_find  # noqa: E402  Blender 可执行文件发现的唯一实现（R9-F4，别硬编码安装路径）
 
-# 9 件可补（GLB 在盘、缺 front.png），来自上轮盘点
+SHOTS_DIR = HERE / "reports"
+ROOT_DEFAULT = HERE.parent  # 主仓根；平级布局（资源区在 ../rigcheck-assets）由 --root 指定
+
+
+def _resolve_glb(root: Path, rel: str) -> Path:
+    """ITEMS 的仓内相对路径 → `<root>/rigcheck-assets/<rel>`（物理件落点）。"""
+    return root / "rigcheck-assets" / rel
+
+
+# 9 件可补（GLB 在盘、缺 front.png），来自 docs/754 §二的盘点。
+# 路径为「rigcheck-assets/」下的仓内相对路径；由 --root 解析成物理路径。
 ITEMS = [
     ("朝武芳乃-居家服-v4_4K",
-     r"D:\GameDev\assets-3d-model\rigcheck-assets\千恋万花-朝武芳乃\私服\生成源（tripo3d-p2）\贴图生成（4Kpbr）\朝武芳乃-居家服-v4_4K.glb"),
+     "千恋万花-朝武芳乃/私服/生成源（tripo3d-p2）/贴图生成（4Kpbr）/朝武芳乃-居家服-v4_4K.glb"),
     ("朝武芳乃-私服-v4-2k",
-     r"D:\GameDev\assets-3d-model\rigcheck-assets\千恋万花-朝武芳乃\私服\生成源（tripo3d-p2）\贴图生成（2Kpbr）\朝武芳乃-私服-v4_2K.glb"),
+     "千恋万花-朝武芳乃/私服/生成源（tripo3d-p2）/贴图生成（2Kpbr）/朝武芳乃-私服-v4_2K.glb"),
     ("朝武芳乃-私服-v4-4k",
-     r"D:\GameDev\assets-3d-model\rigcheck-assets\千恋万花-朝武芳乃\私服\生成源（tripo3d-p2）\贴图生成（4K）\朝武芳乃-私服-v4-4k.glb"),
+     "千恋万花-朝武芳乃/私服/生成源（tripo3d-p2）/贴图生成（4K）/朝武芳乃-私服-v4-4k.glb"),
     ("朝武芳乃-私服-v4_2K",
-     r"D:\GameDev\assets-3d-model\rigcheck-assets\千恋万花-朝武芳乃\私服\生成源（tripo3d-p2）\贴图生成（2Kpbr）\朝武芳乃-私服-v4_2K.glb"),
+     "千恋万花-朝武芳乃/私服/生成源（tripo3d-p2）/贴图生成（2Kpbr）/朝武芳乃-私服-v4_2K.glb"),
     ("鞍马小春-带贴图",
-     r"D:\GameDev\assets-3d-model\rigcheck-assets\千恋万花-鞍马小春\生成源（tripo3d-p2）\智能网格\鞍马小春-带贴图.glb"),
+     "千恋万花-鞍马小春/生成源（tripo3d-p2）/智能网格/鞍马小春-带贴图.glb"),
     ("莲-水手服三角面_带动作",
-     r"D:\GameDev\assets-3d-model\rigcheck-assets\永不枯萎的世界与终焉之花-莲\生成源（tripo3d-p2）\原始\莲-水手服三角面_带动作.glb"),
+     "永不枯萎的世界与终焉之花-莲/生成源（tripo3d-p2）/原始/莲-水手服三角面_带动作.glb"),
     ("莲-水手服三角面_贴图",
-     r"D:\GameDev\assets-3d-model\rigcheck-assets\永不枯萎的世界与终焉之花-莲\生成源（tripo3d-p2）\原始\莲-水手服三角面_贴图.glb"),
+     "永不枯萎的世界与终焉之花-莲/生成源（tripo3d-p2）/原始/莲-水手服三角面_贴图.glb"),
     ("独角兽_幸福乐章",
-     r"D:\GameDev\assets-3d-model\rigcheck-assets\碧蓝航线-独角兽\幸福乐章\生成源（tripo3d-h3.1）\高精度\独角兽_幸福乐章.glb"),
+     "碧蓝航线-独角兽/幸福乐章/生成源（tripo3d-h3.1）/高精度/独角兽_幸福乐章.glb"),
     ("百可花-v2-拆件-贴图-动作",
-     r"D:\GameDev\assets-3d-model\rigcheck-assets\闪耀星骑士-百可花\生成源（tripo3d-p2）\贴图\百可花-v2-拆件-贴图-动作.glb"),
+     "闪耀星骑士-百可花/生成源（tripo3d-p2）/贴图/百可花-v2-拆件-贴图-动作.glb"),
 ]
 
 
-def render_one(stem: str, glb: str, apply: bool) -> tuple[str, str]:
+def render_one(stem, glb, apply, blender) -> tuple[str, str]:
     """渲一件，返回 (status, detail)。status: OK/FAIL/SKIP"""
-    outdir = str(HERE / "reports" / ("shots_" + stem))
+    outdir = str(SHOTS_DIR / ("shots_" + stem))
     glb_stem = os.path.splitext(os.path.basename(glb))[0]
     needs_rename = glb_stem != stem
 
@@ -68,7 +76,7 @@ def render_one(stem: str, glb: str, apply: bool) -> tuple[str, str]:
 
     # 渲：shot_turnaround 会按 GLB 文件名作 stem 写输出
     r = subprocess.run(
-        [BLENDER, "-b", "--python", SHOT_SCRIPT, "--",
+        [blender, "-b", "--python", str(HERE / "shot_turnaround.py"), "--",
          "--glb", glb, "--outdir", outdir],
         capture_output=True, text=True, timeout=120
     )
@@ -102,23 +110,34 @@ def render_one(stem: str, glb: str, apply: bool) -> tuple[str, str]:
     return "OK", f"{facing_axis} ({facing_src})" + (" [已重命名]" if needs_rename else "")
 
 
-def main():
-    ap = argparse.ArgumentParser()
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="批量补 UV 热区底图（dry-run 默认）")
     ap.add_argument("--apply", action="store_true", help="真正渲图（默认 dry-run）")
-    a = ap.parse_args()
+    ap.add_argument("--root", default=str(ROOT_DEFAULT),
+                    help="主仓根（资源区仓在 <root>/rigcheck-assets 时；平级布局要传对）")
+    a = ap.parse_args(argv)
 
-    print(f"批量补热区底图: {len(ITEMS)} 件" + ("（--apply 渲图）" if a.apply else "（dry-run）"))
+    blender = try_find()
+    if not blender:
+        print("× 找不到 Blender（设 RIGCHECK_BLENDER 或进 PATH，blender_path.try_find）")
+        return 1
+
+    root = Path(a.root)
+    glbs = [_resolve_glb(root, rel) for _stem, rel in ITEMS]
+
+    print(f"批量补热区底图: {len(ITEMS)} 件（root={root}）"
+          + ("（--apply 渲图）" if a.apply else "（dry-run）"))
     print()
 
     ok = fail = skip = 0
     low_conf = []
-    for stem, glb in ITEMS:
-        if not os.path.isfile(glb):
+    for (stem, _rel), glb in zip(ITEMS, glbs):
+        if not glb.is_file():
             print(f"  x {stem:<30} GLB 不存在: {glb}")
             fail += 1
             continue
 
-        status, detail = render_one(stem, glb, a.apply)
+        status, detail = render_one(stem, str(glb), a.apply, blender)
         mark = {"OK": "OK", "FAIL": "x ", "SKIP": "- "}[status]
         print(f"  {mark} {stem:<30} {detail}")
 

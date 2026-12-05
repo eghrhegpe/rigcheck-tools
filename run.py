@@ -570,21 +570,37 @@ def cmd_deliver(a) -> int:
 
 
 def cmd_audit(a) -> int:
+    """权重硬分段/错绑体检（docs/016）。R43-F7：补 --out 机读出口。
+
+    此前唯一出口是两个子探针的 print + DIGEST 子串摘要（改文案即静默断掉）；
+    --out 时两探针各落一份 JSON（`<base>.weight.json` / `<base>.misbind.json`），
+    verbose 关掉探针逐行输出、人看 run.py 自己的段标题。
+    """
     # 147 B1：子探针崩溃不再吞（旧版 rc≥2 只打「注意」仍 return 0——静默假成功）
     rc = 0
+    out = getattr(a, "out", None)
+    stem = Path(out).with_suffix("") if out else None
+    q = ["--quiet"] if out else []   # 落盘时探针逐行给人看的输出关掉，改读 JSON
     print("\n== 权重分布（硬分段还是平滑）==")
-    p = in_blender(a.blend, _script("weight_audit"), verbose=a.verbose)
+    p = in_blender(a.blend, _script("weight_audit"),
+                    ["--out", str(stem) + ".weight.json"] if stem else [], *q, verbose=a.verbose)
     rc = max(rc, min(p.returncode, 1) if p.returncode < 2 else 2)
     print(f"\n== 错绑（顶点离主导骨 > {a.tol * 1000:.0f}mm）==")
-    p = in_blender(a.blend, _script("misbind_audit"), ["--tol", a.tol], verbose=a.verbose)
+    p = in_blender(a.blend, _script("misbind_audit"),
+                    ["--tol", a.tol] + (["--out", str(stem) + ".misbind.json"] if stem else []), *q,
+                    verbose=a.verbose)
     rc = max(rc, min(p.returncode, 1) if p.returncode < 2 else 2)
     return rc
 
 
 def cmd_where(a) -> int:
+    """指定骨/轴/角度定位最坏的边（147 A1）。R43-F7：补 --out 机读出口。"""
     print(f"\n== {a.bone} {a.axis}±{a.deg:g}° 最坏的边 ==")
+    out = getattr(a, "out", None)
+    extra = ["--out", out, "--quiet"] if out else []
     p = in_blender(a.blend, _script("worst_edges"),
-                   ["--bone", a.bone, "--axis", a.axis, "--deg", a.deg, "--top", a.top], verbose=a.verbose)
+                   ["--bone", a.bone, "--axis", a.axis, "--deg", a.deg, "--top", a.top, *extra],
+                   verbose=a.verbose)
     return min(p.returncode, 1) if p.returncode < 2 else p.returncode
 
 
@@ -2176,6 +2192,7 @@ def main(argv=None) -> int:
     u = sub.add_parser("audit", help="权重硬分段/错绑体检", parents=[common])
     u.add_argument("--blend", required=True)
     u.add_argument("--tol", type=float, default=0.08)
+    u.add_argument("--out", help="机读读数落盘路径（可选）：两份，<out>.weight.json / <out>.misbind.json（R43-F7）")
     u.set_defaults(func=cmd_audit)
 
     w = sub.add_parser("where", help="指定骨/轴/角度，定位最坏的边", parents=[common])
@@ -2184,6 +2201,7 @@ def main(argv=None) -> int:
     w.add_argument("--axis", default="X")
     w.add_argument("--deg", type=float, default=15.0)
     w.add_argument("--top", type=int, default=6)
+    w.add_argument("--out", help="机读读数落盘路径（可选）")
     w.set_defaults(func=cmd_where)
 
     br = sub.add_parser("brief", help="单资产简报：阶段指针/known_limits 全文/该读文档/.work 清单（只读，不开 Blender）",

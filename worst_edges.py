@@ -1,13 +1,21 @@
 """worst_edges.py — 定位形变最坏的边到底在哪、两端绑了什么骨
 
-    blender -b asset.blend --python worst_edges.py -- --bone chest --axis X --deg 15 --top 8
+    blender -b asset.blend --python worst_edges.py -- --bone chest --axis X --deg 15 --top 8 [--out r.json [--quiet]]
 
 147 A1 口径对齐（此前绕开 riglib 的三处偏差全修）：
 - 骨架/网格用 riglib.pick_armature + mesh_children（旧版 next() 自挑，多网格资产只量一个）
 - 开量前 neutralize_double_deform（旧版不中和，双重形变资产读数翻倍）
 - 阈值用 rigcheck_util.gate_mm（身高 × 0.9%，旧版硬编码 9mm，1.6m 角色真 gate ≈14.4mm）
+
+R43-F7：`--out` 机读出口。此前唯一出口是 print，run.py 的 DIGEST 用
+`("BONE ", "EDGES ", "d=", "OVER_LIMIT", " | ")` 子串抓摘要——改文案即静默断掉。
+文本通道照旧保留，JSON 才是交付判据通道。
+同一轮顺手把 args() 的 13 行手写 kv 解析换成 rigcheck_util.parse_kv_argv
+（R9-F2 收敛清单里漏掉的第 19 处变体；本变体不认纯开关、`--deg -45` 会吃掉负号）。
 """
+import json
 import sys
+from pathlib import Path
 
 import bpy
 import numpy as np
@@ -16,15 +24,16 @@ from mathutils import Matrix  # noqa: F401  （留作摆姿扩展；当前 rotat
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from riglib import (clear_pose, edge_lengths, mesh_children,  # noqa: E402
                     neutralize_double_deform, pick_armature)
-from rigcheck_util import edge_delta_mm, gate_mm  # noqa: E402
+from rigcheck_util import edge_delta_mm, gate_mm, parse_kv_argv  # noqa: E402
+
+WORST_EDGES_REV = 1   # 判据版本（随 --out 读数固化，R43-F7）
 
 
 def args():
-    a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    kv = {}
-    for i in range(0, len(a) - 1, 2):
-        kv[a[i].lstrip("-")] = a[i + 1]
-    return kv.get("bone", "chest"), kv.get("axis", "X"), float(kv.get("deg", 15)), int(kv.get("top", 8))
+    kv = parse_kv_argv()
+    return (kv.get("bone", "chest"), kv.get("axis", "X"),
+            float(kv.get("deg", 15)), int(kv.get("top", 8)),
+            kv.get("out"), "quiet" in kv)
 
 
 def _world_co(ob, dg):
@@ -40,7 +49,8 @@ def _world_co(ob, dg):
 
 
 def main():
-    bone_name, axis, deg, top = args()
+    bone_name, axis, deg, top, out, quiet = args()
+    doc = {"tool_rev": WORST_EDGES_REV, "bone": bone_name, "axis": axis, "deg": deg, "top": top}
     arm = pick_armature()
     if arm is None:
         print("NO_ARMATURE_WITH_MESH")
@@ -85,7 +95,10 @@ def main():
 
     height = float(hi[2] - lo[2])
     gate = gate_mm(height)
-    print(f"ASSET {arm.name} height={height:.3f}m gate={gate:.1f}mm meshes={[p['ob'].name for p in parts]}")
+    doc.update({"arm": arm.name, "height_m": height, "gate_mm": round(float(gate), 2),
+               "meshes": [p["ob"].name for p in parts]})
+    if not quiet:
+        print(f"ASSET {arm.name} height={height:.3f}m gate={gate:.1f}mm meshes={[p['ob'].name for p in parts]}")
 
     clear_pose(arm)
     bpy.context.view_layer.update()
@@ -125,15 +138,24 @@ def main():
 
     order = np.argsort(-delta)[:top]
     over = delta > gate
-    print(f"BONE {bone_name} {axis}{deg:+g}°  rest_height_z={height:.3f}m  gate={gate:.1f}mm")
-    print(f"EDGES total={len(delta)}  >gate({gate:.1f}mm)={int(over.sum())} "
-          f"({100.0 * over.sum() / len(delta):.2f}%)  >2×gate={int((delta > 2 * gate).sum())}"
-          f"  判据=|Δ|（含压缩）")
+    # 打印顺序与 R43 前一致（BONE → EDGES → 逐边 → OVER_LIMIT）：
+    # run.py 的 DIGEST 按行序抓摘要，重排顺序会静默改变摘要内容。
+    if not quiet:
+        print(f"BONE {bone_name} {axis}{deg:+g}°  rest_height_z={height:.3f}m  gate={gate:.1f}mm")
+        print(f"EDGES total={len(delta)}  >gate({gate:.1f}mm)={int(over.sum())} "
+              f"({100.0 * over.sum() / max(1, len(delta)):.2f}%)  >2×gate={int((delta > 2 * gate).sum())}"
+              f"  判据=|Δ|（含压缩）")
+    top_rows = []
     for i in order:
-        a, b = ed_all[i]
+        a, b = int(ed_all[i][0]), int(ed_all[i][1])
         pi = part_of[i]
-        print(f"  d={sgn[i]:+8.2f}mm  |d|={delta[i]:.2f}  mesh={mesh_of[i]}  "
-              f"gA={gname(pi, int(dom_all[a]))} gB={gname(pi, int(dom_all[b]))}")
+        row = {"delta_mm": round(float(delta[i]), 2), "signed_mm": round(float(sgn[i]), 2),
+               "mesh": mesh_of[i], "vert_a": a, "vert_b": b,
+               "bone_a": gname(pi, int(dom_all[a])), "bone_b": gname(pi, int(dom_all[b]))}
+        top_rows.append(row)
+        if not quiet:
+            print(f"  d={sgn[i]:+8.2f}mm  |d|={delta[i]:.2f}  mesh={mesh_of[i]}  "
+                  f"gA={row['bone_a']} gB={row['bone_b']}")
     # 按主导骨对统计超线边
     pairs = {}
     for i in np.nonzero(over)[0]:
@@ -142,9 +164,26 @@ def main():
         kb = gname(pi, int(dom_all[ed_all[i, 1]]))
         key = tuple(sorted([str(ka), str(kb)]))
         pairs[key] = pairs.get(key, 0) + 1
-    print("OVER_LIMIT_BY_BONE_PAIR")
-    for k, v in sorted(pairs.items(), key=lambda kv: -kv[1])[:10]:
-        print(f"  {k[0]} | {k[1]}: {v}")
+    pair_rows = [{"bone_a": k[0], "bone_b": k[1], "over_edges": v}
+                 for k, v in sorted(pairs.items(), key=lambda kv: -kv[1])]
+    doc.update({
+        "edges_total": int(len(delta)),
+        "over_gate": int(over.sum()),
+        "over_gate_pct": round(100.0 * over.sum() / max(1, len(delta)), 2),
+        "over_2x_gate": int((delta > 2 * gate).sum()),
+        "criterion": "|Δ| 绝对增量（含压缩，R38-F15）",
+        "worst_edges": top_rows,
+        "over_limit_by_bone_pair": pair_rows,
+    })
+    if not quiet:
+        print("OVER_LIMIT_BY_BONE_PAIR")
+        for r in pair_rows[:10]:
+            print(f"  {r['bone_a']} | {r['bone_b']}: {r['over_edges']}")
+    if out:
+        p = Path(out)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"json → {p}")
     return 0
 
 

@@ -84,6 +84,11 @@ ref_x = code_index.references("uv_peek_zzz", MODS)
 check("未知目标 found", ref_x.get("found"), False)
 check_true("未知目标给相近候选", isinstance(ref_x.get("candidates"), list))
 
+# 进了 TOOLS 台账但 run.py 不直接调（entry=None）的一次性工具：不冒充子命令
+ref_bs = code_index.references("batch_shots_backfill", MODS)
+check_true("台账件识别", ref_bs.get("in_tools"))
+check_true("entry=None 不被当成子命令", not ref_bs.get("entry"), ref_bs.get("entry"))
+
 # ── ⑥ 子命令接线 ──
 p = run("symbols", "cmd_refs", "--json")
 check("symbols rc", p.returncode, 0)
