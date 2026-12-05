@@ -5,9 +5,13 @@
 --rank 按顶点数从大到小排（0 = 最大块，也就是身体；1 = 第二大的孤岛）。
 用于回答「这块到底是什么」——数字分不出来的东西，图能分。
 """
+import os
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from mesh_tint import tint_by_vertex, use_vertex_color  # noqa: E402
 
 import bpy
+
 import numpy as np
 from mathutils import Vector
 
@@ -64,24 +68,10 @@ def main():
               f"x=[{co[sel, 0].min() * 1000:.0f},{co[sel, 0].max() * 1000:.0f}] "
               f"y=[{co[sel, 1].min() * 1000:.0f},{co[sel, 1].max() * 1000:.0f}]")
 
-        me.materials.clear()
-        grey = bpy.data.materials.new("CTX")
-        grey.diffuse_color = (0.62, 0.62, 0.62, 1.0)
-        red = bpy.data.materials.new("PICK")
-        red.diffuse_color = (0.95, 0.12, 0.12, 1.0)
-        me.materials.append(grey)
-        me.materials.append(red)
-        np_p = len(me.polygons)
-        starts = np.empty(np_p, dtype=np.int32)
-        totals = np.empty(np_p, dtype=np.int32)
-        me.polygons.foreach_get("loop_start", starts)
-        me.polygons.foreach_get("loop_total", totals)
-        lv = np.empty(len(me.loops), dtype=np.int32)
-        me.loops.foreach_get("vertex_index", lv)
-        c = np.add.reduceat(sel[lv].astype(np.float32), starts)
-        mi = np.where(c * 2 >= totals, 1, 0).astype(np.int32)
-        me.polygons.foreach_set("material_index", mi)
-        me.update()
+        # 逐顶点上色：选中的连通块涂红，其余灰（旧版按面片多数投票，边界一格一格的）
+        cols = np.tile(np.array([0.62, 0.62, 0.62], np.float32), (len(me.vertices), 1))
+        cols[sel] = (0.95, 0.12, 0.12)
+        tint_by_vertex([ob], {ob.name: cols}, base=(0.62, 0.62, 0.62))
 
     center = (lo + hi) / 2
     scale = max(float(hi[2] - lo[2]), float(hi[0] - lo[0]), float(hi[1] - lo[1])) * 1.08
@@ -93,7 +83,7 @@ def main():
     bpy.context.scene.camera = cam
     bpy.context.scene.render.engine = "BLENDER_WORKBENCH"
     bpy.context.scene.display.shading.light = "STUDIO"
-    bpy.context.scene.display.shading.color_type = "MATERIAL"
+    use_vertex_color(bpy.context.scene, flat=True)
     bpy.context.scene.display.shading.show_cavity = False
     bpy.context.scene.render.resolution_x = 900
     bpy.context.scene.render.resolution_y = 900

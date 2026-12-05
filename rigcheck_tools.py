@@ -120,6 +120,14 @@ TOOLS = {
         "file": "test_limb_geom.py", "runner": "python", "digest": ("判词",),
         "doc": "docs/1022", "what": "部位探针纯函数判据：侧别/词干/色带/投影/取景（裸 python，9 例）",
     },
+    "mesh_tint": {
+        "file": "mesh_tint.py", "runner": "none", "digest": (),
+        "doc": "docs/1022", "what": "把可疑顶点直接染到网格上（顶点色，sRGB→线性），供各涂色脚本共用",
+    },
+    "test_mesh_tint": {
+        "file": "test_mesh_tint.py", "runner": "python", "digest": ("判词",),
+        "doc": "docs/1022", "what": "顶点色公共件纯函数判据（7 例）",
+    },
     "limb_geom": {
         "file": "limb_geom.py", "runner": "none", "digest": (),
         "doc": "docs/1022", "what": "部位探针纯函数唯一实现（不 import bpy，可单测）",

@@ -6,9 +6,13 @@
 （比如一条长发是从头皮起就归手臂，还是只有末端被手拽住）。
 给 --bones 时只高亮这几根骨，其余统一灰色，用来单独看某根骨的领地。
 """
+import os
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from mesh_tint import tint_by_vertex, use_vertex_color  # noqa: E402
 
 import bpy
+
 import numpy as np
 from mathutils import Vector
 
@@ -33,7 +37,9 @@ def main():
     o = opts()
     outdir = o.get("outdir", ".")
     tag = o.get("tag", "bones")
-    only = [b.strip() for b in o.get("bones", "").split(",") if b.strip()]
+    # 关键词而非全名：Rigify 件顶点组叫 DEF-hand.R，写死 "hand.R" 会一个都选中（旧版静默全灰）
+    only = [b.strip().lower() for b in o.get("bones", "").split(",") if b.strip()]
+    only_hit = lambda n: (not only) or any(k in n.lower() for k in only)
 
     arms = [a for a in bpy.data.objects if a.type == "ARMATURE" and mesh_children(a)]
     if not arms:
@@ -62,39 +68,14 @@ def main():
                     best, bw = g.group, g.weight
             dom[v.index] = best
 
-        me.materials.clear()
-        slots = []
-        grey = bpy.data.materials.new("GREY")
-        grey.diffuse_color = (0.72, 0.72, 0.72, 1.0)
-        me.materials.append(grey)
+        # 逐顶点上色（旧版按面片投票选材质槽：面跨两根骨时整片只能挑一个，边界粗）
+        cols = np.tile(np.array([0.72, 0.72, 0.72], np.float32), (len(me.vertices), 1))
         for gi, name in enumerate(names):
-            if only and name not in only:
+            if not only_hit(name):
                 continue
-            m = bpy.data.materials.new(f"M_{name}")
-            m.diffuse_color = (*PALETTE[gi % len(PALETTE)], 1.0)
-            me.materials.append(m)
-            slots.append((gi, len(me.materials) - 1))
-        print("  slots: " + ", ".join(f"{names[gi]}→{si}" for gi, si in slots))
-
-        lut = np.zeros(len(names), dtype=np.int32)
-        for gi, si in slots:
-            lut[gi] = si
-        np_p = len(me.polygons)
-        starts = np.empty(np_p, dtype=np.int32)
-        totals = np.empty(np_p, dtype=np.int32)
-        me.polygons.foreach_get("loop_start", starts)
-        me.polygons.foreach_get("loop_total", totals)
-        lv = np.empty(len(me.loops), dtype=np.int32)
-        me.loops.foreach_get("vertex_index", lv)
-
-        # 每个面取「多数顶点的主导骨」
-        onehot = np.zeros((len(me.loops), max(1, len(names))), dtype=np.float32)
-        valid = dom[lv] >= 0
-        onehot[np.nonzero(valid)[0], dom[lv][valid]] = 1.0
-        cnt = np.add.reduceat(onehot, starts)
-        win = cnt.argmax(1)
-        me.polygons.foreach_set("material_index", lut[win])
-        me.update()
+            cols[dom == gi] = PALETTE[gi % len(PALETTE)]
+        tint_by_vertex([ob], {ob.name: cols}, base=(0.72, 0.72, 0.72))
+        print("  tint: " + ", ".join(n for n in names if only_hit(n)))
 
     center = (lo_all + hi_all) / 2
     scale = max(float(hi_all[2] - lo_all[2]), float(hi_all[0] - lo_all[0]),
@@ -108,7 +89,7 @@ def main():
     bpy.context.scene.camera = cam
     bpy.context.scene.render.engine = "BLENDER_WORKBENCH"
     bpy.context.scene.display.shading.light = "STUDIO"
-    bpy.context.scene.display.shading.color_type = "MATERIAL"
+    use_vertex_color(bpy.context.scene, flat=True)
     bpy.context.scene.display.shading.show_cavity = False
     bpy.context.scene.render.resolution_x = 900
     bpy.context.scene.render.resolution_y = 900
