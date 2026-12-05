@@ -3,3 +3,9 @@
 # 而仓里此前没有任何依赖声明——新机器 clone 完第一件事是猜装什么。
 # 只锁大版本：websockets 12–15 的 connect(max_size=None) 语义一致。
 websockets>=12,<16
+# test_regression 的 UV 面积用例直接 import numpy（run #5 实测：runner 上缺就从
+# 「157/157 OK」变成 ERROR）。Blender 侧工具自带 numpy，这份只管 CI/裸机跑测试。
+numpy>=1.24
+# uv_area_budget 在 import 期就 `from PIL import Image, ImageDraw, ImageFont`
+# （同一条用例连带拉起来的，run #5 修完 numpy 才露头）。
+pillow>=10

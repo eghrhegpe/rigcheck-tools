@@ -107,8 +107,9 @@ jobs:
           fi
           exit "$rc"
 
-      - name: 回归（157 用例，纯 stdlib 不起 Blender）
+      - name: 回归（157 用例，不起 Blender；依赖 numpy + websockets）
         run: |
+          python -m pip install -q -r main/_rigcheck/requirements-ci.txt
           set +e
           python main/_rigcheck/test_regression.py 2>&1 | tee /tmp/regression.log
           rc=${PIPESTATUS[0]}
