@@ -29,6 +29,10 @@ toollint 规则 6 会校验三方一致：文件在盘上存在 / entry 是真�
 from __future__ import annotations
 
 TOOLS = {
+    "eye_island_probe": {
+        "file": "eye_island_probe.py", "runner": "py", "digest": None, "entry": "eyeprobe",
+        "purpose": "眼部 UV 岛准入探针：眼睛是独立件/独立岛，还是画在脸贴图的像素（docs/776）",
+    },
     # ── 出库闸门 / 探针（deliver / gate / audit / where 驱动）─────────────────
     "glb_gate": {
         "file": "glb_gate.py", "runner": "py", "digest": None, "entry": "gate",
@@ -90,6 +94,11 @@ TOOLS = {
         "file": "anim_playback.py", "runner": "blender_file",
         "digest": ("ARM ", "CLIP ", "AFTER ", "FIX "),
         "entry": "playback", "purpose": "动作播后体检：腿/臂/脚摆 + IK_FK/slot 修复（docs/764）",
+    },
+    "bone_inside": {
+        "file": "bone_inside.py", "runner": "blender_file", "digest": ("BONE ", "INSIDE "),
+        "entry": "inside",
+        "purpose": "骨在不在皮里：骨段采样到最近表面的有符号距离（docs/776）",
     },
     "weight_probe": {
         "file": "weight_probe.py", "runner": "blender_file", "digest": ("CHAIN ", "PROBE "),

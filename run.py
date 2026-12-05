@@ -163,7 +163,7 @@ def cmd_status(a, json_out=_UNSET, write=True) -> int:
     if not write:
         print("\njson → （未写盘：doctor 只读体检；要刷新加 --write）")
         return 1 if doc["red"] else 0
-    # 生产端自检（docs/775）：status 是 68 个消费者的出口，写盘前先过 schema。
+    # 生产端自检（docs/776）：status 是 68 个消费者的出口，写盘前先过 schema。
     # 只告警不改 rc——rc 语义归「红条」（交付件缺失等），schema 违规是另一件事；
     # doctor/status_schema 会把同一条判成红，所以不会漏。
     try:
@@ -364,6 +364,34 @@ def cmd_morph(a) -> int:
     nw = len([f for f in r["findings"] if f["level"] == "WARN"])
     print(f"  判读 {r['verdict']}（FAIL {nf} / WARN {nw}）")
     return 1 if nf else 0
+
+
+def cmd_eyeprobe(a) -> int:
+    """眼部 UV 岛准入探针：眼睛是独立件/独立岛，还是画在脸贴图上的像素（docs/776）。"""
+    import eye_island_probe as eip
+    path = Path(a.path)
+    if not path.is_file() or path.suffix.lower() != ".glb":
+        print(f"用法错误：eyeprobe 只接受存在的单个 .glb，收到 {path}", file=sys.stderr)
+        return 2
+    r = eip.probe(path)
+    if a.out:
+        Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(a.out).write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"== 眼部 UV 岛探针 {path.name} (rev {eip.REV}) ==")
+    for row in r["readings"]:
+        if row.get("kind") != "band":
+            continue
+        print(f"  头部件 {row['name']}（{row['picked_by']}；眼带 Y {row['eye_band']}）")
+        print("  眼带内各件占比：" + "、".join(f"{p['name']} {p['share']:.0%}"
+                                        for p in row["parts_in_band"][:4]))
+        if "face_eye_uv_span" in row:
+            print(f"  脸件眼带 UV 跨度 {row['face_eye_uv_span']}（摊满 0–1 = 画在 atlas 上）")
+    for f in r["findings"]:
+        print(f"  {f['level']:<4} {f['code']:<24} {f['msg']}")
+    print(f"  判读 {r['verdict']}")
+    if a.strict and r["verdict"] == "EYE_PAINTED_NO_ISLAND":
+        return 2
+    return 0
 
 
 def cmd_texture(a) -> int:
@@ -695,8 +723,25 @@ def cmd_playback(a) -> int:
     return min(p.returncode, 1) if p.returncode < 2 else p.returncode
 
 
+def cmd_inside(a) -> int:
+    """骨在不在皮里（docs/776）：骨段采样到最近表面的有符号距离。
+
+    与 `audit`/`weights` 的分工：那两个问「权重对不对」，本命令问「骨有没有露在皮外」。
+    实测四件 73 根 DEF 骨全部在内，最浅 49mm（芳乃 `DEF-shoulder.R`）——所以穿模
+    不是「骨跑出皮」造成的，得往权重（docs/774）和贴皮余量上找。
+    """
+    argv = ["--skin", str(a.skin)]
+    if a.out:
+        argv += ["--out", a.out]
+    if a.strict:
+        argv += ["--strict"]
+    p = run_blender(_script("bone_inside"), argv, blend=a.blend,
+                    keep=("BONE ", "INSIDE "), verbose=a.verbose)
+    return min(p.returncode, 1) if p.returncode < 2 else p.returncode
+
+
 def cmd_weights(a) -> int:
-    """动态权重探针（docs/775）：转一根控制骨，量「谁真的跟着动」。
+    """动态权重探针（docs/776）：转一根控制骨，量「谁真的跟着动」。
 
     与 `audit`（misbind_audit，欧氏距离）的分工：距离判据在 T-pose 上会放行——
     手伸出去，双马尾/袖口/裙片欧氏上就在手 5–10cm 内。本命令不看距离，看**形变后位移**：
@@ -2141,7 +2186,7 @@ def cmd_check(a) -> int:
 
 
 def _run_status_schema() -> int:
-    """校验盘上 `reports/status.json` 的字段契约（docs/773 P0、docs/775）。
+    """校验盘上 `reports/status.json` 的字段契约（docs/773 P0、docs/776）。
 
     只读：不重算 status，只查快照形状。改过生成器就先 `run.py status .` 再体检，
     否则查的是旧快照（报「未知键」时先确认这一点，别急着改 schema）。
@@ -2463,6 +2508,13 @@ def main(argv=None) -> int:
                    help='并联形态键探针：name=key1,key2;name2=key（给了才跑；空=只跑结构闸门）')
     g.set_defaults(func=cmd_gate)
 
+    ep = sub.add_parser("eyeprobe", help="眼部 UV 岛准入探针：眼睛是独立件还是画在脸贴图上（docs/776）",
+                        parents=[common])
+    ep.add_argument("path", nargs="?", default=".", help="单个 .glb 文件")
+    ep.add_argument("--out", help="机读读数落盘路径（可选）")
+    ep.add_argument("--strict", action="store_true", help="EYE_PAINTED_NO_ISLAND 时退出码 2（默认只报告）")
+    ep.set_defaults(func=cmd_eyeprobe)
+
     tx = sub.add_parser("texture", help="贴图/材质结构检查：PBR 槽位/外链闭合/尺寸·2的幂·材质数（docs/210 第一刀）",
                         parents=[common])
     tx.add_argument("path", nargs="?", default=".", help="单个 .glb 文件")
@@ -2569,7 +2621,15 @@ def main(argv=None) -> int:
     pb.add_argument("--strict", action="store_true", help="有非 PLAYS 的 clip ⇒ 退出码 3")
     pb.set_defaults(func=cmd_playback)
 
-    wp = sub.add_parser("weights", help="动态权重探针：转控制骨，量「谁真的跟着动」（docs/775）",
+    bi = sub.add_parser("inside", help="骨在不在皮里：骨段采样到最近表面的有符号距离（docs/776）",
+                        parents=[common])
+    bi.add_argument("--blend", required=True)
+    bi.add_argument("--skin", type=float, default=2.0, help="贴皮门限（mm），低于它算风险")
+    bi.add_argument("--out", default=None)
+    bi.add_argument("--strict", action="store_true", help="有 BARE ⇒ 退出码 3")
+    bi.set_defaults(func=cmd_inside)
+
+    wp = sub.add_parser("weights", help="动态权重探针：转控制骨，量「谁真的跟着动」（docs/776）",
                         parents=[common])
     wp.add_argument("--blend", required=True)
     wp.add_argument("--chain", default="hand,leg", help="hand/arm/leg，逗号分隔")
