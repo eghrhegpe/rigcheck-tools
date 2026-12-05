@@ -75,7 +75,18 @@ jobs:
       - name: 真浏览器冒烟（启动无 JS 错 + __viewerReady + __V 可调用）
         run: |
           python -m pip install -r main/_rigcheck/requirements-ci.txt
-          python main/_rigcheck/viewer_contract_check.py --boot-only
+          echo "python $(python -V 2>&1) | uid=$(id -u) | shm=$(df -h /dev/shm | tail -1)"
+          python -c "import sys; sys.path.insert(0, 'main/_rigcheck'); import cdp_harness as c; print('发现浏览器:', c.EDGE or '（未找到）')"
+          set +e
+          python main/_rigcheck/viewer_contract_check.py --boot-only 2>&1 | tee /tmp/boot.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            # 匿名看 run 页的人只能看到「exit code 1」——把归因钉进注解，
+            # 否则要登录才能读日志（第一轮就是这么瞎的）。
+            echo "::error::boot 冒烟失败（rc=$rc），末 30 行："
+            tail -30 /tmp/boot.log | while IFS= read -r l; do echo "::error::$l"; done
+          fi
+          exit "$rc"
 
       - name: 查看器 JS 单测（node 直跑，6 个测试件）
         run: |

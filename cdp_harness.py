@@ -90,6 +90,25 @@ def find_browser():
 
 EDGE = find_browser() or ""
 
+
+def browser_died_message(errlog_path, lines=20):
+    """CDP 没起来时的报错必须是可归因的：哪个浏览器、什么版本、它自己说了什么。"""
+    try:
+        with open(errlog_path, encoding="utf-8", errors="replace") as f:
+            tail = "".join(f.readlines()[-lines:]).strip()
+    except Exception as e:                      # 日志都没了也要说清
+        tail = f"（读不到浏览器日志：{e}）"
+    ver = ""
+    try:
+        ver = subprocess.run([EDGE, "--version"], capture_output=True, text=True,
+                             timeout=20).stdout.strip()
+    except Exception:
+        pass
+    return (f"headless 浏览器 CDP 未就绪（20s）：{EDGE or '（未找到）'} {ver}\n"
+            f"  常见原因：沙箱（加 --no-sandbox）/ /dev/shm 太小（--disable-dev-shm-usage）"
+            f" / 无 GPU 时 WebGL 起不来（swiftshader 参数已在用）\n"
+            f"  浏览器 stderr 末 {lines} 行：\n{tail}")
+
 # 视口单一源（2026-12-04）：headless Edge 的 --window-size 偶发被忽略，退化成 500×320；
 # 而旧脚本里 emulate 默认值 1500×1150 又比用户真实浏览器宽（系统缩放下约 1280 CSS px），
 # 截图与肉眼观感对不上。统一从 CDP_VIEWPORT=WxH 读，缺省沿用 1500×1150 不破坏既有基线。
@@ -238,20 +257,25 @@ async def cdp_session(serve_port, cdp_port, *, with_serve=True, serve_cmd=None,
     # "Error creating WebGL context"）——Windows Edge 有硬件 GL，所以这个坑只在新平台出现。
     # SwiftShader 软件光栅是官方给 headless 的路；新内核需显式允许（--enable-unsafe-swiftshader）。
     _extra = ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
-    if hasattr(os, "geteuid") and os.geteuid() == 0:
+    # 沙箱：root（容器）与 CI runner 上都常因 user namespace 受限而秒退，报错只有一句
+    # 「CDP 未就绪」。CI 环境不加沙箱只影响这台一次性机器，不影响用户数据。
+    if ((hasattr(os, "geteuid") and os.geteuid() == 0)
+            or os.environ.get("CI") or os.path.exists("/.dockerenv")):
         _extra += ["--no-sandbox", "--disable-dev-shm-usage"]
+    # stderr 落文件而不是 DEVNULL：否则「Chrome 为什么死」被删掉，只剩一句「CDP 未就绪」
+    errlog = tempfile.NamedTemporaryFile(prefix=f"edge{prefix}_", suffix=".log", delete=False)
     edge = subprocess.Popen([EDGE, "--headless", "--disable-gpu", *_extra,
                              f"--remote-debugging-port={cdp_port}", f"--user-data-dir={udd}",
                              "--no-first-run", "--no-default-browser-check",
                              f"--window-size={window}", "about:blank"],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                            stdout=subprocess.DEVNULL, stderr=errlog)
     try:
         if with_serve and not wait_http(f"http://127.0.0.1:{serve_port}/api/status",
                                         lambda d: d.get("assets"), 20):
             sys.exit("临时 serve 未就绪")
         if not wait_http(f"http://127.0.0.1:{cdp_port}/json",
                          lambda ts: any(t.get("type") == "page" for t in ts), 20):
-            sys.exit("headless Edge 的 CDP 未就绪")
+            sys.exit(browser_died_message(errlog.name))
         page = next(t for t in http_json(f"http://127.0.0.1:{cdp_port}/json")
                     if t.get("type") == "page")
         async with websockets.connect(page["webSocketDebuggerUrl"], max_size=None) as ws:
@@ -262,6 +286,10 @@ async def cdp_session(serve_port, cdp_port, *, with_serve=True, serve_cmd=None,
                 await cdp.emulate(*viewport)
             yield cdp
     finally:
+        try:
+            errlog.close()
+        except Exception:
+            pass
         edge.terminate()
         try:
             edge.wait(timeout=5)
