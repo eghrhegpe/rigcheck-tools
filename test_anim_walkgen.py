@@ -30,20 +30,21 @@ def check(name, got, want, tol=1e-6):
 
 
 def main():
-    rest = np.array([0.0, -120.0, 51.0])
+    # 现在只吃「共同中线 + 共同地面」两元组（各件 rest 左右不对称，见 docs/767）
+    rest = np.array([-120.0, 51.0])
     stride, lift, stance = 300.0, 60.0, 0.6
 
     y, z = foot_target(0.0, rest, stride, lift, stance)
-    check("支撑起点 y", y, rest[1] + stride / 2)
-    check("支撑起点 z", z, rest[2])
+    check("支撑起点 y", y, rest[0] + stride / 2)
+    check("支撑起点 z", z, rest[1])
     ym, _ = foot_target(stance, rest, stride, lift, stance)
-    check("支撑终点 y", ym, rest[1] - stride / 2, tol=1e-6)
+    check("支撑终点 y", ym, rest[0] - stride / 2, tol=1e-6)
     _, zt = foot_target((1 + stance) / 2, rest, stride, lift, stance)
-    check("摆动中点抬升", zt, rest[2] + lift, tol=1e-6)
+    check("摆动中点抬升", zt, rest[1] + lift, tol=1e-6)
     # 首尾闭合（p→1 回到 p=0）
     y1, z1 = foot_target(1.0 - 1e-9, rest, stride, lift, stance)
-    check("闭合 y", y1, rest[1] + stride / 2, tol=1e-3)
-    check("闭合 z", z1, rest[2], tol=1e-3)
+    check("闭合 y", y1, rest[0] + stride / 2, tol=1e-3)
+    check("闭合 z", z1, rest[1], tol=1e-3)
 
     # 膝方向约束
     v = _clamp([0.0, 0.0, math.radians(-30.0)], 1.0)
@@ -58,10 +59,16 @@ def main():
         ("hide_viewport = True", "没关网格求值：逐帧 IK 会慢一个数量级"),
         ("keep_mode=True", "clear_pose 没 keep_mode：四元数通道失效"),
         ("_clamp(", "缺膝方向约束（会解出反关节 -36°）"),
-        ("a.smooth", "缺关键帧平滑（支撑速度 CV 113% → 20%）"),
+        ("两段式打键", "解算期挂着 action，update 会用旧曲线覆盖姿态（存盘误差 18.5mm）"),
+        ("ad.action = None", "解算前没摘 action"),
+        ("雅可比奇点", "缺直腿奇点的屈膝种子（右腿会解成 [0,0,0]，差 148mm）"),
+        ("base_z = float(min(", "没用两脚共同地面：照 rest 生成是天生跛脚"),
+        ("press_foot(", "压平脚掌这一步丢了"),
     ]:
         if needle not in src:
             FAILS.append(f"源码守卫：{why}（缺 `{needle}`）")
+    if 'default=0' not in src.split("--smooth")[1][:120]:
+        FAILS.append("smooth 默认不是 0：平滑关节角会把脚抖出 18mm")
     if "slots[0]" in src:
         FAILS.append("盲取 slots[0]")
 
@@ -70,7 +77,7 @@ def main():
         for f in FAILS:
             print("  -", f)
         return 1
-    print("PASS test_anim_walkgen（相位 5 + 约束 3 + 守卫 4）")
+    print("PASS test_anim_walkgen（相位 5 + 约束 3 + 守卫 8）")
     return 0
 
 

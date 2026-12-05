@@ -51,15 +51,20 @@ def _args(argv):
     ap.add_argument("--bob", type=float, default=8.0, help="髋上下 mm")
     ap.add_argument("--sway", type=float, default=6.0, help="髋左右 mm")
     ap.add_argument("--iters", type=int, default=18, help="每帧 IK 迭代次数")
-    ap.add_argument("--smooth", type=int, default=2, help="关键帧圆周平滑半径（帧）")
+    ap.add_argument("--smooth", type=int, default=0,
+                    help="关键帧圆周平滑半径（帧）；默认 0——平滑关节角会抖出 18mm 脚位误差")
     ap.add_argument("--drop-stills", action="store_true",
                     help="把整段幅度 <5mm 的「动作」改名 still_*（定格姿势不该占动作名）")
     return ap.parse_args(argv)
 
 
-def foot_target(p, rest_xyz, stride, lift, stance):
-    """p∈[0,1) 相位 → 脚 head 的世界目标（支撑相后移、摆动相抬脚前移）。"""
-    y0, z0 = rest_xyz[1], rest_xyz[2]
+def foot_target(p, base_yz, stride, lift, stance):
+    """p∈[0,1) 相位 → 脚 head 的世界目标（支撑相后移、摆动相抬脚前移）。
+
+    base_yz 必须是**两脚共用**的中线与地面，不能各用各的 rest：四件实测 rest
+    左脚比右脚靠后 78–103mm、高 29–75mm（放松站姿），照着 rest 生成就是天生跛脚。
+    """
+    y0, z0 = base_yz
     if p < stance:
         u = p / stance
         y = y0 + stride / 2.0 - stride * u
@@ -98,6 +103,28 @@ def solve(arm, side, ty, tz, iters, init=None, ksign=1.0):
 
     r, _ = apply(cur)
     cost = float(r @ r)
+    cur, r = _gn(cur, apply, r, cost, iters, ksign)
+    cost = float(r @ r)
+    apply(cur)
+    if cost <= 4.0:          # 残差 ≤2mm，够用
+        return cur
+    # 直腿位是雅可比奇点：残差对一阶小转动不敏感，GN 会原地返回 [0,0,0]
+    #（实测右腿 err 148mm、解全是 0）。给一个屈膝种子再解，取残差小的那个。
+    best, best_cost = cur, cost
+    for seed in ([-0.45, 0.0, 0.55], [-0.75, 0.0, 0.95]):
+        cur2 = _clamp(list(seed), ksign)
+        r2, _ = apply(cur2)
+        c2 = float(r2 @ r2)
+        cur2, r2 = _gn(cur2, apply, r2, c2, iters, ksign)
+        c2 = float(r2 @ r2)
+        if c2 < best_cost:
+            best, best_cost = cur2, c2
+    apply(best)
+    return best
+
+
+def _gn(cur, apply, r, cost, iters, ksign):
+    """带步长线搜索的 Gauss-Newton 主体（solve 首次与多初值共用）。"""
     eps = math.radians(1.0)
     for _ in range(iters):
         J = np.zeros((2, 3))
@@ -113,22 +140,61 @@ def solve(arm, side, ty, tz, iters, init=None, ksign=1.0):
             break
         lim = math.radians(12.0)
         dp = np.clip(dp, -lim, lim)
-        trial = _clamp([cur[k] + float(dp[k]) for k in range(3)], ksign)
-        rt, _ = apply(trial)
-        ct = float(rt @ rt)
-        if ct < cost - 1e-6:
-            cur, r, cost = trial, rt, ct
-        else:
-            # 半步再试一次，仍不行就收
-            trial = _clamp([cur[k] + 0.5 * float(dp[k]) for k in range(3)], ksign)
+        improved = False
+        for scale in (1.0, 0.5, 0.25):
+            trial = _clamp([cur[k] + scale * float(dp[k]) for k in range(3)], ksign)
             rt, _ = apply(trial)
             ct = float(rt @ rt)
             if ct < cost - 1e-6:
-                cur, r, cost = trial, rt, ct
-            else:
+                cur, r, cost, improved = trial, rt, ct, True
                 break
-    apply(cur)
-    return cur
+        if not improved:
+            break
+    return cur, r
+
+
+def _reach(ty, tz, hy, hz, leg, cap=0.96):
+    """目标超出腿长 96% 时沿 hip→target 方向拉回来。
+
+    实测不改的后果：芳乃/芦花两脚触地高度差 9~11mm——不是权重问题，是 IK 在
+    接近伸直时够不到目标，解停在那儿。夹取比加迭代便宜且不会抖。
+    """
+    dy, dz = ty - hy, tz - hz
+    d = math.hypot(dy, dz)
+    lim = leg * cap
+    if d <= lim or d < 1e-6:
+        return ty, tz
+    k = lim / d
+    return hy + dy * k, hz + dz * k
+
+
+def press_foot(arm, side, target_pitch):
+    """转 foot_fk 把脚掌压回 rest 俯仰（5° 增益量一次）。
+
+    必须在解腿**之前**做：转 foot_fk 会带着 DEF-foot 的 head 一起走，若在 IK
+    之后再压，脚会离开目标点（实测支撑相 y 抖出几十毫米，CV 算成 632%）。
+    """
+    fk = arm.pose.bones.get(f"foot_fk.{side}")
+    if fk is None:
+        return
+    fk.rotation_mode = "XYZ"
+    zero = tuple(fk.rotation_euler)
+    pb = arm.pose.bones[f"DEF-foot.{side}"]
+
+    def pitch():
+        v = np.array((arm.matrix_world @ pb.tail) - (arm.matrix_world @ pb.head))
+        return float(np.degrees(np.arctan2(v[2], np.linalg.norm(v[:2]))))
+
+    fk.rotation_euler = (zero[0] + math.radians(5.0), zero[1], zero[2])
+    bpy.context.view_layer.update()
+    p1 = pitch()
+    fk.rotation_euler = zero
+    bpy.context.view_layer.update()
+    p0 = pitch()
+    gain = (p1 - p0) / 5.0
+    if abs(gain) > 0.2:
+        fk.rotation_euler = (zero[0] + math.radians((target_pitch - p0) / gain), zero[1], zero[2])
+        bpy.context.view_layer.update()
 
 
 def _fcurves(act):
@@ -232,6 +298,21 @@ def main(argv=None):
         v = np.array((arm.matrix_world @ pb.tail) - (arm.matrix_world @ pb.head))
         rest_pitch[s] = float(np.degrees(np.arctan2(v[2], np.linalg.norm(v[:2]))))
 
+    # 腿长按「髋→脚」实测距离取，不能把 DEF-thigh/DEF-shin 的骨长相加：
+    # Rigify 的 DEF 骨是半长骨（芳乃 149+108=258mm），口碑距离其实是 502mm，
+    # 用错会让可达性夹取把脚拉到髋下 118mm（实测脚 z 飙到 337mm）。
+    leg_len = {}
+    for s in "LR":
+        hip0 = np.array(arm.matrix_world @ arm.pose.bones[f"thigh_fk.{s}"].head) * 1000.0
+        foot0 = np.array(arm.matrix_world @ arm.pose.bones[f"DEF-foot.{s}"].head) * 1000.0
+        leg_len[s] = float(np.linalg.norm(foot0 - hip0))
+    # 共同中线/地面（左右 rest 不对称，见 foot_target 注释）
+    base_y = float((rest["L"][1] + rest["R"][1]) / 2.0)
+    base_z = float(min(rest["L"][2], rest["R"][2]))
+    base = (base_y, base_z)
+    stance_mask = {"L": [], "R": []}
+    track = {"L": [], "R": []}
+
     ksign = {}
     for s in "LR":
         clear_pose(arm, keep_mode=True)
@@ -241,7 +322,8 @@ def main(argv=None):
 
     act = bpy.data.actions.new("walk_cycle_v2")
     act.use_fake_user = True
-    ad.action = act
+    ad.action = None          # 解算期间不挂 action，详见文件头「两段式打键」
+    rec = {}
 
     hips = arm.pose.bones.get("hips") or arm.pose.bones.get("DEF-hips")
     prev = {}
@@ -249,18 +331,47 @@ def main(argv=None):
     if hips is not None:
         hips_R = np.array(hips.bone.matrix_local.to_3x3().inverted())
 
+    # 髋高与「这一步够不够得着」有关：rest 时腿已是伸直（髋→脚 = 腿长），
+    # 目标横向一偏就必须屈膝，否则 IK 停在伸直位（实测左右脚触地差 10mm）。
+    # 逐帧算「两腿都需要多低」，取最大值压髋，这是真走路的屈膝量。
+    hip_y = {s: float((arm.matrix_world @ arm.pose.bones[f"thigh_fk.{s}"].head)[1] * 1000.0)
+             for s in "LR"}
+    hip_z0 = {s: float((arm.matrix_world @ arm.pose.bones[f"thigh_fk.{s}"].head)[2] * 1000.0)
+              for s in "LR"}
+
     for f in range(a.frames + 1):
         t = f / a.frames
-        # 髋：上下两拍、左右一拍
-        if hips is not None and hips_R is not None:
-            world = np.array([(a.sway / 1000.0) * math.sin(2 * math.pi * t), 0.0,
-                              (a.bob / 1000.0) * (0.5 - 0.5 * math.cos(4 * math.pi * t))])
-            hips.location = tuple(hips_R @ world)
-            hips.keyframe_insert("location", frame=f)
+        tg = {}
+        drop = 0.0
         for s, off in (("L", 0.0), ("R", 0.5)):
             p = (t + off) % 1.0
-            ty, tz = foot_target(p, rest[s], a.stride, a.lift, a.stance)
-            r = solve(arm, s, ty, tz, a.iters, init=prev.get(s), ksign=ksign[s])
+            ty, tz = foot_target(p, base, a.stride, a.lift, a.stance)
+            tg[s] = (p, ty, tz)
+            reach = 0.985 * leg_len[s]
+            dy = ty - hip_y[s]
+            need_z = tz + math.sqrt(max(reach * reach - dy * dy, 0.0))
+            drop = max(drop, hip_z0[s] - need_z)
+        drop = max(0.0, drop)
+        # 髋：上下两拍、左右一拍，再叠上屈膝需要的下压
+        if hips is not None and hips_R is not None:
+            world = np.array([(a.sway / 1000.0) * math.sin(2 * math.pi * t), 0.0,
+                              (a.bob / 1000.0) * (0.5 - 0.5 * math.cos(4 * math.pi * t))
+                              - drop / 1000.0])
+            hips.location = tuple(hips_R @ world)
+            rec.setdefault(f, {})["hips"] = tuple(hips.location)
+            bpy.context.view_layer.update()
+        for s, off in (("L", 0.0), ("R", 0.5)):
+            p, ty, tz = tg[s]
+            hip = np.array(arm.matrix_world @ arm.pose.bones[f"thigh_fk.{s}"].head) * 1000.0
+            ty2, tz2 = _reach(ty, tz, float(hip[1]), float(hip[2]), leg_len[s], cap=0.985)
+            stance_mask[s].append(p < a.stance)
+            r = solve(arm, s, ty2, tz2, a.iters, init=prev.get(s), ksign=ksign[s])
+            if r is not None:
+                # 压平脚掌会带着踝点走，压完补解一次把脚拉回目标（实测欠这一步 z 差 8mm）
+                press_foot(arm, s, rest_pitch[s])
+                r2 = solve(arm, s, ty2, tz2, min(a.iters, 8), init=r, ksign=ksign[s])
+                if r2 is not None:
+                    r = r2
             if r is None:
                 continue
             th = arm.pose.bones[f"thigh_fk.{s}"]
@@ -268,33 +379,52 @@ def main(argv=None):
             th.rotation_euler = (r[0], float(th.rotation_euler[1]), r[1])
             sh.rotation_euler = (r[2], float(sh.rotation_euler[1]), float(sh.rotation_euler[2]))
             prev[s] = list(r)
-            th.keyframe_insert("rotation_euler", frame=f)
-            sh.keyframe_insert("rotation_euler", frame=f)
-            # 脚掌压回 rest 俯仰（用 5° 增益量一次）
+            hnow = np.array(arm.matrix_world @ arm.pose.bones[f"DEF-foot.{s}"].head) * 1000.0
+            track[s].append((float(hnow[1] - ty2), float(hnow[2] - tz2)))
             fk = arm.pose.bones.get(f"foot_fk.{s}")
-            if fk is not None:
-                fk.rotation_mode = "XYZ"
-                zero = tuple(fk.rotation_euler)
-                fk.rotation_euler = (zero[0] + math.radians(5.0), zero[1], zero[2])
-                bpy.context.view_layer.update()
-                pb = arm.pose.bones[f"DEF-foot.{s}"]
-                v = np.array((arm.matrix_world @ pb.tail) - (arm.matrix_world @ pb.head))
-                p1 = float(np.degrees(np.arctan2(v[2], np.linalg.norm(v[:2]))))
-                fk.rotation_euler = zero
-                bpy.context.view_layer.update()
-                v = np.array((arm.matrix_world @ pb.tail) - (arm.matrix_world @ pb.head))
-                p0 = float(np.degrees(np.arctan2(v[2], np.linalg.norm(v[:2]))))
-                gain = (p1 - p0) / 5.0
-                if abs(gain) > 0.2:
-                    fk.rotation_euler = (zero[0] + math.radians((rest_pitch[s] - p0) / gain), zero[1], zero[2])
-                fk.keyframe_insert("rotation_euler", frame=f)
+            rec.setdefault(f, {})[s] = (tuple(th.rotation_euler), tuple(sh.rotation_euler),
+                                        tuple(fk.rotation_euler) if fk is not None else None)
         # 手臂反向摆（只给上臂，肘保持）
         for s, sign in (("L", 1.0), ("R", -1.0)):
             ua = arm.pose.bones.get(f"upper_arm_fk.{s}")
             if ua is not None:
                 ua.rotation_mode = "XYZ"
                 ua.rotation_euler = (math.radians(18.0) * sign * math.sin(2 * math.pi * t), 0.0, 0.0)
-                ua.keyframe_insert("rotation_euler", frame=f)
+                rec.setdefault(f, {})[f"ua.{s}"] = tuple(ua.rotation_euler)
+
+    # 两段式打键：解算时不挂 action（否则 update 会用旧曲线覆盖姿态），
+    # 全部解完再把记录值写进曲线。先 frame_set 再赋值、再 insert，中间不 update。
+    ad.action = act
+    for f in range(a.frames + 1):
+        bpy.context.scene.frame_set(f)
+        d = rec.get(f, {})
+        if "hips" in d and hips is not None:
+            hips.location = d["hips"]
+            hips.keyframe_insert("location", frame=f)
+        for s in "LR":
+            if s not in d:
+                continue
+            thv, shv, fkv = d[s]
+            th = arm.pose.bones[f"thigh_fk.{s}"]; sh = arm.pose.bones[f"shin_fk.{s}"]
+            th.rotation_mode = sh.rotation_mode = "XYZ"
+            th.rotation_euler = thv
+            sh.rotation_euler = shv
+            th.keyframe_insert("rotation_euler", frame=f)
+            sh.keyframe_insert("rotation_euler", frame=f)
+            fk = arm.pose.bones.get(f"foot_fk.{s}")
+            if fk is not None and fkv is not None:
+                fk.rotation_mode = "XYZ"
+                fk.rotation_euler = fkv
+                fk.keyframe_insert("rotation_euler", frame=f)
+        for s in "LR":
+            key = f"ua.{s}"
+            if key in d:
+                ua = arm.pose.bones.get(f"upper_arm_fk.{s}")
+                if ua is not None:
+                    ua.rotation_mode = "XYZ"
+                    ua.rotation_euler = d[key]
+                    ua.keyframe_insert("rotation_euler", frame=f)
+    bpy.context.view_layer.update()
 
     # 逐帧 IK 解会有 1~2mm 抖动（实测支撑相速度 CV 113%），圆周平滑掉再验收
     if a.smooth > 0:
@@ -338,16 +468,46 @@ def main(argv=None):
         idx = np.where(z <= thr)[0]
         xy = arr[idx][:, :2]
         slide[s] = round(float(np.linalg.norm(xy - xy.mean(0), axis=1).max()), 1) if len(xy) > 1 else 0.0
+    # 落盘动作的真实精度：拿存盘曲线再算一次「脚离目标多远」
+    saved = {"L": [], "R": []}
+    for s_ in "LR":
+        for f in range(a.frames + 1):
+            t = f / a.frames
+            p_ = (t + (0.0 if s_ == "L" else 0.5)) % 1.0
+            ty, tz = foot_target(p_, base, a.stride, a.lift, a.stance)
+            h = np.array(pos[s_][f])
+            saved[s_].append((float(h[1] - ty), float(h[2] - tz)))
     dropped = []
     cv = {}
     for s in "LR":
         arr = np.array(pos[s])
-        z = arr[:, 2]
-        m = z <= (z.min() + 3.0)
-        dy = np.diff(arr[m][:, 1])
-        cv[s] = round(float(abs(dy.std() / dy.mean()) * 100), 1) if len(dy) > 1 and dy.mean() else 0.0
+        m = np.array(stance_mask[s])
+        # 只取最长连续支撑段：左右支撑窗口在环上都被帧 0 切成两段，
+        # 混着算会把两段之间的 300mm 落差算进 std（实测 CV 被抬高到 900%+）
+        best, run = [], []
+        for i, flag in enumerate(m):
+            if flag:
+                run.append(i)
+            else:
+                if len(run) > len(best):
+                    best = run
+                run = []
+        if len(run) > len(best):
+            best = run
+        ys = arr[best][:, 1] if best else np.array([])
+        if len(ys) > 4:
+            k, b = np.polyfit(np.arange(len(ys)), ys, 1)
+            res = ys - (k * np.arange(len(ys)) + b)
+            cv[s] = round(float(abs(res.std() / k) * 100), 1)
+        else:
+            cv[s] = 0.0
     out = {"rev": REV, "frames": a.frames, "stride": a.stride, "lift": a.lift,
            "stance_cv_pct": cv,
+           "leg_len_mm": {k: round(v, 1) for k, v in leg_len.items()},
+           "saved_track_mm": {k: [round(max(abs(a) for a, _ in v), 1),
+                                  round(max(abs(b) for _, b in v), 1)] for k, v in saved.items()},
+           "track_max_mm": {k: [round(max(abs(a) for a, _ in v), 1),
+                                round(max(abs(b) for _, b in v), 1)] for k, v in track.items()},
            "slide_mm": slide,
            "foot_z": {s: [round(float(np.min(np.array(pos[s])[:, 2])), 1),
                           round(float(np.max(np.array(pos[s])[:, 2])), 1)] for s in "LR"},
@@ -368,8 +528,8 @@ def main(argv=None):
         print("DROP_STILLS", dropped)
 
     if a.write:
-        for t, m in nla:
-            t.mute = m
+        # 不恢复 NLA 静音：这个文件是用来「看新走路的」，原件上 5 条轨（idle /
+        # walk_cycle / 三段 retarget）默认全开，叠在一起脚会被拉低 8mm、y 偏 1.3mm。
         Path(a.write).parent.mkdir(parents=True, exist_ok=True)
         bpy.ops.wm.save_as_mainfile(filepath=str(Path(a.write).resolve()))
         print("WROTE", a.write)
