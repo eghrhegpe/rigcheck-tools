@@ -81,11 +81,6 @@ TOOLS = {
         "file": "misbind_audit.py", "runner": "blender_file", "digest": ("MISBOUND", "max_dist"),
         "entry": "audit", "purpose": "错绑体检：顶点离主导骨超阈",
     },
-    "deform_controls_sweep": {
-        "file": "deform_controls_sweep.py", "runner": "blender_file",
-        "digest": ("CONTROLS_SWEEP", " via "),
-        "entry": "controls", "purpose": "控制骨口径形变复测：摆 DEF-x → x_fk 跑整轮姿态（docs/763）",
-    },
     "worst_edges": {
         "file": "worst_edges.py", "runner": "blender_file", "digest": ("BONE ", "EDGES ", "d=", "OVER_LIMIT", " | "),
         "entry": "where", "purpose": "指定骨/轴/角度定位最坏的边",
