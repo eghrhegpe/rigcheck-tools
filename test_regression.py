@@ -1,6 +1,6 @@
 """test_regression.py — `_rigcheck/` 的第一张回归网（纯 stdlib unittest，不依赖 Blender）。
 
-为什么要有：90 个脚本、1.4 万行，四条闸门是唯一验收口径，但闸门自己零测试。
+为什么要有：225 个脚本、5.8 万行（12-05 实测，建网时是 90 个/1.4 万行），四条闸门是唯一验收口径，但闸门自己零测试。
 `docs/132` 记录 `EMPTY_CHAIN` 判词被自己推翻四次——这类易错逻辑必须有 golden 用例，
 否则「顺手优化」一次就静默改掉判据。
 
@@ -687,8 +687,10 @@ class TestDistributionPortability(unittest.TestCase):
         self.assertNotIn("\\", rel)
 
     def test_manifest_norm_outside_repo_unchanged(self):
-        p = "Z:/not/our/repo/x.glb"
-        self.assertEqual(manifest._norm(p), p)
+        # 两种写法都要守住：正斜杠与反斜杠。POSIX 上旧实现会把它们当相对路径拼 CWD，
+        # 产出 `_rigcheck/Z:/…` 写进账本（12-05 Linux 实测红）。
+        for p in ("Z:/not/our/repo/x.glb", r"Z:\not\our\repo\x.glb", "/tmp/not/our/repo/x.glb"):
+            self.assertEqual(manifest._norm(p), p, p)
 
     def test_blender_path_env_override(self):
         old = {k: os.environ.get(k) for k in ("RIGCHECK_BLENDER", "BLENDER_EXE")}

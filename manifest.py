@@ -246,6 +246,12 @@ def _norm(p):
     """
     if not p:
         return p
+    # 外平台绝对路径（POSIX 上的 `Z:/…`、`Z:\…`）：本机 os.path 不认它是绝对，
+    # abspath 会把它当**相对**路径拼上 CWD → 产出 `_rigcheck/Z:/not/our/x.glb`
+    # 这种伪相对路径写进权威账本（Linux 云端复现，12-05）。与下面「跨盘符 ValueError
+    # 保留原样」同一口径：求不出相对就不改写。Windows 上 `Z:/…` 本来就进不了这个分支。
+    if os.name != "nt" and re.match(r"^[A-Za-z]:[\\/]", p):
+        return p
     absp = os.path.abspath(p)
     norm = os.path.normcase(absp)
     try:
