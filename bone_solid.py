@@ -139,12 +139,39 @@ def _main(o):
             if not (fo and hd):
                 print(f"WALK {walk}.{side} NO_BONES")
                 continue
-            h = np.array(fo.head_local)
-            t = np.array(hd.tail_local)
+            # 必须沿**骨链折线**取点，不能拿「肘→指尖」直线插值：手臂是弯的
+            # （肘在身前下方、腕收回腹前），直线中段能偏出袖子 70mm，把 w 读成 0。
+            ua = arm.data.bones.get(f"DEF-upper_arm.{side}") or fo
+            nodes = [np.array(ua.head_local), np.array(ua.tail_local),
+                     np.array(fo.head_local), np.array(fo.tail_local),
+                     np.array(hd.head_local), np.array(hd.tail_local)]
+            dedup = [nodes[0]]
+            for q in nodes[1:]:
+                if np.linalg.norm(q - dedup[-1]) > 1e-6:
+                    dedup.append(q)
+            nodes = dedup
+            segs = [float(np.linalg.norm(nodes[i + 1] - nodes[i])) for i in range(len(nodes) - 1)]
+            cum = np.concatenate([[0.0], np.cumsum(segs)])
+            total = float(cum[-1])
+
+            def _unit(v):
+                n = float(np.linalg.norm(v))
+                return v / n if n > 1e-12 else v
+
+            def at(u):
+                s = u * total
+                if s <= 0:
+                    return nodes[0] + _unit(nodes[1] - nodes[0]) * s
+                if s >= total:
+                    return nodes[-1] + _unit(nodes[-1] - nodes[-2]) * (s - total)
+                i = int(np.searchsorted(cum, s) - 1)
+                f = (s - cum[i]) / (segs[i] or 1.0)
+                return nodes[i] + (nodes[i + 1] - nodes[i]) * f
+
             seq = []
             for u in (-0.2, 0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.35):
-                seq.append(f"{u:+.2f}:{w_at(h + (t - h) * u):+.2f}")
-            print(f"WALK {walk}.{side} arm_mm={(np.linalg.norm(t - h) * 1000):.1f} " + " ".join(seq))
+                seq.append(f"{u:+.2f}:{w_at(at(u)):+.2f}")
+            print(f"WALK {walk}.{side} arm_mm={total * 1000:.1f} " + " ".join(seq))
         return [], quiet, o
 
     rows = []
