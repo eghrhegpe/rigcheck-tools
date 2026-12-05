@@ -18,6 +18,8 @@ import sys
 import time
 from pathlib import Path
 
+from rigcheck_util import ensure_utf8_stdio
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 REPORTS = HERE / "reports"
@@ -94,6 +96,7 @@ def status_line():
 
 
 def main(argv=None):
+    ensure_utf8_stdio()
     argv = argv if argv is not None else sys.argv[1:]
     only = None
     for i, a in enumerate(argv):

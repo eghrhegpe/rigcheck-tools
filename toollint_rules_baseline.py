@@ -54,7 +54,7 @@ STOCK = {
         "rigcheck_util.py": 1,
         "run.py": 1,
         "smart_fingers.py": 1,
-        "status_scan.py": 6,
+        "status_scan.py": 4,
         "test_archived_refs.py": 1,
         "test_binding_root.py": 1,
         "test_layout_audit.py": 1,
@@ -63,6 +63,6 @@ STOCK = {
         "uv_conncomp_probe.py": 1,
         "uvmap_backfill.py": 1,
         "variant_select.py": 1,
-        "viewer_serve.py": 15,
+        "viewer_serve.py": 14,
     },
 }
