@@ -292,7 +292,7 @@ def flag_of(suspect: str) -> int:
 # run.py↔rigfit 软循环（R15-F4）。下沉到此（纯 Python、无 bpy），run 与 rigfit 都从这取。
 # 三角面口径来自 VRChat 官方分档与手游二次元行业口径；骨数是工程取值（自定，非外标）。
 # 判据版本：改 BUDGET_TIERS 或 RATIO_BAND_* 必须 +1（docs/738 方案 A：读数随判据版本冻结）。
-BUDGET_REV = 1
+BUDGET_REV = 2
 BUDGET_TIERS = {
     "quest":     {"tri": 7500,  "bones": 75},
     "vrchat-pc": {"tri": 32000, "bones": 75},
@@ -303,6 +303,44 @@ BUDGET_TIERS = {
     # 目标 ≤1,500。bones=0 表示不查骨数（道具通常无骨）。
     "prop":      {"tri": 1500,  "bones": 0},
 }
+
+# 绑定意图面数三档（2026-12-06）。目的：防呆——超量件在进门与 S3 出口就说清「哪条路关了、哪条还开着」，
+# 不许只报「超档回生成端控面」把人往错路上推（静态高模本来就不该走生成端控面）。
+#   ≤ tier 预算        OK
+#   ≤ BIND_WARN_TRI    WARN  引擎压力 + 热权重开始不稳（拆件后逐件仍要看）
+#   ≤ BIND_BLOCK_TRI   WARN  可绑但代价高，建议先出静态版验收
+#   > BIND_BLOCK_TRI   BLOCKED（仅绑定路线）  静态高模路线仍开放，bind=na
+BIND_WARN_TRI = 300_000
+BIND_BLOCK_TRI = 1_000_000
+
+
+def face_pressure(tri: int, intent: str = "bind", tier: str = "pc"):
+    """面数压力三分支。返回 (level, detail, action)。
+
+    intent="static"：静态高模，不进绑定链路（bind=na），不判绑定死线。
+    intent="bind"：要绑的件，超过 BIND_BLOCK_TRI 直接关绑定路线并给出仍开放的那条路。
+    阈值改动必须同步 BUDGET_REV（本文件头规矩）。
+    """
+    lim = BUDGET_TIERS[tier]["tri"]
+    if intent == "static":
+        if tri > BIND_BLOCK_TRI:
+            return ("OK", f"静态高模 三角 {tri:,}",
+                    "不进绑定链路（bind=na）；渲染/引擎压力按渲染预算另行核算")
+        return ("OK", "", "")
+    if tri > BIND_BLOCK_TRI:
+        return ("BLOCKED",
+                f"三角 {tri:,} > 绑定上限 {BIND_BLOCK_TRI:,}",
+                "绑定路线关闭：热权重与拆件都不可行。静态高模路线仍开放（bind=na，只入库/预览/渲染）；"
+                "要绑则回生成端控面（--face-count）")
+    if tri > BIND_WARN_TRI:
+        return ("WARN",
+                f"三角 {tri:,}（可绑上限 {BIND_BLOCK_TRI:,}，{tier} 交付预算 {lim:,}）",
+                "可绑但代价高：拆件后每件仍可能超档、形变探针会大面积超线；建议先出静态版验收再定是否绑")
+    if tri > lim:
+        return ("WARN",
+                f"三角 {tri:,}（{tier} 档 {lim:,}）",
+                "引擎压力上升：拆件后逐件核算，热权重开始不稳；先确认这件要不要绑")
+    return ("OK", "", "")
 
 # 骨数合规下限（AGENTS「入场预算」：≥60 且含手指链）。与 tier 的**目标骨数**是两回事——
 # pc 档目标 150，未达只报 BONES_LOW（提示该网格该补骨），不等于不合格；60 以下才是合规红线。

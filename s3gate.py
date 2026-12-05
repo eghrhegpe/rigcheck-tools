@@ -30,7 +30,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rigcheck_util  # noqa: E402
 from rigcheck_util import (BUDGET_TIERS, UV_ISLAND_GATE, S3_COMPONENT_GATE,  # noqa: E402
-                           S3_WELDED_OK_GATE, repo_rel, sha256_of)
+                           S3_WELDED_OK_GATE, repo_rel, sha256_of, face_pressure)
 
 rigcheck_util.ensure_utf8_stdio()
 
@@ -70,7 +70,7 @@ def _suspect_rows(checks, parts):
              "薄壳/非流形占比级提醒：裙片发片属正常开放薄面（docs/712），目检定夺")
 
 
-def gate_obj(path):
+def gate_obj(path, intent="bind"):
     """OBJ 白模：三数 obj_peek、逐件 part_peek、岛数 uv_peek、预算 rigfit——全部既有实现。"""
     import obj_peek
     import part_peek
@@ -132,7 +132,7 @@ def gate_obj(path):
 
     # ④ rigfit 直搬（预算/面骨比/翻面/材质/朝向/关节带；焊接/UV/逐件三行已由 ①②③ 出，跳过防重复）
     import rigfit
-    rows, _verdict, _head = rigfit.fit(path)
+    rows, _verdict, _head = rigfit.fit(path, intent=intent)
     _skip = {"焊接", "UV", "逐件健康"}
     _code = {"面数": "TRI_BUDGET", "面骨比": "FACE_BONE_RATIO", "翻面/薄片": "FLIP_SHEET",
              "材质": "MTL_MISSING", "朝向": "FACING", "关节带": "JOINT_LOOPS"}
@@ -145,7 +145,7 @@ def gate_obj(path):
     return checks, r
 
 
-def gate_glb(path):
+def gate_glb(path, intent="bind"):
     """GLB 进门件（纯 GLB 生成源，docs/704）：几何面 part_peek、岛数 glb_uv_peek。
     glb_gate 的 FAIL 面向交付口径——未绑生成件 RIG_NO_SKIN 是预期状态，不搬进 S3 闸门；
     已绑件（有 skin）只提醒拓扑冻结，交付判定走 deliver/glb_probe。"""
@@ -165,10 +165,10 @@ def gate_glb(path):
               suspect=sum(1 for p in parts if p.get("suspect")), uv_islands=None)
     _suspect_rows(checks, parts)
 
-    lim = BUDGET_TIERS["pc"]["tri"]
-    _row(checks, "TRI_BUDGET", "BLOCKED" if tri > lim else "PASS",
-         f"三角 {tri:,}（pc 档 {lim:,}）",
-         "超档回生成端控面（--face-count），本地减面=丢 UV+贴图（docs/119 §二）" if tri > lim else "")
+    lv, note, act = face_pressure(tri, intent)
+    _row(checks, "TRI_BUDGET", {"OK": "PASS"}.get(lv, lv),
+         f"三角 {tri:,}" + (f"（{note}）" if note else ""),
+         act or ("本地减面=丢 UV+贴图（docs/119 §二）" if lv != "OK" else ""))
 
     try:
         import glb_gate
@@ -200,14 +200,14 @@ def gate_glb(path):
     return checks, r
 
 
-def gate(path):
+def gate(path, intent="bind"):
     ext = os.path.splitext(path)[1].lower()
     if ext == ".obj":
-        checks, r = gate_obj(path)
+        checks, r = gate_obj(path, intent)
     elif ext in (".glb", ".gltf"):
         if ext == ".gltf":
             raise SystemExit("[s3gate] .gltf+外部分体走 Blender/convert；s3gate 吃 .obj / .glb（docs/114）")
-        checks, r = gate_glb(path)
+        checks, r = gate_glb(path, intent)
     elif ext == ".fbx":
         raise SystemExit("[s3gate] FBX 不能直接进体检链——先 "
                          "blender -b -P _rigcheck\\fbx_to_obj.py -- <in.fbx> <out.obj>（docs/714 §五）")
@@ -244,6 +244,17 @@ def render(r):
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     out = None
+    intent = "bind"
+    if "--bind-intent" in argv:
+        i = argv.index("--bind-intent")
+        if i + 1 >= len(argv):
+            print("--bind-intent 需要参数值（bind|static）")
+            return 2
+        intent = argv[i + 1]
+        del argv[i:i + 2]
+    if intent not in ("bind", "static"):
+        print("--bind-intent 只认 bind|static")
+        return 2
     if "--json" in argv:
         i = argv.index("--json")
         if i + 1 >= len(argv):
@@ -258,7 +269,7 @@ def main(argv=None):
     if not os.path.exists(p):
         raise SystemExit(f"找不到 {p}")
     t0 = time.time()
-    r = gate(p)
+    r = gate(p, intent)
     print(render(r))
     print(f"（耗时 {time.time() - t0:.1f}s）")
     if out:

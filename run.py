@@ -1412,6 +1412,8 @@ def cmd_s3gate(a) -> int:
     if not p.exists():
         raise SystemExit(f"找不到 {p}")
     argv = [str(p)] + (["--json", str(Path(a.json).resolve())] if a.json else [])
+    if getattr(a, "bind_intent", "bind") == "static":
+        argv += ["--bind-intent", "static"]
     return s3gate.main(argv)
 
 
@@ -3001,6 +3003,8 @@ def main(argv=None) -> int:
                         parents=[common])
     s3.add_argument("path", help="生成件 .obj 或 .glb（FBX 先过 fbx_to_obj.py，docs/714）")
     s3.add_argument("--json", default=None, help="判定落 JSON（建议 reports/s3gate/<件名>.json）")
+    s3.add_argument("--bind-intent", dest="bind_intent", choices=("bind", "static"), default="bind",
+                    help="这件要不要绑：bind（默认，超 100 万面关绑定路线）/ static（静态高模，不判绑定死线）")
     s3.set_defaults(func=cmd_s3gate)
 
     of = sub.add_parser("objface",

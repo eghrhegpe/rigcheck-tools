@@ -20,11 +20,11 @@ def _fmt_ratio(r: float) -> str:
     return f"{r:,.0f}"
 
 
-def fit_obj(path: str, bones: int | None = None):
+def fit_obj(path: str, bones: int | None = None, intent: str = "bind"):
     """OBJ：纯 Python（复用 obj_peek 的解析与焊接模拟）。返回 (rows, verdict)。"""
     from obj_peek import peek
     from rigcheck_util import (BUDGET_TIERS, BONES_MIN, _ratio_band, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT,
-                               S3_COMPONENT_GATE, S3_WELDED_OK_GATE)
+                               S3_COMPONENT_GATE, S3_WELDED_OK_GATE, face_pressure)
 
     p = peek(path)
     tri = p["tri_equiv"]
@@ -41,10 +41,11 @@ def fit_obj(path: str, bones: int | None = None):
     for tier in ("pc", "mobile"):
         lim = BUDGET_TIERS[tier]["tri"]
         marks.append(f"{tier} {lim:,} {'过' if tri <= lim else '超'}")
-    row("BLOCKED" if tri > BUDGET_TIERS["pc"]["tri"] else "OK",
+    lv, note, act = face_pressure(tri, intent)
+    row(lv,
         "面数", f"三角≈{tri:,}（面 {p['faces']:,} = 三角 {p['arity'].get('3', 0):,} + 四边 {p['arity'].get('4', 0):,}）｜"
-                + " / ".join(marks),
-        "超标先减面/分件再谈绑定（002）" if tri > BUDGET_TIERS["pc"]["tri"] else "")
+                + " / ".join(marks) + (f"｜{note}" if note else ""),
+        act)
 
     # ② 面骨比预测（骨数还不存在，按目标骨架估；@pc 档目标骨数、@合规下限各报一档）
     bl = (bones,) if bones else (BUDGET_TIERS["pc"]["bones"], BONES_MIN)
@@ -224,10 +225,10 @@ def fit_glb(path: str, tier: str = "pc"):
     return rows, worst, head
 
 
-def fit(path: str, bones: int | None = None, tier: str = "pc"):
+def fit(path: str, bones: int | None = None, tier: str = "pc", intent: str = "bind"):
     ext = os.path.splitext(path)[1].lower()
     if ext == ".obj":
-        return fit_obj(path, bones)
+        return fit_obj(path, bones, intent)
     if ext == ".glb":
         return fit_glb(path, tier)
     if ext == ".blend":
