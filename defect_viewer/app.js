@@ -531,7 +531,6 @@ for (const [v, t] of Object.entries(VMIRROR)) {
    顶部摘要 = 这是什么版本（身份，静态）；颜色图例 = 当前颜色什么意思（随模式变）；
    指导栏 = 看到这个该怎么办（随模式 + 选中件变）。三者职责分开，不再把数字塞进图例。 */
 // 白模页自己的模式；UV 密度只在 UV 就地预览（借同一视口）里出现，见 V_STAGE_MODES。
-const V_MODES = ['clay', 'comp', 'sus', 'flags', 'band'];
 const V_MODE_HOME = { variant: 'sus', uv: 'uvdensity' };
 const _vModeByStage = { ...V_MODE_HOME };   // 每页记住自己的模式，切页不串色
 const vStage = () => (_vpBorrower === 'uv' ? 'uv' : 'variant');
