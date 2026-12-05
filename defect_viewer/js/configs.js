@@ -289,6 +289,18 @@ export const partActionWeight = act => {
   if (act.rank <= maxRank) return maxRank + 1 - act.rank;
   return act.rank === PART_ACTION_OK.rank ? 0 : 1;
 };
+/* 12-06 口径三分：同一张图里有三种「部件」，禁止再用单字「件」混称。
+   component（连通块）= part_peek 焊 0.1mm 后的拓扑壳，3D 分色/逐块表/可疑判词都用它；
+   semantic（语义部件）= S4b 云端拆件的节点序（GLB node / OBJ o），multipart 表用它；
+   binding（绑定级部件）= U1 splitgate 的 ≥8 件/材质分家/眼件独立，验收页用它。
+   三者数量、件序、判据都不同，不能按「件号」跨表对读（docs/1025）。 */
+export const PART_TERMS = {
+  component: { short: '连通块', full: '连通块（焊 0.1mm 拓扑壳）' },
+  semantic:  { short: '语义部件', full: '语义部件（S4b 拆件节点序）' },
+  binding:   { short: '绑定级部件', full: '绑定级部件（U1 splitgate）' },
+};
+// 未知口径一律回落「连通块」：宁可按拓扑壳读，也不能再吐回单字「件」。
+export const partTerm = k => (PART_TERMS[k] || PART_TERMS.component).short;
 export const TOPO_SHELL = new Set(['disc', 'annulus', 'tube']);
 export const TOPO_NAME = {
   closed: '闭合', closed_messy: '闭合·高亏格', disc: '单片', annulus: '环带',

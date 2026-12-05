@@ -133,10 +133,10 @@ window.addEventListener("error", function (ev) {
                 <div id="vModes" class="seg-modes" role="group" aria-label="白模诊断模式">
                   <button class="vmode" data-mode="clay" data-testid="vw-vmode-clay" aria-pressed="false">素模</button>
                   <button class="vmode" data-mode="comp" data-testid="vw-vmode-comp" aria-pressed="false">连通块</button>
-                  <button class="vmode on" data-mode="sus" data-testid="vw-vmode-sus" aria-pressed="true">可疑件</button>
+                  <button class="vmode on" data-mode="sus" data-testid="vw-vmode-sus" aria-pressed="true" title="按焊 0.1mm 连通块判可疑，不是语义部件">可疑块</button>
                   <button class="vmode" data-mode="flags" data-testid="vw-vmode-flags" aria-pressed="false">判据分色</button>
                   <button class="vmode" data-mode="band" data-testid="vw-vmode-band" aria-pressed="false">高度带</button>
-                  <button class="vmode" data-mode="uvdensity" data-testid="vw-vmode-uvdensity" aria-pressed="false" title="逐三角形 texel density 热力图（OBJ 带 vt 的件）">UV 密度</button>
+                  <button class="vmode" data-mode="uvdensity" data-testid="vw-vmode-uvdensity" aria-pressed="false" title="逐三角形 texel density 热力图（仅 OBJ 带 vt 的连通块）">UV 密度</button>
                 </div>
                 <div id="vlegend" class="vmode-legend" data-testid="vw-variant-legend"></div>
                 <div class="tg-group">基础显示</div>
@@ -153,7 +153,7 @@ window.addEventListener("error", function (ev) {
               <details class="layer-section" open><summary>诊断提示</summary>
                 <div id="vGuide" class="vguide" data-testid="vw-variant-guide"></div></details>
               <!-- 746：统一操作提示模板「拖动 · 缩放 · 点选」；删第二行导航（左栏已有「形变」tab） -->
-              <div class="vhint">拖动旋转 · 滚轮缩放 · 点件看判据</div>
+              <div class="vhint">拖动旋转 · 滚轮缩放 · 点连通块看判据</div>
             </div>
           </div>
         </div>
@@ -211,7 +211,7 @@ window.addEventListener("error", function (ev) {
                 <label class="on"><input type="radio" name="dmode" value="clay" data-testid="vw-dmode-clay" checked><span>素模</span></label>
                 <label><input type="radio" name="dmode" value="heat" data-testid="vw-dmode-heat"><span>热力</span></label>
                 <label><input type="radio" name="dmode" value="comp" data-testid="vw-dmode-comp"><span>连通块</span></label>
-                <label><input type="radio" name="dmode" value="sus" data-testid="vw-dmode-sus"><span>可疑件</span></label>
+                <label><input type="radio" name="dmode" value="sus" data-testid="vw-dmode-sus" title="按焊 0.1mm 连通块判可疑"><span>可疑块</span></label>
               </div>
               <div class="tg-group">缺陷叠加</div>
               <label><input type="checkbox" id="tDef" data-testid="vw-layer-deform" checked> 形变超线</label>
@@ -253,7 +253,7 @@ window.addEventListener("error", function (ev) {
             <div id="edgeFilters" role="group" aria-label="读数表筛选" data-testid="vw-edge-filters">
               <label><input type="checkbox" id="fPose" data-testid="vw-edge-f-pose"> 只看当前姿态</label>
               <label><input type="checkbox" id="fSeam" data-testid="vw-edge-f-seam"> 只看接缝</label>
-              <label><input type="checkbox" id="fCross" data-testid="vw-edge-f-cross"> 只看跨件</label>
+              <label><input type="checkbox" id="fCross" data-testid="vw-edge-f-cross" title="跨焊后连通块的接缝（不是跨语义部件）"> 只看跨连通块</label>
             </div>
             <div id="edgeTable" data-testid="vw-edge-table">加载中…</div>
           </details>

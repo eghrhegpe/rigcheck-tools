@@ -5,7 +5,7 @@
 // 这里不硬 join：件号只作显示对齐，真正的跨表关联必须带顶点数守卫（本件顶点数相等才算
 // 对齐，否则显式「件序未对齐」）——跨表拿错行的代价是读错判词，宁缺勿错（docs/712 口径）。
 // 准入标准同 match.js：纯函数、不读模块顶层可变状态、无副作用；import 图只许依赖 configs.js。
-import { FLAG_NAME, FLAG_COLOR } from './configs.js';
+import { FLAG_NAME, FLAG_COLOR, partTerm } from './configs.js';
 
 /** multipart parts[].flags → 判词 chip HTML（未登记 flag 退化为原样码，不吞）。 */
 export function flagChipsHtml(flags) {
@@ -52,7 +52,7 @@ export function multipartSummaryHtml(mp) {
   }).join(' ');
   const l0 = mp?.l0 || {};
   const l0txt = l0.ok ? `L0 OK（警告 ${l0.n_warnings ?? 0}）` : `L0 ERROR ${l0.n_errors ?? 0}`;
-  return `件 <b>${s.n_parts ?? '—'}</b> · draw call <b>${s.n_drawcalls ?? '—'}</b> · 岛 <b>${s.n_islands ?? '—'}</b>
+  return `${partTerm('semantic')} <b>${s.n_parts ?? '—'}</b> · draw call <b>${s.n_drawcalls ?? '—'}</b> · 岛 <b>${s.n_islands ?? '—'}</b>
     · 显存 <b>${s.vram_mb ?? '—'} MB</b> · <span style="color:${l0.ok ? '#7bd88f' : '#ff6b6b'}">${l0txt}</span>
     ${codes || '<span class="mp-code" style="color:#7bd88f">PASS</span>'}
     <div style="color:var(--dim);font-size:10px;margin-top:2px">

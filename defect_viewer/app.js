@@ -21,7 +21,7 @@ import { STAGE_MIN, STAGE_CMD, PANESET, PAGE_META, D_TAB_SPECS, D_TAB_BY_KEY,
   RATIO_BAND_SMOOTH, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT,
   glbStemOf, jsonStemOf, MATCH_NOTE, matchNote, STOPS, SEV_HEX,
   FLAG_SPEC, FLAG_NAME, FLAG_COLOR, flagCodeOf, partActionOf, PART_ACTIONS, PART_ACTION_LABELS, partActionWeight, VOL_NA,
-  TOPO_NAME } from './js/configs.js';
+  TOPO_NAME, PART_TERMS, partTerm } from './js/configs.js';
 // 拆分第五批（2026-11-30）：右侧面板/抽屉 UI 域 → js/ui.js（panelTab 状态、开合、Escape/Tab 焦点圈定）。
 import { createUi } from './js/ui.js';
 import { matchAssetDefect as _matchAssetDefect } from './js/match.js';
@@ -415,9 +415,10 @@ async function openVariant3D(obj, dir) {
   const pm = await partmap(dir);
   const vv = (pm?.variants || []).find(x => x.name === obj) || {};
   const sus = vv.n_suspect ?? 0;
+  const nSem = vv.multipart?.summary?.n_parts;
   $('v3dSummary').innerHTML = `<b style="color:var(--tx)">${esc(stemOf(obj))}</b><br>
-    件 <b>${vv.n_parts ?? '—'}</b> · 可疑 <b id="vSumSus" class="sum-link" style="color:${sus ? '#ff8c42' : '#7bd88f'}">${sus}</b><br>
-    焊后块 ${vv.raw_components ?? '—'} · 顶点 ${(vv.verts ?? 0).toLocaleString()}<br>
+    ${partTerm('component')} <b title="part_peek 焊 0.1mm 连通块（拓扑壳），不是语义部件">${vv.n_parts ?? '—'}</b> · 可疑 <b id="vSumSus" class="sum-link" style="color:${sus ? '#ff8c42' : '#7bd88f'}">${sus}</b><br>
+    ${partTerm('semantic')} <b title="S4b 拆件节点序（multipart 读数）；与连通块数量/件序都不同">${nSem ?? '—'}</b>${nSem == null ? '<span style="color:var(--dim)">（未跑 multipart）</span>' : ''} · 顶点 ${(vv.verts ?? 0).toLocaleString()}<br>
     ${(() => { const f = D.facing || {};
       return f.error
         ? `<span style="color:#e0a030">朝向判不出（${esc(f.error)}）</span><br>`
@@ -516,9 +517,9 @@ for (const [v, t] of Object.entries(VMIRROR)) {
    顶部摘要 = 这是什么版本（身份，静态）；颜色图例 = 当前颜色什么意思（随模式变）；
    指导栏 = 看到这个该怎么办（随模式 + 选中件变）。三者职责分开，不再把数字塞进图例。 */
 const V_MODES = ['clay', 'comp', 'sus', 'flags', 'band', 'uvdensity'];
-let vMode = 'sus';                       // 默认可疑件总览，与旧默认观感一致
+let vMode = 'sus';                       // 默认可疑块总览，与旧默认观感一致
 let _vPicked = null;                     // 当前点选的件下标（射线拾取）
-const V_MODE_LABEL = { clay: '素模', comp: '连通块', sus: '可疑件', flags: '判据分色', band: '高度带', uvdensity: 'UV 密度' };
+const V_MODE_LABEL = { clay: '素模', comp: '连通块', sus: '可疑块', flags: '判据分色', band: '高度带', uvdensity: 'UV 密度' };
 // 判据类别色/名与「主类别 → 处置」映射的唯一声明在 js/configs.js（FLAG_SPEC，镜像 rigcheck_util）：
 // 这里不再本地再算一遍——两处各算就是 2026-12-01 那次「3D 分色蓝、表格写补面」分叉 15.2% 的来源。
 const flagCode = flagCodeOf;                 // 别名只为少改调用点；语义看 configs.js FLAG_SPEC 注释
@@ -572,7 +573,7 @@ document.querySelectorAll('#vModes .vmode').forEach(b => b.onclick = () => setVM
    骗人，回落+图例注明比灰牌更省一层交互（灰牌留给「页根本不可用」的情形）。
    D_MODES → js/util.js（与 TOGGLE_IDS 同址，纯数据无状态）。 */
 let dmode = 'clay';   // 744：默认素模，与旧三复选框全不勾（applySurface 走 matClay 灰）观感一致
-const D_MODE_LABEL = { clay: '素模', heat: '顶点热力', comp: '连通块', sus: '可疑件' };
+const D_MODE_LABEL = { clay: '素模', heat: '顶点热力', comp: '连通块', sus: '可疑块' };
 function setDMode(mode, quiet = false) {
   if (!D_MODES.includes(mode)) return;
   dmode = mode;
@@ -624,7 +625,7 @@ function renderDefLegend() {
   // 叠层（加法叠加，各自跟 checkbox，与着色互不影响）
   const over = [];
   if ($('tDef').checked) over.push(`<span style="color:${SEV_HEX[3]}">━</span> 形变超线（按热力分档）`);
-  if ($('tSeam').checked) over.push(`<span style="color:#ff5d5d">━</span> 同壳接缝（实线）　<span style="color:#ffa63f">•</span> 跨件接缝（点）`);
+  if ($('tSeam').checked) over.push(`<span style="color:#ff5d5d">━</span> 同壳接缝（实线）　<span style="color:#ffa63f">•</span> 跨${partTerm('component')}接缝（点）`);
   if ($('tPosed').checked) over.push(`<span style="color:#7ec8e3">━</span> 变形形态（当前姿态）`);
   if (over.length) html += '<b>叠加层：</b>' + over.join('　');
   el.innerHTML = html;
@@ -764,15 +765,16 @@ function renderVariantLegend() {
   const sw = (c, t) => `<span class="swatch" style="background:${c}"></span>${t}`;
   let html = '';
   if (vMode === 'clay') html = '无着色：看整体轮廓与拆件外形。判读请切到下面的诊断模式。';
-  else if (vMode === 'comp') html = `每块一色（焊 0.1mm 连通块，≠UV 岛）。<br>${sw('#1D9E75', '一块一色')} 每色 = 一个独立件`;
+  else if (vMode === 'comp') html = `每块一色（焊 0.1mm ${partTerm('component')}，≠UV 岛）。<br>${sw('#1D9E75', '一块一色')} 每色 = 一个${partTerm('component')}（拓扑壳，不是${partTerm('semantic')}）`;
   else if (vMode === 'sus') html = `${sw(FLAG_COLOR[0], '深绿')} 未标记　${sw(SUS_COLOR, '橙红')} 命中判据<br>判据来自 part_peek，本页只画不改；点橙红看是哪类问题。`;
   else if (vMode === 'flags') html = [0, ...FLAG_SPEC.map(s => s.code), VOL_NA.code, 6].map(k =>
     sw(FLAG_COLOR[k], FLAG_NAME[k])).join('　') +
-    '<br>每件只取一个主色 = 最需处置项（同件多判据时按处置优先级取最高）；洋红 = 未识别，先看同件「标记」列；灰 = 体积判据不适用（开壳件，体积符号无定义）。';
+    `<br>每个${partTerm('component')}只取一个主色 = 最需处置项（同一${partTerm('component')}多判据时按处置优先级取最高）；洋红 = 未识别，先看同块「标记」列；灰 = 体积判据不适用（开壳${partTerm('component')}，体积符号无定义）。`;
   else if (vMode === 'band') html = BAND5.map((n, i) => sw(BAND_COLOR[i], n)).join('　') +
-    '<br>高度带按件重心归一化；跨关节长壳不能整件绑死。';
+    `<br>高度带按${partTerm('component')}重心归一化；跨关节长壳不能整个${partTerm('component')}绑死。`;
   else if (vMode === 'uvdensity') html = sw('#2f6fd0', '低密度（挤）') + sw('#3fae8f', '中位') +
-    sw('#e0a44a', '高密度（松）') + '<br>逐三角形 UV面积/3D面积 按顶点聚合，log 归一；蓝=像素被摊薄会糊，橙=像素富余。仅 OBJ 带 vt 的件有此色。';
+    sw('#e0a44a', '高密度（松）') + '<br>逐三角形 UV面积/3D面积 按顶点聚合，log 归一；蓝=像素被摊薄会糊，橙=像素富余。仅 OBJ 带 vt 的' + partTerm('component') + '有此色。';
+  html += `<div style="color:var(--dim);font-size:10px;margin-top:4px">口径：${partTerm('component')} = 焊 0.1mm 拓扑壳；${partTerm('semantic')} = S4b 拆件节点序；${partTerm('binding')} = U1 splitgate。三者数量/件序/判据都不同，不可互称，也不可按件号跨表对读。</div>`;
   el.innerHTML = html;
 }
 
@@ -796,11 +798,11 @@ async function renderVariantGuide(idx = _vPicked) {
   const pick = (idx != null && idx >= 0 && idx < parts.length) ? parts[idx] : null;
   if (pick) {
     const s = pick.suspect || (pick.vol_na ? '无（体积判据不适用：开壳件体积符号无定义）' : '未命中判据');
-    const act = `<span class="guide-act" id="vGoPartsPart">去「分件预期」看这件 →</span>`;
+    const act = `<span class="guide-act" id="vGoPartsPart">去「分件预期」看这个${partTerm('component')} →</span>`;
     const sp = bandSpan(pick);
-    el.innerHTML = `<span class="part-hit">件#${idx}</span> · ${pick.verts.toLocaleString()}v @${bandLabel(pick.y_band)}<br>
+    el.innerHTML = `<span class="part-hit">${partTerm('component')}#${idx}</span> · ${pick.verts.toLocaleString()}v @${bandLabel(pick.y_band)}<br>
       标记：${esc(s)}<br><span style="color:${bndTone(pick)}">边界 ${pick.boundary_edges}</span> · 非流形 ${pick.nonmanifold_edges} · 绕向 ${pick.flip_edges}
-      ${sp >= 3 ? `<br><span style="color:#ffb347">⚠ 跨 ${sp} 身高带（长壳）→ 不能整件绑死，heat + 吸附</span>` : ''}<br>${act}`;
+      ${sp >= 3 ? `<br><span style="color:#ffb347">⚠ 跨 ${sp} 身高带（长壳）→ 不能整块绑死，heat + 吸附</span>` : ''}<br>${act}`;
     el.querySelector('#vGoPartsPart').onclick = () => gotoPartExpected(idx);
     return;
   }
@@ -829,10 +831,10 @@ async function renderVariantGuide(idx = _vPicked) {
   const longBand = cp.filter(p => bandSpan(p) >= 3).length;   // 167-2：按 bbox 跨度，不再用重心 y_band 冒充跨度
   const GUIDE = {
     clay: '先看整体轮廓；发现局部异常后切「判据分色」定位。',
-    comp: `焊后 ${D.raw_components ?? '—'} 块 / 登记 ${parts.length} 件。块数远大于件数 = 有碎片。`,
-    sus: `本版 <span class="part-hit">${sus} 件</span>可疑件（${kindText}）。按处置候选：${actText}（回生成端=先目检是否真缺件）；点橙红区域看具体是哪一件。${srcNote}`,
+    comp: `焊后${partTerm('component')} ${parts.length} 个（0.1mm 焊，≠${partTerm('semantic')}）。数量明显多于${partTerm('semantic')}数 = 拓扑碎块/未焊，不是真的拆成了这么多件。`,
+    sus: `本版 <span class="part-hit">${sus} 个</span>可疑${partTerm('component')}（${kindText}）。按处置候选：${actText}（回生成端=先目检是否真缺件）；点橙红区域看具体是哪一个。${srcNote}`,
     flags: `判据分布：${kindText}。碎/开壳 → 先目检是否缺件，确认缺件才回生成端；负体积 → 翻法线；非流形 → 修边。`,
-    band: `跨 ≥3 身高带的长壳 ${longBand} 件需 heat + 吸附，不能整件权重 1.0（119 §四）。`,
+    band: `跨 ≥3 身高带的长壳 ${longBand} 个${partTerm('component')}需 heat + 吸附，不能整个权重 1.0（119 §四）。`,
   };
   el.innerHTML = GUIDE[vMode] || '';
 }
@@ -1306,7 +1308,7 @@ async function renderV3dPick() {
   pick.hidden = false;
   pick.innerHTML = vs.map(v => `<button type="button" class="chipbtn${v.name === _vFocus ? ' on' : ''}"
     data-testid="vw-variant-3d-pick-chip" data-n="${esc(v.name)}"
-    title="${esc(v.name)} · 件 ${v.n_parts ?? '—'} · 可疑 ${v.n_suspect ?? 0}">${esc(stemOf(v.name))}${v.n_suspect ? ` <span class="warn">⚠${v.n_suspect}</span>` : ''}</button>`).join('');
+    title="${esc(v.name)} · 连通块 ${v.n_parts ?? '—'}（≠语义部件） · 可疑 ${v.n_suspect ?? 0}">${esc(stemOf(v.name))}${v.n_suspect ? ` <span class="warn">⚠${v.n_suspect}</span>` : ''}</button>`).join('');
   pick.querySelectorAll('.chipbtn[data-n]').forEach(b => b.onclick = () => {
     const obj = b.dataset.n;
     syncVariantFocus(obj);
@@ -1380,7 +1382,7 @@ async function renderVariant() {
     const cmd = `blender -b -P _rigcheck/part_color.py -- --in "${v.dir}/${v.name}" --outdir _rigcheck/reports/${dir}_parts --tag ${stemOf(v.name)}_p --meta`;
     const isGlb = /\.glb$/i.test(v.name);
     const img = png?.pngs?.length
-      ? `<img src="${png.dir}${png.pngs[0]}" title="part_color ${png.tag}（${png.total_parts} 件）"
+      ? `<img src="${png.dir}${png.pngs[0]}" title="part_color ${png.tag}（${png.total_parts} 个${partTerm('component')}）"
            onerror="this.style.display='none'">`
       : isGlb
       ? `<div class="vrender" style="height:110px; display:flex; flex-direction:column; gap:6px;
@@ -1395,8 +1397,8 @@ async function renderVariant() {
            <span class="rstat">${noBlender ? 'Blender 未找到，渲图不可用' : '点击渲染 part_color 分色图'}</span>
            <a class="copycmd" title="${cmd}">或复制命令行自己跑</a></div>`;
     const bg = v.registered
-      ? `<span class="bg">件 <b>${v.n_parts}</b>${v.n_suspect ? ` <span class="warn">可疑 ${v.n_suspect}</span>` : ''}</span>
-         <span class="bg">焊后块 <b>${v.raw_components}</b></span>
+      ? `<span class="bg">连通块 <b>${v.n_parts}</b>${v.n_suspect ? ` <span class="warn">可疑 ${v.n_suspect}</span>` : ''}</span>
+         <span class="bg" title="S4b 拆件节点序（multipart）；与左侧连通块不是同一口径">语义部件 <b>${v.multipart?.summary?.n_parts ?? '—'}</b></span>
          <span class="bg">v <b>${(v.verts ?? 0).toLocaleString()}</b></span>
          <span class="bg">f <b>${(v.faces ?? 0).toLocaleString()}</b></span>`
       : `<span class="bg warn">未登记</span>`;
@@ -1500,7 +1502,7 @@ async function renderPart() {
   const vsAll = (pm?.variants || []).filter(v => v.registered && !v.broken);
   const vs = gen ? vsAll.filter(v => v.dir === gen.dir) : vsAll;
   if (!vsAll.length) return body.innerHTML =
-    `<div class="guide">无已登记的逐件读数。先在「变体」页确认白模进门，再跑
+    `<div class="guide">无已登记的逐${partTerm('component')}读数。先在「变体」页确认白模进门，再跑
      <code>python _rigcheck\\variant_scan.py --asset "${dir}"</code></div>`;
   if (!vs.length) return body.innerHTML =
     `<div class="guide">当前生成源 <b>${esc(gen.name)}</b> 没有变体读数（先跑 variant_scan）。
@@ -1528,7 +1530,7 @@ async function renderPart() {
   const rows = ordered.map(({ p, i, act }) => {
     const sp = bandSpan(p), warn = sp >= 3;
     return `<tr data-part="${i}"><td>#${i}</td><td style="color:${act.color}; white-space:nowrap">${act.label}</td><td>${p.verts.toLocaleString()}</td><td>${p.faces.toLocaleString()}</td>
-     <td title="b/χ 拓扑类型（docs/712）：开放薄面不算可疑件${p.nm_verts ? `；非流形顶点 ${p.nm_verts}（焊接后口径，同壳自折为主，只作信息位）` : ''}${p.shells > 1 ? `；本件由 ${p.shells} 块零容差壳被 0.1mm 焊接并成 → 不同件粘在一起（拆件摆太近），docs/712 §落地四` : ''}">${TOPO_NAME[p.topo] || '—'}${p.nm_verts ? `<span style="color:var(--dim); font-size:10px"> ↑${p.nm_verts}</span>` : ''}${p.shells > 1 ? `<span style="color:var(--amber); font-size:10px"> ‡${p.shells}壳</span>` : ''}</td>
+     <td title="b/χ 拓扑类型（docs/712）：开放薄面不算可疑${partTerm('component')}${p.nm_verts ? `；非流形顶点 ${p.nm_verts}（焊接后口径，同壳自折为主，只作信息位）` : ''}${p.shells > 1 ? `；本${partTerm('component')}由 ${p.shells} 块零容差壳被 0.1mm 焊接并成 → 不同壳粘在一起（拆件摆太近），docs/712 §落地四` : ''}">${TOPO_NAME[p.topo] || '—'}${p.nm_verts ? `<span style="color:var(--dim); font-size:10px"> ↑${p.nm_verts}</span>` : ''}${p.shells > 1 ? `<span style="color:var(--amber); font-size:10px"> ‡${p.shells}壳</span>` : ''}</td>
      <td style="color:${bndTone(p)}" title="边界边/顶点 ${p.verts ? ((p.boundary_edges || 0) / p.verts * 100).toFixed(1) : '—'}%">${p.boundary_edges}</td>
      <td>${p.nonmanifold_edges}</td><td>${p.flip_edges}</td>
      <td>${p.y_band} ${bandLabel(p.y_band)}</td>
@@ -1551,8 +1553,8 @@ async function renderPart() {
       return p && m.verts === p.verts;
     }).length;
     const alignedNote = nAligned
-      ? `<span style="color:#7bd88f">${nAligned}/${mpParts.length} 件顶点数对齐（可跨表对读）</span>`
-      : `<span style="color:var(--dim)">两侧件序/件数不一致（part_peek ${full.parts?.length ?? '?'} 件 vs multipart ${mpParts.length} 件）——本表按 multipart 件号独立展示，不与白模表逐行对读</span>`;
+      ? `<span style="color:#7bd88f">${nAligned}/${mpParts.length} 个${partTerm('semantic')}顶点数对齐（可跨表对读）</span>`
+      : `<span style="color:var(--dim)">两侧口径/件数不一致（part_peek ${full.parts?.length ?? '?'} 个${partTerm('component')} vs multipart ${mpParts.length} 个${partTerm('semantic')}）——本表按 S4b 节点序独立展示，不与左表逐行对读</span>`;
     const mpRows = mpParts.map((m, i) => {
       const r = multipartRow(full.parts, mpParts, i);
       const fl = flagChipsHtml(r.flags);
@@ -1562,40 +1564,46 @@ async function renderPart() {
         <td style="text-align:left">${fl || '<span style="color:var(--dim)">—</span>'}</td></tr>`;
     }).join('');
     mpHtml = `<details style="margin-top:8px;border-top:1px solid var(--line);padding-top:6px">
-      <summary style="cursor:pointer;font-size:12px;color:#fff">📦 逐件 UV / 贴图（multipart 直读，件号=节点序）</summary>
+      <summary style="cursor:pointer;font-size:12px;color:#fff">📦 逐${partTerm('semantic')} UV / 贴图（multipart 直读，编号=S4b 节点序）</summary>
       <div style="margin:4px 0;font-size:11px">${multipartSummaryHtml(mp)}</div>
       <div style="margin:2px 0 4px;font-size:10px">${alignedNote}</div>
       <div style="max-height:300px;overflow-y:auto;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 10px">
-        <table class="pt"><tr><th>件</th><th>顶点</th><th title="逐件 UV 岛（本件内事实读数，不进 200 采样闸）">岛</th><th>UV层</th><th>材质</th><th>baseColor</th><th style="text-align:left">判词</th></tr>${mpRows}</table>
+        <table class="pt"><tr><th>${partTerm('semantic')}</th><th>顶点</th><th title="本语义部件内 UV 岛（事实读数，不进 200 采样闸）">岛</th><th>UV层</th><th>材质</th><th>baseColor</th><th style="text-align:left">判词</th></tr>${mpRows}</table>
       </div>
-      <div style="color:var(--dim);font-size:10px;margin-top:2px">岛数=本件内 UV 岛事实（焊后口径见 docs/723，别混 200 采样闸）。本表件号=multipart 节点序，与白模表（part_peek 扫描序）件序独立；顶点数对齐的行才可跨表对读（顶点数守卫，别把别件的 UV/贴图当本件读）。观感密度（会糊岛/px·m）仍归 glb_uv_peek。</div>
+      <div style="color:var(--dim);font-size:10px;margin-top:2px">岛数=本${partTerm('semantic')}内 UV 岛事实（焊后口径见 docs/723，别混 200 采样闸）。本表编号=multipart 节点序，与左表（part_peek 扫描序）独立；顶点数对齐的行才可跨表对读（顶点数守卫，别把别的${partTerm('semantic')}的 UV/贴图当本${partTerm('semantic')}读）。观感密度（会糊岛/px·m）仍归 glb_uv_peek。</div>
     </details>`;
   }
   body.innerHTML = `
+    <div class="guide" style="margin-bottom:6px">
+      <b style="color:#fff">本页三种「部件」不可互读：</b>
+      <b>${partTerm('component')}</b>（左表，焊 0.1mm 拓扑壳，part_peek 原始序）｜
+      <b>${partTerm('semantic')}</b>（下方 📦，S4b 拆件节点序）｜
+      <b>${partTerm('binding')}</b>（U1 splitgate，另页验收）。数量/件序/判据都不同，别按件号跨表对读。</div>
     <div style="color:var(--dim); font-size:11px; margin-bottom:4px">
-      ${v.name} ｜ v=${full.verts.toLocaleString()} f=${full.faces.toLocaleString()} ｜ 焊 0.1mm 后 ${full.raw_components} 块 ｜ 按处置必要性排序（处置×规模；件号=part_peek 原始件号，3D 点选同号）</div>
+      ${v.name} ｜ v=${full.verts.toLocaleString()} f=${full.faces.toLocaleString()} ｜ 焊 0.1mm 后 ${full.raw_components} 个${partTerm('component')} ｜ 按处置必要性排序（处置×规模；${partTerm('component')}号=part_peek 原始序，3D 点选同号）</div>
     <div class="part-action-legend">${PART_ACTIONS.map(a =>
       `<span><i style="background:${a.color}"></i>${a.label}</span>`).join('')}
       <span style="color:var(--dim)">同分按顶点数降序；处置只组装 part_peek 现成判据，不新增指标</span></div>
     <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:flex-start">
       <div style="flex:2; min-width:420px; max-height:420px; overflow-y:auto; background:var(--panel);
         border:1px solid var(--line); border-radius:6px; padding:6px 10px">
-        <table class="pt"><tr><th>件</th><th>处置</th><th>顶点</th><th>面</th><th title="b/χ 拓扑类型（docs/712）">拓扑</th><th title="色阶=边界边/顶点，仅展示非判据">边界</th><th>非流形</th><th>绕向</th><th>高度带</th><th title="bbox y 覆盖的身高带数">跨度</th><th style="text-align:left">标记</th></tr>${rows}</table>
+        <table class="pt"><tr><th>${partTerm('component')}</th><th>处置</th><th>顶点</th><th>面</th><th title="b/χ 拓扑类型（docs/712）">拓扑</th><th title="色阶=边界边/顶点，仅展示非判据">边界</th><th>非流形</th><th>绕向</th><th>高度带</th><th title="bbox y 覆盖的身高带数">跨度</th><th style="text-align:left">标记</th></tr>${rows}</table>
       </div>
       <div style="flex:1; min-width:250px">
         ${png ? png.pngs.map(n => `<img src="${png.dir}${n}" style="width:100%; border-radius:4px; margin-bottom:6px"
-              title="part_color ${png.tag}·${n}（${png.total_parts} 件，小件并灰）" onerror="this.style.display='none'">`).join('')
+              title="part_color ${png.tag}·${n}（${png.total_parts} 个${partTerm('component')}，小件并灰）" onerror="this.style.display='none'">`).join('')
             : `<div class="guide">无 part_color 渲图（有 meta 才关联，D5 不猜名）。要图就跑：<br>
                <code>blender -b -P _rigcheck\\part_color.py -- --in "${v.dir}\\${v.name}" --outdir _rigcheck\\reports\\${dir}_parts --tag ${stemOf(v.name)}_p --meta</code></div>`}
         <div style="background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:8px 10px;
           font-size:11px; color:var(--dim); margin-top:6px">
           <b style="color:#fff">绑骨口径速查（119 §四，页面不自动判路线）</b><br>
-          件边界对齐单骨影响域（解剖边界拆件/硬质附件）→ 件→骨直接指定权重 1.0；<br>
+          这是按<b>${partTerm('component')}</b>读的权重建议，不等于 U1 ${partTerm('binding')}验收。<br>
+          ${partTerm('component')}边界对齐单骨影响域（解剖边界拆件/硬质附件）→ 整块权重 1.0；<br>
           跨关节长壳（裙摆/大袖/躯干）与 Tripo 自由拆件 → heat + 零权重吸附；<br>
-          跨多骨域的件整件绑死必撕裂。
-          ${nSpan ? `<div style="color:#ffb347; margin-top:5px">⚠ ${nSpan} 件跨 ≥3 身高带（按 bbox，非重心）→ 长壳，不能整件绑死。</div>` : ''}
-          ${nBnd ? `<div style="color:#ff8b6b; margin-top:3px">⚠ ${nBnd} 件边界边/顶点 ≥5% → 开放面（裙片/发片/丝带多属正常）；「拓扑」列已按 b/χ 归类，只有「多开口」且洞占比高才按碎裂/开壳处理（docs/712）。</div>` : ''}
-          <div style="margin-top:4px">「拓扑」列右上角 ↑N = 非流形顶点（蝴蝶结，两片面只在一个点相接）；这是焊接后口径，接缝处会天然出现，**只作信息位不进可疑件**——χ 比 2 多出的量多半就是它（docs/712 §落地二）。</div>
+          跨多骨域的长壳整块绑死必撕裂。
+          ${nSpan ? `<div style="color:#ffb347; margin-top:5px">⚠ ${nSpan} 个${partTerm('component')}跨 ≥3 身高带（按 bbox，非重心）→ 长壳，不能整块绑死。</div>` : ''}
+          ${nBnd ? `<div style="color:#ff8b6b; margin-top:3px">⚠ ${nBnd} 个${partTerm('component')}边界边/顶点 ≥5% → 开放面（裙片/发片/丝带多属正常）；「拓扑」列已按 b/χ 归类，只有「多开口」且洞占比高才按碎裂/开壳处理（docs/712）。</div>` : ''}
+          <div style="margin-top:4px">「拓扑」列右上角 ↑N = 非流形顶点（蝴蝶结，两片面只在一个点相接）；这是焊接后口径，接缝处会天然出现，**只作信息位不进可疑${partTerm('component')}**——χ 比 2 多出的量多半就是它（docs/712 §落地二）。</div>
         </div>
         <button class="taskcard" style="width:100%; margin-top:6px; background:#2b3948; color:#9fc0e8;
           border:1px solid #3a4656; border-radius:4px; padding:4px 0; cursor:pointer; font-size:11px">📋 复制绑骨任务卡</button>
@@ -1607,11 +1615,11 @@ async function renderPart() {
   const card = () => [
     `# 绑骨任务卡 — ${dir} / ${v.name}`,
     `白模：${v.dir}\\${v.name}`,
-    `逐件：${full.parts.length} 件（焊后 ${full.raw_components} 块，v=${full.verts} f=${full.faces}）`,
+    `逐${partTerm('component')}：${full.parts.length} 个（焊 0.1mm，v=${full.verts} f=${full.faces}）`,
     ...(full.parts || []).map((p, i) => ({ p, i })).filter(({ p }) => p.suspect)
       .sort((a, b) => partPriority(b.p) - partPriority(a.p) || b.p.verts - a.p.verts)
-      .map(({ p, i }) => `⚠ 件#${i} [${partActionOf(p).label}] ${p.verts}v @高度带${p.y_band}：${p.suspect}`),
-    `路线：件边界对齐单骨→整件权重1.0；跨关节长壳→heat+吸附（119 §四）`,
+      .map(({ p, i }) => `⚠ ${partTerm('component')}#${i} [${partActionOf(p).label}] ${p.verts}v @高度带${p.y_band}：${p.suspect}`),
+    `路线：${partTerm('component')}边界对齐单骨→整块权重1.0；跨关节长壳→heat+吸附（119 §四）`,
     `绑前预检：python _rigcheck\\run.py rigfit "${dir}\\${v.dir}\\${v.name}"`,
   ].join('\n');
   const tp = body.querySelector('#taskPreview');
@@ -1961,7 +1969,7 @@ function renderDefectOverview() {
     metric('超线边', worst ? worst.over.toLocaleString() : '—',
       worst ? `最坏${D.mode === 'anim' ? '帧' : '姿态'}下（真值）· 本读数合计 ${poses.reduce((s, p) => s + (p.over || 0), 0).toLocaleString()} · 叠加层只画导出样本`
             : '最坏姿态下 · 与峰值成对读'),
-    metric('接缝最坏', seamWorst, seamWorstNote || '导出样本内最坏 · 同壳+跨件合批'),
+    metric('接缝最坏', seamWorst, seamWorstNote || '导出样本内最坏 · 同壳+跨连通块合批'),
     metric('gate', `${gate}<small>mm</small>`,
       `${gateSrc} · 身高 ${D.height_m ?? ga?.height_m ?? '?'}m × 0.9%${_dmOwner ? ` · 读数归属 ${_dmOwner}` : ''}`),
   ].join('');
@@ -1969,7 +1977,7 @@ function renderDefectOverview() {
   // 口径警示是安全线，拆到 #dCaliber 常驻，不随引导收起。testid 原样保留。
   if (guide) guide.innerHTML =
     `<div class="dstep-quick">选姿态（排行/3D 列表点一行）→ 看模型（自动对准最坏边）→ 查数字（读数表逐条边）。`
-    + `红线=超线边 · 实线=同壳裂口 · 点=跨件。</div>`;
+    + `红线=超线边 · 实线=同壳裂口 · 点=跨连通块。</div>`;
   const caliber = $('dCaliber');
   if (caliber) caliber.innerHTML =
     `<div class="dstep dstep-note" data-testid="vw-defect-caliber"><b>口径</b>：本页数字是<b>诊断读数</b>（defect_export 重跑姿态导坐标），`
@@ -3136,7 +3144,7 @@ function renderEdgeTable() {
     hr('导出样本', t.samples.toLocaleString(), `形变 ${t.nDef} / 接缝 ${t.nSeam}`) +
     (isAnim ? '' : hr('接缝候选池', (t.seamPool || 0).toLocaleString(), '静息近邻对')) +
     (fOn.length ? hr('筛选命中', rows.length.toLocaleString(),
-      fOn.map(k => ({ fPose: '当前姿态', fSeam: '接缝', fCross: '跨件' })[k]).join(' + ')) : '') +
+      fOn.map(k => ({ fPose: '当前姿态', fSeam: '接缝', fCross: '跨连通块' })[k]).join(' + ')) : '') +
     hr('本表已列', shown.length, rows.length > shown.length ? `前 ${EDGE_LIMIT} 条 · 按 mm 降序` : '全部');
   const enote = `⚠ ${trunc}<b>最大值可信、条数不可信</b>——判「坏得多不多」看上面的真实总数，别按本表行数想。`
     + (isAnim ? `动作读数只导「有超线」的前若干帧，故真实总数是本读数已导 ${t.poseN} 帧之和，非全片。`
@@ -3148,7 +3156,7 @@ function renderEdgeTable() {
     const pi = D.poses.indexOf(r.pose);
     return `<tr data-testid="vw-edge-row" data-pose-index="${pi}">` +
       `<td>${esc(poseLabel(r.pose))}</td>` +
-      `<td>${r.type === 'deform' ? '形变' : '接缝' + (r.same ? '（同壳）' : '（跨件）')}</td>` +
+      `<td>${r.type === 'deform' ? '形变' : '接缝' + (r.same ? '（同壳）' : '（跨连通块）')}</td>` +
       `<td>${r.mm.toFixed(1)}</td>` +
       `<td>${(r.mm / gate).toFixed(1)}×</td>` +
       `<td>${r.a}</td><td>${r.b}</td>` +
@@ -3511,10 +3519,10 @@ function applyData() {
   seamFull = D.seam_worst_mm != null;
   if (seamFull) {
     seamWorst = fmtMm(D.seam_worst_mm) + 'mm';
-    seamWorstNote = `全量真值 · 超线对 ${(D.seam_over_total ?? 0).toLocaleString()} · 同壳/跨件合批`;
+    seamWorstNote = `全量真值 · 超线对 ${(D.seam_over_total ?? 0).toLocaleString()} · 同壳/跨连通块合批`;
   } else {
     seamWorst = seamMms.length ? Math.max(...seamMms).toFixed(1) + 'mm' : '—';
-    seamWorstNote = seamMms.length ? '仅导出样本最大（全量真值需重出 defect）· 同壳+跨件合批' : '无接缝样本 · 同壳+跨件合批';
+    seamWorstNote = seamMms.length ? '仅导出样本最大（全量真值需重出 defect）· 同壳+跨连通块合批' : '无接缝样本 · 同壳+跨连通块合批';
   }
 
   // 拾取标记球的尺寸跟模型半径走
@@ -3779,7 +3787,7 @@ async function toggleQuad() {
     disposeQuad();
     jsons.forEach((j, i) => { quadScenes.push(makeQuadScene(j, vs[i])); quadMeta.push(vs[i]); });
     $('quadLabels').innerHTML = vs.map(v => `<div class="qlabel">${esc(stemOf(v.name))}
-      <small>件 ${v.n_parts ?? '—'} · 可疑 ${v.n_suspect ?? 0} · ${(v.verts ?? 0).toLocaleString()}v</small></div>`).join('');
+      <small>连通块 ${v.n_parts ?? '—'} · 可疑 ${v.n_suspect ?? 0} · ${(v.verts ?? 0).toLocaleString()}v</small></div>`).join('');
     // 取景距离 2.9 → 3.75：2.9 时单位半径人体会占满单元格高度，头顶/裙摆被四象限边界裁掉
     //（2026-12-01 GUI 实测，GLB 变体四版同框贴顶）；3.75 约为单元格高度的 65%，全身可见。
     camera.position.set(2.2, .55, 3.0); controls.target.set(0, 0, 0); controls.update();
