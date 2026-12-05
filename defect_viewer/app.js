@@ -411,10 +411,14 @@ async function openVariant3D(obj, dir) {
   if (!obj || !dir) return;
   if (quadOn) exitQuad();   // 先释放四份场景（本函数马上要直显新 obj）
   _vActiveObj = obj;
+  // 先归位白模模式再载数据：applyData 用全局 vMode 上色，晚一步会闪一帧 UV 密度。
+  const want = vModeAllowed('variant', _vModeByStage.variant) ? _vModeByStage.variant : V_MODE_HOME.variant;
+  _vModeByStage.variant = want;
+  vMode = want;
   syncVariantFocus(obj);   // 显示哪版就选中哪版：三处高亮统一由这里兜底（含首次进 3D 时 chip 未定的情形）
   await switchData(`/api/obj-three?dir=${encodeURIComponent(dir)}&obj=${encodeURIComponent(obj)}`);
   if (!borrow3DToVariant()) return;
-  setVMode(_vModeByStage.variant, true);   // 从 UV 预览回来：恢复白模自己的模式，别把 UV 密度带进来
+  setVMode(want, true);   // 从 UV 预览回来：恢复白模自己的模式，别把 UV 密度带进来
   const pm = await partmap(dir);
   const vv = (pm?.variants || []).find(x => x.name === obj) || {};
   const sus = vv.n_suspect ?? 0;
