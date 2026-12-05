@@ -81,6 +81,25 @@ TOOLS = {
         "file": "misbind_audit.py", "runner": "blender_file", "digest": ("MISBOUND", "max_dist"),
         "entry": "audit", "purpose": "错绑体检：顶点离主导骨超阈",
     },
+    "deform_controls_sweep": {
+        "file": "deform_controls_sweep.py", "runner": "blender_file",
+        "digest": ("CONTROLS_SWEEP", " via "),
+        "entry": "controls", "purpose": "控制骨口径形变复测：摆 DEF-x → x_fk 跑整轮姿态（docs/763）",
+    },
+    "anim_playback": {
+        "file": "anim_playback.py", "runner": "blender_file",
+        "digest": ("ARM ", "CLIP ", "AFTER ", "FIX "),
+        "entry": "playback", "purpose": "动作播后体检：腿/臂/脚摆 + IK_FK/slot 修复（docs/764）",
+    },
+    "anim_limits": {
+        "file": "anim_limits.py", "runner": "blender_file", "digest": ("CLIP ",),
+        "entry": "limits", "purpose": "动作可用性体检：关节超限/左右同相/骨长拉伸（docs/765）",
+    },
+    "anim_walkgen": {
+        "file": "anim_walkgen.py", "runner": "blender_file",
+        "digest": ("KNEE_SIGN", "GEN ", "DROP_STILLS", "WROTE"),
+        "entry": "walkgen", "purpose": "程序化步态：轨迹+数值IK+脚掌压平（docs/766）",
+    },
     "worst_edges": {
         "file": "worst_edges.py", "runner": "blender_file", "digest": ("BONE ", "EDGES ", "d=", "OVER_LIMIT", " | "),
         "entry": "where", "purpose": "指定骨/轴/角度定位最坏的边",

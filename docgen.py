@@ -176,6 +176,9 @@ def _truth(root: Path) -> dict:
             "outfit_stages": a.get("outfit_stages") or {},
             # A7（docs/1006 §四）：素材标记随真源透出，状态列/下一步才说得出「素材」
             "material": a.get("material"),
+            # 2026-12-05：首屏判定与形变超线数（status_scan._verdict 的同一份派生）
+            "verdict": a.get("verdict"),
+            "deform": a.get("deform"),
         })
     return {"assets": assets, "doc": doc, "global_adrs": doc.get("global_adrs") or []}
 
@@ -701,7 +704,7 @@ def block_guard(root: Path, name: str, have: str, want: str) -> str:
 # fact 字段 → 取值函数
 FACT_FIELDS = {
     "tri", "joints", "status", "glb", "blend", "known_limits_n", "morph",
-    "face_ratio",
+    "face_ratio", "verdict", "deform",
 }
 
 
@@ -723,7 +726,14 @@ def _render_fact(root: Path, truth: dict, key: str) -> str:
     if field == "joints":
         return str(hit["joints"]) if hit["joints"] else "—"
     if field == "status":
-        return hit["status"] or ("素材" if hit.get("material") else "未出库")
+        # 未出库的 S1 件台账里也常有 status=PASS——那是 S3 白模闸的 PASS（蕾娜/所长/百可花/静羽），
+        # 写进「状态」读起来就是「这件过了」。指针 <S4 一律写「未出库」，素材标记优先。
+        if hit.get("material"):
+            return "素材"
+        ptr = hit.get("pointer")
+        if ptr is not None and ptr < 4:
+            return "未出库"
+        return hit["status"] or "未出库"
     if field == "glb":
         return Path(glb_raw["raw"]).name if glb_raw.get("raw") else "—"
     if field == "blend":
@@ -737,6 +747,13 @@ def _render_fact(root: Path, truth: dict, key: str) -> str:
         if not (hit["tri"] and hit["joints"]):
             return "—"
         return f"{hit['tri'] / hit['joints']:,.0f}"
+    if field == "verdict":
+        return hit.get("verdict") or "—"
+    if field == "deform":
+        d = hit.get("deform") or {}
+        if not d:
+            return "未测"
+        return f"{d['failed_poses']}/{d['poses_run']} 超线（{d['fail_ratio']:.0%}）"
     return f"«未知字段：{field}»"
 
 
@@ -755,7 +772,10 @@ def _targets(root: Path) -> list[Path]:
     skip_parts = {"_rigcheck", ".git", "upstream", "node_modules", "venv", ".venv",
                   "rigcheck-assets", "rigcheck-binding", "rigcheck-dist", "rigcheck-open"}
     for p in sorted(root.glob("**/*.md")):
-        if skip_parts & set(p.parts):
+        # 相对 root 判跳过：root 本身就在 rigcheck-dist/ 里时，绝对路径 parts 必含
+        # "rigcheck-dist" ⇒ 整棵树被判「嵌套仓」跳过，各仓自己的 说明.md 永远没人查
+        # （2026-12-05 实测：table rigcheck-dist 报 0，实际 127 个 fact 里 25 个已漂）。
+        if skip_parts & set(p.relative_to(root).parts):
             continue
         if p not in out:
             out.append(p)

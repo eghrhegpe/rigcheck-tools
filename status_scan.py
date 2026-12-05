@@ -1047,6 +1047,8 @@ def _collect_judgement(ctx):
     #    **黄旗不是红闸**：判据一改，旧读数的**数值**仍然有效，过期的只是**判词**
     #    （红绿是交付口径，黄旗是信息位）——另开硬红闸会重犯「8/8 全红」的病。
     _checks = (data or {}).get("checks") or {}
+    # 结构闸判词单独留一格：首屏判定要写「结构 PASS ｜ 形变 61% 超线」，不能把两者混成一个词。
+    rec["gate_verdict"] = (_checks.get("glb_gate") or {}).get("verdict") or "—"
     # 每个冻结块 → 它可能来自哪个判据文件（同一份读数有多个生产者时都认）
     _rev_srcs = {
         "glb_gate": ("glb_gate",),
@@ -1806,6 +1808,12 @@ def _collect_actions(ctx):
     # 判据顺序固定：BLOCKED/NOT_EVALUATED 先行，再看 VRM/贴图档，最后落 VALIDATED_WITH_LIMITS。
     # 语义与判据全文见 docs/737 §三；台账 R33-F3 销项引用本段。
     rec["status_class"] = _status_class(rec, data)
+    # ── 首屏判定（2026-12-05）：PASS 不单独出现，形变超线必须进标签 ──────────
+    # 交付 status 只有 PASS / PASS_WITH_LIMITS，8/8 交付件都是后者而形变实测 32%~76%
+    # 姿态超线——`PASS` 前缀把「缺陷已登记」读成「通过」（docs/1005 §一）。
+    # 这里只派生显示用字段，不改 asset.json 的 status（冻结事实不动）。
+    rec["deform"] = _deform_summary(data)
+    rec["verdict"] = _verdict(rec, data)
     ctx.absorb(locals())   # 本段赋值过的共享字段送回 ctx
 
 
@@ -1868,6 +1876,53 @@ def _status_class(rec, data):
             return "VALIDATED_WITH_LIMITS"
         return "RIGGED_INTERMEDIATE"
     return st  # PASS 原样透出
+
+
+def _deform_summary(data):
+    """形变闸门的可读摘要（只读 asset.json 的 checks.deform_probe，docs/1005 §一）。
+
+    没有读数返回 None——「没测」和「测了全绿」是两回事，显示层必须分得开。
+    """
+    if not data:
+        return None
+    ch = ((data.get("checks") or {}).get("deform_probe")) or {}
+    poses = ch.get("poses_run") or 0
+    if not poses:
+        return None
+    failed = ch.get("failed_poses") or 0
+    return {
+        "poses_run": poses,
+        "failed_poses": failed,
+        "fail_ratio": failed / poses,
+        "gate_mm": ch.get("gate_mm"),
+        "peak_mm": ch.get("peak_mm"),
+        "over_total": ch.get("over_total"),
+        "verdict": "DEFORM_FAIL_KNOWN" if failed else "DEFORM_CLEAN",
+    }
+
+
+def _verdict(rec, data):
+    """首屏判定：**任何分支都不返回裸 PASS**（2026-12-05 锐评口径）。
+
+    - NOT_DELIVERED        没 asset.json（S1 素材，别用 S3 闸的 PASS 冒充）
+    - BLOCKED              闸门/绑定硬伤
+    - S3_PASS / S3_PASS_WITH_LIMITS  指针 <S4：只过了白模闸，还没绑
+    - DEFORM_FAIL_KNOWN    已交付但单骨姿态超线（缺陷已登记 ≠ 可用）
+    - PASS                 已交付且形变读数全绿
+    - PASS_NO_DEFORM       已交付但形变没测（不许当成全绿）
+    """
+    if data is None or not rec.get("status"):
+        return "NOT_DELIVERED"
+    st = rec.get("status")
+    if st == "BLOCKED":
+        return "BLOCKED"
+    ptr = rec.get("pointer")
+    if ptr is not None and ptr < 4:
+        return "S3_PASS_WITH_LIMITS" if st == "PASS_WITH_LIMITS" else "S3_PASS"
+    d = _deform_summary(data)
+    if d is None:
+        return "PASS_NO_DEFORM"
+    return "DEFORM_FAIL_KNOWN" if d["failed_poses"] else "PASS"
 
 
 # ── 文档悬空指针：扫 AGENTS.md / docs/*.md / 说明.md 里的交付路径引用 ──
@@ -2167,12 +2222,16 @@ def render(doc: dict) -> str:
     if doc.get("binding_root"):
         p(f"  绑定根：{doc['binding_root']}（交付指针第三、四个候选）")
     p("")
-    p(_pad("资产", 30) + _pad("指针", 5) + _pad("证据", 12) + _pad("status", 18)
-      + _pad("交付", 6) + "红/黄")
+    p(_pad("资产", 30) + _pad("指针", 5) + _pad("证据", 12) + _pad("判定", 22)
+      + _pad("形变超线", 14) + _pad("交付", 8) + "红/黄")
     for a in doc["assets"]:
         ptr = f"S{a['pointer']}" if a.get("pointer") is not None else "—"
         ev = "·".join(f"S{x}" for x in a.get("evidence") or []) or "—"
         st = a.get("status") or "—"
+        vd = a.get("verdict") or st
+        _df = a.get("deform") or {}
+        dfm = (f"{_df['failed_poses']}/{_df['poses_run']} {_df['fail_ratio']:.0%}"
+               if _df else ("未测" if a.get("status") else "—"))
         fexp = a.get("files") or {}
         ofexp = a.get("outfit_files") or {}
         _slots = [fexp.get(k) or {} for k in ("blend", "glb")]
@@ -2196,8 +2255,11 @@ def render(doc: dict) -> str:
             deliv = "在"
         nr = sum(1 for f in a["flags"] if f["level"] == "red")
         ny = sum(1 for f in a["flags"] if f["level"] == "yellow")
-        p(_pad(a["dir"], 30) + _pad(ptr, 5) + _pad(ev, 12) + _pad(st, 18)
-          + _pad(deliv, 6) + f"{nr}/{ny}")
+        p(_pad(a["dir"], 30) + _pad(ptr, 5) + _pad(ev, 12) + _pad(vd, 22) + _pad(dfm, 14)
+          + _pad(deliv, 8) + f"{nr}/{ny}")
+    p("")
+    p("判定口径：DEFORM_FAIL_KNOWN=结构过闸但单骨姿态超线（缺陷已登记 ≠ 可用）｜"
+      "S3_*=只过白模闸｜PASS=形变全绿｜PASS_NO_DEFORM=没测")
     if doc["other_dirs"]:
         p("\n非资产目录: " + "  ".join(doc["other_dirs"]))
 

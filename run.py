@@ -289,7 +289,8 @@ def summarise_gate(path: Path) -> tuple[str, int, int]:
 
 
 def cmd_gate(a) -> int:
-    out = Path(a.out) if a.out else REPORTS / "gate.json"
+    # 根级冻结（`218`）：默认读数落 legacy/，别再往 reports/ 根级丢散件（toollint 会红）
+    out = Path(a.out) if a.out else REPORTS / "legacy" / "gate.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     # 147 A3：与 cmd_deliver 同款的 R21-F4 护栏——开跑前删旧报告（崩溃 = 不产出新文件，
     # 旧读数不得顶替本轮），rc≥2 或报告缺失一律按崩溃处理（脚本抛异常时子进程可能以
@@ -305,6 +306,33 @@ def cmd_gate(a) -> int:
     verdict, ok, bad = summarise_gate(out)
     print(f"  结构闸门 {verdict}：PASS {ok} / FAIL {bad}  → {out}")
     return 1 if bad else 0
+
+
+def cmd_morph(a) -> int:
+    """形态键探针：把"点了没反应"这类退化挡在命令行上，不进结构闸门（morph 不属于绑定结构）。"""
+    from glb_morph_peek import probe_morphs, parse_expect, GlbError, REV
+    path = Path(a.path)
+    if not path.exists() or path.is_dir() or path.suffix.lower() != ".glb":
+        print(f"用法错误：morph 只接受存在的单个 .glb，收到 {path}", file=sys.stderr)
+        return 2
+    try:
+        r = probe_morphs(path, parse_expect(a.expect))
+    except (GlbError, ValueError) as e:
+        print(f"用法错误：{e}", file=sys.stderr)
+        return 2
+    if a.out:
+        Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(a.out).write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"== 形态键探针 {path.name} (rev {REV}) ==")
+    for row in r["rows"]:
+        if row["targets"]:
+            print(f"  {row['name']:<14} prims={row['prims']:<3} keys={row['keys']}")
+    for f in r["findings"]:
+        print(f"  {f['level']:<4} {f['code']:<22} {f['mesh']}: {f['msg']}")
+    nf = len([f for f in r["findings"] if f["level"] == "FAIL"])
+    nw = len([f for f in r["findings"] if f["level"] == "WARN"])
+    print(f"  判读 {r['verdict']}（FAIL {nf} / WARN {nw}）")
+    return 1 if nf else 0
 
 
 def cmd_texture(a) -> int:
@@ -605,12 +633,103 @@ def cmd_audit(a) -> int:
     return rc
 
 
+def cmd_controls(a) -> int:
+    """控制骨口径形变复测（docs/763）：摆 `DEF-x → x_fk` 驱动骨，不摆 DEF 骨本身。
+
+    与 `audit` / `where` 的分工：`where` 查单骨单轴最坏的边（要 `.blend`、要能摆），
+    本命令跑**整轮姿态**给出失败率，用于回答「换成真实姿态路径，56% 还成不成立」。
+    """
+    argv = ["--out", a.out, "--deg", str(a.deg), "--top", str(a.top)]
+    if a.bones:
+        argv += ["--bones", a.bones]
+    p = run_blender(_script("deform_controls_sweep"), argv, blend=a.blend,
+                    keep=("CONTROLS_SWEEP", " via "), verbose=a.verbose)
+    return min(p.returncode, 1) if p.returncode < 2 else p.returncode
+
+
+def cmd_playback(a) -> int:
+    """动作播后体检（docs/764）：按存盘 IK_FK 播一遍，报腿/臂/脚摆，可用 `--fix` 修 IK 模式。
+
+    与 `probe_deform` / `controls` 的分工：那两个量**摆出来的形变**（单骨单轴），
+    本命令量**动作播出来的位移**——回答「这段 idle/walk 到底动没动、脚抬没抬」。
+    2026-12-05 用它查出丛雨/芳乃/芦花三件 `walk_cycle` 脚摆 0.0mm（存盘 IK_FK=0.0）。
+    """
+    argv = ["--clip", a.clip, "--out", a.out] if a.out else ["--clip", a.clip]
+    if a.fix:
+        argv += ["--fix", "--write", a.write]
+    if a.strict:
+        argv += ["--strict"]
+    p = run_blender(_script("anim_playback"), argv, blend=a.blend,
+                    keep=("ARM ", "CLIP ", "AFTER ", "FIX "), verbose=a.verbose)
+    return min(p.returncode, 1) if p.returncode < 2 else p.returncode
+
+
+def cmd_limits(a) -> int:
+    """动作可用性体检（docs/765）：关节角超限 / 左右同相 / 骨长拉伸 / 整段幅度。
+
+    与 `playback` 的分工：`playback` 答「动没动、脚抬没抬」，本命令答「动得对不对」。
+    2026-12-05 用它查出 6 件的 afraid/agree/angry 三段是**定格姿势**（幅度 0mm），
+    以及修好 IK_FK 后 walk 的膝 0..25°、相位 -0.68、骨长 0%（无角度限定问题）。
+    """
+    argv = []
+    if a.clip:
+        argv += ["--clip", a.clip]
+    if a.out:
+        argv += ["--out", a.out]
+    if a.strict:
+        argv += ["--strict"]
+    p = run_blender(_script("anim_limits"), argv, blend=a.blend,
+                    keep=("CLIP ",), verbose=a.verbose)
+    return min(p.returncode, 1) if p.returncode < 2 else p.returncode
+
+
+def cmd_walkgen(a) -> int:
+    """程序化步态生成（docs/766）：轨迹 + 数值 IK + 脚掌压平 + 圆周平滑。
+
+    与 `playback`/`limits` 的分工：那两个只读，回答「动没动、角度合不合规」；
+    本命令**新建** `walk_cycle_v2`（原 action 保留），把脚按轨迹摆到位。
+    2026-12-05 实测：脚掌俯仰 64° 摆在 0.5° 内、膝 0..40° 无反关节、骨长 0.00%。
+    """
+    argv = ["--stride", str(a.stride), "--lift", str(a.lift), "--frames", str(a.frames)]
+    if a.write:
+        argv += ["--write", a.write]
+    if a.drop_stills:
+        argv += ["--drop-stills"]
+    if a.out:
+        argv += ["--out", a.out]
+    p = run_blender(_script("anim_walkgen"), argv, blend=a.blend,
+                    keep=("KNEE_SIGN", "GEN ", "DROP_STILLS", "WROTE "), verbose=a.verbose)
+    return min(p.returncode, 1) if p.returncode < 2 else p.returncode
+
+
+def cmd_forensics(a) -> int:
+    """形变超线边归因：**不开 Blender**，直读 GLB，报「哪条边 / 两端权重 / 壳归属」（docs/760）。
+
+    与 `where`（Blender，按骨定位最坏边）不重复：`where` 要 `.blend`，而 8 件交付件
+    **只有 asset.json 的失败计数、没有 GLB、也没有边的身份**；本命令只吃 GLB，
+    用于回答「这条边为什么会撕」——两端顶点、top3 权重、权重缺口、是否跨壳。
+    """
+    import deform_edge_forensics as fx
+    argv = ["--top", str(a.top), "--deg", str(a.deg)]
+    if a.bone:
+        argv += ["--bone", a.bone]
+    if a.max_poses:
+        argv += ["--max-poses", str(a.max_poses)]
+    if a.rows:
+        argv += ["--rows"]
+    if a.out:
+        argv += ["--out", a.out]
+    return fx.main([a.glb] + argv)
+
+
 def cmd_where(a) -> int:
     """指定骨/轴/角度定位最坏的边（147 A1）。R43-F7：补 --out 机读出口。"""
     print(f"\n== {a.bone} {a.axis}±{a.deg:g}° 最坏的边 ==")
     out = getattr(a, "out", None)
     p = run_blender(_script("worst_edges"),
                     ["--bone", a.bone, "--axis", a.axis, "--deg", a.deg, "--top", a.top]
+                    + (["--pure-weights"] if getattr(a, "pure_weights", False) else [])
+                    + (["--via-controls"] if getattr(a, "via_controls", False) else [])
                     + (["--out", out, "--quiet"] if out else []),
                     blend=a.blend, keep=None if out else _UNSET, verbose=a.verbose)
     return min(p.returncode, 1) if p.returncode < 2 else p.returncode
@@ -697,7 +816,21 @@ def cmd_brief(a) -> int:
     # 权威日记按「权威账本所在树」读（scan_asset 的 rec["diary"]），显示落点在哪本
     _diary = str(rec.get("diary") or (rec["dir"] + "/说明.md")).replace("\\", "/")
     _tag = "成品区" if _diary.startswith("rigcheck-dist/") else ("资源区" if _diary.startswith("rigcheck-assets/") else "")
-    print(f"阶段: 说明.md{f'（{_tag}）' if _tag else ''}→{ptr} | asset.json {rec.get('status') or ('素材（已标，不走验收）' if _mat else '—')}"
+    # 首屏判定（2026-12-05）：结构过闸 ≠ 可用；形变超线必须与结构判词分列，不再让 PASS 单独出现。
+    _vd = rec.get("verdict")
+    _df = rec.get("deform") or {}
+    if _vd:
+        if _df:
+            _peak = (f" ｜ 峰值 {_df['peak_mm']:.1f}mm / gate {_df['gate_mm']:.2f}mm"
+                     if _df.get("peak_mm") and _df.get("gate_mm") else "")
+            print(f"判定: {_vd} ｜ 结构 {rec.get('gate_verdict') or '—'} ｜ "
+                  f"形变 {_df['failed_poses']}/{_df['poses_run']} 超线（{_df['fail_ratio']:.0%}）{_peak}")
+        else:
+            print(f"判定: {_vd} ｜ 结构 {rec.get('gate_verdict') or '—'} ｜ 形变 未测")
+    _st_txt = rec.get("status") or ("素材（已标，不走验收）" if _mat else "—")
+    if rec.get("status") and ptr != "—" and (rec.get("pointer") or 0) < 4:
+        _st_txt += "（S3 白模闸，非交付判词）"
+    print(f"阶段: 说明.md{f'（{_tag}）' if _tag else ''}→{ptr} | asset.json {_st_txt}"
           f" @ {str(rec.get('generated') or '')[:16]}")
     _g = rec.get("stage_gen")
     if _g:
@@ -2187,6 +2320,13 @@ def main(argv=None) -> int:
     tx.add_argument("--out", help="机读读数落盘路径（可选）")
     tx.set_defaults(func=cmd_texture)
 
+    mo = sub.add_parser("morph", help="GLB 形态键探针：卡片件是否按约定带 target/键名/默认权重为 0（不开 Blender）",
+                        parents=[common])
+    mo.add_argument("path", nargs="?", default=".", help="单个 .glb 文件")
+    mo.add_argument("--expect", default="", help='name=key1,key2;name2=key（例 "eyelid_L=blink;mouth_inner=open,smile"）')
+    mo.add_argument("--out", help="机读读数落盘路径（可选）")
+    mo.set_defaults(func=cmd_morph)
+
     mp = sub.add_parser("multipart", help="原生多部件 GLB/OBJ：L0 结构闸 + 逐件 UV/岛/贴图/POT/小图/draw call（docs/751）",
                         parents=[common])
     mp.add_argument("path", nargs="?", default=".", help="单个 .glb / .obj 文件")
@@ -2255,7 +2395,60 @@ def main(argv=None) -> int:
     w.add_argument("--deg", type=float, default=15.0)
     w.add_argument("--top", type=int, default=6)
     w.add_argument("--out", help="机读读数落盘路径（可选）")
+    w.add_argument("--pure-weights", dest="pure_weights", action="store_true",
+                   help="静音约束只量权重（约束驱动的 DEF 骨摆不动时用，docs/762）")
+    w.add_argument("--via-controls", dest="via_controls", action="store_true",
+                   help="摆驱动控制骨（DEF-x → x_fk，必要时切 IK_FK=1），交付姿态口径（docs/762）")
     w.set_defaults(func=cmd_where)
+
+    cs = sub.add_parser("controls", help="控制骨口径形变复测：摆驱动骨跑整轮姿态（docs/763）",
+                        parents=[common])
+    cs.add_argument("--blend", required=True)
+    cs.add_argument("--out", required=True, help="机读读数落盘（JSON）")
+    cs.add_argument("--deg", type=float, default=45.0)
+    cs.add_argument("--bones", default="", help="只测这些骨（逗号分隔子串）")
+    cs.add_argument("--top", type=int, default=8)
+    cs.set_defaults(func=cmd_controls)
+
+    pb = sub.add_parser("playback", help="动作播后体检：腿/臂/脚摆 + IK_FK/slot 修复（docs/764）",
+                        parents=[common])
+    pb.add_argument("--blend", required=True)
+    pb.add_argument("--clip", default="idle,walk_cycle", help="逗号分隔的 action 子串")
+    pb.add_argument("--out", default=None, help="机读读数落盘（JSON）")
+    pb.add_argument("--fix", action="store_true", help="IK_FK→1.0 + slot 改名")
+    pb.add_argument("--write", default=None, help="--fix 的另存路径（必须显式给，不原地覆盖）")
+    pb.add_argument("--strict", action="store_true", help="有非 PLAYS 的 clip ⇒ 退出码 3")
+    pb.set_defaults(func=cmd_playback)
+
+    lm = sub.add_parser("limits", help="动作可用性体检：关节超限/同相/拉伸（docs/765）",
+                         parents=[common])
+    lm.add_argument("--blend", required=True)
+    lm.add_argument("--clip", default="", help="逗号分隔 action 子串；空=全部")
+    lm.add_argument("--out", default=None)
+    lm.add_argument("--strict", action="store_true", help="有非 OK ⇒ 退出码 3")
+    lm.set_defaults(func=cmd_limits)
+
+    wg = sub.add_parser("walkgen", help="程序化步态：轨迹+数值IK+脚掌压平（docs/766）",
+                         parents=[common])
+    wg.add_argument("--blend", required=True)
+    wg.add_argument("--write", default=None, help="另存路径（不给只算不落盘）")
+    wg.add_argument("--stride", type=float, default=300.0)
+    wg.add_argument("--lift", type=float, default=60.0)
+    wg.add_argument("--frames", type=int, default=60)
+    wg.add_argument("--drop-stills", dest="drop_stills", action="store_true",
+                    help="把幅度 <5mm 的定格动作改名 still_*")
+    wg.add_argument("--out", default=None)
+    wg.set_defaults(func=cmd_walkgen)
+
+    fe = sub.add_parser("forensics", help="形变超线边归因（GLB 直读，不开 Blender）", parents=[common])
+    fe.add_argument("--glb", required=True)
+    fe.add_argument("--bone", default=None, help="只测名字含该子串的骨")
+    fe.add_argument("--deg", type=float, default=45.0)
+    fe.add_argument("--top", type=int, default=15)
+    fe.add_argument("--max-poses", type=int, default=None)
+    fe.add_argument("--rows", action="store_true", help="JSON 保留全部姿态明细")
+    fe.add_argument("--out", default=None)
+    fe.set_defaults(func=cmd_forensics)
 
     br = sub.add_parser("brief", help="单资产简报：阶段指针/known_limits 全文/该读文档/.work 清单（只读，不开 Blender）",
                         parents=[common])

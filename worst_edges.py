@@ -14,6 +14,7 @@ R43-F7：`--out` 机读出口。此前唯一出口是 print，run.py 的 DIGEST 
 （R9-F2 收敛清单里漏掉的第 19 处变体；本变体不认纯开关、`--deg -45` 会吃掉负号）。
 """
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -33,7 +34,7 @@ def args():
     kv = parse_kv_argv()
     return (kv.get("bone", "chest"), kv.get("axis", "X"),
             float(kv.get("deg", 15)), int(kv.get("top", 8)),
-            kv.get("out"), "quiet" in kv)
+            kv.get("out"), "quiet" in kv, "pure-weights" in kv, "via-controls" in kv)
 
 
 def _world_co(ob, dg):
@@ -48,8 +49,34 @@ def _world_co(ob, dg):
     return co @ mw[:3, :3].T + mw[:3, 3]
 
 
+def control_chain(arm, bone_name, depth=4):
+    """沿 Copy Transforms 的 subtarget 上溯，找「真正能摆动的控制骨」。
+
+    Rigify 结构里 DEF 骨被 tweak 骨接管，tweak 又被 MCH/控制骨接管；直接写 DEF 骨的
+    rotation_euler 会被约束覆盖（2026-12-05 实测：丛雨 25 根 DEF 骨全 blocked）。
+    这里只做一件事：把「谁驱动我」这条链拉出来，交给调用方逐个试摆，
+    谁能真的让目标骨移动就用谁——不猜命名，不写死 rigify 规则。
+    """
+    chain, name, seen = [], bone_name, {bone_name}
+    for _ in range(depth):
+        pb = arm.pose.bones.get(name)
+        if pb is None:
+            break
+        nxt = None
+        for c in pb.constraints:
+            if c.type == "COPY_TRANSFORMS" and getattr(c, "subtarget", ""):
+                nxt = c.subtarget
+                break
+        if not nxt or nxt in seen:
+            break
+        chain.append(nxt)
+        seen.add(nxt)
+        name = nxt
+    return chain
+
+
 def main():
-    bone_name, axis, deg, top, out, quiet = args()
+    bone_name, axis, deg, top, out, quiet, pure, via = args()
     doc = {"tool_rev": WORST_EDGES_REV, "bone": bone_name, "axis": axis, "deg": deg, "top": top}
     arm = pick_armature()
     if arm is None:
@@ -107,11 +134,110 @@ def main():
     rest = {p["ob"].name: _world_co(p["ob"], dg) for p in parts}
 
     pb = arm.pose.bones[bone_name]
+    # 摆不动的骨必须当场判死（R45-F1，2026-12-05 实测）：
+    # 小春 obj-8K 重绑件的 DEF-spine 挂着 Copy Transforms + Stretch To（Rigify 结构，
+    # 控制骨驱动 DEF 骨），写 rotation_euler 会被约束当场覆盖 ⇒ 网格一动不动，
+    # 本脚本照旧打印 `>gate=0 (0.00%)`——一个**假全绿**。GLB 口径同一根骨真撕 298mm。
+    # 这与 probe_deform.pose_moved 同一类防护：分不清「摆不动」和「摆动了没超线」时，
+    # 读数会伪装成通过，所以宁可不给数。
+    if pure:
+        # 权重口径：把整条骨架的约束静音，只让「骨 × 权重」生效（对齐 GLB 的烘焙后状态）。
+        # 为什么需要：Rigify 结构的 DEF 骨被控制骨 Copy Transforms 接管，直接写
+        # rotation_euler 摆不动（2026-12-05 实测：丛雨 25 根 DEF 骨全 blocked）。
+        # 静音后量的是**权重本身**能撕多大，不等于交付姿态读数——所以横幅必须喊出来。
+        n_mute = 0
+        for p2 in arm.pose.bones:
+            for c in p2.constraints:
+                if not c.mute:
+                    c.mute = True
+                    n_mute += 1
+        bpy.context.view_layer.update()
+        if not quiet:
+            print(f"CONSTRAINTS_MUTED 静音 {n_mute} 条约束：读数=权重口径（非交付姿态，跨文件不可直接比）")
+        doc["pure_weights"] = True
+        doc["constraints_muted"] = n_mute
     e = [0.0, 0.0, 0.0]
     e["XYZ".index(axis)] = np.deg2rad(deg)
-    pb.rotation_euler = e
-    bpy.context.view_layer.update()
-    dg.update()
+    posed_via = bone_name
+    if via and not pure:
+        # 控制骨口径：沿 Copy Transforms 链逐个试摆，以「目标 DEF 骨真的动了」为准。
+        # 与 --pure-weights 的区别：约束还活着（Stretch To 的拉伸也在），读数更接近交付姿态，
+        # 但摆动的是控制骨，轴是**控制骨**的轴，不能和 DEF 骨轴的读数混着比。
+        # 控骨命名（Rigify 惯例）：DEF-upper_arm.L → upper_arm_fk.L；DEF-spine.001 → spine_fk.001
+        base = bone_name
+        for pre in ("DEF-", "ORG-", "MCH-"):
+            if base.startswith(pre):
+                base = base[len(pre):]
+                break
+        # 命名映射要认三种尾巴：`.L/.R`（upper_arm.L → upper_arm_fk.L）、
+        # 三位序号（spine.001 → spine_fk.001）、无尾巴（spine → spine_fk）。
+        # 早期只处理「序号」一种，导致小春那套无 DEF- 前缀的骨架 67 根骨全判不可摆。
+        m = re.match(r"^(.*?)(\.(?:L|R|\d{3}))?$", base)
+        stem, tail = (m.group(1), m.group(2) or "") if m else (base, "")
+        cands = [stem + "_fk" + tail]
+        if tail and tail not in (".L", ".R"):
+            cands.append(stem + "_fk")
+        cands = [c for c in cands if c in arm.pose.bones] + control_chain(arm, bone_name) + [bone_name]
+        seen = []
+        for c in cands:
+            if c not in seen:
+                seen.append(c)
+        cands = seen
+        # Rigify 的 IK_FK 开关：0=IK（FK 控制骨被断开，摆它整套不动），1=FK。
+        # 今天在盘的 8 件都是 0.0（实测丛雨），所以「摆 FK 没反应」不是坏骨，是模式不对。
+        switched = []
+        for p3 in arm.pose.bones:
+            if "IK_FK" in p3 and abs(float(p3["IK_FK"])) < 0.5:
+                p3["IK_FK"] = 1.0
+                switched.append(p3.name)
+        if switched:
+            bpy.context.view_layer.update()
+            if not quiet:
+                print(f"IK_FK→1.0（{len(switched)} 个开关）：切到 FK 模式再摆控制骨")
+            doc["ik_fk_switched"] = switched
+        hit = None
+        for cand in cands:
+            cpb = arm.pose.bones.get(cand)
+            if cpb is None:
+                continue
+            clear_pose(arm)
+            bpy.context.view_layer.update()
+            base_mat = np.array(pb.matrix, dtype=np.float64).copy()
+            cpb.rotation_euler = e
+            bpy.context.view_layer.update()
+            if float(np.abs(np.array(pb.matrix, dtype=np.float64) - base_mat).max()) > 1e-5:
+                hit = cand
+                break
+        if hit is None:
+            print(f"NO_CONTROL_MOVES {bone_name}：上溯 {len(cands) - 1} 根控制骨都摆不动")
+            return 3
+        posed_via = hit
+        doc["posed_via"] = hit
+        doc["control_chain"] = cands[:-1]
+        if not quiet:
+            print(f"POSED_VIA {hit}（驱动 {bone_name}；链 { ' → '.join(cands) }）")
+        clear_pose(arm)
+        bpy.context.view_layer.update()
+        arm.pose.bones[hit].rotation_euler = e
+        bpy.context.view_layer.update()
+        dg.update()
+        rest_mat = base_mat
+    else:
+        rest_mat = np.array(pb.matrix, dtype=np.float64).copy()
+        pb.rotation_euler = e
+        bpy.context.view_layer.update()
+        dg.update()
+    moved = float(np.abs(np.array(pb.matrix, dtype=np.float64) - rest_mat).max())
+    if moved < 1e-5:
+        cons = ", ".join(f"{c.name}({c.type})" for c in pb.constraints) or "无约束"
+        doc.update({"blocked_by_constraints": True, "bone_matrix_delta": 0.0,
+                    "constraints": [c.type for c in pb.constraints]})
+        print(f"BONE_BLOCKED {bone_name} {axis}{deg:+g}°：姿态被约束接管（{cons}），骨未移动")
+        print("摆不动 ≠ 没超线；本姿态读数作废（对照 probe_deform 的 blocked 口径）")
+        if out:
+            Path(out).write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+        print("BLOCKED_BY_CONSTRAINTS")
+        return 3
 
     signed, deltas, dom_all, ed_all, mesh_of, part_of = [], [], [], [], [], []
     off = 0
