@@ -35,7 +35,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from riglib import (bind_action, clear_pose, iter_fcurves, mesh_children,  # noqa: E402
-                    pick_armature)
+                    pick_armature, world_co)
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
 ensure_utf8_stdio()
@@ -88,19 +88,9 @@ def _args(argv):
 
 def _mesh_points(meshes):
     """所有网格的世界坐标快照。"""
-    out = []
     dg = bpy.context.evaluated_depsgraph_get()
     dg.update()
-    for ob in meshes:
-        eo = ob.evaluated_get(dg)
-        me = eo.to_mesh()
-        co = np.empty(len(me.vertices) * 3, dtype=np.float64)
-        me.vertices.foreach_get("co", co)
-        eo.to_mesh_clear()
-        co = co.reshape(-1, 3)
-        mw = np.array(ob.matrix_world, dtype=np.float64)
-        out.append(co @ mw[:3, :3].T + mw[:3, 3])
-    return np.concatenate(out, axis=0)
+    return np.concatenate([world_co(ob, dg) for ob in meshes], axis=0)
 
 
 def _vertex_zones(meshes):

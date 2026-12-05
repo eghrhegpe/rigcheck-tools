@@ -24,7 +24,7 @@ from mathutils import Matrix  # noqa: F401  （留作摆姿扩展；当前 rotat
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from riglib import (clear_pose, edge_lengths, mesh_children,  # noqa: E402
-                    neutralize_double_deform, pick_armature)
+                    neutralize_double_deform, pick_armature, world_co as _world_co)
 from rigcheck_util import edge_delta_mm, gate_mm, parse_kv_argv  # noqa: E402
 
 WORST_EDGES_REV = 1   # 判据版本（随 --out 读数固化，R43-F7）
@@ -35,18 +35,6 @@ def args():
     return (kv.get("bone", "chest"), kv.get("axis", "X"),
             float(kv.get("deg", 15)), int(kv.get("top", 8)),
             kv.get("out"), "quiet" in kv, "pure-weights" in kv, "via-controls" in kv)
-
-
-def _world_co(ob, dg):
-    """evaluated mesh 的世界坐标顶点（numpy Nx3）"""
-    eo = ob.evaluated_get(dg)
-    me = eo.to_mesh()
-    co = np.empty(len(me.vertices) * 3, dtype=np.float64)
-    me.vertices.foreach_get("co", co)
-    eo.to_mesh_clear()
-    co = co.reshape(-1, 3)
-    mw = np.array(ob.matrix_world, dtype=np.float64)
-    return co @ mw[:3, :3].T + mw[:3, 3]
 
 
 def control_chain(arm, bone_name, depth=4):

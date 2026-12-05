@@ -23,20 +23,9 @@ sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(_
 from weight_util import dominant, group_names  # noqa: E402
 
 from riglib import (clear_pose, edge_lengths, iter_fcurves, mesh_children,  # noqa: E402
-                    nla_action_map, neutralize_double_deform, pick_armature, solo_action)
+                    nla_action_map, neutralize_double_deform, pick_armature, solo_action,
+                    world_co as _world_co)
 from rigcheck_util import edge_delta_mm, parse_kv_argv as opts, gate_mm  # noqa: E402
-
-
-def _world_co(ob, dg):
-    """evaluated mesh 的世界坐标顶点（numpy Nx3）——同 worst_edges._world_co。"""
-    eo = ob.evaluated_get(dg)
-    me = eo.to_mesh()
-    co = np.empty(len(me.vertices) * 3, dtype=np.float64)
-    me.vertices.foreach_get("co", co)
-    eo.to_mesh_clear()
-    co = co.reshape(-1, 3)
-    mw = np.array(ob.matrix_world, dtype=np.float64)
-    return co @ mw[:3, :3].T + mw[:3, 3]
 
 
 def main(argv=None):

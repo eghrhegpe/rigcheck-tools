@@ -50,6 +50,21 @@ def rest_coords(ob):
     return co.reshape(-1, 3)
 
 
+def world_co(ob, dg):
+    """求值后网格的世界坐标顶点（Nx3，float64）。
+
+    4 个脚本各抄过一遍（frame_worst / worst_edges / anim_playback /
+    deform_controls_sweep）：`evaluated_get → to_mesh → foreach_get("co") →
+    to_mesh_clear → 乘 matrix_world`。漏掉 to_mesh_clear 会一直挂着求值网格。
+    """
+    eo = ob.evaluated_get(dg)
+    me = eo.to_mesh()
+    co = np.empty(len(me.vertices) * 3, dtype=np.float64)
+    me.vertices.foreach_get("co", co)
+    eo.to_mesh_clear()
+    return xform(ob.matrix_world, co.reshape(-1, 3))
+
+
 def rest_arrays(ob):
     """rest 空间的顶点坐标与边索引（numpy）"""
     me = ob.data

@@ -1676,6 +1676,20 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
             finally:
                 vs.ROOT = old
 
+    def test_world_co_single_source(self):
+        """求值网格世界坐标只许有 riglib.world_co 一份（2026-12-06 扫描器抓到 4 处）。
+
+        旧形状：`evaluated_get → to_mesh → foreach_get("co") → to_mesh_clear → @matrix_world`
+        在 frame_worst / worst_edges / anim_playback / deform_controls_sweep 各抄一遍。
+        """
+        for f in sorted(HERE.glob("*.py")):
+            if f.name in ("riglib.py",) or f.name.startswith("test_"):
+                continue
+            src = f.read_text(encoding="utf-8", errors="ignore")
+            self.assertNotIn('foreach_get("co", co)\n    eo.to_mesh_clear()', src,
+                             f"{f.name} 又内联了一份求值网格世界坐标，改用 riglib.world_co")
+        self.assertIn("def world_co(ob, dg)", (HERE / "riglib.py").read_text(encoding="utf-8"))
+
     def test_viewer_paths_single_source(self):
         """路径解析单源：不许再有 `ROOT/<资产>` 式拼接（R42-F1 的复发闸）。"""
         src = (HERE / "viewer_serve.py").read_text(encoding="utf-8")

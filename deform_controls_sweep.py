@@ -26,7 +26,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from riglib import (clear_pose, edge_lengths, mesh_children,  # noqa: E402
-                    neutralize_double_deform, pick_armature)
+                    neutralize_double_deform, pick_armature, world_co)
 from rigcheck_util import ensure_utf8_stdio, gate_mm  # noqa: E402
 
 ensure_utf8_stdio()
@@ -85,17 +85,6 @@ def control_candidates(arm, bone_name, depth=4):
         if c not in out:
             out.append(c)
     return out
-
-
-def world_co(ob, dg):
-    eo = ob.evaluated_get(dg)
-    me = eo.to_mesh()
-    co = np.empty(len(me.vertices) * 3, dtype=np.float64)
-    me.vertices.foreach_get("co", co)
-    eo.to_mesh_clear()
-    co = co.reshape(-1, 3)
-    mw = np.array(ob.matrix_world, dtype=np.float64)
-    return co @ mw[:3, :3].T + mw[:3, 3]
 
 
 def main(argv=None):
