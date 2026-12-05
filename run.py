@@ -305,7 +305,26 @@ def cmd_gate(a) -> int:
         return 2
     verdict, ok, bad = summarise_gate(out)
     print(f"  结构闸门 {verdict}：PASS {ok} / FAIL {bad}  → {out}")
-    return 1 if bad else 0
+    rc = 1 if bad else 0
+    # 可选的形态键探针：结构闸门管不到 morph（丢 target / 默认权重非 0 都会静默退化成"点了没反应"），
+    # 交付时并联跑一遍。不传 --morph-expect 就完全不影响老资产的老闸门行为。
+    if a.morph_expect:
+        from glb_morph_peek import probe_morphs, parse_expect, GlbError
+        try:
+            mr = probe_morphs(a.path, parse_expect(a.morph_expect))
+        except (GlbError, ValueError) as e:
+            print(f"  形态键探针 用法错误：{e}", file=sys.stderr)
+            return 2
+        mout = out.with_name(out.stem + "_morph.json")
+        mout.write_text(json.dumps(mr, ensure_ascii=False, indent=1), encoding="utf-8")
+        nf = len([f for f in mr["findings"] if f["level"] == "FAIL"])
+        nw = len([f for f in mr["findings"] if f["level"] == "WARN"])
+        for f in mr["findings"]:
+            print(f"  {f['level']:<4} {f['code']:<22} {f['mesh']}: {f['msg']}")
+        print(f"  形态键探针 {mr['verdict']}：FAIL {nf} / WARN {nw}  → {mout}")
+        if nf:
+            rc = 1
+    return rc
 
 
 def cmd_morph(a) -> int:
@@ -2309,9 +2328,11 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="run.py", description="3D 资产出库链路编排", parents=[common])
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    g = sub.add_parser("gate", help="GLB 结构闸门", parents=[common])
+    g = sub.add_parser("gate", help="GLB 结构闸门（可选并联形态键探针：--morph-expect）", parents=[common])
     g.add_argument("path", nargs="?", default=".")
     g.add_argument("--out")
+    g.add_argument("--morph-expect", default="",
+                   help='并联形态键探针：name=key1,key2;name2=key（给了才跑；空=只跑结构闸门）')
     g.set_defaults(func=cmd_gate)
 
     tx = sub.add_parser("texture", help="贴图/材质结构检查：PBR 槽位/外链闭合/尺寸·2的幂·材质数（docs/210 第一刀）",
