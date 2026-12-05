@@ -40,7 +40,7 @@ EXTRA = "补充参考"            # 手办图、细节特写、表情、其他�
 POOL = "选稿池"              # 选服装阶段的候选立绘（资产级）
 NON_INPUT = (SHEET, PARTS, EXTRA, POOL, ART, ART_OLD)
 KNOWN_SUBDIRS = (ART, ART_OLD, VIEW, VIEW_OLD, SHEET, PARTS, EXTRA, "手办图", "三视图",
-                 "tpose", "t-pose")
+                 "tpose", "t-pose", "设定集")   # 设定集：资产级资料页，若下沉进参考图也不算怪名
 IMG_EXT = (".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp")
 
 

@@ -95,6 +95,10 @@ def _layout_scan(d: Path) -> dict:
             continue                    # 交付目录是标准形状，不判
         if n == LAYOUT_STD_REF_DIR:
             continue                    # 参考图槽位目录（存储 v2 权威层，docs/138）：标准形状，不判
+        if n in (slots.ARTBOOK, slots.POOL):
+            # 资产级参考区（docs/138 补记）：设定集=官方设定资料页（跨服装、非生成输入），
+            # 选稿池=选服装候选立绘。两者都住在资产根、不是服装层，收纳的只有图。
+            continue
         if _is_outfit_dir(dd):
             continue                    # 服装层目录（docs/138）：内含 参考图/ 或 绑定成品/ 或模型目录
         if n.startswith(("dbg_", "diag_")):
