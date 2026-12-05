@@ -32,6 +32,7 @@ import blender_path  # noqa: E402
 import part_peek  # noqa: E402
 import genintake  # noqa: E402
 import toollint  # noqa: E402
+import docs_lint  # noqa: E402
 
 
 # ───────────────────────── status_scan ─────────────────────────
@@ -2688,6 +2689,50 @@ class TestViewerContractFixture(unittest.TestCase):
         self.assertTrue(e["fixture"])
         self.assertGreater(e["poses"], 0, "poses 为 0 时完整 contract 仍会挂在「没有可用读数」")
         self.assertTrue(e["file"].startswith("/_rigcheck/testdata/viewer_fixture/"))
+
+
+class TestDocsLintCli(unittest.TestCase):
+    """docs_lint 的两个哑巴缺陷（12-05 补 CI 时撞出来的）。
+
+    ① `__main__` 调 `main()` 不给 argv，而 `main(argv)` 一直拿 `argv[0]` 当根目录
+       → `python docs_lint.py main` 静默 lint 了 cwd，报「docs/README.md 不存在」。
+       参数被吃掉比报错更坏：看起来像仓坏了。
+    ② 资产仓在 CI 里是 sparse 检出（只落 `说明.md`），目录表检查必然全红，
+       而红的原因是「没有字节」，不是「声明错了」。现在显式跳过并打一行说明。
+    """
+
+    def _tree(self, d):
+        root = Path(d)
+        (root / "docs").mkdir()
+        (root / "docs" / "README.md").write_text("# 索引\n", encoding="utf-8")
+        asset = root / "rigcheck-assets" / "某件"
+        asset.mkdir(parents=True)
+        (asset / "说明.md").write_text(
+            "| 文件 | 说明 |\n|---|---|\n| `不存在.fbx` | 声明了一个盘上没有的文件 |\n",
+            encoding="utf-8")
+        return root
+
+    def test_root_arg_is_honoured(self):
+        """传根目录就必须查那个根，而不是 cwd。旧代码在仓根跑会返回 0（查了 cwd）。"""
+        with tempfile.TemporaryDirectory() as d:
+            empty = Path(d) / "空树"
+            empty.mkdir()
+            import contextlib, io
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = docs_lint.main([str(empty)])
+            self.assertEqual(rc, 1,
+                             "空树没有 docs/README.md，必须判 1——判 0 说明根参数被吃了")
+
+    def test_sparse_assets_skip_is_stated(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = self._tree(d)
+            problems, infos = docs_lint.lint(root)
+            self.assertTrue(any("不存在.fbx" in p for p in problems),
+                            f"完整树里声明不存在的文件必须报红：{problems}")
+            with mock.patch.dict(os.environ, {"RIGCHECK_DOCSLINT_SKIP_ASSETS": "1"}):
+                problems2, infos2 = docs_lint.lint(root)
+            self.assertFalse(any("不存在.fbx" in p for p in problems2))
+            self.assertTrue(any("跳过" in i for i in infos2), infos2)
 
 
 if __name__ == "__main__":
