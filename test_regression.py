@@ -3439,6 +3439,21 @@ class TestStatusSchema(unittest.TestCase):
             self.skipTest("账仓快照早于当前生产端；本地跑 run.py status . 后重跑即严查")
         self.assertEqual(errs, [], "\n".join(errs[:10]))
 
+    def test_snapshot_has_no_anonymous_asset(self):
+        """账里不许有「匿名资产」：asset 为空 / asset_id 为 '-' 的条目。
+
+        2026-12-06 事故：主仓根冒出一个未跟踪的 work/（三只 koharu_split_*.blend 散件），
+        `_is_asset_dir` 见顶层有 .blend 就判成资产，于是账里多了一条
+        `{dir:'work', asset_id:'-', status:null}`（`assets[]` 的身份字段是 asset_id，不是 asset）——
+        ①schema 快照两条红（status 期望 str 实得 null）
+        ②短名 `work` 进了规则 25 名字表，`joints_symcheck` / `tripo_anim_apply` 里
+          `.work` 这类路径字面量**一行未改**就假红。
+        散件已挪进 `.work/`；这条测试守住「匿名条目不许再进账」。
+        """
+        bad = [a.get("dir") for a in self._snapshot().get("assets", [])
+               if str(a.get("asset_id") or "-").strip() in ("", "-")]
+        self.assertEqual(bad, [], f"账里有匿名资产条目（dir 像资产但无账无 id）：{bad}")
+
     def test_missing_required_key(self):
         doc = self._doc()
         del doc["assets"][0]["dir"]

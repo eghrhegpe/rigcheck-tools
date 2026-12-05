@@ -273,8 +273,8 @@ def render_tint(arm, meshes, shot, outdir, tag, res=760):
             f = info["facing_vec"]
             front = np.array([float(f[0]), float(f[1]), 0.0])
             front /= np.linalg.norm(front)
-    except Exception:
-        pass
+    except Exception as e:              # facing 只是取景朝向，失败就用 -Y，但别静默
+        print(f"· facing 探测不可用，退回 -Y 正面：{type(e).__name__}: {e}")
     side = np.array([-front[1], front[0], 0.0])
     os.makedirs(outdir, exist_ok=True)
     outs = []

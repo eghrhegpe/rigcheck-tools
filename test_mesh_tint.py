@@ -12,10 +12,12 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 from mesh_tint import srgb_to_linear, _rgba  # noqa: E402
 
 
 def main() -> int:
+    ensure_utf8_stdio()
     bad = 0
 
     def check(name, cond):

@@ -299,6 +299,9 @@ def _has_mesh_dirs(d: Path, ext: str, files: list | None = None) -> list:
     return out
 
 
+SCRATCH_DIRS = {"work", "worktree"}      # 本地试验场，不是资产（见 _asset_dirs_in 注释）
+
+
 def _is_asset_dir(d: Path) -> bool:
     """资产目录判据。旧版对 9 个标记名各问一遍 `(d/m).exists() or _has_sub_dir(d,m)`，
     而 `_has_sub_dir` 每次重新 iterdir 整个目录 → 一个资产 18 次目录遍历（实测 2,663 次
@@ -2189,8 +2192,11 @@ def scan_tree(root: Path, invar: bool | None = None,
     _SHA_MANIFEST = None
 
     def _asset_dirs_in(r: Path):
+        # `work/` 是本地试验场（放 .blend 试跑），被 _is_asset_dir 的「有 .blend」那条认成资产后，
+        # 会进 status 名字表，让所有 `.work` 字面量都被规则 25 判成写死资产名（2026-12-06）。
         return [d for d in sorted(r.iterdir())
-                if d.is_dir() and not d.name.startswith(("_", ".")) and _is_asset_dir(d)]
+                if d.is_dir() and not d.name.startswith(("_", "."))
+                and d.name.lower() not in SCRATCH_DIRS and _is_asset_dir(d)]
 
     groups = [(root, _asset_dirs_in(root))]
     others = [d.name for d in sorted(root.iterdir())

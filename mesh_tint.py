@@ -83,11 +83,15 @@ def use_vertex_color(scene, flat=False):
     sh = scene.display.shading
     sh.color_type = "VERTEX"
     sh.light = "FLAT" if flat else "STUDIO"
+    # 用枚举先问一句，不靠 try/except 吞：老版本 Blender 没有 Standard 时要知道自己没切成
     try:
+        prop = scene.view_settings.bl_rna.properties["view_transform"]
+        ok = "Standard" in [i.identifier for i in prop.enum_items]
+    except (KeyError, AttributeError):
+        ok = True                      # 拿不到枚举就别挡道，按原样赋
+    if ok:
         scene.view_settings.view_transform = "Standard"
         scene.view_settings.look = "None"
-    except Exception:
-        pass
 
 
 def restore_material_color(scene):

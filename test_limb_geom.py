@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from limb_geom import (  # noqa: E402
     side_of, bare, split_bone, heat, project, bary_grid, frame_scale,
 )
+from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
 CASES = []
 
@@ -95,6 +96,7 @@ def test_bary_grid_size():
 
 
 def main() -> int:
+    ensure_utf8_stdio()
     bad = 0
     for fn in CASES:
         try:
