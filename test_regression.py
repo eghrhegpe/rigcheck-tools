@@ -3152,6 +3152,71 @@ class TestViewerPostEndpoints(unittest.TestCase):
             self.assertFalse(body.get("registered"), body)
             self.assertIn("未落盘", body.get("note", ""), body)
 
+    def test_defect_requires_blender_with_actionable_hint(self):
+        """没配 Blender 时回 500，但必须给出「怎么配」——`RIGCHECK_BLENDER` 那条提示。
+
+        CI 里没有 Blender，所以这条路径在线上是**常态**而不是异常；只说「失败」，
+        用户只能猜。提示里三个候选路径来自 blender_path.py，别在这里重抄一份。
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            glb = Path(tmp) / "a.glb"
+            glb.write_bytes(b"glTF" + b"\0" * 28)
+            with mock.patch.object(viewer_serve, "BLENDER", None):
+                code, body = self._call("/api/defect", {"path": str(glb)})
+            self.assertEqual(code, 500, body)
+            self.assertIn("RIGCHECK_BLENDER", body["error"])
+
+    def test_defect_blender_failure_is_500_with_log_tail(self):
+        """Blender 跑挂了：500 + rc + 末 12 行日志；残件必须被清掉（不许旧读数冒充成功）。"""
+        from collections import namedtuple
+        R = namedtuple("R", "returncode stdout stderr")
+        with tempfile.TemporaryDirectory() as tmp:
+            glb = Path(tmp) / "a.glb"
+            glb.write_bytes(b"glTF" + b"\0" * 28)
+            out = viewer_serve.defect_out_path(str(glb), "defect", "a")
+            Path(out).parent.mkdir(parents=True, exist_ok=True)
+            Path(out).write_text('{"stale": true}', encoding="utf-8")   # 上一轮留下的假读数
+
+            lines = "\n".join(f"line{i}" for i in range(30))
+            with mock.patch.object(viewer_serve, "BLENDER", "/fake/blender"), \
+                 mock.patch.object(viewer_serve, "_run", return_value=R(1, lines, "")):
+                code, body = self._call("/api/defect", {"path": str(glb)})
+            self.assertEqual(code, 500, body)
+            self.assertFalse(body["ok"], body)
+            self.assertIn("rc=1", body["error"])
+            self.assertEqual(body["log"].count("\n"), 11, "只留末 12 行")
+            self.assertFalse(Path(out).exists(), "跑之前必须清旧件，否则旧的会被当新成功")
+
+    def test_defect_no_output_file_is_ok_false_not_500(self):
+        """rc=0 但没出文件 = 半截输出：回 200 + ok:false，而不是假装成功。
+
+        与上面的区别是「Blender 说自己成功了」——这时不能信 rc，只能信文件能不能整份解析。
+        """
+        from collections import namedtuple
+        R = namedtuple("R", "returncode stdout stderr")
+        with tempfile.TemporaryDirectory() as tmp:
+            glb = Path(tmp) / "a.glb"
+            glb.write_bytes(b"glTF" + b"\0" * 28)
+            with mock.patch.object(viewer_serve, "BLENDER", "/fake/blender"), \
+                 mock.patch.object(viewer_serve, "_run", return_value=R(0, "done", "")):
+                code, body = self._call("/api/defect", {"path": str(glb)})
+            self.assertEqual(code, 200, body)
+            self.assertFalse(body["ok"], body)
+            self.assertEqual(body["poses"], 0)
+
+    def test_defect_anim_mode_reports_its_own_failure(self):
+        """动作模式的失败文案必须说「动作导出」，不能和形变模式串台。"""
+        from collections import namedtuple
+        R = namedtuple("R", "returncode stdout stderr")
+        with tempfile.TemporaryDirectory() as tmp:
+            glb = Path(tmp) / "a.glb"
+            glb.write_bytes(b"glTF" + b"\0" * 28)
+            with mock.patch.object(viewer_serve, "BLENDER", "/fake/blender"), \
+                 mock.patch.object(viewer_serve, "_run", return_value=R(1, "", "boom")):
+                code, body = self._call("/api/defect", {"path": str(glb), "mode": "anim"})
+            self.assertEqual(code, 500, body)
+            self.assertIn("动作导出失败", body["error"])
+
     def test_new_asset_creates_scaffold_and_survives_status_failure(self):
         """`/api/new-asset` 成功路径：真建目录（子进程认 `RIGCHECK_ASSET_ROOT`）。
 
