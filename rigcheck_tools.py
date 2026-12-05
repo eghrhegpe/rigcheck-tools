@@ -59,6 +59,11 @@ TOOLS = {
         "file": "glb_to_obj.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "交付 GLB → 开发 OBJ（保留 UV）补缺 OBJ 的三问件；人工 blender -P 调用，非 run.py 子命令（docs/750）",
     },
+    "pack_textures": {
+        "file": "pack_textures.py", "runner": "blender_script", "digest": None, "entry": None,
+        "purpose": "贴图打包（R45）：把能解析的贴图 pack 进绑定工程 blend 并原路径重存，"
+                   "dist 自包含、clone 即能渲；--dry-run 报表 / --apply 打包+回读校验（docs/016）",
+    },
     "manifest": {
         "file": "manifest.py", "runner": "py", "digest": None, "entry": "deliver",
         "purpose": "闸门/探针读数 → asset.json 固化（known_limits/refs 坑见 AGENTS 出库节）",

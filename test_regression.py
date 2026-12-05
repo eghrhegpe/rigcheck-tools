@@ -2570,6 +2570,15 @@ class TestBrowserDiscovery(unittest.TestCase):
                     else:
                         os.environ[k] = v
 
+    def test_chrome_preferred_over_edge(self):
+        # runner 自带 microsoft-edge 158，在这个镜像里起不来（12-05 实测）；
+        # 顺序偏好是行为约定，不是口味——Chrome 系必须排在 Edge 之前。
+        m = self._mod()
+        names = list(m._BROWSER_NAMES)
+        first_chrome = min(names.index(n) for n in names if "chrome" in n or "chromium" in n)
+        first_edge = min(names.index(n) for n in names if "edge" in n)
+        self.assertLess(first_chrome, first_edge)
+
     def test_none_when_nothing_found(self):
         m = self._mod()
         old = {k: os.environ.get(k) for k in m._BROWSER_ENVS}
