@@ -100,6 +100,10 @@ TOOLS = {
         "digest": ("PIECE ", "NORMALS ", "FIXED ", "WROTE "), "entry": "normals",
         "purpose": "布片朝向体检：整片翻面 / 片内局部翻面 / 重复面（docs/780）",
     },
+    "bone_cover": {
+        "file": "bone_cover.py", "runner": "blender_file", "digest": ("COVER ",),
+        "doc": "docs/782", "what": "骨周围有没有皮：方位分桶覆盖率（单层壳也能判）",
+    },
     "bone_solid": {
         "file": "bone_solid.py", "runner": "blender_file", "digest": ("SOUP ", "BONE ", "SOLID "),
         "entry": "solid",

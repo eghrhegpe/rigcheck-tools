@@ -762,6 +762,26 @@ def cmd_solid(a) -> int:
     return min(p.returncode, 1) if p.returncode < 2 else p.returncode
 
 
+def cmd_cover(a) -> int:
+    """骨周围有没有皮：按方位分桶数「这一圈占了几成」（docs/782）。
+
+    与 `inside`/`solid` 的分工：`inside` 量「离最近表面多远」，`solid` 量「包住几层」，
+    但两者对**单层壳**都给不出分辨率——`inside` 在丛雨上手骨报 bare=-231mm 直接绿，
+    `solid` 只能报一个被正负抵消的 0。`cover` 只问「360° 里有几成方向站着皮」：
+    实测丛雨 `forearm.L` 半径 32mm 内只有 **3 个顶点**、cover=0.08；芦花 `hand.L` cover=1.00。
+    """
+    argv = []
+    if a.out:
+        argv += ["--out", a.out]
+    if a.bins:
+        argv += ["--bins", str(a.bins)]
+    if a.radius:
+        argv += ["--radius", str(a.radius)]
+    p = run_blender(_script("bone_cover"), argv, blend=a.blend,
+                    keep=("COVER ",), verbose=a.verbose)
+    return min(p.returncode, 1) if p.returncode < 2 else p.returncode
+
+
 def cmd_inside(a) -> int:
     """骨在不在皮里（docs/778）：骨段采样到最近表面的有符号距离。
 
@@ -2677,6 +2697,14 @@ def main(argv=None) -> int:
     bs.add_argument("--strict", action="store_true", help="有 OUT/THIN ⇒ 退出码 3")
     bs.set_defaults(func=cmd_solid)
 
+    bc = sub.add_parser("cover", help="骨周围有没有皮：方位分桶数覆盖率（docs/782，能判单层壳）",
+                        parents=[common])
+    bc.add_argument("--blend", required=True)
+    bc.add_argument("--out", default=None)
+    bc.add_argument("--bins", type=int, default=0, help="方位桶数（默认 12）")
+    bc.add_argument("--radius", type=float, default=None, help="固定半径 mm（默认按骨长自适应）")
+    bc.set_defaults(func=cmd_cover)
+
     bi = sub.add_parser("inside", help="骨在不在皮里：骨段采样到最近表面的有符号距离（docs/778）",
                         parents=[common])
     bi.add_argument("--blend", required=True)
@@ -2851,7 +2879,13 @@ def main(argv=None) -> int:
     tb = sub.add_parser("table", help="文档生成块：机器可导出片段的生成/校验（--write 重写 / 默认只报）",
                         parents=[common])
     tb.add_argument("path", nargs="?", default=".", help="仓库根")
-    tb.add_argument("--write", action="store_true", help="按现算结果重写所有 <!-- auto:xxx --> 块")
+    # --write 与 --check 互斥：前者改盘、后者只比对（CI 走 --check）。
+    # 默认（两个都不给）本来就等于 --check，但 docs 里到处写的是 `table --check`，
+    # 而 argparse 之前根本不认这个旗标——照文档敲命令会直接 usage 报错。
+    tb_g = tb.add_mutually_exclusive_group()
+    tb_g.add_argument("--write", action="store_true", help="按现算结果重写所有 <!-- auto:xxx --> 块")
+    tb_g.add_argument("--check", action="store_true",
+                      help="只比对不写（CI 用；默认行为，显式给出便于流水线自证）")
     tb.add_argument("--allow-shrink", action="store_true",
                     help="允许「数据行数掉一半以上/真源不在盘」的覆盖（仅资产退役时用，默认拒写）")
     tb.set_defaults(func=cmd_table)
