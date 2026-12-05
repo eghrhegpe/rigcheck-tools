@@ -2894,7 +2894,8 @@ class TestCliJsonContract(unittest.TestCase):
     WIRED = ["e1_gate", "head_split_scan", "redraw_candidates",
              "parts_tab_check", "dimension_check", "vtabs_config_check",
              "render_registry_check", "tab_insights_check",
-             "variant_selection_check", "variant_redesign_check", "normalize_asset_paths"]
+             "variant_selection_check", "variant_redesign_check", "normalize_asset_paths",
+             "arp_headless_patch", "e1_synthetic_test"]
     # 没接 --json 但**已经有落盘件**：hy31_bind_lab 写 summary.json + summary.csv，
     # 机器读得动，不需要再加一层。列在这里是为了让「谁还没接」这件事有个明确答案。
     ALREADY_WRITES = ["hy31_bind_lab"]
@@ -2939,6 +2940,56 @@ class TestCliJsonContract(unittest.TestCase):
             self.assertFalse(doc["entries"][0]["dry_run"])
             self.assertEqual(json.loads(aj.read_text(encoding="utf-8"))["files"]["blend"],
                              "某资产/a.blend")
+
+    def test_arp_patch_reports_structured_steps_and_is_idempotent(self):
+        """`arp_headless_patch --json`：两步各自的状态要能机器读，第二次必须 `already`。
+
+        此前它 print 的是「auto_rig: 已打 2 处」这种人话——幂等补丁打了没有、哪一步
+        没找到片段，只能人看终端。结构化之后 run.py / 账本才有东西可引。
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "auto_rig_pro" / "src"
+            src.mkdir(parents=True)
+            (src / "reset_all_controllers.py").write_text(
+                "def reset_all_controllers():\n    pass\n\nreset_all_controllers()\n",
+                encoding="utf-8")
+            (src / "auto_rig.py").write_text(
+                "def f():\n    bpy.context.space_data.overlay.show_relationship_lines = False\n",
+                encoding="utf-8")
+            out = root / "r.json"
+            cmd = [sys.executable, str(HERE / "arp_headless_patch.py"), str(root), "--json", str(out)]
+            r1 = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r1.returncode, 0, r1.stderr)
+            d1 = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual([s["status"] for s in d1["steps"]], ["applied", "applied"], d1)
+            self.assertEqual(d1["verdict"], "PASS")
+            self.assertIn("headless_patch", (src / "auto_rig.py").read_text(encoding="utf-8"))
+
+            r2 = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r2.returncode, 0, r2.stderr)
+            d2 = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual([s["status"] for s in d2["steps"]], ["already", "already"], d2)
+
+    def test_e1_synthetic_records_every_case(self):
+        """`e1_synthetic_test --json`：12 个案例每个一条记录（stem/rc/命中行）。
+
+        它是**诊断批跑**，没有 PASS/FAIL 闸门语义——所以 JSON 里也不编一个 verdict，
+        只把「跑了哪些案例、退出码多少、命中了哪几行」记清楚。少一个案例 = 批跑漏跑。
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "e1.json"
+            r = subprocess.run([sys.executable, str(HERE / "e1_synthetic_test.py"), "--json", str(out)],
+                               capture_output=True, text=True, encoding="utf-8", timeout=300)
+            self.assertEqual(r.returncode, 0, (r.stderr or "")[-400:])
+            doc = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual(doc["case_count"], len(doc["cases"]))
+            self.assertGreaterEqual(doc["case_count"], 12)
+            for c in doc["cases"]:
+                self.assertIn("rc", c)
+                self.assertTrue(c["stem"])
+            stems = {c["stem"] for c in doc["cases"]}
+            self.assertIn("welded_shells", stems, "焊并合成案例必须在批跑里")
 
     def test_emit_json_echo_false_keeps_stdout_clean(self):
         """`tab_insights_check` 的 stdout 是人读的行：落盘时不能顺手打印 JSON。"""

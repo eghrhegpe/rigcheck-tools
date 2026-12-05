@@ -235,7 +235,16 @@ CASES = [case_baseline, case_no_feet, case_no_fingers, case_shattered,
 
 
 def main():
-    keep = "--keep" in sys.argv
+    argv = list(sys.argv[1:])
+    # `--json <path>`：这个脚本是多案例批跑，结论散在 stdout 的行里（"件数 / 可疑件 / ⚠"）。
+    # 落盘把「每个案例跑了哪条、退出码多少、命中了哪几行」变成一条记录——
+    # 它本身没有 PASS/FAIL 判定（是诊断批跑，不是闸门），所以 JSON 里也不编一个。
+    json_out = None
+    if "--json" in argv:
+        i = argv.index("--json")
+        json_out = argv[i + 1] if len(argv) > i + 1 else "e1_synthetic_test.json"
+        del argv[i:i + 2]
+    keep = "--keep" in argv
     os.makedirs(OUT, exist_ok=True)
     rows = []
     for fn in CASES:
@@ -249,6 +258,7 @@ def main():
             print(p)
         return
 
+    records = []
     for stem, name, expect, path in rows:
         print(f"\n{'=' * 60}\n案例: {name}  ({stem}.obj)")
         print(f"预期: {expect}")
@@ -257,11 +267,13 @@ def main():
                            encoding="utf-8", errors="replace",
                            env={**os.environ, "PYTHONIOENCODING": "utf-8"})
         out = r.stdout or ""
+        hit = []
         if r.returncode:
             print(f"  ⚠ part_peek 退出码 {r.returncode}：{(r.stderr or '').strip()[:200]}")
         # 只打关键行：件数、可疑件、表尾件清单
         for line in out.splitlines():
             if any(k in line for k in ("件数", "可疑件", "⚠", "零容差壳", "焊并")):
+                hit.append(line.strip())
                 print("  " + line.strip())
         # 可疑件明细
         tail = [l for l in out.splitlines() if l.strip().startswith("#")]
@@ -269,6 +281,12 @@ def main():
             print("  件清单（前 6 行）:")
             for l in tail[:6]:
                 print("   " + l)
+        records.append({"stem": stem, "case": name, "expect": expect, "rc": r.returncode,
+                        "lines": hit, "parts_listed": len(tail)})
+
+    if json_out:
+        rigcheck_util.emit_json({"case_count": len(records), "cases": records},
+                                json_out, echo=False)
 
 
 if __name__ == "__main__":
