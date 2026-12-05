@@ -1696,6 +1696,25 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         self.assertIn("def lazy_union_find()", (HERE / "mesh_topo.py").read_text(encoding="utf-8"))
         self.assertIn("def front_frame(arm", (HERE / "facing.py").read_text(encoding="utf-8"))
 
+    def test_static_bbox_and_render_still_single_source(self):
+        """rest 包围盒与「渲染一帧」的落盘口径各只许一份（2026-12-06 第三批）。
+
+        旧形状：`for c in ob.bound_box: w = ob.matrix_world @ Vector(c)` 在 mesh_render /
+        part_color / view_compare 各一遍；`render.filepath = f"{outdir}/{tag}_{vname}.png"
+        → render(write_still=True) → print` 在 hilite_render / paint_by_bone / show_island 各一遍。
+        """
+        for f in sorted(HERE.glob("*.py")):
+            if f.name in ("riglib.py",) or f.name.startswith("test_"):
+                continue
+            src = f.read_text(encoding="utf-8", errors="ignore")
+            self.assertNotIn("for c in ob.bound_box:", src,
+                             f"{f.name} 又内联了 rest 包围盒，改用 riglib.static_bbox(objs)")
+            self.assertNotIn('scene.render.filepath = f"{outdir}/', src,
+                             f"{f.name} 又内联了渲染落盘，改用 riglib.render_still(outdir, tag, vname)")
+        lib = (HERE / "riglib.py").read_text(encoding="utf-8")
+        self.assertIn("def static_bbox(objs)", lib)
+        self.assertIn("def render_still(outdir, tag, vname", lib)
+
     def test_world_co_single_source(self):
         """求值网格世界坐标只许有 riglib.world_co 一份（2026-12-06 扫描器抓到 4 处）。
 

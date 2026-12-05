@@ -15,6 +15,7 @@ import sys
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from riglib import static_bbox as mesh_bbox  # noqa: E402  rest 包围盒唯一实现
 import obj_facing  # noqa: E402  朝向判据（别再硬编码「正面朝 +X」，混元件朝 ±Z）
 import render_common  # noqa: E402  灰模 Workbench 口径单源
 
@@ -59,18 +60,6 @@ def import_any(path):
         bpy.ops.import_scene.fbx(filepath=path)
     else:
         raise SystemExit("unsupported: %s" % ext)
-
-
-def mesh_bbox(objs):
-    lo = Vector((1e9, 1e9, 1e9))
-    hi = Vector((-1e9, -1e9, -1e9))
-    for ob in objs:
-        for c in ob.bound_box:
-            w = ob.matrix_world @ Vector(c)
-            for i in range(3):
-                lo[i] = min(lo[i], w[i])
-                hi[i] = max(hi[i], w[i])
-    return lo, hi
 
 
 def main():

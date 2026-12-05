@@ -7,6 +7,8 @@
 """
 from __future__ import annotations
 
+import os
+
 import numpy as np
 from limb_geom import side_of
 
@@ -317,6 +319,41 @@ def pick_biggest_mesh(meshes):
     此前 6 处各写一遍 max(..., key=len(o.data.vertices))。
     """
     return max(meshes, key=lambda o: len(o.data.vertices))
+
+
+def static_bbox(objs):
+    """rest 静态包围盒（世界坐标，`ob.bound_box`，不求值）→ (lo, hi) 两个 Vector。
+
+    与 `depsgraph_bbox` 不是一个口径：那个是**求值后**的变形网格，贵但准；
+    这个是「文件里躺着的形状」，用于导入后立刻取景。3 个脚本各抄过一遍。
+    """
+    from mathutils import Vector
+
+    lo = Vector((1e9, 1e9, 1e9))
+    hi = Vector((-1e9, -1e9, -1e9))
+    for ob in objs:
+        for c in ob.bound_box:
+            w = ob.matrix_world @ Vector(c)
+            for i in range(3):
+                lo[i] = min(lo[i], w[i])
+                hi[i] = max(hi[i], w[i])
+    return lo, hi
+
+
+def render_still(outdir, tag, vname, scene=None):
+    """写 `{outdir}/{tag}_{vname}.png` 并渲染，打印/返回绝对落点。
+
+    3 个涂色脚本（hilite_render / paint_by_bone / show_island）各抄过一遍
+    「设 filepath → render(write_still) → 打印」；文件名口径也在这里定死。
+    """
+    import bpy
+
+    scene = scene or bpy.context.scene
+    path = os.path.join(outdir, f"{tag}_{vname}.png")
+    scene.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+    print(f"RENDER {path}")
+    return path
 
 
 def depsgraph_bbox(meshes, dg):

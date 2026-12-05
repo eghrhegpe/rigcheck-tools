@@ -23,7 +23,7 @@ from mesh_topo import component_labels  # noqa: E402
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 
 
-from riglib import mesh_children  # noqa: E402  （R9-F3：与公共实现同体，不再内联）
+from riglib import mesh_children, render_still  # noqa: E402  （R9-F3：与公共实现同体，不再内联）
 
 
 def main():
@@ -89,9 +89,7 @@ def main():
     }.items():
         cam.location = Vector((center[0], center[1], center[2])) + off
         cam.rotation_euler = rot
-        bpy.context.scene.render.filepath = f"{outdir}/{tag}_{vname}.png"
-        bpy.ops.render.render(write_still=True)
-        print(f"RENDER {bpy.context.scene.render.filepath}")
+        render_still(outdir, tag, vname)
     return 0
 
 
