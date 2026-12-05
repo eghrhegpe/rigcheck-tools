@@ -80,6 +80,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 from rigcheck_util import SNAPSHOT_BACKUP_DIR  # 快照夹（docs/148）单一来源，勿手写中文全名
@@ -221,6 +222,33 @@ def check_scripts_increment(root: Path, here: Path):
     res["stock_unregistered"] = sorted((unregistered & set(scripts)) & frozen)
     res["dropped"] = sorted(frozen - set(scripts))
     return res
+
+
+def _buckets(here: Path, scripts):
+    """266 是文件数，不是工具数（docs/797）。分桶：test / 登记工具 / 独立 / 库。"""
+    try:
+        if str(here) not in sys.path:
+            sys.path.insert(0, str(here))
+        from rigcheck_tools import TOOLS
+        tools = {m["file"][:-3] for m in TOOLS.values()}
+    except Exception:
+        tools = set()
+    b = {"test": 0, "tool": 0, "standalone": 0, "lib": 0}
+    for stem in scripts:
+        try:
+            txt = (here / (stem + ".py")).read_text(encoding="utf-8", errors="ignore")
+        except Exception:
+            txt = ""
+        main = ('__name__ == "__main__"' in txt) or ("__name__ == '__main__'" in txt)
+        if stem.startswith("test_"):
+            b["test"] += 1
+        elif stem in tools:
+            b["tool"] += 1
+        elif main:
+            b["standalone"] += 1
+        else:
+            b["lib"] += 1
+    return b
 
 
 def check_index(root: Path, here: Path):
@@ -1306,7 +1334,9 @@ def run(root: Path, here: Path) -> int:
                 print("   - " + s)
         if temps:
             print("· 临时脚本 " + str(len(temps)) + " 个（_tmp_* 与 . 开头的一次性补丁件，请清理或改名）：" + " ".join(temps))
-        print(f"toollint/index：{len(scripts)} 个脚本 / 未挂 {len(missing)} / 临时 {len(temps)}")
+        b = _buckets(here, scripts)
+        print(f"toollint/index：{len(scripts)} 个脚本（工具 {b['tool']} / 独立 {b['standalone']} / "
+              f"库 {b['lib']} / 测试 {b['test']}）/ 未挂 {len(missing)} / 临时 {len(temps)}")
 
     bypass = check_blender_bypass(here)
     if bypass:

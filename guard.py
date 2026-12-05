@@ -22,7 +22,7 @@ from rigcheck_util import ensure_utf8_stdio
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-REPORTS = HERE / "reports"
+REPORTS = HERE / "reports" / "checks"
 
 # level: block = 失败即 GUARD_BLOCKED（退出码 1）；warn = 只报
 # slow:  --fast 时跳过
