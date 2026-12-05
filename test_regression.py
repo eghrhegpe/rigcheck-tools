@@ -2777,6 +2777,28 @@ class TestManifestBuildGolden(unittest.TestCase):
     def test_flagged_build_matches_golden(self):
         self._assert_golden(self._build("b", "probe_bad.json", "anim_bad.json"), "golden_b.json")
 
+    def test_outfit_block_matches_golden(self):
+        """服装子块（`--outfit`）：顶层交付事实一字不动，子块合并式重写。
+
+        这条同时守住 12-05 修的两个「只修了顶层」的对称性缺口：
+        子块的 `blend: null`（只交付 GLB）必须放行、子块的 `reasons` 必须算已登记键。
+        """
+        out = Path(tempfile.mkdtemp()) / "asset.json"
+        base = ["--asset", "fixture_o", "--kind", "character", "--gate", str(self.FROOT / "gate.json"),
+                "--glb", str(self.FROOT / "fake_asset.glb"),
+                "--probe", str(self.FROOT / "probe_bad.json"), "--bind", "ok", "--out", str(out)]
+        r = subprocess.run([sys.executable, str(HERE / "manifest.py"), *base],
+                           capture_output=True, text=True, encoding="utf-8", cwd=str(HERE))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        r = subprocess.run([sys.executable, str(HERE / "manifest.py"), *base, "--outfit", "校服"],
+                           capture_output=True, text=True, encoding="utf-8", cwd=str(HERE))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        doc = json.loads(out.read_text(encoding="utf-8"))
+        doc.pop("generated", None)
+        for blk in (doc.get("files", {}).get("outfits") or {}).values():
+            blk.pop("generated", None)
+        self.assertEqual(doc, json.loads((self.FROOT / "golden_outfit.json").read_text(encoding="utf-8")))
+
 
 class TestManifestModes(unittest.TestCase):
     """四个 metadata-only / 补写模式（12-05 从 main 搬成 _mode_*）：搬完必须还跑得动。

@@ -65,8 +65,11 @@ _GEO_LIST = ("up_extent",)
 _RIG_INT = ("skins", "joints", "max_influences", "unweighted_vertices", "morph_targets")
 _RIG_LIST = ("weight_sum_range", "animations")
 # 服装子块是「整套账的迷你版」：deliver --outfit 写的形状必须与顶层同校（docs/715）
+# 服装子块会写 reasons（顶层同名字段在 _OPTIONAL_TOP）：子块自己的判词列表，
+# 不登记就会被当「契约外键」——12-05 实测 --outfit 路径每次都刷两行提醒。
 _BLOCK_EXTRA = {"bind": str, "status": str, "generated": str,
-                "known_limits": list, "checks": dict, "geometry": dict, "rig": dict}
+                "known_limits": list, "checks": dict, "geometry": dict, "rig": dict,
+                "reasons": list}
 
 
 def _type_ok(v, spec) -> bool:
@@ -167,7 +170,10 @@ def _file_block_shape(block: dict, path: str, errs: list, warns: list):
             if not isinstance(sub, dict):
                 errs.append(f"{path}.outfits.{name}: 期望 dict（服装子块），实际 {type(sub).__name__}")
                 continue
-            _shape(sub, {**spec, **_BLOCK_EXTRA}, f"{path}.outfits.{name}", errs, warns)
+            # nullable 要一起传：子块和顶层是「同一套形状」，顶层放行 blend:null，
+            # 子块也必须放行——不然只交付 GLB 的服装子块永远落不了盘（12-05 实测）。
+            _shape(sub, {**spec, **_BLOCK_EXTRA}, f"{path}.outfits.{name}", errs, warns,
+                   nullable=_NULLABLE_FILE)
 
 
 def _enforce_contract(doc, path: str, require_full: bool = True):
@@ -925,6 +931,72 @@ def _mode_stage_gen(args):
     raise SystemExit(0)
 
 
+def _mode_outfit(args, target_outfit, old_doc, old_files, old_outfits, primary_decl, limits, status, reasons_new, checks_new, geom_new, rig_new, probe, anim, gate):
+    """非主服装交付：写 `files.outfits.<服装>` 子块，顶层交付事实一字不动。
+
+    为什么独立成模式：服装子块是「整套账的迷你版」，但它与顶层**不对称**——顶层是
+    覆盖式重建，子块是合并式重写（只补读数时旧指针/旧判词/旧限制都要保住）。
+    历史上这两个分支各修过一次却漏了对面（R41 审计 C：子块出现「gate PASS + GLB
+    结构性错误」自相矛盾的判词，就是顶层修了、这里没同步）。放在一起写，才看得见谁缺了谁。
+    """
+    # ── 多服饰：非主服装交付写 files.outfits.<服装>，顶层交付事实一字不动 ──
+    if target_outfit:
+        if not os.path.exists(args.out):
+            _die(f"--outfit {target_outfit} 需要已有 asset.json：{args.out} 不存在")
+        old_block = old_outfits.get(target_outfit) or {}
+        # 只补读数（--gate/--probe/--anim）时沿用该服装原指针，不能把 blend/glb 写成 null。
+        _blend_src = args.blend or _resolve_out_ptr(old_block.get("blend"))
+        _glb_src = args.glb or _resolve_out_ptr(old_block.get("glb"))
+        block = {
+            **_file_block(_blend_src, _glb_src, old_block),
+            "bind": args.bind if args.bind != "-" or not old_block.get("bind") else old_block["bind"],
+            # 只补文件不重跑读数时，旧探针/限制/状态不能被空值洗掉——与顶层 `_kept_checks`
+            # 同一保全策略（docs/181：重跑 deliver 洗掉 known_limits 的教训扩到服装子块）。
+            "status": status if (gate is not None or probe is not None or anim is not None)
+                      else (old_block.get("status") or status),
+            "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
+            "checks": {**(old_block.get("checks") or {}), **checks_new},
+            "known_limits": limits,
+        }
+        if geom_new:
+            block["geometry"] = geom_new
+        elif old_block.get("geometry"):
+            block["geometry"] = old_block["geometry"]
+        if rig_new:
+            block["rig"] = rig_new
+        elif old_block.get("rig"):
+            block["rig"] = old_block["rig"]
+        # reasons 与顶层同一套合并（R41 审计 C）：只补读数时保留未重跑维度的判词，
+        # 但 gate 本次重跑过，已不成立的「GLB 结构性错误」必须剔掉——不然服装块
+        # 会出现「gate PASS + GLB 结构性错误」自相矛盾的判词。顶层分支曾修过，
+        # 这里原先漏同步，属不对称回归。
+        _kept_block_reasons = []
+        if probe is None and anim is None:
+            _kept_block_reasons = [r for r in (old_block.get("reasons") or [])
+                                   if "GLB 结构性错误" not in r]
+        _reasons_block = _kept_block_reasons + [
+            r for r in reasons_new if r not in _kept_block_reasons]
+        if _reasons_block:
+            block["reasons"] = _reasons_block
+        files_new = dict(old_files)
+        outfits_new = dict(old_outfits)
+        outfits_new[target_outfit] = block
+        files_new["outfits"] = outfits_new
+        if not files_new.get("primary_outfit") and primary_decl:
+            files_new["primary_outfit"] = primary_decl
+        other_statuses = [b.get("status") for n, b in outfits_new.items()
+                          if n != target_outfit and isinstance(b, dict)]
+        overall = _worst_status(old_doc.get("status"), status, *other_statuses)
+
+        def _mut_outfit(d):
+            d["files"] = files_new
+            d["status"] = overall
+
+        _rewrite_preserving(args.out, _mut_outfit)
+        print(f"{overall:<18} {args.asset} [files.outfits.{target_outfit}] → {args.out}")
+        raise SystemExit(0)
+
+
 def main():
     ap = _arg_parser()
     args = ap.parse_args()
@@ -1277,62 +1349,11 @@ def main():
     status, reasons_new = _verdict(rec, _bind_val, probe, anim, checks_new,
                                    _kdp, _kap, _kap_gate)
 
-    # ── 多服饰：非主服装交付写 files.outfits.<服装>，顶层交付事实一字不动 ──
     if target_outfit:
-        if not os.path.exists(args.out):
-            _die(f"--outfit {target_outfit} 需要已有 asset.json：{args.out} 不存在")
-        old_block = _old_outfits.get(target_outfit) or {}
-        # 只补读数（--gate/--probe/--anim）时沿用该服装原指针，不能把 blend/glb 写成 null。
-        _blend_src = args.blend or _resolve_out_ptr(old_block.get("blend"))
-        _glb_src = args.glb or _resolve_out_ptr(old_block.get("glb"))
-        block = {
-            **_file_block(_blend_src, _glb_src, old_block),
-            "bind": args.bind if args.bind != "-" or not old_block.get("bind") else old_block["bind"],
-            # 只补文件不重跑读数时，旧探针/限制/状态不能被空值洗掉——与顶层 `_kept_checks`
-            # 同一保全策略（docs/181：重跑 deliver 洗掉 known_limits 的教训扩到服装子块）。
-            "status": status if (gate is not None or probe is not None or anim is not None)
-                      else (old_block.get("status") or status),
-            "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
-            "checks": {**(old_block.get("checks") or {}), **checks_new},
-            "known_limits": limits,
-        }
-        if geom_new:
-            block["geometry"] = geom_new
-        elif old_block.get("geometry"):
-            block["geometry"] = old_block["geometry"]
-        if rig_new:
-            block["rig"] = rig_new
-        elif old_block.get("rig"):
-            block["rig"] = old_block["rig"]
-        # reasons 与顶层同一套合并（R41 审计 C）：只补读数时保留未重跑维度的判词，
-        # 但 gate 本次重跑过，已不成立的「GLB 结构性错误」必须剔掉——不然服装块
-        # 会出现「gate PASS + GLB 结构性错误」自相矛盾的判词。顶层分支曾修过，
-        # 这里原先漏同步，属不对称回归。
-        _kept_block_reasons = []
-        if probe is None and anim is None:
-            _kept_block_reasons = [r for r in (old_block.get("reasons") or [])
-                                   if "GLB 结构性错误" not in r]
-        _reasons_block = _kept_block_reasons + [
-            r for r in reasons_new if r not in _kept_block_reasons]
-        if _reasons_block:
-            block["reasons"] = _reasons_block
-        files_new = dict(_old_files)
-        outfits_new = dict(_old_outfits)
-        outfits_new[target_outfit] = block
-        files_new["outfits"] = outfits_new
-        if not files_new.get("primary_outfit") and _primary_decl:
-            files_new["primary_outfit"] = _primary_decl
-        other_statuses = [b.get("status") for n, b in outfits_new.items()
-                          if n != target_outfit and isinstance(b, dict)]
-        overall = _worst_status(old_doc.get("status"), status, *other_statuses)
+        _mode_outfit(args, target_outfit, old_doc, _old_files, _old_outfits,
+                     _primary_decl, limits, status, reasons_new, checks_new,
+                     geom_new, rig_new, probe, anim, gate)
 
-        def _mut_outfit(d):
-            d["files"] = files_new
-            d["status"] = overall
-
-        _rewrite_preserving(args.out, _mut_outfit)
-        print(f"{overall:<18} {args.asset} [files.outfits.{target_outfit}] → {args.out}")
-        raise SystemExit(0)
 
     if _kept_checks or checks_new:
         doc["checks"] = {**_kept_checks, **checks_new}
