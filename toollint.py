@@ -158,7 +158,9 @@ def script_kind(here: Path, stem: str) -> str:
     except OSError:
         return _KIND_LIB
     import re as _re
-    if _re.search(r"^\s*import\s+bpy\b", src, _re.M):
+    # 用「词」而不是「行首」：实测 gen3d_drive 的 `import bpy` 不在行首（条件 import），
+    # 行首匹配会把它归成 CLI，与 toollint 自己的 blender-dep 规则打架。
+    if _re.search(r"\bimport\s+bpy\b", src):
         return _KIND_BLENDER
     if _re.search(r"^\s*def\s+main\s*\(", src, _re.M):
         return _KIND_CLI
