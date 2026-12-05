@@ -36,7 +36,7 @@ import { poseChartHtml } from './js/pose_chart.js';
 import { poseOrder, poseRowView } from './js/pose_rows.js';
 import { statsRows, statsRowHtml } from './js/stats_rows.js';
 import { seamSummary, poseSummary, gateSummary } from './js/defect_summary.js';
-import { groupSources, sourceTag, groupLabel } from './js/source_picker.js';
+import { groupSources, sourceTag, groupLabel, sourceCard } from './js/source_picker.js';
 // 2026-12-04：分件预期 tab 的 multipart 逐件 UV/贴图 join（docs/751），纯函数模块不读顶层状态。
 import { multipartRow, flagChipsHtml, multipartSummaryHtml, semTargetIndex } from './js/multipart_join.js';
 // 2026-12-05：形变页 tab 机件 + 姿态排行域外提（docs/169 第八批），工厂 ctx 注入不读顶层状态。
@@ -2126,22 +2126,16 @@ if (apiOK) {
     // 数据源 rail 页：归属/源件/探针/时点全部露出（R13-F2/F5/F8——认错源与读旧数都从这里可查）
     // R38-F32：这里列的是**跨资产/旧线**的读数，色阶必须用每份读数自己的 gate（后端 defect_meta 带出），
     // 拿当前资产的 gate 给别人的读数上色 = 同一屏两种口径（与动作页同一个病，面更大）。
-    $('srcGrid').innerHTML = metas.length ? metas.map(m => {
-      const td = m.tex_dims;
-      const texInfo = td ? ` · 贴图 ${td.w}×${td.h}${td.pow2 ? '' : ' <span class="warn">⚠ 非2的幂</span>'}` : '';
-      const kindTag = m.kind && m.kind !== 'defect' ? `<b>[${KIND_TAG[m.kind] || '读数'}]</b> ` : '';
-      const meta = m.error ? `<span class="warn">⚠ ${esc(String(m.error).slice(0,80))}</span>`
-        : m.kind && m.kind !== 'defect'
-          ? `${m.poses||0}姿态 · ${m.kb}KB · <span style="color:var(--dim)">非缺陷导出，点开无网格可渲</span>`
-        : `${m.poses||0}姿态 · ${m.uv?fmt(m.uv)+' UV':'无UV'} · ${m.textures||0}贴图${texInfo} · <b style="color:${sevCss(m.sev_max, m.gate_mm || gate)}">${m.sev_max??'?'}mm</b> · ${m.kb}KB`;
-      const who = `<span style="color:var(--dim)">归属 ${esc(m.asset || '未知')}${m.outfit ? ` · ${esc(m.outfit)}${m.outfit_inferred ? '（推定）' : ''}` : ''} ｜ 源件 ${esc(m.src_name || '—')}`
-        + (m.mode ? ` ｜ 模式 ${esc(m.mode)}` : '')
-        + ` ｜ 探针 ${esc(m.probe_name || '无')}${m.skips ? ` <span class="warn">跳过 ${m.skips}</span>` : ''}`
-        + ` ｜ ${when(m.mtime)}</span>`;
-      return `<div class="irep" style="cursor:pointer" data-f="${esc(m.file)}" data-testid="vw-source-card" data-bad="${m.error?1:0}" data-kind="${m.kind||'defect'}">
-        <div class="ih">${kindTag}${esc(m.name)}${m.asset && m.asset === curAsset?.dir ? ' <span style="color:#7bd88f">·本资产</span>' : ''}</div>
-        <span style="color:var(--dim)">${meta}</span><br>${who}</div>`;
-    }).join('') : '<div class="irep">暂无 defect 数据。先到「进门分析」粘 .glb 路径跑「出 defect 数据」。</div>';
+    // 摘要/归属两行由 js/source_picker.sourceCard 出（docs/1029）：色阶按每份读数自己的 gate、
+    // 非 2 的幂黄标、错误截 80 字、推定服装括注——四条判据都有单测，模板逐字符不变。
+    const card = m => {
+      const c = sourceCard(m, { gate, curAssetDir: curAsset?.dir, sevCss, esc, when, fmt });
+      return `<div class="irep" style="cursor:pointer" data-f="${esc(m.file)}" data-testid="vw-source-card" data-bad="${c.bad}" data-kind="${c.kind}">
+        <div class="ih">${c.kindTag}${esc(m.name)}${c.isMine ? ' <span style="color:#7bd88f">·本资产</span>' : ''}</div>
+        <span style="color:var(--dim)">${c.metaHtml}</span><br>${c.whoHtml}</div>`;
+    };
+    $('srcGrid').innerHTML = metas.length ? metas.map(card).join('')
+      : '<div class="irep">暂无 defect 数据。先到「进门分析」粘 .glb 路径跑「出 defect 数据」。</div>';
     $('srcGrid').querySelectorAll('.irep').forEach(el => el.onclick = () => {
       if (el.dataset.bad === '1') { el.querySelector('.ih').textContent += '（⚠ 已损坏，加载会失败）'; return; }
       if (el.dataset.kind && el.dataset.kind !== 'defect' && !confirm('这不是缺陷导出（无网格快照），3D 视口会是空白。仍要打开吗？')) return;

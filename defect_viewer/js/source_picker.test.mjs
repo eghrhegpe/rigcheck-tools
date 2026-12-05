@@ -1,7 +1,7 @@
 // source_picker.js 的 node 单测（2026-12-06）：纯判据，无 DOM / 无服务。
 // 锁三条：①四桶分界（含「未选资产」与「同资产别服装」两种边界）
 // ②两套排序（本资产 mtime 倒序 / 其他资产按资产名再 mtime）③读数标签形态与服装推定问号。
-import { groupSources, sourceTag, groupLabel, KIND_TAG } from './source_picker.js';
+import { groupSources, sourceTag, sourceCard, groupLabel, KIND_TAG } from './source_picker.js';
 
 let pass = 0, fail = 0;
 const ok = (cond, label) => {
@@ -52,6 +52,32 @@ const m = (o = {}) => ({ file: 'f.json', name: 'f', kind: 'defect', poses: 3, se
   ok(sourceTag(m({ error: 'x' })) === '⚠ 数据损坏', '损坏读数先判 error');
   ok(sourceTag(m({ kind: 'intake' })) === `〔${KIND_TAG.intake}·不可渲染〕`, '非缺陷导出带类别标注');
   ok(sourceTag(m({ kind: 'weird' })) === '〔读数·不可渲染〕', '未知类别兜底「读数」');
+}
+
+
+// ---- ④ 资产卡摘要：每份读数自己的 gate / 非 2 的幂 / 错误截断 / 推定服装 ----
+{
+  const seen = [];
+  const ctx = { gate: 9, curAssetDir: 'A', esc: x => String(x ?? ''),
+    when: () => '12-06 10:00', fmt: n => `${n / 1000}k`, sevCss: (mm, g) => { seen.push([mm, g]); return '#f00'; } };
+  const c = sourceCard(m({ gate_mm: 7, tex_dims: { w: 3000, h: 2000, pow2: false } }), ctx);
+  ok(seen[0][1] === 7, '色阶用每份读数自己的 gate（不是当前资产的 9）');
+  ok(c.metaHtml.includes('3姿态') && c.metaHtml.includes('1k UV') && c.metaHtml.includes('2贴图'), '摘要含姿态/UV/贴图');
+  ok(c.metaHtml.includes('⚠ 非2的幂'), '非 2 的幂黄标');
+  ok(c.metaHtml.includes('color:#f00') && c.metaHtml.includes('12mm'), '最坏读数按注入色阶上色');
+  ok(c.whoHtml.includes('归属 A') && c.whoHtml.includes('源件 —') && c.whoHtml.includes('12-06 10:00'), '归属行含资产/源件/时点');
+  ok(c.isMine === true && c.bad === 0 && c.kind === 'defect', '本资产卡标记');
+
+  const err = sourceCard(m({ error: 'x'.repeat(120) }), ctx);
+  ok(err.metaHtml.startsWith('<span class="warn">⚠ ') && err.metaHtml.length < 130, '错误摘要截到 80 字并包 warn');
+  ok(err.bad === 1, '损坏卡带 bad=1');
+
+  const inact = sourceCard(m({ kind: 'overlay' }), ctx);
+  ok(inact.metaHtml.includes('非缺陷导出，点开无网格可渲') && inact.kindTag === '<b>[轮廓对照]</b> ', '不可渲染卡带类别标签');
+
+  const inferred = sourceCard(m({ outfit_inferred: true }), ctx);
+  ok(inferred.whoHtml.includes('私服（推定）'), '推定服装带括注');
+  ok(sourceCard(m({ outfit: '' }), ctx).whoHtml.includes('归属 A ｜ 源件'), '缺服装不写空括注');
 }
 
 // ---- ④ 组标题 ----

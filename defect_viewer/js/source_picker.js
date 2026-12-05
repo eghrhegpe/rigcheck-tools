@@ -45,3 +45,36 @@ export function sourceTag(m) {
 export function groupLabel(text, n, tail = '') {
   return n > 0 ? `${text} · ${n} 份${tail}` : '';
 }
+
+// 资产卡的读数摘要（`<span style="color:var(--dim)">` 那一截 + 归属行）。
+// 为什么它进模块：这里四条判据以前只能靠肉眼看浏览器——
+//   ① 色阶必须用**每份读数自己的 gate**（m.gate_mm），拿当前资产的 gate 给别人的读数上色 = 一屏两口径
+//   ② 贴图非 2 的幂要黄标
+//   ③ 损坏读数只露错误前 80 字（防一屏堆栈）
+//   ④ 服装是推定的加「（推定）」
+// esc / when / fmt / sevCss 全部注入：模块不引 app.js 的状态。
+export function sourceCard(m, { gate, curAssetDir, sevCss, esc, when, fmt } = {}) {
+  const e = esc || (x => String(x ?? ''));
+  const td = m.tex_dims;
+  const texInfo = td ? ` · 贴图 ${td.w}×${td.h}${td.pow2 ? '' : ' <span class="warn">⚠ 非2的幂</span>'}` : '';
+  const kindTag = m.kind && m.kind !== 'defect' ? `<b>[${KIND_TAG[m.kind] || '读数'}]</b> ` : '';
+  const metaHtml = m.error
+    ? `<span class="warn">⚠ ${e(String(m.error).slice(0, 80))}</span>`
+    : m.kind && m.kind !== 'defect'
+      ? `${m.poses || 0}姿态 · ${m.kb}KB · <span style="color:var(--dim)">非缺陷导出，点开无网格可渲</span>`
+      : `${m.poses || 0}姿态 · ${m.uv ? `${fmt ? fmt(m.uv) : m.uv} UV` : '无UV'} · ${m.textures || 0}贴图${texInfo}`
+        + ` · <b style="color:${sevCss ? sevCss(m.sev_max, m.gate_mm || gate) : ''}">${m.sev_max ?? '?'}mm</b> · ${m.kb}KB`;
+  const whoHtml = `<span style="color:var(--dim)">归属 ${e(m.asset || '未知')}`
+    + `${m.outfit ? ` · ${e(m.outfit)}${m.outfit_inferred ? '（推定）' : ''}` : ''} ｜ 源件 ${e(m.src_name || '—')}`
+    + (m.mode ? ` ｜ 模式 ${e(m.mode)}` : '')
+    + ` ｜ 探针 ${e(m.probe_name || '无')}${m.skips ? ` <span class="warn">跳过 ${m.skips}</span>` : ''}`
+    + ` ｜ ${when ? when(m.mtime) : ''}</span>`;
+  return {
+    kindTag,
+    metaHtml,
+    whoHtml,
+    bad: m.error ? 1 : 0,
+    kind: m.kind || 'defect',
+    isMine: !!(m.asset && m.asset === curAssetDir),
+  };
+}
