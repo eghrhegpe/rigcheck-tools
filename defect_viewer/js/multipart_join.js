@@ -43,6 +43,15 @@ export function multipartRow(pmParts, mpParts, i) {
   };
 }
 
+/** 语义部件定位：只认「同号 + 顶点数相等」的旧守卫；返回 -1 = 不能跨表定位。
+    3D 摘要点「语义部件」时用它决定高亮哪一行——绝不按顶点数全表搜索，
+    同顶点数的对称件很多，搜出来就是另一件（与 multipartRow 的 aligned 同口径）。 */
+export function semTargetIndex(pmParts, mpParts, i) {
+  if (i == null || i < 0) return -1;
+  const p = pmParts?.[i], m = mpParts?.[i];
+  return (p && m && p.verts === m.verts) ? i : -1;
+}
+
 /** 汇总头：multipart summary + 判词 chips + L0 计数（无 multipart 时调用方不该进这里）。 */
 export function multipartSummaryHtml(mp) {
   const s = mp?.summary || {};

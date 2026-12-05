@@ -1,7 +1,7 @@
 // multipart_join 纯函数回归（2026-12-04）：件号 join 的顶点数守卫、chip 渲染、汇总头。
 // 跑法：node defect_viewer/js/multipart_join.test.mjs（run.py selftest 的 viewer JS 闸自动跑）。
 import assert from 'node:assert';
-import { multipartRow, flagChipsHtml, multipartSummaryHtml } from './multipart_join.js';
+import { multipartRow, flagChipsHtml, multipartSummaryHtml, semTargetIndex } from './multipart_join.js';
 
 // —— 件号 join 三口径：对齐 / 顶点数不等 / 单侧缺件 ——
 const pm = [{ verts: 100 }, { verts: 200 }];
@@ -29,6 +29,16 @@ r = multipartRow(null, mp, 0);
 assert.equal(r.aligned, false);
 r = multipartRow(pm, mp, 5);          // 越界件号
 assert.equal(r.aligned, false);
+
+// —— 语义部件定位：同号 + 顶点数守卫；不做全表搜索 ——
+assert.equal(semTargetIndex(pm, mp, 0), 0, '同号且顶点数相等 → 可定位');
+assert.equal(semTargetIndex(pm, mp, 1), -1, '同号但顶点数不等 → 拒绝定位');
+assert.equal(semTargetIndex(pm, mp, 9), -1, '越界 → 拒绝定位');
+assert.equal(semTargetIndex(pm, null, 0), -1, '无 multipart → 拒绝定位');
+assert.equal(semTargetIndex(null, mp, 0), -1, '无 part_peek → 拒绝定位');
+assert.equal(semTargetIndex(pm, mp, null), -1, '未选中连通块 → 不定位');
+// 顶点数相同的对称件在更后面：不能按 verts 搜索把它当成本件
+assert.equal(semTargetIndex([{ verts: 50 }, { verts: 50 }], [{ verts: 50 }, { verts: 50 }], 0), 0);
 
 // —— chip 渲染：未登记 flag 退化为原样码，不吞 ——
 const chips = flagChipsHtml(['TINY_TEX', 'SOME_NEW_CODE']);

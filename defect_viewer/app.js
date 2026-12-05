@@ -36,7 +36,7 @@ import { poseChartHtml } from './js/pose_chart.js';
 import { poseOrder, poseRowView } from './js/pose_rows.js';
 import { statsRows, statsRowHtml } from './js/stats_rows.js';
 // 2026-12-04：分件预期 tab 的 multipart 逐件 UV/贴图 join（docs/751），纯函数模块不读顶层状态。
-import { multipartRow, flagChipsHtml, multipartSummaryHtml } from './js/multipart_join.js';
+import { multipartRow, flagChipsHtml, multipartSummaryHtml, semTargetIndex } from './js/multipart_join.js';
 // 2026-12-05：形变页 tab 机件 + 姿态排行域外提（docs/169 第八批），工厂 ctx 注入不读顶层状态。
 import { createDefectTabs } from './js/defect_tabs.js';
 // 2026-12-05：变体页只读渲染四函数外提（docs/169 第九批），工厂 ctx 注入不读顶层状态。
@@ -418,7 +418,7 @@ async function openVariant3D(obj, dir) {
   const nSem = vv.multipart?.summary?.n_parts;
   $('v3dSummary').innerHTML = `<b style="color:var(--tx)">${esc(stemOf(obj))}</b><br>
     ${partTerm('component')} <b title="part_peek 焊 0.1mm 连通块（拓扑壳），不是语义部件">${vv.n_parts ?? '—'}</b> · 可疑 <b id="vSumSus" class="sum-link" style="color:${sus ? '#ff8c42' : '#7bd88f'}">${sus}</b><br>
-    ${partTerm('semantic')} <b title="S4b 拆件节点序（multipart 读数）；与连通块数量/件序都不同">${nSem ?? '—'}</b>${nSem == null ? '<span style="color:var(--dim)">（未跑 multipart）</span>' : ''} · 顶点 ${(vv.verts ?? 0).toLocaleString()}<br>
+    ${partTerm('semantic')} <b id="vSumSem" class="sum-link" role="button" tabindex="0" title="点：跳到分件预期并高亮同号 📦 行（需顶点数对齐）；S4b 拆件节点序，与连通块不同">${nSem ?? '—'}</b>${nSem == null ? '<span style="color:var(--dim)">（未跑 multipart）</span>' : ''} · 顶点 ${(vv.verts ?? 0).toLocaleString()}<br>
     ${(() => { const f = D.facing || {};
       return f.error
         ? `<span style="color:#e0a030">朝向判不出（${esc(f.error)}）</span><br>`
@@ -426,6 +426,13 @@ async function openVariant3D(obj, dir) {
     <span style="color:var(--dim)">读数：obj_three（纯 Python）</span>
     ${vv.src_sha ? `<br><span style="color:var(--dim)">源件 sha <code title="测过的字节才算：与 s3gate 过闸/归档件比对">${esc(vv.src_sha)}</code></span>` : ''}`;
   $('vSumSus').onclick = () => setVariantTab('parts');   // 可疑数直达逐件表（162）
+  const semEl = $('vSumSem');
+  if (semEl) {
+    semEl.onclick = () => gotoPartSemantic();
+    semEl.onkeydown = e => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); gotoPartSemantic(); }
+    };
+  }
   setStageLayers('variant');   // S1：铺白模图层（vMode 单独管着色）
   setVariantView('front');     // 载入即按朝向判据摆正面相机（D.facing 随 obj_three 读数来；Tripo 实测面朝 ±X，不摆=默认 +Z 斜着看）
   _vPicked = null;             // 换版后旧选中件失效
@@ -518,7 +525,8 @@ for (const [v, t] of Object.entries(VMIRROR)) {
    指导栏 = 看到这个该怎么办（随模式 + 选中件变）。三者职责分开，不再把数字塞进图例。 */
 const V_MODES = ['clay', 'comp', 'sus', 'flags', 'band', 'uvdensity'];
 let vMode = 'sus';                       // 默认可疑块总览，与旧默认观感一致
-let _vPicked = null;                     // 当前点选的件下标（射线拾取）
+let _vPicked = null;                     // 当前点选的连通块下标（射线拾取）
+let _pendingSem = null;                  // 3D 摘要点「语义部件」后待高亮的 { partIdx }（切换 tab 后由 renderPart 消费）
 const V_MODE_LABEL = { clay: '素模', comp: '连通块', sus: '可疑块', flags: '判据分色', band: '高度带', uvdensity: 'UV 密度' };
 // 判据类别色/名与「主类别 → 处置」映射的唯一声明在 js/configs.js（FLAG_SPEC，镜像 rigcheck_util）：
 // 这里不再本地再算一遍——两处各算就是 2026-12-01 那次「3D 分色蓝、表格写补面」分叉 15.2% 的来源。
@@ -837,6 +845,14 @@ async function renderVariantGuide(idx = _vPicked) {
     band: `跨 ≥3 身高带的长壳 ${longBand} 个${partTerm('component')}需 heat + 吸附，不能整个权重 1.0（119 §四）。`,
   };
   el.innerHTML = GUIDE[vMode] || '';
+}
+
+/* 12-06：3D 摘要的「语义部件」→ 分件预期 📦 表；有选中连通块时按「同号 + 顶点数相等」定位，
+   没选中就只开表。定位规则与 multipartRow().aligned 同源，避免按顶点数全表搜到对称件。 */
+function gotoPartSemantic() {
+  const partIdx = (_vPicked != null && D?.parts?.[_vPicked]) ? _vPicked : null;
+  _pendingSem = { partIdx };
+  setVariantTab('parts');
 }
 
 function gotoPartExpected(idx) {
@@ -1558,12 +1574,12 @@ async function renderPart() {
     const mpRows = mpParts.map((m, i) => {
       const r = multipartRow(full.parts, mpParts, i);
       const fl = flagChipsHtml(r.flags);
-      return `<tr><td>#${i}</td><td>${(m.verts ?? 0).toLocaleString()}</td>
+      return `<tr data-mp="${i}"><td>#${i}</td><td>${(m.verts ?? 0).toLocaleString()}</td>
         <td>${m.islands ?? '—'}</td><td>${(m.uv_layers || []).length || '—'}</td><td>${esc(m.material_name || '—')}</td>
         <td>${esc(r.baseTex)}${r.slotCount > 1 ? ` <span class="bg">${r.slotCount} 槽</span>` : ''}</td>
         <td style="text-align:left">${fl || '<span style="color:var(--dim)">—</span>'}</td></tr>`;
     }).join('');
-    mpHtml = `<details style="margin-top:8px;border-top:1px solid var(--line);padding-top:6px">
+    mpHtml = `<details id="mpBox" style="margin-top:8px;border-top:1px solid var(--line);padding-top:6px">
       <summary style="cursor:pointer;font-size:12px;color:#fff">📦 逐${partTerm('semantic')} UV / 贴图（multipart 直读，编号=S4b 节点序）</summary>
       <div style="margin:4px 0;font-size:11px">${multipartSummaryHtml(mp)}</div>
       <div style="margin:2px 0 4px;font-size:10px">${alignedNote}</div>
@@ -1622,6 +1638,31 @@ async function renderPart() {
     `路线：${partTerm('component')}边界对齐单骨→整块权重1.0；跨关节长壳→heat+吸附（119 §四）`,
     `绑前预检：python _rigcheck\\run.py rigfit "${dir}\\${v.dir}\\${v.name}"`,
   ].join('\n');
+  // 12-06：从 3D 摘要点进来 → 打开 📦 并按住顶点数守卫高亮同号行；没选中/对不齐都明说原因。
+  if (_pendingSem) {
+    const want = _pendingSem; _pendingSem = null;
+    const box = body.querySelector('#mpBox');
+    if (!box) {
+      toast(mp?.broken ? 'multipart 读数打不开（重跑 run.py multipart）'
+                       : '本版未跑 multipart（先跑 run.py multipart）');
+    } else {
+      const target = semTargetIndex(full.parts || [], mp?.parts || [], want.partIdx);
+      setTimeout(() => {
+        box.open = true;
+        if (target >= 0) {
+          const row = box.querySelector(`tr[data-mp="${target}"]`);
+          if (row) {
+            box.querySelectorAll('tr[data-mp]').forEach(x => x.style.background = '');
+            row.style.background = '#17313b';
+            row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            return;
+          }
+        }
+        if (want.partIdx != null) toast(`连通块#${want.partIdx} 与同号${partTerm('semantic')}顶点数不对齐，不能跨表定位`);
+        else box.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      }, 60);
+    }
+  }
   const tp = body.querySelector('#taskPreview');
   body.querySelector('.taskcard').onclick = async () => {
     const t = card(); tp.textContent = t; tp.style.display = 'block';
