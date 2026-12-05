@@ -3339,6 +3339,66 @@ class TestViewerPostEndpoints(unittest.TestCase):
         self.assertEqual(doc, {"error": "unknown endpoint"})
 
 
+class TestRunCheckRegistry(unittest.TestCase):
+    """`run.py check`：13 个「能落盘读数」的脚本终于有调用方（12-05）。
+
+    这张表的价值不在于省几条命令，而是把三件事固定下来：**谁在跑**、**落到哪**、
+    **会不会改盘**。改盘的（arp 补丁 / 路径归一）默认拒绝执行——这两条一跑就改 asset.json。
+    """
+
+    def _ns(self, **kw):
+        import argparse
+        base = dict(list=False, name=None, json_out=None, args=None,
+                    allow_write=False, print_cmd=False)
+        base.update(kw)
+        return argparse.Namespace(**base)
+
+    def test_every_registered_script_exists_and_takes_json(self):
+        """表里每一项都必须是真脚本，且真的收了 `--json`——否则「统一入口」是假的。"""
+        import run as R
+        self.assertGreaterEqual(len(R.CHECKS), 13)
+        for name, (script, need_serve, mutates) in R.CHECKS.items():
+            f = HERE / script
+            self.assertTrue(f.is_file(), f"{name} → {script} 不存在")
+            self.assertIn("--json", f.read_text(encoding="utf-8", errors="ignore"),
+                          f"{name} → {script} 没有 --json")
+
+    def test_list_and_unknown_name(self):
+        import run as R
+        self.assertEqual(R.cmd_check(self._ns(list=True)), 0)
+        self.assertEqual(R.cmd_check(self._ns(name="不存在的检查")), 2)
+
+    def test_mutating_check_requires_allow_write(self):
+        import run as R
+        self.assertEqual(R.cmd_check(self._ns(name="normalize-paths")), 2,
+                         "会改盘的检查不许默认执行")
+
+    def test_print_cmd_does_not_run(self):
+        import run as R
+        with mock.patch("subprocess.run") as run_spy:
+            rc = R.cmd_check(self._ns(name="parts-tab", print_cmd=True))
+        self.assertEqual(rc, 0)
+        run_spy.assert_not_called()
+
+    def test_runs_script_and_reports_json_path(self):
+        """真跑一个小脚本：读数落盘、rc 透传。用临时注册项，不碰真资产。"""
+        import run as R
+        import contextlib
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "fake_check.py"
+            script.write_text(
+                "import sys, json\n"
+                "out = sys.argv[sys.argv.index('--json') + 1]\n"
+                "open(out, 'w', encoding='utf-8').write(json.dumps({'ok': True}))\n"
+                "sys.exit(3)\n", encoding="utf-8")
+            out = Path(tmp) / "r.json"
+            with mock.patch.dict(R.CHECKS, {"fake": (str(script), False, False)}), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                rc = R.cmd_check(self._ns(name="fake", json_out=str(out)))
+            self.assertEqual(rc, 3, "rc 必须原样透传——检查失败不能被 run.py 吃掉")
+            self.assertEqual(json.loads(out.read_text(encoding="utf-8")), {"ok": True})
+
+
 class TestDocsLintCli(unittest.TestCase):
     """docs_lint 的两个哑巴缺陷（12-05 补 CI 时撞出来的）。
 

@@ -2039,6 +2039,71 @@ def _run_check(name: str, fn) -> int:
         return 1
 
 
+# ── `run.py check`：13 个「能落盘读数」的检查脚本的统一入口 ────────────────────
+# 12-05 之前这批脚本各自只能手敲：它们都收了 `--json <path>`，但没有人调用，
+# 读数落在哪、用哪一版，全看当时那个人记得什么。这里给它们一张**名字表**：
+# 名字 → 脚本 + 是否需要 serve + 会不会改盘。`--json` 的落点是固定的
+# `reports/checks/<名字>.json`，因此下游（账本、文档、回归）可以按名字引用。
+CHECKS = {
+    # 名字: (脚本, 是否需要先起 serve, 会不会改盘)
+    "e1-gate":            ("e1_gate.py", False, False),
+    "head-split":         ("head_split_scan.py", False, False),
+    "redraw-candidates":  ("redraw_candidates.py", False, False),
+    "e1-synthetic":       ("e1_synthetic_test.py", False, False),
+    "arp-patch":          ("arp_headless_patch.py", False, True),
+    "normalize-paths":    ("normalize_asset_paths.py", False, True),
+    "parts-tab":          ("parts_tab_check.py", True, False),
+    "dimension":          ("dimension_check.py", True, False),
+    "vtabs-config":       ("vtabs_config_check.py", True, False),
+    "render-registry":    ("render_registry_check.py", True, False),
+    "tab-insights":       ("tab_insights_check.py", True, False),
+    "variant-selection":  ("variant_selection_check.py", True, False),
+    "variant-redesign":   ("variant_redesign_check.py", True, False),
+}
+
+
+def cmd_check(a) -> int:
+    """跑一个「能落盘读数」的检查脚本，读数固定落 `reports/checks/<名字>.json`。
+
+    为什么需要这层：这批脚本 12-05 之前是「能落盘但没人调」——`--json` 写在每个脚本里，
+    可读数落在哪、用的哪一版，全凭当时那个人记得什么。名字表把三件事固定下来：
+    **谁在跑**（脚本与名字一一对应）、**落到哪**（固定路径，可按名引用）、
+    **会不会改盘**（改盘的必须显式 `--allow-write`）。
+
+    serve 类的 7 个要先有控制台在跑：这里不替你起（起 serve 是长驻进程，
+    混进一条检查命令里会让人以为命令退出了、其实端口还占着），只在 `--print-cmd` 里点明。
+    """
+    import subprocess
+    if a.list:
+        print(f"{'名字':20s} {'需要 serve':10s} {'会改盘':6s} 脚本")
+        for name, (script, need_serve, mutates) in CHECKS.items():
+            print(f"{name:20s} {'是' if need_serve else '否':10s} {'是' if mutates else '否':6s} {script}")
+        return 0
+    if not a.name:
+        print("× 需要检查名，或用 --list 看全部")
+        return 2
+    if a.name not in CHECKS:
+        print(f"× 未知检查：{a.name}（--list 看全部）")
+        return 2
+    script, need_serve, mutates = CHECKS[a.name]
+    if mutates and not a.allow_write:
+        print(f"× `{a.name}` 会改盘（{script}），确认要跑请加 --allow-write")
+        return 2
+    out = Path(a.json_out) if a.json_out else (REPORTS / "checks" / f"{a.name}.json")
+    cmd = [sys.executable, str(HERE / script)] + list(a.args or []) + ["--json", str(out)]
+    if a.print_cmd:
+        print(" ".join(cmd))
+        if need_serve:
+            print("# 该检查走浏览器：先另开一个终端跑 `python _rigcheck/viewer_serve.py`（默认端口）")
+        return 0
+    out.parent.mkdir(parents=True, exist_ok=True)
+    print(f"→ {' '.join(cmd)}", flush=True)
+    r = subprocess.run(cmd, cwd=str(HERE.parent))
+    if r.returncode == 0:
+        print(f"√ {a.name}：读数 {out}" if out.exists() else f"⚠ {a.name} rc=0 但没有落读数：{out}")
+    return r.returncode
+
+
 def cmd_doctor(a) -> int:
     """一条命令串跑全部秒级体检：status + layout + docslint + table + toollint + critique + viewer（契约/JS 语法/类型/a11y）+ flowcheck + backup_manifest。
     **默认只读**（R44-F1，2026-12-05）：status 只算不落盘、backup 走 `--dry-run`；
@@ -2640,6 +2705,16 @@ def main(argv=None) -> int:
                         parents=[common])
     fc.add_argument("asset", help="资产目录（单资产：取件策略会抓目录内第一个 OBJ + 绑定成品 DEC 指针 GLB）")
     fc.set_defaults(func=cmd_flowcheck)
+
+    ck = sub.add_parser("check", help="跑一个「能落盘读数」的检查脚本，读数固定落 reports/checks/<名字>.json",
+                        parents=[common])
+    ck.add_argument("name", nargs="?", default=None, help="检查名（--list 看全部）")
+    ck.add_argument("--list", action="store_true", help="列出全部检查名（含是否需要 serve / 会不会改盘）")
+    ck.add_argument("--json-out", default=None, help="读数落点（默认 reports/checks/<名字>.json）")
+    ck.add_argument("--args", nargs="*", default=None, help="透传给脚本的额外参数")
+    ck.add_argument("--allow-write", action="store_true", help="会改盘的检查必须显式加这个")
+    ck.add_argument("--print-cmd", action="store_true", help="只打印将要执行的命令，不跑")
+    ck.set_defaults(func=cmd_check)
 
     dc = sub.add_parser("doctor", help="提交前体检：串跑 status+layout+docslint+table+toollint+critique+viewer+flowcheck+backup（只读秒级）",
                         parents=[common])
