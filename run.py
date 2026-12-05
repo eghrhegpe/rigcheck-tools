@@ -782,6 +782,17 @@ def cmd_cover(a) -> int:
     return min(p.returncode, 1) if p.returncode < 2 else p.returncode
 
 
+def cmd_task(a) -> int:
+    """任务卡（docs/792）：阶段/阻塞/下一步/验收/识图要求。纯读盘，不起 Blender。"""
+    import rig_task
+    argv = []
+    if a.all:
+        argv.append("--all")
+    elif a.asset:
+        argv.append(a.asset)
+    return rig_task.main(argv)
+
+
 def cmd_split(a) -> int:
     """拆没拆件：对象数 / 材质数 / 最大连通壳占比（docs/789）。
 
@@ -2567,7 +2578,7 @@ def cmd_selftest(a) -> int:
 
 
 def cmd_splitgate(a) -> int:
-    """拆分形态门禁（docs/1004）：绑定件与成品都必须是部件拆分形态。
+    """拆分形态门禁（docs/1018）：绑定件与成品都必须是部件拆分形态。
 
     与 `split`（读数：SPLIT_OK/PARTIAL/MONOLITH，只报不拦）和 `multipart`（既成 GLB
     的逐件贴图审计）分工：本命令是**门**，六条判据任一 ERROR 即非零退出，可挂流水线。
@@ -2757,13 +2768,19 @@ def main(argv=None) -> int:
     bc.add_argument("--radius", type=float, default=None, help="固定半径 mm（默认按骨长自适应）")
     bc.set_defaults(func=cmd_cover)
 
+    tk = sub.add_parser("task", help="任务卡：现在哪个阶段、卡在哪、下一步跑什么（docs/792）",
+                        parents=[common])
+    tk.add_argument("asset", nargs="?", default=None, help="资产目录（rigcheck-dist/xxx）")
+    tk.add_argument("--all", action="store_true", help="全部资产各出一张")
+    tk.set_defaults(func=cmd_task)
+
     bs2 = sub.add_parser("split", help="拆没拆件：对象数/材质数/最大连通壳占比（docs/789）",
                          parents=[common])
     bs2.add_argument("--blend", required=True)
     bs2.add_argument("--out", default=None)
     bs2.set_defaults(func=cmd_split)
 
-    sg = sub.add_parser("splitgate", help="拆分形态门禁：绑定件/成品必须部件拆分（docs/1004）",
+    sg = sub.add_parser("splitgate", help="拆分形态门禁：绑定件/成品必须部件拆分（docs/1018）",
                         parents=[common])
     sg.add_argument("path", help=".blend 或 .glb")
     sg.add_argument("--strict", action="store_true", help="逐件都必须带绑定，不许豁免")
