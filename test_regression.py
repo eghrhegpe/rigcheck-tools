@@ -3058,6 +3058,155 @@ class TestViewerPostEndpoints(unittest.TestCase):
                 self.assertEqual(got_code, code, doc)
                 self.assertIn(frag, (doc or {}).get("error", ""), doc)
 
+    def test_verdict_success_writes_back_and_trims_log(self):
+        """目视三态写回：真写一份 S3.5检查.json，验状态/日志/上限/备注四件事。
+
+        这是 8 个端点里唯一「成功路径能纯本地验」的一个——不碰 Blender、不碰 GLB，
+        只要把 `_status_asset` 和 `_asset_file` 指到临时树。其余端点（ref-art 真拷图、
+        new-asset 真建目录、render-variant 真起 Blender）仍需要夹具资产树与桩。
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fp = root / "S3.5检查.json"
+            doc = {"outfit": "居家服", "checks": [{"id": "fv_art"}, {"id": "fv_uv"}]}
+            fp.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+            rec = {"dir": "假资产"}
+
+            def call(payload):
+                with mock.patch.object(viewer_serve, "_status_asset", return_value=rec), \
+                     mock.patch.object(viewer_serve, "_asset_file", return_value=str(fp)):
+                    return self._call("/api/verdict", payload)
+
+            code, body = call({"dir": "假资产", "outfit": "居家服", "id": "fv_art",
+                               "state": "complete", "note": " 纹理清晰 "})
+            self.assertEqual(code, 200, body)
+            self.assertEqual(body["verdict"], "complete")
+            self.assertEqual(body["status"], "pass")
+            self.assertEqual((body["passed"], body["total"]), (1, 2))
+
+            after = json.loads(fp.read_text(encoding="utf-8"))
+            chk = next(c for c in after["checks"] if c["id"] == "fv_art")
+            self.assertEqual(chk["status"], "pass")
+            self.assertEqual(chk["verdict_label"], "完整")
+            self.assertEqual(chk["verdict_note"], "纹理清晰", "备注两端空白要去掉")
+            self.assertIn("updated", after)
+            self.assertEqual(len(after["verdict_log"]), 1)
+
+            # 备注传空 = 清掉旧备注，而不是留着上一次的
+            call({"dir": "假资产", "outfit": "居家服", "id": "fv_art",
+                  "state": "suspect", "note": ""})
+            after = json.loads(fp.read_text(encoding="utf-8"))
+            chk = next(c for c in after["checks"] if c["id"] == "fv_art")
+            self.assertNotIn("verdict_note", chk)
+            self.assertEqual(chk["status"], "partial")
+            self.assertEqual(len(after["verdict_log"]), 2, "每次写回都留一条流水")
+
+            # 服装不一致 → 409，而不是把这条裁定写进另一套服装的表
+            code, body = call({"dir": "假资产", "outfit": "和服", "id": "fv_art",
+                               "state": "complete"})
+            self.assertEqual(code, 409, body)
+            self.assertIn("不一致", body["error"])
+
+    def test_ref_art_copies_and_registers(self):
+        """参考图登记成功路径：真拷一张图、真改 asset.json 的 refs。
+
+        这是前端最常走的写端点（挑图 → 登记 → 变体页立刻有封面）。它的成功路径此前
+        也零测试，而它同时做两件有副作用的事：拷字节、改账本。测四件：
+        文件真落到资产内、refs 写对键、返回体带 rel、以及「没有账本时不假装登记成功」。
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "假资产"
+            root.mkdir()
+            src = Path(tmp) / "封面.png"
+            src.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 32)
+            ledger = root / "asset.json"
+            ledger.write_text(json.dumps({"refs": {}}, ensure_ascii=False), encoding="utf-8")
+
+            with mock.patch.object(viewer_serve, "_asset_root", return_value=str(root)):
+                code, body = self._call("/api/ref-art",
+                                        {"dir": "假资产", "path": str(src), "role": "art"})
+            self.assertEqual(code, 200, body)
+            self.assertTrue(body.get("ok"), body)
+            self.assertTrue(body.get("registered"), body)
+            dest = root / body["rel"]
+            self.assertTrue(dest.is_file(), f"图没拷进资产: {body['rel']}")
+            self.assertEqual(dest.read_bytes(), src.read_bytes())
+            aj = json.loads(ledger.read_text(encoding="utf-8"))
+            self.assertEqual(aj["refs"]["character_art"], body["rel"])
+
+            # 服装层槽位：refs.outfits.<服装>.views.<role>
+            with mock.patch.object(viewer_serve, "_asset_root", return_value=str(root)):
+                code, body = self._call("/api/ref-art",
+                                        {"dir": "假资产", "path": str(src),
+                                         "role": "front", "outfit": "居家服"})
+            self.assertEqual(code, 200, body)
+            aj = json.loads(ledger.read_text(encoding="utf-8"))
+            self.assertEqual(aj["refs"]["outfits"]["居家服"]["views"]["front"], body["rel"])
+
+            # 没有 asset.json：图照拷，但必须明说「refs 未落盘」，不能报 registered=True
+            ledger.unlink()
+            with mock.patch.object(viewer_serve, "_asset_root", return_value=str(root)):
+                code, body = self._call("/api/ref-art",
+                                        {"dir": "假资产", "path": str(src), "role": "art"})
+            self.assertEqual(code, 200, body)
+            self.assertFalse(body.get("registered"), body)
+            self.assertIn("未落盘", body.get("note", ""), body)
+
+    def test_analyze_reports_tail_and_refuses_silent_traceback(self):
+        """`/api/analyze` 的两条出口：成功只回尾部（前端只看尾部），失败把 rc 与原文分开。
+
+        156 号那件事：intake_watch 的 traceback 曾被当成「正经报告」回给前端展示。
+        所以失败必须 `error` 带 rc、`report` 带原文——两者分开，界面才分得清「读数」和「崩了」。
+        """
+        from collections import namedtuple
+        R = namedtuple("R", "returncode stdout stderr")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "a.glb"
+            f.write_bytes(b"glTF" + b"\0" * 28)
+
+            with mock.patch.object(viewer_serve, "_run",
+                                   return_value=R(0, "[intake] a.glb: 0 风险\n    ✓ OK", "")):
+                code, body = self._call("/api/analyze", {"path": str(f)})
+            self.assertEqual(code, 200, body)
+            self.assertIn("[intake]", body["report"])
+            self.assertIsInstance(body["report_files"], list)
+            self.assertLessEqual(len(body["report_files"]), 3, "只回最近 3 份报告")
+
+            with mock.patch.object(viewer_serve, "_run",
+                                   return_value=R(1, "", "Traceback (most recent call last):\n  ...")):
+                code, body = self._call("/api/analyze", {"path": str(f)})
+            self.assertEqual(code, 500, body)
+            self.assertIn("rc=1", body["error"])
+            self.assertIn("Traceback", body["report"], "原文要保留在 report 里，不进 error")
+
+    def test_ref_art_rejects_non_image_suffix(self):
+        """源不是图片后缀就拒：否则任意本机文件都会被拷进资产目录。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "假资产"
+            root.mkdir()
+            src = Path(tmp) / "笔记.txt"
+            src.write_text("x", encoding="utf-8")
+            with mock.patch.object(viewer_serve, "_asset_root", return_value=str(root)):
+                code, body = self._call("/api/ref-art",
+                                        {"dir": "假资产", "path": str(src)})
+            self.assertEqual(code, 400, body)
+            self.assertIn("格式不支持", body["error"])
+
+    def test_verdict_log_keeps_last_100(self):
+        """`verdict_log` 只留最近 100 条：表无限长会拖慢前端首屏，且没人会翻第 101 条。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            fp = Path(tmp) / "S3.5检查.json"
+            fp.write_text(json.dumps({"checks": [{"id": "fv_art"}], "verdict_log": []},
+                                     ensure_ascii=False), encoding="utf-8")
+            with mock.patch.object(viewer_serve, "_status_asset", return_value={"dir": "假资产"}), \
+                 mock.patch.object(viewer_serve, "_asset_file", return_value=str(fp)):
+                for _ in range(105):
+                    self._call("/api/verdict", {"dir": "假资产", "id": "fv_art",
+                                                "state": "uncertain"})
+            log = json.loads(fp.read_text(encoding="utf-8"))["verdict_log"]
+            self.assertEqual(len(log), 100)
+
     def test_bad_json_is_400(self):
         h = self._H("/api/verdict", {})
         h.headers["Content-Length"] = "5"
