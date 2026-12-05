@@ -3363,6 +3363,73 @@ class TestViewerPostEndpoints(unittest.TestCase):
         self.assertEqual(doc, {"error": "unknown endpoint"})
 
 
+class TestStatusSchema(unittest.TestCase):
+    """`status.json` 的字段契约（docs/773 P0）：56 键 × 68 消费者，得有 schema。
+
+    测四件事：①当前产物必须通过；②缺必填键要报；③未知键要报（这是「加字段必须
+    同步 schema」的唯一执行点）；④类型错要带得上路径（`assets[3].outfits[0].has_art`），
+    否则 68 个消费者里谁会挂根本定位不到。
+    """
+
+    def setUp(self):
+        import status_schema
+        self.sch = status_schema
+
+    def _doc(self):
+        return {"generated": "x", "root": ".", "invar": False, "binding_root": "d",
+                "assets": [self._asset()], "other_dirs": [], "md_dangling": [],
+                "red": 0, "yellow": 0, "pending_adrs": [], "global_adrs": []}
+
+    def _asset(self):
+        import json
+        path = os.path.join(HERE, "reports", "status.json")
+        if not os.path.exists(path):
+            self.skipTest("账仓无 status.json")
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)["assets"][0]
+
+    def test_repo_snapshot_passes(self):
+        import json
+        path = os.path.join(HERE, "reports", "status.json")
+        if not os.path.exists(path):
+            self.skipTest("账仓无 status.json")
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f)
+        errs = self.sch.validate(doc)
+        self.assertEqual(errs, [], "\n".join(errs[:10]))
+
+    def test_missing_required_key(self):
+        doc = self._doc()
+        del doc["assets"][0]["dir"]
+        errs = self.sch.validate(doc)
+        self.assertTrue(any("缺必填键 dir" in e for e in errs), errs)
+
+    def test_unknown_key_is_an_error(self):
+        doc = self._doc()
+        doc["assets"][0]["brand_new_field"] = 1
+        errs = self.sch.validate(doc)
+        self.assertTrue(any("未知键 brand_new_field" in e for e in errs), errs)
+
+    def test_no_strict_allows_unknown_key(self):
+        doc = self._doc()
+        doc["assets"][0]["brand_new_field"] = 1
+        self.assertEqual(self.sch.validate(doc, strict=False), [])
+
+    def test_wrong_type_carries_path(self):
+        doc = self._doc()
+        if not doc["assets"][0].get("outfits"):
+            self.skipTest("该资产没有 outfits 元素")
+        doc["assets"][0]["outfits"][0]["has_art"] = "yes"
+        errs = self.sch.validate(doc)
+        self.assertTrue(any("assets[0].outfits[0].has_art" in e and "bool" in e for e in errs), errs)
+
+    def test_optional_key_may_be_absent(self):
+        doc = self._doc()
+        doc["assets"][0].pop("gate_mm", None)
+        errs = [e for e in self.sch.validate(doc) if "gate_mm" in e]
+        self.assertEqual(errs, [])
+
+
 class TestOutfitLiteralFree(unittest.TestCase):
     """浏览器检查不得写死服装名（12-05 服饰改名 和服→私服 等，三条判据当场全红）。
 
