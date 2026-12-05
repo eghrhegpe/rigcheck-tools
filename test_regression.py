@@ -3381,12 +3381,38 @@ class TestStatusSchema(unittest.TestCase):
                 "red": 0, "yellow": 0, "pending_adrs": [], "global_adrs": []}
 
     def _asset(self):
-        import json
-        path = os.path.join(HERE, "reports", "status.json")
-        if not os.path.exists(path):
-            self.skipTest("账仓无 status.json")
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)["assets"][0]
+        """合成一件**schema 完备**的资产，而不是拿账仓快照当夹具。
+
+        快照可能早于生产端（CI 里就是），拿它当夹具等于让「必填键」测试
+        随快照新旧飘。合成件按 spec 逐键造值，schema 改了就自动跟上。
+        """
+        return self._sample(("obj", self.sch.ASSET))
+
+    def _sample(self, spec):
+        sch = self.sch
+        if isinstance(spec, tuple) and spec and spec[0] == "opt":
+            return self._sample(spec[1])
+        if isinstance(spec, str):
+            # 联合类型优先取 null：可空字段在真实产物里本来就可能空，
+            # 造了非空值反而会把「嵌套形状」当成必填来测（deform 就是这种坑）。
+            allowed = spec.split("|")
+            t = "null" if "null" in allowed else allowed[0]
+            return {"str": "x", "int": 0, "float": 0.0, "bool": False,
+                    "list": [], "dict": {}, "null": None}[t]
+        kind, sub = spec
+        if kind == "dict":
+            return {"样本服装": self._sample(sub)}
+        if kind == "list":
+            return [self._sample(sub)] if sub is not None else []
+        if kind == "obj":
+            fields = sub if sub is not None else sch.ASSET
+            out = {}
+            for k, sp in fields.items():
+                if isinstance(sp, tuple) and sp and sp[0] == "opt":
+                    continue          # 可选键默认不出现，专门测「缺了也不报」
+                out[k] = self._sample(sp)
+            return out
+        raise AssertionError(f"未知 spec {spec!r}")
 
     def _snapshot(self):
         import json
@@ -3437,6 +3463,13 @@ class TestStatusSchema(unittest.TestCase):
         doc["assets"][0]["outfits"][0]["has_art"] = "yes"
         errs = self.sch.validate(doc)
         self.assertTrue(any("assets[0].outfits[0].has_art" in e and "bool" in e for e in errs), errs)
+
+    def test_deform_shape_is_checked_when_present(self):
+        """deform 是 `dict|null`，光「是 dict」不算数——里面缺键要报。"""
+        doc = self._doc()
+        doc["assets"][0]["deform"] = {}
+        errs = self.sch.validate(doc)
+        self.assertTrue(any("assets[0].deform" in e and "缺必填键" in e for e in errs), errs)
 
     def test_optional_key_may_be_absent(self):
         doc = self._doc()
