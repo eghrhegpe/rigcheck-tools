@@ -1619,6 +1619,8 @@ def run(root: Path, here: Path) -> int:
          trules.check_asset_ptr_canonical(root)),
         ("silent-broad-except", "静默吞未知异常（except Exception 后仅 pass/continue）只罚增量，R43-F5",
          trules.check_silent_broad_except(here)),
+        ("hardcoded-asset-name", "脚本代码字面量里写死资产名/服装名（该从 status 派生，改名会静默失效；docs/773 轴 2）",
+         trules.check_hardcoded_asset_name(here)),
     ]
     for key, why, hits in r38:
         stock = dict(trbase.STOCK.get(key) or {})

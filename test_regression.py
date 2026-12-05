@@ -3554,6 +3554,71 @@ class TestTableGate(unittest.TestCase):
         self.assertIn("table main --check", wf)
 
 
+class TestHardcodedAssetName(unittest.TestCase):
+    """规则 25：代码字面量里不许写死资产名/服装名（docs/773 轴 2，`1014`）。
+
+    要钉的不是「能不能扫到名字」，而是**边界**：说明文案、测试夹具、冻结基线算不算数。
+    边界搞错了这条规则就变成噪音源——人一烦就把它加白，等于没这条规则。
+    """
+
+    def _tree(self):
+        import json
+        import tempfile
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "reports").mkdir()
+        (tmp / "reports" / "status.json").write_text(json.dumps({"assets": [
+            {"dir": "千恋万花-丛雨", "asset_id": "congyu_tripo",
+             "outfits": [{"name": "私服"}, {"name": "默认"}]},
+        ]}, ensure_ascii=False), encoding="utf-8")
+        return tmp
+
+    def test_code_literal_is_flagged(self):
+        import toollint_rules as tr
+        tmp = self._tree()
+        (tmp / "foo.py").write_text(
+            'X = "千恋万花-丛雨/绑定成品/a.glb"\nY = "丛雨"\n', encoding="utf-8")
+        hits = tr.check_hardcoded_asset_name(tmp)
+        self.assertEqual(len(hits), 2, hits)
+        self.assertTrue(all(h[0] == "foo.py" for h in hits))
+
+    def test_docstring_and_help_text_are_not(self):
+        """说明文案里的例子（`help="资产目录名，如 千恋万花-丛雨"`）是写给人看的，不算耦合。"""
+        import toollint_rules as tr
+        tmp = self._tree()
+        (tmp / "bar.py").write_text(
+            '"""丛雨那条线的历史：丛雨 2026-12-02 起 gen 全挂服装名。"""\n'
+            'import argparse\n'
+            'ap = argparse.ArgumentParser()\n'
+            'ap.add_argument("--asset", help="资产目录名，如 千恋万花-丛雨")\n'
+            'V = "默认"\n', encoding="utf-8")
+        self.assertEqual(tr.check_hardcoded_asset_name(tmp), [])
+
+    def test_whitelist_test_files_baselines_and_name_ok(self):
+        import toollint_rules as tr
+        tmp = self._tree()
+        (tmp / "test_x.py").write_text('A = "千恋万花-丛雨"\n', encoding="utf-8")
+        (tmp / "readout_fp_baseline.py").write_text('F = ["千恋万花-丛雨"]\n', encoding="utf-8")
+        (tmp / "ok.py").write_text('B = "千恋万花-丛雨"  # name-ok: 这条是冻结的旧件路径\n',
+                                   encoding="utf-8")
+        self.assertEqual(tr.check_hardcoded_asset_name(tmp), [])
+
+    def test_no_snapshot_means_skip_not_red(self):
+        """拿不到 status.json 时判据无从谈起——跳过，不误红（工具仓单独 checkout 场景）。"""
+        import toollint_rules as tr
+        import tempfile
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "foo.py").write_text('X = "千恋万花-丛雨"\n', encoding="utf-8")
+        self.assertEqual(tr.check_hardcoded_asset_name(tmp), [])
+
+    def test_registered_in_toollint_with_frozen_stock(self):
+        """规则必须真挂在 toollint 里，且存量名单覆盖整个当前实测——否则第一天就红。"""
+        import toollint_rules_baseline as trbase
+        src = (HERE / "toollint.py").read_text(encoding="utf-8")
+        self.assertIn("check_hardcoded_asset_name", src)
+        stock = trbase.STOCK["hardcoded-asset-name"]
+        self.assertGreater(sum(stock.values()), 0)
+
+
 class TestRunCheckRegistry(unittest.TestCase):
     """`run.py check`：13 个「能落盘读数」的脚本终于有调用方（12-05）。
 

@@ -522,3 +522,107 @@ def check_silent_broad_except(here: Path):
             if acts and all(isinstance(b, (ast.Pass, ast.Continue)) for b in acts):
                 hits.append((p.name, node.lineno, "except Exception 后仅 pass/continue（静默吞未知异常）"))
     return hits
+
+
+# ---------------------------------------------------------------- 规则 25（P2）
+# 「该派生的」与「该冻结的」分开（docs/773 轴 2：498 处硬编码里两类混在一起）
+NAME_LINT_SKIP = {"readout_fp_baseline.py",    # 冻结基线：它就是「某时刻的名字快照」，本意如此
+                  "reports_root_baseline.py"}  # 同上（账仓根冻结名单）
+# 帮助/说明文案：这类字面量是写给人看的例子（`--outfit` 的 help 里举「私服/校服」），
+# 不参与判定，也不算数据耦合——判它们只会逼人把说明改成空洞的话。
+PROSE_KWARGS = {"help", "description", "epilog", "metavar", "usage", "title", "caption"}
+ESC = "name-ok"                                # 行内豁免：# name-ok: 理由
+
+
+def asset_names(here: Path):
+    """从 `status.json` 派生「不许写死」的名字表：资产目录 / 资产短名 / asset_id / 服装名。
+
+    判据只许来自数据（docs/773 不变量 1「改名可跑」）：官方设定集推翻名字时只改数据，
+    脚本里的字面量就该跟着失效——而不是靠人记得去搜一遍。
+    `默认` 剔除（它由 `derived:default` 合成，不是真名）；短名取目录最后一段（`千恋万花-丛雨` → `丛雨`）。
+    """
+    import json
+    sj = here / "reports" / "status.json"
+    try:
+        doc = json.loads(sj.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    names = set()
+
+    def _add(v):
+        if isinstance(v, str) and len(v) >= 2 and v != "默认":
+            names.add(v)
+
+    for a in doc.get("assets") or []:
+        if not isinstance(a, dict):
+            continue
+        d = a.get("dir")
+        _add(d)
+        if isinstance(d, str) and "-" in d:
+            _add(d.rsplit("-", 1)[-1])
+        _add(a.get("asset_id"))
+        _add(a.get("primary_outfit"))
+        outs = a.get("outfits")
+        if isinstance(outs, dict):
+            for k in outs:
+                _add(k)
+        elif isinstance(outs, list):
+            for o in outs:
+                _add(o.get("name") if isinstance(o, dict) else o)
+    return names
+
+
+def _code_literals(tree):
+    """(行号, 字面量) —— 去掉文档字符串与帮助文案。"""
+    import ast
+    skip = set()
+    for n in ast.walk(tree):
+        if isinstance(n, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            b = getattr(n, "body", None) or []
+            if b and isinstance(b[0], ast.Expr) and isinstance(getattr(b[0], "value", None), ast.Constant) \
+                    and isinstance(b[0].value.value, str):
+                skip.add(id(b[0].value))
+        if isinstance(n, ast.Call):
+            for kw in n.keywords:
+                if kw.arg in PROSE_KWARGS and isinstance(kw.value, ast.Constant) \
+                        and isinstance(kw.value.value, str):
+                    skip.add(id(kw.value))
+    return [(n.lineno, n.value) for n in ast.walk(tree)
+            if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in skip]
+
+
+def check_hardcoded_asset_name(here: Path):
+    """规则 25：工具脚本的**代码字面量**里不许出现资产名/服装名（该从 status 派生）。
+
+    实测（2026-12-05）：77 处 / 26 文件，几乎全是「默认值/示例路径绑死某件资产」——
+    `tripo_anim_apply` 里 11 行资产名、`joints_symcheck` 里 5 条写死的 `.work/.../joints.json`。
+    这类东西的坏处不是丑：资产改名/加服装时它们**静默失效**（跑起来没报错，只是不再覆盖新资产），
+    正是 docs/772 那次改名要人工搜一遍的根因。
+
+    只罚增量：存量按文件计数冻结在 `toollint_rules_baseline.STOCK["hardcoded-asset-name"]`。
+    豁免三类：`test_*.py`（夹具就得写真名）、`NAME_LINT_SKIP`（冻结基线）、行尾 `# name-ok: 理由`。
+    """
+    import ast
+    names = asset_names(here)
+    if not names:
+        return []                        # 没有账仓快照：判据无从谈起，跳过（不误红）
+    ordered = sorted(names, key=len, reverse=True)
+    hits = []
+    for p in sorted(here.glob("*.py")):
+        if p.name.startswith("test_") or p.name in NAME_LINT_SKIP or p.name == "toollint_rules.py":
+            continue
+        try:
+            src = p.read_text(encoding="utf-8", errors="ignore")
+            tree = ast.parse(src)
+        except SyntaxError:
+            continue
+        lines = src.splitlines()
+        for no, val in _code_literals(tree):
+            hit = next((n for n in ordered if n in val), None)
+            if hit is None:
+                continue
+            line = lines[no - 1] if 0 <= no - 1 < len(lines) else ""
+            if ESC in line:
+                continue
+            hits.append((p.name, no, hit))
+    return sorted(hits)
