@@ -645,8 +645,8 @@ def _prehash_pointers(root: Path, dirs, bind_root: Path | None = None) -> dict:
         home = bind_root if (bind_root and aj.parent != d) else root
         try:
             files = (json.loads(aj.read_text(encoding="utf-8")).get("files") or {})
-        except Exception:
-            continue
+        except (OSError, ValueError):
+            continue   # 缺件/坏 JSON：这件没有读数，跳过（不是未知异常）
         blocks = [files]
         outfits = files.get("outfits")
         if isinstance(outfits, dict):
@@ -749,8 +749,8 @@ def load_adrs(root: Path) -> list:
     for af in sorted(dec.glob("ADR-*.md")):
         try:
             atext = af.read_text(encoding="utf-8", errors="replace")
-        except Exception:
-            continue
+        except OSError:
+            continue   # 读不了的 ADR 不阻断整轮扫描
         m = re.search(r"\|\s*状态\s*\|\s*(.+?)\s*\|", atext)
         status_raw = (m.group(1) if m else "").replace("*", "").strip()
         parts = af.stem.split("-")
@@ -2253,6 +2253,13 @@ def render(doc: dict) -> str:
         p(f"  分层：不变量层（{INVAR_MARK}）｜交付件不在本层，{n_out} 个交付指针按定义跳过、不报红")
     if doc.get("binding_root"):
         p(f"  绑定根：{doc['binding_root']}（交付指针第三、四个候选）")
+    try:
+        import guard as _guard
+        p(f"  {_guard.status_line()}")
+    except ImportError:
+        pass   # guard 可选：没装就少一行抬头，不算错
+    except Exception as e:   # noqa: BLE001 —— 其余异常打 WARN，不静默
+        p(f"  [WARN] guard.status_line() 失败：{type(e).__name__}: {e}")
     p("")
     p(_pad("资产", 30) + _pad("指针", 5) + _pad("证据", 12) + _pad("判定", 22)
       + _pad("形变超线", 14) + _pad("交付", 8) + "红/黄")

@@ -15,6 +15,8 @@ import re
 import sys
 from pathlib import Path
 
+from rigcheck_util import ensure_utf8_stdio
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 
@@ -50,8 +52,8 @@ def _consts(path: Path):
                 continue
             try:
                 v = ast.literal_eval(node.value)
-            except Exception:
-                continue
+            except (ValueError, SyntaxError, TypeError):
+                continue   # 非常量表达式（如 tuple 拼接/函数调用）——不是本命令目标，跳过是对的
             if isinstance(v, (int, float, str)) and not isinstance(v, bool):
                 out[t.id] = v
     return out
@@ -96,13 +98,21 @@ def check_drift(rows):
             s = d.read_text(encoding="utf-8", errors="ignore")
             if r["tool"] not in s and "run.py spec" not in s:
                 continue
-            hit = [v for v in vals if re.search(r"(?<![\d.])" + re.escape(v) + r"(?![\d])", s)]
+            hit = []
+            for v in vals:
+                for m in re.finditer(r"(?<![\d.A-Za-z])" + re.escape(v) + r"(?![\d])", s):
+                    ctx = s[max(0, m.start() - 14):m.start()]
+                    if "--" in ctx:      # 命令行参数（--deg 20 / --thr 2），不是阈值复述
+                        continue
+                    hit.append(v)
+                    break
             if hit:
                 issues.append((r["tool"], d.relative_to(ROOT).as_posix(), hit))
     return issues
 
 
 def main(argv=None):
+    ensure_utf8_stdio()
     argv = argv or sys.argv[1:]
     rows = collect()
     if "--check" in argv:

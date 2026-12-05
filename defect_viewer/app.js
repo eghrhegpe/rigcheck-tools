@@ -33,6 +33,7 @@ import { createUvPane } from './js/uv.js';
 import { createTexturePane } from './js/texture.js';
 // 2026-12-04：形变姿态排行改横向条形图（gate 阈值线 + 超线染红），纯渲染模块不读顶层状态。
 import { poseChartHtml } from './js/pose_chart.js';
+import { poseOrder, poseRowView } from './js/pose_rows.js';
 // 2026-12-04：分件预期 tab 的 multipart 逐件 UV/贴图 join（docs/751），纯函数模块不读顶层状态。
 import { multipartRow, flagChipsHtml, multipartSummaryHtml } from './js/multipart_join.js';
 // 2026-12-05：形变页 tab 机件 + 姿态排行域外提（docs/169 第八批），工厂 ctx 注入不读顶层状态。
@@ -3036,12 +3037,10 @@ function renderPoseList() {
   list.innerHTML = '';
   // 746：与概览榜单同口径按 max_mm 降序——概览点第一行（最坏）进 3D 后，最坏也该在第一行。
   // 显示顺序不影响口径：data-pose-index / onclick / URL 仍用 D.poses 原始下标。
-  const order = D.poses.map((p, i) => ({ p, i }))
-    .sort((a, b) => (b.p.max_mm || 0) - (a.p.max_mm || 0));
-  order.forEach(({ p, i }) => {
-    const r = p.max_mm / gate;
-    const bg = r < 2 ? '#3a331d' : r < 4 ? '#3d2417' : r < 8 ? '#3a1d1d' : '#3a1430';   // 暗色底是主题变体，非 STOPS 派生，故保留手写法
-    const fg = r < 2 ? SEV_HEX[0] : r < 4 ? SEV_HEX[1] : r < 8 ? SEV_HEX[2] : SEV_HEX[3];
+  // 12-06：排序/分档/行字段已外移到 js/pose_rows.js（docs/1021），这里只留 DOM 装配——
+  // 阈值边界由 pose_rows.test.mjs 钉住，改档位不用再开浏览器肉眼对齐。
+  for (const { p, i } of poseOrder(D.poses)) {
+    const row = poseRowView(p, gate);
     const div = document.createElement('div');
     div.className = 'pose';
     div.setAttribute('data-testid', 'vw-pose-item');   // 152/AI 契约：条目可寻址（下标在 data-pose-index）
@@ -3049,11 +3048,11 @@ function renderPoseList() {
     div.setAttribute('role', 'option');            // 154：#list 是 listbox，条目是 option
     div.setAttribute('aria-selected', 'false');
     div.tabIndex = -1;                             // 漫游 tabindex：只有选中项能 Tab 到
-    const topBone = (p.bones && p.bones.length) ? ` · 主骨 ${boneName(p.bones[0])}` : '';
-    const seamTxt = (p.seam && p.seam.length) ? ` · 缝样${p.seam.length}` : '';
-    div.innerHTML = `<b>${esc(poseLabel(p))}</b> <span class="m">${fmtMm(p.max_mm)}mm<span class="r" style="background:${bg};color:${fg}">${r.toFixed(1)}×</span></span> <span class="o">· ${p.over} 边${seamTxt}${esc(topBone)}</span>`;
+    const topBone = row.topBone ? ` · 主骨 ${boneName(row.topBone)}` : '';
+    const seamTxt = row.seamN ? ` · 缝样${row.seamN}` : '';
+    div.innerHTML = `<b>${esc(poseLabel(p))}</b> <span class="m">${fmtMm(p.max_mm)}mm<span class="r" style="background:${row.bg};color:${SEV_HEX[row.bandIndex]}">${row.ratioText}×</span></span> <span class="o">· ${row.over} 边${seamTxt}${esc(topBone)}</span>`;
     div.dataset.poseMaxMm = String(p.max_mm);
-    div.dataset.poseOver = String(p.over);
+    div.dataset.poseOver = String(row.over);
     div.dataset.poseLabel = poseLabel(p);
     div.onclick = () => selectPose(i);
     // 154：div 也能用键盘——Enter/空格等同点击
@@ -3061,7 +3060,7 @@ function renderPoseList() {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectPose(i); }
     };
     list.appendChild(div);
-  });
+  }
   markSel();
 }
 
