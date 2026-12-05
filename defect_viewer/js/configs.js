@@ -110,7 +110,7 @@ export const C_TAB_BY_KEY = Object.fromEntries(C_TAB_SPECS.map(s => [s.key, s]))
    形变/动作另有 dmode，不在这张表里。 */
 export const V_STAGE_MODES = {
   variant: ['clay', 'comp', 'sus', 'flags', 'band'],
-  uv:      ['uvdensity'],
+  uv:      ['clay', 'uvdensity'],   // 素模看几何 / 密度看 UV；白模判据色不进 UV
 };
 export const vModeAllowed = (stage, mode) =>
   (V_STAGE_MODES[stage] || V_STAGE_MODES.variant).includes(mode);
