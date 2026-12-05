@@ -30,16 +30,8 @@ import bpy, math, os, sys, glob, argparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from riglib import export_glb, idlewalk_keys  # noqa: E402  （导出参数/打键体唯一实现，R16-F5）
+from tripo_pipeline import cfg as _cfg  # noqa: E402  （每件差异点住在 configs/tripo_pipeline.json，docs/1015）
 
-# ── 配置表：每件 Tripo 线资产的差异点（其余逻辑全共用）────────────────────
-ASSETS = {
-    "千恋万花-丛雨":     {"src": "congyu_tripo_angry.blend",  "base": "congyu_tripo_animated",  "prefix": "Congyu"},
-    "千恋万花-常陆茉子": {"src": "matsuri_tripo_afraid.blend", "base": "matsuri_tripo_animated", "prefix": "Matsuri"},
-    "千恋万花-朝武芳乃": {"src": "fangnai_tripo_afraid.blend", "base": "fangnai_tripo_animated", "prefix": "Fangnai"},
-    "千恋万花-鞍马小春": {"src": "koharu_tripo_afraid.blend", "base": "koharu_tripo_animated",  "prefix": "Koharu",
-                          "relink": "refit"},   # 502 refit 的图指向别处，打包前先重链接
-    "千恋万花-马庭芦花": {"src": "luhua_tripo_afraid.blend",  "base": "luhua_tripo_animated",  "prefix": "Luhua"},
-}
 SRC_ARM_OBJ = "Matsuri_Rig"   # Tripo 导出端固定的对象名（五件一致）
 SRC_MESH_OBJ = "Body"
 
@@ -57,9 +49,7 @@ def _argv():
 
 def main():
     a = _argv()
-    if a.asset not in ASSETS:
-        raise SystemExit(f"未知资产 {a.asset!r}；可用：{'、'.join(ASSETS)}")
-    cfg = ASSETS[a.asset]
+    cfg = _cfg(a.asset, "anim")   # 不认识的资产在数据层就报错（列出可用件）
     repo = a.repo or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     ROOT = os.path.join(repo, a.asset, ".work", "tripo_redo")
     SRC = os.path.join(ROOT, cfg["src"])
@@ -110,7 +100,7 @@ def main():
     pre = [act for act in bpy.data.actions if "retarget" in act.name]
     for act in pre:
         act.use_fake_user = True
-    # 贴图打包：小春的 502 refit 版贴图指向别处，打包前先重链接（见 ASSETS 表 relink 字段）
+    # 贴图打包：小春的 502 refit 版贴图指向别处，打包前先重链接（见 configs/tripo_pipeline.json 的 relink 字段）
     if cfg.get("relink"):
         REFIT = os.path.join(ROOT, cfg["relink"])
         for img in list(bpy.data.images):

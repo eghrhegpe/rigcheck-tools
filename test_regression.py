@@ -3619,6 +3619,132 @@ class TestHardcodedAssetName(unittest.TestCase):
         self.assertGreater(sum(stock.values()), 0)
 
 
+class TestTripoPipelineConfig(unittest.TestCase):
+    """例外表搬家（docs/1015，P2 后半）：两张表的**现状快照**，改一个字节都得先改这里。
+
+    这两张表原来写死在 `tripo_anim_apply.py` / `tripo_move_to_sym.py` 的 `ASSETS` 里。
+    搬进 `configs/tripo_pipeline.json` 时最大的风险不是丢一行，而是**悄悄改了一个值**：
+    源件名、Rig 匹配串这种串写错一个字符，脚本跑起来不报错、只是再也找不到对象。
+    所以期望值照抄重构前的表，一条一条锁住。
+    """
+
+    ANIM = {
+        "千恋万花-丛雨": {"src": "congyu_tripo_angry.blend",
+                          "base": "congyu_tripo_animated", "prefix": "Congyu"},
+        "千恋万花-常陆茉子": {"src": "matsuri_tripo_afraid.blend",
+                              "base": "matsuri_tripo_animated", "prefix": "Matsuri"},
+        "千恋万花-朝武芳乃": {"src": "fangnai_tripo_afraid.blend",
+                              "base": "fangnai_tripo_animated", "prefix": "Fangnai"},
+        "千恋万花-鞍马小春": {"src": "koharu_tripo_afraid.blend",
+                              "base": "koharu_tripo_animated", "prefix": "Koharu",
+                              "relink": "refit"},
+        "千恋万花-马庭芦花": {"src": "luhua_tripo_afraid.blend",
+                              "base": "luhua_tripo_animated", "prefix": "Luhua"},
+    }
+    SYM = {
+        "千恋万花-丛雨": {"new": ".work/tripo_redo/stageB_sym.blend",
+                          "old": ".work/tripo_redo/congyu_tripo_animated.blend",
+                          "out": "congyu_sym_animated",
+                          "actions": ["idle", "walk_cycle", "angry_01_retarget"],
+                          "rig_match": "Congyu_Rig"},
+        "千恋万花-马庭芦花": {"new": ".work/tripo_redo/stageB_sym.blend",
+                              "old": ".work/tripo_redo/luhua_tripo_animated.blend",
+                              "out": "luhua_sym_animated",
+                              "actions": ["idle", "walk_cycle", "afraid_retarget"],
+                              "rig_match": "Luhua_Rig"},
+        "千恋万花-鞍马小春": {"new": ".work/tripo_redo/stageB_sym.blend",
+                              "old": ".work/tripo_redo/koharu_tripo_animated.blend",
+                              "out": "koharu_sym_animated",
+                              "actions": ["idle", "walk_cycle", "afraid_retarget"],
+                              "rig_match": "Sym_Rig"},
+        "千恋万花-朝武芳乃": {"new": ".work/tripo_redo/stageB_sym.blend",
+                              "old": "绑定成品/fangnai_tripo_animated.blend",
+                              "out": "fangnai_sym_animated",
+                              "actions": ["idle", "walk_cycle", "afraid_retarget"],
+                              "rig_match": "Sym"},
+    }
+
+    def test_anim_table_matches_snapshot(self):
+        import tripo_pipeline as tp
+        self.assertEqual(tp.section("anim"), self.ANIM)
+
+    def test_sym_table_matches_snapshot(self):
+        import tripo_pipeline as tp
+        self.assertEqual(tp.section("sym"), self.SYM)
+
+    def test_legs_are_independent(self):
+        """`sym` 只有 4 件（茉子没跑这一腿）——段缺 = 没跑，不是错，别把两腿的键强行对齐。"""
+        import tripo_pipeline as tp
+        self.assertEqual(set(tp.section("anim")), set(self.ANIM))
+        self.assertEqual(set(tp.section("sym")), set(self.SYM))
+        self.assertNotEqual(set(self.ANIM), set(self.SYM))
+
+    def test_unknown_asset_lists_available(self):
+        import tripo_pipeline as tp
+        with self.assertRaises(SystemExit) as cm:
+            tp.cfg("不存在的资产", "sym")
+        self.assertIn("可用：", str(cm.exception))
+
+    def test_scripts_resolve_paths_from_config(self):
+        """真跑一遍 main() 到 `open_mainfile` 之前：打印出的路径必须来自 JSON。
+
+        为什么值得这么绕：这两个脚本是 Blender 直跑件，`import bpy` 在测试环境里没有，
+        于是「从数据读」这件事最容易变成「改了 import、键盘路径仍是旧的」——只测
+        `tripo_pipeline.section()` 是测不出这个的。桩只挡到打开文件那一步，之后全是 Blender。
+        """
+        import contextlib
+        import io
+        import runpy
+        import tempfile
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "bpy.py").write_text(
+            "from unittest.mock import MagicMock\n"
+            "class Bag:\n"
+            "    def __getitem__(self, k): return MagicMock()\n"
+            "    def __iter__(self): return iter([])\n"
+            "    def __getattr__(self, n): return MagicMock()\n"
+            "ops = MagicMock()\n"
+            "ops.wm.open_mainfile = MagicMock(side_effect=SystemExit('SMOKE_STOP'))\n"
+            "data = MagicMock(); data.objects = Bag(); data.actions = Bag(); data.images = Bag()\n"
+            "context = MagicMock(); context.scene = MagicMock(); context.view_layer = MagicMock()\n",
+            encoding="utf-8")
+        (tmp / "riglib.py").write_text(
+            "def export_glb(*a, **k): pass\n"
+            "def idlewalk_keys(*a, **k):\n"
+            "    from unittest.mock import MagicMock\n"
+            "    a1 = MagicMock(); a1.name = 'idle'\n"
+            "    a2 = MagicMock(); a2.name = 'walk'\n"
+            "    return a1, a2\n"
+            "def nla_add(*a, **k): pass\n", encoding="utf-8")
+        saved_argv, saved_path = sys.argv[:], sys.path[:]
+        sys.path.insert(0, str(tmp))
+        try:
+            for script, want in (("tripo_anim_apply.py", "congyu_tripo_angry.blend"),
+                                 ("tripo_move_to_sym.py", "stageB_sym.blend")):
+                sys.argv = ["blender", "--", "--asset", "千恋万花-丛雨", "--repo", str(tmp)]
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    with self.assertRaises(SystemExit):
+                        runpy.run_path(str(HERE / script), run_name="__main__")
+                self.assertIn(want, buf.getvalue(), f"{script} 的路径没从 configs 读")
+        finally:
+            sys.argv[:] = saved_argv
+            sys.path[:] = saved_path
+            sys.modules.pop("bpy", None)
+            sys.modules.pop("riglib", None)
+
+    def test_scripts_no_longer_inline_the_table(self):
+        """脚本里不许再有这张表，也不许再出现资产名（规则 25 对这两个文件必须是 0）。"""
+        import toollint_rules as tr
+        for fn in ("tripo_anim_apply.py", "tripo_move_to_sym.py"):
+            src = (HERE / fn).read_text(encoding="utf-8")
+            self.assertNotIn("ASSETS = {", src, f"{fn} 还留着内联表")
+            self.assertIn("tripo_pipeline", src, f"{fn} 没从数据读")
+        hits = [h for h in tr.check_hardcoded_asset_name(HERE)
+                if h[0] in ("tripo_anim_apply.py", "tripo_move_to_sym.py")]
+        self.assertEqual(hits, [])
+
+
 class TestRunCheckRegistry(unittest.TestCase):
     """`run.py check`：13 个「能落盘读数」的脚本终于有调用方（12-05）。
 

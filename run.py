@@ -2368,7 +2368,7 @@ def _run_flowcheck(asset=None) -> int:
     target = asset
     if not target or not Path(target).exists():
         print("[SKIP] flowcheck 需要单资产 target（取件策略还会抓 .work/生成源里的废弃件）")
-        print("       └ 指定后才会查：run.py doctor . --asset 千恋万花-丛雨")
+        print("       └ 指定后才会查：run.py doctor . --asset <资产目录名>")
         return 0
     import flowcheck
     return flowcheck.main([str(target)])

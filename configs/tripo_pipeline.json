@@ -1,0 +1,85 @@
+{
+  "_note": "Tripo 线「每人一件」的差异点（docs/1015，P2 例外表搬家）。键 = 资产目录名，值是事实不是自由度：源件叫什么、旧件落在哪、Rig 匹配串。新资产进线 = 这里加一行；脚本里不许再出现名字（toollint 规则 25）。",
+  "assets": {
+    "千恋万花-丛雨": {
+      "anim": {
+        "src": "congyu_tripo_angry.blend",
+        "base": "congyu_tripo_animated",
+        "prefix": "Congyu"
+      },
+      "sym": {
+        "new": ".work/tripo_redo/stageB_sym.blend",
+        "old": ".work/tripo_redo/congyu_tripo_animated.blend",
+        "out": "congyu_sym_animated",
+        "actions": [
+          "idle",
+          "walk_cycle",
+          "angry_01_retarget"
+        ],
+        "rig_match": "Congyu_Rig"
+      }
+    },
+    "千恋万花-常陆茉子": {
+      "anim": {
+        "src": "matsuri_tripo_afraid.blend",
+        "base": "matsuri_tripo_animated",
+        "prefix": "Matsuri"
+      }
+    },
+    "千恋万花-朝武芳乃": {
+      "anim": {
+        "src": "fangnai_tripo_afraid.blend",
+        "base": "fangnai_tripo_animated",
+        "prefix": "Fangnai"
+      },
+      "sym": {
+        "new": ".work/tripo_redo/stageB_sym.blend",
+        "old": "绑定成品/fangnai_tripo_animated.blend",
+        "out": "fangnai_sym_animated",
+        "actions": [
+          "idle",
+          "walk_cycle",
+          "afraid_retarget"
+        ],
+        "rig_match": "Sym"
+      }
+    },
+    "千恋万花-鞍马小春": {
+      "anim": {
+        "src": "koharu_tripo_afraid.blend",
+        "base": "koharu_tripo_animated",
+        "prefix": "Koharu",
+        "relink": "refit"
+      },
+      "sym": {
+        "new": ".work/tripo_redo/stageB_sym.blend",
+        "old": ".work/tripo_redo/koharu_tripo_animated.blend",
+        "out": "koharu_sym_animated",
+        "actions": [
+          "idle",
+          "walk_cycle",
+          "afraid_retarget"
+        ],
+        "rig_match": "Sym_Rig"
+      }
+    },
+    "千恋万花-马庭芦花": {
+      "anim": {
+        "src": "luhua_tripo_afraid.blend",
+        "base": "luhua_tripo_animated",
+        "prefix": "Luhua"
+      },
+      "sym": {
+        "new": ".work/tripo_redo/stageB_sym.blend",
+        "old": ".work/tripo_redo/luhua_tripo_animated.blend",
+        "out": "luhua_sym_animated",
+        "actions": [
+          "idle",
+          "walk_cycle",
+          "afraid_retarget"
+        ],
+        "rig_match": "Luhua_Rig"
+      }
+    }
+  }
+}
