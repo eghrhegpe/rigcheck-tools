@@ -258,7 +258,11 @@ export function createVariantReads(ctx) {
         const usedB = new Set();
         for (const x of pa.parts) {
           const cx = cen(x);
-          let best = null, bd = Infinity;
+          // best 在 forEach 回调里赋值，TS 的收窄看不到闭包写 ⇒ 不标 JSDoc 会把它当纯 null，
+          // 下面 pb.parts[best] 报 TS2538（doctor/viewer_types 红的就是这条）。
+          /** @type {number|null} */
+          let best = null;
+          let bd = Infinity;
           pb.parts.forEach((y, j) => {
             if (usedB.has(j)) return;
             const cy = cen(y);

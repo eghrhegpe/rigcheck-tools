@@ -54,6 +54,9 @@ from outfit_scope import build_index as _outfit_index, with_outfit as _stamp_out
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)                       # 仓库根
+# 越界 URL 的拒绝态：解析到一个必然不存在的哨兵名 → 请求落 404，且不会落回任何资产根内。
+# 名字带双下划线前缀，与资产目录命名（中文/ASCII 名）不会撞。
+_TRAVERSAL_DENIED = ".__denied_traversal__"
 REPORTS = os.path.join(HERE, "reports")
 PY = sys.executable
 # 本文件指纹 + 启动时间：改了后端必须重启服务，否则跑的是旧代码（R12-F5 实测踩过）
@@ -1537,7 +1540,12 @@ class Handler(SimpleHTTPRequestHandler):
         if os.path.exists(p):
             return p                     # 主仓根下有（含 /rigcheck-assets/… 这种物理路径 URL）
         rel = unquote(urlparse(path).path).lstrip("/")
-        segs = [s for s in rel.split("/") if s and s not in (".", "..")]
+        segs = [s for s in rel.split("/") if s]
+        # 越界/相对跳转一律显式拒绝。旧实现把 "." / ".." 从段里**滤掉**，等于把
+        # /资产A/../../etc/passwd 静默洗成 /资产A/etc/passwd——既落回了资产根内，又可能命中
+        # 同名真文件（test_regression「越界不许落回资产根内」红的就是这条）。
+        if any(s in (".", "..") for s in segs):
+            return os.path.join(self.directory, _TRAVERSAL_DENIED)
         if len(segs) < 2:
             return p
         root = _asset_root(segs[0])

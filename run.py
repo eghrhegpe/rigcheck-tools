@@ -1653,7 +1653,18 @@ def _run_viewer_ai_contract() -> int:
         problems.append(f"静态 testid {tid} 在 index.html 出现 {n} 次、app.js spec 声明 0 次"
                         f"（应恰好一处声明）")
     for tid in sorted(dynamic):
-        if tid not in js_ids:
+        if tid in js_ids:
+            continue
+        # 生成器把 testid 当参数传入时（outfit_scope.scopeNote(..., 'vw-x') 的模板里写的是
+        # data-testid="${testid}"），具体字面量只出现在调用点、不在 data-testid= 位置——
+        # 旧判据只认后者，把「有生成点」误判成「生成代码被删了」（doctor/viewer_ai_contract 的 4 条）。
+        # 与「生成式静态」同口径：字面量恰好 1 处 = 有生成点；0 处 = 生成代码被删；>1 = 重复定义。
+        n = len(re.findall(r"['\"]" + re.escape(tid) + r"['\"]", js_s))
+        if n == 1:
+            continue
+        if n > 1:
+            problems.append(f"动态 testid {tid} 在 js 里出现 {n} 次字面量（应恰好 1 处调用点）")
+        else:
             problems.append(f"动态 testid {tid} 在 app.js 里没有生成点（生成代码被删了？）")
     for tid in sorted(set(html_ids) | set(js_ids)):
         if "${" in tid:
