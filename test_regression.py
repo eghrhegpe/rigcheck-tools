@@ -27,6 +27,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 import rigcheck_util  # noqa: E402
+import viewer_serve  # noqa: E402
 import status_scan  # noqa: E402
 import manifest  # noqa: E402
 import rig_families  # noqa: E402
@@ -2998,6 +2999,79 @@ class TestCliJsonContract(unittest.TestCase):
             with contextlib.redirect_stdout(buf):
                 rigcheck_util.emit_json({"x": 1}, Path(tmp) / "q.json", echo=False)
             self.assertEqual(buf.getvalue(), "")
+
+
+class TestViewerPostEndpoints(unittest.TestCase):
+    """`viewer_serve._do_POST_inner` 的端点契约（12-05，拆它之前先织的网）。
+
+    这个函数 375 行、8 个端点，此前**一条测试都没有**：它只在浏览器点按钮时才被走到，
+    拒绝路径（400/404）连人都不一定见过。这里用假的请求对象直接驱动路由，
+    把「哪个端点、什么输入、回什么码、回什么理由」钉成表。
+
+    为什么先织网再拆：这是**写侧**（会落盘/起子进程），拆坏了不是报错而是
+    「按钮点下去静默成功」——比读侧重构危险一个量级。
+    """
+
+    class _H(viewer_serve.Handler):
+        """不走 BaseHTTPRequestHandler.__init__（那要真 socket），只留路由用到的四个东西：
+        path / command / headers / rfile，加上把 `_json` 的响应截下来的 send_*。"""
+
+        def __init__(self, path, payload):
+            self.path, self.command = path, "POST"
+            b = json.dumps(payload).encode("utf-8")
+            self.headers = {"Content-Length": str(len(b))}
+            self.rfile, self.wfile = io.BytesIO(b), io.BytesIO()
+            self.code = None
+
+        def send_response(self, code): self.code = code
+        def send_header(self, k, v): pass
+        def end_headers(self): pass
+        def log_message(self, *a): pass
+
+    def _call(self, path, payload):
+        h = self._H(path, payload)
+        h._do_POST_inner()
+        body = h.wfile.getvalue().decode("utf-8", "replace")
+        return h.code, (json.loads(body) if body else None)
+
+    def test_rejections_table(self):
+        """每个端点至少一条拒绝路径：输入非法时回 4xx + 一句人能看懂的 error。
+
+        覆盖的是「路由有没有接对、拒绝理由有没有丢」——这是拆函数时最容易切坏的地方
+        （把 branch 搬走时漏了一句 return，就会继续往下走别的分支）。
+        """
+        cases = [
+            ("/api/nope",           {},                                      404, "unknown endpoint"),
+            ("/api/ref-art",        {"dir": "../evil", "path": "x.png"},      400, "dir 不能含路径分隔符"),
+            ("/api/ref-art",        {},                                       400, "资产目录不存在"),
+            ("/api/verdict",        {"dir": "不存在-资产", "id": "a", "state": "pass"}, 400, "只接受 fv_*"),
+            ("/api/analyze",        {"path": "/tmp/不存在.glb"},               400, "文件不存在"),
+            ("/api/new-asset",      {"name": "../evil"},                      400, "名字不能含路径分隔符"),
+            ("/api/render-variant", {"dir": "不存在-资产"},                    404, "无此资产"),
+            ("/api/compare-shots",  {"dir": "不存在-资产"},                    404, "无此资产"),
+            ("/api/compare-grid",   {"dir": "不存在-资产"},                    400, "资产目录不存在"),
+            ("/api/defect",         {"dir": "不存在-资产"},                    400, "文件不存在"),
+        ]
+        for path, payload, code, frag in cases:
+            with self.subTest(path=path, payload=payload):
+                got_code, doc = self._call(path, payload)
+                self.assertEqual(got_code, code, doc)
+                self.assertIn(frag, (doc or {}).get("error", ""), doc)
+
+    def test_bad_json_is_400(self):
+        h = self._H("/api/verdict", {})
+        h.headers["Content-Length"] = "5"
+        h.rfile = io.BytesIO(b"{oops")
+        h._do_POST_inner()
+        self.assertEqual(h.code, 400)
+        self.assertIn("bad json", h.wfile.getvalue().decode("utf-8"))
+
+    def test_unknown_endpoint_reports_not_silent(self):
+        """未知端點必須回 404 且**有 body**：此前只写一行 oplog 就 return，
+        前端拿到空响应会一直 busy（同 155 号那类「按钮永久转圈」）。"""
+        code, doc = self._call("/api/definitely-not-a-route", {})
+        self.assertEqual(code, 404)
+        self.assertEqual(doc, {"error": "unknown endpoint"})
 
 
 class TestDocsLintCli(unittest.TestCase):
