@@ -418,7 +418,7 @@ async function openVariant3D(obj, dir) {
   syncVariantFocus(obj);   // 显示哪版就选中哪版：三处高亮统一由这里兜底（含首次进 3D 时 chip 未定的情形）
   await switchData(`/api/obj-three?dir=${encodeURIComponent(dir)}&obj=${encodeURIComponent(obj)}`);
   if (!borrow3DToVariant()) return;
-  setVMode(want, true);   // 从 UV 预览回来：恢复白模自己的模式，别把 UV 密度带进来
+  setVMode(want);   // 从 UV 预览回来：恢复白模自己的模式，别把 UV 密度带进来（非 quiet：顺手把 URL 的 vmode 清掉）
   const pm = await partmap(dir);
   const vv = (pm?.variants || []).find(x => x.name === obj) || {};
   const sus = vv.n_suspect ?? 0;
