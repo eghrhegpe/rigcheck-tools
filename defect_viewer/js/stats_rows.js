@@ -6,7 +6,8 @@
 //   · 结构模式后缀、gate 口径差 0.05 的严格大于、接缝最坏「全量真值 vs 仅样本」的分叉、
 //     清单 N 条却 0 跑成的空读数提示、posed_positions 的计数口径。
 // 它们原先夹在 innerHTML 模板里，只能靠开浏览器比对；现在行表由 stats_rows.test.mjs 钉住。
-import { esc, fmtMm, worstPose, when } from './util.js';
+import { esc, fmtMm, when } from './util.js';
+import { seamSummary, poseSummary, gateSummary } from './defect_summary.js';
 
 // gate 口径差判据（R「本页比率按读数 gate ≠ 指针件」）：0.05mm 以上才算差，等于不算。
 export const GATE_DIFF_EPS = 0.05;
@@ -27,9 +28,9 @@ export function statsRows({ D, dm = {}, curAssetDir, ga, gate, gateSrc, sevCss }
     value: `<b style="color:${assetOk ? '#7bd88f' : '#ffb347'}">${esc(dm.asset || '未知')}</b>`
       + (assetOk ? '' : ' ⚠ 与当前资产不一致') });
 
-  // 3) gate + 来源（身高取本读数，缺则指针件）
-  rows.push({ key: 'gate', label: 'gate', value: String(gate),
-    unit: `mm（${gateSrc}·身高 ${D.height_m ?? ga?.height_m ?? '?'}m × 0.9%）` });
+  // 3) gate + 来源（身高取本读数，缺则指针件）——数值与说明来自 defect_summary（唯一出处）
+  const gs = gateSummary(D, ga, gate, gateSrc);
+  rows.push({ key: 'gate', label: 'gate', value: gs.value, unit: gs.note });
 
   // 4) 口径差：只在两边都有值且超过 0.05mm 时出现
   // 先按 0.001mm 归整再比：9 与 9.05 的 IEEE754 差是 0.05000000000000071，
@@ -50,30 +51,17 @@ export function statsRows({ D, dm = {}, curAssetDir, ga, gate, gateSrc, sevCss }
   rows.push({ key: 'components', label: '连通块', value: String(D.component_count ?? '—') });
   rows.push({ key: 'seamPairs', label: '接缝对（静息）', value: num(D.seam_pairs_total ?? 0) });
 
-  // 9) 最坏滑移：全量真值优先（seam_worst_mm 存在，**0 也算存在**），否则退样本最大并明写
-  const seamFull = D.seam_worst_mm != null;
-  let seamWorstText, seamWorstUnit;
-  if (seamFull) {
-    seamWorstText = `${fmtMm(D.seam_worst_mm)}mm`;
-    seamWorstUnit = `全量真值 · 超线对 ${num(D.seam_over_total ?? 0)}`;
-  } else {
-    const mms = (D.poses || []).flatMap(p => (p.seam || []).map(s => s[2]));
-    seamWorstText = mms.length ? `${Math.max(...mms).toFixed(1)}mm` : '—';
-    seamWorstUnit = '仅导出样本最大（老读数；重出 defect 出全量）';
-  }
-  rows.push({ key: 'seamWorst', label: '最坏滑移', value: seamWorstText, unit: seamWorstUnit });
+  // 9) 最坏滑移：判据与措辞走 defect_summary.seamSummary（与概览卡同一句）
+  const seam = seamSummary(D);
+  rows.push({ key: 'seamWorst', label: '最坏滑移', value: seam.text, unit: seam.note });
 
-  // 10) 变形快照计数（posed_positions 才算）
-  const posedCount = (D.poses || []).filter(p => p.posed_positions).length;
-  rows.push({ key: 'posed', label: '变形快照', value: num(posedCount), unit: '姿态（变形形态层）' });
-
-  // 11) 导出姿态：有姿态 → 条数 + 最坏（按 sevCss 上色）；0 条但清单有 → 明说空读数不是没超线
-  const poses = D.poses || [];
-  const wp = worstPose(poses);
-  if (poses.length) {
+  // 10-11) 变形快照 / 导出姿态：判据走 defect_summary.poseSummary（与概览四卡同一份）
+  const ps = poseSummary(D, gate);
+  rows.push({ key: 'posed', label: '变形快照', value: num(ps.posedCount), unit: '姿态（变形形态层）' });
+  if (ps.count) {
     rows.push({ key: 'poses', label: '导出姿态',
-      value: `${poses.length}｜最坏 <span style="color:${sevCss ? sevCss(wp?.max_mm) : 'inherit'}">${fmtMm(wp?.max_mm)}</span>`,
-      unit: `mm / ${wp?.over ?? '—'} 边` });
+      value: `${ps.count}｜最坏 <span style="color:${sevCss ? sevCss(ps.worst?.max_mm) : 'inherit'}">${ps.maxMmText}</span>`,
+      unit: `mm / ${ps.worst?.over ?? '—'} 边` });
   } else if (dm.poses_selected) {
     rows.push({ key: 'poses', label: '导出姿态', raw: true,
       value: `<span class="warn">清单 ${esc(dm.poses_selected)} 条却 0 跑成（探针骨架与本件骨名对不上，空读数≠无超线）</span>` });
@@ -84,7 +72,7 @@ export function statsRows({ D, dm = {}, curAssetDir, ga, gate, gateSrc, sevCss }
   // 12) 读数时点
   rows.push({ key: 'mtime', label: '读数时点', raw: true, value: dm.mtime ? when(dm.mtime) : '—' });
 
-  return { rows, posesCount: poses.length, posedCount };
+  return { rows, posesCount: ps.count, posedCount: ps.posedCount };
 }
 
 // 行 → `<div class="row">` 片段。模板与拆前 app.js 逐字符一致（raw = 值本身自带标签）。
