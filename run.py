@@ -163,6 +163,18 @@ def cmd_status(a, json_out=_UNSET, write=True) -> int:
     if not write:
         print("\njson → （未写盘：doctor 只读体检；要刷新加 --write）")
         return 1 if doc["red"] else 0
+    # 生产端自检（docs/775）：status 是 68 个消费者的出口，写盘前先过 schema。
+    # 只告警不改 rc——rc 语义归「红条」（交付件缺失等），schema 违规是另一件事；
+    # doctor/status_schema 会把同一条判成红，所以不会漏。
+    try:
+        import status_schema
+        errs = status_schema.validate(doc)
+    except Exception as e:  # schema 自己坏了不该拖垮 status 生成
+        errs = [f"（status_schema 不可用：{e}）"]
+    if errs:
+        print(f"  ⚠ status schema 违规 {len(errs)} 处（生产端自检；doctor 会当红）：")
+        for e in errs[:8]:
+            print("     " + e)
     dest = Path(json_out) if json_out else REPORTS / "status.json"
     dest.parent.mkdir(parents=True, exist_ok=True)
     # 原子替换：viewer_serve 的并发读侧不会读到半截 json（R13-F1，原先直接覆写）
@@ -684,7 +696,7 @@ def cmd_playback(a) -> int:
 
 
 def cmd_weights(a) -> int:
-    """动态权重探针（docs/774）：转一根控制骨，量「谁真的跟着动」。
+    """动态权重探针（docs/775）：转一根控制骨，量「谁真的跟着动」。
 
     与 `audit`（misbind_audit，欧氏距离）的分工：距离判据在 T-pose 上会放行——
     手伸出去，双马尾/袖口/裙片欧氏上就在手 5–10cm 内。本命令不看距离，看**形变后位移**：
@@ -2129,7 +2141,7 @@ def cmd_check(a) -> int:
 
 
 def _run_status_schema() -> int:
-    """校验盘上 `reports/status.json` 的字段契约（docs/773 P0、docs/774）。
+    """校验盘上 `reports/status.json` 的字段契约（docs/773 P0、docs/775）。
 
     只读：不重算 status，只查快照形状。改过生成器就先 `run.py status .` 再体检，
     否则查的是旧快照（报「未知键」时先确认这一点，别急着改 schema）。
@@ -2557,7 +2569,7 @@ def main(argv=None) -> int:
     pb.add_argument("--strict", action="store_true", help="有非 PLAYS 的 clip ⇒ 退出码 3")
     pb.set_defaults(func=cmd_playback)
 
-    wp = sub.add_parser("weights", help="动态权重探针：转控制骨，量「谁真的跟着动」（docs/774）",
+    wp = sub.add_parser("weights", help="动态权重探针：转控制骨，量「谁真的跟着动」（docs/775）",
                         parents=[common])
     wp.add_argument("--blend", required=True)
     wp.add_argument("--chain", default="hand,leg", help="hand/arm/leg，逗号分隔")

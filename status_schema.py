@@ -220,12 +220,12 @@ def _name(v) -> str:
     return type(v).__name__
 
 
-def _check(spec, val, path, errs, *, asset_spec=None):
+def _check(spec, val, path, errs, *, asset_spec=None, require_all=True):
     """递归校验一处。errs 收集 "路径: 期望 X，实得 Y" 一类的人类可读串。"""
     if isinstance(spec, tuple) and spec and spec[0] == "opt":
         if val is None and spec[1] == "null":
             return
-        return _check(spec[1], val, path, errs)
+        return _check(spec[1], val, path, errs, require_all=require_all)
     if isinstance(spec, str):
         allowed = spec.split("|")
         if not any(_CHECKS[t](val) for t in allowed):
@@ -239,14 +239,14 @@ def _check(spec, val, path, errs, *, asset_spec=None):
                 return
             if sub is not None:
                 for i, item in enumerate(val):
-                    _check(sub, item, f"{path}[{i}]", errs)
+                    _check(sub, item, f"{path}[{i}]", errs, require_all=require_all)
             return
         if kind == "dict":
             if not isinstance(val, dict):
                 errs.append(f"{path}: 期望 dict，实得 {_name(val)}")
                 return
             for k, v in val.items():
-                _check(sub, v, f"{path}.{k}", errs)
+                _check(sub, v, f"{path}.{k}", errs, require_all=require_all)
             return
         if kind == "obj":
             if not isinstance(val, dict):
@@ -258,10 +258,10 @@ def _check(spec, val, path, errs, *, asset_spec=None):
             for k, sp in fields.items():
                 optional = isinstance(sp, tuple) and sp and sp[0] == "opt"
                 if k not in val:
-                    if not optional:
+                    if not optional and require_all:
                         errs.append(f"{path}: 缺必填键 {k}")
                     continue
-                _check(sp, val[k], f"{path}.{k}", errs)
+                _check(sp, val[k], f"{path}.{k}", errs, require_all=require_all)
             for k in val:
                 if k not in fields:
                     errs.append(f"{path}: 未知键 {k}（生产端加了字段就必须同步 status_schema.py）")
@@ -269,15 +269,22 @@ def _check(spec, val, path, errs, *, asset_spec=None):
     errs.append(f"{path}: schema 本身写错（{spec!r}）")
 
 
-def validate(doc, *, strict: bool = True) -> list:
-    """校验一份 status.json 结构。返回违规串列表（空=通过）。strict 关掉就只查类型不查未知键。"""
+def validate(doc, *, strict: bool = True, require_all: bool = True) -> list:
+    """校验一份 status.json 结构。返回违规串列表（空=通过）。
+
+    strict=False：只查类型，不查未知键。
+    require_all=False：不查「缺必填键」——给 CI 用。CI clone 的是账仓快照，
+    快照可能早于当前生产端（多了新字段、少了旧字段都正常），而本机推不动账仓；
+    「缺键」因此只在本机 doctor / `run.py status` 后重算的那份上才判。
+    未知键与类型错**不豁免**：那才是 schema 要防的漂移方向。
+    """
     errs: list = []
     if not isinstance(doc, dict):
         return [f"顶层: 期望 dict，实得 {_name(doc)}"]
     for k, spec in TOP.items():
         optional = isinstance(spec, tuple) and spec and spec[0] == "opt"
         if k not in doc:
-            if not optional:
+            if not optional and require_all:
                 errs.append(f"顶层: 缺必填键 {k}")
             continue
         if k == "assets":
@@ -286,13 +293,14 @@ def validate(doc, *, strict: bool = True) -> list:
                 errs.append(f"assets: 期望 list，实得 {_name(val)}")
                 continue
             for i, a in enumerate(val):
-                _check(("obj", ASSET), a, f"assets[{i}]", errs)
+                _check(("obj", ASSET), a, f"assets[{i}]", errs, require_all=require_all)
                 # deform 单独深一层（"dict|null" 太松，等于没查）
                 d = a.get("deform") if isinstance(a, dict) else None
                 if isinstance(d, dict):
-                    _check(("obj", DEFORM), d, f"assets[{i}].deform", errs)
+                    _check(("obj", DEFORM), d, f"assets[{i}].deform", errs,
+                           require_all=require_all)
             continue
-        _check(spec, doc[k], k, errs)
+        _check(spec, doc[k], k, errs, require_all=require_all)
     if not strict:
         errs = [e for e in errs if "未知键" not in e]
     return errs
