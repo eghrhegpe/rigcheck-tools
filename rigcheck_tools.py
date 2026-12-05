@@ -64,6 +64,11 @@ TOOLS = {
         "purpose": "贴图打包（R45）：把能解析的贴图 pack 进绑定工程 blend 并原路径重存，"
                    "dist 自包含、clone 即能渲；--dry-run 报表 / --apply 打包+回读校验（docs/016）",
     },
+    "texture_transfer": {
+        "file": "texture_transfer.py", "runner": "blender_script", "digest": None, "entry": None,
+        "purpose": "跨拓扑贴图迁移（R46）：24 旋转群×镜像对齐 → Cycles 射线烘焙 → 最近表面投影补洞 → "
+                   "两路一致性合成；--save-blend 接 pack（docs/016）",
+    },
     "manifest": {
         "file": "manifest.py", "runner": "py", "digest": None, "entry": "deliver",
         "purpose": "闸门/探针读数 → asset.json 固化（known_limits/refs 坑见 AGENTS 出库节）",

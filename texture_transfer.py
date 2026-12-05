@@ -63,14 +63,18 @@ def parse_args():
             i += 1
     for req in ("blend", "obj", "basecolor", "out_tex"):
         if req not in a:
-            raise SystemExit(f"缺参数 --{req.replace('_', '-')}")
+            # 用法错误按仓规走退出码 2（SystemExit(字符串) 是 1，run.py 只拦 ≥2，
+            # 会把「没给参数」当成渲染中的崩溃 → deliver 假绿）。R43-F5 同源检查。
+            print(f"[texture_transfer] 缺参数 --{req.replace('_', '-')}", file=sys.stderr)
+            sys.exit(2)
     return a
 
 
 def pick_target():
     cands = [o for o in bpy.data.objects if o.type == "MESH" and not o.name.startswith("WGT-")]
     if not cands:
-        raise SystemExit("工程里没有可作目标的网格")
+        print("[texture_transfer] 工程里没有可作目标的网格", file=sys.stderr)
+        sys.exit(2)
     cands.sort(key=lambda o: len(o.data.vertices), reverse=True)
     return cands[0]
 
