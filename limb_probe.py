@@ -190,6 +190,34 @@ def triangles_world(ob, coords):
     return coords[idx], idx
 
 
+
+def write_vertex_heat(meshes, disp, sel, maxd):
+    """把位移写成网格上的顶点色（拓扑级，不投影）：Workbench VERTEX 模式直接渲出来。
+
+    为什么换掉投影法：投影是「在照片上撒色点」，边缘要补洞、要抗锯齿，观感抽象；
+    顶点色是**颜色长在网格上**，随形变、随遮挡、随轮廓，跟模型本身一致。
+    """
+    ok = False
+    tmax = max(maxd, 1e-9)
+    for ob in meshes:
+        me = ob.data
+        if "limbheat" in me.color_attributes:
+            me.color_attributes.remove(me.color_attributes["limbheat"])
+        n = len(me.vertices)
+        d = disp.get(ob.name, np.zeros(n))
+        cols = heat(np.clip(d / tmax, 0.0, 1.0))
+        m = sel.get(ob.name, np.zeros(n, dtype=bool))
+        cols[~m] = [0.22, 0.22, 0.24]        # 段外压低成灰，不抢重点
+        cols[d < 0.0005] = [0.30, 0.30, 0.32]  # 没动过的也灰掉：蓝色只留给「动得少」而不是「没动」
+        rgba = np.concatenate([cols, np.ones((n, 1))], axis=1).astype(np.float32)
+        ca = me.color_attributes.new(name="limbheat", type="FLOAT_COLOR", domain="POINT")
+        ca.data.foreach_set("color", rgba.ravel())
+        me.color_attributes.active_color = ca
+        me.color_attributes.render_color_index = 0
+        ok = True
+    return ok
+
+
 def main():
     o = opts()
     bone_in = o.get("bone")
@@ -326,6 +354,17 @@ def main():
         place(d)
         shoot(os.path.join(outdir, f"{tag}_pose_{v}.png"))
 
+    # ---- 原生热力图：颜色写在拓扑上，Workbench VERTEX 直接渲 ----
+    heat_paths = {}
+    if write_vertex_heat(meshes, disp, sel, maxd):
+        scene.display.shading.color_type = "VERTEX"
+        for v, d in views.items():
+            place(d)
+            heat_paths[v] = os.path.join(outdir, f"{tag}_heat_{v}.png")
+            shoot(heat_paths[v])
+        scene.display.shading.color_type = "MATERIAL"
+        print(f"HEAT 顶点色写入 {len(meshes)} 个网格，{len(heat_paths)} 个视角")
+
     # ---- 差异图：三角重心采样填充，蓝→红 ----
     # 超采样光栅化：三角按 1/6 重心网格采样，画在 2× 画布上再降采样——
     # 只撒顶点会成筛子（密网格上像铅笔稿），半径放大又会糊出边。
@@ -394,7 +433,9 @@ def main():
         a = load_png(os.path.join(outdir, f"{tag}_rest_{v}.png"), res)
         b = load_png(os.path.join(outdir, f"{tag}_pose_{v}.png"), res)
         gap = np.ones((res, 6, 4), np.float32)
-        save_png(np.concatenate([a, gap, b, gap, diffs[v]], axis=1),
+        # 首选顶点色原图（颜色在拓扑上），退回投影热区
+        third = load_png(heat_paths[v], res) if v in heat_paths else diffs[v]
+        save_png(np.concatenate([a, gap, b, gap, third], axis=1),
                  os.path.join(outdir, f"{tag}_panel_{v}.png"))
 
     out = {
@@ -403,6 +444,7 @@ def main():
         "mean_disp_mm": round(mean_d * 1000, 2), "moved_verts": moved_verts,
         "contaminated_bones": contam,
         "panel": [os.path.join(outdir, f"{tag}_panel_{v}.png") for v in views],
+        "heat_mode": "vertex_color" if heat_paths else "projection",
     }
     jp = os.path.join(outdir, f"{tag}.json")
     with open(jp, "w", encoding="utf-8") as f:
