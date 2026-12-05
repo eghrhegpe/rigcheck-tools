@@ -495,8 +495,10 @@ def is_hidden(ob):
     try:
         if ob.hide_get():
             return True
-    except Exception:
-        pass
+    except Exception as e:
+        # 不许静默（R43-F5 / 规则 24）：问不到隐藏状态时按「可见」继续，读数会偏乐观，
+        # 那就得让人看见这句话——bone_cover 的「缺件」结论全靠这个判断
+        print(f"WARN is_hidden: hide_get 不可用（{e}）——按可见处理，读数可能偏乐观")
     try:
         return not ob.visible_get()
     except Exception:
