@@ -3152,6 +3152,57 @@ class TestViewerPostEndpoints(unittest.TestCase):
             self.assertFalse(body.get("registered"), body)
             self.assertIn("未落盘", body.get("note", ""), body)
 
+    def test_new_asset_creates_scaffold_and_survives_status_failure(self):
+        """`/api/new-asset` 成功路径：真建目录（子进程认 `RIGCHECK_ASSET_ROOT`）。
+
+        这条测试的钥匙是 `rigcheck_util.default_asset_root()` 的 env 覆盖：
+        `new_asset.py` 是被当子进程起的，它不认调用方 cwd，只认这个函数——
+        没有覆盖就只能往真资源区建目录，端点的成功路径永远没法验。
+        status 刷新那一步用桩顶掉（真跑 `run.py status` 要 12 秒），
+        同时钉住「刷新失败也必须把目录留下、并在返回体里说清楚」。
+        """
+        from collections import namedtuple
+        from rigcheck_util import default_asset_root
+        R = namedtuple("R", "returncode stdout stderr")
+        orig_run = viewer_serve._run
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "rigcheck-assets"
+            root.mkdir()
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            subprocess.run(["git", "-C", str(root), "remote", "add", "origin",
+                            "https://github.com/x/rigcheck-assets.git"], check=True)
+
+            def fake_run(cmd, timeout=0):
+                if any(str(c).endswith("new_asset.py") for c in cmd):
+                    return orig_run(cmd, timeout)          # 真建，别桩掉被测行为
+                return R(1, "", "status 刷新失败（桩）")     # 只桩掉那 12 秒
+
+            with mock.patch.dict(os.environ, {"RIGCHECK_ASSET_ROOT": str(root)}), \
+                 mock.patch.object(viewer_serve, "_run", side_effect=fake_run):
+                self.assertEqual(str(default_asset_root()), str(root), "env 覆盖没生效")
+                code, body = self._call("/api/new-asset",
+                                        {"name": "测试角色", "series": "测试系列"})
+            self.assertEqual(code, 200, body)
+            self.assertTrue(body["ok"], body)
+            made = root / "测试角色"
+            self.assertTrue(made.is_dir(), "目录没建出来")
+            self.assertTrue((made / "说明.md").is_file(), "说明.md 没落盘")
+            self.assertTrue((made / "参考图").is_dir(), "参考图槽位没建")
+            self.assertFalse(body["status_refresh"], "桩返回 rc=1，刷新必须如实报 false")
+
+    def test_new_asset_refuses_root_outside_asset_repo(self):
+        """落点在「不像资源区」的 git 仓里时要拒建：放主仓会被 gitignore 吃掉。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "随便一个仓"
+            root.mkdir()
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            with mock.patch.dict(os.environ, {"RIGCHECK_ASSET_ROOT": str(root)}):
+                code, body = self._call("/api/new-asset", {"name": "测试角色"})
+            self.assertEqual(code, 400, body)
+            self.assertIn("资源区", body["error"])
+            self.assertFalse((root / "测试角色").exists(), "拒绝时不能留下半截目录")
+
     def test_analyze_reports_tail_and_refuses_silent_traceback(self):
         """`/api/analyze` 的两条出口：成功只回尾部（前端只看尾部），失败把 rc 与原文分开。
 

@@ -129,6 +129,13 @@ def default_asset_root() -> Path:
     嵌套 B（REPO_ROOT/rigcheck-assets）优先，平级 A（REPO_ROOT.parent/...）次之；
     两者都不在时仍指嵌套位，让调用方的落点自检报「不在 git 仓内」而非静默建歪。
     """
+    # RIGCHECK_ASSET_ROOT：显式覆盖（12-05 加）。两处需要它：
+    # ① 测试——子进程（new_asset / genintake）认的是这个函数，不认调用方的 cwd，
+    #    没有覆盖就只能往真资源区建目录，端点的成功路径根本没法验；
+    # ② 资产放在别的仓/别的盘时，此前只能给每条命令手传 --root，漏一条就建歪。
+    _env = os.environ.get("RIGCHECK_ASSET_ROOT", "").strip()
+    if _env:
+        return Path(_env)
     for cand in (REPO_ROOT / "rigcheck-assets", REPO_ROOT.parent / "rigcheck-assets"):
         if cand.is_dir():
             return cand
