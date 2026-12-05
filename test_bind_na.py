@@ -10,6 +10,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 import manifest  # noqa: E402
 
 CASES = 0
@@ -66,11 +68,17 @@ def test_ok_unchanged():
     eq(why, [], "ok 无判词")
 
 
-if __name__ == "__main__":
+def main():
+    ensure_utf8_stdio()   # 文案里有 →，直跑件要兜底编码（docs/143 修复 #6）
     test_na_passes_gate_only()
     test_na_still_blocked_by_gate()
     test_na_ignores_deform_and_anim()
     test_na_ignores_stale_kept_readings()
     test_no_weights_still_blocked()
     test_ok_unchanged()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())   # 失败靠 AssertionError 抛，这里把成功明确成 0；别让 selftest 恒退 0
     print(f"PASS {CASES} 项")
