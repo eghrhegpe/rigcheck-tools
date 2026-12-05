@@ -1,22 +1,18 @@
 # -*- coding: utf-8 -*-
-"""split_audit.py — 这份资产到底拆没拆件：对象数 / 材质数 / 最大连通壳占比
+"""split_audit.py — `splitgate` 的读数视图（薄封装，不再自带判据）
 
-    blender -b asset.blend --python split_audit.py -- [--out r.json] [--quiet]
+    blender -b asset.blend --python split_audit.py -- [--out r.json] [--strict]
 
-为什么要有（docs/789）：现有闸门（status_schema / glb_gate / deform_probe）没有一条
-管「拆件」。实测四件交付都是 **1 个 Body + 132 个 WGT 小件（2–52 顶点，Rigify 权重辅助体）**，
-材质 **1 个**——对象级只有一块，谈不上分件。拆件不是审美问题：不拆就没法局部换皮、
-局部改材质、局部上物理、局部重绑，只能整块返工。所以把它做成一个可量化的闸门。
+docs/793 收敛：本文件曾自带一套 parts/materials/max_shell_share 判据（SPLIT_OK/PARTIAL/
+MONOLITH），与 `split_gate.py` 的六条 G1–G6 重复且阈值不同（4 件/3 材质/0.40 vs 8 件/3 材质/0.45）。
+同一资产两个结论，是最坏的一种「标准零散」。现在判据只有一处：`split_gate.judge()`；
+本文件只负责把它包成 JSON 给 `status` 读，外加一个 `named_parts` 计数（split_gate 不算这个）。
 
-判据：
-  parts          真实网格对象数（排除 WGT-* 权重辅助体）
-  materials      跨件去重后的材质数
-  max_shell_share 最大连通壳顶点占比（一体化程度）
-  named_parts    名字里带部位词的件数（body/hair/skirt/shoe…）
-
-  SPLIT_OK   parts ≥ 4 且 materials ≥ 3 且 max_shell_share ≤ 0.40
-  PARTIAL    parts ≥ 2 且（materials ≥ 2 或 max_shell_share ≤ 0.60）
-  MONOLITH   其余——单对象或单材质，交付即不可拆
+输出字段：
+  verdict        split_gate 的 SPLIT_PASS / SPLIT_FAIL
+  parts/materials/max_shell_share   取自 split_gate.stats
+  named_parts    名字含部位词的件数（本文件额外算，供人读，不参与判定）
+  codes          split_gate 的 G1–G6 明细
 """
 import json
 import re
@@ -31,35 +27,11 @@ except ModuleNotFoundError:  # pragma: no cover
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rigcheck_util import parse_kv_argv  # noqa: E402
 
-SPLIT_REV = 1
-WGT_PREFIX = "WGT-"
+AUDIT_REV = 2
 PART_WORDS = ("body", "head", "face", "hair", "brow", "eye", "mouth", "ear",
               "skirt", "dress", "cloth", "shirt", "coat", "cape", "sleeve",
               "shoe", "boot", "sock", "stocking", "glove", "hat", "ribbon",
               "arm", "hand", "leg", "foot", "tail", "weapon", "sword")
-MIN_PARTS_OK, MIN_MATS_OK, MAX_SHARE_OK = 4, 3, 0.40
-
-
-def shell_sizes(mesh):
-    """连通壳顶点数（并查集，不依赖 bmesh 编辑模式）。"""
-    n = len(mesh.vertices)
-    parent = list(range(n))
-
-    def find(x):
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-
-    for e in mesh.edges:
-        a, b = find(e.vertices[0]), find(e.vertices[1])
-        if a != b:
-            parent[a] = b
-    cnt = {}
-    for i in range(n):
-        r = find(i)
-        cnt[r] = cnt.get(r, 0) + 1
-    return sorted(cnt.values(), reverse=True)
 
 
 def named_part(name):
@@ -67,39 +39,24 @@ def named_part(name):
     return any(re.search(r"(^|[_\-.])" + w, low) or low.startswith(w) for w in PART_WORDS)
 
 
-def verdict(parts, materials, max_share):
-    if parts >= MIN_PARTS_OK and materials >= MIN_MATS_OK and max_share <= MAX_SHARE_OK:
-        return "SPLIT_OK"
-    if parts >= 2 and (materials >= 2 or max_share <= 0.60):
-        return "PARTIAL"
-    return "MONOLITH"
-
-
-def audit():
-    meshes = [o for o in bpy.data.objects if o.type == "MESH"]
-    real = [o for o in meshes if not o.name.startswith(WGT_PREFIX)]
-    wgt = [o for o in meshes if o.name.startswith(WGT_PREFIX)]
-    mats = set()
-    for o in real:
-        for m in o.data.materials:
-            if m:
-                mats.add(m.name)
-    rows, total = [], 0
-    for o in sorted(real, key=lambda x: -len(x.data.vertices)):
-        ss = shell_sizes(o.data)
-        total += len(o.data.vertices)
-        rows.append(dict(name=o.name, verts=len(o.data.vertices), faces=len(o.data.polygons),
-                         materials=len([m for m in o.data.materials if m]),
-                         shells=len(ss), max_shell=ss[0] if ss else 0,
-                         share=round(ss[0] / max(1, len(o.data.vertices)), 3),
-                         named=named_part(o.name)))
-    max_share = max((r["share"] for r in rows), default=1.0)
-    v = verdict(len(real), len(mats), max_share)
-    return dict(tool_rev=SPLIT_REV, parts=len(real), wgt_helpers=len(wgt),
-                materials=len(mats), material_names=sorted(mats)[:12],
-                verts=total, max_shell_share=round(max_share, 3),
-                named_parts=sum(1 for r in rows if r["named"]),
-                verdict=v, objects=rows)
+def audit(strict=False):
+    import split_gate as sg
+    r = sg.probe_blend(strict=strict)
+    objs = [o for o in bpy.data.objects if o.type == "MESH" and not sg.is_aux(o.name)]
+    st = r["stats"]
+    return {
+        "tool_rev": AUDIT_REV,
+        "source": "split_gate",
+        "gate_rev": sg.SPLIT_GATE_REV,
+        "verdict": r["verdict"],                    # SPLIT_PASS / SPLIT_FAIL
+        "parts": st["parts"],
+        "materials": st["materials"],
+        "max_part_share": st["max_vert_share"],   # 最大「件」占比，不是连通壳占比
+        "max_tri_share": st["max_tri_share"],
+        "unbound": st["unbound"],
+        "named_parts": sum(1 for o in objs if named_part(o.name)),
+        "codes": r["codes"],
+    }
 
 
 def main(argv=None):
@@ -107,19 +64,20 @@ def main(argv=None):
     if bpy is None:
         print("SPLIT need_blender")
         return 2
-    d = audit()
-    print(f"SPLIT parts={d['parts']} wgt={d['wgt_helpers']} materials={d['materials']} "
-          f"max_share={d['max_shell_share']} named={d['named_parts']} → {d['verdict']}")
-    if not ("quiet" in o):
-        for r in d["objects"][:10]:
-            print(f"  {r['name']:<24} v={r['verts']:>6} shells={r['shells']:>3} "
-                  f"max={r['max_shell']:>5} ({r['share']:.0%}) mats={r['materials']} named={r['named']}")
+    d = audit(strict="strict" in o)
+    errs = [c["code"] for c in d["codes"] if c.get("level") == "ERROR"]
+    print(f"SPLIT parts={d['parts']} materials={d['materials']} "
+          f"max_part={d['max_part_share']} named={d['named_parts']} "
+          f"→ {d['verdict']} {errs}")
+    if "quiet" not in o:
+        for c in d["codes"]:
+            print(f"  [{c['level']}] {c['code']} {c['msg']}")
     if o.get("out"):
         p = Path(o["out"])
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"json → {p}")
-    return 0
+    return 0 if d["verdict"] == "SPLIT_PASS" else 1
 
 
 if __name__ == "__main__":

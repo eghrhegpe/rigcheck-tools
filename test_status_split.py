@@ -23,7 +23,8 @@ def rec(split, ptr=5):
 
 
 # ── 1. 拆件是上游结构闸：MONOLITH 一律先报
-eq("MONOLITH → SPLIT_BLOCKED", ss._verdict(rec({"verdict": "MONOLITH"}), data()), "SPLIT_BLOCKED")
+eq("SPLIT_FAIL → SPLIT_BLOCKED", ss._verdict(rec({"verdict": "SPLIT_FAIL"}), data()), "SPLIT_BLOCKED")
+eq("旧档 MONOLITH 仍拦", ss._verdict(rec({"verdict": "MONOLITH"}), data()), "SPLIT_BLOCKED")
 eq("MONOLITH 压过形变失败", ss._verdict(rec({"verdict": "MONOLITH"}), data(failed=61)), "SPLIT_BLOCKED")
 
 # ── 2. PARTIAL：形变绿时单列，形变失败时形变更严重
@@ -35,7 +36,8 @@ eq("无 split 读数 + 形变绿 → SPLIT_UNKNOWN", ss._verdict(rec(None), data
 eq("无 split 读数 + 形变失败 → 形变优先", ss._verdict(rec(None), data(failed=61)), "DEFORM_FAIL_KNOWN")
 
 # ── 4. 合格拆件 + 形变绿才是 PASS
-eq("SPLIT_OK + 形变绿 → PASS", ss._verdict(rec({"verdict": "SPLIT_OK"}), data()), "PASS")
+eq("SPLIT_PASS + 形变绿 → PASS", ss._verdict(rec({"verdict": "SPLIT_PASS"}), data()), "PASS")
+eq("旧档 SPLIT_OK 视为通过", ss._verdict(rec({"verdict": "SPLIT_OK"}), data()), "PASS")
 eq("SPLIT_OK + 无形变读数 → PASS_NO_DEFORM",
    ss._verdict(rec({"verdict": "SPLIT_OK"}), data(poses=0)), "PASS_NO_DEFORM")
 
