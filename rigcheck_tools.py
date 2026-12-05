@@ -106,11 +106,11 @@ TOOLS = {
     },
     "split_gate": {
         "file": "split_gate.py", "runner": "blender_file", "digest": ("件数", "判词"),
-        "doc": "docs/1018", "what": "拆件门禁：六条判据任一 ERROR 即非零退出（G1–G6）",
+        "doc": "docs/793", "what": "拆件门禁：六条判据任一 ERROR 即非零退出（G1–G6）",
     },
     "split_audit": {
         "file": "split_audit.py", "runner": "blender_file", "digest": ("SPLIT ",),
-        "doc": "docs/789", "what": "拆没拆件：对象数/材质数/最大连通壳占比",
+        "doc": "docs/793", "what": "拆没拆件：对象数/材质数/最大连通壳占比",
     },
     "bone_solid": {
         "file": "bone_solid.py", "runner": "blender_file", "digest": ("SOUP ", "BONE ", "SOLID "),

@@ -777,6 +777,8 @@ def cmd_cover(a) -> int:
         argv += ["--bins", str(a.bins)]
     if a.radius:
         argv += ["--radius", str(a.radius)]
+    if getattr(a, "isolate", None):
+        argv += ["--isolate", a.isolate]
     p = run_blender(_script("bone_cover"), argv, blend=a.blend,
                     keep=("COVER ",), verbose=a.verbose)
     return min(p.returncode, 1) if p.returncode < 2 else p.returncode
@@ -794,7 +796,7 @@ def cmd_task(a) -> int:
 
 
 def cmd_split(a) -> int:
-    """拆没拆件：对象数 / 材质数 / 最大连通壳占比（docs/789）。
+    """拆没拆件：对象数 / 材质数 / 最大连通壳占比（权威 docs/793）。
 
     与 weights/cover 的分工：那些问「这块皮绑得对不对」，本命令问「这块皮是不是
     和别的部位焊死在一起」。实测四件交付都是 1 个 Body + 132 个 WGT 辅助件、材质 1 个。
@@ -2595,6 +2597,13 @@ def cmd_entrycheck(a) -> int:
     return 0 if not bad else 1
 
 
+def cmd_spec(a) -> int:
+    """判据口径唯一出口（docs/795）：常量从脚本 AST 读，文档只引用。"""
+    import spec
+    argv = ["--md"] if getattr(a, "md", False) else (["--check"] if getattr(a, "check", False) else [])
+    return spec.main(argv)
+
+
 def cmd_splitgate(a) -> int:
     """拆分形态门禁（docs/1018）：绑定件与成品都必须是部件拆分形态。
 
@@ -2784,6 +2793,7 @@ def main(argv=None) -> int:
     bc.add_argument("--out", default=None)
     bc.add_argument("--bins", type=int, default=0, help="方位桶数（默认 12）")
     bc.add_argument("--radius", type=float, default=None, help="固定半径 mm（默认按骨长自适应）")
+    bc.add_argument("--isolate", default=None, help="只判该区间：leg.L / arm.R / hand.L")
     bc.set_defaults(func=cmd_cover)
 
     tk = sub.add_parser("task", help="任务卡：现在哪个阶段、卡在哪、下一步跑什么（docs/792）",
@@ -2802,7 +2812,13 @@ def main(argv=None) -> int:
                         parents=[common])
     ec.set_defaults(func=cmd_entrycheck)
 
-    sg = sub.add_parser("splitgate", help="拆分形态门禁：绑定件/成品必须部件拆分（docs/1018）",
+    sp = sub.add_parser("spec", help="判据口径唯一出口：脚本常量 + 权威文档（docs/795）",
+                        parents=[common])
+    sp.add_argument("--md", action="store_true", help="输出 markdown 表")
+    sp.add_argument("--check", action="store_true", help="查非权威文档里的阈值复述")
+    sp.set_defaults(func=cmd_spec)
+
+    sg = sub.add_parser("splitgate", help="拆分形态门禁：绑定件/成品必须部件拆分（权威 docs/793）",
                         parents=[common])
     sg.add_argument("path", help=".blend 或 .glb")
     sg.add_argument("--strict", action="store_true", help="逐件都必须带绑定，不许豁免")
