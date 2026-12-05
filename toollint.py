@@ -67,10 +67,13 @@
     23 `asset.json` 的 `files.*` 指针必须是仓根相对（资产目录相对会被
     `_resolve_ptr` 三态容错藏住）。
     存量按**文件计数**冻结在 `toollint_rules_baseline.STOCK`（只减不增）。
+24. **静默吞异常只罚增量**（R43-F5）：`except Exception/BaseException`（或裸 except）后函数体
+    仅 `pass/continue` ＝把未知异常降级成「看起来正常」，是「假读数 / 静默 skip」的温床。
+    存量按文件计数冻结在 `toollint_rules_baseline.STOCK["silent-broad-except"]`，同一文件变多即红。
 
 退出码：索引缺失或 Blender 旁路或台账不一致或存盘件踩默认或 UV 镜像漂移或判据镜像漂移
 或 manifest refs 入口洗交付段或未绑定名字或读数含仓内绝对路径或 reports 根级冒出名单外散件
-或宿主声明分叉或**新增未收编的根级脚本**或**规则 18–23 出现基线外新增** → 1；其余只告警。
+或宿主声明分叉或**新增未收编的根级脚本**或**规则 18–24 出现基线外新增** → 1；其余只告警。
 """
 from __future__ import annotations
 
@@ -1578,6 +1581,8 @@ def run(root: Path, here: Path) -> int:
          trules.check_atomic_tmp_unique(here)),
         ("asset-ptr", "files.* 指针是资产目录相对（规范 = 仓根相对，docs/714）",
          trules.check_asset_ptr_canonical(root)),
+        ("silent-broad-except", "静默吞未知异常（except Exception 后仅 pass/continue）只罚增量，R43-F5",
+         trules.check_silent_broad_except(here)),
     ]
     for key, why, hits in r38:
         stock = dict(trbase.STOCK.get(key) or {})

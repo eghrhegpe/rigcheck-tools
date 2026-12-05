@@ -2292,6 +2292,21 @@ class TestStatePrimitives(unittest.TestCase):
             self.assertEqual(d2["files"]["stage"], "S4")
             self.assertNotIn("schema", d2, "外科改必须保持最小 diff，不引入 schema 键")
 
+    def test_silent_broad_except_rule_counts_only_silent_swallows(self):
+        import toollint_rules as tr
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "bad.py").write_text(
+                "try:\n    x = 1\nexcept Exception:\n    pass\ntry:\n    y = 2\nexcept:\n    continue\n",
+                encoding="utf-8")
+            Path(d, "ok.py").write_text(
+                "try:\n    x = 1\nexcept Exception as e:\n    print(e)\n"
+                "try:\n    z = 3\nexcept ValueError:\n    pass\n",
+                encoding="utf-8")
+            hits = tr.check_silent_broad_except(Path(d))
+            self.assertEqual(sorted(f for f, _ln, _w in hits), ["bad.py", "bad.py"],
+                             "只数『except Exception/裸 except 后仅 pass/continue』，"
+                             "带 print 的与窄 except 不算")
+
 
 if __name__ == "__main__":
     import os as _os, sys as _sys

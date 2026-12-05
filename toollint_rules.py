@@ -484,3 +484,41 @@ def check_asset_ptr_canonical(root: Path):
                             f"{base.name}/{adir.name}/asset.json"
                         hits.append((rel, f"{label}.{k}", v))
     return sorted(hits)
+
+
+def check_silent_broad_except(here: Path):
+    """规则 24（R43-F5）：静默吞未知异常只罚增量。
+
+    `except Exception/BaseException`（或裸 `except:`）后函数体**只有 pass/continue**
+    （允许前置字符串文档）＝把未知异常降级成「看起来正常」，正是本项目「假读数 / 静默 skip」
+    事故的温床（`REFUSED_EMPTY_DEFORM`、status 的 `SCAN_ERROR` 都是事后专门打补丁才暴露）。
+    这里**不判「该不该 catch」**（没有类型信息），只把**新出现的静默吞**拦下来：存量按文件
+    计数冻结在 `toollint_rules_baseline.STOCK["silent-broad-except"]`，同一文件变多即红；
+    实际变少 ⇒ 提示下调名单（只减不增）。
+    """
+    import ast
+    hits = []
+    for p in sorted(here.glob("*.py")):
+        try:
+            tree = ast.parse(p.read_text(encoding="utf-8", errors="ignore"))
+        except SyntaxError:
+            continue
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.ExceptHandler):
+                continue
+            ty = node.type
+            broad = (ty is None
+                     or (isinstance(ty, ast.Name) and ty.id in ("Exception", "BaseException"))
+                     or (isinstance(ty, ast.Tuple) and any(
+                         isinstance(e, ast.Name) and e.id in ("Exception", "BaseException")
+                         for e in ty.elts)))
+            if not broad:
+                continue
+            # 去掉前置字符串文档后，剩余动作是否全是 pass/continue
+            acts = [b for b in node.body
+                    if not (isinstance(b, ast.Expr)
+                            and isinstance(getattr(b, "value", None), ast.Constant)
+                            and isinstance(b.value.value, str))]
+            if acts and all(isinstance(b, (ast.Pass, ast.Continue)) for b in acts):
+                hits.append((p.name, node.lineno, "except Exception 后仅 pass/continue（静默吞未知异常）"))
+    return hits
