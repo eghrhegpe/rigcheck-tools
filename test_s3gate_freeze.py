@@ -47,7 +47,7 @@ def _s3(sha="e" * 16):
         "verdict": "PASS_WITH_LIMITS", "rc": 0,
         "checks": [
             {"code": "WELD_OK", "level": "PASS", "detail": "焊后 1 块", "action": ""},
-            {"code": "UV_ABSENT", "level": "PASS_WITH_LIMITS", "detail": "零 vt", "action": "S3.5a 网页展 UV"},
+            {"code": "UV_ABSENT", "level": "PASS_WITH_LIMITS", "detail": "零 vt", "action": "S4a 网页展 UV"},
         ],
     }
 

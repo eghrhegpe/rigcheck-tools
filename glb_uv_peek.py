@@ -158,7 +158,7 @@ def grade(m):
 
     **为什么要拆**：旧 verdict 只由「岛数>200」一个条件决定，存量 16 份读数 100% 输出同一句
     「岛数超标 → 只可结构型平涂, 禁采样型取色」——页面上等于零信息，而且它对**已经带着生成端贴图的交付件**
-    喊「禁采样」，是一件我们根本不做的事（贴图由生成端/S3.5b 提供，本地不取色）。三问各管一个决定，互不覆盖：
+    喊「禁采样」，是一件我们根本不做的事（贴图由生成端/S5a 提供，本地不取色）。三问各管一个决定，互不覆盖：
 
       method  = 岛数 vs 闸门 → 只回答「本地能不能采样取色」，不评价好坏；
       quality = 会糊岛的**面积**（不是岛数）→ 回答「观感要不要修 / 写不写 known_limits」；
@@ -171,7 +171,7 @@ def grade(m):
 
     # —— 问一：归属与方法（岛数）——
     if m.get("vt", 0) == 0:
-        out["method"], out["method_code"] = "零 UV → 当前件无 UV 可采样；单网格走 S3.5a 网页 Smart UV（Save 后导出），拆分件直接 S3.5b（602/730）", "NO_UV"
+        out["method"], out["method_code"] = "零 UV → 当前件无 UV 可采样；单网格走 S4a 网页 Smart UV（Save 后导出），拆分件直接 S5a（602/730）", "NO_UV"
     elif m["islands"] > rigcheck_util.UV_ISLAND_GATE:
         out["method"], out["method_code"] = (
             f"岛数 {m['islands']} > {rigcheck_util.UV_ISLAND_GATE}：本地采样型取色（立绘投影/岛均值/反投烘）禁做"
@@ -197,7 +197,7 @@ def grade(m):
         if m.get("spread_x", 0) > rigcheck_util.UV_SPREAD_X_WARN and out["quality_code"] != "BLUR_MAJOR":
             out["quality"] += f"；极差 {m['spread_x']}× >{rigcheck_util.UV_SPREAD_X_WARN} → 局部糊/过密并存，反投不可"
     else:
-        out["quality"], out["quality_code"] = "无贴图 → 密度不可算（贴图由生成端/S3.5b 提供，602）", "NO_TEX"
+        out["quality"], out["quality_code"] = "无贴图 → 密度不可算（贴图由生成端/S5a 提供，602）", "NO_TEX"
 
     # —— 问三：成本（draw call vs 显存，两笔分开说）——
     nm, tex = m.get("materials", 0), m.get("total_texels", 0)

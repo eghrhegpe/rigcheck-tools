@@ -201,7 +201,7 @@ def main(path, json_out=None):
         # 白模的正常形态也要落 JSON（viewer F2 要读「vt=0 = 白模 ✓」中性判定，不是缺数）
         if json_out:
             _write_json(json_out, {"file": os.path.basename(path), "vt": 0,
-                                   "verdict": "零 UV → 当前件无 UV 可采样 (白模正常形态; 单网格走 S3.5a 网页展 UV, 拆分件直接 S3.5b)"})
+                                   "verdict": "零 UV → 当前件无 UV 可采样 (白模正常形态; 单网格走 S4a 网页展 UV, 拆分件直接 S5a)"})
         return
 
     degenerate = sum(1 for u, v in vt if not (math.isfinite(u) and math.isfinite(v))) \

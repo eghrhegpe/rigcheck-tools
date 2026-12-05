@@ -7,7 +7,7 @@
 且没有一条命令给 pass/fail 退出码与机读 JSON（三工具 rc 全 0，判定只在人读文本）。
 本命令合成一次判定，**零新判据**（用户拍板纪律，规则全部引用既有单源）：
 
-  PASS              无阻断无提醒 → S3 出口成立（S3.5 / S3.6 二选一，禁止直接 S4）
+  PASS              无阻断无提醒 → S3 出口成立（S3.5 / S4b 二选一，禁止直接 S4）
   PASS_WITH_LIMITS  有提醒项（岛数闸门/零 UV/碎件处置候选/朝向待复核…）→ 带 known_limits 继续
   BLOCKED           有阻断项：pc 面数超档 / 焊后仍 >100 块（焊救不了）/ 面骨比绑不动档
 
@@ -113,7 +113,7 @@ def gate_obj(path, intent="bind"):
     # ③ UV 闸门（岛数单源 UV_ISLAND_GATE；只管采样型取色，结构型平涂不受限 docs/106）
     if pk["uv"] == 0:
         _row(checks, "UV_ABSENT", "PASS_WITH_LIMITS", "零 vt（当前件未带 UV）",
-             "单网格走 S3.5a 网页 Smart UV（Save 后导出 UV-only 件），拆分件直接 S3.5b（s3.5-uv/docs/730）")
+             "单网格走 S4a 网页 Smart UV（Save 后导出 UV-only 件），拆分件直接 S5a（s4a-smart-uv/docs/730）")
     else:
         det = f"{pk['uv']:,} 条 vt"
         lvl = "PASS"
@@ -190,7 +190,7 @@ def gate_glb(path, intent="bind"):
         isl = rep.get("uv_islands")
         ro["uv_islands"] = isl
         if rep.get("vt", 0) == 0:
-            lvl, det = "PASS_WITH_LIMITS", "零 UV（白模生成源；单网格走 S3.5a 网页展 UV，拆分件直接 S3.5b）"
+            lvl, det = "PASS_WITH_LIMITS", "零 UV（白模生成源；单网格走 S4a 网页展 UV，拆分件直接 S5a）"
         else:
             lvl = "PASS_WITH_LIMITS" if (isl or 0) > UV_ISLAND_GATE else "PASS"
             det = f"UV 岛 {isl}（判读 {rep.get('verdict_code')}）"
@@ -231,7 +231,7 @@ def render(r):
             lines.append(f"     -> {c['action']}")
     n_b = sum(1 for c in r["checks"] if c["level"] == "BLOCKED")
     n_w = sum(1 for c in r["checks"] if c["level"] == "PASS_WITH_LIMITS")
-    tail = {"PASS": "S3 出口成立：S3.5 网页 UV→贴图 / S3.6 拆分→补全 二选一，不得直接 S4（S3 卡硬闸 6）",
+    tail = {"PASS": "S3 出口成立：S3.5 网页 UV→贴图 / S4b 拆分→补全 二选一，不得直接 S4（S3 卡硬闸 6）",
             "PASS_WITH_LIMITS": f"{n_w} 项提醒——known_limits 记明后按出口继续",
             "BLOCKED": f"{n_b} 项阻断——先处理再重跑本命令"}[r["verdict"]]
     lines.append(f"判定 {r['verdict']}：{tail}")

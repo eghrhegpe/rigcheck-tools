@@ -355,7 +355,7 @@ def _s35_apply_verdict(adir, outfit, item_id, state, note=""):
         fp = _asset_file(rec["dir"], "S3.5检查.json")
         if fp is None:
             return {"error": "资产根无 S3.5检查.json",
-                    "hint": "按 s35-bridge-check/v1 建表（docs/204、s3.5-texture）后再逐项判定"}, 404
+                    "hint": "按 s35-bridge-check/v1 建表（docs/204、s5a-texture-first）后再逐项判定"}, 404
         try:
             cj = _load_json_checked(fp)
         except Exception as e:

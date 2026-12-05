@@ -5,7 +5,7 @@
     python _rigcheck/multipart_audit.py x.glb|x.obj [--json 读数.json]
     python _rigcheck/run.py multipart x.glb|x.obj [--out 读数.json]
 
-背景：S3.6 的 partmap 预测的是「白模能拆成几件」，服务对象是整模白模；Tripo 生成端
+背景：S4b 的 partmap 预测的是「白模能拆成几件」，服务对象是整模白模；Tripo 生成端
 `Generate in Parts` 出来的 `tripo_part_N` 是**既成事实**，每件自带 UV + 贴图，预测体系
 在它的定义域外（docs/119/139/701）。本工具不预测拆分，只回答既成部件的两个可机器判问题：
 

@@ -1140,7 +1140,7 @@ def _collect_judgement(ctx):
     elif _stage_num >= 4:
         flag("yellow", "S35_CHECK_ABSENT",
              "已到 S4+ 但资产根无 S3.5检查.json——贴图观感五项（接缝/颜色/串色/糊/四视图）"
-             "没有登记处（零 UV/生成端直出贴图特例可忽略；规范 docs/1007、s3.5-texture）")
+             "没有登记处（零 UV/生成端直出贴图特例可忽略；规范 docs/1007、s5a-texture-first）")
     ctx.absorb(locals())   # 本段赋值过的共享字段送回 ctx
 
     # 跨段状态回写（拆函数前它们是同一作用域的局部变量）
