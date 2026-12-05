@@ -103,6 +103,20 @@ def ledger_path(d, bind_root=None):
     return alt if alt.exists() else own
 
 
+TEXTURE_VERDICT_FILE = "S5贴图观感.json"
+# 旧名（S3.5 时代的贴图观感表）。读侧双认，写侧只用新名；磁盘迁移见 2026-12-06 批次。
+TEXTURE_VERDICT_LEGACY = ("S3.5检查.json",)
+
+
+def texture_verdict_path(base):
+    """资产根下的贴图观感表：新名优先，旧名回落；都没有返回 None。"""
+    for n in (TEXTURE_VERDICT_FILE, *TEXTURE_VERDICT_LEGACY):
+        p = Path(base) / n
+        if p.is_file():
+            return p
+    return None
+
+
 def auto_bind_root(root):
     """没显式给成品区根时按布局推断：环境变量 RIGCHECK_BINDING > 兄弟目录 rigcheck-dist。
 

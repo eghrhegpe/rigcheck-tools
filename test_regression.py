@@ -3083,7 +3083,7 @@ class TestViewerPostEndpoints(unittest.TestCase):
                 self.assertIn(frag, (doc or {}).get("error", ""), doc)
 
     def test_verdict_success_writes_back_and_trims_log(self):
-        """目视三态写回：真写一份 S3.5检查.json，验状态/日志/上限/备注四件事。
+        """目视三态写回：真写一份 S5贴图观感.json，验状态/日志/上限/备注四件事。
 
         这是 8 个端点里唯一「成功路径能纯本地验」的一个——不碰 Blender、不碰 GLB，
         只要把 `_status_asset` 和 `_asset_file` 指到临时树。其余端点（ref-art 真拷图、
@@ -3091,7 +3091,7 @@ class TestViewerPostEndpoints(unittest.TestCase):
         """
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            fp = root / "S3.5检查.json"
+            fp = root / "S5贴图观感.json"
             doc = {"outfit": "居家服", "checks": [{"id": "fv_art"}, {"id": "fv_uv"}]}
             fp.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
             rec = {"dir": "假资产"}
@@ -3336,7 +3336,7 @@ class TestViewerPostEndpoints(unittest.TestCase):
     def test_verdict_log_keeps_last_100(self):
         """`verdict_log` 只留最近 100 条：表无限长会拖慢前端首屏，且没人会翻第 101 条。"""
         with tempfile.TemporaryDirectory() as tmp:
-            fp = Path(tmp) / "S3.5检查.json"
+            fp = Path(tmp) / "S5贴图观感.json"
             fp.write_text(json.dumps({"checks": [{"id": "fv_art"}], "verdict_log": []},
                                      ensure_ascii=False), encoding="utf-8")
             with mock.patch.object(viewer_serve, "_status_asset", return_value={"dir": "假资产"}), \

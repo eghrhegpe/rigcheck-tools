@@ -1109,22 +1109,24 @@ def _collect_judgement(ctx):
              "（存量件普遍缺，属已知历史，不是坏件）")
 
     # ── 贴图观感五项（fv_*）登记状态（R41-F1）──
-    #    S3.5检查.json 是人工观感清单的唯一落点（docs/204、docs/1007）；此前 deliver/status
+    #    S5贴图观感.json（旧名 S3.5检查.json，读侧双认）是人工观感清单的唯一落点
+    #    （docs/204、docs/1007）；此前 deliver/status
     #    完全不读它，观感判据在 S3.5/S5/交付三处各活一次。这里只做信息位（黄旗）：
     #    有文件 → 点名未结清项；没文件且已到 S4+ → 登记缺位（零 UV 特例可忽略）。
     _s35p = None
     # 资产根枚举走单源（嵌套/平级六仓布局都认 docs/753）；d 是资产目录本身，排在最前保持原语义。
-    from rigcheck_util import asset_dir_candidates as _adc
+    from rigcheck_util import asset_dir_candidates as _adc, texture_verdict_path, TEXTURE_VERDICT_FILE
     for _base in (d, *(_r / d.name for _r in _adc(root))):
-        if (_base / "S3.5检查.json").is_file():
-            _s35p = _base / "S3.5检查.json"
+        _hit = texture_verdict_path(_base)
+        if _hit is not None:
+            _s35p = _hit
             break
     _s35_outfit = None   # 12-04：卡登记的服装，供前端默认落点对齐（1642 行 _dimensions_for 后校验）
     if _s35p is not None:
         try:
             _s35 = json.loads(_s35p.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            flag("yellow", "S35_CHECK_BAD", "S3.5检查.json 解析失败——贴图观感登记表损坏")
+            flag("yellow", "S35_CHECK_BAD", f"{TEXTURE_VERDICT_FILE} 解析失败——贴图观感登记表损坏")
         else:
             _s35_outfit = str(_s35.get("outfit") or "").strip() or None
             _rows = [c for c in (_s35.get("checks") or []) if isinstance(c, dict)]
@@ -1138,11 +1140,11 @@ def _collect_judgement(ctx):
             if _open:
                 flag("yellow", "S35_FV_OPEN",
                      f"贴图观感五项未结清：{', '.join(_open)}"
-                     f"（S3.5检查.json 共 {_pass}/{len(_rows)} 通过）——观感结论是人工出口，"
+                     f"（{TEXTURE_VERDICT_FILE} 共 {_pass}/{len(_rows)} 通过）——观感结论是人工出口，"
                      "交付前逐项问用户并写回对应 fv_* 项")
     elif _stage_num >= 4:
         flag("yellow", "S35_CHECK_ABSENT",
-             "已到 S4+ 但资产根无 S3.5检查.json——贴图观感五项（接缝/颜色/串色/糊/四视图）"
+             f"已到 S4+ 但资产根无 {TEXTURE_VERDICT_FILE}——贴图观感五项（接缝/颜色/串色/糊/四视图）"
              "没有登记处（零 UV/生成端直出贴图特例可忽略；规范 docs/1007、s5a-texture-first）")
     ctx.absorb(locals())   # 本段赋值过的共享字段送回 ctx
 

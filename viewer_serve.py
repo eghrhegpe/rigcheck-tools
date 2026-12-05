@@ -14,7 +14,7 @@ API（前端/均可直接 fetch）:
                           （196：?view=detail&id=… 取单条详情含结清留痕；无参返回形状同 194）
   POST /api/analyze       → {"path": 绝对路径}   跑 intake 快速层, 返回报告尾部
   POST /api/verdict       → {"dir","outfit","id":"fv_*","state":"complete|suspect|uncertain","note"}
-                            人工目视三态写回资产根 S3.5检查.json（docs/1007；AI 不出观感结论）
+                            人工目视三态写回资产根 S5贴图观感.json（旧名兼容；docs/1007；AI 不出观感结论）
   POST /api/defect        → {"path": .glb 绝对路径} blender 出 reports/defect/<资产>/defect_<名>.json
   POST /api/defect        → {"path": .glb, "mode":"anim"} 出 reports/defect/<资产>/animdefect_<名>.json
                             （动作逐帧超线边 + 骨归因; 2026-11-29 新增, docs/505）
@@ -44,7 +44,7 @@ from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, quote, unquote, parse_qs
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rigcheck_util import ensure_utf8_stdio, write_json  # noqa: E402  （UTF-8 stdio 兜底唯一实现）
+from rigcheck_util import TEXTURE_VERDICT_FILE, TEXTURE_VERDICT_LEGACY, ensure_utf8_stdio, write_json  # noqa: E402  （UTF-8 stdio 兜底唯一实现）
 from rigcheck_util import duplicate_variant_scope, variant_readout_stem  # noqa: E402  （多服饰同名读数，docs/714）
 from rigcheck_util import implicit_main_outfit  # noqa: E402  （顶层主服装隐式 tab，docs/716）
 from rigcheck_util import repo_rel  # noqa: E402  （路径只写仓库相对，docs/217）
@@ -300,7 +300,7 @@ def ref_art_dest(asset_root, outfit, role, src_name):
 
 
 def _asset_aux_json(adir, fname):
-    """R28-F13：资产根可选登记 JSON 的统一出口（局部重绘候选/S3.5检查）。
+    """R28-F13：资产根可选登记 JSON 的统一出口（局部重绘候选/贴图观感表）。
     缺文件回 200+{exists:false}，别让前端裸 fetch 每次加载吃一发 404+console error。
     路径只认 status.json 登记过的资产目录 + 白名单文件名，不接受任意路径。
 
@@ -310,9 +310,15 @@ def _asset_aux_json(adir, fname):
     rec = _status_asset(str(adir or "").replace("\\", "/").rstrip("/"))
     if rec is None:
         return {"error": "status.json 无此资产（先跑 run.py status）"}
-    if fname not in ("局部重绘候选.json", "S3.5检查.json"):
+    if fname not in ("局部重绘候选.json", TEXTURE_VERDICT_FILE, *TEXTURE_VERDICT_LEGACY):
         return {"error": "文件名不在白名单"}
     fp = _asset_file(rec["dir"], fname)
+    if fp is None and fname == TEXTURE_VERDICT_FILE:
+        # 前端只问新名；未迁移的旧资产回落旧名，别让桥卡显示「未登记」
+        for legacy in TEXTURE_VERDICT_LEGACY:
+            fp = _asset_file(rec["dir"], legacy)
+            if fp is not None:
+                break
     if fp is None:
         return {"exists": False, "file": fname}
     try:
@@ -333,7 +339,7 @@ _S35_VERDICT_STATES = {
 
 
 def _s35_apply_verdict(adir, outfit, item_id, state, note=""):
-    """把一条 fv_* 目视三态写回资产根 S3.5检查.json。
+    """把一条 fv_* 目视三态写回资产根 S5贴图观感.json（旧名 S3.5检查.json 读侧兼容）。
     返回 (payload, http_status)。只写 fv_* 项——其余停止条件项是清单状态，不是观感裁定。"""
     err = _asset_dir_ok(str(adir or ""))
     if err:
@@ -352,16 +358,21 @@ def _s35_apply_verdict(adir, outfit, item_id, state, note=""):
     if rec is None:
         return {"error": "status.json 无此资产（先跑 run.py status）"}, 404
     with _VERDICT_LOCK:
-        fp = _asset_file(rec["dir"], "S3.5检查.json")
+        fp = _asset_file(rec["dir"], TEXTURE_VERDICT_FILE)
         if fp is None:
-            return {"error": "资产根无 S3.5检查.json",
+            for legacy in TEXTURE_VERDICT_LEGACY:
+                fp = _asset_file(rec["dir"], legacy)
+                if fp is not None:
+                    break
+        if fp is None:
+            return {"error": f"资产根无 {TEXTURE_VERDICT_FILE}",
                     "hint": "按 s35-bridge-check/v1 建表（docs/204、s5a-texture-first）后再逐项判定"}, 404
         try:
             cj = _load_json_checked(fp)
         except Exception as e:
-            return {"error": f"S3.5检查.json 解析失败: {e}"}, 500
+            return {"error": f"{fp.name} 解析失败: {e}"}, 500
         if not isinstance(cj.get("checks"), list):
-            return {"error": "S3.5检查.json 缺 checks 数组"}, 400
+            return {"error": f"{fp.name} 缺 checks 数组"}, 400
         if cj.get("outfit") and outfit and cj["outfit"] != outfit:
             return {"error": f"表登记的是 {cj['outfit']}，与当前服装 {outfit} 不一致"}, 409
         chk = next((c for c in cj["checks"]

@@ -143,7 +143,7 @@
   {
    "code": "S35_CHECK_ABSENT",
    "level": "yellow",
-   "msg": "已到 S4+ 但资产根无 S3.5检查.json——贴图观感五项（接缝/颜色/串色/糊/四视图）没有登记处（零 UV/生成端直出贴图特例可忽略；规范 docs/1007、s5a-texture-first）"
+   "msg": "已到 S4+ 但资产根无 S5贴图观感.json——贴图观感五项（接缝/颜色/串色/糊/四视图）没有登记处（零 UV/生成端直出贴图特例可忽略；规范 docs/1007、s5a-texture-first）"
   },
   {
    "code": "POINTER_MISSING",

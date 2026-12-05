@@ -27,9 +27,10 @@ export function createUvPane(ctx) {
   // UV 读数指纹：值不手抄——UV_REV 由 readout_contract.js 从 glb_uv_peek.py 生成，toollint/uv-code-tables 双向锁。
   const UV_REV_EXPECT = UV_REV;
 
-  /* S3.5 桥接检查（2026-12-01）：UV 页挂 S3.5，但三问块全是 S5 本地判据。
+  /* 贴图观感登记（UV→贴图桥，2026-12-01 建；2026-12-06 改文件名/标签）：
+     UV 页挂这张卡，但三问块全是 S5 本地判据。
      skill web-uv-texture.md 停止条件要求的「利用率/可见区接缝/分辨率/去光照/PBR 四件套/四视图」，
-     项目里原本无处登记 → GUI 无从检查。本卡读资产根 S3.5检查.json（人工确认，不自动宣布通过）。
+     项目里原本无处登记 → GUI 无从检查。本卡读资产根 S5贴图观感.json（旧名 S3.5检查.json，读侧兼容；人工确认，不自动宣布通过）。
      读取失败显式出条，不静默吞掉——2026-12-01 局部重绘候选卡踩过的坑。 */
   async function renderS35Bridge(dir, uvReports) {
     // R41-F3：把桥卡状态同步进 window.__S35，由 app.js snapshot() 以 s35 字段外露。
@@ -38,15 +39,16 @@ export function createUvPane(ctx) {
     const empty = msg => {
       publish({ asset: dir || null, registered: false, note: msg, checks: [] });
       return { label: '未登记', html: `<div class="s35-bridge empty" data-testid="vw-s35-bridge">
-      <b>S3.5 桥接检查</b><span class="uv-stage-tag st-s35" data-testid="vw-uv-stage-s35">S3.5a→b 人工桥</span> <span class="s35-st missing">未登记</span> · ${esc(msg)}。
-      在资产根建 <code>S3.5检查.json</code>，按 skill web-uv-texture.md 停止条件逐项填。
+      <b>贴图观感登记</b><span class="uv-stage-tag st-s35" data-testid="vw-uv-stage-s35">S4a/S5a 人工桥</span> <span class="s35-st missing">未登记</span> · ${esc(msg)}。
+      在资产根建 <code>S5贴图观感.json</code>（旧名 S3.5检查.json），按 s5a-texture-first 停止条件逐项填。
       没有这张表，本页只能证明 S5 本地判据，证明不了 UV→贴图桥走完。</div>`, src: '' };
     };
     if (!dir) return empty('未选资产');
     let cj = null;
     try {
-      const url = '/api/auxjson?dir=' + encodeURIComponent(dir) + '&name=' + encodeURIComponent('S3.5检查.json');
-      cj = await cachedJson('s35', dir, url);
+      const q = n => '/api/auxjson?dir=' + encodeURIComponent(dir) + '&name=' + encodeURIComponent(n);
+      cj = await cachedJson('s35', dir, q('S5贴图观感.json'));
+      if (cj && cj.exists === false) cj = await cachedJson('s35-legacy', dir, q('S3.5检查.json'));
     } catch (e) { return empty('读取失败：' + (e?.message || e)); }
     if (!cj || !Array.isArray(cj.checks)) return empty(cj?.error || '文件不存在或结构不符');
     // 归属过滤：这张卡登记的是哪套衣服，就只在看那套时出现——避免把私服的 UV 状态当成校服的。
@@ -55,7 +57,7 @@ export function createUvPane(ctx) {
       publish({ asset: dir, outfit: cj.outfit || null, registered: true,
                 outfit_mismatch: true, checks: [] });
       return { label: '服装不符', html: `<div class="s35-bridge empty" data-testid="vw-s35-bridge">
-      <b>S3.5 桥接检查</b><span class="uv-stage-tag st-s35" data-testid="vw-uv-stage-s35">S3.5a→b 人工桥</span> · 本卡登记的是 <b>${esc(cj.outfit)}</b>，当前看 <b>${esc(curOutfit)}</b>。
+      <b>贴图观感登记</b><span class="uv-stage-tag st-s35" data-testid="vw-uv-stage-s35">S4a/S5a 人工桥</span> · 本卡登记的是 <b>${esc(cj.outfit)}</b>，当前看 <b>${esc(curOutfit)}</b>。
       切到「${esc(cj.outfit)}」才看这套的 UV→贴图桥状态；别把两件的读数混在一起。</div>`, src: '' };
     }
     // 未登记服装（curOutfit 为空）的资产读到带 outfit 的旧表时，不能把所有行都过滤掉：
@@ -82,7 +84,7 @@ export function createUvPane(ctx) {
     const srcBase = src.split(/[\\/]/).pop();
     const stem = srcBase.replace(/\.(glb|obj|fbx)$/i, '').toLowerCase();
     // 快照要回答的不只是「过没过」，还有「人为什么这么判」：verdict_label/note/by
-    // 由写回端点落盘，这里一并外露，AI 读 snapshot 就不再需要二次解析 S3.5检查.json。
+    // 由写回端点落盘，这里一并外露，AI 读 snapshot 就不再需要二次解析 S5贴图观感.json。
     publish({ asset: dir, outfit: cj.outfit || null, registered: true,
               updated: cj.updated || null, authoritative_source: src || null,
               authoritative_preview: preview || null,
@@ -130,10 +132,10 @@ export function createUvPane(ctx) {
     return {
       label: `${passed}/${list.length} 已通过`,
       html: `<section class="s35-bridge" data-testid="vw-s35-bridge">
-      <h4>S3.5 桥接检查 · ${passed}/${list.length} 已通过
-        <span class="uv-stage-tag st-s35" data-testid="vw-uv-stage-s35">S3.5a→b 人工桥</span>
+      <h4>贴图观感登记 · ${passed}/${list.length} 已通过
+        <span class="uv-stage-tag st-s35" data-testid="vw-uv-stage-s35">S4a/S5a 人工桥</span>
         <span class="s35-note">绑骨前的 UV→贴图桥（停止条件 + 登记项 + 五项观感）；下面三问是 S5 本地判据，不是这张卡。
-        贴图观感五项（fv_*）在行内点三态——结论写回 S3.5检查.json，AI 不出观感结论（docs/1007）</span></h4>
+        贴图观感五项（fv_*）在行内点三态——结论写回 S5贴图观感.json，AI 不出观感结论（docs/1007）</span></h4>
       <div class="s35-row" data-testid="vw-s35-retrywin">
         <span class="s35-st missing">🔒</span>
         <span class="s35-body"><b>局部重试窗口已关</b> · 本卡在登记 = 已进 S3.5；网页局部重试只在白模阶段可用（每版 3 次），
