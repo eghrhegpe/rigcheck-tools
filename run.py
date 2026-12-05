@@ -537,6 +537,23 @@ def cmd_deliver(a) -> int:
     gate_rep, deform_rep, anim_rep = _rep["gate"], _rep["deform"], _rep["anim"]
     bind_rep = _rep_dir / f"{asset}{_tag}_bind.json"  # check_bind 的报告（裁决字符串型，非文件，单列）
 
+    _flag = {c["role"]: c["manifest_flag"] for c in DELIVER_CHAIN}
+
+    def _manifest_opts() -> list:
+        """两条交付路径（绑定件 / 静态件）共用的可选参数，避免各拼一份漂移。"""
+        out = []
+        if getattr(a, "outfit", ""):
+            out += ["--outfit", a.outfit]
+        for n in a.note or []:
+            out += ["--note", n]
+        for g in getattr(a, "gen", None) or []:
+            out += ["--gen", g]
+        for gv in getattr(a, "gen_variant", None) or []:
+            out += ["--gen-variant", gv]
+        if getattr(a, "s3gate", ""):
+            out += ["--s3gate", a.s3gate]
+        return out
+
     print(f"\n== {asset} ==")
     # R39-F5 / docs/738 方案 F：新交付件应落在 `绑定成品/<服装>/<生成线>/`。
     # **只提醒、不拦、不搬**：老件重跑 deliver 是常态（重跑会洗 known_limits），
@@ -571,6 +588,23 @@ def cmd_deliver(a) -> int:
         return 2
     verdict, ok, bad = summarise_gate(gate_rep)
     print(f"  → {verdict} (PASS {ok} / FAIL {bad})")
+
+    if getattr(a, "bind_intent", "bind") == "static":
+        # 静态展示件（bind=na）：2–4 步不跑。没有骨架可摆、没有动作可逐帧，
+        # 硬跑 check_bind 只会拿到 no-weights，把「这件本来就不绑」堵成 BLOCKED。
+        print("2/4 绑定：跳过（--bind-intent static → bind=na）")
+        print("3/4 形变：跳过（静态件无骨架可摆）")
+        print("4/4 动作：跳过（静态件不带动作）")
+        print("固化 asset.json（bind=na）")
+        margs = ["--asset", asset, "--kind", a.kind, "--source", a.source,
+                 "--blend", str(blend), "--glb", str(glb), _flag["gate"], str(gate_rep),
+                 "--bind", "na", "--out", a.out] + _manifest_opts()
+        p = run_py("manifest", margs, verbose=a.verbose)
+        print("  " + (p.stdout.strip().splitlines()[-1] if p.stdout.strip() else p.stderr.strip()[-300:]))
+        if p.returncode >= 2:
+            print("  注意： manifest 崩溃——asset.json 未固化完整，退出码 2")
+            return 2
+        return 1 if bad else 0
 
     print("2/4 绑定")
     _fresh(bind_rep)
@@ -638,23 +672,11 @@ def cmd_deliver(a) -> int:
         return 2
 
     print("固化 asset.json")
-    _flag = {c["role"]: c["manifest_flag"] for c in DELIVER_CHAIN}
     margs = ["--asset", asset, "--kind", a.kind, "--source", a.source,
              "--blend", str(blend), "--glb", str(glb),
              _flag["gate"], str(gate_rep), _flag["deform"], str(deform_rep), _flag["anim"], str(anim_rep),
              "--bind", bind, "--out", a.out]
-    if getattr(a, "outfit", ""):
-        margs += ["--outfit", a.outfit]
-    if getattr(a, "primary_outfit", ""):
-        margs += ["--primary-outfit", a.primary_outfit]
-    for n in a.note or []:
-        margs += ["--note", n]
-    for g in getattr(a, "gen", None) or []:
-        margs += ["--gen", g]
-    for gv in getattr(a, "gen_variant", None) or []:
-        margs += ["--gen-variant", gv]
-    if getattr(a, "s3gate", ""):
-        margs += ["--s3gate", a.s3gate]
+    margs += _manifest_opts()
     p = run_py("manifest", margs, verbose=a.verbose)
     print("  " + (p.stdout.strip().splitlines()[-1] if p.stdout.strip() else p.stderr.strip()[-300:]))
     if p.returncode >= 2:
@@ -2766,6 +2788,8 @@ def main(argv=None) -> int:
                    help="形变步追加命名复合姿态（抬臂/步行等），对接 forge 的绑定验收口径")
     d.add_argument("--s3gate", default="",
                    help="可选：s3gate.py --json 报告；透传 manifest 冻结 checks.s3gate")
+    d.add_argument("--bind-intent", dest="bind_intent", choices=("bind", "static"), default="bind",
+                   help="static=静态展示件：跳过绑定/形变/动作三步，asset.json 写 bind=na")
     d.set_defaults(func=cmd_deliver)
 
     u = sub.add_parser("audit", help="权重硬分段/错绑体检", parents=[common])

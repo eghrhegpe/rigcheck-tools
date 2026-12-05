@@ -649,7 +649,9 @@ def _arg_parser():
     ap.add_argument("--anim", help="anim_probe.py 输出的 JSON（真实动作逐帧形变）")
     ap.add_argument("--s3gate", help="s3gate.py --json 输出的 JSON（S3 白模总判定；"
                     "冻结进 checks.s3gate，让 S4 入口有机器证据「S3 已过」）")
-    ap.add_argument("--bind", default="-", help="ok / no-weights / no-modifier / names-mismatch / -")
+    ap.add_argument("--bind", default="-",
+                    help="ok / no-weights / no-modifier / names-mismatch / na / -；"
+                         "na = 本件不打算绑定（静态展示件/高面数道具），绑定与形变/动作判据不适用")
     ap.add_argument("--outfit", default="",
                     help="多服饰交付：把本次 --blend/--glb/读数写进 "
                          "files.outfits.<服装>，不覆盖顶层主服装指针（docs/715 §四①）")
@@ -714,6 +716,9 @@ def _verdict(rec, bind_val, probe, anim, checks, kept_deform, kept_anim, kept_an
     只在本次重跑该维度时才写 reasons，避免与「保留的旧 reasons」重复两条措辞（R41 审计）。
     """
     gate_bad = bool(rec and rec.get("verdict") == "FAIL")
+    # bind="na"（静态展示件）：绑定/形变/动作三条判据整体不适用，只留结构闸门。
+    # 不是「绑定算过」——asset.json 里读得到 na，下游据此知道本件从未被绑过。
+    _static = bind_val == "na"
     bind_bad = bind_val in {"no-weights", "no-modifier", "names-mismatch"}
     probe_bad = (probe.get("failed_poses", 0) > 0
                  if probe is not None else bool((kept_deform.get("failed_poses") or 0) > 0))
@@ -724,6 +729,10 @@ def _verdict(rec, bind_val, probe, anim, checks, kept_deform, kept_anim, kept_an
                     (a.get("max_mm") or 0) > kept_anim_gate
                     for a in (kept_anim.get("by_action") or {}).values()
                     if isinstance(a, dict))))
+    if _static:
+        # 静态展示件：三条绑定侧判据整体不适用（读数仍留在 checks 里，只是不进判词），
+        # 否则一件没有骨架的雕像会永远 BLOCKED。
+        bind_bad = probe_bad = anim_bad = False
 
     if gate_bad or bind_bad:
         status = "BLOCKED"
@@ -752,6 +761,8 @@ def _verdict(rec, bind_val, probe, anim, checks, kept_deform, kept_anim, kept_an
             "明细见 deliver 日志；注意这不等于「全部为空」，GLB 侧以 glb_gate/unweighted_vertices 为准")
     if gate_bad:
         reasons_new.append("GLB 结构性错误，见 checks.glb_gate.findings")
+    if _static:
+        reasons_new.append("静态件（bind=na）：绑定/形变/动作判据不适用，仅结构闸门有效")
     return status, reasons_new
 
 
