@@ -112,7 +112,7 @@ def chain_verdict(moved, pure, driver=None, chain="hand"):
 def _fmt_row(r):
     return (f"CHAIN {r['chain']}.{r['side'] or '-'} driver={r['driver'] or '-'} "
             f"moved={r['moved']} pure={r['pure']} ({r['purity']}%) "
-            f"seize={r['seize']} d90={r['dist_p90_mm']}mm "
+            f"seize={r['seize']} far={r.get('far', 0)} d90={r['dist_p90_mm']}mm "
             f"disp90={r['dyn_p90_mm']}mm L={r['bone_len_mm']}mm → {r['verdict']}")
 
 
@@ -169,8 +169,24 @@ def collect(arm, meshes, pairs, deg, thr, shots=None):
     dom = np.concatenate(dom_parts) if dom_parts else np.array([], dtype=object)
     own = {k: np.concatenate(v) for k, v in own.items()}
 
-    bpy.context.view_layer.update()
-    base = verts()
+    def settled():
+        """取「已经稳定」的坐标：IK_FK 这类性质驱动要重求值才生效。
+
+        2026-12-06 丛雨件实测：main 一次性把 IK_FK 全置 1 后不更新，base 抓到的是
+        IK 姿态；随后转一次手控制骨，depsgraph 才真正切到 FK——整条腿翻了 220mm，
+        全被算进「手」的位移（top_dom 排第一的是 DEF-thigh.L，判词 LEAK）。
+        这和 docs/1022 §六「控制层要两次求值」是同一类坑。
+        """
+        cur = verts()
+        for _ in range(4):
+            bpy.context.view_layer.update()
+            nxt = verts()
+            if np.abs(nxt - cur).max() < 0.01:      # 0.01mm 以内就当稳了
+                return nxt
+            cur = nxt
+        return cur
+
+    base = settled()
     rows = []
     for ch, sd in pairs:
         driver = resolve_driver([b.name for b in arm.data.bones], ch, sd)
@@ -180,9 +196,13 @@ def collect(arm, meshes, pairs, deg, thr, shots=None):
                 pb = arm.pose.bones.get(cand)
                 if pb is None:
                     continue
+                # 先切欧拉再赋角：Rigify 控制骨默认 QUATERNION，直接写 rotation_euler 不生效，
+                # 复位同样不生效——下一条链就会把上一条链的姿态算进位移（丛雨件实测：
+                # 转过腿再量手，moved 里混进 1747 个 DEF-thigh.L 顶点，判成 LEAK）。
+                pb.rotation_mode = "XYZ"
                 pb.rotation_euler = (radians(deg), 0.0, 0.0)
                 bpy.context.view_layer.update()
-                cur = verts()
+                cur = settled()
                 pb.rotation_euler = (0.0, 0.0, 0.0)
                 bpy.context.view_layer.update()
                 d = np.linalg.norm(cur - base, axis=1) * 1000.0
@@ -197,39 +217,57 @@ def collect(arm, meshes, pairs, deg, thr, shots=None):
                              tried=driver_candidates(ch, sd)))
             continue
         mask = disp > thr
-        moved = int(mask.sum())
-        pure = int((mask & (own[(ch, sd)] > PURE_W)).sum())
-        segs = [np.array(b.head_local) for b in arm.data.bones if chain_owns(b.name, ch, sd)]
-        tails = [np.array(b.tail_local) for b in arm.data.bones if chain_owns(b.name, ch, sd)]
-        dist = np.full(len(base), 9.9)
-        for h, t in zip(segs, tails):
-            dd = t - h
-            L2 = float(dd @ dd) or 1e-9
-            u = np.clip(((base - h) @ dd) / L2, 0.0, 1.0)
-            dist = np.minimum(dist, np.linalg.norm(base - h - u[:, None] * dd, axis=1))
-        dist *= 1000.0
+        # 先算骨长：下面判断「远距串动」要用它当尺度
         ref = f"{REF_BONE.get(ch, 'DEF-' + ch)}.{sd}" if sd else REF_BONE.get(ch, "DEF-" + ch)
         blen = 0.0
         rb = arm.data.bones.get(ref)
         if rb is not None:
             blen = float((np.array(rb.tail_local) - np.array(rb.head_local)).__abs__().sum()) * 0 + \
                 float(np.linalg.norm(np.array(rb.tail_local) - np.array(rb.head_local))) * 1000.0
+        # 距离一律在**静息网格**上量：base 是求值后的（可能带存量姿态的）坐标，
+        # 拿它跟骨头的 rest 位置比，会把整具身体判成「离腿很远」——丛雨件实测：脚面顶点
+        # 静息距 DEF-foot.L 19.5mm，带姿态后 71mm，于是 2446 个点被误染成「远距串动」。
+        # 骨坐标是骨架局部，也一并转到世界。
+        M = np.array(arm.matrix_world)
+        rest = np.concatenate([
+            np.array([v.co[:] for v in ob.data.vertices]) @ np.array(ob.matrix_world)[:3, :3].T
+            + np.array(ob.matrix_world)[:3, 3] for ob in mesh_list])
+        segs = [np.array(b.head_local) @ M[:3, :3].T + M[:3, 3]
+                for b in arm.data.bones if chain_owns(b.name, ch, sd)]
+        tails = [np.array(b.tail_local) @ M[:3, :3].T + M[:3, 3]
+                 for b in arm.data.bones if chain_owns(b.name, ch, sd)]
+        dist = np.full(len(base), 9.9)
+        for h, t in zip(segs, tails):
+            dd = t - h
+            L2 = float(dd @ dd) or 1e-9
+            u = np.clip(((rest - h) @ dd) / L2, 0.0, 1.0)
+            dist = np.minimum(dist, np.linalg.norm(rest - h - u[:, None] * dd, axis=1))
+        dist *= 1000.0
+        # 「远距串动」：动了的顶点离本链所有骨都远（>0.9 骨长，且至少 80mm）。
+        # 丛雨件实测：转 hand_fk.L 25°，224mm 外 335 个 DEF-thigh.L 顶点跟着动 >20mm——
+        # 旧版把这堆算进 hand 的 moved，纯度被稀释成 22.5% 判 LEAK，还看不出「是髋在动」。
+        near = dist <= max(80.0, 0.9 * blen)
+        far = mask & ~near
+        moved = int((mask & near).sum())
+        far_n = int(far.sum())
+        pure = int((mask & near & (own[(ch, sd)] > PURE_W)).sum())
         comp = {}
-        for n in dom[mask]:
+        for n in dom[mask & near]:
             comp[n] = comp.get(n, 0) + 1
         if shots is not None:
             shots.append({"chain": ch, "side": sd, "driver": used, "disp": disp,
-                          "mask": mask, "own": own[(ch, sd)], "slices": slices})
+                          "mask": mask & near, "own": own[(ch, sd)], "slices": slices, "far": far})
         rows.append(dict(
             chain=ch, side=sd, driver=used, moved=moved, pure=pure,
-            purity=round(100.0 * pure / max(1, moved), 1), seize=moved - pure,
-            dist_p50_mm=round(float(np.median(dist[mask])) if moved else 0.0, 1),
-            dist_p90_mm=round(float(np.percentile(dist[mask], 90)) if moved else 0.0, 1),
+            purity=round(100.0 * pure / max(1, moved), 1), seize=moved - pure, far=far_n,
+            dist_p50_mm=round(float(np.median(dist[mask & near])) if moved else 0.0, 1),
+            dist_p90_mm=round(float(np.percentile(dist[mask & near], 90)) if moved else 0.0, 1),
             bone_len_mm=round(blen, 1),
-            dyn_p50_mm=round(float(np.median(disp[mask])) if moved else 0.0, 1),
-            dyn_p90_mm=round(float(np.percentile(disp[mask], 90)) if moved else 0.0, 1),
+            dyn_p50_mm=round(float(np.median(disp[mask & near])) if moved else 0.0, 1),
+            dyn_p90_mm=round(float(np.percentile(disp[mask & near], 90)) if moved else 0.0, 1),
             top_dom=sorted(comp.items(), key=lambda kv: -kv[1])[:5],
-            verdict=chain_verdict(moved, pure, used, ch), tried=driver_candidates(ch, sd)))
+            verdict=chain_verdict(moved, pure, used, ch),
+            tried=driver_candidates(ch, sd)))
     return rows
 
 
@@ -248,12 +286,15 @@ def render_tint(arm, meshes, shot, outdir, tag, res=760):
     import facing as facing_mod
 
     mask, own = shot["mask"], shot["own"]
+    far = shot.get("far")
     colors = {}
     for name, a, b in shot.get("slices", []):
         cols = np.tile(np.array([0.62, 0.62, 0.65], np.float32), (b - a, 1))
         m, o = mask[a:b], own[a:b]
         cols[m & (o > PURE_W)] = (0.95, 0.15, 0.12)
         cols[m & (o <= PURE_W)] = (0.10, 0.45, 1.00)
+        # 橙曾经用来标「远距串动」，但对裙子这类本来就该跟腿走的部件是误判（丛雨件整条裙摆
+        # 都在 125mm 外），所以只留读数 far=，不再染色也不参与判词。
         colors[name] = cols
     tint_by_vertex(list(meshes), colors)
 
@@ -286,7 +327,8 @@ def render_tint(arm, meshes, shot, outdir, tag, res=760):
         scene.render.filepath = path
         bpy.ops.render.render(write_still=True)
         outs.append(path)
-    print(f"TINT {tag}: 红={int((mask & (own > PURE_W)).sum())} 蓝={int((mask & (own <= PURE_W)).sum())} → {outs[0]}")
+    print(f"TINT {tag}: 红={int((mask & (own > PURE_W)).sum())} 蓝={int((mask & (own <= PURE_W)).sum())}"
+          f" far={0 if far is None else int(far.sum())}（未染色）→ {outs[0]}")
     return outs
 
 
@@ -310,6 +352,13 @@ def main(argv=None):
         pb.rotation_mode = "XYZ"
         if "IK_FK" in pb:
             pb["IK_FK"] = 1.0
+    # 存量姿态要清掉：丛雨件里 29 根 DEF 骨存着动画的姿态（手抬到脸前、腿抬起来），
+    # 不清就从「那个姿势」出发量 25° 位移——图和数字都不是静息态（实测 tint 出图整尊歪着）。
+    from mathutils import Matrix
+    for pb in arm.pose.bones:          # 连欧拉/位置一起抹平：切了 XYZ 之后 clear_pose 清四元数不管用
+        pb.matrix_basis = Matrix.Identity(4)
+    bpy.context.view_layer.update()
+    bpy.context.view_layer.update()        # 驱动器要第二遍：见 collect.settled() 注释
     meshes = mesh_children(arm)
 
     pairs = list(dict.fromkeys((ch, s) for ch in chains for s in sides))

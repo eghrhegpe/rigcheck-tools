@@ -8,15 +8,20 @@ from __future__ import annotations
 
 import numpy as np
 
+# 手指必须在列：Rigify 的 `DEF-f_index.01.L` 起头是 f_index，不在表里就等于「手没有骨」
 LIMB_STEMS = ("thigh", "shin", "calf", "foot", "toe", "leg", "ankle", "heel",
-              "upper_arm", "forearm", "hand", "shoulder", "head", "neck", "jaw")
+              "upper_arm", "forearm", "hand", "palm", "f_index", "f_middle", "f_ring",
+              "f_pinky", "thumb", "shoulder", "head", "neck", "jaw")
 FOCUS = {
     "foot": ("foot", "toe", "ankle", "heel"),
     "toe": ("toe", "foot"),
     "ankle": ("ankle", "foot", "toe"),
     "shin": ("shin", "calf", "foot", "toe"),
     "calf": ("shin", "calf", "foot", "toe"),
-    "hand": ("hand", "wrist", "finger", "thumb"),
+    # Rigify 的手不是一根 hand 骨：手指叫 `DEF-f_index.01.L` / `DEF-thumb.01.L`，
+    # 光写 "finger" 一个都匹配不上 → 丛雨件 hand 段选区 0 点（NO_REGION_VERTEX）。
+    "hand": ("hand", "palm", "wrist", "finger", "f_index", "f_middle", "f_ring",
+             "f_pinky", "thumb"),
     "forearm": ("forearm", "hand", "wrist", "finger"),
     "head": ("head", "neck", "jaw"),
 }

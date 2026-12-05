@@ -127,21 +127,40 @@ def moved_bones(m0, arm, tol_mm=0.5):
     return out
 
 
-def region_mask(arm, meshes, frame_bones):
-    """每网格「顶点是否属于本段」（按主导权重骨判）"""
+REGION_W = 0.25     # 「在这段上」的最低权重：只看主导骨会漏掉多段骨的最后一段
+
+
+def region_mask(arm, meshes, frame_bones, stats=None):
+    """每网格「顶点是否属于本段」。
+
+    R45-F1（2026-12-06，丛雨件实测）：原来只认**主导骨**。Rigify 的多段 DEF 链里，
+    脚踝/鞋面的主导骨常是 `DEF-shin.L.001`（0.53），`DEF-foot.L` 只有 0.39——
+    于是整块脚被排除在「foot 段」之外：选区只剩趾尖 391 点，转 30° 量到 3.41mm，
+    还判 LIMB_OK（假通过）。现在取并集：主导骨在本段 **或** 本段任一骨权 ≥ REGION_W。
+    """
     explicit = {b.name for b in arm.data.bones if b.use_deform}
     want = frame_bones & explicit
     out = {}
     for ob in meshes:
         gi = {g.index: g.name for g in ob.vertex_groups}
         mask = np.zeros(len(ob.data.vertices), dtype=bool)
+        dom_only = 0
         for v in ob.data.vertices:
             best, bw = None, -1.0
+            hit = False
             for g in v.groups:
+                nm = gi.get(g.group)
                 if g.weight > bw:
-                    bw, best = g.weight, gi.get(g.group)
+                    bw, best = g.weight, nm
+                if nm in want and g.weight >= REGION_W:
+                    hit = True
             if best in want:
+                dom_only += 1
+                hit = True
+            if hit:
                 mask[v.index] = True
+        if stats is not None:
+            stats[ob.name] = dom_only
         out[ob.name] = mask
     return out
 
@@ -264,8 +283,13 @@ def main():
     bpy.context.view_layer.update()
     p0 = sample_world(meshes, bpy.context.evaluated_depsgraph_get(), want_edges=False)
     m0 = bone_matrices(arm)
-    sel = region_mask(arm, meshes, frame_bones)
+    dom_stats = {}
+    sel = region_mask(arm, meshes, frame_bones, stats=dom_stats)
     n_sel = int(sum(int(m.sum()) for m in sel.values()))
+    n_dom = sum(dom_stats.values())
+    if n_sel > n_dom * 1.05:            # 权重并集比主导骨多出一截：多段骨的典型症状，说清楚
+        print(f"REGION 主导骨 {n_dom} → 加权并集 {n_sel} 点"
+              f"（本段骨权重≥{REGION_W} 也算，多段 DEF 链的常见情况）")
     if n_sel == 0:
         print("NO_REGION_VERTEX 这段没有主导顶点：先跑 bone_extent 看领地")
         return 2
@@ -307,12 +331,23 @@ def main():
     contam = dict(sorted({k: v for k, v in moved.items() if k not in side_ok}.items(),
                          key=lambda kv: -kv[1])[:8])
 
-    print(f"DISP max={maxd * 1000:.2f}mm mean={mean_d * 1000:.2f}mm 动过的顶点={moved_verts}/{n_sel}")
+    ref_b = arm.data.bones.get(def_of(arm, bone) or bone) or arm.data.bones.get(bone)
+    blen_mm = float((ref_b.tail_local - ref_b.head_local).length * 1000.0) if ref_b else 0.0
+    ratio = (maxd * 1000.0 / blen_mm) if blen_mm else 1.0
+    print(f"DISP max={maxd * 1000:.2f}mm mean={mean_d * 1000:.2f}mm 动过的顶点={moved_verts}/{n_sel}"
+          f"（占骨长 {maxd * 1000.0 / blen_mm * 100 if blen_mm else 0:.0f}%）")
     if contam:
         print("CONTAM 本腿之外的骨被带动: " + ", ".join(f"{k}+{v:.1f}mm" for k, v in contam.items()))
     if maxd < 0.001:
         print("NO_EFFECT 控制骨与形变骨都空转：先查 bone_extent 领地")
         return 3
+    # 假通过闸：骨长 76mm 的脚转 30°，趾尖理论位移 ≈ 0.5L ≈ 38mm。
+    # 旧版只查「>1mm 就认」，3.41mm 也能判 OK——这正是「模型自己不知道腿的情况」。
+    static = maxd * 1000.0 < max(3.0, 0.10 * blen_mm)
+    verdict = "LIMB_STATIC" if static else ("LIMB_CONTAM" if contam else "LIMB_OK")
+    if static:
+        print(f"STATIC 位移只有 {maxd * 1000:.2f}mm / 骨长 {blen_mm:.1f}mm = {ratio * 100:.0f}%，"
+              f"转 {deg:g}° 应 ≳{min(90.0, deg) / 90 * 100:.0f}%——这段几乎没被带动（或控权重不足）")
 
     # ---- 视角 ----
     front = np.array([0.0, -1.0, 0.0])
@@ -445,13 +480,14 @@ def main():
         "contaminated_bones": contam,
         "panel": [os.path.join(outdir, f"{tag}_panel_{v}.png") for v in views],
         "heat_mode": "vertex_color" if heat_paths else "projection",
+        "bone_len_mm": round(blen_mm, 1), "disp_ratio": round(ratio, 3), "defect": verdict,
     }
     jp = os.path.join(outdir, f"{tag}.json")
     with open(jp, "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, indent=1)
     print(f"JSON {jp}")
-    print("判词:", "LIMB_CONTAM" if contam else "LIMB_OK")
-    return 1 if contam else 0
+    print("判词:", verdict)
+    return 4 if static else (1 if contam else 0)
 
 
 if __name__ == "__main__":
