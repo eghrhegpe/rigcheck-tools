@@ -198,34 +198,36 @@ window.addEventListener("error", function (ev) {
           <div id="panel" data-testid="vw-defect-panel">
             <div class="list-heading"><span>姿态序列 · 按最坏形变排序</span><span id="poseCount" data-testid="vw-pose-count">0</span></div>
             <div id="list" data-testid="vw-pose-list" role="listbox" aria-label="姿态列表"></div>
-            <details class="layer-section" open><summary>显示图层</summary><div id="toggles" role="group" aria-label="显示图层">
-              <!-- 744/745：着色改 dmode 单选组（互斥显式化），radio 套分段 pill（原生语义保留）；
-                   本块按「新手视线漏斗」重排四组：基础显示→着色→缺陷叠加→高级修饰（罕用），
-                   只动顺序与组标签，testid、checked、绑定、契约零改动 -->
-              <div class="tg-group">基础显示</div>
-              <label><input type="checkbox" id="tMesh" data-testid="vw-layer-mesh" checked> 网格</label>
-              <label><input type="checkbox" id="tWire" data-testid="vw-layer-wire"> 线框</label>
-              <div class="tg-group">着色（互斥四选一）</div>
-              <div class="dmode" role="radiogroup" aria-label="着色" data-testid="vw-dmode-group">
-                <label class="on"><input type="radio" name="dmode" value="clay" data-testid="vw-dmode-clay" checked><span>素模</span></label>
-                <label><input type="radio" name="dmode" value="heat" data-testid="vw-dmode-heat"><span>热力</span></label>
-                <label><input type="radio" name="dmode" value="comp" data-testid="vw-dmode-comp"><span>连通块</span></label>
-                <label><input type="radio" name="dmode" value="sus" data-testid="vw-dmode-sus" title="按焊 0.1mm 连通块判可疑"><span>可疑块</span></label>
-              </div>
-              <div class="tg-group">缺陷叠加</div>
-              <label><input type="checkbox" id="tDef" data-testid="vw-layer-deform" checked> 形变超线</label>
-              <label><input type="checkbox" id="tSeam" data-testid="vw-layer-seam" checked> 接缝</label>
-              <label><input type="checkbox" id="tPosed" data-testid="vw-layer-posed"> 变形形态</label>
-              <div class="tg-group">高级修饰（罕用）</div>
-              <label><input type="checkbox" id="tXray" data-testid="vw-layer-xray"> X 光</label>
-              <label><input type="checkbox" id="tAll" data-testid="vw-layer-all"> 全部姿态（并集）</label>
-            </div></details>
-            <!-- 744/746：图例随「当前着色 + 激活叠层」动态重画（renderDefLegend），服务的是 3D 视图；
-                 746 从读数表页挪到此处，让看 3D 着色时当场能读到颜色含义，id/testid 全不动 -->
-            <details class="layer-section" open><summary>颜色与判读图例</summary><div id="legend">
-              <div id="bar"></div>
-              <div id="defLegend" data-testid="vw-defect-legend"></div>
-            </div></details>
+          </div>
+          <!-- 2026-12-06：左栏只留姿态序列；着色常驻、图层/图例收进视口右上角 dock。
+               与白模/UV 的 3D 操作面同序：先选着色，再看叠加，最后查图例；不再把 250px 侧栏撑成三截。 -->
+          <div id="dDock" class="d3d-dock" data-testid="vw-defect-dock">
+            <div class="dmode d3d-modes" role="radiogroup" aria-label="着色" data-testid="vw-dmode-group">
+              <label class="on"><input type="radio" name="dmode" value="clay" data-testid="vw-dmode-clay" checked><span>素模</span></label>
+              <label><input type="radio" name="dmode" value="heat" data-testid="vw-dmode-heat"><span>热力</span></label>
+              <label><input type="radio" name="dmode" value="comp" data-testid="vw-dmode-comp"><span>连通块</span></label>
+              <label><input type="radio" name="dmode" value="sus" data-testid="vw-dmode-sus" title="按焊 0.1mm 连通块判可疑"><span>可疑块</span></label>
+            </div>
+            <button type="button" id="dDockBtn" class="d3d-dock-btn" aria-expanded="false" aria-controls="dDockBody">图层 / 图例 ▾</button>
+            <div id="dDockBody" class="d3d-dock-body" hidden>
+              <details class="layer-section" open><summary>显示图层</summary><div id="toggles" role="group" aria-label="显示图层">
+                <div class="tg-group">基础显示</div>
+                <label><input type="checkbox" id="tMesh" data-testid="vw-layer-mesh" checked> 网格</label>
+                <label><input type="checkbox" id="tWire" data-testid="vw-layer-wire"> 线框</label>
+                <div class="tg-group">缺陷叠加</div>
+                <label><input type="checkbox" id="tDef" data-testid="vw-layer-deform" checked> 形变超线</label>
+                <label><input type="checkbox" id="tSeam" data-testid="vw-layer-seam" checked> 接缝</label>
+                <label><input type="checkbox" id="tPosed" data-testid="vw-layer-posed"> 变形形态</label>
+                <div class="tg-group">高级修饰（罕用）</div>
+                <label><input type="checkbox" id="tXray" data-testid="vw-layer-xray"> X 光</label>
+                <label><input type="checkbox" id="tAll" data-testid="vw-layer-all"> 全部姿态（并集）</label>
+              </div></details>
+              <!-- 744/746：图例随「当前着色 + 激活叠层」动态重画（renderDefLegend），id/testid 全不动 -->
+              <details class="layer-section" open><summary>颜色与判读图例</summary><div id="legend">
+                <div id="bar"></div>
+                <div id="defLegend" data-testid="vw-defect-legend"></div>
+              </div></details>
+            </div>
           </div>
           <div id="viewport" data-testid="vw-viewport">
             <div id="poseBar" data-testid="vw-defect-posebar" class="pose-bar">—</div>

@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from mesh_topo import component_labels, union_find  # noqa: E402
+from mesh_topo import component_labels, lazy_union_find, union_find  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
 ensure_utf8_stdio()
@@ -29,6 +29,18 @@ def main() -> int:
     find, union = union_find(3)
     union(0, 1)
     cases += [("union 返回是否合并", (union(0, 1), union(1, 2)), (False, True))]
+
+    # 惰性版（UV 角键：键集合边扫边建）——pmx_peek / uv_conncomp / uv_peek / glb_uv_peek 共用
+    lfind, lunion, lcount = lazy_union_find()
+    for a, b in [(0, 1), (1, 2), (7, 8)]:
+        lunion(a, b)
+    lfind(9)                                   # 只 find 不 union：自己一块
+    cases += [
+        ("惰性：同链同根", lfind(0) == lfind(2), True),
+        ("惰性：异链不同根", lfind(0) == lfind(7), False),
+        ("惰性：孤立点自成一块", lfind(9) == lfind(7), False),
+        ("惰性：块数 = 3（0-1-2 / 7-8 / 9）", lcount(), 3),
+    ]
     for name, got, want in cases:
         if got != want:
             bad += 1

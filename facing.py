@@ -76,6 +76,29 @@ def _find_bone(arm, pats):
     return hits[0][1]
 
 
+
+def front_frame(arm, default=(0.0, -1.0, 0.0)):
+    """骨架 → (front, side, back, source, info)；判不出/判据抛异常都干净回退 default。
+
+    3 个渲染脚本（hilite_render / pose_render / view_compare）各抄过一遍
+    「try detect_facing → if ok: front/side/back + rig(...)」，这里给唯一实现。
+    `source` 是打印用的来源串；`info` 原样带回来，调用方要打印失败原因时直接用。
+    """
+    try:
+        info = detect_facing(arm)
+    except Exception as e:                      # 判据自己炸了也不能让渲染挂掉
+        info = {"ok": False, "reason": f"判据异常: {e}"}
+    if info.get("ok"):
+        f = info["facing_vec"]
+        front = (float(f[0]), float(f[1]), 0.0)
+        src = f"rig({info['facing']} via {info['toe_bone']})"
+    else:
+        front = tuple(default)
+        src = f"default({AXIS_LABEL.get((int(round(default[0])), int(round(default[1]))), 'custom')})"
+    side = (-front[1], front[0], 0.0)
+    back = (-front[0], -front[1], 0.0)
+    return front, side, back, src, info
+
 def detect_facing(arm):
     """arm: bpy.types.Object（ARMATURE）。返回判据 dict。"""
     mw = arm.matrix_world

@@ -25,6 +25,7 @@ import sys, os, json, struct, math
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import glbchunk  # noqa: E402  （容器+accessor 唯一实现，R9-F5/R16-F7）
 import rigcheck_util  # noqa: E402  （sys.path 已含本目录：UTF-8 stdio 兜底）
+from mesh_topo import lazy_union_find  # noqa: E402  UV 岛并查集（角键惰性建根）
 
 rigcheck_util.ensure_utf8_stdio()
 
@@ -264,18 +265,7 @@ def main(path, json_out=None, uvmap_out=None, uvmap_size=1024):
         mat_tex[mi] = tex_sizes.get(bt.get("index"), (0, 0)) if bt else (0, 0)
 
     # 岛定义: uv 顶点 = (位置, UV坐标) 都相同; 三角形三个角点相连 → 面邻接的并查集
-    parent = {}
-
-    def find(x):
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-
-    def union(a, b):
-        ra, rb = find(a), find(b)
-        if ra != rb:
-            parent[ra] = rb
+    find, union, count_roots = lazy_union_find()
 
     uv_area_sum = 0.0
     dens = []  # px/m
@@ -362,7 +352,7 @@ def main(path, json_out=None, uvmap_out=None, uvmap_size=1024):
                 key = ((round(p[0], 5), round(p[1], 5), round(p[2], 5)),
                        (round(uv[2 * k], 5), round(uv[2 * k + 1], 5)))
                 i = uvid.setdefault(key, len(uvid))
-                parent.setdefault(i, i)
+                find(i)          # 建根（懒并查集里 find 会 setdefault）
                 return i
             for a, b, c in tris:
                 u0, v0 = uv[2 * a], uv[2 * a + 1]
@@ -400,7 +390,7 @@ def main(path, json_out=None, uvmap_out=None, uvmap_size=1024):
                 union(ib, ic)
                 union(ia, ic)
 
-    islands = sum(1 for k in parent if find(k) == k)
+    islands = count_roots()
 
     # 岛级密度: 把 uvid 名下的像素/世界面积按岛根归组, 找「会糊」的低密度岛
     isl_px, isl_world, isl_ctr, isl_sz = {}, {}, {}, {}

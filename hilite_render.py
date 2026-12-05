@@ -89,16 +89,8 @@ def main():
         fx, fy = m[front_axis]
         front_dir, side_dir, fsrc = (fx, fy, 0.0), (-fy, fx, 0.0), f"forced({front_axis})"
     else:
-        try:
-            info = facing_mod.detect_facing(arm)
-        except Exception as e:
-            info = {"ok": False, "reason": f"判据异常: {e}"}
-        if info.get("ok"):
-            f = info["facing_vec"]
-            front_dir = (float(f[0]), float(f[1]), 0.0)
-            side_dir = (-front_dir[1], front_dir[0], 0.0)
-            fsrc = f"rig({info['facing']} via {info['toe_bone']})"
-        else:
+        front_dir, side_dir, _back, fsrc, info = facing_mod.front_frame(arm)
+        if not info.get("ok"):
             print("FACING 自动判失败，回退 -Y:", info.get("reason"))
     print(f"FRONT_DIR {front_dir} side={side_dir} source={fsrc}")
 

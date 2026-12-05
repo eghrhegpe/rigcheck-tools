@@ -27,6 +27,9 @@ import struct
 import sys
 from pathlib import Path
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from mesh_topo import lazy_union_find  # noqa: E402  UV 岛并查集（与 uv_peek/uv_conncomp 同源）
+
 WEIGHT_NAMES = {0: "BDEF1", 1: "BDEF2", 2: "BDEF4", 3: "SDEF", 4: "QDEF"}
 MORPH_NAMES = {
     0: "group", 1: "vertex", 2: "bone", 3: "uv", 4: "uv1", 5: "uv2",
@@ -219,25 +222,13 @@ def _uv_keys(verts, uvs):
 
 def _uv_islands_range(faces, start: int, end: int, keys) -> int:
     """face 数组 [start,end) 内的 UV 岛数（keys 由 _uv_keys 给出）。"""
-    parent = {}
-
-    def find(a):
-        parent.setdefault(a, a)
-        while parent[a] != a:
-            parent[a] = parent[parent[a]]
-            a = parent[a]
-        return a
-
-    def union(a, b):
-        ra, rb = find(a), find(b)
-        if ra != rb:
-            parent[ra] = rb
+    find, union, count = lazy_union_find()
 
     end = min(end, len(faces))
     for i in range(max(start, 0), end - 2, 3):
         union(keys[faces[i]], keys[faces[i + 1]])
         union(keys[faces[i + 1]], keys[faces[i + 2]])
-    return len({find(v) for v in parent})
+    return count()
 
 
 def _uv_shell_stats(verts, uvs, faces) -> dict:

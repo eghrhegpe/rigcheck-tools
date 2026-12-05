@@ -22,6 +22,7 @@ from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rigcheck_util  # noqa: E402  （load_obj_faces 焊接映射唯一实现，R16-F6；sha256_of 源件指纹）
+from mesh_topo import lazy_union_find, union_find  # noqa: E402
 
 # 判据版本（docs/720 freshness 口径，与 part_peek.TOOL_REV 同型单源）：
 # 改判据/加字段时 +1，variant_select 靠它判「读数口径是不是现行的」——
@@ -67,18 +68,7 @@ def uv_island_labels(faces_v, faces_vt, vt, n_v, weld_remap=None):
         # OBJ 正索引 1-based；负索引相对当前元素总数（-1 = 最后一个）
         return idx - 1 if idx > 0 else n + idx
 
-    parent = []
-
-    def find(a):
-        while parent[a] != a:
-            parent[a] = parent[parent[a]]
-            a = parent[a]
-        return a
-
-    def union(a, b):
-        ra, rb = find(a), find(b)
-        if ra != rb:
-            parent[ra] = rb
+    find, union, count_roots = lazy_union_find()
 
     face_loops = []
     loops = []
@@ -94,8 +84,7 @@ def uv_island_labels(faces_v, faces_vt, vt, n_v, weld_remap=None):
                 v0 = weld_remap.get(v0 + 1, v0 + 1) - 1
             t0 = norm(ti, n_vt)
             coord = (round(vt[t0][0], 4), round(vt[t0][1], 4)) if 0 <= t0 < n_vt else None
-            idx = len(parent)
-            parent.append(idx)
+            idx = len(loops)          # 角键编号与 loops 同步增长，等价旧的 len(parent)
             loops.append((v0, coord))
             ids.append(idx)
         face_loops.append(ids)
@@ -111,7 +100,7 @@ def uv_island_labels(faces_v, faces_vt, vt, n_v, weld_remap=None):
         else:
             corner_key[key] = idx
     roots = [[find(i) for i in ids] if ids else None for ids in face_loops]
-    count = len({find(i) for i in range(len(parent))}) if parent else 0
+    count = count_roots() if loops else 0
     return roots, count
 
 
@@ -138,22 +127,13 @@ def weld_shell_count(faces_v, remap):
         # 原样 get() 全 miss → 用到的顶点集为空 → 壳数恒 0。先归一再查。
         return vi if vi > 0 else n_v + vi + 1
 
-    parent = list(range(n_v + 1))
-
-    def find(a):
-        while parent[a] != a:
-            parent[a] = parent[parent[a]]
-            a = parent[a]
-        return a
+    find, union = union_find(n_v + 1)
 
     for idx in faces_v:
         ni = [norm1(v) for v in idx]
         base = remap.get(ni[0], ni[0])
         for vi in ni[1:]:
-            b = remap.get(vi, vi)
-            ra, rb = find(base), find(b)
-            if ra != rb:
-                parent[rb] = ra
+            union(base, remap.get(vi, vi))
     used = {remap.get(norm1(v), norm1(v)) for f in faces_v for v in f
             if 0 < norm1(v) <= n_v}
     return len({find(v) for v in used}) if used else 0

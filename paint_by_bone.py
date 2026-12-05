@@ -32,7 +32,7 @@ _rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 
 
-from riglib import mesh_children, rest_coords  # noqa: E402  （R9-F3：与公共实现同体，不再内联）
+from riglib import mesh_children, pick_armature, rest_coords  # noqa: E402  （R9-F3：与公共实现同体，不再内联）
 
 
 def main():
@@ -43,12 +43,10 @@ def main():
     only = [b.strip().lower() for b in o.get("bones", "").split(",") if b.strip()]
     only_hit = lambda n: (not only) or any(k in n.lower() for k in only)
 
-    arms = [a for a in bpy.data.objects if a.type == "ARMATURE" and mesh_children(a)]
-    if not arms:
+    arm = pick_armature()
+    if arm is None:
         print("NO_ARMATURE_WITH_MESH")
         return 2
-    arms.sort(key=lambda a: len([b for b in a.data.bones if b.use_deform]), reverse=True)
-    arm = arms[0]
 
     lo_all = np.full(3, np.inf)
     hi_all = np.full(3, -np.inf)

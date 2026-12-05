@@ -438,9 +438,24 @@
   .src-note.warn { color:var(--amber); }
   .dview { flex:1; min-height:0; overflow:auto; padding:8px 16px 14px; display:block; }
   .dview[hidden] { display:none !important; }
-  .dview.dstage { padding:0; overflow:hidden; display:flex; }
+  .dview.dstage { padding:0; overflow:hidden; display:flex; position:relative; }
   .dstage #panel { width:250px; }
   .dstage #viewport { flex:1; min-width:0; }
+  /* 2026-12-06：形变左栏只留姿态序列；着色常驻、图层/图例收进视口右上角 dock。
+     与白模/UV 的 3D 操作面同序：先选着色，再看叠加，最后查图例。 */
+  .d3d-dock { position:absolute; top:12px; right:12px; z-index:4; width:250px;
+    display:flex; flex-direction:column; align-items:flex-end; gap:6px; pointer-events:none; }
+  .d3d-dock > * { pointer-events:auto; }
+  .dmode.d3d-modes { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px; grid-column:auto;
+    padding:4px; border:1px solid #33415588; border-radius:9px; background:#0b1018cc; backdrop-filter:blur(8px); }
+  .d3d-modes label { padding:4px 8px; }
+  .d3d-dock-btn { border:1px solid #33415588; background:#0b1018cc; color:#cfe0f2; border-radius:8px;
+    padding:5px 10px; font-size:10px; cursor:pointer; backdrop-filter:blur(8px); }
+  .d3d-dock-btn:hover { border-color:#3a4a61; color:#fff; }
+  .d3d-dock-btn[aria-expanded="true"] { background:#155e75; border-color:#0e7490; color:#fff; }
+  .d3d-dock-body { width:100%; max-height:60vh; overflow:auto; }
+  .d3d-dock-body[hidden] { display:none; }
+  .d3d-dock .layer-section { margin:0 0 6px; background:#0b1018ee; backdrop-filter:blur(8px); }
   /* 概览：四张结论卡 + 三步指引 + 姿态排行表（点行直接进 3D 并聚焦） */
   .dwarn { margin:0 14px 8px; padding:9px 12px; border-radius:9px; border:1px solid #7c5a1a;
     background:#2a2110; color:#ffcf7a; font-size:11px; line-height:1.65; }
@@ -888,6 +903,8 @@
   }
   @media (max-width:920px) {
     :root { --rail-w:64px; }
+    .dstage #panel { width:210px; }
+    .d3d-dock { width:190px; }
     #rail { padding:12px 6px; }
     #rail .nav-text,#rail .nav-stage,#rail .nav-label,.rail-note { display:none; }
     #rail button[data-tab] { grid-template-columns:1fr; justify-items:center; padding:9px 0; }

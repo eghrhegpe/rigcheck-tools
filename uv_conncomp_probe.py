@@ -36,6 +36,7 @@ if not src or not out_json:
     raise SystemExit("need --src and --out-json")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from mesh_topo import lazy_union_find  # noqa: E402  UV 岛并查集
 import riglib  # noqa: E402
 
 meshes, _, _ = riglib.import_model(src)
@@ -101,19 +102,7 @@ def uv_islands_in_faces(face_ids):
     if layer is None:
         return None
     uvdata = layer.data
-    parent = {}
-
-    def find(a):
-        parent.setdefault(a, a)
-        while parent[a] != a:
-            parent[a] = parent[parent[a]]
-            a = parent[a]
-        return a
-
-    def union(a, b):
-        ra, rb = find(a), find(b)
-        if ra != rb:
-            parent[ra] = rb
+    find, union, count = lazy_union_find()
 
     loops = []
     for pi in face_ids:
@@ -133,7 +122,7 @@ def uv_islands_in_faces(face_ids):
             union(keymap[k], li)
         else:
             keymap[k] = li
-    return len({find(li) for li in loops}) if loops else 0
+    return count() if loops else 0
 
 
 results = []

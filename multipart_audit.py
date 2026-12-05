@@ -41,6 +41,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import struct  # noqa: E402
 
 import glbchunk  # noqa: E402  容器/accessor 唯一实现
+from mesh_topo import lazy_union_find  # noqa: E402  UV 岛并查集（与 glb_uv_peek 同源）
 import rigcheck_util  # noqa: E402
 from glb_uv_peek import image_size  # noqa: E402  JPEG SOF / PNG IHDR 唯一实现
 from glb_texture_peek import PBR_SLOTS, _slot_at  # noqa: E402  PBR 槽位唯一清单
@@ -217,24 +218,13 @@ def _uv_islands(wm, pos, uv, tris) -> int:
     glb_uv_peek 把这段逻辑嵌在 main 里（还与密度/uvmap 耦合），这里只取「岛数」这一读数，
     不复制密度计算；口径保持一致：round(..., 5) + 世界矩阵。
     """
-    parent = {}
-
-    def find(x):
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-
-    def union(a, b):
-        ra, rb = find(a), find(b)
-        if ra != rb:
-            parent[ra] = rb
+    find, union, count_roots = lazy_union_find()
 
     def corner(k):
         key = (_world_key(wm, (pos[3 * k], pos[3 * k + 1], pos[3 * k + 2])),
                (round(uv[2 * k], 5), round(uv[2 * k + 1], 5)))
         i = corner.index_of.setdefault(key, len(corner.index_of))
-        parent.setdefault(i, i)
+        find(i)          # 建根（懒并查集里 find 会 setdefault）
         return i
 
     corner.index_of = {}
@@ -244,7 +234,7 @@ def _uv_islands(wm, pos, uv, tris) -> int:
         ia, ib, ic = corner(a), corner(b), corner(c)
         union(ia, ib)
         union(ia, ic)
-    return len({find(i) for i in parent})
+    return count_roots()
 
 
 def probe_multipart(path: str) -> dict:

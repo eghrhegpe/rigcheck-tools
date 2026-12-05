@@ -1676,6 +1676,26 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
             finally:
                 vs.ROOT = old
 
+    def test_union_find_and_facing_single_source(self):
+        """并查集 / 骨架正面判据只许各有 1 份实现（2026-12-06 扫描器第二批）。
+
+        并查集旧形状：`parent = {}` / `list(range(n))` + `while parent[a] != a` 路径折半
+        （part_color / pmx_peek / uv_conncomp_probe / uv_peek / glb_uv_peek / multipart_audit
+        六处）；判据旧形状：`try: detect_facing → if ok: front/side/back`
+        （hilite_render / pose_render / view_compare 三处）。
+        """
+        for f in sorted(HERE.glob("*.py")):
+            if f.name in ("mesh_topo.py", "rigcheck_util.py") or f.name.startswith("test_"):
+                continue
+            src = f.read_text(encoding="utf-8", errors="ignore")
+            self.assertNotIn("while parent[a] != a:", src,
+                             f"{f.name} 又内联了一份并查集，改用 mesh_topo.union_find/lazy_union_find")
+        for f in ("hilite_render.py", "pose_render.py", "view_compare.py"):
+            self.assertIn("facing_mod.front_frame(arm)", (HERE / f).read_text(encoding="utf-8"),
+                          f"{f} 的 front/side/back 推导要走 facing.front_frame")
+        self.assertIn("def lazy_union_find()", (HERE / "mesh_topo.py").read_text(encoding="utf-8"))
+        self.assertIn("def front_frame(arm", (HERE / "facing.py").read_text(encoding="utf-8"))
+
     def test_world_co_single_source(self):
         """求值网格世界坐标只许有 riglib.world_co 一份（2026-12-06 扫描器抓到 4 处）。
 

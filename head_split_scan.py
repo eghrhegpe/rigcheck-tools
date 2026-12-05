@@ -35,19 +35,12 @@ def scan(path, head_band=0.85, body_band=0.60, frag_share=0.005):
     P = np.array(list(zip(xs, ys, zs)), dtype=np.float64)
 
     parent = list(range(nv + 1))
-
-    def find(a):
-        while parent[a] != a:
-            parent[a] = parent[parent[a]]
-            a = parent[a]
-        return a
+    find = lambda a: rigcheck_util.uf_find(parent, a)
 
     for f in faces:
         base = remap.get(f[0], f[0])
         for v in f[1:]:
-            ra, rb = find(base), find(remap.get(v, v))
-            if ra != rb:
-                parent[rb] = ra
+            rigcheck_util.uf_union(parent, base, remap.get(v, v))
 
     shell_of = {}
     for v in range(1, nv + 1):

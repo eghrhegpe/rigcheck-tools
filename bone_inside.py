@@ -35,6 +35,7 @@ except ModuleNotFoundError:  # pragma: no cover
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from mesh_topo import component_labels  # noqa: E402  顶点并查集唯一实现
 from rigcheck_util import parse_kv_argv  # noqa: E402
 
 INSIDE_REV = 1
@@ -57,27 +58,19 @@ def bone_verdict(bare_mm, skin_mm=SKIN_MM):
 
 
 def island_of_faces(n_verts, faces):
-    """顶点并查集 → 每顶点所属壳 id（纯 Python，便于钉测试）。"""
-    parent = list(range(n_verts))
+    """每顶点所属壳 id（0..k-1，纯 Python，便于钉测试）。
 
-    def find(a):
-        while parent[a] != a:
-            parent[a] = parent[parent[a]]
-            a = parent[a]
-        return a
-
+    连通性口径与 `mesh_topo.component_labels` 完全一致：只吃边，不看面朝向。
+    """
+    edges = []
     for f in faces:
-        r0 = find(f[0])
-        for v in f[1:]:
-            r = find(v)
-            if r != r0:
-                parent[r] = r0
-    roots, out = {}, []
-    for i in range(n_verts):
-        r = find(i)
-        if r not in roots:
-            roots[r] = len(roots)
-        out.append(roots[r])
+        k = len(f)
+        for a in range(k):
+            edges.append((f[a], f[(a + 1) % k]))
+    roots = component_labels(n_verts, edges)
+    remap, out = {}, []
+    for r in roots:
+        out.append(remap.setdefault(int(r), len(remap)))
     return out
 
 

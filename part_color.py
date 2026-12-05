@@ -20,6 +20,7 @@ from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import obj_facing  # noqa: E402  朝向判据（别再硬编码「正面朝 +X」，混元件朝 ±Z）
+from mesh_topo import union_find  # noqa: E402
 
 
 def parse_args():
@@ -81,18 +82,7 @@ def assign_part_colors(obj, weld, max_parts):
 
     nv = len(me.vertices)
     # 2) 并查集按共享边合并（顶点连通分量）
-    parent = list(range(nv))
-
-    def find(a):
-        while parent[a] != a:
-            parent[a] = parent[parent[a]]
-            a = parent[a]
-        return a
-
-    def union(a, b):
-        ra, rb = find(a), find(b)
-        if ra != rb:
-            parent[rb] = ra
+    find, union = union_find(nv)
 
     for poly in me.polygons:
         vs = poly.vertices

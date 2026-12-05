@@ -24,7 +24,7 @@ from weight_util import dominant, group_names  # noqa: E402
 
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 from limb_geom import seg_dist  # noqa: E402
-from riglib import mesh_children, rest_coords  # noqa: E402  （曾四处逐字重复，收敛 riglib）
+from riglib import mesh_children, pick_armature, rest_coords  # noqa: E402  （曾四处逐字重复，收敛 riglib）
 
 MISBIND_AUDIT_REV = 1   # 判据版本（随 --out 读数固化，R43-F7）
 
@@ -35,12 +35,10 @@ def main():
     out = o.get("out")
     quiet = "quiet" in o
     doc = {"tool_rev": MISBIND_AUDIT_REV, "tol_m": tol, "meshes": []}
-    arms = [a for a in bpy.data.objects if a.type == "ARMATURE" and mesh_children(a)]
-    if not arms:
+    arm = pick_armature()
+    if arm is None:
         print("NO_ARMATURE_WITH_MESH")
         return 2
-    arms.sort(key=lambda a: len([b for b in a.data.bones if b.use_deform]), reverse=True)
-    arm = arms[0]
     segs = {b.name: (np.array(b.head_local), np.array(b.tail_local)) for b in arm.data.bones}
     if not quiet:
         print(f"BONES {len(arm.data.bones)}: " + ", ".join(b.name for b in arm.data.bones))

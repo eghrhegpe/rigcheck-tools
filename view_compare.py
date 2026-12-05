@@ -112,16 +112,8 @@ def detect_front(scene, override):
     arms = [ob for ob in scene.objects if ob.type == "ARMATURE"]
     if arms:
         arm = max(arms, key=lambda o: len(o.data.bones))
-        try:
-            info = facing_mod.detect_facing(arm)
-        except Exception as e:
-            info = {"ok": False, "reason": f"判据异常: {e}"}
+        front_dir, side_dir, back_dir, fsrc, info = facing_mod.front_frame(arm)
         if info.get("ok"):
-            f = info["facing_vec"]
-            front_dir = (float(f[0]), float(f[1]), 0.0)
-            side_dir = (-front_dir[1], front_dir[0], 0.0)
-            back_dir = (-front_dir[0], -front_dir[1], 0.0)
-            fsrc = f"rig({info['facing']} via {info['toe_bone']})"
             return front_dir, side_dir, back_dir, fsrc
         print("FACING 骨架判不出: " + str(info.get("reason", info)))
     else:
