@@ -1,0 +1,224 @@
+# -*- coding: utf-8 -*-
+"""split_gate.py — 拆分形态门禁：绑定件（.blend）与成品（.glb）必须是「部件拆分」形态
+
+    python _rigcheck/run.py splitgate x.glb [--strict] [--out r.json]
+    python _rigcheck/run.py splitgate x.blend [--strict] [--out r.json]
+    blender -b x.blend --python split_gate.py -- [--strict] [--out r.json]
+
+为什么要有：`split_audit` 已经能量「拆没拆」，但它只是读数（SPLIT_OK / PARTIAL / MONOLITH），
+不进流水线；`multipart_audit` 只管既成 GLB 的逐件贴图与 L0 结构，不管「该不该拆」。
+结果是：一件 1 Body + 132 个 WGT 辅助体、1 个材质的整模照样能一路走到交付。
+本命令把判据钉成**门**：不满足就非零退出，绑定阶段与成品阶段都要过。
+
+判据（六条，硬判；`--strict` 只影响 G5 的豁免额度）：
+
+  G1 parts         真实网格件数 ≥ 8（排除 WGT-* 权重辅助体、非网格对象）
+  G2 max_share     最大单件顶点占比 ≤ 0.45（不许留一块「大头」）
+  G3 materials     跨件去重材质数 ≥ 3（材质也要分开，否则换皮要整件重做）
+  G4 eyes          眼部件 L/R 齐（名字命中 eye/iris/pupil/eyelid/lash/brow）
+  G5 bound         逐件带绑定：指向同一骨架的 ARMATURE 修改器，或非空顶点组
+                   非 strict：允许 ≤20% 的件无绑定（且必须全是 eye/card 件）
+                   strict：一件都不许无绑定
+  G6 no_monolith   单件三角形 ≤ 60% 总面数
+
+退出码：0 = PASS；1 = FAIL；2 = 用法错误。
+"""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+try:                      # 纯函数部分不依赖 bpy
+    import bpy            # noqa: F401
+except ModuleNotFoundError:  # pragma: no cover
+    bpy = None
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from rigcheck_util import ensure_utf8_stdio  # noqa: E402
+
+SPLIT_GATE_REV = 1
+MIN_PARTS = 8
+MAX_VERT_SHARE = 0.45
+MIN_MATERIALS = 3
+MAX_TRI_SHARE = 0.60
+UNBOUND_TOLERANCE = 0.20
+
+EYE_TOKENS = ("eye", "iris", "pupil", "eyelid", "lash", "brow")
+SIDE_L = ("_l", ".l", "-l", "left", "_左", "左")
+SIDE_R = ("_r", ".r", "-r", "right", "_右", "右")
+AUX_PREFIXES = ("wgt-", "wgt_", "vis_", "mch-", "org-", "def-")
+
+
+def is_aux(name: str) -> bool:
+    """WGT 权重辅助体 / Rigify 控制体不算交付件。"""
+    low = name.lower()
+    return low.startswith(AUX_PREFIXES)
+
+
+def has_side(name: str, tokens) -> bool:
+    low = name.lower()
+    return any(low.endswith(t) or t in low for t in tokens)
+
+
+def judge(parts, materials, *, strict=False):
+    """纯函数：parts = [{name, verts, tris, bound, materials(list), has_uv}]。
+
+    返回 {ok, verdict, codes:[{code, level, msg}], stats:{...}}。
+    """
+    real = [p for p in parts if not is_aux(p["name"])]
+    codes = []
+
+    def add(code, level, msg):
+        codes.append({"code": code, "level": level, "msg": msg})
+
+    n = len(real)
+    total_v = sum(max(0, p.get("verts", 0)) for p in real) or 1
+    total_t = sum(max(0, p.get("tris", 0)) for p in real) or 1
+    max_share = max((p.get("verts", 0) / total_v for p in real), default=0.0)
+    max_tri = max((p.get("tris", 0) / total_t for p in real), default=0.0)
+
+    if n < MIN_PARTS:
+        add("G1", "ERROR", f"件数 {n} < {MIN_PARTS}：这不是部件拆分形态")
+    if max_share > MAX_VERT_SHARE:
+        add("G2", "ERROR",
+            f"最大件顶点占比 {max_share:.2f} > {MAX_VERT_SHARE}：留了一块大头，拆了等于没拆")
+    if materials < MIN_MATERIALS:
+        add("G3", "ERROR", f"材质数 {materials} < {MIN_MATERIALS}：材质没分开，换皮要整件重做")
+    if max_tri > MAX_TRI_SHARE:
+        add("G6", "ERROR", f"单件面数占比 {max_tri:.2f} > {MAX_TRI_SHARE}：存在整模级大件")
+
+    eyes = [p["name"] for p in real if any(t in p["name"].lower() for t in EYE_TOKENS)]
+    if not any(has_side(x, SIDE_L) for x in eyes) or not any(has_side(x, SIDE_R) for x in eyes):
+        add("G4", "ERROR", f"眼部件不齐（命中 {eyes[:6]}）：左/右各至少一件")
+
+    unbound = [p["name"] for p in real if not p.get("bound")]
+    if strict:
+        if unbound:
+            add("G5", "ERROR", f"strict：{len(unbound)} 件无绑定 {unbound[:5]}")
+    elif unbound:
+        ratio = len(unbound) / max(n, 1)
+        card_only = all(any(t in u.lower() for t in EYE_TOKENS) for u in unbound)
+        if ratio > UNBOUND_TOLERANCE or not card_only:
+            add("G5", "ERROR",
+                f"{len(unbound)}/{n} 件无绑定（{ratio:.0%}），且不全是眼部卡片：{unbound[:5]}")
+
+    ok = not any(c["level"] == "ERROR" for c in codes)
+    return {
+        "ok": ok,
+        "verdict": "SPLIT_PASS" if ok else "SPLIT_FAIL",
+        "codes": codes,
+        "stats": {
+            "parts": n,
+            "materials": materials,
+            "max_vert_share": round(max_share, 3),
+            "max_tri_share": round(max_tri, 3),
+            "unbound": len(unbound),
+            "eyes": eyes[:8],
+        },
+    }
+
+
+# ---------------- .blend 适配 ----------------
+def probe_blend(strict=False):
+    objs = [o for o in bpy.data.objects if o.type == "MESH" and not is_aux(o.name)]
+    rigs = {o.name for o in bpy.data.objects if o.type == "ARMATURE"}
+    parts = []
+    for o in objs:
+        me = o.data
+        arm_mods = [m.object.name for m in o.modifiers if m.type == "ARMATURE" and m.object]
+        bound = bool(arm_mods and set(arm_mods) & rigs) or any(
+            len(v.groups) > 0 for v in me.vertices)
+        parts.append({
+            "name": o.name,
+            "verts": len(me.vertices),
+            "tris": sum(max(0, len(p.vertices) - 2) for p in me.polygons),
+            "bound": bound,
+            "materials": [s.material.name for s in o.material_slots if s.material],
+            "has_uv": bool(me.uv_layers),
+        })
+    mats = {m for p in parts for m in p["materials"]}
+    r = judge(parts, len(mats), strict=strict)
+    r["file"] = bpy.data.filepath
+    r["format"] = "blend"
+    return r
+
+
+# ---------------- .glb 适配 ----------------
+def probe_glb(path, strict=False):
+    from glbchunk import load  # 复用容器解析
+
+    js, _binc = load(str(path))
+    acc = js.get("accessors") or []
+    meshes = js.get("meshes") or []
+    nodes = js.get("nodes") or []
+    mats = js.get("materials") or []
+
+    parts = []
+    for node in nodes:
+        mi = node.get("mesh")
+        if mi is None:
+            continue
+        name = node.get("name") or (meshes[mi].get("name") if mi < len(meshes) else f"mesh{mi}")
+        verts = tris = 0
+        used = []
+        has_uv = False
+        for prim in (meshes[mi].get("primitives") or []):
+            attrs = prim.get("attributes") or {}
+            if "POSITION" in attrs and attrs["POSITION"] < len(acc):
+                verts += acc[attrs["POSITION"]].get("count", 0)
+            if prim.get("indices") is not None and prim["indices"] < len(acc):
+                tris += acc[prim["indices"]].get("count", 0) // 3
+            if "TEXCOORD_0" in attrs:
+                has_uv = True
+            if prim.get("material") is not None and prim["material"] < len(mats):
+                used.append(mats[prim["material"]].get("name") or f"mat{prim['material']}")
+        parts.append({
+            "name": name,
+            "verts": verts,
+            "tris": tris,
+            "bound": node.get("skin") is not None,
+            "materials": used,
+            "has_uv": has_uv,
+        })
+    r = judge(parts, len(mats), strict=strict)
+    r["file"] = str(path)
+    r["format"] = "glb"
+    return r
+
+
+def main(argv=None):
+    ensure_utf8_stdio()
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if "--" in argv:
+        argv = argv[argv.index("--") + 1:]
+    strict = "--strict" in argv
+    out = None
+    if "--out" in argv:
+        out = argv[argv.index("--out") + 1]
+
+    if bpy is not None:
+        r = probe_blend(strict=strict)
+    else:
+        files = [a for a in argv if a.lower().endswith(".glb")]
+        if not files:
+            print("用法：run.py splitgate x.glb|x.blend [--strict]", file=sys.stderr)
+            return 2
+        r = probe_glb(files[0], strict=strict)
+
+    s = r["stats"]
+    print(f"== 拆分形态门禁 {r.get('file')} (rev {SPLIT_GATE_REV}) ==")
+    print(f"  件数={s['parts']} 材质={s['materials']} 最大件顶点={s['max_vert_share']:.0%}"
+          f" 最大件面数={s['max_tri_share']:.0%} 无绑定={s['unbound']}")
+    for c in r["codes"]:
+        print(f"  [{c['level']}] {c['code']} {c['msg']}")
+    print(f"  判词: {r['verdict']}")
+    if out:
+        Path(out).parent.mkdir(parents=True, exist_ok=True)
+        Path(out).write_text(json.dumps(r, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"  → 读数 {out}")
+    return 0 if r["ok"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

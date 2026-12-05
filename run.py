@@ -2566,6 +2566,44 @@ def cmd_selftest(a) -> int:
     return 0
 
 
+def cmd_splitgate(a) -> int:
+    """拆分形态门禁（docs/1004）：绑定件与成品都必须是部件拆分形态。
+
+    与 `split`（读数：SPLIT_OK/PARTIAL/MONOLITH，只报不拦）和 `multipart`（既成 GLB
+    的逐件贴图审计）分工：本命令是**门**，六条判据任一 ERROR 即非零退出，可挂流水线。
+    """
+    argv = []
+    if a.strict:
+        argv.append("--strict")
+    if a.out:
+        argv += ["--out", a.out]
+    path = Path(a.path)
+    if not path.exists():
+        print(f"用法错误：找不到 {path}", file=sys.stderr)
+        return 2
+    if path.suffix.lower() == ".blend":
+        p = run_blender(_script("split_gate"), argv, blend=str(path),
+                        keep=("门禁", "G1", "G2", "G3", "G4", "G5", "G6", "判词", "件数"), verbose=a.verbose)
+        return min(p.returncode, 2)
+    if path.suffix.lower() == ".glb":
+        import split_gate as sg
+        r = sg.probe_glb(str(path), strict=a.strict)
+        s = r["stats"]
+        print(f"== 拆分形态门禁 {r['file']} (rev {sg.SPLIT_GATE_REV}) ==")
+        print(f"  件数={s['parts']} 材质={s['materials']} 最大件顶点={s['max_vert_share']:.0%}"
+              f" 最大件面数={s['max_tri_share']:.0%} 无绑定={s['unbound']}")
+        for c in r["codes"]:
+            print(f"  [{c['level']}] {c['code']} {c['msg']}")
+        print(f"  判词: {r['verdict']}")
+        if a.out:
+            Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+            Path(a.out).write_text(json.dumps(r, ensure_ascii=False, indent=2), encoding="utf-8")
+            print(f"  → 读数 {a.out}")
+        return 0 if r["ok"] else 1
+    print(f"用法错误：splitgate 只接受 .blend / .glb，收到 {path}", file=sys.stderr)
+    return 2
+
+
 def main(argv=None) -> int:
     ensure_utf8_stdio()  # GBK 控制台重定向时防 ✓/✅/→ 崩溃（run.py + 进程内 docgen/flowcheck 全覆盖）
     common = argparse.ArgumentParser(add_help=False)
@@ -2724,6 +2762,13 @@ def main(argv=None) -> int:
     bs2.add_argument("--blend", required=True)
     bs2.add_argument("--out", default=None)
     bs2.set_defaults(func=cmd_split)
+
+    sg = sub.add_parser("splitgate", help="拆分形态门禁：绑定件/成品必须部件拆分（docs/1004）",
+                        parents=[common])
+    sg.add_argument("path", help=".blend 或 .glb")
+    sg.add_argument("--strict", action="store_true", help="逐件都必须带绑定，不许豁免")
+    sg.add_argument("--out", default=None)
+    sg.set_defaults(func=cmd_splitgate)
 
     bi = sub.add_parser("inside", help="骨在不在皮里：骨段采样到最近表面的有符号距离（docs/778）",
                         parents=[common])
