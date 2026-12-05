@@ -683,6 +683,25 @@ def cmd_playback(a) -> int:
     return min(p.returncode, 1) if p.returncode < 2 else p.returncode
 
 
+def cmd_weights(a) -> int:
+    """动态权重探针（docs/774）：转一根控制骨，量「谁真的跟着动」。
+
+    与 `audit`（misbind_audit，欧氏距离）的分工：距离判据在 T-pose 上会放行——
+    手伸出去，双马尾/袖口/裙片欧氏上就在手 5–10cm 内。本命令不看距离，看**形变后位移**：
+    purity = 动了的顶点里「该链权重 >0.2」的比例。2026-12-05 实测丛雨 hand.L purity 40.8%
+    （转动 20° 带走 2404 顶点，其中主导骨是 `thigh.L` 的有 1039 个），莲 100%。
+    """
+    argv = ["--chain", a.chain, "--side", a.side,
+            "--deg", str(a.deg), "--thr", str(a.thr)]
+    if a.out:
+        argv += ["--out", a.out]
+    if a.strict:
+        argv += ["--strict"]
+    p = run_blender(_script("weight_probe"), argv, blend=a.blend,
+                    keep=("CHAIN ", "PROBE "), verbose=a.verbose)
+    return min(p.returncode, 1) if p.returncode < 2 else p.returncode
+
+
 def cmd_limits(a) -> int:
     """动作可用性体检（docs/765）：关节角超限 / 左右同相 / 骨长拉伸 / 整段幅度。
 
@@ -2063,6 +2082,7 @@ CHECKS = {
     "tab-insights":       ("tab_insights_check.py", True, False),
     "variant-selection":  ("variant_selection_check.py", True, False),
     "variant-redesign":   ("variant_redesign_check.py", True, False),
+    "status-schema":      ("status_schema.py", False, False),
 }
 
 
@@ -2108,6 +2128,32 @@ def cmd_check(a) -> int:
     return r.returncode
 
 
+def _run_status_schema() -> int:
+    """校验盘上 `reports/status.json` 的字段契约（docs/773 P0、docs/774）。
+
+    只读：不重算 status，只查快照形状。改过生成器就先 `run.py status .` 再体检，
+    否则查的是旧快照（报「未知键」时先确认这一点，别急着改 schema）。
+    """
+    import status_schema
+    path = os.path.join(HERE, "reports", "status.json")
+    if not os.path.exists(path):
+        print("  [SKIP] 账仓未见 status.json（未 clone 或还没跑过 run.py status）")
+        return 0
+    with open(path, encoding="utf-8") as f:
+        doc = json.load(f)
+    errs = status_schema.validate(doc)
+    n = len(doc.get("assets") or [])
+    if errs:
+        print(f"  × status schema 违规 {len(errs)} 处（{n} 件资产）：")
+        for e in errs[:20]:
+            print("     " + e)
+        if len(errs) > 20:
+            print(f"     … 还有 {len(errs) - 20} 处；全量看 python _rigcheck/status_schema.py")
+        return 1
+    print(f"  ✅ status schema 通过：{n} 件资产 × {len(status_schema.ASSET)} 个键")
+    return 0
+
+
 def cmd_doctor(a) -> int:
     """一条命令串跑全部秒级体检：status + layout + docslint + table + toollint + critique + viewer（契约/JS 语法/类型/a11y）+ flowcheck + backup_manifest。
     **默认只读**（R44-F1，2026-12-05）：status 只算不落盘、backup 走 `--dry-run`；
@@ -2125,6 +2171,7 @@ def cmd_doctor(a) -> int:
     write = bool(getattr(a, "write", False))
     checks = [
         ("status", lambda: cmd_status(a, json_out=None, write=write)),
+        ("status_schema", _run_status_schema),
         ("layout", lambda: cmd_layout(a, json_out=None)),
         ("docslint", lambda: cmd_docslint(a)),
         ("table", lambda: cmd_table(a)),
@@ -2509,6 +2556,17 @@ def main(argv=None) -> int:
     pb.add_argument("--write", default=None, help="--fix 的另存路径（必须显式给，不原地覆盖）")
     pb.add_argument("--strict", action="store_true", help="有非 PLAYS 的 clip ⇒ 退出码 3")
     pb.set_defaults(func=cmd_playback)
+
+    wp = sub.add_parser("weights", help="动态权重探针：转控制骨，量「谁真的跟着动」（docs/774）",
+                        parents=[common])
+    wp.add_argument("--blend", required=True)
+    wp.add_argument("--chain", default="hand,leg", help="hand/arm/leg，逗号分隔")
+    wp.add_argument("--side", default="L,R")
+    wp.add_argument("--deg", type=float, default=20.0)
+    wp.add_argument("--thr", type=float, default=2.0, help="位移阈值（mm）")
+    wp.add_argument("--out", default=None)
+    wp.add_argument("--strict", action="store_true", help="有 LEAK/NO_GEOM ⇒ 退出码 3")
+    wp.set_defaults(func=cmd_weights)
 
     lm = sub.add_parser("limits", help="动作可用性体检：关节超限/同相/拉伸（docs/765）",
                          parents=[common])

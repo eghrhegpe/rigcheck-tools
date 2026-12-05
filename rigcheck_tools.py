@@ -91,6 +91,11 @@ TOOLS = {
         "digest": ("ARM ", "CLIP ", "AFTER ", "FIX "),
         "entry": "playback", "purpose": "动作播后体检：腿/臂/脚摆 + IK_FK/slot 修复（docs/764）",
     },
+    "weight_probe": {
+        "file": "weight_probe.py", "runner": "blender_file", "digest": ("CHAIN ", "PROBE "),
+        "entry": "weights",
+        "purpose": "动态权重探针：转控制骨量差分位移，purity 判权重是否被布/腿抢走（docs/774）",
+    },
     "anim_limits": {
         "file": "anim_limits.py", "runner": "blender_file", "digest": ("CLIP ",),
         "entry": "limits", "purpose": "动作可用性体检：关节超限/左右同相/骨长拉伸（docs/765）",
