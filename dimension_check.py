@@ -36,13 +36,18 @@ def main():
             if not ok:
                 return {"verdict": "FAIL", "reason": "页面未就绪"}
 
-            status = http_json(f"http://127.0.0.1:{a.serve_port}/api/status?force=1")
+            # force=1 会同步重跑 run.py status（实测 11~12s），http_json 默认 3s 必超时 → 显式放宽
+            status = http_json(f"http://127.0.0.1:{a.serve_port}/api/status?force=1", timeout=120)
             ass = next(x for x in status["assets"] if x["dir"] == a.asset)
             out_names = [o["name"] for o in ass.get("outfits", [])]
+            # 服装名一律从 status 派生，不写字面量。12-05 那轮服饰改名（和服→私服 /
+            # 校服→制服 / 居家服→寝間着 / 神刀服→刀服）之后，写字面量的检查会整段判红，
+            # 而坏的其实是判据不是功能——改名不该让检查失效，该让它跟着数据变。
+            # 「当前服装」不一定是 out_names[0]：改名后默认服装的 refs/art 指向了私服，
+            # 页面首屏直接落在私服上（before.tag = 「私服 · 设计基准」）。所以一切以页面
+            # 上 outfitSel 的实际值为准，不能拿清单首位去猜。
             # 选择器选项 = 按当前服装过滤后的生成源（app.js genOptions()：g.outfit 空或 == curOutfit）。
-            # 丛雨 2026-12-02 起 gen 全挂服装名（和服·tripo3d-p2 等），默认服装常服无 gen → 选择器隐藏。
-            gen_names = [g["name"] for g in ass.get("generations", [])
-                         if not g.get("outfit") or g.get("outfit") == out_names[0]]
+            # gen_names 必须等页面报出当前服装后再算——见下面 pick 之后。
 
             # ① 多服装资产：两个选择器出现且选项来自派生清单
             pick = await ev("""(() => {
@@ -51,7 +56,8 @@ def main():
                 return { outfitShown: !document.getElementById('dimOutfitWrap').hidden,
                   genShown: !document.getElementById('dimGenWrap').hidden,
                   outfits: o ? [...o.options].map(x=>x.value) : [],
-                  gens: g ? [...g.options].map(x=>x.value) : [] };
+                  gens: g ? [...g.options].map(x=>x.value) : [],
+                  sel: o ? o.value : null };
               } catch(e) { return {error:String(e)}; }
             })()""")
             geom = await ev("""(() => {
@@ -67,6 +73,17 @@ def main():
                         and pick["outfits"] == out_names
                         and geom.get("selW", 0) > 40 and geom.get("inView") is True)
             # 双分支覆盖：无 gen 的服装 → 选择器隐藏（本段）；「多源显示+选项匹配」分支由 ⑥ 鞍马小春覆盖
+            cur = pick.get("sel")
+            gen_names = [g["name"] for g in ass.get("generations", [])
+                         if not g.get("outfit") or g.get("outfit") == cur]
+            # 目标服装必须「自证」：art 就落在自己同名目录下，否则 ③ 的「不得串味」判据
+            # 没有意义——改名过渡期 常服 的 art 仍指向 私服/，拿它当目标必红，而红的是数据不是功能。
+            alt = next((o["name"] for o in ass.get("outfits", [])
+                        if o.get("name") != cur and o.get("has_art")
+                        and (o.get("art") or "").startswith(o["name"] + "/")), None) \
+                or next((o["name"] for o in ass.get("outfits", [])
+                         if o.get("name") != cur and o.get("has_art")), None) \
+                or next((n for n in out_names if n != cur), None)
             gen_ok = ((len(gen_names) < 2 and not pick["genShown"])
                       or (len(gen_names) >= 2 and pick["genShown"] is True
                           and pick["gens"] == gen_names))
@@ -74,8 +91,10 @@ def main():
             # ② 切服装：角标文案与图片跟着变
             before = await ev("""(() => ({ tag: document.querySelector('.hero-basis span')?.textContent,
                 src: document.querySelector('.hero-basis img')?.getAttribute('src') }))()""")
-            await ev("""(() => { const o=document.getElementById('outfitSel'); o.value='和服';
-                o.dispatchEvent(new Event('change',{bubbles:true})); })()""")
+            # 用占位符替换，别在 f-string 里跟 JS 的 {} 打架
+            js_switch = """(() => { const o=document.getElementById('outfitSel'); o.value='@@ALT@@';
+                o.dispatchEvent(new Event('change',{bubbles:true})); })()""".replace("@@ALT@@", alt or "")
+            await ev(js_switch)
             await asyncio.sleep(0.5)
             after = await ev("""(() => ({ tag: document.querySelector('.hero-basis span')?.textContent,
                 src: document.querySelector('.hero-basis img')?.getAttribute('src'),
@@ -83,7 +102,8 @@ def main():
             # before 可能整段无角标：默认服装（常服）has_art=False 时 app.js 根本不渲染 .hero-basis，
             # returnByValue 会丢掉 undefined 键 → 必须 .get（2026-12-02 数据侧后移，非重构回归：
             # fe0d666 旧脚本在今日数据上崩在同一行）。判据不变：切到和服后角标出现且含「和服」。
-            switch_ok = ('和服' in (after['tag'] or '') and after['tag'] != before.get('tag')
+            switch_ok = alt is not None and (alt in (after['tag'] or '')
+                         and after['tag'] != before.get('tag')
                          and 'outfit=' in (after['url'] or ''))
             await shot("outfit_switch")
 
@@ -103,20 +123,20 @@ def main():
               return { tabs, nfigs: rels.length, rels, imgs,
                        sel: document.getElementById('outfitSel')?.value };
             })()""")
-            ref_ok = (len(ref['tabs']) == 0 and ref['sel'] == '和服' and ref['nfigs'] > 0
-                      and all('和服' in r for r in ref['rels'])
-                      and not any('常服' in r for r in ref['rels']))
+            ref_ok = (alt is not None and len(ref['tabs']) == 0 and ref['sel'] == alt
+                      and ref['nfigs'] > 0 and all(alt in r for r in ref['rels'])
+                      and not any(cur in r for r in ref['rels']))
             # 横版图（三视图 2048x1152）渲染比例应跟随原图，不被 170px 竖框压成细条
             sheet = next((i for i in ref['imgs'] if '三视图' in i['alt'] and i['nw'] > 0), None)
             ratio_ok = bool(sheet) and abs(sheet['w']/sheet['h'] - sheet['nw']/sheet['nh']) < 0.15
             await shot("refimg_clean")
 
             # ④ 深链复现：带 ?outfit=和服 重新加载，选择器与角标应回到和服
-            await cdp.go(f"http://127.0.0.1:{a.serve_port}/?asset={quote(a.asset)}&tab=overview&outfit={quote('和服')}")
+            await cdp.go(f"http://127.0.0.1:{a.serve_port}/?asset={quote(a.asset)}&tab=overview&outfit={quote(alt or '')}")
             await asyncio.sleep(1.2)
             deep = await ev("""(() => ({ sel: document.getElementById('outfitSel')?.value,
                 tag: document.querySelector('.hero-basis span')?.textContent }))()""")
-            deep_ok = deep['sel'] == '和服' and '和服' in (deep['tag'] or '')
+            deep_ok = alt is not None and deep['sel'] == alt and alt in (deep['tag'] or '')
 
             # ⑤ 台账主档不炸：仍 12 项
             await ev("document.querySelector('#rail button[data-tab=ledger]').click()")
@@ -153,14 +173,19 @@ def main():
                 g.dispatchEvent(new Event('change',{bubbles:true})); })()""")
             await asyncio.sleep(1.0)
             v_tripo = await ev("""(() => ({ n: document.querySelectorAll('.vcard').length,
-                note: (document.querySelector('#variantGrid .guide')?.textContent||'').trim().slice(0,80) }))()""")
-            v_ok = (v_hunyuan["n"] >= 1 and "生成源" in v_hunyuan["note"]
-                    and v_tripo["n"] >= 1 and "登记" in v_tripo["note"])
+                note: (document.querySelector('#variantGrid .guide')?.textContent||'').trim().slice(0,80),
+                names: [...document.querySelectorAll('.vcard .nm')].map(x=>x.textContent) }))()""")
+            # 判据换成结构性事实：两源各自有卡片，且卡片集合随生成源变化。
+            # 原来判 guide 文案里有没有「生成源」「登记」——那段 guide 在 Blender 缺失时会被
+            # 环境告警顶掉（实测 note = 「⚠ Blender 未找到…」），判据随环境抖动，测的不是过滤。
+            v_ok = (v_hunyuan["n"] >= 1 and v_tripo["n"] >= 1
+                    and sorted(v_hunyuan["names"]) != sorted(v_tripo["names"]))
             await shot("variant_filtered")
 
             errors = await ev("(window.__vlog?window.__vlog():[]).length")
+            # v_ok 原来算完就丢——变体过滤真挂了 verdict 也照样 PASS（死判据）。
             verdict = "PASS" if all([multi_ok, gen_ok, switch_ok, ref_ok, ratio_ok, deep_ok,
-                                     ledger_ok, mg_ok, not errors]) else "FAIL"
+                                     ledger_ok, mg_ok, v_ok, not errors]) else "FAIL"
             return {"verdict": verdict, "outfits": out_names, "gens": gen_names,
                     "picker": pick, "geom": geom, "before": before, "after": after, "ref": ref,
                     "deep": deep, "ledger_cards": cards, "errors": errors,

@@ -3001,6 +3001,30 @@ class TestCliJsonContract(unittest.TestCase):
             self.assertEqual(buf.getvalue(), "")
 
 
+class TestViewerEndpointInventory(unittest.TestCase):
+    """契约闸自己不能瞎：`doctor/viewer` 的端点盘点必须认 `_POST_ROUTES` 字典。
+
+    拆 `_do_POST_inner` 那次（docs/767），8 个 POST 端点从 `p == '/api/x'` 搬进了
+    字典派发，而盘点正则只认 `p == '...'` → 8 个端点被一边倒地判成「前端调用但
+    后端没有」。闸门失效比端点缺失更危险：它把「修好了」报成「坏了」，或者反过来
+    在你以为有网的时候其实没网。
+    """
+
+    def test_post_routes_are_counted(self):
+        import run as run_mod
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = run_mod._run_viewer_contract()
+        out = buf.getvalue()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("端点集合对齐", out)
+        # 8 条 POST 端点一条都不能在「前端调用但后端没有」里
+        for name in ("ref-art", "verdict", "analyze", "new-asset",
+                     "render-variant", "compare-shots", "compare-grid", "defect"):
+            self.assertNotIn(name, out.split("前端调用但后端无此端点")[-1] if "无此端点" in out else "",
+                             "%s 被判成后端没有" % name)
+
+
 class TestViewerPostEndpoints(unittest.TestCase):
     """`viewer_serve._do_POST_inner` 的端点契约（12-05，拆它之前先织的网）。
 
@@ -3337,6 +3361,39 @@ class TestViewerPostEndpoints(unittest.TestCase):
         code, doc = self._call("/api/definitely-not-a-route", {})
         self.assertEqual(code, 404)
         self.assertEqual(doc, {"error": "unknown endpoint"})
+
+
+class TestOutfitLiteralFree(unittest.TestCase):
+    """浏览器检查不得写死服装名（12-05 服饰改名 和服→私服 等，三条判据当场全红）。
+
+    改名是数据侧的正常动作，检查该跟着数据走；写死字面量会让「数据改了」表现为
+    「功能坏了」。这里钉两件事：①写死的服装名不再出现；②会触发 status 强刷的
+    http_json 必须显式给超时（默认 3s，而强刷实测 11~12s，必然 TimeoutError）。
+    """
+
+    LITERALS = ("\u548c\u670d", "\u6821\u670d", "\u5c45\u5bb6\u670d", "\u795e\u5200\u670d")  # 和服/校服/居家服/神刀服
+    FILES = ("dimension_check.py", "render_registry_check.py")
+
+    def test_no_hardcoded_outfit_literal_in_code(self):
+        import io, tokenize
+        for fn in self.FILES:
+            path = os.path.join(HERE, fn)
+            with open(path, encoding="utf-8") as f:
+                src = f.read()
+            # 只在「字符串字面量」里查，注释里提到旧名属正常史料
+            for tok in tokenize.generate_tokens(io.StringIO(src).readline):
+                if tok.type == tokenize.STRING:
+                    for lit in self.LITERALS:
+                        self.assertNotIn(lit, tok.string,
+                                         "%s:%d 字符串里写死了服装名 %s" % (fn, tok.start[0], lit))
+
+    def test_force_refresh_has_explicit_timeout(self):
+        import re
+        for fn in self.FILES:
+            src = open(os.path.join(HERE, fn), encoding="utf-8").read()
+            for m in re.finditer(r"http_json\([^)]*force=1[^)]*\)", src):
+                self.assertIn("timeout=", m.group(0),
+                              "%s 里 force=1 的 http_json 没给 timeout（默认 3s 扛不住强刷）" % fn)
 
 
 class TestRunCheckRegistry(unittest.TestCase):

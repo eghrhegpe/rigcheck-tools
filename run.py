@@ -1523,6 +1523,9 @@ _RE_JS_FETCH = re.compile(r"""fetch\(\s*['"][^'"]*?/api/([a-z\-]+)""")
 # 名字后面允许 `?` 或直接闭合引号（覆盖 '/api/x' 、"/api/x" 、`/api/x?dir=` 三种写法）。
 _RE_JS_API_LITERAL = re.compile(r"""['"`]/api/([a-z\-]+)(?=[?'"`])""")
 _RE_PY_ROUTE = re.compile(r"""p == ["']/api/([a-z\-]+)["']""")
+# 12-05 把 8 个 POST 端点搬进 `_POST_ROUTES` 字典派发后，只扫 `p == '/api/x'` 的旧正则
+# 会把它们全判成「前端调用但后端没有」——契约闸自己先瞎了。字典键 + `_post_*` 值一起认。
+_RE_PY_ROUTE_DICT = re.compile(r"""["']/api/([a-z\-]+)["']\s*:\s*_post_""")
 _RE_TESTID = re.compile(r"""data-testid=["']([^"']+)["']|setAttribute\(\s*['"]data-testid['"]\s*,\s*['"]([^"']+)['"]""")
 _RE_URLPARAM = re.compile(r"""\b[qp]\.(?:get|set|delete)\(['"]([a-z_]+)['"]""")
 
@@ -1558,7 +1561,8 @@ def _run_viewer_contract() -> int:
         print("[SKIP] 查看器文件缺失（defect_viewer js 源/viewer_serve.py）")
         return 0
     used = set(_RE_JS_FETCH.findall(js_all)) | set(_RE_JS_API_LITERAL.findall(js_all))
-    impl = set(_RE_PY_ROUTE.findall(py.read_text(encoding="utf-8", errors="replace")))
+    pytext = py.read_text(encoding="utf-8", errors="replace")
+    impl = set(_RE_PY_ROUTE.findall(pytext)) | set(_RE_PY_ROUTE_DICT.findall(pytext))
     missing = sorted(used - impl)
     idle = sorted(impl - used)
     print(f"  前端 fetch {len(used)} 个 /api/*，后端实现 {len(impl)} 个")
