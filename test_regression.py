@@ -2795,7 +2795,8 @@ class TestManifestBuildGolden(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         doc = json.loads(out.read_text(encoding="utf-8"))
         doc.pop("generated", None)
-        for blk in (doc.get("files", {}).get("outfits") or {}).values():
+        files = doc.get("files") or {}          # 不用 k.get(a, {}).get(b)：值为 None 时崩（toollint 规则）
+        for blk in (files.get("outfits") or {}).values():
             blk.pop("generated", None)
         self.assertEqual(doc, json.loads((self.FROOT / "golden_outfit.json").read_text(encoding="utf-8")))
 
