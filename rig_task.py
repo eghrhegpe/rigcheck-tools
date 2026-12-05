@@ -44,7 +44,7 @@ def card(asset_dir: Path, reports: Path | None = None) -> dict:
         stage = "S6 交付"
         sg = (gate or {}).get("verdict")
         sp = (split or {}).get("verdict")
-        if sg == "SPLIT_FAIL" or sp == "MONOLITH":
+        if sg in ("SPLIT_FAIL", "MONOLITH") or sp in ("SPLIT_FAIL", "MONOLITH"):
             stage = "S2 拆件"
             codes = [c.get("msg", "") for c in (gate or {}).get("codes", [])[:3]]
             detail = "；".join(codes) if codes else "只读了 split 读数（未跑 splitgate）"
