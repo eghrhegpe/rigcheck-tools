@@ -1,0 +1,5 @@
+# CI / 换机跑「真浏览器」闸门的最小依赖（12-05）。
+# 为什么单列一份：cdp_harness 在 import 阶段就 sys.exit("需要 websockets")，
+# 而仓里此前没有任何依赖声明——新机器 clone 完第一件事是猜装什么。
+# 只锁大版本：websockets 12–15 的 connect(max_size=None) 语义一致。
+websockets>=12,<16

@@ -54,7 +54,41 @@ except ImportError:
 
 HERE = os.path.dirname(os.path.abspath(__file__))          # _rigcheck
 REPO = os.path.dirname(HERE)
-EDGE = os.environ.get("EDGE", r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
+# 浏览器发现（12-05）：原先硬编码 Windows Edge 路径 —— 于是整组「真浏览器契约/截图」脚本
+# 在 Linux（云端第一跳、CI）上全部直接 sys.exit，前端等于没有可跑的闸门。
+# 口径：显式 env > PATH 里的常见名 > Windows/macOS 安装位。EDGE 仍作兼容名保留。
+_BROWSER_ENVS = ("RIGCHECK_BROWSER", "EDGE", "CHROME_PATH", "CHROMIUM_PATH")
+_BROWSER_NAMES = ("msedge", "microsoft-edge", "microsoft-edge-stable",
+                  "google-chrome", "google-chrome-stable", "chrome",
+                  "chromium", "chromium-browser")
+_BROWSER_PATHS = (
+    r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+    r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+    r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+    r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+)
+
+
+def find_browser():
+    """返回可用的 Chromium 系可执行文件路径；找不到 → None（调用方给可操作报错）。"""
+    import shutil
+    for ev in _BROWSER_ENVS:
+        p = os.environ.get(ev)
+        if p and os.path.isfile(p):
+            return p
+    for name in _BROWSER_NAMES:
+        w = shutil.which(name)
+        if w:
+            return w
+    for p in _BROWSER_PATHS:
+        if os.path.isfile(p):
+            return p
+    return None
+
+
+EDGE = find_browser() or ""
 
 # 视口单一源（2026-12-04）：headless Edge 的 --window-size 偶发被忽略，退化成 500×320；
 # 而旧脚本里 emulate 默认值 1500×1150 又比用户真实浏览器宽（系统缩放下约 1280 CSS px），
@@ -188,8 +222,9 @@ async def cdp_session(serve_port, cdp_port, *, with_serve=True, serve_cmd=None,
     viewport=(w,h) 可选：给了就在 yield 前显式锁视口（推荐出图脚本用，绕开
     --window-size 被 Edge 忽略的坑）；不给则保持旧行为，脚本自己调 emulate()。
     """
-    if not os.path.isfile(EDGE):
-        sys.exit(f"找不到 Edge：{EDGE}（设环境变量 EDGE 指定）")
+    if not EDGE:
+        sys.exit("找不到无头浏览器：设 RIGCHECK_BROWSER（或 EDGE）指向 chrome/chromium/edge "
+                 "可执行文件；PATH 里已找过 msedge/google-chrome/chromium")
     serve = None
     if with_serve:
         serve = subprocess.Popen(
@@ -198,7 +233,14 @@ async def cdp_session(serve_port, cdp_port, *, with_serve=True, serve_cmd=None,
             cwd=serve_cwd or (HERE if serve_cmd else REPO),
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     udd = tempfile.mkdtemp(prefix=f"edge{prefix}_")
-    edge = subprocess.Popen([EDGE, "--headless", "--disable-gpu",
+    # root 下 Chromium 拒绝启动（容器/CI 的常见形态）——按 uid 判，不靠环境变量开关
+    # 无 GPU 的 Linux/容器里 Chromium 起不来 WebGL（THREE.WebGLRenderer 直接抛
+    # "Error creating WebGL context"）——Windows Edge 有硬件 GL，所以这个坑只在新平台出现。
+    # SwiftShader 软件光栅是官方给 headless 的路；新内核需显式允许（--enable-unsafe-swiftshader）。
+    _extra = ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        _extra += ["--no-sandbox", "--disable-dev-shm-usage"]
+    edge = subprocess.Popen([EDGE, "--headless", "--disable-gpu", *_extra,
                              f"--remote-debugging-port={cdp_port}", f"--user-data-dir={udd}",
                              "--no-first-run", "--no-default-browser-check",
                              f"--window-size={window}", "about:blank"],

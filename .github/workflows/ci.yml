@@ -63,6 +63,26 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: 前端依赖（three 0.187.0；vendor/ 是 .gitignore 的本地件）
+        run: |
+          mkdir -p /tmp/three main/_rigcheck/defect_viewer/vendor
+          cd /tmp/three && npm pack three@0.187.0 --silent && tar -xzf three-0.187.0.tgz
+          cp package/build/three.module.js package/build/three.core.js \
+             "$GITHUB_WORKSPACE/main/_rigcheck/defect_viewer/vendor/"
+          cp package/examples/jsm/controls/OrbitControls.js \
+             "$GITHUB_WORKSPACE/main/_rigcheck/defect_viewer/vendor/"
+
+      - name: 真浏览器冒烟（启动无 JS 错 + __viewerReady + __V 可调用）
+        run: |
+          python -m pip install -r main/_rigcheck/requirements-ci.txt
+          python main/_rigcheck/viewer_contract_check.py --boot-only
+
+      - name: 查看器 JS 单测（node 直跑，6 个测试件）
+        run: |
+          for f in main/_rigcheck/defect_viewer/js/*.test.mjs; do
+            echo "── $f"; node "$f" || exit 1
+          done
+
       - name: toollint（退出码按「新增违规数」判，不是只看打印）
         run: python main/_rigcheck/toollint.py
 

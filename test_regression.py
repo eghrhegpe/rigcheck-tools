@@ -2535,6 +2535,60 @@ class TestScanAssetSnapshot(unittest.TestCase):
             self.fail("scan_asset 快照漂移（拆分后语义变了？）：\n" + "\n".join(diff))
 
 
+
+class TestBrowserDiscovery(unittest.TestCase):
+    """无头浏览器的发现口径（12-05）：原先硬编码 Windows Edge 路径，Linux/CI 全线 sys.exit。
+
+    这条守的是「换机器还跑得起来」——不是浏览器本身的功能：
+    env 显式指定必须赢过 PATH，全部落空必须返回 None 让上层给可操作报错（不是抛 FileNotFound）。
+    """
+
+    def _mod(self):
+        try:
+            import cdp_harness
+        except SystemExit:
+            self.skipTest("本机无 websockets：cdp_harness 在 import 阶段就退出")
+        except ImportError:
+            self.skipTest("cdp_harness 不可导入")
+        return cdp_harness
+
+    def test_env_override_wins(self):
+        m = self._mod()
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "chrome"
+            fake.write_text("#!/bin/sh\n", encoding="utf-8")
+            old = {k: os.environ.get(k) for k in m._BROWSER_ENVS}
+            try:
+                for k in m._BROWSER_ENVS:
+                    os.environ.pop(k, None)
+                os.environ["RIGCHECK_BROWSER"] = str(fake)
+                self.assertEqual(m.find_browser(), str(fake))
+            finally:
+                for k, v in old.items():
+                    if v is None:
+                        os.environ.pop(k, None)
+                    else:
+                        os.environ[k] = v
+
+    def test_none_when_nothing_found(self):
+        m = self._mod()
+        old = {k: os.environ.get(k) for k in m._BROWSER_ENVS}
+        old_which, old_paths = m.shutil.which, m._BROWSER_PATHS
+        try:
+            for k in m._BROWSER_ENVS:
+                os.environ.pop(k, None)
+            m.shutil.which = lambda *_a, **_k: None
+            m._BROWSER_PATHS = ()
+            self.assertIsNone(m.find_browser())
+        finally:
+            m.shutil.which, m._BROWSER_PATHS = old_which, old_paths
+            for k, v in old.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+
 if __name__ == "__main__":
     import os as _os, sys as _sys
     _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
