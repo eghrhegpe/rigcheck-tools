@@ -2736,6 +2736,91 @@ class TestViewerContractFixture(unittest.TestCase):
         self.assertTrue(e["file"].startswith("/_rigcheck/testdata/viewer_fixture/"))
 
 
+class TestManifestBuildGolden(unittest.TestCase):
+    """写账路径的快照网（12-05）：拆 `main`（767 行）前必须先有的网。
+
+    为什么此前没有：`TestLedgerContract` 9 条全是 `--check`（读侧），写路径一份真输入
+    都重放不了——`--probe/--anim` 要 Blender，历史 gate 读数指向已搬家的旧布局。
+    所以夹具是「gate 读数按 glb_gate 真形状手写 + probe/anim 合成」，与查看器契约夹具同法。
+
+    两本 golden 各守一条判词路径：
+      · golden_a：clean → PASS，无 reasons；
+      · golden_b：probe 4 个超线姿态 + anim 帧超 gate → PASS_WITH_LIMITS + 2 条 reasons +
+        `deform_pose` 段落（命名复合姿态只有在有读数时才出现）。
+    比的是整个 doc（去 `generated`）——767 行搬完，任何一段少回写都会在这里逐字段现形。
+    """
+
+    FROOT = Path("testdata") / "manifest_build"
+
+    def _build(self, tag, probe, anim):
+        out = Path(tempfile.mkdtemp()) / "asset.json"
+        r = subprocess.run(
+            [sys.executable, str(HERE / "manifest.py"),
+             "--asset", f"fixture_{tag}", "--kind", "character", "--source", "tripo",
+             "--gate", str(self.FROOT / "gate.json"),
+             "--glb", str(self.FROOT / "fake_asset.glb"),
+             "--probe", str(self.FROOT / probe), "--anim", str(self.FROOT / anim),
+             "--bind", "ok", "--out", str(out)],
+            capture_output=True, text=True, encoding="utf-8", cwd=str(HERE))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        doc = json.loads(out.read_text(encoding="utf-8"))
+        doc.pop("generated", None)
+        return doc
+
+    def _assert_golden(self, doc, name):
+        want = json.loads((self.FROOT / name).read_text(encoding="utf-8"))
+        self.assertEqual(doc, want, f"与 {name} 不一致（逐键 diff 见上）")
+
+    def test_clean_build_matches_golden(self):
+        self._assert_golden(self._build("a", "probe_ok.json", "anim_ok.json"), "golden_a.json")
+
+    def test_flagged_build_matches_golden(self):
+        self._assert_golden(self._build("b", "probe_bad.json", "anim_bad.json"), "golden_b.json")
+
+
+class TestManifestModes(unittest.TestCase):
+    """四个 metadata-only / 补写模式（12-05 从 main 搬成 _mode_*）：搬完必须还跑得动。
+
+    这些模式此前**零测试**——它们各自 `raise SystemExit(0)`，从不回主流程，
+    所以 golden 覆盖不到；而它们又是唯一能「只改一格」的入口，坏了没人发现。
+    """
+
+    FROOT = Path("testdata") / "manifest_build"
+
+    def _run(self, *extra):
+        return subprocess.run([sys.executable, str(HERE / "manifest.py"), *extra],
+                              capture_output=True, text=True, encoding="utf-8", cwd=str(HERE))
+
+    def test_four_modes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "a.json"
+            r = self._run("--asset", "fixture_a", "--gate", str(self.FROOT / "gate.json"),
+                          "--glb", str(self.FROOT / "fake_asset.glb"),
+                          "--probe", str(self.FROOT / "probe_bad.json"), "--out", str(out))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+            r = self._run("--asset", "fixture_a", "--backfill-over",
+                          "--probe", str(self.FROOT / "probe_bad.json"), "--out", str(out))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn("BACKFILL_OVER", r.stdout)
+            self.assertEqual(json.loads(out.read_text(encoding="utf-8"))["checks"]["deform_probe"]
+                             ["over_total"], 9, "两姿态 gt_edge 6+3 全量和")
+
+            for flag, field, want in (("--stamp-sha", "glb_sha", None),
+                                      ("--stage", "stage", "S4"),
+                                      ("--stage-gen", "stage_gen", "G2")):
+                extra = [flag] + ([want] if want else []) + ["--out", str(out)]
+                r = self._run("--asset", "fixture_a", *extra)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                fl = json.loads(out.read_text(encoding="utf-8"))["files"]
+                self.assertIn(field, fl, f"{flag} 没写 {field}")
+                if want:
+                    self.assertEqual(fl[field], want)
+
+            r = self._run("--check", str(out))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+
 class TestDocsLintCli(unittest.TestCase):
     """docs_lint 的两个哑巴缺陷（12-05 补 CI 时撞出来的）。
 
