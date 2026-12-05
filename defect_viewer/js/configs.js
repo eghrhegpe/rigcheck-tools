@@ -104,6 +104,17 @@ export const C_TAB_SPECS = [
 ];
 export const C_TAB_BY_KEY = Object.fromEntries(C_TAB_SPECS.map(s => [s.key, s]));
 
+/* ---------- 每页 3D 只认自己的模式（2026-12-06） ----------
+   白模页与 UV 就地预览共用单例 #viewport，但着色模式必须分槽：白模页不再出现 UV 密度，
+   UV 预览也只认 UV 密度。切页时由 app.js 恢复各自上次的模式，不能把 UV 色带到白模上。
+   形变/动作另有 dmode，不在这张表里。 */
+export const V_STAGE_MODES = {
+  variant: ['clay', 'comp', 'sus', 'flags', 'band'],
+  uv:      ['uvdensity'],
+};
+export const vModeAllowed = (stage, mode) =>
+  (V_STAGE_MODES[stage] || V_STAGE_MODES.variant).includes(mode);
+
 /* ---------- 白模借视口（162）：变体页只镜像这两个显示开关，不参与颜色编码（着色走 vMode 单选） ---------- */
 export const VMIRROR = { vMesh: 'tMesh', vWire: 'tWire' };
 

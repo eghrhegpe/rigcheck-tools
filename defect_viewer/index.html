@@ -136,7 +136,6 @@ window.addEventListener("error", function (ev) {
                   <button class="vmode on" data-mode="sus" data-testid="vw-vmode-sus" aria-pressed="true" title="按焊 0.1mm 连通块判可疑，不是语义部件">可疑块</button>
                   <button class="vmode" data-mode="flags" data-testid="vw-vmode-flags" aria-pressed="false">判据分色</button>
                   <button class="vmode" data-mode="band" data-testid="vw-vmode-band" aria-pressed="false">高度带</button>
-                  <button class="vmode" data-mode="uvdensity" data-testid="vw-vmode-uvdensity" aria-pressed="false" title="逐三角形 texel density 热力图（仅 OBJ 带 vt 的连通块）">UV 密度</button>
                 </div>
                 <div id="vlegend" class="vmode-legend" data-testid="vw-variant-legend"></div>
                 <div class="tg-group">基础显示</div>
@@ -233,7 +232,7 @@ window.addEventListener("error", function (ev) {
             <canvas id="c" data-testid="vw-canvas" role="img" aria-label="3D 形变视图（读数加载中）"></canvas>
             <div id="quadLabels" data-testid="vw-quad-labels" aria-hidden="true"></div>
             <div class="viewport-hint">拖动旋转 · 滚轮缩放 · 点姿态自动对准最坏边</div>
-            <!-- 2026-12-04：UV 密度模式的 2D 岛分布联动窗。只在白模 3D tab + uvdensity 显示；
+            <!-- 2026-12-04：UV 密度模式的 2D 岛分布联动窗。只在 UV 就地预览（借视口 + uvdensity）显示；
                  悬停 2D 三角面高亮 3D 对应面，点 3D 面反向定位 2D。 -->
             <div id="uv2dFloat" class="uv2d-float" data-testid="vw-uv2d-float" hidden>
               <div class="uv2d-hd">UV 岛分布 <span class="uv2d-x">悬停联动 3D</span></div>

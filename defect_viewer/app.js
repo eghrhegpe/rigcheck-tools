@@ -21,7 +21,7 @@ import { STAGE_MIN, STAGE_CMD, PANESET, PAGE_META, D_TAB_SPECS, D_TAB_BY_KEY,
   RATIO_BAND_SMOOTH, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT,
   glbStemOf, jsonStemOf, MATCH_NOTE, matchNote, STOPS, SEV_HEX,
   FLAG_SPEC, FLAG_NAME, FLAG_COLOR, flagCodeOf, partActionOf, PART_ACTIONS, PART_ACTION_LABELS, partActionWeight, VOL_NA,
-  TOPO_NAME, PART_TERMS, partTerm } from './js/configs.js';
+  TOPO_NAME, PART_TERMS, partTerm, vModeAllowed } from './js/configs.js';
 // 拆分第五批（2026-11-30）：右侧面板/抽屉 UI 域 → js/ui.js（panelTab 状态、开合、Escape/Tab 焦点圈定）。
 import { createUi } from './js/ui.js';
 import { matchAssetDefect as _matchAssetDefect } from './js/match.js';
@@ -35,6 +35,7 @@ import { createTexturePane } from './js/texture.js';
 import { poseChartHtml } from './js/pose_chart.js';
 import { poseOrder, poseRowView } from './js/pose_rows.js';
 import { statsRows, statsRowHtml } from './js/stats_rows.js';
+import { seamSummary, poseSummary, gateSummary } from './js/defect_summary.js';
 // 2026-12-04：分件预期 tab 的 multipart 逐件 UV/贴图 join（docs/751），纯函数模块不读顶层状态。
 import { multipartRow, flagChipsHtml, multipartSummaryHtml, semTargetIndex } from './js/multipart_join.js';
 // 2026-12-05：形变页 tab 机件 + 姿态排行域外提（docs/169 第八批），工厂 ctx 注入不读顶层状态。
@@ -156,7 +157,8 @@ function startTabFromUrl() {
   const vt = q.get('vtab');
   if (t === 'variant' && V_TABS.includes(vt)) vTab = vt;
   const vm = q.get('vmode');   // 162：白模诊断模式深链
-  if (vm && ['clay', 'comp', 'sus', 'flags', 'band', 'uvdensity'].includes(vm)) {
+  // 白模深链只认白模模式：?vmode=uvdensity 不再把 UV 密度带上白模页（2026-12-06）。
+  if (vm && vModeAllowed('variant', vm)) {
     vMode = vm;
     // 按钮是静态 DOM，变量改了必须同步高亮，否则深链着色对了但界面还停在 sus
     document.querySelectorAll('#vModes .vmode').forEach(b => {
@@ -412,6 +414,7 @@ async function openVariant3D(obj, dir) {
   syncVariantFocus(obj);   // 显示哪版就选中哪版：三处高亮统一由这里兜底（含首次进 3D 时 chip 未定的情形）
   await switchData(`/api/obj-three?dir=${encodeURIComponent(dir)}&obj=${encodeURIComponent(obj)}`);
   if (!borrow3DToVariant()) return;
+  setVMode(_vModeByStage.variant, true);   // 从 UV 预览回来：恢复白模自己的模式，别把 UV 密度带进来
   const pm = await partmap(dir);
   const vv = (pm?.variants || []).find(x => x.name === obj) || {};
   const sus = vv.n_suspect ?? 0;
@@ -523,8 +526,12 @@ for (const [v, t] of Object.entries(VMIRROR)) {
 /* ---------- 162：白模诊断模式（单选）+ 动态图例 / 指导栏 ----------
    顶部摘要 = 这是什么版本（身份，静态）；颜色图例 = 当前颜色什么意思（随模式变）；
    指导栏 = 看到这个该怎么办（随模式 + 选中件变）。三者职责分开，不再把数字塞进图例。 */
-const V_MODES = ['clay', 'comp', 'sus', 'flags', 'band', 'uvdensity'];
-let vMode = 'sus';                       // 默认可疑块总览，与旧默认观感一致
+// 白模页自己的模式；UV 密度只在 UV 就地预览（借同一视口）里出现，见 V_STAGE_MODES。
+const V_MODES = ['clay', 'comp', 'sus', 'flags', 'band'];
+const V_MODE_HOME = { variant: 'sus', uv: 'uvdensity' };
+const _vModeByStage = { ...V_MODE_HOME };   // 每页记住自己的模式，切页不串色
+const vStage = () => (_vpBorrower === 'uv' ? 'uv' : 'variant');
+let vMode = 'sus';                       // 白模默认可疑块总览，与旧默认观感一致
 let _vPicked = null;                     // 当前点选的连通块下标（射线拾取）
 let _pendingSem = null;                  // 3D 摘要点「语义部件」后待高亮的 { partIdx }（切换 tab 后由 renderPart 消费）
 const V_MODE_LABEL = { clay: '素模', comp: '连通块', sus: '可疑块', flags: '判据分色', band: '高度带', uvdensity: 'UV 密度' };
@@ -556,8 +563,12 @@ const bndTone = p => {
 };
 
 function setVMode(mode, quiet = false) {
-  if (!V_MODES.includes(mode)) return;
+  const stage = vStage();
+  // 不属本页的模式一律回落本页默认：白模永不染 UV，UV 预览也不会停在白模的判据色。
+  if (!vModeAllowed(stage, mode)) mode = _vModeByStage[stage] && vModeAllowed(stage, _vModeByStage[stage])
+    ? _vModeByStage[stage] : V_MODE_HOME[stage];
   vMode = mode;
+  _vModeByStage[stage] = mode;
   _vPicked = null;
   document.querySelectorAll('#vModes .vmode').forEach(b => {
     const on = b.dataset.mode === mode;
@@ -2001,18 +2012,24 @@ function renderDefectOverview() {
     renderPoseBar();
     return;
   }
-  const worst = worstPose(poses);
+  // 四卡与 #stats 行共用 defect_summary（docs/1026）：最坏姿态/超线边/接缝最坏/gate 都只算一份。
+  // 修 bug：`worst.over` 在老读数里可能缺字段，原 `worst.over.toLocaleString()` 会整块 uncaught。
+  const ps = poseSummary(D, gate);
+  const ss = seamSummary(D);
+  const gs = gateSummary(D, ga, gate, gateSrc, _dmOwner);
+  const worst = ps.worst;
   const metric = (k, v, s) => `<div class="dmetric" data-testid="vw-defect-metric"><div class="k">${esc(k)}</div>`
     + `<div class="v">${v}</div><div class="s" title="${esc(s)}">${esc(s)}</div></div>`;
   box.innerHTML = [
-    metric('最坏形变', worst ? `${fmtMm(worst.max_mm)}<small>mm</small>` : '—',
-      worst ? `${ratioOf(worst.max_mm, gate)}×gate · ${poseLabel(worst)}` : '本读数 0 姿态（结构模式）'),
-    metric('超线边', worst ? worst.over.toLocaleString() : '—',
-      worst ? `最坏${D.mode === 'anim' ? '帧' : '姿态'}下（真值）· 本读数合计 ${poses.reduce((s, p) => s + (p.over || 0), 0).toLocaleString()} · 叠加层只画导出样本`
+    metric('最坏形变', worst ? `${ps.maxMmText}<small>mm</small>` : '—',
+      worst ? `${ps.ratioText} · ${poseLabel(worst)}` : '本读数 0 姿态（结构模式）'),
+    metric('超线边', ps.overText,
+      worst ? `最坏${D.mode === 'anim' ? '帧' : '姿态'}下${ps.overKnown ? '（真值）' : '（该读数无 over 字段）'}`
+              + ` · 本读数合计 ${ps.overTotalText} · 叠加层只画导出样本`
             : '最坏姿态下 · 与峰值成对读'),
-    metric('接缝最坏', seamWorst, seamWorstNote || '导出样本内最坏 · 同壳+跨连通块合批'),
+    metric('接缝最坏', ss.text, ss.note),
     metric('gate', `${gate}<small>mm</small>`,
-      `${gateSrc} · 身高 ${D.height_m ?? ga?.height_m ?? '?'}m × 0.9%${_dmOwner ? ` · 读数归属 ${_dmOwner}` : ''}`),
+      `${gateSrc} · 身高 ${D.height_m ?? ga?.height_m ?? '?'}m × 0.9%${gs.owner ? ` · 读数归属 ${gs.owner}` : ''}`),
   ].join('');
   // 746：三步引导压成一行常驻（新手指引不该默认折叠，老手也不再被三张大卡占地方）；
   // 口径警示是安全线，拆到 #dCaliber 常驻，不随引导收起。testid 原样保留。
@@ -3515,13 +3532,8 @@ function applyData() {
   // 744/745：本读数没有连通块/可疑件逐顶点数据时灰掉对应 radio（外观走 label.off，effDMode 回落 heat，图例会注明）
   dmodeOff('comp', !compAttr);
   dmodeOff('sus', !susAttr);
-  const uvBtn = document.querySelector('#vModes .vmode[data-mode="uvdensity"]');
-  if (uvBtn) {
-    const off = !uvDensityAttr;
-    uvBtn.classList.toggle('off', off);
-    uvBtn.title = off ? '本读数无 UV 密度（OBJ 无 vt / GLB 无 TEXCOORD_0）' : '逐三角形 texel density 热力图';
-    if (off && vMode === 'uvdensity') setVMode('sus', true);  // 回落，避免选了没反应
-  }
+  // 白模页已无 UV 密度按钮；UV 就地预览若本件无 vt，回落到素模，别停在空热力上。
+  if (!uvDensityAttr && vMode === 'uvdensity') setVMode('clay', true);
 
   // 真实拓扑线框：edges 是 me.edges——四边面源不含对角线，四边形显示为四边形
   const wireGeo = new THREE.BufferGeometry();
@@ -3554,16 +3566,15 @@ function applyData() {
   // R14：读数表要的就是「按 mm 降序的前 EDGE_LIMIT 条」，此处一次排序，
   // renderEdgeTable 不再每次进 tab/改筛选都全量重排（同 mm 保持插入序，V8 sort 稳定）。
   allRecords.sort((a, b) => b.mm - a.mm);
-  const seamMms = allRecords.filter(r => r.type === 'seam').map(r => r.mm);
   // R24 收口：接缝最坏优先读全量真值（新导出器 seam_worst_mm + seam_over_total + seam_p95 随读数走），
   // 老读数没有这些字段 → 退 top-N 样本最大，标注「仅样本」——别把样本最大值当全量最坏（docs/166）。
-  seamFull = D.seam_worst_mm != null;
-  if (seamFull) {
-    seamWorst = fmtMm(D.seam_worst_mm) + 'mm';
-    seamWorstNote = `全量真值 · 超线对 ${(D.seam_over_total ?? 0).toLocaleString()} · 同壳/跨连通块合批`;
-  } else {
-    seamWorst = seamMms.length ? Math.max(...seamMms).toFixed(1) + 'mm' : '—';
-    seamWorstNote = seamMms.length ? '仅导出样本最大（全量真值需重出 defect）· 同壳+跨连通块合批' : '无接缝样本 · 同壳+跨连通块合批';
+  // 判据与措辞的唯一出处是 js/defect_summary.js（docs/1026）：这里只把结果挂进全局，
+  // 供概览卡与读数面板共用——三处各写一份措辞的老问题就此收口。
+  {
+    const _ss = seamSummary(D);
+    seamFull = _ss.full;
+    seamWorst = _ss.text;
+    seamWorstNote = _ss.note;
   }
 
   // 拾取标记球的尺寸跟模型半径走
