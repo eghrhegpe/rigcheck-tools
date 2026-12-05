@@ -16,6 +16,7 @@ _rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 
 
+from limb_geom import seg_dist  # noqa: E402
 from riglib import mesh_children  # noqa: E402  （R9-F3：与公共实现同体，不再内联）
 
 
@@ -53,11 +54,7 @@ def main():
             if len(idx) == 0:
                 continue
             h, t = segs.get(name, (np.zeros(3), np.zeros(3)))
-            d = t - h
-            L2 = float(d @ d) or 1e-9
-            p = co[idx] - h
-            u = np.clip((p @ d) / L2, 0.0, 1.0)
-            dist = np.linalg.norm(p - u[:, None] * d, axis=1)
+            dist = seg_dist(co[idx], h, t)
             lo, hi = co[idx].min(0) * 1000, co[idx].max(0) * 1000
             print(f"{name:<14}{len(idx):>8}{int((dist > tol).sum()):>10}"
                   f"{dist.mean() * 1000:>8.0f}{dist.max() * 1000:>8.0f}   "

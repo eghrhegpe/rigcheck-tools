@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import numpy as np
+from limb_geom import side_of
 
 
 def mesh_children(arm):
@@ -94,6 +95,46 @@ def clear_pose(arm, keep_mode=False):
         pb.matrix_basis.identity()
         if not keep_mode:
             pb.rotation_mode = "XYZ"
+
+
+def fk_mode(arm, side=None):
+    """把 Rigify 的 IK_FK 全切到 FK 并让驱动器求值稳定，返回改了几根。
+
+    收敛口径：Rigify 的 IK_FK 是**性质驱动**，一次 `view_layer.update()` 之后仍是旧 IK 姿态，
+    第二遍才生效（小春 `foot_fk.L` 首求值 0.05mm、再求值 53.91mm）。
+    早先 `limb_probe.enable_fk` 只设中了第一根就 return，且不补第二次求值；
+    `weight_probe` 则是设完不更新——两处都改成调这里。
+    """
+    import bpy
+
+    n = 0
+    for pb in arm.pose.bones:
+        if "IK_FK" in pb.keys() and (side is None or side_of(pb.name) == side):
+            if float(pb["IK_FK"]) < 1.0:
+                pb["IK_FK"] = 1.0
+                n += 1
+    bpy.context.view_layer.update()
+    bpy.context.view_layer.update()
+    return n
+
+
+def settle(sample, tries=4, eps_mm=0.01):
+    """反复求值直到 `sample()` 的结果稳定，返回最后一份。
+
+    `sample` 返回世界坐标数组（单位米）。驱动器/约束的延迟求值不会给出信号，
+    只能比对坐标：旧版 weight_probe 在 IK→FK 切换后直接取 base，抓到的还是 IK 姿态，
+    随后转一根手骨整条腿翻 220mm，全被记成「手带动的」。
+    """
+    import bpy
+
+    cur = sample()
+    for _ in range(tries):
+        bpy.context.view_layer.update()
+        nxt = sample()
+        if np.abs(nxt - cur).max() < eps_mm / 1000.0:
+            return nxt
+        cur = nxt
+    return cur
 
 
 def neutralize_double_deform(meshes):

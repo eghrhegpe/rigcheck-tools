@@ -18,6 +18,7 @@ _rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 
 
+from limb_geom import seg_dist  # noqa: E402
 from riglib import mesh_children, pick_armature, depsgraph_bbox, setup_ortho_camera  # noqa: E402  （R9-F3/R14-F5）
 import facing as facing_mod  # noqa: E402
 from mesh_tint import tint_by_vertex, use_vertex_color  # noqa: E402  （正面轴判据：docs/125「别硬编码朝向」）
@@ -59,11 +60,7 @@ def main():
             if len(idx) == 0 or name not in segs:
                 continue
             h, t = segs[name]
-            d = t - h
-            L2 = float(d @ d) or 1e-9
-            p = co[idx] - h
-            u = np.clip((p @ d) / L2, 0.0, 1.0)
-            dist[idx] = np.linalg.norm(p - u[:, None] * d, axis=1)
+            dist[idx] = seg_dist(co[idx], h, t)
         far = dist > tol
         red_idx = [i for i, n in enumerate(names) if any(k in n.lower() for k in red_keys)]
         blue_idx = [i for i, n in enumerate(names) if any(k in n.lower() for k in blue_keys)]

@@ -13,7 +13,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from limb_geom import (  # noqa: E402
-    side_of, bare, split_bone, heat, project, bary_grid, frame_scale,
+    side_of, bare, split_bone, heat, project, bary_grid, frame_scale, seg_dist,
 )
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
@@ -93,6 +93,18 @@ def test_bary_grid_size():
     assert len(bary_grid(1)) == 3
     assert len(bary_grid(12)) == 91
     assert np.allclose(bary_grid(4).sum(axis=1), 1.0)   # 权重和为 1
+
+
+@case
+def test_seg_dist():
+    """点到骨段的距离：中点垂距 / 端点外按点距 / 退化骨不炸。"""
+    h, t = np.array([0.0, 0.0, 0.0]), np.array([0.0, 0.0, 10.0])
+    d = seg_dist(np.array([[3.0, 0.0, 5.0], [0.0, 0.0, -4.0], [3.0, 4.0, 20.0]]), h, t)
+    assert abs(d[0] - 3.0) < 1e-9            # 段中垂距
+    assert abs(d[1] - 4.0) < 1e-9            # 段外 → 到端点
+    assert abs(d[2] - 11.1803398875) < 1e-6  # 斜向段外（(3,4,10) 到 (0,0,10)）
+    deg = seg_dist(np.array([[1.0, 0.0, 0.0]]), np.zeros(3), np.zeros(3))
+    assert abs(deg[0] - 1.0) < 1e-9          # 退化骨
 
 
 def main() -> int:

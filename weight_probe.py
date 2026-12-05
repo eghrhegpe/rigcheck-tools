@@ -44,6 +44,8 @@ except ModuleNotFoundError:  # pragma: no cover
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from limb_geom import seg_dist  # noqa: E402
+from riglib import settle  # noqa: E402  （riglib 的 bpy 是函数内导入，纯库可安全 import）
 from rigcheck_util import parse_kv_argv  # noqa: E402
 
 PROBE_REV = 1                 # 判据版本（随 --out 读数固化）
@@ -169,24 +171,7 @@ def collect(arm, meshes, pairs, deg, thr, shots=None):
     dom = np.concatenate(dom_parts) if dom_parts else np.array([], dtype=object)
     own = {k: np.concatenate(v) for k, v in own.items()}
 
-    def settled():
-        """取「已经稳定」的坐标：IK_FK 这类性质驱动要重求值才生效。
-
-        2026-12-06 丛雨件实测：main 一次性把 IK_FK 全置 1 后不更新，base 抓到的是
-        IK 姿态；随后转一次手控制骨，depsgraph 才真正切到 FK——整条腿翻了 220mm，
-        全被算进「手」的位移（top_dom 排第一的是 DEF-thigh.L，判词 LEAK）。
-        这和 docs/1022 §六「控制层要两次求值」是同一类坑。
-        """
-        cur = verts()
-        for _ in range(4):
-            bpy.context.view_layer.update()
-            nxt = verts()
-            if np.abs(nxt - cur).max() < 0.01:      # 0.01mm 以内就当稳了
-                return nxt
-            cur = nxt
-        return cur
-
-    base = settled()
+    base = settle(verts)
     rows = []
     for ch, sd in pairs:
         driver = resolve_driver([b.name for b in arm.data.bones], ch, sd)
@@ -202,7 +187,7 @@ def collect(arm, meshes, pairs, deg, thr, shots=None):
                 pb.rotation_mode = "XYZ"
                 pb.rotation_euler = (radians(deg), 0.0, 0.0)
                 bpy.context.view_layer.update()
-                cur = settled()
+                cur = settle(verts)
                 pb.rotation_euler = (0.0, 0.0, 0.0)
                 bpy.context.view_layer.update()
                 d = np.linalg.norm(cur - base, axis=1) * 1000.0
@@ -238,10 +223,7 @@ def collect(arm, meshes, pairs, deg, thr, shots=None):
                  for b in arm.data.bones if chain_owns(b.name, ch, sd)]
         dist = np.full(len(base), 9.9)
         for h, t in zip(segs, tails):
-            dd = t - h
-            L2 = float(dd @ dd) or 1e-9
-            u = np.clip(((rest - h) @ dd) / L2, 0.0, 1.0)
-            dist = np.minimum(dist, np.linalg.norm(rest - h - u[:, None] * dd, axis=1))
+            dist = np.minimum(dist, seg_dist(rest, h, t))
         dist *= 1000.0
         # 「远距串动」：动了的顶点离本链所有骨都远（>0.9 骨长，且至少 80mm）。
         # 丛雨件实测：转 hand_fk.L 25°，224mm 外 335 个 DEF-thigh.L 顶点跟着动 >20mm——
@@ -340,7 +322,7 @@ def main(argv=None):
     sides = [s for s in str(o.get("side", "L,R")).split(",") if s]
     quiet = "quiet" in o
 
-    from riglib import mesh_children, pick_armature
+    from riglib import clear_pose, fk_mode, mesh_children, pick_armature
 
     arm = pick_armature()
     ad = arm.animation_data
@@ -350,15 +332,10 @@ def main(argv=None):
         ad.action = None
     for pb in arm.pose.bones:
         pb.rotation_mode = "XYZ"
-        if "IK_FK" in pb:
-            pb["IK_FK"] = 1.0
-    # 存量姿态要清掉：丛雨件里 29 根 DEF 骨存着动画的姿态（手抬到脸前、腿抬起来），
-    # 不清就从「那个姿势」出发量 25° 位移——图和数字都不是静息态（实测 tint 出图整尊歪着）。
-    from mathutils import Matrix
-    for pb in arm.pose.bones:          # 连欧拉/位置一起抹平：切了 XYZ 之后 clear_pose 清四元数不管用
-        pb.matrix_basis = Matrix.Identity(4)
-    bpy.context.view_layer.update()
-    bpy.context.view_layer.update()        # 驱动器要第二遍：见 collect.settled() 注释
+    # 存量姿态先清（丛雨件里 29 根 DEF 骨存着动画姿态：手抬到脸前、腿抬起来），
+    # 再切 FK——顺序反了就把旧姿态烤进 euler 通道，clear_pose 清不掉。
+    clear_pose(arm, keep_mode=True)
+    fk_mode(arm)                       # 内部补两次求值：性质驱动第一次求值还是旧 IK 姿态
     meshes = mesh_children(arm)
 
     pairs = list(dict.fromkeys((ch, s) for ch in chains for s in sides))

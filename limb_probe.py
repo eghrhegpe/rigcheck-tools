@@ -32,7 +32,7 @@ from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402
 from riglib import (  # noqa: E402
-    clear_pose, mesh_children, pick_armature, sample_world, setup_ortho_camera,
+    clear_pose, fk_mode, mesh_children, pick_armature, sample_world, setup_ortho_camera,
 )
 import facing as facing_mod  # noqa: E402
 from limb_geom import (  # noqa: E402  纯函数唯一实现（可裸 python 单测）
@@ -85,14 +85,15 @@ def def_of(arm, name):
 
 
 def enable_fk(arm, side):
-    """Rigify IK 模式下 FK 控制骨空转（IK_FK=0），先切 FK"""
-    for pb in arm.pose.bones:
-        if "IK_FK" in pb.keys() and (side is None or side_of(pb.name) == side):
-            if float(pb["IK_FK"]) < 1.0:
-                pb["IK_FK"] = 1.0
-                print(f"IK_FK {pb.name} 0->1")
-            return True
-    return False
+    """Rigify IK 模式下 FK 控制骨空转（IK_FK=0），先切 FK。
+
+    实现收敛到 `riglib.fk_mode`：旧版本只设中第一根骨就 return，而且不补第二次求值，
+    侧别一多（L/R 同开）或骨序变化就会只切一半，量出来的位移随场景而变。
+    """
+    n = fk_mode(arm, side)
+    if n:
+        print(f"IK_FK 切 FK：{n} 根（side={side or '全部'}）")
+    return n > 0
 
 
 def raw_pose(arm, name, axis, deg):

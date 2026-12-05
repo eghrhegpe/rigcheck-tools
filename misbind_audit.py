@@ -20,6 +20,7 @@ import numpy as np
 import os as _rcu_os, sys as _rcu_sys
 _rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
+from limb_geom import seg_dist  # noqa: E402
 from riglib import mesh_children  # noqa: E402  （曾四处逐字重复，收敛 riglib）
 
 MISBIND_AUDIT_REV = 1   # 判据版本（随 --out 读数固化，R43-F7）
@@ -65,11 +66,7 @@ def main():
             if len(idx) == 0 or name not in segs:
                 continue
             h, t = segs[name]
-            d = t - h
-            L2 = float(d @ d) or 1e-9
-            p = co[idx] - h
-            u = np.clip((p @ d) / L2, 0.0, 1.0)
-            dist = np.linalg.norm(p - u[:, None] * d, axis=1)
+            dist = seg_dist(co[idx], h, t)
             over = int((dist > tol).sum())
             mesh_over += over
             cur = bad.setdefault(name, [0, 0.0, 0])
