@@ -83,23 +83,6 @@ def wire(arm, side):
     return n, src
 
 
-def wire_one(arm, cons, src, expr, _n):
-    d = cons.driver_add("influence")
-    for d in (d if isinstance(d, (list, tuple)) else [d]):
-        drive = getattr(d, "driver", None)
-        if drive is None:
-            continue
-        for v in list(drive.variables):
-            drive.variables.remove(v)
-        var = drive.variables.new()
-        var.name = "IK_FK"
-        var.type = "SINGLE_PROP"
-        var.targets[0].id = arm
-        var.targets[0].data_path = f'pose.bones["{src.name}"]["IK_FK"]'
-        drive.type = "SCRIPTED"
-        drive.expression = expr
-
-
 def disp_of(arm, meshes, fn):
     clear_pose(arm, keep_mode=True)
     bpy.context.view_layer.update()

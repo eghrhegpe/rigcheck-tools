@@ -116,6 +116,14 @@ TOOLS = {
         "file": "ikfk_wire.py", "runner": "blender_file", "digest": ("WIRE", "VERIFY", "判词"),
         "doc": "docs/1022", "what": "修控制层空转：FK/IK 成对拷贝去重（FK=1、IK=0）并双模验证",
     },
+    "test_limb_geom": {
+        "file": "test_limb_geom.py", "runner": "python", "digest": ("判词",),
+        "doc": "docs/1022", "what": "部位探针纯函数判据：侧别/词干/色带/投影/取景（裸 python，9 例）",
+    },
+    "limb_geom": {
+        "file": "limb_geom.py", "runner": "none", "digest": (),
+        "doc": "docs/1022", "what": "部位探针纯函数唯一实现（不 import bpy，可单测）",
+    },
     "limb_probe": {
         "file": "limb_probe.py", "runner": "blender_file", "digest": ("DISP", "MODE", "CONTAM", "判词"),
         "doc": "docs/1022", "what": "肢体件特写探针：只动一根骨、只框这段、出静息/摆后/差异三联图",

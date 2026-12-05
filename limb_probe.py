@@ -35,48 +35,17 @@ from riglib import (  # noqa: E402
     clear_pose, mesh_children, pick_armature, sample_world, setup_ortho_camera,
 )
 import facing as facing_mod  # noqa: E402
+from limb_geom import (  # noqa: E402  纯函数唯一实现（可裸 python 单测）
+    LIMB_STEMS, FOCUS, side_of, bare, split_bone, heat, project, bary_grid, frame_scale,
+)
 
-LIMB_STEMS = ("thigh", "shin", "calf", "foot", "toe", "leg", "ankle", "heel")
 AXIS = {"X": 0, "Y": 1, "Z": 2}
-FOCUS = {
-    "foot": ("foot", "toe", "ankle", "heel"),
-    "toe": ("toe", "foot"),
-    "ankle": ("ankle", "foot", "toe"),
-    "shin": ("shin", "calf", "foot", "toe"),
-    "calf": ("shin", "calf", "foot", "toe"),
-}
 
 
-def side_of(name):
-    """DEF-shin.L.001 也算 L：先看 .L./.R. 中段，再看结尾"""
-    for s in (".L.", ".R.", "_L.", "_R."):
-        if s in name:
-            return "L" if s.startswith((".L", "_L")) else "R"
-    for s in (".L", ".R", "_L", "_R"):
-        if name.endswith(s):
-            return s[-1].upper()
-    return None
 
 
-def bare(name):
-    """去掉 DEF-/ORG-/MCH- 前缀与 _fk/_ik/.L 尾巴，只留词干"""
-    n = name.lower()
-    for pre in ("def-", "org-", "mch-", "vis_"):
-        if n.startswith(pre):
-            n = n[len(pre):]
-    for suf in ("_fk", "_ik", "_def", "_tweak", "_parent"):
-        if n.endswith(suf):
-            n = n[: -len(suf)]
-    return n.split(".")[0]
 
 
-def split_bone(name):
-    for sep in (".", "_"):
-        if sep in name:
-            head, tail = name.rsplit(sep, 1)
-            if tail in ("L", "R", "l", "r"):
-                return head, tail
-    return name, None
 
 
 def limb_bones(arm, side):
@@ -177,20 +146,8 @@ def region_mask(arm, meshes, frame_bones):
     return out
 
 
-def heat(t):
-    stops = np.array([[0.15, 0.35, 0.95], [0.10, 0.80, 0.85], [0.98, 0.85, 0.10], [0.95, 0.15, 0.10]])
-    idx = np.clip(t, 0, 1) * (len(stops) - 1)
-    i0 = np.clip(np.floor(idx).astype(int), 0, len(stops) - 2)
-    f = (idx - i0)[:, None]
-    return stops[i0] * (1 - f) + stops[i0 + 1] * f
 
 
-def project(pts, center, horiz, up, scale, res):
-    d = pts - np.asarray(center)
-    u = d @ np.asarray(horiz) / scale + 0.5
-    v = d @ np.asarray(up) / scale + 0.5
-    ok = (u >= 0) & (u <= 1) & (v >= 0) & (v <= 1)
-    return u * (res - 1), v * (res - 1), ok
 
 
 def splat(img, x, y, col, radius=1):
@@ -260,7 +217,9 @@ def main():
         print(f"RESOLVE {bone_in} -> {bone}")
 
     side = side_of(bone)
-    pair = o.get("pair", "1") not in ("0", "", "false", "no")
+    # 手臂类默认不并左右：T-pose 下两手指尖隔 1.4m，同框就只能全身缩略图
+    arm_like = bare(split_bone(bone)[0]) in ("hand", "forearm", "upper_arm", "shoulder")
+    pair = o.get("pair", "0" if arm_like else "1") not in ("0", "", "false", "no")
     sides = [side] if side else []
     if pair and side and limb_bones(arm, "R" if side == "L" else "L"):
         sides.append("R" if side == "L" else "L")
@@ -368,8 +327,10 @@ def main():
         shoot(os.path.join(outdir, f"{tag}_pose_{v}.png"))
 
     # ---- 差异图：三角重心采样填充，蓝→红 ----
-    BARY = np.array([(i / 4.0, j / 4.0, (4 - i - j) / 4.0)
-                     for i in range(5) for j in range(5 - i)])
+    # 超采样光栅化：三角按 1/6 重心网格采样，画在 2× 画布上再降采样——
+    # 只撒顶点会成筛子（密网格上像铅笔稿），半径放大又会糊出边。
+    BARY = bary_grid(12)   # 91 点/三角：只撒顶点会成筛子
+    SS = 1
     tmax = max(maxd, 1e-9)
     diffs = {}
     for v, d in views.items():
@@ -377,12 +338,12 @@ def main():
         horiz = np.array([-d[1], d[0], 0.0])
         if np.linalg.norm(horiz) < 1e-6:
             horiz = right
-        # 底图直接用静息渲染：剪影是真阴影，不再靠重心采样点描（密网格上会成铅笔稿）
         base = load_png(os.path.join(outdir, f"{tag}_rest_{v}.png"), res)
         lum = base[..., :3].mean(axis=2)
-        canvas = np.zeros((res, res, 4), dtype=np.float32)
-        canvas[..., :3] = np.dstack([lum * 0.45] * 3)   # 压暗的静息形体
-        canvas[..., 3] = 1.0
+
+        R = res * SS
+        cnt = np.zeros((R, R), dtype=np.float32)
+        acc = np.zeros((R, R, 3), dtype=np.float32)
         for ob in meshes:
             m = sel[ob.name]
             if not m.any():
@@ -393,19 +354,39 @@ def main():
             if not keep.any():
                 continue
             Tk, ik = T[keep], tidx[keep]
-            dk = dv[ik].mean(axis=1)
-            hot = dk > 0.0005
-            if not hot.any():
-                continue
-            cols = heat(dk[hot] / tmax)
+            cols = heat(dv[ik].mean(axis=1) / tmax)
             for b in BARY:
-                pts_b = Tk[hot, 0] * b[0] + Tk[hot, 1] * b[1] + Tk[hot, 2] * b[2]
-                x, y, ok = project(pts_b, center, horiz, up, scale, res)
-                # 热色与底图亮度混一点，保留体积感（纯平涂会像贴纸）
-                lum_here = np.interp(y[ok], np.arange(res), np.arange(res) * 0)  # 占位，下面用采样亮度
-                splat(canvas, x[ok], y[ok], cols[ok] * 0.88 + 0.12 * 0.30, radius=3)
-        lit = int((canvas[..., :3].max(axis=2) > 0.55).sum())
-        print(f"DIFF {v} 热区={lit}px")
+                pts_b = Tk[:, 0] * b[0] + Tk[:, 1] * b[1] + Tk[:, 2] * b[2]
+                x, y, ok = project(pts_b, center, horiz, up, scale, R)
+                xi = np.clip(np.round(x[ok]).astype(np.int64), 0, R - 1)
+                yi = np.clip(np.round(y[ok]).astype(np.int64), 0, R - 1)
+                np.add.at(cnt, (yi, xi), 1.0)
+                np.add.at(acc, (yi, xi), cols[ok])
+        cntd = cnt.reshape(res, SS, res, SS).sum(axis=(1, 3))
+        accd = acc.reshape(res, SS, res, SS, 3).sum(axis=(1, 3))
+        # 补洞：采样点落在像素中心之间会留下胡椒点，邻域有 ≥3 个已覆盖的点就填上均值
+        for _ in range(2):
+            holes = cntd == 0
+            if not holes.any():
+                break
+            nb = np.zeros_like(cntd)
+            nbacc = np.zeros_like(accd)
+            for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1)):
+                nb += np.roll(np.roll(cntd, dy, 0), dx, 1)
+                nbacc += np.roll(np.roll(accd, dy, 0), dx, 1)
+            fill = holes & (nb >= 3)
+            if not fill.any():
+                break
+            cntd[fill] = nb[fill]
+            accd[fill] = nbacc[fill]
+
+        out = np.dstack([lum * 0.45] * 3).astype(np.float32)
+        mask = cntd > 0
+        if mask.any():
+            avg = accd[mask] / cntd[mask][:, None]
+            out[mask] = avg * 0.90 + 0.035  # 热色主导，少量底噪保留体积
+        canvas = np.dstack([out, np.ones((res, res), np.float32)])
+        print(f"DIFF {v} 热区={int(mask.sum())}px")
         save_png(canvas, os.path.join(outdir, f"{tag}_diff_{v}.png"))
         diffs[v] = canvas
 
