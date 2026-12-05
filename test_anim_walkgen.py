@@ -64,6 +64,8 @@ def main():
         ("雅可比奇点", "缺直腿奇点的屈膝种子（右腿会解成 [0,0,0]，差 148mm）"),
         ("base_z = float(min(", "没用两脚共同地面：照 rest 生成是天生跛脚"),
         ("press_foot(", "压平脚掌这一步丢了"),
+        ("bob_mm", "髋高没把 bob 算进 drop：脚会悬空 8mm"),
+        ("m[-1]", "支撑窗口没按环找段：右腿行程会读成 250/300"),
     ]:
         if needle not in src:
             FAILS.append(f"源码守卫：{why}（缺 `{needle}`）")
@@ -77,7 +79,7 @@ def main():
         for f in FAILS:
             print("  -", f)
         return 1
-    print("PASS test_anim_walkgen（相位 5 + 约束 3 + 守卫 8）")
+    print("PASS test_anim_walkgen（相位 5 + 约束 3 + 守卫 10）")
     return 0
 
 

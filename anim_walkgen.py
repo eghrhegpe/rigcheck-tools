@@ -22,6 +22,7 @@
 import argparse
 import json
 import math
+import os
 import sys
 from pathlib import Path
 
@@ -343,6 +344,9 @@ def main(argv=None):
         t = f / a.frames
         tg = {}
         drop = 0.0
+        # 髋的上下起伏要把 bob 一起算进去：先按 hip_z0 算 drop、再把 bob 加上去，
+        # 会在 bob 的峰值把髋抬回 8mm，脚就够不着地面（实测脚悬空 8.0mm）
+        bob_mm = a.bob * (0.5 - 0.5 * math.cos(4 * math.pi * t))
         for s, off in (("L", 0.0), ("R", 0.5)):
             p = (t + off) % 1.0
             ty, tz = foot_target(p, base, a.stride, a.lift, a.stance)
@@ -350,7 +354,7 @@ def main(argv=None):
             reach = 0.985 * leg_len[s]
             dy = ty - hip_y[s]
             need_z = tz + math.sqrt(max(reach * reach - dy * dy, 0.0))
-            drop = max(drop, hip_z0[s] - need_z)
+            drop = max(drop, hip_z0[s] + bob_mm - need_z)
         drop = max(0.0, drop)
         # 髋：上下两拍、左右一拍，再叠上屈膝需要的下压
         if hips is not None and hips_R is not None:
@@ -364,6 +368,8 @@ def main(argv=None):
             p, ty, tz = tg[s]
             hip = np.array(arm.matrix_world @ arm.pose.bones[f"thigh_fk.{s}"].head) * 1000.0
             ty2, tz2 = _reach(ty, tz, float(hip[1]), float(hip[2]), leg_len[s], cap=0.985)
+            if os.environ.get("WALK_DEBUG") and f in (0, 15, 30):
+                print("DBGT", f, s, "base_z %.1f tz %.1f tz2 %.1f hipz %.1f" % (base_z, tz, tz2, hip[2]))
             stance_mask[s].append(p < a.stance)
             r = solve(arm, s, ty2, tz2, a.iters, init=prev.get(s), ksign=ksign[s])
             if r is not None:
@@ -425,6 +431,17 @@ def main(argv=None):
                     ua.rotation_euler = d[key]
                     ua.keyframe_insert("rotation_euler", frame=f)
     bpy.context.view_layer.update()
+    if os.environ.get("WALK_DEBUG"):
+        import math as _m
+        for f in (0, 15, 30):
+            bpy.context.scene.frame_set(f)
+            bpy.context.view_layer.update()
+            for s_ in "LR":
+                thv, shv, fkv = rec[f][s_]
+                got = tuple(arm.pose.bones[f"thigh_fk.{s_}"].rotation_euler)
+                h = (arm.matrix_world @ arm.pose.bones[f"DEF-foot.{s_}"].head) * 1000
+                print("DBG", f, s_, "store", [_m.degrees(x) for x in thv],
+                      "got", [_m.degrees(x) for x in got], "z %.1f" % h[2])
 
     # 逐帧 IK 解会有 1~2mm 抖动（实测支撑相速度 CV 113%），圆周平滑掉再验收
     if a.smooth > 0:
@@ -478,27 +495,51 @@ def main(argv=None):
             h = np.array(pos[s_][f])
             saved[s_].append((float(h[1] - ty), float(h[2] - tz)))
     dropped = []
+    travel = {}
     cv = {}
     for s in "LR":
         arr = np.array(pos[s])
         m = np.array(stance_mask[s])
         # 只取最长连续支撑段：左右支撑窗口在环上都被帧 0 切成两段，
         # 混着算会把两段之间的 300mm 落差算进 std（实测 CV 被抬高到 900%+）
-        best, run = [], []
-        for i, flag in enumerate(m):
-            if flag:
-                run.append(i)
-            else:
-                if len(run) > len(best):
-                    best = run
-                run = []
-        if len(run) > len(best):
-            best = run
+        # 支撑窗口在环上会跨帧 0，必须按「环」找最长连续段：
+        # 否则右腿的 30..60 + 0..5 被切成两段，最长段只有 31 帧，
+        # 行程读成 250mm（真值 300），看着像「一脚迈得小」
+        best = []
+        if m.any():
+            n_ = len(m)
+            if m.all():
+                best = list(range(n_))
+            elif m[0] and m[-1]:
+                head = []
+                for i in range(n_):
+                    if not m[i]:
+                        break
+                    head.append(i)
+                tail = []
+                for i in range(n_ - 1, -1, -1):
+                    if not m[i]:
+                        break
+                    tail.append(i)
+                best = list(reversed(tail)) + head
+            run = []
+            for i, flag in enumerate(m):
+                if flag:
+                    run.append(i)
+                else:
+                    if len(run) > len(best):
+                        best = run
+                    run = []
+            if len(run) > len(best):
+                best = run
         ys = arr[best][:, 1] if best else np.array([])
+        travel[s] = round(float(ys.max() - ys.min()), 1) if len(ys) else 0.0
+        # CV 直接拿「落盘轨迹 vs 理论直线」的残差算，别对实测序列做拟合：
+        # 环上取段会在 60→0 接头处带进几毫米台阶，polyfit 会把 CV 抬到 15–28%
         if len(ys) > 4:
-            k, b = np.polyfit(np.arange(len(ys)), ys, 1)
-            res = ys - (k * np.arange(len(ys)) + b)
-            cv[s] = round(float(abs(res.std() / k) * 100), 1)
+            ideal = np.array([saved[s][i][0] + 0.0 for i in best])  # 残差 = 实测-目标
+            step = a.stride / (a.stance * a.frames)
+            cv[s] = round(float(abs(ideal.std() / step) * 100), 1)
         else:
             cv[s] = 0.0
     out = {"rev": REV, "frames": a.frames, "stride": a.stride, "lift": a.lift,
@@ -509,6 +550,7 @@ def main(argv=None):
            "track_max_mm": {k: [round(max(abs(a) for a, _ in v), 1),
                                 round(max(abs(b) for _, b in v), 1)] for k, v in track.items()},
            "slide_mm": slide,
+           "stance_travel_mm": travel,
            "foot_z": {s: [round(float(np.min(np.array(pos[s])[:, 2])), 1),
                           round(float(np.max(np.array(pos[s])[:, 2])), 1)] for s in "LR"},
            "pitch": {s: [round(min(pitch[s]), 1), round(max(pitch[s]), 1)] for s in "LR"},
