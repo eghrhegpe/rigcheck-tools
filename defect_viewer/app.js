@@ -34,6 +34,7 @@ import { createTexturePane } from './js/texture.js';
 // 2026-12-04：形变姿态排行改横向条形图（gate 阈值线 + 超线染红），纯渲染模块不读顶层状态。
 import { poseChartHtml } from './js/pose_chart.js';
 import { poseOrder, poseRowView } from './js/pose_rows.js';
+import { statsRows, statsRowHtml } from './js/stats_rows.js';
 // 2026-12-04：分件预期 tab 的 multipart 逐件 UV/贴图 join（docs/751），纯函数模块不读顶层状态。
 import { multipartRow, flagChipsHtml, multipartSummaryHtml } from './js/multipart_join.js';
 // 2026-12-05：形变页 tab 机件 + 姿态排行域外提（docs/169 第八批），工厂 ctx 注入不读顶层状态。
@@ -3568,29 +3569,11 @@ if (D.no_source) {
     `<span class="warn">⚠ 这不是缺陷导出（无网格/姿态快照），3D 视口与 UV 面板无内容。缺陷数据 = 数据源页带「姿态·最坏 mm」的项。</span>`;
   syncStatsLive();
 } else {
-  // 网格行 label/value：数字走白，单位走 dim，扫读不再逐字找
-  const row = (k, v, u) => `<div class="row"><span>${esc(k)}</span><b>${v}${u ? `<i> ${esc(u)}</i>` : ''}</b></div>`;
-  const gateDiff = _ga?.gate_mm && D.gate_mm && Math.abs(_ga.gate_mm - D.gate_mm) > 0.05;
-  const wp = worstPose(D.poses);   // 导出姿态行：坏/旧读数没有 poses[0] 也不白屏
-  $('stats').innerHTML =
-    `<div class="row"><span>数据</span><b style="font-weight:400">${esc((D.glb || D.source || '').split(/[\\/]/).pop())}${D.mode === 'structure' ? '（结构模式）' : ''}</b></div>` +
-    row('归属', `<b style="color:${_dm.asset === curAsset?.dir ? '#7bd88f' : '#ffb347'}">${esc(_dm.asset || '未知')}</b>${_dm.asset === curAsset?.dir ? '' : ' ⚠ 与当前资产不一致'}`) +
-    row('gate', gate, `mm（${gateSrc}·身高 ${D.height_m ?? _ga?.height_m ?? '?'}m × 0.9%）`) +
-    (gateDiff ? `<div class="row"><span>口径差</span><b class="warn">本页比率按读数 gate ${D.gate_mm}mm ≠ 指针件 ${_ga.gate_mm}mm</b></div>` : '') +
-    row('探针', `${_dm.probe_name ? esc(_dm.probe_name) : '无'}${_dm.skips ? ` <span class="warn">跳过 ${_dm.skips}</span>` : ''}`) +
-    row('顶点', D.n_verts.toLocaleString()) +
-    row('连通块', D.component_count ?? '—') +
-    row('接缝对（静息）', (D.seam_pairs_total ?? 0).toLocaleString()) +
-    row('最坏滑移', seamWorst, seamFull ? `全量真值 · 超线对 ${(D.seam_over_total ?? 0).toLocaleString()}` : '仅导出样本最大（老读数；重出 defect 出全量）') +
-    row('变形快照', D.poses.filter(p => p.posed_positions).length, '姿态（变形形态层）') +
-    (D.poses.length
-      ? row('导出姿态', `${D.poses.length}｜最坏 <span style="color:${sevCss(wp?.max_mm)}">${fmtMm(wp?.max_mm)}</span>`,
-            'mm / ' + (wp?.over ?? '—') + ' 边')
-      : `<div class="row"><span>导出姿态</span><b style="font-weight:400">${_dm.poses_selected
-          ? `<span class="warn">清单 ${_dm.poses_selected} 条却 0 跑成（探针骨架与本件骨名对不上，空读数≠无超线）</span>`
-          : '无（结构模式）'}</b></div>`) +
-    `<div class="row"><span>读数时点</span><b style="font-weight:400">${_dm.mtime ? when(_dm.mtime) : '—'}</b></div>`;
-  $('poseCount').textContent = String(D.poses.length);
+  // 12-06：行表（12 行 + 五条判据）外移到 js/stats_rows.js（docs/1023），这里只拼 DOM 片段。
+  // 模板逐字符不变（statsRowHtml），口径差/接缝全量/空读数三条判据由 stats_rows.test.mjs 钉住。
+  const m = statsRows({ D, dm: _dm, curAssetDir: curAsset?.dir, ga: _ga, gate, gateSrc, sevCss });
+  $('stats').innerHTML = m.rows.map(statsRowHtml).join('');
+  $('poseCount').textContent = String(m.posesCount);
   syncStatsLive();
 }
   // 163：概览与读数表同源——stats 一变（换读数/换资产/空态）概览就跟着重算
