@@ -2462,6 +2462,79 @@ class TestLedgerContract(unittest.TestCase):
             self.assertIn("geometry.triangles", ng.stdout + ng.stderr)
 
 
+
+class TestScanAssetSnapshot(unittest.TestCase):
+    """scan_asset 拆分（12-05）的快照网：整段 rec 与 testdata/scan_asset_golden.json 相等。
+
+    为什么是整段而不是点几个字段：896 行拆成 9 个收集器，最常见的回归是「某段少回写
+    一个共享值」——症状会出现在**别的段**的字段上（判据版本那段少写 checks，台账卡
+    摘要整块变 null），点测抓不到。拆分当轮的验收是真树 status.json 逐字节相等；
+    这张网守的是之后每一次「顺手优化」。
+
+    夹具刻意压了多服饰 + 阶段指针 + 探针读数 + 说明.md 指针四类分支；
+    文件 mtime 用固定 epoch，否则每条 flag 的时间戳都会漂。
+    """
+
+    FIXED_MTIME = 1796486400  # 2026-12-06T00:00:00+08:00
+
+    def _build(self, root):
+        d = root / "ch_gold"
+        (d / "常服" / "绑定工作区（tripo）").mkdir(parents=True)
+        (d / "参考图").mkdir()
+        (d / "说明.md").write_text("# ch_gold\n\n> 阶段：S4\n> 下一步：S5 贴图\n", encoding="utf-8")
+        (d / "参考图" / "立绘.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 64)
+        blend = d / "常服" / "绑定工作区（tripo）" / "ch_gold.blend"
+        glb = d / "常服" / "绑定工作区（tripo）" / "ch_gold.glb"
+        blend.write_bytes(b"BLENDER" + b"0" * 1024)
+        glb.write_bytes(b"glTF" + b"0" * 2048)
+        for p in (blend, glb, d / "参考图" / "立绘.png"):
+            os.utime(p, (self.FIXED_MTIME, self.FIXED_MTIME))
+        doc = {
+            "schema": 1, "asset": "ch_gold", "kind": "character", "source": "tripo",
+            "generated": "2026-12-05T00:00:00+08:00",
+            "files": {
+                "blend": "常服/绑定工作区（tripo）/ch_gold.blend",
+                "glb": "常服/绑定工作区（tripo）/ch_gold.glb",
+                "blend_mb": 0.0, "glb_mb": 0.0,
+                "primary_outfit": "常服", "stage": "S4",
+                "outfits": {"常服": {
+                    "blend": "常服/绑定工作区（tripo）/ch_gold.blend",
+                    "glb": "常服/绑定工作区（tripo）/ch_gold.glb",
+                    "stage": "S4", "status": "PASS_WITH_LIMITS",
+                    "known_limits": ["腋下撕 12mm"], "bind": "ok",
+                }},
+            },
+            "bind": "ok", "known_limits": ["腋下撕 12mm"],
+            "geometry": {"vertices": 1000, "triangles": 1800, "materials": 2, "images": 1,
+                         "height_m": 1.6, "up_extent": [0.0, 1.6]},
+            "rig": {"skins": 1, "joints": 73, "max_influences": 4,
+                    "weight_sum_range": [1.0, 1.0], "unweighted_vertices": 0,
+                    "animations": ["idle"], "morph_targets": 3},
+            "checks": {"glb_gate": {"verdict": "PASS"},
+                       "deform_probe": {"gate_mm": 14.4, "height_m": 1.6, "poses_run": 12,
+                                        "failed_poses": 2, "worst": [], "over_total": 40}},
+            "status": "PASS_WITH_LIMITS",
+            "refs": {"character_art": "参考图/立绘.png"},
+        }
+        (d / "asset.json").write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+        return d
+
+    def test_scan_asset_matches_golden(self):
+        golden_p = HERE / "testdata" / "scan_asset_golden.json"
+        self.assertTrue(golden_p.is_file(), f"缺快照 {golden_p}")
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            d = self._build(t)
+            rec = status_scan.scan_asset(t, d, tool_root=t)
+        got = json.dumps(rec, ensure_ascii=False, sort_keys=True, indent=1).replace(str(tmp), "<ROOT>")
+        want = golden_p.read_text(encoding="utf-8").rstrip("\n")
+        if got != want:
+            import difflib
+            diff = list(difflib.unified_diff(want.splitlines(), got.splitlines(),
+                                             "golden", "now", n=1))[:40]
+            self.fail("scan_asset 快照漂移（拆分后语义变了？）：\n" + "\n".join(diff))
+
+
 if __name__ == "__main__":
     import os as _os, sys as _sys
     _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉

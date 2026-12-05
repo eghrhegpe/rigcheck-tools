@@ -759,22 +759,52 @@ def load_adrs(root: Path) -> list:
     return out
 
 
-def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
-               adrs: list | None = None, invar: bool = False,
-               bind_root: Path | None = None, bind_index: dict | None = None,
-               tool_root: Path | None = None) -> dict:
-    """`root` = 资产根（账本/指针/说明）；`tool_root` = 工具仓根（reports/docs）。
 
-    六仓分治前两者恒等，故旧代码全程用 `root`；分治后资产目录住 rigcheck-assets/
-    rigcheck-dist，而 reports 只住主仓的 `_rigcheck/`。混用会把 UV/贴图读数全数成 0。
+_CTX_FIELDS = ("data", "files", "ptr_home", "geo", "rig", "kl", "checks",
+               "bound", "upstream", "_s35_outfit", "aj", "_mat", "sm", "objs", "dp", "ev")
+
+
+class _ScanCtx:
+    """scan_asset 的扫描上下文（12-05 拆分）：段与段之间只经这里共享状态。
+
+    为什么不是 9 个函数互相传 14 个参数：原 896 行单函数里这些值本来就是一个作用域的
+    局部变量，机械搬进 ctx 才能保证「拆分不改语义」——验收判据是 status.json **逐字节相等**，
+    不是「看起来更清楚」。
     """
-    rec = {"dir": d.name, "flags": [], "actions": [], "out_of_layer": 0}
-    pre_sha = pre_sha or {}
-    tool_root = effective_tool_root(root, tool_root)   # 显式 > 单仓探测 > REPO_ROOT（单源在 util）
 
-    def flag(level, code, msg):
-        rec["flags"].append({"level": level, "code": code, "msg": msg})
+    def __init__(self, rec, root, d, tool_root, pre_sha, adrs, invar, bind_root, bind_index):
+        self.rec = rec
+        self.root, self.d, self.tool_root = root, d, tool_root
+        self.pre_sha, self.adrs, self.invar = pre_sha, adrs, invar
+        self.bind_root, self.bind_index = bind_root, bind_index
+        self.data = self.files = self.ptr_home = None
+        self.geo = self.rig = self.kl = None
+        self.checks = None
+        self.bound = self.upstream = None
+        self._s35_outfit = None
+        self.aj = self._mat = self.sm = self.objs = self.dp = self.ev = None
 
+    def flag(self, level, code, msg):
+        self.rec["flags"].append({"level": level, "code": code, "msg": msg})
+
+    def absorb(self, ns):
+        """把本段赋值过的共享字段送回 ctx（值没变时是恒等赋值，不引入语义）。"""
+        for f in _CTX_FIELDS:
+            if f in ns:
+                setattr(self, f, ns[f])
+
+
+def _collect_ledger(ctx):
+    rec, flag = ctx.rec, ctx.flag
+    root, d, tool_root = ctx.root, ctx.d, ctx.tool_root
+    pre_sha, adrs, invar = ctx.pre_sha, ctx.adrs, ctx.invar
+    bind_root, bind_index = ctx.bind_root, ctx.bind_index
+    data, files, ptr_home = ctx.data, ctx.files, ctx.ptr_home
+    geo, rig, kl = ctx.geo, ctx.rig, ctx.kl
+    checks = ctx.checks
+    bound, upstream = ctx.bound, ctx.upstream
+    _s35_outfit = ctx._s35_outfit
+    aj, _mat, sm, objs, dp, ev = (ctx.aj, ctx._mat, ctx.sm, ctx.objs, ctx.dp, ctx.ev)
     # ── asset.json ──
     data = None
     aj = ledger_path(d, bind_root)
@@ -904,7 +934,22 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
             flag("red", "GEN_SRC_MISSING",
                  f"files.{key} → {ent['path']} 不存在（选版生成源指针；FBX 权威/OBJ 派生）")
         rec["files"][key] = ent
+    ctx.absorb(locals())   # 本段赋值过的共享字段送回 ctx
 
+    # 跨段状态回写（拆函数前它们是同一作用域的局部变量）
+
+
+def _collect_freshness(ctx):
+    rec, flag = ctx.rec, ctx.flag
+    root, d, tool_root = ctx.root, ctx.d, ctx.tool_root
+    pre_sha, adrs, invar = ctx.pre_sha, ctx.adrs, ctx.invar
+    bind_root, bind_index = ctx.bind_root, ctx.bind_index
+    data, files, ptr_home = ctx.data, ctx.files, ctx.ptr_home
+    geo, rig, kl = ctx.geo, ctx.rig, ctx.kl
+    checks = ctx.checks
+    bound, upstream = ctx.bound, ctx.upstream
+    _s35_outfit = ctx._s35_outfit
+    aj, _mat, sm, objs, dp, ev = (ctx.aj, ctx._mat, ctx.sm, ctx.objs, ctx.dp, ctx.ev)
     # ── 新鲜度：成品比 asset.json 新 = 动过；但动过≠重导 ──
     #    拷贝/备份盘同步会改 mtime 而不改内容，2026-11-29 实测 10 条假警就是这类。
     #    基准分两级（2026-12-01 审计）：
@@ -972,7 +1017,21 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
              "新规约 = 绑定成品/<服装>/<生成线>/（docs/738 方案 F）。"
              "**老件不迁**（指针逐位不动、不批量改既有 asset.json）；"
              "只有该资产要出第二套服装时才按需迁 + 同步改指针")
+    ctx.absorb(locals())   # 本段赋值过的共享字段送回 ctx
 
+
+
+def _collect_judgement(ctx):
+    rec, flag = ctx.rec, ctx.flag
+    root, d, tool_root = ctx.root, ctx.d, ctx.tool_root
+    pre_sha, adrs, invar = ctx.pre_sha, ctx.adrs, ctx.invar
+    bind_root, bind_index = ctx.bind_root, ctx.bind_index
+    data, files, ptr_home = ctx.data, ctx.files, ctx.ptr_home
+    geo, rig, kl = ctx.geo, ctx.rig, ctx.kl
+    checks = ctx.checks
+    bound, upstream = ctx.bound, ctx.upstream
+    _s35_outfit = ctx._s35_outfit
+    aj, _mat, sm, objs, dp, ev = (ctx.aj, ctx._mat, ctx.sm, ctx.objs, ctx.dp, ctx.ev)
     # ── 判据版本漂移（R39-F1 / docs/738 方案 A）──
     #    同一份字节在判据改了之后会拿到 PASS 与 FAIL 两个结论；而冻结读数里没有规则版本
     #    ⇒ 谁也查不出（实测：鞍马小春同一 sha，asset.json 记 PASS、今日 gate 记 FAIL，
@@ -1074,7 +1133,22 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
         flag("yellow", "S35_CHECK_ABSENT",
              "已到 S4+ 但资产根无 S3.5检查.json——贴图观感五项（接缝/颜色/串色/糊/四视图）"
              "没有登记处（零 UV/生成端直出贴图特例可忽略；规范 docs/1007、s3.5-texture）")
+    ctx.absorb(locals())   # 本段赋值过的共享字段送回 ctx
 
+    # 跨段状态回写（拆函数前它们是同一作用域的局部变量）
+
+
+def _collect_versions(ctx):
+    rec, flag = ctx.rec, ctx.flag
+    root, d, tool_root = ctx.root, ctx.d, ctx.tool_root
+    pre_sha, adrs, invar = ctx.pre_sha, ctx.adrs, ctx.invar
+    bind_root, bind_index = ctx.bind_root, ctx.bind_index
+    data, files, ptr_home = ctx.data, ctx.files, ctx.ptr_home
+    geo, rig, kl = ctx.geo, ctx.rig, ctx.kl
+    checks = ctx.checks
+    bound, upstream = ctx.bound, ctx.upstream
+    _s35_outfit = ctx._s35_outfit
+    aj, _mat, sm, objs, dp, ev = (ctx.aj, ctx._mat, ctx.sm, ctx.objs, ctx.dp, ctx.ev)
     # ── 绑定成品版本链（排除 .blend1 备份；标出 asset.json 指向的那个）──
     # 多服饰：顶层 绑定成品/ 归 primary_outfit；各服装层 绑定成品/ 单独归该服装，
     # referenced 按 (服装, stem) 判定，避免两套同名件串成一条链（docs/715 §四③）。
@@ -1245,7 +1319,21 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
         elif (_vdir / f"{v['name']}.glb").is_file() and _mt(_vdir / f"{v['name']}.glb") > _mt(uj):
             rec["actions"].append(
                 f"S5 贴图件 {v['name']}.glb 比 UV 读数新：重导后重跑 glb_uv_peek（读数可能描述旧件）")
+    ctx.absorb(locals())   # 本段赋值过的共享字段送回 ctx
 
+
+
+def _collect_inputs(ctx):
+    rec, flag = ctx.rec, ctx.flag
+    root, d, tool_root = ctx.root, ctx.d, ctx.tool_root
+    pre_sha, adrs, invar = ctx.pre_sha, ctx.adrs, ctx.invar
+    bind_root, bind_index = ctx.bind_root, ctx.bind_index
+    data, files, ptr_home = ctx.data, ctx.files, ctx.ptr_home
+    geo, rig, kl = ctx.geo, ctx.rig, ctx.kl
+    checks = ctx.checks
+    bound, upstream = ctx.bound, ctx.upstream
+    _s35_outfit = ctx._s35_outfit
+    aj, _mat, sm, objs, dp, ev = (ctx.aj, ctx._mat, ctx.sm, ctx.objs, ctx.dp, ctx.ev)
     # ── 输入侧：obj 输入 / 外来 glb ──
     # 不按目录名枚举（命名法还在演进），按「目录里有没有 .obj / .glb」判事实。
     # 142/E1b：白模目录**路径**也记进 rec["model_dirs"]（旧版只有 obj_count 数字，
@@ -1339,7 +1427,22 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
     else:
         _where = "" if sm.parent == d else f"（权威账本在 {repo_rel(sm.parent) or sm.parent}，日记须与账本同树）"
         flag("yellow", "NO_SHUOMING", f"缺 说明.md{_where}（目录约定）")
+    ctx.absorb(locals())   # 本段赋值过的共享字段送回 ctx
 
+    # 跨段状态回写（拆函数前它们是同一作用域的局部变量）
+
+
+def _collect_stages(ctx):
+    rec, flag = ctx.rec, ctx.flag
+    root, d, tool_root = ctx.root, ctx.d, ctx.tool_root
+    pre_sha, adrs, invar = ctx.pre_sha, ctx.adrs, ctx.invar
+    bind_root, bind_index = ctx.bind_root, ctx.bind_index
+    data, files, ptr_home = ctx.data, ctx.files, ctx.ptr_home
+    geo, rig, kl = ctx.geo, ctx.rig, ctx.kl
+    checks = ctx.checks
+    bound, upstream = ctx.bound, ctx.upstream
+    _s35_outfit = ctx._s35_outfit
+    aj, _mat, sm, objs, dp, ev = (ctx.aj, ctx._mat, ctx.sm, ctx.objs, ctx.dp, ctx.ev)
     # ── 生成侧 G-阶段（ADR-007）：机读真源 = 台账 files.stage_gen（G0–G4）；
     # 未写时从资源区日记（账本在资产目录的老布局=本目录说明.md）的 G 指针兜底读。
     # _stage_of 文件名启发式**不再参与**生成侧判定——白模/贴图/焊死的中间态不是绑定阶段能表达的。
@@ -1405,7 +1508,22 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
     if vstage:
         ev.add(vstage)
     rec["evidence"] = sorted(ev)
+    ctx.absorb(locals())   # 本段赋值过的共享字段送回 ctx
 
+    # 跨段状态回写（拆函数前它们是同一作用域的局部变量）
+
+
+def _collect_card(ctx):
+    rec, flag = ctx.rec, ctx.flag
+    root, d, tool_root = ctx.root, ctx.d, ctx.tool_root
+    pre_sha, adrs, invar = ctx.pre_sha, ctx.adrs, ctx.invar
+    bind_root, bind_index = ctx.bind_root, ctx.bind_index
+    data, files, ptr_home = ctx.data, ctx.files, ctx.ptr_home
+    geo, rig, kl = ctx.geo, ctx.rig, ctx.kl
+    checks = ctx.checks
+    bound, upstream = ctx.bound, ctx.upstream
+    _s35_outfit = ctx._s35_outfit
+    aj, _mat, sm, objs, dp, ev = (ctx.aj, ctx._mat, ctx.sm, ctx.objs, ctx.dp, ctx.ev)
     # ── 台账卡摘要（R13-F6 单一真源）──
     # 这些字段原先由 viewer_serve 读 asset.json 现场注入，等于 status_scan→viewer→app.js
     # 三层隐式契约（改一处页面静默出 undefined）。挪到这里后 status.json 即权威，
@@ -1493,7 +1611,21 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
         rec["versions"] = [{"name": v.get("name"), "stage": v.get("stage"),
                             "exts": v.get("exts") or [], "referenced": v.get("referenced")}
                            for v in (data or {}).get("versions") or []][:8]
+    ctx.absorb(locals())   # 本段赋值过的共享字段送回 ctx
 
+
+
+def _collect_reports(ctx):
+    rec, flag = ctx.rec, ctx.flag
+    root, d, tool_root = ctx.root, ctx.d, ctx.tool_root
+    pre_sha, adrs, invar = ctx.pre_sha, ctx.adrs, ctx.invar
+    bind_root, bind_index = ctx.bind_root, ctx.bind_index
+    data, files, ptr_home = ctx.data, ctx.files, ctx.ptr_home
+    geo, rig, kl = ctx.geo, ctx.rig, ctx.kl
+    checks = ctx.checks
+    bound, upstream = ctx.bound, ctx.upstream
+    _s35_outfit = ctx._s35_outfit
+    aj, _mat, sm, objs, dp, ev = (ctx.aj, ctx._mat, ctx.sm, ctx.objs, ctx.dp, ctx.ev)
     # ── 资产级报告项（R24，docs/703）：三条都不进闸门/不改 status，只把「已固化/已存在」的
     # 读数搬进 status.json 供控制台透出——形变页概览的「骨位体检」「接缝错位」「结构闸门明细」
     # 三块判读，数据源单一真源在这里（旧契约是 viewer_serve 读 asset.json 现场注入，三层隐式契约）。
@@ -1593,7 +1725,21 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
                     f"版本链有 S{top['stage']} 件 {top['name']} 高于交付指针"
                     f"（asset.json 交付指针在 S{ref_stage or '?'} 件；说明.md 声称 S{rec['pointer']}）："
                     f"若 S{top['stage']} 已完，翻 asset.json 指针到该件")
+    ctx.absorb(locals())   # 本段赋值过的共享字段送回 ctx
 
+
+
+def _collect_actions(ctx):
+    rec, flag = ctx.rec, ctx.flag
+    root, d, tool_root = ctx.root, ctx.d, ctx.tool_root
+    pre_sha, adrs, invar = ctx.pre_sha, ctx.adrs, ctx.invar
+    bind_root, bind_index = ctx.bind_root, ctx.bind_index
+    data, files, ptr_home = ctx.data, ctx.files, ctx.ptr_home
+    geo, rig, kl = ctx.geo, ctx.rig, ctx.kl
+    checks = ctx.checks
+    bound, upstream = ctx.bound, ctx.upstream
+    _s35_outfit = ctx._s35_outfit
+    aj, _mat, sm, objs, dp, ev = (ctx.aj, ctx._mat, ctx.sm, ctx.objs, ctx.dp, ctx.ev)
     # ── 行动清单（「想重新生成什么」就出自这里）──
     # 素材行动行唯一出口在本段；943 段只留 NOT_DELIVERED 黄旗（docs/725 R33-F1）。
     if data is None:
@@ -1654,6 +1800,33 @@ def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
     # 判据顺序固定：BLOCKED/NOT_EVALUATED 先行，再看 VRM/贴图档，最后落 VALIDATED_WITH_LIMITS。
     # 语义与判据全文见 docs/737 §三；台账 R33-F3 销项引用本段。
     rec["status_class"] = _status_class(rec, data)
+    ctx.absorb(locals())   # 本段赋值过的共享字段送回 ctx
+
+
+def scan_asset(root: Path, d: Path, pre_sha: dict | None = None,
+               adrs: list | None = None, invar: bool = False,
+               bind_root: Path | None = None, bind_index: dict | None = None,
+               tool_root: Path | None = None) -> dict:
+    """`root` = 资产根（账本/指针/说明）；`tool_root` = 工具仓根（reports/docs）。
+
+    六仓分治前两者恒等，故旧代码全程用 `root`；分治后资产目录住 rigcheck-assets/
+    rigcheck-dist，而 reports 只住主仓的 `_rigcheck/`。混用会把 UV/贴图读数全数成 0。
+    """
+    rec = {"dir": d.name, "flags": [], "actions": [], "out_of_layer": 0}
+    pre_sha = pre_sha or {}
+    tool_root = effective_tool_root(root, tool_root)   # 显式 > 单仓探测 > REPO_ROOT（单源在 util）
+    ctx = _ScanCtx(rec=rec, root=root, d=d, tool_root=tool_root,
+                  pre_sha=pre_sha, adrs=adrs, invar=invar,
+                  bind_root=bind_root, bind_index=bind_index)
+    _collect_ledger(ctx)
+    _collect_freshness(ctx)
+    _collect_judgement(ctx)
+    _collect_versions(ctx)
+    _collect_inputs(ctx)
+    _collect_stages(ctx)
+    _collect_card(ctx)
+    _collect_reports(ctx)
+    _collect_actions(ctx)
     return rec
 
 
