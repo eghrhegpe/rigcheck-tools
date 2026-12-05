@@ -127,32 +127,36 @@ window.addEventListener("error", function (ev) {
                 <summary data-testid="vw-variant-grid-summary">📐 多版横评拼图（.work，非交付判据）<span id="vGridMeta" data-testid="vw-variant-grid-meta" style="margin-left:6px;color:var(--dim);font-size:11px"></span></summary>
                 <div id="vGridBody" data-testid="vw-variant-grid-box" style="display:flex;flex-direction:column;gap:8px"></div>
               </details>
-              <details class="layer-section" open><summary>诊断模式</summary>
-                <!-- 746：一个 details 里三个维度混排，看不出哪些是一伙的——补组标签（同形变页 tg-group） -->
-                <div class="tg-group">着色（五选一，UV 密度只在贴图页）</div>
-                <div id="vModes" class="seg-modes" role="group" aria-label="白模诊断模式">
-                  <button class="vmode" data-mode="clay" data-testid="vw-vmode-clay" aria-pressed="false">素模</button>
-                  <button class="vmode" data-mode="comp" data-testid="vw-vmode-comp" aria-pressed="false">连通块</button>
-                  <button class="vmode on" data-mode="sus" data-testid="vw-vmode-sus" aria-pressed="true" title="按焊 0.1mm 连通块判可疑，不是语义部件">可疑块</button>
-                  <button class="vmode" data-mode="flags" data-testid="vw-vmode-flags" aria-pressed="false">判据分色</button>
-                  <button class="vmode" data-mode="band" data-testid="vw-vmode-band" aria-pressed="false">高度带</button>
-                </div>
-                <div id="vlegend" class="vmode-legend" data-testid="vw-variant-legend"></div>
-                <div class="tg-group">基础显示</div>
-                <div id="vtoggles" role="group" aria-label="白模显示开关" style="margin-top:7px">
-                  <label><input type="checkbox" id="vMesh" data-testid="vw-vlayer-mesh" checked> 网格</label>
-                  <label><input type="checkbox" id="vWire" data-testid="vw-vlayer-wire"> 线框</label>
-                </div>
-                <div class="tg-group">视角</div>
-                <div id="vViews" class="seg-modes" role="group" aria-label="白模视角" style="margin-top:7px">
-                  <button class="vview" data-view="front">正视图</button>
-                  <button class="vview" data-view="side">侧视图</button>
-                  <button class="vview" data-view="back">背视图</button>
-                </div></details>
               <details class="layer-section" open><summary>诊断提示</summary>
                 <div id="vGuide" class="vguide" data-testid="vw-variant-guide"></div></details>
               <!-- 746：统一操作提示模板「拖动 · 缩放 · 点选」；删第二行导航（左栏已有「形变」tab） -->
               <div class="vhint">拖动旋转 · 滚轮缩放 · 点连通块看判据</div>
+            </div>
+            <!-- 2026-12-06：白模与形变共用「右侧检查器」形态——左栏只放对象/对照/提示，
+                 着色常驻右上，图层/图例收进抽屉；两页操作顺序一致：着色→叠加→图例。 -->
+            <div id="vDock" class="d3d-dock" data-testid="vw-variant-dock">
+              <div class="d3d-pillbox"><div id="vModes" class="seg-modes" role="group" aria-label="白模诊断模式">
+                <button class="vmode" data-mode="clay" data-testid="vw-vmode-clay" aria-pressed="false">素模</button>
+                <button class="vmode" data-mode="comp" data-testid="vw-vmode-comp" aria-pressed="false">连通块</button>
+                <button class="vmode on" data-mode="sus" data-testid="vw-vmode-sus" aria-pressed="true" title="按焊 0.1mm 连通块判可疑，不是语义部件">可疑块</button>
+                <button class="vmode" data-mode="flags" data-testid="vw-vmode-flags" aria-pressed="false">判据分色</button>
+                <button class="vmode" data-mode="band" data-testid="vw-vmode-band" aria-pressed="false">高度带</button>
+              </div></div>
+              <button type="button" id="vDockBtn" class="d3d-dock-btn" aria-expanded="false" aria-controls="vDockBody">图层 / 图例 ▾</button>
+              <div id="vDockBody" class="d3d-dock-body" hidden>
+                <details class="layer-section" open><summary>颜色与判读图例</summary>
+                  <div id="vlegend" class="vmode-legend" data-testid="vw-variant-legend"></div></details>
+                <details class="layer-section" open><summary>显示与视角</summary>
+                  <div id="vtoggles" role="group" aria-label="白模显示开关" style="margin-top:7px">
+                    <label><input type="checkbox" id="vMesh" data-testid="vw-vlayer-mesh" checked> 网格</label>
+                    <label><input type="checkbox" id="vWire" data-testid="vw-vlayer-wire"> 线框</label>
+                  </div>
+                  <div id="vViews" class="seg-modes" role="group" aria-label="白模视角" style="margin-top:7px">
+                    <button class="vview" data-view="front">正视图</button>
+                    <button class="vview" data-view="side">侧视图</button>
+                    <button class="vview" data-view="back">背视图</button>
+                  </div></details>
+              </div>
             </div>
           </div>
         </div>

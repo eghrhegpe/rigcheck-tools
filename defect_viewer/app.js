@@ -3993,9 +3993,10 @@ applyData();
 renderStats();
 _dReady = true;       // 163：数据层就绪后才允许 tab 渲染内容（早期 showPane 只切壳，避免读未初始化的 gate/seam）
 wireDefectTabs();     // 163：tab 点击/漫游接线只跑一次，且顺手对账 D_TAB_SPECS ↔ DOM
-/* 2026-12-06：形变 3D 右上角检查器 dock——着色常驻，图层/图例默认收起，左栏只留姿态序列。 */
-(function wireDefectDock() {
-  const btn = $('dDockBtn'), body = $('dDockBody');
+/* 2026-12-06：白模/形变 3D 共用右上角检查器 dock——着色常驻，图层/图例默认收起。
+   两页同序：先选着色，再看叠加，最后查图例；左栏只留给对象/姿态列表。 */
+function wire3DDock(btnId, bodyId) {
+  const btn = $(btnId), body = $(bodyId);
   if (!btn || !body) return;
   const apply = open => {
     body.hidden = !open;
@@ -4004,7 +4005,9 @@ wireDefectTabs();     // 163：tab 点击/漫游接线只跑一次，且顺手�
   };
   btn.onclick = () => apply(body.hidden);
   apply(false);
-})();
+}
+wire3DDock('dDockBtn', 'dDockBody');
+wire3DDock('vDockBtn', 'vDockBody');
 pageTabs.wire();      // 12-04：标题栏页内 tab 方向键漫游（素材页 refs/new）
 /* P0：UV 就地 3D 的工具条按钮。关闭必须走 releaseViewport()（按 borrower 归还），
    不能直接 display:none——那会让活渲染器留在隐藏宿主里空转。 */

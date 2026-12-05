@@ -456,6 +456,9 @@
   .d3d-dock-body { width:100%; max-height:60vh; overflow:auto; }
   .d3d-dock-body[hidden] { display:none; }
   .d3d-dock .layer-section { margin:0 0 6px; background:#0b1018ee; backdrop-filter:blur(8px); }
+  .d3d-pillbox { width:100%; padding:4px; border:1px solid #33415588; border-radius:9px;
+    background:#0b1018cc; backdrop-filter:blur(8px); }
+  .d3d-pillbox .seg-modes { margin:0; }
   /* 概览：四张结论卡 + 三步指引 + 姿态排行表（点行直接进 3D 并聚焦） */
   .dwarn { margin:0 14px 8px; padding:9px 12px; border-radius:9px; border:1px solid #7c5a1a;
     background:#2a2110; color:#ffcf7a; font-size:11px; line-height:1.65; }
@@ -558,7 +561,7 @@
   #v3dHost .pose-bar { display:none; }
   /* 白模 3D 就地渲染（C）：白模专用面板 + 借来的 canvas 视口，不借形变页那套 10 开关 */
   .v3d-host { display:flex; height:clamp(420px, calc(100vh - 250px), 900px); overflow:hidden;
-    border:1px solid var(--line); border-radius:12px; margin-top:14px; }
+    border:1px solid var(--line); border-radius:12px; margin-top:14px; position:relative; }
   .v3d-host[hidden] { display:none; }
   .vpanel { width:262px; flex:none; background:#111822; border-right:1px solid var(--line);
     display:flex; flex-direction:column; z-index:3; overflow-y:auto; }
