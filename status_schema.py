@@ -108,8 +108,8 @@ ASSET = {
     "upstream_glb": "int",
     "has_work": "bool",
     "views": ("list", None),
-    "pointer": "int",
-    "pointer_src": "str",
+    "pointer": "int|null",      # 未绑定资产（蕾娜）没有指针，null 是事实不是缺字段
+    "pointer_src": "str|null",
     "next_step": "str|null",
     "dir_path": "str",
     "diary": "str",
@@ -177,7 +177,14 @@ ASSET = {
     })),
     "status_class": "str",
     "deform": "dict|null",
+    "split": "dict|null",
     "verdict": "str",
+}
+
+# split 嵌套（拆件闸门，docs/789–790）；没测为 None——不许把「未测」读成「可分件」
+SPLIT = {
+    "parts": "int", "materials": "int", "max_shell_share": "float",
+    "named_parts": "int", "verdict": "str",
 }
 
 # deform 嵌套（7 键）；只在 8/12 件出现

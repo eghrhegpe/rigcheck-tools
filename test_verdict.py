@@ -40,8 +40,8 @@ def ledger(status="PASS_WITH_LIMITS", poses=438, failed=268, gate=9.11, peak=95.
     }
 
 
-def rec(status=None, data=None, pointer=5, cls=None):
-    return {"status": status, "pointer": pointer, "status_class": cls}
+def rec(status=None, data=None, pointer=5, cls=None, split=None):
+    return {"status": status, "pointer": pointer, "status_class": cls, "split": split}
 
 
 def main():
@@ -71,10 +71,15 @@ def main():
                                          ledger()), "DEFORM_FAIL_KNOWN")
 
     # ── 5. 交付件：形变全绿 / 没测 ──
-    check("delivered-clean", _verdict(rec("PASS", ledger(failed=0), 5, "VALIDATED_WITH_LIMITS"),
-                                      ledger(failed=0)), "PASS")
+    ok_split = {"split": {"verdict": "SPLIT_OK", "parts": 5, "materials": 3,
+                          "max_shell_share": 0.2, "named_parts": 4}}
+    ok_split["checks"] = ledger(failed=0)
+    check("delivered-clean", _verdict(rec("PASS", ok_split, 5, "VALIDATED_WITH_LIMITS",
+                                          split=ok_split["split"]), ok_split), "PASS")
+    check("delivered-no-split", _verdict(rec("PASS", ledger(failed=0), 5, "VALIDATED_WITH_LIMITS"),
+                                         ledger(failed=0)), "SPLIT_UNKNOWN")
     check("delivered-unmeasured", _verdict(rec("PASS", {"checks": {}}, 5, "VALIDATED_WITH_LIMITS"),
-                                           {"checks": {}}), "PASS_NO_DEFORM")
+                                           {"checks": {}}), "SPLIT_UNKNOWN")
 
     # ── 6. BLOCKED 优先 ──
     check("blocked", _verdict(rec("BLOCKED", ledger(), 5, "QUALITY_BLOCKED"), ledger()), "BLOCKED")
