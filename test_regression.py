@@ -10,6 +10,8 @@
 """
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import struct
@@ -24,6 +26,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
+import rigcheck_util  # noqa: E402
 import status_scan  # noqa: E402
 import manifest  # noqa: E402
 import rig_families  # noqa: E402
@@ -2876,6 +2879,44 @@ class TestScriptKind(unittest.TestCase):
         for s in stock:
             self.assertIn(s, bk, f"{s} 未分类")
         self.assertEqual(len(stock), len([s for s in bk if s in set(stock)]))
+
+
+class TestCliJsonContract(unittest.TestCase):
+    """`--json` 落盘契约（12-05，docs/760 §四 第三步）。
+
+    这批检查脚本此前只往 stdout 打 JSON：人点得开、机器读不了。`--json <path>`
+    是「同一份读数落一份盘」，不是换格式——所以 stdout 必须照旧，落盘内容必须能解析回
+    同一个 dict。这条测试同时钉住「哪些脚本已经接了」：新增一个就该在这里加一行，
+    掉一个立刻红（不许悄悄回退成只能人读）。
+    """
+
+    # 已接 `--json` 的脚本（按登记顺序；只增不减，减少说明有人回退了）
+    WIRED = ["e1_gate", "head_split_scan", "redraw_candidates",
+             "parts_tab_check", "dimension_check", "vtabs_config_check",
+             "render_registry_check", "tab_insights_check"]
+
+    def test_wired_scripts_advertise_json(self):
+        for stem in self.WIRED:
+            src = (HERE / (stem + ".py")).read_text(encoding="utf-8", errors="ignore")
+            self.assertIn('"--json"', src, f"{stem} 没有 --json 参数")
+
+    def test_emit_json_writes_same_bytes_as_stdout(self):
+        buf = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "sub" / "r.json"     # 父目录不存在也得能落
+            with contextlib.redirect_stdout(buf):
+                rigcheck_util.emit_json({"verdict": "PASS", "n": 1}, out)
+            self.assertEqual(json.loads(out.read_text(encoding="utf-8")),
+                             {"verdict": "PASS", "n": 1})
+            self.assertEqual(json.loads(buf.getvalue()), {"verdict": "PASS", "n": 1})
+
+    def test_emit_json_echo_false_keeps_stdout_clean(self):
+        """`tab_insights_check` 的 stdout 是人读的行：落盘时不能顺手打印 JSON。"""
+        buf = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            with contextlib.redirect_stdout(buf):
+                rigcheck_util.emit_json({"x": 1}, Path(tmp) / "q.json", echo=False)
+            self.assertEqual(buf.getvalue(), "")
 
 
 class TestDocsLintCli(unittest.TestCase):

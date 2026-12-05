@@ -941,3 +941,21 @@ def weld_remap(xs, ys, zs):
             qmap[key] = i
             remap[i] = i
     return remap
+
+
+def emit_json(obj, path=None, echo=True):
+    """检查脚本的标准出口：stdout 一份给人看，给了 `--json` 再落一份给机器读。
+
+    为什么要统一（docs/760 §四 第三步）：这批检查脚本此前只往 stdout 打 JSON，
+    人点得开、机器读不了——想拿它当证据，要么 parse 终端输出，要么手抄。
+    落盘之后 reports/ 里就有一份可以被账本/回归直接引用的读数。
+    """
+    import json as _json
+    text = _json.dumps(obj, ensure_ascii=False, indent=2)
+    if echo:
+        print(text)
+    if path:
+        p = Path(path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text + "\n", encoding="utf-8")
+    return obj

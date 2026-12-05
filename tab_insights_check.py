@@ -10,7 +10,7 @@ from urllib.parse import quote
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cdp_harness import cdp_session, http_json, HERE   # 样板单源见 docs/221
-from rigcheck_util import ensure_utf8_stdio   # docs/143 修复 #6（GBK 控制台 print ✓⚠→ 会抛）
+from rigcheck_util import ensure_utf8_stdio, emit_json   # docs/143 修复 #6（GBK 控制台 print ✓⚠→ 会抛）
 ensure_utf8_stdio()
 
 
@@ -19,6 +19,7 @@ def main():
     ap.add_argument("--asset", default="千恋万花-丛雨")
     ap.add_argument("--serve-port", type=int, default=8221)
     ap.add_argument("--cdp-port", type=int, default=9261)
+    ap.add_argument("--json", default=None, help="结果 JSON 落盘路径（stdout 仍打人读的行）")
     a = ap.parse_args()
 
     checks = []
@@ -100,6 +101,10 @@ def main():
 
     checks = asyncio.run(run()) or checks
     bad = [c for c in checks if not c["ok"]]
+    if a.json:
+        # 这个脚本的 stdout 是人读的逐条清单，不是 JSON：落盘走 echo=False，别把
+        # 两套格式混在同一路输出里（机器读文件、人读终端）。
+        emit_json({"verdict": "PASS" if not bad else "FAIL", "checks": checks}, a.json, echo=False)
     print(f"\n[tab_insights_check] {len(checks)-len(bad)}/{len(checks)} PASS")
     for c in bad:
         print("  × " + c["name"] + " — " + c["detail"])

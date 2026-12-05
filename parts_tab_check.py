@@ -10,7 +10,7 @@ from urllib.parse import quote
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cdp_harness import cdp_session, HERE   # 样板单源见 docs/221
-from rigcheck_util import ensure_utf8_stdio   # docs/143 修复 #6（GBK 控制台 print ✓⚠→ 会抛）
+from rigcheck_util import ensure_utf8_stdio, emit_json   # docs/143 修复 #6（GBK 控制台 print ✓⚠→ 会抛）
 ensure_utf8_stdio()
 
 
@@ -19,6 +19,7 @@ def main():
     ap.add_argument("--asset", default="千恋万花-朝武芳乃")
     ap.add_argument("--serve-port", type=int, default=9000)
     ap.add_argument("--cdp-port", type=int, default=9231)
+    ap.add_argument("--json", default=None, help="结果 JSON 落盘路径（给了就写；stdout 照旧）")
     a = ap.parse_args()
 
     async def run():
@@ -100,7 +101,7 @@ def main():
                     "shotParts": png_parts, "shotLegacy": png_legacy}
 
     result = asyncio.run(run())
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+    emit_json(result, a.json)
     # R38-F72：`.get(k, {})` 不保护「键值为 None」——页面未就绪时 ev 返回 None，
     # 再 .get 抛 AttributeError ⇒ 判 FAIL 的路径反成裸异常、VERDICT 打不出。先归一。
     s, p, st, bk, lg = (result.get(k) or {} for k in ("shell", "parts", "stage", "back", "legacy"))
