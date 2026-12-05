@@ -907,7 +907,9 @@ def check_manifest_ref_surgical(here: Path):
         "generated": "2026-12-01T00:00:00+08:00",
         "files": {"blend": "t/x.blend", "glb": "t/x.glb",
                   "glb_sha": "0" * 64, "sha_src": "freeze"},
-        "bind": {"status": "ok", "bones": 60},
+        # bind 在真账里是判词字符串（rigcheck-dist 8/8），不是对象——夹具按真形状写，
+        # 否则 manifest 的字段契约会先把它挡掉，测不到本意（12-05）
+        "bind": "ok",
         "geometry": {"triangles": 35000},
         "rig": {"joints": 60},
         "checks": {"glb_gate": {"verdict": "PASS"}},

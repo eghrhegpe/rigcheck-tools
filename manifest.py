@@ -37,12 +37,141 @@ def _die(msg):
     raise SystemExit(2)
 
 
+# ── asset.json 字段契约（12-05）：只校**形状**，不校业务值 ─────────────────────
+# 现状快照（rigcheck-dist 8 本真账全量扫描，12-05）：13 个顶层键，asset/kind/source/
+# generated/files/bind/known_limits/geometry/rig/checks/status/refs 8/8 全有，
+# reasons 6/8，schema 仅新写件有（老件缺 = 0）。下面这张表就是那份读数的固化。
+#
+# 为什么现在补：`ASSET_SCHEMA` 从 R43-F3 埋到今天，全仓**没有一处读它**；scan_asset /
+# docgen / viewer 三个读侧各自认字段，谁写错类型都只能等下游炸或静默成 0。
+# 口径三条：
+#   1. 已知键类型错 = 错（rc 2，不落盘）——类型是客观的，不存在「这次例外」；
+#   2. 未知键 = 提醒不阻断——形状会演进（vrm_spring 12-02 才加），不能把演进判成故障；
+#   3. 缺 required = 错——下游按这些键取数，少一个就是半份账。
+_REQUIRED_TOP = {
+    "asset": str, "kind": str, "source": str, "generated": str,
+    "files": dict, "bind": str, "known_limits": list,
+    "geometry": dict, "rig": dict, "checks": dict, "status": str, "refs": dict,
+}
+_OPTIONAL_TOP = {"reasons": list, "schema": int}
+_FILE_STR = ("blend", "glb", "vrm", "gen_fbx", "gen_obj", "gen_outfit", "gen_version",
+             "primary_outfit", "stage", "stage_gen", "vrm_spring", "deliverable_lost",
+             "blend_sha", "glb_sha", "vrm_sha", "vrm_spring_sha", "sha_src", "sha_stamped")
+_FILE_NUM = ("blend_mb", "glb_mb", "vrm_mb", "vrm_spring_mb")
+_FILE_DICT = ("outfits", "archived")
+_GEO_INT = ("vertices", "triangles", "materials", "images")
+_GEO_NUM = ("height_m",)
+_GEO_LIST = ("up_extent",)
+_RIG_INT = ("skins", "joints", "max_influences", "unweighted_vertices", "morph_targets")
+_RIG_LIST = ("weight_sum_range", "animations")
+# 服装子块是「整套账的迷你版」：deliver --outfit 写的形状必须与顶层同校（docs/715）
+_BLOCK_EXTRA = {"bind": str, "status": str, "generated": str,
+                "known_limits": list, "checks": dict, "geometry": dict, "rig": dict}
+
+
+def _type_ok(v, spec) -> bool:
+    """JSON 的 true/false 在 Python 里是 int 的子类——数字位不许被 bool 冒充。"""
+    if spec is int:
+        return isinstance(v, int) and not isinstance(v, bool)
+    if spec is float:
+        return isinstance(v, (int, float)) and not isinstance(v, bool)
+    return isinstance(v, spec)
+
+
+def _shape(block, spec: dict, path: str, errs: list, warns: list, extra_ok=True):
+    """按 spec 校一个 dict 段；未登记的键只提醒（口径 2）。"""
+    for k, want in spec.items():
+        if k in block and not _type_ok(block[k], want):
+            errs.append(f"{path}.{k}: 期望 {want.__name__}，实际 "
+                        f"{type(block[k]).__name__}"
+                        f"{'（null）' if block[k] is None else ''}")
+    if extra_ok:
+        for k in block:
+            if k not in spec:
+                warns.append(f"{path}.{k}：契约外键（形状演进请同步 validate_ledger）")
+
+
+def validate_ledger(doc, path: str = "<doc>", require_full: bool = True):
+    """→ (errors, warnings)。errors 非空时调用方**必须不落盘**（R21-F4 同律）。
+
+    `require_full=False` 给外科式补写（--stage / --ref-art / --stamp-sha）用：只校
+    「在场键的类型」，不要求整份账齐全——那些入口的契约是「只动一格」，强求 kind/files
+    会把老账的一次阶段回填变成一次整账重写（test_manifest_schema_only_on_full_build_not_surgical
+    守的就是这条边界）。整份交付仍走严格要求。
+    """
+    errs, warns = [], []
+    if not isinstance(doc, dict):
+        return [f"{path}: 顶层不是对象（实际 {type(doc).__name__}）"], warns
+    for k, want in _REQUIRED_TOP.items():
+        if k not in doc:
+            if require_full:
+                errs.append(f"{path}: 缺必需键 {k}")
+        elif not _type_ok(doc[k], want):
+            errs.append(f"{path}.{k}: 期望 {want.__name__}，实际 {type(doc[k]).__name__}")
+    _shape({k: doc[k] for k in _OPTIONAL_TOP if k in doc}, _OPTIONAL_TOP, path, errs, warns)
+    for k in doc:
+        if k not in _REQUIRED_TOP and k not in _OPTIONAL_TOP:
+            warns.append(f"{path}.{k}：契约外键（形状演进请同步 validate_ledger）")
+
+    files = doc.get("files")
+    if isinstance(files, dict):
+        _file_block_shape(files, f"{path}.files", errs, warns)
+
+    geo = doc.get("geometry")
+    if isinstance(geo, dict):
+        _shape(geo, {**{k: int for k in _GEO_INT}, **{k: float for k in _GEO_NUM},
+                     **{k: list for k in _GEO_LIST}}, f"{path}.geometry", errs, warns)
+
+    rig = doc.get("rig")
+    if isinstance(rig, dict):
+        _shape(rig, {**{k: int for k in _RIG_INT}, **{k: list for k in _RIG_LIST}},
+               f"{path}.rig", errs, warns)
+
+    checks = doc.get("checks")
+    if isinstance(checks, dict):
+        for k, v in checks.items():
+            if not isinstance(v, dict):
+                errs.append(f"{path}.checks.{k}: 期望 dict（判词段），实际 {type(v).__name__}")
+
+    refs = doc.get("refs")
+    if isinstance(refs, dict):
+        if "character_art" in refs and not isinstance(refs["character_art"], str):
+            errs.append(f"{path}.refs.character_art: 期望 str")
+        if "outfits" in refs and not isinstance(refs["outfits"], dict):
+            errs.append(f"{path}.refs.outfits: 期望 dict")
+    return errs, warns
+
+
+def _file_block_shape(block: dict, path: str, errs: list, warns: list):
+    """files 段（顶层或服装子块）同一套形状；服装子块额外带 bind/status/checks 等整账键。"""
+    spec = {**{k: str for k in _FILE_STR}, **{k: float for k in _FILE_NUM},
+            **{k: dict for k in _FILE_DICT}}
+    _shape(block, spec, path, errs, warns)
+    outfits = block.get("outfits")
+    if isinstance(outfits, dict):
+        for name, sub in outfits.items():
+            if not isinstance(sub, dict):
+                errs.append(f"{path}.outfits.{name}: 期望 dict（服装子块），实际 {type(sub).__name__}")
+                continue
+            _shape(sub, {**spec, **_BLOCK_EXTRA}, f"{path}.outfits.{name}", errs, warns)
+
+
+def _enforce_contract(doc, path: str, require_full: bool = True):
+    """落盘前闸门：错误不写、提醒照写（rc 2 由 _die 负责）。"""
+    errs, warns = validate_ledger(doc, path, require_full=require_full)
+    for w in warns:
+        print("· " + w)
+    if errs:
+        _die(f"× asset.json 不符合字段契约，未落盘（{path}）：\n"
+             + "\n".join("  - " + e for e in errs)
+             + "\n  口径见 manifest.py `validate_ledger`；存量账问题先修账再补写。")
+
+
 def load(p):
     if not p or not os.path.exists(p):
         return None
     with open(p, encoding="utf-8") as f:
         return json.load(f)
-
 
 def _fsha(p):
     """交付件在**固化这一刻**的内容指纹（分块读，纯 stdlib）。
@@ -89,6 +218,7 @@ def _rewrite_preserving(path, mutate):
     txt = json.dumps(doc, ensure_ascii=False, indent=ind or 2).replace("\n", nl)
     if not raw.endswith("\n"):
         txt = txt.rstrip("\r\n")
+    _enforce_contract(doc, path, require_full=False)   # 12-05：外科式补写不许把坏形状写深一层
     # R43-F3：原子落盘（原 write 非原子——中途崩会把 asset.json 写成半截）
     atomic_write_text(path, txt, newline="")
     return doc
@@ -358,7 +488,10 @@ def _apply_ref_edits(refs, ref_art, ref_views):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--asset", required=True)
+    ap.add_argument("--asset", help="资产 id；--check 时不需要")
+    ap.add_argument("--check", metavar="ASSET_JSON", default="",
+                    help="只读审计：按字段契约校一本现有 asset.json，不写盘。"
+                         "errors → rc 2，提醒 → ·，全过 → rc 0")
     ap.add_argument("--kind", default="character")
     ap.add_argument("--source", default="")
     ap.add_argument("--blend")
@@ -418,8 +551,21 @@ def main():
                          "KEY=character_art 写 refs.outfits.<服装>.character_art，"
                          "其余写 refs.outfits.<服装>.views.<KEY>。"
                          "单服装资产可不建 outfits，用 --ref-art 一条即够。")
-    ap.add_argument("--out", required=True)
+    ap.add_argument("--out", help="asset.json 输出路径；--check 时不需要")
     args = ap.parse_args()
+    if args.check:
+        doc = load(args.check)
+        if doc is None:
+            _die(f"--check 读不到 {args.check}")
+        errs, warns = validate_ledger(doc, args.check)
+        for w in warns:
+            print("· " + w)
+        for e in errs:
+            print("× " + e)
+        print(f"账本契约：{len(errs)} 错 / {len(warns)} 条提醒（{args.check}）")
+        raise SystemExit(2 if errs else 0)
+    if not args.asset or not args.out:
+        ap.error("--asset 与 --out 必填（除非用 --check 只读审计）")
     if (args.outfit or "").strip() and (args.primary_outfit or "").strip():
         _die("--outfit 与 --primary-outfit 不要同用：前者写服装子块，后者改顶层归属")
     if args.primary_outfit:
@@ -1103,6 +1249,7 @@ def main():
         doc["reasons"] = _reasons_all
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    _enforce_contract(doc, args.out)   # 12-05：先把形状关，再落盘
     # R43-F3：原子落盘（原 json.dump 直写非原子，中途崩=半截 asset.json）
     atomic_write_text(args.out, json.dumps(doc, ensure_ascii=False, indent=1))
     print(f"{doc['status']:<18} {args.asset}  → {args.out}")

@@ -2390,6 +2390,78 @@ class TestR43F7DigestGuardrail(unittest.TestCase):
                               ["--quiet"], verbose=False)
 
 
+class TestLedgerContract(unittest.TestCase):
+    """asset.json 字段契约（12-05）：形状错不落盘，未知键只提醒。
+
+    口径不是拍脑袋：`_REQUIRED_TOP` 的每个键都来自 rigcheck-dist 8 本真账的实测
+    （12-05 全量扫描，8/8 全有）。这条测试守的是**闸门本身**——判据改松了要红。
+    """
+
+    def _doc(self):
+        return {
+            "asset": "ch_x", "kind": "character", "source": "", "generated": "2026-12-05T00:00:00+08:00",
+            "files": {"blend": "a.blend", "glb": "a.glb", "blend_mb": 1.0, "glb_mb": 2.0},
+            "bind": "ok", "known_limits": [],
+            "geometry": {"triangles": 1000, "vertices": 500, "height_m": 1.6, "up_extent": [0, 1]},
+            "rig": {"joints": 73, "animations": []},
+            "checks": {"glb_gate": {"verdict": "PASS"}},
+            "status": "PASS", "refs": {"character_art": "a.png"},
+        }
+
+    def test_valid_doc_passes(self):
+        errs, warns = manifest.validate_ledger(self._doc())
+        self.assertEqual((errs, warns), ([], []))
+
+    def test_missing_required_key_is_error(self):
+        d = self._doc()
+        del d["files"]
+        errs, _ = manifest.validate_ledger(d)
+        self.assertTrue(any("缺必需键 files" in e for e in errs), errs)
+
+    def test_wrong_type_is_error(self):
+        d = self._doc()
+        d["geometry"]["triangles"] = "1000"      # 旧账被手改成字符串 = 下游 int() 直接炸
+        errs, _ = manifest.validate_ledger(d)
+        self.assertTrue(any("geometry.triangles" in e and "int" in e for e in errs), errs)
+
+    def test_bool_is_not_int(self):
+        d = self._doc()
+        d["rig"]["joints"] = True                # isinstance(True, int) 为真 → 必须显式挡
+        errs, _ = manifest.validate_ledger(d)
+        self.assertTrue(any("rig.joints" in e for e in errs), errs)
+
+    def test_unknown_key_warns_only(self):
+        d = self._doc()
+        d["files"]["vrm_spring_v2"] = "x.glb"    # 形状演进：新键不该判成故障
+        errs, warns = manifest.validate_ledger(d)
+        self.assertEqual(errs, [])
+        self.assertTrue(any("vrm_spring_v2" in w for w in warns), warns)
+
+    def test_outfit_block_is_validated_like_top(self):
+        d = self._doc()
+        d["files"]["outfits"] = {"校服": {"glb": 5}}   # 子块也是整套账的迷你版
+        errs, _ = manifest.validate_ledger(d)
+        self.assertTrue(any("files.outfits.校服.glb" in e for e in errs), errs)
+
+    def test_check_cli_uses_rc2_not_rc1(self):
+        """校验失败必须落 2 档：rc=1 会被 run.py 当「判词红但跑完了」放行（R38-F33）。"""
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            good = Path(tmp) / "good.json"
+            bad = Path(tmp) / "bad.json"
+            good.write_text(json.dumps(self._doc(), ensure_ascii=False), encoding="utf-8")
+            d = self._doc()
+            d["geometry"]["triangles"] = "1000"
+            bad.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+            ok = subprocess.run([sys.executable, str(HERE / "manifest.py"), "--check", str(good)],
+                                capture_output=True, text=True, encoding="utf-8")
+            ng = subprocess.run([sys.executable, str(HERE / "manifest.py"), "--check", str(bad)],
+                                capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+            self.assertEqual(ng.returncode, 2, ng.stdout + ng.stderr)
+            self.assertIn("geometry.triangles", ng.stdout + ng.stderr)
+
+
 if __name__ == "__main__":
     import os as _os, sys as _sys
     _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
