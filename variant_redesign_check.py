@@ -1,6 +1,6 @@
 """验证变体页重做（C 白模面板 / A 四版同看 / B 全版矩阵）。
 
-用法：python _rigcheck/variant_redesign_check.py [--asset 千恋万花-丛雨] [--serve-port 8205]
+用法：python _rigcheck/variant_redesign_check.py [--asset <资产目录名>] [--serve-port 8205]
 只读浏览器交互，截图落 reports/variant_redesign_*.png，JSON 结果打 stdout。
 """
 import asyncio
@@ -10,11 +10,12 @@ from urllib.parse import quote
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import emit_json
 from cdp_harness import cdp_session, HERE   # 样板单源见 docs/221
+import target_pick  # 默认查哪一件从 status.json 派生（docs/1017）
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--asset", default="千恋万花-丛雨")
+    ap.add_argument("--asset", default=target_pick.pick("first_multi_outfit"))
     ap.add_argument("--serve-port", type=int, default=8205)
     ap.add_argument("--json", default=None, help="结果 JSON 落盘路径（含 verdict；stdout 照旧）")
     ap.add_argument("--cdp-port", type=int, default=9226)

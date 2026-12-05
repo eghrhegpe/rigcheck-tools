@@ -3815,6 +3815,90 @@ class TestJointsSymScan(unittest.TestCase):
         self.assertEqual(hits, [])
 
 
+class TestCheckDefaultsDerived(unittest.TestCase):
+    """10 个浏览器检查件的默认资产从 `status.json` 派生（docs/1017，P2 第二档）。
+
+    两条必须同时成立：
+    ① **等价**：当前数据下派生结果就是原来的字面量（否则页面行为变了，而我没法在这里起浏览器）；
+    ② **不再依赖名字**：源码里不许再有 `default="千恋万花-…"`。
+    """
+
+    LEGACY = {
+        "parts_tab_check.py": ("max_parts", "千恋万花-朝武芳乃"),
+        "v3d_check.py": ("max_parts", "千恋万花-朝武芳乃"),
+        "variant_selection_check.py": ("max_parts", "千恋万花-朝武芳乃"),
+        "render_registry_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
+        "tab_insights_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
+        "vmode_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
+        "viewer_a11y_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
+        "viewer_contract_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
+        "variant_redesign_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
+        "dimension_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
+    }
+
+    def _fixture(self):
+        """按 2026-12-05 的真实形状造一份快照（顺序也照抄：`first_*` 靠 assets[] 顺序）。"""
+        import json
+        import tempfile
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "reports").mkdir()
+        def a(d, outfits, objs, gens):
+            return {"dir": d,
+                    "outfits": [{"name": n} for n in outfits],
+                    "obj_by_outfit": [{"name": n, "obj_count": c} for n, c in objs],
+                    "generations": [{"name": f"g{i}", "outfit": o} for i, o in enumerate(gens)]}
+        doc = {"assets": [
+            a("千恋万花-丛雨", ["私服", "制服", "寝間着", "刀服"],
+              [("刀服", 4), ("制服", 5), ("寝間着", 4), ("私服", 6)],
+              ["刀服", "制服", "寝間着", "私服", "私服"]),
+            a("千恋万花-常陆茉子", ["制服", "忍者服", "私服1", "私服2"],
+              [("制服", 6), ("忍者服", 5), ("私服1", 5), ("私服2", 6)],
+              ["制服", "制服", "忍者服", "私服1", "私服2"]),
+            a("千恋万花-朝武芳乃", ["制服", "私服", "寝衣装"],
+              [("制服", 6), ("寝衣装", 7), ("私服", 11)],
+              ["制服", "制服", "寝衣装", "寝衣装", "私服"]),
+            a("千恋万花-蕾娜", ["默认"], [("默认", 1)], [None]),
+            a("千恋万花-鞍马小春", ["私服"], [("私服", 1), (None, 1)],
+              [None, None, "私服"]),
+        ]}
+        (tmp / "reports" / "status.json").write_text(
+            json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+        return tmp
+
+    def test_derived_equals_legacy_on_todays_shape(self):
+        import target_pick as tp
+        tmp = self._fixture()
+        for fn, (prof, want) in self.LEGACY.items():
+            self.assertEqual(tp.pick(prof, tmp), want, f"{fn} 的派生结果变了 → 页面行为会跟着变")
+
+    def test_profiles_are_real_properties_on_live_snapshot(self):
+        """真快照上不钉名字，只钉「选中的那件确实满足该 profile」。"""
+        import target_pick as tp
+        assets = {a["dir"]: a for a in tp.load(HERE.parent)}
+        if not assets:
+            self.skipTest("没有 status.json（工具仓单独 checkout）")
+        first = assets[tp.pick("first_multi_outfit")]
+        self.assertGreaterEqual(len(first.get("outfits") or []), 2)
+        rich = assets[tp.pick("max_parts")]
+        self.assertEqual(sum(x.get("obj_count") or 0 for x in rich["obj_by_outfit"]),
+                         max(sum(x.get("obj_count") or 0 for x in a["obj_by_outfit"])
+                             for a in assets.values() if a.get("obj_by_outfit")))
+        gen = assets[tp.pick("multi_gen_single_outfit")]
+        self.assertLessEqual(len(gen.get("outfits") or []), 1)
+
+    def test_missing_snapshot_refuses_instead_of_guessing(self):
+        import tempfile
+        import target_pick as tp
+        with self.assertRaises(SystemExit) as cm:
+            tp.pick("first_multi_outfit", Path(tempfile.mkdtemp()))
+        self.assertIn("请显式指定 --asset", str(cm.exception))
+
+    def test_scripts_have_no_literal_default_left(self):
+        for fn in self.LEGACY:
+            src = (HERE / fn).read_text(encoding="utf-8")
+            self.assertNotIn('default="千恋万花', src, f"{fn} 还写着名字当默认值")
+            self.assertIn('target_pick.pick("', src, f"{fn} 没走派生")
+
 class TestRunCheckRegistry(unittest.TestCase):
     """`run.py check`：13 个「能落盘读数」的脚本终于有调用方（12-05）。
 

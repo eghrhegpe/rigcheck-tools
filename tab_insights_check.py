@@ -1,6 +1,6 @@
 """验证 167 三项「补进现有 tab」的运行时行为：预算汇总 / 跨关节跨度预警 / 边界边色阶。
 
-用法：python _rigcheck/tab_insights_check.py [--asset 千恋万花-丛雨]
+用法：python _rigcheck/tab_insights_check.py [--asset <资产目录名>]
 只读浏览器交互，截图落 _rigcheck/reports/tab_insights.png，结果 JSON 打 stdout。
 12-04：预算归类到概览页「读数摘要」——A/B 在概览页验，C/D/E 回变体页。
 """
@@ -11,12 +11,13 @@ from urllib.parse import quote
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cdp_harness import cdp_session, http_json, HERE   # 样板单源见 docs/221
 from rigcheck_util import ensure_utf8_stdio, emit_json   # docs/143 修复 #6（GBK 控制台 print ✓⚠→ 会抛）
+import target_pick  # 默认查哪一件从 status.json 派生（docs/1017）
 ensure_utf8_stdio()
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--asset", default="千恋万花-丛雨")
+    ap.add_argument("--asset", default=target_pick.pick("first_multi_outfit"))
     ap.add_argument("--serve-port", type=int, default=8221)
     ap.add_argument("--cdp-port", type=int, default=9261)
     ap.add_argument("--json", default=None, help="结果 JSON 落盘路径（stdout 仍打人读的行）")

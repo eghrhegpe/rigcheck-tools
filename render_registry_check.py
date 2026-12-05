@@ -1,6 +1,6 @@
 """验证渲染落点单一事实源（docs/158）：封面主图=3D 分色、设计基准降角标、清单字段完整。
 
-用法：python _rigcheck/render_registry_check.py [--asset 千恋万花-丛雨] [--serve-port 8207]
+用法：python _rigcheck/render_registry_check.py [--asset <资产目录名>] [--serve-port 8207]
 只读浏览器交互，截图落 reports/render_registry_*.png，JSON 结果打 stdout。
 """
 import asyncio
@@ -10,12 +10,13 @@ from urllib.parse import quote
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cdp_harness import cdp_session, http_json, HERE   # 样板单源见 docs/221
 from rigcheck_util import ensure_utf8_stdio, emit_json   # docs/143 修复 #6
+import target_pick  # 默认查哪一件从 status.json 派生（docs/1017）
 ensure_utf8_stdio()
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--asset", default="千恋万花-丛雨")
+    ap.add_argument("--asset", default=target_pick.pick("first_multi_outfit"))
     ap.add_argument("--serve-port", type=int, default=8207)
     ap.add_argument("--cdp-port", type=int, default=9229)
     ap.add_argument("--json", default=None, help="结果 JSON 落盘路径（给了就写；stdout 照旧）")

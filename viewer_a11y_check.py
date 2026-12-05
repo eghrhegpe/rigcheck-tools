@@ -30,6 +30,7 @@ from urllib.parse import quote
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cdp_harness import cdp_session, http_json, HERE   # 样板单源见 docs/221
 from rigcheck_util import ensure_utf8_stdio   # docs/143 修复 #6（GBK 控制台 print ✓⚠→ 会抛）
+import target_pick  # 默认查哪一件从 status.json 派生（docs/1017）
 ensure_utf8_stdio()
 
 # 页面里跑的可访问名近似（浏览器没有暴露 accname，用 ARIA 优先级手写一份）
@@ -60,7 +61,7 @@ def main():
                              encoding="utf-8"))["dom_ids"]
     dom_ids.pop("_doc", None)
     ap = argparse.ArgumentParser()
-    ap.add_argument("--asset", default="千恋万花-丛雨", help="资产目录名")
+    ap.add_argument("--asset", default=target_pick.pick("first_multi_outfit"), help="资产目录名")
     ap.add_argument("--data", default="", help="读数 json 的仓库相对路径；缺省自动挑 poses>0 的第一项")
     ap.add_argument("--serve-port", type=int, default=8204)
     ap.add_argument("--cdp-port", type=int, default=9226)

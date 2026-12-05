@@ -1,6 +1,6 @@
 """验证变体页 3D 诊断模式（162）：五种单选着色、动态图例/指导栏、点件联动分件预期。
 
-用法：python _rigcheck/vmode_check.py [--asset 千恋万花-丛雨] [--serve-port 9000]
+用法：python _rigcheck/vmode_check.py [--asset <资产目录名>] [--serve-port 9000]
 只读浏览器交互，截图落 _rigcheck/reports/vmode_*.png，结果 JSON 打 stdout。
 """
 import asyncio
@@ -10,12 +10,13 @@ from urllib.parse import quote
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cdp_harness import cdp_session, HERE   # 样板单源见 docs/221
 from rigcheck_util import ensure_utf8_stdio   # docs/143 修复 #6（GBK 控制台 print ✓⚠→ 会抛）
+import target_pick  # 默认查哪一件从 status.json 派生（docs/1017）
 ensure_utf8_stdio()
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--asset", default="千恋万花-丛雨")
+    ap.add_argument("--asset", default=target_pick.pick("first_multi_outfit"))
     ap.add_argument("--serve-port", type=int, default=9000)
     ap.add_argument("--cdp-port", type=int, default=9237)
     a = ap.parse_args()

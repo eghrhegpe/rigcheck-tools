@@ -31,12 +31,13 @@ from urllib.parse import quote
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cdp_harness import cdp_session, http_json, HERE   # 样板单源见 docs/221
 from rigcheck_util import ensure_utf8_stdio   # docs/143 修复 #6（GBK 控制台 print ✓⚠→ 会抛）
+import target_pick  # 默认查哪一件从 status.json 派生（docs/1017）
 ensure_utf8_stdio()
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--asset", default="千恋万花-丛雨", help="资产目录名")
+    ap.add_argument("--asset", default=target_pick.pick("first_multi_outfit"), help="资产目录名")
     ap.add_argument("--serve-port", type=int, default=8201)
     ap.add_argument("--cdp-port", type=int, default=9223)
     ap.add_argument("--pose", type=int, default=3, help="深链里指定的姿态下标")

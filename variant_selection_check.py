@@ -14,11 +14,12 @@ from urllib.parse import quote
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cdp_harness import cdp_session, HERE   # 样板单源见 docs/221
 from rigcheck_util import emit_json
+import target_pick  # 默认查哪一件从 status.json 派生（docs/1017）
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--asset", default="千恋万花-朝武芳乃")
+    ap.add_argument("--asset", default=target_pick.pick("max_parts"))
     ap.add_argument("--gen", default="居家服·tripo3d-p2")
     ap.add_argument("--outfit", default="居家服")
     ap.add_argument("--serve-port", type=int, default=8212)
