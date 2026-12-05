@@ -47,6 +47,8 @@ if __name__ == "__main__":
     # 排查用：不带参数就打印两腿的资产清单（名字只在数据里，代码里没有）
     import sys
 
+    from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # 打印含 → 的中文，管道下按 GBK 会抛（docs/143 修复 #6）
+
     for leg in ("anim", "sym"):
         print(f"{leg}: {len(section(leg))} 件")
     if len(sys.argv) > 1:
