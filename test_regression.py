@@ -2750,7 +2750,7 @@ class TestManifestBuildGolden(unittest.TestCase):
     比的是整个 doc（去 `generated`）——767 行搬完，任何一段少回写都会在这里逐字段现形。
     """
 
-    FROOT = Path("testdata") / "manifest_build"
+    FROOT = HERE / "testdata" / "manifest_build"   # CI 从仓根起跑：别信 cwd
 
     def _build(self, tag, probe, anim):
         out = Path(tempfile.mkdtemp()) / "asset.json"
@@ -2785,7 +2785,7 @@ class TestManifestModes(unittest.TestCase):
     所以 golden 覆盖不到；而它们又是唯一能「只改一格」的入口，坏了没人发现。
     """
 
-    FROOT = Path("testdata") / "manifest_build"
+    FROOT = HERE / "testdata" / "manifest_build"   # CI 从仓根起跑：别信 cwd
 
     def _run(self, *extra):
         return subprocess.run([sys.executable, str(HERE / "manifest.py"), *extra],
