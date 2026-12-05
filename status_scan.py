@@ -1813,6 +1813,7 @@ def _collect_actions(ctx):
     # 姿态超线——`PASS` 前缀把「缺陷已登记」读成「通过」（docs/1005 §一）。
     # 这里只派生显示用字段，不改 asset.json 的 status（冻结事实不动）。
     rec["deform"] = _deform_summary(data)
+    rec["split"] = _split_summary(d, data)
     rec["verdict"] = _verdict(rec, data)
     ctx.absorb(locals())   # 本段赋值过的共享字段送回 ctx
 
@@ -1901,6 +1902,26 @@ def _deform_summary(data):
     }
 
 
+def _split_summary(d, data):
+    """拆件闸门摘要（docs/789）：读 checks.split，缺则读 reports/split/<资产名>.json。
+
+    「没测」返回 None——不许把未测当可分件。
+    """
+    if not data:
+        return None
+    ch = ((data.get("checks") or {}).get("split")) or None
+    if ch:
+        return ch
+    try:
+        import json as _json
+        p = Path(__file__).resolve().parent / "reports" / "split" / f"{d.name}.json"
+        if p.exists():
+            return _json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    return None
+
+
 def _verdict(rec, data):
     """首屏判定：**任何分支都不返回裸 PASS**（2026-12-05 锐评口径）。
 
@@ -1920,9 +1941,19 @@ def _verdict(rec, data):
     if ptr is not None and ptr < 4:
         return "S3_PASS_WITH_LIMITS" if st == "PASS_WITH_LIMITS" else "S3_PASS"
     d = _deform_summary(data)
+    sp = rec.get("split") or {}
+    # 拆件是更上游的结构闸：单对象交付时权重/形变都是下游，先报它（docs/789）
+    if sp.get("verdict") == "MONOLITH":
+        return "SPLIT_BLOCKED"
     if d is None:
-        return "PASS_NO_DEFORM"
-    return "DEFORM_FAIL_KNOWN" if d["failed_poses"] else "PASS"
+        return "SPLIT_PARTIAL" if sp.get("verdict") == "PARTIAL" else "PASS_NO_DEFORM"
+    if d["failed_poses"]:
+        return "DEFORM_FAIL_KNOWN"
+    if sp.get("verdict") == "PARTIAL":
+        return "SPLIT_PARTIAL"
+    if not sp:
+        return "SPLIT_UNKNOWN"
+    return "PASS"
 
 
 # ── 文档悬空指针：扫 AGENTS.md / docs/*.md / 说明.md 里的交付路径引用 ──
