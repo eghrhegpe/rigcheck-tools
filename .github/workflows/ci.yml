@@ -1,0 +1,70 @@
+# 工具仓 CI：把「绿」从作者本机挪到机器上（12-05 建）。
+#
+# 为什么要六仓齐拉：test_regression 里有一批用例断言的是**真树**——
+# 「台账证据是否被某个仓跟踪」（TestDistributionPortability.test_ledger_evidence_is_shippable）
+# 与「GLB 侧报告是否真在盘」（test_anim_side_legacy_reports_really_on_disk）。
+# 只 checkout 工具仓时它们是红的，且红得对：那不是代码坏了，是判据没有输入。
+# 所以 CI 按 REPO_MAP 的布局 B 现场还原，而不是把它们改成 skip——skip 就是假绿。
+#
+# 资产仓 2.6 GB 全是模型字节，而证据判据只查 git 索引（`git ls-files --error-unmatch`），
+# 不读字节：--filter=blob:none --sparse 只落 说明.md，整仓 ~0.6 MB。
+# 成品区必须完整检出（131 MB）：账本 asset.json 与 S4–S6 日记要真在盘。
+name: ci
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: 主仓（docs / 跨仓引用口径）
+        uses: actions/checkout@v4
+        with:
+          repository: eghrhegpe/AI-3d-model-library
+          path: main
+
+      - name: 工具仓（本仓）
+        uses: actions/checkout@v4
+        with:
+          path: main/_rigcheck
+
+      - name: 账仓（reports 读数与台账）
+        uses: actions/checkout@v4
+        with:
+          repository: eghrhegpe/rigcheck-data
+          path: main/_rigcheck/reports
+
+      - name: 成品区（权威 asset.json + 绑定工程）
+        uses: actions/checkout@v4
+        with:
+          repository: eghrhegpe/rigcheck-dist
+          path: main/rigcheck-dist
+
+      - name: 资源区（只取索引，证据判据不读模型字节）
+        run: |
+          git clone --depth 1 --filter=blob:none --sparse \
+            https://github.com/eghrhegpe/rigcheck-assets.git main/rigcheck-assets
+          git -C main/rigcheck-assets sparse-checkout set --no-cone '**/说明.md'
+          echo "索引文件数：$(git -C main/rigcheck-assets ls-files | wc -l)"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: toollint（退出码按「新增违规数」判，不是只看打印）
+        run: python main/_rigcheck/toollint.py
+
+      - name: 回归（146 用例，纯 stdlib 不起 Blender）
+        run: python main/_rigcheck/test_regression.py
