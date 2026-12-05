@@ -2519,6 +2519,29 @@ class TestScanAssetSnapshot(unittest.TestCase):
         (d / "asset.json").write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
         return d
 
+    @classmethod
+    def _utc_times(cls, obj):
+        """把带时区的 ISO 时间统一折算到 UTC 再比。
+
+        快照守的是语义，不是「哪台机器在哪个时区格式化了它」：golden 在 +08:00 的机器上
+        固化（`2026-12-06T00:00:00+08:00`），UTC runner 上同一 mtime 会写成
+        `2026-12-05T16:00:00+00:00`——12-05 的 run #4 就红在这里。裸日期（无时区）
+        保持原样，避免把「本地时区歧义」偷偷抹平。
+        """
+        from datetime import datetime, timezone
+        if isinstance(obj, dict):
+            return {k: cls._utc_times(v) for k, v in obj.items()}
+        if isinstance(obj, list):
+            return [cls._utc_times(v) for v in obj]
+        if isinstance(obj, str) and len(obj) >= 19 and obj[4] == "-" and obj[10] == "T":
+            try:
+                dt = datetime.fromisoformat(obj)
+            except ValueError:
+                return obj
+            if dt.tzinfo is not None:
+                return dt.astimezone(timezone.utc).isoformat()
+        return obj
+
     def test_scan_asset_matches_golden(self):
         golden_p = HERE / "testdata" / "scan_asset_golden.json"
         self.assertTrue(golden_p.is_file(), f"缺快照 {golden_p}")
@@ -2526,8 +2549,10 @@ class TestScanAssetSnapshot(unittest.TestCase):
             t = Path(tmp)
             d = self._build(t)
             rec = status_scan.scan_asset(t, d, tool_root=t)
-        got = json.dumps(rec, ensure_ascii=False, sort_keys=True, indent=1).replace(str(tmp), "<ROOT>")
-        want = golden_p.read_text(encoding="utf-8").rstrip("\n")
+        rec = self._utc_times(json.loads(json.dumps(rec).replace(str(t), "<ROOT>")))
+        got = json.dumps(rec, ensure_ascii=False, sort_keys=True, indent=1)
+        want = json.dumps(self._utc_times(json.loads(golden_p.read_text(encoding="utf-8"))),
+                          ensure_ascii=False, sort_keys=True, indent=1)
         if got != want:
             import difflib
             diff = list(difflib.unified_diff(want.splitlines(), got.splitlines(),

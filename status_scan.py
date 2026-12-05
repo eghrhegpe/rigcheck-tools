@@ -15,7 +15,7 @@ import json
 import os
 import re
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 # `python -I` 下单文件调试时脚本目录不在 sys.path，手动补一次。
@@ -28,8 +28,14 @@ from rigcheck_util import rule_rev  # noqa: E402  当前判据版本（AST 读�
 from rigcheck_util import REPO_ROOT, reports_root, effective_tool_root  # noqa: E402  reports 只住工具仓，与资产根无关（六仓分治）
 
 
+# 时间口径：一律按 +08:00 输出（项目唯一时区，asset.json 的 generated 也是 +08:00）。
+# 曾经的 astimezone() 取**机器本地**时区：同一棵树在 CI（UTC）与作者机（+08:00）
+# 会写出不同的 msg 文本与 mtime 串，status.json 因此不可复算——12-05 run #4 实测。
+_TZ = timezone(timedelta(hours=8))
+
+
 def _mt(p: Path) -> datetime:
-    return datetime.fromtimestamp(p.stat().st_mtime).astimezone()
+    return datetime.fromtimestamp(p.stat().st_mtime, tz=_TZ)
 
 
 _SHA_MANIFEST: tuple | None = None   # (清单绝对路径, mtime_ns, size, {rel: sha}) —— 键带数据源指纹
