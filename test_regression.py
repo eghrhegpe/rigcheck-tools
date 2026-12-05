@@ -2893,7 +2893,11 @@ class TestCliJsonContract(unittest.TestCase):
     # 已接 `--json` 的脚本（按登记顺序；只增不减，减少说明有人回退了）
     WIRED = ["e1_gate", "head_split_scan", "redraw_candidates",
              "parts_tab_check", "dimension_check", "vtabs_config_check",
-             "render_registry_check", "tab_insights_check"]
+             "render_registry_check", "tab_insights_check",
+             "variant_selection_check", "variant_redesign_check", "normalize_asset_paths"]
+    # 没接 --json 但**已经有落盘件**：hy31_bind_lab 写 summary.json + summary.csv，
+    # 机器读得动，不需要再加一层。列在这里是为了让「谁还没接」这件事有个明确答案。
+    ALREADY_WRITES = ["hy31_bind_lab"]
 
     def test_wired_scripts_advertise_json(self):
         for stem in self.WIRED:
@@ -2909,6 +2913,32 @@ class TestCliJsonContract(unittest.TestCase):
             self.assertEqual(json.loads(out.read_text(encoding="utf-8")),
                              {"verdict": "PASS", "n": 1})
             self.assertEqual(json.loads(buf.getvalue()), {"verdict": "PASS", "n": 1})
+
+    def test_normalize_records_what_it_changed(self):
+        """`normalize_asset_paths --json` 必须记「改了哪本账、哪个槽」，而不是只报个数。
+
+        顺带钉住一个踩过的坑：`--json <path>` 的值不以 `--` 开头，旧的位置参数解析
+        会把它当 root（实测把 ROOT 设成了 /tmp/x.json，然后安静地「改了 0 个账」）。
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "某资产").mkdir()
+            aj = root / "某资产" / "asset.json"
+            aj.write_text(json.dumps({"files": {"blend": str(root / "某资产" / "a.blend"),
+                                                "glb": "某资产/b.glb"}},
+                                     ensure_ascii=False), encoding="utf-8")
+            out = root / "out" / "nap.json"
+            r = subprocess.run([sys.executable, str(HERE / "normalize_asset_paths.py"),
+                                str(root), "--json", str(out)],
+                               capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            doc = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual(doc["root"], str(root), "--json 的值不能被当成 root")
+            self.assertEqual(doc["changed"], 1)
+            self.assertEqual(doc["entries"][0]["asset_json"], "某资产/asset.json")
+            self.assertFalse(doc["entries"][0]["dry_run"])
+            self.assertEqual(json.loads(aj.read_text(encoding="utf-8"))["files"]["blend"],
+                             "某资产/a.blend")
 
     def test_emit_json_echo_false_keeps_stdout_clean(self):
         """`tab_insights_check` 的 stdout 是人读的行：落盘时不能顺手打印 JSON。"""

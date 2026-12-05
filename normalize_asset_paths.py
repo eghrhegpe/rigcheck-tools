@@ -17,10 +17,19 @@ import os
 import sys
 from pathlib import Path
 
-_argv = [a for a in sys.argv[1:] if not a.startswith("--")]
+# 参数只有三种：位置参数 root、`--dry-run`、`--json <path>`。别用「过滤掉 -- 开头的」
+# 来取位置参数——`--json` 的值本身不以 `--` 开头，会被当成 root（实测踩过：
+# `--dry-run --json /tmp/x.json` 让 ROOT 变成 /tmp/x.json，然后安静地「改了 0 个账」）。
+_argv = list(sys.argv[1:])
+JSON_OUT = None
+if "--json" in _argv:
+    _i = _argv.index("--json")
+    JSON_OUT = _argv[_i + 1] if len(_argv) > _i + 1 else "normalize_asset_paths.json"
+    del _argv[_i:_i + 2]
+DRY_RUN = "--dry-run" in _argv
+_argv = [a for a in _argv if not a.startswith("--") and a != "--dry-run"]
 ROOT = Path(_argv[0]).resolve() if _argv else Path(__file__).resolve().parent.parent
 _REPO = os.path.normcase(str(ROOT))
-DRY_RUN = "--dry-run" in sys.argv[1:]
 
 
 def _norm(p: str) -> str:
@@ -44,6 +53,7 @@ def _norm(p: str) -> str:
 
 def main() -> int:
     changed = 0
+    entries = []
     for aj in sorted(ROOT.glob("*/asset.json")):
         with open(aj, encoding="utf-8") as f:
             data = json.load(f)
@@ -74,10 +84,16 @@ def main() -> int:
                 json.dump(data, f, ensure_ascii=False, indent=2)
                 f.write("\n")
         changed += 1
+        entries.append({"asset_json": str(aj.relative_to(ROOT)), "dry_run": DRY_RUN,
+                        "slots": ["files.blend", "files.glb"], "applied": not DRY_RUN})
         print(f"[{'预演' if DRY_RUN else '改'}] {aj.relative_to(ROOT)}: "
               f"files.blend/glb（含 outfits.*）→ 相对路径（正斜杠）")
     print(f"完成，共{'会' if DRY_RUN else ''}改 {changed} 个 asset.json。"
           + ("（--dry-run 未落盘）" if DRY_RUN else ""))
+    if JSON_OUT:
+        from rigcheck_util import emit_json
+        emit_json({"dry_run": DRY_RUN, "root": str(ROOT), "changed": changed,
+                   "entries": entries}, JSON_OUT, echo=False)
     return 0
 
 

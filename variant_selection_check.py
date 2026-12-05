@@ -13,6 +13,7 @@ from urllib.parse import quote
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cdp_harness import cdp_session, HERE   # 样板单源见 docs/221
+from rigcheck_util import emit_json
 
 
 def main(argv=None):
@@ -22,6 +23,7 @@ def main(argv=None):
     ap.add_argument("--outfit", default="居家服")
     ap.add_argument("--serve-port", type=int, default=8212)
     ap.add_argument("--cdp-port", type=int, default=9233)
+    ap.add_argument("--json", default=None, help="结果 JSON 落盘路径（给了就写；stdout 照旧）")
     a = ap.parse_args(argv)
 
     async def run():
@@ -81,7 +83,7 @@ def main(argv=None):
         result = asyncio.run(run())
     except SystemExit as e:   # 旧口径：serve/CDP 未就绪返回 JSON（退出码仍 1），不外泄成裸 stderr
         result = {"pass": False, "error": str(e.code)}
-    print(json.dumps(result, ensure_ascii=False, indent=1))
+    emit_json(result, a.json)
     return 0 if result.get("pass") else 1
 
 

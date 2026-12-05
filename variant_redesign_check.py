@@ -8,6 +8,7 @@ import os, sys, json, argparse
 from urllib.parse import quote
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rigcheck_util import emit_json
 from cdp_harness import cdp_session, HERE   # 样板单源见 docs/221
 
 
@@ -15,6 +16,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--asset", default="千恋万花-丛雨")
     ap.add_argument("--serve-port", type=int, default=8205)
+    ap.add_argument("--json", default=None, help="结果 JSON 落盘路径（含 verdict；stdout 照旧）")
     ap.add_argument("--cdp-port", type=int, default=9226)
     a = ap.parse_args()
 
@@ -101,7 +103,6 @@ def main():
                     "errors": (errs2[len(errs):] if isinstance(errs2, list) else [])}
 
     result = asyncio.run(run())
-    print(json.dumps(result, ensure_ascii=False, indent=2))
     # R38-F72：`.get(k, {})` 只保护「键缺失」，不保护「键值为 None」——页面未就绪时
     # `await ev(...)` 返回 None（cdp.ev 默认 on_error="value"）⇒ 再 .get 抛 AttributeError，
     # 判 FAIL 的路径反成裸异常、连 VERDICT 都打不出。统一先归一再判。
@@ -115,7 +116,11 @@ def main():
             c.get("defectPanelParent") in ("pane-defect", "dViewStage") and
             result.get("A_ok") and a.get("labels", 0) >= 2 and
             result.get("A_exit"))
-    print("VERDICT:", "PASS" if good else "FAIL")
+    # 判定算完才落盘：stdout 的 VERDICT 是另起一行打的，JSON 里也得有它——
+    # 否则 `--json` 出来的文件「没有结论」，读的人还得自己重算一遍。
+    result["verdict"] = "PASS" if good else "FAIL"
+    emit_json(result, a.json)
+    print("VERDICT:", result["verdict"])
     return 0 if good else 1
 
 
