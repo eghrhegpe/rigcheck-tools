@@ -37,6 +37,7 @@ import contextlib
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -299,6 +300,14 @@ async def cdp_session(serve_port, cdp_port, *, with_serve=True, serve_cmd=None,
                  "可执行文件；PATH 里已找过 google-chrome/chromium/msedge")
     serve = None
     if with_serve:
+        # 端口已被占 = 上一次的 serve 没退干净（Ctrl-C / 超时被杀）。旧实现会照常起新的、
+        # 新进程 bind 失败、检查连上**旧进程**——旧进程的 env/根目录可能完全是另一套，
+        # 于是「绿」得莫名其妙（12-05 夹具首跑就撞上：连的是没注入夹具的旧服务）。
+        with socket.socket() as _s:
+            _s.settimeout(0.5)
+            if _s.connect_ex(("127.0.0.1", serve_port)) == 0:
+                sys.exit(f"端口 {serve_port} 已被占用（旧 serve 未退？）：先停掉它，"
+                         f"或用 --serve-port 换一个")
         serve = subprocess.Popen(
             serve_cmd or [sys.executable, os.path.join(HERE, "viewer_serve.py"),
                           "--port", str(serve_port)],

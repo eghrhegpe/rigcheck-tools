@@ -151,6 +151,34 @@ _DS_PATTERNS = ("defect/*/defect_*.json", "defect/*/animdefect_*.json",
                 "*part_peek*.json", "*rigfit*.json", "*uv_peek*.json", "e1_*.json",
                 "ref_overlay_*.json")
 
+# 契约夹具（12-05）：`viewer_contract_check.py --fixture` 注入一个**仓内**目录，
+# /api/datasources 在真实条目之外追加里面的合成 defect 读数。为什么要有：完整 contract
+# 要一份 poses>0 的读数，而新 clone / CI 上 reports/defect 常常是空的 —— 于是四页契约
+# 只剩 --boot-only 能跑，「深链/图层/边表/写回」那些断言一直没上过电。
+# 只追加、不改真实条目；env 不设时零影响（真读数在盘时走原路）。
+_FIXTURE_ENV = "RIGCHECK_FIXTURE_DATASOURCES"
+
+
+def _fixture_entries():
+    root = os.environ.get(_FIXTURE_ENV) or ""
+    if not root or not os.path.isdir(root):
+        return []
+    out = []
+    for fp in sorted(glob.glob(os.path.join(root, "defect", "*", "defect_*.json"))):
+        try:
+            raw = defect_meta(fp)
+        except Exception as e:                 # 夹具坏了要能看见，不许静默消失
+            print(f"[fixture] 读数解析失败 {fp}: {e}", file=sys.stderr)
+            continue
+        meta = {k: v for k, v in raw.items() if k != "src"}
+        out.append({"file": "/" + os.path.relpath(fp, ROOT).replace(os.sep, "/"),
+                    "rel": os.path.relpath(fp, ROOT).replace(os.sep, "/"),
+                    "kind": "defect", "name": os.path.basename(fp),
+                    "mtime": os.path.getmtime(fp), "kb": os.path.getsize(fp) // 1024,
+                    "asset": os.path.basename(os.path.dirname(fp)),
+                    "fixture": True, **meta})
+    return out
+
 def _path_component_ok(val: str, field: str, max_len: int = 40):
     """用户输入拼进路径前校验（E7/P1 同类漏洞：HTTP → os.path.join）。
     拒路径分隔符/父目录跳转/绝对路径标记，返回 None=合法，str=拒绝理由。"""
@@ -1462,6 +1490,20 @@ def _uv_map_fallback(adir, base, c):
             "uvmap_note": (str(c.get("uvmap_note") or "") + " 此图为同 stem 在盘读数补登记（JSON 字段曾漏写）。").strip()}
 
 
+def _fixture_uv(adir):
+    """夹具侧的三问读数（同 _fixture_entries 的口径）：只从 env 注入的目录追加，不改真实条目。"""
+    root = os.environ.get(_FIXTURE_ENV) or ""
+    if not root:
+        return []
+    got = []
+    for fp in sorted(glob.glob(os.path.join(root, "uv", adir, "*.json"))):
+        try:
+            got.append(_load_json_checked(fp))
+        except Exception as e:                 # 夹具坏了要能看见
+            print(f"[fixture] uv 读数解析失败 {fp}: {e}", file=sys.stderr)
+    return got
+
+
 def _uvreports(adir):
     out = {"asset": adir, "reports": [], "area_budgets": [], "error": None}
     err = _asset_dir_ok(adir)
@@ -1496,8 +1538,13 @@ def _uvreports(adir):
                 out["reports"].append(_stamp_outfit(idx, {
                     "file": "/_rigcheck/reports/uv/" + adir + "/" + base,
                     "mtime": os.path.getmtime(fp), **c}, "file", base))
-        except Exception:
-            pass
+        except Exception as e:                 # 单份坏读数不该带走整页，但要留痕（别静默）
+            print(f"[uv] 读数跳过 {fp}: {e}", file=sys.stderr)
+    # 夹具三问读数（env 未设时为空）：放最后，mtime 给最大值免得被排序挤到不可见
+    for c in _fixture_uv(adir):
+        out["reports"].append(_stamp_outfit(idx, {
+            "file": c.get("file") or adir, "mtime": 2 ** 31 - 1, "fixture": True, **c},
+            "file", str(c.get("file") or adir)))
     return out
 
 
@@ -1642,6 +1689,7 @@ class Handler(SimpleHTTPRequestHandler):
             nested = {x["name"] for x in out if x["rel"].startswith("defect/")}
             # 平铺同名副本剔掉：目录才是归属真源，留着会让前端按名命中迁移前的旧份
             out = [x for x in out if x["rel"].startswith("defect/") or x["name"] not in nested]
+            out.extend(_fixture_entries())      # 契约夹具（env 未设时为空）
             out.sort(key=lambda x: -x["mtime"])
             return self._json(out)
         if p == "/api/status":

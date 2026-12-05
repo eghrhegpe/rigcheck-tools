@@ -88,6 +88,17 @@ jobs:
           fi
           exit "$rc"
 
+      - name: 查看器完整契约（夹具读数：四页 24 项，含深链/图层/边表/写回/台账筛选）
+        run: |
+          set +e
+          python main/_rigcheck/viewer_contract_check.py --fixture 2>&1 | tee /tmp/contract.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::完整契约失败（rc=$rc），红项："
+            grep -E '^  ×' /tmp/contract.log | head -20 | while IFS= read -r l; do echo "::error::$l"; done
+          fi
+          exit "$rc"
+
       - name: 查看器 JS 单测（node 直跑，6 个测试件）
         run: |
           for f in main/_rigcheck/defect_viewer/js/*.test.mjs; do

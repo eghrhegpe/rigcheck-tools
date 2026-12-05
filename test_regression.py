@@ -2623,6 +2623,73 @@ class TestBrowserDiscovery(unittest.TestCase):
                     os.environ[k] = v
 
 
+
+class TestViewerContractFixture(unittest.TestCase):
+    """契约夹具（12-05）：完整 contract 靠它进 CI，夹具本身必须先有网。
+
+    为什么要测夹具：`viewer_contract_check.py --fixture` 的断言是「页面上有这张表/这行」，
+    夹具少一个字段 → 页面渲染空态 → 有些检查项照样 True（比如「缺失时给处置文案」）。
+    夹具被改坏而 CI 仍绿，就是最难查的那种假绿。
+    """
+
+    FROOT = HERE / "testdata" / "viewer_fixture"
+
+    def _defect(self):
+        ps = sorted((self.FROOT / "defect").glob("*/defect_*.json"))
+        self.assertTrue(ps, "缺 defect 夹具")
+        return json.loads(ps[0].read_text(encoding="utf-8"))
+
+    def test_defect_fixture_is_renderable(self):
+        d = self._defect()
+        nv = len(d["positions"])
+        self.assertEqual(nv, d["n_verts"])
+        self.assertEqual(len(d["edges"]), d["n_edges"])
+        self.assertEqual(len(d["triangles"]), d["n_tris"] * 3)
+        for a, b in d["edges"]:
+            self.assertLess(max(a, b), nv)
+        self.assertGreater(d["gate_mm"], 0)
+        self.assertTrue(str(d["glb"]).endswith(".glb"))
+        # --pose 默认 3、随后 min(3, poses-1)：少于 2 条姿态会让深链检查退化成 0 号
+        self.assertGreaterEqual(len(d["poses"]), 2)
+        for p in d["poses"]:
+            self.assertGreater(p["max_mm"], 0)
+            self.assertTrue(p["edges"], "姿态没有超线边 → 边表 0 行，检查会红")
+            for row in p["edges"]:
+                self.assertEqual(len(row), 5, "边记录必须是 [a, b, mm, domA, domB]")
+                self.assertLess(max(row[0], row[1]), nv)
+
+    def test_uv_fixture_has_threeq_marker(self):
+        ps = sorted((self.FROOT / "uv").glob("*/*.json"))
+        self.assertTrue(ps, "缺 uv 夹具")
+        d = json.loads(ps[0].read_text(encoding="utf-8"))
+        markers = ("verdict_code", "island_density", "texel_density_px_per_m", "total_texels",
+                   "textures", "tex_desc", "worst_islands_world", "uv_area_sum")
+        self.assertTrue(any(d.get(k) is not None for k in markers),
+                        "没有三问字段 → 前端归为 uv_peek 源读数，UV 页不渲染判读表")
+        # 与真实指针读数同 stem 会让页面按 stem 选回第一行，点行切换永远停在 0
+        self.assertNotEqual(d.get("file"), "congyu_sym_animated.glb")
+
+    def test_serve_appends_fixture_entries(self):
+        try:
+            import viewer_serve
+        except SystemExit:
+            self.skipTest("viewer_serve 导入期退出")
+        old = os.environ.get("RIGCHECK_FIXTURE_DATASOURCES")
+        try:
+            os.environ["RIGCHECK_FIXTURE_DATASOURCES"] = str(self.FROOT)
+            entries = viewer_serve._fixture_entries()
+        finally:
+            if old is None:
+                os.environ.pop("RIGCHECK_FIXTURE_DATASOURCES", None)
+            else:
+                os.environ["RIGCHECK_FIXTURE_DATASOURCES"] = old
+        self.assertEqual(len(entries), 1)
+        e = entries[0]
+        self.assertTrue(e["fixture"])
+        self.assertGreater(e["poses"], 0, "poses 为 0 时完整 contract 仍会挂在「没有可用读数」")
+        self.assertTrue(e["file"].startswith("/_rigcheck/testdata/viewer_fixture/"))
+
+
 if __name__ == "__main__":
     import os as _os, sys as _sys
     _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉

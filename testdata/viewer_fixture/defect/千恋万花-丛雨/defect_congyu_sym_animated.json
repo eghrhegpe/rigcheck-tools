@@ -1,0 +1,298 @@
+{
+ "tool_rev": 1,
+ "defect_rev": 999,
+ "mode": "deform",
+ "space": "gltf_yup_world",
+ "generated": "2026-12-05T00:00:00+08:00",
+ "glb": "rigcheck-dist/千恋万花-丛雨/和服/绑定工作区（tripo-p2.0）/congyu_sym_animated.glb",
+ "outfit": "和服",
+ "height_m": 1.55,
+ "gate_mm": 3.1,
+ "n_verts": 8,
+ "n_edges": 12,
+ "n_tris": 12,
+ "meshes": [
+  {
+   "name": "body",
+   "offset": 0,
+   "count": 8
+  }
+ ],
+ "positions": [
+  [
+   -0.22,
+   0.0,
+   -0.22
+  ],
+  [
+   0.22,
+   0.0,
+   -0.22
+  ],
+  [
+   0.22,
+   0.0,
+   0.22
+  ],
+  [
+   -0.22,
+   0.0,
+   0.22
+  ],
+  [
+   -0.22,
+   1.55,
+   -0.22
+  ],
+  [
+   0.22,
+   1.55,
+   -0.22
+  ],
+  [
+   0.22,
+   1.55,
+   0.22
+  ],
+  [
+   -0.22,
+   1.55,
+   0.22
+  ]
+ ],
+ "triangles": [
+  0,
+  1,
+  2,
+  0,
+  2,
+  3,
+  4,
+  6,
+  5,
+  4,
+  7,
+  6,
+  0,
+  4,
+  5,
+  0,
+  5,
+  1,
+  1,
+  5,
+  6,
+  1,
+  6,
+  2,
+  2,
+  6,
+  7,
+  2,
+  7,
+  3,
+  3,
+  7,
+  4,
+  3,
+  4,
+  0
+ ],
+ "edges": [
+  [
+   0,
+   1
+  ],
+  [
+   1,
+   2
+  ],
+  [
+   2,
+   3
+  ],
+  [
+   3,
+   0
+  ],
+  [
+   4,
+   5
+  ],
+  [
+   5,
+   6
+  ],
+  [
+   6,
+   7
+  ],
+  [
+   7,
+   4
+  ],
+  [
+   0,
+   4
+  ],
+  [
+   1,
+   5
+  ],
+  [
+   2,
+   6
+  ],
+  [
+   3,
+   7
+  ]
+ ],
+ "severity": [
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0
+ ],
+ "uvs": [],
+ "textures": [],
+ "component_count": 1,
+ "components": [
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0
+ ],
+ "seam_pairs_total": 0,
+ "seam_over_total": 0,
+ "seam_worst_mm": 0.0,
+ "top_edges": 400,
+ "top_seam": 200,
+ "poses_selected": 3,
+ "skips": 0,
+ "probe_poses": {
+  "total": 3,
+  "named": 0
+ },
+ "poses": [
+  {
+   "bone": "upperarm_L",
+   "bones": [
+    "upperarm_L"
+   ],
+   "axis": "X",
+   "deg": 45,
+   "src": "fixture",
+   "max_mm": 12.4,
+   "over": 3,
+   "edges": [
+    [
+     0,
+     4,
+     12.4,
+     "upperarm_L",
+     "spine"
+    ],
+    [
+     4,
+     7,
+     9.8,
+     "upperarm_L",
+     "hand_L"
+    ],
+    [
+     7,
+     3,
+     6.1,
+     "hand_L",
+     "hip"
+    ]
+   ],
+   "seam": [],
+   "seam_over": 0,
+   "seam_p95_mm": 0.0
+  },
+  {
+   "bone": "upperarm_L",
+   "bones": [
+    "upperarm_L"
+   ],
+   "axis": "X",
+   "deg": 60,
+   "src": "fixture",
+   "max_mm": 18.9,
+   "over": 3,
+   "edges": [
+    [
+     0,
+     4,
+     18.9,
+     "upperarm_L",
+     "spine"
+    ],
+    [
+     4,
+     5,
+     14.2,
+     "upperarm_L",
+     "forearm_L"
+    ],
+    [
+     1,
+     5,
+     11.7,
+     "forearm_L",
+     "hand_L"
+    ]
+   ],
+   "seam": [],
+   "seam_over": 0,
+   "seam_p95_mm": 0.0
+  },
+  {
+   "bone": "thigh_R",
+   "bones": [
+    "thigh_R"
+   ],
+   "axis": "X",
+   "deg": 50,
+   "src": "fixture",
+   "max_mm": 24.5,
+   "over": 3,
+   "edges": [
+    [
+     0,
+     1,
+     24.5,
+     "thigh_R",
+     "hip"
+    ],
+    [
+     1,
+     2,
+     17.3,
+     "thigh_R",
+     "calf_R"
+    ],
+    [
+     2,
+     6,
+     8.4,
+     "calf_R",
+     "foot_R"
+    ]
+   ],
+   "seam": [],
+   "seam_over": 0,
+   "seam_p95_mm": 0.0
+  }
+ ]
+}

@@ -41,10 +41,26 @@ def main():
     ap.add_argument("--cdp-port", type=int, default=9223)
     ap.add_argument("--pose", type=int, default=3, help="深链里指定的姿态下标")
     ap.add_argument("--json", default="", help="报告落点（JSON）")
+    ap.add_argument("--fixture", action="store_true",
+                    help="用 testdata/viewer_fixture 的合成 defect 读数跑**完整**契约。"
+                         "给「新 clone / CI 里 reports/defect 是空的」用：真读数在盘时不加它也能跑。")
     ap.add_argument("--boot-only", action="store_true",
                     help="只验「页面能否启动」：无未捕获 JS 错、__viewerReady、__V 核心 API 可调用。"
                          "不读 defect/贴图读数——CI（无资产数据）与换机冒烟跑这一档")
     a = ap.parse_args()
+
+    if a.fixture:
+        froot = os.path.join(HERE, "testdata", "viewer_fixture")
+        if not os.path.isdir(froot):
+            sys.exit(f"--fixture 缺夹具目录 {froot}（应为 testdata/viewer_fixture/defect/<资产>/*.json）")
+        os.environ["RIGCHECK_FIXTURE_DATASOURCES"] = froot
+        # 资产名跟夹具目录走：夹具是给哪件造的，就查哪件，不靠调用方记着传 --asset
+        dirs = sorted(d for d in os.listdir(os.path.join(froot, "defect"))
+                      if os.path.isdir(os.path.join(froot, "defect", d)))
+        if not dirs:
+            sys.exit(f"--fixture 夹具目录下没有 defect/<资产>/：{froot}")
+        a.asset = dirs[0]
+        print(f"[contract_check] 夹具模式：合成读数 {a.asset}（真实 reports/defect 为空也能跑完四页）")
 
     contract = json.load(open(os.path.join(HERE, "defect_viewer", "contract.json"), encoding="utf-8"))
     # 启动冒烟：注入最早期的错误采集（addScriptToEvaluateOnNewDocument 在页面脚本前执行，
@@ -129,6 +145,10 @@ def main():
                         # 12-04：UV 五 tab 由 page_tabs.js 按 UV_TAB_SPECS 生成，进 UV 页才在活 DOM 里
                         "vw-uv-tab-read", "vw-uv-tab-bridge", "vw-uv-tab-area",
                         "vw-uv-tab-locate", "vw-uv-tab-texture"}
+            if a.fixture:
+                # 条件渲染的三项：warn 条只在「读数不精确匹配」时挂出来，refimg 两个 tab 要有
+                # 参考图在盘。夹具走的是 happy path，伪造告警去点亮它们反而违背夹具的意义。
+                deferred |= {"vw-defect-warn", "vw-refimg-tab-new", "vw-refimg-tab-refs"}
             missing = sorted(set(static_ids) - set(dom_ids) - deferred)
             check("静态 testid 全部出现在活 DOM 里", not missing,
                   f"{len(static_ids)} 个声明，DOM 缺 {len(missing)}：{missing[:8]}"
@@ -206,6 +226,12 @@ def main():
             await cdp.go(uv_url)
             if not await cdp.wait("!!(window.__viewerReady && window.__V)", 45, 0.5):
                 raise TimeoutError("等待就绪超时：UV 页")
+            # 就绪 ≠ 渲染完：三问块要等 /api/uv 回来再进 DOM。原实现查得太早，
+            # 真机慢盘/CI 上会读到空态（12-05 实测：同一页面手工等 3s 就全在）。
+            for _ in range(80):
+                if await ev("!!document.querySelector('[data-testid=\"vw-uv-table\"]')"):
+                    break
+                await asyncio.sleep(0.25)
 
             dom_uv = json.loads(await ev(
                 "JSON.stringify([...document.querySelectorAll('[data-testid]')]"
@@ -241,9 +267,15 @@ def main():
             rows = await ev("document.querySelectorAll('[data-testid=\"vw-uv-row\"]').length")
             if (rows or 0) > 1:
                 await ev("document.querySelectorAll('[data-testid=\"vw-uv-row\"]')[1].click()")
-                await asyncio.sleep(1.0)
-                on = await ev("(document.querySelector('[data-testid=\"vw-uv-row\"].on')||{}).dataset"
-                              "?.i ?? null")
+                # 点行是「重渲染整页」，不是就地改 class——固定 sleep 跟渲染赛跑（12-05 实测
+                # 1.0s 不够，读到旧选中行）。改成轮询到预期选中出现为止。
+                on = None
+                for _ in range(40):
+                    on = await ev("(document.querySelector('[data-testid=\"vw-uv-row\"].on')||{}).dataset"
+                                  "?.i ?? null")
+                    if str(on) == "1":
+                        break
+                    await asyncio.sleep(0.25)
                 check("点 UV 表行切换三问块的选中读数", str(on) == "1", f"选中行 data-i={on}")
             else:
                 check("UV 表行数 ≥1（本资产只有一份读数，跳过点选）", (rows or 0) >= 1, f"{rows} 行")
@@ -272,6 +304,10 @@ def main():
                 await cdp.go(tex_url)
                 if not await cdp.wait("!!(window.__viewerReady && window.__V)", 45, 0.5):
                     raise TimeoutError("等待就绪超时：贴图页")
+                for _ in range(60):
+                    if await ev("!!document.querySelector('[data-testid=\"vw-tex-table\"]')"):
+                        break
+                    await asyncio.sleep(0.25)
 
                 dom_tex = json.loads(await ev(
                     "JSON.stringify([...document.querySelectorAll('[data-testid]')]"
@@ -283,9 +319,13 @@ def main():
                 trows = await ev("document.querySelectorAll('[data-testid=\"vw-tex-row\"]').length")
                 if (trows or 0) > 1:
                     await ev("document.querySelectorAll('[data-testid=\"vw-tex-row\"]')[1].click()")
-                    await asyncio.sleep(1.0)
-                    ton = await ev("(document.querySelector('[data-testid=\"vw-tex-row\"].on')||{}).dataset"
-                                   "?.i ?? null")
+                    ton = None
+                    for _ in range(40):
+                        ton = await ev("(document.querySelector('[data-testid=\"vw-tex-row\"].on')||{}).dataset"
+                                       "?.i ?? null")
+                        if str(ton) == "1":
+                            break
+                        await asyncio.sleep(0.25)
                     check("点贴图表行切换两问块的选中读数", str(ton) == "1", f"选中行 data-i={ton}")
                 else:
                     check("贴图表行数 ≥1（本资产只有一份读数，跳过点选）", (trows or 0) >= 1,
