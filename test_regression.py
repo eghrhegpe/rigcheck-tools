@@ -3610,13 +3610,38 @@ class TestHardcodedAssetName(unittest.TestCase):
         (tmp / "foo.py").write_text('X = "千恋万花-丛雨"\n', encoding="utf-8")
         self.assertEqual(tr.check_hardcoded_asset_name(tmp), [])
 
-    def test_registered_in_toollint_with_frozen_stock(self):
-        """规则必须真挂在 toollint 里，且存量名单覆盖整个当前实测——否则第一天就红。"""
-        import toollint_rules_baseline as trbase
+    def test_registered_in_toollint_with_frozen_literals(self):
+        """规则必须真挂在 toollint 里，且冻结清单覆盖整个当前实测——否则第一天就红。"""
+        import name_lint_baseline as nlbase
         src = (HERE / "toollint.py").read_text(encoding="utf-8")
         self.assertIn("check_hardcoded_asset_name", src)
-        stock = trbase.STOCK["hardcoded-asset-name"]
-        self.assertGreater(sum(stock.values()), 0)
+        self.assertIn("name_lint_verdict", src)
+        self.assertGreater(sum(sum(v.values()) for v in nlbase.FROZEN.values()), 0)
+
+    def test_freeze_is_by_literal_not_by_count(self):
+        """数据改名让**同一行**多匹配一个名字 → 不许报新增（这是按总数冻结的假红）。"""
+        import toollint_rules as tr
+        frozen = {"a.py": {"参考（旧注：和服 指反）": 1}}
+        hits = [("a.py", 7, "和服", "参考（旧注：和服 指反）")]
+        self.assertEqual(tr.name_lint_verdict(hits, frozen), ([], []))
+
+    def test_same_literal_twice_counts(self):
+        """同一条字面量多写一遍 = 新增（冻结的是次数，不是「这个文件里出现过」）。"""
+        import toollint_rules as tr
+        frozen = {"a.py": {"千恋万花-丛雨/绑定成品/x.glb": 1}}
+        hits = [("a.py", 7, "丛雨", "千恋万花-丛雨/绑定成品/x.glb"),
+                ("a.py", 9, "丛雨", "千恋万花-丛雨/绑定成品/x.glb")]
+        new, gone = tr.name_lint_verdict(hits, frozen)
+        self.assertEqual(len(new), 1)
+        self.assertEqual(new[0][1], 9)
+        self.assertEqual(gone, [])
+
+    def test_removed_literal_suggests_tightening(self):
+        import toollint_rules as tr
+        frozen = {"a.py": {"千恋万花-丛雨": 2}}
+        new, gone = tr.name_lint_verdict([("a.py", 3, "丛雨", "千恋万花-丛雨")], frozen)
+        self.assertEqual(new, [])
+        self.assertEqual(gone, [("a.py", "千恋万花-丛雨")])
 
 
 class TestTripoPipelineConfig(unittest.TestCase):
@@ -3891,13 +3916,107 @@ class TestCheckDefaultsDerived(unittest.TestCase):
         import target_pick as tp
         with self.assertRaises(SystemExit) as cm:
             tp.pick("first_multi_outfit", Path(tempfile.mkdtemp()))
-        self.assertIn("请显式指定 --asset", str(cm.exception))
+        self.assertIn("请显式", str(cm.exception))
+        self.assertIn("--asset", str(cm.exception))
 
     def test_scripts_have_no_literal_default_left(self):
         for fn in self.LEGACY:
             src = (HERE / fn).read_text(encoding="utf-8")
             self.assertNotIn('default="千恋万花', src, f"{fn} 还写着名字当默认值")
             self.assertIn('target_pick.pick("', src, f"{fn} 没走派生")
+
+class TestTargetPickPortability(unittest.TestCase):
+    """默认目标派生器的「歧义 / 跨工程」边界（docs/1017 §五）。
+
+    担心的是两件事，这里各钉两条：
+    - **歧义**：并列（两件零件数一样多）不许「取第一个」糊过去，必须报错让人选；
+    - **跨工程**：换库/换 cwd 时要么明确落在哪个库（env / 工具仓所在库优先），
+      要么报错并列出「找过哪」——绝不允许静默选到另一个库的资产。
+    """
+
+    def _lib(self, assets):
+        import json
+        import tempfile
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "_rigcheck" / "reports").mkdir(parents=True)
+        (tmp / "_rigcheck" / "reports" / "status.json").write_text(
+            json.dumps({"assets": assets}, ensure_ascii=False), encoding="utf-8")
+        return tmp
+
+    @staticmethod
+    def _a(d, outfits, objs):
+        return {"dir": d, "outfits": [{"name": n} for n in outfits],
+                "obj_by_outfit": [{"name": n, "obj_count": c} for n, c in objs],
+                "generations": []}
+
+    def test_env_root_wins(self):
+        import os
+        import target_pick as tp
+        lib = self._lib([self._a("某个库的资产", ["私服", "制服"], [("私服", 3)])])
+        old = os.environ.get(tp.ENV_ROOT)
+        os.environ[tp.ENV_ROOT] = str(lib)
+        try:
+            self.assertEqual(tp.pick("first_multi_outfit"), "某个库的资产")
+        finally:
+            if old is None:
+                os.environ.pop(tp.ENV_ROOT, None)
+            else:
+                os.environ[tp.ENV_ROOT] = old
+
+    def test_tool_repo_library_beats_cwd(self):
+        """工具仓住在库里时，cwd 在别的库也不换库（否则同一个检查件两天跑两个资产）。"""
+        import os
+        import target_pick as tp
+        other = self._lib([self._a("别的库的资产", ["私服", "制服"], [("私服", 9)])])
+        saved = os.getcwd()
+        old = os.environ.pop(tp.ENV_ROOT, None)
+        try:
+            os.chdir(other)
+            got = tp.pick("first_multi_outfit")
+            self.assertNotEqual(got, "别的库的资产")
+            self.assertEqual(tp.find_root(), tp.DEFAULT_ROOT)
+        finally:
+            os.chdir(saved)
+            if old is not None:
+                os.environ[tp.ENV_ROOT] = old
+
+    def test_tie_is_ambiguous_and_refused(self):
+        import target_pick as tp
+        lib = self._lib([self._a("甲", ["私服"], [("私服", 5)]),
+                         self._a("乙", ["私服"], [("私服", 5)])])
+        with self.assertRaises(SystemExit) as cm:
+            tp.pick("max_parts", lib)
+        msg = str(cm.exception)
+        self.assertIn("并列", msg)
+        self.assertIn("甲", msg)
+        self.assertIn("乙", msg)
+
+    def test_missing_snapshot_says_where_it_looked(self):
+        import os
+        import tempfile
+        import target_pick as tp
+        old = os.environ.pop(tp.ENV_ROOT, None)
+        try:
+            with self.assertRaises(SystemExit) as cm:
+                tp.pick("max_parts", Path(tempfile.mkdtemp()))
+            msg = str(cm.exception)
+            self.assertIn("找过", msg)
+            self.assertIn(tp.ENV_ROOT, msg)
+        finally:
+            if old is not None:
+                os.environ[tp.ENV_ROOT] = old
+
+    def test_tripo_config_drift_detects_stale_key(self):
+        """config 的键改名后没跟着改 = 那件资产永远不被跑，而表里看着还在。"""
+        import json
+        import tempfile
+        import tripo_pipeline as tp
+        lib = self._lib([self._a("当前资产", ["私服"], [("私服", 1)])])
+        cfg = lib / "_rigcheck" / "configs"
+        cfg.mkdir(parents=True)
+        (cfg / "tripo_pipeline.json").write_text(json.dumps(
+            {"assets": {"改名前的旧名": {"anim": {"src": "x.blend"}}}}), encoding="utf-8")
+        self.assertEqual(tp.drift(lib), ["改名前的旧名"])
 
 class TestRunCheckRegistry(unittest.TestCase):
     """`run.py check`：13 个「能落盘读数」的脚本终于有调用方（12-05）。

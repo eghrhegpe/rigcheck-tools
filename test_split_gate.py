@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""test_split_gate.py — split_gate 的判据钉住（docs/1004）
+"""test_split_gate.py — split_gate 的判据钉住（docs/1018）
 
 纯函数测试：不启 Blender、不读资产。每个用例只回答「哪种形态该过 / 该拦」。
 """

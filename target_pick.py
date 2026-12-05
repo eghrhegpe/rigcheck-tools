@@ -20,15 +20,46 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 DEFAULT_ROOT = Path(__file__).resolve().parent.parent      # _rigcheck 的上一级 = 资产库根
+ENV_ROOT = "RIGCHECK_ROOT"                                 # 换工作目录/换工程时显式指定
 
 PROFILES = {
     "first_multi_outfit": "第一件有 ≥2 套服装的资产（多服装页面主用例）",
     "max_parts": "零件数最多的一件（parts 页覆盖最全）",
     "multi_gen_single_outfit": "同一服装有 ≥2 生成源、且总共 ≤1 套服装（多生成源选择器）",
 }
+
+
+def find_root(start=None, max_up: int = 6):
+    """找资产库根，顺序固定：`RIGCHECK_ROOT` → 脚本所在库 → 从 cwd 往上找。
+
+    - 第一顺位是**显式**（换工程/换盘符的唯一正确做法）；
+    - 第二顺位是「工具仓住在库里」：`<lib>/_rigcheck/target_pick.py` → `<lib>` 有 status 就用它，
+      这样从任意 cwd 调用（CI、计划任务、别的目录）都落在同一个库，不会因为 cwd 换库；
+    - 第三顺位才是 cwd 向上：工具仓被单独 checkout、正对另一个库干活时的用法。
+    找不到返回 None，由调用方报错并列出「找过哪」——不猜。
+    """
+    env = os.environ.get(ENV_ROOT)
+    if env:
+        return Path(env)
+    if start is None and _has_status(DEFAULT_ROOT):
+        return DEFAULT_ROOT
+    p = Path(start or os.getcwd()).resolve()
+    for _ in range(max_up):
+        if _has_status(p):
+            return p
+        if p.parent == p:
+            break
+        p = p.parent
+    return None
+
+
+def _has_status(root: Path) -> bool:
+    return any((root / c).is_file() for c in
+               (Path("_rigcheck") / "reports" / "status.json", Path("reports") / "status.json"))
 
 
 def _status_path(root) -> Path:
@@ -40,7 +71,7 @@ def _status_path(root) -> Path:
 
 
 def load(root=None):
-    p = _status_path(root or DEFAULT_ROOT)
+    p = _status_path(root or find_root() or DEFAULT_ROOT)
     try:
         doc = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -67,17 +98,24 @@ def _gen_per_outfit(a) -> dict:
 
 
 def pick(profile: str, root=None) -> str:
-    """按 `profile` 从 status 派生默认资产名；派生不出就抛 SystemExit（让调用方显式指定）。"""
+    """按 `profile` 从 status 派生默认资产名；派生不出/有并列就抛 SystemExit（不猜）。"""
     if profile not in PROFILES:
         raise SystemExit(f"未知 profile {profile!r}；可用：{'、'.join(PROFILES)}")
     assets = load(root)
     if not assets:
-        raise SystemExit(f"没读到 status.json（{_status_path(root or DEFAULT_ROOT)}）——"
-                         "无法派生默认资产，请显式指定 --asset")
+        looked = root if root else (find_root(), DEFAULT_ROOT)
+        raise SystemExit(f"没读到 status.json（找过：{looked}）——"
+                         f"无法派生默认资产，请显式 `--asset <资产目录名>`，或设 {ENV_ROOT}=<资产库根>")
     if profile == "first_multi_outfit":
         hit = next((a for a in assets if len(_outfits(a)) >= 2), None)
     elif profile == "max_parts":
-        hit = max(assets, key=_parts) if any(_parts(a) for a in assets) else None
+        # 并列 = 歧义，不许用「取第一个」把它糊过去（改数据时会让默认目标无声漂移）
+        best = max((_parts(a) for a in assets), default=0)
+        tops = [a for a in assets if best and _parts(a) == best]
+        if len(tops) > 1:
+            raise SystemExit("零件数并列最多：" + "、".join(a.get("dir") for a in tops) +
+                             " —— 有歧义，请显式 `--asset`")
+        hit = tops[0] if tops else None
     else:                                      # multi_gen_single_outfit
         hit = next((a for a in assets
                     if len(_outfits(a)) <= 1 and max(_gen_per_outfit(a).values() or [0]) >= 2), None)
@@ -87,9 +125,24 @@ def pick(profile: str, root=None) -> str:
     return hit.get("dir")
 
 
+def explain(profile: str, root=None) -> str:
+    """给人看的一行：选谁、为什么、有没有候选并列（换库后第一件事就是跑它）。"""
+    assets = load(root)
+    chosen = pick(profile, root)
+    if profile == "first_multi_outfit":
+        n = sum(1 for a in assets if len(_outfits(a)) >= 2)
+        why = f"assets[] 顺序里第一件 ≥2 服装（共 {n} 件满足）"
+    elif profile == "max_parts":
+        why = f"分件数最大（{_parts(next(a for a in assets if a.get('dir') == chosen))} 件）"
+    else:
+        why = "≤1 套服装且同服装 ≥2 生成源"
+    return f"{profile:24s} → {chosen}   [{why}]"
+
+
 if __name__ == "__main__":
     import sys
     from rigcheck_util import ensure_utf8_stdio as _u8
     _u8()
+    print(f"root={find_root() or DEFAULT_ROOT}（{ENV_ROOT} 可覆盖）")
     for prof in (sys.argv[1:] or list(PROFILES)):
-        print(f"{prof:26s} → {pick(prof)}   （{PROFILES[prof]}）")
+        print(explain(prof))

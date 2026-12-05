@@ -43,6 +43,39 @@ def cfg(asset: str, name: str, path: Path | None = None) -> dict:
     return got[asset]
 
 
+def _config_path(root=None) -> Path:
+    """`<root>/_rigcheck/configs/tripo_pipeline.json` 优先，其次工具仓自带那份。
+
+    跨工程时 config 跟着库走：换一个库就该读那个库的表，而不是实现脚本所在库的表。
+    """
+    if root is not None:
+        cand = Path(root)
+        if cand.name == "_rigcheck":
+            cand = cand / "configs" / "tripo_pipeline.json"
+        else:
+            cand = cand / "_rigcheck" / "configs" / "tripo_pipeline.json"
+        if cand.is_file():
+            return cand
+    return CONFIG
+
+
+def drift(root=None) -> list:
+    """config 里有、`status.json` 里没有的资产键 = 改名/删件后**静默不跑**的那一腿。
+
+    跨工程最阴的一种失效：脚本按 `--asset <全名>` 取配置，旧键永远不会被读到，
+    于是那件资产「看起来在表里、其实每次都被跳过」——不报错，也没有读数。
+    """
+    keys = set(load(_config_path(root)))
+    try:
+        import target_pick
+        dirs = {a.get("dir") for a in target_pick.load(root or Path(__file__).resolve().parent.parent)}
+    except Exception:
+        return []
+    if not dirs:
+        return []                       # 没有快照就无从判断，跳过（不误红）
+    return sorted(keys - dirs)
+
+
 if __name__ == "__main__":
     # 排查用：不带参数就打印两腿的资产清单（名字只在数据里，代码里没有）
     import sys

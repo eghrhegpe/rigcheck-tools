@@ -527,7 +527,8 @@ def check_silent_broad_except(here: Path):
 # ---------------------------------------------------------------- 规则 25（P2）
 # 「该派生的」与「该冻结的」分开（docs/773 轴 2：498 处硬编码里两类混在一起）
 NAME_LINT_SKIP = {"readout_fp_baseline.py",    # 冻结基线：它就是「某时刻的名字快照」，本意如此
-                  "reports_root_baseline.py"}  # 同上（账仓根冻结名单）
+                  "reports_root_baseline.py",  # 同上（账仓根冻结名单）
+                  "name_lint_baseline.py"}     # 规则 25 自己的冻结清单（按字面量，docs/1017 §七）
 # 帮助/说明文案：这类字面量是写给人看的例子（`--outfit` 的 help 里举「私服/校服」），
 # 不参与判定，也不算数据耦合——判它们只会逼人把说明改成空洞的话。
 PROSE_KWARGS = {"help", "description", "epilog", "metavar", "usage", "title", "caption"}
@@ -624,5 +625,36 @@ def check_hardcoded_asset_name(here: Path):
             line = lines[no - 1] if 0 <= no - 1 < len(lines) else ""
             if ESC in line:
                 continue
-            hits.append((p.name, no, hit))
+            hits.append((p.name, no, hit, val))
     return sorted(hits)
+
+
+def name_lint_verdict(hits, frozen):
+    """按**字面量计数**冻结，不按「每文件 N 处」（docs/1017 §七）。
+
+    为什么不能按每文件总数：名字表从 `status.json` 派生，数据一改名/加服装，存量代码里
+    的旧字面量会突然多匹配一个名字（实测：`obj_facing.py` 里那条「和服 指反」的历史注记，
+    数据加了「和服」就让它从 1 处变 2 处）——按总数冻结就会对着一行没动过的代码报红。
+    这是「判据随数据变」的假红，比漏报更伤信任：人会直接把规则加白。
+
+    口径：`{文件: {字面量: 允许次数}}`。原样保留即不红；多出来的那处、改过的字面量、
+    新写的一条都算新增；少了的进 `gone`（提示收紧名单）。
+    返回 (新增[(file, line, literal)], 已消失[(file, literal)])。
+    """
+    allow = frozen or {}
+    used = {}
+    new = []
+    for f, no, _name, lit in hits:
+        cap_map = allow.get(f) or {}          # 显式兜底：allow 里存了 None 也不炸
+        cap = cap_map.get(lit, 0)
+        n = used.get((f, lit), 0)
+        if n < cap:
+            used[(f, lit)] = n + 1
+            continue
+        new.append((f, no, lit))
+    got = {}
+    for f, no, _name, lit in hits:
+        got[(f, lit)] = got.get((f, lit), 0) + 1
+    gone = [(f, lit) for f, lits in allow.items() for lit, cap in lits.items()
+            if got.get((f, lit), 0) < cap]
+    return new, sorted(gone)

@@ -1619,8 +1619,6 @@ def run(root: Path, here: Path) -> int:
          trules.check_asset_ptr_canonical(root)),
         ("silent-broad-except", "静默吞未知异常（except Exception 后仅 pass/continue）只罚增量，R43-F5",
          trules.check_silent_broad_except(here)),
-        ("hardcoded-asset-name", "脚本代码字面量里写死资产名/服装名（该从 status 派生，改名会静默失效；docs/773 轴 2）",
-         trules.check_hardcoded_asset_name(here)),
     ]
     for key, why, hits in r38:
         stock = dict(trbase.STOCK.get(key) or {})
@@ -1641,6 +1639,41 @@ def run(root: Path, here: Path) -> int:
             print(f"· toollint/{key} 名单可下调：{', '.join(down)}"
                   "（实际低于名单值 → 改小 toollint_rules_baseline.STOCK）")
         print(f"toollint/{key}：新增 {new_n} / 存量 {stock_n}")
+    # ── 例外表的键必须还是当前资产（改名/删件后那一腿静默不跑，docs/1017 §五）──
+    try:
+        import tripo_pipeline as _tpipe
+        drift = _tpipe.drift(here)
+    except Exception:
+        drift = []
+    if drift:
+        rc = 1
+        print(f"× configs/tripo_pipeline.json 有 {len(drift)} 个键不是当前资产"
+              "（按全名取配置 → 旧键永远读不到，那件看起来在表里、其实每次都被跳过）：")
+        for k in drift:
+            print(f"   - {k}")
+    print(f"toollint/tripo-config：漂移 {len(drift)}")
+
+    # ── 规则 25：写死资产名（按**字面量**冻结，docs/1017 §七）──
+    # 不用「每文件 N 处」的总数口径：名字表从 status 派生，数据一改名，存量代码的旧字面量
+    # 会突然多匹配一个名字，总数就变——会对着一行没动过的代码报红（实测 obj_facing 的「和服」注记）。
+    import name_lint_baseline as nlbase
+    hl = trules.check_hardcoded_asset_name(here)
+    new_h, gone_h = trules.name_lint_verdict(hl, nlbase.FROZEN)
+    if new_h:
+        rc = 1
+        print(f"× 脚本代码字面量里新写死资产名/服装名 {len(new_h)} 处"
+              "（该从 status 派生，改名会静默失效；docs/773 轴 2）：")
+        for f, no, lit in new_h[:20]:
+            print(f"   - {f}:{no}  「{lit[:60]}」")
+        if len(new_h) > 20:
+            print(f"   …… 其余 {len(new_h) - 20} 处略")
+        print("   改法三选一：搬进数据（configs/*.json 或 asset.json）/ 改成从 status 派生 / "
+              "确属冻结件就加 `# name-ok: 理由`")
+    if gone_h:
+        print(f"· 规则 25 名单可收紧 {len(gone_h)} 条（字面量已不在或次数变少 → 改小 name_lint_baseline.FROZEN）：")
+        for f, lit in gone_h[:8]:
+            print(f"   - {f}  「{lit[:50]}」")
+    print(f"toollint/hardcoded-asset-name：新增 {len(new_h)} / 冻结 {sum(sum(v.values()) for v in nlbase.FROZEN.values())}")
     return rc
 
 
