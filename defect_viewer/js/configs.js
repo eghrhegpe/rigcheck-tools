@@ -145,13 +145,13 @@ export const BAND5 = BAND_NAMES_JUDGE;
 export const UV_Q = [
   { key: 'method', code: 'check_method', testid: 'vw-uv-q-method',
     title: '① 取色方式 · 能不能直接在这套 UV 上取色',
-    ask: '看 vt（有没有 UV）与岛数。岛数只决定「用哪种取色法」，不是质量分。' },
+    ask: '看有没有 UV、岛数多少。岛数只决定用哪种取色法，不是质量分。' },
   { key: 'quality', code: 'check_quality', testid: 'vw-uv-q-quality',
     title: '② 清晰度 · 贴到人身上会不会糊',
-    ask: '看低密度岛合计占表面的面积与大岛最糊 px/m；岛数多少本身不算红线。' },
+    ask: '看会糊的岛占多少表面、最大的岛最糊多少；岛数多少本身不是问题。' },
   { key: 'cost', code: 'check_cost', testid: 'vw-uv-q-cost',
     title: '③ 贴图成本 · 占多少显存、几张图',
-    ask: '看材质数（≈draw call）、总 texel→显存(RGBA8)、贴图边长是否 2 的幂。' },
+    ask: '看材质数、贴图像素和显存；贴图边长要合规。' },
 ];
 export const UV_DISPOSE = {
   NO_UV: '零 UV → 当前件没有 UV 可贴图。单网格走 S3.5a 网页 Smart UV（Save 后导出 UV-only 件），拆分件直接 S3.5b（602/730）。',
@@ -211,8 +211,8 @@ export const texDispose = code => (code in TEX_DISPOSE ? TEX_DISPOSE[code]
    旧版热区按「相对中位数比值」着色（<0.08 红 / <0.15 橙），在 median 6.5 万 px/m 的件上
    把 6,936px/m（会糊线的 13.9 倍）判成橙色临界——同页岛分色图判蓝=富余，两张图互相打脸。 */
 export const UV_HOT_COLORS = { blur: '#e24b4a', ample: '#ba7517', rich: '#378add', over: '#7bd88f' };
-export const UV_HOT_LEGEND = { blur: `会糊 <${UV_BLUR_PX_PER_M}`, ample: `临界 <${UV_AMPLE_PX_PER_M}`,
-  rich: `富余 <${UV_OVER_PX_PER_M}`, over: `过密 ≥${UV_OVER_PX_PER_M}` };
+export const UV_HOT_LEGEND = { blur: `会糊 <${UV_BLUR_PX_PER_M} px/m`, ample: `临界 <${UV_AMPLE_PX_PER_M} px/m`,
+  rich: `富余 <${UV_OVER_PX_PER_M} px/m`, over: `过密 ≥${UV_OVER_PX_PER_M} px/m` };
 
 /* ①方法轨在存量件上是常量（16/16 份读数 SAMPLE_FORBIDDEN：Tripo 件最低 404 岛 vs 闸门 200）。
    判词本身仍由探针给，这里只换「下一步」的呈现口径——别对已带生成端贴图的交付件喊去重做取色。 */

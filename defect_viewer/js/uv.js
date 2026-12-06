@@ -172,6 +172,7 @@ export function createUvPane(ctx) {
       const png = '/' + jpath.replace(/\.json$/, '.png');
       const t = ab.totals || {};
       const dens = (ab.density_median_4k_px_per_cm != null) ? ab.density_median_4k_px_per_cm : '—';
+      const densPm = typeof dens === 'number' ? Math.round(dens * 100).toLocaleString() : '—';
       const shells = (ab.shells || []).slice();
       const top = shells.slice(0, 8);
       const frags = shells.filter(s => (s.flags || []).includes('FACE_FRAGMENT_SHELL'))
@@ -179,16 +180,17 @@ export function createUvPane(ctx) {
       const flagLabel = f => ({ MANY_ISLANDS_SMALL: '岛多而小', FACE_FRAGMENT_SHELL: '上部碎块' })[f] || f;
       const hasFlags = top.some(s => (s.flags || []).length);
       const hasDensity = top.some(s => s.density_rel_median != null && Math.abs(s.density_rel_median - 1) > 0.02);
-      const row = s => `<tr><td>#${s.shell}</td><td>${(s.area3_share * 100).toFixed(2)}%</td>
+      const row = s => `<tr class="uv-area-row" data-shell="${s.shell}" tabindex="0"
+          aria-label="连通块 ${s.shell}，点击在 3D 里高亮" title="点击在 3D 里高亮这个连通块"><td>#${s.shell}</td><td>${(s.area3_share * 100).toFixed(2)}%</td>
           <td>${(s.uv_footprint_share * 100).toFixed(2)}%</td>
           ${hasDensity ? `<td>${s.density_rel_median == null ? '—' : Number(s.density_rel_median).toFixed(2) + '×'}</td>` : ''}
           <td>${s.uv_islands}</td>${hasFlags ? `<td>${(s.flags || []).map(flagLabel).join('、') || ''}</td>` : ''}</tr>`;
       return `<div class="uv-area-item" data-i="${k}" ${k ? 'hidden' : ''}>
-      <h4>${esc(outfitTag(ab))} <span class="dim">${t.shells ?? '—'} 个连通块 · ${t.uv_islands ?? '—'} 个 UV 岛 · 中位 ${dens} px/cm（4K）</span></h4>
+      <h4>${esc(outfitTag(ab))} <span class="dim">${t.shells ?? '—'} 个连通块 · ${t.uv_islands ?? '—'} 个 UV 岛 · 整件密度中位 ${densPm} px/m（4K）</span></h4>
       <div class="uv-area-legend" data-testid="vw-uv-area-legend" hidden>颜色越暖，3D 面积越大；红色是上部碎块候选。</div>
       <button type="button" class="uv-resbar-i" data-open-area3d="${k}" data-testid="vw-uv-area3d-open"
         title="在 3D 里看这份面积分配的连通块着色，与下表同源">在 3D 里看 →</button>
-      <div class="uv-area-note">按占 3D 面积排序；编号对应 3D 里的连通块。</div>
+      <div class="uv-area-note">按占 3D 面积排序；编号对应 3D 连通块，点行可高亮。整件密度按连通块算，和判读页的岛级密度不是同一把尺。</div>
       <img class="uv-area-img" data-testid="vw-uv-area-img" src="${esc(png)}" width="520"
         alt="连通块三视图：每个 0.1mm 焊后连通块一色，蓝小黄大，上部碎块候选标红">
       <table class="pt uv-tbl"><tr><th>连通块</th><th>占 3D 面积</th><th>占 UV</th>${hasDensity ? '<th>密度倍率</th>' : ''}<th>UV 岛</th>${hasFlags ? '<th>提示</th>' : ''}</tr>
@@ -273,7 +275,7 @@ export function createUvPane(ctx) {
       const cc = UV_CODE_CLASS[x.verdict_code] || 'warn';
       return `<tr data-testid="vw-uv-row" data-i="${i}" class="${i === _uvSel ? 'on' : ''}" tabindex="0"
           aria-label="${esc(x.file || '')} 的 UV 读数，结论 ${esc(codeLabel(x.verdict_code))}，回车选为判读件">
-        <td>${esc(x.file || '?')}${isPtr(x) ? ' <b>指针</b>' : ''}</td>
+        <td>${esc(x.file || '?')}${isPtr(x) ? ' <b>默认件</b>' : ''}</td>
         <td>${num(x.uv_islands)}</td><td>${num(s.median, 1)}</td>
         <td>${num(s.blurred_lt500)}（${s.blur_area_pct ?? '—'}%）</td>
         <td>${num(s.worst_major, 1)}</td>
@@ -286,7 +288,7 @@ export function createUvPane(ctx) {
       <h4>可选版本 · 先选版再判读 <span class="dim">${esc(outfit || '全服装')} · ${rows.length} 版</span></h4>
       <div class="uv-objsrc-note">先定一版 UV 产物，判读页只读它。贴图默认 2K；4K 只给特写、贴图迁移或对照。</div>
       <table class="pt uv-tbl" data-testid="vw-uv-table"><tr>
-        <th>版本</th><th>UV 岛</th><th>岛密度中位</th><th>低密度岛</th><th>大岛最糊</th>
+        <th>版本</th><th>UV 岛</th><th>岛级密度中位 (px/m)</th><th>低密度岛</th><th>大岛最糊 (px/m)</th>
         <th>贴图</th><th>材质数</th><th>显存</th><th>结论</th><th></th></tr>
         ${bodyRows}</table>
     </section>`;
@@ -326,6 +328,16 @@ export function createUvPane(ctx) {
     body.querySelectorAll('[data-open-area3d]').forEach(b => {
       b.onclick = () => { const ab = _areaScoped[+b.dataset.openArea3d]; if (ab) ctx.openArea3DPreview?.(ab); };
     });
+    body.querySelectorAll('.uv-area-item').forEach(item => {
+      const ab = _areaScoped[+item.dataset.i];
+      item.querySelectorAll('tr[data-shell]').forEach(tr => {
+        const open = () => { if (ab) ctx.openArea3DPreview?.(ab, +tr.dataset.shell); };
+        tr.onclick = open;
+        tr.onkeydown = e => {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); }
+        };
+      });
+    });
   }
 
   /* 判读页顶部资源导航条（2026-12-04）：默认进页只看得到 S5 三问，S3.5 桥接完成度与
@@ -334,15 +346,17 @@ export function createUvPane(ctx) {
      口径：数字一律取自 s35.label 与 uv.area_budgets（与子 tab 同源），不另算一份。 */
   function resourceBar(s35, uv, outfit) {
     const nArea = scopeRows(uv.area_budgets || [], outfit).rows.length;
+    const nVer = scopeRows((uv.reports || []).filter(x => uvReadKind(x) === 'threeq'), outfit).rows.length;
     const s35Txt = s35?.label || '未登记';
     const m = /^(\d+)\/(\d+) 已通过$/.exec(s35Txt);
     const cls = !m ? 'off' : (m[1] === m[2] ? 'ok' : 'warn');
+    const s35Disp = m ? `${m[1]}/${m[2]} 项已过` : s35Txt;
     return `<div class="uv-resbar" data-testid="vw-uv-resource-bar">
       <span class="uv-resbar-t">当前服装（${esc(outfit || '未选')}）UV 资源</span>
       <button type="button" class="uv-resbar-i ${cls}" data-gototab="bridge" data-testid="vw-uv-resbar-s35"
-        title="切到 S3.5 桥接 tab 看逐项检查">S3.5 桥接 <b>${esc(s35Txt)}</b> →</button>
-      <button type="button" class="uv-resbar-i ${nArea ? 'ok' : 'off'}" data-gototab="area"
-        data-testid="vw-uv-resbar-area" title="切到选版 tab 看 GLB 三问读数件、面积预算图与 uv_peek 源读数">选版 <b>${nArea ? nArea + ' 份面积预算' : '无面积预算'}</b> →</button>
+        title="切到 S3.5 桥接 tab 看贴图前检查">贴图前检查 <b>${esc(s35Disp)}</b> →</button>
+      <button type="button" class="uv-resbar-i ${nVer ? 'ok' : (nArea ? 'ok' : 'off')}" data-gototab="area"
+        data-testid="vw-uv-resbar-area" title="切到选版 tab 看可选版本、面积分配与生成源读数">选版 <b>${nVer ? nVer + ' 版可选' : (nArea ? nArea + ' 份面积读数' : '无读数')}</b> →</button>
       <button type="button" class="uv-resbar-i" data-open-uv3d="1" data-testid="vw-uv-resbar-3d"
         title="就地借单例视口展开白模 3D，自动加载当前服装/生成源下的智能 UV OBJ 并切 UV 密度模式；可转可看 2D 岛联动，不跳变体页">3D 密度预览 →</button>
       <span class="uv-resbar-branch" data-testid="vw-uv-branch-note"
@@ -451,7 +465,7 @@ export function createUvPane(ctx) {
     const texRes = /4096/.test(texDesc) ? '4K' : /2048/.test(texDesc) ? '2K' : (texDesc || '无');
     const plain = {
       method: c0 => c0.code === 'SAMPLE_FORBIDDEN'
-        ? `岛数 ${fmt(r.uv_islands)}，超过 200 的采样线；这套 UV 不做网页本地取色，贴图由生成端提供。`
+        ? `岛数 ${fmt(r.uv_islands)}，超过 200 的采样上限；这套 UV 不做网页本地取色，贴图由生成端提供。`
         : c0.code === 'NO_UV' ? '这件没有 UV，暂时不能进入贴图。'
         : '这套 UV 可以直接进入取色和贴图。',
       quality: () => (isl.blurred_lt500 || 0) === 0
@@ -486,10 +500,11 @@ export function createUvPane(ctx) {
           <span class="uv-gauge-dot worst" style="left:${pos(worst)}%;background:${bandColor(worst)}" title="大岛最糊 ${fmt(worst, 1)} px/m"></span>
         </div>
         <div class="uv-gauge-meta">
-          <span class="med" style="color:${bandColor(med)}">中位 <b style="color:${bandColor(med)}">${fmt(med, 1)}</b> px/m</span>
+          <span class="med" style="color:${bandColor(med)}">岛级中位 <b style="color:${bandColor(med)}">${fmt(med, 1)}</b> px/m</span>
           <span class="worst" style="color:${bandColor(worst)}">大岛 <b style="color:${bandColor(worst)}">${fmt(worst, 1)}</b> px/m</span>
           <span>会糊 &lt;${blur} · 临界 ${blur}–${ample} · 富余 ${ample}–${over} · 过密 ≥${over}</span>
         </div>
+        <div class="uv-gauge-note">过密只说明像素有富余，不代表糊；成本看 ③。</div>
       </div>`;
     })();
 
@@ -503,22 +518,22 @@ export function createUvPane(ctx) {
       const tiles = {
         method: [
           tile('UV 顶点', fmt(r.vt), ''),
-          tile('UV 岛 / 采样线 ' + UV_ISLAND_GATE, fmt(r.uv_islands), '',
+          tile('UV 岛 / 采样上限 ' + UV_ISLAND_GATE, fmt(r.uv_islands), '',
             r.uv_islands > UV_ISLAND_GATE ? 'warn' : 'ok'),
-          tile('材质', r.materials ?? '—', '个'),
+          tile('材质数', r.materials ?? '—', '个'),
         ],
         quality: [
-          tile('岛密度中位', fmt(isl.median, 1), 'px/m', bandTone(isl.median)),
+          tile('岛级密度中位', fmt(isl.median, 1), 'px/m', bandTone(isl.median)),
           tile('大岛最糊', fmt(isl.worst_major, 1), 'px/m', bandTone(isl.worst_major)),
           tile('低密度岛', fmt(isl.blurred_lt500), `个 / ${isl.blur_area_pct ?? '—'}%`,
             (isl.blurred_lt500 || 0) === 0 ? 'ok' : 'warn'),
-          tile('密度极差', fmt(td.spread_x, 1), '倍'),
+          tile('最密/最疏差', fmt(td.spread_x, 1), '倍'),
         ],
         cost: [
           tile('贴图', texRes, `${r.textures ?? 1} 张`),
-          tile('贴图总像素', r.total_texels == null ? '—' : (r.total_texels / 1e6).toFixed(1), 'M'),
+          tile('贴图像素', r.total_texels == null ? '—' : (r.total_texels / 1e4).toLocaleString(undefined, { maximumFractionDigits: 0 }), '万'),
           tile('显存', fmt(r.vram_mb, 1), 'MB'),
-          tile('尺寸 / 退化面', r.pot_ok == null ? '—' : (r.pot_ok ? '合规' : '不合规'), ' / ' + (r.degenerate_tri ?? '—') + ' 个',
+          tile('尺寸 / 零面积三角', r.pot_ok == null ? '—' : (r.pot_ok ? '合规' : '不合规'), ' / ' + (r.degenerate_tri ?? '—') + ' 个',
             r.pot_ok === false ? 'warn' : ''),
         ],
       }[q.key].join('');
@@ -528,8 +543,7 @@ export function createUvPane(ctx) {
          <div class="uv-map-note uv-map-missing" hidden>岛分色图不在盘，密度数字仍可读。</div>
          <div class="uv-map-note">${r.uvmap_note ? '⚠ ' + esc(r.uvmap_note) + '。' : ''}
            这张图按<b>岛级密度</b>上色，不是贴图内容；颜色越暖，贴上去越容易糊。</div>`
-        : `<div class="uv-map-note uv-map-missing" data-testid="vw-uv-map-absent">没有岛分色图（PNG 不进库是常态，换机器尤其如此）——
-           <b>不是「本资产没有密度读数」</b>。要目检就重跑带 <code>--uvmap</code> 的那条命令。</div>`);
+        : `<div class="uv-map-note uv-map-missing" data-testid="vw-uv-map-absent">这版没有岛分色图，密度数字仍可读。</div>`);
       const actionable = !['PASS', 'OK', 'SAMPLE_OK', 'SAMPLE_FORBIDDEN'].includes(c.code);
       return `<section class="uv-q ${cls}" data-testid="${q.testid}">
       <div class="uv-q-head">
@@ -549,17 +563,17 @@ export function createUvPane(ctx) {
       `${resourceBar(s35, uv, outfit)}
      ${skipNote}
      <div class="uv-read-current" data-testid="vw-uv-current">
-       <span class="uv-rc-l">判读件</span><b>${esc(stemOf(r))}.glb</b>${isPtr(r) ? ' <span class="bg">指针</span>' : ''}
+       <span class="uv-rc-l">正在判读</span><b>${esc(stemOf(r))}.glb</b>${isPtr(r) ? ' <span class="bg">默认件</span>' : ''}
        <span class="dim">本服装 ${rs.length} 版 · 换版去「选版」</span>
        <button type="button" data-testid="vw-uv-goto-source">换版 →</button>
      </div>
      <div class="uv-verdict" data-testid="vw-uv-verdict">
        <span class="uv-chip ${UV_CODE_CLASS[r.verdict_code] || 'warn'}" title="判据码 ${esc(r.verdict_code || '—')}">${esc(codeLabel(r.verdict_code))}</span>
-       <span class="uv-verdict-text">${esc(r.verdict_code === 'PASS' ? '观感与成本均无红线' : (r.verdict || '—'))}</span>
+       <span class="uv-verdict-text">${esc(r.verdict_code === 'PASS' ? '清晰度和成本都没问题' : (r.verdict || '—'))}</span>
        <span class="uv-stage-tag st-s5" data-testid="vw-uv-stage-s5">S5 本地判据</span>
        ${revBad ? '<span class="uv-rev bad">判据版本过旧，建议重跑</span>' : ''}
      </div>
-       ${switched ? `<div class="uv-ptrnote" data-testid="vw-uv-ptrnote">指针件 <b>${esc(want)}.glb</b> 本身没有贴图，
+       ${switched ? `<div class="uv-ptrnote" data-testid="vw-uv-ptrnote">默认件 <b>${esc(want)}.glb</b> 本身没有贴图，
        已自动切到带贴图的 <b>${esc(stemOf(r))}.glb</b>。</div>` : ''}
      <div class="uv-read-split">
      <section class="uv-3d-card" data-testid="vw-uv-3d-card">

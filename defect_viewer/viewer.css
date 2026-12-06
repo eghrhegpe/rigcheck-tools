@@ -768,6 +768,7 @@
     border-radius:50%; border:2px solid #0b121b; box-shadow:0 0 0 1px #ffffff88; }
   .uv-gauge-dot.med { background:#8fe3ff; }
   .uv-gauge-dot.worst { background:#ffb347; }
+  .uv-gauge-note { font-size:10px; color:var(--dim); margin-top:3px; }
   .uv-gauge-meta { display:flex; gap:6px 12px; flex-wrap:wrap; font-size:9px; color:var(--dim);
     line-height:1.4; }
   .uv-gauge-meta b { color:var(--tx); font-weight:600; font-variant-numeric:tabular-nums; }
@@ -813,6 +814,9 @@
   .uv-area h4 .dim { font-size:10px; font-weight:400; }
   .uv-area-img[hidden], .uv-map[hidden], .uv-area-legend[hidden] { display:none; }
   .uv-area-more, .uv-area-note { font-size:10px; color:var(--dim); margin:4px 0 0; }
+  .uv-area-row { cursor:pointer; }
+  .uv-area-row:hover td { background:#152232; }
+  .uv-area-row:focus-visible { outline:1px solid #378add; outline-offset:-1px; }
   .uv-objsrc-more summary { cursor:pointer; color:#8fb7d8; font-size:11px; margin:6px 0; }
   .uv-area-legend { font-size:11px; line-height:1.5; color:#9fc0e8; margin:6px 0 0; }
   .uv-area-img { display:block; margin:8px 0 4px; border:1px solid var(--line); border-radius:9px;

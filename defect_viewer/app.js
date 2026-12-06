@@ -248,10 +248,24 @@ async function openUVDensityPreview() {
   $('uv3dHost')?.scrollIntoView({ block: 'nearest' });
 }
 
+/* 面积壳色/行高亮：只读 D.shells 的权威色（area3d_build 已按 JSON 出好），
+   行点击只把选中壳覆成亮黄，不改判据、不重算份额。 */
+function paintAreaShells(focusShell = null) {
+  if (!area3dAttr || !D || !Array.isArray(D.vertex_shell) || !Array.isArray(D.shells)) return;
+  const arr = area3dAttr.array, tmp = new THREE.Color();
+  for (let i = 0; i < D.n_verts; i++) {
+    const sh = D.shells[D.vertex_shell[i]];
+    tmp.set(sh?.frag ? '#ff4d4f' : (sh?.color || '#607086'));
+    if (focusShell != null && D.vertex_shell[i] === focusShell) tmp.set('#ffd166');
+    arr[i * 3] = tmp.r; arr[i * 3 + 1] = tmp.g; arr[i * 3 + 2] = tmp.b;
+  }
+  area3dAttr.needsUpdate = true;
+}
+
 /* 12-04 P1：面积预算「3D 实时看」——就地借同一单例视口，把静态三视换成可转的壳色模型。
    壳色只读 uv_area_budget 的权威 JSON（/api/area3d），不在这里重算密度/份额。
    找不到与这份预算同名的登记 OBJ 就安静退回，不拿别的版本冒充。 */
-async function openArea3DPreview(rec) {
+async function openArea3DPreview(rec, focusShell = null) {
   const dir = curAsset?.dir;
   if (!dir || !rec) return;
   // 12-04：入参是 UV 页按当前服装过滤后的预算对象。旧口径传 mtime 序号，
@@ -286,8 +300,10 @@ async function openArea3DPreview(rec) {
   setVMode('clay', true);   // 壳色走 area3d 自己的 attr，不继承上一眼 UV 密度的模式/按钮高亮
   const nm = $('uvArea3dName'), mt = $('uvArea3dMeta');
   if (nm) nm.textContent = base.replace(/\.obj$/i, '');
-  if (mt) mt.textContent = `${D.n_shells ?? '—'} 壳 · ${(D.n_tris || 0).toLocaleString()} 面 · 壳色来自 uv_area_budget JSON`;
+  if (mt) mt.textContent = `${D.n_shells ?? '—'} 个连通块 · ${(D.n_tris || 0).toLocaleString()} 面`
+    + (focusShell == null ? '' : ` · 高亮 #${focusShell}`);
   applySurface();
+  paintAreaShells(focusShell);
   setAreaView('front');
   requestAnimationFrame(resize);
   $('uvArea3dHost')?.scrollIntoView({ block: 'nearest' });
@@ -1274,7 +1290,7 @@ const makeUvCtx = () => ({ $, curAsset: () => curAsset, metas: () => metas, DATA
   curOutfit: () => curOutfit, noAsset, hdrAge, vlog, drawUV: () => drawUV(), bandLabel: b => bandLabel(b),
   setUvTab: k => setPageTab(k),   // 12-04：S3.5「定位权威源」从桥接 tab 切到判读 tab
   openUVDensityPreview: () => openUVDensityPreview(),   // 12-04 P0：判读页就地 3D 密度预览
-  openArea3DPreview: i => openArea3DPreview(i) });      // 12-04 P1：源选版就地 3D 面积壳色
+  openArea3DPreview: (i, shell) => openArea3DPreview(i, shell) });      // 12-04 P1：源选版就地 3D 面积壳色
 const makeTexCtx = () => ({ $, curAsset: () => curAsset, curOutfit: () => curOutfit,
   noAsset, hdrAge, vlog });
 renderUVPane = createUvPane(makeUvCtx()).renderUVPane;
@@ -3548,13 +3564,8 @@ function applyData() {
   // 碎壳按 PNG 同款标红。不在这里重算份额——判据只有 CLI 那一份。
   if (D.generated_kind === 'area3d' && Array.isArray(D.vertex_shell) &&
       D.vertex_shell.length === D.n_verts && Array.isArray(D.shells)) {
-    const ac = new Float32Array(D.n_verts * 3), tmp = new THREE.Color();
-    for (let i = 0; i < D.n_verts; i++) {
-      const sh = D.shells[D.vertex_shell[i]];
-      tmp.set(sh?.frag ? '#ff4d4f' : (sh?.color || '#607086'));
-      ac[i * 3] = tmp.r; ac[i * 3 + 1] = tmp.g; ac[i * 3 + 2] = tmp.b;
-    }
-    area3dAttr = new THREE.BufferAttribute(ac, 3);
+    area3dAttr = new THREE.BufferAttribute(new Float32Array(D.n_verts * 3), 3);
+    paintAreaShells();
   }
   // 744/745：本读数没有连通块/可疑件逐顶点数据时灰掉对应 radio（外观走 label.off，effDMode 回落 heat，图例会注明）
   dmodeOff('comp', !compAttr);
