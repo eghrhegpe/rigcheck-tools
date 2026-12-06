@@ -34,7 +34,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
-ENTRY_REV = 9
+ENTRY_REV = 10
 MAX_AGENTS_LINES = 70
 SKILLS_DIR = Path(".agents/skills")
 MAIN_SKILL = SKILLS_DIR / "3d-asset-pipeline" / "SKILL.md"
@@ -193,6 +193,14 @@ def desc_rows(root: Path = Path(".")) -> list[tuple[str, str, bool, str]]:
                     over.append(f"{cur[2:14]}…{n}字")
     out.append(("E15", "死路表单条长度", not over,
                 f"{cnt} 条，最长 {worst} 字（上限 {DEAD_END_MAX}）" + (f"：{'、'.join(over[:2])}" if over else "")))
+    # E16：AGENTS 是每轮都读的红线层，同样按禁令/阈值口径守（2026-12-06 补，此前只扫 skills 目录）
+    ag = root / "AGENTS.md"
+    ag_body = ag.read_text(encoding="utf-8") if ag.exists() else ""
+    ag_neg = len([ln for ln in ag_body.splitlines() if NEG_RE.search(ln)])
+    ag_echo = [p for ln in ag_body.splitlines() for p in BUDGET_ECHO if p in ln]
+    out.append(("E16", "AGENTS 红线层口径", ag_neg == 0 and not ag_echo,
+                f"禁令 {ag_neg} 句、阈值抄写 {len(ag_echo)} 处"
+                + (f"：{ag_echo[:2]}" if ag_echo else "")))
     return out
 
 
@@ -310,13 +318,18 @@ def _selftest() -> int:
         bodyA = rootA / SKILLS_DIR / "3d-asset-pipeline" / "SKILL.md"
         bodyA.write_text(bodyA.read_text(encoding="utf-8") + "\n[hr](references/hard-rules.md)\n", encoding="utf-8")
         redA = {r[0] for r in desc_rows(rootA) if not r[2]}
+    with tempfile.TemporaryDirectory() as t11:     # E16：AGENTS 写禁令句
+        rootB = Path(t11)
+        _write_skill(rootB, "3d-asset-pipeline", good)
+        (rootB / "AGENTS.md").write_text("# 红线\n\n1. 禁止焊拓扑。\n", encoding="utf-8")
+        redB = {r[0] for r in desc_rows(rootB) if not r[2]}
     want = {"E5", "E6", "E7", "E8"}
     ok = (not green and want <= red and "E9" in red9
           and "E10" in red10 and "E11" in red5 and "E12" in red5 and "E13" in red6
-          and "E12" not in red7 and "E14" in red8 and "E15" in redA)
+          and "E12" not in red7 and "E14" in red8 and "E15" in redA and "E16" in redB)
     print(f"  [{'OK' if ok else 'FAIL'}] selftest：合规描述红码 {green or '无'}；"
           f"违规描述红码 {sorted(red)}；撞车红码 {sorted(red9)}；禁令红码 {sorted(red10)}；"
-          f"引用层红码 {sorted(red5)}；阈值红码 {sorted(red6)}；「不要求」豁免红码 {sorted(red7)}；命令块红码 {sorted(red8)}；死路表长度红码 {sorted(redA)}")
+          f"引用层红码 {sorted(red5)}；阈值红码 {sorted(red6)}；「不要求」豁免红码 {sorted(red7)}；命令块红码 {sorted(red8)}；死路表长度红码 {sorted(redA)}；AGENTS 红码 {sorted(redB)}")
     return 0 if ok else 1
 
 
