@@ -31,6 +31,8 @@ def main():
     ap.add_argument("--blend", default="")
     ap.add_argument("--outdir", required=True)
     ap.add_argument("--size", type=int, default=1024)
+    ap.add_argument("--fast", action="store_true",
+                    help="Workbench 灰模（结构目检用，约 5s；观感/贴图裁定仍用 EEVEE）")
     ap.add_argument("--front-axis", default="",
                     help="强制正面轴（+X/-X/+Y/-Y）。不给则按骨架自动判（facing.py）")
     a = ap.parse_args(argv_after_ddash())
@@ -83,8 +85,14 @@ def main():
     # ② film_transparent + 合成器 AlphaOver 钉底色在 5.2 headless 行为不稳定（同代码忽而透明底）已废弃。
     # 取低 strength 世界底：bg 渲出≈0.80 灰白，环境 0.6 + 太阳 0.6 下白布≈0.96 不削顶。
     scene = bpy.context.scene
-    render_common.setup_tex_eevee(scene, a.size, a.size)
-    render_common.relink_missing_images()   # R45：dist 的 blend 引生成源相对路径，搬仓后必断
+    if a.fast:
+        # 结构目检（骨架/姿态/穿模）不需要贴图色：EEVEE 单件 64s，Workbench 约 5s。
+        # 观感裁定（贴图是否发灰、UV 是否错位）必须走 EEVEE，别用这份灰模下结论。
+        render_common.setup_gray_workbench(scene, a.size, a.size)
+        print("FAST workbench 灰模：仅供结构目检，不可用于贴图/观感裁定")
+    else:
+        render_common.setup_tex_eevee(scene, a.size, a.size)
+        render_common.relink_missing_images()   # R45：dist 的 blend 引生成源相对路径，搬仓后必断
     print(f"ENGINE {scene.render.engine} film_transparent={scene.render.film_transparent} "
           f"use_compositing={scene.render.use_compositing} comp_group={getattr(scene, 'compositing_node_group', None) is not None}")
 

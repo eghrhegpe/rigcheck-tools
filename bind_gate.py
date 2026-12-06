@@ -60,6 +60,19 @@ def owner_verdict(share, limit):
     return "WARN" if share > limit else "OK"
 
 
+def suspect_bones(lengths, height, limit=0.35):
+    """骨长 > limit×身高 → 可疑（跨半身废骨）。返回 [(骨名, 比值)] 降序。
+
+    六件实测都有同一批：DEF-shoulder 0.74~0.78H、DEF-breast 0.69~0.73H、
+    DEF-pelvis 0.54~0.58H。它们带权重（breast.R 占 7.2%），摆姿会把大片皮带走；
+    VRM/重定向也没有对应槽位。只报不判死：删骨会丢权重，重绑是另一件事。
+    """
+    if height <= 0:
+        return []
+    out = [(n, l / height) for n, l in lengths if l / height > limit]
+    return sorted(out, key=lambda x: -x[1])
+
+
 def moved_count(a, b, mm=2.0):
     """位移超过 mm 的顶点数——只报 max 会被「几根散点」骗（手臂饿死时正是这样）。"""
     a = np.asarray(a, dtype=float)
@@ -214,9 +227,19 @@ def main(argv=None) -> int:
              ", ".join("%s %.1f%%" % (k, 100 * v / max(1e-9, sum(tot.values())))
                        for k, v in top)))
 
+    # G5 骨长合理性（跨半身废骨）：只 WARN
+    zs = [(m.matrix_world @ v.co).z for m in meshes for v in m.data.vertices]
+    height = max(zs) - min(zs) if zs else 0.0
+    g5 = suspect_bones([(b.name, b.length) for b in arm.data.bones if b.use_deform], height)
+    print("GATE G5 bone_extent %s 可疑骨 %d 根%s｜阈值 长>%.2fH（身高 %.0fmm）"
+          % ("WARN" if g5 else "OK", len(g5),
+             "" if not g5 else "：" + ", ".join("%s %.2fH" % (n, r) for n, r in g5),
+             0.35, height * 1000.0))
+
     fail = [g for g, v in (("G1", g1), ("G2", g2), ("G3", g3)) if v == "FAIL"]
+    warns = [w for w, v in (("G4", g4), ("G5", "WARN" if g5 else "OK")) if v != "OK"]
     print("GATE verdict %s%s" % ("FAIL " + " ".join(fail) if fail else "OK",
-                                 "" if g4 == "OK" else "（G4 WARN）"))
+                                 "" if not warns else "（%s WARN）" % "/".join(warns)))
     if o.get("json"):
         doc = {"rev": GATE_REV,
                "thresholds": {"max_share": max_share, "min_cov": min_cov,
@@ -232,6 +255,8 @@ def main(argv=None) -> int:
                       "min_moved_verts": min_verts, "dead": dead},
                "g4": {"verdict": g4, "owner": round(owner, 4),
                       "top": [[k, round(v, 2)] for k, v in top]},
+               "g5": {"verdict": "WARN" if g5 else "OK", "height_m": round(height, 4),
+                      "bones": [[n, round(r, 3)] for n, r in g5]},
                "verdict": "FAIL" if fail else "OK"}
         with open(o["json"], "w", encoding="utf-8") as f:
             json.dump(doc, f, ensure_ascii=False, indent=1)

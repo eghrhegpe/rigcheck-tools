@@ -1218,8 +1218,10 @@ def cmd_shots(a) -> int:
     outdir = Path(a.outdir) if a.outdir else REPORTS / f"shots_{p.stem}"
     outdir.mkdir(parents=True, exist_ok=True)
     flag = "--glb" if a.glb else ("--obj" if a.obj else "--blend")
-    r = run_blender(_script("shot_turnaround"),
-                    [flag, str(p), "--outdir", str(outdir), "--size", str(a.size)], keep=None)
+    argv = [flag, str(p), "--outdir", str(outdir), "--size", str(a.size)]
+    if getattr(a, "fast", False):
+        argv.append("--fast")
+    r = run_blender(_script("shot_turnaround"), argv, keep=None)
     for f in sorted(outdir.glob("*.png")):
         print("  " + str(f))
     return r.returncode
@@ -3610,6 +3612,8 @@ def cmd_partsplit(a) -> int:
         argv += ["--hair-bone", a.hair_bone]
     if a.dry_run:
         argv.append("--dry-run")
+    if getattr(a, "merge_zones", False):
+        argv.append("--merge-zones")
     p = in_blender(str(blend), _script("part_split"), argv, verbose=a.verbose)
     return min(p.returncode, 2)
 
@@ -3942,6 +3946,8 @@ def main(argv=None) -> int:
                     help="给长发件建 2 级链骨并挂到这根骨（如 DEF-spine.006）")
     ps.add_argument("--segments", type=int, default=2, help="链骨段数（默认 2）")
     ps.add_argument("--dry-run", dest="dry_run", action="store_true")
+    ps.add_argument("--merge-zones", dest="merge_zones", action="store_true",
+                    help="按 zone 合并成 ~9 件语义件（拆到 428 件时 G1 无意义）")
     ps.set_defaults(func=cmd_partsplit)
 
     lp = sub.add_parser("limbprobe", help="肢体件特写探针：只框这段，出静息/摆后/差异三联图（docs/1022）",
@@ -4045,6 +4051,8 @@ def main(argv=None) -> int:
     sh.add_argument("--blend", default="")
     sh.add_argument("--outdir", default="", help="默认 _rigcheck/reports/shots_<文件名>/")
     sh.add_argument("--size", type=int, default=1024)
+    sh.add_argument("--fast", action="store_true",
+                    help="Workbench 灰模（结构目检约 5s；观感/贴图裁定仍用 EEVEE）")
     sh.set_defaults(func=cmd_shots)
 
     ov = sub.add_parser("overlay", help="设定图正视图叠模型正视图：轮廓 IoU/分带/长宽比 + 反自欺对照（辅助尺子，不进闸门）",

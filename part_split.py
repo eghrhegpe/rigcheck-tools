@@ -4,7 +4,7 @@
     blender -b asset.blend --python part_split.py -- --out x_split.blend [--json r.json]
                                           [--body Body] [--hair-bone DEF-spine.006]
                                           [--hair-chain DEF-spine.006] [--segments 2]
-                                          [--dry-run] [--quiet]
+                                          [--dry-run] [--quiet] [--merge-zones]
 
 为什么要有（docs/1003 §一 + docs/1018）：
   整模交付（`1 Body + 1 材质`）在拆分门禁上是 `SPLIT_FAIL`，更实际的问题是**长壳绑不了自己的骨**：
@@ -386,6 +386,45 @@ def split_body(body, arm, *, quiet=False):
     return made, height
 
 
+def merge_key(m) -> str:
+    """合并键：同一 zone（带侧别）算一件。纯函数，测试直接调。"""
+    zone = m["zone"]
+    if zone in ("arm", "hand", "leg", "foot", "hair_long", "cloth_long"):
+        return f"{zone}_{m['side']}"
+    return zone
+
+
+def merge_zones(made, quiet=False):
+    """把同 zone 的壳 join 成一件：428 件 → ~9 件语义件。
+
+    为什么（2026-12-06）：G1 只看「最大件 ≤40%」，拆到 428 件永远满足——
+    过拆让闸门从「抓假绿」变成「无意义通过」。交付粒度应是语义件，不是每颗扣子。
+    join 会按名合并顶点组、按槽合并材质、UV 层合并，权重/贴图不掉。
+    """
+    groups = {}
+    for ob, m in made:
+        groups.setdefault(merge_key(m), []).append((ob, m))
+    out = []
+    for key, items in sorted(groups.items()):
+        base_ob, base_m = items[0]
+        if len(items) > 1:
+            bpy.ops.object.select_all(action="DESELECT")
+            for ob, _ in items:
+                ob.select_set(True)
+            bpy.context.view_layer.objects.active = base_ob
+            bpy.ops.object.join()
+            base_ob = bpy.context.view_layer.objects.active
+        base_ob.name = key
+        base_ob.data.name = key
+        out.append((base_ob, dict(name=key, zone=base_m["zone"], side=base_m["side"],
+                                  verts=len(base_ob.data.vertices),
+                                  faces=len(base_ob.data.polygons),
+                                  shells=len(items))))
+        if not quiet:
+            print(f"MERGE {key:14s} shells={len(items):3d} v={len(base_ob.data.vertices)}")
+    return out
+
+
 def verify(body, made):
     """拆分无损：顶点数守恒 + 每件逐点对回原坐标。返回 json 片段。"""
     me = body.data
@@ -447,18 +486,29 @@ def main(argv=None) -> int:
                 if not quiet:
                     print(f"REBIND {m['name']} → {hair_bone}（清 {cleared} 组）")
     chk = verify(body, made)
+    rows = [m for _, m in made]
+    nparts = len(made)
+    if "merge-zones" in o:
+        merged = merge_zones(made, quiet=quiet)
+        rows = [m for _, m in merged]
+        nparts = len(merged)
+        vsum = sum(r["verts"] for r in rows)
+        if vsum != chk["verts_parts"]:
+            print(f"合并后顶点不守恒 {vsum} != {chk['verts_parts']}", file=sys.stderr)
+            return 1
     doc = {"tool_rev": PART_SPLIT_REV, "arm": arm.name, "src": body.name,
-           "height_m": round(height, 4), "parts": len(made),
+           "height_m": round(height, 4), "parts": nparts,
+           "merged": "merge-zones" in o,
            "by_zone": {}, "hair_bone": o.get("hair-bone"), "hair_fixed": hair_fixed,
            "hair_chain": hair_chain, "chains": chained,
            "verify": chk,
-           "rows": [m for _, m in made]}
-    for _, m in made:
+           "rows": rows}
+    for m in rows:
         doc["by_zone"][m["zone"]] = doc["by_zone"].get(m["zone"], 0) + 1
     big = sorted(doc["rows"], key=lambda r: -r["verts"])[:5]
     doc["largest"] = [(r["name"], r["verts"]) for r in big]
 
-    print(f"SPLIT parts={len(made)} zones={doc['by_zone']} "
+    print(f"SPLIT parts={nparts} zones={doc['by_zone']} "
           f"verts {chk['verts_src']}→{chk['verts_parts']} maxdelta={chk['max_delta_mm']}mm")
     if "dry-run" in o:
         return 0 if chk["verts_match"] else 1
