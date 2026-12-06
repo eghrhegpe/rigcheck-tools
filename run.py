@@ -2944,17 +2944,21 @@ def texstamp_block(blend: Path):
     if pick is None:
         return None
     ch = pick["channels"]
-    sizes, shas = {}, {}
+    chans = {}
     for k in ("basecolor", "normal", "rough", "metal", "mr"):
         f = ch.get(k)
         if not f:
             continue
         wh = _img_size(f)
-        if wh:
-            sizes[k] = f"{wh[0]}x{wh[1]}"
-        shas[k] = hashlib.sha256(Path(f).read_bytes()).hexdigest()
-    res = max(sizes.values(), key=lambda x: int(x.split("x")[0]), default="")
-    return {"pack": pick["name"], "res": res, "channels": sorted(ch), "sha256": shas}
+        chans[k] = {
+            "res": f"{wh[0]}x{wh[1]}" if wh else "",
+            "sha256": hashlib.sha256(Path(f).read_bytes()).hexdigest(),
+        }
+    # 顶层 res 只表示 basecolor；包内各通道分辨率可以不同
+    # （芦花 8Kpbr 实测：basecolor 8192²、normal/mr 4096²）。
+    res = (chans.get("basecolor") or {}).get("res") or next(
+        (v["res"] for v in chans.values() if v["res"]), "")
+    return {"pack": pick["name"], "res": res, "channels": chans}
 
 
 def cmd_texstamp(a) -> int:
@@ -2987,8 +2991,11 @@ def cmd_texstamp(a) -> int:
                 continue
             out.append((name, tag, blk))
             plan.setdefault(name, {})[tag] = blk
+            mixed = {v["res"] for v in blk["channels"].values() if v["res"]}
+            note = "" if len(mixed) <= 1 else "  混装 " + "/".join(sorted(mixed))
+            bc = (blk["channels"].get("basecolor") or {}).get("sha256", "-")[:10]
             print(f"  {name} / {tag:<6} {blk['pack']:<22} {blk['res']:<11} "
-                  f"通道 {len(blk['channels'])}  base={blk['sha256'].get('basecolor','-')[:10]}")
+                  f"通道 {len(blk['channels'])}  base={bc}{note}")
     print(f"\n共 {len(out)} 处可补 glb_tex")
     if a.json:
         Path(a.json).write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
