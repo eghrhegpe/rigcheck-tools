@@ -41,8 +41,8 @@ export function createUvPane(ctx) {
     const empty = msg => {
       publish({ asset: dir || null, registered: false, note: msg, checks: [] });
       return { label: '未登记', html: `<div class="s35-bridge empty" data-testid="vw-s35-bridge">
-      <b>贴图观感登记</b><span class="uv-stage-tag st-s35" data-testid="vw-uv-stage-s35">S4a/S5a 人工桥</span> <span class="s35-st missing">未登记</span> · ${esc(msg)}。
-      还没有贴图前检查表；现在只能看 S5 本地判据，不能确认 UV→贴图桥走完。</div>`, src: '' };
+      <b>阶段概览</b><span class="uv-stage-tag st-s35" data-testid="vw-uv-stage-s35">UV→贴图 准入</span> <span class="s35-st missing">未登记</span> · ${esc(msg)}。
+      还没有阶段概览表；现在只能看 S5 本地判据，不能确认 UV→贴图桥走完。</div>`, src: '' };
     };
     if (!dir) return empty('未选资产');
     let cj = null;
@@ -58,7 +58,7 @@ export function createUvPane(ctx) {
       publish({ asset: dir, outfit: cj.outfit || null, registered: true,
                 outfit_mismatch: true, checks: [] });
       return { label: '服装不符', html: `<div class="s35-bridge empty" data-testid="vw-s35-bridge">
-      <b>贴图观感登记</b><span class="uv-stage-tag st-s35" data-testid="vw-uv-stage-s35">S4a/S5a 人工桥</span> · 本卡登记的是 <b>${esc(cj.outfit)}</b>，当前看 <b>${esc(curOutfit)}</b>。
+      <b>阶段概览</b><span class="uv-stage-tag st-s35" data-testid="vw-uv-stage-s35">UV→贴图 准入</span> · 本卡登记的是 <b>${esc(cj.outfit)}</b>，当前看 <b>${esc(curOutfit)}</b>。
       切到「${esc(cj.outfit)}」看这套的检查。</div>`, src: '' };
     }
     // 未登记服装（curOutfit 为空）的资产读到带 outfit 的旧表时，不能把所有行都过滤掉：
@@ -291,7 +291,7 @@ export function createUvPane(ctx) {
       <div class="s35-grid">
         <section class="s35-card s35-main">
           <h4>检查结果 · ${passed}/${list.length} 已确认
-            <span class="uv-stage-tag st-s35" data-testid="vw-uv-stage-s35">UV→贴图 桥接</span>
+            <span class="uv-stage-tag st-s35" data-testid="vw-uv-stage-s35">UV→贴图 准入</span>
             <span class="s35-note">逐项确认后再进贴图；五项观感在行内点三态。</span></h4>
           ${obsBlock}
           ${xcheck}
@@ -515,7 +515,7 @@ export function createUvPane(ctx) {
     return `<div class="uv-resbar" data-testid="vw-uv-resource-bar">
       <span class="uv-resbar-t">当前服装（${esc(outfit || '未选')}）UV 资源</span>
       <button type="button" class="uv-resbar-i ${cls}" data-gototab="bridge" data-testid="vw-uv-resbar-s35"
-        title="切到 S3.5 桥接 tab 看贴图前检查">贴图前检查 <b>${esc(s35Disp)}</b> →</button>
+        title="切到阶段概览看准入条件">阶段概览 <b>${esc(s35Disp)}</b> →</button>
       <button type="button" class="uv-resbar-i ${nVer ? 'ok' : (nArea ? 'ok' : 'off')}" data-gototab="area"
         data-testid="vw-uv-resbar-area" title="切到选版 tab 看可选版本、面积分配与生成源读数">选版 <b>${nVer ? nVer + ' 版可选' : (nArea ? nArea + ' 份面积读数' : '无读数')}</b> →</button>
       <button type="button" class="uv-resbar-i" data-open-uv3d="1" data-testid="vw-uv-resbar-3d"
@@ -720,8 +720,24 @@ export function createUvPane(ctx) {
     </section>`;
     }).join('');
 
+    const guide = `<section class="uv-guide" data-testid="vw-uv-guide">
+      <div class="uv-guide-head"><b>UV 检查 4 步</b><span>先看整件，再看岛/密度，最后记接缝；读数只作证据。</span></div>
+      <ol class="uv-guide-steps">
+        <li><b>① 整件</b><span>在下方 3D 卡拖动旋转，看 UV 壳有没有跨到不该去的面。</span></li>
+        <li><b>② 岛</b><span>看 2D 岛图：岛碎不碎、有没有跨部件。</span></li>
+        <li><b>③ 密度</b><span>点「开 3D 密度」切热力，看红/橙岛；密度尺在同页 ②。</span></li>
+        <li><b>④ 接缝</b><span>领口/袖口接缝是否落在不可见区；有嫌疑去阶段概览记。</span></li>
+      </ol>
+      <div class="uv-guide-acts">
+        <button type="button" data-uv-guide-3d>看 3D 整件</button>
+        <button type="button" data-uv-guide-map>看 2D 岛图</button>
+        <button type="button" data-uv-guide-density>开 3D 密度</button>
+        <button type="button" data-uv-guide-gate>去阶段概览</button>
+      </div>
+    </section>`;
     body.innerHTML =
       `${resourceBar(s35, uv, outfit)}
+     ${guide}
      ${skipNote}
      <div class="uv-read-current" data-testid="vw-uv-current">
        <span class="uv-rc-l">正在判读</span><b>${esc(stemOf(r))}.glb</b>${isPtr(r) ? ' <span class="bg">默认件</span>' : ''}
@@ -755,6 +771,23 @@ export function createUvPane(ctx) {
      <div class="uv-read-data">${blocks}</div>
      </div>
      `;
+    body.querySelectorAll('[data-uv-guide-3d]').forEach(b => {
+      b.onclick = () => body.querySelector('[data-testid="vw-uv-3d-card"]')
+        ?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    });
+    body.querySelectorAll('[data-uv-guide-density]').forEach(b => {
+      b.onclick = () => ctx.openUVDensityPreview?.();
+    });
+    body.querySelectorAll('[data-uv-guide-map]').forEach(b => {
+      b.onclick = () => {
+        const target = body.querySelector('[data-testid="vw-uv-map"]')
+          || body.querySelector('[data-testid="vw-uv-q-quality"]');
+        target?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      };
+    });
+    body.querySelectorAll('[data-uv-guide-gate]').forEach(b => {
+      b.onclick = () => ctx.setUvTab?.('bridge');
+    });
     // 分块预览的归属说明归「定位」页：放在判读页底部只会多一段与当前读数无关的防御文案。
     const locateNote = (() => {
       if (!ctx.DATA()) return '';

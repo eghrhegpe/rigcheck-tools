@@ -49,8 +49,8 @@ export const R_TAB_SPECS = [
 // 源选版=OBJ 面积预算 / 定位=热区+网格分块 / S5 贴图=texture 读数。折叠藏不掉数据，平级视图用 tab 分开。
 // 与 V_TAB_SPECS/R_TAB_SPECS 同范式——testid 字面量只在这里声明一次（契约门禁要求）。
 export const UV_TAB_SPECS = [
-  { key: 'read',    testid: 'vw-uv-tab-read',    panel: 'uvViewRead',    label: '判读' },
-  { key: 'bridge',  testid: 'vw-uv-tab-bridge',  panel: 'uvViewBridge',  label: '贴图前检查' },
+  { key: 'read',    testid: 'vw-uv-tab-read',    panel: 'uvViewRead',    label: 'UV 检查' },
+  { key: 'bridge',  testid: 'vw-uv-tab-bridge',  panel: 'uvViewBridge',  label: '阶段概览' },
   { key: 'area',    testid: 'vw-uv-tab-area',    panel: 'uvViewArea',    label: '选版' },
   { key: 'locate',  testid: 'vw-uv-tab-locate',  panel: 'uvViewLocate',  label: '定位' },
   { key: 'texture', testid: 'vw-uv-tab-texture', panel: 'uvViewTexture', label: 'S5 贴图' },
@@ -63,7 +63,7 @@ export const PAGE_META = {
   // 统一成「形变定位」，副标题直接写三步路径。
   defect: [null, '形变定位', '先看结论 → 点姿态进 3D 对准最坏边 → 读数表逐边核对', []],
   anim: [null, '动作验收', '动画段 · 逐帧最坏形变', []],
-  uv: [null, 'UV 与贴图', '两道工序：S3.5 UV 判读/桥接 → S5 贴图；拆分件跳过 UV 直接贴图', UV_TAB_SPECS],
+  uv: [null, 'UV 与贴图', 'UV 检查（3D+读数）→ 阶段概览（准入）→ S5 贴图；拆分件跳过 UV 直接贴图', UV_TAB_SPECS],
   ledger: [null, '资产与读数台账', '全库状态 · 进门分析 · 读数来源 · 锐评台账', []],
 };
 
