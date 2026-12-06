@@ -4030,6 +4030,27 @@ function wire3DDock(btnId, bodyId) {
 }
 wire3DDock('dDockBtn', 'dDockBody');
 wire3DDock('vDockBtn', 'vDockBody');
+/* 12-06：左栏收起/展开。控件上浮后左栏只剩列表/摘要，仍占 250px；看模型时可一键让出全宽。
+   用 host class 而不是 panel.hidden——#panel/.vpanel 的 display:flex 会盖掉 UA 的 [hidden]。 */
+function wire3DFold(btnId, hostId) {
+  const btn = $(btnId), host = $(hostId);
+  if (!btn || !host) return;
+  const apply = fold => {
+    host.classList.toggle('d3d-folded', fold);
+    btn.textContent = fold ? '展开左栏 ⟩' : '收起左栏 ⟨';
+    btn.setAttribute('aria-pressed', String(fold));
+  };
+  btn.onclick = () => apply(!host.classList.contains('d3d-folded'));
+  apply(false);
+}
+wire3DFold('dFoldBtn', 'dViewStage');
+wire3DFold('vFoldBtn', 'v3dHost');
+/* 12-06：partmap 是 Promise 缓存、无 TTL。跑完 run.py multipart 切回浏览器时，
+   当前资产的变体清单/语义部件数还是旧的；回到前台就失效本资产那一条，下一次打开 3D 或
+   分件预期自然重拉。只删自己这一格，不整体清缓存。 */
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && curAsset?.dir) cacheDel('partmap', curAsset.dir);
+});
 pageTabs.wire();      // 12-04：标题栏页内 tab 方向键漫游（素材页 refs/new）
 /* P0：UV 就地 3D 的工具条按钮。关闭必须走 releaseViewport()（按 borrower 归还），
    不能直接 display:none——那会让活渲染器留在隐藏宿主里空转。 */

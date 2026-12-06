@@ -453,6 +453,10 @@
     padding:5px 10px; font-size:10px; cursor:pointer; backdrop-filter:blur(8px); }
   .d3d-dock-btn:hover { border-color:#3a4a61; color:#fff; }
   .d3d-dock-btn[aria-expanded="true"] { background:#155e75; border-color:#0e7490; color:#fff; }
+  /* 12-06：左栏收起——用 host class 控制，display:none 比 [hidden] 稳（作者 display 会压过 UA） */
+  .dstage.d3d-folded #panel { display:none; }
+  .v3d-host.d3d-folded .vpanel { display:none; }
+  .d3d-fold[aria-pressed="true"] { background:#155e75; border-color:#0e7490; color:#fff; }
   .d3d-dock-body { width:100%; max-height:60vh; overflow:auto; }
   .d3d-dock-body[hidden] { display:none; }
   .d3d-dock .layer-section { margin:0 0 6px; background:#0b1018ee; backdrop-filter:blur(8px); }

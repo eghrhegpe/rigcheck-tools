@@ -142,6 +142,8 @@ window.addEventListener("error", function (ev) {
                 <label><input type="radio" name="vMode" value="flags" data-testid="vw-vmode-flags"><span>判据分色</span></label>
                 <label><input type="radio" name="vMode" value="band" data-testid="vw-vmode-band"><span>高度带</span></label>
               </div></div>
+              <button type="button" id="vFoldBtn" class="d3d-dock-btn d3d-fold" data-testid="vw-variant-fold"
+                aria-pressed="false" aria-controls="vPanel" title="收起左栏，把宽度让给模型；再点展开">收起左栏 ⟨</button>
               <button type="button" id="vDockBtn" class="d3d-dock-btn" aria-expanded="false" aria-controls="vDockBody">图层 / 图例 ▾</button>
               <div id="vDockBody" class="d3d-dock-body" hidden>
                 <details class="layer-section" open><summary>颜色与判读图例</summary>
@@ -216,6 +218,8 @@ window.addEventListener("error", function (ev) {
               <label><input type="radio" name="dmode" value="comp" data-testid="vw-dmode-comp"><span>连通块</span></label>
               <label><input type="radio" name="dmode" value="sus" data-testid="vw-dmode-sus" title="按焊 0.1mm 连通块判可疑"><span>可疑块</span></label>
             </div>
+            <button type="button" id="dFoldBtn" class="d3d-dock-btn d3d-fold" data-testid="vw-defect-fold"
+              aria-pressed="false" aria-controls="panel" title="收起左栏，把宽度让给模型；再点展开">收起左栏 ⟨</button>
             <button type="button" id="dDockBtn" class="d3d-dock-btn" aria-expanded="false" aria-controls="dDockBody">图层 / 图例 ▾</button>
             <div id="dDockBody" class="d3d-dock-body" hidden>
               <details class="layer-section" open><summary>显示图层</summary><div id="toggles" role="group" aria-label="显示图层">
