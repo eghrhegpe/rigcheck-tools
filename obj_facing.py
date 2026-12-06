@@ -68,11 +68,8 @@ def _cloud_from_topo(topo):
     nv = topo.nv
     coords = topo.coords
     remap = topo.remap
-    reps = {}
-    for i in range(1, nv + 1):
-        if remap[i] == i:
-            reps[i] = len(reps)
-    ordered = sorted(reps)
+    ordered = [i for i in range(1, nv + 1) if remap[i] == i]
+    reps = {j: i for i, j in enumerate(ordered)}
     P = np.empty((len(ordered), 3), dtype=np.float64)
     root_ids = {}
     ids = np.empty(len(ordered), dtype=np.int64)
@@ -245,7 +242,8 @@ def _iou_mirror(Pc, n, p, upv, cell, off=0.0):
     mirror = (i0m * n1 + i1) * n2 + i2
     a = np.unique(keys)
     b = np.unique(mirror)
-    return float(len(np.intersect1d(a, b))) / float(len(np.union1d(a, b)))
+    inter = int(np.intersect1d(a, b, assume_unique=True).size)
+    return float(inter) / float(a.size + b.size - inter)
 
 
 def mirror_fit(P, up, hor, H, cell_div=64):
