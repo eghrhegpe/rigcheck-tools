@@ -22,6 +22,11 @@
   - 判据沿用 `RIG_PARAMS`：只报数、给判词，不改闸门阈值。
 """
 import math
+
+try:                       # mathutils 只在 bpy 里；纯函数测试要在系统 python 下能 import
+    import mathutils
+except ModuleNotFoundError:    # pragma: no cover
+    mathutils = None
 import os
 import sys
 
@@ -107,13 +112,59 @@ def _clear(arm):
     _flush()
 
 
+BASE = {}          # bone -> 局部四元数：把 arm 摆到 T 姿态的「底姿」
+
+
+def tpose_base(arm, bone, out_dir=1.0, down_deg=0.0):
+    """算「把这根骨从 rest（丛雨是交叉手）摆到 T 姿态」所需的**局部**旋转四元数。
+
+    做法：取骨的 rest 世界朝向 d（bone 的 Y 轴），目标 t = 向外水平（±X，带 --tpose-down 下垂），
+    世界空间旋转 R = d→t；局部 basis B 满足 世界旋转 = M·B·M⁻¹，所以 B = M⁻¹·R·M。
+    这样不会碰任何几何，只把骨架摆开——源 OBJ 是静态交叉手，没有 T 版，只能摆。
+    """
+    import mathutils
+    pb = arm.pose.bones.get(bone)
+    if pb is None:
+        return None
+    M = (arm.matrix_world @ pb.bone.matrix_local).to_3x3()
+    d = (M @ mathutils.Vector((0.0, 1.0, 0.0))).normalized()
+    hx = (arm.matrix_world @ pb.bone.head_local).x
+    sx = 1.0 if hx >= 0 else -1.0
+    t = mathutils.Vector((sx * math.cos(math.radians(down_deg)), 0.0,
+                          -math.sin(math.radians(down_deg)))).normalized()
+    R = d.rotation_difference(t).to_matrix()
+    B = M.inverted() @ R @ M
+    return B.to_quaternion()
+
+
+def set_tpose(arm, bones, down_deg=0.0):
+    BASE.clear()
+    for b in bones:
+        q = tpose_base(arm, b, down_deg=down_deg)
+        if q is not None:
+            BASE[b] = q
+    return dict(BASE)
+
+
 def _pose2(arm, bone, ax_deg, az_deg):
     _clear(arm)
+    for b, q in BASE.items():          # 底姿对所有手臂骨一起生效，否则另一条臂还交叉着
+        ob = arm.pose.bones.get(b)
+        if ob is not None:
+            ob.rotation_mode = "QUATERNION"
+            ob.rotation_quaternion = q
     pb = arm.pose.bones.get(bone)
     if pb is None:
         return False
-    pb.rotation_mode = "XYZ"
-    pb.rotation_euler = (math.radians(ax_deg), 0.0, math.radians(az_deg))
+    base = BASE.get(bone)
+    if base is None:
+        pb.rotation_mode = "XYZ"
+        pb.rotation_euler = (math.radians(ax_deg), 0.0, math.radians(az_deg))
+    else:
+        # 底姿（T）之上再叠扫描角：绕**摆开后的骨**转，所以 q = base · q_delta
+        pb.rotation_mode = "QUATERNION"
+        qd = mathutils.Euler((math.radians(ax_deg), 0.0, math.radians(az_deg)), "XYZ").to_quaternion()
+        pb.rotation_quaternion = base @ qd
     _flush()
     return True
 
@@ -127,9 +178,52 @@ def _edges(meshes):
     return out
 
 
-def sweep(arm, meshes, bones, xs, zs, shotdir=None, shots=0):
+def _tpose_jump(arm, meshes):
+    """rest（交叉手）→ T 这一大步的边长比，按档取最大；只用来判断「能不能摆开」。"""
     _clear(arm)
     rest = {o.name: _co(o) for o in meshes}
+    _pose_base_only(arm)
+    cur = {o.name: _co(o) for o in meshes}
+    best = {"skin": 0.0, "hair": 0.0, "cloth": 0.0}
+    for o in meshes:
+        e = np.array([x.vertices[:] for x in o.data.edges]) if len(o.data.edges) else None
+        if e is None or not len(e):
+            continue
+        b = np.linalg.norm(rest[o.name][e[:, 0]] - rest[o.name][e[:, 1]], axis=1)
+        k = b >= MIN_EDGE
+        if not k.any():
+            continue
+        e2 = e[k]
+        L = np.linalg.norm(cur[o.name][e2[:, 0]] - cur[o.name][e2[:, 1]], axis=1)
+        r = float(np.quantile(L / b[k], 0.999))
+        c = klass(o.name)
+        best[c] = max(best[c], r)
+    _clear(arm)
+    return best
+
+
+def _pose_base_only(arm):
+    _clear(arm)
+    for b, q in BASE.items():
+        pb0 = arm.pose.bones.get(b)
+        if pb0 is not None:
+            pb0.rotation_mode = "QUATERNION"
+            pb0.rotation_quaternion = q
+    _flush()
+
+
+def sweep(arm, meshes, bones, xs, zs, shotdir=None, shots=0):
+    if BASE:
+        _clear(arm)
+        for b, q in BASE.items():
+            pb0 = arm.pose.bones.get(b)
+            if pb0 is not None:
+                pb0.rotation_mode = "QUATERNION"
+                pb0.rotation_quaternion = q
+        _flush()
+    else:
+        _clear(arm)
+    rest = {o.name: _co(o) for o in meshes}   # 有 BASE 时这就是「T 姿态」的几何
     edges = _edges(meshes)
     # 只统计**原始边长 ≥ MIN_EDGE** 的边：0.1 mm 的退化边涨到 3 mm 就是 30×，
     # 那是网格噪声不是形变（第一轮扫出 leg 28× 就是这么来的）
@@ -254,6 +348,15 @@ def main(argv=None) -> int:
     zs = parse_range(o.get("z", "-60,60,30"), (-60, 60, 30))
     arm = [x for x in bpy.data.objects if x.type == "ARMATURE"][0]
     meshes = [x for x in bpy.context.view_layer.objects if x is not None and x.type == "MESH"]
+    tpose = str(o.get("tpose", "0")) not in ("0", "false", "no")
+    if tpose:
+        # 源 OBJ 是静态交叉手，没有 T 版：摆骨架到 T，再在 T 之上扫。
+        # 扫描基线也随之改成 T 姿态几何——否则「rest 交叉手 → T」这一大步会被算进每一格。
+        got = set_tpose(arm, bones, down_deg=float(o.get("tpose-down", 0)))
+        print("TPOSE 摆开 %d 骨：%s" % (len(got), ", ".join(sorted(got))))
+        conv = _tpose_jump(arm, meshes)
+        for c in ("skin", "hair", "cloth"):
+            print("TPOSEJUMP %-5s 最坏 %.2fx（rest→T，只作参考，不计入判词）" % (c, conv[c]))
     rows = sweep(arm, meshes, bones, xs, zs)
     limits = {"skin": float(o.get("limit-skin", rp.ACCEPT_STRETCH_SKIN)),
               "hair": float(o.get("limit-hair", rp.ACCEPT_STRETCH_HAIR)),
