@@ -1220,7 +1220,7 @@ export function createUvPane(ctx) {
         if (px < (idn.over_px_per_m || UV_OVER_PX_PER_M)) return UV_HOT_COLORS.rich;
         return UV_HOT_COLORS.over;
       });
-      _uv3d.setData('/api/uvmesh?dir=' + encodeURIComponent(dir) + '&stem=' + encodeURIComponent(stemOf(r)),
+      _uv3d.setData('/api/uvmesh?dir=' + encodeURIComponent(dir) + '&stem=' + encodeURIComponent(stemOf(r)) + '&compact=1',
                     r.uvmap ? '/' + r.uvmap : '', r.worst_islands_world || [], hotColors);
     }
   }

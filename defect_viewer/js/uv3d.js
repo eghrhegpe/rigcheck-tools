@@ -110,7 +110,7 @@ export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
 
   let mesh = null, marks = [], sel = -1, token = 0, hot = [], colors = [], transform = null;
   let triIsland = null, islandCount = 0, selectedIsland = -1, overlay = null;
-  let disposed = false;
+  let disposed = false, dirty = true;
   const showNote = (text, err) => {
     if (!note) return;
     note.textContent = text;
@@ -128,6 +128,7 @@ export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
 
   function clear() {
     clearOverlay();
+    dirty = true;
     if (mesh) {
       scene.remove(mesh);
       for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap']) mesh.material[k]?.dispose();
@@ -145,6 +146,7 @@ export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
     // z 只比模型中心前一点：透视相机从 +Z 看，推到 bbox 前沿会让圆点明显飘在身体外。
     // depthTest=false 已保证不被模型挡住，无需靠加大 z 抢可见性。
     const zFront = 0.04;
+    dirty = true;
     marks = hot.map((h, k) => {
       const xyz = h.xyz || [0, 0, 0];
       const color = colors[k] || '#ff6b6b';
@@ -159,6 +161,7 @@ export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
   }
 
   function resize() {
+    dirty = true;
     const r = canvas.parentElement?.getBoundingClientRect();
     if (!r) return;
     const w = Math.max(160, Math.floor(r.width)), h = Math.max(160, Math.floor(r.height));
@@ -177,8 +180,11 @@ export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
     // 2026-12-06：与主舞台同口径——pane 隐藏（offsetParent=null）或后台 tab 时一帧不画。
     // 原先只判 disposed，切到别的 tab 后 UV canvas 仍每帧 controls.update()+render()。
     if (document.visibilityState === 'hidden' || canvas.offsetParent === null) return;
-    controls.update();
+    // 相机没动且场景没脏时不重画：OrbitControls.update() 返回是否发生位移，阻尼停止后恒 false。
+    const moved = controls.update();
+    if (!moved && !dirty) return;
     renderer.render(scene, camera);
+    dirty = false;
   };
   loop();
 
@@ -188,6 +194,7 @@ export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
   function setSelectedIsland(id) {
     selectedIsland = Number.isInteger(id) ? id : -1;
     clearOverlay();
+    dirty = true;
     if (!mesh || !triIsland) return;
     const mat = mesh.material;
     if (selectedIsland < 0) {
@@ -228,6 +235,24 @@ export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
     setSelectedIsland(-1);
   }
 
+  /** 2026-12-06：紧凑几何（`?compact=1`）把 positions/uvs/indices 走小端 base64。 */
+  function decodeB64(b64, Type) {
+    const bin = atob(b64 || '');
+    const u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    return new Type(u8.buffer);
+  }
+
+  function normalizeMeshData(d) {
+    if (d?.encoding !== 'f32b64') return d;
+    return {
+      ...d,
+      positions: decodeB64(d.positions_b64, Float32Array),
+      uvs: decodeB64(d.uvs_b64, Float32Array),
+      indices: decodeB64(d.indices_b64, Uint32Array),
+    };
+  }
+
   async function setData(meshUrl, textureUrl, points, colors) {
     const my = ++token;
     const keepSel = sel;
@@ -237,7 +262,7 @@ export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
     let d;
     try {
       const resp = await fetch(meshUrl);
-      d = await resp.json();
+      d = normalizeMeshData(await resp.json());
     } catch (e) { showNote('几何接口不可达：' + (e?.message || e), true); return; }
     if (my !== token || disposed) return;
     if (d.error) { showNote(d.error, true); return; }
@@ -259,6 +284,7 @@ export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
         t.anisotropy = Math.min(8, maxAniso);
         assign(t);
         mat.needsUpdate = true;
+        dirty = true;
       }, undefined, () => {
         // 单张失败不把 3D 打回黑块：BaseColor 还在时仍能看贴图。
         if (slot === 'basecolor' && my === token && mesh?.material === mat) {
@@ -311,6 +337,7 @@ export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
     }
     mesh = new THREE.Mesh(geo, mat);
     scene.add(mesh);
+    dirty = true;
     showNote(`${d.vertices.toLocaleString()} 顶点 · ${d.triangles.toLocaleString()} 三角`);
     if (!pbr?.slots?.basecolor && textureUrl) {
       new THREE.TextureLoader().load(textureUrl, t => {
@@ -318,6 +345,7 @@ export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
         t.colorSpace = THREE.SRGBColorSpace;
         t.flipY = false;   // glTF UV 原点左上，Canvas PNG 也是左上
         mat.map = t; mat.needsUpdate = true;
+        dirty = true;
       }, undefined, () => showNote('岛分色图挂不上（PNG 不在盘？）；白模仍可转，颜色档请按 2D 分色图读。', true));
     }
     // 热区：同一份 worst_islands_world 的米坐标，与模型同变换；z 推到相机侧保证不被模型挡住。
@@ -327,7 +355,7 @@ export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
   function setMeshData(d, textureUrl, points, colors) {
     const my = ++token;
     clear();
-    applyMeshData(d, textureUrl, points, colors, my);
+    applyMeshData(normalizeMeshData(d), textureUrl, points, colors, my);
     onData?.(d);
   }
 

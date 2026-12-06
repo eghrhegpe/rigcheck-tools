@@ -41,7 +41,7 @@ R13 轮（2026-11-30 查看器代码设计锐评落地）:
      （本机单用户威胁模型, 不再收紧路径白名单——绑定回环即边界）。
 """
 import slots
-import argparse, copy, glob, io, json, os, subprocess, sys, re, time, threading, shutil, struct, hashlib, uuid
+import argparse, array, base64, copy, glob, io, json, os, subprocess, sys, re, time, threading, shutil, struct, hashlib, uuid
 from collections import OrderedDict
 from datetime import date, datetime
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
@@ -116,6 +116,15 @@ def find_blender():
     return try_find()
 
 BLENDER = find_blender()
+
+def _refresh_failed(rc: int) -> bool:
+    """`run.py status` 的退出码语义：0=全绿 / 1=有红但 status.json 已写出 / ≥2=真失败。
+
+    只有 ≥2 才是"这次刷新没成、接下来回的是旧读数"。把 1 也当失败会让控制台
+    永远挂着 stale（2026-12-06 修，见 docs/1049 §六）。
+    """
+    return rc not in (0, 1)
+
 
 _STATUS_LOCK = threading.Lock()     # run.py status 会写 status.json, 并发请求串行化
 _DEFECT_LOCK = threading.Lock()     # 同理, defect_<stem>.json
@@ -1700,12 +1709,39 @@ def _uv_mesh(adir, stem):
         return {"error": f"GLB 几何读取失败: {e}"}
 
 
-def _uv_mesh_body(adir, stem):
+def _b64_f32(vals):
+    """float 列表 → 小端 Float32 base64（浏览器 DataView/Float32Array 直读）。"""
+    a = array.array("f", vals)
+    if sys.byteorder != "little":
+        a.byteswap()
+    return base64.b64encode(a.tobytes()).decode("ascii")
+
+
+def _b64_u32(vals):
+    a = array.array("I", vals)
+    if sys.byteorder != "little":
+        a.byteswap()
+    return base64.b64encode(a.tobytes()).decode("ascii")
+
+
+def _compact_uv_mesh(out):
+    """把 4MB 级 float/int JSON 压成 1.7MB 级 base64；字段名显式带 encoding，旧前端不受影响。"""
+    d = dict(out)
+    d["encoding"] = "f32b64"
+    d["positions_b64"] = _b64_f32(d.pop("positions", []))
+    d["uvs_b64"] = _b64_f32(d.pop("uvs", []))
+    d["indices_b64"] = _b64_u32(d.pop("indices", []))
+    return d
+
+
+def _uv_mesh_body(adir, stem, compact=False):
     """/api/uvmesh 的字节出口：同源 GLB 只解析/序列化一次，直通 Content-Length。
 
     `_uv_mesh()` 返回 dict 供脚本（uvmap_backfill）直调；浏览器每次拿 4MB 级 JSON，
     命中时连 json.dumps 都不做。失效键 = GLB 的 (mtime_ns, size, ino)；带 PBR 的条目
     再叠一层 PBR 目录 mtime（同目录新增/删除散图会让缩略图列表过期）。
+    `compact=True` 时 positions/uvs/indices 改走小端 Float32/Uint32 + base64，
+    只给判读页 three 用；旧客户端不传 compact 仍拿原数组形状。
     """
     glb, _ = _uv_glb_for(adir, stem)
     if not glb:
@@ -1716,7 +1752,7 @@ def _uv_mesh_body(adir, stem):
     except OSError:
         return json.dumps(_uv_mesh(adir, stem), ensure_ascii=False).encode("utf-8")
 
-    key = (adir, stem)
+    key = (adir, stem, bool(compact))
     now = time.time()
     with _UV_CACHE_LOCK:
         hit = _UV_MESH_CACHE.get(key)
@@ -1736,6 +1772,8 @@ def _uv_mesh_body(adir, stem):
             return body
 
     out = _uv_mesh(adir, stem)
+    if compact and "error" not in out:
+        out = _compact_uv_mesh(out)
     body = json.dumps(out, ensure_ascii=False).encode("utf-8")
     if "error" in out:                 # 坏件不缓存：修好 GLB 后下一请求要能重试
         return body
@@ -2550,7 +2588,12 @@ class Handler(SimpleHTTPRequestHandler):
                             st_run = _run([PY, os.path.join(HERE, "run.py"), "status"], 120)
                             # 刷新失败 = 接下来回的是旧读数，必须显式标注（155 B3）：
                             # 「顶栏转完圈数字看着是新的」但整棵树状态是旧的。
-                            d_stale = st_run.returncode != 0
+                            d_stale = _refresh_failed(st_run.returncode)
+                            if st_run.returncode == 1:
+                                # rc=1 = 有红但 status.json 已写出（run.py 的退出码语义）。
+                                # 旧判据 rc!=0 会把它当失败 → 只要仓里有一件红资产，每次刷新都标
+                                # stale「回旧读数」，人看到的是"数据不可信"（docs/1049 §六）。
+                                _oplog("status rc=1（有红资产）— 读数已刷新，非失败")
                             if d_stale:
                                 _oplog("status refresh rc=%d — 回旧读数(stale)", st_run.returncode)
                         except subprocess.TimeoutExpired:
@@ -2696,7 +2739,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"error": f"非法资产目录名（{err}）"}, 400)
             if not re.fullmatch(r"[\w\u4e00-\u9fff.\-]+", stem or ""):
                 return self._json({"error": "非法 stem"}, 400)
-            return self._json(_uv_mesh_body(adir, stem))
+            compact = qs.get("compact", ["0"])[0].lower() in ("1", "true", "yes")
+            return self._json(_uv_mesh_body(adir, stem, compact=compact))
         if p == "/api/thumb":        # 2026-12-06：参考图 480px WebP 缩略图（参考页不再全量吃原图）
             qs = parse_qs(urlparse(self.path).query)
             adir, rel = qs.get("dir", [""])[0], qs.get("rel", [""])[0]

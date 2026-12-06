@@ -5152,6 +5152,30 @@ class TestViewerPayloadPerf(unittest.TestCase):
                 viewer_serve._uv_mesh_body("假资产", "件")
             self.assertEqual(len(calls), 2, "GLB mtime 变了必须失效重算")
 
+    def test_uv_mesh_compact_is_smaller_and_keeps_counts(self):
+        """?compact=1 的 base64 几何应比原数组小，且顶点/三角读数不变。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            fp = Path(tmp) / "件.glb"
+            fp.write_bytes(b"glTF" + b"\x00" * 32)
+
+            def fake_mesh(adir, stem):
+                return {"stem": stem, "vertices": 1000, "triangles": 999,
+                        "positions": [float(i) / 7 for i in range(3000)],
+                        "uvs": [float(i) / 11 for i in range(2000)],
+                        "indices": list(range(2997)), "bbox": [[0, 0, 0], [1, 1, 1]]}
+
+            with mock.patch.object(viewer_serve, "_uv_glb_for", return_value=(str(fp), "exact")), \
+                 mock.patch.object(viewer_serve, "_uv_mesh", side_effect=fake_mesh):
+                normal = viewer_serve._uv_mesh_body("假资产", "件")
+                compact = viewer_serve._uv_mesh_body("假资产", "件", compact=True)
+            self.assertLess(len(compact), len(normal), "紧凑几何不应比原 JSON 大")
+            d = json.loads(compact)
+            self.assertEqual(d["encoding"], "f32b64")
+            self.assertEqual(d["vertices"], 1000)
+            self.assertEqual(d["triangles"], 999)
+            self.assertNotIn("positions", d)
+            self.assertIn("positions_b64", d)
+
     def test_thumb_bytes_downscales_and_hits_cache(self):
         """参考图缩略图走 WebP 内存缓存；同源同宽第二次不重新解码。"""
         try:
@@ -5184,9 +5208,13 @@ class TestViewerPayloadPerf(unittest.TestCase):
     def test_uv3d_stops_drawing_when_hidden(self):
         src = (HERE / "defect_viewer" / "js" / "uv3d.js").read_text(encoding="utf-8")
         start = src.index("const loop = () =>")
-        block = src[start:start + 500]
+        block = src[start:start + 700]
         self.assertIn("offsetParent", block, "UV 3D 隐藏时应像主舞台一样停帧")
         self.assertIn("visibilityState", block, "后台 tab 不应继续画 UV 3D")
+        self.assertIn("dirty", block, "静止且未脏时不应继续 render")
+        self.assertIn("controls.update()", block)
+        uv_js = (HERE / "defect_viewer" / "js" / "uv.js").read_text(encoding="utf-8")
+        self.assertIn("compact=1", uv_js, "判读页应请求紧凑几何")
 
 
 class TestCIGateRunsAllTests(unittest.TestCase):
