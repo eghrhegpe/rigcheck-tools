@@ -38,11 +38,13 @@ SKIP = {"PART_WORDS", "EYE_TOKENS", "AUX_PREFIXES", "SIDE_L", "SIDE_R", "ROOT", 
 
 
 def _consts(path: Path):
-    """AST 读模块级 UPPER_CASE 常量，literal_eval 得值。"""
-    try:
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-    except SyntaxError:
-        return {}
+    """AST 读模块级 UPPER_CASE 常量，literal_eval 得值。
+
+    语法坏不再静默返回 {}（2026-12-06，docs/1033）：那会让该工具看起来「没有阈值可复述」，
+    `--check` 于是判合格——检查器自己看不见脚本坏了，正是 P4 要收的那类假绿。
+    这里让 SyntaxError 冒出去，由 collect() 记进 parse_err，verdict() 判 rc=2（拒绝执行）。
+    """
+    tree = ast.parse(path.read_text(encoding="utf-8"))
     out = {}
     for node in tree.body:
         if not isinstance(node, ast.Assign):
@@ -63,14 +65,29 @@ def collect():
     rows = []
     for tool, meta in AUTHORITY.items():
         p = HERE / f"{tool}.py"
-        rows.append({
-            "tool": tool,
-            "doc": meta["doc"],
-            "what": meta["what"],
-            "exists": p.exists(),
-            "consts": _consts(p) if p.exists() else {},
-        })
+        row = {"tool": tool, "doc": meta["doc"], "what": meta["what"],
+               "exists": p.exists(), "consts": {}, "parse_err": ""}
+        if p.exists():
+            try:
+                row["consts"] = _consts(p)
+            except (SyntaxError, UnicodeDecodeError) as e:
+                row["parse_err"] = f"{type(e).__name__}: {e}"
+        rows.append(row)
     return rows
+
+
+def verdict(rows, issues):
+    """把「行 + 复述问题」判成 (rc, 分档)。纯函数：喂假 rows 就能测（test_regression）。
+
+    rc 语义按仓库铁律：2 = 拒绝执行（规格表本身不可信，没资格判别人是否复述），
+    1 = 有 authorize 性红线（数值型复述），0 = 通过。
+    """
+    missing = [r["tool"] for r in rows if not r["exists"]]
+    broken = [(r["tool"], r["parse_err"]) for r in rows if r.get("parse_err")]
+    strict = [x for x in issues if any("." in h for h in x[2])]
+    weak = [x for x in issues if x not in strict]
+    rc = 2 if (missing or broken) else (1 if strict else 0)
+    return rc, missing, broken, strict, weak
 
 
 def render_md(rows):
@@ -117,21 +134,27 @@ def main(argv=None):
     rows = collect()
     if "--check" in argv:
         iss = check_drift(rows)
-        strict=[x for x in iss if any("." in h for h in x[2])]
-        weak=[x for x in iss if x not in strict]
+        rc, missing, broken, strict, weak = verdict(rows, iss)
+        # 先报「检查器自己不可信」——它比复述问题更严重：没有它，后面的 0 是假合格。
+        for tool, err in broken:
+            print(f"× 判据脚本语法坏，{tool}.py 解析不了（{err}）——rc=2，拒绝执行")
+        for tool in missing:
+            print(f"× 判据脚本不存在：{tool}.py——rc=2，拒绝执行（AUTHORITY 指向的是盘上事实）")
         print(f"口径常数 {sum(len(r['consts']) for r in rows)} 个 / 复述点 {len(iss)} 处（数值 {len(strict)} / 计数 {len(weak)}）")
         for t, f, hit in strict:
             print(f"  [数值] {t:14s} {f:52s} {','.join(hit)}")
         for t, f, hit in weak:
             print(f"  [计数] {t:14s} {f:52s} {','.join(hit)}")
-        return 0 if not strict else 1
+        return rc
     if "--md" in argv:
         print(render_md(rows))
         return 0
     for r in rows:
         print(f"{r['tool']:14s} docs/{r['doc']}  {len(r['consts'])} 项  {r['what']}")
         if not r["exists"]:
-            print("  ! 脚本不存在")
+            print("  ! 脚本不存在（--check 会判 rc=2）")
+        if r.get("parse_err"):
+            print(f"  ! 解析失败：{r['parse_err']}（--check 会判 rc=2）")
     return 0
 
 
