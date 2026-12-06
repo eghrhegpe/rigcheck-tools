@@ -1,0 +1,257 @@
+# -*- coding: utf-8 -*-
+"""bind_views.py — 一条命令出「一堆图 + 一张带标题的对照表」（视觉联审用）
+
+    blender -b asset.blend -P bind_views.py -- --outdir shots/ [--preset arms|probe|parts]
+        [--views front,side,back,q34] [--res 420x600] [--heat] [--heat-thresh 5]
+        [--states "rest;DEF-upper_arm.L:x:90;..."] [--no-sheet] [--cols 4]
+
+为什么要有（2026-12-07）：当天四次「数字说没事、其实是死的」，全靠人肉一张张渲才看出来。
+数字只回答被问到的那一格；**没被问到的格，全靠眼睛**。所以把
+「姿态矩阵 × 视角 × 上色模式」一次渲完，并拼成一张每格带标题的对照表：
+
+  --preset arms   左/右臂 × x(−90,0,90) × z(−90,0,90) 里挑 9 格 + 双臂同抬（默认）
+  --preset probe  闸门 G3 的探针骨各转 45°（9 根），用来一眼看「哪根骨是死的」
+  --preset parts  rest 一件一色（配 `legend_render.py` 出图例）
+
+上色两种：
+  默认 OBJECT 色 = 一件一色（`palette_util.auto_palette`，按顶点数排色）
+  `--heat` = 顶点色 = 相对 rest 的**位移（mm）**热力（这才是「哪块被拽走了」）
+
+摆骨前一律 `pose_util.mute`（rigify 的 COPY_TRANSFORMS 会盖掉直接摆骨，实测位移读 0）。
+
+产物：
+  `{outdir}/tiles/{tag}_{state}_{view}.png`   单格
+  `{outdir}/{tag}_sheet.png`                  对照表（调 `contact_sheet.py`，PIL 加标题）
+  `{outdir}/{tag}_index.json`                 每格的状态/骨/角度/读数，可追溯
+"""
+import json
+import math
+import os
+import subprocess
+import sys
+
+try:
+    import bpy
+except ModuleNotFoundError:      # pragma: no cover
+    bpy = None
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import palette_util as pu  # noqa: E402
+import pose_util  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
+
+VIEWS_REV = 1
+HERE = os.path.dirname(os.path.abspath(__file__))
+PROBE_BONES = ("DEF-upper_arm.L", "DEF-upper_arm.R", "DEF-forearm.L", "DEF-forearm.R",
+               "DEF-thigh.L", "DEF-thigh.R", "DEF-shin.L", "DEF-shin.R", "DEF-spine.006")
+ARM_STATES = [("L_up90", "DEF-upper_arm.L", 90, 0), ("L_dn90", "DEF-upper_arm.L", -90, 0),
+              ("L_back60", "DEF-upper_arm.L", 0, 60), ("L_front60", "DEF-upper_arm.L", 0, -60),
+              ("R_up90", "DEF-upper_arm.R", 90, 0), ("R_dn90", "DEF-upper_arm.R", -90, 0),
+              ("LR_up90", "DEF-upper_arm.L+DEF-upper_arm.R", 90, 0)]
+VIEW_ANGLES = {"front": (0, 0), "back": (180, 0), "left": (90, 0),
+               "right": (-90, 0), "side": (-90, 0),     # side = pose_shot 的老口径（从 −X 看）
+               "q34": (35, 8)}   # 偏航°, 俯仰°（0,0 = 从 +Y 看正面）
+
+
+def preset_states(preset):
+    """纯函数：预设 → [(state, bones, ax_deg, az_deg)]（单测钉住）。"""
+    if preset == "probe":
+        return [(b.replace("DEF-", "").replace("_", "").replace(".", ""), b, 45, 0)
+                for b in PROBE_BONES]
+    if preset == "parts":
+        return [("rest", None, 0, 0)]
+    return [("rest", None, 0, 0)] + [(s, b, x, z) for s, b, x, z in ARM_STATES]
+
+
+def view_angle(view):
+    """视角 → (yaw_deg, pitch_deg)，绕 Z 转，0°=从 +Y 看（正面）。纯函数。"""
+    return VIEW_ANGLES.get(view, (0, 0))
+
+
+def _meshes(arm):
+    return [o for o in bpy.context.view_layer.objects
+            if o.type == "MESH" and any(m.type == "ARMATURE" and m.object is arm
+                                        for m in o.modifiers)]
+
+
+def _pts(objs, dg):
+    out = []
+    for o in objs:
+        e = o.evaluated_get(dg)
+        me = e.to_mesh()
+        mw = np.array(e.matrix_world, dtype=float)
+        P = np.empty((len(me.vertices), 3), dtype=float)
+        me.vertices.foreach_get("co", P.ravel())
+        out.append(P @ mw[:3, :3].T + mw[:3, 3])
+        e.to_mesh_clear()
+    return out
+
+
+def _paint_heat(objs, posed, rest, vmax_mm):
+    """位移热力：0mm 蓝 → 中段黄 → vmax 红（顶点色，Workbench 直接看）。
+
+    坑：必须用**求值后**的点（`posed`）减 rest。早先拿 `o.data.vertices`（静息坐标）去减，
+    两边永远是同一套坐标 → 全图一片蓝 0mm，而标题上写着 114mm（读数与着色打架）。
+    """
+    for o, p1, p0 in zip(objs, posed, rest):
+        me = o.data
+        attr = me.color_attributes.get("heat")
+        if attr is None:
+            attr = me.color_attributes.new(name="heat", type="FLOAT_COLOR", domain="POINT")
+        d = np.linalg.norm(np.asarray(p1) - np.asarray(p0), axis=1) * 1000.0
+        t = np.clip(d / max(1e-6, vmax_mm), 0, 1)
+        col = np.zeros((len(d), 4), dtype=np.float32)
+        col[:, 3] = 1.0
+        col[:, 0] = np.clip(t * 2, 0, 1)                       # R 后半段起
+        col[:, 1] = np.clip(1 - np.abs(t - 0.45) * 2.2, 0, 1)   # G 中段
+        col[:, 2] = np.clip(1 - t * 2, 0, 1)                    # B 前半段
+        attr.data.foreach_set("color", col.ravel())
+        me.color_attributes.active_color = attr
+
+
+def main(argv=None) -> int:
+    o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
+    outdir = o.get("outdir")
+    if not outdir:
+        print("用法：-- --outdir <目录> [--preset arms|probe|parts] [--views front,side,back]",
+              file=sys.stderr)
+        return 2
+    tag = o.get("tag", "views")
+    preset = str(o.get("preset", "arms"))
+    views = [v.strip() for v in str(o.get("views", "front,side,back")).split(",") if v.strip()]
+    views = [v for v in views if v in VIEW_ANGLES] or ["front", "side", "back"]
+    rw, rh = (int(x) for x in str(o.get("res", "420x600")).lower().split("x"))
+    heat = bool(o.get("heat"))
+    thresh = float(o.get("heat-thresh", 5))
+    vmax = float(o.get("heat-max", 60))
+    quiet = "quiet" in o
+
+    arm = next((x for x in bpy.data.objects if x.type == "ARMATURE"), None)
+    if arm is None:
+        print("NO_ARMATURE")
+        return 2
+    meshes = _meshes(arm)
+    if not meshes:
+        print("NO_MESH_UNDER_ARMATURE")
+        return 2
+    os.makedirs(os.path.join(outdir, "tiles"), exist_ok=True)
+
+    sc = bpy.context.scene
+    sc.render.engine = "BLENDER_WORKBENCH"
+    sc.display.shading.light = "STUDIO"
+    sc.display.shading.show_cavity = True
+    sc.display.shading.background_type = "VIEWPORT"
+    sc.display.shading.background_color = (0.96, 0.96, 0.97)
+    sc.render.image_settings.file_format = "PNG"
+    sc.render.resolution_x, sc.render.resolution_y = rw, rh
+    sc.display.shading.color_type = "VERTEX" if heat else "OBJECT"
+    if not heat:
+        pal = pu.auto_palette([m.name for m in meshes],
+                              weights={m.name: len(m.data.vertices) for m in meshes})
+        for m in meshes:
+            m.color = pal.get(m.name, pu.DEFAULT_RGB)
+
+    cam_data = bpy.data.cameras.new("BINDVIEWS")
+    cam_data.type = "ORTHO"
+    cam = bpy.data.objects.new("BINDVIEWS", cam_data)
+    sc.collection.objects.link(cam)
+    sc.camera = cam
+
+    dg = bpy.context.evaluated_depsgraph_get()
+    rest = _pts(meshes, dg)
+    P = np.vstack(rest)
+    lo, hi = P.min(0), P.max(0)
+    center = (lo + hi) / 2.0
+    cam_data.ortho_scale = float(max(hi - lo)) * 1.18
+    dist = float(max(hi - lo)) * 3.0
+
+    def aim(view):
+        from mathutils import Vector
+        yaw, pitch = view_angle(view)
+        yaw, pitch = math.radians(yaw), math.radians(pitch)
+        c = Vector(tuple(center))
+        # yaw=0 → 相机在 +Y 侧（模型面朝 +Y，看到的是正脸）；-90 → −X 侧（= pose_shot 的 side）
+        off = Vector((math.sin(yaw) * math.cos(pitch),
+                      math.cos(yaw) * math.cos(pitch),
+                      math.sin(pitch))) * dist
+        cam.location = c + off
+        cam.rotation_euler = (c - cam.location).to_track_quat("-Z", "Y").to_euler()
+
+    total = sum(len(m.data.vertices) for m in meshes)
+    doc = {"title": "%s · %s" % (os.path.basename(bpy.data.filepath or "blend"), preset),
+           "columns": views, "rows": [], "heat": heat, "res": [rw, rh],
+           "verts": total, "parts": len(meshes)}
+    for state, bones, ax, az in preset_states(preset):
+        pose_util.unmute_all()
+        for pb in arm.pose.bones:
+            pb.matrix_basis.identity()
+        bpy.context.view_layer.update()
+        moved = 0
+        if bones:
+            names = [b for b in str(bones).split("+") if b]
+            for bn in names:
+                pb = arm.pose.bones.get(bn)
+                if pb is None:
+                    print("WARN 找不到骨 %s" % bn, file=sys.stderr)
+                    continue
+                pose_util.mute(pb)
+                pb.rotation_mode = "XYZ"
+                e = list(pb.rotation_euler)
+                e[0] += math.radians(ax)
+                e[2] += math.radians(az)
+                pb.rotation_euler = e
+            bpy.context.view_layer.update()
+            dg = bpy.context.evaluated_depsgraph_get()
+            now = _pts(meshes, dg)
+            dm = [float(np.linalg.norm(a - b, axis=1).max() * 1000.0) for a, b in zip(rest, now)]
+            moved = int(sum((np.linalg.norm(a - b, axis=1) * 1000.0 >= 2.0).sum()
+                            for a, b in zip(rest, now)))
+            maxmm = max(dm) if dm else 0.0
+            if heat:
+                _paint_heat(meshes, now, rest, vmax)
+        else:
+            maxmm = 0.0
+            if heat:
+                _paint_heat(meshes, rest, rest, vmax)   # rest 恒 0mm（全是蓝），用来比色阶
+        read = None if not bones else "max %.1fmm / %dv" % (maxmm, moved)
+        tiles = {}
+        for v in views:
+            aim(v)
+            path = os.path.join(outdir, "tiles", "%s_%s_%s.png" % (tag, state, v))
+            sc.render.filepath = path
+            bpy.ops.render.render(write_still=True)
+            tiles[v] = path
+        doc["rows"].append({"state": state, "bone": bones, "deg": ax if bones else None,
+                            "az": az if bones else None, "read": read, "tiles": tiles})
+        print("TILE %-10s %s" % (state, read or "rest"))
+
+    pose_util.unmute_all()
+    for pb in arm.pose.bones:
+        pb.matrix_basis.identity()
+    if heat:
+        for m in meshes:
+            a = m.data.color_attributes.get("heat")
+            if a is not None:
+                m.data.color_attributes.remove(a)
+        sc.display.shading.color_type = "OBJECT"
+
+    idx = os.path.join(outdir, "%s_index.json" % tag)
+    with open(idx, "w", encoding="utf-8") as f:
+        json.dump(doc, f, ensure_ascii=False, indent=1)
+    print("INDEX %s（%d 状态 × %d 视角）" % (idx, len(doc["rows"]), len(views)))
+    if "no-sheet" not in o:
+        sheet = os.path.join(outdir, "%s_sheet.png" % tag)
+        rc = subprocess.run([sys.executable if os.path.basename(sys.executable).startswith("python3")
+                             else "python3", os.path.join(HERE, "contact_sheet.py"),
+                             "--index", idx, "--out", sheet, "--tile-w", str(rw)]).returncode
+        if rc != 0:
+            print("WARN contact_sheet 失败 rc=%d（单格图仍在 %s）" % (rc, outdir), file=sys.stderr)
+    if not quiet:
+        print("VIEWS %s" % outdir)
+    return 0
+
+
+if __name__ == "__main__":
+    ensure_utf8_stdio()
+    sys.exit(main())
