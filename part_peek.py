@@ -37,26 +37,32 @@ TOOL_REV = 2   # 2：sheet 改「最小主轴厚度」，旧读数被标过期
 # 哪一版把指标的「含义」换了（不只是修 bug/调阈值）：跨过它的旧读数不是"旧"，是不可比。
 # 每条指标从哪一版起是现在这个含义（第 5 项 since）：改含义才动它，纯修 bug 别动。
 # 这一列是换义表的唯一来源——SEMANTIC_REVS 由它派生，测试钉住两边不许各写一份。
+# 键 / 全名 / 表头短名 / 格式 / 判向 / since——表头短名与逐件表同源，改名只改这里
 _METRICS = [
-    ("verts", "顶点", ",d", 0, 1),
-    ("faces", "面", ",d", 0, 1),
-    ("boundary_edges", "边界边", ",d", +1, 1),
-    ("nonmanifold_edges", "非流形边", ",d", +1, 1),
-    ("flip_edges", "绕向冲突", ",d", +1, 1),
-    ("sheet", "薄壳", "d", +1, 2),
-    ("neg_vol", "负体积", "d", +1, 1),
+    ("verts", "顶点", "顶点", ",d", 0, 1),
+    ("faces", "面", "面", ",d", 0, 1),
+    ("boundary_edges", "边界边", "边界", ",d", +1, 1),
+    ("nonmanifold_edges", "非流形边", "非流形", ",d", +1, 1),
+    ("flip_edges", "绕向冲突", "绕向", ",d", +1, 1),
+    ("sheet", "薄壳", "薄壳", "d", +1, 2),
+    ("neg_vol", "负体积", "负体积", "d", +1, 1),
 ]
+
+# 逐件表列序：指标列取 _METRICS 的表头短名，件号/高度带/部位/标记是表外列
+_COLS = [("件", 5), ("verts", 9), ("faces", 8), ("boundary_edges", 7),
+         ("nonmanifold_edges", 8), ("flip_edges", 7), ("带", 6), ("部位", 7), ("标记", 0)]
+_HEAD = {m[0]: m[2] for m in _METRICS}
 
 # 换义的人话说明，键必须是指标表里出现过的 since 值（测试钉住）
 _CHANGE_TEXT = {2: "薄片判据换成厚度（sheet 列不可与 r1 并排比，docs/1058）"}
 
-SEMANTIC_REVS = {r: t for r, t in _CHANGE_TEXT.items() if any(m[4] == r for m in _METRICS)}
+SEMANTIC_REVS = {r: t for r, t in _CHANGE_TEXT.items() if any(m[5] == r for m in _METRICS)}
 
 
 def changed_metrics(old_rev: int, cur_rev: int | None = None) -> list:
     """(old_rev, cur_rev] 之间换过含义的指标键，按当前顺序。"""
     hi = TOOL_REV if cur_rev is None else cur_rev
-    return [m[0] for m in _METRICS if old_rev < m[4] <= hi]
+    return [m[0] for m in _METRICS if old_rev < m[5] <= hi]
 
 
 def semantic_gap(old_rev: int) -> list:
@@ -64,7 +70,7 @@ def semantic_gap(old_rev: int) -> list:
     out = []
     for r in sorted(SEMANTIC_REVS):
         if old_rev < r <= TOOL_REV:
-            keys = [m[0] for m in _METRICS if m[4] == r]
+            keys = [m[0] for m in _METRICS if m[5] == r]
             out.append(f"r{r} {SEMANTIC_REVS[r]}；影响 {', '.join(keys)}")
     return out
 
@@ -432,6 +438,12 @@ def band_label(b):
     return BAND_NAMES[0]
 
 
+def _cell(part: dict, key: str) -> str:
+    """指标列的单元格文本：格式取自 _METRICS，别再在渲染处手写。"""
+    fmt = next(m[3] for m in _METRICS if m[0] == key)
+    return f"{part[key]:{fmt}}"
+
+
 def print_report(r):
     if "error" in r:
         print(f"{os.path.basename(r['file'])}: {r['error']}")
@@ -439,15 +451,12 @@ def print_report(r):
     print(f"\n== {os.path.basename(r['file'])} ==")
     print(f"  v={r['verts']:,} f={r['faces']:,}  焊 0.1mm 后件数={r['raw_components']}  "
           f"(原始输入块数=补丁, 这里是焊后真结构)")
-    hdr = _pad("件", 5) + _pad("顶点", 9) + _pad("面", 8) + _pad("边界", 7) + \
-          _pad("非流形", 8) + _pad("绕向", 7) + _pad("带", 6) + _pad("部位", 7) + "标记"
-    print("  " + hdr)
+    print("  " + "".join(_pad(_HEAD.get(k, k), w) for k, w in _COLS))
     for i, p in enumerate(r["parts"]):
-        print("  " + _pad(f"#{i}", 5) + _pad(f"{p['verts']:,}", 9) + _pad(f"{p['faces']:,}", 8) +
-              _pad(str(p["boundary_edges"]), 7) + _pad(str(p["nonmanifold_edges"]), 8) +
-              _pad(str(p["flip_edges"]), 7) + _pad(f"{p['y_band']:.2f}", 6) +
-              _pad(band_label(p["y_band"]), 7) +
-              (p["suspect"] or ("体积不适用" if p.get("vol_na") else "")))
+        cells = {"件": f"#{i}", "带": f"{p['y_band']:.2f}", "部位": band_label(p["y_band"]),
+                 "标记": p["suspect"] or ("体积不适用" if p.get("vol_na") else "")}
+        print("  " + "".join(_pad(cells.get(k) if k in cells else _cell(p, k), w)
+                             for k, w in _COLS))
     suspects = [(i, p) for i, p in enumerate(r["parts"]) if p["suspect"]]
     voina = [p for p in r["parts"] if p.get("vol_na")]
     print(f"  可疑件 {len(suspects)}/{len(r['parts'])}（碎裂/非流形/薄壳/负体积，按比例判）→ "

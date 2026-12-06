@@ -59,10 +59,10 @@ with tempfile.TemporaryDirectory() as td:
     ok("源件不在 = missing", st == "missing", st)
 
 # 1b) 换义表必须由指标表的 since 派生：两边各写一份迟早漂移
-since_revs = {m[4] for m in part_peek._METRICS if m[4] > 1}
+since_revs = {m[5] for m in part_peek._METRICS if m[5] > 1}
 ok("换义表与指标表一致", set(part_peek.SEMANTIC_REVS) == since_revs,
    f"{sorted(part_peek.SEMANTIC_REVS)} vs {sorted(since_revs)}")
-ok("每个换义版本都有指标认领", all(any(m[4] == r for m in part_peek._METRICS)
+ok("每个换义版本都有指标认领", all(any(m[5] == r for m in part_peek._METRICS)
                                 for r in part_peek.SEMANTIC_REVS), "存在空换义版本")
 ok("changed_metrics 报出 sheet", part_peek.changed_metrics(1) == ["sheet"],
    str(part_peek.changed_metrics(1)))
