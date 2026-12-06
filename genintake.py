@@ -460,15 +460,19 @@ def run(a) -> int:
                                  "note": "genintake 现势读数（docs/705）；FBX 为权威源、OBJ 为转换派生物（docs/714）；"
                                          "叙述与选版进 说明.md，本文件不代替"})
     prov = write_provenance(root, a.asset, dst, staged)
-    print(f"[genintake] 溯源账（v 号来源/顺序）→ "
-          f"{str(prov.relative_to(root)).replace(chr(92), '/')}")
+    try:
+        prov_rel = str(prov.relative_to(root)).replace("\\", "/")
+    except ValueError:
+        # 溯源账落工具仓 reports（reports_root 口径），资产根在资源区/成品区时跨仓，展示绝对路径
+        prov_rel = str(prov).replace("\\", "/")
+    print(f"[genintake] 溯源账（v 号来源/顺序）→ {prov_rel}")
 
     # 刷新 status.json（原子替换同 cmd_status）+ 变体页契约读数
     import status_scan
     import variant_scan
     doc = status_scan.scan_tree(root)
     dest = HERE / "reports" / "status.json"
-    write_json(dest, doc, indent=1)
+    rigcheck_util.write_json(dest, doc, indent=1)
     rec = next((r for r in doc["assets"] if r["dir"] == a.asset), None)
     vs = variant_scan.scan_asset(root, rec, True, False) if rec else {}
     print(f"[genintake] 体检 {len(rows)} 件 · 变体契约 parts={vs.get('parts', 0)} diffs={vs.get('diffs', 0)} · {time.time() - t0:.1f}s")
