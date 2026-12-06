@@ -19,6 +19,8 @@ AGENTS=≤70 行红线。没有守卫就会慢慢长回去。
   E8 description 的顿号/分号项 ≤ 14（同义词堆叠会把真正区分分支的词淹掉）
   E9 两张卡的口语触发词不重复（同一句症状挂两处 = 路由二义）
   E10 正文禁令句数 = 0（禁令把被禁行为拉进上下文；要加先抬 NEG_BASELINE 并在 docs 说明）
+  E11 每份 references/*.md 至少被一处引用（写了没人读 = 等于不存在）
+  E12 引用层禁令句总数 ≤ 冻结基线（新增即红，逐卡清理时下调基线）
 
 输出一行一判据，便于挂 CI。`--selftest` 证明 E5–E8 真能检出（防恒空检查器）。
 """
@@ -31,7 +33,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
-ENTRY_REV = 4
+ENTRY_REV = 5
 MAX_AGENTS_LINES = 70
 SKILLS_DIR = Path(".agents/skills")
 MAIN_SKILL = SKILLS_DIR / "3d-asset-pipeline" / "SKILL.md"
@@ -46,6 +48,7 @@ DESC_BAN = ("禁止", "不要", "不许", "别读", "不含")
 # 「要不要」「能不能」是疑问、「不算/不判/不过闸」是判词，都不算。
 NEG_RE = re.compile(r"(?<!要)禁止|(?<!要)不要|不许|不得|切勿|别(?=[把当绕直预混复])")
 NEG_BASELINE = 0          # 2026-12-06 正文已清零（docs/822）；新增禁令先抬线并写理由
+NEG_REF_BASELINE = 113   # 2026-12-06 实测（s4a 已清 17 句，docs/823）；每清一份就下调
 DESC_BRANCHES = {          # 一分支一触发：改分支先改这里，检查器会跟着红
     "3d-asset-pipeline": ("S0", "S1", "S2", "S3", "S4a", "S4b", "S5", "S6"),
     "rig-binding": ("U1", "U2", "U3", "S6"),
@@ -98,6 +101,27 @@ def desc_rows(root: Path = Path(".")) -> list[tuple[str, str, bool, str]]:
             detail.append(f"{sk.parent.name} {n}")
     out.append(("E10", "正文禁令句", total <= NEG_BASELINE,
                 f"{total} 句（基线 {NEG_BASELINE}）" + (f"：{'、'.join(detail)}" if detail else "")))
+
+    # E11：引用层孤儿（写了没人读）——链接图按相对路径解析
+    skills_root = root / SKILLS_DIR
+    refs = sorted(skills_root.glob("*/references/*.md"))
+    linked = set()
+    for md in list(skills_root.glob("*/SKILL.md")) + refs:
+        for link in re.findall(r"\]\(([^)#]+\.md)\)", md.read_text(encoding="utf-8")):
+            if link.startswith("http"):
+                continue
+            linked.add((md.parent / link).resolve())
+    orphan = [p.name for p in refs if p.resolve() not in linked]
+    out.append(("E11", "引用层无孤儿", not orphan,
+                "全部被引用" if not orphan else f"没人读 {len(orphan)}：{orphan[:3]}"))
+
+    # E12：引用层禁令句总数（ratchet：只在清理时下调）
+    ref_total = 0
+    for p in refs:
+        body = p.read_text(encoding="utf-8").replace("§口径句", "").replace("§禁止句", "")
+        ref_total += len([ln for ln in body.splitlines() if NEG_RE.search(ln)])
+    out.append(("E12", "引用层禁令句", ref_total <= NEG_REF_BASELINE,
+                f"{ref_total} 句（冻结 {NEG_REF_BASELINE}，新增 {max(0, ref_total - NEG_REF_BASELINE)}）"))
     return out
 
 
@@ -173,10 +197,24 @@ def _selftest() -> int:
         body = root4 / SKILLS_DIR / "3d-asset-pipeline" / "SKILL.md"
         body.write_text(body.read_text(encoding="utf-8") + "\n禁止焊拓扑。\n", encoding="utf-8")
         red10 = {r[0] for r in desc_rows(root4) if not r[2]}
+    with tempfile.TemporaryDirectory() as t5:      # E11 孤儿引用 + E12 引用层禁令
+        root5 = Path(t5)
+        _write_skill(root5, "3d-asset-pipeline", good)
+        refdir = root5 / SKILLS_DIR / "3d-asset-pipeline" / "references"
+        refdir.mkdir(parents=True)
+        (refdir / "orphan.md").write_text("# 孤儿\n\n禁止焊拓扑。\n", encoding="utf-8")
+        keep = globals()["NEG_REF_BASELINE"]
+        globals()["NEG_REF_BASELINE"] = 0
+        try:
+            red5 = {r[0] for r in desc_rows(root5) if not r[2]}
+        finally:
+            globals()["NEG_REF_BASELINE"] = keep
     want = {"E5", "E6", "E7", "E8"}
-    ok = not green and want <= red and "E9" in red9 and "E10" in red10
+    ok = (not green and want <= red and "E9" in red9
+          and "E10" in red10 and "E11" in red5 and "E12" in red5)
     print(f"  [{'OK' if ok else 'FAIL'}] selftest：合规描述红码 {green or '无'}；"
-          f"违规描述红码 {sorted(red)}；撞车红码 {sorted(red9)}；禁令红码 {sorted(red10)}")
+          f"违规描述红码 {sorted(red)}；撞车红码 {sorted(red9)}；禁令红码 {sorted(red10)}；"
+          f"引用层红码 {sorted(red5)}")
     return 0 if ok else 1
 
 
