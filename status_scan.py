@@ -190,25 +190,43 @@ def _listing(d: Path) -> list:
     return entries
 
 
-_TREE = {}   # {(str(base), ext): [Path]}，_tree_files() 的进程内缓存，scan_tree 开头清一次
+_WALK = {}   # {str(资产目录): {后缀: [Path]}}，_walk_files() 的进程内缓存，scan_tree 开头清一次
 
 
-def _tree_files(base: Path, ext: str) -> list:
-    """`base` 整树下后缀为 `ext` 的文件（排除 `_split` 分件夹）。**同一棵子树一趟只走一次。**
+def _walk_files(d: Path) -> dict:
+    """资产目录**一次 `os.walk`** 拿到全部文件，按后缀分桶：`{'.obj': [rel...]}`。
 
     为什么有它：发现层是单源的（`_mesh_files` = `_mesh_files_by_outfit` 的 flatten），
-    但同一资产目录会被两边各走一遍、再被 12 件资产 × 多服装层重复进入——
-    实测 `status` 12.5s 里 99 次 `rglob` 占 3.6s。缓存与 `_LISTING` 同寿：
-    `scan_tree` 开头清一次，跨进程不沿用（旧读数冒充新读数那条对内存缓存同样成立）。
+    但同一资产目录会被两边各走一遍、再被 12 件资产 × 多服装层的多个 ext 重复进入——
+    实测 36 次发现调用 = 36 次整树走盘。改成「每个资产目录走一次、按后缀分桶」。
+    缓存与 `_LISTING` 同寿：`scan_tree` 开头清一次，跨进程不沿用（旧读数冒充新读数
+    那条对内存缓存同样成立）。
     """
-    key = (str(base), ext)
-    hit = _TREE.get(key)
-    if hit is None:
-        hit = [q for q in base.rglob("*")
-               if q.is_file() and q.suffix.lower() == ext
-               and "_split" not in q.relative_to(base).parts]
-        _TREE[key] = hit
-    return hit
+    key = str(d)
+    hit = _WALK.get(key)
+    if hit is not None:
+        return hit
+    out: dict = {}
+    for dirpath, dirnames, filenames in os.walk(d):
+        rel = Path(dirpath).relative_to(d)
+        parts = rel.parts
+        if not parts:
+            # 资产根：先剔掉根本不看的槽位（隐藏 / _ / 绑定成品 / 参考图）
+            dirnames[:] = [x for x in dirnames
+                           if not (x.startswith((".", "_")) or slots.is_deliver(x)
+                                   or x == slots.REF)]
+        elif len(parts) == 1:
+            # 一级目录按身份决定下探深度：服装层只进 生成源*，其他目录只看一层
+            if any(k == slots.REF or slots.is_deliver_dir(k) or slots.is_gen_src(k)
+                   for k in dirnames):
+                dirnames[:] = [x for x in dirnames if slots.is_gen_src(x)]
+            elif not slots.is_gen_src(parts[0]):
+                dirnames[:] = []
+        dirnames[:] = [x for x in dirnames if x != "_split"]
+        for fn in filenames:
+            out.setdefault(Path(fn).suffix.lower(), []).append(rel / fn)
+    _WALK[key] = out
+    return out
 
 
 def _mesh_files_by_outfit(d: Path, ext: str) -> dict:
@@ -219,44 +237,47 @@ def _mesh_files_by_outfit(d: Path, ext: str) -> dict:
     R42-F5（2026-12-04 拍板：obj_count 口径 = **逐服装层各算**）的发现层实现。
     为什么必须与 `_mesh_files` 同源：两份发现逻辑必然漂——`test_variant_scan` 的
     五个策略副本就是这么废掉的（副本在服装层 case 上 0≠生产 2，真树段还照打 ✓）。
-    故 `_mesh_files` 反过来由本函数 flatten（见其函数体），本文件只有这一处遍历。
+    故 `_mesh_files` 反过来由本函数 flatten（见其函数体）；本文件的走盘只发生在
+    `_walk_files` 一处。
 
     口径本身的口径说明（为什么「逐服装层」而不是「逐资产求和」）见 docs/739 §4.21。
+
+    实现（2026-12-06 性能）：**每个资产目录只走一次盘**（`_walk_files`，按后缀分桶
+    缓存），走完再按路径分类。旧版是「按服装层逐子树 `rglob`」，12 件资产实测 99 次
+    遍历、status 12.5s 里占 3.6s；同一事实一次写盘就能拿到。分类规则与旧版逐条等价
+    （真树 12 件 × .obj/.blend/.glb 逐文件对比 0 差异；`test_variant_scan` 8 个合成
+    脏结构守口径）。`_split` 夹整棵不下探——R19 的教训：莲 `3-拆件/_split/{arms,face…}.obj`
+    被当变体数进 obj_count（7≠1）；分件按**夹子**排除而非文件名。
     """
-    def _collect_model_tree(base: Path):
-        # R19：排除 _split/ 分件夹——莲实测 智能网格/3-拆件/_split/{arms,face…}.obj
-        # 被当变体数进 obj_count（7≠1）。分件按**夹子**排除而非文件名
-        # （对照测试 test_variant_scan.py：S4 排 _split 6/6，S5 排分件名在中文分件/
-        # 撞 token 整模上各崩一次）。整模即便住在 3-拆件/ 里也照数。
-        # 走 _tree_files：同一子树被 _mesh_files / 各服装层重复进入时不再重走（12-06 性能）。
-        return _tree_files(base, ext)
+    files = _walk_files(d).get(ext.lower(), [])
+
+    topkids: dict = {}               # 一级目录 -> 其直属子目录名（判「是不是服装层」用）
+    for rel in files:
+        p = rel.parts
+        if len(p) >= 3:
+            topkids.setdefault(p[0], set()).add(p[1])
+
+    def _is_outfit(name: str) -> bool:
+        return any(k == slots.REF or slots.is_deliver_dir(k) or slots.is_gen_src(k)
+                   for k in topkids.get(name, ()))
 
     groups: dict = {}
-    for name, isd in _listing(d):
-        if not isd or name.startswith((".", "_")) or slots.is_deliver(name):
+    for rel in files:
+        p = rel.parts
+        if len(p) < 2:
+            continue                                  # 资产根下的散件不算（旧口径）
+        name = p[0]
+        if name.startswith((".", "_")) or slots.is_deliver(name) or name == slots.REF:
             continue
-        p = d / name
-        if name == "参考图":
-            continue            # 参考图槽位：非模型输入侧
-        try:
-            if _is_outfit_dir(p):
-                # 服装层：只进里面的 生成源* 子树（docs/713）。其余子目录（参考图/
-                # 绑定成品/散件）按旧口径不收——避免把这层当普通目录深挖误收分件。
-                for oname, oisd in _listing(p):
-                    if oisd and (oname == "生成源" or oname.startswith("生成源")):
-                        groups.setdefault(name, []).extend(_collect_model_tree(p / oname))
-            elif name == "生成源" or name.startswith("生成源"):
-                # 生成源整棵都算输入侧（层二选项/层三变体都在里面）。
-                groups.setdefault(None, []).extend(_collect_model_tree(p))
-            else:
-                # 其他目录（LEGACY 旧名 / 未识别）：旧口径只看一层，保持不加深挖
-                # ——LEGACY 件历史平铺，加深会连带 .work 外的杂项目录
-                # 旧版这里 `p.iterdir()` 走两遍（先 any 再列表推导），改一次清单
-                groups.setdefault(None, []).extend(
-                    p / n for n, i in _listing(p)
-                    if not i and Path(n).suffix.lower() == ext)
-        except PermissionError:
-            continue
+        if _is_outfit(name):
+            # 服装层：只收 生成源* 子树（docs/713）；参考图/绑定成品/散件不收
+            if slots.is_gen_src(p[1]):
+                groups.setdefault(name, []).append(d / rel)
+        elif slots.is_gen_src(name):
+            groups.setdefault(None, []).append(d / rel)
+        elif len(p) == 2:
+            # 其他目录（LEGACY 旧名 / 未识别）：只看一层，不加深挖
+            groups.setdefault(None, []).append(d / rel)
     return groups
 
 
@@ -2326,7 +2347,7 @@ def scan_tree(root: Path, invar: bool | None = None,
     # 同进程第二轮 status 会拿上一轮的旧清单判 stale_baseline=manifest）
     global _SHA_MANIFEST
     _LISTING.clear()
-    _TREE.clear()
+    _WALK.clear()
     _SHA_MANIFEST = None
 
     others = [d.name for d in sorted(root.iterdir())
