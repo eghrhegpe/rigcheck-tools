@@ -99,6 +99,8 @@ const eq = (actual, want, label) => {
   ok(src.includes("['complete', '没问题']"), '三态首项是“没问题”不是“完整”');
   ok(src.includes('data-testid="vw-s35-decision"'), '贴图前决策有独立按钮');
   ok(src.includes("['on', '开'"), '去光照决策提供开/关/两版');
+  ok(src.includes("['2k', '2K'"), '分辨率决策提供 2K/4K/8K');
+  ok(src.includes("id === 'pbr_set'"), 'PBR 缺件用缺件语义，不再统称待补');
 }
 
 console.log(`\n${pass} 通过 / ${fail} 失败`);

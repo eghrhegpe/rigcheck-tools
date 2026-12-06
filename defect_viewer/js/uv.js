@@ -88,8 +88,18 @@ export function createUvPane(ctx) {
     const stem = srcBase.replace(/\.(glb|obj|fbx)$/i, '').toLowerCase();
     // 快照要回答的不只是「过没过」，还有「人为什么这么判」：verdict_label/note/by
     // 由写回端点落盘，这里一并外露，AI 读 snapshot 就不再需要二次解析 S5贴图观感.json。
-    const isDecision = c => String(c?.id || '') === 'delight';
-    const checkLabel = c => isDecision(c) ? '贴图前去光照' : (c.label || c.id);
+    const DECISION_SPECS = {
+      delight: { label: '贴图前去光照', aria: '贴图前去光照：开 / 关 / 两版都出' },
+      texture_res: { label: '贴图分辨率', aria: '贴图分辨率：2K / 4K / 8K' },
+    };
+    const CHECK_LABELS = {
+      utilization: 'UV 空间利用率',
+      seam_visible: '可见区接缝位置',
+      pbr_set: 'PBR 四件套',
+    };
+    const isDecision = c => !!DECISION_SPECS[String(c?.id || '')];
+    const checkLabel = c => isDecision(c) ? DECISION_SPECS[c.id].label
+      : (CHECK_LABELS[c.id] || c.label || c.id);
     publish({ asset: dir, outfit: cj.outfit || null, registered: true,
               updated: cj.updated || null, authoritative_source: src || null,
               authoritative_preview: preview || null,
@@ -120,21 +130,29 @@ export function createUvPane(ctx) {
     // docs/1007：贴图观感五项（fv_*）必须逐项问用户、三态记录。按钮只出现在 fv_* 行；
     // 旧版 `fourview` 汇总项不再给按钮——先按 skill 五项拆 id，别用一个笼统勾代替逐项裁定。
     const VOTE = [['complete', '没问题'], ['suspect', '有嫌疑'], ['uncertain', '不确定']];
-    const DECIDE = [
-      ['on', '开', '开：去掉参考图烘焙光，拿干净底色'],
-      ['off', '关', '关：保留参考图光照/渐变'],
-      ['both', '两版', '两版都出：干净底色 + 保留光照'],
-    ];
+    const DECIDE = {
+      delight: [
+        ['on', '开', '开：去掉参考图烘焙光，拿干净底色'],
+        ['off', '关', '关：保留参考图光照/渐变'],
+        ['both', '两版', '两版都出：干净底色 + 保留光照'],
+      ],
+      texture_res: [
+        ['2k', '2K', '2K：原型/轻量版'],
+        ['4k', '4K', '4K：常规正式角色'],
+        ['8k', '8K', '8K：主角特写/精修源'],
+      ],
+    };
     const decisionRow = c => {
+      const spec = DECISION_SPECS[c.id];
       const cur = c.decision || '';
-      const btns = DECIDE.map(([st, label, tip]) =>
+      const btns = (DECIDE[c.id] || []).map(([st, label, tip]) =>
         `<button type="button" class="s35-vbtn${cur === st ? ' on' : ''}" data-testid="vw-s35-decision"
-          data-id="delight" data-state="${st}" aria-pressed="${cur === st ? 'true' : 'false'}"
+          data-id="${esc(c.id)}" data-state="${st}" aria-pressed="${cur === st ? 'true' : 'false'}"
           title="${esc(tip)}">${label}</button>`).join('');
       const meta = c.decision_at
         ? `<span class="s35-vmeta">${esc(String(c.decision_at).replace('T', ' ').slice(0, 16))}${c.decision_by ? ' · ' + esc(c.decision_by) : ''}</span>`
         : '';
-      return `<span class="s35-votes s35-decide" role="group" aria-label="贴图前去光照：开 / 关 / 两版都出">${btns}${meta}</span>`;
+      return `<span class="s35-votes s35-decide" role="group" aria-label="${esc(spec.aria)}">${btns}${meta}</span>`;
     };
     const voteRow = c => {
       if (isDecision(c)) return decisionRow(c);
@@ -205,9 +223,13 @@ export function createUvPane(ctx) {
         <div class="s35-obs-list">${items}</div></div>`;
     })();
     const STATE = { pass: '已通过', partial: '部分完成', missing: '待补', na: '不适用' };
-    const stateLabel = c => isDecision(c)
-      ? (c.status === 'pass' ? '已定' : '未定')
-      : (STATE[c.status] || '待补');
+    const stateLabel = c => {
+      if (isDecision(c)) return c.status === 'pass' ? '已定' : '未定';
+      if (c.id === 'pbr_set') return c.status === 'pass' ? '已落盘' : '缺件';
+      if (c.id === 'utilization') return c.status === 'pass' ? '已记录' : '待读数';
+      if (c.id === 'seam_visible') return c.status === 'pass' ? '已检查' : '待检查';
+      return STATE[c.status] || '待补';
+    };
     const rows = list.map(c => `<div class="s35-row" data-testid="vw-s35-row" data-check="${esc(c.id || '')}" data-kind="${isDecision(c) ? 'decision' : 'check'}">
       <span class="s35-st ${esc(c.status || 'missing')}">${MARK[c.status] || '!'}</span>
       <span class="s35-body"><b>${esc(checkLabel(c))}</b>

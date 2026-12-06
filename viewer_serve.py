@@ -344,6 +344,11 @@ _S35_DECISIONS = {
         "off": ("pass", "去光照：关"),
         "both": ("pass", "去光照：两版"),
     },
+    "texture_res": {
+        "2k": ("pass", "分辨率：2K"),
+        "4k": ("pass", "分辨率：4K"),
+        "8k": ("pass", "分辨率：8K"),
+    },
 }
 
 
@@ -362,7 +367,7 @@ def _s35_apply_verdict(adir, outfit, item_id, state, note=""):
     is_fv = bool(re.fullmatch(r"fv_[a-z0-9_]+", item_id))
     decision_states = _S35_DECISIONS.get(item_id)
     if not is_fv and not decision_states:
-        return {"error": "id 只接受 fv_* 观感项或 delight（贴图前决策）"}, 400
+        return {"error": "id 只接受 fv_* 观感项或 delight / texture_res（贴图前决策）"}, 400
     states = _S35_VERDICT_STATES if is_fv else decision_states
     if state not in states:
         return {"error": "state 只支持 " + "/".join(states)}, 400

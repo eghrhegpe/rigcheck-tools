@@ -3384,7 +3384,7 @@ class TestViewerPostEndpoints(unittest.TestCase):
         """贴图前决策 delight：开/关/两版写 decision，不混进 fv_* 的 verdict。"""
         with tempfile.TemporaryDirectory() as tmp:
             fp = Path(tmp) / "S5贴图观感.json"
-            doc = {"outfit": "居家服", "checks": [{"id": "delight"}, {"id": "fv_art"}]}
+            doc = {"outfit": "居家服", "checks": [{"id": "delight"}, {"id": "texture_res"}, {"id": "fv_art"}]}
             fp.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
             rec = {"dir": "假资产"}
 
@@ -3398,7 +3398,7 @@ class TestViewerPostEndpoints(unittest.TestCase):
             self.assertEqual(body["kind"], "decision")
             self.assertEqual(body["decision"], "on")
             self.assertEqual(body["decision_label"], "去光照：开")
-            self.assertEqual((body["passed"], body["total"]), (1, 2))
+            self.assertEqual((body["passed"], body["total"]), (1, 3))
 
             after = json.loads(fp.read_text(encoding="utf-8"))
             chk = next(c for c in after["checks"] if c["id"] == "delight")
@@ -3414,6 +3414,11 @@ class TestViewerPostEndpoints(unittest.TestCase):
             code, body = call({"dir": "假资产", "outfit": "居家服", "id": "delight", "state": "complete"})
             self.assertEqual(code, 400, body)
             self.assertIn("state 只支持", body["error"])
+
+            code, body = call({"dir": "假资产", "outfit": "居家服", "id": "texture_res", "state": "4k"})
+            self.assertEqual(code, 200, body)
+            self.assertEqual(body["decision_label"], "分辨率：4K")
+            self.assertEqual((body["passed"], body["total"]), (2, 3))
 
     def test_ref_art_copies_and_registers(self):
         """参考图登记成功路径：真拷一张图、真改 asset.json 的 refs。
