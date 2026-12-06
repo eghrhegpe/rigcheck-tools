@@ -15,10 +15,11 @@ sys.path.insert(0, str(HERE))
 import run  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
-# 2026-12-06 实测缺口（docs/818）。接上一条就改这里。
-LEDGER_GAPS = ["splitgate", "rigfit", "texprobe"]
-EVIDENCE_NO_WRITER = ["split"]
-DELIVER_HAS_SPLIT = False
+# 2026-12-06 晚实测缺口（docs/818）。接上一条就改这里。
+# 12-06 收口：split 通道接通了（deliver 第一步 + manifest `--split`），剩 rigfit / texprobe。
+LEDGER_GAPS = ["rigfit", "texprobe"]
+EVIDENCE_NO_WRITER = []
+DELIVER_HAS_SPLIT = True
 
 
 class T(unittest.TestCase):
