@@ -934,6 +934,9 @@
     #rail { padding:12px 6px; }
     #rail .nav-text,#rail .nav-stage,#rail .nav-label,.rail-note { display:none; }
     #rail button[data-tab] { grid-template-columns:1fr; justify-items:center; padding:9px 0; }
+    /* 窄屏收成图标后，未锁按钮也要有悬停/聚焦说明；否则只剩一个符号，没人知道是哪一阶段 */
+    #rail button[data-tab]:hover::after,
+    #rail button[data-tab]:focus-visible::after { opacity:1; }
     .asset-picker > span { display:none; }
     #gasset { width:38vw; }
     #stepper { display:none; }

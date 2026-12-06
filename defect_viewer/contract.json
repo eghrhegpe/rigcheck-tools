@@ -78,9 +78,9 @@
     "vw-anim-3d-heat": "动作页 3D：形变热力着色按钮（与形变页 dmode 同源）",
     "vw-anim-3d-clay": "动作页 3D：素模按钮（看几何与超线边）",
     "vw-anim-3d-close": "动作页 3D：收起按钮（归还单例视口）",
-    "vw-uv2d-float": "3D tab UV 密度模式的 2D 岛分布联动浮窗（9954b11 引入，补登记）",
-    "vw-uv2d-canvas": "2D 岛分布画布（按密度着色，悬停高亮对应 3D 面；9954b11 引入，补登记）",
-    "vw-uv2d-info": "2D 悬停三角面的读数说明（9954b11 引入，补登记）",
+    "vw-uv2d-float": "UV 密度模式下 3D 视口右下角的 2D UV 岛分布浮窗（动态；非该模式隐藏）",
+    "vw-uv2d-canvas": "2D UV 岛分布画布（动态；按 uv_density 着色，悬停三角面高亮对应 3D 面）",
+    "vw-uv2d-info": "UV 岛联动读数条（动态；显示悬停/点选面的密度与 UV 坐标）",
     "vw-uv-bridge-body": "UV S3.5 桥接卡内容（uv.js 写，未登记也显式出条）",
     "vw-uv-area-body": "UV 源选版内容（uv.js 写，无读数时为空）",
     "vw-uv-hot-src": "UV 热区：当前报告来源/中位密度标注",
@@ -193,9 +193,6 @@
     "vw-vmode-sus": "诊断模式：可疑件总览（默认）",
     "vw-vmode-flags": "诊断模式：判据分色（碎/开壳/非流形/负体积/薄壳）",
     "vw-vmode-band": "诊断模式：高度带（脚/腿臀/胸腰/颈肩/头顶）",
-    "vw-uv2d-float": "UV 密度模式下 3D 视口右下角的 2D UV 岛分布浮窗（动态；非该模式隐藏）",
-    "vw-uv2d-canvas": "2D UV 岛分布画布（动态；按 uv_density 着色，悬停三角面高亮对应 3D 面）",
-    "vw-uv2d-info": "UV 岛联动读数条（动态；显示悬停/点选面的密度与 UV 坐标）",
     "vw-variant-legend": "颜色图例（随诊断模式动态更新）",
     "vw-variant-guide": "诊断提示（随模式与点选件动态更新）",
     "vw-dim-picker": "顶栏资产上下文：服装/生成源选择器容器（198 从页头移入顶栏，159/197 双入口合一）",
@@ -455,6 +452,27 @@
       ],
       "vw-vtabs-note": [
         "role=status"
+      ],
+      "vw-tab-overview": [
+        "aria-label"
+      ],
+      "vw-tab-refimg": [
+        "aria-label"
+      ],
+      "vw-tab-variant": [
+        "aria-label"
+      ],
+      "vw-tab-uv": [
+        "aria-label"
+      ],
+      "vw-tab-defect": [
+        "aria-label"
+      ],
+      "vw-tab-anim": [
+        "aria-label"
+      ],
+      "vw-tab-ledger": [
+        "aria-label"
       ]
     },
     "js_attrs": {
