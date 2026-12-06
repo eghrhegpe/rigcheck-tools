@@ -77,6 +77,11 @@ export function createUv3d(canvas, note, onPick) {
   controls.enableDamping = true;
   controls.target.set(0, 0, 0);
   scene.add(new THREE.HemisphereLight(0xdfe8f2, 0x2a2622, 1.2));
+  // 12-06：判读 3D 原用 MeshBasic 纯白平涂，无 uvmap 时只剩一块白剪影；补主光+Lambert，
+  // 让几何起伏可见。有 uvmap 时仍按纹理着色，只是多了受光面，不换成另一种判据色。
+  const keyLight = new THREE.DirectionalLight(0xffffff, 1.15);
+  keyLight.position.set(2.6, 3.2, 2.2);
+  scene.add(keyLight);
 
   let mesh = null, marks = [], sel = -1, token = 0, hot = [], colors = [], transform = null;
   let disposed = false;
@@ -168,7 +173,7 @@ export function createUv3d(canvas, note, onPick) {
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(d.uvs, 2));
     geo.setIndex(d.indices);
     geo.computeVertexNormals();
-    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+    const mat = new THREE.MeshLambertMaterial({ color: 0xdfe6ef, side: THREE.DoubleSide });
     mesh = new THREE.Mesh(geo, mat);
     scene.add(mesh);
     showNote(`${d.stem} · ${d.vertices.toLocaleString()} 顶点 / ${d.triangles.toLocaleString()} 三角 · `

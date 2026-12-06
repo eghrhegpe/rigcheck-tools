@@ -23,6 +23,8 @@ ok(read.includes('data-testid="vw-uv-current"'), '② 判读页有当前判读�
 ok(read.includes('data-testid="vw-uv-goto-source"'), '② 判读页有换版入口');
 ok(!read.includes('data-testid="vw-uv-table"'), '② 判读页不再并排列全部产物');
 ok(!read.includes('data-testid="vw-uv-row"'), '② 判读页不再有选版表行');
+ok(src.includes('class="uv-metrics'), '③ 三问卡用指标块而不是一行数字');
+ok(src.includes('data-testid="vw-uv-density-gauge"'), '③ 质量卡带密度尺');
 
 console.log(`\n${pass} 通过 / ${fail} 失败`);
 process.exit(fail ? 1 : 0);

@@ -422,7 +422,39 @@ export function createUvPane(ctx) {
     const switched = want && !isPtr(r) && !!ptrRow;   // 自动从指针件切走的场合必须披露
     const revBad = !!UV_REV_EXPECT && (r.rev || '') !== UV_REV_EXPECT;
     const isl = r.island_density || {}, td = r.texel_density_px_per_m || {};
-    const num = (k, v, unit) => `<span class="k">${k}</span> <span class="v">${v ?? '—'}${unit || ''}</span>`;
+    const fmt = (v, d = 0) => v == null ? '—'
+      : Number(v).toLocaleString(undefined, { maximumFractionDigits: d });
+    const tile = (label, value, unit, tone) => `<div class="uv-metric${tone ? ' ' + tone : ''}">
+      <span>${esc(label)}</span><b>${value ?? '—'}${unit ? `<small>${esc(unit)}</small>` : ''}</b></div>`;
+    // 密度尺：横轴 log10 从会糊线一半到最大读数，四档底色 + 中位/大岛两个游标。
+    const blur = isl.blur_px_per_m || UV_BLUR_PX_PER_M;
+    const ample = isl.ample_px_per_m || UV_AMPLE_PX_PER_M;
+    const over = isl.over_px_per_m || UV_OVER_PX_PER_M;
+    const bandColor = v => v == null ? '#8aa0b8' : v < blur ? '#e24b4a'
+      : v < ample ? '#ba7517' : v < over ? '#378add' : '#7bd88f';
+    const bandTone = v => v == null ? '' : v < blur ? 'bad' : v < ample ? 'warn' : 'ok';
+    const densityGauge = (() => {
+      const med = isl.median, worst = isl.worst_major;
+      const lo = Math.max(1, blur / 2);
+      const hi = Math.max(over * 1.2, med || 0, worst || 0, lo * 2);
+      const pos = v => v == null || v <= 0 ? 0
+        : Math.max(0, Math.min(100, (Math.log10(Math.max(v, lo)) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo)) * 100));
+      const seg = (a, b, color, label) => `<i style="left:${pos(a)}%;width:${Math.max(0, pos(b) - pos(a))}%;background:${color}" title="${esc(label)}"></i>`;
+      return `<div class="uv-gauge" data-testid="vw-uv-density-gauge" role="img"
+          aria-label="UV 密度尺：中位 ${fmt(med, 1)} px/m，大岛最糊 ${fmt(worst, 1)} px/m">
+        <div class="uv-gauge-track">
+          ${seg(lo, blur, '#e24b4a', '会糊')}${seg(blur, ample, '#ba7517', '临界')}
+          ${seg(ample, over, '#378add', '富余')}${seg(over, hi, '#7bd88f', '过密')}
+          <span class="uv-gauge-dot med" style="left:${pos(med)}%;background:${bandColor(med)}" title="岛级中位 ${fmt(med, 1)} px/m"></span>
+          <span class="uv-gauge-dot worst" style="left:${pos(worst)}%;background:${bandColor(worst)}" title="大岛最糊 ${fmt(worst, 1)} px/m"></span>
+        </div>
+        <div class="uv-gauge-meta">
+          <span class="med" style="color:${bandColor(med)}">中位 <b style="color:${bandColor(med)}">${fmt(med, 1)}</b> px/m</span>
+          <span class="worst" style="color:${bandColor(worst)}">大岛 <b style="color:${bandColor(worst)}">${fmt(worst, 1)}</b> px/m</span>
+          <span>会糊 &lt;${blur} · 临界 ${blur}–${ample} · 富余 ${ample}–${over} · 过密 ≥${over}</span>
+        </div>
+      </div>`;
+    })();
 
     const blocks = UV_Q.map(q => {
       const c = r[q.code] || {};
@@ -431,17 +463,28 @@ export function createUvPane(ctx) {
       // 现降级成中性信息条；只有 NO_UV（白模件，真会阻断贴图阶段）保留告警色。
       const muted = q.key === 'method' && c.code === 'SAMPLE_FORBIDDEN';
       const cls = muted ? 'info' : (UV_CODE_CLASS[c.code] || 'warn');
-      const nums = {
-        method: num('vt', (r.vt ?? 0).toLocaleString()) + num('UV 岛', r.uv_islands)
-          + num('闸门', UV_ISLAND_GATE) + num('材质', r.materials),
-        quality: num('岛级 median', isl.median, ' px/m') + num('大岛最糊', isl.worst_major, ' px/m')
-          + num('低密度岛', isl.blurred_lt500, ' 个') + num('占表面', isl.blur_area_pct, '%')
-          + num('三角级极差', td.spread_x, '×'),
-        cost: num('贴图', r.tex_desc || '无')
-          + num('总 texel', r.total_texels == null ? '—' : (r.total_texels / 1e6).toFixed(1), r.total_texels == null ? '' : 'M')
-          + num('显存(RGBA8)', r.vram_mb, ' MB')
-          + num('2 的幂', r.pot_ok == null ? '—' : (r.pot_ok ? '✓' : '⚠')) + num('退化三角', r.degenerate_tri),
-      }[q.key];
+      const tiles = {
+        method: [
+          tile('vt', fmt(r.vt), ''),
+          tile('UV 岛 / 闸 ' + UV_ISLAND_GATE, fmt(r.uv_islands), '',
+            r.uv_islands > UV_ISLAND_GATE ? 'warn' : 'ok'),
+          tile('材质', r.materials ?? '—', '个'),
+        ],
+        quality: [
+          tile('岛级 median', fmt(isl.median, 1), 'px/m', bandTone(isl.median)),
+          tile('大岛最糊', fmt(isl.worst_major, 1), 'px/m', bandTone(isl.worst_major)),
+          tile('低密度岛', fmt(isl.blurred_lt500), `个 / ${isl.blur_area_pct ?? '—'}%`,
+            (isl.blurred_lt500 || 0) === 0 ? 'ok' : 'warn'),
+          tile('三角级极差', fmt(td.spread_x, 1), '×'),
+        ],
+        cost: [
+          tile('贴图', esc(r.tex_desc || '无'), ''),
+          tile('总 texel', r.total_texels == null ? '—' : (r.total_texels / 1e6).toFixed(1), 'M'),
+          tile('显存 RGBA8', fmt(r.vram_mb, 1), 'MB'),
+          tile('POT / 退化', r.pot_ok == null ? '—' : (r.pot_ok ? '✓' : '⚠'), ' / ' + (r.degenerate_tri ?? '—'),
+            r.pot_ok === false ? 'warn' : ''),
+        ],
+      }[q.key].join('');
       const pic = q.key !== 'quality' ? '' : (r.uvmap
         ? `<img class="uv-map" data-testid="vw-uv-map" src="/${r.uvmap}" width="420" height="420"
            alt="UV 岛分色图：逐岛按密度档平涂（红=低于会糊线，橙=临界，蓝=富余，绿=过密）">
@@ -452,10 +495,16 @@ export function createUvPane(ctx) {
         : `<div class="uv-map-note">该件没有岛分色图（零贴图，或读数出自未出图的旧版）。出图：<br>
          <code>glb_uv_peek.py 件.glb --json 读数.json --uvmap 图.png</code></div>`);
       return `<section class="uv-q ${cls}" data-testid="${q.testid}">
-      <h4>${q.title}<span class="uv-stage-tag st-s5"${q.key === 'method' ? ' data-testid="vw-uv-stage-s5"' : ''}>S5 本地判据</span>${muted ? ' <span class="uv-q-flag">存量件恒定</span>' : ''}</h4>
-      <p class="uv-q-ask">${q.ask}</p>
-      <p class="uv-q-ans"><b class="code ${cls}">${esc(c.code || '—')}</b> ${esc(c.text || '—')}</p>
-      <p class="uv-q-num">${nums}</p>
+      <div class="uv-q-head">
+        <h4>${q.title}</h4>
+        <span class="uv-q-code code ${cls}">${esc(c.code || '—')}</span>
+        <span class="uv-stage-tag st-s5"${q.key === 'method' ? ' data-testid="vw-uv-stage-s5"' : ''}>S5 本地判据</span>
+        ${muted ? '<span class="uv-q-flag">存量件恒定</span>' : ''}
+      </div>
+      <p class="uv-q-ans">${esc(c.text || '—')}</p>
+      <div class="uv-metrics ${q.key}">${tiles}</div>
+      ${q.key === 'quality' ? densityGauge : ''}
+      <details class="uv-q-why"><summary>判据说明</summary><p>${esc(q.ask)}</p></details>
       ${pic}
       <p class="uv-q-do${muted ? ' muted' : ''}">下一步：${esc(muted ? UV_DISPOSE_METHOD_MUTED : uvDispose(c.code))}</p>
     </section>`;

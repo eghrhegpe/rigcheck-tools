@@ -290,7 +290,9 @@
     "vw-defect-scope": "形变页跨服装挡条（动态；当前 defect 读数归属与顶栏服装不同时出现，明确下方姿态数字与 3D 属别套）",
     "vw-uv-current": "UV 判读页当前判读件条（动态；只显示唯一选中的 GLB 读数件 + 去源选版换版）",
     "vw-uv-goto-source": "UV 判读页「换版 →」按钮（动态；切到源选版）",
-    "vw-uv-threeq-pick": "UV 源选版页 GLB 三问读数件选版区（动态；先选产物再判读）"
+    "vw-uv-threeq-pick": "UV 源选版页 GLB 三问读数件选版区（动态；先选产物再判读）",
+    "vw-uv-density-gauge": "UV 判读页密度尺（动态；四档底色 + 中位/大岛游标，log10 横轴）",
+    "vw-selection-broken": "变体选版线索：selection_error 读数损坏提示（动态，用于区分“读数坏了”与“没跑选版”）"
   },
   "url_params": {
     "_doc": "可寻址的 URL 查询参数。改 URL = 改视图状态，脚本可据此直接落到指定读数与姿态。",
