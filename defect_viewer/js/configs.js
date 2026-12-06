@@ -35,6 +35,7 @@ export const STAGE_CMD = {
 /* ---------- 阶段轴页面元数据（副标题文案） ---------- */
 // 顺序与 rail 一致（UV 是绑骨前 S3.5 桥，排在形变/动作 S4 之前）。
 // 12-04：贴图材质并入 UV 页折叠区，PANESET 不再有 texture（旧 tab 全库 0 份读数）。
+// 12-06：合页保留，但命名明确成两道工序——UV 只属整模分支，贴图是共同下游（docs/730）。
 export const PANESET = ['overview', 'refimg', 'variant', 'uv', 'defect', 'anim', 'ledger'];
 // 描述只留「这页看什么」，阶段看左栏、资产看顶栏、入口看台账/顶栏，不再重复陈述。
 // 第 4 项 tabs：页内视图 tab 上提到标题栏 #pageTabs（12-04）。只声明有子视图的页；
@@ -45,14 +46,14 @@ export const R_TAB_SPECS = [
 ];
 
 // 12-04 UV 页五 tab（按数据源分，不是按阅读链分）：判读=GLB 三问主线 / S3.5 桥接=人工登记卡 /
-// 源选版=OBJ 面积预算 / 定位=热区+网格分块 / 贴图材质=texture 读数。折叠藏不掉数据，平级视图用 tab 分开。
+// 源选版=OBJ 面积预算 / 定位=热区+网格分块 / S5 贴图=texture 读数。折叠藏不掉数据，平级视图用 tab 分开。
 // 与 V_TAB_SPECS/R_TAB_SPECS 同范式——testid 字面量只在这里声明一次（契约门禁要求）。
 export const UV_TAB_SPECS = [
   { key: 'read',    testid: 'vw-uv-tab-read',    panel: 'uvViewRead',    label: '判读' },
   { key: 'bridge',  testid: 'vw-uv-tab-bridge',  panel: 'uvViewBridge',  label: 'S3.5 桥接' },
   { key: 'area',    testid: 'vw-uv-tab-area',    panel: 'uvViewArea',    label: '源选版' },
   { key: 'locate',  testid: 'vw-uv-tab-locate',  panel: 'uvViewLocate',  label: '定位' },
-  { key: 'texture', testid: 'vw-uv-tab-texture', panel: 'uvViewTexture', label: '贴图材质' },
+  { key: 'texture', testid: 'vw-uv-tab-texture', panel: 'uvViewTexture', label: 'S5 贴图' },
 ];
 export const PAGE_META = {
   overview: [null, '当前资产', '现状 · 关键读数 · 下一步', []],
@@ -62,7 +63,7 @@ export const PAGE_META = {
   // 统一成「形变定位」，副标题直接写三步路径。
   defect: [null, '形变定位', '先看结论 → 点姿态进 3D 对准最坏边 → 读数表逐边核对', []],
   anim: [null, '动作验收', '动画段 · 逐帧最坏形变', []],
-  uv: [null, '贴图与 UV', '判读 · S3.5 桥接 · 源选版 · 定位 · 贴图材质（五视图按数据源分）', UV_TAB_SPECS],
+  uv: [null, 'UV 与贴图', '两道工序：S3.5 UV 判读/桥接 → S5 贴图；拆分件跳过 UV 直接贴图', UV_TAB_SPECS],
   ledger: [null, '资产与读数台账', '全库状态 · 进门分析 · 读数来源 · 锐评台账', []],
 };
 

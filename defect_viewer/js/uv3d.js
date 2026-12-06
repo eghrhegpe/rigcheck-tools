@@ -8,6 +8,12 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 // 样式随模块注入一次（viewer.css 由他会话并行改，独立作用域避免互相踩）。
 const CSS = `
 .uv-3d-card { margin:10px 0 12px; border:1px solid var(--line); border-radius:8px; overflow:hidden; background:#0d141d; }
+/* 12-06：宽屏把「3D 判读」与「三问数据」并排，数据不再被 3D 卡压到首屏以下；窄屏仍单列。 */
+.uv-read-split { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(360px,.85fr);
+  gap:14px; align-items:start; }
+.uv-read-data { min-width:0; }
+.uv-read-data .uv-q:first-child { margin-top:0; }
+@media (max-width:1200px) { .uv-read-split { grid-template-columns:1fr; } }
 .uv-3d-head { display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:7px 10px;
   border-bottom:1px solid var(--line); background:#111822; font-size:11px; }
 .uv-3d-head b { color:var(--tx); font-size:12px; }

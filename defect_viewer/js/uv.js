@@ -297,7 +297,7 @@ export function createUvPane(ctx) {
         title="就地借单例视口展开白模 3D，自动加载当前服装/生成源下的智能 UV OBJ 并切 UV 密度模式；可转可看 2D 岛联动，不跳变体页">3D 密度预览 →</button>
       <span class="uv-resbar-branch" data-testid="vw-uv-branch-note"
         title="docs/730：整模走 S3.5a Smart UV→S3.5b 贴图；拆分件 S3.6 直接贴图。贴图是两条分支共同下游，UV 只属整模分支">
-        分支：贴图是共同下游，UV 只属整模（docs/730）</span>
+        两道工序：整模 S3.5 UV→S5 贴图；拆分件直接 S5（不展 UV）</span>
     </div>`;
   }
 
@@ -436,6 +436,7 @@ export function createUvPane(ctx) {
      </div>
        ${switched ? `<div class="uv-ptrnote" data-testid="vw-uv-ptrnote">指针件 <b>${esc(want)}.glb</b> 本身无贴图（${esc((ptrRow.check_quality || {}).code || 'NO_TEX')}），
        已自动选带贴图的 <b>${esc(stemOf(r))}.glb</b>；要看灰模件点位表第一行。</div>` : ''}
+     <div class="uv-read-split">
      <section class="uv-3d-card" data-testid="vw-uv-3d-card">
        <div class="uv-3d-head"><b>判读视图 · ${esc(stemOf(r))}</b>
          <span class="dim">同源交付 GLB 的 three 渲染（不是变体页的 OBJ 白模）</span>
@@ -453,7 +454,8 @@ export function createUvPane(ctx) {
          点表行换件、点圆点跳定位。${Object.entries(UV_HOT_LEGEND).map(([k, v]) =>
            `<i style="background:${UV_HOT_COLORS[k]}"></i>${esc(v)}`).join('')}</div>
      </section>
-     ${blocks}
+     <div class="uv-read-data">${blocks}</div>
+     </div>
      <table class="pt uv-tbl" data-testid="vw-uv-table"><tr>
        <th>读数件</th><th>岛</th><th>岛级 median</th><th>低密度岛（占表面）</th><th>大岛最糊</th>
        <th>贴图</th><th>材质</th><th>显存 MB</th><th>主判词</th></tr>

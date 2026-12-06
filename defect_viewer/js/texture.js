@@ -33,10 +33,11 @@ export function createTexturePane(ctx) {
     const rs = sc.rows;
     const hiddenNote = scopeNote(sc.hidden, '贴图读数', outfit, 'vw-tex-hidden');
     if (!rs.length) {
-      body.innerHTML = `${hiddenNote}<div class="guide"><span class="uv-stage-tag st-g2" data-testid="vw-uv-stage-g2">G2 贴图生成 · 结构读数</span>
+      body.innerHTML = `${hiddenNote}<div class="guide"><span class="uv-stage-tag st-g2" data-testid="vw-uv-stage-g2">S5 贴图 · 结构读数</span>
       当前服装「${esc(outfit || '未选')}」尚无贴图结构读数。出读数：<br>
       <code>python _rigcheck\\glb_texture_peek.py &lt;指针 glb&gt; --json reports/texture/${dir}/&lt;名&gt;_tex.json</code><br>
-      或 <code>run.py texture &lt;glb&gt;</code>（控制台看判读）。零贴图灰模件属正常态（docs/210 §六）。</div>`;
+      或 <code>run.py texture &lt;glb&gt;</code>（控制台看判读）。零贴图灰模件属正常态（docs/210 §六）。<br>
+      <span style="color:var(--dim)">S5 贴图不以 UV 为前置：整模先走 S3.5 UV；拆分件可直接出贴图，不展 UV（docs/730）。</span></div>`;
       return;
     }
     // 选中件：优先「指针 GLB 同名」，落空退第一份；表行可点选切换（同 UV 页 _uvManual 口径）。

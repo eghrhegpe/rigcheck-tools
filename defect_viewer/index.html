@@ -48,7 +48,7 @@ window.addEventListener("error", function (ev) {
   <button data-testid="vw-tab-variant" data-tab="variant" aria-label="变体（S2）" data-tip="变体：白模全量登记与 objdiff 对比"><span class="nav-icon">▤</span><span class="nav-text">变体</span><span class="nav-stage">S2</span></button>
   <!-- 12-04：贴图材质并入 UV 页折叠区（全库 0 份 texture 读数，空 tab 只占导航位）。
        旧深链 ?tab=texture 由 startTabFromUrl 映射到 uv 并展开该折叠区。 -->
-  <button data-testid="vw-tab-uv" data-tab="uv" aria-label="贴图 UV（S3.5）" data-tip="贴图 UV：绑骨前的 UV→贴图桥（S3.5）；岛数/texel/材质分档判据属 S5 本地精修；贴图材质结构并入本页折叠区"><span class="nav-icon">◈</span><span class="nav-text">贴图 UV</span><span class="nav-stage">S3.5</span></button>
+  <button data-testid="vw-tab-uv" data-tab="uv" aria-label="UV / 贴图（S3.5–S5）" data-tip="UV 与贴图：两道工序。整模走 S3.5 UV 判读/桥接→S5 贴图；拆分件跳过 UV 直接 S5；岛数/texel/材质分档属 S5 本地判据"><span class="nav-icon">◈</span><span class="nav-text">UV / 贴图</span><span class="nav-stage">S3.5–S5</span></button>
   <div class="nav-label secondary" data-testid="vw-rail-group-bind">绑定侧 · S4–S6</div>
   <button data-testid="vw-tab-defect" data-tab="defect" aria-label="形变（S4）" data-tip="形变：3D 超线边与接缝定位（绑骨出库后）"><span class="nav-icon">◇</span><span class="nav-text">形变</span><span class="nav-stage">S4</span></button>
   <button data-testid="vw-tab-anim" data-tab="anim" aria-label="动作（S4）" data-tip="动作：逐帧超线边与骨归因"><span class="nav-icon">▶</span><span class="nav-text">动作</span><span class="nav-stage">S4</span></button>
