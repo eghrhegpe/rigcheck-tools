@@ -16,6 +16,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -71,6 +72,31 @@ class PickPack(unittest.TestCase):
         self.assertEqual([runmod._res_rank(x) for x in
                           ("贴图生成（2Kpbr）", "贴图生成", "贴图生成（4Kpbr）", "贴图生成（8Kpbr）")],
                          [0, 1, 2, 3])
+
+    def test_no_cross_outfit_fallback(self):
+        """有服装层时不许回退到资产层——否则校服会拿到和服的贴图（12-06 实测踩过）。"""
+        import json
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            # 构造：A/制服 只有 智能网格 四图；A/私服 有 2Kpbr 四图
+            grid = root / "rigcheck-assets/A/制服/生成源/智能网格"
+            grid.mkdir(parents=True)
+            for ch in ("basecolor", "normal", "roughness", "metallic"):
+                (grid / f"校服_{ch}.jpg").write_bytes(b"x")
+            pk = root / "rigcheck-assets/A/私服/生成源/贴图生成（2Kpbr）"
+            pk.mkdir(parents=True)
+            for ch in ("basecolor", "normal", "roughness", "metallic"):
+                (pk / f"和服_{ch}.jpg").write_bytes(b"x")
+            blend = root / "rigcheck-dist/A/制服/b.blend"
+            blend.parent.mkdir(parents=True)
+            blend.write_bytes(b"x")
+            with mock.patch.object(runmod, "ROOT", root):
+                pick, args = runmod.texlink_plan(blend)
+            self.assertIsNotNone(pick)
+            self.assertIn("智能网格", pick["name"])
+            joined = " ".join(args)
+            self.assertIn("校服_basecolor", joined)
+            self.assertNotIn("和服", joined)
 
 
 if __name__ == "__main__":

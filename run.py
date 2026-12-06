@@ -2779,7 +2779,10 @@ def find_texpacks(asset_dir: Path) -> list[dict]:
     out = []
     if not asset_dir.exists():
         return out
-    for tp in sorted(asset_dir.rglob("贴图生成*")):
+    # 「贴图生成*」优先；再补「智能网格」（有的件四张图就在 mtl 同目录，如丛雨制服 4K）
+    dirs = sorted(asset_dir.rglob("贴图生成*"))
+    dirs += [d for d in sorted(asset_dir.rglob("智能网格")) if d.is_dir()]
+    for tp in dirs:
         if not tp.is_dir():
             continue
         ch = {}
@@ -2816,7 +2819,12 @@ def texlink_plan(blend: Path):
     asset = parts[i + 1]
     outfit = parts[i + 2] if len(parts) > i + 3 else ""
     root = ROOT / "rigcheck-assets" / asset
-    cands = find_texpacks(root / outfit) or find_texpacks(root)
+    odir = root / outfit
+    cands = find_texpacks(odir)
+    if not cands and not odir.exists():
+        # 只有「没有服装层」的资产（芦花/莲 直接挂 生成源）才回退到资产层；
+        # 有服装层却不回退——否则校服会拿到和服的贴图（12-06 实测踩过）。
+        cands = find_texpacks(root)
     if cands:
         pick = cands[0]
         args = []
