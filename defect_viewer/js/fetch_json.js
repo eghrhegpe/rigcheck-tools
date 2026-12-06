@@ -1,11 +1,7 @@
 /* 统一的 JSON 请求：超时一定抛错，不让页面永远停在“加载中”。 */
 export const FETCH_TIMEOUT_MS = 15000;
 
-/**
- * fetch + 超时 + JSON 解析。返回解析后的 body；HTTP 非 2xx 与超时都抛出
- * 带人话 message 的 Error，调用方现有的 catch/空态就能显示原因。
- * opts 里的 timeout 不传给 fetch（fetch 只认 signal/headers/method/body 等）。
- */
+/** fetch + 超时 + JSON 解析：HTTP 非 2xx 和超时都抛错，调用方的 catch 直接显示原因。 */
 export async function fetchJson(url, opts = {}) {
   const { timeout = FETCH_TIMEOUT_MS, ...init } = opts;
   const ctrl = new AbortController();

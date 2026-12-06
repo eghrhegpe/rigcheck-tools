@@ -55,6 +55,25 @@ for p in ca.targets(ca.VIEWER):
 ok("每个文件开头都有一句说明", all(with_header),
    f"缺头的：{[p.name for p, h in zip([x for x in ca.targets(ca.VIEWER) if x.name not in ('readout_contract.js','globals.d.ts')], with_header) if not h]}")
 
+# ---- 后端：viewer_serve.py（2026-12-06 同口径处理）----
+import ast
+import re
+
+vs_src = (HERE / "viewer_serve.py").read_text(encoding="utf-8")
+vs_tree = ast.parse(vs_src)
+docs = [ast.get_docstring(n, clean=False) for n in ast.walk(vs_tree)
+        if isinstance(n, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
+docs = [d for d in docs if d]
+hash_chars = sum(len(ln) for ln in vs_src.split("\n") if ln.strip().startswith("#"))
+doc_chars = sum(len(d) for d in docs)
+ok("服务文件 docstring ≤ 4000 字（从 15861 压下来）", doc_chars <= 4000, f"现在 {doc_chars}")
+ok("服务文件 # 注释 ≤ 3000 字（从 15324 压下来）", hash_chars <= 3000, f"现在 {hash_chars}")
+ok("服务文件 docstring 都是单行", all("\n" not in d for d in docs),
+   f"还有 {sum(1 for d in docs if chr(10) in d)} 个多行")
+refs = sum(1 for d in docs if re.search(r"docs/\d|R\d+-F", d))
+ok("服务文件只剩模块那句指向 1056", refs <= 1, f"现在 {refs} 处")
+ok("接口清单有落点（docs/1056）", "docs/1056" in docs[0], docs[0][:40])
+
 if FAIL:
     print("FAIL %d/%d:" % (len(FAIL), N[0]))
     for f in FAIL:

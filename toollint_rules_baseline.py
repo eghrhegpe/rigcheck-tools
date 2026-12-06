@@ -54,7 +54,7 @@ STOCK = {
         "rigcheck_util.py": 1,
         "run.py": 1,
         "smart_fingers.py": 1,
-        "status_scan.py": 4,
+        "status_scan.py": 3,
         "test_archived_refs.py": 1,
         "test_binding_root.py": 1,
         "test_layout_audit.py": 1,

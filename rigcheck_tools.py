@@ -373,6 +373,9 @@ TOOLS["criterion_probe"] = {"file": "criterion_probe.py", "runner": "py", "diges
 TOOLS["comment_audit"] = {"file": "comment_audit.py", "runner": "py", "digest": None,
                           "entry": "raw",
                           "purpose": "查看器注释体量体检：按文件量注释字数/均长/编号引用，给文本预算一个可复算的口径"}
+TOOLS["comment_prune_py"] = {"file": "comment_prune_py.py", "runner": "py", "digest": None,
+                            "entry": "raw",
+                            "purpose": "Python 注释预算：docstring 只留第一句、整行 # 删掉（指令行保留），只动文本不动代码"}
 TOOLS["comment_prune"] = {"file": "comment_prune.py", "runner": "py", "digest": None,
                           "entry": "raw",
                           "purpose": "注释压成「一节一句」：只动文本不动代码，按 spec 保留分节导读与少数硬约束"}
