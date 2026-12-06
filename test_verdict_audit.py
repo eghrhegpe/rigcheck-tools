@@ -56,9 +56,12 @@ try:
         res2 = va.audit(Path(td))
 finally:
     va.SPLITS = _old
-dead = [r["line"] for r in res2["sites"] if r["dead"]]
-ok("SPLIT_PARTIAL 纯出口被抓成死出口", 2109 in dead)
-ok("共享出口没过判（PASS_NO_DEFORM 还在）", 2107 not in dead)
+# 按标签判，不按行号判：每加一个出口行号就会漂，这个台子不该因此重写
+dead_sites = [r for r in res2["sites"] if r["dead"]]
+dead_labels = {lab for r in dead_sites for lab in r["labels"]}
+ok("SPLIT_PARTIAL 纯出口被抓成死出口", "SPLIT_PARTIAL" in dead_labels)
+ok("共享出口没过判（PASS_NO_DEFORM 还在）", "PASS_NO_DEFORM" not in dead_labels)
+ok("只有那一条死掉", len(dead_sites) == 1)
 
 if FAIL:
     print(f"FAIL {len(FAIL)}")
