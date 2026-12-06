@@ -1009,7 +1009,9 @@ def _next_step_text(d: Path) -> str:
 def cmd_brief(a) -> int:
     """单资产简报：进门一条命令拿到「在哪/有什么坑/该读什么/能复用什么」。"""
     root = Path(a.path)
-    doc = status_scan.scan_tree(root)
+    # 单资产模式（12-06）：给了 --asset 就只扫匹配件（12 件全扫 10.5s → 约 0.9s）。
+    # 拼错时退回全树只为把「现有资产」列全 —— 代价与旧版相同，只在 miss 路径上。
+    doc = status_scan.scan_tree(root, only=a.asset) if a.asset else status_scan.scan_tree(root)
     assets = doc["assets"]
     if not a.asset:
         print("用法：run.py brief --asset <目录名子串>（如 芦花 / luhua）。现有资产：")
@@ -1019,6 +1021,7 @@ def cmd_brief(a) -> int:
     q = a.asset.lower()
     cands = [x for x in assets if q in x["dir"].lower()]
     if not cands:
+        assets = status_scan.scan_tree(root)["assets"]      # miss 才付全树代价
         print(f"没有匹配「{a.asset}」的资产。现有：")
         for x in assets:
             print("  " + x["dir"])
@@ -2373,8 +2376,8 @@ def cmd_doctor(a) -> int:
         ("status", lambda: cmd_status(a, json_out=None, write=write)),
         ("status_schema", _run_status_schema),
         ("layout", lambda: cmd_layout(a, json_out=None)),
+        ("table", lambda: cmd_table(a)),          # 生成者先跑：docslint 读的就是它写的索引与计数
         ("docslint", lambda: cmd_docslint(a)),
-        ("table", lambda: cmd_table(a)),
         ("archived_plan", _run_archived_plan),
         ("toollint", lambda: cmd_toollint(a)),
         ("critique", lambda: cmd_critique(a)),

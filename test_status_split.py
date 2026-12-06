@@ -64,9 +64,21 @@ eq("清缓存后必须看见新件", len(ss._mesh_files(_tmp, ".obj")), 2)
 if "_TREE.clear()" not in src:
     FAIL.append("scan_tree 未清 _TREE —— 缓存会跨扫描泄漏（旧读数冒充新读数）")
 
+# ── 11. 单资产模式 scan_tree(only=)：过滤口径与 partial 标记（12-06，brief 提速）
+_t2 = Path(tempfile.mkdtemp())
+for _n in ("甲-资产", "乙-资产"):
+    (_t2 / _n).mkdir()
+    (_t2 / _n / "asset.json").write_text("{}", encoding="utf-8")
+_only = ss.scan_tree(_t2, only="甲")
+eq("only 只命中 1 件", [a["dir"] for a in _only["assets"]], ["甲-资产"])
+eq("only 必带 partial 标记", _only.get("partial"), True)
+eq("only 不做全树指针普查", _only["md_dangling"], [])
+eq("only miss 给空表", ss.scan_tree(_t2, only="丙")["assets"], [])
+eq("全树模式不带 partial", ss.scan_tree(_t2).get("partial"), False)
+
 if FAIL:
     print(f"FAIL {len(FAIL)}")
     for f in FAIL:
         print("  ×", f)
     sys.exit(1)
-print("PASS 10 项")
+print("PASS 11 项")

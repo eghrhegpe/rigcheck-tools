@@ -2251,8 +2251,16 @@ def scan_md_pointers(root: Path, invar: bool = False,
 
 def scan_tree(root: Path, invar: bool | None = None,
               bind_root: Path | None = None,
-              tool_root: Path | None = None) -> dict:
+              tool_root: Path | None = None,
+              only: str | None = None) -> dict:
     """全树状态。`bind_root` = 绑定件所在的另一个根（分层后资产与交付件物理分居）。
+
+    `only` = 单资产模式（2026-12-06，`brief` 用）：按目录名子串只扫匹配件。
+    12 件资产全扫 10.5s，只为一件出简报时 11/12 是白做。契约：
+      · `assets` 与全树模式里的同一条**逐字相同**（同一 `scan_asset`、同一参数）；
+      · 全树级普查（`md_dangling` / ADR 归属 / red+yellow 合计）不参与，返回 `partial: True`
+        且 `md_dangling` 为空、红黄只数这一件——**别拿 partial 的合计当全树结论**。
+    子串语义与 `brief` 的匹配一致（`q in 目录名.lower()`）；匹配 0 件时 `assets` 为空。
 
     `tool_root` = 工具仓根（reports/docs 所在），默认 `REPO_ROOT`；与 `root`（被扫的资产根）
     分开传，六仓分治后两者不再是同一个目录。
@@ -2303,9 +2311,19 @@ def scan_tree(root: Path, invar: bool | None = None,
                 continue
             seen_name.add(d.name)
             merged.append((g_i, gr, d))
+    # 组根表取「剔空组之前」的 groups：g_i 是 merged 里的组序号，剔空组后再 enumerate
+    # 会整体错位（only 过滤实测 0 件，12-06）。
+    groots = [gr for gr, _ in groups]
     groups = [(gr, [d for k, g2r, d in merged if k == g_i])
               for g_i, (gr, _) in enumerate(groups)]
     groups = [g for g in groups if g[1]]
+    if only:
+        # 单资产模式：在「合并去重之后」过滤，保证同名目录先到先得的口径不变
+        q = only.lower()
+        merged = [t for t in merged if q in t[2].name.lower()]
+        groups = [(gr, [d for k, g2r, d in merged if k == g_i])
+                  for g_i, gr in enumerate(groots)]
+        groups = [(gr, gd) for gr, gd in groups if gd]
     pre_sha, assets = {}, []
     adrs = load_adrs(root)
     bind_index = _index_binding(bind_root)
@@ -2320,7 +2338,7 @@ def scan_tree(root: Path, invar: bool | None = None,
                 assets.append({"dir": d.name, "flags": [{"level": "yellow",
                               "code": "SCAN_ERROR", "msg": f"扫描失败: {e!r}"}],
                               "actions": []})
-    dangling = scan_md_pointers(root, invar=invar, bind_root=bind_root)
+    dangling = [] if only else scan_md_pointers(root, invar=invar, bind_root=bind_root)
     red = sum(1 for a in assets for f in a["flags"] if f["level"] == "red")
     yellow = sum(1 for a in assets for f in a["flags"] if f["level"] == "yellow") \
         + sum(d["n"] for d in dangling)
@@ -2336,6 +2354,7 @@ def scan_tree(root: Path, invar: bool | None = None,
             "binding_root": (repo_rel(str(bind_root)) if bind_root else None),
             "assets": assets, "other_dirs": others,  # 仓内一律相对（docs/217）
             "md_dangling": dangling, "red": red, "yellow": yellow,
+            "partial": bool(only),   # True = 只扫了匹配件，合计项不是全树结论
             "pending_adrs": pending_adrs, "global_adrs": [a for a in pending_adrs if not a["assets"]]}
 
 
