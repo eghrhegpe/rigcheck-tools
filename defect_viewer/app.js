@@ -25,6 +25,7 @@ import { STAGE_MIN, STAGE_CMD, PANESET, PAGE_META, D_TAB_SPECS, D_TAB_BY_KEY,
 // 拆分第五批（2026-11-30）：右侧面板/抽屉 UI 域 → js/ui.js（panelTab 状态、开合、Escape/Tab 焦点圈定）。
 import { createUi } from './js/ui.js';
 import { matchAssetDefect as _matchAssetDefect } from './js/match.js';
+import { pickUvPreviewVariant } from './js/uv_preview.js';
 // 拆分第七批（2026-12-03）：贴图 UV 页域（renderUVPane/renderUVHot/renderS35Bridge）→ js/uv.js；
 // 贴图材质页域（renderTexturePane）→ js/texture.js（docs/169 准入线：不读 app 顶层可变状态）。
 // 顶层 let（noAsset/hdrAge/vlog/$/curAsset/metas/DATA/curOutfit）经工厂 ctx 的 getter 注入，
@@ -216,27 +217,24 @@ function showPane(k) {
    找不到带 vt 的 OBJ 就安静退回（按钮置灰在 uv.js 侧按 isUVPreviewable 判），不猜件、不拿 GLB 冒充。 */
 async function openUVDensityPreview() {
   const dir = curAsset?.dir;
-  if (!dir) return;
+  if (!dir) { toast('先选择资产'); return; }
   const pm = await partmap(dir);
-  const vs = (pm?.variants || []).filter(v => v.registered && !v.broken);
+  if (!pm || pm.error) { toast('变体清单读取失败：' + (pm?.error || 'unknown')); return; }
+  // 3D 密度预览只要求「有 OBJ 可画」，不要求「有分件读数」：registered 只管变体页/分件表，
+  // 智能UV 件常常没跑过 multipart，旧口径会把它们全部排除，入口点了没反应（12-06 实测）。
+  const vs = (pm?.variants || []).filter(v => !v.broken
+    && (v.format === 'obj' || /\.obj$/i.test(String(v.name || ''))));
   // 12-04 P0：变体 name 可带「服装/生成源/阶段/件名」路径。不按当前归属收窄会挂到
   // 别的服装的同名智能 UV 件上（实测默认服装私服却选中居家服-v4_副本）——挂错件比没图更糟。
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
-  const inGen = gen ? vs.filter(v => v.dir === gen.dir) : vs;
-  const inOutfit = curOutfit
-    ? inGen.filter(v => {
-        const s = String(v.name || '').replace(/\\/g, '/');
-        return s.startsWith(curOutfit + '/') || s.includes('/' + curOutfit + '/');
-      })
-    : inGen;
-  const pool = inOutfit.length ? inOutfit : inGen;
-  const uvObj = pool.find(v => /\/(智能UV|[^/]*?uv[^/]*?)\//i.test(String(v.name || '').replace(/\\/g, '/')))
-    || pool.find(v => /uv/i.test(v.name || ''));
-  if (!uvObj) return;   // 当前归属没有带 vt 的智能 UV 件：安静退回，不跨服装借件
+  const { pool, uvObj } = pickUvPreviewVariant(vs, curOutfit, gen?.dir);
+  if (!pool.length) { toast('当前服装/生成源下没有可用 OBJ 变体，3D 密度预览无件可开'); return; }
+  if (!uvObj) { toast('当前服装/生成源下没有智能 UV 件（目录名需含「智能UV」或 OBJ 名含 uv）'); return; }
   if (curTab !== 'uv') showPane('uv');
   setPageTab('read');   // 宿主在判读 tab；从别的 tab 调入口也要先回到这里
   await switchData(`/api/obj-three?dir=${encodeURIComponent(dir)}&obj=${encodeURIComponent(uvObj.name)}`);
-  if (!borrowViewport($('uv3dHost'), 'uv')) return;
+  if (D.load_error) { toast('这件 3D 读数加载失败：' + D.load_error); return; }
+  if (!borrowViewport($('uv3dHost'), 'uv')) { toast('3D 视口被其他预览占用，先收起再试'); return; }
   const nm = $('uv3dName'), mt = $('uv3dMeta');
   if (nm) nm.textContent = stemOf(uvObj.name);
   // faces 是整数不是数组：写 (D.faces||[]).length 会得到 undefined 并在 toLocaleString 抛错，
