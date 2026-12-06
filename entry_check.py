@@ -15,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
-ENTRY_REV = 13
+ENTRY_REV = 14
 MAX_AGENTS_LINES = 70
 SKILLS_DIR = Path(".agents/skills")
 MAIN_SKILL = SKILLS_DIR / "3d-asset-pipeline" / "SKILL.md"
@@ -27,7 +27,7 @@ BUDGET_ECHO = ("PC 150", "≤8 万面", "150/移动 90", "Quest 75")
 DEAD_END_MAX = 180
 DESC_BRANCHES = {"3d-asset-pipeline": ("S0", "S1", "S2", "S3", "S4a", "S4b", "S5", "S6"),
                  "rig-binding": ("U1", "U2", "U3", "S6"),
-                 "scope-grill": ("D1", "D2", "D3", "D4")}
+                 "scope-grill": ("D1", "D2", "D3", "D4", "D5")}
 MD_LINK = re.compile(r"\]\(([^)#]+\.md)\)")
 LINK_RE = re.compile(r"\]\(([^)]+?\.md)(?:#[^)]*)?\)|`([^`\s]+?\.md)`")
 UNREACHABLE_EXEMPT = ("rigcheck-assets/", "rigcheck-binding/", "rigcheck-dist/")
@@ -176,6 +176,13 @@ def rows(root: Path = Path(".")) -> list[tuple[str, str, bool, str]]:
     qs = {m for m in re.findall(r"^- \*\*Q([1-4])[^*]*\*\*.*?答不上来：\S", g, re.M)}
     A(("E18", "立项四问带处置", len(qs) == 4,
        f"四问 {len(qs)}/4 带处置" + ("" if len(qs) == 4 else f"：缺 Q{sorted({"1", "2", "3", "4"} - qs)}")))
+    gl = _rd(root / SKILLS_DIR / "scope-grill" / "SKILL.md")
+    sec = gl.split("## 反问", 1)[1].split("\n## ", 1)[0] if "## 反问" in gl else ""
+    OWN = ("跑命令能答", "仓库能查", "只能问用户")
+    own = [k for k in OWN if k in sec]
+    nb = len([ln for ln in sec.splitlines() if ln.startswith("- ")])
+    A(("E19", "反问归属三类齐备", len(own) == 3 and nb >= 3,
+       f"{len(own)}/3 类归属、{nb} 条" + ("" if len(own) == 3 else f"：缺 {[k for k in OWN if k not in own]}")))
     reach = _reachable(root)
     bad = [p.resolve().relative_to(root.resolve()).as_posix() for p in sorted(root.rglob("*.md"))
            if ".git" not in p.parts
@@ -216,6 +223,7 @@ def _fixtures() -> list[tuple[str, set[str], dict]]:
         ("AGENTS 双围栏", {"E4"}, dict(desc=GOOD, agents="# 红线\n\n```\na\n```\n\n```\nb\n```\n")),
         ("docs 孤儿", {"E17"}, dict(desc=GOOD, docs={"orphan.md": "# 没人链我\n"})),
         ("四问缺一", {"E18"}, dict(desc=GOOD, grill=True)),
+        ("反问缺类", {"E19"}, dict(desc=GOOD, grill="noask")),
     ]
 
 
@@ -248,9 +256,11 @@ def _selftest() -> int:
             g = root / SKILLS_DIR / "scope-grill"
             (g / "references").mkdir(parents=True)
             n = 3 if spec.get("grill") else 4         # grill=True：只写三问，缺 Q4 → E18
+            ask = ("## 反问\n\n- 跑命令能答的：自己跑。\n- 仓库能查的：查台账。\n"
+                   + ("" if spec.get("grill") == "noask" else "- 只能问用户的：一次问全给选项。\n"))
             (g / "SKILL.md").write_text(
-                "---\nname: scope-grill\ndescription: D1 D2 D3 D4 四问\n---\n"
-                + "".join(f"- **Q{i} 问题{i}**：说明 → 答不上来：处置。\n" for i in range(1, n + 1)),
+                "---\nname: scope-grill\ndescription: D1 D2 D3 D4 D5 四问\n---\n"
+                + "".join(f"- **Q{i} 问题{i}**：说明 → 答不上来：处置。\n" for i in range(1, n + 1)) + ask,
                 encoding="utf-8")
             (root / "AGENTS.md").write_text(spec.get("agents", "# 红线\n"), encoding="utf-8")
             for sub, files in (spec.get("docs") or {}).items():
