@@ -29,14 +29,14 @@ from mathutils import Euler, Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from riglib import clear_pose, edge_lengths, mesh_children, neutralize_double_deform, sample_world  # noqa: E402  （mesh_children 曾四处逐字重复，收敛 riglib）
 from rigcheck_util import (argv_after_ddash, deform_verdict, gate_mm as _gate_mm,  # noqa: E402  （R9-F6：闸门口径唯一实现）
-                        repo_rel, strain_stats, weighted_quantile)
+                        STRAIN_FLOOR_MM, repo_rel, strain_stats, weighted_quantile)
 
 CORE = ("upperarm", "forearm", "hand", "thigh", "shin", "foot", "toe",
         "spine", "chest", "neck", "head", "hips")
 
 # 判据版本（R39-F1 / docs/738 方案 A）：改本文件的姿态扫描逻辑、采样角度或判词 ⇒ bump。
 # 形态同 glb_uv_peek.REV：语义日期串。冻结副本的键 = asset.json 的 checks.deform_probe.tool_rev。
-PROBE_DEFORM_REV = "2026-12-06b"
+PROBE_DEFORM_REV = "2026-12-06c"
 
 # 命名复合姿态（P2，对接 cxp-character-forge 的绑定验收口径）。
 # forge 要求验收抬臂/屈肘/握拳/抬腿/屈膝/扭腰/转头/步行这些**多骨同时动**的复合姿态，
@@ -259,6 +259,7 @@ def measure_pose(meshes, dg, rest, rest_len, gate_mm, edge_w=None):
     over_long = 0
     over_short = 0
     over_rest = []
+    all_d, all_st, all_w = [], [], []
     for name, (w, ev) in posed.items():
         if ev.shape != rest[name][1].shape:
             continue
@@ -266,7 +267,10 @@ def measure_pose(meshes, dg, rest, rest_len, gate_mm, edge_w=None):
         d = np.abs(L - rest_len[name]) * 1000.0
         if d.size:
             max_mm = max(max_mm, float(d.max()))
-            p99 = max(p99, float(np.quantile(d, 0.99)))
+            all_d.append(d)
+            all_st.append(d / np.maximum(rest_len[name] * 1000.0, STRAIN_FLOOR_MM))
+            all_w.append(edge_w[name] if (edge_w and name in edge_w and len(edge_w[name]) == d.size)
+                         else np.ones(d.size))
             over = d > gate_mm
             n_over = int(over.sum())
             gt += n_over
@@ -277,13 +281,20 @@ def measure_pose(meshes, dg, rest, rest_len, gate_mm, edge_w=None):
                 over_long += int((over & (rmm >= LONG_EDGE_MM)).sum())
                 over_short += int((over & (rmm < LONG_EDGE_MM)).sum())
                 over_rest.append(rmm[over])
-            ms, ps = strain_stats(d, rest_len[name] * 1000.0)
-            max_strain = max(max_strain, ms)
-            p99_strain = max(p99_strain, ps)
-            if edge_w and name in edge_w and len(edge_w[name]) == d.size:
-                p99_w = max(p99_w, weighted_quantile(d, edge_w[name], 0.99))
-                st = d / np.maximum(rest_len[name] * 1000.0, 5.0)
-                p99_strain_w = max(p99_strain_w, weighted_quantile(st, edge_w[name], 0.99))
+
+    # p99 必须全局池化：按 mesh 各自取分位再取 max 会随「拆不拆件」漂——
+    # 同一姿态拆成 4 个对象后，裙摆单独成一个 mesh，它的 p99 直接顶掉全身的 0.44。
+    # 池化后 p99 与分件粒度无关，原始件与拆分件读数逐毫一致。
+    if all_d:
+        D = np.concatenate(all_d)
+        ST = np.concatenate(all_st)
+        W = np.concatenate(all_w)
+        p99 = float(np.quantile(D, 0.99))
+        p99_w = weighted_quantile(D, W, 0.99)
+        p99_strain = float(np.quantile(ST, 0.99))
+        p99_strain_w = weighted_quantile(ST, W, 0.99)
+        max_strain = float(ST.max())
+
     verdict, why = deform_verdict(max_mm, p99, gate_mm)
     verdict_w, why_w = deform_verdict(max_mm, p99_w, gate_mm) if p99_w else (verdict, why)
     return {
