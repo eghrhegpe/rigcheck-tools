@@ -14,127 +14,43 @@ import sys
 from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rigcheck_util import (load_obj_faces, repo_rel,          # noqa: E402  （OBJ v/f 解析+焊接映射唯一实现，R16-F6）
-                           uf_find, uf_union, weld_key, S3_ZERO_VOL_EPS)  # 并查集/量化键/判据单源（2026-12-02 收口）
+from rigcheck_util import repo_rel  # noqa: E402
+import mesh_topology  # noqa: E402
 
 
-def peek(path):
-    nv, (xs, ys, zs), faces, remap, weld_nv = load_obj_faces(path)
-    arity = defaultdict(int)
-    for idx in faces:
-        arity[len(idx)] += 1
-    nvt = 0
-    nvn = 0
-    mtllib = None
-    with open(path, "r", encoding="utf-8", errors="ignore") as f:
-        for line in f:
-            if line.startswith("vt "):
-                nvt += 1
-            elif line.startswith("vn "):
-                nvn += 1
-            elif line.startswith("mtllib"):
-                mtllib = line.split(None, 1)[1].strip() if " " in line else ""
-
-    # 拓扑：边使用次数、连通块（按共享顶点合并；uf_union 单源）
-    parent = list(range(nv + 1))
-    edge_use = defaultdict(int)
-    for idx in faces:
-        base = idx[0]
-        for k in range(len(idx)):
-            a, b = idx[k], idx[(k + 1) % len(idx)]
-            edge_use[(a, b) if a < b else (b, a)] += 1
-            uf_union(parent, base, b)
-
-    used = {v for idx in faces for v in idx}
-    comps = defaultdict(int)
-    for v in used:
-        comps[uf_find(parent, v)] += 1
-    sizes = sorted(comps.values(), reverse=True)
-
-    # 近似重合顶点：按 0.1 mm 网格量化后统计重复，用来估「焊一下能闭合多少」
-    # （量化键单源 weld_key，与 weld_remap/load_obj_faces 同口径）
-    grid = defaultdict(int)
-    for x, y, z in zip(xs, ys, zs):
-        grid[weld_key(x, y, z)] += 1
-    dup = sum(c - 1 for c in grid.values() if c > 1)
-
-    boundary = sum(1 for c in edge_use.values() if c == 1)
-    nonmanifold = sum(1 for c in edge_use.values() if c > 2)
-    tri_equiv = arity.get(3, 0) + 2 * arity.get(4, 0) + sum((k - 2) * n for k, n in arity.items() if k > 4)
-
-    # 焊接模拟：把 0.1 mm 内重合的顶点合并，重算连通块与边界边。
-    # 这一步回答「智能网格留下的碎块，焊一下能回到几个连通块」——决定能不能绑。
-    # （解析+焊接映射来自 load_obj_faces，R16-F6）
-    wf = [[remap[v] for v in idx] for idx in faces]
-    wparent = list(range(nv + 1))
-    wedge = defaultdict(int)
-    for idx in wf:
-        base = idx[0]
-        for k in range(len(idx)):
-            a, b = idx[k], idx[(k + 1) % len(idx)]
-            wedge[(a, b) if a < b else (b, a)] += 1
-            uf_union(wparent, base, b)
-    # 焊后连通块（按代表根归组）
-    wcomps = defaultdict(int)
-    for v in {v for idx in wf for v in idx}:
-        wcomps[uf_find(wparent, v)] += 1
-
-    # 法线一致性：绕向相反的两面共用一条边时，(a,b) 的遍历方向必须相反。
-    # 同向 = 至少一张面朝反了（引擎里表现为黑面/翻面）。
-    edge_dir = defaultdict(list)
-    for fi, idx in enumerate(wf):
-        for k in range(len(idx)):
-            a, b = idx[k], idx[(k + 1) % len(idx)]
-            edge_dir[(a, b) if a < b else (b, a)].append(1 if a < b else -1)
-    flip_edges = sum(1 for d in edge_dir.values() if len(d) == 2 and d[0] == d[1])
-
-    # 每块的有向体积：负 = 整块翻面（只对接近闭合的块可靠，开壳会偏）。
-    vol = defaultdict(float)
-    coords = list(zip(xs, ys, zs))
-    for idx in wf:
-        p = [coords[i - 1] for i in idx]
-        for k in range(1, len(p) - 1):
-            a, b, c = p[0], p[k], p[k + 1]
-            vol[uf_find(wparent, idx[0])] += (
-                a[0] * (b[1] * c[2] - b[2] * c[1])
-                - a[1] * (b[0] * c[2] - b[2] * c[0])
-                + a[2] * (b[0] * c[1] - b[1] * c[0])
-            ) / 6.0
-    neg_vol_comps = sum(1 for v in vol.values() if v < 0)
-    # 近似零体积 = 单层薄片（裙片、发片、睫毛这类没有厚度的面），绑骨摆动时会露出背面
-    sheet_comps = sum(1 for v in vol.values() if abs(v) < S3_ZERO_VOL_EPS)
-
+def peek(path, topo=None):
+    """OBJ 读数；topo 传 mesh_topology.Topology 时直接消费，避免二次建拓扑。"""
+    if topo is None:
+        topo = mesh_topology.build(path)
+    arity = topo.arity
     return {
         "file": repo_rel(path),
-        "mb": round(os.path.getsize(path) / 1048576, 2),
-        "verts": nv, "uv": nvt, "normals": nvn,
+        "mb": topo.mb,
+        "verts": topo.nv, "uv": topo.nvt, "normals": topo.nvn,
         "faces": sum(arity.values()),
         "arity": {str(k): v for k, v in sorted(arity.items())},
         "quads_pct": round(100.0 * arity.get(4, 0) / max(1, sum(arity.values())), 1),
-        "tri_equiv": tri_equiv,
-        "bbox_m": [round(min(xs), 3), round(max(xs), 3),
-                   round(min(ys), 3), round(max(ys), 3),
-                   round(min(zs), 3), round(max(zs), 3)] if xs else None,
+        "tri_equiv": mesh_topology.tri_equiv(arity),
+        "bbox_m": topo.bbox_m,
         # OBJ 的上轴不规范：这里只报三轴跨度，别把它当身高用
-        "size_m": [round(max(xs) - min(xs), 3), round(max(ys) - min(ys), 3),
-                   round(max(zs) - min(zs), 3)] if xs else None,
-        "height_m": round(max(max(xs) - min(xs), max(ys) - min(ys), max(zs) - min(zs)), 3) if xs else None,
-        "flip_edges": flip_edges,
-        "neg_vol_comps": neg_vol_comps,
-        "sheet_comps": sheet_comps,
-        "components": len(comps),
-        "comp_top": sizes[:8],
-        "comp_lt_100": sum(1 for s in sizes if s < 100),
-        "dup_verts": dup,
-        "weld_verts": weld_nv,
-        "weld_components": len(wcomps),
-        "weld_largest_pct": round(100.0 * max(wcomps.values()) / max(1, sum(wcomps.values())), 1) if wcomps else 0.0,
-        "weld_boundary_edges": sum(1 for c in wedge.values() if c == 1),
-        "weld_nonmanifold_edges": sum(1 for c in wedge.values() if c > 2),
-        "largest_comp_pct": round(100.0 * max(comps.values()) / max(1, len(used)), 1) if comps else 0.0,
-        "boundary_edges": boundary,
-        "nonmanifold_edges": nonmanifold,
-        "mtllib": mtllib,
+        "size_m": topo.size_m,
+        "height_m": topo.height_m,
+        "flip_edges": topo.flip_edges,
+        "neg_vol_comps": topo.neg_vol_comps,
+        "sheet_comps": topo.sheet_comps,
+        "components": topo.components,
+        "comp_top": topo.comp_top,
+        "comp_lt_100": topo.comp_lt_100,
+        "dup_verts": topo.dup_verts,
+        "weld_verts": topo.weld_nv,
+        "weld_components": topo.weld_components,
+        "weld_largest_pct": topo.weld_largest_pct,
+        "weld_boundary_edges": topo.weld_boundary_edges,
+        "weld_nonmanifold_edges": topo.weld_nonmanifold_edges,
+        "largest_comp_pct": topo.largest_comp_pct,
+        "boundary_edges": topo.boundary_edges,
+        "nonmanifold_edges": topo.nonmanifold_edges,
+        "mtllib": topo.mtllib,
     }
 
 

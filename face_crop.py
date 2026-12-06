@@ -10,6 +10,7 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # -I 摘掉脚本目录，补回
+import rigcheck_util  # noqa: E402
 from rigcheck_util import load_obj_vt   # OBJ v/vt/f 解析唯一实现（R43-F6 收敛）
 
 obj, tex = sys.argv[1], sys.argv[2]
@@ -33,15 +34,11 @@ for i, (x, y, z) in enumerate(verts, 1):
 
 # 壳
 parent = list(range(nv+1))
-def find(a):
-    while parent[a] != a:
-        parent[a] = parent[parent[a]]; a = parent[a]
-    return a
+find = lambda a: rigcheck_util.uf_find(parent, a)
 for vi, _ in faces:
     base = remap.get(vi[0], vi[0])
     for v in vi[1:]:
-        ra, rb = find(base), find(remap.get(v, v))
-        if ra != rb: parent[rb] = ra
+        rigcheck_util.uf_union(parent, base, remap.get(v, v))
 shell_lab = {}
 for v in range(1, nv+1):
     r = find(remap.get(v, v))

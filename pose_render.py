@@ -64,17 +64,8 @@ def main():
 
     # 正面轴按骨架自动判（docs/125：硬编码 front=(0,-1,0) 曾让三视图全线渲反）；
     # 判不出（无骨架/无脚趾骨）回退 Blender 惯例 -Y 并如实打印来源。
-    front_dir, side_dir, fsrc = (0.0, -1.0, 0.0), (1.0, 0.0, 0.0), "default(-Y)"
-    try:
-        info = facing_mod.detect_facing(arm)
-    except Exception as e:
-        info = {"ok": False, "reason": f"判据异常: {e}"}
-    if info.get("ok"):
-        f = info["facing_vec"]
-        front_dir = (float(f[0]), float(f[1]), 0.0)
-        side_dir = (-front_dir[1], front_dir[0], 0.0)
-        fsrc = f"rig({info['facing']} via {info['toe_bone']})"
-    else:
+    front_dir, side_dir, _back, fsrc, info = facing_mod.front_frame(arm)
+    if not info.get("ok"):
         print("FACING 自动判失败，回退 -Y:", info.get("reason"))
     print(f"FRONT_DIR {front_dir} side={side_dir} source={fsrc}")
 

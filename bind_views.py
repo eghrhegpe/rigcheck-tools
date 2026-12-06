@@ -1,0 +1,485 @@
+# -*- coding: utf-8 -*-
+"""bind_views.py — 一条命令出「一堆图 + 一张带标题的对照表」（视觉联审用）
+
+    blender -b asset.blend -P bind_views.py -- --outdir shots/ [--preset arms|probe|parts]
+        [--bones DEF-upper_arm.R,DEF-forearm.R] [--views front,side,back,q34] [--isolate 件名前缀] [--isolate-bone 骨名,骨名] [--margin 1.6] [--res 420x600] [--heat] [--heat-thresh 5]
+        [--states "rest;DEF-upper_arm.L:x:90;..."] [--no-sheet] [--cols 4]
+
+为什么要有（2026-12-07）：当天四次「数字说没事、其实是死的」，全靠人肉一张张渲才看出来。
+数字只回答被问到的那一格；**没被问到的格，全靠眼睛**。所以把
+「姿态矩阵 × 视角 × 上色模式」一次渲完，并拼成一张每格带标题的对照表：
+
+  --preset arms   左/右臂 × x(−90,0,90) × z(−90,0,90) 里挑 9 格 + 双臂同抬（默认）
+  --preset probe  闸门 G3 的探针骨各转 45°（9 根），用来一眼看「哪根骨是死的」
+  --preset parts  rest 一件一色（配 `legend_render.py` 出图例）
+
+上色两种：
+  默认 OBJECT 色 = 一件一色（`palette_util.auto_palette`，按顶点数排色）
+  `--heat` = 顶点色 = 相对 rest 的**位移（mm）**热力（这才是「哪块被拽走了」）
+
+摆骨前一律 `pose_util.mute`（rigify 的 COPY_TRANSFORMS 会盖掉直接摆骨，实测位移读 0）。
+
+产物：
+  `{outdir}/tiles/{tag}_{state}_{view}.png`   单格
+  `{outdir}/{tag}_sheet.png`                  对照表（调 `contact_sheet.py`，PIL 加标题）
+  `{outdir}/{tag}_index.json`                 每格的状态/骨/角度/读数，可追溯
+"""
+import json
+import math
+import os
+import subprocess
+import sys
+
+try:
+    import bpy
+    import bmesh
+except ModuleNotFoundError:      # pragma: no cover
+    bpy = None
+    bmesh = None
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import palette_util as pu  # noqa: E402
+import pose_util  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
+
+VIEWS_REV = 1
+HERE = os.path.dirname(os.path.abspath(__file__))
+PROBE_BONES = ("DEF-upper_arm.L", "DEF-upper_arm.R", "DEF-forearm.L", "DEF-forearm.R",
+               "DEF-thigh.L", "DEF-thigh.R", "DEF-shin.L", "DEF-shin.R", "DEF-spine.006")
+ARM_STATES = [("L_up90", "DEF-upper_arm.L", 90, 0), ("L_dn90", "DEF-upper_arm.L", -90, 0),
+              ("L_back60", "DEF-upper_arm.L", 0, 60), ("L_front60", "DEF-upper_arm.L", 0, -60),
+              ("R_up90", "DEF-upper_arm.R", 90, 0), ("R_dn90", "DEF-upper_arm.R", -90, 0),
+              ("LR_up90", "DEF-upper_arm.L+DEF-upper_arm.R", 90, 0)]
+VIEW_ANGLES = {"front": (0, 0), "back": (180, 0), "left": (90, 0),
+               "right": (-90, 0), "side": (-90, 0),     # side = pose_shot 的老口径（从 −X 看）
+               "q34": (35, 8)}   # 偏航°, 俯仰°（0,0 = 从 +Y 看正面）
+
+
+def preset_states(preset):
+    """纯函数：预设 → [(state, bones, ax_deg, az_deg)]（单测钉住）。"""
+    if preset == "probe":
+        return [(b.replace("DEF-", "").replace("_", "").replace(".", ""), b, 45, 0)
+                for b in PROBE_BONES]
+    if preset == "parts":
+        return [("rest", None, 0, 0)]
+    return [("rest", None, 0, 0)] + [(s, b, x, z) for s, b, x, z in ARM_STATES]
+
+
+def view_angle(view):
+    """视角 → (yaw_deg, pitch_deg)，绕 Z 转，0°=从 +Y 看（正面）。纯函数。"""
+    return VIEW_ANGLES.get(view, (0, 0))
+
+
+def _meshes(arm):
+    return [o for o in bpy.context.view_layer.objects
+            if o.type == "MESH" and any(m.type == "ARMATURE" and m.object is arm
+                                        for m in o.modifiers)]
+
+
+def _pts(objs, dg):
+    out = []
+    for o in objs:
+        e = o.evaluated_get(dg)
+        me = e.to_mesh()
+        mw = np.array(e.matrix_world, dtype=float)
+        P = np.empty((len(me.vertices), 3), dtype=float)
+        me.vertices.foreach_get("co", P.ravel())
+        out.append(P @ mw[:3, :3].T + mw[:3, 3])
+        e.to_mesh_clear()
+    return out
+
+
+def _paint_heat(objs, posed, rest, vmax_mm):
+    """位移热力：0mm 蓝 → 中段黄 → vmax 红（顶点色，Workbench 直接看）。
+
+    坑：必须用**求值后**的点（`posed`）减 rest。早先拿 `o.data.vertices`（静息坐标）去减，
+    两边永远是同一套坐标 → 全图一片蓝 0mm，而标题上写着 114mm（读数与着色打架）。
+    """
+    for o, p1, p0 in zip(objs, posed, rest):
+        me = o.data
+        attr = me.color_attributes.get("heat")
+        if attr is None:
+            attr = me.color_attributes.new(name="heat", type="FLOAT_COLOR", domain="POINT")
+        d = np.linalg.norm(np.asarray(p1) - np.asarray(p0), axis=1) * 1000.0
+        t = np.clip(d / max(1e-6, vmax_mm), 0, 1)
+        col = np.zeros((len(d), 4), dtype=np.float32)
+        col[:, 3] = 1.0
+        col[:, 0] = np.clip(t * 2, 0, 1)                       # R 后半段起
+        col[:, 1] = np.clip(1 - np.abs(t - 0.45) * 2.2, 0, 1)   # G 中段
+        col[:, 2] = np.clip(1 - t * 2, 0, 1)                    # B 前半段
+        attr.data.foreach_set("color", col.ravel())
+        me.color_attributes.active_color = attr
+
+
+
+
+
+def _blend_passes(body_png, bone_png, out_png, bg=(0.96, 0.96, 0.97)):
+    """两遍合成的唯一理由：Workbench 的 show_xray/xray_alpha 是**全局**的，
+    一开连骨架都变 25% 透明，叠在 25% 的皮上就是「什么都看不见」。
+    所以人体一遍（半透、透明底）+ 骨架一遍（不透明、透明底），再按 alpha 合成。
+    """
+    import numpy as np
+    a = bpy.data.images.load(body_png)
+    b = bpy.data.images.load(bone_png)
+    w, h = a.size
+    pa = np.array(a.pixels[:], dtype=np.float32).reshape(h, w, 4)
+    pb = np.array(b.pixels[:], dtype=np.float32).reshape(h, w, 4)
+    ab = pb[..., 3:4]
+    rgb = pb[..., :3] * ab + pa[..., :3] * (1.0 - ab)
+    alpha = ab[..., 0] + pa[..., 3] * (1.0 - ab[..., 0])
+    bgv = np.array(bg, dtype=np.float32).reshape(1, 1, 3)
+    rgb = rgb + bgv * (1.0 - alpha[..., None])
+    img = bpy.data.images.new("COMPOSITE", w, h, alpha=False)
+    img.pixels = np.concatenate([np.clip(rgb, 0, 1), np.ones((h, w, 1), np.float32)],
+                                axis=2).ravel()
+    img.filepath_raw = out_png
+    img.file_format = "PNG"
+    img.save()
+    bpy.data.images.remove(a)
+    bpy.data.images.remove(b)
+    bpy.data.images.remove(img)
+
+
+def _bone_overlay(arm, names, radius_mm=None, joint_mm=None):
+    """把指定骨画成「棍 + 关节球」，作为渲染里的骨架参照。
+
+    为什么要有（2026-12-06）：只按权重切出局部皮，判断就脱离了骨架——看不到这块皮
+    是否裹着骨轴、肩点对不对。Workbench 不渲染 armature，只能程序化造假几何。
+    正交相机的关键技巧：**沿视线把骨往前推 50mm**，屏幕位置一字不差（正交无视景深），
+    但骨架会画在皮肤前面，等于 x-ray 叠图。
+    """
+    # 尺寸按身高定：1m 高的件用 6mm 棍、13mm 球；写死 3.5mm 在 1m 模型上等于一根头发。
+    h = max((arm.dimensions.z, 1e-3))
+    radius_mm = radius_mm if radius_mm is not None else max(6.0, h * 8.0)
+    joint_mm = joint_mm if joint_mm is not None else radius_mm * 2.2
+    rgb = (0.05, 0.95, 0.85)   # 青绿：和热力的 蓝→黄→红 拉开，不抢读数
+    sticks, joints = [], []
+    # 这份 rig 有一批「跨半身」的废骨（实测 6 件全中：shoulder 0.74~0.78H、
+    # breast 0.69~0.73H、pelvis 0.54~0.58H），照画就是一团交叉线，把真骨架糊掉。
+    # 它们也带权重（G4 里 breast.R 占 7.2%），所以只跳过显示、不删骨。
+    suspect = []
+    for name in list(names):
+        b = arm.data.bones.get(name)
+        if b is None:
+            continue
+        if h > 0 and b.length / h > 0.35:
+            suspect.append((name, b.length / h))
+            names = [x for x in names if x != name]
+        elif b.length < 0.005:
+            names = [x for x in names if x != name]
+    for name, ratio in suspect:
+        print("BONE_SUSPECT %-22s %.2fH（跨半身，不画）" % (name, ratio))
+    mat = bpy.data.materials.new("BONE_OVERLAY")
+    mat.diffuse_color = rgb + (1.0,)
+    for i, name in enumerate(names):
+        pb = arm.pose.bones.get(name)
+        if pb is None:
+            continue
+        for kind in ("stick", "joint", "joint"):
+            if kind == "stick":
+                bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=radius_mm / 1000.0,
+                                                    depth=1.0, location=(0, 0, 0))
+            else:
+                bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=joint_mm / 1000.0,
+                                                      location=(0, 0, 0))
+            ob = bpy.context.active_object
+            ob.name = "BONE_%s_%s_%d" % (kind, name, len(joints) if kind == "joint" else 0)
+            ob.data.materials.append(mat)
+            ob.color = rgb + (1.0,)
+            ca = ob.data.color_attributes.new("heat", "BYTE_COLOR", "CORNER")
+            for d in ca.data:
+                d.color = rgb + (1.0,)
+            (sticks if kind == "stick" else joints).append((name, ob))
+    return sticks, joints
+
+
+def _place_overlay(sticks, joints, arm, push_dir, push=0.05):
+    """按当前 pose 摆棍与球；push_dir 为视线方向单位向量（正交下只改遮挡不改位置）。"""
+    from mathutils import Matrix, Vector
+    for name, ob in sticks:
+        pb = arm.pose.bones.get(name)
+        if pb is None:
+            continue
+        h = arm.matrix_world @ pb.head
+        t = arm.matrix_world @ pb.tail
+        d = t - h
+        L = d.length
+        if L < 1e-6:
+            ob.hide_render = True
+            continue
+        ob.hide_render = False
+        rot = d.to_track_quat("Z", "Y").to_matrix().to_4x4()
+        ob.matrix_world = (Matrix.Translation(h + push_dir * push) @ rot
+                           @ Matrix.Diagonal((1.0, 1.0, L, 1.0)))
+    for i, (name, ob) in enumerate(joints):
+        pb = arm.pose.bones.get(name)
+        if pb is None:
+            continue
+        ob.hide_render = False
+        p = pb.head if i % 2 == 0 else pb.tail
+        ob.matrix_world = Matrix.Translation(arm.matrix_world @ p + push_dir * push)
+
+
+def _crop_by_bones(meshes, targets, min_w=0.2):
+    """按骨权重把单件切出一块「局部网」：目标骨权重≥min_w 的顶点 + 一圈邻接，其余面删掉。
+
+    为什么需要（2026-12-06）：交付件是 1 个 mesh，`--isolate` 按件名隔离无从隔起，
+    全身热力图里一条手臂只占画面 1/20。按**权重**切才能在单件资产上做到「只渲这块皮」。
+    留一圈邻接是防接缝：只留严格权重顶点会在肩/肘处切出一道硬边，看着像撕裂。
+    """
+    keep_objs = []
+    for m in meshes:
+        gidx = {g.name: g.index for g in m.vertex_groups}
+        idxs = [gidx[t] for t in targets if t in gidx]
+        if not idxs:
+            continue
+        keep = set()
+        for v in m.data.vertices:
+            for g in v.groups:
+                if g.group in idxs and g.weight >= min_w:
+                    keep.add(v.index)
+                    break
+        if not keep:
+            continue
+        ring = set(keep)
+        for e in m.data.edges:
+            a, b = e.vertices
+            if a in keep:
+                ring.add(b)
+            if b in keep:
+                ring.add(a)
+        keep = ring
+        dup = m.copy()
+        dup.data = m.data.copy()
+        dup.name = m.name + "_ISO"
+        bpy.context.scene.collection.objects.link(dup)
+        bm = bmesh.new()
+        bm.from_mesh(dup.data)
+        bm.verts.ensure_lookup_table()
+        bad = [f for f in bm.faces if any(v.index not in keep for v in f.verts)]
+        if bad:
+            bmesh.ops.delete(bm, geom=bad, context="FACES")
+        bm.to_mesh(dup.data)
+        bm.free()
+        dup.data.update()
+        m.hide_render = True
+        keep_objs.append(dup)
+        print("ISO-BONE %s → %d/%d 顶点" % (m.name, len(dup.data.vertices), len(m.data.vertices)))
+    return keep_objs
+
+
+def _isolate(meshes, o):
+    """--isolate 件名前缀 / --isolate-bone 骨名（逗号分隔）。两者都留一份原件的 hide_render。"""
+    iso = o.get("isolate")
+    iso_bones = o.get("isolate-bone")
+    if iso:
+        prefs = tuple(p.strip() for p in str(iso).split(",") if p.strip())
+        keep = [m for m in meshes if m.name.startswith(prefs)]
+        if keep:
+            for m in meshes:
+                m.hide_render = m not in keep
+            print("ISOLATE %d/%d 件：%s" % (len(keep), len(meshes),
+                                          ", ".join(m.name for m in keep[:6])))
+            return keep
+        print("WARN --isolate %s 没匹配到件" % iso, file=sys.stderr)
+    if iso_bones:
+        targets = [b.strip() for b in str(iso_bones).split(",") if b.strip()]
+        keep = _crop_by_bones(meshes, targets)
+        if keep:
+            return keep
+        print("WARN --isolate-bone %s 没匹配到权重" % iso_bones, file=sys.stderr)
+    return meshes
+
+
+def main(argv=None) -> int:
+    o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
+    outdir = o.get("outdir")
+    if not outdir:
+        print("用法：-- --outdir <目录> [--preset arms|probe|parts] [--views front,side,back]",
+              file=sys.stderr)
+        return 2
+    tag = o.get("tag", "views")
+    preset = str(o.get("preset", "arms"))
+    views = [v.strip() for v in str(o.get("views", "front,side,back")).split(",") if v.strip()]
+    views = [v for v in views if v in VIEW_ANGLES] or ["front", "side", "back"]
+    rw, rh = (int(x) for x in str(o.get("res", "420x600")).lower().split("x"))
+    heat = bool(o.get("heat"))
+    thresh = float(o.get("heat-thresh", 5))
+    vmax = float(o.get("heat-max", 60))
+    quiet = "quiet" in o
+
+    arm = next((x for x in bpy.data.objects if x.type == "ARMATURE"), None)
+    if arm is None:
+        print("NO_ARMATURE")
+        return 2
+    meshes = _meshes(arm)
+    if not meshes:
+        print("NO_MESH_UNDER_ARMATURE")
+        return 2
+    meshes = _isolate(meshes, o)
+    bpy.context.view_layer.update()
+    os.makedirs(os.path.join(outdir, "tiles"), exist_ok=True)
+
+    sc = bpy.context.scene
+    sc.render.engine = "BLENDER_WORKBENCH"
+    sc.display.shading.light = "STUDIO"
+    sc.display.shading.show_cavity = True
+    sc.display.shading.background_type = "VIEWPORT"
+    sc.display.shading.background_color = (0.96, 0.96, 0.97)
+    sc.render.image_settings.file_format = "PNG"
+    sc.render.resolution_x, sc.render.resolution_y = rw, rh
+    sc.display.shading.color_type = "VERTEX" if heat else "OBJECT"
+    if o.get("xray"):
+        # 与 bone_inside 的链模式同口径：灰模半透 + 管状骨，判「骨在不在肉里」要这个，不是裁剪
+        sc.display.shading.show_xray = True
+        sc.display.shading.xray_alpha = float(o.get("xray-alpha", 0.25))
+    if not heat:
+        pal = pu.auto_palette([m.name for m in meshes],
+                              weights={m.name: len(m.data.vertices) for m in meshes})
+        for m in meshes:
+            m.color = pal.get(m.name, pu.DEFAULT_RGB)
+
+    cam_data = bpy.data.cameras.new("BINDVIEWS")
+    cam_data.type = "ORTHO"
+    cam = bpy.data.objects.new("BINDVIEWS", cam_data)
+    sc.collection.objects.link(cam)
+    sc.camera = cam
+
+    dg = bpy.context.evaluated_depsgraph_get()
+    rest = _pts(meshes, dg)
+    P = np.vstack(rest)
+    lo, hi = P.min(0), P.max(0)
+    center = (lo + hi) / 2.0
+    margin = float(o.get("margin", 1.18))
+    cam_data.ortho_scale = float(max(hi - lo)) * margin
+    dist = float(max(hi - lo)) * 3.0
+
+    def aim(view):
+        from mathutils import Vector
+        yaw, pitch = view_angle(view)
+        yaw, pitch = math.radians(yaw), math.radians(pitch)
+        c = Vector(tuple(center))
+        # yaw=0 → 相机在 +Y 侧（模型面朝 +Y，看到的是正脸）；-90 → −X 侧（= pose_shot 的 side）
+        off = Vector((math.sin(yaw) * math.cos(pitch),
+                      math.cos(yaw) * math.cos(pitch),
+                      math.sin(pitch))) * dist
+        cam.location = c + off
+        cam.rotation_euler = (c - cam.location).to_track_quat("-Z", "Y").to_euler()
+
+    bones_opt = o.get("bones")
+    overlay = ([], [])
+    if bones_opt:
+        if str(bones_opt).strip() == "all":
+            names = [b.name for b in arm.data.bones if b.name.startswith("DEF-")]
+        else:
+            names = [b.strip() for b in str(bones_opt).split(",") if b.strip()]
+        overlay = _bone_overlay(arm, names)
+        print("BONES overlay %d 根" % (len(overlay[0])))
+
+    total = sum(len(m.data.vertices) for m in meshes)
+    doc = {"title": "%s · %s" % (os.path.basename(bpy.data.filepath or "blend"), preset),
+           "columns": views, "rows": [], "heat": heat, "res": [rw, rh],
+           "verts": total, "parts": len(meshes)}
+    for state, bones, ax, az in preset_states(preset):
+        pose_util.unmute_all()
+        for pb in arm.pose.bones:
+            pb.matrix_basis.identity()
+        bpy.context.view_layer.update()
+        moved = 0
+        if bones:
+            names = [b for b in str(bones).split("+") if b]
+            for bn in names:
+                pb = arm.pose.bones.get(bn)
+                if pb is None:
+                    print("WARN 找不到骨 %s" % bn, file=sys.stderr)
+                    continue
+                pose_util.mute(pb)
+                pb.rotation_mode = "XYZ"
+                e = list(pb.rotation_euler)
+                e[0] += math.radians(ax)
+                e[2] += math.radians(az)
+                pb.rotation_euler = e
+            bpy.context.view_layer.update()
+            dg = bpy.context.evaluated_depsgraph_get()
+            now = _pts(meshes, dg)
+            dm = [float(np.linalg.norm(a - b, axis=1).max() * 1000.0) for a, b in zip(rest, now)]
+            moved = int(sum((np.linalg.norm(a - b, axis=1) * 1000.0 >= 2.0).sum()
+                            for a, b in zip(rest, now)))
+            maxmm = max(dm) if dm else 0.0
+            if heat:
+                _paint_heat(meshes, now, rest, vmax)
+        else:
+            maxmm = 0.0
+            if heat:
+                _paint_heat(meshes, rest, rest, vmax)   # rest 恒 0mm（全是蓝），用来比色阶
+        read = None if not bones else "max %.1fmm / %dv" % (maxmm, moved)
+        tiles = {}
+        for v in views:
+            aim(v)
+            if bones_opt:
+                from mathutils import Vector
+                pd = (Vector((0, 0, 0)) - cam.location)
+                pd = pd.normalized() if pd.length > 1e-9 else Vector((0, 0, 1))
+                _place_overlay(overlay[0], overlay[1], arm, pd, push=dist * 0.02)
+            path = os.path.join(outdir, "tiles", "%s_%s_%s.png" % (tag, state, v))
+            if o.get("xray") and bones_opt:
+                body_p = path.replace(".png", "_body.png")
+                bone_p = path.replace(".png", "_bone.png")
+                sc.render.film_transparent = True
+                for m in meshes:
+                    m.hide_render = False
+                for _, ob in overlay[0] + overlay[1]:
+                    ob.hide_render = True
+                sc.display.shading.show_xray = True
+                sc.render.filepath = body_p
+                bpy.ops.render.render(write_still=True)
+                for m in meshes:
+                    m.hide_render = True
+                for _, ob in overlay[0] + overlay[1]:
+                    ob.hide_render = False
+                sc.display.shading.show_xray = False   # 骨架必须不透明，否则等于没画
+                sc.render.filepath = bone_p
+                bpy.ops.render.render(write_still=True)
+                _blend_passes(body_p, bone_p, path)
+                for m in meshes:
+                    m.hide_render = False
+                sc.render.film_transparent = False
+            else:
+                sc.render.filepath = path
+                bpy.ops.render.render(write_still=True)
+            tiles[v] = path
+        doc["rows"].append({"state": state, "bone": bones, "deg": ax if bones else None,
+                            "az": az if bones else None, "read": read, "tiles": tiles})
+        print("TILE %-10s %s" % (state, read or "rest"))
+
+    pose_util.unmute_all()
+    for pb in arm.pose.bones:
+        pb.matrix_basis.identity()
+    if heat:
+        for m in meshes:
+            a = m.data.color_attributes.get("heat")
+            if a is not None:
+                m.data.color_attributes.remove(a)
+        sc.display.shading.color_type = "OBJECT"
+
+    idx = os.path.join(outdir, "%s_index.json" % tag)
+    with open(idx, "w", encoding="utf-8") as f:
+        json.dump(doc, f, ensure_ascii=False, indent=1)
+    print("INDEX %s（%d 状态 × %d 视角）" % (idx, len(doc["rows"]), len(views)))
+    if "no-sheet" not in o:
+        sheet = os.path.join(outdir, "%s_sheet.png" % tag)
+        rc = subprocess.run([sys.executable if os.path.basename(sys.executable).startswith("python3")
+                             else "python3", os.path.join(HERE, "contact_sheet.py"),
+                             "--index", idx, "--out", sheet, "--tile-w", str(rw)]).returncode
+        if rc != 0:
+            print("WARN contact_sheet 失败 rc=%d（单格图仍在 %s）" % (rc, outdir), file=sys.stderr)
+    if not quiet:
+        print("VIEWS %s" % outdir)
+    return 0
+
+
+if __name__ == "__main__":
+    ensure_utf8_stdio()
+    sys.exit(main())

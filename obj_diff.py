@@ -16,7 +16,7 @@ from rigcheck_util import pad as _pad, sha256_of   # noqa: E402  （显示宽度
 # 读数指纹（2026-12-02 普查 top3①）：Δ 读数 167 份全缺指纹 → mtime 门控下「判据升级前
 # 落盘的旧 Δ 永不重算」。双源 sha（short=16，与 part_peek/uv_peek 同口径）+ 判据版本；
 # 消费端按「缺字段=unpinned」判新鲜（docs/720 五态）。
-DIFF_TOOL_REV = 1
+DIFF_TOOL_REV = 2   # 2：Δ 里带 metric_rev，消费端据此跳过换过口径的键
 
 # (peek 键, 显示名, 格式)；direction: +1 = 变大算改善, -1 = 变大算恶化, 0 = 中性
 _METRICS = [
@@ -67,7 +67,7 @@ def diff(a_path: str, b_path: str) -> str:
     return "\n".join(lines)
 
 
-def diff_json(a_path: str, b_path: str) -> dict:
+def diff_json(a_path: str, b_path: str, mode: str = "rev") -> dict:
     """142/E1d：Δ 表机读版（viewer F2 变体页读这个，不解析纯文本）。
 
     指标真源=_METRICS（与 diff() 同一份键/label/direction，改判据只改一处）；
@@ -80,7 +80,8 @@ def diff_json(a_path: str, b_path: str) -> dict:
     for key, label, fmt, direction in _METRICS:
         a, b = A[key], B[key]
         d = b - a
-        worse = bool(d) and bool(direction) and (
+        # mode="variant" 是跨变体对照：两版不是同一件改出来的，差异不等于退化（docs/1048）。
+        worse = mode == "rev" and bool(d) and bool(direction) and (
             (d > 0) != (direction > 0))   # 变大且方向=-1，或变小且方向=+1 → 恶化
         metrics.append({"key": key, "label": label, "a": a, "b": b, "delta": d,
                         "direction": direction, "worse": worse})
@@ -92,6 +93,8 @@ def diff_json(a_path: str, b_path: str) -> dict:
         # 读数指纹（DIFF_TOOL_REV）：源件变过 / 判据升级 → 消费端重算（mtime 门控之外的硬依据）
         "src_sha_a": sha256_of(a_path, short=16), "src_sha_b": sha256_of(b_path, short=16),
         "tool_rev": DIFF_TOOL_REV,
+        "metric_rev": METRIC_REV,
+        "mode": mode,
         "metrics": metrics,
         "size_m_a": sa, "size_m_b": sb,
         "axes_swapped": axes_a != axes_b,   # 201：主轴次序变=被旋转过，抄 rig 模板前先量轴向
@@ -99,3 +102,25 @@ def diff_json(a_path: str, b_path: str) -> dict:
         "mtllib_a": bool(A["mtllib"]), "mtllib_b": bool(B["mtllib"]),
         "same_topology": A["verts"] == B["verts"] and A["faces"] == B["faces"],
     }
+
+
+# ── 口径版本：指标的「含义」变了就不能跨版本比（2026-12-06）──────────────────
+# sheet_comps 在 rev1 是「对原点的体积≈0」，rev2 是「最小主轴厚度<0.1mm」（docs/1058）。
+# 存量 Δ 文件据此标 stale_keys，消费端跳过这些键，而不是拿两种含义的数字排大小。
+METRIC_REV = 2
+CHANGED_KEYS = {"sheet_comps": 2}
+
+
+def mark_stale(dd: dict) -> dict:
+    """给一份 Δ（可能是旧版落盘的）标上不可比键；原地改并返回，便于链式调用。"""
+    rev = dd.get("metric_rev") or 0
+    stale = [k for k, at in CHANGED_KEYS.items() if rev < at]
+    dd["metric_rev"] = rev
+    dd["stale_keys"] = stale
+    return dd
+
+
+def usable_worse(dd: dict) -> list:
+    """可用的 worse 行：旧口径的键（stale_keys）一律不算，避免假恶化。"""
+    stale = set(mark_stale(dd).get("stale_keys") or [])
+    return [m for m in (dd.get("metrics") or []) if m.get("worse") and m.get("key") not in stale]

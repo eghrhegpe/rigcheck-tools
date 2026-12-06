@@ -16,7 +16,7 @@
   不静默改指针（docs/717：基准版可替换，替换要同步改指针）。
 - 输出的是「候选基准版」+ 名次，**不是最优/最终**（docs/148/717）；
   同批互比、碎≠碎的注记随 JSON 一起落盘，前端照抄不改写。
-- **每条名次带 `freshness`**（fresh/stale/missing/unpinned/rev_skew，docs/720）：靠 part_peek 的
+- **每条名次带 `freshness`**（fresh/stale/missing/unpinned/rev_skew/rev_retyped，docs/720、1091）：靠 part_peek 的
   `src_sha`+`tool_rev` 判「读的是不是盘上这一份」。存量无指纹 = `unpinned`，**不判新鲜也不判陈旧**；
   冠军非 fresh 时写 `warn`，只标注、不改排名、不改指针。
 - **同读数簇 `dup_n`/`dup_of`**（docs/720 §三）：同批里 `-uv / -2K / _副本 / 带动作` 这类派生件与本版
@@ -47,9 +47,9 @@ ORDER = ("nonmanifold", "flip", "n_suspect", "components")
 TIE_BREAK = ("boundary", "name")
 CAVEAT = ("同批互比，不对其他资产外推；碎≠碎，可疑件多为发丝/裙褶薄壳（docs/712）。"
           "基准版 = 当前批次加工起点，非最终版、非最优版，可替换（docs/717）。"
-          "名次带 freshness 标注：stale/missing/unpinned/rev_skew 的读数不参与「可信冠军」口径（docs/720）。")
+          "名次带 freshness 标注：非 fresh 的读数不参与「可信冠军」口径（docs/720、1091）。")
 
-FRESH_STATES = ("fresh", "stale", "missing", "unpinned", "rev_skew")
+FRESH_STATES = ("fresh", "stale", "missing", "unpinned", "rev_skew", "rev_retyped")
 
 
 def readout_freshness(rep: dict, cur_rev: int) -> tuple:
@@ -66,8 +66,14 @@ def readout_freshness(rep: dict, cur_rev: int) -> tuple:
         return "unpinned", "存量读数无源件指纹（part_peek 打指纹之前跑的），判不了新鲜"
     if sha256_of(p, short=16) != rep.get("src_sha"):
         return "stale", "盘上源件已换（sha 不符），读数是旧件的"
-    if int(rep.get("tool_rev") or 0) != cur_rev:
-        return "rev_skew", (f"判据版本 r{rep.get('tool_rev')} ≠ 现 r{cur_rev}，"
+    old = int(rep.get("tool_rev") or 0)
+    if old != cur_rev:
+        import part_peek  # 换义表与 TOOL_REV 同源，别在别处手抄
+        gap = part_peek.semantic_gap(old) if old < cur_rev else []
+        if gap:
+            return "rev_retyped", (f"读数 r{old} 的口径已换：{'；'.join(gap)}——"
+                                   f"这些列不能与 r{cur_rev} 并排比")
+        return "rev_skew", (f"判据版本 r{old} ≠ 现 r{cur_rev}，"
                             "同批混排不可比（docs/712 suspect 收紧即此类）")
     return "fresh", ""
 
@@ -124,7 +130,8 @@ def uv_islands_of(udir: Path, read_stem: str, src_path=None):
     if not d.get("tool_rev"):
         return int(v), "unpinned", basis   # 旧口径存量（2026-12-02 前）：判不了新鲜，别当现行判据
     if int(d.get("tool_rev") or 0) != uv_peek.UV_TOOL_REV:
-        return int(v), "rev_skew", basis
+        gap = uv_peek.uv_semantic_gap(int(d.get("tool_rev") or 0))
+        return int(v), ("rev_retyped" if gap else "rev_skew"), basis
     # R38-F20：原版只比 tool_rev 就判 fresh，漏了 src_sha——源件被替换/重导（同路径新内容）后
     # 岛数仍标 fresh 上屏，违反 docs/720「新鲜度靠 src_sha+tool_rev 判」。对齐 readout_freshness：
     # 有指纹且不符 → stale；无指纹 → unpinned（别把存量读成现行判据）。
@@ -140,7 +147,7 @@ def uv_islands_of(udir: Path, read_stem: str, src_path=None):
 
 
 def registered_baseline(root: Path, adir: str) -> str:
-    """asset.json 已登记的基准版 stem（files.gen_fbx 的文件名）；无指针返回 ''。"""
+    """asset.json 已登记的基准版 stem（files.gen_obj 优先，旧账回落 gen_fbx）；无指针返回 ''。"""
     ad = root / adir
     p = ledger_path(ad, auto_bind_root(root))   # 账本可能在 dist（2026-12-03）
     if not p.is_file():
@@ -149,7 +156,8 @@ def registered_baseline(root: Path, adir: str) -> str:
         f = (json.loads(p.read_text(encoding="utf-8")).get("files") or {})
     except Exception:
         return ""
-    gen = f.get("gen_fbx") or f.get("gen_obj") or ""
+    # 2026-12-06：gen_obj 是最终几何源；gen_fbx 可能还指智能网格旧动作件，不能优先。
+    gen = f.get("gen_obj") or f.get("gen_fbx") or ""
     # 存量 asset.json 的 gen_* 是路径字符串，新写法可能包一层 {path:...}（两种都认）
     path = gen.get("path") if isinstance(gen, dict) else gen
     return os.path.splitext(os.path.basename(str(path or "")))[0]
@@ -212,7 +220,7 @@ def build(root: Path, rec: dict, dups: set | None = None, inner: dict | None = N
             })
             # 生成源 UV 岛数（720 §三② 归口）：只随读数透出，不进 ORDER 排序——
             # 混元批与 Tripo 批有无 UV 的组合差太大，硬排序会把零 UV 件全排到尾部假赢。
-            # 带新鲜度（uv_uv freshness）：旧口径/缺指纹的岛数标注 unpinned/rev_skew，
+            # 带新鲜度（uv_uv freshness）：旧口径/缺指纹的岛数标注 unpinned/rev_skew/rev_retyped，
             # **跨源比岛数是不同量纲**（评审 B4-#3），同源内比较才有效。
             src_full = root / md["dir"] / n   # 源件盘上路径：n 相对 md["dir"]，拼出真源件给 src_sha 判据
             isl, isl_fresh, isl_basis = uv_islands_of(udir, read_stem, src_full)

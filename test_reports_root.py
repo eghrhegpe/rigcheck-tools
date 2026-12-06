@@ -179,7 +179,7 @@ class T5_S35卡归属带出(unittest.TestCase):
         aj["files"]["primary_outfit"] = "校服"
         aj["refs"] = {"outfits": {"私服": {}}}
         (a / "asset.json").write_text(json.dumps(aj, ensure_ascii=False), encoding="utf-8")
-        (a / "S3.5检查.json").write_text(json.dumps({
+        (a / "S5贴图观感.json").write_text(json.dumps({
             "schema": "s35-bridge-check/v1", "outfit": s35_outfit,
             "checks": [{"id": "uv_saved", "status": "pass"}],
         }, ensure_ascii=False), encoding="utf-8")

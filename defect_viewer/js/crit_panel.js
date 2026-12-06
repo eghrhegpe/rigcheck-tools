@@ -1,11 +1,4 @@
-// defect_viewer 锐评工作区域外提（拆分第十批，2026-12-05）——从 app.js 原样外提，行为零改动。
-// 准入线（docs/169）：不直接读 app.js 顶层可变状态。域态（critData/critBusy/cView）随工厂闭包；
-// q 走 ctx 调用时求值（syncUrl 会重建 q，见 app.js 41 行 R13-F7）；$ /emitStateHook/vlog/toast/
-// syncUrl 定义晚于工厂创建点，同走箭头延迟，规避 152 那族 TDZ。纯工具 import util（critQueueSort/
-// critAgeText/critAgeClass/critPlanSummary/critSettleCmd/critAssetsInline/esc），纯表 import configs
-// （C_TAB_SPECS/C_TAB_BY_KEY），缓存走 cache.js。
-// critSnap 留 app.js 转发：它是 snapshot()（AI 契约读口）的 crit 字段源，与 dataOwnership 同族
-// （docs/193 F8：人侧/AI 侧共用一份），模块只导出同名函数，app.js 顶层 const 绑定不变。
+/* 锐评工作区：只读队列与销账动作。 */
 import { esc, critQueueSort, critAgeText, critAgeClass, critPlanSummary, critSettleCmd, critAssetsInline } from './util.js';
 import { cachedJson, cacheDel } from './cache.js';
 import { C_TAB_SPECS, C_TAB_BY_KEY } from './configs.js';
@@ -22,8 +15,6 @@ export function createCritPanel(ctx) {
     q: ($('critSearch')?.value || '').trim().toLowerCase(),
     open: !!$('critOpen')?.checked,
   });
-  // 证据是仓库相对路径（可带 :行号）；服务根就是仓库根，所以能直接点开——
-  // 报告 A 的「证据是纯文本，新手要自己复制去文件系统找」在这页不再成立。
   function critEvLinks(ev) {
     return (ev || []).map(e => {
       const s = String(e || ''), m = /^(.*?)(:[0-9]+(-[0-9]+)?)$/.exec(s);
@@ -44,8 +35,6 @@ export function createCritPanel(ctx) {
     set('critCat', d.taxonomy || [], '全部主题域');
     set('critTier', d.tiers || [], '全部档位');
     set('critStatus', d.statuses || [], '全部状态');
-    // R23-F7：资产下拉的候选取自本批 findings 的 assets 并集（含推断值），
-    // 另给「（无资产归属）」哨兵值 __none__，用来捞回没归到任何资产的条目。
     const ea = $('critAsset');
     if (ea) {
       const keep = ea.value;
@@ -73,20 +62,19 @@ export function createCritPanel(ctx) {
 
   function setCView(key) {
     const spec = C_TAB_BY_KEY[key];
-    if (!spec || !spec.live) { cView = 'queue'; }   // 未知/不可出数的视图退回 queue（746：置灰视图已删）
+    if (!spec || !spec.live) { cView = 'queue'; }
     for (const s of C_TAB_SPECS) {
       const p = $(s.panel); if (p) p.hidden = (s.key !== cView);
       const b = $(s.id); if (!b) continue;
       b.classList.toggle('on', s.key === cView);
       b.setAttribute('aria-selected', s.key === cView ? 'true' : 'false');
-      b.tabIndex = s.key === cView ? 0 : -1;   // roving tabindex（154 §六 同口径）
+      b.tabIndex = s.key === cView ? 0 : -1;
     }
-    emitStateHook();   // 208：cView 在快照的 crit.view 里，切视图要同步
+    emitStateHook();
   }
   function critRender() {
     const box = $('critTable');
-    if (box) box.remove();   // 旧平铺表容器已移除（196：改视图 tab + 销账队列），清掉遗留节点
-    // 196/746：深链 ?cview= 还原（只认 live 视图；未知值退回 queue，不猜）
+    if (box) box.remove();
     const cviewParam = q().get('cview');
     if (cviewParam && C_TAB_BY_KEY[cviewParam] && C_TAB_BY_KEY[cviewParam].live) cView = cviewParam;
     setCView(cView);
@@ -123,8 +111,6 @@ export function createCritPanel(ctx) {
         + `<td>${esc(r.date || '')}</td><td>${esc((r.declared_categories || []).join(' '))}</td>`
         + `<td>${r.n}</td><td>${r.n_open ? '<span class="warn">' + r.n_open + '</span>' : 0}</td>`
         + `<td>${esc(r.scope || '')}</td></tr>`).join('')) + '</tbody></table>';
-      // R23-F7：轮次索引行可点筛选（旧版纯静态表）。点 = 把搜索框设成该轮 id，
-      // 复用既有搜索通道（critHay 含 round），不新增筛选维度；再点「重取台账」不清搜索。
       rd.querySelectorAll('.crit-round-link').forEach(b => {
         b.onclick = () => {
           const el = $('critSearch');
@@ -140,9 +126,6 @@ export function createCritPanel(ctx) {
       + '</tbody></table>'
       + `<div class="guide" style="margin-top:6px">0 发现的域 = 从没被锐评碰过，排下一轮优先挑这些</div>`;
   }
-  // 销账队列的行集：本地按筛选再筛后**重排**（与服务端 open_by_age 同口径，
-  // 否则筛选后顺序漂移、"先做哪条"失真）。筛选语义与旧平铺表一致：未勾「只看未结清」显示全部
-  // （含已结清，供回看）；勾了只显示未结清项，此时以服务端排好的 open_by_age 为源，省去本地再判 open。
   function queueRows() {
     const f = critFilters();
     const src = f.open ? (critData.open_by_age || []) : (critData.findings || []);
@@ -152,7 +135,6 @@ export function createCritPanel(ctx) {
       (!f.q || critHay(x).includes(f.q)));
     return critQueueSort(filtered);
   }
-  // R23-F7：资产筛选认 assets[]（显式/推断同一套读侧形状）；__none__ = 一条资产归属都没有。
   function critAssetHit(x, want) {
     const a = x.assets || [];
     return want === '__none__' ? !a.length : a.includes(want);
@@ -163,8 +145,6 @@ export function createCritPanel(ctx) {
       .map(v => String(v ?? '').toLowerCase()).join(' ');
   }
   function renderCritQueue(d) {
-    // 只替换队列表容器，不碰 #cViewQueue 整块——否则同级的轮次索引/分类覆盖两个
-    // `<details>` 会被一并 innerHTML 掉（2026-12-02 实测 critRounds 恒 null，两张表从未显示）。
     const box = $('critQueueTable');
     if (!box) return;
     const rows = queueRows();
@@ -196,7 +176,6 @@ export function createCritPanel(ctx) {
           + `<td>${x.landed ? `<span class="crit-landed">落地 ${esc(x.landed)}</span>`
               : x.falsified_by ? `<span class="crit-false">证伪 ${esc(x.falsified_by)}</span>` : '—'}</td>`
           + `<td>${critEvLinks(x.evidence) || '—'}</td>`
-          // 销账按钮 = 生成可复制 CLI（界面不写台账，docs/141 红线④ + AGENTS 锐评只读）。
           + `<td><button class="settle-btn" data-testid="vw-crit-settle" data-cmd="${esc(settleCmd)}" `
           + `title="${esc(settleCmd)}">复制销账命令</button></td></tr>`;
       }).join('') + '</tbody></table>';
@@ -209,11 +188,7 @@ export function createCritPanel(ctx) {
              view: cView, filters: critData ? critFilters() : null };
   }
 
-  // ⟳ 刷新出口（app.js refreshStat）专用：clearCaches 只清前端 fetch 缓存表，critData 是
-  // 模块私有内存态，不清它 → critRender 见 critData 还在就直接用旧对象，⟳ 在锐评页点了没反应。
-  // 与 renderUVPane 的「R14 失败响应不进缓存」同一条纪律：内存态必须跟缓存一起失效。
   function resetCrit() { critData = null; critBusy = false; }
-  // syncUrl 读 cView 写 ?cview=（196 深链），模块内态不外泄。
   const cViewKey = () => cView;
 
   return { critFilters, critEvLinks, critFillSelects, critFetch, setCView, critRender,

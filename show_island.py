@@ -5,19 +5,25 @@
 --rank 按顶点数从大到小排（0 = 最大块，也就是身体；1 = 第二大的孤岛）。
 用于回答「这块到底是什么」——数字分不出来的东西，图能分。
 """
+import os
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from mesh_tint import tint_by_vertex, use_vertex_color  # noqa: E402
 
 import bpy
+
 import numpy as np
 from mathutils import Vector
 
 
 import os as _rcu_os, sys as _rcu_sys
 _rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
+from mesh_topo import component_labels  # noqa: E402
+
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 
 
-from riglib import mesh_children  # noqa: E402  （R9-F3：与公共实现同体，不再内联）
+from riglib import mesh_children, render_still  # noqa: E402  （R9-F3：与公共实现同体，不再内联）
 
 
 def main():
@@ -41,21 +47,12 @@ def main():
         me.edges.foreach_get("vertices", ed)
         ed = ed.reshape(-1, 2)
 
-        parent = list(range(n))
-
-        def find(x):
-            while parent[x] != x:
-                parent[x] = parent[parent[x]]
-                x = parent[x]
-            return x
-
-        for a, b in ed:
-            ra, rb = find(int(a)), find(int(b))
-            if ra != rb:
-                parent[rb] = ra
-        roots = np.array([find(i) for i in range(n)], dtype=np.int64)
+        roots = component_labels(n, ed)
         uniq, inv, cnt = np.unique(roots, return_inverse=True, return_counts=True)
         order = np.argsort(-cnt)
+        if len(uniq) <= rank:          # rank 越界不是「没有岛」，是这件的块数比默认少
+            print(f"· {ob.name} 只有 {len(uniq)} 块，跳过 rank={rank}")
+            continue
         pick = int(order[rank])
         sel = inv == pick
         zs = co[sel, 2]
@@ -64,24 +61,10 @@ def main():
               f"x=[{co[sel, 0].min() * 1000:.0f},{co[sel, 0].max() * 1000:.0f}] "
               f"y=[{co[sel, 1].min() * 1000:.0f},{co[sel, 1].max() * 1000:.0f}]")
 
-        me.materials.clear()
-        grey = bpy.data.materials.new("CTX")
-        grey.diffuse_color = (0.62, 0.62, 0.62, 1.0)
-        red = bpy.data.materials.new("PICK")
-        red.diffuse_color = (0.95, 0.12, 0.12, 1.0)
-        me.materials.append(grey)
-        me.materials.append(red)
-        np_p = len(me.polygons)
-        starts = np.empty(np_p, dtype=np.int32)
-        totals = np.empty(np_p, dtype=np.int32)
-        me.polygons.foreach_get("loop_start", starts)
-        me.polygons.foreach_get("loop_total", totals)
-        lv = np.empty(len(me.loops), dtype=np.int32)
-        me.loops.foreach_get("vertex_index", lv)
-        c = np.add.reduceat(sel[lv].astype(np.float32), starts)
-        mi = np.where(c * 2 >= totals, 1, 0).astype(np.int32)
-        me.polygons.foreach_set("material_index", mi)
-        me.update()
+        # 逐顶点上色：选中的连通块涂红，其余灰（旧版按面片多数投票，边界一格一格的）
+        cols = np.tile(np.array([0.62, 0.62, 0.62], np.float32), (len(me.vertices), 1))
+        cols[sel] = (0.95, 0.12, 0.12)
+        tint_by_vertex([ob], {ob.name: cols}, base=(0.62, 0.62, 0.62))
 
     center = (lo + hi) / 2
     scale = max(float(hi[2] - lo[2]), float(hi[0] - lo[0]), float(hi[1] - lo[1])) * 1.08
@@ -93,7 +76,7 @@ def main():
     bpy.context.scene.camera = cam
     bpy.context.scene.render.engine = "BLENDER_WORKBENCH"
     bpy.context.scene.display.shading.light = "STUDIO"
-    bpy.context.scene.display.shading.color_type = "MATERIAL"
+    use_vertex_color(bpy.context.scene, flat=True)
     bpy.context.scene.display.shading.show_cavity = False
     bpy.context.scene.render.resolution_x = 900
     bpy.context.scene.render.resolution_y = 900
@@ -106,9 +89,7 @@ def main():
     }.items():
         cam.location = Vector((center[0], center[1], center[2])) + off
         cam.rotation_euler = rot
-        bpy.context.scene.render.filepath = f"{outdir}/{tag}_{vname}.png"
-        bpy.ops.render.render(write_still=True)
-        print(f"RENDER {bpy.context.scene.render.filepath}")
+        render_still(outdir, tag, vname)
     return 0
 
 

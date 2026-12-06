@@ -20,13 +20,21 @@ def _fmt_ratio(r: float) -> str:
     return f"{r:,.0f}"
 
 
-def fit_obj(path: str, bones: int | None = None):
-    """OBJ：纯 Python（复用 obj_peek 的解析与焊接模拟）。返回 (rows, verdict)。"""
+def fit_obj(path: str, bones: int | None = None, intent: str = "bind", readout: dict | None = None):
+    """OBJ：纯 Python（复用 obj_peek 的解析与焊接模拟）。返回 (rows, verdict)。
+
+    readout 是 s3gate 已算好的共享读数：{"peek": obj_peek.peek(...), "parts": part_peek.analyze(...)}。
+    给了就只消费，不再重复解析；单独跑 rigfit 时可省略，行为与旧版一致。
+    """
     from obj_peek import peek
     from rigcheck_util import (BUDGET_TIERS, BONES_MIN, _ratio_band, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT,
-                               S3_COMPONENT_GATE, S3_WELDED_OK_GATE)
+                               S3_COMPONENT_GATE, S3_WELDED_OK_GATE, face_pressure)
 
-    p = peek(path)
+    _ro = readout or {}
+    _topo = _ro.get("topo")
+    p = _ro.get("peek")
+    if p is None:
+        p = peek(path)
     tri = p["tri_equiv"]
     rows, worst = [], "OK"
 
@@ -41,10 +49,11 @@ def fit_obj(path: str, bones: int | None = None):
     for tier in ("pc", "mobile"):
         lim = BUDGET_TIERS[tier]["tri"]
         marks.append(f"{tier} {lim:,} {'过' if tri <= lim else '超'}")
-    row("BLOCKED" if tri > BUDGET_TIERS["pc"]["tri"] else "OK",
+    lv, note, act = face_pressure(tri, intent)
+    row(lv,
         "面数", f"三角≈{tri:,}（面 {p['faces']:,} = 三角 {p['arity'].get('3', 0):,} + 四边 {p['arity'].get('4', 0):,}）｜"
-                + " / ".join(marks),
-        "超标先减面/分件再谈绑定（002）" if tri > BUDGET_TIERS["pc"]["tri"] else "")
+                + " / ".join(marks) + (f"｜{note}" if note else ""),
+        act)
 
     # ② 面骨比预测（骨数还不存在，按目标骨架估；@pc 档目标骨数、@合规下限各报一档）
     bl = (bones,) if bones else (BUDGET_TIERS["pc"]["bones"], BONES_MIN)
@@ -73,33 +82,38 @@ def fit_obj(path: str, bones: int | None = None):
                           f"边界边 {p['boundary_edges']:,}、非流形边 {p['nonmanifold_edges']}")
 
     # ④ UV（决定 S5 走哪条路；岛数闸门 602/106）
-    if p["uv"] == 0:
-        row("WARN", "UV", "0 条 vt（零 UV 生成件）",
-            "贴图优先由生成端解决（602/603）；本地只做 AO/修色，反投受岛数闸门（>200 岛不做）")
-    else:
-        det = f"{p['uv']:,} 条 vt" + ("；mtllib 引用了贴图" if p["mtllib"] else "")
-        lvl = "OK"
-        try:
-            import uv_peek
-            from rigcheck_util import UV_ISLAND_GATE, load_obj_faces
-            fv, fvt, vt, n_v, _mtl, _tex = uv_peek.parse_uv(path)
-            isl_raw = uv_peek.uv_island_count(fv, fvt, vt, n_v)
-            # R38-F57：闸门认**焊后**口径（docs/723）——传 0.1mm weld_remap，别拿原始索引
-            # 口径判：未焊件同坐标重复顶点把岛数切碎虚高，会与 uv_peek 的结论相反。
+    # s3gate 已单独出 UV 行，传 skip_uv=True 可省掉重复 parse + 岛数（大 UV 件约 0.8s）。
+    if not _ro.get("skip_uv"):
+        if p["uv"] == 0:
+            row("WARN", "UV", "0 条 vt（零 UV 生成件）",
+                "贴图优先由生成端解决（602/603）；本地只做 AO/修色，反投受岛数闸门（>200 岛不做）")
+        else:
+            det = f"{p['uv']:,} 条 vt" + ("；mtllib 引用了贴图" if p["mtllib"] else "")
+            lvl = "OK"
             try:
-                _weld = load_obj_faces(path)[3]
-                isl = uv_peek.uv_island_count(fv, fvt, vt, n_v, weld_remap=_weld)
-            except Exception:
-                isl = isl_raw
-            det += f"；UV 岛 {isl:,}" + (f"（焊后；原始 {isl_raw:,}）" if isl != isl_raw else "")
-            if isl > UV_ISLAND_GATE:
-                lvl = "WARN"
-                det += f"（> {UV_ISLAND_GATE} 禁采样型取色/反投，AGENTS 岛数闸门）"
-        except Exception as e:
-            det += f"；岛数判据异常 {type(e).__name__}"
-        row(lvl, "UV", det,
-            "岛数超闸门：不做岛选拆件/反投烘贴图（602/106）；贴图走生成端/S3.5b" if lvl == "WARN" else "")
-
+                import uv_peek
+                from rigcheck_util import UV_ISLAND_GATE, load_obj_faces
+                _uv = _ro.get("uv")
+                if _uv:
+                    isl_raw, isl = _uv["raw"], _uv["weld"]
+                else:
+                    fv, fvt, vt, n_v, _mtl, _tex = uv_peek.parse_uv(path)
+                    isl_raw = uv_peek.uv_island_count(fv, fvt, vt, n_v)
+                    # R38-F57：闸门认**焊后**口径（docs/723）——传 0.1mm weld_remap，别拿原始索引
+                    # 口径判：未焊件同坐标重复顶点把岛数切碎虚高，会与 uv_peek 的结论相反。
+                    try:
+                        _weld = _topo.remap if _topo is not None else load_obj_faces(path)[3]
+                        isl = uv_peek.uv_island_count(fv, fvt, vt, n_v, weld_remap=_weld)
+                    except Exception:
+                        isl = isl_raw
+                det += f"；UV 岛 {isl:,}" + (f"（焊后；原始 {isl_raw:,}）" if isl != isl_raw else "")
+                if isl > UV_ISLAND_GATE:
+                    lvl = "WARN"
+                    det += f"（> {UV_ISLAND_GATE} 禁采样型取色/反投，AGENTS 岛数闸门）"
+            except Exception as e:
+                det += f"；岛数判据异常 {type(e).__name__}"
+            row(lvl, "UV", det,
+                "岛数超闸门：不做岛选拆件/反投烘贴图（602/106）；贴图走生成端/S5a" if lvl == "WARN" else "")
     # ⑤ 翻面 / 薄片（400/600 的体检项，绑骨摆动时会暴露）
     if p["flip_edges"] or p["sheet_comps"] or p["neg_vol_comps"]:
         row("WARN", "翻面/薄片",
@@ -113,9 +127,14 @@ def fit_obj(path: str, bones: int | None = None):
             "零材质件喂贴图工具没着落（芳乃 400 实测）；重导出时把 MTL+PNG 一起带")
 
     # ⑦ 朝向（无骨架几何判据：镜像拟合轴 + 前后平侧投票，见 obj_facing.py / docs/183）
+    # 2026-12-06：朝向与关节带共用同一份点云，避免同一 OBJ 再各读一遍。
+    _cloud = None
+    _geom = None
     try:
         import obj_facing
-        fr = obj_facing.analyze(path)
+        _cloud = obj_facing.load_cloud(path, topo=_topo)
+        fr = obj_facing.analyze(path, cloud=_cloud, return_geom=True)
+        _geom = fr.pop("_geom", None)
         if not fr.get("ok"):
             row("WARN", "朝向", f"判不出：{fr.get('reason')}", "跑 run.py objface --render 出两候选图目检")
         else:
@@ -132,7 +151,7 @@ def fit_obj(path: str, bones: int | None = None):
     # ⑧ 关节带布线（002 §三 的可测化：quad 流连通/密度，见 joint_loops.py）
     try:
         import joint_loops
-        jr = joint_loops.analyze(path)
+        jr = joint_loops.analyze(path, cloud=_cloud, geom=_geom)
         if not jr.get("ok"):
             row("WARN", "关节带", f"判不出：{jr.get('reason')}", "")
         else:
@@ -148,8 +167,10 @@ def fit_obj(path: str, bones: int | None = None):
 
     # ⑨ 逐件健康（part_peek 已判：薄壳/负体积/碎/开壳/非流形，按件汇总）
     try:
-        import part_peek
-        pa = part_peek.analyze(path)
+        pa = (readout or {}).get("parts")
+        if pa is None:
+            import part_peek
+            pa = part_peek.analyze(path)
         ps = pa.get("parts", [])
         sus = [q for q in ps if q.get("suspect")]
         if sus:
@@ -224,10 +245,11 @@ def fit_glb(path: str, tier: str = "pc"):
     return rows, worst, head
 
 
-def fit(path: str, bones: int | None = None, tier: str = "pc"):
+def fit(path: str, bones: int | None = None, tier: str = "pc", intent: str = "bind",
+        readout: dict | None = None):
     ext = os.path.splitext(path)[1].lower()
     if ext == ".obj":
-        return fit_obj(path, bones)
+        return fit_obj(path, bones, intent, readout=readout)
     if ext == ".glb":
         return fit_glb(path, tier)
     if ext == ".blend":

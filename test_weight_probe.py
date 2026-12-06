@@ -74,7 +74,16 @@ def main():
     check("DEF 骨在候选表末位", 'return [f"{root}_fk{suf}", f"{root}{suf}", f"{ref}{suf}"]' in src, True)
     check("探针前静音 NLA", "t.mute = True" in src, True)
     check("探针前摘 action", "ad.action = None" in src, True)
-    check("探针前锁 IK_FK=1", 'pb["IK_FK"] = 1.0' in src, True)
+    # 2026-12-06：切 FK 的实现收敛到 riglib.fk_mode（原来 limb_probe / weight_probe 各一份，
+    # 一份只设中第一根骨、一份设完不更新）。这里守「探针走公共件」，实现本身在 riglib 守。
+    check("探针走 riglib.fk_mode", "fk_mode(arm)" in src, True)
+    check("探针先清存量姿态", "clear_pose(arm, keep_mode=True)" in src, True)
+    check("探针取稳定坐标", "settle(verts)" in src, True)
+    rig = (Path(__file__).resolve().parent / "riglib.py").read_text(encoding="utf-8")
+    check("fk_mode 锁 IK_FK=1", 'pb["IK_FK"] = 1.0' in rig, True)
+    check("fk_mode 补第二遍求值", rig.count("bpy.context.view_layer.update()") >= 2, True)
+    lp = (Path(__file__).resolve().parent / "limb_probe.py").read_text(encoding="utf-8")
+    check("limb_probe 不再自带 IK_FK 循环", 'pb["IK_FK"] = 1.0' in lp, False)
     check("判定不看距离", "dist_p90_mm" in src and "if dist" not in src, True)
 
     if FAILS:

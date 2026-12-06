@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
-"""test_s35_verdict.py — S3.5 目视三态写回（R41-F3 / docs/1007）
+"""test_texture_verdict.py — 贴图观感三态写回（R41-F3 / docs/1007）
+
+表文件名 2026-12-06 起为 S5贴图观感.json；旧名 S3.5检查.json 读侧兼容，见 ⑥ 之后的新用例。
 
 **它钉什么**：
   ① fv_* 三态按钮的写回语义：complete→status pass、suspect/uncertain→status partial，
@@ -8,7 +10,7 @@
   ③ 只收 fv_* id（旧版 fourview 汇总项必须拆五项）；非法 state / 服装不符 / 无表都明确拒绝；
   ④ 原子写 + verdict_log 留痕（谁、何时、什么状态）。
 
-跑法：`python _rigcheck\\test_s35_verdict.py`（或 `run.py selftest --only s35_verdict`）
+跑法：`python _rigcheck\\test_texture_verdict.py`（或 `run.py selftest --only texture_verdict`）
 """
 import json
 import sys
@@ -23,14 +25,19 @@ ensure_utf8_stdio()
 
 _ORIG_ASSET_FILE = vs._asset_file
 FAILS = []
+CHECKS = 0   # 计数在 check/check_true 里累加：别让 PASS 行的手写数字变成又一句假话
 
 
 def check(name, got, want):
+    global CHECKS
+    CHECKS += 1
     if got != want:
         FAILS.append(f"{name}: got {got!r}, want {want!r}")
 
 
 def check_true(name, cond, detail=""):
+    global CHECKS
+    CHECKS += 1
     if not cond:
         FAILS.append(f"{name}: 条件不成立 {detail}")
 
@@ -55,7 +62,7 @@ def _table():
 def _setup(td, table=None):
     ad = Path(td) / "作品-角色"
     ad.mkdir()
-    fp = ad / "S3.5检查.json"
+    fp = ad / "S5贴图观感.json"
     fp.write_text(json.dumps(table or _table(), ensure_ascii=False, indent=2), encoding="utf-8")
     return ad, fp
 
@@ -130,22 +137,38 @@ with tempfile.TemporaryDirectory() as td:
 with tempfile.TemporaryDirectory() as td:
     ad = Path(td) / "rigcheck-assets" / "作品-角色"
     ad.mkdir(parents=True)
-    (ad / "S3.5检查.json").write_text(json.dumps(_table(), ensure_ascii=False), encoding="utf-8")
+    (ad / "S5贴图观感.json").write_text(json.dumps(_table(), ensure_ascii=False), encoding="utf-8")
     _old_root = vs.ROOT
     vs.ROOT = Path(td)
     vs._status_asset = lambda adir: {"dir": "作品-角色"} if adir == "作品-角色" else None
     vs._asset_file = _ORIG_ASSET_FILE      # ⑤ 的 fake 只覆盖临时根，⑥ 要验三根解析
     try:
-        out = vs._asset_aux_json("作品-角色", "S3.5检查.json")
+        out = vs._asset_aux_json("作品-角色", "S5贴图观感.json")
     finally:
         vs.ROOT = _old_root
     check("跨根读取 exists", out.get("exists"), True)
     check("跨根读取 checks", len(out.get("checks") or []), 4)
     check_true("跨根读取不含错误", "error" not in out, out.get("error"))
 
+# ── ⑦ 旧名兼容：磁盘上只有 S3.5检查.json 时，按新名读要能回落 ──
+with tempfile.TemporaryDirectory() as td:
+    ad = Path(td) / "rigcheck-assets" / "作品-角色"
+    ad.mkdir(parents=True)
+    (ad / "S3.5检查.json").write_text(json.dumps(_table(), ensure_ascii=False), encoding="utf-8")
+    _old_root = vs.ROOT
+    vs.ROOT = Path(td)
+    vs._status_asset = lambda adir: {"dir": "作品-角色"} if adir == "作品-角色" else None
+    vs._asset_file = _ORIG_ASSET_FILE
+    try:
+        out = vs._asset_aux_json("作品-角色", "S5贴图观感.json")
+    finally:
+        vs.ROOT = _old_root
+    check("旧名回落 exists", out.get("exists"), True)
+    check("旧名回落 checks", len(out.get("checks") or []), 4)
+
 if FAILS:
     print("FAIL")
     for f in FAILS:
         print("  -", f)
     sys.exit(1)
-print("PASS（19 项：三态语义 + 只改目标项 + 四类护栏 + 无表不创建 + 跨根读取）")
+print(f"PASS（{CHECKS} 项：三态语义 + 只改目标项 + 四类护栏 + 无表不创建 + 跨根读取 + 旧名回落）")

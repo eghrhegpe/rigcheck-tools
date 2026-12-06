@@ -17,7 +17,9 @@ import numpy as np
 
 import os as _rcu_os, sys as _rcu_sys
 _rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
-from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
+from mesh_topo import component_labels  # noqa: E402
+
+from rigcheck_util import parse_kv_argv as opts, write_json  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 
 
 from riglib import mesh_children  # noqa: E402  （R9-F3：与公共实现同体，不再内联）
@@ -25,8 +27,16 @@ from riglib import mesh_children  # noqa: E402  （R9-F3：与公共实现同体
 
 def main():
     o = opts()
-    dry = "--dry-run" in sys.argv
+    dry = "--dry-run" in sys.argv or "dry-run" in o
     step = int(o.get("step", 5))
+
+    # 先验证再动件：本脚本会**改权重**，缺 --out 时旧版一路改完才在 `o["out"]` 上 KeyError，
+    # 等于「写了一半又不落盘」。凡是非 dry-run，必须在碰任何顶点组之前就拒。
+    if not dry and not o.get("out"):
+        print("缺参数：非 --dry-run 必须给 --out x-v2.blend（本脚本会改权重，凭空跑等于只污染内存）")
+        print("用法: blender -b asset.blend -P island_motion_bind.py -- --out x-v2.blend [--step 5]")
+        print("      blender -b asset.blend -P island_motion_bind.py -- --dry-run")
+        return 2
 
     arm = next((a for a in bpy.data.objects if a.type == "ARMATURE" and mesh_children(a)), None)
     if arm is None:
@@ -82,19 +92,7 @@ def main():
         ed = ed.reshape(-1, 2)
         names = [g.name for g in ob.vertex_groups]
 
-        parent = list(range(n))
-
-        def find(x):
-            while parent[x] != x:
-                parent[x] = parent[parent[x]]
-                x = parent[x]
-            return x
-
-        for a, b in ed:
-            ra, rb = find(int(a)), find(int(b))
-            if ra != rb:
-                parent[rb] = ra
-        roots = np.array([find(i) for i in range(n)], dtype=np.int64)
+        roots = component_labels(n, ed)
         uniq, inv, cnt = np.unique(roots, return_inverse=True, return_counts=True)
         body_id = int(cnt.argmax())
         print(f"\nMESH {ob.name} verts={n} comps={len(uniq)} body={int(cnt[body_id])}")
@@ -245,9 +243,7 @@ def main():
         bpy.ops.wm.save_as_mainfile(filepath=str(o["out"]))
         print(f"SAVED {o['out']} actions={[a.name for a in bpy.data.actions]}")
     if o.get("report"):
-        with open(o["report"], "w", encoding="utf-8") as fh:
-            json.dump(report, fh, ensure_ascii=False, indent=1)
-        print(f"REPORT {o['report']}")
+        print(f"REPORT {write_json(o['report'], report, indent=1)}")
     return 0
 
 

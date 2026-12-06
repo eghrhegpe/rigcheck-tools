@@ -23,26 +23,57 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rigcheck_util  # noqa: E402  （显式入 path 兼容 -I 隔离模式：UTF-8 stdio 兜底）
 from rigcheck_util import repo_rel, weld_remap  # noqa: E402  （焊接量化映射唯一实现，R17-F5）
 from rigcheck_util import (uf_find, uf_union, WELD_TOL_DIGITS, S3_ZERO_VOL_EPS,  # noqa: E402
-                           S3_HOLE_RATIO, S3_NM_RATIO, S3_SPLIT_VERTS)  # 并查集/S3 判据单源（2026-12-02 收口）
+                           S3_HOLE_RATIO, S3_NM_RATIO, S3_SPLIT_VERTS,
+                           SHEET_THICK_EPS)  # 并查集/S3 判据单源（2026-12-02 收口）
+import mesh_topology as mt  # noqa: E402  （薄片厚度：与原点无关的那一套）
 from rigcheck_util import pad as _pad  # noqa: E402  （显示宽度补空格唯一实现）
 from rigcheck_util import BAND_EDGES, BAND_NAMES  # noqa: E402  （身高带判据单源，docs/211）
 
 rigcheck_util.ensure_utf8_stdio()
 
-# 读数口径版本：改件切分/suspect 判据必须 +1（同 glb_uv_peek 的 REVISION、overlay 的 tool_version 口径）。
-# 存量为 0 = 无指纹时代，消费方只能判「不可追溯」，不能判「新鲜」。docs/720。
-TOOL_REV = 1
+# 读数口径版本：改件切分/suspect 判据必须 +1。docs/720。
+TOOL_REV = 2   # 2：sheet 改「最小主轴厚度」，旧读数被标过期
 
-# 逐件指标的展示名 + 判向（+1 变大恶化 / -1 变大改善 / 0 中性）
+# 哪一版把指标的「含义」换了（不只是修 bug/调阈值）：跨过它的旧读数不是"旧"，是不可比。
+# 每条指标从哪一版起是现在这个含义（第 5 项 since）：改含义才动它，纯修 bug 别动。
+# 这一列是换义表的唯一来源——SEMANTIC_REVS 由它派生，测试钉住两边不许各写一份。
+# 键 / 全名 / 表头短名 / 格式 / 判向 / since——表头短名与逐件表同源，改名只改这里
 _METRICS = [
-    ("verts", "顶点", ",d", 0),
-    ("faces", "面", ",d", 0),
-    ("boundary_edges", "边界边", ",d", +1),
-    ("nonmanifold_edges", "非流形边", ",d", +1),
-    ("flip_edges", "绕向冲突", ",d", +1),
-    ("sheet", "薄壳", "d", +1),
-    ("neg_vol", "负体积", "d", +1),
+    ("verts", "顶点", "顶点", ",d", 0, 1),
+    ("faces", "面", "面", ",d", 0, 1),
+    ("boundary_edges", "边界边", "边界", ",d", +1, 1),
+    ("nonmanifold_edges", "非流形边", "非流形", ",d", +1, 1),
+    ("flip_edges", "绕向冲突", "绕向", ",d", +1, 1),
+    ("sheet", "薄壳", "薄壳", "d", +1, 2),
+    ("neg_vol", "负体积", "负体积", "d", +1, 1),
 ]
+
+# 逐件表列序：指标列取 _METRICS 的表头短名，件号/高度带/部位/标记是表外列
+_COLS = [("件", 5), ("verts", 9), ("faces", 8), ("boundary_edges", 7),
+         ("nonmanifold_edges", 8), ("flip_edges", 7), ("带", 6), ("部位", 7), ("标记", 0)]
+_HEAD = {m[0]: m[2] for m in _METRICS}
+
+# 换义的人话说明，键必须是指标表里出现过的 since 值（测试钉住）
+_CHANGE_TEXT = {2: "薄片判据换成厚度（sheet 列不可与 r1 并排比，docs/1058）"}
+
+SEMANTIC_REVS = {r: t for r, t in _CHANGE_TEXT.items() if any(m[5] == r for m in _METRICS)}
+
+
+def changed_metrics(old_rev: int, cur_rev: int | None = None) -> list:
+    """(old_rev, cur_rev] 之间换过含义的指标键，按当前顺序。"""
+    hi = TOOL_REV if cur_rev is None else cur_rev
+    return [m[0] for m in _METRICS if old_rev < m[5] <= hi]
+
+
+def semantic_gap(old_rev: int) -> list:
+    """(old_rev, 现役] 之间发生过的换义，按版本升序，带受影响列名。"""
+    out = []
+    for r in sorted(SEMANTIC_REVS):
+        if old_rev < r <= TOOL_REV:
+            keys = [m[0] for m in _METRICS if m[5] == r]
+            out.append(f"r{r} {SEMANTIC_REVS[r]}；影响 {', '.join(keys)}")
+    return out
+
 
 
 def load_obj(path):
@@ -110,25 +141,28 @@ def _bowtie_verts(face_list):
     for v, fis in v2f.items():
         if len(fis) < 2:
             continue
-        # 本顶点的入射边 → 面；共享同一条边即同一面扇
-        e2f = defaultdict(list)
+        # 本顶点的入射边 → 首张面；同边后续面直接与首面 union。
+        # 只需要连通性，不必把每条边的面都收成 list（2026-12-06：旧写法建 list 再遍历
+        # fl[1:]，在 2.7 万顶点件上多出近一倍字典/列表开销）。
+        e2f = {}
+        par = {fi: fi for fi in fis}
         for fi in fis:
             idx = face_list[fi]
             n = len(idx)
             pos = idx.index(v)
             a, b = idx[(pos - 1) % n], idx[(pos + 1) % n]
-            e2f[(a, v) if a < v else (v, a)].append(fi)
-            e2f[(b, v) if b < v else (v, b)].append(fi)
-        par = {fi: fi for fi in fis}
-        for fl in e2f.values():
-            for fi in fl[1:]:
-                uf_union(par, fl[0], fi)
+            for ek in ((a, v) if a < v else (v, a), (b, v) if b < v else (v, b)):
+                prev = e2f.get(ek)
+                if prev is None:
+                    e2f[ek] = fi
+                else:
+                    uf_union(par, prev, fi)
         if len({uf_find(par, x) for x in fis}) > 1:
             bad += 1
     return bad
 
 
-def analyze(path, vertex_maps=False):
+def analyze(path, vertex_maps=False, topo=None, with_bowtie=True):
     """焊 0.1mm 后按连通块逐件体检。返回部件列表（按顶点数降序）+ 全模型汇总。
 
     vertex_maps=True 时额外返回三份**逐原始顶点**数组，供 obj_three.py 纯 Python 出
@@ -136,46 +170,67 @@ def analyze(path, vertex_maps=False):
       vertex_comp[v] = 该原始顶点所属件在 parts 里的下标（0..len(parts)-1）
       coords         = [(x,y,z) ...] 原始 OBJ 顶点序（1-based → 这里 0-based 列表）
     默认 False：parts.json 输出与体积完全不变（新增键只在开关下挂上）。
+    with_bowtie=False：不跑逐顶点蝴蝶结读数（nm_verts 置 None）。s3gate 不消费该字段，
+    只为省掉 0.3s；单独跑 part_peek 仍默认 True，输出不变。
     """
-    nv, (xs, ys, zs), faces = load_mesh(path)
+    identity = topo is not None and topo.weld_nv == topo.nv
+    if topo is not None:
+        nv = topo.nv
+        faces = topo.faces
+        remap = topo.remap
+        wf = topo.wf
+        coords = topo.coords
+        if not identity:
+            xs = [c[0] for c in coords]
+            ys = [c[1] for c in coords]
+            zs = [c[2] for c in coords]
+    else:
+        nv, (xs, ys, zs), faces = load_mesh(path)
+        coords = list(zip(xs, ys, zs))
+        # 焊接映射：0.1mm 网格量化（公共版 weld_remap，R17-F5——与 obj_peek 同源同口径）
+        remap = weld_remap(xs, ys, zs)
+        wf = [[remap[v] for v in idx] for idx in faces]
     if nv == 0:
         return {"file": repo_rel(path), "error": "零顶点"}
-
-    # 焊接映射：0.1mm 网格量化（公共版 weld_remap，R17-F5——与 obj_peek 同源同口径）
-    remap = weld_remap(xs, ys, zs)
-
-    wf = [[remap[v] for v in idx] for idx in faces]
 
     # 零容差壳：坐标**完全相同**的原始顶点先并（UV 缝只是复制顶点，同一坐标 = 同一块壳），
     # 再按面共享顶点串连通块。它与焊后件数的差 = 0.1mm 焊接把几块不同的壳并成了一件
     # （拆件摆太近）。存量实测 99.8% 的蝴蝶结是同一块壳对自己折（docs/712 §落地四）。
-    crep = {}
-    for _v, _c in enumerate(zip(xs, ys, zs), 1):
-        crep.setdefault(_c, _v)
-    fp = list(range(len(faces) + 1))
-    shell_faces = defaultdict(list)
-    for _fi, _idx in enumerate(faces, 1):
-        for _v in _idx:
-            shell_faces[crep[(xs[_v - 1], ys[_v - 1], zs[_v - 1])]].append(_fi)
-    for _fis in shell_faces.values():
-        for _fi in _fis[1:]:
-            uf_union(fp, _fis[0], _fi)
-    face_shell = [0] + [uf_find(fp, i) for i in range(1, len(faces) + 1)]
+    # 焊后无重合顶点时，零容差壳不可能再合并任何东西：face_shell 直接取焊后连通块根，
+    # 省掉整轮坐标键字典 + 面-壳表（丛雨 26,710 顶点这类件实测约 0.1s）。
+    if identity:
+        face_shell = [0] + [uf_find(topo.wparent, idx[0]) for idx in faces]
+    else:
+        crep = {}
+        for _v, _c in enumerate(zip(xs, ys, zs), 1):
+            crep.setdefault(_c, _v)
+        fp = list(range(len(faces) + 1))
+        shell_faces = defaultdict(list)
+        for _fi, _idx in enumerate(faces, 1):
+            for _v in _idx:
+                shell_faces[crep[(xs[_v - 1], ys[_v - 1], zs[_v - 1])]].append(_fi)
+        for _fis in shell_faces.values():
+            for _fi in _fis[1:]:
+                uf_union(fp, _fis[0], _fi)
+        face_shell = [0] + [uf_find(fp, i) for i in range(1, len(faces) + 1)]
     comp_shells = defaultdict(set)
 
     # 并查集：面内顶点互连（uf_find/uf_union 单源，rigcheck_util）
-    parent = list(range(nv + 1))
-
-    edge_use = defaultdict(int)
-    edge_dir = defaultdict(list)
-    for idx in wf:
-        base = idx[0]
-        for k in range(len(idx)):
-            a, b = idx[k], idx[(k + 1) % len(idx)]
-            ek = (a, b) if a < b else (b, a)
-            edge_use[ek] += 1
-            edge_dir[ek].append(1 if a < b else -1)
-            uf_union(parent, base, b)
+    if topo is not None:
+        parent, edge_use, flip_set = topo.wparent, topo.wedge, topo.flip_set
+    else:
+        parent = list(range(nv + 1))
+        edge_use = defaultdict(int)
+        edge_dir = defaultdict(list)
+        for idx in wf:
+            base = idx[0]
+            for k in range(len(idx)):
+                a, b = idx[k], idx[(k + 1) % len(idx)]
+                ek = (a, b) if a < b else (b, a)
+                edge_use[ek] += 1
+                edge_dir[ek].append(1 if a < b else -1)
+                uf_union(parent, base, b)
+        flip_set = {ek for ek, d in edge_dir.items() if len(d) == 2 and d[0] == d[1]}
 
     # 每块累积：顶点/面/边界/非流形/绕向/体积
     comp_verts = defaultdict(set)
@@ -188,14 +243,14 @@ def analyze(path, vertex_maps=False):
     comp_edges = defaultdict(set)
     comp_bedge = defaultdict(set)
     comp_flist = defaultdict(list)   # 件内面索引元组（算非流形顶点用，docs/712 §落地二）
-    vol = defaultdict(float)
-    coords = list(zip(xs, ys, zs))
+    vol = topo.weld_vol if topo is not None else defaultdict(float)
     for _fi, idx in enumerate(wf, 1):
         root = uf_find(parent, idx[0])
         comp_faces[root] += 1
         comp_shells[root].add(face_shell[_fi])
         comp_verts[root].update(idx)
-        comp_flist[root].append(tuple(idx))
+        if with_bowtie:
+            comp_flist[root].append(tuple(idx))
         for k in range(len(idx)):
             a, b = idx[k], idx[(k + 1) % len(idx)]
             ek = (a, b) if a < b else (b, a)
@@ -204,14 +259,15 @@ def analyze(path, vertex_maps=False):
                 # 边界边只被一张面用到，逐面累加不会重复；保留原样。
                 comp_bnd[root] += 1
                 comp_bedge[root].add(ek)
-        p = [coords[i - 1] for i in idx]
-        for k in range(1, len(p) - 1):
-            a, b, c = p[0], p[k], p[k + 1]
-            vol[root] += (
-                a[0] * (b[1] * c[2] - b[2] * c[1])
-                - a[1] * (b[0] * c[2] - b[2] * c[0])
-                + a[2] * (b[0] * c[1] - b[1] * c[0])
-            ) / 6.0
+        if topo is None:
+            p = [coords[i - 1] for i in idx]
+            for k in range(1, len(p) - 1):
+                a, b, c = p[0], p[k], p[k + 1]
+                vol[root] += (
+                    a[0] * (b[1] * c[2] - b[2] * c[1])
+                    - a[1] * (b[0] * c[2] - b[2] * c[0])
+                    + a[2] * (b[0] * c[1] - b[1] * c[0])
+                ) / 6.0
 
     # R38-F50：非流形边与绕向冲突边必须**按边去重**（每条边只计一次），
     # 不能挂在逐面循环里 —— 一条边被 2/3 张邻接面各见一次，旧写法报 2~3 倍，
@@ -221,8 +277,7 @@ def analyze(path, vertex_maps=False):
         for ek in es:
             if edge_use[ek] > 2:
                 comp_nm[root] += 1
-            d = edge_dir[ek]
-            if len(d) == 2 and d[0] == d[1]:
+            if ek in flip_set:
                 comp_flip[root] += 1
 
     # 边界环数 b：件内边界边按顶点连通分块，块数 = 独立破口/开口数（docs/710）。
@@ -255,7 +310,9 @@ def analyze(path, vertex_maps=False):
             "boundary_edges": comp_bnd[root],
             "nonmanifold_edges": comp_nm[root],
             "flip_edges": comp_flip[root],
-            "sheet": 1 if abs(v) < S3_ZERO_VOL_EPS else 0,
+            "sheet": 1 if mt.thin_m(coords, verts) < SHEET_THICK_EPS else 0,
+            "thickness_m": round(mt.thin_m(coords, verts), 6),
+            "sheet_vol0": 1 if abs(v) < S3_ZERO_VOL_EPS else 0,
             # 体积由散度定理沿面累加：开壳件的「体积」取决于怎么补洞，符号无定义。
             # 存量 637 个负体积件里 632 个（99.2%）是开壳/薄壳（docs/709 §五），
             # 所以负体积只在闭合件（无边界边、非零体积）上认，否则记 vol_na =「判据不适用」。
@@ -266,7 +323,7 @@ def analyze(path, vertex_maps=False):
             "boundary_loops": loops[root],
             "chi": chi,
             # 非流形顶点（蝴蝶结）：χ 与 2 的偏差主要来自它（docs/712 §落地二）。只读数。
-            "nm_verts": _bowtie_verts(comp_flist[root]),
+            "nm_verts": _bowtie_verts(comp_flist[root]) if with_bowtie else None,
             # 本件由几块零容差壳焊成：>1 = 0.1mm 焊接把不同的壳粘到了一起（拆件摆太近）。
             # 蝴蝶结 99.8% 是同壳自折，抓跨件粘连要认这个数（docs/712 §落地四）。只读数。
             "shells": len(comp_shells[root]),
@@ -381,6 +438,12 @@ def band_label(b):
     return BAND_NAMES[0]
 
 
+def _cell(part: dict, key: str) -> str:
+    """指标列的单元格文本：格式取自 _METRICS，别再在渲染处手写。"""
+    fmt = next(m[3] for m in _METRICS if m[0] == key)
+    return f"{part[key]:{fmt}}"
+
+
 def print_report(r):
     if "error" in r:
         print(f"{os.path.basename(r['file'])}: {r['error']}")
@@ -388,15 +451,12 @@ def print_report(r):
     print(f"\n== {os.path.basename(r['file'])} ==")
     print(f"  v={r['verts']:,} f={r['faces']:,}  焊 0.1mm 后件数={r['raw_components']}  "
           f"(原始输入块数=补丁, 这里是焊后真结构)")
-    hdr = _pad("件", 5) + _pad("顶点", 9) + _pad("面", 8) + _pad("边界", 7) + \
-          _pad("非流形", 8) + _pad("绕向", 7) + _pad("带", 6) + _pad("部位", 7) + "标记"
-    print("  " + hdr)
+    print("  " + "".join(_pad(_HEAD.get(k, k), w) for k, w in _COLS))
     for i, p in enumerate(r["parts"]):
-        print("  " + _pad(f"#{i}", 5) + _pad(f"{p['verts']:,}", 9) + _pad(f"{p['faces']:,}", 8) +
-              _pad(str(p["boundary_edges"]), 7) + _pad(str(p["nonmanifold_edges"]), 8) +
-              _pad(str(p["flip_edges"]), 7) + _pad(f"{p['y_band']:.2f}", 6) +
-              _pad(band_label(p["y_band"]), 7) +
-              (p["suspect"] or ("体积不适用" if p.get("vol_na") else "")))
+        cells = {"件": f"#{i}", "带": f"{p['y_band']:.2f}", "部位": band_label(p["y_band"]),
+                 "标记": p["suspect"] or ("体积不适用" if p.get("vol_na") else "")}
+        print("  " + "".join(_pad(cells.get(k) if k in cells else _cell(p, k), w)
+                             for k, w in _COLS))
     suspects = [(i, p) for i, p in enumerate(r["parts"]) if p["suspect"]]
     voina = [p for p in r["parts"] if p.get("vol_na")]
     print(f"  可疑件 {len(suspects)}/{len(r['parts'])}（碎裂/非流形/薄壳/负体积，按比例判）→ "
@@ -449,7 +509,8 @@ def main():
         try:
             ra, rb = analyze(compare[0]), analyze(compare[1])
         except (ValueError, OSError) as e:
-            raise SystemExit(f"[part_peek] 读取失败：{e}")
+            print(f"[part_peek] 读取失败：{e}", file=sys.stderr)
+            raise SystemExit(2)
         print_report(ra); print_report(rb)
         print_compare(ra, rb)
         results = [ra, rb]
@@ -459,7 +520,8 @@ def main():
         try:
             results = [analyze(p) for p in argv]
         except (ValueError, OSError) as e:
-            raise SystemExit(f"[part_peek] 读取失败：{e}")
+            print(f"[part_peek] 读取失败：{e}", file=sys.stderr)
+            raise SystemExit(2)
         for r in results:
             print_report(r)
 

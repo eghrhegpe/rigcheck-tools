@@ -7,7 +7,10 @@
 """
 from __future__ import annotations
 
+import os
+
 import numpy as np
+from limb_geom import side_of
 
 
 def mesh_children(arm):
@@ -41,14 +44,35 @@ def xform(mw, co):
     return co @ m[:3, :3].T + m[:3, 3]
 
 
-def rest_arrays(ob):
-    """rest 空间的顶点坐标与边索引（numpy）"""
+def rest_coords(ob):
+    """rest 空间顶点坐标（本地，不碰矩阵）；8 个脚本各抄过一遍的 5 行。"""
     me = ob.data
     co = np.empty(len(me.vertices) * 3)
     me.vertices.foreach_get("co", co)
+    return co.reshape(-1, 3)
+
+
+def world_co(ob, dg):
+    """求值后网格的世界坐标顶点（Nx3，float64）。
+
+    4 个脚本各抄过一遍（frame_worst / worst_edges / anim_playback /
+    deform_controls_sweep）：`evaluated_get → to_mesh → foreach_get("co") →
+    to_mesh_clear → 乘 matrix_world`。漏掉 to_mesh_clear 会一直挂着求值网格。
+    """
+    eo = ob.evaluated_get(dg)
+    me = eo.to_mesh()
+    co = np.empty(len(me.vertices) * 3, dtype=np.float64)
+    me.vertices.foreach_get("co", co)
+    eo.to_mesh_clear()
+    return xform(ob.matrix_world, co.reshape(-1, 3))
+
+
+def rest_arrays(ob):
+    """rest 空间的顶点坐标与边索引（numpy）"""
+    me = ob.data
     ed = np.empty(len(me.edges) * 2, dtype=np.int32)
     me.edges.foreach_get("vertices", ed)
-    return co.reshape(-1, 3), ed.reshape(-1, 2)
+    return rest_coords(ob), ed.reshape(-1, 2)
 
 
 def sample_world(objs, dg, want_edges=True):
@@ -94,6 +118,46 @@ def clear_pose(arm, keep_mode=False):
         pb.matrix_basis.identity()
         if not keep_mode:
             pb.rotation_mode = "XYZ"
+
+
+def fk_mode(arm, side=None):
+    """把 Rigify 的 IK_FK 全切到 FK 并让驱动器求值稳定，返回改了几根。
+
+    收敛口径：Rigify 的 IK_FK 是**性质驱动**，一次 `view_layer.update()` 之后仍是旧 IK 姿态，
+    第二遍才生效（小春 `foot_fk.L` 首求值 0.05mm、再求值 53.91mm）。
+    早先 `limb_probe.enable_fk` 只设中了第一根就 return，且不补第二次求值；
+    `weight_probe` 则是设完不更新——两处都改成调这里。
+    """
+    import bpy
+
+    n = 0
+    for pb in arm.pose.bones:
+        if "IK_FK" in pb.keys() and (side is None or side_of(pb.name) == side):
+            if float(pb["IK_FK"]) < 1.0:
+                pb["IK_FK"] = 1.0
+                n += 1
+    bpy.context.view_layer.update()
+    bpy.context.view_layer.update()
+    return n
+
+
+def settle(sample, tries=4, eps_mm=0.01):
+    """反复求值直到 `sample()` 的结果稳定，返回最后一份。
+
+    `sample` 返回世界坐标数组（单位米）。驱动器/约束的延迟求值不会给出信号，
+    只能比对坐标：旧版 weight_probe 在 IK→FK 切换后直接取 base，抓到的还是 IK 姿态，
+    随后转一根手骨整条腿翻 220mm，全被记成「手带动的」。
+    """
+    import bpy
+
+    cur = sample()
+    for _ in range(tries):
+        bpy.context.view_layer.update()
+        nxt = sample()
+        if np.abs(nxt - cur).max() < eps_mm / 1000.0:
+            return nxt
+        cur = nxt
+    return cur
 
 
 def neutralize_double_deform(meshes):
@@ -255,6 +319,41 @@ def pick_biggest_mesh(meshes):
     此前 6 处各写一遍 max(..., key=len(o.data.vertices))。
     """
     return max(meshes, key=lambda o: len(o.data.vertices))
+
+
+def static_bbox(objs):
+    """rest 静态包围盒（世界坐标，`ob.bound_box`，不求值）→ (lo, hi) 两个 Vector。
+
+    与 `depsgraph_bbox` 不是一个口径：那个是**求值后**的变形网格，贵但准；
+    这个是「文件里躺着的形状」，用于导入后立刻取景。3 个脚本各抄过一遍。
+    """
+    from mathutils import Vector
+
+    lo = Vector((1e9, 1e9, 1e9))
+    hi = Vector((-1e9, -1e9, -1e9))
+    for ob in objs:
+        for c in ob.bound_box:
+            w = ob.matrix_world @ Vector(c)
+            for i in range(3):
+                lo[i] = min(lo[i], w[i])
+                hi[i] = max(hi[i], w[i])
+    return lo, hi
+
+
+def render_still(outdir, tag, vname, scene=None):
+    """写 `{outdir}/{tag}_{vname}.png` 并渲染，打印/返回绝对落点。
+
+    3 个涂色脚本（hilite_render / paint_by_bone / show_island）各抄过一遍
+    「设 filepath → render(write_still) → 打印」；文件名口径也在这里定死。
+    """
+    import bpy
+
+    scene = scene or bpy.context.scene
+    path = os.path.join(outdir, f"{tag}_{vname}.png")
+    scene.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+    print(f"RENDER {path}")
+    return path
 
 
 def depsgraph_bbox(meshes, dg):

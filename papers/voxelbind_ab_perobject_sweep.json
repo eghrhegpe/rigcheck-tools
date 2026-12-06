@@ -1,0 +1,189 @@
+{
+ "tool_rev": 1,
+ "bones": [
+  "DEF-upper_arm.L",
+  "DEF-upper_arm.R"
+ ],
+ "x": [
+  -90.0,
+  -60.0,
+  -30.0,
+  0.0,
+  30.0,
+  60.0,
+  90.0
+ ],
+ "z": [
+  -90.0,
+  -60.0,
+  -30.0,
+  0.0,
+  30.0,
+  60.0,
+  90.0
+ ],
+ "limits": {
+  "skin": 2.0,
+  "hair": 3.0,
+  "cloth": 2.75
+ },
+ "worst": {
+  "skin": {
+   "bone": "DEF-upper_arm.R",
+   "x": 0.0,
+   "z": 90.0,
+   "part": "leg_R_01",
+   "class": "skin",
+   "ratio": 10.122,
+   "p999": 6.76,
+   "at": [
+    0.035,
+    -0.03,
+    0.441
+   ]
+  },
+  "hair": {
+   "bone": "DEF-upper_arm.R",
+   "x": 30.0,
+   "z": -90.0,
+   "part": "hair_long_L_01",
+   "class": "hair",
+   "ratio": 23.569,
+   "p999": 3.646,
+   "at": [
+    -0.047,
+    -0.078,
+    0.396
+   ]
+  },
+  "cloth": {
+   "bone": "DEF-upper_arm.L",
+   "x": -90.0,
+   "z": -90.0,
+   "part": "cloth_long_R_01",
+   "class": "cloth",
+   "ratio": 1.0,
+   "p999": 1.0,
+   "at": [
+    -0.006,
+    0.06,
+    0.042
+   ]
+  }
+ },
+ "verdict": "FAIL SKIN+HAIR",
+ "top": [
+  {
+   "bone": "DEF-upper_arm.R",
+   "x": 30.0,
+   "z": -90.0,
+   "part": "hair_long_L_01",
+   "class": "hair",
+   "ratio": 23.569,
+   "p999": 3.646,
+   "at": [
+    -0.047,
+    -0.078,
+    0.396
+   ]
+  },
+  {
+   "bone": "DEF-upper_arm.R",
+   "x": 0.0,
+   "z": -90.0,
+   "part": "hair_long_L_01",
+   "class": "hair",
+   "ratio": 23.542,
+   "p999": 3.713,
+   "at": [
+    -0.047,
+    -0.078,
+    0.396
+   ]
+  },
+  {
+   "bone": "DEF-upper_arm.R",
+   "x": 60.0,
+   "z": -90.0,
+   "part": "hair_long_L_01",
+   "class": "hair",
+   "ratio": 22.753,
+   "p999": 3.818,
+   "at": [
+    -0.047,
+    -0.078,
+    0.396
+   ]
+  },
+  {
+   "bone": "DEF-upper_arm.R",
+   "x": -30.0,
+   "z": -90.0,
+   "part": "hair_long_L_01",
+   "class": "hair",
+   "ratio": 22.522,
+   "p999": 3.781,
+   "at": [
+    -0.047,
+    -0.078,
+    0.396
+   ]
+  },
+  {
+   "bone": "DEF-upper_arm.R",
+   "x": 90.0,
+   "z": -90.0,
+   "part": "hair_long_L_01",
+   "class": "hair",
+   "ratio": 21.81,
+   "p999": 3.946,
+   "at": [
+    -0.047,
+    -0.078,
+    0.396
+   ]
+  },
+  {
+   "bone": "DEF-upper_arm.R",
+   "x": 90.0,
+   "z": -60.0,
+   "part": "hair_long_L_01",
+   "class": "hair",
+   "ratio": 21.81,
+   "p999": 3.886,
+   "at": [
+    -0.047,
+    -0.078,
+    0.396
+   ]
+  },
+  {
+   "bone": "DEF-upper_arm.R",
+   "x": 90.0,
+   "z": -30.0,
+   "part": "hair_long_L_01",
+   "class": "hair",
+   "ratio": 21.81,
+   "p999": 3.644,
+   "at": [
+    -0.047,
+    -0.078,
+    0.396
+   ]
+  },
+  {
+   "bone": "DEF-upper_arm.R",
+   "x": 90.0,
+   "z": 0.0,
+   "part": "hair_long_L_01",
+   "class": "hair",
+   "ratio": 21.81,
+   "p999": 3.5,
+   "at": [
+    -0.047,
+    -0.078,
+    0.396
+   ]
+  }
+ ]
+}

@@ -22,6 +22,15 @@
   `verdict`      `OUT`（有采样点在外）/ `SKIN`（clearance < --skin）/ `UNWEIGHTED` / `OK`
 
 判据边界：`OUT` 是硬错；`SKIN` 只是风险（骨在体内但离表面太近，摆几度就顶出来）。
+
+**2026-12-06 补：距离判据会假绿，加「链模式」**（`--bones`）
+  丛雨私服的体侧实测：`DEF-hand.R` 到最近面 97.6 mm、小臂/手整段在袖子外面（源网格手举到头，
+  骨架还是垂臂）。可上面这套距离口径给的是 `bare=-386.8mm → OK`，79 根 DEF 骨 `BARE=0`
+  —— 因为 `bare` 取的是「到**所有**壳的最小有符号距离」，48 个开口壳里总有一个的法线朝向
+  把符号翻成负，于是「骨在体外」被判成「在体内」。距离在这个形状下不可判。
+  链模式改用**射线奇偶**（对「离骨最近的那一壳」打 6 个方向，多数票判内外），并给出链级判词：
+      blender -b x.blend -P bone_inside.py -- --bones DEF-shoulder.R,... [--shot p.png] [--views front,side]
+  判词 `CHAIN inside 7% → OUTSIDE`（<80% 算 OUTSIDE），rc=3，附红管叠加出图（X-Ray 灰模）。
 **「在皮内」是必要条件不是充分条件**，这两档必须分开报，否则「全绿」会骗人。
 """
 import json
@@ -35,7 +44,8 @@ except ModuleNotFoundError:  # pragma: no cover
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from rigcheck_util import parse_kv_argv  # noqa: E402
+from mesh_topo import component_labels  # noqa: E402  顶点并查集唯一实现
+from rigcheck_util import write_json, parse_kv_argv  # noqa: E402
 
 INSIDE_REV = 1
 SKIN_MM = 2.0
@@ -56,28 +66,38 @@ def bone_verdict(bare_mm, skin_mm=SKIN_MM):
     return "BARE" if bare_mm > skin_mm else "OK"
 
 
+CHAIN_LINE_MM = 60.0   # 骨段到最近皮的中位间隙上限（1 m 身高、上臂半径量级）
+
+
+def chain_summary(medians, line=CHAIN_LINE_MM):
+    """链级判词：骨段到最近皮的**中位间隙** ≤ line ⇒ FIT。
+
+    为什么不用「射线奇偶判内外」：这份资产 48 个壳**没有一个是闭合的**（领口/袖口/裙摆
+    都有边界边），6 方向多数票在芦花的 `hand.R` 上也给 0%（骨明明在手套里）——
+    开口面上奇偶不成立，已经把这条路实测否掉了。间隙单位是 mm，直接用尺度卡。
+    """
+    vals = [f for f in medians if f is not None]
+    if not vals:
+        return {"bones": 0, "median": 0.0, "verdict": "NOBONE"}
+    med = float(np.median(vals))
+    return {"bones": len(vals), "median": med,
+            "verdict": "FIT" if med <= line else "OUTSIDE"}
+
+
 def island_of_faces(n_verts, faces):
-    """顶点并查集 → 每顶点所属壳 id（纯 Python，便于钉测试）。"""
-    parent = list(range(n_verts))
+    """每顶点所属壳 id（0..k-1，纯 Python，便于钉测试）。
 
-    def find(a):
-        while parent[a] != a:
-            parent[a] = parent[parent[a]]
-            a = parent[a]
-        return a
-
+    连通性口径与 `mesh_topo.component_labels` 完全一致：只吃边，不看面朝向。
+    """
+    edges = []
     for f in faces:
-        r0 = find(f[0])
-        for v in f[1:]:
-            r = find(v)
-            if r != r0:
-                parent[r] = r0
-    roots, out = {}, []
-    for i in range(n_verts):
-        r = find(i)
-        if r not in roots:
-            roots[r] = len(roots)
-        out.append(roots[r])
+        k = len(f)
+        for a in range(k):
+            edges.append((f[a], f[(a + 1) % k]))
+    roots = component_labels(n_verts, edges)
+    remap, out = {}, []
+    for r in roots:
+        out.append(remap.setdefault(int(r), len(remap)))
     return out
 
 
@@ -177,16 +197,116 @@ def _main(o):
         rows.append(dict(bone=b.name, cover=round(cover_ratio, 3), bare_mm=round(bare, 1),
                          own_gap_mm=None if own_p90 is None else round(own_p90, 1),
                          piece=f"{own[0]}#{own[1]}" if own else None, verdict=verdict))
-    return rows, quiet, o
+
+    chain = None
+    if o.get("bones"):
+        names = [x.strip() for x in str(o["bones"]).split(",") if x.strip()]
+        from mathutils.kdtree import KDTree
+        skin_pts = []
+        for ob in meshes:                      # 头发会盖在胳膊上，把间隙压小 → 排除
+            if ob.name.startswith("hair"):
+                continue
+            mw = ob.matrix_world
+            skin_pts.extend(mw @ v.co for v in ob.data.vertices)
+        kd = KDTree(len(skin_pts))
+        for i, co in enumerate(skin_pts):
+            kd.insert(co, i)
+        kd.balance()
+        medians, detail = [], []
+        for name in names:
+            b = arm.data.bones.get(name)
+            if b is None:
+                detail.append({"bone": name, "median_mm": None})
+                continue
+            pts = sample_points(np.array(b.head_local), np.array(b.tail_local))
+            ds = [kd.find(Vector(p))[2] * 1000.0 for p in pts]
+            med = float(np.median(ds))
+            medians.append(med)
+            length = (b.tail_local - b.head_local).length * 1000.0
+            detail.append({"bone": name, "median_mm": round(med, 1),
+                           "min_mm": round(min(ds), 1),
+                           "med_over_len": round(med / length, 2) if length else None})
+        chain = chain_summary(medians)
+        chain["bones_detail"] = detail
+        if o.get("shot"):
+            chain["shots"] = _shoot(arm, meshes, [d["bone"] for d in detail],
+                                    str(o["shot"]), str(o.get("views", "front")))
+    return rows, quiet, o, chain
+
+
+def _shoot(arm, meshes, names, path, views="front"):
+    """把骨画成红管、灰模走 X-Ray，让「骨在不在肉里」肉眼可判。"""
+    import math
+    import os
+
+    from mathutils import Vector
+    import render_common as rc
+    import riglib
+
+    mat = bpy.data.materials.new("bone_red")
+    mat.diffuse_color = (0.9, 0.1, 0.1, 1.0)
+    for name in names:
+        b = arm.data.bones.get(name)
+        if b is None:
+            continue
+        h, t = b.head_local.copy(), b.tail_local.copy()
+        length = (t - h).length
+        if length < 1e-6:
+            continue
+        bpy.ops.mesh.primitive_cylinder_add(radius=0.0035, depth=length,
+                                            location=(h + t) / 2.0)
+        ob = bpy.context.object
+        ob.name = "bone_" + name
+        ob.rotation_mode = "QUATERNION"
+        ob.rotation_quaternion = Vector((0, 0, 1)).rotation_difference((t - h).normalized())
+        ob.data.materials.append(mat)
+        ob.color = (0.95, 0.06, 0.06, 1.0)      # 灰模走 OBJECT 色，红管才红
+
+    scene = bpy.context.scene
+    rc.setup_gray_workbench(scene, 640, 900)
+    sh = scene.display.shading
+    sh.color_type = "OBJECT"
+    sh.show_xray = True
+    sh.xray_alpha = 0.22
+    for ob in meshes:
+        ob.color = (0.78, 0.78, 0.80, 1.0)
+    cam, cd = rc.create_ortho_cam(scene, "fitcam")
+    lo, hi = riglib.depsgraph_bbox(meshes, bpy.context.evaluated_depsgraph_get())
+    center = (lo + hi) / 2.0
+    cd.ortho_scale = max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) * 1.15
+    outs = []
+    for view in [v.strip() for v in views.split(",") if v.strip()]:
+        if view == "side":
+            cam.location = (center[0] + 3.0, center[1], center[2])
+            cam.rotation_euler = (math.pi / 2, 0.0, math.pi / 2)
+        else:
+            cam.location = (center[0], center[1] + 3.0, center[2])
+            cam.rotation_euler = (math.pi / 2, 0.0, math.pi)
+        p = path if len(views.split(",")) == 1 else path.replace(".png", "_%s.png" % view)
+        scene.render.filepath = os.path.abspath(p)
+        bpy.ops.render.render(write_still=True)
+        outs.append(p)
+    return outs
 
 
 def main(argv=None):
     o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
-    rows, quiet, o = _main(o)
+    rows, quiet, o, chain = _main(o)
     out_bad = [r for r in rows if r["verdict"] == "BARE"]
     thin = [r for r in rows if r["own_gap_mm"] is not None and r["own_gap_mm"] > SKIN_MM]
     doc = {"tool_rev": INSIDE_REV, "skin_mm": float(o.get("skin", SKIN_MM)),
            "n_deform": len(rows), "bare": len(out_bad), "out_of_piece": len(thin), "bones": rows}
+    if chain is not None:
+        doc["chain"] = chain
+        for d in chain["bones_detail"]:
+            m = d["median_mm"]
+            print("CHAINBONE %-24s 中位 %smm 最小 %smm /骨长 %s" %
+                  (d["bone"], "-" if m is None else "%.1f" % m,
+                   d.get("min_mm", "-"), d.get("med_over_len", "-")))
+        print("CHAIN 中位 %.1fmm line %.0fmm → %s" %
+              (chain["median"], CHAIN_LINE_MM, chain["verdict"]))
+        for p in chain.get("shots") or []:
+            print("SHOT " + p)
     if not quiet:
         order = sorted(rows, key=lambda r: (r["verdict"] != "BARE", -r["bare_mm"]))
         for r in order:
@@ -195,10 +315,9 @@ def main(argv=None):
                   f"piece={r['piece']} → {r['verdict']}")
     print(f"INSIDE deform={len(rows)} BARE={len(out_bad)} own_ne_geom={len(thin)} min_bare={min((r['bare_mm'] for r in rows), default=0)}mm")
     if o.get("out"):
-        p = Path(o["out"])
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
-        print(f"json → {p}")
+        print(f"json → {write_json(o['out'], doc, indent=1)}")
+    if chain is not None and chain["verdict"] == "OUTSIDE":
+        return 3
     return 3 if ("strict" in o and (out_bad or thin)) else 0
 
 

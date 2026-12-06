@@ -7,7 +7,7 @@
 且没有一条命令给 pass/fail 退出码与机读 JSON（三工具 rc 全 0，判定只在人读文本）。
 本命令合成一次判定，**零新判据**（用户拍板纪律，规则全部引用既有单源）：
 
-  PASS              无阻断无提醒 → S3 出口成立（S3.5 / S3.6 二选一，禁止直接 S4）
+  PASS              无阻断无提醒 → S3 出口成立（S3.5 / S4b 二选一，禁止直接 S4）
   PASS_WITH_LIMITS  有提醒项（岛数闸门/零 UV/碎件处置候选/朝向待复核…）→ 带 known_limits 继续
   BLOCKED           有阻断项：pc 面数超档 / 焊后仍 >100 块（焊救不了）/ 面骨比绑不动档
 
@@ -30,7 +30,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rigcheck_util  # noqa: E402
 from rigcheck_util import (BUDGET_TIERS, UV_ISLAND_GATE, S3_COMPONENT_GATE,  # noqa: E402
-                           S3_WELDED_OK_GATE, repo_rel, sha256_of)
+                           S3_WELDED_OK_GATE, repo_rel, sha256_of, face_pressure)
 
 rigcheck_util.ensure_utf8_stdio()
 
@@ -70,15 +70,17 @@ def _suspect_rows(checks, parts):
              "薄壳/非流形占比级提醒：裙片发片属正常开放薄面（docs/712），目检定夺")
 
 
-def gate_obj(path):
+def gate_obj(path, intent="bind"):
     """OBJ 白模：三数 obj_peek、逐件 part_peek、岛数 uv_peek、预算 rigfit——全部既有实现。"""
     import obj_peek
     import part_peek
+    import mesh_topology
     checks = []
     r = {"file": repo_rel(path), "src_sha": sha256_of(path, short=16), "s3gate_rev": S3GATE_REV,
          "ext": ".obj", "readouts": {}}
 
-    pk = obj_peek.peek(path)
+    topo = mesh_topology.build(path)
+    pk = obj_peek.peek(path, topo=topo)
     ro = r["readouts"]
     ro.update(verts=pk["verts"], faces=pk["faces"], tri_equiv=pk["tri_equiv"],
               components=pk["components"], weld_components=pk["weld_components"],
@@ -104,7 +106,7 @@ def gate_obj(path):
              f"边界边 {pk['boundary_edges']:,}")
 
     # ② 逐件（part_peek 焊后口径 + b/χ 分型，docs/712；壳数读数 docs/721 判别器）
-    pa = part_peek.analyze(path)
+    pa = part_peek.analyze(path, topo=topo, with_bowtie=False)
     parts = pa.get("parts") or []
     ro.update(parts_total=len(parts), shells=pa.get("shells"), shell_merges=pa.get("shell_merges"),
               suspect=sum(1 for p in parts if p.get("suspect")))
@@ -113,7 +115,7 @@ def gate_obj(path):
     # ③ UV 闸门（岛数单源 UV_ISLAND_GATE；只管采样型取色，结构型平涂不受限 docs/106）
     if pk["uv"] == 0:
         _row(checks, "UV_ABSENT", "PASS_WITH_LIMITS", "零 vt（当前件未带 UV）",
-             "单网格走 S3.5a 网页 Smart UV（Save 后导出 UV-only 件），拆分件直接 S3.5b（s3.5-uv/docs/730）")
+             "单网格走 S4a 网页 Smart UV（Save 后导出 UV-only 件），拆分件直接 S5a（s4a-smart-uv/docs/730）")
     else:
         det = f"{pk['uv']:,} 条 vt"
         lvl = "PASS"
@@ -132,7 +134,10 @@ def gate_obj(path):
 
     # ④ rigfit 直搬（预算/面骨比/翻面/材质/朝向/关节带；焊接/UV/逐件三行已由 ①②③ 出，跳过防重复）
     import rigfit
-    rows, _verdict, _head = rigfit.fit(path)
+    # 2026-12-06：pk/pa 已经在上面算过，直接共享给 rigfit；别让 ⑨ 逐件健康再解析一遍。
+    rows, _verdict, _head = rigfit.fit(
+        path, intent=intent,
+        readout={"peek": pk, "parts": pa, "topo": topo, "skip_uv": True})
     _skip = {"焊接", "UV", "逐件健康"}
     _code = {"面数": "TRI_BUDGET", "面骨比": "FACE_BONE_RATIO", "翻面/薄片": "FLIP_SHEET",
              "材质": "MTL_MISSING", "朝向": "FACING", "关节带": "JOINT_LOOPS"}
@@ -145,7 +150,7 @@ def gate_obj(path):
     return checks, r
 
 
-def gate_glb(path):
+def gate_glb(path, intent="bind"):
     """GLB 进门件（纯 GLB 生成源，docs/704）：几何面 part_peek、岛数 glb_uv_peek。
     glb_gate 的 FAIL 面向交付口径——未绑生成件 RIG_NO_SKIN 是预期状态，不搬进 S3 闸门；
     已绑件（有 skin）只提醒拓扑冻结，交付判定走 deliver/glb_probe。"""
@@ -165,10 +170,10 @@ def gate_glb(path):
               suspect=sum(1 for p in parts if p.get("suspect")), uv_islands=None)
     _suspect_rows(checks, parts)
 
-    lim = BUDGET_TIERS["pc"]["tri"]
-    _row(checks, "TRI_BUDGET", "BLOCKED" if tri > lim else "PASS",
-         f"三角 {tri:,}（pc 档 {lim:,}）",
-         "超档回生成端控面（--face-count），本地减面=丢 UV+贴图（docs/119 §二）" if tri > lim else "")
+    lv, note, act = face_pressure(tri, intent)
+    _row(checks, "TRI_BUDGET", {"OK": "PASS"}.get(lv, lv),
+         f"三角 {tri:,}" + (f"（{note}）" if note else ""),
+         act or ("本地减面=丢 UV+贴图（docs/119 §二）" if lv != "OK" else ""))
 
     try:
         import glb_gate
@@ -190,7 +195,7 @@ def gate_glb(path):
         isl = rep.get("uv_islands")
         ro["uv_islands"] = isl
         if rep.get("vt", 0) == 0:
-            lvl, det = "PASS_WITH_LIMITS", "零 UV（白模生成源；单网格走 S3.5a 网页展 UV，拆分件直接 S3.5b）"
+            lvl, det = "PASS_WITH_LIMITS", "零 UV（白模生成源；单网格走 S4a 网页展 UV，拆分件直接 S5a）"
         else:
             lvl = "PASS_WITH_LIMITS" if (isl or 0) > UV_ISLAND_GATE else "PASS"
             det = f"UV 岛 {isl}（判读 {rep.get('verdict_code')}）"
@@ -200,14 +205,14 @@ def gate_glb(path):
     return checks, r
 
 
-def gate(path):
+def gate(path, intent="bind"):
     ext = os.path.splitext(path)[1].lower()
     if ext == ".obj":
-        checks, r = gate_obj(path)
+        checks, r = gate_obj(path, intent)
     elif ext in (".glb", ".gltf"):
         if ext == ".gltf":
             raise SystemExit("[s3gate] .gltf+外部分体走 Blender/convert；s3gate 吃 .obj / .glb（docs/114）")
-        checks, r = gate_glb(path)
+        checks, r = gate_glb(path, intent)
     elif ext == ".fbx":
         raise SystemExit("[s3gate] FBX 不能直接进体检链——先 "
                          "blender -b -P _rigcheck\\fbx_to_obj.py -- <in.fbx> <out.obj>（docs/714 §五）")
@@ -231,7 +236,7 @@ def render(r):
             lines.append(f"     -> {c['action']}")
     n_b = sum(1 for c in r["checks"] if c["level"] == "BLOCKED")
     n_w = sum(1 for c in r["checks"] if c["level"] == "PASS_WITH_LIMITS")
-    tail = {"PASS": "S3 出口成立：S3.5 网页 UV→贴图 / S3.6 拆分→补全 二选一，不得直接 S4（S3 卡硬闸 6）",
+    tail = {"PASS": "S3 出口成立：S3.5 网页 UV→贴图 / S4b 拆分→补全 二选一，不得直接 S4（S3 卡硬闸 6）",
             "PASS_WITH_LIMITS": f"{n_w} 项提醒——known_limits 记明后按出口继续",
             "BLOCKED": f"{n_b} 项阻断——先处理再重跑本命令"}[r["verdict"]]
     lines.append(f"判定 {r['verdict']}：{tail}")
@@ -244,6 +249,17 @@ def render(r):
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     out = None
+    intent = "bind"
+    if "--bind-intent" in argv:
+        i = argv.index("--bind-intent")
+        if i + 1 >= len(argv):
+            print("--bind-intent 需要参数值（bind|static）")
+            return 2
+        intent = argv[i + 1]
+        del argv[i:i + 2]
+    if intent not in ("bind", "static"):
+        print("--bind-intent 只认 bind|static")
+        return 2
     if "--json" in argv:
         i = argv.index("--json")
         if i + 1 >= len(argv):
@@ -258,7 +274,7 @@ def main(argv=None):
     if not os.path.exists(p):
         raise SystemExit(f"找不到 {p}")
     t0 = time.time()
-    r = gate(p)
+    r = gate(p, intent)
     print(render(r))
     print(f"（耗时 {time.time() - t0:.1f}s）")
     if out:

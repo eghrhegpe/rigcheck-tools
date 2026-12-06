@@ -23,9 +23,9 @@ import numpy as np
 from mathutils import Matrix  # noqa: F401  （留作摆姿扩展；当前 rotation_euler 直写）
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-from riglib import (clear_pose, edge_lengths, mesh_children,  # noqa: E402
-                    neutralize_double_deform, pick_armature)
-from rigcheck_util import edge_delta_mm, gate_mm, parse_kv_argv  # noqa: E402
+from riglib import (clear_pose, edge_lengths, fk_mode, mesh_children,  # noqa: E402
+                    neutralize_double_deform, pick_armature, world_co as _world_co)
+from rigcheck_util import write_json, edge_delta_mm, gate_mm, parse_kv_argv  # noqa: E402
 
 WORST_EDGES_REV = 1   # 判据版本（随 --out 读数固化，R43-F7）
 
@@ -35,18 +35,6 @@ def args():
     return (kv.get("bone", "chest"), kv.get("axis", "X"),
             float(kv.get("deg", 15)), int(kv.get("top", 8)),
             kv.get("out"), "quiet" in kv, "pure-weights" in kv, "via-controls" in kv)
-
-
-def _world_co(ob, dg):
-    """evaluated mesh 的世界坐标顶点（numpy Nx3）"""
-    eo = ob.evaluated_get(dg)
-    me = eo.to_mesh()
-    co = np.empty(len(me.vertices) * 3, dtype=np.float64)
-    me.vertices.foreach_get("co", co)
-    eo.to_mesh_clear()
-    co = co.reshape(-1, 3)
-    mw = np.array(ob.matrix_world, dtype=np.float64)
-    return co @ mw[:3, :3].T + mw[:3, 3]
 
 
 def control_chain(arm, bone_name, depth=4):
@@ -185,13 +173,10 @@ def main():
         cands = seen
         # Rigify 的 IK_FK 开关：0=IK（FK 控制骨被断开，摆它整套不动），1=FK。
         # 今天在盘的 8 件都是 0.0（实测丛雨），所以「摆 FK 没反应」不是坏骨，是模式不对。
-        switched = []
-        for p3 in arm.pose.bones:
-            if "IK_FK" in p3 and abs(float(p3["IK_FK"])) < 0.5:
-                p3["IK_FK"] = 1.0
-                switched.append(p3.name)
+        switched = sorted(p3.name for p3 in arm.pose.bones
+                          if "IK_FK" in p3 and float(p3["IK_FK"]) < 1.0)
         if switched:
-            bpy.context.view_layer.update()
+            fk_mode(arm)                  # 设值 + 两次求值都在里面
             if not quiet:
                 print(f"IK_FK→1.0（{len(switched)} 个开关）：切到 FK 模式再摆控制骨")
             doc["ik_fk_switched"] = switched
@@ -306,10 +291,7 @@ def main():
         for r in pair_rows[:10]:
             print(f"  {r['bone_a']} | {r['bone_b']}: {r['over_edges']}")
     if out:
-        p = Path(out)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
-        print(f"json → {p}")
+        print(f"json → {write_json(out, doc, indent=1)}")
     return 0
 
 

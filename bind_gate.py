@@ -1,0 +1,306 @@
+# -*- coding: utf-8 -*-
+"""bind_gate.py — 绑定的**闸门**：把「今天靠人眼抓出来的三种假绿」变成机器判词
+
+    blender -b asset.blend -P bind_gate.py -- [--json g.json] [--max-share 0.40]
+        [--min-cov 0.99] [--min-move-mm 2.0] [--probe-bones ...] [--quiet]
+
+为什么要有：2026-12-07 一天里连撞三次「工具跑通了、判词 OK、其实是死的」——
+  1. 整模 bone heat 全 0 权重 → `bind_audit` 只报 stretch 0.0x（皮肤不动就 0 倍拉伸），静默；
+  2. 逐岛 heat 覆盖率 100%，但手臂权重总量 593/25,429 → 摆臂 90° 画面一动不动，
+     姿态扫描 49 格全 1.00×（同样是 0 位移 = 0 拉伸）；
+  3. `part_split` 报「50 件」，最大一件 13,346 顶点占 52.5%，把头发+上衣+双臂+躯干
+     焊在一块 → 后面所有读数都建在这个壳上。
+三次的共同点：**没有任何一道闸门问「这份 rig 到底动不动」**。
+`bind_audit` 判的是「变形有多难看」，它默认「变形存在」；本工具判的是**变形是否存在**。
+
+五道闸（每条都是「静默失败」的对症）：
+  G1 part_share  最大件占总顶点比 ≤ --max-share（默认 0.40）：>此值就是没拆开
+  G2 heat_cov    权重和 ≥0.9 的顶点占比 ≥ --min-cov（默认 0.99）：heat 静默失败的哨兵
+  G3 bone_live   探针骨各转 --probe-deg，网格最大位移 ≥ --min-move-mm：**死骨检测**
+  G4 owner_share 单骨权重占比 > --max-owner（默认 0.30）报警：一根骨吞掉大半张皮
+
+  G6 deform_live 动作抽检：两根臂骨 × 5 格，按件分 skin/hair/cloth 取 p99.9 边长比，
+                 超 RIG_PARAMS 的 ACCEPT_STRETCH_* 就 FAIL。**这一道专治「绑上了但绑错了」**。
+
+G1/G2/G3/G6 FAIL → 退出码 1（上游 `bind_flow` 直接落 FAIL 判词）；G4/G5 只 WARN。
+
+为什么加 G6（2026-12-06）：体素权重 A/B 的三个变体 G2 全部 100%、G3/G4 全 OK，
+动作下却 skin 16.99× / hair 23.57×。**现有闸只能证伪「没绑」，证不了「绑对了」**——
+所以把 pose_sweep 的判据（p99.9，不看单边最大值）搬进闸门，作为最后一道。
+"""
+import json
+import math
+import os
+import sys
+
+try:
+    import bpy
+except ModuleNotFoundError:      # pragma: no cover
+    bpy = None
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
+import rig_profile as rp  # noqa: E402  （G6 的阈值与 bind_audit/pose_sweep 同源，不另立一套）
+
+GATE_REV = 2
+DEFAULT_PROBES = ("DEF-upper_arm.L", "DEF-upper_arm.R",
+                  "DEF-forearm.L", "DEF-forearm.R",
+                  "DEF-thigh.L", "DEF-thigh.R",
+                  "DEF-shin.L", "DEF-shin.R",
+                  "DEF-spine.006")
+
+
+# ── 纯判据（无 bpy，单测钉住） ───────────────────────────────────────────────
+def share_verdict(max_share, limit):
+    return "FAIL" if max_share > limit else "OK"
+
+
+def coverage_verdict(cov, limit):
+    return "FAIL" if cov < limit else "OK"
+
+
+def motion_verdict(max_mm, min_mm):
+    return "DEAD" if max_mm < min_mm else "OK"
+
+
+def owner_verdict(share, limit):
+    return "WARN" if share > limit else "OK"
+
+
+def suspect_bones(lengths, height, limit=0.35):
+    """骨长 > limit×身高 → 可疑（跨半身废骨）。返回 [(骨名, 比值)] 降序。
+
+    六件实测都有同一批：DEF-shoulder 0.74~0.78H、DEF-breast 0.69~0.73H、
+    DEF-pelvis 0.54~0.58H。它们带权重（breast.R 占 7.2%），摆姿会把大片皮带走；
+    VRM/重定向也没有对应槽位。只报不判死：删骨会丢权重，重绑是另一件事。
+    """
+    if height <= 0:
+        return []
+    out = [(n, l / height) for n, l in lengths if l / height > limit]
+    return sorted(out, key=lambda x: -x[1])
+
+
+def moved_count(a, b, mm=2.0):
+    """位移超过 mm 的顶点数——只报 max 会被「几根散点」骗（手臂饿死时正是这样）。"""
+    a = np.asarray(a, dtype=float)
+    b = np.asarray(b, dtype=float)
+    if a.shape != b.shape or not len(a):
+        return 0
+    return int((np.linalg.norm(a - b, axis=1) * 1000.0 >= mm).sum())
+
+
+def max_disp(a, b):
+    """两套同序点集的最大位移（mm 当量，输入单位=米时乘 1000）。"""
+    a = np.asarray(a, dtype=float)
+    b = np.asarray(b, dtype=float)
+    if a.shape != b.shape or not len(a):
+        return 0.0
+    return float(np.linalg.norm(a - b, axis=1).max()) * 1000.0
+
+
+# ── bpy 侧 ─────────────────────────────────────────────────────────────────
+def _meshes(arm):
+    return [o for o in bpy.context.view_layer.objects
+            if o.type == "MESH" and any(m.type == "ARMATURE" and m.object is arm
+                                        for m in o.modifiers)]
+
+
+def _deform_names(arm):
+    return {b.name for b in arm.data.bones if b.use_deform}
+
+
+def _eval_pts(objs, dg):
+    out = []
+    for o in objs:
+        e = o.evaluated_get(dg)
+        me = e.to_mesh()
+        mw = np.array(e.matrix_world, dtype=float)
+        P = np.empty((len(me.vertices), 3), dtype=float)
+        me.vertices.foreach_get("co", P.ravel())
+        P = P @ mw[:3, :3].T + mw[:3, 3]
+        out.append(P)
+        e.to_mesh_clear()
+    return out
+
+
+def _ug(ob, i):
+    return ob.vertex_groups[i].name
+
+
+def main(argv=None) -> int:
+    o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
+    max_share = float(o.get("max-share", 0.40))
+    min_cov = float(o.get("min-cov", 0.99))
+    min_move = float(o.get("min-move-mm", 2.0))
+    max_owner = float(o.get("max-owner", 0.30))
+    probe_deg = float(o.get("probe-deg", 20.0))
+    probes = [b.strip() for b in str(o.get("probe-bones", "")).split(",") if b.strip()] \
+        or list(DEFAULT_PROBES)
+    quiet = "quiet" in o
+
+    arm = next((x for x in bpy.data.objects if x.type == "ARMATURE"), None)
+    if arm is None:
+        print("GATE arm 找不到骨架")
+        return 2
+    meshes = _meshes(arm)
+    if not meshes:
+        print("GATE arm 骨架下没有网格")
+        return 2
+    deform = _deform_names(arm)
+    total = sum(len(m.data.vertices) for m in meshes)
+
+    # G1 最大件占比
+    big = max(len(m.data.vertices) for m in meshes)
+    g1 = share_verdict(big / max(1, total), max_share)
+    print("GATE G1 part_share %s 最大件 %.1f%%（%d/%d 顶点，%d 件，阈值 ≤%.0f%%）"
+          % (g1, 100.0 * big / max(1, total), big, total, len(meshes), 100 * max_share))
+
+    # G2 heat 覆盖（权重和 ≥0.9 且至少一个 DEF 组有权重）
+    good = 0
+    worst = None
+    for m in meshes:
+        names = [g.name for g in m.vertex_groups]
+        zero = 0
+        for v in m.data.vertices:
+            s = sum(gr.weight for gr in v.groups
+                    if names[gr.group] in deform and gr.weight > 0)
+            if s >= 0.9:
+                good += 1
+            else:
+                zero += 1
+        if zero and (worst is None or zero > worst[1]):
+            worst = (m.name, zero, len(m.data.vertices))
+    cov = good / max(1, total)
+    g2 = coverage_verdict(cov, min_cov)
+    print("GATE G2 heat_cov %s 权重和≥0.9 覆盖 %.1f%%（%d/%d）%s"
+          % (g2, 100 * cov, good, total,
+             "" if not worst else "｜最差 %s %d/%d 顶点" % worst))
+
+    # G3 死骨检测：每根探针骨转一个角度，看皮动没动
+    # 坑（实测）：rigify 的 DEF-* 挂着 `COPY_TRANSFORMS`（源=骨架自身），直接改
+    # `pose.bones[x].rotation_euler` 会被约束**整个盖掉**，位移读 0.0mm → 9 根骨全报死。
+    # 这不是死骨，是「测法被约束吃了」。所以探针期间把该骨的约束**临时静音**，
+    # 测完原样恢复；读数旁边打印静音个数，避免下一次又被当成结论。
+    dg = bpy.context.evaluated_depsgraph_get()
+    rest = _eval_pts(meshes, dg)
+    min_verts = int(o.get("min-moved-verts", 20))
+    dead, moves, muted_n = [], [], 0
+    for bn in probes:
+        pb = arm.pose.bones.get(bn)
+        if pb is None:
+            moves.append((bn, None, 0))
+            continue
+        cons = [(c, c.mute) for c in pb.constraints]
+        for c, _ in cons:
+            c.mute = True
+        muted_n += len(cons)
+        pb.rotation_mode = "XYZ"
+        old = list(pb.rotation_euler)
+        pb.rotation_euler = (old[0] + math.radians(probe_deg), old[1], old[2])
+        bpy.context.view_layer.update()
+        dg = bpy.context.evaluated_depsgraph_get()
+        now = _eval_pts(meshes, dg)
+        mm = max((max_disp(a, b) for a, b in zip(rest, now)), default=0.0)
+        nv = sum(moved_count(a, b, min_move) for a, b in zip(rest, now))
+        pb.rotation_euler = old
+        for c, m0 in cons:
+            c.mute = m0
+        bpy.context.view_layer.update()
+        moves.append((bn, mm, nv))
+        if mm < min_move or nv < min_verts:
+            dead.append(bn)
+    g3 = "FAIL" if dead else "OK"
+    detail = "，".join("%s:%.1fmm/%dv" % (b, m if m is not None else float("nan"), c)
+                      for b, m, c in moves)
+    print("GATE G3 bone_live %s 转 %.0f° 位移 %s｜阈值 ≥%.1fmm 且 ≥%d 顶点%s%s"
+          % (g3, probe_deg, detail, min_move, min_verts,
+             "" if not dead else "｜死骨 %d 根：%s" % (len(dead), ", ".join(dead)),
+             "" if not muted_n else "｜（探针期静音 %d 个约束：COPY_TRANSFORMS 会盖掉直接摆骨）" % muted_n))
+
+    # G4 单骨吞权重
+    tot = {}
+    for m in meshes:
+        names = [g.name for g in m.vertex_groups]
+        for v in m.data.vertices:
+            for gr in v.groups:
+                nm = names[gr.group]
+                if nm in deform and gr.weight > 0:
+                    tot[nm] = tot.get(nm, 0.0) + gr.weight
+    top = sorted(tot.items(), key=lambda kv: -kv[1])[:3]
+    owner = top[0][1] / max(1.0, sum(tot.values())) if top else 0.0
+    g4 = owner_verdict(owner, max_owner)
+    print("GATE G4 owner_share %s 最大骨 %s 占 %.1f%%（阈值 ≤%.0f%%）｜前三 %s"
+          % (g4, top[0][0] if top else "-", 100 * owner, 100 * max_owner,
+             ", ".join("%s %.1f%%" % (k, 100 * v / max(1e-9, sum(tot.values())))
+                       for k, v in top)))
+
+    # G5 骨长合理性（跨半身废骨）：只 WARN
+    zs = [(m.matrix_world @ v.co).z for m in meshes for v in m.data.vertices]
+    height = max(zs) - min(zs) if zs else 0.0
+    g5 = suspect_bones([(b.name, b.length) for b in arm.data.bones if b.use_deform], height)
+    print("GATE G5 bone_extent %s 可疑骨 %d 根%s｜阈值 长>%.2fH（身高 %.0fmm）"
+          % ("WARN" if g5 else "OK", len(g5),
+             "" if not g5 else "：" + ", ".join("%s %.2fH" % (n, r) for n, r in g5),
+             0.35, height * 1000.0))
+
+    # G6 动作抽检（2026-12-06 加）：G1–G5 全绿也可能是坏权重。
+    # 判据与 pose_sweep 同源（p99.9 边长比），阈值取 RIG_PARAMS，不另立一套。
+    # 用 2 骨 × 5 格的小扫（不是 49 格全扫）：闸门要能进流水线，20 秒内跑完。
+    do_deform = str(o.get("deform-check", "1")) not in ("0", "false", "no")
+    g6, worst6, rows6 = "SKIP", {}, []
+    if do_deform:
+        import pose_sweep as ps          # 延迟导入：纯判据部分不依赖它
+        pbones = [b.strip() for b in str(o.get("deform-bones", "DEF-upper_arm.L,DEF-upper_arm.R")).split(",") if b.strip()]
+        dxs = ps.parse_range(o.get("deform-x", "-60,60,60"), (-60, 60, 60))
+        dzs = ps.parse_range(o.get("deform-z", "-60,60"), (-60, 60, 120))
+        rows6 = ps.sweep(arm, meshes, pbones, dxs, dzs)
+        ps._clear(arm)                   # 扫完把姿势清掉，别把最后那格带进 json/后续步骤
+        lim6 = {"skin": float(o.get("limit-skin", rp.ACCEPT_STRETCH_SKIN)),
+                "hair": float(o.get("limit-hair", rp.ACCEPT_STRETCH_HAIR)),
+                "cloth": float(o.get("limit-cloth", rp.ACCEPT_STRETCH_CLOTH))}
+        worst6, g6 = ps.verdict(rows6, lim6)
+        desc = "，".join("%s p99.9 %.2fx（%s）" % (
+            c, worst6[c]["p999"], worst6[c]["part"]) for c in ("skin", "hair", "cloth") if worst6[c])
+        print("GATE G6 deform_live %s %d 格 × %d 件｜%s｜阈值 skin≤%.2f hair≤%.2f cloth≤%.2f"
+              % (g6, len(pbones) * (len(dxs) * len(dzs) - 1), len(meshes), desc,
+                 lim6["skin"], lim6["hair"], lim6["cloth"]))
+
+    fail = [g for g, v in (("G1", g1), ("G2", g2), ("G3", g3), ("G6", g6)) if v == "FAIL"]
+    warns = [w for w, v in (("G4", g4), ("G5", "WARN" if g5 else "OK")) if v != "OK"]
+    print("GATE verdict %s%s" % ("FAIL " + " ".join(fail) if fail else "OK",
+                                 "" if not warns else "（%s WARN）" % "/".join(warns)))
+    if o.get("json"):
+        doc = {"rev": GATE_REV,
+               "thresholds": {"max_share": max_share, "min_cov": min_cov,
+                              "min_move_mm": min_move, "min_moved_verts": min_verts,
+                              "max_owner": max_owner,
+                              "probe_deg": probe_deg},
+               "g1": {"verdict": g1, "max_share": round(big / max(1, total), 4),
+                      "parts": len(meshes), "verts": total},
+               "g2": {"verdict": g2, "coverage": round(cov, 4), "worst": worst},
+               "g3": {"verdict": g3,
+                      "moves": {b: {"max_mm": (None if m is None else round(m, 2)),
+                                    "n_moved": c} for b, m, c in moves},
+                      "min_moved_verts": min_verts, "dead": dead},
+               "g4": {"verdict": g4, "owner": round(owner, 4),
+                      "top": [[k, round(v, 2)] for k, v in top]},
+               "g5": {"verdict": "WARN" if g5 else "OK", "height_m": round(height, 4),
+                      "bones": [[n, round(r, 3)] for n, r in g5]},
+               "g6": {"verdict": g6,
+                      "worst": {c: (None if not worst6.get(c) else
+                                    {"p999": round(worst6[c]["p999"], 3),
+                                     "max": round(worst6[c]["ratio"], 3),
+                                     "part": worst6[c]["part"]}) for c in ("skin", "hair", "cloth")},
+                      "cells": len(rows6)},
+               "verdict": "FAIL" if fail else "OK"}
+        with open(o["json"], "w", encoding="utf-8") as f:
+            json.dump(doc, f, ensure_ascii=False, indent=1)
+        if not quiet:
+            print("GATE json -> %s" % o["json"])
+    return 1 if fail else 0
+
+
+if __name__ == "__main__":
+    ensure_utf8_stdio()
+    sys.exit(main())

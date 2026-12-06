@@ -43,7 +43,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from rigcheck_util import ensure_utf8_stdio, load_obj_faces  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio, load_obj_faces, uf_find  # noqa: E402
 
 AXIS_NAME = {0: "X", 1: "Y", 2: "Z"}
 IOU_OK = 0.55          # 镜像体素 IoU 峰值：轴可信度 HIGH 线（阈值来自 docs/184 实测表）
@@ -60,13 +60,43 @@ S1_OK = 0.45         # 三带一致且最弱带差距 ≥45% → 符号 HIGH
 S1_MID = 0.20        # 多数一致且中位差距 ≥20% → MEDIUM
 
 
-def load_cloud(path, weld=True):
+def _cloud_from_topo(topo):
+    """从 mesh_topology.Topology 还原 load_cloud(weld=True) 的同一份点云+面。
+
+    不重新读 OBJ；reps 与焊后点序必须与 load_cloud 完全一致（按原始顶点序升序）。
+    """
+    nv = topo.nv
+    coords = topo.coords
+    remap = topo.remap
+    ordered = [i for i in range(1, nv + 1) if remap[i] == i]
+    reps = {j: i for i, j in enumerate(ordered)}
+    P = np.empty((len(ordered), 3), dtype=np.float64)
+    root_ids = {}
+    ids = np.empty(len(ordered), dtype=np.int64)
+    for i, j in enumerate(ordered):
+        P[i] = coords[j - 1]
+        root = uf_find(topo.wparent, j)
+        ids[i] = root_ids.setdefault(root, len(root_ids))
+    wf = []
+    for idx in topo.faces:
+        row = [reps[remap[v]] for v in idx]
+        if len(set(row)) == len(row):          # 退化面（焊接后自交）不进拓扑
+            wf.append(row)
+    # _comp_ids 私有缓存：load_cloud 的第 3 项会并入对外 cloud 读数，analyze 会先摘掉。
+    return P, wf, {"raw_nv": nv, "weld_nv": len(reps), "faces": len(wf),
+                   "faces_dropped": len(topo.faces) - len(wf),
+                   "_comp_ids": (ids, len(root_ids))}
+
+
+def load_cloud(path, weld=True, topo=None):
     """OBJ → 点云 (n,3) + 面索引（0-based）。`weld=True` = 按 0.1mm 量化合并重合顶点。
 
     为什么默认焊（2026-12-01 实测）：未焊时「最大壳」只占 11–23% 顶点（丛雨 852 块、
     芳乃 929–1,073 块），拿它当本体 → 身高读成 0.64m、对称面拟合废掉。焊后本体才是主壳。
     **只是分析用的坐标去重，不改交付件拓扑**（AGENTS：已绑权重的件禁止焊）。
     """
+    if topo is not None and weld:
+        return _cloud_from_topo(topo)
     nv, (xs, ys, zs), faces, remap, weld_nv = load_obj_faces(path)
     if not weld:
         P = np.stack([np.asarray(xs, dtype=np.float64),
@@ -146,7 +176,7 @@ def _comp_ids(P, faces):
     return components(len(P), edges)
 
 
-def stray_mask(P, faces, size_pct=0.5, dist_factor=0.6):
+def stray_mask(P, faces, size_pct=0.5, dist_factor=0.6, comp_ids=None):
     """返回 (keep 全长度 bool, 读数)：剔掉「又小又远」的碎屑壳，保留贴在身上的小壳。
 
     为什么不用最大壳（2026-12-01 实测推翻自己）：和服/长发件焊后仍只有 42 块，
@@ -154,7 +184,7 @@ def stray_mask(P, faces, size_pct=0.5, dist_factor=0.6):
     身高读成 0.54~0.64m、矢状面拟合废掉。人物件的正确口径是「整件减去飞出去的小碎片」。
     返回 mask 而不是子数组：面索引必须继续指向原始顶点表（joint_loops 靠它数环）。
     """
-    ids, ncomp = _comp_ids(P, faces)
+    ids, ncomp = comp_ids if comp_ids is not None else _comp_ids(P, faces)
     counts = np.bincount(ids, minlength=ncomp)
     cen = np.zeros((ncomp, 3))
     for d in range(3):
@@ -185,7 +215,13 @@ def up_frame(P):
     return up, hor, float(ext[up]), ext
 
 
-def _sub(P, cap):
+def _thin(P, cap):
+    """按整数步长抽稀，结果可能**少于** cap；这是镜像判据的采样口径，不是精确配额。
+
+    不改成 np.linspace(cap)：2026-12-06 在 98 件上对拍，真 cap 会让所有件的
+    mirror_iou 系统性升高（20k→26k 点，体素占用更满），10 件 verdict 翻转；
+    阈值是按当前抽稀密度标定的，换采样必须先重标阈值。
+    """
     return P if len(P) <= cap else P[:: len(P) // cap + 1][:cap]
 
 
@@ -210,9 +246,23 @@ def _iou_mirror(Pc, n, p, upv, cell, off=0.0):
     n2 = int(i2.max()) + 1
     keys = (i0 * n1 + i1) * n2 + i2
     mirror = (i0m * n1 + i1) * n2 + i2
+    # 稠密占用与 np.unique(keys) 的集合语义完全一致，但省掉每轮排序；
+    # 98 件实测体素网格最大 76x60x65（29.6 万），比点集去重快约一倍。
+    # 极端长条件回退到稀疏集合，避免 n0*n1*n2 爆内存。
+    size = n0 * n1 * n2
+    if size <= 8_000_000:
+        occ = np.zeros(size, dtype=bool)
+        occ_m = np.zeros(size, dtype=bool)
+        occ[keys] = True
+        occ_m[mirror] = True
+        na = int(np.count_nonzero(occ))
+        nb = int(np.count_nonzero(occ_m))
+        inter = int(np.count_nonzero(occ & occ_m))
+        return float(inter) / float(na + nb - inter)
     a = np.unique(keys)
     b = np.unique(mirror)
-    return float(len(np.intersect1d(a, b))) / float(len(np.union1d(a, b)))
+    inter = int(np.intersect1d(a, b, assume_unique=True).size)
+    return float(inter) / float(a.size + b.size - inter)
 
 
 def mirror_fit(P, up, hor, H, cell_div=64):
@@ -222,7 +272,7 @@ def mirror_fit(P, up, hor, H, cell_div=64):
     IoU 整体压低，所以判「有没有矢状面」要看**峰值/谷值对比度** `iou_contrast`，
     而不是 IoU 本身。对比度 ≈1 = 这件东西根本没有左右对称（侧身/抬手/单肩带）。
     """
-    Ps = _sub(P, 26000)
+    Ps = _thin(P, 26000)
     c = Ps.mean(0)
     Pc = Ps - c
     e_a = np.zeros(3); e_a[hor[0]] = 1.0
@@ -378,20 +428,20 @@ def decide(P, up, hor, H, fit, cues):
     }
 
 
-def _body_mask(P, faces, mode):
+def _body_mask(P, faces, mode, comp_ids=None):
     """mode: strays（默认，剔离群碎屑）| main_shell（单体件）| all（整云）。返回 (keep, 读数)。"""
     if mode == "all" or not faces:
         return np.ones(len(P), dtype=bool), {"comps": 0, "mode": "all", "stray_comps": 0,
                                              "stray_pts": 0, "pts_kept_pct": 100.0, "main_pct": 100.0}
     if mode == "main_shell":
-        ids, ncomp = _comp_ids(P, faces)
+        ids, ncomp = comp_ids if comp_ids is not None else _comp_ids(P, faces)
         counts = np.bincount(ids)
         big = int(np.argmax(counts))
         return (ids == big), {"comps": int(ncomp), "mode": "main_shell", "stray_comps": 0,
                               "stray_pts": int((ids != big).sum()),
                               "pts_kept_pct": round(100.0 * counts[big] / max(1, len(P)), 1),
                               "main_pct": round(100.0 * counts[big] / max(1, len(P)), 1)}
-    keep, st = stray_mask(P, faces)
+    keep, st = stray_mask(P, faces, comp_ids=comp_ids)
     return keep, dict(st, mode="strays", main_pct=100.0)
 
 
@@ -400,17 +450,34 @@ def _body(P_all, faces, mode):
     return P_all[keep], st
 
 
-def analyze(path, in_blender=False, mode="strays", render_dir=None, tag=None):
-    """OBJ/GLB 路径 → 判据 dict（纯 Python；`--in-blender` 时跑导入后的世界坐标）。"""
+def analyze(path, in_blender=False, mode="strays", render_dir=None, tag=None, cloud=None,
+            return_geom=False):
+    """OBJ/GLB 路径 → 判据 dict（纯 Python；`--in-blender` 时跑导入后的世界坐标）。
+
+    cloud=(P_all, faces, weld) 可复用调用方已读好的点云；None 时按路径自读。
+    return_geom=True 时额外挂 `_geom`（本体点/keep/up/fit 等），供 joint_loops 复用；
+    默认不挂，输出契约不变。
+    """
     if in_blender:
         return _analyze_blender(path, mode, render_dir, tag)
     is_glb = path.lower().endswith((".glb", ".gltf"))
     try:
-        P_all, faces, weld = load_glb_cloud(path) if is_glb else load_cloud(path)
+        P_all, faces, weld = cloud if cloud is not None else (
+            load_glb_cloud(path) if is_glb else load_cloud(path))
+        weld = dict(weld)
+        _comp_ids = weld.pop("_comp_ids", None)
     except Exception as e:
-        return {"ok": False, "reason": f"读取失败（{type(e).__name__}: {e}）"
+        # 2026-12-06（docs/1043）：读不出 = **没判**，不是「判了但朝向不合格」。
+        # 拆前统一走 ok=False → rc=1（跑过有违规），聚合层会把「文件坏了」写成「朝向往负」。
+        return {"ok": False, "refused": True,
+                "reason": f"读取失败（{type(e).__name__}: {e}）"
                 + ("；GLB 读不出可用 --in-blender" if is_glb else "")}
-    P, shells = _body(P_all, faces, mode)
+    if len(P_all) == 0:
+        # 「解析成功但一个顶点都没有」= 不像模型文件（空工件 / 写坏了），按没判处理。
+        return {"ok": False, "refused": True,
+                "reason": f"文件里没有顶点（{os.path.basename(path)}，解析出 0 点）——这不是一件模型"}
+    keep, shells = _body_mask(P_all, faces, mode, comp_ids=_comp_ids)
+    P = P_all[keep]
     if len(P) < 500:
         return {"ok": False, "reason": f"本体点太少（{len(P)}，剔屑后占 {shells.get('pts_kept_pct')}%）"}
     up, hor, H, _ext = up_frame(P)
@@ -420,6 +487,9 @@ def analyze(path, in_blender=False, mode="strays", render_dir=None, tag=None):
     out["frame"] = "glb-world" if is_glb else "file"
     out["cloud"] = {"total_pts": int(len(P_all)), "body_pts": int(len(P)), **shells, **weld}
     out["note"] = "白模网格几何判据；绑骨后用 facing.py 的骨架读数复核（AGENTS：朝向不靠眼睛）"
+    if return_geom:
+        out["_geom"] = {"P_all": P_all, "faces": faces, "weld": weld, "keep": keep,
+                        "P": P, "up": up, "hor": hor, "H": H, "fit": fit, "shells": shells}
     return out
 
 
@@ -619,7 +689,9 @@ def _via_blender(src, extra):
         if ln.strip().startswith("{"):
             return json.loads(ln.strip())
     tail = "\n".join((p.stdout or "").splitlines()[-8:])
-    return {"ok": False, "reason": f"blender 未产出结果（rc={p.returncode}）\n{tail}"}
+    # blender 没产出结果同样是「没判」，不是「判不合格」——rc 交给 2，别混进违规桶。
+    return {"ok": False, "refused": True,
+            "reason": f"blender 未产出结果（rc={p.returncode}）\n{tail}"}
 
 
 def main(argv=None):
@@ -654,6 +726,8 @@ def main(argv=None):
         print(render(r))
         for p in r.get("renders", []):
             print("图        :", p)
+    if r.get("refused"):
+        return 2                       # 拒绝执行：输入读不出/工具没产出，没形成判据
     return 0 if r.get("ok") else 1
 
 

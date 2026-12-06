@@ -1,0 +1,89 @@
+{
+ "rev": 1,
+ "thresholds": {
+  "max_share": 0.4,
+  "min_cov": 0.99,
+  "min_move_mm": 2.0,
+  "min_moved_verts": 20,
+  "max_owner": 0.3,
+  "probe_deg": 20.0
+ },
+ "g1": {
+  "verdict": "FAIL",
+  "max_share": 0.5248,
+  "parts": 50,
+  "verts": 25429
+ },
+ "g2": {
+  "verdict": "OK",
+  "coverage": 1.0,
+  "worst": null
+ },
+ "g3": {
+  "verdict": "OK",
+  "moves": {
+   "DEF-upper_arm.L": {
+    "max_mm": 27.58,
+    "n_moved": 4316
+   },
+   "DEF-upper_arm.R": {
+    "max_mm": 28.83,
+    "n_moved": 3615
+   },
+   "DEF-forearm.L": {
+    "max_mm": 21.32,
+    "n_moved": 3022
+   },
+   "DEF-forearm.R": {
+    "max_mm": 17.44,
+    "n_moved": 2766
+   },
+   "DEF-thigh.L": {
+    "max_mm": 81.08,
+    "n_moved": 5229
+   },
+   "DEF-thigh.R": {
+    "max_mm": 80.69,
+    "n_moved": 5035
+   },
+   "DEF-shin.L": {
+    "max_mm": 39.36,
+    "n_moved": 1205
+   },
+   "DEF-shin.R": {
+    "max_mm": 40.03,
+    "n_moved": 2023
+   },
+   "DEF-spine.006": {
+    "max_mm": 52.72,
+    "n_moved": 9129
+   }
+  },
+  "min_moved_verts": 20,
+  "dead": []
+ },
+ "g4": {
+  "verdict": "OK",
+  "owner": 0.2013,
+  "top": [
+   [
+    "DEF-spine.006",
+    5967.98
+   ],
+   [
+    "DEF-spine.005",
+    2153.67
+   ],
+   [
+    "DEF-shoulder.L",
+    1788.5
+   ]
+  ]
+ },
+ "g5": {
+  "verdict": "OK",
+  "height_m": 0.9995,
+  "bones": []
+ },
+ "verdict": "FAIL"
+}

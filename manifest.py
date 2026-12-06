@@ -19,7 +19,7 @@ import sys
 from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rigcheck_util import resolve, atomic_write_text  # noqa: E402  （读数路径读侧对偶 + 原子写，docs/217 / R43-F3）
+from rigcheck_util import resolve, atomic_write_text, probe_failed_poses, probe_caliber  # noqa: E402  （读数路径读侧对偶 + 原子写，docs/217 / R43-F3）
 
 # asset.json 形态版本（R43-F3）：缺省=0（R43 前的老件）。改结构时 bump 并在读侧做迁移。
 ASSET_SCHEMA = 1
@@ -238,6 +238,8 @@ def _rewrite_preserving(path, mutate):
     txt = json.dumps(doc, ensure_ascii=False, indent=ind or 2).replace("\n", nl)
     if not raw.endswith("\n"):
         txt = txt.rstrip("\r\n")
+    elif not txt.endswith("\n"):
+        txt += nl          # 原本有行尾就保留，否则每次外科补写都多一条「删掉最后换行」的噪声 diff
     _enforce_contract(doc, path, require_full=False)   # 12-05：外科式补写不许把坏形状写深一层
     # R43-F3：原子落盘（原 write 非原子——中途崩会把 asset.json 写成半截）
     atomic_write_text(path, txt, newline="")
@@ -346,6 +348,24 @@ def s3_block(s3):
         "checks": [c for c in (s3.get("checks") or [])
                    if isinstance(c, dict) and c.get("level") != "PASS"],
         "readouts": s3.get("readouts"),
+    }
+
+
+def split_block(sg):
+    """split_gate --out → checks.split（拆件形态门禁的机器证据）。
+
+    为什么进账：`skillxref` ③ 点过名——U1 的拆件门跑完没有落点，等于没跑过；
+    ④ deliver 链不含拆件闸，拆件 FAIL 也照交。冻结 verdict + 统计 + 非 PASS 行，
+    交付台账才能回答「这件到底拆没拆、谁判的」。
+    """
+    codes = [c for c in (sg.get("codes") or [])
+             if isinstance(c, dict) and str(c.get("level", "")).upper() != "PASS"]
+    return {
+        "verdict": sg.get("verdict"),
+        "tool_rev": sg.get("split_gate_rev") or sg.get("rev"),
+        "file": os.path.basename(str(sg.get("file") or "")),
+        "stats": sg.get("stats"),
+        "codes": codes,
     }
 
 
@@ -572,6 +592,21 @@ def _checks_from_probe(probe, src_path):
         ][:6],
         "roll_flags": probe.get("roll_flags", [])[:6],
     }
+    # 新口径判词（2026-12-06）：只在新探针（带 deform_verdict）上写，存量读数不加键——
+    # 老报告没有 p99 全量，凭空补 verdict_* 会让 asset.json 看起来像按新口径重判过。
+    if isinstance(probe.get("deform_verdict"), dict):
+        _dv = probe["deform_verdict"]
+        out["deform_probe"].update({
+            # failed_poses 仍是「任一边超线」的历史口径，下游判 PASS 走 verdict_failed_poses；
+            # 两列并排，口径差（长边/尾部）一眼可见。
+            "verdict_failed_poses": _dv.get("failed_poses"),
+            "verdict_caliber": probe_caliber(probe),
+            "failed_poses_p99": _dv.get("failed_p99"),
+            "failed_poses_spike": _dv.get("failed_spike"),
+            "over_by_obj": _dv.get("over_by_obj") or None,
+            "over_long": _dv.get("over_long"),
+            "over_short": _dv.get("over_short"),
+        })
     # 命名复合姿态（P2）：多骨同时摆，对接 forge 的绑定验收口径。
     # 单独成节，不并进 deform_probe 的 worst（那是单骨扫描）。
     np_runs = [r for r in probe.get("named_poses", []) if "gt_edge" in r]
@@ -647,9 +682,13 @@ def _arg_parser():
     ap.add_argument("--gate")
     ap.add_argument("--probe")
     ap.add_argument("--anim", help="anim_probe.py 输出的 JSON（真实动作逐帧形变）")
+    ap.add_argument("--split", help="split_gate.py --out 的 JSON（拆件形态门禁；"
+                                    "落到 checks.split，deliver 的 1/5 步）")
     ap.add_argument("--s3gate", help="s3gate.py --json 输出的 JSON（S3 白模总判定；"
                     "冻结进 checks.s3gate，让 S4 入口有机器证据「S3 已过」）")
-    ap.add_argument("--bind", default="-", help="ok / no-weights / no-modifier / names-mismatch / -")
+    ap.add_argument("--bind", default="-",
+                    help="ok / no-weights / no-modifier / names-mismatch / na / -；"
+                         "na = 本件不打算绑定（静态展示件/高面数道具），绑定与形变/动作判据不适用")
     ap.add_argument("--outfit", default="",
                     help="多服饰交付：把本次 --blend/--glb/读数写进 "
                          "files.outfits.<服装>，不覆盖顶层主服装指针（docs/715 §四①）")
@@ -668,6 +707,9 @@ def _arg_parser():
     ap.add_argument("--reset-limits", action="store_true",
                     help="显式清空 known_limits 再只写本次 --note"
                          "（默认：--note 为空时保留旧条目，防止重跑洗掉）")
+    ap.add_argument("--backfill-verdict", action="store_true",
+                    help="只往现有 asset.json 的 checks.deform_probe 补新口径判词"
+                         "（p99>门 或 max>2×门，2026-12-06），不重跑探针、不动其它段")
     ap.add_argument("--backfill-over", action="store_true",
                     help="只往现有 asset.json 补 checks.deform_probe.over_total（180），"
                          "不重跑整份 manifest（存量件重跑会改坏 rig.animations 等交付事实）")
@@ -714,9 +756,14 @@ def _verdict(rec, bind_val, probe, anim, checks, kept_deform, kept_anim, kept_an
     只在本次重跑该维度时才写 reasons，避免与「保留的旧 reasons」重复两条措辞（R41 审计）。
     """
     gate_bad = bool(rec and rec.get("verdict") == "FAIL")
+    # bind="na"（静态展示件）：绑定/形变/动作三条判据整体不适用，只留结构闸门。
+    # 不是「绑定算过」——asset.json 里读得到 na，下游据此知道本件从未被绑过。
+    _static = bind_val == "na"
     bind_bad = bind_val in {"no-weights", "no-modifier", "names-mismatch"}
-    probe_bad = (probe.get("failed_poses", 0) > 0
-                 if probe is not None else bool((kept_deform.get("failed_poses") or 0) > 0))
+    # 坏姿态数走读侧唯一实现：新报告用 deform_verdict（p99>gate 或 max>2×gate），
+    # 老报告回落到 failed_poses（任一条边超 gate）。回落不重判——老读数没有 p99 全量。
+    probe_bad = (probe_failed_poses(probe) > 0 if probe is not None
+                 else probe_failed_poses(kept_deform) > 0)
     anim_bad = (bool(anim.get("gate_mm") and any(
                     a["max_mm"] > anim["gate_mm"]
                     for a in checks.get("anim_probe", {}).get("by_action", {}).values()))
@@ -724,6 +771,10 @@ def _verdict(rec, bind_val, probe, anim, checks, kept_deform, kept_anim, kept_an
                     (a.get("max_mm") or 0) > kept_anim_gate
                     for a in (kept_anim.get("by_action") or {}).values()
                     if isinstance(a, dict))))
+    if _static:
+        # 静态展示件：三条绑定侧判据整体不适用（读数仍留在 checks 里，只是不进判词），
+        # 否则一件没有骨架的雕像会永远 BLOCKED。
+        bind_bad = probe_bad = anim_bad = False
 
     if gate_bad or bind_bad:
         status = "BLOCKED"
@@ -743,15 +794,27 @@ def _verdict(rec, bind_val, probe, anim, checks, kept_deform, kept_anim, kept_an
     # PASS_WITH_LIMITS 会变成「有判词却无理由」。只在**本次重跑了 probe** 时写，
     # 沿用旧读数时旧 reasons 由下面的保留逻辑负责，避免同一维度两条措辞。
     if probe_bad and probe is not None:
-        reasons_new.append(
-            f"形变超线：{probe.get('failed_poses') or 0} 个单骨姿态超 gate，"
-            f"明细见 checks.deform_probe")
+        _dv = probe.get("deform_verdict") if isinstance(probe.get("deform_verdict"), dict) else {}
+        _detail = ""
+        if _dv:
+            _detail = (f"（尾线 {_dv.get('failed_p99') or 0} + 尖峰 {_dv.get('failed_spike') or 0}；"
+                       f"旧口径任一边超线会报 {probe.get('failed_poses') or 0}）")
+        if _dv:
+            reasons_new.append(
+                f"形变超线：{probe_failed_poses(probe)} 个单骨姿态判定为坏{_detail}，"
+                f"明细见 checks.deform_probe")
+        else:
+            reasons_new.append(
+                f"形变超线：{probe.get('failed_poses') or 0} 个单骨姿态超 gate，"
+                f"明细见 checks.deform_probe")
     if bind_val == "no-weights":
         reasons_new.append(
             "有顶点带权重的顶点数 < 网格顶点数（check_bind 的 weighted<verts），"
             "明细见 deliver 日志；注意这不等于「全部为空」，GLB 侧以 glb_gate/unweighted_vertices 为准")
     if gate_bad:
         reasons_new.append("GLB 结构性错误，见 checks.glb_gate.findings")
+    if _static:
+        reasons_new.append("静态件（bind=na）：绑定/形变/动作判据不适用，仅结构闸门有效")
     return status, reasons_new
 
 
@@ -807,6 +870,58 @@ def _mode_backfill_over(args, probe):
           f"｜旧 worst[:5] 子集和 {sub}"
           + (f"｜峰值补写 {new.get('peak_mm')}mm @ {new.get('peak_bone')}"
              if new.get("peak_mm") is not None else "｜all_poses 无 max_mm，峰值未补"))
+    raise SystemExit(0)
+
+
+def _mode_backfill_verdict(args, probe):
+    """--backfill-verdict：按新口径（p99>门 或 max>2×门）补写存量 asset.json 的判词。
+
+    与 --backfill-over 同一套身份核对，理由也一样：盘上同轮报告不止一份（丛雨有
+    congyu_deform 与 probe_frame_congyu_sym），只比 poses_run/gate 会拿错轮次。
+    只改四格：verdict_failed_poses / verdict_caliber / failed_poses_p99 / failed_poses_spike；
+    旧的 failed_poses（任一边超线）原样保留——它是历史口径，不是待修的错误。
+    """
+    if probe is None:
+        _die("--backfill-verdict 需要 --probe（真值来自探针 all_poses 全量）")
+    with open(args.out, encoding="utf-8") as f:
+        doc = json.loads(f.read())
+    dp = (doc.get("checks") or {}).get("deform_probe")
+    if not dp:
+        _die(f"{args.out} 没有 checks.deform_probe 段：先跑 deliver 再补")
+    for k in ("armature", "gate_mm", "height_m", "poses_run"):
+        if dp.get(k) is not None and probe.get(k) is not None and dp[k] != probe[k]:
+            _die(f"--probe 与 asset.json 的 {k} 不一致（{probe[k]} vs {dp[k]}）——拒绝补写")
+    rows = probe.get("all_poses") or []
+    if not rows:
+        _die("--probe 的 all_poses 为空：没有全量姿态，补不出判词")
+    _k = worst_fingerprint
+    if dp.get("worst") and _k(dp["worst"]) != _k(probe.get("worst") or []):
+        _die(f"--probe {os.path.basename(args.probe)} 的 worst[:3] 与 asset.json 不一致"
+             f"——不同探针轮次，拒绝混写")
+    g = float(dp.get("gate_mm") or probe.get("gate_mm") or 0)
+    if g <= 0:
+        _die("gate_mm 缺失/非正，无法按新口径重判")
+    fp99 = sum(1 for r in rows if (r.get("p99_mm") or 0) > g)
+    fsp = sum(1 for r in rows if (r.get("max_mm") or 0) > 2 * g)
+    fver = sum(1 for r in rows
+               if (r.get("p99_mm") or 0) > g or (r.get("max_mm") or 0) > 2 * g)
+
+    def _fill(d):
+        p = d["checks"]["deform_probe"]
+        p["verdict_failed_poses"] = fver
+        p["verdict_caliber"] = "p99>gate 或 max>2×gate"
+        p["failed_poses_p99"] = fp99
+        p["failed_poses_spike"] = fsp
+        p["verdict_src_probe"] = os.path.basename(args.probe)   # 出处自证
+        p["verdict_src_generated"] = probe.get("generated")
+        if probe.get("tool_rev"):           # 不写 null：老报告没版本号，别把空键塞进账
+            p["tool_rev"] = probe["tool_rev"]
+
+    _rewrite_preserving(args.out, _fill)
+    new = load(args.out)["checks"]["deform_probe"]
+    print(f"BACKFILL_VERDICT {args.out}：旧口径 {new.get('failed_poses')}/{new.get('poses_run')}"
+          f" → 新口径 {fver}/{new.get('poses_run')}（尾线 {fp99} + 尖峰 {fsp}）"
+          f"｜源 {new.get('verdict_src_probe')}")
     raise SystemExit(0)
 
 
@@ -878,7 +993,8 @@ def _mode_stage(args):
         _die(f"--stage 找不到 asset.json：{args.out}")
     if any((args.blend, args.glb, args.gate, args.probe, args.anim, args.gen,
             args.gen_variant, args.note, args.reset_limits, args.stamp_sha,
-            args.backfill_over, args.ref_view, args.ref_art, args.primary_outfit)):
+            args.backfill_over, args.backfill_verdict, args.ref_view, args.ref_art,
+            args.primary_outfit)):
         _die("--stage 只改阶段键，不与其他写参数同用"
                          "（整份重建请随后单独跑一次 --stage）")
     outfit = (args.outfit or "").strip()
@@ -915,8 +1031,8 @@ def _mode_stage_gen(args):
         _die(f"--stage-gen 找不到 asset.json：{args.out}")
     if any((args.blend, args.glb, args.gate, args.probe, args.anim, args.gen,
             args.gen_variant, args.note, args.reset_limits, args.stamp_sha,
-            args.backfill_over, args.ref_view, args.ref_art, args.primary_outfit,
-            args.stage)):
+            args.backfill_over, args.backfill_verdict, args.ref_view, args.ref_art,
+            args.primary_outfit, args.stage)):
         _die("--stage-gen 只改阶段键，不与其他写参数同用"
                          "（整份重建请随后单独跑一次）")
 
@@ -1023,6 +1139,7 @@ def main():
                 ("--note", args.note),
                 ("--reset-limits", args.reset_limits), ("--gen", args.gen),
                 ("--gen-variant", args.gen_variant), ("--backfill-over", args.backfill_over),
+                ("--backfill-verdict", args.backfill_verdict),
                 ("--stamp-sha", args.stamp_sha), ("--source", args.source),
             ) if val
         ]
@@ -1036,6 +1153,7 @@ def main():
     probe = load(args.probe)
     anim = load(args.anim)
     s3g = load(args.s3gate)
+    sgd = load(args.split)
 
     # probe/anim 报告的必需字段护栏（R15-F9 收尾）：探针顶层字段全走 .get() 容错，
     # 探针改字段名 → 这里读出 None/0 → asset.json 静默缺块（gate 段早有 raise 护栏，这两段没有）。
@@ -1048,8 +1166,11 @@ def main():
         "--anim": ("--anim", anim, ("armature", "gate_mm", "frames")),
         # R41-F2：s3gate 的判定/读数口径变了而这里照抄 None = 冻结一份查不出的假证据。
         "--s3gate": ("--s3gate", s3g, ("file", "src_sha", "s3gate_rev", "verdict", "rc", "checks")),
+        # split_gate 的 verdict/stats 是 checks.split 的全部信息，缺了就冻结一份查不出的证据
+        "--split": ("--split", sgd, ("verdict", "stats")),
     }
-    _REQ_PATHS = {"--probe": args.probe, "--anim": args.anim, "--s3gate": args.s3gate}
+    _REQ_PATHS = {"--probe": args.probe, "--anim": args.anim, "--s3gate": args.s3gate,
+                  "--split": args.split}
     for flag, doc_json, required in _REQUIRED.values():
         if doc_json is None:
             continue
@@ -1092,6 +1213,9 @@ def main():
     # 所以这里只动一个键，并保持原缩进与行尾，diff 才看得清是补数还是改版。
     if args.backfill_over:
         _mode_backfill_over(args, probe)
+
+    if args.backfill_verdict:
+        _mode_backfill_verdict(args, probe)
 
     # --stamp-sha：只给现有 asset.json 补交付件指纹（存量 8 件当年没记，判据只能靠会被
     # doctor 重算的 backup_manifest）。诚实标注基线建于此刻：sha_src="stamped" + 时刻，
@@ -1181,6 +1305,7 @@ def main():
             ("--probe", args.probe), ("--anim", args.anim), ("--note", args.note),
             ("--reset-limits", args.reset_limits), ("--gen", args.gen),
             ("--gen-variant", args.gen_variant), ("--backfill-over", args.backfill_over),
+                ("--backfill-verdict", args.backfill_verdict),
             ("--stamp-sha", args.stamp_sha), ("--source", args.source),
             ("--outfit", args.outfit), ("--primary-outfit", args.primary_outfit),
         ) if val
@@ -1321,6 +1446,8 @@ def main():
     # 与 glb_gate 同款），status 即可比对版本、点名未固化件。
     if s3g:
         checks_new["s3gate"] = s3_block(s3g)
+    if sgd:
+        checks_new["split"] = split_block(sgd)
 
     checks_new.update(_checks_from_probe(probe, args.probe))
     checks_new.update(_checks_from_anim(anim))

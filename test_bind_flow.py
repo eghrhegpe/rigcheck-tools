@@ -1,0 +1,91 @@
+# -*- coding: utf-8 -*-
+"""test_bind_flow.py — 编排流的拒跑判据与清单指纹（docs/1003 §十四）
+
+纯函数，不开 Blender：`_looks_split` 只吃「有 .data.vertices 的对象」，
+`_sha256` 只吃文件；这两条是「宁可拒跑，不产错件」的全部依据。
+"""
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import bind_flow as f  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio  # noqa: E402
+
+ensure_utf8_stdio()
+
+
+class _V:
+    def __init__(self, n):
+        self.n = n
+
+    def __len__(self):
+        return self.n
+
+
+class _O:
+    """假对象：只要 .data.vertices 的 len。"""
+
+    def __init__(self, n):
+        self.data = type("D", (), {"vertices": _V(n)})()
+
+
+def test_whole_model_is_not_split():
+    """整模：1 件、25,901 顶点 → 不是拆过的。"""
+    assert f._looks_split([_O(25901)], 25901) is False
+
+
+def test_split_output_is_detected():
+    """丛雨拆完：48 件、最大件 5,546 / 25,901 ≈ 21% → 必须判「已拆」。"""
+    parts = [_O(5546)] + [_O((25901 - 5546) // 47)] * 47
+    assert f._looks_split(parts, 25901) is True
+
+
+def test_single_small_mesh_not_flagged():
+    """只有一件但很小（比如只剩一个裙片）——不是「已拆」，别乱拒，交给下限检查。"""
+    assert f._looks_split([_O(500)], 500) is False
+
+
+def test_boundary_sixty_percent():
+    """60% 是判据线：59% 算拆过、61% 不算（严格小于才拒）。"""
+    assert f._looks_split([_O(590), _O(410)], 1000) is True
+    assert f._looks_split([_O(610), _O(390)], 1000) is False
+
+
+def test_parse_defrig_both_sides():
+    assert f.parse_defrig("L=cloth_top_03,R=cloth_top_04") == {
+        "L": "cloth_top_03", "R": "cloth_top_04"}
+
+
+def test_parse_defrig_needs_both_sides():
+    assert f.parse_defrig("L=cloth_top_03") is None      # 只有一侧 → 拒
+    assert f.parse_defrig("cloth_top_03,cloth_top_04") is None
+    assert f.parse_defrig("") is None
+    assert f.parse_defrig("L=,R=x") is None
+
+
+def test_sha_is_stable_and_short():
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "a.bin")
+        with open(p, "wb") as fh:
+            fh.write(b"x" * 5000)
+        a, b = f._sha256(p), f._sha256(p)
+        assert a == b and len(a) == 16
+        with open(p, "ab") as fh:
+            fh.write(b"y")
+        assert f._sha256(p) != a      # 改一个字节就变，清单才拦得住「拿错文件」
+
+
+def main() -> int:
+    fns = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
+    for fn in fns:
+        fn()
+        print(f"ok  {fn.__name__}")
+    print(f"\nbind_flow 判据 {len(fns)} 项全过")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

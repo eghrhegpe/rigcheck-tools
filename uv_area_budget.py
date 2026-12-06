@@ -201,7 +201,7 @@ def main():
 
     verts, vts, faces = parse_obj(src)
     if not vts:
-        print("没有 vt：这个文件没有 UV，先展 UV（见 .agents/skills/3d-asset-pipeline/references/s3.5-uv.md）")
+        print("没有 vt：这个文件没有 UV，先展 UV（见 .agents/skills/3d-asset-pipeline/references/s4a-smart-uv.md）")
         return 1
 
     n_v, _coords, _fs, remap, n_weld = rigcheck_util.load_obj_faces(src)

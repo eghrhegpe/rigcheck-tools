@@ -17,15 +17,15 @@
   · 判据不维护副本：直接调 `status_scan._mesh_files`。R38-F68 的教训是副本会悄悄漂，
     此处实测到了：副本 S4 在服装层 case 上给 0，生产给 2（docs/713 B 方案进生产后
     副本没跟进）——留副本就是留一个测不到生产的假测试。
-  · 合成脏结构 8 case，逐 case 断言**命中文件集合**（不只个数）。个数相同但收错文件
+  · 合成脏结构 9 case，逐 case 断言**命中文件集合**（不只个数）。个数相同但收错文件
     （例如把 `_split/arms` 换成 `_split/face`）也能抓到。
 
 口径本身怎么裁（逐服装层 / 逐资产求和 / 只认标准选项目录）另案，见台账 R42-F3 挂起项；
 在裁定前本文件不声称「整模变体数」这一语义，只声称「生产的输入侧 obj 发现口径符合下列
-8 种结构事实」。
+9 种结构事实」。
 
 用法：
-    python _rigcheck\\test_variant_scan.py              # 8 case 判定，任一不过 rc=1
+    python _rigcheck\\test_variant_scan.py              # 9 case 判定，任一不过 rc=1
     python _rigcheck\\test_variant_scan.py --verbose    # 打印每 case 命中文件
     python _rigcheck\\test_variant_scan.py --selfcheck  # 把首个 case 真值 +1，应 rc=1（测测试非空转）
 """
@@ -101,6 +101,13 @@ CASES: dict[str, tuple[list[str], list[str]]] = {
          "居家服/生成源（t）/智能网格/full.obj"],
         ["居家服/生成源（t）/智能网格/full.obj"],
     ),
+    # I：服装层只靠 `参考图` 认出来，生成源是空的，层根下还有件散件。
+    #    钉「服装层身份按**目录名**判，不靠同后缀文件出现在哪些子目录反推」——
+    #    2026-12-06 一资产一趟盘的首版正是反推，此处 0→1 静默多收，本 case 拦住。
+    "I 空生成源服装层": (
+        ["服装甲/参考图/", "服装甲/生成源（t）/", "服装甲/散件.obj"],
+        [],
+    ),
 }
 
 
@@ -108,6 +115,9 @@ def _mk_tree(base: Path, files: list[str]) -> Path:
     a = base / "测试资产"
     for rel in files:
         fp = a / rel
+        if rel.endswith("/"):            # 只建目录（案例要「空的 生成源」这种结构）
+            fp.mkdir(parents=True, exist_ok=True)
+            continue
         fp.parent.mkdir(parents=True, exist_ok=True)
         fp.write_text("o", encoding="utf-8")
     return a

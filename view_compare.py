@@ -44,6 +44,7 @@ import obj_facing                     # noqa: E402  无骨架白模几何朝向�
 import render_common                  # noqa: E402  渲染口径单源（灰模/带材质/相机/像素）
 from rigcheck_util import argv_after_ddash, ensure_utf8_stdio  # noqa: E402
 import riglib                         # noqa: E402  import_model 唯一实现
+from riglib import static_bbox as mesh_bbox  # noqa: E402  rest 包围盒唯一实现
 
 ensure_utf8_stdio()
 
@@ -82,18 +83,6 @@ def collect_models(a):
     return out
 
 
-def mesh_bbox(objs):
-    lo = Vector((1e9, 1e9, 1e9))
-    hi = Vector((-1e9, -1e9, -1e9))
-    for ob in objs:
-        for c in ob.bound_box:
-            w = ob.matrix_world @ Vector(c)
-            for i in range(3):
-                lo[i] = min(lo[i], w[i])
-                hi[i] = max(hi[i], w[i])
-    return lo, hi
-
-
 def detect_front(scene, override):
     """返回 (front_dir, side_dir, back_dir, source)。朝向不硬编码。"""
     front_dir, side_dir, back_dir = (0, -1, 0), (1, 0, 0), (0, 1, 0)
@@ -112,16 +101,8 @@ def detect_front(scene, override):
     arms = [ob for ob in scene.objects if ob.type == "ARMATURE"]
     if arms:
         arm = max(arms, key=lambda o: len(o.data.bones))
-        try:
-            info = facing_mod.detect_facing(arm)
-        except Exception as e:
-            info = {"ok": False, "reason": f"判据异常: {e}"}
+        front_dir, side_dir, back_dir, fsrc, info = facing_mod.front_frame(arm)
         if info.get("ok"):
-            f = info["facing_vec"]
-            front_dir = (float(f[0]), float(f[1]), 0.0)
-            side_dir = (-front_dir[1], front_dir[0], 0.0)
-            back_dir = (-front_dir[0], -front_dir[1], 0.0)
-            fsrc = f"rig({info['facing']} via {info['toe_bone']})"
             return front_dir, side_dir, back_dir, fsrc
         print("FACING 骨架判不出: " + str(info.get("reason", info)))
     else:

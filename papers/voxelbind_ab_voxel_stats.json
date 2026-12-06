@@ -1,0 +1,14 @@
+{
+  "voxel_m": 0.01,
+  "shape": [
+    71,
+    42,
+    105
+  ],
+  "occupied": 29264,
+  "bones": 39,
+  "verts_written": 25429,
+  "pow": 3.0,
+  "max_inf": 4,
+  "blend": "/tmp/vb_uni.blend"
+}

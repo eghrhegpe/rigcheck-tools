@@ -156,11 +156,11 @@ class TestS3GateVerdicts(unittest.TestCase):
 
 
 class TestPartPeekRevUnchanged(unittest.TestCase):
-    """P0/P2 只是收口：TOOL_REV 不许动（动了 = 判据变更，存量 parts.json 全部要打新鲜度标记）。"""
+    """TOOL_REV 只在判据真改时 +1，并留住原因；随便动 = 存量 parts.json 全被打过期。"""
 
     def test_tool_rev_stable(self):
         import part_peek
-        self.assertEqual(part_peek.TOOL_REV, 1)
+        self.assertEqual(part_peek.TOOL_REV, 2)  # 2 = sheet 换厚度口径，docs/1058
 
 
 if __name__ == "__main__":

@@ -25,6 +25,7 @@ import sys, os, json, struct, math
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import glbchunk  # noqa: E402  （容器+accessor 唯一实现，R9-F5/R16-F7）
 import rigcheck_util  # noqa: E402  （sys.path 已含本目录：UTF-8 stdio 兜底）
+from mesh_topo import lazy_union_find  # noqa: E402  UV 岛并查集（角键惰性建根）
 
 rigcheck_util.ensure_utf8_stdio()
 
@@ -39,7 +40,8 @@ def load_glb(path):
     try:
         return glbchunk.load(path)
     except (OSError, ValueError) as e:
-        raise SystemExit(f"不是 GLB: {path}（{e}）")
+        print(f"不是 GLB: {path}（{e}）", file=sys.stderr)
+        raise SystemExit(2)
 
 
 # JPEG SOF0..SOF15（单色/逐行/渐进都算），但要剔掉夹在中间的 DHT(C4)/JPG(C8)/DAC(CC)
@@ -158,7 +160,7 @@ def grade(m):
 
     **为什么要拆**：旧 verdict 只由「岛数>200」一个条件决定，存量 16 份读数 100% 输出同一句
     「岛数超标 → 只可结构型平涂, 禁采样型取色」——页面上等于零信息，而且它对**已经带着生成端贴图的交付件**
-    喊「禁采样」，是一件我们根本不做的事（贴图由生成端/S3.5b 提供，本地不取色）。三问各管一个决定，互不覆盖：
+    喊「禁采样」，是一件我们根本不做的事（贴图由生成端/S5a 提供，本地不取色）。三问各管一个决定，互不覆盖：
 
       method  = 岛数 vs 闸门 → 只回答「本地能不能采样取色」，不评价好坏；
       quality = 会糊岛的**面积**（不是岛数）→ 回答「观感要不要修 / 写不写 known_limits」；
@@ -171,7 +173,7 @@ def grade(m):
 
     # —— 问一：归属与方法（岛数）——
     if m.get("vt", 0) == 0:
-        out["method"], out["method_code"] = "零 UV → 当前件无 UV 可采样；单网格走 S3.5a 网页 Smart UV（Save 后导出），拆分件直接 S3.5b（602/730）", "NO_UV"
+        out["method"], out["method_code"] = "零 UV → 当前件无 UV 可采样；单网格走 S4a 网页 Smart UV（Save 后导出），拆分件直接 S5a（602/730）", "NO_UV"
     elif m["islands"] > rigcheck_util.UV_ISLAND_GATE:
         out["method"], out["method_code"] = (
             f"岛数 {m['islands']} > {rigcheck_util.UV_ISLAND_GATE}：本地采样型取色（立绘投影/岛均值/反投烘）禁做"
@@ -197,7 +199,7 @@ def grade(m):
         if m.get("spread_x", 0) > rigcheck_util.UV_SPREAD_X_WARN and out["quality_code"] != "BLUR_MAJOR":
             out["quality"] += f"；极差 {m['spread_x']}× >{rigcheck_util.UV_SPREAD_X_WARN} → 局部糊/过密并存，反投不可"
     else:
-        out["quality"], out["quality_code"] = "无贴图 → 密度不可算（贴图由生成端/S3.5b 提供，602）", "NO_TEX"
+        out["quality"], out["quality_code"] = "无贴图 → 密度不可算（贴图由生成端/S5a 提供，602）", "NO_TEX"
 
     # —— 问三：成本（draw call vs 显存，两笔分开说）——
     nm, tex = m.get("materials", 0), m.get("total_texels", 0)
@@ -264,18 +266,7 @@ def main(path, json_out=None, uvmap_out=None, uvmap_size=1024):
         mat_tex[mi] = tex_sizes.get(bt.get("index"), (0, 0)) if bt else (0, 0)
 
     # 岛定义: uv 顶点 = (位置, UV坐标) 都相同; 三角形三个角点相连 → 面邻接的并查集
-    parent = {}
-
-    def find(x):
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-
-    def union(a, b):
-        ra, rb = find(a), find(b)
-        if ra != rb:
-            parent[ra] = rb
+    find, union, count_roots = lazy_union_find()
 
     uv_area_sum = 0.0
     dens = []  # px/m
@@ -362,7 +353,7 @@ def main(path, json_out=None, uvmap_out=None, uvmap_size=1024):
                 key = ((round(p[0], 5), round(p[1], 5), round(p[2], 5)),
                        (round(uv[2 * k], 5), round(uv[2 * k + 1], 5)))
                 i = uvid.setdefault(key, len(uvid))
-                parent.setdefault(i, i)
+                find(i)          # 建根（懒并查集里 find 会 setdefault）
                 return i
             for a, b, c in tris:
                 u0, v0 = uv[2 * a], uv[2 * a + 1]
@@ -400,7 +391,7 @@ def main(path, json_out=None, uvmap_out=None, uvmap_size=1024):
                 union(ib, ic)
                 union(ia, ic)
 
-    islands = sum(1 for k in parent if find(k) == k)
+    islands = count_roots()
 
     # 岛级密度: 把 uvid 名下的像素/世界面积按岛根归组, 找「会糊」的低密度岛
     isl_px, isl_world, isl_ctr, isl_sz = {}, {}, {}, {}

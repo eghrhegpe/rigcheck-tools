@@ -97,8 +97,14 @@ class Stub:
             if self.crash == "gate":
                 return _proc(cmd, 2, "", "Traceback: simulated glb_gate crash")
             out = _out_of(cmd)
+            # 12-06：validate_ledger 要求 gate 记录带全 geometry/rig 读数（null 会被判不合格）
             out.write_text(json.dumps({"records": [
-                {"file": str(self.glb), "verdict": "PASS", "findings": []}]}), encoding="utf-8")
+                {"file": str(self.glb), "verdict": "PASS", "findings": [],
+                 "vertices": 50, "triangles": 100, "materials": 3, "images": 2,
+                 "height": 1.6, "up_extent": [0.0, 0.0, 1.6],
+                 "skins": 1, "joints": 60, "max_influences": 4,
+                 "weight_sum_range": [1.0, 1.0], "unweighted_vertices": 0,
+                 "animations": [], "morph_targets": 0}]}), encoding="utf-8")
             return _proc(cmd, 0)
         if label in ("glb_probe", "glb_probe.py"):
             is_anim = "--probe" in cmd and cmd[cmd.index("--probe") + 1] == "anim"
@@ -163,8 +169,15 @@ def setup(tmp: Path):
         "anim": reps / "legacy" / f"{asset}_anim.json",
     }
     # 上一轮残留：gate 带哨兵 finding、deform failed_poses=999、anim action=stale_action
+    # 12-06：validate_ledger 收紧后，gate 记录必须带全 geometry/rig 读数，
+    # 否则 manifest 固化时 rig.joints=null 直接被判不合格（rc=2，ok 场景也红）
     paths["gate"].write_text(json.dumps({"records": [{
         "file": str(glb.resolve()), "verdict": "PASS",
+        "vertices": 50, "triangles": 100, "materials": 3, "images": 2,
+        "height": 1.6, "up_extent": [0.0, 0.0, 1.6],
+        "skins": 1, "joints": 60, "max_influences": 4,
+        "weight_sum_range": [1.0, 1.0], "unweighted_vertices": 0,
+        "animations": [], "morph_targets": 0,
         "findings": [{"level": "WARN", "code": "STALE_GATE_SENTINEL", "msg": "上轮读数"}]}]}),
         encoding="utf-8")
     paths["bind"].write_text(json.dumps(STALE_BIND), encoding="utf-8")

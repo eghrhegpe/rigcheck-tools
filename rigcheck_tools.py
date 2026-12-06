@@ -104,13 +104,162 @@ TOOLS = {
         "file": "bone_cover.py", "runner": "blender_file", "digest": ("COVER ",),
         "doc": "docs/782", "what": "骨周围有没有皮：方位分桶覆盖率（单层壳也能判）",
     },
+    # ---- 001 手册在用的错绑定位/改权重五件（2026-12-06 从「存量未收编」转正）----
+    "bone_extent": {
+        "file": "bone_extent.py", "runner": "blender_file", "digest": ("MESH ", "far>"),
+        "doc": "001", "what": "每根骨实际占了哪块空间（顶点数 / 离骨轴距离 / 包围盒），改判权重前先看它",
+    },
+    "binding_sanity": {
+        "file": "binding_sanity.py", "runner": "blender_file", "digest": ("主导骨 == 最近骨: ", "BONES (head"),
+        "doc": "001", "what": "权重到底是不是「就近分骨」：主导骨 vs 空间最近骨对照表",
+    },
+    "component_audit": {
+        "file": "component_audit.py", "runner": "blender_file", "digest": ("坏点骨", "块内骨"),
+        "doc": "001", "what": "连通块拆分：错绑的点是成片的还是散点",
+    },
+    "geodesic_bind": {
+        "file": "geodesic_bind.py", "runner": "blender_file", "digest": ("islands=", "孤岛 n="),
+        "doc": "001", "what": "测地线分骨：沿表面距离重分骨 + 孤岛归属 + 接缝平滑（改权重，试验中）",
+    },
+    "fix_weights": {
+        "file": "fix_weights.py", "runner": "blender_file", "digest": ("PAIRS ", "CONFLICT_EDGES"),
+        "doc": "001", "what": "定点修硬分段绑定的交界权重（过渡带，--pairs/--alpha）",
+    },
+    "tex_probe": {
+        "file": "tex_probe.py",
+        "runner": "blender_file",
+        "digest": ("TEX ", "TEX_SUMMARY"),
+        "doc": "808",
+        "what": "blend 里的贴图还在不在（packed 或 size>0）；重导 GLB 前的门禁",
+        "entry": "texprobe",
+    },
+    "tex_link": {
+        "file": "tex_link.py",
+        "runner": "blender_file",
+        "digest": ("TEXLINK ", "save →"),
+        "doc": "809",
+        "what": "按 tripo「贴图生成*」包给材质补 PBR 四通道并打包（默认另存）",
+        "entry": "texlink",
+    },
+    "part_peek": {
+        "file": "part_peek.py", "runner": "python", "digest": ("可疑件", "v="),
+        "doc": "docs/751", "what": "OBJ/GLB 逐件结构：件数/材质/岛/UV（技能包 s3 检查在直调）",
+    },
+    "part_split": {
+        "file": "part_split.py", "runner": "blender_file", "digest": ("SPLIT parts", "→"),
+        "doc": "docs/1003", "what": "按连通壳拆部件件（保权重/UV/材质/父子）+ 长壳刚性回头（长壳绑骨前置）",
+    },
+    "weight_rebind": {
+        "file": "weight_rebind.py", "runner": "blender_file", "digest": ("白名单重绑", "→"),
+        "doc": "docs/1003", "what": "件级骨白名单重绑（逐点按主导骨定侧）+ 归一 + 平滑；报告越区权重",
+    },
+    "bind_flow": {
+        "file": "bind_flow.py", "runner": "blender_file", "digest": ("FLOW ", "FLOW verdict"),
+        "doc": "docs/1003", "what": "一条命令跑完整条绑定链（拆件→按件 reheat→判词），产物带 sha256 清单；输入已拆过则拒跑",
+    },
+    "bind_audit": {
+        "file": "bind_audit.py", "runner": "blender_file", "digest": ("AUDIT ", "VERDICT "),
+        "doc": "docs/1003", "what": "一条命令跑完绑定体检（权重和/串扰/拉伸/头发/归类余量）+ 判词，--shots 只给越线姿态出热力图",
+    },
+    "pose_shot": {
+        "file": "pose_shot.py", "runner": "blender_file", "digest": ("SHEET", "→"),
+        "doc": "docs/1003", "what": "任意骨姿态→正交多视图→一张拼图（行=视角列=状态，首列 rest；无 action 的姿态也看得到）",
+    },
+    "head_follow": {
+        "file": "head_follow.py", "runner": "blender_file", "digest": ("BEFORE", "⇒"),
+        "doc": "docs/1003", "what": "头到底跟不跟颈：读生成器开关 torso[head_follow] 并实测三向判据（颈吃旋转=NECK_EATEN）",
+    },
+    "obj_peek": {
+        "file": "obj_peek.py", "runner": "python", "digest": ("OBJ", "焊"),
+        "doc": "docs/714", "what": "OBJ 焊接三数：顶点/边/碎块（技能包 s3 检查在直调）",
+    },
+    "glb_uv_peek": {
+        "file": "glb_uv_peek.py", "runner": "python", "digest": ("UV", "岛"),
+        "doc": "docs/751", "what": "GLB UV 岛/重叠/缩放（技能包在直调）",
+    },
+    "uv_peek": {
+        "file": "uv_peek.py", "runner": "python", "digest": ("UV", "岛"),
+        "doc": "docs/727", "what": "UV 岛统计：岛数/面积占比/密度（技能包在直调）",
+    },
+    "uv_area_budget": {
+        "file": "uv_area_budget.py", "runner": "python", "digest": ("UV", "预算"),
+        "doc": "docs/727", "what": "UV 面积预算：部件面积占比 vs 配额（技能包 s4a 在直调）",
+    },
+    "glb_texture_peek": {
+        "file": "glb_texture_peek.py", "runner": "python", "digest": ("贴图尺寸", "总 texel="),
+        "doc": "docs/751", "what": "GLB 贴图槽位/尺寸/外链（技能包在直调）",
+    },
+    "ref_audit": {
+        "file": "ref_audit.py", "runner": "python", "digest": ("REF", "参考"),
+        "doc": "docs/775", "what": "参考图审计：分辨率/主体占比/可用性（技能包在直调）",
+    },
+    "long_shell_chain": {
+        "file": "long_shell_chain.py", "runner": "blender_file", "digest": ("[long_shell]", "[chain "),
+        "doc": "docs/173", "what": "下垂长壳自动手术：找壳 + 建 2 级 DEF- 链骨（技能包 u2 在用）",
+    },
+    "fbx_to_obj": {
+        "file": "fbx_to_obj.py", "runner": "blender_file", "digest": ("OBJ", "焊"),
+        "doc": "docs/714", "what": "FBX → 焊后 OBJ（工具链输入，技能包 s2 在用）",
+    },
+    "view_compare": {
+        "file": "view_compare.py", "runner": "blender_file", "digest": ("VIEW", "grid"),
+        "doc": "docs/1022", "what": "多版对比拼图：参考图顶行 + 每版一行（run.py viewcompare）",
+    },
     "split_gate": {
         "file": "split_gate.py", "runner": "blender_file", "digest": ("件数", "判词"),
-        "doc": "docs/1018", "what": "拆件门禁：六条判据任一 ERROR 即非零退出（G1–G6）",
+        "doc": "docs/793", "what": "拆件门禁：六条判据任一 ERROR 即非零退出（G1–G6）",
+    },
+    "skill_cmd_check": {
+        "file": "skill_cmd_check.py", "runner": "python", "digest": ("C1", "C2", "判词"),
+        "doc": "docs/1022", "what": "技能包命令对账：skill 里写的 run.py 子命令与 *.py 是否真的存在",
+    },
+    "ikfk_wire": {
+        "file": "ikfk_wire.py", "runner": "blender_file", "digest": ("WIRE", "VERIFY", "判词"),
+        "doc": "docs/1022", "what": "修控制层空转：FK/IK 成对拷贝去重（FK=1、IK=0）并双模验证",
+    },
+    "test_limb_geom": {
+        "file": "test_limb_geom.py", "runner": "python", "digest": ("判词",),
+        "doc": "docs/1022", "what": "部位探针纯函数判据：侧别/词干/色带/投影/取景（裸 python，9 例）",
+    },
+    "mesh_topo": {
+        "file": "mesh_topo.py", "runner": "none", "digest": (),
+        "doc": "docs/1022", "what": "并查集唯一实现（union_find / component_labels），三处内联收口",
+    },
+    "test_mesh_topo": {
+        "file": "test_mesh_topo.py", "runner": "python", "digest": ("判词",),
+        "doc": "docs/1022", "what": "并查集判据 5 条（同边同根/跨块不并/孤立点/union 返回值）",
+    },
+    "weight_util": {
+        "file": "weight_util.py", "runner": "none", "digest": (),
+        "doc": "docs/1022", "what": "逐顶点权重的唯一读法（主导组 / 链权重和），八处循环收口（dupe_audit 一簇）",
+    },
+    "test_weight_util": {
+        "file": "test_weight_util.py", "runner": "python", "digest": ("判词",),
+        "doc": "docs/1022", "what": "权重读法判据：并列取先出现 / 0 权不算主导 / allow 排除选区组",
+    },
+    "dupe_audit": {
+        "file": "dupe_audit.py", "runner": "python", "digest": (),
+        "doc": "docs/1022", "what": "重复窗口扫描：找出同一段逻辑抄了几份（按 长度×份数 排序，只报候选）",
+    },
+    "mesh_tint": {
+        "file": "mesh_tint.py", "runner": "none", "digest": (),
+        "doc": "docs/1022", "what": "把可疑顶点直接染到网格上（顶点色，sRGB→线性），供各涂色脚本共用",
+    },
+    "test_mesh_tint": {
+        "file": "test_mesh_tint.py", "runner": "python", "digest": ("判词",),
+        "doc": "docs/1022", "what": "顶点色公共件纯函数判据（7 例）",
+    },
+    "limb_geom": {
+        "file": "limb_geom.py", "runner": "none", "digest": (),
+        "doc": "docs/1022", "what": "部位探针纯函数唯一实现（不 import bpy，可单测）",
+    },
+    "limb_probe": {
+        "file": "limb_probe.py", "runner": "blender_file", "digest": ("DISP", "MODE", "CONTAM", "判词"),
+        "doc": "docs/1022", "what": "肢体件特写探针：只动一根骨、只框这段、出静息/摆后/差异三联图",
     },
     "split_audit": {
         "file": "split_audit.py", "runner": "blender_file", "digest": ("SPLIT ",),
-        "doc": "docs/789", "what": "拆没拆件：对象数/材质数/最大连通壳占比",
+        "doc": "docs/793", "what": "拆没拆件：对象数/材质数/最大连通壳占比",
     },
     "bone_solid": {
         "file": "bone_solid.py", "runner": "blender_file", "digest": ("SOUP ", "BONE ", "SOLID "),
@@ -209,6 +358,44 @@ TOOLS["gen3d_drive"] = {"file": "gen3d_drive.py", "runner": "blender_script",
 # 既然改成 Blender 语义，就别让它留在 CLI 表里自相矛盾
 _BUCKET_CLI_12_05.pop("gen3d_drive", None)
 
+# ── 12-06：判据判别力体检（docs/738 的可复算版）──────────────────────────────
+# 只读 reports/*.json，不开 Blender、不读资产字节：审的是「已落盘的判断分不分得开」。
+# 走 raw 通用启动器，不单独占子命令（它是体检，不是闸门；同 retire 只报不红）。
+TOOLS["discrim_power"] = {"file": "discrim_power.py", "runner": "py", "digest": None,
+                          "entry": "raw",
+                          "purpose": "判据判别力：命中率/饱和/结构死字段（哪条判据真能分辨两件资产）"}
+TOOLS["verdict_audit"] = {"file": "verdict_audit.py", "runner": "py", "digest": None,
+                          "entry": "raw",
+                          "purpose": "首屏判定出口体检：每条 return 有没有真读数/网格反例，同标签几条来路"}
+TOOLS["criterion_probe"] = {"file": "criterion_probe.py", "runner": "py", "digest": None,
+                            "entry": "raw",
+                            "purpose": "判据方向/灵敏度受控扰动标定：已知坏扰动下 worse 该不该亮、剂量是否单调"}
+TOOLS["comment_audit"] = {"file": "comment_audit.py", "runner": "py", "digest": None,
+                          "entry": "raw",
+                          "purpose": "查看器注释体量体检：按文件量注释字数/均长/编号引用，给文本预算一个可复算的口径"}
+TOOLS["comment_prune_py"] = {"file": "comment_prune_py.py", "runner": "py", "digest": None,
+                            "entry": "raw",
+                            "purpose": "Python 注释预算：docstring 只留第一句、整行 # 删掉（指令行保留），只动文本不动代码"}
+TOOLS["comment_prune"] = {"file": "comment_prune.py", "runner": "py", "digest": None,
+                          "entry": "raw",
+                          "purpose": "注释压成「一节一句」：只动文本不动代码，按 spec 保留分节导读与少数硬约束"}
+TOOLS["mesh_view"] = {"file": "mesh_view.py", "runner": "py", "digest": None,
+                      "entry": "raw",
+                      "purpose": "纯 Python 正交着色渲染：无 Blender 时把边界边/非流形边画出来（读数与 obj_peek 同源）"}
+
+TOOLS["bind_views"] = {"file": "bind_views.py", "runner": "blender_file",
+                       "digest": ("TILE", "INDEX", "VIEWS"), "entry": "views",
+                       "purpose": "姿态矩阵×视角×热力 → 一格一标题的对照表（数字只看被问到那格，没问到的靠这张）"}
+TOOLS["repose"] = {"file": "repose.py", "runner": "blender_script",
+                   "digest": ("AUDIT after", "EXPORTED", "MANIFEST"), "entry": "repose",
+                   "purpose": "姿态重生：A 类只拉直骨架（网格/权重哈希断言不变）+ B 类拿无动作 OBJ 重绑"}
+
+
+TOOLS["bind_gate"] = {"file": "bind_gate.py", "runner": "blender_file",
+                      "digest": ("G1 ", "G2 ", "G3 ", "G4 ", "GATE"), "entry": "bindgate",
+                      "purpose": "绑定存在性闸门：G1 最大件占比/G2 heat 覆盖/G3 死骨/G4 单骨占比（抓假绿）"}
+
+
 def tool_file(name: str) -> str:
     """按台账键取文件名；未知键直接 KeyError，逼调用方登记。"""
     return TOOLS[name]["file"]
@@ -221,6 +408,8 @@ def tool_file(name: str) -> str:
 # 校验「probe 在 TOOLS 里 / report 后缀不撞 / manifest_flag 确实在 manifest argparse 中」。
 # 注：bind 不是文件而是 check_bind 的裁决字符串，不走本表（deliver 里单列）。
 DELIVER_CHAIN = [
+    # 拆件闸排第一：`skillxref` ④ 点过名——deliver 链原来不含拆件闸，U1 第 3 步 FAIL 也照交。
+    {"role": "split",  "probe": "split_gate",   "report": "split",  "manifest_flag": "--split"},
     {"role": "gate",   "probe": "glb_gate",     "report": "gate",   "manifest_flag": "--gate"},
     {"role": "deform", "probe": "probe_deform", "report": "deform", "manifest_flag": "--probe"},
     # R21-F2：anim 环权威读数源 = glb_probe --probe anim（交付件是 GLB，blend 侧动作集

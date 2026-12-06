@@ -1,0 +1,82 @@
+# -*- coding: utf-8 -*-
+"""test_comment_budget.py — 查看器注释的"文本预算"（1/10 之后不许再长回去）
+
+背景：查看器的注释曾到 1,545 行 / 86,623 字，平均每段 56 字，183 处引用 docs/编号，
+读者要先读过程史才能看到"这里为什么这样写"。2026-12-06 统一压到"一节一句"：
+总字数 8,664（10%）、编号引用 0、超长块 0。
+
+这个测试只钉"预算"，不钉文风：
+  ① 总注释字数 ≤ 12,000（给新代码留余量，但回不到过去那个体量）
+  ② 不许再出现 docs 编号 / R 系列编号（跨仓会漂移，读者也查不到）
+  ③ 单块 ≤ 100 字（一句话说不完就该写进 docs，不该躺在代码里）
+  ④ 每个文件开头都要有一句自我说明（生成文件除外）
+"""
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import comment_audit as ca  # noqa: E402
+
+FAIL, N = [], [0]
+
+
+def ok(name, cond, extra=""):
+    N[0] += 1
+    if not cond:
+        FAIL.append(f"{name}{('：' + extra) if extra else ''}")
+
+
+rows = [ca.audit_one(p) for p in ca.targets(ca.VIEWER)]
+# 生成文件（readout_contract.js）的头是 toollint 写的合约，不算"手写注释"，超长检查跳过它
+_rows = [r for r in rows if r["file"] != "js/readout_contract.js"]
+tot = {k: sum(r[k] for r in _rows) for k in ("comment_lines", "comment_chars", "refs", "jargon", "long")}
+
+ok("注释总字数 ≤ 12000", tot["comment_chars"] <= 12000, f"现在 {tot['comment_chars']}")
+ok("注释行数 ≤ 400", tot["comment_lines"] <= 400, f"现在 {tot['comment_lines']}")
+ok("不再引用 docs/R 编号", tot["refs"] == 0, f"还有 {tot['refs']} 处")
+ok("没有超过 100 字的注释块", tot["long"] == 0, f"还有 {tot['long']} 块")
+ok("平均每段 ≤ 36 字", tot["comment_chars"] / max(tot["comment_lines"], 1) <= 36,
+   f"现在 {tot['comment_chars'] / max(tot['comment_lines'], 1):.1f}")
+
+with_header = []
+for p in ca.targets(ca.VIEWER):
+    if p.name in ("readout_contract.js", "globals.d.ts"):
+        continue
+    head = next((ln for ln in p.read_text(encoding="utf-8").splitlines() if ln.strip()), "")
+    if p.suffix == ".js" and head.lstrip().startswith(("//", "/*", "import")):
+        pass
+    if p.suffix == ".html":
+        with_header.append(head.lstrip().startswith("<!--"))
+    elif p.suffix == ".css":
+        with_header.append(head.lstrip().startswith("/*"))
+    else:
+        with_header.append(head.lstrip().startswith(("//", "/*")))
+ok("每个文件开头都有一句说明", all(with_header),
+   f"缺头的：{[p.name for p, h in zip([x for x in ca.targets(ca.VIEWER) if x.name not in ('readout_contract.js','globals.d.ts')], with_header) if not h]}")
+
+# ---- 后端：viewer_serve.py（2026-12-06 同口径处理）----
+import ast
+import re
+
+vs_src = (HERE / "viewer_serve.py").read_text(encoding="utf-8")
+vs_tree = ast.parse(vs_src)
+docs = [ast.get_docstring(n, clean=False) for n in ast.walk(vs_tree)
+        if isinstance(n, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
+docs = [d for d in docs if d]
+hash_chars = sum(len(ln) for ln in vs_src.split("\n") if ln.strip().startswith("#"))
+doc_chars = sum(len(d) for d in docs)
+ok("服务文件 docstring ≤ 4000 字（从 15861 压下来）", doc_chars <= 4000, f"现在 {doc_chars}")
+ok("服务文件 # 注释 ≤ 3000 字（从 15324 压下来）", hash_chars <= 3000, f"现在 {hash_chars}")
+ok("服务文件 docstring 都是单行", all("\n" not in d for d in docs),
+   f"还有 {sum(1 for d in docs if chr(10) in d)} 个多行")
+refs = sum(1 for d in docs if re.search(r"docs/\d|R\d+-F", d))
+ok("服务文件只剩模块那句指向 1056", refs <= 1, f"现在 {refs} 处")
+ok("接口清单有落点（docs/1056）", "docs/1056" in docs[0], docs[0][:40])
+
+if FAIL:
+    print("FAIL %d/%d:" % (len(FAIL), N[0]))
+    for f in FAIL:
+        print("  -", f)
+    sys.exit(1)
+print(f"PASS {N[0]} 项（注释 {tot['comment_lines']} 行 / {tot['comment_chars']} 字 / 编号 {tot['refs']}）")

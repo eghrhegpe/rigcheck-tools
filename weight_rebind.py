@@ -1,0 +1,511 @@
+# -*- coding: utf-8 -*-
+"""weight_rebind.py — 件级骨白名单重绑：把 heat 焊到隔壁肢体的权重赶出去
+
+    blender -b x.blend --python weight_rebind.py -- --report [--json r.json]
+    blender -b x.blend --python weight_rebind.py -- --fix --out x.fixed.blend [--smooth 6]
+    blender -b x.blend --python weight_rebind.py -- --reheat --out x.reheat.blend
+
+为什么要有（docs/1003 §十一）：
+  拆件只解决了「壳的归属」，**没解决权重**——拆出来的每件仍背着整模那一次 heat 的遗产。
+  丛雨私服实测（48 件，`head_follow=1` 版）：
+    - 抬**右大臂** 40° → **左腿**走 178.6 mm、边长最坏拉伸 13.6×；腿件顶点最高 74% 权重
+      挂在 `DEF-f_pinky.03.R`——A-pose 手贴腿，热扩散把手指焊到大腿/臀上；
+    - 弯**右手小指** 40° → 左腿 23.4 mm（5.2×）；
+    - 头壳（5,546 顶点）挂 `DEF-breast` 单点 0.26、`DEF-shoulder` 0.73、`DEF-spine.004` 0.68；
+    - 35% 顶点权重和 <0.90（最差 0.428）。Blender 的 armature deform **会自己归一**
+      （某件权重整体乘 0.5，逐点出图 0.0 mm 不变，已实测），本地看不出，
+      导出到 three/Unity 这类不归一的运行时才偏（头壳 653 顶点 >5 mm、max 11.7 mm）。
+
+做法：
+  1. **件级骨白名单**（`zone_bones`，纯函数）：按件名前缀给允许的骨——腿件不许有手指/前臂，
+     头件不许有 breast/shoulder，长发件只留自己那条链 + `DEF-spine.006`；
+  2. 逐顶点留下白名单内的权重，其余丢弃；一个不剩的按「到骨段距离的四次方反比」在允许骨里
+     重建（top 4），避免硬分配出尖刺；
+  3. 归一（和为 1）；
+  4. 可选 Laplacian 权重平滑（`--smooth N`，沿件内边扩散，只抹件内硬缝）。
+
+边界：
+  - 白名单按部位写死（`_ZONE_BONES`），骨架命名认不出时 `zone_bones` 返回 `None` = 该件不动；
+  - 归一会把原资产掩盖住的**髋部硬缝**暴露成更大的边长拉伸（thigh 30° 从 2.8× 到 7.1×），
+    平滑治不动（6 轮 7.1×、15 轮 8.0×），得按件重跑 heat 或手修（`docs/1003 §十一·边界`）；
+  - 只改权重，不动几何/材质/骨架。
+"""
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+try:                      # 纯函数要能被 selftest 导入
+    import bpy           # noqa: F401
+except ModuleNotFoundError:  # pragma: no cover
+    bpy = None
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from rig_profile import (WEIGHT_CUTOFF, WEIGHT_MAX_INFLUENCES,
+                         WEIGHT_OFFZONE_LIFT, WEIGHT_SMOOTH_ITERS)
+from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, write_json  # noqa: E402
+
+ensure_utf8_stdio()
+
+WEIGHT_REBIND_REV = 1
+
+_SPINE = ("DEF-spine", "DEF-spine.001", "DEF-spine.002",
+          "DEF-spine.003", "DEF-spine.004", "DEF-spine.005", "DEF-spine.006")
+
+# 件名前缀 → 允许的骨模板。`{s}` = 左右，**按顶点主导骨的左右定**，不按件名——
+# 丛雨 `leg_L_01`（4,007 顶点）实测横跨 x -0.136…+0.151、主导骨 thigh.L 1,147 / thigh.R 1,147，
+# 是「骨盆 + 两条大腿根」的合壳；只按件名定侧会把右腿强行吸到左大腿骨上。
+_ZONE_BONES = {
+    "leg": (("DEF-thigh.{s}", "DEF-thigh.{s}.001", "DEF-shin.{s}", "DEF-shin.{s}.001",
+             "DEF-foot.{s}", "DEF-toe.{s}", "DEF-pelvis.{s}"),
+            ("DEF-spine", "DEF-spine.001")),
+    "foot": (("DEF-foot.{s}", "DEF-toe.{s}", "DEF-shin.{s}", "DEF-shin.{s}.001"), ()),
+    "arm": (("DEF-shoulder.{s}", "DEF-upper_arm.{s}", "DEF-upper_arm.{s}.001",
+             "DEF-forearm.{s}", "DEF-forearm.{s}.001", "DEF-hand.{s}",
+             "DEF-palm.01.{s}", "DEF-palm.02.{s}", "DEF-palm.03.{s}", "DEF-palm.04.{s}",
+             "DEF-thumb.01.{s}", "DEF-thumb.02.{s}", "DEF-thumb.03.{s}",
+             "DEF-f_index.01.{s}", "DEF-f_index.02.{s}", "DEF-f_index.03.{s}",
+             "DEF-f_middle.01.{s}", "DEF-f_middle.02.{s}", "DEF-f_middle.03.{s}",
+             "DEF-f_ring.01.{s}", "DEF-f_ring.02.{s}", "DEF-f_ring.03.{s}",
+             "DEF-f_pinky.01.{s}", "DEF-f_pinky.02.{s}", "DEF-f_pinky.03.{s}"),
+            ("DEF-spine.003", "DEF-spine.004")),
+    "hand": (("DEF-hand.{s}", "DEF-forearm.{s}", "DEF-forearm.{s}.001",
+              "DEF-palm.01.{s}", "DEF-palm.02.{s}", "DEF-palm.03.{s}", "DEF-palm.04.{s}",
+              "DEF-thumb.01.{s}", "DEF-thumb.02.{s}", "DEF-thumb.03.{s}",
+              "DEF-f_index.01.{s}", "DEF-f_index.02.{s}", "DEF-f_index.03.{s}",
+              "DEF-f_middle.01.{s}", "DEF-f_middle.02.{s}", "DEF-f_middle.03.{s}",
+              "DEF-f_ring.01.{s}", "DEF-f_ring.02.{s}", "DEF-f_ring.03.{s}",
+              "DEF-f_pinky.01.{s}", "DEF-f_pinky.02.{s}", "DEF-f_pinky.03.{s}"),
+             ("DEF-spine.003", "DEF-spine.004")),
+    "head": ((), ("DEF-spine.004", "DEF-spine.005", "DEF-spine.006")),
+    # `DEF-spine.005` 是颈根：交领/立领件会吃到它（`cloth_top_01` 269 顶点实测越区）
+    "cloth_top": (("DEF-breast.{s}", "DEF-shoulder.{s}", "DEF-upper_arm.{s}", "DEF-pelvis.{s}"),
+                  ("DEF-spine.001", "DEF-spine.002", "DEF-spine.003", "DEF-spine.004",
+                   "DEF-spine.005")),
+    # 裙摆只认骨盆 + 大腿：带上 `shin` 会让长裙下半段被小腿拽着走
+    # （芦花 `cloth_long_L_01` 抬腿 30° 实测 4.42× / 99 条边，去掉 shin 后 2.24× / 1 条）
+    "cloth_long": (("DEF-pelvis.{s}", "DEF-thigh.{s}"),
+                   ("DEF-spine", "DEF-spine.001", "DEF-spine.002")),
+    "body": (("DEF-pelvis.{s}", "DEF-breast.{s}"), _SPINE),
+    "hip": (("DEF-pelvis.{s}", "DEF-breast.{s}"), _SPINE),
+}
+
+
+def side_of(part_name: str) -> str:
+    """名字里的左右：`_L_` / `_R_` / 结尾 `_L` / `DEF-x.L.001`。**不按解剖纠正**（资产本身非 canonical）。"""
+    m = re.search(r"[._](L|R)(?:[._]|$)", part_name)
+    return m.group(1) if m else "L"
+
+
+def zone_bones(part_name: str, bone_names, dom_bone: str = "") -> set | None:
+    """件名（+ 可选的主导骨）→ 允许的骨名集合；认不出返回 None（该件不动）。
+
+    纯函数，不碰 bpy。左右优先取 `dom_bone` 的侧（逐点），否则取件名的侧。
+    长发件单独一条：只留「自己那条链 + `DEF-spine.006`」，
+    否则 §十 的收权会被整模 heat 的 thigh/spine 权重稀释回去。
+    """
+    bones = set(bone_names)
+    n = part_name
+    if n.startswith("hair_long"):
+        tag = "DEF-hair_" + n.replace("hair_long", "long")
+        own = {b for b in bones if b.startswith(tag)}
+        return (own | {"DEF-spine.006"}) if own else {"DEF-spine.006"}
+    side = side_of(dom_bone) if re.search(r"[._](L|R)(?:[._]|$)", dom_bone or "") else side_of(n)
+    for pref, (sided, plain) in _ZONE_BONES.items():
+        if n.startswith(pref):
+            out = {t.format(s=side) for t in sided} | set(plain)
+            return {b for b in out if b in bones} or None
+    return None
+
+
+def dominant(groups):
+    """[(骨名, 权重)] → 主导骨名（空则空串）。"""
+    return max(groups, key=lambda t: t[1])[0] if groups else ""
+
+
+def sum_stats(sums) -> dict:
+    """权重和分布（纯列表，selftest 不启 Blender）。"""
+    n = len(sums) or 1
+    return {
+        "verts": len(sums),
+        "min": round(float(min(sums)), 3) if sums else 0.0,
+        "lt_090": round(100.0 * sum(1 for x in sums if x < 0.90) / n, 1),
+        "lt_099": round(100.0 * sum(1 for x in sums if x < 0.99) / n, 1),
+    }
+
+
+def far_ratio(groups, allowed) -> float:
+    """越区权重占比。`groups` = [(骨名, 权重)]，`allowed` = 白名单或 None。"""
+    if allowed is None:
+        return 0.0
+    tot = sum(w for _, w in groups)
+    if tot <= 0:
+        return 0.0
+    return sum(w for n, w in groups if n not in allowed) / tot
+
+
+def _pdist(p, a, b):
+    ab = b - a
+    den = float((ab * ab).sum())
+    t = 0.0 if den < 1e-12 else max(0.0, min(1.0, float(((p - a) * ab).sum()) / den))
+    return float(((p - (a + t * ab)) ** 2).sum()) ** 0.5
+
+
+def _segments(arm):
+    import numpy as np
+    return {b.name: (np.array(b.head_local[:]), np.array(b.tail_local[:])) for b in arm.data.bones}
+
+
+def _pick_arm():
+    import bpy as _b
+    arms = [o for o in _b.data.objects if o.type == "ARMATURE"]
+    return max(arms, key=lambda o: len(o.data.bones)) if arms else None
+
+
+def _meshes():
+    import bpy as _b
+    return [o for o in _b.data.objects
+            if o.type == "MESH" and any(m.type == "ARMATURE" for m in o.modifiers)]
+
+
+def report(arm, meshes, json_path=None) -> dict:
+    seg = _segments(arm)
+    sums_all = []
+    parts = []
+    for o in meshes:
+        piece_none = zone_bones(o.name, seg.keys()) is None
+        sums = [sum(g.weight for g in v.groups) for v in o.data.vertices]
+        sums_all += sums
+        far = tot = 0.0
+        top = (0.0, "")
+        for v in o.data.vertices:
+            gs = [(o.vertex_groups[g.group].name, g.weight) for g in v.groups]
+            wl = None if piece_none else zone_bones(o.name, seg.keys(), dominant(gs))
+            for nm, w in gs:
+                tot += w
+                if wl is not None and nm not in wl:
+                    far += w
+                    if w > top[0]:
+                        top = (w, nm)
+        parts.append({"name": o.name, "verts": len(o.data.vertices),
+                      "offzone_ratio": round(far / tot, 3) if tot else 0.0,
+                      "offzone_top": top[1], "offzone_top_w": round(top[0], 2)})
+    parts.sort(key=lambda d: -d["offzone_ratio"])
+    rep = {"rev": WEIGHT_REBIND_REV, "parts": len(parts),
+           "weight_sum": sum_stats(sums_all),
+           "offzone_parts_gt10pct": sum(1 for d in parts
+                                     if d["offzone_ratio"] > WEIGHT_OFFZONE_LIFT),
+           "worst": parts[:12]}
+    if json_path:
+        write_json(json_path, rep)
+    print(f"件数 {rep['parts']}  权重和 <0.90 的顶点 {rep['weight_sum']['lt_090']}%"
+          f"（最低 {rep['weight_sum']['min']}）")
+    print(f"越区权重 >10% 的件 {rep['offzone_parts_gt10pct']} 个：")
+    for d in parts[:8]:
+        print(f"  {d['name']:18s} v={d['verts']:5d} 越区 {100*d['offzone_ratio']:5.1f}%"
+              f"  最大 {d['offzone_top_w']:.2f}@'{d['offzone_top']}'")
+    return rep
+
+
+def fix(arm, meshes, out_path, smooth=WEIGHT_SMOOTH_ITERS, max_inf=WEIGHT_MAX_INFLUENCES) -> dict:
+    import numpy as np
+    seg = _segments(arm)
+    stat = {"parts": 0, "untouched": 0, "verts": 0, "offzone_verts": 0, "refill": 0}
+    for o in meshes:
+        if zone_bones(o.name, seg.keys()) is None:
+            stat["untouched"] += 1
+            continue
+        stat["parts"] += 1
+        plan = {}
+        for v in o.data.vertices:
+            ws = [(o.vertex_groups[g.group].name, g.weight) for g in v.groups]
+            if not ws:
+                continue
+            wl = zone_bones(o.name, seg.keys(), dominant(ws))
+            keep = [t for t in ws if t[0] in wl]
+            if not keep:
+                p = np.array(v.co[:])
+                cand = sorted(((n, _pdist(p, *seg[n])) for n in wl if n in seg),
+                              key=lambda t: t[1])[:max_inf]
+                if not cand:
+                    keep = [(sorted(wl)[0], 1.0)]
+                else:
+                    inv = [(n, 1.0 / max(d, 0.005) ** 4) for n, d in cand]
+                    s0 = sum(w for _, w in inv) or 1.0
+                    keep = [(n, w / s0) for n, w in inv]
+                stat["refill"] += 1
+            s_new = sum(w for _, w in keep) or 1.0
+            if len(keep) != len(ws):
+                stat["offzone_verts"] += 1
+            plan[v.index] = [(n, w / s_new) for n, w in keep]
+            stat["verts"] += 1
+        for g in o.vertex_groups:
+            g.remove(range(len(o.data.vertices)))
+        cache = {}
+        for vi, lst in plan.items():
+            for n, w in lst:
+                if n not in cache:
+                    cache[n] = o.vertex_groups.get(n) or o.vertex_groups.new(name=n)
+                cache[n].add([vi], min(1.0, w), "REPLACE")
+    if smooth:
+        _smooth_all(meshes, smooth)
+    bpy.ops.wm.save_as_mainfile(filepath=out_path)
+    stat["smooth"] = smooth
+    print(f"白名单重绑 {stat}")
+    print(f"→ {out_path}")
+    return stat
+
+
+def _smooth_all(meshes, iterations):
+    """沿件内边做 Laplacian 权重平滑（`bpy.ops.object.vertex_group_smooth` 在 headless 下 poll 不过）。"""
+    import numpy as np
+    for o in meshes:
+        me = o.data
+        nv, ng = len(me.vertices), len(o.vertex_groups)
+        if nv < 3 or ng == 0 or not len(me.edges):
+            continue
+        W = np.zeros((nv, ng), dtype=np.float32)
+        for v in me.vertices:
+            for g in v.groups:
+                W[v.index, g.group] = g.weight
+        E = np.array([e.vertices[:] for e in me.edges])
+        deg = np.bincount(E[:, 0], minlength=nv) + np.bincount(E[:, 1], minlength=nv)
+        deg[deg == 0] = 1
+        for _ in range(iterations):
+            acc = np.zeros_like(W)
+            np.add.at(acc, E[:, 0], W[E[:, 1]])
+            np.add.at(acc, E[:, 1], W[E[:, 0]])
+            W = 0.5 * W + 0.5 * (acc / deg[:, None])
+        W[W < WEIGHT_CUTOFF] = 0.0
+        s = W.sum(1)
+        s[s == 0] = 1.0
+        W /= s[:, None]
+        for gi, g in enumerate(o.vertex_groups):
+            col = W[:, gi]
+            g.remove(range(nv))
+            for vi in np.nonzero(col > 0)[0]:
+                g.add([int(vi)], float(col[vi]), "REPLACE")
+
+
+
+def whitelist_union(obj, bone_names) -> set:
+    """一件的白名单并集：逐顶点按主导骨定侧再合并（合壳会同时拿到两侧）。
+
+    再补一条：**横跨中线**的件两侧都合法。反例 `body_01`（胸口一片，x −0.142…+0.047）——
+    每个顶点的主导骨都是 `breast.R`，于是并集只有右侧，它自己左半边那 1480 个顶点的
+    `breast.L` 权重就全被算成「越区」。胸口本来就有左右两块胸骨，这不是越界是常态。
+    """
+    wl = set()
+    for v in obj.data.vertices:
+        gs = [(obj.vertex_groups[g.group].name, g.weight) for v in [v] for g in v.groups]
+        s = zone_bones(obj.name, bone_names, dominant(gs))
+        if s is None:
+            return set()
+        wl |= s
+    # 只有「本来就是左右对称躯干件」才补两侧。脚/腿/手这种单侧件即便几何上压到中线
+    # （脚掌内缘越过 x=0）也不能拿对侧的骨，否则抬左脚把右脚拽变形（实测 2.7×）
+    midline_cls = ("body", "cloth_top", "cloth_long", "hip")
+    mw = obj.matrix_world
+    xs = [(mw @ v.co).x for v in obj.data.vertices]
+    if obj.name.startswith(midline_cls) and xs and min(xs) < 0 < max(xs):
+        for side in ("L", "R"):
+            extra = zone_bones(obj.name, bone_names, "DEF-probe.%s" % side)
+            if extra:
+                wl |= extra
+    return wl
+
+
+def seg_dist(p, a, b):
+    """点到骨段的距离（米）。点/骨都要在同一坐标系里。"""
+    ab = b - a
+    l2 = ab.dot(ab)
+    if l2 < 1e-12:
+        return (p - a).length
+    t = max(0.0, min(1.0, (p - a).dot(ab) / l2))
+    return (p - (a + ab * t)).length
+
+
+def nearest_bone(p, bones, allowed=None):
+    """离点最近的骨名；`bones` = [(名字, head, tail)]，`allowed` 非空时只在白名单里挑。
+
+    为什么要有（2026-12-07）：按件 heat 在碎壳/自交的长发上会**整件失败**——
+    权重全 0、且 `ARMATURE_AUTO` 不抛异常，只有回滚，于是这件就成了「不动」的假绿。
+    校服 v4 实测：00_src 整模 heat 0 权重（25,748/25,748），reheat 后仍 95.3% 权重和<0.9，
+    长发那件 13,599 顶点全 0。`tripo_stageb` 的「零权重最近骨吸附」是同一条兜底，
+    这里补进主链，否则每个新件都要人肉看一眼。
+    """
+    cand = [b for b in bones if allowed is None or b[0] in allowed]
+    if not cand:
+        cand = list(bones)
+    return min(((nm, seg_dist(p, h, t)) for nm, h, t in cand), key=lambda x: x[1])[0]
+
+
+def snap_zero_weights(obj, arm, bone_names, min_sum=0.1):
+    """把权重和 < `min_sum` 的顶点吸附到最近骨（白名单内），权重 1.0。返回吸附点数。"""
+    bones = []
+    mw = arm.matrix_world
+    inv = obj.matrix_world.inverted()
+    for b in arm.data.bones:
+        if not b.use_deform:
+            continue
+        bones.append((b.name, mw @ b.head_local, mw @ b.tail_local))
+    if not bones:
+        return 0
+    groups = {g.name: g for g in obj.vertex_groups}
+    n = 0
+    for v in obj.data.vertices:
+        if sum(g.weight for g in v.groups) >= min_sum:
+            continue
+        p = inv @ (obj.matrix_world @ v.co)
+        gs = [(obj.vertex_groups[g.group].name, g.weight) for g in v.groups]
+        allowed = zone_bones(obj.name, bone_names, dominant(gs))
+        name = nearest_bone(p, [(nm, h, t) for nm, h, t in bones], allowed)
+        if name not in groups:
+            groups[name] = obj.vertex_groups.new(name=name)
+        groups[name].add([v.index], 1.0, "REPLACE")
+        n += 1
+    return n
+
+
+def _snap_weights(obj) -> dict:
+    """权重 + ARMATURE modifier 的快照（heat 失败回滚用；失败率低但代价是整件没权重）。"""
+    gname = [vg.name for vg in obj.vertex_groups]
+    groups = {}
+    for v in obj.data.vertices:
+        for g in v.groups:
+            groups.setdefault(gname[g.group], []).append((v.index, g.weight))
+    mods = [(m.name, m.object) for m in obj.modifiers if m.type == "ARMATURE"]
+    return {"groups": groups, "mods": mods, "parent": obj.parent}
+
+
+def _restore_weights(obj, snap) -> None:
+    for m in list(obj.modifiers):
+        if m.type == "ARMATURE":
+            obj.modifiers.remove(m)
+    for vg in list(obj.vertex_groups):
+        obj.vertex_groups.remove(vg)
+    for name, pairs in snap["groups"].items():
+        vg = obj.vertex_groups.new(name=name)
+        for vi, w in pairs:
+            vg.add([vi], w, "REPLACE")
+    for name, target in snap["mods"]:
+        md = obj.modifiers.new(name, "ARMATURE")
+        md.object = target
+    obj.parent = snap["parent"]
+
+
+def reheat(arm, meshes, out_path, normalize=True, keep_hair=False) -> dict:
+    """按件重跑 bone heat：每件只带白名单骨进解算器，让 heat 自己给平滑过渡。
+
+    与 `--fix`（剪枝已有权重）的区别：剪枝只是删掉越区权重、剩下的是原 heat 的硬阶梯；
+    重跑会让边界重新按测地距离平滑，髋褶那条「pelvis 1.0 挨着 thigh 1.0」的二值缝才消得掉。
+    代价：`torso["head_follow"]` 这类**骨架级**开关不受影响，但**手写权重**（长发 12% 根锚 +
+    帐篷核）会被换掉，头发要看 §十 那套读数有没有退。
+    """
+    names = [b.name for b in arm.data.bones]
+    stat = {"parts": 0, "skip": 0, "failed": 0, "kept": 0, "verts": 0}
+    for obj in meshes:
+        if keep_hair and obj.name.startswith("hair_long"):
+            stat["kept"] += 1          # 手写帐篷核 + 根锚比 heat 更懂长发，别覆盖
+            continue
+        wl = whitelist_union(obj, names)
+        if not wl:
+            stat["skip"] += 1
+            continue
+        tmp = arm.copy()
+        tmp.data = arm.data.copy()
+        tmp.name = "TMP_" + obj.name
+        bpy.context.scene.collection.objects.link(tmp)
+        keep = set()
+        for n in wl:
+            b = tmp.data.bones.get(n)
+            while b:
+                keep.add(b.name)
+                b = b.parent
+        bpy.context.view_layer.objects.active = tmp
+        bpy.ops.object.mode_set(mode="EDIT")
+        for eb in list(tmp.data.edit_bones):
+            if eb.name not in keep:
+                tmp.data.edit_bones.remove(eb)
+        bpy.ops.object.mode_set(mode="OBJECT")
+        snap = _snap_weights(obj)
+        for m in list(obj.modifiers):
+            if m.type == "ARMATURE":
+                obj.modifiers.remove(m)
+        for vg in list(obj.vertex_groups):
+            obj.vertex_groups.remove(vg)
+        bpy.ops.object.select_all(action="DESELECT")
+        obj.select_set(True)
+        tmp.select_set(True)
+        bpy.context.view_layer.objects.active = tmp
+        try:
+            bpy.ops.object.parent_set(type="ARMATURE_AUTO")
+        except Exception:                     # heat 拒绝（零面积面/非流形）→ 原样回滚，别留白模
+            _restore_weights(obj, snap)
+            stat["failed"] += 1
+            bpy.data.objects.remove(tmp, do_unlink=True)
+            continue
+        got = {}
+        for v in obj.data.vertices:
+            for g in v.groups:
+                got.setdefault(obj.vertex_groups[g.group].name, {})[v.index] = g.weight
+        for vg in list(obj.vertex_groups):
+            obj.vertex_groups.remove(vg)
+        for nm, d in got.items():
+            vg = obj.vertex_groups.new(name=nm)
+            for vi, w in d.items():
+                vg.add([vi], w, "REPLACE")
+        if normalize:                          # heat 出来的权重和 <1（实测 0.902–1.000）
+            for v in obj.data.vertices:
+                s = sum(g.weight for g in v.groups)
+                if s > 1e-6 and abs(s - 1) > 1e-4:
+                    for g in v.groups:
+                        g.weight = g.weight / s
+        for m in list(obj.modifiers):
+            if m.type == "ARMATURE":
+                obj.modifiers.remove(m)
+        md = obj.modifiers.new("Armature", "ARMATURE")
+        md.object = arm
+        obj.parent = arm
+        bpy.data.objects.remove(tmp, do_unlink=True)
+        stat["parts"] += 1
+        stat["verts"] += len(obj.data.vertices)
+    # 兜底必须放在**逐件结束之后**：白名单认不出的件（`other_*`）走 `skip`、
+    # 手写权重的长发走 `kept`，两条路都不会被上面的 heat 修好，权重还是 0。
+    for obj in meshes:
+        nz = snap_zero_weights(obj, arm, names)
+        if nz:
+            stat["snap"] = stat.get("snap", 0) + nz
+            print("SNAP  %-16s %5d 顶点权重为 0 → 吸附最近骨" % (obj.name, nz))
+    bpy.ops.wm.save_as_mainfile(filepath=out_path)
+    print(f"按件重跑 heat {stat}")
+    print(f"→ {out_path}")
+    return stat
+
+def main(argv=None) -> int:
+    o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
+    arm = _pick_arm()
+    if arm is None:
+        print("NO_ARMATURE")
+        return 2
+    meshes = _meshes()
+    if o.get("report") or not o.get("fix"):
+        report(arm, meshes, o.get("json"))
+    if o.get("reheat"):
+        out = o.get("out")
+        if not out:
+            print("--reheat 需要 --out", file=sys.stderr)
+            return 2
+        reheat(arm, meshes, out, keep_hair=bool(o.get("keep-hair")))
+    if o.get("fix"):
+        out = o.get("out")
+        if not out:
+            print("--fix 需要 --out", file=sys.stderr)
+            return 2
+        fix(arm, meshes, out, smooth=int(o.get("smooth", 6)))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

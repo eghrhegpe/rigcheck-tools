@@ -78,19 +78,33 @@ def judge(parts, materials, *, strict=False):
     max_share = max((p.get("verts", 0) / total_v for p in real), default=0.0)
     max_tri = max((p.get("tris", 0) / total_t for p in real), default=0.0)
 
+    # 归因（12-06 判别力体检）：件数不足（G1）成立时，G2/G3/G4/G6 只是同一件事的四种说法。
+    # 实测 13/13 件非拆分形态的 ERROR 集合一字不差（G1,G2,G3,G6,G4）——门禁报 5 条红，
+    # 独立失因只有 1 个。所以：G1 成立时下游保留码与文案（可复核、可 diff），但降 INFO +
+    # cause=G1；ERROR 数 = 独立失因数。判词与退出码不变（仍是 SPLIT_FAIL / rc=1）。
+    root = None
+
+    def add_caused(code, msg):
+        if root:
+            add(code, "INFO", f"{msg}（{root} 的连带：件数不足时这条不独立成立）")
+            codes[-1]["cause"] = root
+        else:
+            add(code, "ERROR", msg)
+
     if n < MIN_PARTS:
         add("G1", "ERROR", f"件数 {n} < {MIN_PARTS}：这不是部件拆分形态")
+        root = "G1"
     if max_share > MAX_VERT_SHARE:
-        add("G2", "ERROR",
-            f"最大件顶点占比 {max_share:.2f} > {MAX_VERT_SHARE}：留了一块大头，拆了等于没拆")
+        add_caused("G2",
+                   f"最大件顶点占比 {max_share:.2f} > {MAX_VERT_SHARE}：留了一块大头，拆了等于没拆")
     if materials < MIN_MATERIALS:
-        add("G3", "ERROR", f"材质数 {materials} < {MIN_MATERIALS}：材质没分开，换皮要整件重做")
+        add_caused("G3", f"材质数 {materials} < {MIN_MATERIALS}：材质没分开，换皮要整件重做")
     if max_tri > MAX_TRI_SHARE:
-        add("G6", "ERROR", f"单件面数占比 {max_tri:.2f} > {MAX_TRI_SHARE}：存在整模级大件")
+        add_caused("G6", f"单件面数占比 {max_tri:.2f} > {MAX_TRI_SHARE}：存在整模级大件")
 
     eyes = [p["name"] for p in real if any(t in p["name"].lower() for t in EYE_TOKENS)]
     if not any(has_side(x, SIDE_L) for x in eyes) or not any(has_side(x, SIDE_R) for x in eyes):
-        add("G4", "ERROR", f"眼部件不齐（命中 {eyes[:6]}）：左/右各至少一件")
+        add_caused("G4", f"眼部件不齐（命中 {eyes[:6]}）：左/右各至少一件")
 
     unbound = [p["name"] for p in real if not p.get("bound")]
     if strict:
@@ -115,6 +129,9 @@ def judge(parts, materials, *, strict=False):
             "max_tri_share": round(max_tri, 3),
             "unbound": len(unbound),
             "eyes": eyes[:8],
+            # 红项数 = 独立失因数；implied = 被 G1 归因收编的连带项（保留但不算红）
+            "errors": sum(1 for c in codes if c["level"] == "ERROR"),
+            "implied": sum(1 for c in codes if c.get("cause")),
         },
     }
 

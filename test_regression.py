@@ -18,11 +18,19 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 HERE = Path(__file__).resolve().parent
+
+
+def _script(stem):
+    """脚本路径：新件在根、归档件在 legacy/（archive 之后测试不跟着红）。"""
+    p = HERE / f"{stem}.py"
+    return p if p.exists() else HERE / "legacy" / f"{stem}.py"
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
@@ -683,6 +691,212 @@ class TestCrossRepoDocsRefs(unittest.TestCase):
             self.assertIsNone(toollint.check_docs_refs(root, here))
 
 
+class TestDeadWorkRefs(unittest.TestCase):
+    """docs 引用的 .work/*.py：头部自陈「已随工作区清仓」即销账，没自陈的照列（R7-F22 收口）。
+
+    为什么按文档头而不是按行：.work 是 gitignore 的临时区，脚本清仓后不可恢复；
+    历史正文不重写，只在文首留一句读者和机器都能读到的话——与死证据的自陈口径一致。
+    """
+
+    def _mk(self, tmp, body, live=False):
+        root = Path(tmp)
+        (root / "docs").mkdir(parents=True)
+        (root / "docs" / "001-x.md").write_text(body, encoding="utf-8")
+        if live:
+            (root / "asset" / ".work").mkdir(parents=True)
+            (root / "asset" / ".work" / "a.py").write_text("x", encoding="utf-8")
+        return root
+
+    def test_header_retirement_is_accepted(self):
+        body = ("# t\n\n> 一句话：x\n> 退役：文中 `.work/a.py` 已随工作区清仓（登记）\n\n见 `.work/a.py`\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(toollint.check_docs_work_refs(self._mk(tmp, body)), (1, []))
+
+    def test_undeclared_ref_is_still_listed(self):
+        body = "# t\n\n> 一句话：x\n\n见 `.work/a.py`\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(toollint.check_docs_work_refs(self._mk(tmp, body)), (0, [".work/a.py"]))
+
+    def test_live_ref_is_neither_retired_nor_stale(self):
+        body = "# t\n\n> 一句话：x\n\n见 `.work/a.py`\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(toollint.check_docs_work_refs(self._mk(tmp, body, live=True)), (0, []))
+
+
+class TestDeformGateCalibration(unittest.TestCase):
+    """形变闸门的正控：理想 LBS 权重在 45° 单骨摆姿下能不能过线（2026-12-06）。
+
+    为什么要有：库里 25 份形变读数没有一份 failed_poses=0，闸门从未产出过 PASS。
+    用纯数学搭一个「无可挑剔」的两骨圆柱蒙皮（平滑权重、无破面、无异常骨），量同一套口径：
+        gate = max(1mm, 身高×0.9%)；任一 rest 边长变化 > gate 即该姿态判红。
+    结果（1.6m、半径 0.15m、平滑带 0.2m、45°）：
+        边长 20mm → 46/15424 条超线，FAIL；10mm → 0 条，PASS。
+    粗网格这一档，理想权重也过不了——所以「超线条数」里混着分辨率贡献。
+    实库身体网格 p50≈4.8mm（芳乃 Body 26k 点），失败主要来自尾部尖峰：
+    芳乃 spine X 45° 那条 p99=9.3mm（门 9.0）却有 994 条超线、峰值 64.9mm。
+    判据只看「有没有一条超线」时，分辨率、尖峰、真撕裂三者无法区分——
+    这就是 0 PASS 的读数成因。改判据（角度分档 / p99 / 超线占比 / 关节加密度）
+    时必须同步改这里；这条测试是给「0 PASS」留的物证，不是给权重洗绿。
+    """
+
+    R, H, SEG = 0.15, 1.6, 64
+
+    def _mesh(self, spacing_m, band_m=0.20):
+        import math
+        rings = max(4, int(round(self.H / spacing_m)) + 1)
+        dz = self.H / (rings - 1)
+        vs = []
+        for k in range(rings):
+            for j in range(self.SEG):
+                a = 2 * math.pi * j / self.SEG
+                vs.append((self.R * math.cos(a), self.R * math.sin(a), k * dz))
+        edges = []
+        for k in range(rings):
+            for j in range(self.SEG):
+                i = k * self.SEG + j
+                edges.append((i, k * self.SEG + (j + 1) % self.SEG))
+                if k + 1 < rings:
+                    edges.append((i, i + self.SEG))
+                    edges.append((i, i + self.SEG + (1 if j + 1 < self.SEG else 1 - self.SEG)))
+        lo, hi = 0.8 - band_m / 2, 0.8 + band_m / 2
+        ws = []
+        for _x, _y, z in vs:
+            t = min(1.0, max(0.0, (z - lo) / (hi - lo)))
+            ws.append(t * t * (3 - 2 * t))
+        return vs, edges, ws
+
+    def _over(self, spacing_m, rigid=False, deg=45.0):
+        import math
+        vs, edges, ws = self._mesh(spacing_m)
+        a = math.radians(deg)
+        ca, sa = math.cos(a), math.sin(a)
+        posed = []
+        for (x, y, z), w in zip(vs, ws):
+            if rigid:
+                w = 1.0 if z >= 0.8 else 0.0
+            y0, z0 = y, z - 0.8
+            py, pz = y0 * ca - z0 * sa, y0 * sa + z0 * ca + 0.8
+            posed.append((x, y * (1 - w) + py * w, z * (1 - w) + pz * w))
+        gate = max(1.0, self.H * 0.009 * 1000)
+        d = [abs(math.dist(vs[i], vs[j]) - math.dist(posed[i], posed[j])) * 1000 for i, j in edges]
+        return sum(1 for x in d if x > gate), max(d)
+
+    def test_fine_mesh_passes_at_45deg(self):
+        """10mm 边长 + 平滑权重：0 条超线——闸门对密网格是可过的。"""
+        self.assertEqual(self._over(0.010)[0], 0)
+
+    def test_coarse_mesh_fails_even_with_ideal_weights(self):
+        """20mm 边长 + 同一套理想权重：仍超线。0 PASS 不是权重没调好。"""
+        self.assertGreater(self._over(0.020)[0], 0)
+
+    def test_max_mm_separates_quality_better_than_over_count(self):
+        """刚体权重（明显坏绑定）与理想权重的区别在 max，而不在超线条数。"""
+        over_ideal, max_ideal = self._over(0.020)
+        _over_rigid, max_rigid = self._over(0.020, rigid=True)
+        self.assertGreater(max_rigid, 3 * max_ideal)
+
+    def test_candidate_verdict_passes_ideal_coarse_mesh(self):
+        """候选口径：p99≤门 且 max≤2×门 → PASS。20mm 理想正控 p99=12.0、max=17.3、门=14.4。"""
+        _over, max_mm = self._over(0.020)
+        self.assertEqual(rigcheck_util.deform_verdict(max_mm, 12.0, 14.4), ("PASS", None))
+
+    def test_candidate_verdict_catches_rigid_seam_spike(self):
+        """刚体权重 p99=0，只看 p99 会放过；max=113mm > 2×门 必须判红且归因 spike。"""
+        _over, max_mm = self._over(0.020, rigid=True)
+        self.assertEqual(rigcheck_util.deform_verdict(max_mm, 0.0, 14.4), ("FAIL", "spike"))
+
+    def test_candidate_verdict_catches_widespread_stretch(self):
+        """大面积均匀拉伸（max 不尖但 p99 过线）→ FAIL p99，与尖峰分开归因。"""
+        self.assertEqual(rigcheck_util.deform_verdict(25.0, 20.0, 14.4), ("FAIL", "p99"))
+        self.assertEqual(rigcheck_util.deform_verdict(15.0, 20.0, 9.0), ("FAIL", "p99"))
+
+    def test_strain_is_resolution_invariant(self):
+        """同样的相对形变，边长减半 → 应变不变、毫米减半。"""
+        big = rigcheck_util.strain_stats([8.65], [10.0])
+        small = rigcheck_util.strain_stats([17.3], [20.0])
+        self.assertAlmostEqual(big[0], small[0], places=6)
+
+    def test_strain_floor_mutes_micro_edges(self):
+        """睫毛/饰片级短边（<5mm）按 5mm 算，不让 200% 的 0.5mm 抖动冒充撕裂。"""
+        self.assertEqual(rigcheck_util.strain_stats([2.0], [0.5]), (0.4, 0.4))
+
+    def test_strain_empty_is_zero(self):
+        self.assertEqual(rigcheck_util.strain_stats([], []), (0.0, 0.0))
+
+
+class TestProbeFailedPoses(unittest.TestCase):
+    """读数 → 坏姿态数：新口径优先、老报告回落（2026-12-06）。
+
+    为什么单测：manifest 判 PASS、status 首屏判词、run.py 摘要三处都要读这个数。
+    口径切换如果各读各的，会出现「status 说红、manifest 说绿」的双账。
+    """
+
+    def test_prefers_new_caliber(self):
+        p = {"failed_poses": 268,
+             "deform_verdict": {"failed_poses": 162, "caliber": "p99>gate 或 max>2×gate"}}
+        self.assertEqual(rigcheck_util.probe_failed_poses(p), 162)
+        self.assertEqual(rigcheck_util.probe_caliber(p), "p99>gate 或 max>2×gate")
+
+    def test_legacy_report_falls_back_not_repriced(self):
+        """老报告没有 p99 全量，不许按新口径重判，只能沿用旧值。"""
+        p = {"failed_poses": 268}
+        self.assertEqual(rigcheck_util.probe_failed_poses(p), 268)
+        self.assertEqual(rigcheck_util.probe_caliber(p), "any_edge")
+
+    def test_flat_asset_json_columns(self):
+        """asset.json 摊平列（verdict_*）也要认——status 读的是账，不是探针原文。"""
+        p = {"failed_poses": 268, "verdict_failed_poses": 162,
+             "verdict_caliber": "p99>gate 或 max>2×gate"}
+        self.assertEqual(rigcheck_util.probe_failed_poses(p), 162)
+        self.assertEqual(rigcheck_util.probe_caliber(p), "p99>gate 或 max>2×gate")
+
+    def test_missing_or_empty_is_zero(self):
+        self.assertEqual(rigcheck_util.probe_failed_poses(None), 0)
+        self.assertEqual(rigcheck_util.probe_failed_poses({}), 0)
+        self.assertEqual(rigcheck_util.probe_failed_poses({"deform_verdict": {}}), 0)
+
+
+class TestVerdictWiring(unittest.TestCase):
+    """判词接线：manifest 的 PASS 与 status 首屏都读同一个数（2026-12-06）。
+
+    只测接线、不测阈值——阈值已由 TestDeformGateCalibration 的正控钉住。
+    这里要防的是「口径换了，但 manifest 还在读 failed_poses」——
+    那会让 status 说带限通过、asset.json 仍是 DEFORM_FAIL_KNOWN，双账。
+    """
+
+    _probe_new = {"failed_poses": 268, "poses_run": 438, "gate_mm": 9.0,
+                  "verdict_failed_poses": 0, "verdict_caliber": "p99>gate 或 max>2×gate",
+                  "failed_poses_p99": 0, "failed_poses_spike": 0,
+                  "deform_verdict": {"failed_poses": 0, "failed_p99": 0, "failed_spike": 0,
+                                     "caliber": "p99>gate 或 max>2×gate"}}
+
+    def test_manifest_uses_new_caliber(self):
+        st, reasons = manifest._verdict(None, "ok", self._probe_new, None, {}, {}, None, None)
+        self.assertEqual(st, "PASS")
+        self.assertFalse([r for r in reasons if "形变超线" in r])
+
+    def test_manifest_still_red_for_spike_poses(self):
+        probe = dict(self._probe_new)
+        probe["deform_verdict"] = dict(probe["deform_verdict"], failed_poses=162, failed_spike=162)
+        probe["verdict_failed_poses"] = 162
+        st, reasons = manifest._verdict(None, "ok", probe, None, {}, {}, None, None)
+        self.assertEqual(st, "PASS_WITH_LIMITS")
+        self.assertTrue(any("尖峰" in r for r in reasons))
+
+    def test_status_summary_reads_new_field(self):
+        data = {"checks": {"deform_probe": dict(self._probe_new)}}
+        d = status_scan._deform_summary(data)
+        self.assertEqual(d["failed_poses"], 0)
+        self.assertEqual(d["failed_poses_any"], 268)
+        self.assertEqual(d["verdict"], "DEFORM_CLEAN")
+
+    def test_status_summary_legacy_report(self):
+        data = {"checks": {"deform_probe": {"failed_poses": 268, "poses_run": 438}}}
+        d = status_scan._deform_summary(data)
+        self.assertEqual(d["failed_poses"], 268)
+        self.assertEqual(d["verdict"], "DEFORM_FAIL_KNOWN")
+
+
 class TestDistributionPortability(unittest.TestCase):
     """公开分发/换机器：不依赖某个盘符、当前 CWD，或 gitignore 里的本地产物。"""
 
@@ -1016,7 +1230,12 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
 
     @staticmethod
     def _src(name):
-        return (Path(__file__).resolve().parent / name).read_text(encoding="utf-8")
+        # 归档件（archive 移到 legacy/）仍要被读：测试不该跟着文件搬家而红
+        here = Path(__file__).resolve().parent
+        p = here / name
+        if not p.exists():
+            p = here / "legacy" / name
+        return p.read_text(encoding="utf-8")
 
     # ---- F18：无骨架/无大网格的 .blend 打开时不裸 traceback ----
     def test_frame_worst_and_pose_check_guard_next(self):
@@ -1067,6 +1286,21 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         # 解析不出数字的排最后（-1 垫底）
         self.assertLess(blender_path._ver_key(Path("C:/x/Blender/blender")),
                         blender_path._ver_key(c410))
+
+    # ---- 2026-12-06：~/opt 自解压安装要认（本机就栽在这） ----
+    def test_blender_path_user_opt(self):
+        """`blender-5.2.5-linux-x64` 这类目录名要解析成 (5,2,5)，x64 的 64 不算版本段。
+
+        背景：云主机把 Blender 解到 ~/opt，不在 PATH、不在 /usr/bin，try_find() 全瞎 →
+        整套 deliver/拆件闸只能静态验证，误报「本机无 blender」。
+        """
+        import blender_path
+        self.assertEqual(blender_path._dir_version("blender-5.2.5-linux-x64"), (5, 2, 5))
+        self.assertEqual(blender_path._dir_version("Blender-4.10"), (4, 10, 0))
+        self.assertEqual(blender_path._dir_version("blender"), (-1,))
+        # 版本高的排前面（5.2.5 > 4.10，字典序会判反）
+        self.assertGreater(blender_path._dir_version("blender-5.2.5-linux-x64"),
+                           blender_path._dir_version("blender-4.10-linux-x64"))
 
     # ---- F29：docs_meta 写回保留原行尾 ----
     def test_docs_meta_write_preserves_eol(self):
@@ -1676,6 +1910,102 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
             finally:
                 vs.ROOT = old
 
+    def test_union_find_and_facing_single_source(self):
+        """并查集 / 骨架正面判据只许各有 1 份实现（2026-12-06 扫描器第二批）。
+
+        并查集旧形状：`parent = {}` / `list(range(n))` + `while parent[a] != a` 路径折半
+        （part_color / pmx_peek / uv_conncomp_probe / uv_peek / glb_uv_peek / multipart_audit
+        六处）；判据旧形状：`try: detect_facing → if ok: front/side/back`
+        （hilite_render / pose_render / view_compare 三处）。
+        """
+        for f in sorted(HERE.glob("*.py")):
+            if f.name in ("mesh_topo.py", "rigcheck_util.py") or f.name.startswith("test_"):
+                continue
+            src = f.read_text(encoding="utf-8", errors="ignore")
+            self.assertNotIn("while parent[a] != a:", src,
+                             f"{f.name} 又内联了一份并查集，改用 mesh_topo.union_find/lazy_union_find")
+        for f in ("hilite_render.py", "pose_render.py", "view_compare.py"):
+            self.assertIn("facing_mod.front_frame(arm)", (HERE / f).read_text(encoding="utf-8"),
+                          f"{f} 的 front/side/back 推导要走 facing.front_frame")
+        self.assertIn("def lazy_union_find()", (HERE / "mesh_topo.py").read_text(encoding="utf-8"))
+        self.assertIn("def front_frame(arm", (HERE / "facing.py").read_text(encoding="utf-8"))
+
+    def test_ik_fk_switch_via_fk_mode(self):
+        """切 FK 模式只许调 riglib.fk_mode（设值 + **两次求值**，性质驱动一次不生效）。
+
+        2026-12-06 实测：`deform_controls_sweep` 改成 fk_mode 后，小春原件上的 JSON 与旧版
+        逐字段相同（0 diff），且两版都打印 `IK_FK→1.0（4 个开关）`。
+        """
+        for f in ("deform_controls_sweep.py", "anim_walkgen.py", "worst_edges.py"):
+            src = (HERE / f).read_text(encoding="utf-8")
+            self.assertIn("fk_mode(arm)", src, f"{f} 切 FK 模式要走 riglib.fk_mode(arm)")
+            self.assertNotIn('pb["IK_FK"] = 1.0', src, f"{f} 别再自己设 IK_FK（会漏第二次求值）")
+            self.assertNotIn('p3["IK_FK"] = 1.0', src, f"{f} 别再自己设 IK_FK（会漏第二次求值）")
+
+    def test_island_motion_bind_requires_out_before_writing(self):
+        """缺 `--out` 时必须**先拒**，不能改完权重再 KeyError（2026-12-06）。
+
+        旧行为：非 dry-run 不给 --out 时，一路 `vg.add(...)` 改到内存里，最后在 `o["out"]`
+        上炸——既不落盘也没提示，等于「凭空写了半个绑定」。
+        """
+        src = (HERE / "island_motion_bind.py").read_text(encoding="utf-8")
+        i_guard = src.index("缺参数：非 --dry-run 必须给 --out")
+        i_write = src.index("vg.add(")
+        self.assertLess(i_guard, i_write, "参数校验必须发生在任何 vg.add 之前")
+        self.assertIn("return 2", src[i_guard:i_guard + 600], "拒的时候要以错误码退出")
+        self.assertIn("write_json(o['report'], report, indent=1)", src,
+                      "report 落盘走 write_json（唯一写法）")
+
+    def test_json_out_single_source(self):
+        """`--out` 落盘只许走 rigcheck_util.write_json（2026-12-06 第五批，9 处同形）。
+
+        旧形状：`p = Path(out); p.parent.mkdir(...); p.write_text(json.dumps(doc,
+        ensure_ascii=False, indent=1)); print(f"json → {p}")` 或手写 `.tmp` + `os.replace`。
+        """
+        for f in sorted(HERE.glob("*.py")):
+            if f.name.startswith("test_"):
+                continue
+            src = f.read_text(encoding="utf-8", errors="ignore")
+            self.assertNotIn("p.write_text(json.dumps(doc, ensure_ascii=False, indent=1)", src,
+                             f"{f.name} 又内联了读数落盘，改用 rigcheck_util.write_json(path, doc, indent=1)")
+            self.assertNotIn('tmp = dest.with_name(dest.name + f".tmp{os.getpid()}")', src,
+                             f"{f.name} 又手写了原子替换，write_json 已经默认原子")
+        util = (HERE / "rigcheck_util.py").read_text(encoding="utf-8")
+        self.assertIn("def write_json(path, obj, atomic: bool = True, indent: int = 0)", util)
+
+    def test_static_bbox_and_render_still_single_source(self):
+        """rest 包围盒与「渲染一帧」的落盘口径各只许一份（2026-12-06 第三批）。
+
+        旧形状：`for c in ob.bound_box: w = ob.matrix_world @ Vector(c)` 在 mesh_render /
+        part_color / view_compare 各一遍；`render.filepath = f"{outdir}/{tag}_{vname}.png"
+        → render(write_still=True) → print` 在 hilite_render / paint_by_bone / show_island 各一遍。
+        """
+        for f in sorted(HERE.glob("*.py")):
+            if f.name in ("riglib.py",) or f.name.startswith("test_"):
+                continue
+            src = f.read_text(encoding="utf-8", errors="ignore")
+            self.assertNotIn("for c in ob.bound_box:", src,
+                             f"{f.name} 又内联了 rest 包围盒，改用 riglib.static_bbox(objs)")
+            self.assertNotIn('scene.render.filepath = f"{outdir}/', src,
+                             f"{f.name} 又内联了渲染落盘，改用 riglib.render_still(outdir, tag, vname)")
+        lib = (HERE / "riglib.py").read_text(encoding="utf-8")
+        self.assertIn("def static_bbox(objs)", lib)
+        self.assertIn("def render_still(outdir, tag, vname", lib)
+
+    def test_world_co_single_source(self):
+        """求值网格世界坐标只许有 riglib.world_co 一份（2026-12-06 扫描器抓到 4 处）。
+
+        旧形状：`evaluated_get → to_mesh → foreach_get("co") → to_mesh_clear → @matrix_world`
+        在 frame_worst / worst_edges / anim_playback / deform_controls_sweep 各抄一遍。
+        """
+        for f in sorted(HERE.glob("*.py")):
+            if f.name in ("riglib.py",) or f.name.startswith("test_"):
+                continue
+            src = f.read_text(encoding="utf-8", errors="ignore")
+            self.assertNotIn('foreach_get("co", co)\n    eo.to_mesh_clear()', src,
+                             f"{f.name} 又内联了一份求值网格世界坐标，改用 riglib.world_co")
+        self.assertIn("def world_co(ob, dg)", (HERE / "riglib.py").read_text(encoding="utf-8"))
+
     def test_viewer_paths_single_source(self):
         """路径解析单源：不许再有 `ROOT/<资产>` 式拼接（R42-F1 的复发闸）。"""
         src = (HERE / "viewer_serve.py").read_text(encoding="utf-8")
@@ -2038,7 +2368,16 @@ class TestBatch21GateSourceAndCompareCache(unittest.TestCase):
         """数据源页列的是跨资产/旧线读数，拿当前资产 gate 上色 = 一屏两种口径。"""
         if not self.app:
             self.skipTest("没有 defect_viewer")
-        self.assertIn("sevCss(m.sev_max, m.gate_mm || gate)", self.app)
+        # 2026-12-06：判据搬进 js/source_picker.sourceCard（docs/1029）。断言改读模块，
+        # 并确认 app.js 仍把 sevCss 传进去——模块拿到空注入会静默无色，那等于口径又丢了。
+        mod = HERE / "defect_viewer" / "js" / "source_picker.js"
+        if not mod.is_file():
+            self.skipTest("没有 defect_viewer/js/source_picker.js")
+        self.assertIn("sevCss(m.sev_max, m.gate_mm || gate)",
+                      mod.read_text(encoding="utf-8", errors="replace"),
+                      "数据源卡色阶必须用每份读数自己的 gate（模块内）")
+        self.assertRegex(self.app, r"sourceCard\(m, \{ gate, curAssetDir:[^}]*sevCss",
+                         "app.js 必须把 sevCss 注入 sourceCard")
 
     def test_compare_cache_key_includes_outfit(self):
         if not self.app:
@@ -2740,6 +3079,100 @@ class TestViewerContractFixture(unittest.TestCase):
         self.assertTrue(e["file"].startswith("/_rigcheck/testdata/viewer_fixture/"))
 
 
+class TestViewerSwitchRaceGuard(unittest.TestCase):
+    """切读数代次守卫（2026-12-06）。
+
+    GUI 的慢 A/快 B 竞态不是「白屏」而是「资产名 B + 读数 A」，比白屏更难发现。
+    契约里的活页检查负责行为，这里守源码入口不退回「先写 DATA 再 await」。
+    """
+
+    def test_switch_data_commits_only_after_current_load(self):
+        src = (HERE / "defect_viewer" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("let _switchSeq = 0;", src)
+        self.assertIn("async function loadJson(url, token = null, signal = null)", src)
+        self.assertIn("const seq = ++_switchSeq;", src)
+        self.assertIn("const ok = await loadJson(next, seq, same ? null : _dataCtrl?.signal);", src)
+        self.assertIn("if (seq !== _switchSeq || !ok) return;", src)
+        self.assertIn("let _dataCtrl = null;", src)
+        self.assertIn("_dataCtrl?.abort();", src)
+        self.assertIn("请求已取消", (HERE / "defect_viewer" / "js" / "fetch_json.js").read_text(encoding="utf-8"))
+        # 旧写法：await 前就占 DATA；慢 A 晚到会把 A 的 D 铺到 B 的上下文。
+        self.assertNotIn("DATA = next;\n  await loadJson(DATA);", src)
+        contract = (HERE / "viewer_contract_check.py").read_text(encoding="utf-8")
+        self.assertIn("慢 A 晚到不覆盖快 B（switchData 代次）", contract)
+
+    def test_fetch_json_honors_external_abort(self):
+        """外部 AbortController 必须能取消请求，且报“已取消”而不是误报超时。"""
+        import shutil
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("环境无 Node，跳过外部取消探针")
+        script = r"""
+import assert from 'node:assert/strict';
+import { pathToFileURL } from 'node:url';
+globalThis.fetch = (url, init) => new Promise((resolve, reject) => {
+  init.signal.addEventListener('abort', () => {
+    const e = new Error('aborted'); e.name = 'AbortError'; reject(e);
+  });
+});
+const m = await import(pathToFileURL(process.env.FETCH_JS).href);
+const ac = new AbortController();
+const p = m.fetchJson('http://slow', { signal: ac.signal, timeout: 5000 });
+ac.abort();
+await assert.rejects(p, /请求已取消/);
+console.log('abort-probe OK');
+"""
+        env = dict(os.environ, FETCH_JS=str(HERE / "defect_viewer" / "js" / "fetch_json.js"))
+        r = subprocess.run([node, "--input-type=module", "-e", script], env=env,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr or r.stdout)
+        self.assertIn("abort-probe OK", r.stdout)
+
+    def test_page_panes_have_their_own_generation_guards(self):
+        app = (HERE / "defect_viewer" / "app.js").read_text(encoding="utf-8")
+        tex = (HERE / "defect_viewer" / "js" / "texture.js").read_text(encoding="utf-8")
+        vr = (HERE / "defect_viewer" / "js" / "variant_reads.js").read_text(encoding="utf-8")
+        for needle in (
+            "let _refRenderSeq = 0, _partRenderSeq = 0, _vRenderSeq = 0, _vPickSeq = 0;",
+            "let _previewSeq = 0;",
+            "const seq = ++_refRenderSeq;",
+            "const seq = ++_partRenderSeq;",
+            "const seq = ++_vRenderSeq;",
+            "const seq = ++_vPickSeq;",
+        ):
+            self.assertIn(needle, app)
+        self.assertIn("const seq = ++_texRenderSeq;", tex)
+        self.assertIn("if (!isCurrent()) return;", tex)
+        self.assertIn("renderVariantDiff({ ...pm, variants: vs }, dbox, isCurrent)", app)
+        self.assertIn("async function renderVariantDiff(pm, dbox, isCurrent = () => true)", vr)
+        self.assertIn("if (!isCurrent()) return;", vr)
+        self.assertIn("if (!isCurrent()) return '';", vr)
+        # 预览共用 #viewport：至少三个入口要共用 _previewSeq，不能各自为政。
+        self.assertGreaterEqual(app.count("const seq = ++_previewSeq;"), 3)
+
+    def test_boot_requests_are_parallel_and_bounded(self):
+        app = (HERE / "defect_viewer" / "app.js").read_text(encoding="utf-8")
+        cache = (HERE / "defect_viewer" / "js" / "cache.js").read_text(encoding="utf-8")
+        helper = (HERE / "defect_viewer" / "js" / "fetch_json.js").read_text(encoding="utf-8")
+        uv3d = (HERE / "defect_viewer" / "js" / "uv3d.js").read_text(encoding="utf-8")
+        self.assertIn("AbortController", helper)
+        self.assertIn("请求超时", helper)
+        # status 与 datasources 必须同时发起，不能等 status 回来才建 _metasP。
+        self.assertLess(app.index("const _metasP = fetchJson('/api/datasources'"),
+                        app.index("const _stat0 = await _statP"))
+        for needle in (
+            "fetchJson('/api/status', { timeout: 12000 })",
+            "fetchJson('/api/datasources', { timeout: 12000 })",
+            "fetchJson(url, { timeout: 20000, signal })",
+            "fetchJson('/api/partmap?dir=",
+            "const url = '/api/status' + (force ? '?force=1' : '')",
+            "timeout: poll ? 12000 : 20000",
+        ):
+            self.assertIn(needle, app)
+        self.assertIn("fetchJson(url, { timeout: 15000 })", cache)
+        self.assertIn("const d = normalizeMeshData(await fetchJson(meshUrl, { timeout: 20000 }))", uv3d)
+
+
 class TestManifestBuildGolden(unittest.TestCase):
     """写账路径的快照网（12-05）：拆 `main`（767 行）前必须先有的网。
 
@@ -2959,7 +3392,7 @@ class TestCliJsonContract(unittest.TestCase):
                 "def f():\n    bpy.context.space_data.overlay.show_relationship_lines = False\n",
                 encoding="utf-8")
             out = root / "r.json"
-            cmd = [sys.executable, str(HERE / "arp_headless_patch.py"), str(root), "--json", str(out)]
+            cmd = [sys.executable, str(_script("arp_headless_patch")), str(root), "--json", str(out)]
             r1 = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
             self.assertEqual(r1.returncode, 0, r1.stderr)
             d1 = json.loads(out.read_text(encoding="utf-8"))
@@ -3025,6 +3458,30 @@ class TestViewerEndpointInventory(unittest.TestCase):
                              "%s 被判成后端没有" % name)
 
 
+class TestUvPbrCompanion(unittest.TestCase):
+    """2K PBR 散图接入 UV 双视图：只认同版本键，不把 4K 的旧「居家服」件贴到私服。"""
+
+    def test_source_finds_complete_2k_pbr_group(self):
+        p = viewer_serve._uv_pbr_maps("千恋万花-朝武芳乃", "朝武芳乃-私服-v4-uv")
+        self.assertIsNotNone(p)
+        self.assertEqual(p["res"], "2K")
+        self.assertTrue(p["complete"], p.get("missing"))
+        self.assertEqual(set(p["slots"]), {"basecolor", "normal", "roughness", "metallic"})
+        self.assertIn("贴图生成（2Kpbr）", p["folder"])
+        self.assertTrue(p["slots"]["basecolor"].startswith("/%E5%8D%83"))
+
+    def test_4k_does_not_steal_wrong_outfit_maps(self):
+        p = viewer_serve._uv_pbr_maps("千恋万花-朝武芳乃", "朝武芳乃-私服-v4-4k")
+        self.assertTrue(p is None or "居家服" not in p["stem"], p)
+
+    def test_uvmesh_attaches_pbr_without_changing_triangle_count(self):
+        d = viewer_serve._uv_mesh("千恋万花-朝武芳乃", "朝武芳乃-私服-v4-uv")
+        self.assertNotIn("error", d)
+        self.assertEqual(d["triangles"], 54465)
+        self.assertEqual(d["pbr"]["res"], "2K")
+        self.assertTrue(d["pbr"]["complete"])
+
+
 class TestViewerPostEndpoints(unittest.TestCase):
     """`viewer_serve._do_POST_inner` 的端点契约（12-05，拆它之前先织的网）。
 
@@ -3083,7 +3540,7 @@ class TestViewerPostEndpoints(unittest.TestCase):
                 self.assertIn(frag, (doc or {}).get("error", ""), doc)
 
     def test_verdict_success_writes_back_and_trims_log(self):
-        """目视三态写回：真写一份 S3.5检查.json，验状态/日志/上限/备注四件事。
+        """目视三态写回：真写一份 S5贴图观感.json，验状态/日志/上限/备注四件事。
 
         这是 8 个端点里唯一「成功路径能纯本地验」的一个——不碰 Blender、不碰 GLB，
         只要把 `_status_asset` 和 `_asset_file` 指到临时树。其余端点（ref-art 真拷图、
@@ -3091,7 +3548,7 @@ class TestViewerPostEndpoints(unittest.TestCase):
         """
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            fp = root / "S3.5检查.json"
+            fp = root / "S5贴图观感.json"
             doc = {"outfit": "居家服", "checks": [{"id": "fv_art"}, {"id": "fv_uv"}]}
             fp.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
             rec = {"dir": "假资产"}
@@ -3111,7 +3568,7 @@ class TestViewerPostEndpoints(unittest.TestCase):
             after = json.loads(fp.read_text(encoding="utf-8"))
             chk = next(c for c in after["checks"] if c["id"] == "fv_art")
             self.assertEqual(chk["status"], "pass")
-            self.assertEqual(chk["verdict_label"], "完整")
+            self.assertEqual(chk["verdict_label"], "没问题")
             self.assertEqual(chk["verdict_note"], "纹理清晰", "备注两端空白要去掉")
             self.assertIn("updated", after)
             self.assertEqual(len(after["verdict_log"]), 1)
@@ -3130,6 +3587,88 @@ class TestViewerPostEndpoints(unittest.TestCase):
                                "state": "complete"})
             self.assertEqual(code, 409, body)
             self.assertIn("不一致", body["error"])
+
+    def test_s35_delight_decision_writes_back(self):
+        """贴图前决策 delight：开/关/两版写 decision，不混进 fv_* 的 verdict。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            fp = Path(tmp) / "S5贴图观感.json"
+            doc = {"outfit": "居家服", "checks": [{"id": "delight"}, {"id": "texture_res"}, {"id": "fv_art"}]}
+            fp.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+            rec = {"dir": "假资产"}
+
+            def call(payload):
+                with mock.patch.object(viewer_serve, "_status_asset", return_value=rec), \
+                     mock.patch.object(viewer_serve, "_asset_file", return_value=str(fp)):
+                    return self._call("/api/verdict", payload)
+
+            code, body = call({"dir": "假资产", "outfit": "居家服", "id": "delight", "state": "on"})
+            self.assertEqual(code, 200, body)
+            self.assertEqual(body["kind"], "decision")
+            self.assertEqual(body["decision"], "on")
+            self.assertEqual(body["decision_label"], "去光照：开")
+            self.assertEqual((body["passed"], body["total"]), (1, 3))
+
+            after = json.loads(fp.read_text(encoding="utf-8"))
+            chk = next(c for c in after["checks"] if c["id"] == "delight")
+            self.assertEqual(chk["status"], "pass")
+            self.assertEqual(chk["decision"], "on")
+            self.assertNotIn("verdict", chk, "决策不混进三态 verdict")
+            self.assertEqual(after["verdict_log"][-1]["kind"], "decision")
+
+            code, body = call({"dir": "假资产", "outfit": "居家服", "id": "delight", "state": "both"})
+            self.assertEqual(code, 200, body)
+            self.assertEqual(body["decision_label"], "去光照：两版")
+
+            code, body = call({"dir": "假资产", "outfit": "居家服", "id": "delight", "state": "complete"})
+            self.assertEqual(code, 400, body)
+            self.assertIn("state 只支持", body["error"])
+
+            code, body = call({"dir": "假资产", "outfit": "居家服", "id": "texture_res", "state": "4k"})
+            self.assertEqual(code, 200, body)
+            self.assertEqual(body["decision_label"], "分辨率：4K")
+            self.assertEqual((body["passed"], body["total"]), (2, 3))
+
+    def test_s35_utilization_records_percent(self):
+        """Utilization 读数录入：0–100 校验、status=pass、写值留痕。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            fp = Path(tmp) / "S5贴图观感.json"
+            doc = {"outfit": "居家服", "checks": [{"id": "utilization", "status": "missing"}]}
+            fp.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+            rec = {"dir": "假资产"}
+
+            def call(payload):
+                with mock.patch.object(viewer_serve, "_status_asset", return_value=rec), \
+                     mock.patch.object(viewer_serve, "_asset_file", return_value=str(fp)):
+                    return self._call("/api/s35-utilization", payload)
+
+            code, body = call({"dir": "假资产", "outfit": "居家服", "value": "42.3%"})
+            self.assertEqual(code, 200, body)
+            self.assertEqual(body["value"], 42.3)
+            after = json.loads(fp.read_text(encoding="utf-8"))
+            chk = after["checks"][0]
+            self.assertEqual(chk["status"], "pass")
+            self.assertEqual(chk["utilization"], 42.3)
+            self.assertIn("42.3%", chk["detail"])
+            self.assertEqual(after["verdict_log"][-1]["kind"], "utilization")
+
+            code, body = call({"dir": "假资产", "outfit": "居家服", "value": "101"})
+            self.assertEqual(code, 400, body)
+            self.assertIn("0–100", body["error"])
+
+    def test_s35_pbr_scan_counts_loose_maps(self):
+        """PBR 散图扫描：按文件名归类，不冒充 GLB 内部槽位。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "作品-角色"
+            outfit = root / "私服" / "贴图"
+            outfit.mkdir(parents=True)
+            for name in ("a_basecolor.jpg", "a_normal.jpg", "a_metallic.jpg", "a_roughness.jpg"):
+                (outfit / name).write_bytes(b"x")
+            with mock.patch.object(viewer_serve, "_asset_root", return_value=str(root)):
+                code, body = self._call("/api/s35-pbr-scan", {"dir": "作品-角色", "outfit": "私服"})
+            self.assertEqual(code, 200, body)
+            self.assertEqual(body["counts"], {"baseColor": 1, "normal": 1, "metallic": 1, "roughness": 1})
+            self.assertEqual(body["missing"], [])
+            self.assertIn("GLB", body["note"])
 
     def test_ref_art_copies_and_registers(self):
         """参考图登记成功路径：真拷一张图、真改 asset.json 的 refs。
@@ -3336,7 +3875,7 @@ class TestViewerPostEndpoints(unittest.TestCase):
     def test_verdict_log_keeps_last_100(self):
         """`verdict_log` 只留最近 100 条：表无限长会拖慢前端首屏，且没人会翻第 101 条。"""
         with tempfile.TemporaryDirectory() as tmp:
-            fp = Path(tmp) / "S3.5检查.json"
+            fp = Path(tmp) / "S5贴图观感.json"
             fp.write_text(json.dumps({"checks": [{"id": "fv_art"}], "verdict_log": []},
                                      ensure_ascii=False), encoding="utf-8")
             with mock.patch.object(viewer_serve, "_status_asset", return_value={"dir": "假资产"}), \
@@ -3438,6 +3977,21 @@ class TestStatusSchema(unittest.TestCase):
         if any("缺必填键" in e for e in errs):
             self.skipTest("账仓快照早于当前生产端；本地跑 run.py status . 后重跑即严查")
         self.assertEqual(errs, [], "\n".join(errs[:10]))
+
+    def test_snapshot_has_no_anonymous_asset(self):
+        """账里不许有「匿名资产」：asset 为空 / asset_id 为 '-' 的条目。
+
+        2026-12-06 事故：主仓根冒出一个未跟踪的 work/（三只 koharu_split_*.blend 散件），
+        `_is_asset_dir` 见顶层有 .blend 就判成资产，于是账里多了一条
+        `{dir:'work', asset_id:'-', status:null}`（`assets[]` 的身份字段是 asset_id，不是 asset）——
+        ①schema 快照两条红（status 期望 str 实得 null）
+        ②短名 `work` 进了规则 25 名字表，`joints_symcheck` / `tripo_anim_apply` 里
+          `.work` 这类路径字面量**一行未改**就假红。
+        散件已挪进 `.work/`；这条测试守住「匿名条目不许再进账」。
+        """
+        bad = [a.get("dir") for a in self._snapshot().get("assets", [])
+               if str(a.get("asset_id") or "-").strip() in ("", "-")]
+        self.assertEqual(bad, [], f"账里有匿名资产条目（dir 像资产但无账无 id）：{bad}")
 
     def test_missing_required_key(self):
         doc = self._doc()
@@ -4120,6 +4674,1074 @@ class TestDocsLintCli(unittest.TestCase):
                 problems2, infos2 = docs_lint.lint(root)
             self.assertFalse(any("不存在.fbx" in p for p in problems2))
             self.assertTrue(any("跳过" in i for i in infos2), infos2)
+
+
+
+class TestSpecGateVerdict(unittest.TestCase):
+    """spec --check 的判词（12-06，docs/1033）：检查器自己不可信时必须 rc=2。
+
+    拆前两处假绿：① `_consts` 吞 SyntaxError 返回 {} → 该工具「没有阈值可复述」→ 合格；
+    ② `collect` 明知脚本不存在（exists=False），`--check` 却只看复述、rc 仍 0。
+    判据抽成纯函数 `verdict(rows, issues)` 后，这两条都能喂假数据测。
+    """
+
+    def _row(self, tool="split_gate", exists=True, parse_err="", consts=None):
+        return {"tool": tool, "doc": "793", "what": "x", "exists": exists,
+                "consts": consts or {"GATE_MM": 9.1}, "parse_err": parse_err}
+
+    # ---- 复述识别：20 处命中里 18 处是普通数字（12-06 实测），必须先降噪再谈判词 ----
+    def test_unit_suffix_is_not_recital(self):
+        """「转 20°」「0.1mm 焊」是参数示例，不是阈值复述。"""
+        import spec
+        self.assertEqual(spec.hits_in_text("split_gate 转 20° 再看", ["20"], "split_gate"), [])
+        self.assertEqual(spec.hits_in_text("bone_solid 焊 0.1mm 后", ["0.1"], "bone_solid"), [])
+
+    def test_line_must_name_the_tool(self):
+        """同一行没提这个工具 → 数字是别的事（016 里「8 例纯函数」不该记到 split_gate 头上）。"""
+        import spec
+        self.assertEqual(spec.hits_in_text("测试八例，判据钉住", ["8"], "split_gate"), [])
+        self.assertEqual(spec.hits_in_text("`split_gate.py` 八例，判据钉住", ["8"], "split_gate"), [])
+
+    def test_real_restatement_is_caught(self):
+        """真复述：同行有工具名 + 判据语义词 + 数值。"""
+        import spec
+        txt = "| `split_gate` | MAX_VERT_SHARE 限 0.45 |"
+        self.assertEqual(spec.hits_in_text(txt, ["0.45"], "split_gate"), ["0.45"])
+        txt2 = "| G1 | 真实网格件数 | 8 件起 |"
+        self.assertIn("8", spec.hits_in_text(txt2, ["8"], "split_gate"))
+
+    # ---- 错值维度：复述检查只看「和当前值一样」，文档留旧值它看不见（12-06）----
+    def test_mismatch_catches_stale_value(self):
+        import spec
+        hit = spec.mismatches_in_text("split_gate MAX_VERT_SHARE 0.44",
+                                      {"MAX_VERT_SHARE": 0.45}, "split_gate")
+        self.assertEqual(hit[0][0], "MAX_VERT_SHARE")
+        self.assertEqual(float(hit[0][2]), 0.44)
+
+    def test_mismatch_accepts_current_value(self):
+        import spec
+        self.assertEqual(spec.mismatches_in_text("split_gate MAX_VERT_SHARE 0.45",
+                                                 {"MAX_VERT_SHARE": 0.45}, "split_gate"), [])
+
+    def test_mismatch_handles_negative(self):
+        import spec
+        self.assertEqual(spec.mismatches_in_text("normals_audit FLIP_W -0.5",
+                                                 {"FLIP_W": -0.5}, "normals_audit"), [])
+        self.assertTrue(spec.mismatches_in_text("normals_audit FLIP_W 0.5",
+                                                {"FLIP_W": -0.5}, "normals_audit"))
+
+    def test_selfcheck_passes_on_real_rows(self):
+        """真跑一遍：每个判据抽一个阈值 +1 必须被检出（否则检查器是恒真空转）。"""
+        import spec
+        bad, skipped = spec.selfcheck(spec.collect())
+        self.assertEqual(bad, [], f"自检失败：{bad}")
+        self.assertTrue(len(skipped) <= 3, f"跳过太多，检查面不够：{skipped}")
+
+    def test_selfcheck_fails_when_checker_ignores_consts(self):
+        """把 mismatches_in_text 换成恒空 → 自检必须红。防「自检本身恒过」。"""
+        import spec
+        rows = spec.collect()
+        orig = spec.mismatches_in_text
+        try:
+            spec.mismatches_in_text = lambda *a, **k: []
+            bad, _ = spec.selfcheck(rows)
+            self.assertTrue(bad, "检查器恒空时自检仍全过 → 自检是假的")
+        finally:
+            spec.mismatches_in_text = orig
+
+    def test_readme_index_rows_are_not_drift(self):
+        """README 收录行是「那篇讲了什么」的摘要，必然带历史数字；改一次会被并发重写覆盖。"""
+        import spec
+        txt = "| [`793-x.md`](793-x.md) | G1–G6（8 件/3 材质/0.45） | 现役 |"
+        self.assertNotIn("0.45", spec.strip_index_rows(txt))
+        self.assertIn("正文 split_gate 门限", spec.strip_index_rows("正文 split_gate 门限"))
+
+    def test_clean_passes(self):
+        import spec
+        rc, missing, broken, strict, weak = spec.verdict([self._row()], [])
+        self.assertEqual((rc, missing, broken, strict, weak), (0, [], [], [], []))
+
+    def test_missing_script_is_refusal(self):
+        """AUTHORITY 指向的脚本不在盘上 → 2（拒绝执行），不是 1 也不是 0。"""
+        import spec
+        rc, missing, broken, _, _ = spec.verdict([self._row(exists=False)], [])
+        self.assertEqual(rc, 2)
+        self.assertEqual(missing, ["split_gate"])
+        self.assertEqual(broken, [])
+
+    def test_parse_error_is_refusal(self):
+        import spec
+        rc, _, broken, _, _ = spec.verdict([self._row(parse_err="SyntaxError: bad")], [])
+        self.assertEqual(rc, 2, "脚本语法坏 = 读不到阈值，不能判「没复述」")
+        self.assertEqual(broken, [("split_gate", "SyntaxError: bad")])
+
+    def test_strict_drift_is_one(self):
+        import spec
+        iss = [("split_gate", "docs/999-x.md", ["0.45"])]
+        self.assertEqual(spec.verdict([self._row()], iss)[0], 1)
+
+    def test_count_only_drift_is_zero(self):
+        """计数型命中（如「8 件」）只报不拦——与拆前 `strict` 口径一致。"""
+        import spec
+        iss = [("split_gate", "docs/999-x.md", ["8"])]
+        self.assertEqual(spec.verdict([self._row()], iss)[0], 0)
+
+    def test_refusal_beats_drift(self):
+        import spec
+        iss = [("split_gate", "docs/999-x.md", ["0.45"])]
+        rc = spec.verdict([self._row(exists=False)], iss)[0]
+        self.assertEqual(rc, 2, "检查器不可信时，复述问题无从判断，先拒绝执行")
+
+    def test_consts_raises_on_broken_syntax(self):
+        """_consts 不再静默 {}——把它冒出去，让 collect 记 parse_err。"""
+        import spec
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "broken.py"
+            f.write_text("X = (\n", encoding="utf-8")
+            with self.assertRaises(SyntaxError):
+                spec._consts(f)
+
+    def test_authority_scripts_all_present(self):
+        """当前盘上：AUTHORITY 九个脚本都在（这条红了说明规格表指了不存在的文件）。"""
+        import spec
+        missing = [t for t in spec.AUTHORITY if not (HERE / f"{t}.py").is_file()]
+        self.assertEqual(missing, [])
+
+
+
+class TestToollintRefusal(unittest.TestCase):
+    """toollint 的「检查器没跑成」= rc=2（12-06，docs/1034）。
+
+    拆前两处 `except Exception` 把失败吞成「正常值」：分桶计数错但格式正常、
+    宿主分叉「0 处」= 合格。这里锁死「必须抛 CheckUnavailable」+ 端到端 rc=2。
+    """
+
+    def test_buckets_raises_when_registry_unimportable(self):
+        import builtins
+        real = builtins.__import__
+
+        def fake(name, *a, **k):
+            if name == "rigcheck_tools":
+                raise ImportError("模拟登记表坏")
+            return real(name, *a, **k)
+
+        with mock.patch.object(builtins, "__import__", side_effect=fake):
+            sys.modules.pop("rigcheck_tools", None)
+            with self.assertRaises(toollint.CheckUnavailable) as cm:
+                toollint._buckets(HERE, ["a", "b"])
+        self.assertIn("rigcheck_tools", str(cm.exception))
+
+    def test_blender_dep_raises_instead_of_returning_empty(self):
+        import builtins
+        real = builtins.__import__
+
+        def fake(name, *a, **k):
+            if name == "rigcheck_tools":
+                raise ImportError("模拟登记表坏")
+            return real(name, *a, **k)
+
+        with mock.patch.object(builtins, "__import__", side_effect=fake):
+            sys.modules.pop("rigcheck_tools", None)
+            with self.assertRaises(toollint.CheckUnavailable):
+                toollint.check_blender_dep(HERE)
+
+    def test_buckets_normal_path_still_classifies_tools(self):
+        """不误伤：正常导入时，登记表里的脚本算 tool 桶。"""
+        import rigcheck_tools
+        stem = next(m["file"][:-3] for m in rigcheck_tools.TOOLS.values()
+                    if (HERE / m["file"]).is_file())
+        b = toollint._buckets(HERE, [stem])
+        self.assertEqual(b["tool"], 1, f"{stem} 在登记表里，必须算 tool 桶")
+        self.assertGreater(len(rigcheck_tools.TOOLS), 10)
+
+    def test_run_refuses_without_docs(self):
+        """端到端：没有 docs/ 的树上，覆盖规则无从判 → 退出码 2。"""
+        with tempfile.TemporaryDirectory() as d:
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                rc = toollint.run(Path(d), HERE)
+        self.assertEqual(rc, 2, "找不到 016 是「没法判」，不是「有违规」")
+        self.assertIn("拒绝执行", out.getvalue())
+
+    def test_refusal_beats_later_violation(self):
+        """rc=2「没法判」不能被后面分项的 rc=1 盖掉（12-06 真红：并行改动新增
+        silent-broad-except 后，无 docs 的树退 1，读者会以为「只是有违规」）。"""
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(toollint, "check_blender_bypass",
+                                  return_value=[("x.py", 1, 1)]):
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                rc = toollint.run(Path(d), HERE)
+        self.assertEqual(rc, 2, "拒跑优先：既没法判又撞违规，退 2 不是 1")
+        self.assertIn("拒绝执行", out.getvalue())
+
+
+
+class TestSeamReadingBad(unittest.TestCase):
+    """接缝读数解析失败必须报黄（12-06，docs/1035）。
+
+    拆前 `except Exception: continue`：坏读数被当成「本资产没有接缝读数」，
+    首屏「形变超线」列显示 —，读者会理解成「没超线」而不是「读数坏了」。
+    """
+
+    def _fixture(self, tmp, seam_text=None):
+        root = Path(tmp) / "assets"
+        asset = root / "占位-角色"
+        (asset / "绑定成品").mkdir(parents=True)
+        (asset / "asset.json").write_text(json.dumps(
+            {"status": "PASS", "files": {"glb": "绑定成品/a.glb"}}), encoding="utf-8")
+        tool_root = Path(tmp) / "tools"
+        rep = tool_root / "_rigcheck" / "reports"
+        rep.mkdir(parents=True)
+        if seam_text is not None:
+            (rep / "a_seam.json").write_text(seam_text, encoding="utf-8")
+        return root, asset, tool_root
+
+    def test_corrupt_seam_json_flags_yellow(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, asset, tool_root = self._fixture(tmp, seam_text="{not json")
+            rec = status_scan.scan_asset(root, asset, tool_root=tool_root)
+            hits = [f for f in rec["flags"] if f["code"] == "SEAM_JSON_BAD"]
+            self.assertEqual(len(hits), 1, f"坏接缝读数必须报一条黄旗，实际 {rec['flags']}")
+            self.assertEqual(hits[0]["level"], "yellow")
+            self.assertIn("a_seam.json", hits[0]["msg"])
+
+    def test_good_or_absent_seam_json_no_flag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, asset, tool_root = self._fixture(tmp, seam_text=None)
+            rec = status_scan.scan_asset(root, asset, tool_root=tool_root)
+            self.assertFalse([f for f in rec["flags"] if f["code"] == "SEAM_JSON_BAD"],
+                             "没有读数不是坏读数，不许报黄")
+        with tempfile.TemporaryDirectory() as tmp:
+            good = json.dumps({"source": "assets/其他资产/绑定成品/x.glb", "gate_mm": 9})
+            root, asset, tool_root = self._fixture(tmp, seam_text=good)
+            rec = status_scan.scan_asset(root, asset, tool_root=tool_root)
+            self.assertFalse([f for f in rec["flags"] if f["code"] == "SEAM_JSON_BAD"],
+                             "能解析但归属别人的读数不报坏")
+
+
+
+class TestViewerServePreflight(unittest.TestCase):
+    """serve 启动期失败不许装成「服务起来了」（12-06，docs/1036）。
+
+    拆前三处：页面壳缺失照常监听（全 404，只有控制台看得见）、端口被占返 1 但
+    `__main__` 吞掉返回值（退 0，启动器判成功）、vendor 缺少任何提示。
+    """
+
+    def _tree(self, d, files, vendor=False):
+        vd = Path(d) / "defect_viewer"
+        vd.mkdir(parents=True)
+        for f in files:
+            (vd / f).write_text("x", encoding="utf-8")
+        if vendor:
+            (vd / "vendor").mkdir()
+            (vd / "vendor" / "three.module.js").write_text("x", encoding="utf-8")
+        return d
+
+    def test_missing_shell_is_refusal(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._tree(d, ["app.js"])
+            missing, warn = viewer_serve.preflight(d)
+        self.assertEqual(missing, ["index.html"])
+        self.assertTrue(warn, "vendor 缺只警告，不能混进 missing")
+
+    def test_complete_shell_clean(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._tree(d, ["index.html", "app.js"], vendor=True)
+            missing, warn = viewer_serve.preflight(d)
+        self.assertEqual((missing, warn), ([], []))
+
+    def test_vendor_missing_is_warning_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._tree(d, ["index.html", "app.js"])
+            missing, warn = viewer_serve.preflight(d)
+        self.assertEqual(missing, [])
+        self.assertEqual(len(warn), 1)
+        self.assertIn("three.module.js", warn[0])
+
+    def test_direct_run_exits_2_when_port_busy(self):
+        """端到端：端口被占时 `python viewer_serve.py` 必须退 2（拆前退 0）。"""
+        import socket
+        sock = socket.socket()
+        try:
+            sock.bind(("127.0.0.1", 0))
+            sock.listen(1)
+            port = sock.getsockname()[1]
+            p = subprocess.run([sys.executable, "viewer_serve.py", "--port", str(port)],
+                               cwd=str(HERE), capture_output=True, text=True, timeout=120)
+        finally:
+            sock.close()
+        self.assertEqual(p.returncode, 2, f"stdout={p.stdout[-200:]} stderr={p.stderr[-200:]}")
+        self.assertIn("rc=2", p.stdout)
+
+
+
+class TestArchivedPlanRefusal(unittest.TestCase):
+    """搬迁账闸：账本读不出来必须 rc=2，不许打印「未执行 0」（12-06，docs/1037）。"""
+
+    def _tree(self, tmp, asset_json_text):
+        root = Path(tmp)
+        (root / "rigcheck-dist" / "占位-角色").mkdir(parents=True)
+        (root / "rigcheck-dist" / "占位-角色" / "asset.json").write_text(
+            asset_json_text, encoding="utf-8")
+        (root / "rigcheck-assets").mkdir()
+        return root
+
+    def test_broken_ledger_refuses(self):
+        import run as R
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._tree(tmp, "{broken")
+            with mock.patch.object(R, "ROOT", root), \
+                 contextlib.redirect_stdout(io.StringIO()) as out:
+                rc = R._run_archived_plan()
+        self.assertEqual(rc, 2)
+        self.assertIn("账本不可读", out.getvalue())
+
+    def test_run_check_preserves_refusal_code(self):
+        """`_run_check` 不许把 2 压成 1：单项层要能看出「拒绝执行」与「有违规」（docs/1037）。"""
+        import run as R
+        self.assertEqual(R._run_check("x", lambda: 2), 2)
+        self.assertEqual(R._run_check("x", lambda: 1), 1)
+        self.assertEqual(R._run_check("x", lambda: 0), 0)
+        self.assertEqual(R._run_check("x", lambda: (_ for _ in ()).throw(RuntimeError("boom"))), 1)
+
+    def test_good_ledger_passes(self):
+        import run as R
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._tree(tmp, json.dumps({"files": {}}))
+            with mock.patch.object(R, "ROOT", root), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                rc = R._run_archived_plan()
+        self.assertEqual(rc, 0)
+
+    def test_pending_move_still_one(self):
+        """账说已搬、旧位还在、新位缺 → 1（有违规），不被拒判码吞掉。"""
+        import run as R
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._tree(tmp, json.dumps(
+                {"files": {"archived": {"占位-角色/旧.glb": "占位-角色/新.glb"}}}))
+            (root / "rigcheck-dist" / "占位-角色" / "旧.glb").write_text("x", encoding="utf-8")
+            with mock.patch.object(R, "ROOT", root), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                rc = R._run_archived_plan()
+        self.assertEqual(rc, 1)
+
+
+
+class TestViewerReportsAllBad(unittest.TestCase):
+    """UV/贴图读数全坏时 error 要说出来（12-06，docs/1038）。
+
+    拆前 `except: pass`：页面拿到 `reports: []` 显示「没有读数」，
+    与「读数坏了」完全同形——前端只在 error 非空时才画红条。
+    """
+
+    def _serve_with(self, tmp, sub, files):
+        rep = Path(tmp) / "reports"
+        d = rep / sub / "测试-角色"
+        d.mkdir(parents=True)
+        for name, text in files.items():
+            (d / name).write_text(text, encoding="utf-8")
+        return rep
+
+    def test_uv_all_bad_reports_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rep = self._serve_with(tmp, "uv", {"a.json": "{oops"})
+            with mock.patch.object(viewer_serve, "REPORTS", str(rep)), \
+                 contextlib.redirect_stderr(io.StringIO()):
+                out = viewer_serve._uvreports("测试-角色")
+        self.assertEqual(out["reports"], [])
+        self.assertIn("全部解析失败", out["error"])
+        self.assertIn("a.json", out["error"])
+
+    def test_uv_some_good_keeps_error_empty(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rep = self._serve_with(tmp, "uv", {"a.json": "{oops",
+                                               "b.json": json.dumps({"tool": "glb_uv_peek.py"})})
+            with mock.patch.object(viewer_serve, "REPORTS", str(rep)), \
+                 contextlib.redirect_stderr(io.StringIO()):
+                out = viewer_serve._uvreports("测试-角色")
+        self.assertEqual(len(out["reports"]), 1, "好的那份要留下")
+        self.assertIsNone(out["error"], "还有好读数时不许把整页判红")
+
+    def test_texture_all_bad_reports_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rep = self._serve_with(tmp, "texture", {"t.json": "not json"})
+            with mock.patch.object(viewer_serve, "REPORTS", str(rep)), \
+                 contextlib.redirect_stderr(io.StringIO()):
+                out = viewer_serve._texreports("测试-角色")
+        self.assertEqual(out["reports"], [])
+        self.assertIn("全部解析失败", out["error"])
+
+
+
+class TestAssetDirNamesCache(unittest.TestCase):
+    """status.json 读失败不许写进 60s 缓存（12-06，docs/1039）。
+
+    拆前：读失败 → `names=[]` 也写入缓存 → 接下来一分钟 /api/datasources 与 /api/intake
+    把每份读数都判成「无归属」，而 status.json 修好也不会自愈。
+    """
+
+    def setUp(self):
+        self._saved = list(viewer_serve._DIRS_CACHE)
+        self._err = viewer_serve._DIRS_ERR
+
+    def tearDown(self):
+        viewer_serve._DIRS_CACHE[:] = self._saved
+        viewer_serve._DIRS_ERR = self._err
+
+    def _run(self, rep):
+        with mock.patch.object(viewer_serve, "REPORTS", str(rep)), \
+             contextlib.redirect_stderr(io.StringIO()) as err:
+            names = viewer_serve._asset_dir_names()
+        return names, err.getvalue()
+
+    def test_broken_status_not_cached_and_error_visible(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rep = Path(tmp)
+            (rep / "status.json").write_text("{broken", encoding="utf-8")
+            viewer_serve._DIRS_CACHE[:] = []
+            names, err = self._run(rep)
+            self.assertEqual(names, [])
+            self.assertEqual(viewer_serve._DIRS_CACHE, [], "读失败不许占住 60s 缓存")
+            self.assertIn("资产目录表读不出", err)
+            self.assertTrue(viewer_serve._DIRS_ERR)
+
+    def test_recovers_immediately_after_fix(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rep = Path(tmp)
+            (rep / "status.json").write_text("{broken", encoding="utf-8")
+            viewer_serve._DIRS_CACHE[:] = []
+            self._run(rep)
+            (rep / "status.json").write_text(json.dumps(
+                {"assets": [{"dir": "甲"}, {"dir": "乙"}]}), encoding="utf-8")
+            names, _ = self._run(rep)
+            self.assertEqual(names, ["甲", "乙"], "修好后下一次请求就该读到，不等 60s")
+            self.assertEqual(viewer_serve._DIRS_ERR, "", "读成功要清掉上次的错误")
+
+    def test_good_status_caches(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rep = Path(tmp)
+            (rep / "status.json").write_text(json.dumps({"assets": [{"dir": "丙"}]}),
+                                             encoding="utf-8")
+            viewer_serve._DIRS_CACHE[:] = []
+            names, err = self._run(rep)
+            self.assertEqual(names, ["丙"])
+            self.assertEqual(err, "", "正常路径不该往 stderr 写东西")
+
+
+
+class TestPartmapBrokenReads(unittest.TestCase):
+    """选版读数与版间 Δ 坏了要占位，不许画成「没跑」（docs/1040）。"""
+
+    def _pm(self, files):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, tmp, True)
+        pdir = Path(tmp, "part", "试资产")
+        pdir.mkdir(parents=True)
+        for n, body in files.items():
+            (pdir / n).write_text(body, encoding="utf-8")
+        with mock.patch.object(viewer_serve, "REPORTS", tmp), \
+             mock.patch.object(viewer_serve, "_asset_dir_ok", lambda d: ""), \
+             mock.patch.object(viewer_serve, "_status_asset",
+                               lambda d: {"dir": d, "model_dirs": []}):
+            return viewer_serve._partmap("试资产")
+
+    def test_broken_selection_reported(self):
+        pm = self._pm({"_selection.json": "{半截"})
+        self.assertIsNone(pm["selection"])
+        self.assertIn("_selection.json", pm.get("selection_error") or "")
+
+    def test_good_selection_no_error(self):
+        pm = self._pm({"_selection.json": json.dumps({"variants": []})})
+        self.assertIsNotNone(pm["selection"])
+        self.assertNotIn("selection_error", pm)
+
+    def test_broken_diff_keeps_a_row(self):
+        pm = self._pm({"_diff_v1__v2.json": "{半截"})
+        self.assertEqual(len(pm["diffs"]), 1, "坏 Δ 不许直接消失")
+        self.assertTrue(pm["diffs"][0]["broken"])
+        self.assertIn("_diff_v1__v2.json", pm["diffs"][0]["file"])
+
+    def test_good_diff_parsed(self):
+        pm = self._pm({"_diff_v1__v2.json": json.dumps(
+            {"a": "v1.obj", "b": "v2.obj", "same_topology": True,
+             "metrics": [{"key": "faces", "worse": True}]})})
+        self.assertEqual(pm["diffs"][0]["worse_keys"], ["faces"])
+        self.assertFalse(pm["diffs"][0].get("broken"))
+
+
+
+class TestIntakeRowsHonesty(unittest.TestCase):
+    """进门报告：兜底算出来的风险行不许画成「无风险」（docs/1041）。"""
+
+    def setUp(self):
+        self._saved = dict(viewer_serve._INTAKE_CACHE)
+        viewer_serve._INTAKE_CACHE.clear()
+        self._sysmod = sys.modules.get("intake_watch", "ABSENT")
+
+    def tearDown(self):
+        viewer_serve._INTAKE_CACHE.clear()
+        viewer_serve._INTAKE_CACHE.update(self._saved)
+        if self._sysmod == "ABSENT":
+            sys.modules.pop("intake_watch", None)
+        else:
+            sys.modules["intake_watch"] = self._sysmod
+
+    def _rows(self, tmp, files):
+        for n, body in files.items():
+            p = Path(tmp, n)
+            if body is None:
+                p.mkdir()
+            else:
+                p.write_text(body, encoding="utf-8")
+        return viewer_serve._intake_rows(tmp)
+
+    def test_fallback_source_marked_and_not_cached(self):
+        sys.modules["intake_watch"] = None      # 令 `from intake_watch import risk_lines` 抛 ImportError
+        with tempfile.TemporaryDirectory() as tmp:
+            rows = self._rows(tmp, {"intake_a.txt": "intake 进门分析:/x/m.obj\n本报告无 ⚠ 行\n"})
+            self.assertEqual(rows[0]["risk_source"], "fallback")
+            self.assertEqual(rows[0]["flags"], [])
+            self.assertNotIn(str(Path(tmp, "intake_a.txt")), viewer_serve._INTAKE_CACHE,
+                             "兜底结果不许进缓存，导入修好后要能立刻重算")
+
+    def test_normal_source_cached(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rows = self._rows(tmp, {"intake_b.txt": "intake 进门分析:/x/m.obj\n"})
+            self.assertEqual(rows[0]["risk_source"], "intake_watch")
+            self.assertIn(str(Path(tmp, "intake_b.txt")), viewer_serve._INTAKE_CACHE)
+
+    def test_unreadable_report_leaves_broken_row(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rows = self._rows(tmp, {"intake_c.txt": None})   # 同名目录：open() 必抛 IsADirectoryError
+            self.assertEqual(len(rows), 1)
+            self.assertIn("broken", rows[0])
+            self.assertEqual(rows[0]["text"], "")
+
+    def test_cached_row_copied_not_shared(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self._rows(tmp, {"intake_d.txt": "intake 进门分析:/x/m.obj\n"})
+            r2 = viewer_serve._intake_rows(tmp)
+            r2[0]["flags"].append("污染")
+            r3 = viewer_serve._intake_rows(tmp)
+            self.assertNotIn("污染", r3[0]["flags"], "缓存里的 row 不许被调用方改掉")
+
+
+
+class TestViewerPayloadPerf(unittest.TestCase):
+    """查看器首屏负载的现状快照（2026-12-06，docs/1050）。
+
+    这轮不改判据，只把「几何 JSON 缓存 / 参考图缩略图 / 舞台 DPR / UV 隐藏停帧」
+    四条性能契约钉住；任何一条被改回去，测试先红，不靠人眼感觉「好像快了」。
+    """
+
+    def setUp(self):
+        viewer_serve._UV_MESH_CACHE.clear()
+        viewer_serve._UV_GLB_CACHE.clear()
+        viewer_serve._UV_MESH_INFLIGHT.clear()
+        viewer_serve._THUMB_CACHE.clear()
+
+    def test_uv_mesh_body_reuses_bytes_until_glb_changes(self):
+        """同一 GLB 的 4MB JSON 只序列化一次；源件 mtime 变了才重建。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            fp = Path(tmp) / "件.glb"
+            fp.write_bytes(b"glTF" + b"\x00" * 32)
+            calls = []
+
+            def fake_mesh(adir, stem):
+                calls.append((adir, stem))
+                return {"stem": stem, "vertices": 1, "triangles": 1}
+
+            with mock.patch.object(viewer_serve, "_uv_glb_for", return_value=(str(fp), "exact")), \
+                 mock.patch.object(viewer_serve, "_uv_mesh", side_effect=fake_mesh):
+                b1 = viewer_serve._uv_mesh_body("假资产", "件")
+                b2 = viewer_serve._uv_mesh_body("假资产", "件")
+            self.assertEqual(b1, b2)
+            self.assertEqual(len(calls), 1, "同源 GLB 未变时不应重算 / 重序列化")
+
+            st = fp.stat()
+            os.utime(fp, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
+            with mock.patch.object(viewer_serve, "_uv_glb_for", return_value=(str(fp), "exact")), \
+                 mock.patch.object(viewer_serve, "_uv_mesh", side_effect=fake_mesh):
+                viewer_serve._uv_mesh_body("假资产", "件")
+            self.assertEqual(len(calls), 2, "GLB mtime 变了必须失效重算")
+
+    def test_uv_mesh_body_merges_cold_concurrency(self):
+        """同一 GLB 冷缓存并发只解析一次；8 个请求应拿到同一份 bytes。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            fp = Path(tmp) / "件.glb"
+            fp.write_bytes(b"glTF" + b"\x00" * 32)
+            calls = []
+            lock = threading.Lock()
+
+            def fake_mesh(adir, stem):
+                with lock:
+                    calls.append((adir, stem))
+                time.sleep(0.2)
+                return {"stem": stem, "vertices": 1, "triangles": 1}
+
+            results, errors = [], []
+
+            def hit():
+                try:
+                    results.append(viewer_serve._uv_mesh_body("并发资产", "件"))
+                except Exception as e:       # noqa: BLE001 - 子线程异常要带回主线程断言
+                    errors.append(e)
+
+            with mock.patch.object(viewer_serve, "_uv_glb_for", return_value=(str(fp), "exact")), \
+                 mock.patch.object(viewer_serve, "_uv_mesh", side_effect=fake_mesh):
+                ts = [threading.Thread(target=hit) for _ in range(8)]
+                for t in ts:
+                    t.start()
+                for t in ts:
+                    t.join()
+
+            self.assertFalse(errors, f"并发请求不应抛错：{errors}")
+            self.assertEqual(len(calls), 1, "同一 GLB 的冷并发请求应合并为一次解析")
+            self.assertEqual(len(results), 8)
+            self.assertEqual(len(set(results)), 1, "所有并发请求应拿到同一份几何 body")
+
+    def test_uv_mesh_compact_is_smaller_and_keeps_counts(self):
+        """?compact=1 的 base64 几何应比原数组小，且顶点/三角读数不变。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            fp = Path(tmp) / "件.glb"
+            fp.write_bytes(b"glTF" + b"\x00" * 32)
+
+            def fake_mesh(adir, stem):
+                return {"stem": stem, "vertices": 1000, "triangles": 999,
+                        "positions": [float(i) / 7 for i in range(3000)],
+                        "uvs": [float(i) / 11 for i in range(2000)],
+                        "indices": list(range(2997)), "bbox": [[0, 0, 0], [1, 1, 1]]}
+
+            with mock.patch.object(viewer_serve, "_uv_glb_for", return_value=(str(fp), "exact")), \
+                 mock.patch.object(viewer_serve, "_uv_mesh", side_effect=fake_mesh):
+                normal = viewer_serve._uv_mesh_body("假资产", "件")
+                compact = viewer_serve._uv_mesh_body("假资产", "件", compact=True)
+            self.assertLess(len(compact), len(normal), "紧凑几何不应比原 JSON 大")
+            d = json.loads(compact)
+            self.assertEqual(d["encoding"], "f32b64")
+            self.assertEqual(d["vertices"], 1000)
+            self.assertEqual(d["triangles"], 999)
+            self.assertNotIn("positions", d)
+            self.assertIn("positions_b64", d)
+
+    def test_thumb_bytes_downscales_and_hits_cache(self):
+        """参考图缩略图走 WebP 内存缓存；同源同宽第二次不重新解码。"""
+        try:
+            from PIL import Image
+        except Exception:
+            self.skipTest("环境无 Pillow")
+        with tempfile.TemporaryDirectory() as tmp:
+            fp = Path(tmp) / "ref.png"
+            Image.new("RGB", (1200, 1800), (30, 40, 50)).save(fp)
+            b1 = viewer_serve._thumb_bytes(str(fp), 480)
+            b2 = viewer_serve._thumb_bytes(str(fp), 480)
+            self.assertTrue(b1 and b1[:4] == b"RIFF", "缩略图应为 WebP（RIFF 容器）")
+            self.assertIs(b1, b2, "同 key 应直接复用缓存 bytes")
+
+    def test_ref_page_uses_thumbnail_and_lazy_decode(self):
+        src = (HERE / "defect_viewer" / "app.js").read_text(encoding="utf-8")
+        start = src.index("async function renderRefImg()")
+        block = src[start:src.index("const slot = (role)", start)]
+        self.assertIn("/api/thumb", block, "参考图页应走缩略图接口")
+        self.assertIn('loading="lazy"', block, "参考图不在首屏时不应全量请求")
+        self.assertIn('decoding="async"', block, "参考图解码不应阻塞主线程")
+
+    def test_stage3d_caps_pixel_ratio_at_2(self):
+        src = (HERE / "defect_viewer" / "js" / "stage3d.js").read_text(encoding="utf-8")
+        self.assertIn("Math.min(devicePixelRatio, 2)", src)
+        app = (HERE / "defect_viewer" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("renderer.getPixelRatio()", app,
+                      "四象限宽度换算必须用 renderer 的实际 DPR，不能再用未封顶的 devicePixelRatio")
+
+    def test_uv3d_stops_drawing_when_hidden(self):
+        src = (HERE / "defect_viewer" / "js" / "uv3d.js").read_text(encoding="utf-8")
+        start = src.index("const loop = () =>")
+        block = src[start:start + 700]
+        self.assertIn("offsetParent", block, "UV 3D 隐藏时应像主舞台一样停帧")
+        self.assertIn("visibilityState", block, "后台 tab 不应继续画 UV 3D")
+        self.assertIn("dirty", block, "静止且未脏时不应继续 render")
+        self.assertIn("controls.update()", block)
+        uv_js = (HERE / "defect_viewer" / "js" / "uv.js").read_text(encoding="utf-8")
+        self.assertIn("compact=1", uv_js, "判读页应请求紧凑几何")
+
+    def test_uv_error_states_are_visible_and_retryable(self):
+        """2026-12-06 可靠性：3D 报错要传给 2D；读数错误不落缓存；缺图给重出命令。"""
+        uv3d = (HERE / "defect_viewer" / "js" / "uv3d.js").read_text(encoding="utf-8")
+        self.assertIn("onData?.({ error: msg })", uv3d,
+                      "3D 几何接口失败时，2D pane 不能永远停在「几何读取中」")
+        self.assertIn("2D UV 与读数照常可用", uv3d,
+                      "UV 页无 WebGL 时也必须给降级提示（不能只保主舞台）")
+        uv_js = (HERE / "defect_viewer" / "js" / "uv.js").read_text(encoding="utf-8")
+        tex_js = (HERE / "defect_viewer" / "js" / "texture.js").read_text(encoding="utf-8")
+        self.assertIn("if (v && !v.error) cacheSet('uv', dir, v)", uv_js,
+                      "UV 接口错误不能写回缓存（否则一次抖动钉死到 ⟳）")
+        self.assertIn("if (v && !v.error) cacheSet('texture', dir, v)", tex_js,
+                      "贴图接口错误不能写回缓存")
+        self.assertIn("--uvmap", uv_js, "岛分色图缺失时页面必须给出重出命令")
+
+    def test_cached_json_skips_error_payloads(self):
+        """HTTP 200 的 {error} / {ok:false} 不能写进前端缓存；下一次必须重新请求。"""
+        cache_js = (HERE / "defect_viewer" / "js" / "cache.js").read_text(encoding="utf-8")
+        self.assertIn("export const isErrorPayload", cache_js)
+        self.assertIn("if (current && v && !isErrorPayload(v)) cacheSet(n, k, v)", cache_js)
+        self.assertIn("typeof v.error === 'string'", cache_js)
+        app = (HERE / "defect_viewer" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("isErrorPayload", app, "partmap 也要复用同一个错误信封判据")
+        self.assertIn("if (v && !isErrorPayload(v)) cacheSet('partmap', dir, v)", app,
+                      "partmap 的正常 {error: null} 可缓存，错误 {error: 文案} 不可缓存")
+        start = app.index("async function renderRefImg()")
+        block = app[start:app.index("const slot = (role)", start)]
+        self.assertIn("if (g.error)", block, "refimgs 错误信封不能继续读 g.auth")
+
+        import shutil
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("环境无 Node，跳过 cachedJson 行为探针")
+        script = r"""
+import assert from 'node:assert/strict';
+import { pathToFileURL } from 'node:url';
+let calls = 0;
+globalThis.fetch = async () => ({
+  ok: true, status: 200,
+  json: async () => (++calls === 1 || calls === 3 ? { error: 'boom' } : { value: calls }),
+});
+const m = await import(pathToFileURL(process.env.CACHE_JS).href);
+const bad = await m.cachedJson('probe', 'k', 'http://probe');
+assert.equal(bad.error, 'boom');
+assert.equal(m.cacheGet('probe', 'k'), undefined, '错误信封不应留下缓存');
+const good = await m.cachedJson('probe', 'k', 'http://probe');
+assert.deepEqual(good, { value: 2 });
+assert.deepEqual(m.cacheGet('probe', 'k'), { value: 2 });
+await m.cachedJson('probe', 'k', 'http://probe');
+assert.equal(calls, 2, '缓存命中后不应再 fetch');
+const bad2 = await m.cachedJson('probe', 'k2', 'http://probe2');
+assert.equal(bad2.error, 'boom');
+await m.cachedJson('probe', 'k2', 'http://probe2');
+assert.equal(calls, 4, '错误后必须允许重试，不能被 inflight 钉死');
+console.log('cache-error-probe OK');
+"""
+        env = dict(os.environ, CACHE_JS=str(HERE / "defect_viewer" / "js" / "cache.js"))
+        r = subprocess.run([node, "--input-type=module", "-e", script], env=env,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr or r.stdout)
+        self.assertIn("cache-error-probe OK", r.stdout)
+
+    def test_cache_invalidation_blocks_inflight_writes(self):
+        """清/删缓存后，旧请求即使晚到也不能把旧 payload 写回缓存。"""
+        cache_js = (HERE / "defect_viewer" / "js" / "cache.js").read_text(encoding="utf-8")
+        self.assertIn("_CACHE_EPOCH", cache_js)
+        self.assertIn("delete _PENDING", cache_js)
+        app = (HERE / "defect_viewer" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("const epoch = cacheEpoch();", app)
+        uv = (HERE / "defect_viewer" / "js" / "uv.js").read_text(encoding="utf-8")
+        tex = (HERE / "defect_viewer" / "js" / "texture.js").read_text(encoding="utf-8")
+        self.assertIn("cacheEpoch", uv)
+        self.assertIn("cacheEpoch", tex)
+
+        import shutil
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("环境无 Node，跳过缓存代次行为探针")
+        script = r"""
+import assert from 'node:assert/strict';
+import { pathToFileURL } from 'node:url';
+const m = await import(pathToFileURL(process.env.CACHE_JS).href);
+let releases = [];
+globalThis.fetch = () => new Promise(r => releases.push(r));
+
+const pClear = m.cachedJson('probe', 'clear', 'http://slow-clear');
+m.clearCaches();
+releases[0]({ ok: true, status: 200, json: async () => ({ v: 'stale' }) });
+const old = await pClear;
+assert.equal(old.v, 'stale');
+assert.equal(m.cacheGet('probe', 'clear'), undefined, 'clearCaches 后旧请求不得写回');
+
+releases = [];
+const p1 = m.cachedJson('probe', 'del', 'http://slow-del');
+m.cacheDel('probe', 'del');
+const p2 = m.cachedJson('probe', 'del', 'http://slow-del');
+assert.equal(releases.length, 2, 'cacheDel 后新请求不能 join 旧 pending');
+releases[0]({ ok: true, status: 200, json: async () => ({ v: 'first' }) });
+releases[1]({ ok: true, status: 200, json: async () => ({ v: 'second' }) });
+await p1;
+const got = await p2;
+assert.equal(got.v, 'second');
+assert.equal(m.cacheGet('probe', 'del').v, 'second');
+console.log('cache-epoch-probe OK');
+"""
+        env = dict(os.environ, CACHE_JS=str(HERE / "defect_viewer" / "js" / "cache.js"))
+        r = subprocess.run([node, "--input-type=module", "-e", script], env=env,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr or r.stdout)
+        self.assertIn("cache-epoch-probe OK", r.stdout)
+
+
+class TestStatusRefreshSWR(unittest.TestCase):
+    """status 过期时先回旧文件、后台只刷一次（docs/1058）。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.old_reports = viewer_serve.REPORTS
+        self.reports = Path(self.tmp.name) / "reports"
+        self.reports.mkdir()
+        viewer_serve.REPORTS = str(self.reports)
+        self.sp = self.reports / "status.json"
+        self.sp.write_text(json.dumps({"generated": "old", "assets": []}, ensure_ascii=False), encoding="utf-8")
+        old = time.time() - 120
+        os.utime(self.sp, (old, old))
+        with viewer_serve._STATUS_BG_LOCK:
+            viewer_serve._STATUS_BG_RUNNING = False
+            viewer_serve._STATUS_BG_FAIL_AT = 0.0
+            viewer_serve._STATUS_BG_FAIL_MSG = ""
+
+    def tearDown(self):
+        viewer_serve.REPORTS = self.old_reports
+        with viewer_serve._STATUS_BG_LOCK:
+            viewer_serve._STATUS_BG_RUNNING = False
+            viewer_serve._STATUS_BG_FAIL_AT = 0.0
+            viewer_serve._STATUS_BG_FAIL_MSG = ""
+        self.tmp.cleanup()
+
+    def test_stale_file_is_not_fresh(self):
+        self.assertFalse(viewer_serve._status_is_fresh(str(self.sp)))
+
+    def test_force_refresh_does_not_wait_for_background_lock(self):
+        """?force=1 遇到后台刷新持锁时必须立即回旧读数，不能等满 120s。"""
+        with viewer_serve._STATUS_LOCK:
+            t0 = time.monotonic()
+            self.assertIsNone(viewer_serve._status_force_refresh(str(self.sp)))
+            self.assertLess(time.monotonic() - t0, 0.2,
+                            "force 刷新在后台持锁时仍阻塞了")
+        self.assertFalse(viewer_serve._STATUS_LOCK.locked(),
+                         "非阻塞取锁失败后不能把锁留在占用态")
+
+    def test_force_refresh_runs_when_lock_free(self):
+        calls = []
+
+        def ok_run(cmd, timeout):
+            calls.append(1)
+            return mock.Mock(returncode=0)
+
+        with mock.patch.object(viewer_serve, "_run", side_effect=ok_run):
+            self.assertFalse(viewer_serve._status_force_refresh(str(self.sp)))
+        self.assertEqual(len(calls), 1)
+        self.assertFalse(viewer_serve._STATUS_LOCK.locked())
+
+    def test_missing_status_returns_boot_without_blocking(self):
+        """首次没有 status.json：请求应立即回 status_boot，不跑同步 120s。"""
+        import urllib.request
+        old_reports = viewer_serve.REPORTS
+        with tempfile.TemporaryDirectory() as td:
+            reports = Path(td) / "reports"
+            reports.mkdir()
+            viewer_serve.REPORTS = str(reports)
+            srv = viewer_serve._ViewerHTTPServer(("127.0.0.1", 0), viewer_serve.Handler)
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                with mock.patch.object(viewer_serve, "_start_status_refresh", return_value=True):
+                    t0 = time.monotonic()
+                    url = f"http://127.0.0.1:{srv.server_address[1]}/api/status"
+                    with urllib.request.urlopen(url, timeout=3) as r:
+                        d = json.load(r)
+                    elapsed = time.monotonic() - t0
+                self.assertLess(elapsed, 1.0, "首次 status 请求仍被同步刷新拖住")
+                self.assertTrue(d.get("status_boot"))
+                self.assertTrue(d.get("status_refreshing"))
+                self.assertEqual(d.get("assets"), [])
+            finally:
+                srv.shutdown()
+                srv.server_close()
+                th.join(timeout=3)
+                viewer_serve.REPORTS = old_reports
+
+    def test_missing_status_background_fills_then_next_request_has_assets(self):
+        """首刷回 boot 后，后台线程真写 status；下一次普通请求应看到 assets。"""
+        import urllib.request
+        old_reports = viewer_serve.REPORTS
+        with tempfile.TemporaryDirectory() as td:
+            reports = Path(td) / "reports"
+            reports.mkdir()
+            viewer_serve.REPORTS = str(reports)
+            srv = viewer_serve._ViewerHTTPServer(("127.0.0.1", 0), viewer_serve.Handler)
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                def ok_run(cmd, timeout):
+                    (reports / "status.json").write_text(
+                        json.dumps({"generated": "new", "assets": [{"dir": "probe-asset"}]},
+                                   ensure_ascii=False), encoding="utf-8")
+                    return mock.Mock(returncode=0)
+
+                with mock.patch.object(viewer_serve, "_run", side_effect=ok_run):
+                    url = f"http://127.0.0.1:{srv.server_address[1]}/api/status"
+                    with urllib.request.urlopen(url, timeout=3) as r:
+                        first = json.load(r)
+                    self.assertTrue(first.get("status_boot"))
+                    deadline = time.time() + 3
+                    while time.time() < deadline:
+                        if not viewer_serve._status_refresh_state()[0]:
+                            break
+                        time.sleep(0.02)
+                    with urllib.request.urlopen(url, timeout=3) as r:
+                        second = json.load(r)
+                self.assertEqual([a.get("dir") for a in second.get("assets", [])], ["probe-asset"])
+                self.assertFalse(second.get("status_boot"))
+            finally:
+                srv.shutdown()
+                srv.server_close()
+                th.join(timeout=3)
+                viewer_serve.REPORTS = old_reports
+
+    def test_force_http_returns_stale_while_lock_busy(self):
+        """真实 HTTP：后台持锁时 ?force=1 仍能立刻拿到旧 payload + 轮询标记。"""
+        import urllib.request
+        srv = viewer_serve._ViewerHTTPServer(("127.0.0.1", 0), viewer_serve.Handler)
+        th = threading.Thread(target=srv.serve_forever, daemon=True)
+        th.start()
+        try:
+            with viewer_serve._STATUS_LOCK:
+                t0 = time.monotonic()
+                url = f"http://127.0.0.1:{srv.server_address[1]}/api/status?force=1"
+                with urllib.request.urlopen(url, timeout=3) as r:
+                    d = json.load(r)
+                elapsed = time.monotonic() - t0
+            self.assertLess(elapsed, 1.0, "force 请求被后台锁拖住了")
+            self.assertTrue(d.get("status_refreshing"))
+            self.assertEqual(d.get("generated"), "old")
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            th.join(timeout=3)
+
+    def test_concurrent_stale_requests_start_one_refresh(self):
+        calls = []
+        lock = threading.Lock()
+
+        def fake_run(cmd, timeout):
+            with lock:
+                calls.append(1)
+            time.sleep(0.2)
+            self.sp.write_text(json.dumps({"generated": "new", "assets": []},
+                                          ensure_ascii=False), encoding="utf-8")
+            return mock.Mock(returncode=0)
+
+        with mock.patch.object(viewer_serve, "_run", side_effect=fake_run):
+            ts = [threading.Thread(target=viewer_serve._start_status_refresh) for _ in range(8)]
+            for t in ts:
+                t.start()
+            for t in ts:
+                t.join()
+            deadline = time.time() + 3
+            while time.time() < deadline:
+                running, _ = viewer_serve._status_refresh_state()
+                if not running:
+                    break
+                time.sleep(0.02)
+
+        self.assertEqual(len(calls), 1, "过期 status 的并发请求只应启动一次后台刷新")
+        self.assertTrue(viewer_serve._status_is_fresh(str(self.sp)))
+        self.assertFalse(viewer_serve._status_refresh_state()[0])
+
+    def _wait_refresh_done(self):
+        deadline = time.time() + 2
+        while time.time() < deadline:
+            if not viewer_serve._status_refresh_state()[0]:
+                return
+            time.sleep(0.02)
+        self.fail("后台刷新未在 2s 内结束")
+
+    def test_failed_refresh_does_not_flush_derived_cache(self):
+        """失败时 status.json 没换，dirs/intake 缓存不该被白清。"""
+        old_dirs, old_intake = list(viewer_serve._DIRS_CACHE), dict(viewer_serve._INTAKE_CACHE)
+        try:
+            viewer_serve._DIRS_CACHE[:] = ["sentinel"]
+            viewer_serve._INTAKE_CACHE.clear()
+            viewer_serve._INTAKE_CACHE["sentinel"] = (0, 0, {})
+            with mock.patch.object(viewer_serve, "_run", side_effect=RuntimeError("boom")):
+                self.assertTrue(viewer_serve._start_status_refresh())
+                self._wait_refresh_done()
+            self.assertEqual(viewer_serve._DIRS_CACHE, ["sentinel"])
+            self.assertIn("sentinel", viewer_serve._INTAKE_CACHE)
+        finally:
+            viewer_serve._DIRS_CACHE[:] = old_dirs
+            viewer_serve._INTAKE_CACHE.clear()
+            viewer_serve._INTAKE_CACHE.update(old_intake)
+
+    def test_successful_refresh_flushes_derived_cache(self):
+        """成功写新 status.json 后，派生缓存必须清掉。"""
+        old_dirs, old_intake = list(viewer_serve._DIRS_CACHE), dict(viewer_serve._INTAKE_CACHE)
+        try:
+            viewer_serve._DIRS_CACHE[:] = ["sentinel"]
+            viewer_serve._INTAKE_CACHE.clear()
+            viewer_serve._INTAKE_CACHE["sentinel"] = (0, 0, {})
+
+            def ok_run(cmd, timeout):
+                self.sp.write_text(json.dumps({"generated": "new", "assets": []},
+                                              ensure_ascii=False), encoding="utf-8")
+                return mock.Mock(returncode=0)
+
+            with mock.patch.object(viewer_serve, "_run", side_effect=ok_run):
+                self.assertTrue(viewer_serve._start_status_refresh())
+                self._wait_refresh_done()
+            self.assertEqual(viewer_serve._DIRS_CACHE, [])
+            self.assertEqual(viewer_serve._INTAKE_CACHE, {})
+        finally:
+            viewer_serve._DIRS_CACHE[:] = old_dirs
+            viewer_serve._INTAKE_CACHE.clear()
+            viewer_serve._INTAKE_CACHE.update(old_intake)
+
+    def test_failed_refresh_sets_cooldown(self):
+        calls = []
+
+        def bad_run(cmd, timeout):
+            calls.append(1)
+            raise RuntimeError("boom")
+
+        with mock.patch.object(viewer_serve, "_run", side_effect=bad_run):
+            self.assertTrue(viewer_serve._start_status_refresh())
+            self._wait_refresh_done()
+            self.assertFalse(viewer_serve._start_status_refresh())
+        self.assertEqual(len(calls), 1, "失败冷却期内不应反复拉子进程")
+        self.assertIn("RuntimeError", viewer_serve._status_refresh_state()[1])
+
+
+    def test_frontend_polls_status_refreshing(self):
+        """status 只回旧读数时，前端必须轮询并在完成后重铺，不能停在旧资产表。"""
+        src = (HERE / "defect_viewer" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("status_refreshing", src)
+        self.assertIn("status_refresh_error", src)
+        self.assertIn("function scheduleStatusPoll()", src)
+        self.assertIn("refreshStatHook({ force: false, poll: true })", src)
+        self.assertIn("后台刷新超过 10s", src)
+        self.assertIn("const seq = ++_statRefreshSeq", src,
+                      "status 刷新必须有请求代次，旧 poll 不能覆盖手动刷新")
+        self.assertIn("if (seq !== _statRefreshSeq) return;", src)
+        self.assertIn("const seq = ++_metasSeq", src,
+                      "metasFresh 必须有代次，旧资产表不能盖新资产表")
+        self.assertIn("fetchJson('/api/intake', { timeout: 12000 })", src,
+                      "/api/intake 不能再裸 fetch 无超时")
+        self.assertIn("_intakeSeq", src, "intake 旧响应不能覆盖新响应")
+        self.assertIn("if (!g.auth)", src, "refimgs 返回 {} 时不能继续读 g.auth")
+        self.assertIn("status_boot", src, "首刷轻响应要有前端提示")
+        self.assertIn("status 首次生成中", src)
+        server = (HERE / "viewer_serve.py").read_text(encoding="utf-8")
+        self.assertIn("if force and has_status:", server)
+        self.assertIn("force_stale is None", server)
+        self.assertIn('d = {"generated": "（首次生成中）", "assets": []}', server)
+
+
+class TestCIGateRunsAllTests(unittest.TestCase):
+    """CI 的回归步骤必须真的收集全域测试（docs/1044）。
+
+    拆前 CI 只跑 `test_regression.py`，仓里 82 个 `test_*.py`（383 条）从未在闸门里执行——
+    「测试写了」和「闸门看了」是两件事。这条守的是那个 gap 不再回来。
+    """
+
+    def test_ci_uses_discover(self):
+        yml = (Path(__file__).resolve().parent / ".github" / "workflows" / "ci.yml").read_text(
+            encoding="utf-8")
+        self.assertIn("unittest discover", yml,
+                      "CI 回归步骤被改回只跑单个文件了——其余 test_*.py 将重新变成无人执行的测试")
 
 
 if __name__ == "__main__":

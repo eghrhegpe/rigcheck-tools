@@ -33,7 +33,7 @@ except ModuleNotFoundError:  # pragma: no cover
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from riglib import bind_action, clear_pose, mesh_children, pick_armature  # noqa: E402
+from riglib import bind_action, clear_pose, fk_mode, mesh_children, pick_armature  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
 ensure_utf8_stdio()
@@ -423,9 +423,7 @@ def main(argv=None):
     nla = [(t, t.mute) for t in (ad.nla_tracks or [])]
     for t, _ in nla:
         t.mute = True
-    for pb in arm.pose.bones:
-        if "IK_FK" in pb:
-            pb["IK_FK"] = 1.0
+    fk_mode(arm)                          # IK_FK 全切 FK + 两次求值（性质驱动要两遍）
 
     meshes = mesh_children(arm)
     for ob in meshes:

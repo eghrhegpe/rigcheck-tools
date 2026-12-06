@@ -103,6 +103,20 @@ def ledger_path(d, bind_root=None):
     return alt if alt.exists() else own
 
 
+TEXTURE_VERDICT_FILE = "S5贴图观感.json"
+# 旧名（S3.5 时代的贴图观感表）。读侧双认，写侧只用新名；磁盘迁移见 2026-12-06 批次。
+TEXTURE_VERDICT_LEGACY = ("S3.5检查.json",)
+
+
+def texture_verdict_path(base):
+    """资产根下的贴图观感表：新名优先，旧名回落；都没有返回 None。"""
+    for n in (TEXTURE_VERDICT_FILE, *TEXTURE_VERDICT_LEGACY):
+        p = Path(base) / n
+        if p.is_file():
+            return p
+    return None
+
+
 def auto_bind_root(root):
     """没显式给成品区根时按布局推断：环境变量 RIGCHECK_BINDING > 兄弟目录 rigcheck-dist。
 
@@ -234,7 +248,8 @@ FLAG_CODE_UNKNOWN = 6
 # 且「suspect 文案」成为事实契约（FLAG_SPEC 按子串反推类别码）。数值一律与旧内联版
 # 逐字相同——本轮只收口不改判据；改任何一条 = 判据变更，须带 docs 证据并 TOOL_REV+1。
 WELD_TOL_DIGITS = 4            # 0.1mm 网格量化：round(coord, 4)（米制下即 0.1mm）
-S3_ZERO_VOL_EPS = 1e-8         # 零体积薄片阈值（part_peek.sheet / obj_peek.sheet_comps 共用）
+S3_ZERO_VOL_EPS = 1e-8         # 旧口径「对原点的签名体积≈0」；只留给历史读数对照，判据已换
+SHEET_THICK_EPS = 1e-4         # 无厚度片阈值：顶点最小主轴展布 < 0.1mm（与原点/朝向/绕向无关）
 S3_HOLE_RATIO = 0.5            # multi 件破口占比红线（docs/712：只有 multi 才走此判据）
 S3_NM_RATIO = 0.02             # 逐件非流形边/顶点占比红线（docs/119 按比例判的校准产物）
 S3_SPLIT_VERTS = 30            # 碎/开壳分界：≥30 顶点叫「碎」，以下叫「开壳」（part_peek）
@@ -292,7 +307,7 @@ def flag_of(suspect: str) -> int:
 # run.py↔rigfit 软循环（R15-F4）。下沉到此（纯 Python、无 bpy），run 与 rigfit 都从这取。
 # 三角面口径来自 VRChat 官方分档与手游二次元行业口径；骨数是工程取值（自定，非外标）。
 # 判据版本：改 BUDGET_TIERS 或 RATIO_BAND_* 必须 +1（docs/738 方案 A：读数随判据版本冻结）。
-BUDGET_REV = 1
+BUDGET_REV = 2
 BUDGET_TIERS = {
     "quest":     {"tri": 7500,  "bones": 75},
     "vrchat-pc": {"tri": 32000, "bones": 75},
@@ -303,6 +318,44 @@ BUDGET_TIERS = {
     # 目标 ≤1,500。bones=0 表示不查骨数（道具通常无骨）。
     "prop":      {"tri": 1500,  "bones": 0},
 }
+
+# 绑定意图面数三档（2026-12-06）。目的：防呆——超量件在进门与 S3 出口就说清「哪条路关了、哪条还开着」，
+# 不许只报「超档回生成端控面」把人往错路上推（静态高模本来就不该走生成端控面）。
+#   ≤ tier 预算        OK
+#   ≤ BIND_WARN_TRI    WARN  引擎压力 + 热权重开始不稳（拆件后逐件仍要看）
+#   ≤ BIND_BLOCK_TRI   WARN  可绑但代价高，建议先出静态版验收
+#   > BIND_BLOCK_TRI   BLOCKED（仅绑定路线）  静态高模路线仍开放，bind=na
+BIND_WARN_TRI = 300_000
+BIND_BLOCK_TRI = 1_000_000
+
+
+def face_pressure(tri: int, intent: str = "bind", tier: str = "pc"):
+    """面数压力三分支。返回 (level, detail, action)。
+
+    intent="static"：静态高模，不进绑定链路（bind=na），不判绑定死线。
+    intent="bind"：要绑的件，超过 BIND_BLOCK_TRI 直接关绑定路线并给出仍开放的那条路。
+    阈值改动必须同步 BUDGET_REV（本文件头规矩）。
+    """
+    lim = BUDGET_TIERS[tier]["tri"]
+    if intent == "static":
+        if tri > BIND_BLOCK_TRI:
+            return ("OK", f"静态高模 三角 {tri:,}",
+                    "不进绑定链路（bind=na）；渲染/引擎压力按渲染预算另行核算")
+        return ("OK", "", "")
+    if tri > BIND_BLOCK_TRI:
+        return ("BLOCKED",
+                f"三角 {tri:,} > 绑定上限 {BIND_BLOCK_TRI:,}",
+                "绑定路线关闭：热权重与拆件都不可行。静态高模路线仍开放（bind=na，只入库/预览/渲染）；"
+                "要绑则回生成端控面（--face-count）")
+    if tri > BIND_WARN_TRI:
+        return ("WARN",
+                f"三角 {tri:,}（可绑上限 {BIND_BLOCK_TRI:,}，{tier} 交付预算 {lim:,}）",
+                "可绑但代价高：拆件后每件仍可能超档、形变探针会大面积超线；建议先出静态版验收再定是否绑")
+    if tri > lim:
+        return ("WARN",
+                f"三角 {tri:,}（{tier} 档 {lim:,}）",
+                "引擎压力上升：拆件后逐件核算，热权重开始不稳；先确认这件要不要绑")
+    return ("OK", "", "")
 
 # 骨数合规下限（AGENTS「入场预算」：≥60 且含手指链）。与 tier 的**目标骨数**是两回事——
 # pc 档目标 150，未达只报 BONES_LOW（提示该网格该补骨），不等于不合格；60 以下才是合规红线。
@@ -531,6 +584,102 @@ def gate_mm(height_m: float, floor_mm: float = 1.0, ratio: float | None = None) 
     return max(float(floor_mm), float(height_m) * 1000.0 * r)
 
 
+def deform_verdict(max_mm, p99_mm, gate_mm, max_mult: float = 2.0):
+    """形变判词（候选口径 B）：尾部过线或最坏边超 gate 的 max_mult 倍才算红。
+
+    为什么不是「任一超线」（现口径）：读数里 98% 的边是好的，判词由 1~2% 的尾巴决定，
+    结果理想权重也会红——纯数学正控（1.6m 两骨圆柱、平滑权重）在 20mm 边长、45° 下
+    仍有 46/15424 条超 gate（gate=14.4mm），而同样姿态 p99 只有 12.0mm。
+    为什么不是只看 p99：刚体权重（明显坏绑）的 p99=0，只有接缝那一圈撕到 113mm，
+    p99 会把最该抓的「局部撕裂」整个放过去。
+
+    两条一起看：p99 管「大面积均匀拉伸」，max 管「局部尖峰」。理想 20mm 正控 max=17.3
+    < 2×14.4 通过；刚体 113mm 判红；实库按此口径从 47~80% 姿态红降到 12~65%，
+    且每条红都能归因到「尖峰」或「尾部」而不是混成一个数。
+
+    → (verdict, reason)  verdict ∈ {"PASS","FAIL"}，reason ∈ {None,"p99","spike","p99+spike"}。
+    """
+    g = float(gate_mm)
+    reasons = []
+    if p99_mm is not None and float(p99_mm) > g:
+        reasons.append("p99")
+    if max_mm is not None and float(max_mm) > g * float(max_mult):
+        reasons.append("spike")
+    return ("FAIL" if reasons else "PASS"), ("+".join(reasons) or None)
+
+
+def probe_failed_poses(probe):
+    """探针读数 → 「坏姿态数」，读侧唯一实现。
+
+    新报告带 `deform_verdict.failed_poses`（p99>gate 或 max>2×gate），优先用它；
+    存量报告没有这段，回落到旧的 `failed_poses`（任一条边超 gate 即算坏）。
+    回落是有意的：老读数没有 p99 全量可重算，不能凭空按新口径重判。
+    """
+    if not probe:
+        return 0
+    dv = probe.get("deform_verdict")
+    if isinstance(dv, dict) and dv.get("failed_poses") is not None:
+        return int(dv["failed_poses"])
+    # asset.json 落盘的是扁平列（manifest 从探针的 deform_verdict 摊平写入）
+    if probe.get("verdict_failed_poses") is not None:
+        return int(probe["verdict_failed_poses"])
+    return int(probe.get("failed_poses") or 0)
+
+
+def probe_caliber(probe):
+    """读数用的哪套口径：新报告自述，老报告按 any_edge 认。"""
+    dv = (probe or {}).get("deform_verdict")
+    if isinstance(dv, dict) and dv.get("caliber"):
+        return str(dv["caliber"])
+    if (probe or {}).get("verdict_caliber"):
+        return str(probe["verdict_caliber"])
+    return "any_edge"
+
+
+STRAIN_FLOOR_MM = 5.0
+
+
+def strain_stats(delta_mm, rest_mm):
+    """边长应变（|ΔL|/max(L, 5mm)）的 (max, p99)，返回浮点二元组。
+
+    为什么要有：毫米口径随网格密度漂——同一套理想权重，40mm 边长能"超线"30mm，
+    5mm 边长只动 4.7mm。应变在均匀缩放下不变（实测理想权重 max 0.76~0.93 / 各密度），
+    是判「权重质量」的干净量；毫米保留给「可见缝隙」（绝对量），两者分工。
+    5mm 下限：更短的边（睫毛/饰片）应变是噪声，不参与。
+    """
+    import numpy as np
+    d = np.abs(np.asarray(delta_mm, dtype=np.float64))
+    r = np.maximum(np.asarray(rest_mm, dtype=np.float64), STRAIN_FLOOR_MM)
+    if d.size == 0:
+        return 0.0, 0.0
+    s = d / r
+    return float(s.max()), float(np.quantile(s, 0.99))
+
+
+def weighted_quantile(values, weights, q):
+    """面积加权分位数：weights 为样本覆盖的面积（任意非负权等同处理）。
+
+    为什么要加权：按边计数时 54,050 条边等权，蕾丝/发丝这类碎拓扑天然贡献更多边，
+    p99 会被它们带偏；改成"每条边代表多少面积"后，p99 回答的是"多大比例的表面被拉过头"。
+    空样本返回 0.0（与本文件 strain_stats 口径一致，不抛）。
+    """
+    import numpy as np
+    v = np.asarray(values, dtype=np.float64).ravel()
+    w = np.asarray(weights, dtype=np.float64).ravel()
+    if v.size == 0 or v.shape != w.shape:
+        return 0.0
+    keep = w > 0
+    v, w = v[keep], w[keep]
+    if v.size == 0:
+        return 0.0
+    order = np.argsort(v, kind="stable")
+    v, w = v[order], w[order]
+    cw = np.cumsum(w)
+    cw /= cw[-1]
+    i = int(np.searchsorted(cw, q))
+    return float(v[min(i, v.size - 1)])
+
+
 def keep_posed_positions(poses_out, limit, build):
     """给「最坏前 limit 条」挂变形位置快照，其余剥掉；返回实际挂上的条数（R38-F52）。
 
@@ -653,10 +802,11 @@ def argv_after_ddash(argv=None) -> list:
     return a[a.index("--") + 1:] if "--" in a else []
 
 
-def write_json(path, obj, atomic: bool = True) -> str:
+def write_json(path, obj, atomic: bool = True, indent: int = 0) -> str:
     """读数落盘唯一写法：UTF-8 + 紧凑分隔符（docs/183：读数体积直接进工具仓 pack）。
 
     默认先写 `.tmp` 再 `os.replace`——viewer 的并发读侧不会读到半截 json（R13-F1 惯例）。
+    `indent>0` 出人读版（9 份脚本原来各写一遍 `json.dumps(..., indent=1)` + mkdir + print）。
     """
     import json
     import os
@@ -669,7 +819,10 @@ def write_json(path, obj, atomic: bool = True) -> str:
 
     def _dump(target):
         with open(target, "w", encoding="utf-8") as f:
-            json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
+            if indent:
+                json.dump(obj, f, ensure_ascii=False, indent=indent)
+            else:
+                json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
 
     if not atomic:
         _dump(p)
@@ -778,14 +931,19 @@ def atomic_write_text(path, text: str, newline: str | None = None) -> str:
     return p
 
 
-def load_obj_faces(path):
+def load_obj_faces(path, with_meta=False):
     """读 OBJ 的 v/f 两类行，返回 (nv, (xs, ys, zs), faces)；顶点 1-based。
+
+    with_meta=True 时多返回 (nvt, nvn, mtllib)，来自同一遍文本扫描；供 mesh_topology
+    建拓扑时顺手取 vt/vn/mtllib，避免为三个计数再开一次文件（2026-12-06）。
 
     焊 0.1mm 映射（round4 量化 + qmap/remap）也在这里：weld_remap[i] = i 或更小的代表序号。
     R16-F6：obj_peek.peek 与 part_peek.load_obj 两份逐字实现（含焊接映射）收敛到此；
     uv_peek 不走这里——它读 vt 坐标本体与 v/vt 双索引，字段不同不算同一段逻辑。
     """
     nv = 0
+    nvt = nvn = 0
+    mtllib = None
     xs, ys, zs = [], [], []
     faces = []
     with open(path, "r", encoding="utf-8", errors="ignore") as f:
@@ -805,6 +963,13 @@ def load_obj_faces(path):
                     v = int(t.split("/")[0])
                     idx.append(v if v > 0 else nv + v + 1)
                 faces.append(idx)
+            elif with_meta:
+                if line.startswith("vt "):
+                    nvt += 1
+                elif line.startswith("vn "):
+                    nvn += 1
+                elif line.startswith("mtllib"):
+                    mtllib = line.split(None, 1)[1].strip() if " " in line else ""
     qmap, remap = {}, {}
     for i, (x, y, z) in enumerate(zip(xs, ys, zs), 1):
         key = weld_key(x, y, z)
@@ -813,6 +978,8 @@ def load_obj_faces(path):
         else:
             qmap[key] = i
             remap[i] = i
+    if with_meta:
+        return nv, (xs, ys, zs), faces, remap, len(qmap), (nvt, nvn, mtllib)
     return nv, (xs, ys, zs), faces, remap, len(qmap)
 
 
@@ -966,3 +1133,56 @@ def emit_json(obj, path=None, echo=True):
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text + "\n", encoding="utf-8")
     return obj
+
+# ── 绑定阶段单源（docs/817）─────────────────────────────────────────────────
+# 为什么要有：阶段名此前在 SKILL.md、docs/792、rig_task.py 各写一份，改一处其余不跟，
+# 几轮之后同一阶段出现三四种说法（12-06 实测：11 个文件各写一段）。
+# 这里是**唯一**的阶段定义；展示、任务卡、校验都从这里取，不再各自手抄。
+# 每个阶段的 `cmds` 只放「本阶段归它管」的命令；别的阶段的命令要进来，必须在 entry 里
+# 写清「借谁的证据」，不许把归属挪过来。
+BIND_STAGES = (
+    {
+        "id": "S1", "name": "S1 素材",
+        "entry": "生成侧的素材阶段：有生成件或立绘，还没进绑定线",
+        "cmds": ["where", "genintake", "intake"],
+        "verdict": "有无 asset.json",
+        "exit": "生成侧接手（S0–S6）",
+    },
+    {
+        "id": "U1", "name": "U1 绑定前检查",
+        "entry": "已有 asset.json，准备进绑定",
+        "cmds": ["s3gate", "rigfit", "splitgate", "texprobe"],
+        "verdict": "s3gate PASS/PASS_WITH_LIMITS；splitgate SPLIT_PASS；texprobe OK",
+        "exit": "s3gate BLOCKED → 回生成端；拆件 FAIL → 按 docs/1003 重拆；贴图 MISSING → 先补贴图",
+    },
+    {
+        "id": "U2a", "name": "U2 绑骨",
+        "entry": "U1 通过（含 checks.s3gate 已登记）",
+        "cmds": ["cover", "solid", "limbprobe"],
+        "verdict": "隔离后 n>0、cover 达标、solid 包住",
+        "exit": "骨偏 → 重排骨；真缺件 → 回生成端（不借件）",
+    },
+    {
+        "id": "U2b", "name": "U2 绑权",
+        "entry": "U2 绑骨完成",
+        "cmds": ["weights", "normals", "controls", "bindgate"],
+        "verdict": "LEAK 低、法线朝外；bind_gate OK（最大件≤40%、覆盖≥99%、探针骨都动、动作抽检 skin/hair/cloth 的 p99.9 不超 ACCEPT_STRETCH_*）",
+        "exit": "串权 → 查拆件（回 U1）再刷权重；gate FAIL → 先修前提，别调权重",
+    },
+    {
+        "id": "U3/U4", "name": "U3/U4 动作",
+        "entry": "U2 绑权通过",
+        "cmds": ["walkgen", "playback", "limits"],
+        "verdict": "膝/肘在限位内、落盘误差达标",
+        "exit": "骨长改过就必须重做落地",
+    },
+    {
+        "id": "S6", "name": "S6 交付",
+        "entry": "U3/U4 通过",
+        "cmds": ["deliver", "shots", "views", "status"],
+        "verdict": "glb_gate PASS + 图能看（docs/791）；对照表每格带读数（docs/1003 §十六之十七之五）",
+        "exit": "图不过 → 回 U2 绑权 / U3-U4 动作",
+    },
+)
+
+BIND_STAGE_NAMES = tuple(s["name"] for s in BIND_STAGES)

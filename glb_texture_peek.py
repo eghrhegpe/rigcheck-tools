@@ -51,7 +51,8 @@ def load_glb(path):
     try:
         return glbchunk.load(path)
     except (OSError, ValueError) as e:
-        raise SystemExit(f"不是 GLB: {path}（{e}）")
+        print(f"不是 GLB: {path}（{e}）", file=sys.stderr)
+        raise SystemExit(2)
 
 
 def _pot_ok(w, h):

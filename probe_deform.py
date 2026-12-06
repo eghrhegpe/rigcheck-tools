@@ -28,14 +28,15 @@ from mathutils import Euler, Vector
 # 才能 import riglib（glb_probe 从别处调用时直接 ModuleNotFoundError）。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from riglib import clear_pose, edge_lengths, mesh_children, neutralize_double_deform, sample_world  # noqa: E402  （mesh_children 曾四处逐字重复，收敛 riglib）
-from rigcheck_util import argv_after_ddash, gate_mm as _gate_mm, repo_rel  # noqa: E402  （R9-F6：闸门口径唯一实现）
+from rigcheck_util import (argv_after_ddash, deform_verdict, gate_mm as _gate_mm,  # noqa: E402  （R9-F6：闸门口径唯一实现）
+                        STRAIN_FLOOR_MM, repo_rel, strain_stats, weighted_quantile)
 
 CORE = ("upperarm", "forearm", "hand", "thigh", "shin", "foot", "toe",
         "spine", "chest", "neck", "head", "hips")
 
 # 判据版本（R39-F1 / docs/738 方案 A）：改本文件的姿态扫描逻辑、采样角度或判词 ⇒ bump。
 # 形态同 glb_uv_peek.REV：语义日期串。冻结副本的键 = asset.json 的 checks.deform_probe.tool_rev。
-PROBE_DEFORM_REV = "2026-12-03"
+PROBE_DEFORM_REV = "2026-12-06c"
 
 # 命名复合姿态（P2，对接 cxp-character-forge 的绑定验收口径）。
 # forge 要求验收抬臂/屈肘/握拳/抬腿/屈膝/扭腰/转头/步行这些**多骨同时动**的复合姿态，
@@ -107,6 +108,55 @@ def pose_moved(arm, rest_mats, names, eps=1e-5):
     return moved
 
 
+def pose_proxy(arm, name, limit=8):
+    """DEF 骨被约束接住时，沿 COPY_TRANSFORMS / COPY_ROTATION 上溯到第一根能自由摆的骨。
+
+    为什么要：Rigify 类骨架的 DEF-* 带 COPY_TRANSFORMS（源是 tweak 骨），直接写
+    rotation_euler 会被约束当场覆盖，pose_moved 判假、姿态被记成 blocked——存量账里
+    438 个姿态，今日复跑只剩 84，差的 354 个全是这类"摆不动"。
+
+    为什么不直接静音约束：DEF 骨多半还有 STRETCH_TO 与父级层级，静音后子骨不跟随，
+    等于人为撕开一条缝。摆驱动骨才能让整条链跟手。
+    返回 (可摆骨名, 驱动链)；找不到返回 (None, 链)。
+    """
+    cur = name
+    chain = [name]
+    seen = {name}
+    for _ in range(limit):
+        pb = arm.pose.bones.get(cur)
+        if pb is None:
+            return None, chain
+        live = [c for c in pb.constraints if not c.mute and c.influence > 0.5]
+        if not live:
+            return cur, chain
+        # 优先整矩阵/旋转的拷贝；只有 位置/缩放 拷贝时（Rigify 手指 MCH 骨）也认，
+        # 因为那条链的旋转靠父子层级传，摆它的来源骨同样能带动整根手指。
+        drv = [c for c in live
+               if c.type in ("COPY_TRANSFORMS", "COPY_ROTATION", "COPY_LOCATION")
+               and getattr(c, "target", None) is arm and getattr(c, "subtarget", "")]
+        drv.sort(key=lambda c: 0 if c.type != "COPY_LOCATION" else 1)
+        if drv:
+            nxt = drv[0].subtarget
+            if nxt in seen:
+                return None, chain
+            seen.add(nxt)
+            chain.append(nxt)
+            cur = nxt
+            continue
+        # 只剩 STRETCH_TO / COPY_SCALE 这类「不改朝向」的约束（Rigify 手指第二三节）：
+        # 这三节的旋转是靠父级层级传下来的，往上找第一根自由的骨。
+        up = pb.parent
+        for _k in range(4):
+            if up is None:
+                return None, chain
+            chain.append(up.name)
+            if not [c for c in up.constraints if not c.mute and c.influence > 0.5]:
+                return up.name, chain
+            up = up.parent
+        return None, chain
+    return None, chain
+
+
 def match_pose_bones(arm, keywords):
     """返回 (匹配的形变骨名列表, 未匹配的关键词)。
     关键词做子串匹配（不区分大小写），命中即收集所有对应形变骨。"""
@@ -139,14 +189,77 @@ def match_exact_bones(arm, names, deform_only=True):
     return sorted(out)
 
 
-def measure_pose(meshes, dg, rest, rest_len, gate_mm):
-    """量当前姿态相对 rest 的边长增量。返回 dict(max_mm/p99_mm/gt_edge/gt_2x)。
-    单骨扫描和复合姿态扫描共用，保证口径一致。"""
+LONG_EDGE_MM = 20.0
+
+
+def area_edge_weights(meshes, dg):
+    """每条边代表的表面面积（两端顶点各得相邻面面积的 1/3，边取两端均值）。
+
+    为什么需要：按边计数时碎拓扑（蕾丝/发丝/裙边）天然边多，p99 被它们主导；
+    按面积加权后 p99 才是"多大比例的表面被拉过头"。
+    """
+    out = {}
+    for ob in meshes:
+        oe = ob.evaluated_get(dg)
+        me = oe.to_mesh()
+        try:
+            n = len(me.vertices)
+            if not n or not len(me.edges):
+                continue
+            co = np.empty(n * 3, dtype=np.float64)
+            me.vertices.foreach_get("co", co)
+            co = co.reshape(-1, 3)
+            M = np.array(oe.matrix_world)
+            co = co @ M[:3, :3].T + M[:3, 3]
+            acc = np.zeros(n)
+            for p in me.polygons:
+                vi = list(p.vertices)
+                if len(vi) < 3:
+                    continue
+                p0 = co[vi[0]]
+                a = 0.0
+                for k in range(1, len(vi) - 1):
+                    a += float(np.linalg.norm(np.cross(co[vi[k]] - p0, co[vi[k + 1]] - p0))) * 0.5
+                share = a / len(vi)
+                for x in vi:
+                    acc[x] += share
+            ne = np.empty(len(me.edges) * 2, dtype=np.int64)
+            me.edges.foreach_get("vertices", ne)
+            e = ne.reshape(-1, 2)
+            out[ob.name] = (acc[e[:, 0]] + acc[e[:, 1]]) * 0.5
+        finally:
+            oe.to_mesh_clear()
+    return out
+
+
+def measure_pose(meshes, dg, rest, rest_len, gate_mm, edge_w=None):
+    """量当前姿态相对 rest 的边长增量。返回 dict(max_mm/p99_mm/gt_edge/gt_2x/max_strain/p99_strain
+    + verdict/verdict_reason + 超线边归因)。
+
+    单骨扫描和复合姿态扫描共用，保证口径一致。
+
+    2026-12-06 加应变两列（只增不改判词）：毫米口径随网格密度漂，同一套理想权重
+    40mm 边长"超线"30mm、5mm 边长只动 4.7mm；应变在均匀缩放下不变（理想权重实测
+    0.76~0.93），是判权重质量的干净量。毫米继续管"可见缝隙"，两者分工。
+
+    同日判词换成 p99>gate 或 max>2×gate（见 rigcheck_util.deform_verdict）。同时把超线边
+    按「静止边长」分长短、按网格对象归因：芳乃 spine 45° 实测 508 条全在裙摆，静止边长
+    中位数 39mm（全身 4.8mm）——长边被拉 23% 就过 9mm 门，那是布料拓扑，不是蒙皮撕裂。
+    """
     posed = sample_world(meshes, dg)
     max_mm = 0.0
     gt = 0
     gt2 = 0
     p99 = 0.0
+    p99_w = 0.0
+    max_strain = 0.0
+    p99_strain = 0.0
+    p99_strain_w = 0.0
+    over_by_obj = {}
+    over_long = 0
+    over_short = 0
+    over_rest = []
+    all_d, all_st, all_w = [], [], []
     for name, (w, ev) in posed.items():
         if ev.shape != rest[name][1].shape:
             continue
@@ -154,12 +267,46 @@ def measure_pose(meshes, dg, rest, rest_len, gate_mm):
         d = np.abs(L - rest_len[name]) * 1000.0
         if d.size:
             max_mm = max(max_mm, float(d.max()))
-            p99 = max(p99, float(np.quantile(d, 0.99)))
-            gt += int((d > gate_mm).sum())
+            all_d.append(d)
+            all_st.append(d / np.maximum(rest_len[name] * 1000.0, STRAIN_FLOOR_MM))
+            all_w.append(edge_w[name] if (edge_w and name in edge_w and len(edge_w[name]) == d.size)
+                         else np.ones(d.size))
+            over = d > gate_mm
+            n_over = int(over.sum())
+            gt += n_over
             gt2 += int((d > gate_mm * 2).sum())
+            if n_over:
+                over_by_obj[name] = n_over
+                rmm = rest_len[name] * 1000.0
+                over_long += int((over & (rmm >= LONG_EDGE_MM)).sum())
+                over_short += int((over & (rmm < LONG_EDGE_MM)).sum())
+                over_rest.append(rmm[over])
+
+    # p99 必须全局池化：按 mesh 各自取分位再取 max 会随「拆不拆件」漂——
+    # 同一姿态拆成 4 个对象后，裙摆单独成一个 mesh，它的 p99 直接顶掉全身的 0.44。
+    # 池化后 p99 与分件粒度无关，原始件与拆分件读数逐毫一致。
+    if all_d:
+        D = np.concatenate(all_d)
+        ST = np.concatenate(all_st)
+        W = np.concatenate(all_w)
+        p99 = float(np.quantile(D, 0.99))
+        p99_w = weighted_quantile(D, W, 0.99)
+        p99_strain = float(np.quantile(ST, 0.99))
+        p99_strain_w = weighted_quantile(ST, W, 0.99)
+        max_strain = float(ST.max())
+
+    verdict, why = deform_verdict(max_mm, p99, gate_mm)
+    verdict_w, why_w = deform_verdict(max_mm, p99_w, gate_mm) if p99_w else (verdict, why)
     return {
         "max_mm": round(max_mm, 2), "p99_mm": round(p99, 2),
         "gt_edge": gt, "gt_2x": gt2,
+        "max_strain": round(max_strain, 3), "p99_strain": round(p99_strain, 3),
+        "p99_mm_w": round(p99_w, 2), "p99_strain_w": round(p99_strain_w, 3),
+        "verdict_w": verdict_w, "verdict_reason_w": why_w,
+        "verdict": verdict, "verdict_reason": why,
+        "over_by_obj": over_by_obj, "over_long": over_long, "over_short": over_short,
+        "over_rest_median_mm": (round(float(np.median(np.concatenate(over_rest))), 1)
+                                if over_rest else 0.0),
     }
 
 
@@ -227,12 +374,17 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
     ap.add_argument("--deg", type=float, default=45.0)
+    ap.add_argument("--no-proxy", action="store_true",
+                    help="DEF 骨被约束接管时不改摆驱动骨（恢复 2026-12-06 之前的 blocked 行为）")
     ap.add_argument("--quick", action="store_true", help="只跑核心骨（上肢/下肢/脊柱/头）")
     ap.add_argument("--height-pct", type=float, default=0.9, help="gate 线 = 身高 × 该百分比")
     ap.add_argument("--bones", default="",
                     help="只量这些骨（逗号分隔，支持 fnmatch 通配如 'DEF-upper_arm.*'）。"
                          "默认量全部形变骨；给名字时可指定非形变骨（ARP 的 arm.l/thigh.l 这类"
                          "驱动骨不是 deform，但旋转它才是动画师会做的动作）")
+    ap.add_argument("--skip-bones", default="",
+                    help="不摆这些骨（逗号分隔）。VRM spring 链专用：布料/头发的骨由物理"
+                         "驱动，不归 LBS 形变闸门管，摆它只会量到扇区接缝剪切")
     ap.add_argument("--poses", action="store_true",
                     help="追加跑命名复合姿态（抬臂/屈肘/握拳/抬腿/屈膝/扭腰/转头/步行），"
                          "多骨同时摆，对接 forge 的绑定验收口径")
@@ -262,6 +414,7 @@ def main():
     dg = bpy.context.evaluated_depsgraph_get()
     rest = sample_world(meshes, dg)
     rest_len = {k: edge_lengths(v[0], v[1]) for k, v in rest.items()}
+    edge_w = area_edge_weights(meshes, dg)
     lo, hi = rest_bbox(rest)
     # Blender 场景里 Z 向上（glTF 导出时才转 Y-up），所以量 Z 跨度
     height = float(hi[2] - lo[2])
@@ -277,6 +430,12 @@ def main():
         print(f"BONES_FILTER {len(bones)}/{len(arm.pose.bones)}: " + ", ".join(b.name for b in bones))
     else:
         bones = [b for b in get_deform_bones(arm)]
+        if args.skip_bones:
+            skip = {x.strip() for x in args.skip_bones.split(",") if x.strip()}
+            kept = [b for b in bones if b.name not in skip]
+            print(f"SKIP_BONES {len(bones) - len(kept)}/{len(bones)}: "
+                  + ", ".join(sorted(b.name for b in bones if b.name in skip))[:200])
+            bones = kept
     if args.quick and not args.bones:
         bones = [b for b in bones if any(k in b.name.lower() for k in CORE)] or bones
 
@@ -293,15 +452,27 @@ def main():
                 e[axis] = math.radians(args.deg * sign)
                 pb.rotation_euler = Euler(e, "XYZ")
                 bpy.context.view_layer.update()
+                via = None
+                chain = []
                 if not pose_moved(arm, rest_mats, [b.name]):
-                    blocked.append({"bone": b.name, "axis": aname, "deg": args.deg * sign})
-                    continue
+                    # DEF 被约束接管：改摆它的驱动骨（整条链跟手），姿态不再算 blocked
+                    proxy, chain = (None, []) if args.no_proxy else pose_proxy(arm, b.name)
+                    if proxy and proxy != b.name:
+                        clear_pose(arm)
+                        arm.pose.bones[proxy].rotation_euler = Euler(e, "XYZ")
+                        bpy.context.view_layer.update()
+                        if pose_moved(arm, rest_mats, [b.name, proxy]):
+                            via = proxy
+                    if via is None:
+                        blocked.append({"bone": b.name, "axis": aname, "deg": args.deg * sign,
+                                        "chain": chain})
+                        continue
                 dg = bpy.context.evaluated_depsgraph_get()
-                m = measure_pose(meshes, dg, rest, rest_len, gate_mm)
-                results.append({
-                    "bone": b.name, "axis": aname, "deg": args.deg * sign,
-                    **m,
-                })
+                m = measure_pose(meshes, dg, rest, rest_len, gate_mm, edge_w)
+                rec = {"bone": b.name, "axis": aname, "deg": args.deg * sign, **m}
+                if via:
+                    rec["posed_via"] = via
+                results.append(rec)
 
     # 命名复合姿态（P2）：多骨同时摆，对接 forge 的绑定验收口径。
     # 与单骨扫描分开计数，不混进 failed_poses。
@@ -342,7 +513,7 @@ def main():
                         stuck = True
                         break
                     dg = bpy.context.evaluated_depsgraph_get()
-                    m = measure_pose(meshes, dg, rest, rest_len, gate_mm)
+                    m = measure_pose(meshes, dg, rest, rest_len, gate_mm, edge_w)
                     pose_results.append({
                         "pose": pname, "bones": pose_bones, "axis": aname,
                         "deg": args.deg * sign, **m,
@@ -355,6 +526,16 @@ def main():
 
     clear_pose(arm)
     bpy.context.view_layer.update()
+
+    failed_p99 = sum(1 for r in results if r["p99_mm"] > gate_mm)
+    failed_spike = sum(1 for r in results if r["max_mm"] > gate_mm * 2)
+    failed_verdict = sum(1 for r in results if r.get("verdict") == "FAIL")
+    agg_obj, agg_long, agg_short = {}, 0, 0
+    for r in results:
+        for k, v in (r.get("over_by_obj") or {}).items():
+            agg_obj[k] = agg_obj.get(k, 0) + v
+        agg_long += r.get("over_long") or 0
+        agg_short += r.get("over_short") or 0
 
     worst = sorted(results, key=lambda r: (r["gt_edge"], r["max_mm"]), reverse=True)[:15]
     ecc = bone_axis_report(arm, meshes)
@@ -379,7 +560,28 @@ def main():
         "height_m": round(height, 4),
         "gate_mm": round(gate_mm, 2),
         "poses_run": len(results),
+        # 旧口径（任一条边超 gate 即坏）留着做对照：新老口径的差就是「长边/尾部」被放行的量。
         "failed_poses": sum(1 for r in results if r["gt_edge"] > 0),
+        "failed_poses_p99": failed_p99,
+        "failed_poses_spike": failed_spike,
+        "deform_verdict": {
+            "caliber": "p99>gate 或 max>2×gate",
+            "verdict": "FAIL" if failed_verdict else "PASS",
+            "failed_poses": failed_verdict,
+            "failed_p99": failed_p99,
+            "failed_spike": failed_spike,
+            "gate_mm": round(gate_mm, 2),
+            "max_mult": 2.0,
+            "over_long": agg_long,
+            "over_short": agg_short,
+            "long_edge_mm": LONG_EDGE_MM,
+            "over_by_obj": dict(sorted(agg_obj.items(), key=lambda kv: -kv[1])[:6]),
+        },
+        # 代理摆姿覆盖度：via_proxy 的姿态是摆「驱动骨」得到的，与直接摆 DEF 骨不等价，
+        # 两半分开计数，避免把"换了摆法"混进同一个 failed_poses 里当同一件事。
+        "poses_via_proxy": sum(1 for r in results if r.get("posed_via")),
+        "failed_poses_via_proxy": sum(1 for r in results if r.get("posed_via") and r["verdict"] == "FAIL"),
+        "failed_poses_via_direct": sum(1 for r in results if not r.get("posed_via") and r["verdict"] == "FAIL"),
         "poses_blocked": len(blocked),
         "blocked_bones": sorted({x["bone"] for x in blocked})[:20],
         "worst": worst,
@@ -396,7 +598,13 @@ def main():
         json.dump(report, f, ensure_ascii=False, indent=1)
 
     print(f"ASSET {arm.name} height={height:.3f}m gate={gate_mm:.1f}mm poses={len(results)}")
-    print(f"FAILED_POSES {report['failed_poses']} / {len(results)}")
+    print(f"FAILED_POSES {report['failed_poses']} / {len(results)}  （旧口径：任一条边超 gate）")
+    print(f"VERDICT {report['deform_verdict']['verdict']}  {failed_verdict}/{len(results)}"
+          f"  （p99 {failed_p99} + spike {failed_spike}；口径 p99>gate 或 max>2×gate）")
+    if agg_obj:
+        top = sorted(agg_obj.items(), key=lambda kv: -kv[1])[:3]
+        print(f"OVER_EDGES long(≥{LONG_EDGE_MM:.0f}mm)={agg_long} short={agg_short}  "
+              f"按对象 top: " + ", ".join(f"{k}:{v}" for k, v in top))
     if blocked:
         names = sorted({x["bone"] for x in blocked})
         print(f"BLOCKED_POSES {len(blocked)} 次旋转无效（骨上约束接管，未计入通过）: "

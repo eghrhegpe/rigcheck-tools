@@ -340,7 +340,7 @@ def write_provenance(root: Path, asset: str, dst: Path, staged: list) -> Path:
     「生成端是不是把好结果排在 v1/v4」这种问题，没有原始包名与顺序就永远只能靠印象。
     键含 origin+member，故「一个包出多件」（命名成 -v1/_v1_2）与「四次下载」（v1..v4）两种形状都留得下。
     """
-    from rigcheck_util import sha256_of
+    from rigcheck_util import write_json, sha256_of
     pdir = HERE / "reports" / "part" / asset
     pdir.mkdir(parents=True, exist_ok=True)
     dst_path = pdir / "_provenance.json"
@@ -467,9 +467,7 @@ def run(a) -> int:
     import variant_scan
     doc = status_scan.scan_tree(root)
     dest = HERE / "reports" / "status.json"
-    tmp = dest.with_name(dest.name + f".tmp{os.getpid()}")
-    tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp, dest)
+    write_json(dest, doc, indent=1)
     rec = next((r for r in doc["assets"] if r["dir"] == a.asset), None)
     vs = variant_scan.scan_asset(root, rec, True, False) if rec else {}
     print(f"[genintake] 体检 {len(rows)} 件 · 变体契约 parts={vs.get('parts', 0)} diffs={vs.get('diffs', 0)} · {time.time() - t0:.1f}s")
@@ -494,8 +492,8 @@ def run(a) -> int:
             f"{r.get('part_top', 0):.2f}" if r.get("part_top") is not None else "—",
             face, r.get("rigfit", "—"))) + " |")
     if any(r.get("uv", 1) == 0 for r in rows):
-        print("\n提醒：零 UV 白模——单网格走 S3.5a 网页 Smart UV（Save 后导出 UV-only 件），"
-              "拆分件直接 S3.5b 贴图（skill `s3.5-uv`、docs/730）；"
+        print("\n提醒：零 UV 白模——单网格走 S4a 网页 Smart UV（Save 后导出 UV-only 件），"
+              "拆分件直接 S5a 贴图（skill `s4a-smart-uv`、docs/730）；"
               "朝向读数置信低时绑骨前逐件 objface --render 复核（别按本表定 import 轴）。")
     print(f"\n下一步：读数贴 `{a.asset}/说明.md`，阶段指针手写；`run.py table --write` 回填机读块。")
     return 0

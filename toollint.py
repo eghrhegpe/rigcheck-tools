@@ -80,6 +80,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 from rigcheck_util import SNAPSHOT_BACKUP_DIR  # 快照夹（docs/148）单一来源，勿手写中文全名
@@ -95,6 +96,20 @@ SKIP_DIRS.add(SNAPSHOT_BACKUP_DIR)   # 快照夹整夹退出版本控制，.work
 
 
 def _scripts(here: Path):
+    """根级脚本 stem 名单。**按工具仓 HEAD 取**，盘上未跟踪的 WIP 不算。
+
+    2026-12-06 实测假红：并发会话正在写的 `bind_gate.py` / `test_bind_gate.py` / `legend_render.py`
+    让 toollint 报「未挂 1 / 新增未收编 1 / 016 未覆盖 1」，而主仓文档按 HEAD 计数（docgen 的口径）
+    永远追不上——同一件事两处口径。这里对齐 docgen：git 拿不到时退回 glob。
+    """
+    try:
+        cp = subprocess.run(["git", "-C", str(here), "ls-tree", "-r", "HEAD", "--name-only"],
+                            capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        cp = None
+    if cp is not None and cp.returncode == 0:
+        return sorted(n[:-3] for n in cp.stdout.splitlines()
+                      if n.endswith(".py") and "/" not in n and n != "__init__.py")
     return sorted(p.stem for p in here.glob("*.py") if p.name != "__init__.py")
 
 
@@ -223,6 +238,44 @@ def check_scripts_increment(root: Path, here: Path):
     return res
 
 
+class CheckUnavailable(RuntimeError):
+    """规则所需的输入不在盘上 / 导入失败：该规则没有资格判合格。
+
+    2026-12-06（docs/1034）：P4 的形态——异常被吞之后语义反转：
+      `_buckets` 吞 import 失败 → 工具全算「独立」→ 计数照打、看着正常；
+      `check_blender_dep` 吞 import 失败 → 返回空 → 打印「分叉 0」= 合格。
+    这类「检查器自己没跑成」必须 rc=2（拒绝执行，仓库铁律），不能是 0。
+    """
+
+
+def _buckets(here: Path, scripts):
+    """266 是文件数，不是工具数（docs/797）。分桶：test / 登记工具 / 独立 / 库。"""
+    try:
+        if str(here) not in sys.path:
+            sys.path.insert(0, str(here))
+        from rigcheck_tools import TOOLS
+        tools = {m["file"][:-3] for m in TOOLS.values()}
+    except Exception as e:  # noqa: BLE001
+        # 不再 tools=set()：那会把工具全算进「独立/库」，计数看着正常却是错的。
+        raise CheckUnavailable(f"无法 import rigcheck_tools（{type(e).__name__}: {e}）") from e
+    b = {"test": 0, "tool": 0, "standalone": 0, "lib": 0}
+    for stem in scripts:
+        try:
+            txt = (here / (stem + ".py")).read_text(encoding="utf-8", errors="ignore")
+        except Exception:
+            txt = ""
+        main = ('__name__ == "__main__"' in txt) or ("__name__ == '__main__'" in txt)
+        if stem.startswith("test_"):
+            b["test"] += 1
+        elif stem in tools:
+            b["tool"] += 1
+        elif main:
+            b["standalone"] += 1
+        else:
+            b["lib"] += 1
+    return b
+
+
 def check_index(root: Path, here: Path):
     docs_dir = root / "docs"
     doc = next(iter(sorted(docs_dir.glob("016-*.md"))), None) if docs_dir.is_dir() else None
@@ -294,22 +347,39 @@ def check_entry_convention(here: Path):
 
 
 # ------------------------------------------------------------------ 规则 5
+_WORK_REF_RE = re.compile(r"\.work/[\w\-./]+\.py")
+WORK_RETIRED_MARK = "已随工作区清仓"
+
+
 def check_docs_work_refs(root: Path):
-    """docs/*.md 引用的 `.work/....py`：全树找不到实体的引用 = 文档死路径。"""
-    text = ""
+    """docs/*.md 引用的 `.work/....py`：全树找不到实体 = 文档死路径。
+
+    销账口径与死证据一致（R7-F22 收口）：**自陈退役**即算结清，两处认——
+    ① 文档头部写「退役：…已随工作区清仓」，管全文（历史正文不必逐行改）；
+    ② 引用所在行写「已随工作区清仓」，管这一条（索引/死路表里的单点引用）。
+    脚本随 .work 清仓后不可恢复，但结论留在正文；读者和机器读的是同一句话。
+
+    → (已退役的 ref 数, 仍未自陈的 ref 列表)
+    """
     docs_dir = root / "docs"
     if not docs_dir.is_dir():
-        return []
-    for f in docs_dir.glob("*.md"):
-        text += f.read_text(encoding="utf-8", errors="replace")
-    refs = sorted(set(re.findall(r"\.work/[\w\-./]+\.py", text)))
-    stale = []
-    for ref in refs:
-        # 引用形如 <资产>/.work/....；逐资产目录试拼一遍
-        found = any((root / a / ref).exists() for a in os.listdir(root) if (root / a / ".work").is_dir())
-        if not found:
-            stale.append(ref)
-    return stale
+        return 0, []
+    retired, stale = set(), set()
+    for f in sorted(docs_dir.glob("*.md")):
+        text = f.read_text(encoding="utf-8", errors="replace")
+        lines = text.splitlines()
+        head = "\n".join(lines[:24])
+        doc_declared = "退役" in head and WORK_RETIRED_MARK in head
+        for line in lines:
+            for ref in _WORK_REF_RE.findall(line):
+                # 引用形如 <资产>/.work/....；逐资产目录试拼一遍
+                found = any((root / a / ref).exists() for a in os.listdir(root) if (root / a / ".work").is_dir())
+                if found:
+                    continue
+                declared = doc_declared or WORK_RETIRED_MARK in line
+                (retired if declared else stale).add(ref)
+    # 同一 ref 只要有一篇/一行自陈过就算销账：索引页/旧文重复引用同一脚本是常态
+    return len(retired), sorted(stale - retired)
 
 
 # ------------------------------------------------------------------ 规则 21
@@ -379,6 +449,9 @@ NONGBK = "✓⚠→❌✅✗"
 BPY_RE = re.compile(r"^\s*(import .*\bbpy\b|from mathutils)", re.M)
 
 
+PRINT_RE = re.compile(r"\b(?:print|sys\.stdout\.write)\s*\((?:[^()]|\([^()]*\))*\)", re.S)
+
+
 def check_stdio_guard(here: Path):
     """纯 Python 直跑件（有 `__main__` 入口）打印 GBK 之外的符号 → 必须兜底 stdout 编码。
 
@@ -395,6 +468,10 @@ def check_stdio_guard(here: Path):
         # 讲这条规则的模块（toollint_rules.py 的 docstring 引用了 `if __name__ == "__main__":`）
         # 会被子串判据误判成直跑件（R38 新规则接入时实测）。
         if not re.search(r"(?m)^if\s+__name__\s*==", t) or not any(c in t for c in NONGBK):
+            continue
+        # 只认**真的打印出去**的 GBK 外字符：注释/断言里的 →×✓ 不会进 stdout
+        # （2026-12-06 假红：test_clav_yoke.py 的注释写「z=0.70 切一刀 → 24.98×」被当成直跑打印）
+        if not any(c in m.group(0) for m in PRINT_RE.finditer(t) for c in NONGBK):
             continue
         if BPY_RE.search(t):
             continue
@@ -481,6 +558,27 @@ def _imports_bpy(path: Path) -> bool:
     return bool(re.search(r"\bimport\s+runpy\b", s))
 
 
+def check_index_coverage(root: Path, here: Path):
+    """规则 18：`docs/016` 必须覆盖盘上每个根级脚本（2026-12-06）。
+
+    文档里一直写着「新脚本没进本表会红（`doctor` 已挂）」，实际没有这条规则——
+    实测 278 个脚本里 35 个从未入表（`island_motion_bind` / `xfer_weights` / `smart_*` /
+    `arp_*` / `tripo_*` / `redo_*` 与 5 个测试）。**口头纪律 = 没有纪律**，补成硬检：
+    脚本名在 016 全文里没有以 `` `x.py` `` 出现过即红，提示去补一行（正文分层，附录 A 承接存量）。
+    """
+    res = {"missing": [], "n_scripts": 0, "error": ""}
+    cands = sorted((root / "docs").glob("016-*.md"))
+    if not cands:
+        res["error"] = "找不到 docs/016-*.md"
+        return res
+    text = "\n".join(c.read_text(encoding="utf-8", errors="ignore") for c in cands)
+    named = set(re.findall(r"`([A-Za-z0-9_./-]+\.py)`", text))
+    scripts = [s for s in _scripts(here) if not s.startswith(("tmp_", ".tmp"))]
+    res["n_scripts"] = len(scripts)
+    res["missing"] = [s + ".py" for s in scripts if s + ".py" not in named]
+    return res
+
+
 def check_blender_dep(here: Path):
     """`TOOLS.runner` 声明 vs 文件到底碰不碰 bpy（R31-F3，接规则 7）。
 
@@ -492,7 +590,8 @@ def check_blender_dep(here: Path):
     try:
         import rigcheck_tools
     except Exception as e:  # noqa: BLE001
-        return [], [], 0
+        # 不再返回空：空 = 「0 处分叉」= 合格，而实际一条都没比过。
+        raise CheckUnavailable(f"无法 import rigcheck_tools（{type(e).__name__}: {e}）") from e
     bpy_files = [p.name for p in sorted(here.glob("*.py")) if _imports_bpy(p)]
     mismatch, declared = [], set()
     for name, m in rigcheck_tools.TOOLS.items():
@@ -1294,6 +1393,7 @@ def check_accounts_missing(here: Path):
 
 def run(root: Path, here: Path) -> int:
     rc = 0
+    refused = False   # rc=2「没法判」优先于任何「有违规」：后面分项再把 rc 拍成 1 不能盖掉拒跑
 
     doc_name, scripts, missing, temps = check_index(root, here)
     if doc_name is None:
@@ -1306,7 +1406,15 @@ def run(root: Path, here: Path) -> int:
                 print("   - " + s)
         if temps:
             print("· 临时脚本 " + str(len(temps)) + " 个（_tmp_* 与 . 开头的一次性补丁件，请清理或改名）：" + " ".join(temps))
-        print(f"toollint/index：{len(scripts)} 个脚本 / 未挂 {len(missing)} / 临时 {len(temps)}")
+        try:
+            b = _buckets(here, scripts)
+        except CheckUnavailable as e:
+            rc = 2
+            refused = True
+            print(f"× 脚本分桶无法执行（拒绝判合格，rc=2）：{e}")
+        else:
+            print(f"toollint/index：{len(scripts)} 个脚本（工具 {b['tool']} / 独立 {b['standalone']} / "
+                  f"库 {b['lib']} / 测试 {b['test']}）/ 未挂 {len(missing)} / 临时 {len(temps)}")
 
     bypass = check_blender_bypass(here)
     if bypass:
@@ -1332,14 +1440,14 @@ def run(root: Path, here: Path) -> int:
             print("   - " + s)
     print(f"toollint/entry-conv：{len(entries)}")
 
-    stale = check_docs_work_refs(root)
+    retired, stale = check_docs_work_refs(root)
     if stale:
-        print(f"· docs 引用的 .work 脚本找不到实体 {len(stale)} 条（只告警，接 R7-F22）：")
+        print(f"· docs 引用的 .work 脚本找不到实体且未自陈 {len(stale)} 条（只告警，接 R7-F22）：")
         for s in stale[:20]:
             print("   - " + s)
         if len(stale) > 20:
             print(f"   …… 其余 {len(stale) - 20} 条略")
-    print(f"toollint/docs-work-refs：{len(stale)}")
+    print(f"toollint/docs-work-refs：未自陈 {len(stale)} / 已退役 {retired}")
 
     drefs = check_docs_refs(root, here)
     if drefs is None:
@@ -1424,7 +1532,31 @@ def run(root: Path, here: Path) -> int:
         print(f"toollint/scripts-increment：新增未收编 {len(sinc['new_unregistered'])} / "
               f"存量未收编 {len(sinc['stock_unregistered'])} / 名单缺项 {len(sinc['dropped'])}")
 
-    bdep_mis, bdep_undecl, bdep_total = check_blender_dep(here)
+    # ── 规则 18：docs/016 覆盖盘上每个脚本（硬）──
+    icov = check_index_coverage(root, here)
+    if icov["error"]:
+        rc = 2   # 找不到 016 = 无从判覆盖，与「覆盖 0」不是一回事（docs/1034）
+        refused = True
+        print("× " + icov["error"] + "（rc=2，拒绝执行）")
+    else:
+        if icov["missing"]:
+            rc = 1
+            print(f"× docs/016 未覆盖的脚本 {len(icov['missing'])} 个"
+                  "（补一行：正文按五层归位，一句用途；附录 A 只承接 2026-12-06 存量）：")
+            for s in icov["missing"][:20]:
+                print("   - " + s)
+            if len(icov["missing"]) > 20:
+                print(f"   …… 另 {len(icov['missing']) - 20} 个")
+        print(f"toollint/index-coverage：016 覆盖 {icov['n_scripts'] - len(icov['missing'])} / "
+              f"{icov['n_scripts']}，缺 {len(icov['missing'])}")
+
+    try:
+        bdep_mis, bdep_undecl, bdep_total = check_blender_dep(here)
+    except CheckUnavailable as e:
+        rc = 2
+        refused = True
+        print(f"× 宿主声明检查无法执行（拒绝判「分叉 0」，rc=2）：{e}")
+        bdep_mis, bdep_undecl, bdep_total = [], [], 0
     if bdep_mis:
         rc = 1
         print(f"× TOOLS.runner 与「文件碰不碰 bpy」分叉 {len(bdep_mis)} 个"
@@ -1674,6 +1806,9 @@ def run(root: Path, here: Path) -> int:
         for f, lit in gone_h[:8]:
             print(f"   - {f}  「{lit[:50]}」")
     print(f"toollint/hardcoded-asset-name：新增 {len(new_h)} / 冻结 {sum(sum(v.values()) for v in nlbase.FROZEN.values())}")
+    if refused:
+        rc = 2   # 末判只看「能不能判」：拒跑优先（12-06，静默吞异常把 rc 盖成 1 暴露的次序 bug）
+    print(f"toollint：{'OK' if rc == 0 else 'FAIL'}")   # 末行总判词：guard 取 last_line 做摘要，别让它读到分项名
     return rc
 
 

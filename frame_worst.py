@@ -20,21 +20,12 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from weight_util import dominant, group_names  # noqa: E402
+
 from riglib import (clear_pose, edge_lengths, iter_fcurves, mesh_children,  # noqa: E402
-                    nla_action_map, neutralize_double_deform, pick_armature, solo_action)
+                    nla_action_map, neutralize_double_deform, pick_armature, solo_action,
+                    world_co as _world_co)
 from rigcheck_util import edge_delta_mm, parse_kv_argv as opts, gate_mm  # noqa: E402
-
-
-def _world_co(ob, dg):
-    """evaluated mesh 的世界坐标顶点（numpy Nx3）——同 worst_edges._world_co。"""
-    eo = ob.evaluated_get(dg)
-    me = eo.to_mesh()
-    co = np.empty(len(me.vertices) * 3, dtype=np.float64)
-    me.vertices.foreach_get("co", co)
-    eo.to_mesh_clear()
-    co = co.reshape(-1, 3)
-    mw = np.array(ob.matrix_world, dtype=np.float64)
-    return co @ mw[:3, :3].T + mw[:3, 3]
 
 
 def main(argv=None):
@@ -69,14 +60,8 @@ def main(argv=None):
     ed = np.empty(len(me.edges) * 2, dtype=np.int32)
     me.edges.foreach_get("vertices", ed)
     ed = ed.reshape(-1, 2)
-    names = [g.name for g in ob.vertex_groups]
-    dom = np.full(len(me.vertices), -1, dtype=np.int32)
-    for v in me.vertices:
-        best, bw = -1, 0.0
-        for g in v.groups:
-            if g.weight > bw:
-                best, bw = g.group, g.weight
-        dom[v.index] = best
+    names = group_names(ob)
+    dom = dominant(names, me.vertices)
 
     # rest 边长必须在 rest 姿态下取：打开 .blend 时骨骼可能停在摆好的姿势上
     clear_pose(arm, keep_mode=True)

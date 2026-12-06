@@ -80,6 +80,43 @@ def test_big_head_part_blocked():
     assert "G2" in {c["code"] for c in r["codes"]}
 
 
+# ── 12-06 归因：G1 成立 ⇒ 下游降到 INFO + cause，红项数 = 独立失因数 ──────────
+def test_monolith_reports_one_independent_red():
+    r = g.judge([mk("Body", 5000, 9000, mats=("m",))], 1)
+    assert r["verdict"] == "SPLIT_FAIL"
+    assert r["stats"]["errors"] == 1, r["stats"]        # 13/13 件实测：5 条红其实 1 个失因
+    assert r["stats"]["implied"] == 4
+    red = [c["code"] for c in r["codes"] if c["level"] == "ERROR"]
+    assert red == ["G1"]
+    assert all(c.get("cause") == "G1" for c in r["codes"] if c["level"] == "INFO")
+
+
+def test_g1_does_not_blindly_swallow_passing_checks():
+    """7 件且顶点均分：G1 红，但 G2 本来就不该红——归因不许无脑短路。"""
+    ps = [mk(f"part_{i}", 100, 50, mats=(f"m{i % 3}",)) for i in range(5)]   # 5 + 2 眼 = 7 件
+    ps += [mk("iris_L", 20, 10, mats=("eye",)), mk("iris_R", 20, 10, mats=("eye",))]
+    r = g.judge(ps, 3)
+    codes = {c["code"]: c for c in r["codes"]}
+    assert codes["G1"]["level"] == "ERROR"
+    assert "G2" not in codes and "G4" not in codes      # 眼齐、无大头 → 不该有连带项
+    assert r["stats"]["errors"] == 1
+
+
+def test_independent_defects_stay_red_after_split():
+    """拆够了以后的问题（材质/大头/缺眼）仍是独立红，不许被 G1 归因顺走。"""
+    ps = parts()
+    ps[1]["verts"] = 4000                                # 10+2 件，单件吃大半顶点
+    r = g.judge(ps, 3)
+    levels = {c["code"]: c["level"] for c in r["codes"]}
+    assert levels == {"G2": "ERROR"}, levels              # 只有 G2，且是红
+    assert r["stats"]["errors"] == 1 and r["stats"]["implied"] == 0
+
+    r = g.judge(parts(), 1)                              # 只材质没分开
+    levels = {c["code"]: c["level"] for c in r["codes"]}
+    assert levels == {"G3": "ERROR"}, levels
+    assert r["stats"]["errors"] == 1 and r["stats"]["implied"] == 0
+
+
 if __name__ == "__main__":
     ensure_utf8_stdio()
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_")]

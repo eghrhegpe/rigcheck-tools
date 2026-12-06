@@ -153,11 +153,14 @@ jobs:
           fi
           exit "$rc"
 
-      - name: 回归（160 用例，不起 Blender；依赖 numpy + websockets）
+      - name: 回归（discover 全域：约 670 条，不起 Blender；依赖 numpy + websockets）
+        # 2026-12-06（docs/1044）：此前只跑 `test_regression.py`（290 条），而仓里另有
+        # 82 个 `test_*.py`（383 条）**从未在 CI 里跑过**——它们只在有人手工 discover 时
+        # 才执行，等于「测试写了但闸门不看」。改成 discover 全域（test_regression 自身也在其中）。
         run: |
           python -m pip install -q -r main/_rigcheck/requirements-ci.txt
           set +e
-          python main/_rigcheck/test_regression.py 2>&1 | tee /tmp/regression.log
+          (cd main/_rigcheck && python -m unittest discover -s . -t . -p "test_*.py") 2>&1 | tee /tmp/regression.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             echo "::error::回归失败（rc=$rc），末 30 行："

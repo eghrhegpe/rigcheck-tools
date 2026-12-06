@@ -1,0 +1,72 @@
+// pose_rows.js 的 node 单测（2026-12-06）：纯计算，无 DOM / 无服务。
+// 锁三件事：①按 max_mm 降序且同值稳定（原始下标不变）②分档阈值左闭右开
+// ③行字段只做搬运，不改数值（ratio/over/seamN/主骨）。
+import { poseOrder, poseBandIndex, poseBandBg, poseRowView, poseMatches, POSE_BAND_EDGES } from './pose_rows.js';
+
+let pass = 0, fail = 0;
+const ok = (cond, label) => {
+  if (cond) { pass++; console.log(`  ok ${label}`); }
+  else { fail++; console.error(`  FAIL ${label}`); }
+};
+const pose = (o = {}) => ({ label: 'p', max_mm: 10, over: 3, seam: [], bones: [], ...o });
+
+// ---- ① 排序：降序 + 原始下标 + 同值稳定 ----
+{
+  const order = poseOrder([pose({ max_mm: 5 }), pose({ max_mm: 18 }), pose({ max_mm: 12 })]);
+  ok(order.map(x => x.i).join(',') === '1,2,0', '按 max_mm 降序，i 是 D.poses 原始下标');
+  ok(order[0].p.max_mm === 18, '第一行是最坏的那条');
+}
+{
+  const order = poseOrder([pose({ max_mm: 7 }), pose({ max_mm: 7 }), pose({ max_mm: 9 })]);
+  ok(order.map(x => x.i).join(',') === '2,0,1', '同值保持原始先后（稳定排序）');
+}
+{
+  ok(poseOrder([]).length === 0, '空数组 → 空');
+  ok(poseOrder(undefined).length === 0, '缺 poses → 空，不抛');
+  const order = poseOrder([pose({ max_mm: 4 }), pose({ max_mm: undefined })]);
+  ok(order.map(x => x.i).join(',') === '0,1', 'max_mm 缺值当 0（沉底，不 NaN 乱序）');
+}
+
+// ---- ② 分档：左闭右开，边界逐格验 ----
+{
+  const cases = [
+    [0, 0], [1.99, 0], [2, 1], [3.99, 1], [4, 2], [7.99, 2], [8, 3], [99, 3],
+  ];
+  ok(cases.every(([r, want]) => poseBandIndex(r) === want), 'r<2 / <4 / <8 / ≥8 四档边界（2/4/8 各归高挡）');
+  ok(POSE_BAND_EDGES.join(',') === '2,4,8', '阈值常量就是 2/4/8');
+  ok(poseBandBg(0) === '#3a331d' && poseBandBg(3) === '#3a1430', '档位底色与原手写三元链一致');
+  ok(poseBandBg(99) === '#3a1430', '越界下标落到最后一档，不返回 undefined');
+}
+
+// ---- ③ 行字段：只搬运，不改数 ----
+{
+  const p = pose({ max_mm: 18, over: 12, seam: [1, 2, 3], bones: ['DEF-spine', 'DEF-hip'] });
+  const v = poseRowView(p, 9);
+  ok(Math.abs(v.ratio - 2) < 1e-9, 'ratio = max_mm / gate');
+  ok(v.ratioText === '2.0' && v.bandIndex === 1, '1 位小数文案 + 档位与 ratio 同步');
+  ok(v.over === 12 && v.seamN === 3 && v.topBone === 'DEF-spine', 'over/缝样数/主骨原样搬运');
+  ok(v.bg === '#3d2417', '2.0× 落第 2 档底色');
+}
+{
+  const v = poseRowView(pose({ seam: [], bones: [] }), 9);
+  ok(v.seamN === 0 && v.topBone === '', '无接缝/无骨时给空值，DOM 侧据此省掉那一段文案');
+}
+{
+  const v = poseRowView(pose({ max_mm: 9 }), 9);
+  ok(v.ratioText === '1.0' && v.bandIndex === 0, '正好 1.0× 不进高挡（与三元链 < 2 一致）');
+}
+
+// ---- ④ 筛选：空查询放行 / 大小写不敏感 / overOnly 优先 ----
+{
+  ok(poseMatches('Stand_A · DEF-spine', 0, '', false), '空查询放行');
+  ok(poseMatches('Stand_A · DEF-spine', 0, 'stand', false), '名称匹配不分大小写');
+  ok(poseMatches('Stand_A · DEF-spine', 0, 'def-spine', false), '主骨匹配');
+  ok(!poseMatches('Stand_A · DEF-spine', 0, 'walk', false), '不匹配返回 false');
+  ok(!poseMatches('Stand_A', 0, '', true), 'overOnly 只看超线：0 边拒绝');
+  ok(poseMatches('Stand_A', 1, '', true), 'overOnly 只看超线：>0 放行');
+  ok(!poseMatches('Walk', 3, 'stand', true), 'overOnly 与文本同时满足才放行');
+  ok(poseMatches('  Stand  ', 0, '  sTaNd ', false), '查询两端空格忽略');
+}
+
+console.log(`\n${pass} 通过 / ${fail} 失败`);
+process.exit(fail ? 1 : 0);

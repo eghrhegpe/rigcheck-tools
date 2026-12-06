@@ -1,0 +1,411 @@
+# -*- coding: utf-8 -*-
+"""bind_audit.py — 一条命令跑完绑定体检，给判词而不是给一堆数（docs/1003 §十二）
+
+    blender -b x.blend -P _rigcheck/bind_audit.py -- --out audit.json [--shots <dir>] [--strict]
+
+`--strict`：把 `NEAR_CLASS` 这类提醒也算不通过（默认只 WARN，退出码仍 0）。
+
+为什么有（2026-12-06）：
+  体检口径散在 `measure.py / legonly.py / haircheck.py / near_thresh.py`（都在 /tmp 或 scratch，
+  不进仓、不进 selftest），每次换资产都要人肉重跑五遍再拿眼睛比。这里把它们收成一道流程：
+  权重和 → 跨件串扰 → 边长拉伸 → 头发三读 → 归类余量 → 判词，`--shots` 只给越线的姿态出热力图。
+
+口径（与 pose_shot / weight_rebind / docs 1003 一套，改这里就等于改验收线）：
+  - 串扰：单独摆一根骨，看**不该动**的件最大位移（mm）。默认线 `--xtalk 5`。
+  - 拉伸：边摆后/摆前长度比的最坏值。默认线 `--stretch 1.5`。
+  - 权重和：<0.9 的顶点占比（Blender 会自己归一，three/Unity 不会）。默认线 `--sum 1.0`%。
+  - 头发：颈前屈 30° 后的发根滑移（相对头壳位移的残差）。默认线 `--slip 20` mm。
+  - 归类余量：长壳离 span 45% / top 85% / gap 3% 三线多远，只报不判。
+判词：`OK` 或 `XTALK / STRETCH / WEIGHT_SUM / HAIR_SLIP`（可并列）；`NEAR_CLASS` 只是提醒。
+"""
+import math
+import os
+import sys
+
+try:                     # 纯函数（FORBID / 判词）要能在没 bpy 的解释器里被测试
+    import bpy
+except ModuleNotFoundError:   # pragma: no cover
+    bpy = None
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import part_split as ps  # noqa: E402
+import rig_profile as rp  # noqa: E402
+import riglib  # noqa: E402
+import weight_rebind as wr  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, write_json  # noqa: E402
+
+BIND_AUDIT_REV = 1
+
+# 单骨极值测试（与 measure.py 同一套，别改轴/度数，否则历史读数不可比）
+TESTS = [("f_pinky.03.R", 0, 40), ("hand_fk.R", 2, 40), ("upper_arm_fk.R", 0, 40),
+         ("spine_fk.002", 2, 30), ("neck", 0, 30), ("thigh_fk.L", 0, 30)]
+# 串扰分组：每组取最大的那件（同 measure.py）
+GROUPS = ("hair_long", "head", "leg_L", "cloth_long", "body")
+# 单骨测试**不许动**的组。判词只在这些格子上取最大值——
+# 不然「抬大腿 → 裙子跟着动 263 mm」会被当成串扰（它本来就该动），判词立刻失去意义。
+FORBID = {
+    "f_pinky.03.R": {"hair_long", "head", "leg_L", "cloth_long", "body"},
+    "hand_fk.R": {"hair_long", "head", "leg_L", "cloth_long", "body"},
+    "upper_arm_fk.R": {"hair_long", "head", "leg_L", "cloth_long", "body"},
+    "spine_fk.002": {"leg_L"},
+    "neck": {"leg_L", "cloth_long"},
+    "thigh_fk.L": {"hair_long", "head", "body"},
+}
+SKIN = ("leg_", "body_", "head_", "arm_", "hand_", "foot_")
+HAIR = ("hair_long",)     # 头发单独一档：它的权重是手写的，混进「布料」会掩盖真实读数
+
+
+def _flush(n=3):
+    for _ in range(n):
+        bpy.context.view_layer.update()
+        bpy.context.evaluated_depsgraph_get().update()
+
+
+def _co(ob):
+    dg = bpy.context.evaluated_depsgraph_get()
+    ev = ob.evaluated_get(dg)
+    me = ev.to_mesh()
+    a = np.empty(len(me.vertices) * 3, dtype=np.float32)
+    me.vertices.foreach_get("co", a)
+    ev.to_mesh_clear()
+    return a.reshape(-1, 3)
+
+
+def _world_co(ob):
+    """静态（不动形变）世界坐标：foreach_get 一次拿完，别在 Python 里逐点乘矩阵。"""
+    me = ob.data
+    n = len(me.vertices)
+    a = np.empty(n * 3, dtype=np.float32)
+    me.vertices.foreach_get("co", a)
+    mw = np.array(ob.matrix_world, dtype=np.float32)
+    return a.reshape(n, 3) @ mw[:3, :3].T + mw[:3, 3]
+
+
+# 姿态表写的是 rigify 控制骨名。DEF-only 骨架（docs/1003 §十六之二）上这些骨不存在，
+# 以前 `_pose` 返回 False、调用方 `continue`，于是「一根骨都没动」被读成 0.0 mm 全绿。
+# 这里给控制名到 DEF 名的映射，找不到才算真缺席。
+DEF_FALLBACK = {
+    "f_pinky.03.R": "DEF-f_pinky.03.R",
+    "hand_fk.R": "DEF-hand.R",
+    "upper_arm_fk.R": "DEF-upper_arm.R",
+    "spine_fk.002": "DEF-spine.003",
+    "neck": "DEF-spine.006",
+    "thigh_fk.L": "DEF-thigh.L",
+}
+
+
+def resolve_pose_bone(arm, bone):
+    """姿态表里的名字 → 这套骨架上真的存在的骨；两边都没有返回 None。"""
+    if bone in arm.pose.bones:
+        return bone
+    alt = DEF_FALLBACK.get(bone)
+    return alt if alt and alt in arm.pose.bones else None
+
+
+def _clear(arm):
+    for pb in arm.pose.bones:
+        pb.matrix_basis.identity()
+    _flush()
+
+
+def _pose(arm, bone, axis, deg):
+    _clear(arm)
+    pb = arm.pose.bones.get(bone)
+    if pb is None:
+        return False
+    pb.rotation_mode = "XYZ"
+    e = [0.0, 0.0, 0.0]
+    e[axis] = math.radians(deg)
+    pb.rotation_euler = e
+    _flush()
+    return True
+
+
+def _ang(r, q):
+    c = r.mean(0)
+    i = np.linalg.norm(r - c, axis=1).argmax()
+    u = r[i] - c
+    v = q[np.linalg.norm(q - q.mean(0), axis=1).argmax()] - q.mean(0)
+    d = np.dot(u, v) / max(1e-9, np.linalg.norm(u) * np.linalg.norm(v))
+    return math.degrees(math.acos(max(-1.0, min(1.0, d))))
+
+
+def _big(meshes, pref):
+    c = [o for o in meshes if o.name.startswith(pref)]
+    return max(c, key=lambda o: len(o.data.vertices)) if c else None
+
+
+def audit_weights(arm, meshes):
+    names = [b.name for b in arm.data.bones]
+    sums, off, off_parts = [], 0, []
+    for o in meshes:
+        wl = wr.whitelist_union(o, names)
+        n_off = 0
+        for v in o.data.vertices:
+            s = sum(g.weight for g in v.groups)
+            sums.append(s)
+            if wl:
+                gs = [(o.vertex_groups[g.group].name, g.weight) for g in v.groups]
+                if wr.far_ratio(gs, wl) > rp.WEIGHT_OFFZONE_LIFT:
+                    n_off += 1
+        if n_off:
+            off_parts.append({"part": o.name, "n": n_off})
+        off += n_off
+    st = wr.sum_stats(sums)
+    st["off_zone_verts"] = off
+    st["off_zone_parts"] = sorted(off_parts, key=lambda d: -d["n"])[:5]
+    return st
+
+
+SKIPPED = []
+
+
+def audit_xtalk(arm, meshes):
+    groups = {k: _big(meshes, k) for k in GROUPS}
+    groups = {k: v for k, v in groups.items() if v}
+    _clear(arm)
+    rest = {k: _co(o) for k, o in groups.items()}
+    rows = []
+    for bone, axis, deg in TESTS:
+        real = resolve_pose_bone(arm, bone)
+        if real is None or not _pose(arm, real, axis, deg):
+            SKIPPED.append(bone)
+            continue
+        cur = {k: _co(o) for k, o in groups.items()}
+        cells = {k: round(float(np.linalg.norm(cur[k] - rest[k], axis=1).max()) * 1000.0, 1)
+                 for k in groups}
+        rows.append({"bone": bone, "deg": deg, "displacement_mm": cells})
+    _clear(arm)
+    return rows
+
+
+def audit_stretch(arm, meshes):
+    _clear(arm)
+    rest = {o.name: _co(o) for o in meshes}
+    edges = {o.name: np.array([e.vertices[:] for e in o.data.edges])
+             for o in meshes if len(o.data.edges)}
+    base = {n: np.linalg.norm(rest[n][e[:, 0]] - rest[n][e[:, 1]], axis=1) for n, e in edges.items()}
+    rows = []
+    worst = {k: {"ratio": 0.0, "part": "", "bone": ""} for k in ("skin", "hair", "cloth")}
+    for bone, axis, deg in TESTS:
+        real = resolve_pose_bone(arm, bone)
+        if real is None or not _pose(arm, real, axis, deg):
+            SKIPPED.append(bone)
+            continue
+        cur = {o.name: _co(o) for o in meshes}
+        per = []
+        for n, e in edges.items():
+            L = np.linalg.norm(cur[n][e[:, 0]] - cur[n][e[:, 1]], axis=1)
+            rat = L / np.maximum(base[n], 1e-9)
+            per.append((float(rat.max()), n, int((rat > rp.ACCEPT_EDGE_COUNT).sum())))
+            kind = "skin" if n.startswith(SKIN) else ("hair" if n.startswith(HAIR) else "cloth")
+            if float(rat.max()) > worst[kind]["ratio"]:
+                worst[kind] = {"ratio": round(float(rat.max()), 2), "part": n, "bone": bone}
+        per.sort(reverse=True)
+        rows.append({"bone": f"{bone}:{deg}",
+                     "worst": [{"part": p, "ratio": round(r, 2), "edges_gt_1_5": c}
+                               for r, p, c in per[:3]]})
+    _clear(arm)
+    return rows, worst
+
+
+def audit_hair(arm, meshes):
+    hair = [o for o in meshes if o.name.startswith("hair_long")]
+    head = _big(meshes, "head")
+    if not hair or head is None:
+        return None
+    _clear(arm)
+    R = {o.name: _co(o) for o in hair}
+    RH = _co(head)
+    out = {"parts": [o.name for o in hair], "neck": {}, "slip": {}, "sway": {}}
+    if _pose(arm, resolve_pose_bone(arm, "neck") or "neck", 0, 30):
+        Q = {o.name: _co(o) for o in hair}
+        QH = _co(head)
+        out["neck"] = {"head_angle": round(_ang(RH, QH), 1),
+                       "parts": {o.name: {"angle": round(_ang(R[o.name], Q[o.name]), 1),
+                                          "move_mm": round(float(np.linalg.norm(
+                                              Q[o.name] - R[o.name], axis=1).max()) * 1000, 1)}
+                                 for o in hair}}
+        dH = QH - RH
+        for o in hair:
+            r, q = R[o.name], Q[o.name]
+            u = (r[:, 2].max() - r[:, 2]) / max(1e-9, float(np.ptp(r[:, 2])))
+            m = u < 0.10
+            if not m.any():
+                continue
+            idx = ((r[m][:, None, :] - RH[None, :, :]) ** 2).sum(-1).argmin(1)
+            slip = np.linalg.norm((q - r)[m] - dH[idx], axis=1) * 1000
+            out["slip"][o.name] = {"max": round(float(slip.max()), 1),
+                                   "mean": round(float(slip.mean()), 1)}
+    _clear(arm)
+    for b in arm.pose.bones:
+        if b.name.endswith("_02") and "hair" in b.name:
+            b.rotation_mode = "XYZ"
+            b.rotation_euler = (math.radians(25), 0, 0)
+    _flush()
+    for o in hair:
+        r, q = R[o.name], _co(o)
+        u = (r[:, 2].max() - r[:, 2]) / max(1e-9, float(np.ptp(r[:, 2])))
+        bands = []
+        for a, b in ((0, .25), (.25, .5), (.5, .75), (.75, 1.01)):
+            m = (u >= a) & (u < b)
+            bands.append(round(float(np.linalg.norm(q[m] - r[m], axis=1).max()) * 1000, 1) if m.any() else 0.0)
+        out["sway"][o.name] = bands
+    _clear(arm)
+    return out
+
+
+def audit_classify(meshes):
+    """长壳离三条线多远：span 45% / top 85% / head_gap 3%（只报，不判）。"""
+    clouds = {o.name: _world_co(o) for o in meshes}
+    allco = np.vstack(list(clouds.values()))
+    H = float(allco[:, 2].max() - allco[:, 2].min())
+    z0 = float(allco[:, 2].min())
+    head = _big(meshes, "head")
+    hc = clouds[head.name] if head else None
+    rows = []
+    for o in meshes:
+        co = clouds[o.name]
+        zl, zh = float(co[:, 2].min()) - z0, float(co[:, 2].max()) - z0
+        span, top = (zh - zl) / H, zh / H
+        if span <= 0.30:
+            continue
+        gap = ps.head_gap_of(co, hc) / H
+        margin = min(abs(span - rp.GEOM_SPAN_LONG), abs(top - rp.GEOM_TOP_HIGH),
+                     abs(gap - rp.GEOM_HEAD_GAP))
+        rows.append({"part": o.name, "span": round(span, 3), "top": round(top, 3),
+                     "gap": round(gap, 3), "margin": round(margin, 3)})
+    rows.sort(key=lambda d: d["margin"])
+    near = [d for d in rows if d["margin"] < rp.ACCEPT_NEAR_MARGIN]
+    return {"height": round(H, 4), "long_shells": rows, "near": near}
+
+
+def xtalk_hits(xtalk, a):
+    """只统计「不许动却动了」的格子。"""
+    out = []
+    for r in xtalk:
+        forb = FORBID.get(r["bone"], set())
+        for g, mm in r["displacement_mm"].items():
+            if g in forb and mm > a["xtalk"]:
+                out.append({"bone": r["bone"], "deg": r["deg"], "group": g, "mm": mm})
+    return out
+
+
+def verdict(st, hits, worst, hair, cls, a, strict=False):
+    bad, warn = [], []
+    if st["lt_090"] > a["sum"]:
+        bad.append("WEIGHT_SUM")
+    if hits:
+        bad.append("XTALK")
+    if worst["skin"]["ratio"] > a["stretch_skin"]:
+        bad.append("STRETCH_SKIN")
+    if worst["cloth"]["ratio"] > a["stretch_cloth"]:
+        bad.append("STRETCH_CLOTH")
+    if worst["hair"]["ratio"] > a["stretch_hair"]:
+        bad.append("STRETCH_HAIR")
+    if hair:
+        slip = max((v["max"] for v in hair["slip"].values()), default=0.0)
+        if slip > a["slip"]:
+            bad.append("HAIR_SLIP")
+    if cls["near"]:
+        (bad if strict else warn).append("NEAR_CLASS")
+    return bad, warn
+
+
+def main(argv=None) -> int:
+    o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
+    SKIPPED.clear()
+    strict = bool(o.get("strict"))
+    a = {"xtalk": float(o.get("xtalk", rp.ACCEPT_XTALK_MM)),
+         "stretch_skin": float(o.get("stretch_skin", rp.ACCEPT_STRETCH_SKIN)),
+         "stretch_cloth": float(o.get("stretch_cloth", rp.ACCEPT_STRETCH_CLOTH)),
+         "stretch_hair": float(o.get("stretch_hair", rp.ACCEPT_STRETCH_HAIR)),
+         "sum": float(o.get("sum", rp.ACCEPT_SUM_UNDER)),
+         "slip": float(o.get("slip", rp.ACCEPT_SLIP_MM))}
+    arm = riglib.pick_armature() or wr._pick_arm()
+    meshes = [m for m in bpy.context.view_layer.objects
+              if m.type == "MESH" and any(md.type == "ARMATURE" for md in m.modifiers)]
+    if arm is None or not meshes:
+        print("NO_ARMATURE_WITH_MESH")
+        return 2
+    try:
+        riglib.fk_mode(arm)
+    except Exception as e:                     # 非 rigify 骨不需要切
+        print(f"WARN fk_mode 跳过：{e}", file=sys.stderr)
+    _flush()
+
+    print(f"AUDIT {os.path.basename(bpy.data.filepath)} rev{BIND_AUDIT_REV} "
+          f"parts={len(meshes)} bones={len(arm.data.bones)}")
+    st = audit_weights(arm, meshes)
+    print(f"AUDIT weights sums<0.9 {st['lt_090']}% min {st['min']} | 越区件 {st['off_zone_verts']} 顶点"
+          + (f"（{st['off_zone_parts'][0]['part']} 最多）" if st["off_zone_parts"] else ""))
+
+    xtalk = audit_xtalk(arm, meshes)
+    hits = xtalk_hits(xtalk, a)
+    xt = max((max(r["displacement_mm"].values()) for r in xtalk), default=0.0)
+    print(f"AUDIT xtalk max {xt:.1f}mm（全矩阵）/ 越线格 {len(hits)}")
+    for r in xtalk:
+        cells = " ".join(f"{k}:{v:.1f}" for k, v in r["displacement_mm"].items())
+        print(f"AUDIT   {r['bone']:16s}{r['deg']:3d}°  {cells}")
+
+    stretch, worst = audit_stretch(arm, meshes)
+    print(f"AUDIT stretch skin {worst['skin']['ratio']}x @{worst['skin']['part']}"
+          f" | hair {worst['hair']['ratio']}x @{worst['hair']['part']}"
+          f" | cloth {worst['cloth']['ratio']}x @{worst['cloth']['part']}")
+
+    hair = audit_hair(arm, meshes)
+    if hair:
+        slip = max((v["max"] for v in hair["slip"].values()), default=0.0)
+        ang = {k: v["angle"] for k, v in hair["neck"].get("parts", {}).items()}
+        print(f"AUDIT hair {len(hair['parts'])} 件 颈30° 转角 "
+              + " ".join(f"{k.replace('hair_long_', '')}:{v}°" for k, v in ang.items())
+              + f" | 滑移 max {slip:.1f}mm")
+    else:
+        print("AUDIT hair -（无 hair_long 件）")
+
+    cls = audit_classify(meshes)
+    if cls["near"]:
+        print("AUDIT near-threshold " + " ".join(
+            f"{d['part']}(span{d['span']}/top{d['top']}/gap{d['gap']})" for d in cls["near"]))
+
+    if SKIPPED:
+        print("AUDIT skipped " + " ".join(sorted(set(SKIPPED))) + "（这套骨架没有这些控制骨）")
+        if len(set(SKIPPED)) >= len(TESTS):
+            print("VERDICT REFUSED 姿态表一根骨都对不上，0.0mm 只是没动，不是没事")
+            return 2
+
+    bad, warn = verdict(st, hits, worst, hair, cls, a, strict)
+    print("VERDICT " + ("OK" if not bad else "FAIL " + " ".join(bad))
+          + (" | WARN " + " ".join(warn) if warn else ""))
+    for h in hits:
+        print(f"AUDIT   XTALK {h['bone']}:{h['deg']} -> {h['group']} {h['mm']:.1f}mm")
+
+    rep = {"file": bpy.data.filepath, "rev": BIND_AUDIT_REV, "thresholds": a,
+           "weights": st, "xtalk": xtalk, "stretch": stretch, "stretch_worst": worst,
+           "hair": hair, "classify": cls, "xtalk_hits": hits,
+           "verdict": bad or ["OK"], "warnings": warn, "strict": strict}
+    if o.get("out"):
+        write_json(o["out"], rep)
+        print(f"JSON {o['out']}")
+
+    shots = o.get("shots")
+    if shots and bad:
+        import pose_shot
+        need = [r for r in xtalk if any(
+            g in FORBID.get(r["bone"], set()) and mm > a["xtalk"]
+            for g, mm in r["displacement_mm"].items())]
+        axis_of = {t[0]: "xyz"[t[1]] for t in TESTS}
+        for r in need:
+            tag = f"xtalk_{r['bone'].replace('.', '_')}_{r['deg']}"
+            pose_shot.main(["--", "--outdir", shots, "--tag", tag,
+                            "--poses", f"{r['bone']}:{axis_of.get(r['bone'], 'x')}:{r['deg']}",
+                            "--views", "front,side", "--res", rp.SHOT_GATE_RES,
+                            "--heat", "--heat-thresh", str(a["xtalk"])])
+        print(f"SHOTS {len(need)} 个越线姿态 -> {shots}")
+    return 0 if not bad else 3
+
+
+if __name__ == "__main__":
+    ensure_utf8_stdio()
+    sys.exit(main())

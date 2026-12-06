@@ -535,6 +535,9 @@ PROSE_KWARGS = {"help", "description", "epilog", "metavar", "usage", "title", "c
 ESC = "name-ok"                                # 行内豁免：# name-ok: 理由
 
 
+WORKDIR_NAMES = {"work", ".work", "worktree", ".workbuddy"}
+
+
 def asset_names(here: Path):
     """从 `status.json` 派生「不许写死」的名字表：资产目录 / 资产短名 / asset_id / 服装名。
 
@@ -558,6 +561,13 @@ def asset_names(here: Path):
         if not isinstance(a, dict):
             continue
         d = a.get("dir")
+        # 工作区不是资产：`work/` 里放了 .blend 就会被 _is_asset_dir 认成资产目录，
+        # 于是「work」进了名字表，所有 `.work`/`.workbuddy`/`worktree` 字面量都被判成写死资产名
+        # （实测 43 处假红，2026-12-06）。asset_id 为 "-" = 没有 asset.json，也一并不算。
+        if isinstance(d, str) and d.strip().lower() in WORKDIR_NAMES:
+            continue
+        if (a.get("asset_id") or "-") in ("-", ""):
+            continue
         _add(d)
         if isinstance(d, str) and "-" in d:
             _add(d.rsplit("-", 1)[-1])

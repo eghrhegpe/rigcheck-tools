@@ -7,9 +7,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import status_scan as ss  # noqa: E402
 
 FAIL = []
+N = [0]
 
 
 def eq(name, a, b):
+    N[0] += 1
     if a != b:
         FAIL.append(f"{name}: {a!r} != {b!r}")
 
@@ -49,9 +51,56 @@ for name in ("SPLIT_BLOCKED", "SPLIT_PARTIAL", "SPLIT_UNKNOWN"):
 if "_split_summary" not in src:
     FAIL.append("源码缺 _split_summary")
 
+# ── 10. 发现层缓存（_walk_files）的寿命：一趟扫描一套，不许跨扫描泄漏（12-06 性能改造）
+import tempfile
+
+_tmp = Path(tempfile.mkdtemp())
+(_tmp / "生成源").mkdir()
+(_tmp / "生成源" / "a.obj").write_text("v 0 0 0\n", encoding="utf-8")
+ss._LISTING.clear()
+ss._WALK.clear()
+eq("首趟命中 1 件", len(ss._mesh_files(_tmp, ".obj")), 1)
+(_tmp / "生成源" / "b.obj").write_text("v 0 0 0\n", encoding="utf-8")
+ss._WALK.clear()                      # = scan_tree 开头做的事
+eq("清缓存后必须看见新件", len(ss._mesh_files(_tmp, ".obj")), 2)
+if "_WALK.clear()" not in src:
+    FAIL.append("scan_tree 未清 _WALK —— 缓存会跨扫描泄漏（旧读数冒充新读数）")
+
+# ── 10b. 一个资产目录只走一次盘：多个后缀 / 多次发现调用共用同一趟写盘（12-06）
+ss._LISTING.clear()
+ss._WALK.clear()
+_walks = []
+_orig_walk = ss.os.walk
+def _counting_walk(p, *a, **k):
+    _walks.append(str(p))
+    return _orig_walk(p, *a, **k)
+ss.os.walk = _counting_walk
+try:
+    ss._mesh_files(_tmp, ".obj")
+    ss._mesh_files(_tmp, ".blend")
+    ss._mesh_files_by_outfit(_tmp, ".obj")
+finally:
+    ss.os.walk = _orig_walk
+eq("3 次发现调用只走 1 趟盘", len(_walks), 1)
+
+# ── 11. 单资产模式 scan_tree(only=)：过滤口径与 partial 标记（12-06，brief 提速）
+_t2 = Path(tempfile.mkdtemp())
+for _n in ("甲-资产", "乙-资产"):
+    (_t2 / _n).mkdir()
+    (_t2 / _n / "asset.json").write_text("{}", encoding="utf-8")
+_only = ss.scan_tree(_t2, only="甲")
+eq("only 只命中 1 件", [a["dir"] for a in _only["assets"]], ["甲-资产"])
+eq("only 必带 partial 标记", _only.get("partial"), True)
+eq("only 不做全树指针普查", _only["md_dangling"], [])
+eq("only miss 给空表", ss.scan_tree(_t2, only="丙")["assets"], [])
+eq("全树模式不带 partial", ss.scan_tree(_t2).get("partial"), False)
+# 轻量清单必须与 scan_tree 的 assets 同源同序（brief 的用法/拼错提示走它）
+eq("asset_dir_names 与 assets 同序",
+   ss.asset_dir_names(_t2), [a["dir"] for a in ss.scan_tree(_t2)["assets"]])
+
 if FAIL:
     print(f"FAIL {len(FAIL)}")
     for f in FAIL:
         print("  ×", f)
     sys.exit(1)
-print("PASS 9 项")
+print(f"PASS {N[0]} 项")
