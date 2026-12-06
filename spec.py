@@ -138,6 +138,89 @@ def hits_in_text(text: str, vals, tool: str) -> list:
     return out
 
 
+CONST_NAME = re.compile(r"\b([A-Z][A-Z0-9_]{2,})\b")
+NUM = re.compile(r"(?<![\d.])(-?\d+(?:\.\d+)?)(?![\d])")
+
+
+def named_consts(consts):
+    """阈值型常量（与 --check 的取值口径一致）。"""
+    return {k: v for k, v in consts.items()
+            if isinstance(v, (int, float)) and not isinstance(v, bool)
+            and (k.endswith(THRESH_SUFFIX) or k.startswith(("MIN_", "MAX_")))}
+
+
+def mismatches_in_text(text, consts, tool):
+    """同一行写了常量名、又写了数字，但数字 ≠ 当前值 → 错值。
+
+    这是「复述」之外的第二个维度：`hits_in_text` 只能发现「和当前值一样」的数字，
+    文档里存着旧值（0.45 改成 0.46 之后还写 0.45）它看不见。常量名锚定补这一维：
+    改常量 +1 后，任何写着 `MAX_VERT_SHARE=0.45` 的行会立刻被抓。
+    """
+    out = []
+    for line in text.splitlines():
+        # 常量名本身就够唯一（MAX_VERT_SHARE 全仓只有 split_gate 有），不要求同行点名工具
+        for name in CONST_NAME.findall(line):
+            if name not in consts:
+                continue
+            i = line.find(name)
+            tail = line[i + len(name): i + len(name) + 32]
+            m = NUM.search(tail)
+            if not m:
+                continue
+            try:
+                got = float(m.group(1))
+            except ValueError:
+                continue
+            if abs(got - float(consts[name])) > 1e-9:
+                out.append((name, consts[name], m.group(1), line.strip()[:60]))
+                break
+    return out
+
+
+def selfcheck(rows):
+    """自检：把每个判据的一个阈值 +1，必须被 mismatches_in_text 抓出来。
+
+    返回 (bad, skipped)。
+
+    不做这一步，「检查器坏了」和「文档干净」在输出里长得一样（都是 0）——
+    R19-F4 的老账：恒真的判定比没有判定更坏。
+    """
+    bad, skipped = [], []
+    for r in rows:
+        consts = named_consts(r["consts"])
+        if not consts:
+            skipped.append(r["tool"])   # 判词型工具（rig_task/status_scan）本来就没有数值阈值
+            continue
+        name, val = next(iter(consts.items()))
+        ok_txt = f"{r['tool']} {name} {val}"
+        bump_txt = f"{r['tool']} {name} {val + 1}"
+        if mismatches_in_text(ok_txt, r["consts"], r["tool"]):
+            bad.append(f"{r['tool']}: 正确值 {name}={val} 被误报")
+        if not mismatches_in_text(bump_txt, r["consts"], r["tool"]):
+            bad.append(f"{r['tool']}: 常量改 +1（{val + 1}）未被检出——检查器不跟常量走")
+    return bad, skipped
+
+
+def check_mismatch(rows):
+    """全库扫「常量名 + 错值」。返回 [(tool, file, detail)]。"""
+    scope = sorted((ROOT / "docs").glob("*.md"))
+    scope += list((ROOT / ".agents" / "skills").rglob("*.md"))
+    out = []
+    for r in rows:
+        consts = named_consts(r["consts"])
+        if not consts:
+            continue
+        for d in scope:
+            num = d.name[:3] if d.parent.name == "docs" else ""
+            if num == r["doc"] or num == "795":
+                continue
+            s = d.read_text(encoding="utf-8", errors="ignore")
+            for name, want, got, snippet in mismatches_in_text(s, consts, r["tool"]):
+                out.append((r["tool"], d.relative_to(ROOT).as_posix(),
+                            f"{name}={got} 应为 {want} · {snippet}"))
+    return out
+
+
 def check_drift(rows):
     """非权威文档里出现某工具阈值字面量 → 视为复述，报出来供收敛。"""
     scope = sorted((ROOT / "docs").glob("*.md"))
@@ -167,9 +250,26 @@ def main(argv=None):
     ensure_utf8_stdio()
     argv = argv or sys.argv[1:]
     rows = collect()
+    if "--selfcheck" in argv:
+        bad, skipped = selfcheck(rows)
+        if skipped:
+            print(f"· 无数值阈值、自检跳过：{', '.join(skipped)}")
+        for b in bad:
+            print(f"× {b}")
+        print(f"spec 自检：{'OK' if not bad else 'FAIL'}（{len(rows)} 个判据，每个抽一个阈值 +1 必须被检出）")
+        return 0 if not bad else 2
     if "--check" in argv:
+        bad, _sk = selfcheck(rows)          # 自检先跑：检查器自己坏了，后面的 0 是假合格
+        if bad:
+            for b in bad:
+                print(f"× 自检失败：{b}")
+            print("× 检查器不可信 → rc=2，拒绝给出「文档干净」的结论")
+            return 2
         iss = check_drift(rows)
+        mis = check_mismatch(rows)
         rc, missing, broken, strict, weak = verdict(rows, iss)
+        if mis:
+            rc = max(rc, 1)
         # 先报「检查器自己不可信」——它比复述问题更严重：没有它，后面的 0 是假合格。
         for tool, err in broken:
             print(f"× 判据脚本语法坏，{tool}.py 解析不了（{err}）——rc=2，拒绝执行")
@@ -180,6 +280,8 @@ def main(argv=None):
             print(f"  [数值] {t:14s} {f:52s} {','.join(hit)}")
         for t, f, hit in weak:
             print(f"  [计数] {t:14s} {f:52s} {','.join(hit)}")
+        for t, f, det in mis:
+            print(f"  [错值] {t:14s} {f:52s} {det}")
         return rc
     if "--md" in argv:
         print(render_md(rows))

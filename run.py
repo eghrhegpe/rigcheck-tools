@@ -2659,7 +2659,9 @@ def cmd_guard(a) -> int:
 def cmd_spec(a) -> int:
     """判据口径唯一出口（docs/795）：常量从脚本 AST 读，文档只引用。"""
     import spec
-    argv = ["--md"] if getattr(a, "md", False) else (["--check"] if getattr(a, "check", False) else [])
+    argv = (["--md"] if getattr(a, "md", False)
+            else ["--check"] if getattr(a, "check", False)
+            else ["--selfcheck"] if getattr(a, "selfcheck", False) else [])
     return spec.main(argv)
 
 
@@ -2924,7 +2926,8 @@ def main(argv=None) -> int:
     sp = sub.add_parser("spec", help="判据口径唯一出口：脚本常量 + 权威文档（docs/795）",
                         parents=[common])
     sp.add_argument("--md", action="store_true", help="输出 markdown 表")
-    sp.add_argument("--check", action="store_true", help="查非权威文档里的阈值复述")
+    sp.add_argument("--check", action="store_true", help="查非权威文档里的阈值复述 + 常量名错值")
+    sp.add_argument("--selfcheck", action="store_true", help="自检：每个判据抽一个阈值 +1，必须被检出")
     sp.set_defaults(func=cmd_spec)
 
     sg = sub.add_parser("splitgate", help="拆分形态门禁：绑定件/成品必须部件拆分（权威 docs/793）",

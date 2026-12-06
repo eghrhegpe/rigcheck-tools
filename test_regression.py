@@ -4287,6 +4287,45 @@ class TestSpecGateVerdict(unittest.TestCase):
         txt2 = "| G1 | 真实网格件数 | 8 件起 |"
         self.assertIn("8", spec.hits_in_text(txt2, ["8"], "split_gate"))
 
+    # ---- 错值维度：复述检查只看「和当前值一样」，文档留旧值它看不见（12-06）----
+    def test_mismatch_catches_stale_value(self):
+        import spec
+        hit = spec.mismatches_in_text("split_gate MAX_VERT_SHARE 0.44",
+                                      {"MAX_VERT_SHARE": 0.45}, "split_gate")
+        self.assertEqual(hit[0][0], "MAX_VERT_SHARE")
+        self.assertEqual(float(hit[0][2]), 0.44)
+
+    def test_mismatch_accepts_current_value(self):
+        import spec
+        self.assertEqual(spec.mismatches_in_text("split_gate MAX_VERT_SHARE 0.45",
+                                                 {"MAX_VERT_SHARE": 0.45}, "split_gate"), [])
+
+    def test_mismatch_handles_negative(self):
+        import spec
+        self.assertEqual(spec.mismatches_in_text("normals_audit FLIP_W -0.5",
+                                                 {"FLIP_W": -0.5}, "normals_audit"), [])
+        self.assertTrue(spec.mismatches_in_text("normals_audit FLIP_W 0.5",
+                                                {"FLIP_W": -0.5}, "normals_audit"))
+
+    def test_selfcheck_passes_on_real_rows(self):
+        """真跑一遍：每个判据抽一个阈值 +1 必须被检出（否则检查器是恒真空转）。"""
+        import spec
+        bad, skipped = spec.selfcheck(spec.collect())
+        self.assertEqual(bad, [], f"自检失败：{bad}")
+        self.assertTrue(len(skipped) <= 3, f"跳过太多，检查面不够：{skipped}")
+
+    def test_selfcheck_fails_when_checker_ignores_consts(self):
+        """把 mismatches_in_text 换成恒空 → 自检必须红。防「自检本身恒过」。"""
+        import spec
+        rows = spec.collect()
+        orig = spec.mismatches_in_text
+        try:
+            spec.mismatches_in_text = lambda *a, **k: []
+            bad, _ = spec.selfcheck(rows)
+            self.assertTrue(bad, "检查器恒空时自检仍全过 → 自检是假的")
+        finally:
+            spec.mismatches_in_text = orig
+
     def test_clean_passes(self):
         import spec
         rc, missing, broken, strict, weak = spec.verdict([self._row()], [])
@@ -4337,6 +4376,61 @@ class TestSpecGateVerdict(unittest.TestCase):
         import spec
         missing = [t for t in spec.AUTHORITY if not (HERE / f"{t}.py").is_file()]
         self.assertEqual(missing, [])
+
+
+
+class TestToollintRefusal(unittest.TestCase):
+    """toollint 的「检查器没跑成」= rc=2（12-06，docs/1034）。
+
+    拆前两处 `except Exception` 把失败吞成「正常值」：分桶计数错但格式正常、
+    宿主分叉「0 处」= 合格。这里锁死「必须抛 CheckUnavailable」+ 端到端 rc=2。
+    """
+
+    def test_buckets_raises_when_registry_unimportable(self):
+        import builtins
+        real = builtins.__import__
+
+        def fake(name, *a, **k):
+            if name == "rigcheck_tools":
+                raise ImportError("模拟登记表坏")
+            return real(name, *a, **k)
+
+        with mock.patch.object(builtins, "__import__", side_effect=fake):
+            sys.modules.pop("rigcheck_tools", None)
+            with self.assertRaises(toollint.CheckUnavailable) as cm:
+                toollint._buckets(HERE, ["a", "b"])
+        self.assertIn("rigcheck_tools", str(cm.exception))
+
+    def test_blender_dep_raises_instead_of_returning_empty(self):
+        import builtins
+        real = builtins.__import__
+
+        def fake(name, *a, **k):
+            if name == "rigcheck_tools":
+                raise ImportError("模拟登记表坏")
+            return real(name, *a, **k)
+
+        with mock.patch.object(builtins, "__import__", side_effect=fake):
+            sys.modules.pop("rigcheck_tools", None)
+            with self.assertRaises(toollint.CheckUnavailable):
+                toollint.check_blender_dep(HERE)
+
+    def test_buckets_normal_path_still_classifies_tools(self):
+        """不误伤：正常导入时，登记表里的脚本算 tool 桶。"""
+        import rigcheck_tools
+        stem = next(m["file"][:-3] for m in rigcheck_tools.TOOLS.values()
+                    if (HERE / m["file"]).is_file())
+        b = toollint._buckets(HERE, [stem])
+        self.assertEqual(b["tool"], 1, f"{stem} 在登记表里，必须算 tool 桶")
+        self.assertGreater(len(rigcheck_tools.TOOLS), 10)
+
+    def test_run_refuses_without_docs(self):
+        """端到端：没有 docs/ 的树上，覆盖规则无从判 → 退出码 2。"""
+        with tempfile.TemporaryDirectory() as d:
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                rc = toollint.run(Path(d), HERE)
+        self.assertEqual(rc, 2, "找不到 016 是「没法判」，不是「有违规」")
+        self.assertIn("拒绝执行", out.getvalue())
 
 
 if __name__ == "__main__":
