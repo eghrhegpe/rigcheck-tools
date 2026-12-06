@@ -2748,6 +2748,60 @@ def cmd_raw(a) -> int:
     return p.returncode
 
 
+def cmd_relink(a) -> int:
+    """账 vs 盘一致性：`asset.json` 指向的 .glb 不在盘上时，报它能不能从 .blend 重导。
+
+    背景（docs/806）：14 个资产里 12 个的账指向的 GLB 本机不存在，GLB 从未进过 git。
+    但 `.blend` 大多在——所以「缺 GLB」不等于「不能复核」，可以现场重导。
+
+    报和动是两件事：不给 `--write` 只列表（恒 0）；给了才逐条重导，
+    并且**不自动改 asset.json**——新 sha 打出来，由人决定要不要更新账。
+    """
+    dist = ROOT / "rigcheck-dist"
+    if not dist.exists():
+        _die(f"找不到 {dist}")
+    rows, bad = [], 0
+    for aj in sorted(dist.glob("*/asset.json")):
+        try:
+            d = json.loads(aj.read_text(encoding="utf-8"))
+        except Exception as e:
+            rows.append((aj.parent.name, "-", "账读不出", str(e)[:40]))
+            bad += 1
+            continue
+        fs = d.get("files") or {}
+        pairs = [("主", fs.get("blend"), fs.get("glb"))]
+        for k, v in (fs.get("outfits") or {}).items():
+            pairs.append((k, (v or {}).get("blend"), (v or {}).get("glb")))
+        for tag, b, g in pairs:
+            if not g or (dist / g).exists():
+                continue
+            bp = dist / b if b else None
+            ok = bool(bp and bp.exists())
+            rows.append((aj.parent.name, tag, "可重导" if ok else "无源（blend 也缺）",
+                         str(bp) if ok else Path(g).name))
+            bad += 0 if ok else 1
+    if not rows:
+        print("relink：账与盘一致（asset.json 指向的 glb 全在）")
+        return 0
+    print(f"{'资产':<22}{'服装':<8}{'状态':<18}源/缺件")
+    for name, tag, st, x in rows:
+        print(f"{name:<22}{tag:<8}{st:<18}{x}")
+    n_ok = sum(1 for r in rows if r[2] == "可重导")
+    print(f"\n共 {len(rows)} 处 glb 缺失：可重导 {n_ok} / 无源 {len(rows) - n_ok}")
+    if a.write:
+        print("— 重导（不自动改 asset.json；新 sha 需人工核对后写账）—")
+        for name, tag, st, src in rows:
+            if st != "可重导":
+                continue
+            out = Path(src).with_suffix(".glb")
+            print(f"· {name} / {tag} → {out}")
+            r = run_blender(_script("glb_export"), ["--out", str(out), "--force"],
+                            blend=Path(src), keep=None, label=f"relink:{name}")
+            if r.returncode != 0:
+                print(f"  × 重导失败 rc={r.returncode}")
+    return 1 if (a.strict and bad) else 0
+
+
 def cmd_limbprobe(a) -> int:
     """肢体件特写探针（docs/1022）：只动一根骨、只框这段、出静息/摆后/差异三联图。
 
@@ -3048,6 +3102,12 @@ def main(argv=None) -> int:
     rp.add_argument("--blend", default=None, help="blender_file 类的场景文件（blender_script 可省）")
     rp.add_argument("rest", nargs=argparse.REMAINDER, help="`--` 之后的参数原样透传")
     rp.set_defaults(func=cmd_raw)
+
+    lp = sub.add_parser("relink", help="账 vs 盘：asset.json 的 glb 缺失时，报能否从 .blend 重导（docs/806）",
+                        parents=[common])
+    lp.add_argument("--write", action="store_true", help="真重导（默认只报；不自动改 asset.json）")
+    lp.add_argument("--strict", action="store_true", help="有不可重导项时 rc=1（默认只读恒 0）")
+    lp.set_defaults(func=cmd_relink)
 
     sg = sub.add_parser("splitgate", help="拆分形态门禁：绑定件/成品必须部件拆分（权威 docs/793）",
                         parents=[common])
