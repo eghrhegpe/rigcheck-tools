@@ -247,17 +247,29 @@ def main():
                        if t not in dom_uv]
             check("UV 页三问/对照表/五 tab 与 tabpanel 出现在活 DOM 里", not need_uv,
                   f"UV 页 {len(dom_uv)} 个 testid，缺 {need_uv}")
-            img = await ev("(function(){var i=document.querySelector('[data-testid=\"vw-uv-map\"]');"
-                           "return i?JSON.stringify([i.hidden,i.naturalWidth,i.currentSrc]):'';})()")
-            hint = await ev("!!(document.querySelector('.uv-map-missing') && "
-                            "!document.querySelector('.uv-map-missing').hidden)")
+            # 图/兜底条都是异步落地：img.onerror 可能晚于本检查一拍，不能读一次就判红。
+            img = hint = None
+            for _ in range(25):
+                img = await ev("(function(){var i=document.querySelector('[data-testid=\"vw-uv-map\"]');"
+                               "return i?JSON.stringify([i.hidden,i.naturalWidth,i.currentSrc]):'';})()")
+                hint = await ev("!!(document.querySelector('.uv-map-missing') && "
+                                "!document.querySelector('.uv-map-missing').hidden)")
+                if hint:
+                    break
+                if isinstance(img, str) and img:
+                    _hidden, _w, _src = json.loads(img)
+                    if not _hidden and _w > 64:
+                        break
+                await asyncio.sleep(0.2)
+            hint_txt = await ev("(document.querySelector('.uv-map-missing')||{}).innerText || ''")
+            hint_txt = hint_txt if isinstance(hint_txt, str) else ""
             if isinstance(img, str) and img:
                 hidden, w, src = json.loads(img)
                 if hidden or not w:
                     # PNG 不进库（2026-11-30 证据图瘦身）：换机器/新 clone 时图不在盘是合法态，
                     # 但页面必须把「怎么出图」摆出来，不许空挂。
-                    check("岛分色图不在盘时给出生成命令（不空挂）", hint and w == 0 or hint,
-                          f"hidden={hidden} naturalWidth={w}")
+                    check("岛分色图不在盘时给出生成命令（不空挂）", bool(hint) and "--uvmap" in hint_txt,
+                          f"hidden={hidden} naturalWidth={w} hint={hint!r} text={hint_txt[:90]!r}")
                 else:
                     check("岛分色图真的取得到（非碎图）", w > 64, f"{w}px src={src[-70:]}")
             else:
@@ -267,19 +279,38 @@ def main():
                       f"{(txt or '')[:90]!r}")
             rows = await ev("document.querySelectorAll('[data-testid=\"vw-uv-row\"]').length")
             if (rows or 0) > 1:
-                await ev("document.querySelectorAll('[data-testid=\"vw-uv-row\"]')[1].click()")
+                # 行是排序后的视图（生成源/贴图后重排），DOM 第 2 行的 data-i 不一定是 1。
+                # 按「当前未选中的第一行」点，并回传它自己的 data-i；否则测试把正确选中判成红。
+                target = await ev("(function(){var rows=[...document.querySelectorAll('[data-testid=\"vw-uv-row\"]')];"
+                                  "var cur=document.querySelector('[data-testid=\"vw-uv-row\"].on');"
+                                  "var c=cur?cur.dataset.i:'';var t=rows.find(r=>r.dataset.i!==c);"
+                                  "if(!t)return '';t.click();return t.dataset.i;})()")
                 # 点行是「重渲染整页」，不是就地改 class——固定 sleep 跟渲染赛跑（12-05 实测
                 # 1.0s 不够，读到旧选中行）。改成轮询到预期选中出现为止。
                 on = None
                 for _ in range(40):
                     on = await ev("(document.querySelector('[data-testid=\"vw-uv-row\"].on')||{}).dataset"
                                   "?.i ?? null")
-                    if str(on) == "1":
+                    if str(on) == str(target):
                         break
                     await asyncio.sleep(0.25)
-                check("点 UV 表行切换三问块的选中读数", str(on) == "1", f"选中行 data-i={on}")
+                check("点 UV 表行切换三问块的选中读数", str(on) == str(target) and target != "",
+                      f"期望 data-i={target}，选中行 data-i={on}")
             else:
                 check("UV 表行数 ≥1（本资产只有一份读数，跳过点选）", (rows or 0) >= 1, f"{rows} 行")
+
+            # 几何缺失是合法态（夹具/换机器常没有同名 GLB），但 3D 报错时 2D pane 不能永远
+            # 停在「几何读取中…」——两栏各自说自己的状态，不能一栏报错、另一栏假加载。
+            n3 = await ev("(document.getElementById('uv3dNote')||{}).textContent || ''")
+            if isinstance(n3, str) and any(w in n3 for w in ("找不到", "不可达", "失败", "error")):
+                n2 = await ev("(document.getElementById('uv2dPairNote')||{}).textContent || ''")
+                for _ in range(20):
+                    if isinstance(n2, str) and n2 and "几何读取中" not in n2:
+                        break
+                    await asyncio.sleep(0.25)
+                    n2 = await ev("(document.getElementById('uv2dPairNote')||{}).textContent || ''")
+                check("几何缺失时 2D pane 不再空转", isinstance(n2, str) and bool(n2)
+                      and "几何读取中" not in n2, f"3D={n3[:60]!r} 2D={n2[:80]!r}")
 
             # ── 贴图页（210）：两问块进页才渲染的生成式 DOM，同 UV 页口径。
             #    证明「两问块 + 判词条 + 逐件表在活 DOM、点行真会换读数」。零贴图件（NO_IMAGE）

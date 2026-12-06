@@ -5216,6 +5216,19 @@ class TestViewerPayloadPerf(unittest.TestCase):
         uv_js = (HERE / "defect_viewer" / "js" / "uv.js").read_text(encoding="utf-8")
         self.assertIn("compact=1", uv_js, "判读页应请求紧凑几何")
 
+    def test_uv_error_states_are_visible_and_retryable(self):
+        """2026-12-06 可靠性：3D 报错要传给 2D；读数错误不落缓存；缺图给重出命令。"""
+        uv3d = (HERE / "defect_viewer" / "js" / "uv3d.js").read_text(encoding="utf-8")
+        self.assertIn("onData?.({ error: msg })", uv3d,
+                      "3D 几何接口失败时，2D pane 不能永远停在「几何读取中」")
+        uv_js = (HERE / "defect_viewer" / "js" / "uv.js").read_text(encoding="utf-8")
+        tex_js = (HERE / "defect_viewer" / "js" / "texture.js").read_text(encoding="utf-8")
+        self.assertIn("if (v && !v.error) cacheSet('uv', dir, v)", uv_js,
+                      "UV 接口错误不能写回缓存（否则一次抖动钉死到 ⟳）")
+        self.assertIn("if (v && !v.error) cacheSet('texture', dir, v)", tex_js,
+                      "贴图接口错误不能写回缓存")
+        self.assertIn("--uvmap", uv_js, "岛分色图缺失时页面必须给出重出命令")
+
 
 class TestCIGateRunsAllTests(unittest.TestCase):
     """CI 的回归步骤必须真的收集全域测试（docs/1044）。

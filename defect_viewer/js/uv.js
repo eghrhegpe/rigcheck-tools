@@ -30,6 +30,8 @@ export function createUvPane(ctx) {
   let _uv2dCanvas = null, _uv2dData = null, _uvIslandTri = null, _uvIslandCount = 0,
       _uvIslandCounts = [], _uvIslandSel = -1, _uv2dRO = null;
   let _uv2dMode = 'uv', _uv2dTex = null, _uv2dTexUrl = '';
+  // 2026-12-06 可靠性：换资产/反复切页时，旧 /api/uv 响应晚到不能覆盖新页面。
+  let _uvRenderSeq = 0;
   // UV 读数指纹：值不手抄——UV_REV 由 readout_contract.js 从 glb_uv_peek.py 生成，toollint/uv-code-tables 双向锁。
   const UV_REV_EXPECT = UV_REV;
 
@@ -727,6 +729,7 @@ export function createUvPane(ctx) {
   }
 
   async function renderUVPane() {
+    const seq = ++_uvRenderSeq;
     const curAsset = ctx.curAsset();
     const dir = curAsset?.dir;
     $('uvAsset').textContent = dir ? '读数拉取中…' : '未选资产';
@@ -739,8 +742,12 @@ export function createUvPane(ctx) {
       .then(r => r.json())
       // R14：同 partmap——失败响应不进缓存，下次进页自然重试
       .catch(e => { vlog('uv ' + dir, false, e); cacheDel('uv', dir); return { error: '接口不可达' }; })
-      .then(v => { cacheSet('uv', dir, v); return v; }));
+      // 2026-12-06 可靠性：catch 里删掉的 Promise 会被这一行重新写回成 {error}，
+      // 于是「一次后端抖动」把该资产钉死到手工 ⟳。成功值才落表，错误只回本次调用。
+      .then(v => { if (v && !v.error) cacheSet('uv', dir, v); else cacheDel('uv', dir); return v; }));
     const uv = await cacheGet('uv', dir);
+    // 旧请求晚到：不能拿上一件/上一次的读数去重铺当前页。
+    if (seq !== _uvRenderSeq || dir !== ctx.curAsset()?.dir) return;
     hdrAge('uvAsset', dir, 'uv', dir);
     // 五 tab 各自独立容器：换资产/重渲染时先清空，避免上一件的 S3.5/面积预算残留在新件里
     const bridge = $('uvBridgeBody'), area = $('uvAreaBody');
@@ -766,6 +773,7 @@ export function createUvPane(ctx) {
       : '';
     // S3.5 桥接与面积预算各有独立 tab：即使无 GLB 三问，也照常渲染（OBJ 源选版不依赖 GLB 读数）
     const s35 = await renderS35Bridge(dir, rs);
+    if (seq !== _uvRenderSeq || dir !== ctx.curAsset()?.dir) return;
     bridge.innerHTML = s35.html;
     if (!rs.length) {
       area.innerHTML = renderAreaBudgets(uv, outfit) + renderObjSources(uv, outfit);
@@ -911,14 +919,15 @@ export function createUvPane(ctx) {
       }[q.key].join('');
       const showMetrics = !(q.key === 'quality' && disl.median == null)
         && !(q.key === 'cost' && (costR.total_texels == null || !costR.textures));
+      const uvmapCmd = '<code class="uv-map-cmd">python _rigcheck/glb_uv_peek.py &lt;件&gt;.glb --uvmap &lt;件&gt;_uvmap.png</code>';
       const pic = q.key !== 'quality' ? '' : (r.uvmap
         ? `<img class="uv-map" data-testid="vw-uv-map" src="/${r.uvmap}" width="420" height="420"
            alt="UV 岛分色图：逐岛按密度档平涂（红=低于会糊线，橙=临界，蓝=富余，绿=过密）">
-         <div class="uv-map-note uv-map-missing" hidden>岛分色图不在盘，密度数字仍可读。</div>
+         <div class="uv-map-note uv-map-missing" hidden>岛分色图不在盘，密度数字仍可读。重出：${uvmapCmd}</div>
          <div class="uv-map-note">${r.uvmap_note ? '⚠ ' + esc(r.uvmap_note) + '。' : ''}
            这张图按<b>岛级密度</b>上色，不是贴图内容；颜色越暖，贴上去越容易糊。</div>`
         : (uvStageOf(r) === 'source' ? ''
-          : `<div class="uv-map-note uv-map-missing" data-testid="vw-uv-map-absent">这版没有岛分色图。</div>`));
+          : `<div class="uv-map-note uv-map-missing" data-testid="vw-uv-map-absent">这版没有岛分色图，密度数字仍可读。重出：${uvmapCmd}</div>`));
       const actionable = !['PASS', 'OK', 'SAMPLE_OK', 'SAMPLE_FORBIDDEN'].includes(c.code);
       return `<section class="uv-q ${cls}" data-testid="${q.testid}">
       <div class="uv-q-head">

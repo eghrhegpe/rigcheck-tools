@@ -263,9 +263,21 @@ export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
     try {
       const resp = await fetch(meshUrl);
       d = normalizeMeshData(await resp.json());
-    } catch (e) { showNote('几何接口不可达：' + (e?.message || e), true); return; }
+    } catch (e) {
+      if (my !== token || disposed) return;
+      const msg = '几何接口不可达：' + (e?.message || e);
+      showNote(msg, true);
+      // 2026-12-06 可靠性：3D 已报错，2D pane 不能永远停在「几何读取中…」。
+      // onData 是 2D 的唯一入口；错误也走同一条路，buildUv2D() 会把 d.error 写进 2D note。
+      onData?.({ error: msg });
+      return;
+    }
     if (my !== token || disposed) return;
-    if (d.error) { showNote(d.error, true); return; }
+    if (d.error) {
+      showNote(d.error, true);
+      onData?.(d);
+      return;
+    }
     applyMeshData(d, textureUrl, points, colors, my);
     onData?.(d);
   }

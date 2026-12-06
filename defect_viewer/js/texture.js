@@ -23,7 +23,8 @@ export function createTexturePane(ctx) {
     if (!cacheGet('texture', dir)) cacheSet('texture', dir, fetch('/api/texture?dir=' + encodeURIComponent(dir))
       .then(r => r.json())
       .catch(e => { vlog('texture ' + dir, false, e); cacheDel('texture', dir); return { error: '接口不可达' }; })
-      .then(v => { cacheSet('texture', dir, v); return v; }));
+      // 2026-12-06 可靠性：同 UV 页——catch 删掉的 Promise 不能被下一行重新写成错误缓存。
+      .then(v => { if (v && !v.error) cacheSet('texture', dir, v); else cacheDel('texture', dir); return v; }));
     const tex = await cacheGet('texture', dir);
     hdrAge('texAsset', dir, 'texture', dir);
     if (tex.error) { body.innerHTML = `<div class="irep">⚠ ${tex.error}</div>`; return; }
