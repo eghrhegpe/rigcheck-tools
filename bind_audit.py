@@ -3,6 +3,8 @@
 
     blender -b x.blend -P _rigcheck/bind_audit.py -- --out audit.json [--shots <dir>] [--strict]
 
+`--strict`：把 `NEAR_CLASS` 这类提醒也算不通过（默认只 WARN，退出码仍 0）。
+
 为什么有（2026-12-06）：
   体检口径散在 `measure.py / legonly.py / haircheck.py / near_thresh.py`（都在 /tmp 或 scratch，
   不进仓、不进 selftest），每次换资产都要人肉重跑五遍再拿眼睛比。这里把它们收成一道流程：
@@ -16,12 +18,14 @@
   - 归类余量：长壳离 span 45% / top 85% / gap 3% 三线多远，只报不判。
 判词：`OK` 或 `XTALK / STRETCH / WEIGHT_SUM / HAIR_SLIP`（可并列）；`NEAR_CLASS` 只是提醒。
 """
-import json
 import math
 import os
 import sys
 
-import bpy
+try:                     # 纯函数（FORBID / 判词）要能在没 bpy 的解释器里被测试
+    import bpy
+except ModuleNotFoundError:   # pragma: no cover
+    bpy = None
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -64,6 +68,16 @@ def _co(ob):
     me.vertices.foreach_get("co", a)
     ev.to_mesh_clear()
     return a.reshape(-1, 3)
+
+
+def _world_co(ob):
+    """静态（不动形变）世界坐标：foreach_get 一次拿完，别在 Python 里逐点乘矩阵。"""
+    me = ob.data
+    n = len(me.vertices)
+    a = np.empty(n * 3, dtype=np.float32)
+    me.vertices.foreach_get("co", a)
+    mw = np.array(ob.matrix_world, dtype=np.float32)
+    return a.reshape(n, 3) @ mw[:3, :3].T + mw[:3, 3]
 
 
 def _clear(arm):
@@ -215,14 +229,15 @@ def audit_hair(arm, meshes):
 
 def audit_classify(meshes):
     """长壳离三条线多远：span 45% / top 85% / head_gap 3%（只报，不判）。"""
-    allco = np.vstack([np.array([o.matrix_world @ v.co for v in o.data.vertices]) for o in meshes])
+    clouds = {o.name: _world_co(o) for o in meshes}
+    allco = np.vstack(list(clouds.values()))
     H = float(allco[:, 2].max() - allco[:, 2].min())
     z0 = float(allco[:, 2].min())
     head = _big(meshes, "head")
-    hc = np.array([head.matrix_world @ v.co for v in head.data.vertices]) if head else None
+    hc = clouds[head.name] if head else None
     rows = []
     for o in meshes:
-        co = np.array([o.matrix_world @ v.co for v in o.data.vertices])
+        co = clouds[o.name]
         zl, zh = float(co[:, 2].min()) - z0, float(co[:, 2].max()) - z0
         span, top = (zh - zl) / H, zh / H
         if span <= 0.30:
@@ -247,11 +262,10 @@ def xtalk_hits(xtalk, a):
     return out
 
 
-def verdict(st, xtalk, worst, hair, cls, a):
+def verdict(st, hits, worst, hair, cls, a, strict=False):
     bad, warn = [], []
     if st["lt_090"] > a["sum"]:
         bad.append("WEIGHT_SUM")
-    hits = xtalk_hits(xtalk, a)
     if hits:
         bad.append("XTALK")
     if worst["skin"]["ratio"] > a["stretch_skin"]:
@@ -263,12 +277,13 @@ def verdict(st, xtalk, worst, hair, cls, a):
         if slip > a["slip"]:
             bad.append("HAIR_SLIP")
     if cls["near"]:
-        warn.append("NEAR_CLASS")
-    return bad, warn, hits
+        (bad if strict else warn).append("NEAR_CLASS")
+    return bad, warn
 
 
 def main(argv=None) -> int:
     o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
+    strict = bool(o.get("strict"))
     a = {"xtalk": float(o.get("xtalk", 5.0)),
          "stretch_skin": float(o.get("stretch_skin", 2.0)),
          "stretch_cloth": float(o.get("stretch_cloth", 3.0)),
@@ -318,16 +333,16 @@ def main(argv=None) -> int:
         print("AUDIT near-threshold " + " ".join(
             f"{d['part']}(span{d['span']}/top{d['top']}/gap{d['gap']})" for d in cls["near"]))
 
-    bad, warn, hits = verdict(st, xtalk, worst, hair, cls, a)
+    bad, warn = verdict(st, hits, worst, hair, cls, a, strict)
     print("VERDICT " + ("OK" if not bad else "FAIL " + " ".join(bad))
           + (" | WARN " + " ".join(warn) if warn else ""))
     for h in hits:
-        print(f"AUDIT   XTALK {h['bone']}:{h['deg']} → {h['group']} {h['mm']:.1f}mm")
+        print(f"AUDIT   XTALK {h['bone']}:{h['deg']} -> {h['group']} {h['mm']:.1f}mm")
 
     rep = {"file": bpy.data.filepath, "rev": BIND_AUDIT_REV, "thresholds": a,
            "weights": st, "xtalk": xtalk, "stretch": stretch, "stretch_worst": worst,
            "hair": hair, "classify": cls, "xtalk_hits": hits,
-           "verdict": bad or ["OK"], "warnings": warn}
+           "verdict": bad or ["OK"], "warnings": warn, "strict": strict}
     if o.get("out"):
         write_json(o["out"], rep)
         print(f"JSON {o['out']}")
@@ -345,7 +360,7 @@ def main(argv=None) -> int:
                             "--poses", f"{r['bone']}:{axis_of.get(r['bone'], 'x')}:{r['deg']}",
                             "--views", "front,side", "--res", "520x760",
                             "--heat", "--heat-thresh", str(a["xtalk"])])
-        print(f"SHOTS {len(need)} 个越线姿态 → {shots}")
+        print(f"SHOTS {len(need)} 个越线姿态 -> {shots}")
     return 0 if not bad else 3
 
 

@@ -164,7 +164,6 @@ def _meshes():
 
 
 def report(arm, meshes, json_path=None) -> dict:
-    import numpy as np
     seg = _segments(arm)
     sums_all = []
     parts = []
@@ -295,6 +294,33 @@ def whitelist_union(obj, bone_names) -> set:
     return wl
 
 
+def _snap_weights(obj) -> dict:
+    """权重 + ARMATURE modifier 的快照（heat 失败回滚用；失败率低但代价是整件没权重）。"""
+    gname = [vg.name for vg in obj.vertex_groups]
+    groups = {}
+    for v in obj.data.vertices:
+        for g in v.groups:
+            groups.setdefault(gname[g.group], []).append((v.index, g.weight))
+    mods = [(m.name, m.object) for m in obj.modifiers if m.type == "ARMATURE"]
+    return {"groups": groups, "mods": mods, "parent": obj.parent}
+
+
+def _restore_weights(obj, snap) -> None:
+    for m in list(obj.modifiers):
+        if m.type == "ARMATURE":
+            obj.modifiers.remove(m)
+    for vg in list(obj.vertex_groups):
+        obj.vertex_groups.remove(vg)
+    for name, pairs in snap["groups"].items():
+        vg = obj.vertex_groups.new(name=name)
+        for vi, w in pairs:
+            vg.add([vi], w, "REPLACE")
+    for name, target in snap["mods"]:
+        md = obj.modifiers.new(name, "ARMATURE")
+        md.object = target
+    obj.parent = snap["parent"]
+
+
 def reheat(arm, meshes, out_path, normalize=True) -> dict:
     """按件重跑 bone heat：每件只带白名单骨进解算器，让 heat 自己给平滑过渡。
 
@@ -303,7 +329,6 @@ def reheat(arm, meshes, out_path, normalize=True) -> dict:
     代价：`torso["head_follow"]` 这类**骨架级**开关不受影响，但**手写权重**（长发 12% 根锚 +
     帐篷核）会被换掉，头发要看 §十 那套读数有没有退。
     """
-    import numpy as np
     names = [b.name for b in arm.data.bones]
     stat = {"parts": 0, "skip": 0, "failed": 0, "verts": 0}
     for obj in meshes:
@@ -327,6 +352,7 @@ def reheat(arm, meshes, out_path, normalize=True) -> dict:
             if eb.name not in keep:
                 tmp.data.edit_bones.remove(eb)
         bpy.ops.object.mode_set(mode="OBJECT")
+        snap = _snap_weights(obj)
         for m in list(obj.modifiers):
             if m.type == "ARMATURE":
                 obj.modifiers.remove(m)
@@ -338,7 +364,8 @@ def reheat(arm, meshes, out_path, normalize=True) -> dict:
         bpy.context.view_layer.objects.active = tmp
         try:
             bpy.ops.object.parent_set(type="ARMATURE_AUTO")
-        except Exception:                     # heat 拒绝（零面积面/非流形）→ 这件留着不动
+        except Exception:                     # heat 拒绝（零面积面/非流形）→ 原样回滚，别留白模
+            _restore_weights(obj, snap)
             stat["failed"] += 1
             bpy.data.objects.remove(tmp, do_unlink=True)
             continue

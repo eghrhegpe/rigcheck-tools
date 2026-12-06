@@ -133,6 +133,21 @@ def _paint_heat(objs, rest, thresh=None, fixed_max=None):
     return stats, allmax
 
 
+def _dump_heat(outdir, tag, heat_json) -> None:
+    jp = os.path.join(outdir, f"{tag}_heat.json")
+    with open(jp, "w", encoding="utf-8") as f:
+        json.dump(heat_json, f, ensure_ascii=False, indent=1)
+    print(f"JSON {jp}")
+
+
+def _drop_heat(meshes) -> None:
+    """把临时顶点色摘掉：本工具只读，不给人留一个「另存就带上热力色」的坑。"""
+    for ob in meshes:
+        attr = ob.data.color_attributes.get("heat")
+        if attr is not None:
+            ob.data.color_attributes.remove(attr)
+
+
 def _text(cam, body, size, x, y, mat, align="LEFT"):
     """相机子物体贴字（默认字体只吃 ASCII，所以标签用英文/数字）。"""
     cu = bpy.data.curves.new(type="FONT", name="LBL")
@@ -267,7 +282,8 @@ def main(argv=None) -> int:
     states = [("rest", None)] + [(_state_name(e, i + 1), e) for i, e in enumerate(exprs)]
     files = {}
     heat_json = {}
-    label = bool(o.get("label")) if o.get("label") is not None else heat
+    _lv = str(o.get("label", "")).lower()
+    label = heat if not _lv else _lv not in ("0", "false", "off", "no")
     lbl_mat = _flat_mat((0.06, 0.06, 0.08))
     for name, expr in states:
         clear()
@@ -308,6 +324,9 @@ def main(argv=None) -> int:
         print(f"SHOT {name}（{len(views)} 视图）")
 
     if len(states) * len(views) <= 1:
+        if heat and heat_json:
+            _dump_heat(outdir, tag, heat_json)
+            _drop_heat(meshes)
         return 0
     W, H = rw * len(states), rh * len(views)          # Blender 图原点在左下 → 行序倒着拼
     sheet = bpy.data.images.new(f"{tag}_sheet", W, H, alpha=False)
@@ -327,10 +346,10 @@ def main(argv=None) -> int:
     sheet.save()
     print(f"SHEET {out}（{len(states)} 状态 × {len(views)} 视角，行=视角 列=状态）")
     if heat and heat_json:
-        jp = os.path.join(outdir, f"{tag}_heat.json")
-        with open(jp, "w", encoding="utf-8") as f:
-            json.dump(heat_json, f, ensure_ascii=False, indent=1)
-        print(f"JSON {jp}")
+        _dump_heat(outdir, tag, heat_json)
+    if heat:
+        _drop_heat(meshes)
+        sc.display.shading.color_type = "OBJECT"   # 工具只读：别让下一个人接着用到热力着色
     return 0
 
 
