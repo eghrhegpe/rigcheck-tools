@@ -34,7 +34,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
-ENTRY_REV = 6
+ENTRY_REV = 7
 MAX_AGENTS_LINES = 70
 SKILLS_DIR = Path(".agents/skills")
 MAIN_SKILL = SKILLS_DIR / "3d-asset-pipeline" / "SKILL.md"
@@ -45,46 +45,17 @@ MAIN_SKILL = SKILLS_DIR / "3d-asset-pipeline" / "SKILL.md"
 DESC_BUDGET = 220          # 字（含标点）
 DESC_MAX_ENUM = 14         # 顿号 + 分号项上限
 DESC_BAN = ("禁止", "不要", "不许", "别读", "不含")
-# 正文禁令句：只认祈使性的「禁止/不许/不要/不得/切勿/别X」；
-# 「要不要」「能不能」是疑问、「不算/不判/不过闸」是判词，都不算。
-NEG_RE = re.compile(r"(?<!要)禁止|(?<!要)不要|不许|不得|切勿|别(?=[把当绕直预混复])")
+# 正文禁令句：只认祈使性的「禁止/不许/不要/不得/切勿/别X」。
+# 非禁令形态（不算）：「要不要」疑问、「不要求」是陈述要求有无、「不算/不判」是判词。
+NEG_RE = re.compile(r"(?<!要)禁止|(?<!要)不要(?!求)|不许|不得|切勿|别(?=[把当绕直预混复])")
 NEG_BASELINE = 0          # 2026-12-06 正文已清零（docs/822）；新增禁令先抬线并写理由
 # 引用层禁令句按文件冻结（docs/824）：清一份就把该份下调，新增即红。
 # 只记条数不记内容——清单本身也是缓存，改了数量记得改这里。
 # 预算阈值的已知抄写形态（2026-12-06 清掉 3 处）。命令行示例（含 --bones）豁免。
 BUDGET_ECHO = ("PC 150", "≤8 万面", "150/移动 90", "Quest 75")
-NEG_REF_BASELINE = {
-    "s4a-smart-uv.md": 0,
-    "s6-verify.md": 0,
-    "hard-rules.md": 0,
-    "visual-regression-probe.md": 9,
-    "s1-reference.md": 8,
-    "web-uv-texture.md": 7,
-    "s5a-texture-first.md": 7,
-    "tutorial-facing-axis.md": 6,
-    "s4b-cloud-split.md": 5,
-    "s3-white-model-check.md": 5,
-    "u1-pre-bind-check.md": 4,
-    "tutorial-deform-attribution.md": 4,
-    "head-part-texture.md": 4,
-    "u2-bind-core.md": 2,
-    "tutorial-texture-routes.md": 3,
-    "tutorial-refimg.md": 3,
-    "tutorial-binding-routes.md": 3,
-    "s3-inspection.md": 3,
-    "tutorial-map.md": 2,
-    "s5b-texture-patch.md": 2,
-    "s4a-uv-area-budget.md": 2,
-    "s2-generation.md": 2,
-    "route-tripo.md": 2,
-    "doc-map.md": 2,
-    "u2-weights.md": 1,
-    "troubleshoot.md": 1,
-    "s6-delivery.md": 1,
-    "s3-variant-selection.md": 1,
-    "s0-intake.md": 1,
-    "export-naming.md": 1,
-}
+# 引用层禁令句（2026-12-06 清到底，docs/827）：每份跑过逐句改写，基线归零。
+# 以后新增一句就红——要么改写，要么在 docs 里写明为什么这句必须留着。
+NEG_REF_BASELINE = 0
 DESC_BRANCHES = {          # 一分支一触发：改分支先改这里，检查器会跟着红
     "3d-asset-pipeline": ("S0", "S1", "S2", "S3", "S4a", "S4b", "S5", "S6"),
     "rig-binding": ("U1", "U2", "U3", "S6"),
@@ -151,19 +122,16 @@ def desc_rows(root: Path = Path(".")) -> list[tuple[str, str, bool, str]]:
     out.append(("E11", "引用层无孤儿", not orphan,
                 "全部被引用" if not orphan else f"没人读 {len(orphan)}：{orphan[:3]}"))
 
-    # E12：引用层禁令句按文件 ratchet（只在清理时下调；新文件基线默认 0）
-    ref_total, added, detail2 = 0, 0, []
+    # E12：引用层禁令句（2026-12-06 清零后按单一基线守；命中就报是哪份）
+    ref_total, detail2 = 0, []
     for p in refs:
         body = p.read_text(encoding="utf-8").replace("§口径句", "").replace("§禁止句", "")
         n = len([ln for ln in body.splitlines() if NEG_RE.search(ln)])
         ref_total += n
-        base = NEG_REF_BASELINE.get(p.name, 0)
-        if n > base:
-            added += n - base
-            detail2.append(f"{p.name}+{n - base}")
-    frozen = sum(NEG_REF_BASELINE.values())
-    out.append(("E12", "引用层禁令基线", added == 0,
-                f"{ref_total} 句（冻结 {frozen}，新增 {added}）" + (f"：{'、'.join(detail2[:3])}" if detail2 else "")))
+        if n:
+            detail2.append(f"{p.name}+{n}")
+    out.append(("E12", "引用层禁令句", ref_total <= NEG_REF_BASELINE,
+                f"{ref_total} 句（基线 {NEG_REF_BASELINE}）" + (f"：{'、'.join(detail2[:3])}" if detail2 else "")))
 
     # E13：预算阈值只住 rigcheck_util.BUDGET_TIERS，技能包内只写档名
     echo = []
@@ -262,12 +230,22 @@ def _selftest() -> int:
         root6 = Path(t6)
         _write_skill(root6, "3d-asset-pipeline", good + "面数 PC ≤8 万面。")
         red6 = {r[0] for r in desc_rows(root6) if not r[2]}
+    with tempfile.TemporaryDirectory() as t7:      # E12 假红：「不要求」是陈述，不是禁令
+        root7 = Path(t7)
+        _write_skill(root7, "3d-asset-pipeline", good)
+        ref7 = root7 / SKILLS_DIR / "3d-asset-pipeline" / "references"
+        ref7.mkdir(parents=True)
+        (ref7 / "ok.md").write_text("# 读数\n\nB 拆分不要求 UV 读数。\n", encoding="utf-8")
+        body7 = root7 / SKILLS_DIR / "3d-asset-pipeline" / "SKILL.md"
+        body7.write_text(body7.read_text(encoding="utf-8") + "\n见 [ok](references/ok.md)。\n", encoding="utf-8")
+        red7 = {r[0] for r in desc_rows(root7) if not r[2]}
     want = {"E5", "E6", "E7", "E8"}
     ok = (not green and want <= red and "E9" in red9
-          and "E10" in red10 and "E11" in red5 and "E12" in red5 and "E13" in red6)
+          and "E10" in red10 and "E11" in red5 and "E12" in red5 and "E13" in red6
+          and "E12" not in red7)
     print(f"  [{'OK' if ok else 'FAIL'}] selftest：合规描述红码 {green or '无'}；"
           f"违规描述红码 {sorted(red)}；撞车红码 {sorted(red9)}；禁令红码 {sorted(red10)}；"
-          f"引用层红码 {sorted(red5)}；阈值红码 {sorted(red6)}")
+          f"引用层红码 {sorted(red5)}；阈值红码 {sorted(red6)}；「不要求」豁免红码 {sorted(red7)}")
     return 0 if ok else 1
 
 
