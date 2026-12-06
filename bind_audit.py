@@ -341,7 +341,7 @@ def main(argv=None) -> int:
         axis_of = {t[0]: "xyz"[t[1]] for t in TESTS}
         for r in need:
             tag = f"xtalk_{r['bone'].replace('.', '_')}_{r['deg']}"
-            pose_shot.main(["--outdir", shots, "--tag", tag,
+            pose_shot.main(["--", "--outdir", shots, "--tag", tag,
                             "--poses", f"{r['bone']}:{axis_of.get(r['bone'], 'x')}:{r['deg']}",
                             "--views", "front,side", "--res", "520x760",
                             "--heat", "--heat-thresh", str(a["xtalk"])])
