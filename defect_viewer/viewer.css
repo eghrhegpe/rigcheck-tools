@@ -673,6 +673,12 @@
   #edgeFilters label { color:var(--muted); cursor:pointer; white-space:nowrap; }
   #bar { height:6px; border-radius:6px; margin:4px 0; background:linear-gradient(90deg,#ffd23f 0 25%,#ff8c42 25% 50%,#e5484d 50% 75%,#c81e6e 75% 100%); }
   .list-heading { display:flex; justify-content:space-between; padding:5px 14px 7px; color:var(--dim); font-size:10px; }
+  .pose-filter { display:flex; align-items:center; gap:8px; padding:0 12px 7px; }
+  .pose-filter input[type="search"] { flex:1; min-width:0; background:#0d131b; color:var(--tx);
+    border:1px solid var(--line); border-radius:7px; padding:5px 7px; font-size:10px; }
+  .pose-filter label { display:flex; align-items:center; gap:4px; color:var(--muted); font-size:10px; white-space:nowrap; cursor:pointer; }
+  .pose-filter input[type="checkbox"] { accent-color:#0891b2; }
+  .pose-empty { padding:16px 14px; color:var(--dim); font-size:10px; line-height:1.7; }
   #list { flex:1; overflow-y:auto; border-top:1px solid var(--line-soft); }
   .pose { padding:8px 13px; border-bottom:1px solid var(--line-soft); cursor:pointer; font-size:10px; }
   .pose:hover { background:#17212d; }

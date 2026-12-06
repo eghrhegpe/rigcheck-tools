@@ -1,7 +1,7 @@
 // pose_rows.js 的 node 单测（2026-12-06）：纯计算，无 DOM / 无服务。
 // 锁三件事：①按 max_mm 降序且同值稳定（原始下标不变）②分档阈值左闭右开
 // ③行字段只做搬运，不改数值（ratio/over/seamN/主骨）。
-import { poseOrder, poseBandIndex, poseBandBg, poseRowView, POSE_BAND_EDGES } from './pose_rows.js';
+import { poseOrder, poseBandIndex, poseBandBg, poseRowView, poseMatches, POSE_BAND_EDGES } from './pose_rows.js';
 
 let pass = 0, fail = 0;
 const ok = (cond, label) => {
@@ -56,5 +56,17 @@ const pose = (o = {}) => ({ label: 'p', max_mm: 10, over: 3, seam: [], bones: []
   ok(v.ratioText === '1.0' && v.bandIndex === 0, '正好 1.0× 不进高挡（与三元链 < 2 一致）');
 }
 
-console.log(`\n${fail ? 'FAIL' : 'OK'} — ${pass} passed, ${fail} failed`);
+// ---- ④ 筛选：空查询放行 / 大小写不敏感 / overOnly 优先 ----
+{
+  ok(poseMatches('Stand_A · DEF-spine', 0, '', false), '空查询放行');
+  ok(poseMatches('Stand_A · DEF-spine', 0, 'stand', false), '名称匹配不分大小写');
+  ok(poseMatches('Stand_A · DEF-spine', 0, 'def-spine', false), '主骨匹配');
+  ok(!poseMatches('Stand_A · DEF-spine', 0, 'walk', false), '不匹配返回 false');
+  ok(!poseMatches('Stand_A', 0, '', true), 'overOnly 只看超线：0 边拒绝');
+  ok(poseMatches('Stand_A', 1, '', true), 'overOnly 只看超线：>0 放行');
+  ok(!poseMatches('Walk', 3, 'stand', true), 'overOnly 与文本同时满足才放行');
+  ok(poseMatches('  Stand  ', 0, '  sTaNd ', false), '查询两端空格忽略');
+}
+
+console.log(`\n${pass} 通过 / ${fail} 失败`);
 process.exit(fail ? 1 : 0);

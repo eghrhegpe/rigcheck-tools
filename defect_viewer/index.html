@@ -201,6 +201,10 @@ window.addEventListener("error", function (ev) {
         <div id="dViewStage" class="dview dstage" role="tabpanel" tabindex="0" hidden data-testid="vw-defect-stage">
           <div id="panel" data-testid="vw-defect-panel">
             <div class="list-heading"><span>姿态序列 · 按最坏形变排序</span><span id="poseCount" data-testid="vw-pose-count">0</span></div>
+            <div class="pose-filter">
+              <input id="poseSearch" type="search" data-testid="vw-pose-search" placeholder="筛姿态 / 主骨" aria-label="筛选姿态（名称或主骨）">
+              <label><input type="checkbox" id="poseOverOnly" data-testid="vw-pose-over-only"> 只看超线</label>
+            </div>
             <div id="list" data-testid="vw-pose-list" role="listbox" aria-label="姿态列表"></div>
           </div>
           <!-- 2026-12-06：左栏只留姿态序列；着色常驻、图层/图例收进视口右上角 dock。

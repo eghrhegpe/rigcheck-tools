@@ -43,3 +43,11 @@ export function poseRowView(p, gate) {
     topBone: (p.bones && p.bones.length) ? p.bones[0] : '',
   };
 }
+
+// 姿态筛选（2026-12-06）：列表从 438 行里找目标，UI 只给一个输入框 + 一个「只看超线」。
+// 纯文本匹配（名称/主骨由调用方拼好），大小写不敏感；空查询放行。overOnly 优先于文本。
+export function poseMatches(hay, over, q, overOnly = false) {
+  if (overOnly && !(over > 0)) return false;
+  const needle = String(q || '').trim().toLowerCase();
+  return !needle || String(hay || '').toLowerCase().includes(needle);
+}

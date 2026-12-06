@@ -33,7 +33,7 @@ import { createUvPane } from './js/uv.js';
 import { createTexturePane } from './js/texture.js';
 // 2026-12-04：形变姿态排行改横向条形图（gate 阈值线 + 超线染红），纯渲染模块不读顶层状态。
 import { poseChartHtml } from './js/pose_chart.js';
-import { poseOrder, poseRowView } from './js/pose_rows.js';
+import { poseOrder, poseRowView, poseMatches } from './js/pose_rows.js';
 import { statsRows, statsRowHtml } from './js/stats_rows.js';
 import { seamSummary, poseSummary, gateSummary } from './js/defect_summary.js';
 import { groupSources, sourceTag, groupLabel, sourceCard } from './js/source_picker.js';
@@ -3086,6 +3086,7 @@ function updateCanvasLabel() {
 }
 
 /* ---------- 姿态列表（换数据要重画，选中态归零） ---------- */
+let poseQ = '', poseOverOnly = false;
 function renderPoseList() {
   const list = $('list');
   list.innerHTML = '';
@@ -3093,8 +3094,13 @@ function renderPoseList() {
   // 显示顺序不影响口径：data-pose-index / onclick / URL 仍用 D.poses 原始下标。
   // 12-06：排序/分档/行字段已外移到 js/pose_rows.js（docs/1021），这里只留 DOM 装配——
   // 阈值边界由 pose_rows.test.mjs 钉住，改档位不用再开浏览器肉眼对齐。
+  const q = poseQ.trim().toLowerCase();
+  let shown = 0;
   for (const { p, i } of poseOrder(D.poses)) {
     const row = poseRowView(p, gate);
+    const hay = `${poseLabel(p)} ${row.topBone ? boneName(row.topBone) : ''}`;
+    if (!poseMatches(hay, row.over, q, poseOverOnly)) continue;
+    shown++;
     const div = document.createElement('div');
     div.className = 'pose';
     div.setAttribute('data-testid', 'vw-pose-item');   // 152/AI 契约：条目可寻址（下标在 data-pose-index）
@@ -3115,12 +3121,19 @@ function renderPoseList() {
     };
     list.appendChild(div);
   }
+  if (!shown) list.innerHTML = `<div class="pose-empty">${D.poses.length
+    ? '没有匹配的姿态；清空筛选或取消「只看超线」。'
+    : '暂无姿态读数。'}</div>`;
+  $('poseCount').textContent = `${shown} / ${D.poses.length}`;
   markSel();
 }
+$('poseSearch')?.addEventListener('input', e => { poseQ = e.target.value; renderPoseList(); });
+$('poseOverOnly')?.addEventListener('change', e => { poseOverOnly = e.target.checked; renderPoseList(); });
 
 function markSel() {
   // 746：列表按 max_mm 排序后 DOM 顺序 ≠ 原始下标，选中态认 data-pose-index（探针/URL 口径）
   [...$('list').children].forEach(el => {
+    if (!el.dataset.poseIndex) return;   // 空态提示不是姿态项
     const on = Number(el.dataset.poseIndex) === selPose;
     el.classList.toggle('sel', on);
     el.setAttribute('aria-selected', on ? 'true' : 'false');   // 154：选中态不只靠底色
@@ -3998,6 +4011,13 @@ function wire3DDock(btnId, bodyId) {
     btn.textContent = open ? '图层 / 图例 ▴' : '图层 / 图例 ▾';
   };
   btn.onclick = () => apply(body.hidden);
+  const dock = btn.closest('.d3d-dock');
+  dock?.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !body.hidden) { e.stopPropagation(); apply(false); btn.focus(); }
+  });
+  document.addEventListener('pointerdown', e => {
+    if (!body.hidden && dock && !dock.contains(e.target)) apply(false);
+  });
   apply(false);
 }
 wire3DDock('dDockBtn', 'dDockBody');
