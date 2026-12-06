@@ -34,7 +34,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
-ENTRY_REV = 7
+ENTRY_REV = 8
 MAX_AGENTS_LINES = 70
 SKILLS_DIR = Path(".agents/skills")
 MAIN_SKILL = SKILLS_DIR / "3d-asset-pipeline" / "SKILL.md"
@@ -144,6 +144,20 @@ def desc_rows(root: Path = Path(".")) -> list[tuple[str, str, bool, str]]:
                     echo.append(f"{md.name}→{pat}")
     out.append(("E13", "预算阈值单源", not echo,
                 "包内无抄写" if not echo else f"抄了 {len(echo)} 处：{echo[:3]}"))
+
+    # E14：多行命令块只住一处（2026-12-06 查出 viewcompare 的 4 行块被抄了 4 份）
+    # 判据取「去掉空行与首尾缩进后完全相同」，且正文 ≥2 行——单行调用（shots 等）按用法各写。
+    seen: dict[str, list[str]] = {}
+    for p in sorted((root / SKILLS_DIR).glob("*/references/*.md")):
+        body = p.read_text(encoding="utf-8")
+        for m in re.finditer(r"```[a-zA-Z]*\n(.*?)```", body, re.S):
+            norm = "\n".join(x.strip() for x in m.group(1).splitlines() if x.strip())
+            if norm.count("\n") >= 1:
+                seen.setdefault(norm, []).append(f"{p.parent.parent.name}/{p.name}")
+    dup = {k: v for k, v in seen.items() if len(set(v)) > 1}
+    first = next(iter(dup.values()), [])
+    out.append(("E14", "命令块不跨文件抄写", not dup,
+                "无重复块" if not dup else f"{len(dup)} 块重复：{first[:2]}"))
     return out
 
 
@@ -239,13 +253,24 @@ def _selftest() -> int:
         body7 = root7 / SKILLS_DIR / "3d-asset-pipeline" / "SKILL.md"
         body7.write_text(body7.read_text(encoding="utf-8") + "\n见 [ok](references/ok.md)。\n", encoding="utf-8")
         red7 = {r[0] for r in desc_rows(root7) if not r[2]}
+    with tempfile.TemporaryDirectory() as t8:      # E14：同一段多行命令块抄进两份
+        root8 = Path(t8)
+        _write_skill(root8, "3d-asset-pipeline", good)
+        ref8 = root8 / SKILLS_DIR / "3d-asset-pipeline" / "references"
+        ref8.mkdir(parents=True)
+        block = "```cmd\npython _rigcheck/run.py shots --glb x.glb\npython _rigcheck/run.py raw x.glb\n```\n"
+        (ref8 / "a.md").write_text("# a\n\n" + block, encoding="utf-8")
+        (ref8 / "b.md").write_text("# b\n\n" + block, encoding="utf-8")
+        body8 = root8 / SKILLS_DIR / "3d-asset-pipeline" / "SKILL.md"
+        body8.write_text(body8.read_text(encoding="utf-8") + "\n[a](references/a.md) [b](references/b.md)\n", encoding="utf-8")
+        red8 = {r[0] for r in desc_rows(root8) if not r[2]}
     want = {"E5", "E6", "E7", "E8"}
     ok = (not green and want <= red and "E9" in red9
           and "E10" in red10 and "E11" in red5 and "E12" in red5 and "E13" in red6
-          and "E12" not in red7)
+          and "E12" not in red7 and "E14" in red8)
     print(f"  [{'OK' if ok else 'FAIL'}] selftest：合规描述红码 {green or '无'}；"
           f"违规描述红码 {sorted(red)}；撞车红码 {sorted(red9)}；禁令红码 {sorted(red10)}；"
-          f"引用层红码 {sorted(red5)}；阈值红码 {sorted(red6)}；「不要求」豁免红码 {sorted(red7)}")
+          f"引用层红码 {sorted(red5)}；阈值红码 {sorted(red6)}；「不要求」豁免红码 {sorted(red7)}；命令块红码 {sorted(red8)}")
     return 0 if ok else 1
 
 
