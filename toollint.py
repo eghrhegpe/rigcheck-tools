@@ -333,22 +333,39 @@ def check_entry_convention(here: Path):
 
 
 # ------------------------------------------------------------------ 规则 5
+_WORK_REF_RE = re.compile(r"\.work/[\w\-./]+\.py")
+WORK_RETIRED_MARK = "已随工作区清仓"
+
+
 def check_docs_work_refs(root: Path):
-    """docs/*.md 引用的 `.work/....py`：全树找不到实体的引用 = 文档死路径。"""
-    text = ""
+    """docs/*.md 引用的 `.work/....py`：全树找不到实体 = 文档死路径。
+
+    销账口径与死证据一致（R7-F22 收口）：**自陈退役**即算结清，两处认——
+    ① 文档头部写「退役：…已随工作区清仓」，管全文（历史正文不必逐行改）；
+    ② 引用所在行写「已随工作区清仓」，管这一条（索引/死路表里的单点引用）。
+    脚本随 .work 清仓后不可恢复，但结论留在正文；读者和机器读的是同一句话。
+
+    → (已退役的 ref 数, 仍未自陈的 ref 列表)
+    """
     docs_dir = root / "docs"
     if not docs_dir.is_dir():
-        return []
-    for f in docs_dir.glob("*.md"):
-        text += f.read_text(encoding="utf-8", errors="replace")
-    refs = sorted(set(re.findall(r"\.work/[\w\-./]+\.py", text)))
-    stale = []
-    for ref in refs:
-        # 引用形如 <资产>/.work/....；逐资产目录试拼一遍
-        found = any((root / a / ref).exists() for a in os.listdir(root) if (root / a / ".work").is_dir())
-        if not found:
-            stale.append(ref)
-    return stale
+        return 0, []
+    retired, stale = set(), set()
+    for f in sorted(docs_dir.glob("*.md")):
+        text = f.read_text(encoding="utf-8", errors="replace")
+        lines = text.splitlines()
+        head = "\n".join(lines[:24])
+        doc_declared = "退役" in head and WORK_RETIRED_MARK in head
+        for line in lines:
+            for ref in _WORK_REF_RE.findall(line):
+                # 引用形如 <资产>/.work/....；逐资产目录试拼一遍
+                found = any((root / a / ref).exists() for a in os.listdir(root) if (root / a / ".work").is_dir())
+                if found:
+                    continue
+                declared = doc_declared or WORK_RETIRED_MARK in line
+                (retired if declared else stale).add(ref)
+    # 同一 ref 只要有一篇/一行自陈过就算销账：索引页/旧文重复引用同一脚本是常态
+    return len(retired), sorted(stale - retired)
 
 
 # ------------------------------------------------------------------ 规则 21
@@ -1400,14 +1417,14 @@ def run(root: Path, here: Path) -> int:
             print("   - " + s)
     print(f"toollint/entry-conv：{len(entries)}")
 
-    stale = check_docs_work_refs(root)
+    retired, stale = check_docs_work_refs(root)
     if stale:
-        print(f"· docs 引用的 .work 脚本找不到实体 {len(stale)} 条（只告警，接 R7-F22）：")
+        print(f"· docs 引用的 .work 脚本找不到实体且未自陈 {len(stale)} 条（只告警，接 R7-F22）：")
         for s in stale[:20]:
             print("   - " + s)
         if len(stale) > 20:
             print(f"   …… 其余 {len(stale) - 20} 条略")
-    print(f"toollint/docs-work-refs：{len(stale)}")
+    print(f"toollint/docs-work-refs：未自陈 {len(stale)} / 已退役 {retired}")
 
     drefs = check_docs_refs(root, here)
     if drefs is None:

@@ -689,6 +689,38 @@ class TestCrossRepoDocsRefs(unittest.TestCase):
             self.assertIsNone(toollint.check_docs_refs(root, here))
 
 
+class TestDeadWorkRefs(unittest.TestCase):
+    """docs 引用的 .work/*.py：头部自陈「已随工作区清仓」即销账，没自陈的照列（R7-F22 收口）。
+
+    为什么按文档头而不是按行：.work 是 gitignore 的临时区，脚本清仓后不可恢复；
+    历史正文不重写，只在文首留一句读者和机器都能读到的话——与死证据的自陈口径一致。
+    """
+
+    def _mk(self, tmp, body, live=False):
+        root = Path(tmp)
+        (root / "docs").mkdir(parents=True)
+        (root / "docs" / "001-x.md").write_text(body, encoding="utf-8")
+        if live:
+            (root / "asset" / ".work").mkdir(parents=True)
+            (root / "asset" / ".work" / "a.py").write_text("x", encoding="utf-8")
+        return root
+
+    def test_header_retirement_is_accepted(self):
+        body = ("# t\n\n> 一句话：x\n> 退役：文中 `.work/a.py` 已随工作区清仓（登记）\n\n见 `.work/a.py`\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(toollint.check_docs_work_refs(self._mk(tmp, body)), (1, []))
+
+    def test_undeclared_ref_is_still_listed(self):
+        body = "# t\n\n> 一句话：x\n\n见 `.work/a.py`\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(toollint.check_docs_work_refs(self._mk(tmp, body)), (0, [".work/a.py"]))
+
+    def test_live_ref_is_neither_retired_nor_stale(self):
+        body = "# t\n\n> 一句话：x\n\n见 `.work/a.py`\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(toollint.check_docs_work_refs(self._mk(tmp, body, live=True)), (0, []))
+
+
 class TestDistributionPortability(unittest.TestCase):
     """公开分发/换机器：不依赖某个盘符、当前 CWD，或 gitignore 里的本地产物。"""
 
