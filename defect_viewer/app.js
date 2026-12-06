@@ -8,6 +8,7 @@ import { esc, fmtMm, boneName, TOGGLE_IDS, D_MODES, when, normalizeD, emptyD, de
 import { createStage } from './js/stage3d.js';
 import { createPageTabHost } from './js/page_tabs.js';
 import { cacheGet, cacheSet, cacheAge, clearCaches, cacheDel, cachedJson } from './js/cache.js';
+import { fetchJson } from './js/fetch_json.js';
 import { STAGE_MIN, STAGE_CMD, PANESET, PAGE_META, D_TAB_SPECS, D_TAB_BY_KEY,
   V_TAB_SPECS, V_TABS, V_TAB_BY_KEY, VMIRROR, ROLE_LABEL, REF_ORDER, BAND5, BAND_EDGES,
   C_TAB_SPECS, C_TAB_BY_KEY,
@@ -37,7 +38,9 @@ const Q_INIT = new URLSearchParams(location.search);
 let _setAssetFirstCall = true;
 const $ = id => document.getElementById(id);
 
-const _statP = fetch('/api/status').then(r => r.ok ? r.json() : null).catch(() => null);
+const _statP = fetchJson('/api/status', { timeout: 12000 }).catch(() => null);
+// 启动期两请求并行：status 冷启动约 5s，datasources 不必等它。
+const _metasP = fetchJson('/api/datasources', { timeout: 12000 }).catch(() => null);
 
 let DATA = q.get('data') || '';
 
@@ -81,9 +84,7 @@ async function loadJson(url, token = null) {
       D = normalizeD(hit);
       return true;
     }
-    const r = await fetch(url);
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    const doc = await r.json();
+    const doc = await fetchJson(url, { timeout: 20000 });
     if (!current()) return false;
     if (cachable) cacheSet('defect', url, doc);
     D = normalizeD(doc);
@@ -101,11 +102,10 @@ const _stat0 = await _statP;
 let stat = _stat0;
 const _urlAsset = (_stat0?.assets || []).find(a => a.dir === q.get('asset')) || null;
 const sevCss = (mm, g = gate) => sevHex(mm, g) || 'var(--dim)';
-const _metasP = fetch('/api/datasources').then(r => r.ok ? r.json() : null).catch(() => null);
 let metas = await _metasP;
 const apiOK = metas !== null;
 async function metasFresh() {
-  const ms = await (await fetch('/api/datasources')).json();
+  const ms = await fetchJson('/api/datasources', { timeout: 12000 });
   if (Array.isArray(ms)) metas = ms;
   return metas;
 }
@@ -215,7 +215,7 @@ async function openArea3DPreview(rec, focusShell = null) {
   if (!dir || !rec) return;
   let ab = rec;
   if (typeof rec === 'number') {
-    const uv = await fetch('/api/uv?dir=' + encodeURIComponent(dir)).then(r => r.json()).catch(() => null);
+    const uv = await fetchJson('/api/uv?dir=' + encodeURIComponent(dir), { timeout: 15000 }).catch(() => null);
     if (!isCurrent()) return;
     ab = (uv?.area_budgets || [])[rec];
   }
@@ -595,11 +595,10 @@ async function openCompareShots() {
     let d = _vCompare.cache.get(key);
     if (d && !cacheable(d)) { _vCompare.cache.delete(key); d = null; }  // 旧坏缓存（views 空）不许复用
     if (!d) {
-      const r = await fetch('/api/compare-shots', { method: 'POST',
+      d = await fetchJson('/api/compare-shots', { method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ dir, obj, outfit }) });
-      d = await r.json();
-      if (!r.ok || d.error) { toast('对照视图失败：' + (d.error || r.status)); vlog('compare-shots', false, d.error || r.status); return; }
+        body: JSON.stringify({ dir, obj, outfit }), timeout: 60000 });
+      if (d.error) { toast('对照视图失败：' + d.error); vlog('compare-shots', false, d.error); return; }
       if (cacheable(d)) _vCompare.cache.set(key, d);   // 同一 obj+outfit 渲一次复用；空 views 不缓存（后端修好后重按能拿到新数据）
       vlog('compare-shots', true, `${(d.pngs || []).length} 视角`);
     }
@@ -650,10 +649,10 @@ async function renderVariantGrid() {
   meta.textContent = '…';
   let d;
   try {
-    const r = await fetch('/api/compare-grid', { method: 'POST',
+    const d0 = await fetchJson('/api/compare-grid', { method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ dir, outfit: curOutfit || '' }) });
-    d = await r.json();
+      body: JSON.stringify({ dir, outfit: curOutfit || '' }), timeout: 30000 });
+    d = d0;
   } catch (e) { if (isCurrent()) { meta.textContent = '取数失败'; } return; }
   if (!isCurrent()) return;
   const grids = (d.grids || []).slice(0, 3);   // 最新 3 份横评；更多去 .work/ 翻
@@ -1058,8 +1057,7 @@ const promoteRef = async (dir, role, rel, btn, outfit) => {
 async function partmap(dir) {
   if (!dir) return null;
   if (!cacheGet('partmap', dir)) cacheSet('partmap', dir,
-    fetch('/api/partmap?dir=' + encodeURIComponent(dir))
-      .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    fetchJson('/api/partmap?dir=' + encodeURIComponent(dir), { timeout: 15000 })
       .then(v => { cacheSet('partmap', dir, v); return v; })
       .catch(e => { vlog('partmap ' + dir, false, e); cacheDel('partmap', dir); return { error: String(e) }; }));
   return cacheGet('partmap', dir);
@@ -2245,7 +2243,7 @@ if (apiOK) {
     $('btnRailRefresh').disabled = true;
     $('btnRailRefresh').textContent = '⟳…';
     try {
-      stat = await (await fetch('/api/status?force=1')).json();
+      stat = await fetchJson('/api/status?force=1', { timeout: 20000 });
       await metasFresh();
       clearCaches();
       if (ledSec === 'crit' || curTab === 'ledger') critPanel.resetCrit();

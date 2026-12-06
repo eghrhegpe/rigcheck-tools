@@ -6,6 +6,7 @@ import { scopeRows, outfitTag, scopeNote } from './outfit_scope.js';
 import { createUv3d } from './uv3d.js';
 import { computeUvIslands, hitUvTriangle } from './uv_islands.js';
 import { cacheGet, cacheSet, cacheDel, cachedJson } from './cache.js';
+import { fetchJson } from './fetch_json.js';
 import { UV_Q, UV_DISPOSE, UV_CODE_CLASS, uvDispose,
   UV_HOT_COLORS, UV_HOT_LEGEND, UV_ISLAND_GATE, UV_REV,
   UV_BLUR_PX_PER_M, UV_AMPLE_PX_PER_M, UV_OVER_PX_PER_M,
@@ -680,9 +681,8 @@ export function createUvPane(ctx) {
     if (!dir) return noAsset(body, 'uvAsset');
     const outfit = ctx.curOutfit() || '';
     if (_uvScopeOutfit !== outfit) { _uvSel = 0; _uvManual = null; _uvScopeOutfit = outfit; }
-    if (!cacheGet('uv', dir)) cacheSet('uv', dir, fetch('/api/uv?dir=' + encodeURIComponent(dir))
-      .then(r => r.json())
-      .catch(e => { vlog('uv ' + dir, false, e); cacheDel('uv', dir); return { error: '接口不可达' }; })
+    if (!cacheGet('uv', dir)) cacheSet('uv', dir, fetchJson('/api/uv?dir=' + encodeURIComponent(dir), { timeout: 15000 })
+      .catch(e => { vlog('uv ' + dir, false, e); cacheDel('uv', dir); return { error: '接口不可达：' + (e?.message || e) }; })
       .then(v => { if (v && !v.error) cacheSet('uv', dir, v); else cacheDel('uv', dir); return v; }));
     const uv = await cacheGet('uv', dir);
     if (seq !== _uvRenderSeq || dir !== ctx.curAsset()?.dir) return;
@@ -990,12 +990,11 @@ export function createUvPane(ctx) {
         const grp = b.closest('.s35-votes');
         if (grp) grp.querySelectorAll('button').forEach(x => { x.disabled = true; });
         try {
-          const r = await fetch('/api/verdict', {
+          const j = await fetchJson('/api/verdict', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ dir, outfit: ctx.curOutfit() || '', id, state, note })
+            body: JSON.stringify({ dir, outfit: ctx.curOutfit() || '', id, state, note }), timeout: 15000
           });
-          const j = await r.json().catch(() => ({}));
-          if (!r.ok || !j.ok) throw new Error(j.error || ('HTTP ' + r.status));
+          if (!j.ok) throw new Error(j.error || '写回失败');
           vlog(`S3.5 ${id} → ${j.verdict_label || state}（${j.passed}/${j.total} 通过）`, true);
           cacheDel('s35', dir);
           renderUVPane();
@@ -1011,12 +1010,11 @@ export function createUvPane(ctx) {
         const grp = b.closest('.s35-votes');
         if (grp) grp.querySelectorAll('button').forEach(x => { x.disabled = true; });
         try {
-          const r = await fetch('/api/verdict', {
+          const j = await fetchJson('/api/verdict', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ dir, outfit: ctx.curOutfit() || '', id, state })
+            body: JSON.stringify({ dir, outfit: ctx.curOutfit() || '', id, state }), timeout: 15000
           });
-          const j = await r.json().catch(() => ({}));
-          if (!r.ok || !j.ok) throw new Error(j.error || ('HTTP ' + r.status));
+          if (!j.ok) throw new Error(j.error || '写回失败');
           vlog(`S3.5 ${j.decision_label || state}（${j.passed}/${j.total} 已确认）`, true);
           cacheDel('s35', dir);
           renderUVPane();
@@ -1034,12 +1032,11 @@ export function createUvPane(ctx) {
         if (!value) { vlog('Utilization 先填 0–100 的百分数', false); input?.focus(); return; }
         b.disabled = true;
         try {
-          const r = await fetch('/api/s35-utilization', {
+          const j = await fetchJson('/api/s35-utilization', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ dir, outfit: ctx.curOutfit() || '', value })
+            body: JSON.stringify({ dir, outfit: ctx.curOutfit() || '', value }), timeout: 15000
           });
-          const j = await r.json().catch(() => ({}));
-          if (!r.ok || !j.ok) throw new Error(j.error || ('HTTP ' + r.status));
+          if (!j.ok) throw new Error(j.error || '写回失败');
           vlog(`Utilization ${j.value}% 已记录（${j.passed}/${j.total} 已确认）`, true);
           cacheDel('s35', dir);
           renderUVPane();
@@ -1055,12 +1052,11 @@ export function createUvPane(ctx) {
         b.disabled = true;
         if (box) box.textContent = '查…';
         try {
-          const r = await fetch('/api/s35-pbr-scan', {
+          const j = await fetchJson('/api/s35-pbr-scan', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ dir, outfit: ctx.curOutfit() || '' })
+            body: JSON.stringify({ dir, outfit: ctx.curOutfit() || '' }), timeout: 15000
           });
-          const j = await r.json().catch(() => ({}));
-          if (!r.ok || !j.ok) throw new Error(j.error || ('HTTP ' + r.status));
+          if (!j.ok) throw new Error(j.error || '扫描失败');
           const c = j.counts || {};
           const short = { baseColor: '底', normal: '法', metallic: '金', roughness: '粗' };
           const txt = `散图 ${c.baseColor || 0}/${c.normal || 0}/${c.metallic || 0}/${c.roughness || 0}`;

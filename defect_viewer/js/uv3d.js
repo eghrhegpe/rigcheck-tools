@@ -1,6 +1,7 @@
 /* UV 的 3D 判读：宽屏与数据并排、窄屏单列；离开就停画。 */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { fetchJson } from './fetch_json.js';
 
 const CSS = `
 .uv-3d-card { margin:10px 0 12px; border:1px solid var(--line); border-radius:8px; overflow:hidden; background:#0d141d; }
@@ -99,7 +100,7 @@ export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
       async setData(meshUrl) {
         const my = ++token;
         try {
-          const d = normalizeMeshData(await (await fetch(meshUrl)).json());
+          const d = normalizeMeshData(await fetchJson(meshUrl, { timeout: 20000 }));
           if (my !== token) return;
           onData?.(d);
         } catch (err) {
@@ -268,8 +269,7 @@ export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
     showNote('几何读取中…');
     let d;
     try {
-      const resp = await fetch(meshUrl);
-      d = normalizeMeshData(await resp.json());
+      d = normalizeMeshData(await fetchJson(meshUrl, { timeout: 20000 }));
     } catch (e) {
       if (my !== token || disposed) return;
       const msg = '几何接口不可达：' + (e?.message || e);

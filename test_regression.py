@@ -3118,6 +3118,27 @@ class TestViewerSwitchRaceGuard(unittest.TestCase):
         # 预览共用 #viewport：至少三个入口要共用 _previewSeq，不能各自为政。
         self.assertGreaterEqual(app.count("const seq = ++_previewSeq;"), 3)
 
+    def test_boot_requests_are_parallel_and_bounded(self):
+        app = (HERE / "defect_viewer" / "app.js").read_text(encoding="utf-8")
+        cache = (HERE / "defect_viewer" / "js" / "cache.js").read_text(encoding="utf-8")
+        helper = (HERE / "defect_viewer" / "js" / "fetch_json.js").read_text(encoding="utf-8")
+        uv3d = (HERE / "defect_viewer" / "js" / "uv3d.js").read_text(encoding="utf-8")
+        self.assertIn("AbortController", helper)
+        self.assertIn("请求超时", helper)
+        # status 与 datasources 必须同时发起，不能等 status 回来才建 _metasP。
+        self.assertLess(app.index("const _metasP = fetchJson('/api/datasources'"),
+                        app.index("const _stat0 = await _statP"))
+        for needle in (
+            "fetchJson('/api/status', { timeout: 12000 })",
+            "fetchJson('/api/datasources', { timeout: 12000 })",
+            "fetchJson(url, { timeout: 20000 })",
+            "fetchJson('/api/partmap?dir=",
+            "fetchJson('/api/status?force=1', { timeout: 20000 })",
+        ):
+            self.assertIn(needle, app)
+        self.assertIn("fetchJson(url, { timeout: 15000 })", cache)
+        self.assertIn("const d = normalizeMeshData(await fetchJson(meshUrl, { timeout: 20000 }))", uv3d)
+
 
 class TestManifestBuildGolden(unittest.TestCase):
     """写账路径的快照网（12-05）：拆 `main`（767 行）前必须先有的网。

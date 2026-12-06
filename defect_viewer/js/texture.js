@@ -2,6 +2,7 @@
 import { esc } from './util.js';
 import { scopeRows, scopeNote } from './outfit_scope.js';
 import { cacheGet, cacheSet, cacheDel } from './cache.js';
+import { fetchJson } from './fetch_json.js';
 import { TEX_Q, TEX_CODE_CLASS, texDispose, TEX_REV, glbStemOf } from './configs.js';
 
 export function createTexturePane(ctx) {
@@ -19,9 +20,8 @@ export function createTexturePane(ctx) {
     $('texAsset').textContent = dir ? '读数拉取中…' : '未选资产';
     const body = $('texBody');
     if (!dir) return noAsset(body, 'texAsset');
-    if (!cacheGet('texture', dir)) cacheSet('texture', dir, fetch('/api/texture?dir=' + encodeURIComponent(dir))
-      .then(r => r.json())
-      .catch(e => { vlog('texture ' + dir, false, e); cacheDel('texture', dir); return { error: '接口不可达' }; })
+    if (!cacheGet('texture', dir)) cacheSet('texture', dir, fetchJson('/api/texture?dir=' + encodeURIComponent(dir), { timeout: 15000 })
+      .catch(e => { vlog('texture ' + dir, false, e); cacheDel('texture', dir); return { error: '接口不可达：' + (e?.message || e) }; })
       .then(v => { if (v && !v.error) cacheSet('texture', dir, v); else cacheDel('texture', dir); return v; }));
     const tex = await cacheGet('texture', dir);
     if (!isCurrent()) return;
