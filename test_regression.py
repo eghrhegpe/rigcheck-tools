@@ -4591,6 +4591,52 @@ class TestArchivedPlanRefusal(unittest.TestCase):
         self.assertEqual(rc, 1)
 
 
+
+class TestViewerReportsAllBad(unittest.TestCase):
+    """UV/贴图读数全坏时 error 要说出来（12-06，docs/1038）。
+
+    拆前 `except: pass`：页面拿到 `reports: []` 显示「没有读数」，
+    与「读数坏了」完全同形——前端只在 error 非空时才画红条。
+    """
+
+    def _serve_with(self, tmp, sub, files):
+        rep = Path(tmp) / "reports"
+        d = rep / sub / "测试-角色"
+        d.mkdir(parents=True)
+        for name, text in files.items():
+            (d / name).write_text(text, encoding="utf-8")
+        return rep
+
+    def test_uv_all_bad_reports_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rep = self._serve_with(tmp, "uv", {"a.json": "{oops"})
+            with mock.patch.object(viewer_serve, "REPORTS", str(rep)), \
+                 contextlib.redirect_stderr(io.StringIO()):
+                out = viewer_serve._uvreports("测试-角色")
+        self.assertEqual(out["reports"], [])
+        self.assertIn("全部解析失败", out["error"])
+        self.assertIn("a.json", out["error"])
+
+    def test_uv_some_good_keeps_error_empty(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rep = self._serve_with(tmp, "uv", {"a.json": "{oops",
+                                               "b.json": json.dumps({"tool": "glb_uv_peek.py"})})
+            with mock.patch.object(viewer_serve, "REPORTS", str(rep)), \
+                 contextlib.redirect_stderr(io.StringIO()):
+                out = viewer_serve._uvreports("测试-角色")
+        self.assertEqual(len(out["reports"]), 1, "好的那份要留下")
+        self.assertIsNone(out["error"], "还有好读数时不许把整页判红")
+
+    def test_texture_all_bad_reports_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rep = self._serve_with(tmp, "texture", {"t.json": "not json"})
+            with mock.patch.object(viewer_serve, "REPORTS", str(rep)), \
+                 contextlib.redirect_stderr(io.StringIO()):
+                out = viewer_serve._texreports("测试-角色")
+        self.assertEqual(out["reports"], [])
+        self.assertIn("全部解析失败", out["error"])
+
+
 if __name__ == "__main__":
     import os as _os, sys as _sys
     _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉

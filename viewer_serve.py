@@ -1524,6 +1524,7 @@ def _uvreports(adir):
     # 当「版本 1/2/3」——真树三份面积预算分别是居家服/校服/私服，旧口径必挂错。
     idx = _outfit_index(_status_asset(adir) or {})
     udir = os.path.join(REPORTS, "uv", adir)
+    skipped = []   # 坏读数（2026-12-06，docs/1038）：全坏时 error 要说出来，别让页面显示「没有读数」
     for fp in sorted(glob.glob(os.path.join(udir, "*.json")), key=os.path.getmtime, reverse=True):
         try:
             c = _load_json_checked(fp)
@@ -1551,6 +1552,10 @@ def _uvreports(adir):
                     "mtime": os.path.getmtime(fp), **c}, "file", base))
         except Exception as e:                 # 单份坏读数不该带走整页，但要留痕（别静默）
             print(f"[uv] 读数跳过 {fp}: {e}", file=sys.stderr)
+            skipped.append(os.path.basename(fp))
+    if skipped and not out["reports"]:
+        out["error"] = (f"{len(skipped)} 份 UV 读数全部解析失败（如 {skipped[0]}）"
+                        "——不是「本资产没有 UV 读数」，修好或删掉重导")
     # 夹具三问读数（env 未设时为空）：放最后，mtime 给最大值免得被排序挤到不可见
     for c in _fixture_uv(adir):
         out["reports"].append(_stamp_outfit(idx, {
@@ -1569,14 +1574,20 @@ def _texreports(adir):
         return {**out, "error": f"非法资产目录名（{err}）"}
     idx = _outfit_index(_status_asset(adir) or {})
     tdir = os.path.join(REPORTS, "texture", adir)
+    skipped = []
     for fp in sorted(glob.glob(os.path.join(tdir, "*.json")), key=os.path.getmtime, reverse=True):
         try:
             base = os.path.basename(fp)
             out["reports"].append(_stamp_outfit(idx, {
                 "file": "/_rigcheck/reports/texture/" + adir + "/" + base,
                 "mtime": os.path.getmtime(fp), **_load_json_checked(fp)}, "file", base))
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001
+            # 同一个病（docs/1038）：静默 skip 让「读数坏了」与「没有读数」同形
+            print(f"[texture] 读数跳过 {fp}: {e}", file=sys.stderr)
+            skipped.append(os.path.basename(fp))
+    if skipped and not out["reports"]:
+        out["error"] = (f"{len(skipped)} 份贴图读数全部解析失败（如 {skipped[0]}）"
+                        "——不是「本资产没有贴图读数」，修好或删掉重导")
     return out
 
 
