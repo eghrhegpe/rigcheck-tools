@@ -34,7 +34,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
-ENTRY_REV = 10
+ENTRY_REV = 11
 MAX_AGENTS_LINES = 70
 SKILLS_DIR = Path(".agents/skills")
 MAIN_SKILL = SKILLS_DIR / "3d-asset-pipeline" / "SKILL.md"
@@ -251,7 +251,7 @@ def _write_skill(root: Path, name: str, desc: str) -> None:
 
 
 def _selftest() -> int:
-    """证明 E5–E9 会红：合规描述全绿，违规描述各码能单独触发。"""
+    """证明每个码都会红：每个 E 码一个只触发它的最小装置；出码无红例即失败。"""
     import tempfile
 
     good = ("本项目生成侧入口：S0 接手 → S1 参考图 → S2 生成 → S3 白模体检 → "
@@ -323,13 +323,46 @@ def _selftest() -> int:
         _write_skill(rootB, "3d-asset-pipeline", good)
         (rootB / "AGENTS.md").write_text("# 红线\n\n1. 禁止焊拓扑。\n", encoding="utf-8")
         redB = {r[0] for r in desc_rows(rootB) if not r[2]}
+    with tempfile.TemporaryDirectory() as t12:     # E1：AGENTS 超 70 行
+        rootC = Path(t12)
+        _write_skill(rootC, "3d-asset-pipeline", good)
+        (rootC / "AGENTS.md").write_text("# 红线\n" + "\n".join(f"- 行 {i}" for i in range(80)), encoding="utf-8")
+        redC = {r[0] for r in check(rootC) if not r[2]}
+    with tempfile.TemporaryDirectory() as t13:     # E2：主 skill 没有「三层事实源」
+        rootD = Path(t13)
+        _write_skill(rootD, "3d-asset-pipeline", good)
+        (rootD / "AGENTS.md").write_text("# 红线\n", encoding="utf-8")
+        redD = {r[0] for r in check(rootD) if not r[2]}
+    with tempfile.TemporaryDirectory() as t14:     # E3：skill 里的链接指空
+        rootE = Path(t14)
+        _write_skill(rootE, "3d-asset-pipeline", good)
+        (rootE / SKILLS_DIR / "3d-asset-pipeline" / "SKILL.md").write_text(
+            "---\nname: 3d-asset-pipeline\ndescription: " + good + "\n---\n\n三层事实源见 [没这份](references/nope.md)。\n",
+            encoding="utf-8")
+        (rootE / "AGENTS.md").write_text("# 红线\n", encoding="utf-8")
+        redE = {r[0] for r in check(rootE) if not r[2]}
+    with tempfile.TemporaryDirectory() as t15:     # E4：AGENTS 放了两个操作代码块
+        rootF = Path(t15)
+        _write_skill(rootF, "3d-asset-pipeline", good)
+        (rootF / "AGENTS.md").write_text("# 红线\n\n```\na\n```\n\n```\nb\n```\n", encoding="utf-8")
+        redF = {r[0] for r in check(rootF) if not r[2]}
+
+    # 覆盖率：每个出码都必须有自己的红例（没有红例的码等于没有守卫）
+    covered = set().union(red, red9, red10, red5, red6, red7, red8, redA, redB, redC, redD, redE, redF)
+    codes = {r[0] for r in check(Path("."))}
+    uncovered = sorted(codes - covered)
+
     want = {"E5", "E6", "E7", "E8"}
     ok = (not green and want <= red and "E9" in red9
           and "E10" in red10 and "E11" in red5 and "E12" in red5 and "E13" in red6
-          and "E12" not in red7 and "E14" in red8 and "E15" in redA and "E16" in redB)
+          and "E12" not in red7 and "E14" in red8 and "E15" in redA and "E16" in redB
+          and {"E1", "E2", "E3", "E4"} <= (redC | redD | redE | redF)
+          and not uncovered)
     print(f"  [{'OK' if ok else 'FAIL'}] selftest：合规描述红码 {green or '无'}；"
           f"违规描述红码 {sorted(red)}；撞车红码 {sorted(red9)}；禁令红码 {sorted(red10)}；"
-          f"引用层红码 {sorted(red5)}；阈值红码 {sorted(red6)}；「不要求」豁免红码 {sorted(red7)}；命令块红码 {sorted(red8)}；死路表长度红码 {sorted(redA)}；AGENTS 红码 {sorted(redB)}")
+          f"引用层红码 {sorted(red5)}；阈值红码 {sorted(red6)}；「不要求」豁免红码 {sorted(red7)}；命令块红码 {sorted(red8)}；死路表长度红码 {sorted(redA)}；AGENTS 红码 {sorted(redB)}；"
+          f"覆盖率 {len(codes - set(uncovered))}/{len(codes)} 码有红例"
+          + (f"，缺：{uncovered}" if uncovered else ""))
     return 0 if ok else 1
 
 
