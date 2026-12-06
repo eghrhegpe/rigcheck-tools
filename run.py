@@ -86,7 +86,7 @@ def cmd_budget(a) -> int:
                     seen.add(ad.name)   # 同名资产跨候选根只报一次（搬家过渡期两头都有账）
                     files.append(lp)
     if not files:
-        raise SystemExit(f"{root} 下没有 asset.json")
+        _die(f"{root} 下没有 asset.json")
     tier = BUDGET_TIERS[a.tier]
     rows, bad = [], 0
     for f in files:
@@ -181,6 +181,15 @@ def cmd_status(a, json_out=_UNSET, write=True) -> int:
     print(f"\njson → {dest}")
     return 1 if doc["red"] else 0
 
+
+def _die(msg: str):
+    """拒绝执行 = rc=2（输入缺 / 用法错 / 前置不满足）。
+
+    为什么不是 `_die("…")`：那个的退出码是 1，与「判定不通过」同码，
+    调用方无法区分「没跑成」和「跑了但没过」。docs/801 修过 5 处，这里是 run.py 内的同类收口。
+    """
+    print(f"× {msg}")
+    raise SystemExit(2)
 
 def find_blender() -> str:
     """兼容旧调用名；实现已收进 blender_path.py（RIGCHECK_BLENDER / BLENDER_EXE 都认）。"""
@@ -520,12 +529,12 @@ def deform_needs_glb(pd: dict) -> tuple[bool, str]:
 def cmd_deliver(a) -> int:
     asset = a.asset
     if getattr(a, "primary_outfit", ""):
-        raise SystemExit("deliver 不支持 --primary-outfit（metadata-only）：先跑 deliver，"
+        _die("deliver 不支持 --primary-outfit（metadata-only）：先跑 deliver，"
                          "再用 manifest.py --primary-outfit 单独声明顶层归属")
     blend, glb = Path(a.blend).resolve(), Path(a.glb).resolve()
     for f in (blend, glb):
         if not f.exists():
-            raise SystemExit(f"找不到 {f}")
+            _die(f"找不到 {f}")
     REPORTS.mkdir(exist_ok=True)
     # R15-F2/F9：报告文件名后缀从 DELIVER_CHAIN 取（与 manifest 参数同表定义，改一处即三处同步）
     # 多服饰：报告按服装分文件，否则第二套 deliver 会覆盖第一套的 gate/deform/anim 读数。
@@ -1125,10 +1134,10 @@ def cmd_shots(a) -> int:
     """标准验收三视图：观感裁定/目检/交付验收的统一输入。"""
     srcs = [x for x in (a.glb, a.obj, a.blend) if x]
     if len(srcs) != 1:
-        raise SystemExit("source 三选一：--glb / --obj / --blend")
+        _die("source 三选一：--glb / --obj / --blend")
     p = Path(srcs[0])
     if not p.exists():
-        raise SystemExit(f"找不到 {p}")
+        _die(f"找不到 {p}")
     outdir = Path(a.outdir) if a.outdir else REPORTS / f"shots_{p.stem}"
     outdir.mkdir(parents=True, exist_ok=True)
     flag = "--glb" if a.glb else ("--obj" if a.obj else "--blend")
@@ -1147,14 +1156,14 @@ def cmd_glb_export(a) -> int:
     """
     src = Path(a.blend).resolve()
     if not src.is_file():
-        raise SystemExit(f"[glb-export] 找不到 blend：{src}")
+        _die(f"[glb-export] 找不到 blend：{src}")
     if src.suffix.lower() != ".blend":
-        raise SystemExit(f"[glb-export] 输入必须是 .blend（不是派生产物 glb）：{src}")
+        _die(f"[glb-export] 输入必须是 .blend（不是派生产物 glb）：{src}")
     out = Path(a.out).resolve() if a.out else src.with_suffix(".glb")
     if out == src:
-        raise SystemExit("[glb-export] 输出不能覆盖输入 blend")
+        _die("[glb-export] 输出不能覆盖输入 blend")
     if out.exists() and not a.force:
-        raise SystemExit(f"[glb-export] {out} 已存在（--force 覆盖；默认不碰已有 glb）")
+        _die(f"[glb-export] {out} 已存在（--force 覆盖；默认不碰已有 glb）")
     args = [str(out)]
     if a.mesh:
         args += ["--mesh", str(a.mesh)]
@@ -1272,7 +1281,7 @@ def _sha16(path) -> str:
 def cmd_overlay(a) -> int:
     """设定图正视图 叠 模型正视图：轮廓对照 + 辅助读数（**不进闸门**，见 docs/127）"""
     if getattr(a, "outfit", "") and (a.check or a.all):
-        raise SystemExit("--outfit 只用于单资产/单件叠加；--check/--all 按各资产主服装基准")
+        _die("--outfit 只用于单资产/单件叠加；--check/--all 按各资产主服装基准")
     outdir = Path(a.outdir) if a.outdir else REPORTS
     outdir.mkdir(parents=True, exist_ok=True)
 
@@ -1376,29 +1385,29 @@ def cmd_overlay(a) -> int:
     if ad is not None:
         aj, auto_glb, refs, primary = _overlay_asset_glb(ad)
         if aj is None:
-            raise SystemExit(f"找不到 {aj}")
+            _die(f"找不到 {aj}")
         if not glb:
             if not auto_glb:
-                raise SystemExit(f"{aj} 里没有 files.glb")
+                _die(f"{aj} 里没有 files.glb")
             glb = auto_glb
             print(f"指针件: {glb}")
         if not a.ref and (a.outfit or not a.glb):
             a.ref = _overlay_ref(ad, refs, "", a.outfit, primary)
             if a.outfit and not a.ref:
-                raise SystemExit(f"asset.json 的 refs.outfits.{a.outfit}.character_art 未登记")
+                _die(f"asset.json 的 refs.outfits.{a.outfit}.character_art 未登记")
             if a.outfit:
                 print(f"服装基准: {a.outfit} → {a.ref}")
     if not glb:
-        raise SystemExit("需要 --glb 或 --asset")
+        _die("需要 --glb 或 --asset")
     p = Path(glb)
     r = Path(a.ref) if a.ref else None
     if not p.exists():
-        raise SystemExit(f"找不到 {p}")
+        _die(f"找不到 {p}")
     if not r or not r.exists():
         hint = "asset.json 的 refs.character_art"
         if a.outfit:
             hint = f"asset.json 的 refs.outfits.{a.outfit}.character_art"
-        raise SystemExit(f"需要 --ref（单张竖版立绘/设定图），或先在 {hint} 里登记")
+        _die(f"需要 --ref（单张竖版立绘/设定图），或先在 {hint} 里登记")
     rc, data, out = _overlay_run(str(p), str(r), outdir,
                                  view=getattr(a, "view", "front") or "front",
                                  front=getattr(a, "front", "") or "")
@@ -1412,7 +1421,7 @@ def cmd_rigfit(a) -> int:
     import rigfit
     p = Path(a.path)
     if not p.exists():
-        raise SystemExit(f"找不到 {p}")
+        _die(f"找不到 {p}")
     rows, verdict, header = rigfit.fit(str(p), a.bones or None, a.tier)
     print(rigfit.render(rows, verdict, header))
     if getattr(a, "json", ""):
@@ -1435,7 +1444,7 @@ def cmd_s3gate(a) -> int:
     import s3gate
     p = Path(a.path)
     if not p.exists():
-        raise SystemExit(f"找不到 {p}")
+        _die(f"找不到 {p}")
     argv = [str(p)] + (["--json", str(Path(a.json).resolve())] if a.json else [])
     if getattr(a, "bind_intent", "bind") == "static":
         argv += ["--bind-intent", "static"]
@@ -1447,7 +1456,7 @@ def cmd_objface(a) -> int:
     import obj_facing
     p = Path(a.path)
     if not p.exists():
-        raise SystemExit(f"找不到 {p}")
+        _die(f"找不到 {p}")
     return obj_facing.main([str(p)] + (["--json"] if a.json_out else [])
                            + (["--mode", a.mode]) + (["--render", str(Path(a.render).resolve())] if a.render else []))
 
@@ -1457,7 +1466,7 @@ def cmd_loops(a) -> int:
     import joint_loops
     p = Path(a.path)
     if not p.exists():
-        raise SystemExit(f"找不到 {p}")
+        _die(f"找不到 {p}")
     args = [str(p)]
     if a.json:
         args += ["--json", str(Path(a.json).resolve())]
@@ -1470,7 +1479,7 @@ def cmd_objdiff(a) -> int:
     import obj_diff
     for p in (a.a, a.b):
         if not Path(p).exists():
-            raise SystemExit(f"找不到 {p}")
+            _die(f"找不到 {p}")
     if getattr(a, "json", None):   # 142/E1d：viewer F2 变体页读机读版
         rep = obj_diff.diff_json(a.a, a.b)
         out = Path(a.json)
@@ -2443,7 +2452,7 @@ def cmd_flowcheck(a) -> int:
     按文档跑 `run.py flowcheck .` 直接 invalid choice）。顶层入口复用同一实现；
     显式指错路径应报错而不是静默 SKIP（SKIP 只属于 doctor 未给 --asset 的场合）。"""
     if not Path(a.asset).exists():
-        raise SystemExit(f"找不到资产目录：{a.asset}")
+        _die(f"找不到资产目录：{a.asset}")
     return _run_flowcheck(a.asset)
 
 
