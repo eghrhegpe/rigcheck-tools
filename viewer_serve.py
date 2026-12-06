@@ -332,7 +332,7 @@ def _asset_aux_json(adir, fname):
 # pass/partial；verdict 保留 complete/suspect/uncertain，别把「有嫌疑」与
 # 「不确定」压成同一个 partial 后无法区分。
 _S35_VERDICT_STATES = {
-    "complete": ("pass", "完整"),
+    "complete": ("pass", "没问题"),
     "suspect": ("partial", "有嫌疑"),
     "uncertain": ("partial", "不确定"),
 }

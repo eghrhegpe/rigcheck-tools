@@ -3360,7 +3360,7 @@ class TestViewerPostEndpoints(unittest.TestCase):
             after = json.loads(fp.read_text(encoding="utf-8"))
             chk = next(c for c in after["checks"] if c["id"] == "fv_art")
             self.assertEqual(chk["status"], "pass")
-            self.assertEqual(chk["verdict_label"], "完整")
+            self.assertEqual(chk["verdict_label"], "没问题")
             self.assertEqual(chk["verdict_note"], "纹理清晰", "备注两端空白要去掉")
             self.assertIn("updated", after)
             self.assertEqual(len(after["verdict_log"]), 1)

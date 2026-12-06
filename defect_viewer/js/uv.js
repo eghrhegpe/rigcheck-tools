@@ -112,7 +112,7 @@ export function createUvPane(ctx) {
     const MARK = { pass: '✓', partial: '~', missing: '!', na: '—' };
     // docs/1007：贴图观感五项（fv_*）必须逐项问用户、三态记录。按钮只出现在 fv_* 行；
     // 旧版 `fourview` 汇总项不再给按钮——先按 skill 五项拆 id，别用一个笼统勾代替逐项裁定。
-    const VOTE = [['complete', '完整'], ['suspect', '有嫌疑'], ['uncertain', '不确定']];
+    const VOTE = [['complete', '没问题'], ['suspect', '有嫌疑'], ['uncertain', '不确定']];
     const voteRow = c => {
       if (!/^fv_/.test(String(c.id || ''))) {
         return c.id === 'fourview'
@@ -707,7 +707,7 @@ export function createUvPane(ctx) {
         }
       };
     });
-    // 观察只预填备注，不选三态：用户点“完整/有嫌疑/不确定”时，prompt 默认值用这条线索。
+    // 观察只预填备注，不选三态：用户点“没问题/有嫌疑/不确定”时，prompt 默认值用这条线索。
     bridge.querySelectorAll('[data-obs-note]').forEach(b => {
       b.onclick = () => {
         const item = b.closest('.s35-obs-item');

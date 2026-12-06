@@ -976,7 +976,7 @@
   .s35-how { display:block; color:var(--dim); font-size:10px; }
   .s35-how summary { cursor:pointer; color:#8fb7d8; }
   .s35-how p { margin:3px 0 0; line-height:1.5; }
-  /* R41-F3：目视三态按钮（docs/1007）——完整/有嫌疑/不确定，写回 S3.5检查.json */
+  /* R41-F3：目视三态按钮（docs/1007）——没问题/有嫌疑/不确定，写回 S3.5检查.json */
   .s35-votes { display:inline-flex; gap:4px; align-items:center; margin-top:5px; flex-wrap:wrap; }
   .s35-vbtn { font-size:10px; line-height:1.4; padding:1px 8px; border-radius:10px;
     border:1px solid #2b4a5e; background:#12232e; color:#9fc0e8; cursor:pointer; }

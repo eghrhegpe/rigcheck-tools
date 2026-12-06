@@ -45,12 +45,12 @@ export const R_TAB_SPECS = [
   { key: 'new',  testid: 'vw-refimg-tab-new',  panel: 'refViewNew',  label: '新建资产' },
 ];
 
-// 12-04 UV 页五 tab（按数据源分，不是按阅读链分）：判读=GLB 三问主线 / S3.5 桥接=人工登记卡 /
+// 12-04 UV 页五 tab（按数据源分，不是按阅读链分）：判读=GLB 三问主线 / 贴图前检查=人工登记卡 /
 // 源选版=OBJ 面积预算 / 定位=热区+网格分块 / S5 贴图=texture 读数。折叠藏不掉数据，平级视图用 tab 分开。
 // 与 V_TAB_SPECS/R_TAB_SPECS 同范式——testid 字面量只在这里声明一次（契约门禁要求）。
 export const UV_TAB_SPECS = [
   { key: 'read',    testid: 'vw-uv-tab-read',    panel: 'uvViewRead',    label: '判读' },
-  { key: 'bridge',  testid: 'vw-uv-tab-bridge',  panel: 'uvViewBridge',  label: 'S3.5 桥接' },
+  { key: 'bridge',  testid: 'vw-uv-tab-bridge',  panel: 'uvViewBridge',  label: '贴图前检查' },
   { key: 'area',    testid: 'vw-uv-tab-area',    panel: 'uvViewArea',    label: '选版' },
   { key: 'locate',  testid: 'vw-uv-tab-locate',  panel: 'uvViewLocate',  label: '定位' },
   { key: 'texture', testid: 'vw-uv-tab-texture', panel: 'uvViewTexture', label: 'S5 贴图' },
