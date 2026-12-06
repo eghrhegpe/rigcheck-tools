@@ -81,6 +81,16 @@ def main():
     check("delivered-unmeasured", _verdict(rec("PASS", {"checks": {}}, 5, "VALIDATED_WITH_LIMITS"),
                                            {"checks": {}}), "PASS_NO_DEFORM")
 
+    # ── 5b. 阶段指针缺失：不许冒充「已交付但没测」 ──
+    check("no-pointer", _verdict(rec("PASS", {"checks": {}}, None, "NOT_EVALUATED"),
+                                 {"checks": {}}), "STAGE_UNKNOWN")
+    check("no-pointer-with-bad-deform",
+          _verdict(rec("PASS_WITH_LIMITS", ledger(), None, "NOT_EVALUATED"), ledger()),
+          "DEFORM_FAIL_KNOWN")
+    check("no-pointer-limit-status",
+          _verdict(rec("PASS_WITH_LIMITS", {"checks": {}}, None, "NOT_EVALUATED"),
+                   {"checks": {}}), "STAGE_UNKNOWN")
+
     # ── 6. BLOCKED 优先 ──
     check("blocked", _verdict(rec("BLOCKED", ledger(), 5, "QUALITY_BLOCKED"), ledger()), "BLOCKED")
 

@@ -32,10 +32,11 @@ def ok(name, cond):
 
 # ── 1. 出口表 ────────────────────────────────────────────────────────────────
 sites = va.sites()
-eq("出口条数", len(sites), 9)
+eq("出口条数", len(sites), 10)
 labels = {lab for s in sites for lab in s["labels"]}
 want = {"NOT_DELIVERED", "BLOCKED", "S3_PASS", "S3_PASS_WITH_LIMITS", "SPLIT_BLOCKED",
-        "PASS_NO_DEFORM", "DEFORM_FAIL_KNOWN", "SPLIT_PARTIAL", "SPLIT_UNKNOWN", "PASS"}
+        "PASS_NO_DEFORM", "DEFORM_FAIL_KNOWN", "SPLIT_PARTIAL", "SPLIT_UNKNOWN", "PASS",
+        "STAGE_UNKNOWN"}
 eq("标签全集", labels, want)
 ok("键名 verdict 没被当标签", "verdict" not in labels)
 ok("三元出口两支都收到", {"S3_PASS", "S3_PASS_WITH_LIMITS"} <= labels)
@@ -56,8 +57,8 @@ try:
 finally:
     va.SPLITS = _old
 dead = [r["line"] for r in res2["sites"] if r["dead"]]
-ok("SPLIT_PARTIAL 纯出口被抓成死出口", 2106 in dead)
-ok("共享出口没过判（PASS_NO_DEFORM 还在）", 2102 not in dead)
+ok("SPLIT_PARTIAL 纯出口被抓成死出口", 2109 in dead)
+ok("共享出口没过判（PASS_NO_DEFORM 还在）", 2107 not in dead)
 
 if FAIL:
     print(f"FAIL {len(FAIL)}")

@@ -2083,6 +2083,7 @@ def _verdict(rec, data):
     - DEFORM_FAIL_KNOWN    已交付但单骨姿态超线（缺陷已登记 ≠ 可用）
     - PASS                 已交付且形变读数全绿
     - PASS_NO_DEFORM       已交付但形变没测（不许当成全绿）
+    - STAGE_UNKNOWN        台账没记阶段指针，交付与否都不清楚（不许借 PASS_NO_DEFORM 冒充已交付）
     """
     if data is None or not rec.get("status"):
         return "NOT_DELIVERED"
@@ -2098,10 +2099,12 @@ def _verdict(rec, data):
     # 判据只有 split_gate 一处：SPLIT_FAIL（含旧版 MONOLITH 读数）一律拦
     if sp.get("verdict") in ("SPLIT_FAIL", "MONOLITH"):
         return "SPLIT_BLOCKED"
+    if d is not None and d["failed_poses"]:
+        return "DEFORM_FAIL_KNOWN"
+    if ptr is None:
+        return "STAGE_UNKNOWN"
     if d is None:
         return "SPLIT_PARTIAL" if sp.get("verdict") == "PARTIAL" else "PASS_NO_DEFORM"
-    if d["failed_poses"]:
-        return "DEFORM_FAIL_KNOWN"
     if sp.get("verdict") == "PARTIAL":
         return "SPLIT_PARTIAL"
     if not sp:

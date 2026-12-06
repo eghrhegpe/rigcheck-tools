@@ -30,7 +30,7 @@ AUTHORITY = {
     "weight_probe": {"doc": "774", "what": "形变探针：转控制骨 20°，量谁跟着动（LEAK）"},
     "normals_audit": {"doc": "780", "what": "法线朝外性：FLIPPED 计数"},
     "rig_task":     {"doc": "792", "what": "任务卡：只读盘上事实，判当前阶段"},
-    "status_scan":  {"doc": "790", "what": "首屏判词优先级：SPLIT_BLOCKED > 形变 > PASS"},
+    "status_scan":  {"doc": "790", "what": "首屏判词优先级：BLOCKED > SPLIT_BLOCKED > 形变 > 阶段未知 > PASS"},
 }
 
 # 只有这些后缀的常量算「阈值」：`NO_GEOM_MOVED=20` 这种计数不该按数字去散文里搜（20 行/20 死兜底全是噪音）
