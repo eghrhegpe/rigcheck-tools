@@ -70,3 +70,67 @@ class StraightenTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HashInvariantTest(unittest.TestCase):
+    """A 类（skeleton-only）的全部卖点就是「网格与权重一字不动」，这条哈希是唯一硬证据。"""
+
+    def setUp(self):
+        import repose
+        self.rp = repose
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        me = bpy.data.meshes.new("M")
+        me.from_pydata([(0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1)], [], [(0, 1, 2, 3)])
+        self.ob = bpy.data.objects.new("Body", me)
+        bpy.context.scene.collection.objects.link(self.ob)
+        g = self.ob.vertex_groups.new(name="DEF-spine")
+        g.add([0, 1], 1.0, "REPLACE")
+
+    def test_hash_stable_under_unrelated_change(self):
+        h, w = self.rp.mesh_hash([self.ob]), self.rp.weight_hash([self.ob])
+        self.ob.location.x = 0.0  # 无操作
+        self.assertEqual(self.rp.mesh_hash([self.ob]), h)
+        self.assertEqual(self.rp.weight_hash([self.ob]), w)
+
+    def test_hash_detects_mesh_edit(self):
+        h = self.rp.mesh_hash([self.ob])
+        self.ob.data.vertices[0].co.x = 0.001  # 1mm
+        self.assertNotEqual(self.rp.mesh_hash([self.ob]), h, "1mm 位移必须被哈希抓到")
+
+    def test_hash_detects_weight_edit(self):
+        w = self.rp.weight_hash([self.ob])
+        self.ob.vertex_groups[0].add([2], 0.5, "REPLACE")
+        self.assertNotEqual(self.rp.weight_hash([self.ob]), w, "多一个权重顶点必须被哈希抓到")
+
+    def test_tmesh_ratio_separates_t_from_posed(self):
+        """T 姿（臂沿 ±X 展开）比值高，垂手比值低——阈值 0.30 的依据。"""
+        me = bpy.data.meshes.new("T")
+        verts = [(-0.4, 0, 0.0), (0.4, 0, 0.0), (-0.4, 0, 1.0), (0.4, 0, 1.0)]  # 高 1m，臂展 0.4
+        me.from_pydata(verts, [], [(0, 1, 2), (1, 3, 2)])
+        t = bpy.data.objects.new("T", me)
+        bpy.context.scene.collection.objects.link(t)
+        me2 = bpy.data.meshes.new("A")
+        verts2 = [(-0.2, 0, 0.0), (0.2, 0, 0.0), (-0.2, 0, 1.0), (0.2, 0, 1.0)]  # 同高，半展 0.2
+        me2.from_pydata(verts2, [], [(0, 1, 2), (1, 3, 2)])
+        a = bpy.data.objects.new("A", me2)
+        bpy.context.scene.collection.objects.link(a)
+        self.assertGreater(self.rp.tmesh_ratio([t])[0], 0.30)
+        self.assertLess(self.rp.tmesh_ratio([a])[0], 0.30)
+
+
+class ShimTest(unittest.TestCase):
+    def test_exit_code_and_argv(self):
+        import subprocess
+        import sys
+        import tempfile
+        from pathlib import Path
+        shim = Path(__file__).resolve().parent / "blender_shim.py"
+        with tempfile.TemporaryDirectory() as d:
+            s = Path(d) / "s.py"
+            s.write_text("import sys; print('ARGV', sys.argv)\n"
+                         "raise SystemExit(7)\n", encoding="utf-8")
+            r = subprocess.run([sys.executable, str(shim), "-b", "--python-exit-code", "2",
+                                "--python", str(s), "--", "--foo", "1"],
+                               capture_output=True, text=True)
+            self.assertEqual(r.returncode, 7, r.stderr)
+            self.assertIn("--foo", r.stdout)

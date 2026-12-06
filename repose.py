@@ -1,96 +1,147 @@
-"""repose：把 Tripo 的重摆姿态，换成"T 姿静态件 + 裸 DEF 骨架"的干净绑定。
+"""repose.py — 把 Tripo 的重摆姿态换成「T 姿静态件 + 裸 DEF 骨架」的干净绑定。
 
-背景（2026-12-06）：
-    Tripo 自动绑定会把生成端那份 T 姿重新摆成"上臂下垂 + 肘弯 + 腕弯"。
-    实测 16 件交付件里 13 件落在这个非标姿态上，改 rest 又会撞上 rigify 的
-    357 条约束（DEF 被 COPY_TRANSFORMS/STRETCH_TO 接管，摘约束整套崩离）。
-    唯一干净的做法是丢掉旧绑定：拿生成端的无动作 T 姿件当底，权重从旧件迁过来，
-    骨架用 GLB 里自带的无约束 DEF 骨，重摆成 T 并绑定 —— 静置天生等于网格姿态。
+两种病，两种修法（2026-12-06 全库扫描得出，判据见 TMESH）：
+
+  A 网格本来就是 T，只有 rest 骨架折着（半展/身高 ≥ 0.30）
+    → skeleton-only：只拉直骨架，顶点与权重一个字节不动，蕴含不变量可断言。
+  B 网格本身被摆过（< 0.30）
+    → 拿生成端无动作 OBJ 重绑：四角度试对齐 → 最近顶点整条迁权重 → 拉直 → 绑定。
+
+产物一次出三份（缺一不可，见 docs：GLB 是交付口径，blend 是视觉联审口径）：
+  out.glb            交付/探针口径
+  out.blend          给 bind_views / pose_shot / bind_gate 吃（它们只吃 .blend）
+  out.manifest.json  源 sha、顶点/权重哈希、前后审计、去毛刺数——账本只认这份
 
 用法：
-    blender -b --python repose.py -- --t-obj <T姿.obj> --rig <权重源.glb> --out <out.glb>
-                    [--rot auto|0|90|-90|180] [--no-straighten]
+    python bpyenv repose.py -- --rig <权重源.glb> --out /abs/out-T.glb        # A 类
+    python bpyenv repose.py -- --t-obj <T姿.obj> --rig <glb> --out ...        # B 类
 
-流程：
-    1. 读权重源 GLB（取骨架 + 顶点权重 + 材质）
-    2. 读 T 姿 OBJ，按 4 个候选角度试对齐，取最近点中位距离最小的那个
-    3. 权重按最近顶点整条搬迁（同角色，实测中位偏差 ~10mm；按面搬会在
-       "手贴着身体"时串到裙子/大腿上，所以按点搬）
-    4. 骨架臂链拉直到水平（上臂刚转 + 肘/腕铰链），静置即 T
-    5. 绑定导出
+为什么不再 join（2026-12-06 修正）：join 会把 N 件焊成一件，G1「最大件占比」直接红，
+`views --preset parts` 也渲不出一件一色——那是把「拆件的假绿」换成「合并的假绿」。
 """
 import argparse
+import hashlib
+import json
 import math
+import struct
 import sys
+import time
+from pathlib import Path
 
 import bpy
 import bmesh  # 必须在 bpy 之后：bmesh/mathutils 是 bpy 启动时注册的内建模块
 from mathutils import Matrix, Vector, kdtree
 
 ROTS = (90, -90, 180, 0)
+REPOSE_REV = "2026-12-06d"
+
+
+# ---------------------------------------------------------------- 读入
+def _reset_scene():
+    """bpy 独立运行从默认场景起步（Cube/Camera/Light）。
+    不清掉会被导出，那个 2m 的 Cube 还会挡在相机前把渲染变成一片灰（实测两轮才找到）。"""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
 def read_rig(glb):
-    """合并权重源的所有网格为一份，返回 (网格对象, 骨架对象)。"""
-    bpy.ops.import_scene.gltf(filepath=glb)
+    """读权重源：返回 (网格对象列表, 骨架对象)。不 join。"""
+    bpy.ops.import_scene.gltf(filepath=str(glb))
     arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
     if not arms:
         raise SystemExit("权重源里没有骨架")
     arm = max(arms, key=lambda a: len(a.data.bones))
     meshes = [o for o in bpy.data.objects
-              if o.type == "MESH" and any(m.type == "ARMATURE" and m.object == arm
-                                          for m in o.modifiers)]
+              if o.type == "MESH" and len(o.data.vertices) > 100
+              and any(m.type == "ARMATURE" and m.object == arm for m in o.modifiers)]
     if not meshes:
         raise SystemExit("权重源里没有挂在该骨架上的网格")
-    # 去掉导入器凭空塞进来的小物件
-    meshes = [o for o in meshes if len(o.data.vertices) > 100]
-    bpy.ops.object.select_all(action="DESELECT")
-    for o in meshes:
-        o.select_set(True)
-    bpy.context.view_layer.objects.active = meshes[0]
-    if len(meshes) > 1:
-        bpy.ops.object.join()
-    src = meshes[0]
-    return src, arm
-
-
-def weight_tree(src):
-    gi = {g.index: g.name for g in src.vertex_groups}
-    pts, W = [], []
-    for v in src.data.vertices:
-        pts.append(src.matrix_world @ v.co)
-        W.append({gi[g.group]: g.weight for g in v.groups if g.weight > 1e-4})
-    kd = kdtree.KDTree(len(pts))
-    for i, p in enumerate(pts):
-        kd.insert(p, i)
-    kd.balance()
-    return kd, W, pts
+    return meshes, arm
 
 
 def import_t(path):
-    bpy.ops.wm.obj_import(filepath=path)
-    cand = [o for o in bpy.data.objects
-            if o.type == "MESH" and not o.name.startswith(("REPOSE_", "Icosphere"))]
+    bpy.ops.wm.obj_import(filepath=str(path))
+    cand = [o for o in bpy.data.objects if o.type == "MESH"]
     if not cand:
         raise SystemExit("T 姿 OBJ 里没有网格")
     big = max(cand, key=lambda o: len(o.data.vertices))
-    # OBJ 里常混着原点处的小方块/球（±1m 包围盒），留着会把成品的包围盒撑成 1m³
+    # OBJ 里常混着原点处的小方块/球（±1m），留着会把成品包围盒撑成 1m³
     for o in cand:
         if o is not big:
             bpy.data.objects.remove(o, do_unlink=True)
     return big
 
 
-def pick_alignment(tgt, pts):
-    """四个候选角度里挑最近点中位距离最小的。返回 (旋转矩阵, 中位mm)。"""
+# ---------------------------------------------------------------- 判据与哈希
+def tmesh_ratio(objs):
+    """半展 / 身高。Tripo 归一化到 1m 高，手臂水平时 ≈0.37，垂手 ≈0.16～0.23。"""
+    pts = [o.matrix_world @ v.co for o in objs for v in o.data.vertices]
+    h = max(p.z for p in pts) - min(p.z for p in pts)
+    half = max(abs(min(p.x for p in pts)), abs(max(p.x for p in pts)))
+    return (half / h if h else 0.0), h
+
+
+def mesh_hash(objs):
+    """顶点坐标哈希：skeleton-only 前后必须逐字节相同（这是「网格没动」的唯一硬证据）。"""
+    h = hashlib.sha256()
+    for o in sorted(objs, key=lambda x: x.name):
+        h.update(o.name.encode())
+        for v in o.data.vertices:
+            w = o.matrix_world @ v.co
+            h.update(struct.pack("<3f", round(w.x, 6), round(w.y, 6), round(w.z, 6)))
+    return h.hexdigest()[:16]
+
+
+def weight_hash(objs):
+    """权重表哈希：组名 + 每个顶点的 (组, 权重)。bpy 的顶点序稳定，可直接比。"""
+    h = hashlib.sha256()
+    for o in sorted(objs, key=lambda x: x.name):
+        h.update(o.name.encode())
+        names = {g.index: g.name for g in o.vertex_groups}
+        for n in sorted(names.values()):
+            h.update(n.encode())
+        for v in o.data.vertices:
+            for g in sorted(v.groups, key=lambda x: x.group):
+                h.update(f"{names[g.group]}:{round(g.weight, 6)}".encode())
+    return h.hexdigest()[:16]
+
+
+def joints_count(objs):
+    return sum(len(o.vertex_groups) for o in objs)
+
+
+def audit(arm):
+    """复用 pose_audit 的判词函数（一处口径，别抄第二份）。"""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "pose_audit", str(Path(__file__).resolve().parent / "pose_audit.py"))
+    pa = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pa)
+    return pa.measure_armature(arm)
+
+
+# ---------------------------------------------------------------- 权重搬迁
+def weight_source(objs):
+    """把若干网格的世界坐标顶点汇成一张 KD，附带 (对象, 顶点号) 反查表。"""
+    pts, back, W = [], [], []
+    for o in objs:
+        names = {g.index: g.name for g in o.vertex_groups}
+        for v in o.data.vertices:
+            pts.append(o.matrix_world @ v.co)
+            back.append((o, v.index))
+            W.append({names[g.group]: g.weight for g in v.groups if g.weight > 1e-4})
+    kd = kdtree.KDTree(len(pts))
+    for i, p in enumerate(pts):
+        kd.insert(p, i)
+    kd.balance()
+    return kd, W
+
+
+def pick_alignment(tgt, kd):
     best = None
     for deg in ROTS:
         R = Matrix.Rotation(math.radians(deg), 4, "Z")
         ds = []
-        kd = kdtree.KDTree(len(pts))
-        for i, p in enumerate(pts):
-            kd.insert(p, i)
-        kd.balance()
         for v in tgt.data.vertices:
             ds.append(kd.find(R @ (tgt.matrix_world @ v.co))[2])
         ds.sort()
@@ -113,6 +164,7 @@ def transfer_weights(tgt, kd, W):
     return len(names)
 
 
+# ---------------------------------------------------------------- 骨架
 def straighten(ebs, side, sgn):
     """上臂刚转到水平；肘、腕按 父向×子向 铰链轴拉直（不动 roll）。"""
     root = ebs.get(f"DEF-upper_arm.{side}")
@@ -133,6 +185,7 @@ def straighten(ebs, side, sgn):
     piv = root.head.copy()
     for n in names:
         ebs[n].matrix = (Matrix.Translation(piv) @ R @ Matrix.Translation(-piv)) @ orig[n]
+
     parent_dir = (root.tail - root.head).normalized()
     for seg in (f"DEF-forearm.{side}", f"DEF-hand.{side}"):
         b = ebs.get(seg)
@@ -142,15 +195,14 @@ def straighten(ebs, side, sgn):
         ax = parent_dir.cross(v2)
         ang = parent_dir.angle(v2)
         if ax.length > 1e-6 and ang > math.radians(0.5):
-            # 方向自检：镜像侧的叉积会反号，硬转会把角度翻倍（丛雨 29.5°→59°）。
-            # 分别试 ±ang，取旋转后方向与父向夹角更小的那个。
+            # 镜像侧叉积反号：硬转会 29.5°→59°（实测）。试 ±ang 取更贴近父向的那个。
             axn = ax.normalized()
             best_sign, best_err = 1.0, 9e9
-            for sgn_rot in (1.0, -1.0):
-                vv = Matrix.Rotation(sgn_rot * ang, 4, axn).to_3x3() @ v2
+            for s in (1.0, -1.0):
+                vv = Matrix.Rotation(s * ang, 4, axn).to_3x3() @ v2
                 err = vv.angle(parent_dir)
                 if err < best_err:
-                    best_err, best_sign = err, sgn_rot
+                    best_err, best_sign = err, s
             ang = ang * best_sign
             sub = []
             st = [b]
@@ -159,7 +211,7 @@ def straighten(ebs, side, sgn):
                 sub.append(x.name)
                 st.extend(x.children)
             orig2 = {n: ebs[n].matrix.copy() for n in sub}
-            R2 = Matrix.Rotation(ang, 4, ax.normalized())
+            R2 = Matrix.Rotation(ang, 4, axn)
             p2 = b.head.copy()
             for n in sub:
                 ebs[n].matrix = (Matrix.Translation(p2) @ R2 @ Matrix.Translation(-p2)) @ orig2[n]
@@ -167,81 +219,100 @@ def straighten(ebs, side, sgn):
     return True
 
 
+def trim_burrs(objs, mm):
+    removed = 0
+    for o in objs:
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        bad = [f for f in bm.faces
+               if max((e.calc_length() for e in f.edges), default=0.0) * 1000 > mm]
+        if bad:
+            bmesh.ops.delete(bm, geom=bad, context="FACES")
+            removed += len(bad)
+        bm.to_mesh(o.data)
+        bm.free()
+        o.data.update()
+    return removed
+
+
+def sha_file(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+# ---------------------------------------------------------------- 主流程
 def main():
     a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
     ap = argparse.ArgumentParser()
+    ap.add_argument("--rig", required=True, help="权重源 GLB")
     ap.add_argument("--t-obj", default=None,
-                    help="生成端无动作 T 姿 OBJ；省略则走 skeleton-only（网格已是 T、只有骨架折）")
-    ap.add_argument("--rig", required=True, help="权重源 GLB（含骨架）")
-    ap.add_argument("--out", required=True)
+                    help="生成端无动作 T 姿 OBJ；省略则 skeleton-only")
+    ap.add_argument("--out", required=True, help="输出 .glb（同名 .blend/.manifest.json 一起出）")
     ap.add_argument("--rot", default="auto")
     ap.add_argument("--no-straighten", action="store_true")
-    ap.add_argument("--force", action="store_true",
-                    help="即使带动画也允许改 rest（改完旧 clip 全是错的）")
-    ap.add_argument("--trim-mm", type=float, default=120.0,
-                    help="删掉最长边超过该值的面（Tripo 的细毛刺），0 为不剪")
+    ap.add_argument("--trim-mm", type=float, default=None,
+                    help="剪最长边>该值的面；默认 A 类不剪（剪面就是改网格）、B 类 120")
+    ap.add_argument("--force", action="store_true", help="带动画也允许改 rest")
+    ap.add_argument("--no-blend", action="store_true", help="只出 glb（默认出 blend）")
     ns = ap.parse_args(a)
 
-    # bpy 独立运行从默认场景起步（Cube/Camera/Light），不清掉会被一起导出，
-    # 那个 2m 的 Cube 还会挡在相机前面把渲染变成一片灰。
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    src, arm = read_rig(ns.rig)
-    kd, W, pts = weight_tree(src)
-    print(f"SRC verts={len(pts)} groups={len(src.vertex_groups)}")
+    t0 = time.time()
+    out = Path(ns.out).resolve()
+    out.parent.mkdir(parents=True, exist_ok=True)
+    blend_out = out.with_suffix(".blend")
+    man_out = out.with_suffix(".manifest.json")
 
-    if ns.t_obj is None:
-        # skeleton-only 只对"网格本来就是 T"成立。Tripo 有的件网格被摆过（芳乃臂 -54°），
-        # 这类硬拉骨架会得到"骨头 T、手臂垂着"的假件，必须走 --t-obj 重绑。
-        vs = [src.matrix_world @ v.co for v in src.data.vertices]
-        xs = [p.x for p in vs]
-        h = max(p.z for p in vs) - min(p.z for p in vs)
-        half = max(abs(min(xs)), abs(max(xs)))
-        ratio = half / h if h else 0.0
-        print(f"TMESH halfwidth/height={ratio:.3f}")
+    _reset_scene()
+    meshes, arm = read_rig(ns.rig)
+    src_verts = sum(len(o.data.vertices) for o in meshes)
+    src_bones = len(arm.data.bones)
+    ratio0, height = tmesh_ratio(meshes)
+    h_mesh0, h_w0 = mesh_hash(meshes), weight_hash(meshes)
+    a0 = audit(arm)
+    print(f"SRC verts={src_verts} meshes={len(meshes)} bones={src_bones} "
+          f"groups={joints_count(meshes)} half/h={ratio0:.3f}")
+    print(f"HASH before mesh={h_mesh0} weights={h_w0}")
+    print(f"AUDIT before {a0['verdict']} pitch={a0['pitch']:+.1f} "
+          f"elbow={a0['elbow']:+.1f} wrist={a0['wrist']:+.1f}")
+
+    mode = "skeleton-only" if ns.t_obj is None else "rebind"
+    tgt = None
+    trim_removed = 0
+    # A 类的卖点就是「网格一个字节没动」，所以默认不剪；要剪就显式给，此时不再断言不变量。
+    trim_mm = ns.trim_mm if ns.trim_mm is not None else (120.0 if mode == "rebind" else 0.0)
+
+    if mode == "skeleton-only":
+        if ratio0 < 0.30:
+            raise SystemExit(f"网格不是 T 姿（半展/身高 {ratio0:.3f} < 0.30），请用 --t-obj 重绑")
         if bpy.data.actions and not ns.force:
             raise SystemExit(f"该件带 {len(bpy.data.actions)} 条动画，改 rest 会让旧 clip 全错；"
                              "确认要丢动画再加 --force")
-        if ratio < 0.30:
-            raise SystemExit(f"网格不是 T 姿（半展/身高 {ratio:.3f} < 0.30），请用 --t-obj 重绑")
-        # skeleton-only：交付件网格本来就是 T（最近点中位 0.0mm），只是 rest 骨架折了。
-        # 顶点不动、权重不动，只拉直骨架 —— 这种情况下"重绑"是纯风险。
-        bpy.context.view_layer.objects.active = arm
-        bpy.ops.object.mode_set(mode="EDIT")
-        for side, sgn in (("L", 1.0), ("R", -1.0)):
-            straighten(arm.data.edit_bones, side, sgn)
-        bpy.ops.object.mode_set(mode="OBJECT")
-        print("SKELETON only straightened")
-        bpy.ops.export_scene.gltf(filepath=ns.out, export_format="GLB", use_selection=False,
-                                  export_animations=False,
-                                  export_cameras=False, export_lights=False)
-        print(f"EXPORTED {ns.out}")
-        return
-
-    tgt = import_t(ns.t_obj)
-    print(f"TGT {tgt.name} verts={len(tgt.data.vertices)}")
-    if ns.rot == "auto":
-        R, med, deg = pick_alignment(tgt, pts)
+        if trim_mm > 0:
+            trim_removed = trim_burrs(meshes, trim_mm)
+            print(f"TRIM faces>{trim_mm}mm removed={trim_removed}（已改网格，不变量不再成立）")
     else:
-        deg = int(ns.rot)
-        R, med = Matrix.Rotation(math.radians(deg), 4, "Z"), float("nan")
-    tgt.matrix_world = R @ tgt.matrix_world
-    bpy.context.view_layer.update()
-    print(f"ALIGN picked {deg:+d}deg median={med * 1000:.1f}mm")
-
-    if ns.trim_mm > 0:
-        bm = bmesh.new()
-        bm.from_mesh(tgt.data)
-        bad = [f for f in bm.faces
-               if max((e.calc_length() for e in f.edges), default=0.0) * 1000 > ns.trim_mm]
-        if bad:
-            bmesh.ops.delete(bm, geom=bad, context="FACES")
-        bm.to_mesh(tgt.data)
-        bm.free()
-        tgt.data.update()
-        print(f"TRIM faces>{ns.trim_mm}mm removed={len(bad)}")
-
-    n = transfer_weights(tgt, kd, W)
-    print(f"WEIGHTS transferred groups={n}")
+        kd, W = weight_source(meshes)
+        tgt = import_t(ns.t_obj)
+        print(f"TGT {tgt.name} verts={len(tgt.data.vertices)}")
+        if ns.rot == "auto":
+            R, med, deg = pick_alignment(tgt, kd)
+        else:
+            deg, med = int(ns.rot), float("nan")
+            R = Matrix.Rotation(math.radians(deg), 4, "Z")
+        tgt.matrix_world = R @ tgt.matrix_world
+        bpy.context.view_layer.update()
+        print(f"ALIGN picked {deg:+d}deg median={med * 1000:.1f}mm")
+        if trim_mm > 0:
+            trim_removed = trim_burrs([tgt], trim_mm)
+        n = transfer_weights(tgt, kd, W)
+        print(f"WEIGHTS transferred groups={n}")
+        # 旧网格留着会一起导出
+        for o in meshes:
+            bpy.data.objects.remove(o, do_unlink=True)
+        meshes = [tgt]
 
     bpy.context.view_layer.objects.active = arm
     bpy.ops.object.mode_set(mode="EDIT")
@@ -251,20 +322,49 @@ def main():
     bpy.ops.object.mode_set(mode="OBJECT")
     print("SKELETON straightened")
 
-    tgt.parent = arm
-    tgt.matrix_parent_inverse = arm.matrix_world.inverted()
-    m = tgt.modifiers.new("Armature", "ARMATURE")
-    m.object = arm
-    # 旧网格、导入残留的小物件留着会一起导出，直接删
-    bpy.data.objects.remove(src, do_unlink=True)
-    for o in list(bpy.data.objects):
-        if o.type == "MESH" and o is not tgt and len(o.data.vertices) < 1000:
-            bpy.data.objects.remove(o, do_unlink=True)
+    if mode == "rebind":
+        tgt.parent = arm
+        tgt.matrix_parent_inverse = arm.matrix_world.inverted()
+        tgt.modifiers.new("Armature", "ARMATURE").object = arm
 
-    bpy.ops.export_scene.gltf(filepath=ns.out, export_format="GLB", use_selection=False,
-                              export_animations=False,
-                              export_cameras=False, export_lights=False)
-    print(f"EXPORTED {ns.out}")
+    h_mesh1, h_w1 = mesh_hash(meshes), weight_hash(meshes)
+    a1 = audit(arm)
+    print(f"HASH after  mesh={h_mesh1} weights={h_w1}")
+    print(f"AUDIT after  {a1['verdict']} pitch={a1['pitch']:+.1f} "
+          f"elbow={a1['elbow']:+.1f} wrist={a1['wrist']:+.1f}")
+
+    # skeleton-only 的不变量：网格与权重必须一个字节没动。这是「只动骨架」的硬证据。
+    if mode == "skeleton-only" and trim_removed == 0 and (h_mesh0 != h_mesh1 or h_w0 != h_w1):
+        raise SystemExit(f"不变量破坏：skeleton-only 改了网格或权重 "
+                         f"(mesh {h_mesh0}->{h_mesh1}, weights {h_w0}->{h_w1})")
+
+    bpy.ops.export_scene.gltf(filepath=str(out), export_format="GLB", use_selection=False,
+                              export_animations=False, export_cameras=False, export_lights=False)
+    if not ns.no_blend:
+        bpy.ops.wm.save_as_mainfile(filepath=str(blend_out))
+
+    manifest = {
+        "tool": "repose", "rev": REPOSE_REV, "mode": mode,
+        "generated": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "src": str(Path(ns.rig).resolve()), "src_sha256": sha_file(ns.rig),
+        "t_obj": str(Path(ns.t_obj).resolve()) if ns.t_obj else None,
+        "verts": sum(len(o.data.vertices) for o in meshes),
+        "meshes": len(meshes), "bones": src_bones, "groups": joints_count(meshes),
+        "height_m": round(height, 4), "half_h_before": round(ratio0, 4),
+        "audit_before": a0, "audit_after": a1,
+        "hash_before": {"mesh": h_mesh0, "weights": h_w0},
+        "hash_after": {"mesh": h_mesh1, "weights": h_w1},
+        "invariant_ok": (h_mesh0 == h_mesh1 and h_w0 == h_w1),
+        "invariant_checked": mode == "skeleton-only" and trim_removed == 0,
+        "trim_faces_removed": trim_removed,
+        "seconds": round(time.time() - t0, 1),
+        "out": {"glb": str(out), "blend": None if ns.no_blend else str(blend_out)},
+    }
+    man_out.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"EXPORTED {out}")
+    if not ns.no_blend:
+        print(f"EXPORTED {blend_out}")
+    print(f"MANIFEST {man_out}")
 
 
 if __name__ == "__main__":

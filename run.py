@@ -3475,6 +3475,34 @@ def cmd_bindgate(a) -> int:
     return min(p.returncode, 2)
 
 
+def cmd_repose(a) -> int:
+    """姿态重生：A 类只拉直骨架（网格/权重哈希断言不变），B 类拿无动作 T 件重绑（docs/1003）。"""
+    rig = Path(a.rig).resolve()
+    if not rig.is_file():
+        print(f"用法错误：找不到权重源 {rig}", file=sys.stderr)
+        return 2
+    out = Path(a.out).resolve()
+    argv = ["--rig", str(rig), "--out", str(out)]
+    if a.t_obj:
+        t = Path(a.t_obj).resolve()
+        if not t.is_file():
+            print(f"用法错误：找不到 T 姿件 {t}", file=sys.stderr)
+            return 2
+        argv += ["--t-obj", str(t)]
+    if a.rot:
+        argv += ["--rot", a.rot]
+    if a.trim_mm is not None:
+        argv += ["--trim-mm", str(a.trim_mm)]
+    if a.no_blend:
+        argv.append("--no-blend")
+    if a.no_straighten:
+        argv.append("--no-straighten")
+    if a.force:
+        argv.append("--force")
+    p = run_blender(_script("repose"), argv)
+    return min(p.returncode, 2)
+
+
 def cmd_views(a) -> int:
     """视觉联审：一条命令出「姿态矩阵 × 视角 × 热力」的对照表（docs/1003 §十六之十七之五）。"""
     blend = Path(a.blend)
@@ -3808,6 +3836,19 @@ def main(argv=None) -> int:
     pv.add_argument("--heat-max", dest="heat_max", type=float, default=60.0)
     pv.add_argument("--no-sheet", dest="no_sheet", action="store_true")
     pv.set_defaults(func=cmd_views)
+
+    pr = sub.add_parser("repose", help="姿态重生：A 类只拉直骨架（哈希断言网格权重不变）+ B 类重绑（docs/1003）",
+                        parents=[common])
+    pr.add_argument("--rig", required=True, help="权重源 GLB（交付件）")
+    pr.add_argument("--out", required=True, help="输出 .glb（同名 .blend/.manifest.json 一起出）")
+    pr.add_argument("--t-obj", dest="t_obj", default=None,
+                    help="B 类：生成端无动作 T 姿 OBJ；省略=A 类 skeleton-only")
+    pr.add_argument("--rot", default="auto", help="试对齐角度：auto|0|90|-90|180")
+    pr.add_argument("--trim-mm", dest="trim_mm", type=float, default=None)
+    pr.add_argument("--no-blend", dest="no_blend", action="store_true")
+    pr.add_argument("--no-straighten", dest="no_straighten", action="store_true")
+    pr.add_argument("--force", action="store_true", help="带动画也允许改 rest（旧 clip 会全错）")
+    pr.set_defaults(func=cmd_repose)
 
     ps = sub.add_parser("partsplit", help="按连通壳拆部件件（整模→N 件，保留权重/UV/材质/父子；docs/1003）",
                         parents=[common])

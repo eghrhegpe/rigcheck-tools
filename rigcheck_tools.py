@@ -374,6 +374,19 @@ TOOLS["mesh_view"] = {"file": "mesh_view.py", "runner": "py", "digest": None,
                       "entry": "raw",
                       "purpose": "纯 Python 正交着色渲染：无 Blender 时把边界边/非流形边画出来（读数与 obj_peek 同源）"}
 
+TOOLS["bind_views"] = {"file": "bind_views.py", "runner": "blender_file",
+                       "digest": ("SHEET", "→"), "entry": "views",
+                       "purpose": "姿态矩阵×视角×热力 → 一格一标题的对照表（数字只看被问到那格，没问到的靠这张）"}
+TOOLS["repose"] = {"file": "repose.py", "runner": "blender_script",
+                   "digest": ("AUDIT after", "EXPORTED", "MANIFEST"), "entry": "repose",
+                   "purpose": "姿态重生：A 类只拉直骨架（网格/权重哈希断言不变）+ B 类拿无动作 OBJ 重绑"}
+
+
+TOOLS["bind_gate"] = {"file": "bind_gate.py", "runner": "blender_file",
+                      "digest": ("G1 ", "G2 ", "G3 ", "G4 ", "GATE"), "entry": "bindgate",
+                      "purpose": "绑定存在性闸门：G1 最大件占比/G2 heat 覆盖/G3 死骨/G4 单骨占比（抓假绿）"}
+
+
 def tool_file(name: str) -> str:
     """按台账键取文件名；未知键直接 KeyError，逼调用方登记。"""
     return TOOLS[name]["file"]
@@ -386,6 +399,8 @@ def tool_file(name: str) -> str:
 # 校验「probe 在 TOOLS 里 / report 后缀不撞 / manifest_flag 确实在 manifest argparse 中」。
 # 注：bind 不是文件而是 check_bind 的裁决字符串，不走本表（deliver 里单列）。
 DELIVER_CHAIN = [
+    # 拆件闸排第一：`skillxref` ④ 点过名——deliver 链原来不含拆件闸，U1 第 3 步 FAIL 也照交。
+    {"role": "split",  "probe": "split_gate",   "report": "split",  "manifest_flag": "--split"},
     {"role": "gate",   "probe": "glb_gate",     "report": "gate",   "manifest_flag": "--gate"},
     {"role": "deform", "probe": "probe_deform", "report": "deform", "manifest_flag": "--probe"},
     # R21-F2：anim 环权威读数源 = glb_probe --probe anim（交付件是 GLB，blend 侧动作集
