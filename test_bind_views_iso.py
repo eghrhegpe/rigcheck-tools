@@ -13,6 +13,8 @@ def _scene():
     bpy.context.scene.collection.objects.link(arm)
     bpy.context.view_layer.objects.active = arm
     bpy.ops.object.mode_set(mode="EDIT")
+    sp = ad.edit_bones.new("DEF-spine")     # 撑起骨架高度，否则 0.2 长的臂骨会被当成跨半身
+    sp.head, sp.tail = (0, 0, 0.0), (0, 0, 1.0)
     for name in ("DEF-upper_arm.R", "DEF-thigh.R"):
         b = ad.edit_bones.new(name)
         b.head = (0, 0, 1.0)
@@ -99,3 +101,26 @@ class BoneOverlayTest(unittest.TestCase):
         q1 = sticks[0][1].matrix_world.to_quaternion()
         self.assertGreater((q0.rotation_difference(q1)).angle, 0.3,
                            "摆骨后棍子必须跟着转，否则叠加图和实际骨架脱节")
+
+
+class SuspectBoneTest(unittest.TestCase):
+    def setUp(self):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        ad = bpy.data.armatures.new("A")
+        self.arm = bpy.data.objects.new("A", ad)
+        bpy.context.scene.collection.objects.link(self.arm)
+        bpy.context.view_layer.objects.active = self.arm
+        bpy.ops.object.mode_set(mode="EDIT")
+        ok = ad.edit_bones.new("DEF-upper_arm.L")
+        ok.head, ok.tail = (0, 0, 0.8), (0.1, 0, 0.8)
+        bad = ad.edit_bones.new("DEF-breast.L")
+        bad.head, bad.tail = (0, 0, 0.7), (0, 0, 1.4)   # 0.7H 跨半身
+        bpy.ops.object.mode_set(mode="OBJECT")
+
+    def tearDown(self):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+
+    def test_suspect_bone_not_drawn(self):
+        sticks, joints = bind_views._bone_overlay(self.arm, ["DEF-upper_arm.L", "DEF-breast.L"])
+        names = [n for n, _ in sticks]
+        self.assertEqual(names, ["DEF-upper_arm.L"], "跨半身的废骨不能画，否则整张图是一团交叉线")

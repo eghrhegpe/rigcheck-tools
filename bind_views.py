@@ -114,6 +114,34 @@ def _paint_heat(objs, posed, rest, vmax_mm):
 
 
 
+
+def _blend_passes(body_png, bone_png, out_png, bg=(0.96, 0.96, 0.97)):
+    """两遍合成的唯一理由：Workbench 的 show_xray/xray_alpha 是**全局**的，
+    一开连骨架都变 25% 透明，叠在 25% 的皮上就是「什么都看不见」。
+    所以人体一遍（半透、透明底）+ 骨架一遍（不透明、透明底），再按 alpha 合成。
+    """
+    import numpy as np
+    a = bpy.data.images.load(body_png)
+    b = bpy.data.images.load(bone_png)
+    w, h = a.size
+    pa = np.array(a.pixels[:], dtype=np.float32).reshape(h, w, 4)
+    pb = np.array(b.pixels[:], dtype=np.float32).reshape(h, w, 4)
+    ab = pb[..., 3:4]
+    rgb = pb[..., :3] * ab + pa[..., :3] * (1.0 - ab)
+    alpha = ab[..., 0] + pa[..., 3] * (1.0 - ab[..., 0])
+    bgv = np.array(bg, dtype=np.float32).reshape(1, 1, 3)
+    rgb = rgb + bgv * (1.0 - alpha[..., None])
+    img = bpy.data.images.new("COMPOSITE", w, h, alpha=False)
+    img.pixels = np.concatenate([np.clip(rgb, 0, 1), np.ones((h, w, 1), np.float32)],
+                                axis=2).ravel()
+    img.filepath_raw = out_png
+    img.file_format = "PNG"
+    img.save()
+    bpy.data.images.remove(a)
+    bpy.data.images.remove(b)
+    bpy.data.images.remove(img)
+
+
 def _bone_overlay(arm, names, radius_mm=None, joint_mm=None):
     """把指定骨画成「棍 + 关节球」，作为渲染里的骨架参照。
 
@@ -124,10 +152,25 @@ def _bone_overlay(arm, names, radius_mm=None, joint_mm=None):
     """
     # 尺寸按身高定：1m 高的件用 6mm 棍、13mm 球；写死 3.5mm 在 1m 模型上等于一根头发。
     h = max((arm.dimensions.z, 1e-3))
-    radius_mm = radius_mm if radius_mm is not None else max(4.0, h * 6.0)
+    radius_mm = radius_mm if radius_mm is not None else max(6.0, h * 8.0)
     joint_mm = joint_mm if joint_mm is not None else radius_mm * 2.2
     rgb = (0.05, 0.95, 0.85)   # 青绿：和热力的 蓝→黄→红 拉开，不抢读数
     sticks, joints = [], []
+    # 这份 rig 有一批「跨半身」的废骨（实测 6 件全中：shoulder 0.74~0.78H、
+    # breast 0.69~0.73H、pelvis 0.54~0.58H），照画就是一团交叉线，把真骨架糊掉。
+    # 它们也带权重（G4 里 breast.R 占 7.2%），所以只跳过显示、不删骨。
+    suspect = []
+    for name in list(names):
+        b = arm.data.bones.get(name)
+        if b is None:
+            continue
+        if h > 0 and b.length / h > 0.35:
+            suspect.append((name, b.length / h))
+            names = [x for x in names if x != name]
+        elif b.length < 0.005:
+            names = [x for x in names if x != name]
+    for name, ratio in suspect:
+        print("BONE_SUSPECT %-22s %.2fH（跨半身，不画）" % (name, ratio))
     mat = bpy.data.materials.new("BONE_OVERLAY")
     mat.diffuse_color = rgb + (1.0,)
     for i, name in enumerate(names):
@@ -328,7 +371,10 @@ def main(argv=None) -> int:
     bones_opt = o.get("bones")
     overlay = ([], [])
     if bones_opt:
-        names = [b.strip() for b in str(bones_opt).split(",") if b.strip()]
+        if str(bones_opt).strip() == "all":
+            names = [b.name for b in arm.data.bones if b.name.startswith("DEF-")]
+        else:
+            names = [b.strip() for b in str(bones_opt).split(",") if b.strip()]
         overlay = _bone_overlay(arm, names)
         print("BONES overlay %d 根" % (len(overlay[0])))
 
@@ -378,8 +424,31 @@ def main(argv=None) -> int:
                 pd = pd.normalized() if pd.length > 1e-9 else Vector((0, 0, 1))
                 _place_overlay(overlay[0], overlay[1], arm, pd, push=dist * 0.02)
             path = os.path.join(outdir, "tiles", "%s_%s_%s.png" % (tag, state, v))
-            sc.render.filepath = path
-            bpy.ops.render.render(write_still=True)
+            if o.get("xray") and bones_opt:
+                body_p = path.replace(".png", "_body.png")
+                bone_p = path.replace(".png", "_bone.png")
+                sc.render.film_transparent = True
+                for m in meshes:
+                    m.hide_render = False
+                for _, ob in overlay[0] + overlay[1]:
+                    ob.hide_render = True
+                sc.display.shading.show_xray = True
+                sc.render.filepath = body_p
+                bpy.ops.render.render(write_still=True)
+                for m in meshes:
+                    m.hide_render = True
+                for _, ob in overlay[0] + overlay[1]:
+                    ob.hide_render = False
+                sc.display.shading.show_xray = False   # 骨架必须不透明，否则等于没画
+                sc.render.filepath = bone_p
+                bpy.ops.render.render(write_still=True)
+                _blend_passes(body_p, bone_p, path)
+                for m in meshes:
+                    m.hide_render = False
+                sc.render.film_transparent = False
+            else:
+                sc.render.filepath = path
+                bpy.ops.render.render(write_still=True)
             tiles[v] = path
         doc["rows"].append({"state": state, "bone": bones, "deg": ax if bones else None,
                             "az": az if bones else None, "read": read, "tiles": tiles})
