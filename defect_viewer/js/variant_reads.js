@@ -1,6 +1,7 @@
 /* 变体读数、局部重绘候选的呈现。 */
 import { esc, stemOf } from './util.js';
 import { cachedJson } from './cache.js';
+import { diffWorse } from './diff_rev.js';
 import { BAND5, BAND_EDGES, FLAG_NAME, flagCodeOf, partActionOf, PART_ACTION_LABELS, partActionWeight } from './configs.js';
 
 const FRESH_MARK = { stale: '旧件读数', missing: '源件丢失', unpinned: '无指纹', rev_skew: '旧判据读数' };
@@ -94,9 +95,11 @@ export function createVariantReads(ctx) {
     const diffs = await Promise.all((pm.diffs || []).slice(0, 6).map(async d => {
       const dd = await cachedJson('partjson', d.file, d.file);
       if (!dd) return `<div class="irep">⚠ Δ JSON 打不开：${esc(d.file)}</div>`;
+      const staleSet = new Set(diffWorse(dd).stale);
       const trs = (dd.metrics || []).map(m =>
-        `<tr><td>${esc(m.label)}</td><td>${m.a ?? '—'}</td><td>${m.b ?? '—'}</td>
-         <td style="color:${m.worse ? '#ff8c42' : 'var(--dim)'}">${m.delta > 0 ? '+' : ''}${m.delta ?? ''}</td></tr>`).join('');
+        `<tr><td>${esc(m.label)}${staleSet.has(m.key) ? ' <small style="color:var(--dim)">（口径已换，勿比）</small>' : ''}</td>
+         <td>${m.a ?? '—'}</td><td>${m.b ?? '—'}</td>
+         <td style="color:${m.worse && !staleSet.has(m.key) ? '#ff8c42' : 'var(--dim)'}">${m.delta > 0 ? '+' : ''}${m.delta ?? ''}</td></tr>`).join('');
       return `<details><summary style="cursor:pointer;font-size:11px;color:var(--muted)">${esc(stemOf(d.a))} ↔ ${esc(stemOf(d.b))}
           ${dd.same_topology ? '<span class="bg" style="color:#7bd88f">同拓扑</span>' : ''}
           ${dd.axes_swapped ? '<span class="bg warn">⚠ 轴互换嫌疑</span>' : ''}</summary>
@@ -222,10 +225,13 @@ export function createVariantReads(ctx) {
         items.push(`<div class="guide" style="margin-top:4px">⚖ 件数 ${va.parts.length} vs ${vb.parts.length}：
           <b>设计级变体</b>（119 §五：缺件只在多变体对比里现形）——逐件页并排看件清单，确认是省件还是缺件。</div>`);
       }
-      const worse = (dd.metrics || []).filter(m => m.worse);
+      const { worse, stale } = diffWorse(dd);
       if (worse.length) {
         items.push(`<div style="color:var(--dim); font-size:11px; margin-top:4px">⚖ 拓扑级：${worse.map(m => esc(m.label) + ' ' + (m.delta > 0 ? '+' : '') + m.delta).join('、')}
           → ${dd.same_topology ? '同拓扑下比焊接健康，恶化侧优先淘汰' : '拓扑不同，别逐行硬比，看件清单趋势'}</div>`);
+      }
+      if (stale.length) {
+        items.push(`<div style="color:var(--dim);font-size:11px">⚖ ${stale.length} 项换了口径（薄片块=按厚度重算），这份旧 Δ 不比它们。</div>`);
       }
       if (va && vb && va.parts && vb.parts) {
         const [pa, pb] = [va, vb].map(r => {
