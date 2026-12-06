@@ -20,13 +20,19 @@ def _fmt_ratio(r: float) -> str:
     return f"{r:,.0f}"
 
 
-def fit_obj(path: str, bones: int | None = None, intent: str = "bind"):
-    """OBJ：纯 Python（复用 obj_peek 的解析与焊接模拟）。返回 (rows, verdict)。"""
+def fit_obj(path: str, bones: int | None = None, intent: str = "bind", readout: dict | None = None):
+    """OBJ：纯 Python（复用 obj_peek 的解析与焊接模拟）。返回 (rows, verdict)。
+
+    readout 是 s3gate 已算好的共享读数：{"peek": obj_peek.peek(...), "parts": part_peek.analyze(...)}。
+    给了就只消费，不再重复解析；单独跑 rigfit 时可省略，行为与旧版一致。
+    """
     from obj_peek import peek
     from rigcheck_util import (BUDGET_TIERS, BONES_MIN, _ratio_band, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT,
                                S3_COMPONENT_GATE, S3_WELDED_OK_GATE, face_pressure)
 
-    p = peek(path)
+    p = (readout or {}).get("peek")
+    if p is None:
+        p = peek(path)
     tri = p["tri_equiv"]
     rows, worst = [], "OK"
 
@@ -149,8 +155,10 @@ def fit_obj(path: str, bones: int | None = None, intent: str = "bind"):
 
     # ⑨ 逐件健康（part_peek 已判：薄壳/负体积/碎/开壳/非流形，按件汇总）
     try:
-        import part_peek
-        pa = part_peek.analyze(path)
+        pa = (readout or {}).get("parts")
+        if pa is None:
+            import part_peek
+            pa = part_peek.analyze(path)
         ps = pa.get("parts", [])
         sus = [q for q in ps if q.get("suspect")]
         if sus:
@@ -225,10 +233,11 @@ def fit_glb(path: str, tier: str = "pc"):
     return rows, worst, head
 
 
-def fit(path: str, bones: int | None = None, tier: str = "pc", intent: str = "bind"):
+def fit(path: str, bones: int | None = None, tier: str = "pc", intent: str = "bind",
+        readout: dict | None = None):
     ext = os.path.splitext(path)[1].lower()
     if ext == ".obj":
-        return fit_obj(path, bones, intent)
+        return fit_obj(path, bones, intent, readout=readout)
     if ext == ".glb":
         return fit_glb(path, tier)
     if ext == ".blend":

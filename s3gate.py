@@ -132,7 +132,8 @@ def gate_obj(path, intent="bind"):
 
     # ④ rigfit 直搬（预算/面骨比/翻面/材质/朝向/关节带；焊接/UV/逐件三行已由 ①②③ 出，跳过防重复）
     import rigfit
-    rows, _verdict, _head = rigfit.fit(path, intent=intent)
+    # 2026-12-06：pk/pa 已经在上面算过，直接共享给 rigfit；别让 ⑨ 逐件健康再解析一遍。
+    rows, _verdict, _head = rigfit.fit(path, intent=intent, readout={"peek": pk, "parts": pa})
     _skip = {"焊接", "UV", "逐件健康"}
     _code = {"面数": "TRI_BUDGET", "面骨比": "FACE_BONE_RATIO", "翻面/薄片": "FLIP_SHEET",
              "材质": "MTL_MISSING", "朝向": "FACING", "关节带": "JOINT_LOOPS"}
