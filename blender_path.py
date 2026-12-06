@@ -21,6 +21,13 @@ from pathlib import Path
 _ENV = ("RIGCHECK_BLENDER", "BLENDER_EXE")
 _WIN_ROOTS = (Path(r"C:\Program Files\Blender Foundation"),
               Path(r"C:\Program Files\Blender"))
+# 用户自解压位（2026-12-06 加）：云主机/无 root 的机器常把 Blender 解到 ~/opt，
+# 不在 PATH 也不在 /usr/bin。此前 try_find() 只认 PATH + 四个固定位 → 本机明明有
+# /home/user/opt/blender-5.2.5-linux-x64/blender，却被报「找不到 blender」，
+# 整条 deliver 只能靠静态单测（连拆件闸真跑都被这条挡住）。
+_OPT_PATTERNS = ("opt/blender*/blender", "blender*/blender", "opt/Blender*/blender")
+_OPT_ROOTS = (Path("/opt"),)
+
 # 公开分发要跨平台：mac/Linux 常见安装位。有 PATH 优先走 PATH（shutil.which）。
 _OTHER = (Path("/Applications/Blender.app/Contents/MacOS/Blender"),
           Path("/usr/bin/blender"),
@@ -34,6 +41,27 @@ def _ver_key(p: Path):
     return tuple(int(x) for x in nums) if nums else (-1,)
 
 
+def _dir_version(name: str):
+    """'blender-5.2.5-linux-x64' → (5, 2, 5)。解析不出数字的垫底 (-1,)。
+
+    不复用 _ver_key：那个是全数字段（x64 的 64 会被当成版本段），
+    这里专给 `blender-<ver>-<platform>` 命名用，只取前三段。
+    """
+    m = re.search(r"(\d+)\.(\d+)(?:\.(\d+))?", name)
+    return tuple(int(x) for x in m.groups(default="0")) if m else (-1,)
+
+
+def _opt_cands():
+    """~ /opt 下的自解压安装（不在 PATH 也能认），版本高的优先。"""
+    out = []
+    for pat in _OPT_PATTERNS:
+        out += [p for p in Path.home().glob(pat) if p.is_file()]
+    for root in _OPT_ROOTS:
+        for pat in _OPT_PATTERNS:
+            out += [p for p in root.glob(pat) if p.is_file()]
+    return sorted(out, key=lambda p: _dir_version(p.parent.name), reverse=True)
+
+
 def try_find():
     """找到返回路径，找不到返回 None（给「环境缺失要降级成 SKIP」的调用方）。"""
     for key in _ENV:
@@ -43,7 +71,7 @@ def try_find():
     w = shutil.which("blender") or shutil.which("blender.exe")
     if w:
         return w
-    cands = []
+    cands = _opt_cands()
     for root in _WIN_ROOTS:
         if root.exists():
             # R38-F60：字典序 reverse 排序在两位数小版本上选错（"4.9" > "4.10"），

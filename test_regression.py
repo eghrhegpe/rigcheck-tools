@@ -1285,6 +1285,21 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         self.assertLess(blender_path._ver_key(Path("C:/x/Blender/blender")),
                         blender_path._ver_key(c410))
 
+    # ---- 2026-12-06：~/opt 自解压安装要认（本机就栽在这） ----
+    def test_blender_path_user_opt(self):
+        """`blender-5.2.5-linux-x64` 这类目录名要解析成 (5,2,5)，x64 的 64 不算版本段。
+
+        背景：云主机把 Blender 解到 ~/opt，不在 PATH、不在 /usr/bin，try_find() 全瞎 →
+        整套 deliver/拆件闸只能静态验证，误报「本机无 blender」。
+        """
+        import blender_path
+        self.assertEqual(blender_path._dir_version("blender-5.2.5-linux-x64"), (5, 2, 5))
+        self.assertEqual(blender_path._dir_version("Blender-4.10"), (4, 10, 0))
+        self.assertEqual(blender_path._dir_version("blender"), (-1,))
+        # 版本高的排前面（5.2.5 > 4.10，字典序会判反）
+        self.assertGreater(blender_path._dir_version("blender-5.2.5-linux-x64"),
+                           blender_path._dir_version("blender-4.10-linux-x64"))
+
     # ---- F29：docs_meta 写回保留原行尾 ----
     def test_docs_meta_write_preserves_eol(self):
         t = self._src("docs_meta.py")
