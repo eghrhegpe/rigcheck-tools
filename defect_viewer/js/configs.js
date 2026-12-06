@@ -51,7 +51,7 @@ export const R_TAB_SPECS = [
 export const UV_TAB_SPECS = [
   { key: 'read',    testid: 'vw-uv-tab-read',    panel: 'uvViewRead',    label: '判读' },
   { key: 'bridge',  testid: 'vw-uv-tab-bridge',  panel: 'uvViewBridge',  label: 'S3.5 桥接' },
-  { key: 'area',    testid: 'vw-uv-tab-area',    panel: 'uvViewArea',    label: '源选版' },
+  { key: 'area',    testid: 'vw-uv-tab-area',    panel: 'uvViewArea',    label: '选版' },
   { key: 'locate',  testid: 'vw-uv-tab-locate',  panel: 'uvViewLocate',  label: '定位' },
   { key: 'texture', testid: 'vw-uv-tab-texture', panel: 'uvViewTexture', label: 'S5 贴图' },
 ];

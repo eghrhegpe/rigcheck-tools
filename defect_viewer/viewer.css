@@ -819,6 +819,21 @@
   .uv-resbar-i:focus-visible { outline:2px solid #49b7d1; outline-offset:2px; }
   .uv-resbar-branch { font-size:10px; color:var(--dim); border-left:1px solid var(--line);
     padding-left:8px; cursor:help; }
+  /* 12-06：判读页只显示当前选版——选版表归源选版，不再在判读首页并排列全部产物。 */
+  .uv-read-current { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:0 0 10px;
+    padding:7px 10px; border:1px solid var(--line); border-radius:7px; background:#101c26; font-size:11px; }
+  .uv-read-current .uv-rc-l { color:var(--dim); font-size:10px; letter-spacing:.04em; }
+  .uv-read-current b { color:var(--tx); font-size:12px; font-weight:600; }
+  .uv-read-current .dim { flex:1 1 260px; min-width:180px; }
+  .uv-read-current button { font:inherit; font-size:11px; padding:3px 9px; border-radius:5px;
+    border:1px solid #2b6b4f; background:#12251d; color:#7fd6a5; cursor:pointer; }
+  .uv-read-current button:hover { border-color:#49b7d1; color:#8fe3ff; }
+  .uv-read-current button:focus-visible { outline:2px solid #49b7d1; outline-offset:2px; }
+  .uv-threeq-pick { margin:0 0 16px; }
+  .uv-threeq-pick [data-pick] { font:inherit; font-size:10px; padding:2px 7px; border-radius:4px;
+    border:1px solid #2b6b4f; background:#12251d; color:#7fd6a5; cursor:pointer; }
+  .uv-threeq-pick [data-pick]:hover { border-color:#49b7d1; color:#8fe3ff; }
+  .uv-threeq-pick [data-pick]:focus-visible { outline:2px solid #49b7d1; outline-offset:2px; }
   /* 12-04 P0：UV 判读就地 3D——借形变页单例 #viewport，宿主 flex 列（#viewport 靠 flex:1 取高）。 */
   .uv3d-host { display:flex; flex-direction:column; height:clamp(420px, calc(100vh - 330px), 820px);
     margin:0 0 14px; border:1px solid var(--line); border-radius:9px; overflow:hidden; background:#0b1018; }

@@ -242,6 +242,38 @@ export function createUvPane(ctx) {
     </section>`;
   }
 
+  /* GLB 三问读数件选版（2026-12-06）：S3.5 的顺序是「先定产物，再判这一版」。
+     判读页只显示当前选中件；全服装 GLB 读数横比表归源选版，别在判读首页并排列所有产物。
+     表行/按钮都锁 _uvManual，避免自动退指针件把用户刚选的版弹回去（195 的坑）。 */
+  function renderThreeqPicker(rows, outfit) {
+    if (!rows.length) return '';
+    const want = (glbStemOf(ctx.curAsset()) || '').toLowerCase();
+    const stemOf = x => (x.file || '').split('/').pop().replace(/\.glb$/i, '').toLowerCase();
+    const isPtr = x => !!want && stemOf(x) === want;
+    const bodyRows = rows.map((x, i) => {
+      const s = x.island_density || {};
+      const cc = UV_CODE_CLASS[x.verdict_code] || 'warn';
+      return `<tr data-testid="vw-uv-row" data-i="${i}" class="${i === _uvSel ? 'on' : ''}" tabindex="0"
+          aria-label="${esc(x.file || '')} 的 UV 读数，主判词 ${esc(x.verdict_code || '')}，回车选为判读件">
+        <td>${esc(x.file || '?')}${isPtr(x) ? ' <b>指针</b>' : ''}</td>
+        <td>${x.uv_islands ?? '—'}</td><td>${s.median ?? '—'}</td>
+        <td>${s.blurred_lt500 ?? '—'}（${s.blur_area_pct ?? '—'}%）</td>
+        <td>${s.worst_major ?? '—'}</td>
+        <td>${x.tex_desc && x.tex_desc !== '无' ? `${esc(x.tex_desc)} ×${x.textures ?? 1}` : '无'}</td>
+        <td>${x.materials}</td><td>${x.vram_mb ?? '—'}</td>
+        <td class="code ${cc}">${esc(x.verdict_code || '—')}</td>
+        <td>${i === _uvSel ? '<b>当前判读</b>' : '<button type="button" data-pick="' + i + '">判读这版</button>'}</td></tr>`;
+    }).join('');
+    return `<section class="uv-threeq-pick" data-testid="vw-uv-threeq-pick">
+      <h4>GLB 三问读数件 · 先选版再判读 <span class="dim">${esc(outfit || '全服装')} · ${rows.length} 版</span></h4>
+      <div class="uv-objsrc-note">这里才是选版入口：定下这版 UV 产物，判读页只读它。不同产物的拓扑/展 UV 方式不同，并排数字不是同一把尺。</div>
+      <table class="pt uv-tbl" data-testid="vw-uv-table"><tr>
+        <th>读数件</th><th>岛</th><th>岛级 median</th><th>低密度岛（占表面）</th><th>大岛最糊</th>
+        <th>贴图</th><th>材质</th><th>显存 MB</th><th>主判词</th><th>操作</th></tr>
+        ${bodyRows}</table>
+    </section>`;
+  }
+
   /* 缺图 onerror + 面积预算版切换：PNG 不进库，主流程与「无 GLB 三问」早退分支共用。
      12-04 五 tab 后调用方传的是各 tabpanel 的 body，函数本身不关心容器是谁。 */
   function bindUvExtras(body) {
@@ -292,7 +324,7 @@ export function createUvPane(ctx) {
       <button type="button" class="uv-resbar-i ${cls}" data-gototab="bridge" data-testid="vw-uv-resbar-s35"
         title="切到 S3.5 桥接 tab 看逐项检查">S3.5 桥接 <b>${esc(s35Txt)}</b> →</button>
       <button type="button" class="uv-resbar-i ${nArea ? 'ok' : 'off'}" data-gototab="area"
-        data-testid="vw-uv-resbar-area" title="切到源选版 tab 看面积预算图与 uv_peek 源读数">源选版 <b>${nArea ? nArea + ' 份面积预算' : '无面积预算'}</b> →</button>
+        data-testid="vw-uv-resbar-area" title="切到选版 tab 看 GLB 三问读数件、面积预算图与 uv_peek 源读数">选版 <b>${nArea ? nArea + ' 份面积预算' : '无面积预算'}</b> →</button>
       <button type="button" class="uv-resbar-i" data-open-uv3d="1" data-testid="vw-uv-resbar-3d"
         title="就地借单例视口展开白模 3D，自动加载当前服装/生成源下的智能 UV OBJ 并切 UV 密度模式；可转可看 2D 岛联动，不跳变体页">3D 密度预览 →</button>
       <span class="uv-resbar-branch" data-testid="vw-uv-branch-note"
@@ -336,7 +368,7 @@ export function createUvPane(ctx) {
     const rs0 = uv.reports || [];
     // 2026-12-04 归口改按读数字段（util.uvReadKind），不再按 file 后缀/rev：
     // 4Kpbr 旧读数 file=.obj 却带贴图、智能UV 是 .glb 却 textures=0——后缀与内容早已脱钩。
-    // 三问字段齐的（贴图/密度/rev）进判读横比表，只有 vt/岛数的 uv_peek 源读数归源选版。
+    // 三问字段齐的（贴图/密度/rev）进判读件表，只有 vt/岛数的 uv_peek 源读数归源选版。
     // error 早退在前：error 时 rs0 未消费，过滤块不执行。
     const threeqAll = rs0.filter(x => uvReadKind(x) === 'threeq');
     const scoped = scopeRows(threeqAll, outfit);
@@ -344,14 +376,14 @@ export function createUvPane(ctx) {
     const skipped = rs0.length - threeqAll.length;
     // 必须拼进 body.innerHTML 模板：insertAdjacentHTML 插入的内容会被随后的整体赋值冲掉（12-04 CDP 实测）。
     const skipNote = (skipped
-      ? `<div class="irep">另有 ${skipped} 份 uv_peek 源读数（只有岛数/vt，无贴图与密度字段）收在源选版 tab——不做观感判据。</div>`
+      ? `<div class="irep">另有 ${skipped} 份 uv_peek 源读数（只有岛数/vt，无贴图与密度字段）收在选版 tab——不做观感判据。</div>`
       : '') + scopeNote(scoped.hidden, '三问读数', outfit, 'vw-uv-hidden-threeq');
     // S3.5 桥接与面积预算各有独立 tab：即使无 GLB 三问，也照常渲染（OBJ 源选版不依赖 GLB 读数）
     const s35 = await renderS35Bridge(dir, rs);
     bridge.innerHTML = s35.html;
-    area.innerHTML = renderAreaBudgets(uv, outfit) + renderObjSources(uv, outfit);
-    bindUvExtras(area);   // 面积预算缺图 onerror / 版切换（PNG 不进库）
     if (!rs.length) {
+      area.innerHTML = renderAreaBudgets(uv, outfit) + renderObjSources(uv, outfit);
+      bindUvExtras(area);   // 面积预算缺图 onerror / 版切换（PNG 不进库）
       body.innerHTML = `${resourceBar(s35, uv, outfit)}${skipNote}<div class="guide">当前服装「${esc(outfit || '未选')}」尚无三问读数（有贴图/密度字段的 GLB 读数）。登记：<br>
       <code>python _rigcheck\\variant_scan.py --asset "${dir}"</code>（认 files.glb 指针跑 glb_uv_peek --json）<br>
       白模/零 UV 件属正常形态——单网格走 S3.5a 网页 Smart UV，拆分件直接 S3.5b（602/730）；本页等带贴图 GLB 交付件。</div>`;
@@ -383,6 +415,9 @@ export function createUvPane(ctx) {
       _uvSel = i >= 0 ? i : 0;
     }
     const r = rs[_uvSel];
+    // 选版表归源选版：判读页只读当前这一版，避免把「先选产物」反转成「先横比全部产物」。
+    area.innerHTML = renderThreeqPicker(rs, outfit) + renderAreaBudgets(uv, outfit) + renderObjSources(uv, outfit);
+    bindUvExtras(area);
     const ptrRow = rs.find(isPtr);
     const switched = want && !isPtr(r) && !!ptrRow;   // 自动从指针件切走的场合必须披露
     const revBad = !!UV_REV_EXPECT && (r.rev || '') !== UV_REV_EXPECT;
@@ -429,6 +464,11 @@ export function createUvPane(ctx) {
     body.innerHTML =
       `${resourceBar(s35, uv, outfit)}
      ${skipNote}
+     <div class="uv-read-current" data-testid="vw-uv-current">
+       <span class="uv-rc-l">判读件</span><b>${esc(stemOf(r))}.glb</b>${isPtr(r) ? ' <span class="bg">指针</span>' : ''}
+       <span class="dim">本服装 ${rs.length} 版 GLB 读数在「选版」选；判读页只读这一版</span>
+       <button type="button" data-testid="vw-uv-goto-source">换版 →</button>
+     </div>
      <div class="uv-verdict" data-testid="vw-uv-verdict">
        <span class="uv-chip ${UV_CODE_CLASS[r.verdict_code] || 'warn'}">${esc(r.verdict_code || '—')}</span>
        <span class="uv-verdict-text">${esc(r.verdict || '—')}</span>
@@ -451,27 +491,11 @@ export function createUvPane(ctx) {
          <div class="uv-3d-note" id="uv3dNote" data-testid="vw-uv-3d-note" hidden></div>
        </div>
        <div class="uv-3d-foot">颜色取本件岛分色图（与 ② 的 2D 图同档同色），几何与数字同读一份交付 GLB——
-         点表行换件、点圆点跳定位。${Object.entries(UV_HOT_LEGEND).map(([k, v]) =>
+         换版去「选版」、点圆点跳定位。${Object.entries(UV_HOT_LEGEND).map(([k, v]) =>
            `<i style="background:${UV_HOT_COLORS[k]}"></i>${esc(v)}`).join('')}</div>
      </section>
      <div class="uv-read-data">${blocks}</div>
      </div>
-     <table class="pt uv-tbl" data-testid="vw-uv-table"><tr>
-       <th>读数件</th><th>岛</th><th>岛级 median</th><th>低密度岛（占表面）</th><th>大岛最糊</th>
-       <th>贴图</th><th>材质</th><th>显存 MB</th><th>主判词</th></tr>
-       ${rs.map((x, i) => {
-        const s = x.island_density || {};
-        const cc = UV_CODE_CLASS[x.verdict_code] || 'warn';
-        return `<tr data-testid="vw-uv-row" data-i="${i}" class="${i === _uvSel ? 'on' : ''}" tabindex="0"
-            aria-label="${esc(x.file || '')} 的 UV 读数，主判词 ${esc(x.verdict_code || '')}">
-          <td>${esc(x.file || '?')}${isPtr(x) ? ' <b>指针</b>' : ''}</td>
-          <td>${x.uv_islands ?? '—'}</td><td>${s.median ?? '—'}</td>
-          <td>${s.blurred_lt500 ?? '—'}（${s.blur_area_pct ?? '—'}%）</td>
-          <td>${s.worst_major ?? '—'}</td>
-          <td>${x.tex_desc && x.tex_desc !== '无' ? `${esc(x.tex_desc)} ×${x.textures ?? 1}` : '无'}</td>
-          <td>${x.materials}</td><td>${x.vram_mb ?? '—'}</td>
-          <td class="code ${cc}">${esc(x.verdict_code || '—')}</td></tr>`; }).join('')}
-     </table>
      ${(() => {
         /* 195：大预览的归属必须自证。它画的是「当前 defect 数据」，与上方三问块（/api/uv 读数）不同源，
            旧文案只写「连通块≠UV岛」却没说这份数据是谁的——与 docs/193 治的「形变界面跨资产误读窗口」同族。 */
@@ -525,10 +549,20 @@ export function createUvPane(ctx) {
         }
       };
     });
-    body.querySelectorAll('[data-testid="vw-uv-row"]').forEach(tr => {
-      const pick = () => { _uvSel = +tr.dataset.i; _uvManual = { dir, stem: stemOf(rs[_uvSel]) }; renderUVPane(); };
-      tr.onclick = pick;
-      tr.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } };
+    const pickReadRow = tr => {
+      _uvSel = +tr.dataset.i;
+      _uvManual = { dir, stem: stemOf(rs[_uvSel]) };
+      renderUVPane();
+      ctx.setUvTab?.('read');
+    };
+    area.querySelectorAll('[data-testid="vw-uv-row"]').forEach(tr => {
+      tr.onclick = () => pickReadRow(tr);
+      tr.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickReadRow(tr); } };
+      const b = tr.querySelector('[data-pick]');
+      if (b) b.onclick = e => { e.stopPropagation(); pickReadRow(tr); };
+    });
+    body.querySelectorAll('[data-testid="vw-uv-goto-source"]').forEach(b => {
+      b.onclick = () => ctx.setUvTab?.('area');
     });
     // 3D 卡上的岛号按钮：WebGL 圆点拾取属增强，键盘/脚本走这条稳定的 DOM 路径跳定位。
     body.querySelectorAll('[data-testid="vw-uv-3d-jump"]').forEach(b => {
