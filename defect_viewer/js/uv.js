@@ -528,7 +528,8 @@ export function createUvPane(ctx) {
          <div class="uv-map-note uv-map-missing" hidden>岛分色图不在盘，密度数字仍可读。</div>
          <div class="uv-map-note">${r.uvmap_note ? '⚠ ' + esc(r.uvmap_note) + '。' : ''}
            这张图按<b>岛级密度</b>上色，不是贴图内容；颜色越暖，贴上去越容易糊。</div>`
-        : '');
+        : `<div class="uv-map-note uv-map-missing" data-testid="vw-uv-map-absent">没有岛分色图（PNG 不进库是常态，换机器尤其如此）——
+           <b>不是「本资产没有密度读数」</b>。要目检就重跑带 <code>--uvmap</code> 的那条命令。</div>`);
       const actionable = !['PASS', 'OK', 'SAMPLE_OK', 'SAMPLE_FORBIDDEN'].includes(c.code);
       return `<section class="uv-q ${cls}" data-testid="${q.testid}">
       <div class="uv-q-head">
