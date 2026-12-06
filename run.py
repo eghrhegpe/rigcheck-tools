@@ -843,6 +843,8 @@ def cmd_cover(a) -> int:
         argv += ["--radius", str(a.radius)]
     if getattr(a, "isolate", None):
         argv += ["--isolate", a.isolate]
+    if getattr(a, "strict", False):
+        argv += ["--strict"]
     p = run_blender(_script("bone_cover"), argv, blend=a.blend,
                     keep=("COVER ",), verbose=a.verbose)
     return min(p.returncode, 1) if p.returncode < 2 else p.returncode
@@ -2498,7 +2500,7 @@ def cmd_doctor(a) -> int:
     return 0
 
 
-def _run_flowcheck(asset=None) -> int:
+def _run_flowcheck(asset=None, extra_args=None) -> int:
     """flowcheck 是**单资产**体检：它取「目录内第一个 OBJ / 绑定成品里的 GLB」，
     拿全树当 target 会把 A 的 OBJ 和 B 的 GLB 串在一起判，结果没有意义。
 
@@ -2521,16 +2523,19 @@ def _run_flowcheck(asset=None) -> int:
         print("       └ 指定后才会查：run.py doctor . --asset <资产目录名>")
         return 0
     import flowcheck
-    return flowcheck.main([str(target)])
+    return flowcheck.main([str(target)] + list(extra_args or []))
 
 
 def cmd_flowcheck(a) -> int:
     """R21-F5：flowcheck 此前是孤儿命令（脚本在、doctor 进程内调用，但 run.py 子命令表没有，
     按文档跑 `run.py flowcheck .` 直接 invalid choice）。顶层入口复用同一实现；
-    显式指错路径应报错而不是静默 SKIP（SKIP 只属于 doctor 未给 --asset 的场合）。"""
+    显式指错路径应报错而不是静默 SKIP（SKIP 只属于 doctor 未给 --asset 的场合）。
+    R46-F22：`--json` 此前只在 flowcheck.py 自身支持、run.py 入口被截断（机读通道接不进闸门），
+    现在透传——落盘路径仍归 flowcheck 解析，本函数只转发参数。"""
     if not Path(a.asset).exists():
         _die(f"找不到资产目录：{a.asset}")
-    return _run_flowcheck(a.asset)
+    extra = ["--json", a.json_out] if getattr(a, "json_out", None) else []
+    return _run_flowcheck(a.asset, extra_args=extra)
 
 
 def _run_backup(dry: bool = False) -> int:
@@ -3787,6 +3792,9 @@ def main(argv=None) -> int:
     bc.add_argument("--bins", type=int, default=0, help="方位桶数（默认 12）")
     bc.add_argument("--radius", type=float, default=None, help="固定半径 mm（默认按骨长自适应）")
     bc.add_argument("--isolate", default=None, help="只判该区间：leg.L / arm.R / hand.L")
+    bc.add_argument("--strict", action="store_true",
+                    help="有 OUT/THIN ⇒ 退出码 3（R46-F20：help 早已承诺但 parser 没注册、cmd 不下传，"
+                         "同族 six 件 inside/weights 都有，补上）")
     bc.set_defaults(func=cmd_cover)
 
     tk = sub.add_parser("task", help="任务卡：现在哪个阶段、卡在哪、下一步跑什么（docs/792）",
@@ -4190,6 +4198,8 @@ def main(argv=None) -> int:
     fc = sub.add_parser("flowcheck", help="单资产 S0–S6 流程完整性体检（抓漏步骤/带病前进；全树请逐个资产跑）",
                         parents=[common])
     fc.add_argument("asset", help="资产目录（单资产：取件策略会抓目录内第一个 OBJ + 绑定成品 DEC 指针 GLB）")
+    fc.add_argument("--json", dest="json_out", default=None,
+                   help="机读读数落盘到指定 json（R46-F22：此前 run.py 入口截断了 flowcheck.py 的 --json，透传后接得进闸门）")
     fc.set_defaults(func=cmd_flowcheck)
 
     ck = sub.add_parser("check", help="跑一个「能落盘读数」的检查脚本，读数固定落 reports/checks/<名字>.json",
