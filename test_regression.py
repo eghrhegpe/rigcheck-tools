@@ -4326,6 +4326,13 @@ class TestSpecGateVerdict(unittest.TestCase):
         finally:
             spec.mismatches_in_text = orig
 
+    def test_readme_index_rows_are_not_drift(self):
+        """README 收录行是「那篇讲了什么」的摘要，必然带历史数字；改一次会被并发重写覆盖。"""
+        import spec
+        txt = "| [`793-x.md`](793-x.md) | G1–G6（8 件/3 材质/0.45） | 现役 |"
+        self.assertNotIn("0.45", spec.strip_index_rows(txt))
+        self.assertIn("正文 split_gate 门限", spec.strip_index_rows("正文 split_gate 门限"))
+
     def test_clean_passes(self):
         import spec
         rc, missing, broken, strict, weak = spec.verdict([self._row()], [])

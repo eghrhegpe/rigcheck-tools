@@ -9,14 +9,17 @@
     run.py archive --list            # 列候选（只读）
     run.py archive <stem> [<stem>]   # git mv 到 legacy/ 并更新 016 行
 
-判定五条全满足才算候选：
+判定六条全满足才算候选：
   ① 不在 rigcheck_tools.TOOLS（没有台账）
   ② 不被 run.py 的 _script() 调（没有子命令入口）
   ③ 没被任何其他脚本 import（不是库）
   ④ 不在 .agents/skills/** 里出现（不是操作路径）
   ⑤ 不被 test_*.py 提及（测试钉住的件移走会红——12-06 实测 arp_headless_patch / crop_turnaround）
+  ⑥ docs 里没有「命令式引用」，且不落在手册段（≤199）/权威文档——否则文档仍在教人跑它，
+     移进 legacy 等于让说明书指向退役件（12-06 实测 14 个候选全部命中此条）
 再加一条硬门槛：必须有 __main__（能被独立跑；纯库本来就不该进这个名单）。
 """
+import functools
 import re
 import subprocess
 import sys
@@ -65,6 +68,35 @@ def _skills_text():
     return " ".join(p.read_text(encoding="utf-8", errors="ignore") for p in base.rglob("*.md"))
 
 
+MANUAL_MAX = 199          # 0–199 是手册/契约段（001 验收判据 / 002 / 003 / 008 / 016 …）
+
+
+def _authority_docs():
+    try:
+        from spec import AUTHORITY
+        return {m["doc"] for m in AUTHORITY.values()}
+    except Exception:
+        return set()
+
+
+@functools.lru_cache(maxsize=None)
+def _docs_ops(stem):
+    """docs 里是否把这个脚本当「操作指令」：命令式引用，或引用落在手册段/权威文档。"""
+    pat = re.compile(r"(?<![A-Za-z0-9_])" + re.escape(stem) + r"(?![A-Za-z0-9_])")
+    cmd = re.compile(r"(?:python|blender)[^\n]{0,60}" + re.escape(stem) + r"\.py")
+    auth = _authority_docs()
+    out = []
+    for d in sorted((ROOT / "docs").glob("*.md")):
+        t = d.read_text(encoding="utf-8", errors="ignore")
+        if not pat.search(t):
+            continue
+        num = d.name[:3]
+        manual = num.isdigit() and int(num) <= MANUAL_MAX
+        if cmd.search(t) or manual or num in auth:
+            out.append(num)
+    return out
+
+
 def _test_text():
     return " ".join(p.read_text(encoding="utf-8", errors="ignore")
                     for p in sorted(HERE.glob("test_*.py")))
@@ -84,6 +116,8 @@ def plan():
             continue
         pat = r"(?<![A-Za-z0-9_])" + re.escape(n) + r"(?![A-Za-z0-9_])"
         if re.search(pat, skills) or re.search(pat, tests):
+            continue
+        if _docs_ops(n):
             continue
         cand.append(n)
     return sorted(cand)

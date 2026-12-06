@@ -108,6 +108,11 @@ def render_md(rows):
     return "\n".join(lines)
 
 
+def strip_index_rows(text: str) -> str:
+    """README 收录表行（`| [编号-标题](…) |`）不参与复述检查：索引摘要在讲「那篇讲了什么」。"""
+    return "\n".join("" if l.startswith("| [`") else l for l in text.splitlines())
+
+
 def hits_in_text(text: str, vals, tool: str) -> list:
     """在一段文本里找「阈值复述」。规则：数字命中 + 同行有判据语义词 + 不在命令行参数位。
 
@@ -238,6 +243,11 @@ def check_drift(rows):
             if num == r["doc"] or num == "795":
                 continue
             s = d.read_text(encoding="utf-8", errors="ignore")
+            if d.name == "README.md":
+                # README 是目录索引，它的收录行是「某篇讲了什么」的摘要，必然复述历史结论。
+                # 拿它当判据表管会死循环：改一次摘要 → 并行会话重写 README 又覆盖回去。
+                # 规则正文在 795，索引摘要不在管辖范围。
+                s = strip_index_rows(s)
             if r["tool"] not in s and "run.py spec" not in s:
                 continue
             hit = hits_in_text(s, vals, r["tool"])
