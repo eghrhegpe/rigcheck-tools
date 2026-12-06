@@ -10,6 +10,10 @@ export const cacheAge = (n, k) => {
 export const clearCaches = () => { for (const n of Object.keys(_CACHES)) delete _CACHES[n]; };
 export const cacheDel = (n, k) => { if (_CACHES[n]) delete _CACHES[n][k]; };
 
+/** HTTP 200 也可能是后端错误信封；这种 payload 不能写进缓存，否则一次抖动会钉死到刷新。 */
+export const isErrorPayload = v => !!v && typeof v === 'object' && !Array.isArray(v)
+  && ((typeof v.error === 'string' && v.error.length > 0) || v.ok === false);
+
 const _PENDING = {};                                                    // {"表名\u0000键": [Promise, 清场函数]}
 export async function cachedJson(n, k, url) {
   const hit = cacheGet(n, k);
@@ -19,7 +23,11 @@ export async function cachedJson(n, k, url) {
   if (inflight) return inflight[0];                                     // 并发首发把同一 URL 各发一遍（CDP 实测 2 次）
   let settle;
   const p = fetchJson(url, { timeout: 15000 }).catch(() => null)
-    .then(v => { if (v) cacheSet(n, k, v); settle && settle(); return v; });
+    .then(v => {
+      if (v && !isErrorPayload(v)) cacheSet(n, k, v);
+      settle && settle();
+      return v;
+    });
   const drop = () => { if (_PENDING[pk] && _PENDING[pk][0] === p) delete _PENDING[pk]; };
   settle = drop;
   _PENDING[pk] = [p, drop];

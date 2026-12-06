@@ -5348,6 +5348,53 @@ class TestViewerPayloadPerf(unittest.TestCase):
                       "贴图接口错误不能写回缓存")
         self.assertIn("--uvmap", uv_js, "岛分色图缺失时页面必须给出重出命令")
 
+    def test_cached_json_skips_error_payloads(self):
+        """HTTP 200 的 {error} / {ok:false} 不能写进前端缓存；下一次必须重新请求。"""
+        cache_js = (HERE / "defect_viewer" / "js" / "cache.js").read_text(encoding="utf-8")
+        self.assertIn("export const isErrorPayload", cache_js)
+        self.assertIn("if (v && !isErrorPayload(v)) cacheSet(n, k, v)", cache_js)
+        self.assertIn("typeof v.error === 'string'", cache_js)
+        app = (HERE / "defect_viewer" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("isErrorPayload", app, "partmap 也要复用同一个错误信封判据")
+        self.assertIn("if (v && !isErrorPayload(v)) cacheSet('partmap', dir, v)", app,
+                      "partmap 的正常 {error: null} 可缓存，错误 {error: 文案} 不可缓存")
+        start = app.index("async function renderRefImg()")
+        block = app[start:app.index("const slot = (role)", start)]
+        self.assertIn("if (g.error)", block, "refimgs 错误信封不能继续读 g.auth")
+
+        import shutil
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("环境无 Node，跳过 cachedJson 行为探针")
+        script = r"""
+import assert from 'node:assert/strict';
+import { pathToFileURL } from 'node:url';
+let calls = 0;
+globalThis.fetch = async () => ({
+  ok: true, status: 200,
+  json: async () => (++calls === 1 || calls === 3 ? { error: 'boom' } : { value: calls }),
+});
+const m = await import(pathToFileURL(process.env.CACHE_JS).href);
+const bad = await m.cachedJson('probe', 'k', 'http://probe');
+assert.equal(bad.error, 'boom');
+assert.equal(m.cacheGet('probe', 'k'), undefined, '错误信封不应留下缓存');
+const good = await m.cachedJson('probe', 'k', 'http://probe');
+assert.deepEqual(good, { value: 2 });
+assert.deepEqual(m.cacheGet('probe', 'k'), { value: 2 });
+await m.cachedJson('probe', 'k', 'http://probe');
+assert.equal(calls, 2, '缓存命中后不应再 fetch');
+const bad2 = await m.cachedJson('probe', 'k2', 'http://probe2');
+assert.equal(bad2.error, 'boom');
+await m.cachedJson('probe', 'k2', 'http://probe2');
+assert.equal(calls, 4, '错误后必须允许重试，不能被 inflight 钉死');
+console.log('cache-error-probe OK');
+"""
+        env = dict(os.environ, CACHE_JS=str(HERE / "defect_viewer" / "js" / "cache.js"))
+        r = subprocess.run([node, "--input-type=module", "-e", script], env=env,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr or r.stdout)
+        self.assertIn("cache-error-probe OK", r.stdout)
+
 
 class TestStatusRefreshSWR(unittest.TestCase):
     """status 过期时先回旧文件、后台只刷一次（docs/1058）。"""

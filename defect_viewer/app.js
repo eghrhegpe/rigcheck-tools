@@ -7,7 +7,7 @@ import { esc, fmtMm, boneName, TOGGLE_IDS, D_MODES, when, normalizeD, emptyD, de
   boneAxisHtml, seamSlipHtml, glbGateBriefHtml } from './js/util.js';
 import { createStage } from './js/stage3d.js';
 import { createPageTabHost } from './js/page_tabs.js';
-import { cacheGet, cacheSet, cacheAge, clearCaches, cacheDel, cachedJson } from './js/cache.js';
+import { cacheGet, cacheSet, cacheAge, clearCaches, cacheDel, cachedJson, isErrorPayload } from './js/cache.js';
 import { fetchJson } from './js/fetch_json.js';
 import { STAGE_MIN, STAGE_CMD, PANESET, PAGE_META, D_TAB_SPECS, D_TAB_BY_KEY,
   V_TAB_SPECS, V_TABS, V_TAB_BY_KEY, VMIRROR, ROLE_LABEL, REF_ORDER, BAND5, BAND_EDGES,
@@ -997,6 +997,7 @@ async function renderRefImg() {
   const age = cacheAge('refimgs', dir);
   if (age) paintStamp(age);   // 时点进底栏 badge；页内 stamp 已隐藏（资产名 = 顶栏单一事实源）
   if (!g) { grid.innerHTML = '<div class="irep">⚠ 参考图接口不可达。</div>'; return; }
+  if (g.error) { grid.innerHTML = `<div class="irep">⚠ 参考图接口失败：${esc(g.error)}</div>`; return; }
   const outfits = Object.keys(g.auth || {});
 // 参考图只认顶栏当前服装，不再自己猜。
   const active = curOutfit || null;
@@ -1071,7 +1072,11 @@ async function partmap(dir) {
   if (!dir) return null;
   if (!cacheGet('partmap', dir)) cacheSet('partmap', dir,
     fetchJson('/api/partmap?dir=' + encodeURIComponent(dir), { timeout: 15000 })
-      .then(v => { cacheSet('partmap', dir, v); return v; })
+      .then(v => {
+        if (v && !isErrorPayload(v)) cacheSet('partmap', dir, v);
+        else cacheDel('partmap', dir);
+        return v;
+      })
       .catch(e => { vlog('partmap ' + dir, false, e); cacheDel('partmap', dir); return { error: String(e) }; }));
   return cacheGet('partmap', dir);
 }
@@ -1334,6 +1339,7 @@ async function renderPart() {
   const full = await cachedJson('partjson', v.json, v.json);
   if (!isCurrent()) return;
   if (!full) return body.innerHTML = '<div class="irep">⚠ parts JSON 打不开：' + esc(v.json) + '</div>';
+  if (full.error) return body.innerHTML = '<div class="irep">⚠ parts JSON 失败：' + esc(full.error) + '</div>';
   const png = (pm.pngs || []).find(p => p.in && stemOf(p.in) === stemOf(v.name));
   const nSpan = (full.parts || []).filter(p => bandSpan(p) >= 3).length;
   const nBnd = (full.parts || []).filter(p => p.verts && (p.boundary_edges || 0) / p.verts >= .05).length;
