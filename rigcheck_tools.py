@@ -125,6 +125,14 @@ TOOLS = {
         "file": "fix_weights.py", "runner": "blender_file", "digest": ("PAIRS ", "CONFLICT_EDGES"),
         "doc": "001", "what": "定点修硬分段绑定的交界权重（过渡带，--pairs/--alpha）",
     },
+    "tex_probe": {
+        "file": "tex_probe.py",
+        "runner": "blender_file",
+        "digest": ("TEX ", "TEX_SUMMARY"),
+        "doc": "808",
+        "what": "blend 里的贴图还在不在（packed 或 size>0）；重导 GLB 前的门禁",
+        "entry": "texprobe",
+    },
     "part_peek": {
         "file": "part_peek.py", "runner": "python", "digest": ("可疑件", "v="),
         "doc": "docs/751", "what": "OBJ/GLB 逐件结构：件数/材质/岛/UV（技能包 s3 检查在直调）",

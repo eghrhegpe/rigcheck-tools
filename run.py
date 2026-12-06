@@ -2756,6 +2756,13 @@ def cmd_raw(a) -> int:
     return p.returncode
 
 
+def cmd_texprobe(a) -> int:
+    """blend 里的贴图还在不在（packed 或 size>0）。重导 GLB 前的门禁：
+    图不在就导不出贴图，会把白模写进交付账（docs/808）。"""
+    r = run_blender("tex_probe.py", [], blend=Path(a.blend), label="tex_probe")
+    return r.returncode
+
+
 def cmd_relink(a) -> int:
     """账 vs 盘一致性：`asset.json` 指向的 .glb 不在盘上时，报它能不能从 .blend 重导。
 
@@ -2803,6 +2810,10 @@ def cmd_relink(a) -> int:
                 continue
             out = Path(src).with_suffix(".glb")
             print(f"· {name} / {tag} → {out}")
+            tp = run_blender("tex_probe.py", [], blend=Path(src), label=f"tex:{name}")
+            if tp.returncode != 0:
+                print("  × 贴图不可用（MISSING），跳过重导——否则会产出白模 GLB（docs/808）")
+                continue
             r = run_blender(_script("glb_export"), ["--out", str(out), "--force"],
                             blend=Path(src), keep=None, label=f"relink:{name}")
             if r.returncode != 0:
@@ -3118,6 +3129,10 @@ def main(argv=None) -> int:
     lp.add_argument("--write", action="store_true", help="真重导（默认只报；不自动改 asset.json）")
     lp.add_argument("--strict", action="store_true", help="有不可重导项时 rc=1（默认只读恒 0）")
     lp.set_defaults(func=cmd_relink)
+
+    tp = sub.add_parser("texprobe", help="blend 里的贴图还在不在（重导前门禁，docs/808）", parents=[common])
+    tp.add_argument("blend")
+    tp.set_defaults(func=cmd_texprobe)
 
     sg = sub.add_parser("splitgate", help="拆分形态门禁：绑定件/成品必须部件拆分（权威 docs/793）",
                         parents=[common])
