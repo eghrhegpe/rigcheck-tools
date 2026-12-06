@@ -33,6 +33,7 @@ reports/serve.log*
 !reports/koharu_chirality_4view/front_posY.png
 # 论文 PDF（5 份 ≈34MB，来源可查，需要时再下），不进库
 papers/*.pdf
+papers/*.html      # arXiv LaTeXML 全文（同 PDF：不进仓，清单在 docs/007、1060）
 # 贴图证据瘦身（2026-12-01）：defect_export 把贴图外置成读数同目录边文件，
 # JSON 只留 name/w/h/img 三件证据；4K 像素本地保留、不进库（同上面 PNG 一条道理）。
 # 按「位图后缀全量」忽略，别再逐个补：只写 jpg 时漏过 jpeg —— defect_export.py 外置贴图

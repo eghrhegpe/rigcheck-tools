@@ -1,0 +1,32 @@
+{
+  "mesh": "hair_long_L_01",
+  "verts": 13346,
+  "bone": "DEF-upper_arm.L",
+  "voxel_m": 0.01,
+  "voxel_shape": [
+    66,
+    37,
+    72
+  ],
+  "occupied": 18895,
+  "probes": [
+    {
+      "probe": "顶部(发尖)",
+      "vertex": 7565,
+      "surface_mm": 507.0,
+      "voxel_mm": 350.0
+    },
+    {
+      "probe": "胸口",
+      "vertex": 8038,
+      "surface_mm": 720.6,
+      "voxel_mm": 290.0
+    },
+    {
+      "probe": "最低点(脚/裙摆)",
+      "vertex": 9148,
+      "surface_mm": 1016.7,
+      "voxel_mm": 560.0
+    }
+  ]
+}
