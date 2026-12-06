@@ -134,7 +134,7 @@ class RefMetadataSurgical(unittest.TestCase):
             "generated": "2026-12-01T00:00:00+08:00",
             "files": {"blend": "t/x.blend", "glb": "t/x.glb",
                       "glb_sha": "0" * 64, "sha_src": "freeze"},
-            "bind": {"status": "ok", "bones": 60},
+            "bind": "ok",
             "geometry": {"triangles": 35000},
             "rig": {"joints": 60},
             "checks": {"glb_gate": {"verdict": "PASS"},
@@ -171,7 +171,7 @@ class RefMetadataSurgical(unittest.TestCase):
                              "和服/参考图/views/tpose.png")
             self.assertEqual(after["refs"]["outfits"]["居家服"]["views"]["sheet"],
                              "和服/参考图/views/sheet.png")
-            self.assertEqual(after["bind"], {"status": "ok", "bones": 60})
+            self.assertEqual(after["bind"], "ok")
             self.assertEqual(after["files"]["blend"], "t/x.blend")
 
     def test_ref_art_only_changes_character_art(self):
@@ -279,7 +279,7 @@ class MultiOutfitDelivery(unittest.TestCase):
                     },
                 },
             },
-            "bind": {"status": "ok", "bones": 60},
+            "bind": "ok",
             "known_limits": ["主服限制"],
             "checks": {"deform_probe": {"over_total": 7}},
             "geometry": {"triangles": 35000},
@@ -1344,22 +1344,29 @@ class GenSourcePointer(unittest.TestCase):
             self.assertNotIn("gen_fbx", rec["files"])
             self.assertFalse(any(f["code"] == "GEN_SRC_MISSING" for f in rec["flags"]))
 
-    def test_manifest_rebuild_preserves_gen_keys(self):
+    def test_manifest_rebuild_without_gate_refuses(self):
+        """整份重建缺 --gate 会让 geometry/rig 整段消失——代码注释记着这个坑，但一直没有守卫。
+        12-06 起 `validate_ledger` 在写盘前拦下：rc=2、旧账一字不动。
+        （原测试想验「重建保留 gen_*」，但它正是从这条丢块路径走的，等于在测废账能写出去。）
+        """
         with tempfile.TemporaryDirectory() as tmp:
             aj = Path(tmp) / "asset.json"
-            pointers = {"gen_fbx": "t/生成源/v4/a.fbx", "gen_obj": "t/生成源/v4/a.obj",
-                        "gen_outfit": "居家服", "gen_version": "v4"}
-            aj.write_text(json.dumps({"asset": "t", "files": {
-                "blend": "t/x.blend", "glb": "t/x.glb", **pointers}}), encoding="utf-8")
+            base = {"asset": "t",
+                    "files": {"blend": "t/x.blend", "glb": "t/x.glb",
+                              "gen_fbx": "t/生成源/v4/a.fbx", "gen_obj": "t/生成源/v4/a.obj",
+                              "gen_outfit": "居家服", "gen_version": "v4"},
+                    "bind": "ok", "geometry": {"triangles": 1}, "rig": {"joints": 1},
+                    "checks": {}, "known_limits": []}
+            aj.write_text(json.dumps(base), encoding="utf-8")
             b, g = Path(tmp) / "x.blend", Path(tmp) / "x.glb"
             b.write_bytes(b"b"); g.write_bytes(b"g")
             r = subprocess.run([PY, str(HERE / "manifest.py"), "--asset", "t",
                                 "--blend", str(b), "--glb", str(g), "--out", str(aj)],
                                capture_output=True, text=True, encoding="utf-8")
-            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-            files = json.loads(aj.read_text(encoding="utf-8"))["files"]
-            for k, v in pointers.items():
-                self.assertEqual(files[k], v)
+            self.assertEqual(r.returncode, 2, "缺 --gate 的重建必须拒绝，不许写废账")
+            self.assertIn("geometry", r.stdout + r.stderr)
+            after = json.loads(aj.read_text(encoding="utf-8"))
+            self.assertEqual(after, base, "拒绝时旧账一字不动")
 
 
 if __name__ == "__main__":
