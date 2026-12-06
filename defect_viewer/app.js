@@ -168,11 +168,12 @@ function startTabFromUrl() {
   // 白模深链只认白模模式：?vmode=uvdensity 不再把 UV 密度带上白模页（2026-12-06）。
   if (vm && vModeAllowed('variant', vm)) {
     vMode = vm;
-    // 按钮是静态 DOM，变量改了必须同步高亮，否则深链着色对了但界面还停在 sus
-    document.querySelectorAll('#vModes .vmode').forEach(b => {
-      const on = b.dataset.mode === vm;
-      b.classList.toggle('on', on);
-      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    _vModeByStage.variant = vm;   // 写回本页槽：openVariant3D 进页时会按槽归位，不写回会覆盖深链
+    // 单选框是静态 DOM，变量改了必须同步 checked，否则深链着色对了但界面还停在 sus
+    document.querySelectorAll('input[name="vMode"]').forEach(r => {
+      const on = r.value === vm;
+      r.checked = on;
+      r.closest('label')?.classList.toggle('on', on);
     });
   }
   return t;
@@ -582,10 +583,10 @@ function setVMode(mode, quiet = false) {
   vMode = mode;
   _vModeByStage[stage] = mode;
   _vPicked = null;
-  document.querySelectorAll('#vModes .vmode').forEach(b => {
-    const on = b.dataset.mode === mode;
-    b.classList.toggle('on', on);
-    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  document.querySelectorAll('input[name="vMode"]').forEach(r => {
+    const on = r.value === mode;
+    r.checked = on;
+    r.closest('label')?.classList.toggle('on', on);
   });
   // P0：UV 就地 3D 的两个模式按钮与变体页 vModes 同步高亮（同一 vMode，不能两处状态分叉）
   $('uv3dClay')?.classList.toggle('on', mode === 'clay');
@@ -594,7 +595,7 @@ function setVMode(mode, quiet = false) {
   renderVariantGuide();
   if (!quiet) syncUrl();
 }
-document.querySelectorAll('#vModes .vmode').forEach(b => b.onclick = () => setVMode(b.dataset.mode));
+document.querySelectorAll('input[name="vMode"]').forEach(r => r.onchange = () => setVMode(r.value));
 
 /* ---------- 744：形变页表面着色单选（dmode） ----------
    旧 tHeat/tComp/tSus 三个复选框争同一个顶点色槽，靠 applySurface 的 sus>comp>heat 静默

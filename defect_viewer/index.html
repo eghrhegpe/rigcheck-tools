@@ -135,12 +135,12 @@ window.addEventListener("error", function (ev) {
             <!-- 2026-12-06：白模与形变共用「右侧检查器」形态——左栏只放对象/对照/提示，
                  着色常驻右上，图层/图例收进抽屉；两页操作顺序一致：着色→叠加→图例。 -->
             <div id="vDock" class="d3d-dock" data-testid="vw-variant-dock">
-              <div class="d3d-pillbox"><div id="vModes" class="seg-modes" role="group" aria-label="白模诊断模式">
-                <button class="vmode" data-mode="clay" data-testid="vw-vmode-clay" aria-pressed="false">素模</button>
-                <button class="vmode" data-mode="comp" data-testid="vw-vmode-comp" aria-pressed="false">连通块</button>
-                <button class="vmode on" data-mode="sus" data-testid="vw-vmode-sus" aria-pressed="true" title="按焊 0.1mm 连通块判可疑，不是语义部件">可疑块</button>
-                <button class="vmode" data-mode="flags" data-testid="vw-vmode-flags" aria-pressed="false">判据分色</button>
-                <button class="vmode" data-mode="band" data-testid="vw-vmode-band" aria-pressed="false">高度带</button>
+              <div class="d3d-pillbox"><div id="vModes" class="dmode d3d-modes" role="radiogroup" aria-label="白模诊断模式">
+                <label><input type="radio" name="vMode" value="clay" data-testid="vw-vmode-clay"><span>素模</span></label>
+                <label><input type="radio" name="vMode" value="comp" data-testid="vw-vmode-comp"><span>连通块</span></label>
+                <label class="on"><input type="radio" name="vMode" value="sus" data-testid="vw-vmode-sus" checked title="按焊 0.1mm 连通块判可疑，不是语义部件"><span>可疑块</span></label>
+                <label><input type="radio" name="vMode" value="flags" data-testid="vw-vmode-flags"><span>判据分色</span></label>
+                <label><input type="radio" name="vMode" value="band" data-testid="vw-vmode-band"><span>高度带</span></label>
               </div></div>
               <button type="button" id="vDockBtn" class="d3d-dock-btn" aria-expanded="false" aria-controls="vDockBody">图层 / 图例 ▾</button>
               <div id="vDockBody" class="d3d-dock-body" hidden>
