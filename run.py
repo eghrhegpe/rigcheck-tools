@@ -2635,7 +2635,7 @@ def cmd_selftest(a) -> int:
         print(f"× 没找到测试件（--only={a.only} 过滤后为空）")
         return 1
     env = dict(os.environ, PYTHONIOENCODING="utf-8")   # 子件 print ✓ 撞 GBK 控制台（docs/143）
-    rows, bad = [], []
+    rows, bad, envmiss = [], [], []
     t_all = time.time()
     for p in files:
         t0 = time.time()
@@ -2648,16 +2648,25 @@ def cmd_selftest(a) -> int:
             rc, out = 124, f"超时 >{_TEST_TIMEOUT}s"
         tail = [ln.strip() for ln in out.splitlines() if ln.strip()]
         digest = tail[-1][:78] if tail else "（无输出）"
-        mark = "✓" if rc == 0 else "✗"
+        # 缺依赖（bpy 只在 Blender 里）不是红：归「未跑」，单列出来，
+        # 否则 126/128 会被读成「有两处回归」，而实际这两件一行都没执行。
+        dep = re.search(r"ModuleNotFoundError: No module named '([\w.]+)'", out)
+        skipped = bool(rc) and bool(dep)
+        mark = "✓" if rc == 0 else ("·" if skipped else "✗")
         rows.append((p.name, rc, time.time() - t0, mark, digest))
-        if rc:
+        if rc and not skipped:
             bad.append(p.name)
+        elif skipped:
+            envmiss.append((p.name, dep.group(1)))
         print(f"  {mark} {p.name:<24} rc={rc:<4} {time.time() - t0:5.1f}s  {digest}")
         if rc and a.verbose:
             for ln in tail[-25:]:
                 print("      " + ln)
-    print(f"\nselftest：{len(files) - len(bad)}/{len(files)} 通过"
+    ran = len(files) - len(envmiss)
+    print(f"\nselftest：{ran - len(bad)}/{ran} 通过"
           f"（cwd=主仓根，共 {time.time() - t_all:.0f}s）")
+    if envmiss:
+        print("· 缺依赖未跑：" + ", ".join(f"{n}（{m}）" for n, m in envmiss))
     if bad:
         print("× 未通过：" + ", ".join(bad))
         return 1
