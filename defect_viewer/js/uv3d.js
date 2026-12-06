@@ -173,9 +173,12 @@ export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
   let raf = 0;
   const loop = () => {
     if (disposed) return;
+    raf = requestAnimationFrame(loop);
+    // 2026-12-06：与主舞台同口径——pane 隐藏（offsetParent=null）或后台 tab 时一帧不画。
+    // 原先只判 disposed，切到别的 tab 后 UV canvas 仍每帧 controls.update()+render()。
+    if (document.visibilityState === 'hidden' || canvas.offsetParent === null) return;
     controls.update();
     renderer.render(scene, camera);
-    raf = requestAnimationFrame(loop);
   };
   loop();
 

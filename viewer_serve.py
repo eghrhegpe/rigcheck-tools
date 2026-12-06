@@ -12,6 +12,8 @@ API（前端/均可直接 fetch）:
   GET  /api/intake        → [{file, mtime, kb, text}]  进门分析报告列表
   GET  /api/critique      → 锐评结论台账只读视图（轮次/发现/覆盖 + 台账指纹；真源 reports/critique/ledger.json）
                           （196：?view=detail&id=… 取单条详情含结清留痕；无参返回形状同 194）
+  GET  /api/uvmesh       → {"dir","stem"} 同源交付 GLB 的 POSITION/UV/indices（按 GLB mtime 缓存字节）
+  GET  /api/thumb        → {"dir","rel","w"} 参考图 WebP 缩略图（默认 480px，内存 LRU）
   POST /api/analyze       → {"path": 绝对路径}   跑 intake 快速层, 返回报告尾部
   POST /api/verdict       → {"dir","outfit","id":"fv_*|delight|texture_res","state":"...","note"}
                             人工目视三态 / 贴图前决策写回资产根 S5贴图观感.json（旧名兼容；docs/1007）
@@ -39,7 +41,7 @@ R13 轮（2026-11-30 查看器代码设计锐评落地）:
      （本机单用户威胁模型, 不再收紧路径白名单——绑定回环即边界）。
 """
 import slots
-import argparse, copy, glob, json, os, subprocess, sys, re, time, threading, shutil, struct, hashlib, uuid
+import argparse, copy, glob, io, json, os, subprocess, sys, re, time, threading, shutil, struct, hashlib, uuid
 from collections import OrderedDict
 from datetime import date, datetime
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
@@ -144,6 +146,18 @@ _PROBE_ARM_CACHE = {}               # {fp: (mtime, armature)} — 探针只扫�
 _SRC_SHA_CACHE = {}                 # {fp: (mtime, size, sha16)}
 _STATUS_CACHE = []                  # [(mtime,size), assets 列表] — _status_asset 与 60s 目录名缓存脱节的重复读
 _INTAKE_CACHE = {}                  # {fp: (mtime, size, row)} — intake 逐份 txt 的 flags/asset 现算结果
+# 2026-12-06 查看器首屏性能：UV 几何 JSON 按 GLB 身份指纹缓存，PBR 目录 mtime 变化即失效。
+# 键 (adir, stem) → (glb, glb_sig, pbr_dir, pbr_sig, built_at, body_bytes)。只留最近 24 件，
+# 单件 4MB 级，避免 98 件全驻留把进程吃胖。解析结果 dict 仍走 _uv_mesh 给脚本直调。
+_UV_MESH_CACHE = OrderedDict()
+_UV_GLB_CACHE = {}                  # {(adir, stem): (glb_path|None, matched|None, at)}
+_UV_CACHE_LOCK = threading.Lock()
+_UV_MESH_MAX_ENTRIES = 24
+_UV_GLB_NONE_TTL = 15               # 缺件结果短缓存：导出后新 GLB 落盘最多 15s 可见
+# 参考图缩略图（/api/thumb）：WebP 480px 内存 LRU；键含源图 mtime+size，换图自动失效。
+_THUMB_CACHE = OrderedDict()
+_THUMB_LOCK = threading.Lock()
+_THUMB_MAX_ENTRIES = 128
 # /api/datasources 的读数清单（B 层进门体检 + 缺陷导出，两类都进数据源）。
 # 提到模块级：处理器与启动预热线程共用同一份，别两处各抄一遍（抄漏 = 预热没热到）。
 # 缺陷读数自 R13-F2 起落 reports/defect/<资产>/；平铺 patterns 保留 = 迁移前的读数仍可读
@@ -1590,6 +1604,35 @@ def _uv_pbr_maps(adir, stem):
     }
 
 
+def _uv_glb_for(adir, stem):
+    """(adir, stem) → (glb, matched)，带进程内解析缓存。
+
+    `_find_asset_glb_norm()` 在芳乃私服实测 0.58s/次：它每次递归 glob 整个资产树。
+    解析结果按 (adir, stem) 缓存；命中时只 stat 缓存路径确认还在。缺件结果只缓存 15s，
+    避免「服务先起、随后导出 GLB」后一直看不到。
+    """
+    key = (adir, stem)
+    now = time.time()
+    with _UV_CACHE_LOCK:
+        hit = _UV_GLB_CACHE.get(key)
+    if hit:
+        glb, matched, at = hit
+        if glb and os.path.isfile(glb):
+            return glb, matched
+        if not glb and now - at < _UV_GLB_NONE_TTL:
+            return None, None
+    glb = _find_asset_glb(adir, stem)
+    matched = "exact" if glb else None
+    if not glb:
+        # 读数记的是「当时喂给 glb_uv_peek 的输入名」，交付件可能后来改名为 *_rigged.glb，
+        # 或大小写/连字符写法不同（芳乃 4k / 4K 实测）。按归一化 stem 兜底找同件，
+        # 并把匹配方式回给前端披露——绝不拿别的服装/别的版本冒充同源几何。
+        glb, matched = _find_asset_glb_norm(adir, stem)
+    with _UV_CACHE_LOCK:
+        _UV_GLB_CACHE[key] = (glb, matched, now)
+    return glb, matched
+
+
 def _uv_mesh(adir, stem):
     """判读件的精简几何（three 直吃）：POSITION + TEXCOORD_0 + indices + bbox。
 
@@ -1603,13 +1646,7 @@ def _uv_mesh(adir, stem):
     node 变换同样不读（与 _glb_bbox / _uv_hot_view 同口径），bbox 只用于归一化取景。
     """
     MAX_VERTS = 120_000
-    glb = _find_asset_glb(adir, stem)
-    matched = "exact" if glb else None
-    if not glb:
-        # 读数记的是「当时喂给 glb_uv_peek 的输入名」，交付件可能后来改名为 *_rigged.glb，
-        # 或大小写/连字符写法不同（芳乃 4k / 4K 实测）。按归一化 stem 兜底找同件，
-        # 并把匹配方式回给前端披露——绝不拿别的服装/别的版本冒充同源几何。
-        glb, matched = _find_asset_glb_norm(adir, stem)
+    glb, matched = _uv_glb_for(adir, stem)
     if not glb:
         return {"error": f"找不到 {stem}.glb（资产根 / asset.json 指针 / 归一化改名都没有）；"
                          "读数仍有效，几何视图跳过"}
@@ -1661,6 +1698,105 @@ def _uv_mesh(adir, stem):
         return out
     except Exception as e:
         return {"error": f"GLB 几何读取失败: {e}"}
+
+
+def _uv_mesh_body(adir, stem):
+    """/api/uvmesh 的字节出口：同源 GLB 只解析/序列化一次，直通 Content-Length。
+
+    `_uv_mesh()` 返回 dict 供脚本（uvmap_backfill）直调；浏览器每次拿 4MB 级 JSON，
+    命中时连 json.dumps 都不做。失效键 = GLB 的 (mtime_ns, size, ino)；带 PBR 的条目
+    再叠一层 PBR 目录 mtime（同目录新增/删除散图会让缩略图列表过期）。
+    """
+    glb, _ = _uv_glb_for(adir, stem)
+    if not glb:
+        return json.dumps(_uv_mesh(adir, stem), ensure_ascii=False).encode("utf-8")
+    try:
+        st = os.stat(glb)
+        sig = (st.st_mtime_ns, st.st_size, getattr(st, "st_ino", 0))
+    except OSError:
+        return json.dumps(_uv_mesh(adir, stem), ensure_ascii=False).encode("utf-8")
+
+    key = (adir, stem)
+    now = time.time()
+    with _UV_CACHE_LOCK:
+        hit = _UV_MESH_CACHE.get(key)
+    if hit and hit[0] == glb and hit[1] == sig:
+        pbr_dir, pbr_sig, built_at, body = hit[2], hit[3], hit[4], hit[5]
+        fresh = False
+        if pbr_dir:
+            try:
+                fresh = os.stat(pbr_dir).st_mtime_ns == pbr_sig
+            except OSError:
+                fresh = False
+        elif now - built_at < 30:       # 无 PBR 的件：30s 内也不重扫贴图目录
+            fresh = True
+        if fresh:
+            with _UV_CACHE_LOCK:
+                _UV_MESH_CACHE.move_to_end(key)
+            return body
+
+    out = _uv_mesh(adir, stem)
+    body = json.dumps(out, ensure_ascii=False).encode("utf-8")
+    if "error" in out:                 # 坏件不缓存：修好 GLB 后下一请求要能重试
+        return body
+    pbr = out.get("pbr") or {}
+    pbr_dir = os.path.join(ROOT, pbr.get("folder") or "") if pbr.get("folder") else ""
+    pbr_sig = None
+    if pbr_dir and os.path.isdir(pbr_dir):
+        try:
+            pbr_sig = os.stat(pbr_dir).st_mtime_ns
+        except OSError:
+            pbr_dir = ""
+    else:
+        pbr_dir = ""
+    with _UV_CACHE_LOCK:
+        _UV_MESH_CACHE[key] = (glb, sig, pbr_dir, pbr_sig, now, body)
+        _UV_MESH_CACHE.move_to_end(key)
+        while len(_UV_MESH_CACHE) > _UV_MESH_MAX_ENTRIES:
+            _UV_MESH_CACHE.popitem(last=False)
+    return body
+
+
+def _thumb_bytes(fp, width=480):
+    """参考图 → WebP 缩略图字节；按 (源路径, 宽, mtime_ns, size) 做 LRU。
+
+    参考图页原来直接吃 2K/4K 原图，CSS 只显示 170px 高；服务端 480px 宽足够 2x 屏，
+    WebP 质量 82 通常只剩原图的 1/10 左右。Pillow 不可用时返回 None，端点回 500，
+    前端 `<img>` 走 onerror，不静默换回原图。
+    """
+    try:
+        st = os.stat(fp)
+    except OSError:
+        return None
+    key = (fp, int(width), st.st_mtime_ns, st.st_size)
+    with _THUMB_LOCK:
+        hit = _THUMB_CACHE.get(key)
+        if hit is not None:
+            _THUMB_CACHE.move_to_end(key)
+            return hit
+    try:
+        from PIL import Image, ImageOps
+        with Image.open(fp) as im:
+            im = ImageOps.exif_transpose(im)
+            im.thumbnail((int(width), int(width)), Image.LANCZOS)
+            if im.mode in ("RGBA", "LA") or "A" in im.getbands():
+                rgba = im.convert("RGBA")
+                bg = Image.new("RGB", rgba.size, (255, 255, 255))
+                bg.paste(rgba, mask=rgba.split()[-1])
+                im = bg
+            else:
+                im = im.convert("RGB")
+            buf = io.BytesIO()
+            im.save(buf, "WEBP", quality=82, method=4)
+            body = buf.getvalue()
+    except Exception:
+        return None
+    with _THUMB_LOCK:
+        _THUMB_CACHE[key] = body
+        _THUMB_CACHE.move_to_end(key)
+        while len(_THUMB_CACHE) > _THUMB_MAX_ENTRIES:
+            _THUMB_CACHE.popitem(last=False)
+    return body
 
 
 def _uv_map_fallback(adir, base, c):
@@ -2560,7 +2696,39 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"error": f"非法资产目录名（{err}）"}, 400)
             if not re.fullmatch(r"[\w\u4e00-\u9fff.\-]+", stem or ""):
                 return self._json({"error": "非法 stem"}, 400)
-            return self._json(_uv_mesh(adir, stem))
+            return self._json(_uv_mesh_body(adir, stem))
+        if p == "/api/thumb":        # 2026-12-06：参考图 480px WebP 缩略图（参考页不再全量吃原图）
+            qs = parse_qs(urlparse(self.path).query)
+            adir, rel = qs.get("dir", [""])[0], qs.get("rel", [""])[0]
+            err = _asset_dir_ok(adir)
+            if err:
+                return self._json({"error": f"非法资产目录名（{err}）"}, 400)
+            try:
+                width = max(96, min(int(qs.get("w", ["480"])[0]), 960))
+            except ValueError:
+                width = 480
+            norm = os.path.normpath(rel).replace(os.sep, "/")
+            if not rel or norm.startswith("../") or norm == ".." or os.path.isabs(norm):
+                return self._json({"error": "非法图片相对路径"}, 400)
+            # _refimgs 的 rel 带资产名前缀（历史口径），_asset_file 要资产内相对路径。
+            if norm.startswith(adir + "/"):
+                norm = norm[len(adir) + 1:]
+            root, fp = _asset_root(adir), _asset_file(adir, norm)
+            if not root or not fp or not _is_inside(os.path.abspath(fp), root):
+                return self._json({"error": "图片不在该资产目录内"}, 404)
+            if os.path.splitext(fp)[1].lower() not in _VIEW_EXTS:
+                return self._json({"error": "只支持 png/jpg/jpeg/webp 参考图"}, 415)
+            body = _thumb_bytes(fp, width)
+            if body is None:
+                return self._json({"error": "缩略图生成失败（Pillow/图片解码）"}, 500)
+            self.send_response(200)
+            self.send_header("Content-Type", "image/webp")
+            self.send_header("Content-Length", str(len(body)))
+            # 缩略图 URL 不含源图 mtime；⟳ 后同一 URL 必须能拿到新图，故不交给浏览器长缓存。
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if p == "/api/texture":      # 210：贴图审核页读数（PBR 槽位/外链/尺寸），=_uvreports 同构
             qs = parse_qs(urlparse(self.path).query)
             return self._json(_texreports(qs.get("dir", [""])[0]))

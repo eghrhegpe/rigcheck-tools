@@ -8,7 +8,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 export function createStage(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  renderer.setPixelRatio(devicePixelRatio);
+  // 2026-12-06：主舞台同样封顶 2；3x 屏全量 DPR 是 9 倍片元，视觉收益远小于 GPU 代价。
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0d1117);
   const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 50);

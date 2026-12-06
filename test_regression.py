@@ -5115,6 +5115,80 @@ class TestIntakeRowsHonesty(unittest.TestCase):
 
 
 
+class TestViewerPayloadPerf(unittest.TestCase):
+    """查看器首屏负载的现状快照（2026-12-06，docs/1050）。
+
+    这轮不改判据，只把「几何 JSON 缓存 / 参考图缩略图 / 舞台 DPR / UV 隐藏停帧」
+    四条性能契约钉住；任何一条被改回去，测试先红，不靠人眼感觉「好像快了」。
+    """
+
+    def setUp(self):
+        viewer_serve._UV_MESH_CACHE.clear()
+        viewer_serve._UV_GLB_CACHE.clear()
+        viewer_serve._THUMB_CACHE.clear()
+
+    def test_uv_mesh_body_reuses_bytes_until_glb_changes(self):
+        """同一 GLB 的 4MB JSON 只序列化一次；源件 mtime 变了才重建。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            fp = Path(tmp) / "件.glb"
+            fp.write_bytes(b"glTF" + b"\x00" * 32)
+            calls = []
+
+            def fake_mesh(adir, stem):
+                calls.append((adir, stem))
+                return {"stem": stem, "vertices": 1, "triangles": 1}
+
+            with mock.patch.object(viewer_serve, "_uv_glb_for", return_value=(str(fp), "exact")), \
+                 mock.patch.object(viewer_serve, "_uv_mesh", side_effect=fake_mesh):
+                b1 = viewer_serve._uv_mesh_body("假资产", "件")
+                b2 = viewer_serve._uv_mesh_body("假资产", "件")
+            self.assertEqual(b1, b2)
+            self.assertEqual(len(calls), 1, "同源 GLB 未变时不应重算 / 重序列化")
+
+            st = fp.stat()
+            os.utime(fp, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
+            with mock.patch.object(viewer_serve, "_uv_glb_for", return_value=(str(fp), "exact")), \
+                 mock.patch.object(viewer_serve, "_uv_mesh", side_effect=fake_mesh):
+                viewer_serve._uv_mesh_body("假资产", "件")
+            self.assertEqual(len(calls), 2, "GLB mtime 变了必须失效重算")
+
+    def test_thumb_bytes_downscales_and_hits_cache(self):
+        """参考图缩略图走 WebP 内存缓存；同源同宽第二次不重新解码。"""
+        try:
+            from PIL import Image
+        except Exception:
+            self.skipTest("环境无 Pillow")
+        with tempfile.TemporaryDirectory() as tmp:
+            fp = Path(tmp) / "ref.png"
+            Image.new("RGB", (1200, 1800), (30, 40, 50)).save(fp)
+            b1 = viewer_serve._thumb_bytes(str(fp), 480)
+            b2 = viewer_serve._thumb_bytes(str(fp), 480)
+            self.assertTrue(b1 and b1[:4] == b"RIFF", "缩略图应为 WebP（RIFF 容器）")
+            self.assertIs(b1, b2, "同 key 应直接复用缓存 bytes")
+
+    def test_ref_page_uses_thumbnail_and_lazy_decode(self):
+        src = (HERE / "defect_viewer" / "app.js").read_text(encoding="utf-8")
+        start = src.index("async function renderRefImg()")
+        block = src[start:src.index("const slot = (role)", start)]
+        self.assertIn("/api/thumb", block, "参考图页应走缩略图接口")
+        self.assertIn('loading="lazy"', block, "参考图不在首屏时不应全量请求")
+        self.assertIn('decoding="async"', block, "参考图解码不应阻塞主线程")
+
+    def test_stage3d_caps_pixel_ratio_at_2(self):
+        src = (HERE / "defect_viewer" / "js" / "stage3d.js").read_text(encoding="utf-8")
+        self.assertIn("Math.min(devicePixelRatio, 2)", src)
+        app = (HERE / "defect_viewer" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("renderer.getPixelRatio()", app,
+                      "四象限宽度换算必须用 renderer 的实际 DPR，不能再用未封顶的 devicePixelRatio")
+
+    def test_uv3d_stops_drawing_when_hidden(self):
+        src = (HERE / "defect_viewer" / "js" / "uv3d.js").read_text(encoding="utf-8")
+        start = src.index("const loop = () =>")
+        block = src[start:start + 500]
+        self.assertIn("offsetParent", block, "UV 3D 隐藏时应像主舞台一样停帧")
+        self.assertIn("visibilityState", block, "后台 tab 不应继续画 UV 3D")
+
+
 class TestCIGateRunsAllTests(unittest.TestCase):
     """CI 的回归步骤必须真的收集全域测试（docs/1044）。
 

@@ -1195,7 +1195,9 @@ async function renderRefImg() {
     ? `<div class="ref-stale">⚠ 当前服装「${esc(active)}」在 asset.json.refs 暂无权威登记；下面只显示按目录归属的推测图，不会自动切到别套。</div>` : '';
   const item = (it, role, promote, outfitTag) =>
     `<figure class="ref-figure">
-      <img src="${it.url}" alt="${esc(it.name)}" onerror="this.style.borderColor='#e5484d'">
+      <img src="${it.rel ? `/api/thumb?dir=${encodeURIComponent(dir)}&rel=${encodeURIComponent(it.rel)}&w=480` : it.url}"
+        data-full="${esc(it.url)}" alt="${esc(it.name)}" loading="lazy" decoding="async"
+        onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src=this.dataset.full}else{this.style.borderColor='#e5484d'}">
       <figcaption>
         <span title="${esc(it.rel)}">${esc(it.name)}</span>
         ${promote ? `<button class="chipbtn" data-promote="${esc(it.rel)}" data-role="${esc(role)}" data-outfit="${esc(outfitTag || '')}"
@@ -4100,7 +4102,10 @@ renderer.setAnimationLoop(() => {
   controls.update();
   if (quadOn && quadScenes.length) {
     // 单 canvas 四象限：每个 scene 独立渲染到一块 scissor 区，共用一个相机 = 镜头天然同步
-    const w = renderer.domElement.width / devicePixelRatio, h = renderer.domElement.height / devicePixelRatio;
+    // DPR 用 renderer 实际值（stage3d 已封顶 2），不能再用未封顶的 devicePixelRatio，
+    // 否则 3x 屏上 scissor 宽度只有画布真实像素的 2/3，四宫格会错位。
+    const _dpr = renderer.getPixelRatio();
+    const w = renderer.domElement.width / _dpr, h = renderer.domElement.height / _dpr;
     const hw = Math.floor(w / 2), hh = Math.floor(h / 2);
     camera.aspect = hw / hh; camera.updateProjectionMatrix();
     renderer.setScissorTest(true);
