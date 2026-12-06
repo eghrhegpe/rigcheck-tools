@@ -1,0 +1,162 @@
+# -*- coding: utf-8 -*-
+"""bind_flow.py — 一条命令跑完整条绑定链，并留下可追溯的清单（docs/1003 §十四）
+
+    blender -b --factory-startup -P _rigcheck/bind_flow.py -- \
+        --src <整模.blend> --work <工作目录> [--hair-chain DEF-spine.006] \
+        [--head-follow 1.0] [--shots] [--skip-split]
+
+串的三段（同一进程，不再各自起 Blender）：
+    1. `part_split.py`   整模 → 部件件（48 件那一步），输出 `01_parts.blend`
+    2. `weight_rebind.py --reheat`  按件重跑 heat，输出 `02_reheat.blend`
+    3. `bind_audit.py`   判词 + `03_audit.json`
+清单 `manifest.json` 记：源文件 sha256、每段工具 rev、参数、产物 sha256、判词。
+没有清单时出过两次事故：拿一个已不在盘上的中间文件读「7.1×」、把一个不存在的 `.rebind.blend`
+当成基线——都是「读数不知道是谁产的」。
+
+三条硬约束（宁可拒跑，不产错件）：
+  - 输入必须像「整模」：最大件占总顶点 > 60%，否则判定已拆过，拒绝再拆（拆拆件会把 48 件再切碎）；
+  - `--head-follow` 默认 **1.0**：生成侧默认 0 会让颈被吃（`NECK_EATEN`），流水线必须显式写死；
+  - 每段产物立刻落盘并算 sha256；下游只认刚产出的那个文件路径，不认人给的旧文件。
+"""
+import hashlib
+import json
+import os
+import sys
+
+try:
+    import bpy
+except ModuleNotFoundError:      # pragma: no cover
+    bpy = None
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bind_audit  # noqa: E402
+import part_split  # noqa: E402
+import rig_profile as rp  # noqa: E402
+import weight_rebind as wr  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
+
+BIND_FLOW_REV = 1
+
+
+def _sha256(path, chunk=1 << 20) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while True:
+            b = f.read(chunk)
+            if not b:
+                break
+            h.update(b)
+    return h.hexdigest()[:16]
+
+
+def _mesh_total(arm):
+    ms = [o for o in bpy.context.view_layer.objects
+          if o.type == "MESH" and any(m.type == "ARMATURE" for m in o.modifiers)]
+    return ms, sum(len(o.data.vertices) for o in ms)
+
+
+def _looks_split(meshes, total) -> bool:
+    """最大件占不到 60% 顶点 → 已经不是整模（整模那件通常 90%+）。"""
+    if not meshes:
+        return False
+    biggest = max(len(o.data.vertices) for o in meshes)
+    return len(meshes) > 1 and biggest < 0.60 * max(1, total)
+
+
+def main(argv=None) -> int:
+    o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
+    src = o.get("src")
+    work = o.get("work")
+    if not work:
+        print("用法：-- --src 整模.blend --work <目录> [--hair-chain 骨] [--head-follow 1.0] [--shots]",
+              file=sys.stderr)
+        return 2
+    os.makedirs(work, exist_ok=True)
+    if src:
+        bpy.ops.wm.open_mainfile(filepath=os.path.abspath(src))
+    elif not bpy.data.filepath:
+        print("没有 --src，也没有打开的 blend", file=sys.stderr)
+        return 2
+    src_path = bpy.data.filepath
+    manifest = {"rev": BIND_FLOW_REV, "profile_rev": rp.RIG_PROFILE_REV,
+                "src": {"path": src_path, "sha256": _sha256(src_path)},
+                "stages": [], "params": {k: v for k, v in o.items() if k != "src"}}
+
+    arm = wr._pick_arm()
+    if arm is None:
+        print("NO_ARMATURE")
+        return 2
+    meshes, total = _mesh_total(arm)
+    manifest["input"] = {"meshes": len(meshes), "verts": total,
+                         "bones": len(arm.data.bones)}
+
+    # ── 段 1：拆件（可选跳过）──
+    if o.get("skip-split"):
+        parts_path = src_path
+        print(f"FLOW split 跳过（--skip-split），直接拿 {os.path.basename(src_path)} 绑")
+    else:
+        if _looks_split(meshes, total):
+            print(f"REFUSE 输入已拆过：{len(meshes)} 件、最大件只占 "
+                  f"{max(len(m.data.vertices) for m in meshes) / max(1, total):.0%} 顶点；"
+                  f"要绑已拆的件请加 --skip-split", file=sys.stderr)
+            return 2
+        parts_path = os.path.join(work, "01_parts.blend")
+        args = ["--", "--out", parts_path]
+        if o.get("hair-chain"):
+            args += ["--hair-chain", o["hair-chain"], "--segments", str(o.get("segments") or rp.HAIR_SEGMENTS)]
+        rc = part_split.main(args)
+        if rc != 0:
+            print(f"FLOW split 失败 rc={rc}", file=sys.stderr)
+            return rc
+        manifest["stages"].append({"stage": "split", "tool_rev": part_split.PART_SPLIT_REV,
+                                   "params": {k: o.get(k) for k in ("hair-chain", "segments")},
+                                   "out": parts_path, "sha256": _sha256(parts_path)})
+        print(f"FLOW split -> {parts_path} sha={_sha256(parts_path)}")
+
+    # ── 段 1.5：头跟颈开关（生成侧默认 0，必须显式写死）──
+    hf = float(o.get("head-follow", 1.0))
+    if arm.pose.bones.get("torso") and "head_follow" in arm.pose.bones["torso"]:
+        arm.pose.bones["torso"]["head_follow"] = hf
+        manifest["head_follow"] = hf
+        print(f"FLOW head_follow = {hf}")
+    elif hf != 1.0:
+        print("WARN 没有 torso[head_follow] 属性，跳过", file=sys.stderr)
+
+    # ── 段 2：按件重跑 heat ──
+    reheat_path = os.path.join(work, "02_reheat.blend")
+    rc = wr.main(["--", "--reheat", "--out", reheat_path])
+    if rc != 0:
+        print(f"FLOW reheat 失败 rc={rc}", file=sys.stderr)
+        return rc
+    manifest["stages"].append({"stage": "reheat", "tool_rev": wr.WEIGHT_REBIND_REV,
+                               "params": {"normalize": True},
+                               "out": reheat_path, "sha256": _sha256(reheat_path)})
+    print(f"FLOW reheat -> {reheat_path} sha={_sha256(reheat_path)}")
+
+    # ── 段 3：判词（只认刚产出的这个内存状态，等于 02 文件）──
+    audit_path = os.path.join(work, "03_audit.json")
+    args = ["--", "--out", audit_path]
+    if o.get("shots"):
+        args += ["--shots", os.path.join(work, "shots")]
+    rc = bind_audit.main(args)
+    manifest["stages"].append({"stage": "audit", "tool_rev": bind_audit.BIND_AUDIT_REV,
+                               "params": {"shots": bool(o.get("shots"))},
+                               "out": audit_path,
+                               "sha256": _sha256(audit_path) if os.path.exists(audit_path) else None})
+    if os.path.exists(audit_path):
+        with open(audit_path, encoding="utf-8") as f:
+            rep = json.load(f)
+        manifest["verdict"] = rep.get("verdict")
+        manifest["thresholds"] = rep.get("thresholds")
+
+    mp = os.path.join(work, "manifest.json")
+    with open(mp, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, ensure_ascii=False, indent=1)
+    print(f"FLOW manifest -> {mp}")
+    print(f"FLOW verdict {manifest.get('verdict')}")
+    return 0 if rc == 0 else 3
+
+
+if __name__ == "__main__":
+    ensure_utf8_stdio()
+    sys.exit(main())

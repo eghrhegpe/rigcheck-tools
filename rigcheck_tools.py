@@ -153,6 +153,10 @@ TOOLS = {
         "file": "weight_rebind.py", "runner": "blender_file", "digest": ("白名单重绑", "→"),
         "doc": "docs/1003", "what": "件级骨白名单重绑（逐点按主导骨定侧）+ 归一 + 平滑；报告越区权重",
     },
+    "bind_flow": {
+        "file": "bind_flow.py", "runner": "blender_file", "digest": ("FLOW ", "FLOW verdict"),
+        "doc": "docs/1003", "what": "一条命令跑完整条绑定链（拆件→按件 reheat→判词），产物带 sha256 清单；输入已拆过则拒跑",
+    },
     "bind_audit": {
         "file": "bind_audit.py", "runner": "blender_file", "digest": ("AUDIT ", "VERDICT "),
         "doc": "docs/1003", "what": "一条命令跑完绑定体检（权重和/串扰/拉伸/头发/归类余量）+ 判词，--shots 只给越线姿态出热力图",
