@@ -453,7 +453,8 @@ def run(a) -> int:
         pairs = (list(itertools.combinations(objs, 2)) if len(objs) <= 6
                  else list(zip(objs, objs[1:])))  # >6 版只比相邻对（同 variant_scan 防组合爆炸）
         for x, y in pairs:
-            wjson(work / f"diff__{x.stem}__{y.stem}.json", obj_diff.diff_json(str(x), str(y)))
+            wjson(work / f"diff__{x.stem}__{y.stem}.json",
+                  obj_diff.diff_json(str(x), str(y), mode=obj_diff.pair_mode(x.name, y.name)))
     wjson(work / "intake.json", {"asset": a.asset, "dst": str(dst.relative_to(root)).replace("\\", "/"),
                                  "generated": time.strftime("%Y-%m-%dT%H:%M:%S"), "rows": rows,
                                  "note": "genintake 现势读数（docs/705）；FBX 为权威源、OBJ 为转换派生物（docs/714）；"
