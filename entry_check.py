@@ -15,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
-ENTRY_REV = 12
+ENTRY_REV = 13
 MAX_AGENTS_LINES = 70
 SKILLS_DIR = Path(".agents/skills")
 MAIN_SKILL = SKILLS_DIR / "3d-asset-pipeline" / "SKILL.md"
@@ -26,7 +26,8 @@ NEG_BASELINE = NEG_REF_BASELINE = 0   # 正文/引用层禁令已清零；新增
 BUDGET_ECHO = ("PC 150", "≤8 万面", "150/移动 90", "Quest 75")
 DEAD_END_MAX = 180
 DESC_BRANCHES = {"3d-asset-pipeline": ("S0", "S1", "S2", "S3", "S4a", "S4b", "S5", "S6"),
-                 "rig-binding": ("U1", "U2", "U3", "S6")}
+                 "rig-binding": ("U1", "U2", "U3", "S6"),
+                 "scope-grill": ("D1", "D2", "D3", "D4")}
 MD_LINK = re.compile(r"\]\(([^)#]+\.md)\)")
 LINK_RE = re.compile(r"\]\(([^)]+?\.md)(?:#[^)]*)?\)|`([^`\s]+?\.md)`")
 UNREACHABLE_EXEMPT = ("rigcheck-assets/", "rigcheck-binding/", "rigcheck-dist/")
@@ -171,6 +172,10 @@ def rows(root: Path = Path(".")) -> list[tuple[str, str, bool, str]]:
     ag_neg = len(_negs(ag))
     A(("E16", "AGENTS 红线层口径", ag_neg == 0 and not ag_echo,
        f"禁令 {ag_neg} 句、阈值抄写 {len(ag_echo)} 处" + (f"：{ag_echo[:2]}" if ag_echo else "")))
+    g = _rd(root / SKILLS_DIR / "scope-grill" / "SKILL.md")
+    qs = {m for m in re.findall(r"^- \*\*Q([1-4])[^*]*\*\*.*?答不上来：\S", g, re.M)}
+    A(("E18", "立项四问带处置", len(qs) == 4,
+       f"四问 {len(qs)}/4 带处置" + ("" if len(qs) == 4 else f"：缺 Q{sorted({"1", "2", "3", "4"} - qs)}")))
     reach = _reachable(root)
     bad = [p.resolve().relative_to(root.resolve()).as_posix() for p in sorted(root.rglob("*.md"))
            if ".git" not in p.parts
@@ -210,6 +215,7 @@ def _fixtures() -> list[tuple[str, set[str], dict]]:
         ("链接指空", {"E3"}, dict(desc=GOOD, body="\n三层事实源见 [没这份](references/nope.md)。\n")),
         ("AGENTS 双围栏", {"E4"}, dict(desc=GOOD, agents="# 红线\n\n```\na\n```\n\n```\nb\n```\n")),
         ("docs 孤儿", {"E17"}, dict(desc=GOOD, docs={"orphan.md": "# 没人链我\n"})),
+        ("四问缺一", {"E18"}, dict(desc=GOOD, grill=True)),
     ]
 
 
@@ -239,6 +245,13 @@ def _selftest() -> int:
             if spec.get("link"):
                 with open(d / "SKILL.md", "a", encoding="utf-8") as fh:
                     fh.write("\n" + " ".join(f"[{k}](references/{k})" for k in refs) + "\n")
+            g = root / SKILLS_DIR / "scope-grill"
+            (g / "references").mkdir(parents=True)
+            n = 3 if spec.get("grill") else 4         # grill=True：只写三问，缺 Q4 → E18
+            (g / "SKILL.md").write_text(
+                "---\nname: scope-grill\ndescription: D1 D2 D3 D4 四问\n---\n"
+                + "".join(f"- **Q{i} 问题{i}**：说明 → 答不上来：处置。\n" for i in range(1, n + 1)),
+                encoding="utf-8")
             (root / "AGENTS.md").write_text(spec.get("agents", "# 红线\n"), encoding="utf-8")
             for sub, files in (spec.get("docs") or {}).items():
                 (root / "docs").mkdir(exist_ok=True)
