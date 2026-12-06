@@ -34,7 +34,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
-ENTRY_REV = 11
+ENTRY_REV = 12
 MAX_AGENTS_LINES = 70
 SKILLS_DIR = Path(".agents/skills")
 MAIN_SKILL = SKILLS_DIR / "3d-asset-pipeline" / "SKILL.md"
@@ -201,8 +201,54 @@ def desc_rows(root: Path = Path(".")) -> list[tuple[str, str, bool, str]]:
     out.append(("E16", "AGENTS 红线层口径", ag_neg == 0 and not ag_echo,
                 f"禁令 {ag_neg} 句、阈值抄写 {len(ag_echo)} 处"
                 + (f"：{ag_echo[:2]}" if ag_echo else "")))
+    # E17：入口不可达的 .md（写了没人读 = 要么是鸡肋，要么是规则藏在读不到的地方）
+    seen_md = _reachable(root)
+    orphan_md = []
+    for md in sorted(root.rglob("*.md")):
+        if ".git" in md.parts:
+            continue
+        rel = md.resolve().relative_to(root.resolve()).as_posix() if True else ""
+        if any(rel.startswith(x) for x in UNREACHABLE_EXEMPT):
+            continue
+        if md.resolve() not in seen_md:
+            orphan_md.append(rel)
+    out.append(("E17", "无不可达文档", not orphan_md,
+                "全部可达" if not orphan_md else f"{len(orphan_md)} 份没人读：{orphan_md[:3]}"))
+
     return out
 
+
+
+LINK_RE = re.compile(r"\]\(([^)]+?\.md)(?:#[^)]*)?\)|`([^`\s]+?\.md)`")
+UNREACHABLE_EXEMPT = ("rigcheck-assets/", "rigcheck-binding/", "rigcheck-dist/")
+
+
+def _reachable(root: Path) -> set[Path]:
+    """从入口（AGENTS / README / 各 SKILL.md）沿 md 链接与反引号路径走一遍，返回可达的 .md。"""
+    entries = [root / "AGENTS.md", root / "README.md"] + list((root / SKILLS_DIR).glob("*/SKILL.md"))
+    seen: set[Path] = set()
+    stack = [e.resolve() for e in entries if e.exists()]
+    while stack:
+        cur = stack.pop()
+        if cur in seen or not cur.exists() or cur.suffix != ".md":
+            continue
+        seen.add(cur)
+        try:
+            body = cur.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        for m in LINK_RE.finditer(body):
+            tgt = (m.group(1) or m.group(2) or "").strip()
+            if not tgt or tgt.startswith("http"):
+                continue
+            for cand in (cur.parent / tgt, root / tgt):
+                try:
+                    c = cand.resolve()
+                except OSError:
+                    continue
+                if c.exists() and c.suffix == ".md" and c not in seen:
+                    stack.append(c)
+    return seen
 
 
 def check(root: Path = Path(".")) -> list[tuple[str, str, bool, str]]:
@@ -347,8 +393,15 @@ def _selftest() -> int:
         (rootF / "AGENTS.md").write_text("# 红线\n\n```\na\n```\n\n```\nb\n```\n", encoding="utf-8")
         redF = {r[0] for r in check(rootF) if not r[2]}
 
+    with tempfile.TemporaryDirectory() as t16:     # E17：docs 里放一份没人链的
+        rootG = Path(t16)
+        _write_skill(rootG, "3d-asset-pipeline", good)
+        (rootG / "AGENTS.md").write_text("# 红线\n", encoding="utf-8")
+        (rootG / "docs").mkdir()
+        (rootG / "docs" / "orphan.md").write_text("# 没人链我\n", encoding="utf-8")
+        redG = {r[0] for r in check(rootG) if not r[2]}
     # 覆盖率：每个出码都必须有自己的红例（没有红例的码等于没有守卫）
-    covered = set().union(red, red9, red10, red5, red6, red7, red8, redA, redB, redC, redD, redE, redF)
+    covered = set().union(red, red9, red10, red5, red6, red7, red8, redA, redB, redC, redD, redE, redF, redG)
     codes = {r[0] for r in check(Path("."))}
     uncovered = sorted(codes - covered)
 
@@ -357,11 +410,12 @@ def _selftest() -> int:
           and "E10" in red10 and "E11" in red5 and "E12" in red5 and "E13" in red6
           and "E12" not in red7 and "E14" in red8 and "E15" in redA and "E16" in redB
           and {"E1", "E2", "E3", "E4"} <= (redC | redD | redE | redF)
+          and "E17" in redG
           and not uncovered)
     print(f"  [{'OK' if ok else 'FAIL'}] selftest：合规描述红码 {green or '无'}；"
           f"违规描述红码 {sorted(red)}；撞车红码 {sorted(red9)}；禁令红码 {sorted(red10)}；"
           f"引用层红码 {sorted(red5)}；阈值红码 {sorted(red6)}；「不要求」豁免红码 {sorted(red7)}；命令块红码 {sorted(red8)}；死路表长度红码 {sorted(redA)}；AGENTS 红码 {sorted(redB)}；"
-          f"覆盖率 {len(codes - set(uncovered))}/{len(codes)} 码有红例"
+          f"不可达红码 {sorted(redG)}；覆盖率 {len(codes - set(uncovered))}/{len(codes)} 码有红例"
           + (f"，缺：{uncovered}" if uncovered else ""))
     return 0 if ok else 1
 
