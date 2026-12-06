@@ -5221,6 +5221,8 @@ class TestViewerPayloadPerf(unittest.TestCase):
         uv3d = (HERE / "defect_viewer" / "js" / "uv3d.js").read_text(encoding="utf-8")
         self.assertIn("onData?.({ error: msg })", uv3d,
                       "3D 几何接口失败时，2D pane 不能永远停在「几何读取中」")
+        self.assertIn("2D UV 与读数照常可用", uv3d,
+                      "UV 页无 WebGL 时也必须给降级提示（不能只保主舞台）")
         uv_js = (HERE / "defect_viewer" / "js" / "uv.js").read_text(encoding="utf-8")
         tex_js = (HERE / "defect_viewer" / "js" / "texture.js").read_text(encoding="utf-8")
         self.assertIn("if (v && !v.error) cacheSet('uv', dir, v)", uv_js,

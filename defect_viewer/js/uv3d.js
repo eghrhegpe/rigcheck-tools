@@ -90,7 +90,35 @@ function marker(n, color, sel) {
 
 export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
   injectCss();
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  } catch (e) {
+    // 2026-12-06：主舞台已有无 GL 桩，UV 判读页此前仍在模块内裸建 renderer。
+    // 无 GPU / --disable-gpu 时这里抛错 → renderUVPane 的 Promise 拒绝、3D 区空白、
+    // 2D 也停在「几何读取中」。降级成只拉几何喂 2D 的桩，读数与 2D UV 不受影响。
+    if (note) {
+      note.hidden = false;
+      note.classList.add('err');
+      note.textContent = '3D 视图不可用：当前环境没有 WebGL；2D UV 与读数照常可用。';
+    }
+    canvas.setAttribute('aria-label', '3D 视图不可用：当前环境没有 WebGL（2D UV 与读数照常可用）');
+    let token = 0;
+    return {
+      async setData(meshUrl) {
+        const my = ++token;
+        try {
+          const d = normalizeMeshData(await (await fetch(meshUrl)).json());
+          if (my !== token) return;
+          onData?.(d);
+        } catch (err) {
+          if (my !== token) return;
+          onData?.({ error: '几何接口不可达：' + (err?.message || err) });
+        }
+      },
+      setHot() {}, setSelectedIsland() {}, setIslandMap() {}, clear() {}, dispose() {},
+    };
+  }
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0d141d);
