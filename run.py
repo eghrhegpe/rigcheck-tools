@@ -2756,6 +2756,98 @@ def cmd_raw(a) -> int:
     return p.returncode
 
 
+def _res_rank(dirname: str) -> int:
+    """贴图包分辨率偏好：2K 默认（用户口径），无标注次之，4K/8K 最后。"""
+    d = dirname.upper()
+    if "8K" in d:
+        return 3
+    if "4K" in d:
+        return 2
+    if "2K" in d:
+        return 0
+    return 1
+
+
+def find_texpacks(asset_dir: Path) -> list[dict]:
+    """扫「贴图生成*」目录，按通道识别返回候选包（纯文件系统，不开 Blender）。
+
+    命名变体实测有四种：
+      X-v1_<name>_basecolor.jpg / X-v1_tripo_rgb_<uuid>.jpg / X-v1_tripo_normal_<uuid>.jpg
+      <name>_副本_basecolor.jpg / _normal.png
+    所以按「子串」认通道，不按固定模板。
+    """
+    out = []
+    if not asset_dir.exists():
+        return out
+    for tp in sorted(asset_dir.rglob("贴图生成*")):
+        if not tp.is_dir():
+            continue
+        ch = {}
+        for f in tp.iterdir():
+            if f.suffix.lower() not in (".jpg", ".jpeg", ".png"):
+                continue
+            n = f.name.lower()
+            if "basecolor" in n or "_rgb" in n or "albedo" in n:
+                ch.setdefault("basecolor", f)
+            elif "normal" in n or "_nrm" in n:
+                ch.setdefault("normal", f)
+            elif "rough" in n:
+                ch.setdefault("rough", f)
+            elif "metal" in n:
+                ch.setdefault("metal", f)
+        if ch:
+            out.append({"dir": tp, "name": tp.name, "channels": ch,
+                        "n": len(ch), "rank": _res_rank(tp.name)})
+    # 通道全的优先，其次分辨率偏好
+    out.sort(key=lambda x: (-x["n"], x["rank"], str(x["dir"])))
+    return out
+
+
+def cmd_texlink(a) -> int:
+    """按 tripo 原生「贴图生成*」包，给 blend 材质补齐 PBR 四通道并打包。
+
+    默认**只报**（挑哪个包、四个通道各指向哪个文件），`--apply` 才开 Blender 接节点，
+    且必须给 `--out` 另存——不动原 blend。
+    贴图位置不在「智能网格」，实测 11 个服装有 15 个包（13 包 4 图齐全）。
+    """
+    from pathlib import Path as _P
+    blend = _P(a.blend)
+    parts = blend.parts
+    if "rigcheck-dist" not in parts:
+        _die(f"--blend 不在 rigcheck-dist 下：{blend}")
+    i = parts.index("rigcheck-dist")
+    asset = parts[i + 1]
+    outfit = parts[i + 2] if len(parts) > i + 3 else ""
+    root = ROOT / "rigcheck-assets" / asset
+    cands = find_texpacks(root / outfit) or find_texpacks(root)
+    if not cands:
+        print(f"texlink：{asset} / {outfit} 没有「贴图生成*」包（纯色件或未生成）")
+        return 1 if a.strict else 0
+    print(f"{asset} / {outfit}：{len(cands)} 个候选包")
+    for c in cands:
+        miss = [k for k in ("basecolor", "normal", "rough", "metal") if k not in c["channels"]]
+        print(f"  {c['name']:<24} {c['n']} 图  rank={c['rank']}  缺 {','.join(miss) or '无'}")
+    pick = cands[0]
+    print(f"\n选用：{pick['name']}")
+    if pick["rank"] >= 2:
+        print(f"  ⚠ 该件没有 2K 版（只有 {pick['name']}）——超出「2K 默认」口径，"
+              f"若用于交付需注明分辨率（docs/809）")
+    for k in ("basecolor", "normal", "rough", "metal"):
+        print(f"  {k:<10} {pick['channels'].get(k, '（缺）')}")
+    if not a.apply:
+        print("\n（只报。加 --apply --out /tmp/x.blend 才真接节点）")
+        return 0
+    if not a.out:
+        _die("--apply 必须给 --out（另存，不动原 blend）")
+    args = ["--out", str(a.out)]
+    for k in ("basecolor", "normal", "rough", "metal"):
+        f = pick["channels"].get(k)
+        if f:
+            args += [f"--{k}", str(f)]
+    r = run_blender("tex_link.py", args, blend=blend, label="tex_link")
+    return r.returncode
+
+
 def cmd_texprobe(a) -> int:
     """blend 里的贴图还在不在（packed 或 size>0）。重导 GLB 前的门禁：
     图不在就导不出贴图，会把白模写进交付账（docs/808）。"""
@@ -3133,6 +3225,14 @@ def main(argv=None) -> int:
     tp = sub.add_parser("texprobe", help="blend 里的贴图还在不在（重导前门禁，docs/808）", parents=[common])
     tp.add_argument("blend")
     tp.set_defaults(func=cmd_texprobe)
+
+    tl = sub.add_parser("texlink", help="按 tripo「贴图生成*」包给 blend 补 PBR 四通道（默认只报，docs/809）",
+                        parents=[common])
+    tl.add_argument("--blend", required=True)
+    tl.add_argument("--apply", action="store_true", help="真接节点（必须同时给 --out）")
+    tl.add_argument("--out", default=None, help="另存路径（不动原 blend）")
+    tl.add_argument("--strict", action="store_true", help="找不到贴图包时 rc=1")
+    tl.set_defaults(func=cmd_texlink)
 
     sg = sub.add_parser("splitgate", help="拆分形态门禁：绑定件/成品必须部件拆分（权威 docs/793）",
                         parents=[common])

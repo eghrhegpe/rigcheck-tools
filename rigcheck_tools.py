@@ -133,6 +133,14 @@ TOOLS = {
         "what": "blend 里的贴图还在不在（packed 或 size>0）；重导 GLB 前的门禁",
         "entry": "texprobe",
     },
+    "tex_link": {
+        "file": "tex_link.py",
+        "runner": "blender_file",
+        "digest": ("TEXLINK ", "save →"),
+        "doc": "809",
+        "what": "按 tripo「贴图生成*」包给材质补 PBR 四通道并打包（默认另存）",
+        "entry": "texlink",
+    },
     "part_peek": {
         "file": "part_peek.py", "runner": "python", "digest": ("可疑件", "v="),
         "doc": "docs/751", "what": "OBJ/GLB 逐件结构：件数/材质/岛/UV（技能包 s3 检查在直调）",
