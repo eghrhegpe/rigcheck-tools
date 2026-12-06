@@ -1,0 +1,64 @@
+# -*- coding: utf-8 -*-
+"""test_bind_gate.py — 闸门纯判据（系统 python 直接跑，不需要 bpy）
+
+这四道闸是给「静默失败」用的，判据本身必须钉死：阈值边界错一格，
+就会把死 rig 放过（今天的三次假绿都是这么来的）。
+"""
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import bind_gate as bg  # noqa: E402
+
+OK, BAD = 0, []
+
+
+def check(name, cond, detail=""):
+    global OK
+    if cond:
+        OK += 1
+    else:
+        BAD.append((name, detail))
+
+
+# G1 最大件占比
+check("G1 边界：刚好 0.40 放行", bg.share_verdict(0.40, 0.40) == "OK")
+check("G1 0.401 判 FAIL", bg.share_verdict(0.401, 0.40) == "FAIL")
+check("G1 校服实测 0.525 判 FAIL", bg.share_verdict(0.525, 0.40) == "FAIL")
+check("G1 整模 0.95 判 FAIL", bg.share_verdict(0.95, 0.40) == "FAIL")
+
+# G2 覆盖率
+check("G2 1.00 放行", bg.coverage_verdict(1.0, 0.99) == "OK")
+check("G2 0.99 放行", bg.coverage_verdict(0.99, 0.99) == "OK")
+check("G2 0.953 判 FAIL", bg.coverage_verdict(0.953, 0.99) == "FAIL")
+check("G2 0.00 判 FAIL（整模 heat 全灭）", bg.coverage_verdict(0.0, 0.99) == "FAIL")
+
+# G3 死骨
+check("G3 2.0mm 放行", bg.motion_verdict(2.0, 2.0) == "OK")
+check("G3 1.99mm 判 DEAD", bg.motion_verdict(1.99, 2.0) == "DEAD")
+check("G3 0.3mm 判 DEAD", bg.motion_verdict(0.3, 2.0) == "DEAD")
+
+# G4 单骨吞权重
+check("G4 0.24 放行（校服头骨那档）", bg.owner_verdict(0.24, 0.30) == "OK")
+check("G4 0.35 报警", bg.owner_verdict(0.35, 0.30) == "WARN")
+
+# 位移：纯平移 3mm
+a = [[0, 0, 0], [0, 0, 1]]
+b = [[0.003, 0, 0], [0.003, 0, 1]]
+check("位移 3mm 读得准", abs(bg.max_disp(a, b) - 3.0) < 1e-6, "%.4f" % bg.max_disp(a, b))
+check("零位移读 0", bg.max_disp(a, a) == 0.0)
+check("形状不匹配不炸", bg.max_disp(a, [[0, 0, 0]]) == 0.0)
+check("空集不炸", bg.max_disp([], []) == 0.0)
+
+# 阈值默认值不能被悄悄改（改口径要用户拍板）
+check("默认阈值写死", (bg.DEFAULT_PROBES[0] == "DEF-upper_arm.L"
+                     and len(bg.DEFAULT_PROBES) == 9), str(bg.DEFAULT_PROBES))
+
+if BAD:
+    print("FAIL %d 项：" % len(BAD))
+    for n, d in BAD:
+        print("  -", n, d)
+    sys.exit(1)
+print("OK %d 项（G1/G2/G3/G4 边界 + 位移读数）" % OK)

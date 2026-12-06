@@ -32,6 +32,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import riglib  # noqa: E402
 import rig_profile as rp
 import palette_util as pu  # noqa: E402
+import pose_util  # noqa: E402  （摆骨前静音约束：rigify 的 COPY_TRANSFORMS 会盖掉直接摆骨）
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
 
 AXIS = {"x": 0, "y": 1, "z": 2}
@@ -281,6 +282,7 @@ def main(argv=None) -> int:
             bpy.context.evaluated_depsgraph_get().update()
 
     def clear():
+        pose_util.unmute_all()
         for pb in arm.pose.bones:
             pb.matrix_basis.identity()
         flush()
@@ -324,6 +326,7 @@ def main(argv=None) -> int:
             if pb is None:
                 print(f"WARN 找不到骨 {bone}，跳过", file=sys.stderr)
                 continue
+            pose_util.mute(pb)
             pb.rotation_mode = "XYZ"
             e = list(pb.rotation_euler)
             e[AXIS[axis.strip().lower()]] += float(deg) * 3.141592653589793 / 180.0

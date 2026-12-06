@@ -30,6 +30,7 @@ except ModuleNotFoundError:      # pragma: no cover
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bind_audit  # noqa: E402
+import bind_gate  # noqa: E402
 import part_split  # noqa: E402
 import rig_profile as rp  # noqa: E402
 import weight_rebind as wr  # noqa: E402
@@ -232,11 +233,32 @@ def main(argv=None) -> int:
         manifest["verdict"] = rep.get("verdict")
         manifest["thresholds"] = rep.get("thresholds")
 
+    # ── 段 3.5：闸门（判「变形到底存不存在」，audit 只判「变形有多难看」）──
+    gate_path = os.path.join(work, "04_gate.json")
+    gargs = ["--", "--json", gate_path, "--quiet"]
+    for k in ("max-share", "min-cov", "min-move-mm", "min-moved-verts", "max-owner"):
+        if o.get(k):
+            gargs += ["--" + k, str(o[k])]
+    grc = bind_gate.main(gargs)
+    gate = {}
+    if os.path.exists(gate_path):
+        with open(gate_path, encoding="utf-8") as f:
+            gate = json.load(f)
+    manifest["stages"].append({"stage": "gate", "tool_rev": bind_gate.GATE_REV,
+                               "params": gate.get("thresholds"),
+                               "out": gate_path,
+                               "sha256": _sha256(gate_path) if os.path.exists(gate_path) else None})
+    manifest["gate"] = gate.get("verdict")
+    print(f"FLOW gate {gate.get('verdict')}（G1 分件 / G2 覆盖 / G3 死骨 / G4 单骨占比）")
+
     mp = os.path.join(work, "manifest.json")
     with open(mp, "w", encoding="utf-8") as f:
         json.dump(manifest, f, ensure_ascii=False, indent=1)
     print(f"FLOW manifest -> {mp}")
-    print(f"FLOW verdict {manifest.get('verdict')}")
+    print(f"FLOW verdict {manifest.get('verdict')}｜gate {manifest.get('gate')}")
+    if grc != 0:
+        print("FLOW 闸门未过：这份产物不许当基线（见 04_gate.json）", file=sys.stderr)
+        return 4
     return 0 if rc == 0 else 3
 
 

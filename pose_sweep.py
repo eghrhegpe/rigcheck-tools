@@ -42,6 +42,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 from rigcheck_util import parse_kv_argv, write_json  # noqa: E402
+import pose_util  # noqa: E402  （摆骨前静音约束：rigify 的 COPY_TRANSFORMS 会盖掉直接摆骨）
 import rig_profile as rp                        # noqa: E402
 
 SKIN = ("leg_", "body_", "head_", "arm_", "hand_", "foot_")
@@ -107,6 +108,7 @@ def _co(ob):
 
 
 def _clear(arm):
+    pose_util.unmute_all()          # 先还原约束，再清姿势（顺序反了会把静音状态带进下一格）
     for pb in arm.pose.bones:
         pb.matrix_basis.identity()
     _flush()
@@ -155,11 +157,13 @@ def _pose2(arm, bone, ax_deg, az_deg):
     for b, q in BASE.items():          # 底姿对所有手臂骨一起生效，否则另一条臂还交叉着
         ob = arm.pose.bones.get(b)
         if ob is not None:
+            pose_util.mute(ob)         # 否则底姿被 COPY_TRANSFORMS 盖回 rest
             ob.rotation_mode = "QUATERNION"
             ob.rotation_quaternion = q
     pb = arm.pose.bones.get(bone)
     if pb is None:
         return False
+    pose_util.mute(pb)
     base = BASE.get(bone)
     if base is None:
         pb.rotation_mode = "XYZ"
