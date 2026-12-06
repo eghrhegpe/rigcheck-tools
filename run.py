@@ -3035,6 +3035,23 @@ def cmd_texprobe(a) -> int:
     return r.returncode
 
 
+def gen_source_of(asset_dir: Path):
+    """找一件资产的「可绑定生成源」：生成源目录里的 .obj/.fbx/.glb（排除绑定工作区）。
+
+    为什么要（docs/815）：独角兽两件的 `deliverable_lost` 只说明**绑好的成品丢了**，
+    但 `生成源（tripo3d-p2）/贴图生成（4Kpbr）/` 里的 obj + 4 张 4K PBR 还在。
+    「成品丢」与「源也丢」是两种局面，前者可以重做，后者只能重新生成。
+    """
+    if not asset_dir.is_dir():
+        return None
+    for ext in ("*.obj", "*.fbx", "*.glb"):
+        hits = [q for q in asset_dir.rglob(ext)
+                if "绑定工作区" not in str(q) and "参考图" not in str(q)]
+        if hits:
+            return sorted(hits, key=lambda q: -q.stat().st_size)[0]
+    return None
+
+
 def cmd_relink(a) -> int:
     """账 vs 盘一致性：`asset.json` 指向的 .glb 不在盘上时，报它能不能从 .blend 重导。
 
@@ -3070,7 +3087,12 @@ def cmd_relink(a) -> int:
                 continue
             # 成品已丢失（deliverable_lost）：账里主动登记过「件不在了」，不是新缺陷
             if fs.get("deliverable_lost"):
-                rows.append((aj.parent.name, tag, "成品已丢失（已登记）", str(fs["deliverable_lost"]), g, b))
+                src = gen_source_of(ROOT / "rigcheck-assets" / aj.parent.name)
+                if src is not None:
+                    st = f"成品丢·源在（可重做 {src.name} {src.stat().st_size / 1e6:.1f}MB）"
+                else:
+                    st = "成品丢·源也无"
+                rows.append((aj.parent.name, tag, st, str(fs["deliverable_lost"]), g, b))
                 continue
             bp = dist / b if b else None
             ok = bool(bp and bp.exists())
@@ -3085,10 +3107,12 @@ def cmd_relink(a) -> int:
         print(f"{name:<22}{tag:<8}{st:<18}{x}")
     n_ok = sum(1 for r in rows if r[2] == "可重导")
     n_mat = sum(1 for r in rows if r[2].startswith("素材"))
-    n_lost = sum(1 for r in rows if r[2].startswith("成品已丢失"))
+    n_lost = sum(1 for r in rows if r[2].startswith("成品丢"))
     n_src = len(rows) - n_ok - n_mat - n_lost
+    n_src_ok = sum(1 for r in rows if "源在" in r[2])
+    n_src_no = sum(1 for r in rows if "源也无" in r[2])
     print(f"\n共 {len(rows)} 处 glb 不在盘：可重导 {n_ok} / 素材台账 {n_mat} / "
-          f"已丢失 {n_lost} / 无源 {n_src}")
+          f"已丢失 {n_lost}（源在可重做 {n_src_ok} · 源也无 {n_src_no}） / 无源 {n_src}")
     if a.write:
         outdir = Path(a.out_dir)
         if a.inplace:

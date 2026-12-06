@@ -85,6 +85,20 @@ class RelinkBuckets(unittest.TestCase):
         self.assertIn("素材台账", out)
         self.assertIn("无源 0", out)
 
+    def test_lost_with_source_is_redoable(self):
+        """成品丢但生成源在 → 必须说「源在（可重做）」，不能含糊成「没素材」。"""
+        with tempfile.TemporaryDirectory() as t:
+            root = self._tree(t, {
+                "bind": "ok",
+                "files": {"blend": "A/a.blend", "glb": "A/a.glb", "deliverable_lost": "2026-12-04"}})
+            src = root / "rigcheck-assets" / "A" / "常服" / "生成源（tripo3d-p2）" / "贴图生成（4Kpbr）"
+            src.mkdir(parents=True)
+            (src / "a-v1.obj").write_bytes(b"v 0 0 0\n" * 100)
+            buf = io.StringIO()
+            with mock.patch.object(runmod, "ROOT", root), redirect_stdout(buf):
+                runmod.cmd_relink(mock.Mock(write=False, strict=False))
+            self.assertIn("源在（可重做", buf.getvalue())
+
     def test_deliverable_lost_is_a_known_state(self):
         root = self._tree(tempfile.mkdtemp(), {
             "bind": "ok",
@@ -94,7 +108,7 @@ class RelinkBuckets(unittest.TestCase):
             rc = runmod.cmd_relink(mock.Mock(write=False, strict=True))
         out = buf.getvalue()
         self.assertEqual(rc, 0)
-        self.assertIn("成品已丢失", out)
+        self.assertIn("成品丢·源也无", out)
 
 
 if __name__ == "__main__":
