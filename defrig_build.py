@@ -13,13 +13,22 @@
 做法：
   1. 袖件（布壳）做**均匀拉普拉斯收缩** 25 次 → 壳的中轴；沿主轴排序 + 分段均值 → 12 点折线。
      这是「管状壳 → 中轴」最省事的一条，不需要射线奇偶（开口壳上不成立，见 `docs/776`）。
-  2. 折线上按比例走弧长切点：锁骨 65 + 上臂 143 + 前臂 107 + 手 50（1 m 身高的量级）。
+  2. 折线上按比例走弧长切点：锁骨 65 + 实测袖长分给上臂/前臂（55:45）+ 手 50。
   3. 复制原骨架里**所有非手臂的 DEF 骨**（脊柱/腿/头/手指），只把左右臂链重建；
      旧骨架整条删掉，免得下游 `pick_armature()` 又按「骨最多」抓回 rigify。
   4. 网格的 ARMATURE modifier 改指新骨架，顶点组名字不变（权重原样保留，之后由 `--reheat` 重算）。
 
+REV 2（2026-12-06 夜）：
+  - **肩根修对了**：以前拿 `DEF-spine.006.tail`（z=0.958，在头里）当肩根，锁骨是从头顶往下走的；
+    现在用 `DEF-spine.005.head`（胸顶 z≈0.76）。CHAIN 读数随之从 4.5/16.2 变成 11.9/15.5，
+    **这是口径变了不是变差**——旧值里有一部分是骨贴着皮走的假绿（间隙越小≠越对，见 §十六之四）。
+  - `--arm-skin`（默认关）：按 albedo 肤色找裸臂条（`skin_classify.py`），前臂/手改由皮肤条定。
+    实拍结论**没过**：指簇质心给出的手骨横在胸前，7 mm 的间隙是对着胸壳量的（又一次假绿）。
+    留着是因为分类器本身可靠（截图 `shots/fit/skin_cls_front.png` 可复核），手骨这一步还没解。
+
 口径边界：
   - 袖壳不是手臂本体，中轴 ≈ 袖子的中轴；袖子比手臂粗时，骨会偏，但**在壳内**。
+  - 长振袖（丛雨私服）从肩垂到腰，袖中轴在肘以远就不是臂轴了，手骨必然落不到手上。
   - 手骨沿袖口中轴延长，实际手指方向可能不同，量 `CHAIN` 时 `DEF-hand.*` 会偏大。
   - 只重建手臂；脊柱/腿沿用原骨架，它们本来就是对的（芦花对照 19–40 mm）。
 """
@@ -44,11 +53,14 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 from rigcheck_util import parse_kv_argv, write_json  # noqa: E402
+import skin_classify  # noqa: E402
 
-DEFRIG_REV = 1
+DEFRIG_REV = 2
 SHOULDER_MM = 65.0
 UPPER_MM, FORE_MM, HAND_MM = 143.0, 107.0, 50.0
 CONTRACT_ITERS = 25
+UPPER_SHARE = 0.55      # 袖长在上臂/前臂之间的分配（成人比例约 55:45）
+
 
 
 def contract(points, edges, iters=CONTRACT_ITERS, keep=0.35):
@@ -128,9 +140,58 @@ def _is_arm(name):
     return any(k in name for k in ("shoulder", "upper_arm", "forearm", "hand"))
 
 
-def build(sleeve_l, sleeve_r):
+def _skin_strips(old):
+    """按贴图肤色找出两条裸臂条，返回 {side: (elbow-ish, wrist, tip)}；找不到返回 {}。
+
+    袖件只包到肘（long 振袖还会整片垂下），袖中轴不是臂轴；裸臂的皮肤面才是。
+    """
+    img = None
+    for i in bpy.data.images:
+        if i.size[0] >= 256 and i.size[1] >= 256:
+            img = i
+            break
+    if img is None:
+        return {}
+    objs = [o for o in bpy.context.view_layer.objects if o is not None]
+    pts = skin_classify.blob_points(objs, img)
+    if len(pts) < 500:
+        print("NEW skinskip 皮肤面太少 %d" % len(pts))
+        return {}
+    out = {}
+    for idx in skin_classify.arm_strips(pts):
+        P = pts[idx]
+        c, axis, p0, p1 = skin_classify.strip_axis(P)
+        best = None
+        for side in ("L", "R"):
+            b = old.data.bones.get("DEF-upper_arm.%s" % side)
+            if b is None:
+                continue
+            d = np.linalg.norm(np.array(b.head_local) - c)
+            if best is None or d < best[0]:
+                best = (d, side)
+        if best is None or best[1] in out:
+            continue
+        side = best[1]
+        sh = np.array(old.data.bones["DEF-upper_arm.%s" % side].head_local)
+        if np.linalg.norm(p1 - sh) < np.linalg.norm(p0 - sh):
+            p0, p1 = p1, p0
+        tw = skin_classify.wrist_t(P, axis, p0)
+        tw = 0.72 if tw is None else tw
+        span = float(np.linalg.norm(p1 - p0))
+        wrist = p0 + axis * (span * tw)
+        # 拳心 = 条远端 30% 的质心；指簇是皮肤面，比"沿轴外推 50 mm"可靠
+        t = (P - p0) @ axis
+        fist = P[t >= t.max() - 0.30 * (t.max() - t.min())].mean(0)
+        out[side] = (p0, wrist, p1, np.asarray(fist))
+    return out
+
+
+def build(sleeve_l, sleeve_r, arm_skin=True):
     old = [o for o in bpy.data.objects if o.type == "ARMATURE"][0]
     paths = {"L": _centerline(sleeve_l), "R": _centerline(sleeve_r)}
+    strips = _skin_strips(old) if arm_skin else {}
+    if strips:
+        print("NEW skin_strips %s" % sorted(strips))
     lens = [UPPER_MM / 2000.0, UPPER_MM / 2000.0, FORE_MM / 2000.0, FORE_MM / 2000.0,
             HAND_MM / 1000.0]
 
@@ -158,14 +219,43 @@ def build(sleeve_l, sleeve_r):
     spine_top = chest.tail.copy()
 
     rows = []
+    root_b = old.data.bones.get("DEF-spine.005") or old.data.bones.get("DEF-spine.003")
     for side in ("L", "R"):
-        path = paths[side]
-        st = np.array(spine_top)
-        if np.linalg.norm(path[-1] - st) < np.linalg.norm(path[0] - st):
-            path = path[::-1]
-        j = walk_path(path, lens)
         sgn = 1 if side == "L" else -1
-        sh_head = spine_top + Vector((0.012 * sgn, 0.0, 0.0))
+        # 锁骨根落在胸顶（spine.005 头，z≈0.76）；别用 spine.006 的尾——那根颈骨 0.958 落在头里，
+        # 拿它当肩根会让锁骨从头顶往下走（截图 skin_chain_front.png 的倒 V）
+        if root_b is not None:
+            sh_head = Vector((0.015 * sgn, root_b.head_local[1], root_b.head_local[2]))
+        else:
+            sh_head = spine_top + Vector((0.012 * sgn, 0.0, 0.0))
+        path = paths[side]
+        anchor = old.data.bones.get("DEF-upper_arm.%s" % side) or old.data.bones.get("DEF-shoulder.%s" % side)
+        anchor_p = np.array(anchor.head_local if anchor else spine_top)
+        if np.linalg.norm(path[-1] - anchor_p) < np.linalg.norm(path[0] - anchor_p):
+            path = path[::-1]
+        # 袖件只包到肘：上臂沿用袖中轴（这一段它确实贴着大臂），前臂/手改由**裸臂皮肤条**定
+        seg = np.linalg.norm(np.diff(path, axis=0), axis=1)
+        L = float(seg.sum())
+        upper, fore = L * UPPER_SHARE, L * (1.0 - UPPER_SHARE)
+        js = walk_path(path, [upper / 2, upper / 2, fore / 2, fore / 2, HAND_MM / 1000.0])
+        source = "sleeve"
+        if side in strips:
+            elbow, wrist, tip, fist = [Vector(x) for x in strips[side]]
+            if (elbow - sh_head).length < 0.03:            # 皮肤条起点贴肩，拿袖端点当肘
+                elbow = Vector(js[2])
+            if (wrist - elbow).length < 0.03:              # 腕和肘重合，说明这条不是臂
+                j = js
+            else:
+                # 手骨以拳心为中心、取前臂方向，长 HAND_MM：这样骨一定落在拳里
+                hd = fist - wrist
+                hd = hd.normalized() if hd.length > 1e-6 else Vector((0, 0, -1))
+                half = HAND_MM / 2000.0
+                hand_head = fist - hd * half
+                hand_tail = fist + hd * half
+                j = [js[0], js[1], elbow, (elbow + wrist) / 2, hand_head, hand_tail]
+                source = "sleeve+skin"
+        else:
+            j = js
         d = Vector(j[0]) - sh_head
         d = d / max(d.length, 1e-9)
         sh_tail = sh_head + d * (SHOULDER_MM / 1000.0)
@@ -183,6 +273,7 @@ def build(sleeve_l, sleeve_r):
             nb.use_deform, nb.parent, nb.use_connect = True, prev, conn
             prev = nb
         rows.append({"side": side, "sleeve": sleeve_l if side == "L" else sleeve_r,
+                     "source": "skin" if side in strips else "sleeve",
                      "joints": [[round(float(x), 4) for x in p] for p in j]})
     bpy.ops.object.mode_set(mode="OBJECT")
 
@@ -240,7 +331,7 @@ def main(argv=None) -> int:
         if n not in bpy.data.objects:
             print("× 找不到袖件 %s" % n, file=sys.stderr)
             return 2
-    arm, rows = build(sl, sr)
+    arm, rows = build(sl, sr, arm_skin=str(o.get("arm-skin", "0")) not in ("0", "false", "no"))
     trees = _trees()
     res = {"tool_rev": DEFRIG_REV, "shoulder_mm": SHOULDER_MM,
            "upper_mm": UPPER_MM, "fore_mm": FORE_MM, "hand_mm": HAND_MM, "sides": rows}
