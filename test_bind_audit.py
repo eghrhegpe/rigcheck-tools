@@ -25,12 +25,14 @@ def _st(lt=0.0):
     return {"lt_090": lt, "min": 1.0, "off_zone_verts": 0, "off_zone_parts": []}
 
 
-def _worst(skin=1.0, cloth=1.0):
+def _worst(skin=1.0, cloth=1.0, hair=1.0):
     return {"skin": {"ratio": skin, "part": "leg_L_01"},
-            "cloth": {"ratio": cloth, "part": "cloth_top_01"}}
+            "cloth": {"ratio": cloth, "part": "cloth_top_01"},
+            "hair": {"ratio": hair, "part": "hair_long_R_01"}}
 
 
-A = {"xtalk": 5.0, "stretch_skin": 2.0, "stretch_cloth": 3.0, "sum": 1.0, "slip": 20.0}
+A = {"xtalk": 5.0, "stretch_skin": 2.0, "stretch_cloth": 3.0, "stretch_hair": 3.0,
+     "sum": 1.0, "slip": 20.0}
 
 
 def test_skirt_following_thigh_is_not_xtalk():
@@ -83,6 +85,13 @@ def test_weight_sum_and_slip():
             "neck": {"parts": {}}, "parts": ["hair_long_R_01"], "sway": {}}
     bad, _ = b.verdict(_st(), [], _worst(), hair, {"near": []}, A)
     assert "HAIR_SLIP" in bad
+
+
+def test_hair_has_own_line():
+    """头发单独一档：3.2× 在布料线（3.0）之上，但头发线（3.0）也一样红——
+    重点是它不再混进布料读数里掩盖真实来源。"""
+    bad, _ = b.verdict(_st(), [], _worst(cloth=1.2, hair=3.2), None, {"near": []}, A)
+    assert bad == ["STRETCH_HAIR"]
 
 
 def test_near_class_warns_unless_strict():

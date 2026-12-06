@@ -121,10 +121,12 @@ def test_head_part_ignores_breast_dominant():
     assert wl == {"DEF-spine.004", "DEF-spine.005", "DEF-spine.006"}
 
 
-def test_long_cloth_on_shin_keeps_shin_not_hand():
-    """裙摆摊到小腿：允许 shin.R，但绝不带手骨（裙角被 heat 判给手是另一类串扰）。"""
+def test_long_cloth_uses_legs_not_shins():
+    """裙摆只跟骨盆/大腿。带 `shin` 会让长裙下半段被小腿拽着走：
+    芦花 `cloth_long_L_01` 抬腿 30° 实测 4.42× / 99 条边，去掉 shin 后 2.24× / 1 条。"""
     wl = w.zone_bones("cloth_long_L_01", BONES, dom_bone="DEF-shin.R")
-    assert "DEF-shin.R" in wl and not any(("f_" in b or "hand" in b) for b in wl)
+    assert "DEF-thigh.R" in wl and "DEF-shin.R" not in wl
+    assert not any(("f_" in b or "hand" in b) for b in wl)
 
 
 def test_arm_dominant_side_overrides_part_name():

@@ -1372,6 +1372,7 @@ def check_accounts_missing(here: Path):
 
 def run(root: Path, here: Path) -> int:
     rc = 0
+    refused = False   # rc=2「没法判」优先于任何「有违规」：后面分项再把 rc 拍成 1 不能盖掉拒跑
 
     doc_name, scripts, missing, temps = check_index(root, here)
     if doc_name is None:
@@ -1388,6 +1389,7 @@ def run(root: Path, here: Path) -> int:
             b = _buckets(here, scripts)
         except CheckUnavailable as e:
             rc = 2
+            refused = True
             print(f"× 脚本分桶无法执行（拒绝判合格，rc=2）：{e}")
         else:
             print(f"toollint/index：{len(scripts)} 个脚本（工具 {b['tool']} / 独立 {b['standalone']} / "
@@ -1513,6 +1515,7 @@ def run(root: Path, here: Path) -> int:
     icov = check_index_coverage(root, here)
     if icov["error"]:
         rc = 2   # 找不到 016 = 无从判覆盖，与「覆盖 0」不是一回事（docs/1034）
+        refused = True
         print("× " + icov["error"] + "（rc=2，拒绝执行）")
     else:
         if icov["missing"]:
@@ -1530,6 +1533,7 @@ def run(root: Path, here: Path) -> int:
         bdep_mis, bdep_undecl, bdep_total = check_blender_dep(here)
     except CheckUnavailable as e:
         rc = 2
+        refused = True
         print(f"× 宿主声明检查无法执行（拒绝判「分叉 0」，rc=2）：{e}")
         bdep_mis, bdep_undecl, bdep_total = [], [], 0
     if bdep_mis:
@@ -1781,6 +1785,8 @@ def run(root: Path, here: Path) -> int:
         for f, lit in gone_h[:8]:
             print(f"   - {f}  「{lit[:50]}」")
     print(f"toollint/hardcoded-asset-name：新增 {len(new_h)} / 冻结 {sum(sum(v.values()) for v in nlbase.FROZEN.values())}")
+    if refused:
+        rc = 2   # 末判只看「能不能判」：拒跑优先（12-06，静默吞异常把 rc 盖成 1 暴露的次序 bug）
     print(f"toollint：{'OK' if rc == 0 else 'FAIL'}")   # 末行总判词：guard 取 last_line 做摘要，别让它读到分项名
     return rc
 

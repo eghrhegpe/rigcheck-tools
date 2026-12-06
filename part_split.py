@@ -31,7 +31,6 @@
 """
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
 
@@ -116,6 +115,19 @@ def zone_of(bone: str, z_lo: float, z_hi: float, height: float,
     if height > 0 and span > GEOM_SPAN_SECOND * height and zone in ("leg", "hip", "body", "cloth_top"):
         return "cloth_long"
     return zone
+
+
+def crosses_midline(co, height: float, eps_ratio: float = 0.01) -> bool:
+    """壳是否横跨身体中线 x=0（允 1% 身高的抖动）。
+
+    手和手臂在解剖上永远在一侧；跨度跨过中线的「手」只会是 A-pose 下手贴髋、被 heat 判给
+    拇指的腰饰（芦花 `hand_L_02` 86 顶点、z 0.473–0.567、同时绑 `thumb.L` 与 `thumb.R`）。
+    这类壳一旦当手处理，抬另一侧手臂就被拽出 2.32× 拉伸。
+    """
+    if len(co) == 0:
+        return False
+    eps = max(1e-6, eps_ratio * max(1e-6, height))
+    return float(co[:, 0].min()) < -eps and float(co[:, 0].max()) > eps
 
 
 def head_gap_of(co_a, co_head) -> float:
@@ -316,6 +328,8 @@ def split_body(body, arm, *, quiet=False):
         loc = {int(g): i for i, g in enumerate(gidx)}
         gap = head_gap_of(c, head_cloud)
         zone = zone_of(bone, zl, zh, height, head_gap=gap)
+        if zone in ("arm", "hand") and crosses_midline(c, height):
+            zone = "cloth_top"      # 跨中线的不可能是手/臂（A-pose 贴髋的腰饰），见表头注释
         side = side_of(bone, float(c[:, 0].mean()))
         stem = f"{zone}_{side}" if zone in ("arm", "hand", "leg", "foot", "hair_long", "cloth_long") else zone
         used[stem] = used.get(stem, 0) + 1
@@ -393,7 +407,6 @@ def main(argv=None) -> int:
     if not o.get("out"):
         print("用法：-- --out x_split.blend [--json r.json] [--body NAME] [--dry-run]", file=sys.stderr)
         return 2
-    import numpy as np
     from riglib import mesh_children, pick_armature
 
     arm = pick_armature()

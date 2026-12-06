@@ -53,6 +53,7 @@ FORBID = {
     "thigh_fk.L": {"hair_long", "head", "body"},
 }
 SKIN = ("leg_", "body_", "head_", "arm_", "hand_", "foot_")
+HAIR = ("hair_long",)     # 头发单独一档：它的权重是手写的，混进「布料」会掩盖真实读数
 
 
 def _flush(n=3):
@@ -160,8 +161,7 @@ def audit_stretch(arm, meshes):
              for o in meshes if len(o.data.edges)}
     base = {n: np.linalg.norm(rest[n][e[:, 0]] - rest[n][e[:, 1]], axis=1) for n, e in edges.items()}
     rows = []
-    worst = {"skin": {"ratio": 0.0, "part": "", "bone": ""},
-             "cloth": {"ratio": 0.0, "part": "", "bone": ""}}
+    worst = {k: {"ratio": 0.0, "part": "", "bone": ""} for k in ("skin", "hair", "cloth")}
     for bone, axis, deg in TESTS:
         if not _pose(arm, bone, axis, deg):
             continue
@@ -171,7 +171,7 @@ def audit_stretch(arm, meshes):
             L = np.linalg.norm(cur[n][e[:, 0]] - cur[n][e[:, 1]], axis=1)
             rat = L / np.maximum(base[n], 1e-9)
             per.append((float(rat.max()), n, int((rat > rp.ACCEPT_EDGE_COUNT).sum())))
-            kind = "skin" if n.startswith(SKIN) else "cloth"
+            kind = "skin" if n.startswith(SKIN) else ("hair" if n.startswith(HAIR) else "cloth")
             if float(rat.max()) > worst[kind]["ratio"]:
                 worst[kind] = {"ratio": round(float(rat.max()), 2), "part": n, "bone": bone}
         per.sort(reverse=True)
@@ -274,6 +274,8 @@ def verdict(st, hits, worst, hair, cls, a, strict=False):
         bad.append("STRETCH_SKIN")
     if worst["cloth"]["ratio"] > a["stretch_cloth"]:
         bad.append("STRETCH_CLOTH")
+    if worst["hair"]["ratio"] > a["stretch_hair"]:
+        bad.append("STRETCH_HAIR")
     if hair:
         slip = max((v["max"] for v in hair["slip"].values()), default=0.0)
         if slip > a["slip"]:
@@ -289,6 +291,7 @@ def main(argv=None) -> int:
     a = {"xtalk": float(o.get("xtalk", rp.ACCEPT_XTALK_MM)),
          "stretch_skin": float(o.get("stretch_skin", rp.ACCEPT_STRETCH_SKIN)),
          "stretch_cloth": float(o.get("stretch_cloth", rp.ACCEPT_STRETCH_CLOTH)),
+         "stretch_hair": float(o.get("stretch_hair", rp.ACCEPT_STRETCH_HAIR)),
          "sum": float(o.get("sum", rp.ACCEPT_SUM_UNDER)),
          "slip": float(o.get("slip", rp.ACCEPT_SLIP_MM))}
     arm = riglib.pick_armature() or wr._pick_arm()
@@ -319,6 +322,7 @@ def main(argv=None) -> int:
 
     stretch, worst = audit_stretch(arm, meshes)
     print(f"AUDIT stretch skin {worst['skin']['ratio']}x @{worst['skin']['part']}"
+          f" | hair {worst['hair']['ratio']}x @{worst['hair']['part']}"
           f" | cloth {worst['cloth']['ratio']}x @{worst['cloth']['part']}")
 
     hair = audit_hair(arm, meshes)

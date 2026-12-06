@@ -4471,6 +4471,17 @@ class TestToollintRefusal(unittest.TestCase):
         self.assertEqual(rc, 2, "找不到 016 是「没法判」，不是「有违规」")
         self.assertIn("拒绝执行", out.getvalue())
 
+    def test_refusal_beats_later_violation(self):
+        """rc=2「没法判」不能被后面分项的 rc=1 盖掉（12-06 真红：并行改动新增
+        silent-broad-except 后，无 docs 的树退 1，读者会以为「只是有违规」）。"""
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(toollint, "check_blender_bypass",
+                                  return_value=[("x.py", 1, 1)]):
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                rc = toollint.run(Path(d), HERE)
+        self.assertEqual(rc, 2, "拒跑优先：既没法判又撞违规，退 2 不是 1")
+        self.assertIn("拒绝执行", out.getvalue())
+
 
 
 class TestSeamReadingBad(unittest.TestCase):

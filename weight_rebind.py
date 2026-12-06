@@ -81,7 +81,9 @@ _ZONE_BONES = {
     "head": ((), ("DEF-spine.004", "DEF-spine.005", "DEF-spine.006")),
     "cloth_top": (("DEF-breast.{s}", "DEF-shoulder.{s}", "DEF-upper_arm.{s}", "DEF-pelvis.{s}"),
                   ("DEF-spine.001", "DEF-spine.002", "DEF-spine.003", "DEF-spine.004")),
-    "cloth_long": (("DEF-pelvis.{s}", "DEF-thigh.{s}", "DEF-shin.{s}"),
+    # 裙摆只认骨盆 + 大腿：带上 `shin` 会让长裙下半段被小腿拽着走
+    # （芦花 `cloth_long_L_01` 抬腿 30° 实测 4.42× / 99 条边，去掉 shin 后 2.24× / 1 条）
+    "cloth_long": (("DEF-pelvis.{s}", "DEF-thigh.{s}"),
                    ("DEF-spine", "DEF-spine.001", "DEF-spine.002")),
     "body": (("DEF-pelvis.{s}", "DEF-breast.{s}"), _SPINE),
     "hip": (("DEF-pelvis.{s}", "DEF-breast.{s}"), _SPINE),
@@ -324,7 +326,7 @@ def _restore_weights(obj, snap) -> None:
     obj.parent = snap["parent"]
 
 
-def reheat(arm, meshes, out_path, normalize=True) -> dict:
+def reheat(arm, meshes, out_path, normalize=True, keep_hair=False) -> dict:
     """按件重跑 bone heat：每件只带白名单骨进解算器，让 heat 自己给平滑过渡。
 
     与 `--fix`（剪枝已有权重）的区别：剪枝只是删掉越区权重、剩下的是原 heat 的硬阶梯；
@@ -333,8 +335,11 @@ def reheat(arm, meshes, out_path, normalize=True) -> dict:
     帐篷核）会被换掉，头发要看 §十 那套读数有没有退。
     """
     names = [b.name for b in arm.data.bones]
-    stat = {"parts": 0, "skip": 0, "failed": 0, "verts": 0}
+    stat = {"parts": 0, "skip": 0, "failed": 0, "kept": 0, "verts": 0}
     for obj in meshes:
+        if keep_hair and obj.name.startswith("hair_long"):
+            stat["kept"] += 1          # 手写帐篷核 + 根锚比 heat 更懂长发，别覆盖
+            continue
         wl = whitelist_union(obj, names)
         if not wl:
             stat["skip"] += 1
@@ -416,7 +421,7 @@ def main(argv=None) -> int:
         if not out:
             print("--reheat 需要 --out", file=sys.stderr)
             return 2
-        reheat(arm, meshes, out)
+        reheat(arm, meshes, out, keep_hair=bool(o.get("keep-hair")))
     if o.get("fix"):
         out = o.get("out")
         if not out:

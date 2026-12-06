@@ -3,7 +3,7 @@
 
     blender -b --factory-startup -P _rigcheck/bind_flow.py -- \
         --src <整模.blend> --work <工作目录> [--hair-chain DEF-spine.006] \
-        [--head-follow 1.0] [--shots] [--skip-split]
+        [--head-follow 1.0] [--shots] [--skip-split] [--reheat-hair]
 
 串的三段（同一进程，不再各自起 Blender）：
     1. `part_split.py`   整模 → 部件件（48 件那一步），输出 `01_parts.blend`
@@ -124,12 +124,16 @@ def main(argv=None) -> int:
 
     # ── 段 2：按件重跑 heat ──
     reheat_path = os.path.join(work, "02_reheat.blend")
-    rc = wr.main(["--", "--reheat", "--out", reheat_path])
+    rargs = ["--", "--reheat", "--out", reheat_path]
+    if not o.get("reheat-hair"):
+        rargs.append("--keep-hair")     # 发型手写权重比 heat 懂长发（实测 1.00× vs 3.62×）
+    rc = wr.main(rargs)
     if rc != 0:
         print(f"FLOW reheat 失败 rc={rc}", file=sys.stderr)
         return rc
     manifest["stages"].append({"stage": "reheat", "tool_rev": wr.WEIGHT_REBIND_REV,
-                               "params": {"normalize": True},
+                               "params": {"normalize": True,
+                                          "keep_hair": not o.get("reheat-hair")},
                                "out": reheat_path, "sha256": _sha256(reheat_path)})
     print(f"FLOW reheat -> {reheat_path} sha={_sha256(reheat_path)}")
 

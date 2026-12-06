@@ -41,6 +41,7 @@ WEIGHT_OFFZONE_LIFT = 0.10 # 单件越区权重占比超过 10% 才进报告「�
 ACCEPT_XTALK_MM = 5.0        # 单骨测试里「不许动的件」允许的最大位移
 ACCEPT_STRETCH_SKIN = 2.0    # 皮肤件最坏边长比
 ACCEPT_STRETCH_CLOTH = 3.0   # 布料件最坏边长比
+ACCEPT_STRETCH_HAIR = 3.0    # 头发件最坏边长比（手写链权重实测 1.00×，reheat 会飙到 3.6×）
 ACCEPT_EDGE_COUNT = 1.5      # 统计「几条边超线」用的单边线
 ACCEPT_SUM_UNDER = 1.0       # 权重和 <0.9 的顶点占比上限（%）
 ACCEPT_SLIP_MM = 20.0        # 发根滑移上限
@@ -68,6 +69,7 @@ PARAMS = [
     ("ACCEPT_XTALK_MM", ACCEPT_XTALK_MM, "验收", "bind_audit / pose_shot --heat-thresh", "判词变"),
     ("ACCEPT_STRETCH_SKIN", ACCEPT_STRETCH_SKIN, "验收", "bind_audit", "判词变"),
     ("ACCEPT_STRETCH_CLOTH", ACCEPT_STRETCH_CLOTH, "验收", "bind_audit", "判词变"),
+    ("ACCEPT_STRETCH_HAIR", ACCEPT_STRETCH_HAIR, "验收", "bind_audit", "判词变"),
     ("ACCEPT_EDGE_COUNT", ACCEPT_EDGE_COUNT, "验收", "bind_audit 计数", "只影响计数"),
     ("ACCEPT_SUM_UNDER", ACCEPT_SUM_UNDER, "验收", "bind_audit", "判词变"),
     ("ACCEPT_SLIP_MM", ACCEPT_SLIP_MM, "验收", "bind_audit", "判词变"),

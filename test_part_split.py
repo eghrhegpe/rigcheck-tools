@@ -179,6 +179,27 @@ def test_prefix_variants_same_verdict():
         assert p.zone_of(b, 0.30, 0.50, H) == "leg"
 
 
+
+
+def test_midline_crossing_shell_is_not_hand():
+    """A-pose 手贴髋：腰饰被判给拇指、且横跨中线 → 不许当手（芦花 hand_L_02 86 顶点那条）。"""
+    import numpy as np
+
+    co = np.array([[0.06, 0.0, 0.50], [-0.06, 0.0, 0.52], [0.0, 0.02, 0.51]])
+    assert p.crosses_midline(co, 1.0) is True
+    one_side = np.array([[0.09, 0.0, 0.50], [0.13, 0.0, 0.52]])
+    assert p.crosses_midline(one_side, 1.0) is False
+
+
+def test_midline_epsilon_scales_with_height():
+    """±1 cm 的半壳在 1 m 角色上算「跨线」，在 0.5 m 角色上也会（eps = 1% 身高）。"""
+    import numpy as np
+
+    tiny = np.array([[-0.004, 0, 0.5], [0.004, 0, 0.5]])   # 只跨 ±4 mm
+    assert p.crosses_midline(tiny, 1.0) is False            # 1 m 角色 eps=10 mm → 属噪声
+    assert p.crosses_midline(tiny, 0.05) is True            # 5 cm 角色 eps=0.5 mm → 真跨线
+
+
 def main():
     from rigcheck_util import ensure_utf8_stdio
     ensure_utf8_stdio()
