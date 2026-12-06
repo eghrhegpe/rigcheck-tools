@@ -1910,6 +1910,29 @@ const canvas = $('c');
 const stage = createStage(canvas);
 const { renderer, scene, camera, controls } = stage;
 function resize() { stage.resize(); }
+// 无 WebGL（stage3d 兜底返回桩）：不建渲染循环、不碰 renderer，看板/读数/台账照常。
+// 消息必须写清楚"是环境没有 3D，不是没数据"——否则整页空白会被读成数据丢了。
+const noWebGL = !renderer;
+if (noWebGL) {
+  canvas.setAttribute('aria-label', '3D 视图不可用：当前环境没有 WebGL（读数与看板不受影响）');
+  const note = document.createElement('p');
+  note.id = 'noglNotice';
+  note.className = 'nogl-note';
+  note.textContent = '3D 视图不可用：当前浏览器/环境没有 WebGL（无 GPU 的服务器、'
+    + '关闭硬件加速、headless 都会这样）。看板、读数、台账照常可用；'
+    + '要看模型请换有 GPU 的浏览器，或在本机用 Blender 渲染。';
+  // 挂在 #viewport **之外**：这件资产没有 defect 读数时 #viewport 整体隐藏，
+  // 提示跟着藏起来 = 又变成"看着空"。放在它的兄弟位，形变页任何时候都能看到。
+  const _vp = canvas.parentElement;
+  (_vp && _vp.parentElement ? _vp.parentElement : document.body).insertBefore(note, _vp);
+  // 启动后弹一次（形变页可能还没打开，光靠视口内的条看不见）：一句话说清"是环境没有 3D，不是没数据"
+  // 3D 页开着时那条常驻提示已经说明白了，再弹 toast 就是同一句话说两遍
+  setTimeout(() => {
+    const st = document.getElementById('dViewStage');
+    if (st && st.offsetParent) return;
+    toast('3D 视图不可用：本环境没有 WebGL（看板照常）');
+  }, 900);
+}
 
 /* ---------- 数据依赖件（R13-F7 热替换）----------
    换读数只重建这一层：几何 / 叠加线 / 姿态列表 / UV 画布跟着 D 走；
@@ -3843,7 +3866,7 @@ function exitQuad() {
   // quadBtn 是固定标签的 tab（4模同框），高亮由 setVariantTab 管，这里不改文本/属性
   $('v3dSummary').innerHTML = quadMeta.length ? '已退出对比。点「3D」tab 看单版。' : '—';
   disposeQuad();
-  renderer.setScissorTest(false);
+  if (renderer) renderer.setScissorTest(false);
   requestAnimationFrame(resize);
 }
 async function toggleQuad() {
@@ -4000,7 +4023,7 @@ window.__V = {
       pa: [...pos.slice(r.a * 3, r.a * 3 + 3)], pb: [...pos.slice(r.b * 3, r.b * 3 + 3)] })),
   switchData,
   // 帧计数：验证「换数据后循环仍在渲染」——黑屏/循环停摆光看 DOM 是看不出来的
-  renderCalls: () => renderer.info.render.calls,
+  renderCalls: () => (renderer ? renderer.info.render.calls : 0),
   /* 152/AI 契约 */
   snapshot,
   json: () => JSON.stringify(snapshot()),
@@ -4092,7 +4115,7 @@ pageTabs.wire();      // 12-04：标题栏页内 tab 方向键漫游（素材页
 })();
 setDefectTab(dTab);
 renderSourcesHook();   // 首屏的 renderSources 跑在 loadJson 之前，DATA/归属注记要按真数据重画一次（R13-F7）
-renderer.setAnimationLoop(() => {
+const _renderLoop = () => {
   /* 视口不可见 = 一帧都不打（2026-12-01 实测）：#viewport 藏在 display:none 的 pane 里时，
      台账页空转 5s 仍发 13,952 次 GL draw（≈46 draw/帧、303 帧）——画面上没有它，GPU 却满帧跑。
      判据只用 offsetParent（可见性由浏览器算，pane 隐藏 / 子 tab 隐藏 / 视口借还三条路径一次覆盖）；
@@ -4118,7 +4141,8 @@ renderer.setAnimationLoop(() => {
     renderer.setScissorTest(false);
     renderer.setViewport(0, 0, w, h);
   } else renderer.render(scene, camera);
-});
+};
+if (renderer) renderer.setAnimationLoop(_renderLoop);
 // 152：首屏就绪信号 + 首份状态快照（脚本等 window.__viewerReady 再动手，不用 sleep 猜）
 window.__viewerReady = true;
 emitState();

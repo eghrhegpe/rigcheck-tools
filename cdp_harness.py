@@ -130,9 +130,22 @@ def _gl_flags() -> list:
     「Error creating WebGL context」，整个 ES module 在求值阶段中止 → 页面只剩外壳、
     `__stat0` 不存在、资产下拉只有占位项（看着像"空数据"，其实是 SPA 没起来）。
     """
+    if _no_gl():
+        # 确定性复现"没有 WebGL"：只 disable-gpu 不够——本机 chromium 146 会自己回落到
+        # 软件光栅（实测 webgl2=true）。要连软件路径一起关掉，degrade 分支才能被测到。
+        return ["--disable-gpu", "--disable-software-rasterizer", "--disable-webgl"]
     if os.environ.get("CDP_GL", "").lower() in ("1", "on", "swiftshader", "true"):
         return ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"]
     return ["--disable-gpu"]
+
+
+def _no_gl() -> bool:
+    """CDP_NO_GL=1 → 真关 WebGL（含软件回落），用来验 app.js 的降级路径。
+
+    注意：默认模式下 _spawn_and_wait 仍会追加 SwiftShader（见那里的注释），
+    所以"无 CDP_GL"≠"无 WebGL"——这两件事历史上被混为一谈。
+    """
+    return os.environ.get("CDP_NO_GL", "").lower() in ("1", "on", "true")
 
 
 def _spawn_and_wait(cand, cdp_port, window, prefix, ready_timeout=20):
@@ -146,7 +159,9 @@ def _spawn_and_wait(cand, cdp_port, window, prefix, ready_timeout=20):
     # 无 GPU 的 Linux/容器里 Chromium 起不来 WebGL（THREE.WebGLRenderer 直接抛
     # "Error creating WebGL context"）——Windows Edge 有硬件 GL，所以这个坑只在新平台出现。
     # SwiftShader 软件光栅是官方给 headless 的路；新内核需显式允许（--enable-unsafe-swiftshader）。
-    extra = ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
+    # 默认追加 SwiftShader：无 GPU 的 Linux/容器里宁可软件光栅，也别让 3D 页起不来。
+    # CDP_NO_GL=1 时整组撤掉（否则 --disable-webgl 会被软件光栅抵消，降级分支永远测不到）。
+    extra = [] if _no_gl() else ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
     # 沙箱：root（容器）与 CI runner 上都常因 user namespace 受限而秒退，报错只有一句
     # 「CDP 未就绪」。CI 环境不加沙箱只影响这台一次性机器，不影响用户数据。
     if ((hasattr(os, "geteuid") and os.geteuid() == 0)

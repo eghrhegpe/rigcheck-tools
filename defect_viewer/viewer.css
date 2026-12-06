@@ -1095,3 +1095,15 @@
     #stepper { display:none; }
     .home-lower { grid-template-columns:1fr; }
   }
+
+/* 无 WebGL 时的常驻提示（2026-12-06）：叠在 3D 区底部居中。
+   .dstage 是 display:flex + position:relative —— 提示若当普通 flex 子项，
+   会和 #panel/#viewport 抢一列宽（实测把画布挤成半屏），所以必须绝对定位。 */
+.nogl-note {
+  position: absolute; z-index: 6; left: 50%; bottom: 54px; transform: translateX(-50%);
+  margin: 0; padding: 10px 14px; border-radius: 8px; max-width: min(680px, 80%);
+  font-size: 12px; line-height: 1.6; text-align: center;
+  color: #f0c674; background: rgba(24, 20, 12, .92);
+  border: 1px solid rgba(240, 198, 116, .38);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .45);
+}

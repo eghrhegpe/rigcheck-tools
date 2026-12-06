@@ -36,8 +36,20 @@ try:
 
     os.environ["CDP_GL"] = "0"
     ok("CDP_GL=0 回默认", ch._gl_flags() == ["--disable-gpu"])
-finally:
+    # 2026-12-06 追加：CDP_NO_GL 才是"真无 GL"。只关 CDP_GL 不够——_spawn_and_wait 无条件
+    # 追加 SwiftShader，本机 chromium 146 下 webgl2 仍为 true，降级分支永远测不到。
     os.environ.pop("CDP_GL", None)
+    os.environ["CDP_NO_GL"] = "1"
+    ng = ch._gl_flags()
+    ok("CDP_NO_GL=1 关软件光栅", "--disable-software-rasterizer" in ng)
+    ok("CDP_NO_GL=1 关 WebGL", "--disable-webgl" in ng)
+    ok("CDP_NO_GL=1 与 swiftshader 互斥", "--use-angle=swiftshader" not in ng)
+    ok("CDP_NO_GL 识别器认 1/on/true",
+       all(ch._no_gl() is True for v in ("1", "on", "true")
+           if (os.environ.__setitem__("CDP_NO_GL", v) or True)))
+finally:
+    for k in ("CDP_GL", "CDP_NO_GL"):
+        os.environ.pop(k, None)
     if old is not None:
         os.environ["CDP_GL"] = old
 
