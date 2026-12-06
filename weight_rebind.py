@@ -316,6 +316,58 @@ def whitelist_union(obj, bone_names) -> set:
     return wl
 
 
+def seg_dist(p, a, b):
+    """点到骨段的距离（米）。点/骨都要在同一坐标系里。"""
+    ab = b - a
+    l2 = ab.dot(ab)
+    if l2 < 1e-12:
+        return (p - a).length
+    t = max(0.0, min(1.0, (p - a).dot(ab) / l2))
+    return (p - (a + ab * t)).length
+
+
+def nearest_bone(p, bones, allowed=None):
+    """离点最近的骨名；`bones` = [(名字, head, tail)]，`allowed` 非空时只在白名单里挑。
+
+    为什么要有（2026-12-07）：按件 heat 在碎壳/自交的长发上会**整件失败**——
+    权重全 0、且 `ARMATURE_AUTO` 不抛异常，只有回滚，于是这件就成了「不动」的假绿。
+    校服 v4 实测：00_src 整模 heat 0 权重（25,748/25,748），reheat 后仍 95.3% 权重和<0.9，
+    长发那件 13,599 顶点全 0。`tripo_stageb` 的「零权重最近骨吸附」是同一条兜底，
+    这里补进主链，否则每个新件都要人肉看一眼。
+    """
+    cand = [b for b in bones if allowed is None or b[0] in allowed]
+    if not cand:
+        cand = list(bones)
+    return min(((nm, seg_dist(p, h, t)) for nm, h, t in cand), key=lambda x: x[1])[0]
+
+
+def snap_zero_weights(obj, arm, bone_names, min_sum=0.1):
+    """把权重和 < `min_sum` 的顶点吸附到最近骨（白名单内），权重 1.0。返回吸附点数。"""
+    bones = []
+    mw = arm.matrix_world
+    inv = obj.matrix_world.inverted()
+    for b in arm.data.bones:
+        if not b.use_deform:
+            continue
+        bones.append((b.name, mw @ b.head_local, mw @ b.tail_local))
+    if not bones:
+        return 0
+    groups = {g.name: g for g in obj.vertex_groups}
+    n = 0
+    for v in obj.data.vertices:
+        if sum(g.weight for g in v.groups) >= min_sum:
+            continue
+        p = inv @ (obj.matrix_world @ v.co)
+        gs = [(obj.vertex_groups[g.group].name, g.weight) for g in v.groups]
+        allowed = zone_bones(obj.name, bone_names, dominant(gs))
+        name = nearest_bone(p, [(nm, h, t) for nm, h, t in bones], allowed)
+        if name not in groups:
+            groups[name] = obj.vertex_groups.new(name=name)
+        groups[name].add([v.index], 1.0, "REPLACE")
+        n += 1
+    return n
+
+
 def _snap_weights(obj) -> dict:
     """权重 + ARMATURE modifier 的快照（heat 失败回滚用；失败率低但代价是整件没权重）。"""
     gname = [vg.name for vg in obj.vertex_groups]
@@ -419,6 +471,13 @@ def reheat(arm, meshes, out_path, normalize=True, keep_hair=False) -> dict:
         bpy.data.objects.remove(tmp, do_unlink=True)
         stat["parts"] += 1
         stat["verts"] += len(obj.data.vertices)
+    # 兜底必须放在**逐件结束之后**：白名单认不出的件（`other_*`）走 `skip`、
+    # 手写权重的长发走 `kept`，两条路都不会被上面的 heat 修好，权重还是 0。
+    for obj in meshes:
+        nz = snap_zero_weights(obj, arm, names)
+        if nz:
+            stat["snap"] = stat.get("snap", 0) + nz
+            print("SNAP  %-16s %5d 顶点权重为 0 → 吸附最近骨" % (obj.name, nz))
     bpy.ops.wm.save_as_mainfile(filepath=out_path)
     print(f"按件重跑 heat {stat}")
     print(f"→ {out_path}")
