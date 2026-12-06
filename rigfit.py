@@ -120,9 +120,14 @@ def fit_obj(path: str, bones: int | None = None, intent: str = "bind", readout: 
             "零材质件喂贴图工具没着落（芳乃 400 实测）；重导出时把 MTL+PNG 一起带")
 
     # ⑦ 朝向（无骨架几何判据：镜像拟合轴 + 前后平侧投票，见 obj_facing.py / docs/183）
+    # 2026-12-06：朝向与关节带共用同一份点云，避免同一 OBJ 再各读一遍。
+    _cloud = None
+    _geom = None
     try:
         import obj_facing
-        fr = obj_facing.analyze(path)
+        _cloud = obj_facing.load_cloud(path)
+        fr = obj_facing.analyze(path, cloud=_cloud, return_geom=True)
+        _geom = fr.pop("_geom", None)
         if not fr.get("ok"):
             row("WARN", "朝向", f"判不出：{fr.get('reason')}", "跑 run.py objface --render 出两候选图目检")
         else:
@@ -139,7 +144,7 @@ def fit_obj(path: str, bones: int | None = None, intent: str = "bind", readout: 
     # ⑧ 关节带布线（002 §三 的可测化：quad 流连通/密度，见 joint_loops.py）
     try:
         import joint_loops
-        jr = joint_loops.analyze(path)
+        jr = joint_loops.analyze(path, cloud=_cloud, geom=_geom)
         if not jr.get("ok"):
             row("WARN", "关节带", f"判不出：{jr.get('reason')}", "")
         else:

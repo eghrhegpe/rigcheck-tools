@@ -400,13 +400,20 @@ def _body(P_all, faces, mode):
     return P_all[keep], st
 
 
-def analyze(path, in_blender=False, mode="strays", render_dir=None, tag=None):
-    """OBJ/GLB 路径 → 判据 dict（纯 Python；`--in-blender` 时跑导入后的世界坐标）。"""
+def analyze(path, in_blender=False, mode="strays", render_dir=None, tag=None, cloud=None,
+            return_geom=False):
+    """OBJ/GLB 路径 → 判据 dict（纯 Python；`--in-blender` 时跑导入后的世界坐标）。
+
+    cloud=(P_all, faces, weld) 可复用调用方已读好的点云；None 时按路径自读。
+    return_geom=True 时额外挂 `_geom`（本体点/keep/up/fit 等），供 joint_loops 复用；
+    默认不挂，输出契约不变。
+    """
     if in_blender:
         return _analyze_blender(path, mode, render_dir, tag)
     is_glb = path.lower().endswith((".glb", ".gltf"))
     try:
-        P_all, faces, weld = load_glb_cloud(path) if is_glb else load_cloud(path)
+        P_all, faces, weld = cloud if cloud is not None else (
+            load_glb_cloud(path) if is_glb else load_cloud(path))
     except Exception as e:
         # 2026-12-06（docs/1043）：读不出 = **没判**，不是「判了但朝向不合格」。
         # 拆前统一走 ok=False → rc=1（跑过有违规），聚合层会把「文件坏了」写成「朝向往负」。
@@ -417,7 +424,8 @@ def analyze(path, in_blender=False, mode="strays", render_dir=None, tag=None):
         # 「解析成功但一个顶点都没有」= 不像模型文件（空工件 / 写坏了），按没判处理。
         return {"ok": False, "refused": True,
                 "reason": f"文件里没有顶点（{os.path.basename(path)}，解析出 0 点）——这不是一件模型"}
-    P, shells = _body(P_all, faces, mode)
+    keep, shells = _body_mask(P_all, faces, mode)
+    P = P_all[keep]
     if len(P) < 500:
         return {"ok": False, "reason": f"本体点太少（{len(P)}，剔屑后占 {shells.get('pts_kept_pct')}%）"}
     up, hor, H, _ext = up_frame(P)
@@ -427,6 +435,9 @@ def analyze(path, in_blender=False, mode="strays", render_dir=None, tag=None):
     out["frame"] = "glb-world" if is_glb else "file"
     out["cloud"] = {"total_pts": int(len(P_all)), "body_pts": int(len(P)), **shells, **weld}
     out["note"] = "白模网格几何判据；绑骨后用 facing.py 的骨架读数复核（AGENTS：朝向不靠眼睛）"
+    if return_geom:
+        out["_geom"] = {"P_all": P_all, "faces": faces, "weld": weld, "keep": keep,
+                        "P": P, "up": up, "hor": hor, "H": H, "fit": fit, "shells": shells}
     return out
 
 

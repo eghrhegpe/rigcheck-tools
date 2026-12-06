@@ -187,19 +187,31 @@ def verdict(m):
                     f"{m['density_pts_per_pctH']} 点/%H <{DENSITY_WARN} → 先 remesh/补二级骨链")
 
 
-def analyze(path, assume_apose=False):
-    P_all, faces, weld = OF.load_cloud(path)
-    keep, shells = OF._body_mask(P_all, faces, "strays")
-    Pk = P_all[keep]
+def analyze(path, assume_apose=False, cloud=None, geom=None):
+    if geom is not None:
+        P_all, faces, weld = geom["P_all"], geom["faces"], geom["weld"]
+        keep, shells, Pk = geom["keep"], geom["shells"], geom["P"]
+        up, hor, H, fit = geom["up"], geom["hor"], geom["H"], geom["fit"]
+        u = (P_all - fit["center"]) @ fit["lr_axis"]
+        v = (P_all - fit["center"]) @ fit["fb_axis"]
+        w = P_all[:, up] - P_all[:, up].min()
+        au = np.abs(u)
+        max_u = float(np.percentile(au[keep], 99.5)) or 1.0
+    else:
+        P_all, faces, weld = cloud if cloud is not None else OF.load_cloud(path)
+        keep, shells = OF._body_mask(P_all, faces, "strays")
+        Pk = P_all[keep]
+        if len(Pk) < 500:
+            return {"ok": False, "reason": f"剔屑后点太少（{len(Pk)}）"}
+        up, hor, H, _ext = OF.up_frame(Pk)
+        fit = OF.mirror_fit(Pk, up, hor, H)
+        u = (P_all - fit["center"]) @ fit["lr_axis"]
+        v = (P_all - fit["center"]) @ fit["fb_axis"]
+        w = P_all[:, up] - P_all[:, up].min()
+        au = np.abs(u)
+        max_u = float(np.percentile(au[keep], 99.5)) or 1.0
     if len(Pk) < 500:
         return {"ok": False, "reason": f"剔屑后点太少（{len(Pk)}）"}
-    up, hor, H, _ext = OF.up_frame(Pk)
-    fit = OF.mirror_fit(Pk, up, hor, H)
-    u = (P_all - fit["center"]) @ fit["lr_axis"]
-    v = (P_all - fit["center"]) @ fit["fb_axis"]
-    w = P_all[:, up] - P_all[:, up].min()
-    au = np.abs(u)
-    max_u = float(np.percentile(au[keep], 99.5)) or 1.0
     fx = face_index(faces)
 
     limbs = []

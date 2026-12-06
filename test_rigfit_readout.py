@@ -1,11 +1,14 @@
 # -*- coding: utf-8 -*-
 """test_rigfit_readout.py — s3gate 共享 peek/parts 给 rigfit 后，rigfit 判定不变（2026-12-06）"""
+import math
 import sys
 import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import joint_loops  # noqa: E402
+import obj_facing  # noqa: E402
 import obj_peek  # noqa: E402
 import part_peek  # noqa: E402
 import rigfit  # noqa: E402
@@ -33,13 +36,48 @@ with tempfile.TemporaryDirectory() as td:
                                           "parts": part_peek.analyze(str(p))})
     eq("rows/verdict 与旧路径一致", base, shared)
 
+# 朝向 / 关节带共用 cloud + geom：用 >500 点的球，确保 geom 分支真的走到
+with tempfile.TemporaryDirectory() as td:
+    p = Path(td) / "sphere.obj"
+    lat, lon = 24, 26
+    verts = []
+    for i in range(lat + 1):
+        th = math.pi * i / lat
+        for j in range(lon):
+            ph = 2 * math.pi * j / lon
+            verts.append((math.sin(th) * math.cos(ph), math.cos(th), math.sin(th) * math.sin(ph)))
+    faces = []
+    for i in range(lat):
+        for j in range(lon):
+            a = i * lon + j + 1
+            b = i * lon + (j + 1) % lon + 1
+            c = (i + 1) * lon + j + 1
+            d = (i + 1) * lon + (j + 1) % lon + 1
+            faces += [(a, b, d), (a, d, c)]
+    p.write_text("\n".join([f"v {x} {y} {z}" for x, y, z in verts]
+                           + [f"f {a} {b} {c}" for a, b, c in faces]) + "\n", encoding="utf-8")
+    cloud = obj_facing.load_cloud(str(p))
+    f0 = obj_facing.analyze(str(p))
+    f1 = obj_facing.analyze(str(p), cloud=cloud, return_geom=True)
+    geom = f1.pop("_geom", None)
+    eq("朝向：cloud/geom 路径与自读一致", f0, f1)
+    if geom is None:
+        FAIL.append("朝向未返回 _geom，关节带复用没生效")
+    j0 = joint_loops.analyze(str(p))
+    j1 = joint_loops.analyze(str(p), cloud=cloud, geom=geom)
+    eq("关节带：geom 路径与自读一致", j0, j1)
+
 src = (HERE / "s3gate.py").read_text(encoding="utf-8")
 if 'readout={"peek": pk, "parts": pa}' not in src:
     FAIL.append("s3gate 未把 pk/pa 共享给 rigfit")
+rig = (HERE / "rigfit.py").read_text(encoding="utf-8")
+for needle in ('return_geom=True', 'geom=_geom'):
+    if needle not in rig:
+        FAIL.append(f"rigfit 缺共享调用 {needle}")
 
 if FAIL:
     print(f"FAIL {len(FAIL)}")
     for f in FAIL:
         print("  ×", f)
     sys.exit(1)
-print("PASS 2 项")
+print("PASS 4 项")
