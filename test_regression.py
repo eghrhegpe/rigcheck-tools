@@ -793,6 +793,34 @@ class TestDeformGateCalibration(unittest.TestCase):
         _over_rigid, max_rigid = self._over(0.020, rigid=True)
         self.assertGreater(max_rigid, 3 * max_ideal)
 
+    def test_candidate_verdict_passes_ideal_coarse_mesh(self):
+        """候选口径：p99≤门 且 max≤2×门 → PASS。20mm 理想正控 p99=12.0、max=17.3、门=14.4。"""
+        _over, max_mm = self._over(0.020)
+        self.assertEqual(rigcheck_util.deform_verdict(max_mm, 12.0, 14.4), ("PASS", None))
+
+    def test_candidate_verdict_catches_rigid_seam_spike(self):
+        """刚体权重 p99=0，只看 p99 会放过；max=113mm > 2×门 必须判红且归因 spike。"""
+        _over, max_mm = self._over(0.020, rigid=True)
+        self.assertEqual(rigcheck_util.deform_verdict(max_mm, 0.0, 14.4), ("FAIL", "spike"))
+
+    def test_candidate_verdict_catches_widespread_stretch(self):
+        """大面积均匀拉伸（max 不尖但 p99 过线）→ FAIL p99，与尖峰分开归因。"""
+        self.assertEqual(rigcheck_util.deform_verdict(25.0, 20.0, 14.4), ("FAIL", "p99"))
+        self.assertEqual(rigcheck_util.deform_verdict(15.0, 20.0, 9.0), ("FAIL", "p99"))
+
+    def test_strain_is_resolution_invariant(self):
+        """同样的相对形变，边长减半 → 应变不变、毫米减半。"""
+        big = rigcheck_util.strain_stats([8.65], [10.0])
+        small = rigcheck_util.strain_stats([17.3], [20.0])
+        self.assertAlmostEqual(big[0], small[0], places=6)
+
+    def test_strain_floor_mutes_micro_edges(self):
+        """睫毛/饰片级短边（<5mm）按 5mm 算，不让 200% 的 0.5mm 抖动冒充撕裂。"""
+        self.assertEqual(rigcheck_util.strain_stats([2.0], [0.5]), (0.4, 0.4))
+
+    def test_strain_empty_is_zero(self):
+        self.assertEqual(rigcheck_util.strain_stats([], []), (0.0, 0.0))
+
 
 class TestDistributionPortability(unittest.TestCase):
     """公开分发/换机器：不依赖某个盘符、当前 CWD，或 gitignore 里的本地产物。"""

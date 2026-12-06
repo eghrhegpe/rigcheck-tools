@@ -583,6 +583,50 @@ def gate_mm(height_m: float, floor_mm: float = 1.0, ratio: float | None = None) 
     return max(float(floor_mm), float(height_m) * 1000.0 * r)
 
 
+def deform_verdict(max_mm, p99_mm, gate_mm, max_mult: float = 2.0):
+    """形变判词（候选口径 B）：尾部过线或最坏边超 gate 的 max_mult 倍才算红。
+
+    为什么不是「任一超线」（现口径）：读数里 98% 的边是好的，判词由 1~2% 的尾巴决定，
+    结果理想权重也会红——纯数学正控（1.6m 两骨圆柱、平滑权重）在 20mm 边长、45° 下
+    仍有 46/15424 条超 gate（gate=14.4mm），而同样姿态 p99 只有 12.0mm。
+    为什么不是只看 p99：刚体权重（明显坏绑）的 p99=0，只有接缝那一圈撕到 113mm，
+    p99 会把最该抓的「局部撕裂」整个放过去。
+
+    两条一起看：p99 管「大面积均匀拉伸」，max 管「局部尖峰」。理想 20mm 正控 max=17.3
+    < 2×14.4 通过；刚体 113mm 判红；实库按此口径从 47~80% 姿态红降到 12~65%，
+    且每条红都能归因到「尖峰」或「尾部」而不是混成一个数。
+
+    → (verdict, reason)  verdict ∈ {"PASS","FAIL"}，reason ∈ {None,"p99","spike","p99+spike"}。
+    """
+    g = float(gate_mm)
+    reasons = []
+    if p99_mm is not None and float(p99_mm) > g:
+        reasons.append("p99")
+    if max_mm is not None and float(max_mm) > g * float(max_mult):
+        reasons.append("spike")
+    return ("FAIL" if reasons else "PASS"), ("+".join(reasons) or None)
+
+
+STRAIN_FLOOR_MM = 5.0
+
+
+def strain_stats(delta_mm, rest_mm):
+    """边长应变（|ΔL|/max(L, 5mm)）的 (max, p99)，返回浮点二元组。
+
+    为什么要有：毫米口径随网格密度漂——同一套理想权重，40mm 边长能"超线"30mm，
+    5mm 边长只动 4.7mm。应变在均匀缩放下不变（实测理想权重 max 0.76~0.93 / 各密度），
+    是判「权重质量」的干净量；毫米保留给「可见缝隙」（绝对量），两者分工。
+    5mm 下限：更短的边（睫毛/饰片）应变是噪声，不参与。
+    """
+    import numpy as np
+    d = np.abs(np.asarray(delta_mm, dtype=np.float64))
+    r = np.maximum(np.asarray(rest_mm, dtype=np.float64), STRAIN_FLOOR_MM)
+    if d.size == 0:
+        return 0.0, 0.0
+    s = d / r
+    return float(s.max()), float(np.quantile(s, 0.99))
+
+
 def keep_posed_positions(poses_out, limit, build):
     """给「最坏前 limit 条」挂变形位置快照，其余剥掉；返回实际挂上的条数（R38-F52）。
 

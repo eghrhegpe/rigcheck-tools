@@ -28,7 +28,7 @@ from mathutils import Euler, Vector
 # 才能 import riglib（glb_probe 从别处调用时直接 ModuleNotFoundError）。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from riglib import clear_pose, edge_lengths, mesh_children, neutralize_double_deform, sample_world  # noqa: E402  （mesh_children 曾四处逐字重复，收敛 riglib）
-from rigcheck_util import argv_after_ddash, gate_mm as _gate_mm, repo_rel  # noqa: E402  （R9-F6：闸门口径唯一实现）
+from rigcheck_util import argv_after_ddash, gate_mm as _gate_mm, repo_rel, strain_stats  # noqa: E402  （R9-F6：闸门口径唯一实现）
 
 CORE = ("upperarm", "forearm", "hand", "thigh", "shin", "foot", "toe",
         "spine", "chest", "neck", "head", "hips")
@@ -140,13 +140,20 @@ def match_exact_bones(arm, names, deform_only=True):
 
 
 def measure_pose(meshes, dg, rest, rest_len, gate_mm):
-    """量当前姿态相对 rest 的边长增量。返回 dict(max_mm/p99_mm/gt_edge/gt_2x)。
-    单骨扫描和复合姿态扫描共用，保证口径一致。"""
+    """量当前姿态相对 rest 的边长增量。返回 dict(max_mm/p99_mm/gt_edge/gt_2x/max_strain/p99_strain)。
+    单骨扫描和复合姿态扫描共用，保证口径一致。
+
+    2026-12-06 加应变两列（只增不改判词）：毫米口径随网格密度漂，同一套理想权重
+    40mm 边长"超线"30mm、5mm 边长只动 4.7mm；应变在均匀缩放下不变（理想权重实测
+    0.76~0.93），是判权重质量的干净量。毫米继续管"可见缝隙"，两者分工。
+    """
     posed = sample_world(meshes, dg)
     max_mm = 0.0
     gt = 0
     gt2 = 0
     p99 = 0.0
+    max_strain = 0.0
+    p99_strain = 0.0
     for name, (w, ev) in posed.items():
         if ev.shape != rest[name][1].shape:
             continue
@@ -157,9 +164,13 @@ def measure_pose(meshes, dg, rest, rest_len, gate_mm):
             p99 = max(p99, float(np.quantile(d, 0.99)))
             gt += int((d > gate_mm).sum())
             gt2 += int((d > gate_mm * 2).sum())
+            ms, ps = strain_stats(d, rest_len[name] * 1000.0)
+            max_strain = max(max_strain, ms)
+            p99_strain = max(p99_strain, ps)
     return {
         "max_mm": round(max_mm, 2), "p99_mm": round(p99, 2),
         "gt_edge": gt, "gt_2x": gt2,
+        "max_strain": round(max_strain, 3), "p99_strain": round(p99_strain, 3),
     }
 
 
