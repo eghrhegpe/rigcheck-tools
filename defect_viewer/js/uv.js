@@ -170,6 +170,21 @@ export function createUvPane(ctx) {
         : '';
       return `<span class="s35-votes" role="group" aria-label="${esc(c.label || c.id)} 目视三态">${btns}${meta}</span>`;
     };
+    const controlRow = c => {
+      if (c.id === 'utilization') {
+        const val = Number.isFinite(+c.utilization) ? ` value="${esc(String(c.utilization))}"` : '';
+        return `<span class="s35-input" data-testid="vw-s35-util">
+          <input type="number" min="0" max="100" step="0.1"${val}
+            placeholder="Utilization %" aria-label="UV 空间利用率百分数" data-s35-util-input>
+          <button type="button" data-s35-util-save>记录</button></span>`;
+      }
+      if (c.id === 'pbr_set') {
+        return `<span class="s35-input" data-testid="vw-s35-pbr">
+          <button type="button" data-s35-pbr-scan>查散图</button>
+          <span class="s35-scan" data-s35-pbr-result></span></span>`;
+      }
+      return '';
+    };
     const obsBlock = (() => {
       const fv = list.filter(c => /^fv_/.test(String(c.id || '')));
       if (!fv.length) return '';
@@ -222,42 +237,81 @@ export function createUvPane(ctx) {
         ${head(`<span class="s35-obs-total">${obs.length} 条 · ${groups.length} 项</span>`)}
         <div class="s35-obs-list">${items}</div></div>`;
     })();
-    const STATE = { pass: '已通过', partial: '部分完成', missing: '待补', na: '不适用' };
+    const STATE = { pass: '已通过', partial: '部分完成', missing: '待判', na: '不适用' };
     const stateLabel = c => {
       if (isDecision(c)) return c.status === 'pass' ? '已定' : '未定';
-      if (c.id === 'pbr_set') return c.status === 'pass' ? '已落盘' : '缺件';
+      if (c.id === 'pbr_set') return c.status === 'pass' ? '槽位齐' : 'GLB 缺件';
       if (c.id === 'utilization') return c.status === 'pass' ? '已记录' : '待读数';
       if (c.id === 'seam_visible') return c.status === 'pass' ? '已检查' : '待检查';
-      return STATE[c.status] || '待补';
+      return STATE[c.status] || '待判';
     };
     const rows = list.map(c => `<div class="s35-row" data-testid="vw-s35-row" data-check="${esc(c.id || '')}" data-kind="${isDecision(c) ? 'decision' : 'check'}">
       <span class="s35-st ${esc(c.status || 'missing')}">${MARK[c.status] || '!'}</span>
       <span class="s35-body"><b>${esc(checkLabel(c))}</b>
         <span class="s35-state ${esc(c.status || 'missing')}">${stateLabel(c)}</span>
         ${voteRow(c)}
+        ${controlRow(c)}
         <details class="s35-more"><summary>详情${c.how ? '与补法' : ''}</summary>
           <p>${esc(c.detail || '—')}</p>${c.how ? `<p>补法：${esc(c.how)}</p>` : ''}</details>
       </span></div>`).join('');
+    const byId = new Map(list.map(c => [String(c.id || ''), c]));
+    const fvRows = list.filter(c => /^fv_/.test(String(c.id || '')));
+    const fvPassed = fvRows.filter(c => c.status === 'pass').length;
+    const decisionText = id => {
+      const c = byId.get(id);
+      const label = { delight: { on: '开', off: '关', both: '两版' },
+        texture_res: { '2k': '2K', '4k': '4K', '8k': '8K' } }[id] || {};
+      return c?.decision ? (label[c.decision] || String(c.decision))
+        : (c?.decision_label ? String(c.decision_label).split('：').pop() : '未定');
+    };
+    const planRows = [
+      ['去光照', decisionText('delight'), byId.get('delight')?.status === 'pass' ? 'pass' : 'missing'],
+      ['分辨率', decisionText('texture_res'), byId.get('texture_res')?.status === 'pass' ? 'pass' : 'missing'],
+      ['PBR 槽位', byId.get('pbr_set')?.status === 'pass' ? '齐' : 'GLB 缺件',
+        byId.get('pbr_set')?.status === 'pass' ? 'pass' : 'missing'],
+      ['接缝', byId.get('seam_visible')?.status === 'pass' ? '已检查' : '待检查',
+        byId.get('seam_visible')?.status === 'pass' ? 'pass' : 'missing'],
+      ['四视图观感', `${fvPassed}/${fvRows.length || 0} 已判`,
+        fvRows.length && fvPassed === fvRows.length ? 'pass' : (fvPassed ? 'partial' : 'missing')],
+    ];
+    const planHtml = planRows.map(([label, value, tone]) => `<div class="s35-plan-row">
+      <span class="s35-plan-dot ${tone}"></span><span>${esc(label)}</span><b>${esc(value)}</b></div>`).join('');
+    const previewBlock = crossOutfit
+      ? `<div class="s35-preview bad" data-testid="vw-s35-preview-bad">
+        <b>预览图已挡下</b> · 登记路径首段 <code>${esc(firstSeg)}</code> 是另一套衣服，但本卡归属 <b>${esc(cj.outfit)}</b>；请改成当前服装的预览图。</div>`
+      : previewUrl
+        ? `<div class="s35-preview" data-testid="vw-s35-preview">
+          <a href="${esc(previewUrl)}" target="_blank" rel="noopener" title="打开原图">
+            <img src="${esc(previewUrl)}" alt="S3.5 权威源登记预览图" loading="lazy"></a>
+          <span class="s35-preview-note">登记预览 · <b>${esc(cj.outfit || '全资产')}</b></span></div>`
+        : `<div class="s35-art-empty">未登记预览图</div>`;
     return {
       label: `${passed}/${list.length} 已确认`,
       html: `<section class="s35-bridge" data-testid="vw-s35-bridge">
-      <h4>贴图前检查 · ${passed}/${list.length} 已确认
-        <span class="uv-stage-tag st-s35" data-testid="vw-uv-stage-s35">UV→贴图 桥接</span>
-        <span class="s35-note">逐项确认后再进贴图；五项观感在行内点三态。</span></h4>
-      ${obsBlock}
-      <div class="s35-row" data-testid="vw-s35-retrywin">
-        <span class="s35-st missing">🔒</span>
-        <span class="s35-body"><b>局部重试已关闭</b> · 进入 UV/贴图后不能再回白模局部重试；缺件请记为限制，或回生成端重做一版。</span></div>
-      ${src ? `<div class="s35-src">权威源：<code>${esc(src)}</code>
-        ${stem ? `<button type="button" class="s35-goto" data-testid="vw-s35-goto" data-stem="${esc(stem)}">在判读页看这版 →</button>` : ''}</div>` : ''}
-      ${crossOutfit ? `<div class="s35-preview bad" data-testid="vw-s35-preview-bad">
-        <b>预览图已挡下</b> · 登记路径首段 <code>${esc(firstSeg)}</code> 是另一套衣服，但本卡归属 <b>${esc(cj.outfit)}</b>；
-        请改成当前服装的预览图。</div>` : ''}
-      ${previewUrl ? `<div class="s35-preview" data-testid="vw-s35-preview">
-        <a href="${esc(previewUrl)}" target="_blank" rel="noopener" title="打开原图">
-          <img src="${esc(previewUrl)}" alt="S3.5 权威源登记预览图" loading="lazy"></a>
-        <span class="s35-preview-note">登记预览 · <b>${esc(cj.outfit || '全资产')}</b></span></div>` : ''}
-      ${xcheck}${rows}</section>`,
+      <div class="s35-grid">
+        <section class="s35-card s35-main">
+          <h4>检查结果 · ${passed}/${list.length} 已确认
+            <span class="uv-stage-tag st-s35" data-testid="vw-uv-stage-s35">UV→贴图 桥接</span>
+            <span class="s35-note">逐项确认后再进贴图；五项观感在行内点三态。</span></h4>
+          ${obsBlock}
+          ${xcheck}
+          ${rows}
+        </section>
+        <aside class="s35-side">
+          <section class="s35-card s35-plan">
+            <h5>下一步</h5>
+            ${planHtml}
+            <div class="s35-constraint" data-testid="vw-s35-retrywin">
+              <b>局部重试已关闭</b> · 进 UV/贴图后不能再回白模局部重试；缺件记限制或回生成端重做一版。</div>
+          </section>
+          <section class="s35-card s35-artifacts">
+            <h5>已识别产物</h5>
+            ${src ? `<div class="s35-art-src"><span>权威源</span><code title="${esc(src)}" aria-label="权威源 ${esc(src)}">${esc(srcBase || src)}</code></div>` : '<div class="s35-art-empty">未登记权威源</div>'}
+            ${stem ? `<button type="button" class="s35-goto" data-testid="vw-s35-goto" data-stem="${esc(stem)}">在判读页看这版 →</button>` : ''}
+            ${previewBlock}
+          </section>
+        </aside>
+      </div></section>`,
       src: stem
     };
   }
@@ -775,6 +829,57 @@ export function createUvPane(ctx) {
         } catch (e) {
           vlog('S3.5 决策写回失败：' + (e?.message || e), false);
           if (grp) grp.querySelectorAll('button').forEach(x => { x.disabled = false; });
+        }
+      };
+    });
+    // 读数输入：Utilization 百分数。只写 utilization 行，不动 fv_* 三态。
+    bridge.querySelectorAll('[data-s35-util-save]').forEach(b => {
+      b.onclick = async () => {
+        const row = b.closest('.s35-row');
+        const input = row?.querySelector('[data-s35-util-input]');
+        const value = String(input?.value || '').trim();
+        if (!value) { vlog('Utilization 先填 0–100 的百分数', false); input?.focus(); return; }
+        b.disabled = true;
+        try {
+          const r = await fetch('/api/s35-utilization', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ dir, outfit: ctx.curOutfit() || '', value })
+          });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok || !j.ok) throw new Error(j.error || ('HTTP ' + r.status));
+          vlog(`Utilization ${j.value}% 已记录（${j.passed}/${j.total} 已确认）`, true);
+          cacheDel('s35', dir);
+          renderUVPane();
+        } catch (e) {
+          vlog('Utilization 写回失败：' + (e?.message || e), false);
+          b.disabled = false;
+        }
+      };
+    });
+    // 文件存在性：只报 PBR 散图，不冒充 GLB 内部槽位。
+    bridge.querySelectorAll('[data-s35-pbr-scan]').forEach(b => {
+      b.onclick = async () => {
+        const box = b.closest('.s35-input')?.querySelector('[data-s35-pbr-result]');
+        b.disabled = true;
+        if (box) box.textContent = '查…';
+        try {
+          const r = await fetch('/api/s35-pbr-scan', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ dir, outfit: ctx.curOutfit() || '' })
+          });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok || !j.ok) throw new Error(j.error || ('HTTP ' + r.status));
+          const c = j.counts || {};
+          const short = { baseColor: '底', normal: '法', metallic: '金', roughness: '粗' };
+          const txt = `散图 ${c.baseColor || 0}/${c.normal || 0}/${c.metallic || 0}/${c.roughness || 0}`;
+          const miss = (j.missing || []).map(k => short[k] || k).join('/');
+          if (box) { box.textContent = miss ? `${txt} · 缺${miss}` : `${txt} · GLB 另验`; box.title = '底色/法线/金属/粗糙 的散图文件数；GLB 槽位另验'; }
+          vlog('PBR 散图扫描完成：' + txt, true);
+        } catch (e) {
+          if (box) box.textContent = '查失败';
+          vlog('PBR 散图扫描失败：' + (e?.message || e), false);
+        } finally {
+          b.disabled = false;
         }
       };
     });

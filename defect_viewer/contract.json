@@ -266,6 +266,8 @@
     "vw-s35-obs": "贴图前检查：AI 观察只读带（动态；只列 fv_* 线索，不参与通过计数；无观察显示未看）",
     "vw-s35-verdict": "S3.5 桥接检查：fv_* 目视三态按钮（动态，配 data-id/data-state=complete|suspect|uncertain；POST /api/verdict 写回 S3.5检查.json，docs/1007）",
     "vw-s35-decision": "贴图前检查：贴图前决策按钮（动态，id=delight|texture_res，data-state 按决策；POST /api/verdict 写 decision，不混进 fv_* 三态）",
+    "vw-s35-util": "贴图前检查：Utilization 百分数输入（动态；POST /api/s35-utilization 写 utilization 行）",
+    "vw-s35-pbr": "贴图前检查：PBR 散图存在性扫描（动态；POST /api/s35-pbr-scan，只报散图，不冒充 GLB 槽位）",
     "vw-s35-preview": "S3.5 桥接检查：人工登记的权威源预览图（动态；仅卡内 authoritative_preview 与 outfit 归属都对上时渲染，缺登记/错服装一律不挂图）",
     "vw-s35-preview-bad": "S3.5 桥接检查：登记路径首段指向另一套已知服装时的挡图理由条（动态，配文本说明；不挂图，等人工改路径）",
     "vw-uv-stage-s35": "S3.5 桥接卡阶段来源标签「S4a→b 人工桥」（动态，未登记/服装不符/正常三态都挂）",

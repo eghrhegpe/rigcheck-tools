@@ -1723,15 +1723,15 @@ def cmd_serve(a) -> int:
     return viewer_serve.main(a.port, log) or 0
 
 
-_RE_JS_FETCH = re.compile(r"""fetch\(\s*['"][^'"]*?/api/([a-z\-]+)""")
+_RE_JS_FETCH = re.compile(r"""fetch\(\s*['"][^'"]*?/api/([a-z0-9\-]+)""")
 # 194：前端也经 cachedJson('表','键','/api/x?…') 与模板串间接取数（obj-three/refimgs/critique 都是），
 # 只认 `fetch(` 会把它们在「后端未被前端调用」里误报，更要命的是拼错的 URL 静默漏判。
 # 名字后面允许 `?` 或直接闭合引号（覆盖 '/api/x' 、"/api/x" 、`/api/x?dir=` 三种写法）。
 _RE_JS_API_LITERAL = re.compile(r"""['"`]/api/([a-z\-]+)(?=[?'"`])""")
-_RE_PY_ROUTE = re.compile(r"""p == ["']/api/([a-z\-]+)["']""")
+_RE_PY_ROUTE = re.compile(r"""p == ["']/api/([a-z0-9\-]+)["']""")
 # 12-05 把 8 个 POST 端点搬进 `_POST_ROUTES` 字典派发后，只扫 `p == '/api/x'` 的旧正则
 # 会把它们全判成「前端调用但后端没有」——契约闸自己先瞎了。字典键 + `_post_*` 值一起认。
-_RE_PY_ROUTE_DICT = re.compile(r"""["']/api/([a-z\-]+)["']\s*:\s*_post_""")
+_RE_PY_ROUTE_DICT = re.compile(r"""["']/api/([a-z0-9\-]+)["']\s*:\s*_post_""")
 _RE_TESTID = re.compile(r"""data-testid=["']([^"']+)["']|setAttribute\(\s*['"]data-testid['"]\s*,\s*['"]([^"']+)['"]""")
 _RE_URLPARAM = re.compile(r"""\b[qp]\.(?:get|set|delete)\(['"]([a-z_]+)['"]""")
 

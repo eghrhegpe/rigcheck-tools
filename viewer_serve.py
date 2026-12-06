@@ -13,8 +13,10 @@ API（前端/均可直接 fetch）:
   GET  /api/critique      → 锐评结论台账只读视图（轮次/发现/覆盖 + 台账指纹；真源 reports/critique/ledger.json）
                           （196：?view=detail&id=… 取单条详情含结清留痕；无参返回形状同 194）
   POST /api/analyze       → {"path": 绝对路径}   跑 intake 快速层, 返回报告尾部
-  POST /api/verdict       → {"dir","outfit","id":"fv_*|delight","state":"...","note"}
+  POST /api/verdict       → {"dir","outfit","id":"fv_*|delight|texture_res","state":"...","note"}
                             人工目视三态 / 贴图前决策写回资产根 S5贴图观感.json（旧名兼容；docs/1007）
+  POST /api/s35-utilization → {"dir","outfit","value":0..100}  记 Tripo Utilization 读数
+  POST /api/s35-pbr-scan   → {"dir","outfit"}  扫 PBR 散图存在性；不冒充 GLB 槽位
   POST /api/defect        → {"path": .glb 绝对路径} blender 出 reports/defect/<资产>/defect_<名>.json
   POST /api/defect        → {"path": .glb, "mode":"anim"} 出 reports/defect/<资产>/animdefect_<名>.json
                             （动作逐帧超线边 + 骨归因; 2026-11-29 新增, docs/505）
@@ -1780,6 +1782,120 @@ def _post_verdict(h, req):
     return h._json(out, code)
 
 
+def _post_s35_utilization(h, req):
+    """/api/s35-utilization：把 Tripo 网页版 Utilization 读数记进 utilization 行，置 pass。"""
+    adir = str(req.get("dir", "") or "").strip()
+    outfit = str(req.get("outfit", "") or "").strip()
+    err = _asset_dir_ok(adir)
+    if err:
+        return h._json({"error": f"非法资产目录名（{err}）"}, 400)
+    if outfit:
+        err = _path_component_ok(outfit, "outfit")
+        if err:
+            return h._json({"error": err}, 400)
+    raw = str(req.get("value", "")).strip().replace("%", "")
+    try:
+        value = round(float(raw), 1)
+    except (TypeError, ValueError):
+        return h._json({"error": "value 需要 0–100 的百分数"}, 400)
+    if not (0 <= value <= 100):
+        return h._json({"error": "value 需要 0–100 的百分数"}, 400)
+    rec = _status_asset(adir)
+    if rec is None:
+        return h._json({"error": "status.json 无此资产（先跑 run.py status）"}, 404)
+    with _VERDICT_LOCK:
+        fp = _asset_file(rec["dir"], TEXTURE_VERDICT_FILE)
+        if fp is None:
+            for legacy in TEXTURE_VERDICT_LEGACY:
+                fp = _asset_file(rec["dir"], legacy)
+                if fp is not None:
+                    break
+        if fp is None:
+            return h._json({"error": f"资产根无 {TEXTURE_VERDICT_FILE}"}, 404)
+        try:
+            cj = _load_json_checked(fp)
+        except Exception as e:
+            return h._json({"error": f"{fp.name} 解析失败: {e}"}, 500)
+        if not isinstance(cj.get("checks"), list):
+            return h._json({"error": f"{fp.name} 缺 checks 数组"}, 400)
+        if cj.get("outfit") and outfit and cj["outfit"] != outfit:
+            return h._json({"error": f"表登记的是 {cj['outfit']}，与当前服装 {outfit} 不一致"}, 409)
+        chk = next((c for c in cj["checks"]
+                    if isinstance(c, dict) and c.get("id") == "utilization"), None)
+        if chk is None:
+            return h._json({"error": "本表没有 utilization 行"}, 404)
+        now = datetime.now().astimezone()
+        chk["status"] = "pass"
+        chk["utilization"] = value
+        chk["utilization_at"] = now.isoformat(timespec="seconds")
+        chk["utilization_by"] = os.environ.get("USERNAME") or os.environ.get("USER") or "local"
+        chk["detail"] = f"Utilization {value:g}% 已记录（Tripo 网页版读数，{now.isoformat(timespec='seconds')}）"
+        cj["updated"] = date.today().isoformat()
+        log = cj.setdefault("verdict_log", [])
+        if isinstance(log, list):
+            log.append({"id": "utilization", "state": value, "kind": "utilization",
+                        "at": now.isoformat(timespec="seconds"),
+                        "by": chk["utilization_by"]})
+            del log[:-100]
+        tmp = f"{fp}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}"
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(cj, f, ensure_ascii=False, indent=2)
+                f.write("\n")
+            os.replace(tmp, fp)
+        except OSError as e:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            return h._json({"error": f"写回失败: {e}"}, 500)
+        rows = [c for c in cj["checks"] if isinstance(c, dict)]
+        return h._json({"ok": True, "id": "utilization", "status": "pass",
+                        "value": value, "passed": sum(1 for c in rows if c.get("status") == "pass"),
+                        "total": len(rows), "file": repo_rel(fp)}), 200
+
+
+def _post_s35_pbr_scan(h, req):
+    """/api/s35-pbr-scan：扫当前服装目录下的 PBR 散图；只报文件存在性，不冒充 GLB 槽位。"""
+    adir = str(req.get("dir", "") or "").strip()
+    outfit = str(req.get("outfit", "") or "").strip()
+    err = _asset_dir_ok(adir)
+    if err:
+        return h._json({"error": f"非法资产目录名（{err}）"}, 400)
+    if outfit:
+        err = _path_component_ok(outfit, "outfit")
+        if err:
+            return h._json({"error": err}, 400)
+    root = _asset_root(adir)
+    if root is None:
+        return h._json({"error": f"资产目录不存在: {adir}"}, 400)
+    scan_root = os.path.join(root, outfit) if outfit else root
+    if not os.path.isdir(scan_root):
+        return h._json({"error": f"服装目录不存在: {outfit}"}, 404)
+    slots = {"baseColor": [], "normal": [], "metallic": [], "roughness": []}
+    exts = (".png", ".jpg", ".jpeg", ".webp", ".tga", ".exr")
+    for dirpath, dirnames, filenames in os.walk(scan_root):
+        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+        for name in filenames:
+            low = name.lower()
+            if not low.endswith(exts):
+                continue
+            rel = os.path.relpath(os.path.join(dirpath, name), root).replace(os.sep, "/")
+            if any(k in low for k in ("basecolor", "base_color", "albedo", "diffuse")):
+                slots["baseColor"].append(rel)
+            if "normal" in low:
+                slots["normal"].append(rel)
+            if "metallic" in low:
+                slots["metallic"].append(rel)
+            if "roughness" in low:
+                slots["roughness"].append(rel)
+    counts = {k: len(v) for k, v in slots.items()}
+    return h._json({"ok": True, "root": os.path.basename(root), "outfit": outfit or None,
+                    "counts": counts, "missing": [k for k, n in counts.items() if n == 0],
+                    "files": {k: v[:4] for k, v in slots.items()},
+                    "note": "散图存在性；GLB 内部槽位仍以贴图页 glb_texture_peek 读数为准"}), 200
+
+
 def _post_analyze(h, req):
     """/api/analyze 的处理体：原 _do_POST_inner 的一个分支，读 req → 做事 → h._json()。"""
     path = str(resolve(req.get("path", "")) or "")
@@ -2075,6 +2191,8 @@ def _post_defect(h, req):
 _POST_ROUTES = {
     "/api/ref-art": _post_ref_art,
     "/api/verdict": _post_verdict,
+    "/api/s35-utilization": _post_s35_utilization,
+    "/api/s35-pbr-scan": _post_s35_pbr_scan,
     "/api/analyze": _post_analyze,
     "/api/new-asset": _post_new_asset,
     "/api/render-variant": _post_render_variant,

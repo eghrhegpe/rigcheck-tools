@@ -3486,6 +3486,48 @@ class TestViewerPostEndpoints(unittest.TestCase):
             self.assertEqual(body["decision_label"], "分辨率：4K")
             self.assertEqual((body["passed"], body["total"]), (2, 3))
 
+    def test_s35_utilization_records_percent(self):
+        """Utilization 读数录入：0–100 校验、status=pass、写值留痕。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            fp = Path(tmp) / "S5贴图观感.json"
+            doc = {"outfit": "居家服", "checks": [{"id": "utilization", "status": "missing"}]}
+            fp.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+            rec = {"dir": "假资产"}
+
+            def call(payload):
+                with mock.patch.object(viewer_serve, "_status_asset", return_value=rec), \
+                     mock.patch.object(viewer_serve, "_asset_file", return_value=str(fp)):
+                    return self._call("/api/s35-utilization", payload)
+
+            code, body = call({"dir": "假资产", "outfit": "居家服", "value": "42.3%"})
+            self.assertEqual(code, 200, body)
+            self.assertEqual(body["value"], 42.3)
+            after = json.loads(fp.read_text(encoding="utf-8"))
+            chk = after["checks"][0]
+            self.assertEqual(chk["status"], "pass")
+            self.assertEqual(chk["utilization"], 42.3)
+            self.assertIn("42.3%", chk["detail"])
+            self.assertEqual(after["verdict_log"][-1]["kind"], "utilization")
+
+            code, body = call({"dir": "假资产", "outfit": "居家服", "value": "101"})
+            self.assertEqual(code, 400, body)
+            self.assertIn("0–100", body["error"])
+
+    def test_s35_pbr_scan_counts_loose_maps(self):
+        """PBR 散图扫描：按文件名归类，不冒充 GLB 内部槽位。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "作品-角色"
+            outfit = root / "私服" / "贴图"
+            outfit.mkdir(parents=True)
+            for name in ("a_basecolor.jpg", "a_normal.jpg", "a_metallic.jpg", "a_roughness.jpg"):
+                (outfit / name).write_bytes(b"x")
+            with mock.patch.object(viewer_serve, "_asset_root", return_value=str(root)):
+                code, body = self._call("/api/s35-pbr-scan", {"dir": "作品-角色", "outfit": "私服"})
+            self.assertEqual(code, 200, body)
+            self.assertEqual(body["counts"], {"baseColor": 1, "normal": 1, "metallic": 1, "roughness": 1})
+            self.assertEqual(body["missing"], [])
+            self.assertIn("GLB", body["note"])
+
     def test_ref_art_copies_and_registers(self):
         """参考图登记成功路径：真拷一张图、真改 asset.json 的 refs。
 

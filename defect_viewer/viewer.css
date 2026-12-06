@@ -907,10 +907,40 @@
   .uv-objsrc-note { font-size:10px; color:var(--dim); line-height:1.6; margin-bottom:6px; }
   .uv-objsrc-groups { font-size:10px; color:#9fc0e8; margin-bottom:8px; }
   /* S3.5 桥接检查：UV→贴图桥的六项停止条件，与下方 S5 三问块分层，不混成一屏数字 */
-  .s35-bridge { margin:8px 0 12px; padding:11px 13px; background:#101c26;
-    border:1px solid #2b5062; border-left:3px solid #49b7d1; border-radius:8px; }
-  .s35-bridge.empty { border-left-color:#7a5a25; background:#171410; }
+  .s35-bridge { margin:8px 0 12px; }
+  .s35-bridge.empty { padding:11px 13px; background:#171410; border:1px solid #2b5062;
+    border-left:3px solid #7a5a25; border-radius:8px; }
+  .s35-card { min-width:0; padding:11px 13px; background:#101c26; border:1px solid #2b5062;
+    border-left:3px solid #3a5060; border-radius:8px; }
+  .s35-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(280px,340px);
+    gap:10px; align-items:start; }
+  .s35-main { border-left-color:#49b7d1; }
+  .s35-side { display:flex; flex-direction:column; gap:10px; min-width:0; }
+  .s35-card h5 { margin:0 0 7px; font-size:11px; color:#b9d4e8; font-weight:600; }
   .s35-bridge h4 { margin:0 0 8px; font-size:13px; color:var(--tx); }
+  .s35-plan-row { display:flex; align-items:baseline; gap:6px; padding:3px 0;
+    border-top:1px solid rgba(255,255,255,.05); font-size:10px; color:var(--dim); }
+  .s35-plan-row:first-of-type { border-top:0; }
+  .s35-plan-row b { margin-left:auto; color:var(--tx); font-weight:600; }
+  .s35-plan-dot { width:6px; height:6px; border-radius:50%; flex:none; background:#33465a; }
+  .s35-plan-dot.pass { background:#49d18a; }
+  .s35-plan-dot.partial { background:#f2c14e; }
+  .s35-plan-dot.missing { background:#ff9b6a; }
+  .s35-constraint { margin-top:7px; padding-top:6px; border-top:1px dashed rgba(255,255,255,.08);
+    font-size:10px; line-height:1.5; color:var(--dim); }
+  .s35-constraint b { color:#ffb347; font-weight:600; }
+  .s35-art-src { display:flex; gap:6px; font-size:10px; color:var(--dim); line-height:1.5; }
+  .s35-art-src code { color:#9fc0e8; word-break:break-all; }
+  .s35-artifacts .s35-goto { margin:6px 0; }
+  .s35-artifacts .s35-preview { flex-direction:column; align-items:stretch; gap:5px; margin:6px 0 0; }
+  .s35-artifacts .s35-preview a { width:100%; }
+  .s35-artifacts .s35-preview img { width:100%; height:auto; max-height:220px; object-fit:contain; }
+  .s35-art-empty { font-size:10px; color:var(--dim); padding:4px 0; }
+  @media (max-width:1120px) {
+    .s35-grid { grid-template-columns:1fr; }
+    .s35-side { display:grid; grid-template-columns:1fr 1fr; }
+  }
+  @media (max-width:760px) { .s35-side { grid-template-columns:1fr; } }
   .s35-note { font-size:10px; font-weight:400; color:var(--dim); margin-left:8px; }
   .s35-src { display:flex; gap:10px; align-items:center; flex-wrap:wrap; font-size:11px;
     color:var(--dim); margin-bottom:7px; }
@@ -987,6 +1017,14 @@
   .s35-vbtn.on[data-state="uncertain"] { background:#24303d; border-color:#4c6a86; color:#9fc0e8; }
   .s35-decide .s35-vbtn.on { background:#123d2a; border-color:#2c8b5b; color:#49d18a; }
   .s35-vmeta { font-size:10px; color:var(--dim); margin-left:2px; }
+  .s35-input { display:inline-flex; gap:5px; align-items:center; margin-top:5px; flex-wrap:wrap; font-size:10px; }
+  .s35-input input { width:82px; padding:2px 6px; border:1px solid #2b4a5e; border-radius:5px;
+    background:#0e1a23; color:var(--tx); font-size:10px; }
+  .s35-input button { font-size:10px; line-height:1.4; padding:1px 8px; border-radius:999px;
+    border:1px solid #2b4a5e; background:#12232e; color:#9fc0e8; cursor:pointer; }
+  .s35-input button:hover { background:#1e455c; }
+  .s35-input button:disabled { opacity:.5; cursor:wait; }
+  .s35-scan { color:var(--dim); }
   /* 贴图页（docs/210）：槽位齐不齐的明细 chip + 逐材质行。复用 .uv-q/.uv-verdict/.uv-chip/.uv-tbl。 */
   .tex-mat { margin-top:8px; font-size:11px; color:var(--tx); display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
   .tex-mat b { font-weight:600; min-width:6em; }
