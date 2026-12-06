@@ -1,7 +1,4 @@
-// 2D UV ↔ 3D 选岛的纯函数层（2026-12-06）。
-// 岛口径与 glb_uv_peek.py 一致：一条 UV 边的两个角点键 = (位置, UV)；
-// 只有两端键都相同的两条边才属于同一岛。仅用 UV 坐标会把不同位置的重复 UV
-// 并成一个岛（芳乃私服实测 382 vs 读数 390），所以位置必须进键。
+/* 2D UV 选岛的纯计算：岛键带位置，否则重复 UV 会被并成一个岛。 */
 const Q = v => Math.round((Number(v) || 0) * 1e5);
 
 export function computeUvIslands(d = {}) {
@@ -40,7 +37,6 @@ export function computeUvIslands(d = {}) {
   return { tri, count: counts.length, counts };
 }
 
-/** 2D UV 命中：u/v 是 UV 空间坐标；退化三角形不参与拾取。返回三角形下标或 -1。 */
 export function hitUvTriangle(d = {}, u, v) {
   const idx = d.indices || [], uv = d.uvs || [];
   const inside = (ax, ay, bx, by, cx, cy) => {

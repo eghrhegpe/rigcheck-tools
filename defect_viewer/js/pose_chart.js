@@ -1,25 +1,8 @@
-/* js/pose_chart.js — 形变姿态排行：横向条形图 + gate 阈值线（2026-12-04）。
-   动机：单份 anim 读数最多 123 姿态 × 8 列纯数字（animdefect_fangnai_seamverify），
-   一屏读不出「哪几姿态超线、超多少」。改成图找异常 + 行内数值保精确：
-   条长 = 最坏 mm（线性），竖线 = gate，红 = 超线；点行仍进 3D（绑定在 app.js）。
+/* 姿态排行画成条形图：条长是最坏形变，竖线是阈值，点行仍进 3D。 */
 
-   边界：纯渲染模块，不读 app 顶层可变状态；格式化与严重度色由调用方注入。
-   契约：vw-defect-pose-row + data-pose-index 原样保留，不动 #dPoseTable 容器。 */
-
-/**
- * @param {object} o
- * @param {Array}  o.rows      已排好序的行；每项 {i,label,mm,hot,color,sel,mmText,ratioText,overText,seamText,bone,aria,title}
- *                             字符串字段由调用方 esc 过，本模块只拼模板。
- * @param {number} o.gate      gate mm
- * @param {number} o.scaleMax  条形满格参考（通常取全量最坏 mm）
- * @param {number} o.selPose   当前选中姿态下标（高亮行；调用方 defect_tabs.js 传入）
- * @param {string} o.gateText  gate 标注文案（已 esc）
- * @param {string} o.fullText  满格标注文案（已 esc）
- */
 export function poseChartHtml(o) {
   const rows = o.rows || [];
   const gate = Number(o.gate) || 0;
-  // 1.08 留边：gate 线不贴右缘，超线姿态的条也能看出来超过多少
   const scale = Math.max(Number(o.scaleMax) || 0, gate, 1e-9) * 1.08;
   const gp = Math.min(100, gate / scale * 100);
 

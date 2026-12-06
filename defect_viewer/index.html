@@ -1,3 +1,5 @@
+<!-- 控制台骨架：顶栏选资产，左栏阶段轴，右侧各页视图；3D 视口只有一个，谁用谁借。 -->
+
 <!DOCTYPE html>
 <html lang="zh">
 <head>
@@ -10,8 +12,6 @@
                "three/addons/controls/OrbitControls.js": "./vendor/OrbitControls.js" } }
 </script>
 <script>
-// vendor 缺失白屏兜底（156）：app.js 是 module，import 解析失败 → 整个模块不执行，
-// 它内部的 window error 钩子和 __vlog 都来不及注册——必须在这里（module 之外）同步兜。
 window.addEventListener("error", function (ev) {
   var st = document.getElementById("astatus") || document.getElementById("stats");
   if (st && /vendor|three|404|Failed to fetch/i.test(ev.message || "")) {
@@ -27,10 +27,7 @@ window.addEventListener("error", function (ev) {
   <div class="brand"><span class="brand-mark">R</span><div><strong>资产控制台</strong><small>RIG CHECK</small></div></div>
   <div class="top-divider"></div>
   <label class="asset-picker"><span>当前资产</span><select id="gasset" data-testid="vw-asset-select"><option>— 选择资产 —</option></select></label>
-  <!-- 198：资产上下文（服装/生成源）统一收在顶栏一处；页头不再重复放选择器。
-       199 R2：顶栏不再常驻状态徽章——全库 8/8 件都是 PASS_WITH_LIMITS，橙灯没有区分度
-       且吓唬萌新；状态仍以机读字段留在 asset.json / 概览页 hero 卡（主动查看处）。
-       两套 testid 都保留（vw-dim-picker / vw-outfit-select / vw-gen-select），只挪 DOM 归属。 -->
+<!-- 服装与生成源都在顶栏这一处。 -->
   <div id="dimPick" data-testid="vw-dim-picker">
     <label class="dim" id="dimOutfitWrap" hidden>服装 <select id="outfitSel" data-testid="vw-outfit-select" aria-label="选择服装"></select></label>
     <label class="dim" id="dimGenWrap" hidden>生成源 <select id="genSel" data-testid="vw-gen-select" aria-label="选择生成源"></select></label>
@@ -46,8 +43,7 @@ window.addEventListener("error", function (ev) {
   <button data-testid="vw-tab-overview" data-tab="overview" aria-label="资产概览（S0–S6）" data-tip="当前资产的状态、关键指标与下一步"><span class="nav-icon">◫</span><span class="nav-text">资产概览</span><span class="nav-stage">S0–S6</span></button>
   <button data-testid="vw-tab-refimg" data-tab="refimg" aria-label="素材（S1）" data-tip="素材：立绘、手办图、四视图与线稿"><span class="nav-icon">▣</span><span class="nav-text">素材</span><span class="nav-stage">S1</span></button>
   <button data-testid="vw-tab-variant" data-tab="variant" aria-label="变体（S2）" data-tip="变体：白模全量登记与 objdiff 对比"><span class="nav-icon">▤</span><span class="nav-text">变体</span><span class="nav-stage">S2</span></button>
-  <!-- 12-04：贴图材质并入 UV 页折叠区（全库 0 份 texture 读数，空 tab 只占导航位）。
-       旧深链 ?tab=texture 由 startTabFromUrl 映射到 uv 并展开该折叠区。 -->
+<!-- 贴图材质并进 UV 页的折叠区。 -->
   <button data-testid="vw-tab-uv" data-tab="uv" aria-label="UV / 贴图（S3.5–S5）" data-tip="UV 与贴图：两道工序。整模走 S3.5 UV 判读/桥接→S5 贴图；拆分件跳过 UV 直接 S5；岛数/texel/材质分档属 S5 本地判据"><span class="nav-icon">◈</span><span class="nav-text">UV / 贴图</span><span class="nav-stage">S3.5–S5</span></button>
   <div class="nav-label secondary" data-testid="vw-rail-group-bind">绑定侧 · S4–S6</div>
   <button data-testid="vw-tab-defect" data-tab="defect" aria-label="形变（S4）" data-tip="形变：3D 超线边与接缝定位（绑骨出库后）"><span class="nav-icon">◇</span><span class="nav-text">形变</span><span class="nav-stage">S4</span></button>
@@ -62,9 +58,7 @@ window.addEventListener("error", function (ev) {
   <section id="stageArea">
     <header id="pageHeader">
       <div><div id="pageEyebrow" class="eyebrow"></div><h1 id="pageTitle" data-testid="vw-page-title"></h1><p id="pageDesc" data-testid="vw-page-desc"></p></div>
-      <!-- 12-04：页内视图 tab 上提至标题栏（治「内容区往死里堆 tab」）。宿主本身只占位：
-           素材页在里头生成 .pt 按钮；变体/形变的 #vTabs/#dTabs 整块挂进来，状态机与 3D 视口借还不动。
-           role 由 js/page_tabs.js 按当前页在 tablist/presentation 间切换，避免嵌套 tablist。 -->
+<!-- 页内 tab 上提到标题栏，宿主只占位。 -->
       <div id="pageTabs" data-testid="vw-page-tabs" class="ptabs-host" role="presentation">
         <div class="vtabs" id="vTabs" data-testid="vw-vtabs" role="tablist" aria-label="变体页视图" hidden></div>
         <div id="dTabs" class="vtabs" role="tablist" aria-label="形变页视图" hidden>
@@ -78,8 +72,7 @@ window.addEventListener("error", function (ev) {
       <section id="pane-overview" data-testid="vw-pane-overview" class="pane"><div id="homeBody" data-testid="vw-home-body"></div></section>
 
       <section id="pane-refimg" data-testid="vw-pane-refimg" class="pane">
-        <!-- 12-04：素材页两子 tab（参考图/新建资产），tab 按钮在标题栏 #pageTabs。
-             两块面板独立 tabpanel；testid / POST /api/new-asset / 建完跳转全不变。 -->
+<!-- 素材页两个子 tab。 -->
         <div id="refViewRefs" role="tabpanel" tabindex="0" data-testid="vw-refview-refs">
           <div id="refimgAsset" data-testid="vw-refimg-asset" class="data-stamp stamp-time"></div>
           <div id="refimgGrid" data-testid="vw-refimg-grid" class="refimg-grid"></div>
@@ -104,8 +97,7 @@ window.addEventListener("error", function (ev) {
 
       <section id="pane-variant" data-testid="vw-pane-variant" class="pane">
         <div id="variantAsset" data-testid="vw-variant-asset" class="data-stamp stamp-time"></div>
-        <!-- 164：五个按钮由 app.js 的 V_TAB_SPECS 生成，DOM 已上提标题栏 #pageTabs；
-             门控原因条留在内容区（不放 role=tablist 里，窄屏横滚会裁切）。 -->
+<!-- 变体页的五个 tab 由脚本按表生成。 -->
         <div id="vTabsNote" data-testid="vw-vtabs-note" role="status" hidden></div>
         <div id="vRedrawBanner" data-testid="vw-redraw-banner"></div>
         <div id="vViewOverview" role="tabpanel" tabindex="0">
@@ -120,7 +112,6 @@ window.addEventListener("error", function (ev) {
                       title="现跑单版白模三视角与参考图 views 并排（对照闸）；多版横评在下方 .work 拼图">🖼 单版实渲对照</button>
               <div id="vCompareBox" data-testid="vw-variant-compare-box" hidden
                    style="border:1px solid #444;border-radius:8px;padding:8px;margin-bottom:8px;max-height:46vh;overflow:auto;flex:none">
-                <!-- flex:none：vPanel 是 flex column，压缩会把 box 压到 16px 只剩边框（2026-12-02 实测） -->
                 <div id="vCompareBody" style="display:flex;flex-direction:column;gap:8px"></div>
               </div>
               <details class="layer-section" id="vGridSection" data-testid="vw-variant-grid-wrap" style="margin-top:6px">
@@ -129,11 +120,10 @@ window.addEventListener("error", function (ev) {
               </details>
               <details class="layer-section" open><summary>诊断提示</summary>
                 <div id="vGuide" class="vguide" data-testid="vw-variant-guide"></div></details>
-              <!-- 746：统一操作提示模板「拖动 · 缩放 · 点选」；删第二行导航（左栏已有「形变」tab） -->
+<!-- 统一的「拖动 · 缩放 · 点选」提示。 -->
               <div class="vhint">拖动旋转 · 滚轮缩放 · 点连通块看判据</div>
             </div>
-            <!-- 2026-12-06：白模与形变共用「右侧检查器」形态——左栏只放对象/对照/提示，
-                 着色常驻右上，图层/图例收进抽屉；两页操作顺序一致：着色→叠加→图例。 -->
+<!-- 白模和形变共用右侧检查器，左栏只放对象与提示。 -->
             <div id="vDock" class="d3d-dock" data-testid="vw-variant-dock">
               <div class="d3d-pillbox"><div id="vModes" class="dmode d3d-modes" role="radiogroup" aria-label="白模诊断模式">
                 <label><input type="radio" name="vMode" value="clay" data-testid="vw-vmode-clay"><span>素模</span></label>
@@ -178,23 +168,22 @@ window.addEventListener("error", function (ev) {
 
       <section id="pane-defect" data-testid="vw-pane-defect" class="pane defect-pane">
         <div class="defect-head">
-          <!-- 形变页三 tab 已上提标题栏 #pageTabs；这里只留三视图共用的读数源条。 -->
+<!-- 形变页三个 tab 在标题栏，这里只留读数源条。 -->
           <div id="srcbar" data-testid="vw-defect-srcbar">
             <select id="srcsel" aria-label="读数源" data-testid="vw-defect-src"><option>加载中…</option></select>
             <span id="srcNote" data-testid="vw-defect-srcnote" class="src-note" aria-live="polite"></span>
           </div>
         </div>
 
-        <!-- 读数归属提示条：三 tab 共用（在 3D 页/读数表页也能看见「这不是指针件的数字」） -->
+<!-- 读数归属提示：三个视图共用，说明这份数不是谁的。 -->
         <div id="dWarn" class="dwarn" data-testid="vw-defect-warn" hidden></div>
 
         <div id="dViewOverview" class="dview" role="tabpanel" tabindex="0" data-testid="vw-defect-overview">
           <div id="dSummary" data-testid="vw-defect-summary"></div>
           <div id="dGuide" class="dguide" data-testid="vw-defect-guide"></div>
-          <!-- 746：口径警示（诊断≠交付判词）是安全线，从三步引导里拆出常驻，不跟引导一起收起 -->
+<!-- 口径警示常驻：诊断不是交付判词。 -->
           <div id="dCaliber"></div>
-          <!-- R24 资产级判定块（骨位体检/接缝错位/结构闸门明细）：报告项不进 pass/fail，
-               把 5 条探针里页面原先没接的读数（docs/703）补显——空态显「无读数」不静默 -->
+<!-- 资产级判定块：报告项，不进 pass/fail。 -->
           <div id="dAssetLevel" data-testid="vw-defect-asset-level"></div>
           <div class="dsec-head"><span>姿态排行 · 点一行进 3D 定位并自动对准最坏边</span><span id="dPoseCount">—</span></div>
           <div id="dPoseTable" data-testid="vw-defect-pose-table"></div>
@@ -209,8 +198,7 @@ window.addEventListener("error", function (ev) {
             </div>
             <div id="list" data-testid="vw-pose-list" role="listbox" aria-label="姿态列表"></div>
           </div>
-          <!-- 2026-12-06：左栏只留姿态序列；着色常驻、图层/图例收进视口右上角 dock。
-               与白模/UV 的 3D 操作面同序：先选着色，再看叠加，最后查图例；不再把 250px 侧栏撑成三截。 -->
+<!-- 左栏只放姿态序列，着色与图层收进视口右上角。 -->
           <div id="dDock" class="d3d-dock" data-testid="vw-defect-dock">
             <div class="dmode d3d-modes" role="radiogroup" aria-label="着色" data-testid="vw-dmode-group">
               <label class="on"><input type="radio" name="dmode" value="clay" data-testid="vw-dmode-clay" checked><span>素模</span></label>
@@ -234,7 +222,7 @@ window.addEventListener("error", function (ev) {
                 <label><input type="checkbox" id="tXray" data-testid="vw-layer-xray"> X 光</label>
                 <label><input type="checkbox" id="tAll" data-testid="vw-layer-all"> 全部姿态（并集）</label>
               </div></details>
-              <!-- 744/746：图例随「当前着色 + 激活叠层」动态重画（renderDefLegend），id/testid 全不动 -->
+<!-- 图例跟着着色和叠层重画。 -->
               <details class="layer-section" open><summary>颜色与判读图例</summary><div id="legend">
                 <div id="bar"></div>
                 <div id="defLegend" data-testid="vw-defect-legend"></div>
@@ -246,8 +234,7 @@ window.addEventListener("error", function (ev) {
             <canvas id="c" data-testid="vw-canvas" role="img" aria-label="3D 形变视图（读数加载中）"></canvas>
             <div id="quadLabels" data-testid="vw-quad-labels" aria-hidden="true"></div>
             <div class="viewport-hint">拖动旋转 · 滚轮缩放 · 点姿态自动对准最坏边</div>
-            <!-- 2026-12-04：UV 密度模式的 2D 岛分布联动窗。只在 UV 就地预览（借视口 + uvdensity）显示；
-                 悬停 2D 三角面高亮 3D 对应面，点 3D 面反向定位 2D。 -->
+<!-- UV 密度模式下，2D 岛分布与 3D 联动。 -->
             <div id="uv2dFloat" class="uv2d-float" data-testid="vw-uv2d-float" hidden>
               <div class="uv2d-hd">UV 岛分布 <span class="uv2d-x">悬停联动 3D</span></div>
               <canvas id="uv2dCanvas" data-testid="vw-uv2d-canvas" width="280" height="280"
@@ -275,8 +262,7 @@ window.addEventListener("error", function (ev) {
 
       <section id="pane-anim" data-testid="vw-pane-anim" class="pane">
         <div id="animAsset" data-testid="vw-anim-asset" class="data-stamp"></div>
-        <!-- 12-04 P2：动作页就地 3D——点动作卡不再跳形变页。借同一单例视口，
-             宿主复用 .uv3d-host 的 flex 列样式（#viewport 靠 flex:1 取高）。 -->
+<!-- 动作页就地看 3D，借同一个视口。 -->
         <div id="anim3dHost" class="uv3d-host" data-testid="vw-anim-3d-host" hidden>
           <div class="uv3d-bar">
             <b id="anim3dName">—</b><span id="anim3dMeta" class="uv3d-meta"></span>
@@ -293,16 +279,12 @@ window.addEventListener("error", function (ev) {
         <div id="animBody" data-testid="vw-anim-body"></div>
       </section>
 
-      <!-- 12-04 分层：主线（判词/三问/表）在最前，三个大块默认收起为一行标题，
-           贴图材质从独立空 tab 并进来成为第四个折叠区。details 原生可折叠，展开后
-           内部 testid 与交互全部保留，AI/脚本照旧能寻址。 -->
+<!-- 主线在前，大块默认收起。 -->
       <section id="pane-uv" data-testid="vw-pane-uv" class="pane">
-        <!-- 12-04 五 tab 按数据源分：判读/S3.5/源选版/定位/贴图材质。上提到标题栏 #pageTabs，
-             生成式 tab 由 page_tabs.js 按 UV_TAB_SPECS 渲染，这里只放五个 tabpanel。 -->
+<!-- UV 页五个 tab 按数据源分。 -->
         <div id="uvViewRead" data-testid="vw-uv-view-read" class="uv-vpane" role="tabpanel">
           <div id="uvAsset" data-testid="vw-uv-asset" class="data-stamp stamp-time"></div>
-          <!-- 12-04 P0：UV 判读就地 3D。借形变页单例 #viewport 挂在这里，不跳到变体页；
-               宿主必须 display:flex，否则 #viewport 的 flex:1 会塌陷成 0 高（CDP 实测）。 -->
+<!-- UV 判读就地 3D，借形变页的视口。 -->
           <div id="uv3dHost" class="uv3d-host" data-testid="vw-uv-3d-host" hidden>
             <div class="uv3d-bar">
               <b id="uv3dName">—</b><span id="uv3dMeta" class="uv3d-meta"></span>
@@ -315,7 +297,6 @@ window.addEventListener("error", function (ev) {
               </span>
               <button type="button" id="uv3dClose" data-testid="vw-uv-3d-close" title="收起 3D，把单例视口还回形变页">收起 ✕</button>
             </div>
-            <!-- #viewport 借来时插在本容器内 -->
           </div>
           <div id="uvBody" data-testid="vw-uv-body"></div>
         </div>
@@ -323,8 +304,6 @@ window.addEventListener("error", function (ev) {
           <div id="uvBridgeBody" data-testid="vw-uv-bridge-body"></div>
         </div>
         <div id="uvViewArea" data-testid="vw-uv-view-area" class="uv-vpane" role="tabpanel" hidden>
-          <!-- 12-04 P1：面积预算就地 3D——替换静态三视的「只能看不能转」。借同一单例视口；
-               flex 列必需，否则 #viewport 的 flex:1 塌陷（P0 CDP 实测）。 -->
           <div id="uvArea3dHost" class="uv3d-host" data-testid="vw-uv-area3d-host" hidden>
             <div class="uv3d-bar">
               <b id="uvArea3dName">—</b><span id="uvArea3dMeta" class="uv3d-meta"></span>
@@ -405,8 +384,6 @@ window.addEventListener("error", function (ev) {
           </div>
           <div class="ctabs" role="tablist" aria-label="锐评工作区视图" data-testid="vw-crit-tabs">
             <button id="cTabQueue" data-testid="vw-crit-tab-queue" class="vt on" role="tab" aria-controls="cViewQueue" aria-selected="true" tabindex="0">销账队列</button>
-            <!-- 746：结论·事实 / 覆盖与轮次两个永久置灰 tab 已删——点击被吞、键盘漫游排除、深链只认 live，
-                 连内置的「本轮未开放」理由条都渲染不到，是纯死界面对象。理由移回 docs/196。 -->
           </div>
           <div id="cViewQueue" data-testid="vw-crit-queue" role="tabpanel" aria-label="销账队列">
             <div id="critQueueTable"></div>
@@ -445,7 +422,6 @@ window.addEventListener("error", function (ev) {
   </div>
   <div id="paneLibrary">
     <div class="drawer-search"><input id="drawerSearch" data-testid="vw-drawer-search" placeholder="搜索资产名称或阶段…" aria-label="搜索资产"></div>
-    <!-- 12-04：新建表单已迁到素材页（大页面填 7 字段更顺，建完直跳那里）；抽屉只留搜索 + 列表。 -->
     <div id="drawerGrid" data-testid="vw-drawer-list"></div>
   </div>
 </aside>

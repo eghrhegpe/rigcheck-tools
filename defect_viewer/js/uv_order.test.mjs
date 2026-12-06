@@ -17,12 +17,13 @@ ok(pick.includes('data-testid="vw-uv-table"'), '① 源选版 picker 含全服�
 ok(pick.includes('data-testid="vw-uv-row"'), '① 源选版 picker 含可点选行');
 
 const readStart = src.indexOf('const r = rs[_uvSel]');
-const readEnd = src.indexOf('// S3.5 卡的', readStart);
+const readEnd = src.indexOf('\n  function renderUVHot', readStart);  // 代码锚点：注释会被文本整理动到
 const read = readStart >= 0 && readEnd > readStart ? src.slice(readStart, readEnd) : '';
 ok(read.includes('data-testid="vw-uv-current"'), '② 判读页有当前判读件条');
 ok(read.includes('data-testid="vw-uv-goto-source"'), '② 判读页有换版入口');
-ok(!read.includes('data-testid="vw-uv-table"'), '② 判读页不再并排列全部产物');
-ok(!read.includes('data-testid="vw-uv-row"'), '② 判读页不再有选版表行');
+// 只看"画出来的标记"，不看事件绑定：绑定时按 testid 查行是正常的，不算并列产物
+ok(!read.includes('<table class="pt uv-tbl" data-testid="vw-uv-table"'), '② 判读页不再并排列全部产物');
+ok(!read.includes('<tr data-testid="vw-uv-row"'), '② 判读页不再有选版表行');
 ok(src.includes('class="uv-metrics'), '③ 三问卡用指标块而不是一行数字');
 ok(src.includes('data-testid="vw-uv-density-gauge"'), '③ 质量卡带密度尺');
 

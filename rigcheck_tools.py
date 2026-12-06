@@ -370,6 +370,12 @@ TOOLS["verdict_audit"] = {"file": "verdict_audit.py", "runner": "py", "digest": 
 TOOLS["criterion_probe"] = {"file": "criterion_probe.py", "runner": "py", "digest": None,
                             "entry": "raw",
                             "purpose": "判据方向/灵敏度受控扰动标定：已知坏扰动下 worse 该不该亮、剂量是否单调"}
+TOOLS["comment_audit"] = {"file": "comment_audit.py", "runner": "py", "digest": None,
+                          "entry": "raw",
+                          "purpose": "查看器注释体量体检：按文件量注释字数/均长/编号引用，给文本预算一个可复算的口径"}
+TOOLS["comment_prune"] = {"file": "comment_prune.py", "runner": "py", "digest": None,
+                          "entry": "raw",
+                          "purpose": "注释压成「一节一句」：只动文本不动代码，按 spec 保留分节导读与少数硬约束"}
 TOOLS["mesh_view"] = {"file": "mesh_view.py", "runner": "py", "digest": None,
                       "entry": "raw",
                       "purpose": "纯 Python 正交着色渲染：无 Blender 时把边界边/非流形边画出来（读数与 obj_peek 同源）"}

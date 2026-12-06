@@ -1,6 +1,4 @@
-// S3.5 桥接「AI 观察」只读数据（2026-12-06）。
-// 观察不是裁定：只接受挂在 fv_* 检查项下的可见线索；缺项/坏路径一律丢弃，
-// 不猜、不补、不把观察混进 verdict。纯函数，方便 node 单测。
+/* S3.5 的 AI 观察只是线索，不参与判定；缺项或坏路径直接丢。 */
 const CHECK_RE = /^fv_[a-z0-9_]+$/;
 const VIEWS = new Set(['front', 'back', 'side', 'q34', 'full']);
 const CONF = new Set(['high', 'medium', 'low', 'unknown']);
@@ -43,8 +41,6 @@ export function normalizeS35Observations(raw) {
   return out;
 }
 
-// 同一检查项的多条观察收成一组：主行只露置信度最高的一条，其余折叠。
-// 组按首次出现排序；组内按 high→medium→low→unknown 稳定排序，不改变同档先后。
 export function groupS35Observations(list) {
   if (!Array.isArray(list)) return [];
   const by = new Map();
@@ -60,7 +56,6 @@ export function groupS35Observations(list) {
   }));
 }
 
-// 一条检查项的备注：把该组观察合成 prompt 默认值，去重并限长，避免默认值刷屏。
 export function obsNoteFor(items, max = 160) {
   if (!Array.isArray(items)) return '';
   const seen = new Set();

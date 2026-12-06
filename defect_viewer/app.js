@@ -1,8 +1,4 @@
-// defect_viewer 主模块——从 index.html 内联抽出（2026-11-29，docs/105b：内联语法错误=整页假死无报错）
-// 拆分第一批（2026-11-30）：零状态依赖的纯工具外提 js/util.js；本文件继续持有全部可变状态，
-// 依赖状态的函数（sevCss/assetVisual/loadJson/paintStamp…）不许顺手搬进 util。
-// 拆分第二批（2026-11-30）：固定舞台（renderer/scene/camera/controls/灯/网格/resize/动效）外提 js/stage3d.js；
-// 叠加层、拾取、渲染循环、quad 同框仍在本文件（耦合数据层与 a11y 静态契约的 app.js 文本 grep）。
+/* 资产控制台的前端：把 /api 的读数铺成"左栏阶段轴 + 各页视图"，并维护那一个 3D 视口。 */
 import * as THREE from 'three';
 import { esc, fmtMm, boneName, TOGGLE_IDS, D_MODES, when, normalizeD, emptyD, deformOver,
   RENDER_ROLE, renderOf, imgTag, statusClass, statusLabel, stemOf,
@@ -11,8 +7,6 @@ import { esc, fmtMm, boneName, TOGGLE_IDS, D_MODES, when, normalizeD, emptyD, de
   boneAxisHtml, seamSlipHtml, glbGateBriefHtml } from './js/util.js';
 import { createStage } from './js/stage3d.js';
 import { createPageTabHost } from './js/page_tabs.js';
-// 拆分第四批（2026-11-30）：缓存表 → js/cache.js；纯数据配置（tab 声明/置灰表/标签文案/调色标尺锚点）→ js/configs.js。
-// 读模块级可变状态的函数（sevColor/applyGating/matchAssetDefect…）留在本文件，表只放数据。
 import { cacheGet, cacheSet, cacheAge, clearCaches, cacheDel, cachedJson } from './js/cache.js';
 import { STAGE_MIN, STAGE_CMD, PANESET, PAGE_META, D_TAB_SPECS, D_TAB_BY_KEY,
   V_TAB_SPECS, V_TABS, V_TAB_BY_KEY, VMIRROR, ROLE_LABEL, REF_ORDER, BAND5, BAND_EDGES,
@@ -22,57 +16,31 @@ import { STAGE_MIN, STAGE_CMD, PANESET, PAGE_META, D_TAB_SPECS, D_TAB_BY_KEY,
   glbStemOf, jsonStemOf, MATCH_NOTE, matchNote, STOPS, SEV_HEX,
   FLAG_SPEC, FLAG_NAME, FLAG_COLOR, flagCodeOf, partActionOf, PART_ACTIONS, PART_ACTION_LABELS, partActionWeight, VOL_NA,
   TOPO_NAME, PART_TERMS, partTerm, vModeAllowed } from './js/configs.js';
-// 拆分第五批（2026-11-30）：右侧面板/抽屉 UI 域 → js/ui.js（panelTab 状态、开合、Escape/Tab 焦点圈定）。
 import { createUi } from './js/ui.js';
 import { matchAssetDefect as _matchAssetDefect } from './js/match.js';
 import { pickUvPreviewVariant } from './js/uv_preview.js';
-// 拆分第七批（2026-12-03）：贴图 UV 页域（renderUVPane/renderUVHot/renderS35Bridge）→ js/uv.js；
-// 贴图材质页域（renderTexturePane）→ js/texture.js（docs/169 准入线：不读 app 顶层可变状态）。
-// 顶层 let（noAsset/hdrAge/vlog/$/curAsset/metas/DATA/curOutfit）经工厂 ctx 的 getter 注入，
-// 规避 152 那族 TDZ；渲染函数保留原名做转发（makePaneCtx 延迟建厂），TABFN/表行/S3.5 定位按钮零改动。
 import { createUvPane } from './js/uv.js';
 import { createTexturePane } from './js/texture.js';
-// 2026-12-04：形变姿态排行改横向条形图（gate 阈值线 + 超线染红），纯渲染模块不读顶层状态。
 import { poseChartHtml } from './js/pose_chart.js';
 import { poseOrder, poseRowView, poseMatches } from './js/pose_rows.js';
 import { statsRows, statsRowHtml } from './js/stats_rows.js';
 import { seamSummary, poseSummary, gateSummary } from './js/defect_summary.js';
 import { groupSources, sourceTag, groupLabel, sourceCard } from './js/source_picker.js';
-// 12-06（docs/1032）：空态三支（无源/加载失败/非缺陷导出）单源——loadJson 与 renderStats 都调它，
-// 文案只一份；加载失败的原因不再被后写的一方抹掉。
 import { statsEmpty } from './js/empty_stats.js';
-// 2026-12-04：分件预期 tab 的 multipart 逐件 UV/贴图 join（docs/751），纯函数模块不读顶层状态。
 import { multipartRow, flagChipsHtml, multipartSummaryHtml, semTargetIndex } from './js/multipart_join.js';
-// 2026-12-05：形变页 tab 机件 + 姿态排行域外提（docs/169 第八批），工厂 ctx 注入不读顶层状态。
 import { createDefectTabs } from './js/defect_tabs.js';
-// 2026-12-05：变体页只读渲染四函数外提（docs/169 第九批），工厂 ctx 注入不读顶层状态。
 import { createVariantReads } from './js/variant_reads.js';
-// 2026-12-05：锐评工作区域外提（docs/169 第十批），域态随工厂闭包 + ctx 注入不读顶层状态。
 import { createCritPanel } from './js/crit_panel.js';
 
-let q = new URLSearchParams(location.search);   // syncUrl() 会随就地换数据/切资产重建（R13-F7）
-// 12-04：深链首值单独冻结——syncUrl 会在首屏渲染期重建 q（姿态 off/off 等），
-// 重建后 q 里已无原始 outfit/gen 深链；setAsset 初始化必须读这一份，否则
-// 「S3.5 卡默认落点」会把显式 ?outfit= 深链顶掉（实测校服深链被私服覆盖）。
+let q = new URLSearchParams(location.search);
 const Q_INIT = new URLSearchParams(location.search);
 let _setAssetFirstCall = true;
 const $ = id => document.getElementById(id);
 
-// 右侧合并面板当前 tab（panelTab）→ js/ui.js 内部状态（拆分第五批），外部经 ui.panelTab() 读。
-// status 提前并行拉：gate 要认「当前资产指针件」的阈值，不能等到页面后半段（R13-F4）
 const _statP = fetch('/api/status').then(r => r.ok ? r.json() : null).catch(() => null);
 
-// DATA 容错：404/坏 json 不再白屏——降级为空数据 + 在缺陷页 stats 里写明
-// R13-F3：默认值不再硬编码某件 defect 读数（原先写死 congyu_textured = 旧线件），
-// 没选数据源就老老实实空着，避免把别人的数字当本件判读。
-// R13-F7：DATA / D / gate 由 const 改成可重赋——换读数走 switchData() 就地重建数据层，
-// 不再 `location.search = ...` 把整个页面（含 THREE 场景与数 MB json）重载一遍。
 let DATA = q.get('data') || '';
 
-// 152 运行时日记（本轮失败排查的教训：纯前端环节「失败无日记」，CDP 人肉探了七轮才定位）。
-// 每条 = {t, step, ok, extra(栈/原因)}；挂 window.__vlog 让命令行/CDP 一行读出：
-//   Runtime.evaluate → JSON.stringify(window.__vlog)（home_shot 族验证脚本的收尾动作）。
-// 失败不止进 console——关键动作失败同步写 #stats，人看页面也能看见。
 window.__vlog = [];
 const vlog = (step, ok, extra) => {
   const e = { t: new Date().toISOString().slice(11, 19), step, ok };
@@ -84,13 +52,10 @@ const vlog = (step, ok, extra) => {
   }
   return e;
 };
-// 未捕获异常/未处理 rejection 也进 __vlog（CDP 监听 task 会崩，window 级钩子不依赖它）
 window.addEventListener('error', ev => vlog('uncaught ' + (ev.message || ''), false, ev.error || ev.message));
 window.addEventListener('unhandledrejection', ev => vlog('unhandledrejection', false, ev.reason));
 
-// normalizeD / emptyD → js/util.js（纯函数，拆分第一批）。
 let D = emptyD(), gate = 9, gateSrc = '缺省';
-// 2026-12-06：切换读数/资产的代次号。慢 A 晚到不能覆盖快 B 的 D 与页面。
 let _switchSeq = 0;
 
 async function loadJson(url, token = null) {
@@ -98,16 +63,12 @@ async function loadJson(url, token = null) {
   if (!current()) return false;
   if (!url) {
     D = Object.assign(emptyD(), { no_source: true });
-    // 文案单源（docs/1032）：这里先写一版，renderStats 随后用同一函数写同一句——不再两套措辞。
     const e = statsEmpty({ D, DATA: '', curAsset, metas });
     if (e) $('stats').textContent = e.text;
     return true;
   }
   $('stats').textContent = '正在加载数据…（defect json 可达数 MB）';
   try {
-    // R14 读数缓存：reports/ 下的 defect json 落盘后不可变（同名重导走 switchData 的 fresh 分支清缓存），
-    // 切走再切回 = 复用已解析对象，零网络零 JSON.parse。/api/obj-three 不在其列——
-    // 后端按 obj mtime 会重生成，同 URL 内容可变，必须每次现拉（后端侧已有字节缓存）。
     const cachable = url.startsWith('/_rigcheck/reports/');
     const hit = cachable && cacheGet('defect', url);
     if (hit) {
@@ -125,66 +86,42 @@ async function loadJson(url, token = null) {
   } catch (e) {
     if (!current()) return false;
     D = Object.assign(emptyD(), { load_error: String(e) });
-    // 原因（HTTP 404/JSON 坏）由 statsEmpty 保留并截断——原来是「这一句写原因、下一句抹掉」。
     const em = statsEmpty({ D, DATA: url, curAsset, metas, esc });
     if (em) $('stats').textContent = em.text;
     return true;
   }
 }
 
-// gate 单源（R13-F4）：阈值认「当前资产的指针件」（status_scan 从探针带出的 身高×0.9%），
-// 不是「当前加载的 json」——两者经常不是同一件（旧线/跨资产读数），拿 json 的 gate 上色会错量级。
-// 这里只留深链 ?asset= 的兜底；真正的口径由 recomputeGate() 在切资产/换数据时重算（R13-F7）。
 const _stat0 = await _statP;
 let stat = _stat0;
 const _urlAsset = (_stat0?.assets || []).find(a => a.dir === q.get('asset')) || null;
-// mm/gate 四档色阶（与热力条同语义），文字侧/数据源卡共用。
-// 色值不再手抄：SEV_HEX 由 configs.js 从 STOPS 派生（旧版顶档手抄成 '#ff7bd5'，与 STOPS/图例的
-// #c81e6e 分叉——同一条数据在热力条与文字表上显示两种颜色，2026-12-02 收口）。
-// R38-F32：档位本体下移到 util.sevHex(mm, g)，gate 改**显式入参**，这里只剩「默认取本页 gate」。
-// 默认值保留是因为形变页/姿态列表的数据（D.poses）与 recomputeGate 的 gate 同源；
-// 数据来自别处（动作页的指针 asset.json、数据源卡里跨资产的读数）必须显式传各自 gate，
-// 否则「倍数按 A、颜色按 B」这种同行分叉会一路绿到用户眼前。
 const sevCss = (mm, g = gate) => sevHex(mm, g) || 'var(--dim)';
-// datasources 与 DATA 并行拉（原先串行多等一次 RTT）
 const _metasP = fetch('/api/datasources').then(r => r.ok ? r.json() : null).catch(() => null);
 let metas = await _metasP;
 const apiOK = metas !== null;
-/* 数据源重取：⟳ 刷新（:1980）与「刚跑完 defect 导出」的 switchData（:2451）两处共用。
-   这两处**必须绕开前端缓存直拉**——新读数得先进列表，否则下拉与归属对不上（R13-F7/F8），
-   所以别把它们换成 cachedJson。出错不吞，交给调用方的 try 报「刷新失败」。 */
 async function metasFresh() {
   const ms = await (await fetch('/api/datasources')).json();
   if (Array.isArray(ms)) metas = ms;
   return metas;
 }
 
-/* ---------- 编排 2.0（142/E4：rail=阶段轴 + 置灰 + 台账子页；A+B 骨架沿用） ---------- */
+/* 左栏是阶段轴：点哪一段看哪一段，灰的是还没产出。 */
 let curAsset = null, curNext = '', curTab = 'overview', ledSec = 'assets';
-// D_TAB_SPECS / D_TAB_BY_KEY / PANESET / PAGE_META → js/configs.js（拆分第四批；
-// 原先「声明跟着 curTab 走防 TDZ」的讲究对 import 绑定不存在——跨文件导入在任何顶层语句前就绪）。
 let dTab = 'overview', _d3dAutoFocused = false, _dReady = false;
-// 次级维度（159）：主档仍是 dir；服装/生成源是资产内两级归属，选择随资产切换复位。
 let curOutfit = null, curGen = null;
-// 12-04：旧深链 ?tab=texture 落到 UV 页贴图 tab 的暂存值（startTabFromUrl 早于初始化块，不能用 const 后置）
 let uvTabInit = null;
-// 161：旧深链 ?tab=part 兼容——分件已并入变体页第五 tab，阶段轴不再有独立入口。
-// ?vtab=parts 可直接落到分件预期；其余 vtab 值同样按 V_TABS 白名单还原。
 function startTabFromUrl() {
   const t = q.get('tab');
   if (t === 'part') { vTab = 'parts'; return 'variant'; }
-  // 12-04：贴图材质并入 UV 页第五 tab。旧深链 ?tab=texture 不 404/不静默丢，落到 UV 页并选中贴图 tab。
   if (t === 'texture') { uvTabInit = 'texture'; return 'uv'; }
   const vt = q.get('vtab');
   if (t === 'variant' && V_TABS.includes(vt)) vTab = vt;
-  const dt = q.get('dtab');   // 12-06：形变页三 tab 深链，默认概览不写
+  const dt = q.get('dtab');
   if (t === 'defect' && D_TAB_BY_KEY[dt]) dTab = dt;
-  const vm = q.get('vmode');   // 162：白模诊断模式深链
-  // 白模深链只认白模模式：?vmode=uvdensity 不再把 UV 密度带上白模页（2026-12-06）。
+  const vm = q.get('vmode');
   if (vm && vModeAllowed('variant', vm)) {
     vMode = vm;
     _vModeByStage.variant = vm;   // 写回本页槽：openVariant3D 进页时会按槽归位，不写回会覆盖深链
-    // 单选框是静态 DOM，变量改了必须同步 checked，否则深链着色对了但界面还停在 sus
     document.querySelectorAll('input[name="vMode"]').forEach(r => {
       const on = r.value === vm;
       r.checked = on;
@@ -193,16 +130,14 @@ function startTabFromUrl() {
   }
   return t;
 }
-// PAGE_META → js/configs.js（拆分第四批）。
 function showPane(k) {
   const leavingVariant = curTab === 'variant' && k !== 'variant';
-  // P0/P1/P2：UV 判读、面积预算、动作页都可能持有借来的单例视口；离开任一个都按 borrower 归还。
   const leavingBorrowed = k !== curTab && (curTab === 'uv' || curTab === 'anim');
   curTab = k;
   document.querySelectorAll('#rail button[data-tab]').forEach(x => {
     const on = x.dataset.tab === k;
     x.classList.toggle('active', on);
-    if (on) x.setAttribute('aria-current', 'page');   // 154：读屏知道当前在哪一页（154 §六：非当前页不写 aria-current="false"，省略即默认）
+    if (on) x.setAttribute('aria-current', 'page');
     else x.removeAttribute('aria-current');
   });
   for (const p of PANESET) {
@@ -211,33 +146,25 @@ function showPane(k) {
       (p === 'variant' && $('v3dHost') && !$('v3dHost').hidden);  // 变体页 3D 态改用 flex 列（顶部让位）
     if (el) el.style.display = (p === k) ? (flex ? 'flex' : 'block') : 'none';
   }
-  // 离开借走视口的页：退出四版同看、按 borrower 归还；回形变页按 S2–S3 图层重铺
   if (leavingVariant || leavingBorrowed) {
     if (leavingVariant && typeof exitQuad === 'function') exitQuad();
     releaseViewport();
     if (k === 'defect') setStageLayers('defect');
   }
   renderPageHeader();
-  if (k === 'refimg' || k === 'uv') setPageTab(pageTabs.active());   // 12-04：恢复素材/UV 页上次子 tab，面板显隐与 tab 选态同步
-  if (k === 'defect') setDefectTab(dTab);   // 163：恢复上次的子页（默认概览），隐藏态与尺寸一起重算
+  if (k === 'refimg' || k === 'uv') setPageTab(pageTabs.active());
+  if (k === 'defect') setDefectTab(dTab);
   if (k === 'defect' || (k === 'variant' && $('v3dHost') && !$('v3dHost').hidden)) requestAnimationFrame(resize);
-  emitStateHook();   // 208：tab/vtab/vmode 是快照字段——切页必刷，初始化期是空实现不会踩 TDZ
+  emitStateHook();
 }
 
-/* 2026-12-04 P0：UV 判读页「3D 密度预览」入口——就地借形变页单例视口到判读 tab，
-   自动选中本资产智能 UV OBJ 并切密度模式。判读与 3D 同屏，不再跳到变体页打断流。
-   找不到带 vt 的 OBJ 就安静退回（按钮置灰在 uv.js 侧按 isUVPreviewable 判），不猜件、不拿 GLB 冒充。 */
 async function openUVDensityPreview() {
   const dir = curAsset?.dir;
   if (!dir) { toast('先选择资产'); return; }
   const pm = await partmap(dir);
   if (!pm || pm.error) { toast('变体清单读取失败：' + (pm?.error || 'unknown')); return; }
-  // 3D 密度预览只要求「有 OBJ 可画」，不要求「有分件读数」：registered 只管变体页/分件表，
-  // 智能UV 件常常没跑过 multipart，旧口径会把它们全部排除，入口点了没反应（12-06 实测）。
   const vs = (pm?.variants || []).filter(v => !v.broken
     && (v.format === 'obj' || /\.obj$/i.test(String(v.name || ''))));
-  // 12-04 P0：变体 name 可带「服装/生成源/阶段/件名」路径。不按当前归属收窄会挂到
-  // 别的服装的同名智能 UV 件上（实测默认服装私服却选中居家服-v4_副本）——挂错件比没图更糟。
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
   const { pool, uvObj } = pickUvPreviewVariant(vs, curOutfit, gen?.dir);
   if (!pool.length) { toast('当前服装/生成源下没有可用 OBJ 变体，3D 密度预览无件可开'); return; }
@@ -249,8 +176,6 @@ async function openUVDensityPreview() {
   if (!borrowViewport($('uv3dHost'), 'uv')) { toast('3D 视口被其他预览占用，先收起再试'); return; }
   const nm = $('uv3dName'), mt = $('uv3dMeta');
   if (nm) nm.textContent = stemOf(uvObj.name);
-  // faces 是整数不是数组：写 (D.faces||[]).length 会得到 undefined 并在 toLocaleString 抛错，
-  // 中断后面的 setVMode —— 上一轮实测就是「视口借来了但停在素模、2D 浮窗不出现」。
   const nFace = Number(D.n_faces || D.faces || 0);
   if (mt) mt.textContent = `${nFace.toLocaleString()} 面 · ${(D.uvs || []).length.toLocaleString()} vt · 读数 obj_three`;
   setStageLayers('variant');   // 白模图层（不碰形变图层）
@@ -260,8 +185,6 @@ async function openUVDensityPreview() {
   $('uv3dHost')?.scrollIntoView({ block: 'nearest' });
 }
 
-/* 面积壳色/行高亮：只读 D.shells 的权威色（area3d_build 已按 JSON 出好），
-   行点击只把选中壳覆成亮黄，不改判据、不重算份额。 */
 function paintAreaShells(focusShell = null) {
   if (!area3dAttr || !D || !Array.isArray(D.vertex_shell) || !Array.isArray(D.shells)) return;
   const arr = area3dAttr.array, tmp = new THREE.Color();
@@ -274,14 +197,9 @@ function paintAreaShells(focusShell = null) {
   area3dAttr.needsUpdate = true;
 }
 
-/* 12-04 P1：面积预算「3D 实时看」——就地借同一单例视口，把静态三视换成可转的壳色模型。
-   壳色只读 uv_area_budget 的权威 JSON（/api/area3d），不在这里重算密度/份额。
-   找不到与这份预算同名的登记 OBJ 就安静退回，不拿别的版本冒充。 */
 async function openArea3DPreview(rec, focusShell = null) {
   const dir = curAsset?.dir;
   if (!dir || !rec) return;
-  // 12-04：入参是 UV 页按当前服装过滤后的预算对象。旧口径传 mtime 序号，
-  // 私服视图点「3D 实时看」会打开居家服的壳色——挂错图比没图更糟。
   let ab = rec;
   if (typeof rec === 'number') {
     const uv = await fetch('/api/uv?dir=' + encodeURIComponent(dir)).then(r => r.json()).catch(() => null);
@@ -291,7 +209,6 @@ async function openArea3DPreview(rec, focusShell = null) {
   if (curOutfit && ab.outfit && ab.outfit !== curOutfit) return;
   const pm = await partmap(dir);
   const base = String(ab.file || '').replace(/\\/g, '/').split('/').pop();
-  // 同名 OBJ 在多个服装下都可能有登记：先按生成源、再按服装收窄，不能靠 basename 全库找。
   const vs = (pm?.variants || []).filter(v => v.registered && !v.broken);
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
   let pool = gen ? vs.filter(v => v.dir === gen.dir) : vs;
@@ -331,19 +248,13 @@ function setAreaView(which) {
   setVariantView(which === 'front' ? 'front' : 'side');
 }
 
-/* 12-04 P2：动作卡就地 3D——此前点卡必跳形变页，逐帧撕裂得在两页之间来回找。
-   数据仍走同一份 animdefect JSON（不另算姿态），只是把单例视口借到动作页；
-   形变页的 dTab 同步设为 3d，切回去时视口已归还到 #dViewStage，状态连续。 */
 async function openAnim3D(f, dir) {
   if (!f) return;
-  // 12-04：深链/旧状态可能绕过动作页的服装闸；这里再挡一次，别把别套逐帧读数搬进当前视口。
   const srcMeta = (metas || []).find(x => x.file === f);
   if (curOutfit && srcMeta?.outfit && srcMeta.outfit !== curOutfit) {
     toast(`这份逐帧读数属于「${srcMeta.outfit}」，当前看「${curOutfit}」——已挡下`);
     return;
   }
-  // 动作卡只在本资产的动作页出现，curAsset 已经是它——不要再走首页那条 setAsset/findAsset
-  // 路径（findAsset 是初始化块内的局部函数，这里引用会在点卡时 ReferenceError）。
   await switchData(f, { force: true });   // 不传 tab：留在动作页
   dTab = '3d';
   setDefectTab('3d');                    // 铺形变图层 + 姿态叠加（视口稍后搬走）
@@ -357,25 +268,13 @@ async function openAnim3D(f, dir) {
   $('anim3dHost')?.scrollIntoView({ block: 'nearest' });
 }
 
-/* ---------- 白模 3D 就地渲染（C）：白模专用面板 + 借视口，渲染器单例不动 ----------
-   不新建 canvas / WebGL 上下文 —— 只把 #viewport 搬进变体页的 #v3dHost；
-   形变页的 #panel 留在原处（那 10 个开关对白模无意义）。
-   162：着色走独立单选模式 vMode（素模/连通块/可疑件/判据/高度带），
-   不再镜像 tComp/tSus——互斥着色在 UI 上必须显式，两个都勾只会骗人。
-   只剩网格与线框两个显示开关镜像 t*，不参与颜色编码。 */
-// VMIRROR → js/configs.js（拆分第四批）。
-// 12-04 P0：单例视口的「谁借谁还」。此前只有 variant 借、离开 variant 固定还回 defect；
-// UV 判读要就地看 3D，就必须在同一条借还链上多一个 borrower，而不是再开 WebGL 上下文。
+/* 白模预览复用同一个 3D 视口，不另建渲染器。 */
 let _vpBorrower = null, _vpHostId = null;   // null | 'variant' | 'uv'；null = 视口在形变页 #dViewStage（默认家）
-// 白模成像管线的统一守卫：变体页 3D tab 或 UV 判读就地借来的视口，都走 obj_three 分色。
-// 三处旧守卫各写 curTab/vTab，漏一处就会在 UV 页把密度图渲染成形变的 dmode。
 const whiteStageActive = () => (curTab === 'variant' && vTab === '3d') || _vpBorrower === 'uv';
 function borrowViewport(host, who) {
   const vp = $('viewport');
   if (!host || !vp) return false;
   if (_vpBorrower && _vpBorrower !== who) releaseViewport();
-  // 同一 borrower 换宿主（UV 判读 → 源选版）：直接搬 canvas，不要归还再借——
-  // 归还会把视口塞回形变页一帧，且把旧宿主的 hidden 状态留在错误的地方。
   if (_vpHostId && _vpHostId !== host.id) {
     const old = $(_vpHostId); if (old) old.hidden = true;
   }
@@ -384,7 +283,6 @@ function borrowViewport(host, who) {
   _vpHostId = host.id;
   _vpBorrower = who;
   if (who === 'variant') {
-    // 顶部让位：四卡压成横条、视口 flex:1 吃满剩余高度（页头已全局压缩，只动变体页 3D 态）
     $('pane-variant').classList.add('v3d-open');
     $('pane-variant').style.display = 'flex';   // showPane 的内联 block 优先级高于 class
   }
@@ -398,26 +296,13 @@ function releaseViewport() {
     $('pane-variant').classList.remove('v3d-open');
     if (curTab === 'variant') $('pane-variant').style.display = 'block';
   }
-  // 宿主统一按 _vpHostId 收起（P0 的 uv3dHost / P1 的 uvArea3dHost 都走这里）
   if (_vpHostId) { const h = $(_vpHostId); if (h) h.hidden = true; }
   _vpHostId = null;
   _vpBorrower = null;
-  // 默认家仍是形变页 3D 定位 tab（#dViewStage），不能再 append 到 pane 末尾——
-  // 那会落到 tab 外面，切概览时跟着露出来。
   ($('dViewStage') || $('pane-defect')).appendChild(vp);
 }
 function return3DToDefect() { releaseViewport(); }
-/* 变体页五 tab（161）：概览=分色缩略图 / 3D=单版白模 / 4模同框=2×2 / 数据表=矩阵 / 分件预期=逐件体检。
-   分件预期从阶段轴独立模块搬回这里（docs/161）：变体登记已含逐件读数与可疑判据，
-   再开一个 rail 入口属于重复建模。概览是默认落地页：先看四版外观，点卡片才进 3D。
-   渲染器是形变页借来的单例 #viewport——只有 3D 与 4模同框占用它；
-   切到概览/数据表/分件预期必须归还，否则隐藏 tab 里挂活上下文，切回尺寸错乱。 */
-/* 164：五 tab 的唯一声明 → js/configs.js（拆分第四批）。
-   DOM 生成、显隐映射、方向键漫游、能力门控全读这一份——
-   之前散在 index.html 按钮块 / V_TABS / setVariantTab.on / vtabKeys.ids 四处，
-   加一个 tab 要改四处，漏一处就出深链不同步（161/162 都栽过）。 */
 let vTab = 'overview';
-// 164 门控：按当前生成源的已登记变体数（.obj/.glb）决定哪些 tab 可用；原因写进 title 和容器后的提示条。
 let _vGateNote = null, _vGateState = {};
 function applyVariantTabGate(nVariants, genName) {
   const g = _vGateState = { quad: nVariants >= 2, parts: nVariants >= 1 };
@@ -431,7 +316,6 @@ function applyVariantTabGate(nVariants, genName) {
     el.disabled = disabled;
     el.title = disabled ? why[s.key] : '';
   }
-  // disabled 按钮不派发 click；把原因放在 tab 栏里让人看得见，而不是靠 hover 猜
   const note = $('vTabsNote');
   const blocked = Object.values(why).filter(Boolean);
   if (note) {
@@ -439,17 +323,13 @@ function applyVariantTabGate(nVariants, genName) {
     note.hidden = !blocked.length;   // 常驻 DOM、按显隐切换：契约静态 testid 与 role=status 都稳定
   }
   _vGateNote = blocked;
-  // 深链落在被禁用的 tab：退回概览，别让隐藏 tab 里挂活上下文
   if (g[vTab] === false) { vTab = 'overview'; setVariantTab('overview'); }
 }
 let _vActiveObj = null;   // 当前 3D 直显的 obj（切概览/数据表再切回时恢复；换资产/换生成源必须清，见 setAsset / bindDimPicker）
-/* 3D tab 直显某版：先载 obj-three 读数，再借形变页的单例视口到本页。
-   概览页的彩色分色图只作缩略；进 3D tab 才是白模诊断视图——两 tab 两种成像管线，不再塞一张卡。 */
 async function openVariant3D(obj, dir) {
   if (!obj || !dir) return;
   if (quadOn) exitQuad();   // 先释放四份场景（本函数马上要直显新 obj）
   _vActiveObj = obj;
-  // 先归位白模模式再载数据：applyData 用全局 vMode 上色，晚一步会闪一帧 UV 密度。
   const want = vModeAllowed('variant', _vModeByStage.variant) ? _vModeByStage.variant : V_MODE_HOME.variant;
   _vModeByStage.variant = want;
   vMode = want;
@@ -470,7 +350,7 @@ async function openVariant3D(obj, dir) {
         : `面朝 <b>${esc(f.front || '?')}</b>（轴 ${esc(f.axis_confidence || '?')}·符号 ${esc(f.sign_confidence || '?')}）<br>`; })()}
     <span style="color:var(--dim)">读数：obj_three（纯 Python）</span>
     ${vv.src_sha ? `<br><span style="color:var(--dim)">源件 sha <code title="测过的字节才算：与 s3gate 过闸/归档件比对">${esc(vv.src_sha)}</code></span>` : ''}`;
-  $('vSumSus').onclick = () => setVariantTab('parts');   // 可疑数直达逐件表（162）
+  $('vSumSus').onclick = () => setVariantTab('parts');
   const semEl = $('vSumSem');
   if (semEl) {
     semEl.onclick = () => gotoPartSemantic();
@@ -498,7 +378,7 @@ function setVariantTab(tab) {
     el.tabIndex = s.key === tab ? 0 : -1;   // 154 §六：roving tabindex 随切换同步
   }
   $('v3dPick').hidden = tab !== '3d';   // 4模同框四版同看，顶部单版切换器隐藏
-  syncUrl({ tab: 'variant' });   // 164：切 tab 写回 URL（此前只在 openVariant3D 里写，概览/parts 切换会漂在旧 vtab）
+  syncUrl({ tab: 'variant' });
   if (!stage) {
     if (quadOn) exitQuad();          // 离开舞台：先释放四份场景
     return3DToDefect();              // 把 #viewport 还回形变页，避免隐藏 tab 里挂活渲染器
@@ -506,12 +386,10 @@ function setVariantTab(tab) {
     if (tab === 'parts') renderPart();          // 分件预期：逐件读数在切 tab 时才拉（同其余 tab 的懒加载口径）
     return;
   }
-  // 进舞台：概览/数据表时视口已归还，这里按需借回并铺场景
   if (tab === '3d') {
     renderVariantGrid();   // 选版对照总拼图：.work 下 view_compare grid 枚举（缺图时收起块），同 renderPart 懒加载口径
     if (quadOn) exitQuad();
     renderV3dPick().then(() => {   // 舞台顶部模型 chip：独立于概览卡，同源 partmap + curGen
-      // chip 渲染完再铺场景：openVariant3D 会 syncVariantFocus 兜底高亮，避免首屏 chip 无选中
       if (_vActiveObj && curAsset?.dir) openVariant3D(_vActiveObj, curAsset.dir);
       else ensureVariant3D();      // 没进过单版：取第一版铺上，别留空舞台
     });
@@ -523,14 +401,12 @@ async function ensureVariant3D() {
   const dir = curAsset?.dir;
   if (!dir || vTab !== '3d' || quadOn || !$('v3dHost').hidden) return;
   const pm = await partmap(dir);
-  // 生成源过滤（R27）：此前取全资产第一版，纯 GLB 源会显示另一生成源（混元）的模型冒充。
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
   const pool = (pm?.variants || []).filter(v => v.registered && !v.broken);
   const vs = gen ? pool.filter(v => v.dir === gen.dir) : pool;
   const first = vs[0];
   if (first && vTab === '3d' && !quadOn) { syncVariantFocus(first.name); openVariant3D(first.name, dir); }
 }
-/* 164：一份配置生成按钮 + 接线。再点「4模同框」= 退出对比回 3D，保留原交互口径。 */
 (function buildVariantTabs() {
   const host = $('vTabs'); if (!host) return;
   host.querySelectorAll('button.vt').forEach(b => b.remove());  // 幂等：热替换/重跑不重复生成
@@ -544,8 +420,8 @@ async function ensureVariant3D() {
 })();
 
 const STAGE_LAYERS = {
-  variant: { tMesh: 1 },   // 744：着色随 162/744 改单选（vMode/dmode），预设不再置 tComp/tSus 复选框
-  defect:  { tMesh: 1, tDef: 1, tSeam: 1 },             // S2–S3：形变超线 + 接缝（166：并集不当默认，见 selectPose）
+  variant: { tMesh: 1 },
+  defect:  { tMesh: 1, tDef: 1, tSeam: 1 },
 };
 function setStageLayers(stage) {
   const on = STAGE_LAYERS[stage];
@@ -555,7 +431,6 @@ function setStageLayers(stage) {
     if ($(v) && $(t)) $(v).checked = !!on[t];
   applyToggles();
 }
-/* 白模显示开关 → t*（单一源）；着色模式不在这里，走下面的 vMode 单选 */
 for (const [v, t] of Object.entries(VMIRROR)) {
   const el = $(v); if (!el) continue;
   el.addEventListener('change', e => {
@@ -565,10 +440,7 @@ for (const [v, t] of Object.entries(VMIRROR)) {
   });
 }
 
-/* ---------- 162：白模诊断模式（单选）+ 动态图例 / 指导栏 ----------
-   顶部摘要 = 这是什么版本（身份，静态）；颜色图例 = 当前颜色什么意思（随模式变）；
-   指导栏 = 看到这个该怎么办（随模式 + 选中件变）。三者职责分开，不再把数字塞进图例。 */
-// 白模页自己的模式；UV 密度只在 UV 就地预览（借同一视口）里出现，见 V_STAGE_MODES。
+/* 白模诊断一次只选一种，图例和提示跟着换。 */
 const V_MODE_HOME = { variant: 'sus', uv: 'uvdensity' };
 const _vModeByStage = { ...V_MODE_HOME };   // 每页记住自己的模式，切页不串色
 const vStage = () => (_vpBorrower === 'uv' ? 'uv' : 'variant');
@@ -576,28 +448,18 @@ let vMode = 'sus';                       // 白模默认可疑块总览，与旧
 let _vPicked = null;                     // 当前点选的连通块下标（射线拾取）
 let _pendingSem = null;                  // 3D 摘要点「语义部件」后待高亮的 { partIdx }（切换 tab 后由 renderPart 消费）
 const V_MODE_LABEL = { clay: '素模', comp: '连通块', sus: '可疑块', flags: '判据分色', band: '高度带', uvdensity: 'UV 密度' };
-// 判据类别色/名与「主类别 → 处置」映射的唯一声明在 js/configs.js（FLAG_SPEC，镜像 rigcheck_util）：
-// 这里不再本地再算一遍——两处各算就是 2026-12-01 那次「3D 分色蓝、表格写补面」分叉 15.2% 的来源。
 const flagCode = flagCodeOf;                 // 别名只为少改调用点；语义看 configs.js FLAG_SPEC 注释
-// 「可疑件」总览（sus 模式）的单一色：图例与顶点色同源，别再一处写 #ff8c42、一处写 FLAG_COLOR[3]。
 const SUS_COLOR = '#ff8c42';
-// 排序分 = 处置权重 × 件规模（只用于显示排序，不算质量分）。避免 40 顶点小饰件的“碎”压过 1 万顶点主体的“非流形”。
-// 权重不再本地手抄：configs.js 从 FLAG_SPEC.rank 派生（docs/211），新增判据类别时自动跟进。
 const partPriority = p => partActionWeight(partActionOf(p)) * Math.max(1, p?.verts || 1);
 const BAND_COLOR = ['#5DCAA5', '#85B7EB', '#BA7517', '#D85A30', '#7F77DD'];
-// 167-2：跨关节长壳预警——用 part_peek 现成的 bbox y 范围数覆盖了几档身高带。
-// BAND_EDGES 已与 part_peek.band_label 同源于 rigcheck_util（经 configs.js import，docs/211）；
-// 开壳件天然带边界边，所以只作提示不作判据。
 function bandSpan(p) {
   const b = p?.bbox;
   if (!Array.isArray(b) || b.length < 6) return 0;
-  // part_peek 的 bbox 布局是 [xmin,xmax,ymin,ymax,zmin,zmax]（按 y_band 与中点反查校准过）
   const lo = Math.max(0, Math.min(1, b[2])), hi = Math.max(0, Math.min(1, b[3]));
   let n = 0;
   for (let i = 0; i < 5; i++) if (hi > BAND_EDGES[i] && lo < BAND_EDGES[i + 1]) n++;
   return n;
 }
-// 边界边色阶：展示映射，不是判据（119 §四「开壳件天然带边界边」）
 const bndTone = p => {
   const r = p.verts ? (p.boundary_edges || 0) / p.verts : 0;
   return r >= .05 ? '#ff8b6b' : r >= .02 ? '#e8c668' : '#7bd88f';
@@ -605,7 +467,6 @@ const bndTone = p => {
 
 function setVMode(mode, quiet = false) {
   const stage = vStage();
-  // 不属本页的模式一律回落本页默认：白模永不染 UV，UV 预览也不会停在白模的判据色。
   if (!vModeAllowed(stage, mode)) mode = _vModeByStage[stage] && vModeAllowed(stage, _vModeByStage[stage])
     ? _vModeByStage[stage] : V_MODE_HOME[stage];
   vMode = mode;
@@ -616,8 +477,6 @@ function setVMode(mode, quiet = false) {
     r.checked = on;
     r.closest('label')?.classList.toggle('on', on);
   });
-  // P0：UV 就地 3D 的模式组与变体页 vModes 同步（同一 vMode，不能两处状态分叉）；
-  // 12-06：从两个 button 收成原生 radio，键盘方向键与白模/形变同语义。
   document.querySelectorAll('input[name="uv3dMode"]').forEach(r => {
     const on = r.value === mode;
     r.checked = on;
@@ -629,28 +488,18 @@ function setVMode(mode, quiet = false) {
 }
 document.querySelectorAll('input[name="vMode"]').forEach(r => r.onchange = () => setVMode(r.value));
 
-/* ---------- 744：形变页表面着色单选（dmode） ----------
-   旧 tHeat/tComp/tSus 三个复选框争同一个顶点色槽，靠 applySurface 的 sus>comp>heat 静默
-   优先级——两个亮着只有一个生效 = 162 判过的骗人态。改单选组（?dmode= 承载，与变体页
-   vmode 同范式）：clay 素模 / heat 顶点热力 / comp 连通块 / sus 可疑件。
-   comp/sus 在本读数无数据（compAttr/susAttr 为 null）时自动回落 heat——选了没反应仍是
-   骗人，回落+图例注明比灰牌更省一层交互（灰牌留给「页根本不可用」的情形）。
-   D_MODES → js/util.js（与 TOGGLE_IDS 同址，纯数据无状态）。 */
-let dmode = 'clay';   // 744：默认素模，与旧三复选框全不勾（applySurface 走 matClay 灰）观感一致
+/* 形变页的着色方式：素模、热力、连通块、可疑面，一次一种。 */
+let dmode = 'clay';
 const D_MODE_LABEL = { clay: '素模', heat: '顶点热力', comp: '连通块', sus: '可疑块' };
 function setDMode(mode, quiet = false) {
   if (!D_MODES.includes(mode)) return;
   dmode = mode;
-  // 745：radio 控件视觉隐藏、外观交给 label（.on=选中、.off=本读数无该数据不可选）；
-  // 原生语义保留（checked/键盘/读屏照旧），这里只同步 label 类
   document.querySelectorAll('input[name="dmode"]').forEach(r => {
     const on = r.value === mode;
     r.checked = on;
     const lb = r.closest('label');
     if (lb) lb.classList.toggle('on', on);
   });
-  // P2：动作页就地 3D 的模式组与形变页 dmode 同一状态，别两处显示不一致；
-  // 12-06：从两个 button 收成原生 radio，与白模/UV 预览同语义。
   document.querySelectorAll('input[name="anim3dMode"]').forEach(r => {
     const on = r.value === mode;
     r.checked = on;
@@ -660,22 +509,15 @@ function setDMode(mode, quiet = false) {
   renderDefLegend();
   if (!quiet) syncUrl();
 }
-// 当前生效的着色：选了 comp/sus 但本读数没该数据时回落 heat（不静默，图例会注明为什么）
 function effDMode() {
   if (dmode === 'comp' && !compAttr) return 'heat';
   if (dmode === 'sus' && !susAttr) return 'heat';
   return dmode;
 }
-// 745：radio 视觉隐藏、外观在 label 上——灰态单源：disabled 与 label.off 同步
-// （radio disabled 本身仍在 DOM，键盘/读屏能感知不可用，.off 只是把它画灰）
 function dmodeOff(value, off) {
   const r = document.querySelector(`input[name="dmode"][value="${value}"]`);
   if (r) { r.disabled = off; r.closest('label')?.classList.toggle('off', off); }
 }
-// 744：形变页图例改动态（按「当前着色 + 当前激活叠层」重画，旧静态 #legend 图文无关）——
-// 着色行随 effDMode（回落态会注「已回落」）、热力标尺 #bar 仅 heat 显、叠层行随各 checkbox。
-// 调用点：setDMode / applyToggles（换数据·切 stage 全量重铺）/ tDef·tSeam·tPosed 的 onchange
-// （tXray 是材质透明度修饰，不进图例行）。
 function renderDefLegend() {
   const el = $('defLegend'); if (!el) return;
   const bar = $('bar');
@@ -690,7 +532,6 @@ function renderDefLegend() {
   else html = `${sw(FLAG_COLOR[0], '未标记')} ${sw(SUS_COLOR, '可疑件')}<br>判据来自 part_peek，本页只画不改。<br>`;
   if (eff !== dmode)
     html += `<span style="color:#ffb347">⚠ 选了 ${D_MODE_LABEL[dmode]} 但本读数无该逐顶点数据，已回落热力</span><br>`;
-  // 叠层（加法叠加，各自跟 checkbox，与着色互不影响）
   const over = [];
   if ($('tDef').checked) over.push(`<span style="color:${SEV_HEX[3]}">━</span> 形变超线（按热力分档）`);
   if ($('tSeam').checked) over.push(`<span style="color:#ff5d5d">━</span> 同壳接缝（实线）　<span style="color:#ffa63f">•</span> 跨${partTerm('component')}接缝（点）`);
@@ -699,7 +540,6 @@ function renderDefLegend() {
   el.innerHTML = html;
 }
 
-/* 白模正/侧/背视：按 obj_facing 判出的正面轴把相机摆到对应方位（判不出退默认 +Z 同侧） */
 function setVariantView(which) {
   if (!geo || !center) return;
   const V = { '+X': [1, 0, 0], '-X': [-1, 0, 0], '+Y': [0, 1, 0], '-Y': [0, -1, 0], '+Z': [0, 0, 1], '-Z': [0, 0, -1] };
@@ -717,16 +557,10 @@ function setVariantView(which) {
 }
 document.querySelectorAll('#vViews .vview').forEach(b => b.onclick = () => setVariantView(b.dataset.view));
 
-/* 对照闸（2026-12-02 茉子私服背板误判后补）：白模三视角渲染与参考图 views 并排。
-   S3 目检的 GUI 落地——「该不该连」的答案只在参考图里，拓扑读数只说明连了。 */
 const _vCompare = { obj: null, cache: new Map() };   // 键 = dir|obj|outfit，值 = {pngs, views}
 async function openCompareShots() {
   if (!_vActiveObj || !curAsset) { toast('先在 3D 直显一版白模再对照'); return; }
   const dir = curAsset.dir, obj = _vActiveObj, outfit = curOutfit || '';
-  // 键必须带 outfit（R38-F31）：后端按 outfit 选参考图 views（<资产>/<服装>/参考图/views/，
-  // view_serve 的 outfit → 首段 → 根 三档回退）。键里只有 dir|obj 时，先看「和服」再切「校服」
-  // 会直接命中旧缓存、连请求都不发，页面显示上一套衣服的参考图，白模却是当前这版——
-  // 而对照闸的全部价值就在「这张立绘和这个白模」是不是同一套。
   const key = dir + '|' + obj + '|' + outfit;
   $('vCompareBtn').disabled = true;
   const cacheable = d => d && (d.pngs || []).length && (d.views || []).length;
@@ -774,13 +608,9 @@ $('vCompareBtn').onclick = () => {
   else { $('vCompareBox').hidden = true; $('vCompareBtn').textContent = '🖼 单版实渲对照'; }
 };
 
-/* 选版对照总拼图（2026-12-03）：view_compare.py 落盘的多版+参考图并排 grid，递归枚举 <资产>/.work/ 下。
-   与 compare-shots 不同源：那是端点现跑 mesh_render 单版三视角；这里是既有多版总拼图（账外 .work 目录）。
-   缺图不判死——grid 是「选版看这张」的辅助尺子，缺了给可复制出图命令（同 uv.js 面积预算块口径）。 */
 let _vGridSeq = 0;   // 防竞态：只让最后一次调用落 DOM
 async function renderVariantGrid() {
   const seq = ++_vGridSeq;
-  // 按钮写归属+短路径，不写「版本 1/2/3」——序号在不同服装下会指向不同件，这正是挂错图的来源。
   const outfitTagGrid = g => {
     const tag = g?.outfit ? `${g.outfit}${g.outfit_inferred ? '·推定' : ''}` : '未归属';
     const rel = String(g?.rel || '').replace(/\\/g, '/').split('/').filter(Boolean).slice(-2).join('/');
@@ -799,7 +629,6 @@ async function renderVariantGrid() {
   if (seq !== _vGridSeq) return;
   const grids = (d.grids || []).slice(0, 3);   // 最新 3 份横评；更多去 .work/ 翻
   if (!grids.length) {
-    // 空：整块收起（不留空壳），但 summary 提示一句缺图出口
     wrap.hidden = true;
     meta.textContent = `（当前服装「${curOutfit || '未选'}」无 .work 总拼图）`;
     return;
@@ -846,8 +675,6 @@ function renderVariantLegend() {
   el.innerHTML = html;
 }
 
-/* R28-F9：three.json 只是 part_peek 的显示派生快照（缓存可能落后判据）。
-   概览/指导栏的宏观计数必须读判据真源 *_parts.json；3D 分色/点选仍走 D.parts（几何同源）。 */
 async function freshVariantParts() {
   const dir = curAsset?.dir;
   if (!dir || !_vFocus) return null;
@@ -874,7 +701,6 @@ async function renderVariantGuide(idx = _vPicked) {
     el.querySelector('#vGoPartsPart').onclick = () => gotoPartExpected(idx);
     return;
   }
-  // 无选中件：宏观数字取判据真源 parts.json（R28-F9），不是可能过期的 three.json 快照。
   const fp = await freshVariantParts();
   if (seq !== _vGuideSeq) return;
   const cp = Array.isArray(fp?.parts) && fp.parts.length ? fp.parts : parts;
@@ -886,8 +712,6 @@ async function renderVariantGuide(idx = _vPicked) {
     if (c) kinds[FLAG_NAME[c]] = (kinds[FLAG_NAME[c]] || 0) + 1;
   }
   const kindText = Object.entries(kinds).map(([k, n]) => `${k} ${n}`).join(' · ') || '无';
-  // R28-F3：与同页「下一步建议」区同口径——只数 suspect 件，不再按 a.rank<=3 过滤。
-  // 旧版把「未识别」(rank 8) 静默漏掉；开壳无 suspect 的正常薄壳本来就不该算可疑。
   const acts = {};
   for (const p of cp) {
     if (!p.suspect) continue;
@@ -907,8 +731,6 @@ async function renderVariantGuide(idx = _vPicked) {
   el.innerHTML = GUIDE[vMode] || '';
 }
 
-/* 12-06：3D 摘要的「语义部件」→ 分件预期 📦 表；有选中连通块时按「同号 + 顶点数相等」定位，
-   没选中就只开表。定位规则与 multipartRow().aligned 同源，避免按顶点数全表搜到对称件。 */
 function gotoPartSemantic() {
   const partIdx = (_vPicked != null && D?.parts?.[_vPicked]) ? _vPicked : null;
   _pendingSem = { partIdx };
@@ -927,22 +749,16 @@ function gotoPartExpected(idx) {
 }
 function renderPageHeader() {
   const meta = PAGE_META[curTab] || PAGE_META.overview;
-  // eyebrow 已全局隐藏（155/746），pageAction 已删：左栏=阶段轴，顶栏=资产库/刷新，台账页左侧直达。
-  // DOM/testid 保留供契约闸校验，不再写文案也不绑 onclick。
   $('pageTitle').textContent = meta[1];
   $('pageDesc').textContent = meta[2];
   pageTabs.render();
   renderDimPicker();
 }
 
-/* 12-04：标题栏页内 tab 宿主（实现见 js/page_tabs.js）。素材页生成式按钮；
-   变体/形变的 #vTabs/#dTabs 整块挂进宿主，3D 视口借还与门控状态机仍在 app.js 原处。 */
 const pageTabs = createPageTabHost({
   getPage: () => curTab,
   syncUrl,
   onEnterNew: () => {
-    // 进「新建资产」tab 即展开表单（tab 名已是动作，不该再点第二次按钮）；
-    // 从概览页跳来时额外把焦点交给首个字段。
     const nf = $('newForm');
     if (nf && nf.style.display !== 'block') nf.style.display = 'block';
     if (window.__pendingNewForm) {
@@ -951,7 +767,6 @@ const pageTabs = createPageTabHost({
     }
   },
   onChange: (page, key) => {
-    // P0/P1：宿主属于哪个 tab 就只在那个 tab 留视口；切走必归还，别在隐藏面板里挂活上下文。
     const UV3D_TAB = { uv3dHost: 'read', uvArea3dHost: 'area' };
     if (page === 'uv' && _vpBorrower === 'uv' && UV3D_TAB[_vpHostId] !== key) {
       releaseViewport();
@@ -960,14 +775,9 @@ const pageTabs = createPageTabHost({
   },
 });
 const setPageTab = key => pageTabs.set(key);
-// 次级维度选择器（159）：从 status 派生的 outfits[]/generations[] 填选项；单项自动隐藏。
-// 切换只改归属上下文并刷新当前页，不动主档 dir、不动读数/探针。
-// docs/713 B 方案：生成源可带 outfit 归属（服装层内的源）。可见源 = 顶层通用源
-// （outfit 空）+ 当前服装专属源。存量资产所有源 outfit 空 → 全部可见，行为不变。
 function visibleGens() {
   return visibleGensFor(curAsset, curOutfit);
 }
-// 12-04：抽成纯函数供 setAsset 初始化挑服装用（当时 curOutfit 还没赋值，不能走 visibleGens）。
 function visibleGensFor(asset, outfit) {
   return (asset?.generations || []).filter(g => !g.outfit || g.outfit === outfit);
 }
@@ -976,13 +786,10 @@ function renderDimPicker() {
   if (!ow || !gw || !os || !gs) return;
   const a = curAsset || {};
   const outfits = a.outfits || [], vg = visibleGens();
-  // 198：服装/生成源已在顶栏同一行。服装常驻显示（哪怕单套），解决"看半天不知道在看哪套"；
-  // 单套时 disabled 但仍显示名字。生成源多套才出现（docs/159）。
   ow.hidden = !outfits.length;
   if (outfits.length) {
     os.disabled = outfits.length < 2;
     os.title = outfits.length < 2 ? '当前资产只有这一套服装' : '切换服装：UV/贴图/形变/选版总拼图都收敛到这一套';
-    // 单一事实源可见性：悬停就知道当前服装是 asset.json 声明的，还是路径推导的。
     const src = (outfits.find(o => o.name === curOutfit) || {}).source || '';
     ow.title = src === 'asset.json' ? '✓ 服装归属来自 asset.json（单一事实源）'
       : src.startsWith('derived') ? '⚠ 服装归属由路径/注册表推导，asset.json 未声明' : '';
@@ -996,17 +803,10 @@ function renderDimPicker() {
   gw.hidden = vg.length < 2;
   fill(gs, vg, curGen);
 }
-// 服装切换：顶栏徽标与标题行下拉共用一条路径，状态永不打架。
 function setOutfit(name) {
-    // 12-04：单例视口里若还开着上一套的 UV/面积/动作 3D，先归还再重渲染——
-    // 留着就是「顶栏写和服、画面还是校服 mesh」，与挂错图同级。
     const hadBorrow = !!_vpBorrower;
     if (hadBorrow) releaseViewport();
     curOutfit = name;
-    // docs/713：切服装后若当前生成源是别的服装专属，回退到该服装可见的第一个源，
-    // 否则变体页 find(g => g.name === curGen) 落空 → 显示成"无生成源"（误判）。
-    // 12-04：该服装**无可见源**时（如 asset.json 死值「常服」），旧逻辑留着别服装的 curGen
-    // → 顶栏写常服、卡片却是和服；现在清空，让 renderVariant 出「无可见生成源」提示。
     const vg = visibleGens();
     if (!vg.length) {
       curGen = null;
@@ -1019,30 +819,23 @@ function setOutfit(name) {
     }
     renderDimPicker();
     renderHome(); renderRefImg();
-    // defect 页不在 TABFN（它有自己的 dTab 子页），换服装必须单独重绘归属警告条——
-    // 否则顶栏已切到校服、红条还写着「这份属于校服，当前看私服」。
     if (curTab === 'defect') setDefectTab(dTab); else TABFN[curTab]?.();
     syncUrl();
-    emitStateHook();   // 服装是快照里的归属维度（208）；切完不刷，脚本读到的还是上一套
+    emitStateHook();
     toast('服装切到 ' + name + '（UV/贴图/形变/选版按本套收敛' + (hadBorrow ? '；3D 预览已收起' : '') + '）');
 }
 function bindDimPicker() {
-  // 198：顶栏只有一处服装选择器（outfitSel），不再绑已移除的 topOutfitSel
   $('outfitSel')?.addEventListener('change', e => setOutfit(e.target.value));
   $('genSel')?.addEventListener('change', e => {
     curGen = e.target.value;
-    // 切源必须清 3D 直显缓存：_vActiveObj 不清，再进 3D tab 会拿旧源 obj 名 + 新源 dir 重开（串数据，R28 实测）。
     _vActiveObj = null;
     _vPicked = null;   // 同源族：换生成源换了 parts 清单，旧拾取下标同样失效
-    // 4模同框场景不随 renderVariant 重画：旧源四份 scene 会留在视口里冒充新源（R27 实测）。
-    // 先释放旧场景，等新源读数/门控刷完再按新源重建；不足 2 版时 toggleQuad 自己 toast 并退出。
     const wasQuad = quadOn;
     const was3d = curTab === 'variant' && vTab === '3d' && !wasQuad;
     if (wasQuad) exitQuad();
     const pr = TABFN[curTab]?.();
     Promise.resolve(pr).then(() => {
       if (wasQuad && vTab === 'quad') toggleQuad();
-      // 单版 3D 场景同样不随 renderVariant 重铺 → 主动按新源重建，别把旧源模型留在视口
       else if (was3d && vTab === '3d') ensureVariant3D();
     });
     syncUrl();
@@ -1057,8 +850,6 @@ function toast(text) {
   clearTimeout(toast._t);
   toast._t = setTimeout(() => el.classList.remove('show'), 1600);
 }
-// RENDER_ROLE / renderOf / imgTag / statusClass / statusLabel → js/util.js（纯函数，拆分第一批）。
-// 封面主图 = S1 分色 3D（单一事实源 role=cover）；未渲图退回设计基准立绘 / 三视图启发式。
 function assetVisual(a) {
   if (!a) return '';
   const cover = renderOf(a, RENDER_ROLE.cover);
@@ -1072,17 +863,11 @@ function ledTab(sec) {
   ledSec = sec;
   document.querySelectorAll('.ltabs button').forEach(b => b.classList.toggle('on', b.dataset.sec === sec));
   document.querySelectorAll('.lsec').forEach(s => s.style.display = (s.id === 'tab-' + sec) ? '' : 'none');
-  if (sec === 'crit') critRender();   // 194：锐评台账子页首次进入才取数（cachedJson 去重）
-  emitStateHook();   // 208：sec 进 URL 也进快照，切子页要同步
+  if (sec === 'crit') critRender();
+  emitStateHook();
 }
-// ?sec= 只在**用户点 tab** 时写回：ledTab 也被 showPane 调用，而 showPane 可能在初始化段
-// 之前跑（syncUrl 读 vTab/curOutfit 等 let，早调就是 TDZ——docs/152 那一族的坑）。
 document.querySelectorAll('.ltabs button').forEach(b => b.onclick = () => { ledTab(b.dataset.sec); syncUrl({}); });
 
-// F8 置灰：STAGE_MIN / STAGE_CMD → js/configs.js（拆分第四批）。
-// 743：灰牌改 aria-disabled+class（不再用原生 disabled）——原生 disabled 会把点击整个吞掉，
-// 「点了没反应」正是卡点的第一反馈形态；变体页 224 行同款教训（把原因放在看得见的地方）。
-// 灰因存 dataset.locktip，点击/回车走 toast 出灰因+解锁命令；方向键漫游不受影响。
 const _tip0 = {};   // 原始 tooltip 存一份，解除灰态时还原
 function applyGating() {
   const ptr = curAsset ? (curAsset.pointer ?? 0) : null;
@@ -1093,13 +878,8 @@ function applyGating() {
     let why = null;
     if (curAsset && STAGE_MIN[k] != null) {
       if (k === 'defect' && !glb) why = '无指针 GLB（files.glb 不存在）——先绑骨出库：run.py deliver --poses';
-      // 195：UV 页改认「有没有读数」，不再只认阶段指针——S4 指针件同样有 UV 读数（莲 103 材质、
-      // 芳乃 BLUR_MINOR 都出自 S4 件），旧规则把 8 件有读数的资产锁掉 5 件。
-      // uv_reports 缺字段 = status.json 是旧版，此时不锁（页内空态自会给补跑命令，比灰牌有用）。
       else if (k === 'uv' && curAsset.uv_reports === 0)
         why = `本资产 0 份 UV 读数：先跑 ${STAGE_CMD.uv}（或 variant_scan --asset 本件）`;
-      // 210：texture 页同 UV 页口径——认「有没有读数」不认阶段指针（贴图读数出自生成源件，指针常停在 S3/S4）。
-      // texture_reports 缺字段 = 旧 status.json，不锁（页内空态自给补跑命令）。
       else if (k !== 'uv' && ptr < STAGE_MIN[k]) why = `指针 S${ptr} ＜ S${STAGE_MIN[k]}：本页要 S${STAGE_MIN[k]} 后的读数。解锁：${STAGE_CMD[k] || '先推进阶段指针'}`;
     }
     if (why) {
@@ -1122,23 +902,17 @@ function renderStepper() {
         `<i class="${s === ptr ? 'now' : (ptr != null && s < ptr ? 'hit' : '')}">S${s}</i>`).join('')
     : '';
 }
-// 12-04：贴图材质并入 UV 页折叠区（全库 0 份 texture 读数，空 tab 白占导航位）。
-// renderTexturePane 保持独立域、只写 texAsset/texBody（现已移入 UV pane），仍由 AI 契约寻址。
 const TABFN = { overview: () => renderHome(), refimg: () => renderRefImg(), variant: () => renderVariant(),
   anim: () => renderAnim(), uv: () => { renderUVPane(); renderTexturePane(); } };
 document.querySelectorAll('#rail button[data-tab]').forEach(b => b.onclick = () => {
   const t = b.dataset.tab;
-  // 743：灰态点击不再被 disabled 吞掉，改成 toast 出灰因+解锁命令（aria-disabled 门控）
   if (b.dataset.locktip) { toast('⛔ ' + b.dataset.locktip); return; }
   if (t === 'defect') {
     if (!curAsset) {
-      // R12-F1：未选资产不落默认 DATA——静默渲染别人的 defect 是最危险的假读数
       showPane(t);
       renderStats();
       return;
     }
-    // E5 堵点：点「形变」必须载本资产自己的 defect 数据（认指针 GLB 首段匹配），
-    // 否则 3D 残留默认 DATA（治 Q4「形变哪坏了」在页面内答不上）。抽屉点击同款行为。
     setAsset(curAsset.dir, 'defect');
     return;
   }
@@ -1146,38 +920,20 @@ document.querySelectorAll('#rail button[data-tab]').forEach(b => b.onclick = () 
   if (t === 'ledger') ledTab(ledSec);
   TABFN[t]?.();
 });
-// 142/E4：默认首屏=素材页（治 P1）；?tab= 深链恢复阶段轴位置（切页不丢状态）
 {
   const _t0 = startTabFromUrl();
-  // 12-04：?rtab=new 直达素材页「新建资产」；?utab=bridge 直达 UV 页 S3.5 桥接。
-  // 旧深链 ?tab=texture 由 startTabFromUrl 暂存 uvTabInit='texture'，也走 utab 通道。
   const _sub = _t0 === 'uv' ? (uvTabInit || new URLSearchParams(location.search).get('utab'))
                             : new URLSearchParams(location.search).get('rtab');
   pageTabs.setActiveFromUrl(_sub);
   showPane(_t0 && PANESET.includes(_t0) ? _t0 : 'overview');
 }
 
-/* 参考图页 ROLE_LABEL / REF_ORDER → js/configs.js；前端缓存（R13-F8）→ js/cache.js（拆分第四批）。 */
-// 跨块前向声明（R13-F9）：这些原先挂 window 是为了为内联 onclick 服务，
-// 而 index.html 早已没有内联 handler——模块内互相引用不需要全局命名空间。
-// 实体在 apiOK 块里赋值（没 /api 时保持空函数，调用点不炸）。
 let setAsset = () => {}, gotoDefect = () => {}, openRefImg = () => {}, postPath = () => {};
-// 拆分第七批（2026-12-03）：贴图 UV 页（renderUVPane）与贴图材质页（renderTexturePane）渲染外提
-// js/uv.js / js/texture.js（docs/169 准入线：不读 app 顶层 let）。此处声明、noAsset 后建厂赋值；
-// TABFN（:695）经箭头引用，首次调用（apiOK 块/用户交互）时已赋值，不踩 TDZ。
 let renderUVPane, renderTexturePane;
 let refreshStatHook = null;   // 模块级写操作（立绘晋升）回调 apiOK 块里的重渲染
 let renderSourcesHook = () => {};   // 同上：renderSources 定义在 if (apiOK) {} 块里，块作用域，模块级 switchData 够不着
-// 状态快照的统一出口（208）：emitState 是模块末尾的 const，setAsset 在初始化段（2668）就会跑，
-// 那时候直呼会踩 TDZ。用延迟绑定——先给空实现，emitState 定义完成后挂真身，之后所有状态变更出口
-// 都调它，AI 读的 window.__viewerState 就不会停在「换资产/换服装/换页之前」。
-// R28-F11：必须是函数声明（提升），不能是 let——showPane 在首屏初始化（约 653）就会调它，
-// let 绑定尚未初始化 → ReferenceError 把整个模块打断，页面连 __V 都没有（实测白屏）。
 function emitStateHook() {}
 
-/* 时点单一出口（底栏 badge）：可见只留一枚时刻（当前页读数优先，无读数则 status），
-   status/viewer 全量进 title 悬浮（R13-F8 过期一眼可见 + R13-F10 服务版本露出）。
-   原先散在页头卡片与四页 stamp 的四处渲染收进这里，别再往 .data-stamp 写时点。 */
 let _svcMeta = '';
 function paintStamp(readAge) {
   const el = $('statGen');
@@ -1197,10 +953,7 @@ async function renderRefImg() {
   if (age) paintStamp(age);   // 时点进底栏 badge；页内 stamp 已隐藏（资产名 = 顶栏单一事实源）
   if (!g) { grid.innerHTML = '<div class="irep">⚠ 参考图接口不可达。</div>'; return; }
   const outfits = Object.keys(g.auth || {});
-  // 服装单一源 = 顶栏 curOutfit（159/209）。原先这里还有一次二次推导：
-  //   curOutfit 不在 g.auth 就退 g.primary / outfits[0]
-  // 后端 _refimgs 已接回 files.primary_outfit，auth key 与顶栏同源；万一仍未对齐，
-  // 宁可显示「该服装暂无权威登记」也不能静默拿另一套的图冒充（docs/198/209）。
+// 参考图只认顶栏当前服装，不再自己猜。
   const active = curOutfit || null;
   const a = active ? (g.auth[active] || {}) : {};
   const orphan = active && outfits.length && !g.auth[active]
@@ -1218,9 +971,6 @@ async function renderRefImg() {
   const slot = (role) => {
     const [label, hint] = ROLE_LABEL[role];
     const aArr = a[role] || [];
-    // 防串台（159/716）：进入多服装模式（refs.outfits 非空）后，无归属推测图一律不显示。
-    // 归属由后端 _refimgs 按服装目录给出（顶层主服装会补成隐式 tab，未登记服装目录也带归属）；
-    // 旧口径 `outfits.length > 1` 在「主服装在顶层 + 只登记一套旁套」时会漏图（docs/716）。
     const multi = !!g.has_outfits;
     const gu = g.guess ? (g.guess[role] || []).filter(it =>
       it.outfit === active || (!it.outfit && !multi)) : [];
@@ -1232,11 +982,6 @@ async function renderRefImg() {
       <div class="ref-figures">${aHtml}${gHtml}${missing ? `<div class="ref-empty">${hint}</div>` : ''}</div>
     </div>`;
   };
-  // 服装 tab 行（含「服装层（refs.outfits，docs/138）」提示）已删：页头全局选择器是唯一服装入口，
-  // 页内再摆一套等价 tab 只是重复占位（docs/159）。选择状态仍走 curOutfit。
-  // 顶层 refs：多服装资产单列一行（overlay 主指针）；单服装存量已折进「默认」权威层。
-  // 被权威槽位完全覆盖时整块隐藏——否则同一张图在权威层与顶块各显一遍
-  // （丛雨多服装、单服装存量，两侧实测都冗余）。
   const covered = new Set();
   const covOutfits = (g.has_outfits ? g.auth : ((g.auth['默认']||{}) ? g.auth : {}));
   for (const o of Object.keys(covOutfits)) for (const r of REF_ORDER)
@@ -1257,12 +1002,10 @@ async function renderRefImg() {
     `<div class="ref-legend">
       权威 = <b style="color:var(--green)">asset.json.refs${g.has_outfits ? '.outfits.&lt;服装&gt;' : ''}</b> · 推测 = <b style="color:#7dd3fc">文件名启发式</b>（点「晋升」登记）·
       ${g.has_asset_json ? '该资产已有 asset.json' : '<span class="warn">该资产无 asset.json（推测图晋升只拷图，需先绑定出库建 asset.json 再落 refs）</span>'}</div>`;
-  // R13-F9：内联 onclick 拼字符串（服装名/图片路径带撇号即断）换成 data-* + 事件绑定
   grid.querySelectorAll('[data-promote]').forEach(b => b.onclick = () =>
     promoteRef(dir, b.dataset.role, b.dataset.promote, b, b.dataset.outfit));
 }
 const promoteRef = async (dir, role, rel, btn, outfit) => {
-  // 推测图晋升：outfit 有 → 拷入 <outfit>/参考图/<固定槽位>/ 写 refs.outfits（docs/138）；无 → 顶层 refs 存量行为
   const out = $('anaout');
   if (out) { out.style.display = 'block'; out.textContent = '登记中：' + rel + (outfit ? ' → ' + dir + '/' + outfit + '/参考图/' : ' → ' + dir + '/参考图/'); }
   const r = await fetch('/api/ref-art', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -1272,49 +1015,36 @@ const promoteRef = async (dir, role, rel, btn, outfit) => {
   if (!r.ok) vlog('ref-art', false, r.error || 'registered=false');
   cacheDel('refimgs', dir);
   await renderRefImg();
-  // R13-F7：登记改了 asset.json → 资产卡的立绘/徽章要跟着重算。
-  // 原先这里只 fetch 一次 /api/status?force=1 把响应丢掉，卡片永不更新（要手动重载才见效）。
   if (r.ok) await refreshStatHook?.();
 };
 
 
-/* ---------- 变体页 F2 / 分件页 F3 / 动作页 F5 / 贴图UV页 F6（142/E4，全只读） ---------- */
-// 缓存统一走 _CACHES（R13-F8）：拉取时刻进表，⟳ 时整体清空，各页页头露出「读数 @ 时刻」
+/* 变体、分件、动作、贴图 UV 四页只读，不回写资产。 */
 async function partmap(dir) {
   if (!dir) return null;
   if (!cacheGet('partmap', dir)) cacheSet('partmap', dir,
     fetch('/api/partmap?dir=' + encodeURIComponent(dir))
       .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       .then(v => { cacheSet('partmap', dir, v); return v; })
-      // R14：失败只回给本次调用，不落表——否则一次后端抖动把该资产钉死到 ⟳ 为止。
-      // （cacheSet 先写的是去重用 Promise，catch 里删掉它，重试自然发生。）
       .catch(e => { vlog('partmap ' + dir, false, e); cacheDel('partmap', dir); return { error: String(e) }; }));
   return cacheGet('partmap', dir);
 }
 const hdrAge = (id, dir, table, key) => {
   const age = cacheAge(table, key);
-  // stamp DOM/testid 保留供契约校验但 CSS 隐藏；时点统一进底栏 badge（paintStamp）
   $(id).textContent = dir ? (age ? `读数 @ ${age}` : '读数拉取中…') : '未选资产';
   if (age) paintStamp(age);
 };
 const noAsset = (el, id) => { el.innerHTML = `<div class="irep">先在顶栏/抽屉选择资产。</div>`; $(id).textContent = '未选资产'; };
-// 拆分第七批：uv/texture 两页域的外提接线。ctx 顶层 let（curAsset/metas/DATA/curOutfit）走 getter
-// 调用时求值，bandLabel/drawUV 也走 getter（定义在本文件更晚处），规避 152 那族 TDZ。
 const makeUvCtx = () => ({ $, curAsset: () => curAsset, metas: () => metas, DATA: () => DATA,
   curOutfit: () => curOutfit, noAsset, hdrAge, vlog, drawUV: () => drawUV(), bandLabel: b => bandLabel(b),
-  setUvTab: k => setPageTab(k),   // 12-04：S3.5「定位权威源」从桥接 tab 切到判读 tab
-  openUVDensityPreview: () => openUVDensityPreview(),   // 12-04 P0：判读页就地 3D 密度预览
-  openArea3DPreview: (i, shell) => openArea3DPreview(i, shell) });      // 12-04 P1：源选版就地 3D 面积壳色
+  setUvTab: k => setPageTab(k),
+  openUVDensityPreview: () => openUVDensityPreview(),
+  openArea3DPreview: (i, shell) => openArea3DPreview(i, shell) });
 const makeTexCtx = () => ({ $, curAsset: () => curAsset, curOutfit: () => curOutfit,
   noAsset, hdrAge, vlog });
 renderUVPane = createUvPane(makeUvCtx()).renderUVPane;
 renderTexturePane = createTexturePane(makeTexCtx()).renderTexturePane;
 
-// 拆分第八批（2026-12-05）：形变页 tab 机件 + 姿态排行域外提 js/defect_tabs.js。
-// ctx 顶层 let（D/gate/selPose/dTab）走 getter 调用时求值；sevCss/poseLabel/setDefectTab/
-// selectPose/resize/renderDefectOverview/renderEdgeTable 定义在本文件更晚处，同走箭头延迟，
-// 规避 152 那族 TDZ。setDefectTab/dataOwnership 留在 app.js（前者写 dTab 状态、后者被
-// snapshot() 引用是归属判定单源，docs/193 F8）。
 const makeDefectTabsCtx = () => ({ $, D: () => D, gate: () => gate, selPose: () => selPose,
   dTab: () => dTab, sevCss, poseLabel: p => poseLabel(p),
   setDefectTab: t => setDefectTab(t), selectPose: i => selectPose(i), resize: () => resize(),
@@ -1326,12 +1056,6 @@ const wireDefectTabs = defectTabs.wireDefectTabs;
 const renderPoseBar = defectTabs.renderPoseBar;
 const renderPoseTable = defectTabs.renderPoseTable;
 
-// 拆分第九批（2026-12-05）：变体页只读渲染四函数外提 js/variant_reads.js。
-// ctx 顶层 let（curAsset）走 getter 调用时求值；setVariantTab 定义在本文件更晚处（429），
-// 同走箭头延迟，规避 152 那族 TDZ。四函数在模块内互相调用（renderVariantDiff →
-// renderRedrawCandidates/renderVariantAdvice），模块外只被 1430/1431/1536 三处调用点引用。
-// FRESH_MARK/MX_BANDS/partPriority 随迁（只此模块用或 configs 纯函数派生）；
-// bandLabel 留驻（uv.js 共用）；选版编排/_vSel/卡片 3D 联动与状态同呼吸，不进模块。
 const makeVariantReadsCtx = () => ({ $, curAsset: () => curAsset, setVariantTab: t => setVariantTab(t) });
 const variantReads = createVariantReads(makeVariantReadsCtx());
 const renderVariantSelection = variantReads.renderVariantSelection;
@@ -1339,10 +1063,6 @@ const renderVariantDiff = variantReads.renderVariantDiff;
 const renderRedrawCandidates = variantReads.renderRedrawCandidates;
 const renderVariantAdvice = variantReads.renderVariantAdvice;
 
-// 拆分第十批（2026-12-05）：锐评工作区域外提 js/crit_panel.js。域态（critData/critBusy/cView）
-// 随工厂闭包；q 走 getter 调用时求值（syncUrl 会重建 q，R13-F7）；emitStateHook/vlog/toast/
-// syncUrl 定义在本文件更晚处，同走箭头延迟，规避 152 那族 TDZ。critSnap 在 app.js 顶层绑定，
-// snapshot()（AI 契约读口）引用不变——与 dataOwnership 同族（docs/193 F8：人侧/AI 侧共用一份）。
 const makeCritPanelCtx = () => ({ $, q: () => q, emitStateHook: () => emitStateHook(),
   vlog, toast, syncUrl: o => syncUrl(o) });
 const critPanel = createCritPanel(makeCritPanelCtx());
@@ -1359,13 +1079,9 @@ const renderCritQueue = critPanel.renderCritQueue;
 const critSnap = critPanel.critSnap;
 
 let _vSel = new Set();       // 变体勾选（Δ 表选两版）
-let _vFocus = null;          // 变体页当前版本：概览卡 / 3D / 分件预期共用（161 合并后单一选择态）
+let _vFocus = null;
 let _vAsset = null;          // 以上选择态归属资产：换资产即清
-// stemOf → js/util.js（纯函数，拆分第一批）。
 
-/* 三处模型选择态的单一同步点：概览缩略图卡 / 3D 舞台 chip / 分件 chip。
-   三套 DOM 各自独立渲染（不互相复用节点），只共享 _vFocus 这个值——点任一处，另外两处高亮跟着走。
-   这样 3D tab 不必退回概览页点卡片切模型，也不污染分件页的选择态。 */
 function syncVariantFocus(name) {
   _vFocus = name;
   document.querySelectorAll('#variantGrid .vcard').forEach(x => x.classList.toggle('sel', x.dataset.obj === name));
@@ -1373,8 +1089,6 @@ function syncVariantFocus(name) {
   document.querySelectorAll('#partPick .chipbtn').forEach(x => x.classList.toggle('on', x.dataset.n === name));
 }
 
-/* 3D 舞台顶部模型切换 chip：与分件页那排同款，独立于概览的四张缩略图卡。
-   数据同源 partmap + curGen 过滤（与 renderVariant/renderPart 一口径），带 ⚠ 可疑数。 */
 async function renderV3dPick() {
   const dir = curAsset?.dir, pick = $('v3dPick');
   if (!dir) { pick.hidden = true; return; }
@@ -1393,20 +1107,12 @@ async function renderV3dPick() {
     openVariant3D(obj, curAsset.dir);
   });
 }
-/* ---------- 预算汇总（167-1 / 12-04 归类）：status.json 现成的 tri/joints/morph，零新指标 ----------
-   口径抄 run.py cmd_budget（rigcheck_util.BUDGET_TIERS pc 档）：≤80k 面 / 骨数下限 60
-   （150 是档位目标不是合规线）；面骨比 ≤500 顺 / ≤2,000 可做 / ≤10,000 硬分段必现。
-   12-04 归类：这是**已绑定交付件（资产指针件）**读数，不是绑骨前的白模。
-   docs/167 当初为「不新增 tab」把它塞进变体页概览，导致交付件骨数与白模卡片同屏、
-   用户误以为白模带骨；现在并进概览页「读数摘要」，与「结构/绑定 73 joints」同类同卡。 */
+/* 预算直接读 status.json 里的三角、骨、形态数，不新算指标。 */
 function assetBudgetHtml() {
   const a = curAsset;
   if (!a || !a.tri) return '';
   const tri = a.tri, bones = a.joints || 0, morph = a.morph || 0;
   const ratio = bones ? tri / bones : 0;
-  // 档位判据单源在 rigcheck_util（经生成件 readout_contract.js → configs.js import），
-  // 前端不再手抄 500/2000/10000，也不抄 PC 档 80,000 / 合规下限 60——
-  // 与 UV 阈值同范式，toollint/uv-mirror 按「名字形状 + 值锁」两边一起校，防漂移。
   const band = !bones ? '骨数未知' : ratio <= RATIO_BAND_SMOOTH ? '顺' : ratio <= RATIO_BAND_DOABLE ? '可做'
     : ratio <= RATIO_BAND_HARD_SPLIT ? '硬分段必现' : '这根骨绑不动这块面';
   const PC_TRI = BUDGET_TIERS.pc.tri, PC_BONES = BUDGET_TIERS.pc.bones;
@@ -1428,17 +1134,12 @@ async function renderVariant() {
   if (_vAsset !== dir) { _vSel = new Set(); _vFocus = null; _vAsset = dir; }
   $('variantAsset').textContent = dir ? '读数拉取中…' : '未选资产';
   const grid = $('variantGrid'), dbox = $('variantDiff');
-  // 12-04：预算已归类到概览页「读数摘要」（assetBudgetHtml），变体页只管白模选版。
   if (!dir) return noAsset(grid, 'variantAsset');
   const pm = await partmap(dir);
   hdrAge('variantAsset', dir, 'partmap', dir);
   if (!pm || pm.error) return grid.innerHTML = `<div class="irep">⚠ ${pm?.error || '接口失败'}<br>白模登记：python _rigcheck\\variant_scan.py --asset "${dir}"</div>`;
   const vsAll = pm.variants || [];
-  // 生成源次级维度（159）：按选中源过滤变体（v.dir = 资产名/生成源（xxx））。
-  // 变体按生成源过滤，不拿别源的件冒充（防串显示）。GLB 源 2026-12-01 起也进登记（docs/704）。
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
-  // 12-04：curGen 落空（服装无可见源 / 深链 gen 失效）不再 vs=vsAll 全铺——
-  // 那会把 5 套服装 19 张卡混成一片。只显示提示 + 空网格，把选择权交回顶栏。
   if (!gen && (curAsset?.generations || []).length) {
     applyVariantTabGate(0, null);
     return grid.innerHTML = `<div class="guide" style="grid-column:1/-1">
@@ -1447,8 +1148,6 @@ async function renderVariant() {
   }
   const vs = gen ? vsAll.filter(v => v.dir === gen.dir) : vsAll;
   applyVariantTabGate(vs.filter(v => v.registered && !v.broken).length, gen?.name);  // 164 能力门控
-  // 12-04：常规态不再复读顶栏生成源 + 卡片数量（.guide 是琥珀警告底，摆常规信息=假报警）。
-  // 只留真异常：当前源一个变体读数都没有，给出可执行的下一步。
   const genNote = gen && !vs.length
     ? `<div class="guide" style="grid-column:1/-1">生成源「${esc(gen.name)}」无变体读数（先跑 variant_scan）</div>` : '';
   if (!vsAll.length) return grid.innerHTML =
@@ -1480,7 +1179,6 @@ async function renderVariant() {
          <span class="bg">v <b>${(v.verts ?? 0).toLocaleString()}</b></span>
          <span class="bg">f <b>${(v.faces ?? 0).toLocaleString()}</b></span>`
       : `<span class="bg warn">未登记</span>`;
-    // 概览页缩略图卡：先看四版彩色分色外观，点卡片切到 3D tab 直显该版白模（无独立 3D 按钮）
     return `<div class="vcard ${_vFocus === v.name ? 'sel' : ''}"
       data-testid="vw-variant-card" data-name="${esc(v.name)}" data-obj="${esc(v.name)}"
       title="${esc(v.dir)}/${esc(v.name)}${v.registered && !v.broken ? ' · 点开看白模 3D' : '（未登记/损坏，不能开 3D）'}">
@@ -1496,16 +1194,12 @@ async function renderVariant() {
     c.onclick = async e => {
       const copyA = e.target.closest('.copycmd');
       if (copyA) {
-        // 剪贴板失败要出声（155 F2）：非安全上下文/权限拒绝时 writeText 的 rejection 此前被吞，
-        // toast 照样报「已复制」。
         const txt = copyA.getAttribute('title') || '';
         (navigator.clipboard?.writeText(txt) || Promise.reject('clipboard 不可用'))
           .then(() => toast('渲染命令已复制'))
           .catch(err => { vlog('clipboard', false, err); toast('⚠ 复制失败——见 copycmd 的 title 属性'); });
         return;
       }
-      // 161：只有点「渲这版」按钮才走渲染分支。旧写法 c.querySelector('.vrender') 让
-      // 无 part_color 图的整张卡都命中，点卡片再也进不了 3D（无图资产必现）。
       const rbtn = e.target.closest('.rendobtn');
       if (rbtn) {
         const rbox = c.querySelector('.vrender');
@@ -1532,7 +1226,6 @@ async function renderVariant() {
           .catch(err => { vlog('render-variant', false, err); if (st) st.textContent = '⚠ 接口失败 ' + err; rbox.dataset.busy = ''; });
         return;
       }
-      // 点概览缩略图卡 = 切到 3D tab 直显该版白模（四 tab 分工：概览看图、3D 看模型）
       const obj = c.dataset.obj;
       if (vs.find(x => x.name === obj)?.broken) return toast('该变体读数损坏，不能开 3D');
       syncVariantFocus(obj);
@@ -1540,7 +1233,6 @@ async function renderVariant() {
       await openVariant3D(obj, dir);
     };
   });
-  // 默认落在概览页（缩略图分栏），不自动开 3D——用户先看四版外观，点卡片才进 3D tab
   if (vTab === '3d' && vs.length && $('v3dHost').hidden && !quadOn) {
     const first = vs.find(v => v.registered && !v.broken);
     if (first) openVariant3D(first.name, dir);
@@ -1548,25 +1240,13 @@ async function renderVariant() {
   renderVariantDiff({ ...pm, variants: vs }, dbox);   // 矩阵也按生成源过滤，与卡片同源
   renderVariantSelection(pm, vs.map(v => v.name));     // 选版图表（只读落盘 JSON，同生成源过滤）
 }
-/* ---------- 选版线索（docs/717）：只读 variant_select.py 落盘读数，页面不现算、不排名。
-   红线继承 141/155：viewer 只画不判——候选/名次来自探针 JSON，指针分叉只提示不静默改。 */
-/* 名次新鲜度标注（docs/720）：unpinned = 存量读数无源件指纹，既不叫「新鲜」也不叫「陈旧」。 */
-// FRESH_MARK + renderVariantSelection → js/variant_reads.js（拆分第九批，2026-12-05）。
+/* 选版线索只显示脚本算好的结果，页面不重算、不排名。 */
 
-/* ---------- 全版矩阵（B）：部位 × 变体，格 = part_peek 已判的 suspect 占比分色 ----------
-   不勾选、不新增指标：格里的 0/1 来自 part_peek 的 suspect，绿/橙/红只是展示映射。
-   行 = y_band 五档（与 part_peek.band_label 同口径），跨版按部位对齐（不做逐顶点）。 */
-// MX_BANDS + renderVariantDiff → js/variant_reads.js（拆分第九批，2026-12-05）。
+/* 全版矩阵：行是部位、列是变体，格子的颜色是可疑面占比。 */
 
-/* ---------- 下一步建议（152）：把 part_peek/objdiff 现成读数组装成行动项，不算新数值。
-   口径全按 docs/119：可疑件→生成端局部重建；缺件靠多变体件清单 diff 发现；零 UV 单网格→S3.5a 网页展 UV，拆分件→S3.5b 贴图。 */
-// 身高带标签：刻度表 = BAND_EDGES（与 bandSpan 同一张表，非均分），标签 = BAND5，别另抄一份阈值。
+/* 下一步建议由已有读数拼成，不引入新数值。 */
 const bandLabel = b => BAND5[Math.min(4, Math.max(0, BAND_EDGES.filter(e => b >= e).length - 1))];
-/* 局部重绘候选（人工确认的候选，不是自动判据）：JSON 只登记「从哪版哪块来 / 图在哪 / 框在哪」，
-   这里只负责把框按数据画在正视图上。没有 JSON 就静默不出卡片——不拿拓扑数字冒充设计级建议。 */
-// renderRedrawCandidates → js/variant_reads.js（拆分第九批，2026-12-05）。
 
-// renderVariantAdvice → js/variant_reads.js（拆分第九批，2026-12-05）。
 
 async function renderPart() {
   const dir = curAsset?.dir;
@@ -1575,7 +1255,6 @@ async function renderPart() {
   if (!dir) return noAsset(body, 'partAsset');
   const pm = await partmap(dir);
   hdrAge('partAsset', dir, 'partmap', dir);
-  // 与变体页概览同源：按页头生成源过滤，别拿别源的逐件结果串进来（159/161）
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
   const vsAll = (pm?.variants || []).filter(v => v.registered && !v.broken);
   const vs = gen ? vsAll.filter(v => v.dir === gen.dir) : vsAll;
@@ -1596,13 +1275,9 @@ async function renderPart() {
   const v = vs.find(x => x.name === _vFocus);
   const full = await cachedJson('partjson', v.json, v.json);
   if (!full) return body.innerHTML = '<div class="irep">⚠ parts JSON 打不开：' + esc(v.json) + '</div>';
-  // 关联口径：meta.in 是裸文件名（如 丛雨-和服1.obj），而变体 name 可能带子层
-  // （智能网格/丛雨-和服1.obj，viewer_serve.py:524）。双方都取 basename 再比，否则有图也判无图。
   const png = (pm.pngs || []).find(p => p.in && stemOf(p.in) === stemOf(v.name));
   const nSpan = (full.parts || []).filter(p => bandSpan(p) >= 3).length;
   const nBnd = (full.parts || []).filter(p => p.verts && (p.boundary_edges || 0) / p.verts >= .05).length;
-  // 显示顺序 = 处置必要性（处置权重 × 件规模）：主体大件先出现，避免 40v 小饰件的“碎”压过 1 万 v 主体。
-  // 件号仍保留 part_peek 原始下标：3D 点选、判据定位、任务卡都按同号回指。
   const ordered = (full.parts || []).map((p, i) => ({ p, i, act: partActionOf(p) }))
     .sort((a, b) => partPriority(b.p) - partPriority(a.p) || b.p.verts - a.p.verts);
   const rows = ordered.map(({ p, i, act }) => {
@@ -1615,11 +1290,6 @@ async function renderPart() {
      <td style="color:${warn ? '#ffb347' : 'var(--dim)'}" title="bbox y 覆盖的身高带数">${sp} 带${warn ? ' ⚠' : ''}</td>
      <td style="text-align:left;color:${p.suspect ? '#ffb347' : (p.vol_na ? VOL_NA.color : '#7bd88f')}">${p.suspect ? esc(p.suspect) : (p.vol_na ? '体积不适用' : '✓')}</td></tr>`;
   }).join('');
-  // multipart 逐件 UV/贴图块（docs/751）：与白模表同 tab 并列，件号同序展示。
-  // join 口径在 js/multipart_join.js（顶点数守卫）；本块只组装不判——判词来自
-  // multipart_audit（run.py multipart），观感密度仍归 glb_uv_peek，岛数闸只认焊后口径。
-  // **声明必须在 body.innerHTML 之前**：模板里 ${mpHtml} 是立即求值，声明在后=TDZ
-  // （Cannot access 'mpHtml' before initialization，2026-12-04 实测复现）。
   const mp = v.multipart;
   let mpHtml = '';
   if (mp?.broken) {
@@ -1700,7 +1370,6 @@ async function renderPart() {
     `路线：${partTerm('component')}边界对齐单骨→整块权重1.0；跨关节长壳→heat+吸附（119 §四）`,
     `绑前预检：python _rigcheck\\run.py rigfit "${dir}\\${v.dir}\\${v.name}"`,
   ].join('\n');
-  // 12-06：从 3D 摘要点进来 → 打开 📦 并按住顶点数守卫高亮同号行；没选中/对不齐都明说原因。
   if (_pendingSem) {
     const want = _pendingSem; _pendingSem = null;
     const box = body.querySelector('#mpBox');
@@ -1739,21 +1408,15 @@ async function renderAnim() {
   if (!dir) return noAsset(body, 'animAsset');
   const anim = a?.anim_summary || {};
   const keys = Object.keys(anim);
-  const hit = matchAssetDefect(a, 'animdefect_');   // 只认同本资产的逐帧读数（R13-F3）
+  const hit = matchAssetDefect(a, 'animdefect_');
   const ads = hit.meta ? [hit.meta] : [];
-  // 12-04：动作段表源于指针 GLB（资产级 summary），逐帧读数自带服装水印。
-  // 指针属于校服时，在私服/居家服视图整表都不该出现——数字看着像当前这套，其实是别套的。
   const animOutfit = hit.meta?.outfit || null;
   if (curOutfit && animOutfit && animOutfit !== curOutfit) {
     body.innerHTML = `<div class="guide" data-testid="vw-anim-scope">当前服装「${esc(curOutfit)}」没有动作读数；
       已隐藏归属「${esc(animOutfit)}」的指针动作表与逐帧读数。切顶栏到那套查看，别把两套的撕裂数字混读。</div>`;
     return;
   }
-  // gate 单源（R13-F4）：本页倍数用「本资产指针件」的阈值，不用当前 json 的 gate
-  // R38-F32：颜色也必须跟着这条走——anim 来自 a.anim_summary（指针件），
-  // 旧实现颜色用模块级 gate（当前加载的 json），于是同一行「颜色按 json、倍数按指针件」。
   const agate = a?.gate_mm || gate;
-  // 资产名归顶栏单一事实源；这里只留 gate 口径与匹配链判别（R13-F3/F4）
   $('animAsset').textContent = `gate ${agate ?? '—'}mm（${a?.gate_mm ? '指针件 身高×0.9%' : '缺省'}）｜ `
     + `归属 ${animOutfit || '未登记'}${hit.meta?.outfit_inferred ? '（推定）' : ''} ｜ ${matchNote(hit.how, '动作逐帧')}`;
   body.innerHTML =
@@ -1775,17 +1438,8 @@ async function renderAnim() {
   body.querySelectorAll('.adb').forEach(b => b.onclick = () => openAnim3D(b.dataset.f, dir));
 }
 
-/* ---------- 资产 ↔ defect/animdefect 匹配（R13-F2/F3 重写） ----------
-   旧判据把 asset_id 词元（unicorn_ijn→unicorn、congyu_tripo→congyu）喂进「精确」档，
-   实测三件资产点「形变」载到的是别的资产/旧线的读数，还打成最可信的「按指针GLB前缀匹配」标签
-   （战舰少女 hit defect_unicorn.json：卡 93.81 vs 3D 127.93；丛雨 hit 旧线 textured：85.98 vs 242.07）。
-   新判据两级：① 归属——后端按读数里 glb/source 的**路径段**判定它属于哪个资产（文件名不参与）；
-   ② 同资产内只认「完整指针 GLB stem」精确命中，落空退到同资产最新一版并如实标注。
-   连同资产读数都没有 → null，调用方走空态给补跑命令（AGENTS：文件名不等于指针，宁空勿错）。
-   glbStemOf / jsonStemOf / MATCH_NOTE / matchNote → js/configs.js（拆分第四批，纯数据/纯函数）。 */
+/* 把资产和它的形变读数对上：先认显式声明，再看目录名。 */
 function matchAssetDefect(a, prefix) {
-  // 2026-12-02 拆分第六批：实现外提到 js/match.js（metas 显式入参，进 node 单测）；
-  // 这里留同名片转发保 5 处调用点零改动。metas 是模块级 let（:104），显式传下去。
   return _matchAssetDefect(a, prefix, metas);
 }
 
@@ -1808,9 +1462,7 @@ function renderHome() {
         </div>
       </div></div>`;
     $('homeOpenDrawer').onclick = () => togglePanel('library');
-    // 空状态 = 最想建资产的时刻（docs/142/E6 出生权原先只藏在抽屉里，首页没入口）
     $('homeNew').onclick = () => {
-      // 12-04：表单在素材页「新建资产」子 tab——直达该 tab 并展开（不再绕抽屉）
       window.__pendingNewForm = true;
       showPane('refimg');
       setPageTab('new');
@@ -1818,18 +1470,14 @@ function renderHome() {
     return;
   }
   const a = curAsset;
-  // 素材标记（评审 A7-F5）：快照 a.material 在盘且无交付 status 时显示「素材」徽标——
-  // 数据已在 status.json，首版前端只认 a.status，素材资产徽标显示「未知」。
-  // material 与 status 并存时 MATERIAL_STALE 黄旗已在 hflags，徽标以交付 status 为准（同 status_scan/docgen）。
   const matBadge = (a.material && !a.status)
     ? `<span class="status-badge mat" title="${esc(a.material.reason || '已标素材（不走验收）')} · 摘标记：run.py material --asset … --remove">素材</span>` : '';
   const ds = a.deform_summary || {};
   const anim = a.anim_summary || {};
   const clips = Object.keys(anim);
-  const worstAnim = clips.length ? Math.max(...clips.map(k => anim[k].max_mm ?? 0)) : null;  // max_mm 缺失仍按 0 参与 max，但显示层区分 null（156）
+  const worstAnim = clips.length ? Math.max(...clips.map(k => anim[k].max_mm ?? 0)) : null;
   const hit = matchAssetDefect(a, 'defect_');
   const visual = assetVisual(a);
-  // 设计基准角标（159）：多服装资产按选中服装取该套立绘，不再固定第一套；单服装走原清单/art。
   const chosen = (a.outfits || []).find(o => o.name === curOutfit && o.has_art);
   const basisUrl = chosen?.url || null;
   const basis = renderOf(a, RENDER_ROLE.basis);
@@ -1842,13 +1490,9 @@ function renderHome() {
         <img src="${a.art}" alt="${esc(a.dir)} 设计基准" onerror="this.parentElement.style.display='none'"><span>设计基准</span></div>` : '');
   const limits = a.known_limits || [];
   const stage = a.pointer ?? 0;
-  // 180：over 有「真值」与「最坏5姿态合计」两种口径，界面必须说清是哪一种
   const ov = deformOver(ds);
-  // 12-01 同族：峰值有「全量 peak」与「worst[0]」两种口径，撕边最多姿态是第三个数
   const pk = deformPeak(ds), olp = overLinePoses(ds);
   const hflags = [...flagsBy(a, 'red'), ...flagsBy(a, 'yellow')];
-  // 12-04：首页形变/动作数字来自指针 GLB，不是当前服装另算的一份。
-  // 多服装资产指针常停在主服装，不写清楚就会被读成「当前这套的形变」。
   const pointerOutfit = String(a.files?.glb?.raw || '').replace(/\\/g, '/').split('/')[1] || '';
   const pointerOff = !!(curOutfit && pointerOutfit && pointerOutfit !== curOutfit);
   body.innerHTML = `<div class="home-hero">
@@ -1901,29 +1545,16 @@ function renderHome() {
   $('homeDefect').onclick = () => hit.meta ? gotoDefect(hit.meta.file, a.dir) : showPane('ledger');
 }
 
-/* ---------- 模块级状态：全部声明集中在初始化块之前（152 / 160 P1）----------
-   历史事故：初始化块（if (apiOK){…}）会同步调用 recomputeGate()，
-   而它们读 seamWorst / gateAsset；声明若在块之后 = TDZ ReferenceError，整个模块初始化中断。
-   160 起把 3D 场景与数据层状态也一并前置：新增「被初始化块同步调用」的函数时，
-   不再依赖它引用的 let 恰好在块前声明——结构上消灭同类事故。只挪声明，不改调用顺序。 */
+/* 模块级状态集中写在初始化之前，一眼能看完。 */
 let allRecords = [], seamWorst = '—', radius = 1, center = new THREE.Vector3();
-// R24 收口：全量接缝真值（defect_export/anim_defect_export 重出后带 seam_worst_mm/seam_over_total）。
-// 老读数没这些字段 → seamFull=false，卡上显「仅样本」降级，别把 top-N 样本最大当全量最坏（docs/166）。
 let seamFull = false, seamWorstNote = '';
-// critData/critBusy/cView 域态 + critFilters/critEvLinks/critFillSelects/critFetch/setCView/
-// critRender/queueRows/critAssetHit/critHay/renderCritQueue/critSnap → js/crit_panel.js
-// （拆分第十批，2026-12-05）。域态随工厂闭包；critSnap 经顶层绑定供 snapshot() 引用（docs/193 F8）。
 
-/* ---------- 场景（拆分第二批 → js/stage3d.js）----------
-   createStage 只造固定设施；resize 在本文件保持「函数声明」形态——
-   showPane('defect') 在初始化段（本行之前定义的调用点）就 requestAnimationFrame(resize)，
-   const 绑定会撞 TDZ（正是 1369 注释防的那类事故），函数声明提升才等价于迁移前。 */
+/* 3D 舞台在 js/stage3d.js 里建，这里只管往里挂数据。 */
 const canvas = $('c');
 const stage = createStage(canvas);
 const { renderer, scene, camera, controls } = stage;
 function resize() { stage.resize(); }
-// 无 WebGL（stage3d 兜底返回桩）：不建渲染循环、不碰 renderer，看板/读数/台账照常。
-// 消息必须写清楚"是环境没有 3D，不是没数据"——否则整页空白会被读成数据丢了。
+// 没有 WebGL 就只关 3D，其余照常，并在 3D 区说明原因。
 const noWebGL = !renderer;
 if (noWebGL) {
   canvas.setAttribute('aria-label', '3D 视图不可用：当前环境没有 WebGL（读数与看板不受影响）');
@@ -1933,12 +1564,8 @@ if (noWebGL) {
   note.textContent = '3D 视图不可用：当前浏览器/环境没有 WebGL（无 GPU 的服务器、'
     + '关闭硬件加速、headless 都会这样）。看板、读数、台账照常可用；'
     + '要看模型请换有 GPU 的浏览器，或在本机用 Blender 渲染。';
-  // 挂在 #viewport **之外**：这件资产没有 defect 读数时 #viewport 整体隐藏，
-  // 提示跟着藏起来 = 又变成"看着空"。放在它的兄弟位，形变页任何时候都能看到。
   const _vp = canvas.parentElement;
   (_vp && _vp.parentElement ? _vp.parentElement : document.body).insertBefore(note, _vp);
-  // 启动后弹一次（形变页可能还没打开，光靠视口内的条看不见）：一句话说清"是环境没有 3D，不是没数据"
-  // 3D 页开着时那条常驻提示已经说明白了，再弹 toast 就是同一句话说两遍
   setTimeout(() => {
     const st = document.getElementById('dViewStage');
     if (st && st.offsetParent) return;
@@ -1946,10 +1573,7 @@ if (noWebGL) {
   }, 900);
 }
 
-/* ---------- 数据依赖件（R13-F7 热替换）----------
-   换读数只重建这一层：几何 / 叠加线 / 姿态列表 / UV 画布跟着 D 走；
-   renderer、scene、camera、controls、灯光、地面网格、材质留在模块级。
-   原先换一份读数是 `location.search = ...` = 整个页面（含 THREE 场景与数 MB json）重来一遍。 */
+/* 换读数只重建这一层；渲染器、相机、灯光一直留着。 */
 let matClay = null, matHeat = null;
 let pos = null, posAttr = null, geo = null, heatAttr = null, compAttr = null, susAttr = null,
     flagsAttr = null, bandAttr = null, uvDensityAttr = null, area3dAttr = null;
@@ -1957,15 +1581,9 @@ let mesh = null, wire = null, posed = null, posedGeo = null, posedAttr = null, m
 let defLines = null, seamLines = null, seamPoints = null, current = [];
 let posedSrc = -1, linePosArr = null, selPose = 0, uvDrawnKey = '';
 
-// gate 的「当前资产」= 底栏选中的件，退回深链 ?asset=（R13-F4 单源，热替换后必须可重算）
 const gateAsset = () => curAsset || _urlAsset;
 
-/* ---------- 形变页三 tab（163）----------
-   用户原话：「缺陷定位我看不懂怎么操作；形变页无 tab 全显示一大堆」。
-   病因不是排版，是主路径没露出来——点姿态 → 相机自动飞到最坏边 → 看变形形态，这条链
-   原先只写在「点击超线边查看骨归因」一句提示里（而点 1px 细线几乎不可能命中）。
-   现在：概览先说结论与排行（点一行进 3D 并聚焦），3D 定位专看模型，读数表专供查数与脚本直读。
-   数据源下拉压在 tab 栏右侧常驻，三视图共用同一读数，不再三处各放一份。 */
+/* 形变页三个视图：概览、3D 定位、读数表。 */
 function setDefectTab(tab) {
   dTab = D_TAB_BY_KEY[tab] ? tab : 'overview';
   for (const s of D_TAB_SPECS) {
@@ -1973,12 +1591,11 @@ function setDefectTab(tab) {
     const b = $(s.id); if (!b) continue;
     b.classList.toggle('on', s.key === dTab);
     b.setAttribute('aria-selected', s.key === dTab ? 'true' : 'false');
-    b.tabIndex = s.key === dTab ? 0 : -1;   // roving tabindex，与变体页 tablist 同口径（154）
+    b.tabIndex = s.key === dTab ? 0 : -1;
   }
   if (dTab === 'overview' && _dReady) renderDefectOverview();
   if (dTab === 'table' && _dReady) renderEdgeTable();
   if (dTab === '3d' && _dReady) {
-    // 首次进 3D：直接落到最坏姿态并对准最坏边——用户不需要先学会点列表
     if (D.poses && D.poses.length && !_d3dAutoFocused) {
       _d3dAutoFocused = true;
       selectPose(Math.min(Math.max(selPose, 0), D.poses.length - 1));
@@ -1988,17 +1605,10 @@ function setDefectTab(tab) {
   if (_dReady) syncUrl();   // 形变子页也进 URL；初始化阶段不写，避免把默认概览盖到深链上
 }
 
-/* 163/196：tab 对账与接线（auditDefectTabs/auditCritTabs/wireDefectTabs）与姿态条/排行表
-   （renderPoseBar/renderPoseTable/_poseHotOnly）→ js/defect_tabs.js（拆分第八批，2026-12-05）。
-   app.js 只留转发（文件头 const 绑定）；setDefectTab/dataOwnership 留在本文件（见各注释）。 */
 
 function dataOwnership() {
-  // R41-F3：读数归属判定**单源**——DOM 警告条与 snapshot 共用这一份，别再各写一套
-  // （docs/193 F8 的教训：人侧封了、AI 侧没封，就是因为两条实现）。
   const dm = (metas || []).find(m => m.file === DATA) || {};
   const owner = dm.asset || null;
-  // 12-04：归属不只看资产，还要看服装。同资产但别套的形变读数不比跨资产更可信——
-  // 私服视图读校服的姿态峰值，一样是挂错。这里和 DOM 警告条共用一份判定。
   const outfit = dm.outfit || null;
   const crossOutfit = !!(curOutfit && outfit && outfit !== curOutfit);
   return {
@@ -2015,18 +1625,13 @@ function renderDefectOverview() {
   const poses = D.poses || [];
   const hasMesh = !!(D.positions && D.positions.length);
   const ga = gateAsset();
-  // 12-04：既有 bug——下方 gate 指标原引用作用域外的 dm，整页 uncaught。归属判读统一走 dataOwnership 单源。
   const _dmOwner = dataOwnership().owner;
-  // 163：先回答「这是谁的数字」再给结论——旧页只有一个小徽章，用户看不出自己在读别人的件。
   const hit = curAsset ? matchAssetDefect(curAsset, 'defect_') : null;
   const warn = $('dWarn');
   if (warn) {
     warn.removeAttribute('data-testid');   // 跨服装标记只属于当前这次判定，别残留到下一套
     const how = hit?.how;
     const srcName = (D.glb || D.source || '').split(/[\\/]/).pop() || '未知源件';
-    // 判据先看「已加载这份读数归谁」，再看「本资产最好匹配是哪份」——只看后者有两种坏法：
-    // ① 本资产有 exact 读数、用户从下拉选了别人的读数对照 → 警告静默隐藏（跨资产误读窗口）；
-    // ② 本资产无读数时提示「3D 无网格」，可 3D 明明在画别人的网格（实测冲突态：警告+旧表格并存）。
     const { owner: dmOwner, foreign, own, outfit: dmOutfit, crossOutfit } = dataOwnership();
     if (!curAsset) {
       warn.hidden = false; warn.className = 'dwarn';
@@ -2034,8 +1639,6 @@ function renderDefectOverview() {
     } else if (!DATA) {
       warn.hidden = true;   // 空态走 #stats 的判词（含补跑命令），这里不重复
     } else if (D.generated_kind === 'obj_three') {
-      // 白模视图（变体页 3D tab 借用的 obj-three 读数）：恒属当前资产、无 defect 读数可归属，
-      // 说「归属未知/跨资产」都不对口（obj_three.build 返回体没有 asset 字段，metas 里也找不到它）→ 隐藏
       warn.hidden = true;
     } else if (crossOutfit) {
       warn.hidden = false; warn.className = 'dwarn bad';
@@ -2052,9 +1655,6 @@ function renderDefectOverview() {
       const btn = warn.querySelector('[data-testid="vw-defect-warn-own"]');
       if (btn) btn.onclick = () => switchData(hit.meta.file, { tab: 'defect' });
     } else if (own && how === 'exact') {
-      // 评审 E1/E2-#2（2026-12-02）：exact 命中多件时不再恒隐藏——选到「无全量真值」的旧
-      // sample-only 件（R27-F2 的病灶）用户只能从接缝卡一句旁证里看出来。exact 且带接缝
-      // 字段时披露选件依据；exact 但不带（老读数/结构模式）亮黄条提示降级口径。
       const m = hit?.meta || {};
       if (m.seam_worst_mm != null && m.mode !== 'structure') {
         warn.hidden = true;
@@ -2068,7 +1668,6 @@ function renderDefectOverview() {
       warn.innerHTML = `⚠ 本读数来自 <b>${esc(srcName)}</b>，不是指针件 <b>${esc(glbStemOf(curAsset) + '.glb')}</b>——`
         + `数字只代表那一版，别当交付件结论。要本件读数：台账 → 进门分析 → 粘指针 GLB 跑「出 defect 数据」+ <code>--poses</code>。`;
     } else if (!dmOwner) {
-      // 归属未知（读数里认不出资产目录）：仍有误读风险，常亮黄条
       warn.hidden = false; warn.className = 'dwarn';
       warn.textContent = '⚠ 读数归属未知（认不出资产目录）：下面数字只代表这份 json，未与当前资产核对。';
     } else {
@@ -2076,7 +1675,6 @@ function renderDefectOverview() {
       warn.textContent = `⛔ ${matchNote(how || 'none')}：读数与指针件核对不上，先到「台账 → 数据源」确认归属与版本。`;
     }
   }
-  // 空态：直接把 #stats 的判词搬过来（同一份文案只维护一处），不另编一套
   if (!hasMesh) {
     box.innerHTML = '';
     if (guide) guide.innerHTML = '';
@@ -2087,8 +1685,6 @@ function renderDefectOverview() {
     renderPoseBar();
     return;
   }
-  // 四卡与 #stats 行共用 defect_summary（docs/1026）：最坏姿态/超线边/接缝最坏/gate 都只算一份。
-  // 修 bug：`worst.over` 在老读数里可能缺字段，原 `worst.over.toLocaleString()` 会整块 uncaught。
   const ps = poseSummary(D, gate);
   const ss = seamSummary(D);
   const gs = gateSummary(D, ga, gate, gateSrc, _dmOwner);
@@ -2106,8 +1702,6 @@ function renderDefectOverview() {
     metric('gate', `${gate}<small>mm</small>`,
       `${gateSrc} · 身高 ${D.height_m ?? ga?.height_m ?? '?'}m × 0.9%${gs.owner ? ` · 读数归属 ${gs.owner}` : ''}`),
   ].join('');
-  // 746：三步引导压成一行常驻（新手指引不该默认折叠，老手也不再被三张大卡占地方）；
-  // 口径警示是安全线，拆到 #dCaliber 常驻，不随引导收起。testid 原样保留。
   if (guide) guide.innerHTML =
     `<div class="dstep-quick">选姿态（排行/3D 列表点一行）→ 看模型（自动对准最坏边）→ 查数字（读数表逐条边）。`
     + `红线=超线边 · 实线=同壳裂口 · 点=跨连通块。</div>`;
@@ -2119,12 +1713,6 @@ function renderDefectOverview() {
   renderPoseBar();
 }
 
-/* R24（docs/703）：资产级判定块——把 5 条探针里形变页原先没接的 3 条读数补显，
-   数据源 = 当前选中资产（curAsset，status.json 的 bone_axis/seam_slip/glb_gate_brief 三字段），
-   **不是**可能跨资产的已加载 DATA。三块都是报告项（docs/149 §一 定案），不进 pass/fail：
-   ①骨位体检（J2，asset.json 已固化但旧页 0 接线） ②接缝错位（seam_slip 汇总，边长增量看不见的那种坏）
-   ③结构闸门明细（glb_gate findings，旧页只见三态字母）。空态显「无读数」不静默成绿。
-   F4：已加载 DATA 是结构模式（无姿态/无接缝池）时，黄边警示行提醒别当形变读数读。 */
 function renderAssetLevel() {
   const box = $('dAssetLevel');
   if (!box) return;
@@ -2135,7 +1723,6 @@ function renderAssetLevel() {
     seamSlipHtml(a.seam_slip, a.seam_slip_all),
     glbGateBriefHtml(a.glb_gate_brief),
   ];
-  // F4：结构模式警示——挂在判定块区顶部，与数据态分离（不是第 N 步操作指引）
   const structNote = (D.mode === 'structure')
     ? `<div class="dlvl-sec dstruct-note" data-testid="vw-defect-structnote"><span class="dlvl-sec-k">本读数 = 结构模式</span>`
     + ` <b>无姿态、无接缝池</b>（defect_export 未带 <code>--poses</code>）：下面只做连通块/碎块诊断，`
@@ -2150,17 +1737,12 @@ function renderAssetLevel() {
 if (apiOK) {
   const sel = $('srcsel');
   const fmt = n => n >= 1e6 ? (n/1e6).toFixed(1)+'M' : n >= 1e4 ? (n/1e3).toFixed(1)+'k' : (n??0).toLocaleString();
-  // R13-F9：KIND_TAG 只有一份，住在 js/source_picker.js（docs/1028）；下拉标签也由它出。
-  // R13-F2/F3：匹配依据现算——后端已按读数里的 glb/source 路径段判归属，词元猜法删除。
-  // 惰性函数：curAsset 在本块执行时可能还没就绪（setAsset 在后面初始化）。
   const srcNoteFor = file => {
-    // 认 defect_ 前缀的 basename：读数已从 reports/ 平铺搬到 reports/defect/<资产>/（R13-F2）
     if (!/^defect_/.test((file || '').split('/').pop() || '')) return '';
     if (!curAsset) return '·' + matchNote('no-asset');
     const m = (metas || []).find(x => x.file === file);
     if (!m || !m.asset) return '·' + matchNote('unknown');
     if (m.asset !== curAsset.dir) return '·' + matchNote('foreign');
-    // 与 matchAssetDefect 同口径：认读数内部 src 的 stem，别拿 json 文件名猜（198 自相矛盾黄条）
     const mstem = (((m.src_name || m.src || m.glb || m.source || '')).split(/[\\/]/).pop() || '')
       .replace(/\.[^.]+$/, '').toLowerCase();
     return '·' + matchNote(mstem === glbStemOf(curAsset).toLowerCase()
@@ -2168,16 +1750,10 @@ if (apiOK) {
       ? 'exact' : 'older');
   };
   function renderSources() {
-    // 163：下拉按「本资产 / 其他资产 / 不可渲染」分组——原先把全库 20 份读数平铺，
-    // 其中 14 份是体检/轮廓对照（选了无网格），跟变体页「只列本资产产物」的口径差太远。
-    // 只分组不过滤：跨资产对照与深链调试仍要能选到，但第一屏先看到自己的。
     const optFor = m => {
-      const tag = sourceTag(m);   // 判据在 js/source_picker.js（docs/1028）
+      const tag = sourceTag(m);
       return `<option value="${esc(m.file)}" ${m.file===DATA?'selected':''}>${esc(m.name)}（${tag}${m.file===DATA ? srcNoteFor(DATA) : ''}）</option>`;
     };
-    // 12-04：同资产也按当前服装分组。形变/动作读数不再因为「同资产」就混进判读，
-    // 但数据源页是诊断入口，别套项保留在独立分组里，能查、能切，不默认混入。
-    // 分桶与两套排序在 js/source_picker.groupSources（docs/1028），这里只拼 optgroup。
     const { mine, other, inert, otherOutfit } = groupSources(metas, { curAssetDir: curAsset?.dir, curOutfit });
     const grp = (text, arr, tail = '') => arr.length
       ? `<optgroup label="${esc(groupLabel(text, arr.length, tail))}">${arr.map(optFor).join('')}</optgroup>` : '';
@@ -2186,18 +1762,12 @@ if (apiOK) {
       + grp('本资产 · 其他服装', otherOutfit, '（不混入本套判读）')
       + grp('其他资产', other, '（参照，勿据此判读本资产）')
       + grp('不可渲染读数', inert, '（体检/轮廓对照，无网格快照）');
-    // 常驻徽章：当前读数归属 + 匹配档位（指针件精确 / 同资产旧版 / 跨资产），数据源页看全量
     const noteEl = $('srcNote');
     if (noteEl) {
       const note = DATA ? srcNoteFor(DATA).replace(/^·/, '') : '未选读数';
       noteEl.textContent = note;
       noteEl.classList.toggle('warn', !!note && /非指针|跨资产|未知|无/.test(note));
     }
-    // 数据源 rail 页：归属/源件/探针/时点全部露出（R13-F2/F5/F8——认错源与读旧数都从这里可查）
-    // R38-F32：这里列的是**跨资产/旧线**的读数，色阶必须用每份读数自己的 gate（后端 defect_meta 带出），
-    // 拿当前资产的 gate 给别人的读数上色 = 同一屏两种口径（与动作页同一个病，面更大）。
-    // 摘要/归属两行由 js/source_picker.sourceCard 出（docs/1029）：色阶按每份读数自己的 gate、
-    // 非 2 的幂黄标、错误截 80 字、推定服装括注——四条判据都有单测，模板逐字符不变。
     const card = m => {
       const c = sourceCard(m, { gate, curAssetDir: curAsset?.dir, sevCss, esc, when, fmt });
       return `<div class="irep" style="cursor:pointer" data-f="${esc(m.file)}" data-testid="vw-source-card" data-bad="${c.bad}" data-kind="${c.kind}">
@@ -2209,17 +1779,14 @@ if (apiOK) {
     $('srcGrid').querySelectorAll('.irep').forEach(el => el.onclick = () => {
       if (el.dataset.bad === '1') { el.querySelector('.ih').textContent += '（⚠ 已损坏，加载会失败）'; return; }
       if (el.dataset.kind && el.dataset.kind !== 'defect' && !confirm('这不是缺陷导出（无网格快照），3D 视口会是空白。仍要打开吗？')) return;
-      switchData(el.dataset.f, { tab: 'defect' });   // R13-F7：原先整页重载
+      switchData(el.dataset.f, { tab: 'defect' });
     });
   }
   renderSources();
   sel.onchange = () => { if (!sel.value) return; switchData(sel.value, { tab: curTab }); };
 
-  // 163：tab 接线搬去 wireDefectTabs()（顶层、只跑一次）。原先它写在 renderDefectOverview 里，
-  // 而本函数每次回到概览都会重绘一次 → addEventListener 累积，方向键按一下走 N 格（N=回过几次概览）。
 
   const out = $('anaout');
-  // R13-F9：探针/报告原文一律按行建节点，不再 innerHTML——原文里有尖括号或引号就把后半段当标签吃了
   const show = txt => {
     out.style.display = 'block';
     out.textContent = '';
@@ -2255,7 +1822,6 @@ if (apiOK) {
         show('⚠ defect 导出失败\n' + (r.log || r.error || ''));
         return;
       }
-      // R13-F5：把探针溯源打在结果上——选错骨架/整批 SKIP 时读数会「成功但为空」
       show('✓ 已生成 ' + r.out
         + '\n探针 ' + (r.probe || '无') + (r.probe_how ? `（${r.probe_how}）` : '')
         + ` ｜ 姿态 ${r.poses ?? '?'}/${r.poses_selected ?? '?'} · 跳过 ${r.skips ?? '?'}`
@@ -2268,13 +1834,11 @@ if (apiOK) {
     } finally { $('btnDefect').disabled = false; $('btnDefect').textContent = '出 defect 数据（blender 深检）'; out.classList.remove('busy'); }
   };
 
-  // 动作模式：逐帧超线边 + 骨归因（2026-11-29, docs/505）——动作撕裂在模型上直接看得见
   $('btnAnimDefect').onclick = async () => {
     if (!path()) return show('⚠ 先填 .glb 绝对路径');
     $('btnAnimDefect').disabled = true; out.classList.add('busy');
     $('btnAnimDefect').textContent = '⏳ 逐帧动作中…';
     show('blender 跑逐帧动作形变…（每段动作每帧都算，5-15 分钟，别关页面）');
-    // 心跳（156 遗留）：长任务期间用户无从判断「在跑」还是「卡死」，每 30s 刷新耗时
     const t0 = Date.now();
     const hb = setInterval(() => show(`blender 跑逐帧动作形变…（已 ${Math.round((Date.now() - t0) / 60000)} 分 ${Math.round((Date.now() - t0) / 1000) % 60} 秒；5-15 分钟属正常，服务端日记 [serve] subproc 有起止）`), 30000);
     try {
@@ -2308,15 +1872,11 @@ if (apiOK) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ dir, path: p }) })).json();
       show(r.error ? '⚠ ' + r.error : `✓ ${r.rel}\n${r.note}`);
-      if (r.ok) { $('refartpath').value = ''; await refreshStat(); }   // R13-F7：原先把 force 响应丢掉，
-      // stat 是 const 快照 → a.art 永不重渲染，「登记成功但卡片还是没图」只能手动重载才见效
+      if (r.ok) { $('refartpath').value = ''; await refreshStat(); }
     } catch (e) { show('⚠ 请求失败：' + e); }
   };
 
   async function loadIntake() {
-    // 142/E3 结构化：flags=真风险、neutral=中性说明（白模零UV 等）、asset=归属目录——按资产分组，F7
-    // （155 F4）此前是全文唯一无 try 的 await 链：/api/intake 500 时直接抛，
-    // btnQuick 路径下连 #astatus 都不报错。
     let items;
     try {
       const r = await fetch('/api/intake');
@@ -2356,7 +1916,6 @@ if (apiOK) {
   }
   loadIntake();
 
-  // 194：锐评台账页的筛选控件（纯前端过滤，改筛选不重新取数；「重取台账」才清缓存）
   ['critCat', 'critTier', 'critStatus', 'critAsset', 'critOpen'].forEach(id => {
     const el = $(id); if (el) el.onchange = () => critRender();
   });
@@ -2368,8 +1927,6 @@ if (apiOK) {
   })();
   const crf = $('critRefresh');
   if (crf) crf.onclick = () => critFetch(true);
-  // 196：锐评工作区视图 tab（点击 + roving tabindex 方向键漫游，与 154 §六/形变页同口径）。
-  // 746：置灰视图已删；:not([disabled]) 留作将来门控视图的兜底。
   const cViewBtns = () => document.querySelectorAll('.ctabs button:not([disabled])');
   const roveCView = (from, dir) => {
     const bs = [...cViewBtns()];
@@ -2388,8 +1945,6 @@ if (apiOK) {
       else if (e.key === 'End') { e.preventDefault(); const bs = cViewBtns(); if (bs.length) { bs[bs.length - 1].focus(); setCView(bs[bs.length - 1].dataset.testid.replace('vw-crit-tab-', '')); } }
     };
   });
-  // 销账按钮 = 复制填好的 CLI 命令（界面不写台账，docs/141 红线④）。失败要出声（155 F2）。
-  // 事件委托到队列容器：critRender 每次重建 tbody，不挂逐行监听。
   const qv = $('cViewQueue');
   if (qv) qv.addEventListener('click', async e => {
     const btn = e.target.closest('.settle-btn');
@@ -2403,12 +1958,8 @@ if (apiOK) {
       vlog('crit-settle', false, err);
     }
   });
-  // 对账结果挂到 window（与 __dTabAudit 同口径，走查脚本/人工一句话读到，不弹窗打扰）
   window.__cTabAudit = auditCritTabs();
 
-  /* ---- 资产总览 pane（status.json 机读直出）+ topbar 徽章/选择器 + 抽屉 + 底栏 ----
-     R13-F7：这块原先是「一次性渲染」——stat 是 const 快照，写完数据只能整页 reload。
-     现在 renderOverview() 可重入：登记立绘 / 新建资产 / ⟳ 之后就地重画。 */
   const ag = $('assetGrid');
   const findAsset = dir => (stat?.assets || []).find(a => a.dir === dir);
   const shrink = s => { s = s.replace('千恋万花-', '').replace('永不枯萎的世界与终焉之花-', '');
@@ -2430,12 +1981,10 @@ if (apiOK) {
       _svcMeta = ''; paintStamp(null);
       return;
     }
-    // 服务版本露出（R13-F10）：status/viewer 全量进 _svcMeta，由 paintStamp 挂到 badge 的 title
     const v = stat.viewer;
     _svcMeta = 'status @ ' + String(stat.generated).slice(5, 19)
       + (v ? ` ｜ viewer ${v.sha} @ ${when(v.started)}` : '');
     paintStamp(null);   // 概览页无页级缓存读数，badge 露 status 时刻
-    // 黄红报警的**分类计数**：光给「黄 39」没人知道去哪看，code tally 指到 CLI/卡片明细
     const tally = {};
     for (const a of stat.assets) for (const f of a.flags || [])
       if (f.level !== 'red') tally[f.code] = (tally[f.code] || 0) + 1;
@@ -2446,7 +1995,6 @@ if (apiOK) {
       (tallyTxt ? ` <span style="color:var(--dim);font-size:11px">（${esc(tallyTxt)}，明细见卡片报警条 / run.py status）</span>` : '') +
       ` ｜ status.json ${esc(stat.generated)}` +
       (v && v.sha !== undefined ? ` ｜ 服务 ${esc(v.sha)}` : '') +
-      // 后端 docs/156 B3 已发 status_stale，此前没人读它：刷新失败时页面看着像刚刷过
       (stat.status_stale ? '<br><span class="warn">⚠ 本轮 status 刷新失败/超时，下面全是旧读数（手动跑 python _rigcheck\\run.py status 看原因）</span>' : '') +
       ((stat.md_dangling || []).length
         ? `<br><span class="warn">⚠ 文档悬空引用 ${stat.md_dangling.length} 处（run.py status 可看明细）</span>` : '');
@@ -2455,20 +2003,13 @@ if (apiOK) {
       const glb = a.files?.glb?.exists ? `GLB ${a.files.glb.mb}MB` : 'GLB 缺';
       const meta = `${a.tri ? a.tri.toLocaleString()+' tri' : ''}${a.joints ? ' · '+a.joints+' joints' : ''}\n${glb}${a.known_limits_n ? ' · known_limits ' + a.known_limits_n : ''}`;
       const acts = (a.actions || []).join('\n');
-      // 「缺陷定位」只认同资产的 defect 读数（R13-F3），overlay/体检读数不进
       const hit = matchAssetDefect(a, 'defect_');
       const tok = (a.asset_id || '').split('_')[0];      // congyu_tripo → congyu
       const shot = (stat.shots_dirs || []).find(s => s.includes(tok) || s.includes((a.dir || '').split('-').pop()));
-      // 富化字段（deform_summary/anim_summary/known_limits/reasons/versions）自 2026-11-30
-      // 起由 status_scan 直接写进 status.json（R13-F6 单一真源），viewer 不再二次注入
       const ds = a.deform_summary;
-      // R12-F4 + R13-F6：mm 与超线边数成对读——只给峰值会被单点最大值骗
       const gateTag = ds ? ` / gate <b>${a.gate_mm ?? '?'}</b>mm` : '';
-      // 180：真值（manifest 固化的 over_total）优先；存量没重跑 manifest 时退「最坏5姿态合计」并标明，不冒充总数
       const ov = deformOver(ds);
       const overTag = ov ? ` · 超线边 <b>${ov.n.toLocaleString()}</b>${ov.total ? '' : '<span class="warn">（最坏5姿态合计·未固化真值）</span>'}` : '';
-      // 12-01 同族修正：「形变最坏」用 peak_*（all_poses 按 max_mm 取），不是 worst[0]（按超线边
-      // 排序截断的首条）——两者在 8 件里有 7 件不同，芳乃差 2.15 倍且归因骨都不一样。
       const pk = deformPeak(ds);
       const olp = overLinePoses(ds);
       const peakTag = pk ? ` · 峰值 <b>${esc(pk.bone)}</b> <b>${pk.mm}</b>mm`
@@ -2477,8 +2018,6 @@ if (apiOK) {
         ? ` · 撕边最多 ${esc(ds.worst_bone)} <span title="worst[0]：按超线边数排序的首条，不是峰值">${ds.worst_mm}mm</span>` : '';
       const olpTag = olp ? ` · 超线姿态 <b>${olp.n}</b>/${olp.m}<span style="color:var(--dim)">（${olp.pct}%）</span>` : '';
       const dsum = ds ? `<div class="dsum">形变 <b>${ds.poses_run}</b> 跑${peakTag}${edgeTag}${overTag}${olpTag}${gateTag}${pk && a.gate_mm ? `（${pk.mm > a.gate_mm ? '⌈' : '✓'}${(pk.mm / a.gate_mm).toFixed(1)}× gate）` : ''}</div>` : '';
-      // 报警进卡片（12-01）：flags 决定 run.py status 的退出码，原先只到 CLI，
-      // 卡片却一脸干净地显示冻结读数——「该说不说」的显示缺口。
       const aflags = [...flagsBy(a, 'red'), ...flagsBy(a, 'yellow')];
       const flagTags = aflags.length ? `<div class="aflags" data-testid="vw-asset-flag-row" role="list">`
         + aflags.map(f => `<span role="listitem" class="flag ${f.level}" title="${esc(f.msg)}">`
@@ -2525,7 +2064,6 @@ if (apiOK) {
       </div>`;
     };
     ag.innerHTML = stat.assets.map(cardOf).join('');
-    // 卡片按钮走事件绑定（R13-F9：内联 onclick + 拼路径转义是两套坑，data-* 一份就够）
     ag.querySelectorAll('[data-p]').forEach(b => b.onclick = () => postPath(b));
     ag.querySelectorAll('[data-refimg]').forEach(b => b.onclick = () => openRefImg(b.dataset.refimg));
     ag.querySelectorAll('[data-variant]').forEach(b => b.onclick = () => {
@@ -2537,7 +2075,6 @@ if (apiOK) {
       gotoDefect(b.dataset.d, b.dataset.dir);
     });
     ag.querySelectorAll('.acard').forEach(c => c.onclick = () => setAsset(c.dataset.dir, null));
-    // 右栏抽屉：缩略图网格，点选 = 选中资产（底栏/全局选择器联动；有 defect 数据则载入）
     $('drawerGrid').innerHTML = stat.assets.map(a => {
       const tok = (a.asset_id || '').split('_')[0];
       const shot = (stat.shots_dirs || []).find(s => s.includes(tok) || s.includes((a.dir || '').split('-').pop()));
@@ -2546,8 +2083,6 @@ if (apiOK) {
         <div><div class="dname">${esc(a.dir)}</div><div class="dmeta">${statusLabel(a.status)} · ${a.tri ? a.tri.toLocaleString() + ' tri' : '面数未知'}</div></div>
         <div class="dstage">S${a.pointer ?? '—'}</div></div>`;
     }).join('');
-    // 全局资产选择器
-    // 198：资产下拉只显示资产名——S4/状态由顶栏徽章单点承载，别在下拉、徽章、底栏各写一遍
     $('gasset').innerHTML = '<option>— 选择资产 —</option>' +
       stat.assets.map(a => `<option value="${esc(a.dir)}">${esc(a.dir)}</option>`).join('');
     $('drawerGrid').querySelectorAll('.ditem').forEach(d =>
@@ -2562,7 +2097,6 @@ if (apiOK) {
     const search = $('drawerSearch');
     if (search && !search.dataset.bound) {
       search.dataset.bound = '1';
-      // R14：150ms 防抖——逐键全量扫 .ditem 在 IME 组合过程里尤其浪费
       let _sq = 0;
       search.oninput = () => {
         clearTimeout(_sq);
@@ -2579,21 +2113,11 @@ if (apiOK) {
   setAsset = (dir, jump) => {
     curAsset = findAsset(dir);
     if (!curAsset) return;
-    // 次级维度（159）：换资产复位到该资产的第一套服装 / 第一生成源（深链参数优先）。
-    // 12-04：服装初值必须落在**有可见生成源**的那套上——asset.json 的 files.primary_outfit
-    // 可能是历史死值（丛雨=常服，但 5 个 generation 全是和服/居家服/校服/神刀服），
-    // 直接取 outfits[0] → visibleGens() 空 → curGen=null → renderVariant 把全库 19 卡铺出来。
-    // 首次初始化读冻结深链 Q_INIT（见模块顶）：syncUrl 在首屏渲染期会重建 q，
-    // 原始 ?outfit=/?gen= 已丢，读 q 会让 S3.5 卡默认落点顶掉显式深链。
-    // 首次之后读 q——用户手动切换/换资产要按当前 URL 走，不能被初始深链钉死。
     const _srcQ = _setAssetFirstCall ? Q_INIT : q;
     _setAssetFirstCall = false;
     const oStmt = _srcQ.get('outfit'), gStmt = _srcQ.get('gen');
     const allOutfits = curAsset.outfits || [];
     const pickOutfit = allOutfits.some(o => o.name === oStmt) ? oStmt : null;
-    // 12-04：无深链时优先落 S3.5 卡登记的服装（status_scan 已按 outfits 校验后带出 s35_outfit）。
-    // 卡是贴图观感归属的权威；默认落错服装会让 S3.5 tab 永远只剩一句「切到 X」，12 项登记全看不到。
-    // 前端再校验一次合法性与可见生成源——手写卡的死值不能复现常服那个坑（curGen=null → 全铺）。
     const s35Name = curAsset.s35_outfit;
     const s35Pick = !pickOutfit && s35Name
       && allOutfits.some(o => o.name === s35Name)
@@ -2601,7 +2125,6 @@ if (apiOK) {
     curOutfit = pickOutfit || s35Pick
       || allOutfits.find(o => visibleGensFor(curAsset, o.name).length)?.name
       || allOutfits[0]?.name || null;
-    // docs/713：深链的 gen 必须在该服装可见源里；否则回退到第一个可见源。
     const vg = visibleGens();
     curGen = vg.some(g => g.name === gStmt) ? gStmt : (vg[0]?.name || null);
     _vActiveObj = null;   // 换资产清 3D 直显缓存，防止旧资产 obj 名 + 新 dir 重开（串数据，R28 实测）
@@ -2624,31 +2147,23 @@ if (apiOK) {
       TABFN[curTab]?.();
     }
     if (jump === 'reload') {
-      // 换资产不换读数：gate 口径跟着资产走 → 热力色/比值/姿态列表都要按新 gate 重铺（R13-F4/F7）
       recomputeGate(); applyData(); renderStats(); syncUrl({ dir });
     }
-    // 换资产无论哪条分支都要刷快照（208）：jump='defect' 走 switchData 内部已 emit，这里再刷一次无害；
-    // jump=null/reload 分支此前完全不刷 → 脚本读 window.__viewerState 拿到的是上一个资产的归属。
     emitStateHook();
   };
   $('gasset').onchange = e => setAsset(e.target.value, 'reload');
-  bindDimPicker();   // 次级维度选择器（159）：服装/生成源切换
-  // URL 带 asset 参数（刷新/跳转后恢复底栏上下文）；tab 参数恢复阶段轴位置（138 教训：切页不丢状态）
+  bindDimPicker();
   renderOverview();
   const preDir = q.get('asset');
-  // 深链只带 asset+tab=defect（没有 ?data=）时，等价于点了一次「形变」rail：自动挑本资产匹配到的读数
   if (preDir && findAsset(preDir)) setAsset(preDir,
     !DATA && q.get('tab') === 'defect' ? 'defect' : null);
   const startTab = startTabFromUrl() || 'overview';
   if (PANESET.includes(startTab)) {
     showPane(startTab);
     if (startTab === 'ledger') ledTab(['assets', 'intake', 'src', 'crit', 'help'].includes(q.get('sec'))
-      ? q.get('sec') : ledSec);   // 194：?tab=ledger&sec=crit 深链直达锐评台账
+      ? q.get('sec') : ledSec);
     else if (startTab === 'defect') renderStats();
     else TABFN[startTab]?.();
-    // 161/162：深链 ?vtab=3d/quad/data/parts（含旧 ?tab=part）必须同步整套 UI 状态：
-    // 只设 vTab 变量不够 —— tab 高亮、view hidden、视口借还都由 setVariantTab 统一管。
-    // quadOn 在模块末尾才用 let 声明，启动同步阶段直接调会踩 TDZ；延到脚本跑完再切。
     if (startTab === 'variant' && vTab !== 'overview') {
       const target = vTab;
       setTimeout(() => setVariantTab(target), 0);
@@ -2658,7 +2173,6 @@ if (apiOK) {
     if (dir && findAsset(dir)) setAsset(dir, null);
     return switchData(f, { tab: 'defect' });
   };
-  // 立绘缩略图点击 → 进该角色的参考图页（设计意图整页视图），不换 3D 数据
   openRefImg = (dir) => {
     if (findAsset(dir)) setAsset(dir, null);
     showPane('refimg');
@@ -2679,8 +2193,6 @@ if (apiOK) {
     $('btnQuick').click();
   };
 
-  // ⟳ = 重取 status + datasources + intake、清前端缓存、就地重画（R13-F7/F8：
-  // 原先 const stat 不能改写，只能 location.reload() 把整个 THREE 场景和数 MB json 重来一遍）
   async function refreshStat() {
     $('btnRailRefresh').disabled = true;
     $('btnRailRefresh').textContent = '⟳…';
@@ -2688,9 +2200,6 @@ if (apiOK) {
       stat = await (await fetch('/api/status?force=1')).json();
       await metasFresh();
       clearCaches();
-      // 统一刷新出口：clearCaches 只清前端 fetch 缓存表，critData 是模块私有内存态，
-      // 不清它 → critRender 见 critData 还在就直接用旧对象，⟳ 在锐评页点了没反应。
-      // 与 renderUVPane 的「R14 失败响应不进缓存」同一条纪律：内存态必须跟缓存一起失效。
       if (ledSec === 'crit' || curTab === 'ledger') critPanel.resetCrit();
       const g0 = gate;
       recomputeGate();
@@ -2698,9 +2207,7 @@ if (apiOK) {
       if (g0 !== gate) applyData();   // 只有阈值真变了才重铺热力色/姿态列表（省一次数 MB 重建）
       renderStats();
       if (curTab !== 'defect') TABFN[curTab]?.();
-      // TABFN 没有 ledger 项：台账页（含锐评子页）此前完全不在 ⟳ 的重画范围里。
       if (curTab === 'ledger' && ledSec === 'crit') await critFetch(true);
-      // 任何刷新出口都要刷新结构化快照——脚本读 window.__viewerState 才不会拿到刷新前的旧资产/旧 gate。
       emitState();
     } catch (e) {
       $('astatus').textContent = '⚠ 刷新失败：' + e;
@@ -2710,12 +2217,10 @@ if (apiOK) {
     }
   }
   $('btnRailRefresh').onclick = refreshStat;
-  // F10：抽屉「＋新建」表单 → POST /api/new-asset → 直跳素材页
   const newForm = $('newForm');
   $('btnNew').onclick = () => {
     const open = newForm.style.display !== 'block';
     newForm.style.display = open ? 'block' : '';
-    // 12-04：素材页表单在参考图下方，展开后把焦点与视图带到首个字段（读屏与滚动双收益）
     if (open) $('newName')?.focus();
   };
   $('btnNewCancel').onclick = () => { newForm.style.display = ''; $('newMsg').textContent = '按 new_asset.py 在仓库根建：参考图槽位 + obj原始模型 + 绑定成品 + .work + 说明.md(S0)。计划字段回填进说明.md。不建 asset.json。'; };
@@ -2732,8 +2237,6 @@ if (apiOK) {
     if (r.error || !r.ok) return $('newMsg').textContent = '⚠ ' + (r.log || r.error || '创建失败');
     $('newMsg').textContent = '✓ 已建 ' + r.dir + '\n直跳素材页…';
     newForm.style.display = '';
-    // /api/new-asset 里后端已经跑过 run.py status，这里只需带 asset 导航；
-    // 原先 force 拉一次 status 再 location.reload()——导航本身就会重载，两句是竞态（R13-F7）
     setAsset(r.dir, null);
     showPane('refimg');
     syncUrl({ dir: r.dir, tab: 'refimg' });
@@ -2744,16 +2247,13 @@ if (apiOK) {
   $('astatus').textContent = '裸 http.server 模式：仅缺陷定位可用；正式启动请用 python _rigcheck\\run.py serve';
 }
 
-/* ---------- 无障碍：键盘、焦点、ARIA 状态（154）——面板/抽屉域 → js/ui.js（拆分第五批）。
-   deps 注入：$（本文件选择器）、escapeTail（Escape 关抽屉后对 $tip 兜底关闭，$tip 是本文件状态）。
-   工厂调用即执行「抽屉默认收起」，与原内联顺序一致。203：检查器 tab 已删，无 selectPanel。 ---------- */
+/* 键盘、焦点、ARIA 状态；面板与抽屉的细节在 js/ui.js。 */
 const ui = createUi({ $, escapeTail: e => {
     const t = $('tip');
     if (t && t.style.display === 'block') { t.style.display = 'none'; e.preventDefault(); }
   } });
 const { setDrawer, openPanel, togglePanel, focusablesIn } = ui;
 
-// 阶段轴方向键：上下/左右在页之间移动，Home/End 到首尾
 $('rail').addEventListener('keydown', e => {
   if (!['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft', 'Home', 'End'].includes(e.key)) return;
   const btns = [...$('rail').querySelectorAll('button[data-tab]')];
@@ -2768,7 +2268,6 @@ $('rail').addEventListener('keydown', e => {
   btns[j].focus();
 });
 
-// 姿态列表（listbox）方向键：上下换选中项，Home/End 到首尾
 $('list').addEventListener('keydown', e => {
   if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
   const items = [...$('list').children];
@@ -2784,13 +2283,10 @@ $('list').addEventListener('keydown', e => {
   selectPose(j);
 });
 
-// 变体页 tablist 方向键：←→在 5 个视图 tab 间漫游（154 §六：role=tab 按 APG 要支持方向键）
-// roving tabindex：只有选中 tab tabindex=0，焦点进 tablist 即落在当前 tab 上
 (function vtabKeys() {
-  const tl = $('vTabs');   // 164：只管变体页（形变页 #dTabs 走自己的 dTabKeys）
+  const tl = $('vTabs');
   if (!tl) return;
   tl.addEventListener('keydown', e => {
-    // 门控禁用的 tab 不参与漫游（disabled 按钮 focus 不到，跳过免得方向键卡死）
     const ids = V_TAB_SPECS.filter(s => !$(s.id)?.disabled).map(s => s.id);
     const btns = ids.map(id => $(id)).filter(Boolean);
     if (!btns.length) return;
@@ -2809,7 +2305,7 @@ $('list').addEventListener('keydown', e => {
   });
 })();
 
-/* ---------- 调色：mm/gate 比值 → 颜色（对数标尺，1×黄 8×紫）。STOPS → js/configs.js（拆分第四批） ---------- */
+/* 颜色按形变倍数取对数：1 倍黄、8 倍紫，色标在 configs.js。 */
 function sevColor(mm) {
   const r = Math.max(1, mm / gate);
   const t = Math.min(1, Math.log2(r) / 3);
@@ -2827,14 +2323,10 @@ function sevColor(mm) {
 
 function recomputeGate() {
   const a = gateAsset();
-  // 166：读数自带 gate 优先——页面上所有 ×gate 比率除的是这份读数自己的边增量，
-  // 分母必须同源。资产优先时，数据源里「其他资产」那几份会拿 A 的身高去除 B 的数，错得看不出来。
   gate = D.gate_mm || a?.gate_mm || 9;
   gateSrc = D.gate_mm ? '当前 defect json' : (a?.gate_mm ? '资产指针件' : '缺省');
 }
 
-/* 统一释放：几何 + 逐次新建的材质。matClay/matHeat 是模块级常驻材质（换读数复用），
-   不能跟着数据对象一起销毁——否则下一次 applyData 拿到的是已释放材质（160 P7）。 */
 function disposeObj(o) {
   if (!o) return;
   o.geometry?.dispose();
@@ -2857,7 +2349,7 @@ function dropDataObjects() {
   susAttr = flagsAttr = bandAttr = null;
 }
 
-/* ---------- 叠加层构建（超线边 / 接缝）---------- */
+/* 叠加层：超线边画线、接缝画点，需要时才建。 */
 function rebuildOverlay() {
   for (const l of [defLines, seamLines, seamPoints]) if (l) { scene.remove(l); disposeObj(l); }
   defLines = seamLines = seamPoints = null;
@@ -2869,7 +2361,6 @@ function rebuildOverlay() {
     if (!recs.length) return null;
     const p = new Float32Array(recs.length * 6), c = new Float32Array(recs.length * 6);
     recs.forEach((r, i) => {
-      // 端点位置取 linePosArr（变形层开时跟随快照，顶点序与 rest 同源，索引通用）
       for (let k = 0; k < 3; k++) {
         p[i * 6 + k] = linePosArr[r.a * 3 + k]; p[i * 6 + 3 + k] = linePosArr[r.b * 3 + k];
       }
@@ -2881,8 +2372,6 @@ function rebuildOverlay() {
     g.setAttribute('color', new THREE.BufferAttribute(c, 3));
     return new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: .95 }));
   };
-  // 154：跨件接缝画成点——原先两种接缝都是实线、只差一个相近的暖色，
-  // 色觉障碍或低对比屏幕下分不出「可见裂口」与「可能被盖住的错位」。形状是冗余编码。
   const mkPts = (recs, colorFn) => {
     if (!recs.length) return null;
     const p = new Float32Array(recs.length * 6), c = new Float32Array(recs.length * 6);
@@ -2905,7 +2394,6 @@ function rebuildOverlay() {
     r => new THREE.Color(0xff5d5d).multiplyScalar(r.mm > gate ? 1 : .45));
   seamPoints = mkPts(seams.filter(r => !r.same),
     r => new THREE.Color(0xffa63f).multiplyScalar(r.mm > gate ? 1 : .45));
-  // 开关要真的管住图层：原先只重建成什么样、从不读 tDef/tSeam，取消勾选仍全画（__V.counts 的 visible 恒 true）
   if (defLines) { defLines.visible = $('tDef').checked; scene.add(defLines); }
   if (seamLines) { seamLines.visible = $('tSeam').checked; scene.add(seamLines); }
   if (seamPoints) { seamPoints.visible = $('tSeam').checked; scene.add(seamPoints); }
@@ -2913,9 +2401,6 @@ function rebuildOverlay() {
 
 function setPosed(i) {
   if (posedGeo && posedAttr && i >= 0 && i < D.poses.length && D.poses[i].posed_positions) {
-    // R14：每个姿态的摊平只做一次（挂在姿态对象上，随读数生命周期存亡）；
-    // 之后选姿态 = 拷进 posedAttr 专用缓冲 + needsUpdate，不再新建 BufferAttribute，
-    // 也绝不写 posAttr（那是 mesh/wire 共享的 rest 缓冲，写穿即污染全场景几何）。
     let pa = D.poses[i]._posedF32;
     if (!pa) pa = D.poses[i]._posedF32 = new Float32Array(D.poses[i].posed_positions.flat());
     posedAttr.array.set(pa);
@@ -2932,15 +2417,11 @@ function setPosed(i) {
 
 function applySurface() {
   if (!mesh) return;
-  // P1 面积预算：这份读数只有一种有意义的着色（壳面积份额），不让 vMode/dmode 插手——
-  // 两个着色状态机都作用于形变/OBJ 白模，套到面积图上只会让人以为颜色是别的判据。
   if (whiteStageActive() && D.generated_kind === 'area3d' && area3dAttr) {
     geo.setAttribute('color', area3dAttr);
     mesh.material = matHeat;
     return;
   }
-  // 162：白模单版页走独立 vMode 单选，和形变页 t* 完全解耦。
-  // 旧代码两个开关都勾时 sus 静默覆盖 comp，UI 却显示两个都亮 —— 现在必须显式选一种。
   if (whiteStageActive() && D.generated_kind === 'obj_three') {
     const attr = vMode === 'comp' ? compAttr
                : vMode === 'sus' ? susAttr
@@ -2953,8 +2434,6 @@ function applySurface() {
     uv2dSync();
     return;
   }
-  // 744：形变页着色按 dmode 单选分发（不再读 tHeat/tComp/tSus 三个复选框——互斥改显式单选，
-  // comp/sus 无数据时 effDMode 回落 heat）。白模单版页仍走 vMode，两者互不越界。
   const eff = effDMode();
   const attr = eff === 'sus' ? susAttr
              : eff === 'comp' ? compAttr
@@ -2964,15 +2443,9 @@ function applySurface() {
   uv2dSync();
 }
 
-/* ---------- 2026-12-04：2D UV 岛 ↔ 3D 面联动（仅 UV 密度模式）----------
-   底图 + 空间网格缓存：4 万面只画一次，hover 只重贴底图 + 描一个三角。
-   3D 高亮用独立临时 mesh，不碰主 geo 顶点色（切模式/拾取互不污染）。
-   var 声明避免 applySurface 早期调用撞 let 的 TDZ。 */
+/* UV 密度模式下，2D 岛与 3D 面互相高亮。 */
 var uv2dBase = null, uv2dGrid = null, uv2dKey = '', uv2dHover = -1, uv2dHiMesh = null;
 const UV2D_N = 32;
-// 2026-12-04 对比度：obj_three 的 log 归一按「8× 差铺满刻度」设计，但真实件多落在 p05=0.27~p95=0.64，
-// 直接铺色 77% 的面挤在青绿中段。这里按当前件的 p05/p95 拉伸到 0..1（超出钳制），
-// 3D 顶点色与 2D 岛图共用同一映射；数据本身不动，仍是「偏离中位」的如实相对判据。
 var uv2dRange = null;
 function uv2dStretch(t) {
   if (!uv2dRange) return t;
@@ -2982,7 +2455,6 @@ function uv2dStretch(t) {
 function uv2dComputeRange() {
   const a = Array.isArray(D.uv_density) ? D.uv_density : null;
   if (!a || a.length < 100) { uv2dRange = null; return; }
-  // 步长采样：4 万顶点取 1/16 即 2500 个，足够估分位；排序一次 O(n log n) 可接受
   const s = [];
   for (let i = 0; i < a.length; i += 16) s.push(a[i]);
   s.sort((x, y) => x - y);
@@ -3015,7 +2487,6 @@ function uv2dEnsureBase() {
   uv2dGrid = new Map();
   const tri = D.triangles, uvs = D.uvs, den = D.uv_density;
   for (let f = 0; f < tri.length; f += 3) {
-    // uvs 是 [[u,v],...] 嵌套数组（obj_three 的 schema），不是扁平 [u,v,u,v,...]
     const p0 = uvs[tri[f]], p1 = uvs[tri[f + 1]], p2 = uvs[tri[f + 2]];
     if (!p0 || !p1 || !p2) continue;
     const u0 = p0[0], v0 = p0[1], u1 = p1[0], v1 = p1[1], u2 = p2[0], v2 = p2[1];
@@ -3117,7 +2588,6 @@ function uv2dSync() {
   }
 }
 
-/* 复选框 → 图层状态：换数据后按当前勾选重铺一遍（初始态即 index.html 的默认值） */
 function applyToggles() {
   if (mesh) mesh.visible = $('tMesh').checked;
   if (wire) wire.visible = $('tWire').checked;
@@ -3125,28 +2595,23 @@ function applyToggles() {
   if (posed) posed.visible = $('tPosed').checked && canPosed;
   setPosed(posed && posed.visible && D.poses[selPose]?.posed_positions ? selPose : -1);
   applySurface();
-  renderDefLegend();   // 744：换数据 / 切 stage 时叠层与回落态可能变，图例随全量重铺
+  renderDefLegend();
 }
 
-/* ---------- 姿态选中（点击与键盘共用一条路径，154）---------- */
+/* 点列表和敲键盘走同一条选中路径。 */
 function selectPose(i) {
   const p = D.poses[i];
   if (!p) return;
   selPose = i; markSel();
-  renderPoseBar();          // 163：3D 视口左下常驻「当前姿态 / mm / 主骨」，不用回头看左栏
-  // 166：「点一行 → 对准最坏边」的前提是只画这一姿态。并集开着，最坏边埋在 13 个姿态的 5,200 条线里，
-  //       定位承诺被自己的默认值拆台 → 选姿态即退出并集（想看并集仍可显式勾「全部姿态」）。
+  renderPoseBar();
   if ($('tAll').checked) $('tAll').checked = false;
   rebuildOverlay();
   focusWorst(p);
-  // 变形形态层跟随选中姿态（无快照退 rest，不画错形）
   if ($('tPosed').checked) { setPosed(p.posed_positions ? i : -1); rebuildOverlay(); }
-  // 152：姿态进 URL（AI 可直接落到指定姿态），快照由 syncUrl 统一刷新（208）
   syncUrl();
 }
 
-/* ---------- 画布的可读描述（154）----------
-   <canvas> 没有可读文本 → 给它一句人话：读屏能知道现在在看哪件、哪个读数、哪个姿态。 */
+/* 给读屏软件一句话描述当前 3D 画面。 */
 function updateCanvasLabel() {
   const cv = $('c');
   if (!cv) return;
@@ -3163,15 +2628,11 @@ function updateCanvasLabel() {
   cv.setAttribute('aria-label', bits.join('；'));
 }
 
-/* ---------- 姿态列表（换数据要重画，选中态归零） ---------- */
+/* 换数据要重画姿态列表，选中回到第一个。 */
 let poseQ = '', poseOverOnly = false;
 function renderPoseList() {
   const list = $('list');
   list.innerHTML = '';
-  // 746：与概览榜单同口径按 max_mm 降序——概览点第一行（最坏）进 3D 后，最坏也该在第一行。
-  // 显示顺序不影响口径：data-pose-index / onclick / URL 仍用 D.poses 原始下标。
-  // 12-06：排序/分档/行字段已外移到 js/pose_rows.js（docs/1021），这里只留 DOM 装配——
-  // 阈值边界由 pose_rows.test.mjs 钉住，改档位不用再开浏览器肉眼对齐。
   const q = poseQ.trim().toLowerCase();
   let shown = 0;
   for (const { p, i } of poseOrder(D.poses)) {
@@ -3183,7 +2644,7 @@ function renderPoseList() {
     div.className = 'pose';
     div.setAttribute('data-testid', 'vw-pose-item');   // 152/AI 契约：条目可寻址（下标在 data-pose-index）
     div.dataset.poseIndex = String(i);
-    div.setAttribute('role', 'option');            // 154：#list 是 listbox，条目是 option
+    div.setAttribute('role', 'option');
     div.setAttribute('aria-selected', 'false');
     div.tabIndex = -1;                             // 漫游 tabindex：只有选中项能 Tab 到
     const topBone = row.topBone ? ` · 主骨 ${boneName(row.topBone)}` : '';
@@ -3193,7 +2654,6 @@ function renderPoseList() {
     div.dataset.poseOver = String(row.over);
     div.dataset.poseLabel = poseLabel(p);
     div.onclick = () => selectPose(i);
-    // 154：div 也能用键盘——Enter/空格等同点击
     div.onkeydown = e => {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectPose(i); }
     };
@@ -3209,21 +2669,16 @@ $('poseSearch')?.addEventListener('input', e => { poseQ = e.target.value; render
 $('poseOverOnly')?.addEventListener('change', e => { poseOverOnly = e.target.checked; renderPoseList(); });
 
 function markSel() {
-  // 746：列表按 max_mm 排序后 DOM 顺序 ≠ 原始下标，选中态认 data-pose-index（探针/URL 口径）
   [...$('list').children].forEach(el => {
     if (!el.dataset.poseIndex) return;   // 空态提示不是姿态项
     const on = Number(el.dataset.poseIndex) === selPose;
     el.classList.toggle('sel', on);
-    el.setAttribute('aria-selected', on ? 'true' : 'false');   // 154：选中态不只靠底色
+    el.setAttribute('aria-selected', on ? 'true' : 'false');
     el.tabIndex = on ? 0 : -1;                                  // 漫游 tabindex
   });
 }
 
-/* ---------- 超线边读数（文本出口，152/AI 契约）----------
-   形变超线边与接缝原先只画在 <canvas> 里——像素，脚本读不到，AI 只能人眼看图。
-   这里把同一批 allRecords 摊成纯文本表格（姿态/类型/mm/×gate/顶点/主导骨），
-   数值一个不重算，只换呈现：探针仍是唯一出处。
-   口径同 004/104：主指标 = 边长绝对增量 mm，gate = 身高 × 0.9%。 */
+/* 超线边读数有文本出口，脚本可以直接读。 */
 const EDGE_LIMIT = 400;   // 表里最多列多少行（每行 8 列；全量可能几万行，列前 N 条并写明）
 const EDGE_FILTER_IDS = ['fPose', 'fSeam', 'fCross'];
 function edgeFilters() {
@@ -3231,9 +2686,6 @@ function edgeFilters() {
   for (const id of EDGE_FILTER_IDS) o[id] = !!$(id)?.checked;
   return o;
 }
-/* 166：导出器每姿态只给「按 mm 降序的前 N 条」（defect_export.py --top-edges / --top-seam）。
-   所以样本条数**不是**超线边总数——真实总数在 poses[].over 里（探针在截断之前数的）。
-   旧表头直接把样本数写成「超线边总数」，同一页与概览卡给出两个不同的数，且都不是真值。 */
 function edgeTotals() {
   const poses = D.poses || [];
   const overTrue = poses.reduce((s, p) => s + (p.over || 0), 0);
@@ -3245,8 +2697,6 @@ function edgeFiltered() {
   const f = edgeFilters();
   let rows = allRecords;
   if (f.fPose) rows = rows.filter(r => r.pose === D.poses[selPose]);
-  // 两个筛选显式 AND：勾「接缝」再勾「跨件」= 跨件接缝（跨件是接缝子集）。
-  // 原先 else-if 写法结果相同但「勾了接缝看着没生效」——语义写进代码，别靠读者推。
   if (f.fSeam) rows = rows.filter(r => r.type === 'seam');
   if (f.fCross) rows = rows.filter(r => r.type === 'seam' && !r.same);
   return rows;
@@ -3255,7 +2705,6 @@ function renderEdgeTable() {
   const box = $('edgeTable');
   if (!box) return;
   if (!allRecords.length) {
-    // 「没有记录」与「读了但一条没超线」分开说：干净读数不该被写成「没有形变/接缝记录」
     box.textContent = D.poses.length
       ? '本读数 0 条超线边（形变/接缝均未超线）——干净读数，或导出器未含接缝样本。'
       : '无超线边读数（本读数没有形变/接缝记录；结构模式读数需带 --poses 重出）。';
@@ -3285,7 +2734,6 @@ function renderEdgeTable() {
   const enote = `⚠ ${trunc}<b>最大值可信、条数不可信</b>——判「坏得多不多」看上面的真实总数，别按本表行数想。`
     + (isAnim ? `动作读数只导「有超线」的前若干帧，故真实总数是本读数已导 ${t.poseN} 帧之和，非全片。`
               : '每姿态超线接缝对数探针未导出，故接缝只有候选池与本姿态样本数。')
-    // 逐姿态计数相加＝「姿态×边」出现次数，同一根边在两个姿态各计一次
     + `真实总数按姿态独立计数，同一根边跨姿态重复计（≠不同边的条数）。`
     + `本表是诊断读数（defect_export），交付判词认 asset.json 的 known_limits / over_total 与 glb_probe——两者可分叉。`;
   const trs = shown.map(r => {
@@ -3309,13 +2757,11 @@ function frameCamera() {
   controls.target.copy(center);
 }
 
-/* ---------- UV 预览（142/E4：从 defect 浮层迁到「贴图UV」主屏；D1 豁免见 142 §四） ---------- */
+/* UV 预览从浮层搬到「贴图 UV」主屏。 */
 function drawUV() {
   const cv = document.getElementById('uvcv');
   if (!cv) return;
   const tex = (D.textures || []).find(t => t.img);
-  // R14：三角循环量级 = 面数，反复进「贴图UV」页不必每次重画——数据/贴图/UV 三者未变即跳过。
-  // 凭证在 applyData 开头作废；贴图加载失败时也作废（下次进页可重试，不把 error 态钉住）。
   const key = DATA + '|' + (tex ? tex.img : '') + '|' + ((D.uvs || []).length);
   if (key === uvDrawnKey) return;
   uvDrawnKey = key;
@@ -3324,8 +2770,6 @@ function drawUV() {
   const draw = (img) => {
     if (img) ctx.drawImage(img, 0, 0, cv.width, cv.height);
     if (!D.uvs || !D.uvs.length || !D.triangles) {
-      // 195b：空态别留一块黑布——这张画布读的是 defect 数据（不是 /api/uv 读数），
-      // 没载入时把「是什么、去哪载、UV 岛在哪看」写在画布上，别让人以为是加载失败。
       ctx.textAlign = 'center';
       ctx.fillStyle = 'rgba(160,178,200,.8)';
       ctx.font = '15px sans-serif';
@@ -3340,12 +2784,10 @@ function drawUV() {
     const comp = D.components && D.components.length === D.n_verts ? D.components : null;
     const gold = 0.618033988749895;
     const tri = D.triangles;
-    // 三角形量可能巨大, 画之前按 UV 边界剔除退化 (uva==0)
     ctx.lineWidth = 0.4;
     for (let t = 0; t < tri.length; t += 3) {
       const a = tri[t] * 2, b = tri[t+1] * 2, c = tri[t+2] * 2;
       const u0 = D.uvs[a], v0 = D.uvs[a+1], u1 = D.uvs[b], v1 = D.uvs[b+1], u2 = D.uvs[c], v2 = D.uvs[c+1];
-      // 退化三角减细：正确叉积判零面积，每 997 留 1 示意（原表达式第二项错 + 模条件反，2026-11-29 修）
       const area2 = (u1-u0)*(v2-v0) - (v1-v0)*(u2-u0);
       if (Math.abs(area2) < 1e-9 && t % 997 !== 0) continue;
       if (comp) {
@@ -3360,25 +2802,18 @@ function drawUV() {
     }
   };
   if (tex) {
-    // 贴图边长 2 的幂检查（mipmap 口径，014 教程）：metas 里已有 tex_dims，
-    // 这里原先为读一个字段再打一次 /api/datasources（每次进 UV 视图多一个 RTT）
     const m = (metas || []).find(x => x.file === DATA);
     const td = m?.tex_dims;
     $('uvtex').textContent = td ? `贴图 ${td.w}×${td.h}${td.pow2 ? '（2 的幂 ✓）' : '（⚠ 非 2 的幂，mipmap 不生效）'}` : '';
     const im = new Image();
     im.onload = () => draw(im);
     im.onerror = () => { uvDrawnKey = ''; draw(null); };
-    // 贴图外置为读数同目录边文件（2026-12-01）：按 JSON 自身 URL 解兄弟路径，不内联 base64
     im.src = DATA.replace(/[^/]*$/, '') + encodeURIComponent(tex.img);
   } else draw(null);
 }
 
-/* ---------- 换数据主入口（R13-F7）：拉 json → 重算口径 → 重建数据层 → 就地重画 ----------
-   152：全程 vlog 分步日记 + 总 try/catch。任一环节炸（applyData 几何/渲染、renderStats 文案、
-   renderSources 归属）都留栈——不再像本轮「点了没反应、数据其实已加载、但页没切过去」静默死。 */
+/* 换读数：拉数据、重算、重建数据层、就地重画；慢的旧请求直接丢弃。 */
 async function switchData(url, opts = {}) {
-  // next 提到 try 外：catch 里要用它报「失败在哪份数据」，放 try 内就是块级作用域，
-  // catch 读不到 → 数据加载失败时错误处理器自己抛 ReferenceError，原始错误被吞（2026-12-04 tsc 抓出）。
   const next = url || '';
   const seq = ++_switchSeq;
   try {
@@ -3388,13 +2823,11 @@ async function switchData(url, opts = {}) {
     cacheDel('defect', next);   // R14：同名重导 = 内容已更新，读数缓存必须作废再取
   }
   if (next === DATA && !opts.force) {
-    // 同一份读数重复点：只切页，不重拉数 MB json
     if (opts.tab) showPane(opts.tab);
     return;
   }
-  // 不先写 DATA：慢 A 晚到时 DATA 已被快 B 占用；先读，只有本次仍是
-  // 最新代次才提交 DATA/D 与整页。loadJson 内部同样用 seq 丢弃过期 D。
   const ok = await loadJson(next, seq);
+// 旧请求晚到就丢弃，避免把 A 的数据画到 B 上。
   if (seq !== _switchSeq || !ok) return;
   DATA = next;
   vlog('switchData.load ' + (next.split('/').pop() || next), !D.load_error, D.load_error);
@@ -3405,12 +2838,11 @@ async function switchData(url, opts = {}) {
   syncUrl(opts);
   if (opts.tab) showPane(opts.tab);
   console.log('[viewer] defect data:', DATA, (D.poses?.length || 0) + ' poses');   // 整包 D 数 MB，别灌控制台
-  emitState();   // 152：换读数后刷新结构化快照（脚本读 window.__viewerState）
+  emitState();
   vlog('switchData.done tab=' + (opts.tab || curTab), true);
   } catch (e) {
     if (seq !== _switchSeq) return;
     vlog('switchData FAILED at ' + (DATA || next), false, e);
-    // 数据层已加载就别白屏：至少把人切到 defect 页看 stats 里的错误说明
     if (opts.tab && !D.load_error) { try { showPane(opts.tab); } catch (_) {} }
   }
 }
@@ -3422,42 +2854,27 @@ function syncUrl(opts = {}) {
   if (dir) p.set('asset', dir);
   const tab = opts.tab ?? curTab;
   if (tab) p.set('tab', tab);
-  // 12-04：素材页内部 tab 进 URL —— ?tab=refimg&rtab=new 直达新建资产（默认 refs 不写）
   const _rt = curTab === 'refimg' ? pageTabs.active() : 'refs';
   if (_rt !== 'refs') p.set('rtab', _rt); else p.delete('rtab');
-  // 12-04：UV 页五 tab 进 URL —— ?tab=uv&utab=bridge 直达 S3.5 桥接（默认 read 不写）
   const _ut = curTab === 'uv' ? pageTabs.active() : 'read';
   if (_ut !== 'read') p.set('utab', _ut); else p.delete('utab');
-  // 161：变体页内部 tab 进 URL —— ?tab=variant&vtab=parts 可直接深链到分件预期
   if (curTab === 'variant' && vTab !== 'overview') p.set('vtab', vTab); else p.delete('vtab');
-  // 12-06：形变页三 tab 也进 URL —— ?tab=defect&dtab=3d 直达定位（默认概览不写）
   if (curTab === 'defect' && dTab !== 'overview') p.set('dtab', dTab); else p.delete('dtab');
-  // 194：台账子页也进 URL——?tab=ledger&sec=crit 直接深链锐评台账（脚本不必模拟点 tab）
   if (curTab === 'ledger' && ledSec !== 'assets') p.set('sec', ledSec); else p.delete('sec');
-  // 196：锐评工作区视图也进 URL——?tab=ledger&sec=crit&cview=queue 深链到指定视图
   if (curTab === 'ledger' && ledSec === 'crit' && critPanel.cViewKey() !== 'queue') p.set('cview', critPanel.cViewKey()); else p.delete('cview');
   if (curTab === 'variant' && vTab === '3d' && vMode !== 'sus') p.set('vmode', vMode); else p.delete('vmode');
-  // 次级维度（159）进 URL：多服装/多源资产深链可复现到具体归属。
   if (curOutfit && (curAsset?.outfits || []).length > 1) p.set('outfit', curOutfit); else p.delete('outfit');
   if (curGen && (curAsset?.generations || []).length > 1) p.set('gen', curGen); else p.delete('gen');
-  // 152/AI 契约：姿态与图层开关也进 URL —— 脚本可以「直接落到指定读数的指定姿态与图层」，
-  // 不用模拟点击。?off= 是**全部未勾选开关的快照**（不是增量），restore 时按快照重铺。
   if (D.poses.length) p.set('pose', String(selPose)); else p.delete('pose');
   const off = TOGGLE_IDS.filter(id => { const el = $(id); return el && !el.checked; });
   if (off.length) p.set('off', off.join(',')); else p.delete('off');
-  // 744：表面着色单选进 URL（与变体页 vmode 同范式；默认 clay 不写，省一截）
   if (dmode !== 'clay') p.set('dmode', dmode); else p.delete('dmode');
   history.replaceState(null, '', '?' + p.toString());
   q = new URLSearchParams(p);   // 深链判据（q）跟着 URL 走，别停在首次加载的参数上（URLSearchParams 没有 clear()）
-  // 208：syncUrl 是所有视图状态变更（切页/切 tab/切模式/切姿态/换归属）的唯一汇聚点，
-  // 快照在这里统一刷新一次——免得每个状态函数各写一遍 emitState 又漏掉几个。
-  // emitStateHook 是延迟绑定：初始化早期（emitState 尚未定义）调用是空操作，不会踩 TDZ。
   emitStateHook();
 }
 
-/* ---------- URL → 视图状态还原（152/AI 契约的另一半） ----------
-   姿态：?pose=N → 选中 D.poses[N]；越界/非整数 → 忽略（不猜）。
-   图层：?off=a,b → 全部开关先勾上，再把列出的关掉（快照语义，见 syncUrl 注释）。 */
+/* 链接里带视图状态，刷新或分享后回到同一屏。 */
 function restoreUrlState() {
   const p = q.get('pose');
   if (p !== null && p !== '') {
@@ -3471,12 +2888,11 @@ function restoreUrlState() {
       const el = $(id); if (el) el.checked = false;
     }
   }
-  // 744：?dmode= 深链还原表面着色（quiet=true 不触发 syncUrl 回写，避免 restore 阶段自我打架）
   const dm = q.get('dmode');
   if (dm && D_MODES.includes(dm)) setDMode(dm, true);
 }
 
-/* ---------- 快照网格 + 叠加层重建 ---------- */
+/* 姿态快照和叠加层一起重建，保证跟当前数据同源。 */
 function applyData() {
   dropDataObjects();
   uvDrawnKey = '';   // R14：换数据 = UV 预览的重绘凭证作废
@@ -3489,7 +2905,7 @@ function applyData() {
   uv2dKey = ''; uv2dBase = null; uv2dGrid = null; uv2dHover = -1; uv2dRange = null;
   if (uv2dHiMesh) { scene.remove(uv2dHiMesh); uv2dHiMesh.geometry.dispose(); uv2dHiMesh.material.dispose(); uv2dHiMesh = null; }
   selPose = 0; posedSrc = -1;
-  _d3dAutoFocused = false;   // 换读数/换资产后，下次进 3D tab 重新对准最坏姿态（163）
+  _d3dAutoFocused = false;
   if (!matClay) {
     matClay = new THREE.MeshStandardMaterial({ color: 0x9aa3ad, roughness: .85, metalness: 0, flatShading: true,
       side: THREE.DoubleSide,   // 生成件薄壳大量翻面（v1 载读 92 条绕向冲突边）：单面剔除=翅膀忽隐忽现，误判缺件
@@ -3499,18 +2915,15 @@ function applyData() {
       polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 });
   }
   if (!D.positions || !D.positions.length) {
-    // 非缺陷导出（体检/轮廓对照等 B 层读数）没有网格快照：清空视口，别留上一件的形
     pos = new Float32Array(0); linePosArr = null; posAttr = null; geo = null; heatAttr = null; posedAttr = null;
     allRecords = []; current = []; seamWorst = '—'; seamFull = false; seamWorstNote = '';
     $('list').innerHTML = '';
     $('edgeTable').textContent = '无超线边读数（本读数没有网格快照）。';
     $('tPosed').disabled = true;
-    // 744/745：着色单选组——无网格快照时 comp/sus 灰掉（素模/热力仍可）
     dmodeOff('comp', true); dmodeOff('sus', true);
     drawUV();
     return;
   }
-  /* positions/triangles 由探针导出，坐标 = glTF Y-up 世界系 */
   pos = new Float32Array(D.positions.flat());
   posAttr = new THREE.BufferAttribute(pos, 3);
   geo = new THREE.BufferGeometry();
@@ -3521,9 +2934,6 @@ function applyData() {
   center = geo.boundingBox.getCenter(new THREE.Vector3());
   radius = geo.boundingBox.getSize(new THREE.Vector3()).length() / 2;
 
-  // 顶点热力色（severity：导出姿态里的最大边长增量）
-  // P1 面积预算读数没有形变 severity（也不该假装「无超线」）；空数组让热力色走默认绿，
-  // 实际画面由 area3dAttr 的壳色覆盖，不会被当成判据读。
   const sevArr = D.severity || (D.generated_kind === 'area3d' ? new Array(D.n_verts).fill(0) : []);
   const heat = new Float32Array(sevArr.length * 3);
   for (let i = 0; i < sevArr.length; i++) {
@@ -3535,7 +2945,6 @@ function applyData() {
   mesh = new THREE.Mesh(geo, matClay);
   scene.add(mesh);
 
-  // 连通块着色（structure 模式主视图；碎块诊断 = 每块一色）
   if (D.components && D.components.length === D.n_verts) {
     const cc = new Float32Array(D.components.length * 3);
     const tmp = new THREE.Color();
@@ -3545,8 +2954,6 @@ function applyData() {
     }
     compAttr = new THREE.BufferAttribute(cc, 3);
   }
-  // 可疑件高亮（152，白模读数特有 D.suspect 0/1）：可疑 = 橙红、健康 = 深绿。
-  // 不是新指标——把 part_peek 已判的 suspect 布尔铺到顶点色，判据仍在探针。
   if (D.suspect && D.suspect.length === D.n_verts) {
     const sa = new Float32Array(D.suspect.length * 3);
     const cOk = new THREE.Color(0x3a5c46), cSus = new THREE.Color(SUS_COLOR);
@@ -3556,8 +2963,6 @@ function applyData() {
     }
     susAttr = new THREE.BufferAttribute(sa, 3);
   }
-  // 162：判据类别 / 高度带逐顶点色。数据由 obj_three 从 part_peek 已判字段映射，
-  // 这里只做「类别 → 颜色」的展示映射，零新增指标。
   const fillAttr = (arr, colorMap) => {
     if (!arr || arr.length !== D.n_verts) return null;
     const out = new Float32Array(arr.length * 3), tmp = new THREE.Color();
@@ -3567,15 +2972,9 @@ function applyData() {
     }
     return new THREE.BufferAttribute(out, 3);
   };
-  // 162：判据类别逐顶点色。**优先按 parts[].suspect 现算**：存量 three.json 里的 D.flags
-  // 是「首 token」旧口径（2026-12-01 前 obj_three 产出），直接铺色会与表格「处置」列判成两类
-  // （存量 2381 件实测分叉 15.2%，全落在「负体积 碎…」「薄壳 碎…」这种多判据件上）。
-  // 判据：parts 确实是 part_peek 的件清单（任一含 suspect 键）且有逐顶点件下标才重铺；
-  // 形变读数的 parts 是本页不认识的另一套结构，落到 else 走原 flags（没有就不显示图层，不假装健康）。
   let flagArr = D.flags;
   if (Array.isArray(D.parts) && D.parts.some(p => p && 'suspect' in p) &&
       Array.isArray(D.components) && D.components.length === D.n_verts) {
-    // vol_na 件（开壳/薄壳：体积判据不适用）若无别的判据，涂中性灰而非健康绿（docs/709）。
     const per = D.parts.map(p => {
       const c = flagCode((p && p.suspect) || '');
       return (c === 0 && p && p.vol_na) ? VOL_NA.code : c;
@@ -3588,9 +2987,6 @@ function applyData() {
   }
   flagsAttr = fillAttr(flagArr, FLAG_COLOR);
   bandAttr = fillAttr(D.bands, Object.fromEntries(BAND_COLOR.map((c, i) => [i, c])));
-  // 2026-12-04：OBJ 的逐顶点 UV 密度 → 连续色阶（蓝=摊薄/青=中位/橙=富余）。
-  // 数据来自 obj_three.uv_density（逐三角形 UV面积/3D面积 log 归一，非壳级统计），
-  // 无 vt 的件 / GLB 读数该数组为空 → 不建属性，下面灰掉 vmode 入口。
   if (Array.isArray(D.uv_density) && D.uv_density.length === D.n_verts) {
     uv2dComputeRange();   // 与 2D 岛图共用同一 p05~p95 拉伸区间
     const n = D.n_verts, ub = new Float32Array(n * 3), tmp = new THREE.Color();
@@ -3603,20 +2999,15 @@ function applyData() {
     }
     uvDensityAttr = new THREE.BufferAttribute(ub, 3);
   }
-  // P1 面积预算：壳色来自权威 area_budget JSON 的 _area_color（同一色阶函数出的 hex），
-  // 碎壳按 PNG 同款标红。不在这里重算份额——判据只有 CLI 那一份。
   if (D.generated_kind === 'area3d' && Array.isArray(D.vertex_shell) &&
       D.vertex_shell.length === D.n_verts && Array.isArray(D.shells)) {
     area3dAttr = new THREE.BufferAttribute(new Float32Array(D.n_verts * 3), 3);
     paintAreaShells();
   }
-  // 744/745：本读数没有连通块/可疑件逐顶点数据时灰掉对应 radio（外观走 label.off，effDMode 回落 heat，图例会注明）
   dmodeOff('comp', !compAttr);
   dmodeOff('sus', !susAttr);
-  // 白模页已无 UV 密度按钮；UV 就地预览若本件无 vt，回落到素模，别停在空热力上。
   if (!uvDensityAttr && vMode === 'uvdensity') setVMode('clay', true);
 
-  // 真实拓扑线框：edges 是 me.edges——四边面源不含对角线，四边形显示为四边形
   const wireGeo = new THREE.BufferGeometry();
   wireGeo.setAttribute('position', posAttr);
   wireGeo.setIndex((D.edges || []).flat());
@@ -3624,8 +3015,6 @@ function applyData() {
     new THREE.LineBasicMaterial({ color: 0x5a6673, transparent: true, opacity: .5 }));
   scene.add(wire);
 
-  // 变形形态层（2026-11-29 补）：最坏前 N 姿态的变形位置快照，与 rest 同一套
-  // edges 索引 + 顶点序，只换 position 属性 → 无朝向/顺序错位；纯渲染不算指标。
   posedGeo = new THREE.BufferGeometry();
   posedAttr = new THREE.BufferAttribute(new Float32Array(pos), 3);   // 专用缓冲，选姿态就地覆写用（R14）
   posedGeo.setAttribute('position', posedAttr);
@@ -3636,7 +3025,6 @@ function applyData() {
   linePosArr = pos;
   $('tPosed').disabled = !D.poses.some(p => p.posed_positions);
 
-  /* 姿态记录展平（列表项 → 线段记录；动作模式自带 label 优先） */
   allRecords = [];
   for (const p of D.poses) {
     for (const [a, b, mm, dA, dB] of p.edges)
@@ -3644,13 +3032,7 @@ function applyData() {
     for (const [a, b, mm, same, dA, dB] of p.seam)
       allRecords.push({ a, b, mm, domA: dA, domB: dB, type: 'seam', pose: p, same });
   }
-  // R14：读数表要的就是「按 mm 降序的前 EDGE_LIMIT 条」，此处一次排序，
-  // renderEdgeTable 不再每次进 tab/改筛选都全量重排（同 mm 保持插入序，V8 sort 稳定）。
   allRecords.sort((a, b) => b.mm - a.mm);
-  // R24 收口：接缝最坏优先读全量真值（新导出器 seam_worst_mm + seam_over_total + seam_p95 随读数走），
-  // 老读数没有这些字段 → 退 top-N 样本最大，标注「仅样本」——别把样本最大值当全量最坏（docs/166）。
-  // 判据与措辞的唯一出处是 js/defect_summary.js（docs/1026）：这里只把结果挂进全局，
-  // 供概览卡与读数面板共用——三处各写一份措辞的老问题就此收口。
   {
     const _ss = seamSummary(D);
     seamFull = _ss.full;
@@ -3658,11 +3040,10 @@ function applyData() {
     seamWorstNote = _ss.note;
   }
 
-  // 拾取标记球的尺寸跟模型半径走
   if (marker) { marker.geometry.dispose(); marker.geometry = new THREE.SphereGeometry(radius * .012, 12, 8); }
 
   renderPoseList();
-  restoreUrlState();   // 152：URL 里的姿态/图层先还原，再按还原后的状态铺图层
+  restoreUrlState();
   applyToggles();
   rebuildOverlay();
   renderEdgeTable();
@@ -3670,16 +3051,12 @@ function applyData() {
   drawUV();
 }
 
-/* ---------- 动作模式（anim_defect_export）姿态标签 ---------- */
+/* 动作模式的姿态标签来自导出文件。 */
 const poseLabel = p => p.label ? p.label
                               : p.pose ? `${p.pose} ${p.axis}${p.deg > 0 ? '+' : ''}${p.deg}°`
                               : `${p.bone} ${p.axis}${p.deg > 0 ? '+' : ''}${p.deg}°`;
 
-/* ---------- UI 文案 ---------- */
-// renderStats 是函数而不是「跑一次的语句」：#stats 的内容同时取决于加载的 DATA 和当前资产，
-// 切资产（没换数据）也要重算——原先它只在模块末尾跑一次，把 setAsset 写的空态提示盖掉。
-// 154 §六：#stats 用 innerHTML 重建内容，部分读屏对节点替换不触发 live region 播报；
-// 把主数值镜像进 #statsLive（.visually-hidden 的 aria-live 区，textContent 变更播报可靠）。
+/* 界面文案集中在这里，改词只改一处。 */
 function syncStatsLive() {
   const live = $('statsLive');
   if (!live) return;
@@ -3688,9 +3065,7 @@ function syncStatsLive() {
   live.textContent = d.textContent.replace(/\s+/g, ' ').trim();
 }
 function renderStats() {
-updateCanvasLabel();   // 154：画布的可读描述跟着读数/资产/姿态走
-// 空态三支（无源 / 加载失败 / 非缺陷导出）的判据与文案在 js/empty_stats.js（docs/1032），
-// 与 loadJson 同一份；null = 正常读数，才去取 _dm（本读数的归属/时点）。
+updateCanvasLabel();
 const empty = statsEmpty({ D, DATA, curAsset, metas, esc });
 const _dm = empty ? {} : (metas || []).find(m => m.file === DATA) || {};   // 本读数的归属/探针/时点（后端带出）
 const _ga = gateAsset();   // 纯读（curAsset || _urlAsset），空态也留原值，不改语义
@@ -3698,14 +3073,11 @@ if (empty) {
   if (empty.html) $('stats').innerHTML = empty.html; else $('stats').textContent = empty.text;
   syncStatsLive();   // 空态也要播报，别只留视觉区
 } else {
-  // 12-06：行表（12 行 + 五条判据）外移到 js/stats_rows.js（docs/1023），这里只拼 DOM 片段。
-  // 模板逐字符不变（statsRowHtml），口径差/接缝全量/空读数三条判据由 stats_rows.test.mjs 钉住。
   const m = statsRows({ D, dm: _dm, curAssetDir: curAsset?.dir, ga: _ga, gate, gateSrc, sevCss });
   $('stats').innerHTML = m.rows.map(statsRowHtml).join('');
   $('poseCount').textContent = String(m.posesCount);
   syncStatsLive();
 }
-  // 163：概览与读数表同源——stats 一变（换读数/换资产/空态）概览就跟着重算
   renderDefectOverview();
   renderPoseBar();
 }
@@ -3716,17 +3088,13 @@ function focusWorst(p) {
   const mid = new THREE.Vector3((pos[rec[0] * 3] + pos[rec[1] * 3]) / 2,
     (pos[rec[0] * 3 + 1] + pos[rec[1] * 3 + 1]) / 2, (pos[rec[0] * 3 + 2] + pos[rec[1] * 3 + 2]) / 2);
   const dir = camera.position.clone().sub(controls.target).normalize();
-  // 163：0.55×radius 会把镜头怼到脸上（只剩头肩，病灶反而看不到）——收到 1.75×，
-  // 效果是「整个模型仍可见 + 最坏边居中」，与 frameCamera 的全身取景同一量级。
-  // 目标点取模型中心与病灶中点的 0.55 混合：纯病灶会让模型偏出画面右侧。
   const focus = center.clone().lerp(mid, .55);
   controls.target.copy(focus);
   camera.position.copy(focus).add(dir.multiplyScalar(radius * 1.75));
 }
 
-/* ---------- 开关（一次注册：闭包读的是 let 绑定，换数据后自动指向新件） ---------- */
+/* 开关只注册一次；闭包读最新绑定，换数据不用重挂。 */
 $('tMesh').onchange = e => { if (mesh) mesh.visible = e.target.checked; };
-// 744：表面着色改 dmode 单选组——radio 自带互斥，change 走 setDMode（不再读 tHeat/tComp/tSus 复选框）
 document.querySelectorAll('input[name="dmode"]').forEach(r => r.onchange = () => setDMode(r.value));
 $('tWire').onchange = e => { if (wire) wire.visible = e.target.checked; };
 $('tDef').onchange = () => { if (defLines) defLines.visible = $('tDef').checked; renderDefLegend(); };
@@ -3735,8 +3103,6 @@ $('tSeam').onchange = () => { const on = $('tSeam').checked;
   renderDefLegend();
 };
 $('tAll').onchange = () => rebuildOverlay();
-/* 166：读数表筛选只改「看得见哪些行」，不改口径——表头仍同时披露真实总数与导出样本。
-   进/出 tab 会重画（setDefectTab），换姿态在 3D tab 上点，回表时自然是新的命中集。 */
 for (const id of EDGE_FILTER_IDS) {
   const el = $(id);
   if (el) el.onchange = () => { renderEdgeTable(); emitState(); };
@@ -3745,7 +3111,6 @@ $('tPosed').onchange = e => {
   if (!posed) return;
   posed.visible = e.target.checked;
   if (e.target.checked) {
-    // 优先跟随当前选中姿态，其无快照则退 rest
     setPosed(D.poses[selPose]?.posed_positions ? selPose : -1);
     rebuildOverlay();          // 叠加线换位置源重画
   } else {
@@ -3762,13 +3127,12 @@ $('tXray').onchange = e => {
   stage.grid.visible = !e.target.checked;
 };
 
-/* ---------- 拾取：屏幕空间最近叠加边 ---------- */
+/* 点画布时选中屏幕上最近的那条叠加边。 */
 const tip = $('tip');
 let downXY = null;
 canvas.addEventListener('pointerdown', e => downXY = [e.clientX, e.clientY]);
 canvas.addEventListener('pointerup', e => {
   if (!downXY || Math.hypot(e.clientX - downXY[0], e.clientY - downXY[1]) > 4) return;
-  // 162：白模单版页走射线拾取件 → 指导栏显示该件判据；形变页仍走下面的叠加边拾取。
   if (whiteStageActive() && D.generated_kind === 'obj_three' && mesh) {
     const rect = canvas.getBoundingClientRect();
     const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1,
@@ -3780,7 +3144,6 @@ canvas.addEventListener('pointerup', e => {
     const ci = vi != null ? D.components?.[vi] : null;
     _vPicked = ci ?? null;
     renderVariantGuide(_vPicked);
-    // 2026-12-04：UV 密度模式下点 3D 面 → 反查该面第一个角顶点的 UV 落点，高亮 2D 岛。
     if (vMode === 'uvdensity' && vi != null && !$('uv2dFloat').hidden && uv2dBase) {
       let f = -1;
       for (let t = 0; t < D.triangles.length; t += 3)
@@ -3814,8 +3177,6 @@ canvas.addEventListener('pointerup', e => {
     marker.visible = true;
   }
   const poseTag = poseLabel(r.pose);
-  // 骨归因：动作帧导出带 {bone, acc_mm, edges}，静态姿态扫描只有骨名串——
-  // 旧写法一律按对象取，静态读数上就渲染成「undefinedmm/undefined边」。
   const attrib = (r.pose.bones && r.pose.bones.length)
     ? '<div class="warn">本帧骨归因：' + r.pose.bones.slice(0, 4).map(b => {
         const name = esc(boneName(b));
@@ -3834,9 +3195,7 @@ canvas.addEventListener('pointerup', e => {
   tip.style.top = (e.clientY + 14) + 'px';
 });
 
-/* ---------- 四版同看（A）：单 renderer + scissor 四象限，四 scene 共享一个相机 ----------
-   每版几何各自归一化到中心原点、单位半径 → 同一相机转/缩天然同步，
-   不新建 WebGL 上下文，也不吃 GLB（obj_three 纯 Python JSON 同 schema）。 */
+/* 四版同看：一块画布分四格，共用一个相机。 */
 let quadScenes = [], quadMeta = [], quadOn = false;
 function disposeQuad() {
   for (const sc of quadScenes) sc.traverse(o => {
@@ -3864,7 +3223,6 @@ function makeQuadScene(js, v) {
     a[i] = (a[i] - c.x) / r; a[i + 1] = (a[i + 1] - c.y) / r; a[i + 2] = (a[i + 2] - c.z) / r;
   }
   g.attributes.position.needsUpdate = true; g.computeVertexNormals();
-  // 分色可视化：复用 part_peek 的 suspect（已在 obj_three 铺成逐顶点 0/1），不新算指标
   const n = js.n_verts || js.positions.length;
   const col = new Float32Array(n * 3);
   const ok = new THREE.Color(0x3a5c46), bad = new THREE.Color(SUS_COLOR);
@@ -3881,7 +3239,6 @@ function exitQuad() {
   if (!quadOn) return;
   quadOn = false;
   $('viewport').classList.remove('quad-on');
-  // quadBtn 是固定标签的 tab（4模同框），高亮由 setVariantTab 管，这里不改文本/属性
   $('v3dSummary').innerHTML = quadMeta.length ? '已退出对比。点「3D」tab 看单版。' : '—';
   disposeQuad();
   if (renderer) renderer.setScissorTest(false);
@@ -3892,7 +3249,6 @@ async function toggleQuad() {
   const dir = curAsset?.dir;
   if (!dir) return toast('先在顶栏选资产');
   const pm = await partmap(dir);
-  // 生成源过滤（R27）：4模同框也只能比当前源的版本，不能把别源模型拉进来。
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
   const pool = (pm?.variants || []).filter(v => v.registered && !v.broken);
   const vs = (gen ? pool.filter(v => v.dir === gen.dir) : pool).slice(0, 4);
@@ -3909,8 +3265,6 @@ async function toggleQuad() {
     jsons.forEach((j, i) => { quadScenes.push(makeQuadScene(j, vs[i])); quadMeta.push(vs[i]); });
     $('quadLabels').innerHTML = vs.map(v => `<div class="qlabel">${esc(stemOf(v.name))}
       <small>连通块 ${v.n_parts ?? '—'} · 可疑 ${v.n_suspect ?? 0} · ${(v.verts ?? 0).toLocaleString()}v</small></div>`).join('');
-    // 取景距离 2.9 → 3.75：2.9 时单位半径人体会占满单元格高度，头顶/裙摆被四象限边界裁掉
-    //（2026-12-01 GUI 实测，GLB 变体四版同框贴顶）；3.75 约为单元格高度的 65%，全身可见。
     camera.position.set(2.2, .55, 3.0); controls.target.set(0, 0, 0); controls.update();
     quadOn = true;
     borrow3DToVariant();
@@ -3924,24 +3278,15 @@ async function toggleQuad() {
     toast('四版同看失败：' + String(e).slice(0, 60));
   } finally { $('quadBtn').disabled = _vGateState.quad === false; }  // 恢复门控态，别把能力禁用抹掉
 }
-// quadBtn 的 onclick 在四 tab 段统一绑定（进/出 4模同框都走 setVariantTab），此处不再覆盖
 
-/* 相机取景 resize / addEventListener('resize') 已随拆分第二批进 js/stage3d.js（见文件头 createStage）；
-   首次 resize 从本行位置提前到 createStage 内——读的是同一 #viewport 静态布局，无数值差。 */
 
-/* ---------- AI 契约：结构化状态快照（152）----------
-   脚本别去猜 DOM 结构：读 window.__V.snapshot()（或 window.__viewerState）拿一份 JSON。
-   Runtime.evaluate → JSON.stringify(window.__V.snapshot())
-   字段与 URL 参数一一对应（tab/data/pose/off ↔ 快照同名字段），快照反过来也能当深链用。 */
+/* window.__V 是给脚本和测试的结构化出口，别删。 */
 function snapshot() {
   return {
     ready: !!window.__viewerReady,
     asset: curAsset ? curAsset.dir : null,
     asset_status: curAsset ? curAsset.status : null,
-    // 208：归属三元组 asset/outfit/gen——顶栏与 URL 都有这三件，快照此前只给 asset，
-    // 脚本无法回答「现在看的是哪套衣服/哪个生成源」，只能去解析 URL 字符串。
     outfit: curOutfit || null,
-    // 12-04：当前加载的形变读数与顶栏服装是否同套——AI/脚本不再自己解析文件名判断挂错。
     data_outfit: (metas || []).find(m => m.file === DATA)?.outfit || null,
     data_cross_outfit: dataOwnership().crossOutfit,
     gen: curGen || null,
@@ -3950,33 +3295,19 @@ function snapshot() {
     utab: curTab === 'uv' ? pageTabs.active() : null,
     dtab: curTab === 'defect' ? dTab : null,
     vmode: curTab === 'variant' && vTab === '3d' ? vMode : null,
-    // 744：形变页表面着色单选——含回落态（选了 comp/sus 但本读数无该数据 → effDMode 回落 heat），
-    // 脚本据此区分「真热力」与「comp 无数据被迫回落」。
     dmode: curTab === 'defect' ? effDMode() : null,
     data: DATA || null,
-    // R41-F3：读数归属三元组（与 #dWarn 同源 dataOwnership()）——脚本读跨资产读数不必自算：
-    // data_owner=读数归属资产目录（null=认不出），data_foreign=true 时下方数字/3D 属于别人。
     data_owner: dataOwnership().owner,
     data_foreign: dataOwnership().foreign,
-    // 本页数字是**诊断读数**不是交付判词（docs/193 F16）；交付只认 asset.json 的
-    // known_limits/over_total。给机读枚举，AI 别把 poses[].over 当验收结论。
     caliber: 'diagnostic',
-    // R41-F3：S3.5 桥卡的机读镜像（uv.js renderS35Bridge 写入 window.__S35）——
-    // 人点过的三态裁定是共享状态，脚本答「五项观感还差哪几项」不必解析 DOM。
-    // 归属守卫：只认当前资产的镜像；切资产后没重渲染过 UV 页时旧镜像必须显式 null，
-    // 别让脚本把上一件的 fv_* 结论当本件（与 data_owner 同族的跨资产误读）。
     s35: (window.__S35 && curAsset && window.__S35.asset === curAsset.dir) ? window.__S35 : null,
     gate_mm: gate,
     gate_src: gateSrc,
     sel_pose: selPose,
     pose_count: D.poses.length,
-    // 195/F17：poses 摘要带主骨——脚本答「哪根骨最坏」不必再解析 #edgeTable 文本（与 poseBar 人工侧同口径）
-    // R24 收口：seam_over = 该姿态全量超线接缝对数（真值，新导出器才带；老读数 undefined → null，与页面「—」同口径）
     poses: D.poses.map((p, i) => ({ i, label: poseLabel(p), max_mm: p.max_mm, over: p.over,
       seam_over: p.seam_over ?? null,
       bone: (p.bones && p.bones.length) ? boneName(p.bones[0]) : null })),
-    // R24：资产级判定块的机读摘要（与 #dAssetLevel 渲染同源）——脚本答「这资产骨悬空/接缝错位/结构病」
-    // 不用去解析 dlvl-* DOM；全 null/空 = 该资产无对应读数（空态显形，不冒充「无病」）
     asset_level: curAsset ? {
       dir: curAsset.dir,
       bone_axis: (curAsset.bone_axis || []).map(b => ({ bone: b.bone, outside: b.outside,
@@ -3991,7 +3322,6 @@ function snapshot() {
       glb_gate: curAsset.glb_gate_brief ? { verdict: curAsset.glb_gate_brief.verdict,
         findings: (curAsset.glb_gate_brief.findings || []).map(f => ({ level: f.level, code: f.code })) } : null,
     } : null,
-    // R24 收口：接缝全量真值机读（新导出器才带；老读数为 null → 脚本按「仅样本」降级，与卡上标注同口径）
     seam_truth: {
       full: seamFull,
       worst_mm: D.seam_worst_mm != null ? D.seam_worst_mm : null,
@@ -4008,11 +3338,9 @@ function snapshot() {
     },
     edges_total: allRecords.length,
     edges_listed: Math.min(allRecords.length, EDGE_LIMIT),
-    // 166：样本数（edges_total）不是总数——脚本要能直接拿到探针真值与当前筛选命中数
     edges_true_total: edgeTotals().overTrue,
     edges_filtered: edgeFiltered().length,
     edge_filters: edgeFilters(),
-    // 194：锐评台账页的取数与筛选状态（脚本要能读「命中多少条 / 是不是读不到台账」）
     crit: critSnap(),
     url: location.search,
     vlog_tail: (window.__vlog || []).slice(-5),
@@ -4040,25 +3368,22 @@ window.__V = {
     .map(r => ({ a: r.a, b: r.b, mm: r.mm,
       pa: [...pos.slice(r.a * 3, r.a * 3 + 3)], pb: [...pos.slice(r.b * 3, r.b * 3 + 3)] })),
   switchData,
-  // 帧计数：验证「换数据后循环仍在渲染」——黑屏/循环停摆光看 DOM 是看不出来的
   renderCalls: () => (renderer ? renderer.info.render.calls : 0),
-  /* 152/AI 契约 */
+/* window.__V 是给脚本和测试的结构化出口，别删。 */
   snapshot,
   json: () => JSON.stringify(snapshot()),
-  // 程序化选姿态：脚本不用去点 DOM（点了还得回读 class 判断有没有生效）
   setPose: (i) => {
     if (!Number.isInteger(i) || i < 0 || i >= D.poses.length) return false;
     selPose = i; markSel();
-    if ($('tAll').checked) $('tAll').checked = false;   // 166：与点击同口径，脚本选姿态也退出并集
+    if ($('tAll').checked) $('tAll').checked = false;
     rebuildOverlay();
-    syncUrl();   // 208：快照由 syncUrl 统一刷新
+    syncUrl();
     return window.__viewerState;
   },
-  // 页面上现存的全部 testid（运行时自证：闸门说有的，这里必须真能读出来）
   testids: () => [...document.querySelectorAll('[data-testid]')].map(e => e.getAttribute('data-testid')),
 };
 
-/* ---------- 首屏（R13-F7：数据层与场景层分开，之后换读数走 switchData） ---------- */
+/* 首屏：数据到了再建数据层，之后换读数走 switchData。 */
 marker = new THREE.Mesh(new THREE.SphereGeometry(.01, 12, 8),
   new THREE.MeshBasicMaterial({ color: 0xffffff }));
 marker.visible = false;
@@ -4068,10 +3393,8 @@ await loadJson(DATA);
 recomputeGate();
 applyData();
 renderStats();
-_dReady = true;       // 163：数据层就绪后才允许 tab 渲染内容（早期 showPane 只切壳，避免读未初始化的 gate/seam）
-wireDefectTabs();     // 163：tab 点击/漫游接线只跑一次，且顺手对账 D_TAB_SPECS ↔ DOM
-/* 2026-12-06：白模/形变 3D 共用右上角检查器 dock——着色常驻，图层/图例默认收起。
-   两页同序：先选着色，再看叠加，最后查图例；左栏只留给对象/姿态列表。 */
+_dReady = true;
+wireDefectTabs();
 function wire3DDock(btnId, bodyId) {
   const btn = $(btnId), body = $(bodyId);
   if (!btn || !body) return;
@@ -4092,8 +3415,6 @@ function wire3DDock(btnId, bodyId) {
 }
 wire3DDock('dDockBtn', 'dDockBody');
 wire3DDock('vDockBtn', 'vDockBody');
-/* 12-06：左栏收起/展开。控件上浮后左栏只剩列表/摘要，仍占 250px；看模型时可一键让出全宽。
-   用 host class 而不是 panel.hidden——#panel/.vpanel 的 display:flex 会盖掉 UA 的 [hidden]。 */
 function wire3DFold(btnId, hostId) {
   const btn = $(btnId), host = $(hostId);
   if (!btn || !host) return;
@@ -4107,19 +3428,13 @@ function wire3DFold(btnId, hostId) {
 }
 wire3DFold('dFoldBtn', 'dViewStage');
 wire3DFold('vFoldBtn', 'v3dHost');
-/* 12-06：partmap 是 Promise 缓存、无 TTL。跑完 run.py multipart 切回浏览器时，
-   当前资产的变体清单/语义部件数还是旧的；回到前台就失效本资产那一条，下一次打开 3D 或
-   分件预期自然重拉。只删自己这一格，不整体清缓存。 */
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && curAsset?.dir) cacheDel('partmap', curAsset.dir);
 });
-pageTabs.wire();      // 12-04：标题栏页内 tab 方向键漫游（素材页 refs/new）
-/* P0：UV 就地 3D 的工具条按钮。关闭必须走 releaseViewport()（按 borrower 归还），
-   不能直接 display:none——那会让活渲染器留在隐藏宿主里空转。 */
+pageTabs.wire();
 (function wireUV3DControls() {
   const close = $('uv3dClose');
   if (close) close.onclick = () => { releaseViewport(); requestAnimationFrame(resize); };
-  // radio 的 onchange 负责点击/方向键；不再给 label 挂 onclick，避免同一次点击走两遍 setVMode
   document.querySelectorAll('input[name="uv3dMode"]').forEach(r => r.onchange = () => setVMode(r.value));
   const aClose = $('uvArea3dClose');
   if (aClose) aClose.onclick = () => { releaseViewport(); requestAnimationFrame(resize); };
@@ -4128,27 +3443,21 @@ pageTabs.wire();      // 12-04：标题栏页内 tab 方向键漫游（素材页
   }
   const anClose = $('anim3dClose');
   if (anClose) anClose.onclick = () => { releaseViewport(); requestAnimationFrame(resize); };
-  // radio 的 onchange 负责点击/方向键；label 不再挂 onclick，避免一次点击走两遍 setDMode
   document.querySelectorAll('input[name="anim3dMode"]').forEach(r => r.onchange = () => setDMode(r.value));
 })();
 setDefectTab(dTab);
-renderSourcesHook();   // 首屏的 renderSources 跑在 loadJson 之前，DATA/归属注记要按真数据重画一次（R13-F7）
+renderSourcesHook();
 const _renderLoop = () => {
-  /* 视口不可见 = 一帧都不打（2026-12-01 实测）：#viewport 藏在 display:none 的 pane 里时，
-     台账页空转 5s 仍发 13,952 次 GL draw（≈46 draw/帧、303 帧）——画面上没有它，GPU 却满帧跑。
-     判据只用 offsetParent（可见性由浏览器算，pane 隐藏 / 子 tab 隐藏 / 视口借还三条路径一次覆盖）；
-     循环里不写 DOM，布局是干净的，这次读取不触发强制重排。 */
   const vp = $('viewport');
+// 视口看不见就一帧都不画，省 GPU。
   if (!vp || vp.offsetParent === null) return;
   controls.update();
   if (quadOn && quadScenes.length) {
-    // 单 canvas 四象限：每个 scene 独立渲染到一块 scissor 区，共用一个相机 = 镜头天然同步
-    // DPR 用 renderer 实际值（stage3d 已封顶 2），不能再用未封顶的 devicePixelRatio，
-    // 否则 3x 屏上 scissor 宽度只有画布真实像素的 2/3，四宫格会错位。
     const _dpr = renderer.getPixelRatio();
     const w = renderer.domElement.width / _dpr, h = renderer.domElement.height / _dpr;
     const hw = Math.floor(w / 2), hh = Math.floor(h / 2);
     camera.aspect = hw / hh; camera.updateProjectionMatrix();
+// 四格用 scissor 分区各画各的，共用一块画布。
     renderer.setScissorTest(true);
     quadScenes.forEach((sc, i) => {
       const x = (i % 2) * hw, y = (1 - Math.floor(i / 2)) * hh;  // WebGL y 从下往上
@@ -4160,8 +3469,8 @@ const _renderLoop = () => {
     renderer.setViewport(0, 0, w, h);
   } else renderer.render(scene, camera);
 };
+// 有渲染器才起循环；没有就只跑看板。
 if (renderer) renderer.setAnimationLoop(_renderLoop);
-// 152：首屏就绪信号 + 首份状态快照（脚本等 window.__viewerReady 再动手，不用 sleep 猜）
 window.__viewerReady = true;
 emitState();
 console.log('[viewer] defect data:', DATA, (D.poses?.length || 0) + ' poses');   // 整包 D 数 MB，别灌控制台
