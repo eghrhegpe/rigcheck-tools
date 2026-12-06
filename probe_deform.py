@@ -36,7 +36,7 @@ CORE = ("upperarm", "forearm", "hand", "thigh", "shin", "foot", "toe",
 
 # 判据版本（R39-F1 / docs/738 方案 A）：改本文件的姿态扫描逻辑、采样角度或判词 ⇒ bump。
 # 形态同 glb_uv_peek.REV：语义日期串。冻结副本的键 = asset.json 的 checks.deform_probe.tool_rev。
-PROBE_DEFORM_REV = "2026-12-06"
+PROBE_DEFORM_REV = "2026-12-06b"
 
 # 命名复合姿态（P2，对接 cxp-character-forge 的绑定验收口径）。
 # forge 要求验收抬臂/屈肘/握拳/抬腿/屈膝/扭腰/转头/步行这些**多骨同时动**的复合姿态，
@@ -106,6 +106,55 @@ def pose_moved(arm, rest_mats, names, eps=1e-5):
         if np.abs(np.array(pb.matrix) - rest_mats[n]).max() > eps:
             moved.append(n)
     return moved
+
+
+def pose_proxy(arm, name, limit=8):
+    """DEF 骨被约束接住时，沿 COPY_TRANSFORMS / COPY_ROTATION 上溯到第一根能自由摆的骨。
+
+    为什么要：Rigify 类骨架的 DEF-* 带 COPY_TRANSFORMS（源是 tweak 骨），直接写
+    rotation_euler 会被约束当场覆盖，pose_moved 判假、姿态被记成 blocked——存量账里
+    438 个姿态，今日复跑只剩 84，差的 354 个全是这类"摆不动"。
+
+    为什么不直接静音约束：DEF 骨多半还有 STRETCH_TO 与父级层级，静音后子骨不跟随，
+    等于人为撕开一条缝。摆驱动骨才能让整条链跟手。
+    返回 (可摆骨名, 驱动链)；找不到返回 (None, 链)。
+    """
+    cur = name
+    chain = [name]
+    seen = {name}
+    for _ in range(limit):
+        pb = arm.pose.bones.get(cur)
+        if pb is None:
+            return None, chain
+        live = [c for c in pb.constraints if not c.mute and c.influence > 0.5]
+        if not live:
+            return cur, chain
+        # 优先整矩阵/旋转的拷贝；只有 位置/缩放 拷贝时（Rigify 手指 MCH 骨）也认，
+        # 因为那条链的旋转靠父子层级传，摆它的来源骨同样能带动整根手指。
+        drv = [c for c in live
+               if c.type in ("COPY_TRANSFORMS", "COPY_ROTATION", "COPY_LOCATION")
+               and getattr(c, "target", None) is arm and getattr(c, "subtarget", "")]
+        drv.sort(key=lambda c: 0 if c.type != "COPY_LOCATION" else 1)
+        if drv:
+            nxt = drv[0].subtarget
+            if nxt in seen:
+                return None, chain
+            seen.add(nxt)
+            chain.append(nxt)
+            cur = nxt
+            continue
+        # 只剩 STRETCH_TO / COPY_SCALE 这类「不改朝向」的约束（Rigify 手指第二三节）：
+        # 这三节的旋转是靠父级层级传下来的，往上找第一根自由的骨。
+        up = pb.parent
+        for _k in range(4):
+            if up is None:
+                return None, chain
+            chain.append(up.name)
+            if not [c for c in up.constraints if not c.mute and c.influence > 0.5]:
+                return up.name, chain
+            up = up.parent
+        return None, chain
+    return None, chain
 
 
 def match_pose_bones(arm, keywords):
@@ -314,6 +363,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
     ap.add_argument("--deg", type=float, default=45.0)
+    ap.add_argument("--no-proxy", action="store_true",
+                    help="DEF 骨被约束接管时不改摆驱动骨（恢复 2026-12-06 之前的 blocked 行为）")
     ap.add_argument("--quick", action="store_true", help="只跑核心骨（上肢/下肢/脊柱/头）")
     ap.add_argument("--height-pct", type=float, default=0.9, help="gate 线 = 身高 × 该百分比")
     ap.add_argument("--bones", default="",
@@ -381,15 +432,27 @@ def main():
                 e[axis] = math.radians(args.deg * sign)
                 pb.rotation_euler = Euler(e, "XYZ")
                 bpy.context.view_layer.update()
+                via = None
+                chain = []
                 if not pose_moved(arm, rest_mats, [b.name]):
-                    blocked.append({"bone": b.name, "axis": aname, "deg": args.deg * sign})
-                    continue
+                    # DEF 被约束接管：改摆它的驱动骨（整条链跟手），姿态不再算 blocked
+                    proxy, chain = (None, []) if args.no_proxy else pose_proxy(arm, b.name)
+                    if proxy and proxy != b.name:
+                        clear_pose(arm)
+                        arm.pose.bones[proxy].rotation_euler = Euler(e, "XYZ")
+                        bpy.context.view_layer.update()
+                        if pose_moved(arm, rest_mats, [b.name, proxy]):
+                            via = proxy
+                    if via is None:
+                        blocked.append({"bone": b.name, "axis": aname, "deg": args.deg * sign,
+                                        "chain": chain})
+                        continue
                 dg = bpy.context.evaluated_depsgraph_get()
                 m = measure_pose(meshes, dg, rest, rest_len, gate_mm, edge_w)
-                results.append({
-                    "bone": b.name, "axis": aname, "deg": args.deg * sign,
-                    **m,
-                })
+                rec = {"bone": b.name, "axis": aname, "deg": args.deg * sign, **m}
+                if via:
+                    rec["posed_via"] = via
+                results.append(rec)
 
     # 命名复合姿态（P2）：多骨同时摆，对接 forge 的绑定验收口径。
     # 与单骨扫描分开计数，不混进 failed_poses。
@@ -494,6 +557,11 @@ def main():
             "long_edge_mm": LONG_EDGE_MM,
             "over_by_obj": dict(sorted(agg_obj.items(), key=lambda kv: -kv[1])[:6]),
         },
+        # 代理摆姿覆盖度：via_proxy 的姿态是摆「驱动骨」得到的，与直接摆 DEF 骨不等价，
+        # 两半分开计数，避免把"换了摆法"混进同一个 failed_poses 里当同一件事。
+        "poses_via_proxy": sum(1 for r in results if r.get("posed_via")),
+        "failed_poses_via_proxy": sum(1 for r in results if r.get("posed_via") and r["verdict"] == "FAIL"),
+        "failed_poses_via_direct": sum(1 for r in results if not r.get("posed_via") and r["verdict"] == "FAIL"),
         "poses_blocked": len(blocked),
         "blocked_bones": sorted({x["bone"] for x in blocked})[:20],
         "worst": worst,
