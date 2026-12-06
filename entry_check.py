@@ -34,7 +34,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
-ENTRY_REV = 8
+ENTRY_REV = 9
 MAX_AGENTS_LINES = 70
 SKILLS_DIR = Path(".agents/skills")
 MAIN_SKILL = SKILLS_DIR / "3d-asset-pipeline" / "SKILL.md"
@@ -53,6 +53,7 @@ NEG_BASELINE = 0          # 2026-12-06 正文已清零（docs/822）；新增禁
 # 只记条数不记内容——清单本身也是缓存，改了数量记得改这里。
 # 预算阈值的已知抄写形态（2026-12-06 清掉 3 处）。命令行示例（含 --bones）豁免。
 BUDGET_ECHO = ("PC 150", "≤8 万面", "150/移动 90", "Quest 75")
+DEAD_END_MAX = 180        # 死路表单条字数上限（2026-12-06 压完最长 180）
 # 引用层禁令句（2026-12-06 清到底，docs/827）：每份跑过逐句改写，基线归零。
 # 以后新增一句就红——要么改写，要么在 docs 里写明为什么这句必须留着。
 NEG_REF_BASELINE = 0
@@ -158,6 +159,40 @@ def desc_rows(root: Path = Path(".")) -> list[tuple[str, str, bool, str]]:
     first = next(iter(dup.values()), [])
     out.append(("E14", "命令块不跨文件抄写", not dup,
                 "无重复块" if not dup else f"{len(dup)} 块重复：{first[:2]}"))
+
+    # E15：死路表每条 ≤ DEAD_END_MAX 字（触发器 + 处置 + 指针；证据下沉 docs）
+    # 依据：这张表是「进任何阶段都先扫一眼」的，一条 200 字就是一次扫读失败（2026-12-06 压到 666 字 / 7 条）。
+    dead = root / SKILLS_DIR / "3d-asset-pipeline" / "references" / "hard-rules.md"
+    worst, over, cnt = 0, [], 0
+    if dead.exists():
+        body = dead.read_text(encoding="utf-8")
+        if "## 死路表" in body:
+            seg = body.split("## 死路表", 1)[1].split("\n## ", 1)[0]
+            cur = None
+            for ln in seg.splitlines():
+                if ln.startswith("- "):
+                    if cur is not None:
+                        cnt += 1
+                        n = len(cur.replace("\n", ""))
+                        worst = max(worst, n)
+                        if n > DEAD_END_MAX:
+                            over.append(f"{cur[2:14]}…{n}字")
+                    cur = ln
+                elif cur is not None and ln.strip() and not ln.startswith("#"):
+                    cur += "\n" + ln
+                elif ln.startswith("#"):
+                    if cur is not None:
+                        cnt += 1
+                        worst = max(worst, len(cur.replace("\n", "")))
+                        cur = None
+            if cur is not None:
+                cnt += 1
+                n = len(cur.replace("\n", ""))
+                worst = max(worst, n)
+                if n > DEAD_END_MAX:
+                    over.append(f"{cur[2:14]}…{n}字")
+    out.append(("E15", "死路表单条长度", not over,
+                f"{cnt} 条，最长 {worst} 字（上限 {DEAD_END_MAX}）" + (f"：{'、'.join(over[:2])}" if over else "")))
     return out
 
 
@@ -264,13 +299,24 @@ def _selftest() -> int:
         body8 = root8 / SKILLS_DIR / "3d-asset-pipeline" / "SKILL.md"
         body8.write_text(body8.read_text(encoding="utf-8") + "\n[a](references/a.md) [b](references/b.md)\n", encoding="utf-8")
         red8 = {r[0] for r in desc_rows(root8) if not r[2]}
+    with tempfile.TemporaryDirectory() as t10:     # E15：死路表一条写到 240 字
+        rootA = Path(t10)
+        _write_skill(rootA, "3d-asset-pipeline", good)
+        refA = rootA / SKILLS_DIR / "3d-asset-pipeline" / "references"
+        refA.mkdir(parents=True)
+        (refA / "hard-rules.md").write_text(
+            "# 硬规矩\n\n## 死路表（踩过）\n\n- " + "某条经验" * 60 + "（`docs/1`）。\n\n## 别节\n",
+            encoding="utf-8")
+        bodyA = rootA / SKILLS_DIR / "3d-asset-pipeline" / "SKILL.md"
+        bodyA.write_text(bodyA.read_text(encoding="utf-8") + "\n[hr](references/hard-rules.md)\n", encoding="utf-8")
+        redA = {r[0] for r in desc_rows(rootA) if not r[2]}
     want = {"E5", "E6", "E7", "E8"}
     ok = (not green and want <= red and "E9" in red9
           and "E10" in red10 and "E11" in red5 and "E12" in red5 and "E13" in red6
-          and "E12" not in red7 and "E14" in red8)
+          and "E12" not in red7 and "E14" in red8 and "E15" in redA)
     print(f"  [{'OK' if ok else 'FAIL'}] selftest：合规描述红码 {green or '无'}；"
           f"违规描述红码 {sorted(red)}；撞车红码 {sorted(red9)}；禁令红码 {sorted(red10)}；"
-          f"引用层红码 {sorted(red5)}；阈值红码 {sorted(red6)}；「不要求」豁免红码 {sorted(red7)}；命令块红码 {sorted(red8)}")
+          f"引用层红码 {sorted(red5)}；阈值红码 {sorted(red6)}；「不要求」豁免红码 {sorted(red7)}；命令块红码 {sorted(red8)}；死路表长度红码 {sorted(redA)}")
     return 0 if ok else 1
 
 
