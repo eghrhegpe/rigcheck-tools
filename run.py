@@ -2806,6 +2806,25 @@ def find_texpacks(asset_dir: Path) -> list[dict]:
     return out
 
 
+def _pack_scope(pack_dir: Path, root: Path) -> str:
+    """贴图包属于哪套服装；挂在资产层（生成源/参考图）的直接返回 ""。
+
+    用来挡「校服拿到和服贴图」：包在 `私服/生成源/贴图生成*` 时 scope="私服"，
+    与「制服」不符就拒。而芦花/莲那种包直接在 `生成源（tripo3d-p2）/贴图生成*`，
+    scope="" —— 属于资产层，任何服装都可用。
+    """
+    try:
+        rel = Path(pack_dir).relative_to(root).parts
+    except ValueError:
+        return ""
+    if len(rel) < 2:
+        return ""
+    first = rel[0]
+    if first.startswith(("生成源", "参考图")):
+        return ""
+    return first
+
+
 def texlink_plan(blend: Path):
     """选包 + 组 tex_link.py 参数（纯文件系统）。
 
@@ -2821,10 +2840,11 @@ def texlink_plan(blend: Path):
     root = ROOT / "rigcheck-assets" / asset
     odir = root / outfit
     cands = find_texpacks(odir)
-    if not cands and not odir.exists():
-        # 只有「没有服装层」的资产（芦花/莲 直接挂 生成源）才回退到资产层；
-        # 有服装层却不回退——否则校服会拿到和服的贴图（12-06 实测踩过）。
-        cands = find_texpacks(root)
+    if not cands:
+        # 回退到资产层时按「包所属服装」过滤：资产层（生成源/参考图）的包通用，
+        # 别的服装目录里的包一律拒——否则校服会拿到和服贴图（12-06 实测踩过）。
+        cands = [c for c in find_texpacks(root)
+                 if _pack_scope(c["dir"], root) in ("", outfit)]
     if cands:
         pick = cands[0]
         args = []
@@ -2890,6 +2910,108 @@ def cmd_texlink(a) -> int:
         _die("--apply 必须给 --out（另存，不动原 blend）")
     r = run_blender("tex_link.py", ["--out", str(a.out)] + targs, blend=blend, label="tex_link")
     return r.returncode
+
+
+def _img_size(p: Path):
+    """读 jpg/png 实际像素（只读文件头，不解码）。返回 (w,h) 或 None。"""
+    import struct as _st
+    b = p.read_bytes()[:2_000_000]
+    if b[:8] == b"\x89PNG\r\n\x1a\n":
+        w, h = _st.unpack(">II", b[16:24])
+        return w, h
+    if b[:2] == b"\xff\xd8":
+        i = 2
+        while i < len(b) - 9:
+            if b[i] != 0xFF:
+                i += 1
+                continue
+            mk = b[i + 1]
+            if mk in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+                h, w = _st.unpack(">HH", b[i + 5:i + 9])
+                return w, h
+            i += 2 + _st.unpack(">H", b[i + 2:i + 4])[0]
+    return None
+
+
+def texstamp_block(blend: Path):
+    """算一件资产该记的 `glb_tex` 块：用哪套包 + 实际分辨率 + 各通道 sha256。
+
+    为什么有（docs/811）：重建结果取决于「用哪套贴图」，而账里没有这个字段——
+    同件有 2K/4K/8K 三套时，重建选哪套取决于目录名排序。记下来才能复现。
+    """
+    import hashlib
+    pick, _ = texlink_plan(blend)
+    if pick is None:
+        return None
+    ch = pick["channels"]
+    sizes, shas = {}, {}
+    for k in ("basecolor", "normal", "rough", "metal", "mr"):
+        f = ch.get(k)
+        if not f:
+            continue
+        wh = _img_size(f)
+        if wh:
+            sizes[k] = f"{wh[0]}x{wh[1]}"
+        shas[k] = hashlib.sha256(Path(f).read_bytes()).hexdigest()
+    res = max(sizes.values(), key=lambda x: int(x.split("x")[0]), default="")
+    return {"pack": pick["name"], "res": res, "channels": sorted(ch), "sha256": shas}
+
+
+def cmd_texstamp(a) -> int:
+    """给 `asset.json` 补 `files.glb_tex`（用哪套贴图 / 实际分辨率 / 各通道 sha）。
+
+    默认**只报**并打印建议块；`--json` 落一份建议清单；`--write` 才写回，
+    且先备份 `.bak`。不动 blend、不动 glb。
+    """
+    dist = ROOT / "rigcheck-dist"
+    out, plan = [], {}
+    for aj in sorted(dist.glob("*/asset.json")):
+        try:
+            doc = json.loads(aj.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        fs = doc.get("files") or {}
+        pairs = [("主", fs.get("blend"))]
+        for k, v in (fs.get("outfits") or {}).items():
+            pairs.append((k, (v or {}).get("blend")))
+        for tag, b in pairs:
+            if not b:
+                continue
+            bp = dist / b
+            if not bp.exists():
+                continue
+            blk = texstamp_block(bp)
+            name = aj.parent.name
+            if blk is None:
+                print(f"  {name} / {tag:<6} 无贴图包")
+                continue
+            out.append((name, tag, blk))
+            plan.setdefault(name, {})[tag] = blk
+            print(f"  {name} / {tag:<6} {blk['pack']:<22} {blk['res']:<11} "
+                  f"通道 {len(blk['channels'])}  base={blk['sha256'].get('basecolor','-')[:10]}")
+    print(f"\n共 {len(out)} 处可补 glb_tex")
+    if a.json:
+        Path(a.json).write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"建议清单 → {a.json}")
+    if a.write:
+        n = 0
+        for aj in sorted(dist.glob("*/asset.json")):
+            name = aj.parent.name
+            if name not in plan:
+                continue
+            doc = json.loads(aj.read_text(encoding="utf-8"))
+            fs = doc.setdefault("files", {})
+            for tag, blk in plan[name].items():
+                node = fs if tag == "主" else fs.setdefault("outfits", {}).setdefault(tag, {})
+                node["glb_tex"] = blk
+                n += 1
+            bak = aj.with_suffix(".json.bak")
+            bak.write_text(aj.read_text(encoding="utf-8"), encoding="utf-8")
+            aj.write_text(json.dumps(doc, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        print(f"已写回 {n} 处（备份 .json.bak）")
+    else:
+        print("（只报。加 --write 才写回 asset.json）")
+    return 0
 
 
 def cmd_texprobe(a) -> int:
@@ -3306,6 +3428,12 @@ def main(argv=None) -> int:
     tl.add_argument("--out", default=None, help="另存路径（不动原 blend）")
     tl.add_argument("--strict", action="store_true", help="找不到贴图包时 rc=1")
     tl.set_defaults(func=cmd_texlink)
+
+    ts = sub.add_parser("texstamp", help="给 asset.json 补 files.glb_tex（用哪套贴图/分辨率/通道 sha，docs/811）",
+                        parents=[common])
+    ts.add_argument("--write", action="store_true", help="写回 asset.json（先备份 .bak）")
+    ts.add_argument("--json", default=None, help="把建议块落成 JSON 清单")
+    ts.set_defaults(func=cmd_texstamp)
 
     sg = sub.add_parser("splitgate", help="拆分形态门禁：绑定件/成品必须部件拆分（权威 docs/793）",
                         parents=[common])
