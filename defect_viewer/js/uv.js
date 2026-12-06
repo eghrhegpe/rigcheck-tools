@@ -5,6 +5,7 @@
 // 定义晚于 ctx 创建点，必须箭头延迟求值。纯表/阈值 import configs/readout_contract（顶层就绪）。
 // 域内闭环：三问块选中态（_uvSel/_uvManual）与热区态（_uvHotSrc/_uvHotIdx/_uvHotDir）随工厂闭包，不外泄。
 import { esc, uvReadKind } from './util.js';
+import { normalizeS35Observations, obsViewLabel, obsConfLabel } from './s35_observations.js';
 import { scopeRows, outfitTag, scopeNote } from './outfit_scope.js';
 import { createUv3d } from './uv3d.js';
 import { cacheGet, cacheSet, cacheDel, cachedJson } from './cache.js';
@@ -62,6 +63,8 @@ export function createUvPane(ctx) {
     // 未登记服装（curOutfit 为空）的资产读到带 outfit 的旧表时，不能把所有行都过滤掉：
     // 文件级 outfit 就是这张表的归属，空当前值 = 没得比，按全表展示。
     const list = cj.checks.filter(c => !c.outfit || !curOutfit || c.outfit === curOutfit);
+    // 观察是只读线索：不进 checks、不进 passed、不参与 verdict；坏数据由 normalize 丢弃。
+    const obs = normalizeS35Observations(cj.observations);
     const passed = list.filter(c => c.status === 'pass').length;
     const src = cj.authoritative_source || '';
     // 12-04 试跑：权威源预览图只认卡里人工登记的相对路径，不从 GLB 路径猜图——
@@ -87,6 +90,7 @@ export function createUvPane(ctx) {
     publish({ asset: dir, outfit: cj.outfit || null, registered: true,
               updated: cj.updated || null, authoritative_source: src || null,
               authoritative_preview: preview || null,
+              observations: obs,
               checks: list.map(c => ({ id: c.id || null, label: c.label || null,
                 status: c.status || null, verdict: c.verdict || null,
                 verdict_label: c.verdict_label || null,
@@ -123,8 +127,40 @@ export function createUvPane(ctx) {
         : '';
       return `<span class="s35-votes" role="group" aria-label="${esc(c.label || c.id)} 目视三态">${btns}${meta}</span>`;
     };
+    const obsBlock = (() => {
+      const fv = list.filter(c => /^fv_/.test(String(c.id || '')));
+      if (!fv.length) return '';
+      if (!obs.length) {
+        return `<div class="s35-obs" data-testid="vw-s35-obs">
+          <div class="s35-obs-head"><b>AI 观察</b><span class="s35-obs-tag">不参与通过计数</span>
+            <span class="s35-obs-empty">未看这版</span></div>
+          <div class="s35-obs-note">只报可见线索；没有图 / 没读图就保持“未看”，不当通过。</div></div>`;
+      }
+      const labelOf = new Map(list.map(c => [String(c.id || ''), c.label || c.id]));
+      const items = obs.map(o => {
+        const label = labelOf.get(o.check_id) || o.check_id;
+        const ev = o.evidence
+          ? '/' + [dir, ...o.evidence.split('/').filter(Boolean)].map(encodeURIComponent).join('/')
+          : '';
+        const note = o.region ? `${o.finding}（${o.region}）` : o.finding;
+        return `<div class="s35-obs-item" data-check="${esc(o.check_id)}" data-note="${esc(note)}">
+          <div class="s35-obs-main"><b>${esc(label)}</b>
+            <span class="s35-obs-meta">${esc(obsViewLabel(o.view))}${o.region ? ' · ' + esc(o.region) : ''}</span>
+            <span class="s35-obs-finding">${esc(o.finding)}</span>
+            <span class="s35-obs-conf">置信 ${esc(obsConfLabel(o.confidence))}</span></div>
+          <div class="s35-obs-acts"><button type="button" data-obs-note
+            aria-label="带入观察备注：${esc(label)}">带入备注</button>
+            ${ev ? `<a href="${esc(ev)}" target="_blank" rel="noopener" data-obs-evidence
+              aria-label="打开观察证据：${esc(label)}">看证据</a>` : ''}</div>
+        </div>`;
+      }).join('');
+      return `<div class="s35-obs" data-testid="vw-s35-obs">
+        <div class="s35-obs-head"><b>AI 观察</b><span class="s35-obs-tag">不参与通过计数</span></div>
+        <div class="s35-obs-list">${items}</div>
+        <div class="s35-obs-note">线索只用于定位；是否“完整 / 有嫌疑 / 不确定”由你点。</div></div>`;
+    })();
     const STATE = { pass: '已通过', partial: '部分完成', missing: '待补', na: '不适用' };
-    const rows = list.map(c => `<div class="s35-row" data-testid="vw-s35-row">
+    const rows = list.map(c => `<div class="s35-row" data-testid="vw-s35-row" data-check="${esc(c.id || '')}">
       <span class="s35-st ${esc(c.status || 'missing')}">${MARK[c.status] || '!'}</span>
       <span class="s35-body"><b>${esc(c.label || c.id)}</b>
         <span class="s35-state ${esc(c.status || 'missing')}">${STATE[c.status] || '待补'}</span>
@@ -138,6 +174,7 @@ export function createUvPane(ctx) {
       <h4>贴图前检查 · ${passed}/${list.length} 已通过
         <span class="uv-stage-tag st-s35" data-testid="vw-uv-stage-s35">UV→贴图 桥接</span>
         <span class="s35-note">逐项确认后再进贴图；五项观感在行内点三态。</span></h4>
+      ${obsBlock}
       <div class="s35-row" data-testid="vw-s35-retrywin">
         <span class="s35-st missing">🔒</span>
         <span class="s35-body"><b>局部重试已关闭</b> · 进入 UV/贴图后不能再回白模局部重试；缺件请记为限制，或回生成端重做一版。</span></div>
@@ -625,9 +662,11 @@ export function createUvPane(ctx) {
     bridge.querySelectorAll('[data-testid="vw-s35-verdict"]').forEach(b => {
       b.onclick = async () => {
         const id = b.dataset.id, state = b.dataset.state;
+        const row = b.closest('.s35-row');
+        const obsNote = row?.dataset.obsNote || '';
         let note = '';
         if (state !== 'complete') {
-          note = (window.prompt(`记录「${b.textContent}」说明：部位/现象（可留空）`) || '').trim();
+          note = (window.prompt(`记录「${b.textContent}」说明：部位/现象（可留空）`, obsNote) || '').trim();
         }
         const grp = b.closest('.s35-votes');
         if (grp) grp.querySelectorAll('button').forEach(x => { x.disabled = true; });
@@ -645,6 +684,19 @@ export function createUvPane(ctx) {
           vlog('S3.5 判定写回失败：' + (e?.message || e), false);
           if (grp) grp.querySelectorAll('button').forEach(x => { x.disabled = false; });
         }
+      };
+    });
+    // 观察只带入备注，不选三态：用户点“完整/有嫌疑/不确定”时，prompt 默认值用这条线索。
+    bridge.querySelectorAll('[data-obs-note]').forEach(b => {
+      b.onclick = () => {
+        const item = b.closest('.s35-obs-item');
+        const check = item?.dataset.check || '';
+        const row = Array.from(bridge.querySelectorAll('.s35-row'))
+          .find(x => x.dataset.check === check);
+        if (!row) { vlog('观察没有对应检查项：' + check, false); return; }
+        row.dataset.obsNote = item.dataset.note || '';
+        row.classList.add('obs-note-on');
+        vlog(`已带入观察备注：${check}`, true);
       };
     });
     const pickReadRow = tr => {

@@ -923,6 +923,29 @@
   .s35-preview.bad { color:#ff8f6b; border-left:2px solid #c4553b; padding-left:8px; }
   .s35-preview.bad code { color:#ffb347; word-break:break-all; }
   .s35-preview-note code { color:#9fc0e8; word-break:break-all; }
+  /* 2026-12-06：AI 观察只读带——虚线、低饱和，不参与通过计数；不抢三态按钮的裁定权重 */
+  .s35-obs { margin:0 0 8px; padding:7px 9px; border:1px dashed #3a5060;
+    border-radius:7px; background:#0c171f; }
+  .s35-obs-head { display:flex; gap:7px; align-items:center; flex-wrap:wrap;
+    font-size:10px; color:var(--dim); }
+  .s35-obs-head b { color:#b9d4e8; font-weight:600; }
+  .s35-obs-tag { border:1px solid #33465a; border-radius:999px; padding:0 6px; color:#7fa9c8; }
+  .s35-obs-empty { color:#c7a15a; }
+  .s35-obs-note { margin-top:4px; font-size:10px; line-height:1.5; color:var(--dim); }
+  .s35-obs-list { display:flex; flex-direction:column; gap:3px; margin-top:4px; }
+  .s35-obs-item { display:flex; gap:8px; align-items:flex-start; justify-content:space-between;
+    padding:4px 0 0; border-top:1px solid rgba(255,255,255,.04); font-size:10px; line-height:1.5; }
+  .s35-obs-main { display:flex; gap:6px; flex-wrap:wrap; align-items:baseline; min-width:0; }
+  .s35-obs-main b { color:#b9d4e8; font-weight:600; }
+  .s35-obs-meta { color:#8fb7d8; }
+  .s35-obs-finding { color:var(--tx); }
+  .s35-obs-conf { color:#c7a15a; }
+  .s35-obs-acts { display:flex; gap:5px; flex:none; align-items:center; }
+  .s35-obs-acts button, .s35-obs-acts a { font-size:10px; line-height:1.4; padding:1px 7px;
+    border:1px solid #2b4a5e; border-radius:999px; background:#12232e; color:#9fc0e8;
+    cursor:pointer; text-decoration:none; }
+  .s35-obs-acts button:hover, .s35-obs-acts a:hover { background:#1e455c; }
+  .s35-row.obs-note-on { background:rgba(73,183,209,.06); }
   .s35-goto { background:#173243; color:#9fd8ef; border:1px solid #2b6a86; border-radius:6px;
     padding:3px 9px; font-size:11px; cursor:pointer; }
   .s35-goto:hover { background:#1e455c; }
