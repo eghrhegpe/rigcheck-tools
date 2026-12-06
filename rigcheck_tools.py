@@ -104,6 +104,34 @@ TOOLS = {
         "file": "bone_cover.py", "runner": "blender_file", "digest": ("COVER ",),
         "doc": "docs/782", "what": "骨周围有没有皮：方位分桶覆盖率（单层壳也能判）",
     },
+    "part_peek": {
+        "file": "part_peek.py", "runner": "python", "digest": ("PART", "件"),
+        "doc": "docs/751", "what": "OBJ/GLB 逐件结构：件数/材质/岛/UV（技能包 s3 检查在直调）",
+    },
+    "obj_peek": {
+        "file": "obj_peek.py", "runner": "python", "digest": ("OBJ", "焊"),
+        "doc": "docs/714", "what": "OBJ 焊接三数：顶点/边/碎块（技能包 s3 检查在直调）",
+    },
+    "glb_uv_peek": {
+        "file": "glb_uv_peek.py", "runner": "python", "digest": ("UV", "岛"),
+        "doc": "docs/751", "what": "GLB UV 岛/重叠/缩放（技能包在直调）",
+    },
+    "uv_peek": {
+        "file": "uv_peek.py", "runner": "python", "digest": ("UV", "岛"),
+        "doc": "docs/727", "what": "UV 岛统计：岛数/面积占比/密度（技能包在直调）",
+    },
+    "uv_area_budget": {
+        "file": "uv_area_budget.py", "runner": "python", "digest": ("UV", "预算"),
+        "doc": "docs/727", "what": "UV 面积预算：部件面积占比 vs 配额（技能包 s4a 在直调）",
+    },
+    "glb_texture_peek": {
+        "file": "glb_texture_peek.py", "runner": "python", "digest": ("TEX", "贴图"),
+        "doc": "docs/751", "what": "GLB 贴图槽位/尺寸/外链（技能包在直调）",
+    },
+    "ref_audit": {
+        "file": "ref_audit.py", "runner": "python", "digest": ("REF", "参考"),
+        "doc": "docs/775", "what": "参考图审计：分辨率/主体占比/可用性（技能包在直调）",
+    },
     "long_shell_chain": {
         "file": "long_shell_chain.py", "runner": "blender_file", "digest": ("CHAIN", "壳"),
         "doc": "docs/173", "what": "下垂长壳自动手术：找壳 + 建 2 级 DEF- 链骨（技能包 u2 在用）",
