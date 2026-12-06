@@ -39,8 +39,10 @@ ok("stale 判定走 _refresh_failed（旧写法已消失）",
    "_refresh_failed(st_run.returncode)" in src
    and not re.search(r"d_stale\s*=\s*st_run\.returncode\s*!=\s*0", src))
 ok("rc=1 有可读日志（不再静默）", "rc=1（有红资产）" in src)
-ok("timeout 仍算 stale", "st_run = _run([PY, os.path.join(HERE, \"run.py\"), \"status\"], 120)" in src
-   and "except subprocess.TimeoutExpired:\n                            d_stale = True" in src)
+# 缩进不再是契约：邻居重排过这段（嵌套加深），只认「超时 → d_stale=True」这个语义
+ok("timeout 仍算 stale",
+   "st_run = _run([PY, os.path.join(HERE, \"run.py\"), \"status\"], 120)" in src
+   and bool(re.search(r"except subprocess\.TimeoutExpired:\s*\n\s*d_stale = True", src)))
 
 if FAIL:
     print("FAIL %d/%d:" % (len(FAIL), N[0]))
