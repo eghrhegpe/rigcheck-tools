@@ -364,6 +364,9 @@ _BUCKET_CLI_12_05.pop("gen3d_drive", None)
 TOOLS["discrim_power"] = {"file": "discrim_power.py", "runner": "py", "digest": None,
                           "entry": "raw",
                           "purpose": "判据判别力：命中率/饱和/结构死字段（哪条判据真能分辨两件资产）"}
+TOOLS["verdict_audit"] = {"file": "verdict_audit.py", "runner": "py", "digest": None,
+                          "entry": "raw",
+                          "purpose": "首屏判定出口体检：每条 return 有没有真读数/网格反例，同标签几条来路"}
 
 def tool_file(name: str) -> str:
     """按台账键取文件名；未知键直接 KeyError，逼调用方登记。"""
