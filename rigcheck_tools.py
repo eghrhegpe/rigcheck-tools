@@ -105,7 +105,7 @@ TOOLS = {
         "doc": "docs/782", "what": "骨周围有没有皮：方位分桶覆盖率（单层壳也能判）",
     },
     "part_peek": {
-        "file": "part_peek.py", "runner": "python", "digest": ("PART", "件"),
+        "file": "part_peek.py", "runner": "python", "digest": ("可疑件", "v="),
         "doc": "docs/751", "what": "OBJ/GLB 逐件结构：件数/材质/岛/UV（技能包 s3 检查在直调）",
     },
     "obj_peek": {
@@ -125,7 +125,7 @@ TOOLS = {
         "doc": "docs/727", "what": "UV 面积预算：部件面积占比 vs 配额（技能包 s4a 在直调）",
     },
     "glb_texture_peek": {
-        "file": "glb_texture_peek.py", "runner": "python", "digest": ("TEX", "贴图"),
+        "file": "glb_texture_peek.py", "runner": "python", "digest": ("贴图尺寸", "总 texel="),
         "doc": "docs/751", "what": "GLB 贴图槽位/尺寸/外链（技能包在直调）",
     },
     "ref_audit": {
@@ -133,7 +133,7 @@ TOOLS = {
         "doc": "docs/775", "what": "参考图审计：分辨率/主体占比/可用性（技能包在直调）",
     },
     "long_shell_chain": {
-        "file": "long_shell_chain.py", "runner": "blender_file", "digest": ("CHAIN", "壳"),
+        "file": "long_shell_chain.py", "runner": "blender_file", "digest": ("[long_shell]", "[chain "),
         "doc": "docs/173", "what": "下垂长壳自动手术：找壳 + 建 2 级 DEF- 链骨（技能包 u2 在用）",
     },
     "fbx_to_obj": {

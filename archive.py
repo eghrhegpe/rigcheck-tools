@@ -9,11 +9,12 @@
     run.py archive --list            # 列候选（只读）
     run.py archive <stem> [<stem>]   # git mv 到 legacy/ 并更新 016 行
 
-判定四条全满足才算候选：
+判定五条全满足才算候选：
   ① 不在 rigcheck_tools.TOOLS（没有台账）
   ② 不被 run.py 的 _script() 调（没有子命令入口）
   ③ 没被任何其他脚本 import（不是库）
   ④ 不在 .agents/skills/** 里出现（不是操作路径）
+  ⑤ 不被 test_*.py 提及（测试钉住的件移走会红——12-06 实测 arp_headless_patch / crop_turnaround）
 再加一条硬门槛：必须有 __main__（能被独立跑；纯库本来就不该进这个名单）。
 """
 import re
@@ -62,10 +63,15 @@ def _skills_text():
     return " ".join(p.read_text(encoding="utf-8", errors="ignore") for p in base.rglob("*.md"))
 
 
+def _test_text():
+    return " ".join(p.read_text(encoding="utf-8", errors="ignore")
+                    for p in sorted(HERE.glob("test_*.py")))
+
+
 def plan():
     files = _files()
     tools, keys, imported = _tools(), _entry_keys(), _imported(files)
-    skills = _skills_text()
+    skills, tests = _skills_text(), _test_text()
     cand = []
     for p in files:
         n = p.stem
@@ -74,7 +80,8 @@ def plan():
             continue
         if '__name__ == "__main__"' not in s:
             continue
-        if re.search(r"(?<![A-Za-z0-9_])" + re.escape(n) + r"(?![A-Za-z0-9_])", skills):
+        pat = r"(?<![A-Za-z0-9_])" + re.escape(n) + r"(?![A-Za-z0-9_])"
+        if re.search(pat, skills) or re.search(pat, tests):
             continue
         cand.append(n)
     return sorted(cand)

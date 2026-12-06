@@ -23,6 +23,12 @@ from pathlib import Path
 from unittest import mock
 
 HERE = Path(__file__).resolve().parent
+
+
+def _script(stem):
+    """脚本路径：新件在根、归档件在 legacy/（archive 之后测试不跟着红）。"""
+    p = HERE / f"{stem}.py"
+    return p if p.exists() else HERE / "legacy" / f"{stem}.py"
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
@@ -1016,7 +1022,12 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
 
     @staticmethod
     def _src(name):
-        return (Path(__file__).resolve().parent / name).read_text(encoding="utf-8")
+        # 归档件（archive 移到 legacy/）仍要被读：测试不该跟着文件搬家而红
+        here = Path(__file__).resolve().parent
+        p = here / name
+        if not p.exists():
+            p = here / "legacy" / name
+        return p.read_text(encoding="utf-8")
 
     # ---- F18：无骨架/无大网格的 .blend 打开时不裸 traceback ----
     def test_frame_worst_and_pose_check_guard_next(self):
@@ -3064,7 +3075,7 @@ class TestCliJsonContract(unittest.TestCase):
                 "def f():\n    bpy.context.space_data.overlay.show_relationship_lines = False\n",
                 encoding="utf-8")
             out = root / "r.json"
-            cmd = [sys.executable, str(HERE / "arp_headless_patch.py"), str(root), "--json", str(out)]
+            cmd = [sys.executable, str(_script("arp_headless_patch")), str(root), "--json", str(out)]
             r1 = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
             self.assertEqual(r1.returncode, 0, r1.stderr)
             d1 = json.loads(out.read_text(encoding="utf-8"))
@@ -4240,6 +4251,71 @@ class TestDocsLintCli(unittest.TestCase):
                 problems2, infos2 = docs_lint.lint(root)
             self.assertFalse(any("不存在.fbx" in p for p in problems2))
             self.assertTrue(any("跳过" in i for i in infos2), infos2)
+
+
+
+class TestSpecGateVerdict(unittest.TestCase):
+    """spec --check 的判词（12-06，docs/1033）：检查器自己不可信时必须 rc=2。
+
+    拆前两处假绿：① `_consts` 吞 SyntaxError 返回 {} → 该工具「没有阈值可复述」→ 合格；
+    ② `collect` 明知脚本不存在（exists=False），`--check` 却只看复述、rc 仍 0。
+    判据抽成纯函数 `verdict(rows, issues)` 后，这两条都能喂假数据测。
+    """
+
+    def _row(self, tool="split_gate", exists=True, parse_err="", consts=None):
+        return {"tool": tool, "doc": "793", "what": "x", "exists": exists,
+                "consts": consts or {"GATE_MM": 9.1}, "parse_err": parse_err}
+
+    def test_clean_passes(self):
+        import spec
+        rc, missing, broken, strict, weak = spec.verdict([self._row()], [])
+        self.assertEqual((rc, missing, broken, strict, weak), (0, [], [], [], []))
+
+    def test_missing_script_is_refusal(self):
+        """AUTHORITY 指向的脚本不在盘上 → 2（拒绝执行），不是 1 也不是 0。"""
+        import spec
+        rc, missing, broken, _, _ = spec.verdict([self._row(exists=False)], [])
+        self.assertEqual(rc, 2)
+        self.assertEqual(missing, ["split_gate"])
+        self.assertEqual(broken, [])
+
+    def test_parse_error_is_refusal(self):
+        import spec
+        rc, _, broken, _, _ = spec.verdict([self._row(parse_err="SyntaxError: bad")], [])
+        self.assertEqual(rc, 2, "脚本语法坏 = 读不到阈值，不能判「没复述」")
+        self.assertEqual(broken, [("split_gate", "SyntaxError: bad")])
+
+    def test_strict_drift_is_one(self):
+        import spec
+        iss = [("split_gate", "docs/999-x.md", ["0.45"])]
+        self.assertEqual(spec.verdict([self._row()], iss)[0], 1)
+
+    def test_count_only_drift_is_zero(self):
+        """计数型命中（如「8 件」）只报不拦——与拆前 `strict` 口径一致。"""
+        import spec
+        iss = [("split_gate", "docs/999-x.md", ["8"])]
+        self.assertEqual(spec.verdict([self._row()], iss)[0], 0)
+
+    def test_refusal_beats_drift(self):
+        import spec
+        iss = [("split_gate", "docs/999-x.md", ["0.45"])]
+        rc = spec.verdict([self._row(exists=False)], iss)[0]
+        self.assertEqual(rc, 2, "检查器不可信时，复述问题无从判断，先拒绝执行")
+
+    def test_consts_raises_on_broken_syntax(self):
+        """_consts 不再静默 {}——把它冒出去，让 collect 记 parse_err。"""
+        import spec
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "broken.py"
+            f.write_text("X = (\n", encoding="utf-8")
+            with self.assertRaises(SyntaxError):
+                spec._consts(f)
+
+    def test_authority_scripts_all_present(self):
+        """当前盘上：AUTHORITY 九个脚本都在（这条红了说明规格表指了不存在的文件）。"""
+        import spec
+        missing = [t for t in spec.AUTHORITY if not (HERE / f"{t}.py").is_file()]
+        self.assertEqual(missing, [])
 
 
 if __name__ == "__main__":
