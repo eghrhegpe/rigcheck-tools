@@ -68,10 +68,13 @@ def run(only=None, fast=False, timeout=600):
     blocked = [r for r in rows if r["level"] == "block" and r["ok"] is False]
     warned = [r for r in rows if r["level"] == "warn" and r["ok"] is False]
     verdict = "GUARD_BLOCKED" if blocked else ("GUARD_WARN" if warned else "GUARD_OK")
-    doc = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "verdict": verdict,
+    doc = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "verdict": verdict, "head": _head(ROOT),
            "blocked": len(blocked), "warned": len(warned), "rows": rows}
-    REPORTS.mkdir(parents=True, exist_ok=True)
-    (REPORTS / "guard.json").write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+    # 只写全量结果：--only / --fast 跑出来的子集不许冒充「全仓体检」
+    # （2026-12-06 实测：`guard --only entry` 之后 status 页脚印「GUARD_OK（1 项）·缓存」）
+    if only is None and not fast:
+        REPORTS.mkdir(parents=True, exist_ok=True)
+        (REPORTS / "guard.json").write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
     return doc
 
 
@@ -84,6 +87,16 @@ def render(doc):
     return "\n".join(out)
 
 
+def _head(root: Path) -> str:
+    """主仓 HEAD（短 sha）。缓存的新鲜度以它为锚：代码/文档一变，旧判词就不作数。"""
+    try:
+        cp = subprocess.run(["git", "-C", str(root), "rev-parse", "--short", "HEAD"],
+                            capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return cp.stdout.strip() if cp.returncode == 0 else ""
+
+
 def status_line():
     """给 status 页脚用：读缓存，不现跑。"""
     p = REPORTS / "guard.json"
@@ -94,6 +107,13 @@ def status_line():
     except Exception:
         return "守卫：缓存损坏（重跑 run.py guard）"
     ts = d.get("ts", "")[5:16].replace("T", " ")
+    # 2026-12-06：缓存原来只剩「存不存在」一个条件 —— 修完红项、守卫明明已 GUARD_OK，
+    # status 仍把 52 分钟前的 GUARD_BLOCKED 当现状印出来（与 R38-F40 同病，那次修的是内存缓存）。
+    # 现按主仓 HEAD 失效：HEAD 变了就只印「过期」，不印旧判词。
+    old_head, now_head = d.get("head", ""), _head(ROOT)
+    if old_head and now_head and old_head != now_head:
+        return (f"守卫：缓存过期（{ts} 的判词对应 HEAD {old_head}，现 {now_head}；"
+                f"重跑 python3 _rigcheck/run.py guard）")
     return f"守卫：{d.get('verdict')}（{len(d.get('rows', []))} 项，{ts} 缓存）"
 
 
