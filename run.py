@@ -3075,6 +3075,65 @@ def skill_num_hits():
     return hits
 
 
+def skill_xref_report(root: Path | None = None) -> dict:
+    """技能卡（预期流程）↔ 执行层（真实能力）的机械对账（docs/818）。
+
+    三查，都是「文档说了、代码没有」的类型：
+      ① 卡里 `run.py <子命令>` 是否真有这个 parser；
+      ② status_scan._verdict 产出的判词，s6-verify.md 是否收录；
+      ③ 卡里写的 `checks.<名>` 是否有 manifest 的 `--<名>` 生产者（没有＝跑完不落账）。
+    另加一条结构位：deliver 链里有没有拆件闸。只报，不改判。
+    """
+    import re
+    root = Path(root or ROOT)
+    sk = root / ".agents" / "skills" / "rig-binding"
+    md = [sk / "SKILL.md"] + sorted((sk / "references").glob("*.md"))
+    text = "\n".join(p.read_text(encoding="utf-8") for p in md if p.exists())
+
+    run_src = (HERE / "run.py").read_text(encoding="utf-8")
+    subs = set(re.findall(r'sub\.add_parser\("([a-z][a-z0-9_-]*)"', run_src)) | {"raw"}
+    used = set(re.findall(r"run\.py\s+([a-z][a-z0-9_-]*)", text))
+    cmd_missing = sorted(s for s in used if s not in subs)
+
+    st = (HERE / "status_scan.py").read_text(encoding="utf-8")
+    i = st.find("def _verdict(")
+    j = st.find("\ndef ", i + 5)
+    verdicts = set(re.findall(r'return "([A-Z][A-Z0-9_]+)"', st[i:j]))
+    s6 = sk / "references" / "s6-verify.md"
+    s6t = s6.read_text(encoding="utf-8") if s6.exists() else ""
+    verdict_missing = sorted(v for v in verdicts if v not in s6t)
+
+    evid = set(re.findall(r"checks\.([a-z][a-z0-9_]+)", text))
+    mf = (HERE / "manifest.py").read_text(encoding="utf-8")
+    prod = set(re.findall(r'add_argument\("--([a-z0-9_-]+)"', mf))
+    evid_missing = sorted(e for e in evid if e.replace("_", "-") not in prod)
+
+    # U1 四件事：哪些结果能进账（manifest 有同名参数才算有通道）
+    ledger_gaps = [c for c in ("splitgate", "rigfit", "texprobe")
+                   if c not in prod]
+    roles = [c.get("role") for c in DELIVER_CHAIN]
+    deliver_gaps = [] if "split" in roles else ["deliver 链 = %s，不含拆件闸：U1 第 3 步 FAIL 也照交" % "/".join(roles)]
+
+    return {"cmd_missing": cmd_missing, "verdict_missing": verdict_missing,
+            "evidence_without_producer": evid_missing, "deliver_gaps": deliver_gaps,
+            "ledger_gaps": ledger_gaps,
+            "ok": not (cmd_missing or verdict_missing or evid_missing or deliver_gaps or ledger_gaps)}
+
+
+def cmd_skillxref(a) -> int:
+    r = skill_xref_report()
+    print("技能卡↔执行层对账（rig-binding）")
+    print(f"  ① 卡里引用但 parser 没有的子命令：{r['cmd_missing'] or '无'}")
+    print(f"  ② status 会产但 s6-verify 未收录的判词：{r['verdict_missing'] or '无'}")
+    print(f"  ③ 卡里写了 checks.<名> 但 manifest 无生产者的：{r['evidence_without_producer'] or '无'}")
+    if r["ledger_gaps"]:
+        print(f"     其中 U1 跑完无处落账（manifest 无 --名）：{'/'.join(r['ledger_gaps'])}")
+    for g in r["deliver_gaps"]:
+        print(f"  ④ {g}")
+    print("  结论：", "一致" if r["ok"] else "有落差（上面逐条）")
+    return 0 if r["ok"] else 1
+
+
 def cmd_stages(a) -> int:
     """绑定阶段单源（docs/817）：`run.py stages` 打印，`--check` 校验各处表述与它一致。"""
     from rigcheck_util import BIND_STAGES, BIND_STAGE_NAMES
@@ -3607,6 +3666,9 @@ def main(argv=None) -> int:
     st = sub.add_parser("stages", help="绑定阶段单源表；--check 校验 SKILL/792 与它一致（docs/817）", parents=[common])
     st.add_argument("--check", action="store_true", help="校验各文档阶段表述，不一致 rc=2")
     st.set_defaults(func=cmd_stages)
+
+    sx = sub.add_parser("skillxref", help="技能卡↔执行层对账：子命令/判词/证据位/交付闸（docs/818）", parents=[common])
+    sx.set_defaults(func=cmd_skillxref)
 
     tp = sub.add_parser("texprobe", help="blend 里的贴图还在不在（重导前门禁，docs/808）", parents=[common])
     tp.add_argument("blend")

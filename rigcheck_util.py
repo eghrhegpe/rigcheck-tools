@@ -1095,7 +1095,6 @@ def emit_json(obj, path=None, echo=True):
         p.write_text(text + "\n", encoding="utf-8")
     return obj
 
-
 # ── 绑定阶段单源（docs/817）─────────────────────────────────────────────────
 # 为什么要有：阶段名此前在 SKILL.md、docs/792、rig_task.py 各写一份，改一处其余不跟，
 # 几轮之后同一阶段出现三四种说法（12-06 实测：11 个文件各写一段）。
