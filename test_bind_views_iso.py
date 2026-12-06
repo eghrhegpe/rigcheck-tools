@@ -67,3 +67,35 @@ class IsoBoneTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BoneOverlayTest(unittest.TestCase):
+    def setUp(self):
+        self.arm, self.ob = _scene()
+
+    def tearDown(self):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+
+    def test_overlay_makes_stick_and_two_joints_per_bone(self):
+        sticks, joints = bind_views._bone_overlay(self.arm, ["DEF-upper_arm.R"])
+        self.assertEqual(len(sticks), 1)
+        self.assertEqual(len(joints), 2, "每根骨要两端各一个关节球，只画 head 看不出骨长")
+        self.assertIsNotNone(sticks[0][1].data.color_attributes.get("heat"),
+                             "热力模式是 VERTEX 上色，骨必须自带顶点色否则渲成黑")
+
+    def test_place_overlay_follows_pose(self):
+        sticks, joints = bind_views._bone_overlay(self.arm, ["DEF-upper_arm.R"])
+        from mathutils import Vector
+        bind_views._place_overlay(sticks, joints, self.arm, Vector((0, -1, 0)), push=0.0)
+        q0 = sticks[0][1].matrix_world.to_quaternion().copy()
+        bpy.context.view_layer.objects.active = self.arm
+        bpy.ops.object.mode_set(mode="POSE")
+        pb = self.arm.pose.bones["DEF-upper_arm.R"]
+        pb.rotation_mode = "XYZ"
+        pb.rotation_euler.x = 0.6   # 骨的局部 Y 就是骨轴（绕 Y 是 roll），要转向得用 X
+        bpy.ops.object.mode_set(mode="OBJECT")
+        bpy.context.view_layer.update()
+        bind_views._place_overlay(sticks, joints, self.arm, Vector((0, -1, 0)), push=0.0)
+        q1 = sticks[0][1].matrix_world.to_quaternion()
+        self.assertGreater((q0.rotation_difference(q1)).angle, 0.3,
+                           "摆骨后棍子必须跟着转，否则叠加图和实际骨架脱节")

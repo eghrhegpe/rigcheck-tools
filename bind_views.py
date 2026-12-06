@@ -2,7 +2,7 @@
 """bind_views.py — 一条命令出「一堆图 + 一张带标题的对照表」（视觉联审用）
 
     blender -b asset.blend -P bind_views.py -- --outdir shots/ [--preset arms|probe|parts]
-        [--views front,side,back,q34] [--isolate 件名前缀] [--isolate-bone 骨名,骨名] [--margin 1.6] [--res 420x600] [--heat] [--heat-thresh 5]
+        [--bones DEF-upper_arm.R,DEF-forearm.R] [--views front,side,back,q34] [--isolate 件名前缀] [--isolate-bone 骨名,骨名] [--margin 1.6] [--res 420x600] [--heat] [--heat-thresh 5]
         [--states "rest;DEF-upper_arm.L:x:90;..."] [--no-sheet] [--cols 4]
 
 为什么要有（2026-12-07）：当天四次「数字说没事、其实是死的」，全靠人肉一张张渲才看出来。
@@ -111,6 +111,72 @@ def _paint_heat(objs, posed, rest, vmax_mm):
         attr.data.foreach_set("color", col.ravel())
         me.color_attributes.active_color = attr
 
+
+
+
+def _bone_overlay(arm, names, radius_mm=None, joint_mm=None):
+    """把指定骨画成「棍 + 关节球」，作为渲染里的骨架参照。
+
+    为什么要有（2026-12-06）：只按权重切出局部皮，判断就脱离了骨架——看不到这块皮
+    是否裹着骨轴、肩点对不对。Workbench 不渲染 armature，只能程序化造假几何。
+    正交相机的关键技巧：**沿视线把骨往前推 50mm**，屏幕位置一字不差（正交无视景深），
+    但骨架会画在皮肤前面，等于 x-ray 叠图。
+    """
+    # 尺寸按身高定：1m 高的件用 6mm 棍、13mm 球；写死 3.5mm 在 1m 模型上等于一根头发。
+    h = max((arm.dimensions.z, 1e-3))
+    radius_mm = radius_mm if radius_mm is not None else max(4.0, h * 6.0)
+    joint_mm = joint_mm if joint_mm is not None else radius_mm * 2.2
+    rgb = (0.05, 0.95, 0.85)   # 青绿：和热力的 蓝→黄→红 拉开，不抢读数
+    sticks, joints = [], []
+    mat = bpy.data.materials.new("BONE_OVERLAY")
+    mat.diffuse_color = rgb + (1.0,)
+    for i, name in enumerate(names):
+        pb = arm.pose.bones.get(name)
+        if pb is None:
+            continue
+        for kind in ("stick", "joint", "joint"):
+            if kind == "stick":
+                bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=radius_mm / 1000.0,
+                                                    depth=1.0, location=(0, 0, 0))
+            else:
+                bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=joint_mm / 1000.0,
+                                                      location=(0, 0, 0))
+            ob = bpy.context.active_object
+            ob.name = "BONE_%s_%s_%d" % (kind, name, len(joints) if kind == "joint" else 0)
+            ob.data.materials.append(mat)
+            ob.color = rgb + (1.0,)
+            ca = ob.data.color_attributes.new("heat", "BYTE_COLOR", "CORNER")
+            for d in ca.data:
+                d.color = rgb + (1.0,)
+            (sticks if kind == "stick" else joints).append((name, ob))
+    return sticks, joints
+
+
+def _place_overlay(sticks, joints, arm, push_dir, push=0.05):
+    """按当前 pose 摆棍与球；push_dir 为视线方向单位向量（正交下只改遮挡不改位置）。"""
+    from mathutils import Matrix, Vector
+    for name, ob in sticks:
+        pb = arm.pose.bones.get(name)
+        if pb is None:
+            continue
+        h = arm.matrix_world @ pb.head
+        t = arm.matrix_world @ pb.tail
+        d = t - h
+        L = d.length
+        if L < 1e-6:
+            ob.hide_render = True
+            continue
+        ob.hide_render = False
+        rot = d.to_track_quat("Z", "Y").to_matrix().to_4x4()
+        ob.matrix_world = (Matrix.Translation(h + push_dir * push) @ rot
+                           @ Matrix.Diagonal((1.0, 1.0, L, 1.0)))
+    for i, (name, ob) in enumerate(joints):
+        pb = arm.pose.bones.get(name)
+        if pb is None:
+            continue
+        ob.hide_render = False
+        p = pb.head if i % 2 == 0 else pb.tail
+        ob.matrix_world = Matrix.Translation(arm.matrix_world @ p + push_dir * push)
 
 
 def _crop_by_bones(meshes, targets, min_w=0.2):
@@ -222,6 +288,10 @@ def main(argv=None) -> int:
     sc.render.image_settings.file_format = "PNG"
     sc.render.resolution_x, sc.render.resolution_y = rw, rh
     sc.display.shading.color_type = "VERTEX" if heat else "OBJECT"
+    if o.get("xray"):
+        # 与 bone_inside 的链模式同口径：灰模半透 + 管状骨，判「骨在不在肉里」要这个，不是裁剪
+        sc.display.shading.show_xray = True
+        sc.display.shading.xray_alpha = float(o.get("xray-alpha", 0.25))
     if not heat:
         pal = pu.auto_palette([m.name for m in meshes],
                               weights={m.name: len(m.data.vertices) for m in meshes})
@@ -254,6 +324,13 @@ def main(argv=None) -> int:
                       math.sin(pitch))) * dist
         cam.location = c + off
         cam.rotation_euler = (c - cam.location).to_track_quat("-Z", "Y").to_euler()
+
+    bones_opt = o.get("bones")
+    overlay = ([], [])
+    if bones_opt:
+        names = [b.strip() for b in str(bones_opt).split(",") if b.strip()]
+        overlay = _bone_overlay(arm, names)
+        print("BONES overlay %d 根" % (len(overlay[0])))
 
     total = sum(len(m.data.vertices) for m in meshes)
     doc = {"title": "%s · %s" % (os.path.basename(bpy.data.filepath or "blend"), preset),
@@ -295,6 +372,11 @@ def main(argv=None) -> int:
         tiles = {}
         for v in views:
             aim(v)
+            if bones_opt:
+                from mathutils import Vector
+                pd = (Vector((0, 0, 0)) - cam.location)
+                pd = pd.normalized() if pd.length > 1e-9 else Vector((0, 0, 1))
+                _place_overlay(overlay[0], overlay[1], arm, pd, push=dist * 0.02)
             path = os.path.join(outdir, "tiles", "%s_%s_%s.png" % (tag, state, v))
             sc.render.filepath = path
             bpy.ops.render.render(write_still=True)
