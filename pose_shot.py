@@ -31,6 +31,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import riglib  # noqa: E402
 import rig_profile as rp
+import palette_util as pu  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
 
 AXIS = {"x": 0, "y": 1, "z": 2}
@@ -163,6 +164,57 @@ def _text(cam, body, size, x, y, mat, align="LEFT"):
     return ob
 
 
+def _render_legend(sc, cam, cam_data, meshes, colors, outdir, tag, rw, rh):
+    """分件图例：`{tag}_legend.png`（色块 + 件名），只读，渲完原样还原。"""
+    names = sorted(n for n in colors if n in {m.name for m in meshes})
+    if not names:
+        return None
+    cols, rows, cells = pu.legend_layout(len(names))
+    lw, lh = rw * 2, max(rh, rows * 34)
+    old_scale, old_res = cam_data.ortho_scale, (sc.render.resolution_x, sc.render.resolution_y)
+    old_ct = sc.display.shading.color_type
+    hidden = [(m, m.hide_render) for m in meshes]
+    for m in meshes:
+        m.hide_render = True
+    cam_data.ortho_scale = 1.0
+    sc.render.resolution_x, sc.render.resolution_y = lw, lh
+    sc.display.shading.color_type = "MATERIAL"
+    half_w, half_h = 0.5 * (lw / lh), 0.5
+    cell_w, cell_h = 2 * half_w / cols, 2 * half_h / rows
+    longest = max(len(n) for n in names)
+    size = min(0.42 * cell_h, 0.80 * cell_w / max(1, longest) * 1.5)
+    made = []
+    white = _flat_mat((0.98, 0.98, 0.98))
+    for nm, (cx, cy) in zip(names, cells):
+        x = -half_w + (cx + 0.08) * cell_w
+        y = half_h - (cy + 0.70) * cell_h
+        mat = _flat_mat(colors[nm][:3])
+        bpy.ops.mesh.primitive_plane_add(size=1.0)
+        sw = bpy.context.active_object
+        sw.name = "LEGEND_SW"
+        sw.data.materials.append(mat)
+        sw.parent = cam
+        sw.location = (x + size * 0.35, y + size * 0.35, -2.0)
+        sw.scale = (size * 0.6, size * 0.6, 1.0)
+        made.append(sw)
+        made.append(_text(cam, nm, size, x + size * 1.05, y, white))
+    out = os.path.join(outdir, f"{tag}_legend.png")
+    sc.render.filepath = out
+    bpy.ops.render.render(write_still=True)
+    for ob in made:
+        cu = ob.data if ob.type == "FONT" else None
+        bpy.data.objects.remove(ob, do_unlink=True)
+        if cu is not None:
+            bpy.data.curves.remove(cu)
+    for m, h in hidden:
+        m.hide_render = h
+    cam_data.ortho_scale = old_scale
+    sc.render.resolution_x, sc.render.resolution_y = old_res
+    sc.display.shading.color_type = old_ct
+    print(f"LEGEND {out}（{len(names)} 件，{cols}×{rows}）")
+    return out
+
+
 def _flat_mat(rgb):
     m = bpy.data.materials.new("LBLMAT")
     m.diffuse_color = (*rgb, 1.0)
@@ -182,7 +234,15 @@ def main(argv=None) -> int:
     views = [v for v in views if v in VIEWS] or ["side"]
 
     colors = dict(DEF_COLORS)
-    for item in [x for x in (o.get("color") or "").split(";") if x.strip()]:
+    auto = str(o.get("color", "")).strip().lower() == "auto"
+    if auto:
+        # 分件图：**每件一个可区分色**（纯算术在 palette_util，单测钉住 50 件互异）。
+        # 默认那两个色（发橙/头蓝）只够「头发 vs 头壳」，到 50 件就是一片橙。
+        # 按**顶点数**排色：占屏最大的件先拿色，颜色之间才差得开。
+        _ms = riglib.mesh_children(riglib.pick_armature())
+        colors = pu.auto_palette([m.name for m in _ms],
+                                 weights={m.name: len(m.data.vertices) for m in _ms})
+    for item in [x for x in (o.get("color") or "").split(";") if x.strip() and not auto]:
         k, v = item.split(":")
         colors[k.strip()] = _rgb(v)
 
@@ -324,6 +384,17 @@ def main(argv=None) -> int:
             bpy.data.objects.remove(ob, do_unlink=True)
             bpy.data.curves.remove(cu)
         print(f"SHOT {name}（{len(views)} 视图）")
+
+    if auto:
+        jp = os.path.join(outdir, f"{tag}_colors.json")
+        with open(jp, "w", encoding="utf-8") as f:
+            _vc = {m.name: len(m.data.vertices) for m in meshes}
+            json.dump({k: {"rgb": [round(c, 4) for c in v[:3]], "verts": _vc.get(k, 0)}
+                       for k, v in sorted(colors.items())}, f, ensure_ascii=False, indent=1)
+        print(f"JSON {jp}（{len(colors)} 件颜色）")
+        # 图例默认交给 `legend_render.py`（PIL 字体清晰）；bpy 文字版只在显式要时出
+        if str(o.get("legend", "0")).strip().lower() not in ("0", "off", "false", "no"):
+            _render_legend(sc, cam, cam_data, meshes, colors, outdir, tag, rw, rh)
 
     if len(states) * len(views) <= 1:
         if heat and heat_json:
