@@ -56,15 +56,25 @@ def adjacency(n, edges):
 
 
 def rigid_map(spec):
-    """`"arm_L_02=DEF-upper_arm.L,arm_R_02=DEF-upper_arm.R"` → [("arm_L_02","DEF-upper_arm.L"), ...]"""
+    """`"arm_L_02=DEF-upper_arm.L,arm_R_02=DEF-upper_arm.R"` → [("arm_L_02","DEF-upper_arm.L"), ...]
+
+    骨名后可跟 `@0.18`：只把离身体中线 `|x| ≥ 0.18` 的那段绑死，靠肩一侧
+    保留原来的混合权重（关节缝不能一硬到底，否则肩口会开一道口子）。"""
     out = []
     for item in str(spec or "").split(","):
         item = item.strip()
         if not item or "=" not in item:
             continue
         piece, bone = item.split("=", 1)
+        ramp = None
+        if "@" in bone:
+            bone, r = bone.split("@", 1)
+            try:
+                ramp = float(r)
+            except ValueError:
+                ramp = None
         if piece.strip() and bone.strip():
-            out.append((piece.strip(), bone.strip()))
+            out.append((piece.strip(), bone.strip(), ramp))
     return out
 
 
@@ -139,18 +149,42 @@ def write_weights(ob, w):
 def main(argv=None) -> int:
     o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
     rigid = rigid_map(o.get("rigid", ""))
-    for piece, bone in rigid:
+    for piece, bone, ramp in rigid:
         ob = bpy.data.objects.get(piece)
         if ob is None:
             print("× 找不到件 %s" % piece, file=sys.stderr)
             return 2
+        me = ob.data
+        mw = np.array(ob.matrix_world)
+        P = np.array([v.co[:] for v in me.vertices]) @ mw[:3, :3].T + mw[:3, 3]
+        ax = np.abs(P[:, 0]) - float(P[:, 0].mean()) * 0        # 用世界 x 的绝对值
+        hard = np.ones(len(me.vertices), dtype=bool) if ramp is None \
+            else (np.abs(P[:, 0]) >= ramp - 0.0005)
+        if ramp is not None:
+            # 肩缝过渡带：距 ramp 再往里 6cm 之内，从 1.0 平滑退到原权重
+            band = max(ramp - 0.06, 0.0)
+            t = np.clip((np.abs(P[:, 0]) - band) / max(ramp - band, 1e-6), 0.0, 1.0)
+            f = t * t * (3 - 2 * t)
+            hard = f >= 0.999
+        w = read_weights(ob)
         if bone not in [g.name for g in ob.vertex_groups]:
             ob.vertex_groups.new(name=bone)
-        for vg in list(ob.vertex_groups):
-            if vg.name != bone:
-                ob.vertex_groups.remove(vg)
-        ob.vertex_groups[bone].add(range(len(ob.data.vertices)), 1.0, "REPLACE")
-        print("RIGID %-14s → %s（%d 顶点，单骨 1.0）" % (piece, bone, len(ob.data.vertices)))
+        for i in range(len(me.vertices)):
+            if ramp is None:
+                w[i] = {bone: 1.0}
+            else:
+                f = float(np.clip(((abs(P[i, 0]) - max(ramp - 0.06, 0.0)) /
+                                   max(ramp - max(ramp - 0.06, 0.0), 1e-6)), 0.0, 1.0))
+                f = f * f * (3 - 2 * f)
+                if f <= 0.0:
+                    continue
+                old = {k: v * (1 - f) for k, v in w[i].items() if k != bone}
+                old[bone] = old.get(bone, 0.0) + f
+                s0 = sum(old.values())
+                w[i] = {k: v / s0 for k, v in old.items() if v / s0 >= MIN_W} if s0 > 0 else {bone: 1.0}
+        write_weights(ob, w)
+        print("RIGID %-14s → %s（%d 顶点%s）" % (piece, bone, len(me.vertices),
+              "" if ramp is None else "，|x|≥%.2f 硬绑、往里 6cm 过渡" % ramp))
     if rigid and not o.get("piece"):
         if o.get("out"):
             bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(str(o["out"])))

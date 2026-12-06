@@ -180,6 +180,21 @@ def main(argv=None) -> int:
                                "out": reheat_path, "sha256": _sha256(reheat_path)})
     print(f"FLOW reheat -> {reheat_path} sha={_sha256(reheat_path)}")
 
+    # ── 段 2.5：刚性件（袖壳/头壳这类「本该整体跟一根骨」的件）──
+    # heat 会把它们摊成「胸+臂」「头+上胸」的混合，转头/抬臂时自己先拉一遍：
+    # 袖筒 2.56×、头壳给发根白送 22.7mm 滑移。这里按 `--rigid "件=骨,..."` 绑成单骨 1.0。
+    rigid_spec = str(o.get("rigid", "")).strip()
+    if rigid_spec:
+        import weight_smooth as ws
+        rc = ws.main(["--", "--rigid", rigid_spec, "--out", reheat_path])
+        if rc != 0:
+            print(f"FLOW rigid 失败 rc={rc}", file=sys.stderr)
+            return rc
+        manifest["stages"].append({"stage": "rigid", "tool_rev": ws.SMOOTH_REV,
+                                   "params": {"rigid": rigid_spec},
+                                   "out": reheat_path, "sha256": _sha256(reheat_path)})
+        print(f"FLOW rigid -> {reheat_path} sha={_sha256(reheat_path)}")
+
     # ── 段 3：判词（只认刚产出的这个内存状态，等于 02 文件）──
     audit_path = os.path.join(work, "03_audit.json")
     args = ["--", "--out", audit_path]
