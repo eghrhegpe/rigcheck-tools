@@ -2108,7 +2108,16 @@ class TestBatch21GateSourceAndCompareCache(unittest.TestCase):
         """数据源页列的是跨资产/旧线读数，拿当前资产 gate 上色 = 一屏两种口径。"""
         if not self.app:
             self.skipTest("没有 defect_viewer")
-        self.assertIn("sevCss(m.sev_max, m.gate_mm || gate)", self.app)
+        # 2026-12-06：判据搬进 js/source_picker.sourceCard（docs/1029）。断言改读模块，
+        # 并确认 app.js 仍把 sevCss 传进去——模块拿到空注入会静默无色，那等于口径又丢了。
+        mod = HERE / "defect_viewer" / "js" / "source_picker.js"
+        if not mod.is_file():
+            self.skipTest("没有 defect_viewer/js/source_picker.js")
+        self.assertIn("sevCss(m.sev_max, m.gate_mm || gate)",
+                      mod.read_text(encoding="utf-8", errors="replace"),
+                      "数据源卡色阶必须用每份读数自己的 gate（模块内）")
+        self.assertRegex(self.app, r"sourceCard\(m, \{ gate, curAssetDir:[^}]*sevCss",
+                         "app.js 必须把 sevCss 注入 sourceCard")
 
     def test_compare_cache_key_includes_outfit(self):
         if not self.app:
