@@ -5,7 +5,7 @@
         --poses "head:y:30;DEF-hair_long_L_01_02:x:25+DEF-hair_long_R_01_02:x:25" \
         [--views side,front] [--close hair_long,head] [--res 560x820] \
         [--heat --heat-thresh 5 [--heat-max 120]] \
-        [--color "hair_long:0.95,0.45,0.15"]
+        [--color "hair_long:0.95,0.45,0.15[;件:r,g,b…]"]
 
 为什么有（2026-12-06 丛雨长发挂链时缺）：
   `pose_render` 只渲「某个 action 的某一帧」，而链骨自摆、单骨极值这些**没有 action**；
@@ -182,8 +182,8 @@ def main(argv=None) -> int:
     views = [v for v in views if v in VIEWS] or ["side"]
 
     colors = dict(DEF_COLORS)
-    if o.get("color"):
-        k, v = o["color"].split(":")
+    for item in [x for x in (o.get("color") or "").split(";") if x.strip()]:
+        k, v = item.split(":")
         colors[k.strip()] = _rgb(v)
 
     heat = bool(o.get("heat"))
