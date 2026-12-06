@@ -65,8 +65,10 @@ let _switchSeq = 0;
 let _refRenderSeq = 0, _partRenderSeq = 0, _vRenderSeq = 0, _vPickSeq = 0;
 // 3D 预览共用 #viewport，所有 open* 共用一个意图代次。
 let _previewSeq = 0;
+let _statRefreshSeq = 0, _metasSeq = 0;
+let _dataCtrl = null;   // switchData 的旧大 JSON 请求：新切换直接 abort，不靠 seq 空跑
 
-async function loadJson(url, token = null) {
+async function loadJson(url, token = null, signal = null) {
   const current = () => token === null || token === _switchSeq;
   if (!current()) return false;
   if (!url) {
@@ -85,13 +87,13 @@ async function loadJson(url, token = null) {
       D = normalizeD(hit);
       return true;
     }
-    const doc = await fetchJson(url, { timeout: 20000 });
+    const doc = await fetchJson(url, { timeout: 20000, signal });
     if (!current() || epoch !== cacheEpoch()) return false;
     if (cachable) cacheSet('defect', url, doc);
     D = normalizeD(doc);
     return true;
   } catch (e) {
-    if (!current() || epoch !== cacheEpoch()) return false;
+    if (!current() || epoch !== cacheEpoch() || signal?.aborted) return false;
     D = Object.assign(emptyD(), { load_error: String(e) });
     const em = statsEmpty({ D, DATA: url, curAsset, metas, esc });
     if (em) $('stats').textContent = em.text;
@@ -106,7 +108,9 @@ const sevCss = (mm, g = gate) => sevHex(mm, g) || 'var(--dim)';
 let metas = await _metasP;
 const apiOK = metas !== null;
 async function metasFresh() {
+  const seq = ++_metasSeq;
   const ms = await fetchJson('/api/datasources', { timeout: 12000 });
+  if (seq !== _metasSeq) return metas;   // 旧请求晚到不能盖掉新资产表
   if (Array.isArray(ms)) metas = ms;
   return metas;
 }
@@ -999,7 +1003,8 @@ async function renderRefImg() {
   if (age) paintStamp(age);   // 时点进底栏 badge；页内 stamp 已隐藏（资产名 = 顶栏单一事实源）
   if (!g) { grid.innerHTML = '<div class="irep">⚠ 参考图接口不可达。</div>'; return; }
   if (g.error) { grid.innerHTML = `<div class="irep">⚠ 参考图接口失败：${esc(g.error)}</div>`; return; }
-  const outfits = Object.keys(g.auth || {});
+  if (!g.auth) { grid.innerHTML = '<div class="irep">⚠ 参考图接口返回空数据；检查资产目录是否还在。</div>'; return; }
+  const outfits = Object.keys(g.auth);
 // 参考图只认顶栏当前服装，不再自己猜。
   const active = curOutfit || null;
   const a = active ? (g.auth[active] || {}) : {};
@@ -1950,17 +1955,19 @@ if (apiOK) {
     } catch (e) { show('⚠ 请求失败：' + e); }
   };
 
+  let _intakeSeq = 0;
   async function loadIntake() {
+    const seq = ++_intakeSeq;
     let items;
     try {
-      const r = await fetch('/api/intake');
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      items = await r.json();
+      items = await fetchJson('/api/intake', { timeout: 12000 });
     } catch (e) {
+      if (seq !== _intakeSeq) return;
       vlog('intake', false, e);
       $('intakeGrid').innerHTML = `<div class="guide">approach /api/intake 加载失败：${esc(String(e))}</div>`;
       return;
     }
+    if (seq !== _intakeSeq) return;
     const groups = {};
     for (const m of items) (groups[m.asset || '（未归属资产）'] ??= []).push(m);
     const gnames = Object.keys(groups).sort((a, b) =>
@@ -2272,6 +2279,7 @@ if (apiOK) {
   async function refreshStat(opts = {}) {
     const poll = !!opts.poll;
     const force = opts.force !== false;
+    const seq = ++_statRefreshSeq;
     if (!poll) {
       cancelStatusPoll();
       _statusPollTries = 0;
@@ -2280,7 +2288,9 @@ if (apiOK) {
     }
     try {
       const url = '/api/status' + (force ? '?force=1' : '');
-      stat = await fetchJson(url, { timeout: poll ? 12000 : 20000 });
+      const nextStat = await fetchJson(url, { timeout: poll ? 12000 : 20000 });
+      if (seq !== _statRefreshSeq) return;   // 手动刷新已开始，旧 poll 不得回写
+      stat = nextStat;
       // 过期 status 的后台刷新：先保留旧读数，轮询到新文件再重铺。
       if (stat?.status_refreshing) {
         if (_statusPollTries >= 8) {
@@ -2292,6 +2302,7 @@ if (apiOK) {
         return;
       }
       await metasFresh();
+      if (seq !== _statRefreshSeq) return;
       if (!poll) clearCaches();
       if (!poll && (ledSec === 'crit' || curTab === 'ledger')) critPanel.resetCrit();
       const g0 = gate;
@@ -2305,6 +2316,7 @@ if (apiOK) {
       _statusPollTries = 0;
       emitState();
     } catch (e) {
+      if (seq !== _statRefreshSeq) return;
       $('astatus').textContent = '⚠ 刷新失败：' + e;
       if (poll) scheduleStatusPoll();
     } finally {
@@ -2914,6 +2926,11 @@ function drawUV() {
 async function switchData(url, opts = {}) {
   const next = url || '';
   const seq = ++_switchSeq;
+  const same = next === DATA && !opts.force;
+  if (!same) {
+    _dataCtrl?.abort();
+    _dataCtrl = new AbortController();
+  }
   try {
   if (opts.fresh) {   // 刚跑完 defect 导出：新文件要先进数据源，否则下拉与归属都对不上
     await metasFresh();
@@ -2924,7 +2941,7 @@ async function switchData(url, opts = {}) {
     if (opts.tab) showPane(opts.tab);
     return;
   }
-  const ok = await loadJson(next, seq);
+  const ok = await loadJson(next, seq, same ? null : _dataCtrl?.signal);
 // 旧请求晚到就丢弃，避免把 A 的数据画到 B 上。
   if (seq !== _switchSeq || !ok) return;
   DATA = next;

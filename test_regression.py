@@ -3089,14 +3089,44 @@ class TestViewerSwitchRaceGuard(unittest.TestCase):
     def test_switch_data_commits_only_after_current_load(self):
         src = (HERE / "defect_viewer" / "app.js").read_text(encoding="utf-8")
         self.assertIn("let _switchSeq = 0;", src)
-        self.assertIn("async function loadJson(url, token = null)", src)
+        self.assertIn("async function loadJson(url, token = null, signal = null)", src)
         self.assertIn("const seq = ++_switchSeq;", src)
-        self.assertIn("const ok = await loadJson(next, seq);", src)
+        self.assertIn("const ok = await loadJson(next, seq, same ? null : _dataCtrl?.signal);", src)
         self.assertIn("if (seq !== _switchSeq || !ok) return;", src)
+        self.assertIn("let _dataCtrl = null;", src)
+        self.assertIn("_dataCtrl?.abort();", src)
+        self.assertIn("请求已取消", (HERE / "defect_viewer" / "js" / "fetch_json.js").read_text(encoding="utf-8"))
         # 旧写法：await 前就占 DATA；慢 A 晚到会把 A 的 D 铺到 B 的上下文。
         self.assertNotIn("DATA = next;\n  await loadJson(DATA);", src)
         contract = (HERE / "viewer_contract_check.py").read_text(encoding="utf-8")
         self.assertIn("慢 A 晚到不覆盖快 B（switchData 代次）", contract)
+
+    def test_fetch_json_honors_external_abort(self):
+        """外部 AbortController 必须能取消请求，且报“已取消”而不是误报超时。"""
+        import shutil
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("环境无 Node，跳过外部取消探针")
+        script = r"""
+import assert from 'node:assert/strict';
+import { pathToFileURL } from 'node:url';
+globalThis.fetch = (url, init) => new Promise((resolve, reject) => {
+  init.signal.addEventListener('abort', () => {
+    const e = new Error('aborted'); e.name = 'AbortError'; reject(e);
+  });
+});
+const m = await import(pathToFileURL(process.env.FETCH_JS).href);
+const ac = new AbortController();
+const p = m.fetchJson('http://slow', { signal: ac.signal, timeout: 5000 });
+ac.abort();
+await assert.rejects(p, /请求已取消/);
+console.log('abort-probe OK');
+"""
+        env = dict(os.environ, FETCH_JS=str(HERE / "defect_viewer" / "js" / "fetch_json.js"))
+        r = subprocess.run([node, "--input-type=module", "-e", script], env=env,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr or r.stdout)
+        self.assertIn("abort-probe OK", r.stdout)
 
     def test_page_panes_have_their_own_generation_guards(self):
         app = (HERE / "defect_viewer" / "app.js").read_text(encoding="utf-8")
@@ -3133,7 +3163,7 @@ class TestViewerSwitchRaceGuard(unittest.TestCase):
         for needle in (
             "fetchJson('/api/status', { timeout: 12000 })",
             "fetchJson('/api/datasources', { timeout: 12000 })",
-            "fetchJson(url, { timeout: 20000 })",
+            "fetchJson(url, { timeout: 20000, signal })",
             "fetchJson('/api/partmap?dir=",
             "const url = '/api/status' + (force ? '?force=1' : '')",
             "timeout: poll ? 12000 : 20000",
@@ -5531,6 +5561,15 @@ class TestStatusRefreshSWR(unittest.TestCase):
         self.assertIn("function scheduleStatusPoll()", src)
         self.assertIn("refreshStatHook({ force: false, poll: true })", src)
         self.assertIn("后台刷新超过 10s", src)
+        self.assertIn("const seq = ++_statRefreshSeq", src,
+                      "status 刷新必须有请求代次，旧 poll 不能覆盖手动刷新")
+        self.assertIn("if (seq !== _statRefreshSeq) return;", src)
+        self.assertIn("const seq = ++_metasSeq", src,
+                      "metasFresh 必须有代次，旧资产表不能盖新资产表")
+        self.assertIn("fetchJson('/api/intake', { timeout: 12000 })", src,
+                      "/api/intake 不能再裸 fetch 无超时")
+        self.assertIn("_intakeSeq", src, "intake 旧响应不能覆盖新响应")
+        self.assertIn("if (!g.auth)", src, "refimgs 返回 {} 时不能继续读 g.auth")
 
 
 class TestCIGateRunsAllTests(unittest.TestCase):
