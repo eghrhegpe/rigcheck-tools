@@ -31,7 +31,8 @@ def check(n, c, d=""):
 roles = {c["role"]: c for c in DELIVER_CHAIN}
 check("拆件环在交付链里", "split" in roles, str(list(roles)))
 check("拆件环排第一", DELIVER_CHAIN[0]["role"] == "split", DELIVER_CHAIN[0]["role"])
-check("拆件环用 split_gate", roles.get("split", {}).get("probe") == "split_gate")
+_split_ring = roles["split"] if "split" in roles else {"probe": None}
+check("拆件环用 split_gate", _split_ring["probe"] == "split_gate")
 check("拆件报告后缀不撞", len({c["report"] for c in DELIVER_CHAIN}) == len(DELIVER_CHAIN))
 
 mf_src = (HERE / "manifest.py").read_text(encoding="utf-8")
@@ -76,8 +77,8 @@ blk_w = mf.split_block({"verdict": "SPLIT_FAIL", "stats": {}, "codes": [],
                         "waiver": {"codes": ["g4", "G3"], "note": " 单图集 "}})
 check("豁免进 checks.split.waiver", blk_w["waiver"] == {"codes": ["G3", "G4"], "note": "单图集"},
       str(blk_w.get("waiver")))
-check("没有豁免就不写空壳键", "waiver" not in blk.get("waiver", {}) and "waiver" not in mf.split_block(
-    {"verdict": "SPLIT_PASS", "stats": {}}))
+_no_w = mf.split_block({"verdict": "SPLIT_PASS", "stats": {}})
+check("没有豁免就不写空壳键", "waiver" not in _no_w, str(sorted(_no_w)))
 
 check("deliver 有豁免注入", 'sgd["waiver"] = {"codes": _waived' in run_src)
 check("豁免自动进 known_limits", '_extra_notes.append("拆件闸豁免' in run_src)
