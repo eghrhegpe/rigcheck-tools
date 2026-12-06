@@ -1,0 +1,296 @@
+# -*- coding: utf-8 -*-
+"""pose_sweep.py — 摇摆扫描：把一条手臂绕肩「上下 × 前后」扫一遍，找最坏的那一格。
+
+    blender -b 02_reheat.blend -P _rigcheck/pose_sweep.py -- \
+        [--bone DEF-upper_arm.L] [--x -60,60,30] [--z -60,60,30] \
+        [--out sweep.json] [--shots 3 --shotdir shots/]
+
+为什么要有（2026-12-06 夜）：
+  `bind_audit` 的姿态表是**六条定值**（`upper_arm_fk.R` 40° 一类），一次只动一根骨、一个方向。
+  袖筒/振袖这类壳的坏点不在「某个 40°」，而在**扫过去的某一段**：袖子被从下往上顶、被向后拽时
+  才是拉伸峰值。定值表天生看不见这些格子（同一件资产上，定值表给 2.41×，扫描给 3.6×）。
+
+做法：
+  1. 对每条臂骨（默认 `DEF-upper_arm.<side>`），在局部欧拉 X（上下）与 Z（前后）上取网格，
+     每格只动这一根骨，其余 `matrix_basis` 清零。
+  2. 每格测**所有边**的摆后/摆前长度比，按件分到 skin / hair / cloth 三档取最大。
+  3. 输出最坏的若干格；`--shots N` 把最坏的 N 格渲出来（同一机位，便于对照）。
+
+口径边界：
+  - 只动一根骨，不含 IK 目标、不含肘/腕的联动；它是**压力扫描**，不是动作可用性验证。
+  - 角度是**局部欧拉**，同一度数在左右臂上的方向可能相反；看结论请按 `bone` 分别读。
+  - 判据沿用 `RIG_PARAMS`：只报数、给判词，不改闸门阈值。
+"""
+import math
+import os
+import sys
+
+import numpy as np
+
+try:
+    import bpy
+except ModuleNotFoundError:            # pragma: no cover
+    bpy = None
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+from rigcheck_util import parse_kv_argv, write_json  # noqa: E402
+import rig_profile as rp                        # noqa: E402
+
+SKIN = ("leg_", "body_", "head_", "arm_", "hand_", "foot_")
+HAIR = ("hair_long",)
+SWEEP_REV = 1
+MIN_EDGE = 0.002        # 只认原始边长 ≥ 2 mm 的边（退化边会把比值放大成噪声）
+
+
+def parse_range(s, default):
+    """"-60,60,30" → [-60,-30,0,30,60]；空/坏值退回 default。"""
+    try:
+        lo, hi, step = [float(x) for x in str(s).split(",")]
+    except (TypeError, ValueError):
+        lo, hi, step = default
+    if step <= 0 or hi < lo:
+        lo, hi, step = default
+    n = int(round((hi - lo) / step))
+    return [lo + i * step for i in range(n + 1)]
+
+
+def klass(name):
+    if name.startswith(HAIR):
+        return "hair"
+    if name.startswith(SKIN):
+        return "skin"
+    return "cloth"
+
+
+def worst_rows(rows, key="ratio", k=5, klass_filter=None):
+    """按读数取最坏的 k 行（同分时按件名稳定排序）。"""
+    pool = [r for r in rows if klass_filter is None or r["class"] == klass_filter]
+    return sorted(pool, key=lambda r: (-r[key], r["part"]))[:k]
+
+
+def verdict(rows, limits):
+    """三档取最坏，返回 (worst dict, 判词)。"""
+    worst = {}
+    for c in ("skin", "hair", "cloth"):
+        top = worst_rows(rows, k=1, klass_filter=c)
+        worst[c] = top[0] if top else None
+    # 判词看 **p99.9**，不看单边最大值：一条退化边的比值会把整件资产判死（第一轮 28× 就是这个）
+    bad = [c for c in ("skin", "hair", "cloth")
+           if worst[c] and worst[c]["p999"] > limits[c]]
+    return worst, ("FAIL " + "+".join(b.upper() for b in bad) if bad else "OK")
+
+
+# ---------------- bpy 侧 ----------------
+
+def _flush(n=3):
+    for _ in range(n):
+        bpy.context.view_layer.update()
+        bpy.context.evaluated_depsgraph_get().update()
+
+
+def _co(ob):
+    dg = bpy.context.evaluated_depsgraph_get()
+    ev = ob.evaluated_get(dg)
+    me = ev.to_mesh()
+    a = np.empty(len(me.vertices) * 3, dtype=np.float32)
+    me.vertices.foreach_get("co", a)
+    ev.to_mesh_clear()
+    return a.reshape(-1, 3)
+
+
+def _clear(arm):
+    for pb in arm.pose.bones:
+        pb.matrix_basis.identity()
+    _flush()
+
+
+def _pose2(arm, bone, ax_deg, az_deg):
+    _clear(arm)
+    pb = arm.pose.bones.get(bone)
+    if pb is None:
+        return False
+    pb.rotation_mode = "XYZ"
+    pb.rotation_euler = (math.radians(ax_deg), 0.0, math.radians(az_deg))
+    _flush()
+    return True
+
+
+def _edges(meshes):
+    out = {}
+    for o in meshes:
+        e = np.array([x.vertices[:] for x in o.data.edges]) if len(o.data.edges) else None
+        if e is not None and len(e):
+            out[o.name] = e
+    return out
+
+
+def sweep(arm, meshes, bones, xs, zs, shotdir=None, shots=0):
+    _clear(arm)
+    rest = {o.name: _co(o) for o in meshes}
+    edges = _edges(meshes)
+    # 只统计**原始边长 ≥ MIN_EDGE** 的边：0.1 mm 的退化边涨到 3 mm 就是 30×，
+    # 那是网格噪声不是形变（第一轮扫出 leg 28× 就是这么来的）
+    base = {n: np.linalg.norm(rest[n][e[:, 0]] - rest[n][e[:, 1]], axis=1) for n, e in edges.items()}
+    keep = {n: b >= MIN_EDGE for n, b in base.items()}
+    rows = []
+    for bone in bones:
+        if bone not in arm.pose.bones:
+            print("SWEEP 缺骨 %s" % bone)
+            continue
+        for ax in xs:
+            for az in zs:
+                if ax == 0 and az == 0:
+                    continue
+                if not _pose2(arm, bone, ax, az):
+                    continue
+                cur = {o.name: _co(o) for o in meshes}
+                for n, e in edges.items():
+                    k = keep[n]
+                    if not k.any():
+                        continue
+                    e2 = e[k]
+                    L = np.linalg.norm(cur[n][e2[:, 0]] - cur[n][e2[:, 1]], axis=1)
+                    r = L / base[n][k]
+                    i = int(r.argmax())
+                    mid = 0.5 * (rest[n][e2[i, 0]] + rest[n][e2[i, 1]])
+                    rows.append({"bone": bone, "x": ax, "z": az, "part": n,
+                                 "class": klass(n), "ratio": round(float(r.max()), 3),
+                                 "p999": round(float(np.quantile(r, 0.999)), 3),
+                                 "at": [round(float(v), 3) for v in mid]})
+    _clear(arm)
+    return rows
+
+
+def tear_marks(arm, meshes, bone, ax, az, limit=2.75, cap=4000):
+    """返回「摆到这一格时边长比 > limit」的边中点（世界坐标），用来打红点。"""
+    if not _pose2(arm, bone, ax, az):
+        return np.zeros((0, 3))
+    pts = []
+    for o in meshes:
+        me = o.data
+        if not len(me.edges):
+            continue
+        e = np.array([x.vertices[:] for x in me.edges])
+        n = len(me.vertices)
+        a = np.empty(n * 3, dtype=np.float32)
+        me.vertices.foreach_get("co", a)
+        mw = np.array(o.matrix_world, dtype=np.float32)
+        rest = a.reshape(n, 3) @ mw[:3, :3].T + mw[:3, 3]
+        base = np.linalg.norm(rest[e[:, 0]] - rest[e[:, 1]], axis=1)
+        k = base >= 0.002
+        if not k.any():
+            continue
+        e2 = e[k]
+        cur = _co(o)
+        r = np.linalg.norm(cur[e2[:, 0]] - cur[e2[:, 1]], axis=1) / base[k]
+        bad = e2[r > limit]
+        if len(bad):
+            pts.append(0.5 * (rest[bad[:, 0]] + rest[bad[:, 1]]))
+    if not pts:
+        return np.zeros((0, 3))
+    P = np.vstack(pts)[:cap]
+    return P
+
+
+def render_tear(arm, meshes, bone, ax, az, path, views="front", limit=2.75):
+    """把超线边打成红点，灰模 X-Ray 出图（顶点色在 Workbench 上不可靠，改画几何）。"""
+    import math as _m
+
+    from mathutils import Vector
+    import render_common as rc
+
+    P = tear_marks(arm, meshes, bone, ax, az, limit=limit)
+    if not len(P):
+        print("TEAR 无超线边")
+        return []
+    s = 0.0018
+    verts, faces = [], []
+    for c in P:
+        o = len(verts)
+        for dx in (-s, s):
+            for dy in (-s, s):
+                for dz in (-s, s):
+                    verts.append((float(c[0]) + dx, float(c[1]) + dy, float(c[2]) + dz))
+        q = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+        faces.extend([tuple(o + i for i in f) for f in q])
+    me = bpy.data.meshes.new("tear")
+    me.from_pydata(verts, [], faces)
+    me.update()
+    ob = bpy.data.objects.new("tear", me)
+    bpy.context.scene.collection.objects.link(ob)
+    ob.color = (1.0, 0.15, 0.1, 1.0)
+    scene = bpy.context.scene
+    rc.setup_gray_workbench(scene, 700, 900)
+    sh = scene.display.shading
+    sh.color_type = "OBJECT"
+    sh.show_xray = True
+    sh.xray_alpha = 0.28
+    for o in meshes:
+        o.color = (0.82, 0.82, 0.84, 1)
+    cam, cd = rc.create_ortho_cam(scene, "tear")
+    cd.ortho_scale = 0.55
+    out = []
+    for tag in [v for v in views.split(",") if v]:
+        if tag == "front":
+            cam.location = (0.0, 3.0, 0.72)
+            cam.rotation_euler = (_m.pi / 2, 0, _m.pi)
+        else:
+            cam.location = (3.0, 0.10, 0.72)
+            cam.rotation_euler = (_m.pi / 2, 0, _m.pi / 2)
+        scene.render.filepath = path.replace(".png", "_%s.png" % tag)
+        bpy.ops.render.render(write_still=True)
+        out.append(scene.render.filepath)
+    print("TEAR %d 条超线边 → %s" % (len(P), path))
+    return out
+
+
+def main(argv=None) -> int:
+    o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
+    bones = [b for b in str(o.get("bone", "DEF-upper_arm.L,DEF-upper_arm.R")).split(",") if b]
+    xs = parse_range(o.get("x", "-60,60,30"), (-60, 60, 30))
+    zs = parse_range(o.get("z", "-60,60,30"), (-60, 60, 30))
+    arm = [x for x in bpy.data.objects if x.type == "ARMATURE"][0]
+    meshes = [x for x in bpy.context.view_layer.objects if x is not None and x.type == "MESH"]
+    rows = sweep(arm, meshes, bones, xs, zs)
+    limits = {"skin": float(o.get("limit-skin", rp.ACCEPT_STRETCH_SKIN)),
+              "hair": float(o.get("limit-hair", rp.ACCEPT_STRETCH_HAIR)),
+              "cloth": float(o.get("limit-cloth", rp.ACCEPT_STRETCH_CLOTH))}
+    worst, v = verdict(rows, limits)
+    for c in ("skin", "hair", "cloth"):
+        w = worst[c]
+        if w:
+            print("SWEEP %-5s 最坏 %.2fx（p99.9 %.2fx）@%s  bone=%s x=%+.0f z=%+.0f"
+                  % (c, w["ratio"], w["p999"], w["part"], w["bone"], w["x"], w["z"]))
+    top = worst_rows(rows, k=8)
+    for r in top:
+        print("SWEEPTOP %.2fx p999 %.2fx %-6s %-14s %s x=%+.0f z=%+.0f at%s"
+              % (r["ratio"], r["p999"], r["class"], r["part"], r["bone"], r["x"], r["z"], r["at"]))
+    print("SWEEPV %s (%d 格 × %d 件)" % (v, len(xs) * len(zs), len(meshes)))
+    res = {"tool_rev": SWEEP_REV, "bones": bones, "x": xs, "z": zs,
+           "limits": limits, "worst": worst, "verdict": v, "top": top}
+    if o.get("out"):
+        print("json → %s" % write_json(str(o["out"]), res, indent=1))
+    if o.get("heat"):
+        w = worst["cloth"]
+        if w:
+            for p in render_tear(arm, meshes, w["bone"], w["x"], w["z"], str(o["heat"]),
+                                 limit=limits["cloth"]):
+                print("SHOT %s" % p)
+    shotdir = o.get("shotdir")
+    if shotdir and int(o.get("shots", 0) or 0) > 0:
+        os.makedirs(str(shotdir), exist_ok=True)
+        for i, r in enumerate(top[:int(o["shots"])]):
+            if not _pose2(arm, r["bone"], r["x"], r["z"]):
+                continue
+            from bone_inside import _shoot as shoot_bones   # noqa: E402
+            p = os.path.join(str(shotdir), "sweep_%02d_%s_x%+d_z%+d.png"
+                             % (i, r["bone"].replace("DEF-upper_arm.", ""), r["x"], r["z"]))
+            print("SHOT " + " ".join(shoot_bones(arm, meshes, [], p, "front")))
+    return 1 if v != "OK" else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
