@@ -4,7 +4,7 @@ import { cachedJson } from './cache.js';
 import { diffWorse } from './diff_rev.js';
 import { BAND5, BAND_EDGES, FLAG_NAME, flagCodeOf, partActionOf, PART_ACTION_LABELS, partActionWeight } from './configs.js';
 
-const FRESH_MARK = { stale: '旧件读数', missing: '源件丢失', unpinned: '无指纹', rev_skew: '旧判据读数' };
+const FRESH_MARK = { stale: '旧件读数', missing: '源件丢失', unpinned: '无指纹', rev_skew: '旧判据读数', rev_retyped: '判据换义·不可比' };
 
 const MX_BANDS = BAND5.map((n, i) => [BAND_EDGES[i], BAND_EDGES[i + 1], n]);
 

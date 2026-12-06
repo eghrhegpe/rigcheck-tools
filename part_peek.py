@@ -34,6 +34,14 @@ rigcheck_util.ensure_utf8_stdio()
 # 读数口径版本：改件切分/suspect 判据必须 +1。docs/720。
 TOOL_REV = 2   # 2：sheet 改「最小主轴厚度」，旧读数被标过期
 
+# 哪一版把指标的「含义」换了（不只是修 bug/调阈值）：跨过它的旧读数不是"旧"，是不可比。
+SEMANTIC_REVS = {2: "薄片判据换成厚度（sheet 列不可与 r1 并排比，docs/1058）"}
+
+
+def semantic_gap(old_rev: int) -> list:
+    """(old_rev, 现役] 之间发生过的换义，按版本升序。"""
+    return [SEMANTIC_REVS[r] for r in sorted(SEMANTIC_REVS) if old_rev < r <= TOOL_REV]
+
 # 逐件指标的展示名 + 判向（+1 变大恶化 / -1 变大改善 / 0 中性）
 _METRICS = [
     ("verts", "顶点", ",d", 0),

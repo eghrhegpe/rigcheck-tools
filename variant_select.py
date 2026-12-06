@@ -49,7 +49,7 @@ CAVEAT = ("同批互比，不对其他资产外推；碎≠碎，可疑件多为
           "基准版 = 当前批次加工起点，非最终版、非最优版，可替换（docs/717）。"
           "名次带 freshness 标注：stale/missing/unpinned/rev_skew 的读数不参与「可信冠军」口径（docs/720）。")
 
-FRESH_STATES = ("fresh", "stale", "missing", "unpinned", "rev_skew")
+FRESH_STATES = ("fresh", "stale", "missing", "unpinned", "rev_skew", "rev_retyped")
 
 
 def readout_freshness(rep: dict, cur_rev: int) -> tuple:
@@ -66,8 +66,14 @@ def readout_freshness(rep: dict, cur_rev: int) -> tuple:
         return "unpinned", "存量读数无源件指纹（part_peek 打指纹之前跑的），判不了新鲜"
     if sha256_of(p, short=16) != rep.get("src_sha"):
         return "stale", "盘上源件已换（sha 不符），读数是旧件的"
-    if int(rep.get("tool_rev") or 0) != cur_rev:
-        return "rev_skew", (f"判据版本 r{rep.get('tool_rev')} ≠ 现 r{cur_rev}，"
+    old = int(rep.get("tool_rev") or 0)
+    if old != cur_rev:
+        import part_peek  # 换义表与 TOOL_REV 同源，别在别处手抄
+        gap = part_peek.semantic_gap(old) if old < cur_rev else []
+        if gap:
+            return "rev_retyped", (f"读数 r{old} 的口径已换：{'；'.join(gap)}——"
+                                   f"这些列不能与 r{cur_rev} 并排比")
+        return "rev_skew", (f"判据版本 r{old} ≠ 现 r{cur_rev}，"
                             "同批混排不可比（docs/712 suspect 收紧即此类）")
     return "fresh", ""
 
