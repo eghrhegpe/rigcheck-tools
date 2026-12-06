@@ -14,9 +14,12 @@ import part_peek  # noqa: E402
 import rigfit  # noqa: E402
 
 FAIL = []
+N = 0
 
 
 def eq(name, a, b):
+    global N
+    N += 1
     if a != b:
         FAIL.append(f"{name}: 不一致")
 
@@ -35,6 +38,10 @@ with tempfile.TemporaryDirectory() as td:
     shared = rigfit.fit(str(p), readout={"peek": obj_peek.peek(str(p)),
                                           "parts": part_peek.analyze(str(p))})
     eq("rows/verdict 与旧路径一致", base, shared)
+    skip = rigfit.fit(str(p), readout={"peek": obj_peek.peek(str(p)),
+                                        "parts": part_peek.analyze(str(p)),
+                                        "skip_uv": True})
+    eq("skip_uv 只少 UV 行", [r for r in base[0] if r[1] != "UV"], skip[0])
 
 # 朝向 / 关节带共用 cloud + geom：用 >500 点的球，确保 geom 分支真的走到
 with tempfile.TemporaryDirectory() as td:
@@ -68,8 +75,9 @@ with tempfile.TemporaryDirectory() as td:
     eq("关节带：geom 路径与自读一致", j0, j1)
 
 src = (HERE / "s3gate.py").read_text(encoding="utf-8")
-if 'readout={"peek": pk, "parts": pa}' not in src:
-    FAIL.append("s3gate 未把 pk/pa 共享给 rigfit")
+for needle in ('"peek": pk', '"parts": pa', '"topo": topo'):
+    if needle not in src:
+        FAIL.append(f"s3gate 未把共享读数 {needle} 传给 rigfit")
 rig = (HERE / "rigfit.py").read_text(encoding="utf-8")
 for needle in ('return_geom=True', 'geom=_geom'):
     if needle not in rig:
@@ -80,4 +88,4 @@ if FAIL:
     for f in FAIL:
         print("  ×", f)
     sys.exit(1)
-print("PASS 4 项")
+print(f"PASS {N} 项")

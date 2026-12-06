@@ -110,25 +110,28 @@ def _bowtie_verts(face_list):
     for v, fis in v2f.items():
         if len(fis) < 2:
             continue
-        # 本顶点的入射边 → 面；共享同一条边即同一面扇
-        e2f = defaultdict(list)
+        # 本顶点的入射边 → 首张面；同边后续面直接与首面 union。
+        # 只需要连通性，不必把每条边的面都收成 list（2026-12-06：旧写法建 list 再遍历
+        # fl[1:]，在 2.7 万顶点件上多出近一倍字典/列表开销）。
+        e2f = {}
+        par = {fi: fi for fi in fis}
         for fi in fis:
             idx = face_list[fi]
             n = len(idx)
             pos = idx.index(v)
             a, b = idx[(pos - 1) % n], idx[(pos + 1) % n]
-            e2f[(a, v) if a < v else (v, a)].append(fi)
-            e2f[(b, v) if b < v else (v, b)].append(fi)
-        par = {fi: fi for fi in fis}
-        for fl in e2f.values():
-            for fi in fl[1:]:
-                uf_union(par, fl[0], fi)
+            for ek in ((a, v) if a < v else (v, a), (b, v) if b < v else (v, b)):
+                prev = e2f.get(ek)
+                if prev is None:
+                    e2f[ek] = fi
+                else:
+                    uf_union(par, prev, fi)
         if len({uf_find(par, x) for x in fis}) > 1:
             bad += 1
     return bad
 
 
-def analyze(path, vertex_maps=False, topo=None):
+def analyze(path, vertex_maps=False, topo=None, with_bowtie=True):
     """焊 0.1mm 后按连通块逐件体检。返回部件列表（按顶点数降序）+ 全模型汇总。
 
     vertex_maps=True 时额外返回三份**逐原始顶点**数组，供 obj_three.py 纯 Python 出
@@ -136,6 +139,8 @@ def analyze(path, vertex_maps=False, topo=None):
       vertex_comp[v] = 该原始顶点所属件在 parts 里的下标（0..len(parts)-1）
       coords         = [(x,y,z) ...] 原始 OBJ 顶点序（1-based → 这里 0-based 列表）
     默认 False：parts.json 输出与体积完全不变（新增键只在开关下挂上）。
+    with_bowtie=False：不跑逐顶点蝴蝶结读数（nm_verts 置 None）。s3gate 不消费该字段，
+    只为省掉 0.3s；单独跑 part_peek 仍默认 True，输出不变。
     """
     if topo is not None:
         nv = topo.nv
@@ -156,23 +161,29 @@ def analyze(path, vertex_maps=False, topo=None):
     # 零容差壳：坐标**完全相同**的原始顶点先并（UV 缝只是复制顶点，同一坐标 = 同一块壳），
     # 再按面共享顶点串连通块。它与焊后件数的差 = 0.1mm 焊接把几块不同的壳并成了一件
     # （拆件摆太近）。存量实测 99.8% 的蝴蝶结是同一块壳对自己折（docs/712 §落地四）。
-    crep = {}
-    for _v, _c in enumerate(zip(xs, ys, zs), 1):
-        crep.setdefault(_c, _v)
-    fp = list(range(len(faces) + 1))
-    shell_faces = defaultdict(list)
-    for _fi, _idx in enumerate(faces, 1):
-        for _v in _idx:
-            shell_faces[crep[(xs[_v - 1], ys[_v - 1], zs[_v - 1])]].append(_fi)
-    for _fis in shell_faces.values():
-        for _fi in _fis[1:]:
-            uf_union(fp, _fis[0], _fi)
-    face_shell = [0] + [uf_find(fp, i) for i in range(1, len(faces) + 1)]
+    # 焊后无重合顶点时，零容差壳不可能再合并任何东西：face_shell 直接取焊后连通块根，
+    # 省掉整轮坐标键字典 + 面-壳表（丛雨 26,710 顶点这类件实测约 0.1s）。
+    identity = topo is not None and topo.weld_nv == topo.nv
+    if identity:
+        face_shell = [0] + [uf_find(topo.wparent, idx[0]) for idx in faces]
+    else:
+        crep = {}
+        for _v, _c in enumerate(zip(xs, ys, zs), 1):
+            crep.setdefault(_c, _v)
+        fp = list(range(len(faces) + 1))
+        shell_faces = defaultdict(list)
+        for _fi, _idx in enumerate(faces, 1):
+            for _v in _idx:
+                shell_faces[crep[(xs[_v - 1], ys[_v - 1], zs[_v - 1])]].append(_fi)
+        for _fis in shell_faces.values():
+            for _fi in _fis[1:]:
+                uf_union(fp, _fis[0], _fi)
+        face_shell = [0] + [uf_find(fp, i) for i in range(1, len(faces) + 1)]
     comp_shells = defaultdict(set)
 
     # 并查集：面内顶点互连（uf_find/uf_union 单源，rigcheck_util）
     if topo is not None:
-        parent, edge_use, edge_dir = topo.wparent, topo.wedge, topo.edge_dir
+        parent, edge_use, flip_set = topo.wparent, topo.wedge, topo.flip_set
     else:
         parent = list(range(nv + 1))
         edge_use = defaultdict(int)
@@ -185,6 +196,7 @@ def analyze(path, vertex_maps=False, topo=None):
                 edge_use[ek] += 1
                 edge_dir[ek].append(1 if a < b else -1)
                 uf_union(parent, base, b)
+        flip_set = {ek for ek, d in edge_dir.items() if len(d) == 2 and d[0] == d[1]}
 
     # 每块累积：顶点/面/边界/非流形/绕向/体积
     comp_verts = defaultdict(set)
@@ -231,8 +243,7 @@ def analyze(path, vertex_maps=False, topo=None):
         for ek in es:
             if edge_use[ek] > 2:
                 comp_nm[root] += 1
-            d = edge_dir[ek]
-            if len(d) == 2 and d[0] == d[1]:
+            if ek in flip_set:
                 comp_flip[root] += 1
 
     # 边界环数 b：件内边界边按顶点连通分块，块数 = 独立破口/开口数（docs/710）。
@@ -276,7 +287,7 @@ def analyze(path, vertex_maps=False, topo=None):
             "boundary_loops": loops[root],
             "chi": chi,
             # 非流形顶点（蝴蝶结）：χ 与 2 的偏差主要来自它（docs/712 §落地二）。只读数。
-            "nm_verts": _bowtie_verts(comp_flist[root]),
+            "nm_verts": _bowtie_verts(comp_flist[root]) if with_bowtie else None,
             # 本件由几块零容差壳焊成：>1 = 0.1mm 焊接把不同的壳粘到了一起（拆件摆太近）。
             # 蝴蝶结 99.8% 是同壳自折，抓跨件粘连要认这个数（docs/712 §落地四）。只读数。
             "shells": len(comp_shells[root]),

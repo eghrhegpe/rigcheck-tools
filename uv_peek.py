@@ -22,7 +22,7 @@ from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rigcheck_util  # noqa: E402  （load_obj_faces 焊接映射唯一实现，R16-F6；sha256_of 源件指纹）
-from mesh_topo import lazy_union_find, union_find  # noqa: E402
+from mesh_topo import list_union_find, union_find  # noqa: E402
 
 # 判据版本（docs/720 freshness 口径，与 part_peek.TOOL_REV 同型单源）：
 # 改判据/加字段时 +1，variant_select 靠它判「读数口径是不是现行的」——
@@ -68,8 +68,6 @@ def uv_island_labels(faces_v, faces_vt, vt, n_v, weld_remap=None):
         # OBJ 正索引 1-based；负索引相对当前元素总数（-1 = 最后一个）
         return idx - 1 if idx > 0 else n + idx
 
-    find, union, count_roots = lazy_union_find()
-
     face_loops = []
     loops = []
     for fv, ft in zip(faces_v, faces_vt):
@@ -88,6 +86,11 @@ def uv_island_labels(faces_v, faces_vt, vt, n_v, weld_remap=None):
             loops.append((v0, coord))
             ids.append(idx)
         face_loops.append(ids)
+
+    # 角键编号在 loops 里连续（0..len(loops)-1），建完再开数组并查集：
+    # 旧 lazy 字典每次 find 都 setdefault，60 万次多出 0.06s；这里根归并方向保持不变。
+    find, union = list_union_find(len(loops))
+
     for ids in face_loops:
         if not ids:
             continue
@@ -100,7 +103,7 @@ def uv_island_labels(faces_v, faces_vt, vt, n_v, weld_remap=None):
         else:
             corner_key[key] = idx
     roots = [[find(i) for i in ids] if ids else None for ids in face_loops]
-    count = count_roots() if loops else 0
+    count = len({find(i) for i in range(len(loops))}) if loops else 0
     return roots, count
 
 

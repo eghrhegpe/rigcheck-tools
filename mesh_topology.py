@@ -52,7 +52,7 @@ class Topology:
     weld_largest_pct: float = 0.0
     weld_boundary_edges: int = 0
     weld_nonmanifold_edges: int = 0
-    edge_dir: dict[tuple[int, int], list[int]] = field(default_factory=dict)
+    flip_set: set[tuple[int, int]] = field(default_factory=set)
     flip_edges: int = 0
     weld_vol: dict[int, float] = field(default_factory=dict)
     neg_vol_comps: int = 0
@@ -71,60 +71,67 @@ class Topology:
 def build(path: str | Path) -> Topology:
     """一次读 OBJ，产出 obj_peek / part_peek 共用的拓扑读数。"""
     path = str(path)
-    nv, (xs, ys, zs), faces, remap, weld_nv = load_obj_faces(path)
+    nv, (xs, ys, zs), faces, remap, weld_nv, (nvt, nvn, mtllib) = \
+        load_obj_faces(path, with_meta=True)
     coords = list(zip(xs, ys, zs))
     arity = Counter(len(f) for f in faces)
 
-    # 元信息（vt/vn/mtllib）仍要扫一遍文本；与 obj_peek 旧行为同口径。
-    nvt = nvn = 0
-    mtllib = None
-    with open(path, "r", encoding="utf-8", errors="ignore") as f:
-        for line in f:
-            if line.startswith("vt "):
-                nvt += 1
-            elif line.startswith("vn "):
-                nvn += 1
-            elif line.startswith("mtllib"):
-                mtllib = line.split(None, 1)[1].strip() if " " in line else ""
-
     # ── 原始拓扑：边使用次数 + 连通块（按共享顶点合并）
+    identity = weld_nv == nv
     parent = list(range(nv + 1))
     edge_use: Counter = Counter()
+    edge_flags: dict[tuple[int, int], int] = {}
+    used = set()
     for idx in faces:
         base = idx[0]
+        used.update(idx)
         for k in range(len(idx)):
             a, b = idx[k], idx[(k + 1) % len(idx)]
-            edge_use[(a, b) if a < b else (b, a)] += 1
+            ek = (a, b) if a < b else (b, a)
+            edge_use[ek] += 1
+            if identity:
+                edge_flags[ek] = edge_flags.get(ek, 0) | (1 if a < b else 2)
             uf_union(parent, base, b)
-
-    used = {v for idx in faces for v in idx}
     comps: Counter = Counter()
     for v in used:
         comps[uf_find(parent, v)] += 1
     sizes = sorted(comps.values(), reverse=True)
 
     # ── 0.1mm 焊接后的面与拓扑
-    wf = [[remap[v] for v in idx] for idx in faces]
-    wparent = list(range(nv + 1))
-    wedge: Counter = Counter()
-    for idx in wf:
-        base = idx[0]
-        for k in range(len(idx)):
-            a, b = idx[k], idx[(k + 1) % len(idx)]
-            wedge[(a, b) if a < b else (b, a)] += 1
-            uf_union(wparent, base, b)
+    # 无重合顶点时 remap 恒等，焊后拓扑就是原始拓扑：直接复用，别再建第二套并查集。
+    # 这类件在存量里不少（丛雨就是 26,710 顶点零重合），省的是整轮边表/并查集。
+    if identity:
+        wf = faces
+        wparent = parent
+        wedge = edge_use
+        wcomps = comps
+    else:
+        wf = [[remap[v] for v in idx] for idx in faces]
+        wparent = list(range(nv + 1))
+        wedge = Counter()
+        for idx in wf:
+            base = idx[0]
+            for k in range(len(idx)):
+                a, b = idx[k], idx[(k + 1) % len(idx)]
+                wedge[(a, b) if a < b else (b, a)] += 1
+                uf_union(wparent, base, b)
+        wcomps = Counter()
+        for v in {v for idx in wf for v in idx}:
+            wcomps[uf_find(wparent, v)] += 1
 
-    wcomps: Counter = Counter()
-    for v in {v for idx in wf for v in idx}:
-        wcomps[uf_find(wparent, v)] += 1
-
-    # 绕向：同一无向边的两张面方向必须相反
-    edge_dir: dict[tuple[int, int], list[int]] = defaultdict(list)
-    for idx in wf:
-        for k in range(len(idx)):
-            a, b = idx[k], idx[(k + 1) % len(idx)]
-            edge_dir[(a, b) if a < b else (b, a)].append(1 if a < b else -1)
-    flip_edges = sum(1 for d in edge_dir.values() if len(d) == 2 and d[0] == d[1])
+    # 绕向：同一无向边的两张面方向必须相反（identity 已在原始循环里顺手建好）。
+    # flags: bit0=a<b, bit1=a>b；恰好两张面时 f 为 1/2 才是同向，3 是一正一反。
+    # 不再给每条边存方向 list——5 万条边省掉 5 万个 list。
+    if not identity:
+        edge_flags = {}
+        for idx in wf:
+            for k in range(len(idx)):
+                a, b = idx[k], idx[(k + 1) % len(idx)]
+                ek = (a, b) if a < b else (b, a)
+                edge_flags[ek] = edge_flags.get(ek, 0) | (1 if a < b else 2)
+    flip_set = {ek for ek, f in edge_flags.items()
+                if (edge_use.get(ek, 0) if identity else wedge.get(ek, 0)) == 2 and f != 3}
+    flip_edges = len(flip_set)
 
     # 有向体积：焊后按连通块累加（与 obj_peek 旧实现同公式）
     weld_vol: dict[int, float] = defaultdict(float)
@@ -156,7 +163,7 @@ def build(path: str | Path) -> Topology:
         weld_largest_pct=round(100.0 * max(wcomps.values()) / max(1, sum(wcomps.values())), 1) if wcomps else 0.0,
         weld_boundary_edges=sum(1 for c in wedge.values() if c == 1),
         weld_nonmanifold_edges=sum(1 for c in wedge.values() if c > 2),
-        edge_dir=dict(edge_dir), flip_edges=flip_edges,
+        flip_set=flip_set, flip_edges=flip_edges,
         weld_vol=dict(weld_vol),
         neg_vol_comps=sum(1 for v in weld_vol.values() if v < 0),
         sheet_comps=sum(1 for v in weld_vol.values() if abs(v) < S3_ZERO_VOL_EPS),

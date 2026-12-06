@@ -106,7 +106,7 @@ def gate_obj(path, intent="bind"):
              f"边界边 {pk['boundary_edges']:,}")
 
     # ② 逐件（part_peek 焊后口径 + b/χ 分型，docs/712；壳数读数 docs/721 判别器）
-    pa = part_peek.analyze(path, topo=topo)
+    pa = part_peek.analyze(path, topo=topo, with_bowtie=False)
     parts = pa.get("parts") or []
     ro.update(parts_total=len(parts), shells=pa.get("shells"), shell_merges=pa.get("shell_merges"),
               suspect=sum(1 for p in parts if p.get("suspect")))
@@ -135,7 +135,9 @@ def gate_obj(path, intent="bind"):
     # ④ rigfit 直搬（预算/面骨比/翻面/材质/朝向/关节带；焊接/UV/逐件三行已由 ①②③ 出，跳过防重复）
     import rigfit
     # 2026-12-06：pk/pa 已经在上面算过，直接共享给 rigfit；别让 ⑨ 逐件健康再解析一遍。
-    rows, _verdict, _head = rigfit.fit(path, intent=intent, readout={"peek": pk, "parts": pa})
+    rows, _verdict, _head = rigfit.fit(
+        path, intent=intent,
+        readout={"peek": pk, "parts": pa, "topo": topo, "skip_uv": True})
     _skip = {"焊接", "UV", "逐件健康"}
     _code = {"面数": "TRI_BUDGET", "面骨比": "FACE_BONE_RATIO", "翻面/薄片": "FLIP_SHEET",
              "材质": "MTL_MISSING", "朝向": "FACING", "关节带": "JOINT_LOOPS"}

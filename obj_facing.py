@@ -60,13 +60,39 @@ S1_OK = 0.45         # 三带一致且最弱带差距 ≥45% → 符号 HIGH
 S1_MID = 0.20        # 多数一致且中位差距 ≥20% → MEDIUM
 
 
-def load_cloud(path, weld=True):
+def _cloud_from_topo(topo):
+    """从 mesh_topology.Topology 还原 load_cloud(weld=True) 的同一份点云+面。
+
+    不重新读 OBJ；reps 与焊后点序必须与 load_cloud 完全一致（按原始顶点序升序）。
+    """
+    nv = topo.nv
+    coords = topo.coords
+    remap = topo.remap
+    reps = {}
+    for i in range(1, nv + 1):
+        if remap[i] == i:
+            reps[i] = len(reps)
+    P = np.empty((len(reps), 3), dtype=np.float64)
+    for i, j in enumerate(sorted(reps)):
+        P[i] = coords[j - 1]
+    wf = []
+    for idx in topo.faces:
+        row = [reps[remap[v]] for v in idx]
+        if len(set(row)) == len(row):          # 退化面（焊接后自交）不进拓扑
+            wf.append(row)
+    return P, wf, {"raw_nv": nv, "weld_nv": len(reps), "faces": len(wf),
+                   "faces_dropped": len(topo.faces) - len(wf)}
+
+
+def load_cloud(path, weld=True, topo=None):
     """OBJ → 点云 (n,3) + 面索引（0-based）。`weld=True` = 按 0.1mm 量化合并重合顶点。
 
     为什么默认焊（2026-12-01 实测）：未焊时「最大壳」只占 11–23% 顶点（丛雨 852 块、
     芳乃 929–1,073 块），拿它当本体 → 身高读成 0.64m、对称面拟合废掉。焊后本体才是主壳。
     **只是分析用的坐标去重，不改交付件拓扑**（AGENTS：已绑权重的件禁止焊）。
     """
+    if topo is not None and weld:
+        return _cloud_from_topo(topo)
     nv, (xs, ys, zs), faces, remap, weld_nv = load_obj_faces(path)
     if not weld:
         P = np.stack([np.asarray(xs, dtype=np.float64),

@@ -30,7 +30,9 @@ def fit_obj(path: str, bones: int | None = None, intent: str = "bind", readout: 
     from rigcheck_util import (BUDGET_TIERS, BONES_MIN, _ratio_band, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT,
                                S3_COMPONENT_GATE, S3_WELDED_OK_GATE, face_pressure)
 
-    p = (readout or {}).get("peek")
+    _ro = readout or {}
+    _topo = _ro.get("topo")
+    p = _ro.get("peek")
     if p is None:
         p = peek(path)
     tri = p["tri_equiv"]
@@ -80,33 +82,38 @@ def fit_obj(path: str, bones: int | None = None, intent: str = "bind", readout: 
                           f"边界边 {p['boundary_edges']:,}、非流形边 {p['nonmanifold_edges']}")
 
     # ④ UV（决定 S5 走哪条路；岛数闸门 602/106）
-    if p["uv"] == 0:
-        row("WARN", "UV", "0 条 vt（零 UV 生成件）",
-            "贴图优先由生成端解决（602/603）；本地只做 AO/修色，反投受岛数闸门（>200 岛不做）")
-    else:
-        det = f"{p['uv']:,} 条 vt" + ("；mtllib 引用了贴图" if p["mtllib"] else "")
-        lvl = "OK"
-        try:
-            import uv_peek
-            from rigcheck_util import UV_ISLAND_GATE, load_obj_faces
-            fv, fvt, vt, n_v, _mtl, _tex = uv_peek.parse_uv(path)
-            isl_raw = uv_peek.uv_island_count(fv, fvt, vt, n_v)
-            # R38-F57：闸门认**焊后**口径（docs/723）——传 0.1mm weld_remap，别拿原始索引
-            # 口径判：未焊件同坐标重复顶点把岛数切碎虚高，会与 uv_peek 的结论相反。
+    # s3gate 已单独出 UV 行，传 skip_uv=True 可省掉重复 parse + 岛数（大 UV 件约 0.8s）。
+    if not _ro.get("skip_uv"):
+        if p["uv"] == 0:
+            row("WARN", "UV", "0 条 vt（零 UV 生成件）",
+                "贴图优先由生成端解决（602/603）；本地只做 AO/修色，反投受岛数闸门（>200 岛不做）")
+        else:
+            det = f"{p['uv']:,} 条 vt" + ("；mtllib 引用了贴图" if p["mtllib"] else "")
+            lvl = "OK"
             try:
-                _weld = load_obj_faces(path)[3]
-                isl = uv_peek.uv_island_count(fv, fvt, vt, n_v, weld_remap=_weld)
-            except Exception:
-                isl = isl_raw
-            det += f"；UV 岛 {isl:,}" + (f"（焊后；原始 {isl_raw:,}）" if isl != isl_raw else "")
-            if isl > UV_ISLAND_GATE:
-                lvl = "WARN"
-                det += f"（> {UV_ISLAND_GATE} 禁采样型取色/反投，AGENTS 岛数闸门）"
-        except Exception as e:
-            det += f"；岛数判据异常 {type(e).__name__}"
-        row(lvl, "UV", det,
-            "岛数超闸门：不做岛选拆件/反投烘贴图（602/106）；贴图走生成端/S5a" if lvl == "WARN" else "")
-
+                import uv_peek
+                from rigcheck_util import UV_ISLAND_GATE, load_obj_faces
+                _uv = _ro.get("uv")
+                if _uv:
+                    isl_raw, isl = _uv["raw"], _uv["weld"]
+                else:
+                    fv, fvt, vt, n_v, _mtl, _tex = uv_peek.parse_uv(path)
+                    isl_raw = uv_peek.uv_island_count(fv, fvt, vt, n_v)
+                    # R38-F57：闸门认**焊后**口径（docs/723）——传 0.1mm weld_remap，别拿原始索引
+                    # 口径判：未焊件同坐标重复顶点把岛数切碎虚高，会与 uv_peek 的结论相反。
+                    try:
+                        _weld = _topo.remap if _topo is not None else load_obj_faces(path)[3]
+                        isl = uv_peek.uv_island_count(fv, fvt, vt, n_v, weld_remap=_weld)
+                    except Exception:
+                        isl = isl_raw
+                det += f"；UV 岛 {isl:,}" + (f"（焊后；原始 {isl_raw:,}）" if isl != isl_raw else "")
+                if isl > UV_ISLAND_GATE:
+                    lvl = "WARN"
+                    det += f"（> {UV_ISLAND_GATE} 禁采样型取色/反投，AGENTS 岛数闸门）"
+            except Exception as e:
+                det += f"；岛数判据异常 {type(e).__name__}"
+            row(lvl, "UV", det,
+                "岛数超闸门：不做岛选拆件/反投烘贴图（602/106）；贴图走生成端/S5a" if lvl == "WARN" else "")
     # ⑤ 翻面 / 薄片（400/600 的体检项，绑骨摆动时会暴露）
     if p["flip_edges"] or p["sheet_comps"] or p["neg_vol_comps"]:
         row("WARN", "翻面/薄片",
@@ -125,7 +132,7 @@ def fit_obj(path: str, bones: int | None = None, intent: str = "bind", readout: 
     _geom = None
     try:
         import obj_facing
-        _cloud = obj_facing.load_cloud(path)
+        _cloud = obj_facing.load_cloud(path, topo=_topo)
         fr = obj_facing.analyze(path, cloud=_cloud, return_geom=True)
         _geom = fr.pop("_geom", None)
         if not fr.get("ok"):

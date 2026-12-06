@@ -51,27 +51,28 @@ BAND_HALF = 0.06      # 关节带半宽（腿占身高 6%，手臂占臂长 6%�
 
 
 def face_index(faces):
-    """面-顶点表 + 边表 + quad 面的边→邻接 quad 集合（带内统计与贯通率都从这来）。"""
+    """面-顶点表 + 边表 + quad 面的边→邻接 quad 集合（带内统计与贯通率都从这来）。
+
+    2026-12-06：边表从逐面双重循环改成 numpy 的 repeat/roll。输出顺序与旧实现逐位一致：
+    fo 仍是「每面每条边连续两个相同面号」，vo 仍是 [v_j, v_{j+1}] 交错，e0/e1 由它切出。
+    """
     nf = len(faces)
-    tot = 2 * sum(len(x) for x in faces)
-    fo = np.empty(tot, dtype=np.int64)
-    vo = np.empty(tot, dtype=np.int64)
-    k = 0
-    for fi, idx in enumerate(faces):
-        n = len(idx)
-        for j in range(n):
-            fo[k], vo[k] = fi, idx[j]
-            k += 1
-            fo[k], vo[k] = fi, idx[(j + 1) % n]
-            k += 1
     flens = np.fromiter((len(x) for x in faces), dtype=np.int64, count=nf)
-    e0, e1 = vo[0::2], vo[1::2]
+    flat = np.fromiter((v for idx in faces for v in idx), dtype=np.int64)
+    total = len(flat)
+    starts = np.concatenate(([0], np.cumsum(flens)[:-1])) if nf else np.empty(0, dtype=np.int64)
+    ends = starts + flens - 1
+    nxt = np.arange(total, dtype=np.int64) + 1
+    nxt[ends] = starts
+    e0, e1 = flat, flat[nxt]
+    vo = np.empty(total * 2, dtype=np.int64)
+    vo[0::2], vo[1::2] = e0, e1
+    fo = np.repeat(np.arange(nf, dtype=np.int64), flens * 2)
     e2q = {}
-    for fi, idx in enumerate(faces):
-        if len(idx) != 4:
-            continue
+    for fi in np.nonzero(flens == 4)[0]:
+        idx = faces[int(fi)]
         for j in range(4):
-            e2q.setdefault(tuple(sorted((idx[j], idx[(j + 1) % 4]))), set()).add(fi)
+            e2q.setdefault(tuple(sorted((idx[j], idx[(j + 1) % 4]))), set()).add(int(fi))
     return {"fo": fo, "vo": vo, "flens": flens, "e0": e0, "e1": e1, "e2q": e2q}
 
 

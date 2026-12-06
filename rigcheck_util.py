@@ -930,14 +930,19 @@ def atomic_write_text(path, text: str, newline: str | None = None) -> str:
     return p
 
 
-def load_obj_faces(path):
+def load_obj_faces(path, with_meta=False):
     """读 OBJ 的 v/f 两类行，返回 (nv, (xs, ys, zs), faces)；顶点 1-based。
+
+    with_meta=True 时多返回 (nvt, nvn, mtllib)，来自同一遍文本扫描；供 mesh_topology
+    建拓扑时顺手取 vt/vn/mtllib，避免为三个计数再开一次文件（2026-12-06）。
 
     焊 0.1mm 映射（round4 量化 + qmap/remap）也在这里：weld_remap[i] = i 或更小的代表序号。
     R16-F6：obj_peek.peek 与 part_peek.load_obj 两份逐字实现（含焊接映射）收敛到此；
     uv_peek 不走这里——它读 vt 坐标本体与 v/vt 双索引，字段不同不算同一段逻辑。
     """
     nv = 0
+    nvt = nvn = 0
+    mtllib = None
     xs, ys, zs = [], [], []
     faces = []
     with open(path, "r", encoding="utf-8", errors="ignore") as f:
@@ -957,6 +962,13 @@ def load_obj_faces(path):
                     v = int(t.split("/")[0])
                     idx.append(v if v > 0 else nv + v + 1)
                 faces.append(idx)
+            elif with_meta:
+                if line.startswith("vt "):
+                    nvt += 1
+                elif line.startswith("vn "):
+                    nvn += 1
+                elif line.startswith("mtllib"):
+                    mtllib = line.split(None, 1)[1].strip() if " " in line else ""
     qmap, remap = {}, {}
     for i, (x, y, z) in enumerate(zip(xs, ys, zs), 1):
         key = weld_key(x, y, z)
@@ -965,6 +977,8 @@ def load_obj_faces(path):
         else:
             qmap[key] = i
             remap[i] = i
+    if with_meta:
+        return nv, (xs, ys, zs), faces, remap, len(qmap), (nvt, nvn, mtllib)
     return nv, (xs, ys, zs), faces, remap, len(qmap)
 
 
