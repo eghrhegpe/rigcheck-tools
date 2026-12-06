@@ -19,6 +19,7 @@
   G3 bone_live   探针骨各转 --probe-deg，网格最大位移 ≥ --min-move-mm：**死骨检测**
   G4 owner_share 单骨权重占比 > --max-owner（默认 0.30）报警：一根骨吞掉大半张皮
 
+  G7 deform_penetration 穿透：hair 类变号对 > 3 → FAIL（补 G6 的盲区：整件搬错）
   G6 deform_live 动作抽检：两根臂骨 × 5 格，按件分 skin/hair/cloth 取 p99.9 边长比，
                  超 RIG_PARAMS 的 ACCEPT_STRETCH_* 就 FAIL。**这一道专治「绑上了但绑错了」**。
 
@@ -43,7 +44,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
 import rig_profile as rp  # noqa: E402  （G6 的阈值与 bind_audit/pose_sweep 同源，不另立一套）
 
-GATE_REV = 2
+GATE_REV = 3
 DEFAULT_PROBES = ("DEF-upper_arm.L", "DEF-upper_arm.R",
                   "DEF-forearm.L", "DEF-forearm.R",
                   "DEF-thigh.L", "DEF-thigh.R",
@@ -266,7 +267,30 @@ def main(argv=None) -> int:
               % (g6, len(pbones) * (len(dxs) * len(dzs) - 1), len(meshes), desc,
                  lim6["skin"], lim6["hair"], lim6["cloth"]))
 
-    fail = [g for g, v in (("G1", g1), ("G2", g2), ("G3", g3), ("G6", g6)) if v == "FAIL"]
+    # G7 穿透（2026-12-07 加）：G6 只看"同一件被拉开"，看不见"整件搬错挤进别的件"。
+    # 判据：hair 类变号对 > pen_hair_max → FAIL（好件 1 / 坏件 16–17，见 docs/1067）。
+    do_pen = str(o.get("pen-check", "1")) not in ("0", "false", "no")
+    g7, pen = "SKIP", {}
+    if do_pen:
+        import penetration_util as pu
+        pen_hair_max = int(o.get("pen-hair-max", 3))
+        near = float(o.get("pen-near", 0.0015))
+        R, T = pu.rest_state(arm, meshes)
+        L = pu.build_links(R, T, near)
+        plan = [("DEF-upper_arm.L", 60.0, 0.0), ("DEF-upper_arm.L", -60.0, 0.0),
+                ("DEF-upper_arm.R", 60.0, 0.0), ("DEF-thigh.L", 45.0, 0.0)]
+        n_hair = sum(1 for o in meshes if ps.klass(o.name) == "hair")
+        rows7 = pu.cells(arm, meshes, L, T, plan) if len(L["A"]) else []
+        g7, pen = pu.verdict(rows7, pen_hair_max, n_links=len(L["A"]), n_hair_pieces=n_hair)
+        w = pen.get("worst") or {}
+        print("GATE G7 deform_penetration %s｜贴合点对 %d｜hair 变号 %d（限 %d）｜总变号 %d"
+              "｜最深 %s%s" % (g7, len(L["A"]), pen["hair"], pen_hair_max, pen["total"],
+                              "%.2fmm" % w.get("max_mm", 0) if w else "-",
+                              ("｜" + pen["reason"]) if pen.get("reason") else ""))
+        ps._clear(arm)
+
+    fail = [g for g, v in (("G1", g1), ("G2", g2), ("G3", g3), ("G6", g6), ("G7", g7))
+            if v == "FAIL"]
     warns = [w for w, v in (("G4", g4), ("G5", "WARN" if g5 else "OK")) if v != "OK"]
     print("GATE verdict %s%s" % ("FAIL " + " ".join(fail) if fail else "OK",
                                  "" if not warns else "（%s WARN）" % "/".join(warns)))
@@ -293,6 +317,9 @@ def main(argv=None) -> int:
                                      "max": round(worst6[c]["ratio"], 3),
                                      "part": worst6[c]["part"]}) for c in ("skin", "hair", "cloth")},
                       "cells": len(rows6)},
+               "g7": ({"verdict": g7} | ({"hair": pen.get("hair"), "total": pen.get("total"),
+                                          "limit": pen.get("limit"), "reason": pen.get("reason")}
+                                         if pen else {})),
                "verdict": "FAIL" if fail else "OK"}
         with open(o["json"], "w", encoding="utf-8") as f:
             json.dump(doc, f, ensure_ascii=False, indent=1)

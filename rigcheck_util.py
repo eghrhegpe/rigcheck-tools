@@ -1166,7 +1166,7 @@ BIND_STAGES = (
         "id": "U2b", "name": "U2 绑权",
         "entry": "U2 绑骨完成",
         "cmds": ["weights", "normals", "controls", "bindgate"],
-        "verdict": "LEAK 低、法线朝外；bind_gate OK（最大件≤40%、覆盖≥99%、探针骨都动、动作抽检 skin/hair/cloth 的 p99.9 不超 ACCEPT_STRETCH_*）",
+        "verdict": "LEAK 低、法线朝外；bind_gate OK（最大件≤40%、覆盖≥99%、探针骨都动、动作抽检 p99.9 不超 ACCEPT_STRETCH_*、hair 类穿透 ≤3 对）",
         "exit": "串权 → 查拆件（回 U1）再刷权重；gate FAIL → 先修前提，别调权重",
     },
     {
