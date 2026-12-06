@@ -238,6 +238,8 @@ def _rewrite_preserving(path, mutate):
     txt = json.dumps(doc, ensure_ascii=False, indent=ind or 2).replace("\n", nl)
     if not raw.endswith("\n"):
         txt = txt.rstrip("\r\n")
+    elif not txt.endswith("\n"):
+        txt += nl          # 原本有行尾就保留，否则每次外科补写都多一条「删掉最后换行」的噪声 diff
     _enforce_contract(doc, path, require_full=False)   # 12-05：外科式补写不许把坏形状写深一层
     # R43-F3：原子落盘（原 write 非原子——中途崩会把 asset.json 写成半截）
     atomic_write_text(path, txt, newline="")
@@ -685,6 +687,9 @@ def _arg_parser():
     ap.add_argument("--reset-limits", action="store_true",
                     help="显式清空 known_limits 再只写本次 --note"
                          "（默认：--note 为空时保留旧条目，防止重跑洗掉）")
+    ap.add_argument("--backfill-verdict", action="store_true",
+                    help="只往现有 asset.json 的 checks.deform_probe 补新口径判词"
+                         "（p99>门 或 max>2×门，2026-12-06），不重跑探针、不动其它段")
     ap.add_argument("--backfill-over", action="store_true",
                     help="只往现有 asset.json 补 checks.deform_probe.over_total（180），"
                          "不重跑整份 manifest（存量件重跑会改坏 rig.animations 等交付事实）")
@@ -848,6 +853,58 @@ def _mode_backfill_over(args, probe):
     raise SystemExit(0)
 
 
+def _mode_backfill_verdict(args, probe):
+    """--backfill-verdict：按新口径（p99>门 或 max>2×门）补写存量 asset.json 的判词。
+
+    与 --backfill-over 同一套身份核对，理由也一样：盘上同轮报告不止一份（丛雨有
+    congyu_deform 与 probe_frame_congyu_sym），只比 poses_run/gate 会拿错轮次。
+    只改四格：verdict_failed_poses / verdict_caliber / failed_poses_p99 / failed_poses_spike；
+    旧的 failed_poses（任一边超线）原样保留——它是历史口径，不是待修的错误。
+    """
+    if probe is None:
+        _die("--backfill-verdict 需要 --probe（真值来自探针 all_poses 全量）")
+    with open(args.out, encoding="utf-8") as f:
+        doc = json.loads(f.read())
+    dp = (doc.get("checks") or {}).get("deform_probe")
+    if not dp:
+        _die(f"{args.out} 没有 checks.deform_probe 段：先跑 deliver 再补")
+    for k in ("armature", "gate_mm", "height_m", "poses_run"):
+        if dp.get(k) is not None and probe.get(k) is not None and dp[k] != probe[k]:
+            _die(f"--probe 与 asset.json 的 {k} 不一致（{probe[k]} vs {dp[k]}）——拒绝补写")
+    rows = probe.get("all_poses") or []
+    if not rows:
+        _die("--probe 的 all_poses 为空：没有全量姿态，补不出判词")
+    _k = worst_fingerprint
+    if dp.get("worst") and _k(dp["worst"]) != _k(probe.get("worst") or []):
+        _die(f"--probe {os.path.basename(args.probe)} 的 worst[:3] 与 asset.json 不一致"
+             f"——不同探针轮次，拒绝混写")
+    g = float(dp.get("gate_mm") or probe.get("gate_mm") or 0)
+    if g <= 0:
+        _die("gate_mm 缺失/非正，无法按新口径重判")
+    fp99 = sum(1 for r in rows if (r.get("p99_mm") or 0) > g)
+    fsp = sum(1 for r in rows if (r.get("max_mm") or 0) > 2 * g)
+    fver = sum(1 for r in rows
+               if (r.get("p99_mm") or 0) > g or (r.get("max_mm") or 0) > 2 * g)
+
+    def _fill(d):
+        p = d["checks"]["deform_probe"]
+        p["verdict_failed_poses"] = fver
+        p["verdict_caliber"] = "p99>gate 或 max>2×gate"
+        p["failed_poses_p99"] = fp99
+        p["failed_poses_spike"] = fsp
+        p["verdict_src_probe"] = os.path.basename(args.probe)   # 出处自证
+        p["verdict_src_generated"] = probe.get("generated")
+        if probe.get("tool_rev"):           # 不写 null：老报告没版本号，别把空键塞进账
+            p["tool_rev"] = probe["tool_rev"]
+
+    _rewrite_preserving(args.out, _fill)
+    new = load(args.out)["checks"]["deform_probe"]
+    print(f"BACKFILL_VERDICT {args.out}：旧口径 {new.get('failed_poses')}/{new.get('poses_run')}"
+          f" → 新口径 {fver}/{new.get('poses_run')}（尾线 {fp99} + 尖峰 {fsp}）"
+          f"｜源 {new.get('verdict_src_probe')}")
+    raise SystemExit(0)
+
+
 def _mode_stamp_sha(args):
     """"--stamp-sha：给现有 asset.json 补交付件指纹（存量件当年没记）。"
 
@@ -916,7 +973,8 @@ def _mode_stage(args):
         _die(f"--stage 找不到 asset.json：{args.out}")
     if any((args.blend, args.glb, args.gate, args.probe, args.anim, args.gen,
             args.gen_variant, args.note, args.reset_limits, args.stamp_sha,
-            args.backfill_over, args.ref_view, args.ref_art, args.primary_outfit)):
+            args.backfill_over, args.backfill_verdict, args.ref_view, args.ref_art,
+            args.primary_outfit)):
         _die("--stage 只改阶段键，不与其他写参数同用"
                          "（整份重建请随后单独跑一次 --stage）")
     outfit = (args.outfit or "").strip()
@@ -953,8 +1011,8 @@ def _mode_stage_gen(args):
         _die(f"--stage-gen 找不到 asset.json：{args.out}")
     if any((args.blend, args.glb, args.gate, args.probe, args.anim, args.gen,
             args.gen_variant, args.note, args.reset_limits, args.stamp_sha,
-            args.backfill_over, args.ref_view, args.ref_art, args.primary_outfit,
-            args.stage)):
+            args.backfill_over, args.backfill_verdict, args.ref_view, args.ref_art,
+            args.primary_outfit, args.stage)):
         _die("--stage-gen 只改阶段键，不与其他写参数同用"
                          "（整份重建请随后单独跑一次）")
 
@@ -1061,6 +1119,7 @@ def main():
                 ("--note", args.note),
                 ("--reset-limits", args.reset_limits), ("--gen", args.gen),
                 ("--gen-variant", args.gen_variant), ("--backfill-over", args.backfill_over),
+                ("--backfill-verdict", args.backfill_verdict),
                 ("--stamp-sha", args.stamp_sha), ("--source", args.source),
             ) if val
         ]
@@ -1130,6 +1189,9 @@ def main():
     # 所以这里只动一个键，并保持原缩进与行尾，diff 才看得清是补数还是改版。
     if args.backfill_over:
         _mode_backfill_over(args, probe)
+
+    if args.backfill_verdict:
+        _mode_backfill_verdict(args, probe)
 
     # --stamp-sha：只给现有 asset.json 补交付件指纹（存量 8 件当年没记，判据只能靠会被
     # doctor 重算的 backup_manifest）。诚实标注基线建于此刻：sha_src="stamped" + 时刻，
@@ -1219,6 +1281,7 @@ def main():
             ("--probe", args.probe), ("--anim", args.anim), ("--note", args.note),
             ("--reset-limits", args.reset_limits), ("--gen", args.gen),
             ("--gen-variant", args.gen_variant), ("--backfill-over", args.backfill_over),
+                ("--backfill-verdict", args.backfill_verdict),
             ("--stamp-sha", args.stamp_sha), ("--source", args.source),
             ("--outfit", args.outfit), ("--primary-outfit", args.primary_outfit),
         ) if val

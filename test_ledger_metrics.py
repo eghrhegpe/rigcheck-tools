@@ -627,6 +627,51 @@ class BackfillOver(unittest.TestCase):
             self.assertIn("worst[:3]", r.stdout + r.stderr)
 
 
+class BackfillVerdict(unittest.TestCase):
+    """新口径判词的外科补写（2026-12-06）：只加四格，不动 failed_poses 历史口径。"""
+
+    def _run(self, mutate_rows=None):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(tmp, ignore_errors=True))
+        probe = fresh_probe_round()
+        for r in probe["all_poses"]:
+            r.setdefault("p99_mm", 3.0)
+            r.setdefault("max_mm", 10.0)
+        if mutate_rows:
+            mutate_rows(probe["all_poses"])
+        pr = Path(tmp) / "probe.json"
+        pr.write_text(json.dumps(probe, ensure_ascii=False), encoding="utf-8")
+        aj = Path(tmp) / "asset.json"
+        dp = {"armature": "T_Rig", "gate_mm": 9.01, "height_m": 1.001, "poses_run": 3,
+              "failed_poses": 3, "worst": probe["worst"][:5]}
+        aj.write_text(json.dumps({"asset": "t", "checks": {"deform_probe": dp}},
+                                 ensure_ascii=False, indent=2), encoding="utf-8")
+        r = subprocess.run([PY, str(HERE / "manifest.py"), "--asset", "t",
+                            "--probe", str(pr), "--backfill-verdict", "--out", str(aj)],
+                           capture_output=True, text=True, encoding="utf-8")
+        return r, aj
+
+    def test_writes_verdict_and_keeps_legacy_count(self):
+        r, aj = self._run()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        d = json.loads(aj.read_text(encoding="utf-8"))["checks"]["deform_probe"]
+        self.assertEqual(d["failed_poses"], 3)              # 旧口径原样保留
+        self.assertEqual(d["failed_poses_spike"], 3)        # max 30/64/139 全 > 2×9.01
+        self.assertEqual(d["failed_poses_p99"], 0)
+        self.assertEqual(d["verdict_failed_poses"], 3)
+        self.assertIn("p99", d["verdict_caliber"])
+        self.assertEqual(d["verdict_src_probe"], "probe.json")
+
+    def test_p99_tail_counted_separately_from_spike(self):
+        def bump(rows):
+            rows[2]["p99_mm"] = 12.0          # 只有尾线过门，max 30 也过 2×门
+        r, aj = self._run(bump)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        d = json.loads(aj.read_text(encoding="utf-8"))["checks"]["deform_probe"]
+        self.assertEqual(d["failed_poses_p99"], 1)
+        self.assertEqual(d["verdict_failed_poses"], 3)
+
+
 def _mk_tree(tmp, *, frozen=None, manifest_hash=None, sha_src=None, touched_hours=6):
     """造一个最小资产树，返回 (root, asset_dir)；probe 读数按需要现编。"""
     root = Path(tmp)
