@@ -88,6 +88,7 @@ class Stub:
     def __init__(self, glb: Path, crash: str | None, stale: bool = True):
         self.glb = glb
         self.crash = crash          # None / "gate" / "bind" / "bind_norecords" / "deform" / "anim"
+                                    # / "split_fail"（只给拆件闸失败用，不在 SCENARIOS 里串两策略）
         self.stale = stale          # True = 预置上一轮报告（故意不删）
         self.calls = []
 
@@ -126,6 +127,15 @@ class Stub:
 
     def in_blender(self, blend, script, args=None, verbose=False):
         self.calls.append(script)
+        if script == "split_gate.py":
+            # 2026-12-06 起交付第一步是拆件闸（docs/793）：桩必须给判词，否则后续步骤进不去
+            verdict = "SPLIT_FAIL" if self.crash == "split_fail" else "SPLIT_PASS"
+            _out_of(args).write_text(json.dumps({
+                "verdict": verdict,
+                "stats": {"parts": 4, "materials": 3, "max_vert_share": 0.42},
+                "gates": [],
+            }), encoding="utf-8")
+            return _proc([], 0 if verdict == "SPLIT_PASS" else 1)
         if script == "check_bind.py":
             if self.crash == "bind":
                 return _proc([], 2, "", "Traceback: simulated check_bind crash")
@@ -167,6 +177,7 @@ def setup(tmp: Path):
         "bind": reps / "legacy" / f"{asset}_bind.json",
         "deform": reps / "legacy" / f"{asset}_deform.json",
         "anim": reps / "legacy" / f"{asset}_anim.json",
+        "split": reps / "legacy" / f"{asset}_split.json",
     }
     # 上一轮残留：gate 带哨兵 finding、deform failed_poses=999、anim action=stale_action
     # 12-06：validate_ledger 收紧后，gate 记录必须带全 geometry/rig 读数，
@@ -314,6 +325,25 @@ def check(scenario: str, crash: str | None, verbose=False, keep=False):
     return results["S1"], results["S2"], "\n".join(rows)
 
 
+def split_fail_check(verbose=False, keep=False):
+    """拆件闸 FAIL（2026-12-06 定的口）：交付当场拒绝——rc=1、不产 asset.json、
+    不往下跑结构闸。这条不能靠 SCENARIOS 双策略对照表达（S1 旧链里根本没有这道闸）。"""
+    tmp = Path(tempfile.mkdtemp(prefix="r21f4_splitfail_"))
+    asset, blend, glb, out, paths = setup(tmp)
+    stub = Stub(glb.resolve(), "split_fail")
+    a = _ns(asset, blend.resolve(), glb.resolve(), out)
+    rc = new_deliver(a, stub, tmp / "reports", verbose)
+    rep = paths["split"]
+    rep_doc = json.loads(rep.read_text(encoding="utf-8")) if rep.exists() else {}
+    ok = (rc == 1 and not out.exists() and rep_doc.get("verdict") == "SPLIT_FAIL"
+          and "glb_gate" not in " ".join(stub.calls))   # 拒绝在第一步，结构闸不该被调到
+    print(f"{'crash_split':<16} {'S2':<3} rc={rc} asset.json={'有' if out.exists() else '无'}"
+          f"  拆件报告={'SPLIT_FAIL' if rep_doc else '无'}  {'✓' if ok else '✗ FAIL'}")
+    if not keep:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return ok
+
+
 SCENARIOS = (("crash_gate", "gate"), ("crash_bind", "bind"),
              ("crash_bind_norec", "bind_norecords"),
              ("crash_deform", "deform"), ("crash_deform_glb", "deform_glb"),
@@ -336,6 +366,8 @@ def main():
         print(text)
         # 期望：S1 在崩溃场景复现 bug（ok=True 表示「旧读数被固化」），ok 场景两策略都新鲜
         all_ok &= s1 and s2
+
+    all_ok &= split_fail_check(a.verbose, a.keep)
 
     n_crash = sum(1 for _, c in SCENARIOS if c)
     print("\n== 判读 ==")
