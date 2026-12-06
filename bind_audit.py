@@ -30,6 +30,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import part_split as ps  # noqa: E402
+import rig_profile as rp  # noqa: E402
 import riglib  # noqa: E402
 import weight_rebind as wr  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, write_json  # noqa: E402
@@ -124,7 +125,7 @@ def audit_weights(arm, meshes):
             sums.append(s)
             if wl:
                 gs = [(o.vertex_groups[g.group].name, g.weight) for g in v.groups]
-                if wr.far_ratio(gs, wl) > 0.10:
+                if wr.far_ratio(gs, wl) > rp.WEIGHT_OFFZONE_LIFT:
                     n_off += 1
         if n_off:
             off_parts.append({"part": o.name, "n": n_off})
@@ -169,7 +170,7 @@ def audit_stretch(arm, meshes):
         for n, e in edges.items():
             L = np.linalg.norm(cur[n][e[:, 0]] - cur[n][e[:, 1]], axis=1)
             rat = L / np.maximum(base[n], 1e-9)
-            per.append((float(rat.max()), n, int((rat > 1.5).sum())))
+            per.append((float(rat.max()), n, int((rat > rp.ACCEPT_EDGE_COUNT).sum())))
             kind = "skin" if n.startswith(SKIN) else "cloth"
             if float(rat.max()) > worst[kind]["ratio"]:
                 worst[kind] = {"ratio": round(float(rat.max()), 2), "part": n, "bone": bone}
@@ -243,11 +244,12 @@ def audit_classify(meshes):
         if span <= 0.30:
             continue
         gap = ps.head_gap_of(co, hc) / H
-        margin = min(abs(span - 0.45), abs(top - 0.85), abs(gap - 0.03))
+        margin = min(abs(span - rp.GEOM_SPAN_LONG), abs(top - rp.GEOM_TOP_HIGH),
+                     abs(gap - rp.GEOM_HEAD_GAP))
         rows.append({"part": o.name, "span": round(span, 3), "top": round(top, 3),
                      "gap": round(gap, 3), "margin": round(margin, 3)})
     rows.sort(key=lambda d: d["margin"])
-    near = [d for d in rows if d["margin"] < 0.01]
+    near = [d for d in rows if d["margin"] < rp.ACCEPT_NEAR_MARGIN]
     return {"height": round(H, 4), "long_shells": rows, "near": near}
 
 
@@ -284,10 +286,11 @@ def verdict(st, hits, worst, hair, cls, a, strict=False):
 def main(argv=None) -> int:
     o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
     strict = bool(o.get("strict"))
-    a = {"xtalk": float(o.get("xtalk", 5.0)),
-         "stretch_skin": float(o.get("stretch_skin", 2.0)),
-         "stretch_cloth": float(o.get("stretch_cloth", 3.0)),
-         "sum": float(o.get("sum", 1.0)), "slip": float(o.get("slip", 20.0))}
+    a = {"xtalk": float(o.get("xtalk", rp.ACCEPT_XTALK_MM)),
+         "stretch_skin": float(o.get("stretch_skin", rp.ACCEPT_STRETCH_SKIN)),
+         "stretch_cloth": float(o.get("stretch_cloth", rp.ACCEPT_STRETCH_CLOTH)),
+         "sum": float(o.get("sum", rp.ACCEPT_SUM_UNDER)),
+         "slip": float(o.get("slip", rp.ACCEPT_SLIP_MM))}
     arm = riglib.pick_armature() or wr._pick_arm()
     meshes = [m for m in bpy.context.view_layer.objects
               if m.type == "MESH" and any(md.type == "ARMATURE" for md in m.modifiers)]
@@ -358,7 +361,7 @@ def main(argv=None) -> int:
             tag = f"xtalk_{r['bone'].replace('.', '_')}_{r['deg']}"
             pose_shot.main(["--", "--outdir", shots, "--tag", tag,
                             "--poses", f"{r['bone']}:{axis_of.get(r['bone'], 'x')}:{r['deg']}",
-                            "--views", "front,side", "--res", "520x760",
+                            "--views", "front,side", "--res", rp.SHOT_GATE_RES,
                             "--heat", "--heat-thresh", str(a["xtalk"])])
         print(f"SHOTS {len(need)} 个越线姿态 -> {shots}")
     return 0 if not bad else 3

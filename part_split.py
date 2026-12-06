@@ -42,6 +42,9 @@ except ModuleNotFoundError:  # pragma: no cover
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mesh_topo import component_labels  # noqa: E402  并查集唯一实现
+from rig_profile import (GEOM_HEAD_GAP, GEOM_HEAD_GAP_BAND, GEOM_SPAN_LONG,
+                         GEOM_SPAN_SECOND, GEOM_TOP_HIGH, HAIR_ROOT_ANCHOR,
+                         HAIR_SEGMENTS)
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, write_json  # noqa: E402
 
 ensure_utf8_stdio()
@@ -100,9 +103,9 @@ def zone_of(bone: str, z_lo: float, z_hi: float, height: float,
             base = base[len(pre):]
             break
     span = z_hi - z_lo
-    if height > 0 and span > 0.45 * height:
-        near_head = head_gap is not None and head_gap < 0.03 * height
-        return "hair_long" if (z_hi > 0.85 * height or near_head) else "cloth_long"
+    if height > 0 and span > GEOM_SPAN_LONG * height:
+        near_head = head_gap is not None and head_gap < GEOM_HEAD_GAP * height
+        return "hair_long" if (z_hi > GEOM_TOP_HIGH * height or near_head) else "cloth_long"
     if base.startswith(("spine.005", "spine.006")):
         return "head"
     zone = "other"
@@ -110,7 +113,7 @@ def zone_of(bone: str, z_lo: float, z_hi: float, height: float,
         if base.startswith(key):
             zone = z
             break
-    if height > 0 and span > 0.35 * height and zone in ("leg", "hip", "body", "cloth_top"):
+    if height > 0 and span > GEOM_SPAN_SECOND * height and zone in ("leg", "hip", "body", "cloth_top"):
         return "cloth_long"
     return zone
 
@@ -122,7 +125,7 @@ def head_gap_of(co_a, co_head) -> float:
     if co_head is None or len(co_head) == 0 or len(co_a) == 0:
         return float("inf")
     zh = float(co_a[:, 2].max())
-    m = co_a[:, 2] >= zh - 0.03 * max(1e-9, zh - float(co_a[:, 2].min()))
+    m = co_a[:, 2] >= zh - GEOM_HEAD_GAP_BAND * max(1e-9, zh - float(co_a[:, 2].min()))
     top = co_a[m]
     d2 = ((top[:, None, :] - co_head[None, :, :]) ** 2).sum(-1)
     return float(np.sqrt(d2.min()))
@@ -156,7 +159,8 @@ def _sstep(a: float, b: float, x: float) -> float:
     return t * t * (3.0 - 2.0 * t)
 
 
-def hair_chain_weights(u: float, *, root_end: float = 0.12, segments: int = 2) -> tuple:
+def hair_chain_weights(u: float, *, root_end: float = HAIR_ROOT_ANCHOR,
+                       segments: int = HAIR_SEGMENTS) -> tuple:
     """沿发丝参数 u（0=发根，1=发梢）→ (w_root, w_chain...)，和恒为 1。
 
     `root_end` 以内留一段给挂点骨（发根要和头壳同速，否则转头撕开一条缝）；

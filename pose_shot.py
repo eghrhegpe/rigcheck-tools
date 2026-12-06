@@ -30,6 +30,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import riglib  # noqa: E402
+import rig_profile as rp
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
 
 AXIS = {"x": 0, "y": 1, "z": 2}
@@ -176,7 +177,7 @@ def main(argv=None) -> int:
         return 2
     os.makedirs(outdir, exist_ok=True)
     tag = o.get("tag", "pose")
-    rw, rh = (int(x) for x in o.get("res", "560x820").lower().split("x"))
+    rw, rh = (int(x) for x in o.get("res", rp.SHOT_RES).lower().split("x"))
     views = [v.strip() for v in o.get("views", "side,front").split(",") if v.strip()]
     views = [v for v in views if v in VIEWS] or ["side"]
 
@@ -253,7 +254,8 @@ def main(argv=None) -> int:
     rest = dict(_eval_coords(meshes)) if heat else {}
     lo, hi = riglib.depsgraph_bbox(frame_objs, bpy.context.evaluated_depsgraph_get())
     center = (lo + hi) / 2.0
-    cam_data.ortho_scale = max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) * 1.06
+    cam_data.ortho_scale = (max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])
+                            * rp.SHOT_ORTHO_MARGIN)
 
     def apply_pose(expr):
         for part in expr.split("+"):

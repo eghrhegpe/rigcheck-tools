@@ -42,6 +42,8 @@ except ModuleNotFoundError:  # pragma: no cover
     bpy = None
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from rig_profile import (WEIGHT_CUTOFF, WEIGHT_MAX_INFLUENCES,
+                         WEIGHT_OFFZONE_LIFT, WEIGHT_SMOOTH_ITERS)
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, write_json  # noqa: E402
 
 ensure_utf8_stdio()
@@ -188,7 +190,8 @@ def report(arm, meshes, json_path=None) -> dict:
     parts.sort(key=lambda d: -d["offzone_ratio"])
     rep = {"rev": WEIGHT_REBIND_REV, "parts": len(parts),
            "weight_sum": sum_stats(sums_all),
-           "offzone_parts_gt10pct": sum(1 for d in parts if d["offzone_ratio"] > 0.10),
+           "offzone_parts_gt10pct": sum(1 for d in parts
+                                     if d["offzone_ratio"] > WEIGHT_OFFZONE_LIFT),
            "worst": parts[:12]}
     if json_path:
         write_json(json_path, rep)
@@ -201,7 +204,7 @@ def report(arm, meshes, json_path=None) -> dict:
     return rep
 
 
-def fix(arm, meshes, out_path, smooth=6, max_inf=4) -> dict:
+def fix(arm, meshes, out_path, smooth=WEIGHT_SMOOTH_ITERS, max_inf=WEIGHT_MAX_INFLUENCES) -> dict:
     import numpy as np
     seg = _segments(arm)
     stat = {"parts": 0, "untouched": 0, "verts": 0, "offzone_verts": 0, "refill": 0}
@@ -270,7 +273,7 @@ def _smooth_all(meshes, iterations):
             np.add.at(acc, E[:, 0], W[E[:, 1]])
             np.add.at(acc, E[:, 1], W[E[:, 0]])
             W = 0.5 * W + 0.5 * (acc / deg[:, None])
-        W[W < 0.01] = 0.0
+        W[W < WEIGHT_CUTOFF] = 0.0
         s = W.sum(1)
         s[s == 0] = 1.0
         W /= s[:, None]
