@@ -8,11 +8,14 @@ export function createTexturePane(ctx) {
   const { $, noAsset, hdrAge, vlog } = ctx;
   let _texSel = 0, _texManual = null;   // _texManual={dir,stem}：手动选中后不被自动退档弹回（同 _uvManual，195 修过的坑）
   let _texScopeOutfit = null;
+  let _texRenderSeq = 0;   // 防竞态：慢 A 的 texture 响应不能写进快 B 的贴图页
   const TEX_REV_EXPECT = TEX_REV;
 
   async function renderTexturePane() {
+    const seq = ++_texRenderSeq;
     const curAsset = ctx.curAsset();
     const dir = curAsset?.dir;
+    const isCurrent = () => seq === _texRenderSeq && dir === ctx.curAsset()?.dir;
     $('texAsset').textContent = dir ? '读数拉取中…' : '未选资产';
     const body = $('texBody');
     if (!dir) return noAsset(body, 'texAsset');
@@ -21,8 +24,9 @@ export function createTexturePane(ctx) {
       .catch(e => { vlog('texture ' + dir, false, e); cacheDel('texture', dir); return { error: '接口不可达' }; })
       .then(v => { if (v && !v.error) cacheSet('texture', dir, v); else cacheDel('texture', dir); return v; }));
     const tex = await cacheGet('texture', dir);
+    if (!isCurrent()) return;
     hdrAge('texAsset', dir, 'texture', dir);
-    if (tex.error) { body.innerHTML = `<div class="irep">⚠ ${tex.error}</div>`; return; }
+    if (!tex || tex.error) { body.innerHTML = `<div class="irep">⚠ ${tex?.error || '接口失败'}</div>`; return; }
     const outfit = ctx.curOutfit ? ctx.curOutfit() || '' : '';
     if (_texScopeOutfit !== outfit) { _texSel = 0; _texManual = null; _texScopeOutfit = outfit; }
     const sc = scopeRows(tex.reports || [], outfit);

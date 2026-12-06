@@ -68,13 +68,14 @@ export function createVariantReads(ctx) {
         · 重算逐件：<code>python _rigcheck\\variant_scan.py --asset "${esc(sel.asset || '')}" --force</code></div>`;
   }
 
-  async function renderVariantDiff(pm, dbox) {
+  async function renderVariantDiff(pm, dbox, isCurrent = () => true) {
     const vs = (pm.variants || []).filter(v => v.registered && v.json);
-    if (!vs.length) { dbox.innerHTML = ''; return; }
+    if (!vs.length) { if (isCurrent()) dbox.innerHTML = ''; return; }
     const loaded = await Promise.all(vs.map(async v => {
       const j = await cachedJson('partjson', v.json, v.json);
       return { v, j };
     }));
+    if (!isCurrent()) return;
     const head = loaded.map(({ v }) => `<th title="${esc(v.name)}">${esc(stemOf(v.name))}</th>`).join('');
     const rows = MX_BANDS.map(([lo, hi, band]) => {
       const cells = loaded.map(({ v, j }) => {
@@ -102,7 +103,10 @@ export function createVariantReads(ctx) {
         <table class="pt"><tr><th>指标</th><th>A</th><th>B</th><th>Δ(B−A)</th></tr>${trs}</table>
         <div style="color:var(--dim);font-size:10px">Δ 仅呈现；判优看 docs/119 §五（设计级比件清单，拓扑级比焊接健康）。</div></details>`;
     }));
-    const adviceHtml = await renderRedrawCandidates(pm, vs.map(v => v.name)) + await renderVariantAdvice(pm, vs.map(v => v.name), null);
+    if (!isCurrent()) return;
+    const adviceHtml = await renderRedrawCandidates(pm, vs.map(v => v.name), isCurrent)
+      + await renderVariantAdvice(pm, vs.map(v => v.name), null);
+    if (!isCurrent()) return;
     dbox.innerHTML = `<div style="font-size:13px;color:#fff;margin-bottom:6px">🧭 全版体检矩阵
         <span style="color:var(--dim);font-size:10px;font-weight:400">行=部位带 · 列=变体 · 格=可疑件占比（part_peek 现成读数，不新算）</span></div>
       <div class="mx-scroll"><table class="mx"><thead><tr><th>部位</th>${head}</tr></thead><tbody>${rows}</tbody></table></div>
@@ -117,15 +121,16 @@ export function createVariantReads(ctx) {
     if (toParts) toParts.onclick = () => setVariantTab('parts');
   }
 
-  async function renderRedrawCandidates(pm, picks) {
+  async function renderRedrawCandidates(pm, picks, isCurrent = () => true) {
     const dir = ctx.curAsset()?.dir;
-    if (!dir) return '';
+    if (!dir || !isCurrent()) return '';
     const diag = msg => `<div data-testid="vw-redraw-diag" style="border:1px dashed #7a5a3a;background:#2a2420;color:#ffb347;border-radius:8px;padding:8px;font-size:11px;margin-bottom:8px">局部重绘候选：${esc(msg)}</div>`;
     let cj = null;
     try {
       const url = '/api/auxjson?dir=' + encodeURIComponent(dir) + '&name=' + encodeURIComponent('局部重绘候选.json');
       cj = await cachedJson('redraw', dir, url);
-    } catch (e) { return diag('候选 JSON 读取失败：' + String(e)); }
+    } catch (e) { return isCurrent() ? diag('候选 JSON 读取失败：' + String(e)) : ''; }
+    if (!isCurrent()) return '';
     if (!cj || !Array.isArray(cj.candidates)) return diag('候选 JSON 结构不符（缺 candidates 数组）');
     const scope = [pm.asset || '', ...(picks || [])].join(' ');
     const list = cj.candidates.filter(c => !c.outfit || scope.includes(c.outfit));
@@ -158,6 +163,7 @@ export function createVariantReads(ctx) {
       </div>`);
     }
     const banner = $('vRedrawBanner');
+    if (!isCurrent()) return '';
     if (banner) {
       banner.innerHTML = cards.length
         ? `<div data-testid="vw-redraw-entry" style="display:flex;align-items:center;gap:10px;border:1px solid #6b5a34;background:#2c2618;color:#ffd166;border-radius:8px;padding:7px 10px;font-size:12px;margin-bottom:8px">

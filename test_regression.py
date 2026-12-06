@@ -3096,6 +3096,28 @@ class TestViewerSwitchRaceGuard(unittest.TestCase):
         contract = (HERE / "viewer_contract_check.py").read_text(encoding="utf-8")
         self.assertIn("慢 A 晚到不覆盖快 B（switchData 代次）", contract)
 
+    def test_page_panes_have_their_own_generation_guards(self):
+        app = (HERE / "defect_viewer" / "app.js").read_text(encoding="utf-8")
+        tex = (HERE / "defect_viewer" / "js" / "texture.js").read_text(encoding="utf-8")
+        vr = (HERE / "defect_viewer" / "js" / "variant_reads.js").read_text(encoding="utf-8")
+        for needle in (
+            "let _refRenderSeq = 0, _partRenderSeq = 0, _vRenderSeq = 0, _vPickSeq = 0;",
+            "let _previewSeq = 0;",
+            "const seq = ++_refRenderSeq;",
+            "const seq = ++_partRenderSeq;",
+            "const seq = ++_vRenderSeq;",
+            "const seq = ++_vPickSeq;",
+        ):
+            self.assertIn(needle, app)
+        self.assertIn("const seq = ++_texRenderSeq;", tex)
+        self.assertIn("if (!isCurrent()) return;", tex)
+        self.assertIn("renderVariantDiff({ ...pm, variants: vs }, dbox, isCurrent)", app)
+        self.assertIn("async function renderVariantDiff(pm, dbox, isCurrent = () => true)", vr)
+        self.assertIn("if (!isCurrent()) return;", vr)
+        self.assertIn("if (!isCurrent()) return '';", vr)
+        # 预览共用 #viewport：至少三个入口要共用 _previewSeq，不能各自为政。
+        self.assertGreaterEqual(app.count("const seq = ++_previewSeq;"), 3)
+
 
 class TestManifestBuildGolden(unittest.TestCase):
     """写账路径的快照网（12-05）：拆 `main`（767 行）前必须先有的网。

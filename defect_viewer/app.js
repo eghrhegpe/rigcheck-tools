@@ -57,6 +57,11 @@ window.addEventListener('unhandledrejection', ev => vlog('unhandledrejection', f
 
 let D = emptyD(), gate = 9, gateSrc = '缺省';
 let _switchSeq = 0;
+// 2026-12-06：页面级代次号。switchData 只守 D/DATA；各 pane 自己的
+// refimgs/partmap/partjson/texture 请求仍可能在 await 后写旧 DOM。
+let _refRenderSeq = 0, _partRenderSeq = 0, _vRenderSeq = 0, _vPickSeq = 0;
+// 3D 预览共用 #viewport，所有 open* 共用一个意图代次。
+let _previewSeq = 0;
 
 async function loadJson(url, token = null) {
   const current = () => token === null || token === _switchSeq;
@@ -159,9 +164,13 @@ function showPane(k) {
 }
 
 async function openUVDensityPreview() {
+  const seq = ++_previewSeq;
   const dir = curAsset?.dir;
+  const outfit = curOutfit;
+  const isCurrent = () => seq === _previewSeq && dir === curAsset?.dir && outfit === curOutfit;
   if (!dir) { toast('先选择资产'); return; }
   const pm = await partmap(dir);
+  if (!isCurrent()) return;
   if (!pm || pm.error) { toast('变体清单读取失败：' + (pm?.error || 'unknown')); return; }
   const vs = (pm?.variants || []).filter(v => !v.broken
     && (v.format === 'obj' || /\.obj$/i.test(String(v.name || ''))));
@@ -172,6 +181,7 @@ async function openUVDensityPreview() {
   if (curTab !== 'uv') showPane('uv');
   setPageTab('read');   // 宿主在判读 tab；从别的 tab 调入口也要先回到这里
   await switchData(`/api/obj-three?dir=${encodeURIComponent(dir)}&obj=${encodeURIComponent(uvObj.name)}`);
+  if (!isCurrent()) return;
   if (D.load_error) { toast('这件 3D 读数加载失败：' + D.load_error); return; }
   if (!borrowViewport($('uv3dHost'), 'uv')) { toast('3D 视口被其他预览占用，先收起再试'); return; }
   const nm = $('uv3dName'), mt = $('uv3dMeta');
@@ -198,24 +208,29 @@ function paintAreaShells(focusShell = null) {
 }
 
 async function openArea3DPreview(rec, focusShell = null) {
+  const seq = ++_previewSeq;
   const dir = curAsset?.dir;
+  const outfit = curOutfit;
+  const isCurrent = () => seq === _previewSeq && dir === curAsset?.dir && outfit === curOutfit;
   if (!dir || !rec) return;
   let ab = rec;
   if (typeof rec === 'number') {
     const uv = await fetch('/api/uv?dir=' + encodeURIComponent(dir)).then(r => r.json()).catch(() => null);
+    if (!isCurrent()) return;
     ab = (uv?.area_budgets || [])[rec];
   }
   if (!ab) return;
-  if (curOutfit && ab.outfit && ab.outfit !== curOutfit) return;
+  if (outfit && ab.outfit && ab.outfit !== outfit) return;
   const pm = await partmap(dir);
+  if (!isCurrent()) return;
   const base = String(ab.file || '').replace(/\\/g, '/').split('/').pop();
   const vs = (pm?.variants || []).filter(v => v.registered && !v.broken);
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
   let pool = gen ? vs.filter(v => v.dir === gen.dir) : vs;
-  if (curOutfit) {
+  if (outfit) {
     const own = pool.filter(v => {
       const s = String(v.name || '').replace(/\\/g, '/');
-      return s.startsWith(curOutfit + '/') || s.includes('/' + curOutfit + '/');
+      return s.startsWith(outfit + '/') || s.includes('/' + outfit + '/');
     });
     if (own.length) pool = own;
   }
@@ -225,6 +240,7 @@ async function openArea3DPreview(rec, focusShell = null) {
   if (curTab !== 'uv') showPane('uv');
   setPageTab('area');
   await switchData(`/api/area3d?dir=${encodeURIComponent(dir)}&obj=${encodeURIComponent(v.name)}`, { force: true });
+  if (!isCurrent()) return;
   if (!borrowViewport($('uvArea3dHost'), 'uv')) return;
   setVMode('clay', true);   // 壳色走 area3d 自己的 attr，不继承上一眼 UV 密度的模式/按钮高亮
   const nm = $('uvArea3dName'), mt = $('uvArea3dMeta');
@@ -250,12 +266,16 @@ function setAreaView(which) {
 
 async function openAnim3D(f, dir) {
   if (!f) return;
+  const seq = ++_previewSeq;
+  const outfit = curOutfit;
+  const isCurrent = () => seq === _previewSeq && dir === curAsset?.dir && outfit === curOutfit;
   const srcMeta = (metas || []).find(x => x.file === f);
   if (curOutfit && srcMeta?.outfit && srcMeta.outfit !== curOutfit) {
     toast(`这份逐帧读数属于「${srcMeta.outfit}」，当前看「${curOutfit}」——已挡下`);
     return;
   }
   await switchData(f, { force: true });   // 不传 tab：留在动作页
+  if (!isCurrent()) return;
   dTab = '3d';
   setDefectTab('3d');                    // 铺形变图层 + 姿态叠加（视口稍后搬走）
   if (!borrowViewport($('anim3dHost'), 'anim')) return;
@@ -328,6 +348,8 @@ function applyVariantTabGate(nVariants, genName) {
 let _vActiveObj = null;   // 当前 3D 直显的 obj（切概览/数据表再切回时恢复；换资产/换生成源必须清，见 setAsset / bindDimPicker）
 async function openVariant3D(obj, dir) {
   if (!obj || !dir) return;
+  const seq = ++_previewSeq;
+  const isCurrent = () => seq === _previewSeq && dir === curAsset?.dir && _vActiveObj === obj;
   if (quadOn) exitQuad();   // 先释放四份场景（本函数马上要直显新 obj）
   _vActiveObj = obj;
   const want = vModeAllowed('variant', _vModeByStage.variant) ? _vModeByStage.variant : V_MODE_HOME.variant;
@@ -335,9 +357,11 @@ async function openVariant3D(obj, dir) {
   vMode = want;
   syncVariantFocus(obj);   // 显示哪版就选中哪版：三处高亮统一由这里兜底（含首次进 3D 时 chip 未定的情形）
   await switchData(`/api/obj-three?dir=${encodeURIComponent(dir)}&obj=${encodeURIComponent(obj)}`);
+  if (!isCurrent()) return;
   if (!borrow3DToVariant()) return;
   setVMode(want);   // 从 UV 预览回来：恢复白模自己的模式，别把 UV 密度带进来（非 quiet：顺手把 URL 的 vmode 清掉）
   const pm = await partmap(dir);
+  if (!isCurrent()) return;
   const vv = (pm?.variants || []).find(x => x.name === obj) || {};
   const sus = vv.n_suspect ?? 0;
   const nSem = vv.multipart?.summary?.n_parts;
@@ -398,9 +422,12 @@ function setVariantTab(tab) {
   }
 }
 async function ensureVariant3D() {
+  const seq = ++_previewSeq;
   const dir = curAsset?.dir;
+  const isCurrent = () => seq === _previewSeq && dir === curAsset?.dir;
   if (!dir || vTab !== '3d' || quadOn || !$('v3dHost').hidden) return;
   const pm = await partmap(dir);
+  if (!isCurrent()) return;
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
   const pool = (pm?.variants || []).filter(v => v.registered && !v.broken);
   const vs = gen ? pool.filter(v => v.dir === gen.dir) : pool;
@@ -611,22 +638,24 @@ $('vCompareBtn').onclick = () => {
 let _vGridSeq = 0;   // 防竞态：只让最后一次调用落 DOM
 async function renderVariantGrid() {
   const seq = ++_vGridSeq;
+  const dir = curAsset?.dir;
+  const isCurrent = () => seq === _vGridSeq && dir === curAsset?.dir;
   const outfitTagGrid = g => {
     const tag = g?.outfit ? `${g.outfit}${g.outfit_inferred ? '·推定' : ''}` : '未归属';
     const rel = String(g?.rel || '').replace(/\\/g, '/').split('/').filter(Boolean).slice(-2).join('/');
     return `${tag} · ${rel || '总拼图'}`;
   };
   const wrap = $('vGridSection'), meta = $('vGridMeta'), body = $('vGridBody');
-  if (!wrap || !curAsset) { if (wrap) wrap.hidden = true; return; }
+  if (!wrap || !dir) { if (wrap) wrap.hidden = true; return; }
   meta.textContent = '…';
   let d;
   try {
     const r = await fetch('/api/compare-grid', { method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ dir: curAsset.dir, outfit: curOutfit || '' }) });
+      body: JSON.stringify({ dir, outfit: curOutfit || '' }) });
     d = await r.json();
-  } catch (e) { if (seq === _vGridSeq) { meta.textContent = '取数失败'; } return; }
-  if (seq !== _vGridSeq) return;
+  } catch (e) { if (isCurrent()) { meta.textContent = '取数失败'; } return; }
+  if (!isCurrent()) return;
   const grids = (d.grids || []).slice(0, 3);   // 最新 3 份横评；更多去 .work/ 翻
   if (!grids.length) {
     wrap.hidden = true;
@@ -943,12 +972,16 @@ function paintStamp(readAge) {
   el.title = _svcMeta + (readAge ? ` ｜ 读数 @ ${readAge}` : '');
 }
 async function renderRefImg() {
+  const seq = ++_refRenderSeq;
   const dir = curAsset?.dir || $('gasset').value;
+  const nowDir = () => curAsset?.dir || $('gasset').value || '';
+  const isCurrent = () => seq === _refRenderSeq && dir === nowDir();
   const hdr = t => $('refimgAsset').textContent = t;
   hdr(!dir || dir.startsWith('—') ? '未选资产（顶栏选一个）' : '参考图读数');
   const grid = $('refimgGrid');
   if (!dir || dir.startsWith('—')) { grid.innerHTML = '<div class="irep">先在顶栏选择资产，或在下方直接新建一件（S0 脚手架）。</div>'; return; }
   const g = await cachedJson('refimgs', dir, '/api/refimgs?dir=' + encodeURIComponent(dir));
+  if (!isCurrent()) return;
   const age = cacheAge('refimgs', dir);
   if (age) paintStamp(age);   // 时点进底栏 badge；页内 stamp 已隐藏（资产名 = 顶栏单一事实源）
   if (!g) { grid.innerHTML = '<div class="irep">⚠ 参考图接口不可达。</div>'; return; }
@@ -1002,8 +1035,10 @@ async function renderRefImg() {
     `<div class="ref-legend">
       权威 = <b style="color:var(--green)">asset.json.refs${g.has_outfits ? '.outfits.&lt;服装&gt;' : ''}</b> · 推测 = <b style="color:#7dd3fc">文件名启发式</b>（点「晋升」登记）·
       ${g.has_asset_json ? '该资产已有 asset.json' : '<span class="warn">该资产无 asset.json（推测图晋升只拷图，需先绑定出库建 asset.json 再落 refs）</span>'}</div>`;
-  grid.querySelectorAll('[data-promote]').forEach(b => b.onclick = () =>
-    promoteRef(dir, b.dataset.role, b.dataset.promote, b, b.dataset.outfit));
+  grid.querySelectorAll('[data-promote]').forEach(b => b.onclick = () => {
+    if (!isCurrent()) return;   // 旧网格里的按钮不能在已切资产后登记到当前页
+    promoteRef(dir, b.dataset.role, b.dataset.promote, b, b.dataset.outfit);
+  });
 }
 const promoteRef = async (dir, role, rel, btn, outfit) => {
   const out = $('anaout');
@@ -1090,9 +1125,12 @@ function syncVariantFocus(name) {
 }
 
 async function renderV3dPick() {
+  const seq = ++_vPickSeq;
   const dir = curAsset?.dir, pick = $('v3dPick');
+  const isCurrent = () => seq === _vPickSeq && dir === curAsset?.dir;
   if (!dir) { pick.hidden = true; return; }
   const pm = await partmap(dir);
+  if (!isCurrent()) return;
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
   const vsAll = (pm?.variants || []).filter(v => v.registered && !v.broken);
   const vs = gen ? vsAll.filter(v => v.dir === gen.dir) : vsAll;
@@ -1102,6 +1140,7 @@ async function renderV3dPick() {
     data-testid="vw-variant-3d-pick-chip" data-n="${esc(v.name)}"
     title="${esc(v.name)} · 连通块 ${v.n_parts ?? '—'}（≠语义部件） · 可疑 ${v.n_suspect ?? 0}">${esc(stemOf(v.name))}${v.n_suspect ? ` <span class="warn">⚠${v.n_suspect}</span>` : ''}</button>`).join('');
   pick.querySelectorAll('.chipbtn[data-n]').forEach(b => b.onclick = () => {
+    if (!isCurrent()) return;
     const obj = b.dataset.n;
     syncVariantFocus(obj);
     openVariant3D(obj, curAsset.dir);
@@ -1130,12 +1169,15 @@ function assetBudgetHtml() {
 }
 
 async function renderVariant() {
+  const seq = ++_vRenderSeq;
   const dir = curAsset?.dir;
+  const isCurrent = () => seq === _vRenderSeq && dir === curAsset?.dir;
   if (_vAsset !== dir) { _vSel = new Set(); _vFocus = null; _vAsset = dir; }
   $('variantAsset').textContent = dir ? '读数拉取中…' : '未选资产';
   const grid = $('variantGrid'), dbox = $('variantDiff');
   if (!dir) return noAsset(grid, 'variantAsset');
   const pm = await partmap(dir);
+  if (!isCurrent()) return;
   hdrAge('variantAsset', dir, 'partmap', dir);
   if (!pm || pm.error) return grid.innerHTML = `<div class="irep">⚠ ${pm?.error || '接口失败'}<br>白模登记：python _rigcheck\\variant_scan.py --asset "${dir}"</div>`;
   const vsAll = pm.variants || [];
@@ -1192,6 +1234,7 @@ async function renderVariant() {
     配好后重启 <code>python _rigcheck\\run.py serve</code> 即生效（AI：查 /api/status 的 env.blender）。</div>` : '');
   grid.querySelectorAll('.vcard').forEach(c => {
     c.onclick = async e => {
+      if (!isCurrent()) return;   // 旧卡片事件不能操作已切走的资产
       const copyA = e.target.closest('.copycmd');
       if (copyA) {
         const txt = copyA.getAttribute('title') || '';
@@ -1237,7 +1280,7 @@ async function renderVariant() {
     const first = vs.find(v => v.registered && !v.broken);
     if (first) openVariant3D(first.name, dir);
   }
-  renderVariantDiff({ ...pm, variants: vs }, dbox);   // 矩阵也按生成源过滤，与卡片同源
+  renderVariantDiff({ ...pm, variants: vs }, dbox, isCurrent);   // 矩阵也按生成源过滤，与卡片同源
   renderVariantSelection(pm, vs.map(v => v.name));     // 选版图表（只读落盘 JSON，同生成源过滤）
 }
 /* 选版线索只显示脚本算好的结果，页面不重算、不排名。 */
@@ -1249,11 +1292,14 @@ const bandLabel = b => BAND5[Math.min(4, Math.max(0, BAND_EDGES.filter(e => b >=
 
 
 async function renderPart() {
+  const seq = ++_partRenderSeq;
   const dir = curAsset?.dir;
+  const isCurrent = () => seq === _partRenderSeq && dir === curAsset?.dir;
   $('partAsset').textContent = dir ? '读数拉取中…' : '未选资产';
   const pick = $('partPick'), body = $('partBody');
   if (!dir) return noAsset(body, 'partAsset');
   const pm = await partmap(dir);
+  if (!isCurrent()) return;
   hdrAge('partAsset', dir, 'partmap', dir);
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
   const vsAll = (pm?.variants || []).filter(v => v.registered && !v.broken);
@@ -1269,11 +1315,13 @@ async function renderPart() {
   pick.innerHTML = vs.map(v => `<button class="chipbtn${v.name === _vFocus ? ' on' : ''}" data-n="${esc(v.name)}">
     ${esc(v.name)}${v.n_suspect ? ` <span class="warn">⚠${v.n_suspect}</span>` : ''}</button>`).join('');
   pick.querySelectorAll('.chipbtn[data-n]').forEach(b => b.onclick = () => {
+    if (!isCurrent()) return;
     syncVariantFocus(b.dataset.n);
     renderPart();
   });
   const v = vs.find(x => x.name === _vFocus);
   const full = await cachedJson('partjson', v.json, v.json);
+  if (!isCurrent()) return;
   if (!full) return body.innerHTML = '<div class="irep">⚠ parts JSON 打不开：' + esc(v.json) + '</div>';
   const png = (pm.pngs || []).find(p => p.in && stemOf(p.in) === stemOf(v.name));
   const nSpan = (full.parts || []).filter(p => bandSpan(p) >= 3).length;
