@@ -2618,6 +2618,25 @@ def cmd_entrycheck(a) -> int:
     return 0 if not bad else 1
 
 
+def cmd_viewcompare(a) -> int:
+    """多版对比拼图：参考图顶行 + 每版一行（技能包 s3-variant-selection 的唯一入口）。
+
+    此前技能包教人直接 `blender -b -P _rigcheck\\view_compare.py`，脚本没有子命令、
+    也不在 TOOLS 台账里——「技能包在用的东西，仓库不知道它是谁」。本命令把它转正。
+    """
+    argv = []
+    if a.models:
+        argv += ["--models", *a.models]
+    for flag, val in (("--glob", a.glob), ("--ref-front", a.ref_front),
+                      ("--ref-back", a.ref_back), ("--views", a.views),
+                      ("--front-axis", a.front_axis)):
+        if val:
+            argv += [flag, val]
+    argv += ["--outdir", a.outdir, "--mode", a.mode, "--size", str(a.size)]
+    p = run_blender("view_compare.py", argv, keep=("VIEW", "grid", "NO_OUTPUT"), verbose=a.verbose)
+    return min(p.returncode, 2)
+
+
 def cmd_archive(a) -> int:
     """退役候选与归档（docs/797 §五）：--list 只读；给 stem 才 git mv 到 legacy/。"""
     import archive
@@ -2876,6 +2895,19 @@ def main(argv=None) -> int:
     ec = sub.add_parser("entrycheck", help="入口收敛守卫：AGENTS 只许是红线、skill 是操作事实源（docs/1020）",
                         parents=[common])
     ec.set_defaults(func=cmd_entrycheck)
+
+    vc = sub.add_parser("viewcompare", help="多版对比拼图：参考图顶行 + 每版一行（`view_compare.py` 的唯一入口）",
+                        parents=[common])
+    vc.add_argument("--models", nargs="*", default=[])
+    vc.add_argument("--glob", default="")
+    vc.add_argument("--ref-front", default="")
+    vc.add_argument("--ref-back", default="")
+    vc.add_argument("--outdir", required=True)
+    vc.add_argument("--views", default="front,back,side")
+    vc.add_argument("--mode", default="tex", choices=["tex", "gray"])
+    vc.add_argument("--size", type=int, default=800)
+    vc.add_argument("--front-axis", default="")
+    vc.set_defaults(func=cmd_viewcompare)
 
     ar = sub.add_parser("archive", help="归档候选与退役动作：--list 只读，给 stem 才移动（docs/797）",
                         parents=[common])

@@ -104,6 +104,18 @@ TOOLS = {
         "file": "bone_cover.py", "runner": "blender_file", "digest": ("COVER ",),
         "doc": "docs/782", "what": "骨周围有没有皮：方位分桶覆盖率（单层壳也能判）",
     },
+    "long_shell_chain": {
+        "file": "long_shell_chain.py", "runner": "blender_file", "digest": ("CHAIN", "壳"),
+        "doc": "docs/173", "what": "下垂长壳自动手术：找壳 + 建 2 级 DEF- 链骨（技能包 u2 在用）",
+    },
+    "fbx_to_obj": {
+        "file": "fbx_to_obj.py", "runner": "blender_file", "digest": ("OBJ", "焊"),
+        "doc": "docs/714", "what": "FBX → 焊后 OBJ（工具链输入，技能包 s2 在用）",
+    },
+    "view_compare": {
+        "file": "view_compare.py", "runner": "blender_file", "digest": ("VIEW", "grid"),
+        "doc": "docs/1022", "what": "多版对比拼图：参考图顶行 + 每版一行（run.py viewcompare）",
+    },
     "split_gate": {
         "file": "split_gate.py", "runner": "blender_file", "digest": ("件数", "判词"),
         "doc": "docs/793", "what": "拆件门禁：六条判据任一 ERROR 即非零退出（G1–G6）",
