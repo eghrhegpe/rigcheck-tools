@@ -358,6 +358,13 @@ TOOLS["gen3d_drive"] = {"file": "gen3d_drive.py", "runner": "blender_script",
 # 既然改成 Blender 语义，就别让它留在 CLI 表里自相矛盾
 _BUCKET_CLI_12_05.pop("gen3d_drive", None)
 
+# ── 12-06：判据判别力体检（docs/738 的可复算版）──────────────────────────────
+# 只读 reports/*.json，不开 Blender、不读资产字节：审的是「已落盘的判断分不分得开」。
+# 走 raw 通用启动器，不单独占子命令（它是体检，不是闸门；同 retire 只报不红）。
+TOOLS["discrim_power"] = {"file": "discrim_power.py", "runner": "py", "digest": None,
+                          "entry": "raw",
+                          "purpose": "判据判别力：命中率/饱和/结构死字段（哪条判据真能分辨两件资产）"}
+
 def tool_file(name: str) -> str:
     """按台账键取文件名；未知键直接 KeyError，逼调用方登记。"""
     return TOOLS[name]["file"]
