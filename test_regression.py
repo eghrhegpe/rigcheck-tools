@@ -4440,6 +4440,50 @@ class TestToollintRefusal(unittest.TestCase):
         self.assertIn("拒绝执行", out.getvalue())
 
 
+
+class TestSeamReadingBad(unittest.TestCase):
+    """接缝读数解析失败必须报黄（12-06，docs/1035）。
+
+    拆前 `except Exception: continue`：坏读数被当成「本资产没有接缝读数」，
+    首屏「形变超线」列显示 —，读者会理解成「没超线」而不是「读数坏了」。
+    """
+
+    def _fixture(self, tmp, seam_text=None):
+        root = Path(tmp) / "assets"
+        asset = root / "占位-角色"
+        (asset / "绑定成品").mkdir(parents=True)
+        (asset / "asset.json").write_text(json.dumps(
+            {"status": "PASS", "files": {"glb": "绑定成品/a.glb"}}), encoding="utf-8")
+        tool_root = Path(tmp) / "tools"
+        rep = tool_root / "_rigcheck" / "reports"
+        rep.mkdir(parents=True)
+        if seam_text is not None:
+            (rep / "a_seam.json").write_text(seam_text, encoding="utf-8")
+        return root, asset, tool_root
+
+    def test_corrupt_seam_json_flags_yellow(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, asset, tool_root = self._fixture(tmp, seam_text="{not json")
+            rec = status_scan.scan_asset(root, asset, tool_root=tool_root)
+            hits = [f for f in rec["flags"] if f["code"] == "SEAM_JSON_BAD"]
+            self.assertEqual(len(hits), 1, f"坏接缝读数必须报一条黄旗，实际 {rec['flags']}")
+            self.assertEqual(hits[0]["level"], "yellow")
+            self.assertIn("a_seam.json", hits[0]["msg"])
+
+    def test_good_or_absent_seam_json_no_flag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, asset, tool_root = self._fixture(tmp, seam_text=None)
+            rec = status_scan.scan_asset(root, asset, tool_root=tool_root)
+            self.assertFalse([f for f in rec["flags"] if f["code"] == "SEAM_JSON_BAD"],
+                             "没有读数不是坏读数，不许报黄")
+        with tempfile.TemporaryDirectory() as tmp:
+            good = json.dumps({"source": "assets/其他资产/绑定成品/x.glb", "gate_mm": 9})
+            root, asset, tool_root = self._fixture(tmp, seam_text=good)
+            rec = status_scan.scan_asset(root, asset, tool_root=tool_root)
+            self.assertFalse([f for f in rec["flags"] if f["code"] == "SEAM_JSON_BAD"],
+                             "能解析但归属别人的读数不报坏")
+
+
 if __name__ == "__main__":
     import os as _os, sys as _sys
     _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉

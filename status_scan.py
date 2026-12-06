@@ -1657,12 +1657,14 @@ def _collect_reports(ctx):
     # （AGENTS：不猜文件名——reports 里 ch_<id> 与 <id> 两套命名并存），source 段与资产目录
     # 对不上时不认领；多份读数按 mtime 取最新，并留全清单供界面标「非指针件」。
     seam_files = []
+    seam_bad = []   # 解析失败的接缝读数（文件名, 原因）——静默 continue 会让「有读数但读坏了」显示成「没读数」
     try:
         rep_dir = reports_root(tool_root)
         for f in sorted(rep_dir.glob("*_seam*.json")):
             try:
                 sd = json.loads(f.read_text(encoding="utf-8"))
-            except Exception:
+            except Exception as e:  # noqa: BLE001
+                seam_bad.append((f.name, f"{type(e).__name__}: {e}"))
                 continue
             src = str(sd.get("source") or "")
             parts = src.replace("\\", "/").split("/")
@@ -1696,8 +1698,14 @@ def _collect_reports(ctx):
                 "poses": sd.get("poses"),
                 "worst": sd.get("worst") or [],
             })
-    except Exception:
+    except Exception as e:  # noqa: BLE001
+        # 扫 reports 根都失败（权限/路径错）也要说出来：空列表 = 「本资产没有接缝读数」
+        seam_bad.append(("<reports 根>", f"{type(e).__name__}: {e}"))
         seam_files = []
+    if seam_bad:
+        flag("yellow", "SEAM_JSON_BAD",
+             f"接缝读数解析失败 {len(seam_bad)} 份（{seam_bad[0][0]}: {seam_bad[0][1]}）"
+             "——按「没读数」处理会看不见 ③ 接缝错位，修好或删掉重导")
     # 选主读数：指针匹配优先（source == asset.json files.glb 的那份），同组内再按 mtime 取最新——
     # 旧线 seam_slip（ch_ 前缀，source 指 *.blend）mtime 可能比指针件新（后补跑），按 mtime 单排会
     # 让「旧线读数」冒充「当前指针读数」（实测莲：ch_lian 68.74mm 盖过 lian 指针 272.08mm）。
