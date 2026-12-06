@@ -24,6 +24,7 @@ import math
 import sys
 
 import bpy
+import bmesh  # 必须在 bpy 之后：bmesh/mathutils 是 bpy 启动时注册的内建模块
 from mathutils import Matrix, Vector, kdtree
 
 ROTS = (90, -90, 180, 0)
@@ -50,7 +51,6 @@ def read_rig(glb):
     if len(meshes) > 1:
         bpy.ops.object.join()
     src = meshes[0]
-    src.name = "REPOSE_SRC"
     return src, arm
 
 
@@ -170,16 +170,52 @@ def straighten(ebs, side, sgn):
 def main():
     a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
     ap = argparse.ArgumentParser()
-    ap.add_argument("--t-obj", required=True, help="生成端无动作 T 姿 OBJ")
+    ap.add_argument("--t-obj", default=None,
+                    help="生成端无动作 T 姿 OBJ；省略则走 skeleton-only（网格已是 T、只有骨架折）")
     ap.add_argument("--rig", required=True, help="权重源 GLB（含骨架）")
     ap.add_argument("--out", required=True)
     ap.add_argument("--rot", default="auto")
     ap.add_argument("--no-straighten", action="store_true")
+    ap.add_argument("--force", action="store_true",
+                    help="即使带动画也允许改 rest（改完旧 clip 全是错的）")
+    ap.add_argument("--trim-mm", type=float, default=120.0,
+                    help="删掉最长边超过该值的面（Tripo 的细毛刺），0 为不剪")
     ns = ap.parse_args(a)
 
+    # bpy 独立运行从默认场景起步（Cube/Camera/Light），不清掉会被一起导出，
+    # 那个 2m 的 Cube 还会挡在相机前面把渲染变成一片灰。
+    bpy.ops.wm.read_factory_settings(use_empty=True)
     src, arm = read_rig(ns.rig)
     kd, W, pts = weight_tree(src)
     print(f"SRC verts={len(pts)} groups={len(src.vertex_groups)}")
+
+    if ns.t_obj is None:
+        # skeleton-only 只对"网格本来就是 T"成立。Tripo 有的件网格被摆过（芳乃臂 -54°），
+        # 这类硬拉骨架会得到"骨头 T、手臂垂着"的假件，必须走 --t-obj 重绑。
+        vs = [src.matrix_world @ v.co for v in src.data.vertices]
+        xs = [p.x for p in vs]
+        h = max(p.z for p in vs) - min(p.z for p in vs)
+        half = max(abs(min(xs)), abs(max(xs)))
+        ratio = half / h if h else 0.0
+        print(f"TMESH halfwidth/height={ratio:.3f}")
+        if bpy.data.actions and not ns.force:
+            raise SystemExit(f"该件带 {len(bpy.data.actions)} 条动画，改 rest 会让旧 clip 全错；"
+                             "确认要丢动画再加 --force")
+        if ratio < 0.30:
+            raise SystemExit(f"网格不是 T 姿（半展/身高 {ratio:.3f} < 0.30），请用 --t-obj 重绑")
+        # skeleton-only：交付件网格本来就是 T（最近点中位 0.0mm），只是 rest 骨架折了。
+        # 顶点不动、权重不动，只拉直骨架 —— 这种情况下"重绑"是纯风险。
+        bpy.context.view_layer.objects.active = arm
+        bpy.ops.object.mode_set(mode="EDIT")
+        for side, sgn in (("L", 1.0), ("R", -1.0)):
+            straighten(arm.data.edit_bones, side, sgn)
+        bpy.ops.object.mode_set(mode="OBJECT")
+        print("SKELETON only straightened")
+        bpy.ops.export_scene.gltf(filepath=ns.out, export_format="GLB", use_selection=False,
+                                  export_animations=False,
+                                  export_cameras=False, export_lights=False)
+        print(f"EXPORTED {ns.out}")
+        return
 
     tgt = import_t(ns.t_obj)
     print(f"TGT {tgt.name} verts={len(tgt.data.vertices)}")
@@ -191,6 +227,18 @@ def main():
     tgt.matrix_world = R @ tgt.matrix_world
     bpy.context.view_layer.update()
     print(f"ALIGN picked {deg:+d}deg median={med * 1000:.1f}mm")
+
+    if ns.trim_mm > 0:
+        bm = bmesh.new()
+        bm.from_mesh(tgt.data)
+        bad = [f for f in bm.faces
+               if max((e.calc_length() for e in f.edges), default=0.0) * 1000 > ns.trim_mm]
+        if bad:
+            bmesh.ops.delete(bm, geom=bad, context="FACES")
+        bm.to_mesh(tgt.data)
+        bm.free()
+        tgt.data.update()
+        print(f"TRIM faces>{ns.trim_mm}mm removed={len(bad)}")
 
     n = transfer_weights(tgt, kd, W)
     print(f"WEIGHTS transferred groups={n}")

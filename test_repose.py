@@ -5,6 +5,8 @@ import unittest
 import bpy
 from mathutils import Vector
 
+import repose  # 收集阶段绑定：别的测试会清 sys.modules，运行期再 import 会丢 mathutils
+
 
 def _arm():
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -49,7 +51,6 @@ class StraightenTest(unittest.TestCase):
 
     def test_mirrored_side_does_not_double_angle(self):
         """镜像侧叉积反号：不加方向自检会把肘弯角翻倍。"""
-        import repose
         bpy.context.view_layer.objects.active = self.arm
         bpy.ops.object.mode_set(mode="EDIT")
         for side, sgn in (("L", 1.0), ("R", -1.0)):
