@@ -195,6 +195,27 @@ def main(argv=None) -> int:
                                    "out": reheat_path, "sha256": _sha256(reheat_path)})
         print(f"FLOW rigid -> {reheat_path} sha={_sha256(reheat_path)}")
 
+    # ── 段 2.6：锁骨修正（`--clav`）──
+    # `DEF-shoulder` 出厂 head 在脖子上（z 0.958，比肩关节高 22cm），heat 把前襟肩部
+    # 整片判给 upper_arm（肩区均 0.92、shoulder 0.00）→ 抬臂整块肩线跟着抬。
+    # 挪成锁骨 + 把肩轭份额交给 shoulder：p99.9 2.27→1.80、肩线位移点 734→335。
+    if o.get("clav"):
+        import clav_yoke as cy
+        cargs = ["--", "--pieces", str(o.get("clav-pieces", "cloth_top_01")),
+                 "--share", str(o.get("clav-share", 0.55)),
+                 "--x", str(o.get("clav-x", "0.10,0.26")),
+                 "--z", str(o.get("clav-z", "0.66,0.74")),
+                 "--out", reheat_path]
+        rc = cy.main(cargs)
+        if rc != 0:
+            print(f"FLOW clav 失败 rc={rc}", file=sys.stderr)
+            return rc
+        manifest["stages"].append({"stage": "clav", "tool_rev": cy.CLAV_REV,
+                                   "params": {"pieces": str(o.get("clav-pieces", "cloth_top_01")),
+                                              "share": float(o.get("clav-share", 0.55))},
+                                   "out": reheat_path, "sha256": _sha256(reheat_path)})
+        print(f"FLOW clav -> {reheat_path} sha={_sha256(reheat_path)}")
+
     # ── 段 3：判词（只认刚产出的这个内存状态，等于 02 文件）──
     audit_path = os.path.join(work, "03_audit.json")
     args = ["--", "--out", audit_path]

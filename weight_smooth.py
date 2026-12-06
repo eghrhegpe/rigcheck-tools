@@ -59,7 +59,8 @@ def rigid_map(spec):
     """`"arm_L_02=DEF-upper_arm.L,arm_R_02=DEF-upper_arm.R"` → [("arm_L_02","DEF-upper_arm.L"), ...]
 
     骨名后可跟 `@0.18`：只把离身体中线 `|x| ≥ 0.18` 的那段绑死，靠肩一侧
-    保留原来的混合权重（关节缝不能一硬到底，否则肩口会开一道口子）。"""
+    保留原来的混合权重（关节缝不能一硬到底，否则肩口会开一道口子）。
+    `@0.18/0.10` 的第二段是过渡带宽（默认 0.06）。"""
     out = []
     for item in str(spec or "").split(","):
         item = item.strip()
@@ -67,14 +68,22 @@ def rigid_map(spec):
             continue
         piece, bone = item.split("=", 1)
         ramp = None
+        band = 0.06
         if "@" in bone:
             bone, r = bone.split("@", 1)
+            band = 0.06
+            if "/" in r:
+                r, bd = r.split("/", 1)
+                try:
+                    band = float(bd)
+                except ValueError:
+                    band = 0.06
             try:
                 ramp = float(r)
             except ValueError:
                 ramp = None
         if piece.strip() and bone.strip():
-            out.append((piece.strip(), bone.strip(), ramp))
+            out.append((piece.strip(), bone.strip(), ramp, band))
     return out
 
 
@@ -149,7 +158,7 @@ def write_weights(ob, w):
 def main(argv=None) -> int:
     o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
     rigid = rigid_map(o.get("rigid", ""))
-    for piece, bone, ramp in rigid:
+    for piece, bone, ramp, band in rigid:
         ob = bpy.data.objects.get(piece)
         if ob is None:
             print("× 找不到件 %s" % piece, file=sys.stderr)
@@ -162,8 +171,8 @@ def main(argv=None) -> int:
             else (np.abs(P[:, 0]) >= ramp - 0.0005)
         if ramp is not None:
             # 肩缝过渡带：距 ramp 再往里 6cm 之内，从 1.0 平滑退到原权重
-            band = max(ramp - 0.06, 0.0)
-            t = np.clip((np.abs(P[:, 0]) - band) / max(ramp - band, 1e-6), 0.0, 1.0)
+            lo = max(ramp - band, 0.0)
+            t = np.clip((np.abs(P[:, 0]) - lo) / max(ramp - lo, 1e-6), 0.0, 1.0)
             f = t * t * (3 - 2 * t)
             hard = f >= 0.999
         w = read_weights(ob)
@@ -173,8 +182,8 @@ def main(argv=None) -> int:
             if ramp is None:
                 w[i] = {bone: 1.0}
             else:
-                f = float(np.clip(((abs(P[i, 0]) - max(ramp - 0.06, 0.0)) /
-                                   max(ramp - max(ramp - 0.06, 0.0), 1e-6)), 0.0, 1.0))
+                lo = max(ramp - band, 0.0)
+                f = float(np.clip((abs(P[i, 0]) - lo) / max(ramp - lo, 1e-6), 0.0, 1.0))
                 f = f * f * (3 - 2 * f)
                 if f <= 0.0:
                     continue

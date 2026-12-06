@@ -89,21 +89,21 @@ class Gradient(unittest.TestCase):
 class Rigid(unittest.TestCase):
     def test_parse(self):
         self.assertEqual(ws.rigid_map("a=DEF-x,b=DEF-y"),
-                         [("a", "DEF-x", None), ("b", "DEF-y", None)])
+                         [("a", "DEF-x", None, 0.06), ("b", "DEF-y", None, 0.06)])
 
     def test_empty(self):
         self.assertEqual(ws.rigid_map(""), [])
         self.assertEqual(ws.rigid_map(None), [])
 
     def test_skips_junk(self):
-        self.assertEqual(ws.rigid_map("a=DEF-x,,=bad,b="), [("a", "DEF-x", None)])
+        self.assertEqual(ws.rigid_map("a=DEF-x,,=bad,b="), [("a", "DEF-x", None, 0.06)])
 
     def test_ramp(self):
         # `@0.20` = 只硬绑 |x|≥0.20 那段，肩缝一头留过渡
-        self.assertEqual(ws.rigid_map("a=DEF-x@0.20"), [("a", "DEF-x", 0.20)])
+        self.assertEqual(ws.rigid_map("a=DEF-x@0.20"), [("a", "DEF-x", 0.20, 0.06)])
 
     def test_ramp_junk_falls_back_to_full(self):
-        self.assertEqual(ws.rigid_map("a=DEF-x@abc"), [("a", "DEF-x", None)])
+        self.assertEqual(ws.rigid_map("a=DEF-x@abc"), [("a", "DEF-x", None, 0.06)])
 
 
 if __name__ == "__main__":
