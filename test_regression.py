@@ -721,6 +721,79 @@ class TestDeadWorkRefs(unittest.TestCase):
             self.assertEqual(toollint.check_docs_work_refs(self._mk(tmp, body, live=True)), (0, []))
 
 
+class TestDeformGateCalibration(unittest.TestCase):
+    """形变闸门的正控：理想 LBS 权重在 45° 单骨摆姿下能不能过线（2026-12-06）。
+
+    为什么要有：库里 25 份形变读数没有一份 failed_poses=0，闸门从未产出过 PASS。
+    用纯数学搭一个「无可挑剔」的两骨圆柱蒙皮（平滑权重、无破面、无异常骨），量同一套口径：
+        gate = max(1mm, 身高×0.9%)；任一 rest 边长变化 > gate 即该姿态判红。
+    结果（1.6m、半径 0.15m、平滑带 0.2m、45°）：
+        边长 20mm → 46/15424 条超线，FAIL；10mm → 0 条，PASS。
+    粗网格这一档，理想权重也过不了——所以「超线条数」里混着分辨率贡献。
+    实库身体网格 p50≈4.8mm（芳乃 Body 26k 点），失败主要来自尾部尖峰：
+    芳乃 spine X 45° 那条 p99=9.3mm（门 9.0）却有 994 条超线、峰值 64.9mm。
+    判据只看「有没有一条超线」时，分辨率、尖峰、真撕裂三者无法区分——
+    这就是 0 PASS 的读数成因。改判据（角度分档 / p99 / 超线占比 / 关节加密度）
+    时必须同步改这里；这条测试是给「0 PASS」留的物证，不是给权重洗绿。
+    """
+
+    R, H, SEG = 0.15, 1.6, 64
+
+    def _mesh(self, spacing_m, band_m=0.20):
+        import math
+        rings = max(4, int(round(self.H / spacing_m)) + 1)
+        dz = self.H / (rings - 1)
+        vs = []
+        for k in range(rings):
+            for j in range(self.SEG):
+                a = 2 * math.pi * j / self.SEG
+                vs.append((self.R * math.cos(a), self.R * math.sin(a), k * dz))
+        edges = []
+        for k in range(rings):
+            for j in range(self.SEG):
+                i = k * self.SEG + j
+                edges.append((i, k * self.SEG + (j + 1) % self.SEG))
+                if k + 1 < rings:
+                    edges.append((i, i + self.SEG))
+                    edges.append((i, i + self.SEG + (1 if j + 1 < self.SEG else 1 - self.SEG)))
+        lo, hi = 0.8 - band_m / 2, 0.8 + band_m / 2
+        ws = []
+        for _x, _y, z in vs:
+            t = min(1.0, max(0.0, (z - lo) / (hi - lo)))
+            ws.append(t * t * (3 - 2 * t))
+        return vs, edges, ws
+
+    def _over(self, spacing_m, rigid=False, deg=45.0):
+        import math
+        vs, edges, ws = self._mesh(spacing_m)
+        a = math.radians(deg)
+        ca, sa = math.cos(a), math.sin(a)
+        posed = []
+        for (x, y, z), w in zip(vs, ws):
+            if rigid:
+                w = 1.0 if z >= 0.8 else 0.0
+            y0, z0 = y, z - 0.8
+            py, pz = y0 * ca - z0 * sa, y0 * sa + z0 * ca + 0.8
+            posed.append((x, y * (1 - w) + py * w, z * (1 - w) + pz * w))
+        gate = max(1.0, self.H * 0.009 * 1000)
+        d = [abs(math.dist(vs[i], vs[j]) - math.dist(posed[i], posed[j])) * 1000 for i, j in edges]
+        return sum(1 for x in d if x > gate), max(d)
+
+    def test_fine_mesh_passes_at_45deg(self):
+        """10mm 边长 + 平滑权重：0 条超线——闸门对密网格是可过的。"""
+        self.assertEqual(self._over(0.010)[0], 0)
+
+    def test_coarse_mesh_fails_even_with_ideal_weights(self):
+        """20mm 边长 + 同一套理想权重：仍超线。0 PASS 不是权重没调好。"""
+        self.assertGreater(self._over(0.020)[0], 0)
+
+    def test_max_mm_separates_quality_better_than_over_count(self):
+        """刚体权重（明显坏绑定）与理想权重的区别在 max，而不在超线条数。"""
+        over_ideal, max_ideal = self._over(0.020)
+        _over_rigid, max_rigid = self._over(0.020, rigid=True)
+        self.assertGreater(max_rigid, 3 * max_ideal)
+
+
 class TestDistributionPortability(unittest.TestCase):
     """公开分发/换机器：不依赖某个盘符、当前 CWD，或 gitignore 里的本地产物。"""
 
