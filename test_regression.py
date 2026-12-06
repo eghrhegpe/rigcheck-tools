@@ -5576,6 +5576,54 @@ class TestStatusRefreshSWR(unittest.TestCase):
         self.assertTrue(viewer_serve._status_is_fresh(str(self.sp)))
         self.assertFalse(viewer_serve._status_refresh_state()[0])
 
+    def _wait_refresh_done(self):
+        deadline = time.time() + 2
+        while time.time() < deadline:
+            if not viewer_serve._status_refresh_state()[0]:
+                return
+            time.sleep(0.02)
+        self.fail("后台刷新未在 2s 内结束")
+
+    def test_failed_refresh_does_not_flush_derived_cache(self):
+        """失败时 status.json 没换，dirs/intake 缓存不该被白清。"""
+        old_dirs, old_intake = list(viewer_serve._DIRS_CACHE), dict(viewer_serve._INTAKE_CACHE)
+        try:
+            viewer_serve._DIRS_CACHE[:] = ["sentinel"]
+            viewer_serve._INTAKE_CACHE.clear()
+            viewer_serve._INTAKE_CACHE["sentinel"] = (0, 0, {})
+            with mock.patch.object(viewer_serve, "_run", side_effect=RuntimeError("boom")):
+                self.assertTrue(viewer_serve._start_status_refresh())
+                self._wait_refresh_done()
+            self.assertEqual(viewer_serve._DIRS_CACHE, ["sentinel"])
+            self.assertIn("sentinel", viewer_serve._INTAKE_CACHE)
+        finally:
+            viewer_serve._DIRS_CACHE[:] = old_dirs
+            viewer_serve._INTAKE_CACHE.clear()
+            viewer_serve._INTAKE_CACHE.update(old_intake)
+
+    def test_successful_refresh_flushes_derived_cache(self):
+        """成功写新 status.json 后，派生缓存必须清掉。"""
+        old_dirs, old_intake = list(viewer_serve._DIRS_CACHE), dict(viewer_serve._INTAKE_CACHE)
+        try:
+            viewer_serve._DIRS_CACHE[:] = ["sentinel"]
+            viewer_serve._INTAKE_CACHE.clear()
+            viewer_serve._INTAKE_CACHE["sentinel"] = (0, 0, {})
+
+            def ok_run(cmd, timeout):
+                self.sp.write_text(json.dumps({"generated": "new", "assets": []},
+                                              ensure_ascii=False), encoding="utf-8")
+                return mock.Mock(returncode=0)
+
+            with mock.patch.object(viewer_serve, "_run", side_effect=ok_run):
+                self.assertTrue(viewer_serve._start_status_refresh())
+                self._wait_refresh_done()
+            self.assertEqual(viewer_serve._DIRS_CACHE, [])
+            self.assertEqual(viewer_serve._INTAKE_CACHE, {})
+        finally:
+            viewer_serve._DIRS_CACHE[:] = old_dirs
+            viewer_serve._INTAKE_CACHE.clear()
+            viewer_serve._INTAKE_CACHE.update(old_intake)
+
     def test_failed_refresh_sets_cooldown(self):
         calls = []
 
@@ -5585,12 +5633,7 @@ class TestStatusRefreshSWR(unittest.TestCase):
 
         with mock.patch.object(viewer_serve, "_run", side_effect=bad_run):
             self.assertTrue(viewer_serve._start_status_refresh())
-            deadline = time.time() + 2
-            while time.time() < deadline:
-                running, _ = viewer_serve._status_refresh_state()
-                if not running:
-                    break
-                time.sleep(0.02)
+            self._wait_refresh_done()
             self.assertFalse(viewer_serve._start_status_refresh())
         self.assertEqual(len(calls), 1, "失败冷却期内不应反复拉子进程")
         self.assertIn("RuntimeError", viewer_serve._status_refresh_state()[1])

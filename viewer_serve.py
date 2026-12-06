@@ -772,6 +772,15 @@ def _invalidate_status_derived():
     _INTAKE_CACHE.clear()
 
 
+def _status_sig(sp):
+    """status.json 的写后签名：只有文件真的换了才值得清派生缓存。"""
+    try:
+        st = os.stat(sp)
+        return (st.st_mtime_ns, st.st_size, getattr(st, "st_ino", 0))
+    except OSError:
+        return None
+
+
 def _status_is_fresh(sp, ttl=60):
     """status.json 存在且在 ttl 内；读不到一律当过期。"""
     try:
@@ -801,6 +810,7 @@ def _clear_status_refresh_failure():
 def _status_refresh_locked(sp):
     """同步跑一次 run.py status；调用方必须已持有 _STATUS_LOCK。"""
     d_stale = False
+    before = _status_sig(sp)
     try:
         st_run = _run([PY, os.path.join(HERE, "run.py"), "status"], 120)
         d_stale = _refresh_failed(st_run.returncode)
@@ -813,7 +823,8 @@ def _status_refresh_locked(sp):
         _oplog("status refresh TIMEOUT >120s — 回旧读数(stale)")
     if not d_stale:
         _clear_status_refresh_failure()
-    _invalidate_status_derived()
+    if _status_sig(sp) != before:   # 失败且文件没动：不要白清 dirs/intake 缓存
+        _invalidate_status_derived()
     return d_stale
 
 
@@ -836,6 +847,7 @@ def _status_refresh_worker():
         with _STATUS_LOCK:
             if _status_is_fresh(sp):     # 等锁期间别的刷新已经完成，别重复跑
                 return
+            before = _status_sig(sp)
             try:
                 st_run = _run([PY, os.path.join(HERE, "run.py"), "status"], 120)
                 if _refresh_failed(st_run.returncode):
@@ -853,7 +865,8 @@ def _status_refresh_worker():
             except Exception as e:       # noqa: BLE001 - 后台线程异常不能静默
                 failure = f"{type(e).__name__}: {e}"
                 _oplog("status bg refresh ERROR %s", failure)
-            _invalidate_status_derived()
+            if _status_sig(sp) != before:   # 失败且文件没动：不要白清 dirs/intake 缓存
+                _invalidate_status_derived()
     finally:
         with _STATUS_BG_LOCK:
             _STATUS_BG_RUNNING = False
