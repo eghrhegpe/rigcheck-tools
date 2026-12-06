@@ -360,20 +360,13 @@ def split_block(sg):
     """
     codes = [c for c in (sg.get("codes") or [])
              if isinstance(c, dict) and str(c.get("level", "")).upper() != "PASS"]
-    out = {
+    return {
         "verdict": sg.get("verdict"),
         "tool_rev": sg.get("split_gate_rev") or sg.get("rev"),
         "file": os.path.basename(str(sg.get("file") or "")),
         "stats": sg.get("stats"),
         "codes": codes,
     }
-    # 显式豁免（deliver --split-waiver）：点名 code + 原因。没有豁免就不写这个键，
-    # 免得台账里出现空壳 waiver 让「这条闸到底过没过」变得看不出来。
-    w = sg.get("waiver") or None
-    if isinstance(w, dict) and w.get("codes"):
-        out["waiver"] = {"codes": sorted(str(c).upper() for c in w["codes"]),
-                         "note": str(w.get("note") or "").strip()}
-    return out
 
 
 def merge_limits(old, new, reset=False):

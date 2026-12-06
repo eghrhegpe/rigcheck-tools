@@ -63,27 +63,12 @@ check("步号连贯（1..5/5 都在）", all(("%d/5" % i) in run_src for i in ra
 check("没有残留 4 步制的旧步号", "2/4 绑定" not in run_src and "4/4 动作" not in run_src)
 
 
-# ── 显式豁免（2026-12-06 真跑后补）：FAIL 不许静默放行，也不许把存量件一刀切死 ──
-from run import split_waiver_check  # noqa: E402
-
-okw, waived, missing, err = split_waiver_check(["G3", "G4"], "g3, G4", "单图集拆不出材质")
-check("小写/空格豁免也认", okw and waived == ["G3", "G4"], str(waived))
-check("覆盖不全拒绝", split_waiver_check(["G3", "G4"], "G3", "x")[2] == ["G4"])
-check("没写原因拒绝", split_waiver_check(["G3"], "G3", " ")[3].startswith("--split-waiver"))
-check("没给豁免就拒绝", split_waiver_check(["G3"], "", "x")[3] == "没有 --split-waiver")
-check("全 PASS 不需要豁免", split_waiver_check([], "", "")[0])
-
-blk_w = mf.split_block({"verdict": "SPLIT_FAIL", "stats": {}, "codes": [],
-                        "waiver": {"codes": ["g4", "G3"], "note": " 单图集 "}})
-check("豁免进 checks.split.waiver", blk_w["waiver"] == {"codes": ["G3", "G4"], "note": "单图集"},
-      str(blk_w.get("waiver")))
-_no_w = mf.split_block({"verdict": "SPLIT_PASS", "stats": {}})
-check("没有豁免就不写空壳键", "waiver" not in _no_w, str(sorted(_no_w)))
-
-check("deliver 有豁免注入", 'sgd["waiver"] = {"codes": _waived' in run_src)
-check("豁免自动进 known_limits", '_extra_notes.append("拆件闸豁免' in run_src)
-check("parser 有 --split-waiver / --split-note",
-      '"--split-waiver"' in run_src and '"--split-note"' in run_src)
+# ── 不开豁免口（2026-12-06 定）：没拆件的件不许「点名放行」──
+# 曾加过 --split-waiver/--split-note（点名 code + 写原因），真机一跑发现存量件几乎全
+# SPLIT_FAIL，若给豁免口等于把闸门整体作废；用户定调「拆件都没做，没什么可豁免的」。
+check("没有 --split-waiver 逃生口", "split_waiver" not in run_src and "--split-waiver" not in run_src)
+check("没有 waiver 进台账的口子", "waiver" not in mf_src)
+check("FAIL 仍然 return 1 拒交", "return 1" in run_src[run_src.index("1/5 拆件闸"):])
 
 if BAD:
     print("FAIL %d 项：" % len(BAD))

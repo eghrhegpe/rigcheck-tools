@@ -310,30 +310,6 @@ def summarise_gate(path: Path) -> tuple[str, int, int]:
     return ("FAIL" if fails else "PASS"), len(judged) - len(fails), len(fails)
 
 
-def split_waiver_check(bad_codes, waiver_raw, note):
-    """拆件闸的**显式豁免**：FAIL 要放行，必须逐个点名 code + 写明原因。
-
-    为什么不是「降级成 WARN」：G3（材质≥3）/G4（左右眼）不是「能不能绑」的条件，
-    而是「换皮/换眼方不方便」的条件；Tripo 单图集件拆不出 3 材质，属结构性取舍。
-    但把 G3/G4 直接改 WARN 等于全库静默放行（存量件全 FAIL），所以改成
-    「默认拒交，人要接手就点名 + 留字」，豁免痕迹同时进 checks.split 与 known_limits。
-
-    返回 (ok, waived, missing, err)。err 非空 = 用法违规（不产生豁免）。
-    """
-    bad = [str(c).upper() for c in (bad_codes or [])]
-    waived = {c.strip().upper() for c in str(waiver_raw or "").replace(";", ",").split(",") if c.strip()}
-    if not bad:
-        return True, [], [], ""
-    if not waived:
-        return False, [], bad, "没有 --split-waiver"
-    missing = [c for c in bad if c not in waived]
-    if missing:
-        return False, sorted(waived), missing, f"豁免没覆盖 {','.join(missing)}"
-    if not str(note or "").strip():
-        return False, sorted(waived), [], "--split-waiver 必须配 --split-note（否则等于静默放行）"
-    return True, sorted(waived), [], ""
-
-
 def cmd_gate(a) -> int:
     # 根级冻结（`218`）：默认读数落 legacy/，别再往 reports/ 根级丢散件（toollint 会红）
     out = Path(a.out) if a.out else REPORTS / "legacy" / "gate.json"
@@ -582,14 +558,12 @@ def cmd_deliver(a) -> int:
 
     _flag = {c["role"]: c["manifest_flag"] for c in DELIVER_CHAIN}
 
-    _extra_notes = []      # 闸门自己生成的 known_limits 行（如拆件豁免），与 --note 同路进台账
-
     def _manifest_opts() -> list:
         """两条交付路径（绑定件 / 静态件）共用的可选参数，避免各拼一份漂移。"""
         out = []
         if getattr(a, "outfit", ""):
             out += ["--outfit", a.outfit]
-        for n in list(a.note or []) + _extra_notes:
+        for n in a.note or []:
             out += ["--note", n]
         for g in getattr(a, "gen", None) or []:
             out += ["--gen", g]
@@ -643,23 +617,9 @@ def cmd_deliver(a) -> int:
     print(f"  → {s_verdict}（件数={s_stats.get('parts')} 材质={s_stats.get('materials')} "
           f"最大件顶点={s_stats.get('max_vert_share', 0):.0%}）")
     if str(s_verdict).upper().startswith("SPLIT_FAIL"):
-        _bad = []
-        for c in sgd.get("codes") or []:
-            if str(c.get("level", "")).upper() != "PASS":
-                print(f"    {c.get('code')} {c.get('msg')}")
-                _bad.append(c.get("code"))
-        _ok, _waived, _missing, _err = split_waiver_check(
-            _bad, getattr(a, "split_waiver", ""), getattr(a, "split_note", ""))
-        if not _ok:
-            print(f"  拒绝交付：拆件形态未过门（docs/793）：{_err}。")
-            print("  先拆件再 deliver；确认这件该按现状收，就点名豁免："
-                  "`--split-waiver %s --split-note \"为什么接受\"`（会记进 checks.split.waiver + known_limits）。"
-                  % ",".join(_bad))
-            return 1
-        sgd["waiver"] = {"codes": _waived, "note": str(a.split_note).strip()}
-        split_rep.write_text(json.dumps(sgd, ensure_ascii=False, indent=2), encoding="utf-8")
-        _extra_notes.append("拆件闸豁免 %s：%s" % (",".join(_waived), str(a.split_note).strip()))
-        print(f"  豁免放行：{'/'.join(_waived)}（已记 checks.split.waiver + known_limits）")
+        print("  拒绝交付：拆件形态未过门（docs/793）。没拆件的件先拆件，"
+              "交付口不设豁免（2026-12-06 定：豁免等于把闸门作废）。")
+        return 1
 
     print("2/5 结构闸门")
     _fresh(gate_rep)
@@ -3714,11 +3674,6 @@ def main(argv=None) -> int:
                    help="形变步追加命名复合姿态（抬臂/步行等），对接 forge 的绑定验收口径")
     d.add_argument("--s3gate", default="",
                    help="可选：s3gate.py --json 报告；透传 manifest 冻结 checks.s3gate")
-    d.add_argument("--split-waiver", dest="split_waiver", default="",
-                   help="拆件闸 FAIL 的显式豁免：点名 code（如 G3,G4）。必须配 --split-note，"
-                        "否则等于静默放行（docs/793）")
-    d.add_argument("--split-note", dest="split_note", default="",
-                   help="豁免原因：为什么接受这些拆件码（进 checks.split.waiver + known_limits）")
     d.add_argument("--bind-intent", dest="bind_intent", choices=("bind", "static"), default="bind",
                    help="static=静态展示件：跳过绑定/形变/动作三步，asset.json 写 bind=na")
     d.set_defaults(func=cmd_deliver)
