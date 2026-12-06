@@ -4266,6 +4266,27 @@ class TestSpecGateVerdict(unittest.TestCase):
         return {"tool": tool, "doc": "793", "what": "x", "exists": exists,
                 "consts": consts or {"GATE_MM": 9.1}, "parse_err": parse_err}
 
+    # ---- 复述识别：20 处命中里 18 处是普通数字（12-06 实测），必须先降噪再谈判词 ----
+    def test_unit_suffix_is_not_recital(self):
+        """「转 20°」「0.1mm 焊」是参数示例，不是阈值复述。"""
+        import spec
+        self.assertEqual(spec.hits_in_text("split_gate 转 20° 再看", ["20"], "split_gate"), [])
+        self.assertEqual(spec.hits_in_text("bone_solid 焊 0.1mm 后", ["0.1"], "bone_solid"), [])
+
+    def test_line_must_name_the_tool(self):
+        """同一行没提这个工具 → 数字是别的事（016 里「8 例纯函数」不该记到 split_gate 头上）。"""
+        import spec
+        self.assertEqual(spec.hits_in_text("测试八例，判据钉住", ["8"], "split_gate"), [])
+        self.assertEqual(spec.hits_in_text("`split_gate.py` 八例，判据钉住", ["8"], "split_gate"), [])
+
+    def test_real_restatement_is_caught(self):
+        """真复述：同行有工具名 + 判据语义词 + 数值。"""
+        import spec
+        txt = "| `split_gate` | MAX_VERT_SHARE 限 0.45 |"
+        self.assertEqual(spec.hits_in_text(txt, ["0.45"], "split_gate"), ["0.45"])
+        txt2 = "| G1 | 真实网格件数 | 8 件起 |"
+        self.assertIn("8", spec.hits_in_text(txt2, ["8"], "split_gate"))
+
     def test_clean_passes(self):
         import spec
         rc, missing, broken, strict, weak = spec.verdict([self._row()], [])

@@ -33,8 +33,18 @@ AUTHORITY = {
     "status_scan":  {"doc": "790", "what": "首屏判词优先级：SPLIT_BLOCKED > 形变 > PASS"},
 }
 
+# 只有这些后缀的常量算「阈值」：`NO_GEOM_MOVED=20` 这种计数不该按数字去散文里搜（20 行/20 死兜底全是噪音）
+THRESH_SUFFIX = ("_MIN", "_MAX", "_COVER", "_SHARE", "_W", "_FACTOR", "_MM", "_TOLERANCE", "_BINS", "_RATIO")
+
 # 只把这些当「口径常数」抽（避免把路径/颜色/名单也算进来）
 SKIP = {"PART_WORDS", "EYE_TOKENS", "AUX_PREFIXES", "SIDE_L", "SIDE_R", "ROOT", "HERE"}
+
+# 「复述」不是看见数字就算：同一行必须有判据语义词，才算在讲阈值。
+# 12-06 实测 20 处命中里 18 处是「8 项」「3D」「20 行」「0.5mm 焊」这类普通数字——
+# 没有这层，--check 会长期红着没人看（狼来了）。
+SEMANTIC = re.compile(
+    r"(口径|阈值|判据|门禁|闸门|闸|判定|G[1-6]|EXPOSED|PARTIAL|COVERED|THIN|FAR|LEAK|"
+    r"MAX_|MIN_|R_FACTOR|R\s*=\s*len|纯权重|错绑率|覆盖率)")
 
 
 def _consts(path: Path):
@@ -98,6 +108,36 @@ def render_md(rows):
     return "\n".join(lines)
 
 
+def hits_in_text(text: str, vals, tool: str) -> list:
+    """在一段文本里找「阈值复述」。规则：数字命中 + 同行有判据语义词 + 不在命令行参数位。
+
+    纯函数，给假文本就能测（test_regression 的 spec 段）。
+    """
+    out = []
+    for v in vals:
+        for m in re.finditer(r"(?<![\d.A-Za-z])" + re.escape(v) + r"(?![\d])", text):
+            ctx = text[max(0, m.start() - 14):m.start()]
+            if "--" in ctx:                      # 命令行参数（--deg 20 / --thr 2），不是复述
+                continue
+            ls = text.rfind("\n", 0, m.start()) + 1
+            le = text.find("\n", m.end())
+            line = text[ls: le if le >= 0 else len(text)]
+            # 行首序号「3.」不是阈值（"### 3." / "3. xxx" / "- 3."）
+            if text[m.end():m.end() + 1] == "." and re.fullmatch(r"\s*(?:[-*#]+\s*)?", text[ls:m.start()]):
+                continue
+            if re.match(r"\s*(?:mm|cm|°|度|%|％|倍|ms|帧)", text[m.end():m.end() + 3]):
+                continue                          # 带单位的参数示例（0.1mm 焊 / 20° / 40%），不是阈值
+            named = (tool in line or "run.py spec" in line
+                     or (tool == "split_gate" and re.search(r"G[1-6]", line)))
+            if not named:
+                continue                          # 这一行根本没在讲这个工具 → 数字是别的事
+            if not SEMANTIC.search(line):        # 同一行没有判据语义词 → 普通数字
+                continue
+            out.append(v)
+            break
+    return out
+
+
 def check_drift(rows):
     """非权威文档里出现某工具阈值字面量 → 视为复述，报出来供收敛。"""
     scope = sorted((ROOT / "docs").glob("*.md"))
@@ -105,7 +145,9 @@ def check_drift(rows):
     issues = []
     for r in rows:
         vals = [str(v) for k, v in r["consts"].items()
-                if isinstance(v, (int, float)) and v not in (0, 1, 2, 12) and k not in ("PROBE_REV",)]
+                if isinstance(v, (int, float)) and v not in (0, 1, 2, 12)
+                and k != "PROBE_REV"
+                and (k.endswith(THRESH_SUFFIX) or k.startswith(("MIN_", "MAX_")))]
         if not vals:
             continue
         for d in scope:
@@ -115,14 +157,7 @@ def check_drift(rows):
             s = d.read_text(encoding="utf-8", errors="ignore")
             if r["tool"] not in s and "run.py spec" not in s:
                 continue
-            hit = []
-            for v in vals:
-                for m in re.finditer(r"(?<![\d.A-Za-z])" + re.escape(v) + r"(?![\d])", s):
-                    ctx = s[max(0, m.start() - 14):m.start()]
-                    if "--" in ctx:      # 命令行参数（--deg 20 / --thr 2），不是阈值复述
-                        continue
-                    hit.append(v)
-                    break
+            hit = hits_in_text(s, vals, r["tool"])
             if hit:
                 issues.append((r["tool"], d.relative_to(ROOT).as_posix(), hit))
     return issues
