@@ -1,0 +1,180 @@
+# -*- coding: utf-8 -*-
+"""mesh_topology.py — OBJ 拓扑读数的一次构建、多处消费（2026-12-06 共享内核）
+
+背景：obj_peek / part_peek / rigfit 原来各自 `load_obj_faces()` + 建边表 + 并查集，
+同一件 1.4MB OBJ 被开 11 次，`s3gate` 2.6s。这里只做**读数**，不新增判据：
+
+  Topology.build(path) → nv/coords/faces/remap/wf + 原始/焊接两套边表/连通块/体积
+
+`obj_peek.peek(path, topo=...)` 与 `part_peek.analyze(path, topo=...)` 可共用同一对象；
+不传 topo 时仍按原路径自己 build，单独跑两个脚本行为不变。
+
+注意：本文件只收 OBJ；GLB 仍走 part_peek.load_glb_mesh（拓扑语义不同，别硬套）。
+"""
+from __future__ import annotations
+
+import os
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+
+from rigcheck_util import S3_ZERO_VOL_EPS, load_obj_faces, uf_find, uf_union
+
+
+@dataclass
+class Topology:
+    path: str
+    nv: int
+    coords: list[tuple[float, float, float]]
+    faces: list[list[int]]
+    remap: list[int]
+    weld_nv: int
+    wf: list[list[int]]
+    arity: Counter
+    nvt: int = 0
+    nvn: int = 0
+    mtllib: str | None = None
+
+    # 原始拓扑（未焊）
+    parent: list[int] = field(default_factory=list)
+    edge_use: Counter = field(default_factory=Counter)
+    used: set[int] = field(default_factory=set)
+    comp_sizes: list[int] = field(default_factory=list)
+    components: int = 0
+    comp_top: list[int] = field(default_factory=list)
+    comp_lt_100: int = 0
+    largest_comp_pct: float = 0.0
+
+    # 0.1mm 焊接后拓扑
+    wparent: list[int] = field(default_factory=list)
+    wedge: Counter = field(default_factory=Counter)
+    wcomps: Counter = field(default_factory=Counter)
+    weld_components: int = 0
+    weld_largest_pct: float = 0.0
+    weld_boundary_edges: int = 0
+    weld_nonmanifold_edges: int = 0
+    edge_dir: dict[tuple[int, int], list[int]] = field(default_factory=dict)
+    flip_edges: int = 0
+    weld_vol: dict[int, float] = field(default_factory=dict)
+    neg_vol_comps: int = 0
+    sheet_comps: int = 0
+
+    # 原始统计
+    dup_verts: int = 0
+    boundary_edges: int = 0
+    nonmanifold_edges: int = 0
+    bbox_m: list[float] | None = None
+    size_m: list[float] | None = None
+    height_m: float | None = None
+    mb: float = 0.0
+
+
+def build(path: str | Path) -> Topology:
+    """一次读 OBJ，产出 obj_peek / part_peek 共用的拓扑读数。"""
+    path = str(path)
+    nv, (xs, ys, zs), faces, remap, weld_nv = load_obj_faces(path)
+    coords = list(zip(xs, ys, zs))
+    arity = Counter(len(f) for f in faces)
+
+    # 元信息（vt/vn/mtllib）仍要扫一遍文本；与 obj_peek 旧行为同口径。
+    nvt = nvn = 0
+    mtllib = None
+    with open(path, "r", encoding="utf-8", errors="ignore") as f:
+        for line in f:
+            if line.startswith("vt "):
+                nvt += 1
+            elif line.startswith("vn "):
+                nvn += 1
+            elif line.startswith("mtllib"):
+                mtllib = line.split(None, 1)[1].strip() if " " in line else ""
+
+    # ── 原始拓扑：边使用次数 + 连通块（按共享顶点合并）
+    parent = list(range(nv + 1))
+    edge_use: Counter = Counter()
+    for idx in faces:
+        base = idx[0]
+        for k in range(len(idx)):
+            a, b = idx[k], idx[(k + 1) % len(idx)]
+            edge_use[(a, b) if a < b else (b, a)] += 1
+            uf_union(parent, base, b)
+
+    used = {v for idx in faces for v in idx}
+    comps: Counter = Counter()
+    for v in used:
+        comps[uf_find(parent, v)] += 1
+    sizes = sorted(comps.values(), reverse=True)
+
+    # ── 0.1mm 焊接后的面与拓扑
+    wf = [[remap[v] for v in idx] for idx in faces]
+    wparent = list(range(nv + 1))
+    wedge: Counter = Counter()
+    for idx in wf:
+        base = idx[0]
+        for k in range(len(idx)):
+            a, b = idx[k], idx[(k + 1) % len(idx)]
+            wedge[(a, b) if a < b else (b, a)] += 1
+            uf_union(wparent, base, b)
+
+    wcomps: Counter = Counter()
+    for v in {v for idx in wf for v in idx}:
+        wcomps[uf_find(wparent, v)] += 1
+
+    # 绕向：同一无向边的两张面方向必须相反
+    edge_dir: dict[tuple[int, int], list[int]] = defaultdict(list)
+    for idx in wf:
+        for k in range(len(idx)):
+            a, b = idx[k], idx[(k + 1) % len(idx)]
+            edge_dir[(a, b) if a < b else (b, a)].append(1 if a < b else -1)
+    flip_edges = sum(1 for d in edge_dir.values() if len(d) == 2 and d[0] == d[1])
+
+    # 有向体积：焊后按连通块累加（与 obj_peek 旧实现同公式）
+    weld_vol: dict[int, float] = defaultdict(float)
+    for idx in wf:
+        p = [coords[i - 1] for i in idx]
+        r = uf_find(wparent, idx[0])
+        for k in range(1, len(p) - 1):
+            a, b, c = p[0], p[k], p[k + 1]
+            weld_vol[r] += (
+                a[0] * (b[1] * c[2] - b[2] * c[1])
+                - a[1] * (b[0] * c[2] - b[2] * c[0])
+                + a[2] * (b[0] * c[1] - b[1] * c[0])
+            ) / 6.0
+
+    # 重合顶点：load_obj_faces 的 weld_nv 已是 0.1mm 量化后的唯一键数
+    dup = nv - weld_nv
+    boundary = sum(1 for c in edge_use.values() if c == 1)
+    nonmanifold = sum(1 for c in edge_use.values() if c > 2)
+
+    return Topology(
+        path=path, nv=nv, coords=coords, faces=faces, remap=remap, weld_nv=weld_nv,
+        wf=wf, arity=arity, nvt=nvt, nvn=nvn, mtllib=mtllib,
+        parent=parent, edge_use=edge_use, used=used, comp_sizes=sizes,
+        components=len(comps), comp_top=sizes[:8],
+        comp_lt_100=sum(1 for s in sizes if s < 100),
+        largest_comp_pct=round(100.0 * max(comps.values()) / max(1, len(used)), 1) if comps else 0.0,
+        wparent=wparent, wedge=wedge, wcomps=wcomps,
+        weld_components=len(wcomps),
+        weld_largest_pct=round(100.0 * max(wcomps.values()) / max(1, sum(wcomps.values())), 1) if wcomps else 0.0,
+        weld_boundary_edges=sum(1 for c in wedge.values() if c == 1),
+        weld_nonmanifold_edges=sum(1 for c in wedge.values() if c > 2),
+        edge_dir=dict(edge_dir), flip_edges=flip_edges,
+        weld_vol=dict(weld_vol),
+        neg_vol_comps=sum(1 for v in weld_vol.values() if v < 0),
+        sheet_comps=sum(1 for v in weld_vol.values() if abs(v) < S3_ZERO_VOL_EPS),
+        dup_verts=dup, boundary_edges=boundary, nonmanifold_edges=nonmanifold,
+        bbox_m=[round(min(xs), 3), round(max(xs), 3),
+                round(min(ys), 3), round(max(ys), 3),
+                round(min(zs), 3), round(max(zs), 3)] if xs else None,
+        size_m=[round(max(xs) - min(xs), 3), round(max(ys) - min(ys), 3),
+                round(max(zs) - min(zs), 3)] if xs else None,
+        height_m=round(max(max(xs) - min(xs), max(ys) - min(ys), max(zs) - min(zs)), 3) if xs else None,
+        mb=round(os.path.getsize(path) / 1048576, 2),
+    )
+
+
+def tri_equiv(arity: Counter) -> int:
+    """与 obj_peek 同公式：三角/四边/ngon 折成三角当量。"""
+    return (arity.get(3, 0) + 2 * arity.get(4, 0)
+            + sum((k - 2) * n for k, n in arity.items() if k > 4))
+
+
+__all__ = ["Topology", "build", "tri_equiv"]

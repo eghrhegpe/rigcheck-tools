@@ -128,7 +128,7 @@ def _bowtie_verts(face_list):
     return bad
 
 
-def analyze(path, vertex_maps=False):
+def analyze(path, vertex_maps=False, topo=None):
     """焊 0.1mm 后按连通块逐件体检。返回部件列表（按顶点数降序）+ 全模型汇总。
 
     vertex_maps=True 时额外返回三份**逐原始顶点**数组，供 obj_three.py 纯 Python 出
@@ -137,14 +137,21 @@ def analyze(path, vertex_maps=False):
       coords         = [(x,y,z) ...] 原始 OBJ 顶点序（1-based → 这里 0-based 列表）
     默认 False：parts.json 输出与体积完全不变（新增键只在开关下挂上）。
     """
-    nv, (xs, ys, zs), faces = load_mesh(path)
+    if topo is not None:
+        nv = topo.nv
+        faces = topo.faces
+        remap = topo.remap
+        wf = topo.wf
+        xs = [c[0] for c in topo.coords]
+        ys = [c[1] for c in topo.coords]
+        zs = [c[2] for c in topo.coords]
+    else:
+        nv, (xs, ys, zs), faces = load_mesh(path)
+        # 焊接映射：0.1mm 网格量化（公共版 weld_remap，R17-F5——与 obj_peek 同源同口径）
+        remap = weld_remap(xs, ys, zs)
+        wf = [[remap[v] for v in idx] for idx in faces]
     if nv == 0:
         return {"file": repo_rel(path), "error": "零顶点"}
-
-    # 焊接映射：0.1mm 网格量化（公共版 weld_remap，R17-F5——与 obj_peek 同源同口径）
-    remap = weld_remap(xs, ys, zs)
-
-    wf = [[remap[v] for v in idx] for idx in faces]
 
     # 零容差壳：坐标**完全相同**的原始顶点先并（UV 缝只是复制顶点，同一坐标 = 同一块壳），
     # 再按面共享顶点串连通块。它与焊后件数的差 = 0.1mm 焊接把几块不同的壳并成了一件
@@ -164,18 +171,20 @@ def analyze(path, vertex_maps=False):
     comp_shells = defaultdict(set)
 
     # 并查集：面内顶点互连（uf_find/uf_union 单源，rigcheck_util）
-    parent = list(range(nv + 1))
-
-    edge_use = defaultdict(int)
-    edge_dir = defaultdict(list)
-    for idx in wf:
-        base = idx[0]
-        for k in range(len(idx)):
-            a, b = idx[k], idx[(k + 1) % len(idx)]
-            ek = (a, b) if a < b else (b, a)
-            edge_use[ek] += 1
-            edge_dir[ek].append(1 if a < b else -1)
-            uf_union(parent, base, b)
+    if topo is not None:
+        parent, edge_use, edge_dir = topo.wparent, topo.wedge, topo.edge_dir
+    else:
+        parent = list(range(nv + 1))
+        edge_use = defaultdict(int)
+        edge_dir = defaultdict(list)
+        for idx in wf:
+            base = idx[0]
+            for k in range(len(idx)):
+                a, b = idx[k], idx[(k + 1) % len(idx)]
+                ek = (a, b) if a < b else (b, a)
+                edge_use[ek] += 1
+                edge_dir[ek].append(1 if a < b else -1)
+                uf_union(parent, base, b)
 
     # 每块累积：顶点/面/边界/非流形/绕向/体积
     comp_verts = defaultdict(set)
@@ -188,7 +197,7 @@ def analyze(path, vertex_maps=False):
     comp_edges = defaultdict(set)
     comp_bedge = defaultdict(set)
     comp_flist = defaultdict(list)   # 件内面索引元组（算非流形顶点用，docs/712 §落地二）
-    vol = defaultdict(float)
+    vol = topo.weld_vol if topo is not None else defaultdict(float)
     coords = list(zip(xs, ys, zs))
     for _fi, idx in enumerate(wf, 1):
         root = uf_find(parent, idx[0])
@@ -204,14 +213,15 @@ def analyze(path, vertex_maps=False):
                 # 边界边只被一张面用到，逐面累加不会重复；保留原样。
                 comp_bnd[root] += 1
                 comp_bedge[root].add(ek)
-        p = [coords[i - 1] for i in idx]
-        for k in range(1, len(p) - 1):
-            a, b, c = p[0], p[k], p[k + 1]
-            vol[root] += (
-                a[0] * (b[1] * c[2] - b[2] * c[1])
-                - a[1] * (b[0] * c[2] - b[2] * c[0])
-                + a[2] * (b[0] * c[1] - b[1] * c[0])
-            ) / 6.0
+        if topo is None:
+            p = [coords[i - 1] for i in idx]
+            for k in range(1, len(p) - 1):
+                a, b, c = p[0], p[k], p[k + 1]
+                vol[root] += (
+                    a[0] * (b[1] * c[2] - b[2] * c[1])
+                    - a[1] * (b[0] * c[2] - b[2] * c[0])
+                    + a[2] * (b[0] * c[1] - b[1] * c[0])
+                ) / 6.0
 
     # R38-F50：非流形边与绕向冲突边必须**按边去重**（每条边只计一次），
     # 不能挂在逐面循环里 —— 一条边被 2/3 张邻接面各见一次，旧写法报 2~3 倍，
