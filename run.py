@@ -2972,7 +2972,8 @@ def cmd_texstamp(a) -> int:
     for aj in sorted(dist.glob("*/asset.json")):
         try:
             doc = json.loads(aj.read_text(encoding="utf-8"))
-        except Exception:
+        except (json.JSONDecodeError, OSError) as e:
+            print(f"  ! {aj.parent.name} 账读不出：{str(e)[:50]}")
             continue
         fs = doc.get("files") or {}
         pairs = [("主", fs.get("blend"), fs)]
@@ -3046,7 +3047,7 @@ def cmd_relink(a) -> int:
     dist = ROOT / "rigcheck-dist"
     if not dist.exists():
         _die(f"找不到 {dist}")
-    if a.stamp:
+    if getattr(a, "stamp", None) is True:
         return cmd_relink_stamp(a)
     rows, bad = [], 0
     for aj in sorted(dist.glob("*/asset.json")):
@@ -3147,7 +3148,8 @@ def cmd_relink_stamp(a) -> int:
     for aj in sorted(dist.glob("*/asset.json")):
         try:
             d = json.loads(aj.read_text(encoding="utf-8"))
-        except Exception:
+        except (json.JSONDecodeError, OSError) as e:
+            print(f"  ! {aj.parent.name} 账读不出：{str(e)[:50]}")
             continue
         fs = d.get("files") or {}
         targets = [(fs, "主")]
