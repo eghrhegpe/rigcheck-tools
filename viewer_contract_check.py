@@ -312,6 +312,31 @@ def main():
                 check("几何缺失时 2D pane 不再空转", isinstance(n2, str) and bool(n2)
                       and "几何读取中" not in n2, f"3D={n3[:60]!r} 2D={n2[:80]!r}")
 
+            # 2026-12-06 切读数竞态：慢 A 晚到不能覆盖快 B 的 D/页面。
+            # 顶层 fetch 在页面里替换成可控延迟；只验 switchData 的代次提交，不依赖后端。
+            await ev("""(function(){
+              window.__raceBase = window.fetch.bind(window);
+              window.__raceResp = (obj) => new Response(JSON.stringify(obj),
+                {status:200, headers:{'Content-Type':'application/json'}});
+              window.fetch = (url, opts) => {
+                const s = String(url);
+                if (s.includes('/fake/slow')) return new Promise(res =>
+                  setTimeout(() => res(window.__raceResp({n_verts:111, gate_mm:1.11, poses:[]})), 800));
+                if (s.includes('/fake/fast')) return Promise.resolve(
+                  window.__raceResp({n_verts:222, gate_mm:2.22, poses:[]}));
+                return window.__raceBase(url, opts);
+              };
+              window.__V.switchData('/fake/slow', {tab:'defect'});
+              setTimeout(() => window.__V.switchData('/fake/fast', {tab:'defect'}), 50);
+            })()""")
+            await asyncio.sleep(1.5)
+            race = json.loads(await ev("JSON.stringify(window.__V.counts())") or "{}")
+            state = json.loads(await ev("JSON.stringify(window.__V.snapshot())") or "{}")
+            check("慢 A 晚到不覆盖快 B（switchData 代次）",
+                  race.get("data") == "/fake/fast" and race.get("verts") == 222
+                  and state.get("data") == "/fake/fast",
+                  f"data={race.get('data')} verts={race.get('verts')} snap={state.get('data')}")
+
             # ── 贴图页（210）：两问块进页才渲染的生成式 DOM，同 UV 页口径。
             #    证明「两问块 + 判词条 + 逐件表在活 DOM、点行真会换读数」。零贴图件（NO_IMAGE）
             #    也是合法态，不额外查图——本页无图要出，槽位明细是文字 chip。

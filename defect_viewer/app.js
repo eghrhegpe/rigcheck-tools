@@ -90,14 +90,18 @@ window.addEventListener('unhandledrejection', ev => vlog('unhandledrejection', f
 
 // normalizeD / emptyD → js/util.js（纯函数，拆分第一批）。
 let D = emptyD(), gate = 9, gateSrc = '缺省';
+// 2026-12-06：切换读数/资产的代次号。慢 A 晚到不能覆盖快 B 的 D 与页面。
+let _switchSeq = 0;
 
-async function loadJson(url) {
+async function loadJson(url, token = null) {
+  const current = () => token === null || token === _switchSeq;
+  if (!current()) return false;
   if (!url) {
     D = Object.assign(emptyD(), { no_source: true });
     // 文案单源（docs/1032）：这里先写一版，renderStats 随后用同一函数写同一句——不再两套措辞。
     const e = statsEmpty({ D, DATA: '', curAsset, metas });
     if (e) $('stats').textContent = e.text;
-    return;
+    return true;
   }
   $('stats').textContent = '正在加载数据…（defect json 可达数 MB）';
   try {
@@ -106,17 +110,25 @@ async function loadJson(url) {
     // 后端按 obj mtime 会重生成，同 URL 内容可变，必须每次现拉（后端侧已有字节缓存）。
     const cachable = url.startsWith('/_rigcheck/reports/');
     const hit = cachable && cacheGet('defect', url);
-    if (hit) { D = normalizeD(hit); return; }
+    if (hit) {
+      if (!current()) return false;
+      D = normalizeD(hit);
+      return true;
+    }
     const r = await fetch(url);
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const doc = await r.json();
+    if (!current()) return false;
     if (cachable) cacheSet('defect', url, doc);
     D = normalizeD(doc);
+    return true;
   } catch (e) {
+    if (!current()) return false;
     D = Object.assign(emptyD(), { load_error: String(e) });
     // 原因（HTTP 404/JSON 坏）由 statsEmpty 保留并截断——原来是「这一句写原因、下一句抹掉」。
     const em = statsEmpty({ D, DATA: url, curAsset, metas, esc });
     if (em) $('stats').textContent = em.text;
+    return true;
   }
 }
 
@@ -3368,9 +3380,11 @@ async function switchData(url, opts = {}) {
   // next 提到 try 外：catch 里要用它报「失败在哪份数据」，放 try 内就是块级作用域，
   // catch 读不到 → 数据加载失败时错误处理器自己抛 ReferenceError，原始错误被吞（2026-12-04 tsc 抓出）。
   const next = url || '';
+  const seq = ++_switchSeq;
   try {
   if (opts.fresh) {   // 刚跑完 defect 导出：新文件要先进数据源，否则下拉与归属都对不上
     await metasFresh();
+    if (seq !== _switchSeq) return;
     cacheDel('defect', next);   // R14：同名重导 = 内容已更新，读数缓存必须作废再取
   }
   if (next === DATA && !opts.force) {
@@ -3378,9 +3392,12 @@ async function switchData(url, opts = {}) {
     if (opts.tab) showPane(opts.tab);
     return;
   }
+  // 不先写 DATA：慢 A 晚到时 DATA 已被快 B 占用；先读，只有本次仍是
+  // 最新代次才提交 DATA/D 与整页。loadJson 内部同样用 seq 丢弃过期 D。
+  const ok = await loadJson(next, seq);
+  if (seq !== _switchSeq || !ok) return;
   DATA = next;
-  await loadJson(DATA);
-  vlog('switchData.load ' + (DATA.split('/').pop() || next), !D.load_error, D.load_error);
+  vlog('switchData.load ' + (next.split('/').pop() || next), !D.load_error, D.load_error);
   recomputeGate();
   applyData();
   renderStats();
@@ -3391,6 +3408,7 @@ async function switchData(url, opts = {}) {
   emitState();   // 152：换读数后刷新结构化快照（脚本读 window.__viewerState）
   vlog('switchData.done tab=' + (opts.tab || curTab), true);
   } catch (e) {
+    if (seq !== _switchSeq) return;
     vlog('switchData FAILED at ' + (DATA || next), false, e);
     // 数据层已加载就别白屏：至少把人切到 defect 页看 stats 里的错误说明
     if (opts.tab && !D.load_error) { try { showPane(opts.tab); } catch (_) {} }

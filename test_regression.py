@@ -3077,6 +3077,26 @@ class TestViewerContractFixture(unittest.TestCase):
         self.assertTrue(e["file"].startswith("/_rigcheck/testdata/viewer_fixture/"))
 
 
+class TestViewerSwitchRaceGuard(unittest.TestCase):
+    """切读数代次守卫（2026-12-06）。
+
+    GUI 的慢 A/快 B 竞态不是「白屏」而是「资产名 B + 读数 A」，比白屏更难发现。
+    契约里的活页检查负责行为，这里守源码入口不退回「先写 DATA 再 await」。
+    """
+
+    def test_switch_data_commits_only_after_current_load(self):
+        src = (HERE / "defect_viewer" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("let _switchSeq = 0;", src)
+        self.assertIn("async function loadJson(url, token = null)", src)
+        self.assertIn("const seq = ++_switchSeq;", src)
+        self.assertIn("const ok = await loadJson(next, seq);", src)
+        self.assertIn("if (seq !== _switchSeq || !ok) return;", src)
+        # 旧写法：await 前就占 DATA；慢 A 晚到会把 A 的 D 铺到 B 的上下文。
+        self.assertNotIn("DATA = next;\n  await loadJson(DATA);", src)
+        contract = (HERE / "viewer_contract_check.py").read_text(encoding="utf-8")
+        self.assertIn("慢 A 晚到不覆盖快 B（switchData 代次）", contract)
+
+
 class TestManifestBuildGolden(unittest.TestCase):
     """写账路径的快照网（12-05）：拆 `main`（767 行）前必须先有的网。
 
