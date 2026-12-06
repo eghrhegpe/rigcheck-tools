@@ -13,13 +13,20 @@
 三次的共同点：**没有任何一道闸门问「这份 rig 到底动不动」**。
 `bind_audit` 判的是「变形有多难看」，它默认「变形存在」；本工具判的是**变形是否存在**。
 
-四道闸（每条都是「静默失败」的对症）：
+五道闸（每条都是「静默失败」的对症）：
   G1 part_share  最大件占总顶点比 ≤ --max-share（默认 0.40）：>此值就是没拆开
   G2 heat_cov    权重和 ≥0.9 的顶点占比 ≥ --min-cov（默认 0.99）：heat 静默失败的哨兵
   G3 bone_live   探针骨各转 --probe-deg，网格最大位移 ≥ --min-move-mm：**死骨检测**
   G4 owner_share 单骨权重占比 > --max-owner（默认 0.30）报警：一根骨吞掉大半张皮
 
-G1/G2/G3 FAIL → 退出码 1（上游 `bind_flow` 直接落 FAIL 判词）；G4 只 WARN。
+  G6 deform_live 动作抽检：两根臂骨 × 5 格，按件分 skin/hair/cloth 取 p99.9 边长比，
+                 超 RIG_PARAMS 的 ACCEPT_STRETCH_* 就 FAIL。**这一道专治「绑上了但绑错了」**。
+
+G1/G2/G3/G6 FAIL → 退出码 1（上游 `bind_flow` 直接落 FAIL 判词）；G4/G5 只 WARN。
+
+为什么加 G6（2026-12-06）：体素权重 A/B 的三个变体 G2 全部 100%、G3/G4 全 OK，
+动作下却 skin 16.99× / hair 23.57×。**现有闸只能证伪「没绑」，证不了「绑对了」**——
+所以把 pose_sweep 的判据（p99.9，不看单边最大值）搬进闸门，作为最后一道。
 """
 import json
 import math
@@ -34,8 +41,9 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
+import rig_profile as rp  # noqa: E402  （G6 的阈值与 bind_audit/pose_sweep 同源，不另立一套）
 
-GATE_REV = 1
+GATE_REV = 2
 DEFAULT_PROBES = ("DEF-upper_arm.L", "DEF-upper_arm.R",
                   "DEF-forearm.L", "DEF-forearm.R",
                   "DEF-thigh.L", "DEF-thigh.R",
@@ -236,7 +244,29 @@ def main(argv=None) -> int:
              "" if not g5 else "：" + ", ".join("%s %.2fH" % (n, r) for n, r in g5),
              0.35, height * 1000.0))
 
-    fail = [g for g, v in (("G1", g1), ("G2", g2), ("G3", g3)) if v == "FAIL"]
+    # G6 动作抽检（2026-12-06 加）：G1–G5 全绿也可能是坏权重。
+    # 判据与 pose_sweep 同源（p99.9 边长比），阈值取 RIG_PARAMS，不另立一套。
+    # 用 2 骨 × 5 格的小扫（不是 49 格全扫）：闸门要能进流水线，20 秒内跑完。
+    do_deform = str(o.get("deform-check", "1")) not in ("0", "false", "no")
+    g6, worst6, rows6 = "SKIP", {}, []
+    if do_deform:
+        import pose_sweep as ps          # 延迟导入：纯判据部分不依赖它
+        pbones = [b.strip() for b in str(o.get("deform-bones", "DEF-upper_arm.L,DEF-upper_arm.R")).split(",") if b.strip()]
+        dxs = ps.parse_range(o.get("deform-x", "-60,60,60"), (-60, 60, 60))
+        dzs = ps.parse_range(o.get("deform-z", "-60,60"), (-60, 60, 120))
+        rows6 = ps.sweep(arm, meshes, pbones, dxs, dzs)
+        ps._clear(arm)                   # 扫完把姿势清掉，别把最后那格带进 json/后续步骤
+        lim6 = {"skin": float(o.get("limit-skin", rp.ACCEPT_STRETCH_SKIN)),
+                "hair": float(o.get("limit-hair", rp.ACCEPT_STRETCH_HAIR)),
+                "cloth": float(o.get("limit-cloth", rp.ACCEPT_STRETCH_CLOTH))}
+        worst6, g6 = ps.verdict(rows6, lim6)
+        desc = "，".join("%s p99.9 %.2fx（%s）" % (
+            c, worst6[c]["p999"], worst6[c]["part"]) for c in ("skin", "hair", "cloth") if worst6[c])
+        print("GATE G6 deform_live %s %d 格 × %d 件｜%s｜阈值 skin≤%.2f hair≤%.2f cloth≤%.2f"
+              % (g6, len(pbones) * (len(dxs) * len(dzs) - 1), len(meshes), desc,
+                 lim6["skin"], lim6["hair"], lim6["cloth"]))
+
+    fail = [g for g, v in (("G1", g1), ("G2", g2), ("G3", g3), ("G6", g6)) if v == "FAIL"]
     warns = [w for w, v in (("G4", g4), ("G5", "WARN" if g5 else "OK")) if v != "OK"]
     print("GATE verdict %s%s" % ("FAIL " + " ".join(fail) if fail else "OK",
                                  "" if not warns else "（%s WARN）" % "/".join(warns)))
@@ -257,6 +287,12 @@ def main(argv=None) -> int:
                       "top": [[k, round(v, 2)] for k, v in top]},
                "g5": {"verdict": "WARN" if g5 else "OK", "height_m": round(height, 4),
                       "bones": [[n, round(r, 3)] for n, r in g5]},
+               "g6": {"verdict": g6,
+                      "worst": {c: (None if not worst6.get(c) else
+                                    {"p999": round(worst6[c]["p999"], 3),
+                                     "max": round(worst6[c]["ratio"], 3),
+                                     "part": worst6[c]["part"]}) for c in ("skin", "hair", "cloth")},
+                      "cells": len(rows6)},
                "verdict": "FAIL" if fail else "OK"}
         with open(o["json"], "w", encoding="utf-8") as f:
             json.dump(doc, f, ensure_ascii=False, indent=1)

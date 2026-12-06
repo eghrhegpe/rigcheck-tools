@@ -56,6 +56,18 @@ check("空集不炸", bg.max_disp([], []) == 0.0)
 check("默认阈值写死", (bg.DEFAULT_PROBES[0] == "DEF-upper_arm.L"
                      and len(bg.DEFAULT_PROBES) == 9), str(bg.DEFAULT_PROBES))
 
+
+# ── G6 动作抽检（2026-12-06）：闸门里必须有一道问「动起来对不对」 ──
+_src = (HERE / "bind_gate.py").read_text(encoding="utf-8") if "HERE" in dir() else ""
+check("GATE_REV 升到 2（多了 G6）", "GATE_REV = 2" in _src, "版本没随新闸变化")
+check("G6 阈值取自 rig_profile（不另立一套）",
+      "rp.ACCEPT_STRETCH_SKIN" in _src and "rp.ACCEPT_STRETCH_HAIR" in _src
+      and "rp.ACCEPT_STRETCH_CLOTH" in _src)
+check("G6 用 p99.9 判词（不看单边最大值）", "ps.verdict(rows6, lim6)" in _src)
+check("G6 扫完清姿势", "ps._clear(arm)" in _src)
+check("G6 进 FAIL 汇总", '("G6", g6)' in _src)
+check("G6 可关（流水线提速）", '"deform-check"' in _src)
+
 if BAD:
     print("FAIL %d 项：" % len(BAD))
     for n, d in BAD:
