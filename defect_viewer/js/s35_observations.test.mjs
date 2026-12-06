@@ -1,6 +1,7 @@
 // s35_observations 单测（2026-12-06）：S3.5 桥接的 AI 观察只读数据。
 // 锁三件事：只收 fv_*、观察不因坏数据变成裁定、证据路径不许越界。
-import { normalizeS35Observations, obsViewLabel, obsConfLabel } from './s35_observations.js';
+import { normalizeS35Observations, groupS35Observations, obsNoteFor,
+  obsViewLabel, obsConfLabel } from './s35_observations.js';
 
 let pass = 0, fail = 0;
 const eq = (actual, want, label) => {
@@ -59,7 +60,33 @@ const eq = (actual, want, label) => {
   eq(normalizeS35Observations([null, 1, 'x']), [], '非对象元素 → []');
 }
 
-// ---- ⑥ 接线锁：观察带不混进三态，且 snapshot 外露 observations ----
+// ---- ⑥ 同一检查项多条观察收组，主行按置信度取第一条 ----
+{
+  const list = normalizeS35Observations([
+    { check_id: 'fv_crosstalk', finding: '低置信线索', confidence: 'low' },
+    { check_id: 'fv_crosstalk', finding: '高置信线索', confidence: 'high' },
+    { check_id: 'fv_crosstalk', finding: '中置信线索', confidence: 'medium' },
+    { check_id: 'fv_seam_slip', finding: '袖口接缝', confidence: 'medium' },
+  ]);
+  const groups = groupS35Observations(list);
+  eq(groups.map(g => g.check_id), ['fv_crosstalk', 'fv_seam_slip'], '组按首次出现排序');
+  eq(groups[0].items.map(x => x.confidence), ['high', 'medium', 'low'], '组内按置信度排序');
+  eq(groups[0].items[0].finding, '高置信线索', '主行取置信度最高的一条');
+}
+
+// ---- ⑦ 备注合并去重并限长，避免多条观察把 prompt 默认值刷屏 ----
+{
+  eq(obsNoteFor([
+    { finding: '疑似串白', region: '左肩' },
+    { finding: '疑似串白', region: '左肩' },
+    { finding: '接缝错位', region: '左袖' },
+  ]), '疑似串白（左肩）；接缝错位（左袖）', '同项多条合并去重');
+  const capped = obsNoteFor([{ finding: 'x'.repeat(180) }, { finding: 'y'.repeat(180) }], 60);
+  eq(capped.length, 60, '备注限长 60');
+  eq(capped.endsWith('…'), true, '超长备注以省略号收尾');
+}
+
+// ---- ⑧ 接线锁：观察带不混进三态，且 snapshot 外露 observations ----
 {
   const fs = await import('node:fs');
   const src = fs.readFileSync(new URL('./uv.js', import.meta.url), 'utf8');

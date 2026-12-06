@@ -5,7 +5,8 @@
 // 定义晚于 ctx 创建点，必须箭头延迟求值。纯表/阈值 import configs/readout_contract（顶层就绪）。
 // 域内闭环：三问块选中态（_uvSel/_uvManual）与热区态（_uvHotSrc/_uvHotIdx/_uvHotDir）随工厂闭包，不外泄。
 import { esc, uvReadKind } from './util.js';
-import { normalizeS35Observations, obsViewLabel, obsConfLabel } from './s35_observations.js';
+import { normalizeS35Observations, groupS35Observations, obsNoteFor,
+  obsViewLabel, obsConfLabel } from './s35_observations.js';
 import { scopeRows, outfitTag, scopeNote } from './outfit_scope.js';
 import { createUv3d } from './uv3d.js';
 import { cacheGet, cacheSet, cacheDel, cachedJson } from './cache.js';
@@ -130,34 +131,52 @@ export function createUvPane(ctx) {
     const obsBlock = (() => {
       const fv = list.filter(c => /^fv_/.test(String(c.id || '')));
       if (!fv.length) return '';
+      const head = extra => `<div class="s35-obs-head"><b>AI 观察</b>
+        <span class="s35-obs-tag">不参与通过计数</span>${extra}</div>`;
       if (!obs.length) {
         return `<div class="s35-obs" data-testid="vw-s35-obs">
-          <div class="s35-obs-head"><b>AI 观察</b><span class="s35-obs-tag">不参与通过计数</span>
-            <span class="s35-obs-empty">未看这版</span></div>
-          <div class="s35-obs-note">只报可见线索；没有图 / 没读图就保持“未看”，不当通过。</div></div>`;
+          ${head('<span class="s35-obs-empty">未看这版</span>')}
+          <div class="s35-obs-note">只报可见线索；没读图就保持未看。</div></div>`;
       }
       const labelOf = new Map(list.map(c => [String(c.id || ''), c.label || c.id]));
-      const items = obs.map(o => {
-        const label = labelOf.get(o.check_id) || o.check_id;
-        const ev = o.evidence
-          ? '/' + [dir, ...o.evidence.split('/').filter(Boolean)].map(encodeURIComponent).join('/')
+      const evOf = o => o.evidence
+        ? '/' + [dir, ...o.evidence.split('/').filter(Boolean)].map(encodeURIComponent).join('/')
+        : '';
+      const groups = groupS35Observations(obs);
+      const items = groups.map(g => {
+        const label = labelOf.get(g.check_id) || g.check_id;
+        const [first, ...rest] = g.items;
+        const note = obsNoteFor(g.items);
+        const ev = evOf(first);
+        const restHtml = rest.length
+          ? `<details class="s35-obs-rest"><summary>其余 ${rest.length} 条</summary>
+            ${rest.map(o => {
+              const ev2 = evOf(o);
+              return `<div class="s35-obs-rest-line">
+                <span class="s35-obs-meta">${esc(obsViewLabel(o.view))}${o.region ? ' · ' + esc(o.region) : ''}</span>
+                <span>${esc(o.finding)}</span>
+                <span class="s35-obs-conf">置信 ${esc(obsConfLabel(o.confidence))}</span>
+                ${ev2 ? `<a href="${esc(ev2)}" target="_blank" rel="noopener">证据</a>` : ''}
+              </div>`;
+            }).join('')}</details>`
           : '';
-        const note = o.region ? `${o.finding}（${o.region}）` : o.finding;
-        return `<div class="s35-obs-item" data-check="${esc(o.check_id)}" data-note="${esc(note)}">
-          <div class="s35-obs-main"><b>${esc(label)}</b>
-            <span class="s35-obs-meta">${esc(obsViewLabel(o.view))}${o.region ? ' · ' + esc(o.region) : ''}</span>
-            <span class="s35-obs-finding">${esc(o.finding)}</span>
-            <span class="s35-obs-conf">置信 ${esc(obsConfLabel(o.confidence))}</span></div>
-          <div class="s35-obs-acts"><button type="button" data-obs-note
-            aria-label="带入观察备注：${esc(label)}">带入备注</button>
-            ${ev ? `<a href="${esc(ev)}" target="_blank" rel="noopener" data-obs-evidence
-              aria-label="打开观察证据：${esc(label)}">看证据</a>` : ''}</div>
+        return `<div class="s35-obs-item" data-check="${esc(g.check_id)}" data-note="${esc(note)}">
+          <div class="s35-obs-line">
+            <div class="s35-obs-main"><b>${esc(label)}</b>
+              <span class="s35-obs-meta">${esc(obsViewLabel(first.view))}${first.region ? ' · ' + esc(first.region) : ''}</span>
+              <span class="s35-obs-finding">${esc(first.finding)}</span>
+              <span class="s35-obs-conf">置信 ${esc(obsConfLabel(first.confidence))}</span></div>
+            <div class="s35-obs-acts"><button type="button" data-obs-note
+              aria-label="带入 ${g.items.length} 条观察备注：${esc(label)}">带入备注</button>
+              ${ev ? `<a href="${esc(ev)}" target="_blank" rel="noopener" data-obs-evidence
+                aria-label="打开观察证据：${esc(label)}">看证据</a>` : ''}</div>
+          </div>
+          ${restHtml}
         </div>`;
       }).join('');
       return `<div class="s35-obs" data-testid="vw-s35-obs">
-        <div class="s35-obs-head"><b>AI 观察</b><span class="s35-obs-tag">不参与通过计数</span></div>
-        <div class="s35-obs-list">${items}</div>
-        <div class="s35-obs-note">线索只用于定位；是否“完整 / 有嫌疑 / 不确定”由你点。</div></div>`;
+        ${head(`<span class="s35-obs-total">${obs.length} 条 · ${groups.length} 项</span>`)}
+        <div class="s35-obs-list">${items}</div></div>`;
     })();
     const STATE = { pass: '已通过', partial: '部分完成', missing: '待补', na: '不适用' };
     const rows = list.map(c => `<div class="s35-row" data-testid="vw-s35-row" data-check="${esc(c.id || '')}">
