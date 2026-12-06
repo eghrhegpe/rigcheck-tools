@@ -17,6 +17,7 @@ AGENTS=≤70 行红线。没有守卫就会慢慢长回去。
   E6 声明过的每个分支在 description 里各有触发词（一分支一触发）
   E7 description 不出现禁令词（禁令把被禁行为拉进上下文，改写成正向目标）
   E8 description 的顿号/分号项 ≤ 14（同义词堆叠会把真正区分分支的词淹掉）
+  E9 两张卡的口语触发词不重复（同一句症状挂两处 = 路由二义）
 
 输出一行一判据，便于挂 CI。`--selftest` 证明 E5–E8 真能检出（防恒空检查器）。
 """
@@ -29,7 +30,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
-ENTRY_REV = 2
+ENTRY_REV = 3
 MAX_AGENTS_LINES = 70
 SKILLS_DIR = Path(".agents/skills")
 MAIN_SKILL = SKILLS_DIR / "3d-asset-pipeline" / "SKILL.md"
@@ -74,6 +75,14 @@ def desc_rows(root: Path = Path(".")) -> list[tuple[str, str, bool, str]]:
         n = desc.count("、") + desc.count("；")
         out.append(("E8", f"{name} 描述不堆同义词", n <= DESC_MAX_ENUM,
                     f"顿号/分号 {n} 项（上限 {DESC_MAX_ENUM}）"))
+    # E9：同一句口语症状不能同时挂在两张卡上，否则路由二义
+    owners: dict[str, list[str]] = {}
+    for sk in sorted((root / SKILLS_DIR).glob("*/SKILL.md")):
+        for q in re.findall(r"「([^」]+)」", _description(sk)):
+            owners.setdefault(q, []).append(sk.parent.name)
+    clash = {q: v for q, v in owners.items() if len(v) > 1}
+    out.append(("E9", "描述口语触发不撞车", not clash,
+                "无重复" if not clash else f"重复 {list(clash)[:3]}"))
     return out
 
 
@@ -101,6 +110,13 @@ def check(root: Path = Path(".")) -> list[tuple[str, str, bool, str]]:
                 missing.append(f"{sk.parent.name}→{link}")
         if not (sk.parent / "references").is_dir():
             missing.append(f"{sk.parent.name}/references/（目录缺失）")
+    # AGENTS 是每轮都读的路由表，指针指空等于把入口指进墙里（2026-12-06 查出 gates.md）
+    agents_text = agents.read_text(encoding="utf-8") if agents.exists() else ""
+    for link in set(re.findall(r"`([^`]*?/[^`]*?\.md)`", agents_text)):
+        if link.startswith("http") or "*" in link:
+            continue
+        if not (root / link).exists():
+            missing.append(f"AGENTS→{link}")
     out.append(("E3", "references 链接闭合", not missing,
                 "全部命中" if not missing else f"缺 {len(missing)}：{missing[:3]}"))
 
@@ -117,7 +133,7 @@ def _write_skill(root: Path, name: str, desc: str) -> None:
 
 
 def _selftest() -> int:
-    """证明 E5–E8 会红：合规描述全绿，又长又禁又堆词的描述四码齐红。"""
+    """证明 E5–E9 会红：合规描述全绿，违规描述各码能单独触发。"""
     import tempfile
 
     good = ("本项目生成侧入口：S0 接手 → S1 参考图 → S2 生成 → S3 白模体检 → "
@@ -131,9 +147,15 @@ def _selftest() -> int:
         root2 = Path(t2)
         _write_skill(root2, "3d-asset-pipeline", bad)
         red = {r[0] for r in desc_rows(root2) if not r[2]}
+    with tempfile.TemporaryDirectory() as t3:      # E9：同一句口语挂两张卡
+        root3 = Path(t3)
+        _write_skill(root3, "3d-asset-pipeline", good + "用户说「走路像僵尸」也从这里进。")
+        _write_skill(root3, "rig-binding", "U1 → U2 → U3/U4 → S6。用户说「走路像僵尸」也走这里。")
+        red9 = {r[0] for r in desc_rows(root3) if not r[2]}
     want = {"E5", "E6", "E7", "E8"}
-    ok = not green and want <= red
-    print(f"  [{'OK' if ok else 'FAIL'}] selftest：合规描述红码 {green or '无'}；违规描述红码 {sorted(red)}")
+    ok = not green and want <= red and "E9" in red9
+    print(f"  [{'OK' if ok else 'FAIL'}] selftest：合规描述红码 {green or '无'}；"
+          f"违规描述红码 {sorted(red)}；撞车红码 {sorted(red9)}")
     return 0 if ok else 1
 
 
