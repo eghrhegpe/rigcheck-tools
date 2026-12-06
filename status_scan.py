@@ -190,23 +190,43 @@ def _listing(d: Path) -> list:
     return entries
 
 
-_WALK = {}   # {str(资产目录): {后缀: [Path]}}，_walk_files() 的进程内缓存，scan_tree 开头清一次
+_WALK = {}   # {str(资产目录): {后缀: [(组, Path)]}}，_walk_files() 的进程内缓存，scan_tree 开头清一次
+_SKIP = object()   # _walk_files 内部哨兵：这条路径不属于输入侧
+
+
+def _is_outfit_names(names) -> bool:
+    """服装层判据（docs/138）：一级子目录名含 参考图/绑定成品/生成源 之一。
+
+    只判名字，不递归。`生成源` 用裸 startswith（比 `_sub_dirs` 的「全角括号才算后缀」
+    更宽，别并掉）。判据只有这一处，`_is_outfit_dir` 与 `_walk_files` 都调它。
+    """
+    return any(n == slots.REF or slots.is_deliver_dir(n) or slots.is_gen_src(n)
+               for n in names)
 
 
 def _walk_files(d: Path) -> dict:
-    """资产目录**一次 `os.walk`** 拿到全部文件，按后缀分桶：`{'.obj': [rel...]}`。
+    """资产目录**一次 `os.walk`**，边走边定组：`{后缀: [(服装名 or None, 相对路径)]}`。
 
     为什么有它：发现层是单源的（`_mesh_files` = `_mesh_files_by_outfit` 的 flatten），
     但同一资产目录会被两边各走一遍、再被 12 件资产 × 多服装层的多个 ext 重复进入——
     实测 36 次发现调用 = 36 次整树走盘。改成「每个资产目录走一次、按后缀分桶」。
     缓存与 `_LISTING` 同寿：`scan_tree` 开头清一次，跨进程不沿用（旧读数冒充新读数
     那条对内存缓存同样成立）。
+
+    为什么分组在 walk 里做、而不是走完再按路径判：下探剪枝与归属判定是**同一套规则**，
+    分开写必然漂。首版就是走完再判，服装层身份靠「同后缀文件出现在哪些子目录」反推——
+    服装层里只有 `参考图`、`生成源` 是空的时反推落空，层根下的散件被当普通目录收进来
+    （旧实现 [] / 首版 ['服装甲/散件.obj']）。现在进入视野即归属：depth 0 剔槽位、
+    depth 1 按目录名定服装层并只留 `生成源*`，每个文件被收集时已经知道属于哪一层。
+    `_split` 夹整棵不下探——R19 的教训：莲 `3-拆件/_split/{arms,face…}.obj` 被当变体
+    数进 obj_count（7≠1）；分件按**夹子**排除而非文件名。
     """
     key = str(d)
     hit = _WALK.get(key)
     if hit is not None:
         return hit
     out: dict = {}
+    outfit: set = set()              # 判过是服装层的一级目录（可能一件本后缀文件都没有）
     for dirpath, dirnames, filenames in os.walk(d):
         rel = Path(dirpath).relative_to(d)
         parts = rel.parts
@@ -215,16 +235,27 @@ def _walk_files(d: Path) -> dict:
             dirnames[:] = [x for x in dirnames
                            if not (x.startswith((".", "_")) or slots.is_deliver(x)
                                    or x == slots.REF)]
-        elif len(parts) == 1:
+            continue                 # 资产根下的散件不算（旧口径），也不定组
+        if len(parts) == 1:
             # 一级目录按身份决定下探深度：服装层只进 生成源*，其他目录只看一层
-            if any(k == slots.REF or slots.is_deliver_dir(k) or slots.is_gen_src(k)
-                   for k in dirnames):
+            if _is_outfit_names(dirnames):
+                outfit.add(parts[0])
                 dirnames[:] = [x for x in dirnames if slots.is_gen_src(x)]
             elif not slots.is_gen_src(parts[0]):
                 dirnames[:] = []
         dirnames[:] = [x for x in dirnames if x != "_split"]
+        top = parts[0]
+        if top in outfit:
+            # 服装层：只收 生成源* 子树（docs/713）；参考图/绑定成品/散件不收
+            group = top if len(parts) >= 2 and slots.is_gen_src(parts[1]) else _SKIP
+        elif slots.is_gen_src(top):
+            group = None             # 顶层生成源：整棵都算（层二选项/层三变体）
+        else:
+            group = None if len(parts) == 1 else _SKIP   # 其他目录只看一层
+        if group is _SKIP:
+            continue
         for fn in filenames:
-            out.setdefault(Path(fn).suffix.lower(), []).append(rel / fn)
+            out.setdefault(Path(fn).suffix.lower(), []).append((group, rel / fn))
     _WALK[key] = out
     return out
 
@@ -237,47 +268,14 @@ def _mesh_files_by_outfit(d: Path, ext: str) -> dict:
     R42-F5（2026-12-04 拍板：obj_count 口径 = **逐服装层各算**）的发现层实现。
     为什么必须与 `_mesh_files` 同源：两份发现逻辑必然漂——`test_variant_scan` 的
     五个策略副本就是这么废掉的（副本在服装层 case 上 0≠生产 2，真树段还照打 ✓）。
-    故 `_mesh_files` 反过来由本函数 flatten（见其函数体）；本文件的走盘只发生在
-    `_walk_files` 一处。
+    故两者都只是 `_walk_files` 一次结果的不同视角（分组 / 摊平），走盘与归属判定
+    全在本文件唯一一处。
 
     口径本身的口径说明（为什么「逐服装层」而不是「逐资产求和」）见 docs/739 §4.21。
-
-    实现（2026-12-06 性能）：**每个资产目录只走一次盘**（`_walk_files`，按后缀分桶
-    缓存），走完再按路径分类。旧版是「按服装层逐子树 `rglob`」，12 件资产实测 99 次
-    遍历、status 12.5s 里占 3.6s；同一事实一次写盘就能拿到。分类规则与旧版逐条等价
-    （真树 12 件 × .obj/.blend/.glb 逐文件对比 0 差异；`test_variant_scan` 8 个合成
-    脏结构守口径）。`_split` 夹整棵不下探——R19 的教训：莲 `3-拆件/_split/{arms,face…}.obj`
-    被当变体数进 obj_count（7≠1）；分件按**夹子**排除而非文件名。
     """
-    files = _walk_files(d).get(ext.lower(), [])
-
-    topkids: dict = {}               # 一级目录 -> 其直属子目录名（判「是不是服装层」用）
-    for rel in files:
-        p = rel.parts
-        if len(p) >= 3:
-            topkids.setdefault(p[0], set()).add(p[1])
-
-    def _is_outfit(name: str) -> bool:
-        return any(k == slots.REF or slots.is_deliver_dir(k) or slots.is_gen_src(k)
-                   for k in topkids.get(name, ()))
-
     groups: dict = {}
-    for rel in files:
-        p = rel.parts
-        if len(p) < 2:
-            continue                                  # 资产根下的散件不算（旧口径）
-        name = p[0]
-        if name.startswith((".", "_")) or slots.is_deliver(name) or name == slots.REF:
-            continue
-        if _is_outfit(name):
-            # 服装层：只收 生成源* 子树（docs/713）；参考图/绑定成品/散件不收
-            if slots.is_gen_src(p[1]):
-                groups.setdefault(name, []).append(d / rel)
-        elif slots.is_gen_src(name):
-            groups.setdefault(None, []).append(d / rel)
-        elif len(p) == 2:
-            # 其他目录（LEGACY 旧名 / 未识别）：只看一层，不加深挖
-            groups.setdefault(None, []).append(d / rel)
+    for group, rel in _walk_files(d).get(ext.lower(), ()):
+        groups.setdefault(group, []).append(d / rel)
     return groups
 
 
@@ -295,17 +293,18 @@ def _mesh_files(d: Path, ext: str, seen: set | None = None) -> list:
     但其内部 `生成源（…）/…` 子树是**该服装的模型输入侧**（docs/713 B 方案）：
     进入服装层只收生成源子树，参考图/绑定成品/散落分件素材仍排除。
 
-    实现 = `_mesh_files_by_outfit` 的 flatten（R42-F5：单源，别再写第二套发现逻辑）。
+    实现 = `_walk_files` 一次结果摊平（R42-F5：单源，别再写第二套发现逻辑）；
+    与 `_mesh_files_by_outfit` 是同一趟写盘的两个视角，不存在第二份遍历。
     """
-    return [f for files in _mesh_files_by_outfit(d, ext).values() for f in files]
+    return [d / rel for _, rel in _walk_files(d).get(ext.lower(), ())]
 
 
 def _is_outfit_dir(d: Path) -> bool:
     """服装层目录（docs/138）：一级子目录含 参考图/绑定成品/生成源 之一即服装。
-    status_scan 侧轻量复制（run.py 的 _is_outfit_dir 不在本模块）——只判名字，不递归。
-    注意这里 `生成源` 用裸 startswith（比 `_sub_dirs` 的「全角括号才算后缀」更宽），别并掉。"""
-    return any(isd and (n == slots.REF or slots.is_deliver_dir(n) or slots.is_gen_src(n))
-               for n, isd in _listing(d))
+
+    只判名字，不递归；判据本体在 `_is_outfit_names`（本函数只管取目录清单）。
+    """
+    return _is_outfit_names([n for n, isd in _listing(d) if isd])
 
 
 def _has_mesh_dirs(d: Path, ext: str, files: list | None = None) -> list:
