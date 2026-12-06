@@ -13,8 +13,8 @@ API（前端/均可直接 fetch）:
   GET  /api/critique      → 锐评结论台账只读视图（轮次/发现/覆盖 + 台账指纹；真源 reports/critique/ledger.json）
                           （196：?view=detail&id=… 取单条详情含结清留痕；无参返回形状同 194）
   POST /api/analyze       → {"path": 绝对路径}   跑 intake 快速层, 返回报告尾部
-  POST /api/verdict       → {"dir","outfit","id":"fv_*","state":"complete|suspect|uncertain","note"}
-                            人工目视三态写回资产根 S5贴图观感.json（旧名兼容；docs/1007；AI 不出观感结论）
+  POST /api/verdict       → {"dir","outfit","id":"fv_*|delight","state":"...","note"}
+                            人工目视三态 / 贴图前决策写回资产根 S5贴图观感.json（旧名兼容；docs/1007）
   POST /api/defect        → {"path": .glb 绝对路径} blender 出 reports/defect/<资产>/defect_<名>.json
   POST /api/defect        → {"path": .glb, "mode":"anim"} 出 reports/defect/<资产>/animdefect_<名>.json
                             （动作逐帧超线边 + 骨归因; 2026-11-29 新增, docs/505）
@@ -330,17 +330,26 @@ def _asset_aux_json(adir, fname):
 # ── S3.5 目视三态写回（R41-F3 / docs/1007 第四步）─────────────────────────
 # 三态是**人的裁定**：AI 只渲图/读快照，按钮由用户点。status 沿用既有词表
 # pass/partial；verdict 保留 complete/suspect/uncertain，别把「有嫌疑」与
-# 「不确定」压成同一个 partial 后无法区分。
+# 「不确定」压成同一个 partial 后无法区分。delight 是贴图前决策（开/关/两版），
+# 单独记 decision，不混进 verdict。
 _S35_VERDICT_STATES = {
     "complete": ("pass", "没问题"),
     "suspect": ("partial", "有嫌疑"),
     "uncertain": ("partial", "不确定"),
 }
+# 贴图前决策：不是目视三态，也不是「待补」检查项。选定即 pass，并单独记 decision。
+_S35_DECISIONS = {
+    "delight": {
+        "on": ("pass", "去光照：开"),
+        "off": ("pass", "去光照：关"),
+        "both": ("pass", "去光照：两版"),
+    },
+}
 
 
 def _s35_apply_verdict(adir, outfit, item_id, state, note=""):
-    """把一条 fv_* 目视三态写回资产根 S5贴图观感.json（旧名 S3.5检查.json 读侧兼容）。
-    返回 (payload, http_status)。只写 fv_* 项——其余停止条件项是清单状态，不是观感裁定。"""
+    """把一条 fv_* 目视三态或贴图前决策写回资产根 S5贴图观感.json（旧名读侧兼容）。
+    返回 (payload, http_status)。fv_* 是观感裁定；delight 是贴图前参数，不走三态。"""
     err = _asset_dir_ok(str(adir or ""))
     if err:
         return {"error": f"非法资产目录名（{err}）"}, 400
@@ -350,10 +359,13 @@ def _s35_apply_verdict(adir, outfit, item_id, state, note=""):
         if err:
             return {"error": err}, 400
     item_id = str(item_id or "").strip()
-    if not re.fullmatch(r"fv_[a-z0-9_]+", item_id):
-        return {"error": "只接受 fv_* 观感项（docs/1007 五项清单）"}, 400
-    if state not in _S35_VERDICT_STATES:
-        return {"error": "state 只支持 " + "/".join(_S35_VERDICT_STATES)}, 400
+    is_fv = bool(re.fullmatch(r"fv_[a-z0-9_]+", item_id))
+    decision_states = _S35_DECISIONS.get(item_id)
+    if not is_fv and not decision_states:
+        return {"error": "id 只接受 fv_* 观感项或 delight（贴图前决策）"}, 400
+    states = _S35_VERDICT_STATES if is_fv else decision_states
+    if state not in states:
+        return {"error": "state 只支持 " + "/".join(states)}, 400
     rec = _status_asset(adir)
     if rec is None:
         return {"error": "status.json 无此资产（先跑 run.py status）"}, 404
@@ -379,22 +391,32 @@ def _s35_apply_verdict(adir, outfit, item_id, state, note=""):
                     if isinstance(c, dict) and c.get("id") == item_id), None)
         if chk is None:
             return {"error": f"{item_id} 不在本表 checks 里（旧版 fourview 汇总项请先拆五项）"}, 404
-        status, label = _S35_VERDICT_STATES[state]
+        status, label = states[state]
         now = datetime.now().astimezone()
         chk["status"] = status
-        chk["verdict"] = state
-        chk["verdict_label"] = label
-        chk["verdict_at"] = now.isoformat(timespec="seconds")
-        chk["verdict_by"] = os.environ.get("USERNAME") or os.environ.get("USER") or "local"
-        if note and str(note).strip():
-            chk["verdict_note"] = str(note).strip()[:500]
+        if is_fv:
+            chk["verdict"] = state
+            chk["verdict_label"] = label
+            chk["verdict_at"] = now.isoformat(timespec="seconds")
+            chk["verdict_by"] = os.environ.get("USERNAME") or os.environ.get("USER") or "local"
+            if note and str(note).strip():
+                chk["verdict_note"] = str(note).strip()[:500]
+            else:
+                chk.pop("verdict_note", None)
         else:
-            chk.pop("verdict_note", None)
+            chk["decision"] = state
+            chk["decision_label"] = label
+            chk["decision_at"] = now.isoformat(timespec="seconds")
+            chk["decision_by"] = os.environ.get("USERNAME") or os.environ.get("USER") or "local"
         cj["updated"] = date.today().isoformat()
         log = cj.setdefault("verdict_log", [])
         if isinstance(log, list):
-            log.append({"id": item_id, "state": state, "at": chk["verdict_at"],
-                        "by": chk["verdict_by"], "note": chk.get("verdict_note") or ""})
+            rec_log = {"id": item_id, "state": state, "at": now.isoformat(timespec="seconds"),
+                       "by": chk.get("decision_by") if not is_fv else chk.get("verdict_by"),
+                       "kind": "verdict" if is_fv else "decision"}
+            if is_fv:
+                rec_log["note"] = chk.get("verdict_note") or ""
+            log.append(rec_log)
             del log[:-100]                       # 只留最近 100 条，防表无限长
         tmp = f"{fp}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}"
         try:
@@ -410,9 +432,15 @@ def _s35_apply_verdict(adir, outfit, item_id, state, note=""):
             return {"error": f"写回失败: {e}"}, 500
         rows = [c for c in cj["checks"] if isinstance(c, dict)]
         passed = sum(1 for c in rows if c.get("status") == "pass")
-        return {"ok": True, "id": item_id, "status": status, "verdict": state,
-                "verdict_label": label, "verdict_note": chk.get("verdict_note") or "",
-                "passed": passed, "total": len(rows), "file": repo_rel(fp)}, 200
+        out = {"ok": True, "id": item_id, "status": status,
+               "kind": "verdict" if is_fv else "decision",
+               "passed": passed, "total": len(rows), "file": repo_rel(fp)}
+        if is_fv:
+            out.update({"verdict": state, "verdict_label": label,
+                        "verdict_note": chk.get("verdict_note") or ""})
+        else:
+            out.update({"decision": state, "decision_label": label})
+        return out, 200
 
 
 def _kind(name):

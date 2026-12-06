@@ -3380,6 +3380,41 @@ class TestViewerPostEndpoints(unittest.TestCase):
             self.assertEqual(code, 409, body)
             self.assertIn("不一致", body["error"])
 
+    def test_s35_delight_decision_writes_back(self):
+        """贴图前决策 delight：开/关/两版写 decision，不混进 fv_* 的 verdict。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            fp = Path(tmp) / "S5贴图观感.json"
+            doc = {"outfit": "居家服", "checks": [{"id": "delight"}, {"id": "fv_art"}]}
+            fp.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+            rec = {"dir": "假资产"}
+
+            def call(payload):
+                with mock.patch.object(viewer_serve, "_status_asset", return_value=rec), \
+                     mock.patch.object(viewer_serve, "_asset_file", return_value=str(fp)):
+                    return self._call("/api/verdict", payload)
+
+            code, body = call({"dir": "假资产", "outfit": "居家服", "id": "delight", "state": "on"})
+            self.assertEqual(code, 200, body)
+            self.assertEqual(body["kind"], "decision")
+            self.assertEqual(body["decision"], "on")
+            self.assertEqual(body["decision_label"], "去光照：开")
+            self.assertEqual((body["passed"], body["total"]), (1, 2))
+
+            after = json.loads(fp.read_text(encoding="utf-8"))
+            chk = next(c for c in after["checks"] if c["id"] == "delight")
+            self.assertEqual(chk["status"], "pass")
+            self.assertEqual(chk["decision"], "on")
+            self.assertNotIn("verdict", chk, "决策不混进三态 verdict")
+            self.assertEqual(after["verdict_log"][-1]["kind"], "decision")
+
+            code, body = call({"dir": "假资产", "outfit": "居家服", "id": "delight", "state": "both"})
+            self.assertEqual(code, 200, body)
+            self.assertEqual(body["decision_label"], "去光照：两版")
+
+            code, body = call({"dir": "假资产", "outfit": "居家服", "id": "delight", "state": "complete"})
+            self.assertEqual(code, 400, body)
+            self.assertIn("state 只支持", body["error"])
+
     def test_ref_art_copies_and_registers(self):
         """参考图登记成功路径：真拷一张图、真改 asset.json 的 refs。
 

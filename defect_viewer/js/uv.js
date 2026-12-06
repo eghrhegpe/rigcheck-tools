@@ -88,16 +88,23 @@ export function createUvPane(ctx) {
     const stem = srcBase.replace(/\.(glb|obj|fbx)$/i, '').toLowerCase();
     // 快照要回答的不只是「过没过」，还有「人为什么这么判」：verdict_label/note/by
     // 由写回端点落盘，这里一并外露，AI 读 snapshot 就不再需要二次解析 S5贴图观感.json。
+    const isDecision = c => String(c?.id || '') === 'delight';
+    const checkLabel = c => isDecision(c) ? '贴图前去光照' : (c.label || c.id);
     publish({ asset: dir, outfit: cj.outfit || null, registered: true,
               updated: cj.updated || null, authoritative_source: src || null,
               authoritative_preview: preview || null,
               observations: obs,
-              checks: list.map(c => ({ id: c.id || null, label: c.label || null,
+              checks: list.map(c => ({ id: c.id || null, label: checkLabel(c),
+                kind: isDecision(c) ? 'decision' : 'check',
                 status: c.status || null, verdict: c.verdict || null,
                 verdict_label: c.verdict_label || null,
                 verdict_at: c.verdict_at || null,
                 verdict_by: c.verdict_by || null,
-                verdict_note: c.verdict_note || null })) });
+                verdict_note: c.verdict_note || null,
+                decision: c.decision || null,
+                decision_label: c.decision_label || null,
+                decision_at: c.decision_at || null,
+                decision_by: c.decision_by || null })) });
     // 交叉验证（锐评 2026-12-04）：人工卡的 status=pass 与本页 GLB 读数互检——
     // 桥卡全 pass 但权威源 stem 在读数表里找不到（没跑过 glb_uv_peek / OBJ 源被 B4 过滤）→ 红条披露。
     // 数值仍以读数表为准，这里只拦「目视清单替代读数闸门」的假绿。
@@ -113,7 +120,24 @@ export function createUvPane(ctx) {
     // docs/1007：贴图观感五项（fv_*）必须逐项问用户、三态记录。按钮只出现在 fv_* 行；
     // 旧版 `fourview` 汇总项不再给按钮——先按 skill 五项拆 id，别用一个笼统勾代替逐项裁定。
     const VOTE = [['complete', '没问题'], ['suspect', '有嫌疑'], ['uncertain', '不确定']];
+    const DECIDE = [
+      ['on', '开', '开：去掉参考图烘焙光，拿干净底色'],
+      ['off', '关', '关：保留参考图光照/渐变'],
+      ['both', '两版', '两版都出：干净底色 + 保留光照'],
+    ];
+    const decisionRow = c => {
+      const cur = c.decision || '';
+      const btns = DECIDE.map(([st, label, tip]) =>
+        `<button type="button" class="s35-vbtn${cur === st ? ' on' : ''}" data-testid="vw-s35-decision"
+          data-id="delight" data-state="${st}" aria-pressed="${cur === st ? 'true' : 'false'}"
+          title="${esc(tip)}">${label}</button>`).join('');
+      const meta = c.decision_at
+        ? `<span class="s35-vmeta">${esc(String(c.decision_at).replace('T', ' ').slice(0, 16))}${c.decision_by ? ' · ' + esc(c.decision_by) : ''}</span>`
+        : '';
+      return `<span class="s35-votes s35-decide" role="group" aria-label="贴图前去光照：开 / 关 / 两版都出">${btns}${meta}</span>`;
+    };
     const voteRow = c => {
+      if (isDecision(c)) return decisionRow(c);
       if (!/^fv_/.test(String(c.id || ''))) {
         return c.id === 'fourview'
           ? `<span class="s35-vmeta">旧版汇总项——按 skill 五项拆成 fv_* id 后逐项判定（docs/1007）</span>` : '';
@@ -181,18 +205,21 @@ export function createUvPane(ctx) {
         <div class="s35-obs-list">${items}</div></div>`;
     })();
     const STATE = { pass: '已通过', partial: '部分完成', missing: '待补', na: '不适用' };
-    const rows = list.map(c => `<div class="s35-row" data-testid="vw-s35-row" data-check="${esc(c.id || '')}">
+    const stateLabel = c => isDecision(c)
+      ? (c.status === 'pass' ? '已定' : '未定')
+      : (STATE[c.status] || '待补');
+    const rows = list.map(c => `<div class="s35-row" data-testid="vw-s35-row" data-check="${esc(c.id || '')}" data-kind="${isDecision(c) ? 'decision' : 'check'}">
       <span class="s35-st ${esc(c.status || 'missing')}">${MARK[c.status] || '!'}</span>
-      <span class="s35-body"><b>${esc(c.label || c.id)}</b>
-        <span class="s35-state ${esc(c.status || 'missing')}">${STATE[c.status] || '待补'}</span>
+      <span class="s35-body"><b>${esc(checkLabel(c))}</b>
+        <span class="s35-state ${esc(c.status || 'missing')}">${stateLabel(c)}</span>
         ${voteRow(c)}
         <details class="s35-more"><summary>详情${c.how ? '与补法' : ''}</summary>
           <p>${esc(c.detail || '—')}</p>${c.how ? `<p>补法：${esc(c.how)}</p>` : ''}</details>
       </span></div>`).join('');
     return {
-      label: `${passed}/${list.length} 已通过`,
+      label: `${passed}/${list.length} 已确认`,
       html: `<section class="s35-bridge" data-testid="vw-s35-bridge">
-      <h4>贴图前检查 · ${passed}/${list.length} 已通过
+      <h4>贴图前检查 · ${passed}/${list.length} 已确认
         <span class="uv-stage-tag st-s35" data-testid="vw-uv-stage-s35">UV→贴图 桥接</span>
         <span class="s35-note">逐项确认后再进贴图；五项观感在行内点三态。</span></h4>
       ${obsBlock}
@@ -406,7 +433,7 @@ export function createUvPane(ctx) {
     const nArea = scopeRows(uv.area_budgets || [], outfit).rows.length;
     const nVer = scopeRows((uv.reports || []).filter(x => uvReadKind(x) === 'threeq'), outfit).rows.length;
     const s35Txt = s35?.label || '未登记';
-    const m = /^(\d+)\/(\d+) 已通过$/.exec(s35Txt);
+    const m = /^(\d+)\/(\d+) 已确认$/.exec(s35Txt);
     const cls = !m ? 'off' : (m[1] === m[2] ? 'ok' : 'warn');
     const s35Disp = m ? `${m[1]}/${m[2]} 项已过` : s35Txt;
     return `<div class="uv-resbar" data-testid="vw-uv-resource-bar">
@@ -703,6 +730,28 @@ export function createUvPane(ctx) {
           renderUVPane();
         } catch (e) {
           vlog('S3.5 判定写回失败：' + (e?.message || e), false);
+          if (grp) grp.querySelectorAll('button').forEach(x => { x.disabled = false; });
+        }
+      };
+    });
+    // 贴图前决策（delight）：开 / 关 / 两版。与目视三态分开，不弹备注 prompt。
+    bridge.querySelectorAll('[data-testid="vw-s35-decision"]').forEach(b => {
+      b.onclick = async () => {
+        const id = b.dataset.id, state = b.dataset.state;
+        const grp = b.closest('.s35-votes');
+        if (grp) grp.querySelectorAll('button').forEach(x => { x.disabled = true; });
+        try {
+          const r = await fetch('/api/verdict', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ dir, outfit: ctx.curOutfit() || '', id, state })
+          });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok || !j.ok) throw new Error(j.error || ('HTTP ' + r.status));
+          vlog(`S3.5 ${j.decision_label || state}（${j.passed}/${j.total} 已确认）`, true);
+          cacheDel('s35', dir);
+          renderUVPane();
+        } catch (e) {
+          vlog('S3.5 决策写回失败：' + (e?.message || e), false);
           if (grp) grp.querySelectorAll('button').forEach(x => { x.disabled = false; });
         }
       };

@@ -985,6 +985,7 @@
   .s35-vbtn.on[data-state="complete"] { background:#123d2a; border-color:#2c8b5b; color:#49d18a; }
   .s35-vbtn.on[data-state="suspect"] { background:#3d2b12; border-color:#8b6a2c; color:#ffb347; }
   .s35-vbtn.on[data-state="uncertain"] { background:#24303d; border-color:#4c6a86; color:#9fc0e8; }
+  .s35-decide .s35-vbtn.on { background:#123d2a; border-color:#2c8b5b; color:#49d18a; }
   .s35-vmeta { font-size:10px; color:var(--dim); margin-left:2px; }
   /* 贴图页（docs/210）：槽位齐不齐的明细 chip + 逐材质行。复用 .uv-q/.uv-verdict/.uv-chip/.uv-tbl。 */
   .tex-mat { margin-top:8px; font-size:11px; color:var(--tx); display:flex; gap:8px; align-items:center; flex-wrap:wrap; }

@@ -96,6 +96,9 @@ const eq = (actual, want, label) => {
   ok(src.includes('dataset.obsNote'), '预填备注只写 row dataset，不直接写 verdict');
   ok(src.includes('observations: obs'), 'snapshot 外露 observations');
   ok(!src.includes('data-obs-state'), '观察不带三态 state（不伪装成裁定）');
+  ok(src.includes("['complete', '没问题']"), '三态首项是“没问题”不是“完整”');
+  ok(src.includes('data-testid="vw-s35-decision"'), '贴图前决策有独立按钮');
+  ok(src.includes("['on', '开'"), '去光照决策提供开/关/两版');
 }
 
 console.log(`\n${pass} 通过 / ${fail} 失败`);
