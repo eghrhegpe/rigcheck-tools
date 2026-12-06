@@ -277,8 +277,12 @@ window.addEventListener("error", function (ev) {
           <div class="uv3d-bar">
             <b id="anim3dName">—</b><span id="anim3dMeta" class="uv3d-meta"></span>
             <span class="uv3d-spacer"></span>
-            <button type="button" id="anim3dHeat" data-testid="vw-anim-3d-heat" title="按逐帧最坏边长增量看形变热力">热力</button>
-            <button type="button" id="anim3dClay" data-testid="vw-anim-3d-clay" title="素模看几何与超线边">素模</button>
+            <span class="uv3d-modes" role="radiogroup" aria-label="动作 3D 模式">
+              <label id="anim3dHeat" data-testid="vw-anim-3d-heat" title="按逐帧最坏边长增量看形变热力">
+                <input type="radio" name="anim3dMode" value="heat"><span>热力</span></label>
+              <label id="anim3dClay" data-testid="vw-anim-3d-clay" title="素模看几何与超线边">
+                <input type="radio" name="anim3dMode" value="clay"><span>素模</span></label>
+            </span>
             <button type="button" id="anim3dClose" data-testid="vw-anim-3d-close" title="收起 3D，归还单例视口">收起 ✕</button>
           </div>
         </div>

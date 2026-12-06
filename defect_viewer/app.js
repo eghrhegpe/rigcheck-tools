@@ -621,9 +621,13 @@ function setDMode(mode, quiet = false) {
     const lb = r.closest('label');
     if (lb) lb.classList.toggle('on', on);
   });
-  // P2：动作页就地 3D 的两个按钮与形变页 dmode 同一状态，别两处显示不一致。
-  $('anim3dHeat')?.classList.toggle('on', mode === 'heat');
-  $('anim3dClay')?.classList.toggle('on', mode === 'clay');
+  // P2：动作页就地 3D 的模式组与形变页 dmode 同一状态，别两处显示不一致；
+  // 12-06：从两个 button 收成原生 radio，与白模/UV 预览同语义。
+  document.querySelectorAll('input[name="anim3dMode"]').forEach(r => {
+    const on = r.value === mode;
+    r.checked = on;
+    r.closest('label')?.classList.toggle('on', on);
+  });
   applySurface();
   renderDefLegend();
   if (!quiet) syncUrl();
@@ -4041,8 +4045,8 @@ pageTabs.wire();      // 12-04：标题栏页内 tab 方向键漫游（素材页
   }
   const anClose = $('anim3dClose');
   if (anClose) anClose.onclick = () => { releaseViewport(); requestAnimationFrame(resize); };
-  if ($('anim3dHeat')) $('anim3dHeat').onclick = () => setDMode('heat');
-  if ($('anim3dClay')) $('anim3dClay').onclick = () => setDMode('clay');
+  // radio 的 onchange 负责点击/方向键；label 不再挂 onclick，避免一次点击走两遍 setDMode
+  document.querySelectorAll('input[name="anim3dMode"]').forEach(r => r.onchange = () => setDMode(r.value));
 })();
 setDefectTab(dTab);
 renderSourcesHook();   // 首屏的 renderSources 跑在 loadJson 之前，DATA/归属注记要按真数据重画一次（R13-F7）
