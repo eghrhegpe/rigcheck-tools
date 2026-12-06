@@ -960,6 +960,19 @@ let setAsset = () => {}, gotoDefect = () => {}, openRefImg = () => {}, postPath 
 let renderUVPane, renderTexturePane;
 let refreshStatHook = null;   // 模块级写操作（立绘晋升）回调 apiOK 块里的重渲染
 let renderSourcesHook = () => {};   // 同上：renderSources 定义在 if (apiOK) {} 块里，块作用域，模块级 switchData 够不着
+let _statusPollTimer = 0, _statusPollTries = 0;
+function scheduleStatusPoll() {
+  if (_statusPollTimer || !refreshStatHook || _statusPollTries >= 8) return;
+  _statusPollTimer = setTimeout(async () => {
+    _statusPollTimer = 0;
+    _statusPollTries++;
+    try { await refreshStatHook({ force: false, poll: true }); }
+    catch (e) { console.warn('[viewer] status poll failed', e); }
+  }, 1200);
+}
+function cancelStatusPoll() {
+  if (_statusPollTimer) { clearTimeout(_statusPollTimer); _statusPollTimer = 0; }
+}
 function emitStateHook() {}
 
 let _svcMeta = '';
@@ -2041,7 +2054,9 @@ if (apiOK) {
       (tallyTxt ? ` <span style="color:var(--dim);font-size:11px">（${esc(tallyTxt)}，明细见卡片报警条 / run.py status）</span>` : '') +
       ` ｜ status.json ${esc(stat.generated)}` +
       (v && v.sha !== undefined ? ` ｜ 服务 ${esc(v.sha)}` : '') +
+      (stat.status_refreshing ? '<br><span class="warn">⏳ status 已过期，后台刷新中；当前先显示旧读数，完成后自动更新</span>' : '') +
       (stat.status_stale ? '<br><span class="warn">⚠ 本轮 status 刷新失败/超时，下面全是旧读数（手动跑 python _rigcheck\\run.py status 看原因）</span>' : '') +
+      (stat.status_refresh_error ? `<br><span class="warn">⚠ ${esc(stat.status_refresh_error)}</span>` : '') +
       ((stat.md_dangling || []).length
         ? `<br><span class="warn">⚠ 文档悬空引用 ${stat.md_dangling.length} 处（run.py status 可看明细）</span>` : '');
     const cardOf = a => {
@@ -2239,30 +2254,48 @@ if (apiOK) {
     $('btnQuick').click();
   };
 
-  async function refreshStat() {
-    $('btnRailRefresh').disabled = true;
-    $('btnRailRefresh').textContent = '⟳…';
+  async function refreshStat(opts = {}) {
+    const poll = !!opts.poll;
+    const force = opts.force !== false;
+    if (!poll) {
+      cancelStatusPoll();
+      _statusPollTries = 0;
+      $('btnRailRefresh').disabled = true;
+      $('btnRailRefresh').textContent = '⟳…';
+    }
     try {
-      stat = await fetchJson('/api/status?force=1', { timeout: 20000 });
+      const url = '/api/status' + (force ? '?force=1' : '');
+      stat = await fetchJson(url, { timeout: poll ? 12000 : 20000 });
+      // 过期 status 的后台刷新：先保留旧读数，轮询到新文件再重铺。
+      if (stat?.status_refreshing) {
+        renderOverview();
+        scheduleStatusPoll();
+        return;
+      }
       await metasFresh();
-      clearCaches();
-      if (ledSec === 'crit' || curTab === 'ledger') critPanel.resetCrit();
+      if (!poll) clearCaches();
+      if (!poll && (ledSec === 'crit' || curTab === 'ledger')) critPanel.resetCrit();
       const g0 = gate;
       recomputeGate();
-      renderSources(); renderOverview(); loadIntake();
+      renderSources(); renderOverview();
+      if (!poll) loadIntake();
       if (g0 !== gate) applyData();   // 只有阈值真变了才重铺热力色/姿态列表（省一次数 MB 重建）
       renderStats();
       if (curTab !== 'defect') TABFN[curTab]?.();
-      if (curTab === 'ledger' && ledSec === 'crit') await critFetch(true);
+      if (!poll && curTab === 'ledger' && ledSec === 'crit') await critFetch(true);
+      _statusPollTries = 0;
       emitState();
     } catch (e) {
       $('astatus').textContent = '⚠ 刷新失败：' + e;
+      if (poll) scheduleStatusPoll();
     } finally {
-      $('btnRailRefresh').disabled = false;
-      $('btnRailRefresh').textContent = '⟳';
+      if (!poll) {
+        $('btnRailRefresh').disabled = false;
+        $('btnRailRefresh').textContent = '⟳';
+      }
     }
   }
-  $('btnRailRefresh').onclick = refreshStat;
+  $('btnRailRefresh').onclick = () => refreshStat();
   const newForm = $('newForm');
   $('btnNew').onclick = () => {
     const open = newForm.style.display !== 'block';
@@ -3517,6 +3550,7 @@ const _renderLoop = () => {
 };
 // 有渲染器才起循环；没有就只跑看板。
 if (renderer) renderer.setAnimationLoop(_renderLoop);
+if (stat?.status_refreshing) scheduleStatusPoll();
 window.__viewerReady = true;
 emitState();
 console.log('[viewer] defect data:', DATA, (D.poses?.length || 0) + ' poses');   // 整包 D 数 MB，别灌控制台

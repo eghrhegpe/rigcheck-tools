@@ -3135,7 +3135,8 @@ class TestViewerSwitchRaceGuard(unittest.TestCase):
             "fetchJson('/api/datasources', { timeout: 12000 })",
             "fetchJson(url, { timeout: 20000 })",
             "fetchJson('/api/partmap?dir=",
-            "fetchJson('/api/status?force=1', { timeout: 20000 })",
+            "const url = '/api/status' + (force ? '?force=1' : '')",
+            "timeout: poll ? 12000 : 20000",
         ):
             self.assertIn(needle, app)
         self.assertIn("fetchJson(url, { timeout: 15000 })", cache)
@@ -5346,6 +5347,93 @@ class TestViewerPayloadPerf(unittest.TestCase):
         self.assertIn("if (v && !v.error) cacheSet('texture', dir, v)", tex_js,
                       "贴图接口错误不能写回缓存")
         self.assertIn("--uvmap", uv_js, "岛分色图缺失时页面必须给出重出命令")
+
+
+class TestStatusRefreshSWR(unittest.TestCase):
+    """status 过期时先回旧文件、后台只刷一次（docs/1058）。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.old_reports = viewer_serve.REPORTS
+        self.reports = Path(self.tmp.name) / "reports"
+        self.reports.mkdir()
+        viewer_serve.REPORTS = str(self.reports)
+        self.sp = self.reports / "status.json"
+        self.sp.write_text(json.dumps({"generated": "old", "assets": []}, ensure_ascii=False), encoding="utf-8")
+        old = time.time() - 120
+        os.utime(self.sp, (old, old))
+        with viewer_serve._STATUS_BG_LOCK:
+            viewer_serve._STATUS_BG_RUNNING = False
+            viewer_serve._STATUS_BG_FAIL_AT = 0.0
+            viewer_serve._STATUS_BG_FAIL_MSG = ""
+
+    def tearDown(self):
+        viewer_serve.REPORTS = self.old_reports
+        with viewer_serve._STATUS_BG_LOCK:
+            viewer_serve._STATUS_BG_RUNNING = False
+            viewer_serve._STATUS_BG_FAIL_AT = 0.0
+            viewer_serve._STATUS_BG_FAIL_MSG = ""
+        self.tmp.cleanup()
+
+    def test_stale_file_is_not_fresh(self):
+        self.assertFalse(viewer_serve._status_is_fresh(str(self.sp)))
+
+    def test_concurrent_stale_requests_start_one_refresh(self):
+        calls = []
+        lock = threading.Lock()
+
+        def fake_run(cmd, timeout):
+            with lock:
+                calls.append(1)
+            time.sleep(0.2)
+            self.sp.write_text(json.dumps({"generated": "new", "assets": []},
+                                          ensure_ascii=False), encoding="utf-8")
+            return mock.Mock(returncode=0)
+
+        with mock.patch.object(viewer_serve, "_run", side_effect=fake_run):
+            ts = [threading.Thread(target=viewer_serve._start_status_refresh) for _ in range(8)]
+            for t in ts:
+                t.start()
+            for t in ts:
+                t.join()
+            deadline = time.time() + 3
+            while time.time() < deadline:
+                running, _ = viewer_serve._status_refresh_state()
+                if not running:
+                    break
+                time.sleep(0.02)
+
+        self.assertEqual(len(calls), 1, "过期 status 的并发请求只应启动一次后台刷新")
+        self.assertTrue(viewer_serve._status_is_fresh(str(self.sp)))
+        self.assertFalse(viewer_serve._status_refresh_state()[0])
+
+    def test_failed_refresh_sets_cooldown(self):
+        calls = []
+
+        def bad_run(cmd, timeout):
+            calls.append(1)
+            raise RuntimeError("boom")
+
+        with mock.patch.object(viewer_serve, "_run", side_effect=bad_run):
+            self.assertTrue(viewer_serve._start_status_refresh())
+            deadline = time.time() + 2
+            while time.time() < deadline:
+                running, _ = viewer_serve._status_refresh_state()
+                if not running:
+                    break
+                time.sleep(0.02)
+            self.assertFalse(viewer_serve._start_status_refresh())
+        self.assertEqual(len(calls), 1, "失败冷却期内不应反复拉子进程")
+        self.assertIn("RuntimeError", viewer_serve._status_refresh_state()[1])
+
+
+    def test_frontend_polls_status_refreshing(self):
+        """status 只回旧读数时，前端必须轮询并在完成后重铺，不能停在旧资产表。"""
+        src = (HERE / "defect_viewer" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("status_refreshing", src)
+        self.assertIn("status_refresh_error", src)
+        self.assertIn("function scheduleStatusPoll()", src)
+        self.assertIn("refreshStatHook({ force: false, poll: true })", src)
 
 
 class TestCIGateRunsAllTests(unittest.TestCase):

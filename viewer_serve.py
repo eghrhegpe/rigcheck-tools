@@ -74,6 +74,11 @@ def _refresh_failed(rc: int) -> bool:
 
 
 _STATUS_LOCK = threading.Lock()     # run.py status 会写 status.json, 并发请求串行化
+_STATUS_BG_LOCK = threading.Lock()  # 过期 status 的后台刷新状态（只合并，不阻塞读请求）
+_STATUS_BG_RUNNING = False
+_STATUS_BG_FAIL_AT = 0.0
+_STATUS_BG_FAIL_MSG = ""
+_STATUS_BG_FAIL_COOLDOWN = 30       # 后台刷新失败后 30s 内不反复拉子进程
 _DEFECT_LOCK = threading.Lock()     # 同理, defect_<stem>.json
 _NEW_ASSET_LOCK = threading.Lock()  # new_asset.py 幂等拒绝（已存在→exit）+ status 刷新，并发建同名需串行（E7/P3）
 _RENDER_LOCK = threading.Lock()     # part_color 按需渲图（151）：同机 blender -b 并发会抢 GPU/内存，串行
@@ -765,6 +770,91 @@ def _invalidate_status_derived():
     """status.json 被重写后，所有「由它派生」的缓存必须一起失效（2026-12-01 刷新审计）。"""
     _DIRS_CACHE[:] = []
     _INTAKE_CACHE.clear()
+
+
+def _status_is_fresh(sp, ttl=60):
+    """status.json 存在且在 ttl 内；读不到一律当过期。"""
+    try:
+        return os.path.isfile(sp) and (time.time() - os.path.getmtime(sp) < ttl)
+    except OSError:
+        return False
+
+
+def _status_refresh_state():
+    """返回 (background_running, recent_failure_message)；失败冷却后 message 为空。"""
+    now = time.time()
+    with _STATUS_BG_LOCK:
+        msg = ""
+        if _STATUS_BG_FAIL_MSG and now - _STATUS_BG_FAIL_AT < _STATUS_BG_FAIL_COOLDOWN:
+            msg = _STATUS_BG_FAIL_MSG
+        return bool(_STATUS_BG_RUNNING), msg
+
+
+def _clear_status_refresh_failure():
+    """同步 force 刷新成功后，清掉后台失败冷却，避免下一次过期请求被旧失败挡住。"""
+    global _STATUS_BG_FAIL_AT, _STATUS_BG_FAIL_MSG
+    with _STATUS_BG_LOCK:
+        _STATUS_BG_FAIL_AT = 0.0
+        _STATUS_BG_FAIL_MSG = ""
+
+
+def _status_refresh_worker():
+    """后台跑一次 run.py status；失败要留原因，成功后清失败态。"""
+    global _STATUS_BG_RUNNING, _STATUS_BG_FAIL_AT, _STATUS_BG_FAIL_MSG
+    sp = os.path.join(REPORTS, "status.json")
+    failure = ""
+    try:
+        with _STATUS_LOCK:
+            if _status_is_fresh(sp):     # 等锁期间别的刷新已经完成，别重复跑
+                return
+            try:
+                st_run = _run([PY, os.path.join(HERE, "run.py"), "status"], 120)
+                if _refresh_failed(st_run.returncode):
+                    failure = f"run.py status rc={st_run.returncode}"
+                    _oplog("status bg refresh rc=%d — 回旧读数(stale)", st_run.returncode)
+                elif st_run.returncode == 1:
+                    _oplog("status bg refresh rc=1（有红资产）— 读数已刷新，非失败")
+                if not failure and not _status_is_fresh(sp):
+                    failure = "run.py status 返回成功但 status.json 未更新"
+                    _oplog("status bg refresh rc=%d 但 status.json 未更新 — 回旧读数(stale)",
+                           st_run.returncode)
+            except subprocess.TimeoutExpired:
+                failure = "run.py status 超时(>120s)"
+                _oplog("status bg refresh TIMEOUT >120s — 回旧读数(stale)")
+            except Exception as e:       # noqa: BLE001 - 后台线程异常不能静默
+                failure = f"{type(e).__name__}: {e}"
+                _oplog("status bg refresh ERROR %s", failure)
+            _invalidate_status_derived()
+    finally:
+        with _STATUS_BG_LOCK:
+            _STATUS_BG_RUNNING = False
+            if failure:
+                _STATUS_BG_FAIL_AT = time.time()
+                _STATUS_BG_FAIL_MSG = failure[:300]
+            else:
+                _STATUS_BG_FAIL_AT = 0.0
+                _STATUS_BG_FAIL_MSG = ""
+
+
+def _start_status_refresh():
+    """过期时启动唯一后台刷新；已在跑或处于失败冷却期则返回 False。"""
+    global _STATUS_BG_RUNNING, _STATUS_BG_FAIL_AT, _STATUS_BG_FAIL_MSG
+    now = time.time()
+    with _STATUS_BG_LOCK:
+        if _STATUS_BG_RUNNING:
+            return False
+        if _STATUS_BG_FAIL_MSG and now - _STATUS_BG_FAIL_AT < _STATUS_BG_FAIL_COOLDOWN:
+            return False
+        _STATUS_BG_RUNNING = True
+    try:
+        threading.Thread(target=_status_refresh_worker, daemon=True, name="status-refresh").start()
+    except Exception as e:             # noqa: BLE001 - 线程起不来也要把状态清掉
+        with _STATUS_BG_LOCK:
+            _STATUS_BG_RUNNING = False
+            _STATUS_BG_FAIL_AT = time.time()
+            _STATUS_BG_FAIL_MSG = f"后台刷新线程启动失败: {e}"[:300]
+        return False
+    return True
 
 
 def _asset_of(fp):
@@ -2145,14 +2235,16 @@ class Handler(SimpleHTTPRequestHandler):
             qs = urlparse(self.path).query
             force = "force=1" in qs
             sp = os.path.join(REPORTS, "status.json")
-
-            def _fresh():
-                return os.path.isfile(sp) and (time.time() - os.path.getmtime(sp) < 60)
-
+            has_status = os.path.isfile(sp)
             d_stale = False
-            if force or not _fresh():
+            refreshing = False
+            refresh_error = ""
+
+            # 有旧 status.json 时先回旧读数、后台刷新；首次没有 status.json 或显式 force
+            # 仍走同步路径（此时没有可安全返回的 stale 数据）。
+            if force or not has_status:
                 with _STATUS_LOCK:
-                    if force or not _fresh():
+                    if force or not _status_is_fresh(sp):
                         try:
                             st_run = _run([PY, os.path.join(HERE, "run.py"), "status"], 120)
                             d_stale = _refresh_failed(st_run.returncode)
@@ -2163,13 +2255,26 @@ class Handler(SimpleHTTPRequestHandler):
                         except subprocess.TimeoutExpired:
                             d_stale = True
                             _oplog("status refresh TIMEOUT >120s — 回旧读数(stale)")
+                        if not d_stale:
+                            _clear_status_refresh_failure()
                         _invalidate_status_derived()
+            elif not _status_is_fresh(sp):
+                refreshing = _start_status_refresh()
+                running, failure = _status_refresh_state()
+                refreshing = refreshing or running
+                if not refreshing:
+                    refresh_error = failure or "后台刷新尚未启动"
+                    d_stale = True
             try:
                 d = _load_json_checked(sp)
             except Exception as e:
                 return self._json({"error": f"status.json 不可用: {e}"}, 500)
             if d_stale:
                 d["status_stale"] = True
+            if refreshing:
+                d["status_refreshing"] = True
+            if refresh_error:
+                d["status_refresh_error"] = refresh_error
             d["shots_dirs"] = [os.path.basename(x) for x in glob.glob(os.path.join(REPORTS, "shots_*"))]
             d["md_dangling"] = d.get("md_dangling") or []
             d["viewer"] = {"sha": VIEWER_SHA, "started": VIEWER_STARTED, "port": self.server.server_address[1]}
