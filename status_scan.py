@@ -586,6 +586,43 @@ def _resolve_ptr(root: Path, d: Path, raw: str, bind_root: Path | None = None,
     return repo_rel(str(hit or miss)), hit
 
 
+def final_texture_source(obj_path: str | Path) -> Path | None:
+    """智能网格白模 → 同服装「贴图生成*」里同 stem 前缀的最终件（只读，不猜服装）。
+
+    2026-12-06 用户现象：账本 files.gen_obj 还指智能网格 v4，AI 按惯性拿旧 Tripo
+    动作件开绑；同目录的贴图生成（2Kpbr）里已有带 UV/PBR 的最终 obj。这里只做
+    机械判定：路径含 `智能网格`，就在它所在的生成源目录下找 `贴图生成*`，要求
+    候选 stem 以白模 stem 开头（`...-v4` → `...-v4_2K`），避免把旧「居家服」
+    4Kpbr 当私服最终源。没有候选返回 None，不凭文件名猜。
+    """
+    p = Path(obj_path)
+    parts = p.parts
+    if "智能网格" not in parts:
+        return None
+    i = parts.index("智能网格")
+    if i == 0:
+        return None
+    base = Path(*parts[:i])
+    if not base.is_dir():
+        return None
+    stem = p.stem
+    hits: list[Path] = []
+    try:
+        dirs = sorted(x for x in base.glob("贴图生成*") if x.is_dir())
+    except OSError:
+        return None
+    for d in dirs:
+        for ext in ("*.obj", "*.glb"):
+            for f in d.rglob(ext):
+                # 同版前缀：v4 / v4_2K / v4-uv；不匹配居家服-v4_4K 这类异服装件。
+                if f.stem.startswith(stem) or stem in f.stem:
+                    hits.append(f)
+    if not hits:
+        return None
+    # OBJ 优先（gen_obj 消费方），同后缀取短名（少 hash/副本）
+    return sorted(hits, key=lambda x: (x.suffix.lower() != ".obj", len(x.stem), str(x)))[0]
+
+
 def _index_binding(bind_root: Path | None) -> dict:
     """绑定区索引 {文件名: [绝对 Path,...]}，只收**交付目录里**的文件（深度 ≤4）。
 
@@ -939,6 +976,13 @@ def _collect_ledger(ctx):
             ent["exists"] = True
             ent["mb"] = round(hit.stat().st_size / 1048576, 1)
             ent["mtime"] = _mt(hit).isoformat(timespec="seconds")
+            if key == "gen_obj":
+                alt = final_texture_source(hit)
+                if alt is not None:
+                    flag("yellow", "GEN_PTR_STALE",
+                         f"files.gen_obj 仍指智能网格白模 → {ent['path']}；"
+                         f"同服装已有贴图生成最终源 → {repo_rel(str(alt))}。"
+                         "先改 gen_obj 再开绑/重导，别按目录惯性拿旧件")
         else:
             ent["exists"] = False
             flag("red", "GEN_SRC_MISSING",

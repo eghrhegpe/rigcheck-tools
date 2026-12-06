@@ -1065,6 +1065,9 @@ def cmd_brief(a) -> int:
     if _st or _ost:
         parts = [f"主服装={_st or '未固化'}"] + [f"{k}={v or '未固化'}" for k, v in sorted(_ost.items())]
         print("阶段台账: " + " | ".join(parts) + "（files.stage / files.outfits.<服装>.stage，1005 §七之二）")
+    _gen = (rec.get("files") or {}).get("gen_obj") or {}
+    if _gen.get("path"):
+        print(f"生成源: {str(_gen['path']).replace(chr(92), '/')}（files.gen_obj）")
     chain = " → ".join(f"{v['name']}(S{v['stage']})" for v in rec.get("versions") or [])
     if chain:
         print("版本链: " + chain)

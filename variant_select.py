@@ -140,7 +140,7 @@ def uv_islands_of(udir: Path, read_stem: str, src_path=None):
 
 
 def registered_baseline(root: Path, adir: str) -> str:
-    """asset.json 已登记的基准版 stem（files.gen_fbx 的文件名）；无指针返回 ''。"""
+    """asset.json 已登记的基准版 stem（files.gen_obj 优先，旧账回落 gen_fbx）；无指针返回 ''。"""
     ad = root / adir
     p = ledger_path(ad, auto_bind_root(root))   # 账本可能在 dist（2026-12-03）
     if not p.is_file():
@@ -149,7 +149,8 @@ def registered_baseline(root: Path, adir: str) -> str:
         f = (json.loads(p.read_text(encoding="utf-8")).get("files") or {})
     except Exception:
         return ""
-    gen = f.get("gen_fbx") or f.get("gen_obj") or ""
+    # 2026-12-06：gen_obj 是最终几何源；gen_fbx 可能还指智能网格旧动作件，不能优先。
+    gen = f.get("gen_obj") or f.get("gen_fbx") or ""
     # 存量 asset.json 的 gen_* 是路径字符串，新写法可能包一层 {path:...}（两种都认）
     path = gen.get("path") if isinstance(gen, dict) else gen
     return os.path.splitext(os.path.basename(str(path or "")))[0]
