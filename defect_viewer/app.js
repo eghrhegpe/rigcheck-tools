@@ -185,8 +185,8 @@ async function openUVDensityPreview() {
   if (!uvObj) { toast('当前服装/生成源下没有智能 UV 件（目录名需含「智能UV」或 OBJ 名含 uv）'); return; }
   if (curTab !== 'uv') showPane('uv');
   setPageTab('read');   // 宿主在判读 tab；从别的 tab 调入口也要先回到这里
-  await switchData(`/api/obj-three?dir=${encodeURIComponent(dir)}&obj=${encodeURIComponent(uvObj.name)}`);
-  if (!isCurrent()) return;
+  const ok = await switchData(`/api/obj-three?dir=${encodeURIComponent(dir)}&obj=${encodeURIComponent(uvObj.name)}`);
+  if (!ok || !isCurrent()) return;
   if (D.load_error) { toast('这件 3D 读数加载失败：' + D.load_error); return; }
   if (!borrowViewport($('uv3dHost'), 'uv')) { toast('3D 视口被其他预览占用，先收起再试'); return; }
   const nm = $('uv3dName'), mt = $('uv3dMeta');
@@ -244,8 +244,8 @@ async function openArea3DPreview(rec, focusShell = null) {
   if (!v) return;
   if (curTab !== 'uv') showPane('uv');
   setPageTab('area');
-  await switchData(`/api/area3d?dir=${encodeURIComponent(dir)}&obj=${encodeURIComponent(v.name)}`, { force: true });
-  if (!isCurrent()) return;
+  const ok = await switchData(`/api/area3d?dir=${encodeURIComponent(dir)}&obj=${encodeURIComponent(v.name)}`, { force: true });
+  if (!ok || !isCurrent()) return;
   if (!borrowViewport($('uvArea3dHost'), 'uv')) return;
   setVMode('clay', true);   // 壳色走 area3d 自己的 attr，不继承上一眼 UV 密度的模式/按钮高亮
   const nm = $('uvArea3dName'), mt = $('uvArea3dMeta');
@@ -279,8 +279,8 @@ async function openAnim3D(f, dir) {
     toast(`这份逐帧读数属于「${srcMeta.outfit}」，当前看「${curOutfit}」——已挡下`);
     return;
   }
-  await switchData(f, { force: true });   // 不传 tab：留在动作页
-  if (!isCurrent()) return;
+  const ok = await switchData(f, { force: true });   // 不传 tab：留在动作页
+  if (!ok || !isCurrent()) return;
   dTab = '3d';
   setDefectTab('3d');                    // 铺形变图层 + 姿态叠加（视口稍后搬走）
   if (!borrowViewport($('anim3dHost'), 'anim')) return;
@@ -361,8 +361,8 @@ async function openVariant3D(obj, dir) {
   _vModeByStage.variant = want;
   vMode = want;
   syncVariantFocus(obj);   // 显示哪版就选中哪版：三处高亮统一由这里兜底（含首次进 3D 时 chip 未定的情形）
-  await switchData(`/api/obj-three?dir=${encodeURIComponent(dir)}&obj=${encodeURIComponent(obj)}`);
-  if (!isCurrent()) return;
+  const ok = await switchData(`/api/obj-three?dir=${encodeURIComponent(dir)}&obj=${encodeURIComponent(obj)}`);
+  if (!ok || !isCurrent()) return;
   if (!borrow3DToVariant()) return;
   setVMode(want);   // 从 UV 预览回来：恢复白模自己的模式，别把 UV 密度带进来（非 quiet：顺手把 URL 的 vmode 清掉）
   const pm = await partmap(dir);
@@ -2936,16 +2936,16 @@ async function switchData(url, opts = {}) {
   try {
   if (opts.fresh) {   // 刚跑完 defect 导出：新文件要先进数据源，否则下拉与归属都对不上
     await metasFresh();
-    if (seq !== _switchSeq) return;
+    if (seq !== _switchSeq) return false;
     cacheDel('defect', next);   // R14：同名重导 = 内容已更新，读数缓存必须作废再取
   }
   if (next === DATA && !opts.force) {
     if (opts.tab) showPane(opts.tab);
-    return;
+    return true;
   }
   const ok = await loadJson(next, seq, same ? null : _dataCtrl?.signal);
 // 旧请求晚到就丢弃，避免把 A 的数据画到 B 上。
-  if (seq !== _switchSeq || !ok) return;
+  if (seq !== _switchSeq || !ok) return false;
   DATA = next;
   vlog('switchData.load ' + (next.split('/').pop() || next), !D.load_error, D.load_error);
   recomputeGate();
@@ -2957,10 +2957,12 @@ async function switchData(url, opts = {}) {
   console.log('[viewer] defect data:', DATA, (D.poses?.length || 0) + ' poses');   // 整包 D 数 MB，别灌控制台
   emitState();
   vlog('switchData.done tab=' + (opts.tab || curTab), true);
+  return true;
   } catch (e) {
-    if (seq !== _switchSeq) return;
+    if (seq !== _switchSeq) return false;
     vlog('switchData FAILED at ' + (DATA || next), false, e);
     if (opts.tab && !D.load_error) { try { showPane(opts.tab); } catch (_) {} }
+    return false;
   }
 }
 
