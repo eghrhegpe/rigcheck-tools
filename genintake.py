@@ -38,6 +38,7 @@ ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 
 import rigcheck_util  # noqa: E402  （UTF-8 stdio 兜底，GBK 管道防崩）
+import slots  # noqa: E402  槽位名单单一事实源（服装层判定与 ref_audit/layout_audit 同口径）
 rigcheck_util.ensure_utf8_stdio()
 
 MESH = (".obj", ".glb")          # 下游工具链直接消费的格式
@@ -417,6 +418,24 @@ def wjson(path, obj):
     path.write_text(json.dumps(obj, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+def _outfit_layers(adir: Path) -> list:
+    """一级目录里含 参考图/生成源/绑定 的服装层（与 ref_audit.is_outfit 同口径）。"""
+    out = []
+    for d in sorted(adir.iterdir()):
+        if not d.is_dir() or d.name.startswith((".", "_")):
+            continue
+        if d.name == slots.REF or d.name.startswith(slots.GEN_SRC) or slots.is_deliver_dir(d.name):
+            continue
+        try:
+            subs = [x.name for x in d.iterdir() if x.is_dir()]
+        except OSError:
+            continue
+        if any(s == slots.REF or s.startswith(slots.GEN_SRC) or slots.is_deliver_dir(s)
+               for s in subs):
+            out.append(d.name)
+    return out
+
+
 def run(a) -> int:
     root = Path(a.root).resolve()
     adir = root / a.asset
@@ -428,6 +447,16 @@ def run(a) -> int:
     if not srcs:
         raise SystemExit("[genintake] --zip 没匹配到任何 zip/模型文件")
     dst = adir / (a.dst or DEFAULT_DST)
+    outfits = _outfit_layers(adir)
+    try:
+        dst_first = dst.relative_to(adir).parts[0] if dst != adir else ""
+    except ValueError:
+        dst_first = ""
+    if outfits and dst_first.startswith(slots.GEN_SRC):
+        raise SystemExit(
+            f"[genintake] 资产已有服装层 {outfits}，生成源不能落资产级（dst={dst_first}/…）："
+            f"归不到服装、layout_audit 判 A2 硬红（docs/753 同族）。\n"
+            f"  改法：--dst \"{outfits[0]}/生成源（tripo3d-p2）/智能网格\"")
     _check_landing(root, dst)  # 写盘前拦：放错仓/被 ignore 立刻退，不留半截字节
     t0 = time.time()
     staged = stage(srcs, dst, bool(getattr(a, "force", False)))
@@ -474,7 +503,8 @@ def run(a) -> int:
     dest = HERE / "reports" / "status.json"
     rigcheck_util.write_json(dest, doc, indent=1)
     rec = next((r for r in doc["assets"] if r["dir"] == a.asset), None)
-    vs = variant_scan.scan_asset(root, rec, True, False) if rec else {}
+    vs = variant_scan.scan_asset(root, rec, True, False,
+                                 tool_root=rigcheck_util.REPO_ROOT) if rec else {}
     print(f"[genintake] 体检 {len(rows)} 件 · 变体契约 parts={vs.get('parts', 0)} diffs={vs.get('diffs', 0)} · {time.time() - t0:.1f}s")
 
     # 可粘贴表（数字全部来自上面的行，别处不再手抄）
