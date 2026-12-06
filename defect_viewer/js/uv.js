@@ -29,6 +29,7 @@ export function createUvPane(ctx) {
   let _uv3d = null, _uv3dCanvas = null, _uv3dCtx = null;
   let _uv2dCanvas = null, _uv2dData = null, _uvIslandTri = null, _uvIslandCount = 0,
       _uvIslandCounts = [], _uvIslandSel = -1, _uv2dRO = null;
+  let _uv2dMode = 'uv', _uv2dTex = null, _uv2dTexUrl = '';
   // UV 读数指纹：值不手抄——UV_REV 由 readout_contract.js 从 glb_uv_peek.py 生成，toollint/uv-code-tables 双向锁。
   const UV_REV_EXPECT = UV_REV;
 
@@ -573,6 +574,27 @@ export function createUvPane(ctx) {
     return { ox: (w - size) / 2, oy: (h - size) / 2, size };
   }
 
+  function syncUv2dModes(host = document) {
+    const hasTex = !!_uv2dData?.pbr?.slots?.basecolor;
+    host.querySelectorAll('[data-uv2d-mode]').forEach(b => {
+      const mode = b.dataset.uv2dMode;
+      const can = mode === 'uv' || hasTex;
+      b.setAttribute('aria-pressed', mode === _uv2dMode ? 'true' : 'false');
+      b.disabled = !can;
+      b.title = can ? (mode === 'uv' ? '只看 UV 线框'
+        : mode === 'tex' ? '只看 2K PBR 贴图' : '贴图 + UV 线框叠看')
+        : '这版没有同源 PBR 贴图';
+    });
+  }
+
+  function setUv2dMode(mode) {
+    if (!['uv', 'tex', 'mix'].includes(mode)) return;
+    if (mode !== 'uv' && !_uv2dData?.pbr?.slots?.basecolor) return;
+    _uv2dMode = mode;
+    syncUv2dModes(document);
+    drawUv2D();
+  }
+
   function drawUv2D() {
     const c = _uv2dCanvas, d = _uv2dData;
     if (!c || !d) return;
@@ -591,17 +613,30 @@ export function createUvPane(ctx) {
     const idx = d.indices, uv = d.uvs, tri = _uvIslandTri;
     if (!idx || !uv || !tri) return;
     const n = tri.length;
-    g.beginPath();
-    for (let t = 0; t < n; t++) {
-      const a = idx[t * 3], b = idx[t * 3 + 1], c0 = idx[t * 3 + 2];
-      g.moveTo(X(uv[a * 2]), Y(uv[a * 2 + 1]));
-      g.lineTo(X(uv[b * 2]), Y(uv[b * 2 + 1]));
-      g.lineTo(X(uv[c0 * 2]), Y(uv[c0 * 2 + 1]));
-      g.closePath();
+    const hasTex = !!_uv2dTex;
+    const showTex = hasTex && (_uv2dMode === 'tex' || _uv2dMode === 'mix');
+    if (showTex) {
+      // 2D 线框的 Y=1-v 与图片行号 v 相反；翻一次 Y，贴图才和岛重合。
+      g.save();
+      g.globalAlpha = _uv2dMode === 'tex' ? 1 : 0.62;
+      g.translate(ox, oy + size);
+      g.scale(1, -1);
+      g.drawImage(_uv2dTex, 0, 0, size, size);
+      g.restore();
     }
-    g.strokeStyle = 'rgba(166, 190, 214, .30)';
-    g.lineWidth = 0.7;
-    g.stroke();
+    if (!hasTex || _uv2dMode !== 'tex') {
+      g.beginPath();
+      for (let t = 0; t < n; t++) {
+        const a = idx[t * 3], b = idx[t * 3 + 1], c0 = idx[t * 3 + 2];
+        g.moveTo(X(uv[a * 2]), Y(uv[a * 2 + 1]));
+        g.lineTo(X(uv[b * 2]), Y(uv[b * 2 + 1]));
+        g.lineTo(X(uv[c0 * 2]), Y(uv[c0 * 2 + 1]));
+        g.closePath();
+      }
+      g.strokeStyle = _uv2dMode === 'mix' ? 'rgba(190, 215, 238, .55)' : 'rgba(166, 190, 214, .30)';
+      g.lineWidth = _uv2dMode === 'mix' ? 0.9 : 0.7;
+      g.stroke();
+    }
     if (_uvIslandSel >= 0) {
       g.beginPath();
       for (let t = 0; t < n; t++) {
@@ -620,6 +655,8 @@ export function createUvPane(ctx) {
     }
     c.dataset.islands = String(_uvIslandCount);
     c.dataset.island = String(_uvIslandSel);
+    c.dataset.mode = _uv2dMode;
+    c.dataset.tex = _uv2dTex ? '1' : '0';
     const note = $('uv2dPairNote');
     if (note) {
       note.classList.remove('bad');
@@ -640,6 +677,22 @@ export function createUvPane(ctx) {
     const c = $('uv2dPairCanvas');
     if (!c) return;
     _uv2dCanvas = c; _uv2dData = d; _uvIslandSel = -1;
+    const texUrl = d.pbr?.slots?.basecolor || '';
+    if (texUrl !== _uv2dTexUrl) {
+      _uv2dTexUrl = texUrl; _uv2dTex = null;
+      if (texUrl) {
+        const im = new Image();
+        im.decoding = 'async';
+        im.onload = () => {
+          if (_uv2dTexUrl !== texUrl) return;
+          _uv2dTex = im;
+          drawUv2D();
+        };
+        im.onerror = () => { if (_uv2dTexUrl === texUrl) { _uv2dTex = null; drawUv2D(); } };
+        im.src = texUrl;
+      }
+    }
+    if (!texUrl && (_uv2dMode === 'tex' || _uv2dMode === 'mix')) _uv2dMode = 'uv';
     const src = $('uv3dSrc');
     if (src) {
       const pbr = d.pbr;
@@ -657,6 +710,7 @@ export function createUvPane(ctx) {
       return;
     }
     _uv3d?.setIslandMap(_uvIslandTri, _uvIslandCount);
+    syncUv2dModes(document);
     drawUv2D();
     if (_uv2dRO) _uv2dRO.disconnect();
     _uv2dRO = new ResizeObserver(() => drawUv2D());
@@ -921,6 +975,14 @@ export function createUvPane(ctx) {
      <section class="uv-3d-card" data-testid="vw-uv-3d-card">
        <div class="uv-3d-head"><b>UV 双视图</b><span class="dim">2D UV · 3D 角色</span>
          <span class="uv-3d-src" id="uv3dSrc" data-testid="vw-uv-3d-src">3D 白模</span>
+         <span class="uv-2d-modes" data-testid="vw-uv-2d-modes" role="group" aria-label="2D 图层">
+           <button type="button" data-uv2d-mode="uv" data-testid="vw-uv-2d-mode-uv"
+             aria-pressed="${_uv2dMode === 'uv' ? 'true' : 'false'}">UV</button>
+           <button type="button" data-uv2d-mode="tex" data-testid="vw-uv-2d-mode-tex"
+             aria-pressed="${_uv2dMode === 'tex' ? 'true' : 'false'}">贴图</button>
+           <button type="button" data-uv2d-mode="mix" data-testid="vw-uv-2d-mode-mix"
+             aria-pressed="${_uv2dMode === 'mix' ? 'true' : 'false'}">叠加</button>
+         </span>
          <span class="uv-3d-tip">点 2D 岛或右侧角色，两边同步高亮</span>
          <span class="uv-3d-jumps" data-testid="vw-uv-3d-jumps" role="group" aria-label="热区岛跳定位">
            ${(r.worst_islands_world || []).map((h, i) =>
@@ -945,6 +1007,10 @@ export function createUvPane(ctx) {
      <div class="uv-read-data">${blocks}</div>
      </div>
      `;
+    body.querySelectorAll('[data-uv2d-mode]').forEach(b => {
+      b.onclick = () => setUv2dMode(b.dataset.uv2dMode);
+    });
+    syncUv2dModes(body);
     body.querySelectorAll('[data-uv-guide-3d]').forEach(b => {
       b.onclick = () => body.querySelector('[data-testid="vw-uv-3d-card"]')
         ?.scrollIntoView({ block: 'center', behavior: 'smooth' });

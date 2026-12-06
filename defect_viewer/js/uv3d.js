@@ -23,6 +23,13 @@ const CSS = `
 .uv-3d-src { font-size:10px; color:#9fb2c6; border:1px solid #2b4a5e; border-radius:999px;
   padding:1px 7px; background:#101a24; white-space:nowrap; }
 .uv-3d-src.has-pbr { color:#7fd6a5; border-color:#2b6b4f; background:#10241a; }
+.uv-2d-modes { display:inline-flex; border:1px solid #2b4a5e; border-radius:999px; overflow:hidden;
+  background:#101a24; }
+.uv-2d-modes button { font:inherit; font-size:10px; padding:2px 8px; border:0; border-right:1px solid #2b4a5e;
+  background:transparent; color:#9fb2c6; cursor:pointer; }
+.uv-2d-modes button:last-child { border-right:0; }
+.uv-2d-modes button[aria-pressed="true"] { background:#1e455c; color:#8fe3ff; }
+.uv-2d-modes button:disabled { opacity:.35; cursor:not-allowed; }
 .uv-3d-tip { margin-left:auto; color:var(--dim); font-size:10px; }
 .uv-3d-jumps { display:inline-flex; gap:3px; flex-wrap:wrap; }
 .uv-3d-jumps button { background:#16222f; color:#c3d6e6; border:1px solid var(--line);
