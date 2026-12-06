@@ -861,16 +861,26 @@ def _asset_dir_names():
     now = time.time()
     if _DIRS_CACHE and now - _DIRS_CACHE[0] < 60:
         return _DIRS_CACHE[1]
+    global _DIRS_ERR
     try:
         names = [a.get("dir", "") for a in _load_json_checked(
             os.path.join(REPORTS, "status.json")).get("assets", [])]
-    except Exception:
-        names = _DIRS_CACHE[1] if _DIRS_CACHE else []
+    except Exception as e:  # noqa: BLE001
+        # 2026-12-06（docs/1039）：拆前把「读失败」也写进 60s 缓存 —— 一次半截写盘会让
+        # 接下来一分钟的 /api/datasources、/api/intake 全把 asset 判成 null（显示「其他资产」），
+        # 期间 status.json 已经修好也不会自愈。这里只记错、不动缓存：下一次请求重新读。
+        _DIRS_ERR = f"{type(e).__name__}: {e}"
+        print(f"[status] 资产目录表读不出（{_DIRS_ERR}）——沿用上次缓存（若无可空表）",
+              file=sys.stderr)
+        return _DIRS_CACHE[1] if _DIRS_CACHE else []
+    _DIRS_ERR = ""
     _DIRS_CACHE[:] = [now, names]
     return names
 
 
 _DIRS_CACHE = []
+_DIRS_ERR = ""   # 最近一次「资产目录表读不出」的原因（读成功即清空）；仅供 /api/status 诊断与测试
+
 
 
 def _invalidate_status_derived():
@@ -2141,6 +2151,9 @@ class Handler(SimpleHTTPRequestHandler):
             # 环境状态（2026-11-30 指导需求）：blender 找不找得到直接告诉前端，
             # 缺了变体页渲图按钮给「怎么配」而不是点了报错——人和 AI 都少绕路。
             d["env"] = {"blender": BLENDER or None}
+            # 资产目录表读不出的原因（docs/1039）：datasources/intake 的 asset 归属都靠它，
+            # 它坏时那两页只会显示成「其他资产」——把原因挂在状态页，省得去翻 serve.log。
+            d["dirs_error"] = _DIRS_ERR or None
             # 界面专属富化：基准立绘（refs 登记优先，退三视图目录启发式）。
             # 读数类字段（known_limits/deform_summary/anim_summary/reasons/versions）
             # 2026-11-30 起由 status_scan 直接写进 status.json，本处不再二次注入（R13-F6）。

@@ -4637,6 +4637,62 @@ class TestViewerReportsAllBad(unittest.TestCase):
         self.assertIn("全部解析失败", out["error"])
 
 
+
+class TestAssetDirNamesCache(unittest.TestCase):
+    """status.json 读失败不许写进 60s 缓存（12-06，docs/1039）。
+
+    拆前：读失败 → `names=[]` 也写入缓存 → 接下来一分钟 /api/datasources 与 /api/intake
+    把每份读数都判成「无归属」，而 status.json 修好也不会自愈。
+    """
+
+    def setUp(self):
+        self._saved = list(viewer_serve._DIRS_CACHE)
+        self._err = viewer_serve._DIRS_ERR
+
+    def tearDown(self):
+        viewer_serve._DIRS_CACHE[:] = self._saved
+        viewer_serve._DIRS_ERR = self._err
+
+    def _run(self, rep):
+        with mock.patch.object(viewer_serve, "REPORTS", str(rep)), \
+             contextlib.redirect_stderr(io.StringIO()) as err:
+            names = viewer_serve._asset_dir_names()
+        return names, err.getvalue()
+
+    def test_broken_status_not_cached_and_error_visible(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rep = Path(tmp)
+            (rep / "status.json").write_text("{broken", encoding="utf-8")
+            viewer_serve._DIRS_CACHE[:] = []
+            names, err = self._run(rep)
+            self.assertEqual(names, [])
+            self.assertEqual(viewer_serve._DIRS_CACHE, [], "读失败不许占住 60s 缓存")
+            self.assertIn("资产目录表读不出", err)
+            self.assertTrue(viewer_serve._DIRS_ERR)
+
+    def test_recovers_immediately_after_fix(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rep = Path(tmp)
+            (rep / "status.json").write_text("{broken", encoding="utf-8")
+            viewer_serve._DIRS_CACHE[:] = []
+            self._run(rep)
+            (rep / "status.json").write_text(json.dumps(
+                {"assets": [{"dir": "甲"}, {"dir": "乙"}]}), encoding="utf-8")
+            names, _ = self._run(rep)
+            self.assertEqual(names, ["甲", "乙"], "修好后下一次请求就该读到，不等 60s")
+            self.assertEqual(viewer_serve._DIRS_ERR, "", "读成功要清掉上次的错误")
+
+    def test_good_status_caches(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rep = Path(tmp)
+            (rep / "status.json").write_text(json.dumps({"assets": [{"dir": "丙"}]}),
+                                             encoding="utf-8")
+            viewer_serve._DIRS_CACHE[:] = []
+            names, err = self._run(rep)
+            self.assertEqual(names, ["丙"])
+            self.assertEqual(err, "", "正常路径不该往 stderr 写东西")
+
+
 if __name__ == "__main__":
     import os as _os, sys as _sys
     _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
