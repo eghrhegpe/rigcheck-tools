@@ -7,7 +7,7 @@ import { esc, fmtMm, boneName, TOGGLE_IDS, D_MODES, when, normalizeD, emptyD, de
   boneAxisHtml, seamSlipHtml, glbGateBriefHtml } from './js/util.js';
 import { createStage } from './js/stage3d.js';
 import { createPageTabHost } from './js/page_tabs.js';
-import { cacheGet, cacheSet, cacheAge, clearCaches, cacheDel, cachedJson, isErrorPayload } from './js/cache.js';
+import { cacheGet, cacheSet, cacheAge, clearCaches, cacheDel, cachedJson, cacheEpoch, isErrorPayload } from './js/cache.js';
 import { fetchJson } from './js/fetch_json.js';
 import { STAGE_MIN, STAGE_CMD, PANESET, PAGE_META, D_TAB_SPECS, D_TAB_BY_KEY,
   V_TAB_SPECS, V_TABS, V_TAB_BY_KEY, VMIRROR, ROLE_LABEL, REF_ORDER, BAND5, BAND_EDGES,
@@ -76,21 +76,22 @@ async function loadJson(url, token = null) {
     return true;
   }
   $('stats').textContent = '正在加载数据…（defect json 可达数 MB）';
+  const epoch = cacheEpoch();
   try {
     const cachable = url.startsWith('/_rigcheck/reports/');
     const hit = cachable && cacheGet('defect', url);
     if (hit) {
-      if (!current()) return false;
+      if (!current() || epoch !== cacheEpoch()) return false;
       D = normalizeD(hit);
       return true;
     }
     const doc = await fetchJson(url, { timeout: 20000 });
-    if (!current()) return false;
+    if (!current() || epoch !== cacheEpoch()) return false;
     if (cachable) cacheSet('defect', url, doc);
     D = normalizeD(doc);
     return true;
   } catch (e) {
-    if (!current()) return false;
+    if (!current() || epoch !== cacheEpoch()) return false;
     D = Object.assign(emptyD(), { load_error: String(e) });
     const em = statsEmpty({ D, DATA: url, curAsset, metas, esc });
     if (em) $('stats').textContent = em.text;
@@ -1070,14 +1071,22 @@ const promoteRef = async (dir, role, rel, btn, outfit) => {
 /* 变体、分件、动作、贴图 UV 四页只读，不回写资产。 */
 async function partmap(dir) {
   if (!dir) return null;
-  if (!cacheGet('partmap', dir)) cacheSet('partmap', dir,
-    fetchJson('/api/partmap?dir=' + encodeURIComponent(dir), { timeout: 15000 })
-      .then(v => {
-        if (v && !isErrorPayload(v)) cacheSet('partmap', dir, v);
-        else cacheDel('partmap', dir);
-        return v;
-      })
-      .catch(e => { vlog('partmap ' + dir, false, e); cacheDel('partmap', dir); return { error: String(e) }; }));
+  if (!cacheGet('partmap', dir)) {
+    const epoch = cacheEpoch();
+    cacheSet('partmap', dir,
+      fetchJson('/api/partmap?dir=' + encodeURIComponent(dir), { timeout: 15000 })
+        .then(v => {
+          if (epoch !== cacheEpoch()) return v;
+          if (v && !isErrorPayload(v)) cacheSet('partmap', dir, v);
+          else cacheDel('partmap', dir);
+          return v;
+        })
+        .catch(e => {
+          if (epoch === cacheEpoch()) cacheDel('partmap', dir);
+          vlog('partmap ' + dir, false, e);
+          return { error: String(e) };
+        }));
+  }
   return cacheGet('partmap', dir);
 }
 const hdrAge = (id, dir, table, key) => {

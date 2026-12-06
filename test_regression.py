@@ -5352,7 +5352,7 @@ class TestViewerPayloadPerf(unittest.TestCase):
         """HTTP 200 的 {error} / {ok:false} 不能写进前端缓存；下一次必须重新请求。"""
         cache_js = (HERE / "defect_viewer" / "js" / "cache.js").read_text(encoding="utf-8")
         self.assertIn("export const isErrorPayload", cache_js)
-        self.assertIn("if (v && !isErrorPayload(v)) cacheSet(n, k, v)", cache_js)
+        self.assertIn("if (current && v && !isErrorPayload(v)) cacheSet(n, k, v)", cache_js)
         self.assertIn("typeof v.error === 'string'", cache_js)
         app = (HERE / "defect_viewer" / "app.js").read_text(encoding="utf-8")
         self.assertIn("isErrorPayload", app, "partmap 也要复用同一个错误信封判据")
@@ -5394,6 +5394,55 @@ console.log('cache-error-probe OK');
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
         self.assertEqual(r.returncode, 0, r.stderr or r.stdout)
         self.assertIn("cache-error-probe OK", r.stdout)
+
+    def test_cache_invalidation_blocks_inflight_writes(self):
+        """清/删缓存后，旧请求即使晚到也不能把旧 payload 写回缓存。"""
+        cache_js = (HERE / "defect_viewer" / "js" / "cache.js").read_text(encoding="utf-8")
+        self.assertIn("_CACHE_EPOCH", cache_js)
+        self.assertIn("delete _PENDING", cache_js)
+        app = (HERE / "defect_viewer" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("const epoch = cacheEpoch();", app)
+        uv = (HERE / "defect_viewer" / "js" / "uv.js").read_text(encoding="utf-8")
+        tex = (HERE / "defect_viewer" / "js" / "texture.js").read_text(encoding="utf-8")
+        self.assertIn("cacheEpoch", uv)
+        self.assertIn("cacheEpoch", tex)
+
+        import shutil
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("环境无 Node，跳过缓存代次行为探针")
+        script = r"""
+import assert from 'node:assert/strict';
+import { pathToFileURL } from 'node:url';
+const m = await import(pathToFileURL(process.env.CACHE_JS).href);
+let releases = [];
+globalThis.fetch = () => new Promise(r => releases.push(r));
+
+const pClear = m.cachedJson('probe', 'clear', 'http://slow-clear');
+m.clearCaches();
+releases[0]({ ok: true, status: 200, json: async () => ({ v: 'stale' }) });
+const old = await pClear;
+assert.equal(old.v, 'stale');
+assert.equal(m.cacheGet('probe', 'clear'), undefined, 'clearCaches 后旧请求不得写回');
+
+releases = [];
+const p1 = m.cachedJson('probe', 'del', 'http://slow-del');
+m.cacheDel('probe', 'del');
+const p2 = m.cachedJson('probe', 'del', 'http://slow-del');
+assert.equal(releases.length, 2, 'cacheDel 后新请求不能 join 旧 pending');
+releases[0]({ ok: true, status: 200, json: async () => ({ v: 'first' }) });
+releases[1]({ ok: true, status: 200, json: async () => ({ v: 'second' }) });
+await p1;
+const got = await p2;
+assert.equal(got.v, 'second');
+assert.equal(m.cacheGet('probe', 'del').v, 'second');
+console.log('cache-epoch-probe OK');
+"""
+        env = dict(os.environ, CACHE_JS=str(HERE / "defect_viewer" / "js" / "cache.js"))
+        r = subprocess.run([node, "--input-type=module", "-e", script], env=env,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr or r.stdout)
+        self.assertIn("cache-epoch-probe OK", r.stdout)
 
 
 class TestStatusRefreshSWR(unittest.TestCase):

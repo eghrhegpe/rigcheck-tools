@@ -5,7 +5,7 @@ import { normalizeS35Observations, groupS35Observations, obsNoteFor,
 import { scopeRows, outfitTag, scopeNote } from './outfit_scope.js';
 import { createUv3d } from './uv3d.js';
 import { computeUvIslands, hitUvTriangle } from './uv_islands.js';
-import { cacheGet, cacheSet, cacheDel, cachedJson } from './cache.js';
+import { cacheGet, cacheSet, cacheDel, cachedJson, cacheEpoch } from './cache.js';
 import { fetchJson } from './fetch_json.js';
 import { UV_Q, UV_DISPOSE, UV_CODE_CLASS, uvDispose,
   UV_HOT_COLORS, UV_HOT_LEGEND, UV_ISLAND_GATE, UV_REV,
@@ -681,9 +681,20 @@ export function createUvPane(ctx) {
     if (!dir) return noAsset(body, 'uvAsset');
     const outfit = ctx.curOutfit() || '';
     if (_uvScopeOutfit !== outfit) { _uvSel = 0; _uvManual = null; _uvScopeOutfit = outfit; }
-    if (!cacheGet('uv', dir)) cacheSet('uv', dir, fetchJson('/api/uv?dir=' + encodeURIComponent(dir), { timeout: 15000 })
-      .catch(e => { vlog('uv ' + dir, false, e); cacheDel('uv', dir); return { error: '接口不可达：' + (e?.message || e) }; })
-      .then(v => { if (v && !v.error) cacheSet('uv', dir, v); else cacheDel('uv', dir); return v; }));
+    if (!cacheGet('uv', dir)) {
+      const epoch = cacheEpoch();
+      cacheSet('uv', dir, fetchJson('/api/uv?dir=' + encodeURIComponent(dir), { timeout: 15000 })
+        .catch(e => {
+          if (epoch === cacheEpoch()) cacheDel('uv', dir);
+          vlog('uv ' + dir, false, e);
+          return { error: '接口不可达：' + (e?.message || e) };
+        })
+        .then(v => {
+          if (epoch !== cacheEpoch()) return v;
+          if (v && !v.error) cacheSet('uv', dir, v); else cacheDel('uv', dir);
+          return v;
+        }));
+    }
     const uv = await cacheGet('uv', dir);
     if (seq !== _uvRenderSeq || dir !== ctx.curAsset()?.dir) return;
     hdrAge('uvAsset', dir, 'uv', dir);
