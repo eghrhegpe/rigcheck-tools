@@ -149,7 +149,7 @@ export function createUvPane(ctx) {
         const note = obsNoteFor(g.items);
         const ev = evOf(first);
         const restHtml = rest.length
-          ? `<details class="s35-obs-rest"><summary>其余 ${rest.length} 条</summary>
+          ? `<details class="s35-obs-rest"><summary title="展开这组的其余观察">展开其余 ${rest.length} 条</summary>
             ${rest.map(o => {
               const ev2 = evOf(o);
               return `<div class="s35-obs-rest-line">
@@ -167,9 +167,11 @@ export function createUvPane(ctx) {
               <span class="s35-obs-finding">${esc(first.finding)}</span>
               <span class="s35-obs-conf">置信 ${esc(obsConfLabel(first.confidence))}</span></div>
             <div class="s35-obs-acts"><button type="button" data-obs-note
-              aria-label="带入 ${g.items.length} 条观察备注：${esc(label)}">带入备注</button>
+              aria-label="预填 ${g.items.length} 条观察备注：${esc(label)}"
+              title="点三态时把这条观察预填进备注；不替你选">预填备注</button>
               ${ev ? `<a href="${esc(ev)}" target="_blank" rel="noopener" data-obs-evidence
-                aria-label="打开观察证据：${esc(label)}">看证据</a>` : ''}</div>
+                aria-label="打开观察证据：${esc(label)}"
+                title="打开这条观察对应的截图或证据文件">看证据</a>` : ''}</div>
           </div>
           ${restHtml}
         </div>`;
@@ -705,7 +707,7 @@ export function createUvPane(ctx) {
         }
       };
     });
-    // 观察只带入备注，不选三态：用户点“完整/有嫌疑/不确定”时，prompt 默认值用这条线索。
+    // 观察只预填备注，不选三态：用户点“完整/有嫌疑/不确定”时，prompt 默认值用这条线索。
     bridge.querySelectorAll('[data-obs-note]').forEach(b => {
       b.onclick = () => {
         const item = b.closest('.s35-obs-item');
@@ -715,7 +717,7 @@ export function createUvPane(ctx) {
         if (!row) { vlog('观察没有对应检查项：' + check, false); return; }
         row.dataset.obsNote = item.dataset.note || '';
         row.classList.add('obs-note-on');
-        vlog(`已带入观察备注：${check}`, true);
+        vlog(`已预填观察备注：${check}`, true);
       };
     });
     const pickReadRow = tr => {

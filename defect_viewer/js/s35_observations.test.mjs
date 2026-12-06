@@ -92,8 +92,8 @@ const eq = (actual, want, label) => {
   const src = fs.readFileSync(new URL('./uv.js', import.meta.url), 'utf8');
   const ok = (cond, label) => { if (cond) { pass++; console.log(`  ok ${label}`); } else { fail++; console.error(`  FAIL ${label}`); } };
   ok(src.includes('data-testid="vw-s35-obs"'), '桥卡有观察带容器');
-  ok(src.includes('data-obs-note'), '观察带提供“带入备注”');
-  ok(src.includes('dataset.obsNote'), '带入备注只写 row dataset，不直接写 verdict');
+  ok(src.includes('data-obs-note'), '观察带提供“预填备注”');
+  ok(src.includes('dataset.obsNote'), '预填备注只写 row dataset，不直接写 verdict');
   ok(src.includes('observations: obs'), 'snapshot 外露 observations');
   ok(!src.includes('data-obs-state'), '观察不带三态 state（不伪装成裁定）');
 }
