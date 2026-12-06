@@ -3347,6 +3347,30 @@ class TestViewerEndpointInventory(unittest.TestCase):
                              "%s 被判成后端没有" % name)
 
 
+class TestUvPbrCompanion(unittest.TestCase):
+    """2K PBR 散图接入 UV 双视图：只认同版本键，不把 4K 的旧「居家服」件贴到私服。"""
+
+    def test_source_finds_complete_2k_pbr_group(self):
+        p = viewer_serve._uv_pbr_maps("千恋万花-朝武芳乃", "朝武芳乃-私服-v4-uv")
+        self.assertIsNotNone(p)
+        self.assertEqual(p["res"], "2K")
+        self.assertTrue(p["complete"], p.get("missing"))
+        self.assertEqual(set(p["slots"]), {"basecolor", "normal", "roughness", "metallic"})
+        self.assertIn("贴图生成（2Kpbr）", p["folder"])
+        self.assertTrue(p["slots"]["basecolor"].startswith("/%E5%8D%83"))
+
+    def test_4k_does_not_steal_wrong_outfit_maps(self):
+        p = viewer_serve._uv_pbr_maps("千恋万花-朝武芳乃", "朝武芳乃-私服-v4-4k")
+        self.assertTrue(p is None or "居家服" not in p["stem"], p)
+
+    def test_uvmesh_attaches_pbr_without_changing_triangle_count(self):
+        d = viewer_serve._uv_mesh("千恋万花-朝武芳乃", "朝武芳乃-私服-v4-uv")
+        self.assertNotIn("error", d)
+        self.assertEqual(d["triangles"], 54465)
+        self.assertEqual(d["pbr"]["res"], "2K")
+        self.assertTrue(d["pbr"]["complete"])
+
+
 class TestViewerPostEndpoints(unittest.TestCase):
     """`viewer_serve._do_POST_inner` 的端点契约（12-05，拆它之前先织的网）。
 

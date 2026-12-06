@@ -268,6 +268,7 @@
     "vw-uv-2d-canvas": "UV 检查：2D UV 岛画布（动态；岛按 UV 连通性着色，点岛选 3D 对应面）",
     "vw-uv-2d-note": "UV 检查：2D 选岛读数（动态；已选岛号/面数，未选时报总岛数）",
     "vw-uv-3d-pane": "UV 检查：3D 角色画布容器（动态；与左侧 2D UV 共享 island 选择）",
+    "vw-uv-3d-src": "UV 双视图：3D 贴图来源标签（动态；白模 / 2K PBR / 4K 贴图）",
     "vw-s35-verdict": "S3.5 桥接检查：fv_* 目视三态按钮（动态，配 data-id/data-state=complete|suspect|uncertain；POST /api/verdict 写回 S3.5检查.json，docs/1007）",
     "vw-s35-decision": "阶段概览：贴图前决策按钮（动态，id=delight|texture_res，data-state 按决策；POST /api/verdict 写 decision，不混进 fv_* 三态）",
     "vw-s35-util": "阶段概览：Utilization 百分数输入（动态；POST /api/s35-utilization 写 utilization 行）",

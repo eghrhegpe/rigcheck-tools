@@ -20,6 +20,9 @@ const CSS = `
   border-bottom:1px solid var(--line); background:#111822; font-size:11px; }
 .uv-3d-head b { color:var(--tx); font-size:12px; }
 .uv-3d-head .dim { color:var(--dim); }
+.uv-3d-src { font-size:10px; color:#9fb2c6; border:1px solid #2b4a5e; border-radius:999px;
+  padding:1px 7px; background:#101a24; white-space:nowrap; }
+.uv-3d-src.has-pbr { color:#7fd6a5; border-color:#2b6b4f; background:#10241a; }
 .uv-3d-tip { margin-left:auto; color:var(--dim); font-size:10px; }
 .uv-3d-jumps { display:inline-flex; gap:3px; flex-wrap:wrap; }
 .uv-3d-jumps button { background:#16222f; color:#c3d6e6; border:1px solid var(--line);
@@ -29,6 +32,8 @@ const CSS = `
 .uv-3d-wrap canvas { display:block; width:100%; height:100%; }
 .uv-3d-pair { display:grid; grid-template-columns:1fr 1fr; gap:1px; background:var(--line); height:360px; }
 .uv-3d-pair .uv-2d-pane, .uv-3d-pair .uv-3d-pane { position:relative; min-width:0; overflow:hidden; background:#0d141d; }
+.uv-3d-pair .uv-2d-pane { align-self:stretch; }
+.uv-3d-pair .uv-2d-pane canvas, .uv-3d-pair .uv-3d-pane canvas { position:absolute; inset:0; width:100%; height:100%; }
 .uv-2d-hint { position:absolute; left:8px; top:6px; z-index:2; padding:3px 6px; border-radius:4px;
   background:#0b1018cc; color:#9fb2c6; font-size:10px; pointer-events:none; }
 .uv-2d-hint.right { left:auto; right:8px; }
@@ -36,7 +41,10 @@ const CSS = `
   padding:4px 7px; border-radius:4px; background:#0b1018cc; color:#c3d6e6; font-size:10px;
   line-height:1.45; pointer-events:none; }
 .uv-2d-note.bad { color:#ffb0b0; }
-@media (max-width:900px) { .uv-3d-pair { grid-template-columns:1fr; grid-template-rows:1fr 1fr; height:520px; } }
+@media (max-width:760px) {
+  .uv-3d-pair { grid-template-columns:1fr; grid-template-rows:1fr 1fr; height:520px; }
+  .uv-read-split .uv-3d-card .uv-3d-pair { height:520px; flex:none; }
+}
 .uv-3d-note { position:absolute; left:10px; top:8px; max-width:calc(100% - 20px);
   padding:5px 8px; border-radius:5px; background:#0b1018dd; color:#9fb2c6;
   font-size:10px; line-height:1.5; pointer-events:none; }
@@ -113,7 +121,11 @@ export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
 
   function clear() {
     clearOverlay();
-    if (mesh) { scene.remove(mesh); mesh.geometry.dispose(); mesh.material.map?.dispose(); mesh.material.dispose(); mesh = null; }
+    if (mesh) {
+      scene.remove(mesh);
+      for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap']) mesh.material[k]?.dispose();
+      mesh.geometry.dispose(); mesh.material.dispose(); mesh = null;
+    }
     marks.forEach(m => { scene.remove(m); m.material.map?.dispose(); m.material.dispose(); });
     marks = []; sel = -1; hot = []; colors = []; triIsland = null; islandCount = 0; selectedIsland = -1;
   }
@@ -223,6 +235,33 @@ export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
     onData?.(d);
   }
 
+  /** 同源 PBR 四图：文件已由后端按版本键筛过；这里只负责挂材质，缺图不换色。 */
+  function loadPbrMaps(pbr, mat, my) {
+    const loader = new THREE.TextureLoader();
+    const maxAniso = renderer.capabilities.getMaxAnisotropy?.() || 1;
+    const take = (slot, srgb, assign) => {
+      const url = pbr.slots?.[slot];
+      if (!url) return;
+      loader.load(url, t => {
+        if (my !== token || disposed || !mesh || mesh.material !== mat) { t.dispose(); return; }
+        t.flipY = false;    // 与 glTF 的 UV 原点一致
+        t.colorSpace = srgb ? THREE.SRGBColorSpace : (THREE.NoColorSpace || THREE.LinearSRGBColorSpace);
+        t.anisotropy = Math.min(8, maxAniso);
+        assign(t);
+        mat.needsUpdate = true;
+      }, undefined, () => {
+        // 单张失败不把 3D 打回黑块：BaseColor 还在时仍能看贴图。
+        if (slot === 'basecolor' && my === token && mesh?.material === mat) {
+          showNote('PBR BaseColor 挂不上；3D 暂用白模，密度/成本读数不受影响。', true);
+        }
+      });
+    };
+    take('basecolor', true, t => { mat.map = t; });
+    take('normal', false, t => { mat.normalMap = t; mat.normalScale.set(1, 1); });
+    take('roughness', false, t => { mat.roughnessMap = t; });
+    take('metallic', false, t => { mat.metalnessMap = t; });
+  }
+
   function applyMeshData(d, textureUrl, points, colors, my) {
     // bbox 归一化：平移到中心、最长边缩到 1.6，相机取景固定；热区点用同一变换，
     // 与 _uv_hot_view 的正交投影同口径（都基于同一份 GLB bbox）。
@@ -242,11 +281,28 @@ export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(d.uvs, 2));
     geo.setIndex(d.indices);
     geo.computeVertexNormals();
-    const mat = new THREE.MeshLambertMaterial({ color: 0xdfe6ef, side: THREE.DoubleSide });
+    const pbr = d.pbr;
+    let mat;
+    if (pbr?.slots?.basecolor) {
+      // 2026-12-06：源 GLB 无贴图，但同源 2K PBR 四图已在盘。用 Standard 材质，
+      // 只把同版本键的槽位挂上；缺 Normal/Roughness/Metallic 时仍按 BaseColor 显示。
+      mat = new THREE.MeshStandardMaterial({
+        color: 0xffffff, side: THREE.DoubleSide,
+        roughness: pbr.slots.roughness ? 1 : 0.82,
+        metalness: pbr.slots.metallic ? 1 : 0.0,
+      });
+      loadPbrMaps(pbr, mat, my);
+      canvas.dataset.pbr = pbr.res || 'pbr';
+      canvas.dataset.pbrComplete = pbr.complete ? '1' : '0';
+    } else {
+      mat = new THREE.MeshLambertMaterial({ color: 0xdfe6ef, side: THREE.DoubleSide });
+      canvas.dataset.pbr = '';
+      canvas.dataset.pbrComplete = '';
+    }
     mesh = new THREE.Mesh(geo, mat);
     scene.add(mesh);
     showNote(`${d.vertices.toLocaleString()} 顶点 · ${d.triangles.toLocaleString()} 三角`);
-    if (textureUrl) {
+    if (!pbr?.slots?.basecolor && textureUrl) {
       new THREE.TextureLoader().load(textureUrl, t => {
         if (my !== token || disposed || !mesh) { t.dispose(); return; }
         t.colorSpace = THREE.SRGBColorSpace;

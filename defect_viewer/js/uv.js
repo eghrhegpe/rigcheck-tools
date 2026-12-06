@@ -241,9 +241,15 @@ export function createUvPane(ctx) {
         <div class="s35-obs-list">${items}</div></div>`;
     })();
     const STATE = { pass: '已通过', partial: '部分完成', missing: '待判', na: '不适用' };
+    const pbrSlotText = c => c.status === 'pass' ? '槽位齐'
+      : c.status === 'partial' ? '2K 齐 / 4K 缺' : 'GLB 缺件';
+    const pbrPlanText = c => c.status === 'pass' ? '齐'
+      : c.status === 'partial' ? '2K 齐' : 'GLB 缺件';
+    const pbrTone = c => c.status === 'pass' ? 'pass'
+      : c.status === 'partial' ? 'partial' : 'missing';
     const stateLabel = c => {
       if (isDecision(c)) return c.status === 'pass' ? '已定' : '未定';
-      if (c.id === 'pbr_set') return c.status === 'pass' ? '槽位齐' : 'GLB 缺件';
+      if (c.id === 'pbr_set') return pbrSlotText(c);
       if (c.id === 'utilization') return c.status === 'pass' ? '已记录' : '待读数';
       if (c.id === 'seam_visible') return c.status === 'pass' ? '已检查' : '待检查';
       return STATE[c.status] || '待判';
@@ -270,8 +276,7 @@ export function createUvPane(ctx) {
     const planRows = [
       ['去光照', decisionText('delight'), byId.get('delight')?.status === 'pass' ? 'pass' : 'missing'],
       ['分辨率', decisionText('texture_res'), byId.get('texture_res')?.status === 'pass' ? 'pass' : 'missing'],
-      ['PBR 槽位', byId.get('pbr_set')?.status === 'pass' ? '齐' : 'GLB 缺件',
-        byId.get('pbr_set')?.status === 'pass' ? 'pass' : 'missing'],
+      ['PBR 槽位', pbrPlanText(byId.get('pbr_set') || {}), pbrTone(byId.get('pbr_set') || {})],
       ['接缝', byId.get('seam_visible')?.status === 'pass' ? '已检查' : '待检查',
         byId.get('seam_visible')?.status === 'pass' ? 'pass' : 'missing'],
       ['四视图观感', `${fvPassed}/${fvRows.length || 0} 已判`,
@@ -635,6 +640,15 @@ export function createUvPane(ctx) {
     const c = $('uv2dPairCanvas');
     if (!c) return;
     _uv2dCanvas = c; _uv2dData = d; _uvIslandSel = -1;
+    const src = $('uv3dSrc');
+    if (src) {
+      const pbr = d.pbr;
+      src.textContent = pbr?.slots?.basecolor
+        ? `3D ${pbr.res || ''} ${pbr.complete ? 'PBR' : 'BaseColor'}`.replace(/\s+/g, ' ').trim()
+        : '3D 白模';
+      src.classList.toggle('has-pbr', !!pbr?.slots?.basecolor);
+      src.title = pbr?.folder ? `贴图来自 ${pbr.stem}（${pbr.folder}）` : '该件没有同版本 PBR 散图';
+    }
     const r = computeUvIslands(d);
     _uvIslandTri = r.tri; _uvIslandCount = r.count; _uvIslandCounts = r.counts;
     if (!_uvIslandTri) {
@@ -741,36 +755,53 @@ export function createUvPane(ctx) {
     const ptrRow = rs.find(isPtr);
     const switched = want && !isPtr(r) && !!ptrRow && uvStageOf(ptrRow) !== 'source';   // 指针是贴图后/其他件时 disclosure
     const revBad = !!UV_REV_EXPECT && (r.rev || '') !== UV_REV_EXPECT;
-    const isl = r.island_density || {}, td = r.texel_density_px_per_m || {};
+    const isl = r.island_density || {};
     const fmt = (v, d = 0) => v == null ? '—'
       : Number(v).toLocaleString(undefined, { maximumFractionDigits: d });
+    const resOf = x => {
+      const t = String(x?.tex_desc || '').replace(/x/gi, '×');
+      return /4096/.test(t) ? '4K' : /2048/.test(t) ? '2K' : (t || '对照');
+    };
+    // 生成源 GLB 本身 textures=0，但同源 2K PBR 读数在 rs 里；密度轨借它的数值，
+    // 不再让「② 清晰度」整块空着。只借同一服装、textures>=3 的件，不跨套。
+    const pbrTwin = rs.find(x => x !== r && (x.textures || 0) >= 3
+      && (!x.outfit || !r.outfit || x.outfit === r.outfit));
+    const densityR = (isl.median == null && pbrTwin?.island_density?.median != null) ? pbrTwin : r;
+    const disl = densityR.island_density || {}, dtd = densityR.texel_density_px_per_m || {};
+    const pbrRes = resOf(pbrTwin);
+    const costR = (r.total_texels == null && pbrTwin?.total_texels != null) ? pbrTwin : r;
+    const costRes = resOf(costR);
     const texDesc = String(r.tex_desc || '').replace(/x/gi, '×');
-    const texRes = /4096/.test(texDesc) ? '4K' : /2048/.test(texDesc) ? '2K' : (texDesc || '无');
+    const texRes = resOf(r);
     const plain = {
       method: c0 => c0.code === 'SAMPLE_FORBIDDEN'
         ? `岛数 ${fmt(r.uv_islands)}，超过 200 的采样上限；这套 UV 不做网页本地取色，贴图由生成端提供。`
         : c0.code === 'NO_UV' ? '这件没有 UV，暂时不能进入贴图。'
         : '这套 UV 可以直接进入取色和贴图。',
       quality: () => isl.median == null
-        ? '生成源本身不带贴图，密度不可算；先看 2D UV 布局和岛结构，2K/4K 只作密度对照。'
+        ? (pbrTwin
+          ? `生成源 GLB 本身无贴图；同源 ${pbrRes} PBR 已生成，3D 显示这版贴图，密度读数取 ${pbrRes} PBR（岛级中位 ${fmt(disl.median, 1)} px/m）。`
+          : '生成源本身不带贴图，密度不可算；先看 2D UV 布局和岛结构，2K/4K 只作密度对照。')
         : (isl.blurred_lt500 || 0) === 0
           ? `没有低于 500 px/m 的岛；最糊的大岛 ${fmt(isl.worst_major, 1)} px/m，贴到身上不会明显糊。`
           : `有 ${fmt(isl.blurred_lt500)} 个低密度岛，约占表面 ${isl.blur_area_pct ?? '—'}%；最糊的大岛 ${fmt(isl.worst_major, 1)} px/m。`,
       cost: () => r.total_texels == null || !r.textures
-        ? '生成源无贴图，成本看 2K/4K 对照件。'
+        ? (pbrTwin
+          ? `生成源 GLB 无贴图；同源 ${pbrRes} PBR 有 ${pbrTwin.textures} 张，成本见该版读数。`
+          : '生成源无贴图，成本看 2K/4K 对照件。')
         : `${texRes} 贴图 ${r.textures ?? 1} 张，显存约 ${fmt(r.vram_mb, 1)} MB。`,
     };
     const tile = (label, value, unit, tone) => `<div class="uv-metric${tone ? ' ' + tone : ''}">
       <span>${esc(label)}</span><b>${value ?? '—'}${unit ? `<small>${esc(unit)}</small>` : ''}</b></div>`;
     // 密度尺：横轴 log10 从会糊线一半到最大读数，四档底色 + 中位/大岛两个游标。
-    const blur = isl.blur_px_per_m || UV_BLUR_PX_PER_M;
-    const ample = isl.ample_px_per_m || UV_AMPLE_PX_PER_M;
-    const over = isl.over_px_per_m || UV_OVER_PX_PER_M;
+    const blur = disl.blur_px_per_m || UV_BLUR_PX_PER_M;
+    const ample = disl.ample_px_per_m || UV_AMPLE_PX_PER_M;
+    const over = disl.over_px_per_m || UV_OVER_PX_PER_M;
     const bandColor = v => v == null ? '#8aa0b8' : v < blur ? '#e24b4a'
       : v < ample ? '#ba7517' : v < over ? '#378add' : '#7bd88f';
     const bandTone = v => v == null ? '' : v < blur ? 'bad' : v < ample ? 'warn' : 'ok';
     const densityGauge = (() => {
-      const med = isl.median, worst = isl.worst_major;
+      const med = disl.median, worst = disl.worst_major;
       const lo = Math.max(1, blur / 2);
       const hi = Math.max(over * 1.2, med || 0, worst || 0, lo * 2);
       const pos = v => v == null || v <= 0 ? 0
@@ -799,7 +830,8 @@ export function createUvPane(ctx) {
       // docs/192 把它移出主判词，但整块仍按 warn 着色 = 页面视觉重心还是那句人人相同的红字。
       // 现降级成中性信息条；只有 NO_UV（白模件，真会阻断贴图阶段）保留告警色。
       const muted = q.key === 'method' && c.code === 'SAMPLE_FORBIDDEN';
-      const cls = muted ? 'info' : (UV_CODE_CLASS[c.code] || 'warn');
+      const pbrNoTex = q.key === 'quality' && c.code === 'NO_TEX' && !!pbrTwin;
+      const cls = muted || pbrNoTex ? 'info' : (UV_CODE_CLASS[c.code] || 'warn');
       const metricHtml = {
         method: [
           tile('UV 顶点', fmt(r.vt), ''),
@@ -808,22 +840,22 @@ export function createUvPane(ctx) {
           tile('材质数', r.materials ?? '—', '个'),
         ],
         quality: [
-          tile('岛级密度中位', fmt(isl.median, 1), 'px/m', bandTone(isl.median)),
-          tile('大岛最糊', fmt(isl.worst_major, 1), 'px/m', bandTone(isl.worst_major)),
-          tile('低密度岛', fmt(isl.blurred_lt500), `个 / ${isl.blur_area_pct ?? '—'}%`,
-            (isl.blurred_lt500 || 0) === 0 ? 'ok' : 'warn'),
-          tile('最密/最疏差', fmt(td.spread_x, 1), '倍'),
+          tile('岛级密度中位', fmt(disl.median, 1), 'px/m', bandTone(disl.median)),
+          tile('大岛最糊', fmt(disl.worst_major, 1), 'px/m', bandTone(disl.worst_major)),
+          tile('低密度岛', fmt(disl.blurred_lt500), `个 / ${disl.blur_area_pct ?? '—'}%`,
+            (disl.blurred_lt500 || 0) === 0 ? 'ok' : 'warn'),
+          tile('最密/最疏差', fmt(dtd.spread_x, 1), '倍'),
         ],
         cost: [
-          tile('贴图', texRes, `${r.textures ?? 1} 张`),
-          tile('贴图像素', r.total_texels == null ? '—' : (r.total_texels / 1e4).toLocaleString(undefined, { maximumFractionDigits: 0 }), '万'),
-          tile('显存', fmt(r.vram_mb, 1), 'MB'),
-          tile('尺寸 / 零面积三角', r.pot_ok == null ? '—' : (r.pot_ok ? '合规' : '不合规'), ' / ' + (r.degenerate_tri ?? '—') + ' 个',
-            r.pot_ok === false ? 'warn' : ''),
+          tile('贴图', costRes, `${costR.textures ?? 1} 张`),
+          tile('贴图像素', costR.total_texels == null ? '—' : (costR.total_texels / 1e4).toLocaleString(undefined, { maximumFractionDigits: 0 }), '万'),
+          tile('显存', fmt(costR.vram_mb, 1), 'MB'),
+          tile('尺寸 / 零面积三角', costR.pot_ok == null ? '—' : (costR.pot_ok ? '合规' : '不合规'), ' / ' + (costR.degenerate_tri ?? '—') + ' 个',
+            costR.pot_ok === false ? 'warn' : ''),
         ],
       }[q.key].join('');
-      const showMetrics = !(q.key === 'quality' && isl.median == null)
-        && !(q.key === 'cost' && !r.textures);
+      const showMetrics = !(q.key === 'quality' && disl.median == null)
+        && !(q.key === 'cost' && (costR.total_texels == null || !costR.textures));
       const pic = q.key !== 'quality' ? '' : (r.uvmap
         ? `<img class="uv-map" data-testid="vw-uv-map" src="/${r.uvmap}" width="420" height="420"
            alt="UV 岛分色图：逐岛按密度档平涂（红=低于会糊线，橙=临界，蓝=富余，绿=过密）">
@@ -836,14 +868,14 @@ export function createUvPane(ctx) {
       return `<section class="uv-q ${cls}" data-testid="${q.testid}">
       <div class="uv-q-head">
         <h4>${q.title}</h4>
-        <span class="uv-q-code code ${cls}" title="判据码 ${esc(c.code || '—')}">${esc(codeLabel(c.code))}</span>
+        <span class="uv-q-code code ${cls}" title="判据码 ${esc(c.code || '—')}">${esc(pbrNoTex ? `${pbrRes} PBR 读数` : codeLabel(c.code))}</span>
       </div>
       <p class="uv-q-ans">${esc(plain[q.key](c))}</p>
       ${showMetrics ? `<div class="uv-metrics ${q.key}">${metricHtml}</div>` : ''}
-      ${q.key === 'quality' && isl.median != null ? densityGauge : ''}
+      ${q.key === 'quality' && disl.median != null ? densityGauge : ''}
       <details class="uv-q-why"><summary>依据与原始读数</summary><p>${esc(c.text || '—')}</p><p>${esc(q.ask)}</p></details>
       ${pic}
-      ${actionable ? `<p class="uv-q-do">下一步：${esc(uvDispose(c.code))}</p>` : ''}
+      ${actionable ? `<p class="uv-q-do">下一步：${esc(pbrNoTex ? `密度读数取 ${pbrRes} PBR；3D 已显示该版贴图，源 GLB 仍无贴图。` : uvDispose(c.code))}</p>` : ''}
     </section>`;
     }).join('');
 
@@ -876,7 +908,9 @@ export function createUvPane(ctx) {
      <div class="uv-verdict" data-testid="vw-uv-verdict">
        <span class="uv-chip ${UV_CODE_CLASS[r.verdict_code] || 'warn'}" title="判据码 ${esc(r.verdict_code || '—')}">${esc(codeLabel(r.verdict_code))}</span>
        <span class="uv-verdict-text">${esc(!r.textures
-         ? '生成源无贴图；UV 布局可查，密度和成本看 2K/4K 对照'
+         ? (pbrTwin
+           ? `生成源 GLB 无贴图；同源 ${pbrRes} PBR 已生成（${pbrTwin.textures} 张），3D 显示这版贴图；密度/成本看该版读数`
+           : '生成源无贴图；UV 布局可查，密度和成本看 2K/4K 对照')
          : (r.verdict_code === 'PASS' ? '清晰度和成本都没问题' : (r.verdict || '—')))}</span>
        <span class="uv-stage-tag st-s5" data-testid="vw-uv-stage-s5">S5 本地判据</span>
        ${revBad ? '<span class="uv-rev bad">判据版本过旧，建议重跑</span>' : ''}
@@ -886,6 +920,7 @@ export function createUvPane(ctx) {
      <div class="uv-read-split">
      <section class="uv-3d-card" data-testid="vw-uv-3d-card">
        <div class="uv-3d-head"><b>UV 双视图</b><span class="dim">2D UV · 3D 角色</span>
+         <span class="uv-3d-src" id="uv3dSrc" data-testid="vw-uv-3d-src">3D 白模</span>
          <span class="uv-3d-tip">点 2D 岛或右侧角色，两边同步高亮</span>
          <span class="uv-3d-jumps" data-testid="vw-uv-3d-jumps" role="group" aria-label="热区岛跳定位">
            ${(r.worst_islands_world || []).map((h, i) =>

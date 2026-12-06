@@ -1525,6 +1525,71 @@ def _uv_hot_view(adir, stem, hot):
                            "未逐节点变换，底图仅用于「糊岛在身体哪里」的目视定位，不作像素尺。")}
 
 
+_PBR_SLOT_RE = re.compile(
+    r"^(?P<stem>.+?)[_-](?P<slot>basecolor|base_color|albedo|diffuse|normal|metallic|roughness)"
+    r"\.(?P<ext>jpe?g|png|webp)$", re.I)
+
+
+def _pbr_base_key(name):
+    """把 `...-v4_2K` / `...-v4-uv` / `...-v4-4k` 归一成同一版本键，避免把别版贴图贴错件。"""
+    s = os.path.splitext(os.path.basename(str(name or "")))[0].lower()
+    s = re.sub(r"[_-](basecolor|base_color|albedo|diffuse|normal|metallic|roughness)$", "", s)
+    s = re.sub(r"[_-](uv|pbr)$", "", s)
+    s = re.sub(r"[_-](2k|4k|8k)$", "", s)
+    return s
+
+
+def _uv_pbr_maps(adir, stem):
+    """同源 PBR 散图定位（2026-12-06）：只返回与当前件同版本键的四张图 URL，不改盘。
+
+    为什么按文件名找：2K PBR 的 GLB 在 `贴图生成（2Kpbr）`，旁边四张 jpg 才是完整
+    BaseColor/Normal/Roughness/Metallic；JSON 读数只记 `images=3`，前端拿不到槽位。
+    按 `(目录, 件stem)` 分组，要求版本键完全相等；4K 目录里现存的是旧「居家服」件，
+    不能因为都叫 v4 就把它的图贴到私服上。没有完整同版本组时返回 None，前端保持白模。
+    """
+    root = _asset_root(adir)
+    if not root:
+        return None
+    want = _pbr_base_key(stem)
+    want_res = re.search(r"(2k|4k|8k)", str(stem or "").lower())
+    groups = {}
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+        for name in filenames:
+            m = _PBR_SLOT_RE.match(name)
+            if not m:
+                continue
+            slot = m.group("slot").lower()
+            slot = "basecolor" if slot in ("base_color", "albedo", "diffuse") else slot
+            key = (dirpath, m.group("stem"))
+            groups.setdefault(key, {})[slot] = os.path.join(dirpath, name)
+    best = None
+    for (dirpath, cand_stem), slots in groups.items():
+        if _pbr_base_key(cand_stem) != want:
+            continue
+        cand_res = re.search(r"(2k|4k|8k)", cand_stem.lower())
+        if want_res and (not cand_res or cand_res.group(1) != want_res.group(1)):
+            continue
+        score = len(slots) * 10 + (25 if "pbr" in dirpath.lower() else 0)
+        if not want_res and cand_res and cand_res.group(1) == "2k":
+            score += 5
+        if best is None or score > best[0]:
+            best = (score, dirpath, cand_stem, slots)
+    if not best:
+        return None
+    _, dirpath, cand_stem, slots = best
+    missing = [s for s in ("basecolor", "normal", "roughness", "metallic") if s not in slots]
+    return {
+        "stem": cand_stem,
+        "folder": repo_rel(dirpath),
+        "res": (re.search(r"(2k|4k|8k)", cand_stem.lower()).group(1).upper()
+                if re.search(r"(2k|4k|8k)", cand_stem.lower()) else ""),
+        "slots": {k: _asset_rel_url(adir, os.path.relpath(v, root)) for k, v in slots.items()},
+        "complete": not missing,
+        "missing": missing,
+    }
+
+
 def _uv_mesh(adir, stem):
     """判读件的精简几何（three 直吃）：POSITION + TEXCOORD_0 + indices + bbox。
 
@@ -1534,6 +1599,7 @@ def _uv_mesh(adir, stem):
     3D 热力图与 2D 分色图同源同色，也不再绕 OBJ 生成源冒充交付件。
 
     只读属性，不改盘上文件；顶点上限保护，避免超大件把浏览器 WebGL 拖死。
+    2026-12-06：附带可选 `pbr`（同版本四张散图 URL），供前端 3D 贴图；没有就保持白模。
     node 变换同样不读（与 _glb_bbox / _uv_hot_view 同口径），bbox 只用于归一化取景。
     """
     MAX_VERTS = 120_000
@@ -1583,10 +1649,16 @@ def _uv_mesh(adir, stem):
             return {"error": "GLB 没有可读的 POSITION/TEXCOORD_0（可能是无 UV 白模）"}
         lo = [min(positions[k::3]) for k in range(3)]
         hi = [max(positions[k::3]) for k in range(3)]
-        return {"stem": stem, "source": repo_rel(glb), "match": matched,
-                "positions": positions, "uvs": uvs, "indices": indices, "bbox": [lo, hi],
-                "vertices": vbase, "triangles": len(indices) // 3,
-                "truncated": vbase >= MAX_VERTS}
+        out = {"stem": stem, "source": repo_rel(glb), "match": matched,
+               "positions": positions, "uvs": uvs, "indices": indices, "bbox": [lo, hi],
+               "vertices": vbase, "triangles": len(indices) // 3,
+               "truncated": vbase >= MAX_VERTS}
+        # 2026-12-06：生成源 GLB 本身 textures=0，但同源 2K PBR 四张散图已在盘。
+        # 只把同版本键的图给前端做 3D 贴图；前端不从文件名自己猜，避免贴错件。
+        pbr = _uv_pbr_maps(adir, stem)
+        if pbr:
+            out["pbr"] = pbr
+        return out
     except Exception as e:
         return {"error": f"GLB 几何读取失败: {e}"}
 
