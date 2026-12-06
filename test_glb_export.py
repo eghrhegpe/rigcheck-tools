@@ -133,4 +133,6 @@ class GlbExport(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    from rigcheck_util import ensure_utf8_stdio
+    ensure_utf8_stdio()
     unittest.main(verbosity=2)

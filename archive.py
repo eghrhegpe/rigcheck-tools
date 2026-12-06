@@ -22,6 +22,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from rigcheck_util import ensure_utf8_stdio
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 LEGACY = HERE / "legacy"
@@ -146,6 +148,7 @@ def move(stems):
 
 
 def main(argv=None):
+    ensure_utf8_stdio()
     argv = argv if argv is not None else sys.argv[1:]
     if not argv or "--list" in argv:
         cand = plan()

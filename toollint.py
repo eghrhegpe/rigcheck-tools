@@ -1742,6 +1742,7 @@ def run(root: Path, here: Path) -> int:
         for f, lit in gone_h[:8]:
             print(f"   - {f}  「{lit[:50]}」")
     print(f"toollint/hardcoded-asset-name：新增 {len(new_h)} / 冻结 {sum(sum(v.values()) for v in nlbase.FROZEN.values())}")
+    print(f"toollint：{'OK' if rc == 0 else 'FAIL'}")   # 末行总判词：guard 取 last_line 做摘要，别让它读到分项名
     return rc
 
 

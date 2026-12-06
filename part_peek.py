@@ -449,7 +449,8 @@ def main():
         try:
             ra, rb = analyze(compare[0]), analyze(compare[1])
         except (ValueError, OSError) as e:
-            raise SystemExit(f"[part_peek] 读取失败：{e}")
+            print(f"[part_peek] 读取失败：{e}", file=sys.stderr)
+            raise SystemExit(2)
         print_report(ra); print_report(rb)
         print_compare(ra, rb)
         results = [ra, rb]
@@ -459,7 +460,8 @@ def main():
         try:
             results = [analyze(p) for p in argv]
         except (ValueError, OSError) as e:
-            raise SystemExit(f"[part_peek] 读取失败：{e}")
+            print(f"[part_peek] 读取失败：{e}", file=sys.stderr)
+            raise SystemExit(2)
         for r in results:
             print_report(r)
 

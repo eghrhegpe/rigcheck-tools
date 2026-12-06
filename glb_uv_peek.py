@@ -40,7 +40,8 @@ def load_glb(path):
     try:
         return glbchunk.load(path)
     except (OSError, ValueError) as e:
-        raise SystemExit(f"不是 GLB: {path}（{e}）")
+        print(f"不是 GLB: {path}（{e}）", file=sys.stderr)
+        raise SystemExit(2)
 
 
 # JPEG SOF0..SOF15（单色/逐行/渐进都算），但要剔掉夹在中间的 DHT(C4)/JPG(C8)/DAC(CC)

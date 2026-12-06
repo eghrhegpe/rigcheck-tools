@@ -21,7 +21,9 @@ import sys
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 if len(argv) < 2:
-    raise SystemExit("用法: blender -b --factory-startup -P fbx_to_obj.py -- <in.fbx> <out.obj>")
+    print("用法: blender -b --factory-startup -P fbx_to_obj.py -- <in.fbx> <out.obj>",
+          file=sys.stderr)
+    raise SystemExit(2)          # rc=2 才是硬失败（SystemExit(字符串) 会退成 1 假绿）
 src, dst = os.path.abspath(argv[0]), os.path.abspath(argv[1])
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
