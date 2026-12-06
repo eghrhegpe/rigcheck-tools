@@ -34,9 +34,9 @@ SKIP_PY = {"run.py"}  # run.py 自己不是台账项
 
 def known_subs() -> set[str]:
     src = RUNPY.read_text(encoding="utf-8")
-    subs = set(re.findall(r'add_parser\(\s*"([a-z0-9\-]+)"', src))
+    subs = set(re.findall(r'add_parser\(\s*"([a-z0-9_\-]+)"', src))
     if not subs:
-        subs = set(re.findall(r'cmd == "([a-z0-9\-]+)"', src))
+        subs = set(re.findall(r'cmd == "([a-z0-9_\-]+)"', src))
     return subs
 
 
@@ -62,7 +62,7 @@ def main() -> int:
     for md in sorted(SKILLS.rglob("*.md")):
         text = md.read_text(encoding="utf-8")
         rel = str(md.relative_to(SKILLS))
-        for sub in re.findall(r"run\.py\s+([a-z][a-z0-9\-]*)", text):
+        for sub in re.findall(r"run\.py\s+([a-z][a-z0-9_\-]*)", text):
             used.add(sub)
             if sub not in subs:
                 problems.append(f"C1 {rel}: run.py {sub} 不存在")

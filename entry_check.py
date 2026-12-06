@@ -13,8 +13,12 @@ AGENTS=≤70 行红线。没有守卫就会慢慢长回去。
   E2 `.agents/skills/3d-asset-pipeline/SKILL.md` 存在，且含「三层事实源」声明行
   E3 每个 skill 的 `references/*.md` 都存在；SKILL.md 里 `references/xxx.md` 链接目标齐全
   E4 AGENTS.md 里不出现成段命令围栏（``` 块 ≤ 1），防止操作表回迁
+  E5 每个 skill 的 `description` ≤ 220 字（skill 描述是每轮都占上下文的指针，docs/820）
+  E6 声明过的每个分支在 description 里各有触发词（一分支一触发）
+  E7 description 不出现禁令词（禁令把被禁行为拉进上下文，改写成正向目标）
+  E8 description 的顿号/分号项 ≤ 14（同义词堆叠会把真正区分分支的词淹掉）
 
-输出一行一判据，便于挂 CI。
+输出一行一判据，便于挂 CI。`--selftest` 证明 E5–E8 真能检出（防恒空检查器）。
 """
 from __future__ import annotations
 
@@ -25,10 +29,53 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
-ENTRY_REV = 1
+ENTRY_REV = 2
 MAX_AGENTS_LINES = 70
 SKILLS_DIR = Path(".agents/skills")
 MAIN_SKILL = SKILLS_DIR / "3d-asset-pipeline" / "SKILL.md"
+
+# ---- 描述指针（docs/820）----
+# 依据：skill 的 description 是每轮都占上下文的指针，"措辞"决定触发率；
+# 一个分支只留一个触发词，同义词堆叠等于同一分支写 N 遍，把真区分的词淹掉。
+DESC_BUDGET = 220          # 字（含标点）
+DESC_MAX_ENUM = 14         # 顿号 + 分号项上限
+DESC_BAN = ("禁止", "不要", "不许", "别读", "不含")
+DESC_BRANCHES = {          # 一分支一触发：改分支先改这里，检查器会跟着红
+    "3d-asset-pipeline": ("S0", "S1", "S2", "S3", "S4a", "S4b", "S5", "S6"),
+    "rig-binding": ("U1", "U2", "U3", "S6"),
+}
+
+
+def _description(skill_md: Path) -> str:
+    text = skill_md.read_text(encoding="utf-8") if skill_md.exists() else ""
+    m = re.search(r"^description:\s*(.+)$", text, re.M)
+    return m.group(1).strip() if m else ""
+
+
+def desc_rows(root: Path = Path(".")) -> list[tuple[str, str, bool, str]]:
+    """E5–E8：描述指针的预算 / 分支覆盖 / 正向表述 / 同义词堆叠。"""
+    out = []
+    for sk in sorted((root / SKILLS_DIR).glob("*/SKILL.md")):
+        name = sk.parent.name
+        desc = _description(sk)
+        if not desc:
+            out.append(("E5", f"{name} description", False, "frontmatter 无 description"))
+            continue
+        out.append(("E5", f"{name} description 预算",
+                    len(desc) <= DESC_BUDGET, f"{len(desc)} 字（上限 {DESC_BUDGET}）"))
+        branches = DESC_BRANCHES.get(name)
+        if branches:
+            miss = [b for b in branches if b not in desc]
+            out.append(("E6", f"{name} 分支触发齐全", not miss,
+                        "全在" if not miss else f"缺 {miss}"))
+        hit = [w for w in DESC_BAN if w in desc]
+        out.append(("E7", f"{name} 描述正向表述", not hit,
+                    "无禁令词" if not hit else f"禁令词 {hit}"))
+        n = desc.count("、") + desc.count("；")
+        out.append(("E8", f"{name} 描述不堆同义词", n <= DESC_MAX_ENUM,
+                    f"顿号/分号 {n} 项（上限 {DESC_MAX_ENUM}）"))
+    return out
+
 
 
 def check(root: Path = Path(".")) -> list[tuple[str, str, bool, str]]:
@@ -59,11 +106,41 @@ def check(root: Path = Path(".")) -> list[tuple[str, str, bool, str]]:
 
     fences = agents.read_text(encoding="utf-8").count("```") // 2 if agents.exists() else 0
     out.append(("E4", "AGENTS 无操作代码块", fences <= 1, f"{fences} 个围栏（上限 1）"))
+    out.extend(desc_rows(root))
     return out
+
+
+def _write_skill(root: Path, name: str, desc: str) -> None:
+    d = root / SKILLS_DIR / name
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "SKILL.md").write_text(f"---\nname: {name}\ndescription: {desc}\n---\n", encoding="utf-8")
+
+
+def _selftest() -> int:
+    """证明 E5–E8 会红：合规描述全绿，又长又禁又堆词的描述四码齐红。"""
+    import tempfile
+
+    good = ("本项目生成侧入口：S0 接手 → S1 参考图 → S2 生成 → S3 白模体检 → "
+            "S4a 整模 UV / S4b 拆分 → S5 贴图 → S6 入库。")
+    bad = "禁止" + "、" * 20 + "x" * 250
+    with tempfile.TemporaryDirectory() as t:
+        root = Path(t)
+        _write_skill(root, "3d-asset-pipeline", good)
+        green = [r[0] for r in desc_rows(root) if not r[2]]
+    with tempfile.TemporaryDirectory() as t2:
+        root2 = Path(t2)
+        _write_skill(root2, "3d-asset-pipeline", bad)
+        red = {r[0] for r in desc_rows(root2) if not r[2]}
+    want = {"E5", "E6", "E7", "E8"}
+    ok = not green and want <= red
+    print(f"  [{'OK' if ok else 'FAIL'}] selftest：合规描述红码 {green or '无'}；违规描述红码 {sorted(red)}")
+    return 0 if ok else 1
 
 
 def main() -> int:
     ensure_utf8_stdio()
+    if "--selftest" in sys.argv[1:]:
+        return _selftest()
     rows = check(Path("."))
     print(f"== 入口收敛守卫 (rev {ENTRY_REV}) ==")
     bad = 0
