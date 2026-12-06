@@ -51,8 +51,20 @@ ok("旧 Δ 只保留别的恶化行",
    [m["key"] for m in obj_diff.usable_worse(old)] == ["boundary_edges"],
    str([m["key"] for m in obj_diff.usable_worse(old)]))
 
-# 3) 不原地改坏原始 dict 的其他字段：序列化前后键集合不变
-ok("守卫不改 Δ 结构", set(json.loads(json.dumps(fresh))) >= {"metrics", "metric_rev", "tool_rev"})
+# 3) 变体对照（mode="variant"）只列差异，不许算恶化
+with tempfile.TemporaryDirectory() as td2:
+    td2 = Path(td2)
+    va = write(td2 / "a.obj", [(0, 0, 0), (1, 0, 0), (1, 1, 0)], [(1, 2, 3)])
+    vb = write(td2 / "b.obj", [(0, 0, 0), (1, 0, 0), (1, 1, 0), (2, 0, 0)],
+               [(1, 2, 3), (2, 4, 3)])
+    var = obj_diff.diff_json(va, vb, mode="variant")
+ok("变体模式带标记", var.get("mode") == "variant", str(var.get("mode")))
+ok("变体模式无 worse", not any(m["worse"] for m in var["metrics"]),
+   str([m["key"] for m in var["metrics"] if m["worse"]]))
+ok("变体模式仍留 delta", any(m["delta"] for m in var["metrics"]))
+
+# 4) 不原地改坏原始 dict 的其他字段：序列化前后键集合不变
+ok("守卫不改 Δ 结构", set(json.loads(json.dumps(fresh))) >= {"metrics", "metric_rev", "tool_rev", "mode"})
 
 if FAIL:
     print(f"FAIL {len(FAIL)}/{N[0]}")

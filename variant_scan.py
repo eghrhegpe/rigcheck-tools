@@ -131,7 +131,7 @@ def scan_asset(root: Path, rec: dict, force: bool, no_diff: bool,
                     out["skipped"] += 1
                     continue
                 os.makedirs(pdir, exist_ok=True)
-                dst.write_text(json.dumps(obj_diff.diff_json(str(a), str(b)),
+                dst.write_text(json.dumps(obj_diff.diff_json(str(a), str(b), mode="variant"),
                                           ensure_ascii=False, indent=1), encoding="utf-8")
                 out["diffs"] += 1
 

@@ -104,7 +104,7 @@ export function createVariantReads(ctx) {
           ${dd.same_topology ? '<span class="bg" style="color:#7bd88f">同拓扑</span>' : ''}
           ${dd.axes_swapped ? '<span class="bg warn">⚠ 轴互换嫌疑</span>' : ''}</summary>
         <table class="pt"><tr><th>指标</th><th>A</th><th>B</th><th>Δ(B−A)</th></tr>${trs}</table>
-        <div style="color:var(--dim);font-size:10px">Δ 仅呈现；判优看 docs/119 §五（设计级比件清单，拓扑级比焊接健康）。</div></details>`;
+        <div style="color:var(--dim);font-size:10px">${dd.mode === 'variant' ? '变体对照只列差异，不判恶化。' : 'Δ 仅呈现；判优看 docs/119 §五。'}</div></details>`;
     }));
     if (!isCurrent()) return;
     const adviceHtml = await renderRedrawCandidates(pm, vs.map(v => v.name), isCurrent)

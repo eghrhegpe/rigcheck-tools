@@ -67,7 +67,7 @@ def diff(a_path: str, b_path: str) -> str:
     return "\n".join(lines)
 
 
-def diff_json(a_path: str, b_path: str) -> dict:
+def diff_json(a_path: str, b_path: str, mode: str = "rev") -> dict:
     """142/E1d：Δ 表机读版（viewer F2 变体页读这个，不解析纯文本）。
 
     指标真源=_METRICS（与 diff() 同一份键/label/direction，改判据只改一处）；
@@ -80,7 +80,8 @@ def diff_json(a_path: str, b_path: str) -> dict:
     for key, label, fmt, direction in _METRICS:
         a, b = A[key], B[key]
         d = b - a
-        worse = bool(d) and bool(direction) and (
+        # mode="variant" 是跨变体对照：两版不是同一件改出来的，差异不等于退化（docs/1048）。
+        worse = mode == "rev" and bool(d) and bool(direction) and (
             (d > 0) != (direction > 0))   # 变大且方向=-1，或变小且方向=+1 → 恶化
         metrics.append({"key": key, "label": label, "a": a, "b": b, "delta": d,
                         "direction": direction, "worse": worse})
@@ -93,6 +94,7 @@ def diff_json(a_path: str, b_path: str) -> dict:
         "src_sha_a": sha256_of(a_path, short=16), "src_sha_b": sha256_of(b_path, short=16),
         "tool_rev": DIFF_TOOL_REV,
         "metric_rev": METRIC_REV,
+        "mode": mode,
         "metrics": metrics,
         "size_m_a": sa, "size_m_b": sb,
         "axes_swapped": axes_a != axes_b,   # 201：主轴次序变=被旋转过，抄 rig 模板前先量轴向
