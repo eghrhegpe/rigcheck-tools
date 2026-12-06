@@ -509,6 +509,27 @@ def _imports_bpy(path: Path) -> bool:
     return bool(re.search(r"\bimport\s+runpy\b", s))
 
 
+def check_index_coverage(root: Path, here: Path):
+    """规则 18：`docs/016` 必须覆盖盘上每个根级脚本（2026-12-06）。
+
+    文档里一直写着「新脚本没进本表会红（`doctor` 已挂）」，实际没有这条规则——
+    实测 278 个脚本里 35 个从未入表（`island_motion_bind` / `xfer_weights` / `smart_*` /
+    `arp_*` / `tripo_*` / `redo_*` 与 5 个测试）。**口头纪律 = 没有纪律**，补成硬检：
+    脚本名在 016 全文里没有以 `` `x.py` `` 出现过即红，提示去补一行（正文分层，附录 A 承接存量）。
+    """
+    res = {"missing": [], "n_scripts": 0, "error": ""}
+    cands = sorted((root / "docs").glob("016-*.md"))
+    if not cands:
+        res["error"] = "找不到 docs/016-*.md"
+        return res
+    text = "\n".join(c.read_text(encoding="utf-8", errors="ignore") for c in cands)
+    named = set(re.findall(r"`([A-Za-z0-9_./-]+\.py)`", text))
+    scripts = [s for s in _scripts(here) if not s.startswith(("tmp_", ".tmp"))]
+    res["n_scripts"] = len(scripts)
+    res["missing"] = [s + ".py" for s in scripts if s + ".py" not in named]
+    return res
+
+
 def check_blender_dep(here: Path):
     """`TOOLS.runner` 声明 vs 文件到底碰不碰 bpy（R31-F3，接规则 7）。
 
@@ -1453,6 +1474,23 @@ def run(root: Path, here: Path) -> int:
                   "（基线随删随更；确认已归档再改 scripts_root_baseline.py）：…… 其余略")
         print(f"toollint/scripts-increment：新增未收编 {len(sinc['new_unregistered'])} / "
               f"存量未收编 {len(sinc['stock_unregistered'])} / 名单缺项 {len(sinc['dropped'])}")
+
+    # ── 规则 18：docs/016 覆盖盘上每个脚本（硬）──
+    icov = check_index_coverage(root, here)
+    if icov["error"]:
+        rc = 1
+        print("× " + icov["error"])
+    else:
+        if icov["missing"]:
+            rc = 1
+            print(f"× docs/016 未覆盖的脚本 {len(icov['missing'])} 个"
+                  "（补一行：正文按五层归位，一句用途；附录 A 只承接 2026-12-06 存量）：")
+            for s in icov["missing"][:20]:
+                print("   - " + s)
+            if len(icov["missing"]) > 20:
+                print(f"   …… 另 {len(icov['missing']) - 20} 个")
+        print(f"toollint/index-coverage：016 覆盖 {icov['n_scripts'] - len(icov['missing'])} / "
+              f"{icov['n_scripts']}，缺 {len(icov['missing'])}")
 
     bdep_mis, bdep_undecl, bdep_total = check_blender_dep(here)
     if bdep_mis:
