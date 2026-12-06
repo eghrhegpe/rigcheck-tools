@@ -1089,3 +1089,57 @@ def emit_json(obj, path=None, echo=True):
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text + "\n", encoding="utf-8")
     return obj
+
+
+# ── 绑定阶段单源（docs/817）─────────────────────────────────────────────────
+# 为什么要有：阶段名此前在 SKILL.md、docs/792、rig_task.py 各写一份，改一处其余不跟，
+# 几轮之后同一阶段出现三四种说法（12-06 实测：11 个文件各写一段）。
+# 这里是**唯一**的阶段定义；展示、任务卡、校验都从这里取，不再各自手抄。
+# 每个阶段的 `cmds` 只放「本阶段归它管」的命令；别的阶段的命令要进来，必须在 entry 里
+# 写清「借谁的证据」，不许把归属挪过来。
+BIND_STAGES = (
+    {
+        "id": "S1", "name": "S1 素材",
+        "entry": "生成侧的素材阶段：有生成件或立绘，还没进绑定线",
+        "cmds": ["where", "genintake", "intake"],
+        "verdict": "有无 asset.json",
+        "exit": "生成侧接手（S0–S6）",
+    },
+    {
+        "id": "U1", "name": "U1 绑定前检查",
+        "entry": "已有 asset.json，准备进绑定",
+        "cmds": ["s3gate", "rigfit", "splitgate", "texprobe"],
+        "verdict": "s3gate PASS/PASS_WITH_LIMITS；splitgate SPLIT_PASS；texprobe OK",
+        "exit": "s3gate BLOCKED → 回生成端；拆件 FAIL → 按 docs/1003 重拆；贴图 MISSING → 先补贴图",
+    },
+    {
+        "id": "U2a", "name": "U2 绑骨",
+        "entry": "U1 通过（含 checks.s3gate 已登记）",
+        "cmds": ["cover", "solid", "limbprobe"],
+        "verdict": "隔离后 n>0、cover 达标、solid 包住",
+        "exit": "骨偏 → 重排骨；真缺件 → 回生成端（不借件）",
+    },
+    {
+        "id": "U2b", "name": "U2 绑权",
+        "entry": "U2 绑骨完成",
+        "cmds": ["weights", "normals", "controls"],
+        "verdict": "LEAK 低、法线朝外",
+        "exit": "串权 → 查拆件（回 U1）再刷权重",
+    },
+    {
+        "id": "U3/U4", "name": "U3/U4 动作",
+        "entry": "U2 绑权通过",
+        "cmds": ["walkgen", "playback", "limits"],
+        "verdict": "膝/肘在限位内、落盘误差达标",
+        "exit": "骨长改过就必须重做落地",
+    },
+    {
+        "id": "S6", "name": "S6 交付",
+        "entry": "U3/U4 通过",
+        "cmds": ["deliver", "shots", "status"],
+        "verdict": "glb_gate PASS + 图能看（docs/791）",
+        "exit": "图不过 → 回 U2 绑权 / U3-U4 动作",
+    },
+)
+
+BIND_STAGE_NAMES = tuple(s["name"] for s in BIND_STAGES)

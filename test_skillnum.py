@@ -60,6 +60,27 @@ class SkillNum(unittest.TestCase):
         self.assertIn("U1 绑定前检查", text)
         self.assertNotIn("U1 拆件验收", text)
 
+    def test_stage_single_source_is_complete(self):
+        """单源表必须六个阶段齐全，且每个都有入口/命令/判词/回退四列（docs/817）。"""
+        from rigcheck_util import BIND_STAGES
+        self.assertEqual([s["id"] for s in BIND_STAGES],
+                         ["S1", "U1", "U2a", "U2b", "U3/U4", "S6"])
+        for s in BIND_STAGES:
+            for k in ("name", "entry", "cmds", "verdict", "exit"):
+                self.assertTrue(s.get(k), f"{s['id']} 缺 {k}")
+
+    def test_real_docs_match_single_source(self):
+        """SKILL.md 与 792 的阶段名必须与单源一致（改一处没改全就红）。"""
+        from rigcheck_util import BIND_STAGE_NAMES
+        for rel in (".agents/skills/rig-binding/SKILL.md",
+                    "docs/792-bind_pipeline_sop_2026-12-06.md"):
+            p = HERE.parent / rel
+            if not p.exists():
+                continue
+            text = p.read_text(encoding="utf-8")
+            for name in BIND_STAGE_NAMES:
+                self.assertIn(name, text, f"{rel} 缺阶段「{name}」")
+
 
 if __name__ == "__main__":
     from rigcheck_util import ensure_utf8_stdio

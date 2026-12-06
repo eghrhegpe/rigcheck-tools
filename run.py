@@ -3075,6 +3075,35 @@ def skill_num_hits():
     return hits
 
 
+def cmd_stages(a) -> int:
+    """绑定阶段单源（docs/817）：`run.py stages` 打印，`--check` 校验各处表述与它一致。"""
+    from rigcheck_util import BIND_STAGES, BIND_STAGE_NAMES
+    if not a.check:
+        for s in BIND_STAGES:
+            print(f"{s['name']:<14} 入口：{s['entry']}")
+            print(f"{'':<14} 命令：{' / '.join(s['cmds'])}")
+            print(f"{'':<14} 判词：{s['verdict']}")
+            print(f"{'':<14} 回退：{s['exit']}")
+        print(f"\n共 {len(BIND_STAGES)} 个阶段（唯一来源：_rigcheck/rigcheck_util.py BIND_STAGES）")
+        return 0
+    bad = []
+    for rel in (".agents/skills/rig-binding/SKILL.md",
+                "docs/792-bind_pipeline_sop_2026-12-06.md"):
+        p = ROOT / rel
+        if not p.exists():
+            continue
+        text = p.read_text(encoding="utf-8")
+        for name in BIND_STAGE_NAMES:
+            if name not in text:
+                bad.append(f"{rel}: 缺阶段「{name}」")
+    for f, no, txt in skill_num_hits():
+        bad.append(f"{f}:{no}: 旧阶段号 {txt[:40]}")
+    for b in bad:
+        print(f"  × {b}")
+    print(f"stages：{'一致' if not bad else f'{len(bad)} 处不一致'}")
+    return 2 if bad else 0
+
+
 def cmd_skillnum(a) -> int:
     hits = skill_num_hits()
     for f, no, txt in hits:
@@ -3574,6 +3603,10 @@ def main(argv=None) -> int:
     sn = sub.add_parser("skillnum", help="绑定技能包里是否残留旧阶段号 S2/S3/S4/S5（docs/816）", parents=[common])
     sn.add_argument("--strict", action="store_true", help="有残留时 rc=2")
     sn.set_defaults(func=cmd_skillnum)
+
+    st = sub.add_parser("stages", help="绑定阶段单源表；--check 校验 SKILL/792 与它一致（docs/817）", parents=[common])
+    st.add_argument("--check", action="store_true", help="校验各文档阶段表述，不一致 rc=2")
+    st.set_defaults(func=cmd_stages)
 
     tp = sub.add_parser("texprobe", help="blend 里的贴图还在不在（重导前门禁，docs/808）", parents=[common])
     tp.add_argument("blend")

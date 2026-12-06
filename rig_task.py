@@ -16,7 +16,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-STAGES = ["S1 素材（生成侧）", "U1 绑定前检查", "U2 绑骨", "U2 绑权", "U3 动作", "S6 交付"]
+from rigcheck_util import BIND_STAGE_NAMES
+STAGES = list(BIND_STAGE_NAMES)   # 阶段名唯一来源（docs/817）
 
 
 def _load(p):
@@ -71,7 +72,7 @@ def card(asset_dir: Path, reports: Path | None = None) -> dict:
                 todo.append("python3 _rigcheck/run.py weights --blend <blend>")
                 verify.append("deform_probe verdict 坏姿态归零")
             elif not (a.get("rig") or {}).get("animations"):
-                stage = "U3 动作"
+                stage = "U3/U4 动作"
                 blocker.append("没有动作")
                 todo.append("python3 _rigcheck/run.py walkgen --blend <blend>")
             elif not glbs:
