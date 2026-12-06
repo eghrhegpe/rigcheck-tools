@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-STAGES = ["S1 素材（生成侧）", "U1 拆件验收", "U2 绑骨", "U2 绑权", "U3 动作", "S6 交付"]
+STAGES = ["S1 素材（生成侧）", "U1 绑定前检查", "U2 绑骨", "U2 绑权", "U3 动作", "S6 交付"]
 
 
 def _load(p):
@@ -45,11 +45,14 @@ def card(asset_dir: Path, reports: Path | None = None) -> dict:
         sg = (gate or {}).get("verdict")
         sp = (split or {}).get("verdict")
         if sg in ("SPLIT_FAIL", "MONOLITH") or sp in ("SPLIT_FAIL", "MONOLITH"):
-            stage = "U1 拆件验收"
+            stage = "U1 绑定前检查"
             codes = [c.get("msg", "") for c in (gate or {}).get("codes", [])[:3]]
             detail = "；".join(codes) if codes else "只读了 split 读数（未跑 splitgate）"
             blocker.append(f"拆件门禁 {sg or sp}：{detail}")
             todo.append("python3 _rigcheck/run.py splitgate <blend>   # 六条判据 G1–G6")
+            if not isinstance(checks.get("s3gate"), dict):
+                blocker.append("白模体检证据缺失（checks.s3gate 未登记）")
+                todo.insert(0, "python3 _rigcheck/run.py s3gate <obj|glb> --bind-intent bind --json reports/s3gate/<件名>.json")
             verify.append("splitgate → SPLIT_PASS 后再进 U2 绑骨")
         elif not blends:
             stage = "U2 绑骨"

@@ -51,6 +51,15 @@ class SkillNum(unittest.TestCase):
             with mock.patch.object(runmod, "ROOT", root):
                 self.assertEqual(runmod.skill_num_hits(), [])
 
+    def test_real_skill_calls_u1_pre_bind_check(self):
+        """现状快照：U1 不是「拆件验收」——它含白模体检/绑前适配/拆件形态/贴图在位。"""
+        sk = HERE.parent / ".agents" / "skills" / "rig-binding" / "SKILL.md"
+        if not sk.exists():
+            self.skipTest("单仓 checkout 没有技能包")
+        text = sk.read_text(encoding="utf-8")
+        self.assertIn("U1 绑定前检查", text)
+        self.assertNotIn("U1 拆件验收", text)
+
 
 if __name__ == "__main__":
     from rigcheck_util import ensure_utf8_stdio
