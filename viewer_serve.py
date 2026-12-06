@@ -1226,8 +1226,11 @@ def _partmap(adir):
     if os.path.isfile(sp):
         try:
             out["selection"] = _load_json_checked(sp)
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001
+            # 2026-12-06（docs/1040）：拆前 `pass` → selection 保持 None，前端把
+            # 「读数坏了」画成「无选版读数——先跑 variant_scan.py」，等于让人重跑一遍
+            # 覆盖掉坏件，而坏在哪一句都看不到。
+            out["selection_error"] = f"_selection.json 解析失败（{type(e).__name__}: {e}）"
     for fp in sorted(glob.glob(os.path.join(pdir, "_diff_*.json"))):
         try:
             d = _load_json_checked(fp)
@@ -1236,8 +1239,12 @@ def _partmap(adir):
                 "a": d.get("a"), "b": d.get("b"), "axes_swapped": d.get("axes_swapped"),
                 "same_topology": d.get("same_topology"),
                 "worse_keys": [m["key"] for m in d.get("metrics", []) if m.get("worse")]})
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001
+            # 坏 Δ 也必须占一行：拆前直接丢弃，页面上「少一组对比」与「本来就只有几组」
+            # 同形——恰恰是「这一版更差」的证据没了。前端见 broken 会画 ⚠ 打不开。
+            out["diffs"].append({
+                "file": "/_rigcheck/reports/part/" + adir + "/" + os.path.basename(fp),
+                "broken": True, "why": f"{type(e).__name__}: {e}"})
     # part_color PNG：只认 E1e 的 <tag>_meta.json（in 字段对上本资产 obj）。
     # 旧图（honami_parts 等无 meta）不关联——142 D5：页面给复制命令按需重渲，不猜名。
     # 归属口径 = **输出目录名 `<资产>_parts`**（AGENTS「目录即归属」惯例；meta.in 只是裸文件名，

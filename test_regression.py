@@ -4693,6 +4693,47 @@ class TestAssetDirNamesCache(unittest.TestCase):
             self.assertEqual(err, "", "正常路径不该往 stderr 写东西")
 
 
+
+class TestPartmapBrokenReads(unittest.TestCase):
+    """选版读数与版间 Δ 坏了要占位，不许画成「没跑」（docs/1040）。"""
+
+    def _pm(self, files):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, tmp, True)
+        pdir = Path(tmp, "part", "试资产")
+        pdir.mkdir(parents=True)
+        for n, body in files.items():
+            (pdir / n).write_text(body, encoding="utf-8")
+        with mock.patch.object(viewer_serve, "REPORTS", tmp), \
+             mock.patch.object(viewer_serve, "_asset_dir_ok", lambda d: ""), \
+             mock.patch.object(viewer_serve, "_status_asset",
+                               lambda d: {"dir": d, "model_dirs": []}):
+            return viewer_serve._partmap("试资产")
+
+    def test_broken_selection_reported(self):
+        pm = self._pm({"_selection.json": "{半截"})
+        self.assertIsNone(pm["selection"])
+        self.assertIn("_selection.json", pm.get("selection_error") or "")
+
+    def test_good_selection_no_error(self):
+        pm = self._pm({"_selection.json": json.dumps({"variants": []})})
+        self.assertIsNotNone(pm["selection"])
+        self.assertNotIn("selection_error", pm)
+
+    def test_broken_diff_keeps_a_row(self):
+        pm = self._pm({"_diff_v1__v2.json": "{半截"})
+        self.assertEqual(len(pm["diffs"]), 1, "坏 Δ 不许直接消失")
+        self.assertTrue(pm["diffs"][0]["broken"])
+        self.assertIn("_diff_v1__v2.json", pm["diffs"][0]["file"])
+
+    def test_good_diff_parsed(self):
+        pm = self._pm({"_diff_v1__v2.json": json.dumps(
+            {"a": "v1.obj", "b": "v2.obj", "same_topology": True,
+             "metrics": [{"key": "faces", "worse": True}]})})
+        self.assertEqual(pm["diffs"][0]["worse_keys"], ["faces"])
+        self.assertFalse(pm["diffs"][0].get("broken"))
+
+
 if __name__ == "__main__":
     import os as _os, sys as _sys
     _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉

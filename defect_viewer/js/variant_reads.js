@@ -26,6 +26,12 @@ export function createVariantReads(ctx) {
     const title = $('variantSelectionTitle'), chart = $('variantSelectionChart');
     if (!title || !chart) return;
     const sel = pm?.selection;
+    if (!sel?.variants?.length && pm?.selection_error) {
+      // 读数在盘上但坏了 ≠ 没跑过（docs/1040）：拆前两者同形，界面还劝人重跑覆盖坏件。
+      title.textContent = '📊 同批选版线索';
+      chart.innerHTML = `<div class="irep" data-testid="vw-selection-broken">⚠ ${esc(pm.selection_error)}——不是「没跑选版」，修好或删掉重跑，别当成无读数</div>`;
+      return;
+    }
     if (!sel?.variants?.length) {
       title.textContent = '📊 同批选版线索';
       chart.innerHTML = `<div class="irep">无选版读数——先跑 <code>python _rigcheck\\variant_scan.py --asset "${esc(pm?.asset || '')}"</code></div>`;
