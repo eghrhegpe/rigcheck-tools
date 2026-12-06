@@ -22,6 +22,7 @@ ABSOLUTE = ["不展 UV", "跳过 UV", "不走本卡", "不支持", "不可用", 
 SCOPE = ["适用", "不适用", "判据", "前置条件", "当且仅当", "形态", "情形"]
 EVIDENCE = ["实测", "证据", "docs/", "截图", "复现"]
 WINDOW = 25
+STYLE_BAN = ["不许", "不得", "禁止", "严禁", "别按"]
 
 
 def check_text(text, path="<text>"):
@@ -44,6 +45,16 @@ def check_text(text, path="<text>"):
     return issues
 
 
+def style_issues(text, path="<text>"):
+    """正向提示词体检：技能卡用「做什么」表述，少用禁令式措辞。"""
+    out = []
+    for i, line in enumerate(text.splitlines(), 1):
+        hit = [t for t in STYLE_BAN if t in line]
+        if hit:
+            out.append({"file": path, "line": i, "term": hit[0], "text": line.strip()[:80]})
+    return out
+
+
 def check_file(path):
     with open(path, encoding="utf-8") as f:
         return check_text(f.read(), path)
@@ -53,6 +64,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("paths", nargs="+")
     ap.add_argument("--quiet", action="store_true")
+    ap.add_argument("--style", action="store_true", help="额外检查禁令式措辞")
     a = ap.parse_args(argv)
     files = []
     for p in a.paths:
@@ -64,6 +76,9 @@ def main(argv=None):
     issues = []
     for f in files:
         issues += check_file(f)
+        if a.style:
+            for it in style_issues(open(f, encoding="utf-8").read(), f):
+                print(f"STYLE {it['file']}:{it['line']} [{it['term']}] {it['text']}")
     for it in issues:
         print(f"{it['file']}:{it['line']} [{it['term']}] 缺{'/'.join(it['missing'])} → {it['text']}")
     if not a.quiet:
