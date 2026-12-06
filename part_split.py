@@ -2,7 +2,9 @@
 """part_split.py — 按连通壳把整模拆成部件件，保留权重/UV/材质/骨架父子
 
     blender -b asset.blend --python part_split.py -- --out x_split.blend [--json r.json]
-                                                        [--body Body] [--dry-run] [--quiet]
+                                          [--body Body] [--hair-bone DEF-spine.006]
+                                          [--hair-chain DEF-spine.006] [--segments 2]
+                                          [--dry-run] [--quiet]
 
 为什么要有（docs/1003 §一 + docs/1018）：
   整模交付（`1 Body + 1 材质`）在拆分门禁上是 `SPLIT_FAIL`，更实际的问题是**长壳绑不了自己的骨**：
@@ -44,7 +46,7 @@ from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, write_json  # noqa: 
 
 ensure_utf8_stdio()
 
-PART_SPLIT_REV = 1
+PART_SPLIT_REV = 2
 
 # 主导骨 → 部位。只认 Rigify/Tripo 两套常见命名，认不出归 other（宁可留 other，也不猜）。
 _ZONE = (
@@ -73,14 +75,21 @@ _ZONE = (
 )
 
 
-def zone_of(bone: str, z_lo: float, z_hi: float, height: float) -> str:
+def zone_of(bone: str, z_lo: float, z_hi: float, height: float,
+            head_gap: float | None = None) -> str:
     """主导骨 + 高度带 → 部位名（纯函数，测试直接调）。
 
     单看主导骨会错判长壳：丛雨两块长发（2,262 / 1,872 顶点）权重质量最大的骨是
     `DEF-thigh.L/R`（heat 把垂到膝下的头发判给了腿），按骨名会叫成 `leg`。
-    所以**高度跨度优先**：跨过 55% 身高的壳，物理上不可能是腿或手臂——
-    - 顶到 85% 身高以上 ⇒ 长发（`hair_long`）；
-    - 否则 ⇒ 长摆/长裙/长裤（`cloth_long`）。
+    所以**高度跨度优先**：跨过 45% 身高的壳，物理上不可能是腿或手臂。
+
+    长壳再分「头发 / 衣服」两路，判据从「只看到不到顶」改成**两条任一**：
+    - 发根顶到 85% 身高以上（丛雨 z_hi=0.967）；
+    - 或 `head_gap`（长壳顶边到最近头壳的距离）< 3% 身高 —— **发根和头壳是连着的**。
+    芦花实测（2026-12-06）：单块 4,625 顶点长发壳 z 0.299–0.808，顶部 3cm 到 head_01
+    最近 0.001m，但 z_hi 只到 81%、跨度 50.8%，两条阈值全差一点点，被误判 `cloth_long`
+    —— 于是既不给链骨、也不收权。阈值圈不住，就用「贴不贴着脑袋」这个几何事实。
+
     `spine.005/.006` 是 Rigify 的颈/头骨，单独认，别并进 `body`。
     头骨主导的小壳一律叫 `head`（头发与脸在 Tripo 线上常是同一壳，靠壳分不出「发卡」，
     不猜——序号已经把它们分开，语义留给人工改名）。
@@ -91,8 +100,9 @@ def zone_of(bone: str, z_lo: float, z_hi: float, height: float) -> str:
             base = base[len(pre):]
             break
     span = z_hi - z_lo
-    if height > 0 and span > 0.55 * height:
-        return "hair_long" if z_hi > 0.85 * height else "cloth_long"
+    if height > 0 and span > 0.45 * height:
+        near_head = head_gap is not None and head_gap < 0.03 * height
+        return "hair_long" if (z_hi > 0.85 * height or near_head) else "cloth_long"
     if base.startswith(("spine.005", "spine.006")):
         return "head"
     zone = "other"
@@ -103,6 +113,19 @@ def zone_of(bone: str, z_lo: float, z_hi: float, height: float) -> str:
     if height > 0 and span > 0.35 * height and zone in ("leg", "hip", "body", "cloth_top"):
         return "cloth_long"
     return zone
+
+
+def head_gap_of(co_a, co_head) -> float:
+    """长壳顶边（顶 3% 高度）到最近头壳顶点的距离（米）。纯函数，喂 numpy 数组。"""
+    import numpy as np
+
+    if co_head is None or len(co_head) == 0 or len(co_a) == 0:
+        return float("inf")
+    zh = float(co_a[:, 2].max())
+    m = co_a[:, 2] >= zh - 0.03 * max(1e-9, zh - float(co_a[:, 2].min()))
+    top = co_a[m]
+    d2 = ((top[:, None, :] - co_head[None, :, :]) ** 2).sum(-1)
+    return float(np.sqrt(d2.min()))
 
 
 def side_of(bone: str, x_mean: float) -> str:
@@ -126,6 +149,108 @@ def _dominant(ob):
                 best, bw = g.group, g.weight
         dom[v.index] = best
     return dom
+
+
+def _sstep(a: float, b: float, x: float) -> float:
+    t = 0.0 if b <= a else min(1.0, max(0.0, (x - a) / (b - a)))
+    return t * t * (3.0 - 2.0 * t)
+
+
+def hair_chain_weights(u: float, *, root_end: float = 0.12, segments: int = 2) -> tuple:
+    """沿发丝参数 u（0=发根，1=发梢）→ (w_root, w_chain...)，和恒为 1。
+
+    `root_end` 以内留一段给挂点骨（发根要和头壳同速，否则转头撕开一条缝）；
+    其余按段数等分，每段以「段中」为峰做**平滑帐篷核**再归一——骨节处
+    50/50，不会出现「上半段刚体/下半段刚体」的折痕。
+    （首版把 smoothstep 放在段内 frac 的中点，段边界两侧一边归上骨、一边归下骨，
+      实测 u=0.56 跳成 (0,0,1)，正是要避免的阶跃。）
+    纯函数：测试直接喂 u 检查守恒/端点/单调。
+    """
+    w_root = 1.0 - _sstep(0.0, root_end, u)
+    if segments <= 0:
+        return (1.0,)
+    s = 0.0 if u <= root_end else (u - root_end) / max(1e-9, 1.0 - root_end) * segments
+    s = min(float(segments), max(0.0, s))
+    raw = [_sstep(0.0, 1.0, max(0.0, 1.0 - abs(s - (j + 0.5)))) for j in range(segments)]
+    tot = sum(raw)
+    if tot <= 1e-12:
+        raw = [0.0] * segments
+        raw[min(segments - 1, int(s))] = 1.0
+        tot = 1.0
+    return (w_root,) + tuple(w / tot * (1.0 - w_root) for w in raw)
+
+
+def chain_hair_part(ob, arm, root_bone: str, *, segments: int = 2, quiet: bool = False):
+    """给一件长发建自己的链骨（父挂 root_bone，默认头骨），按高度 smoothstep 配权。
+
+    和 `long_shell_chain` 的差别（为什么没直接复用）：那个工具假定「单网格 + 直骨 +
+    x=y=0 竖线」，只拿最大网格、按世界 z 切两段；拆件后每件是独立对象、且侧发不在
+    中线。这里改成**沿本件重心走的多段折线**，挂点也按件传。
+    返回 (bones, info)；件太小（<50 顶点）返回 ([], None)。
+    """
+    import numpy as np
+    from mathutils import Vector
+
+    me = ob.data
+    if len(me.vertices) < 50:
+        return [], None
+    mw = ob.matrix_world
+    co = np.array([(mw @ v.co)[:] for v in me.vertices], dtype=np.float64)
+    zl, zh = float(co[:, 2].min()), float(co[:, 2].max())
+    span = max(zh - zl, 1e-6)
+    u = (zh - co[:, 2]) / span
+
+    # N+1 个切片重心 = 折线顶点（侧发/卷发不是竖线，所以不能用 x=y=0）
+    pts, bands = [], []
+    for j in range(segments + 1):
+        lo, hi = j / (segments + 1), (j + 1) / (segments + 1)
+        m = (u >= lo - 1e-9) & (u <= hi + 1e-9)
+        if not m.any():
+            m = np.zeros(len(u), dtype=bool)
+            m[int(np.argmin(np.abs(u - (lo + hi) / 2.0)))] = True
+        pts.append(co[m].mean(axis=0))
+        bands.append(m)
+
+    inv = arm.matrix_world.inverted()
+    bpy.context.view_layer.objects.active = arm
+    for o in bpy.context.selected_objects:
+        o.select_set(False)
+    arm.select_set(True)
+    if arm.mode != "EDIT":
+        bpy.ops.object.mode_set(mode="EDIT")
+    eb = arm.data.edit_bones
+    rootb = eb.get(root_bone)
+    if rootb is None:
+        bpy.ops.object.mode_set(mode="OBJECT")
+        raise KeyError(root_bone)
+    names, prev = [], rootb
+    for j in range(segments):
+        bn = f"DEF-{ob.name}_{j + 1:02d}"[:63]
+        if bn in eb:
+            bn = f"{bn[:56]}_{j + 1:02d}"
+        b = eb.new(bn)
+        b.head = inv @ Vector(pts[j].tolist())
+        b.tail = inv @ Vector(pts[j + 1].tolist())
+        b.parent = prev
+        b.use_connect = j > 0
+        b.use_deform = True
+        prev = b
+        names.append(bn)
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+    for vg in list(ob.vertex_groups):
+        ob.vertex_groups.remove(vg)
+    groups = {n: ob.vertex_groups.new(name=n) for n in [root_bone] + names}
+    for i in range(len(me.vertices)):
+        ws = hair_chain_weights(float(u[i]), segments=segments)
+        for bn, w in zip([root_bone] + names, ws):
+            if w > 1e-4:
+                groups[bn].add([i], w, "REPLACE")
+    info = dict(part=ob.name, anchor=root_bone, bones=names, segments=segments,
+                verts=int(len(me.vertices)), z=(round(zl, 4), round(zh, 4)))
+    if not quiet:
+        print(f"CHAIN {ob.name} → {root_bone} → {' → '.join(names)}（{len(me.vertices)} 顶点）")
+    return names, info
 
 
 def rebind_part(ob, bone: str) -> int:
@@ -163,21 +288,30 @@ def split_body(body, arm, *, quiet=False):
         faces_of.setdefault(int(inv[p.vertices[0]]), []).append(p)
     uv_layers = [l.name for l in me.uv_layers]
 
-    made, used = [], {}
+    # 第一遍：逐壳读主导骨/高度带；头壳顶点先攒成点云，供长壳判「贴不贴脑袋」
     order = np.argsort(-per)
-    for rank, comp in enumerate(order):
+    shells, head_chunks = [], []
+    for comp in order:
         comp = int(comp)
         gidx = np.where(inv == comp)[0]
         polys = faces_of.get(comp, [])
         if not polys:
             continue
-        loc = {int(g): i for i, g in enumerate(gidx)}
         c = co[gidx]
         d = dom[gidx]
         b = np.bincount(d[d >= 0], minlength=len(gnames)) if len(gnames) else None
         bone = gnames[int(b.argmax())] if (b is not None and b.sum()) else ""
         zl, zh = float(c[:, 2].min()), float(c[:, 2].max())
-        zone = zone_of(bone, zl, zh, height)
+        if zone_of(bone, zl, zh, height) == "head":
+            head_chunks.append(c)
+        shells.append((comp, gidx, polys, c, bone, zl, zh))
+    head_cloud = np.vstack(head_chunks) if head_chunks else None
+
+    made, used = [], {}
+    for comp, gidx, polys, c, bone, zl, zh in shells:
+        loc = {int(g): i for i, g in enumerate(gidx)}
+        gap = head_gap_of(c, head_cloud)
+        zone = zone_of(bone, zl, zh, height, head_gap=gap)
         side = side_of(bone, float(c[:, 0].mean()))
         stem = f"{zone}_{side}" if zone in ("arm", "hand", "leg", "foot", "hair_long", "cloth_long") else zone
         used[stem] = used.get(stem, 0) + 1
@@ -226,7 +360,8 @@ def split_body(body, arm, *, quiet=False):
         ob["source_verts"] = [int(x) for x in gidx]   # 复验用：逐点对回原件
         made.append((ob, dict(name=name, zone=zone, side=side, bone=bone,
                               verts=int(len(gidx)), faces=len(polys),
-                              z_lo=round(zl, 4), z_hi=round(zh, 4))))
+                              z_lo=round(zl, 4), z_hi=round(zh, 4),
+                              head_gap_mm=round(gap * 1000.0, 1))))
         if not quiet:
             print(f"PART {name:22s} v={len(gidx):6d} f={len(polys):5d} "
                   f"z={zl:.3f}–{zh:.3f} 骨={bone or '-'}")
@@ -271,7 +406,20 @@ def main(argv=None) -> int:
     made, height = split_body(body, arm, quiet=quiet)
     hair_bone = o.get("hair-bone")
     hair_fixed = []
-    if hair_bone:
+    hair_chain = o.get("hair-chain")
+    chained = []
+    if hair_chain:
+        if hair_chain not in arm.data.bones:
+            print(f"找不到挂点骨 {hair_chain}", file=sys.stderr)
+            return 2
+        segs = int(o.get("segments") or 2)
+        for ob, m in made:
+            if m["zone"] == "hair_long":
+                _, info = chain_hair_part(ob, arm, hair_chain, segments=segs, quiet=quiet)
+                if info:
+                    chained.append(info)
+                    m["chain"] = info["bones"]
+    elif hair_bone:
         if hair_bone not in arm.data.bones:
             print(f"找不到骨 {hair_bone}", file=sys.stderr)
             return 2
@@ -285,6 +433,7 @@ def main(argv=None) -> int:
     doc = {"tool_rev": PART_SPLIT_REV, "arm": arm.name, "src": body.name,
            "height_m": round(height, 4), "parts": len(made),
            "by_zone": {}, "hair_bone": o.get("hair-bone"), "hair_fixed": hair_fixed,
+           "hair_chain": hair_chain, "chains": chained,
            "verify": chk,
            "rows": [m for _, m in made]}
     for _, m in made:

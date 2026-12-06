@@ -2739,7 +2739,9 @@ def cmd_partsplit(a) -> int:
     argv = ["--out", a.out, "--quiet"]
     if a.json:
         argv += ["--json", a.json]
-    if a.hair_bone:
+    if a.hair_chain:
+        argv += ["--hair-chain", a.hair_chain, "--segments", str(a.segments)]
+    elif a.hair_bone:
         argv += ["--hair-bone", a.hair_bone]
     if a.dry_run:
         argv.append("--dry-run")
@@ -2965,6 +2967,9 @@ def main(argv=None) -> int:
     ps.add_argument("--json", default=None, help="件清单读数")
     ps.add_argument("--hair-bone", dest="hair_bone", default=None,
                     help="把长发整件刚性收回这根骨（如 DEF-spine.006）")
+    ps.add_argument("--hair-chain", dest="hair_chain", default=None,
+                    help="给长发件建 2 级链骨并挂到这根骨（如 DEF-spine.006）")
+    ps.add_argument("--segments", type=int, default=2, help="链骨段数（默认 2）")
     ps.add_argument("--dry-run", dest="dry_run", action="store_true")
     ps.set_defaults(func=cmd_partsplit)
 

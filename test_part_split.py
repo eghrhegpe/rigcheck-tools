@@ -61,8 +61,69 @@ def test_never_empty_zone():
         assert z and z.isascii(), (bone, z)
 
 
+def test_chain_weights_conserve():
+    """链骨权重：任意 u 三项和为 1，且没有负数（NaN 会静默丢权重）。"""
+    for i in range(101):
+        w = p.hair_chain_weights(i / 100.0)
+        assert len(w) == 3, w
+        assert abs(sum(w) - 1.0) < 1e-9, (i, w)
+        assert min(w) >= -1e-12, (i, w)
+
+
+def test_chain_weights_ends():
+    """发根 100% 挂头骨（否则转头撕缝），发梢 100% 在末段骨。"""
+    assert p.hair_chain_weights(0.0)[0] == 1.0
+    assert p.hair_chain_weights(1.0) == (0.0, 0.0, 1.0)
+
+
+def test_chain_weights_monotone():
+    """往下走只能一层层交权：根骨不增、末段骨不减，不许回摆。"""
+    prev = p.hair_chain_weights(0.0)
+    for i in range(1, 101):
+        w = p.hair_chain_weights(i / 100.0)
+        assert w[0] <= prev[0] + 1e-12, (i, w, prev)
+        assert w[2] >= prev[2] - 1e-12, (i, w, prev)
+        prev = w
+
+
+def test_chain_weights_blend_zone():
+    """分界处必须是混合，不是阶跃：0.45 上下两段骨都得有份。
+
+    分界在 u = root_end + (1-root_end)/segments = 0.56（发根留 12% 给头骨，其余两等分）。
+    """
+    w = p.hair_chain_weights(0.56)
+    assert w[1] > 0.05 and w[2] > 0.05, w
+
+
+def test_hair_by_head_adjacency():
+    """芦花实测：4,625 v 壳 z 0.299–0.808（跨度 50.8%、顶到 81%），两条阈值全差一点点；
+    但它顶部离头壳 1mm —— 贴着头就是头发，不许判成衣服。"""
+    assert p.zone_of("DEF-shoulder.R", 0.299, 0.808, H, head_gap=0.001) == "hair_long"
+    assert p.zone_of("DEF-shoulder.R", 0.299, 0.808, H) == "cloth_long"   # 没有贴头事实就只能是衣服
+
+
+def test_long_drape_far_from_head_stays_cloth():
+    """长摆离头 0.199m（芦花 1,900 v：z 0.159–0.551）——跨度够长也不许冒充头发。"""
+    assert p.zone_of("DEF-shin.L", 0.159, 0.551, H, head_gap=0.199) == "cloth_long"
+
+
+def test_feet_never_hair():
+    """脚：跨度 14%，哪怕 gap 数值再小也不是头发（跨度门槛先挡）。"""
+    assert p.zone_of("DEF-toe.R", 0.0, 0.137, H, head_gap=0.60) == "foot"
+
+
+def test_head_gap_of():
+    """顶 3% 高度那一圈到最近头壳点的距离；没有头壳时返回 inf（=不许因此判头发）。"""
+    import numpy as np
+    a = np.array([[0.0, 0.0, 1.0], [0.0, 0.0, 0.0], [0.5, 0.5, 0.2]])
+    head = np.array([[0.03, 0.0, 1.0]])
+    # 顶 3% 只圈住 (0,0,1)；(0.03,0,1) 到它 0.03 m；(0.5,0.5,0.2) 在下面不参与
+    assert abs(p.head_gap_of(a, head) - 0.03) < 1e-6
+    assert p.head_gap_of(a, None) == float("inf")
+
+
 def test_rev_pinned():
-    assert p.PART_SPLIT_REV == 1
+    assert p.PART_SPLIT_REV == 2
 
 
 def main():
