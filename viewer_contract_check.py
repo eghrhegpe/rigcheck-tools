@@ -415,6 +415,27 @@ def main():
                   bool(rlink.get("round")) and rlink.get("search") == rlink.get("round") and lrows > 0,
                   f"round={rlink.get('round')!r} search={rlink.get('search')!r} rows={lrows}")
 
+            # 空态三支（docs/1032）：无源 / 加载失败。文案来自 js/empty_stats.js 单源；
+            # 失败态必须把原因露出来（拆前 renderStats 会把它抹成一句「失败了」）。
+            await cdp.go(f"http://127.0.0.1:{a.serve_port}/?tab=defect")
+            await cdp.wait("!!(window.__viewerReady && window.__V)", 45, 0.5)
+            await asyncio.sleep(0.8)
+            t0 = await ev("(document.getElementById('stats')||{}).textContent||''")
+            check("空态·未选数据源文案", isinstance(t0, str) and t0.strip() == "未选资产、未选数据源：3D 保持空白。",
+                  repr(t0)[:120])
+            live = await ev("(document.getElementById('statsLive')||{}).textContent||''")
+            check("空态也播报（statsLive 不空）", isinstance(live, str) and "3D 保持空白" in live,
+                  repr(live)[:120])
+
+            await cdp.go(f"http://127.0.0.1:{a.serve_port}/?tab=defect"
+                         f"&data={quote('/__no_such__/defect_none.json')}")
+            await cdp.wait("!!(window.__viewerReady && window.__V)", 45, 0.5)
+            await asyncio.sleep(1.0)
+            t1 = await ev("(document.getElementById('stats')||{}).textContent||''")
+            check("空态·加载失败带原因",
+                  isinstance(t1, str) and "数据加载失败" in t1 and "（" in t1
+                  and "请到「数据源」选可用项" in t1, repr(t1)[:160])
+
             report["snapshot"] = snap
             report["url"] = url
             report["edge_text_head"] = edge_txt[:800]

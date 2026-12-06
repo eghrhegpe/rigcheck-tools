@@ -37,6 +37,9 @@ import { poseOrder, poseRowView, poseMatches } from './js/pose_rows.js';
 import { statsRows, statsRowHtml } from './js/stats_rows.js';
 import { seamSummary, poseSummary, gateSummary } from './js/defect_summary.js';
 import { groupSources, sourceTag, groupLabel, sourceCard } from './js/source_picker.js';
+// 12-06（docs/1032）：空态三支（无源/加载失败/非缺陷导出）单源——loadJson 与 renderStats 都调它，
+// 文案只一份；加载失败的原因不再被后写的一方抹掉。
+import { statsEmpty } from './js/empty_stats.js';
 // 2026-12-04：分件预期 tab 的 multipart 逐件 UV/贴图 join（docs/751），纯函数模块不读顶层状态。
 import { multipartRow, flagChipsHtml, multipartSummaryHtml, semTargetIndex } from './js/multipart_join.js';
 // 2026-12-05：形变页 tab 机件 + 姿态排行域外提（docs/169 第八批），工厂 ctx 注入不读顶层状态。
@@ -90,7 +93,9 @@ let D = emptyD(), gate = 9, gateSrc = '缺省';
 async function loadJson(url) {
   if (!url) {
     D = Object.assign(emptyD(), { no_source: true });
-    $('stats').textContent = '未选数据源：到「数据源」页挑一件 defect 读数，或从资产卡点「缺陷定位」。';
+    // 文案单源（docs/1032）：这里先写一版，renderStats 随后用同一函数写同一句——不再两套措辞。
+    const e = statsEmpty({ D, DATA: '', curAsset, metas });
+    if (e) $('stats').textContent = e.text;
     return;
   }
   $('stats').textContent = '正在加载数据…（defect json 可达数 MB）';
@@ -108,7 +113,9 @@ async function loadJson(url) {
     D = normalizeD(doc);
   } catch (e) {
     D = Object.assign(emptyD(), { load_error: String(e) });
-    $('stats').textContent = `⚠ 数据加载失败：${url}（${e}）。请到「数据源」选可用项。`;
+    // 原因（HTTP 404/JSON 坏）由 statsEmpty 保留并截断——原来是「这一句写原因、下一句抹掉」。
+    const em = statsEmpty({ D, DATA: url, curAsset, metas, esc });
+    if (em) $('stats').textContent = em.text;
   }
 }
 
@@ -3608,26 +3615,14 @@ function syncStatsLive() {
 }
 function renderStats() {
 updateCanvasLabel();   // 154：画布的可读描述跟着读数/资产/姿态走
-const _dm = (metas || []).find(m => m.file === DATA) || {};   // 本读数的归属/探针/时点（后端带出）
-const _ga = gateAsset();
-if (D.no_source) {
-  const hit = curAsset ? matchAssetDefect(curAsset, 'defect_') : null;
-  $('stats').textContent = !curAsset
-    ? '未选资产、未选数据源：3D 保持空白。'
-    : !hit.meta
-      ? `⛔ ${matchNote(hit.how)}（指针件 ${glbStemOf(curAsset) || '无 GLB'}）：3D 保持空白。`
-        + ` 补跑：python _rigcheck\\run.py deliver --asset ${curAsset.dir} --blend … --glb …`
-        + ` --out ${curAsset.dir}\\asset.json --poses`
-      : `本资产匹配到 ${hit.meta.name}（${matchNote(hit.how)}）——到「数据源」点它载入 3D。`;
+// 空态三支（无源 / 加载失败 / 非缺陷导出）的判据与文案在 js/empty_stats.js（docs/1032），
+// 与 loadJson 同一份；null = 正常读数，才去取 _dm（本读数的归属/时点）。
+const empty = statsEmpty({ D, DATA, curAsset, metas, esc });
+const _dm = empty ? {} : (metas || []).find(m => m.file === DATA) || {};   // 本读数的归属/探针/时点（后端带出）
+const _ga = gateAsset();   // 纯读（curAsset || _urlAsset），空态也留原值，不改语义
+if (empty) {
+  if (empty.html) $('stats').innerHTML = empty.html; else $('stats').textContent = empty.text;
   syncStatsLive();   // 空态也要播报，别只留视觉区
-} else if (D.load_error) {
-  $('stats').textContent = `⚠ 数据加载失败：${DATA}。请到「数据源」选可用项。`;
-  syncStatsLive();
-} else if (!D.positions || !D.positions.length) {
-  // 非缺陷导出（体检/轮廓对照等 B 层读数被直接打开）：无网格快照，别给一屏 NaN
-  $('stats').innerHTML = `<div class="row"><span>数据</span><b style="font-weight:400">${esc((DATA || '').split('/').pop())}</b></div>` +
-    `<span class="warn">⚠ 这不是缺陷导出（无网格/姿态快照），3D 视口与 UV 面板无内容。缺陷数据 = 数据源页带「姿态·最坏 mm」的项。</span>`;
-  syncStatsLive();
 } else {
   // 12-06：行表（12 行 + 五条判据）外移到 js/stats_rows.js（docs/1023），这里只拼 DOM 片段。
   // 模板逐字符不变（statsRowHtml），口径差/接缝全量/空读数三条判据由 stats_rows.test.mjs 钉住。
