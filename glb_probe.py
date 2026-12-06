@@ -30,11 +30,33 @@ PROBES = {"deform": "probe_deform.py", "anim": "anim_probe.py"}
 # 读数指纹（toollint 规则 16，docs/720）：GLB 口径探针的最小契约 = src_sha* + *rev*。
 # 被包装探针在 .blend 路径下 blend 字段有值、GLB 路径下为空（bpy.data.filepath 空），
 # 所以由包装器统一补：源件指纹认 --glb，判据版本随本文件。改判据 = GLB_PROBE_REV+1。
-GLB_PROBE_REV = 2   # 2 = 不再覆盖内层探针的 tool_rev（见下方 setdefault，R38-F15）
+GLB_PROBE_REV = 3   # 3 = 跳过 VRMC_springBone 的关节骨（物理驱动，不归 LBS 闸门）；2 = 不覆盖内层 tool_rev
 
 sys.path.insert(0, HERE)
 from rigcheck_util import argv_after_ddash, sha256_of  # noqa: E402
 import riglib  # noqa: E402  （导入收口：工厂重置+按扩展名分发唯一实现，2026-12-02）
+
+
+def spring_joint_names(glb):
+    """从 GLB JSON 里取 VRMC_springBone 的 joint 节点名（无扩展则空表）。"""
+    try:
+        with open(glb, "rb") as f:
+            head = f.read(20)
+            jlen = int.from_bytes(head[12:16], "little")
+            doc = json.loads(f.read(jlen))
+    except (OSError, ValueError, IndexError):
+        return []
+    sb = (doc.get("extensions") or {}).get("VRMC_springBone") or {}
+    nodes = doc.get("nodes") or []
+    out = []
+    for sp in sb.get("springs") or []:
+        for j in sp.get("joints") or []:
+            i = j.get("node")
+            if isinstance(i, int) and 0 <= i < len(nodes):
+                nm = nodes[i].get("name")
+                if nm:
+                    out.append(nm)
+    return out
 
 
 def main():
@@ -66,6 +88,12 @@ def main():
         print("NO_ARMATURE_IN_GLB — 结构闸门应该先 BLOCK，这里不重复判")
         return 2
 
+    # VRM spring 链的骨由物理驱动（VRMC_springBone），不归 LBS 形变闸门管：
+    # 摆它只会量到扇区接缝剪切，把整件读数打成假红。注入后的骨名从扩展里读。
+    spring_names = spring_joint_names(glb)
+    if spring_names and "--skip-bones" not in a:
+        passthrough += ["--skip-bones", ",".join(spring_names)]
+        print(f"SPRING_BONES {len(spring_names)} 根不参与形变闸门（{spring_names[0]} …）")
     target = PROBES[probe]
     sys.argv = [target, "--", "--out", out] + passthrough
     # 内层脚本以 `sys.exit(main())` 收尾 → SystemExit 会直接穿破包装器，

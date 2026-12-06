@@ -382,6 +382,9 @@ def main():
                     help="只量这些骨（逗号分隔，支持 fnmatch 通配如 'DEF-upper_arm.*'）。"
                          "默认量全部形变骨；给名字时可指定非形变骨（ARP 的 arm.l/thigh.l 这类"
                          "驱动骨不是 deform，但旋转它才是动画师会做的动作）")
+    ap.add_argument("--skip-bones", default="",
+                    help="不摆这些骨（逗号分隔）。VRM spring 链专用：布料/头发的骨由物理"
+                         "驱动，不归 LBS 形变闸门管，摆它只会量到扇区接缝剪切")
     ap.add_argument("--poses", action="store_true",
                     help="追加跑命名复合姿态（抬臂/屈肘/握拳/抬腿/屈膝/扭腰/转头/步行），"
                          "多骨同时摆，对接 forge 的绑定验收口径")
@@ -427,6 +430,12 @@ def main():
         print(f"BONES_FILTER {len(bones)}/{len(arm.pose.bones)}: " + ", ".join(b.name for b in bones))
     else:
         bones = [b for b in get_deform_bones(arm)]
+        if args.skip_bones:
+            skip = {x.strip() for x in args.skip_bones.split(",") if x.strip()}
+            kept = [b for b in bones if b.name not in skip]
+            print(f"SKIP_BONES {len(bones) - len(kept)}/{len(bones)}: "
+                  + ", ".join(sorted(b.name for b in bones if b.name in skip))[:200])
+            bones = kept
     if args.quick and not args.bones:
         bones = [b for b in bones if any(k in b.name.lower() for k in CORE)] or bones
 
