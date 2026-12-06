@@ -609,6 +609,46 @@ def _render_uv_census(root: Path, truth: dict) -> str:
     return "\n".join(rows)
 
 
+def _render_tool_index(root: Path, truth: dict) -> str:
+    """`docs/016` 附录：盘上每个脚本一行（名字 / 形态 / docstring 首句）。
+
+    为什么进生成器：016 正文五层分类是**人的判断**（不能自动派生），但「哪些脚本存在、
+    各自一句话是什么」是盘上事实。2026-12-06 实测 278 个脚本里 35 个从未入表——
+    手写清单必然滞后。这里只生成附录，正文仍手写；`toollint/index-coverage` 保证覆盖。
+    """
+    import ast as _ast
+
+    here = root / "_rigcheck"
+    rows = ["| 工具 | 形态 | 用途（模块 docstring 首句） |", "|---|---|---|"]
+    n = 0
+    for p in sorted(here.glob("*.py")):
+        if p.name == "__init__.py" or p.name.startswith((".tmp", "tmp_")):
+            continue
+        src = p.read_text(encoding="utf-8", errors="ignore")
+        try:
+            doc = _ast.get_docstring(_ast.parse(src)) or ""
+        except SyntaxError:
+            doc = ""
+        first = ""
+        for ln in doc.splitlines():
+            ln = ln.strip()
+            if ln:
+                first = re.sub(rf"^{re.escape(p.stem)}\.py\s*[—-]\s*", "", ln)
+                break
+        if p.name.startswith("test_"):
+            kind = "test"
+        elif re.search(r"\bimport\s+bpy\b", src):
+            kind = "blender"
+        elif re.search(r"^\s*def\s+main\s*\(", src, re.M):
+            kind = "cli"
+        else:
+            kind = "lib"
+        rows.append(f"| `{p.name}` | {kind} | {first[:100] or '—'} |")
+        n += 1
+    rows.append(f"| （共 {n} 个） | — | 本块由 `python _rigcheck/run.py table --write` 生成，手改即红 |")
+    return "\n".join(rows)
+
+
 GENERATORS = {
     # 「资产现状表」两块（assets-status / assets-overview）已于 2026-12-03 退役：
     # 资产账随六仓迁移进入独立仓 rigcheck-assets，主仓 README/900 不再承载资产，
@@ -616,6 +656,7 @@ GENERATORS = {
     # 渲染器 `_render_assets_status`/`_render_assets_overview` 保留在文件内——
     # rigcheck-assets 仓若将来要动态表，直接把注册抄回去即可（无需重写渲染器）。
     "tool-count": (_render_tool_count, ("docs/016-*.md",)),
+    "tool-index": (_render_tool_index, ("docs/016-*.md",)),
     "tool-count-short": (_render_tool_count_short,
                           ("docs/README.md", "README.md")),
     "critique-rounds": (_render_critique_rounds, ("docs/critiques/README.md",)),
@@ -634,6 +675,7 @@ SOURCES = {
     # 而块里的**数字**认工具仓 HEAD——两套口径各自解决一件事：源塌缩拒写、WIP 不污染计数。
     # 详见 _tool_counts 的 docstring。
     "tool-count": ("_rigcheck/*.py",),
+    "tool-index": ("_rigcheck/*.py",),
     "tool-count-short": ("_rigcheck/*.py",),
     "critique-rounds": ("_rigcheck/reports/critique/ledger.json",),
     "critique-open": ("_rigcheck/reports/critique/ledger.json",),
