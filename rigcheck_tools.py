@@ -108,6 +108,10 @@ TOOLS = {
         "file": "part_peek.py", "runner": "python", "digest": ("可疑件", "v="),
         "doc": "docs/751", "what": "OBJ/GLB 逐件结构：件数/材质/岛/UV（技能包 s3 检查在直调）",
     },
+    "part_split": {
+        "file": "part_split.py", "runner": "blender_file", "digest": ("SPLIT parts", "→"),
+        "doc": "docs/1003", "what": "按连通壳拆部件件（保权重/UV/材质/父子）+ 长壳刚性回头（长壳绑骨前置）",
+    },
     "obj_peek": {
         "file": "obj_peek.py", "runner": "python", "digest": ("OBJ", "焊"),
         "doc": "docs/714", "what": "OBJ 焊接三数：顶点/边/碎块（技能包 s3 检查在直调）",

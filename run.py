@@ -2726,6 +2726,27 @@ def cmd_splitgate(a) -> int:
     return 2
 
 
+def cmd_partsplit(a) -> int:
+    """按连通壳拆部件件（docs/1003）：整模 → N 件，权重/UV/材质/父子照搬。
+
+    `--hair-bone` 把拆出来的长发整体收到一根骨上（先修「头发跟腿走」，
+    要摆动另建骨链；热权重给的 `DEF-thigh` 主导不改就一直在）。
+    """
+    blend = Path(a.blend)
+    if not blend.exists():
+        print(f"用法错误：找不到 {blend}", file=sys.stderr)
+        return 2
+    argv = ["--out", a.out, "--quiet"]
+    if a.json:
+        argv += ["--json", a.json]
+    if a.hair_bone:
+        argv += ["--hair-bone", a.hair_bone]
+    if a.dry_run:
+        argv.append("--dry-run")
+    p = in_blender(str(blend), _script("part_split"), argv, verbose=a.verbose)
+    return min(p.returncode, 2)
+
+
 def main(argv=None) -> int:
     ensure_utf8_stdio()  # GBK 控制台重定向时防 ✓/✅/→ 崩溃（run.py + 进程内 docgen/flowcheck 全覆盖）
     common = argparse.ArgumentParser(add_help=False)
@@ -2936,6 +2957,16 @@ def main(argv=None) -> int:
     sg.add_argument("--strict", action="store_true", help="逐件都必须带绑定，不许豁免")
     sg.add_argument("--out", default=None)
     sg.set_defaults(func=cmd_splitgate)
+
+    ps = sub.add_parser("partsplit", help="按连通壳拆部件件（整模→N 件，保留权重/UV/材质/父子；docs/1003）",
+                        parents=[common])
+    ps.add_argument("--blend", required=True)
+    ps.add_argument("--out", required=True, help="拆完落盘的 .blend")
+    ps.add_argument("--json", default=None, help="件清单读数")
+    ps.add_argument("--hair-bone", dest="hair_bone", default=None,
+                    help="把长发整件刚性收回这根骨（如 DEF-spine.006）")
+    ps.add_argument("--dry-run", dest="dry_run", action="store_true")
+    ps.set_defaults(func=cmd_partsplit)
 
     lp = sub.add_parser("limbprobe", help="肢体件特写探针：只框这段，出静息/摆后/差异三联图（docs/1022）",
                         parents=[common])
