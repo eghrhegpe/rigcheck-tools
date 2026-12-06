@@ -79,8 +79,10 @@ _ZONE_BONES = {
               "DEF-f_pinky.01.{s}", "DEF-f_pinky.02.{s}", "DEF-f_pinky.03.{s}"),
              ("DEF-spine.003", "DEF-spine.004")),
     "head": ((), ("DEF-spine.004", "DEF-spine.005", "DEF-spine.006")),
+    # `DEF-spine.005` 是颈根：交领/立领件会吃到它（`cloth_top_01` 269 顶点实测越区）
     "cloth_top": (("DEF-breast.{s}", "DEF-shoulder.{s}", "DEF-upper_arm.{s}", "DEF-pelvis.{s}"),
-                  ("DEF-spine.001", "DEF-spine.002", "DEF-spine.003", "DEF-spine.004")),
+                  ("DEF-spine.001", "DEF-spine.002", "DEF-spine.003", "DEF-spine.004",
+                   "DEF-spine.005")),
     # 裙摆只认骨盆 + 大腿：带上 `shin` 会让长裙下半段被小腿拽着走
     # （芦花 `cloth_long_L_01` 抬腿 30° 实测 4.42× / 99 条边，去掉 shin 后 2.24× / 1 条）
     "cloth_long": (("DEF-pelvis.{s}", "DEF-thigh.{s}"),
@@ -288,14 +290,29 @@ def _smooth_all(meshes, iterations):
 
 
 def whitelist_union(obj, bone_names) -> set:
-    """一件的白名单并集：逐顶点按主导骨定侧再合并（合壳会同时拿到两侧）。"""
+    """一件的白名单并集：逐顶点按主导骨定侧再合并（合壳会同时拿到两侧）。
+
+    再补一条：**横跨中线**的件两侧都合法。反例 `body_01`（胸口一片，x −0.142…+0.047）——
+    每个顶点的主导骨都是 `breast.R`，于是并集只有右侧，它自己左半边那 1480 个顶点的
+    `breast.L` 权重就全被算成「越区」。胸口本来就有左右两块胸骨，这不是越界是常态。
+    """
     wl = set()
     for v in obj.data.vertices:
-        gs = [(obj.vertex_groups[g.group].name, g.weight) for g in v.groups]
+        gs = [(obj.vertex_groups[g.group].name, g.weight) for v in [v] for g in v.groups]
         s = zone_bones(obj.name, bone_names, dominant(gs))
         if s is None:
             return set()
         wl |= s
+    # 只有「本来就是左右对称躯干件」才补两侧。脚/腿/手这种单侧件即便几何上压到中线
+    # （脚掌内缘越过 x=0）也不能拿对侧的骨，否则抬左脚把右脚拽变形（实测 2.7×）
+    midline_cls = ("body", "cloth_top", "cloth_long", "hip")
+    mw = obj.matrix_world
+    xs = [(mw @ v.co).x for v in obj.data.vertices]
+    if obj.name.startswith(midline_cls) and xs and min(xs) < 0 < max(xs):
+        for side in ("L", "R"):
+            extra = zone_bones(obj.name, bone_names, "DEF-probe.%s" % side)
+            if extra:
+                wl |= extra
     return wl
 
 

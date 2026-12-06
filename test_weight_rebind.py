@@ -142,6 +142,25 @@ def test_unknown_name_with_dominant_still_none():
 
 
 
+def test_midline_piece_gets_both_sides():
+    """横跨中线的件（胸口）左右两侧骨都合法，否则自己左半边全被算越区。"""
+    bones = ["DEF-breast.L", "DEF-breast.R", "DEF-pelvis.L", "DEF-pelvis.R",
+             "DEF-spine", "DEF-shoulder.L", "DEF-shoulder.R"]
+    left = w.zone_bones("body_01", bones, "DEF-breast.L")
+    right = w.zone_bones("body_01", bones, "DEF-breast.R")
+    assert "DEF-breast.L" not in right and "DEF-breast.R" not in left
+    assert ("DEF-breast.L" in left) and ("DEF-breast.R" in right)
+
+
+def test_cloth_top_accepts_neck_root():
+    """交领会吃到颈根 spine.005（实测 269 顶点越区）。"""
+    bones = ["DEF-spine.001", "DEF-spine.002", "DEF-spine.003", "DEF-spine.004",
+             "DEF-spine.005", "DEF-breast.L", "DEF-pelvis.L", "DEF-shoulder.L",
+             "DEF-upper_arm.L"]
+    wl = w.zone_bones("cloth_top_01", bones, "DEF-breast.L")
+    assert "DEF-spine.005" in wl
+
+
 def test_hand_part_not_skipped():
     """芦花 72 件里 `hand_L_01/02`、`hand_R_01` 曾整件被跳过（表里没有 hand 前缀）——
     跳过等于「原 heat 权重原样保留」，手贴腿那类串扰就会在那里活着。"""
