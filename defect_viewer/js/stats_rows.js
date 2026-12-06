@@ -14,6 +14,10 @@ export const GATE_DIFF_EPS = 0.05;
 
 const baseName = p => String(p ?? '').split(/[\\/]/).pop();
 
+/**
+ * @param {{D: Record<string, any>, dm?: Record<string, any>, curAssetDir?: string|null,
+ *   ga?: Record<string, any>, gate?: number|null, gateSrc?: string|null, sevCss?: Function}} ctx
+ */
 export function statsRows({ D, dm = {}, curAssetDir, ga, gate, gateSrc, sevCss }) {
   const rows = [];
   const num = n => (typeof n === 'number' ? n.toLocaleString() : String(n ?? '—'));

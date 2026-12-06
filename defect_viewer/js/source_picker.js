@@ -14,6 +14,10 @@ export const KIND_TAG = { overlay: '轮廓对照', intake: '进门体检', misc:
 
 // 四个桶。`curAssetDir` 缺省（未选资产）时，所有可用读数都进「其他资产」——
 // 与旧实现一致：没有当前资产就没有「本资产」可言，不能默默把它们当自己的。
+/**
+ * @param {Array<Record<string, any>>} metas
+ * @param {{curAssetDir?: string|null, curOutfit?: string|null}} [opts]
+ */
 export function groupSources(metas, { curAssetDir, curOutfit } = {}) {
   const mine = [], other = [], inert = [], otherOutfit = [];
   for (const m of metas || []) {
@@ -53,6 +57,11 @@ export function groupLabel(text, n, tail = '') {
 //   ③ 损坏读数只露错误前 80 字（防一屏堆栈）
 //   ④ 服装是推定的加「（推定）」
 // esc / when / fmt / sevCss 全部注入：模块不引 app.js 的状态。
+/**
+ * @param {Record<string, any>} m
+ * @param {{gate?: number|null, curAssetDir?: string|null, sevCss?: Function,
+ *   esc?: Function, when?: Function, fmt?: Function}} [opts]
+ */
 export function sourceCard(m, { gate, curAssetDir, sevCss, esc, when, fmt } = {}) {
   const e = esc || (x => String(x ?? ''));
   const td = m.tex_dims;

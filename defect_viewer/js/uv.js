@@ -576,7 +576,8 @@ export function createUvPane(ctx) {
 
   function syncUv2dModes(host = document) {
     const hasTex = !!_uv2dData?.pbr?.slots?.basecolor;
-    host.querySelectorAll('[data-uv2d-mode]').forEach(b => {
+    host.querySelectorAll('[data-uv2d-mode]').forEach(el => {
+      const b = /** @type {HTMLButtonElement} */ (el);   // 选择器命中的是按钮，不是任意 Element
       const mode = b.dataset.uv2dMode;
       const can = mode === 'uv' || hasTex;
       b.setAttribute('aria-pressed', mode === _uv2dMode ? 'true' : 'false');
