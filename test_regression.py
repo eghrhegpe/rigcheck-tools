@@ -5507,27 +5507,41 @@ class TestStatusRefreshSWR(unittest.TestCase):
     def test_stale_file_is_not_fresh(self):
         self.assertFalse(viewer_serve._status_is_fresh(str(self.sp)))
 
-    def test_force_refresh_does_not_wait_for_background_lock(self):
-        """?force=1 遇到后台刷新持锁时必须立即回旧读数，不能等满 120s。"""
-        with viewer_serve._STATUS_LOCK:
-            t0 = time.monotonic()
-            self.assertIsNone(viewer_serve._status_force_refresh(str(self.sp)))
-            self.assertLess(time.monotonic() - t0, 0.2,
-                            "force 刷新在后台持锁时仍阻塞了")
-        self.assertFalse(viewer_serve._STATUS_LOCK.locked(),
-                         "非阻塞取锁失败后不能把锁留在占用态")
-
-    def test_force_refresh_runs_when_lock_free(self):
+    def test_force_refresh_starts_background_without_waiting_for_lock(self):
+        """force 也走后台：锁被占时启动线程后立即返回，不在请求线程里等。"""
         calls = []
 
         def ok_run(cmd, timeout):
             calls.append(1)
+            self.sp.write_text(json.dumps({"generated": "new", "assets": []},
+                                          ensure_ascii=False), encoding="utf-8")
             return mock.Mock(returncode=0)
 
         with mock.patch.object(viewer_serve, "_run", side_effect=ok_run):
-            self.assertFalse(viewer_serve._status_force_refresh(str(self.sp)))
+            with viewer_serve._STATUS_LOCK:
+                t0 = time.monotonic()
+                self.assertTrue(viewer_serve._start_status_refresh(force=True))
+                self.assertLess(time.monotonic() - t0, 0.2,
+                                "force 启动后台线程时仍阻塞了")
+            self._wait_refresh_done()
         self.assertEqual(len(calls), 1)
-        self.assertFalse(viewer_serve._STATUS_LOCK.locked())
+        self.assertFalse(viewer_serve._STATUS_LOCK.locked(),
+                         "后台线程结束后不能把锁留在占用态")
+
+    def test_force_refresh_runs_background_when_lock_free(self):
+        calls = []
+
+        def ok_run(cmd, timeout):
+            calls.append(1)
+            self.sp.write_text(json.dumps({"generated": "new", "assets": []},
+                                          ensure_ascii=False), encoding="utf-8")
+            return mock.Mock(returncode=0)
+
+        with mock.patch.object(viewer_serve, "_run", side_effect=ok_run):
+            self.assertTrue(viewer_serve._start_status_refresh(force=True))
+            self._wait_refresh_done()
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(viewer_serve._status_is_fresh(str(self.sp)))
 
     def test_missing_status_returns_boot_without_blocking(self):
         """首次没有 status.json：请求应立即回 status_boot，不跑同步 120s。"""
@@ -5598,19 +5612,61 @@ class TestStatusRefreshSWR(unittest.TestCase):
     def test_force_http_returns_stale_while_lock_busy(self):
         """真实 HTTP：后台持锁时 ?force=1 仍能立刻拿到旧 payload + 轮询标记。"""
         import urllib.request
+        def fake_run(cmd, timeout):
+            self.sp.write_text(json.dumps({"generated": "new", "assets": []},
+                                          ensure_ascii=False), encoding="utf-8")
+            return mock.Mock(returncode=0)
+
         srv = viewer_serve._ViewerHTTPServer(("127.0.0.1", 0), viewer_serve.Handler)
         th = threading.Thread(target=srv.serve_forever, daemon=True)
         th.start()
         try:
-            with viewer_serve._STATUS_LOCK:
-                t0 = time.monotonic()
+            with mock.patch.object(viewer_serve, "_run", side_effect=fake_run):
+                with viewer_serve._STATUS_LOCK:
+                    t0 = time.monotonic()
+                    url = f"http://127.0.0.1:{srv.server_address[1]}/api/status?force=1"
+                    with urllib.request.urlopen(url, timeout=3) as r:
+                        d = json.load(r)
+                    elapsed = time.monotonic() - t0
+                self.assertLess(elapsed, 1.0, "force 请求被后台锁拖住了")
+                self.assertTrue(d.get("status_refreshing"))
+                self.assertEqual(d.get("generated"), "old")
+                self._wait_refresh_done()
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            th.join(timeout=3)
+
+    def test_force_http_starts_background_when_lock_free(self):
+        """锁空闲的 force 也不能同步跑：先回旧 payload，后台写新文件。"""
+        import urllib.request
+        calls = []
+
+        def fake_run(cmd, timeout):
+            calls.append(1)
+            time.sleep(0.3)
+            self.sp.write_text(json.dumps({"generated": "new", "assets": []},
+                                          ensure_ascii=False), encoding="utf-8")
+            return mock.Mock(returncode=0)
+
+        srv = viewer_serve._ViewerHTTPServer(("127.0.0.1", 0), viewer_serve.Handler)
+        th = threading.Thread(target=srv.serve_forever, daemon=True)
+        th.start()
+        try:
+            with mock.patch.object(viewer_serve, "_run", side_effect=fake_run):
                 url = f"http://127.0.0.1:{srv.server_address[1]}/api/status?force=1"
+                t0 = time.monotonic()
                 with urllib.request.urlopen(url, timeout=3) as r:
                     d = json.load(r)
                 elapsed = time.monotonic() - t0
-            self.assertLess(elapsed, 1.0, "force 请求被后台锁拖住了")
-            self.assertTrue(d.get("status_refreshing"))
-            self.assertEqual(d.get("generated"), "old")
+                self.assertLess(elapsed, 1.0, "force 锁空闲时仍同步跑 status")
+                self.assertTrue(d.get("status_refreshing"))
+                self.assertEqual(d.get("generated"), "old")
+                self._wait_refresh_done()
+            with urllib.request.urlopen(url.replace("?force=1", ""), timeout=3) as r:
+                d2 = json.load(r)
+            self.assertEqual(d2.get("generated"), "new")
+            self.assertEqual(len(calls), 1)
         finally:
             srv.shutdown()
             srv.server_close()
@@ -5729,7 +5785,11 @@ class TestStatusRefreshSWR(unittest.TestCase):
         self.assertIn("status 首次生成中", src)
         server = (HERE / "viewer_serve.py").read_text(encoding="utf-8")
         self.assertIn("if force and has_status:", server)
-        self.assertIn("force_stale is None", server)
+        self.assertIn("_start_status_refresh(force=True)", server)
+        self.assertIn("forceFollowup", src)
+        self.assertIn("if (!poll || forceFollowup)", src)
+        self.assertIn("_statusForcePending", src)
+        self.assertIn("const forceFollowup = !poll ? force : _statusForcePending;", src)
         self.assertIn('d = {"generated": "（首次生成中）", "assets": []}', server)
 
 

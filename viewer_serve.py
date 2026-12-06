@@ -828,24 +828,14 @@ def _status_refresh_locked(sp):
     return d_stale
 
 
-def _status_force_refresh(sp):
-    """force 刷新尝试非阻塞取锁；锁被后台占用时立即返回 None，不等待 120s。"""
-    if not _STATUS_LOCK.acquire(blocking=False):
-        return None
-    try:
-        return _status_refresh_locked(sp)
-    finally:
-        _STATUS_LOCK.release()
-
-
-def _status_refresh_worker():
+def _status_refresh_worker(force=False):
     """后台跑一次 run.py status；失败要留原因，成功后清失败态。"""
     global _STATUS_BG_RUNNING, _STATUS_BG_FAIL_AT, _STATUS_BG_FAIL_MSG
     sp = os.path.join(REPORTS, "status.json")
     failure = ""
     try:
         with _STATUS_LOCK:
-            if _status_is_fresh(sp):     # 等锁期间别的刷新已经完成，别重复跑
+            if not force and _status_is_fresh(sp):   # 等锁期间别的刷新已经完成，别重复跑
                 return
             before = _status_sig(sp)
             try:
@@ -878,18 +868,19 @@ def _status_refresh_worker():
                 _STATUS_BG_FAIL_MSG = ""
 
 
-def _start_status_refresh():
-    """过期时启动唯一后台刷新；已在跑或处于失败冷却期则返回 False。"""
+def _start_status_refresh(force=False):
+    """启动唯一后台刷新；force 跳过新鲜度与失败冷却，普通过期刷新仍受冷却。"""
     global _STATUS_BG_RUNNING, _STATUS_BG_FAIL_AT, _STATUS_BG_FAIL_MSG
     now = time.time()
     with _STATUS_BG_LOCK:
         if _STATUS_BG_RUNNING:
             return False
-        if _STATUS_BG_FAIL_MSG and now - _STATUS_BG_FAIL_AT < _STATUS_BG_FAIL_COOLDOWN:
+        if not force and _STATUS_BG_FAIL_MSG and now - _STATUS_BG_FAIL_AT < _STATUS_BG_FAIL_COOLDOWN:
             return False
         _STATUS_BG_RUNNING = True
     try:
-        threading.Thread(target=_status_refresh_worker, daemon=True, name="status-refresh").start()
+        threading.Thread(target=_status_refresh_worker, args=(force,),
+                         daemon=True, name="status-refresh").start()
     except Exception as e:             # noqa: BLE001 - 线程起不来也要把状态清掉
         with _STATUS_BG_LOCK:
             _STATUS_BG_RUNNING = False
@@ -2294,12 +2285,15 @@ class Handler(SimpleHTTPRequestHandler):
                 d = {"generated": "（首次生成中）", "assets": []}
                 boot = True
             elif force and has_status:
-                force_stale = _status_force_refresh(sp)
-                if force_stale is None:
-                    refreshing = True
-                    d_stale = not _status_is_fresh(sp)
-                else:
-                    d_stale = force_stale
+                # force 也不再同步跑 run.py status：锁空闲时启动唯一后台线程，
+                # 本次立即回旧 payload + status_refreshing，前端沿用轮询。
+                started = _start_status_refresh(force=True)
+                running, failure = _status_refresh_state()
+                refreshing = started or running
+                d_stale = not _status_is_fresh(sp)
+                if not refreshing:
+                    refresh_error = failure or "force 刷新未启动"
+                    d_stale = True
             elif not _status_is_fresh(sp):
                 refreshing = _start_status_refresh()
                 running, failure = _status_refresh_state()

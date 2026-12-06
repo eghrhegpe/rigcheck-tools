@@ -965,7 +965,7 @@ let setAsset = () => {}, gotoDefect = () => {}, openRefImg = () => {}, postPath 
 let renderUVPane, renderTexturePane;
 let refreshStatHook = null;   // 模块级写操作（立绘晋升）回调 apiOK 块里的重渲染
 let renderSourcesHook = () => {};   // 同上：renderSources 定义在 if (apiOK) {} 块里，块作用域，模块级 switchData 够不着
-let _statusPollTimer = 0, _statusPollTries = 0;
+let _statusPollTimer = 0, _statusPollTries = 0, _statusForcePending = false;
 function scheduleStatusPoll() {
   if (_statusPollTimer || !refreshStatHook || _statusPollTries >= 8) return;
   _statusPollTimer = setTimeout(async () => {
@@ -2281,10 +2281,12 @@ if (apiOK) {
   async function refreshStat(opts = {}) {
     const poll = !!opts.poll;
     const force = opts.force !== false;
+    const forceFollowup = !poll ? force : _statusForcePending;
     const seq = ++_statRefreshSeq;
     if (!poll) {
       cancelStatusPoll();
       _statusPollTries = 0;
+      _statusForcePending = force;
       $('btnRailRefresh').disabled = true;
       $('btnRailRefresh').textContent = '⟳…';
     }
@@ -2305,20 +2307,26 @@ if (apiOK) {
       }
       await metasFresh();
       if (seq !== _statRefreshSeq) return;
-      if (!poll) clearCaches();
-      if (!poll && (ledSec === 'crit' || curTab === 'ledger')) critPanel.resetCrit();
+      // 手动 force 现在先回旧 payload，真正新读数在随后的 poll 里到；
+      // 派生缓存与进门报告要等这次 poll 成功后再清/重拉，否则会停在旧图。
+      if (!poll || forceFollowup) {
+        clearCaches();
+        _statusForcePending = false;
+      }
+      if ((!poll || forceFollowup) && (ledSec === 'crit' || curTab === 'ledger')) critPanel.resetCrit();
       const g0 = gate;
       recomputeGate();
       renderSources(); renderOverview();
-      if (!poll) loadIntake();
+      if (!poll || forceFollowup) loadIntake();
       if (g0 !== gate) applyData();   // 只有阈值真变了才重铺热力色/姿态列表（省一次数 MB 重建）
       renderStats();
       if (curTab !== 'defect') TABFN[curTab]?.();
-      if (!poll && curTab === 'ledger' && ledSec === 'crit') await critFetch(true);
+      if ((!poll || forceFollowup) && curTab === 'ledger' && ledSec === 'crit') await critFetch(true);
       _statusPollTries = 0;
       emitState();
     } catch (e) {
       if (seq !== _statRefreshSeq) return;
+      if (!poll) _statusForcePending = false;
       $('astatus').textContent = '⚠ 刷新失败：' + e;
       if (poll) scheduleStatusPoll();
     } finally {
