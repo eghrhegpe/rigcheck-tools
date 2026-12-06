@@ -215,7 +215,13 @@ def up_frame(P):
     return up, hor, float(ext[up]), ext
 
 
-def _sub(P, cap):
+def _thin(P, cap):
+    """按整数步长抽稀，结果可能**少于** cap；这是镜像判据的采样口径，不是精确配额。
+
+    不改成 np.linspace(cap)：2026-12-06 在 98 件上对拍，真 cap 会让所有件的
+    mirror_iou 系统性升高（20k→26k 点，体素占用更满），10 件 verdict 翻转；
+    阈值是按当前抽稀密度标定的，换采样必须先重标阈值。
+    """
     return P if len(P) <= cap else P[:: len(P) // cap + 1][:cap]
 
 
@@ -253,7 +259,7 @@ def mirror_fit(P, up, hor, H, cell_div=64):
     IoU 整体压低，所以判「有没有矢状面」要看**峰值/谷值对比度** `iou_contrast`，
     而不是 IoU 本身。对比度 ≈1 = 这件东西根本没有左右对称（侧身/抬手/单肩带）。
     """
-    Ps = _sub(P, 26000)
+    Ps = _thin(P, 26000)
     c = Ps.mean(0)
     Pc = Ps - c
     e_a = np.zeros(3); e_a[hor[0]] = 1.0
