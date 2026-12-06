@@ -341,6 +341,47 @@ def _is_asset_dir(d: Path) -> bool:
                for n, i in entries)
 
 
+def _asset_dirs_in(r: Path) -> list:
+    """`r` 下的资产目录（跳过 `_` / `.` 前缀与试验场）。
+
+    `work/` 是本地试验场（放 .blend 试跑），被 `_is_asset_dir` 的「有 .blend」那条认成
+    资产后会进 status 名字表，让所有 `.work` 字面量都被规则 25 判成写死资产名（2026-12-06）。
+    """
+    return [d for d in sorted(r.iterdir())
+            if d.is_dir() and not d.name.startswith(("_", "."))
+            and d.name.lower() not in SCRATCH_DIRS and _is_asset_dir(d)]
+
+
+def asset_groups(root: Path) -> list:
+    """资产目录分组表 `[(组根, [目录...])]`：枢纽仓并仓 + 同名先到先得（资源区在成品区前）。
+
+    与 `scan_tree` 同源——它现在也调本函数，`brief` 的「现有资产」清单才不可能漂。
+    旧版清单要先扫完 12 件资产才拿得到（8.5s），而它只在用法错误 / 拼错时用。
+    """
+    root = Path(root).resolve()
+    groups = [(root, _asset_dirs_in(root))]
+    # 枢纽仓（主仓根）：嵌套的资产仓/成品仓并入同一份账，否则主仓根扫到 0 资产
+    for sub in ("rigcheck-assets", "rigcheck-dist"):
+        nd = root / sub
+        if nd.is_dir():
+            groups.append((nd, _asset_dirs_in(nd)))
+    seen, merged = set(), []          # [(组序号, 根, 目录)]
+    for g_i, (gr, gd) in enumerate(groups):
+        for d in gd:
+            if d.name in seen:
+                continue
+            seen.add(d.name)
+            merged.append((g_i, gr, d))
+    groots = [gr for gr, _ in groups]  # 组根表在剔空组之前取：g_i 是 merged 的组序号
+    return [(gr, [d for k, _, d in merged if k == g_i])
+            for g_i, gr in enumerate(groots)]
+
+
+def asset_dir_names(root: Path) -> list:
+    """资产目录名（顺序同 `scan_tree` 的 assets），给用法/拼错提示用——不扫账、不读 GLB。"""
+    return [d.name for _, gd in asset_groups(root) for d in gd]
+
+
 # ── 分层：不变量层 vs 工作层（2026-12-03）────────────────────────────────────
 # 资产拆成两个物理根之后（rigcheck-assets 只放 参考图/生成源，绑定件留在本地工作树），
 # 「交付件不存在」在不变量层里不是缺陷、是分层定义本身。判定不猜、认仓根标记文件：
@@ -2288,42 +2329,17 @@ def scan_tree(root: Path, invar: bool | None = None,
     _TREE.clear()
     _SHA_MANIFEST = None
 
-    def _asset_dirs_in(r: Path):
-        # `work/` 是本地试验场（放 .blend 试跑），被 _is_asset_dir 的「有 .blend」那条认成资产后，
-        # 会进 status 名字表，让所有 `.work` 字面量都被规则 25 判成写死资产名（2026-12-06）。
-        return [d for d in sorted(r.iterdir())
-                if d.is_dir() and not d.name.startswith(("_", "."))
-                and d.name.lower() not in SCRATCH_DIRS and _is_asset_dir(d)]
-
-    groups = [(root, _asset_dirs_in(root))]
     others = [d.name for d in sorted(root.iterdir())
               if d.is_dir() and not d.name.startswith(("_", ".")) and not _is_asset_dir(d)]
-    # 枢纽仓（主仓根）：嵌套的资产仓/成品仓并入同一份账，否则主仓根扫到 0 资产
     for sub in ("rigcheck-assets", "rigcheck-dist"):
-        nd = root / sub
-        if nd.is_dir():
+        if (root / sub).is_dir():
             others = [o for o in others if o != sub]
-            groups.append((nd, _asset_dirs_in(nd)))
-    seen_name, merged = set(), []     # [(组序号, 根, 目录)]，同名先到先得（资源区在成品区之前）
-    for g_i, (gr, gd) in enumerate(groups):
-        for d in gd:
-            if d.name in seen_name:
-                continue
-            seen_name.add(d.name)
-            merged.append((g_i, gr, d))
-    # 组根表取「剔空组之前」的 groups：g_i 是 merged 里的组序号，剔空组后再 enumerate
-    # 会整体错位（only 过滤实测 0 件，12-06）。
-    groots = [gr for gr, _ in groups]
-    groups = [(gr, [d for k, g2r, d in merged if k == g_i])
-              for g_i, (gr, _) in enumerate(groups)]
-    groups = [g for g in groups if g[1]]
+    groups = asset_groups(root)          # 同一份分组表：索引/去重口径不可能与 brief 漂
     if only:
-        # 单资产模式：在「合并去重之后」过滤，保证同名目录先到先得的口径不变
+        # 单资产模式：按目录名子串过滤（与 brief 的匹配同一语义）
         q = only.lower()
-        merged = [t for t in merged if q in t[2].name.lower()]
-        groups = [(gr, [d for k, g2r, d in merged if k == g_i])
-                  for g_i, gr in enumerate(groots)]
-        groups = [(gr, gd) for gr, gd in groups if gd]
+        groups = [(gr, [d for d in gd if q in d.name.lower()]) for gr, gd in groups]
+    groups = [(gr, gd) for gr, gd in groups if gd]
     pre_sha, assets = {}, []
     adrs = load_adrs(root)
     bind_index = _index_binding(bind_root)

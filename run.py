@@ -1009,22 +1009,21 @@ def _next_step_text(d: Path) -> str:
 def cmd_brief(a) -> int:
     """单资产简报：进门一条命令拿到「在哪/有什么坑/该读什么/能复用什么」。"""
     root = Path(a.path)
-    # 单资产模式（12-06）：给了 --asset 就只扫匹配件（12 件全扫 10.5s → 约 0.9s）。
-    # 拼错时退回全树只为把「现有资产」列全 —— 代价与旧版相同，只在 miss 路径上。
-    doc = status_scan.scan_tree(root, only=a.asset) if a.asset else status_scan.scan_tree(root)
-    assets = doc["assets"]
+    # 单资产模式（12-06）：给了 --asset 就只扫匹配件（12 件全扫 10.5s → 约 1~2s）；
+    # 没给 / 拼错时只要一份目录名清单，走 asset_dir_names（列目录，不扫账、不读 GLB）。
     if not a.asset:
         print("用法：run.py brief --asset <目录名子串>（如 芦花 / luhua）。现有资产：")
-        for x in assets:
-            print("  " + x["dir"])
+        for name in status_scan.asset_dir_names(root):
+            print("  " + name)
         return 2
+    doc = status_scan.scan_tree(root, only=a.asset)
+    assets = doc["assets"]
     q = a.asset.lower()
     cands = [x for x in assets if q in x["dir"].lower()]
     if not cands:
-        assets = status_scan.scan_tree(root)["assets"]      # miss 才付全树代价
         print(f"没有匹配「{a.asset}」的资产。现有：")
-        for x in assets:
-            print("  " + x["dir"])
+        for name in status_scan.asset_dir_names(root):
+            print("  " + name)
         return 2
     rec = cands[0]
     if len(cands) > 1:

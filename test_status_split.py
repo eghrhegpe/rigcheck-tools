@@ -75,10 +75,13 @@ eq("only 必带 partial 标记", _only.get("partial"), True)
 eq("only 不做全树指针普查", _only["md_dangling"], [])
 eq("only miss 给空表", ss.scan_tree(_t2, only="丙")["assets"], [])
 eq("全树模式不带 partial", ss.scan_tree(_t2).get("partial"), False)
+# 轻量清单必须与 scan_tree 的 assets 同源同序（brief 的用法/拼错提示走它）
+eq("asset_dir_names 与 assets 同序",
+   ss.asset_dir_names(_t2), [a["dir"] for a in ss.scan_tree(_t2)["assets"]])
 
 if FAIL:
     print(f"FAIL {len(FAIL)}")
     for f in FAIL:
         print("  ×", f)
     sys.exit(1)
-print("PASS 11 项")
+print("PASS 12 项")
