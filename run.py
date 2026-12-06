@@ -3052,6 +3052,40 @@ def gen_source_of(asset_dir: Path):
     return None
 
 
+_SKILLNUM_SKIP = ("编号迁移", "→ U", "原 S", "历史名", "docs/", "S3GATE", "s3gate", "生成侧")
+
+
+def skill_num_hits():
+    """绑定技能包里是否还残留旧阶段号 S2/S3/S4/S5（docs/816）。
+
+    2026-12-06 编号迁移：`S2 拆件 → U1`、`S3 绑骨 / S4 权重 → U2`、`S5 动作 → U3/U4`。
+    迁移后技能包正文仍写过「S3 基准件」「回 S2 查拆件」「进 S5」，读者会以为还有 S3 阶段。
+    `S6` 不迁移；带字母的 `S3a/S4a/S4b/S5a/S5b` 是生成侧编号，合法；「生成侧 S3」也合法。
+    """
+    root = ROOT / ".agents" / "skills" / "rig-binding"
+    hits = []
+    if not root.is_dir():
+        return hits
+    for p in sorted(root.rglob("*.md")):
+        for no, line in enumerate(p.read_text(encoding="utf-8", errors="replace").split("\n"), 1):
+            if any(k in line for k in _SKILLNUM_SKIP):
+                continue
+            if re.search(r"(?<![A-Za-z0-9_.])S([2-5])(?![A-Za-z0-9_.])", line):
+                hits.append((str(p.relative_to(ROOT)), no, line.strip()[:90]))
+    return hits
+
+
+def cmd_skillnum(a) -> int:
+    hits = skill_num_hits()
+    for f, no, txt in hits:
+        print(f"  × {f}:{no}  {txt}")
+    if hits:
+        print(f"skillnum：{len(hits)} 处旧绑定阶段号（应写 U1/U2/U3/U4；S6 与 S4a/S4b/S5a/S5b 例外）")
+    else:
+        print("skillnum：0 处旧绑定阶段号")
+    return 2 if (hits and getattr(a, "strict", False) is True) else 0
+
+
 def cmd_relink(a) -> int:
     """账 vs 盘一致性：`asset.json` 指向的 .glb 不在盘上时，报它能不能从 .blend 重导。
 
@@ -3536,6 +3570,10 @@ def main(argv=None) -> int:
     lp.add_argument("--stamp", action="store_true",
                     help="用盘上现有 GLB 更新账里 glb_sha/glb_mb/sha_src（备份 .bak）")
     lp.set_defaults(func=cmd_relink)
+
+    sn = sub.add_parser("skillnum", help="绑定技能包里是否残留旧阶段号 S2/S3/S4/S5（docs/816）", parents=[common])
+    sn.add_argument("--strict", action="store_true", help="有残留时 rc=2")
+    sn.set_defaults(func=cmd_skillnum)
 
     tp = sub.add_parser("texprobe", help="blend 里的贴图还在不在（重导前门禁，docs/808）", parents=[common])
     tp.add_argument("blend")

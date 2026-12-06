@@ -1103,8 +1103,8 @@ def _collect_judgement(ctx):
             _stage_num = max(_stage_num, int(_m.group(1)))
     if _stage_num >= 4 and not isinstance(_checks.get("s3gate"), dict):
         flag("yellow", "S3GATE_NOT_FROZEN",
-             "已到 S4+ 但 checks.s3gate 缺失——「S3 白模判定已过」没有机器证据，"
-             "S4 入口只能靠人记得先跑。补法：python _rigcheck\\run.py s3gate <S3基准件> "
+             "已到 U2+ 但 checks.s3gate 缺失——「S3 白模判定已过」没有机器证据，"
+             "U2 入口只能靠人记得先跑。补法：python _rigcheck\\run.py s3gate <基准件> "
              "--json reports\\s3gate\\<件名>.json，再 manifest.py --s3gate 该报告"
              "（存量件普遍缺，属已知历史，不是坏件）")
 
@@ -1112,7 +1112,7 @@ def _collect_judgement(ctx):
     #    S5贴图观感.json（旧名 S3.5检查.json，读侧双认）是人工观感清单的唯一落点
     #    （docs/204、docs/1007）；此前 deliver/status
     #    完全不读它，观感判据在 S3.5/S5/交付三处各活一次。这里只做信息位（黄旗）：
-    #    有文件 → 点名未结清项；没文件且已到 S4+ → 登记缺位（零 UV 特例可忽略）。
+    #    有文件 → 点名未结清项；没文件且已到 U2+ → 登记缺位（零 UV 特例可忽略）。
     _s35p = None
     # 资产根枚举走单源（嵌套/平级六仓布局都认 docs/753）；d 是资产目录本身，排在最前保持原语义。
     from rigcheck_util import asset_dir_candidates as _adc, texture_verdict_path, TEXTURE_VERDICT_FILE
@@ -1144,7 +1144,7 @@ def _collect_judgement(ctx):
                      "交付前逐项问用户并写回对应 fv_* 项")
     elif _stage_num >= 4:
         flag("yellow", "S35_CHECK_ABSENT",
-             f"已到 S4+ 但资产根无 {TEXTURE_VERDICT_FILE}——贴图观感五项（接缝/颜色/串色/糊/四视图）"
+             f"已到 U2+ 但资产根无 {TEXTURE_VERDICT_FILE}——贴图观感五项（接缝/颜色/串色/糊/四视图）"
              "没有登记处（零 UV/生成端直出贴图特例可忽略；规范 docs/1007、s5a-texture-first）")
     ctx.absorb(locals())   # 本段赋值过的共享字段送回 ctx
 

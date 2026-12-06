@@ -11,12 +11,12 @@
 import json
 import sys
 
-from rigcheck_util import ensure_utf8_stdio
+from rigcheck_util import ensure_utf8_stdio, probe_failed_poses
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-STAGES = ["S1 素材", "S2 拆件", "S3 绑骨", "S4 权重", "S5 动作", "S6 交付"]
+STAGES = ["S1 素材（生成侧）", "U1 拆件验收", "U2 绑骨", "U2 绑权", "U3 动作", "S6 交付"]
 
 
 def _load(p):
@@ -36,7 +36,7 @@ def card(asset_dir: Path, reports: Path | None = None) -> dict:
     limits = (a or {}).get("known_limits") or []
     checks = (a or {}).get("checks") or {}
 
-    stage, blocker, todo, verify = "S1 素材", [], [], []
+    stage, blocker, todo, verify = "S1 素材（生成侧）", [], [], []
     if not a:
         blocker.append("无 asset.json（还是素材，没进流水线）")
         todo.append("python3 _rigcheck/run.py where <path>   # 先看盘上有什么")
@@ -45,30 +45,30 @@ def card(asset_dir: Path, reports: Path | None = None) -> dict:
         sg = (gate or {}).get("verdict")
         sp = (split or {}).get("verdict")
         if sg in ("SPLIT_FAIL", "MONOLITH") or sp in ("SPLIT_FAIL", "MONOLITH"):
-            stage = "S2 拆件"
+            stage = "U1 拆件验收"
             codes = [c.get("msg", "") for c in (gate or {}).get("codes", [])[:3]]
             detail = "；".join(codes) if codes else "只读了 split 读数（未跑 splitgate）"
             blocker.append(f"拆件门禁 {sg or sp}：{detail}")
             todo.append("python3 _rigcheck/run.py splitgate <blend>   # 六条判据 G1–G6")
-            verify.append("splitgate → SPLIT_PASS 后再进绑骨")
+            verify.append("splitgate → SPLIT_PASS 后再进 U2 绑骨")
         elif not blends:
-            stage = "S3 绑骨"
+            stage = "U2 绑骨"
             blocker.append("没有 .blend 工程源")
         else:
             dp = (checks.get("deform_probe") or {})
-            failed = dp.get("failed_poses") or 0
+            failed = probe_failed_poses(dp)
             if not (a.get("rig") or {}).get("joints"):
-                stage = "S3 绑骨"
+                stage = "U2 绑骨"
                 blocker.append("asset.json 里没有 rig.joints：还没绑或没登记")
             elif failed:
-                stage = "S4 权重"
-                blocker.append(f"单骨姿态失败 {failed}/{dp.get('poses_run')} "
+                stage = "U2 绑权"
+                blocker.append(f"单骨姿态判坏 {failed}/{dp.get('poses_run')} "
                                f"（{failed / max(1, dp.get('poses_run')):.0%}）")
                 todo.append("python3 _rigcheck/run.py cover --blend <blend> --radius 40 --isolate leg.L")
                 todo.append("python3 _rigcheck/run.py weights --blend <blend>")
-                verify.append("deform_probe failed_poses 归零")
+                verify.append("deform_probe verdict 坏姿态归零")
             elif not (a.get("rig") or {}).get("animations"):
-                stage = "S5 动作"
+                stage = "U3 动作"
                 blocker.append("没有动作")
                 todo.append("python3 _rigcheck/run.py walkgen --blend <blend>")
             elif not glbs:
