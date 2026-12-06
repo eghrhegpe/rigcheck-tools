@@ -1696,6 +1696,32 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         self.assertIn("def lazy_union_find()", (HERE / "mesh_topo.py").read_text(encoding="utf-8"))
         self.assertIn("def front_frame(arm", (HERE / "facing.py").read_text(encoding="utf-8"))
 
+    def test_ik_fk_switch_via_fk_mode(self):
+        """切 FK 模式只许调 riglib.fk_mode（设值 + **两次求值**，性质驱动一次不生效）。
+
+        2026-12-06 实测：`deform_controls_sweep` 改成 fk_mode 后，小春原件上的 JSON 与旧版
+        逐字段相同（0 diff），且两版都打印 `IK_FK→1.0（4 个开关）`。
+        """
+        for f in ("deform_controls_sweep.py", "anim_walkgen.py", "worst_edges.py"):
+            src = (HERE / f).read_text(encoding="utf-8")
+            self.assertIn("fk_mode(arm)", src, f"{f} 切 FK 模式要走 riglib.fk_mode(arm)")
+            self.assertNotIn('pb["IK_FK"] = 1.0', src, f"{f} 别再自己设 IK_FK（会漏第二次求值）")
+            self.assertNotIn('p3["IK_FK"] = 1.0', src, f"{f} 别再自己设 IK_FK（会漏第二次求值）")
+
+    def test_island_motion_bind_requires_out_before_writing(self):
+        """缺 `--out` 时必须**先拒**，不能改完权重再 KeyError（2026-12-06）。
+
+        旧行为：非 dry-run 不给 --out 时，一路 `vg.add(...)` 改到内存里，最后在 `o["out"]`
+        上炸——既不落盘也没提示，等于「凭空写了半个绑定」。
+        """
+        src = (HERE / "island_motion_bind.py").read_text(encoding="utf-8")
+        i_guard = src.index("缺参数：非 --dry-run 必须给 --out")
+        i_write = src.index("vg.add(")
+        self.assertLess(i_guard, i_write, "参数校验必须发生在任何 vg.add 之前")
+        self.assertIn("return 2", src[i_guard:i_guard + 600], "拒的时候要以错误码退出")
+        self.assertIn("write_json(o['report'], report, indent=1)", src,
+                      "report 落盘走 write_json（唯一写法）")
+
     def test_json_out_single_source(self):
         """`--out` 落盘只许走 rigcheck_util.write_json（2026-12-06 第五批，9 处同形）。
 

@@ -25,7 +25,7 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from riglib import (clear_pose, edge_lengths, mesh_children,  # noqa: E402
+from riglib import (clear_pose, edge_lengths, fk_mode, mesh_children,  # noqa: E402
                     neutralize_double_deform, pick_armature, world_co)
 from rigcheck_util import ensure_utf8_stdio, gate_mm  # noqa: E402
 
@@ -113,14 +113,10 @@ def main(argv=None):
     height = float(hi[2] - lo[2])
     gate = float(gate_mm(height))
 
-    # 切 FK 模式（IK 模式下 FK 控制骨被断开，摆它整套不动）
-    switched = []
-    for pb in arm.pose.bones:
-        if "IK_FK" in pb and abs(float(pb["IK_FK"])) < 0.5:
-            pb["IK_FK"] = 1.0
-            switched.append(pb.name)
-    if switched:
-        print(f"IK_FK→1.0（{len(switched)} 个开关）")
+    # 切 FK 模式（IK 模式下 FK 控制骨被断开，摆它整套不动）；两次求值由 fk_mode 负责
+    n_fk = fk_mode(arm)
+    if n_fk:
+        print(f"IK_FK→1.0（{n_fk} 个开关）")
 
     deform = [b.name for b in arm.data.bones if b.use_deform]
     if a.bones:

@@ -23,7 +23,7 @@ import numpy as np
 from mathutils import Matrix  # noqa: F401  （留作摆姿扩展；当前 rotation_euler 直写）
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-from riglib import (clear_pose, edge_lengths, mesh_children,  # noqa: E402
+from riglib import (clear_pose, edge_lengths, fk_mode, mesh_children,  # noqa: E402
                     neutralize_double_deform, pick_armature, world_co as _world_co)
 from rigcheck_util import write_json, edge_delta_mm, gate_mm, parse_kv_argv  # noqa: E402
 
@@ -173,13 +173,10 @@ def main():
         cands = seen
         # Rigify 的 IK_FK 开关：0=IK（FK 控制骨被断开，摆它整套不动），1=FK。
         # 今天在盘的 8 件都是 0.0（实测丛雨），所以「摆 FK 没反应」不是坏骨，是模式不对。
-        switched = []
-        for p3 in arm.pose.bones:
-            if "IK_FK" in p3 and abs(float(p3["IK_FK"])) < 0.5:
-                p3["IK_FK"] = 1.0
-                switched.append(p3.name)
+        switched = sorted(p3.name for p3 in arm.pose.bones
+                          if "IK_FK" in p3 and float(p3["IK_FK"]) < 1.0)
         if switched:
-            bpy.context.view_layer.update()
+            fk_mode(arm)                  # 设值 + 两次求值都在里面
             if not quiet:
                 print(f"IK_FK→1.0（{len(switched)} 个开关）：切到 FK 模式再摆控制骨")
             doc["ik_fk_switched"] = switched
