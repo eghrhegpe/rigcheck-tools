@@ -5504,6 +5504,49 @@ class TestStatusRefreshSWR(unittest.TestCase):
     def test_stale_file_is_not_fresh(self):
         self.assertFalse(viewer_serve._status_is_fresh(str(self.sp)))
 
+    def test_force_refresh_does_not_wait_for_background_lock(self):
+        """?force=1 遇到后台刷新持锁时必须立即回旧读数，不能等满 120s。"""
+        with viewer_serve._STATUS_LOCK:
+            t0 = time.monotonic()
+            self.assertIsNone(viewer_serve._status_force_refresh(str(self.sp)))
+            self.assertLess(time.monotonic() - t0, 0.2,
+                            "force 刷新在后台持锁时仍阻塞了")
+        self.assertFalse(viewer_serve._STATUS_LOCK.locked(),
+                         "非阻塞取锁失败后不能把锁留在占用态")
+
+    def test_force_refresh_runs_when_lock_free(self):
+        calls = []
+
+        def ok_run(cmd, timeout):
+            calls.append(1)
+            return mock.Mock(returncode=0)
+
+        with mock.patch.object(viewer_serve, "_run", side_effect=ok_run):
+            self.assertFalse(viewer_serve._status_force_refresh(str(self.sp)))
+        self.assertEqual(len(calls), 1)
+        self.assertFalse(viewer_serve._STATUS_LOCK.locked())
+
+    def test_force_http_returns_stale_while_lock_busy(self):
+        """真实 HTTP：后台持锁时 ?force=1 仍能立刻拿到旧 payload + 轮询标记。"""
+        import urllib.request
+        srv = viewer_serve._ViewerHTTPServer(("127.0.0.1", 0), viewer_serve.Handler)
+        th = threading.Thread(target=srv.serve_forever, daemon=True)
+        th.start()
+        try:
+            with viewer_serve._STATUS_LOCK:
+                t0 = time.monotonic()
+                url = f"http://127.0.0.1:{srv.server_address[1]}/api/status?force=1"
+                with urllib.request.urlopen(url, timeout=3) as r:
+                    d = json.load(r)
+                elapsed = time.monotonic() - t0
+            self.assertLess(elapsed, 1.0, "force 请求被后台锁拖住了")
+            self.assertTrue(d.get("status_refreshing"))
+            self.assertEqual(d.get("generated"), "old")
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            th.join(timeout=3)
+
     def test_concurrent_stale_requests_start_one_refresh(self):
         calls = []
         lock = threading.Lock()
@@ -5570,6 +5613,8 @@ class TestStatusRefreshSWR(unittest.TestCase):
                       "/api/intake 不能再裸 fetch 无超时")
         self.assertIn("_intakeSeq", src, "intake 旧响应不能覆盖新响应")
         self.assertIn("if (!g.auth)", src, "refimgs 返回 {} 时不能继续读 g.auth")
+        self.assertIn("if force and has_status:", (HERE / "viewer_serve.py").read_text(encoding="utf-8"))
+        self.assertIn("force_stale is None", (HERE / "viewer_serve.py").read_text(encoding="utf-8"))
 
 
 class TestCIGateRunsAllTests(unittest.TestCase):

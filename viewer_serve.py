@@ -798,6 +798,35 @@ def _clear_status_refresh_failure():
         _STATUS_BG_FAIL_MSG = ""
 
 
+def _status_refresh_locked(sp):
+    """同步跑一次 run.py status；调用方必须已持有 _STATUS_LOCK。"""
+    d_stale = False
+    try:
+        st_run = _run([PY, os.path.join(HERE, "run.py"), "status"], 120)
+        d_stale = _refresh_failed(st_run.returncode)
+        if st_run.returncode == 1:
+            _oplog("status rc=1（有红资产）— 读数已刷新，非失败")
+        if d_stale:
+            _oplog("status refresh rc=%d — 回旧读数(stale)", st_run.returncode)
+    except subprocess.TimeoutExpired:
+        d_stale = True
+        _oplog("status refresh TIMEOUT >120s — 回旧读数(stale)")
+    if not d_stale:
+        _clear_status_refresh_failure()
+    _invalidate_status_derived()
+    return d_stale
+
+
+def _status_force_refresh(sp):
+    """force 刷新尝试非阻塞取锁；锁被后台占用时立即返回 None，不等待 120s。"""
+    if not _STATUS_LOCK.acquire(blocking=False):
+        return None
+    try:
+        return _status_refresh_locked(sp)
+    finally:
+        _STATUS_LOCK.release()
+
+
 def _status_refresh_worker():
     """后台跑一次 run.py status；失败要留原因，成功后清失败态。"""
     global _STATUS_BG_RUNNING, _STATUS_BG_FAIL_AT, _STATUS_BG_FAIL_MSG
@@ -2241,23 +2270,19 @@ class Handler(SimpleHTTPRequestHandler):
             refresh_error = ""
 
             # 有旧 status.json 时先回旧读数、后台刷新；首次没有 status.json 或显式 force
-            # 仍走同步路径（此时没有可安全返回的 stale 数据）。
-            if force or not has_status:
+            # 仍走同步路径（此时没有可安全返回的 stale 数据）。force 遇到后台持锁时
+            # 不再等满 120s：立即回旧读数 + status_refreshing，前端沿用同一轮询。
+            if force and has_status:
+                force_stale = _status_force_refresh(sp)
+                if force_stale is None:
+                    refreshing = True
+                    d_stale = not _status_is_fresh(sp)
+                else:
+                    d_stale = force_stale
+            elif force or not has_status:
                 with _STATUS_LOCK:
                     if force or not _status_is_fresh(sp):
-                        try:
-                            st_run = _run([PY, os.path.join(HERE, "run.py"), "status"], 120)
-                            d_stale = _refresh_failed(st_run.returncode)
-                            if st_run.returncode == 1:
-                                _oplog("status rc=1（有红资产）— 读数已刷新，非失败")
-                            if d_stale:
-                                _oplog("status refresh rc=%d — 回旧读数(stale)", st_run.returncode)
-                        except subprocess.TimeoutExpired:
-                            d_stale = True
-                            _oplog("status refresh TIMEOUT >120s — 回旧读数(stale)")
-                        if not d_stale:
-                            _clear_status_refresh_failure()
-                        _invalidate_status_derived()
+                        d_stale = _status_refresh_locked(sp)
             elif not _status_is_fresh(sp):
                 refreshing = _start_status_refresh()
                 running, failure = _status_refresh_state()
