@@ -16,7 +16,7 @@
   不静默改指针（docs/717：基准版可替换，替换要同步改指针）。
 - 输出的是「候选基准版」+ 名次，**不是最优/最终**（docs/148/717）；
   同批互比、碎≠碎的注记随 JSON 一起落盘，前端照抄不改写。
-- **每条名次带 `freshness`**（fresh/stale/missing/unpinned/rev_skew，docs/720）：靠 part_peek 的
+- **每条名次带 `freshness`**（fresh/stale/missing/unpinned/rev_skew/rev_retyped，docs/720、1091）：靠 part_peek 的
   `src_sha`+`tool_rev` 判「读的是不是盘上这一份」。存量无指纹 = `unpinned`，**不判新鲜也不判陈旧**；
   冠军非 fresh 时写 `warn`，只标注、不改排名、不改指针。
 - **同读数簇 `dup_n`/`dup_of`**（docs/720 §三）：同批里 `-uv / -2K / _副本 / 带动作` 这类派生件与本版
@@ -47,7 +47,7 @@ ORDER = ("nonmanifold", "flip", "n_suspect", "components")
 TIE_BREAK = ("boundary", "name")
 CAVEAT = ("同批互比，不对其他资产外推；碎≠碎，可疑件多为发丝/裙褶薄壳（docs/712）。"
           "基准版 = 当前批次加工起点，非最终版、非最优版，可替换（docs/717）。"
-          "名次带 freshness 标注：stale/missing/unpinned/rev_skew 的读数不参与「可信冠军」口径（docs/720）。")
+          "名次带 freshness 标注：非 fresh 的读数不参与「可信冠军」口径（docs/720、1091）。")
 
 FRESH_STATES = ("fresh", "stale", "missing", "unpinned", "rev_skew", "rev_retyped")
 
@@ -220,7 +220,7 @@ def build(root: Path, rec: dict, dups: set | None = None, inner: dict | None = N
             })
             # 生成源 UV 岛数（720 §三② 归口）：只随读数透出，不进 ORDER 排序——
             # 混元批与 Tripo 批有无 UV 的组合差太大，硬排序会把零 UV 件全排到尾部假赢。
-            # 带新鲜度（uv_uv freshness）：旧口径/缺指纹的岛数标注 unpinned/rev_skew，
+            # 带新鲜度（uv_uv freshness）：旧口径/缺指纹的岛数标注 unpinned/rev_skew/rev_retyped，
             # **跨源比岛数是不同量纲**（评审 B4-#3），同源内比较才有效。
             src_full = root / md["dir"] / n   # 源件盘上路径：n 相对 md["dir"]，拼出真源件给 src_sha 判据
             isl, isl_fresh, isl_basis = uv_islands_of(udir, read_stem, src_full)

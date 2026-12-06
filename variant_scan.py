@@ -24,6 +24,7 @@ import argparse
 import itertools
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -33,6 +34,15 @@ sys.path.insert(0, str(HERE))
 
 import part_peek          # noqa: E402  analyze(path) -> dict
 import obj_diff           # noqa: E402  diff_json(a, b) -> dict
+
+_VREV = re.compile(r"[-_]v\d+$")
+
+
+def diff_mode(ra: str, rb: str) -> str:
+    """对照口径：同一母版的重出（只差 -vN/_vN 尾缀）算 rev，其余算 variant。"""
+    stem = lambda x: os.path.splitext(os.path.basename(x))[0]
+    sa, sb = stem(ra), stem(rb)
+    return "rev" if sa != sb and _VREV.sub("", sa) == _VREV.sub("", sb) else "variant"
 import uv_peek            # noqa: E402  main(path, json_out=...)（OBJ 生成源 UV 归口，720 §三②）
 import glb_uv_peek        # noqa: E402  main(path, json_out=...)
 import variant_select     # noqa: E402  write_selection(root, rec, dups) -> Path | None
@@ -131,7 +141,8 @@ def scan_asset(root: Path, rec: dict, force: bool, no_diff: bool,
                     out["skipped"] += 1
                     continue
                 os.makedirs(pdir, exist_ok=True)
-                dst.write_text(json.dumps(obj_diff.diff_json(str(a), str(b), mode="variant"),
+                dst.write_text(json.dumps(obj_diff.diff_json(str(a), str(b),
+                                                         mode=diff_mode(ra, rb)),
                                           ensure_ascii=False, indent=1), encoding="utf-8")
                 out["diffs"] += 1
 
