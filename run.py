@@ -227,10 +227,14 @@ def run_blender(script: str, args=(), blend=None, keep=_UNSET, label=None, verbo
     blend=None = 无场景启动（脚本自己 open_mainfile）；keep 缺省取 DIGEST[script]，
     显式传 None = 不按关键词摘要（全靠 run 的 rc/stderr 通道）。
     """
+    # 12-06：Blender 的 `--python` 脚本抛未捕获异常时，进程默认仍 exit 0——
+    # 「脚本崩了但 rc=0」是假绿里最贵的一类（raw 第一跑就撞上：bone_extent 空场景 IndexError → rc=0）。
+    # `--python-exit-code` 让异常改报 2；脚本自己 sys.exit(1) 表判定失败的不受影响。
     cmd = [find_blender(), "-b"]
     if blend:
-        cmd += [str(blend)]
-    cmd += ["--python", str(HERE / script)]
+        cmd += [str(blend)]          # 必须紧跟 -b：写成 "-b --python-exit-code 2 x.blend"
+    cmd += ["--python-exit-code", "2",  # 会让 Blender 认不出场景文件，静默起空场景（12-06 实测）
+            "--python", str(HERE / script)]
     if args:
         cmd += ["--"] + [str(x) for x in args]
     if keep is _UNSET:
@@ -2665,6 +2669,37 @@ def cmd_spec(a) -> int:
     return spec.main(argv)
 
 
+def cmd_raw_cli(argv: list[str]) -> int:
+    """手写切参数（不用 argparse）：`nargs=REMAINDER` 会把 `--blend X` 吞进 rest，
+    实测结果是 blend=None → Blender 静默起空场景 → 脚本 IndexError（12-06 撞了两次）。
+    raw 的语法就三条（tool / --blend / -- 透传），手写比调教 argparse 便宜。
+    """
+    tool, blend, verbose = None, None, False
+    rest: list[str] = []
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a == "--":
+            rest = argv[i + 1:]
+            break
+        if a in ("-v", "--verbose"):
+            verbose = True
+        elif a == "--blend":
+            blend = argv[i + 1] if i + 1 < len(argv) else None
+            i += 1
+        elif a.startswith("--blend="):
+            blend = a.split("=", 1)[1]
+        elif tool is None:
+            tool = a
+        else:
+            rest.append(a)
+        i += 1
+    if not tool:
+        print("用法：run.py raw <tool> [--blend X] [-v] -- [脚本参数…]")
+        return 2
+    return cmd_raw(argparse.Namespace(tool=tool, blend=blend, rest=rest, verbose=verbose))
+
+
 def cmd_raw(a) -> int:
     """通用启动器：按 `rigcheck_tools.TOOLS` 的 runner 起一个「没有独立子命令」的直跑件。
 
@@ -2778,6 +2813,12 @@ def cmd_partsplit(a) -> int:
 
 def main(argv=None) -> int:
     ensure_utf8_stdio()  # GBK 控制台重定向时防 ✓/✅/→ 崩溃（run.py + 进程内 docgen/flowcheck 全覆盖）
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "raw":
+        if len(argv) > 1 and argv[1] in ("-h", "--help"):
+            pass   # 帮助交给下面 parser
+        else:
+            return cmd_raw_cli(argv[1:])
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("-v", "--verbose", action="store_true", help="打印子进程全部输出")
 

@@ -66,6 +66,24 @@ class RawDispatch(unittest.TestCase):
         with mock.patch.dict(TOOLS, {"weird": {"file": "weird.py", "runner": "rust"}}):
             self.assertEqual(runmod.cmd_raw(_ns("weird")), 2)
 
+    def test_cli_blend_is_not_swallowed(self):
+        """REMAINDER 会把 `--blend X` 吞进 rest → blend=None 空场景（12-06 两次撞）。"""
+        fake = SimpleNamespace(returncode=0)
+        with mock.patch.object(runmod, "run_blender", return_value=fake) as m:
+            rc = runmod.cmd_raw_cli(["bone_extent", "--blend", "x.blend", "--", "--all"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(m.call_args[1]["blend"], "x.blend")
+        self.assertEqual(m.call_args[0][1], ["--all"])
+
+    def test_cli_blend_equals_form(self):
+        fake = SimpleNamespace(returncode=0)
+        with mock.patch.object(runmod, "run_blender", return_value=fake) as m:
+            runmod.cmd_raw_cli(["bone_extent", "--blend=x.blend"])
+        self.assertEqual(m.call_args[1]["blend"], "x.blend")
+
+    def test_cli_without_tool_is_rc2(self):
+        self.assertEqual(runmod.cmd_raw_cli([]), 2)
+
 
 if __name__ == "__main__":
     from rigcheck_util import ensure_utf8_stdio
