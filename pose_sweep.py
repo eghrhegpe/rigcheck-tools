@@ -120,7 +120,11 @@ def tpose_base(arm, bone, out_dir=1.0, down_deg=0.0):
 
     做法：取骨的 rest 世界朝向 d（bone 的 Y 轴），目标 t = 向外水平（±X，带 --tpose-down 下垂），
     世界空间旋转 R = d→t；局部 basis B 满足 世界旋转 = M·B·M⁻¹，所以 B = M⁻¹·R·M。
-    这样不会碰任何几何，只把骨架摆开——源 OBJ 是静态交叉手，没有 T 版，只能摆。
+    这样不会碰任何几何，只把骨架摆开。
+    ⚠ 2026-12-07 更正：**原版 Tripo OBJ 本来是 T 姿态**（152,868 顶点，臂尖 y=±0.39 @ z 0.73）。
+    我们这条 flow 的输入是 `congyu_sym_animated.blend`（25,901 顶点、501 骨、5 个 action）——
+    **已经被摆过姿势的版本**（手抬到嘴边）。所以 「rest 交叉手」是输入资产的姿势，不是模型原貌；
+    T 姿态不该靠摆，应该直接拿 T 原版 OBJ 绑。见 docs/1003 §十六之八。
     """
     import mathutils
     pb = arm.pose.bones.get(bone)
@@ -350,7 +354,7 @@ def main(argv=None) -> int:
     meshes = [x for x in bpy.context.view_layer.objects if x is not None and x.type == "MESH"]
     tpose = str(o.get("tpose", "0")) not in ("0", "false", "no")
     if tpose:
-        # 源 OBJ 是静态交叉手，没有 T 版：摆骨架到 T，再在 T 之上扫。
+        # 输入 blend 是「已摆姿势」版（见 tpose_base 的更正说明）：摆骨架到 T，再在 T 之上扫。
         # 扫描基线也随之改成 T 姿态几何——否则「rest 交叉手 → T」这一大步会被算进每一格。
         got = set_tpose(arm, bones, down_deg=float(o.get("tpose-down", 0)))
         print("TPOSE 摆开 %d 骨：%s" % (len(got), ", ".join(sorted(got))))
