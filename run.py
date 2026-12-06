@@ -1056,8 +1056,10 @@ def cmd_brief(a) -> int:
     if aj.exists():
         try:
             kl = json.loads(aj.read_text(encoding="utf-8")).get("known_limits") or []
-        except Exception:
+        except Exception as e:  # noqa: BLE001
+            # 空列表与「读不出来」打印效果一样（都是不列条目）——后者必须说一句（docs/1037）
             kl = []
+            print(f"  （known_limits 读不出：{type(e).__name__}: {e}）")
         if kl:
             print(f"known_limits {len(kl)} 条（重跑 deliver 用 --note 带回，别被洗）:")
             for i, s in enumerate(kl, 1):
@@ -1832,11 +1834,14 @@ def _run_archived_plan() -> int:
                 return True
         return False
 
-    bad, n = [], 0
+    bad, n, broken = [], 0, []   # broken = 账本自己读不出来（不是「没账」）
     for ap in sorted(dist.glob("*/asset.json")):
         try:
             data = json.loads(ap.read_text(encoding="utf-8"))
-        except Exception:
+        except Exception as e:  # noqa: BLE001
+            # 拆前 continue：该资产的搬迁账一条都不核对，闸却打印「未执行 0」= 合格。
+            # 与 docs/1035 §五 同一判据：降级后界面变成「没事」，就必须留痕（docs/1037）。
+            broken.append((ap.parent.name, f"{type(e).__name__}: {e}"))
             continue
         arch = (data.get("files") or {}).get("archived")
         if not isinstance(arch, dict):
@@ -1848,7 +1853,11 @@ def _run_archived_plan() -> int:
     for asset, old, new in bad:
         print(f"  × {asset}：账说已搬走，盘上还在旧位置 —— {old}")
         print(f"      新位置缺：{new}")
-    print(f"  toollint/archived-plan：{n} 条账 / 未执行 {len(bad)}")
+    for asset, err in broken:
+        print(f"  × {asset}：asset.json 不可读，搬迁账无从核对（{err}）")
+    print(f"  toollint/archived-plan：{n} 条账 / 未执行 {len(bad)} / 账本不可读 {len(broken)}")
+    if broken:
+        return 2   # 有账本读不出来 = 这道闸没资格判「一致」（缺件与有违规同理，2 优先）
     return 1 if bad else 0
 
 
@@ -2221,7 +2230,10 @@ def classify_public(name: str, text: str) -> tuple[list[str], int]:
 def _run_check(name: str, fn) -> int:
     """跑单项体检并兜异常（147 B6：单体检崩不得让整条 doctor 断，汇总必须在）。"""
     try:
-        return 0 if fn() == 0 else 1
+        rc = fn()
+        # 保留 2：拒绝执行（输入不可信）与「有违规」在单项层要分得开（docs/1037）；
+        # doctor 的汇总仍只判「通过与不通过」，2 落到 failed 里照红。
+        return 0 if rc == 0 else (2 if rc == 2 else 1)
     except SystemExit as e:  # 子命令用 SystemExit 报错
         print(f"× {e}")
         return 1

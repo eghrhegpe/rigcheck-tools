@@ -4539,6 +4539,58 @@ class TestViewerServePreflight(unittest.TestCase):
         self.assertIn("rc=2", p.stdout)
 
 
+
+class TestArchivedPlanRefusal(unittest.TestCase):
+    """搬迁账闸：账本读不出来必须 rc=2，不许打印「未执行 0」（12-06，docs/1037）。"""
+
+    def _tree(self, tmp, asset_json_text):
+        root = Path(tmp)
+        (root / "rigcheck-dist" / "占位-角色").mkdir(parents=True)
+        (root / "rigcheck-dist" / "占位-角色" / "asset.json").write_text(
+            asset_json_text, encoding="utf-8")
+        (root / "rigcheck-assets").mkdir()
+        return root
+
+    def test_broken_ledger_refuses(self):
+        import run as R
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._tree(tmp, "{broken")
+            with mock.patch.object(R, "ROOT", root), \
+                 contextlib.redirect_stdout(io.StringIO()) as out:
+                rc = R._run_archived_plan()
+        self.assertEqual(rc, 2)
+        self.assertIn("账本不可读", out.getvalue())
+
+    def test_run_check_preserves_refusal_code(self):
+        """`_run_check` 不许把 2 压成 1：单项层要能看出「拒绝执行」与「有违规」（docs/1037）。"""
+        import run as R
+        self.assertEqual(R._run_check("x", lambda: 2), 2)
+        self.assertEqual(R._run_check("x", lambda: 1), 1)
+        self.assertEqual(R._run_check("x", lambda: 0), 0)
+        self.assertEqual(R._run_check("x", lambda: (_ for _ in ()).throw(RuntimeError("boom"))), 1)
+
+    def test_good_ledger_passes(self):
+        import run as R
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._tree(tmp, json.dumps({"files": {}}))
+            with mock.patch.object(R, "ROOT", root), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                rc = R._run_archived_plan()
+        self.assertEqual(rc, 0)
+
+    def test_pending_move_still_one(self):
+        """账说已搬、旧位还在、新位缺 → 1（有违规），不被拒判码吞掉。"""
+        import run as R
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._tree(tmp, json.dumps(
+                {"files": {"archived": {"占位-角色/旧.glb": "占位-角色/新.glb"}}}))
+            (root / "rigcheck-dist" / "占位-角色" / "旧.glb").write_text("x", encoding="utf-8")
+            with mock.patch.object(R, "ROOT", root), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                rc = R._run_archived_plan()
+        self.assertEqual(rc, 1)
+
+
 if __name__ == "__main__":
     import os as _os, sys as _sys
     _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
