@@ -619,6 +619,9 @@ def probe_failed_poses(probe):
     dv = probe.get("deform_verdict")
     if isinstance(dv, dict) and dv.get("failed_poses") is not None:
         return int(dv["failed_poses"])
+    # asset.json 落盘的是扁平列（manifest 从探针的 deform_verdict 摊平写入）
+    if probe.get("verdict_failed_poses") is not None:
+        return int(probe["verdict_failed_poses"])
     return int(probe.get("failed_poses") or 0)
 
 
@@ -627,6 +630,8 @@ def probe_caliber(probe):
     dv = (probe or {}).get("deform_verdict")
     if isinstance(dv, dict) and dv.get("caliber"):
         return str(dv["caliber"])
+    if (probe or {}).get("verdict_caliber"):
+        return str(probe["verdict_caliber"])
     return "any_edge"
 
 

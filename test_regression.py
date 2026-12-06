@@ -841,6 +841,13 @@ class TestProbeFailedPoses(unittest.TestCase):
         self.assertEqual(rigcheck_util.probe_failed_poses(p), 268)
         self.assertEqual(rigcheck_util.probe_caliber(p), "any_edge")
 
+    def test_flat_asset_json_columns(self):
+        """asset.json 摊平列（verdict_*）也要认——status 读的是账，不是探针原文。"""
+        p = {"failed_poses": 268, "verdict_failed_poses": 162,
+             "verdict_caliber": "p99>gate 或 max>2×gate"}
+        self.assertEqual(rigcheck_util.probe_failed_poses(p), 162)
+        self.assertEqual(rigcheck_util.probe_caliber(p), "p99>gate 或 max>2×gate")
+
     def test_missing_or_empty_is_zero(self):
         self.assertEqual(rigcheck_util.probe_failed_poses(None), 0)
         self.assertEqual(rigcheck_util.probe_failed_poses({}), 0)

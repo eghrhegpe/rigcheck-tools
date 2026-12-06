@@ -122,6 +122,12 @@ ASSET = {
     "known_limits": ("list", None),
     "deform_summary": _opt(("obj", {
         "failed_poses": "int",
+        # 2026-12-06 新口径（可选：只有重跑过新探针的件才有）
+        "failed_poses_any": ("opt", "int"),
+        "verdict_caliber": ("opt", "str"),
+        "failed_poses_p99": ("opt", "int|null"),
+        "failed_poses_spike": ("opt", "int|null"),
+        "over_by_obj": ("opt", "dict|null"),
         "measured_from": "str|null",
         "non_exported_modifiers": ("list", None),
         "over": "int",
@@ -191,6 +197,8 @@ SPLIT = {
 DEFORM = {
     "fail_ratio": "float",
     "failed_poses": "int",
+    "failed_poses_any": ("opt", "int"),
+    "caliber": ("opt", "str"),
     "gate_mm": "float",
     "over_total": "int",
     "peak_mm": "float",
