@@ -2268,8 +2268,12 @@ if (apiOK) {
       stat = await fetchJson(url, { timeout: poll ? 12000 : 20000 });
       // 过期 status 的后台刷新：先保留旧读数，轮询到新文件再重铺。
       if (stat?.status_refreshing) {
+        if (_statusPollTries >= 8) {
+          stat.status_refreshing = false;
+          stat.status_refresh_error = '后台刷新超过 10s，请手动刷新（⟳）';
+        }
         renderOverview();
-        scheduleStatusPoll();
+        if (stat.status_refreshing) scheduleStatusPoll();
         return;
       }
       await metasFresh();

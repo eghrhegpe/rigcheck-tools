@@ -5434,6 +5434,7 @@ class TestStatusRefreshSWR(unittest.TestCase):
         self.assertIn("status_refresh_error", src)
         self.assertIn("function scheduleStatusPoll()", src)
         self.assertIn("refreshStatHook({ force: false, poll: true })", src)
+        self.assertIn("后台刷新超过 10s", src)
 
 
 class TestCIGateRunsAllTests(unittest.TestCase):
