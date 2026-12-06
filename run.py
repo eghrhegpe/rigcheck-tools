@@ -449,6 +449,14 @@ def cmd_texture(a) -> int:
         print(f"  ⚠ 外链贴图（未 pack）影响槽位: {ext}")
     if not miss and not ext:
         print(f"  ✓ PBR 槽位齐全、无外链")
+    cap = int(getattr(a, "tex_max", 2048) or 0)
+    if cap and r["unique_sizes"]:
+        over = [u for u in r["unique_sizes"] if max(u["w"], u["h"]) > cap]
+        if over:
+            big = max(max(u["w"], u["h"]) for u in over)
+            print(f"  ⚠ 贴图超 {cap}px 上限：{big}px（{len(over)} 种尺寸）"
+                  f"  解码≈{r['vram_mb']} MB —— 默认口径 2K（docs/210 §默认 2K）")
+            r["tex_oversize"] = {"cap": cap, "max_side": big, "n_sizes": len(over)}
     print(f"  主判词: {r['verdict']}")
     if a.out:
         out = Path(a.out)
@@ -2918,6 +2926,8 @@ def main(argv=None) -> int:
                         parents=[common])
     tx.add_argument("path", nargs="?", default=".", help="单个 .glb 文件")
     tx.add_argument("--out", help="机读读数落盘路径（可选）")
+    tx.add_argument("--tex-max", type=int, default=2048,
+                    help="贴图边长上限，超过只告警不改退出码（默认 2048 = 交付口径 2K）")
     tx.set_defaults(func=cmd_texture)
 
     mo = sub.add_parser("morph", help="GLB 形态键探针：卡片件是否按约定带 target/键名/默认权重为 0（不开 Blender）",
