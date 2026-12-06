@@ -164,6 +164,8 @@ function startTabFromUrl() {
   if (t === 'texture') { uvTabInit = 'texture'; return 'uv'; }
   const vt = q.get('vtab');
   if (t === 'variant' && V_TABS.includes(vt)) vTab = vt;
+  const dt = q.get('dtab');   // 12-06：形变页三 tab 深链，默认概览不写
+  if (t === 'defect' && D_TAB_BY_KEY[dt]) dTab = dt;
   const vm = q.get('vmode');   // 162：白模诊断模式深链
   // 白模深链只认白模模式：?vmode=uvdensity 不再把 UV 密度带上白模页（2026-12-06）。
   if (vm && vModeAllowed('variant', vm)) {
@@ -1924,6 +1926,7 @@ function setDefectTab(tab) {
     }
     requestAnimationFrame(resize);
   }
+  if (_dReady) syncUrl();   // 形变子页也进 URL；初始化阶段不写，避免把默认概览盖到深链上
 }
 
 /* 163/196：tab 对账与接线（auditDefectTabs/auditCritTabs/wireDefectTabs）与姿态条/排行表
@@ -3354,6 +3357,8 @@ function syncUrl(opts = {}) {
   if (_ut !== 'read') p.set('utab', _ut); else p.delete('utab');
   // 161：变体页内部 tab 进 URL —— ?tab=variant&vtab=parts 可直接深链到分件预期
   if (curTab === 'variant' && vTab !== 'overview') p.set('vtab', vTab); else p.delete('vtab');
+  // 12-06：形变页三 tab 也进 URL —— ?tab=defect&dtab=3d 直达定位（默认概览不写）
+  if (curTab === 'defect' && dTab !== 'overview') p.set('dtab', dTab); else p.delete('dtab');
   // 194：台账子页也进 URL——?tab=ledger&sec=crit 直接深链锐评台账（脚本不必模拟点 tab）
   if (curTab === 'ledger' && ledSec !== 'assets') p.set('sec', ledSec); else p.delete('sec');
   // 196：锐评工作区视图也进 URL——?tab=ledger&sec=crit&cview=queue 深链到指定视图
@@ -3875,6 +3880,7 @@ function snapshot() {
     tab: curTab,
     vtab: curTab === 'variant' ? vTab : null,
     utab: curTab === 'uv' ? pageTabs.active() : null,
+    dtab: curTab === 'defect' ? dTab : null,
     vmode: curTab === 'variant' && vTab === '3d' ? vMode : null,
     // 744：形变页表面着色单选——含回落态（选了 comp/sus 但本读数无该数据 → effDMode 回落 heat），
     // 脚本据此区分「真热力」与「comp 无数据被迫回落」。
