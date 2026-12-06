@@ -38,6 +38,26 @@ from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
 BIND_FLOW_REV = 1
 
 
+def parse_defrig(spec):
+    """`"L=cloth_top_03,R=cloth_top_04"` → {"L":..,"R":..}；缺一侧或空返回 None。
+
+    为什么要显式给袖件名：袖件是「跟着手臂走的那件布」的唯一稳定物理锚点，
+    靠包围盒去猜会在荷叶边/披肩上翻车（docs/1003 §十六之二）。
+    """
+    if not spec:
+        return None
+    out = {}
+    for kv in str(spec).split(","):
+        if "=" not in kv:
+            return None
+        k, v = kv.split("=", 1)
+        k, v = k.strip().upper(), v.strip()
+        if k not in ("L", "R") or not v:
+            return None
+        out[k] = v
+    return out if set(out) == {"L", "R"} else None
+
+
 def _sha256(path, chunk=1 << 20) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -121,6 +141,29 @@ def main(argv=None) -> int:
         print(f"FLOW head_follow = {hf}")
     elif hf != 1.0:
         print("WARN 没有 torso[head_follow] 属性，跳过", file=sys.stderr)
+
+    # ── 段 1.8：可选 —— 丢掉 rigify，按网格重建 DEF-only 手臂（docs/1003 §十六之二）──
+    if o.get("defrig"):
+        sides = parse_defrig(o.get("defrig"))
+        if sides is None:
+            print("× --defrig 要写全两侧：--defrig \"L=件名,R=件名\"", file=sys.stderr)
+            return 2
+        missing = [v for v in sides.values() if v not in bpy.data.objects]
+        if missing:
+            print(f"× --defrig 的件不在场景里：{missing}", file=sys.stderr)
+            return 2
+        import defrig_build as drb
+        arm, _rows = drb.build(sides["L"], sides["R"])
+        defrig_path = os.path.join(work, "01b_defrig.blend")
+        bpy.ops.wm.save_as_mainfile(filepath=defrig_path)
+        manifest["stages"].append({"stage": "defrig", "tool_rev": drb.DEFRIG_REV,
+                                   "params": {"sleeve_l": sides["L"], "sleeve_r": sides["R"],
+                                              "shoulder_mm": drb.SHOULDER_MM,
+                                              "upper_mm": drb.UPPER_MM,
+                                              "fore_mm": drb.FORE_MM,
+                                              "hand_mm": drb.HAND_MM},
+                                   "out": defrig_path, "sha256": _sha256(defrig_path)})
+        print(f"FLOW defrig -> {defrig_path} sha={_sha256(defrig_path)}")
 
     # ── 段 2：按件重跑 heat ──
     reheat_path = os.path.join(work, "02_reheat.blend")

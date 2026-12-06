@@ -54,6 +54,18 @@ def test_boundary_sixty_percent():
     assert f._looks_split([_O(610), _O(390)], 1000) is False
 
 
+def test_parse_defrig_both_sides():
+    assert f.parse_defrig("L=cloth_top_03,R=cloth_top_04") == {
+        "L": "cloth_top_03", "R": "cloth_top_04"}
+
+
+def test_parse_defrig_needs_both_sides():
+    assert f.parse_defrig("L=cloth_top_03") is None      # 只有一侧 → 拒
+    assert f.parse_defrig("cloth_top_03,cloth_top_04") is None
+    assert f.parse_defrig("") is None
+    assert f.parse_defrig("L=,R=x") is None
+
+
 def test_sha_is_stable_and_short():
     with tempfile.TemporaryDirectory() as d:
         p = os.path.join(d, "a.bin")
