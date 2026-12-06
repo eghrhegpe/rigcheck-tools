@@ -48,7 +48,40 @@ DESC_BAN = ("禁止", "不要", "不许", "别读", "不含")
 # 「要不要」「能不能」是疑问、「不算/不判/不过闸」是判词，都不算。
 NEG_RE = re.compile(r"(?<!要)禁止|(?<!要)不要|不许|不得|切勿|别(?=[把当绕直预混复])")
 NEG_BASELINE = 0          # 2026-12-06 正文已清零（docs/822）；新增禁令先抬线并写理由
-NEG_REF_BASELINE = 113   # 2026-12-06 实测（s4a 已清 17 句，docs/823）；每清一份就下调
+# 引用层禁令句按文件冻结（docs/824）：清一份就把该份下调，新增即红。
+# 只记条数不记内容——清单本身也是缓存，改了数量记得改这里。
+NEG_REF_BASELINE = {
+    "s4a-smart-uv.md": 0,
+    "s6-verify.md": 0,
+    "hard-rules.md": 0,
+    "visual-regression-probe.md": 9,
+    "s1-reference.md": 8,
+    "web-uv-texture.md": 7,
+    "s5a-texture-first.md": 7,
+    "tutorial-facing-axis.md": 6,
+    "s4b-cloud-split.md": 5,
+    "s3-white-model-check.md": 5,
+    "u1-pre-bind-check.md": 4,
+    "tutorial-deform-attribution.md": 4,
+    "head-part-texture.md": 4,
+    "u2-bind-core.md": 3,
+    "tutorial-texture-routes.md": 3,
+    "tutorial-refimg.md": 3,
+    "tutorial-binding-routes.md": 3,
+    "s3-inspection.md": 3,
+    "tutorial-map.md": 2,
+    "s5b-texture-patch.md": 2,
+    "s4a-uv-area-budget.md": 2,
+    "s2-generation.md": 2,
+    "route-tripo.md": 2,
+    "doc-map.md": 2,
+    "u2-weights.md": 1,
+    "troubleshoot.md": 1,
+    "s6-delivery.md": 1,
+    "s3-variant-selection.md": 1,
+    "s0-intake.md": 1,
+    "export-naming.md": 1,
+}
 DESC_BRANCHES = {          # 一分支一触发：改分支先改这里，检查器会跟着红
     "3d-asset-pipeline": ("S0", "S1", "S2", "S3", "S4a", "S4b", "S5", "S6"),
     "rig-binding": ("U1", "U2", "U3", "S6"),
@@ -115,13 +148,19 @@ def desc_rows(root: Path = Path(".")) -> list[tuple[str, str, bool, str]]:
     out.append(("E11", "引用层无孤儿", not orphan,
                 "全部被引用" if not orphan else f"没人读 {len(orphan)}：{orphan[:3]}"))
 
-    # E12：引用层禁令句总数（ratchet：只在清理时下调）
-    ref_total = 0
+    # E12：引用层禁令句按文件 ratchet（只在清理时下调；新文件基线默认 0）
+    ref_total, added, detail2 = 0, 0, []
     for p in refs:
         body = p.read_text(encoding="utf-8").replace("§口径句", "").replace("§禁止句", "")
-        ref_total += len([ln for ln in body.splitlines() if NEG_RE.search(ln)])
-    out.append(("E12", "引用层禁令句", ref_total <= NEG_REF_BASELINE,
-                f"{ref_total} 句（冻结 {NEG_REF_BASELINE}，新增 {max(0, ref_total - NEG_REF_BASELINE)}）"))
+        n = len([ln for ln in body.splitlines() if NEG_RE.search(ln)])
+        ref_total += n
+        base = NEG_REF_BASELINE.get(p.name, 0)
+        if n > base:
+            added += n - base
+            detail2.append(f"{p.name}+{n - base}")
+    frozen = sum(NEG_REF_BASELINE.values())
+    out.append(("E12", "引用层禁令基线", added == 0,
+                f"{ref_total} 句（冻结 {frozen}，新增 {added}）" + (f"：{'、'.join(detail2[:3])}" if detail2 else "")))
     return out
 
 
@@ -203,12 +242,7 @@ def _selftest() -> int:
         refdir = root5 / SKILLS_DIR / "3d-asset-pipeline" / "references"
         refdir.mkdir(parents=True)
         (refdir / "orphan.md").write_text("# 孤儿\n\n禁止焊拓扑。\n", encoding="utf-8")
-        keep = globals()["NEG_REF_BASELINE"]
-        globals()["NEG_REF_BASELINE"] = 0
-        try:
-            red5 = {r[0] for r in desc_rows(root5) if not r[2]}
-        finally:
-            globals()["NEG_REF_BASELINE"] = keep
+        red5 = {r[0] for r in desc_rows(root5) if not r[2]}
     want = {"E5", "E6", "E7", "E8"}
     ok = (not green and want <= red and "E9" in red9
           and "E10" in red10 and "E11" in red5 and "E12" in red5)
