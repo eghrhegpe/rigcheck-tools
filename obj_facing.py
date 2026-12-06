@@ -408,8 +408,15 @@ def analyze(path, in_blender=False, mode="strays", render_dir=None, tag=None):
     try:
         P_all, faces, weld = load_glb_cloud(path) if is_glb else load_cloud(path)
     except Exception as e:
-        return {"ok": False, "reason": f"读取失败（{type(e).__name__}: {e}）"
+        # 2026-12-06（docs/1043）：读不出 = **没判**，不是「判了但朝向不合格」。
+        # 拆前统一走 ok=False → rc=1（跑过有违规），聚合层会把「文件坏了」写成「朝向往负」。
+        return {"ok": False, "refused": True,
+                "reason": f"读取失败（{type(e).__name__}: {e}）"
                 + ("；GLB 读不出可用 --in-blender" if is_glb else "")}
+    if len(P_all) == 0:
+        # 「解析成功但一个顶点都没有」= 不像模型文件（空工件 / 写坏了），按没判处理。
+        return {"ok": False, "refused": True,
+                "reason": f"文件里没有顶点（{os.path.basename(path)}，解析出 0 点）——这不是一件模型"}
     P, shells = _body(P_all, faces, mode)
     if len(P) < 500:
         return {"ok": False, "reason": f"本体点太少（{len(P)}，剔屑后占 {shells.get('pts_kept_pct')}%）"}
@@ -619,7 +626,9 @@ def _via_blender(src, extra):
         if ln.strip().startswith("{"):
             return json.loads(ln.strip())
     tail = "\n".join((p.stdout or "").splitlines()[-8:])
-    return {"ok": False, "reason": f"blender 未产出结果（rc={p.returncode}）\n{tail}"}
+    # blender 没产出结果同样是「没判」，不是「判不合格」——rc 交给 2，别混进违规桶。
+    return {"ok": False, "refused": True,
+            "reason": f"blender 未产出结果（rc={p.returncode}）\n{tail}"}
 
 
 def main(argv=None):
@@ -654,6 +663,8 @@ def main(argv=None):
         print(render(r))
         for p in r.get("renders", []):
             print("图        :", p)
+    if r.get("refused"):
+        return 2                       # 拒绝执行：输入读不出/工具没产出，没形成判据
     return 0 if r.get("ok") else 1
 
 
