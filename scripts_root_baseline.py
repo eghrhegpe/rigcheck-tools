@@ -99,6 +99,7 @@ FROZEN = frozenset(
     "island_motion_bind",
     "joint_loops",
     "joints_symcheck",
+    "legend_render",        # 2026-12-06 并发会话新件：独立 CLI（PIL 画分件图例），暂无调用方
     "long_shell_chain",
     "manifest",
     "mesh_render",

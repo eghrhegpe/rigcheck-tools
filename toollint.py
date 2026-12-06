@@ -96,6 +96,20 @@ SKIP_DIRS.add(SNAPSHOT_BACKUP_DIR)   # 快照夹整夹退出版本控制，.work
 
 
 def _scripts(here: Path):
+    """根级脚本 stem 名单。**按工具仓 HEAD 取**，盘上未跟踪的 WIP 不算。
+
+    2026-12-06 实测假红：并发会话正在写的 `bind_gate.py` / `test_bind_gate.py` / `legend_render.py`
+    让 toollint 报「未挂 1 / 新增未收编 1 / 016 未覆盖 1」，而主仓文档按 HEAD 计数（docgen 的口径）
+    永远追不上——同一件事两处口径。这里对齐 docgen：git 拿不到时退回 glob。
+    """
+    try:
+        cp = subprocess.run(["git", "-C", str(here), "ls-tree", "-r", "HEAD", "--name-only"],
+                            capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        cp = None
+    if cp is not None and cp.returncode == 0:
+        return sorted(n[:-3] for n in cp.stdout.splitlines()
+                      if n.endswith(".py") and "/" not in n and n != "__init__.py")
     return sorted(p.stem for p in here.glob("*.py") if p.name != "__init__.py")
 
 
