@@ -18,6 +18,7 @@ AGENTS=≤70 行红线。没有守卫就会慢慢长回去。
   E7 description 不出现禁令词（禁令把被禁行为拉进上下文，改写成正向目标）
   E8 description 的顿号/分号项 ≤ 14（同义词堆叠会把真正区分分支的词淹掉）
   E9 两张卡的口语触发词不重复（同一句症状挂两处 = 路由二义）
+  E10 正文禁令句数 = 0（禁令把被禁行为拉进上下文；要加先抬 NEG_BASELINE 并在 docs 说明）
 
 输出一行一判据，便于挂 CI。`--selftest` 证明 E5–E8 真能检出（防恒空检查器）。
 """
@@ -30,7 +31,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
-ENTRY_REV = 3
+ENTRY_REV = 4
 MAX_AGENTS_LINES = 70
 SKILLS_DIR = Path(".agents/skills")
 MAIN_SKILL = SKILLS_DIR / "3d-asset-pipeline" / "SKILL.md"
@@ -41,6 +42,10 @@ MAIN_SKILL = SKILLS_DIR / "3d-asset-pipeline" / "SKILL.md"
 DESC_BUDGET = 220          # 字（含标点）
 DESC_MAX_ENUM = 14         # 顿号 + 分号项上限
 DESC_BAN = ("禁止", "不要", "不许", "别读", "不含")
+# 正文禁令句：只认祈使性的「禁止/不许/不要/不得/切勿/别X」；
+# 「要不要」「能不能」是疑问、「不算/不判/不过闸」是判词，都不算。
+NEG_RE = re.compile(r"(?<!要)禁止|(?<!要)不要|不许|不得|切勿|别(?=[把当绕直预混复])")
+NEG_BASELINE = 0          # 2026-12-06 正文已清零（docs/822）；新增禁令先抬线并写理由
 DESC_BRANCHES = {          # 一分支一触发：改分支先改这里，检查器会跟着红
     "3d-asset-pipeline": ("S0", "S1", "S2", "S3", "S4a", "S4b", "S5", "S6"),
     "rig-binding": ("U1", "U2", "U3", "S6"),
@@ -83,6 +88,16 @@ def desc_rows(root: Path = Path(".")) -> list[tuple[str, str, bool, str]]:
     clash = {q: v for q, v in owners.items() if len(v) > 1}
     out.append(("E9", "描述口语触发不撞车", not clash,
                 "无重复" if not clash else f"重复 {list(clash)[:3]}"))
+    # E10：正文禁令句（`§禁止句` 是指向小节名的指针，剔除后再数）
+    total, detail = 0, []
+    for sk in sorted((root / SKILLS_DIR).glob("*/SKILL.md")):
+        body = sk.read_text(encoding="utf-8").split("---", 2)[-1].replace("§禁止句", "")
+        n = len([ln for ln in body.splitlines() if NEG_RE.search(ln)])
+        total += n
+        if n:
+            detail.append(f"{sk.parent.name} {n}")
+    out.append(("E10", "正文禁令句", total <= NEG_BASELINE,
+                f"{total} 句（基线 {NEG_BASELINE}）" + (f"：{'、'.join(detail)}" if detail else "")))
     return out
 
 
@@ -152,10 +167,16 @@ def _selftest() -> int:
         _write_skill(root3, "3d-asset-pipeline", good + "用户说「走路像僵尸」也从这里进。")
         _write_skill(root3, "rig-binding", "U1 → U2 → U3/U4 → S6。用户说「走路像僵尸」也走这里。")
         red9 = {r[0] for r in desc_rows(root3) if not r[2]}
+    with tempfile.TemporaryDirectory() as t4:      # E10：正文写禁令句
+        root4 = Path(t4)
+        _write_skill(root4, "3d-asset-pipeline", good)
+        body = root4 / SKILLS_DIR / "3d-asset-pipeline" / "SKILL.md"
+        body.write_text(body.read_text(encoding="utf-8") + "\n禁止焊拓扑。\n", encoding="utf-8")
+        red10 = {r[0] for r in desc_rows(root4) if not r[2]}
     want = {"E5", "E6", "E7", "E8"}
-    ok = not green and want <= red and "E9" in red9
+    ok = not green and want <= red and "E9" in red9 and "E10" in red10
     print(f"  [{'OK' if ok else 'FAIL'}] selftest：合规描述红码 {green or '无'}；"
-          f"违规描述红码 {sorted(red)}；撞车红码 {sorted(red9)}")
+          f"违规描述红码 {sorted(red)}；撞车红码 {sorted(red9)}；禁令红码 {sorted(red10)}")
     return 0 if ok else 1
 
 
