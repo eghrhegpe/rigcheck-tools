@@ -129,6 +129,9 @@ class Stub:
         self.calls.append(script)
         if script == "split_gate.py":
             # 2026-12-06 起交付第一步是拆件闸（docs/793）：桩必须给判词，否则后续步骤进不去
+            if self.crash == "split_badjson":
+                _out_of(args).write_text("{ 这不是 JSON", encoding="utf-8")
+                return _proc([], 0)   # rc=0 但报告读不出：靠文件内容判崩溃，不看 rc
             verdict = "SPLIT_FAIL" if self.crash == "split_fail" else "SPLIT_PASS"
             _out_of(args).write_text(json.dumps({
                 "verdict": verdict,
@@ -325,6 +328,24 @@ def check(scenario: str, crash: str | None, verbose=False, keep=False):
     return results["S1"], results["S2"], "\n".join(rows)
 
 
+def split_read_check(verbose=False, keep=False):
+    """拆件闸 rc=0 但报告读不出：交付也必须是 rc=2、不产 asset.json。
+
+    `cmd_deliver` 的判据是「文件能不能读出」，不是 rc——Blender 内部抛异常时
+    仍可能以 0 退出，一条读不出的报告比一条红的更危险（后面会拿空读数当通过）。"""
+    tmp = Path(tempfile.mkdtemp(prefix="r21f4_splitread_"))
+    asset, blend, glb, out, paths = setup(tmp)
+    stub = Stub(glb.resolve(), "split_badjson")
+    a = _ns(asset, blend.resolve(), glb.resolve(), out)
+    rc = new_deliver(a, stub, tmp / "reports", verbose)
+    ok = rc == 2 and not out.exists()
+    print(f"{'split_badjson':<16} {'S2':<3} rc={rc} asset.json={'有' if out.exists() else '无'}"
+          f"  {'✓' if ok else '✗ FAIL'}")
+    if not keep:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return ok
+
+
 def split_fail_check(verbose=False, keep=False):
     """拆件闸 FAIL（2026-12-06 定的口）：交付当场拒绝——rc=1、不产 asset.json、
     不往下跑结构闸。这条不能靠 SCENARIOS 双策略对照表达（S1 旧链里根本没有这道闸）。"""
@@ -368,6 +389,7 @@ def main():
         all_ok &= s1 and s2
 
     all_ok &= split_fail_check(a.verbose, a.keep)
+    all_ok &= split_read_check(a.verbose, a.keep)
 
     n_crash = sum(1 for _, c in SCENARIOS if c)
     print("\n== 判读 ==")

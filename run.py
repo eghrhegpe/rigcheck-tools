@@ -3234,17 +3234,23 @@ def skill_xref_report(root: Path | None = None) -> dict:
     prod = set(re.findall(r'add_argument\("--([a-z0-9_-]+)"', mf))
     evid_missing = sorted(e for e in evid if e.replace("_", "-") not in prod)
 
-    # U1 四件事：哪些结果能进账（manifest 有同名参数才算有通道）
-    # 命令名 ≠ manifest 参数名的地方在这里显式登记，别让「名字对不上」被读成「没生产者」
-    _alias = {"splitgate": ("splitgate", "split")}
-    ledger_gaps = [c for c in ("splitgate", "rigfit", "texprobe")
-                   if not any(x in prod for x in _alias.get(c, (c,)))]
+    # U1 四件事：哪些结果能进账。判据是「读数有没有真的写进某个 checks 域」，
+    # 不是「manifest 里有没有同名参数」——rigfit 就栽在这条字面判定上：它没有
+    # `--rigfit`，但 s3gate ④ 段把六行判定直搬进 checks.s3gate.checks，再经
+    # `--s3gate` 进账（真读数由 test_ledger_reach.py 端到端验）。
+    s3src = (HERE / "s3gate.py").read_text(encoding="utf-8")
+    _reach = {
+        "rigfit": "checks.s3gate" if "rigfit.fit(" in s3src else None,
+        "splitgate": "manifest --split" if ("splitgate" in prod or "split" in prod) else None,
+        "texprobe": None,   # 只在 relink 链上当闸（rc=2 拦导出），不进 asset.json
+    }
+    ledger_gaps = [c for c, v in _reach.items() if v is None]
     roles = [c.get("role") for c in DELIVER_CHAIN]
     deliver_gaps = [] if "split" in roles else ["deliver 链 = %s，不含拆件闸：U1 第 3 步 FAIL 也照交" % "/".join(roles)]
 
     return {"cmd_missing": cmd_missing, "verdict_missing": verdict_missing,
             "evidence_without_producer": evid_missing, "deliver_gaps": deliver_gaps,
-            "ledger_gaps": ledger_gaps,
+            "ledger_gaps": ledger_gaps, "ledger_reach": _reach,
             "ok": not (cmd_missing or verdict_missing or evid_missing or deliver_gaps or ledger_gaps)}
 
 
@@ -3254,8 +3260,11 @@ def cmd_skillxref(a) -> int:
     print(f"  ① 卡里引用但 parser 没有的子命令：{r['cmd_missing'] or '无'}")
     print(f"  ② status 会产但 s6-verify 未收录的判词：{r['verdict_missing'] or '无'}")
     print(f"  ③ 卡里写了 checks.<名> 但 manifest 无生产者的：{r['evidence_without_producer'] or '无'}")
+    _viareach = [f"{k}→{v}" for k, v in (r.get("ledger_reach") or {}).items() if v]
+    if _viareach:
+        print(f"   U1 已接的：{'，'.join(_viareach)}")
     if r["ledger_gaps"]:
-        print(f"     其中 U1 跑完无处落账（manifest 无 --名）：{'/'.join(r['ledger_gaps'])}")
+        print(f"   U1 跑完无处落账：{'/'.join(r['ledger_gaps'])}")
     for g in r["deliver_gaps"]:
         print(f"  ④ {g}")
     print("  结论：", "一致" if r["ok"] else "有落差（上面逐条）")
