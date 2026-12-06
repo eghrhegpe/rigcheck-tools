@@ -1037,3 +1037,15 @@
   border: 1px solid rgba(240, 198, 116, .38);
   box-shadow: 0 6px 24px rgba(0, 0, 0, .45);
 }
+
+.job-list { display:flex; flex-direction:column; gap:5px; margin:8px 0 10px; }
+.job-row { display:flex; align-items:center; gap:8px; padding:5px 9px; border:1px solid var(--line);
+  border-radius:6px; background:var(--panel); font-size:11px; color:var(--dim); }
+.job-row b { color:var(--tx); font-weight:600; }
+.job-row .job-st { padding:1px 6px; border-radius:4px; border:1px solid var(--line); }
+.job-row .job-st.running { color:#f0c674; border-color:#6b5420; }
+.job-row .job-st.done { color:#7bd88f; border-color:#275c3a; }
+.job-row .job-st.error { color:#ff8b6b; border-color:#6b2f2f; }
+.job-row .job-msg { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; }
+.job-row button { font:inherit; font-size:11px; padding:2px 8px; border-radius:4px;
+  border:1px solid #3b5266; background:#1b2a38; color:#cfe1f0; cursor:pointer; }

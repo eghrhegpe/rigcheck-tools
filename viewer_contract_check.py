@@ -37,7 +37,7 @@ ensure_utf8_stdio()
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--asset", default=target_pick.pick("first_multi_outfit"), help="资产目录名")
+    ap.add_argument("--asset", default=None, help="资产目录名；省略时按 status.json 派生")
     ap.add_argument("--serve-port", type=int, default=8201)
     ap.add_argument("--cdp-port", type=int, default=9223)
     ap.add_argument("--pose", type=int, default=3, help="深链里指定的姿态下标")
@@ -49,6 +49,8 @@ def main():
                     help="只验「页面能否启动」：无未捕获 JS 错、__viewerReady、__V 核心 API 可调用。"
                          "不读 defect/贴图读数——CI（无资产数据）与换机冒烟跑这一档")
     a = ap.parse_args()
+    if not a.asset:
+        a.asset = target_pick.pick("first_multi_outfit")
 
     if a.fixture:
         froot = os.path.join(HERE, "testdata", "viewer_fixture")
@@ -117,7 +119,8 @@ def main():
                 return True
             # 挑一份有姿态的 defect 读数（没有读数就没什么可验的）。
             # 必须在会话内取——临时 serve 是 cdp_session 起的，进会话前端口还没起。
-            metas = http_json(f"http://127.0.0.1:{a.serve_port}/api/datasources")
+            # 首屏要扫全部读数元数据（冷缓存 + 机器慢时 3s 默认超时不够）；这里等结果，不设短超时。
+            metas = http_json(f"http://127.0.0.1:{a.serve_port}/api/datasources", timeout=60)
             cand = [m for m in metas if m.get("poses") and not m.get("error")]
             if not cand:
                 sys.exit("没有可用的 defect 读数（/api/datasources 无 poses>0 的项）")

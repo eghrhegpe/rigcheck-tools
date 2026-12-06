@@ -2334,6 +2334,8 @@ class TestBatch21GateSourceAndCompareCache(unittest.TestCase):
     def setUpClass(cls):
         p = HERE / "defect_viewer" / "app.js"
         cls.app = p.read_text(encoding="utf-8", errors="replace") if p.is_file() else ""
+        ap = HERE / "defect_viewer" / "js" / "anim.js"
+        cls.anim = ap.read_text(encoding="utf-8", errors="replace") if ap.is_file() else ""
 
     def test_app_js_present(self):
         if not self.app:
@@ -2351,18 +2353,18 @@ class TestBatch21GateSourceAndCompareCache(unittest.TestCase):
 
     def test_anim_row_color_uses_pointer_gate(self):
         """动作页颜色必须跟倍数同源（a.anim_summary 来自指针件 → agate）。"""
-        if not self.app:
-            self.skipTest("没有 defect_viewer")
-        self.assertIn("sevCss(anim[k].max_mm, agate)", self.app,
+        if not self.anim:
+            self.skipTest("没有 defect_viewer/js/anim.js")
+        self.assertIn("sevCss(anim[k].max_mm, agate)", self.anim,
                       "动作表色阶没传 agate：同一行「倍数按指针件、颜色按 json」（F32）")
-        self.assertNotRegex(self.app, r"sevCss\(anim\[k\]\.max_mm\)",
+        self.assertNotRegex(self.anim, r"sevCss\(anim\[k\]\.max_mm\)",
                             "动作表还留着不传 gate 的旧调用")
 
     def test_anim_card_color_uses_each_reading_gate(self):
         """动作页下方读数卡：每份 animdefect 用自己的 gate，缺省退 agate。"""
-        if not self.app:
-            self.skipTest("没有 defect_viewer")
-        self.assertIn("sevCss(m.sev_max, m.gate_mm || agate)", self.app)
+        if not self.anim:
+            self.skipTest("没有 defect_viewer/js/anim.js")
+        self.assertIn("sevCss(m.sev_max, m.gate_mm || agate)", self.anim)
 
     def test_datasource_card_color_uses_each_reading_gate(self):
         """数据源页列的是跨资产/旧线读数，拿当前资产 gate 上色 = 一屏两种口径。"""
@@ -2935,10 +2937,12 @@ class TestScanAssetSnapshot(unittest.TestCase):
         golden_p = HERE / "testdata" / "scan_asset_golden.json"
         self.assertTrue(golden_p.is_file(), f"缺快照 {golden_p}")
         with tempfile.TemporaryDirectory() as tmp:
-            t = Path(tmp)
+            # Windows 的 TemporaryDirectory 可能是 8.3 短路径（ZHUJIE~1）；scan_asset 内部会
+            # realpath 成长路径，不先归一化会让「<ROOT>」替换不上，误报快照漂移。
+            t = Path(tmp).resolve()
             d = self._build(t)
             rec = status_scan.scan_asset(t, d, tool_root=t)
-        rec = self._utc_times(json.loads(json.dumps(rec).replace(str(t), "<ROOT>")))
+        rec = self._utc_times(json.loads(json.dumps(rec).replace(str(t).replace("\\", "/"), "<ROOT>")))
         got = json.dumps(rec, ensure_ascii=False, sort_keys=True, indent=1)
         want = json.dumps(self._utc_times(json.loads(golden_p.read_text(encoding="utf-8"))),
                           ensure_ascii=False, sort_keys=True, indent=1)
@@ -3088,12 +3092,14 @@ class TestViewerSwitchRaceGuard(unittest.TestCase):
 
     def test_switch_data_commits_only_after_current_load(self):
         src = (HERE / "defect_viewer" / "app.js").read_text(encoding="utf-8")
+        loader = (HERE / "defect_viewer" / "js" / "data_loader.js").read_text(encoding="utf-8")
         self.assertIn("let _switchSeq = 0;", src)
-        self.assertIn("async function loadJson(url, token = null, signal = null)", src)
+        # loadJson 已拆到 js/data_loader.js（app.js 只保留代次守卫与调用点）。
+        self.assertIn("function loadJson(url, token = null, signal = null)", loader)
         self.assertIn("const seq = ++_switchSeq;", src)
         self.assertIn("const ok = await loadJson(next, seq, same ? null : _dataCtrl?.signal);", src)
         self.assertIn("if (seq !== _switchSeq || !ok) return false;", src)
-        self.assertIn("return true;\n  } catch (e) {", src)
+        self.assertRegex(loader, r"return true;\s+\} catch \(e\) \{")
         self.assertGreaterEqual(src.count("const ok = await switchData("), 4)
         self.assertGreaterEqual(src.count("if (!ok || !isCurrent()) return;"), 4)
         self.assertIn("let _dataCtrl = null;", src)
@@ -3133,12 +3139,16 @@ console.log('abort-probe OK');
 
     def test_page_panes_have_their_own_generation_guards(self):
         app = (HERE / "defect_viewer" / "app.js").read_text(encoding="utf-8")
+        refimg = (HERE / "defect_viewer" / "js" / "refimg.js").read_text(encoding="utf-8")
         tex = (HERE / "defect_viewer" / "js" / "texture.js").read_text(encoding="utf-8")
         vr = (HERE / "defect_viewer" / "js" / "variant_reads.js").read_text(encoding="utf-8")
+        # 素材页已拆成独立 pane：代次号跟着页走（seq0），不能退回无守卫的 await。
+        self.assertIn("let seq0 = 0;", refimg)
+        self.assertIn("const seq = ++seq0;", refimg)
+        self.assertIn("if (!isCurrent()) return;", refimg)
         for needle in (
-            "let _refRenderSeq = 0, _partRenderSeq = 0, _vRenderSeq = 0, _vPickSeq = 0;",
+            "let _partRenderSeq = 0, _vRenderSeq = 0, _vPickSeq = 0;",
             "let _previewSeq = 0;",
-            "const seq = ++_refRenderSeq;",
             "const seq = ++_partRenderSeq;",
             "const seq = ++_vRenderSeq;",
             "const seq = ++_vPickSeq;",
@@ -3155,6 +3165,7 @@ console.log('abort-probe OK');
 
     def test_boot_requests_are_parallel_and_bounded(self):
         app = (HERE / "defect_viewer" / "app.js").read_text(encoding="utf-8")
+        loader = (HERE / "defect_viewer" / "js" / "data_loader.js").read_text(encoding="utf-8")
         cache = (HERE / "defect_viewer" / "js" / "cache.js").read_text(encoding="utf-8")
         helper = (HERE / "defect_viewer" / "js" / "fetch_json.js").read_text(encoding="utf-8")
         uv3d = (HERE / "defect_viewer" / "js" / "uv3d.js").read_text(encoding="utf-8")
@@ -3166,12 +3177,13 @@ console.log('abort-probe OK');
         for needle in (
             "fetchJson('/api/status', { timeout: 12000 })",
             "fetchJson('/api/datasources', { timeout: 12000 })",
-            "fetchJson(url, { timeout: 20000, signal })",
             "fetchJson('/api/partmap?dir=",
             "const url = '/api/status' + (force ? '?force=1' : '')",
             "timeout: poll ? 12000 : 20000",
         ):
             self.assertIn(needle, app)
+        # defect JSON 取数已拆到 data_loader.js：可取消 + 20s 上限必须跟着搬过去。
+        self.assertIn("fetchJson(url, { timeout: 20000, signal })", loader)
         self.assertIn("fetchJson(url, { timeout: 15000 })", cache)
         self.assertIn("const d = normalizeMeshData(await fetchJson(meshUrl, { timeout: 20000 }))", uv3d)
 
@@ -3359,7 +3371,8 @@ class TestCliJsonContract(unittest.TestCase):
         会把它当 root（实测把 ROOT 设成了 /tmp/x.json，然后安静地「改了 0 个账」）。
         """
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            # 同 scan_asset：Windows 8.3 短路径 vs 脚本 realpath 长路径会让等值断言假红。
+            root = Path(tmp).resolve()
             (root / "某资产").mkdir()
             aj = root / "某资产" / "asset.json"
             aj.write_text(json.dumps({"files": {"blend": str(root / "某资产" / "a.blend"),
@@ -3373,7 +3386,7 @@ class TestCliJsonContract(unittest.TestCase):
             doc = json.loads(out.read_text(encoding="utf-8"))
             self.assertEqual(doc["root"], str(root), "--json 的值不能被当成 root")
             self.assertEqual(doc["changed"], 1)
-            self.assertEqual(doc["entries"][0]["asset_json"], "某资产/asset.json")
+            self.assertEqual(doc["entries"][0]["asset_json"].replace("\\", "/"), "某资产/asset.json")
             self.assertFalse(doc["entries"][0]["dry_run"])
             self.assertEqual(json.loads(aj.read_text(encoding="utf-8"))["files"]["blend"],
                              "某资产/a.blend")
@@ -3460,6 +3473,78 @@ class TestViewerEndpointInventory(unittest.TestCase):
             self.assertNotIn(name, out.split("前端调用但后端无此端点")[-1] if "无此端点" in out else "",
                              "%s 被判成后端没有" % name)
 
+    def test_digit_named_endpoints_are_counted(self):
+        """端点名允许数字：area3d / s35-* 不能被 [a-z-] 正则漏掉。
+
+        `[a-z\\-]+` 会把 `/api/area3d` 截成 `area`、把 `/api/s35-utilization`
+        直接跳过；它们正好是前端在用的三个端点，于是闸门把「在用」误报成
+        「后端闲置」，真正的前端调用缺失反而不会红。"""
+        import run as run_mod
+        text = ("fetchJson('/api/area3d?dir=x');"
+                "fetchJson('/api/s35-utilization');"
+                "fetch('/api/s35-pbr-scan', {method:'POST'})")
+        self.assertEqual(run_mod._RE_JS_API_LITERAL.findall(text),
+                         ["area3d", "s35-utilization", "s35-pbr-scan"])
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = run_mod._run_viewer_contract()
+        out = buf.getvalue()
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("后端未被前端调用", out)
+
+
+class TestViewerThreeVersion(unittest.TestCase):
+    """three 版本单源：THREE_VERSION 与 vendor REVISION 必须一致（2026-12-07）。"""
+
+    def test_vendor_matches_lock(self):
+        import run as run_mod
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = run_mod._run_viewer_three_version()
+        out = buf.getvalue()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("THREE_VERSION", out)
+
+
+class TestJobQueue(unittest.TestCase):
+    """Blender 长任务队列：提交即返回、串行执行、失败可查、最近列表可轮询。"""
+
+    def test_fifo_and_error(self):
+        from jobs import JobQueue
+        q = JobQueue(keep=8)
+        gate = threading.Event()
+        order = []
+
+        def slow(payload):
+            order.append(payload["n"])
+            gate.wait(2)
+            return 200, {"ok": True, "n": payload["n"]}
+
+        a = q.submit("demo", slow, {"n": 1})
+        b = q.submit("demo", slow, {"n": 2})
+        self.assertEqual(a["status"], "queued")
+        self.assertEqual(a["queue_position"], 1)
+        gate.set()
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            ja, jb = q.get(a["id"]), q.get(b["id"])
+            if ja["status"] == "done" and jb["status"] == "done":
+                break
+            time.sleep(0.02)
+        self.assertEqual(order, [1, 2])
+        self.assertEqual(ja["status"], "done")
+        self.assertEqual(jb["status"], "done")
+        bad = q.submit("demo", lambda p: (500, {"ok": False, "error": "boom"}))
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            jb2 = q.get(bad["id"])
+            if jb2["status"] == "error":
+                break
+            time.sleep(0.02)
+        self.assertEqual(jb2["status"], "error")
+        self.assertIn("boom", jb2["error"])
+        self.assertTrue(any(x["id"] == bad["id"] for x in q.list()))
+
 
 class TestUvPbrCompanion(unittest.TestCase):
     """2K PBR 散图接入 UV 双视图：只认同版本键，不把 4K 的旧「居家服」件贴到私服。"""
@@ -3535,6 +3620,8 @@ class TestViewerPostEndpoints(unittest.TestCase):
             ("/api/compare-shots",  {"dir": "不存在-资产"},                    404, "无此资产"),
             ("/api/compare-grid",   {"dir": "不存在-资产"},                    400, "资产目录不存在"),
             ("/api/defect",         {"dir": "不存在-资产"},                    400, "文件不存在"),
+            ("/api/jobs",           {"kind": "nope"},                         400, "未知作业类型"),
+            ("/api/jobs",           {"kind": "defect", "payload": []},         400, "payload 必须是对象"),
         ]
         for path, payload, code, frag in cases:
             with self.subTest(path=path, payload=payload):
@@ -5341,7 +5428,7 @@ class TestViewerPayloadPerf(unittest.TestCase):
             self.assertIs(b1, b2, "同 key 应直接复用缓存 bytes")
 
     def test_ref_page_uses_thumbnail_and_lazy_decode(self):
-        src = (HERE / "defect_viewer" / "app.js").read_text(encoding="utf-8")
+        src = (HERE / "defect_viewer" / "js" / "refimg.js").read_text(encoding="utf-8")
         start = src.index("async function renderRefImg()")
         block = src[start:src.index("const slot = (role)", start)]
         self.assertIn("/api/thumb", block, "参考图页应走缩略图接口")
@@ -5391,8 +5478,9 @@ class TestViewerPayloadPerf(unittest.TestCase):
         self.assertIn("isErrorPayload", app, "partmap 也要复用同一个错误信封判据")
         self.assertIn("if (v && !isErrorPayload(v)) cacheSet('partmap', dir, v)", app,
                       "partmap 的正常 {error: null} 可缓存，错误 {error: 文案} 不可缓存")
-        start = app.index("async function renderRefImg()")
-        block = app[start:app.index("const slot = (role)", start)]
+        refimg = (HERE / "defect_viewer" / "js" / "refimg.js").read_text(encoding="utf-8")
+        start = refimg.index("async function renderRefImg()")
+        block = refimg[start:refimg.index("const slot = (role)", start)]
         self.assertIn("if (g.error)", block, "refimgs 错误信封不能继续读 g.auth")
 
         import shutil
@@ -5780,7 +5868,8 @@ class TestStatusRefreshSWR(unittest.TestCase):
         self.assertIn("fetchJson('/api/intake', { timeout: 12000 })", src,
                       "/api/intake 不能再裸 fetch 无超时")
         self.assertIn("_intakeSeq", src, "intake 旧响应不能覆盖新响应")
-        self.assertIn("if (!g.auth)", src, "refimgs 返回 {} 时不能继续读 g.auth")
+        refimg = (HERE / "defect_viewer" / "js" / "refimg.js").read_text(encoding="utf-8")
+        self.assertIn("if (!g.auth)", refimg, "refimgs 返回 {} 时不能继续读 g.auth")
         self.assertIn("status_boot", src, "首刷轻响应要有前端提示")
         self.assertIn("status 首次生成中", src)
         server = (HERE / "viewer_serve.py").read_text(encoding="utf-8")

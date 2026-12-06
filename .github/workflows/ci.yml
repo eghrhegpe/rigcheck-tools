@@ -63,12 +63,17 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: 前端依赖（three 0.187.0；vendor/ 是 .gitignore 的本地件）
+      - name: 前端依赖（three 版本读 defect_viewer/THREE_VERSION；vendor/ 是 .gitignore 的本地件）
         run: |
+          THREE_VERSION=$(cat main/_rigcheck/defect_viewer/THREE_VERSION | tr -d '[:space:]')
+          echo "three@$THREE_VERSION"
           mkdir -p /tmp/three main/_rigcheck/defect_viewer/vendor
-          cd /tmp/three && npm pack three@0.187.0 --silent && tar -xzf three-0.187.0.tgz
-          cp package/build/three.module.js package/build/three.core.js \
-             "$GITHUB_WORKSPACE/main/_rigcheck/defect_viewer/vendor/"
+          cd /tmp/three && npm pack "three@$THREE_VERSION" --silent && tar -xzf "three-$THREE_VERSION.tgz"
+          cp package/build/three.module.js "$GITHUB_WORKSPACE/main/_rigcheck/defect_viewer/vendor/"
+          # r170 起拆包出 three.core.js；旧版没有这个文件时跳过，保持向后兼容
+          if [ -f package/build/three.core.js ]; then
+            cp package/build/three.core.js "$GITHUB_WORKSPACE/main/_rigcheck/defect_viewer/vendor/"
+          fi
           cp package/examples/jsm/controls/OrbitControls.js \
              "$GITHUB_WORKSPACE/main/_rigcheck/defect_viewer/vendor/"
 

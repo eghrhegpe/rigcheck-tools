@@ -15,6 +15,7 @@ from rigcheck_util import repo_rel
 from rigcheck_util import resolve
 from rigcheck_util import asset_dir_candidates
 from outfit_scope import build_index as _outfit_index, with_outfit as _stamp_outfit  # noqa: E402  读数服装水印单一判据
+from jobs import JobQueue  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)                       # 仓库根
@@ -27,6 +28,30 @@ try:
 except Exception:
     VIEWER_SHA = "unknown"
 VIEWER_STARTED = time.time()
+THREE_VERSION_FILE = os.path.join(HERE, "defect_viewer", "THREE_VERSION")
+
+
+def _three_rev():
+    """vendor 实际 REVISION；页面元信息与 doctor 版本闸共用同一读法。
+
+    2026-12 起 three 拆包：r187 的 `REVISION` 在 three.core.js，旧版单文件在
+    three.module.js。只认文件头 64KB，别整包正则扫。
+    """
+    for fn in ("three.core.js", "three.module.js"):
+        p = os.path.join(HERE, "defect_viewer", "vendor", fn)
+        try:
+            with open(p, "r", encoding="utf-8", errors="replace") as f:
+                head = f.read(65536)
+        except OSError:
+            continue
+        m = re.search(r"const REVISION\s*=\s*['\"](\d+)['\"]", head)
+        if m:
+            return m.group(1)
+    return None
+
+
+THREE_REV = _three_rev()
+_JOBS = JobQueue()
 
 def _run(cmd, timeout):
     """统一子进程调用。`text=True` 按 **locale** 解码"""
@@ -2155,8 +2180,81 @@ def _post_defect(h, req):
                        "log": tail})
 
 
+class _PostSink:
+    """把现有 `_post_*` 处理体包成可在线程里跑的 callable。
+
+    这些处理体只依赖 `h._json`（已由 AST 核对），所以入队执行不需要伪造 socket。
+    """
+
+    def __init__(self):
+        self.code = 200
+        self.payload = None
+
+    def _json(self, obj, code=200):
+        self.code = int(code or 200)
+        self.payload = obj
+        return obj
+
+
+def _capture_post(fn, req):
+    sink = _PostSink()
+    fn(sink, dict(req or {}))
+    return sink.code, sink.payload
+
+
+def _job_analyze(payload):
+    return _capture_post(_post_analyze, payload)
+
+
+def _job_render_variant(payload):
+    return _capture_post(_post_render_variant, payload)
+
+
+def _job_compare_shots(payload):
+    return _capture_post(_post_compare_shots, payload)
+
+
+def _job_defect(payload):
+    return _capture_post(_post_defect, payload)
+
+
+def _job_animdefect(payload):
+    req = dict(payload or {})
+    req["mode"] = "anim"
+    return _capture_post(_post_defect, req)
+
+
+_JOB_SPECS = {
+    "analyze": (_job_analyze, "进门快速分析"),
+    "defect": (_job_defect, "形变 defect 导出"),
+    "animdefect": (_job_animdefect, "动作逐帧 defect 导出"),
+    "render-variant": (_job_render_variant, "白模分色渲图"),
+    "compare-shots": (_job_compare_shots, "单版实渲对照"),
+}
+
+
+def _post_jobs(h, req):
+    """/api/jobs：把 Blender 长任务从同步 HTTP 拆成「提交—轮询」。"""
+    kind = str(req.get("kind", "") or "").strip()
+    spec = _JOB_SPECS.get(kind)
+    if spec is None:
+        return h._json({
+            "error": f"未知作业类型: {kind!r}",
+            "kinds": sorted(_JOB_SPECS),
+        }, 400)
+    payload = req.get("payload")
+    if payload is None:
+        payload = {}
+    if not isinstance(payload, dict):
+        return h._json({"error": "payload 必须是对象"}, 400)
+    fn, label = spec
+    job = _JOBS.submit(kind, fn, payload, label=label)
+    return h._json({"ok": True, "job": job}, 202)
+
+
 _POST_ROUTES = {
     "/api/ref-art": _post_ref_art,
+    "/api/jobs": _post_jobs,
     "/api/verdict": _post_verdict,
     "/api/s35-utilization": _post_s35_utilization,
     "/api/s35-pbr-scan": _post_s35_pbr_scan,
@@ -2264,6 +2362,21 @@ class Handler(SimpleHTTPRequestHandler):
             out.extend(_fixture_entries())      # 契约夹具（env 未设时为空）
             out.sort(key=lambda x: -x["mtime"])
             return self._json(out)
+        if p == "/api/jobs":
+            qs = parse_qs(urlparse(self.path).query)
+            limit = qs.get("limit", ["30"])[0]
+            active = qs.get("active", ["0"])[0].lower() in ("1", "true", "yes")
+            try:
+                limit = max(1, min(int(limit), 100))
+            except ValueError:
+                limit = 30
+            return self._json({"jobs": _JOBS.list(limit=limit, active_only=active)})
+        m_job = re.fullmatch(r"/api/jobs/([A-Za-z0-9_\-]+)", p)
+        if m_job:
+            job = _JOBS.get(m_job.group(1), detail=True)
+            if job is None:
+                return self._json({"error": "作业不存在或已被清理"}, 404)
+            return self._json(job)
         if p == "/api/status":
             qs = urlparse(self.path).query
             force = "force=1" in qs
@@ -2317,7 +2430,8 @@ class Handler(SimpleHTTPRequestHandler):
                 d["status_refresh_error"] = refresh_error
             d["shots_dirs"] = [os.path.basename(x) for x in glob.glob(os.path.join(REPORTS, "shots_*"))]
             d["md_dangling"] = d.get("md_dangling") or []
-            d["viewer"] = {"sha": VIEWER_SHA, "started": VIEWER_STARTED, "port": self.server.server_address[1]}
+            d["viewer"] = {"sha": VIEWER_SHA, "started": VIEWER_STARTED,
+                           "port": self.server.server_address[1], "three": THREE_REV}
             d["env"] = {"blender": BLENDER or None}
             d["dirs_error"] = _DIRS_ERR or None
             for a in d.get("assets", []):
@@ -2553,7 +2667,8 @@ def main(port=8123, log=None):
     VIEWER_STARTED = time.time()
     srv = _ViewerHTTPServer(("127.0.0.1", port), Handler)
     threading.Thread(target=_warm_meta_cache, daemon=True, name="meta-warm").start()
-    print(f"[viewer] http://127.0.0.1:{port}/_rigcheck/defect_viewer/  (viewer {VIEWER_SHA})", flush=True)
+    print(f"[viewer] http://127.0.0.1:{port}/_rigcheck/defect_viewer/  "
+          f"(viewer {VIEWER_SHA} · three r{THREE_REV or '?'})", flush=True)
     print(f"[viewer] blender: {BLENDER or '未找到'}", flush=True)
     srv.serve_forever()
     return 0

@@ -1758,7 +1758,7 @@ _RE_JS_FETCH = re.compile(r"""fetch\(\s*['"][^'"]*?/api/([a-z0-9\-]+)""")
 # 194：前端也经 cachedJson('表','键','/api/x?…') 与模板串间接取数（obj-three/refimgs/critique 都是），
 # 只认 `fetch(` 会把它们在「后端未被前端调用」里误报，更要命的是拼错的 URL 静默漏判。
 # 名字后面允许 `?` 或直接闭合引号（覆盖 '/api/x' 、"/api/x" 、`/api/x?dir=` 三种写法）。
-_RE_JS_API_LITERAL = re.compile(r"""['"`]/api/([a-z\-]+)(?=[?'"`])""")
+_RE_JS_API_LITERAL = re.compile(r"""['"`]/api/([a-z0-9\-]+)(?=[?'"`])""")
 _RE_PY_ROUTE = re.compile(r"""p == ["']/api/([a-z0-9\-]+)["']""")
 # 12-05 把 8 个 POST 端点搬进 `_POST_ROUTES` 字典派发后，只扫 `p == '/api/x'` 的旧正则
 # 会把它们全判成「前端调用但后端没有」——契约闸自己先瞎了。字典键 + `_post_*` 值一起认。
@@ -1953,6 +1953,43 @@ def _run_viewer_js_tests() -> int:
             print(f"      {l[:160]}")
     print(f"  toollint/viewer-js-tests：{len(files)} 个测试件 / {n_pass} 项断言 / 失败 {len(bad)}")
     return 1 if bad else 0
+
+
+def _run_viewer_three_version() -> int:
+    """three 版本单源：`defect_viewer/THREE_VERSION` 是 CI 与本机 vendor 的共同锁。
+
+    2026-12-07 前本机 vendor 是 r161、CI 拉 0.187.0：页面在本地绿、CI 在另一版绿，
+    两边都可能看不见对方的 API 漂移。现在版本号只写在 THREE_VERSION；CI 读它装包，
+    本闸读 vendor 文件头 REVISION 对拍。缺 vendor 是环境未装（同 viewer_contract
+    --boot-only 口径，SKIP 不判红），版本不一致才是真红。
+    """
+    d = HERE / "defect_viewer"
+    vf = d / "THREE_VERSION"
+    if not vf.exists():
+        print("  × 缺 defect_viewer/THREE_VERSION（three 版本无单一来源）")
+        return 1
+    expected = vf.read_text(encoding="utf-8").strip()
+    vendor = d / "vendor"
+    rev = None
+    for fn in ("three.core.js", "three.module.js"):
+        p = vendor / fn
+        if not p.exists():
+            continue
+        head = p.read_text(encoding="utf-8", errors="replace")[:65536]
+        m = re.search(r"const REVISION\s*=\s*['\"](\d+)['\"]", head)
+        if m:
+            rev = m.group(1)
+            break
+    if rev is None:
+        print(f"  [SKIP] vendor/three 未安装（锁 {expected}）；CI 会在前端依赖步装好")
+        return 0
+    # npm 的 three@0.187.0 → REVISION '187' 是中段，不是末段 0
+    want = expected.split(".")[1] if re.fullmatch(r"\d+\.\d+\.\d+", expected) else expected.lstrip("r")
+    if rev != want:
+        print(f"  × three 版本漂移：THREE_VERSION={expected}（期望 r{want}） vs vendor REVISION=r{rev}")
+        return 1
+    print(f"  toollint/viewer-three-version：THREE_VERSION={expected} · vendor r{rev} ✓")
+    return 0
 
 
 def _find_tsc() -> list | None:
@@ -2409,6 +2446,7 @@ def cmd_doctor(a) -> int:
         ("viewer", _run_viewer_contract),
         ("viewer_js_syntax", _run_viewer_js_syntax),
         ("viewer_js_tests", _run_viewer_js_tests),
+        ("viewer_three_version", _run_viewer_three_version),
         ("viewer_types", _run_viewer_tscheck),
         ("viewer_ai_contract", _run_viewer_ai_contract),
         ("viewer_a11y_contract", _run_viewer_a11y_contract),
