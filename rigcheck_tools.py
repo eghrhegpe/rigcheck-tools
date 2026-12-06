@@ -384,7 +384,7 @@ TOOLS["mesh_view"] = {"file": "mesh_view.py", "runner": "py", "digest": None,
                       "purpose": "纯 Python 正交着色渲染：无 Blender 时把边界边/非流形边画出来（读数与 obj_peek 同源）"}
 
 TOOLS["bind_views"] = {"file": "bind_views.py", "runner": "blender_file",
-                       "digest": ("SHEET", "→"), "entry": "views",
+                       "digest": ("TILE", "INDEX", "VIEWS"), "entry": "views",
                        "purpose": "姿态矩阵×视角×热力 → 一格一标题的对照表（数字只看被问到那格，没问到的靠这张）"}
 TOOLS["repose"] = {"file": "repose.py", "runner": "blender_script",
                    "digest": ("AUDIT after", "EXPORTED", "MANIFEST"), "entry": "repose",

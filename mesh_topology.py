@@ -13,11 +13,12 @@
 """
 from __future__ import annotations
 
+import math
 import os
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
-from rigcheck_util import S3_ZERO_VOL_EPS, load_obj_faces, uf_find, uf_union
+from rigcheck_util import SHEET_THICK_EPS, S3_ZERO_VOL_EPS, load_obj_faces, uf_find, uf_union
 
 
 @dataclass
@@ -57,6 +58,8 @@ class Topology:
     weld_vol: dict[int, float] = field(default_factory=dict)
     neg_vol_comps: int = 0
     sheet_comps: int = 0
+    comp_thin_m: dict[int, float] = field(default_factory=dict)
+    sheet_comps_vol0: int = 0
 
     # 原始统计
     dup_verts: int = 0
@@ -146,6 +149,12 @@ def build(path: str | Path) -> Topology:
                 + a[2] * (b[0] * c[1] - b[1] * c[0])
             ) / 6.0
 
+    # 每块焊后壳的厚度：无厚度片由「顶点最小主轴展布」认，不再靠「对原点的体积≈0」
+    comp_verts: dict[int, set[int]] = defaultdict(set)
+    for idx in wf:
+        comp_verts[uf_find(wparent, idx[0])].update(idx)
+    comp_thin = {r: thin_m(coords, ids) for r, ids in comp_verts.items()}
+
     # 重合顶点：load_obj_faces 的 weld_nv 已是 0.1mm 量化后的唯一键数
     dup = nv - weld_nv
     boundary = sum(1 for c in edge_use.values() if c == 1)
@@ -166,7 +175,9 @@ def build(path: str | Path) -> Topology:
         flip_set=flip_set, flip_edges=flip_edges,
         weld_vol=dict(weld_vol),
         neg_vol_comps=sum(1 for v in weld_vol.values() if v < 0),
-        sheet_comps=sum(1 for v in weld_vol.values() if abs(v) < S3_ZERO_VOL_EPS),
+        sheet_comps=sum(1 for th in comp_thin.values() if th < SHEET_THICK_EPS),
+        comp_thin_m=comp_thin,
+        sheet_comps_vol0=sum(1 for v in weld_vol.values() if abs(v) < S3_ZERO_VOL_EPS),
         dup_verts=dup, boundary_edges=boundary, nonmanifold_edges=nonmanifold,
         bbox_m=[round(min(xs), 3), round(max(xs), 3),
                 round(min(ys), 3), round(max(ys), 3),
@@ -176,6 +187,43 @@ def build(path: str | Path) -> Topology:
         height_m=round(max(max(xs) - min(xs), max(ys) - min(ys), max(zs) - min(zs)), 3) if xs else None,
         mb=round(os.path.getsize(path) / 1048576, 2),
     )
+
+
+def _min_eig_sym(m: tuple) -> float:
+    """3×3 对称阵最小特征值（Cardano 闭式）。m=((a,b,c),(b,d,e),(c,e,f))。"""
+    (a, b, c), (_, d, e), (_, _, f) = m
+    q = (a + d + f) / 3.0
+    p2 = (a - q) ** 2 + (d - q) ** 2 + (f - q) ** 2 + 2 * (b * b + c * c + e * e)
+    p = (p2 / 6.0) ** 0.5
+    if p < 1e-15:
+        return min(a, d, f)
+    b11, b22, b33 = (a - q) / p, (d - q) / p, (f - q) / p
+    b12, b13, b23 = b / p, c / p, e / p
+    det = (b11 * (b22 * b33 - b23 * b23) - b12 * (b12 * b33 - b23 * b13)
+           + b13 * (b12 * b23 - b22 * b13))
+    r = det / 2.0
+    r = 1.0 if r > 1.0 else (-1.0 if r < -1.0 else r)
+    phi = math.acos(r) / 3.0
+    return q + 2.0 * p * math.cos(phi + 2.0 * math.pi / 3.0)
+
+
+def thin_m(coords: list, idxs) -> float:
+    """顶点展布的最小主轴厚度（米）：sqrt(12·λmin)。薄板 → 0，与原点、朝向、绕向都无关。"""
+    n = 0
+    sx = sy = sz = sxx = syy = szz = sxy = sxz = syz = 0.0
+    for i in idxs:
+        x, y, z = coords[i - 1]
+        n += 1
+        sx += x; sy += y; sz += z
+        sxx += x * x; syy += y * y; szz += z * z
+        sxy += x * y; sxz += x * z; syz += y * z
+    if n < 2:
+        return 0.0
+    mx, my, mz = sx / n, sy / n, sz / n
+    var = max(0.0, _min_eig_sym(((sxx / n - mx * mx, sxy / n - mx * my, sxz / n - mx * mz),
+                                 (sxy / n - mx * my, syy / n - my * my, syz / n - my * mz),
+                                 (sxz / n - mx * mz, syz / n - my * mz, szz / n - mz * mz))))
+    return 0.0 if var < 1e-12 else (12.0 * var) ** 0.5
 
 
 def tri_equiv(arity: Counter) -> int:

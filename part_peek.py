@@ -23,15 +23,16 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rigcheck_util  # noqa: E402  （显式入 path 兼容 -I 隔离模式：UTF-8 stdio 兜底）
 from rigcheck_util import repo_rel, weld_remap  # noqa: E402  （焊接量化映射唯一实现，R17-F5）
 from rigcheck_util import (uf_find, uf_union, WELD_TOL_DIGITS, S3_ZERO_VOL_EPS,  # noqa: E402
-                           S3_HOLE_RATIO, S3_NM_RATIO, S3_SPLIT_VERTS)  # 并查集/S3 判据单源（2026-12-02 收口）
+                           S3_HOLE_RATIO, S3_NM_RATIO, S3_SPLIT_VERTS,
+                           SHEET_THICK_EPS)  # 并查集/S3 判据单源（2026-12-02 收口）
+import mesh_topology as mt  # noqa: E402  （薄片厚度：与原点无关的那一套）
 from rigcheck_util import pad as _pad  # noqa: E402  （显示宽度补空格唯一实现）
 from rigcheck_util import BAND_EDGES, BAND_NAMES  # noqa: E402  （身高带判据单源，docs/211）
 
 rigcheck_util.ensure_utf8_stdio()
 
-# 读数口径版本：改件切分/suspect 判据必须 +1（同 glb_uv_peek 的 REVISION、overlay 的 tool_version 口径）。
-# 存量为 0 = 无指纹时代，消费方只能判「不可追溯」，不能判「新鲜」。docs/720。
-TOOL_REV = 1
+# 读数口径版本：改件切分/suspect 判据必须 +1。docs/720。
+TOOL_REV = 2   # 2：sheet 改「最小主轴厚度」，旧读数被标过期
 
 # 逐件指标的展示名 + 判向（+1 变大恶化 / -1 变大改善 / 0 中性）
 _METRICS = [
@@ -279,7 +280,9 @@ def analyze(path, vertex_maps=False, topo=None, with_bowtie=True):
             "boundary_edges": comp_bnd[root],
             "nonmanifold_edges": comp_nm[root],
             "flip_edges": comp_flip[root],
-            "sheet": 1 if abs(v) < S3_ZERO_VOL_EPS else 0,
+            "sheet": 1 if mt.thin_m(coords, verts) < SHEET_THICK_EPS else 0,
+            "thickness_m": round(mt.thin_m(coords, verts), 6),
+            "sheet_vol0": 1 if abs(v) < S3_ZERO_VOL_EPS else 0,
             # 体积由散度定理沿面累加：开壳件的「体积」取决于怎么补洞，符号无定义。
             # 存量 637 个负体积件里 632 个（99.2%）是开壳/薄壳（docs/709 §五），
             # 所以负体积只在闭合件（无边界边、非零体积）上认，否则记 vol_na =「判据不适用」。

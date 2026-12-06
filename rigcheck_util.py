@@ -248,7 +248,8 @@ FLAG_CODE_UNKNOWN = 6
 # 且「suspect 文案」成为事实契约（FLAG_SPEC 按子串反推类别码）。数值一律与旧内联版
 # 逐字相同——本轮只收口不改判据；改任何一条 = 判据变更，须带 docs 证据并 TOOL_REV+1。
 WELD_TOL_DIGITS = 4            # 0.1mm 网格量化：round(coord, 4)（米制下即 0.1mm）
-S3_ZERO_VOL_EPS = 1e-8         # 零体积薄片阈值（part_peek.sheet / obj_peek.sheet_comps 共用）
+S3_ZERO_VOL_EPS = 1e-8         # 旧口径「对原点的签名体积≈0」；只留给历史读数对照，判据已换
+SHEET_THICK_EPS = 1e-4         # 无厚度片阈值：顶点最小主轴展布 < 0.1mm（与原点/朝向/绕向无关）
 S3_HOLE_RATIO = 0.5            # multi 件破口占比红线（docs/712：只有 multi 才走此判据）
 S3_NM_RATIO = 0.02             # 逐件非流形边/顶点占比红线（docs/119 按比例判的校准产物）
 S3_SPLIT_VERTS = 30            # 碎/开壳分界：≥30 顶点叫「碎」，以下叫「开壳」（part_peek）
