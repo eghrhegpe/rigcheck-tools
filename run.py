@@ -2975,10 +2975,10 @@ def cmd_texstamp(a) -> int:
         except Exception:
             continue
         fs = doc.get("files") or {}
-        pairs = [("主", fs.get("blend"))]
+        pairs = [("主", fs.get("blend"), fs)]
         for k, v in (fs.get("outfits") or {}).items():
-            pairs.append((k, (v or {}).get("blend")))
-        for tag, b in pairs:
+            pairs.append((k, (v or {}).get("blend"), v or {}))
+        for tag, b, node in pairs:
             if not b:
                 continue
             bp = dist / b
@@ -2989,14 +2989,20 @@ def cmd_texstamp(a) -> int:
             if blk is None:
                 print(f"  {name} / {tag:<6} 无贴图包")
                 continue
-            out.append((name, tag, blk))
-            plan.setdefault(name, {})[tag] = blk
+            old = node.get("glb_tex")
+            st = "一致" if old == blk else ("待改" if isinstance(old, dict) else "待补")
+            out.append((name, tag, blk, st))
+            if st != "一致":
+                plan.setdefault(name, {})[tag] = blk
             mixed = {v["res"] for v in blk["channels"].values() if v["res"]}
             note = "" if len(mixed) <= 1 else "  混装 " + "/".join(sorted(mixed))
             bc = (blk["channels"].get("basecolor") or {}).get("sha256", "-")[:10]
             print(f"  {name} / {tag:<6} {blk['pack']:<22} {blk['res']:<11} "
-                  f"通道 {len(blk['channels'])}  base={bc}{note}")
-    print(f"\n共 {len(out)} 处可补 glb_tex")
+                  f"通道 {len(blk['channels'])}  base={bc}{note}  [{st}]")
+    n_yi = sum(1 for r in out if r[3] == "一致")
+    n_bu = sum(1 for r in out if r[3] == "待补")
+    n_gai = sum(1 for r in out if r[3] == "待改")
+    print(f"\n一致 {n_yi} / 待补 {n_bu} / 待改 {n_gai}")
     if a.json:
         Path(a.json).write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"建议清单 → {a.json}")
@@ -3040,6 +3046,8 @@ def cmd_relink(a) -> int:
     dist = ROOT / "rigcheck-dist"
     if not dist.exists():
         _die(f"找不到 {dist}")
+    if a.stamp:
+        return cmd_relink_stamp(a)
     rows, bad = [], 0
     for aj in sorted(dist.glob("*/asset.json")):
         try:
@@ -3058,28 +3066,36 @@ def cmd_relink(a) -> int:
             bp = dist / b if b else None
             ok = bool(bp and bp.exists())
             rows.append((aj.parent.name, tag, "可重导" if ok else "无源（blend 也缺）",
-                         str(bp) if ok else Path(g).name))
+                         str(bp) if ok else Path(g).name, g, b))
             bad += 0 if ok else 1
     if not rows:
         print("relink：账与盘一致（asset.json 指向的 glb 全在）")
         return 0
     print(f"{'资产':<22}{'服装':<8}{'状态':<18}源/缺件")
-    for name, tag, st, x in rows:
+    for name, tag, st, x, _g, _b in rows:
         print(f"{name:<22}{tag:<8}{st:<18}{x}")
     n_ok = sum(1 for r in rows if r[2] == "可重导")
     print(f"\n共 {len(rows)} 处 glb 缺失：可重导 {n_ok} / 无源 {len(rows) - n_ok}")
     if a.write:
         outdir = Path(a.out_dir)
-        print(f"— 三段链：texlink → texprobe → glb_export，产物落 {outdir}（不动资产、不改账）—")
+        if a.inplace:
+            print("— 三段链：texlink → texprobe → glb_export，产物直接落账里指的真实路径（不改账）—")
+        else:
+            print(f"— 三段链：texlink → texprobe → glb_export，产物落 {outdir}（不动资产、不改账）—")
         done, skip = 0, 0
-        for name, tag, st, src in rows:
+        for name, tag, st, src, grel, _brel in rows:
             if st != "可重导":
                 continue
             blend = Path(src)
-            d = outdir / f"{name}-{tag}"
-            d.mkdir(parents=True, exist_ok=True)
-            texblend = d / f"{blend.stem}_tex.blend"
-            glbout = d / f"{blend.stem}.glb"
+            if a.inplace:
+                glbout = dist / grel
+                glbout.parent.mkdir(parents=True, exist_ok=True)
+                texblend = Path(tempfile.mkdtemp(prefix="relink_")) / f"{blend.stem}_tex.blend"
+            else:
+                d = outdir / f"{name}-{tag}"
+                d.mkdir(parents=True, exist_ok=True)
+                texblend = d / f"{blend.stem}_tex.blend"
+                glbout = d / f"{blend.stem}.glb"
             print(f"· {name} / {tag}")
             pick, targs = texlink_plan(blend)
             if pick is None:
@@ -3107,10 +3123,65 @@ def cmd_relink(a) -> int:
                 skip += 1
                 continue
             size = glbout.stat().st_size / 1e6 if glbout.exists() else 0
-            print(f"  ✓ {glbout.name}  {size:.1f}MB")
+            import hashlib as _hl
+            sha = _hl.sha256(glbout.read_bytes()).hexdigest()[:16] if glbout.exists() else "-"
+            print(f"  ✓ {glbout.name}  {size:.1f}MB  sha={sha}")
             done += 1
         print(f"\n完成 {done} / 跳过 {skip}")
     return 1 if (a.strict and bad) else 0
+
+
+def cmd_relink_stamp(a) -> int:
+    """用盘上现有的 GLB 更新账里的 `glb_sha / glb_mb / sha_src / sha_stamped`。
+
+    为什么和 relink 分开：`relink --write` 是「造文件」，`--stamp` 是「认文件」。
+    落盘以后账里的 sha 一定过期（重导出来的字节不可能和旧账一致），这时需要一次
+    「以盘为准」的重写，且必须留证据（`sha_src=relink` + 时间戳），不能被当成
+    从来没变过。
+    """
+    import datetime
+    import hashlib
+    dist = ROOT / "rigcheck-dist"
+    now = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+    same, diff, miss = 0, 0, 0
+    for aj in sorted(dist.glob("*/asset.json")):
+        try:
+            d = json.loads(aj.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        fs = d.get("files") or {}
+        targets = [(fs, "主")]
+        for k, v in (fs.get("outfits") or {}).items():
+            targets.append((v or {}, k))
+        changed = False
+        for blk, tag in targets:
+            g = blk.get("glb")
+            if not g:
+                continue
+            p = dist / g
+            if not p.exists():
+                miss += 1
+                continue
+            sha = hashlib.sha256(p.read_bytes()).hexdigest()
+            mb = round(p.stat().st_size / 1e6, 1)
+            if blk.get("glb_sha") == sha and blk.get("glb_mb") == mb:
+                same += 1
+                continue
+            diff += 1
+            print(f"  ≠ {aj.parent.name} / {tag:<6} {mb:>6.1f}MB  {sha[:12]}")
+            if a.stamp:
+                blk["glb_sha"] = sha
+                blk["glb_mb"] = mb
+                blk["sha_src"] = "relink"
+                blk["sha_stamped"] = now
+                changed = True
+        if a.stamp and changed:
+            aj.with_suffix(".json.bak").write_text(aj.read_text(encoding="utf-8"), encoding="utf-8")
+            aj.write_text(json.dumps(d, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    print(f"\n一致 {same} / 待更新 {diff} / 盘上无文件 {miss}")
+    if not a.stamp:
+        print("（只报。加 --stamp 才写回账，写前备份 asset.json.bak）")
+    return 0
 
 
 def cmd_limbprobe(a) -> int:
@@ -3422,6 +3493,10 @@ def main(argv=None) -> int:
     lp.add_argument("--strict", action="store_true", help="有不可重导项时 rc=1（默认只读恒 0）")
     lp.add_argument("--out-dir", default="/tmp/relink_out",
                     help="--write 的三段链产物落点（默认 /tmp/relink_out，不动资产）")
+    lp.add_argument("--inplace", action="store_true",
+                    help="落回账里 files.glb 指的真实路径（默认落 --out-dir）")
+    lp.add_argument("--stamp", action="store_true",
+                    help="用盘上现有 GLB 更新账里 glb_sha/glb_mb/sha_src（备份 .bak）")
     lp.set_defaults(func=cmd_relink)
 
     tp = sub.add_parser("texprobe", help="blend 里的贴图还在不在（重导前门禁，docs/808）", parents=[common])
