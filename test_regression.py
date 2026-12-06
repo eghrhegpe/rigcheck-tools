@@ -4791,6 +4791,21 @@ class TestIntakeRowsHonesty(unittest.TestCase):
             self.assertNotIn("污染", r3[0]["flags"], "缓存里的 row 不许被调用方改掉")
 
 
+
+class TestCIGateRunsAllTests(unittest.TestCase):
+    """CI 的回归步骤必须真的收集全域测试（docs/1044）。
+
+    拆前 CI 只跑 `test_regression.py`，仓里 82 个 `test_*.py`（383 条）从未在闸门里执行——
+    「测试写了」和「闸门看了」是两件事。这条守的是那个 gap 不再回来。
+    """
+
+    def test_ci_uses_discover(self):
+        yml = (Path(__file__).resolve().parent / ".github" / "workflows" / "ci.yml").read_text(
+            encoding="utf-8")
+        self.assertIn("unittest discover", yml,
+                      "CI 回归步骤被改回只跑单个文件了——其余 test_*.py 将重新变成无人执行的测试")
+
+
 if __name__ == "__main__":
     import os as _os, sys as _sys
     _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
