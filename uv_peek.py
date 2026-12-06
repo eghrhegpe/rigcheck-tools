@@ -281,13 +281,13 @@ def main(path, json_out=None):
 
     print("uv_peek:", os.path.basename(path))
     print(f"  vt={n_vt} (faces={len(faces_v)}, uv-tri={n_tri})")
-    print(f"  uv_bbox_area={coverage:.3f}   (<0.5 → 排布浪费)")
-    print(f"  uv_overlap={overlap_ratio:.3f}   (64x64 栅格; >0.05 → 重叠串色, 对称件除外)")
-    print(f"  degenerate_vt={degenerate}   (>0 → 塌缩采样条纹)")
-    print(f"  uv_islands={islands}   (>{rigcheck_util.UV_ISLAND_GATE} → 禁岛选拆件/采样型取色, AGENTS 岛数闸门)")
-    print(f"  uv_islands_welded={islands_welded}   (0.1mm 虚拟焊接口径; 判闸门用这个)")
+    print(f"  uv_bbox_area={coverage:.3f}   UV 图集占了多大画布；<0.5 = 一半画布浪费了")
+    print(f"  uv_overlap={overlap_ratio:.3f}   UV 三角互相叠放程度；>0.05 = 叠着贴图会串色（对称件镜像叠放属正常）")
+    print(f"  degenerate_vt={degenerate}   塌缩成一点的 UV 坐标数；>0 = 贴图上会出现细条纹")
+    print(f"  uv_islands={islands}   UV 岛数；>{rigcheck_util.UV_ISLAND_GATE} = 岛太碎，不能按岛取色、不能按岛拆件")
+    print(f"  uv_islands_welded={islands_welded}   把重合顶点焊起来后的岛数（判闸门用这个，防碎片虚高）")
     print(f"  weld_shells={weld_shells}  dup_vert={dup_vert_pct}%   "
-          f"(721 壳/岛对照: 一壳多岛=UV 缝正常; 岛数虚高只在 dup 高且焊后下降时成立)")
+          f"(壳 = 3D 上连在一起的整块；壳少岛多 = 只是 UV 缝多，正常)")
     print(f"  mtllib={mtllib}  textures_found={tex_found}")
     for m in tex_missing:
         print("  !! " + m)
