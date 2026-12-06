@@ -104,6 +104,27 @@ TOOLS = {
         "file": "bone_cover.py", "runner": "blender_file", "digest": ("COVER ",),
         "doc": "docs/782", "what": "骨周围有没有皮：方位分桶覆盖率（单层壳也能判）",
     },
+    # ---- 001 手册在用的错绑定位/改权重五件（2026-12-06 从「存量未收编」转正）----
+    "bone_extent": {
+        "file": "bone_extent.py", "runner": "blender_file", "digest": ("MESH ", "far>"),
+        "doc": "001", "what": "每根骨实际占了哪块空间（顶点数 / 离骨轴距离 / 包围盒），改判权重前先看它",
+    },
+    "binding_sanity": {
+        "file": "binding_sanity.py", "runner": "blender_file", "digest": ("主导骨 == 最近骨: ", "BONES (head"),
+        "doc": "001", "what": "权重到底是不是「就近分骨」：主导骨 vs 空间最近骨对照表",
+    },
+    "component_audit": {
+        "file": "component_audit.py", "runner": "blender_file", "digest": ("坏点骨", "块内骨"),
+        "doc": "001", "what": "连通块拆分：错绑的点是成片的还是散点",
+    },
+    "geodesic_bind": {
+        "file": "geodesic_bind.py", "runner": "blender_file", "digest": ("islands=", "孤岛 n="),
+        "doc": "001", "what": "测地线分骨：沿表面距离重分骨 + 孤岛归属 + 接缝平滑（改权重，试验中）",
+    },
+    "fix_weights": {
+        "file": "fix_weights.py", "runner": "blender_file", "digest": ("PAIRS ", "CONFLICT_EDGES"),
+        "doc": "001", "what": "定点修硬分段绑定的交界权重（过渡带，--pairs/--alpha）",
+    },
     "part_peek": {
         "file": "part_peek.py", "runner": "python", "digest": ("可疑件", "v="),
         "doc": "docs/751", "what": "OBJ/GLB 逐件结构：件数/材质/岛/UV（技能包 s3 检查在直调）",
