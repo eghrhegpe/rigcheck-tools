@@ -51,7 +51,10 @@ def _three_rev():
 
 
 THREE_REV = _three_rev()
-_JOBS = JobQueue()
+# 作业状态落盘（R46-F15）：重启后可见「上次进程里还在跑的作业」（标 orphaned）。
+# 落的是状态记录不是作业本体；队列本体仍在进程内。
+_JOBS_PATH = os.path.join(REPORTS, "jobs.json")
+_JOBS = JobQueue(persist_path=_JOBS_PATH)
 
 def _run(cmd, timeout):
     """统一子进程调用。`text=True` 按 **locale** 解码"""
@@ -2615,6 +2618,11 @@ def _port_busy(port):
 
 class _ViewerHTTPServer(ThreadingHTTPServer):
     request_queue_size = 128
+    # R46-F15：关 TIME_WAIT 端口复用。`_port_busy` 预检与 bind 之间有 TOCTOU，
+    # 旧连接残留 TIME_WAIT 时若 allow_reuse_address=True，第二个进程会 bind 成功——
+    # 两个服务各听各的（请求随机分走），比直接拒起更糟。预检已挡常规双开，
+    # 这里把残留窗口也关掉：bind 失败就报端口占用退出，不抢。
+    allow_reuse_address = False
 
 
 def preflight(here=None):

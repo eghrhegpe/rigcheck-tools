@@ -1633,7 +1633,7 @@ if (apiOK) {
   const path = () => $('anapath').value.trim();
 
   let _jobsTimer = 0, _jobsBusy = false;
-  const JOB_STATUS_LABEL = { queued: '排队', running: '运行中', done: '完成', error: '失败' };
+  const JOB_STATUS_LABEL = { queued: '排队', running: '运行中', done: '完成', error: '失败', orphaned: '孤儿' };
   function jobMsg(j) {
     if (j.status === 'error') return j.error || '失败';
     if (j.status === 'done') return `${j.progress} · ${j.elapsed}s`;
@@ -1669,6 +1669,7 @@ if (apiOK) {
       </div>`).join('');
     box.querySelectorAll('[data-job-open]').forEach(b => b.onclick = () => openJobResult(b.dataset.jobOpen));
     clearTimeout(_jobsTimer);
+    // 有活跃作业才续轮询（orphaned 是终态，不轮询）；运行中的作业名在行里可见（R46-F9 最小可见性）。
     if (jobs.some(j => j.status === 'queued' || j.status === 'running')) {
       _jobsTimer = setTimeout(renderJobs, 2000);
     }

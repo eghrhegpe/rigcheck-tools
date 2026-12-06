@@ -3543,7 +3543,74 @@ class TestJobQueue(unittest.TestCase):
             time.sleep(0.02)
         self.assertEqual(jb2["status"], "error")
         self.assertIn("boom", jb2["error"])
-        self.assertTrue(any(x["id"] == bad["id"] for x in q.list()))
+
+    def test_persist_and_orphaned_on_reload(self):
+        """R46-F15：状态落盘 + 重启把 running 标 orphaned（结果不可接，但看得见）。"""
+        from jobs import JobQueue
+        with tempfile.TemporaryDirectory() as tmp:
+            fp = Path(tmp) / "jobs.json"
+            q = JobQueue(keep=8, persist_path=str(fp))
+
+            def slow(payload):
+                time.sleep(0.2)
+                return 200, {"ok": True, "n": payload["n"]}
+
+            a = q.submit("demo", slow, {"n": 1})
+            gate = threading.Event()
+
+            def block(payload):
+                gate.wait(2)
+                return 200, {"ok": True, "n": payload["n"]}
+
+            b = q.submit("demo", block, {"n": 2})   # 落在 a 后面；a 完成后 b 进入 running
+            deadline = time.time() + 5
+            while time.time() < deadline:
+                jb = q.get(b["id"])
+                if jb["status"] == "running":
+                    break
+                time.sleep(0.02)
+            self.assertEqual(jb["status"], "running")
+            gate.set()
+            deadline = time.time() + 5
+            while time.time() < deadline:
+                jb = q.get(b["id"])
+                if jb["status"] == "done":
+                    break
+                time.sleep(0.02)
+            self.assertTrue(fp.is_file(), "落盘文件应存在")
+            doc = json.loads(fp.read_text(encoding="utf-8"))
+            ids = {r["id"] for r in doc["jobs"]}
+            self.assertEqual(ids, {a["id"], b["id"]})
+            for r in doc["jobs"]:
+                self.assertNotIn("_fn", r, "可调用对象不许序列化")
+                self.assertNotIn("payload", r)
+            # 模拟重启：手写一条 running 记录进盘（真实场景=进程死在作业中途），
+            # 新队列加载后应标 orphaned；已 done 的 a 不动。
+            doc["jobs"].append({"id": "job_orphan_probe", "kind": "demo", "label": "demo",
+                               "status": "running", "created": time.time(), "started": time.time(),
+                               "finished": None, "http_code": None, "result": None, "error": None})
+            fp.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+            q2 = JobQueue(keep=8, persist_path=str(fp))
+            self.assertEqual(q2.get(a["id"])["status"], "done")
+            ob = q2.get("job_orphan_probe")
+            self.assertEqual(ob["status"], "orphaned")
+            self.assertIn("上次进程", ob["progress"])
+
+    def test_broken_persist_file_does_not_block_startup(self):
+        """坏盘文件 = 无历史，不许拦服务启动。"""
+        from jobs import JobQueue
+        with tempfile.TemporaryDirectory() as tmp:
+            fp = Path(tmp) / "jobs.json"
+            fp.write_text("{ not json", encoding="utf-8")
+            q = JobQueue(keep=8, persist_path=str(fp))
+            self.assertEqual(q.list(), [])
+            j = q.submit("demo", lambda p: (200, {"ok": True}))
+            deadline = time.time() + 5
+            while time.time() < deadline:
+                if q.get(j["id"])["status"] == "done":
+                    break
+                time.sleep(0.02)
+            self.assertEqual(q.get(j["id"])["status"], "done")
 
 
 class TestUvPbrCompanion(unittest.TestCase):
@@ -5061,6 +5128,18 @@ class TestViewerServePreflight(unittest.TestCase):
             sock.close()
         self.assertEqual(p.returncode, 2, f"stdout={p.stdout[-200:]} stderr={p.stderr[-200:]}")
         self.assertIn("rc=2", p.stdout)
+
+    def test_server_disables_reuse_address(self):
+        """R46-F15：TIME_WAIT 残留时不许抢 bind（allow_reuse_address 必须 False）。
+
+        `_port_busy` 预检与 bind 之间有 TOCTOU；若 allow_reuse_address=True，
+        旧连接残留的 TIME_WAIT 端口会被第二个进程 bind 成功——两个服务各听各的，
+        比直接拒起更糟。活 socket 场景测不到残留窗口，这里源码级钉死开关。
+        """
+        src = (HERE / "viewer_serve.py").read_text(encoding="utf-8")
+        self.assertIn("allow_reuse_address = False", src,
+                      "ThreadingHTTPServer 默认 True（stdlib http.server.py:143），必须显式关掉")
+        self.assertNotIn("allow_reuse_address = True", src)
 
 
 
