@@ -31,6 +31,8 @@ CHECKS = [
      "what": "AGENTS ≤70 行 / skill 单一事实源"},
     {"key": "spec", "argv": ["spec", "--check"], "level": "warn", "slow": False,
      "what": "非权威文档复述阈值"},
+    {"key": "retire", "argv": ["archive", "--list"], "level": "info", "slow": False,
+     "what": "归档候选（只报不红，拍板后 run.py archive <stem>）"},
     {"key": "docs", "argv": ["docslint"], "level": "block", "slow": True,
      "what": "文档编号/字段/索引收录"},
     {"key": "tools", "argv": ["toollint"], "level": "block", "slow": True,

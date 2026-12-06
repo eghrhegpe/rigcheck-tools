@@ -1,0 +1,159 @@
+# -*- coding: utf-8 -*-
+"""archive.py — 退役候选与归档动作（纯 stdlib）
+
+为什么有它：`toollint` 只罚「未挂索引」，不罚「该退役」。于是每轮实验留下的 probe
+只要在 016 有一行就永久合法，266 个脚本里 33 个是「有 main、没人 import、不在 TOOLS、
+技能包不提」的孤立件（docs/797 §三）。
+
+本命令不改判定，只给两条路：
+    run.py archive --list            # 列候选（只读）
+    run.py archive <stem> [<stem>]   # git mv 到 legacy/ 并更新 016 行
+
+判定四条全满足才算候选：
+  ① 不在 rigcheck_tools.TOOLS（没有台账）
+  ② 不被 run.py 的 _script() 调（没有子命令入口）
+  ③ 没被任何其他脚本 import（不是库）
+  ④ 不在 .agents/skills/** 里出现（不是操作路径）
+再加一条硬门槛：必须有 __main__（能被独立跑；纯库本来就不该进这个名单）。
+"""
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+LEGACY = HERE / "legacy"
+
+
+def _files():
+    return [p for p in HERE.glob("*.py") if p.name != "__init__.py"]
+
+
+def _tools():
+    try:
+        from rigcheck_tools import TOOLS
+        return {m["file"][:-3] for m in TOOLS.values()}
+    except Exception:
+        return set()
+
+
+def _entry_keys():
+    run = HERE / "run.py"
+    if not run.exists():
+        return set()
+    return set(re.findall(r'_script\("([a-z0-9_]+)"\)', run.read_text(encoding="utf-8")))
+
+
+def _imported(files):
+    out = set()
+    for p in files:
+        s = p.read_text(encoding="utf-8", errors="ignore")
+        for m in re.finditer(r"^\s*(?:from|import)\s+([a-z_][a-z0-9_]*)", s, re.M):
+            if (HERE / (m.group(1) + ".py")).exists() and m.group(1) != p.stem:
+                out.add(m.group(1))
+    return out
+
+
+def _skills_text():
+    base = ROOT / ".agents" / "skills"
+    if not base.is_dir():
+        return ""
+    return " ".join(p.read_text(encoding="utf-8", errors="ignore") for p in base.rglob("*.md"))
+
+
+def plan():
+    files = _files()
+    tools, keys, imported = _tools(), _entry_keys(), _imported(files)
+    skills = _skills_text()
+    cand = []
+    for p in files:
+        n = p.stem
+        s = p.read_text(encoding="utf-8", errors="ignore")
+        if n.startswith("test_") or n in tools or n in keys or n in imported:
+            continue
+        if '__name__ == "__main__"' not in s:
+            continue
+        if re.search(r"(?<![A-Za-z0-9_])" + re.escape(n) + r"(?![A-Za-z0-9_])", skills):
+            continue
+        cand.append(n)
+    return sorted(cand)
+
+
+def _doc16():
+    hits = sorted((ROOT / "docs").glob("016-*.md"))
+    return hits[0] if hits else None
+
+
+def rewrite_refs(stems):
+    """把 docs 里 `_rigcheck/<stem>.py` 改写成 `_rigcheck/legacy/<stem>.py`，防断链。"""
+    n = 0
+    for d in (ROOT / "docs").glob("*.md"):
+        t = d.read_text(encoding="utf-8", errors="ignore")
+        new = t
+        for stem in stems:
+            new = re.sub(r"_rigcheck/(?!" + "legacy/)" + re.escape(stem) + r"\.py",
+                         f"_rigcheck/legacy/{stem}.py", new)
+            new = re.sub(r"_rigcheck\\(?!" + "legacy\\\\)" + re.escape(stem) + r"\.py",
+                         f"_rigcheck\\\\legacy\\\\{stem}.py", new)
+        if new != t:
+            d.write_text(new, encoding="utf-8")
+            n += 1
+    return n
+
+
+def move(stems):
+    doc = _doc16()
+    LEGACY.mkdir(exist_ok=True)
+    done, skipped = [], []
+    for n in stems:
+        src = HERE / (n + ".py")
+        if not src.exists():
+            skipped.append((n, "文件不存在"))
+            continue
+        if n in plan():
+            pass
+        elif not (HERE / "legacy" / (n + ".py")).exists():
+            skipped.append((n, "不满足候选四条（先 --list 确认）"))
+            continue
+        dst = LEGACY / (n + ".py")
+        # git mv 保留历史；非 git 环境退回 rename
+        cp = subprocess.run(["git", "mv", f"{n}.py", f"legacy/{n}.py"],
+                            cwd=HERE, capture_output=True, text=True)
+        if cp.returncode != 0:
+            try:
+                src.rename(dst)
+            except Exception as e:
+                skipped.append((n, f"移动失败：{e}"))
+                continue
+        if doc:
+            t = doc.read_text(encoding="utf-8")
+            new = re.sub(r"(\|\s*`" + re.escape(n) + r"\.py`\s*\|[^\n]*?)(\s*\|\s*)$",
+                         r"\1（已归档 `legacy/`）\2", t, count=1, flags=re.M)
+            if new != t:
+                doc.write_text(new, encoding="utf-8")
+        done.append(n)
+    if done:
+        rewrite_refs(done)
+    return done, skipped
+
+
+def main(argv=None):
+    argv = argv if argv is not None else sys.argv[1:]
+    if not argv or "--list" in argv:
+        cand = plan()
+        print(f"归档候选 {len(cand)} 个（非工具/无入口/无人 import/技能包不提）：")
+        for c in cand:
+            print("  " + c)
+        print(f"共 {len(cand)} 个候选（要看全用 --list；要退就点名 stem）")
+        return 0
+    done, skipped = move([a for a in argv if not a.startswith("-")])
+    for d in done:
+        print(f"  已归档 {d}.py → _rigcheck/legacy/")
+    for n, why in skipped:
+        print(f"  跳过 {n}：{why}")
+    return 0 if not skipped else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

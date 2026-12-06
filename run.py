@@ -2618,6 +2618,14 @@ def cmd_entrycheck(a) -> int:
     return 0 if not bad else 1
 
 
+def cmd_archive(a) -> int:
+    """退役候选与归档（docs/797 §五）：--list 只读；给 stem 才 git mv 到 legacy/。"""
+    import archive
+    argv = ["--list"] if a.list else []
+    argv += a.stems or []
+    return archive.main(argv)
+
+
 def cmd_guard(a) -> int:
     """仓库级守卫编排（docs/796）：注册表逐个跑，一张总表，聚合退出码。"""
     import guard
@@ -2868,6 +2876,12 @@ def main(argv=None) -> int:
     ec = sub.add_parser("entrycheck", help="入口收敛守卫：AGENTS 只许是红线、skill 是操作事实源（docs/1020）",
                         parents=[common])
     ec.set_defaults(func=cmd_entrycheck)
+
+    ar = sub.add_parser("archive", help="归档候选与退役动作：--list 只读，给 stem 才移动（docs/797）",
+                        parents=[common])
+    ar.add_argument("--list", action="store_true")
+    ar.add_argument("stems", nargs="*")
+    ar.set_defaults(func=cmd_archive)
 
     gd = sub.add_parser("guard", help="仓库级守卫编排：文档/入口/工具/口径（docs/796）",
                         parents=[common])
