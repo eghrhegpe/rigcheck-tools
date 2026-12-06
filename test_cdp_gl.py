@@ -1,0 +1,49 @@
+# -*- coding: utf-8 -*-
+"""test_cdp_gl.py — headless 的 GL 开关必须由 CDP_GL 决定，且两种模式互斥
+
+背景（2026-12-06）：默认 `--disable-gpu` 下 WebGL 上下文创建必失败，而 viewer 的
+app.js 在模块顶层就建 WebGLRenderer → 整页只剩外壳。`CDP_GL=1` 必须切到 SwiftShader，
+否则"截图是空的"会被误读成"没数据"。
+"""
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import cdp_harness as ch  # noqa: E402
+
+FAIL = []
+N = [0]
+
+
+def ok(name, cond):
+    N[0] += 1
+    if not cond:
+        FAIL.append(name)
+
+
+old = os.environ.get("CDP_GL")
+try:
+    os.environ.pop("CDP_GL", None)
+    base = ch._gl_flags()
+    ok("默认禁用 GPU", base == ["--disable-gpu"])
+
+    os.environ["CDP_GL"] = "1"
+    gl = ch._gl_flags()
+    ok("CDP_GL=1 走 SwiftShader", "--use-angle=swiftshader" in gl)
+    ok("CDP_GL=1 允许不安全软件 GL", "--enable-unsafe-swiftshader" in gl)
+    ok("两种模式互斥（不许同时 disable-gpu）", "--disable-gpu" not in gl)
+
+    os.environ["CDP_GL"] = "0"
+    ok("CDP_GL=0 回默认", ch._gl_flags() == ["--disable-gpu"])
+finally:
+    os.environ.pop("CDP_GL", None)
+    if old is not None:
+        os.environ["CDP_GL"] = old
+
+if FAIL:
+    print(f"FAIL {len(FAIL)}")
+    for f in FAIL:
+        print("  ×", f)
+    sys.exit(1)
+print(f"PASS {N[0]} 项")

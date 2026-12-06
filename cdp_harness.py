@@ -122,6 +122,19 @@ def browser_died_message(errlog_path, lines=20, exe=None):
             f"  浏览器 stderr 末 {lines} 行：\n{tail}")
 
 
+def _gl_flags() -> list:
+    """headless 的 GL 开关。默认 `--disable-gpu`（2D 页面更快、更稳）。
+
+    `CDP_GL=1` 换 SwiftShader 软件光栅，原因（2026-12-06 实测）：defect_viewer 的
+    app.js 在**模块顶层**就 `new THREE.WebGLRenderer()`，`--disable-gpu` 下建上下文必抛
+    「Error creating WebGL context」，整个 ES module 在求值阶段中止 → 页面只剩外壳、
+    `__stat0` 不存在、资产下拉只有占位项（看着像"空数据"，其实是 SPA 没起来）。
+    """
+    if os.environ.get("CDP_GL", "").lower() in ("1", "on", "swiftshader", "true"):
+        return ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"]
+    return ["--disable-gpu"]
+
+
 def _spawn_and_wait(cand, cdp_port, window, prefix, ready_timeout=20):
     """起一个候选浏览器并等 CDP 就绪。成功 (proc, errlog, udd, "")，失败 (None, None, None, 归因)。
 
@@ -141,7 +154,7 @@ def _spawn_and_wait(cand, cdp_port, window, prefix, ready_timeout=20):
         extra += ["--no-sandbox", "--disable-dev-shm-usage"]
     # stderr 落文件而不是 DEVNULL：否则「Chrome 为什么死」被删掉，只剩一句「CDP 未就绪」
     errlog = tempfile.NamedTemporaryFile(prefix=f"edge{prefix}_", suffix=".log", delete=False)
-    proc = subprocess.Popen([cand, "--headless", "--disable-gpu", *extra,
+    proc = subprocess.Popen([cand, "--headless", *_gl_flags(), *extra,
                              f"--remote-debugging-port={cdp_port}", f"--user-data-dir={udd}",
                              "--no-first-run", "--no-default-browser-check",
                              f"--window-size={window}", "about:blank"],
