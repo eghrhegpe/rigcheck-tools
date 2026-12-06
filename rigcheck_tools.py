@@ -370,6 +370,9 @@ TOOLS["verdict_audit"] = {"file": "verdict_audit.py", "runner": "py", "digest": 
 TOOLS["criterion_probe"] = {"file": "criterion_probe.py", "runner": "py", "digest": None,
                             "entry": "raw",
                             "purpose": "判据方向/灵敏度受控扰动标定：已知坏扰动下 worse 该不该亮、剂量是否单调"}
+TOOLS["mesh_view"] = {"file": "mesh_view.py", "runner": "py", "digest": None,
+                      "entry": "raw",
+                      "purpose": "纯 Python 正交着色渲染：无 Blender 时把边界边/非流形边画出来（读数与 obj_peek 同源）"}
 
 def tool_file(name: str) -> str:
     """按台账键取文件名；未知键直接 KeyError，逼调用方登记。"""
