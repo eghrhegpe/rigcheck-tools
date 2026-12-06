@@ -88,7 +88,11 @@ def scan(root: Path) -> list[dict]:
             ident = f"{d.get('src_sha_a', '?')}→{d.get('src_sha_b', '?')}"
             samples.append({"fam": fam, "id": ident, "file": p.name,
                             "fired": fired, "neutral": neutral,
-                            "keys": {m["key"] for m in metrics if "key" in m}})
+                            "keys": {m["key"] for m in metrics if "key" in m},
+                            # 对照类型判定要用的原料：同源 sha 才算「同一件东西前后比」
+                            "pair": {"a": d.get("a"), "b": d.get("b"),
+                                     "sha_a": d.get("src_sha_a"), "sha_b": d.get("src_sha_b"),
+                                     "rev": d.get("tool_rev")}})
             continue
 
         # ② 带 codes 的闸门：命中 = 该码出现
@@ -123,6 +127,30 @@ def scan(root: Path) -> list[dict]:
                             "fired": set(), "neutral": set(), "keys": None,
                             "spread": spread, "blank": blank, "n_var": len(vs)})
     return samples
+
+
+def corpus_mix(samples: list[dict]) -> dict:
+    """这批 A/B 对照到底在比什么：同源自比 / 同源跨版本回归 / 变体间。
+
+    为什么单列：`metrics[].worse` 的方向语义（+1 变大改善 / -1 变大恶化）只对「同一件
+    东西前后比」成立。两个不同变体之间，B 比 A 大是生成差异，不是退化——把它们当恶化
+    数出来的「平均 3.87 项」，结论是假的（2026-12-06 实测 151/151 全是变体间）。
+    """
+    pairs = [s["pair"] for s in samples if s.get("pair")]
+    revs: dict = defaultdict(set)
+    for p in pairs:
+        if p["sha_a"] and p["sha_b"]:
+            revs[(p["sha_a"], p["sha_b"])].add(p["rev"])
+    self_n = cross = variant = 0
+    for p in pairs:
+        if p["sha_a"] and p["sha_a"] == p["sha_b"]:
+            if len(revs[(p["sha_a"], p["sha_b"])]) > 1:
+                cross += 1
+            else:
+                self_n += 1
+        else:
+            variant += 1
+    return {"n": len(pairs), "variant": variant, "self": self_n, "cross_rev": cross}
 
 
 def audit(samples: list[dict], min_n: int = MIN_N) -> dict:
@@ -175,7 +203,8 @@ def audit(samples: list[dict], min_n: int = MIN_N) -> dict:
 
     return {"rows": rows, "density": dens,
             "neutral": [{"fam": f, "key": k, "n": n} for (f, k), n in neutral.items()],
-            "selection": sel}
+            "selection": sel,
+            "corpus": corpus_mix(samples)}
 
 
 def _row(fam: str, key: str, fire: int, n: int, min_n: int) -> dict:
@@ -205,6 +234,14 @@ def render(res: dict) -> str:
     for fam, d in res["density"].items():
         out.append(f"  密度 {fam}：{d['n']} 份对照，每份平均命中 {d['mean_fired']}/{d['keys']} 项，"
                    f"全绿 {d['green']} 份（{d['green'] / max(d['n'], 1):.1%}）")
+    cp = res.get("corpus") or {}
+    if cp.get("n"):
+        out.append("")
+        out.append(f"  对照类型：变体间 {cp['variant']} / 同源自比 {cp['self']} / "
+                   f"同源跨版本回归 {cp['cross_rev']}（共 {cp['n']} 份）")
+        if cp["cross_rev"] == 0 and cp["variant"]:
+            out.append("  × 没有一份真回归对照（同源 sha 跨 tool_rev）——"
+                       "worse 列在这批数据上只能当「差异」看，不能当「退化」数")
     if res["neutral"]:
         out.append("")
         for x in res["neutral"]:

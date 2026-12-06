@@ -8,7 +8,7 @@
 """
 import unittest
 
-from discrim_power import audit, scan
+from discrim_power import audit, corpus_mix, scan
 
 
 def _ab(n, fired_keys, neutral=(), pair_id=0):
@@ -116,6 +116,31 @@ class Selection(unittest.TestCase):
     def test_single_variant_is_not_a_batch(self):
         d = self._dir([{"a": 1, "b": 2}])
         self.assertEqual(scan(d), [])
+
+    # ── 对照类型：变体间 / 同源自比 / 同源跨版本回归 ──────────────────────
+    def _pairs(self, docs):
+        import json, tempfile, pathlib
+        d = pathlib.Path(tempfile.mkdtemp())
+        for i, extra in enumerate(docs):
+            doc = {"a": f"a{i}.obj", "b": f"b{i}.obj",
+                   "metrics": [{"key": "verts", "delta": 1, "direction": 0, "worse": False}]}
+            doc.update(extra)
+            (d / f"_diff_{i}.json").write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+        return corpus_mix(scan(d))
+
+    def test_variant_pairs_are_not_regressions(self):
+        m = self._pairs([{"src_sha_a": "11", "src_sha_b": "22", "tool_rev": 1},
+                         {"src_sha_a": "33", "src_sha_b": "44", "tool_rev": 1}])
+        self.assertEqual((m["variant"], m["self"], m["cross_rev"]), (2, 0, 0))
+
+    def test_same_sha_across_revs_is_a_regression_pair(self):
+        m = self._pairs([{"src_sha_a": "11", "src_sha_b": "11", "tool_rev": 1},
+                         {"src_sha_a": "11", "src_sha_b": "11", "tool_rev": 2}])
+        self.assertEqual((m["variant"], m["self"], m["cross_rev"]), (0, 0, 2))
+
+    def test_same_sha_same_rev_is_self_not_regression(self):
+        m = self._pairs([{"src_sha_a": "11", "src_sha_b": "11", "tool_rev": 1}])
+        self.assertEqual((m["variant"], m["self"], m["cross_rev"]), (0, 1, 0))
 
 
 if __name__ == "__main__":
