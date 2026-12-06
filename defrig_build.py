@@ -219,15 +219,13 @@ def build(sleeve_l, sleeve_r, arm_skin=True):
     spine_top = chest.tail.copy()
 
     rows = []
-    root_b = old.data.bones.get("DEF-spine.005") or old.data.bones.get("DEF-spine.003")
     for side in ("L", "R"):
         sgn = 1 if side == "L" else -1
-        # 锁骨根落在胸顶（spine.005 头，z≈0.76）；别用 spine.006 的尾——那根颈骨 0.958 落在头里，
-        # 拿它当肩根会让锁骨从头顶往下走（截图 skin_chain_front.png 的倒 V）
-        if root_b is not None:
-            sh_head = Vector((0.015 * sgn, root_b.head_local[1], root_b.head_local[2]))
-        else:
-            sh_head = spine_top + Vector((0.012 * sgn, 0.0, 0.0))
+        # 肩根用 spine.006 的尾（z≈0.96，位置在头里，是旧 rig 的毛病）。
+        # 试过改成胸顶 spine.005 头（z≈0.76）：解剖上更对，但 DEF-shoulder 下移 20 cm 后
+        # 布料拉伸 2.36 → 3.11× @cloth_top_01，判词 OK → FAIL STRETCH_CLOTH（docs/1003 §十六之四）。
+        # 那是权重层要一起改的活，不是挪一根骨能收的，先保持现状。
+        sh_head = spine_top + Vector((0.012 * sgn, 0.0, 0.0))
         path = paths[side]
         anchor = old.data.bones.get("DEF-upper_arm.%s" % side) or old.data.bones.get("DEF-shoulder.%s" % side)
         anchor_p = np.array(anchor.head_local if anchor else spine_top)
