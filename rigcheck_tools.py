@@ -137,6 +137,10 @@ TOOLS = {
         "file": "pose_shot.py", "runner": "blender_file", "digest": ("SHEET", "→"),
         "doc": "docs/1003", "what": "任意骨姿态→正交多视图→一张拼图（行=视角列=状态，首列 rest；无 action 的姿态也看得到）",
     },
+    "head_follow": {
+        "file": "head_follow.py", "runner": "blender_file", "digest": ("BEFORE", "⇒"),
+        "doc": "docs/1003", "what": "头到底跟不跟颈：读生成器开关 torso[head_follow] 并实测三向判据（颈吃旋转=NECK_EATEN）",
+    },
     "obj_peek": {
         "file": "obj_peek.py", "runner": "python", "digest": ("OBJ", "焊"),
         "doc": "docs/714", "what": "OBJ 焊接三数：顶点/边/碎块（技能包 s3 检查在直调）",

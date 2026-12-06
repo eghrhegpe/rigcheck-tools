@@ -92,6 +92,7 @@ FROZEN = frozenset(
     "head_split_scan",
     "hilite_render",
     "home_shot",
+    "head_follow",
     "hy31_bind_lab",
     "inspect_koharu",
     "intake_watch",
