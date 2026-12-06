@@ -822,6 +822,72 @@ class TestDeformGateCalibration(unittest.TestCase):
         self.assertEqual(rigcheck_util.strain_stats([], []), (0.0, 0.0))
 
 
+class TestProbeFailedPoses(unittest.TestCase):
+    """读数 → 坏姿态数：新口径优先、老报告回落（2026-12-06）。
+
+    为什么单测：manifest 判 PASS、status 首屏判词、run.py 摘要三处都要读这个数。
+    口径切换如果各读各的，会出现「status 说红、manifest 说绿」的双账。
+    """
+
+    def test_prefers_new_caliber(self):
+        p = {"failed_poses": 268,
+             "deform_verdict": {"failed_poses": 162, "caliber": "p99>gate 或 max>2×gate"}}
+        self.assertEqual(rigcheck_util.probe_failed_poses(p), 162)
+        self.assertEqual(rigcheck_util.probe_caliber(p), "p99>gate 或 max>2×gate")
+
+    def test_legacy_report_falls_back_not_repriced(self):
+        """老报告没有 p99 全量，不许按新口径重判，只能沿用旧值。"""
+        p = {"failed_poses": 268}
+        self.assertEqual(rigcheck_util.probe_failed_poses(p), 268)
+        self.assertEqual(rigcheck_util.probe_caliber(p), "any_edge")
+
+    def test_missing_or_empty_is_zero(self):
+        self.assertEqual(rigcheck_util.probe_failed_poses(None), 0)
+        self.assertEqual(rigcheck_util.probe_failed_poses({}), 0)
+        self.assertEqual(rigcheck_util.probe_failed_poses({"deform_verdict": {}}), 0)
+
+
+class TestVerdictWiring(unittest.TestCase):
+    """判词接线：manifest 的 PASS 与 status 首屏都读同一个数（2026-12-06）。
+
+    只测接线、不测阈值——阈值已由 TestDeformGateCalibration 的正控钉住。
+    这里要防的是「口径换了，但 manifest 还在读 failed_poses」——
+    那会让 status 说带限通过、asset.json 仍是 DEFORM_FAIL_KNOWN，双账。
+    """
+
+    _probe_new = {"failed_poses": 268, "poses_run": 438, "gate_mm": 9.0,
+                  "verdict_failed_poses": 0, "verdict_caliber": "p99>gate 或 max>2×gate",
+                  "failed_poses_p99": 0, "failed_poses_spike": 0,
+                  "deform_verdict": {"failed_poses": 0, "failed_p99": 0, "failed_spike": 0,
+                                     "caliber": "p99>gate 或 max>2×gate"}}
+
+    def test_manifest_uses_new_caliber(self):
+        st, reasons = manifest._verdict(None, "ok", self._probe_new, None, {}, {}, None, None)
+        self.assertEqual(st, "PASS")
+        self.assertFalse([r for r in reasons if "形变超线" in r])
+
+    def test_manifest_still_red_for_spike_poses(self):
+        probe = dict(self._probe_new)
+        probe["deform_verdict"] = dict(probe["deform_verdict"], failed_poses=162, failed_spike=162)
+        probe["verdict_failed_poses"] = 162
+        st, reasons = manifest._verdict(None, "ok", probe, None, {}, {}, None, None)
+        self.assertEqual(st, "PASS_WITH_LIMITS")
+        self.assertTrue(any("尖峰" in r for r in reasons))
+
+    def test_status_summary_reads_new_field(self):
+        data = {"checks": {"deform_probe": dict(self._probe_new)}}
+        d = status_scan._deform_summary(data)
+        self.assertEqual(d["failed_poses"], 0)
+        self.assertEqual(d["failed_poses_any"], 268)
+        self.assertEqual(d["verdict"], "DEFORM_CLEAN")
+
+    def test_status_summary_legacy_report(self):
+        data = {"checks": {"deform_probe": {"failed_poses": 268, "poses_run": 438}}}
+        d = status_scan._deform_summary(data)
+        self.assertEqual(d["failed_poses"], 268)
+        self.assertEqual(d["verdict"], "DEFORM_FAIL_KNOWN")
+
+
 class TestDistributionPortability(unittest.TestCase):
     """公开分发/换机器：不依赖某个盘符、当前 CWD，或 gitignore 里的本地产物。"""
 

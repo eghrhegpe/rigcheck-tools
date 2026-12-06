@@ -28,14 +28,15 @@ from mathutils import Euler, Vector
 # 才能 import riglib（glb_probe 从别处调用时直接 ModuleNotFoundError）。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from riglib import clear_pose, edge_lengths, mesh_children, neutralize_double_deform, sample_world  # noqa: E402  （mesh_children 曾四处逐字重复，收敛 riglib）
-from rigcheck_util import argv_after_ddash, gate_mm as _gate_mm, repo_rel, strain_stats  # noqa: E402  （R9-F6：闸门口径唯一实现）
+from rigcheck_util import (argv_after_ddash, deform_verdict, gate_mm as _gate_mm,  # noqa: E402  （R9-F6：闸门口径唯一实现）
+                        repo_rel, strain_stats)
 
 CORE = ("upperarm", "forearm", "hand", "thigh", "shin", "foot", "toe",
         "spine", "chest", "neck", "head", "hips")
 
 # 判据版本（R39-F1 / docs/738 方案 A）：改本文件的姿态扫描逻辑、采样角度或判词 ⇒ bump。
 # 形态同 glb_uv_peek.REV：语义日期串。冻结副本的键 = asset.json 的 checks.deform_probe.tool_rev。
-PROBE_DEFORM_REV = "2026-12-03"
+PROBE_DEFORM_REV = "2026-12-06"
 
 # 命名复合姿态（P2，对接 cxp-character-forge 的绑定验收口径）。
 # forge 要求验收抬臂/屈肘/握拳/抬腿/屈膝/扭腰/转头/步行这些**多骨同时动**的复合姿态，
@@ -139,13 +140,22 @@ def match_exact_bones(arm, names, deform_only=True):
     return sorted(out)
 
 
+LONG_EDGE_MM = 20.0
+
+
 def measure_pose(meshes, dg, rest, rest_len, gate_mm):
-    """量当前姿态相对 rest 的边长增量。返回 dict(max_mm/p99_mm/gt_edge/gt_2x/max_strain/p99_strain)。
+    """量当前姿态相对 rest 的边长增量。返回 dict(max_mm/p99_mm/gt_edge/gt_2x/max_strain/p99_strain
+    + verdict/verdict_reason + 超线边归因)。
+
     单骨扫描和复合姿态扫描共用，保证口径一致。
 
     2026-12-06 加应变两列（只增不改判词）：毫米口径随网格密度漂，同一套理想权重
     40mm 边长"超线"30mm、5mm 边长只动 4.7mm；应变在均匀缩放下不变（理想权重实测
     0.76~0.93），是判权重质量的干净量。毫米继续管"可见缝隙"，两者分工。
+
+    同日判词换成 p99>gate 或 max>2×gate（见 rigcheck_util.deform_verdict）。同时把超线边
+    按「静止边长」分长短、按网格对象归因：芳乃 spine 45° 实测 508 条全在裙摆，静止边长
+    中位数 39mm（全身 4.8mm）——长边被拉 23% 就过 9mm 门，那是布料拓扑，不是蒙皮撕裂。
     """
     posed = sample_world(meshes, dg)
     max_mm = 0.0
@@ -154,6 +164,10 @@ def measure_pose(meshes, dg, rest, rest_len, gate_mm):
     p99 = 0.0
     max_strain = 0.0
     p99_strain = 0.0
+    over_by_obj = {}
+    over_long = 0
+    over_short = 0
+    over_rest = []
     for name, (w, ev) in posed.items():
         if ev.shape != rest[name][1].shape:
             continue
@@ -162,15 +176,28 @@ def measure_pose(meshes, dg, rest, rest_len, gate_mm):
         if d.size:
             max_mm = max(max_mm, float(d.max()))
             p99 = max(p99, float(np.quantile(d, 0.99)))
-            gt += int((d > gate_mm).sum())
+            over = d > gate_mm
+            n_over = int(over.sum())
+            gt += n_over
             gt2 += int((d > gate_mm * 2).sum())
+            if n_over:
+                over_by_obj[name] = n_over
+                rmm = rest_len[name] * 1000.0
+                over_long += int((over & (rmm >= LONG_EDGE_MM)).sum())
+                over_short += int((over & (rmm < LONG_EDGE_MM)).sum())
+                over_rest.append(rmm[over])
             ms, ps = strain_stats(d, rest_len[name] * 1000.0)
             max_strain = max(max_strain, ms)
             p99_strain = max(p99_strain, ps)
+    verdict, why = deform_verdict(max_mm, p99, gate_mm)
     return {
         "max_mm": round(max_mm, 2), "p99_mm": round(p99, 2),
         "gt_edge": gt, "gt_2x": gt2,
         "max_strain": round(max_strain, 3), "p99_strain": round(p99_strain, 3),
+        "verdict": verdict, "verdict_reason": why,
+        "over_by_obj": over_by_obj, "over_long": over_long, "over_short": over_short,
+        "over_rest_median_mm": (round(float(np.median(np.concatenate(over_rest))), 1)
+                                if over_rest else 0.0),
     }
 
 
@@ -367,6 +394,16 @@ def main():
     clear_pose(arm)
     bpy.context.view_layer.update()
 
+    failed_p99 = sum(1 for r in results if r["p99_mm"] > gate_mm)
+    failed_spike = sum(1 for r in results if r["max_mm"] > gate_mm * 2)
+    failed_verdict = sum(1 for r in results if r.get("verdict") == "FAIL")
+    agg_obj, agg_long, agg_short = {}, 0, 0
+    for r in results:
+        for k, v in (r.get("over_by_obj") or {}).items():
+            agg_obj[k] = agg_obj.get(k, 0) + v
+        agg_long += r.get("over_long") or 0
+        agg_short += r.get("over_short") or 0
+
     worst = sorted(results, key=lambda r: (r["gt_edge"], r["max_mm"]), reverse=True)[:15]
     ecc = bone_axis_report(arm, meshes)
     rolls = roll_report(arm)
@@ -390,7 +427,23 @@ def main():
         "height_m": round(height, 4),
         "gate_mm": round(gate_mm, 2),
         "poses_run": len(results),
+        # 旧口径（任一条边超 gate 即坏）留着做对照：新老口径的差就是「长边/尾部」被放行的量。
         "failed_poses": sum(1 for r in results if r["gt_edge"] > 0),
+        "failed_poses_p99": failed_p99,
+        "failed_poses_spike": failed_spike,
+        "deform_verdict": {
+            "caliber": "p99>gate 或 max>2×gate",
+            "verdict": "FAIL" if failed_verdict else "PASS",
+            "failed_poses": failed_verdict,
+            "failed_p99": failed_p99,
+            "failed_spike": failed_spike,
+            "gate_mm": round(gate_mm, 2),
+            "max_mult": 2.0,
+            "over_long": agg_long,
+            "over_short": agg_short,
+            "long_edge_mm": LONG_EDGE_MM,
+            "over_by_obj": dict(sorted(agg_obj.items(), key=lambda kv: -kv[1])[:6]),
+        },
         "poses_blocked": len(blocked),
         "blocked_bones": sorted({x["bone"] for x in blocked})[:20],
         "worst": worst,
@@ -407,7 +460,13 @@ def main():
         json.dump(report, f, ensure_ascii=False, indent=1)
 
     print(f"ASSET {arm.name} height={height:.3f}m gate={gate_mm:.1f}mm poses={len(results)}")
-    print(f"FAILED_POSES {report['failed_poses']} / {len(results)}")
+    print(f"FAILED_POSES {report['failed_poses']} / {len(results)}  （旧口径：任一条边超 gate）")
+    print(f"VERDICT {report['deform_verdict']['verdict']}  {failed_verdict}/{len(results)}"
+          f"  （p99 {failed_p99} + spike {failed_spike}；口径 p99>gate 或 max>2×gate）")
+    if agg_obj:
+        top = sorted(agg_obj.items(), key=lambda kv: -kv[1])[:3]
+        print(f"OVER_EDGES long(≥{LONG_EDGE_MM:.0f}mm)={agg_long} short={agg_short}  "
+              f"按对象 top: " + ", ".join(f"{k}:{v}" for k, v in top))
     if blocked:
         names = sorted({x["bone"] for x in blocked})
         print(f"BLOCKED_POSES {len(blocked)} 次旋转无效（骨上约束接管，未计入通过）: "

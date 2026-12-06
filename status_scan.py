@@ -24,6 +24,7 @@ import slots
 from rigcheck_util import pad as _pad  # noqa: E402  纯 Python 侧唯一实现（run.py 共用）
 from rigcheck_util import implicit_main_outfit  # noqa: E402  顶层主服装隐式服装（docs/716）
 from rigcheck_util import repo_rel, resolve  # noqa: E402  指针路径写侧相对化 + 读侧对偶（docs/217）
+from rigcheck_util import probe_failed_poses, probe_caliber  # noqa: E402  形变坏姿态数的读侧唯一实现
 from rigcheck_util import rule_rev  # noqa: E402  当前判据版本（AST 读常量，不 import 判据文件）
 from rigcheck_util import REPO_ROOT, reports_root, effective_tool_root  # noqa: E402  reports 只住工具仓，与资产根无关（六仓分治）
 
@@ -1551,7 +1552,8 @@ def _collect_card(ctx):
         # 存量 asset.json 没这个字段时 over=None，由界面显式降级成「最坏 N 姿态合计」。
         rec["deform_summary"] = {
             "poses_run": dp.get("poses_run"),
-            "failed_poses": dp.get("failed_poses"),
+            # 新口径优先（p99>gate 或 max>2×gate）；老件回落 failed_poses（任一边超线）。
+            "failed_poses": probe_failed_poses(dp),
             # probe_deform 的 failed_poses = 「gt_edge>0 的姿态数」= 超线姿态数（不是跑失败），
             # 名字本身是坑；台账另带一个自说明的键名，界面按它显示「超线姿态 N/M」。
             "over_line_poses": dp.get("failed_poses"),
@@ -1576,6 +1578,14 @@ def _collect_card(ctx):
                                               (dp.get("non_exported_modifiers") or [])
                                               if isinstance(x, dict)}),
         }
+        if dp.get("verdict_failed_poses") is not None:
+            rec["deform_summary"].update({
+                "failed_poses_any": dp.get("failed_poses"),
+                "verdict_caliber": probe_caliber(dp),
+                "failed_poses_p99": dp.get("failed_poses_p99"),
+                "failed_poses_spike": dp.get("failed_poses_spike"),
+                "over_by_obj": dp.get("over_by_obj"),
+            })
         # R38-F6：AGENTS 硬规矩是「交付数字只认 GLB」，但固化通道原先不记出处 →
         # .blend 侧读数可以一路绿灯进 asset.json。三条判读：
         #   ① 明确标了「偏乐观」（.blend + 有非导出修改器）→ 红：这份数不能用；
@@ -1903,8 +1913,8 @@ def _deform_summary(data):
     poses = ch.get("poses_run") or 0
     if not poses:
         return None
-    failed = ch.get("failed_poses") or 0
-    return {
+    failed = probe_failed_poses(ch)
+    out = {
         "poses_run": poses,
         "failed_poses": failed,
         "fail_ratio": failed / poses,
@@ -1913,6 +1923,10 @@ def _deform_summary(data):
         "over_total": ch.get("over_total"),
         "verdict": "DEFORM_FAIL_KNOWN" if failed else "DEFORM_CLEAN",
     }
+    if ch.get("verdict_failed_poses") is not None:
+        out.update({"failed_poses_any": ch.get("failed_poses") or 0,
+                    "caliber": probe_caliber(ch)})
+    return out
 
 
 def _split_summary(d, data):

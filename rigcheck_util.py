@@ -607,6 +607,29 @@ def deform_verdict(max_mm, p99_mm, gate_mm, max_mult: float = 2.0):
     return ("FAIL" if reasons else "PASS"), ("+".join(reasons) or None)
 
 
+def probe_failed_poses(probe):
+    """探针读数 → 「坏姿态数」，读侧唯一实现。
+
+    新报告带 `deform_verdict.failed_poses`（p99>gate 或 max>2×gate），优先用它；
+    存量报告没有这段，回落到旧的 `failed_poses`（任一条边超 gate 即算坏）。
+    回落是有意的：老读数没有 p99 全量可重算，不能凭空按新口径重判。
+    """
+    if not probe:
+        return 0
+    dv = probe.get("deform_verdict")
+    if isinstance(dv, dict) and dv.get("failed_poses") is not None:
+        return int(dv["failed_poses"])
+    return int(probe.get("failed_poses") or 0)
+
+
+def probe_caliber(probe):
+    """读数用的哪套口径：新报告自述，老报告按 any_edge 认。"""
+    dv = (probe or {}).get("deform_verdict")
+    if isinstance(dv, dict) and dv.get("caliber"):
+        return str(dv["caliber"])
+    return "any_edge"
+
+
 STRAIN_FLOOR_MM = 5.0
 
 

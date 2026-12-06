@@ -19,7 +19,7 @@ import sys
 from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rigcheck_util import resolve, atomic_write_text  # noqa: E402  （读数路径读侧对偶 + 原子写，docs/217 / R43-F3）
+from rigcheck_util import resolve, atomic_write_text, probe_failed_poses, probe_caliber  # noqa: E402  （读数路径读侧对偶 + 原子写，docs/217 / R43-F3）
 
 # asset.json 形态版本（R43-F3）：缺省=0（R43 前的老件）。改结构时 bump 并在读侧做迁移。
 ASSET_SCHEMA = 1
@@ -572,6 +572,21 @@ def _checks_from_probe(probe, src_path):
         ][:6],
         "roll_flags": probe.get("roll_flags", [])[:6],
     }
+    # 新口径判词（2026-12-06）：只在新探针（带 deform_verdict）上写，存量读数不加键——
+    # 老报告没有 p99 全量，凭空补 verdict_* 会让 asset.json 看起来像按新口径重判过。
+    if isinstance(probe.get("deform_verdict"), dict):
+        _dv = probe["deform_verdict"]
+        out["deform_probe"].update({
+            # failed_poses 仍是「任一边超线」的历史口径，下游判 PASS 走 verdict_failed_poses；
+            # 两列并排，口径差（长边/尾部）一眼可见。
+            "verdict_failed_poses": _dv.get("failed_poses"),
+            "verdict_caliber": probe_caliber(probe),
+            "failed_poses_p99": _dv.get("failed_p99"),
+            "failed_poses_spike": _dv.get("failed_spike"),
+            "over_by_obj": _dv.get("over_by_obj") or None,
+            "over_long": _dv.get("over_long"),
+            "over_short": _dv.get("over_short"),
+        })
     # 命名复合姿态（P2）：多骨同时摆，对接 forge 的绑定验收口径。
     # 单独成节，不并进 deform_probe 的 worst（那是单骨扫描）。
     np_runs = [r for r in probe.get("named_poses", []) if "gt_edge" in r]
@@ -720,8 +735,10 @@ def _verdict(rec, bind_val, probe, anim, checks, kept_deform, kept_anim, kept_an
     # 不是「绑定算过」——asset.json 里读得到 na，下游据此知道本件从未被绑过。
     _static = bind_val == "na"
     bind_bad = bind_val in {"no-weights", "no-modifier", "names-mismatch"}
-    probe_bad = (probe.get("failed_poses", 0) > 0
-                 if probe is not None else bool((kept_deform.get("failed_poses") or 0) > 0))
+    # 坏姿态数走读侧唯一实现：新报告用 deform_verdict（p99>gate 或 max>2×gate），
+    # 老报告回落到 failed_poses（任一条边超 gate）。回落不重判——老读数没有 p99 全量。
+    probe_bad = (probe_failed_poses(probe) > 0 if probe is not None
+                 else probe_failed_poses(kept_deform) > 0)
     anim_bad = (bool(anim.get("gate_mm") and any(
                     a["max_mm"] > anim["gate_mm"]
                     for a in checks.get("anim_probe", {}).get("by_action", {}).values()))
@@ -752,9 +769,19 @@ def _verdict(rec, bind_val, probe, anim, checks, kept_deform, kept_anim, kept_an
     # PASS_WITH_LIMITS 会变成「有判词却无理由」。只在**本次重跑了 probe** 时写，
     # 沿用旧读数时旧 reasons 由下面的保留逻辑负责，避免同一维度两条措辞。
     if probe_bad and probe is not None:
-        reasons_new.append(
-            f"形变超线：{probe.get('failed_poses') or 0} 个单骨姿态超 gate，"
-            f"明细见 checks.deform_probe")
+        _dv = probe.get("deform_verdict") if isinstance(probe.get("deform_verdict"), dict) else {}
+        _detail = ""
+        if _dv:
+            _detail = (f"（尾线 {_dv.get('failed_p99') or 0} + 尖峰 {_dv.get('failed_spike') or 0}；"
+                       f"旧口径任一边超线会报 {probe.get('failed_poses') or 0}）")
+        if _dv:
+            reasons_new.append(
+                f"形变超线：{probe_failed_poses(probe)} 个单骨姿态判定为坏{_detail}，"
+                f"明细见 checks.deform_probe")
+        else:
+            reasons_new.append(
+                f"形变超线：{probe.get('failed_poses') or 0} 个单骨姿态超 gate，"
+                f"明细见 checks.deform_probe")
     if bind_val == "no-weights":
         reasons_new.append(
             "有顶点带权重的顶点数 < 网格顶点数（check_bind 的 weighted<verts），"

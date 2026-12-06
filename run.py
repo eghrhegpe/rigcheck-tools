@@ -1045,7 +1045,7 @@ def cmd_brief(a) -> int:
             _peak = (f" ｜ 峰值 {_df['peak_mm']:.1f}mm / gate {_df['gate_mm']:.2f}mm"
                      if _df.get("peak_mm") and _df.get("gate_mm") else "")
             print(f"判定: {_vd} ｜ 结构 {rec.get('gate_verdict') or '—'} ｜ "
-                  f"形变 {_df['failed_poses']}/{_df['poses_run']} 超线（{_df['fail_ratio']:.0%}）{_peak}")
+                  f"形变 {_df['failed_poses']}/{_df['poses_run']} 判坏（{_df['fail_ratio']:.0%}）{_peak}")
         else:
             print(f"判定: {_vd} ｜ 结构 {rec.get('gate_verdict') or '—'} ｜ 形变 未测")
     _st_txt = rec.get("status") or ("素材（已标，不走验收）" if _mat else "—")
