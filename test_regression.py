@@ -5730,6 +5730,79 @@ class TestStatusRefreshSWR(unittest.TestCase):
         self.assertIn('d = {"generated": "（首次生成中）", "assets": []}', server)
 
 
+class TestViewerWebGLContextUi(unittest.TestCase):
+    """上下文丢失/恢复必须有用户可见状态，不能只靠 Three 静默恢复。"""
+
+    def test_stage_and_uv_attach_context_watch(self):
+        ui = (HERE / "defect_viewer" / "js" / "webgl_context_ui.js").read_text(encoding="utf-8")
+        for needle in ("webglcontextlost", "webglcontextrestored", "preventDefault",
+                       "3D 上下文丢失", "3D 已恢复", "重新加载页面",
+                       "getExtension?.('WEBGL_lose_context')", "loseExt?.restoreContext"):
+            self.assertIn(needle, ui)
+        stage = (HERE / "defect_viewer" / "js" / "stage3d.js").read_text(encoding="utf-8")
+        uv = (HERE / "defect_viewer" / "js" / "uv3d.js").read_text(encoding="utf-8")
+        self.assertIn("watchWebGLContext(canvas, renderer", stage)
+        self.assertIn("watchWebGLContext(canvas, renderer", uv)
+        self.assertIn("contextWatch.dispose()", uv)
+
+    def test_context_watch_shows_and_hides_overlay(self):
+        import shutil
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("环境无 Node，跳过 WebGL 提示行为探针")
+        script = r"""
+import assert from 'node:assert/strict';
+import { pathToFileURL } from 'node:url';
+
+class El {
+  constructor(tag) { this.tagName = tag; this.children = []; this.style = {}; this.hidden = false;
+    this.attrs = {}; this.listeners = {}; this.id = ''; this.textContent = ''; this.disabled = false; }
+  appendChild(x) { this.children.push(x); x.parentNode = this; return x; }
+  append(...xs) { for (const x of xs) this.appendChild(x); }
+  setAttribute(k, v) { this.attrs[k] = String(v); }
+  addEventListener(t, fn) { (this.listeners[t] ||= []).push(fn); }
+  removeEventListener(t, fn) { this.listeners[t] = (this.listeners[t] || []).filter(x => x !== fn); }
+  remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter(x => x !== this); }
+}
+const doc = {
+  head: new El('head'), documentElement: new El('html'),
+  defaultView: { getComputedStyle: () => ({ position: 'static' }), location: { reload: () => {} } },
+  createElement: tag => new El(tag),
+  getElementById: () => null,
+};
+globalThis.document = doc;
+const canvas = new El('canvas'); canvas.ownerDocument = doc;
+const host = new El('div'); host.appendChild(canvas);
+let restored = 0;
+const ext = { restoreContext: () => { restored++; } };
+const renderer = { getContext: () => ({ getExtension: () => ext }) };
+const m = await import(pathToFileURL(process.env.WEBGL_UI).href);
+const w = m.watchWebGLContext(canvas, renderer, host);
+const note = host.children.find(x => x.className === 'gl-context-note');
+const card = note.children[0];
+const title = card.children[0], detail = card.children[1];
+let prevented = false;
+canvas.listeners['webglcontextlost'][0]({ preventDefault: () => { prevented = true; } });
+assert.equal(prevented, true);
+assert.equal(note.hidden, false);
+assert.match(title.textContent, /3D 上下文丢失/);
+assert.match(detail.textContent, /正在等待自动恢复/);
+const retry = card.children[2].children[0];
+retry.listeners['click'][0]();
+assert.equal(restored, 1, '重试按钮必须调用已捕获的 restoreContext');
+canvas.listeners['webglcontextrestored'][0]();
+assert.match(title.textContent, /3D 已恢复/);
+w.dispose();
+assert.equal(note.hidden, false);   // dispose 只下挂，不强行改隐藏态
+console.log('webgl-context-probe OK', restored);
+"""
+        env = dict(os.environ, WEBGL_UI=str(HERE / "defect_viewer" / "js" / "webgl_context_ui.js"))
+        r = subprocess.run([node, "--input-type=module", "-e", script], env=env,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr or r.stdout)
+        self.assertIn("webgl-context-probe OK", r.stdout)
+
+
 class TestCIGateRunsAllTests(unittest.TestCase):
     """CI 的回归步骤必须真的收集全域测试（docs/1044）。
 
