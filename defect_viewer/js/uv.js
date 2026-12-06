@@ -9,6 +9,7 @@ import { normalizeS35Observations, groupS35Observations, obsNoteFor,
   obsViewLabel, obsConfLabel } from './s35_observations.js';
 import { scopeRows, outfitTag, scopeNote } from './outfit_scope.js';
 import { createUv3d } from './uv3d.js';
+import { computeUvIslands, hitUvTriangle } from './uv_islands.js';
 import { cacheGet, cacheSet, cacheDel, cachedJson } from './cache.js';
 import { UV_Q, UV_DISPOSE, UV_CODE_CLASS, uvDispose,
   UV_HOT_COLORS, UV_HOT_LEGEND, UV_ISLAND_GATE, UV_REV,
@@ -26,6 +27,8 @@ export function createUvPane(ctx) {
   // 判读页 three 视图（2026-12-04）：canvas 随 body.innerHTML 重建，实例与单点 WebGL context
   // 按元素身份复用/重建，避免每次点表行都泄漏一个 renderer。
   let _uv3d = null, _uv3dCanvas = null, _uv3dCtx = null;
+  let _uv2dCanvas = null, _uv2dData = null, _uvIslandTri = null, _uvIslandCount = 0,
+      _uvIslandCounts = [], _uvIslandSel = -1, _uv2dRO = null;
   // UV 读数指纹：值不手抄——UV_REV 由 readout_contract.js 从 glb_uv_peek.py 生成，toollint/uv-code-tables 双向锁。
   const UV_REV_EXPECT = UV_REV;
 
@@ -555,6 +558,105 @@ export function createUvPane(ctx) {
     });
   }
 
+  /* 2026-12-06：2D UV ↔ 3D 角色双向选岛。
+     岛定义与 glb_uv_peek.py 同口径：一条 UV 边由两个角点组成，角点键 = (位置, UV)；
+     只有两端键都相同的两条边才属于同一岛。不能用「UV 边相同」单独判，否则不同位置
+     的重复 UV 会被并成一个岛（实测 382 vs 读数 390）。 */
+  function uv2dBox(w, h) {
+    const pad = Math.max(10, Math.min(w, h) * 0.04);
+    const size = Math.max(1, Math.min(w, h) - pad * 2);
+    return { ox: (w - size) / 2, oy: (h - size) / 2, size };
+  }
+
+  function drawUv2D() {
+    const c = _uv2dCanvas, d = _uv2dData;
+    if (!c || !d) return;
+    const w = c.clientWidth, h = c.clientHeight;
+    if (!w || !h) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
+      c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
+    }
+    const g = c.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, w, h);
+    g.fillStyle = '#0d141d'; g.fillRect(0, 0, w, h);
+    const { ox, oy, size } = uv2dBox(w, h);
+    const X = u => ox + u * size, Y = v => oy + (1 - v) * size;
+    const idx = d.indices, uv = d.uvs, tri = _uvIslandTri;
+    if (!idx || !uv || !tri) return;
+    const n = tri.length;
+    g.beginPath();
+    for (let t = 0; t < n; t++) {
+      const a = idx[t * 3], b = idx[t * 3 + 1], c0 = idx[t * 3 + 2];
+      g.moveTo(X(uv[a * 2]), Y(uv[a * 2 + 1]));
+      g.lineTo(X(uv[b * 2]), Y(uv[b * 2 + 1]));
+      g.lineTo(X(uv[c0 * 2]), Y(uv[c0 * 2 + 1]));
+      g.closePath();
+    }
+    g.strokeStyle = 'rgba(166, 190, 214, .30)';
+    g.lineWidth = 0.7;
+    g.stroke();
+    if (_uvIslandSel >= 0) {
+      g.beginPath();
+      for (let t = 0; t < n; t++) {
+        if (tri[t] !== _uvIslandSel) continue;
+        const a = idx[t * 3], b = idx[t * 3 + 1], c0 = idx[t * 3 + 2];
+        g.moveTo(X(uv[a * 2]), Y(uv[a * 2 + 1]));
+        g.lineTo(X(uv[b * 2]), Y(uv[b * 2 + 1]));
+        g.lineTo(X(uv[c0 * 2]), Y(uv[c0 * 2 + 1]));
+        g.closePath();
+      }
+      g.fillStyle = 'rgba(255, 209, 102, .38)';
+      g.fill();
+      g.strokeStyle = '#ffd166';
+      g.lineWidth = 1.2;
+      g.stroke();
+    }
+    c.dataset.islands = String(_uvIslandCount);
+    c.dataset.island = String(_uvIslandSel);
+    const note = $('uv2dPairNote');
+    if (note) {
+      note.classList.remove('bad');
+      note.textContent = _uvIslandSel >= 0
+        ? `已选岛 #${_uvIslandSel + 1} / ${_uvIslandCount} · ${_uvIslandCounts[_uvIslandSel] || 0} 面`
+        : `UV 岛 ${_uvIslandCount} · 点岛，右侧角色同步高亮`;
+    }
+    c.style.cursor = 'crosshair';
+  }
+
+  function selectUvIsland(id) {
+    _uvIslandSel = Number.isInteger(id) ? id : -1;
+    drawUv2D();
+    _uv3d?.setSelectedIsland(_uvIslandSel);
+  }
+
+  function buildUv2D(d) {
+    const c = $('uv2dPairCanvas');
+    if (!c) return;
+    _uv2dCanvas = c; _uv2dData = d; _uvIslandSel = -1;
+    const r = computeUvIslands(d);
+    _uvIslandTri = r.tri; _uvIslandCount = r.count; _uvIslandCounts = r.counts;
+    if (!_uvIslandTri) {
+      const note = $('uv2dPairNote');
+      if (note) { note.classList.add('bad'); note.textContent = d.error || '没有可读 UV'; }
+      return;
+    }
+    _uv3d?.setIslandMap(_uvIslandTri, _uvIslandCount);
+    drawUv2D();
+    if (_uv2dRO) _uv2dRO.disconnect();
+    _uv2dRO = new ResizeObserver(() => drawUv2D());
+    _uv2dRO.observe(c.parentElement);
+    c.onpointerup = e => {
+      const r = c.getBoundingClientRect();
+      const { ox, oy, size } = uv2dBox(r.width, r.height);
+      const u = (e.clientX - r.left - ox) / size;
+      const v = 1 - (e.clientY - r.top - oy) / size;
+      const t = hitUvTriangle(d, u, v);
+      if (t >= 0 && _uvIslandTri) selectUvIsland(_uvIslandTri[t]);
+    };
+  }
+
   async function renderUVPane() {
     const curAsset = ctx.curAsset();
     const dir = curAsset?.dir;
@@ -760,10 +862,6 @@ export function createUvPane(ctx) {
         <button type="button" data-uv-guide-gate>去阶段概览</button>
       </div>
     </section>`;
-    const uvLayoutDefault = !!(s35.previewUrl && r && uvStageOf(r) === 'source');
-    const uv3dFoot = `颜色按岛密度档；圆点为会糊/临界岛。${Object.entries(UV_HOT_LEGEND).map(([k, v]) =>
-      `<i style="background:${UV_HOT_COLORS[k]}"></i>${esc(v)}`).join('')}`;
-    const uvMapFoot = '黑底白线为生成源 UV 布局；岛级密度看右侧读数，或点「开 3D 密度」。';
     body.innerHTML =
       `${resourceBar(s35, uv, outfit)}
      ${guide}
@@ -787,66 +885,44 @@ export function createUvPane(ctx) {
        已自动切到 <b>${esc(stemOf(r))}.glb</b>。贴图后件只作密度/成本对照。</div>` : ''}
      <div class="uv-read-split">
      <section class="uv-3d-card" data-testid="vw-uv-3d-card">
-       <div class="uv-3d-head"><b>UV 判读</b><span class="dim" data-uv-head-sub>${uvLayoutDefault ? '生成源 UV 布局' : '交付 GLB'}</span>
-         <span class="uv-3d-tip">拖动旋转 · 滚轮缩放 · 点编号定位</span>
-         ${s35.previewUrl ? `<button type="button" class="uv-layout-btn" data-uv-layout-toggle aria-pressed="${uvLayoutDefault}" data-testid="vw-uv-layout-toggle">${uvLayoutDefault ? '3D 模型' : '2D UV 图'}</button>` : ''}
+       <div class="uv-3d-head"><b>UV 双视图</b><span class="dim">2D UV · 3D 角色</span>
+         <span class="uv-3d-tip">点 2D 岛或右侧角色，两边同步高亮</span>
          <span class="uv-3d-jumps" data-testid="vw-uv-3d-jumps" role="group" aria-label="热区岛跳定位">
            ${(r.worst_islands_world || []).map((h, i) =>
              `<button type="button" data-testid="vw-uv-3d-jump" data-i="${i}" title="第 ${i + 1} 岛 ${h.px_per_m ?? '—'} px/m">#${i + 1}</button>`).join('')}
          </span></div>
-       <div class="uv-3d-wrap">
-         <canvas id="uv3dCanvas" data-testid="vw-uv-3d-canvas" role="img"
-           aria-label="当前读数件的 three 渲染：按岛 texel 密度档着色，圆点为会糊/临界岛"></canvas>
-         <div class="uv-3d-note" id="uv3dNote" data-testid="vw-uv-3d-note" hidden></div>
-         ${s35.previewUrl ? `<div class="uv-layout-pane" data-testid="vw-uv-layout-pane"${uvLayoutDefault ? '' : ' hidden'}>
-           <img src="${esc(s35.previewUrl)}" alt="生成源 UV 布局图：${esc(outfit || '当前服装')}" loading="lazy">
-           <span>生成源 UV 布局 · uv-layout.png</span></div>` : ''}
+       <div class="uv-3d-wrap uv-3d-pair">
+         <div class="uv-2d-pane" data-testid="vw-uv-2d-pane">
+           <canvas id="uv2dPairCanvas" data-testid="vw-uv-2d-canvas" role="img"
+             aria-label="2D UV 岛图：点击岛，右侧 3D 同步高亮"></canvas>
+           <span class="uv-2d-hint">2D UV · 点岛</span>
+           <div class="uv-2d-note" id="uv2dPairNote" data-testid="vw-uv-2d-note">几何读取中…</div>
+         </div>
+         <div class="uv-3d-pane" data-testid="vw-uv-3d-pane">
+           <canvas id="uv3dCanvas" data-testid="vw-uv-3d-canvas" role="img"
+             aria-label="当前读数件的 three 渲染：点击角色，左侧 2D UV 同步高亮"></canvas>
+           <div class="uv-3d-note" id="uv3dNote" data-testid="vw-uv-3d-note" hidden></div>
+           <span class="uv-2d-hint right">3D · 点角色</span>
+         </div>
        </div>
-       <div class="uv-3d-foot" data-uv-3d-foot>${uvLayoutDefault ? uvMapFoot : uv3dFoot}</div>
+       <div class="uv-3d-foot">左：UV 线框；右：同源模型。黄色为当前岛；点岛/点角色互选。</div>
      </section>
      <div class="uv-read-data">${blocks}</div>
      </div>
      `;
     body.querySelectorAll('[data-uv-guide-3d]').forEach(b => {
-      b.onclick = () => {
-        const toggle = body.querySelector('[data-uv-layout-toggle]');
-        if (toggle && toggle.getAttribute('aria-pressed') === 'true') toggle.click();
-        body.querySelector('[data-testid="vw-uv-3d-card"]')
-          ?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      };
+      b.onclick = () => body.querySelector('[data-testid="vw-uv-3d-card"]')
+        ?.scrollIntoView({ block: 'center', behavior: 'smooth' });
     });
     body.querySelectorAll('[data-uv-guide-density]').forEach(b => {
       b.onclick = () => ctx.openUVDensityPreview?.();
     });
     body.querySelectorAll('[data-uv-guide-map]').forEach(b => {
-      b.onclick = () => {
-        const toggle = body.querySelector('[data-uv-layout-toggle]');
-        if (toggle) {
-          if (toggle.getAttribute('aria-pressed') !== 'true') toggle.click();
-          toggle.scrollIntoView({ block: 'center', behavior: 'smooth' });
-          return;
-        }
-        const target = body.querySelector('[data-testid="vw-uv-map"]')
-          || body.querySelector('[data-testid="vw-uv-q-quality"]');
-        target?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      };
+      b.onclick = () => body.querySelector('[data-testid="vw-uv-2d-pane"]')
+        ?.scrollIntoView({ block: 'center', behavior: 'smooth' });
     });
     body.querySelectorAll('[data-uv-guide-gate]').forEach(b => {
       b.onclick = () => ctx.setUvTab?.('bridge');
-    });
-    body.querySelectorAll('[data-uv-layout-toggle]').forEach(b => {
-      b.onclick = () => {
-        const pane = body.querySelector('[data-testid="vw-uv-layout-pane"]');
-        if (!pane) return;
-        const on = pane.hidden;
-        pane.hidden = !on;
-        b.setAttribute('aria-pressed', on ? 'true' : 'false');
-        b.textContent = on ? '3D 模型' : '2D UV 图';
-        const sub = body.querySelector('[data-uv-head-sub]');
-        if (sub) sub.textContent = on ? '生成源 UV 布局' : '3D 模型';
-        const foot = body.querySelector('[data-uv-3d-foot]');
-        if (foot) foot.innerHTML = on ? uvMapFoot : uv3dFoot;
-      };
     });
     // 分块预览的归属说明归「定位」页：放在判读页底部只会多一段与当前读数无关的防御文案。
     const locateNote = (() => {
@@ -1029,8 +1105,9 @@ export function createUvPane(ctx) {
           _uvHotSrc = _uv3dCtx.i; _uvHotDir = _uv3dCtx.dir; _uvHotIdx = i;
           ctx.setUvTab?.('locate');
           renderUVHot(_uv3dCtx.rs, _uv3dCtx.dir);
-        });
+        }, id => selectUvIsland(id), d => buildUv2D(d));
         _uv3dCanvas = c3;
+        _uvIslandTri = null; _uv2dData = null; _uv2dCanvas = null;
       }
       _uv3dCtx = { rs, dir, i: _uvSel };
       const idn = r.island_density || {};

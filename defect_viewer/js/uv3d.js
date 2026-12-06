@@ -27,6 +27,16 @@ const CSS = `
 .uv-3d-jumps button:hover { border-color:#4b7f93; color:#8fe3ff; }
 .uv-3d-wrap { position:relative; height:300px; }
 .uv-3d-wrap canvas { display:block; width:100%; height:100%; }
+.uv-3d-pair { display:grid; grid-template-columns:1fr 1fr; gap:1px; background:var(--line); height:360px; }
+.uv-3d-pair .uv-2d-pane, .uv-3d-pair .uv-3d-pane { position:relative; min-width:0; overflow:hidden; background:#0d141d; }
+.uv-2d-hint { position:absolute; left:8px; top:6px; z-index:2; padding:3px 6px; border-radius:4px;
+  background:#0b1018cc; color:#9fb2c6; font-size:10px; pointer-events:none; }
+.uv-2d-hint.right { left:auto; right:8px; }
+.uv-2d-note { position:absolute; left:8px; bottom:6px; z-index:2; max-width:calc(100% - 16px);
+  padding:4px 7px; border-radius:4px; background:#0b1018cc; color:#c3d6e6; font-size:10px;
+  line-height:1.45; pointer-events:none; }
+.uv-2d-note.bad { color:#ffb0b0; }
+@media (max-width:900px) { .uv-3d-pair { grid-template-columns:1fr; grid-template-rows:1fr 1fr; height:520px; } }
 .uv-3d-note { position:absolute; left:10px; top:8px; max-width:calc(100% - 20px);
   padding:5px 8px; border-radius:5px; background:#0b1018dd; color:#9fb2c6;
   font-size:10px; line-height:1.5; pointer-events:none; }
@@ -63,7 +73,7 @@ function marker(n, color, sel) {
   return sp;
 }
 
-export function createUv3d(canvas, note, onPick) {
+export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
   injectCss();
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -84,6 +94,7 @@ export function createUv3d(canvas, note, onPick) {
   scene.add(keyLight);
 
   let mesh = null, marks = [], sel = -1, token = 0, hot = [], colors = [], transform = null;
+  let triIsland = null, islandCount = 0, selectedIsland = -1, overlay = null;
   let disposed = false;
   const showNote = (text, err) => {
     if (!note) return;
@@ -92,10 +103,19 @@ export function createUv3d(canvas, note, onPick) {
     note.classList.toggle('err', !!err);
   };
 
+  function clearOverlay() {
+    if (!overlay) return;
+    scene.remove(overlay);
+    overlay.geometry.dispose();
+    overlay.material.dispose();
+    overlay = null;
+  }
+
   function clear() {
+    clearOverlay();
     if (mesh) { scene.remove(mesh); mesh.geometry.dispose(); mesh.material.map?.dispose(); mesh.material.dispose(); mesh = null; }
     marks.forEach(m => { scene.remove(m); m.material.map?.dispose(); m.material.dispose(); });
-    marks = []; sel = -1; hot = []; colors = [];
+    marks = []; sel = -1; hot = []; colors = []; triIsland = null; islandCount = 0; selectedIsland = -1;
   }
 
   /** 只换热区标记（点选/换源），不动几何——避免每次点一下都重新拉一遍 GLB。 */
@@ -142,6 +162,50 @@ export function createUv3d(canvas, note, onPick) {
 
   function setHot(i) { setMarks(hot, colors, i); }
 
+  /** 双击/点选：把同一 island 的所有三角形叠一层亮色；其余面压暗。 */
+  function setSelectedIsland(id) {
+    selectedIsland = Number.isInteger(id) ? id : -1;
+    clearOverlay();
+    if (!mesh || !triIsland) return;
+    const mat = mesh.material;
+    if (selectedIsland < 0) {
+      mat.transparent = false; mat.opacity = 1; mat.needsUpdate = true;
+      canvas.dataset.island = '';
+      return;
+    }
+    const idx = mesh.geometry.index?.array;
+    const pos = mesh.geometry.attributes.position?.array;
+    if (!idx || !pos) return;
+    const arr = [];
+    let faces = 0;
+    for (let t = 0; t < triIsland.length; t++) {
+      if (triIsland[t] !== selectedIsland) continue;
+      for (let k = 0; k < 3; k++) {
+        const vi = idx[t * 3 + k] * 3;
+        arr.push(pos[vi], pos[vi + 1], pos[vi + 2]);
+      }
+      faces++;
+    }
+    if (!arr.length) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+    const m = new THREE.MeshBasicMaterial({ color: 0xffd166, side: THREE.DoubleSide,
+      transparent: true, opacity: 0.92, depthWrite: false, polygonOffset: true,
+      polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    overlay = new THREE.Mesh(g, m);
+    overlay.renderOrder = 3;
+    scene.add(overlay);
+    mat.transparent = true; mat.opacity = 0.28; mat.needsUpdate = true;
+    canvas.dataset.island = String(selectedIsland);
+    canvas.dataset.islandFaces = String(faces);
+  }
+
+  function setIslandMap(map, count) {
+    triIsland = map || null;
+    islandCount = count || 0;
+    setSelectedIsland(-1);
+  }
+
   async function setData(meshUrl, textureUrl, points, colors) {
     const my = ++token;
     const keepSel = sel;
@@ -155,6 +219,11 @@ export function createUv3d(canvas, note, onPick) {
     } catch (e) { showNote('几何接口不可达：' + (e?.message || e), true); return; }
     if (my !== token || disposed) return;
     if (d.error) { showNote(d.error, true); return; }
+    applyMeshData(d, textureUrl, points, colors, my);
+    onData?.(d);
+  }
+
+  function applyMeshData(d, textureUrl, points, colors, my) {
     // bbox 归一化：平移到中心、最长边缩到 1.6，相机取景固定；热区点用同一变换，
     // 与 _uv_hot_view 的正交投影同口径（都基于同一份 GLB bbox）。
     const [lo, hi] = d.bbox || [[0, 0, 0], [1, 1, 1]];
@@ -189,19 +258,44 @@ export function createUv3d(canvas, note, onPick) {
     setMarks(points, colors, sel);
   }
 
-  canvas.addEventListener('pointerdown', e => {
-    if (!marks.length) return;
+  function setMeshData(d, textureUrl, points, colors) {
+    const my = ++token;
+    clear();
+    applyMeshData(d, textureUrl, points, colors, my);
+    onData?.(d);
+  }
+
+  let down = null, downHitMark = false;
+  const rayFromEvent = e => {
     const r = canvas.getBoundingClientRect();
     const p = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1,
                                 -((e.clientY - r.top) / r.height) * 2 + 1);
     const ray = new THREE.Raycaster();
     ray.setFromCamera(p, camera);
-    const hit = ray.intersectObjects(marks, false)[0];
-    if (hit && typeof onPick === 'function') onPick(hit.object.userData.i);
+    return ray;
+  };
+  canvas.addEventListener('pointerdown', e => {
+    down = { x: e.clientX, y: e.clientY }; downHitMark = false;
+    if (!marks.length) return;
+    const hit = rayFromEvent(e).intersectObjects(marks, false)[0];
+    if (hit && typeof onPick === 'function') {
+      downHitMark = true;
+      onPick(hit.object.userData.i);
+    }
   });
+  canvas.addEventListener('pointerup', e => {
+    const d0 = down; down = null;
+    if (!d0 || downHitMark || !mesh || !triIsland) return;
+    if (Math.hypot(e.clientX - d0.x, e.clientY - d0.y) > 5) return;   // 拖动旋转不算点击
+    const hit = rayFromEvent(e).intersectObject(mesh, false)[0];
+    if (!hit || hit.faceIndex == null) return;
+    const island = triIsland[hit.faceIndex];
+    if (island != null && typeof onIslandPick === 'function') onIslandPick(island);
+  });
+  canvas.addEventListener('pointercancel', () => { down = null; downHitMark = false; });
 
   return {
-    setData, setMarks, setHot, clear, resize,
+    setData, setMeshData, setMarks, setHot, setIslandMap, setSelectedIsland, clear, resize,
     dispose() { disposed = true; cancelAnimationFrame(raf); ro.disconnect(); clear(); controls.dispose(); renderer.dispose(); }
   };
 }
