@@ -246,6 +246,19 @@ def _iou_mirror(Pc, n, p, upv, cell, off=0.0):
     n2 = int(i2.max()) + 1
     keys = (i0 * n1 + i1) * n2 + i2
     mirror = (i0m * n1 + i1) * n2 + i2
+    # 稠密占用与 np.unique(keys) 的集合语义完全一致，但省掉每轮排序；
+    # 98 件实测体素网格最大 76x60x65（29.6 万），比点集去重快约一倍。
+    # 极端长条件回退到稀疏集合，避免 n0*n1*n2 爆内存。
+    size = n0 * n1 * n2
+    if size <= 8_000_000:
+        occ = np.zeros(size, dtype=bool)
+        occ_m = np.zeros(size, dtype=bool)
+        occ[keys] = True
+        occ_m[mirror] = True
+        na = int(np.count_nonzero(occ))
+        nb = int(np.count_nonzero(occ_m))
+        inter = int(np.count_nonzero(occ & occ_m))
+        return float(inter) / float(na + nb - inter)
     a = np.unique(keys)
     b = np.unique(mirror)
     inter = int(np.intersect1d(a, b, assume_unique=True).size)
