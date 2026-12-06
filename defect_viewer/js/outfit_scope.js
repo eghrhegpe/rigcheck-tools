@@ -17,8 +17,6 @@ export function outfitTag(row) {
 
 export function scopeNote(hidden, label, outfit, testid = 'vw-outfit-hidden') {
   if (!hidden) return '';
-  return `<div class="outfit-scope-note" data-testid="${esc(testid)}" `
-    + `title="读数自带归属水印；这里不跨服装借用，避免挂错图">`
-    + `已隐藏 ${hidden} 份其他服装/未归属的${esc(label || '读数')}`
-    + `（当前服装：${esc(outfit || '未选')}）。切顶栏服装查看那一套。</div>`;
+  return `<div class="outfit-scope-note" data-testid="${esc(testid)}">`
+    + `另有 ${hidden} 份其他服装的${esc(label || '读数')}，切顶栏服装可看。</div>`;
 }

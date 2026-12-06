@@ -144,13 +144,13 @@ export const BAND5 = BAND_NAMES_JUDGE;
    三问各自管一个决定，互不覆盖，所以拆成三块，每块一句结论 + 一句下一步。 */
 export const UV_Q = [
   { key: 'method', code: 'check_method', testid: 'vw-uv-q-method',
-    title: '① 方法 · 这套 UV 允不允许本地取色',
+    title: '① 取色方式 · 能不能直接在这套 UV 上取色',
     ask: '看 vt（有没有 UV）与岛数。岛数只决定「用哪种取色法」，不是质量分。' },
   { key: 'quality', code: 'check_quality', testid: 'vw-uv-q-quality',
-    title: '② 观感 · 贴到人身上哪里会糊',
+    title: '② 清晰度 · 贴到人身上会不会糊',
     ask: '看低密度岛合计占表面的面积与大岛最糊 px/m；岛数多少本身不算红线。' },
   { key: 'cost', code: 'check_cost', testid: 'vw-uv-q-cost',
-    title: '③ 成本 · 引擎侧付的是 draw call 还是显存',
+    title: '③ 贴图成本 · 占多少显存、几张图',
     ask: '看材质数（≈draw call）、总 texel→显存(RGBA8)、贴图边长是否 2 的幂。' },
 ];
 export const UV_DISPOSE = {

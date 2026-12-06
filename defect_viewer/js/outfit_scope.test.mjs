@@ -34,9 +34,10 @@ test('归属标签不把无水印行说成当前服装', () => {
   assert.equal(outfitTag(rows[0]), '私服');
 });
 
-test('隐藏说明带数量且转义', () => {
+test('隐藏说明只留数量和去处', () => {
   const s = scopeNote(2, '面积预算', '私服');
   assert.match(s, /data-testid="vw-outfit-hidden"/);
-  assert.match(s, /已隐藏 2 份其他服装\/未归属的面积预算/);
-  assert.match(s, /当前服装：私服/);
+  assert.match(s, /另有 2 份其他服装的面积预算/);
+  assert.match(s, /切顶栏服装可看/);
+  assert.doesNotMatch(s, /未归属|避免挂错图|已隐藏/);
 });

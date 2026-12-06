@@ -176,8 +176,7 @@ export function createUv3d(canvas, note, onPick) {
     const mat = new THREE.MeshLambertMaterial({ color: 0xdfe6ef, side: THREE.DoubleSide });
     mesh = new THREE.Mesh(geo, mat);
     scene.add(mesh);
-    showNote(`${d.stem} · ${d.vertices.toLocaleString()} 顶点 / ${d.triangles.toLocaleString()} 三角 · `
-      + (d.match === 'rigged' ? `几何取自改名同件 ${d.source}（原输入件已不在盘）` : '同源交付 GLB'));
+    showNote(`${d.vertices.toLocaleString()} 顶点 · ${d.triangles.toLocaleString()} 三角`);
     if (textureUrl) {
       new THREE.TextureLoader().load(textureUrl, t => {
         if (my !== token || disposed || !mesh) { t.dispose(); return; }
