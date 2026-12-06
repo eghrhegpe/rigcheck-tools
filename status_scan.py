@@ -190,6 +190,27 @@ def _listing(d: Path) -> list:
     return entries
 
 
+_TREE = {}   # {(str(base), ext): [Path]}，_tree_files() 的进程内缓存，scan_tree 开头清一次
+
+
+def _tree_files(base: Path, ext: str) -> list:
+    """`base` 整树下后缀为 `ext` 的文件（排除 `_split` 分件夹）。**同一棵子树一趟只走一次。**
+
+    为什么有它：发现层是单源的（`_mesh_files` = `_mesh_files_by_outfit` 的 flatten），
+    但同一资产目录会被两边各走一遍、再被 12 件资产 × 多服装层重复进入——
+    实测 `status` 12.5s 里 99 次 `rglob` 占 3.6s。缓存与 `_LISTING` 同寿：
+    `scan_tree` 开头清一次，跨进程不沿用（旧读数冒充新读数那条对内存缓存同样成立）。
+    """
+    key = (str(base), ext)
+    hit = _TREE.get(key)
+    if hit is None:
+        hit = [q for q in base.rglob("*")
+               if q.is_file() and q.suffix.lower() == ext
+               and "_split" not in q.relative_to(base).parts]
+        _TREE[key] = hit
+    return hit
+
+
 def _mesh_files_by_outfit(d: Path, ext: str) -> dict:
     """资产目录下的 `ext` 输入件，**按服装层分组**：`{服装名 or None: [路径...]}`。
 
@@ -207,9 +228,8 @@ def _mesh_files_by_outfit(d: Path, ext: str) -> dict:
         # 被当变体数进 obj_count（7≠1）。分件按**夹子**排除而非文件名
         # （对照测试 test_variant_scan.py：S4 排 _split 6/6，S5 排分件名在中文分件/
         # 撞 token 整模上各崩一次）。整模即便住在 3-拆件/ 里也照数。
-        return [q for q in base.rglob("*")
-                if q.is_file() and q.suffix.lower() == ext
-                and "_split" not in q.relative_to(base).parts]  # R20-F1: 只看 base 以下分量，仓库路径含 _split 不误杀
+        # 走 _tree_files：同一子树被 _mesh_files / 各服装层重复进入时不再重走（12-06 性能）。
+        return _tree_files(base, ext)
 
     groups: dict = {}
     for name, isd in _listing(d):
@@ -2257,6 +2277,7 @@ def scan_tree(root: Path, invar: bool | None = None,
     # 同进程第二轮 status 会拿上一轮的旧清单判 stale_baseline=manifest）
     global _SHA_MANIFEST
     _LISTING.clear()
+    _TREE.clear()
     _SHA_MANIFEST = None
 
     def _asset_dirs_in(r: Path):

@@ -49,9 +49,24 @@ for name in ("SPLIT_BLOCKED", "SPLIT_PARTIAL", "SPLIT_UNKNOWN"):
 if "_split_summary" not in src:
     FAIL.append("源码缺 _split_summary")
 
+# ── 10. 发现层缓存（_tree_files）的寿命：一趟扫描一套，不许跨扫描泄漏（12-06 性能改造）
+import tempfile
+
+_tmp = Path(tempfile.mkdtemp())
+(_tmp / "生成源").mkdir()
+(_tmp / "生成源" / "a.obj").write_text("v 0 0 0\n", encoding="utf-8")
+ss._LISTING.clear()
+ss._TREE.clear()
+eq("首趟命中 1 件", len(ss._mesh_files(_tmp, ".obj")), 1)
+(_tmp / "生成源" / "b.obj").write_text("v 0 0 0\n", encoding="utf-8")
+ss._TREE.clear()                      # = scan_tree 开头做的事
+eq("清缓存后必须看见新件", len(ss._mesh_files(_tmp, ".obj")), 2)
+if "_TREE.clear()" not in src:
+    FAIL.append("scan_tree 未清 _TREE —— 缓存会跨扫描泄漏（旧读数冒充新读数）")
+
 if FAIL:
     print(f"FAIL {len(FAIL)}")
     for f in FAIL:
         print("  ×", f)
     sys.exit(1)
-print("PASS 9 项")
+print("PASS 10 项")
