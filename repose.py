@@ -33,7 +33,8 @@ import bmesh  # 必须在 bpy 之后：bmesh/mathutils 是 bpy 启动时注册�
 from mathutils import Matrix, Vector, kdtree
 
 ROTS = (90, -90, 180, 0)
-REPOSE_REV = "2026-12-06d"
+REPOSE_REV = "2026-12-06e"
+ALIGN_SUSPECT_MM = 15.0
 
 
 # ---------------------------------------------------------------- 读入
@@ -59,8 +60,11 @@ def read_rig(glb):
 
 
 def import_t(path):
+    # 只认这次新进来的对象：之前版本把所有 MESH 当候选，会把权重源的网格一起删掉，
+    # B 类重绑到 export 前就 ReferenceError（芳乃私服实测）。
+    before = set(bpy.data.objects)
     bpy.ops.wm.obj_import(filepath=str(path))
-    cand = [o for o in bpy.data.objects if o.type == "MESH"]
+    cand = [o for o in bpy.data.objects if o not in before and o.type == "MESH"]
     if not cand:
         raise SystemExit("T 姿 OBJ 里没有网格")
     big = max(cand, key=lambda o: len(o.data.vertices))
@@ -256,6 +260,10 @@ def main():
     ap.add_argument("--trim-mm", type=float, default=None,
                     help="剪最长边>该值的面；默认 A 类不剪（剪面就是改网格）、B 类 120")
     ap.add_argument("--force", action="store_true", help="带动画也允许改 rest")
+    ap.add_argument("--allow-noncanon", action="store_true",
+                    help="审计没转 T 也允许导出（默认拒，防假绿）")
+    ap.add_argument("--force-align", action="store_true",
+                    help="对齐中位距离超阈值也继续（默认拒，防配错 T 件）")
     ap.add_argument("--no-blend", action="store_true", help="只出 glb（默认出 blend）")
     ns = ap.parse_args(a)
 
@@ -294,6 +302,9 @@ def main():
             trim_removed = trim_burrs(meshes, trim_mm)
             print(f"TRIM faces>{trim_mm}mm removed={trim_removed}（已改网格，不变量不再成立）")
     else:
+        src_mats = [sl.material for o in meshes for sl in o.material_slots if sl.material]
+        src_tex = len({n.image.name for m in src_mats if m.use_nodes
+                       for n in m.node_tree.nodes if n.type == "TEX_IMAGE" and n.image})
         kd, W = weight_source(meshes)
         tgt = import_t(ns.t_obj)
         print(f"TGT {tgt.name} verts={len(tgt.data.vertices)}")
@@ -305,13 +316,25 @@ def main():
         tgt.matrix_world = R @ tgt.matrix_world
         bpy.context.view_layer.update()
         print(f"ALIGN picked {deg:+d}deg median={med * 1000:.1f}mm")
+        if ns.rot == "auto" and med * 1000 > ALIGN_SUSPECT_MM and not ns.force_align:
+            raise SystemExit(f"ALIGN_SUSPECT 中位 {med * 1000:.1f}mm > {ALIGN_SUSPECT_MM}mm："
+                             "T 件与权重源很可能不是同一套衣服/同一版网格（复核后再 --force-align）")
         if trim_mm > 0:
             trim_removed = trim_burrs([tgt], trim_mm)
         n = transfer_weights(tgt, kd, W)
         print(f"WEIGHTS transferred groups={n}")
-        # 旧网格留着会一起导出
-        for o in meshes:
-            bpy.data.objects.remove(o, do_unlink=True)
+        # 材质跟着网格走：OBJ 侧通常只有 mtl、贴图在权重源里；不迁就是白模（实测 0 张贴图）
+        if src_mats:
+            tgt.data.materials.clear()
+            for m in src_mats:
+                tgt.data.materials.append(m)
+            print(f"MATERIALS carried {len(src_mats)} slot / {src_tex} tex")
+        else:
+            print("MATERIALS none（源网格没有材质，输出会是白模）")
+        # 旧网格留着会一起导出（可能已被 import_t 的清理带走，先判存活）
+        for o in list(meshes):
+            if o.name in bpy.data.objects:
+                bpy.data.objects.remove(o, do_unlink=True)
         meshes = [tgt]
 
     bpy.context.view_layer.objects.active = arm
@@ -332,6 +355,12 @@ def main():
     print(f"HASH after  mesh={h_mesh1} weights={h_w1}")
     print(f"AUDIT after  {a1['verdict']} pitch={a1['pitch']:+.1f} "
           f"elbow={a1['elbow']:+.1f} wrist={a1['wrist']:+.1f}")
+
+    if a1["verdict"] != "T" and not ns.allow_noncanon:
+        # 骨名不匹配时 straighten 会静默 no-op（或 --no-straighten），此时仍会照常导出：
+        # 实测 exit 0 + NONCANON 的假绿。默认拒。
+        raise SystemExit(f"审计未转 T（{a1['verdict']} pitch={a1['pitch']:+.1f}）："
+                         "多半是 DEF-upper_arm/forearm/hand 名字对不上；确认要这份再加 --allow-noncanon")
 
     # skeleton-only 的不变量：网格与权重必须一个字节没动。这是「只动骨架」的硬证据。
     if mode == "skeleton-only" and trim_removed == 0 and (h_mesh0 != h_mesh1 or h_w0 != h_w1):
@@ -357,6 +386,9 @@ def main():
         "invariant_ok": (h_mesh0 == h_mesh1 and h_w0 == h_w1),
         "invariant_checked": mode == "skeleton-only" and trim_removed == 0,
         "trim_faces_removed": trim_removed,
+        "textures": len({n.image.name for m in (meshes[0].data.materials if meshes else [])
+                         if m and m.use_nodes for n in m.node_tree.nodes
+                         if n.type == "TEX_IMAGE" and n.image}),
         "seconds": round(time.time() - t0, 1),
         "out": {"glb": str(out), "blend": None if ns.no_blend else str(blend_out)},
     }
