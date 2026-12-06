@@ -2335,17 +2335,43 @@ def _port_busy(port):
 class _ViewerHTTPServer(ThreadingHTTPServer):
     request_queue_size = 128   # R28-F12：默认 5，无头 Edge 首屏并发连接挤爆队列 → ERR_CONNECTION_REFUSED（docs/211）
 
+
+def preflight(here=None):
+    """启动前体检（2026-12-06，docs/1036）：页面壳缺失 = 服务"起来了"但只能白屏。
+
+    拆前没有任何前置判断：`defect_viewer/` 没拷全时服务照常监听，所有请求 404，
+    唯一的证据是浏览器控制台——这正是 P4 要收的「启动期失败被吞成正常启动」。
+    返回 (missing, warn)：
+      missing → 页面壳文件不在盘 → 拒绝启动（rc=2）
+      warn    → vendor 缺（three 未安装）→ 只警告：CI 无依赖时 boot-only 是 SKIP 不是红（docs/756 §三）
+    """
+    here = os.path.abspath(here or os.path.dirname(os.path.abspath(__file__)))
+    vd = os.path.join(here, "defect_viewer")
+    missing = [n for n in ("index.html", "app.js") if not os.path.isfile(os.path.join(vd, n))]
+    warn = [] if os.path.isfile(os.path.join(vd, "vendor", "three.module.js")) else [
+        "vendor/three.module.js（npm pack three@0.187.0 → 拷 build/three.module.js、"
+        "build/three.core.js、examples/jsm/controls/OrbitControls.js）"]
+    return missing, warn
+
 def main(port=8123, log=None):
     """起服务。run.py serve 直接把 port 传进来（R13-F10：入口收进编排器）。
     --log PATH（155）：stderr 同时落盘。控制台一关证据就没——暗失败审计的高危项
     （旧图冒充成功/usc刷新静默失败）全部只在服务端可观测，不落盘等于没记。"""
     if hasattr(sys.stdout, "reconfigure"):
         ensure_utf8_stdio()
+    missing, warn = preflight()
+    for w in warn:
+        print(f"[viewer] ⚠ vendor 缺：{w}——页面能起但 3D 会空（退化为纯表格）", flush=True)
+    if missing:
+        print(f"[viewer] × 页面壳缺失：{', '.join(missing)}——服务起来也只会白屏。"
+              f" 拒绝启动（rc=2），先补齐 defect_viewer/ 再起。", flush=True)
+        return 2
     if _port_busy(port):
         print(f"[viewer] × 127.0.0.1:{port} 已有服务在听——多半是上一轮没关的 viewer_serve。")
         print("           两个进程同端口会随机分走请求，读数来自哪份代码无从判断。")
         print("           先关旧进程，或换端口：python _rigcheck\\run.py serve --port 9000")
-        return 1
+        print("           （rc=2 拒绝启动：起了也不能保证请求落到新代码）", flush=True)
+        return 2
     if log:
         try:
             _logf = open(log, "a", encoding="utf-8", buffering=1)   # line-buffered
@@ -2381,4 +2407,6 @@ if __name__ == "__main__":
     ap.add_argument("--port", type=int, default=8123)
     ap.add_argument("--log", default=None, help="stderr 同时落盘到此文件（155 操作日记）")
     a = ap.parse_args()
-    main(a.port, a.log)
+    # 直接跑脚本时 main 的返回值必须变成退出码（拆前吞掉：端口被占也退 0，
+    # 启动器按 rc 判成功，实际请求全落到旧进程——docs/1036）。
+    sys.exit(main(a.port, a.log))

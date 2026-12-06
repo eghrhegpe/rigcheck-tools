@@ -4484,6 +4484,61 @@ class TestSeamReadingBad(unittest.TestCase):
                              "能解析但归属别人的读数不报坏")
 
 
+
+class TestViewerServePreflight(unittest.TestCase):
+    """serve 启动期失败不许装成「服务起来了」（12-06，docs/1036）。
+
+    拆前三处：页面壳缺失照常监听（全 404，只有控制台看得见）、端口被占返 1 但
+    `__main__` 吞掉返回值（退 0，启动器判成功）、vendor 缺少任何提示。
+    """
+
+    def _tree(self, d, files, vendor=False):
+        vd = Path(d) / "defect_viewer"
+        vd.mkdir(parents=True)
+        for f in files:
+            (vd / f).write_text("x", encoding="utf-8")
+        if vendor:
+            (vd / "vendor").mkdir()
+            (vd / "vendor" / "three.module.js").write_text("x", encoding="utf-8")
+        return d
+
+    def test_missing_shell_is_refusal(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._tree(d, ["app.js"])
+            missing, warn = viewer_serve.preflight(d)
+        self.assertEqual(missing, ["index.html"])
+        self.assertTrue(warn, "vendor 缺只警告，不能混进 missing")
+
+    def test_complete_shell_clean(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._tree(d, ["index.html", "app.js"], vendor=True)
+            missing, warn = viewer_serve.preflight(d)
+        self.assertEqual((missing, warn), ([], []))
+
+    def test_vendor_missing_is_warning_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._tree(d, ["index.html", "app.js"])
+            missing, warn = viewer_serve.preflight(d)
+        self.assertEqual(missing, [])
+        self.assertEqual(len(warn), 1)
+        self.assertIn("three.module.js", warn[0])
+
+    def test_direct_run_exits_2_when_port_busy(self):
+        """端到端：端口被占时 `python viewer_serve.py` 必须退 2（拆前退 0）。"""
+        import socket
+        sock = socket.socket()
+        try:
+            sock.bind(("127.0.0.1", 0))
+            sock.listen(1)
+            port = sock.getsockname()[1]
+            p = subprocess.run([sys.executable, "viewer_serve.py", "--port", str(port)],
+                               cwd=str(HERE), capture_output=True, text=True, timeout=120)
+        finally:
+            sock.close()
+        self.assertEqual(p.returncode, 2, f"stdout={p.stdout[-200:]} stderr={p.stderr[-200:]}")
+        self.assertIn("rc=2", p.stdout)
+
+
 if __name__ == "__main__":
     import os as _os, sys as _sys
     _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
