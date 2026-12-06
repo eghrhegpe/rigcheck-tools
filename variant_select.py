@@ -130,7 +130,8 @@ def uv_islands_of(udir: Path, read_stem: str, src_path=None):
     if not d.get("tool_rev"):
         return int(v), "unpinned", basis   # 旧口径存量（2026-12-02 前）：判不了新鲜，别当现行判据
     if int(d.get("tool_rev") or 0) != uv_peek.UV_TOOL_REV:
-        return int(v), "rev_skew", basis
+        gap = uv_peek.uv_semantic_gap(int(d.get("tool_rev") or 0))
+        return int(v), ("rev_retyped" if gap else "rev_skew"), basis
     # R38-F20：原版只比 tool_rev 就判 fresh，漏了 src_sha——源件被替换/重导（同路径新内容）后
     # 岛数仍标 fresh 上屏，违反 docs/720「新鲜度靠 src_sha+tool_rev 判」。对齐 readout_freshness：
     # 有指纹且不符 → stale；无指纹 → unpinned（别把存量读成现行判据）。

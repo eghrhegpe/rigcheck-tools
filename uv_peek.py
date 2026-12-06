@@ -37,6 +37,16 @@ from mesh_topo import list_union_find, union_find  # noqa: E402
 # uv_island_labels 单源（uv_island_stats 收编）；读数口径变更 → 旧读数按 revision 重算。
 UV_TOOL_REV = 4
 
+# 换义的版本（不是修 bug）：跨过它的旧读数与现在的不可比，别只标"旧"。
+# r3 把岛数换成焊后口径（uv_islands_welded），原始岛数会因同坐标重复顶点虚高。
+UV_SEMANTIC_REVS = {3: "岛数改用焊后口径（uv_islands_welded），原始岛数不可与焊后并排"}
+
+
+def uv_semantic_gap(old_rev: int) -> list:
+    """(old_rev, 现役] 之间发生过的换义，按版本升序。"""
+    return [f"r{r} {UV_SEMANTIC_REVS[r]}" for r in sorted(UV_SEMANTIC_REVS)
+            if old_rev < r <= UV_TOOL_REV]
+
 
 def uv_island_labels(faces_v, faces_vt, vt, n_v, weld_remap=None):
     """UV 岛角标签（岛口径唯一实现；R38-F43 把 uv_island_stats 收编到同源）。

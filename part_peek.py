@@ -35,23 +35,39 @@ rigcheck_util.ensure_utf8_stdio()
 TOOL_REV = 2   # 2：sheet 改「最小主轴厚度」，旧读数被标过期
 
 # 哪一版把指标的「含义」换了（不只是修 bug/调阈值）：跨过它的旧读数不是"旧"，是不可比。
-SEMANTIC_REVS = {2: "薄片判据换成厚度（sheet 列不可与 r1 并排比，docs/1058）"}
+# 每条指标从哪一版起是现在这个含义（第 5 项 since）：改含义才动它，纯修 bug 别动。
+# 这一列是换义表的唯一来源——SEMANTIC_REVS 由它派生，测试钉住两边不许各写一份。
+_METRICS = [
+    ("verts", "顶点", ",d", 0, 1),
+    ("faces", "面", ",d", 0, 1),
+    ("boundary_edges", "边界边", ",d", +1, 1),
+    ("nonmanifold_edges", "非流形边", ",d", +1, 1),
+    ("flip_edges", "绕向冲突", ",d", +1, 1),
+    ("sheet", "薄壳", "d", +1, 2),
+    ("neg_vol", "负体积", "d", +1, 1),
+]
+
+# 换义的人话说明，键必须是指标表里出现过的 since 值（测试钉住）
+_CHANGE_TEXT = {2: "薄片判据换成厚度（sheet 列不可与 r1 并排比，docs/1058）"}
+
+SEMANTIC_REVS = {r: t for r, t in _CHANGE_TEXT.items() if any(m[4] == r for m in _METRICS)}
+
+
+def changed_metrics(old_rev: int, cur_rev: int | None = None) -> list:
+    """(old_rev, cur_rev] 之间换过含义的指标键，按当前顺序。"""
+    hi = TOOL_REV if cur_rev is None else cur_rev
+    return [m[0] for m in _METRICS if old_rev < m[4] <= hi]
 
 
 def semantic_gap(old_rev: int) -> list:
-    """(old_rev, 现役] 之间发生过的换义，按版本升序。"""
-    return [SEMANTIC_REVS[r] for r in sorted(SEMANTIC_REVS) if old_rev < r <= TOOL_REV]
+    """(old_rev, 现役] 之间发生过的换义，按版本升序，带受影响列名。"""
+    out = []
+    for r in sorted(SEMANTIC_REVS):
+        if old_rev < r <= TOOL_REV:
+            keys = [m[0] for m in _METRICS if m[4] == r]
+            out.append(f"r{r} {SEMANTIC_REVS[r]}；影响 {', '.join(keys)}")
+    return out
 
-# 逐件指标的展示名 + 判向（+1 变大恶化 / -1 变大改善 / 0 中性）
-_METRICS = [
-    ("verts", "顶点", ",d", 0),
-    ("faces", "面", ",d", 0),
-    ("boundary_edges", "边界边", ",d", +1),
-    ("nonmanifold_edges", "非流形边", ",d", +1),
-    ("flip_edges", "绕向冲突", ",d", +1),
-    ("sheet", "薄壳", "d", +1),
-    ("neg_vol", "负体积", "d", +1),
-]
 
 
 def load_obj(path):

@@ -58,6 +58,23 @@ with tempfile.TemporaryDirectory() as td:
     st, _ = readout_freshness({**base, "file": str(td / "nope.obj")}, cur)
     ok("源件不在 = missing", st == "missing", st)
 
+# 1b) 换义表必须由指标表的 since 派生：两边各写一份迟早漂移
+since_revs = {m[4] for m in part_peek._METRICS if m[4] > 1}
+ok("换义表与指标表一致", set(part_peek.SEMANTIC_REVS) == since_revs,
+   f"{sorted(part_peek.SEMANTIC_REVS)} vs {sorted(since_revs)}")
+ok("每个换义版本都有指标认领", all(any(m[4] == r for m in part_peek._METRICS)
+                                for r in part_peek.SEMANTIC_REVS), "存在空换义版本")
+ok("changed_metrics 报出 sheet", part_peek.changed_metrics(1) == ["sheet"],
+   str(part_peek.changed_metrics(1)))
+ok("现役版本不换义", part_peek.changed_metrics(cur) == [], str(part_peek.changed_metrics(cur)))
+ok("换义文案带列名", "sheet" in (part_peek.semantic_gap(1) or [""])[0],
+   str(part_peek.semantic_gap(1)))
+
+# 1c) UV 读数同一套：r3 之前一律不可比
+import uv_peek  # noqa: E402
+ok("UV 换义表有 r3", bool(uv_peek.uv_semantic_gap(1)), "空")
+ok("UV 现役版本无换义", uv_peek.uv_semantic_gap(uv_peek.UV_TOOL_REV) == [], "不该有")
+
 # 2) 版本离得远、中间没有换义 → 仍只报"旧判据"，不滥用 rev_retyped
 with tempfile.TemporaryDirectory() as td:
     td = Path(td)
