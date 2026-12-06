@@ -554,6 +554,7 @@ def cmd_deliver(a) -> int:
     _rep = {c["role"]: _rep_dir / f"{asset}{_tag}_{c['report']}.json" for c in DELIVER_CHAIN}
     gate_rep, deform_rep, anim_rep = _rep["gate"], _rep["deform"], _rep["anim"]
     bind_rep = _rep_dir / f"{asset}{_tag}_bind.json"  # check_bind 的报告（裁决字符串型，非文件，单列）
+    split_rep = _rep_dir / f"{asset}{_tag}_split.json"
 
     _flag = {c["role"]: c["manifest_flag"] for c in DELIVER_CHAIN}
 
@@ -599,7 +600,31 @@ def cmd_deliver(a) -> int:
         except FileNotFoundError:
             pass
 
-    print("1/4 结构闸门")
+    # 1/5 拆件闸（docs/793 权威）：`skillxref` ④ 点过名——deliver 链不含拆件闸，
+    # 拆件 FAIL 也照交。这里前移到交付第一步，FAIL 直接拒绝交付（不产新读数、不洗台账）。
+    print("1/5 拆件闸")
+    _fresh(split_rep)
+    p = in_blender(blend, _script("split_gate"), ["--out", str(split_rep)], verbose=a.verbose)
+    if _crash("拆件闸", p, split_rep):
+        return 2
+    try:
+        sgd = json.loads(split_rep.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        print("  注意： 拆件闸报告读取失败——本轮无读数，不固化，退出码 2")
+        return 2
+    s_verdict = sgd.get("verdict")
+    s_stats = sgd.get("stats") or {}
+    print(f"  → {s_verdict}（件数={s_stats.get('parts')} 材质={s_stats.get('materials')} "
+          f"最大件顶点={s_stats.get('max_vert_share', 0):.0%}）")
+    if str(s_verdict).upper().startswith("SPLIT_FAIL"):
+        for c in sgd.get("codes") or []:
+            if str(c.get("level", "")).upper() != "PASS":
+                print(f"    {c.get('code')} {c.get('msg')}")
+        print("  拒绝交付：拆件形态未过门（docs/793）。先拆件再 deliver，"
+              "或确认这件本来就该是整模（静态展示件走 --bind-intent static）。")
+        return 1
+
+    print("2/5 结构闸门")
     _fresh(gate_rep)
     p = run_py("glb_gate", [str(glb), "--out", str(gate_rep), "--quiet"], verbose=a.verbose)
     if _crash("结构闸门", p, gate_rep):
@@ -610,12 +635,13 @@ def cmd_deliver(a) -> int:
     if getattr(a, "bind_intent", "bind") == "static":
         # 静态展示件（bind=na）：2–4 步不跑。没有骨架可摆、没有动作可逐帧，
         # 硬跑 check_bind 只会拿到 no-weights，把「这件本来就不绑」堵成 BLOCKED。
-        print("2/4 绑定：跳过（--bind-intent static → bind=na）")
-        print("3/4 形变：跳过（静态件无骨架可摆）")
-        print("4/4 动作：跳过（静态件不带动作）")
+        print("3/5 绑定：跳过（--bind-intent static → bind=na）")
+        print("4/5 形变：跳过（静态件无骨架可摆）")
+        print("5/5 动作：跳过（静态件不带动作）")
         print("固化 asset.json（bind=na）")
         margs = ["--asset", asset, "--kind", a.kind, "--source", a.source,
                  "--blend", str(blend), "--glb", str(glb), _flag["gate"], str(gate_rep),
+                 _flag["split"], str(split_rep),
                  "--bind", "na", "--out", a.out] + _manifest_opts()
         p = run_py("manifest", margs, verbose=a.verbose)
         print("  " + (p.stdout.strip().splitlines()[-1] if p.stdout.strip() else p.stderr.strip()[-300:]))
@@ -624,7 +650,7 @@ def cmd_deliver(a) -> int:
             return 2
         return 1 if bad else 0
 
-    print("2/4 绑定")
+    print("3/5 绑定")
     _fresh(bind_rep)
     p = in_blender(blend, _script("check_bind"), ["--out", str(bind_rep)], verbose=a.verbose)
     if _crash("绑定步", p, bind_rep):
@@ -647,7 +673,7 @@ def cmd_deliver(a) -> int:
     if extra:
         print(f"    注意： 非骨架修改器 {extra}：glTF 不导出修改器栈，导出后形变可能和 .blend 不一致")
 
-    print(f"3/4 合成形变（每骨单轴 ±{a.deg:g}°）")
+    print(f"4/5 合成形变（每骨单轴 ±{a.deg:g}°）")
     deform_args = ["--out", str(deform_rep), "--deg", a.deg]
     if a.poses:
         deform_args.append("--poses")
@@ -677,7 +703,7 @@ def cmd_deliver(a) -> int:
     except (OSError, ValueError) as e:
         print(f"  注意： 形变报告读取失败，跳过 GLB 补跑：{e}")
 
-    print("4/4 自带动作逐帧（GLB 侧权威；AGENTS 硬规矩「交付数字只认 GLB」）")
+    print("5/5 自带动作逐帧（GLB 侧权威；AGENTS 硬规矩「交付数字只认 GLB」）")
     # R21-F2：deliver 链 anim 环改走 glb_probe --probe anim。
     # 旧路径（in_blender(blend, anim_probe, ...)）在 8 件交付件上实测 14/40 覆盖 + 4 幻影名
     # （test_anim_side.py）：blend 侧动作集与 GLB 导出后不重合，读数无法对应交付件。
@@ -693,6 +719,7 @@ def cmd_deliver(a) -> int:
     margs = ["--asset", asset, "--kind", a.kind, "--source", a.source,
              "--blend", str(blend), "--glb", str(glb),
              _flag["gate"], str(gate_rep), _flag["deform"], str(deform_rep), _flag["anim"], str(anim_rep),
+             _flag["split"], str(split_rep),
              "--bind", bind, "--out", a.out]
     margs += _manifest_opts()
     p = run_py("manifest", margs, verbose=a.verbose)
@@ -3157,8 +3184,10 @@ def skill_xref_report(root: Path | None = None) -> dict:
     evid_missing = sorted(e for e in evid if e.replace("_", "-") not in prod)
 
     # U1 四件事：哪些结果能进账（manifest 有同名参数才算有通道）
+    # 命令名 ≠ manifest 参数名的地方在这里显式登记，别让「名字对不上」被读成「没生产者」
+    _alias = {"splitgate": ("splitgate", "split")}
     ledger_gaps = [c for c in ("splitgate", "rigfit", "texprobe")
-                   if c not in prod]
+                   if not any(x in prod for x in _alias.get(c, (c,)))]
     roles = [c.get("role") for c in DELIVER_CHAIN]
     deliver_gaps = [] if "split" in roles else ["deliver 链 = %s，不含拆件闸：U1 第 3 步 FAIL 也照交" % "/".join(roles)]
 

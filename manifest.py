@@ -351,6 +351,24 @@ def s3_block(s3):
     }
 
 
+def split_block(sg):
+    """split_gate --out → checks.split（拆件形态门禁的机器证据）。
+
+    为什么进账：`skillxref` ③ 点过名——U1 的拆件门跑完没有落点，等于没跑过；
+    ④ deliver 链不含拆件闸，拆件 FAIL 也照交。冻结 verdict + 统计 + 非 PASS 行，
+    交付台账才能回答「这件到底拆没拆、谁判的」。
+    """
+    codes = [c for c in (sg.get("codes") or [])
+             if isinstance(c, dict) and str(c.get("level", "")).upper() != "PASS"]
+    return {
+        "verdict": sg.get("verdict"),
+        "tool_rev": sg.get("split_gate_rev") or sg.get("rev"),
+        "file": os.path.basename(str(sg.get("file") or "")),
+        "stats": sg.get("stats"),
+        "codes": codes,
+    }
+
+
 def merge_limits(old, new, reset=False):
     """known_limits 的保全规则：与 refs 同一套——重跑 manifest 不主动洗掉手工条目。
 
@@ -664,6 +682,8 @@ def _arg_parser():
     ap.add_argument("--gate")
     ap.add_argument("--probe")
     ap.add_argument("--anim", help="anim_probe.py 输出的 JSON（真实动作逐帧形变）")
+    ap.add_argument("--split", help="split_gate.py --out 的 JSON（拆件形态门禁；"
+                                    "落到 checks.split，deliver 的 1/5 步）")
     ap.add_argument("--s3gate", help="s3gate.py --json 输出的 JSON（S3 白模总判定；"
                     "冻结进 checks.s3gate，让 S4 入口有机器证据「S3 已过」）")
     ap.add_argument("--bind", default="-",
@@ -1133,6 +1153,7 @@ def main():
     probe = load(args.probe)
     anim = load(args.anim)
     s3g = load(args.s3gate)
+    sgd = load(args.split)
 
     # probe/anim 报告的必需字段护栏（R15-F9 收尾）：探针顶层字段全走 .get() 容错，
     # 探针改字段名 → 这里读出 None/0 → asset.json 静默缺块（gate 段早有 raise 护栏，这两段没有）。
@@ -1145,8 +1166,11 @@ def main():
         "--anim": ("--anim", anim, ("armature", "gate_mm", "frames")),
         # R41-F2：s3gate 的判定/读数口径变了而这里照抄 None = 冻结一份查不出的假证据。
         "--s3gate": ("--s3gate", s3g, ("file", "src_sha", "s3gate_rev", "verdict", "rc", "checks")),
+        # split_gate 的 verdict/stats 是 checks.split 的全部信息，缺了就冻结一份查不出的证据
+        "--split": ("--split", sgd, ("verdict", "stats")),
     }
-    _REQ_PATHS = {"--probe": args.probe, "--anim": args.anim, "--s3gate": args.s3gate}
+    _REQ_PATHS = {"--probe": args.probe, "--anim": args.anim, "--s3gate": args.s3gate,
+                  "--split": args.split}
     for flag, doc_json, required in _REQUIRED.values():
         if doc_json is None:
             continue
@@ -1422,6 +1446,8 @@ def main():
     # 与 glb_gate 同款），status 即可比对版本、点名未固化件。
     if s3g:
         checks_new["s3gate"] = s3_block(s3g)
+    if sgd:
+        checks_new["split"] = split_block(sgd)
 
     checks_new.update(_checks_from_probe(probe, args.probe))
     checks_new.update(_checks_from_anim(anim))
