@@ -21,6 +21,7 @@ AGENTS=≤70 行红线。没有守卫就会慢慢长回去。
   E10 正文禁令句数 = 0（禁令把被禁行为拉进上下文；要加先抬 NEG_BASELINE 并在 docs 说明）
   E11 每份 references/*.md 至少被一处引用（写了没人读 = 等于不存在）
   E12 引用层禁令句总数 ≤ 冻结基线（新增即红，逐卡清理时下调基线）
+  E13 预算阈值不抄进技能包（真源 `rigcheck_util.BUDGET_TIERS`，包内只写档名）
 
 输出一行一判据，便于挂 CI。`--selftest` 证明 E5–E8 真能检出（防恒空检查器）。
 """
@@ -33,7 +34,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
-ENTRY_REV = 5
+ENTRY_REV = 6
 MAX_AGENTS_LINES = 70
 SKILLS_DIR = Path(".agents/skills")
 MAIN_SKILL = SKILLS_DIR / "3d-asset-pipeline" / "SKILL.md"
@@ -50,6 +51,8 @@ NEG_RE = re.compile(r"(?<!要)禁止|(?<!要)不要|不许|不得|切勿|别(?=[
 NEG_BASELINE = 0          # 2026-12-06 正文已清零（docs/822）；新增禁令先抬线并写理由
 # 引用层禁令句按文件冻结（docs/824）：清一份就把该份下调，新增即红。
 # 只记条数不记内容——清单本身也是缓存，改了数量记得改这里。
+# 预算阈值的已知抄写形态（2026-12-06 清掉 3 处）。命令行示例（含 --bones）豁免。
+BUDGET_ECHO = ("PC 150", "≤8 万面", "150/移动 90", "Quest 75")
 NEG_REF_BASELINE = {
     "s4a-smart-uv.md": 0,
     "s6-verify.md": 0,
@@ -64,7 +67,7 @@ NEG_REF_BASELINE = {
     "u1-pre-bind-check.md": 4,
     "tutorial-deform-attribution.md": 4,
     "head-part-texture.md": 4,
-    "u2-bind-core.md": 3,
+    "u2-bind-core.md": 2,
     "tutorial-texture-routes.md": 3,
     "tutorial-refimg.md": 3,
     "tutorial-binding-routes.md": 3,
@@ -161,6 +164,18 @@ def desc_rows(root: Path = Path(".")) -> list[tuple[str, str, bool, str]]:
     frozen = sum(NEG_REF_BASELINE.values())
     out.append(("E12", "引用层禁令基线", added == 0,
                 f"{ref_total} 句（冻结 {frozen}，新增 {added}）" + (f"：{'、'.join(detail2[:3])}" if detail2 else "")))
+
+    # E13：预算阈值只住 rigcheck_util.BUDGET_TIERS，技能包内只写档名
+    echo = []
+    for md in sorted(skills_root.rglob("*.md")):
+        for ln in md.read_text(encoding="utf-8").splitlines():
+            if "--bones" in ln:          # 命令行示例里的 --bones 150 是用法，不是阈值
+                continue
+            for pat in BUDGET_ECHO:
+                if pat in ln:
+                    echo.append(f"{md.name}→{pat}")
+    out.append(("E13", "预算阈值单源", not echo,
+                "包内无抄写" if not echo else f"抄了 {len(echo)} 处：{echo[:3]}"))
     return out
 
 
@@ -243,12 +258,16 @@ def _selftest() -> int:
         refdir.mkdir(parents=True)
         (refdir / "orphan.md").write_text("# 孤儿\n\n禁止焊拓扑。\n", encoding="utf-8")
         red5 = {r[0] for r in desc_rows(root5) if not r[2]}
+    with tempfile.TemporaryDirectory() as t6:      # E13：阈值抄进技能包
+        root6 = Path(t6)
+        _write_skill(root6, "3d-asset-pipeline", good + "面数 PC ≤8 万面。")
+        red6 = {r[0] for r in desc_rows(root6) if not r[2]}
     want = {"E5", "E6", "E7", "E8"}
     ok = (not green and want <= red and "E9" in red9
-          and "E10" in red10 and "E11" in red5 and "E12" in red5)
+          and "E10" in red10 and "E11" in red5 and "E12" in red5 and "E13" in red6)
     print(f"  [{'OK' if ok else 'FAIL'}] selftest：合规描述红码 {green or '无'}；"
           f"违规描述红码 {sorted(red)}；撞车红码 {sorted(red9)}；禁令红码 {sorted(red10)}；"
-          f"引用层红码 {sorted(red5)}")
+          f"引用层红码 {sorted(red5)}；阈值红码 {sorted(red6)}")
     return 0 if ok else 1
 
 
