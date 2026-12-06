@@ -106,6 +106,22 @@ def scan(root: Path) -> list[dict]:
             fired = {i["code"] for i in l0["issues"] if isinstance(i, dict) and i.get("code")}
             samples.append({"fam": "multipart L0", "id": d.get("file") or p.stem,
                             "fired": fired, "neutral": set(), "keys": None})
+            continue
+
+        # ④ 选版读数：`metrics` 只是声明，真值在 `variants[].metrics`。
+        #    「区分」的判法是批内离散度——1 种取值 = 这条判据对着整批变体只说了同一句话。
+        vs = d.get("variants")
+        if isinstance(vs, list) and len(vs) >= 2:
+            keys = [m["key"] for m in (d.get("metrics") or [])
+                    if isinstance(m, dict) and "key" in m]
+            spread, blank = {}, {}
+            for k in keys:
+                vals = [(v.get("metrics") or {}).get(k) for v in vs if isinstance(v, dict)]
+                spread[k] = len(set(vals))
+                blank[k] = all(x is None for x in vals)
+            samples.append({"fam": "选版(_selection)", "id": d.get("asset") or p.parent.name,
+                            "fired": set(), "neutral": set(), "keys": None,
+                            "spread": spread, "blank": blank, "n_var": len(vs)})
     return samples
 
 
@@ -148,8 +164,18 @@ def audit(samples: list[dict], min_n: int = MIN_N) -> dict:
         for k in s["neutral"]:
             neutral[(s["fam"], k)] += 1
 
+    # 选版层：批内离散度 = 1 的判据对「这批变体里选哪件」零贡献
+    sel = []
+    for s in samples:
+        if "spread" not in s:
+            continue
+        for k, distinct in s["spread"].items():
+            sel.append({"asset": s["id"], "n_var": s["n_var"], "key": k,
+                        "distinct": distinct, "blank": s["blank"].get(k, False)})
+
     return {"rows": rows, "density": dens,
-            "neutral": [{"fam": f, "key": k, "n": n} for (f, k), n in neutral.items()]}
+            "neutral": [{"fam": f, "key": k, "n": n} for (f, k), n in neutral.items()],
+            "selection": sel}
 
 
 def _row(fam: str, key: str, fire: int, n: int, min_n: int) -> dict:
@@ -186,6 +212,20 @@ def render(res: dict) -> str:
     bad = [r for r in res["rows"] if r["verdict"].startswith("零区分")]
     out.append("")
     out.append(f"  零区分判据 {len(bad)} 条 / 判据总数 {len(res['rows'])} 条")
+
+    # 选版层单独结账：它不是「命中率」，是「批内离散度」
+    sel = res.get("selection") or []
+    if sel:
+        flat = [r for r in sel if r["distinct"] == 1 and not r["blank"]]
+        blanks = [r for r in sel if r["blank"]]
+        n_asset = len({r["asset"] for r in sel})
+        out.append("")
+        out.append(f"  选版层：{n_asset} 个批次 / {len(sel)} 条判据，"
+                   f"批内恒定 {len(flat)} 条，全 None {len(blanks)} 条")
+        for r in flat[:6]:
+            out.append(f"    ✗ {r['asset']} / {r['key']}：{r['n_var']} 个变体只有 1 种取值")
+        for r in blanks[:6]:
+            out.append(f"    ✗ {r['asset']} / {r['key']}：整批读数全 None（没有数据可排）")
     return "\n".join(out)
 
 

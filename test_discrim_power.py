@@ -87,5 +87,36 @@ class Scan(unittest.TestCase):
         self.assertEqual(got[0]["fired"], {"uv"})
 
 
+class Selection(unittest.TestCase):
+    """选版层：判据不是「命中率」，是「批内离散度」——1 种取值 = 对选哪件没贡献。"""
+
+    def _dir(self, variants, keys=("a", "b")):
+        import json, tempfile, pathlib
+        d = pathlib.Path(tempfile.mkdtemp())
+        (d / "_selection.json").write_text(json.dumps({
+            "asset": "X",
+            "metrics": [{"key": k, "lower_better": True} for k in keys],
+            "variants": [{"metrics": m} for m in variants]}, ensure_ascii=False), encoding="utf-8")
+        return d
+
+    def test_constant_criterion_is_flagged(self):
+        d = self._dir([{"a": 1, "b": 5}, {"a": 1, "b": 6}, {"a": 1, "b": 7}])
+        sel = audit(scan(d))["selection"]
+        got = {r["key"]: r for r in sel}
+        self.assertEqual(got["a"]["distinct"], 1)      # 三个变体都是 1，对选版零贡献
+        self.assertEqual(got["b"]["distinct"], 3)
+        self.assertFalse(got["a"]["blank"])
+
+    def test_all_none_is_blank_not_constant(self):
+        d = self._dir([{"a": None, "b": None}, {"a": None, "b": 2}])
+        got = {r["key"]: r for r in audit(scan(d))["selection"]}
+        self.assertTrue(got["a"]["blank"])             # 没数据 ≠ 判据恒定
+        self.assertFalse(got["b"]["blank"])
+
+    def test_single_variant_is_not_a_batch(self):
+        d = self._dir([{"a": 1, "b": 2}])
+        self.assertEqual(scan(d), [])
+
+
 if __name__ == "__main__":
     unittest.main()
