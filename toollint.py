@@ -224,6 +224,16 @@ def check_scripts_increment(root: Path, here: Path):
     return res
 
 
+class CheckUnavailable(RuntimeError):
+    """规则所需的输入不在盘上 / 导入失败：该规则没有资格判合格。
+
+    2026-12-06（docs/1034）：P4 的形态——异常被吞之后语义反转：
+      `_buckets` 吞 import 失败 → 工具全算「独立」→ 计数照打、看着正常；
+      `check_blender_dep` 吞 import 失败 → 返回空 → 打印「分叉 0」= 合格。
+    这类「检查器自己没跑成」必须 rc=2（拒绝执行，仓库铁律），不能是 0。
+    """
+
+
 def _buckets(here: Path, scripts):
     """266 是文件数，不是工具数（docs/797）。分桶：test / 登记工具 / 独立 / 库。"""
     try:
@@ -231,8 +241,9 @@ def _buckets(here: Path, scripts):
             sys.path.insert(0, str(here))
         from rigcheck_tools import TOOLS
         tools = {m["file"][:-3] for m in TOOLS.values()}
-    except Exception:
-        tools = set()
+    except Exception as e:  # noqa: BLE001
+        # 不再 tools=set()：那会把工具全算进「独立/库」，计数看着正常却是错的。
+        raise CheckUnavailable(f"无法 import rigcheck_tools（{type(e).__name__}: {e}）") from e
     b = {"test": 0, "tool": 0, "standalone": 0, "lib": 0}
     for stem in scripts:
         try:
@@ -541,7 +552,8 @@ def check_blender_dep(here: Path):
     try:
         import rigcheck_tools
     except Exception as e:  # noqa: BLE001
-        return [], [], 0
+        # 不再返回空：空 = 「0 处分叉」= 合格，而实际一条都没比过。
+        raise CheckUnavailable(f"无法 import rigcheck_tools（{type(e).__name__}: {e}）") from e
     bpy_files = [p.name for p in sorted(here.glob("*.py")) if _imports_bpy(p)]
     mismatch, declared = [], set()
     for name, m in rigcheck_tools.TOOLS.items():
@@ -1355,9 +1367,14 @@ def run(root: Path, here: Path) -> int:
                 print("   - " + s)
         if temps:
             print("· 临时脚本 " + str(len(temps)) + " 个（_tmp_* 与 . 开头的一次性补丁件，请清理或改名）：" + " ".join(temps))
-        b = _buckets(here, scripts)
-        print(f"toollint/index：{len(scripts)} 个脚本（工具 {b['tool']} / 独立 {b['standalone']} / "
-              f"库 {b['lib']} / 测试 {b['test']}）/ 未挂 {len(missing)} / 临时 {len(temps)}")
+        try:
+            b = _buckets(here, scripts)
+        except CheckUnavailable as e:
+            rc = 2
+            print(f"× 脚本分桶无法执行（拒绝判合格，rc=2）：{e}")
+        else:
+            print(f"toollint/index：{len(scripts)} 个脚本（工具 {b['tool']} / 独立 {b['standalone']} / "
+                  f"库 {b['lib']} / 测试 {b['test']}）/ 未挂 {len(missing)} / 临时 {len(temps)}")
 
     bypass = check_blender_bypass(here)
     if bypass:
@@ -1478,8 +1495,8 @@ def run(root: Path, here: Path) -> int:
     # ── 规则 18：docs/016 覆盖盘上每个脚本（硬）──
     icov = check_index_coverage(root, here)
     if icov["error"]:
-        rc = 1
-        print("× " + icov["error"])
+        rc = 2   # 找不到 016 = 无从判覆盖，与「覆盖 0」不是一回事（docs/1034）
+        print("× " + icov["error"] + "（rc=2，拒绝执行）")
     else:
         if icov["missing"]:
             rc = 1
@@ -1492,7 +1509,12 @@ def run(root: Path, here: Path) -> int:
         print(f"toollint/index-coverage：016 覆盖 {icov['n_scripts'] - len(icov['missing'])} / "
               f"{icov['n_scripts']}，缺 {len(icov['missing'])}")
 
-    bdep_mis, bdep_undecl, bdep_total = check_blender_dep(here)
+    try:
+        bdep_mis, bdep_undecl, bdep_total = check_blender_dep(here)
+    except CheckUnavailable as e:
+        rc = 2
+        print(f"× 宿主声明检查无法执行（拒绝判「分叉 0」，rc=2）：{e}")
+        bdep_mis, bdep_undecl, bdep_total = [], [], 0
     if bdep_mis:
         rc = 1
         print(f"× TOOLS.runner 与「文件碰不碰 bpy」分叉 {len(bdep_mis)} 个"
