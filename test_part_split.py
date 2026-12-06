@@ -126,6 +126,59 @@ def test_rev_pinned():
     assert p.PART_SPLIT_REV == 2
 
 
+
+# ── 易混淆样本矩阵（2026-12-06 扩搜）：每条都贴着一条阈值，改动阈值必须让它变红 ──
+
+def test_span_threshold_edges():
+    """45% 跨度是「长壳」的分界，卡在边界两侧的必须分得开。"""
+    # 45% 之外还有 35% 那道坎，所以腿在 0.30–0.66（跨度 0.36）就已经是 cloth_long；
+    # 干净的边界要在「臂」这类不在 35% 名单里的骨上看。
+    assert p.zone_of("DEF-upper_arm.L", 0.30, 0.749, H) == "arm"        # 0.449，差 0.001
+    assert p.zone_of("DEF-upper_arm.L", 0.30, 0.752, H) == "cloth_long"  # 0.452，过线
+
+
+def test_long_shell_needs_top_or_head_gap():
+    """长壳要「顶到 85% 以上」或「贴着脑袋」才是头发；两条都不满足 = 衣服。"""
+    assert p.zone_of("DEF-pelvis.L", 0.20, 0.849, H, head_gap=0.031) == "cloth_long"
+    assert p.zone_of("DEF-pelvis.L", 0.20, 0.852, H) == "hair_long"     # 过 85%
+    assert p.zone_of("DEF-pelvis.L", 0.20, 0.700, H, head_gap=0.029) == "hair_long"  # 贴头
+
+
+def test_long_sleeve_near_head_is_known_false_positive():
+    """⚠ 已知误判：长袖顶到脑袋附近（芦花 arm_L_01 gap 5.6 mm、跨度 0.47）会被判 hair_long。
+    留着不修是因为改它要人判；这条测试的作用是**锁住现状**，谁改阈值谁看见。"""
+    assert p.zone_of("DEF-upper_arm.L", 0.40, 0.87, H, head_gap=0.006) == "hair_long"
+
+
+def test_skirt_reaching_shoulder_is_cloth_not_hair():
+    """长裙顶到肩（80%）但离头远、跨度大：不许冒充头发，否则会被挂上头发链骨。"""
+    assert p.zone_of("DEF-pelvis.L", 0.05, 0.80, H, head_gap=0.20) == "cloth_long"
+
+
+def test_leg_spanning_35pct_flips_to_cloth():
+    """35% 的第二道坎：正常大腿（0.36 跨度）会被叫 cloth_long —— 这是**已知口径**，
+    因为同一条判据要挡住「裙摆摊到腿上」。腿件白名单不看名字，看主导骨，所以这里不算事故。"""
+    assert p.zone_of("DEF-thigh.L", 0.30, 0.66, H) == "cloth_long"
+
+
+def test_hair_hanging_to_knee_beats_thigh_bone():
+    """丛雨原始事故的最近邻变体：头发垂到膝、主导骨还是 thigh，必须仍是头发。"""
+    assert p.zone_of("DEF-thigh.L", 0.25, 0.93, H) == "hair_long"
+    assert p.zone_of("DEF-shin.R", 0.10, 0.75, H, head_gap=0.02) == "hair_long"
+
+
+def test_head_bones_win_over_span():
+    """头骨（spine.005/.006）哪怕跨度小，也不许落到 body。"""
+    assert p.zone_of("DEF-spine.006", 0.70, 0.95, H) == "head"
+    assert p.zone_of("DEF-spine.005", 0.68, 0.80, H) == "head"
+
+
+def test_prefix_variants_same_verdict():
+    """三种前缀（DEF-/ORG-/MCH-）与无前缀，判词必须一致——Rigify 三套命名会混进来。"""
+    for b in ("DEF-thigh.L", "ORG-thigh.L", "MCH-thigh.L", "thigh.L"):
+        assert p.zone_of(b, 0.30, 0.50, H) == "leg"
+
+
 def main():
     from rigcheck_util import ensure_utf8_stdio
     ensure_utf8_stdio()

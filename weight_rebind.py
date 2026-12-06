@@ -3,6 +3,7 @@
 
     blender -b x.blend --python weight_rebind.py -- --report [--json r.json]
     blender -b x.blend --python weight_rebind.py -- --fix --out x.fixed.blend [--smooth 6]
+    blender -b x.blend --python weight_rebind.py -- --reheat --out x.reheat.blend
 
 为什么要有（docs/1003 §十一）：
   拆件只解决了「壳的归属」，**没解决权重**——拆出来的每件仍背着整模那一次 heat 的遗产。
@@ -67,6 +68,14 @@ _ZONE_BONES = {
              "DEF-f_ring.01.{s}", "DEF-f_ring.02.{s}", "DEF-f_ring.03.{s}",
              "DEF-f_pinky.01.{s}", "DEF-f_pinky.02.{s}", "DEF-f_pinky.03.{s}"),
             ("DEF-spine.003", "DEF-spine.004")),
+    "hand": (("DEF-hand.{s}", "DEF-forearm.{s}", "DEF-forearm.{s}.001",
+              "DEF-palm.01.{s}", "DEF-palm.02.{s}", "DEF-palm.03.{s}", "DEF-palm.04.{s}",
+              "DEF-thumb.01.{s}", "DEF-thumb.02.{s}", "DEF-thumb.03.{s}",
+              "DEF-f_index.01.{s}", "DEF-f_index.02.{s}", "DEF-f_index.03.{s}",
+              "DEF-f_middle.01.{s}", "DEF-f_middle.02.{s}", "DEF-f_middle.03.{s}",
+              "DEF-f_ring.01.{s}", "DEF-f_ring.02.{s}", "DEF-f_ring.03.{s}",
+              "DEF-f_pinky.01.{s}", "DEF-f_pinky.02.{s}", "DEF-f_pinky.03.{s}"),
+             ("DEF-spine.003", "DEF-spine.004")),
     "head": ((), ("DEF-spine.004", "DEF-spine.005", "DEF-spine.006")),
     "cloth_top": (("DEF-breast.{s}", "DEF-shoulder.{s}", "DEF-upper_arm.{s}", "DEF-pelvis.{s}"),
                   ("DEF-spine.001", "DEF-spine.002", "DEF-spine.003", "DEF-spine.004")),
@@ -273,6 +282,96 @@ def _smooth_all(meshes, iterations):
                 g.add([int(vi)], float(col[vi]), "REPLACE")
 
 
+
+def whitelist_union(obj, bone_names) -> set:
+    """一件的白名单并集：逐顶点按主导骨定侧再合并（合壳会同时拿到两侧）。"""
+    wl = set()
+    for v in obj.data.vertices:
+        gs = [(obj.vertex_groups[g.group].name, g.weight) for g in v.groups]
+        s = zone_bones(obj.name, bone_names, dominant(gs))
+        if s is None:
+            return set()
+        wl |= s
+    return wl
+
+
+def reheat(arm, meshes, out_path, normalize=True) -> dict:
+    """按件重跑 bone heat：每件只带白名单骨进解算器，让 heat 自己给平滑过渡。
+
+    与 `--fix`（剪枝已有权重）的区别：剪枝只是删掉越区权重、剩下的是原 heat 的硬阶梯；
+    重跑会让边界重新按测地距离平滑，髋褶那条「pelvis 1.0 挨着 thigh 1.0」的二值缝才消得掉。
+    代价：`torso["head_follow"]` 这类**骨架级**开关不受影响，但**手写权重**（长发 12% 根锚 +
+    帐篷核）会被换掉，头发要看 §十 那套读数有没有退。
+    """
+    import numpy as np
+    names = [b.name for b in arm.data.bones]
+    stat = {"parts": 0, "skip": 0, "failed": 0, "verts": 0}
+    for obj in meshes:
+        wl = whitelist_union(obj, names)
+        if not wl:
+            stat["skip"] += 1
+            continue
+        tmp = arm.copy()
+        tmp.data = arm.data.copy()
+        tmp.name = "TMP_" + obj.name
+        bpy.context.scene.collection.objects.link(tmp)
+        keep = set()
+        for n in wl:
+            b = tmp.data.bones.get(n)
+            while b:
+                keep.add(b.name)
+                b = b.parent
+        bpy.context.view_layer.objects.active = tmp
+        bpy.ops.object.mode_set(mode="EDIT")
+        for eb in list(tmp.data.edit_bones):
+            if eb.name not in keep:
+                tmp.data.edit_bones.remove(eb)
+        bpy.ops.object.mode_set(mode="OBJECT")
+        for m in list(obj.modifiers):
+            if m.type == "ARMATURE":
+                obj.modifiers.remove(m)
+        for vg in list(obj.vertex_groups):
+            obj.vertex_groups.remove(vg)
+        bpy.ops.object.select_all(action="DESELECT")
+        obj.select_set(True)
+        tmp.select_set(True)
+        bpy.context.view_layer.objects.active = tmp
+        try:
+            bpy.ops.object.parent_set(type="ARMATURE_AUTO")
+        except Exception:                     # heat 拒绝（零面积面/非流形）→ 这件留着不动
+            stat["failed"] += 1
+            bpy.data.objects.remove(tmp, do_unlink=True)
+            continue
+        got = {}
+        for v in obj.data.vertices:
+            for g in v.groups:
+                got.setdefault(obj.vertex_groups[g.group].name, {})[v.index] = g.weight
+        for vg in list(obj.vertex_groups):
+            obj.vertex_groups.remove(vg)
+        for nm, d in got.items():
+            vg = obj.vertex_groups.new(name=nm)
+            for vi, w in d.items():
+                vg.add([vi], w, "REPLACE")
+        if normalize:                          # heat 出来的权重和 <1（实测 0.902–1.000）
+            for v in obj.data.vertices:
+                s = sum(g.weight for g in v.groups)
+                if s > 1e-6 and abs(s - 1) > 1e-4:
+                    for g in v.groups:
+                        g.weight = g.weight / s
+        for m in list(obj.modifiers):
+            if m.type == "ARMATURE":
+                obj.modifiers.remove(m)
+        md = obj.modifiers.new("Armature", "ARMATURE")
+        md.object = arm
+        obj.parent = arm
+        bpy.data.objects.remove(tmp, do_unlink=True)
+        stat["parts"] += 1
+        stat["verts"] += len(obj.data.vertices)
+    bpy.ops.wm.save_as_mainfile(filepath=out_path)
+    print(f"按件重跑 heat {stat}")
+    print(f"→ {out_path}")
+    return stat
+
 def main(argv=None) -> int:
     o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
     arm = _pick_arm()
@@ -282,6 +381,12 @@ def main(argv=None) -> int:
     meshes = _meshes()
     if o.get("report") or not o.get("fix"):
         report(arm, meshes, o.get("json"))
+    if o.get("reheat"):
+        out = o.get("out")
+        if not out:
+            print("--reheat 需要 --out", file=sys.stderr)
+            return 2
+        reheat(arm, meshes, out)
     if o.get("fix"):
         out = o.get("out")
         if not out:

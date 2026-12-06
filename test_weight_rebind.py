@@ -88,6 +88,66 @@ def test_sum_stats():
     assert s["lt_099"] == 50.0
 
 
+
+# ── 易混淆样本（2026-12-06 扩搜）：白名单只认「件是什么」，不认「件叫什么」 ──
+
+def test_shell_named_L_but_dominant_R_goes_R():
+    """合壳 `leg_L_01` 另一半被 heat 判给右腿：逐点主导骨是 R 时白名单必须是 R，
+    否则 1,147 个右腿顶点被吸到左大腿骨上（§十一 实测那条）。"""
+    wl = w.zone_bones("leg_L_01", BONES, dom_bone="DEF-thigh.R")
+    assert "DEF-thigh.R" in wl and "DEF-thigh.L" not in wl
+
+
+def test_leg_touching_fingers_stays_leg():
+    """A-pose 手贴腿：腿件主导骨就算是手指，白名单也只出腿骨——手指权重必须被剪掉。"""
+    wl = w.zone_bones("leg_L_01", BONES, dom_bone="DEF-f_pinky.03.L")
+    assert wl and not any(("f_" in b or "hand" in b or "forearm" in b) for b in wl)
+
+
+def test_hair_part_without_chain_only_keeps_head_bone():
+    """链还没建时的长发件：只留头骨，不许掉进 body/leg 拿到一整套脊柱。"""
+    assert w.zone_bones("hair_long_L_02", BONES) == {"DEF-spine.006"}
+
+
+def test_hair_part_never_gets_spine_or_thigh():
+    """有链也只留自己那条链 + 头骨；`_02` 与 `_01` 的链不许串。"""
+    wl = w.zone_bones("hair_long_L_01", BONES)
+    assert wl == {"DEF-hair_long_L_01_01", "DEF-hair_long_L_01_02", "DEF-spine.006"}
+
+
+def test_head_part_ignores_breast_dominant():
+    """头壳主导骨是 breast（实测 417.4 权重质量）时，白名单仍只出头骨，不含 breast/shoulder。"""
+    wl = w.zone_bones("head_01", BONES, dom_bone="DEF-breast.R")
+    assert wl == {"DEF-spine.004", "DEF-spine.005", "DEF-spine.006"}
+
+
+def test_long_cloth_on_shin_keeps_shin_not_hand():
+    """裙摆摊到小腿：允许 shin.R，但绝不带手骨（裙角被 heat 判给手是另一类串扰）。"""
+    wl = w.zone_bones("cloth_long_L_01", BONES, dom_bone="DEF-shin.R")
+    assert "DEF-shin.R" in wl and not any(("f_" in b or "hand" in b) for b in wl)
+
+
+def test_arm_dominant_side_overrides_part_name():
+    """手臂件名 L、主导骨 R（非 canonical 资产）：按主导骨走 R，且一条腿骨都不许有。"""
+    wl = w.zone_bones("arm_L_01", BONES, dom_bone="DEF-f_pinky.03.R")
+    assert "DEF-f_pinky.03.R" in wl and "DEF-hand.L" not in wl
+    assert not any(("thigh" in b or "shin" in b or "pelvis" in b) for b in wl)
+
+
+def test_unknown_name_with_dominant_still_none():
+    """认不出的件名不许靠主导骨猜——猜错比不动更贵。"""
+    assert w.zone_bones("blob_01", BONES, dom_bone="DEF-thigh.L") is None
+
+
+
+def test_hand_part_not_skipped():
+    """芦花 72 件里 `hand_L_01/02`、`hand_R_01` 曾整件被跳过（表里没有 hand 前缀）——
+    跳过等于「原 heat 权重原样保留」，手贴腿那类串扰就会在那里活着。"""
+    wl = w.zone_bones("hand_L_01", BONES, dom_bone="DEF-thigh.L")
+    assert wl and "DEF-f_pinky.03.L" in wl
+    assert not any(("thigh" in b or "shin" in b) for b in wl)
+
+
 def main():
     from rigcheck_util import ensure_utf8_stdio
     ensure_utf8_stdio()
