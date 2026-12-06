@@ -18,6 +18,8 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -5203,6 +5205,7 @@ class TestViewerPayloadPerf(unittest.TestCase):
     def setUp(self):
         viewer_serve._UV_MESH_CACHE.clear()
         viewer_serve._UV_GLB_CACHE.clear()
+        viewer_serve._UV_MESH_INFLIGHT.clear()
         viewer_serve._THUMB_CACHE.clear()
 
     def test_uv_mesh_body_reuses_bytes_until_glb_changes(self):
@@ -5229,6 +5232,41 @@ class TestViewerPayloadPerf(unittest.TestCase):
                  mock.patch.object(viewer_serve, "_uv_mesh", side_effect=fake_mesh):
                 viewer_serve._uv_mesh_body("假资产", "件")
             self.assertEqual(len(calls), 2, "GLB mtime 变了必须失效重算")
+
+    def test_uv_mesh_body_merges_cold_concurrency(self):
+        """同一 GLB 冷缓存并发只解析一次；8 个请求应拿到同一份 bytes。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            fp = Path(tmp) / "件.glb"
+            fp.write_bytes(b"glTF" + b"\x00" * 32)
+            calls = []
+            lock = threading.Lock()
+
+            def fake_mesh(adir, stem):
+                with lock:
+                    calls.append((adir, stem))
+                time.sleep(0.2)
+                return {"stem": stem, "vertices": 1, "triangles": 1}
+
+            results, errors = [], []
+
+            def hit():
+                try:
+                    results.append(viewer_serve._uv_mesh_body("并发资产", "件"))
+                except Exception as e:       # noqa: BLE001 - 子线程异常要带回主线程断言
+                    errors.append(e)
+
+            with mock.patch.object(viewer_serve, "_uv_glb_for", return_value=(str(fp), "exact")), \
+                 mock.patch.object(viewer_serve, "_uv_mesh", side_effect=fake_mesh):
+                ts = [threading.Thread(target=hit) for _ in range(8)]
+                for t in ts:
+                    t.start()
+                for t in ts:
+                    t.join()
+
+            self.assertFalse(errors, f"并发请求不应抛错：{errors}")
+            self.assertEqual(len(calls), 1, "同一 GLB 的冷并发请求应合并为一次解析")
+            self.assertEqual(len(results), 8)
+            self.assertEqual(len(set(results)), 1, "所有并发请求应拿到同一份几何 body")
 
     def test_uv_mesh_compact_is_smaller_and_keeps_counts(self):
         """?compact=1 的 base64 几何应比原数组小，且顶点/三角读数不变。"""
