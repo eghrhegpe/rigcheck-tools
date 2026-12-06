@@ -115,6 +115,7 @@ FROZEN = frozenset(
     "part_peek",
     "part_split",
     "pose_shot",
+    "weight_rebind",
     "parts_tab_check",
     "pmx_peek",
     "pmx_roundtrip",

@@ -133,6 +133,10 @@ TOOLS = {
         "file": "part_split.py", "runner": "blender_file", "digest": ("SPLIT parts", "→"),
         "doc": "docs/1003", "what": "按连通壳拆部件件（保权重/UV/材质/父子）+ 长壳刚性回头（长壳绑骨前置）",
     },
+    "weight_rebind": {
+        "file": "weight_rebind.py", "runner": "blender_file", "digest": ("白名单重绑", "→"),
+        "doc": "docs/1003", "what": "件级骨白名单重绑（逐点按主导骨定侧）+ 归一 + 平滑；报告越区权重",
+    },
     "pose_shot": {
         "file": "pose_shot.py", "runner": "blender_file", "digest": ("SHEET", "→"),
         "doc": "docs/1003", "what": "任意骨姿态→正交多视图→一张拼图（行=视角列=状态，首列 rest；无 action 的姿态也看得到）",
