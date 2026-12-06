@@ -64,6 +64,39 @@ class Relink(unittest.TestCase):
             self.assertIn("无源", buf.getvalue())
 
 
+class RelinkBuckets(unittest.TestCase):
+    """台账类与已丢失件不该被算成「无源缺件」（12-06：混元素材 / 独角兽）。"""
+
+    def _tree(self, tmp, doc):
+        dist = Path(tmp) / "rigcheck-dist" / "A"
+        dist.mkdir(parents=True)
+        (dist / "asset.json").write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+        return Path(tmp)
+
+    def test_material_ledger_not_counted_as_missing(self):
+        root = self._tree(tempfile.mkdtemp(), {
+            "bind": "-",
+            "files": {"glb": "A/生成源（混元3d-3.0）/a.glb"}})
+        buf = io.StringIO()
+        with mock.patch.object(runmod, "ROOT", root), redirect_stdout(buf):
+            rc = runmod.cmd_relink(mock.Mock(write=False, strict=True))
+        out = buf.getvalue()
+        self.assertEqual(rc, 0)                 # 素材台账不是缺陷，strict 也不红
+        self.assertIn("素材台账", out)
+        self.assertIn("无源 0", out)
+
+    def test_deliverable_lost_is_a_known_state(self):
+        root = self._tree(tempfile.mkdtemp(), {
+            "bind": "ok",
+            "files": {"blend": "A/a.blend", "glb": "A/a.glb", "deliverable_lost": "2026-12-04"}})
+        buf = io.StringIO()
+        with mock.patch.object(runmod, "ROOT", root), redirect_stdout(buf):
+            rc = runmod.cmd_relink(mock.Mock(write=False, strict=True))
+        out = buf.getvalue()
+        self.assertEqual(rc, 0)
+        self.assertIn("成品已丢失", out)
+
+
 if __name__ == "__main__":
     from rigcheck_util import ensure_utf8_stdio
     ensure_utf8_stdio()

@@ -3064,6 +3064,14 @@ def cmd_relink(a) -> int:
         for tag, b, g in pairs:
             if not g or (dist / g).exists():
                 continue
+            # 素材台账（bind="-"）：只有参考图与生成源记录，从来没有绑定件，不参与重导判定
+            if str(d.get("bind")) in ("-", "na"):
+                rows.append((aj.parent.name, tag, "素材台账（无绑定件）", str(g)[-36:], g, b))
+                continue
+            # 成品已丢失（deliverable_lost）：账里主动登记过「件不在了」，不是新缺陷
+            if fs.get("deliverable_lost"):
+                rows.append((aj.parent.name, tag, "成品已丢失（已登记）", str(fs["deliverable_lost"]), g, b))
+                continue
             bp = dist / b if b else None
             ok = bool(bp and bp.exists())
             rows.append((aj.parent.name, tag, "可重导" if ok else "无源（blend 也缺）",
@@ -3076,7 +3084,11 @@ def cmd_relink(a) -> int:
     for name, tag, st, x, _g, _b in rows:
         print(f"{name:<22}{tag:<8}{st:<18}{x}")
     n_ok = sum(1 for r in rows if r[2] == "可重导")
-    print(f"\n共 {len(rows)} 处 glb 缺失：可重导 {n_ok} / 无源 {len(rows) - n_ok}")
+    n_mat = sum(1 for r in rows if r[2].startswith("素材"))
+    n_lost = sum(1 for r in rows if r[2].startswith("成品已丢失"))
+    n_src = len(rows) - n_ok - n_mat - n_lost
+    print(f"\n共 {len(rows)} 处 glb 不在盘：可重导 {n_ok} / 素材台账 {n_mat} / "
+          f"已丢失 {n_lost} / 无源 {n_src}")
     if a.write:
         outdir = Path(a.out_dir)
         if a.inplace:
