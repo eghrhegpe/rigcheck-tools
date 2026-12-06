@@ -2283,10 +2283,18 @@ if (apiOK) {
         <span style="color:var(--dim); font-size:10px">× ${groups[g].length} 份报告</span></div>
       ${groups[g].map(m => `<div class="irep" data-t="${encodeURIComponent(m.text.slice(0, 8000))}">
         <div class="ih">${m.name.replace(/^intake_?/, '').slice(0, 80)}
-          ${m.flags?.length ? `<span class="warn">⚠${m.flags.length}</span>` : '<span style="color:#7bd88f">✓</span>'}</div>
+          ${m.broken ? '<span class="warn">⚠ 读不出</span>'
+            : m.flags?.length ? `<span class="warn">⚠${m.flags.length}</span>`
+            : m.risk_source === 'fallback' ? '<span class="warn">⚠ 兜底</span>'
+            : '<span style="color:#7bd88f">✓</span>'}</div>
+        ${m.broken ? `<div style="color:#ff8c42">⚠ 报告读不出：${esc(m.broken)}——不是「没风险」</div>` : ''}
         ${(m.flags || []).map(w => `<span class="warn">${w.replace(/</g, '&lt;')}</span>`).join('<br>') || ''}
         ${(m.neutral || []).map(w => `<span style="color:var(--dim)">${w.replace(/</g, '&lt;')}</span>`).join('<br>') || ''}
-        ${!m.flags?.length && !m.neutral?.length ? '<span style="color:#7bd88f">无风险</span>' : ''}
+        ${!m.broken && !m.flags?.length && !m.neutral?.length
+          ? (m.risk_source === 'fallback'
+              ? '<span class="warn">⚠ 风险行按 ⚠ 前缀近似（intake_watch 不可用），可能少报——别当「无风险」</span>'
+              : '<span style="color:#7bd88f">无风险</span>')
+          : ''}
       </div>`).join('')}`).join('');
     $('intakeGrid').querySelectorAll('.irep').forEach(el => el.onclick = () => {
       if (!el.classList.contains('open')) { el.classList.add('open'); return; }  // 先展开，再点才全文到输出框

@@ -4734,6 +4734,63 @@ class TestPartmapBrokenReads(unittest.TestCase):
         self.assertFalse(pm["diffs"][0].get("broken"))
 
 
+
+class TestIntakeRowsHonesty(unittest.TestCase):
+    """进门报告：兜底算出来的风险行不许画成「无风险」（docs/1041）。"""
+
+    def setUp(self):
+        self._saved = dict(viewer_serve._INTAKE_CACHE)
+        viewer_serve._INTAKE_CACHE.clear()
+        self._sysmod = sys.modules.get("intake_watch", "ABSENT")
+
+    def tearDown(self):
+        viewer_serve._INTAKE_CACHE.clear()
+        viewer_serve._INTAKE_CACHE.update(self._saved)
+        if self._sysmod == "ABSENT":
+            sys.modules.pop("intake_watch", None)
+        else:
+            sys.modules["intake_watch"] = self._sysmod
+
+    def _rows(self, tmp, files):
+        for n, body in files.items():
+            p = Path(tmp, n)
+            if body is None:
+                p.mkdir()
+            else:
+                p.write_text(body, encoding="utf-8")
+        return viewer_serve._intake_rows(tmp)
+
+    def test_fallback_source_marked_and_not_cached(self):
+        sys.modules["intake_watch"] = None      # 令 `from intake_watch import risk_lines` 抛 ImportError
+        with tempfile.TemporaryDirectory() as tmp:
+            rows = self._rows(tmp, {"intake_a.txt": "intake 进门分析:/x/m.obj\n本报告无 ⚠ 行\n"})
+            self.assertEqual(rows[0]["risk_source"], "fallback")
+            self.assertEqual(rows[0]["flags"], [])
+            self.assertNotIn(str(Path(tmp, "intake_a.txt")), viewer_serve._INTAKE_CACHE,
+                             "兜底结果不许进缓存，导入修好后要能立刻重算")
+
+    def test_normal_source_cached(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rows = self._rows(tmp, {"intake_b.txt": "intake 进门分析:/x/m.obj\n"})
+            self.assertEqual(rows[0]["risk_source"], "intake_watch")
+            self.assertIn(str(Path(tmp, "intake_b.txt")), viewer_serve._INTAKE_CACHE)
+
+    def test_unreadable_report_leaves_broken_row(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rows = self._rows(tmp, {"intake_c.txt": None})   # 同名目录：open() 必抛 IsADirectoryError
+            self.assertEqual(len(rows), 1)
+            self.assertIn("broken", rows[0])
+            self.assertEqual(rows[0]["text"], "")
+
+    def test_cached_row_copied_not_shared(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self._rows(tmp, {"intake_d.txt": "intake 进门分析:/x/m.obj\n"})
+            r2 = viewer_serve._intake_rows(tmp)
+            r2[0]["flags"].append("污染")
+            r3 = viewer_serve._intake_rows(tmp)
+            self.assertNotIn("污染", r3[0]["flags"], "缓存里的 row 不许被调用方改掉")
+
+
 if __name__ == "__main__":
     import os as _os, sys as _sys
     _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉

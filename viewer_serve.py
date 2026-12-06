@@ -37,7 +37,7 @@ R13 轮（2026-11-30 查看器代码设计锐评落地）:
      （本机单用户威胁模型, 不再收紧路径白名单——绑定回环即边界）。
 """
 import slots
-import argparse, glob, json, os, subprocess, sys, re, time, threading, shutil, struct, hashlib, uuid
+import argparse, copy, glob, json, os, subprocess, sys, re, time, threading, shutil, struct, hashlib, uuid
 from collections import OrderedDict
 from datetime import date, datetime
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
@@ -853,6 +853,59 @@ def _status_asset(adir):
         return next((dict(a) for a in _STATUS_CACHE[1] if a.get("dir") == adir), None)
     except Exception:
         return None
+
+
+def _intake_rows(idir):
+    """进门报告行（原 /api/intake 内联，拆出来好单测）。
+
+    2026-12-06（docs/1041）之前：`risk_lines` 导入失败时退化成「只收以 ⚠ 开头的行」，
+    而 142/E1f 已把真风险行中性化改写过——报告体里根本没有 ⚠ 行，于是 **每份报告都显示
+    「✓ 无风险」**，看不出是兜底算的。现在兜底行带 `risk_source="fallback"`，前端据此
+    画「⚠ 正则兜底，可能少报」而不是绿勾；读不出的 txt 也留一行 `broken`，不许整页 500。
+    """
+    out = []
+    for fp in sorted(glob.glob(os.path.join(idir, "*.txt")),
+                     key=os.path.getmtime, reverse=True)[:80]:
+        mt, sz = os.path.getmtime(fp), os.path.getsize(fp)
+        # R14：txt 一份只写不改（跑一次进一份报告），mtime+size 命中即复用现算结果，
+        # 免每请求全文读 + risk_lines 正则（实测 ~6ms/请求，随报告数线性涨）。
+        c = _INTAKE_CACHE.get(fp)
+        if c and c[0] == mt and c[1] == sz:
+            # 深拷贝：dict(row) 只复制顶层，flags/neutral 两个 list 与缓存共用——
+            # 调用方 append 一次就把缓存污染了（本轮 TestIntakeRowsHonesty 抓到）。
+            out.append(copy.deepcopy(c[2]))
+            continue
+        try:
+            with open(fp, encoding="utf-8", errors="replace") as fh:
+                text = fh.read()
+        except OSError as e:
+            out.append({"name": os.path.basename(fp), "mtime": mt, "kb": sz // 1024,
+                        "flags": [], "neutral": [], "asset": None, "text": "",
+                        "broken": f"{type(e).__name__}: {e}"})
+            continue
+        # 142/E3：flags/neutral 以 risk_lines 对全文**现算**为准（E1f 中性化后，
+        # 历史报告的「⚠ 无 UV」不再原样上屏；txt 本体不动，分类读时统一）。
+        # asset=从首行源路径归属到资产目录（F7 台账按资产分组）；仓外路径→null。
+        flags, neutral = [], []
+        try:
+            from intake_watch import risk_lines
+            flags, neutral = risk_lines(text)
+            src_kind = "intake_watch"
+        except Exception as e:  # noqa: BLE001
+            flags = [l.strip() for l in text.splitlines() if l.strip().startswith("⚠")]
+            src_kind = "fallback"
+            print(f"[intake] {os.path.basename(fp)}：risk_lines 不可用（{type(e).__name__}: {e}）"
+                  "——按 ⚠ 前缀近似，可能少报", file=sys.stderr)
+        first = text.split("\n", 1)[0]
+        src = first.split("intake 进门分析:", 1)[-1].strip() if "intake 进门分析" in first else ""
+        asset = next((a for a in _asset_dir_names() if a and a in src.replace("\\", "/")), None)
+        row = {"name": os.path.basename(fp), "mtime": mt, "kb": sz // 1024,
+               "flags": sorted(set(flags)), "neutral": sorted(set(neutral)),
+               "asset": asset, "text": text, "risk_source": src_kind}
+        if src_kind == "intake_watch":      # 兜底结果不进缓存：导入修好后同份报告要能立刻重算
+            _INTAKE_CACHE[fp] = (mt, sz, copy.deepcopy(row))
+        out.append(row)
+    return out
 
 
 def _asset_dir_names():
@@ -2292,36 +2345,7 @@ class Handler(SimpleHTTPRequestHandler):
             qs = parse_qs(urlparse(self.path).query)
             return self._json(_asset_aux_json(qs.get("dir", [""])[0], qs.get("name", [""])[0]))
         if p == "/api/intake":
-            out = []
-            d = os.path.join(REPORTS, "intake")
-            for fp in sorted(glob.glob(os.path.join(d, "*.txt")),
-                             key=os.path.getmtime, reverse=True)[:80]:
-                mt, sz = os.path.getmtime(fp), os.path.getsize(fp)
-                # R14：txt 一份只写不改（跑一次进一份报告），mtime+size 命中即复用现算结果，
-                # 免每请求全文读 + risk_lines 正则（实测 ~6ms/请求，随报告数线性涨）。
-                c = _INTAKE_CACHE.get(fp)
-                if c and c[0] == mt and c[1] == sz:
-                    out.append(dict(c[2]))
-                    continue
-                text = open(fp, encoding="utf-8", errors="replace").read()
-                # 142/E3：flags/neutral 以 risk_lines 对全文**现算**为准（E1f 中性化后，
-                # 历史报告的「⚠ 无 UV」不再原样上屏；txt 本体不动，分类读时统一）。
-                # asset=从首行源路径归属到资产目录（F7 台账按资产分组）；仓外路径→null。
-                flags, neutral = [], []
-                try:
-                    from intake_watch import risk_lines
-                    flags, neutral = risk_lines(text)
-                except Exception:
-                    flags = [l.strip() for l in text.splitlines() if l.strip().startswith("⚠")]
-                first = text.split("\n", 1)[0]
-                src = first.split("intake 进门分析:", 1)[-1].strip() if "intake 进门分析" in first else ""
-                asset = next((a for a in _asset_dir_names() if a and a in src.replace("\\", "/")), None)
-                row = {"name": os.path.basename(fp), "mtime": mt, "kb": sz // 1024,
-                       "flags": sorted(set(flags)), "neutral": sorted(set(neutral)),
-                       "asset": asset, "text": text}
-                _INTAKE_CACHE[fp] = (mt, sz, row)
-                out.append(dict(row))
-            return self._json(out)
+            return self._json(_intake_rows(os.path.join(REPORTS, "intake")))
         return super().do_GET()
 
     def do_POST(self):
