@@ -41,7 +41,10 @@ with tempfile.TemporaryDirectory() as td:
     cloud1 = obj_facing.load_cloud(str(p), topo=topo)
     eq("cloud 带/不带 topo：点", cloud0[0].tolist(), cloud1[0].tolist())
     eq("cloud 带/不带 topo：面", cloud0[1], cloud1[1])
-    eq("cloud 带/不带 topo：读数", cloud0[2], cloud1[2])
+    m0, m1 = dict(cloud0[2]), dict(cloud1[2])
+    m0.pop("_comp_ids", None)
+    m1.pop("_comp_ids", None)
+    eq("cloud 带/不带 topo：读数", m0, m1)
 
 # 元信息同遍读取：vt/vn/mtllib 不能因 with_meta 少算或多算
 with tempfile.TemporaryDirectory() as td:

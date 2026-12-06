@@ -43,7 +43,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from rigcheck_util import ensure_utf8_stdio, load_obj_faces  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio, load_obj_faces, uf_find  # noqa: E402
 
 AXIS_NAME = {0: "X", 1: "Y", 2: "Z"}
 IOU_OK = 0.55          # 镜像体素 IoU 峰值：轴可信度 HIGH 线（阈值来自 docs/184 实测表）
@@ -72,16 +72,23 @@ def _cloud_from_topo(topo):
     for i in range(1, nv + 1):
         if remap[i] == i:
             reps[i] = len(reps)
-    P = np.empty((len(reps), 3), dtype=np.float64)
-    for i, j in enumerate(sorted(reps)):
+    ordered = sorted(reps)
+    P = np.empty((len(ordered), 3), dtype=np.float64)
+    root_ids = {}
+    ids = np.empty(len(ordered), dtype=np.int64)
+    for i, j in enumerate(ordered):
         P[i] = coords[j - 1]
+        root = uf_find(topo.wparent, j)
+        ids[i] = root_ids.setdefault(root, len(root_ids))
     wf = []
     for idx in topo.faces:
         row = [reps[remap[v]] for v in idx]
         if len(set(row)) == len(row):          # 退化面（焊接后自交）不进拓扑
             wf.append(row)
+    # _comp_ids 私有缓存：load_cloud 的第 3 项会并入对外 cloud 读数，analyze 会先摘掉。
     return P, wf, {"raw_nv": nv, "weld_nv": len(reps), "faces": len(wf),
-                   "faces_dropped": len(topo.faces) - len(wf)}
+                   "faces_dropped": len(topo.faces) - len(wf),
+                   "_comp_ids": (ids, len(root_ids))}
 
 
 def load_cloud(path, weld=True, topo=None):
@@ -172,7 +179,7 @@ def _comp_ids(P, faces):
     return components(len(P), edges)
 
 
-def stray_mask(P, faces, size_pct=0.5, dist_factor=0.6):
+def stray_mask(P, faces, size_pct=0.5, dist_factor=0.6, comp_ids=None):
     """返回 (keep 全长度 bool, 读数)：剔掉「又小又远」的碎屑壳，保留贴在身上的小壳。
 
     为什么不用最大壳（2026-12-01 实测推翻自己）：和服/长发件焊后仍只有 42 块，
@@ -180,7 +187,7 @@ def stray_mask(P, faces, size_pct=0.5, dist_factor=0.6):
     身高读成 0.54~0.64m、矢状面拟合废掉。人物件的正确口径是「整件减去飞出去的小碎片」。
     返回 mask 而不是子数组：面索引必须继续指向原始顶点表（joint_loops 靠它数环）。
     """
-    ids, ncomp = _comp_ids(P, faces)
+    ids, ncomp = comp_ids if comp_ids is not None else _comp_ids(P, faces)
     counts = np.bincount(ids, minlength=ncomp)
     cen = np.zeros((ncomp, 3))
     for d in range(3):
@@ -404,20 +411,20 @@ def decide(P, up, hor, H, fit, cues):
     }
 
 
-def _body_mask(P, faces, mode):
+def _body_mask(P, faces, mode, comp_ids=None):
     """mode: strays（默认，剔离群碎屑）| main_shell（单体件）| all（整云）。返回 (keep, 读数)。"""
     if mode == "all" or not faces:
         return np.ones(len(P), dtype=bool), {"comps": 0, "mode": "all", "stray_comps": 0,
                                              "stray_pts": 0, "pts_kept_pct": 100.0, "main_pct": 100.0}
     if mode == "main_shell":
-        ids, ncomp = _comp_ids(P, faces)
+        ids, ncomp = comp_ids if comp_ids is not None else _comp_ids(P, faces)
         counts = np.bincount(ids)
         big = int(np.argmax(counts))
         return (ids == big), {"comps": int(ncomp), "mode": "main_shell", "stray_comps": 0,
                               "stray_pts": int((ids != big).sum()),
                               "pts_kept_pct": round(100.0 * counts[big] / max(1, len(P)), 1),
                               "main_pct": round(100.0 * counts[big] / max(1, len(P)), 1)}
-    keep, st = stray_mask(P, faces)
+    keep, st = stray_mask(P, faces, comp_ids=comp_ids)
     return keep, dict(st, mode="strays", main_pct=100.0)
 
 
@@ -440,6 +447,8 @@ def analyze(path, in_blender=False, mode="strays", render_dir=None, tag=None, cl
     try:
         P_all, faces, weld = cloud if cloud is not None else (
             load_glb_cloud(path) if is_glb else load_cloud(path))
+        weld = dict(weld)
+        _comp_ids = weld.pop("_comp_ids", None)
     except Exception as e:
         # 2026-12-06（docs/1043）：读不出 = **没判**，不是「判了但朝向不合格」。
         # 拆前统一走 ok=False → rc=1（跑过有违规），聚合层会把「文件坏了」写成「朝向往负」。
@@ -450,7 +459,7 @@ def analyze(path, in_blender=False, mode="strays", render_dir=None, tag=None, cl
         # 「解析成功但一个顶点都没有」= 不像模型文件（空工件 / 写坏了），按没判处理。
         return {"ok": False, "refused": True,
                 "reason": f"文件里没有顶点（{os.path.basename(path)}，解析出 0 点）——这不是一件模型"}
-    keep, shells = _body_mask(P_all, faces, mode)
+    keep, shells = _body_mask(P_all, faces, mode, comp_ids=_comp_ids)
     P = P_all[keep]
     if len(P) < 500:
         return {"ok": False, "reason": f"本体点太少（{len(P)}，剔屑后占 {shells.get('pts_kept_pct')}%）"}

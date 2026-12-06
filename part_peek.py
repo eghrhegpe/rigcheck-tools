@@ -142,16 +142,20 @@ def analyze(path, vertex_maps=False, topo=None, with_bowtie=True):
     with_bowtie=False：不跑逐顶点蝴蝶结读数（nm_verts 置 None）。s3gate 不消费该字段，
     只为省掉 0.3s；单独跑 part_peek 仍默认 True，输出不变。
     """
+    identity = topo is not None and topo.weld_nv == topo.nv
     if topo is not None:
         nv = topo.nv
         faces = topo.faces
         remap = topo.remap
         wf = topo.wf
-        xs = [c[0] for c in topo.coords]
-        ys = [c[1] for c in topo.coords]
-        zs = [c[2] for c in topo.coords]
+        coords = topo.coords
+        if not identity:
+            xs = [c[0] for c in coords]
+            ys = [c[1] for c in coords]
+            zs = [c[2] for c in coords]
     else:
         nv, (xs, ys, zs), faces = load_mesh(path)
+        coords = list(zip(xs, ys, zs))
         # 焊接映射：0.1mm 网格量化（公共版 weld_remap，R17-F5——与 obj_peek 同源同口径）
         remap = weld_remap(xs, ys, zs)
         wf = [[remap[v] for v in idx] for idx in faces]
@@ -163,7 +167,6 @@ def analyze(path, vertex_maps=False, topo=None, with_bowtie=True):
     # （拆件摆太近）。存量实测 99.8% 的蝴蝶结是同一块壳对自己折（docs/712 §落地四）。
     # 焊后无重合顶点时，零容差壳不可能再合并任何东西：face_shell 直接取焊后连通块根，
     # 省掉整轮坐标键字典 + 面-壳表（丛雨 26,710 顶点这类件实测约 0.1s）。
-    identity = topo is not None and topo.weld_nv == topo.nv
     if identity:
         face_shell = [0] + [uf_find(topo.wparent, idx[0]) for idx in faces]
     else:
@@ -210,13 +213,13 @@ def analyze(path, vertex_maps=False, topo=None, with_bowtie=True):
     comp_bedge = defaultdict(set)
     comp_flist = defaultdict(list)   # 件内面索引元组（算非流形顶点用，docs/712 §落地二）
     vol = topo.weld_vol if topo is not None else defaultdict(float)
-    coords = list(zip(xs, ys, zs))
     for _fi, idx in enumerate(wf, 1):
         root = uf_find(parent, idx[0])
         comp_faces[root] += 1
         comp_shells[root].add(face_shell[_fi])
         comp_verts[root].update(idx)
-        comp_flist[root].append(tuple(idx))
+        if with_bowtie:
+            comp_flist[root].append(tuple(idx))
         for k in range(len(idx)):
             a, b = idx[k], idx[(k + 1) % len(idx)]
             ek = (a, b) if a < b else (b, a)
