@@ -10,7 +10,9 @@ const CSS = `
 .uv-3d-card { margin:10px 0 12px; border:1px solid var(--line); border-radius:8px; overflow:hidden; background:#0d141d; }
 /* 12-06：宽屏把「3D 判读」与「三问数据」并排，数据不再被 3D 卡压到首屏以下；窄屏仍单列。 */
 .uv-read-split { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(360px,.85fr);
-  gap:14px; align-items:start; }
+  gap:14px; align-items:stretch; }
+.uv-read-split .uv-3d-card { display:flex; flex-direction:column; }
+.uv-read-split .uv-3d-card .uv-3d-wrap { flex:1 1 auto; min-height:300px; height:auto; }
 .uv-read-data { min-width:0; }
 .uv-read-data .uv-q:first-child { margin-top:0; }
 @media (max-width:1200px) { .uv-read-split { grid-template-columns:1fr; } }
