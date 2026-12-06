@@ -88,3 +88,16 @@ class Gradient(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Rigid(unittest.TestCase):
+    def test_parse(self):
+        self.assertEqual(ws.rigid_map("a=DEF-x,b=DEF-y"),
+                         [("a", "DEF-x"), ("b", "DEF-y")])
+
+    def test_empty(self):
+        self.assertEqual(ws.rigid_map(""), [])
+        self.assertEqual(ws.rigid_map(None), [])
+
+    def test_skips_junk(self):
+        self.assertEqual(ws.rigid_map("a=DEF-x,,=bad,b="), [("a", "DEF-x")])

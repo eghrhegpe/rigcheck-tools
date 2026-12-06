@@ -55,6 +55,19 @@ def adjacency(n, edges):
     return adj
 
 
+def rigid_map(spec):
+    """`"arm_L_02=DEF-upper_arm.L,arm_R_02=DEF-upper_arm.R"` → [("arm_L_02","DEF-upper_arm.L"), ...]"""
+    out = []
+    for item in str(spec or "").split(","):
+        item = item.strip()
+        if not item or "=" not in item:
+            continue
+        piece, bone = item.split("=", 1)
+        if piece.strip() and bone.strip():
+            out.append((piece.strip(), bone.strip()))
+    return out
+
+
 def grade_factor(dist, radius, fac, grade=True):
     """减权系数：中心（dist=0）取满 `fac`，到 `radius` 边界时回到 1.0（smoothstep 过渡）。
 
@@ -125,6 +138,25 @@ def write_weights(ob, w):
 
 def main(argv=None) -> int:
     o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
+    rigid = rigid_map(o.get("rigid", ""))
+    for piece, bone in rigid:
+        ob = bpy.data.objects.get(piece)
+        if ob is None:
+            print("× 找不到件 %s" % piece, file=sys.stderr)
+            return 2
+        if bone not in [g.name for g in ob.vertex_groups]:
+            ob.vertex_groups.new(name=bone)
+        for vg in list(ob.vertex_groups):
+            if vg.name != bone:
+                ob.vertex_groups.remove(vg)
+        ob.vertex_groups[bone].add(range(len(ob.data.vertices)), 1.0, "REPLACE")
+        print("RIGID %-14s → %s（%d 顶点，单骨 1.0）" % (piece, bone, len(ob.data.vertices)))
+    if rigid and not o.get("piece"):
+        if o.get("out"):
+            bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(str(o["out"])))
+            print("SAVE %s" % o["out"])
+        return 0
+
     pieces = [x for x in str(o.get("piece", "cloth_top_03")).split(",") if x]
     for p in pieces:
         if p not in bpy.data.objects:
