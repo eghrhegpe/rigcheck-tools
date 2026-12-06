@@ -29,7 +29,7 @@ from mathutils import Euler, Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from riglib import clear_pose, edge_lengths, mesh_children, neutralize_double_deform, sample_world  # noqa: E402  （mesh_children 曾四处逐字重复，收敛 riglib）
 from rigcheck_util import (argv_after_ddash, deform_verdict, gate_mm as _gate_mm,  # noqa: E402  （R9-F6：闸门口径唯一实现）
-                        repo_rel, strain_stats)
+                        repo_rel, strain_stats, weighted_quantile)
 
 CORE = ("upperarm", "forearm", "hand", "thigh", "shin", "foot", "toe",
         "spine", "chest", "neck", "head", "hips")
@@ -143,7 +143,47 @@ def match_exact_bones(arm, names, deform_only=True):
 LONG_EDGE_MM = 20.0
 
 
-def measure_pose(meshes, dg, rest, rest_len, gate_mm):
+def area_edge_weights(meshes, dg):
+    """每条边代表的表面面积（两端顶点各得相邻面面积的 1/3，边取两端均值）。
+
+    为什么需要：按边计数时碎拓扑（蕾丝/发丝/裙边）天然边多，p99 被它们主导；
+    按面积加权后 p99 才是"多大比例的表面被拉过头"。
+    """
+    out = {}
+    for ob in meshes:
+        oe = ob.evaluated_get(dg)
+        me = oe.to_mesh()
+        try:
+            n = len(me.vertices)
+            if not n or not len(me.edges):
+                continue
+            co = np.empty(n * 3, dtype=np.float64)
+            me.vertices.foreach_get("co", co)
+            co = co.reshape(-1, 3)
+            M = np.array(oe.matrix_world)
+            co = co @ M[:3, :3].T + M[:3, 3]
+            acc = np.zeros(n)
+            for p in me.polygons:
+                vi = list(p.vertices)
+                if len(vi) < 3:
+                    continue
+                p0 = co[vi[0]]
+                a = 0.0
+                for k in range(1, len(vi) - 1):
+                    a += float(np.linalg.norm(np.cross(co[vi[k]] - p0, co[vi[k + 1]] - p0))) * 0.5
+                share = a / len(vi)
+                for x in vi:
+                    acc[x] += share
+            ne = np.empty(len(me.edges) * 2, dtype=np.int64)
+            me.edges.foreach_get("vertices", ne)
+            e = ne.reshape(-1, 2)
+            out[ob.name] = (acc[e[:, 0]] + acc[e[:, 1]]) * 0.5
+        finally:
+            oe.to_mesh_clear()
+    return out
+
+
+def measure_pose(meshes, dg, rest, rest_len, gate_mm, edge_w=None):
     """量当前姿态相对 rest 的边长增量。返回 dict(max_mm/p99_mm/gt_edge/gt_2x/max_strain/p99_strain
     + verdict/verdict_reason + 超线边归因)。
 
@@ -162,8 +202,10 @@ def measure_pose(meshes, dg, rest, rest_len, gate_mm):
     gt = 0
     gt2 = 0
     p99 = 0.0
+    p99_w = 0.0
     max_strain = 0.0
     p99_strain = 0.0
+    p99_strain_w = 0.0
     over_by_obj = {}
     over_long = 0
     over_short = 0
@@ -189,11 +231,18 @@ def measure_pose(meshes, dg, rest, rest_len, gate_mm):
             ms, ps = strain_stats(d, rest_len[name] * 1000.0)
             max_strain = max(max_strain, ms)
             p99_strain = max(p99_strain, ps)
+            if edge_w and name in edge_w and len(edge_w[name]) == d.size:
+                p99_w = max(p99_w, weighted_quantile(d, edge_w[name], 0.99))
+                st = d / np.maximum(rest_len[name] * 1000.0, 5.0)
+                p99_strain_w = max(p99_strain_w, weighted_quantile(st, edge_w[name], 0.99))
     verdict, why = deform_verdict(max_mm, p99, gate_mm)
+    verdict_w, why_w = deform_verdict(max_mm, p99_w, gate_mm) if p99_w else (verdict, why)
     return {
         "max_mm": round(max_mm, 2), "p99_mm": round(p99, 2),
         "gt_edge": gt, "gt_2x": gt2,
         "max_strain": round(max_strain, 3), "p99_strain": round(p99_strain, 3),
+        "p99_mm_w": round(p99_w, 2), "p99_strain_w": round(p99_strain_w, 3),
+        "verdict_w": verdict_w, "verdict_reason_w": why_w,
         "verdict": verdict, "verdict_reason": why,
         "over_by_obj": over_by_obj, "over_long": over_long, "over_short": over_short,
         "over_rest_median_mm": (round(float(np.median(np.concatenate(over_rest))), 1)
@@ -300,6 +349,7 @@ def main():
     dg = bpy.context.evaluated_depsgraph_get()
     rest = sample_world(meshes, dg)
     rest_len = {k: edge_lengths(v[0], v[1]) for k, v in rest.items()}
+    edge_w = area_edge_weights(meshes, dg)
     lo, hi = rest_bbox(rest)
     # Blender 场景里 Z 向上（glTF 导出时才转 Y-up），所以量 Z 跨度
     height = float(hi[2] - lo[2])
@@ -335,7 +385,7 @@ def main():
                     blocked.append({"bone": b.name, "axis": aname, "deg": args.deg * sign})
                     continue
                 dg = bpy.context.evaluated_depsgraph_get()
-                m = measure_pose(meshes, dg, rest, rest_len, gate_mm)
+                m = measure_pose(meshes, dg, rest, rest_len, gate_mm, edge_w)
                 results.append({
                     "bone": b.name, "axis": aname, "deg": args.deg * sign,
                     **m,
@@ -380,7 +430,7 @@ def main():
                         stuck = True
                         break
                     dg = bpy.context.evaluated_depsgraph_get()
-                    m = measure_pose(meshes, dg, rest, rest_len, gate_mm)
+                    m = measure_pose(meshes, dg, rest, rest_len, gate_mm, edge_w)
                     pose_results.append({
                         "pose": pname, "bones": pose_bones, "axis": aname,
                         "deg": args.deg * sign, **m,

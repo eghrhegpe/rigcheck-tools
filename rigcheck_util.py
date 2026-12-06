@@ -655,6 +655,30 @@ def strain_stats(delta_mm, rest_mm):
     return float(s.max()), float(np.quantile(s, 0.99))
 
 
+def weighted_quantile(values, weights, q):
+    """面积加权分位数：weights 为样本覆盖的面积（任意非负权等同处理）。
+
+    为什么要加权：按边计数时 54,050 条边等权，蕾丝/发丝这类碎拓扑天然贡献更多边，
+    p99 会被它们带偏；改成"每条边代表多少面积"后，p99 回答的是"多大比例的表面被拉过头"。
+    空样本返回 0.0（与本文件 strain_stats 口径一致，不抛）。
+    """
+    import numpy as np
+    v = np.asarray(values, dtype=np.float64).ravel()
+    w = np.asarray(weights, dtype=np.float64).ravel()
+    if v.size == 0 or v.shape != w.shape:
+        return 0.0
+    keep = w > 0
+    v, w = v[keep], w[keep]
+    if v.size == 0:
+        return 0.0
+    order = np.argsort(v, kind="stable")
+    v, w = v[order], w[order]
+    cw = np.cumsum(w)
+    cw /= cw[-1]
+    i = int(np.searchsorted(cw, q))
+    return float(v[min(i, v.size - 1)])
+
+
 def keep_posed_positions(poses_out, limit, build):
     """给「最坏前 limit 条」挂变形位置快照，其余剥掉；返回实际挂上的条数（R38-F52）。
 
