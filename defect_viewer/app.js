@@ -590,9 +590,13 @@ function setVMode(mode, quiet = false) {
     r.checked = on;
     r.closest('label')?.classList.toggle('on', on);
   });
-  // P0：UV 就地 3D 的两个模式按钮与变体页 vModes 同步高亮（同一 vMode，不能两处状态分叉）
-  $('uv3dClay')?.classList.toggle('on', mode === 'clay');
-  $('uv3dDensity')?.classList.toggle('on', mode === 'uvdensity');
+  // P0：UV 就地 3D 的模式组与变体页 vModes 同步（同一 vMode，不能两处状态分叉）；
+  // 12-06：从两个 button 收成原生 radio，键盘方向键与白模/形变同语义。
+  document.querySelectorAll('input[name="uv3dMode"]').forEach(r => {
+    const on = r.value === mode;
+    r.checked = on;
+    r.closest('label')?.classList.toggle('on', on);
+  });
   applySurface();
   renderVariantGuide();
   if (!quiet) syncUrl();
@@ -4028,10 +4032,10 @@ pageTabs.wire();      // 12-04：标题栏页内 tab 方向键漫游（素材页
 /* P0：UV 就地 3D 的工具条按钮。关闭必须走 releaseViewport()（按 borrower 归还），
    不能直接 display:none——那会让活渲染器留在隐藏宿主里空转。 */
 (function wireUV3DControls() {
-  const close = $('uv3dClose'), clay = $('uv3dClay'), dens = $('uv3dDensity');
+  const close = $('uv3dClose');
   if (close) close.onclick = () => { releaseViewport(); requestAnimationFrame(resize); };
-  if (clay) clay.onclick = () => setVMode('clay');
-  if (dens) dens.onclick = () => setVMode('uvdensity');
+  // radio 的 onchange 负责点击/方向键；不再给 label 挂 onclick，避免同一次点击走两遍 setVMode
+  document.querySelectorAll('input[name="uv3dMode"]').forEach(r => r.onchange = () => setVMode(r.value));
   const aClose = $('uvArea3dClose');
   if (aClose) aClose.onclick = () => { releaseViewport(); requestAnimationFrame(resize); };
   for (const [id, view] of [['uvAreaFront', 'front'], ['uvAreaSide', 'side'], ['uvAreaTop', 'top']]) {

@@ -829,6 +829,15 @@
   .uv3d-bar button:hover { border-color:#49b7d1; color:var(--tx); }
   .uv3d-bar button:focus-visible { outline:2px solid #49b7d1; outline-offset:2px; }
   .uv3d-bar button.on { color:#7fd6a5; border-color:#2b6b4f; }
+  /* 12-06：UV 就地 3D 的模式组，与白模/形变同为原生 radio；样式保持工具条小胶囊 */
+  .uv3d-modes { display:inline-flex; align-items:center; gap:4px; }
+  .uv3d-modes input { position:absolute; opacity:0; width:1px; height:1px; margin:-1px; }
+  .uv3d-modes label { display:inline-flex; align-items:center; font:inherit; font-size:10px;
+    padding:3px 9px; border-radius:6px; cursor:pointer; background:var(--panel-2);
+    border:1px solid var(--line); color:var(--muted); }
+  .uv3d-modes label:hover { border-color:#49b7d1; color:var(--tx); }
+  .uv3d-modes label:focus-within { outline:2px solid #49b7d1; outline-offset:2px; }
+  .uv3d-modes label.on { color:#7fd6a5; border-color:#2b6b4f; }
   .uv3d-host #viewport { flex:1; min-height:0; }
   /* 源选版：OBJ 生成源 UV 读数（判读页滤掉的那批，2026-12-04 补全） */
   .uv-objsrc { margin-top:14px; padding-top:10px; border-top:1px solid var(--line); }

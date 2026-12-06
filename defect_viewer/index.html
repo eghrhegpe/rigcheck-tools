@@ -299,8 +299,12 @@ window.addEventListener("error", function (ev) {
             <div class="uv3d-bar">
               <b id="uv3dName">—</b><span id="uv3dMeta" class="uv3d-meta"></span>
               <span class="uv3d-spacer"></span>
-              <button type="button" id="uv3dClay" data-testid="vw-uv-3d-clay" title="切素模看几何">素模</button>
-              <button type="button" id="uv3dDensity" data-testid="vw-uv-3d-density" title="切 UV 密度热力图（与 2D 岛联动）">UV 密度</button>
+              <span class="uv3d-modes" role="radiogroup" aria-label="UV 判读 3D 模式">
+                <label id="uv3dClay" data-testid="vw-uv-3d-clay" title="切素模看几何">
+                  <input type="radio" name="uv3dMode" value="clay"><span>素模</span></label>
+                <label id="uv3dDensity" data-testid="vw-uv-3d-density" title="切 UV 密度热力图（与 2D 岛联动）">
+                  <input type="radio" name="uv3dMode" value="uvdensity"><span>UV 密度</span></label>
+              </span>
               <button type="button" id="uv3dClose" data-testid="vw-uv-3d-close" title="收起 3D，把单例视口还回形变页">收起 ✕</button>
             </div>
             <!-- #viewport 借来时插在本容器内 -->
