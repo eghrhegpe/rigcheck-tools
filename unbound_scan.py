@@ -79,10 +79,28 @@ def scan_file(path: str) -> list[tuple[int, str, str]]:
     if any(isinstance(n, ast.ImportFrom) and any(al.name == "*" for al in n.names) for n in ast.walk(tree)):
         return []          # 有 star import → 名字空间不可静态判定，整文件跳过
     bound = bound_names(tree) | BUILTIN
+    # `from __future__ import annotations` 时注解不求值，注解里的未绑定名不会 NameError
+    # （2026-12-06 实测假红：mesh_topology.py 的 `str | Path` 依赖同文件 future 导入，Path 未 import）
+    ann_only = set()
+    if any(isinstance(n, ast.ImportFrom) and n.module == "__future__"
+           and any(a.name == "annotations" for a in n.names) for n in ast.walk(tree)):
+        ann = []
+        for n in ast.walk(tree):
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                a = n.args
+                for arg in [*a.posonlyargs, *a.args, *a.kwonlyargs, a.vararg, a.kwarg]:
+                    if arg is not None and arg.annotation is not None:
+                        ann.append(arg.annotation)
+                if n.returns is not None:
+                    ann.append(n.returns)
+            elif isinstance(n, ast.AnnAssign) and n.annotation is not None:
+                ann.append(n.annotation)
+        for node in ann:
+            ann_only |= {id(x) for x in ast.walk(node)}
     hits = []
     seen = set()
     for n in ast.walk(tree):
-        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id not in bound:
+        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id not in bound and id(n) not in ann_only:
             if (n.lineno, n.id) in seen:     # 同一行读两次（`fr[0]`/`fr[1]`）只报一条
                 continue
             seen.add((n.lineno, n.id))

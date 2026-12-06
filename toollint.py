@@ -435,6 +435,9 @@ NONGBK = "✓⚠→❌✅✗"
 BPY_RE = re.compile(r"^\s*(import .*\bbpy\b|from mathutils)", re.M)
 
 
+PRINT_RE = re.compile(r"\b(?:print|sys\.stdout\.write)\s*\((?:[^()]|\([^()]*\))*\)", re.S)
+
+
 def check_stdio_guard(here: Path):
     """纯 Python 直跑件（有 `__main__` 入口）打印 GBK 之外的符号 → 必须兜底 stdout 编码。
 
@@ -451,6 +454,10 @@ def check_stdio_guard(here: Path):
         # 讲这条规则的模块（toollint_rules.py 的 docstring 引用了 `if __name__ == "__main__":`）
         # 会被子串判据误判成直跑件（R38 新规则接入时实测）。
         if not re.search(r"(?m)^if\s+__name__\s*==", t) or not any(c in t for c in NONGBK):
+            continue
+        # 只认**真的打印出去**的 GBK 外字符：注释/断言里的 →×✓ 不会进 stdout
+        # （2026-12-06 假红：test_clav_yoke.py 的注释写「z=0.70 切一刀 → 24.98×」被当成直跑打印）
+        if not any(c in m.group(0) for m in PRINT_RE.finditer(t) for c in NONGBK):
             continue
         if BPY_RE.search(t):
             continue
