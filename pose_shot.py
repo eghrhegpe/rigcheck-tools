@@ -4,6 +4,7 @@
     blender -b asset.blend -P pose_shot.py -- --outdir /abs/dir --tag hair \
         --poses "head:y:30;DEF-hair_long_L_01_02:x:25+DEF-hair_long_R_01_02:x:25" \
         [--views side,front] [--close hair_long,head] [--res 560x820] \
+        [--heat --heat-thresh 5 [--heat-max 120]] \
         [--color "hair_long:0.95,0.45,0.15"]
 
 为什么有（2026-12-06 丛雨长发挂链时缺）：
@@ -20,10 +21,12 @@
   - 只读：不改权重、不存 blend、不动 action。
   - `--poses` 用 `;` 分状态、`+` 拼多骨、`骨:轴:度`（轴只认 x/y/z）。
 """
+import json
 import os
 import sys
 
 import bpy
+import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import riglib  # noqa: E402
@@ -39,6 +42,20 @@ VIEWS = {
 }
 DEF_COLORS = {"hair_long": (0.95, 0.45, 0.15, 1.0), "head": (0.25, 0.55, 0.95, 1.0)}
 
+# 位移热力的色带（0→1）：深蓝 · 青 · 黄 · 红。低于阈值的一律压成灰，让「哪块超线」一眼可见。
+_HEAT_STOPS = [(0.00, (0.10, 0.16, 0.35)), (0.33, (0.10, 0.60, 0.75)),
+               (0.66, (0.95, 0.80, 0.20)), (1.00, (0.85, 0.12, 0.08))]
+_GRAY = (0.45, 0.45, 0.48)
+
+
+def _heat_rgb(t):
+    t = float(np.clip(t, 0.0, 1.0))
+    for (a, ca), (b, cb) in zip(_HEAT_STOPS, _HEAT_STOPS[1:]):
+        if t <= b:
+            k = 0.0 if b == a else (t - a) / (b - a)
+            return tuple(ca[i] + (cb[i] - ca[i]) * k for i in range(3))
+    return _HEAT_STOPS[-1][1]
+
 
 def _rgb(s):
     v = [float(x) for x in s.split(",")]
@@ -52,6 +69,89 @@ def _state_name(expr: str, i: int) -> str:
         return f"{bone.split('-')[-1]}_{axis.strip()}{deg.strip()}".replace(".", "_")
     return f"multi{i}"
 
+
+
+def _eval_coords(objs):
+    """评估后网格的世界坐标（应用了 armature 形变），逐件存成 (name, (nv,3) float32)。"""
+    dg = bpy.context.evaluated_depsgraph_get()
+    out = []
+    for ob in objs:
+        ev = ob.evaluated_get(dg)
+        me = ev.to_mesh()
+        n = len(me.vertices)
+        co = np.empty(n * 3, dtype=np.float32)
+        me.vertices.foreach_get("co", co)
+        co = co.reshape(n, 3)
+        mw = np.array(ev.matrix_world, dtype=np.float32)
+        co = co @ mw[:3, :3].T + mw[:3, 3]
+        ev.to_mesh_clear()
+        out.append((ob.name, co))
+    return out
+
+
+def _paint_heat(objs, rest, thresh=None, fixed_max=None):
+    """逐顶点位移 → 顶点色。返回每件 max/p95（mm），用于终端读数与 json。"""
+    cur = _eval_coords(objs)
+    per = {}
+    for (name, co), ob in zip(cur, objs):
+        base = rest.get(name)
+        if base is None or base.shape != co.shape:
+            continue
+        d = np.linalg.norm(co - base, axis=1) * 1000.0
+        per[ob.name] = d
+    allmax = max((float(v.max()) for v in per.values()), default=0.0)
+    span = fixed_max or allmax or (thresh or 1e-6)
+    for ob in objs:
+        d = per.get(ob.name)
+        if d is None:
+            continue
+        col = np.empty((len(d), 4), dtype=np.float32)
+        if thresh:
+            col[:, :3] = _GRAY
+            hot = np.nonzero(d >= thresh)[0]
+            if len(hot):
+                t = np.clip((d[hot] - thresh) / max(1e-6, span - thresh), 0.0, 1.0)
+                for i, tv in zip(hot, t):
+                    col[i, :3] = _heat_rgb(0.30 + 0.70 * tv)
+        else:
+            t = np.clip(d / span, 0.0, 1.0)
+            for i, tv in enumerate(t):
+                col[i, :3] = _heat_rgb(tv)
+        col[:, 3] = 1.0
+        me = ob.data
+        attr = me.color_attributes.get("heat")
+        if attr is None:
+            attr = me.color_attributes.new(name="heat", type="FLOAT_COLOR", domain="POINT")
+        attr.data.foreach_set("color", col.ravel())
+        me.color_attributes.active_color = attr
+    stats = {k: {"max": round(float(v.max()), 2),
+                 "p95": round(float(np.percentile(v, 95)), 2),
+                 "n_gt": None} for k, v in per.items()}
+    if thresh:
+        for k, v in per.items():
+            stats[k]["n_gt"] = int((v >= thresh).sum())
+    return stats, allmax
+
+
+def _text(cam, body, size, x, y, mat, align="LEFT"):
+    """相机子物体贴字（默认字体只吃 ASCII，所以标签用英文/数字）。"""
+    cu = bpy.data.curves.new(type="FONT", name="LBL")
+    cu.body = body
+    cu.size = size
+    cu.align_x = align
+    cu.materials.append(mat)
+    ob = bpy.data.objects.new("LBL", cu)
+    bpy.context.scene.collection.objects.link(ob)
+    ob.parent = cam
+    ob.location = (x, y, -2.0)
+    return ob
+
+
+def _flat_mat(rgb):
+    m = bpy.data.materials.new("LBLMAT")
+    m.diffuse_color = (*rgb, 1.0)
+    m.use_nodes = False
+    return m
 
 def main(argv=None) -> int:
     o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
@@ -70,6 +170,10 @@ def main(argv=None) -> int:
         k, v = o["color"].split(":")
         colors[k.strip()] = _rgb(v)
 
+    heat = bool(o.get("heat"))
+    thresh = float(o["heat_thresh"]) if o.get("heat_thresh") else None
+    fixed_max = float(o["heat_max"]) if o.get("heat_max") else None
+
     arm = riglib.pick_armature()
     meshes = riglib.mesh_children(arm) if arm else []
     if arm is None or not meshes:
@@ -81,7 +185,7 @@ def main(argv=None) -> int:
         ob.color = colors[key] if key else (0.82, 0.82, 0.85, 1.0)
     sc.render.engine = "BLENDER_WORKBENCH"
     sc.display.shading.light = "STUDIO"
-    sc.display.shading.color_type = "OBJECT"
+    sc.display.shading.color_type = "VERTEX" if heat else "OBJECT"
     sc.display.shading.show_cavity = True
     sc.display.shading.background_type = "VIEWPORT"
     sc.display.shading.background_color = (1.0, 1.0, 1.0)
@@ -105,12 +209,33 @@ def main(argv=None) -> int:
             pb.matrix_basis.identity()
         flush()
 
+    _exprs_raw = [e.strip() for e in (o.get("poses") or "").split(";") if e.strip()]
+    # 摆 `*_fk.*` 控件前必须切 FK，否则 DEF 由 IK 链驱动、摆 FK 一点形变都没有（实测 0.0 mm）
+    if any("_fk" in e for e in _exprs_raw) or o.get("fk"):
+        try:
+            riglib.fk_mode(arm)
+            flush()
+            print("FK 模式已切（IK_FK 全 0）")
+        except Exception as e:
+            print(f"WARN fk_mode 跳过：{e}", file=sys.stderr)
+
+    iso = o.get("isolate")
+    if iso:
+        prefs = tuple(p.strip() for p in iso.split(",") if p.strip())
+        keep = [m for m in meshes if m.name.startswith(prefs)]
+        if keep:
+            for m in meshes:
+                m.hide_render = m not in keep
+            meshes = keep
+            print(f"ISOLATE {len(keep)} 件：" + ", ".join(m.name for m in keep[:6]))
+
     close = o.get("close")
     frame_objs = meshes
     if close:
         prefs = tuple(p.strip() for p in close.split(",") if p.strip())
         frame_objs = [m for m in meshes if m.name.startswith(prefs)] or meshes
     clear()
+    rest = dict(_eval_coords(meshes)) if heat else {}
     lo, hi = riglib.depsgraph_bbox(frame_objs, bpy.context.evaluated_depsgraph_get())
     center = (lo + hi) / 2.0
     cam_data.ortho_scale = max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) * 1.06
@@ -138,43 +263,74 @@ def main(argv=None) -> int:
             cam.rotation_euler = (1.5707963, 0.0, 1.5707963 if sign > 0 else -1.5707963)
 
     exprs = [e.strip() for e in (o.get("poses") or "").split(";") if e.strip()]
+
     states = [("rest", None)] + [(_state_name(e, i + 1), e) for i, e in enumerate(exprs)]
     files = {}
+    heat_json = {}
+    label = bool(o.get("label")) if o.get("label") is not None else heat
+    lbl_mat = _flat_mat((0.06, 0.06, 0.08))
     for name, expr in states:
         clear()
         if expr:
             apply_pose(expr)
             flush()
+        labels = []
+        if heat:
+            st, amax = _paint_heat(meshes, rest, thresh, fixed_max)
+            line = " · ".join(f"{k}:{v['max']:.1f}/{v['p95']:.1f}"
+                              for k, v in sorted(st.items(), key=lambda t: -t[1]["max"])[:3])
+            n_gt = sum(v["n_gt"] or 0 for v in st.values())
+            print(f"HEAT {name} max={amax:.1f}mm"
+                  + (f" ≥{thresh:g}mm 顶点 {n_gt}" if thresh else "") + f" | {line}")
+            heat_json[name] = {"max_mm": round(amax, 2), "thresh_mm": thresh, "parts": st}
+            if label:
+                S = cam_data.ortho_scale
+                n_gt = sum(v["n_gt"] or 0 for v in st.values())
+                top = next(iter(sorted(st.items(), key=lambda t: -t[1]["max"])), ("-", {}))
+                lines = [name if name != "rest" else "rest",
+                         f"max {amax:.1f}mm  " + (f">={thresh:g}mm: {n_gt}v" if thresh else ""),
+                         f"worst {top[0]} {top[1].get('max', 0):.1f}"]
+                half_w = 0.5 * S * (rw / rh if rw < rh else 1.0)
+                half_h = 0.5 * S * (rh / rw if rh < rw else 1.0)
+                for i, ln in enumerate(lines):
+                    labels.append(_text(cam, ln, 0.026 * S, -0.94 * half_w,
+                                        0.92 * half_h - i * 0.045 * S, lbl_mat))
         for view in views:
             aim(view)
             path = os.path.join(outdir, f"{tag}_{name}_{view}.png")
             sc.render.filepath = path
             bpy.ops.render.render(write_still=True)
             files[(name, view)] = path
+        for ob in labels:
+            cu = ob.data
+            bpy.data.objects.remove(ob, do_unlink=True)
+            bpy.data.curves.remove(cu)
         print(f"SHOT {name}（{len(views)} 视图）")
 
     if len(states) * len(views) <= 1:
         return 0
     W, H = rw * len(states), rh * len(views)          # Blender 图原点在左下 → 行序倒着拼
     sheet = bpy.data.images.new(f"{tag}_sheet", W, H, alpha=False)
-    buf = [0.0] * (W * H * 4)
+    buf = np.zeros((H, W, 4), dtype=np.float32)
     for ci, (name, _) in enumerate(states):
         for ri, view in enumerate(views):
             img = bpy.data.images.load(files[(name, view)])
-            px = [0.0] * (rw * rh * 4)
+            px = np.empty(rw * rh * 4, dtype=np.float32)
             img.pixels.foreach_get(px)
             bpy.data.images.remove(img)
             row = len(views) - 1 - ri
-            for y in range(rh):
-                src = y * rw * 4
-                dst = ((row * rh + y) * W + ci * rw) * 4
-                buf[dst:dst + rw * 4] = px[src:src + rw * 4]
-    sheet.pixels.foreach_set(buf)
+            buf[row * rh:(row + 1) * rh, ci * rw:(ci + 1) * rw] = px.reshape(rh, rw, 4)
+    sheet.pixels.foreach_set(buf.ravel())
     out = os.path.join(outdir, f"{tag}_sheet.png")
     sheet.filepath_raw = out
     sheet.file_format = "PNG"
     sheet.save()
     print(f"SHEET {out}（{len(states)} 状态 × {len(views)} 视角，行=视角 列=状态）")
+    if heat and heat_json:
+        jp = os.path.join(outdir, f"{tag}_heat.json")
+        with open(jp, "w", encoding="utf-8") as f:
+            json.dump(heat_json, f, ensure_ascii=False, indent=1)
+        print(f"JSON {jp}")
     return 0
 
 
