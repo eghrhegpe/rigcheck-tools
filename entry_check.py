@@ -8,14 +8,16 @@
 """
 from __future__ import annotations
 
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
-ENTRY_REV = 14
+ENTRY_REV = 15
 MAX_AGENTS_LINES = 70
 SKILLS_DIR = Path(".agents/skills")
 MAIN_SKILL = SKILLS_DIR / "3d-asset-pipeline" / "SKILL.md"
@@ -46,6 +48,23 @@ def _negs(text: str, strip: tuple[str, ...] = ()) -> list[str]:
     for s in strip:
         text = text.replace(s, "")
     return [ln for ln in text.splitlines() if NEG_RE.search(ln)]
+
+
+def _tool_count() -> int | None:
+    """工具仓 HEAD 里的 .py 数（docs/016 的 auto:tool-count 认这个口径）。"""
+    env = os.environ.get("ENTRY_TOOLCOUNT")          # 仅 --selftest 用
+    if env:
+        return int(env)
+    try:
+        cp = subprocess.run(["git", "-C", str(Path(__file__).resolve().parent),
+                             "ls-tree", "-r", "HEAD", "--name-only"],
+                            capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if cp.returncode != 0:
+        return None
+    # 只数根级 .py：与 docgen._tool_counts 同口径（子目录件不算「clone 工具仓看到几件」）
+    return sum(1 for ln in cp.stdout.splitlines() if ln.endswith(".py") and "/" not in ln)
 
 
 def _reachable(root: Path) -> set[Path]:
@@ -189,7 +208,12 @@ def rows(root: Path = Path(".")) -> list[tuple[str, str, bool, str]]:
            and not p.resolve().relative_to(root.resolve()).as_posix().startswith(UNREACHABLE_EXEMPT)
            and p.resolve() not in reach]
     A(("E17", "无不可达文档", not bad, "全部可达" if not bad else f"{len(bad)} 份没人读：{bad[:3]}"))
-    return out
+    nt = _tool_count()
+    p16 = next(iter(sorted((root / "docs").glob("016-*.md"))), None)
+    nums = {int(x) for pair in re.findall(r"(\d+) 个脚本 / (\d+) 入库", _rd(p16) if p16 else "") for x in pair}
+    A(("E20", "工具计数与工具仓同步", nt is None or not nums or nums == {nt},
+       f"文档 {sorted(nums) or '—'} / 工具仓 HEAD {nt if nt is not None else '—'}"))
+    return sorted(out, key=lambda r: int(r[0][1:]))   # 码序输出：插块不改变阅读顺序
 
 
 check = rows          # run.py 的调用名（`cmd_entrycheck` 取 check(Path("."))）
@@ -224,6 +248,7 @@ def _fixtures() -> list[tuple[str, set[str], dict]]:
         ("docs 孤儿", {"E17"}, dict(desc=GOOD, docs={"orphan.md": "# 没人链我\n"})),
         ("四问缺一", {"E18"}, dict(desc=GOOD, grill=True)),
         ("反问缺类", {"E19"}, dict(desc=GOOD, grill="noask")),
+        ("计数不同步", {"E20"}, dict(desc=GOOD, docs={"016-tool-index.md": "Σ 9 个脚本 / 9 入库\n"}, toolcount="8")),
     ]
 
 
