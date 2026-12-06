@@ -2665,6 +2665,33 @@ def cmd_spec(a) -> int:
     return spec.main(argv)
 
 
+def cmd_raw(a) -> int:
+    """通用启动器：按 `rigcheck_tools.TOOLS` 的 runner 起一个「没有独立子命令」的直跑件。
+
+    为什么有它：001 手册在用的 11 件（错绑定位五件 + 专项 probe 六件）只有台账、没有 parser；
+    逐个写 11 个 parser 是纯样板。raw 只做「按台账拼命令 + 打印」，不带任何判据——
+    输出与直接跑脚本逐字相同，退出码原样透传（`rc=2` 仍是硬失败）。
+
+        run.py raw bone_extent --blend x.blend -- --all
+        run.py raw part_peek -- --obj x.obj
+    """
+    from rigcheck_tools import TOOLS
+    meta = TOOLS.get(a.tool)
+    if not meta:
+        print(f"× 未知工具 {a.tool}：只有 TOOLS 登记过的才走 raw（清单见 run.py toollint）")
+        return 2
+    rest = [x for x in (a.rest or []) if x != "--"]
+    runner = (meta.get("runner") or "").lower()
+    if runner in ("python", "py"):
+        p = run_py(a.tool, rest, label=a.tool, verbose=a.verbose)   # run_py 自己按 TOOLS 名解析文件
+    elif runner in ("blender_file", "blender_script"):
+        p = run_blender(meta["file"], rest, blend=a.blend, label=a.tool, verbose=a.verbose)
+    else:
+        print(f"× {a.tool} 的 runner={runner!r} 不支持 raw（只认 python / blender_file / blender_script）")
+        return 2
+    return p.returncode
+
+
 def cmd_limbprobe(a) -> int:
     """肢体件特写探针（docs/1022）：只动一根骨、只框这段、出静息/摆后/差异三联图。
 
@@ -2952,6 +2979,13 @@ def main(argv=None) -> int:
     sp.add_argument("--check", action="store_true", help="查非权威文档里的阈值复述 + 常量名错值")
     sp.add_argument("--selfcheck", action="store_true", help="自检：每个判据抽一个阈值 +1，必须被检出")
     sp.set_defaults(func=cmd_spec)
+
+    rp = sub.add_parser("raw", help="通用启动器：按 TOOLS 台账跑「没有独立子命令」的直跑件（docs/804）",
+                        parents=[common])
+    rp.add_argument("tool", help="TOOLS 里的名字（如 bone_extent / part_peek）")
+    rp.add_argument("--blend", default=None, help="blender_file 类的场景文件（blender_script 可省）")
+    rp.add_argument("rest", nargs=argparse.REMAINDER, help="`--` 之后的参数原样透传")
+    rp.set_defaults(func=cmd_raw)
 
     sg = sub.add_parser("splitgate", help="拆分形态门禁：绑定件/成品必须部件拆分（权威 docs/793）",
                         parents=[common])
