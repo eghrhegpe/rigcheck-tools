@@ -113,6 +113,7 @@ FROZEN = frozenset(
     "part_color",
     "part_peek",
     "part_split",
+    "pose_shot",
     "parts_tab_check",
     "pmx_peek",
     "pmx_roundtrip",
