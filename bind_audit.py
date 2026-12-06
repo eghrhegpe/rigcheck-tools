@@ -82,6 +82,27 @@ def _world_co(ob):
     return a.reshape(n, 3) @ mw[:3, :3].T + mw[:3, 3]
 
 
+# 姿态表写的是 rigify 控制骨名。DEF-only 骨架（docs/1003 §十六之二）上这些骨不存在，
+# 以前 `_pose` 返回 False、调用方 `continue`，于是「一根骨都没动」被读成 0.0 mm 全绿。
+# 这里给控制名到 DEF 名的映射，找不到才算真缺席。
+DEF_FALLBACK = {
+    "f_pinky.03.R": "DEF-f_pinky.03.R",
+    "hand_fk.R": "DEF-hand.R",
+    "upper_arm_fk.R": "DEF-upper_arm.R",
+    "spine_fk.002": "DEF-spine.003",
+    "neck": "DEF-spine.006",
+    "thigh_fk.L": "DEF-thigh.L",
+}
+
+
+def resolve_pose_bone(arm, bone):
+    """姿态表里的名字 → 这套骨架上真的存在的骨；两边都没有返回 None。"""
+    if bone in arm.pose.bones:
+        return bone
+    alt = DEF_FALLBACK.get(bone)
+    return alt if alt and alt in arm.pose.bones else None
+
+
 def _clear(arm):
     for pb in arm.pose.bones:
         pb.matrix_basis.identity()
@@ -137,6 +158,9 @@ def audit_weights(arm, meshes):
     return st
 
 
+SKIPPED = []
+
+
 def audit_xtalk(arm, meshes):
     groups = {k: _big(meshes, k) for k in GROUPS}
     groups = {k: v for k, v in groups.items() if v}
@@ -144,7 +168,9 @@ def audit_xtalk(arm, meshes):
     rest = {k: _co(o) for k, o in groups.items()}
     rows = []
     for bone, axis, deg in TESTS:
-        if not _pose(arm, bone, axis, deg):
+        real = resolve_pose_bone(arm, bone)
+        if real is None or not _pose(arm, real, axis, deg):
+            SKIPPED.append(bone)
             continue
         cur = {k: _co(o) for k, o in groups.items()}
         cells = {k: round(float(np.linalg.norm(cur[k] - rest[k], axis=1).max()) * 1000.0, 1)
@@ -163,7 +189,9 @@ def audit_stretch(arm, meshes):
     rows = []
     worst = {k: {"ratio": 0.0, "part": "", "bone": ""} for k in ("skin", "hair", "cloth")}
     for bone, axis, deg in TESTS:
-        if not _pose(arm, bone, axis, deg):
+        real = resolve_pose_bone(arm, bone)
+        if real is None or not _pose(arm, real, axis, deg):
+            SKIPPED.append(bone)
             continue
         cur = {o.name: _co(o) for o in meshes}
         per = []
@@ -191,7 +219,7 @@ def audit_hair(arm, meshes):
     R = {o.name: _co(o) for o in hair}
     RH = _co(head)
     out = {"parts": [o.name for o in hair], "neck": {}, "slip": {}, "sway": {}}
-    if _pose(arm, "neck", 0, 30):
+    if _pose(arm, resolve_pose_bone(arm, "neck") or "neck", 0, 30):
         Q = {o.name: _co(o) for o in hair}
         QH = _co(head)
         out["neck"] = {"head_angle": round(_ang(RH, QH), 1),
@@ -287,6 +315,7 @@ def verdict(st, hits, worst, hair, cls, a, strict=False):
 
 def main(argv=None) -> int:
     o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
+    SKIPPED.clear()
     strict = bool(o.get("strict"))
     a = {"xtalk": float(o.get("xtalk", rp.ACCEPT_XTALK_MM)),
          "stretch_skin": float(o.get("stretch_skin", rp.ACCEPT_STRETCH_SKIN)),
@@ -339,6 +368,12 @@ def main(argv=None) -> int:
     if cls["near"]:
         print("AUDIT near-threshold " + " ".join(
             f"{d['part']}(span{d['span']}/top{d['top']}/gap{d['gap']})" for d in cls["near"]))
+
+    if SKIPPED:
+        print("AUDIT skipped " + " ".join(sorted(set(SKIPPED))) + "（这套骨架没有这些控制骨）")
+        if len(set(SKIPPED)) >= len(TESTS):
+            print("VERDICT REFUSED 姿态表一根骨都对不上，0.0mm 只是没动，不是没事")
+            return 2
 
     bad, warn = verdict(st, hits, worst, hair, cls, a, strict)
     print("VERDICT " + ("OK" if not bad else "FAIL " + " ".join(bad))
