@@ -153,6 +153,10 @@ TOOLS = {
         "file": "weight_rebind.py", "runner": "blender_file", "digest": ("白名单重绑", "→"),
         "doc": "docs/1003", "what": "件级骨白名单重绑（逐点按主导骨定侧）+ 归一 + 平滑；报告越区权重",
     },
+    "bind_audit": {
+        "file": "bind_audit.py", "runner": "blender_file", "digest": ("AUDIT ", "VERDICT "),
+        "doc": "docs/1003", "what": "一条命令跑完绑定体检（权重和/串扰/拉伸/头发/归类余量）+ 判词，--shots 只给越线姿态出热力图",
+    },
     "pose_shot": {
         "file": "pose_shot.py", "runner": "blender_file", "digest": ("SHEET", "→"),
         "doc": "docs/1003", "what": "任意骨姿态→正交多视图→一张拼图（行=视角列=状态，首列 rest；无 action 的姿态也看得到）",

@@ -96,6 +96,29 @@ def main() -> int:
             n, _ = _tex(nt, opt["metal"], "Non-Color", "metallic")
             nt.links.new(n.outputs["Color"], bsdf.inputs["Metallic"])
             print(f"  metallic  → {mat.name}")
+        if opt.get("mr"):
+            # glTF 的 metallicRoughness 是合成图：G=roughness, B=metallic
+            n, _ = _tex(nt, opt["mr"], "Non-Color", "metallicRoughness")
+            sep = nt.nodes.new("ShaderNodeSeparateColor")
+            nt.links.new(n.outputs["Color"], sep.inputs["Color"])
+            nt.links.new(sep.outputs["Green"], bsdf.inputs["Roughness"])
+            nt.links.new(sep.outputs["Blue"], bsdf.inputs["Metallic"])
+            print(f"  mr(G/B)   → {mat.name}（Separate Color）")
+
+    # 先把「图已失联」的 TEX_IMAGE 节点摘掉：它们连着只会让材质一半通道指向空图，
+    # 导出时等于没贴图。摘掉后该通道回落到材质默认值——不会比原来更差。
+    unusable = {i.name for i in bpy.data.images
+                if i.type != "RENDER_RESULT" and i.packed_file is None
+                and (not i.size or i.size[0] == 0)}
+    pruned = 0
+    for m in bpy.data.materials:
+        if not m.use_nodes:
+            continue
+        for n in list(m.node_tree.nodes):
+            if n.type == "TEX_IMAGE" and n.image and n.image.name in unusable:
+                print(f"  - 摘掉失联节点 {m.name} ← {n.image.name}")
+                m.node_tree.nodes.remove(n)
+                pruned += 1
 
     # 清掉「没人引用 + 图也已失联」的残留（典型：被替换下来的 tripo_rgb_*.jpg，0×0）
     used = set()
@@ -120,7 +143,8 @@ def main() -> int:
                 packed += 1
             except Exception as e:  # noqa: BLE001
                 print(f"  ! 打包失败 {img.name}: {e}")
-    print(f"TEXLINK materials={len(bpy.data.materials)} images={len(bpy.data.images)} packed={packed}")
+    print(f"TEXLINK materials={len(bpy.data.materials)} images={len(bpy.data.images)} "
+          f"packed={packed} pruned={pruned}")
 
     bpy.ops.wm.save_as_mainfile(filepath=out)
     print(f"save → {out}")

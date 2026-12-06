@@ -2803,6 +2803,47 @@ def find_texpacks(asset_dir: Path) -> list[dict]:
     return out
 
 
+def texlink_plan(blend: Path):
+    """选包 + 组 tex_link.py 参数（纯文件系统）。
+
+    返回 (pick, args)；找不到包返回 (None, None) —— 纯色件不是错误。
+    供 `texlink` 与 `relink --write` 共用，避免两处各写一遍选包逻辑。
+    """
+    parts = Path(blend).parts
+    if "rigcheck-dist" not in parts:
+        return None, None
+    i = parts.index("rigcheck-dist")
+    asset = parts[i + 1]
+    outfit = parts[i + 2] if len(parts) > i + 3 else ""
+    root = ROOT / "rigcheck-assets" / asset
+    cands = find_texpacks(root / outfit) or find_texpacks(root)
+    if cands:
+        pick = cands[0]
+        args = []
+        for k in ("basecolor", "normal", "rough", "metal"):
+            f = pick["channels"].get(k)
+            if f:
+                args += [f"--{k}", str(f)]
+        return pick, args
+    # 兜底（docs/810）：贴图只嵌在原始 GLB 里（实测鞍马小春），从 glb 的 BIN chunk 导出
+    import subprocess
+    import tempfile
+    for g in sorted((root / outfit).rglob("*.glb")) or sorted(root.rglob("*.glb")):
+        tmp = Path(tempfile.mkdtemp(prefix="texdump_"))
+        r2 = subprocess.run([sys.executable, str(HERE / "glb_tex_dump.py"),
+                             str(g), "--outdir", str(tmp)],
+                            capture_output=True, text=True, encoding="utf-8", errors="replace")
+        ch = {q.stem: q for q in tmp.iterdir() if q.suffix.lower() in (".jpg", ".png", ".webp")}
+        if r2.returncode == 0 and ch:
+            pick = {"name": f"内嵌 {g.name}", "dir": g, "channels": ch, "n": len(ch), "rank": 1}
+            args = []
+            for k in ("basecolor", "normal", "mr"):
+                if k in ch:
+                    args += [f"--{k}", str(ch[k])]
+            return pick, args
+    return None, None
+
+
 def cmd_texlink(a) -> int:
     """按 tripo 原生「贴图生成*」包，给 blend 材质补齐 PBR 四通道并打包。
 
@@ -2820,16 +2861,16 @@ def cmd_texlink(a) -> int:
     outfit = parts[i + 2] if len(parts) > i + 3 else ""
     root = ROOT / "rigcheck-assets" / asset
     cands = find_texpacks(root / outfit) or find_texpacks(root)
-    if not cands:
-        print(f"texlink：{asset} / {outfit} 没有「贴图生成*」包（纯色件或未生成）")
-        return 1 if a.strict else 0
-    print(f"{asset} / {outfit}：{len(cands)} 个候选包")
     for c in cands:
         miss = [k for k in ("basecolor", "normal", "rough", "metal") if k not in c["channels"]]
         print(f"  {c['name']:<24} {c['n']} 图  rank={c['rank']}  缺 {','.join(miss) or '无'}")
-    pick = cands[0]
+    pick, targs = texlink_plan(blend)
+    if pick is None:
+        print(f"texlink：{asset} / {outfit} 既没有「贴图生成*」包，也没有内嵌贴图的 glb"
+              f"（纯色件或未生成）")
+        return 1 if a.strict else 0
     print(f"\n选用：{pick['name']}")
-    if pick["rank"] >= 2:
+    if pick.get("rank", 1) >= 2:
         print(f"  ⚠ 该件没有 2K 版（只有 {pick['name']}）——超出「2K 默认」口径，"
               f"若用于交付需注明分辨率（docs/809）")
     for k in ("basecolor", "normal", "rough", "metal"):
@@ -2839,12 +2880,7 @@ def cmd_texlink(a) -> int:
         return 0
     if not a.out:
         _die("--apply 必须给 --out（另存，不动原 blend）")
-    args = ["--out", str(a.out)]
-    for k in ("basecolor", "normal", "rough", "metal"):
-        f = pick["channels"].get(k)
-        if f:
-            args += [f"--{k}", str(f)]
-    r = run_blender("tex_link.py", args, blend=blend, label="tex_link")
+    r = run_blender("tex_link.py", ["--out", str(a.out)] + targs, blend=blend, label="tex_link")
     return r.returncode
 
 
@@ -2896,20 +2932,47 @@ def cmd_relink(a) -> int:
     n_ok = sum(1 for r in rows if r[2] == "可重导")
     print(f"\n共 {len(rows)} 处 glb 缺失：可重导 {n_ok} / 无源 {len(rows) - n_ok}")
     if a.write:
-        print("— 重导（不自动改 asset.json；新 sha 需人工核对后写账）—")
+        outdir = Path(a.out_dir)
+        print(f"— 三段链：texlink → texprobe → glb_export，产物落 {outdir}（不动资产、不改账）—")
+        done, skip = 0, 0
         for name, tag, st, src in rows:
             if st != "可重导":
                 continue
-            out = Path(src).with_suffix(".glb")
-            print(f"· {name} / {tag} → {out}")
-            tp = run_blender("tex_probe.py", [], blend=Path(src), label=f"tex:{name}")
+            blend = Path(src)
+            d = outdir / f"{name}-{tag}"
+            d.mkdir(parents=True, exist_ok=True)
+            texblend = d / f"{blend.stem}_tex.blend"
+            glbout = d / f"{blend.stem}.glb"
+            print(f"· {name} / {tag}")
+            pick, targs = texlink_plan(blend)
+            if pick is None:
+                print("  · 无贴图包（纯色件），跳过 texlink")
+                texblend = blend
+            else:
+                print(f"  texlink ← {pick['name']}")
+                r = run_blender("tex_link.py", ["--out", str(texblend)] + targs,
+                                blend=blend, label=f"texlink:{name}")
+                if r.returncode != 0:
+                    print(f"  × texlink 失败 rc={r.returncode}")
+                    skip += 1
+                    continue
+            tp = run_blender("tex_probe.py", [], blend=Path(texblend), label=f"tex:{name}")
             if tp.returncode != 0:
-                print("  × 贴图不可用（MISSING），跳过重导——否则会产出白模 GLB（docs/808）")
+                print("  × 贴图仍 MISSING，跳过导出（否则白模 GLB，docs/808）")
+                skip += 1
                 continue
-            r = run_blender(_script("glb_export"), ["--out", str(out), "--force"],
-                            blend=Path(src), keep=None, label=f"relink:{name}")
+            if glbout.exists():
+                glbout.unlink()          # glb_export.py 没有 --force，先清旧产物
+            r = run_blender(_script("glb_export"), [str(glbout)],
+                            blend=Path(texblend), label=f"glb:{name}")
             if r.returncode != 0:
-                print(f"  × 重导失败 rc={r.returncode}")
+                print(f"  × 导出失败 rc={r.returncode}")
+                skip += 1
+                continue
+            size = glbout.stat().st_size / 1e6 if glbout.exists() else 0
+            print(f"  ✓ {glbout.name}  {size:.1f}MB")
+            done += 1
+        print(f"\n完成 {done} / 跳过 {skip}")
     return 1 if (a.strict and bad) else 0
 
 
@@ -3220,6 +3283,8 @@ def main(argv=None) -> int:
                         parents=[common])
     lp.add_argument("--write", action="store_true", help="真重导（默认只报；不自动改 asset.json）")
     lp.add_argument("--strict", action="store_true", help="有不可重导项时 rc=1（默认只读恒 0）")
+    lp.add_argument("--out-dir", default="/tmp/relink_out",
+                    help="--write 的三段链产物落点（默认 /tmp/relink_out，不动资产）")
     lp.set_defaults(func=cmd_relink)
 
     tp = sub.add_parser("texprobe", help="blend 里的贴图还在不在（重导前门禁，docs/808）", parents=[common])
