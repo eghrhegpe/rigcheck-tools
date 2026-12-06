@@ -1164,9 +1164,9 @@ BIND_STAGES = (
     {
         "id": "U2b", "name": "U2 绑权",
         "entry": "U2 绑骨完成",
-        "cmds": ["weights", "normals", "controls"],
-        "verdict": "LEAK 低、法线朝外",
-        "exit": "串权 → 查拆件（回 U1）再刷权重",
+        "cmds": ["weights", "normals", "controls", "bindgate"],
+        "verdict": "LEAK 低、法线朝外；bind_gate OK（最大件≤40%、权重和覆盖≥99%、探针骨都动）",
+        "exit": "串权 → 查拆件（回 U1）再刷权重；gate FAIL → 先修前提，别调权重",
     },
     {
         "id": "U3/U4", "name": "U3/U4 动作",
@@ -1178,8 +1178,8 @@ BIND_STAGES = (
     {
         "id": "S6", "name": "S6 交付",
         "entry": "U3/U4 通过",
-        "cmds": ["deliver", "shots", "status"],
-        "verdict": "glb_gate PASS + 图能看（docs/791）",
+        "cmds": ["deliver", "shots", "views", "status"],
+        "verdict": "glb_gate PASS + 图能看（docs/791）；对照表每格带读数（docs/1003 §十六之十七之五）",
         "exit": "图不过 → 回 U2 绑权 / U3-U4 动作",
     },
 )

@@ -31,6 +31,8 @@ except ModuleNotFoundError:      # pragma: no cover
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bind_audit  # noqa: E402
 import bind_gate  # noqa: E402
+import bind_views  # noqa: E402
+import flow_args  # noqa: E402
 import part_split  # noqa: E402
 import rig_profile as rp  # noqa: E402
 import weight_rebind as wr  # noqa: E402
@@ -250,6 +252,25 @@ def main(argv=None) -> int:
                                "sha256": _sha256(gate_path) if os.path.exists(gate_path) else None})
     manifest["gate"] = gate.get("verdict")
     print(f"FLOW gate {gate.get('verdict')}（G1 分件 / G2 覆盖 / G3 死骨 / G4 单骨占比）")
+
+    # ── 段 4：视觉联审（默认出图；`--no-views` 才关）──
+    # 为什么默认开：12-07 一天里三次「读数安静、画面上在崩」都是人肉补渲才发现的。
+    # 指望下一个人记得截图是不现实的，所以把「跑完就有图」写进流程本身。
+    vrc = 0
+    if flow_args.views_enabled(o):
+        vargs = flow_args.views_args(o, work, tag="flow")
+        vrc = bind_views.main(vargs)
+        vout = vargs[vargs.index("--outdir") + 1]
+        sheet = os.path.join(vout, "flow_sheet.png")
+        manifest["stages"].append({"stage": "views", "tool_rev": bind_views.VIEWS_REV,
+                                   "params": {"preset": vargs[vargs.index("--preset") + 1],
+                                              "views": vargs[vargs.index("--views") + 1],
+                                              "heat": "--heat" in vargs},
+                                   "out": sheet,
+                                   "sha256": _sha256(sheet) if os.path.exists(sheet) else None})
+        print(f"FLOW views -> {sheet}")
+    else:
+        print("FLOW views 跳过（--no-views）：这次没有图，交付时别当已验证")
 
     mp = os.path.join(work, "manifest.json")
     with open(mp, "w", encoding="utf-8") as f:

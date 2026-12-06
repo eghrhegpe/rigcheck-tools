@@ -3453,6 +3453,44 @@ def cmd_splitgate(a) -> int:
     return 2
 
 
+def cmd_bindgate(a) -> int:
+    """绑定闸门（docs/1003 §十六之十七之四）：判「变形到底存不存在」，不是「变形好不好看」。
+
+    G1 最大件占比 / G2 heat 覆盖 / G3 探针骨动没动 / G4 单骨吞权重（只 WARN）。
+    FAIL 退出码 1——上游 `bind_flow` 段 3.5 直接把它当基线准入。
+    """
+    blend = Path(a.blend)
+    if not blend.exists():
+        print(f"用法错误：找不到 {blend}", file=sys.stderr)
+        return 2
+    argv = ["--quiet"]
+    if a.json:
+        argv += ["--json", a.json]
+    for k, v in (("max-share", a.max_share), ("min-cov", a.min_cov),
+                 ("min-move-mm", a.min_move_mm), ("min-moved-verts", a.min_moved_verts),
+                 ("max-owner", a.max_owner), ("probe-bones", a.probe_bones)):
+        if v is not None:
+            argv += ["--" + k, str(v)]
+    p = in_blender(str(blend), _script("bind_gate"), argv, verbose=a.verbose)
+    return min(p.returncode, 2)
+
+
+def cmd_views(a) -> int:
+    """视觉联审：一条命令出「姿态矩阵 × 视角 × 热力」的对照表（docs/1003 §十六之十七之五）。"""
+    blend = Path(a.blend)
+    if not blend.exists():
+        print(f"用法错误：找不到 {blend}", file=sys.stderr)
+        return 2
+    argv = ["--outdir", a.outdir, "--tag", a.tag, "--preset", a.preset,
+            "--views", a.views, "--res", a.res]
+    if a.heat:
+        argv += ["--heat", "--heat-max", str(a.heat_max)]
+    if a.no_sheet:
+        argv.append("--no-sheet")
+    p = in_blender(str(blend), _script("bind_views"), argv, verbose=a.verbose)
+    return min(p.returncode, 2)
+
+
 def cmd_partsplit(a) -> int:
     """按连通壳拆部件件（docs/1003）：整模 → N 件，权重/UV/材质/父子照搬。
 
@@ -3745,6 +3783,31 @@ def main(argv=None) -> int:
     sg.add_argument("--strict", action="store_true", help="逐件都必须带绑定，不许豁免")
     sg.add_argument("--out", default=None)
     sg.set_defaults(func=cmd_splitgate)
+
+    pg = sub.add_parser("bindgate", help="绑定闸门：分件占比/heat 覆盖/死骨/单骨吞权重（docs/1003）",
+                        parents=[common])
+    pg.add_argument("--blend", required=True)
+    pg.add_argument("--json", default=None)
+    pg.add_argument("--max-share", dest="max_share", type=float, default=None)
+    pg.add_argument("--min-cov", dest="min_cov", type=float, default=None)
+    pg.add_argument("--min-move-mm", dest="min_move_mm", type=float, default=None)
+    pg.add_argument("--min-moved-verts", dest="min_moved_verts", type=int, default=None)
+    pg.add_argument("--max-owner", dest="max_owner", type=float, default=None)
+    pg.add_argument("--probe-bones", dest="probe_bones", default=None)
+    pg.set_defaults(func=cmd_bindgate)
+
+    pv = sub.add_parser("views", help="视觉联审：姿态矩阵×视角×热力 → 一格一标题的对照表（docs/1003）",
+                        parents=[common])
+    pv.add_argument("--blend", required=True)
+    pv.add_argument("--outdir", required=True)
+    pv.add_argument("--tag", default="views")
+    pv.add_argument("--preset", default="arms", choices=["arms", "probe", "parts"])
+    pv.add_argument("--views", default="front,side", help="逗号分隔：front/side/back/left/right/q34")
+    pv.add_argument("--res", default="380x540")
+    pv.add_argument("--heat", action="store_true", help="位移热力（相对 rest，mm）")
+    pv.add_argument("--heat-max", dest="heat_max", type=float, default=60.0)
+    pv.add_argument("--no-sheet", dest="no_sheet", action="store_true")
+    pv.set_defaults(func=cmd_views)
 
     ps = sub.add_parser("partsplit", help="按连通壳拆部件件（整模→N 件，保留权重/UV/材质/父子；docs/1003）",
                         parents=[common])
