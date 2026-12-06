@@ -2,7 +2,7 @@
 """bind_views.py — 一条命令出「一堆图 + 一张带标题的对照表」（视觉联审用）
 
     blender -b asset.blend -P bind_views.py -- --outdir shots/ [--preset arms|probe|parts]
-        [--views front,side,back,q34] [--res 420x600] [--heat] [--heat-thresh 5]
+        [--views front,side,back,q34] [--isolate 件名前缀] [--isolate-bone 骨名,骨名] [--margin 1.6] [--res 420x600] [--heat] [--heat-thresh 5]
         [--states "rest;DEF-upper_arm.L:x:90;..."] [--no-sheet] [--cols 4]
 
 为什么要有（2026-12-07）：当天四次「数字说没事、其实是死的」，全靠人肉一张张渲才看出来。
@@ -32,8 +32,10 @@ import sys
 
 try:
     import bpy
+    import bmesh
 except ModuleNotFoundError:      # pragma: no cover
     bpy = None
+    bmesh = None
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -110,6 +112,78 @@ def _paint_heat(objs, posed, rest, vmax_mm):
         me.color_attributes.active_color = attr
 
 
+
+def _crop_by_bones(meshes, targets, min_w=0.2):
+    """按骨权重把单件切出一块「局部网」：目标骨权重≥min_w 的顶点 + 一圈邻接，其余面删掉。
+
+    为什么需要（2026-12-06）：交付件是 1 个 mesh，`--isolate` 按件名隔离无从隔起，
+    全身热力图里一条手臂只占画面 1/20。按**权重**切才能在单件资产上做到「只渲这块皮」。
+    留一圈邻接是防接缝：只留严格权重顶点会在肩/肘处切出一道硬边，看着像撕裂。
+    """
+    keep_objs = []
+    for m in meshes:
+        gidx = {g.name: g.index for g in m.vertex_groups}
+        idxs = [gidx[t] for t in targets if t in gidx]
+        if not idxs:
+            continue
+        keep = set()
+        for v in m.data.vertices:
+            for g in v.groups:
+                if g.group in idxs and g.weight >= min_w:
+                    keep.add(v.index)
+                    break
+        if not keep:
+            continue
+        ring = set(keep)
+        for e in m.data.edges:
+            a, b = e.vertices
+            if a in keep:
+                ring.add(b)
+            if b in keep:
+                ring.add(a)
+        keep = ring
+        dup = m.copy()
+        dup.data = m.data.copy()
+        dup.name = m.name + "_ISO"
+        bpy.context.scene.collection.objects.link(dup)
+        bm = bmesh.new()
+        bm.from_mesh(dup.data)
+        bm.verts.ensure_lookup_table()
+        bad = [f for f in bm.faces if any(v.index not in keep for v in f.verts)]
+        if bad:
+            bmesh.ops.delete(bm, geom=bad, context="FACES")
+        bm.to_mesh(dup.data)
+        bm.free()
+        dup.data.update()
+        m.hide_render = True
+        keep_objs.append(dup)
+        print("ISO-BONE %s → %d/%d 顶点" % (m.name, len(dup.data.vertices), len(m.data.vertices)))
+    return keep_objs
+
+
+def _isolate(meshes, o):
+    """--isolate 件名前缀 / --isolate-bone 骨名（逗号分隔）。两者都留一份原件的 hide_render。"""
+    iso = o.get("isolate")
+    iso_bones = o.get("isolate-bone")
+    if iso:
+        prefs = tuple(p.strip() for p in str(iso).split(",") if p.strip())
+        keep = [m for m in meshes if m.name.startswith(prefs)]
+        if keep:
+            for m in meshes:
+                m.hide_render = m not in keep
+            print("ISOLATE %d/%d 件：%s" % (len(keep), len(meshes),
+                                          ", ".join(m.name for m in keep[:6])))
+            return keep
+        print("WARN --isolate %s 没匹配到件" % iso, file=sys.stderr)
+    if iso_bones:
+        targets = [b.strip() for b in str(iso_bones).split(",") if b.strip()]
+        keep = _crop_by_bones(meshes, targets)
+        if keep:
+            return keep
+        print("WARN --isolate-bone %s 没匹配到权重" % iso_bones, file=sys.stderr)
+    return meshes
+
+
 def main(argv=None) -> int:
     o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
     outdir = o.get("outdir")
@@ -135,6 +209,8 @@ def main(argv=None) -> int:
     if not meshes:
         print("NO_MESH_UNDER_ARMATURE")
         return 2
+    meshes = _isolate(meshes, o)
+    bpy.context.view_layer.update()
     os.makedirs(os.path.join(outdir, "tiles"), exist_ok=True)
 
     sc = bpy.context.scene
@@ -163,7 +239,8 @@ def main(argv=None) -> int:
     P = np.vstack(rest)
     lo, hi = P.min(0), P.max(0)
     center = (lo + hi) / 2.0
-    cam_data.ortho_scale = float(max(hi - lo)) * 1.18
+    margin = float(o.get("margin", 1.18))
+    cam_data.ortho_scale = float(max(hi - lo)) * margin
     dist = float(max(hi - lo)) * 3.0
 
     def aim(view):

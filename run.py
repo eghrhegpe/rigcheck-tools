@@ -3515,6 +3515,12 @@ def cmd_views(a) -> int:
         argv += ["--heat", "--heat-max", str(a.heat_max)]
     if a.no_sheet:
         argv.append("--no-sheet")
+    if getattr(a, "isolate", None):
+        argv += ["--isolate", a.isolate]
+    if getattr(a, "isolate_bone", None):
+        argv += ["--isolate-bone", a.isolate_bone]
+    if getattr(a, "margin", None):
+        argv += ["--margin", str(a.margin)]
     p = in_blender(str(blend), _script("bind_views"), argv, verbose=a.verbose)
     return min(p.returncode, 2)
 
@@ -3835,6 +3841,10 @@ def main(argv=None) -> int:
     pv.add_argument("--heat", action="store_true", help="位移热力（相对 rest，mm）")
     pv.add_argument("--heat-max", dest="heat_max", type=float, default=60.0)
     pv.add_argument("--no-sheet", dest="no_sheet", action="store_true")
+    pv.add_argument("--isolate", default=None, help="按件名前缀隔离（隐藏其余件）")
+    pv.add_argument("--isolate-bone", dest="isolate_bone", default=None,
+                    help="按骨权重切局部网（单件资产唯一可行的隔离），骨名逗号分隔")
+    pv.add_argument("--margin", type=float, default=None, help="取景倍数（局部裁切后建议 1.8~2.4）")
     pv.set_defaults(func=cmd_views)
 
     pr = sub.add_parser("repose", help="姿态重生：A 类只拉直骨架（哈希断言网格权重不变）+ B 类重绑（docs/1003）",

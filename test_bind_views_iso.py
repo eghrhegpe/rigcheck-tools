@@ -1,0 +1,69 @@
+"""bind_views 的局部性：按件名隔离 / 按骨权重切局部网（单件资产唯一可行的隔离）。"""
+import unittest
+
+import bpy
+
+import bind_views
+
+
+def _scene():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    ad = bpy.data.armatures.new("A")
+    arm = bpy.data.objects.new("A", ad)
+    bpy.context.scene.collection.objects.link(arm)
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode="EDIT")
+    for name in ("DEF-upper_arm.R", "DEF-thigh.R"):
+        b = ad.edit_bones.new(name)
+        b.head = (0, 0, 1.0)
+        b.tail = (0.2, 0, 1.0)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    # 两团：左半顶点归手臂，右半归大腿，中间用一条边把两团连起来（测「留一圈邻接」）
+    verts = [(-0.2, 0, 1.0), (-0.1, 0, 1.0), (-0.2, 0, 0.9), (0.0, 0, 1.0),
+             (0.2, 0, 1.0), (0.1, 0, 1.0), (0.2, 0, 0.9), (0.3, 0, 1.0)]
+    faces = [(0, 1, 2), (4, 5, 6)]
+    me = bpy.data.meshes.new("M")
+    me.from_pydata(verts, [(3, 4)], faces)
+    ob = bpy.data.objects.new("Body", me)
+    bpy.context.scene.collection.objects.link(ob)
+    g1 = ob.vertex_groups.new(name="DEF-upper_arm.R")
+    g1.add([0, 1, 2, 3], 1.0, "REPLACE")
+    g2 = ob.vertex_groups.new(name="DEF-thigh.R")
+    g2.add([4, 5, 6, 7], 1.0, "REPLACE")
+    return arm, ob
+
+
+class IsoBoneTest(unittest.TestCase):
+    def setUp(self):
+        self.arm, self.ob = _scene()
+
+    def tearDown(self):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+
+    def test_crop_keeps_only_target_weights_plus_ring(self):
+        keep = bind_views._crop_by_bones([self.ob], ["DEF-upper_arm.R"])
+        self.assertEqual(len(keep), 1)
+        iso = keep[0]
+        self.assertTrue(self.ob.hide_render, "原件必须被隐藏，否则两件叠着渲")
+        names = {g.name for g in iso.vertex_groups}
+        self.assertIn("DEF-upper_arm.R", names)
+        # 顶点 3 是唯一连到另一团的桥，留一圈邻接必须带上它
+        self.assertLess(len(iso.data.vertices), len(self.ob.data.vertices))
+        self.assertGreaterEqual(len(iso.data.vertices), 4)
+
+    def test_crop_without_matching_weights_returns_empty(self):
+        self.assertEqual(bind_views._crop_by_bones([self.ob], ["DEF-hand.L"]), [])
+
+    def test_isolate_by_part_name_hides_others(self):
+        second = self.ob.copy()
+        second.data = self.ob.data.copy()
+        second.name = "Hair"
+        bpy.context.scene.collection.objects.link(second)
+        keep = bind_views._isolate([self.ob, second], {"isolate": "Hair"})
+        self.assertEqual([m.name for m in keep], ["Hair"])
+        self.assertTrue(self.ob.hide_render)
+        self.assertFalse(second.hide_render)
+
+
+if __name__ == "__main__":
+    unittest.main()
