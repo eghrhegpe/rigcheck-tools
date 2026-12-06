@@ -5526,6 +5526,72 @@ class TestStatusRefreshSWR(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertFalse(viewer_serve._STATUS_LOCK.locked())
 
+    def test_missing_status_returns_boot_without_blocking(self):
+        """首次没有 status.json：请求应立即回 status_boot，不跑同步 120s。"""
+        import urllib.request
+        old_reports = viewer_serve.REPORTS
+        with tempfile.TemporaryDirectory() as td:
+            reports = Path(td) / "reports"
+            reports.mkdir()
+            viewer_serve.REPORTS = str(reports)
+            srv = viewer_serve._ViewerHTTPServer(("127.0.0.1", 0), viewer_serve.Handler)
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                with mock.patch.object(viewer_serve, "_start_status_refresh", return_value=True):
+                    t0 = time.monotonic()
+                    url = f"http://127.0.0.1:{srv.server_address[1]}/api/status"
+                    with urllib.request.urlopen(url, timeout=3) as r:
+                        d = json.load(r)
+                    elapsed = time.monotonic() - t0
+                self.assertLess(elapsed, 1.0, "首次 status 请求仍被同步刷新拖住")
+                self.assertTrue(d.get("status_boot"))
+                self.assertTrue(d.get("status_refreshing"))
+                self.assertEqual(d.get("assets"), [])
+            finally:
+                srv.shutdown()
+                srv.server_close()
+                th.join(timeout=3)
+                viewer_serve.REPORTS = old_reports
+
+    def test_missing_status_background_fills_then_next_request_has_assets(self):
+        """首刷回 boot 后，后台线程真写 status；下一次普通请求应看到 assets。"""
+        import urllib.request
+        old_reports = viewer_serve.REPORTS
+        with tempfile.TemporaryDirectory() as td:
+            reports = Path(td) / "reports"
+            reports.mkdir()
+            viewer_serve.REPORTS = str(reports)
+            srv = viewer_serve._ViewerHTTPServer(("127.0.0.1", 0), viewer_serve.Handler)
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                def ok_run(cmd, timeout):
+                    (reports / "status.json").write_text(
+                        json.dumps({"generated": "new", "assets": [{"dir": "probe-asset"}]},
+                                   ensure_ascii=False), encoding="utf-8")
+                    return mock.Mock(returncode=0)
+
+                with mock.patch.object(viewer_serve, "_run", side_effect=ok_run):
+                    url = f"http://127.0.0.1:{srv.server_address[1]}/api/status"
+                    with urllib.request.urlopen(url, timeout=3) as r:
+                        first = json.load(r)
+                    self.assertTrue(first.get("status_boot"))
+                    deadline = time.time() + 3
+                    while time.time() < deadline:
+                        if not viewer_serve._status_refresh_state()[0]:
+                            break
+                        time.sleep(0.02)
+                    with urllib.request.urlopen(url, timeout=3) as r:
+                        second = json.load(r)
+                self.assertEqual([a.get("dir") for a in second.get("assets", [])], ["probe-asset"])
+                self.assertFalse(second.get("status_boot"))
+            finally:
+                srv.shutdown()
+                srv.server_close()
+                th.join(timeout=3)
+                viewer_serve.REPORTS = old_reports
+
     def test_force_http_returns_stale_while_lock_busy(self):
         """真实 HTTP：后台持锁时 ?force=1 仍能立刻拿到旧 payload + 轮询标记。"""
         import urllib.request
@@ -5656,8 +5722,12 @@ class TestStatusRefreshSWR(unittest.TestCase):
                       "/api/intake 不能再裸 fetch 无超时")
         self.assertIn("_intakeSeq", src, "intake 旧响应不能覆盖新响应")
         self.assertIn("if (!g.auth)", src, "refimgs 返回 {} 时不能继续读 g.auth")
-        self.assertIn("if force and has_status:", (HERE / "viewer_serve.py").read_text(encoding="utf-8"))
-        self.assertIn("force_stale is None", (HERE / "viewer_serve.py").read_text(encoding="utf-8"))
+        self.assertIn("status_boot", src, "首刷轻响应要有前端提示")
+        self.assertIn("status 首次生成中", src)
+        server = (HERE / "viewer_serve.py").read_text(encoding="utf-8")
+        self.assertIn("if force and has_status:", server)
+        self.assertIn("force_stale is None", server)
+        self.assertIn('d = {"generated": "（首次生成中）", "assets": []}', server)
 
 
 class TestCIGateRunsAllTests(unittest.TestCase):

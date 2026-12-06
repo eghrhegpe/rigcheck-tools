@@ -2282,20 +2282,24 @@ class Handler(SimpleHTTPRequestHandler):
             refreshing = False
             refresh_error = ""
 
-            # 有旧 status.json 时先回旧读数、后台刷新；首次没有 status.json 或显式 force
-            # 仍走同步路径（此时没有可安全返回的 stale 数据）。force 遇到后台持锁时
-            # 不再等满 120s：立即回旧读数 + status_refreshing，前端沿用同一轮询。
-            if force and has_status:
+            # 有旧 status.json 时先回旧读数、后台刷新；首次没有 status.json 也先回
+            # 「生成中」轻响应，由后台唯一刷新线程补文件，避免首屏同步等 120s。
+            # force 遇到后台持锁时同样立即回旧读数 + status_refreshing。
+            boot = False
+            if not has_status:
+                started = _start_status_refresh()
+                running, failure = _status_refresh_state()
+                if not (started or running):
+                    return self._json({"error": f"status 首次生成失败: {failure or '后台刷新未启动'}"}, 503)
+                d = {"generated": "（首次生成中）", "assets": []}
+                boot = True
+            elif force and has_status:
                 force_stale = _status_force_refresh(sp)
                 if force_stale is None:
                     refreshing = True
                     d_stale = not _status_is_fresh(sp)
                 else:
                     d_stale = force_stale
-            elif force or not has_status:
-                with _STATUS_LOCK:
-                    if force or not _status_is_fresh(sp):
-                        d_stale = _status_refresh_locked(sp)
             elif not _status_is_fresh(sp):
                 refreshing = _start_status_refresh()
                 running, failure = _status_refresh_state()
@@ -2303,10 +2307,14 @@ class Handler(SimpleHTTPRequestHandler):
                 if not refreshing:
                     refresh_error = failure or "后台刷新尚未启动"
                     d_stale = True
-            try:
-                d = _load_json_checked(sp)
-            except Exception as e:
-                return self._json({"error": f"status.json 不可用: {e}"}, 500)
+            if not boot:
+                try:
+                    d = _load_json_checked(sp)
+                except Exception as e:
+                    return self._json({"error": f"status.json 不可用: {e}"}, 500)
+            if boot:
+                d["status_boot"] = True
+                d["status_refreshing"] = True
             if d_stale:
                 d["status_stale"] = True
             if refreshing:

@@ -2063,8 +2063,9 @@ if (apiOK) {
       return;
     }
     const v = stat.viewer;
-    _svcMeta = 'status @ ' + String(stat.generated).slice(5, 19)
-      + (v ? ` ｜ viewer ${v.sha} @ ${when(v.started)}` : '');
+    _svcMeta = stat.status_boot ? 'status 首次生成中'
+      : 'status @ ' + String(stat.generated).slice(5, 19)
+        + (v ? ` ｜ viewer ${v.sha} @ ${when(v.started)}` : '');
     paintStamp(null);   // 概览页无页级缓存读数，badge 露 status 时刻
     const tally = {};
     for (const a of stat.assets) for (const f of a.flags || [])
@@ -2076,7 +2077,8 @@ if (apiOK) {
       (tallyTxt ? ` <span style="color:var(--dim);font-size:11px">（${esc(tallyTxt)}，明细见卡片报警条 / run.py status）</span>` : '') +
       ` ｜ status.json ${esc(stat.generated)}` +
       (v && v.sha !== undefined ? ` ｜ 服务 ${esc(v.sha)}` : '') +
-      (stat.status_refreshing ? '<br><span class="warn">⏳ status 已过期，后台刷新中；当前先显示旧读数，完成后自动更新</span>' : '') +
+      (stat.status_boot ? '<br><span class="warn">⏳ 首次生成 status.json 中，页面会自动更新</span>'
+        : stat.status_refreshing ? '<br><span class="warn">⏳ status 已过期，后台刷新中；当前先显示旧读数，完成后自动更新</span>' : '') +
       (stat.status_stale ? '<br><span class="warn">⚠ 本轮 status 刷新失败/超时，下面全是旧读数（手动跑 python _rigcheck\\run.py status 看原因）</span>' : '') +
       (stat.status_refresh_error ? `<br><span class="warn">⚠ ${esc(stat.status_refresh_error)}</span>` : '') +
       ((stat.md_dangling || []).length
