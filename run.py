@@ -3075,6 +3075,49 @@ def skill_num_hits():
     return hits
 
 
+# 账本 conclusion 的「乐观强度」：只分档，不追求刻度精确。
+# 用途是判方向（账比屏松 / 一致 / 账比屏紧），不是排序交付质量。
+_LEDGER_RANK = {"PASS": 3, "PASS_WITH_LIMITS": 2, "PASS_NO_DEFORM": 1}
+
+
+def ledger_drift_rows(assets) -> dict:
+    """纯函数：账 verdict 与屏 verdict 按乐观强度比前后（可单测，不碰盘）。"""
+    rows, up, same, down = [], 0, 0, 0
+    for a in assets:
+        book = a.get("status") or "—"
+        screen = a.get("verdict") or "—"
+        d = _LEDGER_RANK.get(book, 0) - _LEDGER_RANK.get(screen, 0)
+        up += d > 0
+        same += d == 0
+        down += d < 0
+        rows.append({"asset": a.get("dir"), "book": book, "screen": screen, "delta": d})
+    return {"rows": rows, "book_optimistic": up, "same": same, "book_conservative": down,
+            "total": len(rows)}
+
+
+def ledger_drift(root: Path | None = None) -> dict:
+    """账本 verdict vs 首屏 verdict 的单向性统计（docs/819）。
+
+    为什么单独量方向：如果只是「偶发不一致」，会双向分布；实测 12/12 全是
+    「账比屏乐观、0 一致、0 更保守」——说明账本只会写一次 PASS，之后证据变坏
+    也无人回写。这是**单向账本**，不是噪声。
+    """
+    import status_scan
+    tree = status_scan.scan_tree(Path(root or ROOT))
+    return ledger_drift_rows(tree.get("assets") or [])
+
+
+def cmd_ledgerdrift(a) -> int:
+    r = ledger_drift()
+    print(f"账本 vs 首屏（{r['total']} 件）：账更乐观 {r['book_optimistic']} ｜ 一致 {r['same']} ｜ 账更保守 {r['book_conservative']}")
+    bad = [x for x in r["rows"] if x["delta"] > 0]
+    for x in sorted(bad, key=lambda y: -y["delta"]):
+        print(f"  × {x['asset']}: 账 {x['book']} → 屏 {x['screen']}")
+    if bad:
+        print("  含义：asset.json 的 verdict 是交付时的一次性断言，证据变坏后没有回写路径。")
+    return 1 if bad else 0
+
+
 def skill_xref_report(root: Path | None = None) -> dict:
     """技能卡（预期流程）↔ 执行层（真实能力）的机械对账（docs/818）。
 
@@ -3669,6 +3712,9 @@ def main(argv=None) -> int:
 
     sx = sub.add_parser("skillxref", help="技能卡↔执行层对账：子命令/判词/证据位/交付闸（docs/818）", parents=[common])
     sx.set_defaults(func=cmd_skillxref)
+
+    ld = sub.add_parser("ledgerdrift", help="账本 verdict 与首屏 verdict 的方向性偏差（docs/819，只读）", parents=[common])
+    ld.set_defaults(func=cmd_ledgerdrift)
 
     tp = sub.add_parser("texprobe", help="blend 里的贴图还在不在（重导前门禁，docs/808）", parents=[common])
     tp.add_argument("blend")
