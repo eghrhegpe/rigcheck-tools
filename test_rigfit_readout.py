@@ -74,6 +74,11 @@ with tempfile.TemporaryDirectory() as td:
     j1 = joint_loops.analyze(str(p), cloud=cloud, geom=geom)
     eq("关节带：geom 路径与自读一致", j0, j1)
 
+# quad_ok：3x3 顶点、2x2 四边面，每格有两条内部边 → 四格都应判贯通
+fx = joint_loops.face_index([[1, 2, 5, 4], [2, 3, 6, 5],
+                             [4, 5, 8, 7], [5, 6, 9, 8]])
+eq("quad_ok 2x2 四格全真", int(fx["quad_ok"].sum()), 4)
+
 src = (HERE / "s3gate.py").read_text(encoding="utf-8")
 for needle in ('"peek": pk', '"parts": pa', '"topo": topo'):
     if needle not in src:

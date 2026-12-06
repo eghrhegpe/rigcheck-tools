@@ -51,10 +51,14 @@ BAND_HALF = 0.06      # 关节带半宽（腿占身高 6%，手臂占臂长 6%�
 
 
 def face_index(faces):
-    """面-顶点表 + 边表 + quad 面的边→邻接 quad 集合（带内统计与贯通率都从这来）。
+    """面-顶点表 + 边表 + 每个 quad 的「≥2 条边有邻接 quad」标记。
 
     2026-12-06：边表从逐面双重循环改成 numpy 的 repeat/roll。输出顺序与旧实现逐位一致：
     fo 仍是「每面每条边连续两个相同面号」，vo 仍是 [v_j, v_{j+1}] 交错，e0/e1 由它切出。
+
+    `quad_ok[fi]` 预计算旧 `e2q` 的贯通判据：该 quad 至少有 2 条边被 >1 个 quad 共用。
+    之前 `band_metrics` 每个关节带都重新建/查 `e2q` 的 set 并 `tuple(sorted(...))`；
+    现在 edge→quad 数只扫一遍，六个关节带直接按布尔数组求和，判据不变。
     """
     nf = len(faces)
     flens = np.fromiter((len(x) for x in faces), dtype=np.int64, count=nf)
@@ -68,12 +72,24 @@ def face_index(faces):
     vo = np.empty(total * 2, dtype=np.int64)
     vo[0::2], vo[1::2] = e0, e1
     fo = np.repeat(np.arange(nf, dtype=np.int64), flens * 2)
-    e2q = {}
-    for fi in np.nonzero(flens == 4)[0]:
+    quads = np.nonzero(flens == 4)[0]
+    qedge: dict[tuple[int, int], int] = {}
+    for fi in quads:
         idx = faces[int(fi)]
         for j in range(4):
-            e2q.setdefault(tuple(sorted((idx[j], idx[(j + 1) % 4]))), set()).add(int(fi))
-    return {"fo": fo, "vo": vo, "flens": flens, "e0": e0, "e1": e1, "e2q": e2q}
+            a, b = idx[j], idx[(j + 1) % 4]
+            ek = (a, b) if a < b else (b, a)
+            qedge[ek] = qedge.get(ek, 0) + 1
+    quad_ok = np.zeros(nf, dtype=bool)
+    for fi in quads:
+        idx = faces[int(fi)]
+        shared = 0
+        for j in range(4):
+            a, b = idx[j], idx[(j + 1) % 4]
+            if qedge.get((a, b) if a < b else (b, a), 0) > 1:
+                shared += 1
+        quad_ok[fi] = shared >= 2
+    return {"fo": fo, "vo": vo, "flens": flens, "e0": e0, "e1": e1, "quad_ok": quad_ok}
 
 
 def radius_profile(t, a, b, lo, hi, nbins=36, ref=None):
@@ -154,13 +170,7 @@ def band_metrics(inside, P, half, H, faces, fx):
     quad_ratio = float(quad_hit.sum()) / max(1, int(hit.sum()))
     thru = None
     if quad_hit.any():
-        ok = 0
-        for fi in np.flatnonzero(quad_hit):
-            idx = faces[fi]
-            shared = sum(1 for j in range(4)
-                         if len(fx["e2q"].get(tuple(sorted((idx[j], idx[(j + 1) % 4]))), ())) > 1)
-            ok += 1 if shared >= 2 else 0
-        thru = round(ok / int(quad_hit.sum()), 3)
+        thru = round(int(fx["quad_ok"][quad_hit].sum()) / int(quad_hit.sum()), 3)
     span_pctH = (2 * half / H) * 100.0
     return {"pts": n, "faces": int(hit.sum()),
             "density_pts_per_pctH": round(n / max(span_pctH, 1e-6), 1),
