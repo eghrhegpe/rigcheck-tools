@@ -1696,6 +1696,23 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         self.assertIn("def lazy_union_find()", (HERE / "mesh_topo.py").read_text(encoding="utf-8"))
         self.assertIn("def front_frame(arm", (HERE / "facing.py").read_text(encoding="utf-8"))
 
+    def test_json_out_single_source(self):
+        """`--out` 落盘只许走 rigcheck_util.write_json（2026-12-06 第五批，9 处同形）。
+
+        旧形状：`p = Path(out); p.parent.mkdir(...); p.write_text(json.dumps(doc,
+        ensure_ascii=False, indent=1)); print(f"json → {p}")` 或手写 `.tmp` + `os.replace`。
+        """
+        for f in sorted(HERE.glob("*.py")):
+            if f.name.startswith("test_"):
+                continue
+            src = f.read_text(encoding="utf-8", errors="ignore")
+            self.assertNotIn("p.write_text(json.dumps(doc, ensure_ascii=False, indent=1)", src,
+                             f"{f.name} 又内联了读数落盘，改用 rigcheck_util.write_json(path, doc, indent=1)")
+            self.assertNotIn('tmp = dest.with_name(dest.name + f".tmp{os.getpid()}")', src,
+                             f"{f.name} 又手写了原子替换，write_json 已经默认原子")
+        util = (HERE / "rigcheck_util.py").read_text(encoding="utf-8")
+        self.assertIn("def write_json(path, obj, atomic: bool = True, indent: int = 0)", util)
+
     def test_static_bbox_and_render_still_single_source(self):
         """rest 包围盒与「渲染一帧」的落盘口径各只许一份（2026-12-06 第三批）。
 

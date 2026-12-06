@@ -340,7 +340,7 @@ def write_provenance(root: Path, asset: str, dst: Path, staged: list) -> Path:
     「生成端是不是把好结果排在 v1/v4」这种问题，没有原始包名与顺序就永远只能靠印象。
     键含 origin+member，故「一个包出多件」（命名成 -v1/_v1_2）与「四次下载」（v1..v4）两种形状都留得下。
     """
-    from rigcheck_util import sha256_of
+    from rigcheck_util import write_json, sha256_of
     pdir = HERE / "reports" / "part" / asset
     pdir.mkdir(parents=True, exist_ok=True)
     dst_path = pdir / "_provenance.json"
@@ -467,9 +467,7 @@ def run(a) -> int:
     import variant_scan
     doc = status_scan.scan_tree(root)
     dest = HERE / "reports" / "status.json"
-    tmp = dest.with_name(dest.name + f".tmp{os.getpid()}")
-    tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp, dest)
+    write_json(dest, doc, indent=1)
     rec = next((r for r in doc["assets"] if r["dir"] == a.asset), None)
     vs = variant_scan.scan_asset(root, rec, True, False) if rec else {}
     print(f"[genintake] 体检 {len(rows)} 件 · 变体契约 parts={vs.get('parts', 0)} diffs={vs.get('diffs', 0)} · {time.time() - t0:.1f}s")

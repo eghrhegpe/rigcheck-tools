@@ -36,7 +36,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mesh_topo import component_labels  # noqa: E402  顶点并查集唯一实现
-from rigcheck_util import parse_kv_argv  # noqa: E402
+from rigcheck_util import write_json, parse_kv_argv  # noqa: E402
 
 INSIDE_REV = 1
 SKIN_MM = 2.0
@@ -188,10 +188,7 @@ def main(argv=None):
                   f"piece={r['piece']} → {r['verdict']}")
     print(f"INSIDE deform={len(rows)} BARE={len(out_bad)} own_ne_geom={len(thin)} min_bare={min((r['bare_mm'] for r in rows), default=0)}mm")
     if o.get("out"):
-        p = Path(o["out"])
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
-        print(f"json → {p}")
+        print(f"json → {write_json(o['out'], doc, indent=1)}")
     return 3 if ("strict" in o and (out_bad or thin)) else 0
 
 

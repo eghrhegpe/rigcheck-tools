@@ -36,7 +36,7 @@ except ModuleNotFoundError:  # pragma: no cover
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from rigcheck_util import parse_kv_argv  # noqa: E402
+from rigcheck_util import write_json, parse_kv_argv  # noqa: E402
 
 SOLID_REV = 1
 SAMPLE_T = (0.08, 0.22, 0.36, 0.5, 0.64, 0.78, 0.92)
@@ -217,10 +217,7 @@ def main(argv=None):
                   f"piece={r['piece']} w_piece={r['w_piece']:.2f} → {r['verdict']}")
     print(f"SOLID deform={len(rows)} SOLID={len(solid)} THIN={len(thin)} OUT={len(out)}")
     if o.get("out"):
-        p = Path(o["out"])
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
-        print(f"json → {p}")
+        print(f"json → {write_json(o['out'], doc, indent=1)}")
     return 3 if ("strict" in o and (out or thin)) else 0
 
 

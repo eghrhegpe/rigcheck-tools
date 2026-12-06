@@ -22,7 +22,7 @@ import os as _rcu_os, sys as _rcu_sys
 _rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
 from weight_util import dominant, group_names  # noqa: E402
 
-from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
+from rigcheck_util import write_json, parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 from limb_geom import seg_dist  # noqa: E402
 from riglib import mesh_children, pick_armature, rest_coords  # noqa: E402  （曾四处逐字重复，收敛 riglib）
 
@@ -86,10 +86,7 @@ def main():
         for name, (c, mx, tot) in sorted(bad.items(), key=lambda kv: -kv[1][1])[:10]:
             print(f"  {name:<14} over={c:>6}/{tot:<6} max_dist={mx * 1000:7.1f}mm")
     if out:
-        p = Path(out)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
-        print(f"json → {p}")
+        print(f"json → {write_json(out, doc, indent=1)}")
     return 0
 
 

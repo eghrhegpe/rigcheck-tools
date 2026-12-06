@@ -23,7 +23,7 @@ import bpy
 from mathutils import Vector
 
 sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
-from rigcheck_util import parse_kv_argv  # noqa: E402  （R9-F2：CLI 解析唯一实现）
+from rigcheck_util import write_json, parse_kv_argv  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 
 WEIGHT_AUDIT_REV = 1   # 判据版本（随 --out 读数固化，R43-F7）
 MIN_WEIGHT = 1e-6      # 计入影响骨的权重下限
@@ -78,10 +78,7 @@ def main():
         })
     doc["meshes"] = recs
     if out:
-        p = Path(out)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
-        print(f"json → {p}")
+        print(f"json → {write_json(out, doc, indent=1)}")
     return 0
 
 

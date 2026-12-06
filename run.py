@@ -176,11 +176,8 @@ def cmd_status(a, json_out=_UNSET, write=True) -> int:
         for e in errs[:8]:
             print("     " + e)
     dest = Path(json_out) if json_out else REPORTS / "status.json"
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    # 原子替换：viewer_serve 的并发读侧不会读到半截 json（R13-F1，原先直接覆写）
-    tmp = dest.with_name(dest.name + f".tmp{os.getpid()}")
-    tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp, dest)
+    # 原子替换由 write_json 负责（viewer 的并发读侧不会读到半截 json，R13-F1）
+    write_json(dest, doc, indent=1)
     print(f"\njson → {dest}")
     return 1 if doc["red"] else 0
 

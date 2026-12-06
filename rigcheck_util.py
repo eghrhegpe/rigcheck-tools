@@ -705,10 +705,11 @@ def argv_after_ddash(argv=None) -> list:
     return a[a.index("--") + 1:] if "--" in a else []
 
 
-def write_json(path, obj, atomic: bool = True) -> str:
+def write_json(path, obj, atomic: bool = True, indent: int = 0) -> str:
     """读数落盘唯一写法：UTF-8 + 紧凑分隔符（docs/183：读数体积直接进工具仓 pack）。
 
     默认先写 `.tmp` 再 `os.replace`——viewer 的并发读侧不会读到半截 json（R13-F1 惯例）。
+    `indent>0` 出人读版（9 份脚本原来各写一遍 `json.dumps(..., indent=1)` + mkdir + print）。
     """
     import json
     import os
@@ -721,7 +722,10 @@ def write_json(path, obj, atomic: bool = True) -> str:
 
     def _dump(target):
         with open(target, "w", encoding="utf-8") as f:
-            json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
+            if indent:
+                json.dump(obj, f, ensure_ascii=False, indent=indent)
+            else:
+                json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
 
     if not atomic:
         _dump(p)

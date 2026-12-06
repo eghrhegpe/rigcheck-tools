@@ -25,7 +25,7 @@ from mathutils import Matrix  # noqa: F401  （留作摆姿扩展；当前 rotat
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from riglib import (clear_pose, edge_lengths, mesh_children,  # noqa: E402
                     neutralize_double_deform, pick_armature, world_co as _world_co)
-from rigcheck_util import edge_delta_mm, gate_mm, parse_kv_argv  # noqa: E402
+from rigcheck_util import write_json, edge_delta_mm, gate_mm, parse_kv_argv  # noqa: E402
 
 WORST_EDGES_REV = 1   # 判据版本（随 --out 读数固化，R43-F7）
 
@@ -294,10 +294,7 @@ def main():
         for r in pair_rows[:10]:
             print(f"  {r['bone_a']} | {r['bone_b']}: {r['over_edges']}")
     if out:
-        p = Path(out)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
-        print(f"json → {p}")
+        print(f"json → {write_json(out, doc, indent=1)}")
     return 0
 
 

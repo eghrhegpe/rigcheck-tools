@@ -46,7 +46,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from limb_geom import seg_dist  # noqa: E402
 from riglib import settle  # noqa: E402  （riglib 的 bpy 是函数内导入，纯库可安全 import）
-from rigcheck_util import parse_kv_argv  # noqa: E402
+from rigcheck_util import write_json, parse_kv_argv  # noqa: E402
 
 PROBE_REV = 1                 # 判据版本（随 --out 读数固化）
 MIN_W = 1e-4                  # 计入权重的下限
@@ -367,10 +367,7 @@ def main(argv=None):
             pb.rotation_euler = (0.0, 0.0, 0.0)
             bpy.context.view_layer.update()
     if o.get("out"):
-        p = Path(o["out"])
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
-        print(f"json → {p}")
+        print(f"json → {write_json(o['out'], doc, indent=1)}")
     if "strict" in o and bad:
         return 3
     return 0
