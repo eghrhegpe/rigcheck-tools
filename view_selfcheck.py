@@ -54,6 +54,8 @@ DUP_MAD_MAX = 6.0       # 轮廓重合到 0.97 后，像素均差 ≤6 才算「
 PALETTE_WARN = 0.45     # 量化色集合 Jaccard 下限（低于即 warn）
 PALETTE_BINS = 4
 SELFCHECK_SCHEMA = 1   # 自洽块内部结构版本（与 asset.json 的 ASSET_SCHEMA 分开管，见 docs/1126）
+# --strict 只升级「结构性」warn；描述性（色域）永远不升级，否则每次 strict 都被材质灯照红（docs/1126 §二）
+STRICT_ESCALATE = {"C4": True, "C6": False}
 NEAR_PX = 20          # C4：碎块 bbox 与主体 bbox 的间隔 ≥ 此值才算「远端」（贴身的断开件不算）
 SPECK_PX = 40         # C4：碎块面积下限（像素）；再小的不判（噪点）
 SPECK_MAX_FRAC = 0.01 # C4：远端块 ≤ 主体 1% 才算「碎屑」；更大的报 warn（真分离件，如鞋/后摆）
@@ -169,7 +171,8 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
     checks = []
 
     def add(cid, level, msg, **vals):
-        checks.append({"id": cid, "level": level, "msg": msg, "values": vals})
+        checks.append({"id": cid, "level": level, "msg": msg, "values": vals,
+                       "escalate_under_strict": bool(STRICT_ESCALATE.get(cid, True))})
 
     # C0 视图齐全
     need = {"front", "back"}
@@ -296,6 +299,8 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
     else:
         add("C6", "untested", "未读 RGB")
 
+    for c in checks:
+        c["values"] = _canon(c["values"])
     fails = [c for c in checks if c["level"] == "fail"]
     untested = [c for c in checks if c["level"] == "untested"]
     na = [c for c in checks if c["level"] == "na"]
@@ -316,6 +321,26 @@ def _images_sha16(paths: dict) -> dict:
     return out
 
 
+def _canon(v):
+    """幂等用的确定性序列化：float 统一 round 4，容器递归（docs/1126 §四）。"""
+    if isinstance(v, bool) or isinstance(v, int) or isinstance(v, str) or v is None:
+        return v
+    if isinstance(v, float):
+        return round(v, 4)
+    if isinstance(v, dict):
+        return {k: _canon(v[k]) for k in sorted(v)}
+    if isinstance(v, (list, tuple)):
+        return [_canon(x) for x in v]
+    return v
+
+
+def digest_of(checks: list) -> str:
+    """只比 checks 的 id/level/values（不含 msg/元数据）——幂等判据（docs/1126 §四）。"""
+    payload = json.dumps([[c["id"], c["level"], _canon(c.get("values") or {})] for c in checks],
+                         ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+
+
 def judge(paths: dict, bg_tol: int = 12, palette_min: float = PALETTE_WARN,
           amb: dict | None = None, notes: dict | None = None):
     """对已解析好的 {视角: 路径} 判一次。返回 (rc, rep)；空前景给 error 不冒充 pass。"""
@@ -331,6 +356,8 @@ def judge(paths: dict, bg_tol: int = 12, palette_min: float = PALETTE_WARN,
     rep = apply_ambiguity(check(masks, rgbs, palette_min=palette_min), amb or {}, notes)
     rep["images"] = _images_sha16(paths)
     rep["schema"] = SELFCHECK_SCHEMA
+    rep["status"] = "incomplete" if rep["n_untested"] else "complete"
+    rep["digest"] = digest_of(rep["checks"])
     rc = 1 if rep["n_fail"] else (2 if rep["n_untested"] else 0)
     return rc, rep
 
@@ -359,6 +386,8 @@ def apply_ambiguity(rep: dict, amb: dict, notes: dict | None = None) -> dict:
                           "msg": f"视图歧义未定：{sorted(amb)}（改用 --map 点名，别靠文件名猜）"})
     rep["n_untested"] = sum(1 for c in rep["checks"] if c["level"] == "untested")
     rep["verdict"] = "FAIL" if rep["n_fail"] else "UNTESTED"
+    rep["status"] = "incomplete"
+    rep["digest"] = digest_of(rep["checks"])
     rep["ok"] = False
     return rep
 
@@ -470,7 +499,7 @@ def main(argv=None) -> int:
         return 1
     if rep["n_untested"]:
         return 2
-    if a.strict and any(c["level"] == "warn" for c in rep["checks"]):
+    if a.strict and any(c["level"] == "warn" and c.get("escalate_under_strict") for c in rep["checks"]):
         return 1
     return 0
 

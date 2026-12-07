@@ -152,7 +152,8 @@ def main():
     c6w = [c for c in warn_rep["checks"] if c["id"] == "C6"][0]
     ok("高阈值时 C6 warn", c6w["level"] == "warn", c6w["msg"])
     ok("warn 不改 rc", V.main(["--shots", str(d1), "--palette-min", "0.6"]) == 0)
-    ok("strict 下 warn 判红", V.main(["--shots", str(d1), "--palette-min", "0.6", "--strict"]) == 1)
+    ok("strict 不翻描述性 C6 warn", V.main(["--shots", str(d1), "--palette-min", "0.6", "--strict"]) == 0)
+    ok("strict 只翻结构性 warn 标记", c6w.get("escalate_under_strict") is False)
 
 
     # ⑨ 贴身断开件不算碎屑：侧视左侧多一块离主体 8px 的「袜口」（< NEAR_PX=20 → 不判）
@@ -239,6 +240,16 @@ def main():
     rc17, rep17 = V.run_dir(d7)
     ok("run_dir 空前景 rc=2", rc17 == 2)
     ok("run_dir 空前景带 error", rep17.get("error") == "empty_foreground", str(rep17.get("error")))
+
+
+    # ⑰ 幂等与三态：digest 只跟 checks 走；incomplete 可区分；C4 结构 warn 受 strict
+    rc18, rep18 = V.run_dir(d1)
+    rc19, rep19 = V.run_dir(d1)
+    ok("两次跑 digest 相同", rep18["digest"] == rep19["digest"], rep18["digest"])
+    ok("status=complete（无 untested）", rep18["status"] == "complete", rep18["status"])
+    ok("C6 escalate=False", [c for c in rep18["checks"] if c["id"] == "C6"][0]["escalate_under_strict"] is False)
+    rc20, rep20 = V.run_dir(d2)          # 两视图（front/back 之外缺 back? 见 d2：front/back/right）
+    ok("status 字段存在", "status" in rep20 and rep20["status"] in ("complete", "incomplete"))
 
     print(f"{N[0] - len(FAIL)}/{N[0]} 通过")
     for f in FAIL:
