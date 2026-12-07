@@ -408,6 +408,10 @@ TOOLS["quad_seam"] = {"file": "quad_seam.py", "runner": "blender_script", "diges
 TOOLS["xatlas_quad"] = {"file": "xatlas_quad.py", "runner": "py", "digest": None,
                         "entry": "raw",
                         "purpose": "四边面 OBJ 三角化后跑 xatlas，量占用/自重叠/密度（对照线，占用 56.7%）"}
+TOOLS["gate_snap"] = {"file": "gate_snap.py", "runner": "py", "digest": None, "entry": None,
+                      "purpose": "闸门对拍：拍输出快照 / 改完逐字比（耗时与绝对路径归一化，判据文本一字不动）"}
+TOOLS["gate_cache"] = {"file": "gate_cache.py", "runner": "module", "digest": None, "entry": None,
+                       "purpose": "判词缓存：六仓 (HEAD,status) 指纹一致就复用上次输出（按闸门收窄到它真读的仓）"}
 TOOLS["skel_readout"] = {"file": "skeleton_readout.py", "runner": "blender_script",
                          "digest": ("SKEL ",), "entry": "skel",
                          "purpose": "骨骼读数：蒙皮骨 rest/逐件权重/镜像基线 → 可 diff 的 sidecar（改骨、挪权重在 JSON 里看得见）"}

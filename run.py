@@ -34,6 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import slots           # 槽位名单一事实源
 import status_scan  # run.py status 的实现体（同目录，纯 stdlib 不开 Blender）
 import code_index  # 符号/引用反查的实现体（R44-F2/F3，纯 AST 只读）
+import gate_cache  # 判词缓存（工作树指纹 → 复用上次输出）
 import blender_path  # Blender 可执行文件发现的唯一实现
 from layout_scan import _is_model_dir, cmd_layout  # 存放规范闸门实现体（R43-F2；_is_model_dir 供旧测试）
 from rigcheck_util import pad as _pad, ensure_utf8_stdio, write_json  # 纯 Python 侧唯一实现（status_scan 共用）
@@ -140,6 +141,12 @@ def cmd_budget(a) -> int:
 
 
 def cmd_status(a, json_out=_UNSET, write=True) -> int:
+    if write:
+        return _status_body(a, json_out, write)   # 会写 status.json，不缓存
+    return _gate("status", a, lambda: _status_body(a, json_out, write))
+
+
+def _status_body(a, json_out=_UNSET, write=True) -> int:
     """全树状态刷新（只读，不开 Blender）：阶段指针/版本链/悬空指针/待重生成清单。
 
     `write=False`：只算不落盘（doctor 默认走这条）。体检是「看」不是「记账」——
@@ -237,6 +244,25 @@ def run_py(script: str, args=(), label=None, verbose=False):
     """Python 脚本族公共执行器（147 B1：此前 [sys.executable, HERE/_script(x)] 样板 5 处散抄）。"""
     cmd = [sys.executable, str(HERE / _script(script))] + [str(x) for x in args]
     return run(cmd, label or script, verbose=verbose)
+
+
+_IN_GATE = False
+
+
+def _gate(name: str, a, fn) -> int:
+    """读类闸门的统一入口：六仓工作树没动就复用上次判词（--no-cache 强制重跑）。
+
+    嵌套调用（doctor 里各分项）不再套一层缓存，否则同一份判词会被缓存两次、
+    命中顺序也乱。
+    """
+    global _IN_GATE
+    if _IN_GATE or getattr(a, "no_cache", False):
+        return fn()
+    _IN_GATE = True
+    try:
+        return gate_cache.cached(name, fn)
+    finally:
+        _IN_GATE = False
 
 
 def run_blender(script: str, args=(), blend=None, keep=_UNSET, label=None, verbose=False):
@@ -1591,6 +1617,12 @@ def cmd_objdiff(a) -> int:
 
 
 def cmd_docslint(a) -> int:
+    if getattr(a, "fix", False):
+        return _docslint_body(a)      # --fix 会写盘，不缓存
+    return _gate("docslint", a, lambda: _docslint_body(a))
+
+
+def _docslint_body(a) -> int:
     import docs_lint
     root = Path(a.path)
     if getattr(a, "fix", False):
@@ -1620,6 +1652,10 @@ def cmd_dead_evidence(a) -> int:
 
 
 def cmd_toollint(a) -> int:
+    return _gate("toollint", a, lambda: _toollint_body(a))
+
+
+def _toollint_body(a) -> int:
     """工具索引覆盖率：`_rigcheck/*.py` 是否都在 `docs/016-*.md` 正文里挂过一行。
 
     为什么要机器查：016 自称「全量索引」，但写出当天就有 11 个新工具没进表——
@@ -1738,6 +1774,12 @@ def cmd_dedup(a) -> int:
 
 
 def cmd_table(a) -> int:
+    if getattr(a, "write", False):
+        return _table_body(a)         # --write 重写文档，不缓存
+    return _gate("table", a, lambda: _table_body(a))
+
+
+def _table_body(a) -> int:
     """手写文档里的「机器可导出片段」生成 / 校验（docgen）。
 
     为什么需要：文档全是手写 markdown，但其中「各资产现状表」「工具计数」
@@ -2480,6 +2522,13 @@ def _run_status_schema() -> int:
 
 
 def cmd_doctor(a) -> int:
+    """（缓存壳）默认只读模式走判词缓存；--write/--tests/--public 各自变体直跑。"""
+    if getattr(a, "write", False) or getattr(a, "tests", False) or getattr(a, "public", False):
+        return _doctor_body(a)
+    return _gate("doctor", a, lambda: _doctor_body(a))
+
+
+def _doctor_body(a) -> int:
     """一条命令串跑全部秒级体检：status + layout + docslint + table + toollint + critique + viewer（契约/JS 语法/类型/a11y）+ flowcheck + backup_manifest。
     **默认只读**（R44-F1，2026-12-05）：status 只算不落盘、backup 走 `--dry-run`；
     原先两处会写 `status.json` 与 `backup_manifest.sha256`，于是每台机器体一次检就各写
@@ -2783,6 +2832,10 @@ def cmd_selftest(a) -> int:
 
 
 def cmd_entrycheck(a) -> int:
+    return _gate("entrycheck", a, lambda: _entrycheck_body(a))
+
+
+def _entrycheck_body(a) -> int:
     """入口收敛守卫（docs/1020）：AGENTS 只许是红线，skill 才是操作事实源。
 
     E1 AGENTS ≤70 行 / E2 主 skill 有「三层事实源」声明 / E3 references 链接闭合 /
@@ -3764,6 +3817,8 @@ def main(argv=None) -> int:
             return cmd_raw_cli(argv[1:])
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("-v", "--verbose", action="store_true", help="打印子进程全部输出")
+    common.add_argument("--no-cache", action="store_true",
+                        help="关掉判词缓存（工作树没动也强制重跑）")
 
     ap = argparse.ArgumentParser(prog="run.py", description="3D 资产出库链路编排", parents=[common])
     sub = ap.add_subparsers(dest="cmd", required=True)

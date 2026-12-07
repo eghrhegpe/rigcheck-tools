@@ -82,6 +82,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import warnings
 from pathlib import Path
 
 from rigcheck_util import SNAPSHOT_BACKUP_DIR  # 快照夹（docs/148）单一来源，勿手写中文全名
@@ -694,7 +695,9 @@ def check_pose_mode_on_save(here: Path):
         if not any(k in src for k in SAVE_KEYS):
             continue
         try:
-            tree = ast.parse(src)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", SyntaxWarning)   # 脚本里的老式转义别刷屏
+                tree = ast.parse(src)
         except SyntaxError:
             continue
         for node in ast.walk(tree):

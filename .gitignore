@@ -51,3 +51,4 @@ reports/*_deform.json
 # 三仓分治（2026-12-02，docs/219 §五）：reports/ 整体升级为独立账仓（嵌套分仓，路径不变）。
 # 本库=rigcheck-tools 纯代码；账 push 到 reports/ 自己的库；料依旧不进任何库。
 reports/
+.gate_cache/
