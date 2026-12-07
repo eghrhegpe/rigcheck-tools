@@ -1241,6 +1241,18 @@ def cmd_shots(a) -> int:
     r = run_blender(_script("shot_turnaround"), argv, keep=None)
     for f in sorted(outdir.glob("*.png")):
         print("  " + str(f))
+    prev = getattr(a, "diff_prev", "")
+    if prev and r.returncode == 0:
+        if not Path(prev).is_dir():
+            print("DIFF_SKIP 不是目录：%s" % prev)
+        else:
+            import shot_track
+            res = shot_track.compare_dirs(str(outdir), str(prev),
+                                          heatmap_dir=str(outdir / "diff"))
+            print(shot_track.text(res))
+            jp = outdir / "shotdiff.json"
+            jp.write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+            print("DIFFJSON %s" % jp)
     return r.returncode
 
 
@@ -3811,6 +3823,8 @@ def cmd_eyediag(a) -> int:
                  ("shift-mm", a.shift_mm)):
         if v not in (None, ""):
             argv += ["--" + k, str(v)]
+    if a.sweep:                       # 负数开头的值必须写成 --k=v，否则 argparse 当成选项
+        argv.append(f"--sweep={a.sweep}")
     p = run_blender(_script("eyediag"), argv, blend=str(blend), verbose=a.verbose)
     if p.returncode >= 2 or not out.exists():
         print(f"× eyediag 未产出读数（rc={p.returncode}，{out} 缺失）", file=sys.stderr)
@@ -4269,6 +4283,7 @@ def main(argv=None) -> int:
     ed.add_argument("--z", type=float, default=0.895)
     ed.add_argument("--out", default=None, help="读数 json 路径")
     ed.add_argument("--sheet", default=None, help="标注图路径（给了才渲+画）")
+    ed.add_argument("--sweep", default="-3,-1.5,0,1.5,3,4.5,6", help="逐档行程渲染（mm，逗号分隔）")
     ed.add_argument("--selftest", action="store_true")
     ed.set_defaults(func=cmd_eyediag)
 
@@ -4449,6 +4464,8 @@ def main(argv=None) -> int:
     sh.add_argument("--size", type=int, default=1024)
     sh.add_argument("--fast", action="store_true",
                     help="Workbench 灰模（结构目检约 5s；观感/贴图裁定仍用 EEVEE）")
+    sh.add_argument("--diff-prev", default="",
+                    help="与上次同结构截图目录逐张比（改前=上次、改后=本次）：打印读数并落 shotdiff.json + diff/ 红图")
     sh.set_defaults(func=cmd_shots)
 
     ov = sub.add_parser("overlay", help="设定图正视图叠模型正视图：轮廓 IoU/分带/长宽比 + 反自欺对照（辅助尺子，不进闸门）",
