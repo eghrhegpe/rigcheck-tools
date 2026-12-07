@@ -106,7 +106,11 @@ def test_leg_touching_fingers_stays_leg():
 
 def test_hair_part_without_chain_only_keeps_head_bone():
     """链还没建时的长发件：只留头骨，不许掉进 body/leg 拿到一整套脊柱。"""
-    assert w.zone_bones("hair_long_L_02", BONES) == {"DEF-spine.006"}
+    # 骨架里没有这条发骨 → 这件不可能是真发（真发要么并进 head、要么带链），按带袖长衣
+    # 处理：躯干 + 臂 + 腿。芦花 4,625 顶点那件就是这条（曾 100% 挂 spine.006 → 抬臂 0 位移）
+    wl = w.zone_bones("hair_long_L_02", BONES)
+    assert {"DEF-spine.005", "DEF-upper_arm.L", "DEF-forearm.L.001"} <= wl
+    assert "DEF-spine.006" not in wl
 
 
 def test_hair_part_never_gets_spine_or_thigh():

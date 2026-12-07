@@ -48,7 +48,14 @@ from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, write_json  # noqa: 
 
 ensure_utf8_stdio()
 
-WEIGHT_REBIND_REV = 1
+WEIGHT_REBIND_REV = 2
+
+# 带袖长衣的「袖子半径」：离臂骨超过这个距离的顶点不许吃臂权重，否则整片前襟被
+# `upper_arm` 带着一起抬（芦花修后 p95 235mm、左半片连下摆整体掀起）。
+COAT_SLEEVE_R = 0.05
+# 碎件阈值：顶点少于这个数的件整件刚性挂最近骨。86 顶点的腕口碎块被 thumb.L/R 分食，
+# 抬臂撕到 6.36×（芦花 G6 唯一的 skin 堵点），刚性后 ≈1.0×。
+RIGID_MAX_VERTS = 120
 
 _SPINE = ("DEF-spine", "DEF-spine.001", "DEF-spine.002",
           "DEF-spine.003", "DEF-spine.004", "DEF-spine.005", "DEF-spine.006")
@@ -87,6 +94,14 @@ _ZONE_BONES = {
     # （芦花 `cloth_long_L_01` 抬腿 30° 实测 4.42× / 99 条边，去掉 shin 后 2.24× / 1 条）
     "cloth_long": (("DEF-pelvis.{s}", "DEF-thigh.{s}"),
                    ("DEF-spine", "DEF-spine.001", "DEF-spine.002")),
+    # 连体外套（带袖长衣）：身段吃躯干/胯/腿，袖段吃肩/上臂/前臂。
+    # 不能并进 `cloth_top`（缺 forearm，袖到手肘以下就断）也不能并进 `cloth_long`（缺臂骨，
+    # 整件跟裙走）。芦花那件名叫 `hair_long_R_01`、实为连体外套的壳就是被前两条漏掉的。
+    "coat": (("DEF-shoulder.{s}", "DEF-upper_arm.{s}", "DEF-upper_arm.{s}.001",
+              "DEF-forearm.{s}", "DEF-forearm.{s}.001",
+              "DEF-pelvis.{s}", "DEF-thigh.{s}"),
+             ("DEF-spine", "DEF-spine.001", "DEF-spine.002", "DEF-spine.003",
+              "DEF-spine.004", "DEF-spine.005")),
     "body": (("DEF-pelvis.{s}", "DEF-breast.{s}"), _SPINE),
     "hip": (("DEF-pelvis.{s}", "DEF-breast.{s}"), _SPINE),
 }
@@ -110,13 +125,36 @@ def zone_bones(part_name: str, bone_names, dom_bone: str = "") -> set | None:
     if n.startswith("hair_long"):
         tag = "DEF-hair_" + n.replace("hair_long", "long")
         own = {b for b in bones if b.startswith(tag)}
-        return (own | {"DEF-spine.006"}) if own else {"DEF-spine.006"}
+        if own:
+            return own | {"DEF-spine.006"}
+        # 骨架里没有这根发骨 → 这件"头发"没有可挂的链，只能掉到 head 上（芦花实测 100%
+        # `DEF-spine.006`，抬臂 0 位移、G6 1.00× 假绿）。而拆件的头发件不可能没有骨：真发
+        # 要么并进 head 壳、要么带链。所以"叫 hair 却没有发骨"基本就是**带袖长衣**，
+        # 走 coat 白名单（躯干 + 肩/上臂/前臂 + 腿），让身段和袖段各自就近吃骨。
+        return _coat_zone(bones)
     side = side_of(dom_bone) if re.search(r"[._](L|R)(?:[._]|$)", dom_bone or "") else side_of(n)
+    if n.startswith("coat"):
+        return _coat_zone(bones)
     for pref, (sided, plain) in _ZONE_BONES.items():
         if n.startswith(pref):
             out = {t.format(s=side) for t in sided} | set(plain)
             return {b for b in out if b in bones} or None
     return None
+
+
+def _coat_zone(bones) -> set | None:
+    """连体外套的白名单：**两侧都给**。
+
+    外套横跨中线，左右袖各在一边；按"主导骨定侧"会把右袖那几十个顶点按 `spine.005`
+    判到左侧（spine 没有 L/R），左右袖拿到同一侧的臂骨，抬一边时整片前襟被拉成三角披风
+    （芦花 12-07 实测：529 顶点吃臂权重、z 跨 0.42–0.80，差异图是一整块三角形）。
+    两侧都给之后，顶点各自的**到骨距离**会自己选对边。
+    """
+    sided, plain = _ZONE_BONES["coat"]
+    out = set(plain)
+    for sd in ("L", "R"):
+        out |= {t.format(s=sd) for t in sided}
+    return {b for b in out if b in bones} or None
 
 
 def dominant(groups):
@@ -150,6 +188,9 @@ def _pdist(p, a, b):
     den = float((ab * ab).sum())
     t = 0.0 if den < 1e-12 else max(0.0, min(1.0, float(((p - a) * ab).sum()) / den))
     return float(((p - (a + t * ab)) ** 2).sum()) ** 0.5
+
+
+ARM_CHAIN = ("DEF-shoulder.", "DEF-upper_arm.", "DEF-forearm.", "DEF-hand.")
 
 
 def _segments(arm):
@@ -211,18 +252,40 @@ def report(arm, meshes, json_path=None) -> dict:
 def fix(arm, meshes, out_path, smooth=WEIGHT_SMOOTH_ITERS, max_inf=WEIGHT_MAX_INFLUENCES) -> dict:
     import numpy as np
     seg = _segments(arm)
-    stat = {"parts": 0, "untouched": 0, "verts": 0, "offzone_verts": 0, "refill": 0}
+    stat = {"parts": 0, "untouched": 0, "verts": 0, "offzone_verts": 0, "refill": 0,
+            "rigid": 0}
+    rough = []
     for o in meshes:
         if zone_bones(o.name, seg.keys()) is None:
             stat["untouched"] += 1
             continue
         stat["parts"] += 1
+        wl_piece = zone_bones(o.name, seg.keys())
+        is_coat = o.name.startswith(("coat", "hair_long")) and any(
+            n in wl_piece for n in ("DEF-upper_arm.L", "DEF-upper_arm.R",
+                                    "DEF-forearm.L", "DEF-forearm.R"))
+        if RIGID_MAX_VERTS and len(o.data.vertices) <= RIGID_MAX_VERTS:
+            pts = np.array([v.co[:] for v in o.data.vertices])
+            ctr = pts.mean(axis=0)
+            near = min(((n, _pdist(ctr, *seg[n])) for n in wl_piece if n in seg),
+                       key=lambda t: t[1], default=(None, 0.0))[0]
+            plan = {}
+            for v in o.data.vertices:
+                plan[v.index] = [(near or sorted(wl_piece)[0], 1.0)]
+            stat["rigid"] += 1
+            stat["verts"] += len(plan)
+            rough.append((o, plan))
+            continue
         plan = {}
         for v in o.data.vertices:
             ws = [(o.vertex_groups[g.group].name, g.weight) for g in v.groups]
             if not ws:
                 continue
             wl = zone_bones(o.name, seg.keys(), dominant(ws))
+            if is_coat:   # 袖子半径门：远离臂骨的顶点把臂骨从白名单里摘掉
+                p0 = np.array(v.co[:])
+                wl = {n for n in wl if not n.startswith(ARM_CHAIN)
+                      or _pdist(p0, *seg[n]) <= COAT_SLEEVE_R} or wl
             keep = [t for t in ws if t[0] in wl]
             if not keep:
                 p = np.array(v.co[:])
@@ -248,8 +311,9 @@ def fix(arm, meshes, out_path, smooth=WEIGHT_SMOOTH_ITERS, max_inf=WEIGHT_MAX_IN
                 if n not in cache:
                     cache[n] = o.vertex_groups.get(n) or o.vertex_groups.new(name=n)
                 cache[n].add([vi], min(1.0, w), "REPLACE")
-    if smooth:
-        _smooth_all(meshes, smooth)
+    if smooth:   # 刚性碎件不参与平滑，否则会被邻件抹成半刚
+        skip = {o.name for o, _ in rough}
+        _smooth_all([o for o in meshes if o.name not in skip], smooth)
     bpy.ops.wm.save_as_mainfile(filepath=out_path)
     stat["smooth"] = smooth
     print(f"白名单重绑 {stat}")
@@ -305,7 +369,7 @@ def whitelist_union(obj, bone_names) -> set:
         wl |= s
     # 只有「本来就是左右对称躯干件」才补两侧。脚/腿/手这种单侧件即便几何上压到中线
     # （脚掌内缘越过 x=0）也不能拿对侧的骨，否则抬左脚把右脚拽变形（实测 2.7×）
-    midline_cls = ("body", "cloth_top", "cloth_long", "hip")
+    midline_cls = ("body", "cloth_top", "cloth_long", "hip", "coat")
     mw = obj.matrix_world
     xs = [(mw @ v.co).x for v in obj.data.vertices]
     if obj.name.startswith(midline_cls) and xs and min(xs) < 0 < max(xs):
