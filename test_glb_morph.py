@@ -11,7 +11,9 @@
 3. 键名对不上（少一个键 / 拼错）→ `MORPH_NAME_MISMATCH` FAIL；
 4. target 顶点数与基础几何不一致 → `MORPH_ACCESSOR_BAD` FAIL（引擎会静默丢弃）；
 5. 默认 `mesh.weights` 非 0 → `MORPH_WEIGHT_NONZERO` FAIL（出厂就摆表情）；
-6. 不在预期清单里但带键的件只给 WARN，不拦（以后补键不该红）。
+6. 不在预期清单里但带键的件只给 WARN，不拦（以后补键不该红）；
+7. 表情网络审计（`--coverage`，docs/1108 T4）：眼/眉/口三档归并、`OD_` 前缀算口、
+   只有眼报「缺 2 档」、零形态键报「缺 3 档」——**结构 PASS ≠ 表情齐**。
 
 跑法：
     python _rigcheck/test_glb_morph.py       # 退出码 0 = 全过
@@ -81,6 +83,46 @@ def case(fn):
 
 
 EXPECT = {"eyelid_L": ["blink"], "mouth_inner": ["open", "smile"]}
+
+@case
+def t_coverage_full(d: Path):
+    """三档齐全 + 口腔：键名跨件分散也要归并（上游件常把眼/口拆在 4~5 个 mesh 上）。"""
+    rows = [{"name": "EyeWhite_L", "keys": ["EA_blink", "EA_blink_L"]},
+            {"name": "Iris_L", "keys": ["EA_eye_smile"]},
+            {"name": "Brow", "keys": ["EA_brow_sad"]},
+            {"name": "mouth_retopo", "keys": ["OD_aa", "OD_ih"]},
+            {"name": "tongue", "keys": ["OD_tongue_out"]}]
+    c = gm.expression_coverage(rows)
+    assert c["counts"] == {"眼": 3, "眉": 1, "口": 3}, c["counts"]
+    assert c["oral"] is True, c
+    assert c["verdict"] == "齐", c["verdict"]
+
+
+@case
+def t_coverage_eye_only(d: Path):
+    """只有眼 → 缺 2 档且无口腔（这就是我们自家件的现状）。"""
+    c = gm.expression_coverage([{"name": "Face", "keys": ["blink_L", "wink_R"]}])
+    assert c["counts"]["眼"] == 2 and c["counts"]["口"] == 0, c["counts"]
+    assert c["oral"] is False
+    assert "缺 2 档" in c["verdict"] and "无口腔" in c["verdict"], c["verdict"]
+
+
+@case
+def t_coverage_empty(d: Path):
+    """一个形态键都没有 → 缺 3 档（本仓多数交付件就是这样，探针却 PASS）。"""
+    c = gm.expression_coverage([{"name": "body", "keys": []}])
+    assert c["verdict"].startswith("缺 3 档"), c["verdict"]
+    assert c["oral"] is False
+
+
+@case
+def t_coverage_od_prefix(d: Path):
+    """`OD_` 前缀是口型族（上游 MMD 口径），没有 mouth 字样也必须计入「口」。"""
+    c = gm.expression_coverage([{"name": "x", "keys": ["OD_ou", "OD_smile"]}])
+    assert c["counts"]["口"] == 2, c["counts"]
+
+
+
 
 
 @case
