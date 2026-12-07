@@ -44,7 +44,7 @@ from mesh_topo import component_labels  # noqa: E402  并查集唯一实现
 from rig_profile import (GEOM_HEAD_GAP, GEOM_HEAD_GAP_BAND, GEOM_SPAN_LONG,
                          GEOM_SPAN_SECOND, GEOM_TOP_HIGH, HAIR_ROOT_ANCHOR,
                          HAIR_SEGMENTS)
-from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, write_json  # noqa: E402
+from rigcheck_util import side_or_x as _side_or_x, ensure_utf8_stdio, parse_kv_argv, write_json  # noqa: E402
 
 ensure_utf8_stdio()
 
@@ -144,12 +144,8 @@ def head_gap_of(co_a, co_head) -> float:
 
 
 def side_of(bone: str, x_mean: float) -> str:
-    """左右：优先认骨名尾（.L/.R），没有才用重心 x 符号。"""
-    if bone.endswith(".L") or ".L." in bone:
-        return "L"
-    if bone.endswith(".R") or ".R." in bone:
-        return "R"
-    return "L" if x_mean < 0 else "R"
+    """左右：优先认名字（`.L`/`_L_`），没有才用重心 x 符号（唯一口径见 rigcheck_util）。"""
+    return _side_or_x(bone, x_mean)
 
 
 def _dominant(ob):

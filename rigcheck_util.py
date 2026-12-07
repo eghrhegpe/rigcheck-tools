@@ -1251,3 +1251,27 @@ def seg_dist(p, a, b):
         t = _np.clip(((pp - aa) @ d) / L2, 0.0, 1.0)
         out = _np.linalg.norm(pp - aa - t[:, None] * d, axis=1)
     return float(out[0]) if single else out
+
+
+_SIDE_RE = r"[._](L|R)(?:[._]|$)"
+
+
+def side_of(name: str, default=None):
+    """名字里的左右（**唯一口径**）：`[._]L[._]`/`[._]R[._]` 命中中段，`[._]L`/`[._]R` 命中结尾。
+
+    覆盖四类写法：`DEF-shin.L.001`、`foot_fk.L`、`leg_L_01`、`hair_long_R_01`。
+    **不用子串匹配**：`LeftArm` / `Shoulder` 这种英文单词里的 L/R 不算侧别（旧实现里
+    `part_name_truth`、`side_mix_probe` 用 `".L" in n` 就会把 `.Left` 判成 L）。
+    认不出返回 `default`（绑定侧默认传 "L"，因为资产本身常非解剖对称）。
+    """
+    import re
+    m = re.search(_SIDE_RE, name or "")
+    return m.group(1) if m else default
+
+
+def side_or_x(name: str, x_mean: float) -> str:
+    """先认名字，认不出才用重心 x 符号（`part_split` 的绑前口径；中线件 x≈0 → R）。"""
+    s = side_of(name)
+    if s:
+        return s
+    return "L" if x_mean < 0 else "R"

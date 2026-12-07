@@ -44,7 +44,8 @@ except ModuleNotFoundError:  # pragma: no cover
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rig_profile import (WEIGHT_CUTOFF, WEIGHT_MAX_INFLUENCES,
                          WEIGHT_OFFZONE_LIFT, WEIGHT_SMOOTH_ITERS)
-from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, seg_dist, write_json  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, seg_dist, write_json
+from rigcheck_util import side_of as _side_of  # noqa: E402
 
 ensure_utf8_stdio()
 
@@ -108,9 +109,8 @@ _ZONE_BONES = {
 
 
 def side_of(part_name: str) -> str:
-    """名字里的左右：`_L_` / `_R_` / 结尾 `_L` / `DEF-x.L.001`。**不按解剖纠正**（资产本身非 canonical）。"""
-    m = re.search(r"[._](L|R)(?:[._]|$)", part_name)
-    return m.group(1) if m else "L"
+    """名字里的左右（默认 "L"：资产本身非解剖对称，认不出时按左侧白名单走）。"""
+    return _side_of(part_name, default="L")
 
 
 def zone_bones(part_name: str, bone_names, dom_bone: str = "") -> set | None:

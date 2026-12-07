@@ -10,7 +10,7 @@
 
 用法：blender -b <blend> -P part_name_truth.py -- [--share 0.10] [--top 10]
 """
-import bpy, sys
+import bpy, sys, os
 import numpy as np
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -34,11 +34,8 @@ if "DEF-upper_arm.L" in arm.data.bones:
     lx = 1.0 if (arm.matrix_world @ arm.data.bones["DEF-upper_arm.L"].head_local).x > 0 else -1.0
 
 
-def side_of(n):
-    for p, s in ((".L", "L"), ("_L_", "L"), (".R", "R"), ("_R_", "R")):
-        if p in n:
-            return s
-    return None
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from rigcheck_util import side_of  # noqa: E402  （唯一口径）
 
 
 rows, junk = [], []

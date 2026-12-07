@@ -28,17 +28,7 @@ FOCUS = {
 }
 
 
-def side_of(name):
-    """DEF-shin.L.001 也算 L：先看 .L./.R. 中段，再看结尾"""
-    for s in (".L.", ".R.", "_L.", "_R."):
-        if s in name:
-            return "L" if s.startswith((".L", "_L")) else "R"
-    for s in (".L", ".R", "_L", "_R"):
-        if name.endswith(s):
-            return s[-1].upper()
-    return None
-
-
+from rigcheck_util import side_of  # noqa: E402,F401  （唯一口径）
 def bare(name):
     """去掉 DEF-/ORG-/MCH- 前缀与 _fk/_ik/_tweak 尾巴、.L 尾巴，只留词干"""
     n = name.lower()
