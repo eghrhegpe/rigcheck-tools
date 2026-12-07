@@ -29,24 +29,25 @@ from riglib import mesh_children, pick_armature, rest_coords  # noqa: E402  （�
 MISBIND_AUDIT_REV = 1   # 判据版本（随 --out 读数固化，R43-F7）
 
 
-def main():
-    o = opts()
-    tol = float(o.get("tol", 0.1))
-    out = o.get("out")
-    quiet = "quiet" in o
-    doc = {"tool_rev": MISBIND_AUDIT_REV, "tol_m": tol, "meshes": []}
-    arm = pick_armature()
+def scan(arm=None, meshes=None, tol=0.1, bones=None, quiet=True):
+    """主导骨与几何位置不符的顶点扫描（`bind_audit` 也调这里，别在别处再写一份）。
+
+    `bones` 给名字集合时只统计这些骨（用于「肢端骨越区」只看 hand/f_*/upper_arm…，
+    不误报长裙挂 thigh、长发挂 spine.006 这类合法远距）。
+    返回 dict：meshes / bones / over_total / over_pct。
+    """
+    arm = arm or pick_armature()
     if arm is None:
-        print("NO_ARMATURE_WITH_MESH")
-        return 2
-    segs = {b.name: (np.array(b.head_local), np.array(b.tail_local)) for b in arm.data.bones}
+        raise RuntimeError("NO_ARMATURE_WITH_MESH")
+    meshes = meshes if meshes is not None else mesh_children(arm)
     if not quiet:
         print(f"BONES {len(arm.data.bones)}: " + ", ".join(b.name for b in arm.data.bones))
-    doc["arm"] = arm.name
-    doc["n_bones"] = len(arm.data.bones)
+    segs = {b.name: (np.array(b.head_local), np.array(b.tail_local)) for b in arm.data.bones}
+    doc = {"tool_rev": MISBIND_AUDIT_REV, "tol_m": tol, "arm": arm.name,
+           "n_bones": len(arm.data.bones), "meshes": []}
 
     bad, total, over_total = {}, 0, 0
-    for ob in mesh_children(arm):
+    for ob in meshes:
         me = ob.data
         n = len(me.vertices)
         co = rest_coords(ob)
@@ -56,6 +57,8 @@ def main():
         mesh_over = 0
         for gi, name in enumerate(names):
             idx = np.nonzero(dom == gi)[0]
+            if bones is not None and name not in bones:
+                continue
             if len(idx) == 0 or name not in segs:
                 continue
             h, t = segs[name]
@@ -85,6 +88,19 @@ def main():
               f"({100.0 * over_total / max(1, total):.2f}%)")
         for name, (c, mx, tot) in sorted(bad.items(), key=lambda kv: -kv[1][1])[:10]:
             print(f"  {name:<14} over={c:>6}/{tot:<6} max_dist={mx * 1000:7.1f}mm")
+    return doc
+
+
+def main():
+    o = opts()
+    tol = float(o.get("tol", 0.1))
+    out = o.get("out")
+    quiet = "quiet" in o
+    try:
+        doc = scan(tol=tol, quiet=quiet)
+    except RuntimeError:
+        print("NO_ARMATURE_WITH_MESH")
+        return 2
     if out:
         print(f"json → {write_json(out, doc, indent=1)}")
     return 0

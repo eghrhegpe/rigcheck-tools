@@ -192,6 +192,25 @@ def _pdist(p, a, b):
 
 ARM_CHAIN = ("DEF-shoulder.", "DEF-upper_arm.", "DEF-forearm.", "DEF-hand.")
 
+# 「肢端骨」：自带窄骨域，几何离骨段不会超过 ~10cm。零件远在 12cm 外却由它主导 =
+# 权重越区（丛雨校服 25,431 顶点整模 heat，发丝垂到手边就整段挂 DEF-hand.L，抬臂拖出 752mm）。
+# 刻意**不含** thigh/pelvis/spine/shoulder/head：长裙挂 thigh、长发挂 spine.006 是合法远距。
+LIMB_END_PREFIX = ("hand", "palm", "f_", "thumb", "finger", "forearm", "upper_arm",
+                   "foot", "toe", "shin")
+
+
+def _bone_base(name):
+    n = str(name)
+    for pre in ("DEF-", "ORG-", "MCH-", "VIS-"):
+        if n.startswith(pre):
+            n = n[len(pre):]
+    return n.lower()
+
+
+def is_limb_end_bone(name):
+    """是不是「骨域窄」的肢端骨（手/指/前臂/大臂/脚/趾/小腿）。"""
+    return _bone_base(name).startswith(LIMB_END_PREFIX)
+
 
 def _segments(arm):
     import numpy as np

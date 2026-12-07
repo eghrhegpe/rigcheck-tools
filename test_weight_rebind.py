@@ -173,6 +173,16 @@ def test_hand_part_not_skipped():
     assert not any(("thigh" in b or "shin" in b) for b in wl)
 
 
+def test_leak_scope_is_limb_end_only():
+    """肢端骨才查越区；长裙挂 thigh、长发挂 spine.006 是合法远距，不许误报。"""
+    assert w.is_limb_end_bone("DEF-hand.L")
+    assert w.is_limb_end_bone("DEF-f_pinky.03.R")
+    assert w.is_limb_end_bone("DEF-shin.L")
+    for legit in ("DEF-thigh.L", "DEF-spine.006", "DEF-head", "DEF-shoulder.L",
+                  "DEF-hair_long_L_01_01"):
+        assert not w.is_limb_end_bone(legit), legit
+
+
 def main():
     from rigcheck_util import ensure_utf8_stdio
     ensure_utf8_stdio()

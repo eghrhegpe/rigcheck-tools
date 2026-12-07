@@ -2,6 +2,7 @@
 """bind_audit.py — 一条命令跑完绑定体检，给判词而不是给一堆数（docs/1003 §十二）
 
     blender -b x.blend -P _rigcheck/bind_audit.py -- --out audit.json [--shots <dir>] [--strict]
+                                                    [--leak-dist 0.12] [--leak-min 20]
 
 `--strict`：把 `NEAR_CLASS` 这类提醒也算不通过（默认只 WARN，退出码仍 0）。
 
@@ -16,7 +17,9 @@
   - 权重和：<0.9 的顶点占比（Blender 会自己归一，three/Unity 不会）。默认线 `--sum 1.0`%。
   - 头发：颈前屈 30° 后的发根滑移（相对头壳位移的残差）。默认线 `--slip 20` mm。
   - 归类余量：长壳离 span 45% / top 85% / gap 3% 三线多远，只报不判。
-判词：`OK` 或 `XTALK / STRETCH / WEIGHT_SUM / HAIR_SLIP`（可并列）；`NEAR_CLASS` 只是提醒。
+  - 肢端骨越区：主导骨是 hand/f_*/forearm/upper_arm/foot/shin，顶点却离骨段 > `--leak-dist`（米）；
+    ≥ `--leak-min` 个顶点进 WARN `WEIGHT_LEAK`，**只报不判**（整模 heat 把发丝焊到手就是这条）。
+判词：`OK` 或 `XTALK / STRETCH / WEIGHT_SUM / HAIR_SLIP`（可并列）；`NEAR_CLASS / WEIGHT_LEAK` 只是提醒。
 """
 import math
 import os
@@ -35,7 +38,7 @@ import riglib  # noqa: E402
 import weight_rebind as wr  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, write_json  # noqa: E402
 
-BIND_AUDIT_REV = 1
+BIND_AUDIT_REV = 2
 
 # 单骨极值测试（与 measure.py 同一套，别改轴/度数，否则历史读数不可比）
 TESTS = [("f_pinky.03.R", 0, 40), ("hand_fk.R", 2, 40), ("upper_arm_fk.R", 0, 40),
@@ -159,6 +162,24 @@ def audit_weights(arm, meshes):
 
 
 SKIPPED = []
+
+
+def audit_leaks(arm, meshes, dist_m=0.12):
+    """肢端骨越区：主导骨是 hand/palm/f_*/forearm/upper_arm/foot/shin，顶点却离该骨段 > dist。
+
+    为什么有（2026-12-07 校服实测）：整模 heat 绑完，垂到手边的长发丝整段挂 `DEF-hand.L`；
+    抬左臂 90° 有一千多顶点被拖走、最远 272mm（weight≥0.5 口径），图上是「头发跟着手飞」。
+    扫描本身在 `misbind_audit.scan`（那里是唯一实现），这里只筛肢端骨并折成告警读数。
+    只报不判：进 WARN `WEIGHT_LEAK`，不进 FAIL；thigh/spine/head 不在肢端骨里，
+    长裙挂 thigh、长发挂 spine.006 属合法远距。
+    """
+    import misbind_audit as mb
+    limbs = {b.name for b in arm.data.bones if wr.is_limb_end_bone(b.name)}
+    doc = mb.scan(arm, meshes, tol=dist_m, bones=limbs, quiet=True)
+    return {"verts": doc["over_total"], "dist_mm": round(dist_m * 1000.0, 1),
+            "by_bone": [{"bone": b["name"], "n": b["over"], "max_mm": b["max_dist_mm"]}
+                        for b in doc["bones"]],
+            "by_part": doc["meshes"]}
 
 
 def audit_xtalk(arm, meshes):
@@ -318,6 +339,8 @@ def main(argv=None) -> int:
     SKIPPED.clear()
     strict = bool(o.get("strict"))
     a = {"xtalk": float(o.get("xtalk", rp.ACCEPT_XTALK_MM)),
+         "leak_dist": float(o.get("leak-dist", 0.12)),
+         "leak_min": int(o.get("leak-min", 20)),
          "stretch_skin": float(o.get("stretch_skin", rp.ACCEPT_STRETCH_SKIN)),
          "stretch_cloth": float(o.get("stretch_cloth", rp.ACCEPT_STRETCH_CLOTH)),
          "stretch_hair": float(o.get("stretch_hair", rp.ACCEPT_STRETCH_HAIR)),
@@ -341,9 +364,16 @@ def main(argv=None) -> int:
     print(f"AUDIT weights sums<0.9 {st['lt_090']}% min {st['min']} | 越区件 {st['off_zone_verts']} 顶点"
           + (f"（{st['off_zone_parts'][0]['part']} 最多）" if st["off_zone_parts"] else ""))
 
+    leaks = audit_leaks(arm, meshes, a["leak_dist"])
+    lk = " ".join(f"{b['bone']} {b['n']} max{b['max_mm']:.0f}mm" for b in leaks["by_bone"][:3])
+    print(f"AUDIT leak 离肢端骨>{a['leak_dist'] * 1000:.0f}mm 仍主导 {leaks['verts']} 顶点"
+          + (f" | {lk}" if lk else ""))
+
     xtalk = audit_xtalk(arm, meshes)
     hits = xtalk_hits(xtalk, a)
-    xt = max((max(r["displacement_mm"].values()) for r in xtalk), default=0.0)
+    xt = max((max(r["displacement_mm"].values(), default=0.0) for r in xtalk), default=0.0)
+    if not any(r["displacement_mm"] for r in xtalk):
+        print("AUDIT xtalk -（没有 GROUPS 前缀件：整模 Body 这类单件资产无从分组，只跳过不判）")
     print(f"AUDIT xtalk max {xt:.1f}mm（全矩阵）/ 越线格 {len(hits)}")
     for r in xtalk:
         cells = " ".join(f"{k}:{v:.1f}" for k, v in r["displacement_mm"].items())
@@ -376,6 +406,8 @@ def main(argv=None) -> int:
             return 2
 
     bad, warn = verdict(st, hits, worst, hair, cls, a, strict)
+    if leaks["verts"] >= a["leak_min"]:
+        warn.append("WEIGHT_LEAK")
     print("VERDICT " + ("OK" if not bad else "FAIL " + " ".join(bad))
           + (" | WARN " + " ".join(warn) if warn else ""))
     for h in hits:
@@ -383,7 +415,7 @@ def main(argv=None) -> int:
 
     rep = {"file": bpy.data.filepath, "rev": BIND_AUDIT_REV, "thresholds": a,
            "weights": st, "xtalk": xtalk, "stretch": stretch, "stretch_worst": worst,
-           "hair": hair, "classify": cls, "xtalk_hits": hits,
+           "hair": hair, "classify": cls, "xtalk_hits": hits, "leaks": leaks,
            "verdict": bad or ["OK"], "warnings": warn, "strict": strict}
     if o.get("out"):
         write_json(o["out"], rep)
