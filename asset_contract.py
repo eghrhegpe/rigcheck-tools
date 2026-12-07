@@ -1,0 +1,264 @@
+"""asset_contract.py — L0 资产卫生契约：五项一次全出，一个退出码
+
+    blender -b x.blend -P _rigcheck/asset_contract.py -- [--json r.json] [--tiny-mode info|strict]
+
+五项（docs/1121 C7 的 L0 剩余项）：
+
+  1. transforms  变换未应用：scale 偏离 1 或 rotation 非零（导出后节点 transform 会污染碰撞/LOD/贴图尺度）
+  2. pivot       枢轴在自身 bbox 内（跑到外面 → 引擎里绕体外一点转）
+  3. zero_area   零面积面（poly.area < 1e-10，NaN 法线的来源）
+  4. material    面缺材质：material_index 越界，或槽位 .material 为 None
+  5. islands     微小孤岛：连通分量里面积/对角线小到不构成资产的碎屑
+
+分级：前四项默认 critical（定义性判据，无阈值可调）；第五项默认只读数（`--tiny-mode strict`
+才参与判红，hard line 由 `--tiny-area` mm² / `--tiny-diag` mm 给）。
+
+豁免：`WGT-`（Rigify 控形件，非交付件）默认跳过；`--ignore` 再补件名前缀。
+已知边界：本脚本只看「卫生」，不看语义（件名/组标签/是否该合并），也不看权重形变。
+"""
+import argparse
+import json
+import sys
+from collections import defaultdict
+
+import bpy
+import bmesh
+
+
+def parse():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--json", default="")
+    ap.add_argument("--ignore", default="", help="额外跳过的件名前缀（逗号分隔）")
+    ap.add_argument("--scale-tol", type=float, default=1e-6)
+    ap.add_argument("--rot-tol", type=float, default=1e-6, help="弧度")
+    ap.add_argument("--zero-area", type=float, default=1e-10)
+    ap.add_argument("--tiny-mode", choices=["info", "warn", "strict"], default="warn",
+                    help="info=只读数；warn=读数+判 WARN（默认，标定期口径）；strict=判红")
+    ap.add_argument("--pivot-mode", choices=["warn", "critical"], default="warn",
+                    help="枢轴默认 warning：允许合法外置枢轴，标定后再决定是否升 critical")
+    ap.add_argument("--report-only", action="store_true",
+                    help="只读数不判红（退出码恒 0），标定期用")
+    ap.add_argument("--pivot-allow", default="",
+                    help="枢轴豁免白名单（件名前缀，逗号分隔）")
+    ap.add_argument("--tiny-area", type=float, default=1.0, help="strict 下判碎屑的面积阈值 mm²")
+    ap.add_argument("--tiny-diag", type=float, default=2.0, help="strict 下判碎屑的对角线阈值 mm")
+    ap.add_argument("--top", type=int, default=8)
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    return ap.parse_args(argv)
+
+
+def mesh_objs(ignore):
+    ign = ["WGT-"] + [s for s in ignore.split(",") if s]
+    return [o for o in bpy.data.objects
+            if o.type == "MESH" and len(o.data.vertices) > 0
+            and not any(o.name.startswith(p) for p in ign)]
+
+
+def check_transforms(objs, a):
+    rows = []
+    for o in objs:
+        ds = max(abs(o.scale[i] - 1.0) for i in range(3))
+        dr = max(abs(v) for v in o.rotation_euler)
+        if ds > a.scale_tol or dr > a.rot_tol:
+            rows.append({"obj": o.name, "scale": [round(v, 6) for v in o.scale],
+                         "rot_deg": [round(v * 57.29578, 2) for v in o.rotation_euler]})
+    return rows
+
+
+def pivot_candidates(objs):
+    """枢轴只对「会作为独立节点被引擎旋转」的件有意义：
+    绑在骨架上的网格（有 ARMATURE 修改器或父级到骨/物体）由父变换驱动，原点在世界 0 是常态。"""
+    out = []
+    for o in objs:
+        if o.parent is not None:
+            continue
+        if any(m.type == "ARMATURE" for m in o.modifiers):
+            continue
+        out.append(o)
+    return out
+
+
+def check_pivot(objs, eps=1e-6, allow=()):
+    rows = []
+    for o in objs:
+        if any(o.name.startswith(p) for p in allow):
+            continue
+        bb = o.bound_box  # 8 个角点，物体局部空间
+        lo = [min(p[i] for p in bb) for i in range(3)]
+        hi = [max(p[i] for p in bb) for i in range(3)]
+        out = [i for i in range(3) if not (lo[i] - eps <= 0.0 <= hi[i] + eps)]
+        if out:
+            rows.append({"obj": o.name,
+                         "axis": "XYZ"[out[0]],
+                         "lo_mm": round(lo[out[0]] * 1000, 2),
+                         "hi_mm": round(hi[out[0]] * 1000, 2)})
+    return rows
+
+
+def check_zero_area(objs, thr):
+    rows = []
+    for o in objs:
+        n = sum(1 for p in o.data.polygons if p.area < thr)
+        if n:
+            rows.append({"obj": o.name, "faces": n})
+    return rows
+
+
+def check_material(objs):
+    rows = []
+    for o in objs:
+        slots = len(o.material_slots)
+        bad_idx = 0
+        bad_none = 0
+        for p in o.data.polygons:
+            if p.material_index >= slots:
+                bad_idx += 1
+            elif o.material_slots[p.material_index].material is None:
+                bad_none += 1
+        if bad_idx or bad_none:
+            rows.append({"obj": o.name, "slots": slots,
+                         "idx_out_of_range": bad_idx, "slot_none": bad_none})
+    return rows
+
+
+def islands_of(o):
+    """返回每岛 (面积 mm², 对角线 mm)；用 bmesh 连通分量，避免依赖外部库。"""
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    bm.faces.ensure_lookup_table()
+    seen = set()
+    out = []
+    for f0 in bm.faces:
+        if f0.index in seen:
+            continue
+        stack = [f0]
+        seen.add(f0.index)
+        faces = []
+        while stack:
+            f = stack.pop()
+            faces.append(f)
+            for e in f.edges:
+                for nf in e.link_faces:
+                    if nf.index not in seen:
+                        seen.add(nf.index)
+                        stack.append(nf)
+        area = sum(f.calc_area() for f in faces)
+        vs = [v.co for f in faces for v in f.verts]
+        if vs:
+            lo = [min(v[i] for v in vs) for i in range(3)]
+            hi = [max(v[i] for v in vs) for i in range(3)]
+            diag = sum((hi[i] - lo[i]) ** 2 for i in range(3)) ** 0.5
+        else:
+            diag = 0.0
+        cen = (sum(v.x for v in vs) / len(vs) if vs else 0.0,
+               sum(v.y for v in vs) / len(vs) if vs else 0.0,
+               sum(v.z for v in vs) / len(vs) if vs else 0.0)
+        out.append((area * 1e6, diag * 1000, cen))  # m²→mm², m→mm
+    bm.free()
+    return out
+
+
+def check_islands(objs, a):
+    """读数：每件岛数、最小岛面积/对角线、最大岛面积；strict 下按 hard line 判红。"""
+    detail, fails = [], []
+    for o in objs:
+        isl = islands_of(o)
+        if len(isl) <= 1:
+            continue
+        small = sorted(isl, key=lambda t: t[0])
+        c0 = small[0][2]
+        row = {"obj": o.name, "islands": len(isl),
+               "min_area_mm2": round(small[0][0], 6),
+               "min_diag_mm": round(small[0][1], 4),
+               "max_area_mm2": round(max(t[0] for t in isl), 3),
+               "n_lt_1": sum(1 for ar, _, _c in isl if ar < 1.0),
+               "n_lt_2": sum(1 for ar, _, _c in isl if ar < 2.0),
+               "n_lt_5": sum(1 for ar, _, _c in isl if ar < 5.0),
+               "n_lt_10": sum(1 for ar, _, _c in isl if ar < 10.0),
+               "smallest": [[round(ar, 4), round(dg, 3),
+                             [round(c * 1000, 1) for c in cen]] for ar, dg, cen in small[:8]]}
+        detail.append(row)
+        if a.tiny_mode == "strict":
+            n_bad = sum(1 for ar, dg, _ in isl if ar < a.tiny_area or dg < a.tiny_diag)
+            if n_bad:
+                fails.append({"obj": o.name, "tiny_islands": n_bad,
+                              "islands": len(isl), "min_area_mm2": row["min_area_mm2"]})
+    return detail, fails
+
+
+def main():
+    a = parse()
+    objs = mesh_objs(a.ignore)
+    if not objs:
+        print("CONTRACT SKIP：没有可检的 mesh 件（全被 WGT/ignore 过滤）")
+        raise SystemExit(2)
+
+    t = check_transforms(objs, a)
+    pcs = pivot_candidates(objs)
+    allow = [x for x in a.pivot_allow.split(",") if x]
+    p = check_pivot(pcs, allow=allow)   # 白名单：合法外置枢轴（悬挂件等）
+    z = check_zero_area(objs, a.zero_area)
+    m = check_material(objs)
+    isl_detail, isl_fail = check_islands(objs, a)
+
+    blocking, warning = [], []
+    for name, rows, lvl in (("transforms", t, "critical"), ("pivot", p, a.pivot_mode),
+                            ("zero_area", z, "critical"), ("material", m, "critical")):
+        if not rows:
+            continue
+        (blocking if lvl == "critical" else warning).append(name)
+    if a.tiny_mode == "strict" and isl_fail:
+        blocking.append("islands")
+    elif a.tiny_mode == "warn" and isl_fail:
+        warning.append("islands")
+
+    verdict = "FAIL " + ",".join(blocking) if blocking else ("WARN " + ",".join(warning) if warning else "OK")
+    if a.report_only:
+        verdict += "（只报告，不判红）"
+    print("CONTRACT 件数=%d（枢轴候选 %d）tiny=%s → %s" % (len(objs), len(pcs), a.tiny_mode, verdict))
+    for name, rows in (("TRANSFORMS", t), ("PIVOT", p), ("ZERO_AREA", z), ("MATERIAL", m)):
+        for r in rows[:a.top]:
+            if name == "TRANSFORMS":
+                print("  FAIL %-10s %-26s scale=%s rot(deg)=%s"
+                      % (name, r["obj"], r["scale"], r["rot_deg"]))
+            elif name == "PIVOT":
+                print("  FAIL %-10s %-26s 原点在 bbox 外的 %s 轴（bbox %.1f–%.1fmm）"
+                      % (name, r["obj"], r["axis"], r["lo_mm"], r["hi_mm"]))
+            elif name == "ZERO_AREA":
+                print("  FAIL %-10s %-26s %d 个面 < %g" % (name, r["obj"], r["faces"], a.zero_area))
+            else:
+                print("  FAIL %-10s %-26s 槽 %d：越界 %d 面 / 空槽 %d 面"
+                      % (name, r["obj"], r["slots"], r["idx_out_of_range"], r["slot_none"]))
+
+    if isl_detail:
+        detail_sorted = sorted(isl_detail, key=lambda r: r["min_area_mm2"])
+        print("  ISLANDS 最小岛质心（mm）：" + "；".join(
+            "%s (%s)" % (r["obj"], r["smallest"][0][2]) for r in detail_sorted[:4]))
+        print("  ISLANDS（只读，%d 件多岛）最小面积 top:" % len(isl_detail))
+        for r in detail_sorted[:a.top]:
+            print("    %-28s 岛%3d 最小面积 %10.4f mm² 最小对角线 %8.3f mm 最大岛 %10.1f mm²"
+                  % (r["obj"], r["islands"], r["min_area_mm2"], r["min_diag_mm"], r["max_area_mm2"]))
+    if isl_fail:
+        print("  FAIL ISLANDS strict：%d 件含碎屑（area<%gmm² 或 diag<%gmm）"
+              % (len(isl_fail), a.tiny_area, a.tiny_diag))
+        for r in isl_fail[:a.top]:
+            print("    %-28s 碎屑 %d/%d 岛，最小面积 %g mm²"
+                  % (r["obj"], r["tiny_islands"], r["islands"], r["min_area_mm2"]))
+
+    # 退出码契约：仅 critical 计数 > 0 时 exit 1；调用侧务必加 --python-exit-code 1
+    if blocking and not a.report_only:
+        raise SystemExit(1)
+
+    if a.json:
+        with open(a.json, "w", encoding="utf-8") as f:
+            json.dump({"blend": bpy.data.filepath, "objects": len(objs),
+                       "tiny_mode": a.tiny_mode,
+                       "transforms": t, "pivot": p, "zero_area": z, "material": m,
+                       "islands": isl_detail, "islands_fail": isl_fail,
+                       "blocking": blocking, "warning": warning,
+                       "report_only": a.report_only}, f, ensure_ascii=False, indent=1)
+    raise SystemExit(0)
+
+
+if __name__ == "__main__":
+    main()

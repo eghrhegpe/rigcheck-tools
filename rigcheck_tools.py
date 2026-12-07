@@ -122,6 +122,11 @@ TOOLS = {
         "entry": None,
         "purpose": "壳级配法判定树 v2：MERGE/REPACK_UV/FLAT/GROUP，阈值可调，不按绝对开边判修（docs/1120）",
     },
+    "asset_contract": {
+        "file": "asset_contract.py", "runner": "blender_file", "digest": ("CONTRACT", "FAIL"),
+        "entry": None,
+        "purpose": "资产卫生契约五项：变换/枢轴/零面积面/缺材质/微小孤岛，一次全出（docs/1128）",
+    },
     "part_gap": {
         "file": "part_gap.py", "runner": "blender_file", "digest": ("PART_GAP", "FAIL"),
         "entry": None,
