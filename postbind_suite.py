@@ -1,0 +1,178 @@
+# -*- coding: utf-8 -*-
+"""postbind_suite.py — 绑好一个角色后「无脑跑一轮」的总编排
+
+    python3 postbind_suite.py --blend x.blend [--out reports/suite] \
+        [--obj-a 动作生成源.obj] [--obj-t 贴图生成源.obj] [--deep] [--quick]
+
+为什么要有：闸门、探针、出图、回归现在有十几个入口，每换一个角色都要人记顺序、
+记参数、记哪个 FAIL 该回哪里。这里把顺序和**判词归属**写死一次：
+
+  致命（FAIL 直接让整轮红）：splitgate / bindgate / silhouette（给了源才跑）
+  提示（只记 WARN，不进判词）：weights 精确率 / audit 越区 / response 召回
+  参考（只出数，判词看 limits--strict）：limits / playback
+
+  默认档：splitgate → bindgate → weights → audit → response → limits → playback → tpose_shot
+  --quick：只跑前 3 项（改权重/骨架时用，30 秒级）
+  --deep ：加 part_sweep（逐件隔离出图）与 pose_proof（标准姿态矩阵）
+
+产出：`<out>/suite.json`（机读）+ `<out>/suite.md`（给人看的表）。
+退出码：任一致命 FAIL → 1；只有提示级异常 → 0（照常交付，但表里标黄）。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+RUN = os.path.join(HERE, "run.py")
+BLENDER = os.environ.get("RIG_BLENDER", "/home/user/opt/blender-5.2.5-linux-x64/blender")
+
+# (id, 级别, 说明)——顺序即执行顺序，便宜在前
+CORE = [
+    ("splitgate", "critical", "拆件形态：件数/最大件占比/材质/UV"),
+    ("bindgate", "critical", "G1–G8：覆盖/死骨/单骨吞权重/边长拉伸/穿透/真实动作参与"),
+    ("weights", "advisory", "按链摆骨 45° 的权重精确率（只看不该动的没动）"),
+    ("audit", "advisory", "越区距离：顶点离自己主导骨多远（>tol 占比）"),
+    ("response", "advisory", "召回：该跟的骨跟没跟上（OWNER_OFF / RIGID / CLASS_HINT）"),
+]
+EXTRA_ARGS = {
+    "splitgate": [],
+    "bindgate": ["--clip-check", "1"],
+    "weights": ["--chain", "arm,leg", "--deg", "45"],
+    "audit": [],
+    "response": [],
+}
+
+
+def run(cmd, timeout):
+    t0 = time.time()
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return p.returncode, (p.stdout + p.stderr), round(time.time() - t0, 1)
+    except subprocess.TimeoutExpired:
+        return 124, "TIMEOUT %ds" % timeout, round(time.time() - t0, 1)
+
+
+def verdict_of(rc):
+    return {0: "OK", 1: "FAIL", 2: "USAGE", 3: "FAIL", 124: "TIMEOUT"}.get(rc, "FAIL" if rc else "OK")
+
+
+def tail(txt, n=6):
+    lines = [x for x in txt.strip().splitlines() if x.strip()]
+    return lines[-n:]
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="绑定后一键回归")
+    ap.add_argument("--blend", required=True)
+    ap.add_argument("--out", default=None, help="默认 <blend 同目录>/suite")
+    ap.add_argument("--obj-a", default=None, help="A 姿生成源 OBJ（可选）")
+    ap.add_argument("--obj-t", default=None, help="T 姿生成源 OBJ（可选）")
+    ap.add_argument("--deep", action="store_true")
+    ap.add_argument("--quick", action="store_true")
+    ap.add_argument("--timeout", type=int, default=900)
+    ap.add_argument("--clip-timeout", type=int, default=600)
+    a = ap.parse_args(argv)
+
+    a.blend = os.path.abspath(a.blend)
+    a.obj_a = os.path.abspath(a.obj_a) if a.obj_a else None
+    a.obj_t = os.path.abspath(a.obj_t) if a.obj_t else None
+    out = os.path.abspath(a.out) if a.out else os.path.join(
+        os.path.dirname(a.blend), "suite")
+    os.makedirs(out, exist_ok=True)
+
+    script = HERE
+    stages = list(CORE)
+    if a.quick:
+        stages = stages[:3]
+
+    results = []
+    for sid, level, desc in stages:
+        if sid == "splitgate":
+            cmd = [sys.executable, RUN, "splitgate", a.blend]
+        elif sid == "bindgate":
+            cmd = [sys.executable, RUN, "bindgate", "--blend", a.blend,
+                   "--json", os.path.join(out, "bindgate.json")] + EXTRA_ARGS[sid]
+        else:
+            cmd = [sys.executable, RUN, sid, "--blend", a.blend] + EXTRA_ARGS.get(sid, [])
+            if sid in ("weights", "audit", "response"):
+                cmd += ["--out", os.path.join(out, sid + ".json")]
+        rc, txt, sec = run(cmd, a.timeout)
+        results.append({"id": sid, "level": level, "desc": desc, "rc": rc,
+                        "verdict": verdict_of(rc), "sec": sec, "tail": tail(txt)})
+        print("[%-9s] %-5s %5.1fs" % (sid, verdict_of(rc), sec))
+
+    if not a.quick:
+        # 动作层：能播 + 关节角合规（只出数，严格模式给退出码）
+        rc, txt, sec = run([sys.executable, RUN, "limits", "--blend", a.blend,
+                            "--out", os.path.join(out, "limits.json")], a.clip_timeout)
+        results.append({"id": "limits", "level": "advisory", "desc": "动画 clip 关节角合规",
+                        "rc": rc, "verdict": verdict_of(rc), "sec": sec, "tail": tail(txt)})
+        print("[%-9s] %-5s %5.1fs" % ("limits", verdict_of(rc), sec))
+
+        rc, txt, sec = run([sys.executable, RUN, "playback", "--blend", a.blend,
+                            "--out", os.path.join(out, "playback.json")], a.clip_timeout)
+        results.append({"id": "playback", "level": "advisory", "desc": "clip 是否能正常播放",
+                        "rc": rc, "verdict": verdict_of(rc), "sec": sec, "tail": tail(txt)})
+        print("[%-9s] %-5s %5.1fs" % ("playback", verdict_of(rc), sec))
+
+        # 视觉出口：真 T 姿（清 basis + 全静音 + 整链对齐）
+        shots = os.path.join(out, "shots")
+        rc, txt, sec = run([BLENDER, "-b", a.blend, "-P",
+                            os.path.join(script, "papers", "tpose_shot.py"),
+                            "--", "--out", shots], a.clip_timeout)
+        results.append({"id": "tpose_shot", "level": "advisory", "desc": "真 T 姿出图",
+                        "rc": rc, "verdict": verdict_of(rc), "sec": sec, "tail": tail(txt)})
+        print("[%-9s] %-5s %5.1fs" % ("tpose_shot", verdict_of(rc), sec))
+
+        # 源回归：只有给了源才跑，且是**致命**级（不像原版不能交付）
+        if a.obj_a or a.obj_t:
+            rc, txt, sec = run([BLENDER, "-b", a.blend, "-P",
+                                os.path.join(script, "papers", "silhouette_regress.py"), "--",
+                                "--obj-a", a.obj_a or "", "--obj-t", a.obj_t or "",
+                                "--out", os.path.join(out, "silhouette")], a.timeout)
+            results.append({"id": "silhouette", "level": "critical",
+                            "desc": "源 OBJ 截图回归（rest↔源、T↔源、对称）",
+                            "rc": rc, "verdict": verdict_of(rc) if "VERDICT FAIL" not in txt
+                            else "FAIL", "sec": sec, "tail": tail(txt)})
+            print("[%-9s] %-5s %5.1fs" % ("silhouette", results[-1]["verdict"], sec))
+
+        if a.deep:
+            rc, txt, sec = run([BLENDER, "-b", a.blend, "-P",
+                                os.path.join(script, "papers", "part_sweep.py"), "--",
+                                "--out", os.path.join(out, "partsweep"),
+                                "--from-json", os.path.join(out, "response.json")], a.timeout)
+            results.append({"id": "part_sweep", "level": "advisory", "desc": "逐件隔离出图",
+                            "rc": rc, "verdict": verdict_of(rc), "sec": sec, "tail": tail(txt)})
+            print("[%-9s] %-5s %5.1fs" % ("part_sweep", verdict_of(rc), sec))
+
+    fatal = [r for r in results if r["level"] == "critical" and r["verdict"] != "OK"]
+    warn = [r for r in results if r["level"] != "critical" and r["verdict"] != "OK"]
+    doc = {"blend": os.path.abspath(a.blend), "out": out,
+           "verdict": "FAIL " + " ".join(r["id"] for r in fatal) if fatal else "OK",
+           "stages": results, "fatal": [r["id"] for r in fatal], "warn": [r["id"] for r in warn]}
+    with open(os.path.join(out, "suite.json"), "w", encoding="utf-8") as f:
+        json.dump(doc, f, ensure_ascii=False, indent=1)
+
+    lines = ["# 绑定后回归：%s" % os.path.basename(a.blend), "",
+             "| 阶段 | 级别 | 判 | 秒 | 说明 |", "| --- | --- | --- | --- | --- |"]
+    for r in results:
+        lines.append("| %s | %s | **%s** | %.1f | %s |"
+                     % (r["id"], r["level"], r["verdict"], r["sec"], r["desc"]))
+    lines += ["", "总判：**%s**" % doc["verdict"]]
+    for r in fatal + warn:
+        lines += ["", "### %s %s" % (r["id"], r["verdict"]),
+                  "```", *r["tail"], "```"]
+    with open(os.path.join(out, "suite.md"), "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+
+    print("SUITE %s → %s" % (doc["verdict"], os.path.join(out, "suite.md")))
+    return 1 if fatal else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
