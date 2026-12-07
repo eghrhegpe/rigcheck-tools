@@ -793,6 +793,24 @@ def cmd_audit(a) -> int:
     return rc
 
 
+def cmd_response(a) -> int:
+    """件×骨召回体检（docs/1067 §六点十二）：该动的件，动了没有。
+
+    与 `audit` 的分工：`audit` 看"顶点离主导骨多远"（静态距离），本命令看动态响应——
+    把那根骨按世界轴转 `--deg`，量该件的 p95 位移 / 骨末端弧长。
+    芦花实测三条岔开：`audit` 报 MISBOUND 39%、`weights` 报 purity 95.5% CLEAN，
+    只有这里把"外套整体挂头骨、抬臂 0 位移"报出来。
+    """
+    argv = ["--deg", str(a.deg), "--rmin", str(a.rmin), "--anchor-top", str(a.anchor_top)]
+    if a.out:
+        argv += ["--out", a.out]
+    if a.quiet:
+        argv += ["--quiet"]
+    p = run_blender(_script("response_probe"), argv, blend=a.blend,
+                    keep=None if a.out else _UNSET, verbose=a.verbose)
+    return min(p.returncode, 1) if p.returncode < 2 else 2
+
+
 def cmd_controls(a) -> int:
     """控制骨口径形变复测（docs/763）：摆 `DEF-x → x_fk` 驱动骨，不摆 DEF 骨本身。
 
@@ -3914,6 +3932,16 @@ def main(argv=None) -> int:
     u.add_argument("--tol", type=float, default=0.08)
     u.add_argument("--out", help="机读读数落盘路径（可选）：两份，<out>.weight.json / <out>.misbind.json（R43-F7）")
     u.set_defaults(func=cmd_audit)
+
+    rs = sub.add_parser("response", help="件×骨响应体检：该动的件动了没有（docs/1067 §六点十二）",
+                        parents=[common])
+    rs.add_argument("--blend", required=True)
+    rs.add_argument("--deg", type=float, default=90.0, help="摆骨角度（默认 90°）")
+    rs.add_argument("--rmin", type=float, default=0.5, help="响应率合格线 R = p95 位移/骨弧长")
+    rs.add_argument("--anchor-top", type=int, default=2, help="每件取票数前 N 的骨当候选")
+    rs.add_argument("--out", help="机读读数落盘（JSON）")
+    rs.add_argument("--quiet", action="store_true")
+    rs.set_defaults(func=cmd_response)
 
     w = sub.add_parser("where", help="指定骨/轴/角度，定位最坏的边", parents=[common])
     w.add_argument("--blend", required=True)
