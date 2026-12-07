@@ -179,7 +179,7 @@ def main() -> int:
         print("REFUSE 输出路径就是源件：%s" % dst, file=sys.stderr)
         return 3
     os.makedirs(os.path.dirname(dst), exist_ok=True)
-    riglib.clear_pose(arm)
+    riglib.clear_pose(arm, keep_mode=True)   # 保 rotation_mode，否则四元数键存盘即死（147 §五）
     for ob in meshes:
         attr = ob.data.color_attributes.get("LeakPrev")
         if attr is not None:
