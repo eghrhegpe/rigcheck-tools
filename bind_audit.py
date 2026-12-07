@@ -177,7 +177,8 @@ def audit_leaks(arm, meshes, dist_m=0.12):
     limbs = {b.name for b in arm.data.bones if wr.is_limb_end_bone(b.name)}
     doc = mb.scan(arm, meshes, tol=dist_m, bones=limbs, quiet=True)
     return {"verts": doc["over_total"], "dist_mm": round(dist_m * 1000.0, 1),
-            "by_bone": [{"bone": b["name"], "n": b["over"], "max_mm": b["max_dist_mm"]}
+            "by_bone": [{"bone": b["name"], "n": b["over"], "max_mm": b["max_dist_mm"],
+                         "zones": b.get("zones"), "bbox": b.get("bbox")}
                         for b in doc["bones"]],
             "by_part": doc["meshes"]}
 
@@ -365,7 +366,12 @@ def main(argv=None) -> int:
           + (f"（{st['off_zone_parts'][0]['part']} 最多）" if st["off_zone_parts"] else ""))
 
     leaks = audit_leaks(arm, meshes, a["leak_dist"])
-    lk = " ".join(f"{b['bone']} {b['n']} max{b['max_mm']:.0f}mm" for b in leaks["by_bone"][:3])
+    def _zone(b):
+        z = b.get("zones") or {}
+        return "/".join(f"{k}{v}" for k, v in z.items() if v)
+    lk = " | ".join(f"{b['bone']} {b['n']} max{b['max_mm']:.0f}mm"
+                    + (f" {_zone(b)}" if _zone(b) else "")
+                    for b in leaks["by_bone"][:3])
     print(f"AUDIT leak 离肢端骨>{a['leak_dist'] * 1000:.0f}mm 仍主导 {leaks['verts']} 顶点"
           + (f" | {lk}" if lk else ""))
 

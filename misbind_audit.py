@@ -34,6 +34,8 @@ def scan(arm=None, meshes=None, tol=0.1, bones=None, quiet=True):
 
     `bones` 给名字集合时只统计这些骨（用于「肢端骨越区」只看 hand/f_*/upper_arm…，
     不误报长裙挂 thigh、长发挂 spine.006 这类合法远距）。
+    每根骨带 `bbox`（世界米）与 `zones`（按模型身高分头/躯干/腿三档的越区顶点数）——
+    光有「1355 个」不知道是发丝还是袖口，分区才看得出是同一根骨在多个区域沾。
     返回 dict：meshes / bones / over_total / over_pct。
     """
     arm = arm or pick_armature()
@@ -46,11 +48,19 @@ def scan(arm=None, meshes=None, tol=0.1, bones=None, quiet=True):
     doc = {"tool_rev": MISBIND_AUDIT_REV, "tol_m": tol, "arm": arm.name,
            "n_bones": len(arm.data.bones), "meshes": []}
 
+    cos = {ob.name: rest_coords(ob) for ob in meshes}
+    zall = np.concatenate([c[:, 2] for c in cos.values()]) if cos else np.zeros(1)
+    z0, H = float(zall.min()), float(zall.max() - zall.min()) or 1.0
+
+    def zone_of(z):
+        u = (z - z0) / H
+        return "head" if u >= 0.72 else ("torso" if u >= 0.45 else "leg")
+
     bad, total, over_total = {}, 0, 0
     for ob in meshes:
         me = ob.data
         n = len(me.vertices)
-        co = rest_coords(ob)
+        co = cos[ob.name]
         names = group_names(ob)
         dom = dominant(names, me.vertices)
 
@@ -65,10 +75,21 @@ def scan(arm=None, meshes=None, tol=0.1, bones=None, quiet=True):
             dist = seg_dist(co[idx], h, t)
             over = int((dist > tol).sum())
             mesh_over += over
-            cur = bad.setdefault(name, [0, 0.0, 0])
-            cur[0] += over
-            cur[1] = max(cur[1], float(dist.max()) if len(dist) else 0.0)
-            cur[2] += len(idx)
+            cur = bad.setdefault(name, {"n": 0, "max": 0.0, "dom": 0,
+                                        "bbox": [1e9, 1e9, 1e9, -1e9, -1e9, -1e9],
+                                        "zones": {"head": 0, "torso": 0, "leg": 0}})
+            cur["n"] += over
+            cur["dom"] += len(idx)
+            cur["max"] = max(cur["max"], float(dist.max()) if len(dist) else 0.0)
+            if over:
+                pts = co[idx][dist > tol]
+                bb = cur["bbox"]
+                mins, maxs = pts.min(0), pts.max(0)
+                for j in range(3):
+                    bb[j] = min(bb[j], float(mins[j]))
+                    bb[j + 3] = max(bb[j + 3], float(maxs[j]))
+                for z in pts[:, 2]:
+                    cur["zones"][zone_of(float(z))] += 1
         total += n
         over_total += mesh_over
         if not quiet:
@@ -77,17 +98,22 @@ def scan(arm=None, meshes=None, tol=0.1, bones=None, quiet=True):
         doc["meshes"].append({"name": ob.name, "verts": n, "over": mesh_over,
                              "over_pct": round(100.0 * mesh_over / max(1, n), 2)})
 
+    doc["limb_only"] = bones is not None
     doc["total_verts"] = total
     doc["over_total"] = over_total
     doc["over_pct"] = round(100.0 * over_total / max(1, total), 2)
-    doc["bones"] = [{"name": name, "over": c, "dominant_verts": tot,
-                     "max_dist_mm": round(mx * 1000.0, 1)}
-                    for name, (c, mx, tot) in sorted(bad.items(), key=lambda kv: -kv[1][1])]
+    doc["bones"] = [{"name": name, "over": v["n"], "dominant_verts": v["dom"],
+                     "max_dist_mm": round(v["max"] * 1000.0, 1),
+                     "bbox": [round(x, 3) for x in v["bbox"]] if v["n"] else None,
+                     "zones": v["zones"]}
+                    for name, v in sorted(bad.items(), key=lambda kv: -kv[1]["n"])]
     if not quiet:
-        print(f"MISBOUND tol={tol:.3f}m  total_over={over_total} / {total} "
+        print(f"MISBOUND{' limb-only' if bones is not None else ''} tol={tol:.3f}m "
+              f"total_over={over_total} / {total} "
               f"({100.0 * over_total / max(1, total):.2f}%)")
-        for name, (c, mx, tot) in sorted(bad.items(), key=lambda kv: -kv[1][1])[:10]:
-            print(f"  {name:<14} over={c:>6}/{tot:<6} max_dist={mx * 1000:7.1f}mm")
+        for b in doc["bones"][:10]:
+            print(f"  {b['name']:<14} over={b['over']:>6}/{b['dominant_verts']:<6} "
+                  f"max_dist={b['max_dist_mm']:7.1f}mm")
     return doc
 
 
@@ -96,8 +122,15 @@ def main():
     tol = float(o.get("tol", 0.1))
     out = o.get("out")
     quiet = "quiet" in o
+    bones = None
+    if "limb-only" in o:
+        # 只查肢端骨：长裙挂 thigh、长发挂 spine.006 是合法远距，混进来会淹没真信号
+        import weight_rebind as wr
+        from riglib import pick_armature
+        arm = pick_armature()
+        bones = {b.name for b in arm.data.bones if wr.is_limb_end_bone(b.name)} if arm else None
     try:
-        doc = scan(tol=tol, quiet=quiet)
+        doc = scan(tol=tol, bones=bones, quiet=quiet)
     except RuntimeError:
         print("NO_ARMATURE_WITH_MESH")
         return 2
