@@ -42,6 +42,7 @@ MAX_PAIRS = 300_000
 import os as _rcu_os, sys as _rcu_sys
 _rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
+from weight_util import dominant_names  # noqa: E402  （主导骨唯一实现）
 
 
 def world_verts(meshes, dg):
@@ -59,17 +60,8 @@ def world_verts(meshes, dg):
 
 
 def dominant_bone(ob):
-    """每顶点的主导骨名（权重最大那根）；没权重的记空串。"""
-    names = [g.name for g in ob.vertex_groups]
-    dom = []
-    for v in ob.data.vertices:
-        best, bw = "", 0.0
-        for g in v.groups:
-            if g.weight > bw:
-                best, bw = names[g.group], g.weight
-        dom.append(best)
-    return np.array(dom, dtype=object)
-
+    """每顶点主导骨名（权重最大那根，空则空串）；唯一实现在 weight_util.dominant_names。"""
+    return dominant_names([g.name for g in ob.vertex_groups], ob.data.vertices)
 
 def dup_groups(meshes, parts, tol=0.003):
     """找出「同一张皮的副本」（顶点数相同、包围盒几乎重合）。

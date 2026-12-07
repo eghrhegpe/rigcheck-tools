@@ -25,6 +25,7 @@ import numpy as np  # noqa: E402
 from mathutils import Vector  # noqa: E402
 
 import shotlib as S  # noqa: E402
+import weight_util as W  # noqa: E402
 from rigcheck_util import parse_kv_argv  # noqa: E402
 
 
@@ -115,15 +116,8 @@ def sample(ob):
 
 
 def dominant_of(ob):
-    gn = [vg.name for vg in ob.vertex_groups]
-    dom = {}
-    for v in ob.data.vertices:
-        if not v.groups:
-            continue
-        g = max(v.groups, key=lambda g: g.weight)
-        dom[gn[g.group]] = dom.get(gn[g.group], 0) + 1
-    return max(dom.items(), key=lambda kv: kv[1])[0] if dom else "-"
-
+    """件级主导骨：被最多顶点当成主导的那根（唯一实现在 weight_util.dominant_name）。"""
+    return W.dominant_name([vg.name for vg in ob.vertex_groups], ob.data.vertices)
 
 if LABEL:
     mat = bpy.data.materials.new("lblmat")

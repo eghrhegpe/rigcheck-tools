@@ -44,7 +44,8 @@ from mesh_topo import component_labels  # noqa: E402  并查集唯一实现
 from rig_profile import (GEOM_HEAD_GAP, GEOM_HEAD_GAP_BAND, GEOM_SPAN_LONG,
                          GEOM_SPAN_SECOND, GEOM_TOP_HIGH, HAIR_ROOT_ANCHOR,
                          HAIR_SEGMENTS)
-from rigcheck_util import side_or_x as _side_or_x, ensure_utf8_stdio, parse_kv_argv, write_json  # noqa: E402
+from rigcheck_util import side_or_x as _side_or_x, ensure_utf8_stdio, parse_kv_argv, write_json
+from weight_util import dominant as _wu_dominant  # noqa: E402
 
 ensure_utf8_stdio()
 
@@ -149,18 +150,8 @@ def side_of(bone: str, x_mean: float) -> str:
 
 
 def _dominant(ob):
-    """每顶点主导顶点组下标（weight 最大者），与 bone_inside/weight_audit 同口径。"""
-    import numpy as np
-    me = ob.data
-    dom = np.full(len(me.vertices), -1, dtype=np.int32)
-    for v in me.vertices:
-        best, bw = -1, 0.0
-        for g in v.groups:
-            if g.weight > bw:
-                best, bw = g.group, g.weight
-        dom[v.index] = best
-    return dom
-
+    """每顶点主导顶点组下标（唯一实现在 weight_util.dominant；并列取先出现的）。"""
+    return _wu_dominant([g.name for g in ob.vertex_groups], ob.data.vertices)
 
 def _sstep(a: float, b: float, x: float) -> float:
     t = 0.0 if b <= a else min(1.0, max(0.0, (x - a) / (b - a)))
