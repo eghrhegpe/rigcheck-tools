@@ -1194,7 +1194,7 @@ BIND_STAGES = (
         "entry": "已有 asset.json，准备进绑定",
         "cmds": ["s3gate", "rigfit", "splitgate", "texprobe"],
         "verdict": "s3gate PASS/PASS_WITH_LIMITS；splitgate SPLIT_PASS；texprobe OK",
-        "exit": "s3gate BLOCKED → 回生成端；拆件 FAIL → 按 docs/1003 重拆；贴图 MISSING → 先补贴图",
+        "exit": "s3gate BLOCKED → 回生成端；SPLIT_FAIL_REGEN（拆不开/破洞/粘连/缺面）→ 回生成端重出、别硬拆；其余 FAIL → 按 docs/1003 重拆；贴图 MISSING → 先补贴图",
     },
     {
         "id": "U2a", "name": "U2 绑骨",
@@ -1207,12 +1207,12 @@ BIND_STAGES = (
         "id": "U2b", "name": "U2 绑权",
         "entry": "U2 绑骨完成",
         "cmds": ["weights", "normals", "controls", "bindgate"],
-        "verdict": "LEAK 低、法线朝外；bind_gate OK（最大件≤40%、覆盖≥99%、探针骨都动、动作抽检 p99.9 不超 ACCEPT_STRETCH_*、hair 类穿透 ≤3 对）",
+        "verdict": "LEAK 低、法线朝外；bind_gate OK（最大件≤40%、覆盖≥99%、探针骨都动、动作烟测已跑且 G6 p99.9 不超 ACCEPT_STRETCH_*、G8 真实 clip 无 DEAD、hair 类穿透 ≤3 对）",
         "exit": "串权 → 查拆件（回 U1）再刷权重；gate FAIL → 先修前提，别调权重",
     },
     {
         "id": "U3/U4", "name": "U3/U4 动作",
-        "entry": "U2 绑权通过",
+        "entry": "U2 绑权通过，且动作烟测已跑（checks.bindgate.motion_smoke.ran）",
         "cmds": ["walkgen", "playback", "limits"],
         "verdict": "膝/肘在限位内、落盘误差达标",
         "exit": "骨长改过就必须重做落地",
@@ -1225,6 +1225,23 @@ BIND_STAGES = (
         "exit": "图不过 → 回 U2 绑权 / U3-U4 动作",
     },
 )
+
+def motion_smoke_ok(checks):
+    """U2 动作烟测是否已跑且没判 FAIL。
+
+    证据唯一来源：`checks.bindgate.motion_smoke`（bind_gate `--json` 里的同名块，
+    `run.py bindgate --register <asset.json>` 落账）。烟测没跑就不许进 U3/U4——
+    U3 的 walkgen/limits 只管「走路参数」，管不了「肩膀一抬就塌」。
+    """
+    b = (checks or {}).get("bindgate") or {}
+    m = b.get("motion_smoke") or {}
+    if not m.get("ran"):
+        return False, "动作烟测未跑"
+    bad = [k for k in ("g6", "g8") if str(m.get(k, "")).upper().startswith("FAIL")]
+    if bad:
+        return False, "动作烟测 FAIL " + "/".join(bad)
+    return True, "G6 %s / G8 %s / clip %s" % (m.get("g6"), m.get("g8"), m.get("clip", 0))
+
 
 BIND_STAGE_NAMES = tuple(s["name"] for s in BIND_STAGES)
 

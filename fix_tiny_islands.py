@@ -2,7 +2,7 @@
 
     blender -b x.blend -P _rigcheck/fix_tiny_islands.py -- --out y.blend [--dry]
 
-口径（docs/1128 §八）：
+口径（docs/1137 §六）：
   1) 单面孤岛：island 面数 == 1 且面积 < 1.0 mm² → context="FACES" 删除；
   2) 零面积面：f.calc_area() < 1e-10 → context="FACES" 删除（不动邻接非零面、不并点）；
   3) 清游离边：not e.link_faces 的边 → context="EDGES"；

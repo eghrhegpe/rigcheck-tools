@@ -207,6 +207,82 @@ def _die(msg: str):
     print(f"× {msg}")
     raise SystemExit(2)
 
+_FONT_CANDIDATES = ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+                    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
+
+
+def _ui_font(px):
+    from PIL import ImageFont
+    for fp in _FONT_CANDIDATES:
+        if os.path.exists(fp):
+            try:
+                return ImageFont.truetype(fp, px)
+            except OSError:
+                continue
+    return ImageFont.load_default()
+
+
+def annotate_cells(png, cells, note=None, pos="bottom"):
+    """在图片底边画一条半透明 caption 条；不改画布尺寸、不改主体像素。
+
+    cells: [(text, x0_frac, x1_frac)] —— 分格标题；note: 右下角一行补充读数。
+    Blender 解释器没有 PIL，所以这一步只能在 run.py（系统 python）里做；
+    写完后同步 manifest 的 sha/pix/bytes，否则 shot_audit 会判「图被改过但清单没更新」。
+    """
+    png = Path(png)
+    if not png.is_file():
+        return False
+    try:
+        from PIL import Image, ImageDraw
+    except ModuleNotFoundError:
+        return False
+    im = Image.open(png).convert("RGB")
+    w, h = im.size
+    d = ImageDraw.Draw(im)
+    f = _ui_font(max(16, min(30, int(h * 0.022))))
+    # 不铺黑条：铺条会压住脚/裙摆。分格标题画在每格左下的空白背景上，颜色按底色反推。
+    bg = im.getpixel((3, h - 4))
+    dark_bg = sum(bg[:3]) < 300
+    fg = (235, 238, 242) if dark_bg else (38, 42, 48)
+    y = max(8, int(h * 0.012)) if pos == "top" else h - max(30, int(h * 0.034))
+    stroke = (0, 0, 0) if not dark_bg else (245, 245, 245)
+    for text, x0, x1 in cells:
+        tx = int(w * x0) + 10
+        if pos == "top":
+            tw = d.textlength(text, font=f)
+            d.rectangle([tx - 4, max(2, y - 6), tx + tw + 4, y + int(f.size * 1.3)],
+                        fill=(0, 0, 0))
+            d.text((tx, y), text, fill=(240, 242, 245), font=f)
+        else:
+            d.text((tx, y), text, fill=fg, font=f, stroke_width=2, stroke_fill=stroke)
+    if note:
+        tw = d.textlength(note, font=f)
+        if pos == "top":
+            # 顶栏常压住头发/衣领：只给文字本身垫一块半透明底，不全宽铺条
+            d.rectangle([w - tw - 18, max(2, y - 6), w - 4, y + int(f.size * 1.3)],
+                        fill=(0, 0, 0))
+            d.text((w - tw - 10, y), note, fill=(240, 242, 245), font=f, stroke_width=0)
+        else:
+            d.text((w - tw - 10, y), note, fill=fg, font=f,
+                   stroke_width=2, stroke_fill=stroke)
+    im.save(png)
+
+    man = png.parent / "manifest.json"
+    if man.is_file():
+        import shotlib as _S
+        doc = json.loads(man.read_text(encoding="utf-8"))
+        hit = False
+        for e in doc.get("entries", []):
+            if e.get("file") == png.name:
+                e["sha"] = _S.file_sha(str(png), 16)
+                e["pix"] = _S.pixel_sha(str(png))
+                e["bytes"] = png.stat().st_size
+                hit = True
+        if hit:
+            man.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+    return True
+
+
 def find_blender() -> str:
     """兼容旧调用名；实现已收进 blender_path.py（RIGCHECK_BLENDER / BLENDER_EXE 都认）。"""
     return blender_path.find()
@@ -1271,6 +1347,10 @@ def cmd_shots(a) -> int:
     if getattr(a, "fast", False):
         argv.append("--fast")
     r = run_blender(_script("shot_turnaround"), argv, keep=None)
+    grid = outdir / f"{p.stem}_grid.png"
+    if r.returncode == 0 and grid.exists():
+        annotate_cells(grid, [("front", 0.0, 1 / 3), ("side", 1 / 3, 2 / 3), ("back", 2 / 3, 1.0)],
+                       note=f"{p.name} · {a.size}px/格 · as-saved")
     for f in sorted(outdir.glob("*.png")):
         print("  " + str(f))
 
@@ -1474,6 +1554,11 @@ def _overlay_run(glb: str, ref: str, outdir: Path, view: str = "front",
             data = json.loads(out_json.read_text(encoding="utf-8"))
         except ValueError:
             data = None
+    if res.returncode == 0 and out_png.is_file() and data:
+        annotate_cells(out_png, [], note="IoU=%.4f · 长宽比=%.4f · 躯干带误差 均%.1f%%/峰%.1f%%" % (
+            data.get("iou", 0.0), data.get("aspect_ratio_model_over_ref", 0.0),
+            data.get("torso_width_err_mean", 0.0) * 100.0,
+            data.get("torso_width_err_max", 0.0) * 100.0), pos="top")
     return res.returncode, data, (res.stdout or "")
 
 
@@ -3044,6 +3129,49 @@ def _entrycheck_body(a) -> int:
     return 0 if not bad else 1
 
 
+def _auto_refs(model_path, views):
+    """按资产槽位选参考图：三视图输入源（逐视角，生成输入）→ 整件三视图 → 权威源立绘。
+
+    docs 槽位口径：`三视图输入源/` 是逐视角生成输入；`整件三视图/` 是合成拼图、只给人看；
+    `权威源立绘/` 只做配色/配饰核对。能拿到逐视角文件就不该拿拼图或立绘。
+    """
+    from pathlib import Path as _P
+    p = _P(model_path).resolve()
+    parts = p.parts
+    ref_root = None
+    roots = [Path.cwd()] + [q for q in Path.cwd().parents[:5]]
+    for i in range(len(parts) - 1):
+        for root in roots:
+            a = root / "rigcheck-assets" / parts[i] / parts[i + 1]
+            if (a / "参考图").is_dir():
+                ref_root = a / "参考图"
+                break
+        if ref_root:
+            break
+    if ref_root is None:
+        return [], "模型不在资产目录内"
+
+    views_dir = ref_root / "三视图输入源"
+    out = []
+    for v in [x.strip() for x in views.split(",") if x.strip()]:
+        cands = {"front": ["front.png"], "back": ["back.png"],
+                 "side": ["left.png", "right.png"]}.get(v, ["front.png"])
+        hit = next((views_dir / c for c in cands if (views_dir / c).is_file()), None)
+        if hit:
+            out.append((v, str(hit)))
+    if out:
+        return out, "三视图输入源"
+    sheet_dir = ref_root / "整件三视图"
+    sheets = sorted(sheet_dir.glob("*.png")) if sheet_dir.is_dir() else []
+    if len(sheets) == 1:
+        return [(v, str(sheets[0])) for v in views.split(",")], "整件三视图(单图)"
+    art_dir = ref_root / "权威源立绘"
+    arts = sorted(art_dir.glob("*.png")) if art_dir.is_dir() else []
+    if len(arts) == 1:
+        return [("front", str(arts[0]))], "权威源立绘(仅正面)"
+    return [], "未找到可用参考图"
+
+
 def cmd_viewcompare(a) -> int:
     """多版对比拼图：参考图顶行 + 每版一行（技能包 s3-variant-selection 的唯一入口）。
 
@@ -3053,6 +3181,20 @@ def cmd_viewcompare(a) -> int:
     argv = []
     if a.models:
         argv += ["--models", *a.models]
+    if getattr(a, "ref_auto", False) and a.models and not (a.ref_front or a.ref_back):
+        refs, src = _auto_refs(a.models[0], a.views)
+        if refs and src == "三视图输入源":
+            argv += ["--refs", *[r for _, r in refs]]
+            print("REF_AUTO 用 %s：%s" % (src, "，".join(v for v, _ in refs)))
+        elif refs and "(单图)" in src:
+            # 拼图不能按视角对位，退回单张置顶（明确打印，避免误读成逐视角）
+            argv += ["--ref-front", refs[0][1]]
+            print("REF_AUTO 只有拼图（%s），置顶单张；要看逐视角请补 三视图输入源/" % src)
+        elif refs:
+            argv += ["--ref-front", refs[0][1]]
+            print("REF_AUTO 只有%s：%s" % (src, refs[0][1]))
+        else:
+            print("REF_AUTO 无参考：%s" % src)
     for flag, val in (("--glob", a.glob), ("--ref-front", a.ref_front),
                       ("--ref-back", a.ref_back), ("--views", a.views),
                       ("--front-axis", a.front_axis)):
@@ -3060,6 +3202,16 @@ def cmd_viewcompare(a) -> int:
             argv += [flag, val]
     argv += ["--outdir", a.outdir, "--mode", a.mode, "--size", str(a.size)]
     p = run_blender("view_compare.py", argv, keep=("VIEW", "grid", "NO_OUTPUT"), verbose=a.verbose)
+    grid = Path(a.outdir) / "view_compare_grid.png"
+    if p.returncode == 0 and grid.exists() and a.models:
+        n = len(a.models)
+        note = ("行 1-%d = 模型，末行 = 参考图" % n) if n > 1 else "行 1 = 模型，行 2 = 参考图"
+        zh = {"front": "正面", "back": "背面", "side": "侧面", "q34": "斜前", "q34b": "斜后", "top": "俯视"}
+        cols = [zh.get(v.strip(), v.strip()) for v in a.views.split(",") if v.strip()]
+        cells = []
+        for i, name in enumerate(cols):
+            cells.append((name, i / len(cols), (i + 1) / len(cols)))
+        annotate_cells(grid, cells, note=note, pos="top")
     return min(p.returncode, 2)
 
 
@@ -3857,6 +4009,11 @@ def cmd_limbprobe(a) -> int:
     p = run_blender(_script("limb_probe"), argv, blend=str(path),
                     keep=("RESOLVE", "BONE", "MODE", "RAW", "DISP", "CONTAM", "DIFF", "SAVE", "JSON", "判词"),
                     verbose=a.verbose)
+    if p.returncode == 0 and a.outdir:
+        panels = sorted(Path(a.outdir).glob((a.tag or "*") + "_panel_*.png"))
+        for pn in panels:
+            annotate_cells(pn, [("静息", 0.0, 1 / 3), ("摆后", 1 / 3, 2 / 3), ("差异（热区）", 2 / 3, 1.0)],
+                           note=f"{a.bone} · {a.axis} {a.deg:+.1f}° · {pn.parent.name}")
     return min(p.returncode, 2)
 
 
@@ -3971,6 +4128,38 @@ def cmd_bindgate(a) -> int:
         if v is not None:
             argv += ["--" + k, str(v)]
     p = in_blender(str(blend), _script("bind_gate"), argv, verbose=a.verbose)
+    if getattr(a, "register", None) and p.returncode in (0, 1) and a.json and Path(a.json).is_file():
+        try:
+            doc = json.loads(Path(a.json).read_text(encoding="utf-8"))
+            ap = Path(a.register)
+            asset = json.loads(ap.read_text(encoding="utf-8"))
+            primary = (asset.get("files") or {}).get("blend")
+            match = False
+            if primary:
+                for cand in (ROOT / primary, ROOT / "rigcheck-dist" / primary):
+                    if cand.exists() and cand.resolve() == blend.resolve():
+                        match = True
+                        break
+            if primary and not match:
+                # 一件资产账只登记主件；拿副件读数覆盖会把 U3 准入换成另一件的身子
+                print("REGISTER_REFUSE %s：账主件是 %s，本次是 %s（副件不落主账）"
+                      % (ap, primary, repo_rel(blend)))
+                return min(p.returncode, 2)
+            import hashlib
+            asset.setdefault("checks", {})["bindgate"] = {
+                "rev": doc.get("rev"), "verdict": doc.get("verdict"),
+                "motion_smoke": doc.get("motion_smoke") or {},
+                "report": repo_rel(a.json),
+                "blend": repo_rel(blend),
+                "blend_sha": hashlib.sha256(blend.read_bytes()).hexdigest()[:12],
+            }
+            from rigcheck_util import atomic_write_text
+            atomic_write_text(ap, json.dumps(asset, ensure_ascii=False, indent=1))
+            m = (doc.get("motion_smoke") or {})
+            print("REGISTER bindgate -> %s（motion_smoke ran=%s G6=%s G8=%s）"
+                  % (ap, m.get("ran"), m.get("g6"), m.get("g8")))
+        except Exception as e:
+            print("REGISTER_FAIL %s: %s" % (a.register, e), file=sys.stderr)
     return min(p.returncode, 2)
 
 
@@ -4268,11 +4457,12 @@ def main(argv=None) -> int:
     vc.add_argument("--models", nargs="*", default=[])
     vc.add_argument("--glob", default="")
     vc.add_argument("--ref-front", default="")
+    vc.add_argument("--ref-auto", action="store_true", help="按资产槽位自动选参考：三视图输入源 → 整件三视图 → 权威源立绘")
     vc.add_argument("--ref-back", default="")
     vc.add_argument("--outdir", required=True)
     vc.add_argument("--views", default="front,back,side")
     vc.add_argument("--mode", default="tex", choices=["tex", "gray"])
-    vc.add_argument("--size", type=int, default=800)
+    vc.add_argument("--size", type=int, default=1024, help="单格边长；12-07 统一长边 1024")
     vc.add_argument("--front-axis", default="")
     vc.set_defaults(func=cmd_viewcompare)
 
@@ -4362,7 +4552,7 @@ def main(argv=None) -> int:
     ed.add_argument("--pose-deg", dest="pose_deg", type=float, default=20.0)
     ed.add_argument("--shift-mm", dest="shift_mm", type=float, default=4.5)
     ed.add_argument("--ortho", type=float, default=0.28)
-    ed.add_argument("--res", default="900x700")
+    ed.add_argument("--res", default="1024x1024", help="12-07 统一单帧 1024²")
     ed.add_argument("--z", type=float, default=0.895)
     ed.add_argument("--out", default=None, help="读数 json 路径")
     ed.add_argument("--sheet", default=None, help="标注图路径（给了才渲+画）")
@@ -4386,6 +4576,7 @@ def main(argv=None) -> int:
     pg.add_argument("--clip-step", dest="clip_step", type=int, default=None)
     pg.add_argument("--clip-max", dest="clip_max", type=int, default=None)
     pg.add_argument("--clip-dead", dest="clip_dead", type=float, default=None)
+    pg.add_argument("--register", default=None, help="把 verdict/motion_smoke 落进 asset.json 的 checks.bindgate（U3 准入证据）")
     pg.set_defaults(func=cmd_bindgate)
 
     pv = sub.add_parser("views", help="视觉联审：姿态矩阵×视角×热力 → 一格一标题的对照表（docs/1003）",
@@ -4395,9 +4586,10 @@ def main(argv=None) -> int:
     pv.add_argument("--tag", default="views")
     pv.add_argument("--preset", default="arms", choices=["arms", "probe", "parts"])
     pv.add_argument("--views", default="front,side", help="逗号分隔：front/side/back/left/right/q34")
-    pv.add_argument("--res", default="380x540")
+    pv.add_argument("--res", default="1024x1024", help="单格画布；12-07 统一单帧 1024²")
     pv.add_argument("--heat", action="store_true", help="位移热力（相对 rest，mm）")
-    pv.add_argument("--heat-max", dest="heat_max", type=float, default=60.0)
+    pv.add_argument("--heat-max", dest="heat_max", type=float, default=0.0,
+                    help="0=自动（p99 向上取整到 25mm）；给数=固定量程 mm")
     pv.add_argument("--no-sheet", dest="no_sheet", action="store_true")
     pv.add_argument("--isolate", default=None, help="按件名前缀隔离（隐藏其余件）")
     pv.add_argument("--isolate-bone", dest="isolate_bone", default=None,

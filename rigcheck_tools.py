@@ -125,12 +125,12 @@ TOOLS = {
     "fix_tiny_islands": {
         "file": "fix_tiny_islands.py", "runner": "blender_file", "digest": ("FIX", "__FIX_RC__"),
         "entry": None,
-        "purpose": "一次性修复：单面碎屑岛 + 零面积面（FACES 删除、不并点、不并距离），另存不覆盖源件（docs/1128）",
+        "purpose": "一次性修复：单面碎屑岛 + 零面积面（FACES 删除、不并点、不并距离），另存不覆盖源件（docs/1137）",
     },
     "asset_contract": {
         "file": "asset_contract.py", "runner": "blender_file", "digest": ("CONTRACT", "FAIL"),
         "entry": None,
-        "purpose": "资产卫生契约五项：变换/枢轴/零面积面/缺材质/微小孤岛，一次全出（docs/1128）",
+        "purpose": "资产卫生契约五项：变换/枢轴/零面积面/缺材质/微小孤岛，一次全出（docs/1137）",
     },
     "part_gap": {
         "file": "part_gap.py", "runner": "blender_file", "digest": ("PART_GAP", "FAIL"),

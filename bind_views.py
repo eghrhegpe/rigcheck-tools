@@ -317,6 +317,24 @@ def _tpose(o, outdir, arm, meshes, rw, rh):
     return 0
 
 
+def _sheet_python() -> str:
+    """挑一个能 `import PIL` 的解释器来拼表。
+
+    Blender 自带的解释器缺 PIL，直调 `python3` 又可能落到它的 PATH 上——
+    12-07 实测拼表 rc=1 且被 runner 的 keep 过滤吞掉，目录里只剩单格没有 sheet。
+    """
+    import shutil
+    cands = [os.environ.get("RIGCHECK_PY")]
+    if "python" in os.path.basename(sys.executable):
+        cands.append(sys.executable)
+    cands += [shutil.which("python3.12"), shutil.which("python3")]
+    for c in cands:
+        if c and subprocess.run([c, "-c", "import PIL"],
+                                capture_output=True).returncode == 0:
+            return c
+    return "python3"
+
+
 def main(argv=None) -> int:
     o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
     outdir = o.get("outdir")
@@ -408,15 +426,16 @@ def main(argv=None) -> int:
     doc = {"title": "%s · %s" % (os.path.basename(bpy.data.filepath or "blend"), preset),
            "columns": views, "rows": [], "heat": heat, "res": [rw, rh],
            "verts": total, "parts": len(meshes)}
-    for state, bones, ax, az in preset_states(preset):
+
+    from mathutils import Matrix
+
+    def apply_state(bones, ax, az):
+        """恢复文件保存姿态，再在目标骨上叠增量；返回一次 set 之后的 depsgraph。"""
         pose_util.unmute_all()
         for pb in arm.pose.bones:
             pb.matrix_basis = base.get(pb.name, pb.matrix_basis).copy()
-        bpy.context.view_layer.update()
-        moved = 0
         if bones:
-            names = [b for b in str(bones).split("+") if b]
-            for bn in names:
+            for bn in [b for b in str(bones).split("+") if b]:
                 pb = arm.pose.bones.get(bn)
                 if pb is None:
                     print("WARN 找不到骨 %s" % bn, file=sys.stderr)
@@ -424,12 +443,36 @@ def main(argv=None) -> int:
                 pose_util.mute(pb)
                 m = base.get(bn)
                 m = m.copy() if m is not None else pb.matrix_basis.copy()
-                from mathutils import Matrix
                 m = m @ Matrix.Rotation(math.radians(ax), 4, "X") \
                       @ Matrix.Rotation(math.radians(az), 4, "Z")
                 pb.matrix_basis = m
-            bpy.context.view_layer.update()
-            dg = bpy.context.evaluated_depsgraph_get()
+        bpy.context.view_layer.update()
+        return bpy.context.evaluated_depsgraph_get()
+
+    # 12-07：热力量程改为自动（--heat-max 0）。固定 60mm 在抬臂 90° 时整片截顶、
+    # 固定 200mm 时小位移全糊成蓝；先扫一遍所有状态，取 p99 向上取整到 25mm。
+    if heat and vmax <= 0:
+        peaks = []
+        for state, bones, ax, az in preset_states(preset):
+            if not bones:
+                continue
+            dg2 = apply_state(bones, ax, az)
+            now2 = _pts(meshes, dg2)
+            peaks.append(max(float(np.linalg.norm(a - b, axis=1).max() * 1000.0)
+                             for a, b in zip(rest, now2)))
+        peak = max(peaks) if peaks else 0.0
+        # 按各状态峰值取量程，保证图上的红点与 caption 的 max 同一数量级，不截顶
+        vmax = max(25.0, math.ceil(peak / 25.0) * 25.0)
+        print("HEAT_MAX auto %.0fmm（跨状态峰值 %.1f）" % (vmax, peak))
+    # 扫完回到基线，避免热区图从上一姿态起渲
+    apply_state(None, 0, 0)
+    if heat:
+        doc["subtitle"] = "heat 0–%.0f mm · 蓝→红（超量程截顶）" % vmax
+
+    for state, bones, ax, az in preset_states(preset):
+        moved = 0
+        if bones:
+            dg = apply_state(bones, ax, az)
             now = _pts(meshes, dg)
             dm = [float(np.linalg.norm(a - b, axis=1).max() * 1000.0) for a, b in zip(rest, now)]
             moved = int(sum((np.linalg.norm(a - b, axis=1) * 1000.0 >= 2.0).sum()
@@ -441,7 +484,7 @@ def main(argv=None) -> int:
             maxmm = 0.0
             if heat:
                 _paint_heat(meshes, rest, rest, vmax)   # rest 恒 0mm（全是蓝），用来比色阶
-        read = None if not bones else "max %.1fmm / %dv" % (maxmm, moved)
+        read = None if not bones else "max %.1f mm · %s v" % (maxmm, format(moved, ","))
         tiles = {}
         for v in views:
             aim(v)
@@ -497,13 +540,11 @@ def main(argv=None) -> int:
     print("INDEX %s（%d 状态 × %d 视角）" % (idx, len(doc["rows"]), len(views)))
     if "no-sheet" not in o:
         sheet = os.path.join(outdir, "%s_sheet.png" % tag)
-        rc = subprocess.run([sys.executable if os.path.basename(sys.executable).startswith("python3")
-                             else "python3", os.path.join(HERE, "contact_sheet.py"),
+        rc = subprocess.run([_sheet_python(), os.path.join(HERE, "contact_sheet.py"),
                              "--index", idx, "--out", sheet, "--tile-w", str(rw)]).returncode
         if rc != 0:
             print("WARN contact_sheet 失败 rc=%d（单格图仍在 %s）" % (rc, outdir), file=sys.stderr)
-    if not quiet:
-        files = [s["tiles"][v] for s in doc["rows"] for v in doc["columns"]]
+    files = [s["tiles"][v] for s in doc["rows"] for v in doc["columns"]] if not quiet else []
     man = S.stamp(outdir, files, "bind_views", 3, blend=bpy.data.filepath, cam=cam,
                   view=",".join(doc["columns"]), pose="preset:%s" % preset,
                   res=(rw, rh), extra={"heat": heat, "verts": total, "parts": len(meshes)})

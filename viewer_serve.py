@@ -2044,7 +2044,7 @@ def _post_render_variant(h, req):
             os.remove(old)
         except OSError:
             pass
-    cmd = [BLENDER, "-b", "--factory-startup", "--python", os.path.join(HERE, "part_color.py"),
+    cmd = [BLENDER, "--python-exit-code", "2", "-b", "--factory-startup", "--python", os.path.join(HERE, "part_color.py"),
            "--", "--in", src, "--outdir", outdir, "--tag", stem + "_p", "--meta"]
     with _RENDER_LOCK:
         try:
@@ -2086,7 +2086,7 @@ def _post_compare_shots(h, req):
             os.remove(old)
         except OSError:
             pass
-    cmd = [BLENDER, "-b", "--factory-startup", "--python", os.path.join(HERE, "mesh_render.py"),
+    cmd = [BLENDER, "--python-exit-code", "2", "-b", "--factory-startup", "--python", os.path.join(HERE, "mesh_render.py"),
            "--", "--in", src, "--outdir", outdir, "--tag", stem + "_c",
            "--views", "front,back,left"]
     with _RENDER_LOCK:
@@ -2159,7 +2159,7 @@ def _post_defect(h, req):
     stem = re.sub(r"[^\w\-]", "_", os.path.splitext(os.path.basename(path))[0])
     if mode == "anim":
         out = defect_out_path(path, "animdefect", stem)
-        cmd = [BLENDER, "-b", "--python", os.path.join(HERE, "anim_defect_export.py"),
+        cmd = [BLENDER, "--python-exit-code", "2", "-b", "--python", os.path.join(HERE, "anim_defect_export.py"),
                "--", "--glb", path, "--out", out]
         for k in ("step", "top_frames", "top_edges"):
             if k in req:
@@ -2191,7 +2191,7 @@ def _post_defect(h, req):
         probe, probe_how = _probe_match(path, stem)
     sys.stderr.write("[serve] probe: %s（%s）\n" % (
         os.path.basename(probe) if probe else "无", probe_how))
-    cmd = [BLENDER, "-b", "--python", os.path.join(HERE, "defect_export.py"),
+    cmd = [BLENDER, "--python-exit-code", "2", "-b", "--python", os.path.join(HERE, "defect_export.py"),
            "--", "--glb", path, "--out", out]
     if probe:
         cmd += ["--probe", probe]

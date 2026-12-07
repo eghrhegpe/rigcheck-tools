@@ -24,6 +24,21 @@ def seg_dist(p, a, b):
     return float(np.linalg.norm(p - (a + ab * t)))
 
 
+def anchors_by_vote(votes, top=2):
+    """{骨: 最近顶点票数} → 候选骨（票数最高的 top 根）。
+
+    为什么不用"均值距离"：小骨（`DEF-shoulder` 只有 3cm）离任何壳都近，芦花的肩帽、
+    丛雨的头顶件都会被它抢走；发骨从肩上垂下来时也会把臂件抢走（`hair_long_L_01_01`
+    成了 `arm_L_03` 的"最近骨"）。改成**逐顶点最近骨投票**：一根骨只有真的"穿过"这件
+    才会拿到票。
+    """
+    if not votes:
+        return []
+    order = sorted(votes.items(), key=lambda kv: -kv[1])
+    keep = [b for b, n in order[:top] if n > 0]
+    return keep
+
+
 def anchors(means, k):
     """{骨: 均值距离} → 最近骨候选（≤ k × 最小距离）。
 
@@ -63,8 +78,14 @@ def owner_off(dominant, anchor_list, means=None, ratio=3.0):
     return means.get(dominant, 1e9) > lo * ratio
 
 
-def rigid(r, rmin):
-    """名义上挂在这根骨、实际几乎不动。"""
+def rigid(r, rmin, p95_mm=None, min_mm=20.0):
+    """名义上挂在这根骨、实际几乎不动。
+
+    为什么要加绝对门槛：跨关节的件（肩帽、颈圈、脚背）质心就在转轴附近，R 天然低
+    （丛雨 `head_11` R=0.15 但 p95 22.9mm，是正常的）。只看 R 会把它们全报成"挂了个寂寞"。
+    """
+    if p95_mm is not None and p95_mm < min_mm:
+        return True
     return r < rmin
 
 

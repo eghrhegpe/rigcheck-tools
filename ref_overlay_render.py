@@ -235,7 +235,9 @@ def main():
     if scene.render.engine == "BLENDER_WORKBENCH":
         sh = scene.display.shading
         sh.light = "STUDIO"
-        sh.color_type = "SINGLE"
+        # params.tex=1 → 渲带 basecolor 的实色图（做「立绘染色叠模型」目视对位用）；
+        # 默认仍出灰轮廓蒙版——蒙版才是判 IoU 的口径，实色图不参与打分。
+        sh.color_type = "TEXTURE" if P.get("tex") else "SINGLE"
         sh.single_color = (0.8, 0.8, 0.8)
         sh.show_object_outline = False
         sh.show_cavity = False

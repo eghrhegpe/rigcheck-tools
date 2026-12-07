@@ -160,7 +160,7 @@ def main():
     # 3. part_color 全模型正面图（补手指的主判据——纯 Python 测不出「缺件」）
     hand_png = os.path.join(outdir, f"{tag}_front.png")
     if os.path.exists(BLENDER):
-        run([BLENDER, "-b", "--factory-startup", "-P", os.path.join(HERE, "part_color.py"), "--",
+        run([BLENDER, "--python-exit-code", "2", "-b", "--factory-startup", "-P", os.path.join(HERE, "part_color.py"), "--",
              "--in", prod, "--outdir", outdir, "--tag", tag,
              "--views", "front", "--res", "700x900"])
         # 手部判定用全模型正面图（part_color front）：T-pose 手在腰侧张开，五指/脚趾在 700x900 正面图上

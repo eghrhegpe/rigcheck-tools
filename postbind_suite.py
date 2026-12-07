@@ -114,7 +114,7 @@ def main(argv=None) -> int:
                     break
                 d = d.parent
         elif sid == "contract":
-            # 签名口径（docs/1128 §五）：1.0mm² / 1.0mm，scope=delivery，按位退出码
+            # 签名口径（docs/1137 §四）：1.0mm² / 1.0mm，scope=delivery，按位退出码
             cmd = [BLENDER, "--python-exit-code", "2", "-b", a.blend, "-P",
                    os.path.join(script, "asset_contract.py"), "--",
                    "--tiny-mode", "strict", "--tiny-scope", "delivery",
@@ -166,7 +166,7 @@ def main(argv=None) -> int:
 
         # 视觉出口：真 T 姿（清 basis + 全静音 + 整链对齐）
         shots = os.path.join(out, "shots")
-        rc, txt, sec = run([BLENDER, "-b", a.blend, "-P",
+        rc, txt, sec = run([BLENDER, "-b", a.blend, "--python-exit-code", "2", "-P",
                             os.path.join(script, "bind_views.py"),
                             "--", "--outdir", shots, "--preset", "tpose",
                             "--views", "front,side", "--res", "720x900"], a.clip_timeout)
@@ -191,7 +191,7 @@ def main(argv=None) -> int:
 
         # 源回归：只有给了源才跑，且是**致命**级（不像原版不能交付）
         if a.obj_a or a.obj_t:
-            rc, txt, sec = run([BLENDER, "-b", a.blend, "-P",
+            rc, txt, sec = run([BLENDER, "-b", a.blend, "--python-exit-code", "2", "-P",
                                 os.path.join(script, "papers", "silhouette_regress.py"), "--",
                                 "--obj-a", a.obj_a or "", "--obj-t", a.obj_t or "",
                                 "--out", os.path.join(out, "silhouette")], a.timeout)
@@ -206,7 +206,7 @@ def main(argv=None) -> int:
             print("[%-9s] %-5s %5.1fs" % ("silhouette", results[-1]["verdict"], sec))
 
         if a.deep:
-            rc, txt, sec = run([BLENDER, "-b", a.blend, "-P",
+            rc, txt, sec = run([BLENDER, "-b", a.blend, "--python-exit-code", "2", "-P",
                                 os.path.join(script, "papers", "part_sweep.py"), "--",
                                 "--out", os.path.join(out, "partsweep"),
                                 "--from-json", os.path.join(out, "response.json")], a.timeout)
@@ -215,7 +215,7 @@ def main(argv=None) -> int:
             print("[%-9s] %-5s %5.1fs" % ("part_sweep", verdict_of(rc), sec))
 
         # 绑定对象优先级：放在出图之后跑，才能把 silhouette 的 S0 结论带进来
-        prio = [BLENDER, "-b", a.blend, "-P",
+        prio = [BLENDER, "-b", a.blend, "--python-exit-code", "2", "-P",
                 os.path.join(script, "bind_priority.py"), "--",
                 "--out", os.path.join(out, "priority")]
         rj = os.path.join(out, "response.json")

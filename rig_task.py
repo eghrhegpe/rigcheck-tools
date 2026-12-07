@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from rigcheck_util import BIND_STAGE_NAMES
+from rigcheck_util import BIND_STAGE_NAMES, motion_smoke_ok
 STAGES = list(BIND_STAGE_NAMES)   # 阶段名唯一来源（docs/817）
 
 
@@ -45,11 +45,14 @@ def card(asset_dir: Path, reports: Path | None = None) -> dict:
         stage = "S6 交付"
         sg = (gate or {}).get("verdict")
         sp = (split or {}).get("verdict")
-        if sg in ("SPLIT_FAIL", "MONOLITH") or sp in ("SPLIT_FAIL", "MONOLITH"):
+        if sg in ("SPLIT_FAIL", "SPLIT_FAIL_REGEN", "MONOLITH") or sp in (
+                "SPLIT_FAIL", "SPLIT_FAIL_REGEN", "MONOLITH"):
             stage = "U1 绑定前检查"
             codes = [c.get("msg", "") for c in (gate or {}).get("codes", [])[:3]]
             detail = "；".join(codes) if codes else "只读了 split 读数（未跑 splitgate）"
             blocker.append(f"拆件门禁 {sg or sp}：{detail}")
+            if (sg or sp) == "SPLIT_FAIL_REGEN":
+                blocker.append("这形态拆不开/有拓扑洞：回生成端改设定图重出，别硬拆（docs/1003）")
             todo.append("python3 _rigcheck/run.py splitgate <blend>   # 六条判据 G1–G6")
             if not isinstance(checks.get("s3gate"), dict):
                 blocker.append("白模体检证据缺失（checks.s3gate 未登记）")
@@ -72,9 +75,18 @@ def card(asset_dir: Path, reports: Path | None = None) -> dict:
                 todo.append("python3 _rigcheck/run.py weights --blend <blend>")
                 verify.append("deform_probe verdict 坏姿态归零")
             elif not (a.get("rig") or {}).get("animations"):
-                stage = "U3/U4 动作"
-                blocker.append("没有动作")
-                todo.append("python3 _rigcheck/run.py walkgen --blend <blend>")
+                smoke_ok, smoke_why = motion_smoke_ok(checks)
+                if not smoke_ok:
+                    stage = "U2 绑权"
+                    blocker.append(smoke_why + "；U3/U4 准入前必须补跑")
+                    todo.append("python3 _rigcheck/run.py bindgate --blend <blend> --clip-check 1 "
+                                "--json reports/bindgate/%s.json --register %s"
+                                % (asset_dir.name, asset_dir / "asset.json"))
+                    verify.append("motion_smoke.ran=true 且 G6/G8 不 FAIL 后再生成动作")
+                else:
+                    stage = "U3/U4 动作"
+                    blocker.append("没有动作")
+                    todo.append("python3 _rigcheck/run.py walkgen --blend <blend>")
             elif not glbs:
                 stage = "S6 交付"
                 blocker.append("glb 缺失（派生件）")

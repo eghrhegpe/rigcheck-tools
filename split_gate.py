@@ -17,13 +17,17 @@
   G3 uv_sep        各件 UV 互不重叠（换皮按件重绘的前提）；材质数只记账不判
                    理由（2026-12-07）：本线单图集+智能 UV，材质数天生 1，
                    用材质数当判据等于用错尺子（docs/1067「G3 判据错位」）
-  G4 eyes          眼部件 L/R 齐（名字命中 eye/iris/pupil/eyelid/lash/brow）
+  G4 eyes          有效眼部件 L/R 齐：命中 eye/iris/pupil/eyelid/lash/brow 且**真有 UV**
+                   （且带材质或权重）。名字命中不算件（docs/1099 的 rev3）。
+                   一件眼件都没有 → 判「画眼」WARN（EYE_PAINTED_NO_ISLAND），不拦交付形态；
+                   开合/表情能力由 eyeprobe（`run.py eyeprobe`）+ S5 观感单独判。
+                   有眼件但全无 UV / 只有单侧 → ERROR（空壳与半对眼照拦）。
   G5 bound         逐件带绑定：指向同一骨架的 ARMATURE 修改器，或非空顶点组
                    非 strict：允许 ≤20% 的件无绑定（且必须全是 eye/card 件）
                    strict：一件都不许无绑定
   G6 no_monolith   单件三角形 ≤ 60% 总面数
 
-退出码：0 = PASS；1 = FAIL；2 = 用法错误。
+退出码：0 = PASS（含「画眼」WARN）；1 = FAIL；2 = 用法错误。
 """
 from __future__ import annotations
 
@@ -39,7 +43,7 @@ except ModuleNotFoundError:  # pragma: no cover
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rigcheck_util import ensure_utf8_stdio, repo_rel  # noqa: E402
 
-SPLIT_GATE_REV = 2   # rev2：G3 由「材质≥3」换成「UV 岛分离」
+SPLIT_GATE_REV = 3   # rev3：G4 由「名字命中」换成「有效眼件 / 画眼 WARN」（docs/1099）
 MIN_PARTS = 8
 MAX_VERT_SHARE = 0.45
 MIN_MATERIALS = 3          # 只作文案与统计，不再是门（见 G3 uv_sep）
@@ -64,7 +68,7 @@ def has_side(name: str, tokens) -> bool:
     return any(low.endswith(t) or t in low for t in tokens)
 
 
-def judge(parts, materials, *, strict=False, uv=None):
+def judge(parts, materials, *, strict=False, uv=None, topo=None):
     """纯函数：parts = [{name, verts, tris, bound, materials(list), has_uv}]。
 
     返回 {ok, verdict, codes:[{code, level, msg}], stats:{...}}。
@@ -119,9 +123,70 @@ def judge(parts, materials, *, strict=False, uv=None):
     if max_tri > MAX_TRI_SHARE:
         add_caused("G6", f"单件面数占比 {max_tri:.2f} > {MAX_TRI_SHARE}：存在整模级大件")
 
-    eyes = [p["name"] for p in real if any(t in p["name"].lower() for t in EYE_TOKENS)]
-    if not any(has_side(x, SIDE_L) for x in eyes) or not any(has_side(x, SIDE_R) for x in eyes):
-        add_caused("G4", f"眼部件不齐（命中 {eyes[:6]}）：左/右各至少一件")
+    # G4 换尺子（2026-12-07 rev3）：旧版只看名字，两张 4 顶点空平面叫 eye_L/eye_R
+    # 就让 SPLIT_FAIL 变 SPLIT_PASS（丛雨实测，见 docs/1099）。真正该判的是
+    # 「有没有能换贴图、能开的眼件」；一件都没有时那是**画眼**，属交付形态内的合理选择，
+    # 降 WARN 交 eyeprobe + S5 观感管，不再把整条链卡死。
+    eyes = [p for p in real if any(t in p["name"].lower() for t in EYE_TOKENS)]
+    valid_eyes = [p for p in eyes
+                  if p.get("has_uv") and (p.get("bound") or p.get("materials"))]
+    fakes = [p["name"] for p in eyes if p not in valid_eyes]
+    eye_mode = "parts"
+    if not eyes:
+        eye_mode = "painted"
+        msg = ("EYE_PAINTED_NO_ISLAND：没有独立眼件（眼睛画在脸贴图上）；"
+               "本闸不拦交付形态，开合/表情另由 `run.py eyeprobe` + S5 观感判")
+        if root:
+            add("G4", "INFO", msg + f"（{root} 的连带：件数不足时这条不独立成立）")
+            codes[-1]["cause"] = root
+        else:
+            add("G4", "WARN", msg)
+    elif fakes:
+        eye_mode = "invalid"
+        add("G4", "ERROR", "眼部件是空壳（%s）：无 UV 且无材质/权重，名字命中不算件"
+            % "，".join(fakes[:4]))
+    else:
+        names = [p["name"] for p in valid_eyes]
+        has_l = any(has_side(x, SIDE_L) for x in names)
+        has_r = any(has_side(x, SIDE_R) for x in names)
+        if not (has_l and has_r):
+            eye_mode = "one_side"
+            add("G4", "ERROR", "眼部件只有单侧（命中 %s）：左/右各至少一件" % names[:6])
+
+    # 拓扑缺陷（2026-12-07，docs/1003 T2）：破洞/非流形粘连/退化缺面不是「拆得再细点」能修的，
+    # 属生成端问题 → 判 SPLIT_FAIL_REGEN，回设定图重出，别硬拆。
+    regen = []
+    if topo:
+        # 绝对数会误伤：Tripo 网格天然带几百条开放边/T 接缝。按占比判，
+        # 只有「成规模」的拓扑缺陷才算生成端问题（2026-12-07 莲 379/7 万边实测 0.5% → 不拦）。
+        e_tot = max(1, topo.get("edges", 0))
+        f_tot = max(1, topo.get("faces", 0))
+        holes = topo.get("holes", 0)
+        nonman = topo.get("nonmanifold", 0)
+        deg = topo.get("degenerate", 0)
+        if holes and topo.get("watertight"):
+            # 开放壳（衣服/头发卡片）天生全是边界边：只有调用方声明「这本应闭合」才判破洞
+            if holes / e_tot > 0.02:
+                add("G9", "ERROR", "破洞：边界边 %d/%d（%.1f%%）成规模不闭合，绑定会沿洞撕开"
+                    % (holes, e_tot, 100.0 * holes / e_tot))
+                regen.append("破洞")
+        elif holes:
+            add("G9", "INFO", "边界边 %d/%d（%.1f%%）：开放壳常态，不判破洞"
+                % (holes, e_tot, 100.0 * holes / e_tot))
+        if nonman and nonman / e_tot > 0.05:
+            add("G10", "ERROR", "粘连/非流形：%d/%d 条边（%.1f%%）被 >2 面共用，拆开会带肉"
+                % (nonman, e_tot, 100.0 * nonman / e_tot))
+            regen.append("粘连")
+        elif nonman:
+            add("G10", "INFO", "非流形边 %d/%d（%.1f%%）：低于 5%%，记数不拦"
+                % (nonman, e_tot, 100.0 * nonman / e_tot))
+        if deg and deg / f_tot > 0.02:
+            add("G11", "ERROR", "缺面/退化：%d/%d 面（%.1f%%）零面积，贴图与权重都挂不住"
+                % (deg, f_tot, 100.0 * deg / f_tot))
+            regen.append("缺面")
+        elif deg:
+            add("G11", "INFO", "零面积面 %d/%d（%.1f%%）：低于 2%%，记数不拦"
+                % (deg, f_tot, 100.0 * deg / f_tot))
 
     unbound = [p["name"] for p in real if not p.get("bound")]
     if strict:
@@ -135,12 +200,28 @@ def judge(parts, materials, *, strict=False, uv=None):
                 f"{len(unbound)}/{n} 件无绑定（{ratio:.0%}），且不全是眼部卡片：{unbound[:5]}")
 
     ok = not any(c["level"] == "ERROR" for c in codes)
+    if not ok and (regen or root == "G1"):
+        # 拆不开（整模/件数不足）与拓扑缺陷都归生成端：重出，不是重拆（docs/1003 回退表）
+        if root == "G1" and "拆不开" not in regen:
+            regen.append("拆不开（整模或件数不足）")
+        verdict = "SPLIT_FAIL_REGEN"
+    else:
+        verdict = "SPLIT_PASS" if ok else "SPLIT_FAIL"
     return {
         "ok": ok,
-        "verdict": "SPLIT_PASS" if ok else "SPLIT_FAIL",
+        "verdict": verdict,
+        "regen": regen,
         "codes": codes,
         "stats": {
             "parts": n,
+            "topo": (None if not topo else {
+                "edges": topo.get("edges", 0), "faces": topo.get("faces", 0),
+                "nonmanifold": topo.get("nonmanifold", 0),
+                "degenerate": topo.get("degenerate", 0),
+                "nonmanifold_pct": round(100.0 * topo.get("nonmanifold", 0) / max(1, topo.get("edges", 0)), 2),
+                "degenerate_pct": round(100.0 * topo.get("degenerate", 0) / max(1, topo.get("faces", 0)), 2),
+                "watertight": bool(topo.get("watertight")),
+            }),
             "materials": materials,
             "uv": (None if uv is None else {"cells": uv.get("cells"),
                                             "overlap_cells": uv.get("overlap_cells"),
@@ -149,7 +230,8 @@ def judge(parts, materials, *, strict=False, uv=None):
             "max_vert_share": round(max_share, 3),
             "max_tri_share": round(max_tri, 3),
             "unbound": len(unbound),
-            "eyes": eyes[:8],
+            "eyes": [p["name"] for p in valid_eyes][:8],
+            "eye_mode": eye_mode,   # parts / painted / invalid / one_side
             # 红项数 = 独立失因数；implied = 被 G1 归因收编的连带项（保留但不算红）
             "errors": sum(1 for c in codes if c["level"] == "ERROR"),
             "implied": sum(1 for c in codes if c.get("cause")),
@@ -199,7 +281,30 @@ def probe_blend(strict=False):
     except Exception as e:                       # 探针不许把整道闸拖死
         print("[split_gate] UV 分离探针失败：%s" % e, file=sys.stderr)
         uv = None
-    r = judge(parts, len(mats), strict=strict, uv=uv)
+    # 不声明 watertight：本线资产是开放壳拼装，边界边不能当破洞
+    topo = {"holes": 0, "nonmanifold": 0, "degenerate": 0, "edges": 0, "faces": 0,
+            "watertight": False}
+    try:
+        import bmesh
+        for o in objs:
+            bm = bmesh.new()
+            bm.from_mesh(o.data)
+            topo["edges"] += len(bm.edges)
+            topo["faces"] += len(bm.faces)
+            for e in bm.edges:
+                n = len(e.link_faces)
+                if n == 1:
+                    topo["holes"] += 1
+                elif n > 2:
+                    topo["nonmanifold"] += 1
+            for f in bm.faces:
+                if f.calc_area() < 1e-10:
+                    topo["degenerate"] += 1
+            bm.free()
+    except Exception as e:                       # 拓扑探针不许把整道闸拖死
+        print("[split_gate] 拓扑探针失败：%s" % e, file=sys.stderr)
+        topo = None
+    r = judge(parts, len(mats), strict=strict, uv=uv, topo=topo)
     r["file"] = repo_rel(bpy.data.filepath)   # 仓内相对：绝对路径换机即废（toollint readout-abs-path）
     r["format"] = "blend"
     return r
@@ -277,6 +382,8 @@ def main(argv=None):
     for c in r["codes"]:
         print(f"  [{c['level']}] {c['code']} {c['msg']}")
     print(f"  判词: {r['verdict']}")
+    if r["verdict"] == "SPLIT_FAIL_REGEN":
+        print("  别硬拆：%s → 回生成端改设定图/重出（docs/1003）" % "、".join(r.get("regen") or []))
     if out:
         Path(out).parent.mkdir(parents=True, exist_ok=True)
         Path(out).write_text(json.dumps(r, ensure_ascii=False, indent=2), encoding="utf-8")

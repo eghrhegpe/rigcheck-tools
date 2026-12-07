@@ -44,7 +44,7 @@ _stdio_guard()
 
 VERSION_KEYS = ("rev", "tool_rev", "schema_rev")
 VERDICTS = ("OK", "PASS", "PASS_WITH_LIMITS", "SKIP", "FAIL", "NO_MOTION",
-            "SPLIT_PASS", "SPLIT_FAIL", "BLOCKED", "PARTIAL")
+            "SPLIT_PASS", "SPLIT_FAIL", "SPLIT_FAIL_REGEN", "BLOCKED", "PARTIAL")
 
 
 def _files(target: Path):

@@ -2,7 +2,7 @@
 """contact_sheet.py — 把一批渲染图拼成「一张能看懂的对照表」（PIL，系统 python）
 
     python3 _rigcheck/contact_sheet.py --index tiles/index.json --out sheet.png \
-        [--cols 3] [--tile-w 420] [--title "…"] [--subtitle "…"]
+        [--cols 3] [--tile-w 1024] [--title "…"] [--subtitle "…"]
 
 为什么要有：`pose_shot` 拼的 sheet 只能拼「同一状态不同视角」的方格，图上一行字都没有。
 状态一多（十几根骨 × 四视角），看的人不知道哪格是「左臂上抬 90°」还是「左臂后摆 60°」，
@@ -86,9 +86,11 @@ def main(argv=None):
     ap.add_argument("--index", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--cols", type=int, default=0)
-    ap.add_argument("--tile-w", type=int, default=420)
+    ap.add_argument("--tile-w", type=int, default=1024, help="12-07 统一单格 1024²")
     ap.add_argument("--title", default="")
     ap.add_argument("--subtitle", default="")
+    ap.add_argument("--max-rows", type=int, default=2,
+                    help="每页最多几行；超过则分页 _p1/_p2…（12-07 每页 2×2 格 = 2048²，避免长条）")
     a = ap.parse_args(argv)
 
     with open(a.index, encoding="utf-8") as f:
@@ -121,39 +123,51 @@ def main(argv=None):
     tile_w = a.tile_w
     tile_h = int(round(tile_w * ratio))
     cap_h, pad, header_h = 40, 12, 74
-    W, H, pos = layout(len(rows), len(cols), tile_w, tile_h, cap_h, pad, header_h)
-    im = Image.new("RGB", (W, H), BG)
-    d = ImageDraw.Draw(im)
 
-    title = a.title or doc.get("title") or ""
-    verdict = doc.get("verdict") or ""
-    d.text((pad, 12), title, fill=FG, font=f_h)
-    vcol = FAILC if str(verdict).upper().startswith("FAIL") else OKC
-    if verdict:
-        d.text((pad, 40), "判词 %s" % verdict, fill=vcol, font=f_cap)
-    sub = a.subtitle or doc.get("subtitle") or ""
-    if sub:
-        d.text((pad + 150, 42), sub, fill=SUB, font=f_s)
+    # 12-07 分页：8 状态 × 1 视角曾拼成 792×8694（1:11），视觉模型缩到 1024 长边后每格只剩 ~120px。
+    # 每页最多 max_rows 行；多页写 <stem>_p1.png / _p2.png…，每页尺寸一致。
+    page_size = len(rows) if a.max_rows <= 0 else a.max_rows
+    pages = [rows[i:i + page_size] for i in range(0, len(rows), page_size)]
+    stem, ext = os.path.splitext(a.out)
+    made = []
+    for pi, page_rows in enumerate(pages, 1):
+        out_p = a.out if len(pages) == 1 else "%s_p%d%s" % (stem, pi, ext or ".png")
+        W, H, pos = layout(len(page_rows), len(cols), tile_w, tile_h, cap_h, pad, header_h)
+        im = Image.new("RGB", (W, H), BG)
+        d = ImageDraw.Draw(im)
 
-    missing = []
-    for i, r in enumerate(rows):
-        for j, v in enumerate(cols):
-            x, y = pos[i * len(cols) + j]
-            src = (r.get("tiles") or {}).get(v)
-            if src and os.path.exists(src):
-                t = Image.open(src).convert("RGB").resize((tile_w, tile_h), Image.LANCZOS)
-                im.paste(t, (x, y))
-            else:
-                d.rectangle([x, y, x + tile_w - 1, y + tile_h - 1], fill=MISS)
-                d.text((x + 10, y + tile_h // 2 - 8), "MISSING %s" % v, fill=FG, font=f_s)
-                missing.append((r.get("state"), v))
-            d.rectangle([x, y + tile_h, x + tile_w - 1, y + tile_h + cap_h - 1], fill=CAP_BG)
-            cap = fit_text(d, tile_caption(r, v), f_cap, tile_w - 16)
-            d.text((x + 8, y + tile_h + 10), cap, fill=FG, font=f_cap)
+        title = a.title or doc.get("title") or ""
+        verdict = doc.get("verdict") or ""
+        d.text((pad, 12), title, fill=FG, font=f_h)
+        if len(pages) > 1:
+            d.text((W - pad - 120, 12), "第 %d/%d 页" % (pi, len(pages)), fill=SUB, font=f_s)
+        vcol = FAILC if str(verdict).upper().startswith("FAIL") else OKC
+        if verdict:
+            d.text((pad, 40), "判词 %s" % verdict, fill=vcol, font=f_cap)
+        sub = a.subtitle or doc.get("subtitle") or ""
+        if sub:
+            d.text((pad + 150, 42), sub, fill=SUB, font=f_s)
 
-    im.save(a.out)
-    print("SHEET %s（%d 行 × %d 列%s）"
-          % (a.out, len(rows), len(cols), "，缺 %d 格" % len(missing) if missing else ""))
+        missing = []
+        for i, r in enumerate(page_rows):
+            for j, v in enumerate(cols):
+                x, y = pos[i * len(cols) + j]
+                src = (r.get("tiles") or {}).get(v)
+                if src and os.path.exists(src):
+                    t = Image.open(src).convert("RGB").resize((tile_w, tile_h), Image.LANCZOS)
+                    im.paste(t, (x, y))
+                else:
+                    d.rectangle([x, y, x + tile_w - 1, y + tile_h - 1], fill=MISS)
+                    d.text((x + 10, y + tile_h // 2 - 8), "MISSING %s" % v, fill=FG, font=f_s)
+                    missing.append((r.get("state"), v))
+                d.rectangle([x, y + tile_h, x + tile_w - 1, y + tile_h + cap_h - 1], fill=CAP_BG)
+                cap = fit_text(d, tile_caption(r, v), f_cap, tile_w - 16)
+                d.text((x + 8, y + tile_h + 10), cap, fill=FG, font=f_cap)
+
+        im.save(out_p)
+        made.append(out_p)
+        print("SHEET %s（%d 行 × %d 列%s）"
+              % (out_p, len(page_rows), len(cols), "，缺 %d 格" % len(missing) if missing else ""))
     return 0
 
 

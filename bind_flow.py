@@ -34,6 +34,44 @@ import bind_gate  # noqa: E402
 import bind_views  # noqa: E402
 import flow_args  # noqa: E402
 import part_split  # noqa: E402
+
+
+def _run_split_contract(blend_path, out_json, src=""):
+    """拆件出口契约：只报告模式跑 split_contract.py，返回 rc/verdict/critical。
+    注意：Blender 后台对未捕获异常可能仍返回 0，所以显式带 --python-exit-code 1。"""
+    import json as _json
+    import subprocess
+    import sys as _sys
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "split_contract.py")
+    # --python-exit-code 必须排在 -P 之前：Blender 按命令行顺序解析，写在 -P 之后会被忽略（实测 rc=0）
+    cmd = [bpy.app.binary_path, "-b", blend_path, "--python-exit-code", "1", "-P", script,
+           "--", "--block", "zero_area,transforms,material", "--json", out_json]   # 三项 critical（负向用例已验）
+    if src and os.path.isfile(src):
+        cmd += ["--src", src]
+    base = os.path.join(os.path.dirname(out_json), "01_parts_islands_baseline.json")
+    cmd += ["--baseline", base]
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    crit, verdict, new_isl, lost_isl = [], "SKIP", 0, 0
+    for ln in p.stdout.splitlines():
+        if ln.startswith("  D2 孤岛基线"):
+            try:
+                new_isl = int(ln.split("新增", 1)[1].split("件")[0])
+                if "回落" in ln:
+                    lost_isl = int(ln.split("回落", 1)[1].split("件")[0])
+            except Exception:
+                pass
+        if ln.startswith("CONTRACT"):
+            verdict = ln.split("→", 1)[-1].strip()
+            m = ln.split("FAIL", 1)
+            if len(m) > 1:
+                crit = [x.strip().rstrip("（只报告）") for x in m[1].replace("（只报告）", "").split(",")]
+    if os.path.isfile(out_json):
+        try:
+            crit = _json.load(open(out_json, encoding="utf-8")).get("critical", crit)
+        except Exception:
+            pass
+    return {"rc": p.returncode, "verdict": verdict, "critical": crit,
+            "new_islands": new_isl, "lost_islands": lost_isl}
 import rig_profile as rp  # noqa: E402
 import weight_rebind as wr  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
@@ -135,6 +173,20 @@ def main(argv=None) -> int:
                                    "params": {k: o.get(k) for k in ("hair-chain", "segments")},
                                    "out": parts_path, "sha256": _sha256(parts_path)})
         print(f"FLOW split -> {parts_path} sha={_sha256(parts_path)}")
+
+        # ── 段 1.2：拆件出口契约（L0 五项 + 两条诊断，只报告不阻断）──
+        # 成品态多是合并单体、区分力全在拆件态；这里挂上才有读数。docs/1137
+        gate_json = os.path.join(work, "01_parts_contract.json")
+        gate = _run_split_contract(parts_path, gate_json, src=os.path.join(work, "00_src.blend"))
+        manifest["stages"].append({"stage": "split_contract", "tool": "split_contract.py",
+                                   "report_only": False, "block": "zero_area,transforms,material",
+                                   "rc": gate["rc"], "json": gate_json,
+                                   "critical": gate["critical"], "new_islands": gate["new_islands"],
+                                   "lost_islands": gate["lost_islands"]})
+        print(f"FLOW split_contract -> {gate['verdict']} rc={gate['rc']}")
+        if gate["rc"] != 0:
+            print(f"FLOW split_contract 阻断：critical={gate['critical']}，拒绝进绑定", file=sys.stderr)
+            return 1
 
     # ── 段 1.5：头跟颈开关（生成侧默认 0，必须显式写死）──
     hf = float(o.get("head-follow", 1.0))

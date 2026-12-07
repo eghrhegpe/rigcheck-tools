@@ -271,6 +271,34 @@ def rebind_part(ob, bone: str) -> int:
     return n
 
 
+def clean_degenerate(ob, dist=1e-6, thr=1e-10, quiet=True):
+    """拆件入口清理：把导入自带/三角化留下的零面积面溶解掉。
+    实测（丛雨 flow_t）：1e-6 即可清零且不掉面；1e-4 会掉 5 面，1e-3 掉 2,002 面。
+    范围严格限定在 body 自己的 BMesh，且在 split_body 之前，不波及拆件产物。"""
+    import bmesh
+    me = ob.data
+    before = sum(1 for p in me.polygons if p.area < thr)
+    if not before:
+        return 0, 0
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bmesh.ops.dissolve_degenerate(bm, dist=dist, edges=bm.edges[:])
+    # 第二道：共线薄片（零面积但边长 ~1mm）dissolve 管不到，用 collapse 把它的边并成一个点
+    for _ in range(3):
+        bad = [f for f in bm.faces if f.calc_area() < thr]
+        if not bad:
+            break
+        edges = {e for f in bad for e in f.edges}
+        bmesh.ops.collapse(bm, edges=list(edges), uvs=True)
+    bm.to_mesh(me)
+    bm.free()
+    me.update()
+    after = sum(1 for p in me.polygons if p.area < thr)
+    if not quiet:
+        print(f"CLEAN degenerate {before} → {after}（dist={dist:g}）")
+    return before, after
+
+
 def split_body(body, arm, *, quiet=False):
     """把 body 按连通壳拆成若干对象，返回 [(obj, meta)]。原 body 由调用方删。"""
     import numpy as np
@@ -446,6 +474,10 @@ def main(argv=None) -> int:
         return 2
 
     quiet = "quiet" in o
+    # 入口清理：导入自带/三角化留下的零面积面，先消化再拆（docs/1121 L0）
+    deg_before, deg_after = clean_degenerate(body, quiet=quiet)
+    if deg_before:
+        print(f"SPLIT clean degenerate {deg_before} → {deg_after}")
     made, height = split_body(body, arm, quiet=quiet)
     hair_bone = o.get("hair-bone")
     hair_fixed = []
@@ -473,6 +505,9 @@ def main(argv=None) -> int:
                 if not quiet:
                     print(f"REBIND {m['name']} → {hair_bone}（清 {cleared} 组）")
     chk = verify(body, made)
+    deg_parts = sum(1 for (ob, _m) in made for p in ob.data.polygons if p.area < 1e-10)
+    if deg_parts:
+        print(f"SPLIT 产物零面积面 {deg_parts} 个（入口已清 {deg_before}），需查哪一步新造")
     rows = [m for _, m in made]
     nparts = len(made)
     if "merge-zones" in o:

@@ -76,7 +76,7 @@ def render_one(stem, glb, apply, blender) -> tuple[str, str]:
 
     # 渲：shot_turnaround 会按 GLB 文件名作 stem 写输出
     r = subprocess.run(
-        [blender, "-b", "--python", str(HERE / "shot_turnaround.py"), "--",
+        [blender, "--python-exit-code", "2", "-b", "--python", str(HERE / "shot_turnaround.py"), "--",
          "--glb", glb, "--outdir", outdir],
         capture_output=True, text=True, timeout=120
     )

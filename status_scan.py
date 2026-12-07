@@ -2097,7 +2097,7 @@ def _verdict(rec, data):
     sp = rec.get("split") or {}
     # 拆件是更上游的结构闸：单对象交付时权重/形变都是下游，先报它（docs/789/793）
     # 判据只有 split_gate 一处：SPLIT_FAIL（含旧版 MONOLITH 读数）一律拦
-    if sp.get("verdict") in ("SPLIT_FAIL", "MONOLITH"):
+    if sp.get("verdict") in ("SPLIT_FAIL", "SPLIT_FAIL_REGEN", "MONOLITH"):
         return "SPLIT_BLOCKED"
     if d is not None and d["failed_poses"]:
         return "DEFORM_FAIL_KNOWN"

@@ -11,6 +11,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import bind_gate as bg  # noqa: E402
+import rigcheck_util as u  # noqa: E402
 
 OK, BAD = 0, []
 
@@ -91,3 +92,11 @@ if BAD:
         print("  -", n, d)
     sys.exit(1)
 print("OK %d 项（G1/G2/G3/G4 边界 + 位移读数）" % OK)
+
+# T1 动作烟测前置（docs/1108）：U2 没跑烟测 → 不许进 U3/U4
+smoke_ok, _why = u.motion_smoke_ok({"bindgate": {"verdict": "OK"}})
+check("烟测未跑 → 不得 U3", smoke_ok is False)
+smoke_ok, _why = u.motion_smoke_ok({"bindgate": {"motion_smoke": {"ran": True, "g6": "OK", "g8": "SKIP"}}})
+check("G6 跑过、G8 无 clip → 放行", smoke_ok is True)
+smoke_ok, _why = u.motion_smoke_ok({"bindgate": {"motion_smoke": {"ran": True, "g6": "FAIL", "g8": "OK"}}})
+check("烟测 G6 FAIL → 不得 U3", smoke_ok is False)

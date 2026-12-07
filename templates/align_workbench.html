@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>{{TITLE}}</title>
+<style>
+  :root{--bg:#0f1216;--panel:#171c22;--line:#2b333c;--ink:#e8edf3;--dim:#8d99a6;
+        --accent:#4da3ff;--head:#ff7b7b;--body:#7fd1ae;--ok:#79d69a;--bad:#ff8a7a;
+        --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;margin:0}
+  body{background:var(--bg);color:var(--ink);font:13px/1.45 "Noto Sans SC",system-ui,sans-serif;
+       overflow:hidden;overscroll-behavior:none}
+  header{display:flex;align-items:center;gap:10px;padding:6px 10px;border-bottom:1px solid var(--line);
+         height:44px;flex:0 0 auto}
+  header h1{flex:1 1 auto;min-width:0;font-size:14px;margin:0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  header .hint{color:var(--dim);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tabs{display:none;gap:4px;margin-left:auto}
+  .tab{padding:7px 12px;border:1px solid var(--line);border-radius:6px;background:#141a20;color:var(--dim);font-size:12px}
+  .tab.on{color:#fff;border-color:var(--accent);background:#16293d}
+
+  #wrap{display:grid;grid-template-columns:minmax(0,1fr) 330px;grid-template-rows:1fr;height:calc(100% - 44px)}
+  #views{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);min-height:0}
+  .pane{position:relative;background:#0e1216;overflow:hidden;min-height:0}
+  .pane canvas{display:block;width:100%;height:100%;touch-action:none}
+  .tag{position:absolute;left:8px;top:5px;font:600 10.5px var(--mono);color:#7c8b99;pointer-events:none}
+  .num{position:absolute;right:8px;top:5px;font:10.5px var(--mono);color:#9fb0c0;text-align:right;pointer-events:none;
+       background:rgba(14,18,22,.7);padding:1px 4px;border-radius:3px}
+  .toast{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);background:#16293d;color:#cfe3f7;
+         font-size:11.5px;padding:5px 10px;border-radius:14px;opacity:0;transition:opacity .25s;pointer-events:none}
+  .toast.show{opacity:1}
+
+  aside{border-left:1px solid var(--line);background:var(--panel);overflow:auto;padding:10px 12px}
+  h2{font-size:11.5px;color:var(--accent);margin:0 0 6px;font-weight:600;letter-spacing:.04em}
+  .grp{margin-bottom:10px;padding-bottom:8px;border-bottom:1px dashed var(--line)}
+  .stepper{display:flex;align-items:center;gap:4px;margin:5px 0;flex-wrap:nowrap}
+  .stepper label{flex:0 0 52px;width:auto;color:var(--dim);font-size:11.5px}
+  .stepper .val{flex:0 0 58px;width:auto;text-align:right;font-family:var(--mono);font-size:12px}
+  .kbtn{flex:1 1 0;min-width:0;min-height:34px;padding:0 2px;border:1px solid var(--line);background:#1d242c;color:var(--ink);
+        border-radius:6px;font-family:var(--mono);font-size:12px;cursor:pointer}
+  .kbtn:active{background:#243040;border-color:var(--accent)}
+  .btn{min-height:36px;padding:0 10px;border:1px solid var(--line);background:#1d242c;color:var(--ink);
+       border-radius:6px;font-size:12px;cursor:pointer}
+  .btn.primary{border-color:var(--accent);color:#fff;background:#17293c}
+  .row{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+  .kv{display:grid;grid-template-columns:1fr auto;gap:1px 8px;font-family:var(--mono);font-size:11.5px}
+  .kv .k{color:var(--dim)}
+  .kv .bad{color:var(--bad)}
+  .kv .ok{color:var(--ok)}
+  textarea{width:100%;height:120px;background:#0d1116;border:1px solid var(--line);color:var(--ink);
+           border-radius:4px;font-family:var(--mono);font-size:11px;padding:6px;resize:vertical}
+  .hint{color:#77858f;font-size:11px;margin:4px 0 0}
+  #sheetbar{display:none}
+  .refrow{border:1px solid var(--line);border-radius:6px;padding:6px 8px;margin-bottom:6px}
+  .seg{display:flex;gap:0;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+  .seg button{flex:1;min-height:36px;border:0;border-right:1px solid var(--line);background:#1d242c;
+              color:var(--dim);font-size:12px;cursor:pointer}
+  .seg button:last-child{border-right:0}
+  .seg button.on{background:#17324a;color:#fff}
+  .refrow.sel{border-color:var(--accent);background:#131b24}
+  .refrow .top{display:flex;align-items:center;gap:6px}
+  .refrow .nm{flex:1;font-size:12px}
+  .refrow input[type=range]{width:100%;accent-color:var(--accent);height:22px}
+  details summary{cursor:pointer;color:var(--accent);font-size:11.5px;margin:4px 0}
+
+  /* ============ 手机 ============ */
+  @media (max-width: 900px){
+    header .hint{display:none}
+    .tabs{display:flex}
+    #wrap{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
+    #views{grid-template-columns:1fr;grid-template-rows:1fr}
+    .pane.off{display:none}
+    #sheetbar{display:block;margin-bottom:6px}
+    aside{border-left:none;border-top:1px solid var(--line);max-height:38dvh;padding:6px 10px 10px;
+          border-radius:12px 12px 0 0;overflow-x:hidden}
+    aside.collapsed{max-height:46px;overflow:hidden}
+    header h1{display:none}
+    .tabs{margin:0 auto}
+    .tab{padding:6px 14px;font-size:12px}
+    .stepper .val{color:var(--ink)}
+    h2{margin-top:2px}
+    .kbtn{min-height:42px;font-size:11px;padding:0 1px}
+    .btn{min-height:40px;padding:0 8px}
+    .stepper{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;align-items:center}
+    .stepper label{grid-column:1/3;font-size:11.5px}
+    .stepper .val{grid-column:3/5;text-align:right;font-size:12.5px}
+    aside{padding:6px 8px 10px}
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>{{TITLE}}</h1>
+  <span class="hint">{{SUBTITLE}}</span>
+  <div class="tabs">
+    <div class="tab on" data-view="front">正视</div>
+    <div class="tab" data-view="side">侧视</div>
+  </div>
+</header>
+
+<div id="wrap">
+  <div id="views">
+    <div class="pane" id="pane-front"><div class="tag">A 正视 · 横={{FRONT_AXIS_H}} 竖=+Z</div><div class="num" id="num-front"></div><canvas></canvas><div class="toast" id="toast-front"></div></div>
+    <div class="pane" id="pane-side"><div class="tag">B 侧视 · 横={{SIDE_AXIS_H}} 竖=+Z</div><div class="num" id="num-side"></div><canvas></canvas><div class="toast" id="toast-side"></div></div>
+  </div>
+
+  <aside id="sheet">
+    <div id="sheetbar"><button class="btn" id="btn-sheet" style="width:100%">收起面板 ▲</button></div>
+    <div class="grp" style="margin-top:6px">
+      <h2>头件增量（基准 = {{BASE_LABEL}}）</h2>
+      <div class="stepper"><label>DZ</label><span class="val" id="v-dz">0</span>
+        <button class="kbtn" data-step="dz" data-d="-10">−10</button>
+        <button class="kbtn" data-step="dz" data-d="-1">−1</button>
+        <button class="kbtn" data-step="dz" data-d="1">+1</button>
+        <button class="kbtn" data-step="dz" data-d="10">+10</button></div>
+      <div class="stepper"><label>DX</label><span class="val" id="v-dx">0</span>
+        <button class="kbtn" data-step="dx" data-d="-10">−10</button>
+        <button class="kbtn" data-step="dx" data-d="-1">−1</button>
+        <button class="kbtn" data-step="dx" data-d="1">+1</button>
+        <button class="kbtn" data-step="dx" data-d="10">+10</button></div>
+      <div class="stepper"><label>DY</label><span class="val" id="v-dy">0</span>
+        <button class="kbtn" data-step="dy" data-d="-10">−10</button>
+        <button class="kbtn" data-step="dy" data-d="-1">−1</button>
+        <button class="kbtn" data-step="dy" data-d="1">+1</button>
+        <button class="kbtn" data-step="dy" data-d="10">+10</button></div>
+      <div class="stepper"><label>缩放 s</label><span class="val" id="v-s">1.000</span>
+        <button class="kbtn" data-step="s" data-d="-0.05">−.05</button>
+        <button class="kbtn" data-step="s" data-d="-0.01">−.01</button>
+        <button class="kbtn" data-step="s" data-d="0.01">+.01</button>
+        <button class="kbtn" data-step="s" data-d="0.05">+.05</button></div>
+      <div class="row">
+        <button class="btn primary" id="btn-seam">接缝归零</button>
+        <button class="btn" id="btn-zero">归零</button>
+        <button class="btn" id="btn-fit">适配视图</button>
+      </div>
+      <p class="hint">s 只改头的尺寸，接缝只跟 DZ 走（缩放锚定在颈口）；<b>接缝不过就先点「接缝归零」再调 s</b>。</p>
+    </div>
+
+    <div class="grp">
+      <h2>读数</h2>
+      <div class="kv" id="readout"></div>
+    </div>
+
+    <details class="grp" open>
+      <summary>参考图层（立绘 / T-pose 垫底）</summary>
+      <div class="stepper"><label style="flex:0 0 62px;width:auto">模型透明度</label>
+        <input type="range" id="body-a" min="25" max="100" step="1" value="92" style="flex:1;min-width:0;accent-color:var(--accent)">
+        <span class="val" id="body-a-v">92%</span></div>
+      <div id="refs"></div>
+      <div class="seg" id="seg-drag">
+        <button class="on" data-mode="head">拖头</button>
+        <button data-mode="ref">拖立绘</button>
+        <button data-mode="view">拖视图</button>
+      </div>
+      <div class="row">
+        <button class="btn" id="btn-reforder">参考图：垫底</button>
+        <button class="btn primary" id="btn-stack">叠看</button>
+        <button class="btn" id="btn-blink">闪烁对比</button>
+      </div>
+      <p class="hint">「拖立绘」时先点一下哪张参考图，选中后单指拖它；「拖视图」只挪画布不动参数。</p>
+    </details>
+
+    <details class="grp">
+      <summary>导出坐标卡</summary>
+      <div class="row">
+        <button class="btn primary" id="btn-json">生成 JSON</button>
+        <button class="btn" id="btn-dl">下载</button>
+        <button class="btn" id="btn-png">下载合成图</button>
+      </div>
+      <div class="row">
+        <button class="btn" id="btn-apply">应用卡里的数</button>
+      </div>
+      <textarea id="out" placeholder="点“生成 JSON”导出；把别人给的卡粘进来，点“应用卡里的数”直接复原"></textarea>
+      <p class="hint">图版只给到 ≈{{PRECISION_MM}}mm 目视精度，属于初值；下游必须用同一组数复算，过不了应力闸不算数。</p>
+    </details>
+  </aside>
+</div>
+
+<script>
+/* ===== 配置（由 align_workbench.py 注入；换资产只换这份 JSON 与四张 plate） ===== */
+const CONFIG = {{CONFIG}};
+const IMG = {{IMG}};
+
+const P = CONFIG.plate, AN = CONFIG.anchor, B = CONFIG.base, G = CONFIG.geo;
+const S = { s:1, dx:0, dy:0, dz:0, zoom:520, vx:0, vz:0.58, vy:0 };
+let modelA = 0.92;
+const REFS = (CONFIG.refs||[]).map(r=>({...r, on:(r.on!==false), blink:false}));
+REFS.forEach(r=>{ r.dx=r.dx||0; r.dy=r.dy||0; r.dx0=r.dx; r.dy0=r.dy;
+  r.scale0=r.scale; r.opacity0=r.opacity; });
+let dragMode='head', blinkTimer=null, refOnTop=false, targetRef=0;
+
+const cvs={}, ctxs={}, imgs={};
+for(const k in IMG){ const im=new Image(); im.src=IMG[k]; imgs[k]=im; }
+for(const n of ['front','side']){
+  const cv=document.getElementById('pane-'+n).querySelector('canvas');
+  cvs[n]=cv; ctxs[n]=cv.getContext('2d');
+}
+
+/* ---------- 世界/屏幕映射 ---------- */
+function viewCenter(v){ return 0; }
+function kOf(sScale){ return S.zoom*sScale/P.ppm; }
+function betaOf(view, sScale, dh){
+  const cx=ctxs[view].__w/2;
+  const A_h = (view==='front') ? AN.y : 0;
+  const cH  = (view==='front') ? S.vy : S.vx;
+  return cx + S.zoom*(A_h*(1-sScale) + dh - cH) - kOf(sScale)*P.cx;
+}
+function deltaOf(sScale, dv){
+  const cy=ctxs.front.__h/2;
+  return cy - S.zoom*(AN.z*(1-sScale) + sScale*(P.center_z + P.cy/P.ppm) + dv - S.vz);
+}
+
+function drawLayer(ctx,img,view,sScale,dh,dv,alpha,dpr){
+  if(!img||!img.complete||!img.naturalWidth) return false;
+  const k=kOf(sScale), b=betaOf(view,sScale,dh), d=deltaOf(sScale,dv);
+  ctx.setTransform(dpr*k,0,0,dpr*k,dpr*b,dpr*d);
+  ctx.globalAlpha=alpha; ctx.drawImage(img,0,0); ctx.globalAlpha=1;
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  return true;
+}
+/* 参考图：以 plate 像素空间为坐标系，自带宽高缩放与偏移 */
+function drawRef(ctx,img,view,r,alpha,dpr){
+  if(!img||!img.complete||!img.naturalWidth) return;
+  const rs=r.scale||1;
+  const K=S.zoom/P.ppm;                       // plate px -> 屏幕 px
+  const b=betaOf(view,1,0), d=deltaOf(1,0);
+  const kk=K*rs;
+  const bb=b + K*(P.cx*(1-rs)+(r.dx||0));
+  const dd=d + K*(P.cy*(1-rs)+(r.dy||0));
+  ctx.setTransform(dpr*kk,0,0,dpr*kk,dpr*bb,dpr*dd);
+  ctx.globalAlpha=alpha; ctx.drawImage(img,0,0); ctx.globalAlpha=1;
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+}
+
+function grid(ctx){
+  const w=ctx.__w,h=ctx.__h,z=S.zoom,step=0.05*z;
+  const cx=w/2, cy=h/2;
+  const x0=cx - S.vx*z, y0=cy + S.vz*z;
+  const p=new Path2D();
+  for(let x=x0;x<=w;x+=step){ p.moveTo(x,0); p.lineTo(x,h); }
+  for(let y=y0;y<=h;y+=step){ p.moveTo(0,y); p.lineTo(w,y); }
+  ctx.strokeStyle='#181f27'; ctx.lineWidth=1; ctx.stroke(p);
+  // 世界 z 刻度（左边缘）
+  ctx.fillStyle='#4e5f6f'; ctx.font='9.5px ui-monospace,monospace';
+  let wy=(h/2 - (cy + S.vz*z))/z;
+  for(let y=cy+S.vz*z; y<=h+1; y+=0.1*z){
+    const zz=S.vz - (y-cy)/z;
+    ctx.fillText(zz.toFixed(2), 4, y-2);
+  }
+  // 50mm 标尺
+  ctx.strokeStyle='#6c7d8d'; ctx.lineWidth=2;
+  ctx.beginPath(); ctx.moveTo(12,h-16); ctx.lineTo(12+0.05*z,h-16); ctx.stroke();
+  ctx.fillStyle='#6c7d8d'; ctx.fillText('50mm', 12+0.05*z+6, h-12);
+}
+
+function renderPane(view){
+  const cv=cvs[view], ctx=ctxs[view];
+  const w=cv.clientWidth,h=cv.clientHeight,dpr=Math.min(2,window.devicePixelRatio||1);
+  if(Math.abs(cv.width-w*dpr)>1||Math.abs(cv.height-h*dpr)>1){ cv.width=Math.round(w*dpr); cv.height=Math.round(h*dpr); }
+  ctx.__w=w; ctx.__h=h;
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,w,h);
+  grid(ctx);
+  const body = imgs[view+'_body'], head = imgs[view+'_head'];
+  const refA = r => (r._a!==undefined?r._a:r.opacity);
+  if(!refOnTop) for(const r of REFS){ if(r.on) drawRef(ctx, imgs[r.key], view, r, refA(r), dpr); }
+  drawLayer(ctx, body, view, 1, 0, 0, modelA, dpr);
+  drawLayer(ctx, head, view, S.s, (view==='front'?S.dy:S.dx)/1000, S.dz/1000, Math.min(0.98, modelA+0.02), dpr);
+  if(refOnTop) for(const r of REFS){ if(r.on) drawRef(ctx, imgs[r.key], view, r, refA(r), dpr); }
+}
+function renderAll(){ renderPane('front'); renderPane('side'); sync(); readout(); }
+
+/* ---------- 读数 ---------- */
+function readout(){
+  const neckP = G.head_neck_z*1000 + S.dz;
+  const bodyNeckP = G.body_neck_z*1000;
+  const seam = neckP - bodyNeckP;
+  const crown = G.crown_z*1000 + S.dz + (S.s-1)*(G.crown_z-G.head_neck_z)*1000;
+  const total = crown - G.foot_z*1000;
+  const headW = (G.head_w_mm||0)*S.s;
+  const rr = REFS[targetRef] && REFS[targetRef].on ? REFS[targetRef] : REFS.find(x=>x.on);
+  const refW = rr && rr.head_w_mm ? rr.head_w_mm : 0;
+  const warn = Math.abs(seam)>5
+      ? (seam>0 ? '⚠ 头悬空 '+(seam.toFixed(0))+'mm' : '⚠ 头陷进身体 '+(-seam).toFixed(0)+'mm')
+      : (Math.abs(S.s-1)>0.08 ? '⚠ s 偏离 1 → 头尺寸 '+(S.s).toFixed(2)+'×' : '✓ 接缝在 ±5mm 容差内');
+  const rows=[
+    ['状态', warn],
+    ['池 s / 等效总缩放', S.s.toFixed(3)+' / '+(B.s*S.s).toFixed(3)],
+    ['DX / DY / DZ', `${S.dx} / ${S.dy} / ${S.dz} mm`],
+    ['头顶 z', crown.toFixed(0)+' mm'],
+    ['头颈口 z', neckP.toFixed(0)+' mm'],
+    ['接缝差（头−身）', (seam>=0?'+':'')+seam.toFixed(0)+' mm'],
+    ['身高', total.toFixed(0)+' mm'],
+    ['头宽 span（模型）', headW.toFixed(0)+' mm'],
+    ['头宽 span（参考）', (refW? refW.toFixed(0)+' mm（'+(headW/refW*100-100>=0?'+':'')+(headW/refW*100-100).toFixed(0)+'%）':'—')],
+    ['头宽口径', '含侧辫/发梢，只作数量级参考，别当判据'],
+    ['目视精度', '≈'+CONFIG.precision_mm+' mm/px']
+  ];
+  document.getElementById('readout').innerHTML=rows.map(([k,v])=>{
+    let cls='';
+    if(k==='状态' || k.startsWith('接缝')) cls = Math.abs(seam)<=5?'ok':'bad';
+    return `<div class="k">${k}</div><div class="${cls}">${v}</div>`;
+  }).join('');
+  document.getElementById('num-front').textContent=`DY ${S.dy} · DZ ${S.dz} · 接缝 ${seam>=0?'+':''}${seam.toFixed(0)}mm`;
+  document.getElementById('num-side').textContent=`DX ${S.dx} · DZ ${S.dz} · s ${S.s.toFixed(2)}`;
+}
+
+function sync(){
+  document.getElementById('v-dz').textContent=S.dz;
+  document.getElementById('v-dx').textContent=S.dx;
+  document.getElementById('v-dy').textContent=S.dy;
+  document.getElementById('v-s').textContent=S.s.toFixed(3);
+  for(const r of REFS){ /* noop */ }
+}
+
+let raf=0;
+function req(){ if(raf)return; raf=requestAnimationFrame(()=>{raf=0;renderAll();}); }
+
+/* ---------- 步进按钮 ---------- */
+document.querySelectorAll('[data-step]').forEach(b=>{
+  b.addEventListener('click',()=>{
+    const k=b.dataset.step, d=+b.dataset.d;
+    if(k==='s') S.s=Math.max(0.6,Math.min(1.6,+(S.s+d).toFixed(3)));
+    else S[k]=Math.round(S[k]+d);
+    req();
+  });
+});
+document.getElementById('btn-seam').addEventListener('click',()=>{
+  S.dz = Math.round(G.body_neck_z*1000 - G.head_neck_z*1000);
+  toast('all', 'DZ 设到接缝归零：'+S.dz+'mm');
+  req();
+});
+document.getElementById('btn-zero').addEventListener('click',()=>{ S.s=1;S.dx=0;S.dy=0;S.dz=0; req(); });
+document.getElementById('btn-fit').addEventListener('click',()=>{ fit(); req(); });
+
+function fit(){
+  const w=cvs.front.clientWidth||400, h=cvs.front.clientHeight||600;
+  S.zoom = Math.min(w*P.ppm/P.w, h*P.ppm/P.h);   // px / m
+  S.vx=0; S.vy=0; S.vz=P.center_z;
+}
+
+/* ---------- 触摸/指针 ---------- */
+const pts=new Map();
+function bindPane(view){
+  const cv=cvs[view];
+  cv.addEventListener('pointerdown',e=>{
+    cv.setPointerCapture(e.pointerId);
+    pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  });
+  cv.addEventListener('pointermove',e=>{
+    if(!pts.has(e.pointerId)) return;
+    const prev=[...pts.values()];
+    if(pts.size===1){
+      const p=pts.get(e.pointerId);
+      const dxCss=e.clientX-p.x, dyCss=e.clientY-p.y;
+      const hmm=dxCss/S.zoom*1000, vmm=-dyCss/S.zoom*1000;
+      if(dragMode==='view'){
+        S.vx -= dxCss/S.zoom; S.vz += dyCss/S.zoom;
+      }else if(dragMode==='ref' && REFS.length){
+        const r=REFS[targetRef]||REFS[0];
+        // dx/dy 是 plate 像素：屏幕位移 = (zoom/ppm)*plate位移
+        r.dx=Math.round((r.dx||0)+dxCss*P.ppm/S.zoom);
+        r.dy=Math.round((r.dy||0)+dyCss*P.ppm/S.zoom);
+        if(Math.abs(r.dx-(r.dx0||0))<8 && Math.abs(r.dy-(r.dy0||0))<8){
+          r.dx=r.dx0||0; r.dy=r.dy0||0; toast(view,'已吸附回自动对齐');
+        }
+        refH(r, targetRef);
+      }else{
+        if(view==='front') S.dy=Math.round(S.dy+hmm); else S.dx=Math.round(S.dx+hmm);
+        S.dz=Math.round(S.dz+vmm);
+      }
+      pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+      req(); return;
+    }
+    // 双指：缩放 + 平移视图
+    const arr=[...pts.entries()];
+    pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    const a0=arr[0][1], b0=arr[1][1];
+    const now=[...pts.values()];
+    const d0=Math.hypot(a0.x-b0.x,a0.y-b0.y)||1;
+    const d1=Math.hypot(now[0].x-now[1].x,now[0].y-now[1].y)||1;
+    const ratio=d1/d0;
+    const mx=(now[0].x+now[1].x)/2, my=(now[0].y+now[1].y)/2;
+    const m0x=(a0.x+b0.x)/2, m0y=(a0.y+b0.y)/2;
+    S.zoom=Math.max(80,Math.min(3000,S.zoom*ratio));
+    S.vx += (m0x-mx)/S.zoom; S.vz -= (m0y-my)/S.zoom;
+    req();
+  });
+  const end=e=>{ pts.delete(e.pointerId); };
+  cv.addEventListener('pointerup',end);
+  cv.addEventListener('pointercancel',end);
+  cv.addEventListener('wheel',e=>{
+    e.preventDefault();
+    S.zoom=Math.max(80,Math.min(3000,S.zoom*(e.deltaY<0?1.12:1/1.12)));
+    req();
+  },{passive:false});
+}
+bindPane('front'); bindPane('side');
+
+/* 手机：单视图 + 标签页 */
+document.querySelectorAll('.tab').forEach(t=>{
+  t.addEventListener('click',()=>{
+    document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===t));
+    const v=t.dataset.view;
+    document.getElementById('pane-front').classList.toggle('off',v!=='front');
+    document.getElementById('pane-side').classList.toggle('off',v!=='side');
+    req();
+  });
+});
+
+window.addEventListener('keydown',e=>{
+  const st=e.shiftKey?10:1;
+  if(e.key==='ArrowLeft')S.dx-=st; else if(e.key==='ArrowRight')S.dx+=st;
+  else if(e.key==='ArrowUp')S.dz+=st; else if(e.key==='ArrowDown')S.dz-=st;
+  else if(e.key==='[')S.s=+(S.s-0.01).toFixed(3);
+  else if(e.key===']')S.s=+(S.s+0.01).toFixed(3);
+  else return;
+  e.preventDefault(); req();
+});
+
+function refHeight(r){ return r.bh ? (r.bh*r.scale/P.ppm*1000) : 0; }
+function refH(r,i){
+  const el=document.getElementById('rh-'+i);
+  if(el){
+    const h=refHeight(r), d=h-(G.crown_z-G.foot_z)*1000;
+    el.textContent='参考身高 '+h.toFixed(0)+' mm（对模型 '+(d>=0?'+':'')+d.toFixed(0)+' mm）';
+  }
+  const ed=document.getElementById('rd-'+i);
+  if(ed){
+    const ex=(r.dx-(r.dx0||0))/P.ppm*1000, ey=(r.dy-(r.dy0||0))/P.ppm*1000;
+    const near=Math.abs(ex)<2 && Math.abs(ey)<2;
+    ed.textContent=near?'偏移 0 / 0 mm（在自动对齐位）'
+      :'偏移 '+(ex>=0?'+':'')+ex.toFixed(0)+' / '+(ey>=0?'+':'')+ey.toFixed(0)+' mm（相对自动对齐）';
+    ed.style.color=near?'#77858f':'#e0a96d';
+  }
+}
+/* ---------- 参考图层 UI ---------- */
+const refBox=document.getElementById('refs');
+REFS.forEach((r,i)=>{
+  const el=document.createElement('div'); el.className='refrow';
+  el.innerHTML=`<div class="top"><label class="nm"><input type="checkbox" ${r.on?'checked':''} data-i="${i}" data-f="on"> ${r.name}</label>
+    <button class="kbtn" style="flex:0 0 58px;min-height:28px" data-i="${i}" data-f="reset">复位</button></div>
+    <div class="stepper"><label style="width:44px">透明度</label><span class="val" id="ov-${i}">${(r.opacity*100).toFixed(0)}%</span>
+      <button class="kbtn" data-i="${i}" data-f="op-" style="min-height:30px">−</button>
+      <button class="kbtn" data-i="${i}" data-f="op+" style="min-height:30px">+</button></div>
+    <div class="stepper"><label style="width:44px">缩放</label><span class="val" id="sv-${i}">${r.scale.toFixed(3)}</span>
+      <button class="kbtn" data-i="${i}" data-f="s-" style="min-height:30px">−</button>
+      <button class="kbtn" data-i="${i}" data-f="s+" style="min-height:30px">+</button></div>
+    <p class="hint" id="rh-${i}"></p>
+    <p class="hint" id="rd-${i}"></p>`;
+  refBox.appendChild(el);
+  refH(r,i);
+  el.addEventListener('pointerdown',()=>{ targetRef=i;
+    [...refBox.children].forEach((c,k)=>c.classList.toggle('sel',k===i)); });
+});
+refBox.addEventListener('click',e=>{
+  const b=e.target.closest('[data-i]'); if(!b) return;
+  const r=REFS[+b.dataset.i], f=b.dataset.f;
+  if(f==='reset'){ r.scale=r.scale0; r.dx=r.dx0||0; r.dy=r.dy0||0; r.opacity=r.opacity0;
+    document.getElementById('sv-'+b.dataset.i).textContent=r.scale.toFixed(3);
+    document.getElementById('ov-'+b.dataset.i).textContent=(r.opacity*100).toFixed(0)+'%'; }
+  if(f==='op-') r.opacity=Math.max(0,+(r.opacity-0.1).toFixed(2));
+  if(f==='op+') r.opacity=Math.min(1,+(r.opacity+0.1).toFixed(2));
+  if(f==='s-') r.scale=+(r.scale*0.97).toFixed(4);
+  if(f==='s+') r.scale=+(r.scale/0.97).toFixed(4);
+  if(f.startsWith('op')) document.getElementById('ov-'+b.dataset.i).textContent=(r.opacity*100).toFixed(0)+'%';
+  if(f.startsWith('s')) { document.getElementById('sv-'+b.dataset.i).textContent=r.scale.toFixed(3); refH(r,+b.dataset.i); }
+  req();
+});
+refBox.addEventListener('change',e=>{
+  const c=e.target.closest('input[type=checkbox]'); if(!c) return;
+  REFS[+c.dataset.i].on=c.checked; req();
+});
+
+document.querySelectorAll('#seg-drag [data-mode]').forEach(b=>{
+  b.addEventListener('click',()=>{
+    dragMode=b.dataset.mode;
+    document.querySelectorAll('#seg-drag [data-mode]').forEach(x=>x.classList.toggle('on',x===b));
+  });
+});
+document.getElementById('btn-stack').addEventListener('click',()=>{
+  refOnTop=true; modelA=0.55; document.getElementById('body-a').value=55;
+  document.getElementById('body-a-v').textContent='55%';
+  document.getElementById('btn-reforder').textContent='参考图：置顶';
+  REFS.forEach(r=>{ if(r.on && r.opacity<0.5) r.opacity=0.55; });
+  toast('all','叠看：模型 55% + 参考图置顶');
+  req();
+});
+document.getElementById('body-a').addEventListener('input',e=>{
+  modelA=+e.target.value/100; document.getElementById('body-a-v').textContent=e.target.value+'%'; req();
+});
+document.getElementById('btn-reforder').addEventListener('click',e=>{
+  refOnTop=!refOnTop;
+  e.target.textContent='参考图：'+(refOnTop?'置顶':'垫底');
+  req();
+});
+document.getElementById('btn-blink').addEventListener('click',()=>{
+  if(blinkTimer){ clearInterval(blinkTimer); blinkTimer=null; REFS.forEach(r=>{r._a=undefined}); e.target.textContent='闪烁对比'; req(); return; }
+  let on=true;
+  blinkTimer=setInterval(()=>{ on=!on; REFS.forEach(r=>{r._a = on?r.opacity:0}); req(); },600);
+  e.target.textContent='停止闪烁';
+});
+
+function toast(view,txt){
+  const el=document.getElementById('toast-'+(view==='all'?'front':view));
+  el.textContent=txt; el.classList.add('show');
+  setTimeout(()=>el.classList.remove('show'),1400);
+}
+
+/* ---------- 导出 ---------- */
+function card(){
+  return {
+    card:'align-workbench-image/v2',
+    when:new Date().toISOString(),
+    asset:CONFIG.asset||'',
+    note:'图版兜底：人眼对位给的初值，下游必须复算，不通过应力闸不算数',
+    plate:{w:P.w,h:P.h,ppm:P.ppm,center_z_m:P.center_z,ortho_m:P.ortho,views:{front:'along -X, h=+Y, v=+Z',side:'along +Y, h=+X, v=+Z'}},
+    anchor:AN,
+    base:{s:B.s,dz_mm:B.dz_mm},
+    incremental:{s:S.s,dx_mm:S.dx,dy_mm:S.dy,dz_mm:S.dz},
+    absolute:{total_s:+(B.s*S.s).toFixed(4), dz_world_mm:+(B.dz_mm+S.dz).toFixed(1),
+              crown_z_mm:+(G.crown_z*1000+S.dz+(S.s-1)*(G.crown_z-G.head_neck_z)*1000).toFixed(1)},
+    seam_mm:+(G.head_neck_z*1000+S.dz-G.body_neck_z*1000).toFixed(1),
+    raw:{ s:+(B.s*S.s).toFixed(4),
+          dz_mm:+((AN.z*(1-S.s) + S.s*B.dz_mm + S.dz)).toFixed(1),
+          dy_mm:+(S.dy).toFixed(1),
+          dx_mm:+(S.dx).toFixed(1),
+          formula:'p_world = raw.s * p_src + raw.dz（直接套原始 OBJ，别再叠烘焙位）' },
+    refs:REFS.map(r=>({name:r.name,on:r.on,opacity:r.opacity,scale:+r.scale.toFixed(4),dx_px:r.dx,dy_px:r.dy})),
+    precision_mm:CONFIG.precision_mm
+  };
+}
+document.getElementById('btn-apply').addEventListener('click',()=>{
+  const txt=document.getElementById('out').value.trim();
+  if(!txt){ toast('all','先把卡粘进文本框'); return; }
+  let c;
+  try{ c=JSON.parse(txt); }catch(e){ toast('all','JSON 解析失败'); return; }
+  const inc=c.incremental||c;
+  if(inc.s!==undefined) S.s=+inc.s;
+  if(inc.dx_mm!==undefined) S.dx=+inc.dx_mm;
+  if(inc.dy_mm!==undefined) S.dy=+inc.dy_mm;
+  if(inc.dz_mm!==undefined) S.dz=+inc.dz_mm;
+  if(Array.isArray(c.refs)){
+    c.refs.forEach(x=>{
+      const r=REFS.find(rr=>rr.name===x.name);
+      if(!r) return;
+      if(x.on!==undefined) r.on=!!x.on;
+      if(x.opacity!==undefined) r.opacity=+x.opacity;
+      if(x.scale!==undefined) r.scale=+x.scale;
+      if(x.dx_px!==undefined){ r.dx=+x.dx_px; r.dx0=r.dx; }
+      if(x.dy_px!==undefined){ r.dy=+x.dy_px; r.dy0=r.dy; }
+    });
+    // 刷新参考行 UI
+    [...refBox.children].forEach((el,i)=>{
+      const cb=el.querySelector('input[type=checkbox]'); if(cb) cb.checked=REFS[i].on;
+      const sv=document.getElementById('sv-'+i); if(sv) sv.textContent=REFS[i].scale.toFixed(3);
+      const ov=document.getElementById('ov-'+i); if(ov) ov.textContent=(REFS[i].opacity*100).toFixed(0)+'%';
+      refH(REFS[i],i);
+    });
+  }
+  toast('all','已应用卡：s='+S.s.toFixed(2)+' dz='+S.dz+'mm');
+  req();
+});
+document.getElementById('btn-json').addEventListener('click',()=>{ document.getElementById('out').value=JSON.stringify(card(),null,1); });
+document.getElementById('btn-dl').addEventListener('click',()=>{
+  const t=document.getElementById('out').value||JSON.stringify(card(),null,1);
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([t],{type:'application/json'}));
+  a.download=(CONFIG.asset||'align')+'-card.json'; a.click();
+});
+document.getElementById('btn-png').addEventListener('click',()=>{
+  const w=1200,h=760,dpr=2, c=document.createElement('canvas');
+  c.width=w*dpr; c.height=h*dpr; const g=c.getContext('2d'); g.scale(dpr,dpr);
+  g.fillStyle='#0f1216'; g.fillRect(0,0,w,h);
+  const pw=w/2;
+  ['front','side'].forEach((n,i)=>{
+    g.drawImage(cvs[n], i*pw, 0, pw, h-52);
+    g.fillStyle='#8d99a6'; g.font='13px ui-monospace,monospace';
+    g.fillText(i===0?'A 正视':'B 侧视', i*pw+12, h-32);
+  });
+  g.fillStyle='#e8edf3'; g.font='13px ui-monospace,monospace';
+  const seam=(G.head_neck_z*1000+S.dz-G.body_neck_z*1000).toFixed(0);
+  g.fillText(`s=${S.s} DX=${S.dx} DY=${S.dy} DZ=${S.dz}mm  接缝=${seam}mm`, 12, h-10);
+  const a=document.createElement('a'); a.href=c.toDataURL('image/png'); a.download=(CONFIG.asset||'align')+'-shot.png'; a.click();
+});
+
+/* 手机：默认只显示正视，面板收起按钮 */
+function isMobile(){ return window.innerWidth<=900; }
+function initMobile(){
+  if(!isMobile()){ document.getElementById('pane-side').classList.remove('off'); return; }
+  const act=document.querySelector('.tab.on')||document.querySelector('.tab');
+  document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===act));
+  document.getElementById('pane-front').classList.toggle('off',act.dataset.view!=='front');
+  document.getElementById('pane-side').classList.toggle('off',act.dataset.view!=='side');
+}
+document.getElementById('btn-sheet').addEventListener('click',e=>{
+  const a=document.getElementById('sheet');
+  a.classList.toggle('collapsed');
+  e.target.textContent = a.classList.contains('collapsed')?'展开面板 ▼':'收起面板 ▲';
+  setTimeout(()=>req(),240);
+});
+initMobile();
+
+new ResizeObserver(()=>req()).observe(document.body);
+window.addEventListener('orientationchange',()=>setTimeout(()=>{fit();req();},200));
+if(isMobile()){ const p=document.getElementById('pane-side'); p.classList.add('off'); }
+/* 等图解码完再算适配 */
+Promise.all(Object.values(imgs).map(im=>im.decode?im.decode().catch(()=>{}):0)).then(()=>{ fit(); req(); });
+fit(); renderAll();
+</script>
+</body>
+</html>

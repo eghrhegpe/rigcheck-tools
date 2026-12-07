@@ -22,7 +22,7 @@ def gate(glb, out):
     return {"verdict": rec.get("verdict","FAIL"), "findings": ";".join(f.get("code", str(f)) for f in rec.get("findings",[])), "vertices": rec.get("vertices"), "joints": rec.get("joints"), "animations": len(rec.get("animations", []))}
 
 def probe(glb, out):
-    rc = run([_find_blender(), "-b", "--factory-startup", "--python", str(ROOT/"_rigcheck"/"glb_probe.py"), "--",
+    rc = run([_find_blender(), "--python-exit-code", "2", "-b", "--factory-startup", "--python", str(ROOT/"_rigcheck"/"glb_probe.py"), "--",
               "--glb", str(glb), "--out", str(out), "--poses"])
     if not out.exists(): return {"probe_error": rc.returncode or "missing report"}
     d = json.loads(out.read_text(encoding="utf-8"))

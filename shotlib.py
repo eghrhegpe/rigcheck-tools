@@ -553,7 +553,7 @@ def stamp(outdir, files, tool, tool_rev, blend=None, cam=None, view=None,
         e = dict(common)
         src = (extra or {}).get("source") if isinstance(extra, dict) else None
         if src and os.path.exists(src):
-            e["source"] = {"path": os.path.abspath(src), "sha": file_sha(src, 12)}
+            e["source"] = {"path": _rel_paths(os.path.abspath(src)), "sha": file_sha(src, 12)}
         e.update({"file": os.path.basename(ap), "sha": file_sha(ap, 16),
                   "pix": pixel_sha(ap), "bytes": os.path.getsize(ap)})
         entries[:] = [x for x in entries if x.get("file") != e["file"]] + [e]

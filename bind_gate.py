@@ -443,6 +443,10 @@ def main(argv=None) -> int:
                        "worst": pen.get("worst")} |
                       ({"hair": pen.get("hair"), "total": pen.get("total"),
                         "limit": pen.get("limit"), "reason": pen.get("reason")} if pen else {})),
+               "motion_smoke": {"ran": bool(rows6 or clip_info.get("clips")),
+                                "g6": g6, "g8": g8,
+                                "clip": len(clip_info.get("clips", [])),
+                                "cells": len(rows6)},
                "verdict": "FAIL" if fail else "OK"}
         with open(o["json"], "w", encoding="utf-8") as f:
             json.dump(doc, f, ensure_ascii=False, indent=1)
