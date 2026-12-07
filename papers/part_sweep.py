@@ -52,8 +52,10 @@ def _bound(ob, rig):
 ARM = max([o for o in bpy.data.objects if o.type == "ARMATURE"],
           key=lambda x: sum(len(m.data.vertices) for m in bpy.data.objects
                             if m.type == "MESH" and _bound(m, x)))
-MESHES = [o for o in bpy.data.objects if o.type == "MESH" and _bound(o, ARM)
-          and not o.name.startswith("WGT-") and len(o.data.vertices) >= MINV]
+# 全量（含小件）：隔离时要**全部**藏起来，只留目标件；只看不拍的那些才按 MINV 过滤
+ALL_MESHES = [o for o in bpy.data.objects if o.type == "MESH" and _bound(o, ARM)
+              and not o.name.startswith("WGT-")]
+MESHES = [o for o in ALL_MESHES if len(o.data.vertices) >= MINV]
 
 scene = bpy.context.scene
 scene.render.engine = "BLENDER_WORKBENCH"
@@ -150,7 +152,7 @@ arc = 2.0 * np.sin(np.radians(abs(deg)) / 2.0) * bone_len * 1000.0
 
 for i, o in enumerate(sorted(MESHES, key=lambda o: o.name)):
     tag = "p%02d_%s" % (i, o.name)
-    for m in MESHES:
+    for m in ALL_MESHES:
         m.hide_render = m is not o
     clear()
     scene.render.filepath = os.path.join(OUT, tag + "_rest.png")
@@ -170,7 +172,7 @@ for i, o in enumerate(sorted(MESHES, key=lambda o: o.name)):
           % ("p%02d" % i, o.name, len(o.data.vertices), dom, p95,
              p95 / arc if arc > 0 else 0.0))
 
-for m in MESHES:
+for m in ALL_MESHES:
     m.hide_render = False
 clear()
 
