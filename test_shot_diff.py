@@ -190,6 +190,26 @@ with tempfile.TemporaryDirectory() as td:
     ok("seam in text", "SEAM" in D.text(rseam), D.text(rseam))
     # 缝只挪质心 0.02px 量级，不能被判成帧漂
     ok("seam no drift suspect", rseam["frame_drift_suspect"] is False, rseam.get("frame_moment"))
+    ok("真缝不标 drift_like", all(not x.get("drift_like") for x in seams), str(seams))
+
+    # 7b) 亚像素整帧平移：双线性把边抹成 2px 宽长条 → 细缝候选取到的是漂移副作用，
+    #     必须打 drift_like，闸门不再重复计（芳乃 h05 实跑 4 处、h1 0 处，2026-12-07）
+    base = np.zeros((80, 80, 4), np.uint8)
+    base[..., 3] = 255
+    base[10:70, 20:50, :3] = 255
+    a_img = Image.fromarray(base, "RGBA")
+    a_arr = np.asarray(a_img).astype(np.float32)
+    pad = np.pad(a_arr, ((0, 0), (2, 2), (0, 0)), mode="edge")
+    x = np.arange(80) + 0.5 + 2
+    i0 = np.floor(x).astype(int); w = (x - i0)[None, :, None]
+    shifted = pad[:, i0] * (1 - w) + pad[:, i0 + 1] * w
+    pa = save(td / "sub_a.png", base)
+    pb = save(td / "sub_b.png", shifted.round().astype(np.uint8))
+    rsub = D.report(pa, pb)
+    ok("亚像素->疑漂", rsub["frame_drift_suspect"] is True, str(rsub.get("frame_moment")))
+    ok("亚像素细缝全带 drift_like",
+       all(x.get("drift_like") for x in rsub["metrics"]["seam_candidates"]),
+       str(rsub["metrics"]["seam_candidates"])[:200])
 
 
 def main() -> int:

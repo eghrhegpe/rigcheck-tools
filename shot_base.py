@@ -54,7 +54,7 @@ def baseline_dir(store, name):
     return os.path.join(store, name)
 
 
-def accept(shots, name, store=DEFAULT_STORE, force=False):
+def accept(shots, name, store=DEFAULT_STORE, force=False, note=""):
     """冻结：PNG + manifest.json 抄进基线目录，写 baseline.json（逐帧 sha256 + blend 血缘）。"""
     src = baseline_dir(store, name)
     if os.path.isdir(src) and not force:
@@ -82,7 +82,7 @@ def accept(shots, name, store=DEFAULT_STORE, force=False):
             break
     meta = {"schema": "shot_baseline/1", "name": name,
             "created": _dt.datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
-            "source_dir": os.path.abspath(shots), "blend": blend,
+            "source_dir": os.path.abspath(shots), "blend": blend, "note": note or "",
             "frames": frames}
     with open(os.path.join(src, "baseline.json"), "w", encoding="utf-8") as fh:
         json.dump(meta, fh, ensure_ascii=False, indent=1)
@@ -134,7 +134,8 @@ def check(shots, name, store=DEFAULT_STORE, same_frame_px=1, over=32):
         why.append("退化帧 %d 帧" % c["degenerate"])
     if c.get("invalid_input"):
         why.append("输入血缘变了 %d 帧（blend/机位/姿势）" % c["invalid_input"])
-    seams = sum(len((row["report"].get("metrics") or {}).get("seam_candidates") or [])
+    seams = sum(len([sd for sd in (row["report"].get("metrics") or {}).get("seam_candidates") or []
+                     if not sd.get("drift_like")])
                 for row in res["pairs"])
     if seams:
         why.append("细缝候选 %d 处（SEAM，裂缝/拔丝一类局部断线）" % seams)
@@ -167,6 +168,7 @@ def main(argv=None) -> int:
     a.add_argument("--name", default=None)
     a.add_argument("--store", default=DEFAULT_STORE)
     a.add_argument("--force", action="store_true", help="覆盖已有基线（默认拒绝）")
+    a.add_argument("--note", default="", help="签字备注：谁、为什么接受这份基线")
     c = sub.add_parser("check", help="本轮截图 vs 基线")
     c.add_argument("--shots", required=True)
     c.add_argument("--name", default=None)
@@ -181,14 +183,15 @@ def main(argv=None) -> int:
         return RC_BAD_BASE
 
     if ns.cmd == "accept":
-        r = accept(ns.shots, name, ns.store, ns.force)
+        r = accept(ns.shots, name, ns.store, ns.force, ns.note)
         if r.get("error") == "baseline_exists":
             print("BASELINE %s 已存在（%s）；确认要覆盖就加 --force" % (name, r["path"]))
             return RC_BAD_BASE
         if r.get("error"):
             print("BASELINE %s 冻结失败：%s" % (name, r["error"]))
             return RC_BAD_BASE
-        print("BASELINE %s 冻结 %d 帧 → %s" % (name, r["frames"], r["path"]))
+        print("BASELINE %s 冻结 %d 帧 → %s%s" % (name, r["frames"], r["path"],
+                                                ("（签字：" + ns.note + "）") if ns.note else ""))
         return RC_OK
 
     res = check(ns.shots, name, ns.store, ns.same_frame_px, ns.over)

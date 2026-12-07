@@ -170,6 +170,12 @@ def report(a_path, b_path, same_frame_px=1, over=32, mask=None) -> dict:
     elif int(hot.sum()) > HOT_COMP_MAX:
         seam_note = "hot_px>%d，连通块不做（成片噪点无裂缝可言）" % HOT_COMP_MAX
     seams = P.seam_candidates(hot_comp)
+    # 2026-12-07 实测（亚像素平移 0.5px）：双线性插值会把整条边抹成 2px 宽的长条，
+    # 长宽比过门槛 → 被当「细缝」报出来（芳乃 h05 一次 4 处，而整像素平移 0 处）。
+    # 整体已疑漂时这些是漂移的副作用，不是裂缝：打漂标记，闸门只数未标记的。
+    if drift_suspect:
+        for sd in seams:
+            sd["drift_like"] = True
 
     # 退化（前景≈全画幅）时两侧掩膜都近全 True，IoU 必≈1 → 不给数；
     # 正常帧才问前景 IoU，且任一为空返回 None（不再是 1.0）。
@@ -189,6 +195,7 @@ def report(a_path, b_path, same_frame_px=1, over=32, mask=None) -> dict:
         "metrics": {
             "global_mean_abs_diff": round(float(rgb_d.mean()), 3),
             "p95_abs_diff": round(float(np.percentile(px_d, 95)), 3),
+            "p99_abs_diff": round(float(np.percentile(px_d, 99)), 3),
             "over_ratio": round(float(hot.mean()), 5),
             "over_threshold": over,
             # 退化（前景≈全画幅）时 IoU 恒≈1，是假读数 → None；空前景同样 None
@@ -242,12 +249,15 @@ def text(rep) -> str:
     lines = [
         "SIZE %dx%d" % (rep["size"][0], rep["size"][1]),
         "BBOX a=%s b=%s dmax=%s %s" % (rep["bbox"]["a"], rep["bbox"]["b"], rep["bbox"]["dmax"], state),
-        "DIFF mean=%.3f p95=%.3f over%d=%.2f%% iou=%s" % (
-            m["global_mean_abs_diff"], m["p95_abs_diff"], m["over_threshold"],
-            m["over_ratio"] * 100.0, iou_txt),
+        "DIFF mean=%.3f p95=%.3f p99=%.3f over%d=%.2f%% iou=%s" % (
+            m["global_mean_abs_diff"], m["p95_abs_diff"], m.get("p99_abs_diff", 0.0),
+            m["over_threshold"], m["over_ratio"] * 100.0, iou_txt),
         "HOT max=%.0f px>%d=%d bbox=%s" % (
             m["max_abs_diff"], m["over_threshold"], m["hot_px"], m["hot_bbox"]),
     ]
+    if m["p95_abs_diff"] == 0.0 and m["over_ratio"] > 0.005:
+        lines.append("NOTE p95=0 是因为变化集中在 <5%% 像素（超线面积 %.2f%%）；看 p99=%.1f / max=%.0f"
+                     % (m["over_ratio"] * 100.0, m.get("p99_abs_diff", 0.0), m["max_abs_diff"]))
     fm = rep.get("frame_moment") or {}
     if rep.get("frame_drift_suspect"):
         lines.append("MOMENT 质心 dx=%+.3f dy=%+.3f（≥%.1fpx → 疑似帧漂/输入变了，别把数值当形变读）" % (

@@ -68,7 +68,8 @@ with tempfile.TemporaryDirectory() as td:
     save(shots / "m_back.png", dx=0)
     manifest(shots, "m")
 
-    rc = B.main(["accept", "--shots", str(shots), "--name", "m", "--store", str(store)])
+    rc = B.main(["accept", "--shots", str(shots), "--name", "m", "--store", str(store),
+                 "--note", "首版验收：人眼过三视图"])
     ok("accept rc=0", rc == 0, str(rc))
     meta = json.loads((store / "m" / "baseline.json").read_text(encoding="utf-8"))
     ok("accept 记 schema", meta.get("schema") == "shot_baseline/1")
@@ -76,6 +77,7 @@ with tempfile.TemporaryDirectory() as td:
     ok("accept 抄了 PNG", (store / "m" / "m_front.png").is_file())
     ok("accept 抄了清单", (store / "m" / "manifest.json").is_file())
     ok("accept 记 blend sha", (meta.get("blend") or {}).get("sha") == "aaa", str(meta.get("blend")))
+    ok("accept 记签字备注", meta.get("note") == "首版验收：人眼过三视图", str(meta.get("note")))
 
     rc = B.main(["check", "--shots", str(shots), "--name", "m", "--store", str(store)])
     ok("check 同图 rc=0", rc == 0, str(rc))
