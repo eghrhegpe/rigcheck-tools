@@ -78,6 +78,29 @@ def test_sha_is_stable_and_short():
         assert f._sha256(p) != a      # 改一个字节就变，清单才拦得住「拿错文件」
 
 
+import contextlib
+import io
+
+
+def test_parse_d2_plain():
+    """正常行：新增 3 件、无回落。"""
+    assert f._parse_d2("  D2 孤岛基线 相对基线新增 3 件") == (3, 0)
+
+
+def test_parse_d2_with_fallback():
+    """带回落：新增 3、回落 1。"""
+    assert f._parse_d2("  D2 孤岛基线 新增 3 件，回落 1 件") == (3, 1)
+
+
+def test_parse_d2_bad_line_warns_not_silent():
+    """坏行不许静默 pass：返回 None，且 stderr 留一行 PARSE_WARN。"""
+    buf = io.StringIO()
+    with contextlib.redirect_stderr(buf):
+        assert f._parse_d2("  D2 孤岛基线 新增 未知 件") is None
+    err = buf.getvalue()
+    assert "PARSE_WARN" in err and "D2" in err, err
+
+
 def main() -> int:
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     for fn in fns:
