@@ -88,6 +88,30 @@ def grid_layout_partial_row():
     assert xs[-1] == (0, 10), xs
 
 
+@t
+def papers_do_not_reimplement_camera():
+    """`papers/*.py` 里不许再写相机：取景/欧拉角/正交都走 shotlib。
+
+    这是抽共享之后唯一会退化的方式——下一个人图省事又抄一遍 `(pi/2,0,pi)`，
+    然后同样的"图躺着/图是上一轮姿势"再来一次。存量四份已在 2026-12-07 收编。
+    """
+    import re
+    # 豁免要写理由（并行改线中，改它=抢同一路径）：pose_proof.py 正在被另一条线改
+    ALLOW = {"pose_proof.py"}
+    bad = []
+    for f in sorted((HERE / "papers").glob("*.py")):
+        if f.name in ALLOW:
+            continue
+        txt = f.read_text(encoding="utf-8", errors="replace")
+        if "shotlib" in txt:
+            continue
+        hits = [pat for pat in ("to_track_quat", "1.5707963", "ortho_scale =")
+                if pat in txt]
+        if hits:
+            bad.append("%s: %s" % (f.name, ",".join(hits)))
+    assert not bad, "papers 里复写了相机：%s（改用 shotlib.fit/ortho）" % bad
+
+
 def main(argv=None):
     bad = 0
     for fn in TESTS:
