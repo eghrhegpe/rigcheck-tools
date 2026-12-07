@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import numpy as np
+from rigcheck_util import seg_dist as _seg_dist
 
 # 手指必须在列：Rigify 的 `DEF-f_index.01.L` 起头是 f_index，不在表里就等于「手没有骨」
 LIMB_STEMS = ("thigh", "shin", "calf", "foot", "toe", "leg", "ankle", "heel",
@@ -100,17 +101,5 @@ def frame_scale(pts, horiz, up, pad=1.35):
 
 
 def seg_dist(pts, head, tail):
-    """点到骨线段的距离（点在线段上的投影裁剪到 [0,1]）。
-
-    这是 6 份拷贝的唯一实现：binding_sanity / bone_extent / component_audit /
-    hilite_render / misbind_audit / weight_probe 各抄过一遍 `u=np.clip(p@d/L2)`。
-    口径固定：退化骨（head==tail）按点距算，不除零。
-    """
-    p = np.asarray(pts, dtype=np.float64)
-    h = np.asarray(head, dtype=np.float64)
-    d = np.asarray(tail, dtype=np.float64) - h
-    L2 = float(d @ d)
-    if L2 < 1e-18:
-        return np.linalg.norm(p - h, axis=1)
-    u = np.clip(((p - h) @ d) / L2, 0.0, 1.0)
-    return np.linalg.norm(p - h - u[:, None] * d, axis=1)
+    """点到骨线段距离（旧签名转发；唯一实现在 rigcheck_util.seg_dist）。"""
+    return _seg_dist(pts, head, tail)

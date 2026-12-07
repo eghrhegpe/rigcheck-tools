@@ -44,7 +44,7 @@ except ModuleNotFoundError:  # pragma: no cover
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rig_profile import (WEIGHT_CUTOFF, WEIGHT_MAX_INFLUENCES,
                          WEIGHT_OFFZONE_LIFT, WEIGHT_SMOOTH_ITERS)
-from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, write_json  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, seg_dist, write_json  # noqa: E402
 
 ensure_utf8_stdio()
 
@@ -378,16 +378,6 @@ def whitelist_union(obj, bone_names) -> set:
             if extra:
                 wl |= extra
     return wl
-
-
-def seg_dist(p, a, b):
-    """点到骨段的距离（米）。点/骨都要在同一坐标系里。"""
-    ab = b - a
-    l2 = ab.dot(ab)
-    if l2 < 1e-12:
-        return (p - a).length
-    t = max(0.0, min(1.0, (p - a).dot(ab) / l2))
-    return (p - (a + ab * t)).length
 
 
 def nearest_bone(p, bones, allowed=None):

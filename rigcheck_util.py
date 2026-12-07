@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import slots
 
+import numpy as _np
+
 import contextlib
 import os
 import time
@@ -1225,3 +1227,27 @@ BIND_STAGES = (
 )
 
 BIND_STAGE_NAMES = tuple(s["name"] for s in BIND_STAGES)
+
+
+def seg_dist(p, a, b):
+    """点到**骨线段**的距离（唯一实现；单位跟随输入，米 / mm 都行）。
+
+    `p` 为 3 维 → 返回 float；`p` 为 N×3 → 返回长度 N 的数组。
+    退化骨（a==b）按点距算，不除零——这条口径抄的是 `limb_geom.seg_dist`
+    （binding_sanity / bone_extent / component_audit / hilite_render / misbind_audit /
+    weight_probe 各抄过一遍，桩件阈值全按它标定，换算法等於换所有阈值）。
+    """
+    pp = _np.asarray(p, dtype=_np.float64)
+    aa = _np.asarray(a, dtype=_np.float64)
+    bb = _np.asarray(b, dtype=_np.float64)
+    d = bb - aa
+    L2 = float(d @ d)
+    single = pp.ndim == 1
+    if single:
+        pp = pp.reshape(1, 3)
+    if L2 < 1e-18:
+        out = _np.linalg.norm(pp - aa, axis=1)
+    else:
+        t = _np.clip(((pp - aa) @ d) / L2, 0.0, 1.0)
+        out = _np.linalg.norm(pp - aa - t[:, None] * d, axis=1)
+    return float(out[0]) if single else out
