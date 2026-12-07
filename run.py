@@ -3757,6 +3757,45 @@ def cmd_limbprobe(a) -> int:
     return min(p.returncode, 2)
 
 
+def cmd_eyediag(a) -> int:
+    """眼部闭合件诊断（docs/842）：件到头壳有符号深度 + 骨通道实测位移 + 标注图。
+
+    只出读数，不出「好不好看」：深度 mm 与位移 px 都是量；观感走人工三态（docs/1007）。
+    退出码：0 = 无 FAIL 项；1 = 有 FAIL（如 BONE_CHANNEL_DEAD）；2 = 用法错误/没跑成。
+    """
+    if a.selftest:
+        p = run_py("eyediag_draw", ["--selftest"], verbose=a.verbose)
+        return min(p.returncode, 2)
+    if not a.blend:
+        print("用法错误：eyediag 需要 --blend（--selftest 除外）", file=sys.stderr)
+        return 2
+    blend = Path(a.blend)
+    if not blend.is_file():
+        print(f"用法错误：找不到 {blend}", file=sys.stderr)
+        return 2
+    out = Path(a.out) if a.out else blend.with_suffix(".eyediag.json")
+    shot = None
+    argv = ["--out", str(out)]
+    if a.sheet:
+        shot = Path(a.sheet).with_name(Path(a.sheet).stem + ".shot.png")
+        argv += ["--shot", str(shot)]
+    for k, v in (("head", a.head), ("parts", a.parts), ("armature", a.armature),
+                 ("ortho", a.ortho), ("res", a.res), ("z", a.z), ("pose-deg", a.pose_deg),
+                 ("shift-mm", a.shift_mm)):
+        if v not in (None, ""):
+            argv += ["--" + k, str(v)]
+    p = run_blender(_script("eyediag"), argv, blend=str(blend), verbose=a.verbose)
+    if p.returncode >= 2 or not out.exists():
+        print(f"× eyediag 未产出读数（rc={p.returncode}，{out} 缺失）", file=sys.stderr)
+        return 2
+    if a.sheet:
+        q = run_py("eyediag_draw", ["--json", str(out), "--shot", str(shot), "--out", str(a.sheet)],
+                   verbose=a.verbose)
+        if q.returncode:
+            return min(q.returncode, 2)
+    return 0 if p.returncode == 0 else 1
+
+
 def cmd_splitgate(a) -> int:
     """拆分形态门禁（docs/1018）：绑定件与成品都必须是部件拆分形态。
 
@@ -4182,6 +4221,22 @@ def main(argv=None) -> int:
     sg.add_argument("--strict", action="store_true", help="逐件都必须带绑定，不许豁免")
     sg.add_argument("--out", default=None)
     sg.set_defaults(func=cmd_splitgate)
+
+    ed = sub.add_parser("eyediag", help="眼部闭合件诊断：深度/骨通道/标注图（docs/842）",
+                        parents=[common])
+    ed.add_argument("--blend", default="", help="读 .blend（--selftest 时可空）")
+    ed.add_argument("--head", default="")
+    ed.add_argument("--parts", default="")
+    ed.add_argument("--armature", default="")
+    ed.add_argument("--pose-deg", dest="pose_deg", type=float, default=20.0)
+    ed.add_argument("--shift-mm", dest="shift_mm", type=float, default=4.5)
+    ed.add_argument("--ortho", type=float, default=0.28)
+    ed.add_argument("--res", default="900x700")
+    ed.add_argument("--z", type=float, default=0.895)
+    ed.add_argument("--out", default=None, help="读数 json 路径")
+    ed.add_argument("--sheet", default=None, help="标注图路径（给了才渲+画）")
+    ed.add_argument("--selftest", action="store_true")
+    ed.set_defaults(func=cmd_eyediag)
 
     pg = sub.add_parser("bindgate", help="绑定闸门：分件占比/heat 覆盖/死骨/单骨吞权重（docs/1003）",
                         parents=[common])

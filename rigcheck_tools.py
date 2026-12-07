@@ -33,6 +33,15 @@ TOOLS = {
         "file": "eye_island_probe.py", "runner": "py", "digest": None, "entry": "eyeprobe",
         "purpose": "眼部 UV 岛准入探针：眼睛是独立件/独立岛，还是画在脸贴图的像素（docs/778）",
     },
+    "eyediag": {
+        "file": "eyediag.py", "runner": "blender_file",
+        "digest": ("眼部诊断", "深度 min", "位移", "判读"), "entry": "eyediag",
+        "purpose": "眼部闭合件诊断：件到头壳的有符号深度(mm)、骨通道实测位移(px)、出标注图（docs/842）",
+    },
+    "eyediag_draw": {
+        "file": "eyediag_draw.py", "runner": "py", "digest": ("→ 诊断图",), "entry": None,
+        "purpose": "eyediag 读数画成带描边/色标/数值的诊断图（PIL，跑在系统 python）",
+    },
     # ── 出库闸门 / 探针（deliver / gate / audit / where 驱动）─────────────────
     "glb_gate": {
         "file": "glb_gate.py", "runner": "py", "digest": None, "entry": "gate",
