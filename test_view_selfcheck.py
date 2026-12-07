@@ -67,6 +67,11 @@ def shrink(img, f=0.9):
     return canvas
 
 
+def _tmp_png(path, arr):
+    Image.fromarray(arr).save(path)
+    return path
+
+
 def save(path, arr):
     Image.fromarray(arr, "RGB").save(path)
 
@@ -148,6 +153,36 @@ def main():
     ok("高阈值时 C6 warn", c6w["level"] == "warn", c6w["msg"])
     ok("warn 不改 rc", V.main(["--shots", str(d1), "--palette-min", "0.6"]) == 0)
     ok("strict 下 warn 判红", V.main(["--shots", str(d1), "--palette-min", "0.6", "--strict"]) == 1)
+
+
+    # ⑨ 贴身断开件不算碎屑：侧视左侧多一块离主体 8px 的「袜口」（< NEAR_PX=20 → 不判）
+    d9 = d / "nearpart"; d9.mkdir()
+    side = body(narrow=True)[:, ::-1]
+    b = V.view_stats(V.load_mask(_tmp_png(d9 / "probe.png", side)))["bbox"]
+    x0 = max(0, b[0] - 8 - 30)
+    side[b[1] + 120:b[1] + 160, x0:b[0] - 8] = SKIN
+    save(d9 / "i_front.png", body()); save(d9 / "i_back.png", body(head=HAIR))
+    save(d9 / "i_right.png", side)
+    rep9 = V.check({k: V.load_mask(d9 / f"i_{k}.png") for k in ("front", "back", "right")},
+                   {k: np.asarray(Image.open(d9 / f"i_{k}.png").convert("RGB")) for k in ("front", "back", "right")})
+    c4n = [c for c in rep9["checks"] if c["id"] == "C4"][0]
+    ok("贴身断开件 C4 不判红", c4n["level"] == "pass", c4n["msg"])
+    ok("贴身断开件 rc=0", run(d9) == 0, f"rc={run(d9)}")
+
+    # ⑩ 视图歧义：`*_diff_front` 与 `*_pose_front` 都会冒充 front → 不猜，rc=2 并提示 --map
+    d10 = d / "amb"; d10.mkdir()
+    save(d10 / "skirt_diff_front.png", body()); save(d10 / "skirt_pose_front.png", body(head=HAIR))
+    save(d10 / "skirt_back.png", body(head=HAIR)); save(d10 / "skirt_right.png", body(narrow=True)[:, ::-1])
+    ok("歧义 front 被拒", set(V.ambiguous_views(d10)) == {"front"},
+       str({k: len(v) for k, v in V.ambiguous_views(d10).items()}))
+    ok("歧义时不认 front", "front" not in V.auto_views(d10), str(sorted(V.auto_views(d10))))
+    import contextlib, io
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = V.main(["--shots", str(d10)])
+    out = buf.getvalue()
+    ok("歧义 rc=2", rc == 2, f"rc={rc}")
+    ok("歧义提示 --map", "--map" in out, out.strip().splitlines()[0][:80])
 
     print(f"{N[0] - len(FAIL)}/{N[0]} 通过")
     for f in FAIL:

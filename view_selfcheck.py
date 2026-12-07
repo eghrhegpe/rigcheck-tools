@@ -13,7 +13,8 @@
   C2 轮廓剖面   front vs back 逐行宽度曲线（重采样 128 段）Pearson ≥ PROF_CORR_MIN
                 （背面不是另一版模型/另一件衣服）
   C3 左右镜像   left 与 flip(right) 的 IoU ≥ MIRROR_IOU_MIN；只给一侧 → na（不适用，不算缺检）
-  C4 连通块     各视图前景块数（块 ≥0.2% 前景像素）一致；多一块 = 碎片/穿模/孤立件
+  C4 远端碎屑   单视图里「离主体 bbox ≥ NEAR_PX 且面积 ≤3% 主体」的孤立块（碎屑/穿模残片）；
+                不再比各视图块数——袖子/袜口/飘带在单视图里本就会断开，数块数只会误伤好图
   C5 反重复     任意非同源视图对「轮廓 IoU ≥0.97 且像素均差 ≤6」→ 判「同一张图冒充两个视角」
                 （只比轮廓会误伤左右对称的白模：正/背常同轮廓、颜色内容不同）
   C6 色域       量化色集合 Jaccard 最低值；< PALETTE_WARN 报 warn（材质朝错常先在颜色上露）
@@ -50,7 +51,10 @@ COMP_MIN_FRAC = 0.002   # 连通块计数只算 ≥0.2% 前景像素的块（噪
 DUP_IOU_MAX = 0.97      # 轮廓 IoU 上限（真图 front/back 0.866）
 DUP_MAD_MAX = 6.0       # 轮廓重合到 0.97 后，像素均差 ≤6 才算「同一张图」（0-255）
 PALETTE_WARN = 0.45     # 量化色集合 Jaccard 下限（低于即 warn）
-PALETTE_BINS = 4        # 每通道 4bit → 16^3 桶
+PALETTE_BINS = 4
+NEAR_PX = 20          # C4：碎块 bbox 与主体 bbox 的间隔 ≥ 此值才算「远端」（贴身的断开件不算）
+SPECK_PX = 40         # C4：碎块面积下限（像素）；再小的不判（噪点）
+FAR_BIG_FRAC = 0.03   # C4：碎块 ≤ 主体 3% 才算「碎屑」；更大的报 warn（可能是真分离件）        # 每通道 4bit → 16^3 桶
 _ORTHO = ("front", "back", "left", "right", "side")
 _ALIAS = {"side": "right", "q34": "q34", "persp": "q34", "perspective": "q34"}
 
@@ -123,6 +127,13 @@ def palette_set(mask: np.ndarray, rgb: np.ndarray, min_frac: float = 0.002) -> s
     return {int(x) for x in u[keep]}
 
 
+def _bbox_gap(a, b) -> int:
+    """两 bbox 的曼哈顿间隔（接触或重叠 = 0）。"""
+    dx = max(0, max(a[0], b[0]) - min(a[2], b[2]))
+    dy = max(0, max(a[1], b[1]) - min(a[3], b[3]))
+    return dx + dy
+
+
 def _level(ok: bool, warn: bool = False) -> str:
     return "pass" if ok else ("warn" if warn else "fail")
 
@@ -182,14 +193,29 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
     else:
         add("C3", "na", "左右只给一侧：镜像判据不适用（不是缺检）", views=sorted(names))
 
-    # C4 连通块一致
+    # C4 远端碎屑（不比块数：真机四视图里袖子/袜口/飘带本就会断开，数块数误伤好图）
     counts = {k: stat[k]["ncomp"] for k in names}
-    if counts:
-        spread = max(counts.values()) - min(counts.values())
-        add("C4", _level(spread == 0),
-            f"连通块数 {counts}（块≥{COMP_MIN_FRAC:.1%} 前景）", counts=counts)
+    far_px, far_big = {}, {}
+    for k, st in stat.items():
+        comps = st["components"]
+        if not comps:
+            continue
+        body = comps[0]
+        for c in comps[1:]:
+            if _bbox_gap(c["bbox"], body["bbox"]) < NEAR_PX or c["px"] < SPECK_PX:
+                continue
+            if c["px"] <= body["px"] * FAR_BIG_FRAC:
+                far_px[k] = far_px.get(k, 0) + c["px"]
+            else:
+                far_big.setdefault(k, []).append(c["px"])
+    if far_px:
+        add("C4", "fail", f"远端碎屑 {far_px} px（离主体 ≥{NEAR_PX}px，且 ≤{FAR_BIG_FRAC:.0%} 主体）",
+            counts=counts, far_px=far_px)
+    elif far_big:
+        add("C4", "warn", f"疑似主体散件 {far_big}（体积大，先确认是不是真的分离件）",
+            counts=counts, far_big=far_big)
     else:
-        add("C4", "untested", "无视图")
+        add("C4", "pass", f"无远端碎屑；各视图块数 {counts}（仅记录，不判一致）", counts=counts)
 
     # C5 反重复（轮廓 + 像素内容双条件；只比轮廓会误伤对称白模）
     keys = sorted(names)
@@ -249,6 +275,19 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
             "n_fail": len(fails), "n_untested": len(untested), "n_na": len(na)}
 
 
+def apply_ambiguity(rep: dict, amb: dict) -> dict:
+    """把「同一视角多候选」记成 untested（不当 pass，也不猜）。"""
+    if not amb:
+        return rep
+    rep["ambiguous"] = amb
+    rep["checks"].append({"id": "C0", "level": "untested",
+                          "msg": f"视图歧义未定：{sorted(amb)}（改用 --map 点名，别靠文件名猜）"})
+    rep["n_untested"] = sum(1 for c in rep["checks"] if c["level"] == "untested")
+    rep["verdict"] = "FAIL" if rep["n_fail"] else "UNTESTED"
+    rep["ok"] = False
+    return rep
+
+
 def text(rep: dict) -> str:
     head = f"SELFCHECK {rep['verdict']} (fail {rep['n_fail']} / untested {rep['n_untested']})"
     lines = [head]
@@ -258,16 +297,26 @@ def text(rep: dict) -> str:
     return "\n".join(lines)
 
 
-def auto_views(shots: Path) -> dict:
-    """从目录名/文件名后缀认视角：`*_front.png`、`front.png`；side 归 right。"""
-    found = {}
+def _buckets(shots: Path) -> dict:
+    """扫描目录，按视角标签分桶（不做取舍）。"""
+    buckets: dict = {}
     for p in sorted(shots.glob("*.png")):
         stem = p.stem.lower()
         for tag in ("front", "back", "left", "right", "side", "q34"):
             if stem == tag or stem.endswith("_" + tag) or stem.endswith("-" + tag):
-                key = _ALIAS.get(tag, tag)
-                found.setdefault(key, p)
-    return found
+                buckets.setdefault(_ALIAS.get(tag, tag), []).append(p)
+    return buckets
+
+
+def ambiguous_views(shots: Path) -> dict:
+    """同一视角有多个候选 → 拒绝自动认（`x_diff_front.png` 会冒充 front，见 docs/1122）。"""
+    return {k: [p.name for p in v] for k, v in _buckets(shots).items() if len(v) > 1}
+
+
+def auto_views(shots: Path) -> dict:
+    """从目录认视角：`*_front.png`、`front.png`；side 归 right。
+    一个视角命中多张图时**不猜**，该视角留空（改 `--map` 点名）。"""
+    return {k: v[0] for k, v in _buckets(shots).items() if len(v) == 1}
 
 
 def main(argv=None) -> int:
@@ -282,6 +331,7 @@ def main(argv=None) -> int:
     ap.add_argument("--palette-min", type=float, default=PALETTE_WARN, help="色域 Jaccard 下限（默认 %.2f）" % PALETTE_WARN)
     a = ap.parse_args(argv)
 
+    amb = {}
     if a.map:
         paths = {}
         for item in a.map.split(","):
@@ -290,8 +340,13 @@ def main(argv=None) -> int:
                 return 2
             k, v = item.split("=", 1)
             paths[k.strip()] = Path(v.strip())
-    else:
-        paths = auto_views(Path(a.shots))
+        amb = {}
+    if not a.map:
+        shots = Path(a.shots)
+        paths = auto_views(shots)
+        amb = ambiguous_views(shots)
+        for k, v in amb.items():
+            print(f"视图歧义：{k} ← {v}（不猜；用 --map {k}=<文件名> 指定）")
         if not paths:
             print(f"INPUT_ERROR {a.shots} 下没认出任何视角 PNG")
             return 2
@@ -310,6 +365,7 @@ def main(argv=None) -> int:
             return 2
 
     rep = check(masks, rgbs, palette_min=a.palette_min)
+    apply_ambiguity(rep, amb)
     print(text(rep))
     if a.json:
         out = Path(a.json)
