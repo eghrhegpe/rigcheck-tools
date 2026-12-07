@@ -26,13 +26,15 @@ import json
 import math
 import os
 import sys
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import eyediag_core as core  # noqa: E402
 
 import bpy
 from mathutils import Quaternion, Vector
-from mathutils.kdtree import KDTree
+from mathutils.bvhtree import BVHTree
+from mathutils.kdtree import KDTree  # selftest 的最近点断言用
 from bpy_extras.object_utils import world_to_camera_view
 
 REV = "2026-12-07.1"
@@ -256,22 +258,35 @@ def main() -> int:
     cam, cd = _setup_cam(a.ortho, res, a.z)
     bpy.context.view_layer.update()
 
+    # 深度目标 = 除眼部件以外的**所有可见壳**（面级别），不是"名叫 head 的那件"：
+    # 这资产的眼像素长在内层脸壳（hair_long_L）上，只量 head 会量错对象。
     dg = bpy.context.evaluated_depsgraph_get()
-    hev = head.evaluated_get(dg)
-    hv = [hev.matrix_world @ v.co for v in hev.data.vertices]
-    kd = KDTree(len(hv))
-    for i, v in enumerate(hv):
-        kd.insert(v, i)
-    kd.balance()
+    verts, polys, owner = [], [], []
+    for o in bpy.data.objects:
+        if o.type != "MESH" or o in parts or o.hide_render:
+            continue
+        ev = o.evaluated_get(dg)
+        base = len(verts)
+        mw = ev.matrix_world
+        verts.extend(mw @ v.co for v in ev.data.vertices)
+        for poly in ev.data.polygons:
+            polys.append([base + i for i in poly.vertices])
+            owner.append(o.name)
+    bvh = BVHTree.FromPolygons(verts, polys, all_triangles=False) if polys else None
 
     readings = []
     for o in parts:
         nrm = _part_normal(o)
         mw = o.matrix_world
-        pts, gaps = [], []
+        pts, gaps, hits = [], [], {}
         for v in o.data.vertices:
             q = mw @ v.co
-            co, _, dist = kd.find(q)
+            if bvh is not None:
+                co, _, idx, dist = bvh.find_nearest(q)
+            else:
+                co, idx, dist = q, 0, 0.0
+            who = owner[idx] if owner else "?"
+            hits[who] = hits.get(who, 0) + 1
             g = _signed(nrm, q, co) * dist * 1000
             gaps.append(g)
             s = world_to_camera_view(bpy.context.scene, cam, q)
@@ -286,6 +301,7 @@ def main() -> int:
             "bone_move_mm": bmm, "bone_move_px": bpx,
             "shift_mm": smm,
             "connected": bool(arm.pose.bones[bone].bone.use_connect) if (arm and bone in arm.pose.bones) else None,
+            "hit": core.dominant_hit(hits),
             "pts": pts,
         })
 
@@ -299,6 +315,7 @@ def main() -> int:
             "head": head.name, "armature": arm.name if arm else None,
             "parts": len(parts), "pose_deg": a.pose_deg,
             "cam": {"ortho": a.ortho, "res": res, "z": a.z, "shift_mm": a.shift_mm},
+            "targets": len({n for n in owner}),
             "emerge_mm": emerged,
         },
         "readings": readings,
@@ -308,15 +325,29 @@ def main() -> int:
         _setup_light()
         sc = bpy.context.scene
         sc.render.engine = "BLENDER_EEVEE"
-        try:
+        if hasattr(sc, "eevee") and hasattr(sc.eevee, "taa_render_samples"):
             sc.eevee.taa_render_samples = 32
-        except AttributeError:
-            pass
         sc.render.resolution_x, sc.render.resolution_y = res
         sc.render.film_transparent = False
+        # 两版：base=无卡（供覆盖量做差），parts=卡按设定行程推出去
+        for o in parts:
+            o.hide_render = True
+        sc.render.filepath = str(Path(a.shot).with_name(Path(a.shot).stem + ".base.png"))
+        bpy.ops.render.render(write_still=True)
+        for o in parts:
+            o.hide_render = False
+            mw = o.matrix_world.copy()
+            mw.translation.y += a.shift_mm / 1000.0
+            o.matrix_world = mw
+        bpy.context.view_layer.update()
         sc.render.filepath = a.shot
         bpy.ops.render.render(write_still=True)
-        out["shot"] = a.shot
+        # 标注底图用**无卡版**：深度点是静止位置，叠在睁眼脸上才看得懂；
+        # 有卡版留给覆盖量做差（也留档，谁想看闭眼效果直接开它）。
+        base_path = str(Path(a.shot).with_name(Path(a.shot).stem + ".base.png"))
+        out["shot_base"] = base_path
+        out["shot"] = base_path          # draw 用无卡版
+        out["shot_parts"] = a.shot       # 有卡版（覆盖量做差 + 留档）
 
     if a.out:
         with open(a.out, "w", encoding="utf-8") as f:

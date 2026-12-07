@@ -97,6 +97,22 @@ def hull2d(points):
     return lo[:-1] + up[:-1]
 
 
+def cover_ratio(changed_px: int, hull_px: int) -> float:
+    """件投影框里"真的有卡"的像素占比；框退化（<1px）时回 0，不编数。"""
+    if hull_px <= 0:
+        return 0.0
+    return round(min(1.0, max(0.0, changed_px / hull_px)), 3)
+
+
+def dominant_hit(hit_counts) -> dict:
+    """深度最近面命中的壳分布 → {"对象": 占比}，只回前 3，供"到底谁在挡"用。"""
+    total = sum(hit_counts.values()) if hit_counts else 0
+    if not total:
+        return {}
+    top = sorted(hit_counts.items(), key=lambda kv: -kv[1])[:3]
+    return {k: round(v / total, 3) for k, v in top}
+
+
 REQUIRED_READING_KEYS = ("part", "faces", "verts", "gap_min", "gap_max", "gap_mean", "pts")
 
 

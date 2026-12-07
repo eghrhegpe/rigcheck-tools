@@ -38,6 +38,10 @@ TOOLS = {
         "digest": ("眼部诊断", "深度 min", "位移", "判读"), "entry": "eyediag",
         "purpose": "眼部闭合件诊断：件到头壳的有符号深度(mm)、骨通道实测位移(px)、出标注图（docs/842）",
     },
+    "eyediag_cover": {
+        "file": "eyediag_cover.py", "runner": "py", "digest": ("覆盖", "用法错误"), "entry": None,
+        "purpose": "覆盖量：件按行程露出来后投影框内真有卡的像素占比（PIL 两版差，docs/842）",
+    },
     "eyediag_draw": {
         "file": "eyediag_draw.py", "runner": "py", "digest": ("→ 诊断图",), "entry": None,
         "purpose": "eyediag 读数画成带描边/色标/数值的诊断图（PIL，跑在系统 python）",
@@ -433,6 +437,16 @@ TOOLS["fastast"] = {"file": "fastast.py", "runner": "module", "digest": None, "e
 TOOLS["skel_readout"] = {"file": "skeleton_readout.py", "runner": "blender_script",
                          "digest": ("SKEL ",), "entry": "skel",
                          "purpose": "骨骼读数：蒙皮骨 rest/逐件权重/镜像基线 → 可 diff 的 sidecar（改骨、挪权重在 JSON 里看得见）"}
+
+# ── 12-07：绑定后一键回归与出图底座（docs/1067 §绑定后）────────────────────
+# 两个都由绑定技能包直接点名（`python3 _rigcheck/postbind_suite.py` /
+# `papers/*` 里 `import shotlib`），不占 run.py 子命令；登记只为让
+# toollint 规则 17「新增未收编」归零，调用方式不变。
+TOOLS["postbind_suite"] = {"file": "postbind_suite.py", "runner": "py", "digest": None,
+                           "entry": None,
+                           "purpose": "绑定后「无脑跑一轮」总编排：9 阶段顺序与判词归属写死一次，致命 FAIL 退 1，出 suite.json/suite.md"}
+TOOLS["shotlib"] = {"file": "shotlib.py", "runner": None, "digest": None, "entry": None,
+                    "purpose": "Blender 侧出图公共底座（相机/清 basis/取景并集/剪影/拼图唯一实现），papers 三脚本共用"}
 
 
 def tool_file(name: str) -> str:

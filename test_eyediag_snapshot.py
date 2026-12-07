@@ -81,8 +81,11 @@ def main() -> int:
         g, n = grows[name], nrows[name]
         for key, tol in (("gap_min", TOL["gap_mm"]), ("gap_max", TOL["gap_mm"]),
                          ("gap_mean", TOL["gap_mm"]), ("shift_mm", TOL["shift_mm"]),
-                         ("bone_move_px", TOL["move_px"])):
+                         ("bone_move_px", TOL["move_px"]),
+                         ("cover", 0.02)):
             gv, nv = g.get(key), n.get(key)
+            if key == "cover" and (gv is None or nv is None):
+                continue   # 没渲图就没有覆盖量，跳过而不是判漂
             if gv is None or nv is None:
                 if gv != nv:
                     bad.append(f"{name}.{key}: {gv} → {nv}")

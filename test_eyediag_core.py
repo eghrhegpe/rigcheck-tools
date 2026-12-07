@@ -141,6 +141,26 @@ class TestSchema(unittest.TestCase):
         self.assertEqual(bad, [])
 
 
+class TestCoverAndHit(unittest.TestCase):
+    """P0 追加：覆盖量与"谁在挡"的纯函数（先红后绿，用来钉口径而不是钉实现）。"""
+
+    def test_cover_zero_hull(self):
+        self.assertEqual(core.cover_ratio(10, 0), 0.0)
+
+    def test_cover_clamped(self):
+        self.assertEqual(core.cover_ratio(50, 40), 1.0)
+        self.assertEqual(core.cover_ratio(10, 40), 0.25)
+
+    def test_dominant_hit_share(self):
+        d = core.dominant_hit({"head": 30, "hair_long_L": 60, "eye.L": 10})
+        self.assertEqual(list(d)[0], "hair_long_L")
+        self.assertAlmostEqual(d["hair_long_L"], 0.6, places=3)
+        self.assertEqual(len(d), 3)
+
+    def test_dominant_hit_empty(self):
+        self.assertEqual(core.dominant_hit({}), {})
+
+
 class TestHull(unittest.TestCase):
 
     def test_two_points_passthrough(self):

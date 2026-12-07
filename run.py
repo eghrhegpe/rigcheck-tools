@@ -3789,7 +3789,13 @@ def cmd_eyediag(a) -> int:
         print(f"× eyediag 未产出读数（rc={p.returncode}，{out} 缺失）", file=sys.stderr)
         return 2
     if a.sheet:
-        q = run_py("eyediag_draw", ["--json", str(out), "--shot", str(shot), "--out", str(a.sheet)],
+        base = Path(shot).with_name(Path(shot).stem + ".base.png")
+        if base.is_file():
+            c = run_py("eyediag_cover", ["--json", str(out), "--base", str(base), "--parts", str(shot)],
+                       verbose=a.verbose)
+            if c.returncode:
+                return min(c.returncode, 2)
+        q = run_py("eyediag_draw", ["--json", str(out), "--shot", str(base), "--out", str(a.sheet)],
                    verbose=a.verbose)
         if q.returncode:
             return min(q.returncode, 2)

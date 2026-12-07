@@ -103,6 +103,7 @@ def draw(json_path: str, shot_path: str, out_path: str, panel: int = 470) -> str
     line(f"头件 {data['stats']['head']} / 骨 {data['stats']['armature']} / 件 {data['stats']['parts']}",
          fs, gap=21)
 
+    line(f"状态：件按 +{cam.get('shift_mm')}mm 推出算覆盖；底图=无卡版", fs, col=(120, 60, 180), gap=21)
     line("深度色标（负=埋在脸壳内）", fb)
     bx, by, bw, bh = x0, y, 210, 13
     for i in range(bw):
@@ -119,6 +120,11 @@ def draw(json_path: str, shot_path: str, out_path: str, panel: int = 470) -> str
         line(f"{r['part']}: min {r['gap_min']} / max {r['gap_max']} / 均 {r['gap_mean']}", fs, gap=17)
         line(f"  骨 {r['bone']} 转 {data['stats']['pose_deg']}° → {r['bone_move_px']}px / "
              f"{r['bone_move_mm']}mm；推 {r.get('shift_mm')}mm；屏框 {mw:.0f}×{mh:.0f}px", fs, gap=18)
+        cov = r.get("cover")
+        hit = r.get("hit") or {}
+        top = next(iter(hit)) if hit else "—"
+        line(f"  可见变化 {cov if cov is not None else '—'}（{r.get('cover_px')}/{r.get('hull_px')}px）"
+             f"；最近面主要是 {top} {hit.get(top, '')}", fs, gap=18)
 
     fails = [c for c in data["codes"] if c["level"] == "FAIL"]
     warns = [c for c in data["codes"] if c["level"] != "FAIL"]
