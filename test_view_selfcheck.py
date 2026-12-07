@@ -152,11 +152,11 @@ def main():
     ok("偏色 C6 报红", c6["level"] == "fail", c6["msg"])
     warn_rep = V.check({k: V.load_mask(d1 / f"a_{k}.png") for k in ("front", "back")},
                        {k: np.asarray(Image.open(d1 / f"a_{k}.png").convert("RGB")) for k in ("front", "back")},
-                       palette_min=0.6)
+                       c6_de_warn=-1.0)
     c6w = [c for c in warn_rep["checks"] if c["id"] == "C6"][0]
-    ok("高阈值时 C6 warn", c6w["level"] == "warn", c6w["msg"])
-    ok("warn 不改 rc", V.main(["--shots", str(d1), "--palette-min", "0.6"]) == 0)
-    ok("strict 不翻描述性 C6 warn", V.main(["--shots", str(d1), "--palette-min", "0.6", "--strict"]) == 0)
+    ok("强制 warn 级（ΔE 阈值覆盖）", c6w["level"] == "warn", c6w["msg"])
+    ok("warn 不改 rc", V.main(["--shots", str(d1), "--c6-de-warn", "-1"]) == 0)
+    ok("strict 不翻描述性 C6 warn", V.main(["--shots", str(d1), "--c6-de-warn", "-1", "--strict"]) == 0)
     ok("strict 只翻结构性 warn 标记", c6w.get("escalate_under_strict") is False)
 
 
