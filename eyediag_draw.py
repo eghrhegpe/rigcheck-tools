@@ -71,7 +71,7 @@ def draw(json_path: str, shot_path: str, out_path: str, panel: int = 470) -> str
 
     f, fb, fs = _font(14), _font(16), _font(12)
     rs = data["readings"]
-    gaps = [p["gap_mm"] for r in rs for p in r["pts"]] or [-1.0, 1.0]
+    gaps = [p["gap_mm"] for r in rs for p in r["pts"] if p.get("gap_mm") is not None] or [-1.0, 1.0]
     lo, hi = min(gaps) - 0.3, max(gaps) + 0.3
     if hi - lo < 0.6:
         hi = lo + 0.6
@@ -82,6 +82,8 @@ def draw(json_path: str, shot_path: str, out_path: str, panel: int = 470) -> str
         if len(hull) >= 2:
             d.line(hull + [hull[0]], fill=(15, 15, 15), width=2)
         for p in r["pts"]:
+            if p.get("gap_mm") is None:
+                continue
             x, y = p["px"]
             c = _cmap(p["gap_mm"], lo, hi)
             d.ellipse([x - 2.4, y - 2.4, x + 2.4, y + 2.4], fill=c, outline=(35, 35, 35))
@@ -117,7 +119,7 @@ def draw(json_path: str, shot_path: str, out_path: str, panel: int = 470) -> str
     line("量值（同口径，mm / px）", fb)
     for r in rs:
         mw, mh = _coverage(r["pts"], None)
-        line(f"{r['part']}: min {r['gap_min']} / max {r['gap_max']} / 均 {r['gap_mean']}", fs, gap=17)
+        line(f"{r['part']}: min {r['gap_min']} / max {r['gap_max']} / 均 {r['gap_mean']}（None=没量到）", fs, gap=17)
         line(f"  骨 {r['bone']} 转 {data['stats']['pose_deg']}° → {r['bone_move_px']}px / "
              f"{r['bone_move_mm']}mm；推 {r.get('shift_mm')}mm；屏框 {mw:.0f}×{mh:.0f}px", fs, gap=18)
         cov = r.get("cover")

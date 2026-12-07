@@ -15,12 +15,27 @@ from __future__ import annotations
 # 判据阈值：改这里 = 改口径，必须同步 docs/842 与 test_eyediag_core.py 的注入矩阵。
 MIN_MOVE_PX = 0.5          # 骨旋转位移低于此 = 骨没在驱动
 MIN_SHIFT_MM = 0.5         # 骨平移低于此 = location 通道被锁（而旋转正常时）
-MIN_EMERGE_MM = 0.3        # gap_max + 设定行程 低于此 = 行程不够，露不出来
+MIN_EMERGE_MM = 0.3
+MAX_METHOD_DIFF_MM = 1.0   # 两法（最近面 vs 射线）允许的最大分歧
+MIN_RELIABLE_PCT = 0.8     # 一致顶点占比低于此，整件聚合值不可用        # gap_max + 设定行程 低于此 = 行程不够，露不出来
 
 LEVELS = ("FAIL", "WARN", "INFO")
 
 
-def signed_depth_mm(gap_mm: float, shift_mm: float | None) -> float:
+def signed_depth_mm(q, hit, nrm) -> float:
+    """点到最近面的有符号距离（mm）：正 = 沿件法线朝外，负 = 埋在壳内。
+
+    入参都是可做减法的三维点（Blender 的 Vector 或 (x,y,z) 都行）。
+    这是唯一的符号口径：翻转法线必须翻符号，平移两侧必须不变——
+    两条都由 test_eyediag_core 的 known-answer 用例钉住。
+    """
+    d = (q[0] - hit[0], q[1] - hit[1], q[2] - hit[2])
+    dist = (d[0] ** 2 + d[1] ** 2 + d[2] ** 2) ** 0.5
+    sign = 1.0 if (d[0] * nrm[0] + d[1] * nrm[1] + d[2] * nrm[2]) >= 0 else -1.0
+    return sign * dist * 1000.0
+
+
+def net_emerge_mm(gap_mm: float, shift_mm: float | None) -> float:
     """净露出量：静止深度（负=在内）+ 行程。"""
     return round(gap_mm + (shift_mm or 0.0), 3)
 
@@ -54,6 +69,20 @@ def classify(readings, pose_deg: float, shift_mm: float | None) -> dict:
                           "msg": f"{name} 骨 {r.get('bone')} 转得动（{move_px}px）但推不动"
                                  f"（{shift}mm，use_connect={r.get('connected')}）——location 通道被锁"})
 
+        rp = r.get("reliable_pct")
+        if rp is not None and rp < MIN_RELIABLE_PCT:
+            codes.append({"level": "WARN", "code": "DEPTH_LOW_RELIABILITY",
+                          "msg": f"{name}：两法一致的顶点只占 {rp:.0%}（< {MIN_RELIABLE_PCT:.0%}），"
+                                 f"整件深度只代表这一小撮顶点"})
+        rd = r.get("ray_diff_max")
+        if rd is not None and rd > MAX_METHOD_DIFF_MM:
+            codes.append({"level": "WARN", "code": "DEPTH_METHOD_DISAGREE",
+                          "msg": f"{name}：最近面与射线两法最大分歧 {rd}mm（> {MAX_METHOD_DIFF_MM}）"
+                                 f"——凹面/遮挡/法线翻转，读数先别信"})
+        if r.get("gap_max") is None:
+            codes.append({"level": "FAIL", "code": "DEPTH_UNAVAILABLE",
+                          "msg": f"{name}：没拿到深度（无目标壳或 BVH 构建失败）——不要当成 0mm 通过"})
+
         gap_max = r.get("gap_max")
         channel_ok = (r.get("bone") is not None and move_px is not None
                       and move_px >= MIN_MOVE_PX and shift is not None
@@ -62,7 +91,7 @@ def classify(readings, pose_deg: float, shift_mm: float | None) -> dict:
             codes.append({"level": "INFO", "code": "PART_BURIED_REST",
                           "msg": f"{name} 静止全在脸壳内（max {gap_max}mm）——靠骨前移露出，属设计"})
             if shift is not None:
-                net = signed_depth_mm(gap_max, shift)
+                net = net_emerge_mm(gap_max, shift)
                 emerge[name] = net
                 # 只在骨通道健康时判行程：推不动/没骨时"行程不够"是同一症状的复述，
                 # 会把根因埋在第二条码后面（注入测试就是这么抓到的）。

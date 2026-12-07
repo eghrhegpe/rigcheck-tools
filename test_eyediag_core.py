@@ -108,6 +108,62 @@ class TestClassify(unittest.TestCase):
         self.assertAlmostEqual(cls["emerge"]["eyelid_L"], 2.9, places=2)
 
 
+class TestKnownAnswer(unittest.TestCase):
+    """防幻觉的底线：几何有解析解时，工具必须给出解析答案。
+
+    这些用例不碰 Blender、不碰资产——平面 + 已知偏移就是标准答案。
+    只要符号/缩放/单位写错一处，这里立刻红。
+    """
+
+    def test_plane_exact(self):
+        # 平面 y=0，点在 y=-0.002，法线 +Y → -2.0mm（精确，不是"约等于"）
+        self.assertAlmostEqual(core.signed_depth_mm((0, -0.002, 0), (0, 0, 0), (0, 1, 0)),
+                               -2.0, places=6)
+
+    def test_plane_outside(self):
+        self.assertAlmostEqual(core.signed_depth_mm((0, 0.0015, 0), (0, 0, 0), (0, 1, 0)),
+                               1.5, places=6)
+
+    def test_normal_flip_flips_sign(self):
+        q, hit = (0, -0.002, 0), (0, 0, 0)
+        self.assertEqual(core.signed_depth_mm(q, hit, (0, 1, 0)),
+                         -core.signed_depth_mm(q, hit, (0, -1, 0)))
+
+    def test_translation_invariance(self):
+        # 点和面同时平移，深度必须不变（单位/坐标口径没混）
+        a = core.signed_depth_mm((0.1, -0.002, 0.7), (0.1, 0, 0.7), (0, 1, 0))
+        b = core.signed_depth_mm((0, -0.002, 0), (0, 0, 0), (0, 1, 0))
+        self.assertAlmostEqual(a, b, places=6)
+
+    def test_unit_is_mm(self):
+        # 1mm 偏移必须读 1.0，不能读 0.001（米/毫米混了就是这个量级）
+        self.assertAlmostEqual(core.signed_depth_mm((0, -0.001, 0), (0, 0, 0), (0, 1, 0)),
+                               -1.0, places=6)
+
+    def test_method_disagreement_warns(self):
+        r = _reading(ray_diff_max=1.6)
+        cls = core.classify([r], 20.0, 4.5)
+        self.assertIn("DEPTH_METHOD_DISAGREE", _codes(cls))
+
+    def test_method_agreement_quiet(self):
+        r = _reading(ray_diff_max=0.4)
+        cls = core.classify([r], 20.0, 4.5)
+        self.assertNotIn("DEPTH_METHOD_DISAGREE", _codes(cls))
+
+    def test_low_reliability_warns(self):
+        cls = core.classify([_reading(reliable_pct=0.35)], 20.0, 4.5)
+        self.assertIn("DEPTH_LOW_RELIABILITY", _codes(cls))
+
+    def test_reliability_quiet_when_high(self):
+        cls = core.classify([_reading(reliable_pct=0.95)], 20.0, 4.5)
+        self.assertNotIn("DEPTH_LOW_RELIABILITY", _codes(cls))
+
+    def test_depth_unavailable_is_fail(self):
+        r = _reading(gap_min=None, gap_max=None, gap_mean=None)
+        cls = core.classify([r], 20.0, 4.5)
+        self.assertEqual(_fails(cls), ["DEPTH_UNAVAILABLE"])
+
+
 class TestSchema(unittest.TestCase):
 
     def _payload(self):

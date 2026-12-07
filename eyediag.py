@@ -279,16 +279,43 @@ def main() -> int:
         nrm = _part_normal(o)
         mw = o.matrix_world
         pts, gaps, hits = [], [], {}
+        ray_diffs, reliable = [], []
         for v in o.data.vertices:
             q = mw @ v.co
-            if bvh is not None:
-                co, _, idx, dist = bvh.find_nearest(q)
+            if bvh is None:            # 没有目标壳就没有深度：不编 0，留给判据报 DEPTH_UNAVAILABLE
+                s2 = world_to_camera_view(bpy.context.scene, cam, q)
+                pts.append({"gap_mm": None, "px": [round(s2.x * res[0], 1), round((1 - s2.y) * res[1], 1)]})
+                continue
+            # 主口径 = 射线：从件后方 10mm 沿法线正射，第一个命中面就是"正前方挡住它的壳"。
+            # 为什么不用最近面当主口径：卡片夹在内层脸壳与外层之间时，最近面可能是身后那层，
+            # 会把"已经突出去"读成"还埋着"（本件实测两法最大分歧 4mm）。
+            front = q - nrm * 0.01
+            hit_f, _nf, i_f, t_f = bvh.ray_cast(front, nrm, 0.05)
+            if hit_f is not None:
+                g = (t_f - 0.01) * 1000.0
+                who = owner[i_f] if owner else "?"
             else:
-                co, idx, dist = q, 0, 0.0
-            who = owner[idx] if owner else "?"
+                back = q + nrm * 0.01
+                hit_b, _nb, i_b, t_b = bvh.ray_cast(back, -nrm, 0.05)
+                if hit_b is not None:
+                    g = -(t_b - 0.01) * 1000.0
+                    who = owner[i_b] if owner else "?"
+                else:
+                    g = None
+                    who = "?"
+            if g is None:
+                s2 = world_to_camera_view(bpy.context.scene, cam, q)
+                pts.append({"gap_mm": None, "px": [round(s2.x * res[0], 1), round((1 - s2.y) * res[1], 1)]})
+                continue
             hits[who] = hits.get(who, 0) + 1
-            g = _signed(nrm, q, co) * dist * 1000
             gaps.append(g)
+            co, _, idx, dist = bvh.find_nearest(q)
+            d_gap = abs(core.signed_depth_mm(q, co, nrm) - g)
+            ray_diffs.append(d_gap)
+            # 两法一致的顶点才进聚合：分歧 >1mm 的顶点是"凹面/双层壳/法线打架"，
+            # 把它们平均进 min/max 等于用平均值掩盖矛盾（这正是防幻觉要挡的）。
+            if d_gap <= core.MAX_METHOD_DIFF_MM:
+                reliable.append(g)
             s = world_to_camera_view(bpy.context.scene, cam, q)
             pts.append({"gap_mm": round(g, 2), "px": [round(s.x * res[0], 1), round((1 - s.y) * res[1], 1)]})
         bone = _part_bone(o, arm)
@@ -296,12 +323,15 @@ def main() -> int:
         smm = _bone_shift(o, arm, bone, a.shift_mm)
         readings.append({
             "part": o.name, "bone": bone, "faces": len(o.data.polygons), "verts": len(pts),
-            "gap_min": round(min(gaps), 2), "gap_max": round(max(gaps), 2),
-            "gap_mean": round(sum(gaps) / len(gaps), 2),
+            "gap_min": round(min(reliable), 2) if reliable else None,
+            "gap_max": round(max(reliable), 2) if reliable else None,
+            "gap_mean": round(sum(reliable) / len(reliable), 2) if reliable else None,
+            "reliable_pct": round(len(reliable) / len(pts), 3) if pts else 0.0,
             "bone_move_mm": bmm, "bone_move_px": bpx,
             "shift_mm": smm,
             "connected": bool(arm.pose.bones[bone].bone.use_connect) if (arm and bone in arm.pose.bones) else None,
             "hit": core.dominant_hit(hits),
+            "ray_diff_max": round(max(ray_diffs), 2) if ray_diffs else None,
             "pts": pts,
         })
 
