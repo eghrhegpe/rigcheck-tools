@@ -1,0 +1,86 @@
+# -*- coding: utf-8 -*-
+"""response_core.py — `response_probe` 的纯判据（无 bpy，单测钉住）。
+
+为什么单独拆出来：`response_probe.py` 一进来就 import bpy，系统 python 导不进去，
+判据就没法钉住。这里只放"给定数字该不该报"的规则。
+"""
+import numpy as np
+
+REGION = {
+    "head": ("spine.005", "spine.006"),
+    "arm": ("shoulder", "upper_arm", "forearm", "hand", "palm", "thumb",
+            "f_index", "f_middle", "f_ring", "f_pinky"),
+    "leg": ("thigh", "shin", "foot", "toe", "pelvis"),
+    "spine": ("spine.001", "spine.002", "spine.003", "spine.004", "breast"),
+}
+ARM_LIKE = ("arm", "hand", "palm", "thumb", "forearm")
+
+
+def seg_dist(p, a, b):
+    """点到线段距离（p/a/b 都是 3 维）。"""
+    ab = b - a
+    den = float(ab @ ab)
+    t = 0.0 if den < 1e-12 else max(0.0, min(1.0, float((p - a) @ ab) / den))
+    return float(np.linalg.norm(p - (a + ab * t)))
+
+
+def anchors(means, k):
+    """{骨: 均值距离} → 最近骨候选（≤ k × 最小距离）。
+
+    壳类件离体内骨本来就远（芦花外套到上臂 135mm、裙摆到小腿 108mm），
+    用绝对半径会把它们全漏掉，所以按"相对最近"取候选。
+    """
+    if not means:
+        return []
+    lo = min(means.values())
+    return sorted(b for b, d in means.items() if d <= lo * k)
+
+
+def region_of(bone):
+    """骨名 → 身体区（head/arm/leg/spine）。比"距离"更抗壳类件的厚度。"""
+    tail = bone.split("DEF-")[-1]
+    core = tail.lstrip("_").split(".")[0].split("_")[0]
+    for reg, keys in REGION.items():
+        if core in keys or any(k in bone for k in keys):
+            return reg
+    return "?"
+
+
+def owner_off(dominant, anchor_list, means=None, ratio=3.0):
+    """主导骨不在最近骨候选里、且跨了身体区（或距离远超最近）→ 挂到了够不着的骨。
+
+    只按候选集会误报长裙：裙摆主导骨是 `thigh`、最近骨是 `shin`（同属 leg 区，正常）。
+    芦花外套则是 head 区（spine.006）主导、最近骨在 arm 区 —— 跨区才是真错绑。
+    """
+    if dominant in anchor_list:
+        return False
+    regs = {region_of(b) for b in anchor_list}
+    if anchor_list and region_of(dominant) not in regs:
+        return True                      # 跨身体区 → 直接判错绑（外套挂头骨）
+    if means is None or not means:
+        return False                     # 同区又没距离 → 不报（避免长裙这类噪声）
+    lo = min(means.values())
+    return means.get(dominant, 1e9) > lo * ratio
+
+
+def rigid(r, rmin):
+    """名义上挂在这根骨、实际几乎不动。"""
+    return r < rmin
+
+
+def class_hint(part, anchor_bone):
+    """最近骨是手臂链、件名却不是 arm/hand → 多半是袖子/外套，白名单里必须有手臂骨。"""
+    if not anchor_bone:
+        return False
+    a0 = anchor_bone.lower()
+    return any(k in a0 for k in ARM_LIKE) and not any(k in part.lower() for k in ARM_LIKE)
+
+
+def arc_mm(bone_len, deg):
+    """骨末端转过 deg 度的弦长（mm）。"""
+    return 2.0 * np.sin(np.radians(deg) / 2.0) * bone_len * 1000.0
+
+
+def response_r(p95_mm, bone_len, deg):
+    arc = arc_mm(bone_len, deg)
+    return (p95_mm / arc) if arc > 0 else 0.0
