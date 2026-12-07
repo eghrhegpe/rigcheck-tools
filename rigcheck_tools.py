@@ -98,6 +98,11 @@ TOOLS = {
         "file": "misbind_audit.py", "runner": "blender_file", "digest": ("MISBOUND", "max_dist"),
         "entry": "audit", "purpose": "错绑体检：顶点离主导骨超阈",
     },
+    "leak_preview": {
+        "file": "leak_preview.py", "runner": "blender_file", "digest": ("LEAK tol=", "PREVIEW"),
+        "entry": None,
+        "purpose": "修权重前的可视化预览：红=将被收走的越区顶点，绿=收回最近躯干/颈骨后（只读不写盘，docs/1106）",
+    },
     "response_probe": {
         "file": "response_probe.py", "runner": "blender_file",
         "digest": ("RESPONSE", "OWNER_OFF", "CLASS_HINT"),
