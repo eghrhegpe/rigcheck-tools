@@ -85,6 +85,11 @@ TOOLS = {
         "file": "misbind_audit.py", "runner": "blender_file", "digest": ("MISBOUND", "max_dist"),
         "entry": "audit", "purpose": "错绑体检：顶点离主导骨超阈",
     },
+    "response_probe": {
+        "file": "response_probe.py", "runner": "blender_file",
+        "digest": ("RESPONSE", "OWNER_OFF", "CLASS_HINT"),
+        "entry": "response", "purpose": "件×骨召回体检：转这根骨，这件动没动（docs/1067 §六点十二）",
+    },
     "deform_controls_sweep": {
         "file": "deform_controls_sweep.py", "runner": "blender_file",
         "digest": ("CONTROLS_SWEEP", " via "),
@@ -412,6 +417,8 @@ TOOLS["gate_snap"] = {"file": "gate_snap.py", "runner": "py", "digest": None, "e
                       "purpose": "闸门对拍：拍输出快照 / 改完逐字比（耗时与绝对路径归一化，判据文本一字不动）"}
 TOOLS["gate_cache"] = {"file": "gate_cache.py", "runner": "module", "digest": None, "entry": None,
                        "purpose": "判词缓存：六仓 (HEAD,status) 指纹一致就复用上次输出（按闸门收窄到它真读的仓）"}
+TOOLS["fsmemo"] = {"file": "fsmemo.py", "runner": "module", "digest": None, "entry": None,
+                   "purpose": "进程内目录快照：一次体检里目录只 scandir 一遍，写/删/改名即整表失效（doctor 专用）"}
 TOOLS["fastast"] = {"file": "fastast.py", "runner": "module", "digest": None, "entry": None,
                     "purpose": "AST 复用：按内容 sha 一只文件只 parse 一次、一棵树只 walk 一次（6 条 AST 规则共用）"}
 TOOLS["skel_readout"] = {"file": "skeleton_readout.py", "runner": "blender_script",

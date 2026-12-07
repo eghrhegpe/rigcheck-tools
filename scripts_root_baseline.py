@@ -104,6 +104,8 @@ FROZEN = frozenset(
     "manifest",
     "mesh_render",
     "misbind_audit",
+    "response_core",        # 2026-12-07 本线新件：response_probe 的纯判据（无 bpy，单测钉住）
+    "response_probe",       # 2026-12-07 本线新件：件×骨召回体检（TOOLS 已登记，entry=response）
     "new_asset",
     "nla_diag",
     "normalize_asset_paths",
