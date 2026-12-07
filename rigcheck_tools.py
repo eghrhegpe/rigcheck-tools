@@ -122,6 +122,11 @@ TOOLS = {
         "entry": None,
         "purpose": "壳级配法判定树 v2：MERGE/REPACK_UV/FLAT/GROUP，阈值可调，不按绝对开边判修（docs/1120）",
     },
+    "fix_tiny_islands": {
+        "file": "fix_tiny_islands.py", "runner": "blender_file", "digest": ("FIX", "__FIX_RC__"),
+        "entry": None,
+        "purpose": "一次性修复：单面碎屑岛 + 零面积面（FACES 删除、不并点、不并距离），另存不覆盖源件（docs/1128）",
+    },
     "asset_contract": {
         "file": "asset_contract.py", "runner": "blender_file", "digest": ("CONTRACT", "FAIL"),
         "entry": None,
