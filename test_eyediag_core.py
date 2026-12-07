@@ -150,6 +150,24 @@ class TestKnownAnswer(unittest.TestCase):
         cls = core.classify([r], 20.0, 4.5)
         self.assertNotIn("DEPTH_METHOD_DISAGREE", _codes(cls))
 
+    def test_onset_first_crossing(self):
+        sweep = [{"offset_mm": -3.0, "cover": 0.0}, {"offset_mm": 0.0, "cover": 0.02},
+                 {"offset_mm": 1.5, "cover": 0.08}, {"offset_mm": 3.0, "cover": 0.31}]
+        self.assertEqual(core.onset_offset(sweep, 0.05), 1.5)
+
+    def test_onset_out_of_order(self):
+        sweep = [{"offset_mm": 3.0, "cover": 0.31}, {"offset_mm": 1.5, "cover": 0.08}]
+        self.assertEqual(core.onset_offset(sweep, 0.05), 1.5)
+
+    def test_onset_none(self):
+        sweep = [{"offset_mm": 6.0, "cover": 0.01}]
+        self.assertIsNone(core.onset_offset(sweep, 0.05))
+
+    def test_sweep_no_onset_is_fail(self):
+        r = _reading(sweep=[{"offset_mm": 0.0, "cover": 0.0}, {"offset_mm": 6.0, "cover": 0.01}])
+        cls = core.classify([r], 20.0, 4.5)
+        self.assertIn("SWEEP_NO_ONSET", _fails(cls))
+
     def test_low_reliability_warns(self):
         cls = core.classify([_reading(reliable_pct=0.35)], 20.0, 4.5)
         self.assertIn("DEPTH_LOW_RELIABILITY", _codes(cls))

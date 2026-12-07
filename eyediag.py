@@ -54,6 +54,8 @@ def _args() -> argparse.Namespace:
     ap.add_argument("--ortho", type=float, default=0.28, help="正交相机 ortho_scale")
     ap.add_argument("--res", default="900x700", help="WxH")
     ap.add_argument("--z", type=float, default=0.895, help="相机注视高度（正面视图中心 z）")
+    ap.add_argument("--sweep", default="-3,-1.5,0,1.5,3,4.5,6",
+                    help="逐档行程渲染（mm，逗号分隔）；只影响出图与覆盖曲线，不改读数")
     ap.add_argument("--selftest", action="store_true", help="不起场景，只跑几何口径断言")
     return ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
 
@@ -371,14 +373,39 @@ def main() -> int:
             o.hide_render = True
         sc.render.filepath = str(_base_path(a.shot))
         bpy.ops.render.render(write_still=True)
+        orig = {}
         for o in parts:
             o.hide_render = False
-            mw = o.matrix_world.copy()
+            orig[o.name] = o.matrix_world.copy()
+        for o in parts:
+            mw = orig[o.name].copy()
             mw.translation.y += a.shift_mm / 1000.0
             o.matrix_world = mw
         bpy.context.view_layer.update()
         sc.render.filepath = a.shot
         bpy.ops.render.render(write_still=True)
+
+        # 逐档 sweep：同一套光/相机，只改行程。覆盖量由 eyediag_cover 逐档做差，
+        # 结果回写 readings[].sweep；"起效行程"就取曲线第一次越过阈值的档位。
+        sweep_files = {}
+        offsets = [float(x) for x in a.sweep.split(",") if x.strip()]
+        # sweep 只为求曲线形状，分辨率减半即可：覆盖率是比例，几何同口径；
+        # 全分辨率 8 张在本机要 ~5 分钟（软件 GL），减半后 ~1 分半。
+        sweep_res = [max(2, res[0] // 2), max(2, res[1] // 2)]
+        sc.render.resolution_x, sc.render.resolution_y = sweep_res
+        for off in offsets:
+            for o in parts:
+                mw = orig[o.name].copy()
+                mw.translation.y += off / 1000.0
+                o.matrix_world = mw
+            bpy.context.view_layer.update()
+            f = str(Path(a.shot).with_name(f"{Path(_base_path(a.shot)).stem}.sweep.{off:g}.png"))
+            sc.render.filepath = f
+            bpy.ops.render.render(write_still=True)
+            sweep_files[f"{off:g}"] = f
+        out["sweep_files"] = sweep_files
+        out["sweep_res"] = sweep_res
+        sc.render.resolution_x, sc.render.resolution_y = res
         # 标注底图用**无卡版**：深度点是静止位置，叠在睁眼脸上才看得懂；
         # 有卡版留给覆盖量做差（也留档，谁想看闭眼效果直接开它）。
         base_path = _base_path(a.shot)

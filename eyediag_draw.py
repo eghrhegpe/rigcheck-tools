@@ -71,8 +71,8 @@ def draw(json_path: str, shot_path: str, out_path: str, panel: int = 470) -> str
 
     f, fb, fs = _font(14), _font(16), _font(12)
     rs = data["readings"]
-    gaps = [p["gap_mm"] for r in rs for p in r["pts"] if p.get("gap_mm") is not None] or [-1.0, 1.0]
-    lo, hi = min(gaps) - 0.3, max(gaps) + 0.3
+    agg = [v for r in rs for v in (r.get("gap_min"), r.get("gap_max")) if v is not None]
+    lo, hi = (min(agg) - 0.3, max(agg) + 0.3) if agg else (-1.0, 1.0)
     if hi - lo < 0.6:
         hi = lo + 0.6
 
@@ -130,15 +130,44 @@ def draw(json_path: str, shot_path: str, out_path: str, panel: int = 470) -> str
 
     fails = [c for c in data["codes"] if c["level"] == "FAIL"]
     warns = [c for c in data["codes"] if c["level"] != "FAIL"]
+    def wrap(txt, width=33):
+        out, cur = [], ""
+        for ch in txt:
+            if len(cur) >= width:
+                out.append(cur)
+                cur = ""
+            cur += ch
+        if cur:
+            out.append(cur)
+        return out
+
     if fails:
         line("红字=缺陷项（读数判，不替代目视）", fb, col=(190, 30, 30))
         for c in fails:
-            line(f"{c['code']}: {c['msg']}", fs, col=(190, 30, 30), gap=17)
+            for j, seg in enumerate(wrap(f"{c['code']}: {c['msg']}")):
+                line(seg, fs, col=(190, 30, 30), gap=16)
     if warns:
         line("黄字=提示项", fb, col=(165, 120, 20))
         for c in warns:
-            line(f"{c['code']}: {c['msg']}", fs, col=(165, 120, 20), gap=17)
+            for seg in wrap(f"{c['code']}: {c['msg']}"):
+                line(seg, fs, col=(165, 120, 20), gap=16)
 
+    sweeps = [r for r in rs if r.get("sweep")]
+    if sweeps:
+        line("起效行程曲线（覆盖 vs 行程）", fb)
+        r = sweeps[0]                    # 拿左眼当代表，右眼数值已在上面逐件列出
+        line(f"{r['part']} 起效 {r.get('onset_mm')}mm（其余件见上列）", fs, gap=15)
+        bw, bh2 = 118, 7
+        for pt in r["sweep"]:
+            x = x0 + 34
+            wpx = int(round(bw * (pt["cover"] or 0)))
+            col = (0, 160, 90) if (pt["cover"] or 0) >= 0.05 else (185, 185, 185)
+            d.text((x0, y - 1), f"{pt['offset_mm']:g}", font=fs, fill=(60, 60, 60))
+            d.rectangle([x, y, x + bw, y + bh2], outline=(205, 205, 205))
+            d.rectangle([x, y, x + wpx, y + bh2], fill=col)
+            d.text((x + bw + 6, y - 2), f"{pt['cover']:.2f}", font=fs, fill=(80, 80, 80))
+            y += bh2 + 9
+        y += 2
     line(f"判读 {data['verdict']}", fb)
     y += 4
     line("待人工三态判定（只列现象，不下结论）", fb)

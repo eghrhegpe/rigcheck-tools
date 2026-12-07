@@ -23,10 +23,53 @@ import rigcheck_util  # noqa: E402
 
 rigcheck_util.ensure_utf8_stdio()
 from eyediag_core import cover_ratio, hull2d  # noqa: E402
+from eyediag_core import classify as core_classify  # noqa: E402
 
 from PIL import Image, ImageChops, ImageDraw
 
 DIFF_THRESHOLD = 6   # 0-255；低于此视为同一像素（渲染噪点/AA）
+
+
+def _cover_in_hull(diff_img, hull, size, diff_threshold: int) -> tuple[int, int]:
+    mask = Image.new("L", size, 0)
+    ImageDraw.Draw(mask).polygon(hull, fill=255)
+    inter = ImageChops.multiply(diff_img, mask)
+    return sum(1 for v in mask.getdata() if v), sum(1 for v in inter.getdata() if v)
+
+
+def sweep_series(base_png: str, sweep_files: dict, readings, hull_scale=(1.0, 1.0),
+                 diff_threshold: int = DIFF_THRESHOLD) -> dict:
+    """逐档覆盖曲线：{件名: [{offset_mm, cover, cover_px, hull_px}]}。
+
+    sweep 图是半分辨率的，所以**把底图缩到 sweep 尺寸**再比（不是把 sweep 放大）：
+    放大只会让边缘插值出假差异，而且坐标系一歪，凸包就对不上。
+    """
+    base = Image.open(base_png).convert("RGB")
+    first = next(iter(sorted(sweep_files.items(), key=lambda kv: float(kv[0]))), None)
+    if first is None:
+        return {}
+    ref_size = Image.open(first[1]).convert("RGB").size
+    if base.size != ref_size:
+        base = base.resize(ref_size, Image.BILINEAR)
+    out = {}
+    for r in readings:
+        hull = hull2d([(p["px"][0] * hull_scale[0], p["px"][1] * hull_scale[1])
+                       for p in r.get("pts") or []])
+        if len(hull) < 3:
+            continue
+        series = []
+        for off, path in sorted(sweep_files.items(), key=lambda kv: float(kv[0])):
+            b = Image.open(path).convert("RGB")
+            if b.size != base.size:
+                b = b.resize(base.size, Image.BILINEAR)
+            diff = ImageChops.difference(base, b).convert("L").point(
+                lambda v: 255 if v > diff_threshold else 0)
+            hull_px, cov_px = _cover_in_hull(diff, hull, base.size, diff_threshold)
+            series.append({"offset_mm": float(off), "cover": cover_ratio(cov_px, hull_px),
+                           "cover_px": cov_px, "hull_px": hull_px})
+        if series:
+            out[r["part"]] = series
+    return out
 
 
 def compute(json_path: str, base_png: str, parts_png: str, diff_threshold: int = DIFF_THRESHOLD) -> dict:
@@ -75,6 +118,23 @@ def main() -> int:
         print(f"× 两版尺寸不一致：base{b.size} parts{c.size}", file=sys.stderr)
         return 2
     res = compute(a.json, a.base, a.parts, a.diff)
+    data = json.loads(Path(a.json).read_text(encoding="utf-8"))
+    sweep_files = data.get("sweep_files") or {}
+    if sweep_files:
+        sw = data.get("sweep_res") or data["stats"]["cam"]["res"]
+        scale = (sw[0] / data["stats"]["cam"]["res"][0], sw[1] / data["stats"]["cam"]["res"][1])
+        series = sweep_series(a.base, sweep_files, data.get("readings") or [], scale, a.diff)
+        for r in data.get("readings") or []:
+            if r["part"] in series:
+                r["sweep"] = series[r["part"]]
+        # sweep 是渲染后才有的事实，判据要在这里重算一遍（否则 verdict 看不到曲线）
+        cls = core_classify(data["readings"], data["stats"].get("pose_deg", 20.0),
+                            data["stats"]["cam"].get("shift_mm"))
+        data["ok"], data["verdict"], data["codes"] = cls["ok"], cls["verdict"], cls["codes"]
+        Path(a.json).write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        for part, s in series.items():
+            on = next((x["offset_mm"] for x in s if x["cover"] >= 0.05), None)
+            print(f"  {part}: 起效 {on}mm（" + " ".join(f"{x['offset_mm']:g}→{x['cover']}" for x in s) + "）")
     for part, v in res.items():
         print(f"  {part}: 覆盖 {v['cover']}（{v['cover_px']}/{v['hull_px']}px）")
     if not res:

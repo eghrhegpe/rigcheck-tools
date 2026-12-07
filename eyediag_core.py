@@ -17,7 +17,8 @@ MIN_MOVE_PX = 0.5          # 骨旋转位移低于此 = 骨没在驱动
 MIN_SHIFT_MM = 0.5         # 骨平移低于此 = location 通道被锁（而旋转正常时）
 MIN_EMERGE_MM = 0.3
 MAX_METHOD_DIFF_MM = 1.0   # 两法（最近面 vs 射线）允许的最大分歧
-MIN_RELIABLE_PCT = 0.8     # 一致顶点占比低于此，整件聚合值不可用        # gap_max + 设定行程 低于此 = 行程不够，露不出来
+MIN_RELIABLE_PCT = 0.8
+SWEEP_MIN_COVER = 0.05     # 起效判定：该档覆盖达到 5% 变化即视为"画面上开始看得到"     # 一致顶点占比低于此，整件聚合值不可用        # gap_max + 设定行程 低于此 = 行程不够，露不出来
 
 LEVELS = ("FAIL", "WARN", "INFO")
 
@@ -74,6 +75,13 @@ def classify(readings, pose_deg: float, shift_mm: float | None) -> dict:
             codes.append({"level": "WARN", "code": "DEPTH_LOW_RELIABILITY",
                           "msg": f"{name}：两法一致的顶点只占 {rp:.0%}（< {MIN_RELIABLE_PCT:.0%}），"
                                  f"整件深度只代表这一小撮顶点"})
+        if r.get("sweep"):
+            on = onset_offset(r["sweep"], SWEEP_MIN_COVER)
+            r["onset_mm"] = on
+            if on is None:
+                codes.append({"level": "FAIL", "code": "SWEEP_NO_ONSET",
+                              "msg": f"{name}：{len(r['sweep'])} 档渲染都没到 {SWEEP_MIN_COVER:.0%} 变化——"
+                                     f"推得再远画面也不变，别当它盖上了"})
         rd = r.get("ray_diff_max")
         if rd is not None and rd > MAX_METHOD_DIFF_MM:
             codes.append({"level": "WARN", "code": "DEPTH_METHOD_DISAGREE",
@@ -131,6 +139,18 @@ def cover_ratio(changed_px: int, hull_px: int) -> float:
     if hull_px <= 0:
         return 0.0
     return round(min(1.0, max(0.0, changed_px / hull_px)), 3)
+
+
+def onset_offset(sweep, min_cover: float = 0.05):
+    """逐档覆盖曲线 → 起效行程：第一个 cover >= min_cover 的档位；都不达标回 None。
+
+    sweep 形如 [{"offset_mm": -3.0, "cover": 0.0}, ...]，按 offset 升序也要能容忍乱序。
+    """
+    usable = [s for s in (sweep or []) if s.get("cover") is not None]
+    for s in sorted(usable, key=lambda x: x["offset_mm"]):
+        if s["cover"] >= min_cover:
+            return s["offset_mm"]
+    return None
 
 
 def dominant_hit(hit_counts) -> dict:
