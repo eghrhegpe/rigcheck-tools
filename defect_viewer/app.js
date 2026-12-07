@@ -841,9 +841,9 @@ function assetVisual(a) {
   const cover = renderOf(a, RENDER_ROLE.cover);
   if (cover) return imgTag(cover, a.dir + ' 3D 分色正面');
   if (a.art) return `<img src="${a.art}" alt="${esc(a.dir)}" onerror="this.style.display='none'">`;
-  const tok = (a.asset_id || '').split('_')[0];
-  const shot = (stat?.shots_dirs || []).find(s => s.includes(tok) || s.includes((a.dir || '').split('-').pop()));
-  return shot ? `<img src="/_rigcheck/reports/${shot}/${shot.replace(/^shots_/, '')}_grid.png" alt="${esc(a.dir)}" onerror="this.style.display='none'">` : '';
+  // 缩略图 URL 由 /api/status 的 a.thumb 给出（服务端只认真存在的那张）；
+  // 以前这里硬拼 shots/<stem>_grid.png，文件不在就 404 再被 onerror 藏掉（docs/1110 遗留）。
+  return a.thumb ? `<img src="${a.thumb}" alt="${esc(a.dir)}" onerror="this.style.display='none'">` : '';
 }
 function ledTab(sec) {
   ledSec = sec;
@@ -1901,8 +1901,6 @@ if (apiOK) {
       const meta = `${a.tri ? a.tri.toLocaleString()+' tri' : ''}${a.joints ? ' · '+a.joints+' joints' : ''}\n${glb}${a.known_limits_n ? ' · known_limits ' + a.known_limits_n : ''}`;
       const acts = (a.actions || []).join('\n');
       const hit = matchAssetDefect(a, 'defect_');
-      const tok = (a.asset_id || '').split('_')[0];      // congyu_tripo → congyu
-      const shot = (stat.shots_dirs || []).find(s => s.includes(tok) || s.includes((a.dir || '').split('-').pop()));
       const ds = a.deform_summary;
       const gateTag = ds ? ` / gate <b>${a.gate_mm ?? '?'}</b>mm` : '';
       const ov = deformOver(ds);
@@ -1956,7 +1954,7 @@ if (apiOK) {
                title="${a.art_reg ? '基准立绘（已登记 refs.character_art）' : '三视图目录启发式找到的立绘（未登记，可在「进门分析」登记）'} · 点开参考图页"
                data-refimg="${esc(a.dir)}"
                onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph',textContent:'立绘文件丢失'}))">`
-          : shot ? `<img src="/_rigcheck/reports/${shot}/${shot.replace(/^shots_/, '')}_grid.png" title="模型三视图渲图（该资产未登记基准立绘）" onerror="this.style.display='none'" onload="this.style.display='block'">`
+          : a.thumb ? `<img src="${a.thumb}" title="模型三视图渲图（该资产未登记基准立绘）" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph',textContent:'无渲图'}))">`
           : '<div class="ph">无立绘</div>'}
       </div>`;
     };
@@ -1973,10 +1971,8 @@ if (apiOK) {
     });
     ag.querySelectorAll('.acard').forEach(c => c.onclick = () => setAsset(c.dataset.dir, null));
     $('drawerGrid').innerHTML = stat.assets.map(a => {
-      const tok = (a.asset_id || '').split('_')[0];
-      const shot = (stat.shots_dirs || []).find(s => s.includes(tok) || s.includes((a.dir || '').split('-').pop()));
       return `<div class="ditem" data-dir="${esc(a.dir)}" data-testid="vw-drawer-item" title="${esc(a.dir)}（S${a.pointer ?? '—'}·${esc(a.status)}）">
-        ${shot ? `<img src="/_rigcheck/reports/${shot}/${shot.replace(/^shots_/, '')}_grid.png" alt="" onerror="this.remove()" onload="this.style.display='block'">` : '<div class="ph">无图</div>'}
+        ${(a.thumb || a.art) ? `<img src="${a.thumb || a.art}" alt="" onerror="this.remove()">` : '<div class="ph">无图</div>'}
         <div><div class="dname">${esc(a.dir)}</div><div class="dmeta">${statusLabel(a.status)} · ${a.tri ? a.tri.toLocaleString() + ' tri' : '面数未知'}</div></div>
         <div class="dstage">S${a.pointer ?? '—'}</div></div>`;
     }).join('');

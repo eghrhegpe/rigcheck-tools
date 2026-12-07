@@ -473,6 +473,30 @@ def _warm_meta_cache():
 
 IMG_EXT = (".png", ".jpg", ".jpeg", ".webp")
 
+def _asset_thumb(asset_dir, asset_id, shots_dirs, reports=None):
+    """资产卡/抽屉的缩略图 URL——只在**真存在**的文件里挑，找不到返回空串。
+
+    老前端硬拼 `reports/shots_<stem>/<stem>_grid.png`：shots 目录里常常只剩
+    `<stem>_facing.json`（渲图实际落在 `reports/visual_proof/…`），于是每张卡都吃一个 404、
+    再被 onerror 悄悄隐藏（docs/1110 遗留）。这里按「shots 内 grid → shots 内 front →
+    visual_proof 任一同名 grid」逐个候选找，命中才给 URL。
+    """
+    dirc, aid = asset_dir or "", asset_id or ""
+    keys = [k for k in (dirc.split("-")[-1] if dirc else "", aid.split("_")[0]) if k]
+    reports = reports or REPORTS
+    for shot in (shots_dirs or []):
+        if not any(k in shot for k in keys):
+            continue
+        stem = shot[6:] if shot.startswith("shots_") else shot
+        for name in (stem + "_grid.png", stem + "_front.png"):
+            fp = os.path.join(reports, shot, name)
+            if os.path.isfile(fp):
+                return "/_rigcheck/reports/%s/%s" % (shot, name)
+        for fp in sorted(glob.glob(os.path.join(reports, "visual_proof", "*", stem + "_grid.png"))):
+            return "/_rigcheck/reports/" + os.path.relpath(fp, reports).replace(os.sep, "/")
+    return ""
+
+
 def _art_for(asset_dir, aj):
     """基准立绘解析（设计意图优先于产出——用户权威口径：卡片该显示原始立绘/喂 Tripo 的三视图）："""
     refs = (aj.get("refs") or {}) if isinstance(aj, dict) else {}
@@ -2484,6 +2508,7 @@ class Handler(SimpleHTTPRequestHandler):
                 except Exception:
                     aj = {}
                 a["art"], a["art_reg"] = _art_for(a.get("dir", ""), aj)
+                a["thumb"] = _asset_thumb(a.get("dir", ""), a.get("asset_id", ""), d.get("shots_dirs"))
             return self._json(d)
         if p == "/api/refimgs":
             qs = parse_qs(urlparse(self.path).query)
