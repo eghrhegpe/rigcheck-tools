@@ -457,7 +457,12 @@ def main(argv=None) -> int:
         if rc != 0:
             print("WARN contact_sheet 失败 rc=%d（单格图仍在 %s）" % (rc, outdir), file=sys.stderr)
     if not quiet:
-        print("VIEWS %s" % outdir)
+        files = [s["tiles"][v] for s in doc["rows"] for v in doc["columns"]]
+    man = S.stamp(outdir, files, "bind_views", 3, blend=bpy.data.filepath, cam=cam,
+                  view=",".join(doc["columns"]), pose="preset:%s" % preset,
+                  res=(rw, rh), extra={"heat": heat, "verts": total, "parts": len(meshes)})
+    print("MANIFEST %s" % man)
+    print("VIEWS %s" % outdir)
     return 0
 
 

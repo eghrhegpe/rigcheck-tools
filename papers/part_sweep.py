@@ -212,6 +212,9 @@ for s0 in range(0, len(index), per_sheet):
     S.montage(paths, PAIRS * 2, p, pad=pad)
     sheets.append({"file": os.path.basename(p), "from": chunk[0]["idx"], "to": chunk[-1]["idx"]})
     print("SHEET", p, chunk[0]["idx"], "..", chunk[-1]["idx"])
+    S.stamp(OUT, paths + [p], "part_sweep", 3, blend=bpy.data.filepath, cam=cam,
+            view="front", pose=POSE, res=(rw, rh),
+            extra={"pairs": PAIRS, "min_verts": MINV, "only": ONLY})
 
 with open(os.path.join(OUT, "index.json"), "w", encoding="utf-8") as fh:
     json.dump({"pose": POSE, "parts": index, "sheets": sheets}, fh, ensure_ascii=False, indent=1)

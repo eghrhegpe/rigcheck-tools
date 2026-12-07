@@ -51,8 +51,15 @@ scene = S.setup_workbench(bpy.context.scene, res=(rw, rh), single=(0.62, 0.62, 0
 lo, hi = S.bbox(meshes, per_obj=400)
 cam, cam_data, _ = S.ortho(scene, "Tcam")
 
+shot_files = []
 for v in VIEWS:
     S.fit(cam, cam_data, lo, hi, view=v, mult=1.30, res=(rw, rh), mode="z")
     fp = os.path.join(OUT, "tpose_%s.png" % v)
     S.render(scene, fp)
     print("SHOT", fp)
+    shot_files.append(fp)
+
+man = S.stamp(OUT, shot_files, "tpose_shot", 3, blend=bpy.data.filepath, cam=cam,
+              view=",".join(VIEWS), pose="T(清basis+全静音+臂链对齐+CX)",
+              res=(rw, rh), extra={"mute": OPT.get("nomute", "0") != "1"})
+print("MANIFEST %s" % man)

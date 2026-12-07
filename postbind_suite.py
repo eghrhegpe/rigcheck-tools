@@ -129,6 +129,21 @@ def main(argv=None) -> int:
                         "rc": rc, "verdict": verdict_of(rc), "sec": sec, "tail": tail(txt)})
         print("[%-9s] %-5s %5.1fs" % ("tpose_shot", verdict_of(rc), sec))
 
+        # 出图清单体检：每张图都要能自证 blend/机位/工具版本（advisory，先报不拦）
+        dirs = [shots] + ([os.path.join(out, "silhouette")] if (a.obj_a or a.obj_t) else [])
+        rc_l, txt_l = 0, []
+        for d in dirs:
+            if not os.path.isdir(d):
+                continue
+            r1, t1, s1 = run([sys.executable, os.path.join(script, "shot_audit.py"), d], 120)
+            rc_l = max(rc_l, r1)
+            txt_l.append(t1)
+        results.append({"id": "shot_audit", "level": "advisory",
+                        "desc": "出图清单：覆盖/指纹/血缘/机位",
+                        "rc": rc_l, "verdict": verdict_of(rc_l), "sec": 0.0,
+                        "tail": tail("\n".join(txt_l))})
+        print("[%-9s] %-5s %5.1fs" % ("shot_audit", verdict_of(rc_l), 0.0))
+
         # 源回归：只有给了源才跑，且是**致命**级（不像原版不能交付）
         if a.obj_a or a.obj_t:
             rc, txt, sec = run([BLENDER, "-b", a.blend, "-P",

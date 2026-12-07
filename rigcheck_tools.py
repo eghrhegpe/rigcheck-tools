@@ -446,7 +446,12 @@ TOOLS["postbind_suite"] = {"file": "postbind_suite.py", "runner": "py", "digest"
                            "entry": None,
                            "purpose": "绑定后「无脑跑一轮」总编排：9 阶段顺序与判词归属写死一次，致命 FAIL 退 1，出 suite.json/suite.md"}
 TOOLS["shotlib"] = {"file": "shotlib.py", "runner": None, "digest": None, "entry": None,
-                    "purpose": "Blender 侧出图公共底座（相机/清 basis/取景并集/剪影/拼图唯一实现），papers 三脚本共用"}
+                    "purpose": "Blender 侧出图公共底座（相机/清 basis/取景并集/剪影/拼图唯一实现 + 出图清单 manifest），papers 三脚本共用"}
+TOOLS["shot_audit"] = {"file": "shot_audit.py", "runner": "py", "digest": ("SHOT_AUDIT",),
+                       "entry": None,
+                       "purpose": "出图清单体检/两轮比对：png↔manifest 覆盖、像素指纹、blend 血缘、机位；--compare 分「几何变/换 blend/机位变」"}
+TOOLS["seam_core"] = {"file": "seam_core.py", "runner": None, "digest": None, "entry": None,
+                      "purpose": "切袖缝三条几何口径 + 缝长统计的唯一实现（纯 numpy），sleeve_seam_probe/cut 共用"}
 
 
 def tool_file(name: str) -> str:
