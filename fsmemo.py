@@ -13,12 +13,16 @@ doctor 里 docslint / layout / table / backup_manifest / critique / status 各�
 from __future__ import annotations
 
 import os
+import time
 from pathlib import Path
 
 _REAL_SCANDIR = os.scandir
 _REAL_LISTDIR = os.listdir
 _DIR: dict[str, list] = {}
-_TEXT: dict[str, tuple[int, int, str]] = {}   # path → (mtime_ns, size, 正文)
+# 键必须带读法参数：同一份含非法字节的 .py，errors="ignore" 与默认读出的正文不同
+# （toollint 自己的读缓存键就是 (path, args, kwargs)，这里跟它对齐）
+_TEXT: dict[tuple, tuple[int, int, str]] = {}   # (path, args, kwargs) → (mtime_ns, size, 正文)
+RACY = 2.0                                       # 改写后 2s 内一律回盘复核
 INSTALLED = False
 STATS = {"scandir": 0, "scandir_miss": 0, "listdir": 0, "listdir_miss": 0}
 
@@ -41,10 +45,15 @@ def invalidate(path=None) -> None:
         _TEXT.clear()
         return
     p = _key(path)
-    _TEXT.pop(p, None)
+    for kk in [kk for kk in _TEXT if kk[0] == p]:      # 同一路径的多种读法一起失效
+        _TEXT.pop(kk, None)
     for d in (os.path.dirname(p), p):                 # 父目录（改名/增删）+ 自身（mkdir）
         _DIR.pop(d + "\0scan", None)
         _DIR.pop(d + "\0list", None)
+
+
+def _text_key(path, a, kw):
+    return (_key(path), a, tuple(sorted(kw.items())))
 
 
 class _Scan:
@@ -127,15 +136,32 @@ def install() -> None:
         invalidate(self.parent)
         return _mkdir(self, *a, **k)
 
+    _replace, _remove, _rename = os.replace, os.remove, os.rename
+
+    def replace(src, dst, **kw):
+        invalidate(src)
+        invalidate(dst)
+        return _replace(src, dst, **kw)
+
+    def remove(path, **kw):
+        invalidate(path)
+        return _remove(path, **kw)
+
+    def rename(src, dst, **kw):
+        invalidate(src)
+        invalidate(dst)
+        return _rename(src, dst, **kw)
+
     def read_text(self, *a, **k):
-        # 键 = (mtime_ns, size)：内容变了必然至少动一个；仍按盘面复核，不盲信
+        # 键 = (路径, 读法) + (mtime_ns, size)；racy 窗口内回盘（挡"同一秒改写、尺寸不变"）
         try:
             st = os.stat(self)
         except OSError:
             return _rt(self, *a, **k)
-        kk = str(self)
+        kk = _text_key(self, a, k)
         hit = _TEXT.get(kk)
-        if hit and hit[0] == st.st_mtime_ns and hit[1] == st.st_size:
+        if hit and hit[0] == st.st_mtime_ns and hit[1] == st.st_size \
+                and time.time() - st.st_mtime > RACY:
             return hit[2]
         txt = _rt(self, *a, **k)
         _TEXT[kk] = (st.st_mtime_ns, st.st_size, txt)
@@ -143,11 +169,13 @@ def install() -> None:
 
     for attr in ("read_text", "write_text", "write_bytes", "unlink", "mkdir"):
         _KEEP[attr] = getattr(Path, attr)
+    _KEEP["os.replace"], _KEEP["os.remove"], _KEEP["os.rename"] = _replace, _remove, _rename
     Path.read_text = read_text
     Path.write_text = write_text
     Path.write_bytes = write_bytes
     Path.unlink = unlink
     Path.mkdir = mkdir
+    os.replace, os.remove, os.rename = replace, remove, rename
     INSTALLED = True
 
 
@@ -162,7 +190,10 @@ def uninstall() -> None:
     os.scandir = _REAL_SCANDIR
     os.listdir = _REAL_LISTDIR
     for attr, val in _KEEP.items():
-        setattr(Path, attr, val)
+        if attr.startswith("os."):
+            setattr(os, attr[3:], val)
+        else:
+            setattr(Path, attr, val)
     _KEEP.clear()
     _DIR.clear()
     _TEXT.clear()

@@ -117,6 +117,8 @@ def main(argv=None, root=None) -> int:
     import json, time
 
     # 哈希缓存（2026-12-07）：5.34GB 每次体检全量重算是医生里最贵的一项（4 线程 4.6s）。
+    # 已知边界：`cp -p` / `git checkout` 后手工回填 mtime 的文件，size+mtime 都可能没动
+    # → 会拿旧 sha。真要按字节核对，加 --write 前先 `touch` 一遍或删 .gate_cache/sha256_cache.json。
     # 键 = (size, mtime_ns)；**racy 保护**：mtime 距今不足 2s 的文件一律重算，
     # 挡住"同一秒内改写、尺寸不变"那类边缘。缓存落在 .gate_cache/（gitignore），不进账。
     cdir = os.environ.get("GATE_CACHE_DIR") or os.path.join(root, "_rigcheck", ".gate_cache")

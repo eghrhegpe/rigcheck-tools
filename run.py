@@ -2551,11 +2551,10 @@ def _doctor_body(a) -> int:
     try:
         return _doctor_body_impl(a)
     finally:
-        try:
-            import fsmemo
-            fsmemo.uninstall()
-        except Exception:
-            pass
+        # 装过才卸：用 sys.modules 查，不靠 except 兜（R43-F5 只罚增量，别自己造一处）
+        m = sys.modules.get("fsmemo")
+        if m is not None:
+            m.uninstall()
 
 
 def _doctor_body_impl(a) -> int:
@@ -2572,10 +2571,11 @@ def _doctor_body_impl(a) -> int:
     只在 `--write` 里当真（要覆盖清单，丢件必须先看见）。"""
     try:
         import fsmemo
-        if not os.environ.get("RIGCHECK_NO_FSMEMO"):   # 对照实验用：关掉快照看判词有没有差
-            fsmemo.install()
-    except Exception:
-        pass   # 快照是可选的提速层，装不上就按原样跑
+    except ImportError:
+        fsmemo = None      # 快照是可选的提速层：缺件就跑原速
+    if fsmemo is not None and not os.environ.get("RIGCHECK_NO_FSMEMO"):
+        # RIGCHECK_NO_FSMEMO=1 = 对照实验：关掉快照看判词有没有差
+        fsmemo.install()
 
     # R8-F5：不再给 Namespace 打补丁（a.json=...），改为调用处显式传参；
     # argparse 路径（run.py status --json x）仍由 _UNSET 哨兵读 a.json。

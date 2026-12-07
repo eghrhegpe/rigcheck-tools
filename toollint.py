@@ -112,11 +112,17 @@ def _cached_read_text(self, *a, **kw):
         return _READ_TEXT(self, *a, **kw)
     k = (str(self), a, tuple(sorted(kw.items())))
     try:
-        return _TEXT[k]
-    except KeyError:
-        v = _READ_TEXT(self, *a, **kw)
-        _TEXT[k] = v
-        return v
+        st = self.stat()
+    except OSError:
+        return _READ_TEXT(self, *a, **kw)
+    # 键里再带 (mtime, size)：doctor 进程里别的检查会写盘（status.json 等），
+    # 只按路径记会读到上一次的内容
+    hit = _TEXT.get(k)
+    if hit and hit[0] == st.st_mtime_ns and hit[1] == st.st_size:
+        return hit[2]
+    v = _READ_TEXT(self, *a, **kw)
+    _TEXT[k] = (st.st_mtime_ns, st.st_size, v)
+    return v
 
 
 Path.read_text = _cached_read_text
