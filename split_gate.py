@@ -14,7 +14,9 @@
 
   G1 parts         真实网格件数 ≥ 8（排除 WGT-* 权重辅助体、非网格对象）
   G2 max_share     最大单件顶点占比 ≤ 0.45（不许留一块「大头」）
-  G3 materials     跨件去重材质数 ≥ 3（材质也要分开，否则换皮要整件重做）
+  G3 uv_sep        各件 UV 互不重叠（换皮按件重绘的前提）；材质数只记账不判
+                   理由（2026-12-07）：本线单图集+智能 UV，材质数天生 1，
+                   用材质数当判据等于用错尺子（docs/1067「G3 判据错位」）
   G4 eyes          眼部件 L/R 齐（名字命中 eye/iris/pupil/eyelid/lash/brow）
   G5 bound         逐件带绑定：指向同一骨架的 ARMATURE 修改器，或非空顶点组
                    非 strict：允许 ≤20% 的件无绑定（且必须全是 eye/card 件）
@@ -35,12 +37,13 @@ except ModuleNotFoundError:  # pragma: no cover
     bpy = None
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from rigcheck_util import ensure_utf8_stdio  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio, repo_rel  # noqa: E402
 
-SPLIT_GATE_REV = 1
+SPLIT_GATE_REV = 2   # rev2：G3 由「材质≥3」换成「UV 岛分离」
 MIN_PARTS = 8
 MAX_VERT_SHARE = 0.45
-MIN_MATERIALS = 3
+MIN_MATERIALS = 3          # 只作文案与统计，不再是门（见 G3 uv_sep）
+UV_RES = 256
 MAX_TRI_SHARE = 0.60
 UNBOUND_TOLERANCE = 0.20
 
@@ -61,7 +64,7 @@ def has_side(name: str, tokens) -> bool:
     return any(low.endswith(t) or t in low for t in tokens)
 
 
-def judge(parts, materials, *, strict=False):
+def judge(parts, materials, *, strict=False, uv=None):
     """纯函数：parts = [{name, verts, tris, bound, materials(list), has_uv}]。
 
     返回 {ok, verdict, codes:[{code, level, msg}], stats:{...}}。
@@ -97,8 +100,22 @@ def judge(parts, materials, *, strict=False):
     if max_share > MAX_VERT_SHARE:
         add_caused("G2",
                    f"最大件顶点占比 {max_share:.2f} > {MAX_VERT_SHARE}：留了一块大头，拆了等于没拆")
+    # G3 换尺子（2026-12-07）：材质数是「多材质资产模板」的判据，本线单图集天生 1，
+    # 判它等于每件必挂。真正保证「换皮不用整件重做」的是 UV 岛分离 → 改判 UV。
+    # 前提不成立（没有 UV 数据）时 SKIP，不判，也不许把空集读成「零重叠」。
+    if uv is None:
+        add("G3", "INFO", "UV 分离未测（调用方没给 UV 数据）")
+    elif uv.get("cells", 0) == 0 or uv.get("parts_with_uv", 0) < 2:
+        add("G3", "INFO", "UV 分离 SKIP：%d 件有有效 UV（<2 件无从谈分离），重叠判定无意义"
+            % uv.get("parts_with_uv", 0))
+    elif uv.get("overlap_cells", 0) > 0:
+        top = uv.get("pairs") or []
+        who = "，".join("%s↔%s %d 格" % (b, c, a) for a, b, c in top[:2])
+        add_caused("G3", "UV 有 %d 格被 ≥2 件共用（%d 对%s）：按件重绘会连坐"
+                   % (uv["overlap_cells"], uv.get("pairs_total", 0),
+                      "；" + who if who else ""))
     if materials < MIN_MATERIALS:
-        add_caused("G3", f"材质数 {materials} < {MIN_MATERIALS}：材质没分开，换皮要整件重做")
+        add("G3m", "INFO", "材质数 %d（单图集只记账，不拦）：换皮靠 UV 岛分离" % materials)
     if max_tri > MAX_TRI_SHARE:
         add_caused("G6", f"单件面数占比 {max_tri:.2f} > {MAX_TRI_SHARE}：存在整模级大件")
 
@@ -125,6 +142,10 @@ def judge(parts, materials, *, strict=False):
         "stats": {
             "parts": n,
             "materials": materials,
+            "uv": (None if uv is None else {"cells": uv.get("cells"),
+                                            "overlap_cells": uv.get("overlap_cells"),
+                                            "parts_with_uv": uv.get("parts_with_uv"),
+                                            "pairs_total": uv.get("pairs_total")}),
             "max_vert_share": round(max_share, 3),
             "max_tri_share": round(max_tri, 3),
             "unbound": len(unbound),
@@ -155,8 +176,31 @@ def probe_blend(strict=False):
             "has_uv": bool(me.uv_layers),
         })
     mats = {m for p in parts for m in p["materials"]}
-    r = judge(parts, len(mats), strict=strict)
-    r["file"] = bpy.data.filepath
+    uv_parts = {}
+    for o in objs:
+        me = o.data
+        uvl = me.uv_layers.active
+        if uvl is None or not len(me.loops):
+            continue
+        import numpy as np
+        arr = np.empty(len(me.loops) * 2, dtype=np.float32)
+        uvl.data.foreach_get("uv", arr)
+        arr = arr.reshape(-1, 2)
+        tris = []
+        for poly in me.polygons:
+            li = list(poly.loop_indices)
+            for k in range(1, len(li) - 1):
+                tris.append((li[0], li[k], li[k + 1]))
+        if tris:
+            uv_parts[o.name] = arr[np.array(tris)]
+    try:
+        import uvsep
+        uv = uvsep.report(uv_parts, UV_RES) if uv_parts else None
+    except Exception as e:                       # 探针不许把整道闸拖死
+        print("[split_gate] UV 分离探针失败：%s" % e, file=sys.stderr)
+        uv = None
+    r = judge(parts, len(mats), strict=strict, uv=uv)
+    r["file"] = repo_rel(bpy.data.filepath)   # 仓内相对：绝对路径换机即废（toollint readout-abs-path）
     r["format"] = "blend"
     return r
 
@@ -225,7 +269,10 @@ def main(argv=None):
 
     s = r["stats"]
     print(f"== 拆分形态门禁 {r.get('file')} (rev {SPLIT_GATE_REV}) ==")
-    print(f"  件数={s['parts']} 材质={s['materials']} 最大件顶点={s['max_vert_share']:.0%}"
+    _uv = s.get("uv") or {}
+    print(f"  件数={s['parts']} 材质={s['materials']}(记账) "
+          f"{'UV重叠=' + str(_uv.get('overlap_cells')) if _uv.get('cells') and _uv.get('parts_with_uv', 0) >= 2 else 'UV=SKIP'} "
+          f"最大件顶点={s['max_vert_share']:.0%}"
           f" 最大件面数={s['max_tri_share']:.0%} 无绑定={s['unbound']}")
     for c in r["codes"]:
         print(f"  [{c['level']}] {c['code']} {c['msg']}")

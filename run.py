@@ -625,7 +625,7 @@ def cmd_deliver(a) -> int:
     s_stats = sgd.get("stats") or {}
     _uv = s_stats.get("uv") or {}
     print(f"  → {s_verdict}（件数={s_stats.get('parts')} "
-          f"{'UV重叠=' + str(_uv.get('overlap_cells')) if _uv.get('cells') else 'UV=SKIP'} "
+          f"{'UV重叠=' + str(_uv.get('overlap_cells')) if _uv.get('cells') and _uv.get('parts_with_uv', 0) >= 2 else 'UV=SKIP'} "
           f"最大件顶点={s_stats.get('max_vert_share', 0):.0%}）")
     if str(s_verdict).upper().startswith("SPLIT_FAIL"):
         print("  拒绝交付：拆件形态未过门（docs/793）。没拆件的件先拆件，"
@@ -3605,7 +3605,7 @@ def cmd_splitgate(a) -> int:
         print(f"== 拆分形态门禁 {r['file']} (rev {sg.SPLIT_GATE_REV}) ==")
         _uv = s.get("uv") or {}
         print(f"  件数={s['parts']} 材质={s['materials']}(记账) "
-              f"{'UV重叠=' + str(_uv.get('overlap_cells')) if _uv.get('cells') else 'UV=SKIP'} "
+              f"{'UV重叠=' + str(_uv.get('overlap_cells')) if _uv.get('cells') and _uv.get('parts_with_uv', 0) >= 2 else 'UV=SKIP'} "
               f"最大件顶点={s['max_vert_share']:.0%}"
               f" 最大件面数={s['max_tri_share']:.0%} 无绑定={s['unbound']}")
         for c in r["codes"]:

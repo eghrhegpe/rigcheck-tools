@@ -26,19 +26,42 @@ def parts(n=10, **kw):
 def test_pass_normal():
     r = g.judge(parts(), 3)
     assert r["verdict"] == "SPLIT_PASS", r
-    assert not r["codes"]
+    # rev2 起 G3 会给一条「UV 未测」的 INFO（调用方没传 UV 时），不算红
+    assert [c for c in r["codes"] if c["level"] == "ERROR"] == [], r["codes"]
 
 
 def test_fail_monolith():
     r = g.judge([mk("Body", 5000, 9000, mats=("m",))], 1)
     codes = {c["code"] for c in r["codes"]}
     assert r["verdict"] == "SPLIT_FAIL"
-    assert {"G1", "G2", "G3", "G6", "G4"} <= codes, codes
+    # G3 已换尺子（rev2）：材质数不再判，出现在 G3m 记账里
+    assert {"G1", "G2", "G6", "G4", "G3m"} <= codes, codes
+    assert "G3" not in codes or {c["code"]: c["level"] for c in r["codes"]}["G3"] != "ERROR"
 
 
-def test_fail_single_material():
+def test_single_material_no_longer_blocks():
+    """单图集天生材质 1，不许再因此拦（docs/1067 G3 判据错位）。"""
     r = g.judge(parts(), 1)
-    assert "G3" in {c["code"] for c in r["codes"]}
+    assert r["ok"], r["codes"]
+    lv = {c["code"]: c["level"] for c in r["codes"]}
+    assert lv.get("G3m") == "INFO", r["codes"]
+    assert lv.get("G3") != "ERROR", r["codes"]
+
+
+def test_uv_overlap_blocks():
+    r = g.judge(parts(), 1, uv={"cells": 100, "overlap_cells": 7, "parts_with_uv": 12,
+                                "pairs": [(7, "a", "b")], "pairs_total": 1})
+    assert not r["ok"], r["codes"]
+    assert [c["code"] for c in r["codes"] if c["level"] == "ERROR"] == ["G3"], r["codes"]
+
+
+def test_uv_absent_skips_instead_of_passing():
+    """没有 UV 数据时不许把「空集」读成「零重叠」（ver3h 46 件全无 UV 的假绿）。"""
+    for uv in (None, {"cells": 0, "overlap_cells": 0, "parts_with_uv": 0}):
+        r = g.judge(parts(), 3, uv=uv)
+        assert r["ok"], "没有 UV 不该拦"
+        lv = {c["code"]: (c["level"], c["msg"]) for c in r["codes"]}
+        assert lv["G3"][0] == "INFO" and "SKIP" in lv["G3"][1] or "未测" in lv["G3"][1], lv
 
 
 def test_fail_no_eyes():
@@ -85,10 +108,12 @@ def test_monolith_reports_one_independent_red():
     r = g.judge([mk("Body", 5000, 9000, mats=("m",))], 1)
     assert r["verdict"] == "SPLIT_FAIL"
     assert r["stats"]["errors"] == 1, r["stats"]        # 13/13 件实测：5 条红其实 1 个失因
-    assert r["stats"]["implied"] == 4
+    assert r["stats"]["implied"] == 3                   # rev2：G3 不再由材质产生连带项
     red = [c["code"] for c in r["codes"] if c["level"] == "ERROR"]
     assert red == ["G1"]
-    assert all(c.get("cause") == "G1" for c in r["codes"] if c["level"] == "INFO")
+    caused = [c for c in r["codes"] if c["level"] == "INFO" and c["code"] != "G3m"
+              and "UV 分离未测" not in c["msg"]]
+    assert all(c.get("cause") == "G1" for c in caused), caused
 
 
 def test_g1_does_not_blindly_swallow_passing_checks():
@@ -107,14 +132,25 @@ def test_independent_defects_stay_red_after_split():
     ps = parts()
     ps[1]["verts"] = 4000                                # 10+2 件，单件吃大半顶点
     r = g.judge(ps, 3)
-    levels = {c["code"]: c["level"] for c in r["codes"]}
+    levels = {c["code"]: c["level"] for c in r["codes"] if c["level"] == "ERROR"}
     assert levels == {"G2": "ERROR"}, levels              # 只有 G2，且是红
     assert r["stats"]["errors"] == 1 and r["stats"]["implied"] == 0
 
-    r = g.judge(parts(), 1)                              # 只材质没分开
-    levels = {c["code"]: c["level"] for c in r["codes"]}
+    # 拆够了之后 UV 共用仍是独立红（材质数不再判）
+    r = g.judge(parts(), 1, uv={"cells": 100, "overlap_cells": 5, "parts_with_uv": 12,
+                                "pairs": [], "pairs_total": 1})
+    levels = {c["code"]: c["level"] for c in r["codes"] if c["level"] == "ERROR"}
     assert levels == {"G3": "ERROR"}, levels
     assert r["stats"]["errors"] == 1 and r["stats"]["implied"] == 0
+
+
+def test_uv_single_part_is_skip_not_pass():
+    """只有 1 件有 UV 时「零重叠」是空的（单件无从重叠），必须 SKIP。"""
+    r = g.judge(parts(), 3, uv={"cells": 50, "overlap_cells": 0, "parts_with_uv": 1,
+                                "pairs": [], "pairs_total": 0})
+    assert r["ok"]
+    msg = {c["code"]: c["msg"] for c in r["codes"]}["G3"]
+    assert "SKIP" in msg, msg
 
 
 if __name__ == "__main__":
