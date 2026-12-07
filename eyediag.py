@@ -242,6 +242,13 @@ def _setup_light():
         lo.rotation_euler = rot
 
 
+def _base_path(shot: str) -> str:
+    """`x.parts.png` 的姊妹件 `x.base.png`；不是 .parts 命名就退回 `<stem>.base.png`。"""
+    p = Path(shot)
+    stem = p.stem[:-6] if p.stem.endswith(".parts") else p.stem
+    return str(p.with_name(stem + ".base.png"))
+
+
 def main() -> int:
     a = _args()
     if a.selftest:
@@ -362,7 +369,7 @@ def main() -> int:
         # 两版：base=无卡（供覆盖量做差），parts=卡按设定行程推出去
         for o in parts:
             o.hide_render = True
-        sc.render.filepath = str(Path(a.shot).with_name(Path(a.shot).stem + ".base.png"))
+        sc.render.filepath = str(_base_path(a.shot))
         bpy.ops.render.render(write_still=True)
         for o in parts:
             o.hide_render = False
@@ -374,7 +381,7 @@ def main() -> int:
         bpy.ops.render.render(write_still=True)
         # 标注底图用**无卡版**：深度点是静止位置，叠在睁眼脸上才看得懂；
         # 有卡版留给覆盖量做差（也留档，谁想看闭眼效果直接开它）。
-        base_path = str(Path(a.shot).with_name(Path(a.shot).stem + ".base.png"))
+        base_path = _base_path(a.shot)
         out["shot_base"] = base_path
         out["shot"] = base_path          # draw 用无卡版
         out["shot_parts"] = a.shot       # 有卡版（覆盖量做差 + 留档）

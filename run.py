@@ -3804,7 +3804,7 @@ def cmd_eyediag(a) -> int:
     shot = None
     argv = ["--out", str(out)]
     if a.sheet:
-        shot = Path(a.sheet).with_name(Path(a.sheet).stem + ".shot.png")
+        shot = Path(a.sheet).with_name(Path(a.sheet).stem + ".parts.png")
         argv += ["--shot", str(shot)]
     for k, v in (("head", a.head), ("parts", a.parts), ("armature", a.armature),
                  ("ortho", a.ortho), ("res", a.res), ("z", a.z), ("pose-deg", a.pose_deg),
@@ -3816,7 +3816,8 @@ def cmd_eyediag(a) -> int:
         print(f"× eyediag 未产出读数（rc={p.returncode}，{out} 缺失）", file=sys.stderr)
         return 2
     if a.sheet:
-        base = Path(shot).with_name(Path(shot).stem + ".base.png")
+        stem = Path(shot).stem
+        base = Path(shot).with_name((stem[:-6] if stem.endswith(".parts") else stem) + ".base.png")
         if base.is_file():
             c = run_py("eyediag_cover", ["--json", str(out), "--base", str(base), "--parts", str(shot)],
                        verbose=a.verbose)
