@@ -88,11 +88,7 @@ scene.render.film_transparent = False
 scene.world = bpy.data.worlds.new("proofw") if not scene.world else scene.world
 scene.world.color = (0.94, 0.94, 0.94)
 
-cam_data = bpy.data.cameras.new("proofcam")
-cam_data.type = "ORTHO"
-cam = bpy.data.objects.new("proofcam", cam_data)
-scene.collection.objects.link(cam)
-scene.camera = cam
+cam, cam_data, _dist = S.ortho(scene, "proofcam")   # 相机对象唯一实现（shotlib → render_common）
 
 
 def rest_bbox():
@@ -113,12 +109,10 @@ H = _z1 - _z0
 
 
 def frame(view, span, zc):
-    """正交相机；span 是竖直视野高度。三视都用同一 span，跨视角可比。"""
+    """正交机位；span 是竖直视野高度。三视共用同一 span，跨视角可比（机位摆放走 shotlib.place）。"""
     d = {"front": Vector((0, 4, 0)), "side": Vector((4, 0, 0)),
          "q34": Vector((2.8, 2.8, 0)), "back": Vector((0, -4, 0))}[view]
-    cam_data.ortho_scale = span
-    cam.location = Vector((0, 0, zc)) + d
-    cam.rotation_euler = (-d).to_track_quat('-Z', 'Y').to_euler()
+    S.place(cam, (0, 0, zc), span, d)
 
 
 def clear_pose():

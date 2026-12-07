@@ -51,8 +51,16 @@ with tempfile.TemporaryDirectory() as td:
     r = D.report(p0, p0)
     eq("identical mean", r["metrics"]["global_mean_abs_diff"], 0.0)
     eq("identical p95", r["metrics"]["p95_abs_diff"], 0.0)
-    eq("identical iou", r["metrics"]["silhouette_iou"], 1.0)
-    ok("identical same_frame", r["same_frame"] is True)
+    # 空掩膜（纯色底无可抠主体）按新口径是「未测」None，不是 1.0（旧口径会把整件离画报成 iou=1）
+    ok("identical empty iou is None", r["metrics"]["silhouette_iou"] is None)
+    ok("identical no-subject same_frame is None", r["same_frame"] is None)
+
+    # 1b) 同图但确有主体：iou 必须 1.0
+    sq = black.copy()
+    sq[2:6, 2:6, :3] = 255
+    ps = save(td / "sq.png", sq)
+    rsq = D.report(ps, ps)
+    eq("subject identical iou", rsq["metrics"]["silhouette_iou"], 1.0)
 
     # 2) 一像素白：均值 = 3×255/(8×8×3)，p95 仍是 0（只有一个像素）
     b2 = black.copy()
@@ -139,6 +147,44 @@ with tempfile.TemporaryDirectory() as td:
     ok("degenerate frame_check", r["frame_check"] == "degenerate", str(r["frame_check"]))
     ok("degenerate same=None", r["same_frame"] is None, str(r["same_frame"]))
     ok("degenerate verdict", r["verdict"] == "REPORT_NO_FRAME_CHECK", r["verdict"])
+    # 退化时两侧掩膜都近全 True，IoU 恒≈1 是假读数 → 必须给 None（2026-12-07）
+    ok("degenerate iou is None", r["metrics"]["silhouette_iou"] is None,
+       str(r["metrics"]["silhouette_iou"]))
+
+    # 9) 近底色目标：整块衣料离画（差 4 灰阶），两侧都抠不出前景 → NO_SUBJECT，不许报 OK
+    base = np.full((200, 200, 3), 204, np.uint8)
+    g0 = base.copy()
+    g0[40:160, 60:140] = 208
+    g1 = base.copy()
+    g1[40:160, 140:200] = 208          # 整块右移 80px（“袖子飞了”）
+    op = np.full((200, 200), 255, np.uint8)
+    rs = D.report(save(td / "subj_a.png", np.dstack([g0, op])),
+                  save(td / "subj_b.png", np.dstack([g1, op])))
+    ok("near-bg no_subject", rs["verdict"] == "NO_SUBJECT", rs["verdict"])
+    ok("near-bg fg empty", rs["fg_px"] == [0, 0], str(rs["fg_px"]))
+    ok("near-bg iou none", rs["metrics"]["silhouette_iou"] is None)
+
+    # 10) 细裂缝 + 远处孤立热点：hot_bbox 被拉满，但 seam_candidates 仍只指裂缝
+    bgc = np.full((200, 200, 3), 33, np.uint8)
+    sc = bgc.copy()
+    sc[40:160, 60:140] = 150
+    sc2 = sc.copy()
+    sc2[50:111, 100] = 255             # 1px × 61 竖裂缝
+    sc2[45, 65] = 255                  # 主体内远处孤立噪点
+    rseam = D.report(save(td / "seam_a.png", np.dstack([sc, op])),
+                     save(td / "seam_b.png", np.dstack([sc2, op])))
+    ok("seam same frame", rseam["same_frame"] is True, str(rseam["bbox"]))
+    ok("seam hot_bbox polluted by speck",
+       rseam["metrics"]["hot_bbox"] == [65, 45, 100, 110], str(rseam["metrics"]["hot_bbox"]))
+    ok("seam components two", rseam["metrics"]["hot_components_n"] == 2,
+       str(rseam["metrics"]["hot_components_n"]))
+    seams = rseam["metrics"]["seam_candidates"]
+    ok("seam candidates one", len(seams) == 1, str(seams))
+    if seams:
+        ok("seam bbox", seams[0]["bbox"] == [100, 50, 100, 110], str(seams[0]))
+        ok("seam axis/len", seams[0]["axis"] == "v" and seams[0]["len_px"] == 61
+           and seams[0]["width_px"] == 1, str(seams[0]))
+    ok("seam in text", "SEAM" in D.text(rseam), D.text(rseam))
 
 
 def main() -> int:

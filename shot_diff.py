@@ -34,8 +34,11 @@ import sys
 import numpy as np
 from PIL import Image
 
+import pixlib as P   # 纯 numpy 掩膜判据（bbox / IoU / 连通块 / 裂缝候选），与 shotlib 共用一份
+
 BG_TOL = 8          # 无 alpha 时，离边框中位色多远算前景
 LAP_MASK_MIN = 50   # 分区 mask 至少这么多像素才做 Laplacian，否则标未测
+HOT_COMP_MAX = 20000  # 超阈值像素超过这个数就不做连通块（噪点成片时没有裂缝可言）
 
 
 def load(path):
@@ -60,17 +63,18 @@ def fg_mask(rgba):
 
 
 def bbox(mask):
-    ys, xs = np.where(mask)
-    if not len(xs):
-        return None
-    return [int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())]
+    """[x0,y0,x1,y1] / None —— 委托 pixlib（本模块不再维护第二份）。"""
+    return P.bbox(mask)
 
 
-def iou(a, b) -> float:
-    u = np.logical_or(a, b).sum()
-    if not u:
-        return 1.0
-    return float(np.logical_and(a, b).sum() / u)
+def iou(a, b):
+    """**前景** IoU：任一为空返回 None（未测），空并集不返回 1.0。
+
+    2026-12-07 改口径：旧实现在两张空掩膜时返回 1.0，等于「整件衣料/整条袖子
+    离开画面」也报 iou=1.0（实测 fg_px=[0,0] 仍判 OK）。几何互比要 0.0 口径的
+    去用 `pixlib.iou_geom`（shotlib 那边就是它）。
+    """
+    return P.iou_fg(a, b)
 
 
 def laplacian(lum):
@@ -106,23 +110,40 @@ def report(a_path, b_path, same_frame_px=1, over=32, mask=None) -> dict:
     ba, bb = bbox(fa), bbox(fb)
     cov = (float(fa.mean()), float(fb.mean()))
     frame_check, dmax, same = "bbox", None, None
+    no_subject = False
     if max(cov) > 0.9:                   # 贴图渲染/渐变底：抠像退化成全画幅，同帧**未测**
         frame_check = "degenerate"
-        if ba is not None and bb is not None:
-            dmax = int(max(abs(ba[i] - bb[i]) for i in range(4)))
+        dmax = P.bbox_delta(ba, bb)
     elif ba is not None and bb is not None:
-        dmax = int(max(abs(ba[i] - bb[i]) for i in range(4)))
+        dmax = P.bbox_delta(ba, bb)
         same = dmax <= same_frame_px
-    elif ba is None and bb is None:      # 两张都是空图（黑底/透明）：同帧
+    elif ba is None and bb is None:
+        # 2026-12-07 改口径：两张都检不出前景 = **无从比**，不是「同帧」。
+        # 旧实现判 same=True + iou=1.0，白布暗面贴近底色时整件衣料消失也报 OK。
+        no_subject = True
         dmax = 0
-        same = True
     else:
         same = False
 
     if frame_check == "degenerate":
         verdict = "REPORT_NO_FRAME_CHECK"
+    elif no_subject:
+        verdict = "NO_SUBJECT"
     else:
         verdict = "REPORT" if same else "INVALID_FRAME"
+
+    hot = px_d > over
+    hot_comp = {"n": 0, "px_total": int(hot.sum()), "components": []}
+    seam_note = None
+    if 0 < int(hot.sum()) <= HOT_COMP_MAX:
+        hot_comp = P.components(hot, max_components=8)
+    elif int(hot.sum()) > HOT_COMP_MAX:
+        seam_note = "hot_px>%d，连通块不做（成片噪点无裂缝可言）" % HOT_COMP_MAX
+    seams = P.seam_candidates(hot_comp)
+
+    # 退化（前景≈全画幅）时两侧掩膜都近全 True，IoU 必≈1 → 不给数；
+    # 正常帧才问前景 IoU，且任一为空返回 None（不再是 1.0）。
+    iou_val = P.iou_fg(fa, fb) if frame_check != "degenerate" else None
 
     rep = {
         "schema": "imgdiff/1", "a": a_path, "b": b_path,
@@ -136,15 +157,23 @@ def report(a_path, b_path, same_frame_px=1, over=32, mask=None) -> dict:
         "metrics": {
             "global_mean_abs_diff": round(float(rgb_d.mean()), 3),
             "p95_abs_diff": round(float(np.percentile(px_d, 95)), 3),
-            "over_ratio": round(float((px_d > over).mean()), 5),
+            "over_ratio": round(float(hot.mean()), 5),
             "over_threshold": over,
-            "silhouette_iou": round(iou(fa, fb), 4),
+            # 退化（前景≈全画幅）时 IoU 恒≈1，是假读数 → None；空前景同样 None
+            "silhouette_iou": None if iou_val is None else round(iou_val, 4),
             "max_abs_diff": round(float(px_d.max()), 3),
-            "hot_px": int((px_d > over).sum()),
-            "hot_bbox": bbox(px_d > over),
+            "hot_px": int(hot.sum()),
+            "hot_bbox": bbox(hot),
+            # 2026-12-07：hot_bbox 是全部热点的总包围盒，一个孤立噪点就能把它拉满；
+            # 连通块 + 细长形状门槛才扛得住（`seam_candidates` 抓 1px 裂缝）。
+            "hot_components_n": hot_comp.get("n", 0),
+            "hot_components": hot_comp.get("components", []),
+            "seam_candidates": seams,
         },
         "verdict": verdict,
     }
+    if seam_note:
+        rep["metrics"]["component_note"] = seam_note
     if mask:
         m = load(mask)
         mm = fg_mask(m)
@@ -171,19 +200,29 @@ def text(rep) -> str:
     m = rep["metrics"]
     if rep.get("frame_check") == "degenerate":
         state = "未测（前景≈全画幅，抠像退化）"
+    elif rep.get("verdict") == "NO_SUBJECT":
+        state = "无主体（两侧都检不出前景，读数不采信）"
     elif rep["same_frame"]:
         state = "OK"
     else:
         state = "不同帧（对比无效）"
+    iou_txt = "未测" if m.get("silhouette_iou") is None else "%.4f" % m["silhouette_iou"]
     lines = [
         "SIZE %dx%d" % (rep["size"][0], rep["size"][1]),
         "BBOX a=%s b=%s dmax=%s %s" % (rep["bbox"]["a"], rep["bbox"]["b"], rep["bbox"]["dmax"], state),
-        "DIFF mean=%.3f p95=%.3f over%d=%.2f%% iou=%.4f" % (
+        "DIFF mean=%.3f p95=%.3f over%d=%.2f%% iou=%s" % (
             m["global_mean_abs_diff"], m["p95_abs_diff"], m["over_threshold"],
-            m["over_ratio"] * 100.0, m["silhouette_iou"]),
+            m["over_ratio"] * 100.0, iou_txt),
         "HOT max=%.0f px>%d=%d bbox=%s" % (
             m["max_abs_diff"], m["over_threshold"], m["hot_px"], m["hot_bbox"]),
     ]
+    seams = m.get("seam_candidates") or []
+    if seams:
+        lines.append("SEAM 细长条 %d 处：%s" % (
+            len(seams), "; ".join("%s %dx%dpx @%s" % (s["axis"], s["len_px"], s["width_px"],
+                                                      s["bbox"]) for s in seams[:4])))
+    elif m.get("hot_components_n"):
+        lines.append("HOT 连通块 %d 块（无细长条）" % m["hot_components_n"])
     if "region_laplacian_ratio" in m:
         r = m["region_laplacian_ratio"]
         lines.append("REGION laplacian_ratio=%s px=%s" % (

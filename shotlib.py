@@ -216,6 +216,20 @@ def frame_span(dx, dz, aspect, mult=1.35, mode="auto"):
     return float(mult) * max(float(dz), float(dx) / (float(aspect) if aspect else 1.0))
 
 
+def place(cam, center, span, direction):
+    """按「注视点 + 正交跨度 + 相机方向」摆机位（唯一实现；fit/pose_proof 共用）。
+
+    direction 是相机相对注视点的偏移向量（长度只影响远近，正交下不影响成像）。
+    """
+    c = Vector(tuple(center))
+    d = Vector(tuple(direction))
+    cam.data.ortho_scale = max(float(span), 0.05)
+    cam.location = c + d
+    cam.rotation_euler = (c - cam.location).to_track_quat("-Z", "Y").to_euler()
+    bpy.context.view_layer.update()
+    return cam
+
+
 def place_yaw_pitch(cam, center, span, yaw_deg, pitch_deg, dist=None):
     """按 yaw/pitch 摆正交机位（bind_views 的多视角用）。
 
@@ -248,12 +262,7 @@ def fit(cam, cam_data, lo, hi, view="front", mult=1.35, res=(180, 240), mode="au
     dz = float(hi.z - lo.z)
     aspect = (rw / rh) if rh else 1.0
     span = frame_span(dx, dz, aspect, mult, mode)
-    cam_data.ortho_scale = max(span, 0.05)
-    d = Vector(_VIEW[view])
-    cam.location = Vector((cx, 0.0, cz)) + d
-    cam.rotation_euler = (-d).to_track_quat("-Z", "Y").to_euler()
-    bpy.context.view_layer.update()
-    return cam
+    return place(cam, (cx, 0.0, cz), span, _VIEW[view])
 
 
 # ── 渲染 / 剪影 / 拼图 ───────────────────────────────────────────────
@@ -291,8 +300,13 @@ def alpha_mask(fp, thresh=0.5):
 
 
 def iou(a, b) -> float:
-    u = np.logical_or(a, b).sum()
-    return float(np.logical_and(a, b).sum() / u) if u else 0.0
+    """几何掩膜互比：空并集 = **0.0**（「没有重合」）。
+
+    别拿它判「前景可不可信」：空前景要的是「未测」（None），那是 `pixlib.iou_fg`。
+    2026-12-07 收口到 `pixlib`，本仓只剩这一处语义定义，shot_diff 与这里不再各写一份。
+    """
+    import pixlib
+    return pixlib.iou_geom(a, b)
 
 
 def mirror_iou(a) -> float:
@@ -318,58 +332,20 @@ def edge_touch(mask) -> int:
 
 
 def _mask_bbox(mask):
-    ys, xs = np.where(mask)
-    if not len(xs):
-        return None
-    return [int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())]
+    """[x0,y0,x1,y1] / None —— 委托 `pixlib.bbox`（本仓不再有第二份 bbox）。"""
+    import pixlib
+    return pixlib.bbox(mask)
 
 
 def _mask_components(mask):
-    """二值图连通块（4 邻域），按像素数降序：每块 (px, bbox)。纯 numpy，不碰 bpy。"""
-    ys, xs = np.where(mask)
-    n = len(xs)
-    if not n:
-        return []
-    h, w = mask.shape
-    idx = np.full(mask.shape, -1, np.int64)
-    idx[ys, xs] = np.arange(n)
-    parent = np.arange(n)
+    """二值图连通块（4 邻域），按像素数降序：每块 `{px, bbox, w, h, fill, elongation}`。
 
-    def find(i):
-        while parent[i] != i:
-            parent[i] = parent[parent[i]]
-            i = parent[i]
-        return i
-
-    def union(i, j):
-        ri, rj = find(i), find(j)
-        if ri != rj:
-            parent[rj] = ri
-
-    for i in range(n):
-        if xs[i] + 1 < w:
-            j = idx[ys[i], xs[i] + 1]
-            if j >= 0:
-                union(i, j)
-        if ys[i] + 1 < h:
-            j = idx[ys[i] + 1, xs[i]]
-            if j >= 0:
-                union(i, j)
-    roots = np.array([find(i) for i in range(n)])
-    uniq, inv = np.unique(roots, return_inverse=True)
-    sizes = np.bincount(inv)
-    minx = np.full(len(uniq), w)
-    maxx = np.full(len(uniq), -1)
-    miny = np.full(len(uniq), h)
-    maxy = np.full(len(uniq), -1)
-    np.minimum.at(minx, inv, xs)
-    np.maximum.at(maxx, inv, xs)
-    np.minimum.at(miny, inv, ys)
-    np.maximum.at(maxy, inv, ys)
-    out = [{"px": int(sizes[k]),
-            "bbox": [int(minx[k]), int(miny[k]), int(maxx[k]), int(maxy[k])]}
-           for k in range(len(uniq))]
-    return sorted(out, key=lambda c: -c["px"])
+    2026-12-07 收口到 `pixlib.components`：此前 shotlib 与 shot_diff 各写一份连通块，
+    形状字段还没人给——`geom_diff` 只要 px/bbox，但 `shot_diff` 的裂缝候选要长宽比，
+    两边口径必须同源，否则"是不是一条裂缝"在两处会给出两种答案。
+    """
+    import pixlib
+    return pixlib.components(mask)["components"]
 
 
 def geom_diff(ref, cand, mm_per_px=1.0, top_n=3):
