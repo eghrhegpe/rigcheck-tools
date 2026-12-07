@@ -62,14 +62,29 @@ def mesh_objs(ignore):
             and not any(o.name.startswith(p) for p in ign)]
 
 
+def check_unit_scale(tol=1e-6):
+    """场景单位尺度（§二十三）：scale 是 1 但 scene.scale_length=0.01 时，
+    remove_doubles/collapse/碰撞壳全在错空间里执行，且脚本静默 exit 0。"""
+    import bpy as _b
+    sl = float(_b.context.scene.unit_settings.scale_length)
+    if abs(sl - 1.0) > tol:
+        return [{"scene_scale_length": sl}]
+    return []
+
+
 def check_transforms(objs, a):
     rows = []
     for o in objs:
         ds = max(abs(o.scale[i] - 1.0) for i in range(3))
         dr = max(abs(v) for v in o.rotation_euler)
         if ds > a.scale_tol or dr > a.rot_tol:
+            sc = [abs(v) for v in o.scale]
+            spread = (max(sc) - min(sc)) / max(max(sc), 1e-9)
             rows.append({"obj": o.name, "scale": [round(v, 6) for v in o.scale],
-                         "rot_deg": [round(v * 57.29578, 2) for v in o.rotation_euler]})
+                         "rot_deg": [round(v * 57.29578, 2) for v in o.rotation_euler],
+                         "non_uniform": bool(spread > 1e-3),
+                         "note": "非均匀缩放：apply 后还需复查骨骼继承链剪切" if spread > 1e-3
+                         else "均匀缩放/旋转：apply 即可"})
     return rows
 
 
@@ -328,13 +343,13 @@ def main():
 
     # 退出码契约：bool=0/1；mask=按位（1 变换 2 枢轴 4 零面积 8 缺材质 16 孤岛）
     bits = {"transforms": 1, "pivot": 2, "zero_area": 4, "material": 8, "islands": 16}
+    rc = 0
     if blocking and not a.report_only:
         if a.rc_mode == "mask":
-            rc = 0
             for name in blocking:
                 rc |= bits.get(name, 0)
-            raise SystemExit(rc)
-        raise SystemExit(1)
+        else:
+            rc = 1
 
     if a.json:
         with open(a.json, "w", encoding="utf-8") as f:
@@ -345,7 +360,11 @@ def main():
                        "blocking": blocking, "warning": warning,
                        "tiny_allow": a.tiny_allow, "skip_transforms": a.skip_transforms,
                        "report_only": a.report_only}, f, ensure_ascii=False, indent=1)
-    raise SystemExit(0)
+
+    # 哨兵：只有走完五项 + JSON 写出后才会打印。调用侧解析这一行，比 Blender 退出码可靠
+    # （脚本异常若被 try/except 吞掉，进程仍会退 0）。
+    print("__CONTRACT_RC__=%d" % rc)
+    raise SystemExit(rc)
 
 
 if __name__ == "__main__":

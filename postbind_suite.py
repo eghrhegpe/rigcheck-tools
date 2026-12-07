@@ -132,6 +132,16 @@ def main(argv=None) -> int:
             if sid in ("weights", "audit", "response"):
                 cmd += ["--out", os.path.join(out, sid + ".json")]
         rc, txt, sec = run(cmd, a.timeout)
+        if sid == "contract":
+            # 哨兵：只有跑完五项 + JSON 写出才会打印 __CONTRACT_RC__=<mask>；
+            # 缺这一行 = 中途崩了（异常被吞时 Blender 也会退 0），强制按执行错误 rc=2 记。
+            import re as _re
+            m = _re.search(r"__CONTRACT_RC__=(\d+)", txt)
+            if m:
+                rc = int(m.group(1))
+            else:
+                rc = 2
+                txt = txt + "\n[SUITE] 无 __CONTRACT_RC__ 哨兵 → 判执行错误（脚本可能中途崩且退出码被吞）"
         bit = ("transforms:1,pivot:2,zero_area:4,material:8,islands:16"
                if sid == "contract" and rc else "")
         results.append({"id": sid, "level": level, "desc": desc, "rc": rc,
