@@ -145,6 +145,10 @@ def main():
     rep = V.check({k: V.load_mask(d8 / f"h_{k}.png") for k in ("front", "back", "right")},
                   {k: np.asarray(Image.open(d8 / f"h_{k}.png").convert("RGB")) for k in ("front", "back", "right")})
     c6 = [c for c in rep["checks"] if c["id"] == "C6"][0]
+    # C4 读数要能直接二分误报类型：frac = 散件占主体比例（不是像素数）
+    c4s = [c for c in V.check({k: V.load_mask(d1 / f"a_{k}.png") for k in ("front", "back")}).get("checks", [])
+           if c["id"] == "C4"][0]
+    ok("C4 读数带 counts", "counts" in c4s["values"], str(c4s["values"]))
     ok("偏色 C6 报红", c6["level"] == "fail", c6["msg"])
     warn_rep = V.check({k: V.load_mask(d1 / f"a_{k}.png") for k in ("front", "back")},
                        {k: np.asarray(Image.open(d1 / f"a_{k}.png").convert("RGB")) for k in ("front", "back")},

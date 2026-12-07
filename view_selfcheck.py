@@ -224,11 +224,13 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
               for k in names
               if stat[k]["components"] and stat[k]["components"][0]["px"] < stat[k]["fg_px"] * BODY_MIN_FRAC}
     far_px, far_big = {}, {}
+    body_px = {}
     for k, m in names.items():
         comps = stat[k]["components"]
         if len(comps) < 2:
             continue
         body = comps[0]["bbox"]
+        body_px[k] = comps[0]["px"]
         db = _dilate(_body_mask(m), NEAR_PX)
         for c in comps[1:]:
             x0, y0, x1, y1 = c["bbox"]
@@ -238,15 +240,20 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
                 far_px[k] = far_px.get(k, 0) + c["px"]
             else:
                 far_big.setdefault(k, []).append(c["px"])
+    def _frac(v):
+        return {k: round(n / body_px[k], 4) for k, n in v.items() if body_px.get(k)}
     if broken:
         add("C4", "fail", f"主体块 <{BODY_MIN_FRAC:.0%} 前景（{broken}）= 被拆开/半身漏渲",
             counts=counts, broken=broken)
     elif far_px:
         add("C4", "fail", f"远端碎屑 {far_px} px（离主体 ≥{NEAR_PX}px，且 ≤{SPECK_MAX_FRAC:.0%} 主体）",
-            counts=counts, far_px=far_px)
+            counts=counts, far_px=far_px, frac=_frac(far_px),
+            body_px={k: body_px[k] for k in far_px})
     elif far_big:
         add("C4", "warn", f"疑似主体散件 {far_big}（体积大，先确认是不是真的分离件）",
-            counts=counts, far_big=far_big)
+            counts=counts, far_big={k: v for k, v in far_big.items()},
+            frac={k: [round(n / body_px[k], 4) for n in v if body_px.get(k)] for k, v in far_big.items()},
+            body_px={k: body_px[k] for k in far_big})
     else:
         add("C4", "pass", f"无断体、无远端碎屑；各视图块数 {counts}（仅记录，不判一致）", counts=counts)
 
