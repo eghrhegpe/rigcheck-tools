@@ -34,6 +34,8 @@ def parse():
     ap.add_argument("--zero-area", type=float, default=1e-10)
     ap.add_argument("--tiny-mode", choices=["info", "warn", "strict"], default="warn",
                     help="info=只读数；warn=读数+判 WARN（默认，标定期口径）；strict=判红")
+    ap.add_argument("--tiny-scope", choices=["delivery", "unskinned", "all"], default="delivery",
+                    help="孤岛候选集：delivery=可见交付件（除 WGT-）｜unskinned=与枢轴同一套｜all")
     ap.add_argument("--pivot-mode", choices=["warn", "critical"], default="warn",
                     help="枢轴默认 warning：允许合法外置枢轴，标定后再决定是否升 critical")
     ap.add_argument("--report-only", action="store_true",
@@ -121,6 +123,14 @@ def check_material(objs):
     return rows
 
 
+def tiny_candidates(objs, scope):
+    if scope == "all":
+        return objs
+    if scope == "unskinned":
+        return pivot_candidates(objs)
+    return [o for o in objs if not o.hide_viewport and not o.hide_render]
+
+
 def islands_of(o):
     """返回每岛 (面积 mm², 对角线 mm)；用 bmesh 连通分量，避免依赖外部库。"""
     bm = bmesh.new()
@@ -142,6 +152,7 @@ def islands_of(o):
                     if nf.index not in seen:
                         seen.add(nf.index)
                         stack.append(nf)
+        mats = {f.material_index for f in faces}
         area = sum(f.calc_area() for f in faces)
         vs = [v.co for f in faces for v in f.verts]
         if vs:
@@ -153,7 +164,7 @@ def islands_of(o):
         cen = (sum(v.x for v in vs) / len(vs) if vs else 0.0,
                sum(v.y for v in vs) / len(vs) if vs else 0.0,
                sum(v.z for v in vs) / len(vs) if vs else 0.0)
-        out.append((area * 1e6, diag * 1000, cen))  # m²→mm², m→mm
+        out.append((area * 1e6, diag * 1000, cen, sorted(mats)))  # m²→mm², m→mm
     bm.free()
     return out
 
@@ -171,18 +182,27 @@ def check_islands(objs, a):
                "min_area_mm2": round(small[0][0], 6),
                "min_diag_mm": round(small[0][1], 4),
                "max_area_mm2": round(max(t[0] for t in isl), 3),
-               "n_lt_1": sum(1 for ar, _, _c in isl if ar < 1.0),
-               "n_lt_2": sum(1 for ar, _, _c in isl if ar < 2.0),
-               "n_lt_5": sum(1 for ar, _, _c in isl if ar < 5.0),
-               "n_lt_10": sum(1 for ar, _, _c in isl if ar < 10.0),
+               "n_lt_1": sum(1 for ar, _d, _c, _m in isl if ar < 1.0),
+               "n_lt_2": sum(1 for ar, _d, _c, _m in isl if ar < 2.0),
+               "n_lt_5": sum(1 for ar, _d, _c, _m in isl if ar < 5.0),
+               "n_lt_10": sum(1 for ar, _d, _c, _m in isl if ar < 10.0),
                "smallest": [[round(ar, 4), round(dg, 3),
-                             [round(c * 1000, 1) for c in cen]] for ar, dg, cen in small[:8]]}
+                             [round(c * 1000, 1) for c in cen],
+                             [o.data.materials[m].name if m < len(o.data.materials) and o.data.materials[m] else "?"
+                              for m in ms]]
+                            for ar, dg, cen, ms in small[:8]]}
         detail.append(row)
         if a.tiny_mode == "strict":
-            n_bad = sum(1 for ar, dg, _ in isl if ar < a.tiny_area or dg < a.tiny_diag)
-            if n_bad:
-                fails.append({"obj": o.name, "tiny_islands": n_bad,
-                              "islands": len(isl), "min_area_mm2": row["min_area_mm2"]})
+            hits = [(ar, dg, cen, ms) for ar, dg, cen, ms in isl
+                    if ar < a.tiny_area or dg < a.tiny_diag]
+            if hits:
+                hits.sort(key=lambda t: t[0])
+                fails.append({"obj": o.name, "tiny_islands": len(hits),
+                              "islands": len(isl), "min_area_mm2": row["min_area_mm2"],
+                              "hits": [[round(ar, 4), round(dg, 3),
+                                        [round(c * 1000, 1) for c in cen],
+                                        [o.data.materials[m].name if m < len(o.data.materials) and o.data.materials[m] else "?"
+                                         for m in ms]] for ar, dg, cen, ms in hits[:8]]})
     return detail, fails
 
 
@@ -199,7 +219,8 @@ def main():
     p = check_pivot(pcs, allow=allow)   # 白名单：合法外置枢轴（悬挂件等）
     z = check_zero_area(objs, a.zero_area)
     m = check_material(objs)
-    isl_detail, isl_fail = check_islands(objs, a)
+    tcs = tiny_candidates(objs, a.tiny_scope)
+    isl_detail, isl_fail = check_islands(tcs, a)
 
     blocking, warning = [], []
     for name, rows, lvl in (("transforms", t, "critical"), ("pivot", p, a.pivot_mode),
@@ -215,7 +236,8 @@ def main():
     verdict = "FAIL " + ",".join(blocking) if blocking else ("WARN " + ",".join(warning) if warning else "OK")
     if a.report_only:
         verdict += "（只报告，不判红）"
-    print("CONTRACT 件数=%d（枢轴候选 %d）tiny=%s → %s" % (len(objs), len(pcs), a.tiny_mode, verdict))
+    print("CONTRACT 件数=%d（枢轴候选 %d / 孤岛候选 %d，scope=%s）tiny=%s → %s"
+          % (len(objs), len(pcs), len(tcs), a.tiny_scope, a.tiny_mode, verdict))
     for name, rows in (("TRANSFORMS", t), ("PIVOT", p), ("ZERO_AREA", z), ("MATERIAL", m)):
         for r in rows[:a.top]:
             if name == "TRANSFORMS":
@@ -244,6 +266,9 @@ def main():
         for r in isl_fail[:a.top]:
             print("    %-28s 碎屑 %d/%d 岛，最小面积 %g mm²"
                   % (r["obj"], r["tiny_islands"], r["islands"], r["min_area_mm2"]))
+            for ar, dg, cen, ms in r.get("hits", [])[:5]:
+                print("        hit area %.4f mm² diag %.2f mm 质心 %s 材质 %s"
+                      % (ar, dg, cen, ",".join(ms) or "?"))
 
     # 退出码契约：仅 critical 计数 > 0 时 exit 1；调用侧务必加 --python-exit-code 1
     if blocking and not a.report_only:
@@ -252,7 +277,7 @@ def main():
     if a.json:
         with open(a.json, "w", encoding="utf-8") as f:
             json.dump({"blend": bpy.data.filepath, "objects": len(objs),
-                       "tiny_mode": a.tiny_mode,
+                       "tiny_mode": a.tiny_mode, "tiny_scope": a.tiny_scope,
                        "transforms": t, "pivot": p, "zero_area": z, "material": m,
                        "islands": isl_detail, "islands_fail": isl_fail,
                        "blocking": blocking, "warning": warning,
