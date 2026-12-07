@@ -27,7 +27,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 REPOS = (".", "_rigcheck", "_rigcheck/reports", "rigcheck-assets", "rigcheck-dist", "rigcheck-binding")
 CACHE_DIR = Path(os.environ.get("GATE_CACHE_DIR") or (HERE / ".gate_cache"))
-REV = "1"                      # 缓存格式版本：改缓存键语义时抬这个数
+REV = "2"                      # 缓存格式版本：改缓存键语义时抬这个数
 
 # 每条闸门真正读的仓：范围越窄，缓存越容易命中，也不会被无关仓的改动误伤。
 # `_rigcheck` 里新冒出的脚本会改 toollint 判词，所以它必须整仓算；assets/dist 只与
@@ -36,12 +36,41 @@ GATE_SCOPE = {
     # toollint 还会读主仓 docs/016（未挂清单）与 README 计数，主仓必须算进来
     "toollint": (".", "_rigcheck", "_rigcheck/reports"),
     "entrycheck": (".", "_rigcheck"),
-    "docslint": (".",),
+    # docslint 的判据代码住在 run.py（_docslint_body），改它必须让判词失效
+    "docslint": (".", "_rigcheck"),
     "table": (".", "_rigcheck", "_rigcheck/reports"),
     # status 输出里带工具仓 HEAD（「守卫缓存对应 HEAD」那行），工具仓必须算进指纹
     "status": ("_rigcheck", "rigcheck-assets", "rigcheck-dist", "_rigcheck/reports"),
     "doctor": REPOS,
 }
+
+
+# 这些仓的 .gitignore 藏了闸门会读的盘面文件（reports/legacy/*.json 被 rule 13 扫），
+# 所以要连 `--ignored=matching` 一起摘；其余仓开这个开关是整树重扫（assets 0.14s→1.9s），不开。
+IGNORED_REPOS = ("_rigcheck/reports",)
+
+
+def _dirsig(p: Path) -> str:
+    """顶层子目录名 + mtime 的摘要。
+
+    git 不记空目录：新建一个还没放文件的资产目录，`status --porcelain` 一声不吭，
+    但 status 闸门会多一行「这个资产在」。这里补一层目录签名，成本只有几次 stat。
+    """
+    items = []
+    try:
+        with os.scandir(p) as it:
+            for e in it:
+                if e.name in (".git", ".gate_cache", "__pycache__"):
+                    continue
+                try:
+                    if not e.is_dir(follow_symlinks=False):
+                        continue
+                    items.append(f"{e.name}:{e.stat(follow_symlinks=False).st_mtime_ns}")
+                except OSError:
+                    continue
+    except OSError:
+        return ""
+    return hashlib.sha1("|".join(sorted(items)).encode("utf-8")).hexdigest()[:12]
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -71,8 +100,10 @@ def tree_key(scope=None) -> str | None:
         head = _git(p, "rev-parse", "HEAD").strip()
         if not head:
             return None
-        dirt = _git(p, "-c", "core.untrackedCache=true", "status", "--porcelain")
-        return f"{repo}|{head}|{hashlib.sha1(dirt.encode('utf-8')).hexdigest()}"
+        extra = ["--ignored=matching"] if repo in IGNORED_REPOS else []
+        dirt = _git(p, "-c", "core.untrackedCache=true", "status", "--porcelain", *extra)
+        return (f"{repo}|{head}|{hashlib.sha1(dirt.encode('utf-8')).hexdigest()}"
+                f"|{_dirsig(p)}")
 
     try:
         with ThreadPoolExecutor(max_workers=len(repos)) as ex:
@@ -82,6 +113,18 @@ def tree_key(scope=None) -> str | None:
     if any(p is None for p in parts):
         return None
     return hashlib.sha1((REV + "\n" + "\n".join(parts)).encode("utf-8")).hexdigest()[:16]
+
+
+def audit() -> list[str]:
+    """缓存键的自查：每种闸门的指纹都必须覆盖「判据代码自己」。返回问题清单。"""
+    errs = []
+    for name, scope in GATE_SCOPE.items():
+        if "_rigcheck" not in scope:
+            errs.append(f"{name}: 指纹不含 _rigcheck —— 改判据代码后仍会复用旧判词")
+        for repo in scope:
+            if not (ROOT / repo / ".git").exists():
+                errs.append(f"{name}: scope 里的 {repo} 不是 git 仓")
+    return errs
 
 
 def _path(name: str, key: str) -> Path:
@@ -123,5 +166,7 @@ def cached(name: str, fn) -> int:
     text = buf.getvalue()
     print(text, end="" if text.endswith("\n") else "\n")
     if key:
-        save(name, key, rc, text)
+        # 闸门自己会写账（doctor 里的 status 就改写 reports/status.json）：按**跑完**的
+        # 指纹落盘，否则每次冷跑都把「下一次的键」写坏 → 永远只能命中一次
+        save(name, tree_key(GATE_SCOPE.get(name)) or key, rc, text)
     return rc

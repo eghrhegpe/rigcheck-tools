@@ -100,9 +100,23 @@ def diff(gates: list[str], verbose: bool) -> int:
     return 0
 
 
+def _audit() -> int:
+    """对拍之前先查缓存键：指纹漏了判据代码，对拍比出来的也可能是旧判词。"""
+    import gate_cache
+    errs = gate_cache.audit()
+    for e in errs:
+        print(f"× 缓存键自查：{e}")
+    if errs:
+        print("× 指纹不完整，先修 gate_cache.GATE_SCOPE 再对拍")
+        return 1
+    return 0
+
+
 def main(argv=None):
     from rigcheck_util import ensure_utf8_stdio
     ensure_utf8_stdio()
+    if _audit():
+        return 2
     ap = argparse.ArgumentParser()
     ap.add_argument("action", choices=("snap", "diff"))
     ap.add_argument("--gate", action="append", default=[], help="只处理指定项（可重复）")
