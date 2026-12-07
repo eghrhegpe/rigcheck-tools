@@ -8,6 +8,7 @@
 越界时打印具体路径；确认无误用 `SKIP_PRECOMMIT=1 git commit ...` 放行。
 不做运行期 git 锁，也不改索引——只提示，决定权在人。
 """
+import datetime
 import os
 import subprocess
 import sys
@@ -46,6 +47,24 @@ def violations(cached: list, allow: list) -> list:
     return out
 
 
+def _log_skip(repo: str, reason: str, paths: list) -> None:
+    """把 SKIP_PRECOMMIT=1 放行的事件写进 .git/precommit_skips.log（本地审计用）。
+
+    为什么：闸被跳过时，提交树里看不到痕迹，事后无法区分「闸没触发」和「闸被跳过」。
+    日志不进库、不带路径以外信息。
+    """
+    try:
+        gd = subprocess.run(["git", "-C", repo, "rev-parse", "--git-dir"],
+                            capture_output=True, text=True).stdout.strip()
+        if not gd:
+            return
+        with open(os.path.join(repo, gd, "precommit_skips.log"), "a", encoding="utf-8") as f:
+            f.write("%s | %s | %s\n" % (datetime.datetime.now().isoformat(timespec="seconds"),
+                                        reason, ",".join(paths[:12])))
+    except OSError:
+        pass
+
+
 def docs_block_stale(repo: str, cached: list) -> tuple[bool, str]:
     """生成块（016 工具索引 / INDEX 全量表）提交前是否过期。
 
@@ -74,6 +93,7 @@ def main(repo: str = ".") -> int:
         print("修：python _rigcheck/run.py table --write 后重新 git add；急用 SKIP_PRECOMMIT=1。")
         if os.environ.get("SKIP_PRECOMMIT") != "1":
             return 1
+        _log_skip(repo, "stale_blocks", staged_paths(repo))
     allow = allowed_prefixes(os.path.join(repo, LIST_NAME))
     if not allow:
         return 0                      # 没登记清单 = 不启用，避免空仓库被拦
@@ -84,6 +104,7 @@ def main(repo: str = ".") -> int:
         print(f"[precommit] 已按 SKIP_PRECOMMIT=1 放行，越界 {len(bad)} 条：")
         for p in bad:
             print(f"  - {p}")
+        _log_skip(repo, "path_scope", bad)
         return 0
     print(f"[precommit] staged 里有 {len(bad)} 条不在 {LIST_NAME} 内（可能是并行会话的改动）：")
     for p in bad:
