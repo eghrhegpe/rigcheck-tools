@@ -1,0 +1,301 @@
+# -*- coding: utf-8 -*-
+"""shotlib.py — Blender 侧出图公共底座（**唯一实现**，2026-12-07）
+
+为什么抽：`tpose_shot` / `silhouette_regress` / `part_sweep` 各写了一套相机、清 basis、
+世界朝向对齐、白模剪影、拼图，四处踩的是同一批坑，只有一处写了注释：
+
+1. **存盘件里留着上一轮姿势**：只静音约束不清 basis，渲出来是上一轮那套（会塌成一团）；
+2. **手写欧拉角 `(pi/2, 0, pi)` 会连滚带翻**：正交机位必须 `(-d).to_track_quat("-Z","Y")`；
+3. **取景必须 rest/pose 并集**：两格分开取景，位移会被缩放骗；
+4. **剪影要 `film_transparent` + alpha>0.5**：Workbench 下用 hide_render 藏旁件也一样出 alpha；
+5. **源 OBJ 绕世界原点转会公转出画**：自对齐必须绕自身包围盒中心。
+
+改这里的任何一处，`papers/silhouette_regress.py` / `papers/tpose_shot.py` /
+`papers/part_sweep.py` 同时生效——不要再在 papers 里复写第二份相机代码。
+"""
+from __future__ import annotations
+
+import os
+
+import numpy as np
+
+try:                                  # 纯判据（iou/mirror/网格）要能在系统 python 里单测
+    import bpy
+except ImportError:                   # pragma: no cover
+    bpy = None
+try:
+    from mathutils import Matrix, Vector
+except ImportError:                   # pragma: no cover
+    Matrix = Vector = None
+
+
+# ── 骨架 / 件 ────────────────────────────────────────────────────────
+
+def bound_to(ob, rig) -> bool:
+    return any(m.type == "ARMATURE" and m.object is rig for m in ob.modifiers)
+
+
+def pick_arm(label: str = ""):
+    """挑主骨架：**被绑定顶点最多的那根**（不是骨骼数最多的——旁边可能躺着参考骨）。
+
+    没有骨架返回 None。
+    """
+    arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
+    if not arms:
+        return None
+    meshes = [o for o in bpy.data.objects if o.type == "MESH"]
+    arm = max(arms, key=lambda a: sum(len(m.data.vertices) for m in meshes if bound_to(m, a)))
+    if label:
+        print("ARM %-18s bones=%d" % (arm.name, len(arm.data.bones)))
+    return arm
+
+
+def skinned(arm, min_verts: int = 0, skip_prefix=("WGT-",)):
+    """绑到该骨架的可渲件；`hide_render` 由调用方控，绝不在这里改。"""
+    return [o for o in bpy.data.objects
+            if o.type == "MESH" and bound_to(o, arm)
+            and len(o.data.vertices) >= min_verts
+            and not any(o.name.startswith(p) for p in skip_prefix)]
+
+
+# ── 姿势 ────────────────────────────────────────────────────────────
+
+def clear_basis(arm):
+    """清零所有 pose bone 的 basis。**出图前必须先做**（坑 1）。"""
+    if arm is None:
+        return
+    for b in arm.pose.bones:
+        b.rotation_mode = "XYZ"
+        b.rotation_euler = (0.0, 0.0, 0.0)
+        b.location = (0.0, 0.0, 0.0)
+
+
+def mute_all(arm):
+    import pose_util
+    for pb in arm.pose.bones:
+        pose_util.mute(pb)
+
+
+def unmute_all(arm=None):
+    import pose_util
+    pose_util.unmute_all()
+
+
+def aim_world(arm, bone_name: str, target) -> bool:
+    """把该 pose 骨的**世界 Y 轴**指到 target（骨头位置不动）。
+
+    逐根调用、每根落地后再算下一根，父子链才不会互相覆盖。骨名可省 `DEF-` 前缀。
+    """
+    if arm is None:
+        return False
+    pb = arm.pose.bones.get(bone_name) or arm.pose.bones.get("DEF-" + bone_name)
+    if pb is None:
+        return False
+    mw = pb.matrix.copy()
+    head = mw.to_translation()
+    cur_y = (mw.to_quaternion() @ Vector((0, 1, 0))).normalized()
+    q = cur_y.rotation_difference(Vector(target).normalized())
+    pb.matrix = Matrix.Translation(head) @ (q.to_matrix() @ mw.to_3x3()).to_4x4()
+    bpy.context.view_layer.update()
+    return True
+
+
+def twist_world(arm, bone_name: str, axis: str, deg: float) -> bool:
+    """绕**世界轴**转该骨（`part_sweep --pose DEF-upper_arm.L:y:-90` 用的就是这条）。"""
+    if arm is None:
+        return False
+    pb = arm.pose.bones.get(bone_name) or arm.pose.bones.get("DEF-" + bone_name)
+    if pb is None:
+        return False
+    ax = {"x": Vector((1, 0, 0)), "y": Vector((0, 1, 0)), "z": Vector((0, 0, 1))}[axis.lower()]
+    R = Matrix.Rotation(float(deg) * np.pi / 180.0, 3, ax)
+    M = pb.bone.matrix_local.to_3x3()
+    pb.rotation_mode = "XYZ"
+    pb.rotation_euler = (M.inverted() @ R @ M).to_euler("XYZ")
+    bpy.context.view_layer.update()
+    return True
+
+
+# ── 点云 / 包围盒 ───────────────────────────────────────────────────
+
+def points(objs, per_obj: int = 300) -> np.ndarray:
+    """按件等步长采样世界坐标（N×3）。用 evaluated 网格，权重形变也算进去。"""
+    dg = bpy.context.evaluated_depsgraph_get()
+    out = []
+    for o in objs:
+        ev = o.evaluated_get(dg)
+        mw = ev.matrix_world
+        n = len(ev.data.vertices)
+        if not n:
+            continue
+        step = max(1, n // max(1, per_obj))
+        out += [mw @ ev.data.vertices[i].co for i in range(0, n, step)]
+    return np.array([[p.x, p.y, p.z] for p in out], dtype=np.float64) if out else np.zeros((0, 3))
+
+
+def bbox(objs, per_obj: int = 300):
+    p = points(objs, per_obj)
+    if not len(p):
+        return Vector((0, 0, 0)), Vector((0, 0, 0))
+    return Vector(p.min(axis=0)), Vector(p.max(axis=0))
+
+
+# ── 场景 / 相机 ─────────────────────────────────────────────────────
+
+def setup_workbench(scene, res=(180, 240), bg=0.94, single=None, outline=True,
+                    shadows=True, transparent=False, light="STUDIO", cavity=False):
+    scene.render.engine = "BLENDER_WORKBENCH"
+    scene.render.resolution_x, scene.render.resolution_y = res
+    scene.render.resolution_percentage = 100
+    scene.render.film_transparent = transparent
+    if transparent:
+        scene.render.image_settings.file_format = "PNG"
+        scene.render.image_settings.color_mode = "RGBA"
+    sh = scene.display.shading
+    sh.light = light
+    sh.show_cavity = cavity
+    if single is None:
+        sh.color_type = "OBJECT"
+        sh.show_object_outline = outline
+    else:
+        sh.color_type = "SINGLE"
+        sh.single_color = single
+        sh.show_object_outline = False
+    sh.show_shadows = shadows
+    if not transparent:
+        if scene.world is None:
+            scene.world = bpy.data.worlds.new("shotworld")
+        scene.world.color = (bg, bg, bg)
+    return scene
+
+
+def ortho(scene, name="shotcam", dist=4.0):
+    cam_data = bpy.data.cameras.new(name)
+    cam_data.type = "ORTHO"
+    cam = bpy.data.objects.new(name, cam_data)
+    scene.collection.objects.link(cam)
+    scene.camera = cam
+    return cam, cam_data, Vector((0, 0, dist))
+
+
+_VIEW = {"front": (0, 4, 0), "back": (0, -4, 0),
+         "side": (4, 0, 0), "side_left": (-4, 0, 0)}
+
+
+def fit(cam, cam_data, lo, hi, view="front", mult=1.35, res=(180, 240), mode="auto"):
+    """按包围盒定正交机位（坑 2/3）。
+
+    mode="auto"：横竖两个方向都装得下（宽件优先）；mode="z"：只按身高取景。
+    倍数 `mult` 原样保留各脚本的历史口径（part_sweep 1.35、silhouette 1.35、tpose 1.30）。
+    """
+    rw, rh = res
+    cx = float(0.5 * (lo.x + hi.x))
+    cz = float(0.5 * (lo.z + hi.z))
+    dz = float(hi.z - lo.z)
+    if mode == "z":
+        span = mult * dz
+    else:
+        dx = float(hi.x - lo.x)
+        aspect = (rw / rh) if rh else 1.0
+        span = mult * max(dx, dz * aspect)
+    cam_data.ortho_scale = max(span, 0.05)
+    d = Vector(_VIEW[view])
+    cam.location = Vector((cx, 0.0, cz)) + d
+    cam.rotation_euler = (-d).to_track_quat("-Z", "Y").to_euler()
+    bpy.context.view_layer.update()
+    return cam
+
+
+# ── 渲染 / 剪影 / 拼图 ───────────────────────────────────────────────
+
+def _pixels(fp):
+    img = bpy.data.images.load(fp, check_existing=False)
+    w, h = img.size
+    buf = np.empty(w * h * 4, dtype=np.float32)
+    img.pixels.foreach_get(buf)
+    px = buf.reshape(h, w, 4)[::-1]          # Blender 图像是下起，翻成图上起
+    bpy.data.images.remove(img)
+    return px
+
+
+def render(scene, fp):
+    scene.render.filepath = fp
+    bpy.ops.render.render(write_still=True)
+    return fp
+
+
+def shot_mask(scene, fp, keep=None, hide_prefix=("WGT-",), thresh=0.5):
+    """白模剪影：藏掉非 keep 件，渲 PNG，取 alpha>thresh 的布尔掩膜（坑 4）。"""
+    want = set(o.name for o in keep) if keep is not None else None
+    for o in bpy.data.objects:
+        if o.type != "MESH" or any(o.name.startswith(p) for p in hide_prefix):
+            continue
+        o.hide_render = (want is not None and o.name not in want)
+    bpy.context.view_layer.update()
+    render(scene, fp)
+    return _pixels(fp)[:, :, 3] > thresh, fp
+
+
+def alpha_mask(fp, thresh=0.5):
+    return _pixels(fp)[:, :, 3] > thresh
+
+
+def iou(a, b) -> float:
+    u = np.logical_or(a, b).sum()
+    return float(np.logical_and(a, b).sum() / u) if u else 0.0
+
+
+def mirror_iou(a) -> float:
+    return iou(a, a[:, ::-1])
+
+
+def save_rgb(arr, path):
+    h, w, _ = arr.shape
+    img = bpy.data.images.new("sheet", width=w, height=h, alpha=False)
+    rgba = np.concatenate([arr[::-1], np.ones((h, w, 1), dtype=np.float32)], axis=2)
+    img.pixels.foreach_set(rgba.ravel())
+    img.filepath_raw = path
+    img.file_format = "PNG"
+    img.save()
+    bpy.data.images.remove(img)
+
+
+def grid_layout(n, cols, h, w, pad=4):
+    """网格拼图的外框尺寸与每格左上角坐标（纯算术，单测用）。"""
+    rows = (n + cols - 1) // cols
+    shape = (rows * (h + pad) + pad, cols * (w + pad) + pad)
+    slots = [divmod(k, cols) for k in range(n)]
+    return shape, [(pad + c * (w + pad), pad + r * (h + pad)) for r, c in slots]
+
+
+def montage(paths, cols, out, pad=4, gap_color=0.96):
+    """把 PNG 列表拼成网格大图；行数由 len(paths)/cols 决定。"""
+    tiles = [_pixels(p)[:, :, :3] for p in paths]
+    h, w = tiles[0].shape[:2]
+    shape, xs = grid_layout(len(tiles), cols, h, w, pad)
+    grid = np.ones(shape + (3,), dtype=np.float32) * gap_color
+    for (x, y), t in zip(xs, tiles):
+        grid[y:y + h, x:x + w] = t
+    save_rgb(grid, out)
+    return out
+
+
+def label_camera(scene, cam, text, ortho_scale, res, z=-2.0):
+    """把一行字贴在相机前面（跟随取景），返回对象供删。"""
+    rw, rh = res
+    half_w = 0.5 * ortho_scale * (rw / rh if rw < rh else 1.0)
+    half_h = 0.5 * ortho_scale * (rh / rw if rh < rw else 1.0)
+    cu = bpy.data.curves.new(type="FONT", name="lbl")
+    cu.body = text
+    cu.size = 0.055 * ortho_scale
+    ob = bpy.data.objects.new("lbl", cu)
+    scene.collection.objects.link(ob)
+    ob.parent = cam
+    ob.location = (-0.95 * half_w, -0.92 * half_h, z)
+    ob.color = (0.10, 0.10, 0.10, 1.0)
+    return ob
+
+
+def outdir(path):
+    os.makedirs(path, exist_ok=True)
+    return path

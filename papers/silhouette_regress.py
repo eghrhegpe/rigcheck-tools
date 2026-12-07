@@ -15,6 +15,8 @@
   SCALE     身高比 ≤1.05
 
 注意：源 OBJ 的朝向不能靠眼睛，也不能覆盖导入时的轴转换（覆盖 = 模型躺倒、只剩一角）。
+
+相机/剪影/IoU 全在 `shotlib`（唯一实现）；本文件只留"回归判据"。
 """
 from __future__ import annotations
 
@@ -28,35 +30,26 @@ from mathutils import Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
-import pose_util  # noqa: E402
+import shotlib as S  # noqa: E402
 
 ensure_utf8_stdio()
 OPT = parse_kv_argv()
 OBJ_A = OPT.get("obj-a")
 OBJ_T = OPT.get("obj-t")
-OUT = OPT.get("out", "/tmp/silh")
+OUT = S.outdir(OPT.get("out", "/tmp/silh"))
 RES = OPT.get("res", "720x900")
+rw, rh = (int(x) for x in RES.lower().split("x"))
 TH_IOU = float(OPT.get("iou", 0.95))
 TH_SCALE = float(OPT.get("scale", 1.05))
 
-scene = bpy.context.scene
-rw, rh = (int(x) for x in RES.lower().split("x"))
-scene.render.resolution_x, scene.render.resolution_y = rw, rh
-scene.render.resolution_percentage = 100
-scene.render.film_transparent = True
-scene.render.image_settings.file_format = "PNG"
-scene.render.image_settings.color_mode = "RGBA"
-scene.render.engine = "BLENDER_WORKBENCH"
-scene.display.shading.light = "FLAT"
-scene.display.shading.color_type = "SINGLE"
-scene.display.shading.single_color = (1, 1, 1)
-scene.display.shading.show_shadows = False
-scene.display.shading.show_cavity = False
+scene = S.setup_workbench(bpy.context.scene, res=(rw, rh), single=(1, 1, 1),
+                          shadows=False, transparent=True, light="FLAT", cavity=False)
 
-arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
-arm = max(arms, key=lambda o: len(o.data.bones)) if arms else None
-skinned = [o for o in bpy.data.objects if o.type == "MESH"
-           and any(m.type == "ARMATURE" for m in o.modifiers)]
+arm = S.pick_arm()
+skinned = S.skinned(arm) if arm else []
+if not skinned:
+    print("NO_SKINNED")
+    raise SystemExit(1)
 
 
 def load(path):
@@ -72,55 +65,25 @@ def load(path):
     return got
 
 
-def pts_of(objs):
-    out = []
-    for o in objs:
-        mw = o.matrix_world
-        step = max(1, len(o.data.vertices) // 300)
-        out += [mw @ o.data.vertices[i].co for i in range(0, len(o.data.vertices), step)]
-    return np.array([[p.x, p.y, p.z] for p in out]) if out else np.zeros((0, 3))
-
-
-p = pts_of(skinned)
-x0, x1, z0, z1 = p[:, 0].min(), p[:, 0].max(), p[:, 2].min(), p[:, 2].max()
-cam_data = bpy.data.cameras.new("RC")
-cam_data.type = "ORTHO"
-cam = bpy.data.objects.new("RCcam", cam_data)
-scene.collection.objects.link(cam)
-scene.camera = cam
-d = Vector((0, 6, 0))
-cam.location = Vector(((x0 + x1) / 2.0, 0.0, 0.5 * (z0 + z1))) + d
-cam_data.ortho_scale = 1.35 * (z1 - z0)
-cam.rotation_euler = (-d).to_track_quat("-Z", "Y").to_euler()
+p = S.points(skinned)
+z0, z1 = float(p[:, 2].min()), float(p[:, 2].max())
+cam, cam_data, _ = S.ortho(scene, "RCcam")
+S.fit(cam, cam_data, Vector((p[:, 0].min(), 0, z0)), Vector((p[:, 0].max(), 0, z1)),
+      view="front", mult=1.35, res=(rw, rh), mode="z")
 
 
 def shot(name, objs):
-    for o in bpy.data.objects:
-        if o.type == "MESH":
-            o.hide_render = o not in objs
-    bpy.context.view_layer.update()
-    fp = os.path.join(OUT, name + ".png")
-    scene.render.filepath = fp
-    bpy.ops.render.render(write_still=True)
-    img = bpy.data.images.load(fp, check_existing=False)
-    px = np.array(img.pixels[:], dtype=np.float32).reshape(img.size[1], img.size[0], 4)
-    bpy.data.images.remove(img)
-    return px[:, :, 3] > 0.5, fp
-
-
-def iou(a, b):
-    u = np.logical_or(a, b).sum()
-    return float(np.logical_and(a, b).sum() / u) if u else 0.0
+    return S.shot_mask(scene, os.path.join(OUT, name + ".png"), keep=objs)
 
 
 def align(src_objs, ref_mask, tag):
     """绕 Z 四向搜索，取与参考剪影 IoU 最高的一档；返回 (iou, deg, mask, 源身高)。"""
     init = {o.name: o.matrix_world.copy() for o in src_objs}
-    # 必须绕**自己的包围盒中心**转：绕世界原点转，模型会跟着公转出画（源 OBJ 常不在原点）
-    hp = pts_of(src_objs)
+    # 必须绕**自己的包围盒中心**转：绕世界原点转，模型会跟着公转出画（坑 5）
+    hp = S.points(src_objs)
     ctr = Vector(((hp[:, 0].min() + hp[:, 0].max()) / 2.0, 0.0,
                   (hp[:, 2].min() + hp[:, 2].max()) / 2.0))
-    best = (-1.0, 0, None, 0.0)
+    best = (-1.0, 0, None)
     for o in src_objs:
         o.hide_render = False
     for deg in (0, 90, 180, 270):
@@ -130,27 +93,24 @@ def align(src_objs, ref_mask, tag):
                               @ Matrix.Translation(-ctr) @ init[o.name])
         bpy.context.view_layer.update()
         m, _ = shot("%s_rot%d" % (tag, deg), src_objs)
-        v = iou(m, ref_mask)
+        v = S.iou(m, ref_mask)
         print("ALIGN %-2s rot=%3d°  iou=%.4f" % (tag, deg, v))
-        if v > best[0]:
-            best = (v, deg, m, 0.0)
+        # 差不到 0.002 视为打平，取**小角度**：90/270 只差方向、IoU 常年咬在千分位，
+        # 谁赢决定镜像度读数（选 270 时 sym_src_t 会好看 0.08），不能让它随机翻。
+        if v > best[0] + 0.002:
+            best = (v, deg, m)
     for o in src_objs:
         o.matrix_world = (Matrix.Translation(ctr)
                           @ Matrix.Rotation(np.radians(best[1]), 4, "Z")
                           @ Matrix.Translation(-ctr) @ init[o.name])
     bpy.context.view_layer.update()
-    h = pts_of(src_objs)
+    h = S.points(src_objs)
     hz = float(h[:, 2].max() - h[:, 2].min()) if len(h) else 0.0
     return best[0], best[1], best[2], hz
 
 
-os.makedirs(OUT, exist_ok=True)
-if arm is not None:              # rest 前先清 basis，否则看到的是存盘里那套姿势
-    for b in arm.pose.bones:
-        b.rotation_mode = "XYZ"
-        b.rotation_euler = (0.0, 0.0, 0.0)
-        b.location = (0.0, 0.0, 0.0)
-pose_util.unmute_all()
+S.clear_basis(arm)                       # rest 前先清 basis，否则看到的是存盘里那套姿势
+S.unmute_all(arm)
 mask_rest, f_rest = shot("rest", skinned)
 
 src_a = load(OBJ_A) if OBJ_A else []
@@ -165,35 +125,21 @@ if src_a:
     for o in src_a:
         o.hide_render = True
 
-if arm is not None:              # T：全静音 + 逐根把世界朝向指到 ±X
-    for pb in arm.pose.bones:
-        pose_util.mute(pb)
-
-
-def aim(name, target):
-    pb = arm.pose.bones.get(name)
-    if pb is None:
-        return
-    mw = pb.matrix.copy()
-    head = mw.to_translation()
-    cur = (mw.to_quaternion() @ Vector((0, 1, 0))).normalized()
-    q = cur.rotation_difference(target.normalized())
-    pb.matrix = Matrix.Translation(head) @ (q.to_matrix() @ mw.to_3x3()).to_4x4()
-    bpy.context.view_layer.update()
-
-
+if arm is not None:                      # T：全静音 + 逐根把世界朝向指到 ±X
+    S.mute_all(arm)
 for side, sg in (("L", 1.0), ("R", -1.0)):
-    for n in ("DEF-upper_arm.%s", "DEF-forearm.%s", "DEF-hand.%s"):
-        aim(n % side, Vector((sg, 0.0, 0.0)))
+    for n in ("upper_arm.%s", "forearm.%s", "hand.%s"):
+        S.aim_world(arm, "DEF-" + n % side, Vector((sg, 0.0, 0.0)))
+
 mask_t, f_t = shot("tpose", skinned)
 res["files"]["t"] = f_t
-res["sym_t"] = round(iou(mask_t, mask_t[:, ::-1]), 4)
+res["sym_t"] = round(S.mirror_iou(mask_t), 4)
 
 if src_t:
     v2, deg2, m2, hz2 = align(src_t, mask_t, "T")
     res.update({"t_iou": round(v2, 4), "t_src_rot": deg2,
                 "t_scale": round(hz2 / max(1e-6, z1 - z0), 3),
-                "sym_src_t": round(iou(m2, m2[:, ::-1]), 4)})
+                "sym_src_t": round(S.mirror_iou(m2), 4)})
     shot("src_t", src_t)
 
 fails = []
