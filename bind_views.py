@@ -41,6 +41,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import palette_util as pu  # noqa: E402
 import pose_util  # noqa: E402
+import shotlib as S  # noqa: E402  （相机/采样唯一实现）
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
 
 VIEWS_REV = 1
@@ -72,22 +73,13 @@ def view_angle(view):
 
 
 def _meshes(arm):
-    return [o for o in bpy.context.view_layer.objects
-            if o.type == "MESH" and any(m.type == "ARMATURE" and m.object is arm
-                                        for m in o.modifiers)]
+    """绑到该骨架的件（唯一实现在 shotlib.skinned）。"""
+    return S.skinned(arm)
 
 
-def _pts(objs, dg):
-    out = []
-    for o in objs:
-        e = o.evaluated_get(dg)
-        me = e.to_mesh()
-        mw = np.array(e.matrix_world, dtype=float)
-        P = np.empty((len(me.vertices), 3), dtype=float)
-        me.vertices.foreach_get("co", P.ravel())
-        out.append(P @ mw[:3, :3].T + mw[:3, 3])
-        e.to_mesh_clear()
-    return out
+def _pts(objs, dg=None):
+    """按件全量世界坐标（唯一实现在 shotlib.points_each；`dg` 保留只为旧签名）。"""
+    return S.points_each(objs, None)
 
 
 def _paint_heat(objs, posed, rest, vmax_mm):
@@ -341,11 +333,7 @@ def main(argv=None) -> int:
         for m in meshes:
             m.color = pal.get(m.name, pu.DEFAULT_RGB)
 
-    cam_data = bpy.data.cameras.new("BINDVIEWS")
-    cam_data.type = "ORTHO"
-    cam = bpy.data.objects.new("BINDVIEWS", cam_data)
-    sc.collection.objects.link(cam)
-    sc.camera = cam
+    cam, cam_data, _ = S.ortho(sc, "BINDVIEWS")
 
     dg = bpy.context.evaluated_depsgraph_get()
     rest = _pts(meshes, dg)
@@ -357,16 +345,9 @@ def main(argv=None) -> int:
     dist = float(max(hi - lo)) * 3.0
 
     def aim(view):
-        from mathutils import Vector
-        yaw, pitch = view_angle(view)
-        yaw, pitch = math.radians(yaw), math.radians(pitch)
-        c = Vector(tuple(center))
         # yaw=0 → 相机在 +Y 侧（模型面朝 +Y，看到的是正脸）；-90 → −X 侧（= pose_shot 的 side）
-        off = Vector((math.sin(yaw) * math.cos(pitch),
-                      math.cos(yaw) * math.cos(pitch),
-                      math.sin(pitch))) * dist
-        cam.location = c + off
-        cam.rotation_euler = (c - cam.location).to_track_quat("-Z", "Y").to_euler()
+        yaw, pitch = view_angle(view)
+        S.place_yaw_pitch(cam, center, cam_data.ortho_scale, yaw, pitch, dist=dist)
 
     bones_opt = o.get("bones")
     overlay = ([], [])

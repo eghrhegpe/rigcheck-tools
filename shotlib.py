@@ -120,19 +120,35 @@ def twist_world(arm, bone_name: str, axis: str, deg: float) -> bool:
 
 # ── 点云 / 包围盒 ───────────────────────────────────────────────────
 
-def points(objs, per_obj: int = 300) -> np.ndarray:
-    """按件等步长采样世界坐标（N×3）。用 evaluated 网格，权重形变也算进去。"""
+def points_each(objs, per_obj: int | None = None):
+    """按件返回世界坐标 N×3（foreach_get，比逐顶点 `mw @ v.co` 快一个量级）。
+
+    `per_obj=None` 取全量（热力/位移读数必须全量）；给了就等步长抽样。
+    """
     dg = bpy.context.evaluated_depsgraph_get()
     out = []
     for o in objs:
         ev = o.evaluated_get(dg)
-        mw = ev.matrix_world
-        n = len(ev.data.vertices)
+        me = ev.to_mesh()
+        n = len(me.vertices)
         if not n:
+            ev.to_mesh_clear()
             continue
-        step = max(1, n // max(1, per_obj))
-        out += [mw @ ev.data.vertices[i].co for i in range(0, n, step)]
-    return np.array([[p.x, p.y, p.z] for p in out], dtype=np.float64) if out else np.zeros((0, 3))
+        P = np.empty((n, 3), dtype=np.float64)
+        me.vertices.foreach_get("co", P.ravel())
+        mw = np.array(ev.matrix_world, dtype=np.float64)
+        P = P @ mw[:3, :3].T + mw[:3, 3]
+        ev.to_mesh_clear()
+        if per_obj and n > per_obj:
+            P = P[::max(1, n // per_obj)]
+        out.append(P)
+    return out
+
+
+def points(objs, per_obj: int = 300) -> np.ndarray:
+    """按件等步长采样世界坐标（N×3）；用 evaluated 网格，权重形变也算进去。"""
+    parts = points_each(objs, per_obj)
+    return np.vstack(parts) if parts else np.zeros((0, 3))
 
 
 def bbox(objs, per_obj: int = 300):
@@ -172,11 +188,14 @@ def setup_workbench(scene, res=(180, 240), bg=0.94, single=None, outline=True,
 
 
 def ortho(scene, name="shotcam", dist=4.0):
-    cam_data = bpy.data.cameras.new(name)
-    cam_data.type = "ORTHO"
-    cam = bpy.data.objects.new(name, cam_data)
-    scene.collection.objects.link(cam)
-    scene.camera = cam
+    """建正交相机——**委托** `render_common.create_ortho_cam`（相机对象的唯一实现）。
+
+    这里只多返回一个「默认机位距离」给 fit/place 用；不自己 `bpy.data.cameras.new`
+    （仓里已有 `riglib.setup_ortho_camera` 与 `render_common.create_ortho_cam` 两处正当实现，
+    前者偏「整场景样板」、后者偏「裸机位」）。
+    """
+    import render_common
+    cam, cam_data = render_common.create_ortho_cam(scene, name)
     return cam, cam_data, Vector((0, 0, dist))
 
 
@@ -194,6 +213,24 @@ def frame_span(dx, dz, aspect, mult=1.35, mode="auto"):
     if mode == "z":
         return float(mult) * float(dz)
     return float(mult) * max(float(dz), float(dx) / (float(aspect) if aspect else 1.0))
+
+
+def place_yaw_pitch(cam, center, span, yaw_deg, pitch_deg, dist=None):
+    """按 yaw/pitch 摆正交机位（bind_views 的多视角用）。
+
+    yaw=0 → 相机在 +Y（看到正脸），yaw=-90 → −X；pitch 正为抬高。
+    取景默认 `span` 直接当 ortho_scale；`dist` 缺省 3 倍 span。
+    """
+    yaw, pitch = np.radians(yaw_deg), np.radians(pitch_deg)
+    c = Vector(tuple(center))
+    off = Vector((np.sin(yaw) * np.cos(pitch), np.cos(yaw) * np.cos(pitch),
+                  np.sin(pitch))) * (dist or (span * 3.0))
+    cam.location = c + off
+    cam_data = cam.data
+    cam_data.ortho_scale = max(float(span), 0.05)
+    cam.rotation_euler = (c - cam.location).to_track_quat("-Z", "Y").to_euler()
+    bpy.context.view_layer.update()
+    return cam
 
 
 def fit(cam, cam_data, lo, hi, view="front", mult=1.35, res=(180, 240), mode="auto"):

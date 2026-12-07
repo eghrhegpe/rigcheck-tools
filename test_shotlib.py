@@ -114,7 +114,8 @@ def papers_do_not_reimplement_camera():
         txt = f.read_text(encoding="utf-8", errors="replace")
         if "shotlib" in txt:
             continue
-        hits = [pat for pat in ("to_track_quat", "1.5707963", "ortho_scale =")
+        hits = [pat for pat in ("to_track_quat", "1.5707963", "ortho_scale =",
+                                "bpy.data.cameras.new")
                 if pat in txt]
         if hits:
             bad.append("%s: %s" % (f.name, ",".join(hits)))
