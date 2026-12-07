@@ -408,6 +408,9 @@ TOOLS["quad_seam"] = {"file": "quad_seam.py", "runner": "blender_script", "diges
 TOOLS["xatlas_quad"] = {"file": "xatlas_quad.py", "runner": "py", "digest": None,
                         "entry": "raw",
                         "purpose": "四边面 OBJ 三角化后跑 xatlas，量占用/自重叠/密度（对照线，占用 56.7%）"}
+TOOLS["skel_readout"] = {"file": "skeleton_readout.py", "runner": "blender_script",
+                         "digest": ("SKEL ",), "entry": "skel",
+                         "purpose": "骨骼读数：蒙皮骨 rest/逐件权重/镜像基线 → 可 diff 的 sidecar（改骨、挪权重在 JSON 里看得见）"}
 
 
 def tool_file(name: str) -> str:

@@ -2520,6 +2520,7 @@ def cmd_doctor(a) -> int:
     excused = 0
     for name, fn in checks:
         print(f"\n── doctor/{name} " + "─" * 40)
+        t0 = time.time()
         rc, text = 0, ""
         if public:
             # --public：先收 stdout，再按条目分拣。缺件降级、未登记的红照红。
@@ -2539,6 +2540,7 @@ def cmd_doctor(a) -> int:
                 failed.append(name)   # 有非零退出但没打印红条（崩溃/静默失败）仍算失败
         elif rc != 0:
             failed.append(name)
+        print(f"  ⏱ {name}：{time.time() - t0:.1f}s")
     print("\n" + "═" * 60)
     if failed:
         suffix = f"（--public 已豁免 {excused} 项预期缺件）" if public else ""
