@@ -127,6 +127,15 @@ with tempfile.TemporaryDirectory() as td:
     ok("ambiguous key not paired", r7["counts"]["pairs"] == 0, r7["counts"])
     ok("ambiguous key -> missing", r7["missing"] == ["v3fix_front.png"], r7["missing"])
 
+    # 11) 帧漂：bbox 只差 1px（默认门槛放过），质心差 1.000px → 标签「疑漂」
+    e1, e2 = td / "e1", td / "e2"
+    e1.mkdir(); e2.mkdir()
+    save(e1 / "m_front.png", dx=0)
+    save(e2 / "m_front.png", dx=1)
+    r8 = T.compare_dirs(str(e2), str(e1))
+    ok("drift counted", r8["counts"]["drift"] == 1, r8["counts"])
+    ok("drift tag in text", "[疑漂]" in T.text(r8), T.text(r8))
+
 
 def main() -> int:
     for f in FAIL:

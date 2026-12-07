@@ -125,6 +125,9 @@ with tempfile.TemporaryDirectory() as td:
     r = D.report(q0, q1, same_frame_px=1)
     ok("shift1 same_frame", r["same_frame"] is True)
     eq("shift1 iou", r["metrics"]["silhouette_iou"], 3.0 / 9.0)
+    # bbox 只差 1px 被默认门槛放过，但质心差 1.000px → 必须标「疑似帧漂」
+    ok("shift1 drift suspect", r["frame_drift_suspect"] is True, r.get("frame_moment"))
+    eq("shift1 moment dcx", r["frame_moment"]["dcx"], 1.0)
 
     # 6) 尺寸不符 → INVALID，且不崩
     big = np.zeros((10, 10, 4), np.uint8)
@@ -185,6 +188,8 @@ with tempfile.TemporaryDirectory() as td:
         ok("seam axis/len", seams[0]["axis"] == "v" and seams[0]["len_px"] == 61
            and seams[0]["width_px"] == 1, str(seams[0]))
     ok("seam in text", "SEAM" in D.text(rseam), D.text(rseam))
+    # 缝只挪质心 0.02px 量级，不能被判成帧漂
+    ok("seam no drift suspect", rseam["frame_drift_suspect"] is False, rseam.get("frame_moment"))
 
 
 def main() -> int:

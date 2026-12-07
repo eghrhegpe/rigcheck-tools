@@ -147,7 +147,7 @@ def compare_dirs(new_dir, prev_dir, heatmap_dir=None, same_frame_px=1, over=32):
     pairs, missing = match(new_dir, prev_dir, entries_old=e_old, entries_new=e_new)
     hdir = heatmap_dir or os.path.join(new_dir, "diff")
     rows, counts = [], {"ok": 0, "invalid": 0, "degenerate": 0, "no_subject": 0,
-                        "invalid_input": 0}
+                        "drift": 0, "invalid_input": 0}
     for name, a, b in pairs:
         rep = D.report(a, b, same_frame_px, over)
         v = rep.get("verdict")
@@ -159,6 +159,8 @@ def compare_dirs(new_dir, prev_dir, heatmap_dir=None, same_frame_px=1, over=32):
             counts["no_subject"] += 1
         else:
             counts["ok"] += 1
+            if rep.get("frame_drift_suspect"):
+                counts["drift"] += 1
         if hdir and v not in ("INVALID_FRAME", "NO_SUBJECT"):
             # 不同帧的红图会把位移画成"形变"、无主体的红图是整幅空 → 都不生成
             os.makedirs(hdir, exist_ok=True)
@@ -179,9 +181,9 @@ def compare_dirs(new_dir, prev_dir, heatmap_dir=None, same_frame_px=1, over=32):
 
 def text(res):
     c = res["counts"]
-    lines = ["SHOTDIFF %d 对（ok=%d invalid=%d degenerate=%d 无主体=%d missing=%d 输入不可比=%d）" % (
+    lines = ["SHOTDIFF %d 对（ok=%d invalid=%d degenerate=%d 无主体=%d 疑漂=%d missing=%d 输入不可比=%d）" % (
         c["pairs"], c["ok"], c["invalid"], c["degenerate"], c.get("no_subject", 0),
-        c["missing"], c.get("invalid_input", 0))]
+        c.get("drift", 0), c["missing"], c.get("invalid_input", 0))]
     for row in res["pairs"]:
         rep = row["report"]
         m = rep.get("metrics") or {}
@@ -194,6 +196,8 @@ def text(res):
             tag = "未测帧"
         elif rep.get("verdict") == "NO_SUBJECT":
             tag = "无主体"
+        elif rep.get("frame_drift_suspect"):
+            tag = "疑漂"
         why = row.get("input_mismatch") or []
         iou_txt = "未测" if m.get("silhouette_iou") is None else "%.4f" % m["silhouette_iou"]
         # 2026-12-07：`REPORT` 的标签从 "OK" 改成 "可比"——报告项没有判定，

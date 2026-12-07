@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""shot_diff.py — 两张同帧 PNG 的数值差报告（改前/改后；只报变了多少、变在哪，不判好坏）
+"""shot_diff.py — 两张同帧 PNG 的数值差报告（改前/改后；不判好坏；细长条记 SEAM，质心差 ≥0.5px 记疑漂）
 
     python _rigcheck/shot_diff.py --a before.png --b after.png [--json out.json]
         [--same-frame-px 1] [--over 32] [--mask region.png]
@@ -40,6 +40,11 @@ BG_TOL = 8          # 无 alpha 时，离边框中位色多远算前景
 LAP_MASK_MIN = 50   # 分区 mask 至少这么多像素才做 Laplacian，否则标未测
 HOT_COMP_MAX = 20000  # 超阈值像素超过这个数就不做连通块（噪点成片时没有裂缝可言）
 
+# 帧漂疑似门槛（只看「整体平移」，不看面积）：真实 1px 机位漂移 = 质心 1.000px，
+# 抗锯齿翻转 ~1e-4px，同日实测 1px 裂缝 0.02px。0.5px 是把两类分开的中线。
+MOMENT_DRIFT_PX = 0.5
+MOMENT_AREA_PCT = 1.0   # 面积变化 >1% 只作提示（改衣摆是真的会动面积，不能当帧漂）
+
 
 def load(path):
     im = Image.open(path).convert("RGBA")
@@ -65,6 +70,20 @@ def fg_mask(rgba):
 def bbox(mask):
     """[x0,y0,x1,y1] / None —— 委托 pixlib（本模块不再维护第二份）。"""
     return P.bbox(mask)
+
+
+def moment(mask):
+    """前景的面积与质心（亚像素）：整幅平移改的是质心，局部改形状改的是面积。
+
+    为什么不用 bbox 四边：bbox 本身按整像素量化，1px 漂移与抗锯齿翻转都只差 1
+    （2026-12-07 实测：同机复现 bbox 差 0，但另一张 1px 平移也只差 1，默认门槛放过）；
+    质心是连续量，同日实测 1px 平移 = 1.000px、1px 裂缝 = 0.022px。
+    """
+    m = np.asarray(mask, bool)
+    ys, xs = np.where(m)
+    if not len(xs):
+        return None
+    return {"cx": float(xs.mean()), "cy": float(ys.mean()), "area": int(len(xs))}
 
 
 def iou(a, b):
@@ -111,6 +130,7 @@ def report(a_path, b_path, same_frame_px=1, over=32, mask=None) -> dict:
     cov = (float(fa.mean()), float(fb.mean()))
     frame_check, dmax, same = "bbox", None, None
     no_subject = False
+    ma, mb = moment(fa), moment(fb)
     if max(cov) > 0.9:                   # 贴图渲染/渐变底：抠像退化成全画幅，同帧**未测**
         frame_check = "degenerate"
         dmax = P.bbox_delta(ba, bb)
@@ -124,6 +144,16 @@ def report(a_path, b_path, same_frame_px=1, over=32, mask=None) -> dict:
         dmax = 0
     else:
         same = False
+
+    frame_moment, drift_suspect = None, False
+    if ma and mb and frame_check != "degenerate":
+        dcx, dcy = mb["cx"] - ma["cx"], mb["cy"] - ma["cy"]
+        darea_pct = 100.0 * (mb["area"] - ma["area"]) / float(ma["area"])
+        frame_moment = {"dcx": round(dcx, 3), "dcy": round(dcy, 3),
+                        "darea_px": int(mb["area"] - ma["area"]),
+                        "darea_pct": round(darea_pct, 3)}
+        # 只把「整体平移」判疑似：面积变化是真的会改（衣摆/发型），不能当帧漂
+        drift_suspect = abs(dcx) >= MOMENT_DRIFT_PX or abs(dcy) >= MOMENT_DRIFT_PX
 
     if frame_check == "degenerate":
         verdict = "REPORT_NO_FRAME_CHECK"
@@ -152,6 +182,8 @@ def report(a_path, b_path, same_frame_px=1, over=32, mask=None) -> dict:
         "frame_check": frame_check,
         "same_frame_px": same_frame_px,
         "bbox": {"a": ba, "b": bb, "dmax": dmax},
+        "frame_moment": frame_moment,
+        "frame_drift_suspect": drift_suspect,
         "fg_px": [int(fa.sum()), int(fb.sum())],
         "fg_ratio": [round(cov[0], 4), round(cov[1], 4)],
         "metrics": {
@@ -216,6 +248,10 @@ def text(rep) -> str:
         "HOT max=%.0f px>%d=%d bbox=%s" % (
             m["max_abs_diff"], m["over_threshold"], m["hot_px"], m["hot_bbox"]),
     ]
+    fm = rep.get("frame_moment") or {}
+    if rep.get("frame_drift_suspect"):
+        lines.append("MOMENT 质心 dx=%+.3f dy=%+.3f（≥%.1fpx → 疑似帧漂/输入变了，别把数值当形变读）" % (
+            fm.get("dcx", 0.0), fm.get("dcy", 0.0), MOMENT_DRIFT_PX))
     seams = m.get("seam_candidates") or []
     if seams:
         lines.append("SEAM 细长条 %d 处：%s" % (
