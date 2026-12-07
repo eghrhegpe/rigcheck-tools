@@ -138,6 +138,27 @@ def _cached_write_bytes(self, *a, **kw):
 Path.write_text = _cached_write_text
 Path.write_bytes = _cached_write_bytes
 
+# 一次遍历、多条规则共用：规则 3 走全树、规则 13/16 各自 rglob 一遍 reports，
+# 本机每次 stat ~2ms，同一棵树走三遍就是三倍盘耗。缓存键带 skip 集，语义与各自口径一致。
+_WALK: dict[tuple, list] = {}
+
+
+def _walk(root: Path, skip: frozenset = frozenset()) -> list:
+    key = (str(root), skip)
+    hit = _WALK.get(key)
+    if hit is None:
+        hit = []
+        for dp, dn, fn in os.walk(root):
+            dn[:] = [d for d in dn if d not in skip]
+            hit.append((dp, tuple(dn), tuple(fn)))
+        _WALK[key] = hit
+    return hit
+
+
+def _json_files(root: Path) -> list[Path]:
+    """root 下全部 *.json（等价 rglob，但走共用遍历）。"""
+    return [Path(dp) / f for dp, _dn, fn in _walk(root) for f in fn if f.endswith(".json")]
+
 
 def _scripts(here: Path):
     """根级脚本 stem 名单。**按工具仓 HEAD 取**，盘上未跟踪的 WIP 不算。
@@ -356,8 +377,7 @@ def check_blender_bypass(here: Path):
 def check_shim_copies(root: Path, here: Path):
     shared = set(_scripts(here))
     hits = []
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
+    for dirpath, dirnames, filenames in _walk(root, frozenset(SKIP_DIRS)):
         if os.path.basename(dirpath) != ".work":
             continue
         for f in filenames:
@@ -1322,7 +1342,8 @@ def check_readout_abs_paths(root: Path):
     ledgers = []
     for base in asset_dir_candidates(root):
         ledgers += [p for p in base.glob("*/asset.json") if p.is_file()]
-    files = list(rep.glob("**/*.json")) + ledgers
+    files = _json_files(rep) + ledgers
+    slash, roots = _repo_prefixes(root)
     for p in files:
         try:
             txt = p.read_text(encoding="utf-8", errors="ignore").replace("\\", "/").lower()
@@ -1332,7 +1353,6 @@ def check_readout_abs_paths(root: Path):
         except OSError:
             continue
         hit = None
-        slash, roots = _repo_prefixes(root)
         for pre in slash:
             if pre and pre in txt:
                 hit = pre
@@ -1395,7 +1415,7 @@ def check_readout_fingerprints(here: Path):
         ("texture/*", "*.json"), ("s3gate/*", "*.json"),
     ]
     new_bad, frozen_hit, unattributed = [], [], []
-    for p in rep.rglob("*.json"):
+    for p in _json_files(rep):
         rel = p.relative_to(rep).as_posix()
         if not any(fnmatch.fnmatch(rel, f"{d}/{f}") for d, f in SCOPES):
             continue
