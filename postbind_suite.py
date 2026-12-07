@@ -35,6 +35,8 @@ BLENDER = os.environ.get("RIG_BLENDER", "/home/user/opt/blender-5.2.5-linux-x64/
 CORE = [
     ("splitgate", "critical", "拆件形态：件数/最大件占比/材质/UV"),
     ("bindgate", "critical", "G1–G8：覆盖/死骨/单骨吞权重/边长拉伸/穿透/真实动作参与"),
+    ("partgap", "critical", "件间最小距离：抓剪影层看不见的悬浮/脱离（L0 契约）"),
+    ("partgap", "critical", "件间最小距离：抓剪影层看不见的悬浮/脱离（L0 契约）"),
     ("weights", "advisory", "按链摆骨 45° 的权重精确率（只看不该动的没动）"),
     ("audit", "advisory", "越区距离：顶点离自己主导骨多远（>tol 占比）"),
     ("response", "advisory", "召回：该跟的骨跟没跟上（OWNER_OFF / RIGID / CLASS_HINT）"),
@@ -76,6 +78,14 @@ def main(argv=None) -> int:
     ap.add_argument("--quick", action="store_true")
     ap.add_argument("--timeout", type=int, default=900)
     ap.add_argument("--clip-timeout", type=int, default=600)
+    ap.add_argument("--part-gap-tol", type=float, default=25.0,
+                    help="件间距离阈值 mm（默认 25：小于此值算正常贴合/悬饰）")
+    ap.add_argument("--part-gap-class-tol", default="",
+                    help='按件名前缀放宽："SkirtBow=15,Teacher=15"')
+    ap.add_argument("--part-gap-tol", type=float, default=25.0,
+                    help="件间距离阈值 mm（默认 25：小于此值算正常贴合/悬饰）")
+    ap.add_argument("--part-gap-class-tol", default="",
+                    help='按件名前缀放宽："SkirtBow=15,Teacher=15"')
     a = ap.parse_args(argv)
 
     a.blend = os.path.abspath(a.blend)
@@ -97,6 +107,11 @@ def main(argv=None) -> int:
         elif sid == "bindgate":
             cmd = [sys.executable, RUN, "bindgate", "--blend", a.blend,
                    "--json", os.path.join(out, "bindgate.json")] + EXTRA_ARGS[sid]
+        elif sid == "partgap":
+            cmd = [BLENDER, "-b", a.blend, "-P", os.path.join(script, "part_gap.py"), "--",
+                   "--tol", str(a.part_gap_tol), "--json", os.path.join(out, "part_gap.json")]
+            if a.part_gap_class_tol:
+                cmd += ["--class-tol", a.part_gap_class_tol]
         else:
             cmd = [sys.executable, RUN, sid, "--blend", a.blend] + EXTRA_ARGS.get(sid, [])
             if sid in ("weights", "audit", "response"):

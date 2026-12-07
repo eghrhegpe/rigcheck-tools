@@ -24,6 +24,8 @@ def parse():
     ap.add_argument("--json", default="")
     ap.add_argument("--top", type=int, default=10)
     ap.add_argument("--ignore", default="", help="逗号分隔的件名前缀，命中即跳过")
+    ap.add_argument("--class-tol", default="",
+                    help='按件名前缀放宽阈值："SkirtBow=18,Teacher=15"（未命中用 --tol）')
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     return ap.parse_args(argv)
 
@@ -32,6 +34,17 @@ def main():
     a = parse()
     objs = [o for o in bpy.data.objects if o.type == "MESH" and len(o.data.vertices) > 0]
     ign = [s for s in a.ignore.split(",") if s]
+    ctol = []
+    for part in a.class_tol.split(","):
+        if "=" in part:
+            k, v = part.split("=", 1)
+            ctol.append((k.strip(), float(v)))
+
+    def tol_for(name):
+        for pre, v in ctol:
+            if name.startswith(pre):
+                return v
+        return a.tol
 
     def tree_of(o):
         vs = [o.matrix_world @ v.co for v in o.data.vertices]
@@ -57,18 +70,19 @@ def main():
         if best >= 1e8:
             continue
         out[o.name] = round(best * 1000, 1)
-        if best * 1000 > a.tol:
+        if best * 1000 > tol_for(o.name):
             fails.append((o.name, out[o.name]))
 
     fails.sort(key=lambda t: -t[1])
-    print("PART_GAP tol=%.1fmm 件数=%d 脱离=%d" % (a.tol, len(out), len(fails)))
+    print("PART_GAP tol=%.1fmm（分类阈值 %s）件数=%d 脱离=%d"
+          % (a.tol, a.class_tol or "-", len(out), len(fails)))
     for nm, g in fails[:a.top]:
         print("  FAIL %-28s 最近件距 %.1fmm" % (nm, g))
     worst = sorted(out.items(), key=lambda t: -t[1])[:3]
     print("  最远三件:", ", ".join("%s %.1fmm" % t for t in worst))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as f:
-            json.dump({"tol_mm": a.tol, "gaps_mm": out, "fails": fails}, f, ensure_ascii=False, indent=1)
+            json.dump({"tol_mm": a.tol, "class_tol": a.class_tol, "gaps_mm": out, "fails": fails}, f, ensure_ascii=False, indent=1)
     raise SystemExit(1 if fails else 0)
 
 

@@ -117,6 +117,16 @@ TOOLS = {
         "entry": None,
         "purpose": "修权重前的可视化预览：红=将被收走的越区顶点，绿=收回最近躯干/颈骨后（只读不写盘，docs/1106）",
     },
+    "shell_method_assign": {
+        "file": "shell_method_assign.py", "runner": "py", "digest": ("MERGE", "REPACK_UV"),
+        "entry": None,
+        "purpose": "壳级配法判定树 v2：MERGE/REPACK_UV/FLAT/GROUP，阈值可调，不按绝对开边判修（docs/1120）",
+    },
+    "part_gap": {
+        "file": "part_gap.py", "runner": "blender_file", "digest": ("PART_GAP", "FAIL"),
+        "entry": None,
+        "purpose": "件间最小距离闸：抓剪影层看不见的悬浮/脱离，阈值可按件名前缀分类（docs/1121 C7）",
+    },
     "response_probe": {
         "file": "response_probe.py", "runner": "blender_file",
         "digest": ("RESPONSE", "OWNER_OFF", "CLASS_HINT"),
