@@ -167,8 +167,32 @@ FORCE_ACTIVE = {184, 192, 195, 170, 171, 706, 707, 709, 712, 717, 705, 704, 720,
 ASSET_TRIAL_200 = {200, 201}
 
 
-def service_default(name: str, what: str = "", text: str = "") -> str:
+_ACTIVE_CACHE: set[str] | None = None
+
+
+def _active_names() -> set[str]:
+    """ACTIVE.md 里点名的文档（活性层）。文件不存在时返回空集。"""
+    global _ACTIVE_CACHE
+    if _ACTIVE_CACHE is None:
+        p = DOCS.parent / "ACTIVE.md"
+        try:
+            t = p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            _ACTIVE_CACHE = set()
+        else:
+            names = set()
+            for pat in (r"\]\(([^)]+?\.md)\)", r"`(docs/[^`]+?\.md)`"):
+                names |= {Path(m.group(1)).name for m in re.finditer(pat, t)}
+            _ACTIVE_CACHE = names
+    return _ACTIVE_CACHE
+
+
+def service_default(name: str, what: str = "", text: str = "", active: set[str] | None = None) -> str:
     """→ 现役 / 证据（归档只由人工点，机器永不自动判死）。
+
+    2026-12-08 收口：默认值翻成「证据」，只有两条路能标「现役」——
+    ① `ACTIVE.md` 点名的必读；② `001–099` 核心手册段。其余一律证据。
+    新文档不再默认领「现役」，旧值不批量回写，靠自然衰减。
 
     分族（`docs/README.md` §收录规则 的段位 + ADR-006 的族表）：
     - 逐资产试验：200 段点名 200/201（丛雨）+ 300–699 整段（茉子/芳乃/小春/芦花）= 证据；
@@ -177,17 +201,14 @@ def service_default(name: str, what: str = "", text: str = "") -> str:
     - 查看器施工日志 / 性能台账专项 / 调研留档 三族按枚举名单 = 证据；
     - 其余（001–099 手册、100–199 通用方法、1000+ 通用续段、900 总览）= 现役。
     """
+    act = _active_names() if active is None else active
+    if name in act:
+        return "现役"
     m = re.match(r"(\d+)", name)
     if not m:
-        return "现役"
+        return "证据"
     n = int(m.group(1))
-    if n in FORCE_ACTIVE:
-        return "现役"
-    if n in ASSET_TRIAL_200 or 300 <= n < 700:
-        return "证据"
-    if n in VIEWER_LOG or n in PERF_LEDGER or n in SURVEY:
-        return "证据"
-    return "现役"
+    return "现役" if n < 100 else "证据"
 
 
 def reclass(docs_dir: Path | None = None, dry: bool = False):

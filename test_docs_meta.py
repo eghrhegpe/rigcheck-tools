@@ -80,12 +80,15 @@ class Headers(unittest.TestCase):
 class ServiceTable(unittest.TestCase):
     def test_families(self):
         cases = {
+            # 2026-12-08 收口：默认值翻证据；只有 ACTIVE 点名 + 001–099 核心手册是现役
             "017-GLOSSARY.md": "现役",       "002-ASSET_STANDARD.md": "现役",
             "200-ch_congyu.md": "证据",      "300-matsuri.md": "证据",
-            "603-x.md": "证据",              "703-x.md": "现役",   # 700 段是漂移进来的通用工具件
-            "709-x.md": "现役",              "105-defect_viewer.md": "证据",
-            "212-texture_review_gui_pane.md": "证据", "214-reports_disk_cleanup.md": "现役",
-            "219-reports_ledger_vs_dump.md": "现役",  "1000-x.md": "现役",
+            "603-x.md": "证据",              "703-x.md": "证据",
+            "709-x.md": "证据",              "105-defect_viewer.md": "证据",
+            "212-texture_review_gui_pane.md": "证据", "214-reports_disk_cleanup.md": "证据",
+            "219-reports_ledger_vs_dump.md": "证据",  "1000-x.md": "证据",
+            "1007-目视判定执行规范.md": "现役",       # 在 ACTIVE.md 必读里
+            "1141-a2_quantified_acceptance_2026-12-07.md": "证据",
         }
         for name, want in cases.items():
             self.assertEqual(docs_meta.service_default(name), want, f"{name} 分族判错")
@@ -148,7 +151,8 @@ class Tree(unittest.TestCase):
         self.assertEqual(problems, [], f"真实 docs 树头部不齐全：{problems[:4]}")
 
     def test_index_block_exists_in_readme(self):
-        t = (docs_meta.DOCS / "README.md").read_text(encoding="utf-8")
+        # 2026-12-08：全量表迁出根入口，住 docs/_archive/INDEX.md（README 只留一句链接）
+        t = (docs_meta.DOCS / "_archive" / "INDEX.md").read_text(encoding="utf-8")
         self.assertIn("<!-- auto:docs-index -->", t)
         body = t.split("<!-- auto:docs-index -->", 1)[1].split("<!-- /auto", 1)[0]
         self.assertGreaterEqual(len(re.findall(r"^\| \[`", body, re.M)), 180)

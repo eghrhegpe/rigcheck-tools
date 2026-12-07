@@ -46,7 +46,34 @@ def violations(cached: list, allow: list) -> list:
     return out
 
 
+def docs_block_stale(repo: str, cached: list) -> tuple[bool, str]:
+    """生成块（016 工具索引 / INDEX 全量表）提交前是否过期。
+
+    只在 staged 触及工具脚本或索引路径时跑（`table --check` 约 15s，不拖每次提交）。
+    2026-12-08 加：并行会话新增脚本不刷 016，红项会一直挂着（docs/016 就这样过期）。
+    """
+    if not os.path.exists(os.path.join(repo, "docs", "_archive", "INDEX.md")):
+        return False, ""
+    touch = any((p.startswith("_rigcheck/") and p.endswith(".py"))
+                or p.startswith("docs/016-") or p in ("docs/_archive/INDEX.md", "docs/README.md")
+                for p in cached)
+    if not touch:
+        return False, ""
+    r = subprocess.run([sys.executable, os.path.join(repo, "_rigcheck", "run.py"), "table"],
+                       cwd=repo, capture_output=True, text=True)
+    if r.returncode == 0:
+        return False, ""
+    return True, (r.stdout or "") + (r.stderr or "")
+
+
 def main(repo: str = ".") -> int:
+    stale, msg = docs_block_stale(repo, staged_paths(repo))
+    if stale:
+        print("[precommit] 生成块过期（工具/索引变了但没刷表）：")
+        print(msg.strip()[-600:])
+        print("修：python _rigcheck/run.py table --write 后重新 git add；急用 SKIP_PRECOMMIT=1。")
+        if os.environ.get("SKIP_PRECOMMIT") != "1":
+            return 1
     allow = allowed_prefixes(os.path.join(repo, LIST_NAME))
     if not allow:
         return 0                      # 没登记清单 = 不启用，避免空仓库被拦

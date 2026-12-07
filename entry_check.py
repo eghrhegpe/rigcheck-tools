@@ -4,7 +4,7 @@
     python _rigcheck/run.py entrycheck / python _rigcheck/entry_check.py [--selftest]
 
 三层：skill=操作唯一事实源、docs=证据库、AGENTS=≤70 行红线。
-判据 E1–E22 见 docs/1020、820–834；每码必须有独立红例（覆盖率断言）。
+判据 E1–E23 见 docs/1020、820–834；每码必须有独立红例（覆盖率断言）。
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
-ENTRY_REV = 17
+ENTRY_REV = 18
 MAX_AGENTS_LINES = 70
 SKILLS_DIR = Path(".agents/skills")
 MAIN_SKILL = SKILLS_DIR / "3d-asset-pipeline" / "SKILL.md"
@@ -289,6 +289,19 @@ def rows(root: Path = Path(".")) -> list[tuple[str, str, bool, str]]:
             refs = re.findall(r"docs/[0-9]{3,4}|docs/[^\s`)]+?\.md", cells[-1]) if cells else []
             if len(refs) > 1:
                 multi.append(f"{cells[0].strip()}×{len(refs)}")
+    # E23：单向断言——ACTIVE 点名的必读必须是「现役」；反向不约束（证据里藏着现役不报）。
+    arefs = set(re.findall(r"\]\((docs/[^)]+?\.md)\)", act)) | set(re.findall(r"`(docs/[^`]+?\.md)`", act))
+    not_act = []
+    for r in sorted(arefs):
+        pth = root / r
+        if Path(r).name == "README.md" or not pth.exists():
+            continue
+        m = re.search(r"(?m)^>\s*服役\s*[：:]\s*(.+)$", _rd(pth))
+        if not m or not m.group(1).strip().startswith("现役"):
+            not_act.append(f"{Path(r).name}={m.group(1).strip() if m else '缺头'}")
+    A(("E23", "活性必读=现役", not not_act,
+       f"引用 {len(arefs)} 条，非现役 {len(not_act)}" + (f"：{not_act[:2]}" if not_act else "")))
+
     A(("E22", "活性证据唯一", not dup_links and not multi,
        f"重复链接 {len(dup_links)} / 并列证据 {len(multi)}"
        + (f"：{dup_links[:2]}" if dup_links else "") + (f"：{multi[:2]}" if multi else "")))
@@ -331,6 +344,9 @@ def _fixtures() -> list[tuple[str, set[str], dict]]:
         ("活性层超载", {"E21"}, dict(desc=GOOD, docs={"x.md": "# x\n"},
                                      active="# ACTIVE\n\n> 当前指针：S0\n\n"
                                      + "\n".join(f"- [x](docs/x.md)" for _ in range(20)) + "\n")),
+        ("活性必读非现役", {"E23"}, dict(desc=GOOD,
+                                     docs={"x.md": "# x\n\n> 一句话：x\n> 服役：证据\n> 来源：—\n> 状态：—\n"},
+                                     active="# ACTIVE\n\n> 当前指针：S0\n\n- [x](docs/x.md)\n")),
         ("活性证据并列", {"E22"}, dict(desc=GOOD, docs={"x.md": "# x\n"},
                                      active="# ACTIVE\n\n> 当前指针：S0\n\n"
                                      "- [x](docs/x.md)\n\n- [x](docs/x.md)\n")),
