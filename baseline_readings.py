@@ -31,6 +31,8 @@ def row(shots: Path) -> dict:
         "digest": rep.get("digest"),
         "c6_level": (c6 or {}).get("level"),
         "c6": (c6 or {}).get("values") or {},
+        "checks": [{"id": c.get("id"), "level": c.get("level"),
+                    "values": c.get("values") or {}} for c in (rep.get("checks") or [])],
     }
 
 
