@@ -2313,6 +2313,21 @@ def scan_md_pointers(root: Path, invar: bool = False,
     return out
 
 
+# 同进程扫描复用（2026-12-07）：`doctor` 里 status 与 table 各自全树扫一遍（各 7s），
+# 同一进程、同一份盘、同一组参数 ⇒ 第二次纯重复。只由 `run.py doctor` 显式开启。
+# 键含**解析后**的 root/invar/bind_root/tool_root/only，**不含 mtime**——进程内不失效；
+# 所以「写完盘还要重扫」的调用方（genintake 等）不许开，doctor 只在只读体检里开。
+_SCAN_MEMO_ON = False
+_SCAN_MEMO: dict[tuple, dict] = {}
+
+
+def set_scan_memo(on: bool) -> None:
+    global _SCAN_MEMO_ON
+    _SCAN_MEMO_ON = bool(on)
+    if not on:
+        _SCAN_MEMO.clear()
+
+
 def scan_tree(root: Path, invar: bool | None = None,
               bind_root: Path | None = None,
               tool_root: Path | None = None,
@@ -2345,6 +2360,12 @@ def scan_tree(root: Path, invar: bool | None = None,
     if invar is None:
         invar = is_invar_layer(root)
     bind_root = Path(bind_root).resolve() if bind_root else auto_bind_root(root)
+    memo_key = None
+    if _SCAN_MEMO_ON:
+        memo_key = (root, invar, bind_root, tool_root, only)
+        hit = _SCAN_MEMO.get(memo_key)
+        if hit is not None:
+            return hit
     # 一趟扫描一套缓存：目录清单 + sha 清单都从盘上重读（R38-F40：后者原来永不变，
     # 同进程第二轮 status 会拿上一轮的旧清单判 stale_baseline=manifest）
     global _SHA_MANIFEST
@@ -2388,13 +2409,16 @@ def scan_tree(root: Path, invar: bool | None = None,
         a["assets"] = sorted({d["dir"] for d in assets
                               if any(x["adr"] == a["adr"] for x in (d.get("pending_decisions") or []))})
         a.pop("text", None)
-    return {"generated": datetime.now().astimezone().isoformat(timespec="seconds"),
-            "root": repo_rel(root) or ".", "invar": invar,
-            "binding_root": (repo_rel(str(bind_root)) if bind_root else None),
-            "assets": assets, "other_dirs": others,  # 仓内一律相对（docs/217）
-            "md_dangling": dangling, "red": red, "yellow": yellow,
-            "partial": bool(only),   # True = 只扫了匹配件，合计项不是全树结论
-            "pending_adrs": pending_adrs, "global_adrs": [a for a in pending_adrs if not a["assets"]]}
+    out = {"generated": datetime.now().astimezone().isoformat(timespec="seconds"),
+           "root": repo_rel(root) or ".", "invar": invar,
+           "binding_root": (repo_rel(str(bind_root)) if bind_root else None),
+           "assets": assets, "other_dirs": others,  # 仓内一律相对（docs/217）
+           "md_dangling": dangling, "red": red, "yellow": yellow,
+           "partial": bool(only),   # True = 只扫了匹配件，合计项不是全树结论
+           "pending_adrs": pending_adrs, "global_adrs": [a for a in pending_adrs if not a["assets"]]}
+    if memo_key is not None:
+        _SCAN_MEMO[memo_key] = out
+    return out
 
 
 def render(doc: dict) -> str:

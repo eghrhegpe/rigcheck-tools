@@ -623,7 +623,9 @@ def cmd_deliver(a) -> int:
         return 2
     s_verdict = sgd.get("verdict")
     s_stats = sgd.get("stats") or {}
-    print(f"  → {s_verdict}（件数={s_stats.get('parts')} 材质={s_stats.get('materials')} "
+    _uv = s_stats.get("uv") or {}
+    print(f"  → {s_verdict}（件数={s_stats.get('parts')} "
+          f"{'UV重叠=' + str(_uv.get('overlap_cells')) if _uv.get('cells') else 'UV=SKIP'} "
           f"最大件顶点={s_stats.get('max_vert_share', 0):.0%}）")
     if str(s_verdict).upper().startswith("SPLIT_FAIL"):
         print("  拒绝交付：拆件形态未过门（docs/793）。没拆件的件先拆件，"
@@ -2518,29 +2520,35 @@ def cmd_doctor(a) -> int:
     failed = []
     public = bool(getattr(a, "public", False))
     excused = 0
-    for name, fn in checks:
-        print(f"\n── doctor/{name} " + "─" * 40)
-        t0 = time.time()
-        rc, text = 0, ""
-        if public:
-            # --public：先收 stdout，再按条目分拣。缺件降级、未登记的红照红。
-            buf = io.StringIO()
-            with contextlib.redirect_stdout(buf):
+    # 同进程扫描复用（2026-12-07）：status 与 table 各全树扫一遍（各 7s），同一进程同一份盘
+    # ⇒ 第二次纯重复。doctor 默认只读（--write 只写文档/清单，不动资产盘），故整段开缓存。
+    status_scan.set_scan_memo(True)
+    try:
+        for name, fn in checks:
+            print(f"\n── doctor/{name} " + "─" * 40)
+            t0 = time.time()
+            rc, text = 0, ""
+            if public:
+                # --public：先收 stdout，再按条目分拣。缺件降级、未登记的红照红。
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    rc = _run_check(name, fn)
+                lines, excused_here = classify_public(name, buf.getvalue())
+                excused += excused_here
+                text = "\n".join(lines)
+            else:
                 rc = _run_check(name, fn)
-            lines, excused_here = classify_public(name, buf.getvalue())
-            excused += excused_here
-            text = "\n".join(lines)
-        else:
-            rc = _run_check(name, fn)
-        if public:
-            print(text)
-            if any(_RED_LINE.match(ln) for ln in text.splitlines()):
+            if public:
+                print(text)
+                if any(_RED_LINE.match(ln) for ln in text.splitlines()):
+                    failed.append(name)
+                elif rc != 0 and not excused_here:
+                    failed.append(name)   # 有非零退出但没打印红条（崩溃/静默失败）仍算失败
+            elif rc != 0:
                 failed.append(name)
-            elif rc != 0 and not excused_here:
-                failed.append(name)   # 有非零退出但没打印红条（崩溃/静默失败）仍算失败
-        elif rc != 0:
-            failed.append(name)
-        print(f"  ⏱ {name}：{time.time() - t0:.1f}s")
+            print(f"  ⏱ {name}：{time.time() - t0:.1f}s")
+    finally:
+        status_scan.set_scan_memo(False)
     print("\n" + "═" * 60)
     if failed:
         suffix = f"（--public 已豁免 {excused} 项预期缺件）" if public else ""
@@ -3595,7 +3603,10 @@ def cmd_splitgate(a) -> int:
         r = sg.probe_glb(str(path), strict=a.strict)
         s = r["stats"]
         print(f"== 拆分形态门禁 {r['file']} (rev {sg.SPLIT_GATE_REV}) ==")
-        print(f"  件数={s['parts']} 材质={s['materials']} 最大件顶点={s['max_vert_share']:.0%}"
+        _uv = s.get("uv") or {}
+        print(f"  件数={s['parts']} 材质={s['materials']}(记账) "
+              f"{'UV重叠=' + str(_uv.get('overlap_cells')) if _uv.get('cells') else 'UV=SKIP'} "
+              f"最大件顶点={s['max_vert_share']:.0%}"
               f" 最大件面数={s['max_tri_share']:.0%} 无绑定={s['unbound']}")
         for c in r["codes"]:
             print(f"  [{c['level']}] {c['code']} {c['msg']}")
