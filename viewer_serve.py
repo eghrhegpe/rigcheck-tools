@@ -786,6 +786,44 @@ def _asset_dir_names():
 
 
 _DIRS_CACHE = []
+def tools_index_data(root=None):
+    """解析 `docs/016` 的 `auto:tool-index` 生成块 → 工具清单 JSON（/api/tools 的取数）。
+
+    为什么要这条通道（docs/1110）：清单的真相在 016 生成块里，但人得翻 400 行表格。
+    控制台已有 viewer_serve，加一条只读接口即可——不新建 UI 技术栈。
+    只读、不落盘；块缺失返回 {"rows": [], "error": ...}。
+    """
+    import glob as _glob
+    import re as _re
+    root = root or ROOT
+    cands = sorted(_glob.glob(os.path.join(root, "docs", "016-*.md")))
+    if not cands:
+        return {"schema": "tools_index/1", "rows": [], "error": "docs/016 不存在"}
+    text = open(cands[0], encoding="utf-8", errors="ignore").read()
+    m = _re.search(r"<!--\s*auto:tool-index\s*-->(.*?)<!--\s*/auto\s*-->", text, _re.S)
+    if not m:
+        return {"schema": "tools_index/1", "rows": [], "error": "016 里没有 auto:tool-index 块"}
+    rows = []
+    for ln in m.group(1).splitlines():
+        r = _re.match(r"^\| `([^`]+\.py)` \| (\w+) \| (\S+) \| ([^|]+?) \| (.+?) \|$", ln.strip())
+        if not r:
+            continue
+        use_raw = r.group(4).strip()
+        use = use_raw.split("(")[0]
+        refs = 0
+        mm = _re.search(r"\((\d+)\)", use_raw)
+        if mm:
+            refs = int(mm.group(1))
+        rows.append({"file": r.group(1), "kind": r.group(2), "cap": r.group(3),
+                     "use": use, "refs": refs, "purpose": r.group(5)})
+    caps, uses = {}, {}
+    for x in rows:
+        caps[x["cap"]] = caps.get(x["cap"], 0) + 1
+        uses[x["use"]] = uses.get(x["use"], 0) + 1
+    return {"schema": "tools_index/1", "source": os.path.basename(cands[0]),
+            "rows": rows, "caps": caps, "uses": uses, "total": len(rows), "error": ""}
+
+
 _DIRS_ERR = ""   # 最近一次「资产目录表读不出」的原因（读成功即清空）；仅供 /api/status 诊断与测试
 
 
@@ -2373,6 +2411,15 @@ class Handler(SimpleHTTPRequestHandler):
             if job is None:
                 return self._json({"error": "作业不存在或已被清理"}, 404)
             return self._json(job)
+        if p == "/api/tools":
+            body = json.dumps(tools_index_data(), ensure_ascii=False).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if p == "/api/status":
             qs = urlparse(self.path).query
             force = "force=1" in qs

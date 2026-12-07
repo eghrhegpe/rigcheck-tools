@@ -47,6 +47,7 @@ from __future__ import annotations
 
 import os
 import re
+import time
 import sys
 from pathlib import Path
 
@@ -610,6 +611,63 @@ def _render_uv_census(root: Path, truth: dict) -> str:
     return "\n".join(rows)
 
 
+# 能力域枚举（docs/1110）：`016` 原有 A–E 分的是「谁跑」，不是「解决什么问题」，
+# 结果 279 个工具里 128 个归不进任何功能域。这里按脚本名前缀给一个**粗粒度**归属，
+# 只作导航用，边界件落到相邻域不算错。
+CAP_RULES = (
+    ("素材", ("ref_audit", "normalize_views", "rename_ref_slots", "slots", "layout_audit",
+             "bootstrap_assets", "new_asset", "asset_index")),
+    ("生成", ("gen3d", "genintake", "intake", "fetch", "tripo_pipeline", "samecheck",
+             "normalize_asset_paths")),
+    ("拆件", ("part_split", "part_peek", "split", "part_join", "head_split", "obj_peek",
+             "mesh_topo", "mesh_topology")),
+    ("绑前", ("rigfit", "s3gate", "tex_probe", "layout_scan", "flowcheck")),
+    ("绑骨", ("facing", "pose_audit", "bone_", "check_bind", "rig_anatomy", "rig_families",
+             "defrig", "repose", "skeleton", "clav_yoke")),
+    ("绑权", ("weight", "misbind", "bind_gate", "bind_audit", "binding_sanity", "component_audit",
+             "rig_fixup", "bind_flow", "bind_priority")),
+    ("形变", ("glb_probe", "probe_deform", "bend_probe", "anim", "walkgen", "playback",
+             "deform", "pose_", "long_shell", "seam", "selfint", "penetration")),
+    ("表情", ("eyediag", "eye_", "morph", "face_crop", "uv_iris", "lip", "facial")),
+    ("贴图", ("uv", "tex", "texture", "part_color", "skin_classify", "xatlas")),
+    ("物理", ("spring", "cloth", "hair_phys", "houdini")),
+    ("渲染", ("shot", "view_compare", "mesh_render", "pose_render", "turntable", "anim_render",
+             "home_shot", "hilite", "paint_by_bone", "show_island", "contact_sheet",
+             "crop_turnaround", "legend_render", "limb_probe", "mesh_view", "outline")),
+    ("治理", ("toollint", "docslint", "docgen", "docs_", "guard", "spec", "status", "manifest",
+             "ledger", "code_index", "dupe", "dead_evidence", "repo_hygiene", "entry_check",
+             "skill", "archive", "gate_", "readout", "freshness", "backup_manifest")),
+)
+
+
+def _cap_of(stem: str) -> str:
+    for cap, toks in CAP_RULES:
+        if any(t in stem for t in toks):
+            return cap
+    return "其他"
+
+
+def _usage_counts(root: Path) -> dict:
+    """每个脚本名在 docs（除 016 索引）里被提到多少篇 → 在用/备用/待归档。
+
+    口径：按 token 命中，不是运行次数。只用于导航（哪 13 个该退役候选），不进闸门。
+    """
+    import collections
+
+    tok = re.compile(r"[A-Za-z_][A-Za-z0-9_]{2,}")
+    cnt = collections.Counter()
+    for p in list(root.glob("docs/*.md")) + [root / "README.md", root / "AGENTS.md"]:
+        if not p.is_file() or p.name.startswith("016-"):
+            continue
+        try:
+            text = p.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        for name in set(tok.findall(text)):
+            cnt[name] += 1
+    return cnt
+
+
 def _render_tool_index(root: Path, truth: dict) -> str:
     """`docs/016` 附录：盘上每个脚本一行（名字 / 形态 / docstring 首句）。
 
@@ -620,7 +678,9 @@ def _render_tool_index(root: Path, truth: dict) -> str:
     import ast as _ast
 
     here = root / "_rigcheck"
-    rows = ["| 工具 | 形态 | 用途（模块 docstring 首句） |", "|---|---|---|"]
+    usage = _usage_counts(root)
+    rows = ["| 工具 | 形态 | 能力域 | 在用 | 用途（模块 docstring 首句） |",
+            "|---|---|---|---|---|"]
     n = 0
     for p in sorted(here.glob("*.py")):
         if p.name == "__init__.py" or p.name.startswith((".tmp", "tmp_")):
@@ -644,9 +704,22 @@ def _render_tool_index(root: Path, truth: dict) -> str:
             kind = "cli"
         else:
             kind = "lib"
-        rows.append(f"| `{p.name}` | {kind} | {first[:100] or '—'} |")
+        if p.name.startswith("test_"):
+            cap, use = "测试", "回归网"
+        else:
+            cap = _cap_of(p.stem)
+            refs = usage.get(p.stem, 0)
+            if refs >= 4:
+                use = "在用(%d)" % refs
+            elif refs >= 1:
+                use = "备用(%d)" % refs
+            else:
+                # 新件 ≠ 没用：今天刚落的工具还没写文档，不能当退役候选（docs/1110 实测冤案）
+                age_days = (time.time() - p.stat().st_mtime) / 86400.0
+                use = "新件(0)" if age_days < 14 else "待归档(0)"
+        rows.append(f"| `{p.name}` | {kind} | {cap} | {use} | {first[:100] or '—'} |")
         n += 1
-    rows.append(f"| （共 {n} 个） | — | 本块由 `python _rigcheck/run.py table --write` 生成，手改即红 |")
+    rows.append(f"| （共 {n} 个） | — | — | — | 本块由 `python _rigcheck/run.py table --write` 生成，手改即红 |")
     return "\n".join(rows)
 
 
