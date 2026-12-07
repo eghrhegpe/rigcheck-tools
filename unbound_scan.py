@@ -24,6 +24,7 @@ DYNAMIC = ("exec", "eval", "globals", "locals", "vars", "setattr")
 
 def bound_names(tree: ast.AST) -> set[str]:
     out: set[str] = set()
+    idx = fastast.by_type(tree)
 
     def add_target(t):
         if isinstance(t, ast.Name):
@@ -34,40 +35,38 @@ def bound_names(tree: ast.AST) -> set[str]:
         elif isinstance(t, ast.Starred):
             add_target(t.value)
 
-    for n in fastast.walk(tree):
-        if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)):
+    for n in idx.get(ast.Name, ()):
+        if isinstance(n.ctx, (ast.Store, ast.Del)):
             out.add(n.id)
-        elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+    for n in idx.get(ast.arg, ()):            # 所有形参节点都在这里（含 lambda / vararg / kwarg）
+        out.add(n.arg)
+    for t in (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef):
+        for n in idx.get(t, ()):
             out.add(n.name)
-            a = n.args if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) else None
-            if a:
-                for arg in [*a.posonlyargs, *a.args, *a.kwonlyargs, a.vararg, a.kwarg]:
-                    if arg:
-                        out.add(arg.arg if hasattr(arg, "arg") else arg)
-        elif isinstance(n, ast.Lambda):          # lambda 形参不收集会把每处排序键都报成假阳性
-            for arg in [*n.args.posonlyargs, *n.args.args, *n.args.kwonlyargs, n.args.vararg, n.args.kwarg]:
-                if arg:
-                    out.add(arg.arg if hasattr(arg, "arg") else arg)
-        elif isinstance(n, (ast.Import, ast.ImportFrom)):
+    for t in (ast.Import, ast.ImportFrom):
+        for n in idx.get(t, ()):
             for al in n.names:
                 out.add(al.asname or al.name.split(".")[0])
-        elif isinstance(n, (ast.ExceptHandler,)) and n.name:
+    for n in idx.get(ast.ExceptHandler, ()):
+        if n.name:
             out.add(n.name)
-        elif isinstance(n, ast.Global) or isinstance(n, ast.Nonlocal):
+    for t in (ast.Global, ast.Nonlocal):
+        for n in idx.get(t, ()):
             out.update(n.names)
-        elif isinstance(n, (ast.comprehension,)):
-            add_target(n.target)
-        elif isinstance(n, (ast.withitem,)) and n.optional_vars:
+    for n in idx.get(ast.comprehension, ()):
+        add_target(n.target)
+    for n in idx.get(ast.withitem, ()):
+        if n.optional_vars is not None:
             add_target(n.optional_vars)
-        elif isinstance(n, ast.MatchAs):
-            if n.name:
-                out.add(n.name)
-        elif isinstance(n, ast.MatchStar):
-            if n.name:
-                out.add(n.name)
-        elif isinstance(n, ast.MatchMapping):
-            if n.rest:
-                out.add(n.rest)
+    for n in idx.get(ast.MatchAs, ()):
+        if n.name:
+            out.add(n.name)
+    for n in idx.get(ast.MatchStar, ()):
+        if n.name:
+            out.add(n.name)
+    for n in idx.get(ast.MatchMapping, ()):
+        if n.rest:
+            out.add(n.rest)
     return out
 
 
@@ -77,35 +76,38 @@ def scan_file(path: str) -> list[tuple[int, str, str]]:
         tree = fastast.parse(src)
     except SyntaxError as e:
         return [(e.lineno or 0, "SyntaxError", str(e))]
-    if any(isinstance(n, ast.ImportFrom) and any(al.name == "*" for al in n.names) for n in fastast.walk(tree)):
+    idx = fastast.by_type(tree)
+    if any(any(al.name == "*" for al in n.names) for n in idx.get(ast.ImportFrom, ())):
         return []          # 有 star import → 名字空间不可静态判定，整文件跳过
     bound = bound_names(tree) | BUILTIN
     # `from __future__ import annotations` 时注解不求值，注解里的未绑定名不会 NameError
     # （2026-12-06 实测假红：mesh_topology.py 的 `str | Path` 依赖同文件 future 导入，Path 未 import）
     ann_only = set()
-    if any(isinstance(n, ast.ImportFrom) and n.module == "__future__"
-           and any(a.name == "annotations" for a in n.names) for n in fastast.walk(tree)):
+    if any(n.module == "__future__" and any(a.name == "annotations" for a in n.names)
+           for n in idx.get(ast.ImportFrom, ())):
         ann = []
-        for n in fastast.walk(tree):
-            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        for t in (ast.FunctionDef, ast.AsyncFunctionDef):
+            for n in idx.get(t, ()):
                 a = n.args
                 for arg in [*a.posonlyargs, *a.args, *a.kwonlyargs, a.vararg, a.kwarg]:
                     if arg is not None and arg.annotation is not None:
                         ann.append(arg.annotation)
                 if n.returns is not None:
                     ann.append(n.returns)
-            elif isinstance(n, ast.AnnAssign) and n.annotation is not None:
+        for n in idx.get(ast.AnnAssign, ()):
+            if n.annotation is not None:
                 ann.append(n.annotation)
         for node in ann:
             ann_only |= {id(x) for x in ast.walk(node)}
     hits = []
     seen = set()
-    for n in fastast.walk(tree):
-        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id not in bound and id(n) not in ann_only:
+    lines = src.splitlines()          # 只切一次：原来每命中一条就把整个文件再 split 一遍
+    for n in idx.get(ast.Name, ()):
+        if isinstance(n.ctx, ast.Load) and n.id not in bound and id(n) not in ann_only:
             if (n.lineno, n.id) in seen:     # 同一行读两次（`fr[0]`/`fr[1]`）只报一条
                 continue
             seen.add((n.lineno, n.id))
-            hits.append((n.lineno, n.id, src.splitlines()[n.lineno - 1].strip()[:90]))
+            hits.append((n.lineno, n.id, lines[n.lineno - 1].strip()[:90]))
     return hits
 
 

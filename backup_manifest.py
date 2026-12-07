@@ -114,10 +114,46 @@ def main(argv=None, root=None) -> int:
     # docs/188 预哈希同款并行口径：实测 489 文件/5.34GB 串行 15.6s → 4 线程 4.6s。
     # 输出与串行逐字节一致：rows 写盘前 rows.sort()，收集顺序无所谓。
     from concurrent.futures import ThreadPoolExecutor
+    import json, time
+
+    # 哈希缓存（2026-12-07）：5.34GB 每次体检全量重算是医生里最贵的一项（4 线程 4.6s）。
+    # 键 = (size, mtime_ns)；**racy 保护**：mtime 距今不足 2s 的文件一律重算，
+    # 挡住"同一秒内改写、尺寸不变"那类边缘。缓存落在 .gate_cache/（gitignore），不进账。
+    cdir = os.environ.get("GATE_CACHE_DIR") or os.path.join(root, "_rigcheck", ".gate_cache")
+    cpath = os.path.join(cdir, "sha256_cache.json")
+    cache = {}
+    try:
+        with open(cpath, encoding="utf-8") as f:
+            cache = json.load(f)
+    except (OSError, ValueError):
+        cache = {}
+    now = time.time()
+
     def _hash(rel):
-        return (rel, sha256_of(os.path.join(root, rel), full=True))
+        full = os.path.join(root, rel)
+        try:
+            st = os.stat(full)
+        except OSError:
+            return (rel, sha256_of(full, full=True))
+        ent = cache.get(rel)
+        if (ent and ent[0] == st.st_size and ent[1] == st.st_mtime_ns
+                and now - st.st_mtime > 2.0):
+            return (rel, ent[2])
+        return (rel, sha256_of(full, full=True))
+
     with ThreadPoolExecutor(max_workers=4) as ex:
         rows = list(ex.map(_hash, files))
+
+    try:
+        fresh = {}
+        for rel, h in rows:
+            st = os.stat(os.path.join(root, rel))
+            fresh[rel] = [st.st_size, st.st_mtime_ns, h]
+        os.makedirs(cdir, exist_ok=True)
+        with open(cpath, "w", encoding="utf-8") as f:
+            json.dump(fresh, f)
+    except OSError:
+        pass
     rows.sort()
     out = os.path.join(root, "_rigcheck/reports/backup_manifest.sha256")
 

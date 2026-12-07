@@ -2695,9 +2695,22 @@ def _run_backup(dry: bool = False) -> int:
     # 分支恒 False、真正执行靠 import 副作用。现在它提供 main() + __main__ 守卫，
     # 这里用 subprocess 跑成独立进程，别再靠导入副作用。
     # R44-F1：doctor 默认 dry（只读）——重算会按本机盘面重写清单，等于体检自己改账。
+    # 2026-12-07：原先进程跑，doctor 的目录快照够不着它（每次全树 4.6s + 5.34GB 哈希）。
+    # 现在本模块已有 main() + __main__ 守卫，进程内调用即可；异常时退回子进程，行为不变。
     argv = [sys.executable, str(HERE / _script("backup_manifest"))] + (["--dry-run"] if dry else [])
-    p = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    lines = (p.stdout or "").strip().splitlines()
+    try:
+        for m in ("backup_manifest",):
+            sys.modules.pop(m, None)          # 确保拿到本次工作树里的实现
+        import backup_manifest as _bm
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc_in = _bm.main(["--dry-run"] if dry else [])
+        lines = buf.getvalue().strip().splitlines()
+        p_rc, p_stderr = rc_in, ""
+    except Exception:
+        p = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        lines = (p.stdout or "").strip().splitlines()
+        p_rc, p_stderr = p.returncode, (p.stderr or "")
     if dry:
         # R44-F2：只读体检里逐件差集**只作信息**。清单是「哪台机器算的」的快照，
         # 旧清单里的不入库字节（`.work/`、`绑定过程石山/`、dist 的派生物 glb、
@@ -2721,11 +2734,11 @@ def _run_backup(dry: bool = False) -> int:
     keep = [ln for ln in lines if "count =" in ln or "total =" in ln]
     for ln in (keep or lines[-2:]):
         print("  " + ln)
-    if p.returncode != 0:
-        tail = [ln for ln in lines if "[丢件]" in ln][:8] + (p.stderr or "").strip().splitlines()[-2:]
+    if p_rc != 0:
+        tail = [ln for ln in lines if "[丢件]" in ln][:8] + (p_stderr or "").strip().splitlines()[-2:]
         for ln in tail:
             print("  " + ln.strip())
-    return 0 if p.returncode == 0 else 1
+    return 0 if p_rc == 0 else 1
 
 
 def cmd_genintake(a) -> int:

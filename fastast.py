@@ -36,6 +36,20 @@ def parse(src: str, path: str = "<src>") -> ast.AST:
     return tree
 
 
+_BY_TYPE: dict[int, dict[type, list]] = {}
+
+
+def by_type(tree: ast.AST) -> dict[type, list]:
+    """{节点类型 → 节点列表}：规则只碰自己关心的几类，不必对全树逐个 isinstance。"""
+    idx = _BY_TYPE.get(id(tree))
+    if idx is None:
+        idx = {}
+        for n in walk(tree):
+            idx.setdefault(type(n), []).append(n)
+        _BY_TYPE[id(tree)] = idx
+    return idx
+
+
 def walk(tree: ast.AST) -> list[ast.AST]:
     STATS["walk_calls"] += 1
     nodes = _NODES.get(id(tree))

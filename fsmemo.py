@@ -30,9 +30,21 @@ def _key(path) -> str:
         return str(path)
 
 
-def invalidate(path) -> None:
-    _DIR.clear()          # 最省心的失效：整表清空（体检内写盘次数个位数）
-    _TEXT.clear()
+def invalidate(path=None) -> None:
+    """失效只影响被写的那条（和它的父目录），不做整表清空。
+
+    踩过的坑：viewer_js_syntax 为 `node --check` 写 35 个临时 .mjs，早先的整表清空
+    把前面检查暖好的目录快照全扔掉 → backup_manifest 又冷走一遍 4.6s。
+    """
+    if path is None:
+        _DIR.clear()
+        _TEXT.clear()
+        return
+    p = _key(path)
+    _TEXT.pop(p, None)
+    for d in (os.path.dirname(p), p):                 # 父目录（改名/增删）+ 自身（mkdir）
+        _DIR.pop(d + "\0scan", None)
+        _DIR.pop(d + "\0list", None)
 
 
 class _Scan:

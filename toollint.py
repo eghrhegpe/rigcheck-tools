@@ -380,7 +380,10 @@ def check_blender_bypass(here: Path):
 def check_shim_copies(root: Path, here: Path):
     shared = set(_scripts(here))
     hits = []
-    for dirpath, dirnames, filenames in _walk(root, frozenset(SKIP_DIRS)):
+    # 只找工具脚本的影子副本：资产区三仓（2.4GB/927MB/540MB）里没有 .work 同名件
+    # （2026-12-07 实测：全树 .work 下 py 共 4 个，全在 _rigcheck），跳过能把 4.4s 走查砍掉
+    shim_skip = frozenset(SKIP_DIRS) | {"rigcheck-assets", "rigcheck-dist", "rigcheck-binding"}
+    for dirpath, dirnames, filenames in _walk(root, shim_skip):
         if os.path.basename(dirpath) != ".work":
             continue
         for f in filenames:
@@ -1349,30 +1352,36 @@ def check_readout_abs_paths(root: Path):
         ledgers += [p for p in base.glob("*/asset.json") if p.is_file()]
     files = _json_files(rep) + ledgers
     slash, roots = _repo_prefixes(root)
-    for p in files:
+
+    def _one(p):
         try:
             txt = p.read_text(encoding="utf-8", errors="ignore").replace("\\", "/").lower()
             # JSON 里 `\\` 替换后成 `//`，不压叠则「D:\\GameDev」形态的仓内绝对路径全体漏检（218 实测）
             while "//" in txt:
                 txt = txt.replace("//", "/")
         except OSError:
-            continue
+            return None
         hit = None
         for pre in slash:
             if pre and pre in txt:
                 hit = pre
                 break
         if hit:
-            # 抓一处样本行给人看（别只报文件名，改起来不知道改哪个字段）
             ln = next((i for i, l in enumerate(txt.splitlines(), 1) if hit in l), 0)
             seg = txt.split(hit, 1)[1].split('"', 1)[0][:60]
-            bad.append((rigcheck_util.repo_rel(p), ln or "?", seg))
-        else:
-            # 仓根整值无尾斜杠（"root": "D:\\GameDev\\assets-3d-model"）不被带斜杠前缀抓到（218）
-            for rv in roots:
-                if rv and '"%s"' % rv in txt:
-                    bad.append((rigcheck_util.repo_rel(p), "?", "<仓根整值>"))
-                    break
+            return (rigcheck_util.repo_rel(p), ln or "?", seg)
+        for rv in roots:
+            if rv and '"%s"' % rv in txt:
+                return (rigcheck_util.repo_rel(p), "?", "<仓根整值>")
+        return None
+
+    # 658 件 / 78MB 的顺序读盘是本规则全部成本；纯读+纯正则，4 线程（同 backup_manifest 口径），
+    # `ex.map` 保序 ⇒ 命中清单与串行逐条一致。
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        for res in ex.map(_one, files):
+            if res:
+                bad.append(res)
     return bad
 
 
