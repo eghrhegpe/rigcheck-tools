@@ -1678,6 +1678,21 @@ def cmd_objdiff(a) -> int:
     return 0
 
 
+def cmd_viewselfcheck(a) -> int:
+    """N 视图自洽闸（跨视角，不渲图）：标定/剖面/镜像/连通块/反重复/色域。"""
+    import view_selfcheck as V
+    argv = (["--shots", a.shots] if a.shots else ["--map", a.map])
+    if getattr(a, "json", None):
+        argv += ["--json", a.json]
+    if getattr(a, "strict", False):
+        argv += ["--strict"]
+    if getattr(a, "bg_tol", 12) != 12:
+        argv += ["--bg-tol", str(a.bg_tol)]
+    if getattr(a, "palette_min", None) is not None:
+        argv += ["--palette-min", str(a.palette_min)]
+    return V.main(argv)
+
+
 def cmd_shotdiff(a) -> int:
     """两张同帧 PNG 的数值差报告（只报变化，不进闸门；docs/1007 §5.1）。"""
     import shot_diff
@@ -4594,6 +4609,18 @@ def main(argv=None) -> int:
     sd.add_argument("--mask", default=None, help="分区 Laplacian 的稳定 mask（可选）")
     sd.add_argument("--heatmap", default=None, help="差异红图输出 PNG（红=超线，黄=可见未超线）")
     sd.set_defaults(func=cmd_shotdiff)
+
+    vs = sub.add_parser("viewselfcheck",
+                        help="N 视图自洽闸（只读不渲）：正交标定/前背轮廓/左右镜像/连通块/反重复/色域",
+                        parents=[common])
+    gv = vs.add_mutually_exclusive_group(required=True)
+    gv.add_argument("--shots", help="截图目录（自动认 *_front/_back/_left/_right/_side/_q34.png）")
+    gv.add_argument("--map", help="显式映射：front=a.png,back=b.png,right=r.png")
+    vs.add_argument("--json", default=None, help="读数落盘")
+    vs.add_argument("--strict", action="store_true", help="warn 也判红")
+    vs.add_argument("--bg-tol", type=int, default=12, help="不透明底背景色差阈值（默认 12）")
+    vs.add_argument("--palette-min", type=float, default=None, help="色域 Jaccard 下限（默认 0.45）")
+    vs.set_defaults(func=cmd_viewselfcheck)
 
     dl = sub.add_parser("docslint", help="文档层一致性：README 收录双向/docs 互引悬空/STAGE_DOCS 分发指向存在性/清单条目链接形态",
                         parents=[common])

@@ -1,0 +1,329 @@
+# -*- coding: utf-8 -*-
+"""view_selfcheck.py — N 视图自洽闸（纯 numpy + PIL，不进 bpy）
+
+为什么存在（2026-12-07）：截图链此前只回答「同一机位前后两版差没差」，
+回答不了「这一版的 N 张视图是不是同一个东西」。四视图各自好看、拼一起也像样，
+但 back 被镜像、side 取景缩放、某视图多一块碎片，都不会在同一机位比对里露头。
+本模块把「N 视图自洽」做成可回归的判据，而不是又一轮人肉目视。
+
+判据（全部可解释、可复现；不猜语义）：
+  C0 视图齐全   front/back 必须有，总视图 ≥3；缺 → `untested`（不冒充 pass）
+  C1 正交标定   正交组（front/back/left/right）前景 bbox 顶/底差 ≤ tol_px
+                （同一正交相机、同一模型 → 顶底必然一致；差开 = 取景/相机不一致）
+  C2 轮廓剖面   front vs back 逐行宽度曲线（重采样 128 段）Pearson ≥ PROF_CORR_MIN
+                （背面不是另一版模型/另一件衣服）
+  C3 左右镜像   left 与 flip(right) 的 IoU ≥ MIRROR_IOU_MIN；只给一侧 → na（不适用，不算缺检）
+  C4 连通块     各视图前景块数（块 ≥0.2% 前景像素）一致；多一块 = 碎片/穿模/孤立件
+  C5 反重复     任意非同源视图对「轮廓 IoU ≥0.97 且像素均差 ≤6」→ 判「同一张图冒充两个视角」
+                （只比轮廓会误伤左右对称的白模：正/背常同轮廓、颜色内容不同）
+  C6 色域       量化色集合 Jaccard 最低值；< PALETTE_WARN 报 warn（材质朝错常先在颜色上露）
+
+口径纪律：
+- 空前景 = `untested`（未测），不是 pass；本模块不返回「看起来还行」。
+- 阈值是先按本机真图（芳乃分色四视图）标定的一版，改动必须同时跑反例回归
+  （`test_view_selfcheck.py` 的四个反例：翻转背面 / 换取景 / 加碎片 / 缺视图）。
+
+跑法：
+    python3 _rigcheck/view_selfcheck.py --shots <dir> [--views front,back,side,q34]
+        [--json out.json] [--strict] [--bg-tol 12]
+    python3 _rigcheck/view_selfcheck.py --map front=a.png,back=b.png,right=r.png
+rc：0 = 全 pass（warn 不算红）；1 = 有 fail；2 = 输入不足/有 untested。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+import pixlib as P
+from rigcheck_util import ensure_utf8_stdio
+
+# —— 阈值（2026-12-07 首版，按真图标定；改前先看 docs/1121 §三）——
+CAL_TOL_PX = 2          # 1024 图上 2px；大图按 0.2% 高度放宽（见 cal_tol）
+PROF_CORR_MIN = 0.90    # 真图 1.000
+MIRROR_IOU_MIN = 0.90   # 左右应互为镜像；只给一侧 = untested
+COMP_MIN_FRAC = 0.002   # 连通块计数只算 ≥0.2% 前景像素的块（噪点不算碎片）
+DUP_IOU_MAX = 0.97      # 轮廓 IoU 上限（真图 front/back 0.866）
+DUP_MAD_MAX = 6.0       # 轮廓重合到 0.97 后，像素均差 ≤6 才算「同一张图」（0-255）
+PALETTE_WARN = 0.45     # 量化色集合 Jaccard 下限（低于即 warn）
+PALETTE_BINS = 4        # 每通道 4bit → 16^3 桶
+_ORTHO = ("front", "back", "left", "right", "side")
+_ALIAS = {"side": "right", "q34": "q34", "persp": "q34", "perspective": "q34"}
+
+
+def load_mask(path: str | Path, bg_tol: int = 12) -> np.ndarray:
+    """把一张视图读成前景掩膜。透明底用 alpha；不透明底用四角中位色做背景。"""
+    im = Image.open(path)
+    alpha = None
+    if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
+        a = np.asarray(im.convert("RGBA"))[..., 3]
+        if int(a.min()) < 250:          # 真透明底
+            alpha = a > 8
+    rgb = np.asarray(im.convert("RGB")).astype(np.int16)
+    if alpha is not None:
+        return alpha
+    h, w, _ = rgb.shape
+    corners = np.array([rgb[0, 0], rgb[0, w - 1], rgb[h - 1, 0], rgb[h - 1, w - 1]])
+    bg = np.median(corners, axis=0)
+    return np.abs(rgb - bg).max(axis=2) > int(bg_tol)
+
+
+def view_stats(mask: np.ndarray) -> dict:
+    m = np.asarray(mask, bool)
+    bb = P.bbox(m)
+    total = int(m.sum())
+    h, w = m.shape
+    comp = P.components(m, min_px=max(8, int(total * COMP_MIN_FRAC)))
+    return {"size": [int(w), int(h)], "bbox": bb, "fg_px": total,
+            "fg_frac": round(total / float(w * h), 4),
+            "ncomp": int(comp["n"]),
+            "components": [{"px": c["px"], "bbox": c["bbox"]} for c in comp["components"][:4]]}
+
+
+def row_profile(mask: np.ndarray, bins: int = 128) -> np.ndarray:
+    """逐行前景宽度，重采样到固定段数：两视图高度不同也能比。"""
+    m = np.asarray(mask, bool)
+    bb = P.bbox(m)
+    if bb is None:
+        return np.zeros(bins)
+    y0, y1 = bb[1], bb[3]
+    widths = []
+    for y in range(y0, y1 + 1):
+        xs = np.where(m[y])[0]
+        widths.append(int(xs.max() - xs.min() + 1) if len(xs) else 0)
+    if not widths:
+        return np.zeros(bins)
+    idx = np.linspace(0, len(widths) - 1, bins).round().astype(int)
+    return np.array(widths, float)[idx]
+
+
+def pixel_mad(rgb_a, rgb_b, overlap) -> float:
+    """两视图在**共同前景**区域的平均绝对色差（0-255）；无交集返回 255（未比）。"""
+    m = np.asarray(overlap, bool)
+    if not m.any():
+        return 255.0
+    a = np.asarray(rgb_a, np.int16)[m]
+    b = np.asarray(rgb_b, np.int16)[m]
+    return float(np.abs(a - b).mean())
+
+
+def palette_set(mask: np.ndarray, rgb: np.ndarray, min_frac: float = 0.002) -> set:
+    """前景的量化色集合（每通道 4bit）；只收占比 ≥min_frac 的桶。"""
+    px = rgb[np.asarray(mask, bool)].astype(np.uint8)
+    if not len(px):
+        return set()
+    q = (px >> 4).astype(np.int64)
+    code = (q[:, 0] << 8) | (q[:, 1] << 4) | q[:, 2]
+    u, cnt = np.unique(code, return_counts=True)
+    keep = cnt >= max(1, int(len(px) * min_frac))
+    return {int(x) for x in u[keep]}
+
+
+def _level(ok: bool, warn: bool = False) -> str:
+    return "pass" if ok else ("warn" if warn else "fail")
+
+
+def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
+          prof_min: float = PROF_CORR_MIN, mirror_min: float = MIRROR_IOU_MIN,
+          dup_max: float = DUP_IOU_MAX, palette_min: float = PALETTE_WARN) -> dict:
+    """对 N 张掩膜做自洽判定。`views` = {规范视角名: mask}。"""
+    names = {_ALIAS.get(k, k): v for k, v in views.items()}
+    stat = {k: view_stats(v) for k, v in names.items()}
+    checks = []
+
+    def add(cid, level, msg, **vals):
+        checks.append({"id": cid, "level": level, "msg": msg, "values": vals})
+
+    # C0 视图齐全
+    need = {"front", "back"}
+    missing = sorted(need - set(names))
+    if missing:
+        add("C0", "untested", f"缺视图：{','.join(missing)}（未测，不当 pass）", views=sorted(names))
+    else:
+        add("C0", "pass" if len(names) >= 3 else "untested",
+            f"视图 {len(names)} 张", views=sorted(names))
+
+    # C1 正交标定
+    ortho = [k for k in names if k in _ORTHO]
+    if len(ortho) >= 2:
+        height = max(stat[k]["size"][1] for k in ortho)
+        tol = max(int(tol_px), int(height * 0.002))
+        tops = [stat[k]["bbox"][1] for k in ortho]
+        bots = [stat[k]["bbox"][3] for k in ortho]
+        dtop, dbot = max(tops) - min(tops), max(bots) - min(bots)
+        add("C1", _level(dtop <= tol and dbot <= tol),
+            f"正交组顶差 {dtop}px / 底差 {dbot}px（容差 {tol}px）", tol=tol, dtop=dtop, dbot=dbot)
+    else:
+        add("C1", "untested", "正交视图不足 2 张", views=ortho)
+
+    # C2 轮廓剖面
+    if "front" in names and "back" in names:
+        a, b = row_profile(names["front"]), row_profile(names["back"])
+        if a.sum() and b.sum():
+            r = float(np.corrcoef(a, b)[0, 1])
+            add("C2", _level(r >= prof_min),
+                f"front/back 逐行宽度相关 {r:.3f}（下限 {prof_min}）", corr=round(r, 4))
+        else:
+            add("C2", "untested", "front/back 有一侧空前景")
+    else:
+        add("C2", "untested", "缺 front 或 back")
+
+    # C3 左右镜像
+    if "left" in names and "right" in names:
+        l = names["left"]
+        r = np.fliplr(names["right"])
+        iou = P.iou_geom(l, r)
+        add("C3", _level(iou is not None and iou >= mirror_min),
+            f"left vs flip(right) IoU {iou:.3f}（下限 {mirror_min}）", iou=round(iou, 4))
+    else:
+        add("C3", "na", "左右只给一侧：镜像判据不适用（不是缺检）", views=sorted(names))
+
+    # C4 连通块一致
+    counts = {k: stat[k]["ncomp"] for k in names}
+    if counts:
+        spread = max(counts.values()) - min(counts.values())
+        add("C4", _level(spread == 0),
+            f"连通块数 {counts}（块≥{COMP_MIN_FRAC:.1%} 前景）", counts=counts)
+    else:
+        add("C4", "untested", "无视图")
+
+    # C5 反重复（轮廓 + 像素内容双条件；只比轮廓会误伤对称白模）
+    keys = sorted(names)
+    dup_pair, worst = None, (None, 0.0, 0.0)
+    for i, a in enumerate(keys):
+        for b in keys[i + 1:]:
+            if {a, b} == {"left", "right"}:
+                continue
+            iou = P.iou_geom(names[a], names[b])
+            if iou is None:
+                continue
+            mad = pixel_mad(rgb[a], rgb[b], np.logical_and(names[a], names[b])) if rgb else None
+            if iou > worst[1]:
+                worst = (f"{a}/{b}", iou, mad)
+            if iou >= dup_max and mad is not None and mad <= DUP_MAD_MAX:
+                dup_pair = (f"{a}/{b}", iou, mad)
+    if worst[0]:
+        if dup_pair:
+            label, iou_v, mad = dup_pair
+            msg = (f"最像的一对 {label} 轮廓 IoU {iou_v:.3f}（上限 {dup_max}）、"
+                   f"像素均差 {mad:.1f}（≤{DUP_MAD_MAX}）→ 判「同一张图冒充两个视角」")
+        else:
+            label, iou_v, mad = worst
+            msg = (f"最像的一对 {label} 轮廓 IoU {iou_v:.3f}（上限 {dup_max}）"
+                   + (f"，像素均差 {mad:.1f}（> {DUP_MAD_MAX}，非同图）" if mad is not None else ""))
+        add("C5", _level(dup_pair is None), msg,
+            pair=label, iou=round(iou_v, 4), mad=(round(mad, 2) if mad is not None else None))
+    else:
+        add("C5", "untested", "视图不足以做反重复")
+
+    # C6 色域（warn 级）
+    if rgb and len(names) >= 2:
+        sets = {k: palette_set(names[k], rgb[k]) for k in names}
+        if all(sets.values()):
+            j = []
+            ks = sorted(sets)
+            for i, a in enumerate(ks):
+                for b in ks[i + 1:]:
+                    u = sets[a] | sets[b]
+                    j.append(len(sets[a] & sets[b]) / len(u) if u else 0.0)
+            lo = min(j) if j else 0.0
+            add("C6", _level(lo >= palette_min, warn=lo >= 0.30),
+                f"量化色集合最低 Jaccard {lo:.2f}（下限 {palette_min}）", jaccard=round(lo, 3))
+        else:
+            add("C6", "untested", "有空前景，色域不可比")
+    elif len(names) < 2:
+        add("C6", "na", "少于 2 张视图，色域不可比")
+    else:
+        add("C6", "untested", "未读 RGB")
+
+    fails = [c for c in checks if c["level"] == "fail"]
+    untested = [c for c in checks if c["level"] == "untested"]
+    na = [c for c in checks if c["level"] == "na"]
+    return {"ok": not fails and not untested,
+            "verdict": "FAIL" if fails else ("UNTESTED" if untested else "PASS"),
+            "views": stat, "checks": checks,
+            "n_fail": len(fails), "n_untested": len(untested), "n_na": len(na)}
+
+
+def text(rep: dict) -> str:
+    head = f"SELFCHECK {rep['verdict']} (fail {rep['n_fail']} / untested {rep['n_untested']})"
+    lines = [head]
+    for c in rep["checks"]:
+        mark = {"pass": "✓", "warn": "!", "fail": "×", "untested": "?", "na": "-"}[c["level"]]
+        lines.append(f"  {mark} {c['id']} {c['level']:<8} {c['msg']}")
+    return "\n".join(lines)
+
+
+def auto_views(shots: Path) -> dict:
+    """从目录名/文件名后缀认视角：`*_front.png`、`front.png`；side 归 right。"""
+    found = {}
+    for p in sorted(shots.glob("*.png")):
+        stem = p.stem.lower()
+        for tag in ("front", "back", "left", "right", "side", "q34"):
+            if stem == tag or stem.endswith("_" + tag) or stem.endswith("-" + tag):
+                key = _ALIAS.get(tag, tag)
+                found.setdefault(key, p)
+    return found
+
+
+def main(argv=None) -> int:
+    ensure_utf8_stdio()
+    ap = argparse.ArgumentParser(description="N 视图自洽闸（不猜语义，只判可复现的几何/颜色不一致）")
+    g = ap.add_mutually_exclusive_group(required=True)
+    g.add_argument("--shots", help="截图目录（自动按 *_front.png / *_back.png ... 认视角）")
+    g.add_argument("--map", help="显式映射：front=a.png,back=b.png,right=r.png")
+    ap.add_argument("--bg-tol", type=int, default=12, help="不透明底的背景色差阈值（默认 12/255）")
+    ap.add_argument("--json", default=None, help="读数落 JSON")
+    ap.add_argument("--strict", action="store_true", help="warn 也判红（默认 warn 不改 rc）")
+    ap.add_argument("--palette-min", type=float, default=PALETTE_WARN, help="色域 Jaccard 下限（默认 %.2f）" % PALETTE_WARN)
+    a = ap.parse_args(argv)
+
+    if a.map:
+        paths = {}
+        for item in a.map.split(","):
+            if "=" not in item:
+                print(f"INPUT_ERROR --map 需要 k=v：{item}")
+                return 2
+            k, v = item.split("=", 1)
+            paths[k.strip()] = Path(v.strip())
+    else:
+        paths = auto_views(Path(a.shots))
+        if not paths:
+            print(f"INPUT_ERROR {a.shots} 下没认出任何视角 PNG")
+            return 2
+
+    missing = [k for k, p in paths.items() if not p.exists()]
+    if missing:
+        print(f"INPUT_ERROR 找不到文件：{missing}")
+        return 2
+
+    masks, rgbs = {}, {}
+    for k, p in paths.items():
+        masks[k] = load_mask(p, a.bg_tol)
+        rgbs[k] = np.asarray(Image.open(p).convert("RGB"))
+        if not masks[k].any():
+            print(f"INPUT_ERROR {k} 前景为空（背景判错？调 --bg-tol）：{p}")
+            return 2
+
+    rep = check(masks, rgbs, palette_min=a.palette_min)
+    print(text(rep))
+    if a.json:
+        out = Path(a.json)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps({"shots": str(a.shots or ""), **rep}, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"json → {out}")
+    if rep["n_fail"]:
+        return 1
+    if rep["n_untested"]:
+        return 2
+    if a.strict and any(c["level"] == "warn" for c in rep["checks"]):
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

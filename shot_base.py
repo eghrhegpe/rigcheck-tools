@@ -159,6 +159,22 @@ def text(res):
     return head + "\n" + body + tail
 
 
+def cross_view(shots: str):
+    """N 视图自洽（由 view_selfcheck 判；与「同帧比对」互补：它管跨视角、不管时间轴）。"""
+    import numpy as np
+    from pathlib import Path
+    from PIL import Image
+    import view_selfcheck as V
+    paths = V.auto_views(Path(shots))
+    if not paths:
+        return 2, "SELFCHECK INPUT_ERROR：目录里没有认得出的视角 PNG"
+    masks = {k: V.load_mask(v) for k, v in paths.items()}
+    rgbs = {k: np.asarray(Image.open(v).convert("RGB")) for k, v in paths.items()}
+    rep = V.check(masks, rgbs)
+    rc = 1 if rep["n_fail"] else (2 if rep["n_untested"] else 0)
+    return rc, V.text(rep)
+
+
 def main(argv=None) -> int:
     ensure_utf8_stdio()
     ap = argparse.ArgumentParser(description="截图基线：accept 冻结 / check 判定")
@@ -169,6 +185,8 @@ def main(argv=None) -> int:
     a.add_argument("--store", default=DEFAULT_STORE)
     a.add_argument("--force", action="store_true", help="覆盖已有基线（默认拒绝）")
     a.add_argument("--note", default="", help="签字备注：谁、为什么接受这份基线")
+    a.add_argument("--selfcheck", action="store_true",
+                   help="冻结前先过 N 视图自洽（不过就拒绝冻结；4 视图全绿才允许）")
     c = sub.add_parser("check", help="本轮截图 vs 基线")
     c.add_argument("--shots", required=True)
     c.add_argument("--name", default=None)
@@ -176,6 +194,8 @@ def main(argv=None) -> int:
     c.add_argument("--json", default=None)
     c.add_argument("--same-frame-px", type=int, default=1)
     c.add_argument("--over", type=int, default=32)
+    c.add_argument("--selfcheck", action="store_true",
+                   help="顺带跑 N 视图自洽（跨视角不一致也判红，别只盯同一机位）")
     ns = ap.parse_args(argv)
     name = ns.name or os.path.basename(os.path.abspath(ns.shots))
     if not os.path.isdir(ns.shots):
@@ -183,6 +203,12 @@ def main(argv=None) -> int:
         return RC_BAD_BASE
 
     if ns.cmd == "accept":
+        if getattr(ns, "selfcheck", False):
+            sc, sc_text = cross_view(ns.shots)
+            print(sc_text)
+            if sc:
+                print("BASELINE 拒绝冻结：N 视图自洽不过（先修视图，再冻结基线）")
+                return RC_BAD_BASE
         r = accept(ns.shots, name, ns.store, ns.force, ns.note)
         if r.get("error") == "baseline_exists":
             print("BASELINE %s 已存在（%s）；确认要覆盖就加 --force" % (name, r["path"]))
@@ -206,6 +232,11 @@ def main(argv=None) -> int:
         with open(ns.json, "w", encoding="utf-8") as fh:
             json.dump(res, fh, ensure_ascii=False, indent=1)
         print("JSON", ns.json)
+    if getattr(ns, "selfcheck", False):
+        sc, sc_text = cross_view(ns.shots)
+        print(sc_text)
+        if sc:
+            return RC_DIFF if sc == 1 else RC_BAD_BASE
     if not res["counts"]["pairs"]:
         return RC_NO_PAIRS
     return RC_OK if res["gate"]["verdict"] == "PASS" else RC_DIFF
