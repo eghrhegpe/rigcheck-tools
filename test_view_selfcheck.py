@@ -184,6 +184,46 @@ def main():
     ok("歧义 rc=2", rc == 2, f"rc={rc}")
     ok("歧义提示 --map", "--map" in out, out.strip().splitlines()[0][:80])
 
+
+    # ⑪ 碎块在主体 bbox 之内的空白处（两腿之间）——bbox 近似看不见，像素膨胀才看得见
+    d11 = d / "inner"; d11.mkdir()
+    inner = body(); inner[470:485, 250:270] = (250, 250, 250)  # 裙摆下 30px、两腿间 40px 的空白
+    save(d11 / "l_front.png", inner); save(d11 / "l_back.png", body(head=HAIR))
+    save(d11 / "l_right.png", body(narrow=True)[:, ::-1])
+    rep11 = V.check({k: V.load_mask(d11 / f"l_{k}.png") for k in ("front", "back", "right")},
+                    {k: np.asarray(Image.open(d11 / f"l_{k}.png").convert("RGB")) for k in ("front", "back", "right")})
+    c4i = [c for c in rep11["checks"] if c["id"] == "C4"][0]
+    ok("bbox 内碎块 C4 判红", c4i["level"] == "fail", c4i["msg"])
+    ok("bbox 内碎块 rc=1", run(d11) == 1)
+
+    # ⑫ 断体（横切一刀）：主体块 <60% 前景 → 硬红
+    d12 = d / "split"; d12.mkdir()
+    cut = body(); cut[250:300, :] = BG
+    save(d12 / "n_front.png", cut); save(d12 / "n_back.png", body(head=HAIR))
+    save(d12 / "n_right.png", body(narrow=True)[:, ::-1])
+    rep12 = V.check({k: V.load_mask(d12 / f"n_{k}.png") for k in ("front", "back", "right")},
+                    {k: np.asarray(Image.open(d12 / f"n_{k}.png").convert("RGB")) for k in ("front", "back", "right")})
+    c4s = [c for c in rep12["checks"] if c["id"] == "C4"][0]
+    ok("断体 C4 判红", c4s["level"] == "fail", c4s["msg"])
+    ok("断体 rc=1", run(d12) == 1)
+
+    # ⑬ _side 与 _right 同目录：同一视角两个名字，取 right 并记说明（不判歧义）
+    d13 = d / "sideright"; d13.mkdir()
+    save(d13 / "o_front.png", body()); save(d13 / "o_back.png", body(head=HAIR))
+    save(d13 / "o_side.png", body(narrow=True)[:, ::-1])
+    save(d13 / "o_right.png", body(narrow=True)[:, ::-1])
+    paths13, amb13, notes13 = V.resolve_views(d13)
+    ok("side+right 取 right", paths13.get("right", Path("/x")).name == "o_right.png", str(notes13))
+    ok("side+right 不判歧义", "right" not in amb13, str(amb13))
+    ok("side+right rc=0", run(d13) == 0, f"rc={run(d13)}")
+
+    # ⑭ --map 裸文件名 + --map-dir（照文档抄也得能跑）
+    buf2 = io.StringIO()
+    with contextlib.redirect_stdout(buf2):
+        rc14 = V.main(["--map", "front=o_front.png,back=o_back.png,right=o_right.png",
+                       "--map-dir", str(d13)])
+    ok("--map 裸名靠 --map-dir 解析", rc14 == 0, f"rc={rc14}")
+
     print(f"{N[0] - len(FAIL)}/{N[0]} 通过")
     for f in FAIL:
         print("  × " + f)

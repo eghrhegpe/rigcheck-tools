@@ -165,14 +165,13 @@ def cross_view(shots: str):
     from pathlib import Path
     from PIL import Image
     import view_selfcheck as V
-    amb = V.ambiguous_views(Path(shots))
-    paths = V.auto_views(Path(shots))
+    paths, amb, notes = V.resolve_views(Path(shots))
     if not paths:
         extra = "；视图歧义：" + "，".join(f"{k}←{v}" for k, v in amb.items()) if amb else ""
         return 2, "SELFCHECK INPUT_ERROR：目录里没有认得出的视角 PNG" + extra + "（用 --map 点名）"
     masks = {k: V.load_mask(v) for k, v in paths.items()}
     rgbs = {k: np.asarray(Image.open(v).convert("RGB")) for k, v in paths.items()}
-    rep = V.apply_ambiguity(V.check(masks, rgbs), amb)
+    rep = V.apply_ambiguity(V.check(masks, rgbs), amb, notes)
     rc = 1 if rep["n_fail"] else (2 if rep["n_untested"] else 0)
     return rc, V.text(rep)
 

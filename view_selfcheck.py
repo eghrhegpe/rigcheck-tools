@@ -38,7 +38,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
 import pixlib as P
 from rigcheck_util import ensure_utf8_stdio
@@ -54,7 +54,8 @@ PALETTE_WARN = 0.45     # 量化色集合 Jaccard 下限（低于即 warn）
 PALETTE_BINS = 4
 NEAR_PX = 20          # C4：碎块 bbox 与主体 bbox 的间隔 ≥ 此值才算「远端」（贴身的断开件不算）
 SPECK_PX = 40         # C4：碎块面积下限（像素）；再小的不判（噪点）
-FAR_BIG_FRAC = 0.03   # C4：碎块 ≤ 主体 3% 才算「碎屑」；更大的报 warn（可能是真分离件）        # 每通道 4bit → 16^3 桶
+SPECK_MAX_FRAC = 0.01 # C4：远端块 ≤ 主体 1% 才算「碎屑」；更大的报 warn（真分离件，如鞋/后摆）
+BODY_MIN_FRAC = 0.60  # C4：主体块 < 60% 前景 = 被拆开（断体/半身漏渲），硬判红        # 每通道 4bit → 16^3 桶
 _ORTHO = ("front", "back", "left", "right", "side")
 _ALIAS = {"side": "right", "q34": "q34", "persp": "q34", "perspective": "q34"}
 
@@ -74,6 +75,14 @@ def load_mask(path: str | Path, bg_tol: int = 12) -> np.ndarray:
     corners = np.array([rgb[0, 0], rgb[0, w - 1], rgb[h - 1, 0], rgb[h - 1, w - 1]])
     bg = np.median(corners, axis=0)
     return np.abs(rgb - bg).max(axis=2) > int(bg_tol)
+
+
+def _dilate(mask: np.ndarray, r: int) -> np.ndarray:
+    """二值膨胀（方形核，PIL MaxFilter，C 速度）。用于「离主体 ≥r 像素」的近似。"""
+    m = (np.asarray(mask, bool) * 255).astype(np.uint8)
+    im = Image.fromarray(m)
+    im = im.filter(ImageFilter.MaxFilter(int(r) * 2 + 1))
+    return np.asarray(im) > 0
 
 
 def view_stats(mask: np.ndarray) -> dict:
@@ -125,6 +134,17 @@ def palette_set(mask: np.ndarray, rgb: np.ndarray, min_frac: float = 0.002) -> s
     u, cnt = np.unique(code, return_counts=True)
     keep = cnt >= max(1, int(len(px) * min_frac))
     return {int(x) for x in u[keep]}
+
+
+def _body_mask(mask: np.ndarray) -> np.ndarray:
+    """最大块单独成掩膜：连通块互不相交，按 bbox 抠掉其余块即可。"""
+    m = np.asarray(mask, bool)
+    comp = P.components(m, min_px=max(8, int(m.sum() * COMP_MIN_FRAC)))
+    body = m.copy()
+    for c in comp["components"][1:]:
+        x0, y0, x1, y1 = c["bbox"]
+        body[y0:y1 + 1, x0:x1 + 1] = False
+    return body
 
 
 def _bbox_gap(a, b) -> int:
@@ -193,29 +213,37 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
     else:
         add("C3", "na", "左右只给一侧：镜像判据不适用（不是缺检）", views=sorted(names))
 
-    # C4 远端碎屑（不比块数：真机四视图里袖子/袜口/飘带本就会断开，数块数误伤好图）
+    # C4 断体 + 远端碎屑（不比块数：袖子/袜口/飘带在单视图里本就会断开）
     counts = {k: stat[k]["ncomp"] for k in names}
+    broken = {k: round(stat[k]["components"][0]["px"] / max(1, stat[k]["fg_px"]), 3)
+              for k in names
+              if stat[k]["components"] and stat[k]["components"][0]["px"] < stat[k]["fg_px"] * BODY_MIN_FRAC}
     far_px, far_big = {}, {}
-    for k, st in stat.items():
-        comps = st["components"]
-        if not comps:
+    for k, m in names.items():
+        comps = stat[k]["components"]
+        if len(comps) < 2:
             continue
-        body = comps[0]
+        body = comps[0]["bbox"]
+        db = _dilate(_body_mask(m), NEAR_PX)
         for c in comps[1:]:
-            if _bbox_gap(c["bbox"], body["bbox"]) < NEAR_PX or c["px"] < SPECK_PX:
+            x0, y0, x1, y1 = c["bbox"]
+            if c["px"] < SPECK_PX or db[y0:y1 + 1, x0:x1 + 1].any():
                 continue
-            if c["px"] <= body["px"] * FAR_BIG_FRAC:
+            if c["px"] <= comps[0]["px"] * SPECK_MAX_FRAC:
                 far_px[k] = far_px.get(k, 0) + c["px"]
             else:
                 far_big.setdefault(k, []).append(c["px"])
-    if far_px:
-        add("C4", "fail", f"远端碎屑 {far_px} px（离主体 ≥{NEAR_PX}px，且 ≤{FAR_BIG_FRAC:.0%} 主体）",
+    if broken:
+        add("C4", "fail", f"主体块 <{BODY_MIN_FRAC:.0%} 前景（{broken}）= 被拆开/半身漏渲",
+            counts=counts, broken=broken)
+    elif far_px:
+        add("C4", "fail", f"远端碎屑 {far_px} px（离主体 ≥{NEAR_PX}px，且 ≤{SPECK_MAX_FRAC:.0%} 主体）",
             counts=counts, far_px=far_px)
     elif far_big:
         add("C4", "warn", f"疑似主体散件 {far_big}（体积大，先确认是不是真的分离件）",
             counts=counts, far_big=far_big)
     else:
-        add("C4", "pass", f"无远端碎屑；各视图块数 {counts}（仅记录，不判一致）", counts=counts)
+        add("C4", "pass", f"无断体、无远端碎屑；各视图块数 {counts}（仅记录，不判一致）", counts=counts)
 
     # C5 反重复（轮廓 + 像素内容双条件；只比轮廓会误伤对称白模）
     keys = sorted(names)
@@ -275,12 +303,14 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
             "n_fail": len(fails), "n_untested": len(untested), "n_na": len(na)}
 
 
-def apply_ambiguity(rep: dict, amb: dict) -> dict:
-    """把「同一视角多候选」记成 untested（不当 pass，也不猜）。"""
+def apply_ambiguity(rep: dict, amb: dict, notes: dict | None = None) -> dict:
+    """把「同一视角多候选」记成 untested（不当 pass，也不猜）；notes = 取值说明。"""
+    if notes:
+        rep["notes"] = notes
     if not amb:
         return rep
     rep["ambiguous"] = amb
-    rep["checks"].append({"id": "C0", "level": "untested",
+    rep["checks"].append({"id": "C0b", "level": "untested",
                           "msg": f"视图歧义未定：{sorted(amb)}（改用 --map 点名，别靠文件名猜）"})
     rep["n_untested"] = sum(1 for c in rep["checks"] if c["level"] == "untested")
     rep["verdict"] = "FAIL" if rep["n_fail"] else "UNTESTED"
@@ -294,6 +324,8 @@ def text(rep: dict) -> str:
     for c in rep["checks"]:
         mark = {"pass": "✓", "warn": "!", "fail": "×", "untested": "?", "na": "-"}[c["level"]]
         lines.append(f"  {mark} {c['id']} {c['level']:<8} {c['msg']}")
+    for k, s in (rep.get("notes") or {}).items():
+        lines.append(f"  · {k}：{s}")
     return "\n".join(lines)
 
 
@@ -308,15 +340,36 @@ def _buckets(shots: Path) -> dict:
     return buckets
 
 
+def resolve_views(shots: Path):
+    """认视角 + 歧义 + 取值说明。返回 (paths, ambiguous, notes)。
+
+    规则：唯一候选直接认；`_side` 与 `_right` 同视角并存时取 `_right` 并记说明；
+    其余多候选一律不猜（`x_diff_front.png` 会冒充 front，见 docs/1122）。
+    """
+    paths, amb, notes = {}, {}, {}
+    for k, v in _buckets(shots).items():
+        if len(v) == 1:
+            paths[k] = v[0]
+            continue
+        if k == "right":
+            rig = [p for p in v if p.stem.lower() == "right" or p.stem.lower().endswith("_right")]
+            if len(rig) == 1:
+                paths[k] = rig[0]
+                notes[k] = f"取 {rig[0].name}（另有 {len(v) - 1} 张 _side，同视角，right 优先）"
+                continue
+        amb[k] = [p.name for p in v]
+    return paths, amb, notes
+
+
 def ambiguous_views(shots: Path) -> dict:
     """同一视角有多个候选 → 拒绝自动认（`x_diff_front.png` 会冒充 front，见 docs/1122）。"""
-    return {k: [p.name for p in v] for k, v in _buckets(shots).items() if len(v) > 1}
+    return resolve_views(shots)[1]
 
 
 def auto_views(shots: Path) -> dict:
     """从目录认视角：`*_front.png`、`front.png`；side 归 right。
     一个视角命中多张图时**不猜**，该视角留空（改 `--map` 点名）。"""
-    return {k: v[0] for k, v in _buckets(shots).items() if len(v) == 1}
+    return resolve_views(shots)[0]
 
 
 def main(argv=None) -> int:
@@ -325,13 +378,14 @@ def main(argv=None) -> int:
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--shots", help="截图目录（自动按 *_front.png / *_back.png ... 认视角）")
     g.add_argument("--map", help="显式映射：front=a.png,back=b.png,right=r.png")
+    ap.add_argument("--map-dir", default=".", help="--map 里相对路径的基准目录（默认当前目录；裸文件名就靠它）")
     ap.add_argument("--bg-tol", type=int, default=12, help="不透明底的背景色差阈值（默认 12/255）")
     ap.add_argument("--json", default=None, help="读数落 JSON")
     ap.add_argument("--strict", action="store_true", help="warn 也判红（默认 warn 不改 rc）")
     ap.add_argument("--palette-min", type=float, default=PALETTE_WARN, help="色域 Jaccard 下限（默认 %.2f）" % PALETTE_WARN)
     a = ap.parse_args(argv)
 
-    amb = {}
+    amb, notes = {}, {}
     if a.map:
         paths = {}
         for item in a.map.split(","):
@@ -339,12 +393,13 @@ def main(argv=None) -> int:
                 print(f"INPUT_ERROR --map 需要 k=v：{item}")
                 return 2
             k, v = item.split("=", 1)
-            paths[k.strip()] = Path(v.strip())
-        amb = {}
+            pv = Path(v.strip())
+            if not pv.is_absolute() and not pv.exists():
+                pv = Path(a.map_dir) / pv
+            paths[k.strip()] = pv
     if not a.map:
         shots = Path(a.shots)
-        paths = auto_views(shots)
-        amb = ambiguous_views(shots)
+        paths, amb, notes = resolve_views(shots)
         for k, v in amb.items():
             print(f"视图歧义：{k} ← {v}（不猜；用 --map {k}=<文件名> 指定）")
         if not paths:
@@ -365,7 +420,7 @@ def main(argv=None) -> int:
             return 2
 
     rep = check(masks, rgbs, palette_min=a.palette_min)
-    apply_ambiguity(rep, amb)
+    apply_ambiguity(rep, amb, notes)
     print(text(rep))
     if a.json:
         out = Path(a.json)
