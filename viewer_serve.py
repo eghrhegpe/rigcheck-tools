@@ -5,6 +5,7 @@ from concurrent.futures import Future, TimeoutError as FutureTimeout
 from collections import OrderedDict
 from datetime import date, datetime
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+import pathwarn
 from urllib.parse import urlparse, quote, unquote, parse_qs
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -474,27 +475,8 @@ def _warm_meta_cache():
 IMG_EXT = (".png", ".jpg", ".jpeg", ".webp")
 
 def _asset_thumb(asset_dir, asset_id, shots_dirs, reports=None):
-    """资产卡/抽屉的缩略图 URL——只在**真存在**的文件里挑，找不到返回空串。
-
-    老前端硬拼 `reports/shots_<stem>/<stem>_grid.png`：shots 目录里常常只剩
-    `<stem>_facing.json`（渲图实际落在 `reports/visual_proof/…`），于是每张卡都吃一个 404、
-    再被 onerror 悄悄隐藏（docs/1110 遗留）。这里按「shots 内 grid → shots 内 front →
-    visual_proof 任一同名 grid」逐个候选找，命中才给 URL。
-    """
-    dirc, aid = asset_dir or "", asset_id or ""
-    keys = [k for k in (dirc.split("-")[-1] if dirc else "", aid.split("_")[0]) if k]
-    reports = reports or REPORTS
-    for shot in (shots_dirs or []):
-        if not any(k in shot for k in keys):
-            continue
-        stem = shot[6:] if shot.startswith("shots_") else shot
-        for name in (stem + "_grid.png", stem + "_front.png"):
-            fp = os.path.join(reports, shot, name)
-            if os.path.isfile(fp):
-                return "/_rigcheck/reports/%s/%s" % (shot, name)
-        for fp in sorted(glob.glob(os.path.join(reports, "visual_proof", "*", stem + "_grid.png"))):
-            return "/_rigcheck/reports/" + os.path.relpath(fp, reports).replace(os.sep, "/")
-    return ""
+    """缩略图 URL——口径在 `pathwarn.resolve_thumb`（只认真存在的文件，多个候选要报歧义）。"""
+    return pathwarn.resolve_thumb(asset_dir, asset_id, shots_dirs, reports or REPORTS)["url"]
 
 
 def _art_for(asset_dir, aj):
@@ -2435,6 +2417,13 @@ class Handler(SimpleHTTPRequestHandler):
             if job is None:
                 return self._json({"error": "作业不存在或已被清理"}, 404)
             return self._json(job)
+        if p == "/api/pathwarn":
+            try:
+                st = _load_json_checked(os.path.join(REPORTS, "status.json"))
+            except Exception as e:
+                return self._json({"count": 0, "warnings": [], "error": "status.json 不可用: %s" % e}, 500)
+            sd = [os.path.basename(x) for x in glob.glob(os.path.join(REPORTS, "shots_*"))]
+            return self._json(pathwarn.collect(st, REPORTS, _asset_bases(), sd))
         if p == "/api/tools":
             body = json.dumps(tools_index_data(), ensure_ascii=False).encode("utf-8")
             self.send_response(200)
@@ -2501,6 +2490,8 @@ class Handler(SimpleHTTPRequestHandler):
                            "port": self.server.server_address[1], "three": THREE_REV}
             d["env"] = {"blender": BLENDER or None}
             d["dirs_error"] = _DIRS_ERR or None
+            _sd = d.get("shots_dirs") or []
+            _vp = pathwarn.visual_proof_index(REPORTS)      # 整表扫一次，别每件 glob（12 件 × 0.13s）
             for a in d.get("assets", []):
                 ap = _ledger_file(a.get("dir", ""))
                 try:
@@ -2508,7 +2499,10 @@ class Handler(SimpleHTTPRequestHandler):
                 except Exception:
                     aj = {}
                 a["art"], a["art_reg"] = _art_for(a.get("dir", ""), aj)
-                a["thumb"] = _asset_thumb(a.get("dir", ""), a.get("asset_id", ""), d.get("shots_dirs"))
+                _tw = pathwarn.resolve_thumb(a.get("dir", ""), a.get("asset_id", ""), _sd, REPORTS, _vp)
+                a["thumb"] = _tw["url"]
+                a["thumb_warn"] = _tw["warn"]
+                a["path_warn"] = pathwarn.count_for_asset(a, _asset_bases(), _sd, REPORTS, _vp)
             return self._json(d)
         if p == "/api/refimgs":
             qs = parse_qs(urlparse(self.path).query)

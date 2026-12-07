@@ -845,6 +845,35 @@ function assetVisual(a) {
   // 以前这里硬拼 shots/<stem>_grid.png，文件不在就 404 再被 onerror 藏掉（docs/1110 遗留）。
   return a.thumb ? `<img src="${a.thumb}" alt="${esc(a.dir)}" onerror="this.style.display='none'">` : '';
 }
+/* 路径预警：引用路径找不到 / 缩略图多个候选 / 文档路径失效——清单在「台账 → 数据源」顶部。
+   只显示事实（哪条路径、哪个候选），修法留给人（docs/1110 补记三）。 */
+async function renderPathWarn() {
+  const box = $('srcWarn');
+  if (!box) return;
+  let d = null;
+  try { d = await (await fetch('/api/pathwarn', { cache: 'no-store' })).json(); } catch (e) { /* 接口没开也不挡数据源列表 */ }
+  if (!d) return;
+  if (d.error) { box.innerHTML = `<div class="pw-item warn">预警接口出错：${esc(d.error)}</div>`; return; }
+  if (!d.count) { box.innerHTML = '<div class="pw-ok" data-testid="vw-pathwarn-ok">路径预警：引用路径与缩略图全部对得上</div>'; return; }
+  const kindName = { ref_missing: '引用路径找不到', thumb_ambiguous: '缩略图多个候选', md_dangling: '文档路径失效' };
+  const rowOf = w => {
+    if (w.kind === 'thumb_ambiguous') {
+      return `<li><b>${kindName[w.kind]}</b> · ${esc(w.asset || '')}：候选 ${(w.candidates || []).map(x => esc(x)).join(' / ')}</li>`;
+    }
+    if (w.kind === 'md_dangling') {
+      return `<li><b>${kindName[w.kind]}</b> · ${esc(w.md || '')} → <code>${esc(w.path || '')}</code>${w.why ? `（${esc(w.why)}）` : ''}</li>`;
+    }
+    return `<li><b>${kindName[w.kind] || w.kind}</b> · ${esc(w.asset || '')} · ${esc(w.where || '')} → <code>${esc(w.path || '')}</code></li>`;
+  };
+  const all = (d.warnings || []).map(rowOf);
+  const head = all.slice(0, 6).join('');       // 头 6 条直接看；长尾折叠，别把数据源列表挤到下一屏
+  const rest = all.length > 6
+    ? `<details class="pw-fold"><summary>展开其余 ${all.length - 6} 条</summary><ul class="pw-list">${all.slice(6).join('')}</ul></details>`
+    : '';
+  box.innerHTML = `<div class="pw-head">⚠ 路径预警 <b>${d.count}</b> 条${Object.keys(d.by_kind || {}).map(k => ` · ${esc(kindName[k] || k)} ${d.by_kind[k]}`).join('')}</div>
+    <ul class="pw-list" data-testid="vw-pathwarn-list">${head}</ul>${rest}`;
+}
+
 function ledTab(sec) {
   ledSec = sec;
   document.querySelectorAll('.ltabs button').forEach(b => b.classList.toggle('on', b.dataset.sec === sec));
@@ -1618,6 +1647,7 @@ if (apiOK) {
     });
   }
   renderSources();
+  renderPathWarn();
   sel.onchange = () => { if (!sel.value) return; switchData(sel.value, { tab: curTab }); };
 
 
@@ -1974,7 +2004,7 @@ if (apiOK) {
       return `<div class="ditem" data-dir="${esc(a.dir)}" data-testid="vw-drawer-item" title="${esc(a.dir)}（S${a.pointer ?? '—'}·${esc(a.status)}）">
         ${(a.thumb || a.art) ? `<img src="${a.thumb || a.art}" alt="" onerror="this.remove()">` : '<div class="ph">无图</div>'}
         <div><div class="dname">${esc(a.dir)}</div><div class="dmeta">${statusLabel(a.status)} · ${a.tri ? a.tri.toLocaleString() + ' tri' : '面数未知'}</div></div>
-        <div class="dstage">S${a.pointer ?? '—'}</div></div>`;
+        <div class="dstage">S${a.pointer ?? '—'}${a.path_warn ? `<span class="pw-badge" title="引用路径预警 ${a.path_warn} 条：到「台账 → 数据源」看清单">⚠${a.path_warn}</span>` : ''}</div></div>`;
     }).join('');
     $('gasset').innerHTML = '<option>— 选择资产 —</option>' +
       stat.assets.map(a => `<option value="${esc(a.dir)}">${esc(a.dir)}</option>`).join('');
