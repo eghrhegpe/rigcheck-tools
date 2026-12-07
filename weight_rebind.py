@@ -212,6 +212,13 @@ def is_limb_end_bone(name):
     return _bone_base(name).startswith(LIMB_END_PREFIX)
 
 
+def mix_share(z, z0, z1, power=1.0):
+    """z 在 [z0,z1] 里的归一高度（0=底, 1=顶）；越界钳位。power 可压曲率。"""
+    t = 0.0 if z1 <= z0 else (float(z) - float(z0)) / (float(z1) - float(z0))
+    t = max(0.0, min(1.0, t))
+    return t ** float(power)
+
+
 def vertex_islands(nverts, edges):
     """连通分量（并查集，纯 python 够快：25k 顶点/50k 边毫秒级）。返回每个顶点的岛根 id。"""
     import numpy as np

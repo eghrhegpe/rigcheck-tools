@@ -98,6 +98,16 @@ TOOLS = {
         "file": "misbind_audit.py", "runner": "blender_file", "digest": ("MISBOUND", "max_dist"),
         "entry": "audit", "purpose": "错绑体检：顶点离主导骨超阈",
     },
+    "hair_follow_sweep": {
+        "file": "hair_follow_sweep.py", "runner": "blender_file", "digest": None,
+        "entry": None,
+        "purpose": "头发跟头条件穷举：7 变体 × 7 姿势，LBS 读数 follow/lag50/str/seam（docs/1113）",
+    },
+    "weight_inventory": {
+        "file": "weight_inventory.py", "runner": "blender_file", "digest": None,
+        "entry": None,
+        "purpose": "任意骨架命名的配骨盘点：每件有权率/权重和/影响骨数/主导骨分布/总权重 top 骨，不认骨名（docs/1108）",
+    },
     "leak_preview": {
         "file": "leak_preview.py", "runner": "blender_file", "digest": ("LEAK tol=", "PREVIEW"),
         "entry": None,

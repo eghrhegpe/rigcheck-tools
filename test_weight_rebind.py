@@ -219,6 +219,13 @@ def test_island_signature_is_stable():
     assert w.island_signature(440, bb) == "i440-z245-388-x153-308"
 
 
+def test_mix_share_clamps_and_power():
+    assert w.mix_share(-1.0, 0.0, 10.0) == 0.0
+    assert w.mix_share(11.0, 0.0, 10.0) == 1.0
+    assert abs(w.mix_share(5.0, 0.0, 10.0) - 0.5) < 1e-12
+    assert abs(w.mix_share(5.0, 0.0, 10.0, power=2.0) - 0.25) < 1e-12
+
+
 def main():
     from rigcheck_util import ensure_utf8_stdio
     ensure_utf8_stdio()
