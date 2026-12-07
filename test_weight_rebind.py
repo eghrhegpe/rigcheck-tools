@@ -8,6 +8,8 @@
 import sys
 from pathlib import Path
 
+import numpy as np
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import weight_rebind as w  # noqa: E402
@@ -181,6 +183,26 @@ def test_leak_scope_is_limb_end_only():
     for legit in ("DEF-thigh.L", "DEF-spine.006", "DEF-head", "DEF-shoulder.L",
                   "DEF-hair_long_L_01_01"):
         assert not w.is_limb_end_bone(legit), legit
+
+
+def _seg(z0, z1):
+    return (np.array([0.0, 0.0, z0]), np.array([0.0, 0.0, z1]))
+
+
+def test_reclaim_weights_keeps_nearest_bone_dominant():
+    """k 股回收：最近骨吃绝大部分，权重和为 1，不许整块瞬移成单骨。"""
+    seg = {"DEF-spine.006": _seg(-0.05, 0.10), "DEF-neck": _seg(0.10, 0.18),
+           "DEF-spine.004": _seg(-0.4, -0.2)}
+    out = w.reclaim_weights([0.0, 0.0, 0.02], list(seg), seg, k=2)
+    assert len(out) == 2
+    assert abs(sum(w for _, w in out) - 1.0) < 1e-9
+    assert out[0][0] == "DEF-spine.006" and out[0][1] > 0.85
+
+
+def test_reclaim_weights_respects_k_and_empty_targets():
+    seg = {"a": _seg(-1, 0), "b": _seg(0, 1), "c": _seg(1, 2)}
+    assert len(w.reclaim_weights([0, 0, 0.5], list(seg), seg, k=9)) == 3
+    assert w.reclaim_weights([0, 0, 0.5], [], seg, k=3) == []
 
 
 def main():

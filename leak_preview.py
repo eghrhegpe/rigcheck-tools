@@ -33,6 +33,9 @@ OUT = o.get("outdir", "/tmp/leakpreview")
 RES = o.get("res", "640x900")
 VIEWS = [v.strip() for v in o.get("views", "front,side").split(",") if v.strip()]
 POSE = o.get("pose", "upper_arm_fk.L:y:-90")
+K = max(1, int(o.get("reclaim-k", 3)))
+APPLY = str(o.get("apply", "")).lower() in ("1", "true", "yes")
+OUT_BLEND = o.get("out-blend") or ""
 ensure_utf8_stdio()
 
 
@@ -59,6 +62,32 @@ def _colors(me, flags, rgb):
         attr.data[i].color = rgb if f else base
 
 
+def _scan(meshes, segs, limbs, tol):
+    """找受影响顶点（与 misbind --limb-only 同判据）。改前改后都走它，读数才可比。"""
+    hit, total = {}, 0
+    for ob in meshes:
+        co = riglib.rest_coords(ob)
+        names = group_names(ob)
+        dom = dominant(names, ob.data.vertices)
+        flags = np.zeros(len(co), bool)
+        for gi, nm in enumerate(names):
+            if nm not in limbs:
+                continue
+            idx = np.nonzero(dom == gi)[0]
+            if not len(idx):
+                continue
+            flags[idx[seg_dist(co[idx], *segs[nm]) > tol]] = True
+        hit[ob.name] = flags
+        total += int(flags.sum())
+    by_bone = {}
+    for ob in meshes:
+        names = group_names(ob)
+        dom = dominant(names, ob.data.vertices)
+        for i in np.nonzero(hit[ob.name])[0]:
+            by_bone[names[dom[i]]] = by_bone.get(names[dom[i]], 0) + 1
+    return hit, by_bone, total
+
+
 def main() -> int:
     arm = riglib.pick_armature()
     if arm is None:
@@ -71,29 +100,7 @@ def main() -> int:
                and n.startswith(("DEF-spine.00", "DEF-spine", "DEF-neck"))]
 
     # ── 找受影响顶点（与 misbind 同判据）──
-    hit = {}
-    total = 0
-    for ob in meshes:
-        co = riglib.rest_coords(ob)
-        names = group_names(ob)
-        dom = dominant(names, ob.data.vertices)
-        flags = np.zeros(len(co), bool)
-        for gi, nm in enumerate(names):
-            if nm not in limbs:
-                continue
-            idx = np.nonzero(dom == gi)[0]
-            if not len(idx):
-                continue
-            flags[idx[seg_dist(co[idx], *segs[nm]) > TOL]] = True
-        hit[ob.name] = flags
-        total += int(flags.sum())
-    by_bone = {}
-    for ob in meshes:
-        co = riglib.rest_coords(ob)
-        names = group_names(ob)
-        dom = dominant(names, ob.data.vertices)
-        for i in np.nonzero(hit[ob.name])[0]:
-            by_bone[names[dom[i]]] = by_bone.get(names[dom[i]], 0) + 1
+    hit, by_bone, total = _scan(meshes, segs, limbs, TOL)
     print("LEAK tol=%.0fmm 受影响 %d 顶点" % (TOL * 1000, total))
     for n, c in sorted(by_bone.items(), key=lambda t: -t[1])[:5]:
         print("  %-22s %5d" % (n, c))
@@ -126,7 +133,7 @@ def main() -> int:
         bpy.ops.render.render(write_still=True)
         print("SHOT", scene.render.filepath)
 
-    # ── 内存里把权重收回到最近非肢端骨，再渲一次 ──
+    # ── 内存里把权重收回到最近非肢端骨（k 股按距离^-4 混合），再渲一次 ──
     moved = 0
     for ob in meshes:
         gi = {g.name: g.index for g in ob.vertex_groups}
@@ -140,11 +147,12 @@ def main() -> int:
             for g, _ in gs:
                 if names[g] in limbs:
                     ob.vertex_groups[g].remove([int(i)])
-            best = min(targets, key=lambda t: seg_dist(np.array([co[i]]), *segs[t])[0])
-            ob.vertex_groups[gi[best]].add([int(i)], max(total_w, 1e-4), "REPLACE")
+            for n, frac in wr.reclaim_weights(co[i], targets, segs, k=K):
+                ob.vertex_groups[gi[n]].add([int(i)], max(total_w * frac, 1e-4), "REPLACE")
             moved += 1
     bpy.context.view_layer.update()
-    print("PREVIEW 已收回 %d 顶点（内存，不写盘）" % moved)
+    hit2, _, total2 = _scan(meshes, segs, limbs, TOL)
+    print("PREVIEW 已收回 %d 顶点（k=%d 分股，内存）→ LEAK after %d" % (moved, K, total2))
 
     for ob in meshes:
         _colors(ob.data, hit[ob.name], (0.12, 0.72, 0.30, 1.0))   # 绿＝已归位
@@ -155,9 +163,31 @@ def main() -> int:
         print("SHOT", scene.render.filepath)
 
     if o.get("out"):
-        write_json(o["out"], {"tol_m": TOL, "verts": total, "by_bone": by_bone,
-                             "pose": POSE, "res": [rw, rh]})
-    return 0
+        write_json(o["out"], {"tol_m": TOL, "verts": total, "verts_after": total2,
+                             "reclaim_k": K, "by_bone": by_bone, "pose": POSE,
+                             "res": [rw, rh], "apply": APPLY})
+
+    if not APPLY:
+        return 0
+
+    # ── 落盘：先复位姿势、摘掉预览顶点色，再另存副本（不覆盖源件）──
+    src = os.path.realpath(bpy.data.filepath)
+    dst = OUT_BLEND or os.path.join(
+        OUT, os.path.splitext(os.path.basename(src))[0] + ".fixed.blend")
+    dst = os.path.realpath(dst)
+    if dst == src:
+        print("REFUSE 输出路径就是源件：%s" % dst, file=sys.stderr)
+        return 3
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    riglib.clear_pose(arm)
+    for ob in meshes:
+        attr = ob.data.color_attributes.get("LeakPrev")
+        if attr is not None:
+            ob.data.color_attributes.remove(attr)
+    bpy.ops.wm.save_as_mainfile(filepath=dst)
+    print("SAVED %s" % dst)
+    print("LEAK after %d（%s）" % (total2, "PASS" if total2 == 0 else "FAIL 需人工复核"))
+    return 0 if total2 == 0 else 4
 
 
 if __name__ == "__main__":

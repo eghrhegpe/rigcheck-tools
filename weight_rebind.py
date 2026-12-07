@@ -212,6 +212,24 @@ def is_limb_end_bone(name):
     return _bone_base(name).startswith(LIMB_END_PREFIX)
 
 
+def reclaim_weights(p, targets, seg, k=3, power=4.0):
+    """点 p 的权重在 targets 里按「到骨段距离^-power」分给最近 k 根（和为 1）。
+
+    单骨刚性回收会把发片曲率拉直（docs/1106 边界），所以在最近几根骨之间留一点
+    混合：最近骨仍是主力，次近骨只吃零头，边界顶点不会整块瞬移。
+    """
+    import numpy as np
+    p = np.asarray(p, dtype=float)
+    cand = sorted(((n, _pdist(p, np.asarray(a, float), np.asarray(b, float)))
+                   for n, (a, b) in seg.items() if n in targets), key=lambda t: t[1])
+    cand = cand[:max(1, int(k))]
+    if not cand:
+        return []
+    inv = [(n, 1.0 / max(d, 0.005) ** power) for n, d in cand]
+    s0 = sum(w for _, w in inv) or 1.0
+    return [(n, w / s0) for n, w in inv]
+
+
 def _segments(arm):
     import numpy as np
     return {b.name: (np.array(b.head_local[:]), np.array(b.tail_local[:])) for b in arm.data.bones}
