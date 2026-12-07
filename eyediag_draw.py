@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rigcheck_util  # noqa: E402
 
 rigcheck_util.ensure_utf8_stdio()
+from eyediag_core import hull2d  # noqa: E402  单源：凸包不与工具各写一份
 
 FONT_CANDIDATES = (
     "/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc",
@@ -32,28 +33,6 @@ FONT_CANDIDATES = (
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
 )
 DOTS = ((40, 110, 220), (0, 170, 235), (225, 55, 35))
-
-
-def hull2d(points):
-    """屏幕点集凸包（Andrew monotone chain）；<=2 点时原样返回。"""
-    ps = sorted((float(p[0]), float(p[1])) for p in points)
-    if len(ps) <= 2:
-        return ps
-
-    def cross(o, a, b):
-        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
-
-    lo = []
-    for p in ps:
-        while len(lo) >= 2 and cross(lo[-2], lo[-1], p) <= 0:
-            lo.pop()
-        lo.append(p)
-    up = []
-    for p in reversed(ps):
-        while len(up) >= 2 and cross(up[-2], up[-1], p) <= 0:
-            up.pop()
-        up.append(p)
-    return lo[:-1] + up[:-1]
 
 
 def _font(size: int):

@@ -24,7 +24,11 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import eyediag_core as core  # noqa: E402
 
 import bpy
 from mathutils import Quaternion, Vector
@@ -260,7 +264,7 @@ def main() -> int:
         kd.insert(v, i)
     kd.balance()
 
-    readings, codes = [], []
+    readings = []
     for o in parts:
         nrm = _part_normal(o)
         mw = o.matrix_world
@@ -285,38 +289,17 @@ def main() -> int:
             "pts": pts,
         })
 
-    if not parts:
-        codes.append({"level": "FAIL", "code": "EYE_PARTS_NONE",
-                      "msg": f"没找到 eye/eyelid 前缀件（--parts 指定）"})
-    for r in readings:
-        if r["bone_move_px"] is None:
-            codes.append({"level": "WARN", "code": "BONE_UNRESOLVED",
-                          "msg": f"{r['part']}：未解析到驱动骨（件可能是静态摆放）"})
-        elif r["bone_move_px"] < 0.5:
-            codes.append({"level": "FAIL", "code": "BONE_CHANNEL_DEAD",
-                          "msg": f"{r['part']} 骨 {r['bone']} 转 {a.pose_deg}° 位移 {r['bone_move_px']}px"
-                                 f"（{r['bone_move_mm']}mm）——骨在但形变没生效"})
-        if r["shift_mm"] is not None and r["shift_mm"] < 0.5 and (r["bone_move_px"] or 0) >= 0.5:
-            codes.append({"level": "FAIL", "code": "BONE_TRANSLATE_LOCKED",
-                          "msg": f"{r['part']} 骨 {r['bone']} 转得动（{r['bone_move_px']}px）但推不动"
-                                 f"（{r['shift_mm']}mm，use_connect={r['connected']}）——location 通道被锁"})
-        if r["gap_max"] < 0:
-            codes.append({"level": "INFO", "code": "PART_BURIED_REST",
-                          "msg": f"{r['part']} 静止全在脸壳内（max {r['gap_max']}mm）——靠骨前移露出，属设计"})
-            if r["shift_mm"] is not None and r["gap_max"] + r["shift_mm"] < 0.3:
-                codes.append({"level": "FAIL", "code": "TRAVEL_SHORT",
-                              "msg": f"{r['part']} 设定行程 {r['shift_mm']}mm 仍露不出（净 "
-                                     f"{round(r['gap_max'] + r['shift_mm'], 2)}mm）"})
+    cls = core.classify(readings, a.pose_deg, a.shift_mm)
+    codes, ok, verdict, emerged = cls["codes"], cls["ok"], cls["verdict"], cls["emerge"]
 
-    ok = not any(c["level"] == "FAIL" for c in codes)
-    verdict = "EYEDIAG_OK" if ok else "EYEDIAG_FAIL"
     out = {
         "rev": REV, "file": bpy.data.filepath or a.blend, "ok": ok, "verdict": verdict,
         "codes": codes,
         "stats": {
             "head": head.name, "armature": arm.name if arm else None,
             "parts": len(parts), "pose_deg": a.pose_deg,
-            "cam": {"ortho": a.ortho, "res": res, "z": a.z},
+            "cam": {"ortho": a.ortho, "res": res, "z": a.z, "shift_mm": a.shift_mm},
+            "emerge_mm": emerged,
         },
         "readings": readings,
     }
@@ -339,8 +322,7 @@ def main() -> int:
         with open(a.out, "w", encoding="utf-8") as f:
             json.dump(out, f, ensure_ascii=False, indent=1)
 
-    import os
-    print(f"== 眼部诊断 {os.path.basename(out['file'] or '')} (rev {REV}) ==")
+        print(f"== 眼部诊断 {os.path.basename(out['file'] or '')} (rev {REV}) ==")
     print(f"  头件 {head.name} / 骨 {arm.name if arm else '无'} / 件 {len(parts)}")
     for r in readings:
         print(f"  {r['part']:<12} {r['verts']}v/{r['faces']}f 深度 min {r['gap_min']} max {r['gap_max']} "
