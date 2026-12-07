@@ -38,7 +38,8 @@ GATE_SCOPE = {
     "entrycheck": (".", "_rigcheck"),
     "docslint": (".",),
     "table": (".", "_rigcheck", "_rigcheck/reports"),
-    "status": ("rigcheck-assets", "rigcheck-dist", "_rigcheck/reports"),
+    # status 输出里带工具仓 HEAD（「守卫缓存对应 HEAD」那行），工具仓必须算进指纹
+    "status": ("_rigcheck", "rigcheck-assets", "rigcheck-dist", "_rigcheck/reports"),
     "doctor": REPOS,
 }
 
@@ -55,8 +56,11 @@ def _git(repo: Path, *args: str) -> str:
 def tree_key(scope=None) -> str | None:
     """六仓 (HEAD, status) 的摘要；任一仓读不到就返回 None（调用方按未命中处理）。
 
-    六个 `git status` 里 assets 1.8s、dist 1.0s（2.4GB 仓要 stat 每个跟踪文件），
-    串行 4.1s 把缓存收益吃掉一半——并发跑，墙钟取最慢那仓。
+     六个 `git status` 里 assets 1.8s、dist 1.0s（2.4GB 仓要 stat 每个跟踪文件）。
+
+    两个提速都保留语义：① `core.untrackedCache=true` 让 git 把「目录没变」的结论存进
+    index，未跟踪扫描 2.0s→0.14s（变化由 git 按目录 mtime 自己判失效，不靠我们猜）；
+    ② 六仓并发跑，墙钟取最慢那仓。
     """
     repos = tuple(scope or REPOS)
 
@@ -67,7 +71,8 @@ def tree_key(scope=None) -> str | None:
         head = _git(p, "rev-parse", "HEAD").strip()
         if not head:
             return None
-        return f"{repo}|{head}|{hashlib.sha1(_git(p, 'status', '--porcelain').encode('utf-8')).hexdigest()}"
+        dirt = _git(p, "-c", "core.untrackedCache=true", "status", "--porcelain")
+        return f"{repo}|{head}|{hashlib.sha1(dirt.encode('utf-8')).hexdigest()}"
 
     try:
         with ThreadPoolExecutor(max_workers=len(repos)) as ex:
