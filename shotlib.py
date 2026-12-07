@@ -9,7 +9,8 @@
 3. **取景必须 rest/pose 并集**：两格分开取景，位移会被缩放骗；
 4. **剪影要 `film_transparent` + alpha>0.5**：Workbench 下用 hide_render 藏旁件也一样出 alpha；
 5. **源 OBJ 绕世界原点转会公转出画**：自对齐必须绕自身包围盒中心。
-6. **竖幅里按 `dx` 比 `dz*aspect` 定取景会裁宽**：横向可见 = 跨度×aspect，宽件要除 aspect
+6. **几何差要落毫米**：`geom_diff` 用调用方标定的 mm/px 出 mm²/块/位置；`overlay_diff` 出红蓝叠图（12-07）。
+7. **竖幅里按 `dx` 比 `dz*aspect` 定取景会裁宽**：横向可见 = 跨度×aspect，宽件要除 aspect
    （`frame_span`）；剪影触边用 `edge_touch` 先查，再谈 IoU 高低。
 
 改这里的任何一处，`papers/silhouette_regress.py` / `papers/tpose_shot.py` /
@@ -316,6 +317,109 @@ def edge_touch(mask) -> int:
     return int(mask[0, :].sum() + mask[-1, :].sum() + mask[:, 0].sum() + mask[:, -1].sum())
 
 
+def _mask_bbox(mask):
+    ys, xs = np.where(mask)
+    if not len(xs):
+        return None
+    return [int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())]
+
+
+def _mask_components(mask):
+    """二值图连通块（4 邻域），按像素数降序：每块 (px, bbox)。纯 numpy，不碰 bpy。"""
+    ys, xs = np.where(mask)
+    n = len(xs)
+    if not n:
+        return []
+    h, w = mask.shape
+    idx = np.full(mask.shape, -1, np.int64)
+    idx[ys, xs] = np.arange(n)
+    parent = np.arange(n)
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    def union(i, j):
+        ri, rj = find(i), find(j)
+        if ri != rj:
+            parent[rj] = ri
+
+    for i in range(n):
+        if xs[i] + 1 < w:
+            j = idx[ys[i], xs[i] + 1]
+            if j >= 0:
+                union(i, j)
+        if ys[i] + 1 < h:
+            j = idx[ys[i] + 1, xs[i]]
+            if j >= 0:
+                union(i, j)
+    roots = np.array([find(i) for i in range(n)])
+    uniq, inv = np.unique(roots, return_inverse=True)
+    sizes = np.bincount(inv)
+    minx = np.full(len(uniq), w)
+    maxx = np.full(len(uniq), -1)
+    miny = np.full(len(uniq), h)
+    maxy = np.full(len(uniq), -1)
+    np.minimum.at(minx, inv, xs)
+    np.maximum.at(maxx, inv, xs)
+    np.minimum.at(miny, inv, ys)
+    np.maximum.at(maxy, inv, ys)
+    out = [{"px": int(sizes[k]),
+            "bbox": [int(minx[k]), int(miny[k]), int(maxx[k]), int(maxy[k])]}
+           for k in range(len(uniq))]
+    return sorted(out, key=lambda c: -c["px"])
+
+
+def geom_diff(ref, cand, mm_per_px=1.0, top_n=3):
+    """两张剪影的**几何差**：差在多少平方毫米、落在哪几块、离中心多远（纯函数）。
+
+    读数：`diff_px / union_px / ratio`（=1-IoU）、`diff_mm2`；`components` 按面积降序，
+    每块给 `px / mm2 / bbox_px / size_mm / center_mm`（相对 ref 剪影包围盒中心的 dx/dz，毫米，
+    z 向上为正）。`mm_per_px` 由调用方用「已知世界身高 / ref 剪影像素高」标定，本函数不猜。
+    """
+    ref = np.asarray(ref, bool)
+    cand = np.asarray(cand, bool)
+    if ref.shape != cand.shape:
+        raise ValueError("mask 尺寸不符 %s vs %s" % (ref.shape, cand.shape))
+    xor = np.logical_xor(ref, cand)
+    union = np.logical_or(ref, cand)
+    rb = _mask_bbox(ref)
+    mm = float(mm_per_px)
+    comps = []
+    if rb:
+        cx = (rb[0] + rb[2]) / 2.0
+        cz = (rb[1] + rb[3]) / 2.0
+        for c in _mask_components(xor):
+            b = c["bbox"]
+            w_mm = (b[2] - b[0] + 1) * mm
+            h_mm = (b[3] - b[1] + 1) * mm
+            dx = ((b[0] + b[2]) / 2.0 - cx) * mm
+            dz = (cz - (b[1] + b[3]) / 2.0) * mm
+            comps.append({"px": c["px"], "mm2": round(c["px"] * mm * mm, 1),
+                          "bbox_px": b, "size_mm": [round(w_mm, 1), round(h_mm, 1)],
+                          "center_mm": [round(dx, 1), round(dz, 1)]})
+    return {"diff_px": int(xor.sum()), "union_px": int(union.sum()),
+            "ratio": round(float(xor.sum() / union.sum()), 4) if union.sum() else 0.0,
+            "diff_mm2": round(float(xor.sum()) * mm * mm, 1),
+            "mm_per_px": round(mm, 4),
+            "components_n": len(comps), "components": comps[:top_n]}
+
+
+def overlay_diff(ref, cand):
+    """差异叠图（float RGB 0–1，给 save_rgb）：灰=重合，红=ref 有 cand 缺，蓝=cand 多出。"""
+    ref = np.asarray(ref, bool)
+    cand = np.asarray(cand, bool)
+    h, w = ref.shape
+    out = np.ones((h, w, 3), np.float32) * 0.86
+    both = ref & cand
+    out[both] = (0.55, 0.55, 0.55)
+    out[ref & ~cand] = (0.95, 0.25, 0.20)
+    out[cand & ~ref] = (0.20, 0.50, 0.95)
+    return out
+
+
 def regress_fails(res, th_iou=0.95, th_scale=1.05):
     """源 OBJ ↔ 绑定件剪影回归的判据（纯函数，`silhouette_regress` 的唯一裁定处）。
 
@@ -388,3 +492,78 @@ def label_camera(scene, cam, text, ortho_scale, res, z=-2.0):
 def outdir(path):
     os.makedirs(path, exist_ok=True)
     return path
+
+# ── 出图清单（manifest）：让每张图能自证"哪份 blend / 哪个机位 / 哪版工具" ──
+
+def file_sha(path, short=16):
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()[:short]
+
+
+def pixel_sha(path, short=16):
+    """像素指纹（不是文件指纹）：PNG 元数据/压缩每次可能不同，画面相同才是真的相同。"""
+    if bpy is None:
+        return None
+    import hashlib
+    img = bpy.data.images.load(path, check_existing=False)
+    try:
+        w, h = img.size
+        buf = np.empty(w * h * 4, dtype=np.float32)
+        img.pixels.foreach_get(buf)
+        return hashlib.sha256(buf.tobytes()).hexdigest()[:short]
+    finally:
+        bpy.data.images.remove(img)
+
+
+def cam_state(cam):
+    if cam is None:
+        return None
+    loc = list(cam.matrix_world.to_translation())
+    rot = [round(float(x), 4) for x in cam.matrix_world.to_euler()]
+    return {"ortho_scale": round(float(cam.data.ortho_scale), 5),
+            "loc": [round(float(x), 4) for x in loc], "rot": rot}
+
+
+def stamp(outdir, files, tool, tool_rev, blend=None, cam=None, view=None,
+          pose=None, res=None, extra=None):
+    """把本轮出图写进 `<outdir>/manifest.json`（**合并**，不覆盖上一轮别的工具）。
+
+    有了它才能回答：这张图是哪份 blend、什么机位、摆的什么姿势、哪版工具渲的。
+    没有它，隔天看到一张"袖口飞了"的图，说不清是权重变了还是机位变了。
+    """
+    import hashlib
+    import json
+    fp = os.path.join(outdir, "manifest.json")
+    doc = {"schema_rev": 1}
+    if os.path.exists(fp):
+        try:
+            with open(fp, encoding="utf-8") as f:
+                doc = json.load(f)
+            doc.setdefault("schema_rev", 1)
+        except (json, ValueError):
+            doc = {"schema_rev": 1}
+    entries = doc.setdefault("entries", [])
+    base_blend = None
+    if blend:
+        base_blend = {"path": os.path.abspath(blend)}
+        if os.path.exists(blend):
+            base_blend["sha"] = file_sha(blend, 12)
+    common = {"tool": tool, "tool_rev": tool_rev, "blend": base_blend,
+              "cam": cam_state(cam), "view": view, "pose": pose,
+              "res": list(res) if res else None, "extra": extra or None}
+    for f in files:
+        ap = os.path.abspath(f)
+        if not os.path.exists(ap):
+            continue
+        e = dict(common)
+        e.update({"file": os.path.basename(ap), "sha": file_sha(ap, 16),
+                  "pix": pixel_sha(ap), "bytes": os.path.getsize(ap)})
+        entries[:] = [x for x in entries if x.get("file") != e["file"]] + [e]
+    doc["entries"] = sorted(entries, key=lambda x: x.get("file", ""))
+    with open(fp, "w", encoding="utf-8") as f:
+        json.dump(doc, f, ensure_ascii=False, indent=1)
+    return fp

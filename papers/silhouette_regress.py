@@ -161,12 +161,34 @@ to_rest()                                 # rest 前先清 basis，否则看到�
 z0, z1 = float(p_rest[:, 2].min()), float(p_rest[:, 2].max())
 mask_rest, f_rest = shot("rest", skinned)
 
+# 毫米/像素：用已知世界身高 / rest 剪影像素高标定（Ortho 下两者线性；裁边已被 edge_touch 拦）
+_rb = np.where(mask_rest.any(axis=1))[0]
+_hpx = int(_rb.max() - _rb.min() + 1) if len(_rb) else 0
+MMPX = (z1 - z0) * 1000.0 / _hpx if _hpx else 0.0          # **毫米/像素**，不是米
+print("SCALE %.3f mm/px（身高 %.1fmm / %dpx）" % (MMPX, (z1 - z0) * 1000.0, _hpx))
+
+
+def geom(ref_mask, cand_mask, tag):
+    """几何差落盘：mm²/块数/位置 + 红蓝叠图；只报数，不判好坏。"""
+    g = S.geom_diff(ref_mask, cand_mask, max(MMPX, 1e-9), top_n=3)
+    png = os.path.join(OUT, "geom_%s.png" % tag)
+    S.save_rgb(S.overlay_diff(ref_mask, cand_mask), png)
+    g["overlay"] = png
+    top = g["components"][0] if g["components"] else None
+    print("GEOM %-4s diff=%.1f mm² ratio=%.3f comps=%d%s" % (
+        tag, g["diff_mm2"], g["ratio"], g["components_n"],
+        (" top=%.0f×%.0fmm @(%+.0f,%+.0f)mm" % (top["size_mm"][0], top["size_mm"][1],
+                                              top["center_mm"][0], top["center_mm"][1])) if top else ""))
+    return g
+
 res = {"tool_rev": 3, "files": {"rest": f_rest}, "threshold": TH_IOU}
 if src_a:
     v, deg, m, hz = align(src_a, mask_rest, "A")
     res.update({"rest_iou": round(v, 4), "rest_src_rot": deg,
-                "rest_scale": round(hz / max(1e-6, z1 - z0), 3)})
+                "rest_scale": round(hz / max(1e-6, z1 - z0), 3),
+                "rest_geom": geom(mask_rest, m, "rest"), "mm_per_px": round(MMPX, 3)})
     shot("src_a", src_a)
+    res["files"]["geom_rest"] = res["rest_geom"]["overlay"]
     for o in src_a:
         o.hide_render = True
 
@@ -179,8 +201,10 @@ if src_t:
     v2, deg2, m2, hz2 = align(src_t, mask_t, "T")
     res.update({"t_iou": round(v2, 4), "t_src_rot": deg2,
                 "t_scale": round(hz2 / max(1e-6, z1 - z0), 3),
-                "sym_src_t": round(S.mirror_iou(m2), 4)})
+                "sym_src_t": round(S.mirror_iou(m2), 4),
+                "t_geom": geom(mask_t, m2, "t")})
     shot("src_t", src_t)
+    res["files"]["geom_t"] = res["t_geom"]["overlay"]
 
 fails = S.regress_fails(res, TH_IOU, TH_SCALE) if ("rest_iou" in res or "t_iou" in res) else []
 if "rest_iou" not in res and "t_iou" not in res:
@@ -194,4 +218,10 @@ print("VERDICT %s" % res["verdict"])
 with open(os.path.join(OUT, "silhouette.json"), "w", encoding="utf-8") as f:
     json.dump(res, f, ensure_ascii=False, indent=1)
 print("OUT", os.path.join(OUT, "silhouette.json"))
+pngs = sorted(f for f in os.listdir(OUT) if f.endswith(".png"))
+man = S.stamp(OUT, [os.path.join(OUT, f) for f in pngs], "silhouette_regress", 3,
+              blend=bpy.data.filepath, cam=cam, view="front",
+              pose="rest+T(逐根对齐)", res=(rw, rh),
+              extra={"obj_a": OBJ_A, "obj_t": OBJ_T, "threshold": TH_IOU})
+print("MANIFEST %s" % man)
 raise SystemExit(1 if fails else 0)

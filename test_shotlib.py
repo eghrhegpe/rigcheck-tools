@@ -206,6 +206,40 @@ def edge_touch_inset_is_zero():
     assert S.edge_touch(m) == 0
 
 
+@t
+def geom_diff_shift_is_mm2_and_components():
+    ref = np.zeros((20, 20), bool)
+    ref[3:7, 3:7] = True
+    cand = np.zeros((20, 20), bool)
+    cand[3:7, 4:8] = True
+    g = S.geom_diff(ref, cand, mm_per_px=10)
+    assert g["diff_px"] == 8, g
+    assert g["union_px"] == 20, g
+    assert abs(g["ratio"] - 0.4) < 1e-9, g
+    assert g["diff_mm2"] == 800.0, g
+    assert g["components_n"] == 2, g
+    centers = {tuple(c["center_mm"]) for c in g["components"]}
+    assert (-15.0, 0.0) in centers and (25.0, 0.0) in centers, centers
+    assert g["components"][0]["size_mm"] == [10.0, 40.0], g["components"]
+
+
+@t
+def geom_diff_empty_is_zero():
+    g = S.geom_diff(np.zeros((4, 5), bool), np.zeros((4, 5), bool))
+    assert g["ratio"] == 0.0 and g["components_n"] == 0, g
+
+
+@t
+def overlay_diff_colors_ref_red_cand_blue():
+    ref = np.zeros((8, 8), bool)
+    cand = np.zeros((8, 8), bool)
+    ref[2, 2] = True
+    cand[2, 6] = True
+    o = S.overlay_diff(ref, cand)
+    assert np.allclose(o[2, 2], (0.95, 0.25, 0.20)), o[2, 2]
+    assert np.allclose(o[2, 6], (0.20, 0.50, 0.95)), o[2, 6]
+
+
 def main(argv=None):
     bad = 0
     for fn in TESTS:
