@@ -33,7 +33,8 @@ def parse():
 def main():
     a = parse()
     objs = [o for o in bpy.data.objects if o.type == "MESH" and len(o.data.vertices) > 0]
-    ign = [s for s in a.ignore.split(",") if s]
+    # 默认跳过 Rigify 控件件（WGT-*：骨形可视化网格，本就在骨骼旁边、不是交付件）
+    ign = ["WGT-"] + [s for s in a.ignore.split(",") if s]
     ctol = []
     for part in a.class_tol.split(","):
         if "=" in part:
@@ -76,6 +77,9 @@ def main():
     fails.sort(key=lambda t: -t[1])
     print("PART_GAP tol=%.1fmm（分类阈值 %s）件数=%d 脱离=%d"
           % (a.tol, a.class_tol or "-", len(out), len(fails)))
+    if not out:
+        print("  SKIP 单件资产（跳过 WGT 控件件后只剩 ≤1 个件）：件间距离无意义，先拆件再跑")
+        raise SystemExit(0)
     for nm, g in fails[:a.top]:
         print("  FAIL %-28s 最近件距 %.1fmm" % (nm, g))
     worst = sorted(out.items(), key=lambda t: -t[1])[:3]
