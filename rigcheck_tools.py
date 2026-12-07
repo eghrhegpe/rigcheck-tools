@@ -450,6 +450,9 @@ TOOLS["shotlib"] = {"file": "shotlib.py", "runner": None, "digest": None, "entry
 TOOLS["shot_audit"] = {"file": "shot_audit.py", "runner": "py", "digest": ("SHOT_AUDIT",),
                        "entry": None,
                        "purpose": "出图清单体检/两轮比对：png↔manifest 覆盖、像素指纹、blend 血缘、机位；--compare 分「几何变/换 blend/机位变」"}
+TOOLS["bind_priority"] = {"file": "bind_priority.py", "runner": "blender_file",
+                          "digest": ("PRIORITY ",), "entry": None,
+                          "purpose": "绑定对象优先级：S0 骨架对齐 + P0 皮肤/P1 内层/P2 外层/P3 饰品/P4 装饰的分级与违规（同壳跨中线判 SHELL_MIXED）"}
 TOOLS["seam_core"] = {"file": "seam_core.py", "runner": None, "digest": None, "entry": None,
                       "purpose": "切袖缝三条几何口径 + 缝长统计的唯一实现（纯 numpy），sleeve_seam_probe/cut 共用"}
 

@@ -11,7 +11,7 @@
   提示（只记 WARN，不进判词）：weights 精确率 / audit 越区 / response 召回
   参考（只出数，判词看 limits--strict）：limits / playback
 
-  默认档：splitgate → bindgate → weights → audit → response → limits → playback → tpose_shot
+  默认档：splitgate → bindgate → weights → audit → response → limits → playback → tpose（bind_views --preset tpose）
   --quick：只跑前 3 项（改权重/骨架时用，30 秒级）
   --deep ：加 part_sweep（逐件隔离出图）与 pose_proof（标准姿态矩阵）
 
@@ -106,6 +106,7 @@ def main(argv=None) -> int:
                         "verdict": verdict_of(rc), "sec": sec, "tail": tail(txt)})
         print("[%-9s] %-5s %5.1fs" % (sid, verdict_of(rc), sec))
 
+
     if not a.quick:
         # 动作层：能播 + 关节角合规（只出数，严格模式给退出码）
         rc, txt, sec = run([sys.executable, RUN, "limits", "--blend", a.blend,
@@ -123,8 +124,9 @@ def main(argv=None) -> int:
         # 视觉出口：真 T 姿（清 basis + 全静音 + 整链对齐）
         shots = os.path.join(out, "shots")
         rc, txt, sec = run([BLENDER, "-b", a.blend, "-P",
-                            os.path.join(script, "papers", "tpose_shot.py"),
-                            "--", "--out", shots], a.clip_timeout)
+                            os.path.join(script, "bind_views.py"),
+                            "--", "--outdir", shots, "--preset", "tpose",
+                            "--views", "front,side", "--res", "720x900"], a.clip_timeout)
         results.append({"id": "tpose_shot", "level": "advisory", "desc": "真 T 姿出图",
                         "rc": rc, "verdict": verdict_of(rc), "sec": sec, "tail": tail(txt)})
         print("[%-9s] %-5s %5.1fs" % ("tpose_shot", verdict_of(rc), sec))
@@ -168,6 +170,23 @@ def main(argv=None) -> int:
             results.append({"id": "part_sweep", "level": "advisory", "desc": "逐件隔离出图",
                             "rc": rc, "verdict": verdict_of(rc), "sec": sec, "tail": tail(txt)})
             print("[%-9s] %-5s %5.1fs" % ("part_sweep", verdict_of(rc), sec))
+
+        # 绑定对象优先级：放在出图之后跑，才能把 silhouette 的 S0 结论带进来
+        prio = [BLENDER, "-b", a.blend, "-P",
+                os.path.join(script, "bind_priority.py"), "--",
+                "--out", os.path.join(out, "priority")]
+        rj = os.path.join(out, "response.json")
+        if os.path.exists(rj):
+            prio += ["--response", rj]
+        sj = os.path.join(out, "silhouette", "silhouette.json")
+        if os.path.exists(sj):
+            prio += ["--silhouette", sj]
+        rc, txt, sec = run(prio, a.clip_timeout)
+        v = "BLOCKED" if "PRIORITY_BLOCKED" in txt else ("FAIL" if rc else "OK")
+        results.append({"id": "priority", "level": "advisory",
+                        "desc": "绑定对象优先级：S0 骨架 / P0–P4 件级层级与违规",
+                        "rc": rc, "verdict": v, "sec": sec, "tail": tail(txt)})
+        print("[%-9s] %-5s %5.1fs" % ("priority", v, sec))
 
     fatal = [r for r in results if r["level"] == "critical" and r["verdict"] != "OK"]
     warn = [r for r in results if r["level"] != "critical" and r["verdict"] != "OK"]
