@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""shot_audit.py — 出图清单体检 / 两轮出图比对（系统 python 直接跑，不开 Blender）
+"""shot_audit.py — 出图清单体检 / 两轮出图比对（系统 python 直接跑，不开 Blender；stale=清单与盘不符，不报 same）
 
     python3 _rigcheck/shot_audit.py <shots目录>
     python3 _rigcheck/shot_audit.py <旧目录> --compare <新目录>
@@ -12,10 +12,12 @@
   2. 指纹：条目里的 sha 必须与磁盘文件一致（改了图没改清单 = 有人手改过）
   3. 血缘：条目要带 blend 路径 + blend sha（否则不知道渲的是哪一版）
   4. 机位：要带 ortho_scale / loc / rot（否则没法判断"图变了是不是机位变了"）
-  5. 比对：`--compare` 给出 added / removed / changed，并按"机位/姿势/blend 是否同"分类——
-     blend + 机位 + 姿势都同、只有图变 ⇒ **几何或权重真的变了**（这才值得报警）
+  5. 比对：`--compare` 给出 added / removed / stale / changed，并按"机位/姿势/blend 是否同"分类——
+     blend + 机位 + 姿势都同、只有图变 ⇒ **几何或权重真的变了**（这才值得报警）；
+     `stale` = 盘上字节与清单 sha 不符（图被改过/清单过期），**不进 same**：
+     像素指纹是清单里存的，没人从盘上重算，旧实现会把「改了图没重跑 stamp」报成 same。
 
-退出码：0 合规；1 有硬错（漏条目/指纹不符/缺血缘）；比对模式下有 changed 也算 1。
+退出码：0 合规；1 有硬错（漏条目/指纹不符/缺血缘/比对检出 stale 或 changed_geometry）。
 """
 from __future__ import annotations
 
@@ -102,7 +104,8 @@ def compare(old: Path, new: Path):
     o, e1 = load_manifest(old)
     n, e2 = load_manifest(new)
     out = {"errors": [x for x in (e1, e2) if x], "added": [], "removed": [],
-           "changed_geometry": [], "changed_camera": [], "changed_input": [], "same": []}
+           "stale": [], "changed_geometry": [], "changed_camera": [], "changed_input": [],
+           "same": []}
     if e1 or e2:
         return out
     oe = {e["file"]: e for e in o.get("entries", [])}
@@ -111,6 +114,17 @@ def compare(old: Path, new: Path):
     out["removed"] = sorted(set(oe) - set(ne))
     for f in sorted(set(oe) & set(ne)):
         a, b = oe[f], ne[f]
+        # 0）先验「清单还算不算数」：盘上字节与清单 sha 不符 = 图被改过/清单过期。
+        #    2026-12-07 实测：把图改了但没重跑 stamp，两边清单里的 pix 还是同一个旧值，
+        #    旧实现于是报 same——像素指纹是**清单里存的**，没人从盘上重算。
+        stale = False
+        for p, e in ((old / f, a), (new / f, b)):
+            if p.exists() and e.get("sha") and sha_of(p) != e["sha"]:
+                stale = True
+                break
+        if stale:
+            out["stale"].append(f)
+            continue
         # 优先比像素指纹：PNG 元数据每次可能不同，画面相同就不是变化
         if a.get("pix") and b.get("pix"):
             same = a["pix"] == b["pix"]
@@ -153,6 +167,9 @@ def main(argv=None):
             print("× %s" % e)
         print("比对 %s → %s" % (target, cmp_dir))
         print("  added %d / removed %d / same %d" % (len(r["added"]), len(r["removed"]), len(r["same"])))
+        if r["stale"]:
+            print("  × 清单与盘不符（图被改过或清单过期）%d 张：%s"
+                  % (len(r["stale"]), ", ".join(r["stale"][:6])))
         if r["changed_geometry"]:
             print("  × 几何/权重变了（机位与 blend 都没变）%d 张：%s"
                   % (len(r["changed_geometry"]), ", ".join(r["changed_geometry"][:6])))
@@ -162,7 +179,7 @@ def main(argv=None):
         if r["changed_camera"]:
             print("  · 机位/姿势/blend 变了 %d 张（不是几何变化）：%s"
                   % (len(r["changed_camera"]), ", ".join(r["changed_camera"][:6])))
-        bad = len(r["errors"]) + len(r["changed_geometry"])
+        bad = len(r["errors"]) + len(r["stale"]) + len(r["changed_geometry"])
         return 1 if bad else 0
     r = audit(target, blend)
     for e in r["errors"]:
