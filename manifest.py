@@ -12,6 +12,7 @@ status 由事实推导，不手填：
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -223,6 +224,13 @@ def _selfcheck_shape(block, path, errs, warns):
                    ("views", list), ("checks", list), ("semantic_check", type(None))):
         if k in block and not isinstance(block[k], typ):
             errs.append(f"{path}.{k}: 期望 {getattr(typ, '__name__', 'null')}")
+    for k in ("core_digest", "transition_from", "transition_detail"):
+        if block.get(k) is not None and not isinstance(block[k], str):
+            errs.append(f"{path}.{k}: 期望 str 或 null")
+    if "reference_anchor" in block and not isinstance(block["reference_anchor"], (dict, type(None))):
+        errs.append(f"{path}.reference_anchor: 期望 dict 或 null（占位，未接入参考立绘）")
+    if "transition" in block and block["transition"] not in (None, "metric_switched", "inputs_changed"):
+        errs.append(f"{path}.transition: 未知取值 {block['transition']!r}")
     checks = block.get("checks")
     if isinstance(checks, list):
         for i, c in enumerate(checks):
@@ -270,6 +278,35 @@ def migrate_doc(doc, path=""):
     return doc
 
 
+def _digest_norm(v):
+    """digest 用：float 收敛到 4 位、容器递归排序（与 view_selfcheck.digest_of 同口径）。"""
+    if isinstance(v, float):
+        return round(v, 4)
+    if isinstance(v, dict):
+        return {k: _digest_norm(v[k]) for k in sorted(v)}
+    if isinstance(v, (list, tuple)):
+        return [_digest_norm(x) for x in v]
+    return v
+
+
+def _core_digest(checks):
+    """除 C6 外的判据指纹——只用来区分「判据扩展」与「输入变了」。"""
+    payload = [[c.get("id"), c.get("level"), _digest_norm(c.get("values") or {})]
+               for c in (checks or []) if isinstance(c, dict) and c.get("id") != "C6"]
+    raw = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+
+def _sc_transition(prev, block):
+    """digest 变了看是谁变了：只 C6 values 变 → metric_switched；其余变 → inputs_changed。"""
+    pd, cd = (prev or {}).get("digest"), block.get("digest")
+    if not pd or not cd or pd == cd:
+        return None, None, None
+    if (prev or {}).get("core_digest") and (prev or {}).get("core_digest") == block.get("core_digest"):
+        return ("metric_switched", pd, "C6 values extended; C1–C5 unchanged")
+    return ("inputs_changed", pd, "C1–C5 读数或指纹变化")
+
+
 def selfcheck_block(rep, prev=None, tag=None, now=None):
     """自洽报告 → asset.json 的 selfcheck 块（含 chronic 连续 warn 计数，按资产独立存放）。"""
     now = now or datetime.now().astimezone().isoformat(timespec="seconds")
@@ -285,10 +322,16 @@ def selfcheck_block(rep, prev=None, tag=None, now=None):
                        "values": c.get("values") or {},
                        "escalate_under_strict": bool(c.get("escalate_under_strict"))})
     prev_streak = (prev or {}).get("warn_streak") if isinstance(prev, dict) else {}
+    core = _core_digest(checks)
+    probe = {"digest": rep.get("digest") or "", "core_digest": core}
+    transition, t_from, t_detail = _sc_transition(prev if isinstance(prev, dict) else None, probe)
     streak = {}
     for c in checks:
+        prev_n = int((prev_streak or {}).get(c["id"], 0))
         if c["level"] == "warn":
-            streak[c["id"]] = int((prev_streak or {}).get(c["id"], 0)) + 1   # 断一次不进 streak = 清零
+            streak[c["id"]] = prev_n + 1             # 断一次不进 streak = 清零
+        elif transition == "metric_switched" and c["id"] == "C6" and prev_n:
+            streak[c["id"]] = prev_n                  # 换尺子导致的「不 warn」不算断点，进度留到下轮
     return {
         "schema": int(rep.get("schema") or 1),
         "generated": rep.get("generated") or now,
@@ -300,11 +343,16 @@ def selfcheck_block(rep, prev=None, tag=None, now=None):
         "images": rep.get("images") or {},
         "checks": checks,
         "digest": rep.get("digest") or "",
+        "core_digest": core,
+        "transition": transition,
+        "transition_from": t_from,
+        "transition_detail": t_detail,
         "warn_streak": streak,
         "chronic_warn": any(n >= 3 for n in streak.values()),
         "chronic_stale": any(n >= 6 for n in streak.values()),
         "semantic_check": None,
         "semantic_reason": "not implemented（VLM rubric 未建）",
+        "reference_anchor": None,                     # 跨视图自洽的绝对锚点（参考立绘）；未接入
     }
 
 
@@ -320,7 +368,8 @@ def _sc_history(old, block, limit=10):
     """最近 10 次自洽结论（generated/digest/overall/gate/status/views），幂等可回溯。"""
     keep = list(old or [])
     keep.append({k: block.get(k) for k in ("generated", "digest", "overall", "gate",
-                                           "status", "views", "chronic_warn")})
+                                           "status", "views", "chronic_warn",
+                                           "transition", "transition_from")})
     return keep[-limit:]
 
 
@@ -1194,6 +1243,7 @@ def _mode_outfit(args, target_outfit, old_doc, old_files, old_outfits, primary_d
     历史上这两个分支各修过一次却漏了对面（R41 审计 C：子块出现「gate PASS + GLB
     结构性错误」自相矛盾的判词，就是顶层修了、这里没同步）。放在一起写，才看得见谁缺了谁。
     """
+    sc_rep = load(args.selfcheck)     # 服装子块自己的自洽报告；没给就是 not_run/沿用旧块
     # ── 多服饰：非主服装交付写 files.outfits.<服装>，顶层交付事实一字不动 ──
     if target_outfit:
         if not os.path.exists(args.out):
@@ -1434,7 +1484,8 @@ def main():
     # refs / known_limits 都是**手工维护**的元数据：重跑 manifest 不该把它们洗掉。
     # 两者用同一套保全策略（merge_limits），别再一个保留一个覆盖（2026-11-29 的教训）。
     old_doc = {}
-    if os.path.exists(args.out):
+    old_exists = os.path.exists(args.out)
+    if old_exists:
         try:
             with open(args.out, encoding="utf-8") as f:
                 old_doc = json.load(f)
@@ -1509,7 +1560,9 @@ def main():
     _kept_files = {k: v for k, v in _old_files.items()
                    if k in ("stage", "archived", "vrm", "vrm_mb", "vrm_sha", "sha_stamped")}
     _old_schema = int((old_doc or {}).get("schema") or 0)
-    _sc_tag = None if sc_rep else ("native_not_run" if _old_schema >= 2 else "migrated_not_run")
+    # 新建（out 不存在）不是「迁移」：没有旧结构可迁，tag 必须是 native_not_run。
+    _sc_tag = None if sc_rep else (
+        "migrated_not_run" if (old_exists and _old_schema < 2) else "native_not_run")
     doc = {
         "schema": ASSET_SCHEMA,   # R43-F3：形态版本，老件缺此键视为 0
         "asset": args.asset,

@@ -111,6 +111,45 @@ with tempfile.TemporaryDirectory() as td:
     after = json.loads(Path(pth).read_text(encoding="utf-8"))
     ok("外科补写不加 schema", "schema" not in after, str(list(after)))
     ok("外科补写不加 selfcheck", "selfcheck" not in after)
+
+# ⑦ metric_switched：只 C6 values 变、C1–C5 不动 → 记切换；chronic 从当前数继续
+rep_c6 = {**rep, "digest": "d_old",
+          "checks": [{"id": "C1", "level": "pass", "msg": "ok", "values": {"iou": 0.95}},
+                     {"id": "C6", "level": "warn", "msg": "palette", "values": {"jaccard": 0.35}}]}
+p0 = M.selfcheck_block(rep_c6)
+rep_c6b = {**rep, "digest": "d_new",
+           "checks": [{"id": "C1", "level": "pass", "msg": "ok", "values": {"iou": 0.95}},
+                      {"id": "C6", "level": "warn", "msg": "palette",
+                       "values": {"jaccard": 0.35, "deltae_max": 0.2}}]}
+b_ms = M.selfcheck_block(rep_c6b, prev=p0)
+ok("metric_switched 识别", b_ms["transition"] == "metric_switched", str(b_ms.get("transition")))
+ok("transition_from 指旧 digest", b_ms["transition_from"] == "d_old", str(b_ms.get("transition_from")))
+ok("切换轮 chronic 继续", b_ms["warn_streak"]["C6"] == 2, str(b_ms["warn_streak"]))
+
+# 换尺子后 C6 变 pass → 不把「不 warn」当断点，进度保留
+rep_c6c = {**rep, "digest": "d_new2",
+           "checks": [{"id": "C1", "level": "pass", "msg": "ok", "values": {"iou": 0.95}},
+                      {"id": "C6", "level": "pass", "msg": "ok", "values": {"deltae_max": 0.1}}]}
+b_ms2 = M.selfcheck_block(rep_c6c, prev=p0)
+ok("切换轮不清零", b_ms2["warn_streak"].get("C6") == 1, str(b_ms2["warn_streak"]))
+
+# C1 读数变了 → inputs_changed，正常清零重计
+rep_ic = {**rep, "digest": "d_new3",
+          "checks": [{"id": "C1", "level": "pass", "msg": "ok", "values": {"iou": 0.80}},
+                     {"id": "C6", "level": "warn", "msg": "palette", "values": {"jaccard": 0.35}}]}
+b_ic = M.selfcheck_block(rep_ic, prev=p0)
+ok("inputs_changed 识别", b_ic["transition"] == "inputs_changed", str(b_ic.get("transition")))
+ok("inputs_changed 仍 warn 继续计数", b_ic["warn_streak"]["C6"] == 2, str(b_ic["warn_streak"]))
+
+# ⑧ reference_anchor 占位：默认 null，可放 dict，不许填字符串
+ok("reference_anchor 默认 null", p0["reference_anchor"] is None and "reference_anchor" in p0)
+anch = {**p0, "reference_anchor": {"ref": "art/front.png", "status": "manual"}}
+errs, _ = M.validate_ledger({**base_doc(2), "selfcheck": anch}, "a.json")
+ok("anchor dict 合法", not [e for e in errs if "selfcheck" in e], str([e for e in errs if "selfcheck" in e][:3]))
+bad = {**p0, "reference_anchor": "art/front.png"}
+errs2, _ = M.validate_ledger({**base_doc(2), "selfcheck": bad}, "b.json")
+ok("anchor 字符串报错", any("reference_anchor" in e for e in errs2), str(errs2[:2]))
+
 print("%d/%d" % (len(N) - len(FAIL), len(N)))
 for f in FAIL:
     print("FAIL", f)
