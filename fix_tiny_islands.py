@@ -25,6 +25,8 @@ def parse():
     ap.add_argument("--tiny-area", type=float, default=1.0, help="单面岛面积线 mm²")
     ap.add_argument("--zero-area", type=float, default=1e-10, help="零面积面线 m²")
     ap.add_argument("--json", default="")
+    ap.add_argument("--drop-loose-verts", action="store_true",
+                    help="清游离边/孤立顶点（默认关：只删面，拓扑最小改动；前置清洗流水线显式开）")
     ap.add_argument("--drop-empty", action="store_true",
                     help="整件 100%% 零面积（尺寸 0 的贴片）或无面后清空时，连对象一起删（默认保留并报出）")
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -54,7 +56,8 @@ def island_faces(bm):
 def main():
     a = parse()
     stats = {"objects": 0, "tiny_islands_deleted": 0, "tiny_faces_deleted": 0,
-             "zero_faces_deleted": 0, "loose_edges_deleted": 0, "details": []}
+             "zero_faces_deleted": 0, "loose_edges_deleted": 0, "loose_verts_deleted": 0,
+             "drop_loose_verts": a.drop_loose_verts, "details": []}
     for o in bpy.data.objects:
         if o.type != "MESH" or not o.data.vertices or o.name.startswith("WGT-"):
             continue
@@ -88,10 +91,15 @@ def main():
                 alive = [f for f in zero if f.is_valid]
                 if alive:
                     bmesh.ops.delete(bm, geom=alive, context="FACES")
-            loose = [e for e in bm.edges if e.is_valid and not e.link_faces]
-            if loose:
-                bmesh.ops.delete(bm, geom=loose, context="EDGES")
-                stats["loose_edges_deleted"] += len(loose)
+            if a.drop_loose_verts:
+                loose = [e for e in bm.edges if e.is_valid and not e.link_faces]
+                if loose:
+                    bmesh.ops.delete(bm, geom=loose, context="EDGES")
+                    stats["loose_edges_deleted"] += len(loose)
+                free_v = [v for v in bm.verts if v.is_valid and not v.link_edges and not v.link_faces]
+                if free_v:
+                    bmesh.ops.delete(bm, geom=free_v, context="VERTS")
+                    stats["loose_verts_deleted"] = stats.get("loose_verts_deleted", 0) + len(free_v)
             bm.to_mesh(o.data)
             o.data.update()
 
@@ -106,10 +114,11 @@ def main():
 
     if not a.dry:
         bpy.ops.wm.save_as_mainfile(filepath=a.out, copy=True)
-    print("FIX %s 件=%d 单面岛=%d（面 %d）零面积面=%d 游离边=%d"
+    print("FIX %s 件=%d 单面岛=%d（面 %d）零面积面=%d 游离边=%d 游离顶点=%d"
           % ("DRY" if a.dry else "SAVED → " + a.out, stats["objects"],
              stats["tiny_islands_deleted"], stats["tiny_faces_deleted"],
-             stats["zero_faces_deleted"], stats["loose_edges_deleted"]))
+             stats["zero_faces_deleted"], stats["loose_edges_deleted"],
+             stats.get("loose_verts_deleted", 0)))
     for d in stats["details"][:10]:
         print("  %-28s 单面岛 %s / 零面积面 %s%s"
               % (d["obj"], d.get("tiny_islands", "-"), d.get("zero_faces", "-"),
