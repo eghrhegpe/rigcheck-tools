@@ -1215,6 +1215,8 @@ def cmd_glb_export(a) -> int:
     if out.exists() and not a.force:
         _die(f"[glb-export] {out} 已存在（--force 覆盖；默认不碰已有 glb）")
     args = [str(out)]
+    if getattr(a, "all_meshes", False):
+        args += ["--all"]
     if a.mesh:
         args += ["--mesh", str(a.mesh)]
     if a.arm:
@@ -4123,6 +4125,8 @@ def main(argv=None) -> int:
     ge.add_argument("--out", default=None, help="输出 .glb（默认 blend 同目录同名）")
     ge.add_argument("--mesh", default=None, help="指定主蒙皮网格名（默认顶点数最多）")
     ge.add_argument("--arm", default=None, help="指定骨架名（默认 DEF- 骨最多）")
+    ge.add_argument("--all", dest="all_meshes", action="store_true",
+                    help="导出全部蒙皮网格（拆件件多对象交付用；默认只导顶点最多的一件）")
     ge.add_argument("--force", action="store_true", help="允许覆盖同名 glb")
     ge.set_defaults(func=cmd_glb_export)
 
