@@ -33,6 +33,10 @@ TOOLS = {
         "file": "eye_island_probe.py", "runner": "py", "digest": None, "entry": "eyeprobe",
         "purpose": "眼部 UV 岛准入探针：眼睛是独立件/独立岛，还是画在脸贴图的像素（docs/778）",
     },
+    "spring_probe": {
+        "file": "spring_probe.py", "runner": "py", "digest": None, "entry": "spring",
+        "purpose": "VRM SpringBone 探针：解析 humanoid/链节参数/collider；node 无头测垂落/阶跃超调/收敛（docs/1114）",
+    },
     "eyediag": {
         "file": "eyediag.py", "runner": "blender_file",
         "digest": ("眼部诊断", "深度 min", "位移", "判读"), "entry": "eyediag",

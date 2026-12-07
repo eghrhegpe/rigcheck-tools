@@ -439,6 +439,38 @@ def cmd_eyeprobe(a) -> int:
     return 0
 
 
+def cmd_spring(a) -> int:
+    """VRM SpringBone 探针（docs/1114）：纯 Python 解析 humanoid/链节/collider；--run 调 node 无头测垂落/超调/收敛。"""
+    import spring_probe as sp
+    path = Path(a.path)
+    if not path.is_file() or path.suffix.lower() not in (".glb", ".vrm"):
+        print(f"用法错误：spring 只接受存在的单个 .glb/.vrm，收到 {path}", file=sys.stderr)
+        return 2
+    try:
+        report = sp.build_report(
+            path, run=a.run, tip=a.tip, drive_bone=a.drive_bone,
+            static_frames=a.static_frames, step_frames=a.step_frames,
+            step_deg=a.step_deg, dt=a.dt,
+            node_modules=a.node_modules or None, verbose=a.verbose,
+        )
+    except sp.SpringProbeError as e:
+        print(f"× {e}", file=sys.stderr)
+        return 1 if a.run else 2
+    out = a.json or a.out
+    if out:
+        Path(out).parent.mkdir(parents=True, exist_ok=True)
+        Path(out).write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"== SpringBone 探针 {path.name} (rev {sp.REV}) ==")
+    sp._print_parse(report)
+    if a.run:
+        sp._print_runtime(report)
+        if out:
+            print(f"  读数 → {out}")
+    elif out:
+        print(f"  解析读数 → {out}")
+    return 0
+
+
 def cmd_texture(a) -> int:
     """贴图/材质结构检查（docs/210 第一刀）：PBR 槽位齐不齐 / 外链闭合 / 尺寸·2的幂·材质数。
 
@@ -4015,6 +4047,24 @@ def main(argv=None) -> int:
     ep.add_argument("--out", help="机读读数落盘路径（可选）")
     ep.add_argument("--strict", action="store_true", help="EYE_PAINTED_NO_ISLAND 时退出码 2（默认只报告）")
     ep.set_defaults(func=cmd_eyeprobe)
+
+    import spring_probe as _spring
+    sp = sub.add_parser("spring", help="VRM SpringBone 探针：链节参数解析 + node 无头垂落/超调测量（docs/1114）",
+                        parents=[common],
+                        epilog="依赖安装（node_modules 不入库）：" + _spring.INSTALL_CMD)
+    sp.add_argument("path", nargs="?", default=".", help="单个 .glb/.vrm 文件")
+    sp.add_argument("--run", action="store_true", help="跑 node 运行时测量（默认只做纯 Python 解析，不开 node）")
+    sp.add_argument("--tip", default="", help="tip 节点名（默认首链末节 joint）")
+    sp.add_argument("--drive-bone", default="hips", help="阶跃驱动骨（默认 hips）")
+    sp.add_argument("--static-frames", type=int, default=60, help="静止帧数（默认 60）")
+    sp.add_argument("--step-frames", type=int, default=120, help="阶跃后帧数（默认 120）")
+    sp.add_argument("--step-deg", type=float, default=20.0, help="驱动骨绕 Z 阶跃角（默认 20°）")
+    sp.add_argument("--dt", type=float, default=1 / 60, help="固定步长秒（默认 1/60）")
+    sp.add_argument("--node-modules", default="",
+                    help="node_modules 目录（优先于 RIGCHECK_SPRING_NODE_MODULES 与默认 .work 路径）")
+    sp.add_argument("--json", dest="json", default="", help="结构化读数落盘 JSON")
+    sp.add_argument("--out", default="", help="同 --json（机读读数落盘路径）")
+    sp.set_defaults(func=cmd_spring)
 
     tx = sub.add_parser("texture", help="贴图/材质结构检查：PBR 槽位/外链闭合/尺寸·2的幂·材质数（docs/210 第一刀）",
                         parents=[common])
