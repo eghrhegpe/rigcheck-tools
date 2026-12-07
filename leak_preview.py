@@ -1,13 +1,18 @@
-"""leak_preview.py — 动手修权重之前，先把「要改哪块」画出来
+"""leak_preview.py — 动手修权重之前，先把「要改哪块」画出来，确认了再落盘
 
     blender -b x.blend -P _rigcheck/leak_preview.py -- --outdir <dir> [--tol 0.12] \
-            [--pose "upper_arm_fk.L:y:-90"] [--views front,side] [--res 640x900]
+            [--pose "upper_arm_fk.L:y:-90"] [--views front,side] [--res 640x900] \
+            [--reclaim point|island] [--island-min 0.9] [--color verts|island] \
+            [--apply --out-blend x.fixed.blend] [--out r.json]
 
 为什么有（2026-12-07）：`bind_audit` 报「1,481 顶点越区、DEF-hand.L 1,355」，
-但那只是数字——人不知道红的那块是发丝、袖口还是裙摆，也就没法在动手前判断该不该改。
-本工具用同一判据给受影响顶点上色，先在**当前形态**里高亮（红＝将被收走），
-再在内存里把权重收回最近的躯干/颈骨、同一姿态重渲（绿＝已归位），两图对照。
-只读 blend，不写盘；要落盘修复走 `weight_rebind --fix`。
+但那只是数字——人不知道红的那块是发丝、袖口还是裙摆，也没法回答「到底哪几片网
+需要重排权重」。所以三件事：
+
+1. **顶点预览**：同一判据把受影响顶点刷红（当前形态）；内存收回后同姿态刷绿；
+2. **岛级清单**：`--color island` 按连通分量整岛上色，打印稳定 ID（顶点数+z/x 范围，
+   不随连通分量编号变），一眼看出「这 7 片是整岛全错、那片只是局部」；
+3. **落盘**：`--apply --out-blend` 复位姿势、删预览色后另存副本，改后复检必须 0。
 
 判据与 `misbind_audit --limb-only` 完全同源：主导骨 ∈ {hand,palm,f_*,thumb,forearm,
 upper_arm,foot,toe,shin} 且顶点离该骨段 > tol。
@@ -15,8 +20,8 @@ upper_arm,foot,toe,shin} 且顶点离该骨段 > tol。
 import bpy
 import sys
 import os
+import colorsys
 import numpy as np
-from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import shotlib as S                    # noqa: E402
@@ -34,6 +39,11 @@ RES = o.get("res", "640x900")
 VIEWS = [v.strip() for v in o.get("views", "front,side").split(",") if v.strip()]
 POSE = o.get("pose", "upper_arm_fk.L:y:-90")
 K = max(1, int(o.get("reclaim-k", 3)))
+MODE = o.get("reclaim", "point")                 # point = 逐点 k 股；island = 整岛优先
+MIN_ISL = float(o.get("island-min", 0.9))        # 岛内受影响比例 ≥ 此值 → 整岛重排
+ONLY = [t for t in str(o.get("only", "")).split(",") if t.strip()]  # 只动这些岛（ID 前缀可）
+ANCHOR = o.get("anchor", "centroid")             # 整岛归哪根骨：centroid=岛心；top=岛顶（发丝从头长）
+COLOR_ISL = o.get("color", "verts") == "island"
 APPLY = str(o.get("apply", "")).lower() in ("1", "true", "yes")
 OUT_BLEND = o.get("out-blend") or ""
 ensure_utf8_stdio()
@@ -52,14 +62,14 @@ def _pose(arm, spec):
     bpy.context.view_layer.update()
 
 
-def _colors(me, flags, rgb):
-    """按顶点布尔表刷顶点色（Workbench VERTEX 着色用）。"""
+def _paint(ob, colors):
+    """整批刷顶点色（Workbench VERTEX 着色用）。colors 是 (nverts,4) float。"""
+    me = ob.data
     attr = me.color_attributes.get("LeakPrev")
     if attr is None:
         attr = me.color_attributes.new("LeakPrev", "BYTE_COLOR", "POINT")
-    base = (0.72, 0.72, 0.72, 1.0)
-    for i, f in enumerate(flags):
-        attr.data[i].color = rgb if f else base
+    for i in range(len(colors)):
+        attr.data[i].color = tuple(float(x) for x in colors[i])
 
 
 def _scan(meshes, segs, limbs, tol):
@@ -88,6 +98,53 @@ def _scan(meshes, segs, limbs, tol):
     return hit, by_bone, total
 
 
+def _islands(meshes):
+    return {ob.name: wr.vertex_islands(len(ob.data.vertices),
+                                       [tuple(e.vertices) for e in ob.data.edges])
+            for ob in meshes}
+
+
+def _island_rows(meshes, isl, hit):
+    """岛级清单：稳定 ID、顶点数、受影响数/比例、z/x 范围、主导骨前三。"""
+    rows = []
+    for ob in meshes:
+        co = riglib.rest_coords(ob)
+        names = group_names(ob)
+        dom = dominant(names, ob.data.vertices)
+        ids = isl[ob.name]
+        for r in np.unique(ids):
+            m = ids == r
+            nv = int(m.sum())
+            nf = int((hit[ob.name] & m).sum())
+            if not nf or nv < 8:          # 8 顶点以下是毛刺碎片，单独计数不列
+                continue
+            bb = [(float(co[m][:, i].min() * 1000), float(co[m][:, i].max() * 1000))
+                  for i in range(3)]
+            bones = {}
+            for i in np.nonzero(hit[ob.name] & m)[0]:
+                bones[names[dom[i]]] = bones.get(names[dom[i]], 0) + 1
+            rows.append({"mesh": ob.name, "root": int(r),
+                         "id": wr.island_signature(nv, bb), "nv": nv, "flagged": nf,
+                         "ratio": round(nf / nv, 3), "bbox_mm": [[round(a), round(b)] for a, b in bb],
+                         "bones": dict(sorted(bones.items(), key=lambda t: -t[1])[:3])})
+    rows.sort(key=lambda d: (-d["flagged"], -d["nv"]))
+    return rows
+
+
+def _pre_colors(ob, ids, flags, whole_roots):
+    """整岛全错 → 每岛一个色相；局部越区 → 红点。灰=不动。"""
+    n = len(ob.data.vertices)
+    colors = np.tile(np.array([0.72, 0.72, 0.72, 1.0]), (n, 1))
+    if COLOR_ISL and whole_roots:
+        roots = sorted(whole_roots)
+        pal = [colorsys.hsv_to_rgb((0.02 + 0.62 * i / max(1, len(roots))) % 1.0, 0.8, 0.95)
+               for i in range(len(roots))]
+        for k, r in enumerate(roots):
+            colors[ids == r] = (*pal[k], 1.0)
+    colors[flags] = (0.92, 0.14, 0.10, 1.0)
+    return colors
+
+
 def main() -> int:
     arm = riglib.pick_armature()
     if arm is None:
@@ -99,11 +156,43 @@ def main() -> int:
     targets = [n for n in segs if not wr.is_limb_end_bone(n)
                and n.startswith(("DEF-spine.00", "DEF-spine", "DEF-neck"))]
 
-    # ── 找受影响顶点（与 misbind 同判据）──
+    # ── 找受影响顶点（与 misbind 同判据）+ 岛级清单 ──
     hit, by_bone, total = _scan(meshes, segs, limbs, TOL)
     print("LEAK tol=%.0fmm 受影响 %d 顶点" % (TOL * 1000, total))
     for n, c in sorted(by_bone.items(), key=lambda t: -t[1])[:5]:
         print("  %-22s %5d" % (n, c))
+
+    isl = _islands(meshes)
+    rows = _island_rows(meshes, isl, hit)
+    keep = {}
+    for ob in meshes:
+        ids = isl[ob.name]
+        co = riglib.rest_coords(ob)
+        ok = np.zeros(len(co), bool)
+        for r in np.unique(ids):
+            m = ids == r
+            bb = [(float(co[m][:, i].min() * 1000), float(co[m][:, i].max() * 1000))
+                  for i in range(3)]
+            sig = wr.island_signature(int(m.sum()), bb)
+            if not ONLY or any(sig.startswith(t) or t == str(int(r)) for t in ONLY):
+                ok[m] = True
+        keep[ob.name] = ok
+    if ONLY:
+        hit = {k: v & keep[k] for k, v in hit.items()}
+        print("ONLY %s → 限定 %d 顶点"
+              % (",".join(ONLY), sum(int(v.sum()) for v in hit.values())))
+    whole = {ob.name: {r["root"] for r in rows
+                       if r["mesh"] == ob.name and r["ratio"] >= MIN_ISL
+                       and keep[ob.name][isl[ob.name] == r["root"]].any()} for ob in meshes}
+    tot_isl = sum(len(np.unique(isl[ob.name])) for ob in meshes)
+    sel_rows = [r for r in rows if r["ratio"] >= MIN_ISL
+                and keep[r["mesh"]][isl[r["mesh"]] == r["root"]].any()]
+    print("ISLANDS %d 岛 / 受影响 %d 片 / 本次整岛重排 %d 片（%d 顶点）"
+          % (tot_isl, len(rows), len(sel_rows), sum(r["nv"] for r in sel_rows)))
+    for r in rows[:8]:
+        print("  ISL %-26s nv=%-5d flagged=%-4d %4.0f%%  %s"
+              % (r["id"], r["nv"], r["flagged"], r["ratio"] * 100,
+                 ", ".join("%s:%d" % t for t in r["bones"].items())))
 
     # ── 渲染设置 ──
     scene = bpy.context.scene
@@ -126,36 +215,54 @@ def main() -> int:
     _pose(arm, POSE)
     scene.display.shading.color_type = "VERTEX"
     for ob in meshes:
-        _colors(ob.data, hit[ob.name], (0.92, 0.14, 0.10, 1.0))
+        _paint(ob, _pre_colors(ob, isl[ob.name], hit[ob.name], whole[ob.name]))
     for v in VIEWS:
         S.fit(cam, cam_data, lo, hi, view=v, mult=1.35, res=(rw, rh))
         scene.render.filepath = os.path.join(OUT, "preview_%s_before.png" % v)
         bpy.ops.render.render(write_still=True)
         print("SHOT", scene.render.filepath)
 
-    # ── 内存里把权重收回到最近非肢端骨（k 股按距离^-4 混合），再渲一次 ──
+    # ── 收回权重：point=逐点 k 股；island=整岛整片归到最近躯干/颈骨，其余走逐点 ──
     moved = 0
+    whole_moved = {}
     for ob in meshes:
         gi = {g.name: g.index for g in ob.vertex_groups}
         names = group_names(ob)
         co = riglib.rest_coords(ob)
         flags = hit[ob.name]
+        ids = isl[ob.name]
+        plan = {}
+        for r in whole[ob.name]:
+            m = ids == r
+            probe = co[m][int(np.argmax(co[m][:, 2]))] if ANCHOR == "top" else co[m].mean(axis=0)
+            best = min(targets, key=lambda t: seg_dist(np.array([probe]), *segs[t])[0])
+            plan[r] = best
+            whole_moved[r] = int(m.sum())
         for i in np.nonzero(flags)[0]:
-            v = ob.data.vertices[i]
-            gs = [(g.group, g.weight) for g in v.groups]
-            total_w = sum(w for g, w in gs if names[g] in limbs)
-            for g, _ in gs:
-                if names[g] in limbs:
-                    ob.vertex_groups[g].remove([int(i)])
-            for n, frac in wr.reclaim_weights(co[i], targets, segs, k=K):
+            root = int(ids[i])
+            if MODE == "island" and root in plan:
+                assign = [(plan[root], 1.0)]
+            else:
+                assign = wr.reclaim_weights(co[i], targets, segs, k=K)
+            total_w = sum(g.weight for g in ob.data.vertices[i].groups
+                          if names[g.group] in limbs)
+            for g in list(ob.data.vertices[i].groups):
+                if names[g.group] in limbs:
+                    ob.vertex_groups[g.group].remove([int(i)])
+            for n, frac in assign:
                 ob.vertex_groups[gi[n]].add([int(i)], max(total_w * frac, 1e-4), "REPLACE")
             moved += 1
     bpy.context.view_layer.update()
     hit2, _, total2 = _scan(meshes, segs, limbs, TOL)
-    print("PREVIEW 已收回 %d 顶点（k=%d 分股，内存）→ LEAK after %d" % (moved, K, total2))
+    print("PREVIEW 已收回 %d 顶点（%s/%s%s）→ LEAK after %d"
+          % (moved, MODE, ANCHOR, "，整岛 %d 片" % len(whole_moved) if whole_moved else "", total2))
 
     for ob in meshes:
-        _colors(ob.data, hit[ob.name], (0.12, 0.72, 0.30, 1.0))   # 绿＝已归位
+        colors = np.tile(np.array([0.72, 0.72, 0.72, 1.0]), (len(ob.data.vertices), 1))
+        colors[hit[ob.name]] = (0.12, 0.72, 0.30, 1.0)   # 绿＝已归位
+        for r in whole[ob.name]:
+            colors[isl[ob.name] == r] = (0.12, 0.72, 0.30, 1.0)
+        _paint(ob, colors)
     for v in VIEWS:
         S.fit(cam, cam_data, lo, hi, view=v, mult=1.35, res=(rw, rh))
         scene.render.filepath = os.path.join(OUT, "preview_%s_after.png" % v)
@@ -164,8 +271,11 @@ def main() -> int:
 
     if o.get("out"):
         write_json(o["out"], {"tol_m": TOL, "verts": total, "verts_after": total2,
-                             "reclaim_k": K, "by_bone": by_bone, "pose": POSE,
-                             "res": [rw, rh], "apply": APPLY})
+                              "reclaim_k": K, "mode": MODE, "island_min": MIN_ISL,
+                              "islands": len(rows), "islands_total": tot_isl,
+                              "whole_islands": [r["id"] for r in rows if r["ratio"] >= MIN_ISL],
+                              "rows": rows, "by_bone": by_bone, "pose": POSE,
+                              "res": [rw, rh], "apply": APPLY})
 
     if not APPLY:
         return 0

@@ -205,6 +205,20 @@ def test_reclaim_weights_respects_k_and_empty_targets():
     assert w.reclaim_weights([0, 0, 0.5], [], seg, k=3) == []
 
 
+def test_vertex_islands_two_components():
+    """两团互不相连 → 两个 id；同一团内 id 一致。"""
+    edges = [(0, 1), (1, 2), (3, 4)]
+    ids = w.vertex_islands(5, edges)
+    assert ids[0] == ids[1] == ids[2]
+    assert ids[3] == ids[4]
+    assert ids[0] != ids[3]
+
+
+def test_island_signature_is_stable():
+    bb = [(153.2, 307.8), (-10.0, 12.0), (245.4, 387.9)]
+    assert w.island_signature(440, bb) == "i440-z245-388-x153-308"
+
+
 def main():
     from rigcheck_util import ensure_utf8_stdio
     ensure_utf8_stdio()

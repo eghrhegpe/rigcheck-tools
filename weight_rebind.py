@@ -212,6 +212,36 @@ def is_limb_end_bone(name):
     return _bone_base(name).startswith(LIMB_END_PREFIX)
 
 
+def vertex_islands(nverts, edges):
+    """连通分量（并查集，纯 python 够快：25k 顶点/50k 边毫秒级）。返回每个顶点的岛根 id。"""
+    import numpy as np
+    parent = list(range(int(nverts)))
+
+    def find(x):
+        root = x
+        while parent[root] != root:
+            root = parent[root]
+        while parent[x] != root:
+            parent[x], x = root, parent[x]
+        return root
+
+    for a, b in edges:
+        ra, rb = find(int(a)), find(int(b))
+        if ra != rb:
+            parent[ra] = rb
+    out = np.empty(int(nverts), dtype=np.int32)
+    for i in range(int(nverts)):
+        out[i] = find(i)
+    return out
+
+
+def island_signature(nv, bb_mm):
+    """岛的稳定身份证：顶点数 + z/x 范围（毫米取整）。不随连通分量编号/顺序变。"""
+    z0, z1 = int(round(bb_mm[2][0])), int(round(bb_mm[2][1]))
+    x0, x1 = int(round(bb_mm[0][0])), int(round(bb_mm[0][1]))
+    return "i%d-z%d-%d-x%d-%d" % (int(nv), z0, z1, x0, x1)
+
+
 def reclaim_weights(p, targets, seg, k=3, power=4.0):
     """点 p 的权重在 targets 里按「到骨段距离^-power」分给最近 k 根（和为 1）。
 
