@@ -98,6 +98,92 @@ class PickPack(unittest.TestCase):
             self.assertIn("校服_basecolor", joined)
             self.assertNotIn("和服", joined)
 
+    def test_glb_next_to_blend_is_searched(self):
+        """交付件的带图 glb 在 rigcheck-dist 侧；只搜 rigcheck-assets 会漏（12-07 实测小春）。"""
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            assets = root / "rigcheck-assets/A"
+            assets.mkdir(parents=True)          # 资产侧空包：没有任何「贴图生成*」
+            blend = root / "rigcheck-dist/A/私服/b.blend"
+            blend.parent.mkdir(parents=True)
+            blend.write_bytes(b"x")
+            (blend.parent / "b.glb").write_bytes(b"glb")
+            stub = {c: blend.parent / f"{c}.jpg" for c in ("basecolor",)}
+            for q in stub.values():
+                q.write_bytes(b"x")
+            with mock.patch.object(runmod, "ROOT", root), \
+                    mock.patch.object(runmod, "_dump_glb_channels", return_value=stub):
+                pick, args = runmod.texlink_plan(blend)
+            self.assertIsNotNone(pick)
+            self.assertIn("内嵌 b.glb", pick["name"])
+            self.assertIn("basecolor", " ".join(args))
+
+    def test_glb_fallback_ignored_when_pack_exists(self):
+        """有包的走包，不去碰 glb（包是 4 通道，glb 常只有 basecolor）。"""
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            pk = root / "rigcheck-assets/A/私服/生成源/贴图生成（2Kpbr）"
+            pk.mkdir(parents=True)
+            for f in ("a_basecolor.jpg", "a_normal.jpg", "a_roughness.jpg", "a_metallic.jpg"):
+                (pk / f).write_bytes(b"x")
+            blend = root / "rigcheck-dist/A/私服/b.blend"
+            blend.parent.mkdir(parents=True)
+            blend.write_bytes(b"x")
+            (blend.parent / "b.glb").write_bytes(b"glb")
+            called = []
+            with mock.patch.object(runmod, "ROOT", root), \
+                    mock.patch.object(runmod, "_dump_glb_channels",
+                                      side_effect=lambda g: called.append(g) or {}):
+                pick, _ = runmod.texlink_plan(blend)
+            self.assertEqual(pick["name"], "贴图生成（2Kpbr）")
+            self.assertEqual(called, [])
+
+class TexAbsence(unittest.TestCase):
+    """`images=0` 是「纯色件」还是「贴图丢了」——两者在 texprobe 里长得一样（12-07 实测 ver3h）。"""
+
+    def _tree(self, root):
+        pk = root / "rigcheck-assets/A/私服/生成源/贴图生成（2Kpbr）"
+        pk.mkdir(parents=True)
+        for f in ("a_basecolor.jpg", "a_normal.jpg"):
+            (pk / f).write_bytes(b"x")
+        blend = root / "rigcheck-dist/A/私服/b.blend"
+        blend.parent.mkdir(parents=True)
+        blend.write_bytes(b"x")
+        return blend
+
+    def test_zero_images_with_source_is_failure(self):
+        from pathlib import Path as P
+        with tempfile.TemporaryDirectory() as t:
+            blend = self._tree(P(t))
+            with mock.patch.object(runmod, "ROOT", P(t)):
+                rc, msg = runmod.tex_absence_verdict("TEX_SUMMARY images=0 missing=0", blend)
+        self.assertEqual(rc, 2)
+        self.assertIn("TEX_ABSENT", msg)
+
+    def test_zero_images_without_source_is_color_only(self):
+        from pathlib import Path as P
+        with tempfile.TemporaryDirectory() as t:
+            root = P(t)
+            blend = root / "rigcheck-dist/A/私服/b.blend"
+            blend.parent.mkdir(parents=True)
+            blend.write_bytes(b"x")
+            with mock.patch.object(runmod, "ROOT", root):
+                rc, msg = runmod.tex_absence_verdict("TEX_SUMMARY images=0 missing=0", blend)
+        self.assertIsNone(rc)
+        self.assertEqual(msg, "")
+
+    def test_images_present_not_flagged(self):
+        rc, msg = runmod.tex_absence_verdict("TEX_SUMMARY images=3 missing=0", Path("/nonexistent/b.blend"))
+        self.assertIsNone(rc)
+        self.assertEqual(msg, "")
+
+    def test_missing_images_不是这条管(self):
+        """有图但 MISSING 由 tex_probe 自己报 rc，不归本判据。"""
+        rc, msg = runmod.tex_absence_verdict("TEX_SUMMARY images=1 missing=1", Path("/nonexistent/b.blend"))
+        self.assertIsNone(rc)
+
+
+
 
 if __name__ == "__main__":
     from rigcheck_util import ensure_utf8_stdio

@@ -14,6 +14,7 @@ known_limits（AGENTS 出库坑清单明写）。本脚本只做一件事：开 
     选件 → animlib_export 同款（DEF- 骨最多的骨架 + 顶点最多的蒙皮网格）
 """
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -33,7 +34,40 @@ def parse_argv():
     ap.add_argument("--all", action="store_true",
                     help="导出全部蒙皮网格（拆件件多对象交付用；默认只导顶点最多的那件）")
     ap.add_argument("--arm", default=None, help="指定骨架名（默认 DEF- 骨最多）")
+    ap.add_argument("--allow-no-tex", action="store_true",
+                    help="允许「源材质有贴图、导出 glb 里 0 张」——只在确认交付件另有贴图来源时用")
     return ap.parse_args(rest)
+
+
+def _blend_tex_images():
+    """blend 侧有多少张图被材质真正引用（TEX_IMAGE 节点上的 image）。"""
+    used = set()
+    for m in getattr(bpy.data, "materials", []) or []:
+        nt = getattr(m, "node_tree", None)
+        if not nt:
+            continue
+        for n in nt.nodes:
+            img = getattr(n, "image", None)
+            if getattr(n, "type", "") == "TEX_IMAGE" and img is not None:
+                used.add(img.name)
+    if not used:
+        for img in bpy.data.images:            # 材质没节点树的老件，退回数图片数据块
+            if img.name not in ("Render Result", "Viewer Node"):
+                used.add(img.name)
+    return used
+
+
+def _glb_tex_image_count(path):
+    """导出的 glb 里有几张图；读不了返回 None（不判，别拿解析失败当贴图丢了）。"""
+    try:
+        raw = Path(path).read_bytes()
+        if raw[:4] != b"glTF":
+            return None
+        ln = int.from_bytes(raw[12:16], "little")
+        j = json.loads(raw[20:20 + ln].decode("utf-8"))
+        return len(j.get("images") or [])
+    except Exception:  # noqa: BLE001 - 读不了就是没得判
+        return None
 
 
 def main():
@@ -87,6 +121,18 @@ def main():
     out.parent.mkdir(parents=True, exist_ok=True)
     export_glb(str(out))                    # 不在这里另写 bpy.ops.export_scene.gltf
     print(f"EXPORT|{out.name}|{out.stat().st_size if out.exists() else 0} bytes")
+
+    # 导出后对账（2026-12-07 芦花实测）：blend 材质有图、glb 里 images=0 —— glTF 把
+    # 死链材质的贴图节点整个丢掉，产物退成纯色，而结构闸 glb_gate 只看 meshes/joints 照样 PASS。
+    tex_src, tex_out = len(_blend_tex_images()), _glb_tex_image_count(out)
+    print(f"TEXLINK|blend_images={tex_src}|glb_images={'?' if tex_out is None else tex_out}")
+    if tex_src and tex_out == 0:
+        print(f"[glb-export] 贴图丢了：源材质引用 {tex_src} 张图，导出的 glb 里 0 张"
+              f"（多半是图片文件不在本地、未 pack）——成品会变纯色。"
+              f"先跑 `texlink --apply --out` 补图再导，或加 --allow-no-tex 显式放行",
+              file=sys.stderr)
+        if not a.allow_no_tex:
+            raise SystemExit(3)
     print("DONE|%s|mesh=%s%s|arm=%s" % (out, mesh.name, "" if len(meshes) == 1
                                         else f"(+{len(meshes)-1} 件，共 {len(meshes)})", arm.name))
 

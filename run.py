@@ -2974,6 +2974,22 @@ def _pack_scope(pack_dir: Path, root: Path) -> str:
     return first
 
 
+def _dump_glb_channels(g: Path) -> dict:
+    """把 glb 内嵌贴图导成 {通道名: 文件}；导不出返回 {}。
+
+    单独拆出来是为了可测：子进程解析真 glb，测试里换成桩即可。
+    """
+    import subprocess
+    import tempfile
+    tmp = Path(tempfile.mkdtemp(prefix="texdump_"))
+    r2 = subprocess.run([sys.executable, str(HERE / "glb_tex_dump.py"),
+                         str(g), "--outdir", str(tmp)],
+                        capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r2.returncode != 0:
+        return {}
+    return {q.stem: q for q in tmp.iterdir() if q.suffix.lower() in (".jpg", ".png", ".webp")}
+
+
 def texlink_plan(blend: Path):
     """选包 + 组 tex_link.py 参数（纯文件系统）。
 
@@ -3003,15 +3019,12 @@ def texlink_plan(blend: Path):
                 args += [f"--{k}", str(f)]
         return pick, args
     # 兜底（docs/810）：贴图只嵌在原始 GLB 里（实测鞍马小春），从 glb 的 BIN chunk 导出
-    import subprocess
-    import tempfile
-    for g in sorted((root / outfit).rglob("*.glb")) or sorted(root.rglob("*.glb")):
-        tmp = Path(tempfile.mkdtemp(prefix="texdump_"))
-        r2 = subprocess.run([sys.executable, str(HERE / "glb_tex_dump.py"),
-                             str(g), "--outdir", str(tmp)],
-                            capture_output=True, text=True, encoding="utf-8", errors="replace")
-        ch = {q.stem: q for q in tmp.iterdir() if q.suffix.lower() in (".jpg", ".png", ".webp")}
-        if r2.returncode == 0 and ch:
+    # 先看 blend 自己所在的目录：交付件的 glb 就在 rigcheck-dist 侧，不在 rigcheck-assets。
+    # 只搜 assets 会漏（2026-12-07 实测：小春明明有 12.8MB 带图 glb，却报「没有内嵌贴图的 glb」）。
+    cands_glb = sorted(Path(blend).parent.rglob("*.glb"))
+    for g in (cands_glb or sorted((root / outfit).rglob("*.glb")) or sorted(root.rglob("*.glb"))):
+        ch = _dump_glb_channels(g)
+        if ch:
             pick = {"name": f"内嵌 {g.name}", "dir": g, "channels": ch, "n": len(ch), "rank": 1}
             args = []
             for k in ("basecolor", "normal", "mr"):
@@ -3037,7 +3050,8 @@ def cmd_texlink(a) -> int:
     asset = parts[i + 1]
     outfit = parts[i + 2] if len(parts) > i + 3 else ""
     root = ROOT / "rigcheck-assets" / asset
-    cands = find_texpacks(root / outfit) or find_texpacks(root)
+    cands = find_texpacks(root / outfit) or [
+        c for c in find_texpacks(root) if _pack_scope(c["dir"], root) in ("", outfit)]
     for c in cands:
         miss = [k for k in ("basecolor", "normal", "rough", "metal") if k not in c["channels"]]
         print(f"  {c['name']:<24} {c['n']} 图  rank={c['rank']}  缺 {','.join(miss) or '无'}")
@@ -3177,10 +3191,33 @@ def cmd_texstamp(a) -> int:
     return 0
 
 
+def tex_absence_verdict(stdout: str, blend: Path):
+    """`images=0` 到底是「纯色件」还是「贴图丢了」——只有后者是错。
+
+    2026-12-07 实测：交付版 ver3h 一个 image 数据块都没有，`TEX_SUMMARY images=0 missing=0`
+    → texprobe rc 0，等于「零贴图的成品」一路绿灯过闸。判据改成：
+    资产侧能找到贴图源（「贴图生成*」包或带图 glb）而 blend 里 0 张 → 硬失败。
+    返回 (rc, msg)；rc 为 None 表示没这毛病。
+    """
+    import re
+    m = re.search(r"TEX_SUMMARY images=(\d+) missing=(\d+)", stdout or "")
+    if not m or int(m.group(1)) != 0:
+        return None, ""
+    pick, _ = texlink_plan(Path(blend))
+    if pick is None:
+        return None, ""           # 资产侧也没有贴图源 —— 纯色件，不算错
+    return 2, (f"TEX_ABSENT|blend 里 0 张图，但资产侧有贴图源（{pick['name']}）"
+               f"——交付会退成纯色。跑 `texlink --apply --out` 补图")
+
+
 def cmd_texprobe(a) -> int:
     """blend 里的贴图还在不在（packed 或 size>0）。重导 GLB 前的门禁：
     图不在就导不出贴图，会把白模写进交付账（docs/808）。"""
     r = run_blender("tex_probe.py", [], blend=Path(a.blend), label="tex_probe")
+    rc, msg = tex_absence_verdict(r.stdout, Path(a.blend))
+    if msg:
+        print("  " + msg)
+        return max(r.returncode, rc)
     return r.returncode
 
 

@@ -56,12 +56,22 @@ class ObjList(list):
         return None
 
 
+def _minimal_glb(images=0):
+    """一份能被 json chunk 读到的假 glb（只为数 images，不追求可渲染）。"""
+    j = {"asset": {"version": "2.0"}, "images": [{"uri": f"i{i}.jpg"} for i in range(images)]}
+    raw = __import__("json").dumps(j).encode()
+    raw += b" " * ((4 - len(raw) % 4) % 4)
+    return (b"glTF" + (2).to_bytes(4, "little") + (20 + len(raw)).to_bytes(4, "little")
+            + len(raw).to_bytes(4, "little") + b"JSON" + raw)
+
+
 class RiglibStub:
+    payload = b"glTF-fake"
     def __init__(self, tmp):
         self.tmp = tmp; self.calls = []
     def export_glb(self, out):
         self.calls.append(out)
-        Path(out).write_bytes(b"glTF-fake")
+        Path(out).write_bytes(self.payload)
     def pick_biggest_mesh(self, meshes):
         return max(meshes, key=lambda o: len(o.data.vertices))
 
@@ -70,6 +80,34 @@ class GlbExport(unittest.TestCase):
     def _run(self, objects, argv, expect_exit=None, tmp=None):
         tmp = tmp or Path(tempfile.mkdtemp())
         bpy = FakeBpy(); bpy.install(ObjList(objects))
+        riglib = RiglibStub(tmp)
+        sys.modules["bpy"] = bpy
+        sys.modules["riglib"] = riglib
+        sys.path.insert(0, str(HERE))
+        try:
+            sys.modules.pop("glb_export", None)
+            mod = importlib.import_module("glb_export")
+            old = sys.argv
+            sys.argv = ["glb_export.py", "--", str(tmp / "out.glb")] + argv
+            buf = io.StringIO()
+            try:
+                with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+                    mod.main()
+            except SystemExit as e:
+                if expect_exit is None:
+                    raise
+                self.assertEqual(e.code, expect_exit)
+            finally:
+                sys.argv = old
+            return buf.getvalue(), riglib, tmp
+        finally:
+            sys.path.remove(str(HERE))
+            for m in ("bpy", "riglib", "glb_export"):
+                sys.modules.pop(m, None)
+
+    def _run_with_bpy(self, bpy, objects, argv, expect_exit=None, tmp=None):
+        tmp = tmp or Path(tempfile.mkdtemp())
+        bpy.install(ObjList(objects))
         riglib = RiglibStub(tmp)
         sys.modules["bpy"] = bpy
         sys.modules["riglib"] = riglib
@@ -143,6 +181,44 @@ class GlbExport(unittest.TestCase):
     def test_all_and_mesh_conflict(self):
         _, riglib, _ = self._run([_arm(), _mesh("Body")], ["--all", "--mesh", "Body"], expect_exit=2)
         self.assertEqual(riglib.calls, [], "--all 与 --mesh 互斥，不许静默取其一")
+
+    # ── 导出后贴图对账（12-07 芦花实测：源有图、glb images=0、glb_gate 仍 PASS）──
+    def test_tex_lost_blocks_export(self):
+        _img = NS(name="tripo_rgb.jpg")
+        mat = NS(node_tree=NS(nodes=[NS(type="TEX_IMAGE", image=_img)]))
+        bpy = FakeBpy(); bpy.data.materials = [mat]
+        RiglibStub.payload = _minimal_glb(0)
+        with tempfile.TemporaryDirectory() as t:
+            self._run_with_bpy(bpy, [_arm("Rig"), _mesh("Body", verts=50)], [], expect_exit=3, tmp=Path(t))
+
+    def test_allow_no_tex_passes(self):
+        _img = NS(name="tripo_rgb.jpg")
+        mat = NS(node_tree=NS(nodes=[NS(type="TEX_IMAGE", image=_img)]))
+        bpy = FakeBpy(); bpy.data.materials = [mat]
+        RiglibStub.payload = _minimal_glb(0)
+        with tempfile.TemporaryDirectory() as t:
+            out, _, _ = self._run_with_bpy(bpy, [_arm("Rig"), _mesh("Body", verts=50)],
+                                          ["--allow-no-tex"], tmp=Path(t))
+        self.assertIn("TEXLINK|blend_images=1|glb_images=0", out)
+
+    def test_textured_export_passes(self):
+        _img = NS(name="t.jpg")
+        mat = NS(node_tree=NS(nodes=[NS(type="TEX_IMAGE", image=_img)]))
+        bpy = FakeBpy(); bpy.data.materials = [mat]
+        RiglibStub.payload = _minimal_glb(1)
+        with tempfile.TemporaryDirectory() as t:
+            out, _, _ = self._run_with_bpy(bpy, [_arm("Rig"), _mesh("Body", verts=50)], [], tmp=Path(t))
+        self.assertIn("glb_images=1", out)
+
+    def test_unparsable_glb_is_not_tex_loss(self):
+        """读不了 glb（桩产物）不能当贴图丢了，否则所有桩测试都会假红。"""
+        _img = NS(name="t.jpg")
+        mat = NS(node_tree=NS(nodes=[NS(type="TEX_IMAGE", image=_img)]))
+        bpy = FakeBpy(); bpy.data.materials = [mat]
+        RiglibStub.payload = b"glTF-fake"
+        with tempfile.TemporaryDirectory() as t:
+            out, _, _ = self._run_with_bpy(bpy, [_arm("Rig"), _mesh("Body", verts=50)], [], tmp=Path(t))
+        self.assertIn("glb_images=?", out)
 
 
 if __name__ == "__main__":
