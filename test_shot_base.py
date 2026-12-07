@@ -69,7 +69,7 @@ with tempfile.TemporaryDirectory() as td:
     manifest(shots, "m")
 
     rc = B.main(["accept", "--shots", str(shots), "--name", "m", "--store", str(store),
-                 "--note", "首版验收：人眼过三视图"])
+                 "--note", "首版验收：人眼过三视图", "--no-selfcheck"])
     ok("accept rc=0", rc == 0, str(rc))
     meta = json.loads((store / "m" / "baseline.json").read_text(encoding="utf-8"))
     ok("accept 记 schema", meta.get("schema") == "shot_baseline/1")
@@ -79,15 +79,15 @@ with tempfile.TemporaryDirectory() as td:
     ok("accept 记 blend sha", (meta.get("blend") or {}).get("sha") == "aaa", str(meta.get("blend")))
     ok("accept 记签字备注", meta.get("note") == "首版验收：人眼过三视图", str(meta.get("note")))
 
-    rc = B.main(["check", "--shots", str(shots), "--name", "m", "--store", str(store)])
+    rc = B.main(["check", "--shots", str(shots), "--name", "m", "--store", str(store), "--no-selfcheck"])
     ok("check 同图 rc=0", rc == 0, str(rc))
 
     save(shots / "m_front.png", dx=1)          # 1px 漂移
-    rc = B.main(["check", "--shots", str(shots), "--name", "m", "--store", str(store)])
+    rc = B.main(["check", "--shots", str(shots), "--name", "m", "--store", str(store), "--no-selfcheck"])
     ok("check 疑漂 rc=1", rc == 1, str(rc))
 
     save(shots / "m_front.png", block=False)   # 主体整个消失 → NO_SUBJECT
-    rc = B.main(["check", "--shots", str(shots), "--name", "m", "--store", str(store)])
+    rc = B.main(["check", "--shots", str(shots), "--name", "m", "--store", str(store), "--no-selfcheck"])
     ok("check 无主体 rc=1", rc == 1, str(rc))
 
     save(shots / "m_front.png", dx=0)
@@ -107,21 +107,21 @@ with tempfile.TemporaryDirectory() as td:
             import hashlib
             fr["sha256"] = hashlib.sha256(p2.read_bytes()).hexdigest()
     (store / "m" / "baseline.json").write_text(json.dumps(meta2), encoding="utf-8")
-    rc = B.main(["check", "--shots", str(shots), "--name", "m", "--store", str(store)])
+    rc = B.main(["check", "--shots", str(shots), "--name", "m", "--store", str(store), "--no-selfcheck"])
     ok("check 细缝候选 rc=1", rc == 1, str(rc))
 
     save(shots / "m_back.png", dx=0)
     (store / "m" / "m_front.png").write_bytes(b"tampered")   # 基线被手改
-    rc = B.main(["check", "--shots", str(shots), "--name", "m", "--store", str(store)])
+    rc = B.main(["check", "--shots", str(shots), "--name", "m", "--store", str(store), "--no-selfcheck"])
     ok("check 基线被改 rc=2", rc == 2, str(rc))
 
-    rc = B.main(["check", "--shots", str(shots), "--name", "nope", "--store", str(store)])
+    rc = B.main(["check", "--shots", str(shots), "--name", "nope", "--store", str(store), "--no-selfcheck"])
     ok("check 无基线 rc=2", rc == 2, str(rc))
 
     # 新帧：本次多一张，基线里没有（重冻结要先 --force，防止手滑覆盖）
-    rc = B.main(["accept", "--shots", str(shots), "--name", "m", "--store", str(store), "--force"])
+    rc = B.main(["accept", "--shots", str(shots), "--name", "m", "--store", str(store), "--force", "--no-selfcheck"])
     save(shots / "m_side.png", dx=0)
-    rc = B.main(["check", "--shots", str(shots), "--name", "m", "--store", str(store)])
+    rc = B.main(["check", "--shots", str(shots), "--name", "m", "--store", str(store), "--no-selfcheck"])
     ok("check 新帧未入基线 rc=1", rc == 1, str(rc))
 
     # 换了 blend 但像素全等：血缘不同必须拒收（不然“改了输入还绿”）
@@ -129,8 +129,47 @@ with tempfile.TemporaryDirectory() as td:
     for e in doc["entries"]:
         e["blend"]["sha"] = "bbb"
     (shots / "manifest.json").write_text(json.dumps(doc), encoding="utf-8")
-    rc = B.main(["check", "--shots", str(shots), "--name", "m", "--store", str(store)])
+    rc = B.main(["check", "--shots", str(shots), "--name", "m", "--store", str(store), "--no-selfcheck"])
     ok("check 换 blend rc=1", rc == 1, str(rc))
+
+
+    # ===== N 视图自洽默认开（opt-out）：不主动加参数也必须过闸 =====
+    import test_view_selfcheck as TV
+    import shot_base as B2
+    BG = TV.BG
+
+    def body(png, narrow=False, head=TV.SKIN):
+        Image.fromarray(TV.body(h=512, w=512, narrow=narrow, head=head)).save(png)
+
+    d_amb = td / "amb"; d_amb.mkdir()
+    body(d_amb / "q_front.png")
+    body(d_amb / "q_back.png", head=TV.HAIR)
+    store2 = td / "store2"; store2.mkdir()
+    ok("默认开：缺 back 的 2 视图 accept 被拒",
+       B2.main(["accept", "--shots", str(d_amb), "--name", "q", "--store", str(store2)]) == 2)
+    ok("--no-selfcheck：同一目录 accept 放行",
+       B2.main(["accept", "--shots", str(d_amb), "--name", "q", "--store", str(store2),
+                "--no-selfcheck"]) == 0)
+
+    d_dup = td / "dup3"; d_dup.mkdir()
+    body(d_dup / "r_front.png")
+    Image.open(d_dup / "r_front.png").save(d_dup / "r_back.png")   # 背面=正面拷贝
+    body(d_dup / "r_right.png", narrow=True)
+    store3 = td / "store3"; store3.mkdir()
+    ok("默认开：back=front 拷贝 accept 被拒（C5）",
+       B2.main(["accept", "--shots", str(d_dup), "--name", "r", "--store", str(store3)]) == 2)
+    assert B2.main(["accept", "--shots", str(d_dup), "--name", "r", "--store", str(store3),
+                    "--no-selfcheck"]) == 0   # 先冻结同帧基线，再让 check 默认跑自洽
+    ok("默认开：check 把跨视角 fail 折算 rc=1",
+       B2.main(["check", "--shots", str(d_dup), "--name", "r", "--store", str(store3)]) == 1)
+
+    store4 = td / "store4"; store4.mkdir()
+    ok("--no-selfcheck：accept 放行",
+       B2.main(["accept", "--shots", str(d_dup), "--name", "r", "--store", str(store4),
+                "--no-selfcheck"]) == 0)
+    ok("--no-selfcheck：同帧全等 rc=0",
+       B2.main(["check", "--shots", str(d_dup), "--name", "r", "--store", str(store4),
+                "--no-selfcheck"]) == 0)
 
 print("%d/%d" % (N[0] - len(FAIL), N[0]))
 for f in FAIL:

@@ -186,8 +186,11 @@ def main(argv=None) -> int:
     a.add_argument("--store", default=DEFAULT_STORE)
     a.add_argument("--force", action="store_true", help="覆盖已有基线（默认拒绝）")
     a.add_argument("--note", default="", help="签字备注：谁、为什么接受这份基线")
-    a.add_argument("--selfcheck", action="store_true",
-                   help="冻结前先过 N 视图自洽（不过就拒绝冻结；4 视图全绿才允许）")
+    sg = a.add_mutually_exclusive_group()
+    sg.add_argument("--selfcheck", dest="selfcheck", action="store_true", default=True,
+                    help="冻结前先过 N 视图自洽（默认开；不过就拒绝冻结）")
+    sg.add_argument("--no-selfcheck", dest="selfcheck", action="store_false",
+                    help="显式跳过 N 视图自洽（只比同帧，确认视图不齐时自担风险）")
     c = sub.add_parser("check", help="本轮截图 vs 基线")
     c.add_argument("--shots", required=True)
     c.add_argument("--name", default=None)
@@ -195,8 +198,11 @@ def main(argv=None) -> int:
     c.add_argument("--json", default=None)
     c.add_argument("--same-frame-px", type=int, default=1)
     c.add_argument("--over", type=int, default=32)
-    c.add_argument("--selfcheck", action="store_true",
-                   help="顺带跑 N 视图自洽（跨视角不一致也判红，别只盯同一机位）")
+    cg = c.add_mutually_exclusive_group()
+    cg.add_argument("--selfcheck", dest="selfcheck", action="store_true", default=True,
+                    help="同帧判定之外默认再跑 N 视图自洽（跨视角不一致也判红）")
+    cg.add_argument("--no-selfcheck", dest="selfcheck", action="store_false",
+                    help="显式跳过 N 视图自洽（只比同帧）")
     ns = ap.parse_args(argv)
     name = ns.name or os.path.basename(os.path.abspath(ns.shots))
     if not os.path.isdir(ns.shots):
