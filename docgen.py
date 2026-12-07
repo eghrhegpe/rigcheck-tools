@@ -511,7 +511,7 @@ def _render_docs_index(root: Path, truth: dict) -> str:
         n_evi += svc == "证据"
         n_arc += svc == "归档"
         what = _lead(h["一句话"].replace("|", "／").strip())
-        rows.append(f"| [`{name}`]({name}) | {what} | {svc} | "
+        rows.append(f"| [`{name}`](../{name}) | {what} | {svc} | "
                     f"{(h.get('来源') or '—').replace('|', '／')} | {h.get('状态') or '—'} |")
     rows.append(f"| **合计** | {len(entries)} 篇 | 现役 {n_act} · 证据 {n_evi} · 归档 {n_arc} | 由头部生成 | "
                 f"`python _rigcheck\\run.py table --write` |")
@@ -732,10 +732,10 @@ GENERATORS = {
     "tool-count": (_render_tool_count, ("docs/016-*.md",)),
     "tool-index": (_render_tool_index, ("docs/016-*.md",)),
     "tool-count-short": (_render_tool_count_short,
-                          ("docs/README.md", "README.md")),
+                          ("docs/README.md", "README.md", "docs/_archive/INDEX.md")),
     "critique-rounds": (_render_critique_rounds, ("docs/critiques/README.md",)),
     "critique-open": (_render_critique_open, ("docs/critiques/README.md",)),
-    "docs-index": (_render_docs_index, ("docs/README.md",)),
+    "docs-index": (_render_docs_index, ("docs/_archive/INDEX.md",)),
     "critique-coverage": (_render_critique_coverage,
                            ("docs/critiques/README.md",)),
     "uv-census": (_render_uv_census, ("docs/139-*.md",)),

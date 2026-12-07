@@ -597,9 +597,13 @@ def lint(root: Path):
     problems, infos = [], []
 
     if not readme.exists():
-        return ["docs/README.md 不存在——索引没了"], []
+        return ["docs/README.md 不存在——入口页没了"], []
+    index = docs / "_archive" / "INDEX.md"
+    if not index.exists():
+        return ["docs/_archive/INDEX.md 不存在——证据全量索引没了"], []
     idx = _doc_index(docs)
     readme_text = readme.read_text(encoding="utf-8")
+    index_text = index.read_text(encoding="utf-8")
 
     # ①a 编号唯一（2026-11-29 加，R7-F16）：docs/105 与 docs/116 各撞成两篇，
     #     `_doc_index` 用 setdefault 静默取排序第一篇——于是「引用 `105`」指哪篇
@@ -616,28 +620,28 @@ def lint(root: Path):
                             f"——改号（该段最小未用号）并全仓改引用；"
                             f"在此之前任何裸引用 `{num}` 都无法判断指哪篇")
 
-    # ① README 全量清单 ↔ docs/*.md 双向收录
+    # ① 证据全量索引 ↔ docs/*.md 双向收录（2026-12-08：全量表迁出根入口，住 _archive/INDEX.md）
     for p in sorted(docs.glob("*.md")):
-        if p.name != "README.md" and p.name not in readme_text:
-            problems.append(f"docs/{p.name} 未收录进 docs/README.md 全量清单")
-    for m in re.finditer(r"`(\d{3}-[\w\-.]+?\.md)`", readme_text):
+        if p.name != "README.md" and p.name not in index_text:
+            problems.append(f"docs/{p.name} 未收录进 docs/_archive/INDEX.md 全量清单")
+    for m in re.finditer(r"\]\(\.\./([^)#\s]+?\.md)\)", index_text):
         if not (docs / m.group(1)).exists():
-            problems.append(f"README 清单指向不存在的 docs/{m.group(1)}")
+            problems.append(f"INDEX 清单指向不存在的 docs/{m.group(1)}")
 
     # ⑥ 头部元数据是索引的唯一人工位（2026-12-02 拍板，ADR-006 选 A；写法见 _rigcheck/docs_meta.py）
     #     翻方向的动机：这张表原本 185 行手写、每篇正文又各有一句自述——同一事实维护两处，
     #     就是锐评台账 R7 一整轮手抄漂移的温床。生成块 + 头部缺检 = 让「副本」不可能再存在。
     import docs_meta
 
-    if "<!-- auto:docs-index -->" not in readme_text:
-        problems.append("docs/README.md 的「全量清单」不是 `auto:docs-index` 生成块——"
+    if "<!-- auto:docs-index -->" not in index_text:
+        problems.append("docs/_archive/INDEX.md 的「全量清单」不是 `auto:docs-index` 生成块——"
                         "手写表下次 `table --write` 会被整段覆盖，且手抄漂移无人拦")
     else:
-        body = readme_text.split("<!-- auto:docs-index -->", 1)[1].split("<!-- /auto", 1)[0]
-        outside = readme_text.replace(body, "")
+        body = index_text.split("<!-- auto:docs-index -->", 1)[1].split("<!-- /auto", 1)[0]
+        outside = index_text.replace(body, "")
         hand = re.findall(r"^\|\s*\[`(\d{3,4}-[\w\-.]+\.md)`\]", outside, re.M)
         if hand:
-            problems.append(f"docs/README.md 生成块之外还有 {len(hand)} 行手写索引：{hand[:4]}…"
+            problems.append(f"docs/_archive/INDEX.md 生成块之外还有 {len(hand)} 行手写索引：{hand[:4]}…"
                             "——人工位在文档头部四行，删掉这些副本")
     n_long = 0
     for p, text in docs_meta.iter_docs(docs):
@@ -740,23 +744,23 @@ def lint(root: Path):
         return re.sub(r"`[^`]*`", "", line).count("|")
 
     section, in_table, header_cols, tbl_start = "", False, 0, 0
-    for i, line in enumerate(readme_text.splitlines(), 1):
+    for i, line in enumerate(index_text.splitlines(), 1):
         if line.startswith("## "):
             section = line[3:].strip()
             in_table = False
             continue
         # ④-a 正文/列表行尾巴接上表格行：`。| `xxx.md` | ...`（117 那次就是这个形态）
         if not line.startswith("|") and re.search(r"。\|\s*`\d{3}-", line):
-            problems.append(f"docs/README.md:{i} 表格行被接到正文末尾（应独占一行）")
+            problems.append(f"docs/_archive/INDEX.md:{i} 表格行被接到正文末尾（应独占一行）")
         if line.startswith("|"):
             n = _cells(line)
             if not in_table:
                 in_table, header_cols, tbl_start = True, n, i
             elif n != header_cols:
                 problems.append(
-                    f"docs/README.md:{i} 表格列数 {n}≠表头 {header_cols}（块起 L{tbl_start}，疑似两行合并或缺列）")
+                    f"docs/_archive/INDEX.md:{i} 表格列数 {n}≠表头 {header_cols}（块起 L{tbl_start}，疑似两行合并或缺列）")
             if section != "全量清单":
-                problems.append(f"docs/README.md:{i} 表格行出现在「{section}」章节（应只在「全量清单」）")
+                problems.append(f"docs/_archive/INDEX.md:{i} 表格行出现在「{section}」章节（应只在「全量清单」）")
         else:
             in_table = False
 
@@ -817,7 +821,7 @@ def lint(root: Path):
     #    本地看「收录了」、网页上看就是满屏断链。全量清单首列必须是 [x.md](x.md) 链接。
     #    只查「首列恰好是一个存在的 `NNN-*.md`」的行，bullet/目录行（vrm-tutorial/）不误报。
     section = ""
-    for i, line in enumerate(readme_text.splitlines(), 1):
+    for i, line in enumerate(index_text.splitlines(), 1):
         if line.startswith("## "):
             section = line[3:].strip()
             continue
@@ -825,7 +829,7 @@ def lint(root: Path):
             continue
         m = re.match(r"^\|\s*`(\d{3}-[\w.\-]+\.md)`\s*\|", line)
         if m and (docs / m.group(1)).exists():
-            problems.append(f"docs/README.md:{i} 清单条目 `{m.group(1)}` 是裸文件名"
+            problems.append(f"docs/_archive/INDEX.md:{i} 清单条目 `{m.group(1)}` 是裸文件名"
                             f"（GitHub 渲染成代码文本点不动）→ run.py docslint --fix 一键链接化")
 
     return problems, infos
@@ -835,12 +839,12 @@ RE_TABLE_DOC = re.compile(r"^\|\s*`(\d{3}-[\w.\-]+\.md)`\s*\|")
 
 
 def fix_links(docs_dir: Path) -> int:
-    """把「全量清单」表格首列的裸 `NNN-xxx.md` 转成 [name](name) 真链接（就地改 docs/README.md）。
+    """把「全量清单」表格首列的裸 `NNN-xxx.md` 转成 [name](../name) 真链接（就地改 docs/_archive/INDEX.md）。
 
     只动全量清单章节、只动首列恰好是一个存在文件的行；已是链接的行（701）原样跳过。
     返回改动行数。
     """
-    readme = docs_dir / "README.md"
+    readme = docs_dir / "_archive" / "INDEX.md"
     lines = readme.read_text(encoding="utf-8").splitlines(keepends=True)
     section, changed = "", 0
     for i, line in enumerate(lines):
@@ -852,7 +856,7 @@ def fix_links(docs_dir: Path) -> int:
         m = RE_TABLE_DOC.match(line)
         if m and (docs_dir / m.group(1)).exists():
             name = m.group(1)
-            lines[i] = line[:m.start(1) - 1] + f"[`{name}`]({name})" + line[m.end(1) + 1:]
+            lines[i] = line[:m.start(1) - 1] + f"[`{name}`](../{name})" + line[m.end(1) + 1:]
             changed += 1
     if changed:
         readme.write_text("".join(lines), encoding="utf-8")

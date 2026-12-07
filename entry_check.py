@@ -4,7 +4,7 @@
     python _rigcheck/run.py entrycheck / python _rigcheck/entry_check.py [--selftest]
 
 三层：skill=操作唯一事实源、docs=证据库、AGENTS=≤70 行红线。
-判据 E1–E21 见 docs/1020、820–834；每码必须有独立红例（覆盖率断言）。
+判据 E1–E22 见 docs/1020、820–834；每码必须有独立红例（覆盖率断言）。
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
-ENTRY_REV = 16
+ENTRY_REV = 17
 MAX_AGENTS_LINES = 70
 SKILLS_DIR = Path(".agents/skills")
 MAIN_SKILL = SKILLS_DIR / "3d-asset-pipeline" / "SKILL.md"
@@ -270,6 +270,28 @@ def rows(root: Path = Path(".")) -> list[tuple[str, str, bool, str]]:
        "缺 ACTIVE.md" if not act else
        f"必读 {aentries} 条（上限 15）/ 断链 {len(amiss)} / 指针 {aptr} 处"
        + (f"：{amiss[:2]}" if amiss else "")))
+    # E22：同一事实只有一个住所——ACTIVE 内链接不重复；阶段表「最新证据」列每行 ≤1 条。
+    all_links = re.findall(r"\]\(([^)]+?\.md)\)", act)
+    dup_links = sorted({l for l in all_links if all_links.count(l) > 1})
+    multi = []
+    in_tbl = False
+    for ln in act.splitlines():
+        if ln.startswith("|") and "最新证据" in ln:
+            in_tbl = True
+            continue
+        if in_tbl and ln.startswith("|---"):
+            continue
+        if in_tbl and not ln.startswith("|"):
+            in_tbl = False
+            continue
+        if in_tbl:
+            cells = ln.strip().strip("|").split("|")
+            refs = re.findall(r"docs/[0-9]{3,4}|docs/[^\s`)]+?\.md", cells[-1]) if cells else []
+            if len(refs) > 1:
+                multi.append(f"{cells[0].strip()}×{len(refs)}")
+    A(("E22", "活性证据唯一", not dup_links and not multi,
+       f"重复链接 {len(dup_links)} / 并列证据 {len(multi)}"
+       + (f"：{dup_links[:2]}" if dup_links else "") + (f"：{multi[:2]}" if multi else "")))
     return sorted(out, key=lambda r: int(r[0][1:]))   # 码序输出：插块不改变阅读顺序
 
 
@@ -309,6 +331,9 @@ def _fixtures() -> list[tuple[str, set[str], dict]]:
         ("活性层超载", {"E21"}, dict(desc=GOOD, docs={"x.md": "# x\n"},
                                      active="# ACTIVE\n\n> 当前指针：S0\n\n"
                                      + "\n".join(f"- [x](docs/x.md)" for _ in range(20)) + "\n")),
+        ("活性证据并列", {"E22"}, dict(desc=GOOD, docs={"x.md": "# x\n"},
+                                     active="# ACTIVE\n\n> 当前指针：S0\n\n"
+                                     "- [x](docs/x.md)\n\n- [x](docs/x.md)\n")),
     ]
 
 
