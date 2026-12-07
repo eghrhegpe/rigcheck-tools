@@ -77,6 +77,8 @@
 """
 from __future__ import annotations
 
+import fastast
+
 import os
 import re
 import subprocess
@@ -697,10 +699,10 @@ def check_pose_mode_on_save(here: Path):
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore", SyntaxWarning)   # 脚本里的老式转义别刷屏
-                tree = ast.parse(src)
+                tree = fastast.parse(src)
         except SyntaxError:
             continue
-        for node in ast.walk(tree):
+        for node in fastast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue
             fn = node.func
@@ -731,9 +733,9 @@ def _peek_codes(here: Path, rel: str):
     用 AST 读源码而不是 import 模块：探针 import 有副作用风险，lint 必须秒级、零 import。
     """
     import ast
-    tree = ast.parse((here / rel).read_text(encoding="utf-8", errors="replace"))
+    tree = fastast.parse((here / rel).read_text(encoding="utf-8", errors="replace"))
     found = set()
-    for node in ast.walk(tree):
+    for node in fastast.walk(tree):
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             v = node.value
             if re.fullmatch(r"[A-Z][A-Z0-9_]{1,}", v) and v not in _PEEK_CODE_NOISE:

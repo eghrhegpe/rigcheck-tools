@@ -13,6 +13,7 @@
 """
 
 import ast
+import fastast
 import json
 import os
 import re
@@ -96,7 +97,7 @@ def check_exit_code_contract(here: Path):
             continue   # 独立 CLI，不参与子进程约定 → 豁免
         try:
             src = p.read_text(encoding="utf-8")
-            tree = _ast.parse(src)
+            tree = fastast.parse(src)
         except (OSError, SyntaxError):
             continue
         vis = _SystemExitStrVisitor()
@@ -149,7 +150,7 @@ def check_test_exit_code(here: Path):
     for p in sorted(here.glob("test_*.py")):
         try:
             src = p.read_text(encoding="utf-8")
-            tree = ast.parse(src)
+            tree = fastast.parse(src)
         except (OSError, SyntaxError):
             continue
         main_block = None
@@ -246,10 +247,10 @@ def check_dead_fallback(here: Path):
     for p in sorted(here.glob("*.py")):
         try:
             src = p.read_text(encoding="utf-8")
-            tree = ast.parse(src)
+            tree = fastast.parse(src)
         except (OSError, SyntaxError):
             continue
-        for node in ast.walk(tree):
+        for node in fastast.walk(tree):
             # (a) BoolOp(op=Or) 且**两侧都是** Subscript(常数 0)（「取首个 or 取首个」才叫死兜底）
             if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or):
                 def _is_idx0(n):
@@ -265,7 +266,7 @@ def check_dead_fallback(here: Path):
                 if len(node.args) >= 2 and isinstance(node.args[1], ast.Dict) and not node.args[1].keys:
                     par = node
                     # 往上找一层：是不是 .get(...).get(...) 链
-                    for parent in ast.walk(tree):
+                    for parent in fastast.walk(tree):
                         if not isinstance(parent, ast.Attribute):
                             continue
                         if parent.value is not node and parent.value is not par:
@@ -274,7 +275,7 @@ def check_dead_fallback(here: Path):
                             continue
                         # 只在「这个 .get 的结果直接被另一个 .get 调用」时算
                         gparent = None
-                        for gp in ast.walk(tree):
+                        for gp in fastast.walk(tree):
                             # 链的形状：innerCall → Attribute(attr=get, value=innerCall) → Call(func=该 Attribute)
                             if isinstance(gp, ast.Call) and isinstance(gp.func, ast.Attribute) \
                                     and gp.func is parent:
@@ -313,10 +314,10 @@ def check_polygon_area_fan(here: Path):
     for p in sorted(here.glob("*.py")):
         try:
             src = p.read_text(encoding="utf-8")
-            tree = ast.parse(src)
+            tree = fastast.parse(src)
         except (OSError, SyntaxError):
             continue
-        for node in ast.walk(tree):
+        for node in fastast.walk(tree):
             if not isinstance(node, ast.For):
                 continue
             body = node.body
@@ -382,10 +383,10 @@ def check_atomic_tmp_unique(here: Path):
     for p in sorted(here.glob("*.py")):
         try:
             src = p.read_text(encoding="utf-8")
-            tree = ast.parse(src)
+            tree = fastast.parse(src)
         except (OSError, SyntaxError):
             continue
-        for node in ast.walk(tree):
+        for node in fastast.walk(tree):
             if not isinstance(node, ast.Assign) or len(node.targets) != 1:
                 continue
             tgt = node.targets[0]
@@ -408,7 +409,7 @@ def check_atomic_tmp_unique(here: Path):
                 continue
             # 该变量被喂给 os.replace / .replace(...) 吗？——「写临时再改名」的铁证
             used_by_replace = False
-            for s in ast.walk(tree):
+            for s in fastast.walk(tree):
                 if not (isinstance(s, ast.Call) and s.args):
                     continue
                 f = s.func
@@ -500,10 +501,10 @@ def check_silent_broad_except(here: Path):
     hits = []
     for p in sorted(here.glob("*.py")):
         try:
-            tree = ast.parse(p.read_text(encoding="utf-8", errors="ignore"))
+            tree = fastast.parse(p.read_text(encoding="utf-8", errors="ignore"))
         except SyntaxError:
             continue
-        for node in ast.walk(tree):
+        for node in fastast.walk(tree):
             if not isinstance(node, ast.ExceptHandler):
                 continue
             ty = node.type
@@ -587,7 +588,7 @@ def _code_literals(tree):
     """(行号, 字面量) —— 去掉文档字符串与帮助文案。"""
     import ast
     skip = set()
-    for n in ast.walk(tree):
+    for n in fastast.walk(tree):
         if isinstance(n, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             b = getattr(n, "body", None) or []
             if b and isinstance(b[0], ast.Expr) and isinstance(getattr(b[0], "value", None), ast.Constant) \
@@ -598,7 +599,7 @@ def _code_literals(tree):
                 if kw.arg in PROSE_KWARGS and isinstance(kw.value, ast.Constant) \
                         and isinstance(kw.value.value, str):
                     skip.add(id(kw.value))
-    return [(n.lineno, n.value) for n in ast.walk(tree)
+    return [(n.lineno, n.value) for n in fastast.walk(tree)
             if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in skip]
 
 
@@ -624,7 +625,7 @@ def check_hardcoded_asset_name(here: Path):
             continue
         try:
             src = p.read_text(encoding="utf-8", errors="ignore")
-            tree = ast.parse(src)
+            tree = fastast.parse(src)
         except SyntaxError:
             continue
         lines = src.splitlines()

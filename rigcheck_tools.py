@@ -412,6 +412,8 @@ TOOLS["gate_snap"] = {"file": "gate_snap.py", "runner": "py", "digest": None, "e
                       "purpose": "闸门对拍：拍输出快照 / 改完逐字比（耗时与绝对路径归一化，判据文本一字不动）"}
 TOOLS["gate_cache"] = {"file": "gate_cache.py", "runner": "module", "digest": None, "entry": None,
                        "purpose": "判词缓存：六仓 (HEAD,status) 指纹一致就复用上次输出（按闸门收窄到它真读的仓）"}
+TOOLS["fastast"] = {"file": "fastast.py", "runner": "module", "digest": None, "entry": None,
+                    "purpose": "AST 复用：按内容 sha 一只文件只 parse 一次、一棵树只 walk 一次（6 条 AST 规则共用）"}
 TOOLS["skel_readout"] = {"file": "skeleton_readout.py", "runner": "blender_script",
                          "digest": ("SKEL ",), "entry": "skel",
                          "purpose": "骨骼读数：蒙皮骨 rest/逐件权重/镜像基线 → 可 diff 的 sidecar（改骨、挪权重在 JSON 里看得见）"}
