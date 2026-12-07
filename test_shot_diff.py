@@ -32,6 +32,11 @@ def save(path, rgba):
     return str(path)
 
 
+def sd_bbox(mask):
+    ys, xs = np.where(mask)
+    return None if not len(xs) else [int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())]
+
+
 def eq(name, got, want, tol=1e-3):
     ok(name, abs(float(got) - float(want)) <= tol, f"{got!r} != {want!r}")
 
@@ -79,6 +84,15 @@ with tempfile.TemporaryDirectory() as td:
     ok("crack hot_px", r["metrics"]["hot_px"] == 20, str(r["metrics"]["hot_px"]))
     ok("crack hot_bbox", r["metrics"]["hot_bbox"] == [5, 10, 5, 29],
        str(r["metrics"]["hot_bbox"]))
+
+    # 3c) 红图：数字抓不住的 20px 裂缝，红像素必须正好 20 个且落在原坐标
+    hp = str(td / "crack_heat.png")
+    h = D.heatmap(pbig0, pbig1, hp, over=32)
+    rgb = np.asarray(Image.open(hp).convert("RGB"))
+    red = np.all(rgb == np.array([255, 32, 32], np.uint8), axis=2)
+    eq("heatmap hot count", h["hot_px"], 20.0, tol=0)
+    eq("heatmap red pixels", int(red.sum()), 20.0, tol=0)
+    ok("heatmap red bbox", sd_bbox(red) == [5, 10, 5, 29], str(sd_bbox(red)))
 
 
     # 4) 前景整体移 2px：px 门槛 1 → 不同帧（数值不采信）

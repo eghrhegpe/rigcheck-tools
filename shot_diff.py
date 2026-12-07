@@ -17,7 +17,9 @@
 - `silhouette_iou` 前景轮廓 IoU（有 alpha 用 alpha，否则按边框中位色抠像）；
 - `max_abs_diff` 单点最大差 + `hot_px`/`hot_bbox` 超阈值像素的个数与包围盒——
   面积读数看不见 1px 裂缝（60px 只占 0.01%），单点最大与位置能看见（2026-12-07 PK 结论）；
-- `region_laplacian_ratio` 可选：给了稳定 `--mask` 才算（新/旧锐度比，无绝对阈值）。
+- `region_laplacian_ratio` 可选：给了稳定 `--mask` 才算（新/旧锐度比，无绝对阈值）；
+- `--heatmap out.png` 可选：红=超阈值、黄=可见但未超线，底图压暗到 35% 保留位置感。
+  数字抓不住 1px 裂缝（PK：面积只 +0.01%），红图能一眼看见——这是给人看的定位图，不是判据。
 
 **不进闸门、不产 PASS/FAIL**：报告只说整体变了多少、局部最大在哪、是否同帧；
 改善/回归/可接受由用户裁定（docs/1007 §5.4）。退出码：0 出报告（含「同帧未测」）、
@@ -74,6 +76,21 @@ def iou(a, b) -> float:
 def laplacian(lum):
     return np.abs(4.0 * lum[1:-1, 1:-1] - lum[:-2, 1:-1] - lum[2:, 1:-1]
                   - lum[1:-1, :-2] - lum[1:-1, 2:])
+
+
+def heatmap(a_path, b_path, out_path, over=32, mild=8):
+    """差异红图：红=差>over，黄=差>mild（可见但未超线），底图压暗 35%。尺寸不符直接抛错。"""
+    A, B = load(a_path), load(b_path)
+    if A.shape != B.shape:
+        raise ValueError("尺寸不符 %s vs %s" % (A.shape, B.shape))
+    d = np.abs(A[..., :3] - B[..., :3]).max(axis=2)
+    base = (A[..., :3].mean(axis=2) * 0.35).astype(np.uint8)
+    rgb = np.stack([base, base, base], axis=2)
+    rgb[(d > mild) & (d <= over)] = (255, 200, 0)
+    rgb[d > over] = (255, 32, 32)
+    Image.fromarray(rgb).save(out_path)
+    return {"heatmap": out_path, "hot_px": int((d > over).sum()),
+            "mild_px": int(((d > mild) & (d <= over)).sum())}
 
 
 def report(a_path, b_path, same_frame_px=1, over=32, mask=None) -> dict:
@@ -183,6 +200,7 @@ def main(argv=None) -> int:
     ap.add_argument("--same-frame-px", type=int, default=1, help="同帧门槛：前景包围盒四边差上限")
     ap.add_argument("--over", type=int, default=32, help="面积读数阈值（灰阶）")
     ap.add_argument("--mask", default=None, help="分区 Laplacian 的稳定 mask（可选）")
+    ap.add_argument("--heatmap", default=None, help="差异红图输出 PNG（红=超线，黄=可见未超线）")
     a = ap.parse_args(argv)
     try:
         rep = report(a.a, a.b, a.same_frame_px, a.over, a.mask)
@@ -190,6 +208,12 @@ def main(argv=None) -> int:
         print("INPUT_ERROR %s" % e)
         return 2
     print(text(rep))
+    if a.heatmap:
+        try:
+            h = heatmap(a.a, a.b, a.heatmap, a.over)
+            print("HEATMAP %s hot=%d mild=%d" % (h["heatmap"], h["hot_px"], h["mild_px"]))
+        except Exception as e:
+            print("HEATMAP_ERROR %s" % e)
     if a.json:
         with open(a.json, "w", encoding="utf-8") as f:
             json.dump(rep, f, ensure_ascii=False, indent=1)

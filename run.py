@@ -1647,6 +1647,12 @@ def cmd_shotdiff(a) -> int:
         print("INPUT_ERROR %s" % e)
         return 2
     print(shot_diff.text(rep))
+    if getattr(a, "heatmap", None):
+        try:
+            h = shot_diff.heatmap(a.a, a.b, a.heatmap, a.over)
+            print("HEATMAP %s hot=%d mild=%d" % (h["heatmap"], h["hot_px"], h["mild_px"]))
+        except Exception as e:
+            print("HEATMAP_ERROR %s" % e)
     if getattr(a, "json", None):
         out = Path(a.json)
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -4508,7 +4514,7 @@ def main(argv=None) -> int:
     od.set_defaults(func=cmd_objdiff)
 
     sd = sub.add_parser("shotdiff",
-                        help="两张同帧 PNG 的数值差报告（均值/p95/超线面积/轮廓 IoU/单点最大+热点框；只报变化，不进闸门）",
+                        help="两张同帧 PNG 的数值差报告（均值/p95/超线面积/轮廓 IoU/单点最大+热点框；可出差异红图）",
                         parents=[common])
     sd.add_argument("a", help="改前 PNG")
     sd.add_argument("b", help="改后 PNG")
@@ -4517,6 +4523,7 @@ def main(argv=None) -> int:
                     help="同帧门槛：前景包围盒四边差上限（默认 1px）")
     sd.add_argument("--over", type=int, default=32, help="面积读数阈值（灰阶，默认 32）")
     sd.add_argument("--mask", default=None, help="分区 Laplacian 的稳定 mask（可选）")
+    sd.add_argument("--heatmap", default=None, help="差异红图输出 PNG（红=超线，黄=可见未超线）")
     sd.set_defaults(func=cmd_shotdiff)
 
     dl = sub.add_parser("docslint", help="文档层一致性：README 收录双向/docs 互引悬空/STAGE_DOCS 分发指向存在性/清单条目链接形态",
