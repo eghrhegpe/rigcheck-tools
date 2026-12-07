@@ -21,7 +21,7 @@ export const STAGE_CMD = {
 };
 
 /* 阶段轴的副标题文案。 */
-export const PANESET = ['overview', 'refimg', 'variant', 'uv', 'defect', 'anim', 'ledger'];
+export const PANESET = ['overview', 'refimg', 'variant', 'uv', 'defect', 'anim', 'tools', 'ledger'];
 export const R_TAB_SPECS = [
   { key: 'refs', testid: 'vw-refimg-tab-refs', panel: 'refViewRefs', label: '参考图' },
   { key: 'new',  testid: 'vw-refimg-tab-new',  panel: 'refViewNew',  label: '新建资产' },
@@ -42,6 +42,7 @@ export const PAGE_META = {
   anim: [null, '动作验收', '动画段 · 逐帧最坏形变', []],
   uv: [null, 'UV 与贴图', 'UV 检查（3D+读数）→ 阶段概览（准入）→ S5 贴图；拆分件跳过 UV 直接贴图', UV_TAB_SPECS],
   ledger: [null, '资产与读数台账', '全库状态 · 进门分析 · 读数来源 · 锐评台账', []],
+  tools: [null, '工具清单', '全部脚本 · 能力域 / 在用状态 / 用途，数据取自 docs/016 生成块', []],
 };
 
 /* 形变页三个 tab 的键、按钮、容器，一处声明。 */

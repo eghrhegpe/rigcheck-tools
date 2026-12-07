@@ -9,6 +9,7 @@ import { createStage } from './js/stage3d.js';
 import { createViewportController } from './js/viewport.js';
 import { createAnimPane } from './js/anim.js';
 import { createHomePane } from './js/home.js';
+import { renderTools } from './js/tools.js';
 import { createRefImgPane } from './js/refimg.js';
 import { createDataLoader } from './js/data_loader.js';
 import { createPageTabHost } from './js/page_tabs.js';
@@ -888,7 +889,8 @@ function renderStepper() {
     : '';
 }
 const TABFN = { overview: () => renderHome(), refimg: () => renderRefImg(), variant: () => renderVariant(),
-  anim: () => renderAnim(), uv: () => { renderUVPane(); renderTexturePane(); } };
+  anim: () => renderAnim(), uv: () => { renderUVPane(); renderTexturePane(); },
+  tools: () => renderTools() };
 document.querySelectorAll('#rail button[data-tab]').forEach(b => b.onclick = () => {
   const t = b.dataset.tab;
   if (b.dataset.locktip) { toast('⛔ ' + b.dataset.locktip); return; }
