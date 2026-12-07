@@ -2631,7 +2631,7 @@ class TestStatePrimitives(unittest.TestCase):
 
     def test_manifest_schema_only_on_full_build_not_surgical(self):
         import manifest
-        self.assertEqual(manifest.ASSET_SCHEMA, 1)
+        self.assertEqual(manifest.ASSET_SCHEMA, 2)   # docs/1126：新增顶层 selfcheck 块
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "asset.json")
             Path(p).write_text('{\n  "asset": "x",\n  "files": {}\n}\n', encoding="utf-8")

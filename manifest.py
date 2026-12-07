@@ -22,7 +22,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import resolve, atomic_write_text, probe_failed_poses, probe_caliber  # noqa: E402  （读数路径读侧对偶 + 原子写，docs/217 / R43-F3）
 
 # asset.json 形态版本（R43-F3）：缺省=0（R43 前的老件）。改结构时 bump 并在读侧做迁移。
-ASSET_SCHEMA = 1
+ASSET_SCHEMA = 2
+# 逐版本迁移（docs/1126 §九）：读侧必须按 v(n)→v(n+1) 逐级推进，禁止跳步；迁移块只标 not_run，不伪造 pass。
+_MIGRATIONS = {}   # 由 _migrate_1_to_2 在下方注册
 
 
 def _die(msg):
@@ -53,7 +55,13 @@ _REQUIRED_TOP = {
     "files": dict, "bind": str, "known_limits": list,
     "geometry": dict, "rig": dict, "checks": dict, "status": str, "refs": dict,
 }
-_OPTIONAL_TOP = {"reasons": list, "schema": int}
+_OPTIONAL_TOP = {"reasons": list, "schema": int, "selfcheck": dict, "selfcheck_history": list}
+
+# 自洽块形状（docs/1126 §三）：status 三态，tag 区分 native/migrated 的 not_run
+_SC_LEVELS = {"pass", "warn", "fail", "untested", "na"}
+_SC_STATUS = {"complete", "incomplete", "not_run"}
+_SC_OVERALL = {"pass", "warn", "fail", "untested"}
+_SC_GATE = {"hard", "soft", "pass", "not_run"}
 _FILE_STR = ("blend", "glb", "vrm", "gen_fbx", "gen_obj", "gen_outfit", "gen_version",
              "primary_outfit", "stage", "stage_gen", "vrm_spring", "deliverable_lost",
              "blend_sha", "glb_sha", "vrm_sha", "vrm_spring_sha", "sha_src", "sha_stamped")
@@ -149,6 +157,14 @@ def validate_ledger(doc, path: str = "<doc>", require_full: bool = True):
             errs.append(f"{path}.refs.character_art: 期望 str")
         if "outfits" in refs and not isinstance(refs["outfits"], dict):
             errs.append(f"{path}.refs.outfits: 期望 dict")
+
+    if "selfcheck" in doc:
+        _selfcheck_shape(doc["selfcheck"], f"{path}.selfcheck", errs, warns)
+    outfits = (doc.get("files") or {}).get("outfits") if isinstance(doc.get("files"), dict) else None
+    if isinstance(outfits, dict):
+        for name, sub in outfits.items():
+            if isinstance(sub, dict) and "selfcheck" in sub:
+                _selfcheck_shape(sub["selfcheck"], f"{path}.files.outfits.{name}.selfcheck", errs, warns)
     return errs, warns
 
 
@@ -185,6 +201,127 @@ def _enforce_contract(doc, path: str, require_full: bool = True):
         _die(f"× asset.json 不符合字段契约，未落盘（{path}）：\n"
              + "\n".join("  - " + e for e in errs)
              + "\n  口径见 manifest.py `validate_ledger`；存量账问题先修账再补写。")
+
+
+def _selfcheck_shape(block, path, errs, warns):
+    """自洽块形状（schema 1）。只校形状与枚举，不校数值。"""
+    if not isinstance(block, dict):
+        errs.append(f"{path}: 期望 dict")
+        return
+    if not isinstance(block.get("status"), str) or block.get("status") not in _SC_STATUS:
+        errs.append(f"{path}.status: 期望 {'/'.join(sorted(_SC_STATUS))}，实际 {block.get('status')!r}")
+    if "overall" in block and block["overall"] not in _SC_OVERALL:
+        errs.append(f"{path}.overall: 未知取值 {block['overall']!r}")
+    if "gate" in block and block["gate"] not in _SC_GATE:
+        errs.append(f"{path}.gate: 未知取值 {block['gate']!r}")
+    if "tag" in block and block["tag"] not in ("native_not_run", "migrated_not_run"):
+        errs.append(f"{path}.tag: 未知取值 {block['tag']!r}（只认 native_not_run / migrated_not_run）")
+    if block.get("status") == "not_run" and not block.get("tag"):
+        errs.append(f"{path}: not_run 必须带 tag（native_not_run / migrated_not_run），否则分不清来源")
+    for k, typ in (("schema", int), ("digest", str), ("migrated_from", int),
+                   ("chronic_warn", bool), ("warn_streak", dict), ("images", dict),
+                   ("views", list), ("checks", list), ("semantic_check", type(None))):
+        if k in block and not isinstance(block[k], typ):
+            errs.append(f"{path}.{k}: 期望 {getattr(typ, '__name__', 'null')}")
+    checks = block.get("checks")
+    if isinstance(checks, list):
+        for i, c in enumerate(checks):
+            if not isinstance(c, dict):
+                errs.append(f"{path}.checks[{i}]: 期望 dict")
+                continue
+            if c.get("level") not in _SC_LEVELS:
+                errs.append(f"{path}.checks[{i}].level: 未知取值 {c.get('level')!r}")
+            if not isinstance(c.get("values", {}), dict):
+                errs.append(f"{path}.checks[{i}].values: 期望 dict（几何读数）")
+
+
+def _migrate_0_to_1(doc):
+    """schema 0（R43 前没有 schema 键）→ 1：只盖章，不动结构。"""
+    doc["schema"] = 1
+
+
+def _migrate_1_to_2(doc):
+    """schema 1 → 2：补 selfcheck 块，只标 not_run（不伪造读数）。"""
+    if not isinstance(doc.get("selfcheck"), dict):
+        doc["selfcheck"] = {"schema": 1, "status": "not_run", "tag": "migrated_not_run",
+                            "migrated_from": 1, "checks": [],
+                            "semantic_check": None,
+                            "semantic_reason": "not implemented（VLM rubric 未建）"}
+    doc["schema"] = 2
+
+
+_MIGRATIONS[0] = _migrate_0_to_1
+_MIGRATIONS[1] = _migrate_1_to_2
+
+
+def migrate_doc(doc, path=""):
+    """按 ASSET_SCHEMA 逐版本推进；缺迁移函数就硬失败，不许静默半迁移。"""
+    origin = int(doc.get("schema") or 0)
+    v = origin
+    while v < ASSET_SCHEMA:
+        fn = _MIGRATIONS.get(v)
+        if fn is None:
+            _die(f"{path}：schema {v} → {v + 1} 没有迁移函数，拒绝落盘（docs/1126 §九）")
+        fn(doc)
+        v += 1
+    sc = doc.get("selfcheck")
+    if origin < ASSET_SCHEMA and isinstance(sc, dict) and sc.get("tag") == "migrated_not_run":
+        sc["migrated_from"] = origin
+    return doc
+
+
+def selfcheck_block(rep, prev=None, tag=None, now=None):
+    """自洽报告 → asset.json 的 selfcheck 块（含 chronic 连续 warn 计数，按资产独立存放）。"""
+    now = now or datetime.now().astimezone().isoformat(timespec="seconds")
+    if not isinstance(rep, dict):
+        return {"schema": 1, "status": "not_run", "tag": tag or "native_not_run",
+                "checks": [], "semantic_check": None,
+                "semantic_reason": "not implemented（VLM rubric 未建）"}
+    checks = []
+    for c in rep.get("checks") or []:
+        if not isinstance(c, dict):
+            continue
+        checks.append({"id": c.get("id"), "level": c.get("level"), "msg": c.get("msg"),
+                       "values": c.get("values") or {},
+                       "escalate_under_strict": bool(c.get("escalate_under_strict"))})
+    prev_streak = (prev or {}).get("warn_streak") if isinstance(prev, dict) else {}
+    streak = {}
+    for c in checks:
+        if c["level"] == "warn":
+            streak[c["id"]] = int((prev_streak or {}).get(c["id"], 0)) + 1   # 断一次不进 streak = 清零
+    return {
+        "schema": int(rep.get("schema") or 1),
+        "generated": rep.get("generated") or now,
+        "tool_rev": rep.get("tool_rev") or "view_selfcheck",
+        "status": rep.get("status") or ("incomplete" if rep.get("n_untested") else "complete"),
+        "overall": rep.get("overall") or str(rep.get("verdict") or "").lower(),
+        "gate": rep.get("gate") or ("hard" if rep.get("n_fail") else "pass"),
+        "views": sorted((rep.get("images") or {}).keys()),
+        "images": rep.get("images") or {},
+        "checks": checks,
+        "digest": rep.get("digest") or "",
+        "warn_streak": streak,
+        "chronic_warn": any(n >= 3 for n in streak.values()),
+        "chronic_stale": any(n >= 6 for n in streak.values()),
+        "semantic_check": None,
+        "semantic_reason": "not implemented（VLM rubric 未建）",
+    }
+
+
+def _sc_block_for(rep, prev, tag, old_schema):
+    """组装 selfcheck 块；迁移来的块额外记 migrated_from，回填时分得清来源。"""
+    block = selfcheck_block(rep, prev=prev, tag=tag)
+    if tag == "migrated_not_run":
+        block["migrated_from"] = old_schema
+    return block
+
+
+def _sc_history(old, block, limit=10):
+    """最近 10 次自洽结论（generated/digest/overall/gate/status/views），幂等可回溯。"""
+    keep = list(old or [])
+    keep.append({k: block.get(k) for k in ("generated", "digest", "overall", "gate",
+                                           "status", "views", "chronic_warn")})
+    return keep[-limit:]
 
 
 def load(p):
@@ -230,7 +367,7 @@ def _rewrite_preserving(path, mutate):
     """
     with open(path, encoding="utf-8", newline="") as f:
         raw = f.read()
-    doc = json.loads(raw)
+    doc = json.loads(raw)   # 外科式补写保持最小 diff：不在这里迁 schema（迁移只走整份重建，见 docs/1126 §九）
     mutate(doc)
     lines = raw.splitlines()
     ind = (len(lines[1]) - len(lines[1].lstrip())) if len(lines) > 1 else 2
@@ -684,6 +821,8 @@ def _arg_parser():
     ap.add_argument("--anim", help="anim_probe.py 输出的 JSON（真实动作逐帧形变）")
     ap.add_argument("--split", help="split_gate.py --out 的 JSON（拆件形态门禁；"
                                     "落到 checks.split，deliver 的 1/5 步）")
+    ap.add_argument("--selfcheck", help="view_selfcheck 报告 JSON（<shots_dir>/selfcheck.json）；"
+                                        "缺省 = native_not_run，不冒充通过（docs/1126 §三）")
     ap.add_argument("--s3gate", help="s3gate.py --json 输出的 JSON（S3 白模总判定；"
                     "冻结进 checks.s3gate，让 S4 入口有机器证据「S3 已过」）")
     ap.add_argument("--bind", default="-",
@@ -1074,6 +1213,12 @@ def _mode_outfit(args, target_outfit, old_doc, old_files, old_outfits, primary_d
             "checks": {**(old_block.get("checks") or {}), **checks_new},
             "known_limits": limits,
         }
+        if sc_rep:
+            block["selfcheck"] = selfcheck_block(sc_rep, prev=old_block.get("selfcheck"))
+            block["selfcheck_history"] = _sc_history(old_block.get("selfcheck_history"),
+                                                    block["selfcheck"])
+        elif old_block.get("selfcheck"):
+            block["selfcheck"] = old_block["selfcheck"]   # 不合并：子块各自为政，顶层一字不动
         if geom_new:
             block["geometry"] = geom_new
         elif old_block.get("geometry"):
@@ -1154,6 +1299,7 @@ def main():
     anim = load(args.anim)
     s3g = load(args.s3gate)
     sgd = load(args.split)
+    sc_rep = load(args.selfcheck)
 
     # probe/anim 报告的必需字段护栏（R15-F9 收尾）：探针顶层字段全走 .get() 容错，
     # 探针改字段名 → 这里读出 None/0 → asset.json 静默缺块（gate 段早有 raise 护栏，这两段没有）。
@@ -1362,6 +1508,8 @@ def main():
     # vrm 指纹顺手按保留的指针重算（文件在盘上时 = 本刻冻结值），否则保留旧值。
     _kept_files = {k: v for k, v in _old_files.items()
                    if k in ("stage", "archived", "vrm", "vrm_mb", "vrm_sha", "sha_stamped")}
+    _old_schema = int((old_doc or {}).get("schema") or 0)
+    _sc_tag = None if sc_rep else ("native_not_run" if _old_schema >= 2 else "migrated_not_run")
     doc = {
         "schema": ASSET_SCHEMA,   # R43-F3：形态版本，老件缺此键视为 0
         "asset": args.asset,
@@ -1401,6 +1549,12 @@ def main():
         # 旧台账不受影响——存量资产不追认（docs/124 §五）。
         **({"generation": _parse_gen(args.gen, args.gen_variant)}
            if (args.gen or args.gen_variant) else {}),
+        # 闸门报告（docs/1126）：缺报告 = native_not_run，不伪造 pass；历史留最近 10 次
+        "selfcheck": _sc_block_for(sc_rep, old_doc.get("selfcheck"), _sc_tag, _old_schema),
+        **({"selfcheck_history": _sc_history(old_doc.get("selfcheck_history"),
+                                            _sc_block_for(sc_rep, old_doc.get("selfcheck"),
+                                                          _sc_tag, _old_schema))}
+           if sc_rep else {}),
     }
     checks_new = {}
 
