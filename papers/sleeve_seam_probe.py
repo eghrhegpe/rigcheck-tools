@@ -34,13 +34,17 @@ import numpy as np
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, seg_dist  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
+import seam_core as SC  # noqa: E402  （口径唯一实现）
 import shotlib as S  # noqa: E402
 
 ensure_utf8_stdio()
 OPT = parse_kv_argv()
+ALL = OPT.get("all", "0") != "0"
+MINV = int(OPT.get("min-verts", 100))
 PARTS = [x.strip() for x in OPT.get("parts", OPT.get("part", "coat_01")).split(",") if x.strip()]
 R_MM = float(OPT.get("r-mm", 50))
+POSE = OPT.get("pose", "rest").lower()      # rest|tpose：A 姿件在 rest 上算 C 口径会切到裙摆
 OUT = OPT.get("out", "/tmp/sleeve_seam.json")
 TOP = int(OPT.get("top", 8))
 
@@ -94,55 +98,40 @@ def uv_islands(ob):
     return len({find(i) for i in range(len(key))})
 
 
+def tpose(arm):
+    """把臂链摆成 T（只为分类取坐标）；返回前先 clear basis。"""
+    S.clear_basis(arm)
+    S.mute_all(arm)
+    for side, sgn in (("L", 1.0), ("R", -1.0)):
+        for b in ("upper_arm.%s", "forearm.%s", "hand.%s"):
+            S.aim_world(arm, "DEF-" + b % side, Vector((sgn, 0.0, 0.0)))
+    bpy.context.view_layer.update()
+
+
 def measure(ob, arm, bones, R_MM):
     me = ob.data
     n = len(me.vertices)
-    co = np.empty(n * 3, dtype=np.float64)
-    me.vertices.foreach_get("co", co)
-    co = co.reshape(n, 3)
-    mw = np.array(ob.matrix_world, dtype=np.float64)
-    W = co @ mw[:3, :3].T + mw[:3, 3]
-
-    dmin = np.full(n, np.inf)
-    for _, (h, t) in bones.items():
-        dmin = np.minimum(dmin, seg_dist(W, np.array(h), np.array(t)))
-    cA = dmin < (R_MM / 1000.0)
-
-    sh = [v for k, v in bones.items() if k.startswith("DEF-shoulder")]
-    if sh:
-        xs = np.array([0.5 * (np.array(h)[0] + np.array(t)[0]) for h, t in sh])
-        x0 = float(np.mean(np.abs(xs))) * 0.6
+    if POSE == "tpose":
+        W = S.points_each([ob], None)[0]      # 求值后（含权重形变）的世界坐标
     else:
-        x0 = 0.0
-    cB = np.abs(W[:, 0]) > abs(x0)
+        co = np.empty(n * 3, dtype=np.float64)
+        me.vertices.foreach_get("co", co)
+        co = co.reshape(n, 3)
+        mw = np.array(ob.matrix_world, dtype=np.float64)
+        W = co @ mw[:3, :3].T + mw[:3, 3]
 
-    fa = [v for k, v in bones.items() if k.startswith("DEF-forearm.L")]
-    if fa:
-        h, t = fa[0]
-        ax = (np.array(t) - np.array(h))
-        ax = ax / max(1e-9, np.linalg.norm(ax))
-        axR = ax * np.array([-1.0, 1.0, 1.0])
-        proj = np.maximum((W - np.array(h)) @ ax, (W - np.array(h)) @ axR)
-        cC = proj > 0.0
-    else:
-        cC = np.zeros(n, dtype=bool)
+    cA = SC.mask_dist(W, bones, R_MM)
+    cB = SC.mask_shoulder(W, bones)
+    cC = SC.mask_elbow(W, bones)
 
     edges = np.empty(len(me.edges) * 2, dtype=np.int64)
     me.edges.foreach_get("vertices", edges)
     edges = edges.reshape(-1, 2)
 
-    def seam(mask):
-        cross = mask[edges[:, 0]] != mask[edges[:, 1]]
-        if not cross.any():
-            return 0, 0.0
-        e = edges[cross]
-        L = np.linalg.norm(W[e[:, 0]] - W[e[:, 1]], axis=1) * 1000.0
-        return int(cross.sum()), float(L.sum())
-
     out = {"tool_rev": 1, "part": ob.name, "verts": n, "uv_islands": uv_islands(ob),
-           "r_mm": R_MM, "arm_bones": len(bones), "criteria": {}, "verdict": "OK"}
+           "r_mm": R_MM, "pose": POSE, "arm_bones": len(bones), "criteria": {}, "verdict": "OK"}
     for tag, mask in (("A_dist_band", cA), ("B_shoulder_plane", cB), ("C_elbow_axis", cC)):
-        ne, mm = seam(mask)
+        ne, mm = SC.seam_stats(mask, edges, W)
         out["criteria"][tag] = {"share_sleeve": round(float(mask.mean()) * 100.0, 1),
                                 "verts_sleeve": int(mask.sum()),
                                 "cross_edges": ne, "seam_mm": round(mm, 1)}
@@ -155,6 +144,10 @@ def main(argv=None) -> int:
         print("NO_ARMATURE")
         return 2
     bones = arm_bones(arm)
+    if POSE == "tpose":
+        tpose(arm)
+    if ALL:                              # 全件扫：只取有绑定、够大的件，报告里按占比排序
+        PARTS[:] = [o.name for o in S.skinned(arm, MINV)]
     base, ext = os.path.splitext(OUT)
     if not ext:
         base, ext = OUT, ".json"
@@ -176,6 +169,24 @@ def main(argv=None) -> int:
                   % (k, v["share_sleeve"], v["cross_edges"], v["seam_mm"]))
         print("OUT %s" % fp)
         ok += 1
+    if len(PARTS) > 1:                   # 表：按 C 口径袖占比排序，给筛件用
+        rows = []
+        for part in PARTS:
+            fp = "%s/%s%s" % (base, part, ext)
+            if not os.path.exists(fp):
+                continue
+            d = json.load(open(fp, encoding="utf-8"))
+            c = d["criteria"]["C_elbow_axis"]
+            rows.append((c["share_sleeve"], part, d["verts"], d["uv_islands"],
+                         c["cross_edges"], c["seam_mm"]))
+        rows.sort(key=lambda r: -r[0])
+        cells = ["%5.1f%% %-18s n=%-5d uv=%-2d seam=%7.1fmm" % (r[0], r[1], r[2], r[3], r[5])
+                 for r in rows]
+        print("CANDIDATES (C 口径袖占比 25–55% 且 uv=1)：")
+        for c in cells:
+            print("  " + c)
+        cand = [r[1] for r in rows if 25.0 <= r[0] <= 55.0 and r[3] == 1]
+        print("HIT %d / %d：%s" % (len(cand), len(rows), ", ".join(cand) or "-"))
     return 0 if ok else 2
 
 
