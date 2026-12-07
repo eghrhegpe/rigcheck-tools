@@ -23,7 +23,10 @@
   G6 deform_live 动作抽检：两根臂骨 × 5 格，按件分 skin/hair/cloth 取 p99.9 边长比，
                  超 RIG_PARAMS 的 ACCEPT_STRETCH_* 就 FAIL。**这一道专治「绑上了但绑错了」**。
 
-G1/G2/G3/G6 FAIL → 退出码 1（上游 `bind_flow` 直接落 FAIL 判词）；G4/G5 只 WARN。
+  G8 clip_motion 真实 clip 逐件参与度（2026-12-07 加）：每件位移 vs 它主导骨末端弧长，
+                一件跟不上就 FAIL；全部骨都没动就 SKIP（NO_MOTION，别静默通过）。
+
+G1/G2/G3/G6/G8 FAIL → 退出码 1（上游 `bind_flow` 直接落 FAIL 判词）；G4/G5 只 WARN。
 
 为什么加 G6（2026-12-06）：体素权重 A/B 的三个变体 G2 全部 100%、G3/G4 全 OK，
 动作下却 skin 16.99× / hair 23.57×。**现有闸只能证伪「没绑」，证不了「绑对了」**——
@@ -44,7 +47,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
 import rig_profile as rp  # noqa: E402  （G6 的阈值与 bind_audit/pose_sweep 同源，不另立一套）
 
-GATE_REV = 3
+GATE_REV = 4
 DEFAULT_PROBES = ("DEF-upper_arm.L", "DEF-upper_arm.R",
                   "DEF-forearm.L", "DEF-forearm.R",
                   "DEF-thigh.L", "DEF-thigh.R",
@@ -133,6 +136,51 @@ def _eval_pts(objs, dg):
         out.append(P)
         e.to_mesh_clear()
     return out
+
+
+def _clip_rows(arm, meshes, act, step=8):
+    """一段 clip 里逐件的 (位移, 主导骨末端弧长)。bpy 侧，判词在 clip_util。"""
+    import riglib
+    ad, slot = riglib.bind_action(arm, act)
+    if getattr(act, "slots", None) and slot is None:
+        return None, "没有属于 %s 的 slot" % arm.name
+    f0, f1 = int(act.frame_range[0]), int(act.frame_range[1])
+    frames = list(range(f0, max(f1, f0 + 1) + 1, max(1, step)))
+    dg = bpy.context.evaluated_depsgraph_get()
+    rest = {}
+    for m in meshes:
+        rest[m.name] = _eval_pts([m], dg)[0]
+    tips, doms = {}, {}
+    for m in meshes:
+        tot = {}
+        for v in m.data.vertices:
+            for g in v.groups:
+                nm = m.vertex_groups[g.group].name
+                tot[nm] = tot.get(nm, 0.0) + g.weight
+        doms[m.name] = max(tot, key=tot.get) if tot else ""
+    rows = []
+    for m in meshes:
+        mx = 0.0
+        for f in frames:
+            bpy.context.scene.frame_set(f)
+            bpy.context.view_layer.update()
+            dg = bpy.context.evaluated_depsgraph_get()
+            p = _eval_pts([m], dg)[0]
+            mx = max(mx, float(np.linalg.norm(p - rest[m.name], axis=1).max()))
+        rows.append((m.name, mx, doms[m.name]))
+    travel = {}
+    for f in frames:
+        bpy.context.scene.frame_set(f)
+        bpy.context.view_layer.update()
+        for b in arm.pose.bones:
+            travel.setdefault(b.name, []).append((arm.matrix_world @ b.tail).copy())
+    out = []
+    for name, mx, dom in rows:
+        pts = travel.get(dom) or []
+        tv = max((p - pts[0]).length for p in pts) if pts else 0.0
+        out.append({"part": name, "move_mm": mx * 1000.0, "bone_mm": tv * 1000.0, "dom": dom,
+                    "n": next(len(m.data.vertices) for m in meshes if m.name == name)})
+    return out, ""
 
 
 def _ug(ob, i):
@@ -317,7 +365,45 @@ def main(argv=None) -> int:
                               ("｜" + pen["reason"]) if pen.get("reason") else ""))
         ps._clear(arm)
 
-    fail = fail_codes((("G1", g1), ("G2", g2), ("G3", g3), ("G6", g6), ("G7", g7)))
+    # G8 真实动作参与度（2026-12-07 加）：前面几道全是合成姿势，没一条问过
+    # 「这段真动画里，这件跟没跟上自己那根骨」。判词在 clip_util（单测钉住 NO_MOTION/DEAD 边界）。
+    do_clip = str(o.get("clip-check", "1")) not in ("0", "false", "no")
+    g8, clip_info = "SKIP", {}
+    if do_clip:
+        import clip_util as cu
+        picks = [a.strip() for a in str(o.get("clip-pick", "")).split(",") if a.strip()]
+        acts = bpy.data.actions
+        if picks:
+            acts = [a for a in acts if a.name in picks]
+        else:   # 默认只挑两段：走路优先，再挑一段非 idle
+            acts = ([a for a in bpy.data.actions if "walk" in a.name][:1]
+                    or []) + [a for a in bpy.data.actions if "walk" not in a.name][:1]
+        rows8, used, reasons = [], [], []
+        for act in acts[:int(o.get("clip-max", 2))]:
+            rows, why = _clip_rows(arm, meshes, act, int(o.get("clip-step", 8)))
+            if rows is None:
+                reasons.append("%s：%s" % (act.name, why))
+                continue
+            used.append(act.name)
+            rows8 += rows
+        if used:
+            g8, clip_info = cu.clip_verdict(
+                rows8, float(o.get("clip-dead", 0.20)), float(o.get("clip-wild", 2.0)),
+                float(o.get("clip-min-bone-mm", 20.0)))
+            clip_info["clips"] = used
+            if clip_info.get("dead"):
+                clip_info["worst"] = cu.worst_line(clip_info["dead"][0])
+        else:
+            clip_info = {"reason": "；".join(reasons) or "文件里没有可绑到该骨架的 action"}
+        print("GATE G8 clip_motion %s｜clips %s｜%s%s"
+              % (g8, ",".join(used) or "-",
+                 clip_info.get("reason") or "DEAD %d｜SUSPECT %d｜%s"
+                 % (len(clip_info.get("dead", [])), len(clip_info.get("big_suspect", [])),
+                    clip_info.get("worst", "")),
+                 ("｜WILD %d" % len(clip_info["wild"])) if clip_info.get("wild") else ""))
+        bpy.context.scene.frame_set(bpy.context.scene.frame_current)
+
+    fail = fail_codes((("G1", g1), ("G2", g2), ("G3", g3), ("G6", g6), ("G7", g7), ("G8", g8)))
     warns = [w for w, v in (("G4", g4), ("G5", "WARN" if g5 else "OK")) if v != "OK"]
     print("GATE verdict %s%s" % ("FAIL " + " ".join(fail) if fail else "OK",
                                  "" if not warns else "（%s WARN）" % "/".join(warns)))
@@ -338,6 +424,14 @@ def main(argv=None) -> int:
                       "top": [[k, round(v, 2)] for k, v in top]},
                "g5": {"verdict": "WARN" if g5 else "OK", "height_m": round(height, 4),
                       "bones": [[n, round(r, 3)] for n, r in g5]},
+               "g8": {"verdict": g8,
+                      "clips": clip_info.get("clips", []),
+                      "dead": [{"part": r["part"], "move_mm": round(r["move_mm"], 1),
+                                "bone_mm": round(r["bone_mm"], 1)} for r in clip_info.get("dead", [])],
+                      "big_suspect": [{"part": r["part"], "move_mm": round(r["move_mm"], 1),
+                                       "bone_mm": round(r["bone_mm"], 1), "dom": r.get("dom")}
+                                      for r in clip_info.get("big_suspect", [])],
+                      "reason": clip_info.get("reason")},
                "g6": {"verdict": g6,
                       "worst": {c: (None if not worst6.get(c) else
                                     {"p999": round(worst6[c]["p999"], 3),

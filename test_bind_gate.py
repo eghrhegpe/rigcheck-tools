@@ -59,7 +59,7 @@ check("默认阈值写死", (bg.DEFAULT_PROBES[0] == "DEF-upper_arm.L"
 
 # ── G6 动作抽检（2026-12-06）：闸门里必须有一道问「动起来对不对」 ──
 _src = (HERE / "bind_gate.py").read_text(encoding="utf-8") if "HERE" in dir() else ""
-check("GATE_REV 升到 3（G6 + G7）", "GATE_REV = 3" in _src, "版本没随新闸变化")
+check("GATE_REV 升到 4（G6 + G7 + G8）", "GATE_REV = 4" in _src, "版本没随新闸变化")
 check("G6 阈值取自 rig_profile（不另立一套）",
       "rp.ACCEPT_STRETCH_SKIN" in _src and "rp.ACCEPT_STRETCH_HAIR" in _src
       and "rp.ACCEPT_STRETCH_CLOTH" in _src)
@@ -78,7 +78,7 @@ check("G6 可关（流水线提速）", '"deform-check"' in _src)
 
 # ── G7 穿透（2026-12-07）：补 G6 的盲区「整件搬错」，但前提必须先查 ──
 _pu = (HERE / "penetration_util.py").read_text(encoding="utf-8") if "HERE" in dir() else ""
-check("GATE_REV 升到 3（多了 G7）", "GATE_REV = 3" in _src)
+check("GATE_REV 升到 4（G8 真实动作参与度）", "GATE_REV = 4" in _src)
 check("G7 阈值默认 3 对（hair 类变号）", '"pen-hair-max", 3' in _src)
 check("G7 计入 FAIL 汇总", '("G7", g7)' in _src)
 check("G7 可关", '"pen-check"' in _src)
