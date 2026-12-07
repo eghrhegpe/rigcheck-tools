@@ -66,6 +66,13 @@ check("G6 阈值取自 rig_profile（不另立一套）",
 check("G6 用 p99.9 判词（不看单边最大值）", "ps.verdict(rows6, lim6)" in _src)
 check("G6 扫完清姿势", "ps._clear(arm)" in _src)
 check("G6 进 FAIL 汇总", '("G6", g6)' in _src)
+check("汇总按前缀匹配（G6 返回 FAIL SKIN+CLOTH，等值比较会漏）",
+      "def fail_codes(" in _src and 'startswith("FAIL")' in _src)
+_bg = __import__("importlib").import_module("bind_gate") if "HERE" in dir() else None
+if _bg:
+    check("fail_codes：FAIL SKIN+CLOTH 进汇总", _bg.fail_codes((("G6", "FAIL SKIN+CLOTH"),)) == ["G6"])
+    check("fail_codes：SKIP/OK 不进汇总",
+          _bg.fail_codes((("G7", "SKIP"), ("G1", "OK"))) == [])
 check("G6 可关（流水线提速）", '"deform-check"' in _src)
 
 

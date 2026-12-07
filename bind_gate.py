@@ -53,6 +53,16 @@ DEFAULT_PROBES = ("DEF-upper_arm.L", "DEF-upper_arm.R",
 
 
 # ── 纯判据（无 bpy，单测钉住） ───────────────────────────────────────────────
+def fail_codes(pairs):
+    """[(代号, 判词)] → 进汇总的代号。按**前缀**匹配，不按等值。
+
+    2026-12-07 实测踩坑：`pose_sweep.verdict` 对 G6 返回的是 `"FAIL SKIN+CLOTH"`
+    （带越线类别），而汇总处写的是 `v == "FAIL"` —— 于是 **G6 从来没进过判词**：
+    芦花的 coat 被刚性挂到头骨、G6 打印 `FAIL SKIN+CLOTH`，最终判词却是 `OK`。
+    """
+    return [g for g, v in pairs if str(v).startswith("FAIL")]
+
+
 def share_verdict(max_share, limit):
     return "FAIL" if max_share > limit else "OK"
 
@@ -307,8 +317,7 @@ def main(argv=None) -> int:
                               ("｜" + pen["reason"]) if pen.get("reason") else ""))
         ps._clear(arm)
 
-    fail = [g for g, v in (("G1", g1), ("G2", g2), ("G3", g3), ("G6", g6), ("G7", g7))
-            if v == "FAIL"]
+    fail = fail_codes((("G1", g1), ("G2", g2), ("G3", g3), ("G6", g6), ("G7", g7)))
     warns = [w for w, v in (("G4", g4), ("G5", "WARN" if g5 else "OK")) if v != "OK"]
     print("GATE verdict %s%s" % ("FAIL " + " ".join(fail) if fail else "OK",
                                  "" if not warns else "（%s WARN）" % "/".join(warns)))
