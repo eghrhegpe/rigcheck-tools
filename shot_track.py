@@ -13,7 +13,9 @@
 - 按文件名配对（`<stem>_front/back/side.png` 同源同 tag 才同名）；
 - 跳过 `*_grid.png`（拼图）与 `*_facing.json` 之类非 PNG；
 - 只有本次有、上次没有的图记进 `missing`，不硬凑；
-- 热图默认落 `<new>/diff/`，文件名不变。
+- 热图默认落 `<new>/diff/`，文件名不变；`INVALID_FRAME` 不画（位移会被误读成形变）。
+- 两目录都有 `manifest.json` 时再比**输入血缘**：blend sha / 机位 / 姿势任一不同 → `输入不可比:BLEND|CAM|POSE`，
+  数值照报但标注不可比（`shot_turnaround` 现在会写清单，`shot_audit` 也读同一份）。
 
 汇总：`ok / invalid / degenerate / missing` 计数；每个 INVALID 只提示「换帧了」，
 退出码 0（报告项，不拦截图流程）；没配上任何一对退 4，提醒先确认目录。
@@ -27,6 +29,48 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import shot_diff as D  # noqa: E402
+
+
+def load_entries(dir_path):
+    """读 manifest.json → {file: entry}；没有清单返回 {}（此时不比血缘，只比像素）。"""
+    p = os.path.join(dir_path, "manifest.json")
+    if not os.path.isfile(p):
+        return {}
+    try:
+        with open(p, encoding="utf-8") as f:
+            doc = json.load(f)
+        return {e.get("file"): e for e in doc.get("entries", []) if e.get("file")}
+    except (OSError, ValueError):
+        return {}
+
+
+def _cam_key(entry):
+    cam = entry.get("cam") or {}
+    def r(x, n=4):
+        try:
+            return round(float(x), n)
+        except (TypeError, ValueError):
+            return x
+    return (r(cam.get("ortho_scale")), tuple(r(v, 3) for v in cam.get("loc") or []),
+            tuple(r(v, 3) for v in cam.get("rot") or []))
+
+
+def input_mismatch(old, new):
+    """两轮同一张图的「输入」是否可比：blend 血缘 / 机位 / 姿势。没清单的项不猜。"""
+    why = []
+    ob, nb = old.get("blend") or {}, new.get("blend") or {}
+    if ob and nb:
+        if ob.get("sha") and nb.get("sha"):
+            if ob["sha"] != nb["sha"]:
+                why.append("BLEND")
+        elif ob.get("path") != nb.get("path"):
+            why.append("BLEND")
+    if old.get("cam") and new.get("cam") and _cam_key(old) != _cam_key(new):
+        why.append("CAM")
+    if old.get("pose") is not None and new.get("pose") is not None \
+            and old.get("pose") != new.get("pose"):
+        why.append("POSE")
+    return why
 
 
 def match(new_dir, prev_dir, exclude=("_grid",)):
@@ -47,7 +91,8 @@ def match(new_dir, prev_dir, exclude=("_grid",)):
 def compare_dirs(new_dir, prev_dir, heatmap_dir=None, same_frame_px=1, over=32):
     pairs, missing = match(new_dir, prev_dir)
     hdir = heatmap_dir or os.path.join(new_dir, "diff")
-    rows, counts = [], {"ok": 0, "invalid": 0, "degenerate": 0}
+    e_old, e_new = load_entries(prev_dir), load_entries(new_dir)
+    rows, counts = [], {"ok": 0, "invalid": 0, "degenerate": 0, "invalid_input": 0}
     for name, a, b in pairs:
         rep = D.report(a, b, same_frame_px, over)
         v = rep.get("verdict")
@@ -57,7 +102,7 @@ def compare_dirs(new_dir, prev_dir, heatmap_dir=None, same_frame_px=1, over=32):
             counts["degenerate"] += 1
         else:
             counts["ok"] += 1
-        if hdir:
+        if hdir and v != "INVALID_FRAME":     # 不同帧的红图会把位移画成"形变"，不生成
             os.makedirs(hdir, exist_ok=True)
             hp = os.path.join(hdir, name)
             try:
@@ -65,7 +110,10 @@ def compare_dirs(new_dir, prev_dir, heatmap_dir=None, same_frame_px=1, over=32):
                 rep["heatmap"] = hp
             except Exception as e:            # 尺寸不符等：热图跳过，数值照报
                 rep["heatmap_error"] = str(e)
-        rows.append({"name": name, "report": rep})
+        why = input_mismatch(e_old.get(name, {}), e_new.get(name, {}))
+        if why:
+            counts["invalid_input"] += 1
+        rows.append({"name": name, "report": rep, "input_mismatch": why})
     return {"schema": "shotdiff_dir/1", "new": new_dir, "prev": prev_dir,
             "pairs": rows, "missing": missing,
             "counts": dict(counts, pairs=len(pairs), missing=len(missing))}
@@ -73,8 +121,9 @@ def compare_dirs(new_dir, prev_dir, heatmap_dir=None, same_frame_px=1, over=32):
 
 def text(res):
     c = res["counts"]
-    lines = ["SHOTDIFF %d 对（ok=%d invalid=%d degenerate=%d missing=%d）" % (
-        c["pairs"], c["ok"], c["invalid"], c["degenerate"], c["missing"])]
+    lines = ["SHOTDIFF %d 对（ok=%d invalid=%d degenerate=%d missing=%d 输入不可比=%d）" % (
+        c["pairs"], c["ok"], c["invalid"], c["degenerate"], c["missing"],
+        c.get("invalid_input", 0))]
     for row in res["pairs"]:
         rep = row["report"]
         m = rep.get("metrics") or {}
@@ -86,9 +135,11 @@ def text(res):
             tag = "未测帧"
         else:
             tag = "OK"
-        lines.append("  DIFF %-28s mean=%.3f over32=%.2f%% max=%.0f iou=%.4f [%s]" % (
+        why = row.get("input_mismatch") or []
+        lines.append("  DIFF %-28s mean=%.3f over32=%.2f%% max=%.0f iou=%.4f [%s%s]" % (
             name, m.get("global_mean_abs_diff", 0), m.get("over_ratio", 0) * 100.0,
-            m.get("max_abs_diff", 0), m.get("silhouette_iou", 0), tag))
+            m.get("max_abs_diff", 0), m.get("silhouette_iou", 0), tag,
+            (" 输入不可比:" + "/".join(why)) if why else ""))
     for f in res["missing"]:
         lines.append("  MISSING %s（上次没有，未对比）" % f)
     return "\n".join(lines)

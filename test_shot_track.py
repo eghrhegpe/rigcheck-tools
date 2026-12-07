@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """test_shot_track.py — 两目录截图的配对与汇总（系统 python + PIL，不需要 Blender）"""
+import json
 import sys
 import tempfile
 from pathlib import Path
@@ -54,12 +55,43 @@ with tempfile.TemporaryDirectory() as td:
     ok("counts ok", c["ok"] == 1, c)
     ok("counts invalid", c["invalid"] == 1, c)
     ok("counts pairs", c["pairs"] == 2, c)
-    heat = [r["report"].get("heatmap") for r in res["pairs"]]
-    ok("heatmaps written", all(h and Path(h).is_file() for h in heat), heat)
+    rows = {r["name"]: r["report"] for r in res["pairs"]}
+    h_ok = rows["m_front.png"].get("heatmap")
+    ok("heatmap written for ok pair", h_ok and Path(h_ok).is_file(), h_ok)
+    ok("no heatmap for invalid pair", "heatmap" not in rows["m_side.png"], rows["m_side.png"].get("heatmap"))
 
     t = T.text(res)
     ok("text reports invalid", "INVALID_FRAME" in t, t)
     ok("text lists missing", "MISSING extra.png" in t, t)
+
+    # 清单血缘：同一份 blend/机位/姿势 → 输入可比；改机位 → CAM 不可比
+    def man(path, cam_z=1.0, sha="aa"):
+        doc = {"entries": [
+            {"file": "m_front.png", "blend": {"path": "/x.blend", "sha": sha},
+             "cam": {"ortho_scale": 1.0, "loc": [0.0, 0.0, cam_z], "rot": [0.0, 0.0, 0.0]},
+             "pose": "as-saved"},
+            {"file": "m_side.png", "blend": {"path": "/x.blend", "sha": sha},
+             "cam": {"ortho_scale": 1.0, "loc": [0.0, 0.0, 1.0], "rot": [0.0, 0.0, 0.0]},
+             "pose": "as-saved"},
+        ]}
+        (path / "manifest.json").write_text(json.dumps(doc), encoding="utf-8")
+
+    man(prev)
+    man(new)
+    res3 = T.compare_dirs(str(new), str(prev))
+    ok("same provenance", res3["counts"]["invalid_input"] == 0, res3["counts"])
+
+    man(new, cam_z=1.1)
+    res4 = T.compare_dirs(str(new), str(prev))
+    ok("cam mismatch counted", res4["counts"]["invalid_input"] == 1, res4["counts"])
+    row = [r for r in res4["pairs"] if r["name"] == "m_front.png"][0]
+    ok("cam mismatch flagged", row["input_mismatch"] == ["CAM"], row)
+    ok("cam mismatch in text", "输入不可比:CAM" in T.text(res4), T.text(res4))
+
+    man(new, sha="bb")
+    res5 = T.compare_dirs(str(new), str(prev))
+    row = [r for r in res5["pairs"] if r["name"] == "m_front.png"][0]
+    ok("blend mismatch flagged", row["input_mismatch"] == ["BLEND"], row)
 
     empty = td / "empty"
     empty.mkdir()

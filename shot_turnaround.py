@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import facing as facing_mod          # noqa: E402  本地模块：正面轴判据
 import obj_facing                     # noqa: E402  无骨架白模的几何朝向判据
 import render_common                  # noqa: E402  渲染口径单源（带材质/相机）
+import shotlib as S                   # noqa: E402  出图清单（manifest：blend/机位/姿势）
 from rigcheck_util import argv_after_ddash  # noqa: E402
 
 
@@ -192,6 +193,13 @@ def main():
                   f"cam={scene.camera.name if scene.camera else None} engine={scene.render.engine}")
         tags.append(path)
         print("SHOT " + path)
+        try:
+            S.stamp(a.outdir, [path], "shot_turnaround", 3,
+                    blend=(a.blend or None), cam=cam, view=tag, pose="as-saved",
+                    res=(a.size, a.size),
+                    extra={"source": srcs[0], "front_dir": list(front_dir)})
+        except Exception as e:
+            print("STAMP_ERROR %s（清单缺失，shot_audit 会判来历不明）" % e)
 
     # 三联拼图
     planes = []
@@ -200,14 +208,23 @@ def main():
         buf = np.empty(img.size[0] * img.size[1] * 4, dtype=np.float32)
         img.pixels.foreach_get(buf)
         planes.append(buf.reshape(img.size[1], img.size[0], 4))
+    grid_path = None
     if len(planes) == 3 and len({p.shape for p in planes}) == 1:
         grid = np.concatenate(planes, axis=1)
         out = bpy.data.images.new(f"{stem}_grid", grid.shape[1], grid.shape[0], alpha=False)
         out.pixels.foreach_set(grid.reshape(-1))
-        out.filepath_raw = os.path.join(a.outdir, f"{stem}_grid.png")
+        grid_path = os.path.join(a.outdir, f"{stem}_grid.png")
+        out.filepath_raw = grid_path
         out.file_format = "PNG"
         out.save()
         print("SHOT " + out.filepath_raw)
+    if grid_path:
+        try:
+            S.stamp(a.outdir, [grid_path], "shot_turnaround", 3,
+                    blend=(a.blend or None), cam=None, view="grid(front|side|back)",
+                    pose="as-saved", res=(a.size, a.size), extra={"grid": True})
+        except Exception as e:
+            print("STAMP_ERROR %s" % e)
     print(f"SHOTS_DONE {a.outdir}")
     return 0
 
