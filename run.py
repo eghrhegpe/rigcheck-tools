@@ -1938,8 +1938,12 @@ def _run_viewer_js_syntax() -> int:
     为什么非要模块目标：`node --check defect_viewer/app.js` 按 CommonJS 解析，**ES module 的
     顶层重复绑定不会报错**——而那一类坏正好是「整站空白、界面无报错」：import 进来的名字与
     本文件顶层同名函数并存时，模块实例化直接中断（2026-12-01 实测：cache.js 导出的 `loadJson`
-    撞上 app.js:55 的顶层 `loadJson(url)`，变体页/UV/分件/参考图全空，tab_insights 从 5/5 掉到 0/5）。
-    做法是把源码复制成 `.mjs` 再 check，不碰工作区里的原文件。
+    撞上 app.js:55 的顶层 `loadJson`，变体页/UV/分件/参考图全空，tab_insights 从 5/5 掉到 0/5）。
+
+    2026-12-07：原来每个文件起一次 `node --check`（35 次进程 ≈1.6s）。改成**一次 node 调用**，
+    用 `vm.SourceTextModule` 逐份编译（只编译不执行、不 link，缺模块与顶层 await 都不会误红）。
+    判定等价已做负例验证：顶层重复绑定 / 语法错 / 同文件同名函数 三例两种方式都报红，
+    缺模块与顶层 await 两种都放行。
     """
     node = shutil.which("node") or shutil.which("node.exe")
     d = HERE / "defect_viewer"
@@ -1952,16 +1956,44 @@ def _run_viewer_js_syntax() -> int:
     if node is None:
         print("[SKIP] 本机无 node，跳过 ESM 语法校验（改动前后请手工按 .mjs 目标 check）")
         return 0
+
+    script = """
+import fs from "node:fs";
+import vm from "node:vm";
+const files = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+const out = [];
+for (const f of files) {
+  try { new vm.SourceTextModule(fs.readFileSync(f, "utf8"), { identifier: f }); out.push([f, null]); }
+  catch (e) { out.push([f, (e.name || "Error") + ": " + (e.message || "")]); }
+}
+console.log(JSON.stringify(out));
+"""
     bad = []
     with tempfile.TemporaryDirectory() as td:
+        sp = Path(td) / "esm_check.mjs"
+        pp = Path(td) / "files.json"
+        sp.write_text(script, encoding="utf-8")
+        pp.write_text(json.dumps([str(p) for p in files]), encoding="utf-8")
+        r = subprocess.run([node, "--experimental-vm-modules", str(sp), str(pp)],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+        try:
+            rows = json.loads((r.stdout or "").strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            # 老 node 没有 vm.SourceTextModule → 退回逐文件 --check（慢但口径不变）
+            rows = []
+            for p in files:
+                tmp = Path(td) / (p.stem + ".mjs")
+                tmp.write_bytes(p.read_bytes())
+                rr = subprocess.run([node, "--check", str(tmp)],
+                                    capture_output=True, text=True, encoding="utf-8", errors="replace")
+                rows.append([str(p), None if rr.returncode == 0 else (rr.stderr or rr.stdout or "")])
+        by_file = {Path(f).resolve(): msg for f, msg in rows}
         for p in files:
-            tmp = Path(td) / (p.stem + ".mjs")
-            tmp.write_bytes(p.read_bytes())
-            r = subprocess.run([node, "--check", str(tmp)],
-                               capture_output=True, text=True, encoding="utf-8", errors="replace")
-            if r.returncode != 0:
-                head = [l for l in (r.stderr or r.stdout or "").splitlines() if l.strip()][:3]
+            msg = by_file.get(p.resolve())
+            if msg:
+                head = [l for l in str(msg).splitlines() if l.strip()][:3]
                 bad.append((p.relative_to(HERE).as_posix(), head))
+
     for name, head in bad:
         print(f"  × {name} 不是合法 ES 模块：")
         for l in head:
@@ -2051,20 +2083,26 @@ def _run_viewer_js_tests() -> int:
         print("[SKIP] 本机无 node，跳过查看器 JS 单测（手工：node defect_viewer/js/<x>.test.mjs）")
         return 0
     bad, n_pass = [], 0
-    for p in files:
+
+    def _one(p):
         try:
             r = subprocess.run([node, str(p)], capture_output=True, text=True,
                                encoding="utf-8", errors="replace", timeout=120,
                                cwd=str(HERE.parent))
+            return (p, r.returncode, (r.stdout or "") + (r.stderr or ""))
         except subprocess.TimeoutExpired:
-            bad.append((p.name, ["超时 >120s"]))
-            continue
-        out = (r.stdout or "") + (r.stderr or "")
+            return (p, 1, "超时 >120s")
+
+    # 19 个测试件各起一次 node（1.4s 里大半是启动）；并发 4 条，输出按文件名顺序收集
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        rows = list(ex.map(_one, files))
+    for p, rc, out in rows:
         # 两种收尾口径都认：match.test.mjs 的英文「N pass / M fail」与中文「N 通过 / M 失败」
         m = re.search(r"(\d+)\s*(?:通过|pass)\s*/\s*(\d+)\s*(?:失败|fail)", out)
         if m:
             n_pass += int(m.group(1))
-        if r.returncode != 0:
+        if rc != 0:
             tail = [l for l in out.splitlines() if l.strip()][-4:]
             bad.append((p.name, tail))
     for name, tail in bad:
@@ -3775,7 +3813,10 @@ def cmd_bindgate(a) -> int:
         argv += ["--json", a.json]
     for k, v in (("max-share", a.max_share), ("min-cov", a.min_cov),
                  ("min-move-mm", a.min_move_mm), ("min-moved-verts", a.min_moved_verts),
-                 ("max-owner", a.max_owner), ("probe-bones", a.probe_bones)):
+                 ("max-owner", a.max_owner), ("probe-bones", a.probe_bones),
+                 ("clip-check", a.clip_check), ("clip-pick", a.clip_pick),
+                 ("clip-step", a.clip_step), ("clip-max", a.clip_max),
+                 ("clip-dead", a.clip_dead)):
         if v is not None:
             argv += ["--" + k, str(v)]
     p = in_blender(str(blend), _script("bind_gate"), argv, verbose=a.verbose)
@@ -4152,6 +4193,12 @@ def main(argv=None) -> int:
     pg.add_argument("--min-moved-verts", dest="min_moved_verts", type=int, default=None)
     pg.add_argument("--max-owner", dest="max_owner", type=float, default=None)
     pg.add_argument("--probe-bones", dest="probe_bones", default=None)
+    # G8 真实 clip 逐件参与度（2026-12-07）：默认开；--clip-check 0 关；--clip-pick 指定几段
+    pg.add_argument("--clip-check", dest="clip_check", default=None)
+    pg.add_argument("--clip-pick", dest="clip_pick", default=None, help="逗号分隔的 action 名")
+    pg.add_argument("--clip-step", dest="clip_step", type=int, default=None)
+    pg.add_argument("--clip-max", dest="clip_max", type=int, default=None)
+    pg.add_argument("--clip-dead", dest="clip_dead", type=float, default=None)
     pg.set_defaults(func=cmd_bindgate)
 
     pv = sub.add_parser("views", help="视觉联审：姿态矩阵×视角×热力 → 一格一标题的对照表（docs/1003）",

@@ -13,8 +13,19 @@ doctor 里 docslint / layout / table / backup_manifest / critique / status 各�
 from __future__ import annotations
 
 import os
+import tempfile
 import time
 from pathlib import Path
+
+_TMP_ROOT = tempfile.gettempdir()
+
+
+def _is_tmp(path) -> bool:
+    """临时目录不进快照：TemporaryDirectory 清理时自己就 rmtree，缓存条目会让它 rmdir 失败。"""
+    try:
+        return _key(path).startswith(_TMP_ROOT)
+    except Exception:
+        return False
 
 _REAL_SCANDIR = os.scandir
 _REAL_LISTDIR = os.listdir
@@ -85,6 +96,9 @@ class _Scan:
 
 
 def _scandir(path="."):
+    # fd 相对调用（shutil.rmtree 在 Linux 上就这么删）不能缓存：fd 号会被复用，按 "3" 记事会串味
+    if isinstance(path, int) or _is_tmp(path):
+        return _REAL_SCANDIR(path)
     STATS["scandir"] += 1
     k = _key(path)
     hit = _DIR.get(k + "\0scan")
@@ -96,6 +110,8 @@ def _scandir(path="."):
 
 
 def _listdir(path="."):
+    if isinstance(path, int) or _is_tmp(path):
+        return _REAL_LISTDIR(path)
     STATS["listdir"] += 1
     k = _key(path)
     hit = _DIR.get(k + "\0list")
@@ -153,6 +169,8 @@ def install() -> None:
         return _rename(src, dst, **kw)
 
     def read_text(self, *a, **k):
+        if _is_tmp(self):
+            return _rt(self, *a, **k)
         # 键 = (路径, 读法) + (mtime_ns, size)；racy 窗口内回盘（挡"同一秒改写、尺寸不变"）
         try:
             st = os.stat(self)

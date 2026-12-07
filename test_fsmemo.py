@@ -87,6 +87,24 @@ def _run() -> int:
             fsmemo.uninstall()
 
     @case
+    def test_fd_scandir_not_cached() -> None:
+        """fd 相对 scandir 不能缓存：fd 号会被复用（shutil.rmtree 就这么删目录）。"""
+        sub = td / "fdsub"
+        sub.mkdir(exist_ok=True)
+        (sub / "gone.txt").write_text("x", encoding="utf-8")
+        fsmemo.install()
+        fd = os.open(sub, os.O_RDONLY)
+        try:
+            names1 = [e.name for e in os.scandir(fd)]
+            os.unlink(sub / "gone.txt")
+            names2 = [e.name for e in os.scandir(fd)]
+            assert "gone.txt" not in names2, f"fd 版 scandir 吃了缓存：{names2}"
+        finally:
+            os.close(fd)
+            fsmemo.uninstall()
+        (sub / "again.txt").write_text("y", encoding="utf-8")
+
+    @case
     def test_uninstall_restores() -> None:
         import builtins
         real_scandir = os.scandir
