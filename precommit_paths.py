@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""提交期旁路提醒：staged 路径是否都在本会话登记清单里（docs/1126 §十一）。
+
+用法（放进 .git/hooks/pre-commit）：
+    python3 _rigcheck/precommit_paths.py || exit 1
+
+清单：仓库根 `.session_paths`，一行一个路径前缀（`*` 结尾表示目录前缀）。
+越界时打印具体路径；确认无误用 `SKIP_PRECOMMIT=1 git commit ...` 放行。
+不做运行期 git 锁，也不改索引——只提示，决定权在人。
+"""
+import os
+import subprocess
+import sys
+
+LIST_NAME = ".session_paths"
+
+
+def staged_paths(repo: str) -> list:
+    out = subprocess.run(["git", "-C", repo, "diff", "--cached", "--name-only", "-z"],
+                         capture_output=True, text=True, check=True).stdout
+    return [p for p in out.split("\0") if p]
+
+
+def allowed_prefixes(path: str) -> list:
+    try:
+        with open(path, encoding="utf-8") as f:
+            return [ln.strip() for ln in f if ln.strip() and not ln.strip().startswith("#")]
+    except FileNotFoundError:
+        return []
+
+
+def violations(cached: list, allow: list) -> list:
+    """不在清单内的 staged 路径。清单里 `*` 结尾按目录前缀比。"""
+    out = []
+    for p in cached:
+        hit = False
+        for a in allow:
+            if a.endswith("*"):
+                hit = p.startswith(a[:-1])
+            else:
+                hit = p == a
+            if hit:
+                break
+        if not hit:
+            out.append(p)
+    return out
+
+
+def main(repo: str = ".") -> int:
+    allow = allowed_prefixes(os.path.join(repo, LIST_NAME))
+    if not allow:
+        return 0                      # 没登记清单 = 不启用，避免空仓库被拦
+    bad = violations(staged_paths(repo), allow)
+    if not bad:
+        return 0
+    if os.environ.get("SKIP_PRECOMMIT") == "1":
+        print(f"[precommit] 已按 SKIP_PRECOMMIT=1 放行，越界 {len(bad)} 条：")
+        for p in bad:
+            print(f"  - {p}")
+        return 0
+    print(f"[precommit] staged 里有 {len(bad)} 条不在 {LIST_NAME} 内（可能是并行会话的改动）：")
+    for p in bad:
+        print(f"  - {p}")
+    print("确认要一起提交：SKIP_PRECOMMIT=1 git commit ...；否则 git restore --staged <路径>。")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else "."))

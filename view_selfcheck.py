@@ -290,8 +290,15 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
                     u = sets[a] | sets[b]
                     j.append(len(sets[a] & sets[b]) / len(u) if u else 0.0)
             lo = min(j) if j else 0.0
+            # 双写期（docs/1126 §十）：ΔE2000 只记录不判级，级别仍由 Jaccard 决定
+            de = palette_deltae(names, rgb) if rgb else {}
+            de_max = round(max(de.values()), 2) if de else None
+            de_mean = round(float(np.mean(list(de.values()))), 2) if de else None
             add("C6", _level(lo >= palette_min, warn=lo >= 0.30),
-                f"量化色集合最低 Jaccard {lo:.2f}（下限 {palette_min}）", jaccard=round(lo, 3))
+                f"量化色集合最低 Jaccard {lo:.2f}（下限 {palette_min}）"
+                + (f"；配色 ΔE2000 max {de_max}" if de_max is not None else ""),
+                jaccard=round(lo, 3), deltae_max=de_max, deltae_mean=de_mean,
+                deltae_views={k: round(v, 2) for k, v in de.items()} if de else {})
         else:
             add("C6", "untested", "有空前景，色域不可比")
     elif len(names) < 2:
@@ -319,6 +326,100 @@ def _images_sha16(paths: dict) -> dict:
         except OSError:
             out[k] = None
     return out
+
+
+def rgb_to_lab(rgb: np.ndarray) -> np.ndarray:
+    """sRGB(0–255) → CIELab(D65)。输入 (N,3)，输出 (N,3)。"""
+    c = np.asarray(rgb, float) / 255.0
+    c = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+    m = np.array([[0.4124564, 0.3575761, 0.1804375],
+                  [0.2126729, 0.7151522, 0.0721750],
+                  [0.0193339, 0.1191920, 0.9503041]])
+    xyz = c @ m.T
+    white = np.array([0.95047, 1.0, 1.08883])
+    f = np.where(xyz / white > 0.008856, (xyz / white) ** (1 / 3), 7.787 * xyz / white + 16 / 116)
+    lab = np.stack([116 * f[:, 1] - 16,
+                    500 * (f[:, 0] - f[:, 1]),
+                    200 * (f[:, 1] - f[:, 2])], axis=1)
+    return lab
+
+
+def deltae2000(lab1: np.ndarray, lab2: np.ndarray) -> np.ndarray:
+    """CIEDE2000（kL=kC=kH=1）。向量化，输入 (N,3)。"""
+    l1, a1, b1 = lab1[:, 0], lab1[:, 1], lab1[:, 2]
+    l2, a2, b2 = lab2[:, 0], lab2[:, 1], lab2[:, 2]
+    c1, c2 = np.hypot(a1, b1), np.hypot(a2, b2)
+    cm = (c1 + c2) / 2.0
+    g = 0.5 * (1 - np.sqrt(cm ** 7 / (cm ** 7 + 25.0 ** 7))) if np.any(cm) else np.zeros_like(cm)
+    a1p, a2p = (1 + g) * a1, (1 + g) * a2
+    c1p, c2p = np.hypot(a1p, b1), np.hypot(a2p, b2)
+    h1p = np.degrees(np.arctan2(b1, a1p)) % 360
+    h2p = np.degrees(np.arctan2(b2, a2p)) % 360
+    dl = l2 - l1
+    dc = c2p - c1p
+    dh = h2p - h1p
+    dh = np.where(dh > 180, dh - 360, np.where(dh < -180, dh + 360, dh))
+    dh = np.where(c1p * c2p == 0, 0, 2 * np.sqrt(c1p * c2p) * np.sin(np.radians(dh / 2)))
+    lm = (l1 + l2) / 2.0
+    cmp_ = (c1p + c2p) / 2.0
+    hp = np.where(np.abs(h1p - h2p) <= 180, (h1p + h2p) / 2,
+                  np.where(h1p + h2p < 360, (h1p + h2p + 360) / 2, (h1p + h2p - 360) / 2))
+    t = (1 - 0.17 * np.cos(np.radians(hp - 30)) + 0.24 * np.cos(np.radians(2 * hp))
+         + 0.32 * np.cos(np.radians(3 * hp + 6)) - 0.20 * np.cos(np.radians(4 * hp - 63)))
+    sl = 1 + 0.015 * (lm - 50) ** 2 / np.sqrt(20 + (lm - 50) ** 2)
+    sc_ = 1 + 0.045 * cmp_
+    sh = 1 + 0.015 * cmp_ * t
+    rt = -2 * np.sqrt(cmp_ ** 7 / (cmp_ ** 7 + 25.0 ** 7)) * np.sin(np.radians(
+        60 * np.exp(-(((hp - 275) / 25) ** 2))))
+    return np.sqrt((dl / sl) ** 2 + (dc / sc_) ** 2 + (dh / sh) ** 2
+                   + rt * (dc / sc_) * (dh / sh))
+
+
+def palette_profile(mask: np.ndarray, rgb: np.ndarray, min_frac: float = 0.002) -> tuple:
+    """前景量化色（4bit 桶中心 RGB）+ 占比；与 palette_set 同口径。"""
+    px = rgb[np.asarray(mask, bool)].astype(np.uint8)
+    if not len(px):
+        return np.zeros((0, 3)), np.zeros(0)
+    q = (px >> 4).astype(np.int64)
+    code = (q[:, 0] << 8) | (q[:, 1] << 4) | q[:, 2]
+    u, cnt = np.unique(code, return_counts=True)
+    keep = cnt >= max(1, int(len(px) * min_frac))
+    u, cnt = u[keep], cnt[keep]
+    cols = np.stack([((u >> 8) & 0xF) * 16 + 8, ((u >> 4) & 0xF) * 16 + 8, (u & 0xF) * 16 + 8], axis=1)
+    return cols.astype(float), cnt / cnt.sum()
+
+
+def palette_deltae(masks: dict, rgbs: dict) -> dict:
+    """配色距离：每视图的每个主色取「到其他视图最近主色」的 ΔE，按占比加权。
+    对覆盖面积/曝光不敏感——白毛在前景占比变了不算换色，色相偏了才算。"""
+    prof = {k: palette_profile(m, rgbs[k]) for k, m in masks.items()}
+    prof = {k: v for k, v in prof.items() if len(v[0])}
+    if len(prof) < 2:
+        return {}
+    out = {}
+    for k, (cols, frac) in prof.items():
+        others = np.concatenate([v[0] for kk, v in prof.items() if kk != k])
+        ol = rgb_to_lab(others)
+        cl = rgb_to_lab(cols)
+        d = np.array([[deltae2000(cl[i][None, :], ol[j][None, :])[0] for j in range(len(ol))]
+                      for i in range(len(cl))])
+        out[k] = float(np.sum(d.min(axis=1) * frac))
+    return out
+
+
+def cast_deltae(masks: dict, rgbs: dict) -> dict:
+    """每视图前景中位色 vs 跨视图中位色 的 ΔE2000（只看色偏，不看色集合成员）。"""
+    med = {}
+    for k, m in masks.items():
+        px = rgbs[k][np.asarray(m, bool)]
+        if len(px):
+            med[k] = np.median(px, axis=0)
+    if len(med) < 2:
+        return {}
+    arr = np.stack([med[k] for k in med])
+    labs = rgb_to_lab(arr)
+    base = rgb_to_lab(np.median(arr, axis=0)[None, :])[0]
+    return {k: float(deltae2000(labs[i][None, :], base[None, :])[0]) for i, k in enumerate(med)}
 
 
 def _canon(v):

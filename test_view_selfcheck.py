@@ -251,6 +251,16 @@ def main():
     rc20, rep20 = V.run_dir(d2)          # 两视图（front/back 之外缺 back? 见 d2：front/back/right）
     ok("status 字段存在", "status" in rep20 and rep20["status"] in ("complete", "incomplete"))
 
+
+    # ⑱ ΔE2000 双写：同色=0、明显色差>20；偏黄视图的 C6 要带 deltae_max
+    ok("ΔE 同色=0", float(V.deltae2000(V.rgb_to_lab([[200, 120, 90]]),
+                                        V.rgb_to_lab([[200, 120, 90]]))[0]) < 0.01)
+    ok("ΔE 红/暗红>20", float(V.deltae2000(V.rgb_to_lab([[255, 0, 0]]),
+                                            V.rgb_to_lab([[128, 0, 0]]))[0]) > 20)
+    c6d = [c for c in rep["checks"] if c["id"] == "C6"][0]
+    ok("C6 带 deltae_max", "deltae_max" in c6d["values"], str(c6d["values"]))
+    ok("偏黄视图 ΔE 明显", (c6d["values"].get("deltae_max") or 0) > 8, str(c6d["values"].get("deltae_max")))
+
     print(f"{N[0] - len(FAIL)}/{N[0]} 通过")
     for f in FAIL:
         print("  × " + f)
