@@ -26,6 +26,7 @@ import os
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RUN = os.path.join(HERE, "run.py")
@@ -36,7 +37,7 @@ CORE = [
     ("splitgate", "critical", "拆件形态：件数/最大件占比/材质/UV"),
     ("bindgate", "critical", "G1–G8：覆盖/死骨/单骨吞权重/边长拉伸/穿透/真实动作参与"),
     ("partgap", "critical", "件间最小距离：抓剪影层看不见的悬浮/脱离（L0 契约）"),
-    ("partgap", "critical", "件间最小距离：抓剪影层看不见的悬浮/脱离（L0 契约）"),
+    ("contract", "critical", "资产卫生五项：零面积面/缺材质/孤岛 strict（变换留给静态件分支）"),
     ("weights", "advisory", "按链摆骨 45° 的权重精确率（只看不该动的没动）"),
     ("audit", "advisory", "越区距离：顶点离自己主导骨多远（>tol 占比）"),
     ("response", "advisory", "召回：该跟的骨跟没跟上（OWNER_OFF / RIGID / CLASS_HINT）"),
@@ -82,10 +83,8 @@ def main(argv=None) -> int:
                     help="件间距离阈值 mm（默认 25：小于此值算正常贴合/悬饰）")
     ap.add_argument("--part-gap-class-tol", default="",
                     help='按件名前缀放宽："SkirtBow=15,Teacher=15"')
-    ap.add_argument("--part-gap-tol", type=float, default=25.0,
-                    help="件间距离阈值 mm（默认 25：小于此值算正常贴合/悬饰）")
-    ap.add_argument("--part-gap-class-tol", default="",
-                    help='按件名前缀放宽："SkirtBow=15,Teacher=15"')
+    ap.add_argument("--contract-tiny-area", type=float, default=1.0, help="孤岛硬线 mm²（签名 1.0）")
+    ap.add_argument("--contract-tiny-diag", type=float, default=1.0, help="孤岛对角线硬线 mm（签名 1.0）")
     a = ap.parse_args(argv)
 
     a.blend = os.path.abspath(a.blend)
@@ -98,7 +97,7 @@ def main(argv=None) -> int:
     script = HERE
     stages = list(CORE)
     if a.quick:
-        stages = stages[:3]
+        stages = [s for s in stages if s[0] in ("splitgate", "bindgate", "partgap", "contract")]
 
     results = []
     for sid, level, desc in stages:
@@ -107,8 +106,24 @@ def main(argv=None) -> int:
         elif sid == "bindgate":
             cmd = [sys.executable, RUN, "bindgate", "--blend", a.blend,
                    "--json", os.path.join(out, "bindgate.json")] + EXTRA_ARGS[sid]
+            # U3 准入证据：向上找 asset.json（角色根一级，blend 常在 绑定工作区/.work 下）
+            d = Path(a.blend).parent
+            for _ in range(6):
+                if (d / "asset.json").is_file():
+                    cmd += ["--register", str(d / "asset.json")]
+                    break
+                d = d.parent
+        elif sid == "contract":
+            # 签名口径（docs/1128 §五）：1.0mm² / 1.0mm，scope=delivery，按位退出码
+            cmd = [BLENDER, "--python-exit-code", "2", "-b", a.blend, "-P",
+                   os.path.join(script, "asset_contract.py"), "--",
+                   "--tiny-mode", "strict", "--tiny-scope", "delivery",
+                   "--tiny-area", str(a.contract_tiny_area), "--tiny-diag", str(a.contract_tiny_diag),
+                   "--skip-transforms", "--rc-mode", "mask",
+                   "--json", os.path.join(out, "contract.json")]
         elif sid == "partgap":
-            cmd = [BLENDER, "-b", a.blend, "-P", os.path.join(script, "part_gap.py"), "--",
+            cmd = [BLENDER, "--python-exit-code", "2", "-b", a.blend, "-P",
+                   os.path.join(script, "part_gap.py"), "--",
                    "--tol", str(a.part_gap_tol), "--json", os.path.join(out, "part_gap.json")]
             if a.part_gap_class_tol:
                 cmd += ["--class-tol", a.part_gap_class_tol]
@@ -117,8 +132,11 @@ def main(argv=None) -> int:
             if sid in ("weights", "audit", "response"):
                 cmd += ["--out", os.path.join(out, sid + ".json")]
         rc, txt, sec = run(cmd, a.timeout)
+        bit = ("transforms:1,pivot:2,zero_area:4,material:8,islands:16"
+               if sid == "contract" and rc else "")
         results.append({"id": sid, "level": level, "desc": desc, "rc": rc,
-                        "verdict": verdict_of(rc), "sec": sec, "tail": tail(txt)})
+                        "verdict": verdict_of(rc), "sec": sec, "tail": tail(txt),
+                        **({"rc_mask_hint": bit} if bit else {})})
         print("[%-9s] %-5s %5.1fs" % (sid, verdict_of(rc), sec))
 
 

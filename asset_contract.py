@@ -42,6 +42,12 @@ def parse():
                     help="只读数不判红（退出码恒 0），标定期用")
     ap.add_argument("--pivot-allow", default="",
                     help="枢轴豁免白名单（件名前缀，逗号分隔）")
+    ap.add_argument("--tiny-allow", default="",
+                    help='孤岛豁免（"件名:材质名:面积下限-上限"，逗号分隔；只给人工签过的真实小件，不预填）')
+    ap.add_argument("--skip-transforms", action="store_true",
+                    help="跳过变换项（角色链：蒙皮件变换恒为空，留给静态件分支查）")
+    ap.add_argument("--rc-mode", choices=["bool", "mask"], default="bool",
+                    help="退出码：bool=0/1 ｜ mask=按位（1 变换 2 枢轴 4 零面积 8 缺材质 16 孤岛）")
     ap.add_argument("--tiny-area", type=float, default=1.0, help="strict 下判碎屑的面积阈值 mm²")
     ap.add_argument("--tiny-diag", type=float, default=2.0, help="strict 下判碎屑的对角线阈值 mm")
     ap.add_argument("--top", type=int, default=8)
@@ -169,13 +175,54 @@ def islands_of(o):
     return out
 
 
+def parse_tiny_allow(spec):
+    """"件名:材质名:min-max" → [(mesh, mat, lo, hi)]；材质名可为 * 通配。"""
+    out = []
+    for item in spec.split(","):
+        parts = item.split(":")
+        if len(parts) != 3 or "-" not in parts[2]:
+            continue
+        lo, hi = parts[2].split("-", 1)
+        out.append((parts[0].strip(), parts[1].strip(), float(lo), float(hi)))
+    return out
+
+
+def tiny_allowed(name, mats, area, allow):
+    for mesh, mat, lo, hi in allow:
+        if name != mesh:
+            continue
+        if mat != "*" and mat not in mats:
+            continue
+        if lo <= area <= hi:
+            return True
+    return False
+
+
+def geom_sig(o):
+    """几何复制件指纹：顶点/面数 + 包围盒对角线 + 质心（镜像件因质心不同不会误判）。"""
+    vs = [v.co for v in o.data.vertices]
+    lo = [min(v[i] for v in vs) for i in range(3)]
+    hi = [max(v[i] for v in vs) for i in range(3)]
+    diag = round(sum((hi[i] - lo[i]) ** 2 for i in range(3)) ** 0.5, 4)
+    cen = [round(sum(v[i] for v in vs) / len(vs), 3) for i in range(3)]
+    return (len(vs), len(o.data.polygons), diag, tuple(cen))
+
+
 def check_islands(objs, a):
     """读数：每件岛数、最小岛面积/对角线、最大岛面积；strict 下按 hard line 判红。"""
     detail, fails = [], []
+    sigs = {}
     for o in objs:
         isl = islands_of(o)
         if len(isl) <= 1:
             continue
+        sig = geom_sig(o)
+        dup_of = sigs.get(sig)
+        if dup_of:
+            detail.append({"obj": o.name, "dup_of": dup_of, "islands": len(isl)})
+            print("  ISLANDS 几何复制件 %s ≡ %s（不重复计数）" % (o.name, dup_of))
+            continue
+        sigs[sig] = o.name
         small = sorted(isl, key=lambda t: t[0])
         c0 = small[0][2]
         row = {"obj": o.name, "islands": len(isl),
@@ -193,8 +240,16 @@ def check_islands(objs, a):
                             for ar, dg, cen, ms in small[:8]]}
         detail.append(row)
         if a.tiny_mode == "strict":
-            hits = [(ar, dg, cen, ms) for ar, dg, cen, ms in isl
-                    if ar < a.tiny_area or dg < a.tiny_diag]
+            allow = parse_tiny_allow(a.tiny_allow)
+            hits = []
+            for ar, dg, cen, ms in isl:
+                if not (ar < a.tiny_area or dg < a.tiny_diag):
+                    continue
+                mnames = [o.data.materials[m].name if m < len(o.data.materials) and o.data.materials[m] else "?"
+                          for m in ms]
+                if tiny_allowed(o.name, mnames, ar, allow):
+                    continue
+                hits.append((ar, dg, cen, ms))
             if hits:
                 hits.sort(key=lambda t: t[0])
                 fails.append({"obj": o.name, "tiny_islands": len(hits),
@@ -213,7 +268,7 @@ def main():
         print("CONTRACT SKIP：没有可检的 mesh 件（全被 WGT/ignore 过滤）")
         raise SystemExit(2)
 
-    t = check_transforms(objs, a)
+    t = [] if a.skip_transforms else check_transforms(objs, a)
     pcs = pivot_candidates(objs)
     allow = [x for x in a.pivot_allow.split(",") if x]
     p = check_pivot(pcs, allow=allow)   # 白名单：合法外置枢轴（悬挂件等）
@@ -253,7 +308,8 @@ def main():
                       % (name, r["obj"], r["slots"], r["idx_out_of_range"], r["slot_none"]))
 
     if isl_detail:
-        detail_sorted = sorted(isl_detail, key=lambda r: r["min_area_mm2"])
+        detail_sorted = sorted([r for r in isl_detail if "min_area_mm2" in r],
+                               key=lambda r: r["min_area_mm2"])
         print("  ISLANDS 最小岛质心（mm）：" + "；".join(
             "%s (%s)" % (r["obj"], r["smallest"][0][2]) for r in detail_sorted[:4]))
         print("  ISLANDS（只读，%d 件多岛）最小面积 top:" % len(isl_detail))
@@ -270,8 +326,14 @@ def main():
                 print("        hit area %.4f mm² diag %.2f mm 质心 %s 材质 %s"
                       % (ar, dg, cen, ",".join(ms) or "?"))
 
-    # 退出码契约：仅 critical 计数 > 0 时 exit 1；调用侧务必加 --python-exit-code 1
+    # 退出码契约：bool=0/1；mask=按位（1 变换 2 枢轴 4 零面积 8 缺材质 16 孤岛）
+    bits = {"transforms": 1, "pivot": 2, "zero_area": 4, "material": 8, "islands": 16}
     if blocking and not a.report_only:
+        if a.rc_mode == "mask":
+            rc = 0
+            for name in blocking:
+                rc |= bits.get(name, 0)
+            raise SystemExit(rc)
         raise SystemExit(1)
 
     if a.json:
@@ -281,6 +343,7 @@ def main():
                        "transforms": t, "pivot": p, "zero_area": z, "material": m,
                        "islands": isl_detail, "islands_fail": isl_fail,
                        "blocking": blocking, "warning": warning,
+                       "tiny_allow": a.tiny_allow, "skip_transforms": a.skip_transforms,
                        "report_only": a.report_only}, f, ensure_ascii=False, indent=1)
     raise SystemExit(0)
 
