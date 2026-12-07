@@ -93,12 +93,60 @@ def test_parse_d2_with_fallback():
 
 
 def test_parse_d2_bad_line_warns_not_silent():
-    """坏行不许静默 pass：返回 None，且 stderr 留一行 PARSE_WARN。"""
+    """坏行不许静默 pass：返回 None，stderr 留结构化 [WARN][PARSER]，日志聚合能一眼滤出。"""
     buf = io.StringIO()
     with contextlib.redirect_stderr(buf):
         assert f._parse_d2("  D2 孤岛基线 新增 未知 件") is None
     err = buf.getvalue()
-    assert "PARSE_WARN" in err and "D2" in err, err
+    assert "[WARN][PARSER]" in err and "D2" in err, err
+
+
+def test_parse_d2_good_line_keeps_stderr_clean():
+    """正常行不许产生任何告警——否则 gate 日志会被误读成「解析坏了」。"""
+    buf = io.StringIO()
+    with contextlib.redirect_stderr(buf):
+        assert f._parse_d2("  D2 孤岛基线 新增 2 件") == (2, 0)
+    assert buf.getvalue() == "", buf.getvalue()
+
+
+def _read(tmp_name, body):
+    p = Path(tempfile.mkdtemp()) / tmp_name
+    p.write_text(body, encoding="utf-8")
+    return p
+
+
+def test_read_gate_json_empty_file_falls_back():
+    """空文件：不抛 JSONDecodeError，落空表 + 原 crit，留一行告警。"""
+    buf = io.StringIO()
+    with contextlib.redirect_stderr(buf):
+        doc, crit = f._read_gate_json(str(_read("empty.json", "")), ["原有"])
+    assert doc == {} and crit == ["原有"]
+    assert "[WARN][PARSER]" in buf.getvalue()
+
+
+def test_read_gate_json_truncated_falls_back():
+    """截断 JSON / 顶层是 list：同样落空表，不衍生 KeyError / IndexError。"""
+    buf = io.StringIO()
+    with contextlib.redirect_stderr(buf):
+        doc, crit = f._read_gate_json(str(_read("cut.json", '{"critical": ["a"')), [])
+        assert doc == {} and crit == []
+        doc2, crit2 = f._read_gate_json(str(_read("list.json", "[1,2,3]")), ["b"])
+        assert doc2 == {} and crit2 == ["b"]
+    assert buf.getvalue().count("[WARN][PARSER]") == 2
+
+
+def test_read_gate_json_ok_returns_fields():
+    """正常文件：原样返回表，critical 取字段值。"""
+    doc, crit = f._read_gate_json(str(_read("ok.json", '{"critical": ["zero_area"], "rc_class": "asset_fail"}')), ["旧"])
+    assert doc["rc_class"] == "asset_fail" and crit == ["zero_area"]
+
+
+def test_parse_warn_does_not_flip_gate_classify():
+    """告警行混进日志后，gate_rc 的判类不许变：rc=0 仍 ok，rc=2 仍 usage_error。"""
+    import gate_rc
+    log = "FLOW split -> x.blend\n[WARN][PARSER] D2 基线行解析失败：…（ValueError）\n"
+    assert gate_rc.classify(0, log) == "ok"
+    assert gate_rc.classify(2, log) == "usage_error"
 
 
 def main() -> int:

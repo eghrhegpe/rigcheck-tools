@@ -36,6 +36,22 @@ import flow_args  # noqa: E402
 import part_split  # noqa: E402
 
 
+def _read_gate_json(path, fallback_crit):
+    """读 split_contract 的 json：坏文件 / 空文件 / 顶层不是对象都落空表 + 原 crit，
+    绝不让 KeyError / JSONDecodeError 穿出流水线；每次失败留一行 [WARN][PARSER]。"""
+    if not os.path.isfile(path):
+        return {}, fallback_crit
+    try:
+        with open(path, encoding="utf-8") as fh:
+            d = json.load(fh)
+        if not isinstance(d, dict):
+            raise ValueError(f"顶层不是对象：{type(d).__name__}")
+        return d, d.get("critical", fallback_crit)
+    except Exception as e:      # 空文件 / 截断 / 顶层是 list
+        print(f"[WARN][PARSER] {os.path.basename(path)} 读取失败：{type(e).__name__}: {e}", file=sys.stderr)
+        return {}, fallback_crit
+
+
 def _parse_d2(line):
     """`  D2 孤岛基线 …新增 3 件` → (3, 0)，带「回落」→ (3, 1)。坏行打 PARSE_WARN 再返回 None：
     计数显示 0 时必须能区分「资产真没岛」和「这行没解析出来」。"""
@@ -44,7 +60,7 @@ def _parse_d2(line):
         lost = int(line.split("回落", 1)[1].split("件")[0]) if "回落" in line else 0
         return new, lost
     except Exception as e:      # 只有格式漂移会走到这
-        print(f"PARSE_WARN D2 基线行解析失败：{line.strip()[:60]}（{type(e).__name__}）", file=sys.stderr)
+        print(f"[WARN][PARSER] D2 基线行解析失败：{line.strip()[:60]}（{type(e).__name__}）", file=sys.stderr)
         return None
 
 
@@ -55,7 +71,6 @@ def _run_split_contract(blend_path, out_json, src=""):
         blender -b x.blend -P s.py --python-exit-code 2 -- args   # 错！flag 被忽略 → rc=0
         blender -b x.blend -P s.py -- args                        # 无兜底 → rc=0
     契约脚本自身另有 os._exit(97) 兜底，于是 rc 三分：0 通过 / 1 资产不达标 / 97 脚本崩溃。"""
-    import json as _json
     import subprocess
     import sys as _sys
     script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "split_contract.py")
@@ -78,12 +93,7 @@ def _run_split_contract(blend_path, out_json, src=""):
             m = ln.split("FAIL", 1)
             if len(m) > 1:
                 crit = [x.strip().rstrip("（只报告）") for x in m[1].replace("（只报告）", "").split(",")]
-    if os.path.isfile(out_json):
-        try:
-            gate_doc = _json.load(open(out_json, encoding="utf-8"))
-            crit = gate_doc.get("critical", crit)
-        except Exception as e:
-            print(f"PARSE_WARN {os.path.basename(out_json)} 读取失败：{type(e).__name__}: {e}", file=sys.stderr)
+    gate_doc, crit = _read_gate_json(out_json, crit)
     import gate_rc
     # 字段优先；缺失才回退（带日志）；字段值非法直接 ValueError，不透传
     rc_class = gate_rc.resolve(gate_doc, p.returncode, p.stdout + p.stderr)
