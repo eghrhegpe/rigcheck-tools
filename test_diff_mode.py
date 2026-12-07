@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import obj_diff  # noqa: E402
 import variant_scan as vs  # noqa: E402
 
 FAIL, N = [], [0]
@@ -31,6 +32,7 @@ cases = [
 ]
 for a, b, want, why in cases:
     eq(f"{a} ↔ {b}（{why}）", vs.diff_mode(a, b), want)
+    eq(f"{a} ↔ {b} 唯一实现", obj_diff.pair_mode(a, b), want)
 
 # 端到端：合成一棵树，跑真扫描，看落盘的 mode（口径写在写盘那一行，容易接错）
 import json

@@ -5,8 +5,13 @@
 
 背景：FBX 是 Kaydara 二进制，纯 stdlib 读不了；工具链（status_scan/part_peek/
 变体页）只认 OBJ/GLB。本工具用 Blender 的 bpy.ops.import_scene.fbx 解析，再
-wm.obj_export 导出——导出时保留四边面（不三角化）、关闭 UV/法线/材质，
-拿到的就是「纯白模几何」。
+wm.obj_export 导出——导出时保留四边面（不三角化）、**保留 UV（vt）**、
+关闭法线/材质，拿到的是「白模几何 + 生成端原生 UV」。
+
+2026-12-07：export_uv 从 False 改为 True。旧口径「纯白模几何」把 UV 丢在转换这一步，
+而 UV 是生成端原生数据（Tripo 网页展 UV 后导出的 FBX 自带 UV），丢了之后
+uv_peek/s3gate 只能读到 vt=0，白模和 UV 件的读数分不出来（甜品店服头4/下2 实测）。
+不带 UV 的 FBX 导出后仍无 vt，几何口径不变。
 
 实测（docs/714）：四版 Tripo P2 的 FBX 转出 OBJ 与原 OBJ 焊后拓扑逐项一致
 （面数 / tri+quad / 尺寸 / 连通块 / 边界边 / 非流形），FBX 导出自带焊接，
@@ -38,7 +43,7 @@ os.makedirs(os.path.dirname(dst), exist_ok=True)
 bpy.ops.wm.obj_export(
     filepath=dst,
     export_selected_objects=False,
-    export_uv=False,
+    export_uv=True,                   # 保留生成端原生 UV（2026-12-07 修：丢 vt 会让 UV 件读成白模）
     export_normals=False,
     export_materials=False,
     export_triangulated_mesh=False,   # 保留四边面，与原 OBJ 同口径

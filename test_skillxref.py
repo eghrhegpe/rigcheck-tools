@@ -15,10 +15,12 @@ sys.path.insert(0, str(HERE))
 import run  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
-# 2026-12-06 实测缺口（docs/818）。接上一条就改这里。
-LEDGER_GAPS = ["splitgate", "rigfit", "texprobe"]
-EVIDENCE_NO_WRITER = ["split"]
-DELIVER_HAS_SPLIT = False
+# 2026-12-06 晚实测缺口（docs/818）。接上一条就改这里。
+# 12-07 更正：rigfit 从来不是「没通道」——它经 s3gate ④ 段直搬进 checks.s3gate 再走
+# `--s3gate` 进账（真读数由 test_ledger_reach.py 验）。只剩 texprobe 真没有账。
+LEDGER_GAPS = ["texprobe"]
+EVIDENCE_NO_WRITER = []
+DELIVER_HAS_SPLIT = True
 
 
 class T(unittest.TestCase):

@@ -109,63 +109,73 @@ def collect(root: Path) -> dict:
 
     assets = []
     bind_root = auto_bind_root(root)
-    for d in sorted(root.iterdir()):
-        aj = ledger_path(d, bind_root) if d.is_dir() else None
-        if not d.is_dir() or not (aj and aj.is_file()):
+    # R46-F6：六仓分治后资产账本住成品区（auto_bind_root → rigcheck-dist/），不再是主仓根的一级目录；
+    # 旧单仓/合成测试树没有 rigcheck-dist，asset.json 才直接挂在根下。两个候选父都扫、按目录名去重，
+    # 各取其所——别把主仓根的 .agents/docs/_rigcheck 误当资产，也别在六仓布局下静默扫空。
+    seen = set()
+    for base in (bind_root, root):
+        if base is None or not base.is_dir():
             continue
-        if d.name.startswith((".", "_")):
-            continue
-        try:
-            doc = json.loads(aj.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        dp = ((doc.get("checks") or {}).get("deform_probe") or {})
-        tri = ((doc.get("geometry") or {}).get("triangles"))
-        over = dp.get("over_total")
-        peak = dp.get("peak_mm")
-        src_report = dp.get("src_report")
+        for d in sorted(base.iterdir()):
+            if not d.is_dir() or d.name.startswith((".", "_")):
+                continue
+            if d.name in seen:
+                continue
+            aj = ledger_path(d, bind_root)
+            if not (aj and aj.is_file()):
+                continue
+            seen.add(d.name)
+            try:
+                doc = json.loads(aj.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            dp = ((doc.get("checks") or {}).get("deform_probe") or {})
+            tri = ((doc.get("geometry") or {}).get("triangles"))
+            over = dp.get("over_total")
+            peak = dp.get("peak_mm")
+            src_report = dp.get("src_report")
 
-        arm = dp.get("armature")
-        priors = []
-        for r in readings:
-            if not _belongs(d.name, r):
-                continue
-            # 「上一版」必须**同骨架**：不同 rig 线（Sym rig vs Tripo rig、不同服装层）
-            # 的峰值不可比——那是两条流水线各自的数，不是「这一版比上一版」。
-            if arm and r.get("armature") and r["armature"] != arm:
-                continue
-            # 排除「当前值自己那份读数」（同骨架 + 同峰值 = 同一份测量），
-            # 否则自己跟自己比 = 比值恒 1.0，把真正的历史读数盖掉。
-            if peak is not None and arm and r.get("armature") == arm and r["peak_mm"] == peak:
-                continue
-            if src_report and Path(r["path"].name).stem == Path(src_report).stem:
-                continue
-            priors.append(r)
-        priors.sort(key=lambda r: (r["generated"] or "", r["rel"]))
+            arm = dp.get("armature")
+            priors = []
+            for r in readings:
+                if not _belongs(d.name, r):
+                    continue
+                # 「上一版」必须**同骨架**：不同 rig 线（Sym rig vs Tripo rig、不同服装层）
+                # 的峰值不可比——那是两条流水线各自的数，不是「这一版比上一版」。
+                if arm and r.get("armature") and r["armature"] != arm:
+                    continue
+                # 排除「当前值自己那份读数」（同骨架 + 同峰值 = 同一份测量），
+                # 否则自己跟自己比 = 比值恒 1.0，把真正的历史读数盖掉。
+                if peak is not None and arm and r.get("armature") == arm and r["peak_mm"] == peak:
+                    continue
+                if src_report and Path(r["path"].name).stem == Path(src_report).stem:
+                    continue
+                priors.append(r)
+            priors.sort(key=lambda r: (r["generated"] or "", r["rel"]))
 
-        best_prior = min((r["peak_mm"] for r in priors), default=None)
-        regressed = None
-        if peak is not None and best_prior:
-            ratio = peak / best_prior if best_prior else None
-            regressed = bool(ratio and ratio >= REGRESS_RATIO)
+            best_prior = min((r["peak_mm"] for r in priors), default=None)
+            regressed = None
+            if peak is not None and best_prior:
+                ratio = peak / best_prior if best_prior else None
+                regressed = bool(ratio and ratio >= REGRESS_RATIO)
 
-        assets.append({
-            "asset": d.name,
-            "triangles": tri,
-            "over_total": over,
-            "peak_mm": peak,
-            "over_per_k": round(over / (tri / PER_K), 1) if (over is not None and tri) else None,
-            "src_report": src_report,
-            "probe_generated": dp.get("probe_generated"),
-            "prior_readings": [
-                {"rel": r["rel"], "peak_mm": r["peak_mm"], "over_total": r["over_total"],
-                 "generated": r["generated"]}
-                for r in priors
-            ],
-            "best_prior_peak_mm": best_prior,
-            "regressed_vs_best_prior": regressed,
-            "ratio_vs_best_prior": round(peak / best_prior, 2) if (peak and best_prior) else None,
-        })
+            assets.append({
+                "asset": d.name,
+                "triangles": tri,
+                "over_total": over,
+                "peak_mm": peak,
+                "over_per_k": round(over / (tri / PER_K), 1) if (over is not None and tri) else None,
+                "src_report": src_report,
+                "probe_generated": dp.get("probe_generated"),
+                "prior_readings": [
+                    {"rel": r["rel"], "peak_mm": r["peak_mm"], "over_total": r["over_total"],
+                     "generated": r["generated"]}
+                    for r in priors
+                ],
+                "best_prior_peak_mm": best_prior,
+                "regressed_vs_best_prior": regressed,
+                "ratio_vs_best_prior": round(peak / best_prior, 2) if (peak and best_prior) else None,
+            })
     return {"assets": assets, "n_readings": len(readings), "regress_ratio": REGRESS_RATIO}
 
 
@@ -209,6 +219,11 @@ def main(argv=None) -> int:
         if not doc["assets"]:
             print(f"没有匹配「{asset}」的资产。")
             return 2
+    elif not doc["assets"]:
+        # R46-F6：全树扫不到任何资产账本=多半根指错（六仓分治后账本住成品区），
+        # 不能静默打一张 0 行表还退 0（假绿比没有工具更危险）——显式提示但不硬失败，
+        # 因为「真一个资产都没有」本身也合法（新建仓/合成树），留人判断。
+        print("· 全树没扫到任何资产账本（asset.json 在成品区，检查六仓布局/成品区是否存在）")
     print(render(doc))
     if out:
         Path(out).write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")

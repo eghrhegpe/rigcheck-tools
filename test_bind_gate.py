@@ -59,7 +59,7 @@ check("默认阈值写死", (bg.DEFAULT_PROBES[0] == "DEF-upper_arm.L"
 
 # ── G6 动作抽检（2026-12-06）：闸门里必须有一道问「动起来对不对」 ──
 _src = (HERE / "bind_gate.py").read_text(encoding="utf-8") if "HERE" in dir() else ""
-check("GATE_REV 升到 2（多了 G6）", "GATE_REV = 2" in _src, "版本没随新闸变化")
+check("GATE_REV 升到 3（G6 + G7）", "GATE_REV = 3" in _src, "版本没随新闸变化")
 check("G6 阈值取自 rig_profile（不另立一套）",
       "rp.ACCEPT_STRETCH_SKIN" in _src and "rp.ACCEPT_STRETCH_HAIR" in _src
       and "rp.ACCEPT_STRETCH_CLOTH" in _src)
@@ -67,6 +67,16 @@ check("G6 用 p99.9 判词（不看单边最大值）", "ps.verdict(rows6, lim6)
 check("G6 扫完清姿势", "ps._clear(arm)" in _src)
 check("G6 进 FAIL 汇总", '("G6", g6)' in _src)
 check("G6 可关（流水线提速）", '"deform-check"' in _src)
+
+
+# ── G7 穿透（2026-12-07）：补 G6 的盲区「整件搬错」，但前提必须先查 ──
+_pu = (HERE / "penetration_util.py").read_text(encoding="utf-8") if "HERE" in dir() else ""
+check("GATE_REV 升到 3（多了 G7）", "GATE_REV = 3" in _src)
+check("G7 阈值默认 3 对（hair 类变号）", '"pen-hair-max", 3' in _src)
+check("G7 计入 FAIL 汇总", '("G7", g7)' in _src)
+check("G7 可关", '"pen-check"' in _src)
+check("穿透前提不成立时 SKIP 而不是 OK",
+      'return "SKIP"' in _pu and "件间无贴合面" in _pu and "无 hair 类件" in _pu)
 
 if BAD:
     print("FAIL %d 项：" % len(BAD))

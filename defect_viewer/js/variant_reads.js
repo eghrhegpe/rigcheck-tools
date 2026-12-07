@@ -253,7 +253,10 @@ export function createVariantReads(ctx) {
             const d = Math.hypot(cx[0] - cy[0], cx[1] - cy[1], cx[2] - cy[2]);
             if (d < bd) { bd = d; best = j; }
           });
-          if (best !== null && bd <= pa.diag * 0.08) { usedB.add(best); matched.push([x, pb.parts[best]]); }
+          // best 在 forEach 闭包里赋值，TS 的控制流 narrowing 跨不过回调；落成局部 const
+          // 再判空，`pb.parts[best]` 才不会把 null 当索引（doctor/viewer_types）。
+          const pick = best;
+          if (pick !== null && bd <= pa.diag * 0.08) { usedB.add(pick); matched.push([x, pb.parts[pick]]); }
           else matched.push([x, null]);
         }
         const drows = matched.map(([x, y], i) => {

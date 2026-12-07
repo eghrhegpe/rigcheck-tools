@@ -20,6 +20,10 @@ interface Window {
   __vlog?: (...args: unknown[]) => void;
   /** 结构化快照：脚本读 `window.__viewerState` 判当前页/资产/模式。 */
   __viewerState?: Record<string, unknown>;
+  /** 页面实际加载的 three REVISION（app.js 写，doctor 与 /api/status.viewer.three 对拍）。 */
+  __viewerThreeRev?: string;
+  /** 概览页「新建资产」跳素材页时置位的一次性意图。 */
+  __pendingNewForm?: boolean;
   /** 运行时读数 API（contract.json 的 js_api 段逐个锁成员）。 */
   __V?: Record<string, (...args: any[]) => any>;
   /** 形变页 tab 声明 ↔ DOM 对账结果（defect_tabs.js wireDefectTabs 写，走查脚本读）。 */

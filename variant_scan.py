@@ -35,20 +35,15 @@ sys.path.insert(0, str(HERE))
 import part_peek          # noqa: E402  analyze(path) -> dict
 import obj_diff           # noqa: E402  diff_json(a, b) -> dict
 
-_VREV = re.compile(r"[-_]v\d+$")
-
-
 def diff_mode(ra: str, rb: str) -> str:
-    """对照口径：同一母版的重出（只差 -vN/_vN 尾缀）算 rev，其余算 variant。"""
-    stem = lambda x: os.path.splitext(os.path.basename(x))[0]
-    sa, sb = stem(ra), stem(rb)
-    return "rev" if sa != sb and _VREV.sub("", sa) == _VREV.sub("", sb) else "variant"
+    """对照口径的唯一实现在 obj_diff.pair_mode；这里留个别名给本仓既有调用与测试。"""
+    return obj_diff.pair_mode(ra, rb)
 import uv_peek            # noqa: E402  main(path, json_out=...)（OBJ 生成源 UV 归口，720 §三②）
 import glb_uv_peek        # noqa: E402  main(path, json_out=...)
 import variant_select     # noqa: E402  write_selection(root, rec, dups) -> Path | None
 from status_scan import scan_tree   # noqa: E402
-from rigcheck_util import (duplicate_variant_scope, repo_rel, reports_root, resolve,  # noqa: E402
-                           variant_readout_stem)
+from rigcheck_util import (duplicate_variant_scope, pair_readout_name, repo_rel,  # noqa: E402
+                           reports_root, resolve, variant_readout_stem)
 
 
 def _want(dst: Path, src: Path, force: bool) -> bool:
@@ -136,7 +131,7 @@ def scan_asset(root: Path, rec: dict, force: bool, no_diff: bool,
                     md["dir"], ra, a.stem in dups, a.stem in inner.get(md["dir"], set()))
                 sb = variant_readout_stem(
                     md["dir"], rb, b.stem in dups, b.stem in inner.get(md["dir"], set()))
-                dst = pdir / f"_diff_{sa}__{sb}.json"
+                dst = pdir / pair_readout_name(sa, sb)
                 if not _want(dst, max(a, b, key=lambda p: p.stat().st_mtime), force):
                     out["skipped"] += 1
                     continue

@@ -131,6 +131,19 @@ class GlbExport(unittest.TestCase):
                if isinstance(n, ast.Attribute) and n.attr == "export_scene"]
         self.assertFalse(bad, "导出参数必须只有 riglib 一份实现（AST 判，注释不算）")
 
+    # ── --all：拆件件多对象交付（2026-12-07 芦花实测：72 件导出，单件导出会坍缩判词）──
+    def test_all_exports_every_skinned_mesh(self):
+        objs = [_arm("Rig"), _mesh("head_01", verts=90), _mesh("hair_long_L_01", verts=80),
+                _mesh("cloth_long_R_01", verts=70), _mesh("unskinned", skinned=False)]
+        out, riglib, _ = self._run(objs, ["--all"])
+        self.assertEqual(len(riglib.calls), 1)
+        self.assertIn("共 3)", out, "DONE 行应报出导出件数")
+        self.assertNotIn("unskinned", out)
+
+    def test_all_and_mesh_conflict(self):
+        _, riglib, _ = self._run([_arm(), _mesh("Body")], ["--all", "--mesh", "Body"], expect_exit=2)
+        self.assertEqual(riglib.calls, [], "--all 与 --mesh 互斥，不许静默取其一")
+
 
 if __name__ == "__main__":
     from rigcheck_util import ensure_utf8_stdio

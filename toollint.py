@@ -81,6 +81,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from rigcheck_util import SNAPSHOT_BACKUP_DIR  # 快照夹（docs/148）单一来源，勿手写中文全名
@@ -93,6 +94,49 @@ RE_BLENDER_PATH = re.compile(r"Blender[^\"'\n]{0,20}blender\.exe")
 SHIM_MARK = "runpy.run_path"
 SKIP_DIRS = {".git", "upstream", "node_modules", "__pycache__", "legacy", "papers", "reference", "vendor"}
 SKIP_DIRS.add(SNAPSHOT_BACKUP_DIR)   # 快照夹整夹退出版本控制，.work 影子副本扫描别把它当第二份（149）
+
+# 读盘缓存：27 条规则各自 glob 再读一遍，同一份文件被开 2~4 次；实测 7933 次 open / 42s，
+# 其中约 2/3 是重复读。本闸是一次性 CLI、进程即退，所以直接给 Path.read_text 挂一层缓存，
+# 不去逐处改 30 个调用点（`errors=` 不同的读法各自成键，语义不变）。
+_TEXT: dict[tuple, str] = {}
+_READ_TEXT = Path.read_text
+_TMP_ROOT = tempfile.gettempdir()
+
+
+def _cached_read_text(self, *a, **kw):
+    # 临时目录不缓存：规则 11 会在同一路径上「写一版 → 读回来比对」，缓存会让它读旧内容
+    if str(self).startswith(_TMP_ROOT):
+        return _READ_TEXT(self, *a, **kw)
+    k = (str(self), a, tuple(sorted(kw.items())))
+    try:
+        return _TEXT[k]
+    except KeyError:
+        v = _READ_TEXT(self, *a, **kw)
+        _TEXT[k] = v
+        return v
+
+
+Path.read_text = _cached_read_text
+_WRITE_TEXT, _WRITE_BYTES = Path.write_text, Path.write_bytes
+
+
+def _invalidate(p):
+    for k in [k for k in _TEXT if k[0] == str(p)]:
+        del _TEXT[k]
+
+
+def _cached_write_text(self, *a, **kw):
+    _invalidate(self)
+    return _WRITE_TEXT(self, *a, **kw)
+
+
+def _cached_write_bytes(self, *a, **kw):
+    _invalidate(self)
+    return _WRITE_BYTES(self, *a, **kw)
+
+
+Path.write_text = _cached_write_text
+Path.write_bytes = _cached_write_bytes
 
 
 def _scripts(here: Path):
@@ -996,21 +1040,30 @@ def check_outfit_source_alignment(here: Path):
     """主服装事实源传递链静态闸（docs/209）：
     asset.json.files.primary_outfit → status_scan → /api/refimgs → 顶栏 curOutfit → 参考图页。
     2026-12-01 实测 5 个资产在 _refimgs 退化成「默认」，前端又二次退档，
-    顶栏显示「校服」而参考图页显示「默认」那套的图。锁住三处，任一回退都被闸抓住。"""
+    顶栏显示「校服」而参考图页显示「默认」那套的图。锁住三处，任一回退都被闸抓住。
+
+    2026-12-07：app.js 拆成 js/ 模块后，参考图页搬进 `js/refimg.js`，取顶栏服装改走
+    `getOutfit()` 访问器（`const active = getOutfit() || null`）。闸原来只在 app.js 里找
+    `curOutfit` 字面量 → 拆分后恒红，成了「规则没跟上实现」。现在扫 app.js + js/*.js 全量，
+    两种写法都认，负向判据（g.primary 退档）仍全文禁。
+    """
     bad = []
     ss = (here / "status_scan.py").read_text(encoding="utf-8")
     vs = (here / "viewer_serve.py").read_text(encoding="utf-8")
-    js = (here / "defect_viewer" / "app.js").read_text(encoding="utf-8")
+    js_files = [here / "defect_viewer" / "app.js"]
+    js_files += sorted((here / "defect_viewer" / "js").glob("*.js"))
+    js = "\n".join(p.read_text(encoding="utf-8") for p in js_files if p.is_file())
     if 'files.get("primary_outfit")' not in ss:
         bad.append(("status_scan.py", "不再读 files.primary_outfit",
                     "恢复 rec['primary_outfit'] 的显式声明优先"))
     if 'declared_outfit = (aj.get("files") or {}).get("primary_outfit")' not in vs:
         bad.append(("viewer_serve.py", "_refimgs 未接回 files.primary_outfit",
                     "恢复 declared_outfit 赋值，存量分支也要用声明名"))
-    if 'const active = curOutfit || null;' not in js:
-        bad.append(("app.js", "参考图页可能又二次选主服装", "恢复 const active = curOutfit || null"))
-    if 'const primary = g.primary || outfits[0];' in js:
-        bad.append(("app.js", "仍存在 g.primary 退档推导", "删掉二次选主服装"))
+    if not re.search(r"const active = (?:curOutfit|getOutfit\(\)) \|\| null;", js):
+        bad.append(("app.js/js/", "参考图页可能又二次选主服装",
+                    "恢复 const active = (curOutfit|getOutfit()) || null"))
+    if "const primary = g.primary || outfits[0];" in js:
+        bad.append(("app.js/js/", "仍存在 g.primary 退档推导", "删掉二次选主服装"))
     return bad
 
 

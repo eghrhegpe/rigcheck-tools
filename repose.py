@@ -37,6 +37,13 @@ REPOSE_REV = "2026-12-06e"
 ALIGN_SUSPECT_MM = 15.0
 
 
+def _fail(msg: str) -> "NoReturn":
+    """业务拒绝一律 rc=2：`SystemExit(字符串)` 的退出码是 1，而 run.py 只把 rc≥2 当失败，
+    deliver 会拿这条当成功（toollint/systemexit-str）。消息走 stderr，stdout 只留读数。"""
+    print(msg, file=sys.stderr)
+    raise SystemExit(2)
+
+
 # ---------------------------------------------------------------- 读入
 def _reset_scene():
     """bpy 独立运行从默认场景起步（Cube/Camera/Light）。
@@ -49,13 +56,13 @@ def read_rig(glb):
     bpy.ops.import_scene.gltf(filepath=str(glb))
     arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
     if not arms:
-        raise SystemExit("权重源里没有骨架")
+        _fail("权重源里没有骨架")
     arm = max(arms, key=lambda a: len(a.data.bones))
     meshes = [o for o in bpy.data.objects
               if o.type == "MESH" and len(o.data.vertices) > 100
               and any(m.type == "ARMATURE" and m.object == arm for m in o.modifiers)]
     if not meshes:
-        raise SystemExit("权重源里没有挂在该骨架上的网格")
+        _fail("权重源里没有挂在该骨架上的网格")
     return meshes, arm
 
 
@@ -66,7 +73,7 @@ def import_t(path):
     bpy.ops.wm.obj_import(filepath=str(path))
     cand = [o for o in bpy.data.objects if o not in before and o.type == "MESH"]
     if not cand:
-        raise SystemExit("T 姿 OBJ 里没有网格")
+        _fail("T 姿 OBJ 里没有网格")
     big = max(cand, key=lambda o: len(o.data.vertices))
     # OBJ 里常混着原点处的小方块/球（±1m），留着会把成品包围盒撑成 1m³
     for o in cand:
@@ -294,9 +301,9 @@ def main():
 
     if mode == "skeleton-only":
         if ratio0 < 0.30:
-            raise SystemExit(f"网格不是 T 姿（半展/身高 {ratio0:.3f} < 0.30），请用 --t-obj 重绑")
+            _fail(f"网格不是 T 姿（半展/身高 {ratio0:.3f} < 0.30），请用 --t-obj 重绑")
         if bpy.data.actions and not ns.force:
-            raise SystemExit(f"该件带 {len(bpy.data.actions)} 条动画，改 rest 会让旧 clip 全错；"
+            _fail(f"该件带 {len(bpy.data.actions)} 条动画，改 rest 会让旧 clip 全错；"
                              "确认要丢动画再加 --force")
         if trim_mm > 0:
             trim_removed = trim_burrs(meshes, trim_mm)
@@ -317,7 +324,7 @@ def main():
         bpy.context.view_layer.update()
         print(f"ALIGN picked {deg:+d}deg median={med * 1000:.1f}mm")
         if ns.rot == "auto" and med * 1000 > ALIGN_SUSPECT_MM and not ns.force_align:
-            raise SystemExit(f"ALIGN_SUSPECT 中位 {med * 1000:.1f}mm > {ALIGN_SUSPECT_MM}mm："
+            _fail(f"ALIGN_SUSPECT 中位 {med * 1000:.1f}mm > {ALIGN_SUSPECT_MM}mm："
                              "T 件与权重源很可能不是同一套衣服/同一版网格（复核后再 --force-align）")
         if trim_mm > 0:
             trim_removed = trim_burrs([tgt], trim_mm)
@@ -359,12 +366,12 @@ def main():
     if a1["verdict"] != "T" and not ns.allow_noncanon:
         # 骨名不匹配时 straighten 会静默 no-op（或 --no-straighten），此时仍会照常导出：
         # 实测 exit 0 + NONCANON 的假绿。默认拒。
-        raise SystemExit(f"审计未转 T（{a1['verdict']} pitch={a1['pitch']:+.1f}）："
+        _fail(f"审计未转 T（{a1['verdict']} pitch={a1['pitch']:+.1f}）："
                          "多半是 DEF-upper_arm/forearm/hand 名字对不上；确认要这份再加 --allow-noncanon")
 
     # skeleton-only 的不变量：网格与权重必须一个字节没动。这是「只动骨架」的硬证据。
     if mode == "skeleton-only" and trim_removed == 0 and (h_mesh0 != h_mesh1 or h_w0 != h_w1):
-        raise SystemExit(f"不变量破坏：skeleton-only 改了网格或权重 "
+        _fail(f"不变量破坏：skeleton-only 改了网格或权重 "
                          f"(mesh {h_mesh0}->{h_mesh1}, weights {h_w0}->{h_w1})")
 
     bpy.ops.export_scene.gltf(filepath=str(out), export_format="GLB", use_selection=False,

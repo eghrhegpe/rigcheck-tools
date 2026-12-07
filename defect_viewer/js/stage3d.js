@@ -1,6 +1,7 @@
 /* 3D 舞台：渲染器、场景、相机、轨道控制、灯光、地面；没有 WebGL 时只关 3D。 */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { watchWebGLContext } from './webgl_context_ui.js';
 
 export function createStage(canvas) {
   const scene = new THREE.Scene();
@@ -25,7 +26,10 @@ export function createStage(canvas) {
   } catch (e) {
     unavailable = String((e && e.message) || e || 'WebGL 不可用');
   }
-  if (renderer) renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  if (renderer) {
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    watchWebGLContext(canvas, renderer, canvas.parentElement);
+  }
 
   function resize() {
     const rect = canvas.parentElement.getBoundingClientRect();

@@ -404,6 +404,45 @@ def variant_readout_stem(md_dir: str, rel: str, duplicate: bool = False,
     return f"{slug}__{stem}"
 
 
+PAIR_NAME_BUDGET = 200      # Δ 文件名单段预算（字节）；ext4 NAME_MAX=255，留后缀与余量
+
+
+def _cut_bytes(s: str, max_bytes: int, from_end: bool = False) -> str:
+    """按 UTF-8 字节截断，不切坏多字节字符（文件名预算是字节，不是字数）。"""
+    raw = s.encode("utf-8")
+    if len(raw) <= max_bytes:
+        return s
+    raw = raw[-max_bytes:] if from_end else raw[:max_bytes]
+    while raw:
+        try:
+            return raw.decode("utf-8")
+        except UnicodeDecodeError:
+            raw = raw[1:] if from_end else raw[:-1]
+    return ""
+
+
+def pair_readout_name(sa: str, sb: str, budget: int = PAIR_NAME_BUDGET) -> str:
+    """Δ 读数文件名 `_diff_<A>__<B>.json`，超预算时首尾保留 + sha1 短哈希（docs/1097）。
+
+    为什么：两套服装/两版变体的 stem 各自带「资产__服装__生成源__子目录」前缀，拼成一对
+    后单段可到 290+ 字节，ext4 NAME_MAX=255 → 该文件在 Linux 上根本落不了盘，`git pull`
+    直接 ENAMETOOLONG（2026-12-07 小春甜品店服实测 273/289 字节两个）。
+    截断只发生在拼对之后：单件读数（parts/uv）的 stem 不动，存量长名一处也不改；
+    两条 stem 同前缀时头部会被截成一样，所以尾部保留 + 全串哈希保唯一、保可读。
+    """
+    name = f"_diff_{sa}__{sb}.json"
+    if len(name.encode("utf-8")) <= budget:
+        return name
+
+    import hashlib
+
+    def _short(s: str) -> str:
+        h = hashlib.sha1(s.encode("utf-8")).hexdigest()[:8]
+        return f"{_cut_bytes(s, 24)}~{_cut_bytes(s, 40, from_end=True)}~{h}"
+
+    return f"_diff_{_short(sa)}__{_short(sb)}.json"
+
+
 def duplicate_variant_scope(rec: dict) -> tuple[set[str], dict[str, set[str]]]:
     """返回 `(跨源重名 stem 集合, {源目录: 源内子目录重名 stem 集合})`。
 
@@ -1166,7 +1205,7 @@ BIND_STAGES = (
         "id": "U2b", "name": "U2 绑权",
         "entry": "U2 绑骨完成",
         "cmds": ["weights", "normals", "controls", "bindgate"],
-        "verdict": "LEAK 低、法线朝外；bind_gate OK（最大件≤40%、覆盖≥99%、探针骨都动、动作抽检 skin/hair/cloth 的 p99.9 不超 ACCEPT_STRETCH_*）",
+        "verdict": "LEAK 低、法线朝外；bind_gate OK（最大件≤40%、覆盖≥99%、探针骨都动、动作抽检 p99.9 不超 ACCEPT_STRETCH_*、hair 类穿透 ≤3 对）",
         "exit": "串权 → 查拆件（回 U1）再刷权重；gate FAIL → 先修前提，别调权重",
     },
     {

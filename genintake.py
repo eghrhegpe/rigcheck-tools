@@ -38,6 +38,7 @@ ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 
 import rigcheck_util  # noqa: E402  （UTF-8 stdio 兜底，GBK 管道防崩）
+import slots  # noqa: E402  槽位名单单一事实源（服装层判定与 ref_audit/layout_audit 同口径）
 rigcheck_util.ensure_utf8_stdio()
 
 MESH = (".obj", ".glb")          # 下游工具链直接消费的格式
@@ -417,6 +418,24 @@ def wjson(path, obj):
     path.write_text(json.dumps(obj, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+def _outfit_layers(adir: Path) -> list:
+    """一级目录里含 参考图/生成源/绑定 的服装层（与 ref_audit.is_outfit 同口径）。"""
+    out = []
+    for d in sorted(adir.iterdir()):
+        if not d.is_dir() or d.name.startswith((".", "_")):
+            continue
+        if d.name == slots.REF or d.name.startswith(slots.GEN_SRC) or slots.is_deliver_dir(d.name):
+            continue
+        try:
+            subs = [x.name for x in d.iterdir() if x.is_dir()]
+        except OSError:
+            continue
+        if any(s == slots.REF or s.startswith(slots.GEN_SRC) or slots.is_deliver_dir(s)
+               for s in subs):
+            out.append(d.name)
+    return out
+
+
 def run(a) -> int:
     root = Path(a.root).resolve()
     adir = root / a.asset
@@ -428,6 +447,16 @@ def run(a) -> int:
     if not srcs:
         raise SystemExit("[genintake] --zip 没匹配到任何 zip/模型文件")
     dst = adir / (a.dst or DEFAULT_DST)
+    outfits = _outfit_layers(adir)
+    try:
+        dst_first = dst.relative_to(adir).parts[0] if dst != adir else ""
+    except ValueError:
+        dst_first = ""
+    if outfits and dst_first.startswith(slots.GEN_SRC):
+        raise SystemExit(
+            f"[genintake] 资产已有服装层 {outfits}，生成源不能落资产级（dst={dst_first}/…）："
+            f"归不到服装、layout_audit 判 A2 硬红（docs/753 同族）。\n"
+            f"  改法：--dst \"{outfits[0]}/生成源（tripo3d-p2）/智能网格\"")
     _check_landing(root, dst)  # 写盘前拦：放错仓/被 ignore 立刻退，不留半截字节
     t0 = time.time()
     staged = stage(srcs, dst, bool(getattr(a, "force", False)))
@@ -453,28 +482,41 @@ def run(a) -> int:
         pairs = (list(itertools.combinations(objs, 2)) if len(objs) <= 6
                  else list(zip(objs, objs[1:])))  # >6 版只比相邻对（同 variant_scan 防组合爆炸）
         for x, y in pairs:
-            wjson(work / f"diff__{x.stem}__{y.stem}.json", obj_diff.diff_json(str(x), str(y)))
+            wjson(work / f"diff__{x.stem}__{y.stem}.json",
+                  obj_diff.diff_json(str(x), str(y), mode=obj_diff.pair_mode(x.name, y.name)))
     wjson(work / "intake.json", {"asset": a.asset, "dst": str(dst.relative_to(root)).replace("\\", "/"),
                                  "generated": time.strftime("%Y-%m-%dT%H:%M:%S"), "rows": rows,
                                  "note": "genintake 现势读数（docs/705）；FBX 为权威源、OBJ 为转换派生物（docs/714）；"
                                          "叙述与选版进 说明.md，本文件不代替"})
     prov = write_provenance(root, a.asset, dst, staged)
-    print(f"[genintake] 溯源账（v 号来源/顺序）→ "
-          f"{str(prov.relative_to(root)).replace(chr(92), '/')}")
+    try:
+        prov_rel = str(prov.relative_to(root)).replace("\\", "/")
+    except ValueError:
+        # 溯源账落工具仓 reports（reports_root 口径），资产根在资源区/成品区时跨仓，展示绝对路径
+        prov_rel = str(prov).replace("\\", "/")
+    print(f"[genintake] 溯源账（v 号来源/顺序）→ {prov_rel}")
 
     # 刷新 status.json（原子替换同 cmd_status）+ 变体页契约读数
     import status_scan
     import variant_scan
     doc = status_scan.scan_tree(root)
     dest = HERE / "reports" / "status.json"
-    write_json(dest, doc, indent=1)
+    # 临时根（测试夹具 / 一次性试跑）不写共享账：做一次 intake 就把 /tmp 的树写进
+    # reports/status.json，后续所有读者拿到的都是假账（2026-12-07 test_regression 实测）。
+    rootp = Path(root).resolve()
+    repo_root = Path(rigcheck_util.REPO_ROOT).resolve()
+    if rootp == repo_root or repo_root in rootp.parents:
+        rigcheck_util.write_json(dest, doc, indent=1)
+    else:
+        print(f"[genintake] 临时根（{rootp}）不写共享 status.json，账本保持原样")
     rec = next((r for r in doc["assets"] if r["dir"] == a.asset), None)
-    vs = variant_scan.scan_asset(root, rec, True, False) if rec else {}
+    vs = variant_scan.scan_asset(root, rec, True, False,
+                                 tool_root=rigcheck_util.REPO_ROOT) if rec else {}
     print(f"[genintake] 体检 {len(rows)} 件 · 变体契约 parts={vs.get('parts', 0)} diffs={vs.get('diffs', 0)} · {time.time() - t0:.1f}s")
 
     # 可粘贴表（数字全部来自上面的行，别处不再手抄）
     print("\n—— 以下 markdown 可直接贴 `说明.md` ——\n")
-    hdr = ("版本", "三角面", "顶点", "焊后件", "最大块%", "边界边", "非流形", "绕向",
+    hdr = ("版本", "三角面", "顶点", "焊后件数", "最大件占比%", "边界边", "非流形边", "绕向反常",
            "UV(vt/岛)", "脚件", "可疑件", "最大带", "面朝", "rigfit")
     print("| " + " | ".join(hdr) + " |")
     print("|" + "---|" * len(hdr))
@@ -495,5 +537,10 @@ def run(a) -> int:
         print("\n提醒：零 UV 白模——单网格走 S4a 网页 Smart UV（Save 后导出 UV-only 件），"
               "拆分件直接 S5a 贴图（skill `s4a-smart-uv`、docs/730）；"
               "朝向读数置信低时绑骨前逐件 objface --render 复核（别按本表定 import 轴）。")
+    print("\n列含义（人话版）："
+          "\n  焊后件数 = 把重合顶点焊起来后，模型碎成几块独立的小块；个位数到几十都正常"
+          "\n  最大件占比% = 最大那块占全部顶点的比例；分件模型看它——<45% = 拆得开，能局部换装/换材质"
+          "\n  边界边/非流形边 = 网格的破口和病态边；数量大先别慌，目视看有没有真破洞"
+          "\n  UV(vt/岛) = UV 坐标数/UV 岛数；0 = 白模没 UV")
     print(f"\n下一步：读数贴 `{a.asset}/说明.md`，阶段指针手写；`run.py table --write` 回填机读块。")
     return 0

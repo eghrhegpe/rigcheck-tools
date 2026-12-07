@@ -8,6 +8,7 @@
 一张 Δ 表读完。只对比，不判好坏——判定回 rigfit。
 """
 import os
+import re
 import sys as _sys
 
 _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -102,6 +103,19 @@ def diff_json(a_path: str, b_path: str, mode: str = "rev") -> dict:
         "mtllib_a": bool(A["mtllib"]), "mtllib_b": bool(B["mtllib"]),
         "same_topology": A["verts"] == B["verts"] and A["faces"] == B["faces"],
     }
+
+
+_VREV = re.compile(r"[-_]v\d+$")
+
+
+def pair_mode(ra: str, rb: str) -> str:
+    """两个件之间是哪种对照：同一母版重出（只差 -vN/_vN 尾缀）= rev，其余 = variant。
+
+    rev 才允许算「恶化」；variant 只列差异（docs/1066/1093）。
+    """
+    stem = lambda x: os.path.splitext(os.path.basename(x))[0]
+    sa, sb = stem(ra), stem(rb)
+    return "rev" if sa != sb and _VREV.sub("", sa) == _VREV.sub("", sb) else "variant"
 
 
 # ── 口径版本：指标的「含义」变了就不能跨版本比（2026-12-06）──────────────────
