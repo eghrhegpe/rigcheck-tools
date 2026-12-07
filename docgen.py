@@ -45,6 +45,7 @@
 """
 from __future__ import annotations
 
+import os
 import re
 import sys
 from pathlib import Path
@@ -800,6 +801,27 @@ def _render_fact(root: Path, truth: dict, key: str) -> str:
 
 
 # ── 块定位 / 应用 ──────────────────────────────────────────────────────────
+def _md_walk(root: Path, skip: set[str]) -> list[Path]:
+    """全树 .md 列表，按目录剪枝跳过嵌套仓（pathlib 的 `**/*.md` 会先把 2.4GB 字节仓
+    走完再按 skip 过滤，本机实测 27s；剪枝后只剩 ~500 条目）。"""
+    out: list[Path] = []
+    stack = [Path(root)]
+    while stack:
+        d = stack.pop()
+        try:
+            it = os.scandir(d)
+        except OSError:
+            continue
+        with it:
+            for e in it:
+                if e.is_dir(follow_symlinks=False):
+                    if e.name not in skip and e.name != ".git":
+                        stack.append(Path(e.path))
+                elif e.name.endswith(".md"):
+                    out.append(Path(e.path))
+    return sorted(out)
+
+
 def _targets(root: Path) -> list[Path]:
     """所有可能含生成块的文档（按 GENERATORS 的 glob 命中 + 全库扫一遍兜底）。"""
     out: list[Path] = []
@@ -813,7 +835,7 @@ def _targets(root: Path) -> list[Path]:
     # 否则主仓 status 扫到 0 资产时会把嵌套仓里的 fact 占位符全判过期（跨界假红）。
     skip_parts = {"_rigcheck", ".git", "upstream", "node_modules", "venv", ".venv",
                   "rigcheck-assets", "rigcheck-binding", "rigcheck-dist", "rigcheck-open"}
-    for p in sorted(root.glob("**/*.md")):
+    for p in _md_walk(root, skip_parts):
         # 相对 root 判跳过：root 本身就在 rigcheck-dist/ 里时，绝对路径 parts 必含
         # "rigcheck-dist" ⇒ 整棵树被判「嵌套仓」跳过，各仓自己的 说明.md 永远没人查
         # （2026-12-05 实测：table rigcheck-dist 报 0，实际 127 个 fact 里 25 个已漂）。

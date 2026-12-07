@@ -81,6 +81,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from rigcheck_util import SNAPSHOT_BACKUP_DIR  # 快照夹（docs/148）单一来源，勿手写中文全名
@@ -93,6 +94,49 @@ RE_BLENDER_PATH = re.compile(r"Blender[^\"'\n]{0,20}blender\.exe")
 SHIM_MARK = "runpy.run_path"
 SKIP_DIRS = {".git", "upstream", "node_modules", "__pycache__", "legacy", "papers", "reference", "vendor"}
 SKIP_DIRS.add(SNAPSHOT_BACKUP_DIR)   # 快照夹整夹退出版本控制，.work 影子副本扫描别把它当第二份（149）
+
+# 读盘缓存：27 条规则各自 glob 再读一遍，同一份文件被开 2~4 次；实测 7933 次 open / 42s，
+# 其中约 2/3 是重复读。本闸是一次性 CLI、进程即退，所以直接给 Path.read_text 挂一层缓存，
+# 不去逐处改 30 个调用点（`errors=` 不同的读法各自成键，语义不变）。
+_TEXT: dict[tuple, str] = {}
+_READ_TEXT = Path.read_text
+_TMP_ROOT = tempfile.gettempdir()
+
+
+def _cached_read_text(self, *a, **kw):
+    # 临时目录不缓存：规则 11 会在同一路径上「写一版 → 读回来比对」，缓存会让它读旧内容
+    if str(self).startswith(_TMP_ROOT):
+        return _READ_TEXT(self, *a, **kw)
+    k = (str(self), a, tuple(sorted(kw.items())))
+    try:
+        return _TEXT[k]
+    except KeyError:
+        v = _READ_TEXT(self, *a, **kw)
+        _TEXT[k] = v
+        return v
+
+
+Path.read_text = _cached_read_text
+_WRITE_TEXT, _WRITE_BYTES = Path.write_text, Path.write_bytes
+
+
+def _invalidate(p):
+    for k in [k for k in _TEXT if k[0] == str(p)]:
+        del _TEXT[k]
+
+
+def _cached_write_text(self, *a, **kw):
+    _invalidate(self)
+    return _WRITE_TEXT(self, *a, **kw)
+
+
+def _cached_write_bytes(self, *a, **kw):
+    _invalidate(self)
+    return _WRITE_BYTES(self, *a, **kw)
+
+
+Path.write_text = _cached_write_text
+Path.write_bytes = _cached_write_bytes
 
 
 def _scripts(here: Path):
