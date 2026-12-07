@@ -2334,6 +2334,8 @@ class TestBatch21GateSourceAndCompareCache(unittest.TestCase):
     def setUpClass(cls):
         p = HERE / "defect_viewer" / "app.js"
         cls.app = p.read_text(encoding="utf-8", errors="replace") if p.is_file() else ""
+        ap = HERE / "defect_viewer" / "js" / "anim.js"
+        cls.anim = ap.read_text(encoding="utf-8", errors="replace") if ap.is_file() else ""
 
     def test_app_js_present(self):
         if not self.app:
@@ -2351,18 +2353,18 @@ class TestBatch21GateSourceAndCompareCache(unittest.TestCase):
 
     def test_anim_row_color_uses_pointer_gate(self):
         """动作页颜色必须跟倍数同源（a.anim_summary 来自指针件 → agate）。"""
-        if not self.app:
-            self.skipTest("没有 defect_viewer")
-        self.assertIn("sevCss(anim[k].max_mm, agate)", self.app,
+        if not self.anim:
+            self.skipTest("没有 defect_viewer/js/anim.js")
+        self.assertIn("sevCss(anim[k].max_mm, agate)", self.anim,
                       "动作表色阶没传 agate：同一行「倍数按指针件、颜色按 json」（F32）")
-        self.assertNotRegex(self.app, r"sevCss\(anim\[k\]\.max_mm\)",
+        self.assertNotRegex(self.anim, r"sevCss\(anim\[k\]\.max_mm\)",
                             "动作表还留着不传 gate 的旧调用")
 
     def test_anim_card_color_uses_each_reading_gate(self):
         """动作页下方读数卡：每份 animdefect 用自己的 gate，缺省退 agate。"""
-        if not self.app:
-            self.skipTest("没有 defect_viewer")
-        self.assertIn("sevCss(m.sev_max, m.gate_mm || agate)", self.app)
+        if not self.anim:
+            self.skipTest("没有 defect_viewer/js/anim.js")
+        self.assertIn("sevCss(m.sev_max, m.gate_mm || agate)", self.anim)
 
     def test_datasource_card_color_uses_each_reading_gate(self):
         """数据源页列的是跨资产/旧线读数，拿当前资产 gate 上色 = 一屏两种口径。"""
@@ -2935,10 +2937,12 @@ class TestScanAssetSnapshot(unittest.TestCase):
         golden_p = HERE / "testdata" / "scan_asset_golden.json"
         self.assertTrue(golden_p.is_file(), f"缺快照 {golden_p}")
         with tempfile.TemporaryDirectory() as tmp:
-            t = Path(tmp)
+            # Windows 的 TemporaryDirectory 可能是 8.3 短路径（ZHUJIE~1）；scan_asset 内部会
+            # realpath 成长路径，不先归一化会让「<ROOT>」替换不上，误报快照漂移。
+            t = Path(tmp).resolve()
             d = self._build(t)
             rec = status_scan.scan_asset(t, d, tool_root=t)
-        rec = self._utc_times(json.loads(json.dumps(rec).replace(str(t), "<ROOT>")))
+        rec = self._utc_times(json.loads(json.dumps(rec).replace(str(t).replace("\\", "/"), "<ROOT>")))
         got = json.dumps(rec, ensure_ascii=False, sort_keys=True, indent=1)
         want = json.dumps(self._utc_times(json.loads(golden_p.read_text(encoding="utf-8"))),
                           ensure_ascii=False, sort_keys=True, indent=1)
@@ -3088,11 +3092,16 @@ class TestViewerSwitchRaceGuard(unittest.TestCase):
 
     def test_switch_data_commits_only_after_current_load(self):
         src = (HERE / "defect_viewer" / "app.js").read_text(encoding="utf-8")
+        loader = (HERE / "defect_viewer" / "js" / "data_loader.js").read_text(encoding="utf-8")
         self.assertIn("let _switchSeq = 0;", src)
-        self.assertIn("async function loadJson(url, token = null, signal = null)", src)
+        # loadJson 已拆到 js/data_loader.js（app.js 只保留代次守卫与调用点）。
+        self.assertIn("function loadJson(url, token = null, signal = null)", loader)
         self.assertIn("const seq = ++_switchSeq;", src)
         self.assertIn("const ok = await loadJson(next, seq, same ? null : _dataCtrl?.signal);", src)
-        self.assertIn("if (seq !== _switchSeq || !ok) return;", src)
+        self.assertIn("if (seq !== _switchSeq || !ok) return false;", src)
+        self.assertRegex(loader, r"return true;\s+\} catch \(e\) \{")
+        self.assertGreaterEqual(src.count("const ok = await switchData("), 4)
+        self.assertGreaterEqual(src.count("if (!ok || !isCurrent()) return;"), 4)
         self.assertIn("let _dataCtrl = null;", src)
         self.assertIn("_dataCtrl?.abort();", src)
         self.assertIn("请求已取消", (HERE / "defect_viewer" / "js" / "fetch_json.js").read_text(encoding="utf-8"))
@@ -3130,12 +3139,16 @@ console.log('abort-probe OK');
 
     def test_page_panes_have_their_own_generation_guards(self):
         app = (HERE / "defect_viewer" / "app.js").read_text(encoding="utf-8")
+        refimg = (HERE / "defect_viewer" / "js" / "refimg.js").read_text(encoding="utf-8")
         tex = (HERE / "defect_viewer" / "js" / "texture.js").read_text(encoding="utf-8")
         vr = (HERE / "defect_viewer" / "js" / "variant_reads.js").read_text(encoding="utf-8")
+        # 素材页已拆成独立 pane：代次号跟着页走（seq0），不能退回无守卫的 await。
+        self.assertIn("let seq0 = 0;", refimg)
+        self.assertIn("const seq = ++seq0;", refimg)
+        self.assertIn("if (!isCurrent()) return;", refimg)
         for needle in (
-            "let _refRenderSeq = 0, _partRenderSeq = 0, _vRenderSeq = 0, _vPickSeq = 0;",
+            "let _partRenderSeq = 0, _vRenderSeq = 0, _vPickSeq = 0;",
             "let _previewSeq = 0;",
-            "const seq = ++_refRenderSeq;",
             "const seq = ++_partRenderSeq;",
             "const seq = ++_vRenderSeq;",
             "const seq = ++_vPickSeq;",
@@ -3152,6 +3165,7 @@ console.log('abort-probe OK');
 
     def test_boot_requests_are_parallel_and_bounded(self):
         app = (HERE / "defect_viewer" / "app.js").read_text(encoding="utf-8")
+        loader = (HERE / "defect_viewer" / "js" / "data_loader.js").read_text(encoding="utf-8")
         cache = (HERE / "defect_viewer" / "js" / "cache.js").read_text(encoding="utf-8")
         helper = (HERE / "defect_viewer" / "js" / "fetch_json.js").read_text(encoding="utf-8")
         uv3d = (HERE / "defect_viewer" / "js" / "uv3d.js").read_text(encoding="utf-8")
@@ -3163,12 +3177,13 @@ console.log('abort-probe OK');
         for needle in (
             "fetchJson('/api/status', { timeout: 12000 })",
             "fetchJson('/api/datasources', { timeout: 12000 })",
-            "fetchJson(url, { timeout: 20000, signal })",
             "fetchJson('/api/partmap?dir=",
             "const url = '/api/status' + (force ? '?force=1' : '')",
             "timeout: poll ? 12000 : 20000",
         ):
             self.assertIn(needle, app)
+        # defect JSON 取数已拆到 data_loader.js：可取消 + 20s 上限必须跟着搬过去。
+        self.assertIn("fetchJson(url, { timeout: 20000, signal })", loader)
         self.assertIn("fetchJson(url, { timeout: 15000 })", cache)
         self.assertIn("const d = normalizeMeshData(await fetchJson(meshUrl, { timeout: 20000 }))", uv3d)
 
@@ -3356,7 +3371,8 @@ class TestCliJsonContract(unittest.TestCase):
         会把它当 root（实测把 ROOT 设成了 /tmp/x.json，然后安静地「改了 0 个账」）。
         """
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            # 同 scan_asset：Windows 8.3 短路径 vs 脚本 realpath 长路径会让等值断言假红。
+            root = Path(tmp).resolve()
             (root / "某资产").mkdir()
             aj = root / "某资产" / "asset.json"
             aj.write_text(json.dumps({"files": {"blend": str(root / "某资产" / "a.blend"),
@@ -3370,7 +3386,7 @@ class TestCliJsonContract(unittest.TestCase):
             doc = json.loads(out.read_text(encoding="utf-8"))
             self.assertEqual(doc["root"], str(root), "--json 的值不能被当成 root")
             self.assertEqual(doc["changed"], 1)
-            self.assertEqual(doc["entries"][0]["asset_json"], "某资产/asset.json")
+            self.assertEqual(doc["entries"][0]["asset_json"].replace("\\", "/"), "某资产/asset.json")
             self.assertFalse(doc["entries"][0]["dry_run"])
             self.assertEqual(json.loads(aj.read_text(encoding="utf-8"))["files"]["blend"],
                              "某资产/a.blend")
@@ -3457,6 +3473,145 @@ class TestViewerEndpointInventory(unittest.TestCase):
             self.assertNotIn(name, out.split("前端调用但后端无此端点")[-1] if "无此端点" in out else "",
                              "%s 被判成后端没有" % name)
 
+    def test_digit_named_endpoints_are_counted(self):
+        """端点名允许数字：area3d / s35-* 不能被 [a-z-] 正则漏掉。
+
+        `[a-z\\-]+` 会把 `/api/area3d` 截成 `area`、把 `/api/s35-utilization`
+        直接跳过；它们正好是前端在用的三个端点，于是闸门把「在用」误报成
+        「后端闲置」，真正的前端调用缺失反而不会红。"""
+        import run as run_mod
+        text = ("fetchJson('/api/area3d?dir=x');"
+                "fetchJson('/api/s35-utilization');"
+                "fetch('/api/s35-pbr-scan', {method:'POST'})")
+        self.assertEqual(run_mod._RE_JS_API_LITERAL.findall(text),
+                         ["area3d", "s35-utilization", "s35-pbr-scan"])
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = run_mod._run_viewer_contract()
+        out = buf.getvalue()
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("后端未被前端调用", out)
+
+
+class TestViewerThreeVersion(unittest.TestCase):
+    """three 版本单源：THREE_VERSION 与 vendor REVISION 必须一致（2026-12-07）。"""
+
+    def test_vendor_matches_lock(self):
+        import run as run_mod
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = run_mod._run_viewer_three_version()
+        out = buf.getvalue()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("THREE_VERSION", out)
+
+
+class TestJobQueue(unittest.TestCase):
+    """Blender 长任务队列：提交即返回、串行执行、失败可查、最近列表可轮询。"""
+
+    def test_fifo_and_error(self):
+        from jobs import JobQueue
+        q = JobQueue(keep=8)
+        gate = threading.Event()
+        order = []
+
+        def slow(payload):
+            order.append(payload["n"])
+            gate.wait(2)
+            return 200, {"ok": True, "n": payload["n"]}
+
+        a = q.submit("demo", slow, {"n": 1})
+        b = q.submit("demo", slow, {"n": 2})
+        self.assertEqual(a["status"], "queued")
+        self.assertEqual(a["queue_position"], 1)
+        gate.set()
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            ja, jb = q.get(a["id"]), q.get(b["id"])
+            if ja["status"] == "done" and jb["status"] == "done":
+                break
+            time.sleep(0.02)
+        self.assertEqual(order, [1, 2])
+        self.assertEqual(ja["status"], "done")
+        self.assertEqual(jb["status"], "done")
+        bad = q.submit("demo", lambda p: (500, {"ok": False, "error": "boom"}))
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            jb2 = q.get(bad["id"])
+            if jb2["status"] == "error":
+                break
+            time.sleep(0.02)
+        self.assertEqual(jb2["status"], "error")
+        self.assertIn("boom", jb2["error"])
+
+    def test_persist_and_orphaned_on_reload(self):
+        """R46-F15：状态落盘 + 重启把 running 标 orphaned（结果不可接，但看得见）。"""
+        from jobs import JobQueue
+        with tempfile.TemporaryDirectory() as tmp:
+            fp = Path(tmp) / "jobs.json"
+            q = JobQueue(keep=8, persist_path=str(fp))
+
+            def slow(payload):
+                time.sleep(0.2)
+                return 200, {"ok": True, "n": payload["n"]}
+
+            a = q.submit("demo", slow, {"n": 1})
+            gate = threading.Event()
+
+            def block(payload):
+                gate.wait(2)
+                return 200, {"ok": True, "n": payload["n"]}
+
+            b = q.submit("demo", block, {"n": 2})   # 落在 a 后面；a 完成后 b 进入 running
+            deadline = time.time() + 5
+            while time.time() < deadline:
+                jb = q.get(b["id"])
+                if jb["status"] == "running":
+                    break
+                time.sleep(0.02)
+            self.assertEqual(jb["status"], "running")
+            gate.set()
+            deadline = time.time() + 5
+            while time.time() < deadline:
+                jb = q.get(b["id"])
+                if jb["status"] == "done":
+                    break
+                time.sleep(0.02)
+            self.assertTrue(fp.is_file(), "落盘文件应存在")
+            doc = json.loads(fp.read_text(encoding="utf-8"))
+            ids = {r["id"] for r in doc["jobs"]}
+            self.assertEqual(ids, {a["id"], b["id"]})
+            for r in doc["jobs"]:
+                self.assertNotIn("_fn", r, "可调用对象不许序列化")
+                self.assertNotIn("payload", r)
+            # 模拟重启：手写一条 running 记录进盘（真实场景=进程死在作业中途），
+            # 新队列加载后应标 orphaned；已 done 的 a 不动。
+            doc["jobs"].append({"id": "job_orphan_probe", "kind": "demo", "label": "demo",
+                               "status": "running", "created": time.time(), "started": time.time(),
+                               "finished": None, "http_code": None, "result": None, "error": None})
+            fp.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+            q2 = JobQueue(keep=8, persist_path=str(fp))
+            self.assertEqual(q2.get(a["id"])["status"], "done")
+            ob = q2.get("job_orphan_probe")
+            self.assertEqual(ob["status"], "orphaned")
+            self.assertIn("上次进程", ob["progress"])
+
+    def test_broken_persist_file_does_not_block_startup(self):
+        """坏盘文件 = 无历史，不许拦服务启动。"""
+        from jobs import JobQueue
+        with tempfile.TemporaryDirectory() as tmp:
+            fp = Path(tmp) / "jobs.json"
+            fp.write_text("{ not json", encoding="utf-8")
+            q = JobQueue(keep=8, persist_path=str(fp))
+            self.assertEqual(q.list(), [])
+            j = q.submit("demo", lambda p: (200, {"ok": True}))
+            deadline = time.time() + 5
+            while time.time() < deadline:
+                if q.get(j["id"])["status"] == "done":
+                    break
+                time.sleep(0.02)
+            self.assertEqual(q.get(j["id"])["status"], "done")
+
 
 class TestUvPbrCompanion(unittest.TestCase):
     """2K PBR 散图接入 UV 双视图：只认同版本键，不把 4K 的旧「居家服」件贴到私服。"""
@@ -3532,6 +3687,8 @@ class TestViewerPostEndpoints(unittest.TestCase):
             ("/api/compare-shots",  {"dir": "不存在-资产"},                    404, "无此资产"),
             ("/api/compare-grid",   {"dir": "不存在-资产"},                    400, "资产目录不存在"),
             ("/api/defect",         {"dir": "不存在-资产"},                    400, "文件不存在"),
+            ("/api/jobs",           {"kind": "nope"},                         400, "未知作业类型"),
+            ("/api/jobs",           {"kind": "defect", "payload": []},         400, "payload 必须是对象"),
         ]
         for path, payload, code, frag in cases:
             with self.subTest(path=path, payload=payload):
@@ -4972,6 +5129,18 @@ class TestViewerServePreflight(unittest.TestCase):
         self.assertEqual(p.returncode, 2, f"stdout={p.stdout[-200:]} stderr={p.stderr[-200:]}")
         self.assertIn("rc=2", p.stdout)
 
+    def test_server_disables_reuse_address(self):
+        """R46-F15：TIME_WAIT 残留时不许抢 bind（allow_reuse_address 必须 False）。
+
+        `_port_busy` 预检与 bind 之间有 TOCTOU；若 allow_reuse_address=True，
+        旧连接残留的 TIME_WAIT 端口会被第二个进程 bind 成功——两个服务各听各的，
+        比直接拒起更糟。活 socket 场景测不到残留窗口，这里源码级钉死开关。
+        """
+        src = (HERE / "viewer_serve.py").read_text(encoding="utf-8")
+        self.assertIn("allow_reuse_address = False", src,
+                      "ThreadingHTTPServer 默认 True（stdlib http.server.py:143），必须显式关掉")
+        self.assertNotIn("allow_reuse_address = True", src)
+
 
 
 class TestArchivedPlanRefusal(unittest.TestCase):
@@ -5338,7 +5507,7 @@ class TestViewerPayloadPerf(unittest.TestCase):
             self.assertIs(b1, b2, "同 key 应直接复用缓存 bytes")
 
     def test_ref_page_uses_thumbnail_and_lazy_decode(self):
-        src = (HERE / "defect_viewer" / "app.js").read_text(encoding="utf-8")
+        src = (HERE / "defect_viewer" / "js" / "refimg.js").read_text(encoding="utf-8")
         start = src.index("async function renderRefImg()")
         block = src[start:src.index("const slot = (role)", start)]
         self.assertIn("/api/thumb", block, "参考图页应走缩略图接口")
@@ -5388,8 +5557,9 @@ class TestViewerPayloadPerf(unittest.TestCase):
         self.assertIn("isErrorPayload", app, "partmap 也要复用同一个错误信封判据")
         self.assertIn("if (v && !isErrorPayload(v)) cacheSet('partmap', dir, v)", app,
                       "partmap 的正常 {error: null} 可缓存，错误 {error: 文案} 不可缓存")
-        start = app.index("async function renderRefImg()")
-        block = app[start:app.index("const slot = (role)", start)]
+        refimg = (HERE / "defect_viewer" / "js" / "refimg.js").read_text(encoding="utf-8")
+        start = refimg.index("async function renderRefImg()")
+        block = refimg[start:refimg.index("const slot = (role)", start)]
         self.assertIn("if (g.error)", block, "refimgs 错误信封不能继续读 g.auth")
 
         import shutil
@@ -5504,27 +5674,41 @@ class TestStatusRefreshSWR(unittest.TestCase):
     def test_stale_file_is_not_fresh(self):
         self.assertFalse(viewer_serve._status_is_fresh(str(self.sp)))
 
-    def test_force_refresh_does_not_wait_for_background_lock(self):
-        """?force=1 遇到后台刷新持锁时必须立即回旧读数，不能等满 120s。"""
-        with viewer_serve._STATUS_LOCK:
-            t0 = time.monotonic()
-            self.assertIsNone(viewer_serve._status_force_refresh(str(self.sp)))
-            self.assertLess(time.monotonic() - t0, 0.2,
-                            "force 刷新在后台持锁时仍阻塞了")
-        self.assertFalse(viewer_serve._STATUS_LOCK.locked(),
-                         "非阻塞取锁失败后不能把锁留在占用态")
-
-    def test_force_refresh_runs_when_lock_free(self):
+    def test_force_refresh_starts_background_without_waiting_for_lock(self):
+        """force 也走后台：锁被占时启动线程后立即返回，不在请求线程里等。"""
         calls = []
 
         def ok_run(cmd, timeout):
             calls.append(1)
+            self.sp.write_text(json.dumps({"generated": "new", "assets": []},
+                                          ensure_ascii=False), encoding="utf-8")
             return mock.Mock(returncode=0)
 
         with mock.patch.object(viewer_serve, "_run", side_effect=ok_run):
-            self.assertFalse(viewer_serve._status_force_refresh(str(self.sp)))
+            with viewer_serve._STATUS_LOCK:
+                t0 = time.monotonic()
+                self.assertTrue(viewer_serve._start_status_refresh(force=True))
+                self.assertLess(time.monotonic() - t0, 0.2,
+                                "force 启动后台线程时仍阻塞了")
+            self._wait_refresh_done()
         self.assertEqual(len(calls), 1)
-        self.assertFalse(viewer_serve._STATUS_LOCK.locked())
+        self.assertFalse(viewer_serve._STATUS_LOCK.locked(),
+                         "后台线程结束后不能把锁留在占用态")
+
+    def test_force_refresh_runs_background_when_lock_free(self):
+        calls = []
+
+        def ok_run(cmd, timeout):
+            calls.append(1)
+            self.sp.write_text(json.dumps({"generated": "new", "assets": []},
+                                          ensure_ascii=False), encoding="utf-8")
+            return mock.Mock(returncode=0)
+
+        with mock.patch.object(viewer_serve, "_run", side_effect=ok_run):
+            self.assertTrue(viewer_serve._start_status_refresh(force=True))
+            self._wait_refresh_done()
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(viewer_serve._status_is_fresh(str(self.sp)))
 
     def test_missing_status_returns_boot_without_blocking(self):
         """首次没有 status.json：请求应立即回 status_boot，不跑同步 120s。"""
@@ -5595,19 +5779,61 @@ class TestStatusRefreshSWR(unittest.TestCase):
     def test_force_http_returns_stale_while_lock_busy(self):
         """真实 HTTP：后台持锁时 ?force=1 仍能立刻拿到旧 payload + 轮询标记。"""
         import urllib.request
+        def fake_run(cmd, timeout):
+            self.sp.write_text(json.dumps({"generated": "new", "assets": []},
+                                          ensure_ascii=False), encoding="utf-8")
+            return mock.Mock(returncode=0)
+
         srv = viewer_serve._ViewerHTTPServer(("127.0.0.1", 0), viewer_serve.Handler)
         th = threading.Thread(target=srv.serve_forever, daemon=True)
         th.start()
         try:
-            with viewer_serve._STATUS_LOCK:
-                t0 = time.monotonic()
+            with mock.patch.object(viewer_serve, "_run", side_effect=fake_run):
+                with viewer_serve._STATUS_LOCK:
+                    t0 = time.monotonic()
+                    url = f"http://127.0.0.1:{srv.server_address[1]}/api/status?force=1"
+                    with urllib.request.urlopen(url, timeout=3) as r:
+                        d = json.load(r)
+                    elapsed = time.monotonic() - t0
+                self.assertLess(elapsed, 1.0, "force 请求被后台锁拖住了")
+                self.assertTrue(d.get("status_refreshing"))
+                self.assertEqual(d.get("generated"), "old")
+                self._wait_refresh_done()
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            th.join(timeout=3)
+
+    def test_force_http_starts_background_when_lock_free(self):
+        """锁空闲的 force 也不能同步跑：先回旧 payload，后台写新文件。"""
+        import urllib.request
+        calls = []
+
+        def fake_run(cmd, timeout):
+            calls.append(1)
+            time.sleep(0.3)
+            self.sp.write_text(json.dumps({"generated": "new", "assets": []},
+                                          ensure_ascii=False), encoding="utf-8")
+            return mock.Mock(returncode=0)
+
+        srv = viewer_serve._ViewerHTTPServer(("127.0.0.1", 0), viewer_serve.Handler)
+        th = threading.Thread(target=srv.serve_forever, daemon=True)
+        th.start()
+        try:
+            with mock.patch.object(viewer_serve, "_run", side_effect=fake_run):
                 url = f"http://127.0.0.1:{srv.server_address[1]}/api/status?force=1"
+                t0 = time.monotonic()
                 with urllib.request.urlopen(url, timeout=3) as r:
                     d = json.load(r)
                 elapsed = time.monotonic() - t0
-            self.assertLess(elapsed, 1.0, "force 请求被后台锁拖住了")
-            self.assertTrue(d.get("status_refreshing"))
-            self.assertEqual(d.get("generated"), "old")
+                self.assertLess(elapsed, 1.0, "force 锁空闲时仍同步跑 status")
+                self.assertTrue(d.get("status_refreshing"))
+                self.assertEqual(d.get("generated"), "old")
+                self._wait_refresh_done()
+            with urllib.request.urlopen(url.replace("?force=1", ""), timeout=3) as r:
+                d2 = json.load(r)
+            self.assertEqual(d2.get("generated"), "new")
+            self.assertEqual(len(calls), 1)
         finally:
             srv.shutdown()
             srv.server_close()
@@ -5721,13 +5947,91 @@ class TestStatusRefreshSWR(unittest.TestCase):
         self.assertIn("fetchJson('/api/intake', { timeout: 12000 })", src,
                       "/api/intake 不能再裸 fetch 无超时")
         self.assertIn("_intakeSeq", src, "intake 旧响应不能覆盖新响应")
-        self.assertIn("if (!g.auth)", src, "refimgs 返回 {} 时不能继续读 g.auth")
+        refimg = (HERE / "defect_viewer" / "js" / "refimg.js").read_text(encoding="utf-8")
+        self.assertIn("if (!g.auth)", refimg, "refimgs 返回 {} 时不能继续读 g.auth")
         self.assertIn("status_boot", src, "首刷轻响应要有前端提示")
         self.assertIn("status 首次生成中", src)
         server = (HERE / "viewer_serve.py").read_text(encoding="utf-8")
         self.assertIn("if force and has_status:", server)
-        self.assertIn("force_stale is None", server)
+        self.assertIn("_start_status_refresh(force=True)", server)
+        self.assertIn("forceFollowup", src)
+        self.assertIn("if (!poll || forceFollowup)", src)
+        self.assertIn("_statusForcePending", src)
+        self.assertIn("const forceFollowup = !poll ? force : _statusForcePending;", src)
         self.assertIn('d = {"generated": "（首次生成中）", "assets": []}', server)
+
+
+class TestViewerWebGLContextUi(unittest.TestCase):
+    """上下文丢失/恢复必须有用户可见状态，不能只靠 Three 静默恢复。"""
+
+    def test_stage_and_uv_attach_context_watch(self):
+        ui = (HERE / "defect_viewer" / "js" / "webgl_context_ui.js").read_text(encoding="utf-8")
+        for needle in ("webglcontextlost", "webglcontextrestored", "preventDefault",
+                       "3D 上下文丢失", "3D 已恢复", "重新加载页面",
+                       "getExtension?.('WEBGL_lose_context')", "loseExt?.restoreContext"):
+            self.assertIn(needle, ui)
+        stage = (HERE / "defect_viewer" / "js" / "stage3d.js").read_text(encoding="utf-8")
+        uv = (HERE / "defect_viewer" / "js" / "uv3d.js").read_text(encoding="utf-8")
+        self.assertIn("watchWebGLContext(canvas, renderer", stage)
+        self.assertIn("watchWebGLContext(canvas, renderer", uv)
+        self.assertIn("contextWatch.dispose()", uv)
+
+    def test_context_watch_shows_and_hides_overlay(self):
+        import shutil
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("环境无 Node，跳过 WebGL 提示行为探针")
+        script = r"""
+import assert from 'node:assert/strict';
+import { pathToFileURL } from 'node:url';
+
+class El {
+  constructor(tag) { this.tagName = tag; this.children = []; this.style = {}; this.hidden = false;
+    this.attrs = {}; this.listeners = {}; this.id = ''; this.textContent = ''; this.disabled = false; }
+  appendChild(x) { this.children.push(x); x.parentNode = this; return x; }
+  append(...xs) { for (const x of xs) this.appendChild(x); }
+  setAttribute(k, v) { this.attrs[k] = String(v); }
+  addEventListener(t, fn) { (this.listeners[t] ||= []).push(fn); }
+  removeEventListener(t, fn) { this.listeners[t] = (this.listeners[t] || []).filter(x => x !== fn); }
+  remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter(x => x !== this); }
+}
+const doc = {
+  head: new El('head'), documentElement: new El('html'),
+  defaultView: { getComputedStyle: () => ({ position: 'static' }), location: { reload: () => {} } },
+  createElement: tag => new El(tag),
+  getElementById: () => null,
+};
+globalThis.document = doc;
+const canvas = new El('canvas'); canvas.ownerDocument = doc;
+const host = new El('div'); host.appendChild(canvas);
+let restored = 0;
+const ext = { restoreContext: () => { restored++; } };
+const renderer = { getContext: () => ({ getExtension: () => ext }) };
+const m = await import(pathToFileURL(process.env.WEBGL_UI).href);
+const w = m.watchWebGLContext(canvas, renderer, host);
+const note = host.children.find(x => x.className === 'gl-context-note');
+const card = note.children[0];
+const title = card.children[0], detail = card.children[1];
+let prevented = false;
+canvas.listeners['webglcontextlost'][0]({ preventDefault: () => { prevented = true; } });
+assert.equal(prevented, true);
+assert.equal(note.hidden, false);
+assert.match(title.textContent, /3D 上下文丢失/);
+assert.match(detail.textContent, /正在等待自动恢复/);
+const retry = card.children[2].children[0];
+retry.listeners['click'][0]();
+assert.equal(restored, 1, '重试按钮必须调用已捕获的 restoreContext');
+canvas.listeners['webglcontextrestored'][0]();
+assert.match(title.textContent, /3D 已恢复/);
+w.dispose();
+assert.equal(note.hidden, false);   // dispose 只下挂，不强行改隐藏态
+console.log('webgl-context-probe OK', restored);
+"""
+        env = dict(os.environ, WEBGL_UI=str(HERE / "defect_viewer" / "js" / "webgl_context_ui.js"))
+        r = subprocess.run([node, "--input-type=module", "-e", script], env=env,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr or r.stdout)
+        self.assertIn("webgl-context-probe OK", r.stdout)
 
 
 class TestCIGateRunsAllTests(unittest.TestCase):

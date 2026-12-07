@@ -4,9 +4,10 @@ import { glbStemOf, matchNote } from './configs.js';
 
 const REASON_MAX = 120;
 
-export function statsEmpty({
-  D = {}, DATA = '', curAsset = null, metas, esc = String, matchAssetDefect,
-} = {}) {
+export function statsEmpty(args = {}) {
+  const {
+    D = {}, DATA = '', curAsset = null, metas, esc = String, matchAssetDefect,
+  } = args;
   const match = matchAssetDefect || ((a, prefix) => matchImpl(a, prefix, metas));
 
   if (D.no_source) {

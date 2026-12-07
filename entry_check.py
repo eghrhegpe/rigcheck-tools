@@ -35,8 +35,71 @@ LINK_RE = re.compile(r"\]\(([^)]+?\.md)(?:#[^)]*)?\)|`([^`\s]+?\.md)`")
 UNREACHABLE_EXEMPT = ("rigcheck-assets/", "rigcheck-binding/", "rigcheck-dist/")
 
 
+_TEXT_CACHE: dict[Path, str] = {}
+
+
 def _rd(p: Path) -> str:
-    return p.read_text(encoding="utf-8") if p.exists() else ""
+    """读 md 带缓存：一条 rows() 里同一份文件被 E11/E12/E13/E17 反复读 4~6 次。"""
+    hit = _TEXT_CACHE.get(p)
+    if hit is None:
+        hit = p.read_text(encoding="utf-8") if p.exists() else ""
+        _TEXT_CACHE[p] = hit
+    return hit
+
+
+def _key(p) -> str:
+    """词法绝对路径（不碰文件系统）：resolve() 每次要 lstat 整条链，本机 ~2ms/次。"""
+    return os.path.normcase(os.path.normpath(os.path.abspath(str(p))))
+
+
+TREE_SKIP = ("rigcheck-assets", "rigcheck-binding", "rigcheck-dist", "node_modules",
+             "__pycache__", "legacy", "papers", "upstream", "vendor")
+
+
+def _md_list(root: Path) -> list[Path]:
+    """全树 .md 列表，按目录剪枝跳过三个字节仓（那里的 md 本就在 E17 豁免名单里）。
+
+    pathlib.rglob 在这台机上要 27s（全树 3227 个条目 × 每次 lstat ~2ms）；os.scandir
+    只读 dirent、剪掉字节仓后只剩 ~500 个条目，实测 0.2s。
+    """
+    out: list[Path] = []
+    stack = [Path(root)]
+    while stack:
+        d = stack.pop()
+        try:
+            it = os.scandir(d)
+        except OSError:
+            continue
+        with it:
+            for e in it:
+                if e.is_dir(follow_symlinks=False):
+                    if e.name not in TREE_SKIP and e.name != ".git":
+                        stack.append(Path(e.path))
+                elif e.name.endswith(".md"):
+                    out.append(Path(e.path))
+    return sorted(out)
+
+
+def _reachable(root: Path, known: set[str] | None = None) -> set[str]:
+    """从 AGENTS/README/各 SKILL.md 出发沿 md 链接走，返回可达文件的词法 key。"""
+    known = known or {_key(p) for p in _md_list(root)}
+    seen: set[str] = set()
+    seeds = [root / "AGENTS.md", root / "README.md"] + list((root / SKILLS_DIR).glob("*/SKILL.md"))
+    stack = [_key(e) for e in seeds]
+    while stack:
+        cur = stack.pop()
+        if cur in seen or cur not in known:
+            continue
+        seen.add(cur)
+        for m in LINK_RE.finditer(_rd(Path(cur))):
+            tgt = (m.group(1) or m.group(2) or "").strip()
+            if not tgt or tgt.startswith("http"):
+                continue
+            for cand in (Path(cur).parent / tgt, root / tgt):
+                k = _key(cand)
+                if k in known and k not in seen:
+                    stack.append(k)
+    return seen
 
 
 def _desc(p: Path) -> str:
@@ -65,26 +128,6 @@ def _tool_count() -> int | None:
         return None
     # 只数根级 .py：与 docgen._tool_counts 同口径（子目录件不算「clone 工具仓看到几件」）
     return sum(1 for ln in cp.stdout.splitlines() if ln.endswith(".py") and "/" not in ln)
-
-
-def _reachable(root: Path) -> set[Path]:
-    seen: set[Path] = set()
-    stack = [e.resolve() for e in [root / "AGENTS.md", root / "README.md"]
-             + list((root / SKILLS_DIR).glob("*/SKILL.md")) if e.exists()]
-    while stack:
-        cur = stack.pop()
-        if cur in seen or not cur.exists() or cur.suffix != ".md":
-            continue
-        seen.add(cur)
-        for m in LINK_RE.finditer(_rd(cur)):
-            tgt = (m.group(1) or m.group(2) or "").strip()
-            if not tgt or tgt.startswith("http"):
-                continue
-            for cand in (cur.parent / tgt, root / tgt):
-                c = cand.resolve()
-                if c.exists() and c.suffix == ".md" and c not in seen:
-                    stack.append(c)
-    return seen
 
 
 def rows(root: Path = Path(".")) -> list[tuple[str, str, bool, str]]:
@@ -145,8 +188,8 @@ def rows(root: Path = Path(".")) -> list[tuple[str, str, bool, str]]:
     for p in list(S) + R:
         for l in MD_LINK.findall(_rd(p)):
             if not l.startswith("http"):
-                linked.add((p.parent / l).resolve())
-    orphan = [p.name for p in R if p.resolve() not in linked]
+                linked.add(_key(p.parent / l))
+    orphan = [p.name for p in R if _key(p) not in linked]
     A(("E11", "引用层无孤儿", not orphan, "全部被引用" if not orphan else f"没人读 {len(orphan)}：{orphan[:3]}"))
     det2 = [f"{p.name}+{k}" for p in R
             for k in [len(_negs(_rd(p), ("§口径句", "§禁止句")))] if k]
@@ -202,11 +245,15 @@ def rows(root: Path = Path(".")) -> list[tuple[str, str, bool, str]]:
     nb = len([ln for ln in sec.splitlines() if ln.startswith("- ")])
     A(("E19", "反问归属三类齐备", len(own) == 3 and nb >= 3,
        f"{len(own)}/3 类归属、{nb} 条" + ("" if len(own) == 3 else f"：缺 {[k for k in OWN if k not in own]}")))
-    reach = _reachable(root)
-    bad = [p.resolve().relative_to(root.resolve()).as_posix() for p in sorted(root.rglob("*.md"))
-           if ".git" not in p.parts
-           and not p.resolve().relative_to(root.resolve()).as_posix().startswith(UNREACHABLE_EXEMPT)
-           and p.resolve() not in reach]
+    all_md = _md_list(root)
+    reach = _reachable(root, {_key(p) for p in all_md})
+    base = _key(root)
+    bad = []
+    for p in all_md:
+        rel = os.path.relpath(_key(p), base).replace(os.sep, "/")
+        if rel.startswith(UNREACHABLE_EXEMPT) or _key(p) in reach:
+            continue
+        bad.append(rel)
     A(("E17", "无不可达文档", not bad, "全部可达" if not bad else f"{len(bad)} 份没人读：{bad[:3]}"))
     nt = _tool_count()
     p16 = next(iter(sorted((root / "docs").glob("016-*.md"))), None)

@@ -30,6 +30,8 @@ def parse_argv():
     ap = argparse.ArgumentParser(prog="glb_export.py")
     ap.add_argument("out", help="输出 .glb 路径")
     ap.add_argument("--mesh", default=None, help="指定主蒙皮网格名（默认顶点数最多）")
+    ap.add_argument("--all", action="store_true",
+                    help="导出全部蒙皮网格（拆件件多对象交付用；默认只导顶点最多的那件）")
     ap.add_argument("--arm", default=None, help="指定骨架名（默认 DEF- 骨最多）")
     return ap.parse_args(rest)
 
@@ -52,7 +54,12 @@ def main():
     if not skinned:
         print("[glb-export] 没有蒙皮网格（带 ARMATURE 修改器的 MESH），拒绝导出", file=sys.stderr)
         raise SystemExit(2)
-    mesh = bpy.data.objects.get(a.mesh) if a.mesh else pick_biggest_mesh(skinned)
+    if a.all and a.mesh:
+        print("[glb-export] --all 与 --mesh 互斥", file=sys.stderr)
+        raise SystemExit(2)
+    meshes = skinned if a.all else [bpy.data.objects.get(a.mesh) if a.mesh
+                                    else pick_biggest_mesh(skinned)]
+    mesh = meshes[0]
     if mesh is None:
         print(f"[glb-export] 找不到指定网格 {a.mesh}", file=sys.stderr)
         raise SystemExit(2)
@@ -71,7 +78,8 @@ def main():
     print(f"PACK|packed={packed} failed={failed}")
 
     bpy.ops.object.select_all(action="DESELECT")
-    mesh.select_set(True)
+    for m in meshes:
+        m.select_set(True)
     arm.select_set(True)
     bpy.context.view_layer.objects.active = arm
 
@@ -79,7 +87,8 @@ def main():
     out.parent.mkdir(parents=True, exist_ok=True)
     export_glb(str(out))                    # 不在这里另写 bpy.ops.export_scene.gltf
     print(f"EXPORT|{out.name}|{out.stat().st_size if out.exists() else 0} bytes")
-    print(f"DONE|{out}|mesh={mesh.name}|arm={arm.name}")
+    print("DONE|%s|mesh=%s%s|arm=%s" % (out, mesh.name, "" if len(meshes) == 1
+                                        else f"(+{len(meshes)-1} 件，共 {len(meshes)})", arm.name))
 
 
 if __name__ == "__main__":

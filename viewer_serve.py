@@ -15,6 +15,7 @@ from rigcheck_util import repo_rel
 from rigcheck_util import resolve
 from rigcheck_util import asset_dir_candidates
 from outfit_scope import build_index as _outfit_index, with_outfit as _stamp_outfit  # noqa: E402  读数服装水印单一判据
+from jobs import JobQueue  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)                       # 仓库根
@@ -27,6 +28,29 @@ try:
 except Exception:
     VIEWER_SHA = "unknown"
 VIEWER_STARTED = time.time()
+THREE_VERSION_FILE = os.path.join(HERE, "defect_viewer", "THREE_VERSION")
+
+
+def _three_rev():
+    """vendor 实际 REVISION；页面元信息与 doctor 版本闸共用同一读法（three 拆包后 REVISION 在 core.js，只认头 64KB）。"""
+    for fn in ("three.core.js", "three.module.js"):
+        p = os.path.join(HERE, "defect_viewer", "vendor", fn)
+        try:
+            with open(p, "r", encoding="utf-8", errors="replace") as f:
+                head = f.read(65536)
+        except OSError:
+            continue
+        m = re.search(r"const REVISION\s*=\s*['\"](\d+)['\"]", head)
+        if m:
+            return m.group(1)
+    return None
+
+
+THREE_REV = _three_rev()
+# 作业状态落盘（R46-F15）：重启后可见「上次进程里还在跑的作业」（标 orphaned）。
+# 落的是状态记录不是作业本体；队列本体仍在进程内。
+_JOBS_PATH = os.path.join(REPORTS, "jobs.json")
+_JOBS = JobQueue(persist_path=_JOBS_PATH)
 
 def _run(cmd, timeout):
     """统一子进程调用。`text=True` 按 **locale** 解码"""
@@ -828,24 +852,14 @@ def _status_refresh_locked(sp):
     return d_stale
 
 
-def _status_force_refresh(sp):
-    """force 刷新尝试非阻塞取锁；锁被后台占用时立即返回 None，不等待 120s。"""
-    if not _STATUS_LOCK.acquire(blocking=False):
-        return None
-    try:
-        return _status_refresh_locked(sp)
-    finally:
-        _STATUS_LOCK.release()
-
-
-def _status_refresh_worker():
+def _status_refresh_worker(force=False):
     """后台跑一次 run.py status；失败要留原因，成功后清失败态。"""
     global _STATUS_BG_RUNNING, _STATUS_BG_FAIL_AT, _STATUS_BG_FAIL_MSG
     sp = os.path.join(REPORTS, "status.json")
     failure = ""
     try:
         with _STATUS_LOCK:
-            if _status_is_fresh(sp):     # 等锁期间别的刷新已经完成，别重复跑
+            if not force and _status_is_fresh(sp):   # 等锁期间别的刷新已经完成，别重复跑
                 return
             before = _status_sig(sp)
             try:
@@ -878,18 +892,19 @@ def _status_refresh_worker():
                 _STATUS_BG_FAIL_MSG = ""
 
 
-def _start_status_refresh():
-    """过期时启动唯一后台刷新；已在跑或处于失败冷却期则返回 False。"""
+def _start_status_refresh(force=False):
+    """启动唯一后台刷新；force 跳过新鲜度与失败冷却，普通过期刷新仍受冷却。"""
     global _STATUS_BG_RUNNING, _STATUS_BG_FAIL_AT, _STATUS_BG_FAIL_MSG
     now = time.time()
     with _STATUS_BG_LOCK:
         if _STATUS_BG_RUNNING:
             return False
-        if _STATUS_BG_FAIL_MSG and now - _STATUS_BG_FAIL_AT < _STATUS_BG_FAIL_COOLDOWN:
+        if not force and _STATUS_BG_FAIL_MSG and now - _STATUS_BG_FAIL_AT < _STATUS_BG_FAIL_COOLDOWN:
             return False
         _STATUS_BG_RUNNING = True
     try:
-        threading.Thread(target=_status_refresh_worker, daemon=True, name="status-refresh").start()
+        threading.Thread(target=_status_refresh_worker, args=(force,),
+                         daemon=True, name="status-refresh").start()
     except Exception as e:             # noqa: BLE001 - 线程起不来也要把状态清掉
         with _STATUS_BG_LOCK:
             _STATUS_BG_RUNNING = False
@@ -2164,8 +2179,78 @@ def _post_defect(h, req):
                        "log": tail})
 
 
+class _PostSink:
+    """把现有 `_post_*` 处理体包成可在线程里跑的 callable（只依赖 h._json，入队执行不必伪造 socket）。"""
+
+    def __init__(self):
+        self.code = 200
+        self.payload = None
+
+    def _json(self, obj, code=200):
+        self.code = int(code or 200)
+        self.payload = obj
+        return obj
+
+
+def _capture_post(fn, req):
+    sink = _PostSink()
+    fn(sink, dict(req or {}))
+    return sink.code, sink.payload
+
+
+def _job_analyze(payload):
+    return _capture_post(_post_analyze, payload)
+
+
+def _job_render_variant(payload):
+    return _capture_post(_post_render_variant, payload)
+
+
+def _job_compare_shots(payload):
+    return _capture_post(_post_compare_shots, payload)
+
+
+def _job_defect(payload):
+    return _capture_post(_post_defect, payload)
+
+
+def _job_animdefect(payload):
+    req = dict(payload or {})
+    req["mode"] = "anim"
+    return _capture_post(_post_defect, req)
+
+
+_JOB_SPECS = {
+    "analyze": (_job_analyze, "进门快速分析"),
+    "defect": (_job_defect, "形变 defect 导出"),
+    "animdefect": (_job_animdefect, "动作逐帧 defect 导出"),
+    "render-variant": (_job_render_variant, "白模分色渲图"),
+    "compare-shots": (_job_compare_shots, "单版实渲对照"),
+}
+
+
+def _post_jobs(h, req):
+    """/api/jobs：把 Blender 长任务从同步 HTTP 拆成「提交—轮询」。"""
+    kind = str(req.get("kind", "") or "").strip()
+    spec = _JOB_SPECS.get(kind)
+    if spec is None:
+        return h._json({
+            "error": f"未知作业类型: {kind!r}",
+            "kinds": sorted(_JOB_SPECS),
+        }, 400)
+    payload = req.get("payload")
+    if payload is None:
+        payload = {}
+    if not isinstance(payload, dict):
+        return h._json({"error": "payload 必须是对象"}, 400)
+    fn, label = spec
+    job = _JOBS.submit(kind, fn, payload, label=label)
+    return h._json({"ok": True, "job": job}, 202)
+
+
 _POST_ROUTES = {
     "/api/ref-art": _post_ref_art,
+    "/api/jobs": _post_jobs,
     "/api/verdict": _post_verdict,
     "/api/s35-utilization": _post_s35_utilization,
     "/api/s35-pbr-scan": _post_s35_pbr_scan,
@@ -2273,6 +2358,21 @@ class Handler(SimpleHTTPRequestHandler):
             out.extend(_fixture_entries())      # 契约夹具（env 未设时为空）
             out.sort(key=lambda x: -x["mtime"])
             return self._json(out)
+        if p == "/api/jobs":
+            qs = parse_qs(urlparse(self.path).query)
+            limit = qs.get("limit", ["30"])[0]
+            active = qs.get("active", ["0"])[0].lower() in ("1", "true", "yes")
+            try:
+                limit = max(1, min(int(limit), 100))
+            except ValueError:
+                limit = 30
+            return self._json({"jobs": _JOBS.list(limit=limit, active_only=active)})
+        m_job = re.fullmatch(r"/api/jobs/([A-Za-z0-9_\-]+)", p)
+        if m_job:
+            job = _JOBS.get(m_job.group(1), detail=True)
+            if job is None:
+                return self._json({"error": "作业不存在或已被清理"}, 404)
+            return self._json(job)
         if p == "/api/status":
             qs = urlparse(self.path).query
             force = "force=1" in qs
@@ -2294,12 +2394,15 @@ class Handler(SimpleHTTPRequestHandler):
                 d = {"generated": "（首次生成中）", "assets": []}
                 boot = True
             elif force and has_status:
-                force_stale = _status_force_refresh(sp)
-                if force_stale is None:
-                    refreshing = True
-                    d_stale = not _status_is_fresh(sp)
-                else:
-                    d_stale = force_stale
+                # force 也不再同步跑 run.py status：锁空闲时启动唯一后台线程，
+                # 本次立即回旧 payload + status_refreshing，前端沿用轮询。
+                started = _start_status_refresh(force=True)
+                running, failure = _status_refresh_state()
+                refreshing = started or running
+                d_stale = not _status_is_fresh(sp)
+                if not refreshing:
+                    refresh_error = failure or "force 刷新未启动"
+                    d_stale = True
             elif not _status_is_fresh(sp):
                 refreshing = _start_status_refresh()
                 running, failure = _status_refresh_state()
@@ -2323,7 +2426,8 @@ class Handler(SimpleHTTPRequestHandler):
                 d["status_refresh_error"] = refresh_error
             d["shots_dirs"] = [os.path.basename(x) for x in glob.glob(os.path.join(REPORTS, "shots_*"))]
             d["md_dangling"] = d.get("md_dangling") or []
-            d["viewer"] = {"sha": VIEWER_SHA, "started": VIEWER_STARTED, "port": self.server.server_address[1]}
+            d["viewer"] = {"sha": VIEWER_SHA, "started": VIEWER_STARTED,
+                           "port": self.server.server_address[1], "three": THREE_REV}
             d["env"] = {"blender": BLENDER or None}
             d["dirs_error"] = _DIRS_ERR or None
             for a in d.get("assets", []):
@@ -2507,6 +2611,11 @@ def _port_busy(port):
 
 class _ViewerHTTPServer(ThreadingHTTPServer):
     request_queue_size = 128
+    # R46-F15：关 TIME_WAIT 端口复用。`_port_busy` 预检与 bind 之间有 TOCTOU，
+    # 旧连接残留 TIME_WAIT 时若 allow_reuse_address=True，第二个进程会 bind 成功——
+    # 两个服务各听各的（请求随机分走），比直接拒起更糟。预检已挡常规双开，
+    # 这里把残留窗口也关掉：bind 失败就报端口占用退出，不抢。
+    allow_reuse_address = False
 
 
 def preflight(here=None):
@@ -2559,7 +2668,8 @@ def main(port=8123, log=None):
     VIEWER_STARTED = time.time()
     srv = _ViewerHTTPServer(("127.0.0.1", port), Handler)
     threading.Thread(target=_warm_meta_cache, daemon=True, name="meta-warm").start()
-    print(f"[viewer] http://127.0.0.1:{port}/_rigcheck/defect_viewer/  (viewer {VIEWER_SHA})", flush=True)
+    print(f"[viewer] http://127.0.0.1:{port}/_rigcheck/defect_viewer/  "
+          f"(viewer {VIEWER_SHA} · three r{THREE_REV or '?'})", flush=True)
     print(f"[viewer] blender: {BLENDER or '未找到'}", flush=True)
     srv.serve_forever()
     return 0

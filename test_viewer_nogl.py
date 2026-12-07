@@ -10,6 +10,7 @@ ES module 求值中止 → 整页只剩外壳，看着像"没数据"。修复两
 静态项任何时候都跑；端到端项要浏览器 + 真数据，用 RIGCHECK_LIVE=1 触发（约 20s）。
 """
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -38,7 +39,10 @@ ok("返回体带上 unavailable（调用方/测试能读出为什么）",
 ok("设施先建、renderer 后建（无 GL 也要有 scene 可 add）",
    stage.index("new THREE.Scene()") < stage.index("new THREE.WebGLRenderer("))
 ok("resize 不裸调 renderer.setSize", "if (renderer) renderer.setSize(w, h, false);" in stage)
-ok("设备像素比只在有 renderer 时设", "if (renderer) renderer.setPixelRatio(" in stage)
+# 只认「有 renderer 才设 DPR」，不钉写法（`if (renderer) { … }` 与单行守卫等价）
+ok("设备像素比只在有 renderer 时设",
+   bool(re.search(r"if \(renderer\)[^\n]*\{?\s*\n?\s*renderer\.setPixelRatio\(", stage))
+   or "if (renderer) renderer.setPixelRatio(" in stage)
 
 # —— 2) app.js：无 GL 路径不碰 renderer
 ok("模块级拿不到 renderer 时置 noWebGL", "const noWebGL = !renderer;" in app)

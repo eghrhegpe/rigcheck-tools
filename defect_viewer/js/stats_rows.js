@@ -6,7 +6,8 @@ export const GATE_DIFF_EPS = 0.05;
 
 const baseName = p => String(p ?? '').split(/[\\/]/).pop();
 
-export function statsRows({ D, dm = {}, curAssetDir, ga, gate, gateSrc, sevCss }) {
+export function statsRows(args) {
+  const { D, dm = {}, curAssetDir, ga, gate, gateSrc, sevCss } = args || {};
   const rows = [];
   const num = n => (typeof n === 'number' ? n.toLocaleString() : String(n ?? '—'));
 

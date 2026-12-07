@@ -94,6 +94,7 @@
     "vw-asset-grid": "台账资产栅格",
     "vw-intake-grid": "进门分析栅格",
     "vw-intake-out": "进门分析命令输出（纯文本，可直读）",
+    "vw-job-list": "Blender 长任务作业列表（提交—轮询—完成）",
     "vw-src-grid": "数据源栅格",
     "vw-defect-panel": "形变页 3D 定位 tab 的左侧栏（只放姿态序列；着色/图层已上浮 dock）",
     "vw-defect-dock": "形变页 3D 右上角检查器：着色常驻 + 图层/图例抽屉",
@@ -218,6 +219,7 @@
     "vw-crit-round": "锐评轮次索引行",
     "vw-crit-round-link": "锐评轮次链接按钮（配 data-round，点击把搜索框设成该轮 id 以筛发现）",
     "vw-drawer-item": "资产库条目（配 data-dir）",
+    "vw-job-row": "Blender 长任务作业行（配 data-id/data-status；status=queued|running|done|error）",
     "vw-edge-row": "超线边表行（配 data-pose-index）",
     "vw-pose-item": "姿态列表项（配 data-pose-index）",
     "vw-defect-metric": "概览结论卡（四张：最坏形变/超线边/接缝最坏/gate）",
@@ -340,10 +342,12 @@
     "globals": {
       "__viewerReady": "首屏完成标志（boolean）",
       "__viewerState": "最近一次快照（emitState 写入）",
+      "__viewerThreeRev": "页面实际加载的 three REVISION（doctor 与 /api/status.viewer.three 对拍）",
       "__vlog": "前端日志环形数组（vlog 写入）"
     },
     "snapshot_fields": {
       "ready": "首屏完成",
+      "three_rev": "页面实际加载的 three REVISION（与服务端 viewer.three 同源对拍）",
       "asset": "当前资产目录名",
       "asset_status": "当前资产状态",
       "outfit": "当前服装归属（顶栏选择器/URL ?outfit 同源；208 补——脚本无需解析 URL 即知在看哪套）",

@@ -2,7 +2,8 @@
 
 export const KIND_TAG = { overlay: '轮廓对照', intake: '进门体检', misc: '读数' };
 
-export function groupSources(metas, { curAssetDir, curOutfit } = {}) {
+export function groupSources(metas, opts = {}) {
+  const { curAssetDir, curOutfit } = opts;
   const mine = [], other = [], inert = [], otherOutfit = [];
   for (const m of metas || []) {
     if (m.error || (m.kind && m.kind !== 'defect')) inert.push(m);
@@ -31,7 +32,8 @@ export function groupLabel(text, n, tail = '') {
   return n > 0 ? `${text} · ${n} 份${tail}` : '';
 }
 
-export function sourceCard(m, { gate, curAssetDir, sevCss, esc, when, fmt } = {}) {
+export function sourceCard(m, opts = {}) {
+  const { gate, curAssetDir, sevCss, esc, when, fmt } = opts;
   const e = esc || (x => String(x ?? ''));
   const td = m.tex_dims;
   const texInfo = td ? ` · 贴图 ${td.w}×${td.h}${td.pow2 ? '' : ' <span class="warn">⚠ 非2的幂</span>'}` : '';

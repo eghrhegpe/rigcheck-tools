@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { fetchJson } from './fetch_json.js';
+import { watchWebGLContext } from './webgl_context_ui.js';
 
 const CSS = `
 .uv-3d-card { margin:10px 0 12px; border:1px solid var(--line); border-radius:8px; overflow:hidden; background:#0d141d; }
@@ -112,6 +113,7 @@ export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
     };
   }
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  const contextWatch = watchWebGLContext(canvas, renderer, canvas.parentElement);
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0d141d);
   const camera = new THREE.PerspectiveCamera(42, 1, 0.02, 100);
@@ -400,6 +402,6 @@ export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
 
   return {
     setData, setMeshData, setMarks, setHot, setIslandMap, setSelectedIsland, clear, resize,
-    dispose() { disposed = true; cancelAnimationFrame(raf); ro.disconnect(); clear(); controls.dispose(); renderer.dispose(); }
+    dispose() { disposed = true; cancelAnimationFrame(raf); contextWatch.dispose(); ro.disconnect(); clear(); controls.dispose(); renderer.dispose(); }
   };
 }

@@ -1,0 +1,113 @@
+/* 概览页：当前资产的状态、关键读数、预算、已知限制与下一步。 */
+import { esc, RENDER_ROLE, renderOf, imgTag, statusClass, statusLabel,
+  deformOver, deformPeak, overLinePoses, flagsBy } from './util.js';
+import { matchNote } from './configs.js';
+
+export function createHomePane(ctx) {
+  const { $, getAsset, getOutfit, getTab, matchAssetDefect, assetVisual,
+    assetBudgetHtml, showPane, gotoDefect, togglePanel, setPageTab } = ctx;
+
+  return function renderHome() {
+    const body = $('homeBody');
+    if (!body) return;
+    const curAsset = getAsset();
+    const curOutfit = getOutfit();
+    if (!curAsset) {
+      body.innerHTML = `<div class="home-hero">
+        <div class="hero-visual"><div class="hero-placeholder"><strong>还没有选择资产</strong>选一件角色开始阶段检查，或直接新建一件（S0 脚手架）。</div></div>
+        <div class="hero-info">
+          <div class="hero-status panel-card"><div><div class="big">资产工作台</div><div class="sub">状态、探针读数与下一步动作会在这里汇总。</div></div></div>
+          <div class="home-metrics">
+            <div class="home-metric"><span>资产</span><strong>—</strong></div>
+            <div class="home-metric"><span>当前阶段</span><strong>—</strong></div>
+            <div class="home-metric"><span>指针件</span><strong>—</strong></div>
+          </div>
+          <div class="home-actions">
+            <button class="primary" id="homeNew">＋ 新建资产（S0 脚手架）</button>
+            <button id="homeOpenDrawer">打开资产库</button>
+          </div>
+        </div></div>`;
+      $('homeOpenDrawer').onclick = () => togglePanel('library');
+      $('homeNew').onclick = () => {
+        window.__pendingNewForm = true;
+        showPane('refimg');
+        setPageTab('new');
+      };
+      return;
+    }
+    const a = curAsset;
+    const matBadge = (a.material && !a.status)
+      ? `<span class="status-badge mat" title="${esc(a.material.reason || '已标素材（不走验收）')} · 摘标记：run.py material --asset … --remove">素材</span>` : '';
+    const ds = a.deform_summary || {};
+    const anim = a.anim_summary || {};
+    const clips = Object.keys(anim);
+    const worstAnim = clips.length ? Math.max(...clips.map(k => anim[k].max_mm ?? 0)) : null;
+    const hit = matchAssetDefect(a, 'defect_');
+    const visual = assetVisual(a);
+    const chosen = (a.outfits || []).find(o => o.name === curOutfit && o.has_art);
+    const basisUrl = chosen?.url || null;
+    const basis = renderOf(a, RENDER_ROLE.basis);
+    const basisTag = basisUrl
+      ? `<div class="hero-basis" title="${esc(curOutfit)} · 设计基准">
+          <img src="${encodeURI(basisUrl)}" alt="${esc(a.dir)} ${esc(curOutfit)} 设计基准" onerror="this.parentElement.style.display='none'"><span>${esc(curOutfit)} · 设计基准</span></div>`
+      : basis ? `<div class="hero-basis" title="${esc(basis.label)}">
+        ${imgTag(basis, a.dir + ' 设计基准')}<span>设计基准</span></div>`
+      : (a.art ? `<div class="hero-basis" title="已登记基准立绘">
+          <img src="${a.art}" alt="${esc(a.dir)} 设计基准" onerror="this.parentElement.style.display='none'"><span>设计基准</span></div>` : '');
+    const limits = a.known_limits || [];
+    const stage = a.pointer ?? 0;
+    const ov = deformOver(ds);
+    const pk = deformPeak(ds), olp = overLinePoses(ds);
+    const hflags = [...flagsBy(a, 'red'), ...flagsBy(a, 'yellow')];
+    const pointerOutfit = String(a.files?.glb?.raw || '').replace(/\\/g, '/').split('/')[1] || '';
+    const pointerOff = !!(curOutfit && pointerOutfit && pointerOutfit !== curOutfit);
+    body.innerHTML = `<div class="home-hero">
+      <div class="hero-visual">${visual || '<div class="hero-placeholder"><strong>暂无 3D 分色或立绘</strong>可进入「变体」页渲染分色图，或「素材」页登记立绘。</div>'}
+        ${basisTag}
+        <div class="hero-caption"><div><h2>${esc(a.dir)}</h2><p>${a.files?.glb?.exists ? `指针 GLB · ${a.files.glb.mb}MB` : '指针 GLB 缺失'} · ${a.tri ? a.tri.toLocaleString() + ' tri' : '面数未知'}</p></div>
+        ${matBadge || `<span class="status-badge ${statusClass(a.status)}">${statusLabel(a.status)}</span>`}</div>
+      </div>
+      <div class="hero-info">
+        <div class="hero-status panel-card"><div><div class="big">${stage >= 0 ? 'S' + stage + ' · ' : ''}${matBadge ? '素材（不走验收）' : statusLabel(a.status)}</div><div class="sub">${a.stage_gen ? `生成侧 ${esc(a.stage_gen)} · ` : ''}${a.gate_mm ? `gate ${a.gate_mm}mm（身高 × 0.9%）` : '暂无 gate 读数'}${hit.meta ? ` · ${matchNote(hit.how)}` : ''}</div></div></div>
+        ${pointerOff ? `<div class="guide" data-testid="vw-home-pointer-outfit">下面形变/动作数字来自指针件（${esc(pointerOutfit)}），`
+          + `当前看的是「${esc(curOutfit)}」——不是这一套的读数；切顶栏到 ${esc(pointerOutfit)} 再看判读。</div>` : ''}
+        <div class="home-metrics">
+          <div class="home-metric"><span>形变峰值${pk && !pk.full ? '<small style="font-size:9px;color:var(--dim)"> worst0</small>' : ''}</span><strong>${pk ? pk.mm + '<small style="font-size:10px;color:var(--dim)"> mm</small>' : '—'}</strong></div>
+          <div class="home-metric"><span>超线边${ov && !ov.total ? '<small style="font-size:9px;color:var(--dim)"> 最坏5姿态</small>' : ''}</span><strong>${ov ? ov.n.toLocaleString() : '—'}</strong></div>
+          <div class="home-metric"><span>超线姿态</span><strong>${olp ? olp.n + '<small style="font-size:10px;color:var(--dim)"> /' + olp.m + '（' + olp.pct + '%）</small>' : '—'}</strong></div>
+          <div class="home-metric"><span>动作最坏</span><strong>${worstAnim != null ? worstAnim.toFixed(1) + '<small style="font-size:10px;color:var(--dim)"> mm</small>' : '—'}</strong></div>
+        </div>
+        ${hflags.length ? `<div class="aflags" data-testid="vw-asset-flag-row" role="list">` + hflags.map(f =>
+          `<span role="listitem" class="flag ${f.level}" title="${esc(f.msg)}">${f.level === 'red' ? '■' : '▲'} ${esc(f.code)}</span>`).join('') + `</div>` : ''}
+        <div class="home-actions">
+          <button id="homeRef">查看素材</button>
+          <button class="primary" id="homeDefect">${hit.meta ? '查看形变定位' : '查看阶段状态'}</button>
+        </div>
+      </div>
+    </div>
+    <div class="home-lower">
+      <div class="panel-card" style="padding:16px;">
+        <div class="section-title"><h3>读数摘要</h3><span>交付件预算 · 峰值与超线边成对读</span></div>
+        ${assetBudgetHtml()}
+        <table class="pt"><thead><tr><th>检查</th><th>结果</th><th>说明</th></tr></thead><tbody>
+          <tr><td>结构 / 绑定</td><td>${a.files?.glb?.exists ? '<span style="color:var(--green)">指针件存在</span>' : '<span class="warn">缺指针 GLB</span>'}</td><td>${a.joints ? a.joints + ' joints' : '骨数未知'}</td></tr>
+          <tr><td>形变峰值</td><td>${pk ? pk.mm + ' mm' : '—'}</td><td>${pk ? esc(pk.bone) + (pk.full ? '' : '（worst 首条，未取全量）') : '暂无探针读数'}${olp ? ` · ${olp.n}/${olp.m} 姿态超线` : ''}</td></tr>
+          <tr><td>撕边最多</td><td>${ds.worst_mm != null ? ds.worst_mm + ' mm' : '—'}</td><td>${ds.worst_bone ? esc(ds.worst_bone) + ` · 超线边 ${ov ? ov.n.toLocaleString() : '—'}` : '—'}</td></tr>
+          <tr><td>动作</td><td>${worstAnim != null ? worstAnim.toFixed(1) + ' mm' : '—'}</td><td>${clips.length} 个动作段</td></tr>
+          <tr><td>读数新鲜度</td><td>${(()=>{const g=a.files?.glb||{};return g.stale==='content_changed'
+              ? '<span class="warn">内容已变（读数过期）</span>' : g.stale==='copy_only'
+              ? (g.stale_baseline==='freeze' ? '<span style="color:var(--green)">仅拷贝，指纹一致</span>'
+                : '<span class="warn">仅比对备份清单</span>') : g.exists ? '—' : '<span class="warn">缺件</span>';})()}</td><td>${(()=>{const g=a.files?.glb||{};
+              return g.freeze_sha ? `冻结指纹 ${esc(g.freeze_sha.slice(0,8))}（${esc(g.sha_src||'freeze')}）` : 'asset.json 无冻结指纹，判据靠 backup_manifest';})()}</td></tr>
+          <tr><td>UV / 贴图</td><td>${getTab() === 'uv' ? '查看 UV 页' : '按需检查'}</td><td>岛数与 texel 密度以 uv_peek 为准</td></tr>
+        </tbody></table>
+      </div>
+      <div class="panel-card" style="padding:16px;">
+        <div class="section-title"><h3>已知限制</h3><span>${limits.length} 条</span></div>
+        <div class="limit-list">${limits.length ? limits.slice(0, 4).map(l => `<div class="limit-item">${esc(l)}</div>`).join('') : '<div style="color:var(--dim);font-size:12px;">asset.json 未登记 known_limits。</div>'}</div>
+      </div>
+    </div>`;
+    $('homeRef').onclick = () => showPane('refimg');
+    $('homeDefect').onclick = () => hit.meta ? gotoDefect(hit.meta.file, a.dir) : showPane('ledger');
+  };
+}

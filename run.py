@@ -176,6 +176,15 @@ def cmd_status(a, json_out=_UNSET, write=True) -> int:
         for e in errs[:8]:
             print("     " + e)
     dest = Path(json_out) if json_out else REPORTS / "status.json"
+    # 临时根（测试夹具 / 一次性排查）不写共享账：把 /tmp/xxx 的树写进 reports/status.json
+    # 会让后续所有消费者读到一份假账（2026-12-07 实测：test_regression 被上一轮临时根污染，
+    # 账里多出一个「角色」匿名资产，4 条断言假红）。显式 --json 才写。
+    rootp = Path(root).resolve()
+    canonical_reports = (HERE / "reports").resolve()
+    if (json_out is None and Path(dest).parent.resolve() == canonical_reports
+            and rootp != ROOT and ROOT not in rootp.parents):
+        print(f"\njson → （跳过写盘：扫描根 {root} 在工具仓外；临时树不写共享账，需要就显式 --json）")
+        return 1 if doc["red"] else 0
     # 原子替换由 write_json 负责（viewer 的并发读侧不会读到半截 json，R13-F1）
     write_json(dest, doc, indent=1)
     print(f"\njson → {dest}")
@@ -843,6 +852,8 @@ def cmd_cover(a) -> int:
         argv += ["--radius", str(a.radius)]
     if getattr(a, "isolate", None):
         argv += ["--isolate", a.isolate]
+    if getattr(a, "strict", False):
+        argv += ["--strict"]
     p = run_blender(_script("bone_cover"), argv, blend=a.blend,
                     keep=("COVER ",), verbose=a.verbose)
     return min(p.returncode, 1) if p.returncode < 2 else p.returncode
@@ -1204,6 +1215,8 @@ def cmd_glb_export(a) -> int:
     if out.exists() and not a.force:
         _die(f"[glb-export] {out} 已存在（--force 覆盖；默认不碰已有 glb）")
     args = [str(out)]
+    if getattr(a, "all_meshes", False):
+        args += ["--all"]
     if a.mesh:
         args += ["--mesh", str(a.mesh)]
     if a.arm:
@@ -1212,6 +1225,51 @@ def cmd_glb_export(a) -> int:
     if r.returncode == 0:
         print(f"[glb-export] 完成：{out}（台账未动）")
     return r.returncode
+
+
+def _delivery_blends() -> list:
+    """成品区 asset.json 的 files.blend 指针 → 路径（缺件的由调用方只提示不中断）。"""
+    out = []
+    for aj in sorted((ROOT / "rigcheck-dist").glob("*/asset.json")):
+        try:
+            d = json.loads(aj.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        f = (d.get("files") or {}).get("blend")
+        if f:
+            out.append(ROOT / "rigcheck-dist" / f)
+    return out
+
+
+def cmd_skel(a) -> int:
+    """骨骼读数：蒙皮骨 rest 与逐件权重落成可 diff 的 JSON（默认 reports/skel/）。
+
+    .blend 二进制，改一根骨和改十根骨在 git 眼里一样；sidecar 只记结构，
+    同一 blend 重跑逐字相同，所以 `git diff reports/skel/` 只反映真改动。
+    """
+    if a.all:
+        blends = _delivery_blends()
+        if not blends:
+            _die("[skel] rigcheck-dist 下没有可用的 files.blend 指针")
+    elif a.blend:
+        blends = [Path(a.blend).resolve()]
+    else:
+        _die("[skel] 要 --all 或 --blend <file>")
+    rc, last = 0, REPORTS / "skel"
+    for src in blends:
+        if not src.is_file():
+            print(f"  × 缺件（指针指向不存在）：{repo_rel(src)}")
+            rc = 1
+            continue
+        out = Path(a.out).resolve() if (a.out and not a.all) else last / (src.stem + ".skel.json")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        r = run_blender(_script("skel_readout"), ["--blend", str(src), "--out", str(out)],
+                        blend=None, keep=None)
+        if r.returncode:
+            rc = r.returncode
+    if rc == 0:
+        print(f"[skel] {len(blends)} 件读数落 {repo_rel(last)}（重跑逐字一致，可直接 diff）")
+    return rc
 
 
 def _overlay_asset_glb(ad: Path):
@@ -1758,7 +1816,7 @@ _RE_JS_FETCH = re.compile(r"""fetch\(\s*['"][^'"]*?/api/([a-z0-9\-]+)""")
 # 194：前端也经 cachedJson('表','键','/api/x?…') 与模板串间接取数（obj-three/refimgs/critique 都是），
 # 只认 `fetch(` 会把它们在「后端未被前端调用」里误报，更要命的是拼错的 URL 静默漏判。
 # 名字后面允许 `?` 或直接闭合引号（覆盖 '/api/x' 、"/api/x" 、`/api/x?dir=` 三种写法）。
-_RE_JS_API_LITERAL = re.compile(r"""['"`]/api/([a-z\-]+)(?=[?'"`])""")
+_RE_JS_API_LITERAL = re.compile(r"""['"`]/api/([a-z0-9\-]+)(?=[?'"`])""")
 _RE_PY_ROUTE = re.compile(r"""p == ["']/api/([a-z0-9\-]+)["']""")
 # 12-05 把 8 个 POST 端点搬进 `_POST_ROUTES` 字典派发后，只扫 `p == '/api/x'` 的旧正则
 # 会把它们全判成「前端调用但后端没有」——契约闸自己先瞎了。字典键 + `_post_*` 值一起认。
@@ -1953,6 +2011,43 @@ def _run_viewer_js_tests() -> int:
             print(f"      {l[:160]}")
     print(f"  toollint/viewer-js-tests：{len(files)} 个测试件 / {n_pass} 项断言 / 失败 {len(bad)}")
     return 1 if bad else 0
+
+
+def _run_viewer_three_version() -> int:
+    """three 版本单源：`defect_viewer/THREE_VERSION` 是 CI 与本机 vendor 的共同锁。
+
+    2026-12-07 前本机 vendor 是 r161、CI 拉 0.187.0：页面在本地绿、CI 在另一版绿，
+    两边都可能看不见对方的 API 漂移。现在版本号只写在 THREE_VERSION；CI 读它装包，
+    本闸读 vendor 文件头 REVISION 对拍。缺 vendor 是环境未装（同 viewer_contract
+    --boot-only 口径，SKIP 不判红），版本不一致才是真红。
+    """
+    d = HERE / "defect_viewer"
+    vf = d / "THREE_VERSION"
+    if not vf.exists():
+        print("  × 缺 defect_viewer/THREE_VERSION（three 版本无单一来源）")
+        return 1
+    expected = vf.read_text(encoding="utf-8").strip()
+    vendor = d / "vendor"
+    rev = None
+    for fn in ("three.core.js", "three.module.js"):
+        p = vendor / fn
+        if not p.exists():
+            continue
+        head = p.read_text(encoding="utf-8", errors="replace")[:65536]
+        m = re.search(r"const REVISION\s*=\s*['\"](\d+)['\"]", head)
+        if m:
+            rev = m.group(1)
+            break
+    if rev is None:
+        print(f"  [SKIP] vendor/three 未安装（锁 {expected}）；CI 会在前端依赖步装好")
+        return 0
+    # npm 的 three@0.187.0 → REVISION '187' 是中段，不是末段 0
+    want = expected.split(".")[1] if re.fullmatch(r"\d+\.\d+\.\d+", expected) else expected.lstrip("r")
+    if rev != want:
+        print(f"  × three 版本漂移：THREE_VERSION={expected}（期望 r{want}） vs vendor REVISION=r{rev}")
+        return 1
+    print(f"  toollint/viewer-three-version：THREE_VERSION={expected} · vendor r{rev} ✓")
+    return 0
 
 
 def _find_tsc() -> list | None:
@@ -2409,6 +2504,7 @@ def cmd_doctor(a) -> int:
         ("viewer", _run_viewer_contract),
         ("viewer_js_syntax", _run_viewer_js_syntax),
         ("viewer_js_tests", _run_viewer_js_tests),
+        ("viewer_three_version", _run_viewer_three_version),
         ("viewer_types", _run_viewer_tscheck),
         ("viewer_ai_contract", _run_viewer_ai_contract),
         ("viewer_a11y_contract", _run_viewer_a11y_contract),
@@ -2424,6 +2520,7 @@ def cmd_doctor(a) -> int:
     excused = 0
     for name, fn in checks:
         print(f"\n── doctor/{name} " + "─" * 40)
+        t0 = time.time()
         rc, text = 0, ""
         if public:
             # --public：先收 stdout，再按条目分拣。缺件降级、未登记的红照红。
@@ -2443,6 +2540,7 @@ def cmd_doctor(a) -> int:
                 failed.append(name)   # 有非零退出但没打印红条（崩溃/静默失败）仍算失败
         elif rc != 0:
             failed.append(name)
+        print(f"  ⏱ {name}：{time.time() - t0:.1f}s")
     print("\n" + "═" * 60)
     if failed:
         suffix = f"（--public 已豁免 {excused} 项预期缺件）" if public else ""
@@ -2460,7 +2558,7 @@ def cmd_doctor(a) -> int:
     return 0
 
 
-def _run_flowcheck(asset=None) -> int:
+def _run_flowcheck(asset=None, extra_args=None) -> int:
     """flowcheck 是**单资产**体检：它取「目录内第一个 OBJ / 绑定成品里的 GLB」，
     拿全树当 target 会把 A 的 OBJ 和 B 的 GLB 串在一起判，结果没有意义。
 
@@ -2483,16 +2581,19 @@ def _run_flowcheck(asset=None) -> int:
         print("       └ 指定后才会查：run.py doctor . --asset <资产目录名>")
         return 0
     import flowcheck
-    return flowcheck.main([str(target)])
+    return flowcheck.main([str(target)] + list(extra_args or []))
 
 
 def cmd_flowcheck(a) -> int:
     """R21-F5：flowcheck 此前是孤儿命令（脚本在、doctor 进程内调用，但 run.py 子命令表没有，
     按文档跑 `run.py flowcheck .` 直接 invalid choice）。顶层入口复用同一实现；
-    显式指错路径应报错而不是静默 SKIP（SKIP 只属于 doctor 未给 --asset 的场合）。"""
+    显式指错路径应报错而不是静默 SKIP（SKIP 只属于 doctor 未给 --asset 的场合）。
+    R46-F22：`--json` 此前只在 flowcheck.py 自身支持、run.py 入口被截断（机读通道接不进闸门），
+    现在透传——落盘路径仍归 flowcheck 解析，本函数只转发参数。"""
     if not Path(a.asset).exists():
         _die(f"找不到资产目录：{a.asset}")
-    return _run_flowcheck(a.asset)
+    extra = ["--json", a.json_out] if getattr(a, "json_out", None) else []
+    return _run_flowcheck(a.asset, extra_args=extra)
 
 
 def _run_backup(dry: bool = False) -> int:
@@ -2635,7 +2736,7 @@ def cmd_selftest(a) -> int:
         print(f"× 没找到测试件（--only={a.only} 过滤后为空）")
         return 1
     env = dict(os.environ, PYTHONIOENCODING="utf-8")   # 子件 print ✓ 撞 GBK 控制台（docs/143）
-    rows, bad = [], []
+    rows, bad, envmiss = [], [], []
     t_all = time.time()
     for p in files:
         t0 = time.time()
@@ -2648,16 +2749,25 @@ def cmd_selftest(a) -> int:
             rc, out = 124, f"超时 >{_TEST_TIMEOUT}s"
         tail = [ln.strip() for ln in out.splitlines() if ln.strip()]
         digest = tail[-1][:78] if tail else "（无输出）"
-        mark = "✓" if rc == 0 else "✗"
+        # 缺依赖（bpy 只在 Blender 里）不是红：归「未跑」，单列出来，
+        # 否则 126/128 会被读成「有两处回归」，而实际这两件一行都没执行。
+        dep = re.search(r"ModuleNotFoundError: No module named '([\w.]+)'", out)
+        skipped = bool(rc) and bool(dep)
+        mark = "✓" if rc == 0 else ("·" if skipped else "✗")
         rows.append((p.name, rc, time.time() - t0, mark, digest))
-        if rc:
+        if rc and not skipped:
             bad.append(p.name)
+        elif skipped:
+            envmiss.append((p.name, dep.group(1)))
         print(f"  {mark} {p.name:<24} rc={rc:<4} {time.time() - t0:5.1f}s  {digest}")
         if rc and a.verbose:
             for ln in tail[-25:]:
                 print("      " + ln)
-    print(f"\nselftest：{len(files) - len(bad)}/{len(files)} 通过"
+    ran = len(files) - len(envmiss)
+    print(f"\nselftest：{ran - len(bad)}/{ran} 通过"
           f"（cwd=主仓根，共 {time.time() - t_all:.0f}s）")
+    if envmiss:
+        print("· 缺依赖未跑：" + ", ".join(f"{n}（{m}）" for n, m in envmiss))
     if bad:
         print("× 未通过：" + ", ".join(bad))
         return 1
@@ -3182,18 +3292,31 @@ def skill_xref_report(root: Path | None = None) -> dict:
     prod = set(re.findall(r'add_argument\("--([a-z0-9_-]+)"', mf))
     evid_missing = sorted(e for e in evid if e.replace("_", "-") not in prod)
 
-    # U1 四件事：哪些结果能进账（manifest 有同名参数才算有通道）
-    # 命令名 ≠ manifest 参数名的地方在这里显式登记，别让「名字对不上」被读成「没生产者」
-    _alias = {"splitgate": ("splitgate", "split")}
-    ledger_gaps = [c for c in ("splitgate", "rigfit", "texprobe")
-                   if not any(x in prod for x in _alias.get(c, (c,)))]
+    # U1 四件事：哪些结果能进账。判据是「读数有没有真的写进某个 checks 域」，
+    # 不是「manifest 里有没有同名参数」——rigfit 就栽在这条字面判定上：它没有
+    # `--rigfit`，但 s3gate ④ 段把六行判定直搬进 checks.s3gate.checks，再经
+    # `--s3gate` 进账（真读数由 test_ledger_reach.py 端到端验）。
+    s3src = (HERE / "s3gate.py").read_text(encoding="utf-8")
+    _reach = {
+        "rigfit": "checks.s3gate" if "rigfit.fit(" in s3src else None,
+        "splitgate": "manifest --split" if ("splitgate" in prod or "split" in prod) else None,
+        "texprobe": None,   # 只在 relink 链上当闸（rc=2 拦导出），不进 asset.json
+    }
+    ledger_gaps = [c for c, v in _reach.items() if v is None]
+    # ④ 阶段表里写了的子命令，卡里必须提到（2026-12-07 加：G6/G7 加了、`views` 成了
+    # 流程默认动作，卡里却都没有 → 用户照卡做就漏掉半条流程）。
+    # S1 属生成侧（3d-asset-pipeline），本卡不覆盖，豁免。
+    from rigcheck_util import BIND_STAGES
+    stage_cmd_missing = sorted({c for s2 in BIND_STAGES if s2["id"] != "S1"
+                                for c in s2["cmds"] if c not in text})
     roles = [c.get("role") for c in DELIVER_CHAIN]
     deliver_gaps = [] if "split" in roles else ["deliver 链 = %s，不含拆件闸：U1 第 3 步 FAIL 也照交" % "/".join(roles)]
 
     return {"cmd_missing": cmd_missing, "verdict_missing": verdict_missing,
             "evidence_without_producer": evid_missing, "deliver_gaps": deliver_gaps,
-            "ledger_gaps": ledger_gaps,
-            "ok": not (cmd_missing or verdict_missing or evid_missing or deliver_gaps or ledger_gaps)}
+            "ledger_gaps": ledger_gaps, "ledger_reach": _reach,
+            "ok": not (cmd_missing or verdict_missing or evid_missing or deliver_gaps
+                       or stage_cmd_missing or ledger_gaps)}
 
 
 def cmd_skillxref(a) -> int:
@@ -3202,10 +3325,15 @@ def cmd_skillxref(a) -> int:
     print(f"  ① 卡里引用但 parser 没有的子命令：{r['cmd_missing'] or '无'}")
     print(f"  ② status 会产但 s6-verify 未收录的判词：{r['verdict_missing'] or '无'}")
     print(f"  ③ 卡里写了 checks.<名> 但 manifest 无生产者的：{r['evidence_without_producer'] or '无'}")
+    _viareach = [f"{k}→{v}" for k, v in (r.get("ledger_reach") or {}).items() if v]
+    if _viareach:
+        print(f"   U1 已接的：{'，'.join(_viareach)}")
     if r["ledger_gaps"]:
-        print(f"     其中 U1 跑完无处落账（manifest 无 --名）：{'/'.join(r['ledger_gaps'])}")
+        print(f"   U1 跑完无处落账：{'/'.join(r['ledger_gaps'])}")
     for g in r["deliver_gaps"]:
         print(f"  ④ {g}")
+    if r.get("stage_cmd_missing"):
+        print(f"  ⑤ 阶段表有、卡里没提的子命令：{r['stage_cmd_missing']}")
     print("  结论：", "一致" if r["ok"] else "有落差（上面逐条）")
     return 0 if r["ok"] else 1
 
@@ -3740,6 +3868,9 @@ def main(argv=None) -> int:
     bc.add_argument("--bins", type=int, default=0, help="方位桶数（默认 12）")
     bc.add_argument("--radius", type=float, default=None, help="固定半径 mm（默认按骨长自适应）")
     bc.add_argument("--isolate", default=None, help="只判该区间：leg.L / arm.R / hand.L")
+    bc.add_argument("--strict", action="store_true",
+                    help="有 OUT/THIN ⇒ 退出码 3（R46-F20：help 早已承诺但 parser 没注册、cmd 不下传，"
+                         "同族 six 件 inside/weights 都有，补上）")
     bc.set_defaults(func=cmd_cover)
 
     tk = sub.add_parser("task", help="任务卡：现在哪个阶段、卡在哪、下一步跑什么（docs/792）",
@@ -3996,8 +4127,19 @@ def main(argv=None) -> int:
     ge.add_argument("--out", default=None, help="输出 .glb（默认 blend 同目录同名）")
     ge.add_argument("--mesh", default=None, help="指定主蒙皮网格名（默认顶点数最多）")
     ge.add_argument("--arm", default=None, help="指定骨架名（默认 DEF- 骨最多）")
+    ge.add_argument("--all", dest="all_meshes", action="store_true",
+                    help="导出全部蒙皮网格（拆件件多对象交付用；默认只导顶点最多的一件）")
     ge.add_argument("--force", action="store_true", help="允许覆盖同名 glb")
     ge.set_defaults(func=cmd_glb_export)
+
+    sk = sub.add_parser("skel",
+                        help="骨骼读数：蒙皮骨 rest/逐件权重/镜像基线 → reports/skel/*.skel.json"
+                             "（重跑逐字一致，改骨挪权重可 diff）",
+                        parents=[common])
+    sk.add_argument("blend", nargs="?", default="", help="输入 .blend（成品区绑定工程）")
+    sk.add_argument("--all", action="store_true", help="遍历 rigcheck-dist 各 asset.json 的 files.blend")
+    sk.add_argument("--out", default=None, help="单件输出路径（默认 reports/skel/<stem>.skel.json）")
+    sk.set_defaults(func=cmd_skel)
 
     sh = sub.add_parser("shots", help="标准验收三视图：正交 front/side/back + 三联拼图 → reports/shots_*；同址落 <stem>_facing.json（逐件正面轴，供 UV 热区投影选平面）",
                         parents=[common])
@@ -4143,6 +4285,8 @@ def main(argv=None) -> int:
     fc = sub.add_parser("flowcheck", help="单资产 S0–S6 流程完整性体检（抓漏步骤/带病前进；全树请逐个资产跑）",
                         parents=[common])
     fc.add_argument("asset", help="资产目录（单资产：取件策略会抓目录内第一个 OBJ + 绑定成品 DEC 指针 GLB）")
+    fc.add_argument("--json", dest="json_out", default=None,
+                   help="机读读数落盘到指定 json（R46-F22：此前 run.py 入口截断了 flowcheck.py 的 --json，透传后接得进闸门）")
     fc.set_defaults(func=cmd_flowcheck)
 
     ck = sub.add_parser("check", help="跑一个「能落盘读数」的检查脚本，读数固定落 reports/checks/<名字>.json",

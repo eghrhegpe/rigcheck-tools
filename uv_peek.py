@@ -193,7 +193,11 @@ def main(path, json_out=None):
         print("  vt=0  → 零 UV, 不能进贴图阶段")
         # 白模的正常形态也要落 JSON（viewer F2 要读「vt=0 = 白模 ✓」中性判定，不是缺数）
         if json_out:
+            # 指纹键不能只在「有 UV」那条分支写：零 UV 件也带源码，缺了就会被
+            # toollint/readout-fp 判成「旧读数」（2026-12-07 小春甜品店服 8 件实测）。
             _write_json(json_out, {"file": os.path.basename(path), "vt": 0,
+                                   "src_sha": rigcheck_util.sha256_of(path, short=16),
+                                   "tool_rev": UV_TOOL_REV,
                                    "verdict": "零 UV → 当前件无 UV 可采样 (白模正常形态; 单网格走 S4a 网页展 UV, 拆分件直接 S5a)"})
         return
 
@@ -281,13 +285,13 @@ def main(path, json_out=None):
 
     print("uv_peek:", os.path.basename(path))
     print(f"  vt={n_vt} (faces={len(faces_v)}, uv-tri={n_tri})")
-    print(f"  uv_bbox_area={coverage:.3f}   (<0.5 → 排布浪费)")
-    print(f"  uv_overlap={overlap_ratio:.3f}   (64x64 栅格; >0.05 → 重叠串色, 对称件除外)")
-    print(f"  degenerate_vt={degenerate}   (>0 → 塌缩采样条纹)")
-    print(f"  uv_islands={islands}   (>{rigcheck_util.UV_ISLAND_GATE} → 禁岛选拆件/采样型取色, AGENTS 岛数闸门)")
-    print(f"  uv_islands_welded={islands_welded}   (0.1mm 虚拟焊接口径; 判闸门用这个)")
+    print(f"  uv_bbox_area={coverage:.3f}   UV 图集占了多大画布；<0.5 = 一半画布浪费了")
+    print(f"  uv_overlap={overlap_ratio:.3f}   UV 三角互相叠放程度；>0.05 = 叠着贴图会串色（对称件镜像叠放属正常）")
+    print(f"  degenerate_vt={degenerate}   塌缩成一点的 UV 坐标数；>0 = 贴图上会出现细条纹")
+    print(f"  uv_islands={islands}   UV 岛数；>{rigcheck_util.UV_ISLAND_GATE} = 岛太碎，不能按岛取色、不能按岛拆件")
+    print(f"  uv_islands_welded={islands_welded}   把重合顶点焊起来后的岛数（判闸门用这个，防碎片虚高）")
     print(f"  weld_shells={weld_shells}  dup_vert={dup_vert_pct}%   "
-          f"(721 壳/岛对照: 一壳多岛=UV 缝正常; 岛数虚高只在 dup 高且焊后下降时成立)")
+          f"(壳 = 3D 上连在一起的整块；壳少岛多 = 只是 UV 缝多，正常)")
     print(f"  mtllib={mtllib}  textures_found={tex_found}")
     for m in tex_missing:
         print("  !! " + m)
