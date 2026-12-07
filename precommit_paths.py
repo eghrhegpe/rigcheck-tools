@@ -51,14 +51,15 @@ def _log_skip(repo: str, reason: str, paths: list) -> None:
     """把 SKIP_PRECOMMIT=1 放行的事件写进 .git/precommit_skips.log（本地审计用）。
 
     为什么：闸被跳过时，提交树里看不到痕迹，事后无法区分「闸没触发」和「闸被跳过」。
-    日志不进库、不带路径以外信息。
+    日志不进库、不带路径以外信息；测试用 `PRECOMMIT_SKIP_LOG=/tmp/x.log` 重定向，避免污染真账。
     """
     try:
         gd = subprocess.run(["git", "-C", repo, "rev-parse", "--git-dir"],
                             capture_output=True, text=True).stdout.strip()
         if not gd:
             return
-        with open(os.path.join(repo, gd, "precommit_skips.log"), "a", encoding="utf-8") as f:
+        log = os.environ.get("PRECOMMIT_SKIP_LOG") or os.path.join(repo, gd, "precommit_skips.log")
+        with open(log, "a", encoding="utf-8") as f:
             f.write("%s | %s | %s\n" % (datetime.datetime.now().isoformat(timespec="seconds"),
                                         reason, ",".join(paths[:12])))
     except OSError:
