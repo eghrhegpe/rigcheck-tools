@@ -62,6 +62,9 @@ parts, bone_total, bone_parts = [], {}, {}
 unweighted_total = 0
 for ob in meshes:
     mw = ob.matrix_world
+    if len(ob.data.vertices) == 0:
+        print("PART %-28s v=0（空件，跳过统计）" % ob.name)
+        continue
     co = np.array([mw @ v.co for v in ob.data.vertices], dtype=float)
     sums = np.zeros(len(co))
     inf = np.zeros(len(co), int)
@@ -86,7 +89,7 @@ for ob in meshes:
     over4 = int((inf > 4).sum())
     domhist, far_n = {}, 0
     for i, nm in enumerate(names):
-        if not nm:
+        if not nm or nm not in segs:      # 非骨组（如材质遮罩「蓝色/法线」）跳过
             continue
         domhist[nm] = domhist.get(nm, 0) + 1
         d = seg_dist(co[i], *segs[nm])
@@ -119,12 +122,49 @@ for ob in meshes:
 
 print("BONES %d / 分到权重的 %d / 零权重 %d"
       % (len(segs), len(bone_total), len(set(segs) - set(bone_total))))
+print("DBG after_parts"); sys.stdout.flush()
+ZERO = sorted(set(segs) - set(bone_total))
+print("DBG zero", len(ZERO)); sys.stdout.flush()
+cons_t = set()
+for pb in arm.pose.bones:
+    for c in pb.constraints:
+        st = getattr(c, "subtarget", "")
+        if st:
+            cons_t.add(st)
+# 4.5 存盘的 slot-based action 在 5.2 里读 fcurves 会段错误（try 也拦不住 C 级崩溃），
+# 这里不扫动画通道；叶骨判据退化为「无子骨 + 无约束引用」，动画引用由调用方另行确认。
+anim_b = set()
+
+
+def zero_kind(nm):
+    """零权重骨分三类：真正能裁的只有"叶骨"一类。"""
+    b = arm.data.bones[nm]
+    if nm in cons_t:
+        return "MECHANISM"      # 约束目标：删了 rig 就散
+    if nm.startswith(("MCH-", "ORG-")):
+        return "MECHANISM_PREFIX"
+    if len(b.children) == 0 and nm not in anim_b:
+        return "LEAF"           # 无子骨 / 无约束引用 / 无动画通道
+    return "CONTROL"            # 有子骨：层级支柱
+
+
+print("DBG cons", len(cons_t)); sys.stdout.flush()
+zero_audit = {}
+for nm in ZERO:
+    zero_audit[nm] = zero_kind(nm)
+K = {}
+for v in zero_audit.values():
+    K[v] = K.get(v, 0) + 1
+print("ZERO_AUDIT", {k: K.get(k, 0) for k in ("LEAF", "CONTROL", "MECHANISM", "MECHANISM_PREFIX")})
+LEAFS = [n for n, k in zero_audit.items() if k == "LEAF"]
+if LEAFS:
+    print("LEAF_BONES", ", ".join(LEAFS[:12]), "…" if len(LEAFS) > 12 else "")
 print("TOP_BONES:")
 for nm, w in sorted(bone_total.items(), key=lambda t: -t[1])[:TOP]:
     print("  %-28s 总权 %8.1f  用于 %2d 件" % (nm, w, len(bone_parts[nm])))
 if o.get("json") or o.get("out"):
     write_json(o.get("json") or o.get("out"),
-               {"rev": 1, "far_m": FAR, "parts": parts,
+               {"rev": 2, "far_m": FAR, "parts": parts, "zero_audit": zero_audit,
                 "bones": {k: round(v, 2) for k, v in bone_total.items()},
                 "zero_bones": sorted(set(segs) - set(bone_total)),
                 "unweighted_total": unweighted_total})
