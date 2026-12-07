@@ -40,6 +40,9 @@ OUT = opt("--out", "/tmp/partsweep")
 POSE = opt("--pose", "DEF-upper_arm.L:y:-90")
 MINV = opt("--min-verts", 50, int)
 RES = opt("--res", "180x240")
+ONLY = opt("--only", "")
+FROM_JSON = opt("--from-json", "")
+LABEL = opt("--label", "1") != "0"
 PAIRS = opt("--pairs", 4, int)
 os.makedirs(OUT, exist_ok=True)
 rw, rh = (int(x) for x in RES.lower().split("x"))
@@ -56,6 +59,19 @@ ARM = max([o for o in bpy.data.objects if o.type == "ARMATURE"],
 ALL_MESHES = [o for o in bpy.data.objects if o.type == "MESH" and _bound(o, ARM)
               and not o.name.startswith("WGT-")]
 MESHES = [o for o in ALL_MESHES if len(o.data.vertices) >= MINV]
+if FROM_JSON:
+    # 只扫体检报过的件：把 `run.py response --out` 的 JSON 接进来，省得到 72 件里人肉找
+    doc = json.load(open(FROM_JSON, encoding="utf-8"))
+    # 默认只捞"错绑/袖子"这两类硬信号；`rigid` 噪声大（短骨/跨关节件 R 天生低），要它另开开关
+    with_rigid = opt("--with-rigid", "0") != "0"
+    hit = {r["part"] for r in doc.get("parts", [])
+           if r.get("owner_off") or (with_rigid and r.get("rigid"))}
+    hit |= {h["part"] for h in doc.get("class_hint", [])}
+    MESHES = [o for o in MESHES if o.name in hit]
+    print("FROM_JSON %d 件：%s" % (len(MESHES), ", ".join(o.name for o in MESHES)))
+if ONLY:
+    want = {x.strip() for x in ONLY.split(",") if x.strip()}
+    MESHES = [o for o in MESHES if any(o.name.startswith(w) for w in want)]
 
 scene = bpy.context.scene
 scene.render.engine = "BLENDER_WORKBENCH"
@@ -138,7 +154,10 @@ def dominant_of(ob):
     return max(dom.items(), key=lambda kv: kv[1])[0] if dom else "-"
 
 
-index = []
+if LABEL:
+    mat = bpy.data.materials.new("lblmat")
+    mat.use_nodes = True
+    index = []
 rest = {}
 clear()
 for i, o in enumerate(sorted(MESHES, key=lambda o: o.name)):
@@ -150,24 +169,75 @@ bone_len = (pb_world.tail - pb_world.head).length if pb_world else 0.0
 deg = float(POSE.split("+")[0].split(":")[2])
 arc = 2.0 * np.sin(np.radians(abs(deg)) / 2.0) * bone_len * 1000.0
 
+def part_bbox(ob):
+    dg = bpy.context.evaluated_depsgraph_get()
+    ev = ob.evaluated_get(dg)
+    mw = ev.matrix_world
+    pts = [mw @ v.co for v in ev.data.vertices]
+    lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
+    hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+    return lo, hi
+
+
+def frame_for(lo, hi):
+    """每件按自己的包围盒取景（默认）：小件不再只剩一个点。
+
+    rest 与 pose 用**同一个**取景（并集），否则位移会被缩放骗——这条是从 `pose_shot` 抄来的教训。
+    """
+    c = (lo + hi) / 2.0
+    span_p = max(hi.x - lo.x, (hi.z - lo.z) * rw / rh if rh else hi.z - lo.z) * 1.35
+    cam_data.ortho_scale = max(span_p, 0.05)
+    cam.location = (c.x, 3.0, c.z)
+    cam.rotation_euler = (1.5707963, 0.0, 3.14159265)
+
+
+def label_for(i, name, extra=""):
+    half_w = 0.5 * cam_data.ortho_scale * (rw / rh if rw < rh else 1.0)
+    half_h = 0.5 * cam_data.ortho_scale * (rh / rw if rh < rw else 1.0)
+    cu = bpy.data.curves.new(type="FONT", name="L")
+    cu.body = ("p%02d %s %s" % (i, name, extra)).strip()
+    cu.size = 0.055 * cam_data.ortho_scale
+    ob = bpy.data.objects.new("L", cu)
+    scene.collection.objects.link(ob)
+    ob.parent = cam
+    ob.location = (-0.95 * half_w, -0.92 * half_h, -2.0)
+    ob.color = (0.10, 0.10, 0.10, 1.0)
+    return ob
+
+
 for i, o in enumerate(sorted(MESHES, key=lambda o: o.name)):
     tag = "p%02d_%s" % (i, o.name)
     for m in ALL_MESHES:
         m.hide_render = m is not o
     clear()
-    scene.render.filepath = os.path.join(OUT, tag + "_rest.png")
-    bpy.ops.render.render(write_still=True)
+    lo0, hi0 = part_bbox(o)
     apply_pose()
+    lo1, hi1 = part_bbox(o)
+    lo = Vector((min(lo0[j], lo1[j]) for j in range(3)))
+    hi = Vector((max(hi0[j], hi1[j]) for j in range(3)))
     now = sample(o)
     d = np.linalg.norm(now - rest[o.name], axis=1) * 1000.0
     p95 = float(np.percentile(d, 95))
     dom = dominant_of(o)
+    lbl = None
+    frame_for(lo, hi)
+    if LABEL:
+        lbl = label_for(i, o.name, "p95 %.0fmm" % p95)
+    scene.render.filepath = os.path.join(OUT, tag + "_pose.png")
+    bpy.ops.render.render(write_still=True)
+    if lbl is not None:
+        bpy.data.objects.remove(lbl, do_unlink=True)
+    clear()
+    if LABEL:
+        lbl = label_for(i, o.name, "rest")
+    scene.render.filepath = os.path.join(OUT, tag + "_rest.png")
+    bpy.ops.render.render(write_still=True)
+    if lbl is not None:
+        bpy.data.objects.remove(lbl, do_unlink=True)
     index.append({"idx": "p%02d" % i, "part": o.name, "verts": len(o.data.vertices),
                   "dominant": dom, "p95_mm": round(p95, 1),
                   "R": round(p95 / arc, 3) if arc > 0 else 0.0,
                   "file_rest": tag + "_rest.png", "file_pose": tag + "_pose.png"})
-    scene.render.filepath = os.path.join(OUT, tag + "_pose.png")
-    bpy.ops.render.render(write_still=True)
     print("PART %-4s %-18s n=%4d dom=%-20s p95=%6.1fmm R=%.2f"
           % ("p%02d" % i, o.name, len(o.data.vertices), dom, p95,
              p95 / arc if arc > 0 else 0.0))
