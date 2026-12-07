@@ -128,9 +128,13 @@ POSES = {
     "yaw60": [("mixamorig:Head", "z", 60)],
     "pitch30": [("mixamorig:Head", "x", 30)],
     "roll30": [("mixamorig:Head", "y", 30)],
+    "yaw90": [("mixamorig:Head", "z", 90)],
+    "pitch45": [("mixamorig:Head", "x", 45)],
+    "roll45": [("mixamorig:Head", "y", 45)],
 }
 VARIANTS = ["base", "hard", "hard_dom", "linz", "linz_dom", "cap4", "hn", "hn_smooth"]
-HEAD_POSES = ["yaw25", "yaw45", "yaw60", "pitch20", "pitch30", "roll15", "roll30", "combo"]
+HEAD_POSES = ["yaw25", "yaw45", "yaw60", "yaw90", "pitch20", "pitch30", "pitch45",
+              "roll15", "roll30", "roll45", "combo"]
 
 
 def smooth_plans(plans, edges, iters=2, lam=0.5):
