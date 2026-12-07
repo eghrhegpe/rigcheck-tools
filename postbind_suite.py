@@ -156,7 +156,7 @@ def main(argv=None) -> int:
 
     fatal = [r for r in results if r["level"] == "critical" and r["verdict"] != "OK"]
     warn = [r for r in results if r["level"] != "critical" and r["verdict"] != "OK"]
-    doc = {"blend": os.path.abspath(a.blend), "out": out,
+    doc = {"schema_rev": 1, "blend": os.path.abspath(a.blend), "out": out,
            "verdict": "FAIL " + " ".join(r["id"] for r in fatal) if fatal else "OK",
            "stages": results, "fatal": [r["id"] for r in fatal], "warn": [r["id"] for r in warn]}
     with open(os.path.join(out, "suite.json"), "w", encoding="utf-8") as f:

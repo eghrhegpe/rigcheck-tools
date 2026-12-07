@@ -161,7 +161,7 @@ to_rest()                                 # rest 前先清 basis，否则看到�
 z0, z1 = float(p_rest[:, 2].min()), float(p_rest[:, 2].max())
 mask_rest, f_rest = shot("rest", skinned)
 
-res = {"files": {"rest": f_rest}, "threshold": TH_IOU}
+res = {"tool_rev": 3, "files": {"rest": f_rest}, "threshold": TH_IOU}
 if src_a:
     v, deg, m, hz = align(src_a, mask_rest, "A")
     res.update({"rest_iou": round(v, 4), "rest_src_rot": deg,
