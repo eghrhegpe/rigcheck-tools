@@ -1634,6 +1634,27 @@ def cmd_objdiff(a) -> int:
     return 0
 
 
+def cmd_shotdiff(a) -> int:
+    """两张同帧 PNG 的数值差报告（只报变化，不进闸门；docs/1007 §5.1）。"""
+    import shot_diff
+    for p in (a.a, a.b, getattr(a, "mask", None)):
+        if p and not Path(p).exists():
+            _die(f"找不到 {p}")
+    rep = None
+    try:
+        rep = shot_diff.report(a.a, a.b, a.same_frame_px, a.over, a.mask)
+    except Exception as e:
+        print("INPUT_ERROR %s" % e)
+        return 2
+    print(shot_diff.text(rep))
+    if getattr(a, "json", None):
+        out = Path(a.json)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"json → {out}")
+    return 3 if rep["verdict"] == "INVALID_FRAME" else 0
+
+
 def cmd_docslint(a) -> int:
     if getattr(a, "fix", False):
         return _docslint_body(a)      # --fix 会写盘，不缓存
@@ -4485,6 +4506,18 @@ def main(argv=None) -> int:
     od.add_argument("b")
     od.add_argument("--json", default=None, help="Δ 表落 JSON（viewer F2 变体页用；不传=打屏）")
     od.set_defaults(func=cmd_objdiff)
+
+    sd = sub.add_parser("shotdiff",
+                        help="两张同帧 PNG 的数值差报告（均值/p95/超线面积/轮廓 IoU；只报变化，不进闸门）",
+                        parents=[common])
+    sd.add_argument("a", help="改前 PNG")
+    sd.add_argument("b", help="改后 PNG")
+    sd.add_argument("--json", default=None, help="读数落盘（建议 reports/imgdiff/<名>.json）")
+    sd.add_argument("--same-frame-px", type=int, default=1,
+                    help="同帧门槛：前景包围盒四边差上限（默认 1px）")
+    sd.add_argument("--over", type=int, default=32, help="面积读数阈值（灰阶，默认 32）")
+    sd.add_argument("--mask", default=None, help="分区 Laplacian 的稳定 mask（可选）")
+    sd.set_defaults(func=cmd_shotdiff)
 
     dl = sub.add_parser("docslint", help="文档层一致性：README 收录双向/docs 互引悬空/STAGE_DOCS 分发指向存在性/清单条目链接形态",
                         parents=[common])
