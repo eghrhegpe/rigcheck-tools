@@ -2558,6 +2558,13 @@ def _doctor_body(a) -> int:
     显式登记以外的 red 照红；工作树体检仍跑默认模式，两者不互相代替。
     backup 在只读模式下逐件差集**只作信息**（清单属于「算它的那台机器」）：`[丢件]` 不判红，
     只在 `--write` 里当真（要覆盖清单，丢件必须先看见）。"""
+    try:
+        import fsmemo
+        if not os.environ.get("RIGCHECK_NO_FSMEMO"):   # 对照实验用：关掉快照看判词有没有差
+            fsmemo.install()
+    except Exception:
+        pass   # 快照是可选的提速层，装不上就按原样跑
+
     # R8-F5：不再给 Namespace 打补丁（a.json=...），改为调用处显式传参；
     # argparse 路径（run.py status --json x）仍由 _UNSET 哨兵读 a.json。
     write = bool(getattr(a, "write", False))
