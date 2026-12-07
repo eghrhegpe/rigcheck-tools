@@ -18,6 +18,7 @@ from pathlib import Path
 _REAL_SCANDIR = os.scandir
 _REAL_LISTDIR = os.listdir
 _DIR: dict[str, list] = {}
+_TEXT: dict[str, tuple[int, int, str]] = {}   # path → (mtime_ns, size, 正文)
 INSTALLED = False
 STATS = {"scandir": 0, "scandir_miss": 0, "listdir": 0, "listdir_miss": 0}
 
@@ -31,6 +32,7 @@ def _key(path) -> str:
 
 def invalidate(path) -> None:
     _DIR.clear()          # 最省心的失效：整表清空（体检内写盘次数个位数）
+    _TEXT.clear()
 
 
 class _Scan:
@@ -113,11 +115,46 @@ def install() -> None:
         invalidate(self.parent)
         return _mkdir(self, *a, **k)
 
+    def read_text(self, *a, **k):
+        # 键 = (mtime_ns, size)：内容变了必然至少动一个；仍按盘面复核，不盲信
+        try:
+            st = os.stat(self)
+        except OSError:
+            return _rt(self, *a, **k)
+        kk = str(self)
+        hit = _TEXT.get(kk)
+        if hit and hit[0] == st.st_mtime_ns and hit[1] == st.st_size:
+            return hit[2]
+        txt = _rt(self, *a, **k)
+        _TEXT[kk] = (st.st_mtime_ns, st.st_size, txt)
+        return txt
+
+    for attr in ("read_text", "write_text", "write_bytes", "unlink", "mkdir"):
+        _KEEP[attr] = getattr(Path, attr)
+    Path.read_text = read_text
     Path.write_text = write_text
     Path.write_bytes = write_bytes
     Path.unlink = unlink
     Path.mkdir = mkdir
     INSTALLED = True
+
+
+_KEEP = {}
+
+
+def uninstall() -> None:
+    """还原原函数：飞出去的指纹必须按干净盘面算，不能吃缓存里的旧条目。"""
+    global INSTALLED
+    if not INSTALLED:
+        return
+    os.scandir = _REAL_SCANDIR
+    os.listdir = _REAL_LISTDIR
+    for attr, val in _KEEP.items():
+        setattr(Path, attr, val)
+    _KEEP.clear()
+    _DIR.clear()
+    _TEXT.clear()
+    INSTALLED = False
 
 
 def summary() -> str:

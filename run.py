@@ -2547,6 +2547,18 @@ def cmd_doctor(a) -> int:
 
 
 def _doctor_body(a) -> int:
+    """doctor 壳：体检内部用目录快照，退出时还原——缓存键要按干净盘面算。"""
+    try:
+        return _doctor_body_impl(a)
+    finally:
+        try:
+            import fsmemo
+            fsmemo.uninstall()
+        except Exception:
+            pass
+
+
+def _doctor_body_impl(a) -> int:
     """一条命令串跑全部秒级体检：status + layout + docslint + table + toollint + critique + viewer（契约/JS 语法/类型/a11y）+ flowcheck + backup_manifest。
     **默认只读**（R44-F1，2026-12-05）：status 只算不落盘、backup 走 `--dry-run`；
     原先两处会写 `status.json` 与 `backup_manifest.sha256`，于是每台机器体一次检就各写
