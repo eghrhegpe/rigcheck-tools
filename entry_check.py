@@ -4,7 +4,7 @@
     python _rigcheck/run.py entrycheck / python _rigcheck/entry_check.py [--selftest]
 
 三层：skill=操作唯一事实源、docs=证据库、AGENTS=≤70 行红线。
-判据 E1–E17 见 docs/1020、820–834；每码必须有独立红例（覆盖率断言）。
+判据 E1–E21 见 docs/1020、820–834；每码必须有独立红例（覆盖率断言）。
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
-ENTRY_REV = 15
+ENTRY_REV = 16
 MAX_AGENTS_LINES = 70
 SKILLS_DIR = Path(".agents/skills")
 MAIN_SKILL = SKILLS_DIR / "3d-asset-pipeline" / "SKILL.md"
@@ -81,10 +81,10 @@ def _md_list(root: Path) -> list[Path]:
 
 
 def _reachable(root: Path, known: set[str] | None = None) -> set[str]:
-    """从 AGENTS/README/各 SKILL.md 出发沿 md 链接走，返回可达文件的词法 key。"""
+    """从 AGENTS/README/ACTIVE/各 SKILL.md 出发沿 md 链接走，返回可达文件的词法 key。"""
     known = known or {_key(p) for p in _md_list(root)}
     seen: set[str] = set()
-    seeds = [root / "AGENTS.md", root / "README.md"] + list((root / SKILLS_DIR).glob("*/SKILL.md"))
+    seeds = [root / "AGENTS.md", root / "README.md", root / "ACTIVE.md"] + list((root / SKILLS_DIR).glob("*/SKILL.md"))
     stack = [_key(e) for e in seeds]
     while stack:
         cur = stack.pop()
@@ -260,6 +260,16 @@ def rows(root: Path = Path(".")) -> list[tuple[str, str, bool, str]]:
     nums = {int(x) for pair in re.findall(r"(\d+) 个脚本 / (\d+) 入库", _rd(p16) if p16 else "") for x in pair}
     A(("E20", "工具计数与工具仓同步", nt is None or not nums or nums == {nt},
        f"文档 {sorted(nums) or '—'} / 工具仓 HEAD {nt if nt is not None else '—'}"))
+    act = _rd(root / "ACTIVE.md")
+    alinks = re.findall(r"\]\(([^)#\s]+\.md)\)", act)
+    amiss = [l for l in alinks if not (root / l).exists()]
+    aentries = sum(1 for ln in act.splitlines() if ln.strip().startswith("- ["))
+    aptr = act.count("当前指针")
+    ok21 = bool(act) and aentries <= 15 and not amiss and aptr == 1
+    A(("E21", "活性层入口", ok21,
+       "缺 ACTIVE.md" if not act else
+       f"必读 {aentries} 条（上限 15）/ 断链 {len(amiss)} / 指针 {aptr} 处"
+       + (f"：{amiss[:2]}" if amiss else "")))
     return sorted(out, key=lambda r: int(r[0][1:]))   # 码序输出：插块不改变阅读顺序
 
 
@@ -296,6 +306,9 @@ def _fixtures() -> list[tuple[str, set[str], dict]]:
         ("四问缺一", {"E18"}, dict(desc=GOOD, grill=True)),
         ("反问缺类", {"E19"}, dict(desc=GOOD, grill="noask")),
         ("计数不同步", {"E20"}, dict(desc=GOOD, docs={"016-tool-index.md": "Σ 9 个脚本 / 9 入库\n"}, toolcount="8")),
+        ("活性层超载", {"E21"}, dict(desc=GOOD, docs={"x.md": "# x\n"},
+                                     active="# ACTIVE\n\n> 当前指针：S0\n\n"
+                                     + "\n".join(f"- [x](docs/x.md)" for _ in range(20)) + "\n")),
     ]
 
 
@@ -335,6 +348,7 @@ def _selftest() -> int:
                 + "".join(f"- **Q{i} 问题{i}**：说明 → 答不上来：处置。\n" for i in range(1, n + 1)) + ask,
                 encoding="utf-8")
             (root / "AGENTS.md").write_text(spec.get("agents", "# 红线\n"), encoding="utf-8")
+            (root / "ACTIVE.md").write_text(spec.get("active", "# ACTIVE\n\n> 当前指针：S0\n"), encoding="utf-8")
             for sub, files in (spec.get("docs") or {}).items():
                 (root / "docs").mkdir(exist_ok=True)
                 (root / "docs" / sub).write_text(files, encoding="utf-8")
