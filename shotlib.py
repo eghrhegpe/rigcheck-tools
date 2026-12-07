@@ -9,6 +9,8 @@
 3. **取景必须 rest/pose 并集**：两格分开取景，位移会被缩放骗；
 4. **剪影要 `film_transparent` + alpha>0.5**：Workbench 下用 hide_render 藏旁件也一样出 alpha；
 5. **源 OBJ 绕世界原点转会公转出画**：自对齐必须绕自身包围盒中心。
+6. **竖幅里按 `dx` 比 `dz*aspect` 定取景会裁宽**：横向可见 = 跨度×aspect，宽件要除 aspect
+   （`frame_span`）；剪影触边用 `edge_touch` 先查，再谈 IoU 高低。
 
 改这里的任何一处，`papers/silhouette_regress.py` / `papers/tpose_shot.py` /
 `papers/part_sweep.py` 同时生效——不要再在 papers 里复写第二份相机代码。
@@ -182,22 +184,32 @@ _VIEW = {"front": (0, 4, 0), "back": (0, -4, 0),
          "side": (4, 0, 0), "side_left": (-4, 0, 0)}
 
 
+def frame_span(dx, dz, aspect, mult=1.35, mode="auto"):
+    """正交取景的**竖向跨度**（ortho_scale）；横向可见宽 = 跨度 × aspect。
+
+    坑 6（2026-12-07）：竖幅（720×900，aspect=0.8）里写 `max(dx, dz*aspect)` 等于按 0.8
+    判宽——横向实际只看到 `跨度×0.8`，宽件会被裁掉两成，IoU/拼图都跟着假低。宽件要 **除**
+    aspect，不是乘。
+    """
+    if mode == "z":
+        return float(mult) * float(dz)
+    return float(mult) * max(float(dz), float(dx) / (float(aspect) if aspect else 1.0))
+
+
 def fit(cam, cam_data, lo, hi, view="front", mult=1.35, res=(180, 240), mode="auto"):
-    """按包围盒定正交机位（坑 2/3）。
+    """按包围盒定正交机位（坑 2/3/6）。
 
     mode="auto"：横竖两个方向都装得下（宽件优先）；mode="z"：只按身高取景。
     倍数 `mult` 原样保留各脚本的历史口径（part_sweep 1.35、silhouette 1.35、tpose 1.30）。
+    **传进来的必须是 rest/pose 并集包围盒**，否则位移会被缩放骗（坑 3）。
     """
     rw, rh = res
     cx = float(0.5 * (lo.x + hi.x))
     cz = float(0.5 * (lo.z + hi.z))
+    dx = float(hi.x - lo.x)
     dz = float(hi.z - lo.z)
-    if mode == "z":
-        span = mult * dz
-    else:
-        dx = float(hi.x - lo.x)
-        aspect = (rw / rh) if rh else 1.0
-        span = mult * max(dx, dz * aspect)
+    aspect = (rw / rh) if rh else 1.0
+    span = frame_span(dx, dz, aspect, mult, mode)
     cam_data.ortho_scale = max(span, 0.05)
     d = Vector(_VIEW[view])
     cam.location = Vector((cx, 0.0, cz)) + d
@@ -246,7 +258,47 @@ def iou(a, b) -> float:
 
 
 def mirror_iou(a) -> float:
-    return iou(a, a[:, ::-1])
+    """左右自镜像度：绕**剪影自身包围盒中线**镜像，不是绕画面中线。
+
+    坑 7：对象在画面里偏一格（取景中心随 rest/T/源并集变），绕画面中线镜像就会把
+    「整体偏移」算成「不对称」——12-07 芦花 sym 0.76→0.68 的跳变就是这么来的。
+    裁到自身 bbox 再镜像，偏移与取景都不再污染这个读数。
+    """
+    xs = np.where(a.any(axis=0))[0]
+    ys = np.where(a.any(axis=1))[0]
+    if not len(xs) or not len(ys):
+        return 0.0
+    c = a[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+    return iou(c, c[:, ::-1])
+
+
+def edge_touch(mask) -> int:
+    """剪影贴到画面边的像素数。>0 = 取景裁了，IoU 只能假低——先修机位再读数。"""
+    if getattr(mask, "size", 0) == 0:
+        return 0
+    return int(mask[0, :].sum() + mask[-1, :].sum() + mask[:, 0].sum() + mask[:, -1].sum())
+
+
+def regress_fails(res, th_iou=0.95, th_scale=1.05):
+    """源 OBJ ↔ 绑定件剪影回归的判据（纯函数，`silhouette_regress` 的唯一裁定处）。
+
+    口径：REST_IOU / T_IOU 低于阈值即 FAIL；SYM 只跟**源自身**镜像度比（差 0.02 内算同水平）；
+    SCALE 只看实测到的身高比。**没测到的键不判**——没给源就返回空表，调用方给 SKIP，
+    不拿缺省 0 冒充「低于 0.95」（否则不给源就直接假红）。
+    """
+    fails = []
+    if "rest_iou" in res and res["rest_iou"] < th_iou:
+        fails.append("REST_IOU")
+    if "t_iou" in res and res["t_iou"] < th_iou:
+        fails.append("T_IOU")
+    if ("t_iou" in res and "sym_t" in res and "sym_src_t" in res
+            and res["sym_t"] < res["sym_src_t"] - 0.02):
+        fails.append("SYM_IOU")
+    for k in ("rest_scale", "t_scale"):
+        if k in res and abs(res[k] - 1.0) > (th_scale - 1.0):
+            fails.append("SCALE")
+            break
+    return fails
 
 
 def save_rgb(arr, path):

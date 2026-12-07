@@ -135,10 +135,14 @@ def main(argv=None) -> int:
                                 os.path.join(script, "papers", "silhouette_regress.py"), "--",
                                 "--obj-a", a.obj_a or "", "--obj-t", a.obj_t or "",
                                 "--out", os.path.join(out, "silhouette")], a.timeout)
+            # rc 是主判据（silhouette_regress 现在 FAIL 退 1）；"VERDICT FAIL" 文本兜底
+            # 只覆盖旧版脚本/被别的包装吞掉 rc 的情况，避免输出措辞一变就静默变绿。
+            v = verdict_of(rc)
+            if v == "OK" and "VERDICT FAIL" in txt:
+                v = "FAIL"
             results.append({"id": "silhouette", "level": "critical",
                             "desc": "源 OBJ 截图回归（rest↔源、T↔源、对称）",
-                            "rc": rc, "verdict": verdict_of(rc) if "VERDICT FAIL" not in txt
-                            else "FAIL", "sec": sec, "tail": tail(txt)})
+                            "rc": rc, "verdict": v, "sec": sec, "tail": tail(txt)})
             print("[%-9s] %-5s %5.1fs" % ("silhouette", results[-1]["verdict"], sec))
 
         if a.deep:

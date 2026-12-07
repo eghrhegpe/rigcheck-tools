@@ -68,10 +68,19 @@ def mirror_symmetric_is_one():
 
 @t
 def mirror_asymmetric():
+    # 中线 + 顶部右侧一块凸起：自身 bbox 内左右不对称
     m = np.zeros((3, 6), bool)
-    m[:, 0] = True                # 只贴最左
-    m2 = m[:, ::-1]
-    eq(S.mirror_iou(m), S.iou(m, m2))
+    m[:, 2] = True
+    m[0, 3] = True
+    assert S.mirror_iou(m) < 1.0, S.mirror_iou(m)
+
+
+@t
+def mirror_ignores_frame_offset():
+    # 同一形状整体左移：绕自身 bbox 中线镜像仍算对称（老实现绕画面中线，会把偏移算成不对称）
+    m = np.zeros((6, 12), bool)
+    m[1:5, 1:4] = True
+    eq(S.mirror_iou(m), 1.0)
 
 
 @t
@@ -110,6 +119,90 @@ def papers_do_not_reimplement_camera():
         if hits:
             bad.append("%s: %s" % (f.name, ",".join(hits)))
     assert not bad, "papers 里复写了相机：%s（改用 shotlib.fit/ortho）" % bad
+
+
+@t
+def frame_span_portrait_keeps_width():
+    # 720×900（aspect=0.8）：宽 500 / 高 600 的件要 500/0.8=625 才装得下宽度
+    eq(S.frame_span(500, 600, 0.8, 1.0), 625.0)
+
+
+@t
+def frame_span_tall_wins():
+    eq(S.frame_span(200, 600, 0.8, 1.0), 600.0)
+
+
+@t
+def frame_span_square_aspect():
+    eq(S.frame_span(700, 500, 1.0, 1.0), 700.0)
+
+
+@t
+def frame_span_z_mode_ignores_width():
+    # mode="z" 是历史口径：只按身高（tpose_shot / silhouette 的机位）
+    eq(S.frame_span(900, 300, 0.5, 1.35, mode="z"), 405.0)
+
+
+# 12-07 芦花实测——**修正后**读数（并集取景 + bbox 中线镜像；旧 frame-centered 数已退役：
+# rest 0.7006 / t 0.7298 / sym 0.7633 / src 0.6967）。六项进判据，别只锁两个 IoU。
+LUHUA = {"threshold": 0.95, "rest_iou": 0.7002, "rest_src_rot": 0, "rest_scale": 0.977,
+         "sym_t": 0.7986, "t_iou": 0.7300, "t_src_rot": 90, "t_scale": 0.977,
+         "sym_src_t": 0.9445}
+
+
+@t
+def regress_luhua_snapshot():
+    assert S.regress_fails(LUHUA) == ["REST_IOU", "T_IOU", "SYM_IOU"], S.regress_fails(LUHUA)
+
+
+@t
+def regress_pass_case():
+    ok = {"rest_iou": 0.99, "t_iou": 0.98, "sym_t": 0.90, "sym_src_t": 0.90,
+          "rest_scale": 1.00, "t_scale": 1.01}
+    assert S.regress_fails(ok) == []
+
+
+@t
+def regress_no_source_is_empty_not_red():
+    # 没给源就没测：不能拿缺省 0 冒充「低于 0.95」（旧实现会假红 REST_IOU）
+    assert S.regress_fails({}) == []
+    assert S.regress_fails({"sym_t": 0.5, "sym_src_t": 0.6}) == []
+
+
+@t
+def regress_threshold_boundary():
+    assert S.regress_fails({"rest_iou": 0.95}) == []
+    assert S.regress_fails({"rest_iou": 0.9499}) == ["REST_IOU"]
+
+
+@t
+def regress_sym_is_relative_to_source():
+    # 源本身不对称（0.69）：绑定件 0.70 不算缺对称；掉到 0.66 才 FAIL
+    base = {"rest_iou": 0.99, "t_iou": 0.99}
+    assert S.regress_fails(dict(base, sym_t=0.70, sym_src_t=0.69)) == []
+    assert S.regress_fails(dict(base, sym_t=0.66, sym_src_t=0.69)) == ["SYM_IOU"]
+
+
+@t
+def regress_scale_reports_once():
+    r = {"rest_iou": 0.99, "t_iou": 0.99, "sym_t": 0.9, "sym_src_t": 0.9,
+         "rest_scale": 1.10, "t_scale": 0.80}
+    assert S.regress_fails(r) == ["SCALE"]
+
+
+@t
+def edge_touch_detects_border():
+    m = np.zeros((6, 7), bool)
+    m[0, 3] = True
+    m[5, 1] = True
+    assert S.edge_touch(m) == 2
+
+
+@t
+def edge_touch_inset_is_zero():
+    m = np.zeros((6, 7), bool)
+    m[2:4, 2:5] = True
+    assert S.edge_touch(m) == 0
 
 
 def main(argv=None):
