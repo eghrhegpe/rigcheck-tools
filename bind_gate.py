@@ -140,13 +140,26 @@ def main(argv=None) -> int:
         or list(DEFAULT_PROBES)
     quiet = "quiet" in o
 
-    arm = next((x for x in bpy.data.objects if x.type == "ARMATURE"), None)
-    if arm is None:
+    # 骨架选择：Rigify 件里 Metarig（控制骨、无网格）常排在真骨架前面，
+    # 直接取第一根会误报「骨架下没有网格」（芦花 2026-12-07 实测）。
+    # 规则：--arm 显式指定 > 绑网格顶点最多的那根；并列取形变骨多的。
+    arms = [x for x in bpy.data.objects if x.type == "ARMATURE"]
+    if not arms:
         print("GATE arm 找不到骨架")
         return 2
+    want = str(o.get("arm", ""))
+    if want:
+        arm = next((x for x in arms if x.name == want), None)
+        if arm is None:
+            print("GATE arm 找不到骨架 %s（有：%s）" % (want, ", ".join(x.name for x in arms)))
+            return 2
+    else:
+        arm = max(arms, key=lambda x: (sum(len(m.data.vertices) for m in _meshes(x)),
+                                       len(_deform_names(x))))
     meshes = _meshes(arm)
     if not meshes:
-        print("GATE arm 骨架下没有网格")
+        print("GATE arm 骨架 %s 下没有网格（骨架：%s）"
+              % (arm.name, ", ".join("%s=%d件" % (x.name, len(_meshes(x))) for x in arms)))
         return 2
     deform = _deform_names(arm)
     total = sum(len(m.data.vertices) for m in meshes)
@@ -160,6 +173,7 @@ def main(argv=None) -> int:
     # G2 heat 覆盖（权重和 ≥0.9 且至少一个 DEF 组有权重）
     good = 0
     worst = None
+    stuck = {}          # 件名 -> 权重和<0.9 的顶点位掩码（G7 用来分「拖动」与「卡住」）
     for m in meshes:
         names = [g.name for g in m.vertex_groups]
         zero = 0
@@ -170,6 +184,9 @@ def main(argv=None) -> int:
                 good += 1
             else:
                 zero += 1
+                if m.name not in stuck:
+                    stuck[m.name] = np.zeros(len(m.data.vertices), dtype=bool)
+                stuck[m.name][v.index] = True
         if zero and (worst is None or zero > worst[1]):
             worst = (m.name, zero, len(m.data.vertices))
     cov = good / max(1, total)
@@ -280,11 +297,12 @@ def main(argv=None) -> int:
         plan = [("DEF-upper_arm.L", 60.0, 0.0), ("DEF-upper_arm.L", -60.0, 0.0),
                 ("DEF-upper_arm.R", 60.0, 0.0), ("DEF-thigh.L", 45.0, 0.0)]
         n_hair = sum(1 for o in meshes if ps.klass(o.name) == "hair")
-        rows7 = pu.cells(arm, meshes, L, T, plan) if len(L["A"]) else []
+        rows7 = pu.cells(arm, meshes, L, T, plan, stuck=stuck) if len(L["A"]) else []
         g7, pen = pu.verdict(rows7, pen_hair_max, n_links=len(L["A"]), n_hair_pieces=n_hair)
         w = pen.get("worst") or {}
-        print("GATE G7 deform_penetration %s｜贴合点对 %d｜hair 变号 %d（限 %d）｜总变号 %d"
-              "｜最深 %s%s" % (g7, len(L["A"]), pen["hair"], pen_hair_max, pen["total"],
+        print("GATE G7 deform_penetration %s｜贴合点对 %d｜hair 变号 %d（拖 %d/卡 %d，限 %d）｜总变号 %d"
+              "｜最深 %s%s" % (g7, len(L["A"]), pen["hair"], pen.get("hair_dragged", 0),
+                              pen.get("hair_stuck", 0), pen_hair_max, pen["total"],
                               "%.2fmm" % w.get("max_mm", 0) if w else "-",
                               ("｜" + pen["reason"]) if pen.get("reason") else ""))
         ps._clear(arm)
@@ -317,9 +335,11 @@ def main(argv=None) -> int:
                                      "max": round(worst6[c]["ratio"], 3),
                                      "part": worst6[c]["part"]}) for c in ("skin", "hair", "cloth")},
                       "cells": len(rows6)},
-               "g7": ({"verdict": g7} | ({"hair": pen.get("hair"), "total": pen.get("total"),
-                                          "limit": pen.get("limit"), "reason": pen.get("reason")}
-                                         if pen else {})),
+               "g7": ({"verdict": g7, "hair_dragged": pen.get("hair_dragged"),
+                       "hair_stuck": pen.get("hair_stuck"), "cells": pen.get("cells", {}),
+                       "worst": pen.get("worst")} |
+                      ({"hair": pen.get("hair"), "total": pen.get("total"),
+                        "limit": pen.get("limit"), "reason": pen.get("reason")} if pen else {})),
                "verdict": "FAIL" if fail else "OK"}
         with open(o["json"], "w", encoding="utf-8") as f:
             json.dump(doc, f, ensure_ascii=False, indent=1)

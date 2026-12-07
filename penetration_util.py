@@ -108,8 +108,13 @@ def _cur(meshes):
     return out
 
 
-def cells(arm, meshes, L, T, plan):
-    """plan: [(骨名, x°, z°)]；返回每格的统计（含按件类分账）。"""
+def cells(arm, meshes, L, T, plan, stuck=None):
+    """plan: [(骨名, x°, z°)]；返回每格的统计（含按件类分账）。
+
+    stuck：{件名: 权重和<0.9 的 bool 数组}。用来把 hair 变号拆成
+    **被拖动**（A 顶点有权重）与**卡在 rest**（A 顶点没权重）——后者是 G2 的洞
+    在变形里的表现，不该让 G7 二次记账（芦花 2026-12-07 实测：hair 5 对全是卡住的）。
+    """
     res = []
     for bone, ax, az in plan:
         if not ps._pose2(arm, bone, ax, az):
@@ -130,10 +135,18 @@ def cells(arm, meshes, L, T, plan):
         flip = np.sign(sd1) != np.sign(L["SD"])
         depth = np.where(flip, np.abs(sd1) * 1000.0, 0.0)
         kl = np.array([ps.klass(n) for n in L["A"]])
+        is_stuck = np.zeros(len(L["A"]), dtype=bool)
+        if stuck:
+            for nm, mask in stuck.items():
+                sel = L["A"] == nm
+                if sel.any():
+                    is_stuck[sel] = mask[L["AI"][sel]]
         k = int(np.argmax(depth)) if len(depth) else 0
         res.append({"bone": bone, "x": ax, "z": az,
                     "flips": int(flip.sum()),
                     "by_klass": {c: int((flip & (kl == c)).sum()) for c in ("skin", "hair", "cloth")},
+                    "hair_dragged": int((flip & (kl == "hair") & ~is_stuck).sum()),
+                    "hair_stuck": int((flip & (kl == "hair") & is_stuck).sum()),
                     "max_mm": round(float(depth.max()), 2) if len(depth) else 0.0,
                     "over1mm": int((depth > 1.0).sum()),
                     "worst": [str(L["A"][k]), str(L["B"][k]), round(float(depth[k]), 2)]
@@ -156,9 +169,16 @@ def verdict(cell_rows, hair_max=3, n_links=None, n_hair_pieces=None):
         return "SKIP", {"reason": "无 hair 类件，判据无处落", "hair": 0, "total": 0,
                         "limit": hair_max, "cells": {}, "worst": None}
     hair = sum(c["by_klass"].get("hair", 0) for c in cell_rows)
+    dragged = sum(c.get("hair_dragged", 0) for c in cell_rows)
+    n_stuck = sum(c.get("hair_stuck", 0) for c in cell_rows)
     total = sum(c["flips"] for c in cell_rows)
     worst = max((c for c in cell_rows), key=lambda c: c["max_mm"], default=None)
+    # 判词用 hair 变号总数：实测「拖/卡」拆分**会漏报**——verU2 的坏头发正是
+    # 「一半有权重一半没有」的剪切边界，flip 多发生在卡住的那半边，按「拖」判会漏
+    # （2026-12-07 回测：verU2 hair 16 → 拖 2，判成 OK）。所以拆出来的两个数只作诊断，
+    # 判词仍用总数；「卡住」的那部分属于 G2 的洞，两闸同时报不算重复记账，是同一个病的两面。
     return ("FAIL" if hair > hair_max else "OK"), {
-        "hair": hair, "total": total, "limit": hair_max,
+        "hair": hair, "hair_dragged": dragged, "hair_stuck": n_stuck,
+        "total": total, "limit": hair_max,
         "cells": {("%s|%+.0f|%+.0f" % (c["bone"], c["x"], c["z"])): c for c in cell_rows},
         "worst": worst}

@@ -1225,6 +1225,51 @@ def cmd_glb_export(a) -> int:
     return r.returncode
 
 
+def _delivery_blends() -> list:
+    """成品区 asset.json 的 files.blend 指针 → 路径（缺件的由调用方只提示不中断）。"""
+    out = []
+    for aj in sorted((ROOT / "rigcheck-dist").glob("*/asset.json")):
+        try:
+            d = json.loads(aj.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        f = (d.get("files") or {}).get("blend")
+        if f:
+            out.append(ROOT / "rigcheck-dist" / f)
+    return out
+
+
+def cmd_skel(a) -> int:
+    """骨骼读数：蒙皮骨 rest 与逐件权重落成可 diff 的 JSON（默认 reports/skel/）。
+
+    .blend 二进制，改一根骨和改十根骨在 git 眼里一样；sidecar 只记结构，
+    同一 blend 重跑逐字相同，所以 `git diff reports/skel/` 只反映真改动。
+    """
+    if a.all:
+        blends = _delivery_blends()
+        if not blends:
+            _die("[skel] rigcheck-dist 下没有可用的 files.blend 指针")
+    elif a.blend:
+        blends = [Path(a.blend).resolve()]
+    else:
+        _die("[skel] 要 --all 或 --blend <file>")
+    rc, last = 0, REPORTS / "skel"
+    for src in blends:
+        if not src.is_file():
+            print(f"  × 缺件（指针指向不存在）：{repo_rel(src)}")
+            rc = 1
+            continue
+        out = Path(a.out).resolve() if (a.out and not a.all) else last / (src.stem + ".skel.json")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        r = run_blender(_script("skel_readout"), ["--blend", str(src), "--out", str(out)],
+                        blend=None, keep=None)
+        if r.returncode:
+            rc = r.returncode
+    if rc == 0:
+        print(f"[skel] {len(blends)} 件读数落 {repo_rel(last)}（重跑逐字一致，可直接 diff）")
+    return rc
+
+
 def _overlay_asset_glb(ad: Path):
     """资产目录 → (asset.json 路径, 当前指针 GLB 路径, refs 登记, files.primary_outfit)
 
@@ -3254,13 +3299,20 @@ def skill_xref_report(root: Path | None = None) -> dict:
         "texprobe": None,   # 只在 relink 链上当闸（rc=2 拦导出），不进 asset.json
     }
     ledger_gaps = [c for c, v in _reach.items() if v is None]
+    # ④ 阶段表里写了的子命令，卡里必须提到（2026-12-07 加：G6/G7 加了、`views` 成了
+    # 流程默认动作，卡里却都没有 → 用户照卡做就漏掉半条流程）。
+    # S1 属生成侧（3d-asset-pipeline），本卡不覆盖，豁免。
+    from rigcheck_util import BIND_STAGES
+    stage_cmd_missing = sorted({c for s2 in BIND_STAGES if s2["id"] != "S1"
+                                for c in s2["cmds"] if c not in text})
     roles = [c.get("role") for c in DELIVER_CHAIN]
     deliver_gaps = [] if "split" in roles else ["deliver 链 = %s，不含拆件闸：U1 第 3 步 FAIL 也照交" % "/".join(roles)]
 
     return {"cmd_missing": cmd_missing, "verdict_missing": verdict_missing,
             "evidence_without_producer": evid_missing, "deliver_gaps": deliver_gaps,
             "ledger_gaps": ledger_gaps, "ledger_reach": _reach,
-            "ok": not (cmd_missing or verdict_missing or evid_missing or deliver_gaps or ledger_gaps)}
+            "ok": not (cmd_missing or verdict_missing or evid_missing or deliver_gaps
+                       or stage_cmd_missing or ledger_gaps)}
 
 
 def cmd_skillxref(a) -> int:
@@ -3276,6 +3328,8 @@ def cmd_skillxref(a) -> int:
         print(f"   U1 跑完无处落账：{'/'.join(r['ledger_gaps'])}")
     for g in r["deliver_gaps"]:
         print(f"  ④ {g}")
+    if r.get("stage_cmd_missing"):
+        print(f"  ⑤ 阶段表有、卡里没提的子命令：{r['stage_cmd_missing']}")
     print("  结论：", "一致" if r["ok"] else "有落差（上面逐条）")
     return 0 if r["ok"] else 1
 
@@ -4071,6 +4125,15 @@ def main(argv=None) -> int:
     ge.add_argument("--arm", default=None, help="指定骨架名（默认 DEF- 骨最多）")
     ge.add_argument("--force", action="store_true", help="允许覆盖同名 glb")
     ge.set_defaults(func=cmd_glb_export)
+
+    sk = sub.add_parser("skel",
+                        help="骨骼读数：蒙皮骨 rest/逐件权重/镜像基线 → reports/skel/*.skel.json"
+                             "（重跑逐字一致，改骨挪权重可 diff）",
+                        parents=[common])
+    sk.add_argument("blend", nargs="?", default="", help="输入 .blend（成品区绑定工程）")
+    sk.add_argument("--all", action="store_true", help="遍历 rigcheck-dist 各 asset.json 的 files.blend")
+    sk.add_argument("--out", default=None, help="单件输出路径（默认 reports/skel/<stem>.skel.json）")
+    sk.set_defaults(func=cmd_skel)
 
     sh = sub.add_parser("shots", help="标准验收三视图：正交 front/side/back + 三联拼图 → reports/shots_*；同址落 <stem>_facing.json（逐件正面轴，供 UV 热区投影选平面）",
                         parents=[common])
