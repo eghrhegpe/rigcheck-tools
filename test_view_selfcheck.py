@@ -265,6 +265,34 @@ def main():
     ok("C6 带 deltae_max", "deltae_max" in c6d["values"], str(c6d["values"]))
     ok("偏黄视图 ΔE 明显", (c6d["values"].get("deltae_max") or 0) > 8, str(c6d["values"].get("deltae_max")))
 
+    # ⑲ C6 均值色门控（docs/1126 §13.6）：J 未崩时均值色不判级；J 崩了才允许抬级
+    ok("门控关：材质构成差 mean4.36 不假红", V.c6_level(0.23, 4.36, 0.656) == ("pass", None),
+       str(V.c6_level(0.23, 4.36, 0.656)))
+    ok("门控开：整体+10 mean3.16 → warn(mean)", V.c6_level(0.26, 3.16, 0.28) == ("warn", "mean_gated"),
+       str(V.c6_level(0.26, 3.16, 0.28)))
+    ok("门控开但 mean 低（整体+6）→ pass", V.c6_level(0.26, 1.91, 0.24) == ("pass", None),
+       str(V.c6_level(0.26, 1.91, 0.24)))
+    ok("palette 自身越线优先，side=palette", V.c6_level(3.14, 1.2, 0.41) == ("warn", "palette"),
+       str(V.c6_level(3.14, 1.2, 0.41)))
+    ok("门控开：mean 越 fail 线 → fail(mean)", V.c6_level(0.2, 6.4, 0.2) == ("fail", "mean_gated"),
+       str(V.c6_level(0.2, 6.4, 0.2)))
+
+    # 同一配色、不同面积构成 → palette 0 / J 1，均值色高但门控关，C6 pass
+    H, W = 160, 160
+    m = np.zeros((H, W), bool); m[20:140, 40:120] = True
+
+    def _two(cut):
+        a = np.zeros((H, W, 3), np.uint8); a[:, :] = (120, 80, 60); a[:, cut:] = (200, 160, 130)
+        return a
+    # 前景横跨 40..120；cut=80 → 前后各 40px；cut=112 → 主体多数为 (200,160,130)
+    r_comp = V.check({"front": m, "back": m}, {"front": _two(80), "back": _two(112)})
+    c6c = [c for c in r_comp["checks"] if c["id"] == "C6"][0]
+    ok("构成差仅调色板 0 / J 1", c6c["values"]["deltae_max"] == 0 and c6c["values"]["jaccard"] == 1,
+       str(c6c["values"]))
+    ok("构成差均值色高但 C6 pass", c6c["level"] == "pass" and (c6c["values"]["mean_color_deltae_max"] or 0) > 3,
+       str(c6c["values"]))
+    ok("构成差 side=None（均值色未触发）", c6c["values"]["deltae_side"] is None, str(c6c["values"]))
+
     print(f"{N[0] - len(FAIL)}/{N[0]} 通过")
     for f in FAIL:
         print("  × " + f)

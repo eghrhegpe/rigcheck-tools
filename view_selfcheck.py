@@ -53,9 +53,10 @@ MIRROR_IOU_MIN = 0.90   # 左右应互为镜像；只给一侧 = untested
 COMP_MIN_FRAC = 0.002   # 连通块计数只算 ≥0.2% 前景像素的块（噪点不算碎片）
 DUP_IOU_MAX = 0.97      # 轮廓 IoU 上限（真图 front/back 0.866）
 DUP_MAD_MAX = 6.0       # 轮廓重合到 0.97 后，像素均差 ≤6 才算「同一张图」（0-255）
-PALETTE_WARN = 0.45     # 量化色集合 Jaccard 只记录（2026-12-08 起不再判级）
-C6_DE_WARN = 3.0        # C6 判级：配色 ΔE2000 max ≥ 此值 → warn（暂定，待 3–5 区间样本定稿）
+PALETTE_WARN = 0.45     # 量化色集合 Jaccard 只记录（2026-12-08 起不再判级）；同时是 C6 均值色门控阈值
+C6_DE_WARN = 3.0        # C6 判级：配色 ΔE2000 max ≥ 此值 → warn（暂定，待真实缺陷资产锚定 fail 侧）
 C6_DE_FAIL = 6.0        # C6 判级：配色 ΔE2000 max ≥ 此值 → fail（暂定，可用 --c6-de-* 覆盖）
+C6_GATE_JACCARD = PALETTE_WARN  # 仅当 Jaccard < 此值（颜色集合已崩）才让均值色侧参与抬级
 PALETTE_BINS = 4
 SELFCHECK_SCHEMA = 1   # 自洽块内部结构版本（与 asset.json 的 ASSET_SCHEMA 分开管，见 docs/1126）
 # --strict 只升级「结构性」warn；描述性（色域）永远不升级，否则每次 strict 都被材质灯照红（docs/1126 §二）
@@ -166,10 +167,29 @@ def _level(ok: bool, warn: bool = False) -> str:
     return "pass" if ok else ("warn" if warn else "fail")
 
 
+def c6_level(palette_de: float, mean_de: float | None, jaccard: float | None,
+             warn: float = C6_DE_WARN, fail: float = C6_DE_FAIL,
+             gate: float = C6_GATE_JACCARD) -> tuple:
+    """C6 判级：palette ΔE 主判据；仅当 Jaccard 崩了（<gate），才让均值色 ΔE 抬级。
+    返回 (level, side)；side ∈ {"palette", "mean_gated", None}，供表里区分触发路径。
+    裸 max(palette, mean) 会被「材质构成不同」的均值差假红（shots_制服 4.36），故加门控。"""
+    if palette_de >= fail:
+        return "fail", "palette"
+    if palette_de >= warn:
+        return "warn", "palette"
+    if jaccard is not None and jaccard < gate and mean_de is not None:
+        if mean_de >= fail:
+            return "fail", "mean_gated"
+        if mean_de >= warn:
+            return "warn", "mean_gated"
+    return "pass", None
+
+
 def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
           prof_min: float = PROF_CORR_MIN, mirror_min: float = MIRROR_IOU_MIN,
           dup_max: float = DUP_IOU_MAX, palette_min: float = PALETTE_WARN,
-          c6_de_warn: float = C6_DE_WARN, c6_de_fail: float = C6_DE_FAIL) -> dict:
+          c6_de_warn: float = C6_DE_WARN, c6_de_fail: float = C6_DE_FAIL,
+          c6_gate: float = C6_GATE_JACCARD) -> dict:
     """对 N 张掩膜做自洽判定。`views` = {规范视角名: mask}。"""
     names = {_ALIAS.get(k, k): v for k, v in views.items()}
     stat = {k: view_stats(v) for k, v in names.items()}
@@ -302,21 +322,30 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
                     u = sets[a] | sets[b]
                     j.append(len(sets[a] & sets[b]) / len(u) if u else 0.0)
             lo = min(j) if j else 0.0
-            # 2026-12-08 切换（docs/1126 §十三）：C6 level 由 ΔE2000 驱动，Jaccard 只留作历史对照。
-            # 阈值是暂定配置项（--c6-de-warn / --c6-de-fail），不写死；调阈值不动判据代码。
+            # 2026-12-08 定稿（docs/1126 §13.6）：palette ΔE 主判据；仅当 Jaccard 崩了，
+            # 均值色 ΔE 才参与抬级（裸 max() 会把材质构成差假红成 warn）。
             de = palette_deltae(names, rgb) if rgb else {}
             de_max = round(max(de.values()), 2) if de else None
             de_mean = round(float(np.mean(list(de.values()))), 2) if de else None
+            mc = mean_color_deltae(names, rgb) if rgb else {}
+            mc_max = round(max(mc.values()), 2) if mc else None
             if de_max is None:
                 add("C6", "untested", "配色 ΔE2000 不可算（有空前景）")
             else:
-                level = "pass" if de_max < c6_de_warn else ("warn" if de_max < c6_de_fail else "fail")
+                level, side = c6_level(de_max, mc_max, lo,
+                                       warn=c6_de_warn, fail=c6_de_fail, gate=c6_gate)
+                gate_on = lo < c6_gate
                 add("C6", level,
                     f"配色 ΔE2000 max {de_max:.2f}（warn≥{c6_de_warn:.1f} / fail≥{c6_de_fail:.1f}，暂定）"
-                    f"；量化色 Jaccard {lo:.2f}（仅记录）",
+                    f"；量化色 Jaccard {lo:.2f}（仅记录；均值色门控 {'开' if gate_on else '关'}"
+                    f"，阈值 {c6_gate:.2f}），均值色 ΔE2000 max "
+                    f"{mc_max if mc_max is not None else '—'}"
+                    f"{f'（{side} 侧触发）' if side else ''}",
                     jaccard=round(lo, 3), deltae_max=de_max, deltae_mean=de_mean,
-                    deltae_warn=c6_de_warn, deltae_fail=c6_de_fail,
-                    deltae_views={k: round(v, 2) for k, v in de.items()} if de else {})
+                    mean_color_deltae_max=mc_max, gate_jaccard=c6_gate,
+                    deltae_side=side, deltae_warn=c6_de_warn, deltae_fail=c6_de_fail,
+                    deltae_views={k: round(v, 2) for k, v in de.items()} if de else {},
+                    mean_color_deltae_views={k: round(v, 2) for k, v in mc.items()} if mc else {})
         else:
             add("C6", "untested", "有空前景，色域不可比")
     elif len(names) < 2:
@@ -425,6 +454,29 @@ def palette_deltae(masks: dict, rgbs: dict) -> dict:
     return out
 
 
+def mean_color_deltae(masks: dict, rgbs: dict) -> dict:
+    """每视图前景均值色，跨视图两两 ΔE2000 取 max（供 C6 在 Jaccard 崩时抬级）。
+    只补「整片/大面积同向漂移」；材质构成不同也会拉高（故必须门控）。
+    跨视图一致偏移在互相之间不可见，属 reference_anchor 盲区，不归 C6。"""
+    means = {}
+    for k, m in masks.items():
+        px = rgbs[k][np.asarray(m, bool)]
+        if len(px):
+            means[k] = np.mean(px, axis=0)
+    if len(means) < 2:
+        return {}
+    keys = list(means)
+    labs = rgb_to_lab(np.stack([means[k] for k in keys]))
+    out = {k: 0.0 for k in keys}
+    for i, a in enumerate(keys):
+        for j in range(i + 1, len(keys)):
+            b = keys[j]
+            d = float(deltae2000(labs[i][None, :], labs[j][None, :])[0])
+            out[a] = max(out[a], d)
+            out[b] = max(out[b], d)
+    return out
+
+
 def cast_deltae(masks: dict, rgbs: dict) -> dict:
     """每视图前景中位色 vs 跨视图中位色 的 ΔE2000（只看色偏，不看色集合成员）。"""
     med = {}
@@ -462,7 +514,8 @@ def digest_of(checks: list) -> str:
 
 def judge(paths: dict, bg_tol: int = 12, palette_min: float = PALETTE_WARN,
           amb: dict | None = None, notes: dict | None = None,
-          c6_de_warn: float = C6_DE_WARN, c6_de_fail: float = C6_DE_FAIL):
+          c6_de_warn: float = C6_DE_WARN, c6_de_fail: float = C6_DE_FAIL,
+          c6_gate: float = C6_GATE_JACCARD):
     """对已解析好的 {视角: 路径} 判一次。返回 (rc, rep)；空前景给 error 不冒充 pass。"""
     masks, rgbs = {}, {}
     for k, p in paths.items():
@@ -474,7 +527,8 @@ def judge(paths: dict, bg_tol: int = 12, palette_min: float = PALETTE_WARN,
                                    "msg": f"{k} 前景为空（背景判错？调 --bg-tol）"}],
                        "error": "empty_foreground", "ambiguous": amb or {}, "notes": notes or {}}
     rep = apply_ambiguity(check(masks, rgbs, palette_min=palette_min,
-                               c6_de_warn=c6_de_warn, c6_de_fail=c6_de_fail), amb or {}, notes)
+                               c6_de_warn=c6_de_warn, c6_de_fail=c6_de_fail,
+                               c6_gate=c6_gate), amb or {}, notes)
     rep["images"] = _images_sha16(paths)
     rep["schema"] = SELFCHECK_SCHEMA
     rep["status"] = "incomplete" if rep["n_untested"] else "complete"
@@ -484,7 +538,8 @@ def judge(paths: dict, bg_tol: int = 12, palette_min: float = PALETTE_WARN,
 
 
 def run_dir(shots, bg_tol: int = 12, palette_min: float = PALETTE_WARN,
-            c6_de_warn: float = C6_DE_WARN, c6_de_fail: float = C6_DE_FAIL):
+            c6_de_warn: float = C6_DE_WARN, c6_de_fail: float = C6_DE_FAIL,
+            c6_gate: float = C6_GATE_JACCARD):
     """目录直判（`run.py shots` 与 CLI 共用同一入口；视角解析只走 resolve_views）。"""
     shots = Path(shots)
     paths, amb, notes = resolve_views(shots)
@@ -494,7 +549,7 @@ def run_dir(shots, bg_tol: int = 12, palette_min: float = PALETTE_WARN,
                            "msg": f"没认出视角 PNG（{shots}）" + (f"；歧义 {sorted(amb)}" if amb else "")}],
                "ambiguous": amb, "notes": notes}
         return 2, rep
-    return judge(paths, bg_tol, palette_min, amb, notes, c6_de_warn, c6_de_fail)
+    return judge(paths, bg_tol, palette_min, amb, notes, c6_de_warn, c6_de_fail, c6_gate)
 
 
 def apply_ambiguity(rep: dict, amb: dict, notes: dict | None = None) -> dict:
@@ -581,6 +636,8 @@ def main(argv=None) -> int:
     ap.add_argument("--palette-min", type=float, default=PALETTE_WARN, help="Jaccard 记录阈值（已不判级，保留兼容；默认 %.2f）" % PALETTE_WARN)
     ap.add_argument("--c6-de-warn", type=float, default=C6_DE_WARN, help="C6 ΔE2000 warn 下限（暂定 %.1f）" % C6_DE_WARN)
     ap.add_argument("--c6-de-fail", type=float, default=C6_DE_FAIL, help="C6 ΔE2000 fail 下限（暂定 %.1f）" % C6_DE_FAIL)
+    ap.add_argument("--c6-gate-jaccard", type=float, default=C6_GATE_JACCARD,
+                    help="C6 均值色侧门控：仅 Jaccard < 此值才参与抬级（默认 %.2f）" % C6_GATE_JACCARD)
     a = ap.parse_args(argv)
 
     amb, notes = {}, {}
@@ -609,7 +666,7 @@ def main(argv=None) -> int:
         print(f"INPUT_ERROR 找不到文件：{missing}")
         return 2
 
-    rc, rep = judge(paths, a.bg_tol, a.palette_min, amb, notes, a.c6_de_warn, a.c6_de_fail)
+    rc, rep = judge(paths, a.bg_tol, a.palette_min, amb, notes, a.c6_de_warn, a.c6_de_fail, a.c6_gate_jaccard)
     if rep.get("error"):
         print(f"INPUT_ERROR {rep['checks'][0]['msg']}：{paths}")
         return 2

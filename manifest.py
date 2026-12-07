@@ -303,7 +303,11 @@ def _sc_transition(prev, block):
     if not pd or not cd or pd == cd:
         return None, None, None
     if (prev or {}).get("core_digest") and (prev or {}).get("core_digest") == block.get("core_digest"):
-        return ("metric_switched", pd, "C6 level driven by deltae_max (2026-12-08); jaccard retained; C1–C5 unchanged")
+        return ("metric_switched", pd,
+                "C6 level driven by Jaccard-gated max(palette_deltae, mean_color_deltae) (2026-12-08); "
+                "palette-only missed whole-image drift (+10: palette 0.26 vs true 3.05); "
+                "bare max() false-red on material-composition differences (shots_制服 mean 4.36); "
+                "C1–C5 unchanged")
     return ("inputs_changed", pd, "C1–C5 读数或指纹变化")
 
 
