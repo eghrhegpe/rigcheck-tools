@@ -21,7 +21,7 @@
 """
 import bpy, sys, os, json
 import numpy as np
-from mathutils import Vector, Matrix
+from mathutils import Vector
 
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
 import shotlib as S                   # 出图清单（blend/机位/姿势）
@@ -122,21 +122,13 @@ def clear_pose():
         b.location = (0.0, 0.0, 0.0)
 
 
-AX = {"X": Vector((1, 0, 0)), "Y": Vector((0, 1, 0)), "Z": Vector((0, 0, 1))}
-
-
 def world_rot(bone_name, axis, deg):
-    """把「世界轴 R」换算成该骨的 matrix_basis 旋转（前提：父级仍在 rest）。"""
+    """世界轴摆骨（换算实现唯一：`pose_util.set_world`）。"""
     pb = arm.pose.bones.get(bone_name) or arm.pose.bones.get("DEF-" + bone_name)
     if pb is None:
         print("NO_BONE", bone_name)
         return None
-    R = Matrix.Rotation(np.radians(deg), 3, AX[axis])
-    M = pb.bone.matrix_local.to_3x3()
-    basis = M.inverted() @ R @ M
-    pb.rotation_mode = "XYZ"
-    pb.rotation_euler = basis.to_euler("XYZ")
-    return pb
+    return pose_util.set_world(pb, axis, deg)
 
 
 def apply(spec):

@@ -325,6 +325,11 @@ def main(argv=None) -> int:
     cam_data.ortho_scale = (max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])
                             * rp.SHOT_ORTHO_MARGIN)
 
+    axis_frame = (o.get("axis-frame") or "local").strip().lower()
+    if axis_frame not in ("local", "world"):
+        print(f"WARN --axis-frame 只认 local/world，收到 {axis_frame!r}，按 local 跑", file=sys.stderr)
+        axis_frame = "local"
+
     def apply_pose(expr):
         for part in expr.split("+"):
             bone, axis, deg = part.strip().split(":")
@@ -333,6 +338,11 @@ def main(argv=None) -> int:
                 print(f"WARN 找不到骨 {bone}，跳过", file=sys.stderr)
                 continue
             pose_util.mute(pb)
+            if axis_frame == "world":
+                # 世界轴：与 pose_proof 同语义（`upper_arm.L:y:-90` = 真侧举）。
+                # 前提是父骨在 rest；多骨同一链时按顺序摆，读数会偏，只适合单骨探针。
+                pose_util.set_world(pb, axis, deg)
+                continue
             pb.rotation_mode = "XYZ"
             e = list(pb.rotation_euler)
             e[AXIS[axis.strip().lower()]] += float(deg) * 3.141592653589793 / 180.0
