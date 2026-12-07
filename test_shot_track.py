@@ -98,6 +98,35 @@ with tempfile.TemporaryDirectory() as td:
     res2 = T.compare_dirs(str(empty), str(prev))
     ok("empty new -> no pairs", res2["counts"]["pairs"] == 0, res2["counts"])
 
+    # 9) 改导出名（v3.glb → v3_fix.glb）：按文件名整批配不上，清单键（view/pose/机位）兜底
+    def shot_dir(path, names, view="front"):
+        path.mkdir()
+        doc = {"entries": []}
+        for i, n in enumerate(names):
+            save(path / n, dx=0)
+            doc["entries"].append({
+                "file": n, "view": view, "pose": "as-saved",
+                "cam": {"ortho_scale": 1.0, "loc": [0.0, 0.0, 1.0], "rot": [0.0, 0.0, 0.0]}})
+        (path / "manifest.json").write_text(json.dumps(doc), encoding="utf-8")
+        return path
+
+    p2 = shot_dir(td / "p2", ["v3_front.png"])
+    n2 = shot_dir(td / "n2", ["v3fix_front.png"])
+    r6 = T.compare_dirs(str(n2), str(p2))
+    ok("rename pairs by manifest key", r6["counts"]["pairs"] == 1, r6["counts"])
+    ok("rename pair uses new name",
+       [x["name"] for x in r6["pairs"]] == ["v3fix_front.png"],
+       [x["name"] for x in r6["pairs"]])
+    ok("rename no missing", r6["missing"] == [], r6["missing"])
+    ok("rename text has 可比", "可比" in T.text(r6), T.text(r6))
+
+    # 10) 键不唯一就不猜：上一轮两张图同 view/pose/机位 → 不配、记 missing
+    p3 = shot_dir(td / "p3", ["v3_front.png", "v3_front_copy.png"])
+    n3 = shot_dir(td / "n3", ["v3fix_front.png"])
+    r7 = T.compare_dirs(str(n3), str(p3))
+    ok("ambiguous key not paired", r7["counts"]["pairs"] == 0, r7["counts"])
+    ok("ambiguous key -> missing", r7["missing"] == ["v3fix_front.png"], r7["missing"])
+
 
 def main() -> int:
     for f in FAIL:
