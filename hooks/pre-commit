@@ -1,0 +1,8 @@
+#!/bin/sh
+# 提交期旁路提醒：staged 路径是否都在本会话 .session_paths 里（docs/1126 §十一）。
+# 装法：sh hooks/install.sh（工具仓）或 sh _rigcheck/hooks/install.sh（主仓）
+root=$(git rev-parse --show-toplevel) || exit 0
+tool="$root/_rigcheck/precommit_paths.py"
+[ -f "$tool" ] || tool="$root/precommit_paths.py"     # 在工具仓自己里提交时
+[ -f "$tool" ] || exit 0
+exec python3 "$tool" "$root"

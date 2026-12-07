@@ -312,7 +312,7 @@ def selfcheck_block(rep, prev=None, tag=None, now=None):
     now = now or datetime.now().astimezone().isoformat(timespec="seconds")
     if not isinstance(rep, dict):
         return {"schema": 1, "status": "not_run", "tag": tag or "native_not_run",
-                "checks": [], "semantic_check": None,
+                "checks": [], "semantic_check": None, "reference_anchor": None,
                 "semantic_reason": "not implemented（VLM rubric 未建）"}
     checks = []
     for c in rep.get("checks") or []:
@@ -332,7 +332,7 @@ def selfcheck_block(rep, prev=None, tag=None, now=None):
             streak[c["id"]] = prev_n + 1             # 断一次不进 streak = 清零
         elif transition == "metric_switched" and c["id"] == "C6" and prev_n:
             streak[c["id"]] = prev_n                  # 换尺子导致的「不 warn」不算断点，进度留到下轮
-    return {
+    block = {
         "schema": int(rep.get("schema") or 1),
         "generated": rep.get("generated") or now,
         "tool_rev": rep.get("tool_rev") or "view_selfcheck",
@@ -354,6 +354,10 @@ def selfcheck_block(rep, prev=None, tag=None, now=None):
         "semantic_reason": "not implemented（VLM rubric 未建）",
         "reference_anchor": None,                     # 跨视图自洽的绝对锚点（参考立绘）；未接入
     }
+    if transition == "metric_switched":
+        retained = int((prev_streak or {}).get("C6", 0))
+        block["transition_detail"] = f"{t_detail}；prev_streak_retained: {retained}"
+    return block
 
 
 def _sc_block_for(rep, prev, tag, old_schema):

@@ -20,6 +20,7 @@
   "tag": "native_not_run",
   "checks": [],
   "semantic_check": null,
+  "reference_anchor": null,
   "semantic_reason": "not implemented（VLM rubric 未建）"
  },
  "geometry": {

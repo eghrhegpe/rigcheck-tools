@@ -125,6 +125,8 @@ b_ms = M.selfcheck_block(rep_c6b, prev=p0)
 ok("metric_switched 识别", b_ms["transition"] == "metric_switched", str(b_ms.get("transition")))
 ok("transition_from 指旧 digest", b_ms["transition_from"] == "d_old", str(b_ms.get("transition_from")))
 ok("切换轮 chronic 继续", b_ms["warn_streak"]["C6"] == 2, str(b_ms["warn_streak"]))
+ok("detail 带保留数", "prev_streak_retained: 1" in (b_ms.get("transition_detail") or ""),
+   str(b_ms.get("transition_detail")))
 
 # 换尺子后 C6 变 pass → 不把「不 warn」当断点，进度保留
 rep_c6c = {**rep, "digest": "d_new2",
