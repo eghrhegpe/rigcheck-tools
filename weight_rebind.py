@@ -212,6 +212,21 @@ def is_limb_end_bone(name):
     return _bone_base(name).startswith(LIMB_END_PREFIX)
 
 
+HAIR_FOLLOW_MIN = 0.75      # 低于此算「迟滞」：发片只拿到不到 3/4 的头部位移
+HAIR_STR_MAX = 1.15         # 高于此算「失真」：边长 p99 已超过 15%（可见）
+
+
+def hair_verdict(follow, str_p99, follow_min=HAIR_FOLLOW_MIN, str_max=HAIR_STR_MAX):
+    """头发跟头方案的单格判词：PASS / LAG(迟滞) / DISTORT(失真) / NA(参照为0)。"""
+    if follow is None:
+        return "NA"
+    if str_p99 is not None and str_p99 > str_max:
+        return "DISTORT"
+    if follow < follow_min:
+        return "LAG"
+    return "PASS"
+
+
 def mix_share(z, z0, z1, power=1.0):
     """z 在 [z0,z1] 里的归一高度（0=底, 1=顶）；越界钳位。power 可压曲率。"""
     t = 0.0 if z1 <= z0 else (float(z) - float(z0)) / (float(z1) - float(z0))

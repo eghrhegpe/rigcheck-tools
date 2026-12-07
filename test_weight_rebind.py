@@ -226,6 +226,15 @@ def test_mix_share_clamps_and_power():
     assert abs(w.mix_share(5.0, 0.0, 10.0, power=2.0) - 0.25) < 1e-12
 
 
+def test_hair_verdict_thresholds():
+    """PASS 要同时满足 follow≥0.75 与 str_p99≤1.15；任一越线给对应判词。"""
+    assert w.hair_verdict(0.82, 1.05) == "PASS"
+    assert w.hair_verdict(0.52, 1.10) == "LAG"
+    assert w.hair_verdict(0.95, 2.27) == "DISTORT"
+    assert w.hair_verdict(0.80, 1.16) == "DISTORT"
+    assert w.hair_verdict(None, 1.0) == "NA"
+
+
 def main():
     from rigcheck_util import ensure_utf8_stdio
     ensure_utf8_stdio()

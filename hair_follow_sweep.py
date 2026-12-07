@@ -88,7 +88,7 @@ def plan_for(name):
             w[GIVE] = w.get(GIVE, 0.0) + harvest * t
             if harvest * (1 - t) > 0:
                 w["mixamorig:Spine2"] = w.get("mixamorig:Spine2", 0.0) + harvest * (1 - t)
-        elif name == "hn":
+        elif name in ("hn", "hn_smooth"):
             w["mixamorig:Head"] = w.get("mixamorig:Head", 0.0) + w.pop("mixamorig:Spine2", 0.0)
             w[NECK] = w.get(NECK, 0.0) + w.pop("mixamorig:Spine1", 0.0)
         lst = sorted(w.items(), key=lambda t: -t[1])
@@ -125,12 +125,44 @@ POSES = {
     "arm90": [("mixamorig:LeftArm", "y", -90)],
     "spine20": [("mixamorig:Spine1", "x", 20)],
     "combo": [("mixamorig:Head", "z", 25), ("mixamorig:Head", "x", 10)],
+    "yaw60": [("mixamorig:Head", "z", 60)],
+    "pitch30": [("mixamorig:Head", "x", 30)],
+    "roll30": [("mixamorig:Head", "y", 30)],
 }
-VARIANTS = ["base", "hard", "hard_dom", "linz", "linz_dom", "cap4", "hn"]
+VARIANTS = ["base", "hard", "hard_dom", "linz", "linz_dom", "cap4", "hn", "hn_smooth"]
+HEAD_POSES = ["yaw25", "yaw45", "yaw60", "pitch20", "pitch30", "roll15", "roll30", "combo"]
+
+
+def smooth_plans(plans, edges, iters=2, lam=0.5):
+    """沿发丝边做 Laplacian 权重平滑（只抹同一片内的台阶，不跨件）。"""
+    n = len(plans)
+    names = sorted({nm for lst in plans for nm, _ in lst})
+    arr = {nm: np.zeros(n) for nm in names}
+    for i, lst in enumerate(plans):
+        for nm, w in lst:
+            arr[nm][i] = w
+    deg = np.bincount(edges.ravel(), minlength=n).astype(float)
+    for _ in range(iters):
+        for nm in names:
+            a = arr[nm]
+            nb = np.zeros(n)
+            np.add.at(nb, edges[:, 0], a[edges[:, 1]])
+            np.add.at(nb, edges[:, 1], a[edges[:, 0]])
+            arr[nm] = (1 - lam) * a + lam * nb / np.maximum(deg, 1.0)
+    out = []
+    for i, lst in enumerate(plans):
+        s1 = sum(w for _, w in lst) or 1.0
+        vals = sorted(((nm, arr[nm][i]) for nm in names if arr[nm][i] > 1e-5),
+                      key=lambda t: -t[1])[:4]
+        s0 = sum(w for _, w in vals) or 1.0
+        out.append([(nm, w * s1 / s0) for nm, w in vals])
+    return out
 
 rows = []
 for var in VARIANTS:
     plans = plan_for(var)
+    if var == "hn_smooth":
+        plans = smooth_plans(plans, edges)
     for pname, spec in POSES.items():
         for b in arm.pose.bones:
             b.matrix_basis.identity()
@@ -151,7 +183,9 @@ for var in VARIANTS:
         rdisp = np.linalg.norm(rigid - co_rest, axis=1)
         ref = float(rdisp.mean())
         e_disp = np.abs(disp[edges[:, 0]] - disp[edges[:, 1]])
-        rows.append({"variant": var, "pose": pname,
+        vd = wr.hair_verdict(None if ref <= 1e-6 else float(disp.mean() / ref),
+                             float(np.percentile(lenr, 99)))
+        rows.append({"variant": var, "pose": pname, "verdict": vd,
                      "follow": round(float(disp.mean() / ref), 3) if ref > 1e-6 else None,
                      "lag50": round(float((disp < 0.5 * rdisp).mean()), 3) if ref > 1e-6 else 0.0,
                      "str_p99": round(float(np.percentile(lenr, 99)), 3),
@@ -161,13 +195,19 @@ for var in VARIANTS:
                      "ref_mm": round(ref * 1000, 1)})
     print("VARIANT %-9s done" % var)
 
-print("\n%-9s %-8s %6s %6s %7s %7s %7s %8s %8s"
-          % ("variant", "pose", "follow", "lag50", "str_p99", "str_max", "seam95", "disp_mm", "rigid_mm"))
+print("\n%-9s %-8s %6s %6s %7s %7s %7s %7s %8s %8s"
+          % ("variant", "pose", "follow", "lag50", "str_p99", "str_max", "verdict", "seam95", "disp_mm", "rigid_mm"))
 for r in rows:
-    print("%-9s %-8s %6s %6.3f %7.3f %7.3f %7.1f %8.1f %8.1f"
+    print("%-9s %-8s %6s %6.3f %7.3f %7.3f %7s %7.1f %8.1f %8.1f"
           % (r["variant"], r["pose"],
              "—" if r["follow"] is None else "%.3f" % r["follow"], r["lag50"],
-             r["str_p99"], r["str_max"], r["seam95"], r["disp_mm"], r["ref_mm"]))
+             r["str_p99"], r["str_max"], r["verdict"], r["seam95"], r["disp_mm"], r["ref_mm"]))
+print("\nSUMMARY（只看 head-local 姿势）:")
+for var in VARIANTS:
+    picked = [r for r in rows if r["variant"] == var and r["pose"] in HEAD_POSES]
+    cnt = {k: sum(1 for r in picked if r["verdict"] == k) for k in ("PASS", "LAG", "DISTORT", "NA")}
+    print("  %-9s PASS %d / LAG %d / DISTORT %d  (n=%d)"
+          % (var, cnt["PASS"], cnt["LAG"], cnt["DISTORT"], len(picked)))
 if o.get("json") or o.get("out"):
     write_json(o.get("json") or o.get("out"),
                {"hair": HAIR, "z_span_mm": [round(z0 * 1000), round(z1 * 1000)],
