@@ -1381,13 +1381,59 @@ def check_readout_abs_paths(root: Path):
                 return (rigcheck_util.repo_rel(p), "?", "<仓根整值>")
         return None
 
-    # 658 件 / 78MB 的顺序读盘是本规则全部成本；纯读+纯正则，4 线程（同 backup_manifest 口径），
-    # `ex.map` 保序 ⇒ 命中清单与串行逐条一致。
+    # 658 件 / 78MB 的顺序读盘是本规则全部成本。两层提速：
+    # ① 4 线程（纯读 + 纯正则，同 backup_manifest 口径），ex.map 保序 ⇒ 命中清单与串行一致；
+    # ② 逐件结果缓存（键 = 路径 + size + mtime_ns，mtime 距今 <2s 一律重算）：
+    #    读数大多一次写成很少改，重复体检不必再读 78MB。缓存落 .gate_cache/，不进账。
+    import hashlib, json, time
+    cdir = os.environ.get("GATE_CACHE_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), ".gate_cache")
+    cpath = os.path.join(cdir, "readout_abs.json")
+    # 前缀（仓根字符串）变了，判定结论可能整体变 → 一并算进缓存头
+    prefix_sig = hashlib.sha1(json.dumps([slash, roots], ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
+    cache = {}
+    try:
+        with open(cpath, encoding="utf-8") as f:
+            blob = json.load(f)
+        if blob.get("sig") == prefix_sig:
+            cache = blob.get("files") or {}
+    except (OSError, ValueError, AttributeError):
+        cache = {}
+    now = time.time()
+
+    def _one_cached(p):
+        key = p.as_posix()
+        try:
+            st = p.stat()
+        except OSError:
+            return _one(p)
+        ent = cache.get(key)
+        if ent and ent[0] == st.st_size and ent[1] == st.st_mtime_ns and now - st.st_mtime > 2.0:
+            r = ent[2]
+            return tuple(r) if r else None
+        r = _one(p)
+        return r
+
     from concurrent.futures import ThreadPoolExecutor
+    results = {}
     with ThreadPoolExecutor(max_workers=4) as ex:
-        for res in ex.map(_one, files):
+        for p, res in zip(files, ex.map(_one_cached, files)):
+            results[p] = res
             if res:
                 bad.append(res)
+
+    try:
+        fresh = {}
+        for p, res in results.items():
+            try:
+                st = p.stat()
+            except OSError:
+                continue
+            fresh[p.as_posix()] = [st.st_size, st.st_mtime_ns, list(res) if res else None]
+        os.makedirs(cdir, exist_ok=True)
+        with open(cpath, "w", encoding="utf-8") as f:
+            json.dump({"sig": prefix_sig, "files": fresh}, f)
+    except OSError:
+        pass
     return bad
 
 
