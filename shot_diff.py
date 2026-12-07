@@ -15,6 +15,8 @@
 - `p95_abs_diff` 逐像素跨通道最大差 p95（看局部大变化）；
 - `over_ratio`  差 > `--over` 灰阶的像素占比（「变了多大面积」）；
 - `silhouette_iou` 前景轮廓 IoU（有 alpha 用 alpha，否则按边框中位色抠像）；
+- `max_abs_diff` 单点最大差 + `hot_px`/`hot_bbox` 超阈值像素的个数与包围盒——
+  面积读数看不见 1px 裂缝（60px 只占 0.01%），单点最大与位置能看见（2026-12-07 PK 结论）；
 - `region_laplacian_ratio` 可选：给了稳定 `--mask` 才算（新/旧锐度比，无绝对阈值）。
 
 **不进闸门、不产 PASS/FAIL**：报告只说整体变了多少、局部最大在哪、是否同帧；
@@ -120,6 +122,9 @@ def report(a_path, b_path, same_frame_px=1, over=32, mask=None) -> dict:
             "over_ratio": round(float((px_d > over).mean()), 5),
             "over_threshold": over,
             "silhouette_iou": round(iou(fa, fb), 4),
+            "max_abs_diff": round(float(px_d.max()), 3),
+            "hot_px": int((px_d > over).sum()),
+            "hot_bbox": bbox(px_d > over),
         },
         "verdict": verdict,
     }
@@ -159,6 +164,8 @@ def text(rep) -> str:
         "DIFF mean=%.3f p95=%.3f over%d=%.2f%% iou=%.4f" % (
             m["global_mean_abs_diff"], m["p95_abs_diff"], m["over_threshold"],
             m["over_ratio"] * 100.0, m["silhouette_iou"]),
+        "HOT max=%.0f px>%d=%d bbox=%s" % (
+            m["max_abs_diff"], m["over_threshold"], m["hot_px"], m["hot_bbox"]),
     ]
     if "region_laplacian_ratio" in m:
         r = m["region_laplacian_ratio"]

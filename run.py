@@ -4508,7 +4508,7 @@ def main(argv=None) -> int:
     od.set_defaults(func=cmd_objdiff)
 
     sd = sub.add_parser("shotdiff",
-                        help="两张同帧 PNG 的数值差报告（均值/p95/超线面积/轮廓 IoU；只报变化，不进闸门）",
+                        help="两张同帧 PNG 的数值差报告（均值/p95/超线面积/轮廓 IoU/单点最大+热点框；只报变化，不进闸门）",
                         parents=[common])
     sd.add_argument("a", help="改前 PNG")
     sd.add_argument("b", help="改后 PNG")

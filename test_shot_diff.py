@@ -66,6 +66,21 @@ with tempfile.TemporaryDirectory() as td:
     r = D.report(p0, p2, over=32)
     eq("over ten-px", r["metrics"]["over_ratio"], 10.0 / 64.0, tol=1e-5)
 
+    # 3b) 1px 竖裂缝（20px 长）：均值/面积≈0，但 max 与 hot_bbox 必须指出来
+    big0 = np.zeros((200, 200, 4), np.uint8)
+    big0[..., 3] = 255
+    pbig0 = save(td / "crack_a.png", big0)
+    big1 = big0.copy()
+    big1[10:30, 5, :3] = 255
+    pbig1 = save(td / "crack_b.png", big1)
+    r = D.report(pbig0, pbig1)
+    eq("crack mean", r["metrics"]["global_mean_abs_diff"], 60 * 255.0 / (200 * 200 * 3), tol=1e-3)
+    eq("crack max", r["metrics"]["max_abs_diff"], 255.0)
+    ok("crack hot_px", r["metrics"]["hot_px"] == 20, str(r["metrics"]["hot_px"]))
+    ok("crack hot_bbox", r["metrics"]["hot_bbox"] == [5, 10, 5, 29],
+       str(r["metrics"]["hot_bbox"]))
+
+
     # 4) 前景整体移 2px：px 门槛 1 → 不同帧（数值不采信）
     s = np.zeros((6, 6, 4), np.uint8)
     s[1:4, 1:3, :3] = 255
