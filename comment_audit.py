@@ -27,6 +27,7 @@ JARGON = ("判据", "口径", "台账", "闸门", "读数", "出库", "落库", 
 REF = re.compile(r"docs/\d{3,4}|R\d+-F\d+|\bF\d{1,3}\b|ADR-0\d+|\bdocs/\d+/\d+")
 
 JS_BLOCK = re.compile(r"/\*.*?\*/", re.S)
+JSDOC_TAG = re.compile(r"^\s*\*?\s*@\w+.*$", re.M)
 JS_LINE = re.compile(r"^\s*//.*$", re.M)
 HTML = re.compile(r"<!--.*?-->", re.S)
 
@@ -69,6 +70,14 @@ def comments_of(path: Path):
     return text, out
 
 
+def prose_of(block: str) -> str:
+    """单块预算只量「散文」：JSDoc 的 @param/@returns 是类型签名，不是给人读的论证。
+    整块长度会把一个带 3 个参数的标注算成 140 字长句，逼人删类型（2026-12-07 实测）。"""
+    b = JSDOC_TAG.sub("", block).replace("/*", "").replace("*/", "")
+    b = re.sub(r"^\s*\*\s?", "", b, flags=re.M)
+    return re.sub(r"\s+", "", b)
+
+
 def audit_one(path: Path):
     text, blocks = comments_of(path)
     chars = sum(len(b) for b in blocks)
@@ -76,7 +85,7 @@ def audit_one(path: Path):
     lines = sum(b.count("\n") + 1 if b.lstrip().startswith("/*") else 1 for b in blocks)
     total_lines = text.count("\n") + 1
     code_chars = len(re.sub(r"\s", "", text)) - len(re.sub(r"\s", "", "".join(blocks)))
-    long_ones = [b.strip() for b in blocks if len(b.strip()) > 100]
+    long_ones = [b.strip() for b in blocks if len(prose_of(b)) > 100]
     return {
         "file": str(path.relative_to(VIEWER)),
         "lines": total_lines,

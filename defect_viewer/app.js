@@ -1669,7 +1669,7 @@ if (apiOK) {
       </div>`).join('');
     box.querySelectorAll('[data-job-open]').forEach(b => b.onclick = () => openJobResult(b.dataset.jobOpen));
     clearTimeout(_jobsTimer);
-    // 有活跃作业才续轮询（orphaned 是终态，不轮询）；运行中的作业名在行里可见（R46-F9 最小可见性）。
+    // 有活跃作业才续轮询（orphaned 是终态，不轮询）；运行中的作业名在行里可见。
     if (jobs.some(j => j.status === 'queued' || j.status === 'running')) {
       _jobsTimer = setTimeout(renderJobs, 2000);
     }

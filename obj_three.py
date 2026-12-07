@@ -331,6 +331,10 @@ def out_default(path):
     root = os.path.dirname(here)
     ap = os.path.abspath(path)
     rel = os.path.relpath(ap, root).replace("\\", "/")
+    # 仓拆分后资产根是 rigcheck-assets/（docs/753）：不剥这层，默认落点会变成
+    # reports/part/rigcheck-assets/… 一个没人读的假目录，缓存永远「命中」旧件。
+    if rel.split("/")[0] in ("rigcheck-assets", "rigcheck-dist"):
+        rel = "/".join(rel.split("/")[1:])
     adir = rel.split("/")[0] if not rel.startswith("..") else ""
     # 缓存键含子目录（与 viewer_serve._three.json 同口径）：只取 basename 会让不同子目录
     # 同名 obj 共用一份缓存、串读数。
@@ -350,7 +354,22 @@ def main(argv=None):
         out = argv[argv.index("--out") + 1]
     if not out:
         out = out_default(path)
-    if os.path.isfile(out) and os.path.getmtime(out) >= os.path.getmtime(path):
+    # 缓存门控要同时看判据真源（docs/704 R28-F9）：three.json 是 parts.json 的显示派生，
+    # 只比源 OBJ mtime 会让「OBJ 没变、part_peek 判据变了」的旧缓存永远不重算，
+    # 顶栏可疑件计数与颜色就跟 parts 对不上（2026-12-07 闸门实测 6 组）。
+    # parts 落点有两套命名（裸件名 / 跨源前缀），按「件名相同」找最新那份，别用 out 推。
+    base = os.path.splitext(os.path.basename(path))[0]
+    d_out = os.path.dirname(out)
+    parts_cands = []
+    if os.path.isdir(d_out):
+        for f in os.listdir(d_out):
+            if f.endswith("_parts.json"):
+                stem0 = f[:-len("_parts.json")]
+                if stem0 == base or stem0.endswith("__" + base):
+                    parts_cands.append(os.path.join(d_out, f))
+    stale_parts = bool(parts_cands and os.path.isfile(out)
+                       and os.path.getmtime(max(parts_cands, key=os.path.getmtime)) > os.path.getmtime(out))
+    if os.path.isfile(out) and os.path.getmtime(out) >= os.path.getmtime(path) and not stale_parts:
         print(f"cache hit → {out}（源未变，跳过）")
         return 0
     r = build(path)

@@ -176,6 +176,15 @@ def cmd_status(a, json_out=_UNSET, write=True) -> int:
         for e in errs[:8]:
             print("     " + e)
     dest = Path(json_out) if json_out else REPORTS / "status.json"
+    # 临时根（测试夹具 / 一次性排查）不写共享账：把 /tmp/xxx 的树写进 reports/status.json
+    # 会让后续所有消费者读到一份假账（2026-12-07 实测：test_regression 被上一轮临时根污染，
+    # 账里多出一个「角色」匿名资产，4 条断言假红）。显式 --json 才写。
+    rootp = Path(root).resolve()
+    canonical_reports = (HERE / "reports").resolve()
+    if (json_out is None and Path(dest).parent.resolve() == canonical_reports
+            and rootp != ROOT and ROOT not in rootp.parents):
+        print(f"\njson → （跳过写盘：扫描根 {root} 在工具仓外；临时树不写共享账，需要就显式 --json）")
+        return 1 if doc["red"] else 0
     # 原子替换由 write_json 负责（viewer 的并发读侧不会读到半截 json，R13-F1）
     write_json(dest, doc, indent=1)
     print(f"\njson → {dest}")

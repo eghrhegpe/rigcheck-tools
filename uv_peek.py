@@ -193,7 +193,11 @@ def main(path, json_out=None):
         print("  vt=0  → 零 UV, 不能进贴图阶段")
         # 白模的正常形态也要落 JSON（viewer F2 要读「vt=0 = 白模 ✓」中性判定，不是缺数）
         if json_out:
+            # 指纹键不能只在「有 UV」那条分支写：零 UV 件也带源码，缺了就会被
+            # toollint/readout-fp 判成「旧读数」（2026-12-07 小春甜品店服 8 件实测）。
             _write_json(json_out, {"file": os.path.basename(path), "vt": 0,
+                                   "src_sha": rigcheck_util.sha256_of(path, short=16),
+                                   "tool_rev": UV_TOOL_REV,
                                    "verdict": "零 UV → 当前件无 UV 可采样 (白模正常形态; 单网格走 S4a 网页展 UV, 拆分件直接 S5a)"})
         return
 

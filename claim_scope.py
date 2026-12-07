@@ -87,4 +87,9 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    import os as _os
+    import sys as _sys
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+    from rigcheck_util import ensure_utf8_stdio as _u8
+    _u8()   # 打印 ✓⚠→ 在 GBK 控制台/管道会抛 UnicodeEncodeError（docs/143 修复 #6）
     sys.exit(main(sys.argv[1:]))

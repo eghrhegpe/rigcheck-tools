@@ -501,7 +501,14 @@ def run(a) -> int:
     import variant_scan
     doc = status_scan.scan_tree(root)
     dest = HERE / "reports" / "status.json"
-    rigcheck_util.write_json(dest, doc, indent=1)
+    # 临时根（测试夹具 / 一次性试跑）不写共享账：做一次 intake 就把 /tmp 的树写进
+    # reports/status.json，后续所有读者拿到的都是假账（2026-12-07 test_regression 实测）。
+    rootp = Path(root).resolve()
+    repo_root = Path(rigcheck_util.REPO_ROOT).resolve()
+    if rootp == repo_root or repo_root in rootp.parents:
+        rigcheck_util.write_json(dest, doc, indent=1)
+    else:
+        print(f"[genintake] 临时根（{rootp}）不写共享 status.json，账本保持原样")
     rec = next((r for r in doc["assets"] if r["dir"] == a.asset), None)
     vs = variant_scan.scan_asset(root, rec, True, False,
                                  tool_root=rigcheck_util.REPO_ROOT) if rec else {}

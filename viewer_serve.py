@@ -32,11 +32,7 @@ THREE_VERSION_FILE = os.path.join(HERE, "defect_viewer", "THREE_VERSION")
 
 
 def _three_rev():
-    """vendor 实际 REVISION；页面元信息与 doctor 版本闸共用同一读法。
-
-    2026-12 起 three 拆包：r187 的 `REVISION` 在 three.core.js，旧版单文件在
-    three.module.js。只认文件头 64KB，别整包正则扫。
-    """
+    """vendor 实际 REVISION；页面元信息与 doctor 版本闸共用同一读法（three 拆包后 REVISION 在 core.js，只认头 64KB）。"""
     for fn in ("three.core.js", "three.module.js"):
         p = os.path.join(HERE, "defect_viewer", "vendor", fn)
         try:
@@ -2184,10 +2180,7 @@ def _post_defect(h, req):
 
 
 class _PostSink:
-    """把现有 `_post_*` 处理体包成可在线程里跑的 callable。
-
-    这些处理体只依赖 `h._json`（已由 AST 核对），所以入队执行不需要伪造 socket。
-    """
+    """把现有 `_post_*` 处理体包成可在线程里跑的 callable（只依赖 h._json，入队执行不必伪造 socket）。"""
 
     def __init__(self):
         self.code = 200

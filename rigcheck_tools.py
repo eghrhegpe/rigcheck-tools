@@ -395,6 +395,20 @@ TOOLS["bind_gate"] = {"file": "bind_gate.py", "runner": "blender_file",
                       "digest": ("G1 ", "G2 ", "G3 ", "G4 ", "GATE"), "entry": "bindgate",
                       "purpose": "绑定存在性闸门：G1 最大件占比/G2 heat 覆盖/G3 死骨/G4 单骨占比（抓假绿）"}
 
+# ── 12-07：形态档案与四边面重展（docs/1077、1097）────────────────────────────
+# 三个都不占 run.py 子命令：asset_profile 是逐件 sidecar，quad_seam/xatlas_quad 是
+# 四边面路线对照脚本（结论已进 docs/1077，留给下一件复算）。登记只为让「盘上有、台账无」
+# 的增量归零，不改变调用方式（entry=None / raw）。
+TOOLS["asset_profile"] = {"file": "asset_profile.py", "runner": "blender_file",
+                          "digest": None, "entry": None,
+                          "purpose": "一件资产的形态档案：壳数/壳大小/T姿/UV 岛/texel 密度/超长骨 → sidecar JSON"}
+TOOLS["quad_seam"] = {"file": "quad_seam.py", "runner": "blender_script", "digest": None,
+                      "entry": "raw",
+                      "purpose": "四边面 OBJ 重展：焊接 → 可见性缝 → 逐岛圆盘补缝 → 密度归一（占用 76.3%）"}
+TOOLS["xatlas_quad"] = {"file": "xatlas_quad.py", "runner": "py", "digest": None,
+                        "entry": "raw",
+                        "purpose": "四边面 OBJ 三角化后跑 xatlas，量占用/自重叠/密度（对照线，占用 56.7%）"}
+
 
 def tool_file(name: str) -> str:
     """按台账键取文件名；未知键直接 KeyError，逼调用方登记。"""
