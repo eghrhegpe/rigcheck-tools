@@ -45,7 +45,7 @@ import pose_util  # noqa: E402
 import shotlib as S  # noqa: E402  （相机/采样唯一实现）
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
 
-VIEWS_REV = 1
+VIEWS_REV = 2  # 12-07: 基线改为文件保存姿态（原为清 basis，Tripo 件会拧碎）
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROBE_BONES = ("DEF-upper_arm.L", "DEF-upper_arm.R", "DEF-forearm.L", "DEF-forearm.R",
                "DEF-thigh.L", "DEF-thigh.R", "DEF-shin.L", "DEF-shin.R", "DEF-spine.006")
@@ -328,13 +328,19 @@ def main(argv=None) -> int:
     preset = str(o.get("preset", "arms"))
     views = [v.strip() for v in str(o.get("views", "front,side,back")).split(",") if v.strip()]
     views = [v for v in views if v in VIEW_ANGLES] or ["front", "side", "back"]
-    rw, rh = (int(x) for x in str(o.get("res", "420x600")).lower().split("x"))
+    # tpose 并入前（papers/tpose_shot.py）默认 720x900；不给 --res 时保持旧默认，
+    # 否则 postbind_suite 的 T 姿图会静默换尺寸，两轮对比直接 INVALID。
+    default_res = "720x900" if str(o.get("preset", "arms")) == "tpose" else "420x600"
+    rw, rh = (int(x) for x in str(o.get("res", default_res)).lower().split("x"))
     heat = bool(o.get("heat"))
     thresh = float(o.get("heat-thresh", 5))
     vmax = float(o.get("heat-max", 60))
     quiet = "quiet" in o
 
-    arm = next((x for x in bpy.data.objects if x.type == "ARMATURE"), None)
+    arms = [x for x in bpy.data.objects if x.type == "ARMATURE"]
+    # 多骨架文件（Tripo 件常见 Metarig + RIG-*）：挑真正带网格子件的那副，
+    # 不按 data.objects 顺序抓第一根（12-07 实测第一根常是空 Metarig → NO_MESH_UNDER_ARMATURE）。
+    arm = max(arms, key=lambda a: len(_meshes(a)), default=None)
     if arm is None:
         print("NO_ARMATURE")
         return 2
@@ -371,6 +377,11 @@ def main(argv=None) -> int:
 
     dg = bpy.context.evaluated_depsgraph_get()
     rest = _pts(meshes, dg)
+    # 12-07 修：blend 里的「静息」不是 basis=identity。Tripo 捆好的件存着一整套
+    # 对齐姿态（DEF-spine 绕 Y 90° 等），清 basis 会把整件拧成破布（实测 rest 格
+    # 裙摆撕裂、手臂消失），热力也会把「清姿态」的 90° 位移算进读数。
+    # 正确基线 = 文件保存时的 pose（baseline），每格在它上面加增量。
+    base = {pb.name: pb.matrix_basis.copy() for pb in arm.pose.bones}
     P = np.vstack(rest)
     lo, hi = P.min(0), P.max(0)
     center = (lo + hi) / 2.0
@@ -400,7 +411,7 @@ def main(argv=None) -> int:
     for state, bones, ax, az in preset_states(preset):
         pose_util.unmute_all()
         for pb in arm.pose.bones:
-            pb.matrix_basis.identity()
+            pb.matrix_basis = base.get(pb.name, pb.matrix_basis).copy()
         bpy.context.view_layer.update()
         moved = 0
         if bones:
@@ -411,11 +422,12 @@ def main(argv=None) -> int:
                     print("WARN 找不到骨 %s" % bn, file=sys.stderr)
                     continue
                 pose_util.mute(pb)
-                pb.rotation_mode = "XYZ"
-                e = list(pb.rotation_euler)
-                e[0] += math.radians(ax)
-                e[2] += math.radians(az)
-                pb.rotation_euler = e
+                m = base.get(bn)
+                m = m.copy() if m is not None else pb.matrix_basis.copy()
+                from mathutils import Matrix
+                m = m @ Matrix.Rotation(math.radians(ax), 4, "X") \
+                      @ Matrix.Rotation(math.radians(az), 4, "Z")
+                pb.matrix_basis = m
             bpy.context.view_layer.update()
             dg = bpy.context.evaluated_depsgraph_get()
             now = _pts(meshes, dg)
@@ -471,7 +483,7 @@ def main(argv=None) -> int:
 
     pose_util.unmute_all()
     for pb in arm.pose.bones:
-        pb.matrix_basis.identity()
+        pb.matrix_basis = base.get(pb.name, pb.matrix_basis).copy()
     if heat:
         for m in meshes:
             a = m.data.color_attributes.get("heat")

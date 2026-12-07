@@ -528,6 +528,21 @@ def cam_state(cam):
             "loc": [round(float(x), 4) for x in loc], "rot": rot}
 
 
+def _rel_paths(obj):
+    """清单里的路径一律存仓库相对（`repo_rel`）：绝对路径换机即废，toollint 也会红。"""
+    try:
+        from rigcheck_util import repo_rel
+    except Exception:                     # pragma: no cover
+        return obj
+    if isinstance(obj, dict):
+        return {k: _rel_paths(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_rel_paths(v) for v in obj]
+    if isinstance(obj, str) and os.path.isabs(obj):
+        return repo_rel(obj)
+    return obj
+
+
 def stamp(outdir, files, tool, tool_rev, blend=None, cam=None, view=None,
           pose=None, res=None, extra=None):
     """把本轮出图写进 `<outdir>/manifest.json`（**合并**，不覆盖上一轮别的工具）。
@@ -549,12 +564,12 @@ def stamp(outdir, files, tool, tool_rev, blend=None, cam=None, view=None,
     entries = doc.setdefault("entries", [])
     base_blend = None
     if blend:
-        base_blend = {"path": os.path.abspath(blend)}
+        base_blend = {"path": _rel_paths(os.path.abspath(blend))}
         if os.path.exists(blend):
             base_blend["sha"] = file_sha(blend, 12)
     common = {"tool": tool, "tool_rev": tool_rev, "blend": base_blend,
               "cam": cam_state(cam), "view": view, "pose": pose,
-              "res": list(res) if res else None, "extra": extra or None}
+              "res": list(res) if res else None, "extra": _rel_paths(extra) if extra else None}
     for f in files:
         ap = os.path.abspath(f)
         if not os.path.exists(ap):

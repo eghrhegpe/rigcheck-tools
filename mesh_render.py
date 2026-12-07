@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from riglib import static_bbox as mesh_bbox  # noqa: E402  rest 包围盒唯一实现
 import obj_facing  # noqa: E402  朝向判据（别再硬编码「正面朝 +X」，混元件朝 ±Z）
 import render_common  # noqa: E402  灰模 Workbench 口径单源
+import shotlib as S   # noqa: E402  出图清单（manifest：来源/weld/flat/机位）
 
 
 def parse_args():
@@ -141,6 +142,14 @@ def main():
         out = os.path.join(os.path.abspath(a["outdir"]), "%s_%s.png" % (a["tag"], name))
         scene.render.filepath = out
         bpy.ops.render.render(write_still=True)
+        try:
+            S.stamp(os.path.abspath(a["outdir"]), [out], "mesh_render", 3,
+                    blend=None, cam=cam, view=name, pose="static",
+                    res=(w, h), extra={"source": os.path.abspath(a["in"]),
+                                       "weld": a["weld"], "flat": bool(a["flat"]),
+                                       "box": a["box"]})
+        except Exception as e:
+            print("STAMP_ERROR %s（清单缺失，shot_audit 会判来历不明）" % e)
         print("wrote", out)
 
 
