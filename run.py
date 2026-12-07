@@ -3939,7 +3939,8 @@ def cmd_repose(a) -> int:
 
 
 def cmd_views(a) -> int:
-    """视觉联审：一条命令出「姿态矩阵 × 视角 × 热力」的对照表（docs/1003 §十六之十七之五）。"""
+    """视觉联审：一条命令出「姿态矩阵 × 视角 × 热力」的对照表（docs/1003 §十六之十七之五）；
+    `--preset tpose` 出真 T 姿两视（原 papers/tpose_shot.py，12-07 并入）。"""
     blend = Path(a.blend)
     if not blend.exists():
         print(f"用法错误：找不到 {blend}", file=sys.stderr)

@@ -78,8 +78,17 @@ def audit(outdir: Path, check_blend=None):
         if e.get("sha") and sha_of(fp) != e["sha"]:
             res["errors"].append("%s 指纹不符（图被改过但清单没更新）" % name)
         b = e.get("blend") or {}
+        src = e.get("source") or {}
+        der = (e.get("extra") or {}).get("derived_from")
         if not b.get("path"):
-            res["errors"].append("%s 缺 blend 血缘" % name)
+            if src.get("path"):
+                if src.get("sha") and os.path.exists(src["path"]) and sha_of(src["path"], 12) != src["sha"]:
+                    res["warns"].append("%s 的模型源已改（清单 sha 对不上）" % name)
+                res["warns"].append("%s 无 blend 血缘（源=模型 %s）" % (name, os.path.basename(src["path"])))
+            elif der:
+                pass                      # 拼图/派生图：由 derived_from 自证，不要求 blend
+            else:
+                res["errors"].append("%s 缺 blend 血缘" % name)
         elif check_blend and os.path.abspath(check_blend) != b["path"]:
             res["warns"].append("%s 渲的不是指定的 blend（清单=%s）" % (name, b["path"]))
         elif b.get("path") and not b.get("sha"):

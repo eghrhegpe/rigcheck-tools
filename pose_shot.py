@@ -29,6 +29,7 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import shotlib as SL                  # noqa: E402  出图清单（blend/机位/姿势）
 import riglib  # noqa: E402
 import rig_profile as rp
 import palette_util as pu  # noqa: E402
@@ -202,6 +203,11 @@ def _render_legend(sc, cam, cam_data, meshes, colors, outdir, tag, rw, rh):
     out = os.path.join(outdir, f"{tag}_legend.png")
     sc.render.filepath = out
     bpy.ops.render.render(write_still=True)
+    try:
+        SL.stamp(outdir, [out], "pose_shot", 2, blend=bpy.data.filepath, cam=cam,
+                 view="legend", pose="legend", res=(lw, lh), extra={"legend": True})
+    except Exception as e:
+        print("STAMP_ERROR %s" % e)
     for ob in made:
         cu = ob.data if ob.type == "FONT" else None
         bpy.data.objects.remove(ob, do_unlink=True)
@@ -381,6 +387,12 @@ def main(argv=None) -> int:
             path = os.path.join(outdir, f"{tag}_{name}_{view}.png")
             sc.render.filepath = path
             bpy.ops.render.render(write_still=True)
+            try:
+                SL.stamp(outdir, [path], "pose_shot", 2, blend=bpy.data.filepath, cam=cam,
+                         view=view, pose=name, res=(rw, rh),
+                         extra={"tag": tag, "close": close})
+            except Exception as e:
+                print("STAMP_ERROR %s（清单缺失，shot_audit 会判来历不明）" % e)
             files[(name, view)] = path
         for ob in labels:
             cu = ob.data
@@ -420,6 +432,12 @@ def main(argv=None) -> int:
     sheet.filepath_raw = out
     sheet.file_format = "PNG"
     sheet.save()
+    try:
+        SL.stamp(outdir, [out], "pose_shot", 2, blend=bpy.data.filepath, cam=None, view="sheet",
+                 pose=",".join(n for n, _ in states), res=None,
+                 extra={"grid": True, "derived_from": list(files.values())})
+    except Exception as e:
+        print("STAMP_ERROR %s" % e)
     print(f"SHEET {out}（{len(states)} 状态 × {len(views)} 视角，行=视角 列=状态）")
     if heat and heat_json:
         _dump_heat(outdir, tag, heat_json)

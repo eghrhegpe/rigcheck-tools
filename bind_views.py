@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """bind_views.py — 一条命令出「一堆图 + 一张带标题的对照表」（视觉联审用）
 
-    blender -b asset.blend -P bind_views.py -- --outdir shots/ [--preset arms|probe|parts]
+    blender -b asset.blend -P bind_views.py -- --outdir shots/ [--preset arms|probe|parts|tpose]
         [--bones DEF-upper_arm.R,DEF-forearm.R] [--views front,side,back,q34] [--isolate 件名前缀] [--isolate-bone 骨名,骨名] [--margin 1.6] [--res 420x600] [--heat] [--heat-thresh 5]
         [--states "rest;DEF-upper_arm.L:x:90;..."] [--no-sheet] [--cols 4]
 
@@ -12,6 +12,7 @@
   --preset arms   左/右臂 × x(−90,0,90) × z(−90,0,90) 里挑 9 格 + 双臂同抬（默认）
   --preset probe  闸门 G3 的探针骨各转 45°（9 根），用来一眼看「哪根骨是死的」
   --preset parts  rest 一件一色（配 `legend_render.py` 出图例）
+  --preset tpose  真 T 姿两视（清 basis+全静音+臂链世界对齐；原 papers/tpose_shot.py，12-07 并入）
 
 上色两种：
   默认 OBJECT 色 = 一件一色（`palette_util.auto_palette`，按顶点数排色）
@@ -285,6 +286,37 @@ def _isolate(meshes, o):
     return meshes
 
 
+def _tpose(o, outdir, arm, meshes, rw, rh):
+    """真 T 姿出图（原 papers/tpose_shot.py 的唯一实现）：清 basis→全静音→臂链逐根世界对齐→
+    Workbench 单色灰→front/side 两视。输出名保持 tpose_<view>.png，像素与原脚本一致。"""
+    from mathutils import Vector
+    views = [v.strip() for v in str(o.get("views", "front,side")).split(",") if v.strip()]
+    views = [v for v in views if v in VIEW_ANGLES] or ["front", "side"]
+    S.clear_basis(arm)
+    if o.get("nomute", "0") != "1":
+        S.mute_all(arm)
+    if o.get("noaim", "0") != "1":
+        for side, sgn in (("L", 1.0), ("R", -1.0)):
+            for b in ("upper_arm.%s" % side, "forearm.%s" % side, "hand.%s" % side):
+                S.aim_world(arm, "DEF-" + b, Vector((sgn, 0.0, 0.0)))
+    scene = S.setup_workbench(bpy.context.scene, res=(rw, rh), single=(0.62, 0.62, 0.62),
+                              shadows=False)
+    lo, hi = S.bbox(meshes, per_obj=400)
+    cam, cam_data, _ = S.ortho(scene, "Tcam")
+    files = []
+    for v in views:
+        S.fit(cam, cam_data, lo, hi, view=v, mult=1.30, res=(rw, rh), mode="z")
+        fp = os.path.join(outdir, "tpose_%s.png" % v)
+        S.render(scene, fp)
+        print("SHOT", fp)
+        files.append(fp)
+    man = S.stamp(outdir, files, "bind_views(tpose)", 4, blend=bpy.data.filepath, cam=cam,
+                  view=",".join(views), pose="T(清basis+全静音+臂链对齐+CX)", res=(rw, rh),
+                  extra={"preset": "tpose", "mute": o.get("nomute", "0") != "1"})
+    print("MANIFEST %s" % man)
+    return 0
+
+
 def main(argv=None) -> int:
     o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
     outdir = o.get("outdir")
@@ -310,6 +342,8 @@ def main(argv=None) -> int:
     if not meshes:
         print("NO_MESH_UNDER_ARMATURE")
         return 2
+    if preset == "tpose":
+        return _tpose(o, outdir, arm, meshes, rw, rh)
     meshes = _isolate(meshes, o)
     bpy.context.view_layer.update()
     os.makedirs(os.path.join(outdir, "tiles"), exist_ok=True)

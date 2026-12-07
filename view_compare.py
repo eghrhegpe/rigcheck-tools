@@ -42,6 +42,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import facing as facing_mod          # noqa: E402  骨架正面轴判据
 import obj_facing                     # noqa: E402  无骨架白模几何朝向判据
 import render_common                  # noqa: E402  渲染口径单源（灰模/带材质/相机/像素）
+import shotlib as S                   # noqa: E402  出图清单（manifest：机位/来源）
 from rigcheck_util import argv_after_ddash, ensure_utf8_stdio  # noqa: E402
 import riglib                         # noqa: E402  import_model 唯一实现
 from riglib import static_bbox as mesh_bbox  # noqa: E402  rest 包围盒唯一实现
@@ -188,6 +189,12 @@ def render_one_model(a, path, tag, gray):
         out = os.path.join(os.path.abspath(a.outdir), f"{tag}_{name}.png")
         bpy.context.scene.render.filepath = out
         bpy.ops.render.render(write_still=True)
+        try:
+            S.stamp(a.outdir, [out], "view_compare", 2, blend=None, cam=cam, view=name,
+                    pose="as-is", res=(a.size, a.size),
+                    extra={"source": os.path.abspath(path), "mode": a.mode})
+        except Exception as e:
+            print("STAMP_ERROR %s（清单缺失，shot_audit 会判来历不明）" % e)
         print("RENDER " + out)
         outs.append(out)
     return outs
@@ -258,11 +265,19 @@ def main():
     # 拼图：纯 numpy，不引 PIL（Blender 自带 numpy；PIL 不在 Blender 的 sys.path 内，
     # uv_area_budget 是纯 Python 跑所以有 PIL，Blender 内没有）。
     grid_path = os.path.join(os.path.abspath(a.outdir), "view_compare_grid.png")
+    grid_sources = [p for _, outs in rows for p in outs]
+
     out_img = bpy.data.images.new("view_compare_grid", big.shape[1], big.shape[0], alpha=True)
     out_img.pixels.foreach_set(big.reshape(-1))
     out_img.filepath_raw = grid_path
     out_img.file_format = "PNG"
     out_img.save()
+    try:
+        S.stamp(a.outdir, [grid_path], "view_compare", 2, blend=None, cam=None, view="grid",
+                pose="as-is", res=None,
+                extra={"grid": True, "derived_from": grid_sources})
+    except Exception as e:
+        print("STAMP_ERROR %s（拼图缺清单，shot_audit 会判来历不明）" % e)
     print("VIEWCOMPARE_GRID " + grid_path)
     print(f"VIEWCOMPARE_DONE rows={len(grid_rows)} mode={a.mode} views={a.views}")
     return 0

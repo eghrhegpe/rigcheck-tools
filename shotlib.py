@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """shotlib.py — Blender 侧出图公共底座（**唯一实现**，2026-12-07）
 
-为什么抽：`tpose_shot` / `silhouette_regress` / `part_sweep` 各写了一套相机、清 basis、
+为什么抽：`bind_views(tpose)` / `silhouette_regress` / `part_sweep` 各写了一套相机、清 basis、
 世界朝向对齐、白模剪影、拼图，四处踩的是同一批坑，只有一处写了注释：
 
 1. **存盘件里留着上一轮姿势**：只静音约束不清 basis，渲出来是上一轮那套（会塌成一团）；
@@ -13,7 +13,7 @@
 7. **竖幅里按 `dx` 比 `dz*aspect` 定取景会裁宽**：横向可见 = 跨度×aspect，宽件要除 aspect
    （`frame_span`）；剪影触边用 `edge_touch` 先查，再谈 IoU 高低。
 
-改这里的任何一处，`papers/silhouette_regress.py` / `papers/tpose_shot.py` /
+改这里的任何一处，`papers/silhouette_regress.py` / `bind_views.py` /
 `papers/part_sweep.py` 同时生效——不要再在 papers 里复写第二份相机代码。
 """
 from __future__ import annotations
@@ -560,6 +560,9 @@ def stamp(outdir, files, tool, tool_rev, blend=None, cam=None, view=None,
         if not os.path.exists(ap):
             continue
         e = dict(common)
+        src = (extra or {}).get("source") if isinstance(extra, dict) else None
+        if src and os.path.exists(src):
+            e["source"] = {"path": os.path.abspath(src), "sha": file_sha(src, 12)}
         e.update({"file": os.path.basename(ap), "sha": file_sha(ap, 16),
                   "pix": pixel_sha(ap), "bytes": os.path.getsize(ap)})
         entries[:] = [x for x in entries if x.get("file") != e["file"]] + [e]
