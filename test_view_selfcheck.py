@@ -224,6 +224,22 @@ def main():
                        "--map-dir", str(d13)])
     ok("--map 裸名靠 --map-dir 解析", rc14 == 0, f"rc={rc14}")
 
+
+    # ⑮ 目录直判入口（run.py shots 与 CLI 共用）：rc / schema / images 指纹
+    rc15, rep15 = V.run_dir(d1)
+    ok("run_dir 四视图 rc=0", rc15 == 0, f"rc={rc15}")
+    ok("run_dir 自带 schema", rep15.get("schema") == V.SELFCHECK_SCHEMA)
+    ok("run_dir 记 images.sha16", set(rep15["images"]) == {"front", "back", "left", "right"}, str(rep15["images"]))
+    ok("sha16 是 16 位十六进制", all(len(v) == 16 for v in rep15["images"].values() if v))
+
+    # ⑯ 目录直判：歧义 → rc=2 且不冒充通过；空前景 → error 标记
+    rc16, rep16 = V.run_dir(d10)
+    ok("run_dir 歧义 rc=2", rc16 == 2, f"rc={rc16}")
+    ok("run_dir 歧义 verdict=UNTESTED", rep16["verdict"] == "UNTESTED")
+    rc17, rep17 = V.run_dir(d7)
+    ok("run_dir 空前景 rc=2", rc17 == 2)
+    ok("run_dir 空前景带 error", rep17.get("error") == "empty_foreground", str(rep17.get("error")))
+
     print(f"{N[0] - len(FAIL)}/{N[0]} 通过")
     for f in FAIL:
         print("  × " + f)

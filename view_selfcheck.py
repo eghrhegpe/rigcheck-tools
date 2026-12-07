@@ -33,6 +33,7 @@ rc：0 = 全 pass（warn 不算红）；1 = 有 fail；2 = 输入不足/有 unte
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -52,6 +53,7 @@ DUP_IOU_MAX = 0.97      # 轮廓 IoU 上限（真图 front/back 0.866）
 DUP_MAD_MAX = 6.0       # 轮廓重合到 0.97 后，像素均差 ≤6 才算「同一张图」（0-255）
 PALETTE_WARN = 0.45     # 量化色集合 Jaccard 下限（低于即 warn）
 PALETTE_BINS = 4
+SELFCHECK_SCHEMA = 1   # 自洽块内部结构版本（与 asset.json 的 ASSET_SCHEMA 分开管，见 docs/1126）
 NEAR_PX = 20          # C4：碎块 bbox 与主体 bbox 的间隔 ≥ 此值才算「远端」（贴身的断开件不算）
 SPECK_PX = 40         # C4：碎块面积下限（像素）；再小的不判（噪点）
 SPECK_MAX_FRAC = 0.01 # C4：远端块 ≤ 主体 1% 才算「碎屑」；更大的报 warn（真分离件，如鞋/后摆）
@@ -303,6 +305,49 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
             "n_fail": len(fails), "n_untested": len(untested), "n_na": len(na)}
 
 
+def _images_sha16(paths: dict) -> dict:
+    """文件字节 sha256 前 16 位（docs/1126：换编码会变，够定位输入）。"""
+    out = {}
+    for k, p in paths.items():
+        try:
+            out[k] = hashlib.sha256(Path(p).read_bytes()).hexdigest()[:16]
+        except OSError:
+            out[k] = None
+    return out
+
+
+def judge(paths: dict, bg_tol: int = 12, palette_min: float = PALETTE_WARN,
+          amb: dict | None = None, notes: dict | None = None):
+    """对已解析好的 {视角: 路径} 判一次。返回 (rc, rep)；空前景给 error 不冒充 pass。"""
+    masks, rgbs = {}, {}
+    for k, p in paths.items():
+        masks[k] = load_mask(p, bg_tol)
+        rgbs[k] = np.asarray(Image.open(p).convert("RGB"))
+        if not masks[k].any():
+            return 2, {"ok": False, "verdict": "UNTESTED", "n_fail": 0, "n_untested": 1, "n_na": 0,
+                       "checks": [{"id": "C0", "level": "untested",
+                                   "msg": f"{k} 前景为空（背景判错？调 --bg-tol）"}],
+                       "error": "empty_foreground", "ambiguous": amb or {}, "notes": notes or {}}
+    rep = apply_ambiguity(check(masks, rgbs, palette_min=palette_min), amb or {}, notes)
+    rep["images"] = _images_sha16(paths)
+    rep["schema"] = SELFCHECK_SCHEMA
+    rc = 1 if rep["n_fail"] else (2 if rep["n_untested"] else 0)
+    return rc, rep
+
+
+def run_dir(shots, bg_tol: int = 12, palette_min: float = PALETTE_WARN):
+    """目录直判（`run.py shots` 与 CLI 共用同一入口；视角解析只走 resolve_views）。"""
+    shots = Path(shots)
+    paths, amb, notes = resolve_views(shots)
+    if not paths:
+        rep = {"ok": False, "verdict": "UNTESTED", "n_fail": 0, "n_untested": 1, "n_na": 0,
+               "checks": [{"id": "C0", "level": "untested",
+                           "msg": f"没认出视角 PNG（{shots}）" + (f"；歧义 {sorted(amb)}" if amb else "")}],
+               "ambiguous": amb, "notes": notes}
+        return 2, rep
+    return judge(paths, bg_tol, palette_min, amb, notes)
+
+
 def apply_ambiguity(rep: dict, amb: dict, notes: dict | None = None) -> dict:
     """把「同一视角多候选」记成 untested（不当 pass，也不猜）；notes = 取值说明。"""
     if notes:
@@ -411,16 +456,10 @@ def main(argv=None) -> int:
         print(f"INPUT_ERROR 找不到文件：{missing}")
         return 2
 
-    masks, rgbs = {}, {}
-    for k, p in paths.items():
-        masks[k] = load_mask(p, a.bg_tol)
-        rgbs[k] = np.asarray(Image.open(p).convert("RGB"))
-        if not masks[k].any():
-            print(f"INPUT_ERROR {k} 前景为空（背景判错？调 --bg-tol）：{p}")
-            return 2
-
-    rep = check(masks, rgbs, palette_min=a.palette_min)
-    apply_ambiguity(rep, amb, notes)
+    rc, rep = judge(paths, a.bg_tol, a.palette_min, amb, notes)
+    if rep.get("error"):
+        print(f"INPUT_ERROR {rep['checks'][0]['msg']}：{paths}")
+        return 2
     print(text(rep))
     if a.json:
         out = Path(a.json)

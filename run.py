@@ -1273,6 +1273,23 @@ def cmd_shots(a) -> int:
     r = run_blender(_script("shot_turnaround"), argv, keep=None)
     for f in sorted(outdir.glob("*.png")):
         print("  " + str(f))
+
+    # N 视图自洽闸（docs/1126）：渲完立即判，annotate 之前（annotate 会往 grid 画字，别污染输入）
+    gate_rc = 0
+    if r.returncode == 0:
+        import view_selfcheck as VS
+        gate_rc, rep = VS.run_dir(outdir)
+        rep["overall"] = rep["verdict"].lower()
+        rep["gate"] = "hard" if rep["n_fail"] else ("soft" if any(c["level"] == "warn" for c in rep["checks"]) else "pass")
+        from datetime import datetime
+        rep["generated"] = datetime.now().isoformat(timespec="seconds")
+        rep["tool_rev"] = "view_selfcheck"
+        print(VS.text(rep))
+        (outdir / "selfcheck.json").write_text(
+            json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+        print("SELFCHECK → %s" % (outdir / "selfcheck.json"))
+        if gate_rc == 2:
+            return 2
     prev = getattr(a, "diff_prev", "")
     if prev and r.returncode == 0:
         if not Path(prev).is_dir():
@@ -1285,7 +1302,7 @@ def cmd_shots(a) -> int:
             jp = outdir / "shotdiff.json"
             jp.write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
             print("DIFFJSON %s" % jp)
-    return r.returncode
+    return gate_rc if gate_rc == 1 else r.returncode
 
 
 def cmd_glb_export(a) -> int:
