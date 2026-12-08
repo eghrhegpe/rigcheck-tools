@@ -59,10 +59,6 @@
    "kind": "prod",
    "loc": 304
   },
-  "legend_render.py": {
-   "kind": "prod",
-   "loc": 92
-  },
   "mesh_render.py": {
    "kind": "prod",
    "loc": 155
@@ -298,6 +294,10 @@
   "viewer_serve.py": {
    "kind": "prod",
    "loc": 2748
+  },
+  "legend_render.py": {
+   "kind": "prod",
+   "loc": 92
   }
  }
 }

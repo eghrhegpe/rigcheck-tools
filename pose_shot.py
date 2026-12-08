@@ -412,7 +412,7 @@ def main(argv=None) -> int:
             json.dump({k: {"rgb": [round(c, 4) for c in v[:3]], "verts": _vc.get(k, 0)}
                        for k, v in sorted(colors.items())}, f, ensure_ascii=False, indent=1)
         print(f"JSON {jp}（{len(colors)} 件颜色）")
-        # 图例默认交给 `legend_render.py`（PIL 字体清晰）；bpy 文字版只在显式要时出
+        # 图例工具 `legend_render.py` 已于 2026-12-08 退役（零调用方）；本工具的 bpy 文字版照旧可用
         if str(o.get("legend", "0")).strip().lower() not in ("0", "off", "false", "no"):
             _render_legend(sc, cam, cam_data, meshes, colors, outdir, tag, rw, rh)
 

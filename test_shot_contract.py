@@ -65,7 +65,7 @@ class SingleCamera(unittest.TestCase):
         for n in files:
             p = Path(n)
             if p.name in self.ALLOW or not p.exists():
-                continue
+                continue   # 已退役文件留在冻结清单里记账，契约只约束仍在盘上的
             if "bpy.data.cameras.new" in p.read_text(encoding="utf-8", errors="ignore"):
                 bad.append(n)
         self.assertEqual(bad, [], "这些文件自建相机，应改调 render_common.create_ortho_cam：%s" % bad)

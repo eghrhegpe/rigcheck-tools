@@ -11,7 +11,7 @@
 
   --preset arms   左/右臂 × x(−90,0,90) × z(−90,0,90) 里挑 9 格 + 双臂同抬（默认）
   --preset probe  闸门 G3 的探针骨各转 45°（9 根），用来一眼看「哪根骨是死的」
-  --preset parts  rest 一件一色（配 `legend_render.py` 出图例）
+  --preset parts  rest 一件一色（图例工具 legend_render 已于 2026-12-08 退役）
   --preset tpose  真 T 姿两视（清 basis+全静音+臂链世界对齐；原 papers/tpose_shot.py，12-07 并入）
 
 上色两种：
