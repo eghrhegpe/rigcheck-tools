@@ -44,6 +44,7 @@ import blender_path  # noqa: E402
 import part_peek  # noqa: E402
 import genintake  # noqa: E402
 import toollint  # noqa: E402
+import fastast  # noqa: E402  uses_bpy 单一口径（docs/1100 审查根修）
 import docs_lint  # noqa: E402
 
 
@@ -3318,6 +3319,33 @@ class TestScriptKind(unittest.TestCase):
             self.assertEqual(toollint.script_kind(h, "c"), "cli")
             self.assertEqual(toollint.script_kind(h, "l"), "lib")
             self.assertEqual(toollint.script_kind(h, "缺失"), "lib", "读不到按纯库算，不炸")
+
+    def test_uses_bpy_ast_not_text(self):
+        """2026-12-08 根修（docs/1100 审查）：bpy 判定走 AST 真 import，不扫全文。
+
+        旧 `\bimport\s+bpy\b` 全文正则双向误判：docstring/注释里写「不 import bpy」
+        的纯库件被判 blender（12 件，含 joints_from_skeleton_core），而
+        `import sys, os, bpy` 逗号形态的 Blender 件反而漏判成 CLI/lib（2 件）。
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            # docstring 字面不算
+            self._mk(tmp, "d.py", '"""纯库，不 import bpy，可单测。"""\ndef f():\n    return 1\n')
+            # 逗号形态算
+            self._mk(tmp, "c2.py", "import sys, os, bpy\nbpy.ops.x()\n")
+            # 字符串里的字面不算
+            self._mk(tmp, "s.py", 'SRC = "import bpy\\nbpy.ops.y()"\nprint(SRC)\n')
+            # runpy 包装器间接用 bpy → 按碰 bpy 判（glb_probe/gen3d_drive 台账 blender_script）
+            self._mk(tmp, "r.py", "import runpy\nrunpy.run_path('x.py')\n")
+            h = Path(tmp)
+            self.assertEqual(toollint.script_kind(h, "d"), "lib", "docstring 字面不该判 blender")
+            self.assertEqual(toollint.script_kind(h, "c2"), "blender", "逗号形态 import bpy 该判 blender")
+            self.assertEqual(toollint.script_kind(h, "s"), "lib", "字符串字面不该判 blender")
+            self.assertEqual(toollint.script_kind(h, "r"), "blender", "runpy 包装器按间接用 bpy 判")
+            # SyntaxError 回退：解析不了退回旧正则，别直接判 lib 把 Blender 件漏掉
+            self._mk(tmp, "e.py", "import bpy\nthis is not python((\n")
+            self.assertEqual(toollint.script_kind(h, "e"), "blender", "解析失败应退回文本判据")
+            self.assertTrue(fastast.uses_bpy("import bpy\n"), "fastast 口径冒烟")
+            self.assertFalse(fastast.uses_bpy('"""doc: import bpy"""'), "fastast 不认 docstring 字面")
 
     def test_stock_buckets_add_up(self):
         """存量 66 必须 = blender + cli + lib：分桶漏掉任何一个，报告就会自相矛盾。"""
