@@ -1204,10 +1204,7 @@ class TestObjUvEdgeCases(unittest.TestCase):
                 + struct.pack("<II", len(js), 0x4E4F534A) + js
                 + struct.pack("<II", len(bin2), 0x004E4942) + bin2)
 
-    @unittest.expectedFailure
-
-    # xfail(strict)：bind_gate.py:503 字面量重复键 'g6t'（后写覆盖先写）
-
+    # 已修复（bind_gate.py:503 的 'g6t' 重复键不再存在），xfail 摘掉
     def test_no_duplicate_dict_literal_keys_in_tools(self):
         """R38-F17：字面量重复键后写覆盖先写（components 总数被明细列表吞掉），静默。"""
         import ast
