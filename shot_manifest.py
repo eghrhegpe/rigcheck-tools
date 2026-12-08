@@ -80,9 +80,14 @@ def evidence_views(doc):
 
 
 def enrich(doc):
-    """给旧 shot_manifest 补 canonical 字段；保留原有 status/source/路径，不伪造判词。"""
+    """给旧 shot_manifest 补 canonical 字段；保留原有 status/source/路径，不伪造判词。
+
+    v2 归一：checks/check_meta 从每个 view 副本收归顶层；旧 v1 的副本在这里剥离，
+    所以 `enrich` 也可作为一次性的兼容迁移。
+    """
     out = dict(doc or {})
-    out.setdefault("evidence_schema", VIEW_EVIDENCE_SCHEMA)
+    out["schema"] = SHOT_MANIFEST_SCHEMA
+    out["evidence_schema"] = VIEW_EVIDENCE_SCHEMA
     if not isinstance(out.get("view_evidence"), dict) or not out["view_evidence"]:
         out["view_evidence"] = evidence_views(out)
     sc = dict(out.get("selfcheck") or {})
@@ -97,6 +102,10 @@ def enrich(doc):
         out["check_meta"] = _checks(sc)[1]
     if not isinstance(out.get("checks"), dict) or not out["checks"]:
         out["checks"] = _checks(sc)[0]
+    for rec in (out.get("view_evidence") or {}).values():
+        if isinstance(rec, dict):
+            rec.pop("checks", None)
+            rec.pop("check_meta", None)
     if not out.get("check_verdict") and sc.get("verdict"):
         out["check_verdict"] = sc.get("verdict")
     if not out.get("qa_verdict") and sc.get("qa_verdict"):

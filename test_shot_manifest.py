@@ -73,6 +73,7 @@ def test_enrich_legacy_doc():
     assert got["evidence_schema"] == "view_evidence/v2"
     assert got["view_evidence"]["front"]["path"] == "/x/f.png"
     assert got["checks"] == {"C0": "pass"}
+    assert "checks" not in got["view_evidence"]["front"]
     assert got["check_verdict"] == "PASS"
     assert got["selfcheck"]["asset"] == "a" and got["selfcheck"]["view_order"] == ["front"]
 
