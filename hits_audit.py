@@ -1,95 +1,178 @@
 # -*- coding: utf-8 -*-
 """hits_audit.py — 计数口径的机械自证（不靠人读文档）
 
-为什么需要脚本：`covered` 这一列连续两次出现「定义 ≠ 它想证明的事实」
-（第一次被 grid 卡死、第二次被 legacy 灌满）。靠人工逐条推理太慢，也太容易漏。
-这里把「谁能写这一列、写成什么、读的时候信不信」全部机械枚举，任何一条不成立就 FAIL。
+同一列（covered）两次出现「定义 ≠ 想证明的事实」：先被 grid 卡死、再被 legacy 灌满。
+靠人工逐条推理太慢。这里把「谁能写、写时带不带路径证据、读时信不信自称」全部枚举成断言。
 
-五项断言：
-A1 唯一写入口：`shot_spec_hits.jsonl` 只允许 shot.py 的 record_hit 写，其他地方出现 = FAIL
-A2 写入口必须显式声明路径：所有 `record_hit(` 调用点都必须传 `rendered_by=`
-A3 读入口不许信自称：`hits_summary` 必须读 `rendered_by`（否则又回到「行内自称 covered」）
-A4 台账自洽：凡 `covered=true` 且 `rendered_by` 存在但不等于 `spec` → FAIL
-A5 空路径容错：`rendered_by` 为空的旧行允许存在，但必须被算作 provisional（打印数量）
+A1 唯一写入口：台账文件名只允许在 shot.py 出现（别处出现 = 旁路写入/旁路读）
+A2 写入口声明路径：所有 record_hit( 调用点所在代码块必须出现 rendered_by=
+A2b 声明必须与分支一致（渲染路径证据，而非意图）：写 rendered_by="spec" 的调用点，
+    所在函数必须出现 spec 引擎符号（ENGINE / shot_engine.py）且不得出现 shot_turnaround；
+    写 "legacy" 的必须出现 shot_turnaround
+A3 读入口不许信自称：hits_summary 必须读 rendered_by
+A4 台账自洽：covered=true 且 rendered_by 存在但 ≠ spec → FAIL
+A5 空 rendered_by 旧行允许存在，但必须打印 provisional 数量
 
-用法：python3 hits_audit.py [--quiet]
+自带负向样本（--selftest）：干净台账 PASS 只证明「没坏」，不证明「能抓坏」。三条 fixture
+分别构造 A4/A2/A1 的脏样本，审计必须报 FAIL —— 否则审计本身就是装饰。
 """
 import argparse
 import json
 import os
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 HIT_FILE = "shot_spec_hits.jsonl"
+SPEC_ENGINE_SYMS = ("ENGINE", "shot_engine.py")
+LEGACY_SYM = "shot_turnaround"
 
 
-def _sources():
-    """跳过自己：本文件里出现 `record_hit(` 是在**描述**它，不是在调用它。"""
-    for p in sorted(HERE.glob("*.py")):
-        if p.name == Path(__file__).name:
+def _py_files(root: Path):
+    for p in sorted(Path(root).glob("*.py")):
+        if p.name == Path(__file__).name:      # 本文件里出现这些字符串是在描述它们
             continue
         yield p, p.read_text(encoding="utf-8", errors="replace")
 
 
-def check_writers(fail):
-    callers = []
-    for p, text in _sources():
+def _enclosing(text: str, lineno: int) -> str:
+    lines = text.splitlines()
+    start = 0
+    for i in range(lineno - 1, -1, -1):
+        if lines[i].startswith("def ") or lines[i].startswith("class "):
+            start = i
+            break
+    end = len(lines)
+    for j in range(lineno, len(lines)):
+        if (lines[j].startswith("def ") or lines[j].startswith("class ")) and j > start:
+            end = j
+            break
+    return "\n".join(lines[start:end])
+
+
+def audit(root=None, ledger=None):
+    root = Path(root or HERE)
+    fails, callers = [], []
+    for p, text in _py_files(root):
         if HIT_FILE in text and p.name != "shot.py":
-            fail.append("A1 台账路径出现在非 shot.py：%s" % p.name)
-        for i, line in enumerate(text.splitlines(), 1):
+            fails.append("A1 台账路径出现在非 shot.py：%s" % p.name)
+        lines = text.splitlines()
+        for i, line in enumerate(lines, 1):
             if "record_hit(" in line and "def record_hit" not in line:
-                callers.append((p.name, i, line.strip(), "\n".join(text.splitlines()[i - 1:i + 3])))
-    for name, i, _line, block in callers:      # A2：调用点必须显式传路径
+                block = "\n".join(lines[i - 1:i + 3])
+                callers.append((p.name, i, line.strip(), block, text))
+    for name, i, _line, block, text in callers:
         if "rendered_by" not in block:
-            fail.append("A2 %s:%d 调 record_hit 没传 rendered_by → 这行会自称 covered" % (name, i))
-    return callers
+            fails.append("A2 %s:%d 调 record_hit 没传 rendered_by → 这行会自称 covered" % (name, i))
+            continue
+        if name.startswith("test_"):
+            continue                           # 测试文件故意伪造台账，不是入口
+        body = _enclosing(text, i)
+        if re.search(r'rendered_by\s*=\s*["\']spec["\']', _line):
+            if not any(sym in body for sym in SPEC_ENGINE_SYMS):
+                fails.append("A2b %s:%d 声明 spec，但所在函数没有 spec 引擎符号" % (name, i))
+            if LEGACY_SYM in body:
+                fails.append("A2b %s:%d 声明 spec，但所在函数含 %s（有 fallback 分支）" % (name, i, LEGACY_SYM))
+        if (re.search(r'rendered_by\s*=\s*["\']legacy["\']', _line)
+                and LEGACY_SYM not in body and "_script(" not in body):
+            fails.append("A2b %s:%d 声明 legacy，但所在函数没有 legacy 入口符号" % (name, i))
 
+    shot_py = Path(root) / "shot.py"
+    if shot_py.exists():
+        src = shot_py.read_text(encoding="utf-8", errors="replace")
+        if "def hits_summary(" in src and "def cmd_hits(" in src:
+            body = src[src.index("def hits_summary("):src.index("def cmd_hits(")]
+            if "rendered_by" not in body:
+                fails.append("A3 hits_summary 没读 rendered_by：又回到信任行内自称的 covered")
 
-def check_reader(fail):
-    src = (HERE / "shot.py").read_text(encoding="utf-8")
-    body = src[src.index("def hits_summary("):src.index("def cmd_hits(")]
-    if "rendered_by" not in body:
-        fail.append("A3 hits_summary 没读 rendered_by：又回到信任行内自称的 covered")
-
-
-def check_ledger(fail, quiet=False):
-    path = Path(os.environ.get("RIGCHECK_SPEC_HITS") or (HERE / "reports" / HIT_FILE))
-    if not path.exists():
-        return {}
+    path = Path(ledger or os.environ.get("RIGCHECK_SPEC_HITS") or (root / "reports" / HIT_FILE))
     counts = {}
-    for ln in path.read_text(encoding="utf-8").splitlines():
-        if not ln.strip():
-            continue
-        try:
-            r = json.loads(ln)
-        except json.JSONDecodeError:
-            fail.append("台账有解析不了的行：%s" % ln[:60])
-            continue
-        by = r.get("rendered_by") or ""
-        counts[by or "(空)"] = counts.get(by or "(空)", 0) + 1
-        if r.get("covered") is True and by and by != "spec":
-            fail.append("A4 covered=true 但 rendered_by=%r（%s）" % (by, r.get("source")))
-    return counts
+    if path.exists():
+        for ln in path.read_text(encoding="utf-8").splitlines():
+            if not ln.strip():
+                continue
+            try:
+                r = json.loads(ln)
+            except json.JSONDecodeError:
+                fails.append("A4 台账有解析不了的行：%s" % ln[:60])
+                continue
+            by = r.get("rendered_by") or ""
+            counts[by or "(空)"] = counts.get(by or "(空)", 0) + 1
+            if r.get("covered") is True and by and by != "spec":
+                fails.append("A4 covered=true 但 rendered_by=%r（%s）" % (by, r.get("source")))
+    return fails, callers, counts
 
 
-def main():
+def selftest() -> int:
+    """三条脏样本，审计必须各自报 FAIL。"""
+    bad = []
+    td = Path(tempfile.mkdtemp())
+    try:
+        # F1：台账脏行 —— covered=true 配 legacy
+        led = td / "h.jsonl"
+        led.write_text(json.dumps({"covered": True, "rendered_by": "legacy",
+                                   "source": "a.glb"}) + "\n", encoding="utf-8")
+        fails, _c, _n = audit(root=td, ledger=led)
+        if not any(f.startswith("A4") for f in fails):
+            bad.append("F1 台账 covered=true+legacy 没被 A4 抓到")
+
+        # F2：调用点漏传 rendered_by（并放一个干净的 shot.py 免得 A1/A3 干扰）
+        (td / "shot.py").write_text(
+            "def hits_summary():\n    return rendered_by\n\n\ndef cmd_hits():\n    pass\n\n"
+            "def record_hit(x):\n    pass\n", encoding="utf-8")
+        (td / "writer.py").write_text(
+            "def go(src):\n    record_hit(src, mode='fast')\n", encoding="utf-8")
+        fails, _c, _n = audit(root=td, ledger=td / "none.jsonl")
+        if not any(f.startswith("A2 ") for f in fails):
+            bad.append("F2 漏传 rendered_by 没被 A2 抓到")
+
+        # F4：声明 spec 但函数里有 legacy fallback → A2b 必须抓到
+        (td / "shot2.py").write_text(
+            "ENGINE = 'e'\n\ndef cmd_render():\n"
+            "    if False:\n        run('shot_turnaround.py')\n"
+            "    record_hit(src, rendered_by='spec')\n", encoding="utf-8")
+        fails, _c, _n = audit(root=td, ledger=td / "none.jsonl")
+        if not any("含 shot_turnaround" in f for f in fails):
+            bad.append("F4 spec 声明配 legacy fallback 没被 A2b 抓到")
+
+        # F3：旁路写台账路径
+        (td / "other.py").write_text(
+            "def dump(rows):\n    open('shot_spec_hits.jsonl', 'a')\n", encoding="utf-8")
+        fails, _c, _n = audit(root=td, ledger=td / "none.jsonl")
+        if not any(f.startswith("A1") for f in fails):
+            bad.append("F3 旁路写台账没被 A1 抓到")
+    finally:
+        import shutil
+        shutil.rmtree(td, ignore_errors=True)
+    if bad:
+        print("SELFTEST_FAIL")
+        for b in bad:
+            print("  × " + b)
+        return 1
+    print("SELFTEST_PASS 四条脏样本各被对应断言抓到（A4 / A2 / A2b / A1）")
+    return 0
+
+
+def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--quiet", action="store_true")
+    ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--root", default="")
+    ap.add_argument("--ledger", default="")
     a = ap.parse_args()
-    fail = []
-    callers = check_writers(fail)
-    check_reader(fail)
-    counts = check_ledger(fail, a.quiet)
+    if a.selftest:
+        return selftest()
+    fails, callers, counts = audit(a.root or None, a.ledger or None)
     if not a.quiet:
         print("写入口（record_hit 调用点 %d 个）：" % len(callers))
-        for name, i, line, _b in callers:
+        for name, i, line, _b, _t in callers:
             print("  · %s:%d %s" % (name, i, line[:90]))
         print("台账 rendered_by 分布：%s" % (counts or "（无台账）"))
-    if fail:
+    if fails:
         print("\nAUDIT_FAIL")
-        for f in fail:
+        for f in fails:
             print("  × " + f)
         return 1
     print("AUDIT_PASS A1–A5 全部成立")

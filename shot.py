@@ -88,6 +88,11 @@ def cmd_list(a) -> int:
 
 
 def cmd_render(a) -> int:
+    """只走 spec 引擎，**不 fallback 到 legacy**：无 spec → 报错退出；渲染失败 → 不记台账行。
+
+    所以 `rendered_by` 自报 `spec` 是安全的——前提是它由 argv 反推（见 render_token），
+    而不是调用点写死。将来若加 fallback，必须先改成分支取 token，A2b 会先报出来。
+    """
     rows = match(a.asset) if a.asset else specs()
     if a.spec:
         rows = [s for s in rows if s.get("name") == a.spec] or \
@@ -121,7 +126,7 @@ def cmd_render(a) -> int:
             g = (od / "grid.png").exists() if od else False
             try:
                 record_hit(s.get("source", ""), mode="spec", outdir=str(a.outdir or ""),
-                           tag="shot_render", grid=g, rendered_by="spec")
+                           tag="shot_render", grid=g, rendered_by=render_token(argv))
             except Exception as _e:
                 print(f"SPEC_HIT_SKIP {_e}")
     return rc
@@ -174,6 +179,20 @@ def covering(source: str) -> list[dict]:
         if src.endswith(want) or want.endswith(src):
             out.append(sp)
     return out
+
+
+def render_token(argv) -> str:
+    """从**实际命令**反推这条渲染是谁执行的：`spec` / `legacy` / `""`（判不出）。
+
+    rendered_by 若由调用点写死，就等于把「意图」当证据（A4 只能抓篡改，抓不到写错）。
+    这里改成看 argv 里到底挂了哪个入口：`shot_engine.py` → spec，`shot_turnaround.py` → legacy。
+    """
+    names = [Path(x).name for x in argv if isinstance(x, str)]
+    if any(n == "shot_engine.py" for n in names):
+        return "spec"
+    if any("shot_turnaround" in n for n in names):
+        return "legacy"
+    return ""
 
 
 def record_hit(source: str, mode: str = "", outdir: str = "", tag: str = "",
@@ -243,9 +262,14 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
         tag = r.get("tag") or "-"
         e = by.setdefault(tag, {"runs": 0, "covered": 0, "bare": 0, "full": 0,
                                 "grid_unknown": 0, "legacy": 0, "unmarked": 0,
+                                "spec_hit_runs": 0, "spec_hit_assets": set(),
                                 "per_asset": {}, "per_asset_full": {},
                                 "first": None, "last": None})
         e["runs"] += 1
+        src0 = str(r.get("source", ""))
+        if r.get("spec_hit") is True:          # 覆盖面：命中就算，与是否接管无关
+            e["spec_hit_runs"] += 1
+            e["spec_hit_assets"].add(src0)
         rby = r.get("rendered_by") or ""
         # 以「行内自称 covered」不可信（旧 writer 把 bool(hits) 写成 covered），
         # 这里按**路径证据**重算：只有 rendered_by=="spec" 且渲染成功才算接管。
@@ -256,8 +280,8 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
                 e["bare"] += 1 if r.get("spec_hit") is False else 0
                 e["unmarked"] += 1                # 旧行/干查：路径未标，provisional
             continue
+        src = src0
         e["covered"] += 1
-        src = str(r.get("source", ""))
         e["per_asset"][src] = e["per_asset"].get(src, 0) + 1
         if r.get("grid_emitted") is True:
             e["full"] += 1
@@ -278,14 +302,18 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
                 span_status = "ok"
             except ValueError:
                 span, span_status = None, "bad_ts"
-        assets = len(e["per_asset"])
+        # 资产数分两列：spec_hit_assets 只是「有 spec 的覆盖面」，**不是接管证据**；
+        # 退役判据只认 covered_assets（rendered_by=="spec" 的行里出现过的资产）。
+        covered_assets = len(e["per_asset"])
+        hit_assets = len(e["spec_hit_assets"])
+        assets = covered_assets
         thin = [k for k, v in e["per_asset"].items() if v < min_each]
         ratio = (e["full"] / e["covered"]) if e["covered"] else 0.0
         reasons = []
         if e["covered"] < min_runs:
             reasons.append("covered %d/%d" % (e["covered"], min_runs))
-        if assets < 2:
-            reasons.append("资产 %d/2" % assets)
+        if covered_assets < 2:
+            reasons.append("接管资产 %d/2" % covered_assets)
         if thin:
             reasons.append("单资产不足 %d 次：%d 个（%s）"
                            % (min_each, len(thin), ", ".join(os.path.basename(k) for k in thin[:3])))
@@ -295,6 +323,9 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
             reasons.append("跨度不可算（时间戳解析失败）")
         elif span < min_days:
             reasons.append("跨度 %.1f 天 < %d 天" % (span, min_days))
+        if hit_assets > covered_assets:
+            reasons.append("spec 命中资产 %d / 接管资产 %d（差 %d：命中存在但未接管）"
+                           % (hit_assets, covered_assets, hit_assets - covered_assets))
         if e["legacy"]:
             reasons.append("legacy 执行 %d 行（有 spec 却仍走旧脚本，不算接管）" % e["legacy"])
         if e["unmarked"]:
@@ -305,6 +336,8 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
         out[tag] = {"runs": e["runs"], "covered": e["covered"], "bare": e["bare"],
                     "full": e["full"], "grid_unknown": e["grid_unknown"],
                     "grid_ratio": round(ratio, 3), "assets": assets,
+                    "covered_assets": covered_assets, "spec_hit_assets": hit_assets,
+                    "spec_hit_runs": e["spec_hit_runs"],
                     "legacy": e["legacy"], "unmarked": e["unmarked"],
                     "per_asset": e["per_asset"], "per_asset_full": e["per_asset_full"],
                     "span_days": None if span is None else round(span, 1),
@@ -317,9 +350,10 @@ def cmd_hits(a) -> int:
     for tag, e in hits_summary(a.min, a.min_each, a.min_days, a.grid_ratio).items():
         state = "READY" if e["ready"] else "BLOCKED"
         span = "N/A" if e["span_days"] is None else "%.1fd" % e["span_days"]
-        print(f"{state:<8}{tag:<12} runs={e['runs']} covered={e['covered']} "
-              f"full={e['full']}({e['grid_ratio']:.0%}) bare={e['bare']} "
-              f"资产={e['assets']} 跨度={span}")
+        print(f"{state:<8}{tag:<12} runs={e['runs']} spec_hit={e['spec_hit_runs']} "
+              f"covered={e['covered']} full={e['full']}({e['grid_ratio']:.0%}) "
+              f"bare={e['bare']} 接管资产={e['covered_assets']} "
+              f"命中资产={e['spec_hit_assets']} 跨度={span}")
         for src, n in sorted(e["per_asset"].items()):
             print(f"         · {os.path.basename(src)}: {n}（全功能 {e['per_asset_full'].get(src, 0)}）")
         for why in e["reasons"]:

@@ -168,6 +168,18 @@ class HitsSummary(unittest.TestCase):
         self.assertEqual(e["full"], 10)
         self.assertFalse(e["ready"])
 
+    def test_spec_hit_assets_do_not_satisfy_asset_gate(self):
+        """spec_hit 有 2 个资产、但只有 1 个被 spec 渲染过 → 「接管资产 1/2」必须拦。"""
+        rows = self._rows(20, "a.glb") + [
+            {"tag": "t", "covered": False, "spec_hit": True, "rendered_by": "legacy",
+             "source": "b.glb", "ts": "2026-12-01T10:00:00"}]
+        e = self._run(rows, min_days=0)
+        self.assertEqual(e["spec_hit_assets"], 2)
+        self.assertEqual(e["covered_assets"], 1)
+        self.assertFalse(e["ready"])
+        self.assertTrue(any("接管资产 1/2" in x for x in e["reasons"]), e["reasons"])
+        self.assertTrue(any("命中资产 2" in x for x in e["reasons"]), e["reasons"])
+
     def test_legacy_rows_do_not_count_as_covered(self):
         """legacy 执行即使有 spec 也不算接管——否则 covered 会被旧脚本自己刷满。"""
         e = self._run(self._rows(30, "a.glb", by="legacy"))
@@ -203,6 +215,14 @@ class HitsAudit(unittest.TestCase):
                            cwd=os.path.dirname(os.path.abspath(__file__)),
                            capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, (r.stdout or "")[-500:] + (r.stderr or "")[-300:])
+
+    def test_audit_selftest_catches_dirty_samples(self):
+        """审计脚本自己也要有负向样本：永远 PASS 的审计 = 装饰。"""
+        import os, subprocess, sys
+        r = subprocess.run([sys.executable, "hits_audit.py", "--selftest"],
+                           cwd=os.path.dirname(os.path.abspath(__file__)),
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, (r.stdout or "")[-500:])
 
 
 if __name__ == "__main__":
