@@ -869,6 +869,33 @@ def cmd_deliver(a) -> int:
         if err_log.exists():
             err_log.unlink()
 
+    # `--defects`：判词来自「印得出/看得见」两轴（defect_inv），不是内部百分位。
+    # auto 只记账不拦；strict 用 render 硬线（同件 ≥2mm 自交 0、翻转 0）拦交付。
+    if getattr(a, "defects", ""):
+        d_json = _rep_dir / f"{asset}{_tag}_defects.json"
+        err_log = _rep_dir / f"{asset}{_tag}_defects_error.log"
+        print(f"  defects {a.defects} → {d_json.name}")
+        try:
+            import defect_inv as _di
+            _r = _di.measure(str(glb))
+            d_json.write_text(json.dumps(_r, ensure_ascii=False, indent=1), encoding="utf-8")
+            if err_log.exists():
+                err_log.unlink()
+            si = _r.get("selfint", {}) or {}
+            print(f"  defects: render={_r['verdict']['render']} print={_r['verdict']['print']}"
+                  f"｜同件≥2mm 自交 {si.get('same_dep_ge_2mm')} 对、翻转 {_r['topology']['flip_edges']} 条、"
+                  f"水密={_r['topology']['watertight']}")
+            if a.defects == "strict" and _r["verdict"]["render"] != "PASS":
+                _die(f"defects strict：render 硬线不过（同件≥2mm 自交 {si.get('same_dep_ge_2mm')}、"
+                     f"翻转 {_r['topology']['flip_edges']}）→ 见 {d_json.name}")
+        except SystemExit:
+            raise
+        except Exception as e:               # 读数异常不带走整条链，但必须留痕
+            import traceback
+            err_log.write_text(f"# defects 失败\n# glb: {glb}\n# asset: {asset}{_tag}\n"
+                               f"# {type(e).__name__}: {e}\n\n" + traceback.format_exc(), encoding="utf-8")
+            print(f"  defects 失败（{type(e).__name__}: {e}）→ {err_log.name}")
+
     _flag = {c["role"]: c["manifest_flag"] for c in DELIVER_CHAIN}
 
     def _manifest_opts() -> list:
@@ -1677,13 +1704,16 @@ def cmd_shots(a) -> int:
         from datetime import datetime
         rep["generated"] = datetime.now().isoformat(timespec="seconds")
         rep["tool_rev"] = "view_selfcheck"
+        # contact 的几何卡只读这份 selfcheck；先落盘，避免 contact_index 再抄一份 views。
+        (outdir / "selfcheck.json").write_text(
+            json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
         # 视觉证据页：2×2 contact sheet；C6 fail/warn 再加色板
         try:
             import vrt_report as _VR
             sheet_dir = outdir
             rep["contact_sheet_path"] = str(_VR.make_contact_sheet(
                 outdir, sheet_dir, rep["checks"], outdir.name,
-                view_stats=rep.get("views")))
+                view_stats=rep.get("views"), geometry_ref=outdir / "selfcheck.json"))
             c6 = next((c for c in rep["checks"] if c.get("id") == "C6"), None)
             if c6 and c6.get("level") in ("fail", "warn"):
                 rep["color_report_path"] = str(_VR.make_palette_panel(outdir, sheet_dir, rep["checks"]))
@@ -4788,6 +4818,9 @@ def main(argv=None) -> int:
     d.add_argument("--s3gate", default="",
                    help="可选：s3gate.py --json 报告；透传 manifest 冻结 checks.s3gate。"
                         "填 auto = deliver 自己在交付 GLB 上跑一遍（3–4s，只记录不拦交付）")
+    d.add_argument("--defects", choices=("", "auto", "strict"), default="",
+                   help="缺陷账：auto=跑 defect_inv 落 _defects.json 并打判词（不拦交付）；"
+                        "strict=render 硬线（同件 ≥2mm 自交 0 且翻转 0）不过就拒交付")
     d.add_argument("--bind-intent", dest="bind_intent", choices=("bind", "static"), default="bind",
                    help="static=静态展示件：跳过绑定/形变/动作三步，asset.json 写 bind=na")
     d.set_defaults(func=cmd_deliver)

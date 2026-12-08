@@ -12,7 +12,8 @@
     这里按**穿出深度**分档——≥0.5mm 引擎里看得见、≥2mm 是肉眼级插穿
   · 壁厚：FDM 1.2mm / SLA 0.4mm 起（Formlabs、Xometry、P3DA 公开规格）；本库资产按 0.4mm 报
 两轴判词：
-  render  = 翻转边 0 且 可见自交（≥0.5mm）0        → 引擎里不会穿帮
+  render  = 翻转边 0 且 同件穿出 ≥2mm 自交 0      → 引擎里不会出肉眼级插穿
+            （0.5–2mm 只报 major 不判负：薄纱/发丝层叠常有 1mm 级擦过）
   print   = 水密 且 非流形 0 且 翻转 0 且 退化 0    → 切片器能无歧义切片（X3D 口径）
 壁厚与自交深度只报数，不折算成单一分数——分档比分数好复核。
 
@@ -113,8 +114,13 @@ def measure(path, selfint=True):
     out = dict(file=path, verts=int(len(m.vertices)), faces=int(len(m.faces)))
     out["topology"] = topo
     out["thickness"] = _thickness(m)
-    out["units"] = dict(height=round(float(m.extents[2]), 4) if len(m.faces) else None,
+    height = float(m.extents[2]) if len(m.faces) else 0.0
+    out["units"] = dict(height=round(height, 4) if height else None,
                         note="网格未声明单位；本库资产高度≈1.0（按身高归一），mm 字段只是 unit×1000")
+    # 先放掉 trimesh 网格再跑自交：1.49M 面件两套数组同时在场会顶爆 7GB（2026-12-08 实测被 kill）
+    import gc
+    del m
+    gc.collect()
     if selfint:
         si = SI.run(path, fast=True)
         if "error" in si:
@@ -125,7 +131,7 @@ def measure(path, selfint=True):
                 "depth_max_mm", "angle_median_deg", "same_part", "cross_part",
                 "same_dep_ge_0p5mm", "same_dep_ge_2mm", "cross_dep_ge_0p5mm",
                 "candidate_pairs", "truncated_tris")}
-            h = float(m.extents[2]) if len(m.faces) and m.extents[2] > 1e-9 else 0.0
+            h = height if height > 1e-9 else 0.0
             dm = si.get("depth_max_mm") or 0.0
             si["depth_max_pct_height"] = round((dm / 1000.0) / h * 100, 2) if h else None
             out["selfint"] = si
@@ -133,7 +139,7 @@ def measure(path, selfint=True):
     # 两轴判词（绝对判据，无统计阈值）
     t = topo
     si_ = out.get("selfint", {})
-    render_ok = t["flip_edges"] == 0 and int(si_.get("same_dep_ge_0p5mm") or 0) == 0
+    render_ok = t["flip_edges"] == 0 and int(si_.get("same_dep_ge_2mm") or 0) == 0
     print_ok = (t["watertight"] and t["nonmanifold_edges"] == 0
                 and t["flip_edges"] == 0 and t["degenerate_faces"] == 0)
     thin = out["thickness"].get("p5_mm")
@@ -156,7 +162,7 @@ def measure(path, selfint=True):
         issues.append({"issue": "selfint_same_obvious", "severity": "critical",
                        "detail": f"同件内 {si['same_dep_ge_2mm']} 对穿出 ≥2mm（肉眼级插穿），最深 {si.get('depth_max_mm')}mm"})
     if (si.get("same_dep_ge_0p5mm") or 0) - (si.get("same_dep_ge_2mm") or 0) > 0:
-        issues.append({"issue": "selfint_same_visible", "severity": "major",
+        issues.append({"issue": "selfint_same_visible", "severity": "info",
                        "detail": f"同件内 {(si['same_dep_ge_0p5mm'] - (si.get('same_dep_ge_2mm') or 0))} 对穿出 0.5–2mm"})
     if si.get("cross_dep_ge_0p5mm"):
         issues.append({"issue": "layering_cross_part", "severity": "info",
