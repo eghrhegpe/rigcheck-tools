@@ -39,6 +39,32 @@ DEFAULT_BONES = ("head", "upper_arm_fk.L", "forearm_fk.L", "thigh_fk.L", "spine_
 _MAT_EPS = 1e-5
 
 
+def scene_height_mm(meshes):
+    """场景高度（世界 z 范围，毫米）。相对阈值的基准：Rigify 假设 1 unit = 1 m、人约 2 units 高；
+    本资产不到 1 unit，所以阈值必须按实际身高归一，不能沿用 2 mm 绝对值。"""
+    zs = []
+    for ob in meshes:
+        mw = ob.matrix_world
+        for v in ob.data.vertices:
+            zs.append((mw @ v.co).z)
+    if not zs:
+        return 0.0
+    return (max(zs) - min(zs)) * 1000.0
+
+
+def resolve_tol(rules, meshes, abs_override=None):
+    """绝对值优先 → 规则里的绝对 → 规则里的相对（×身高）/ 兜底 TOL_MM。"""
+    th = (rules or {}).get("thresholds") or {}
+    if abs_override is not None:
+        return float(abs_override), "cli"
+    if th.get("tol_mm") is not None:
+        return float(th["tol_mm"]), "rules_abs"
+    if th.get("rel_tol"):
+        h = scene_height_mm(meshes)
+        return max(float(th.get("min_tol_mm", 0.5)), h * float(th["rel_tol"])), "rules_rel"
+    return TOL_MM, "default"
+
+
 def verdict_of(no_bind, samples, bad_ratio, max_bad_ratio=MAX_BAD_RATIO):
     if no_bind:
         return "FAIL_NO_BIND"
@@ -250,13 +276,14 @@ def main(argv=None):
     bones = tuple(x.strip() for x in kv("--bones", ",".join(
         (rules or {}).get("chains") or DEFAULT_BONES)).split(",") if x.strip())
     deg = float(kv("--deg", 10.0))
-    tol = float(kv("--tol-mm", th.get("tol_mm", TOL_MM)))
     meshes_sel = kv("--mesh")
     do_coverage = "--coverage" in args
     rig = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda o: len(o.data.bones))
     meshes = [o for o in bpy.data.objects if o.type == 'MESH'
               and not o.name.startswith(("WGT-", "VIS-"))
               and (not meshes_sel or o.name in meshes_sel.split(","))]
+    tol, _tol_src = resolve_tol(rules, meshes,
+                                float(kv("--tol-mm")) if "--tol-mm" in args else None)
     _errs = assetrules.validate(rules, [b.name for b in rig.data.bones])
     if _errs:
         reportlib.emit("BIND_CONTRACT", {"verdict": "FAIL_BAD_RULES", "errors": _errs}, out)

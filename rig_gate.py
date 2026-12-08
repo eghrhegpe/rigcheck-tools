@@ -9,6 +9,16 @@ import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import reportlib
 
+KNOWN_KEYS = {
+    "verdict", "foreign", "dead_groups", "grafts", "unallowed_groups", "rig",
+    "metarig", "nbones", "nmeta", "fails", "bones", "covered",
+    "covered_effective", "no_deform_channels", "used_deform", "covered_deform",
+    "uncovered", "channels", "channels_with_def", "violations",
+    "missing_objects", "scan_objects", "no_bind", "samples", "mean_mm",
+    "p95_mm", "max_mm", "bad", "bad_ratio", "tol_mm", "deg", "bone",
+    "affected_bones", "deform_affected", "parts", "xtalk", "errors", "skip",
+}
+
 _INFER = (
     ("semantic", ("violations", "scan_objects")),
     ("coverage", ("used_deform", "covered_deform")),
@@ -16,6 +26,14 @@ _INFER = (
     ("contract", ("fails", "no_bind", "samples")),
     ("behavior", ("xtalk", "parts")),
 )
+
+
+def check_keys(payload, src):
+    """未知键直接 raise：宁可拒绝聚合，也不靠猜测归类（版本字段的轻量替代）。"""
+    unknown = set(payload) - KNOWN_KEYS
+    if unknown:
+        raise ValueError(f"{src}: 出现未登记的键 {sorted(unknown)}；"
+                         f"新字段必须先登记到 KNOWN_KEYS，否则聚合会静默误分类")
 
 
 def infer_layer(payload):
@@ -32,6 +50,7 @@ def aggregate(items):
     """items: [(src, payload, layer_override 或 None)]"""
     layers, fails = [], []
     for src, p, ov in items:
+        check_keys(p, src)
         layer = ov or infer_layer(p)
         v = str(p.get("verdict", "UNKNOWN"))
         if v == "FAIL" and p.get("fails"):

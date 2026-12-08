@@ -344,14 +344,18 @@ def main(argv=None) -> int:
         print(f"FLOW clav -> {reheat_path} sha={_sha256(reheat_path)}")
 
     # ── 段 2.9：形变契约（docs/1173）权重说该走多远，实测必须走多远 ──
-    import bind_contract as bc
+    import bind_contract as bc, assetrules
+    _rules = assetrules.load(o.get("rules")) if o.get("rules") else None
+    _th = (_rules or {}).get("thresholds") or {}
     _rig = max([x for x in bpy.data.objects if x.type == 'ARMATURE'],
                key=lambda x: len(x.data.bones), default=None)
     _meshes = [x for x in bpy.data.objects if x.type == 'MESH'
                and not x.name.startswith(("WGT-", "VIS-"))]
     _bone = o.get("contract-bone", "head")
     if _rig is not None and _bone in _rig.pose.bones:
-        _c = bc.run(_rig, _meshes, bone=_bone, deg=float(o.get("contract-deg", 10.0)))
+        _tol, _tol_src = bc.resolve_tol(_rules, _meshes)
+        _c = bc.run(_rig, _meshes, bone=_bone, deg=float(o.get("contract-deg", 10.0)),
+                    tol_mm=_tol)
         contract_path = os.path.join(work, "03_contract.json")
         json.dump(_c, open(contract_path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
         manifest["stages"].append({"stage": "contract", "params": {"bone": _bone, "deg": float(o.get("contract-deg", 10.0))},

@@ -50,10 +50,12 @@ def allowed(name, meta_names):
     if re.match(r"^palm(\.\d\d)?\.(L|R)$", name): return True
     return False
 
-def audit(rig, meta_names, meshes):
+def audit(rig, meta_names, meshes, allow=None):
+    """allow: 由入口显式传入的登记骨（规则表），与 CLI ALLOW 合并。"""
     st = {"foreign": [], "dead_groups": [], "grafts": [], "unallowed_groups": []}
     for b in rig.data.bones:
-        if not allowed(b.name, meta_names) and b.name not in ALLOW: st["foreign"].append(b.name)
+        if not allowed(b.name, meta_names) and b.name not in (set(allow or ()) | ALLOW):
+            st["foreign"].append(b.name)
     foreign = set(st["foreign"])
     for b in rig.data.bones:
         for c in rig.pose.bones[b.name].constraints:
