@@ -110,6 +110,7 @@ def read_png(path):
     w, h = img.size
     buf = np.empty(w * h * 4, dtype=np.float32)
     img.pixels.foreach_get(buf)
+    bpy.data.images.remove(img)   # 不删会在 bpy.data 里堆 .001/.002 副本，批量守门时膨胀
     return buf.reshape(h, w, 4)[::-1]   # Blender 自下而上 → 翻成自上而下
 
 

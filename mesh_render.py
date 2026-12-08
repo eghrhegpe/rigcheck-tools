@@ -140,8 +140,7 @@ def main():
         cam_data.ortho_scale = max(hh, hw / aspect) * 1.08
         print("DBG view=%s hw=%.3f hh=%.3f aspect=%.2f scale=%.3f" % (name, hw, hh, aspect, cam_data.ortho_scale))
         out = os.path.join(os.path.abspath(a["outdir"]), "%s_%s.png" % (a["tag"], name))
-        scene.render.filepath = out
-        bpy.ops.render.render(write_still=True)
+        render_common.render_to(scene, out)   # 出图守门：空图/裁边（docs/1164）
         try:
             S.stamp(os.path.abspath(a["outdir"]), [out], "mesh_render", 3,
                     blend=None, cam=cam, view=name, pose="static",

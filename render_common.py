@@ -221,6 +221,27 @@ def create_ortho_cam(scene, name="cam"):
     return cam, cam_data
 
 
+def render_to(scene, path=None, guard=None, min_fill=0.02):
+    """唯一出图出口：render.render(write_still) + 出图后守门（空图/裁边）。
+
+    guard 默认 = 非透明背景且未设 SKIP_SHOT_GUARD=1。
+    **特写、局部放大这类「故意裁边」的图必须显式 guard=False**，否则会被误拦——
+    这不是 bug，是设计：默认图是要交付的整身构图。
+    """
+    import bpy
+    import os
+    if path is not None:
+        scene.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+    out = bpy.path.abspath(scene.render.filepath)
+    if guard is None:
+        guard = (not scene.render.film_transparent) and os.environ.get("SKIP_SHOT_GUARD", "") != "1"
+    if guard:
+        from shot_util import read_png, assert_framed
+        assert_framed(read_png(out), min_fill=min_fill)
+    return out
+
+
 def load_plane(path, target_h):
     """从 PNG 读回像素，按目标高度缩放，返回 float32 RGBA (H,W,4)，值域 0~1。
 

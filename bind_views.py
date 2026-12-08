@@ -42,6 +42,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import palette_util as pu  # noqa: E402
 import pose_util  # noqa: E402
+import render_common  # noqa: E402  出图守门单源（docs/1164）
 import shotlib as S  # noqa: E402  （相机/采样唯一实现）
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
 
@@ -517,8 +518,7 @@ def main(argv=None) -> int:
                     m.hide_render = False
                 sc.render.film_transparent = False
             else:
-                sc.render.filepath = path
-                bpy.ops.render.render(write_still=True)
+                render_common.render_to(sc, path)   # 出图守门：空图/裁边
             tiles[v] = path
         doc["rows"].append({"state": state, "bone": bones, "deg": ax if bones else None,
                             "az": az if bones else None, "read": read, "tiles": tiles})

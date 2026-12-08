@@ -218,8 +218,7 @@ def main():
             cel_sun.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
         cams[tag] = [round(float(x), 6) for row in cam.matrix_world for x in row]
         path = os.path.join(a.outdir, f"{stem}_{tag}.png")
-        scene.render.filepath = path
-        bpy.ops.render.render(write_still=True)
+        render_common.render_to(scene, path)   # 出图守门：空图/裁边（docs/1164）
         if os.environ.get("RIGCHECK_BG_FILL", "").strip():
             render_common.composite_over(path, float(os.environ["RIGCHECK_BG_FILL"]))
         if tag == "front":  # 自检：渲染当下读回刚写的文件，底色异常时这里直接暴露
