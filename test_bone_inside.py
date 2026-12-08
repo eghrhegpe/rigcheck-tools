@@ -17,7 +17,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bone_inside import (CHAIN_RGBA, SAMPLE_T, bone_chain, bone_verdict,  # noqa: E402
-                         island_of_faces, pick_owner, sample_points, shot_color)
+                         island_of_faces, pick_owner, sample_points, shot_color,
+                         shot_legend)
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
 ensure_utf8_stdio()
@@ -70,6 +71,8 @@ def main():
     check("链色-袖口手", shot_color("DEF-hand.R", "chain"), CHAIN_RGBA["rarm"])
     check("状态-BARE 红", shot_color("x", "status", "BARE")[0] > 0.8, True)
     check("状态-缺判词回落 OK", shot_color("x", "status", None)[1] > 0.5, True)
+    check("图例-chain 六组", len(shot_legend("chain")), 6)
+    check("图例-status 三档", sorted(shot_legend("status")), ["BARE", "OK", "SKIN"])
 
     # 源码守卫：不许把 cover/权重归属当判据（本轮真踩过）
     src = (Path(__file__).resolve().parent / "bone_inside.py").read_text(encoding="utf-8")

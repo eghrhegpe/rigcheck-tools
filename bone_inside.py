@@ -309,6 +309,17 @@ def shot_color(name, mode="red", verdict=None):
     return (0.92, 0.09, 0.09, 1.0)
 
 
+def shot_legend(mode="red"):
+    """图例的机读版：色值 → 含义。图里不出字，消费方要图例就照这个画。"""
+    mode = str(mode).lower()
+    if mode == "chain":
+        return {"spine": "脊柱", "larm": "左臂/左手", "rarm": "右臂/右手",
+                "lleg": "左腿/左脚", "rleg": "右腿/右脚", "other": "其他"}
+    if mode == "status":
+        return {"BARE": "骨露出皮外", "SKIN": "骨在皮内但贴皮", "OK": "正常"}
+    return {"red": "全部骨（旧口径）"}
+
+
 def _shoot(arm, meshes, names, path, views="front", color_mode="red",
            all_bones=False, joints=False, verdicts=None, xray=None,
            size="640x900", front_override=None):
@@ -466,7 +477,8 @@ def _shoot(arm, meshes, names, path, views="front", color_mode="red",
     meta = {"color": str(color_mode).lower(), "views": views_n,
             "all_bones": bool(all_bones), "joints": bool(joints),
             "size": [sx, sy], "body_alpha": body_alpha,
-            "bones_drawn": tubes, "facing": src}
+            "bones_drawn": tubes, "facing": src,
+            "legend": shot_legend(color_mode)}
     print("SHOTFACE %s note=%s" % (src, note or "ok"))
     return outs, meta
 
