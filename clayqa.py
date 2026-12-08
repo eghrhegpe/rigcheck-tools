@@ -15,7 +15,8 @@
 
 两条读数分组（不混进同一判词）：
   gray_*       灰度均值/过曝/细节能量 —— 只答「受光与体积转折读不读得出」
-  silhouette_* 剪影面积/画高占比/连通块/洞 —— 只答「外轮廓完不完整」
+  silhouette_* 剪影面积/画高占比/连通块/透光洞 —— 只答「外轮廓完不完整」
+               holes = 剪影内部被背景包围的空洞数（网格破洞在图上直接透光，这是白模能看的少数真缺陷之一）
   aux          镜像 IoU —— 未校准，只做同件前后对比，不进判词、不跨件横比
 
 所有读数带 framing_rev：换取景即换版本，跨版本不许横比（2026-12-08 critique 第一条）。
@@ -33,6 +34,7 @@ import numpy as np
 from PIL import Image
 
 BG_TOL = 18          # 与角落背景色的 RGB 距离阈值
+HOLE_MIN_PX = 100    # 剪影内「看得出」的透光洞下限（像素）
 # 取景版本：shot_turnaround 是**正交相机**、ortho_scale = 最大跨度的 1.15 倍 → 画高占比 ≈87%。
 # 改 margin / 改投影方式都会让剪影读数不可比，所以读数必须带 rev 冻结。
 try:
@@ -58,6 +60,12 @@ COLUMNS = {
     "silhouette.components": dict(group="silhouette", measures="剪影连通块数（图上有几个分离块）",
                                   cannot="不判网格碎不碎——碎壳归 defect_inv.fragmentation",
                                   rev=FRAMING_REV, aux=True),
+    "silhouette.holes": dict(group="silhouette", measures="剪影内部被背景包围的透光洞数（+洞面积占比）",
+                             cannot="分不清是网格破洞还是两层壳之间的缝——只能证明「这里透光」",
+                             rev=FRAMING_REV, aux=False),
+    "silhouette.mirror_iou.calibration": dict(group="silhouette", measures="版本回归量：同件两版之间应稳定（Δ<0.02）",
+                                              cannot="没有可用于校准的对称基准件（AI 角色几乎都有单侧辫/饰物），不得当质量阈值",
+                                              rev=FRAMING_REV, aux=True),
     "silhouette.mirror_iou": dict(group="silhouette", measures="正面左右镜像重叠率",
                                   cannot="未校准：不对称姿势/单侧道具/碎发都会压低，只做同件对比",
                                   rev=FRAMING_REV, aux=True),
@@ -99,9 +107,16 @@ def _metrics(path):
     # 连通块（8 邻域洪水，纯 numpy 逐个种子太慢 → 用 scipy）
     try:
         from scipy import ndimage
-        ncomp = int(ndimage.label(m, structure=np.ones((3, 3)))[1])
+        lab, ncomp = ndimage.label(m, structure=np.ones((3, 3)))
+        # 透光洞：背景连通域里不接触画幅边框的那些（外圈背景不算洞）
+        bl, nb = ndimage.label(~m, structure=np.ones((3, 3)))
+        border = set(np.unique(np.concatenate([bl[0], bl[-1], bl[:, 0], bl[:, -1]])))
+        sizes = {i: int((bl == i).sum()) for i in range(1, nb + 1)}
+        # 只数「看得出」的洞：≥100px（1024 画幅的 0.01%）。像素级碎点是抗锯齿/纹理噪，不是破洞
+        holes = sum(1 for i, sz in sizes.items() if i not in border and sz >= HOLE_MIN_PX)
+        hole_px = sum(sz for i, sz in sizes.items() if i not in border and sz >= HOLE_MIN_PX)
     except Exception:
-        ncomp = None
+        ncomp, holes, hole_px = None, None, None
     flip = m[:, ::-1]
     inter = int((m & flip).sum()); union = int((m | flip).sum())
     gray = a.mean(axis=2)[m]
@@ -121,7 +136,8 @@ def _metrics(path):
                 silhouette=dict(area_px=area, area_pct=round(area / (w * h) * 100, 1),
                                 aspect=round(bw / bh, 3) if bh else None,
                                 components=ncomp, mirror_iou=round(inter / union, 3) if union else None,
-                                compactness=compact, holes=None),
+                                compactness=compact, holes=holes,
+                                hole_area_pct=round(hole_px / (w * h) * 100, 2) if hole_px is not None else None),
                 _mask=m)
 
 

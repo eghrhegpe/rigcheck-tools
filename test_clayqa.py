@@ -45,6 +45,15 @@ class TestClayQA(unittest.TestCase):
         r = C._metrics(_png(m, "asym.png"))
         self.assertLess(r["silhouette"]["mirror_iou"], 0.8)
 
+    def test_hole_counted(self):
+        """环状剪影：中间一个空腔必须被数成 1 个透光洞，且面积占比≈(200/1024)^2≈3.8%。"""
+        m = np.zeros((1024, 1024), dtype=bool)
+        m[200:824, 200:824] = True
+        m[412:612, 412:612] = False
+        r = C._metrics(_png(m, "ring.png"))
+        self.assertEqual(r["silhouette"]["holes"], 1)
+        self.assertAlmostEqual(r["silhouette"]["hole_area_pct"], 3.8, delta=0.2)
+
     def test_columns_annotated(self):
         for k in ("silhouette.fill_height_pct", "silhouette.mirror_iou",
                   "gray.blown", "gray.detail_energy"):
