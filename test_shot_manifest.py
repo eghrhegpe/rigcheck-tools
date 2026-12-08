@@ -20,6 +20,7 @@ def test_order_and_verified():
         assert doc["legacy"] is False
         assert doc["evidence_schema"] == "view_evidence/v2"
         assert doc["schema"] == "shot_manifest/v2"
+        assert "checks" not in doc["selfcheck"] and "views" not in doc["selfcheck"]
         assert doc["view_evidence"]["front"]["path"].endswith("asset_front.png")
         assert doc["view_evidence"]["front"]["size"] == [8, 8]
 

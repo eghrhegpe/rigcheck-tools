@@ -27,6 +27,35 @@ def _checks(sc):
     return checks, meta
 
 
+_SELFCHECK_SUMMARY_KEYS = (
+    "schema", "asset", "view_order", "generated", "status", "verdict",
+    "qa_verdict", "overall", "gate", "n_fail", "n_untested", "n_na",
+    "digest", "tool_rev",
+)
+
+
+def _selfcheck_summary(sc):
+    """manifest 内只存摘要；完整 checks/views 走 selfcheck_path，不复制第二份。"""
+    sc = sc if isinstance(sc, dict) else {}
+    return {k: sc[k] for k in _SELFCHECK_SUMMARY_KEYS if k in sc}
+
+
+def _full_selfcheck(doc):
+    """读完整 selfcheck：嵌入块优先，摘要块则回退到 selfcheck_path。"""
+    sc = doc.get("selfcheck") if isinstance(doc, dict) else {}
+    if isinstance(sc, dict) and (sc.get("checks") or sc.get("views")):
+        return sc
+    path = doc.get("selfcheck_path") if isinstance(doc, dict) else None
+    if path:
+        try:
+            ext = json.loads(Path(path).read_text(encoding="utf-8"))
+            if isinstance(ext, dict):
+                return ext
+        except (OSError, ValueError):
+            pass
+    return sc if isinstance(sc, dict) else {}
+
+
 def _make_view_evidence(views, order, selfcheck, size, vrt_entries=None,
                         include_checks=False):
     """view 级几何/VR；checks 默认只在 manifest 顶层存一份。
@@ -73,7 +102,7 @@ def evidence_views(doc):
         return ve
     views = doc.get("views") if isinstance(doc.get("views"), dict) else {}
     order = doc.get("view_order") or VC.order(views)
-    sc = doc.get("selfcheck") if isinstance(doc.get("selfcheck"), dict) else {}
+    sc = _full_selfcheck(doc)
     vrt_entries = _vrt_entries(doc.get("vrt_index")) if doc.get("vrt_index") else {}
     return _make_view_evidence(views, order, sc, doc.get("size"), vrt_entries,
                                include_checks=True)
@@ -88,6 +117,7 @@ def enrich(doc):
     out = dict(doc or {})
     out["schema"] = SHOT_MANIFEST_SCHEMA
     out["evidence_schema"] = VIEW_EVIDENCE_SCHEMA
+    out["selfcheck"] = _full_selfcheck(out)
     if not isinstance(out.get("view_evidence"), dict) or not out["view_evidence"]:
         out["view_evidence"] = evidence_views(out)
     sc = dict(out.get("selfcheck") or {})
@@ -97,7 +127,6 @@ def enrich(doc):
         sc.setdefault("view_order", out["view_order"])
     if out.get("generated"):
         sc.setdefault("generated", out["generated"])
-    out["selfcheck"] = sc
     if not isinstance(out.get("check_meta"), dict) or not out["check_meta"]:
         out["check_meta"] = _checks(sc)[1]
     if not isinstance(out.get("checks"), dict) or not out["checks"]:
@@ -106,6 +135,7 @@ def enrich(doc):
         if isinstance(rec, dict):
             rec.pop("checks", None)
             rec.pop("check_meta", None)
+    out["selfcheck"] = _selfcheck_summary(sc)
     if not out.get("check_verdict") and sc.get("verdict"):
         out["check_verdict"] = sc.get("verdict")
     if not out.get("qa_verdict") and sc.get("qa_verdict"):
@@ -156,7 +186,7 @@ def build(asset_dir, asset_stem, size, selfcheck, pose, views=None, *,
         "views": {v: views[v] for v in order},
         "view_order": order,
         "pose": pose or {},
-        "selfcheck": sc,
+        "selfcheck": _selfcheck_summary(sc),
         "selfcheck_path": str(d / "selfcheck.json") if (d / "selfcheck.json").exists() else None,
         "render_manifest": render_manifest or {},
         "contact_sheet": str(contact_sheet) if contact_sheet else (
