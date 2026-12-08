@@ -52,15 +52,40 @@ def scene_height_mm(meshes):
     return (max(zs) - min(zs)) * 1000.0
 
 
+MAX_SCENE_MM = 3000.0          # 人形资产（1 unit = 1 m）的合理尺度上限
+
+
+def mesh_scope_warn(meshes):
+    """相对阈值的基准集合必须与场景里「真的绑了骨架的网格」一致；
+    两者不同源时告警，而不是静默用更小的集合算身高。"""
+    import sys as _s
+    try:
+        bound = {o.name for o in bpy.data.objects if o.type == "MESH"
+                 and any(m.type == "ARMATURE" for m in o.modifiers)}
+    except Exception:
+        return
+    passed = {o.name for o in meshes}
+    if bound - passed:
+        print(f"[warn] tol 基准只用了 {sorted(passed)}；场景还有绑定件未纳入 "
+              f"{sorted(bound - passed)}（CLI --mesh 与内存集合不同源？）", file=_s.stderr)
+
+
 def resolve_tol(rules, meshes, abs_override=None):
-    """绝对值优先 → 规则里的绝对 → 规则里的相对（×身高）/ 兜底 TOL_MM。"""
+    """绝对值优先 → 规则里的绝对 → 规则里的相对（×身高）/ 兜底 TOL_MM。
+
+    相对口径的两道防呆：场景高度上限 + 网格集合同源告警。
+    """
     th = (rules or {}).get("thresholds") or {}
     if abs_override is not None:
         return float(abs_override), "cli"
     if th.get("tol_mm") is not None:
         return float(th["tol_mm"]), "rules_abs"
     if th.get("rel_tol"):
+        mesh_scope_warn(meshes)
         h = scene_height_mm(meshes)
+        if h > MAX_SCENE_MM:
+            raise ValueError(f"场景 z 范围 {h:.0f}mm > {MAX_SCENE_MM:.0f}mm，"
+                             f"疑似含地板/道具，相对阈值基准失效")
         return max(float(th.get("min_tol_mm", 0.5)), h * float(th["rel_tol"])), "rules_rel"
     return TOL_MM, "default"
 
