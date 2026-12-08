@@ -171,6 +171,8 @@ def make_family_sheet(family: str, members: list, out: Path) -> Path:
     for d in members:
         sc = json.loads((d / "selfcheck.json").read_text()) if (d / "selfcheck.json").exists() else {}
         verdict = sc.get("verdict") or "?"
+        checks = {c.get("id"): c.get("level") for c in (sc.get("checks") or [])
+                  if c.get("id")}
         paths, _, _ = V.resolve_views(d)
         row = {"state": d.name, "read": verdict, "tiles": {}, "labels": {}}
         for j, v in enumerate(("front", "right", "back")):
@@ -178,7 +180,7 @@ def make_family_sheet(family: str, members: list, out: Path) -> Path:
                 row["tiles"][f"c{j}"] = str(paths[v])
                 row["labels"][f"c{j}"] = f"{d.name} · {v}｜{verdict}"
         rows.append(row)
-        variants.append({"name": d.name, "verdict": verdict})
+        variants.append({"name": d.name, "verdict": verdict, "checks": checks})
     info["family"] = family
     info["subtitle"] = f"{family} · {len(members)} variants · 3 views"
     info["verdict"] = ("FAIL" if any(v["verdict"] == "FAIL" for v in variants) else
@@ -197,10 +199,9 @@ def make_family_sheet(family: str, members: list, out: Path) -> Path:
         start, end = pi * page_size, min(len(rows), (pi + 1) * page_size)
         chunk = rows[start:end]
         page_info = dict(info)
-        if page_count > 1:
-            page_info["page"] = {"index": pi + 1, "count": page_count,
-                                 "total": len(rows), "members": variants[start:end],
-                                 "next": os.path.basename(str(pages[pi + 1])) if pi + 1 < page_count else ""}
+        page_info["page"] = {"index": pi + 1, "count": page_count,
+                             "total": len(rows), "members": variants[start:end],
+                             "next": os.path.basename(str(pages[pi + 1])) if pi + 1 < page_count else ""}
         page_idx = out / f"contact_index_p{pi + 1}.json"
         page_idx.write_text(json.dumps({"title": f"family {family}", "verdict": info["verdict"],
                                         "columns": ["c0", "c1", "c2"], "rows": chunk,

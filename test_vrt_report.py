@@ -73,6 +73,8 @@ def test_family_sheet_paginates_long_family():
         idx = json.loads((Path(td) / "contact_index.json").read_text())
         assert len(idx["rows"]) == 11
         assert "variants" not in idx["info"]
+        page1 = json.loads((Path(td) / "contact_index_p1.json").read_text())
+        assert "C4" in page1["info"]["page"]["members"][0]["checks"]
 
 
 def test_contact_and_palette_panels():

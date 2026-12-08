@@ -163,7 +163,8 @@ def draw_info(d, info, box, fonts):
     d.text((x, y), f"判词 {verdict}", fill=vcol, font=f_cap)
     y += 26
     page = info.get("page") or {}
-    if page:
+    show_page = bool(page) and not (compact and h < 700)
+    if show_page:
         d.text((x, y), f"PAGE {page.get('index', '?')}/{page.get('count', '?')}"
                          f" · {len(page.get('members') or [])}/{page.get('total', '?')} variants",
                fill=SUB, font=f_x)
@@ -269,7 +270,7 @@ def draw_info(d, info, box, fonts):
         y += 15 if compact else 18
     y += 4
     d.text((x, y), "GUIDE 线 = 顶/底 + 25/50/75% + 中轴；曲线 = 每行前景宽度", fill=SUB, font=f_x)
-    page_members = page.get("members") or []
+    page_members = page.get("members") or [] if show_page else []
     if page_members:
         y += 18
         d.line([x, y, x + inner, y], fill=INFO_LINE)
@@ -282,6 +283,30 @@ def draw_info(d, info, box, fonts):
             d.text((x, y), fit_text(d, f"{v.get('name', '?')} · {lv or '?'}", f_x, inner),
                    fill=col, font=f_x)
             y += 17
+        if page_members:
+            y += 16
+            d.line([x, y, x + inner, y], fill=INFO_LINE)
+            y += 10
+            d.text((x, y), "C0–C6 MATRIX", fill=INFO_TITLE, font=f_cap)
+            y += 22
+            name_w, cell_w = 110, 40
+            for ci in range(7):
+                d.text((x + name_w + ci * cell_w + 8, y), f"C{ci}", fill=INFO_TITLE, font=f_x)
+            y += 17
+            for v in page_members:
+                nm = str(v.get("name", "?"))
+                fam = str(info.get("family") or "")
+                short = nm[len(fam) + 1:] if fam and nm.startswith(fam + "_") else nm
+                d.text((x, y), fit_text(d, short, f_x, name_w - 4), fill=SUB, font=f_x)
+                st = v.get("checks") or {}
+                for ci in range(7):
+                    lv = str(st.get(f"C{ci}") or "").lower()
+                    ch = "F" if lv == "fail" else "W" if lv == "warn" else "P" if lv == "pass" else "-"
+                    col = FAILC if ch == "F" else (176, 120, 30) if ch == "W" else SUB
+                    d.text((x + name_w + ci * cell_w + 8, y), ch, fill=col, font=f_x)
+                y += 16
+            d.text((x, y), "P pass · W warn · F fail · - n/a", fill=SUB, font=f_x)
+            y += 18
         nxt = page.get("next") or ""
         if nxt:
             y += 6
