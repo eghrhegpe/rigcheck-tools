@@ -113,6 +113,52 @@ def _body_anchor(meshes, feats):
     return skins or None
 
 
+def _anchor_stats(ob, skins, k=6):
+    """锚点稳定度（只读）：每个顶点取皮肤并集上最近 k 点，看它们主导骨分布的熵。
+
+    H≈0：这个顶点在静止姿态下只有一个明确的跟随对象；H 高：一半臂一半脊柱，
+    说明「跟谁」本来就有歧义——此时 follow_ratio 变 null 不是权重坏了，是锚点没定义。
+    """
+    from mathutils import kdtree
+    if not skins:
+        return None
+    bone_of = {}
+    for m in skins:
+        idx = {g.index: g.name for g in m.vertex_groups}
+        for v in m.data.vertices:
+            best, bw = "", 0.0
+            for gr in v.groups:
+                nm = idx.get(gr.group)
+                if nm and gr.weight > bw:
+                    best, bw = nm, gr.weight
+            bone_of[(m.name, v.index)] = best
+    pts, keys = [], []
+    for m in skins:
+        for v in m.data.vertices:
+            pts.append(m.matrix_world @ v.co)
+            keys.append((m.name, v.index))
+    kd = kdtree.KDTree(len(pts))
+    for i, c in enumerate(pts):
+        kd.insert(c, i)
+    kd.balance()
+    hs, weights = [], []
+    for v in ob.data.vertices:
+        p = ob.matrix_world @ v.co
+        cnt = {}
+        for (_co, i, _d) in kd.find_n(p, k):
+            b = bone_of.get(keys[i], "")
+            if b:
+                cnt[b] = cnt.get(b, 0) + 1
+        tot = sum(cnt.values()) or 1
+        H = -sum((c / tot) * np.log(c / tot) for c in cnt.values())
+        hs.append(H)
+        weights.append(float(v.groups[0].weight) if v.groups else 0.0)
+    hs = np.array(hs)
+    return {"mean_H": round(float(hs.mean()), 3),
+            "high_share": round(float((hs > 0.693).mean()), 3),
+            "k": k, "verts": int(len(hs))}
+
+
 def _follow_err(arm, ob, skins, bones, deg=DEG):
     """「整件 vs 所贴身体点」的跟随误差 p95（mm）。
 
@@ -248,6 +294,12 @@ def main(argv):
         if not wl:
             continue
         wl = wr.strip_arm_bones(o.name, wl)
+        if p.get("role") == "accessory_sleeve":
+            # 袖子是左右成对的：角色级「两侧都给」会让 A/B 的窄/宽两档变成同一个集合
+            # （mirrored==wl → 直接判「结构性单侧」不跑 A/B，9 条贴边全部丢档）。
+            # A/B 里窄档必须按侧收窄，宽档才是两侧。
+            side = p.get("side", "L")
+            wl = {b for b in wl if pr.bone_side(b) in ("", side)} or wl
         # 「宽」不只用镜像：实测 mirror 仍不够（koharu kimono_02 mirror 5.25、旧 coat 表 2.52），
         # 真正的宽档是 coat 族超集（多 thigh/forearm 且两侧给）。所以宽档按 coat 角色求。
         role_b = "cloth_coat" if p.get("role") in ("cloth_upper", "cloth_coat") else p.get("role")
@@ -303,10 +355,12 @@ def main(argv):
                  else 0.0)
               for k, v in out.items()}
         pick = min(sc, key=sc.get)
+        anc = _anchor_stats(o, skins) if skins and o not in skins else None
         fp = {"size_mm": [round(float(x) * 1000, 1) for x in (pts.max(axis=0) - pts.min(axis=0))],
               "verts": int(len(pts))}
         rows.append({
             "fingerprint": fp,
+            "anchor": anc,
             "part": o.name, "role": p.get("role"), "side": p.get("side"),
             "breadth": pick,
             "delta": round(sc[pick] - min(v for k, v in sc.items() if k != pick), 3),
