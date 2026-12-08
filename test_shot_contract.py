@@ -106,13 +106,14 @@ class SpecRouting(unittest.TestCase):
             p = os.path.join(td, "hits.jsonl")
             os.environ["RIGCHECK_SPEC_HITS"] = p
             try:
-                S.record_hit(self.SRC, mode="fast", outdir=td, tag="test")
-                S.record_hit(self.SRC, mode="eevee")
+                S.record_hit(self.SRC, mode="fast", outdir=td, tag="test", rendered_by="spec")
+                S.record_hit(self.SRC, mode="eevee", rendered_by="legacy")
             finally:
                 os.environ.pop("RIGCHECK_SPEC_HITS", None)
             rows = [json.loads(x) for x in open(p, encoding="utf-8") if x.strip()]
         self.assertEqual(len(rows), 2, "每次调用必须各留一行（不能合并/覆盖）")
         self.assertTrue(rows[0]["covered"] and rows[0]["tag"] == "test")
+        self.assertFalse(rows[1]["covered"], "legacy 行不得标 covered（covered 只认 spec 渲染）")
 
 
 class HitsSummary(unittest.TestCase):
@@ -133,8 +134,9 @@ class HitsSummary(unittest.TestCase):
             os.remove(p)
 
     @staticmethod
-    def _rows(n, src, day=0, grid=True, tag="t"):
+    def _rows(n, src, day=0, grid=True, tag="t", by="spec"):
         return [{"tag": tag, "covered": True, "source": src, "grid_emitted": grid,
+                 "rendered_by": by, "spec_hit": True,
                  "ts": "2026-12-0%dT10:00:00" % (1 + day)} for _ in range(n)]
 
     def test_single_asset_x30_is_blocked(self):
@@ -164,6 +166,22 @@ class HitsSummary(unittest.TestCase):
         e = self._run(self._rows(10, "a.glb", day=0) + self._rows(20, "b.glb", day=7, grid=False))
         self.assertEqual(e["covered"], 30)
         self.assertEqual(e["full"], 10)
+        self.assertFalse(e["ready"])
+
+    def test_legacy_rows_do_not_count_as_covered(self):
+        """legacy 执行即使有 spec 也不算接管——否则 covered 会被旧脚本自己刷满。"""
+        e = self._run(self._rows(30, "a.glb", by="legacy"))
+        self.assertEqual(e["covered"], 0, "legacy 行不能计入 covered")
+        self.assertEqual(e["legacy"], 30)
+        self.assertFalse(e["ready"])
+        self.assertTrue(any("legacy" in r for r in e["reasons"]), e["reasons"])
+
+    def test_inflated_covered_without_path_evidence_is_ignored(self):
+        """旧行宣称 covered=true 但没 rendered_by：按路径证据重算，一律 provisional。"""
+        e = self._run([{"tag": "t", "covered": True, "source": "a.glb", "spec_hit": True,
+                        "ts": "2026-12-01T10:00:00"}])
+        self.assertEqual(e["covered"], 0)
+        self.assertEqual(e["unmarked"], 1)
         self.assertFalse(e["ready"])
 
     def test_span_is_na_before_two_samples(self):

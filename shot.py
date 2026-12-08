@@ -116,6 +116,14 @@ def cmd_render(a) -> int:
         tail = [ln for ln in (p.stdout or "").splitlines() if ln.startswith(("SHOT_OK", "Error", "Traceback"))]
         print("\n".join(tail[-4:]) or (p.stderr or "")[-400:])
         rc = rc or p.returncode
+        if p.returncode == 0:                 # 只有真渲成功才记「被 spec 接管」
+            od = Path(a.outdir) if a.outdir else None
+            g = (od / "grid.png").exists() if od else False
+            try:
+                record_hit(s.get("source", ""), mode="spec", outdir=str(a.outdir or ""),
+                           tag="shot_render", grid=g, rendered_by="spec")
+            except Exception as _e:
+                print(f"SPEC_HIT_SKIP {_e}")
     return rc
 
 
@@ -169,12 +177,26 @@ def covering(source: str) -> list[dict]:
 
 
 def record_hit(source: str, mode: str = "", outdir: str = "", tag: str = "",
-               grid: bool | None = None) -> dict:
-    """把「这次调用有/没有 spec 接管」记一行（追加写，机器可数）。"""
+               grid: bool | None = None, rendered_by: str = "") -> dict:
+    """把「这次调用是谁执行的、有没有 spec 接管」记一行（追加写，机器可数）。
+
+    `covered` 的定义是**「被 spec 渲染接管」**，不是「跑成功了」，也不是「这资产有 spec」：
+    - `spec_hit` = 这个 source 有没有 spec 覆盖（资产属性）；
+    - `rendered_by` = 这一行是谁渲的：`spec`（shot.py render）/ `legacy`（cmd_shots 旧脚本）
+      / `query`（cover 干查，没渲图）/ 空（旧行，未标）。
+    - `covered = spec_hit and rendered_by == "spec"`。
+
+    2026-12-08 实测：改造前 `covered = bool(hits)`，等于把「有 spec」写成「被 spec 接管」，
+    legacy 跑一次就 covered=true —— 这一列会被 legacy 自己灌满。旧 4 行没有 `rendered_by`，
+    按新定义全部是 unmarked，不计 covered（provisional，cost 4 行，不心疼）。
+    """
     hits = covering(source)
+    spec_hit = bool(hits)
+    by = rendered_by if rendered_by in ("spec", "legacy", "query") else ""
     row = {"ts": __import__("datetime").datetime.now().isoformat(timespec="seconds"),
            "source": str(source), "mode": mode, "outdir": str(outdir), "tag": tag,
-           "covered": bool(hits), "specs": [s.get("name") for s in hits],
+           "spec_hit": spec_hit, "rendered_by": by,
+           "covered": bool(spec_hit and by == "spec"), "specs": [s.get("name") for s in hits],
            "grid_emitted": grid,          # 全功能与否：None=未知（旧行/未测）
            "views": sorted({v for s in hits for v in (s.get("views") or [])})}
     path = Path(os.environ.get("RIGCHECK_SPEC_HITS") or (HERE / "reports" / "shot_spec_hits.jsonl"))
@@ -185,7 +207,7 @@ def record_hit(source: str, mode: str = "", outdir: str = "", tag: str = "",
 
 
 def cmd_cover(a) -> int:
-    row = record_hit(a.source, a.mode, a.outdir, a.tag)
+    row = record_hit(a.source, a.mode, a.outdir, a.tag, rendered_by="query")
     print(("COVERED " if row["covered"] else "BARE ") + f"{row['source']} specs={row['specs']}")
     return 0 if row["covered"] else 3
 
@@ -220,11 +242,19 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
     for r in rows:
         tag = r.get("tag") or "-"
         e = by.setdefault(tag, {"runs": 0, "covered": 0, "bare": 0, "full": 0,
-                                "grid_unknown": 0, "per_asset": {}, "per_asset_full": {},
+                                "grid_unknown": 0, "legacy": 0, "unmarked": 0,
+                                "per_asset": {}, "per_asset_full": {},
                                 "first": None, "last": None})
         e["runs"] += 1
-        if not r.get("covered"):
-            e["bare"] += 1
+        rby = r.get("rendered_by") or ""
+        # 以「行内自称 covered」不可信（旧 writer 把 bool(hits) 写成 covered），
+        # 这里按**路径证据**重算：只有 rendered_by=="spec" 且渲染成功才算接管。
+        if not (r.get("covered") is True and rby == "spec"):
+            if r.get("spec_hit") is True and rby == "legacy":
+                e["legacy"] += 1                  # 有 spec 但旧脚本执行 → 不算接管
+            else:
+                e["bare"] += 1 if r.get("spec_hit") is False else 0
+                e["unmarked"] += 1                # 旧行/干查：路径未标，provisional
             continue
         e["covered"] += 1
         src = str(r.get("source", ""))
@@ -265,12 +295,17 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
             reasons.append("跨度不可算（时间戳解析失败）")
         elif span < min_days:
             reasons.append("跨度 %.1f 天 < %d 天" % (span, min_days))
+        if e["legacy"]:
+            reasons.append("legacy 执行 %d 行（有 spec 却仍走旧脚本，不算接管）" % e["legacy"])
+        if e["unmarked"]:
+            reasons.append("未标路径 %d 行（旧行/干查，provisional 不计 covered）" % e["unmarked"])
         if e["covered"] and ratio < grid_ratio:
             reasons.append("全功能(grid) %d/%d=%.0f%% < %.0f%%（缺 grid = 引擎件集不完整：spec 路径尚未产出）"
                            % (e["full"], e["covered"], ratio * 100, grid_ratio * 100))
         out[tag] = {"runs": e["runs"], "covered": e["covered"], "bare": e["bare"],
                     "full": e["full"], "grid_unknown": e["grid_unknown"],
                     "grid_ratio": round(ratio, 3), "assets": assets,
+                    "legacy": e["legacy"], "unmarked": e["unmarked"],
                     "per_asset": e["per_asset"], "per_asset_full": e["per_asset_full"],
                     "span_days": None if span is None else round(span, 1),
                     "span_status": span_status,

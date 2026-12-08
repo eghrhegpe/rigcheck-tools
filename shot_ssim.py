@@ -143,8 +143,17 @@ def best_shift(a: np.ndarray, b: np.ndarray, r: int = 3, gain: float = 3.0) -> d
                 best = (dx, dy, e)
     shifted = bool(best[0] or best[1])
     real = shifted and e0 > 0 and best[2] * gain < e0
+    # 分类：残差≈0 是真位移（换渲染器/镜头后最可能第一声报警）；残差仍明显更像亚像素/
+    # 版本差异，值得人工看一眼。两者都 FAIL（宁严勿松），但输出要能分开读。
+    if not real:
+        kind = "none"
+    elif best[2] <= max(1.0 / 255.0, 0.02 * e0):
+        kind = "translated"
+    else:
+        kind = "residual"
     return {"shift": [int(best[0]), int(best[1])],
             "shift_err": round(best[2], 5), "shift_err0": round(e0, 5),
+            "shift_kind": kind,
             "gate": "fail" if real else "pass"}
 
 

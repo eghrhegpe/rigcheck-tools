@@ -1535,9 +1535,10 @@ def cmd_shots(a) -> int:
     try:                                    # 退役读数：这次活有没有 spec 接管（只记不改路）
         import shot as _S
         _hit = _S.record_hit(p, mode=mode, outdir=str(outdir), tag="cmd_shots",
-                                 grid=(outdir / f"{p.stem}_grid.png").exists())
-        print(("SPEC_COVERED " if _hit["covered"] else "SPEC_BARE ")
-              + f"{p.name} specs={_hit['specs']}")
+                                 grid=(outdir / f"{p.stem}_grid.png").exists(),
+                                 rendered_by="legacy")   # 执行路径仍是 shot_turnaround
+        print(("SPEC_HIT " if _hit["spec_hit"] else "SPEC_BARE ")
+              + f"{p.name} specs={_hit['specs']} (rendered_by=legacy，不计 covered)")
     except Exception as _e:                 # 记不上不能挡渲染
         print(f"SPEC_HIT_SKIP {_e}")
     grid = outdir / f"{p.stem}_grid.png"
