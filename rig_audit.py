@@ -1,5 +1,9 @@
 # -*- coding: utf-8 -*-
-"""rig_audit.py — 骨架来源审计：metarig 是骨名唯一权威，任何外来骨/死组/嫁接都 FAIL。
+"""rig_audit.py — 骨架来源审计：判据是"可由 metarig 复现"，不是"名字像不像 Rigify"。
+
+    2026-12-08 修正（重要）：`head`/`neck` **不是外来骨**，是 Rigify 生成的控制骨
+    （parent MCH-ROT-head/neck，use_deform=False），从 stageA 的 metarig 重新 generate
+    同样会得到它们。真正的问题是权重被写进了 `head` 这个非形变组 → 死组。
 
     blender -b x.blend -P _rigcheck/rig_audit.py -- --out audit_rig.json [--strict]
 
@@ -22,7 +26,7 @@ except ModuleNotFoundError:      # 纯逻辑可单测
 CTRL_RE = re.compile(r"_(fk|ik|ik_swing|ik_pole|ik_target|tweak|parent|parent_widget|master|drv|roll|rock|spin|heel)")
 STRIP_RE = re.compile(r"\.\d+$")
 PREFIX = ("ORG-", "DEF-", "MCH-", "VIS-", "VIS_", "WGT-", "IK-", "FK-")
-BASE_OK = {"root", "torso", "hips", "chest", "pivot", "spine_fk", "spine_fk.001",
+BASE_OK = {"root", "torso", "hips", "chest", "pivot", "head", "neck", "spine_fk", "spine_fk.001",
            "spine_fk.002", "spine_fk.003", "MCH-torso.parent",
            "MCH-WGT-hips", "MCH-pivot", "MCH-ROT-neck", "MCH-ROT-head",
            "MCH-STR-neck", "tweak_spine", "tweak_spine.001", "tweak_spine.002",
@@ -54,14 +58,15 @@ def audit(rig, meta_names, meshes):
             if src and src in foreign:
                 st["grafts"].append({"bone": b.name, "constraint": c.type, "from": src})
     deform = {b.name for b in rig.data.bones if b.use_deform}
+    bone_names = {b.name for b in rig.data.bones}
     for ob in meshes:
         for g in ob.vertex_groups:
             n = g.name
             if n in deform: continue
-            # 非形变组：若组名是外来骨名 → 死组
-            if n in foreign: st["dead_groups"].append({"mesh": ob.name, "group": n})
-            elif n not in meta_names and not CTRL_RE.match(n):
-                st["unallowed_groups"].append({"mesh": ob.name, "group": n})
+            if n in bone_names:                    # 骨存在但不形变 → 死组（真问题）
+                st["dead_groups"].append({"mesh": ob.name, "group": n})
+            elif not CTRL_RE.search(n) and n not in meta_names:
+                st["dead_groups"].append({"mesh": ob.name, "group": n, "note": "no_bone"})
     return st
 
 def verdict(st):
