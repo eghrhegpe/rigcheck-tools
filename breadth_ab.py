@@ -1,0 +1,221 @@
+"""件级宽/窄白名单 A/B：用**判据同款探针**给每个布件测两档真实读数（ADR §十八 §4/§5）。
+
+与 `--autobreadth` 的影子试算不同：这里先把权重真的写进件，再用 G6t 同一组骨
+（默认 DEF-spine.002/.003/.004 × ±70°）求该件的 p99.9 与尖刺占比。
+影子试算的探针取「离质心最近的骨」，对腰布常落在 thigh 上，问的不是 G6t 问的问题，
+所以它在 kimono_02 上把宽档判成 5.62（真实 2.37）——两档决策必须以本脚本的读数为准。
+
+输出每行带 breadth + why(读数对) + readings，供清单缓存直接落盘。
+"""
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import bpy
+import numpy as np
+
+import pose_util
+import part_roles as pr
+import part_features as pf
+import weight_rebind as wr
+
+DEFAULT_BONES = ("DEF-spine.002", "DEF-spine.003", "DEF-spine.004")
+DEG = 70.0
+
+
+def _apply(ob, plan, wl):
+    for g in list(ob.vertex_groups):
+        ob.vertex_groups.remove(g)
+    groups = {}
+    for vi, lst in enumerate(plan):
+        for n, w in lst:
+            if w <= 0:
+                continue
+            if n not in groups:
+                groups[n] = ob.vertex_groups.new(name=n)
+            groups[n].add([vi], float(w), "REPLACE")
+
+
+def _read_w(ob, names):
+    idx = {g.name: g.index for g in ob.vertex_groups}
+    n = len(ob.data.vertices)
+    out = {nm: np.zeros(n) for nm in names if nm in idx}
+    for v in ob.data.vertices:
+        for gr in v.groups:
+            for nm, arr in out.items():
+                if gr.group == idx[nm]:
+                    arr[v.index] = gr.weight
+    return out
+
+
+def _smooth(ob, names, radius, iters):
+    """与 chain 同款的 KDTree 空间平滑（绝对半径、逐点归一）。"""
+    from mathutils import kdtree
+    n = len(ob.data.vertices)
+    w = _read_w(ob, names)
+    if not w:
+        return
+    co = [ob.matrix_world @ v.co for v in ob.data.vertices]
+    kd = kdtree.KDTree(n)
+    for i, c in enumerate(co):
+        kd.insert(c, i)
+    kd.balance()
+    nb = [[i for (_, i, _) in kd.find_range(co[i], radius)] for i in range(n)]
+    for _ in range(iters):
+        for nm in w:
+            arr = w[nm]
+            w[nm] = np.array([arr[nb[i]].mean() if nb[i] else arr[i] for i in range(n)])
+    for nm in w:
+        g = ob.vertex_groups[nm]
+        for i in range(n):
+            if w[nm][i] > 1e-5:
+                g.add([i], float(w[nm][i]), "REPLACE")
+            else:
+                g.remove([i])
+    for v in ob.data.vertices:
+        s_ = sum(gr.weight for gr in v.groups if ob.vertex_groups[gr.group].name in w)
+        if s_ > 1e-6:
+            for gr in v.groups:
+                if ob.vertex_groups[gr.group].name in w:
+                    gr.weight /= s_
+                    ob.vertex_groups[gr.group].add([v.index], gr.weight, "REPLACE")
+
+
+def _deformed(ob):
+    dg = bpy.context.evaluated_depsgraph_get()
+    me = ob.evaluated_get(dg).to_mesh()
+    P = np.array([(ob.matrix_world @ v.co)[:] for v in me.vertices], dtype=float)
+    ob.evaluated_get(dg).to_mesh_clear()
+    return P
+
+
+def _pose(arm, bone, deg):
+    pose_util.unmute_all()
+    pb = arm.pose.bones[bone]
+    pose_util.mute(pb)
+    pose_util.set_world(pb, "x", deg)
+    bpy.context.view_layer.update()
+
+
+def _measure(arm, ob, bones, deg=DEG):
+    rest = np.array([(ob.matrix_world @ v.co)[:] for v in ob.data.vertices], dtype=float)
+    edges = np.array([[e.vertices[0], e.vertices[1]] for e in ob.data.edges])
+    if len(edges) == 0:
+        return {"p999": 0.0, "spike_rate": 0.0, "worst": ""}
+    l0 = np.linalg.norm(rest[edges[:, 0]] - rest[edges[:, 1]], axis=1)
+    keep = l0 >= max(0.0005, 0.02 * float(np.median(l0)))
+    p999, rate, worst = 0.0, 0.0, ""
+    for b in bones:
+        if b not in arm.pose.bones:
+            continue
+        for d in (deg, -deg):
+            _pose(arm, b, d)
+            P = _deformed(ob)
+            l1 = np.linalg.norm(P[edges[:, 0]] - P[edges[:, 1]], axis=1)
+            r = l1[keep] / l0[keep]
+            v = float(np.quantile(r, 0.999))
+            sp = float(((r > 2.5) & ((l1[keep] - l0[keep]) > 0.010)).mean())
+            if v + 3.0 * sp > p999 + 3.0 * rate:
+                p999, rate, worst = v, sp, f"{b}{d:+.0f}"
+    pose_util.unmute_all()
+    for pb in arm.pose.bones:
+        pb.rotation_euler = (0, 0, 0)
+    bpy.context.view_layer.update()
+    return {"p999": round(p999, 3), "spike_rate": round(rate, 5), "worst": worst}
+
+
+def main(argv):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--parts", default="", help="逗号分隔的件名；默认取所有 cloth 角色件")
+    ap.add_argument("--bones", default=",".join(DEFAULT_BONES))
+    ap.add_argument("--deg", type=float, default=DEG)
+    ap.add_argument("--k", type=int, default=4)
+    ap.add_argument("--power", type=float, default=4.0)
+    ap.add_argument("--smooth", default="0", help="同链路平滑 r:iters（如 0.05:2）；默认关")
+    ap.add_argument("--json", default="")
+    a = ap.parse_args(argv)
+
+    arm = wr._pick_arm()
+    meshes = wr._meshes()
+    bones = [b.name for b in arm.data.bones if b.use_deform]
+    seg = {b.name: (np.array((arm.matrix_world @ b.head_local)[:], dtype=float),
+                    np.array((arm.matrix_world @ b.tail_local)[:], dtype=float))
+           for b in arm.data.bones}
+    allz = [(m.matrix_world @ v.co).z for m in meshes for v in m.data.vertices]
+    H = (max(allz) - min(allz)) if allz else 1.0
+    feats = {}
+    for m in meshes:
+        f = pf.features_for(m, H, bones)
+        if f:
+            feats[m.name] = pr.propose(f)
+
+    want = [s.strip() for s in a.parts.split(",") if s.strip()]
+    rows = []
+    for o in meshes:
+        p = feats.get(o.name) or {}
+        if want and o.name not in want:
+            continue
+        if not want and p.get("role") not in pr.CLOTH_ROLES:
+            continue
+        pts = np.array([(o.matrix_world @ v.co)[:] for v in o.data.vertices], dtype=float)
+        wl = pr.zone_for(p.get("role", "unknown"), p.get("side", "L"), bones)
+        if not wl:
+            continue
+        wl = wr.strip_arm_bones(o.name, wl)
+        # 「宽」不只用镜像：实测 mirror 仍不够（koharu kimono_02 mirror 5.25、旧 coat 表 2.52），
+        # 真正的宽档是 coat 族超集（多 thigh/forearm 且两侧给）。所以宽档按 coat 角色求。
+        role_b = "cloth_coat" if p.get("role") in ("cloth_upper", "cloth_coat") else p.get("role")
+        wl2 = pr.zone_for(role_b, p.get("side", "L"), bones) or wl
+        wl2 = pr.mirrored(wl2, bones)
+        if wl2 == wl:
+            rows.append({"part": o.name, "role": p.get("role"), "side": p.get("side"),
+                         "breadth": "narrow", "why": "窄/宽同集合（件无对侧骨可给）",
+                         "readings": {"narrow": None, "broad": None}})
+            continue
+        cand = {"narrow": wl, "broad": wl2}
+        legacy = wr.zone_bones(o.name, bones)
+        if legacy:
+            legacy = wr.strip_arm_bones(o.name, set(legacy))
+            if legacy not in (wl, wl2):
+                cand["legacy"] = legacy
+        out = {}
+        for tag, w in cand.items():
+            plan = wr.plan_part(pts, w, seg, k=a.k, power=a.power)
+            _apply(o, plan, w)
+            if a.smooth and a.smooth != "0":
+                r_, i_ = (a.smooth.split(":") + ["2"])[:2]
+                _smooth(o, sorted(w), float(r_), int(i_))
+            m = _measure(arm, o, [b.strip() for b in a.bones.split(",") if b.strip()], a.deg)
+            m["rigid_share"] = round(float(np.mean([len(x) == 1 for x in plan])), 3)
+            out[tag] = m
+        # 一骨锁死的候选 p99.9 恒为 1.0：没有形变不等于绑定对，是「不动」——
+        # 直接判无效，否则宽档靠「全骨竞争 → top1 截断成刚性」作弊（koharu 袖口实测 1.0）
+        sc = {k: v["p999"] + 3.0 * v["spike_rate"] + (9.0 if v["rigid_share"] > 0.5 else 0.0)
+              for k, v in out.items()}
+        pick = min(sc, key=sc.get)
+        rows.append({
+            "part": o.name, "role": p.get("role"), "side": p.get("side"),
+            "breadth": pick,
+            "delta": round(sc[pick] - min(v for k, v in sc.items() if k != pick), 3),
+            "why": "；".join(f"{k}: {v['p999']}/{v['spike_rate']}" for k, v in out.items()),
+            "suspect_rigid": out[pick]["p999"] < 1.01,
+            "readings": out,
+        })
+        print(f"AB {o.name} " + " ".join(
+            f"{k}={v['p999']}/{v['spike_rate']}" for k, v in out.items()) + f" → {pick}")
+
+    payload = {"schema": "breadth_manifest/1", "bones": a.bones, "deg": a.deg,
+               "smooth": a.smooth, "k": a.k,
+               "blend": bpy.data.filepath, "rows": rows}
+    if a.json:
+        Path(a.json).write_text(json.dumps(payload, ensure_ascii=False, indent=1))
+        print(f"→ {a.json}")
+    print(f"AB parts={len(rows)}")
+    return 0
+
+
+if __name__ == "__main__":
+    main(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
