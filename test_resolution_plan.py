@@ -88,13 +88,16 @@ def main() -> int:
           "1K 固定 4px 与等比 4px 同值——所以 1K 的 12.8% 漂移不可能靠改规则消掉")
 
     print("\n[覆盖分列：gutter 空 / 布局空]")
-    check(abs(r["coverage_limit"] - 0.763) < 0.01, f"莲覆盖极限 {r['coverage_limit']:.3f} ≈0.763（拟合 c∞−b/res）")
-    check(abs(r["layout_empty"] - 0.237) < 0.01, f"布局空置 {r['layout_empty']:.3f} ≈0.237（档位无关，降档救不了）")
+    check(abs(r["coverage_limit"] - 0.558) < 0.01,
+          f"莲覆盖极限 {r['coverage_limit']:.3f} ≈0.558（几何口径；栅格口径曾是 0.763，被岛边界膨胀虚高）")
+    check(abs(r["layout_empty"] - 0.442) < 0.01, f"布局空置 {r['layout_empty']:.3f} ≈0.442（档位无关，降档救不了）")
     g1k = rows[1024]["gutter_empty"]
     g4k = rows[4096]["gutter_empty"]
     check(g1k > 0.20 and g4k < 0.08, f"gutter 空置 1K {g1k:.3f} → 4K {g4k:.3f}（∝1/res 的那一半）")
-    check(abs(g1k + r["layout_empty"] - (1 - rows[1024]["coverage"])) < 0.01,
-          "两列相加 = 总空置（口径闭合）")
+    check(abs(g1k + r["layout_empty"] - (1 - rows[1024]["coverage_geo"])) < 0.01,
+          "两列相加 = 总空置（口径闭合，几何覆盖）")
+    check(rows[1024]["grid_inflation"] > 0.10,
+          f"栅格口径虚高 {rows[1024]['grid_inflation']:.3f}（岛越多、周长越大、虚高越多）")
 
     print("\n[结论都要带预置条件]")
     d1k = vc.density(1024, 0.529, area)

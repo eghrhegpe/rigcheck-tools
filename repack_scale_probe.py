@@ -70,12 +70,12 @@ def _island_area_fractions(verts, faces, uv) -> np.ndarray:
 def _fit_limit(rows: list[dict]) -> dict:
     """c(res) = c∞ − b/res 拟合：把"gutter 空置"（∝1/res）与"布局空置"（与档位无关）分开。"""
     r = np.array([x["res"] for x in rows], dtype=np.float64)
-    c = np.array([x["coverage"] for x in rows], dtype=np.float64)
+    c = np.array([x["coverage_geo"] for x in rows], dtype=np.float64)
     A = np.vstack([np.ones_like(r), 1.0 / r]).T
     sol, *_ = np.linalg.lstsq(A, c, rcond=None)
     c_inf = float(sol[0])
     for x in rows:
-        x["gutter_empty"] = round(c_inf - x["coverage"], 3)
+        x["gutter_empty"] = round(c_inf - x["coverage_geo"], 3)
         x["layout_empty"] = round(1.0 - c_inf, 3)
     return {"coverage_limit": round(c_inf, 3), "layout_empty": round(1.0 - c_inf, 3),
             "b": round(float(sol[1]), 1)}
@@ -117,12 +117,14 @@ def run_one(name: str, path: str, padding: int = PADDING, relative: bool = False
             "res": res,
             "islands": u["islands"],
             "coverage": round(u["coverage"], 4),
+            "coverage_geo": round(u["coverage_geo"], 4),
+            "grid_inflation": round(u["grid_inflation"], 4),
             "overlap": round(u["overlap"], 4),
             "degenerate": round(u["degenerate"], 4),
             "uv_area": round(u["uv_area"], 4),
             "spread": spread_clean,
             "spread_bad": spread_bad,
-            "texel_density": round(res * (u["coverage"] / area) ** 0.5, 0),
+            "texel_density": round(res * (u["coverage_geo"] / area) ** 0.5, 0),
             "density_p5": round(dq[5]),
             "density_p50": round(dq[50]),
             "starved_frac": round(float(ww[dens_isl < 785].sum() / max(ww.sum(), 1e-9)), 3),
@@ -238,7 +240,7 @@ def main(argv=None) -> int:
               f"{'spread坏':>10}{'密度px/m':>10}{'p5岛':>8}{'欠面积':>8}{'gutter空':>8}{'布局空':>8}{'岛漂移':>14}")
         for x in r["rows"]:
             bad = f"{x['spread_bad']:>10.2f}" if x.get("spread_bad") else ""
-            print(f"  {x['res']:>6}{x['padding_px']:>5}{x['islands']:>7}{x['coverage']:>8.3f}{x['overlap']:>8.3f}"
+            print(f"  {x['res']:>6}{x['padding_px']:>5}{x['islands']:>7}{x['coverage_geo']:>8.3f}{x['overlap']:>8.3f}"
                   f"{x['spread']:>8.2f}{bad}{x['texel_density']:>10.0f}{x['density_p5']:>8}"
               f"{x['starved_frac']*100:>7.0f}%{x['gutter_empty']:>8.3f}{x['layout_empty']:>8.3f}"
                   f"{x['island_frac_p50_drift']:>12.3f}/{x['island_frac_p95_drift']:.3f}")

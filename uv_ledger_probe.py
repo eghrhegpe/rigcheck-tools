@@ -126,7 +126,11 @@ def util(verts, faces, uv) -> dict:
     return {
         "islands": int(n_isl),
         "uv_area": float(a2.sum()),
+        # 两个口径必须分开：几何 UV 面积（真实占用）vs 栅格占用（含岛边界膨胀）。
+        # 岛越多，周长越大，256² 栅格会把每个岛的边界各算一格 → 最多虚高 0.27（莲重打包件实测）。
         "coverage": float(occ.sum() / (GRID * GRID)),
+        "coverage_geo": float(min(a2.sum(), 1.0)),
+        "grid_inflation": float(occ.sum() / (GRID * GRID) - min(a2.sum(), 1.0)),
         "overlap": float(len(over) / (GRID * GRID)),
         "degenerate": float((a2 < 1e-9).mean()),
         "_isl_ratio": isl_ratio[ok],
@@ -177,7 +181,7 @@ def probe(path: str) -> dict:
     img = max(tex, key=lambda i: i.size[0] * i.size[1]) if tex else None
     w_h = list(img.size) if img is not None else None
     # 有效分辨率：把"只有 45% 被用到"折回边长，得到这张贴图**实际承载**的像素尺度
-    eff_px = round(w_h[0] * big["coverage"] ** 0.5) if w_h else None
+    eff_px = round(w_h[0] * big["coverage_geo"] ** 0.5) if w_h else None
     area_m2 = float(sum(g.area for g in geoms))
     starved = {}
     if w_h and len(isl_ratio) > 10:
@@ -195,11 +199,12 @@ def probe(path: str) -> dict:
             starved[pr] = round(float(wts[dens_isl < need].sum() / wts.sum()), 3)
     else:
         d_p5 = d_p50 = d_p95 = None
-    dens = round(w_h[0] * (big["coverage"] / area_m2) ** 0.5) if (w_h and area_m2 > 0) else None
-    waste_m = round(w_h[0] * w_h[1] * (1 - big["coverage"]) / 1e6, 1) if w_h else None
+    dens = round(w_h[0] * (big["coverage_geo"] / area_m2) ** 0.5) if (w_h and area_m2 > 0) else None
+    waste_m = round(w_h[0] * w_h[1] * (1 - big["coverage_geo"]) / 1e6, 1) if w_h else None
     return {
         "path": str(path),
-        **{k: big[k] for k in ("islands", "uv_area", "coverage", "overlap", "degenerate", "uv_bbox")},
+        **{k: big[k] for k in ("islands", "uv_area", "coverage", "coverage_geo", "grid_inflation",
+                               "overlap", "degenerate", "uv_bbox")},
         **mf,
         "tex_size": w_h,
         "tex_format": type(img).__name__ if img is not None else None,
@@ -268,7 +273,7 @@ def main(argv=None) -> int:
                         key=lambda x: -x["waste_mtexel"]):
             rel = "/".join(Path(r["path"]).relative_to(DIST).parts[:2])[:30]
             u = vc.usage_for(r["path"], uc)
-            sug = vc.plan(r["tex_size"][0], r["coverage"], r["surface_area_m2"], a.usage,
+            sug = vc.plan(r["tex_size"][0], r["coverage_geo"], r["surface_area_m2"], a.usage,
                           usage="minify_only")["can_drop_to"]
             sug = sug or r["tex_size"][0]
             saved_tex = (r["tex_size"][0] ** 2 - sug ** 2) / 1e6
@@ -290,7 +295,7 @@ def main(argv=None) -> int:
                          and "_split" not in Path(x["path"]).stem], key=lambda x: x["texel_density"]):
             rel = "/".join(Path(r["path"]).relative_to(DIST).parts[:2])[:30]
             st = (r.get("starved_frac") or {}).get(a.plan)
-            pl = vc.plan(r["tex_size"][0], r["coverage"], r["surface_area_m2"], a.plan,
+            pl = vc.plan(r["tex_size"][0], r["coverage_geo"], r["surface_area_m2"], a.plan,
                          usage=vc.usage_for(r["path"]), starved_frac=st)
             st = (r.get("starved_frac") or {}).get(a.plan)
             p5 = r.get("density_p5")
@@ -319,7 +324,7 @@ def main(argv=None) -> int:
         print(f"\n{'资产':<30}{'贴图':>10}{'覆盖':>7}{'有效边长':>10}{'空像素 M':>10}")
         for r in sorted(good, key=lambda r: -r["waste_mtexel"]):
             rel = "/".join(Path(r["path"]).relative_to(DIST).parts[:2])[:30]
-            flag = " ←降档" if (r["coverage"] < 0.60 and r["tex_size"][0] >= 2048) else ""
+            flag = " ←降档" if (r["coverage_geo"] < 0.60 and r["tex_size"][0] >= 2048) else ""
             print(f"  {rel:<30}{str(r['tex_size'][0])+'²':>10}{r['coverage']:>7.2f}"
                   f"{r['effective_px']:>10}{r['waste_mtexel']:>10.1f}{flag}")
         print(f"\n空像素合计 {sum(r['waste_mtexel'] for r in good):.1f} M texel（RGBA8 ≈ "

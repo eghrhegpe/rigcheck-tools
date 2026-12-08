@@ -126,8 +126,9 @@ def main() -> int:
                   "（档位越高，空得越多——浪费是绝对量问题）")
         koh = next((r for r in all_rows if r["path"].endswith("bind_koharu_obj8k.glb")), None)
         if koh:
-            check(koh["effective_px"] >= 6500,
-                  f"小春 obj-8K 有效边长 {koh['effective_px']} ≥6500（74% 覆盖撑得起 8K，降档有损）")
+            check(koh["effective_px"] >= 5300,
+                  f"小春 obj-8K 有效边长 {koh['effective_px']} ≥5300（几何覆盖 0.472 撑得起 8K；"
+                  f"栅格口径曾是 6500，虚高 0.27）")
         eff = {Path(r["path"]).parent.parent.parent.name: r["effective_px"] for r in all_rows}
         lian = next((r for r in all_rows if "莲" in r["path"]), None)
         if lian:
@@ -136,8 +137,8 @@ def main() -> int:
         # 「coverage<0.60 且 ≥2048」那条线已撤（§16.2）：降档由密度判据给，不看覆盖率
         import viewing_conditions as vc
         plan_drop_1k = sum(1 for r in all_rows
-                           if vc.plan(r["tex_size"][0], r["coverage"], r["surface_area_m2"],
-                                      "full_1440")["can_drop_to"] == 1024)
+                           if vc.plan(r["tex_size"][0], r["coverage_geo"], r["surface_area_m2"],
+                                      "full_1440", usage="minify_only")["can_drop_to"] == 1024)
         check(plan_drop_1k >= 4,
               f"full_1440 下可降到 1024 的有 {plan_drop_1k} 件（密度判据给结论，不再用 coverage 线）")
 
