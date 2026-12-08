@@ -1,0 +1,11 @@
+# 验收四视图（灰模）· 第二条资产线：永不枯萎的世界与终焉之花-莲（骨架实测 +Y）
+name: four_view_gray_lian
+asset: 永不枯萎的世界与终焉之花-莲
+source: rigcheck-dist/永不枯萎的世界与终焉之花-莲/常服/绑定工作区（tripo-p2.0）/lian_tri_atlas_animated.glb
+views: [front, left, right, back]
+shading: gray
+framing: body
+mult: 1.15
+size: 512
+output: reports/shots_spec/永不枯萎的世界与终焉之花-莲/four_view_gray_lian
+gates: [crop]

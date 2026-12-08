@@ -188,6 +188,42 @@ def cmd_cover(a) -> int:
     return 0 if row["covered"] else 3
 
 
+def hits_summary(min_runs: int = 20) -> dict:
+    """读命中台账：按 tag 统计 covered 次数与资产数，判「旧链能不能退」。"""
+    path = Path(os.environ.get("RIGCHECK_SPEC_HITS") or (HERE / "reports" / "shot_spec_hits.jsonl"))
+    rows = []
+    if path.exists():
+        for ln in path.read_text(encoding="utf-8").splitlines():
+            if ln.strip():
+                try:
+                    rows.append(json.loads(ln))
+                except json.JSONDecodeError:
+                    continue                      # 坏行不挡统计，但要能被发现
+    by = {}
+    for r in rows:
+        tag = r.get("tag") or "-"
+        ent = by.setdefault(tag, {"runs": 0, "covered": 0, "bare": 0, "assets": set()})
+        ent["runs"] += 1
+        ent["covered" if r.get("covered") else "bare"] += 1
+        if r.get("covered"):
+            ent["assets"].add(str(r.get("source", "")))
+    out = {}
+    for tag, e in by.items():
+        ready = e["covered"] >= min_runs and len(e["assets"]) >= 2
+        out[tag] = {"runs": e["runs"], "covered": e["covered"], "bare": e["bare"],
+                    "assets": len(e["assets"]), "ready": ready, "min_runs": min_runs}
+    return out
+
+
+def cmd_hits(a) -> int:
+    for tag, e in hits_summary(a.min).items():
+        state = "READY" if e["ready"] else "BLOCKED"
+        why = ("covered 够且 ≥2 资产" if e["ready"]
+               else f"covered {e['covered']}/{e['min_runs']}、资产 {e['assets']}/2")
+        print(f"{state:<8}{tag:<12} runs={e['runs']} covered={e['covered']} bare={e['bare']} （{why}）")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     global CONF_ACTIONS, CONF_RENDER_ACTIONS
     ap = argparse.ArgumentParser(description="截图栈唯一入口")
@@ -208,6 +244,9 @@ def build_parser() -> argparse.ArgumentParser:
     cv.add_argument("--outdir", default="")
     cv.add_argument("--tag", default="")
     cv.set_defaults(func=cmd_cover)
+    hm = sub.add_parser("hits")
+    hm.add_argument("--min", type=int, default=20)
+    hm.set_defaults(func=cmd_hits)
     st = sub.add_parser("selftest")
     st.set_defaults(func=cmd_selftest)
     CONF_ACTIONS = [x for p in sub.choices.values() for x in p._actions]

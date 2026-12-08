@@ -115,5 +115,53 @@ class SpecRouting(unittest.TestCase):
         self.assertTrue(rows[0]["covered"] and rows[0]["tag"] == "test")
 
 
+class HitsSummary(unittest.TestCase):
+    """退役判据是「连续 covered + ≥2 资产」，这两条都必须能从台账算出来。"""
+
+    def _write(self, rows):
+        import json, os, tempfile
+        td = tempfile.mkdtemp()
+        p = os.path.join(td, "h.jsonl")
+        with open(p, "w", encoding="utf-8") as f:
+            for r in rows:
+                f.write(json.dumps(r) + "\n")
+        os.environ["RIGCHECK_SPEC_HITS"] = p
+        return p
+
+    def test_single_asset_x20_is_blocked(self):
+        import os
+        p = self._write([{"tag": "t", "covered": True, "source": "a.glb"}] * 30)
+        try:
+            s = S.hits_summary(20)
+        finally:
+            os.environ.pop("RIGCHECK_SPEC_HITS", None)
+            os.remove(p)
+        self.assertFalse(s["t"]["ready"], "同一资产刷 30 次也不算可退役")
+
+    def test_two_assets_x10_is_ready(self):
+        import os
+        rows = ([{"tag": "t", "covered": True, "source": "a.glb"}] * 10 +
+                [{"tag": "t", "covered": True, "source": "b.glb"}] * 10)
+        p = self._write(rows)
+        try:
+            s = S.hits_summary(20)
+        finally:
+            os.environ.pop("RIGCHECK_SPEC_HITS", None)
+            os.remove(p)
+        self.assertTrue(s["t"]["ready"], s)
+
+    def test_bare_breaks_nothing_but_counts(self):
+        import os
+        rows = ([{"tag": "t", "covered": True, "source": "a.glb"}] * 10 +
+                [{"tag": "t", "covered": False, "source": "c.glb"}] * 3)
+        p = self._write(rows)
+        try:
+            s = S.hits_summary(5)
+        finally:
+            os.environ.pop("RIGCHECK_SPEC_HITS", None)
+            os.remove(p)
+        self.assertEqual(s["t"]["bare"], 3)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
