@@ -31,6 +31,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
 import numpy as np  # noqa: E402
+from seam_index import seam_pairs_fast  # noqa: E402
 
 ensure_utf8_stdio()
 
@@ -38,12 +39,29 @@ HERE = Path(__file__).parent
 DIST = HERE.parent / "rigcheck-dist"
 
 
-def _tex(g) -> np.ndarray | None:
+def _tex(g, max_side: int = 0) -> np.ndarray | None:
+    """取 baseColorTexture 成 float 数组。max_side>0 时按 JPEG draft 直接低分辨率解码。
+
+    规模事实：8K JPEG 全解码 3.8s、峰值 float32 805MB；draft 到 2048 只需 0.23s。
+    **注意**：`draft()` 就地改 trimesh 共享的那张 PIL 图（不可逆），所以同一进程内
+    同一 GLB 不要先按 2048 读、再按原生读——第二次拿到的是 2048。
+    但降采样会改读数（8K 全 vs 2048：τ 1.31e-3→3.92e-3、一致率 .62→.55），
+    所以默认保持原生分辨率，只在显式 --max-tex 时降。
+    """
+    from PIL import Image as _Im
     mat = getattr(g.visual, "material", None)
     for attr in ("image", "baseColorTexture"):
         img = getattr(mat, attr, None) if mat is not None else None
-        if img is not None:
-            return np.asarray(img.convert("RGB"), dtype=np.float32) / 255.0
+        if img is None:
+            continue
+        if max_side and isinstance(img, _Im.Image) and max(img.size) > max_side:
+            try:
+                img.draft("RGB", (max_side, max_side))
+            except Exception:
+                pass
+            if max(img.size) > max_side:
+                img = img.resize((max_side, max_side), _Im.BILINEAR)
+        return np.asarray(img.convert("RGB"), dtype=np.float32) / 255.0
     return None
 
 
@@ -123,8 +141,10 @@ def score_pairs(pairs: np.ndarray, tex: np.ndarray, flip=(False, False)) -> np.n
     return np.linalg.norm(c1 - c2, axis=1).astype(np.float32)
 
 
-def probe(path: str, max_seams: int = 2000) -> dict:
+def probe(path: str, max_seams: int = 2000, max_tex: int = 0, timing: dict | None = None) -> dict:
+    import time as _t
     import trimesh
+    t0 = _t.time()
     sc = trimesh.load(path, process=False)
     geoms = list(sc.geometry.values()) if hasattr(sc, "geometry") else [sc]
     rng = np.random.default_rng(11)
@@ -132,12 +152,15 @@ def probe(path: str, max_seams: int = 2000) -> dict:
     for g in geoms:
         if getattr(g.visual, "uv", None) is None or len(g.faces) == 0:
             continue
-        tex = _tex(g)
+        t_tex = _t.time()
+        tex = _tex(g, max_tex)
         if tex is None:
             continue
         faces_n += len(g.faces)
         taus.append(texture_tau(tex))
-        pairs = seam_pairs(g.vertices, g.faces, np.asarray(g.visual.uv), max_seams, rng)
+        tex_bytes = int(tex.nbytes)
+        t_enum = _t.time()
+        pairs = seam_pairs_fast(g.vertices, g.faces, np.asarray(g.visual.uv), max_seams, rng)
         best = None
         for flip in ((False, False), (True, False), (False, True), (True, True)):
             sc_ = score_pairs(pairs, tex, flip)
@@ -146,6 +169,12 @@ def probe(path: str, max_seams: int = 2000) -> dict:
         if best:
             alls.append(best[0])
             flips.append(best[1])
+        if timing is not None:
+            timing["decode_ms"] = timing.get("decode_ms", 0) + (_t.time() - t_tex) * 1000
+            timing["enum_ms"] = timing.get("enum_ms", 0) + (_t.time() - t_enum) * 1000
+            timing["tex_mb"] = max(timing.get("tex_mb", 0), tex_bytes / 1e6)
+    if timing is not None:
+        timing["total_ms"] = (_t.time() - t0) * 1000
     s = np.concatenate(alls) if alls else np.zeros(0, dtype=np.float32)
     if s.size == 0:
         return {"path": path, "seams": 0}
@@ -162,11 +191,27 @@ def probe(path: str, max_seams: int = 2000) -> dict:
     }
 
 
+def _work(args: tuple) -> dict:
+    path, max_seams, max_tex, want_timing = args
+    tm = {} if want_timing else None
+    try:
+        r = probe(path, max_seams, max_tex, tm)
+        if tm:
+            r["timing"] = tm
+        return r
+    except Exception as e:               # 单件失败不拖垮全表
+        return {"path": path, "error": f"{type(e).__name__}: {e}"}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("glb", nargs="?")
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--max-seams", type=int, default=2000)
+    ap.add_argument("--max-tex", type=int, default=0,
+                    help="贴图工作分辨率上限（0=原生）。8K 全解码 3.8s/805MB，draft 到 2048 为 0.23s，但读数会漂")
+    ap.add_argument("--jobs", type=int, default=1, help="并行进程数；每进程峰值≈贴图 float 字节数，8K 原生约 0.8GB")
+    ap.add_argument("--timing", action="store_true")
     ap.add_argument("--json-out")
     a = ap.parse_args()
 
@@ -177,12 +222,13 @@ def main() -> int:
     else:
         ap.error("给一个 .glb 或 --all")
 
-    rows = []
-    for p in paths:
-        try:
-            rows.append(probe(p, a.max_seams))
-        except Exception as e:               # 单件失败不拖垮全表
-            rows.append({"path": p, "error": f"{type(e).__name__}: {e}"})
+    tasks = [(p, a.max_seams, a.max_tex, a.timing) for p in paths]
+    if a.jobs > 1:
+        from concurrent.futures import ProcessPoolExecutor
+        with ProcessPoolExecutor(max_workers=a.jobs) as ex:
+            rows = list(ex.map(_work, tasks))
+    else:
+        rows = [_work(t) for t in tasks]
     if a.json_out:
         Path(a.json_out).parent.mkdir(parents=True, exist_ok=True)
         Path(a.json_out).write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -196,6 +242,13 @@ def main() -> int:
         print(f"  {name[:50]:<50} {r.get('faces',0):>7} {r.get('seams',0):>6}  "
               f"{r.get('median',0):.3f}  {r.get('mad',0):.4f} {r.get('p95',0):.3f} {r.get('z3',0):>4}  "
               f"{r.get('tau',0)*1000:7.2f}  {r.get('agree',0):5.2f}  {'/'.join(r.get('flip',['-']))}")
+    if a.timing:
+        tot = [r for r in rows if "timing" in r]
+        if tot:
+            print("\n耗时(ms)："
+                  + "；".join(f"{Path(r['path']).stem[:14]} 总{r['timing']['total_ms']:.0f}"
+                              f"(解{r['timing'].get('decode_ms',0):.0f}/缝{r['timing'].get('enum_ms',0):.0f}"
+                              f"/贴图{r['timing'].get('tex_mb',0):.0f}MB)" for r in tot))
     print("\n读法：median 是「多数缝两侧的颜色差」；z>3 是被稳健零分布判为异常尖峰的缝数。")
     print("      一致率<0.5 的资产，UV↔贴图映射可疑（先查贴图/UV，别拿它的 z 当结论）。")
     return 0
