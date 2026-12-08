@@ -237,7 +237,7 @@ def render_token(argv) -> str:
     return ""                   # 只有「确实没有路径信息」（旧行/干查）才给空
 
 
-CURRENT_EPOCH = "e1"      # 影响渲染语义/判据语义的变更提交里必须改这个值（见 record_hit docstring）
+CURRENT_EPOCH = "e2"      # 影响渲染语义/判据语义的变更提交里必须改这个值（见 record_hit docstring）
 EPOCH_NOTE = ("e1 = spec 接管期（无 grid、无 sidecar）；sheet.py spec 模式接上后开 e2")
 
 

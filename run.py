@@ -1523,7 +1523,7 @@ def cmd_shots(a) -> int:
     if mode == "cel" and getattr(a, "fast", False):
         _die("模式冲突：--fast（灰模）与 --cel（cel 预览）二选一")
     outdir = Path(a.outdir) if a.outdir else paths.asset_root(
-        f"{p.stem}-cel" if mode == "cel" else p.stem)
+        f"shots_cel_{p.stem}" if mode == "cel" else p.stem)
     import shot as _S0
     outdir = Path(_S0.resolve_outdir(outdir)) if a.outdir else outdir   # 与引擎同口径（仓库根）
     outdir.mkdir(parents=True, exist_ok=True)
@@ -1552,7 +1552,7 @@ def cmd_shots(a) -> int:
         print("SPEC_NO_GRID 当前 spec 路径不产出 grid（由 sheet.py spec 模式提供），"
               "勿因此退回 legacy")
     else:
-        r = run_blender(_script("shot_turnaround"), argv, keep=None)
+        r = run_blender(_script("shot_turnaround"), argv, keep=["POSE_MODE", "[WARN]", "ENV_HASH"])
         _by = _S.render_token([str(_script("shot_turnaround"))] + argv)   # 由实际命令反推
     try:                                    # 退役读数：这次活是谁执行、有没有 spec 接管
         _hit = _S.record_hit(p, mode=mode, outdir=str(outdir), tag="cmd_shots",

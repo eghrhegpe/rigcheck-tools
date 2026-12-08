@@ -60,6 +60,19 @@ def main():
             bpy.ops.import_scene.gltf(filepath=os.path.abspath(a.glb))
         else:
             bpy.ops.wm.obj_import(filepath=os.path.abspath(a.obj))
+    active_anim = []
+    for ob in bpy.data.objects:
+        if ob.type != "ARMATURE" or not ob.animation_data:
+            continue
+        ad = ob.animation_data
+        if ad.action:
+            active_anim.append(f"{ob.name}:{ad.action.name}")
+        for tr in ad.nla_tracks:
+            if tr.mute:
+                continue
+            for st in tr.strips:
+                if st.action:
+                    active_anim.append(f"{ob.name}:nla/{tr.name}/{st.action.name}")
     if a.pose_mode == "rest":
         # 只在本渲染进程切 REST；不 save_mainfile，源件零改动。
         # 动画资产的 walk/idle 中间态不应被当成形状基线。
@@ -67,10 +80,16 @@ def main():
             if ob.type == "ARMATURE":
                 if ob.animation_data:
                     ob.animation_data.action = None
+                    for tr in ob.animation_data.nla_tracks:
+                        tr.mute = True
                 ob.data.pose_position = "REST"
         print("POSE_MODE rest（骨架 REST；动作预览请用 as-saved）")
     else:
         print("POSE_MODE as-saved")
+        if active_anim:
+            print("[WARN] RENDERING_WITH_ACTIVE_ACTION " + ", ".join(active_anim[:3])
+                  + "；几何验收 C2/C3/C5 可能被动作中间态干扰，建议 --pose-mode rest")
+
     meshes = [ob for ob in bpy.data.objects if ob.type == "MESH" and len(ob.data.polygons)]
     if not meshes:
         print("NO_MESH")

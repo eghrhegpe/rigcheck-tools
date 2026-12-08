@@ -139,6 +139,7 @@ class HitsSummary(unittest.TestCase):
         return [{"tag": tag, "covered": True, "source": src, "grid_emitted": grid,
                  "rendered_by": by, "spec_hit": True,
                  "views_expect": 4, "views_emitted": 4, "phase": "post-switch",
+                 "epoch": S.CURRENT_EPOCH,
                  "ts": "2026-12-0%dT10:00:00" % (1 + day)} for _ in range(n)]
 
     def test_single_asset_x30_is_blocked(self):
