@@ -151,10 +151,25 @@ class HitsSummary(unittest.TestCase):
         self.assertTrue(e["ready"], e["reasons"])
         self.assertGreaterEqual(e["span_days"], 7)
 
-    def test_unknown_grid_rows_do_not_count(self):
+    def test_missing_grid_counts_covered_not_full(self):
+        """A 方案：缺 grid 的行**算 covered**（counter 不停摆），但不进 full，靠比例拦。"""
         e = self._run(self._rows(10, "a.glb") + self._rows(10, "b.glb", grid=None), min_days=0)
-        self.assertEqual(e["valid"], 10, "缺 grid_emitted 的行不能算全功能覆盖")
+        self.assertEqual(e["covered"], 20, "缺 grid 也要计入 covered，否则 spec 路径永远攒不动")
+        self.assertEqual(e["full"], 10)
+        self.assertFalse(e["ready"], "grid 比例 50% < 90%，必须拦")
+        self.assertTrue(any("全功能(grid)" in r for r in e["reasons"]), e["reasons"])
+
+    def test_spec_path_without_grid_grows_covered_but_never_ready(self):
+        """spec 路径不出 grid 时的真实形态：covered 涨到 30，full 只有 10，判据仍 BLOCKED。"""
+        e = self._run(self._rows(10, "a.glb", day=0) + self._rows(20, "b.glb", day=7, grid=False))
+        self.assertEqual(e["covered"], 30)
+        self.assertEqual(e["full"], 10)
         self.assertFalse(e["ready"])
+
+    def test_span_is_na_before_two_samples(self):
+        e = self._run(self._rows(1, "a.glb"))
+        self.assertIsNone(e["span_days"], "covered<2 时跨度是 N/A，不是 0.0d")
+        self.assertTrue(any("N/A" in r for r in e["reasons"]), e["reasons"])
 
     def test_same_day_burst_is_blocked(self):
         e = self._run(self._rows(10, "a.glb", day=0) + self._rows(10, "b.glb", day=0), min_days=7)

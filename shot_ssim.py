@@ -68,6 +68,11 @@ def strict_diff(a: np.ndarray, b: np.ndarray, tol: float = 8 / 255.0,
                 aa_max: float = 26 / 255.0) -> dict:
     """独立于 SSIM 的硬门禁：**排除抗锯齿后**还剩多少真差异。
 
+    参数性质（重要）：`aa_max=26/255` 是**经验值**，来自丛雨/莲两套灰模的实测上限
+    （真实对拍最大 21/255）。AA 的中间值幅度随边缘对比度变化——深色/高对比材质可能
+    把真实 AA 顶到 26 以上（误判 hard），低对比资产又可能让真差异躲进 26 以内（漏判）。
+    换材质类别（色卡/高光/贴图资产）时必须复测这组参数，不能当通用常数搬走。
+
     为什么不能只靠 SSIM：SSIM 是区域结构相似度，整体轮廓一致时对「孤立的一两个像素变了」
     几乎不敏感——那正是内容真的变了的信号。这里把「紧贴强边缘」的差异判为 AA（渲染器的
     亚像素采样），其余任何差异都算**硬差异**，必须为 0 才放行。
@@ -98,6 +103,51 @@ def strict_diff(a: np.ndarray, b: np.ndarray, tol: float = 8 / 255.0,
             "gate": "pass" if not kept.any() else "fail"}
 
 
+def _mad(a, b):
+    return float(np.abs(a - b).mean())
+
+
+def best_shift(a: np.ndarray, b: np.ndarray, r: int = 3, gain: float = 3.0) -> dict:
+    """整体位移检测：小范围平移搜索，**最佳平移非零即 FAIL**。
+
+    为什么需要这把尺：逐像素 + AA 分类的判据对「整图错位」不是确定性的——2px 平移里
+    大部分差异点贴着边缘、幅度又在 AA 上限内，会被 AA 吃掉，只剩几十个点靠 hard>0
+    兜住。1px 平移更极端：可能一个 hard 都不剩。平移搜索不看像素分类，只问「换个
+    位置是不是更像」，对 1px/2px 位移是确定性的。
+
+    判据：最优位移 (dx,dy) 非零，且误差降到不含位移时的 1/gain 以下才算真位移
+    （只在边缘附近抬一下不算），避免对称图形把噪声当位移。
+    """
+    if a.shape != b.shape:
+        return {"shift": None, "gate": "n/a"}
+    H, W = a.shape[:2]
+    if max(H, W) > 512:                               # 降采样只为找位移，不做像素判据
+        k = int(np.ceil(max(H, W) / 512))
+        a = a[::k, ::k]
+        b = b[::k, ::k]
+        H, W = a.shape[:2]
+    e0 = _mad(a, b)
+    best = (0, 0, e0)
+    for dy in range(-r, r + 1):
+        for dx in range(-r, r + 1):
+            if not (dx or dy):
+                continue
+            ya0, ya1 = max(0, dy), min(H, H + dy)
+            yb0, yb1 = max(0, -dy), min(H, H - dy)
+            xa0, xa1 = max(0, dx), min(W, W + dx)
+            xb0, xb1 = max(0, -dx), min(W, W - dx)
+            if ya1 <= ya0 or xa1 <= xa0:
+                continue
+            e = _mad(a[ya0:ya1, xa0:xa1], b[yb0:yb1, xb0:xb1])
+            if e < best[2]:
+                best = (dx, dy, e)
+    shifted = bool(best[0] or best[1])
+    real = shifted and e0 > 0 and best[2] * gain < e0
+    return {"shift": [int(best[0]), int(best[1])],
+            "shift_err": round(best[2], 5), "shift_err0": round(e0, 5),
+            "gate": "fail" if real else "pass"}
+
+
 def compare(ref: Path, cand: Path) -> dict:
     a, b = load(ref), load(cand)
     if a.shape != b.shape:
@@ -121,6 +171,7 @@ def compare(ref: Path, cand: Path) -> dict:
         "ssim": round(ssim(a, b), 5),
         "mae": round(float(np.abs(a - b).mean()), 5),
         **strict_diff(a, b),
+        **best_shift(a, b),
     }
 
 

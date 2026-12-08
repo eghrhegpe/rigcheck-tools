@@ -191,13 +191,21 @@ def cmd_cover(a) -> int:
 
 
 def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
-                 require_grid: bool = True) -> dict:
-    """退役判据（2026-12-08 评审后收紧）：次数够、资产够**且每个资产各自够**、跨度够、且都是全功能跑。
+                 grid_ratio: float = 0.9) -> dict:
+    """退役判据（2026-12-08 评审后定稿，A 方案）：**covered 涨、full 单独统计**，避免死锁。
 
-    三个结构性漏洞，各有一条断言挡着：
-    - 「19 次 A + 1 次 B」→ `min_each`（每资产下限），不是只数资产个数；
-    - 「引擎没出 grid 也算 covered」→ `require_grid`（`grid_emitted` 为真才计数，缺字段=未知，不计）；
-    - 「20 次集中在一小时内」→ `min_days`（首个与最后一个 covered 的日历跨度）。
+    原式把 `valid` 定义成「covered 且出了 grid」，而 spec 引擎当前**不出 grid**（要等
+    sheet.py spec 模式接上）——那样 spec 路径的 covered 永远进不了 valid，只有 legacy
+    能产生 valid，而 valid≥20 又是退役 legacy 的前提，就成了「先得用 legacy 攒够次数
+    才能退役 legacy」的循环。实测自检那一行 `valid=1` 也确实来自 legacy（cmd_shots →
+    shot_turnaround，grid 是它产出的），不能当 spec 接管的证据。
+
+    现口径：
+    - `covered`（按 tag/资产/跨度统计）= 有 spec 接管且路径正确，**不含** grid 要求；
+    - `full` = covered 且 `grid_emitted=true`，单独成列；
+    - 退役要求 covered 四项达标 **且** `full/covered ≥ grid_ratio`（默认 90%）。
+      spec 路径不出 grid 会让这个比例一直起不来 → 判据仍然拦着，但台账不再停摆，
+      缺口在 `reasons` 里显式报出来（不是靠 `valid` 一直是 0 让所有人猜）。
     """
     path = Path(os.environ.get("RIGCHECK_SPEC_HITS") or (HERE / "reports" / "shot_spec_hits.jsonl"))
     rows = []
@@ -211,60 +219,74 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
     by = {}
     for r in rows:
         tag = r.get("tag") or "-"
-        e = by.setdefault(tag, {"runs": 0, "covered": 0, "bare": 0,
-                                "valid": 0, "unknown_grid": 0, "per_asset": {},
+        e = by.setdefault(tag, {"runs": 0, "covered": 0, "bare": 0, "full": 0,
+                                "grid_unknown": 0, "per_asset": {}, "per_asset_full": {},
                                 "first": None, "last": None})
         e["runs"] += 1
         if not r.get("covered"):
             e["bare"] += 1
             continue
         e["covered"] += 1
-        if require_grid and r.get("grid_emitted") is not True:
-            e["unknown_grid"] += 1
-            continue
-        e["valid"] += 1
         src = str(r.get("source", ""))
         e["per_asset"][src] = e["per_asset"].get(src, 0) + 1
+        if r.get("grid_emitted") is True:
+            e["full"] += 1
+            e["per_asset_full"][src] = e["per_asset_full"].get(src, 0) + 1
+        else:
+            e["grid_unknown"] += 1                # 未出 grid / 旧行无字段，都算「没证据」
         ts = str(r.get("ts") or "")
         if ts:
             e["first"] = min(e["first"] or ts, ts)
             e["last"] = max(e["last"] or ts, ts)
     out = {}
     for tag, e in by.items():
-        span = 0.0
-        if e["first"] and e["last"]:
+        span, span_status = None, "N/A"
+        if e["covered"] >= 2 and e["first"] and e["last"]:
             from datetime import datetime as _dt
             try:
                 span = (_dt.fromisoformat(e["last"]) - _dt.fromisoformat(e["first"])).total_seconds() / 86400
+                span_status = "ok"
             except ValueError:
-                span = 0.0
+                span, span_status = None, "bad_ts"
         assets = len(e["per_asset"])
         thin = [k for k, v in e["per_asset"].items() if v < min_each]
+        ratio = (e["full"] / e["covered"]) if e["covered"] else 0.0
         reasons = []
-        if e["valid"] < min_runs:
-            reasons.append("全功能 covered %d/%d" % (e["valid"], min_runs))
+        if e["covered"] < min_runs:
+            reasons.append("covered %d/%d" % (e["covered"], min_runs))
         if assets < 2:
             reasons.append("资产 %d/2" % assets)
         if thin:
             reasons.append("单资产不足 %d 次：%d 个（%s）"
                            % (min_each, len(thin), ", ".join(os.path.basename(k) for k in thin[:3])))
-        if span < min_days:
+        if e["covered"] < 2:
+            reasons.append("跨度 N/A（covered<2，不可判定——不是「不稳定」）")
+        elif span_status != "ok":
+            reasons.append("跨度不可算（时间戳解析失败）")
+        elif span < min_days:
             reasons.append("跨度 %.1f 天 < %d 天" % (span, min_days))
-        if e["unknown_grid"]:
-            reasons.append("grid 未知 %d 行（不算数）" % e["unknown_grid"])
+        if e["covered"] and ratio < grid_ratio:
+            reasons.append("全功能(grid) %d/%d=%.0f%% < %.0f%%（缺 grid = 引擎件集不完整：spec 路径尚未产出）"
+                           % (e["full"], e["covered"], ratio * 100, grid_ratio * 100))
         out[tag] = {"runs": e["runs"], "covered": e["covered"], "bare": e["bare"],
-                    "valid": e["valid"], "assets": assets, "per_asset": e["per_asset"],
-                    "span_days": round(span, 1), "ready": not reasons, "reasons": reasons}
+                    "full": e["full"], "grid_unknown": e["grid_unknown"],
+                    "grid_ratio": round(ratio, 3), "assets": assets,
+                    "per_asset": e["per_asset"], "per_asset_full": e["per_asset_full"],
+                    "span_days": None if span is None else round(span, 1),
+                    "span_status": span_status,
+                    "ready": not reasons, "reasons": reasons}
     return out
 
 
 def cmd_hits(a) -> int:
-    for tag, e in hits_summary(a.min, a.min_each, a.min_days).items():
+    for tag, e in hits_summary(a.min, a.min_each, a.min_days, a.grid_ratio).items():
         state = "READY" if e["ready"] else "BLOCKED"
-        print(f"{state:<8}{tag:<12} runs={e['runs']} covered={e['covered']} valid={e['valid']} "
-              f"bare={e['bare']} 资产={e['assets']} 跨度={e['span_days']}d")
+        span = "N/A" if e["span_days"] is None else "%.1fd" % e["span_days"]
+        print(f"{state:<8}{tag:<12} runs={e['runs']} covered={e['covered']} "
+              f"full={e['full']}({e['grid_ratio']:.0%}) bare={e['bare']} "
+              f"资产={e['assets']} 跨度={span}")
         for src, n in sorted(e["per_asset"].items()):
-            print(f"         · {os.path.basename(src)}: {n}")
+            print(f"         · {os.path.basename(src)}: {n}（全功能 {e['per_asset_full'].get(src, 0)}）")
         for why in e["reasons"]:
             print(f"         ! {why}")
     return 0
@@ -294,6 +316,8 @@ def build_parser() -> argparse.ArgumentParser:
     hm.add_argument("--min", type=int, default=20)
     hm.add_argument("--min-each", type=int, default=5, help="每个资产各自的下限")
     hm.add_argument("--min-days", type=int, default=7, help="首末 covered 的日历跨度下限")
+    hm.add_argument("--grid-ratio", type=float, default=0.9,
+                    help="全功能(grid)跑占比下限：spec 路径没出 grid 时这一项会一直拦着")
     hm.set_defaults(func=cmd_hits)
     st = sub.add_parser("selftest")
     st.set_defaults(func=cmd_selftest)

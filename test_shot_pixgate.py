@@ -54,6 +54,21 @@ def test_flat_region_small_change_is_fail():
     assert r["gate"] == "fail", r
 
 
+def test_shift_one_px_is_caught_deterministically():
+    """1px 平移：逐像素判据可能一个 hard 都剩不下，平移搜索必须抓到。"""
+    a = _img()
+    for k in (1, 2, 3):
+        r = SS.best_shift(a, np.roll(a, k, axis=1), r=3)
+        assert r["gate"] == "fail", (k, r)
+        assert abs(r["shift"][0]) == k and r["shift"][1] == 0, (k, r)
+
+
+def test_no_shift_on_identical():
+    a = _img()
+    r = SS.best_shift(a, a.copy(), r=3)
+    assert r["shift"] == [0, 0] and r["gate"] == "pass", r
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     fail = []
