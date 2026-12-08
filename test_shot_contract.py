@@ -352,5 +352,50 @@ class HitsAudit(unittest.TestCase):
         self.assertEqual(r.returncode, 0, (r.stdout or "")[-500:])
 
 
+class AssetTable(unittest.TestCase):
+    """assets/audit 两个 verb 是入口税的一部分：少一条命令，就少一处靠人记的地方。"""
+
+    def test_verbs_registered(self):
+        ap = S.build_parser()
+        subs = ap._subparsers._group_actions[0].choices
+        self.assertIn("assets", subs)
+        self.assertIn("audit", subs)
+
+    def test_asset_rows_reads_envelope_and_not_copy(self):
+        import json, tempfile
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td) / "a"; d.mkdir()
+            (d / "shot_manifest.json").write_text(json.dumps({
+                "views": {"front": "x", "left": "x", "right": "x", "back": "x"},
+                "evidence_status": "verified", "qa_verdict": "pass",
+                "generated": "t"}), encoding="utf-8")
+            (d / "contact_index.json").write_text(json.dumps({
+                "schema": "contact_index/v2", "info": {"selfcheck": "/x/sc.json"}}),
+                encoding="utf-8")
+            (d / "pose_sidecar.json").write_text("{}", encoding="utf-8")
+            rows = S.asset_rows(td)
+            self.assertEqual(len(rows), 1)
+            r = rows[0]
+            self.assertEqual((r["asset"], r["views"], r["evidence_status"], r["qa_verdict"]),
+                             ("a", 4, "verified", "pass"))
+            self.assertTrue(r["sidecar"] and r["card"] == "contact_index/v2")
+
+    def test_asset_rows_marks_missing_sidecar(self):
+        import json, tempfile
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td) / "b"; d.mkdir()
+            (d / "shot_manifest.json").write_text(json.dumps({"status": "partial"}), encoding="utf-8")
+            r = S.asset_rows(td)[0]
+            self.assertFalse(r["sidecar"])
+            # 旧清单没有 evidence_status 时回退读 status，不能显示成 missing
+            self.assertEqual(r["evidence_status"], "partial")
+
+    def test_cmd_assets_empty_root_returns_2(self):
+        import argparse, tempfile
+        with tempfile.TemporaryDirectory() as td:
+            rc = S.cmd_assets(argparse.Namespace(root=td, json=""))
+            self.assertEqual(rc, 2)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

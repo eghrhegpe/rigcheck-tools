@@ -2,7 +2,9 @@
 """shot.py — 截图栈唯一入口（T6 vertical slice）
 
     python3 _rigcheck/shot.py list  [--asset 子串]
+    python3 _rigcheck/shot.py assets [--root reports/shots] [--json out.json]
     python3 _rigcheck/shot.py render --asset 子串 [--spec name] [--size 512] [--only front]
+    python3 _rigcheck/shot.py audit [目录 | --root reports/shots] [--json out.json]
     python3 _rigcheck/shot.py selftest
 
 入口税归零的机械断言：`--asset` 是唯一必填；`--spec` 永远可选（默认 None）。
@@ -555,6 +557,94 @@ def _gap_line(e, a) -> str:
     return " · ".join(parts)
 
 
+def _load_json(p) -> dict:
+    try:
+        d = json.loads(Path(p).read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def asset_rows(root) -> list[dict]:
+    """盘点生产目录：一件一行，只读 manifest/contact/sidecar 摘要，不重算几何。
+
+    `list` 只看 spec（还没渲的图），这里看**已落盘的图**——两者互补：
+    想知道某件渲没渲、信封齐不齐、QA 过没过，看这张表，不用开 JSON。
+    """
+    root = Path(root)
+    if not root.is_dir():
+        return []
+    rows = []
+    for d in sorted(root.iterdir()):
+        if not d.is_dir() or d.is_symlink():
+            continue
+        sm = _load_json(d / "shot_manifest.json")
+        ci = _load_json(d / "contact_index.json")
+        rows.append({
+            "asset": d.name,
+            "views": len(sm.get("views") or {}),
+            "view_order": sm.get("view_order") or [],
+            "evidence_status": sm.get("evidence_status") or sm.get("status") or "missing",
+            "qa_verdict": sm.get("qa_verdict") or "-",
+            "sidecar": (d / "pose_sidecar.json").exists(),
+            "card": ci.get("schema") or "-",
+            "generated": sm.get("generated") or "-",
+        })
+    return rows
+
+
+def _reports_path(root: str) -> Path:
+    """相对路径按 `_rigcheck/` 解析（reports 就住在这里），绝对路径原样。"""
+    p = Path(root)
+    return p if p.is_absolute() else (HERE / p)
+
+
+def _disp_w(s) -> int:
+    """显示宽度：中文/全角算 2 列，否则 1。只用于表格对齐。"""
+    import unicodedata
+    return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in str(s))
+
+
+def _pad(s, n: int) -> str:
+    return str(s) + " " * max(0, n - _disp_w(s))
+
+
+def cmd_assets(a) -> int:
+    root = _reports_path(a.root) if a.root else (HERE / "reports" / "shots")
+    rows = asset_rows(root)
+    if not rows:
+        print(f"没有资产目录：{root}")
+        return 2
+    if a.json:
+        Path(a.json).write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(_pad("资产", 34) + _pad("视图", 7) + _pad("信封", 10) + _pad("QA", 7)
+          + _pad("sidecar", 9) + _pad("卡版本", 18) + "生成")
+    for r in rows:
+        print(_pad(r["asset"], 34) + _pad(f"{r['views']}/4", 7)
+              + _pad(r["evidence_status"], 10) + _pad(r["qa_verdict"], 7)
+              + _pad("有" if r["sidecar"] else "缺", 9)
+              + _pad(r["card"], 18) + r["generated"])
+    miss = [r["asset"] for r in rows if not r["sidecar"]]
+    print(f"\n合计 {len(rows)} 件｜sidecar 缺 {len(miss)} 件"
+          + (f"：{', '.join(miss)}" if miss else ""))
+    return 0
+
+
+def cmd_audit(a) -> int:
+    """薄封装 shot_audit：消掉「同一个审计要记两条命令」的入口税。"""
+    import shot_audit
+    argv = []
+    if a.root:
+        argv += ["--root", str(_reports_path(a.root))]
+    elif a.target:
+        argv.append(str(_reports_path(a.target)))
+    else:
+        argv += ["--root", str(HERE / "reports" / "shots")]
+    if a.json:
+        argv += ["--json", a.json]
+    return shot_audit.main(argv)
+
+
 def cmd_hits(a) -> int:
     for tag, e in hits_summary(a.min, a.min_each, a.min_days, a.evidence_ratio,
                                a.min_active_days, a.allow_cross_epoch).items():
@@ -605,6 +695,15 @@ def build_parser() -> argparse.ArgumentParser:
     hm.add_argument("--evidence-ratio", "--grid-ratio", dest="evidence_ratio", type=float, default=0.9,
                     help="全功能(evidence)占比下限（sidecar 证据；--grid-ratio 为旧别名）")
     hm.set_defaults(func=cmd_hits)
+    as_ = sub.add_parser("assets", help="盘点已落盘的生产资产：视图/信封/QA/sidecar/卡版本")
+    as_.add_argument("--root", default="", help="默认 _rigcheck/reports/shots")
+    as_.add_argument("--json", default="", help="机读落盘")
+    as_.set_defaults(func=cmd_assets)
+    au = sub.add_parser("audit", help="审计：单目录 / --root 全树（转发 shot_audit）")
+    au.add_argument("target", nargs="?", default="")
+    au.add_argument("--root", default="")
+    au.add_argument("--json", default="")
+    au.set_defaults(func=cmd_audit)
     st = sub.add_parser("selftest")
     st.set_defaults(func=cmd_selftest)
     CONF_ACTIONS = [x for p in sub.choices.values() for x in p._actions]
