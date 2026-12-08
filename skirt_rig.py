@@ -225,8 +225,11 @@ def main() -> int:
     arm = max((x for x in bpy.data.objects if x.type == "ARMATURE"), key=lambda a: len(a.data.bones))
     parts = [x for x in bpy.data.objects if x.type == "MESH" and x.name.split(".")[0] == part_name]
     if not parts:
-        print(f"SKIRT FAIL 找不到件 {part_name}")
-        return 2
+        # 缺件不是错误：没有裙件的资产（unicorn）不该整条链 FAIL。
+        # 行为变更：FAIL → SKIP（权重原样透传），需在 ADR 记账。
+        print(f"SKIRT SKIP 找不到件 {part_name}（本资产无裙件：不建裙骨，权重原样透传）")
+        bpy.ops.wm.save_as_mainfile(filepath=str(out))
+        return 0
     allv = np.concatenate([np.array([(x.matrix_world @ v.co)[:] for x in bpy.data.objects
                                      if x.type == "MESH" for v in x.data.vertices])])
     z0, z1 = allv[:, 2].min(), allv[:, 2].max()

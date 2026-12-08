@@ -33,13 +33,15 @@ def _rows(path):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--manifest", default="")
+    ap.add_argument("--manifest-legacy", action="store_true",
+                    help="兼容旧报告：拿 A/B 缓存当基线（不得作为切换依据）")
     ap.add_argument("--crosscheck", action="store_true",
                     help="跨尺交叉验证：只比排序方向与探针集，不认绝对值")
     ap.add_argument("--chain-breadth", default="narrow",
                     help="整链实际用的档（默认 narrow；交叉验证只比这一档的同料读数）")
     ap.add_argument("--baseline", nargs="+", default=[],
                     help="同口径漂移：基线闸门 JSON（与 --chain 同一把尺，只比 p99.9/尖刺）")
-    ap.add_argument("--chain", required=True, nargs="+")
+    ap.add_argument("--chain", nargs="+", default=[])
     ap.add_argument("--tol-p999", type=float, default=0.10)
     ap.add_argument("--tol-spike", type=float, default=0.001)
     ap.add_argument("--tol-follow", type=float, default=0.15)
@@ -55,13 +57,14 @@ def main():
         return stem.rsplit("_", 1)[-1]
 
     if a.crosscheck:
-        # 双尺交叉验证：绝对值不可比（尺差是变数，见 ADR §二十.6），
-        # 只核两件事 —— ① 探针集是否同一套 ② 方向/量级是否一致（差 >0.15 或比 <0.9 标低置信）
+        # 双尺交叉验证：绝对不可比（尺差是变数，ADR §二十.6），只核三件事：
+        # ① 探针集是否同一套 ② 清单声明的档 vs 链实际档 ③ 同料读数方向/量级
         man = {}
         for f in Path(a.manifest).glob("breadth_*.json"):
             for r in json.loads(f.read_text()).get("rows", []):
                 man[(asset_of_breadth(f.name), r.get("part"))] = r
-        agree, low, incomp = [], [], []
+        agree, agree_fb, low, low_fb, incomp = [], [], [], [], []
+        fb_modes = ("narrow", "pending", "role")   # 链上 fallback 的三种写法
         for f in a.chain:
             asset = asset_of_gate(f)
             for row in _rows(f):
@@ -69,8 +72,19 @@ def main():
                 m = man.get((asset, nm))
                 if not m:
                     continue
-                b = a.chain_breadth
-                c = (m.get("readings") or {}).get(b) or {}
+                declared = m.get("breadth")
+                chain_b = row.get("breadth") or a.chain_breadth
+                fb = declared in (None, "pending") and chain_b in fb_modes
+                if fb:
+                    eff = "narrow"                     # pending 件在链上就是窄基底
+                elif declared in ("narrow", "broad", "legacy") and not m.get("suspect_rigid"):
+                    eff = declared
+                    if chain_b != declared:
+                        low.append((asset, nm, declared, chain_b, None, None))
+                        continue
+                else:
+                    continue
+                c = (m.get("readings") or {}).get(eff) or {}
                 if c.get("p999") is None or row.get("p999") is None:
                     continue
                 pa, pg = c.get("probe_bones"), row.get("probe_bones")
@@ -79,18 +93,25 @@ def main():
                     continue
                 prv, nxt = c["p999"], row["p999"]
                 d = nxt - prv
-                if abs(d) <= 0.15 and 0.90 <= (nxt / prv if prv else 0) <= 1.10:
-                    agree.append((asset, nm, b, prv, nxt, d))
-                else:
-                    low.append((asset, nm, b, prv, nxt, d, m.get("breadth")))
+                ok = abs(d) <= 0.15 and 0.90 <= (nxt / prv if prv else 0) <= 1.10
+                rec = (asset, nm, eff, prv, nxt, d)
+                (agree_fb if fb else agree).append(rec) if ok else (low_fb if fb else low).append(rec)
         for x in agree:
-            print(f"AGREE  {x[1]:16} [{x[2]}] A/B {x[3]:.3f} / 链 {x[4]:.3f} （Δ{x[5]:+.3f}）")
+            print(f"AGREE         {x[1]:16} [{x[2]}] A/B {x[3]:.3f} / 链 {x[4]:.3f} （Δ{x[5]:+.3f}）")
+        for x in agree_fb:
+            print(f"AGREE_FALLBACK{x[1]:15} A/B {x[3]:.3f} / 链 {x[4]:.3f} （Δ{x[5]:+.3f}）")
         for x in low:
-            print(f"LOW_CONF {x[1]:14} [{x[2]}] A/B {x[3]:.3f} / 链 {x[4]:.3f} "
-                  f"（Δ{x[5]:+.3f}，A/B赢档={x[6]}）")
+            if x[4] is None:
+                print(f"LOW_CONF      {x[1]:15} 档不同：清单={x[2]} / 链={x[3]}")
+            else:
+                print(f"LOW_CONF      {x[1]:15} [{x[2]}] A/B {x[3]:.3f} / 链 {x[4]:.3f} （Δ{x[5]:+.3f}）")
+        for x in low_fb:
+            print(f"LOW_CONF_FB   {x[1]:16} A/B {x[3]:.3f} / 链 {x[4]:.3f} （Δ{x[5]:+.3f}）")
         for x in incomp:
-            print(f"INCOMPARABLE {x[1]:12} {x[2]}")
-        print(f"CROSSCHECK agree={len(agree)} low_conf={len(low)} incomparable={len(incomp)}")
+            print(f"INCOMPARABLE  {x[1]:12} {x[2]}")
+        print(f"CROSSCHECK agree={len(agree)} agree_fallback={len(agree_fb)} "
+              f"low_conf={len(low)} low_conf_fallback={len(low_fb)} incomparable={len(incomp)} "
+              f"（pending 件走 AGREE_FALLBACK；臂骨件 LOW_CONF_FB 属预期，见 ADR §二十.6）")
         return 0
 
     if a.baseline:
@@ -128,6 +149,11 @@ def main():
         print(f"CACHE_DRIFT(same-meter) drifted={len(drift)} comparable={n} "
               f"incomparable={len(incomparable)} burst={a.burst} verdict={ver}")
         return 0
+
+    if not a.manifest_legacy:
+        print("× cache_drift 必须显式指定比较模式：--baseline（同尺）或 --crosscheck（跨尺方向）\n"
+              "  同尺才是漂移告警；跨尺只能验方向。旧行为请显式加 --manifest-legacy。", file=sys.stderr)
+        return 2
 
     man = {}
     for f in Path(a.manifest).glob("breadth_*.json"):

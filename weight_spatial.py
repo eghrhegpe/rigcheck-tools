@@ -57,8 +57,11 @@ def main() -> int:
     out = str(o.get("out", ""))
     objs = part_objects(part)
     if not objs or not names:
-        print("SPATIAL no-part/no-bones", part)
-        return 2
+        # 缺件不是错误：没有该件的资产（koharu 无 cloth_top）不该整链 FAIL。
+        # 行为变更：FAIL → SKIP（权重原样透传），与 skirt_rig 缺件跳过同一条规则。
+        print("SPATIAL SKIP no-part/no-bones", part, "（本资产无该件：不平滑，权重原样透传）")
+        bpy.ops.wm.save_as_mainfile(filepath=str(out))
+        return 0
     from mathutils import kdtree
     for ob in objs:
         n = len(ob.data.vertices)
