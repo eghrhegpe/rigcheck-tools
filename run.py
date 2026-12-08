@@ -1712,6 +1712,8 @@ def cmd_shots(a) -> int:
             sp = outdir / "pose_sidecar.json"
             if sp.exists():
                 sidecar = json.loads(sp.read_text(encoding="utf-8"))
+            if getattr(a, "view_signature", None):
+                sidecar["view_signature"] = a.view_signature
             sm_stem = (_one.get("name") if _one else p.stem)
             sm_views = None
             if _one:
