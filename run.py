@@ -547,6 +547,60 @@ def cmd_unpack(a) -> int:
     return 0
 
 
+def cmd_bindchain(a) -> int:
+    """无骨架绑定链：一次跑完 重绑权重 → 裙骨 → torso 空间平滑 → 双闸。
+
+    为什么要有（ADR-009 §十二）：这条链的每一步都有「顺序不能反」的理由——
+    `weight_rebind --rebuild` 必须在拆件+间隙之后（它按件白名单重算距离权重）；
+    裙骨必须在权重重绑之后（否则会被 rebuild 覆盖掉）；`weight_spatial` 必须在裙骨之后
+    （裙骨会新加大腿/裙链权重，先平滑会把它们抹平）；双闸放最后，任何一步改了权重都重判。
+    手工三步容易漏掉第三步（card1 实测漏掉时 G6t 5.65× 判 FAIL）。
+    """
+    src = Path(getattr(a, "src", "."))
+    if not src.is_file() or src.suffix.lower() != ".blend":
+        print(f"用法错误：bindchain 只接受存在的单个 .blend，收到 {src}", file=sys.stderr)
+        return 2
+    dst = Path(a.out) if getattr(a, "out", None) else src.with_name(src.stem + "_chain.blend")
+    w1 = dst.with_name(dst.stem + "_w.blend")
+    w2 = dst.with_name(dst.stem + "_skirt.blend")
+    import subprocess
+    import blender_path
+    exe = blender_path.try_find()
+    if not exe:
+        print("× 找不到 Blender（设 RIGCHECK_BLENDER 后再试）", file=sys.stderr)
+        return 2
+
+    def step(script, src_blend, out_blend, args, tag):
+        r = subprocess.run([str(exe), "-b", str(src_blend), "--python",
+                            str(Path(__file__).resolve().parent / script), "--", *args],
+                           capture_output=True, text=True)
+        if r.returncode != 0 or not Path(out_blend).exists():
+            print(f"× {tag} 失败：{(r.stdout + r.stderr)[-500:]}", file=sys.stderr)
+            return False
+        print(f"CHAIN {tag} OK → {Path(out_blend).name}")
+        return True
+
+    if not step("weight_rebind.py", src, w1,
+                ["--rebuild", "--k", "4", "--power", "4", "--out", str(w1)], "weights"):
+        return 1
+    if not step("skirt_rig.py", w1, w2,
+                ["--out", str(w2), "--lock", "0.12", "--follow", str(a.follow),
+                 "--spatial", "0.035", "--smooth", "2"], "skirt"):
+        return 1
+    torso = ("DEF-spine.001,DEF-spine.002,DEF-spine.003,DEF-spine.004,"
+             "DEF-spine.005,DEF-breast.L,DEF-pelvis.L")
+    if not step("weight_spatial.py", w2, dst,
+                ["--part", "cloth_top", "--bones", torso,
+                 "--radius", str(a.torso_radius), "--iters", "3", "--out", str(dst)], "torso"):
+        return 1
+    print(f"CHAIN OK {dst}")
+    if str(a.gate) not in ("0", "false", "no"):
+        import sys as _sys
+        return subprocess.run([_sys.executable, str(Path(__file__).resolve().parent / "run.py"),
+                               "bindgate", "--blend", str(dst)]).returncode
+    return 0
+
+
 def cmd_eyeprobe(a) -> int:
     """眼部 UV 岛准入探针：眼睛是独立件/独立岛，还是画在脸贴图上的像素（docs/778）。"""
     import eye_island_probe as eip
@@ -4518,6 +4572,16 @@ def main(argv=None) -> int:
     up.add_argument("path", nargs="?", default=".", help="单个 .glb 文件")
     up.add_argument("--out", default=None, help="输出路径（默认 <stem>_plain.glb）")
     up.set_defaults(func=cmd_unpack)
+
+    bc = sub.add_parser("bindchain",
+                        help="无骨架绑定链：重绑权重 → 裙骨 → torso 空间平滑 → 双闸（ADR-009 §十二）",
+                        parents=[common])
+    bc.add_argument("src", nargs="?", default=".", help="拆件+间隙后的 .blend（*_geo_parts_gap.blend）")
+    bc.add_argument("--out", default=None, help="最终 blend（默认 <stem>_chain.blend）")
+    bc.add_argument("--follow", type=float, default=0.18, help="裙轻跟随（默认 0.18）")
+    bc.add_argument("--torso-radius", type=float, default=0.04, help="torso 空间平滑半径（米，默认 0.04）")
+    bc.add_argument("--gate", default="1", help="跑完是否接 bindgate（0 关）")
+    bc.set_defaults(func=cmd_bindchain)
 
     import spring_probe as _spring
     sp = sub.add_parser("spring", help="VRM SpringBone 探针：链节参数解析 + node 无头垂落/超调测量（docs/1114）",
