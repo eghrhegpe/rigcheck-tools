@@ -133,8 +133,44 @@ def main() -> int:
         if lian:
             check(lian["effective_px"] < 1500,
                   f"莲有效边长 {lian['effective_px']} <1500（2048 的 67%，降到 1K 无损）")
-        check(sum(1 for r in all_rows if r["coverage"] < 0.60 and r["tex_size"][0] >= 2048) == 1,
-              "全表只有 1 件触发「覆盖<0.6 且 ≥2048」降档候选（芳乃制服 0.66 刚好在线外）")
+        # 「coverage<0.60 且 ≥2048」那条线已撤（§16.2）：降档由密度判据给，不看覆盖率
+        import viewing_conditions as vc
+        plan_drop_1k = sum(1 for r in all_rows
+                           if vc.plan(r["tex_size"][0], r["coverage"], r["surface_area_m2"],
+                                      "full_1440")["can_drop_to"] == 1024)
+        check(plan_drop_1k >= 4,
+              f"full_1440 下可降到 1024 的有 {plan_drop_1k} 件（密度判据给结论，不再用 coverage 线）")
+
+    print("\n[局部密度：全局数掩盖了什么]")
+    lian_r = rows.get("莲·常服")
+    if lian_r:
+        g, rr = lian_r
+        check(rr["density_p5"] is not None and rr["density_p5"] < 0.30 * rr["texel_density"],
+              f"莲全局 {rr['texel_density']} 但 p5 岛 {rr['density_p5']}——有整块面积欠密度 5 倍，全局数看不见")
+    koh = rows.get("小春·obj8K")
+    if koh:
+        check(koh[1]["density_p5"] >= 1500,
+              f"小春 obj-8K p5 岛 {koh[1]['density_p5']} ≥1500（特写下 4K 仍够，4K 是安全档）")
+
+    print("\n[细节阶梯：降档到底砍掉了什么]")
+    import trimesh
+    from uv_ledger_probe import detail_ladder
+    ladders = {}
+    for nm, pth in (("莲", CASES[3][2]), ("丛雨", CASES[0][2])):
+        sc = trimesh.load(str(pth), process=False)
+        imgs = [getattr(getattr(g.visual, "material", None), "baseColorTexture", None)
+                for g in sc.geometry.values()]
+        img = max([i for i in imgs if i is not None], key=lambda i: i.size[0] * i.size[1])
+        ladders[nm] = detail_ladder(img, steps=2)
+        print(f"  {nm} {img.size[0]}²: " + " / ".join(
+            f"÷{r['factor']} {r['rms_dn']}DN" for r in ladders[nm]))
+    check(all(ladders[n][0]["rms_dn"] < ladders[n][1]["rms_dn"] for n in ladders),
+          "阶梯单调（越砍损失越大，说明测的是真内容不是随机波动）")
+    check(ladders["莲"][0]["rms_dn"] > 2.0 * ladders["丛雨"][0]["rms_dn"],
+          f"莲 ÷2 就丢 {ladders['莲'][0]['rms_dn']} DN，是丛雨的 "
+          f"{ladders['莲'][0]['rms_dn']/ladders['丛雨'][0]['rms_dn']:.1f} 倍——「1K 够不够」有了不靠密度式子的独立证据")
+    check(ladders["莲"][0]["rms_dn"] > 10,
+          "莲 2K→1K 的 RMS 远超 JPEG 噪声 1–2 DN：这不是编码噪声，是真信息，砍了会糊")
 
     if bad:
         print(f"\nFAIL：{len(bad)} 条不成立")

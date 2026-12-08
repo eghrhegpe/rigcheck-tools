@@ -94,6 +94,12 @@ def util(verts, faces, uv) -> dict:
     a2 = 0.5 * np.abs((t2[:, 1, 0] - t2[:, 0, 0]) * (t2[:, 2, 1] - t2[:, 0, 1])
                       - (t2[:, 2, 0] - t2[:, 0, 0]) * (t2[:, 1, 1] - t2[:, 0, 1]))
     lab, n_isl = island_labels(V, F, UV)
+    # 岛级密度（px/m）：a2/a3 是"每 m² 占多少 UV 单位²"，乘边长才是 px/m。
+    # 全局密度会掩盖局部——8K 件全身平均 6255 px/m，脸上那块岛可能只有 1500。
+    isl_a2 = np.bincount(lab, weights=a2, minlength=n_isl)
+    isl_a3 = np.bincount(lab, weights=a3, minlength=n_isl)
+    ok = isl_a3 > 0
+    isl_ratio = np.where(ok, isl_a2 / np.maximum(isl_a3, 1e-12), 0.0)
 
     # 采样：每面按面积 4–16 点（重心坐标均匀）
     med = np.median(a2[a2 > 0]) if (a2 > 0).any() else 1.0
@@ -123,8 +129,29 @@ def util(verts, faces, uv) -> dict:
         "coverage": float(occ.sum() / (GRID * GRID)),
         "overlap": float(len(over) / (GRID * GRID)),
         "degenerate": float((a2 < 1e-9).mean()),
+        "_isl_ratio": isl_ratio[ok],
+        "_isl_w": isl_a3[ok],
         "uv_bbox": [round(float(x), 3) for x in (*UV.min(0), *UV.max(0))],
     }
+
+
+def detail_ladder(img, steps: int = 3) -> list[dict]:
+    """贴图细节阶梯：逐档减半再放回，量"这一档里到底还有多少信息"（8bit DN 的 RMS）。
+
+    读法：RMS ≤ JPEG 自身噪声（q≈90 时 1–2 DN）→ 这一档的信息在编码噪声底下，砍掉看不见。
+    这是"降档是否有损"唯一能不靠推理的实测口径——但它只说明"看不见"，不说明"更好看"。
+    """
+    from PIL import Image
+    a = np.asarray(img.convert("RGB"), dtype=np.float32)
+    out = []
+    for i in range(1, steps + 1):
+        w = max(1, a.shape[1] // (2 ** i))
+        small = img.convert("RGB").resize((w, w), Image.BOX)
+        back = np.asarray(small.resize((a.shape[1], a.shape[0]), Image.BILINEAR), dtype=np.float32)
+        rms = float(np.sqrt(np.mean((a - back) ** 2)))
+        out.append({"factor": 2 ** i, "size": w, "rms_dn": round(rms, 2),
+                    "p99_dn": round(float(np.percentile(np.abs(a - back), 99)), 1)})
+    return out
 
 
 def probe(path: str) -> dict:
@@ -145,11 +172,23 @@ def probe(path: str) -> dict:
     if not rows:
         return {"path": path, "error": "无 UV 几何"}
     big = max(rows, key=lambda r: r["uv_area"])
+    isl_ratio = big.pop("_isl_ratio")
+    isl_w = big.pop("_isl_w")
     img = max(tex, key=lambda i: i.size[0] * i.size[1]) if tex else None
     w_h = list(img.size) if img is not None else None
     # 有效分辨率：把"只有 45% 被用到"折回边长，得到这张贴图**实际承载**的像素尺度
     eff_px = round(w_h[0] * big["coverage"] ** 0.5) if w_h else None
     area_m2 = float(sum(g.area for g in geoms))
+    if w_h and len(isl_ratio) > 10:
+        dens_isl = w_h[0] * np.sqrt(isl_ratio)
+        # 按 3D 面积加权：不加权的话 p5 会被一堆 0.0001 m² 的碎岛（袖口、扣子）主导
+        wts = isl_w
+        order = np.argsort(dens_isl)
+        cum = np.cumsum(wts[order]) / wts.sum()
+        d_p5, d_p50, d_p95 = (round(float(dens_isl[order][np.searchsorted(cum, q / 100)]))
+                              for q in (5, 50, 95))
+    else:
+        d_p5 = d_p50 = d_p95 = None
     dens = round(w_h[0] * (big["coverage"] / area_m2) ** 0.5) if (w_h and area_m2 > 0) else None
     waste_m = round(w_h[0] * w_h[1] * (1 - big["coverage"]) / 1e6, 1) if w_h else None
     return {
@@ -162,6 +201,9 @@ def probe(path: str) -> dict:
         "waste_mtexel": waste_m,
         "surface_area_m2": round(area_m2, 3),
         "texel_density": dens,
+        "density_p5": d_p5,
+        "density_p50": d_p50,
+        "density_p95": d_p95,
     }
 
 
@@ -172,6 +214,7 @@ def main(argv=None) -> int:
     ap.add_argument("--json-out")
     ap.add_argument("--waste", action="store_true", help="按空贴图像素排出降档候选")
     ap.add_argument("--plan", nargs="?", const="full_1440", help="按观看条件给出「降到哪一档为止」")
+    ap.add_argument("--ladder", action="store_true", help="贴图细节阶梯：逐档减半的 RMS（单文件）")
     a = ap.parse_args(argv)
     if a.all:
         paths = sorted(str(p) for p in DIST.rglob("*.glb") if "/.work/" not in str(p))
@@ -195,18 +238,33 @@ def main(argv=None) -> int:
         print(f"  {name:<30}{r['islands']:>6}{r['uv_sets']:>5}{r['coverage']:>7.2f}"
               f"{r['overlap']:>7.3f}{r['degenerate']:>7.3f}  {'+'.join(r['channels']) or '-':<28}"
               f"{r['tex_size']} {r['tex_format']}")
+    if a.ladder:
+        import trimesh
+        sc = trimesh.load(paths[0], process=False)
+        imgs = [getattr(getattr(g.visual, "material", None), "baseColorTexture", None)
+                for g in sc.geometry.values()]
+        img = max([i for i in imgs if i is not None], key=lambda i: i.size[0] * i.size[1])
+        print(f"\n细节阶梯 {Path(paths[0]).name}  原生 {img.size[0]}²")
+        for row in detail_ladder(img):
+            print(f"  降到 {row['size']}²（÷{row['factor']}）  RMS {row['rms_dn']:>5.2f} DN   p99 {row['p99_dn']:>5.1f}")
+        print("  参考：JPEG q90 自身噪声约 1–2 DN；RMS 在这条线以下 = 该档信息在编码噪声底下。")
     if a.plan:
         import viewing_conditions as vc
         print(f"\n观看条件 {a.plan}：要求 {vc.px_per_m(a.plan):.0f} px/m\n"
-              f"{'资产':<30}{'面积':>7}{'密度px/m':>10}{'需边长':>8}{'判词':>6}{'可降到':>8}")
+              f"{'资产':<30}{'面积':>7}{'密度px/m':>10}{'需边长':>8}{'判词':>6}{'p5岛密度':>8}{'判':>4}{'可降到':>8}")
         for r in sorted([x for x in rows if "error" not in x and x.get("texel_density")
                          and "_split" not in Path(x["path"]).stem], key=lambda x: x["texel_density"]):
             rel = "/".join(Path(r["path"]).relative_to(DIST).parts[:2])[:30]
             pl = vc.plan(r["tex_size"][0], r["coverage"], r["surface_area_m2"], a.plan)
+            p5 = r.get("density_p5")
+            p5v = "—"
+            if p5:
+                need = vc.px_per_m(a.plan)
+                p5v = "OK" if p5 >= need else "LOW"
             tail = str(pl["can_drop_to"]) if pl["can_drop_to"] else f"升{pl['upgrade_to']}"
             mark = " ←低" if pl["verdict"] == "LOW" else ""
             print(f"  {rel:<30}{r['surface_area_m2']:>7.2f}{r['texel_density']:>10}"
-                  f"{pl['required_tex']:>8}{pl['verdict']:>6}{tail:>8}{mark}")
+                  f"{pl['required_tex']:>8}{pl['verdict']:>6}{p5 or 0:>7}{p5v:>5}{tail:>8}{mark}")
         print("\n读法：判词 LOW=该预置下密度不足（有效边长够不够由密度算，不看 coverage）；")
         print("      可降到=保住该预置密度的最大档位（不是「无损」，是「够看」）；升N=现档不够，该预置需升到 N。")
     if a.json_out:
