@@ -278,9 +278,17 @@ def _pixels(fp):
     return px
 
 
-def render(scene, fp):
+def render(scene, fp, guard=True):
+    """出图 + **空帧自检**：alpha 全 0 = 什么都没渲出来（剪影链最大风险，docs/1167）。
+
+    只判「有没有东西」，不判构图——剪影链里主体贴边是合法的（edge_touch 另有判据）。
+    """
     scene.render.filepath = fp
     bpy.ops.render.render(write_still=True)
+    if guard:
+        a = _pixels(fp)[:, :, 3]
+        if float(a.max()) <= 0.005:
+            raise AssertionError("空白出图：alpha 全 0（%s）" % fp)
     return fp
 
 
