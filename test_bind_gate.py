@@ -165,6 +165,14 @@ check("尖刺 0.01% → OK", _ps.verdict(_rw(2.0, 0.0001), _lim, _sp)[1] == "OK"
 check("p99.9 5× → FAIL", _ps.verdict(_rw(5.0, 0.0), _lim, _sp)[1].startswith("FAIL"))
 check("不传 spike_limits → 老行为", _ps.verdict(_rw(2.0, 0.09), _lim)[1] == "OK")
 
+# ── 形变模型自报（ADR §二十.11）───────────────────────────────────────
+# 多段 B-Bone 的骨架（Rigify 8/10 段）与自建 geo_rig（0 段）**不是同一把尺**：
+# 顶点按参数落到某一段拿该段矩阵，相邻顶点跨段就跳变（unicorn cloth_top 4.34× 的真因）。
+check("deform: 多段 B-Bone 骨架默认 bbone", bg.resolve_deform_model("", 52) == "bbone")
+check("deform: 没有 B-Bone 的骨架默认 lbs", bg.resolve_deform_model("", 0) == "lbs")
+check("deform: 显式 lbs 覆盖缺省", bg.resolve_deform_model("lbs", 52) == "lbs")
+check("deform: 显式 bbone 覆盖缺省", bg.resolve_deform_model("bbone", 0) == "bbone")
+
 # 收口放在最后：上面 T1 段若早退，那几条「烟测未跑 → 不得 U3」永远不会影响 rc
 # （2026-12-08 实测：旧版在 G7 段后就 sys.exit，T1 三条只打印断言、从不计红）
 if BAD:

@@ -4560,7 +4560,7 @@ def cmd_bindgate(a) -> int:
                  ("max-owner", a.max_owner), ("probe-bones", a.probe_bones),
                  ("clip-check", a.clip_check), ("clip-pick", a.clip_pick),
                  ("clip-step", a.clip_step), ("clip-max", a.clip_max),
-                 ("clip-dead", a.clip_dead)):
+                 ("clip-dead", a.clip_dead), ("deform-model", a.deform_model)):
         if v is not None:
             argv += ["--" + k, str(v)]
     p = in_blender(str(blend), _script("bind_gate"), argv, verbose=a.verbose)
@@ -5061,6 +5061,9 @@ def main(argv=None) -> int:
     pg.add_argument("--clip-step", dest="clip_step", type=int, default=None)
     pg.add_argument("--clip-max", dest="clip_max", type=int, default=None)
     pg.add_argument("--clip-dead", dest="clip_dead", type=float, default=None)
+    # 形变模型自报（ADR §二十.11）：bbone（默认，按作者骨架测）/ lbs（折叠 B-Bone 段，等于 glTF/引擎）
+    pg.add_argument("--deform-model", dest="deform_model", default=None,
+                    choices=["bbone", "lbs"], help="除错口径；lbs 会把 B-Bone 多段骨折成单段再测")
     pg.add_argument("--register", default=None, help="把 verdict/motion_smoke 落进 asset.json 的 checks.bindgate（U3 准入证据）")
     pg.set_defaults(func=cmd_bindgate)
 

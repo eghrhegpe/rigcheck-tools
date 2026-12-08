@@ -238,6 +238,17 @@ def torso_spec(bones_arg, deg_arg, have):
     return bones, degs
 
 
+def resolve_deform_model(requested: str, n_multi: int) -> str:
+    """测哪一尺：`bbone`=按作者骨架原样（B-Bone 多段），`lbs`=折成单段（== glTF/引擎）。
+
+    自报规则（ADR §二十.11）：显式指定优先；否则骨架带多段 B-Bone 就按 bbone，没有就是 lbs
+    （自建 geo_rig 根本没有 B-Bone，报 bbone 会让读数看起来像「同尺」其实骨不同）。
+    """
+    if requested in ("bbone", "lbs"):
+        return requested
+    return "bbone" if n_multi else "lbs"
+
+
 def main(argv=None) -> int:
     o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
     max_share = float(o.get("max-share", 0.40))
@@ -273,6 +284,20 @@ def main(argv=None) -> int:
         return 2
     deform = _deform_names(arm)
     total = sum(len(m.data.vertices) for m in meshes)
+
+    # 形变模型自报（ADR §二十.11）：Rigify 的 DEF 骨大量带 8/10 段 B-Bone，顶点按参数落到
+    # 某一段、拿到该段矩阵；相邻顶点跨段就是一次跳变。unicorn cloth_top 4.34× 的真因是它，
+    # 不是骨白名单。`--deform-model lbs`（或 `--collapse-bbones`）把 B-Bone 折成单段再测，
+    # 那才是 glTF/引擎看到的 LBS。**两种模型的绝对值不可比**，只做同一模型内比较。
+    bb_multi = [(b.name, b.bbone_segments) for b in arm.data.bones if b.bbone_segments > 1]
+    dm = resolve_deform_model(str(o.get("deform-model", "")), len(bb_multi))
+    if "collapse-bbones" in o or dm == "lbs":
+        for b in arm.data.bones:
+            if b.bbone_segments > 1:
+                b.bbone_segments = 1
+        dm = "lbs"
+    print("GATE deform_model %s｜B-Bone 多段骨 %d 根%s"
+          % (dm, len(bb_multi), "" if dm == "bbone" else "（已折叠为单段）"))
 
     # G1 最大件占比
     big = max(len(m.data.vertices) for m in meshes)
@@ -531,6 +556,8 @@ def main(argv=None) -> int:
                                        "bone_mm": round(r["bone_mm"], 1), "dom": r.get("dom")}
                                       for r in clip_info.get("big_suspect", [])],
                       "reason": clip_info.get("reason")},
+               "deform_model": dm,
+               "bbone_multi": len(bb_multi),
                "g6": {"verdict": g6,
                       "worst": {c: (None if not worst6.get(c) else
                                     {"p999": round(worst6[c]["p999"], 3),
@@ -556,14 +583,6 @@ def main(argv=None) -> int:
                                 "clip": len(clip_info.get("clips", [])),
                                 "cells": len(rows6),
                       "parts": _by_part(rows6)},
-               "g6t": {"verdict": g6t,
-                       "worst": (None if not (worst_t or {}).get("cloth") else
-                                 {"p999": round(worst_t["cloth"]["p999"], 3),
-                                  "spike_rate": round(worst_t["cloth"].get("spike_rate", 0.0), 5),
-                                  "part": worst_t["cloth"]["part"],
-                                  "deg": worst_t["cloth"]["x"]}),
-                       "parts": _by_part(rows_t, {n: (set(tb + arm_b) if n in arm_parts
-                                                  else set(tb)) for n in pb_all}, _bmap)},
                "verdict": "FAIL" if fail else "OK"}
         with open(o["json"], "w", encoding="utf-8") as f:
             json.dump(doc, f, ensure_ascii=False, indent=1)
