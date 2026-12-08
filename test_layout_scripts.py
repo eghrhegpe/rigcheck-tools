@@ -50,7 +50,23 @@ def test_audit_reports_evidence_status_and_drift():
         assert "drift" in " ".join(r["status_scope_drift"])
 
 
+def test_audit_flags_contact_index_v2_violation():
+    import json
+    with tempfile.TemporaryDirectory() as td:
+        rep = Path(td); d = rep / "shots/dupgeom"; d.mkdir(parents=True)
+        _png(d / "dupgeom_front.png")
+        sc = rep / "sc.json"
+        sc.write_text(json.dumps({"views": {"front": {"bbox": [0, 0, 1, 1]}}}))
+        (d / "shot_manifest.json").write_text(json.dumps({"status": "verified", "views": {}}))
+        (d / "contact_index.json").write_text(json.dumps({
+            "schema": "contact_index/v2",
+            "info": {"selfcheck": str(sc), "views": {"front": {"bbox": [0, 0, 1, 1]}}}}))
+        r = audit_root(rep)
+        assert any("selfcheck 与 views" in e for e in r["errors"])
+
+
 if __name__ == "__main__":
     test_audit_ok_and_bad_link(); test_prune_only_links()
     test_audit_reports_evidence_status_and_drift()
-    print("test_layout_scripts 3/3 ok")
+    test_audit_flags_contact_index_v2_violation()
+    print("test_layout_scripts 4/4 ok")

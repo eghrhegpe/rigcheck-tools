@@ -193,10 +193,14 @@ def audit_root(reports: Path, root: Path | None = None):
                 errors.append(f"{d.name}: manifest view {v} 文件不存在 {p}")
         # contact 是展示层，但它的几何必须与 canonical view_evidence 同源；漂移要报出来。
         ci = _load(d / "contact_index.json")
-        ci_views = ((ci.get("info") or {}).get("views") or {})
-        if not ci_views and (ci.get("info") or {}).get("selfcheck"):
+        ci_info = ci.get("info") if isinstance(ci.get("info"), dict) else {}
+        ci_views = (ci_info.get("views") or {})
+        if ci_info.get("selfcheck") and ci_info.get("views"):
+            # contact_index/v2：有 selfcheck 引用时不得再写 views 副本。
+            errors.append(f"{d.name}: contact_index 同时写 selfcheck 与 views（v2 禁止）")
+        if not ci_views and ci_info.get("selfcheck"):
             # contact 不复制几何时，引用 selfcheck.views；审计仍按同一字段比对。
-            ci_views = (_load(ci["info"]["selfcheck"]).get("views") or {})
+            ci_views = (_load(ci_info["selfcheck"]).get("views") or {})
         ve = sm.get("view_evidence") if isinstance(sm.get("view_evidence"), dict) else {}
         for v, info in ci_views.items():
             ev = ve.get(v) if isinstance(ve.get(v), dict) else {}

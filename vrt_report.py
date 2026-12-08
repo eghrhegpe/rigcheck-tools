@@ -80,6 +80,19 @@ def make_evidence_panel(current: Path, out: Path, view: str, boxes: list, title:
 
 
 
+def index_violations(doc: dict) -> list[str]:
+    """contact_index/v2 硬约束：几何只有一份。
+
+    `info.selfcheck` 存在时 `info.views` 必须缺省；两者并存就是第二份几何副本，
+    v2 一律判违反（写入时直接拒绝，audit 见同一函数报错）。
+    """
+    info = doc.get("info") if isinstance(doc.get("info"), dict) else {}
+    out = []
+    if info.get("selfcheck") and info.get("views"):
+        out.append("info.selfcheck 与 info.views 并存（v2 只允许引用，不允许副本）")
+    return out
+
+
 def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evidence sheet",
                       view_stats: dict | None = None, geometry_ref: Path | str | None = None) -> Path:
     """evidence sheet：4 视图 2×2、3 视图 3×1、2 视图 2×1；排版交给 sheet.py（index 模式）。
@@ -160,13 +173,18 @@ def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evide
     idx = out / "contact_index.json"
     verdict = "FAIL" if any(c.get("level") == "fail" for c in checks or []) else (
         "WARN" if any(c.get("level") == "warn" for c in checks or []) else "PASS")
-    idx.write_text(json.dumps({"schema": CONTACT_INDEX_SCHEMA,
-                               "generated": datetime.now().isoformat(timespec="seconds"),
-                               "asset": shots.name,
-                               "title": title, "verdict": verdict,
-                               "columns": [f"c{i}" for i in range(cols)],
-                               "rows": rows, "top_labels": True,
-                               "info": info}, ensure_ascii=False, indent=2))
+    doc = {"schema": CONTACT_INDEX_SCHEMA,
+           "generated": datetime.now().isoformat(timespec="seconds"),
+           "asset": shots.name,
+           "title": title, "verdict": verdict,
+           "columns": [f"c{i}" for i in range(cols)],
+           "rows": rows, "top_labels": True,
+           "info": info}
+    bad = index_violations(doc)
+    if bad:
+        # v2 写入时硬拒绝：宁可不产卡，也不产两套几何。
+        raise ValueError(f"contact_index v2 违约：{'；'.join(bad)}")
+    idx.write_text(json.dumps(doc, ensure_ascii=False, indent=2))
     panel = out / "contact_sheet.png"
     CS.main(["--index", str(idx), "--out", str(panel), "--cols", str(cols),
              "--tile-w", "560" if cols == 3 else "520",

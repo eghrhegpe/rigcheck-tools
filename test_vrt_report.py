@@ -56,7 +56,7 @@ def test_family_sheet_one_row_per_variant():
         assert Image.open(pages[0]).size == (1570, 1322)
         idx = json.loads((Path(td) / "contact_index.json").read_text())
         assert len(idx["rows"]) == 3
-        assert idx["schema"] == "contact_index/v1" and idx["asset"] == "bound_c1"
+        assert idx["schema"] == "contact_index/v2" and idx["asset"] == "bound_c1"
         meta = json.loads((Path(td) / "family.json").read_text())
         assert [m["name"] for m in meta["members"]] == [m.name for m in members]
         assert meta["schema"] == "family/v1" and meta["view_order"] == ["front", "right", "back"]
@@ -103,8 +103,19 @@ def test_contact_geometry_ref_avoids_duplicate():
             for v in ("front", "right", "back")}}), encoding="utf-8")
         assert make_contact_sheet(shots, out, [], geometry_ref=ref).exists()
         idx = json.loads((out / "contact_index.json").read_text())
+        assert idx["schema"] == "contact_index/v2"
         assert "views" not in idx["info"]
         assert idx["info"]["selfcheck"] == str(ref)
+
+
+def test_contact_index_v2_rejects_duplicate_geometry():
+    from vrt_report import index_violations
+    ok = {"schema": "contact_index/v2",
+          "info": {"selfcheck": "/x/selfcheck.json"}}
+    bad = {"schema": "contact_index/v2",
+           "info": {"selfcheck": "/x/selfcheck.json", "views": {"front": {"bbox": [0, 0, 1, 1]}}}}
+    assert index_violations(ok) == []
+    assert "并存" in index_violations(bad)[0]
 
 
 def test_contact_and_palette_panels():
