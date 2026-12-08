@@ -1,0 +1,36 @@
+"""vrt_report 的单测：连续超差行数判据与自比对。"""
+import numpy as np
+from vrt_report import longest_run, measure
+from pathlib import Path
+
+
+def test_run_zero_when_isolated_spikes():
+    dev = np.zeros(128)
+    dev[[10, 40, 90]] = 50
+    assert longest_run(dev, 2) == 1
+
+
+def test_run_counts_contiguous_block():
+    dev = np.zeros(128)
+    dev[50:56] = 9
+    assert longest_run(dev, 2) == 6
+
+
+def test_run_ignores_below_floor():
+    dev = np.ones(128)
+    assert longest_run(dev, 2) == 0
+
+
+def test_self_compare_is_pass_and_zero():
+    base = Path("reports/visual_proof/pose_std_base")
+    m = measure(base, base, "front")
+    assert m["max_px"] == 0
+    assert m["verdict"] == "PASS"
+
+
+if __name__ == "__main__":
+    test_run_zero_when_isolated_spikes()
+    test_run_counts_contiguous_block()
+    test_run_ignores_below_floor()
+    test_self_compare_is_pass_and_zero()
+    print("test_vrt_report 4/4 ok")
