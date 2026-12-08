@@ -4094,7 +4094,8 @@ class TestStatusSchema(unittest.TestCase):
     def _doc(self):
         return {"generated": "x", "root": ".", "invar": False, "binding_root": "d",
                 "assets": [self._asset()], "other_dirs": [], "md_dangling": [],
-                "red": 0, "yellow": 0, "pending_adrs": [], "global_adrs": []}
+                "red": 0, "yellow": 0, "pending_adrs": [], "global_adrs": [],
+                "unjudgeable": []}
 
     def _asset(self):
         """合成一件**schema 完备**的资产，而不是拿账仓快照当夹具。
