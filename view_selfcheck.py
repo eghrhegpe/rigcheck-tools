@@ -52,6 +52,7 @@ CAL_TOL_PX = 2          # 1024 图上 2px；大图按 0.2% 高度放宽（见 ca
 PROF_CORR_MIN = 0.90    # 真图 1.000
 MIRROR_IOU_MIN = 0.90
 C3_HEAD_FRAC = 0.20   # C3 只比身体：头发/发饰天然左右不对称   # 左右应互为镜像；只给一侧 = untested
+C1_BG_TOL = 2         # C1 正交标定也用贴边轮廓：工作台边缘被 bg_tol=12 吃掉会让顶差假超 2px
 C3_BG_TOL = 2         # C3 专用：工作台灰底的明暗边缘差 10~12 会被默认 bg_tol=12 吃掉，
                       # 左右各少一圈不同的边 → 对称件也会假低到 0.86（2026-12-08 alpha 对照 0.999）
 COMP_MIN_FRAC = 0.002   # 连通块计数只算 ≥0.2% 前景像素的块（噪点不算碎片）
@@ -229,13 +230,14 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
           dup_max: float = DUP_IOU_MAX, palette_min: float = PALETTE_WARN,
           c6_de_warn: float = C6_DE_WARN, c6_de_fail: float = C6_DE_FAIL,
           c6_gate: float = C6_GATE_JACCARD, baseline_edges: dict | None = None,
-          c3_views: dict | None = None) -> dict:
+          c3_views: dict | None = None, c1_views: dict | None = None) -> dict:
     """对 N 张掩膜做自洽判定。`views` = {规范视角名: mask}。
 
     c3_views 只给 C3 用：C3 的左右镜像要在更低的背景容差下取轮廓，
     不能被工作台明暗边缘的 bg_tol=12 侵蚀（2026-12-08）。
     """
     names = {_normalize_view(k): v for k, v in views.items()}
+    c1_names = {_normalize_view(k): v for k, v in (c1_views or names).items()}
     c3_names = {_normalize_view(k): v for k, v in (c3_views or names).items()}
     stat = {k: view_stats(v) for k, v in names.items()}
     checks = []
@@ -263,10 +265,11 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
     # C1 正交标定
     ortho = [k for k in names if k in _ORTHO]
     if len(ortho) >= 2:
-        height = max(stat[k]["size"][1] for k in ortho)
+        stat_c1 = {k: view_stats(c1_names[k]) for k in c1_names}
+        height = max(stat_c1[k]["size"][1] for k in ortho)
         tol = max(int(tol_px), int(height * 0.002))
-        tops = [stat[k]["bbox"][1] for k in ortho]
-        bots = [stat[k]["bbox"][3] for k in ortho]
+        tops = [stat_c1[k]["bbox"][1] for k in ortho]
+        bots = [stat_c1[k]["bbox"][3] for k in ortho]
         dtop, dbot = max(tops) - min(tops), max(bots) - min(bots)
         _ev = [{"view": max(ortho, key=lambda k: stat[k]["bbox"][1]), "metric": "top_y",
                 "value": max(tops)},
@@ -690,7 +693,7 @@ def judge(paths: dict, bg_tol: int = 12, palette_min: float = PALETTE_WARN,
           amb: dict | None = None, notes: dict | None = None,
           c6_de_warn: float = C6_DE_WARN, c6_de_fail: float = C6_DE_FAIL,
           c6_gate: float = C6_GATE_JACCARD, baseline_edges: dict | None = None,
-          c3_bg_tol: int = C3_BG_TOL):
+          c3_bg_tol: int = C3_BG_TOL, c1_bg_tol: int = C1_BG_TOL):
     """对已解析好的 {视角: 路径} 判一次。返回 (rc, rep)；空前景给 error 不冒充 pass。"""
     masks, rgbs = {}, {}
     for k, p in paths.items():
@@ -705,10 +708,11 @@ def judge(paths: dict, bg_tol: int = 12, palette_min: float = PALETTE_WARN,
             return 2, rep_err
     c3_masks = {_normalize_view(k): load_mask(p, c3_bg_tol)
                 for k, p in paths.items() if _normalize_view(k) in ("left", "right")}
+    c1_masks = {_normalize_view(k): load_mask(p, c1_bg_tol) for k, p in paths.items()}
     rep = apply_ambiguity(check(masks, rgbs, palette_min=palette_min,
                                c6_de_warn=c6_de_warn, c6_de_fail=c6_de_fail,
                                c6_gate=c6_gate, baseline_edges=baseline_edges,
-                               c3_views=c3_masks or None), amb or {}, notes)
+                               c3_views=c3_masks or None, c1_views=c1_masks), amb or {}, notes)
     rep["images"] = _images_sha16(paths)
     rep["schema"] = SELFCHECK_SCHEMA
     rep["status"] = "incomplete" if rep["n_untested"] else "complete"
@@ -721,7 +725,7 @@ def judge(paths: dict, bg_tol: int = 12, palette_min: float = PALETTE_WARN,
 def run_dir(shots, bg_tol: int = 12, palette_min: float = PALETTE_WARN,
             c6_de_warn: float = C6_DE_WARN, c6_de_fail: float = C6_DE_FAIL,
             c6_gate: float = C6_GATE_JACCARD, baseline_edges: dict | None = None,
-            c3_bg_tol: int = C3_BG_TOL):
+            c3_bg_tol: int = C3_BG_TOL, c1_bg_tol: int = C1_BG_TOL):
     """目录直判（`run.py shots` 与 CLI 共用同一入口；视角解析只走 resolve_views）。"""
     shots = Path(shots)
     paths, amb, notes = resolve_views(shots)
@@ -732,7 +736,7 @@ def run_dir(shots, bg_tol: int = 12, palette_min: float = PALETTE_WARN,
                "ambiguous": amb, "notes": notes}
         return 2, rep
     return judge(paths, bg_tol, palette_min, amb, notes, c6_de_warn, c6_de_fail, c6_gate,
-                 baseline_edges=baseline_edges, c3_bg_tol=c3_bg_tol)
+                 baseline_edges=baseline_edges, c3_bg_tol=c3_bg_tol, c1_bg_tol=c1_bg_tol)
 
 
 def apply_ambiguity(rep: dict, amb: dict, notes: dict | None = None) -> dict:
@@ -825,6 +829,7 @@ def main(argv=None) -> int:
     ap.add_argument("--map-dir", default=".", help="--map 里相对路径的基准目录（默认当前目录；裸文件名就靠它）")
     ap.add_argument("--bg-tol", type=int, default=12, help="不透明底的背景色差阈值（默认 12/255）")
     ap.add_argument("--c3-bg-tol", type=int, default=C3_BG_TOL, help="C3 左右镜像专用背景容差（默认 2/255）")
+    ap.add_argument("--c1-bg-tol", type=int, default=C1_BG_TOL, help="C1 正交标定专用背景容差（默认 2/255）")
     ap.add_argument("--json", default=None, help="读数落 JSON")
     ap.add_argument("--strict", action="store_true", help="warn 也判红（默认 warn 不改 rc）")
     ap.add_argument("--palette-min", type=float, default=PALETTE_WARN, help="Jaccard 记录阈值（已不判级，保留兼容；默认 %.2f）" % PALETTE_WARN)
@@ -877,7 +882,7 @@ def main(argv=None) -> int:
         if not baseline_edges:
             print(f"BASELINE_MISS asset={asset} env={env}（不猜其他 env）")
     rc, rep = judge(paths, a.bg_tol, a.palette_min, amb, notes, a.c6_de_warn, a.c6_de_fail, a.c6_gate_jaccard,
-                    baseline_edges=baseline_edges, c3_bg_tol=a.c3_bg_tol)
+                    baseline_edges=baseline_edges, c3_bg_tol=a.c3_bg_tol, c1_bg_tol=a.c1_bg_tol)
     if rep.get("error"):
         print(f"INPUT_ERROR {rep['checks'][0]['msg']}：{paths}")
         return 2

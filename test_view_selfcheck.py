@@ -379,6 +379,19 @@ def main():
         ok("C3 专用容差 12 → 同一件假 fail（证明旧口径）", c3_12["level"] == "fail",
            f"{c3_12['level']} {c3_12['values']}")
 
+    # C1 专用容差：left 轮廓顶边被吃掉 3px 时，默认 mask 会假 fail；c1_views 应把它拉回 2px。
+    _b = np.zeros((256, 256), bool); _b[10:240, 30:220] = True
+    _l = np.zeros((256, 256), bool); _l[13:240, 30:220] = True
+    _rgb = np.full((256, 256, 3), 86, np.uint8)
+    _imgs = {k: _rgb for k in ("front", "back", "left", "right")}
+    _bad = V.check({"front": _b, "back": _b, "left": _l, "right": _b}, _imgs)
+    _good = V.check({"front": _b, "back": _b, "left": _l, "right": _b}, _imgs,
+                    c1_views={"front": _b, "back": _b, "left": _b, "right": _b})
+    _c1bad = [c for c in _bad["checks"] if c["id"] == "C1"][0]
+    _c1good = [c for c in _good["checks"] if c["id"] == "C1"][0]
+    ok("C1 默认 mask 顶差 3px → fail", _c1bad["level"] == "fail", f"{_c1bad['level']} {_c1bad['values']}")
+    ok("C1 专用 mask 顶差 2px → pass", _c1good["level"] == "pass", f"{_c1good['level']} {_c1good['values']}")
+
     print(f"{N[0] - len(FAIL)}/{N[0]} 通过")
     for f in FAIL:
         print("  × " + f)
