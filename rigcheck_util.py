@@ -85,6 +85,22 @@ def same_asset_file(a, b, root=None):
     return bool(_path_candidates(a, root) & _path_candidates(b, root))
 
 
+def is_reports_under(rel, sub=None):
+    """读数相对路径是否落在工具仓 `reports/<sub>/` 下（`_rigcheck/reports/...` 也认）。
+
+    为什么收紧：`--register` 只拒「仓外」，仓库内散落在 docs/、assets/ 下的 json
+    照样会被收进账——路径合法但证据不在统一落点，下一轮没人知道去哪儿复核。
+    """
+    parts = Path(str(rel or "")).parts
+    if parts[:1] == ("_rigcheck",):
+        parts = parts[1:]
+    if not parts or parts[0] != "reports":
+        return False
+    if sub is not None and (len(parts) < 3 or parts[1] != sub):
+        return False
+    return True
+
+
 def reports_root(tool_root=None):
     """探针读数与渲染的权威落点根 = **工具仓**的 `_rigcheck/reports/`。
 
@@ -527,7 +543,7 @@ def implicit_main_outfit(refs: dict, asset_dir: str = "") -> str:
     return name
 
 
-def sha256_of(path, full: bool = False, short: int | None = None) -> str | None:
+def sha256_of(path, full: bool = False, short: int | None = None, chunk_size: int = 1 << 20) -> str | None:
     """文件 sha256（分块读，防大文件爆内存）。失败返回 None（调用方自行降级）。
 
     收敛此前三份：run._sha16（截 16 位）、status_scan._sha256（全 hex）、
@@ -542,7 +558,7 @@ def sha256_of(path, full: bool = False, short: int | None = None) -> str | None:
             if full:
                 h.update(f.read())
             else:
-                for chunk in iter(lambda: f.read(1 << 20), b""):
+                for chunk in iter(lambda: f.read(chunk_size), b""):
                     h.update(chunk)
         d = h.hexdigest()
         return d[:short] if short else d
@@ -608,15 +624,27 @@ def read_const(path, name):
 
 
 @lru_cache(maxsize=None)
+def _read_const_by_stat(path_str, name, mtime_ns, size):
+    """按 (路径, mtime, size) 缓存 AST 读值：判据文件被改，键就变，缓存自动失效。"""
+    return read_const(path_str, name)
+
+
 def rule_rev(key):
     """当前判据版本号；读不到返回 None（调用方降级成 UNKNOWN，不当成「一致」）。
 
-    加缓存：AST 读源码 5ms/次，`task --all` 一件要问两次；判据文件在一个进程里不会变。
+    缓存键带 mtime+size：`task --all` 一件问两次，AST 解析 5ms/次要省；但测试里
+    「改判据文件 → 再断言」必须能看到新值，不能靠调用方记得 `cache_clear()`。
+    stat 一次是微秒级，省的是解析。
     """
     src = RULE_SOURCES.get(key)
     if not src:
         return None
-    return read_const(tools_dir() / src[0], src[1])
+    p = tools_dir() / src[0]
+    try:
+        st = p.stat()
+    except OSError:
+        return read_const(p, src[1])
+    return _read_const_by_stat(str(p), src[1], st.st_mtime_ns, st.st_size)
 
 
 def ensure_utf8_stdio() -> None:
@@ -1293,7 +1321,12 @@ def motion_smoke_ok(checks, root=None, primary=None):
     # 时 smoke 仍可能全绿（芳乃账上就是这样：verdict=FAIL、g6/g8=OK），只查动作会放行。
     verdict = b.get("verdict")
     if verdict and str(verdict).upper().startswith("FAIL"):
-        codes = [str(x) for x in (b.get("failed") or []) if x]
+        raw = b.get("failed")
+        if isinstance(raw, (list, tuple)):
+            codes = [str(x) for x in raw if x]
+        else:
+            # 老账没有 failed；万一有人手写成字符串 "G6"，也不能按字符拆成 "G/6"
+            codes = [str(raw)] if raw else []
         return False, ("绑权门禁 FAIL%s（非动作项未过，U3 放行前提是 U2b 整闸 OK）"
                        % (("（未过项 %s）" % "/".join(codes)) if codes else ""))
     # 判据版本：GATE_REV 升过（2→3→4）而旧证据照用 = 拿旧尺子的 PASS 过新闸（docs/738）

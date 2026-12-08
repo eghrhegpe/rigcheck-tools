@@ -266,6 +266,17 @@ try:
         "motion_smoke": {"ran": True, "g6": "OK", "g8": "OK"},
         "blend": "x.blend", "blend_sha": "0" * 12}})
     check("整闸 FAIL 判词带未过项", ok is False and "G1/G7" in why, why)
+    ok, why = u.motion_smoke_ok({"bindgate": {
+        "rev": u.rule_rev("bind_gate"), "verdict": "FAIL",
+        "motion_smoke": {"ran": True, "g6": "OK", "g8": "OK"},
+        "blend": "x.blend", "blend_sha": "0" * 12}})
+    check("旧账无 failed → 判词不带空括号",
+          ok is False and "未过项" not in why and "（）" not in why, why)
+    ok, why = u.motion_smoke_ok({"bindgate": {
+        "rev": u.rule_rev("bind_gate"), "verdict": "FAIL", "failed": "G6",
+        "motion_smoke": {"ran": True, "g6": "OK", "g8": "OK"},
+        "blend": "x.blend", "blend_sha": "0" * 12}})
+    check("failed 写成字符串也不按字符拆", "G6" in why and "G/6" not in why, why)
 finally:
     import shutil
     shutil.rmtree(tmp_root, ignore_errors=True)

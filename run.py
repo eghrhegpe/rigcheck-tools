@@ -40,6 +40,7 @@ from layout_scan import _is_model_dir, cmd_layout  # 存放规范闸门实现体
 from rigcheck_util import pad as _pad, ensure_utf8_stdio, write_json  # 纯 Python 侧唯一实现（status_scan 共用）
 from rigcheck_util import asset_dir_candidates, repo_rel, default_asset_root  # 账本搬家：资产目录枚举域跨三仓根（2026-12-03）
 from rigcheck_util import sha256_of  # 分块 sha：大 .blend/.glb 不整块进内存（R43 口径）
+from rigcheck_util import is_reports_under  # 证据落点闸：只认 _rigcheck/reports/bindgate/
 from rigcheck_util import BUDGET_TIERS, BONES_MIN, _ratio_band, rule_rev  # 预算分档/档位口径（R15-F4：下沉到 util，断开 rigfit→run 反向依赖）
 from rigcheck_util import RATIO_BAND_SMOOTH, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT
 from rigcheck_tools import TOOLS, DELIVER_CHAIN  # 编排脚本名集中台账（R15-F1/F8）+ deliver 三向映射（R15-F2/F9）
@@ -4277,10 +4278,11 @@ def cmd_bindgate(a) -> int:
                       % (ap, primary, repo_rel(blend)))
                 return min(p.returncode, 2)
             rep = repo_rel(a.json)
-            if os.path.isabs(rep):
-                # /tmp 里的读数下一轮就没了：账里只剩 verdict，连哪条 G 红都查不回来
-                print("REGISTER_REFUSE %s：读数 %s 不在仓内（须落在 reports/ 下才能复核）"
-                      % (ap, rep))
+            if not is_reports_under(rep, "bindgate"):
+                # 只拒「仓外」不够：仓库内散落在 docs/、assets/ 下的 json 也会被静默收账。
+                # 证据必须住在统一落点，下一轮才知道去哪儿复核。
+                print("REGISTER_REFUSE %s：读数 %s 不在 _rigcheck/reports/bindgate/ 下（%s）"
+                      % (ap, rep, "仓外临时盘易失效" if os.path.isabs(rep) else "证据须落统一目录"))
                 return min(p.returncode, 2)
             failed = [k.upper() for k in ("g1", "g2", "g3", "g4", "g5", "g6", "g7", "g8")
                       if str((doc.get(k) or {}).get("verdict", "")).upper().startswith("FAIL")]

@@ -51,6 +51,28 @@ for _k in RULE_SOURCES:
     _v = rule_rev(_k)
     check_true(f"rule_rev-{_k}-有值", _v is not None)
 
+# ── ②b 缓存随判据文件改动失效（不靠调用方记得 cache_clear）──
+import os  # noqa: E402
+import rigcheck_util as _u  # noqa: E402
+
+with tempfile.TemporaryDirectory() as td:
+    p = Path(td) / "fake_gate.py"
+    p.write_text("GATE_REV = 3\n", encoding="utf-8")
+    _orig_src = dict(_u.RULE_SOURCES)
+    _orig_td = _u.tools_dir
+    _u.RULE_SOURCES["__tmp_rev"] = ("fake_gate.py", "GATE_REV")
+    _u.tools_dir = lambda: Path(td)
+    try:
+        check("rule_rev-初值", _u.rule_rev("__tmp_rev"), 3)
+        st = p.stat()
+        p.write_text("GATE_REV = 4\n", encoding="utf-8")
+        os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns + 1))
+        check("rule_rev-改文件后缓存失效", _u.rule_rev("__tmp_rev"), 4)
+    finally:
+        _u.RULE_SOURCES.clear()
+        _u.RULE_SOURCES.update(_orig_src)
+        _u.tools_dir = _orig_td
+
 # ── ③ / ④ status_scan 的三种情形 ──
 _cur_gate = rule_rev("glb_gate")
 _cur_fam = rule_rev("rig_families")
@@ -94,4 +116,4 @@ if FAILS:
     for f in FAILS:
         print("  -", f)
     sys.exit(1)
-print(f"PASS（{12} 项：AST 读常量 + rev 常量齐备 + 三种漂移情形 + 判据侧依赖）")
+print("PASS（AST 读常量 + rev 常量齐备 + 缓存随文件失效 + 三种漂移情形 + 判据侧依赖）")
