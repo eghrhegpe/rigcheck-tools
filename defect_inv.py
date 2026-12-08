@@ -114,9 +114,9 @@ def measure(path, selfint=True):
     out = dict(file=path, verts=int(len(m.vertices)), faces=int(len(m.faces)))
     out["topology"] = topo
     out["thickness"] = _thickness(m)
-    height = float(m.extents[2]) if len(m.faces) else 0.0
+    height = float(m.extents.max()) if len(m.faces) else 0.0   # 身高=最长边，不是固定 z 轴
     out["units"] = dict(height=round(height, 4) if height else None,
-                        note="网格未声明单位；本库资产高度≈1.0（按身高归一），mm 字段只是 unit×1000")
+                        note="网格未声明单位；本库资产高度≈1.0（按身高归一，取最长边），mm 字段只是 unit×1000")
     # 先放掉 trimesh 网格再跑自交：1.49M 面件两套数组同时在场会顶爆 7GB（2026-12-08 实测被 kill）
     import gc
     del m
