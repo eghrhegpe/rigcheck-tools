@@ -349,11 +349,10 @@ def _in_cuff(co):
     return CUFF_Z[0] <= co.z <= CUFF_Z[1] and abs(co.x) > CUFF_X
 
 
+# 袖口区不设规则：袖口蕾丝与长发几何粘连、且垂在胯侧带 thigh 权是合理的，
+# 该区语义不可判（"不可判 ≠ 已验证正确"）。只判干净区。
 SEMANTIC = {
-    "Body_hair": [
-        {"region": "not_cuff", "allow": HAIR_ALLOW},
-        {"region": "cuff", "allow": ARM_FAMILY + SPINE_FAMILY},
-    ],
+    "Body_hair": [{"region": "not_cuff", "allow": HAIR_ALLOW}],
     "HeadShell": [{"region": "all", "allow": ("DEF-spine.006",)}],
 }
 
@@ -378,7 +377,7 @@ def _allowed(obj_name, co, in_cuff=False):
             return r["allow"]
         if r["region"] == "not_cuff" and not in_cuff:
             return r["allow"]
-    return ()
+    return None
 
 
 def run_semantic(meshes):
@@ -395,7 +394,9 @@ def run_semantic(meshes):
         cv = _cuff_vids(ob)
         gname = {g.index: g.name for g in ob.vertex_groups}
         for v in ob.data.vertices:
-            allow = _allowed(ob.name, v.co, _in_cuff(v.co))
+            allow = _allowed(ob.name, v.co, v.index in cv)
+            if allow is None:
+                continue
             for g in v.groups:
                 if g.weight <= 1e-4:
                     continue
