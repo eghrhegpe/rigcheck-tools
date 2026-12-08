@@ -4,6 +4,10 @@
     blender -b x.blend --python-exit-code 2 -P _rigcheck/preview_parts.py -- \
         --outdir DIR --tag name [--views front,back,q34] [--res 700x900]
         [--faceset hair958.json --hi "#ff3b30"]    # 拆除集高亮：其余灰
+        [--views front,side,back --sheet]           # 单模型三视图 + 原生拼图（含水印）
+        [--front -Y]                                # 朝向相反的资产（默认按上轴给 +Y）
+
+单模型三视图是默认推荐：正/背很容易漏掉侧面的发量，拆件时最容易错的就是侧后。
 
 三种着色来源（优先级从高到低）：
   1) --faceset：面集里的面涂 --hi 色，其余涂灰（看「要拆掉的到底是哪块」）；
@@ -17,6 +21,7 @@ import argparse, colorsys, json, os, sys
 import bpy
 from mathutils import Matrix, Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import preview_geom
 from mesh_topo import union_find
 from riglib import static_bbox as mesh_bbox
 
@@ -27,13 +32,7 @@ def up_axis(objs):
     return ["X", "Y", "Z"][max(range(3), key=lambda i: d[i])]
 
 
-def view_dirs(up):
-    """返回 {name: forward}：forward 是相机朝向，相机位置在 center - forward*dist。"""
-    if up == "Z":      # 人朝 -Y 常见
-        return {"front": (0, -1, 0), "back": (0, 1, 0), "side": (1, 0, 0),
-                "q34": (0.7, -0.7, 0.15)}
-    return {"front": (-1, 0, 0), "back": (1, 0, 0), "side": (0, -1, 0),
-            "q34": (-0.75, -0.65, 0.10)}
+SIDE_LABEL = {"front": "front（正）", "side": "side（侧）", "back": "back（背）", "q34": "q34（3/4）"}
 
 
 def args():
@@ -48,6 +47,9 @@ def args():
     ap.add_argument("--faceset", default="")
     ap.add_argument("--hi", default="#ff3b30")
     ap.add_argument("--only-obj", default="", help="只渲这个对象（faceset 模式默认最大件）")
+    ap.add_argument("--front", default="", help="模型正面方向：+Y/-Y/+X/-X（默认按上轴给 +Y）")
+    ap.add_argument("--sheet", action="store_true", help="渲完自动拼一张带水印的三视图")
+    ap.add_argument("--title", default="", help="拼图标题，缺省由资产名生成")
     return ap.parse_args(argv)
 
 
@@ -127,7 +129,7 @@ def render(a, objs):
     dist = tall * 4; aspect = w / h
     corners = [Vector((x, y, z)) for x in (lo.x, hi.x) for y in (lo.y, hi.y) for z in (lo.z, hi.z)]
     up = up_axis(objs)
-    VF = view_dirs(up)
+    VF = {k: Vector(v) for k, v in preview_geom.view_dirs(up, a.front).items()}
     UP = {"X": Vector((1, 0, 0)), "Y": Vector((0, 1, 0)), "Z": Vector((0, 0, 1))}[up]
     print("UP", up)
     os.makedirs(os.path.abspath(a.outdir), exist_ok=True)
@@ -149,6 +151,41 @@ def render(a, objs):
         sc.render.filepath = out
         bpy.ops.render.render(write_still=True)
         print("wrote", out)
+
+
+def make_sheet(a, meta):
+    import shutil, subprocess as sp
+    here = os.path.dirname(os.path.abspath(__file__))
+    py = shutil.which("python3") or "/usr/bin/python3"
+    outdir = os.path.abspath(a.outdir)
+    views = [v.strip() for v in a.views.split(",") if v.strip()]
+    title = a.title or ("%s · %s · %d视图" % (a.tag, meta["mode"], len(views)))
+    if meta["mode"] == "faceset":
+        sub = "hi=%d 面 / %d 顶点" % (meta.get("faceset_faces", 0), meta.get("hi_vertices", 0))
+    elif meta["mode"] == "object":
+        sub = "objects=%d" % len(meta.get("objects", []))
+    else:
+        sub = "壳 %d" % meta.get("shells", 0)
+    spec = {"title": title,
+            "cols": len(views),
+            "panels": [{"path": os.path.join(outdir, "%s_%s.png" % (a.tag, v)),
+                        "label": SIDE_LABEL.get(v, v), "sub": sub} for v in views],
+            "footer": ["asset=%s  mode=%s  up=%s  front=%s" %
+                       (os.path.basename(bpy.data.filepath or "?"), meta["mode"],
+                        up_axis([o for o in bpy.data.objects if o.type == "MESH" and len(o.data.polygons)]),
+                        a.front or "auto"),
+                       "blender=%s  正交机位（手工基）  views=%s" % (bpy.app.version_string, a.views),
+                       "tool=preview_parts.py + preview_sheet.py"]}
+    sp_path = os.path.join(outdir, "%s_sheet_spec.json" % a.tag)
+    os.makedirs(outdir, exist_ok=True)
+    json.dump(spec, open(sp_path, "w"), ensure_ascii=False, indent=1)
+    out = os.path.join(outdir, "%s_sheet.png" % a.tag)
+    try:
+        r = sp.run([py, os.path.join(here, "preview_sheet.py"), "--spec", sp_path, "--out", out],
+                   capture_output=True, text=True, timeout=120)
+        print(r.stdout.strip() or r.stderr.strip())
+    except Exception as e:
+        print("SHEET SKIP（%s）" % e, file=sys.stderr)
 
 
 def main():
@@ -192,6 +229,8 @@ def main():
               ensure_ascii=False, indent=1)
     print("PREVIEW", a.tag, meta["mode"], "objects=%d" % len(objs))
     render(a, objs)
+    if a.sheet:
+        make_sheet(a, meta)
 
 
 if __name__ == "__main__":
