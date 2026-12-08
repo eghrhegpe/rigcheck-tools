@@ -298,6 +298,38 @@
   "legend_render.py": {
    "kind": "prod",
    "loc": 92
+  },
+  "sheet.py": {
+   "kind": "prod",
+   "loc": 116
+  },
+  "shot.py": {
+   "kind": "prod",
+   "loc": 176
+  },
+  "shot_engine.py": {
+   "kind": "prod",
+   "loc": 180
+  },
+  "shot_shadow.py": {
+   "kind": "prod",
+   "loc": 154
+  },
+  "shot_ssim.py": {
+   "kind": "prod",
+   "loc": 124
+  },
+  "test_sheet.py": {
+   "kind": "test",
+   "loc": 39
+  },
+  "test_shot_contract.py": {
+   "kind": "test",
+   "loc": 75
+  },
+  "test_shot_shadow.py": {
+   "kind": "test",
+   "loc": 52
   }
  }
 }

@@ -1,4 +1,4 @@
-"""test_preview_sheet.py — 拼图：数据卡路径、图片格路径、输出尺寸。
+"""test_sheet.py — 拼图画布（sheet.py）：数据卡路径、图片格路径、输出尺寸。
 
 来自两个真 bug：数据卡没有 path 导致 KeyError；spec 里 panels 键重复把数据卡覆盖掉。
 """
@@ -24,7 +24,7 @@ class TestPreviewSheet(unittest.TestCase):
             sp = os.path.join(td, "s.json")
             json.dump(spec, open(sp, "w"), ensure_ascii=False)
             out = os.path.join(td, "sheet.png")
-            r = subprocess.run([sys.executable, os.path.join(HERE, "preview_sheet.py"),
+            r = subprocess.run([sys.executable, os.path.join(HERE, "sheet.py"),
                                 "--spec", sp, "--out", out],
                                capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)

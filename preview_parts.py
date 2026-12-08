@@ -210,13 +210,13 @@ def make_sheet(a, meta):
                         up_axis([o for o in bpy.data.objects if o.type == "MESH" and len(o.data.polygons)]),
                         a.front or "auto"),
                        "blender=%s  正交机位（手工基）  views=%s" % (bpy.app.version_string, a.views),
-                       "tool=preview_parts.py + preview_sheet.py"]}
+                       "tool=preview_parts.py + sheet.py"]}
     sp_path = os.path.join(outdir, "%s_sheet_spec.json" % a.tag)
     os.makedirs(outdir, exist_ok=True)
     json.dump(spec, open(sp_path, "w"), ensure_ascii=False, indent=1)
     out = os.path.join(outdir, "%s_sheet.png" % a.tag)
     try:
-        r = sp.run([py, os.path.join(here, "preview_sheet.py"), "--spec", sp_path, "--out", out],
+        r = sp.run([py, os.path.join(here, "sheet.py"), "--spec", sp_path, "--out", out],
                    capture_output=True, text=True, timeout=120)
         print(r.stdout.strip() or r.stderr.strip())
     except Exception as e:

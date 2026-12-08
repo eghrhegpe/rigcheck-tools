@@ -39,10 +39,11 @@ def in_cluster(p: Path) -> bool:
     return bool(CLUSTER_RE.search(p.stem))
 
 
-def scan() -> dict:
+def scan(names=()) -> dict:
+    """簇成员 = 命中 CLUSTER_RE **或** 已登记在清单里（清单即准入，见 2026-12-08 评审）。"""
     files = {}
     for p in sorted(HERE.glob("*.py")):
-        if not in_cluster(p):
+        if not (in_cluster(p) or p.name in names):
             continue
         kind = "test" if p.name.startswith("test_") else "prod"
         files[p.name] = {"kind": kind, "loc": loc(p)}
@@ -81,7 +82,7 @@ def fixture_groups() -> int:
 
 def report(check: bool = False) -> int:
     conf = read_conf()
-    now = scan()
+    now = scan(conf["files"].keys())
     base = conf["files"]
     budget = conf.get("budget", BUDGET)
 
