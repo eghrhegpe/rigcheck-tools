@@ -237,7 +237,9 @@ def _measure(arm, ob, bones, deg=DEG):
     if len(edges) == 0:
         return {"p999": 0.0, "spike_rate": 0.0, "worst": ""}
     l0 = np.linalg.norm(rest[edges[:, 0]] - rest[edges[:, 1]], axis=1)
-    keep = l0 >= max(0.0005, 0.02 * float(np.median(l0)))
+    # 与闸门同口径：pose_sweep.MIN_EDGE=0.002 绝对阈（此前用「0.02×中位」相对阈，
+    # 会放进更短的边 → p99.9 偏高 0.38×。kimono_02 2.900 vs 2.518 的差异就来自这里）
+    keep = l0 >= 0.002
     p999, rate, worst = 0.0, 0.0, ""
     for b in bones:
         if b not in arm.pose.bones:
