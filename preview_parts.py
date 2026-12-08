@@ -49,6 +49,8 @@ def args():
     ap.add_argument("--only-obj", default="", help="只渲这个对象（faceset 模式默认最大件）")
     ap.add_argument("--front", default="", help="模型正面方向：+Y/-Y/+X/-X（默认按上轴给 +Y）")
     ap.add_argument("--sheet", action="store_true", help="渲完自动拼一张带水印的三视图")
+    ap.add_argument("--shell-def", default="face", choices=["face", "vertex"],
+                    help="壳的连通定义：face=面-边连通（与 split_risk 同口径）；vertex=顶点合并（旧口径，会把只共一个顶点的两片焊成一壳）")
     ap.add_argument("--layout", default="auto", choices=["auto", "row", "2x2"],
                     help="auto：双视图排一行；三视图及以上 2×2（3 视图时第 4 格放数据卡）")
     ap.add_argument("--title", default="", help="拼图标题，缺省由资产名生成")
@@ -84,33 +86,60 @@ def paint_face_hi(obj, face_ids, hi_rgba, gray=(0.12, 0.12, 0.14, 1.0)):
     return len(hit)
 
 
-def shells_paint(obj, weld, max_parts, gray=(0.18, 0.18, 0.20, 1.0)):
+def shells_paint(obj, weld, max_parts, shell_def="face", gray=(0.18, 0.18, 0.20, 1.0)):
     me = obj.data
     if weld:
         bpy.context.view_layer.objects.active = obj
         m = obj.modifiers.new("weld", "WELD"); m.merge_threshold = weld
         bpy.ops.object.modifier_apply(modifier=m.name)
         me = obj.data
-    find, union = union_find(len(me.vertices))
-    for p in me.polygons:
-        b = p.vertices[0]
-        for v in p.vertices[1:]:
-            union(b, v)
-    comp = {}
-    for v in range(len(me.vertices)):
-        comp.setdefault(find(v), []).append(v)
-    groups = sorted(comp.values(), key=len, reverse=True)
+    if shell_def == "vertex":
+        find, union = union_find(len(me.vertices))
+        for p in me.polygons:
+            b = p.vertices[0]
+            for v in p.vertices[1:]:
+                union(b, v)
+        comp = {}
+        for v in range(len(me.vertices)):
+            comp.setdefault(find(v), []).append(v)
+        groups = sorted(comp.values(), key=len, reverse=True)
+    else:
+        # 面-边连通：两个面共享一条边才算同壳（与 split_risk.py 同口径）
+        find, union = union_find(len(me.polygons))
+        edge_faces = {}
+        for p in me.polygons:
+            for ek in p.edge_keys:
+                edge_faces.setdefault(ek, []).append(p.index)
+        for fs in edge_faces.values():
+            for i in range(1, len(fs)):
+                union(fs[0], fs[i])
+        comp = {}
+        for p in me.polygons:
+            comp.setdefault(find(p.index), []).append(p.index)
+        groups = sorted(comp.values(), key=len, reverse=True)
     n = min(len(groups), max_parts)
-    attr = me.color_attributes.new("pv", "FLOAT_COLOR", "POINT")
-    for gi, g in enumerate(groups):
-        c = gray
-        if gi < n:
-            h = (gi * 0.618) % 1.0
-            c = colorsys.hls_to_rgb(h, 0.45 + 0.18 * ((gi % 3) / 2.0), 0.55) + (1.0,)
-        for v in g:
-            attr.data[v].color = c
+    if shell_def == "vertex":
+        attr = me.color_attributes.new("pv", "FLOAT_COLOR", "POINT")
+        for gi, g in enumerate(groups):
+            c = gray
+            if gi < n:
+                h = (gi * 0.618) % 1.0
+                c = colorsys.hls_to_rgb(h, 0.45 + 0.18 * ((gi % 3) / 2.0), 0.55) + (1.0,)
+            for v in g:
+                attr.data[v].color = c
+    else:
+        attr = me.color_attributes.new("pv", "FLOAT_COLOR", "CORNER")
+        for gi, g in enumerate(groups):
+            c = gray
+            if gi < n:
+                h = (gi * 0.618) % 1.0
+                c = colorsys.hls_to_rgb(h, 0.45 + 0.18 * ((gi % 3) / 2.0), 0.55) + (1.0,)
+            for pi in g:
+                for li in me.polygons[pi].loop_indices:
+                    attr.data[li].color = c
     me.update()
-    return len(groups), [len(g) for g in groups[:n]]
+    sizes = [len(g) for g in groups[:n]]
+    return len(groups), sizes
 
 
 def render(a, objs):
@@ -192,7 +221,7 @@ def make_sheet(a, meta):
             card["lines"] += ["pieces %d" % len(meta.get("objects", [])),
                               "top    %s" % ", ".join(str(o["faces"]) for o in meta["objects"][:4])]
         else:
-            card["lines"] += ["shells %s" % meta.get("shells"),
+            card["lines"] += ["shells %s（%s）" % (meta.get("shells"), meta.get("shell_def", "?")),
                               "top    %s" % ", ".join(str(x) for x in meta.get("top_sizes", [])[:4])]
         card["lines"] += ["views  %s" % a.views, "date   %s" % time.strftime("%Y-%m-%d")]
         panels.append(card)
@@ -247,8 +276,8 @@ def main():
                                     "color": "#%02x%02x%02x" % tuple(int(min(1, v) * 255) for v in c[:3])})
     else:
         meta["mode"] = "shells"
-        n, sizes = shells_paint(objs[0], a.weld, a.max_parts)
-        meta["shells"] = n; meta["top_sizes"] = sizes
+        n, sizes = shells_paint(objs[0], a.weld, a.max_parts, a.shell_def)
+        meta["shells"] = n; meta["top_sizes"] = sizes; meta["shell_def"] = a.shell_def
         meta["objects"].append({"name": objs[0].name, "faces": len(objs[0].data.polygons)})
     if a.faceset:  # faceset 模式也记录对象清单
         for o in objs:
