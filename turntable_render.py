@@ -117,7 +117,14 @@ def main():
         scene.render.filepath = os.path.join(png_dir, f"f{i + 1:04d}")
         bpy.ops.render.render(write_still=True)
 
-    print(f"TT_PNGS {png_dir} frames={n_frames}")
+    # 序列抽帧守门（docs/1167 §4 序列组）：只判有没有东西，不判构图（绕圈贴边正常）
+    from shot_util import assert_sequence_samples
+    picks = [os.path.join(png_dir, "f%04d.png" % i)
+             for i in (1, max(1, n_frames // 2), n_frames)]
+    picks = [p for p in picks if os.path.isfile(p)]
+    if picks:
+        assert_sequence_samples(picks)
+    print(f"TT_PNGS {png_dir} frames={n_frames} guarded={len(picks)}")
     return 0
 
 

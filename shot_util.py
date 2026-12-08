@@ -90,6 +90,36 @@ def assert_framed(arr, bg=None, tol=0.06, margin_px=2, min_fill=0.02):
     return f
 
 
+def blank_cover(arr):
+    """自适应「有没有东西」：透明图看 alpha 覆盖，实底图看与背景差。只回答空不空。"""
+    np = _np()
+    a = np.asarray(arr, dtype=float)
+    if a.ndim != 3 or a.shape[2] < 4:
+        return coverage(a)
+    alpha = a[:, :, 3]
+    if (alpha > 0.01).mean() < 0.985:          # 明显有透明区域 → 用 alpha 判
+        return float((alpha > 0.05).mean())
+    return coverage(a)
+
+
+def assert_sequence_samples(paths, min_cover=0.005, reader=None):
+    """序列抽帧守门：只判「有没有东西」，不判构图（绕圈/摆姿贴边是合法的）。
+
+    返回每帧覆盖列表；任一帧 < min_cover → 抛错并指出是哪一帧。
+    """
+    if not paths:
+        raise AssertionError("序列抽帧为空")
+    rd = reader or read_png
+    covers = []
+    for p in paths:
+        c = blank_cover(rd(p))
+        covers.append((p, c))
+        if c < min_cover:
+            raise AssertionError("序列帧疑似空白：%s 覆盖 %.3f%% < %.2f%%"
+                                 % (p, c * 100, min_cover * 100))
+    return covers
+
+
 def assert_not_blank(arr, bg=None, min_cover=0.02, tol=0.06):
     """出图必须不是空的：前景覆盖低于 min_cover 直接抛错。
 

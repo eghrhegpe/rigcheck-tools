@@ -39,7 +39,14 @@ manifest 记 sha16 与数量；工具按清单切，切完必须过面账（hair
 ## 出图取景统一入口
 任何脚本要渲资产，先 `bake_world(obj)` 把 `matrix_world` 烘进网格，再 `world_bounds()` 取 bbox，
 相机用 `ortho_setup()` + `shot()` 对准——**不要用 `me.vertices` 直接算 bbox，也不要手写相机欧拉角**。
-同一个月踩过两次：局部坐标当世界坐标，一次让球穿出 2cm，一次让相机对着空气。5 条单测钉住朝向与取景。
+同一个月踩过两次：局部坐标当世界坐标，一次让球穿出 2cm，一次让相机对着空气。12 条单测钉住朝向、取景与守门。
+
+出图之后还有四道闸（空图 / 裁边 / 基线冻结 / 同帧+N视图），一页纸见主仓 `docs/1166-shot_pipeline_onepager`；
+哪些出图点该接、哪些不接，见 `docs/1167-render_site_triage`。三种入口：
+
+- 单帧成品：`render_common.render_to(scene, path)`——特写/局部图显式 `guard=False`
+- 剪影链：`shotlib.render()` 自带 alpha 全 0 自检（只判有没有东西）
+- 序列：`shot_util.assert_sequence_samples(首/中/尾)`——只判空，不判构图（绕圈贴边合法）
 
 ## 快速开始
 

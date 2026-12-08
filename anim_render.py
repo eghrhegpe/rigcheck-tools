@@ -102,6 +102,16 @@ def setup_camera(scene, meshes, arm, o):
     return cam
 
 
+def _guard_pngs(png_dir, frames):
+    """序列抽帧守门：首/中/尾只判「有没有东西」（docs/1167 §4）。"""
+    from shot_util import assert_sequence_samples
+    picks = [os.path.join(png_dir, "f%04d.png" % f) for f in frames]
+    picks = [p for p in picks if os.path.isfile(p)]
+    if picks:
+        assert_sequence_samples(picks)
+    return len(picks)
+
+
 def main():
     o = opts()
     outdir = o["outdir"]
@@ -165,9 +175,11 @@ def main():
             bpy.ops.render.render(write_still=True)
         # 还原回 range 起点，避免后续 MP4 从中间开始
         scene.frame_set(start)
+        _guard_pngs(png_dir, [want_frames[0], want_frames[len(want_frames) // 2], want_frames[-1]])
         print(f"PNGS {png_dir} frames={want_frames}")
     else:
         bpy.ops.render.render(animation=True)
+        _guard_pngs(png_dir, [start, (start + end) // 2, end])
         print(f"PNGS {png_dir}")
 
     # MP4（可选，--mp4 1）：Blender 5.2 的 image_format 枚举已去掉 FFMPEG，

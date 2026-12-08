@@ -162,6 +162,38 @@ def test_触边口径与edge_touch可换算():
             assert L.edge_touch(m) == 0 and f["touch"] == [], "居中必须两边都说没贴边"
 
 
+def test_序列抽帧_透明空图必拦():
+    """透明序列抽帧：alpha 全 0 的帧必须抛；有主体的帧必须过（1217 序号防御）。"""
+    import numpy as np
+    a = np.zeros((40, 40, 4), dtype=float); a[..., 3] = 0.0          # 透明空帧
+    assert s.blank_cover(a) < 0.005
+    b = a.copy(); b[10:30, 10:30, 3] = 1.0                        # 有主体
+    assert s.blank_cover(b) > 0.2
+    import tempfile, os
+    from PIL import Image
+    with tempfile.TemporaryDirectory() as d:
+        blank = os.path.join(d, "f0001.png")
+        Image.fromarray((a * 255).astype(np.uint8)).save(blank)
+        def _pil(p):
+            from PIL import Image
+            return np.asarray(Image.open(p).convert("RGBA"), dtype=float) / 255.0
+        try:
+            s.assert_sequence_samples([blank], reader=_pil)
+        except AssertionError as e:
+            assert "空白" in str(e), e
+        else:
+            raise AssertionError("透明空帧必须拦")
+
+
+def test_序列抽帧_实底空图也要拦():
+    """实底（alpha 全 1）序列里，纯背景帧同样算空白。"""
+    import numpy as np
+    a = np.zeros((40, 40, 4), dtype=float); a[..., :3] = 0.26; a[..., 3] = 1.0
+    assert s.blank_cover(a) < 0.005
+    a[10:30, 10:30, :3] = 0.75
+    assert s.blank_cover(a) > 0.2
+
+
 if __name__ == "__main__":
     # R31-F3 口径：run.py 直接执行本文件、以 rc 判定，所以这里必须自带收集器。
     # （2026-12-08 实测：本文件此前没有 __main__，`python3 test_xxx.py` 恒 rc=0 空转，是假绿。）
