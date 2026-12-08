@@ -76,11 +76,12 @@ def make_evidence_panel(current: Path, out: Path, view: str, boxes: list, title:
 
 
 def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evidence sheet") -> Path:
-    """2×2 evidence sheet：排版交给 contact_sheet.py，本函数只组装 index。"""
+    """evidence sheet：4 视图 2×2、3 视图 3×1、2 视图 2×1；排版交给 contact_sheet.py。"""
     import contact_sheet as CS
     import view_contract as VC
     paths, _, _ = V.resolve_views(shots)
     views = CS.diagnostic_order(VC.order(paths))
+    cols = 3 if len(views) == 3 else 2
     masks = {v: V.load_mask(paths[v]) for v in views}
     stats = {v: V.view_stats(masks[v]) for v in views}
     profiles = {}
@@ -96,6 +97,7 @@ def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evide
     bot = int(np.median([stats[v]["bbox"][3] for v in views]))
     c1v, c3v, c4v, c6v = _cv("C1"), _cv("C3"), _cv("C4"), _cv("C6")
     info = {
+        "view_order": list(views),
         "subtitle": f"{stats[views[0]]['size'][0]}² · {len(views)} views · {len(checks or [])} checks",
         "verdict": ("FAIL" if any(c.get("level") == "fail" for c in checks or []) else
                     "WARN" if any(c.get("level") == "warn" for c in checks or []) else "PASS"),
@@ -126,10 +128,10 @@ def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evide
         for v, d in ((c.get("values") or {}).get("edge_detail") or {}).items():
             if d.get("verdict") in ("FAIL", "WARN"):
                 status.setdefault(v, []).append(f"{c['id']} {d['verdict']} edge_dev")
-    for i in range(0, len(views), 2):
-        pair = views[i:i + 2]
+    for i in range(0, len(views), cols):
+        chunk = views[i:i + cols]
         row = {"state": "", "tiles": {}, "labels": {}}
-        for j, v in enumerate(pair):
+        for j, v in enumerate(chunk):
             key = f"c{j}"
             row["tiles"][key] = str(paths[v])
             tags = status.get(v, [])
@@ -139,10 +141,12 @@ def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evide
     idx = out / "contact_index.json"
     verdict = "FAIL" if any(c.get("level") == "fail" for c in checks or []) else (
         "WARN" if any(c.get("level") == "warn" for c in checks or []) else "PASS")
-    idx.write_text(json.dumps({"title": title, "verdict": verdict, "columns": ["c0", "c1"],
+    idx.write_text(json.dumps({"title": title, "verdict": verdict,
+                               "columns": [f"c{i}" for i in range(cols)],
                                "rows": rows, "info": info}, ensure_ascii=False, indent=2))
     panel = out / "contact_sheet.png"
-    CS.main(["--index", str(idx), "--out", str(panel), "--cols", "2", "--tile-w", "520",
+    CS.main(["--index", str(idx), "--out", str(panel), "--cols", str(cols),
+             "--tile-w", "560" if cols == 3 else "520",
              "--title", title, "--max-rows", "2", "--info-w", "430"])
     return panel
 

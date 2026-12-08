@@ -104,6 +104,7 @@ def draw_info(d, info, box, fonts):
     """右栏信息卡：几何表 + 纵坐标分布 + 判据摘要。"""
     x0, y0, w, h = box
     f_h, f_cap, f_s, f_x = fonts
+    compact = h < 900
     inner = w - 28
     x = x0 + 14
     y = y0 + 12
@@ -124,17 +125,25 @@ def draw_info(d, info, box, fonts):
     d.text((x, y), "VIEW GEOMETRY", fill=INFO_TITLE, font=f_cap)
     y += 22
     views = info.get("views") or {}
-    order = [v for v in ("left", "right", "front", "back") if v in views] + \
-            [v for v in views if v not in ("left", "right", "front", "back")]
+    order = list(info.get("view_order") or []) or (
+        [v for v in ("left", "right", "front", "back") if v in views] +
+        [v for v in views if v not in ("left", "right", "front", "back")])
     for v in order:
         meta = views[v]
         d.text((x, y), v, fill=INFO_TITLE, font=f_cap)
-        d.text((x + 50, y), f"bbox {meta['bbox'][0]}–{meta['bbox'][2]} / "
-                              f"{meta['bbox'][1]}–{meta['bbox'][3]}", fill=SUB, font=f_x)
-        y += 17
-        d.text((x + 50, y), f"fg {meta['fg_frac'] * 100:.1f}% · comp {meta['ncomp']}",
-               fill=SUB, font=f_x)
-        y += 24
+        if compact:
+            d.text((x + 50, y), f"bbox {meta['bbox'][0]}–{meta['bbox'][2]} / "
+                                  f"{meta['bbox'][1]}–{meta['bbox'][3]} · "
+                                  f"fg {meta['fg_frac'] * 100:.1f}% · comp {meta['ncomp']}",
+                   fill=SUB, font=f_x)
+            y += 25
+        else:
+            d.text((x + 50, y), f"bbox {meta['bbox'][0]}–{meta['bbox'][2]} / "
+                                  f"{meta['bbox'][1]}–{meta['bbox'][3]}", fill=SUB, font=f_x)
+            y += 17
+            d.text((x + 50, y), f"fg {meta['fg_frac'] * 100:.1f}% · comp {meta['ncomp']}",
+                   fill=SUB, font=f_x)
+            y += 24
     d.line([x, y - 2, x + inner, y - 2], fill=INFO_LINE)
     y += 10
 
@@ -144,7 +153,7 @@ def draw_info(d, info, box, fonts):
     plot_x = x + 34
     plot_w = inner - 34
     plot_y = y
-    plot_h = 276
+    plot_h = 120 if compact else 276
     d.rectangle([plot_x, plot_y, plot_x + plot_w, plot_y + plot_h],
                 outline=(232, 233, 238), fill=(255, 255, 255))
     for k in range(5):
@@ -178,7 +187,7 @@ def draw_info(d, info, box, fonts):
         col = FAILC if lv == "fail" else (176, 120, 30) if lv == "warn" else OKC
         msg = f"{c.get('id', '')} {lv} {c.get('summary') or c.get('cause') or ''}".strip()
         d.text((x, y), fit_text(d, msg, f_x, inner), fill=col, font=f_x)
-        y += 18
+        y += 15 if compact else 18
     y += 4
     d.line([x, y, x + inner, y], fill=INFO_LINE)
     y += 10
@@ -193,15 +202,24 @@ def draw_info(d, info, box, fonts):
         f"top {a.get('top', '?')} / bottom {a.get('bottom', '?')} · height {a.get('height', '?')} px",
         f"canvas {a.get('canvas', '?')}² · C1 tol {a.get('c1', {}).get('tol', '?')} px",
         f"C1 dtop {a.get('c1', {}).get('dtop', '?')} / dbot {a.get('c1', {}).get('dbot', '?')}",
-        f"C3 body {a.get('c3', {}).get('iou', '?')} / full {a.get('c3', {}).get('iou_full', '?')}"
-        f" · head-crop {heads}",
+        (f"C3 body {a.get('c3', {}).get('iou')} / full {a.get('c3', {}).get('iou_full')}"
+         f" · head-crop {heads}") if a.get('c3', {}).get('iou') is not None
+        else "C3 n/a（需要 left+right）",
         f"C4 comps {c4s}",
         f"C6 ΔE max {a.get('c6', {}).get('deltae_max', '?')}"
         f" / mean {a.get('c6', {}).get('mean_color_deltae_max', '?')}",
     ]
+    if compact:
+        lines = [
+            lines[0],
+            f"{lines[1]} · C1 dtop {a.get('c1', {}).get('dtop', '?')} / dbot {a.get('c1', {}).get('dbot', '?')}",
+            lines[3],
+            lines[4],
+            lines[5],
+        ]
     for line in lines:
         d.text((x, y), fit_text(d, line, f_x, inner), fill=SUB, font=f_x)
-        y += 18
+        y += 15 if compact else 18
     y += 4
     d.text((x, y), "GUIDE 线 = 顶/底 + 25/50/75% + 中轴；曲线 = 每行前景宽度", fill=SUB, font=f_x)
 
