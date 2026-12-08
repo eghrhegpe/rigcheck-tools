@@ -148,6 +148,13 @@ print(f"[rig_audit] {_v} foreign={_res['foreign'][:4]} graft={len(_res['grafts']
 if _v.startswith("FAIL"):
     raise RuntimeError(f"骨架审计未过：{_v}；明细 _rigcheck/rig_audit.py，规范 docs/002 §12")
 
+# 8.6) 形变契约闸（docs/1173）：权重声称该走多远，实测必须走多远
+import bind_contract as bc
+_c = bc.run(rig, [body], bone="head", deg=10.0)
+print(f"[bind_contract] {_c['verdict']} samples={_c['samples']} mean={_c['mean_mm']}mm bad_ratio={_c['bad_ratio']}")
+if _c["verdict"] != "OK":
+    raise RuntimeError(f"形变契约未过：{_c}；见 _rigcheck/bind_contract.py")
+
 # 9) 导出 + 保存
 bpy.ops.object.select_all(action='DESELECT')
 rig.select_set(True); body.select_set(True); bpy.context.view_layer.objects.active = rig

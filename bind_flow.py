@@ -34,6 +34,40 @@ import bind_gate  # noqa: E402
 import bind_views  # noqa: E402
 import flow_args  # noqa: E402
 import part_split  # noqa: E402
+import verdict_map as vm  # noqa: E402  六档影子日志（docs/1157）
+
+
+def _flow_exit(old_rc, qa, stage):
+    """所有 main() 出口统一走这里：打印影子行，再按开关决定返回旧 rc 还是新 rc。"""
+    print(vm.shadow_line("bind_flow:" + stage, old_rc, qa))
+    return _flow_rc(old_rc, qa)
+
+
+def _flow_rc(old_rc, qa):
+    """阶段二：只有显式 RIGCHECK_STRICT_VERDICT=1 才切；默认返回旧 rc。"""
+    return vm.projected_rc(qa, old_rc) if vm.strict_verdict_enabled() else old_rc
+
+
+def _shadow_qa(manifest, rc, grc, vrc, views_enabled):
+    """只给影子日志算六档，不参与返回值。"""
+    if grc != 0:
+        return "input_error" if grc == 2 else "fail"
+    if rc == 2:
+        return "input_error"
+    if rc != 0:
+        return "fail"
+    if "FAIL" in str(manifest.get("gate") or ""):
+        return "fail"
+    audit = manifest.get("verdict")
+    if isinstance(audit, list):
+        audit = "OK" if audit == ["OK"] else "FAIL"
+    if str(audit or "").upper() not in ("OK", "PASS", "PASS_WITH_LIMITS"):
+        return "fail"
+    if views_enabled and vrc != 0:
+        return "input_error" if vrc == 2 else "fail"
+    if not views_enabled:
+        return "untested"  # 合法跳过：这轮没图，不能当已验证
+    return "pass"
 
 
 def _read_gate_json(path, fallback_crit):
@@ -158,22 +192,32 @@ def main(argv=None) -> int:
     if not work:
         print("用法：-- --src 整模.blend --work <目录> [--hair-chain 骨] [--head-follow 1.0] [--shots]",
               file=sys.stderr)
-        return 2
+        return _flow_exit(2, "input_error", "no-work")
     os.makedirs(work, exist_ok=True)
     if src:
-        bpy.ops.wm.open_mainfile(filepath=os.path.abspath(src))
+        try:
+            bpy.ops.wm.open_mainfile(filepath=os.path.abspath(src))
+        except Exception as e:
+            print(f"FLOW 打开输入失败：{type(e).__name__}: {e}", file=sys.stderr)
+            return _flow_exit(2, "input_error", "open-input")
     elif not bpy.data.filepath:
         print("没有 --src，也没有打开的 blend", file=sys.stderr)
-        return 2
+        return _flow_exit(2, "input_error", "no-src")
     src_path = bpy.data.filepath
     manifest = {"rev": BIND_FLOW_REV, "profile_rev": rp.RIG_PROFILE_REV,
                 "src": {"path": src_path, "sha256": _sha256(src_path)},
                 "stages": [], "params": {k: v for k, v in o.items() if k != "src"}}
+    manifest["scope"] = vm.file_scope(src_path)  # full SHA256；manifest.src.sha256 仍是 16 位短指纹
+    manifest["scope_issues"] = vm.scope_issues(manifest["scope"], "suite")
+    if manifest["scope_issues"]:
+        print("FLOW scope: " + "; ".join(i["level"] + ":" + i["key"]
+                                         for i in manifest["scope_issues"]),
+              file=sys.stderr)
 
     arm = wr._pick_arm()
     if arm is None:
         print("NO_ARMATURE")
-        return 2
+        return _flow_exit(2, "input_error", "no-armature")
     meshes, total = _mesh_total(arm)
     manifest["input"] = {"meshes": len(meshes), "verts": total,
                          "bones": len(arm.data.bones)}
@@ -187,7 +231,7 @@ def main(argv=None) -> int:
             print(f"REFUSE 输入已拆过：{len(meshes)} 件、最大件只占 "
                   f"{max(len(m.data.vertices) for m in meshes) / max(1, total):.0%} 顶点；"
                   f"要绑已拆的件请加 --skip-split", file=sys.stderr)
-            return 2
+            return _flow_exit(2, "input_error", "looks-split")
         parts_path = os.path.join(work, "01_parts.blend")
         args = ["--", "--out", parts_path]
         if o.get("hair-chain"):
@@ -195,7 +239,7 @@ def main(argv=None) -> int:
         rc = part_split.main(args)
         if rc != 0:
             print(f"FLOW split 失败 rc={rc}", file=sys.stderr)
-            return rc
+            return _flow_exit(rc, vm.from_gate(rc, "part_split"), "split")
         manifest["stages"].append({"stage": "split", "tool_rev": part_split.PART_SPLIT_REV,
                                    "params": {k: o.get(k) for k in ("hair-chain", "segments")},
                                    "out": parts_path, "sha256": _sha256(parts_path)})
@@ -214,7 +258,7 @@ def main(argv=None) -> int:
         print(f"FLOW split_contract -> {gate['verdict']} rc={gate['rc']}")
         if gate["rc"] != 0:
             print(f"FLOW split_contract 阻断：critical={gate['critical']}，拒绝进绑定", file=sys.stderr)
-            return 1
+            return _flow_exit(1, vm.from_gate(gate["rc"], gate["verdict"]), "split_contract")
 
     # ── 段 1.5：头跟颈开关（生成侧默认 0，必须显式写死）──
     hf = float(o.get("head-follow", 1.0))
@@ -230,11 +274,11 @@ def main(argv=None) -> int:
         sides = parse_defrig(o.get("defrig"))
         if sides is None:
             print("× --defrig 要写全两侧：--defrig \"L=件名,R=件名\"", file=sys.stderr)
-            return 2
+            return _flow_exit(2, "input_error", "defrig-arg")
         missing = [v for v in sides.values() if v not in bpy.data.objects]
         if missing:
             print(f"× --defrig 的件不在场景里：{missing}", file=sys.stderr)
-            return 2
+            return _flow_exit(2, "input_error", "defrig-missing")
         import defrig_build as drb
         arm, _rows = drb.build(sides["L"], sides["R"])
         defrig_path = os.path.join(work, "01b_defrig.blend")
@@ -256,7 +300,7 @@ def main(argv=None) -> int:
     rc = wr.main(rargs)
     if rc != 0:
         print(f"FLOW reheat 失败 rc={rc}", file=sys.stderr)
-        return rc
+        return _flow_exit(rc, vm.from_gate(rc, "reheat"), "reheat")
     manifest["stages"].append({"stage": "reheat", "tool_rev": wr.WEIGHT_REBIND_REV,
                                "params": {"normalize": True,
                                           "keep_hair": not o.get("reheat-hair")},
@@ -272,7 +316,7 @@ def main(argv=None) -> int:
         rc = ws.main(["--", "--rigid", rigid_spec, "--out", reheat_path])
         if rc != 0:
             print(f"FLOW rigid 失败 rc={rc}", file=sys.stderr)
-            return rc
+            return _flow_exit(rc, vm.from_gate(rc, "rigid"), "rigid")
         manifest["stages"].append({"stage": "rigid", "tool_rev": ws.SMOOTH_REV,
                                    "params": {"rigid": rigid_spec},
                                    "out": reheat_path, "sha256": _sha256(reheat_path)})
@@ -292,12 +336,30 @@ def main(argv=None) -> int:
         rc = cy.main(cargs)
         if rc != 0:
             print(f"FLOW clav 失败 rc={rc}", file=sys.stderr)
-            return rc
+            return _flow_exit(rc, vm.from_gate(rc, "clav"), "clav")
         manifest["stages"].append({"stage": "clav", "tool_rev": cy.CLAV_REV,
                                    "params": {"pieces": str(o.get("clav-pieces", "cloth_top_01")),
                                               "share": float(o.get("clav-share", 0.55))},
                                    "out": reheat_path, "sha256": _sha256(reheat_path)})
         print(f"FLOW clav -> {reheat_path} sha={_sha256(reheat_path)}")
+
+    # ── 段 2.9：形变契约（docs/1173）权重说该走多远，实测必须走多远 ──
+    import bind_contract as bc
+    _rig = max([x for x in bpy.data.objects if x.type == 'ARMATURE'],
+               key=lambda x: len(x.data.bones), default=None)
+    _meshes = [x for x in bpy.data.objects if x.type == 'MESH'
+               and not x.name.startswith(("WGT-", "VIS-"))]
+    _bone = o.get("contract-bone", "head")
+    if _rig is not None and _bone in _rig.pose.bones:
+        _c = bc.run(_rig, _meshes, bone=_bone, deg=float(o.get("contract-deg", 10.0)))
+        contract_path = os.path.join(work, "03_contract.json")
+        json.dump(_c, open(contract_path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        manifest["stages"].append({"stage": "contract", "params": {"bone": _bone, "deg": float(o.get("contract-deg", 10.0))},
+                                   "out": contract_path, "sha256": _sha256(contract_path),
+                                   "verdict": _c["verdict"]})
+        print(f"FLOW contract {_c['verdict']} samples={_c['samples']} mean={_c['mean_mm']}mm")
+        if _c["verdict"] != "OK":
+            return _flow_exit(1, _c["verdict"], "contract")
 
     # ── 段 3：判词（只认刚产出的这个内存状态，等于 02 文件）──
     audit_path = os.path.join(work, "03_audit.json")
@@ -357,10 +419,13 @@ def main(argv=None) -> int:
         json.dump(manifest, f, ensure_ascii=False, indent=1)
     print(f"FLOW manifest -> {mp}")
     print(f"FLOW verdict {manifest.get('verdict')}｜gate {manifest.get('gate')}")
+    views = flow_args.views_enabled(o)
+    qa = _shadow_qa(manifest, rc, grc, vrc, views)
+    old_rc = 4 if grc != 0 else (0 if rc == 0 else 3)
+    print(vm.shadow_line("bind_flow", old_rc, qa))
     if grc != 0:
         print("FLOW 闸门未过：这份产物不许当基线（见 04_gate.json）", file=sys.stderr)
-        return 4
-    return 0 if rc == 0 else 3
+    return _flow_rc(old_rc, qa)
 
 
 if __name__ == "__main__":
