@@ -52,7 +52,8 @@ SKIN = ("leg_", "body", "head_", "arm_", "hand_", "foot_",
         "face", "neck_head", "eye", "brow", "lash", "mouth", "iris", "glint")
 HAIR = ("hair_long", "hair_tail", "hair_bun", "hair_cap")
 SWEEP_REV = 1
-MIN_EDGE = 0.002        # 只认原始边长 ≥ 2 mm 的边（退化边会把比值放大成噪声）
+import measure_metrics as mm   # 边过滤/尖刺口径的唯一真源（ADR §二十.9）
+MIN_EDGE = mm.MIN_EDGE         # 兼容旧引用：值仍来自内核，别在本地再写字面量
 
 
 def parse_range(s, default):
@@ -256,7 +257,7 @@ def sweep(arm, meshes, bones, xs, zs, shotdir=None, shots=0):
     # 只统计**原始边长 ≥ MIN_EDGE** 的边：0.1 mm 的退化边涨到 3 mm 就是 30×，
     # 那是网格噪声不是形变（第一轮扫出 leg 28× 就是这么来的）
     base = {n: np.linalg.norm(rest[n][e[:, 0]] - rest[n][e[:, 1]], axis=1) for n, e in edges.items()}
-    keep = {n: b >= MIN_EDGE for n, b in base.items()}
+    keep = {n: mm.keep_mask(b) for n, b in base.items()}
     rows = []
     for bone in bones:
         if bone not in arm.pose.bones:
@@ -277,13 +278,13 @@ def sweep(arm, meshes, bones, xs, zs, shotdir=None, shots=0):
                     L = np.linalg.norm(cur[n][e2[:, 0]] - cur[n][e2[:, 1]], axis=1)
                     r = L / base[n][k]
                     b0 = base[n][k]
-                    # 尖刺口径（ADR §十六）：拉伸比>2.5 且 绝对伸长>10mm，两者都要
-                    sp = int(((r > 2.5) & (L - b0 > 0.010)).sum())
+                    # 尖刺口径交给内核（ADR §十六/§二十.9）：比>2.5 且 伸长>10mm
+                    sp = int(((r > mm.SPIKE_RATIO) & (L - b0 > mm.SPIKE_ABS_MM * 1e-3)).sum())
                     i = int(r.argmax())
                     mid = 0.5 * (rest[n][e2[i, 0]] + rest[n][e2[i, 1]])
                     rows.append({"bone": bone, "x": ax, "z": az, "part": n,
                                  "class": klass(n), "ratio": round(float(r.max()), 3),
-                                 "p999": round(float(np.quantile(r, 0.999)), 3),
+                                 "p999": round(float(np.quantile(r, mm.P999_Q)), 3),
                                  "spikes": sp,
                                  "spike_rate": round(float(sp) / max(len(r), 1), 5),
                                  "at": [round(float(v), 3) for v in mid]})
