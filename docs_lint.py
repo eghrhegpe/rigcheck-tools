@@ -28,9 +28,22 @@ RE_DOCS_PATH = re.compile(r"docs[\\/]([\w\-./]+\.md)")
 RE_SCRIPT = re.compile(r"_rigcheck[\\/]([\w\-]+\.py)")
 RE_STAGETOK = re.compile(r"^(?:\d{3}|1\d{3})(-[\w\-]+)?$")   # 分发表 token 合法形态（小节号 2.2 之类不算）
 
-_NUMERIC_NAME = re.compile(r"^\d{3,4}-")
+_NUMERIC_NAME = re.compile(r"^(\d{3,4})-")
 _DATED_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}-")
 _YEAR_LIKE = re.compile(r"^(?:19|20)\d{2}-")
+
+
+def num_prefix(filename: str) -> str | None:
+    """文档名的**段编号**；日期前缀不算编号（`2026-12-08-x.md` 不是编号 2026）。
+
+    2026-12-08 实测：编号段封盘后新文档走 `YYYY-MM-DD-<topic>`，撞号检查用
+    `^\\d{3,4}-` 裸正则会把两篇同日文档读成「编号 2026 撞成 2 篇」的假红。
+    「什么算编号」只有这一份定义，撞号检查与编号索引都走它。
+    """
+    if _DATED_NAME.match(filename) or _YEAR_LIKE.match(filename):
+        return None
+    m = _NUMERIC_NAME.match(filename)
+    return m.group(1) if m else None
 
 
 def name_complies(filename: str) -> bool:
@@ -46,7 +59,7 @@ def name_complies(filename: str) -> bool:
     stem = filename[:-3] if filename.endswith(".md") else filename
     if _YEAR_LIKE.match(stem):
         return bool(_DATED_NAME.match(stem))
-    return bool(_NUMERIC_NAME.match(stem))
+    return bool(_NUMERIC_NAME.match(stem))  # 有编号即合规
 
 
 # 证据指针（读数 dump）：`_rigcheck/reports/xxx.json` / `reports/xxx.json`。
@@ -139,9 +152,9 @@ def _doc_index(docs: Path) -> dict:
     """编号 / stem / 完整文件名 → 文件名。"""
     idx = {}
     for p in sorted(docs.glob("*.md")):
-        m = re.match(r"^(\d{3,4})-", p.name)
-        if m:
-            idx.setdefault(m.group(1), p.name)
+        num = num_prefix(p.name)
+        if num:
+            idx.setdefault(num, p.name)
         idx[p.stem] = p.name
         idx[p.name] = p.name
     return idx
@@ -719,9 +732,9 @@ def lint(root: Path):
     #     未用号）+ 全仓改引用，否则裸引用永远有歧义。
     dup: dict[str, list[str]] = {}
     for p in sorted(docs.glob("*.md")):
-        m = re.match(r"^(\d{3,4})-", p.name)
-        if m:
-            dup.setdefault(m.group(1), []).append(p.name)
+        num = num_prefix(p.name)
+        if num:
+            dup.setdefault(num, []).append(p.name)
     for num, names in sorted(dup.items()):
         if len(names) > 1:
             problems.append(f"docs/ 编号 `{num}` 撞成 {len(names)} 篇：{names}"

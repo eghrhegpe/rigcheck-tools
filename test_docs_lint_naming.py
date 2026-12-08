@@ -53,6 +53,14 @@ class NameCompliesTest(unittest.TestCase):
         """README 的豁免在调用方（lint 里 skip），不在纯函数里——锁住这条边界。"""
         self.assertFalse(docs_lint.name_complies("README.md"))
 
+    def test_num_prefix_ignores_dates(self):
+        """`2026-12-08-x.md` 不是编号 2026——撞号检查与编号索引共用这一份定义。"""
+        self.assertIsNone(docs_lint.num_prefix("2026-12-08-w0_final.md"))
+        self.assertIsNone(docs_lint.num_prefix("2026-12-08-motion_smoke_fingerprint.md"))
+        self.assertEqual("105", docs_lint.num_prefix("105-legacy.md"))
+        self.assertEqual("1018", docs_lint.num_prefix("1018-four.md"))
+        self.assertIsNone(docs_lint.num_prefix("notes.md"))
+
 
 class LintIntegrationTest(unittest.TestCase):
     """整条 lint 跑一遍：只数「命名不合规」这一类提醒，别受其它层干扰。"""
@@ -88,6 +96,13 @@ class LintIntegrationTest(unittest.TestCase):
 
     def test_readme_not_reported(self):
         self.assertEqual([], self._naming_infos())
+
+    def test_two_dated_names_do_not_collide(self):
+        """同两篇日期命名不许被读成「编号 2026 撞号」——这是日期口径落地时踩过的假红。"""
+        for name in ("2026-12-08-a.md", "2026-12-08-b.md"):
+            (self.root / "docs" / name).write_text("# x\n", encoding="utf-8")
+        problems, _infos = docs_lint.lint(self.root)
+        self.assertEqual([], [p for p in problems if "撞成" in p])
 
 
 if __name__ == "__main__":
