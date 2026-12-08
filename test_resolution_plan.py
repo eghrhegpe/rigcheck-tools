@@ -147,6 +147,17 @@ def main() -> int:
           f"但 1024 重打包 {by[1024]['starved_frac']*100:.0f}% 不足——打包解决的是分配，补不了档位")
     check(by[4096]["starved_frac"] <= 0.02, "4096 重打包同样 0% 不足（分配对了，档位只决定富余）")
 
+    print("\n[重烘焙代价：同档位 vs 同时降档]")
+    tl = rp.transfer_cost(rp.DEFAULT_CASES["莲·常服"], 2048, "full_1440")
+    check(tl["ratio_p50"] >= 2.5, f"莲 2048→2048 中位面密度比 {tl['ratio_p50']:.2f}×（多数面更清晰）")
+    check(tl["lost_area"] <= 0.10, f"被稀释的体表面积仅 {tl['lost_area']*100:.1f}%（原来吃肥的碎岛）")
+    check(tl["head_old_starved"] >= 0.70 and tl["head_new_starved"] <= 0.01,
+          f"头区不足 旧 {tl['head_old_starved']*100:.0f}% → 新 {tl['head_new_starved']*100:.0f}%，"
+          f"p50 {tl['head_old_p50']} → {tl['head_new_p50']} px/m（脸区没被均分牺牲）")
+    tk = rp.transfer_cost(rp.DEFAULT_CASES["小春·obj8K"], 2048, "full_1440")
+    check(tk["lost_area"] >= 0.80, f"小春 8K→2048 稀释 {tk['lost_area']*100:.0f}% 体表面积——降档的损失在这里，不在重打包")
+    check(tk["head_new_starved"] <= 0.01, "但 2048 仍够 785，损失是富余不是信息")
+
     print("\n[使用方式闸：未登记一律不降（fail-closed）]")
     uc = vc.load_usage()
     check(uc["_default"]["usage"] == "undecided", "默认使用方式 = undecided")

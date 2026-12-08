@@ -143,12 +143,74 @@ def run_one(name: str, path: str, padding: int = PADDING, relative: bool = False
             "padding": padding, "relative": relative, **lim, "rows": rows}
 
 
+def transfer_cost(path: str, res: int = 2048, preset: str = "full_1440") -> dict:
+    """重烘焙代价：重打包后逐面 texel 密度相对原 UV 的变化（新/旧），按 3D 面积加权。
+
+    - 中位 >1 = 多数面更清晰；<1 = 被稀释。
+    - `lost_area` = 新/旧 <0.8 的体表面积占比（这些是原来吃得太肥的岛）。
+    - `head` = 头部（高度上方 15%）单独看一遍：脸是注视区，不能被均分牺牲。
+    """
+    import trimesh
+    import viewing_conditions as vc
+    from xatlas_pack import atlas_generate
+
+    sc = trimesh.load(path, process=False)
+    gobj = max(list(sc.geometry.values()), key=lambda x: len(x.faces))
+    V = np.asarray(gobj.vertices, dtype=np.float64)
+    F = np.asarray(gobj.faces, dtype=np.int64)
+    UV = np.asarray(gobj.visual.uv, dtype=np.float64)
+
+    def dens(V_, F_, UV_, tex):
+        t3 = V_[F_]
+        a3 = 0.5 * np.linalg.norm(np.cross(t3[:, 1] - t3[:, 0], t3[:, 2] - t3[:, 0]), axis=1)
+        t2 = UV_[F_]
+        a2 = 0.5 * np.abs((t2[:, 1, 0] - t2[:, 0, 0]) * (t2[:, 2, 1] - t2[:, 0, 1])
+                          - (t2[:, 2, 0] - t2[:, 0, 0]) * (t2[:, 1, 1] - t2[:, 0, 1]))
+        return tex * np.sqrt(a2 / np.maximum(a3, 1e-12)), a3
+
+    tex_old = res
+    try:
+        img = getattr(gobj.visual.material, "baseColorTexture", None) or getattr(gobj.visual.material, "image", None)
+        tex_old = max(res, int(img.size[0]))
+    except Exception:
+        pass
+    d_old, a3 = dens(V, F, UV, tex_old)
+    vm, idx, uv, _ = atlas_generate(V.astype(np.float32), F.astype(np.uint32),
+                                    resolution=res, padding=4, brute_force=False)
+    uv = np.asarray(uv, dtype=np.float64)
+    Uo = np.zeros((len(V), 2))
+    Uo[np.asarray(vm)] = uv
+    d_new, _ = dens(V, F, Uo, res)
+    ratio = d_new / np.maximum(d_old, 1e-9)
+
+    need = vc.px_per_m(preset)
+    yl = V[:, 1]
+    head = V[F][:, :, 1].mean(1) > (yl.min() + 0.85 * (yl.max() - yl.min()))
+    out = {
+        "res": res, "tex_old": tex_old, "faces": int(len(F)), "head_faces": int(head.sum()),
+        "ratio_p5": round(float(np.percentile(ratio, 5)), 2),
+        "ratio_p50": round(float(np.percentile(ratio, 50)), 2),
+        "ratio_p95": round(float(np.percentile(ratio, 95)), 2),
+        "lost_area": round(float(a3[ratio < 0.8].sum() / a3.sum()), 3),
+        "log2_mean": round(float(np.mean(np.log2(np.maximum(ratio, 1e-9)))), 2),
+    }
+    for nm, d in (("old", d_old), ("new", d_new)):
+        val, ww = d[head], a3[head]
+        o = np.argsort(val)
+        cum = np.cumsum(ww[o]) / ww.sum()
+        out[f"head_{nm}_p50"] = round(float(val[o][np.searchsorted(cum, .5)]))
+        out[f"head_{nm}_starved"] = round(float(ww[val < need].sum() / ww.sum()), 3)
+    return out
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--all", action="store_true")
     ap.add_argument("glb", nargs="?")
     ap.add_argument("--padding", type=int, default=PADDING)
     ap.add_argument("--relative", action="store_true", help="gutter 按档位等比（k=4/4096），钳 4px 下限")
+    ap.add_argument("--transfer", action="store_true",
+                    help="量重烘焙代价：重打包后逐面密度相对原 UV 的变化")
     ap.add_argument("--bad-scale", type=float, default=None,
                     help="自造坏件：打包后随机 30%% 岛缩到该 scale（复现 §13 的按岛重标定）")
     ap.add_argument("--json-out")
@@ -156,6 +218,17 @@ def main(argv=None) -> int:
     cases = DEFAULT_CASES if a.all else ({Path(a.glb).stem: a.glb} if a.glb else {})
     if not cases:
         ap.error("给一个 .glb 或 --all")
+    if a.transfer:
+        for name, p in cases.items():
+            r = transfer_cost(p, 2048, "full_1440")
+            print(f"\n{name}  {r['tex_old']} → 重打包 {r['res']}（重烘焙代价）")
+            print(f"  面 {r['faces']} / 头区 {r['head_faces']}")
+            print(f"  新/旧 密度比：p5 {r['ratio_p5']:.2f}  p50 {r['ratio_p50']:.2f}  p95 {r['ratio_p95']:.2f}"
+                  f"  均值 {r['log2_mean']:+.2f} 档")
+            print(f"  体表面积中密度被稀释(<0.8) {r['lost_area']*100:.1f}%")
+            print(f"  头区 p50 密度 旧 {r['head_old_p50']} → 新 {r['head_new_p50']}"
+                  f"；不足面积 旧 {r['head_old_starved']*100:.0f}% → 新 {r['head_new_starved']*100:.0f}%")
+        return 0
     out = []
     for name, p in cases.items():
         r = run_one(name, p, a.padding, a.relative, a.bad_scale)
