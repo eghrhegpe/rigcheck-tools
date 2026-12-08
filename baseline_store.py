@@ -111,7 +111,10 @@ def edges_from_json(left, right) -> tuple[np.ndarray, np.ndarray]:
 
 
 def record_views(store_path, asset: str, shots: Path, env: str, pose: str,
-                 approved_by: str, views: list[str], floor: int | None = None, force: bool = False) -> dict:
+                 approved_by: str, views: list[str], floor: int | None = None,
+                 force: bool = False, note: str = "") -> dict:
+    if not note.strip():
+        raise ValueError("基线审批必须写 --note（变更说明/参考原画），拒绝 muscle-memory approve")
     paths, _, _ = V.resolve_views(Path(shots))
     doc = load_store(store_path)
     a = doc["assets"].setdefault(asset, {})
@@ -132,6 +135,7 @@ def record_views(store_path, asset: str, shots: Path, env: str, pose: str,
             "shots_dir": str(Path(shots).resolve()),
             "floor": f, "run_min": max(3, h // 256),
             "approved_by": approved_by,
+            "approval_note": note,
             "approved_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
         bucket = a.setdefault(view, {})
@@ -164,6 +168,7 @@ def main() -> int:
     r.add_argument("--env-hash", required=True)
     r.add_argument("--pose-hash", required=True)
     r.add_argument("--approved-by", required=True)
+    r.add_argument("--note", required=True, help="变更说明/参考原画，禁止无说明 approve")
     r.add_argument("--views", default="front,back,right")
     r.add_argument("--floor", type=int, default=None)
     r.add_argument("--force", action="store_true")

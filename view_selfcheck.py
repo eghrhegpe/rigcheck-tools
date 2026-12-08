@@ -197,10 +197,16 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
     stat = {k: view_stats(v) for k, v in names.items()}
     checks = []
 
-    def add(cid, level, msg, escalate=None, **vals):
-        checks.append({"id": cid, "level": level, "msg": msg, "values": vals,
-                       "escalate_under_strict": (bool(STRICT_ESCALATE.get(cid, True))
-                                                  if escalate is None else bool(escalate))})
+    def add(cid, level, msg, escalate=None, cause=None, summary=None,
+            evidence=None, crop=None, **vals):
+        c = {"id": cid, "level": level, "msg": msg, "values": vals,
+             "escalate_under_strict": (bool(STRICT_ESCALATE.get(cid, True))
+                                       if escalate is None else bool(escalate))}
+        if cause: c["cause"] = cause
+        if summary: c["summary"] = summary[:72]
+        if evidence: c["evidence"] = evidence[:3]
+        if crop: c["crop"] = crop
+        checks.append(c)
 
     # C0 视图齐全
     need = {"front", "back"}
@@ -219,8 +225,15 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
         tops = [stat[k]["bbox"][1] for k in ortho]
         bots = [stat[k]["bbox"][3] for k in ortho]
         dtop, dbot = max(tops) - min(tops), max(bots) - min(bots)
+        _ev = [{"view": max(ortho, key=lambda k: stat[k]["bbox"][1]), "metric": "top_y",
+                "value": max(tops)},
+               {"view": max(ortho, key=lambda k: stat[k]["bbox"][3]), "metric": "bottom_y",
+                "value": max(bots)}]
         add("C1", _level(dtop <= tol and dbot <= tol),
-            f"正交组顶差 {dtop}px / 底差 {dbot}px（容差 {tol}px）", tol=tol, dtop=dtop, dbot=dbot)
+            f"正交组顶差 {dtop}px / 底差 {dbot}px（容差 {tol}px）",
+            cause=("ortho_drift" if dtop > tol or dbot > tol else "ok"),
+            summary=f"正交高度差 顶{dtop}/底{dbot}px", evidence=_ev,
+            tol=tol, dtop=dtop, dbot=dbot)
     else:
         add("C1", "untested", "正交视图不足 2 张", views=ortho)
 
@@ -245,6 +258,7 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
                     m = _E.compare_arrays(_arr(ent["left_edges"]), _arr(ent["right_edges"]),
                                           names[view], int(ent.get("floor") or _E.floor_for(names[view].shape[0])),
                                           band_fg_base=ent.get("band_fg"))
+                    m["view"] = view
                     edge_detail[view] = m
             worst = max(edge_detail.values(), key=lambda x: (x["max_run_over_floor"], x["max_edge_dev_px"]), default=None)
             agg = None
@@ -257,7 +271,22 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
                         f" / 收缩 {worst['shrink_area_frac']:.2%} / shift {worst['centroid_shift_px']}"
                         f"；聚合 {agg['verdict']}（{agg['reason']}）")
             c2_level = "warn" if (agg or {}).get("verdict") in ("FAIL", "WARN") else "pass"
+            _ev = []
+            if worst:
+                _ev.append({"view": worst.get("view"), "row": worst.get("max_dev_row"),
+                            "side": worst.get("max_dev_side"), "metric": "edge_dev_px",
+                            "value": worst.get("max_edge_dev_px")})
+                _ev.append({"view": worst.get("view"), "metric": "run_over_floor",
+                            "value": worst.get("max_run_over_floor")})
+                if worst.get("band_fg_delta_max_frac") is not None:
+                    _ev.append({"view": worst.get("view"),
+                                "bands": worst.get("band_fg_delta_bands"),
+                                "metric": "band_fg_delta_frac",
+                                "value": worst.get("band_fg_delta_max_frac")})
             add("C2", c2_level, msg, escalate=((agg or {}).get("verdict") == "FAIL"),
+                cause=("edge_dev" if c2_level == "warn" else "ok"),
+                summary=(f"边缘聚合 {agg['verdict']}（{agg['reason']}）" if agg else "无基线，仅记录"),
+                evidence=_ev,
                 legacy_metrics={"corr": round(r, 4), "profile_dev_max_px": int(mx),
                                 "profile_dev_max_row": imax, "profile_dev_frac": round(mx / mw, 4),
                                 "profile_dev_p95_px": round(float(np.percentile(dev, 95)), 2)},
@@ -293,6 +322,9 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
         add("C3", _level(iou is not None and iou >= mirror_min),
             f"left vs flip(right) 身体 IoU {iou:.3f}（下限 {mirror_min}；全身 {iou_full:.3f}，"
             f"去头顶 {C3_HEAD_FRAC:.0%} 仅记录）",
+            cause=("mirror_asym" if iou < mirror_min else "ok"),
+            summary=f"身体镜像 IoU {iou:.3f}",
+            evidence=[{"views": ["left", "right"], "metric": "body_iou", "value": round(iou, 4)}],
             iou=round(iou, 4), iou_full=round(iou_full, 4), head_frac_cropped=C3_HEAD_FRAC)
     else:
         add("C3", "na", "左右只给一侧：镜像判据不适用（不是缺检）", views=sorted(names))
@@ -303,6 +335,7 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
               for k in names
               if stat[k]["components"] and stat[k]["components"][0]["px"] < stat[k]["fg_px"] * BODY_MIN_FRAC}
     far_px, far_hair, far_big = {}, {}, {}
+    far_boxes, broken_boxes = {}, {}
     body_px = {}
     for k, m in names.items():
         comps = stat[k]["components"]
@@ -322,29 +355,45 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
                     far_hair[k] = far_hair.get(k, 0) + c["px"]   # 发型/发饰，不是缺陷
                 else:
                     far_px[k] = far_px.get(k, 0) + c["px"]
+                    far_boxes.setdefault(k, []).append({"bbox": c["bbox"], "px": c["px"]})
             else:
                 far_big.setdefault(k, []).append(c["px"])
+                far_boxes.setdefault(k, []).append({"bbox": c["bbox"], "px": c["px"]})
     def _frac(v):
         return {k: round(n / body_px[k], 4) for k, n in v.items() if body_px.get(k)}
+    for k in broken:
+        c0 = stat[k]["components"][0]
+        broken_boxes[k] = [{"bbox": c0["bbox"], "px": c0["px"]}]
     if broken:
+        ev = [{"view": k, "bbox": b["bbox"], "metric": "body_frac", "value": broken[k]}
+              for k, bs in broken_boxes.items() for b in bs][:3]
         add("C4", "fail", f"主体块 <{BODY_MIN_FRAC:.0%} 前景（{broken}）= 被拆开/半身漏渲",
-            counts=counts, broken=broken)
+            cause="broken_body", summary="主体被拆开/半身漏渲", evidence=ev,
+            counts=counts, broken=broken, boxes=broken_boxes)
     elif far_px:
+        ev = [{"view": k, "bbox": b["bbox"], "metric": "far_px", "value": b["px"]}
+              for k, bs in far_boxes.items() for b in bs if k in far_px][:3]
         add("C4", "fail", f"远端碎屑 {far_px} px（离主体 ≥{NEAR_PX}px，且 ≤{SPECK_MAX_FRAC:.0%} 主体）",
+            cause="far_debris", summary="远端碎屑，疑似主体散件", evidence=ev,
             counts=counts, far_px=far_px, hair_far_px=far_hair, frac=_frac(far_px),
-            hair_frac=_frac(far_hair), body_px={k: body_px[k] for k in far_px})
+            hair_frac=_frac(far_hair), boxes=far_boxes,
+            body_px={k: body_px[k] for k in far_px})
     elif far_hair:
         add("C4", "pass", f"发型/配件远端块 {far_hair} px（起点在主体顶部 {C4_HAIR_ZONE:.0%} 内，"
                           f"≤{C4_HAIR_MAX_FRAC:.0%} 主体）→ 放行（已记录）",
-            escalate=False, counts=counts, hair_far_px=far_hair, hair_frac=_frac(far_hair),
+            escalate=False, cause="hair_accessory", summary="发型/配件远端块放行",
+            counts=counts, hair_far_px=far_hair, hair_frac=_frac(far_hair),
             body_px={k: body_px[k] for k in far_hair})
     elif far_big:
+        ev = [{"view": k, "bbox": b["bbox"], "metric": "far_px", "value": b["px"]}
+              for k, bs in far_boxes.items() for b in bs if k in far_big][:3]
         add("C4", "warn", f"疑似主体散件 {far_big}（体积大，先确认是不是真的分离件）",
-            counts=counts, far_big={k: v for k, v in far_big.items()},
+            cause="large_detached", summary="疑似主体散件（体积大）", evidence=ev, counts=counts, far_big={k: v for k, v in far_big.items()},
             frac={k: [round(n / body_px[k], 4) for n in v if body_px.get(k)] for k, v in far_big.items()},
             body_px={k: body_px[k] for k in far_big})
     else:
-        add("C4", "pass", f"无断体、无远端碎屑；各视图块数 {counts}（仅记录，不判一致）", counts=counts)
+        add("C4", "pass", f"无断体、无远端碎屑；各视图块数 {counts}（仅记录，不判一致）",
+            cause="ok", summary="无断体、无远端碎屑", counts=counts)
 
     # C5 反重复（轮廓 + 像素内容双条件；只比轮廓会误伤对称白模）
     keys = sorted(names)
@@ -371,6 +420,9 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
             msg = (f"最像的一对 {label} 轮廓 IoU {iou_v:.3f}（上限 {dup_max}）"
                    + (f"，像素均差 {mad:.1f}（> {DUP_MAD_MAX}，非同图）" if mad is not None else ""))
         add("C5", _level(dup_pair is None), msg,
+            cause=("duplicate_views" if dup_pair else "ok"),
+            summary=(f"最像一对 {label} IoU {iou_v:.3f}"), evidence=[{"views": label.split("/"),
+            "metric": "iou", "value": round(iou_v, 4)}],
             pair=label, iou=round(iou_v, 4), mad=(round(mad, 2) if mad is not None else None))
     else:
         add("C5", "untested", "视图不足以做反重复")
@@ -399,12 +451,24 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
                 level, side = c6_level(de_max, mc_max, lo,
                                        warn=c6_de_warn, fail=c6_de_fail, gate=c6_gate)
                 gate_on = lo < c6_gate
-                add("C6", level,
-                    f"配色 ΔE2000 max {de_max:.2f}（warn≥{c6_de_warn:.1f} / fail≥{c6_de_fail:.1f}，暂定）"
-                    f"；量化色 Jaccard {lo:.2f}（仅记录；均值色门控 {'开' if gate_on else '关'}"
-                    f"，阈值 {c6_gate:.2f}），均值色 ΔE2000 max "
-                    f"{mc_max if mc_max is not None else '—'}"
-                    f"{f'（{side} 侧触发）' if side else ''}",
+                _ev = []
+                if de:
+                    _v = max(de, key=de.get)
+                    _ev.append({"view": _v, "metric": "palette_deltae", "value": de[_v]})
+                if mc:
+                    _v = max(mc, key=mc.get)
+                    _ev.append({"view": _v, "metric": "mean_color_deltae", "value": mc[_v]})
+                _ev.append({"metric": "jaccard", "value": round(lo, 3)})
+                _msg = (f"配色 ΔE2000 max {de_max:.2f}（warn≥{c6_de_warn:.1f} / fail≥{c6_de_fail:.1f}，暂定）"
+                        f"；量化色 Jaccard {lo:.2f}（仅记录；均值色门控 {'开' if gate_on else '关'}"
+                        f"，阈值 {c6_gate:.2f}），均值色 ΔE2000 max "
+                        f"{mc_max if mc_max is not None else '—'}"
+                        f"{f'（{side} 侧触发）' if side else ''}")
+                add("C6", level, _msg,
+                    cause=("palette_shift" if side == "palette" else
+                           "mean_gated" if side == "mean_gated" else "ok"),
+                    summary=(f"配色偏移 {de_max:.2f}" if level != "pass" else "配色一致"),
+                    evidence=_ev[:3],
                     jaccard=round(lo, 3), deltae_max=de_max, deltae_mean=de_mean,
                     mean_color_deltae_max=mc_max, gate_jaccard=c6_gate,
                     deltae_side=side, deltae_warn=c6_de_warn, deltae_fail=c6_de_fail,
@@ -647,7 +711,9 @@ def text(rep: dict) -> str:
     lines = [head]
     for c in rep["checks"]:
         mark = {"pass": "✓", "warn": "!", "fail": "×", "untested": "?", "na": "-"}[c["level"]]
-        lines.append(f"  {mark} {c['id']} {c['level']:<8} {c['msg']}")
+        _label = c.get("summary") or c.get("msg", "")
+        _cause = f" [{c['cause']}]" if c.get("cause") and c.get("cause") != "ok" else ""
+        lines.append(f"  {mark} {c['id']} {c['level']:<8} {_label}{_cause}")
     for k, s in (rep.get("notes") or {}).items():
         lines.append(f"  · {k}：{s}")
     return "\n".join(lines)

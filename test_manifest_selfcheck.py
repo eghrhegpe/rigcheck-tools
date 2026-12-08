@@ -168,6 +168,14 @@ bad = {**p0, "reference_anchor": "art/front.png"}
 errs2, _ = M.validate_ledger({**base_doc(2), "selfcheck": bad}, "b.json")
 ok("anchor 字符串报错", any("reference_anchor" in e for e in errs2), str(errs2[:2]))
 
+rep_ev = {"checks": [{"id": "C4", "level": "fail", "cause": "far_debris",
+                      "summary": "远端碎屑", "evidence": [{"view": "back", "bbox": [1, 2, 3, 4],
+                                                           "metric": "far_px", "value": 10}]}]}
+b_ev = M.selfcheck_block(rep_ev)
+ok("checks_summary 前置 C4", b_ev["checks_summary"][0]["id"] == "C4", str(b_ev["checks_summary"]))
+ok("checks_summary 保留 bbox", b_ev["checks_summary"][0]["evidence"][0]["bbox"] == [1, 2, 3, 4])
+ok("checks_summary ≤3", len(b_ev["checks_summary"]) <= 3)
+
 print("%d/%d" % (len(N) - len(FAIL), len(N)))
 for f in FAIL:
     print("FAIL", f)

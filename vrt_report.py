@@ -50,6 +50,58 @@ def measure(baseline: Path, current: Path, view: str = "front") -> dict:
     return m
 
 
+
+
+
+
+def make_evidence_panel(current: Path, out: Path, view: str, boxes: list, title: str) -> dict:
+    """无 baseline 的降级图：current + 红框；boxes=[{bbox:[x0,y0,x1,y1],px}]。"""
+    c, _, _ = V.resolve_views(current)
+    im = Image.open(c[view]).convert("RGB")
+    from PIL import ImageDraw
+    dr = ImageDraw.Draw(im)
+    for b in boxes[:3]:
+        x0, y0, x1, y1 = [int(v) for v in b["bbox"]]
+        dr.rectangle([x0, y0, x1, y1], outline="#ff0044", width=max(2, im.width // 512))
+        dr.text((x0 + 3, max(0, y0 - 12)), f"{b.get('px', '')}px", fill="#ff0044")
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"{view}_evidence.png"
+    im.save(path)
+    meta = {"view": view, "title": title, "boxes": boxes[:3], "panel": str(path),
+            "current": str(current)}
+    (out / f"{view}_evidence.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2))
+    return meta
+
+
+def make_zoom(baseline: Path, current: Path, out: Path, view: str, row: int) -> Path:
+    """三联放大带：baseline / current / diff，高度随分辨率 max(80,H/8)。"""
+    b, _, _ = V.resolve_views(baseline)
+    c, _, _ = V.resolve_views(current)
+    im_b = Image.open(b[view]).convert("RGB")
+    im_c = Image.open(c[view]).convert("RGB")
+    H = im_b.height
+    ch = max(80, round(H / 8))
+    y0 = max(0, min(int(row) - ch // 2, H - ch))
+    y1 = min(H, y0 + ch)
+    cb, cc = im_b.crop((0, y0, im_b.width, y1)), im_c.crop((0, y0, im_c.width, y1))
+    a = np.asarray(cb).astype(np.int16); d = np.asarray(cc).astype(np.int16)
+    diff = np.abs(a - d).max(axis=2)
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    fig, ax = plt.subplots(1, 3, figsize=(15, 2.6))
+    ax[0].imshow(cb); ax[0].set_title(f"baseline rows {y0}-{y1-1}")
+    ax[1].imshow(cc); ax[1].set_title(f"current rows {y0}-{y1-1}")
+    ax[2].imshow(diff, cmap="hot", vmin=0, vmax=max(16, diff.max()))
+    ax[2].set_title(f"diff (max {int(diff.max())} px)")
+    for x in ax: x.axis("off")
+    fig.suptitle(f"zoom {view} row {row}  (±{ch//2}px)", fontsize=11)
+    fig.tight_layout()
+    path = out / f"{view}_zoom.png"
+    fig.savefig(path, dpi=140); plt.close(fig)
+    return path
+
+
 def make_panel(baseline: Path, current: Path, out: Path, view: str = "front") -> dict:
     b, _, _ = V.resolve_views(baseline)
     c, _, _ = V.resolve_views(current)
@@ -100,8 +152,12 @@ def make_panel(baseline: Path, current: Path, out: Path, view: str = "front") ->
     panel = out / f"{view}_panel.png"
     fig.savefig(panel, dpi=140)
     plt.close(fig)
-    (out / "metrics.json").write_text(json.dumps(metrics, indent=2, ensure_ascii=False))
     metrics["panel"] = str(panel)
+    try:
+        metrics["zoom_path"] = str(make_zoom(baseline, current, out, view, int(metrics.get("max_dev_row", 0))))
+    except Exception as e:
+        metrics["zoom_error"] = str(e)
+    (out / "metrics.json").write_text(json.dumps(metrics, indent=2, ensure_ascii=False))
     return metrics
 
 

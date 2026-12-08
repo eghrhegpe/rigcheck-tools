@@ -1480,6 +1480,16 @@ def cmd_shots(a) -> int:
                         _VR.make_panel(Path(sd), outdir, vrt_dir, view)
                 rep["vrt_report_path"] = str(vrt_dir)
                 print(f"VRT_REPORT {vrt_dir}")
+            c4 = next((c for c in rep["checks"] if c.get("id") == "C4"), None)
+            c4_boxes = ((c4 or {}).get("values") or {}).get("boxes") or {}
+            if c4 and c4.get("level") in ("fail", "warn") and c4_boxes:
+                import vrt_report as _VR
+                vrt_dir = REPORTS / "vrt" / outdir.name / "no_baseline"
+                for view, bs in c4_boxes.items():
+                    _VR.make_evidence_panel(outdir, vrt_dir, view, bs,
+                                            c4.get("summary") or c4.get("msg", ""))
+                rep["vrt_report_path"] = str(vrt_dir)
+                print(f"VRT_REPORT {vrt_dir}")
         except Exception as e:
             print(f"VRT_ERROR {e}")
         print(VS.text(rep))

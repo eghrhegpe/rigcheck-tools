@@ -313,6 +313,7 @@ def main():
     for k in ("profile_dev_max_px", "profile_dev_max_row", "profile_dev_frac", "profile_dev_p95_px"):
         ok(f"C2 legacy 带 {k}", k in c2r["values"].get("legacy_metrics", {}), str(c2r["values"]))
     ok("C2 顶层不再有 corr", "corr" not in c2r["values"], str(c2r["values"]))
+
     ok("C2 恒 pass（record-only）", c2r["level"] == "pass", c2r["level"])
 
     # C2 同帧边缘记录：基线一致 → 0/PASS；整体横移 5px → edge FAIL 但 C2 仍 pass
@@ -324,6 +325,11 @@ def main():
     _c2s = [c for c in _same["checks"] if c["id"] == "C2"][0]
     ok("C2 边缘基线一致 → 0px", _c2s["values"]["edge_max_px"] == 0, str(_c2s["values"]))
     ok("C2 边缘基线一致 → PASS 记录", _c2s["values"]["edge_verdict"] == "PASS", str(_c2s["values"]))
+    ok("C2 evidence 带 row", any("row" in e for e in _c2s.get("evidence", [])), str(_c2s))
+    ok("所有 evidence ≤3 条", all(len(c.get("evidence", [])) <= 3 for c in _same["checks"]),
+       str([(c["id"], len(c.get("evidence", []))) for c in _same["checks"]]))
+    ok("每条 evidence 带 metric", all("metric" in e for c in _same["checks"]
+                                    for e in c.get("evidence", [])), str(_same["checks"]))
     _ms = np.zeros_like(m); _ms[:, 5:] = m[:, :-5]
     _sh = V.check({"front": _ms, "back": m}, baseline_edges={"front": _ent})
     _c2h = [c for c in _sh["checks"] if c["id"] == "C2"][0]

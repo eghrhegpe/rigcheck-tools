@@ -353,9 +353,12 @@ def selfcheck_block(rep, prev=None, tag=None, now=None):
     for c in rep.get("checks") or []:
         if not isinstance(c, dict):
             continue
-        checks.append({"id": c.get("id"), "level": c.get("level"), "msg": c.get("msg"),
-                       "values": c.get("values") or {},
-                       "escalate_under_strict": bool(c.get("escalate_under_strict"))})
+        c2 = {"id": c.get("id"), "level": c.get("level"), "msg": c.get("msg"),
+              "values": c.get("values") or {},
+              "escalate_under_strict": bool(c.get("escalate_under_strict"))}
+        for k in ("cause", "summary", "evidence", "crop"):
+            if c.get(k): c2[k] = c[k]
+        checks.append(c2)
     prev_streak = (prev or {}).get("warn_streak") if isinstance(prev, dict) else {}
     core = _core_digest(checks)
     probe = {"digest": rep.get("digest") or "", "core_digest": core, "checks": checks}
@@ -377,6 +380,10 @@ def selfcheck_block(rep, prev=None, tag=None, now=None):
         "views": sorted((rep.get("images") or {}).keys()),
         "images": rep.get("images") or {},
         "checks": checks,
+        "checks_summary": [
+            {k: c.get(k) for k in ("id", "level", "cause", "summary", "evidence", "crop") if c.get(k)}
+            for c in checks if c.get("level") in ("fail", "warn", "untested")
+        ][:3],
         "digest": rep.get("digest") or "",
         "core_digest": core,
         "transition": transition,

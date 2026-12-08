@@ -32,7 +32,7 @@ def test_record_and_get():
     with tempfile.TemporaryDirectory() as td:
         store = Path(td) / "baseline_edges.json"
         res = B.record_views(store, "pose_std_base", shots, "envX", "poseY",
-                             "user", ["front", "back", "right"], floor=2)
+                             "user", ["front", "back", "right"], floor=2, note="initial")
         assert res == {"front": "ok", "back": "ok", "right": "ok"}, res
         doc = B.load_store(store)
         ent = B.get_entry(doc, "pose_std_base", "front", "envX")
@@ -49,10 +49,10 @@ def test_duplicate_requires_force():
     shots = Path("reports/visual_proof/pose_std_base")
     with tempfile.TemporaryDirectory() as td:
         store = Path(td) / "b.json"
-        B.record_views(store, "a", shots, "e", "p", "u", ["front"])
-        r2 = B.record_views(store, "a", shots, "e", "p", "u2", ["front"])
+        B.record_views(store, "a", shots, "e", "p", "u", ["front"], note="initial")
+        r2 = B.record_views(store, "a", shots, "e", "p", "u2", ["front"], note="same")
         assert r2 == {"front": "exists"}
-        r3 = B.record_views(store, "a", shots, "e", "p2", "u3", ["front"], force=True)
+        r3 = B.record_views(store, "a", shots, "e", "p2", "u3", ["front"], force=True, note="re-approve")
         assert r3 == {"front": "ok"}
         assert B.get_entry(B.load_store(store), "a", "front", "e")["pose_hash"] == "p2"
 
