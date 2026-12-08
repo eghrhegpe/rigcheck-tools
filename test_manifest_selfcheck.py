@@ -135,6 +135,22 @@ rep_c6c = {**rep, "digest": "d_new2",
 b_ms2 = M.selfcheck_block(rep_c6c, prev=p0)
 ok("切换轮不清零", b_ms2["warn_streak"].get("C6") == 1, str(b_ms2["warn_streak"]))
 
+# ⑦b C2 仅补记录项（profile_dev_*）→ core 不变，记 metric_switched，不冒充输入变化
+rep_c2 = {**rep, "digest": "c2_old",
+          "checks": [{"id": "C1", "level": "pass", "msg": "ok", "values": {"iou": 0.95}},
+                     {"id": "C2", "level": "pass", "msg": "corr", "values": {"corr": 0.9804}}]}
+p2 = M.selfcheck_block(rep_c2)
+rep_c2b = {**rep, "digest": "c2_new",
+           "checks": [{"id": "C1", "level": "pass", "msg": "ok", "values": {"iou": 0.95}},
+                      {"id": "C2", "level": "pass", "msg": "corr",
+                       "values": {"corr": 0.9804, "profile_dev_max_px": 246,
+                                  "profile_dev_max_row": 39, "profile_dev_frac": 0.368}}]}
+b_c2 = M.selfcheck_block(rep_c2b, prev=p2)
+ok("C2 记录项记 metric_switched", b_c2["transition"] == "metric_switched", str(b_c2.get("transition")))
+ok("C2 记录项 core 不变", p2["core_digest"] == b_c2["core_digest"], str(p2["core_digest"]))
+ok("C2 detail 说明 record-only", "profile_dev_max_px" in (b_c2.get("transition_detail") or ""),
+   str(b_c2.get("transition_detail")))
+
 # C1 读数变了 → inputs_changed，正常清零重计
 rep_ic = {**rep, "digest": "d_new3",
           "checks": [{"id": "C1", "level": "pass", "msg": "ok", "values": {"iou": 0.80}},

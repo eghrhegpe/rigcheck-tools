@@ -289,9 +289,20 @@ def _digest_norm(v):
     return v
 
 
+# 仅记录、不判级的 values 前缀：不计入 core_digest，避免「补读数」被误判成输入变化
+_RECORD_ONLY = {"C2": ("profile_dev_",)}
+
+
+def _core_values(c):
+    vals = dict(c.get("values") or {})
+    for pref in _RECORD_ONLY.get(c.get("id"), ()):
+        vals = {k: v for k, v in vals.items() if not k.startswith(pref)}
+    return vals
+
+
 def _core_digest(checks):
-    """除 C6 外的判据指纹——只用来区分「判据扩展」与「输入变了」。"""
-    payload = [[c.get("id"), c.get("level"), _digest_norm(c.get("values") or {})]
+    """除 C6 与记录项外的判据指纹——只用来区分「判据扩展」与「输入变了」。"""
+    payload = [[c.get("id"), c.get("level"), _digest_norm(_core_values(c))]
                for c in (checks or []) if isinstance(c, dict) and c.get("id") != "C6"]
     raw = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
@@ -303,11 +314,30 @@ def _sc_transition(prev, block):
     if not pd or not cd or pd == cd:
         return None, None, None
     if (prev or {}).get("core_digest") and (prev or {}).get("core_digest") == block.get("core_digest"):
+        pc = {c.get("id"): c for c in ((prev or {}).get("checks") or []) if isinstance(c, dict)}
+        bc = {c.get("id"): c for c in (block.get("checks") or []) if isinstance(c, dict)}
+        def _sig(c, core=True):
+            vals = _core_values(c) if core else (c.get("values") or {})
+            return (c.get("level"), _digest_norm(vals))
+        def _changed(cmp):
+            return sorted(i for i in set(pc) | set(bc)
+                         if (pc.get(i) is None) != (bc.get(i) is None)
+                         or (pc.get(i) is not None and cmp(pc[i]) != cmp(bc[i])))
+        ids_core = _changed(lambda c: _sig(c, True))
+        ids_all = _changed(lambda c: _sig(c, False))
+        ids = ids_core or ids_all
+        if ids == ["C6"]:
+            return ("metric_switched", pd,
+                    "C6 level driven by Jaccard-gated max(palette_deltae, mean_color_deltae) (2026-12-08); "
+                    "palette-only missed whole-image drift (+10: palette 0.26 vs true 3.05); "
+                    "bare max() false-red on material-composition differences (shots_制服 mean 4.36); "
+                    "C1–C5 unchanged")
+        if ids == ["C2"]:
+            return ("metric_switched", pd,
+                    "C2 profile_dev_max_px / _row / _frac / _p95 added as record-only (2026-12-08); "
+                    "C2 level unchanged; C1/C3–C5 unchanged")
         return ("metric_switched", pd,
-                "C6 level driven by Jaccard-gated max(palette_deltae, mean_color_deltae) (2026-12-08); "
-                "palette-only missed whole-image drift (+10: palette 0.26 vs true 3.05); "
-                "bare max() false-red on material-composition differences (shots_制服 mean 4.36); "
-                "C1–C5 unchanged")
+                f"record-only metric expanded: {','.join(ids) or 'values'}; levels unchanged")
     return ("inputs_changed", pd, "C1–C5 读数或指纹变化")
 
 
@@ -327,7 +357,7 @@ def selfcheck_block(rep, prev=None, tag=None, now=None):
                        "escalate_under_strict": bool(c.get("escalate_under_strict"))})
     prev_streak = (prev or {}).get("warn_streak") if isinstance(prev, dict) else {}
     core = _core_digest(checks)
-    probe = {"digest": rep.get("digest") or "", "core_digest": core}
+    probe = {"digest": rep.get("digest") or "", "core_digest": core, "checks": checks}
     transition, t_from, t_detail = _sc_transition(prev if isinstance(prev, dict) else None, probe)
     streak = {}
     for c in checks:

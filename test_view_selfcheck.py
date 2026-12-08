@@ -293,6 +293,11 @@ def main():
        str(c6c["values"]))
     ok("构成差 side=None（均值色未触发）", c6c["values"]["deltae_side"] is None, str(c6c["values"]))
 
+    # ⑳ C2 局部偏差记录项：max_px / max_row / frac / p95 都要在 values 里（不判级）
+    c2r = [c for c in rep["checks"] if c["id"] == "C2"][0]
+    for k in ("profile_dev_max_px", "profile_dev_max_row", "profile_dev_frac", "profile_dev_p95_px"):
+        ok(f"C2 带 {k}", k in c2r["values"], str(c2r["values"]))
+
     print(f"{N[0] - len(FAIL)}/{N[0]} 通过")
     for f in FAIL:
         print("  × " + f)

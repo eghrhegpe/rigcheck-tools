@@ -226,8 +226,17 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
         a, b = row_profile(names["front"]), row_profile(names["back"])
         if a.sum() and b.sum():
             r = float(np.corrcoef(a, b)[0, 1])
+            # 记录项：局部宽度偏差（不判级；先看健康资产真实分布，docs/1126 §13.9）
+            dev = np.abs(a - b)
+            imax = int(dev.argmax())
+            mx = float(dev[imax])
+            mw = max(float(a.max()), float(b.max())) or 1.0
             add("C2", _level(r >= prof_min),
-                f"front/back 逐行宽度相关 {r:.3f}（下限 {prof_min}）", corr=round(r, 4))
+                f"front/back 逐行宽度相关 {r:.3f}（下限 {prof_min}）；"
+                f"局部最大偏差 {mx:.0f}px @row {imax}（{mx / mw:.1%} 体宽，仅记录）",
+                corr=round(r, 4), profile_dev_max_px=int(mx), profile_dev_max_row=imax,
+                profile_dev_frac=round(mx / mw, 4),
+                profile_dev_p95_px=round(float(np.percentile(dev, 95)), 2))
         else:
             add("C2", "untested", "front/back 有一侧空前景")
     else:
