@@ -46,3 +46,19 @@ def test_视线与up平行不崩():
     # 相机在正上方俯视，up 与视线平行 → 必须换 up 而不是除零
     out = s.look_at((0, 0, 3), (0, 0, 0))
     assert all(isinstance(v, float) and not math.isnan(v) for v in out)
+
+
+def test_空图必须被拦():
+    import numpy as np
+    bg = (0.26, 0.28, 0.34)
+    blank = np.zeros((64, 64, 3), dtype=float) + np.array(bg)
+    try:
+        s.assert_not_blank(blank, bg, min_cover=0.02)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("纯背景图必须抛错")
+    # 中间放一块前景 → 覆盖约 25%，应通过
+    half = blank.copy()
+    half[16:48, 16:48] = (0.72, 0.73, 0.78)
+    assert s.assert_not_blank(half, bg) > 0.2

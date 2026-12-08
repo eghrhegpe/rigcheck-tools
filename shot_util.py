@@ -23,6 +23,52 @@ from __future__ import annotations
 import math
 
 
+def _has_bpy():
+    try:
+        import bpy  # noqa: F401
+        return True
+    except Exception:
+        return False
+
+
+def coverage(arr, bg=None, tol=0.06, stride=2):
+    """前景覆盖率。bg=None 时自动取「画面外圈中位色」——不依赖色彩管理，色管改了也不会误判。"""
+    np = _np()
+    a = np.asarray(arr, dtype=float)
+    if a.ndim != 3:
+        raise ValueError("需要 HxWxC 数组")
+    a3 = a[:, :, :3]
+    if bg is None:
+        edge = np.concatenate([a3[0], a3[-1], a3[:, 0], a3[:, -1]])
+        bg = np.median(edge, axis=0)
+    a = a3[::stride, ::stride, :]
+    b = np.asarray(bg, dtype=float)[:3]
+    return float((np.abs(a - b).max(axis=2) > tol).mean())
+
+
+def assert_not_blank(arr, bg=None, min_cover=0.02, tol=0.06):
+    """出图必须不是空的：前景覆盖低于 min_cover 直接抛错。
+
+    为什么加（docs/1164）：1163 那次相机对空出图，账上一切正常、图是纯背景，
+    靠人眼才发现。基线对比（shot_base）要有人先 accept 才有基线，第一次出图拦不住。
+    """
+    c = coverage(arr, bg, tol=tol)
+    if c < min_cover:
+        raise AssertionError(f"疑似空图：前景覆盖 {c:.3%} < {min_cover:.1%}")
+    return c
+
+
+def read_png(path):
+    """Blender 内读 PNG 为 float32 HxWx4（唯一实现走 bpy，Blender 无 PIL）。"""
+    import bpy
+    np = _np()
+    img = bpy.data.images.load(path, check_existing=False)
+    w, h = img.size
+    buf = np.empty(w * h * 4, dtype=np.float32)
+    img.pixels.foreach_get(buf)
+    return buf.reshape(h, w, 4)[::-1]   # Blender 自下而上 → 翻成自上而下
+
+
 def _np():
     import numpy as np
     return np
@@ -120,17 +166,20 @@ def views(lo, hi, radius=None, at=None):
 
 
 def ortho_setup(scene, lo, hi, name="C", margin=1.06, at=None):
-    """建/复用正交相机并给好 ortho_scale（不负责对准，shot() 里对准）。"""
+    """正交相机：相机创建复用 render_common.create_ortho_cam（唯一实现），本函数只补 ortho_scale。
+
+    不自己 new 相机——render_common 是渲染口径单源，这里再造一份就是第五套分叉（docs/1164）。
+    """
+    from render_common import create_ortho_cam
     import bpy
-    cam = bpy.data.cameras.get(name) or bpy.data.cameras.new(name)
-    cam.type = "ORTHO"
-    cam.ortho_scale = ortho_scale(lo, hi, margin)
     obj = bpy.data.objects.get(name)
-    if obj is None or obj.type != "CAMERA":
-        obj = bpy.data.objects.new(name, cam)
-        scene.collection.objects.link(obj)
-    obj.data = cam
-    scene.camera = obj
+    if obj is not None and obj.type == "CAMERA":
+        cam_data = obj.data
+        scene.camera = obj
+    else:
+        obj, cam_data = create_ortho_cam(scene, name)
+    cam_data.type = "ORTHO"
+    cam_data.ortho_scale = ortho_scale(lo, hi, margin)
     return obj
 
 
