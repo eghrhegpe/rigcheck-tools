@@ -604,6 +604,9 @@ def cmd_bindchain(a) -> int:
         return True
 
     wr_args = ["--rebuild", "--k", "4", "--power", "4", "--out", str(w1)]
+    sm = int(getattr(a, "smooth", 0) or 0)
+    if sm:
+        wr_args += ["--smooth", str(sm)]   # 件内 Laplacian：抹 top-k 截断翻面（ADR §二十.12）
     # 默认链（R8 切换）：角色驱动 + 清单覆盖层自动生效。
     # --no-roles 关角色，--no-manifest 关清单；两者都给 = 回到旧件名表。
     if not getattr(a, "no_roles", False):
@@ -4748,6 +4751,9 @@ def main(argv=None) -> int:
     bc.add_argument("--no-manifest", action="store_true",
                     help="关清单覆盖层（默认自动使用 out 目录下的 breadth_*.json）")
     bc.add_argument("--gate", default="1", help="跑完是否接 bindgate（0 关）")
+    # 件内 Laplacian 迭代数。默认 8（ADR §二十.12 实测：unicorn skin 3.88→1.91、cloth LBS 2.58→1.81；
+    # card1 1.76 / card2 1.82 / koharu 2.50 全部不变或更好）。0 = 关，用于复现旧读数。
+    bc.add_argument("--smooth", type=int, default=8, help="重绑后件内 Laplacian 迭代数（0=关）")
     bc.set_defaults(func=cmd_bindchain)
 
     import spring_probe as _spring

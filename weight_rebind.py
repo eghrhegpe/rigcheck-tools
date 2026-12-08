@@ -524,6 +524,7 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
     #  WGT 控件 32 顶点件一进整模重建就 AttributeError）
     seg = {b.name: (np.array((mw_a @ b.head_local)[:], dtype=float),
                     np.array((mw_a @ b.tail_local)[:], dtype=float)) for b in arm.data.bones}
+    rigid_names = set()
     stat = {"breadth": {}, "parts": 0, "rigid": 0, "verts": 0, "zero": 0, "min_sum": 1.0,
             "no_zone": [], "max_inf": 0, "stitched": 0}
     sums_all = []
@@ -596,6 +597,7 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
                        key=lambda t: t[1], default=(sorted(wl)[0], 0.0))[0]
             plan = [[(near, 1.0)] for _ in pts]
             stat["rigid"] += 1
+            rigid_names.add(o.name)
         else:
             plan = plan_part(pts, wl, seg, k=k, power=power)
             if autobreadth and feats is not None and (feats.get(o.name) or {}).get("role") in pr.CLOTH_ROLES:
@@ -637,7 +639,15 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
                 stat["zero"] += 1
             sums_all.append(s_)
             stat["min_sum"] = min(stat["min_sum"], s_)
-    # 平滑留给 fix() 的既有路径；L1 首版不引入额外算子，便于复现
+    # 件内 Laplacian（默认 0=不引入算子，便于复现）。要它的原因只有一个：
+    # top-k 截断会在「第 k 与第 k+1 名距离打平」处翻面，相邻顶点第 4 项在两根骨之间跳
+    # （unicorn arm_R 腋下 v908/v923：forearm.R.001 0.10 ↔ spine.003 0.10，抬臂 60° 撕 3.3×）。
+    # 截断翻面是**逐顶点**决定的，只能靠邻接平均把它抹平；刚性件不参与，否则被抹成半刚。
+    if smooth:
+        _smooth_all([o for o in meshes if o.name not in rigid_names], int(smooth))
+        # 平滑会把邻点的第 5/6 根骨带进来，超出引擎 4 影响预算，所以抹完必须重新截断
+        stat["capped"] = cap_influences([o for o in meshes if o.name not in rigid_names], k)
+        stat["smooth"] = int(smooth)
     stats = sum_stats(sums_all)
     stat.update(stats)
     print(f"REBUILD parts={stat['parts']} verts={stat['verts']} rigid={stat['rigid']} "
@@ -782,6 +792,39 @@ def fix(arm, meshes, out_path, smooth=WEIGHT_SMOOTH_ITERS, max_inf=WEIGHT_MAX_IN
     print(f"白名单重绑 {stat}")
     print(f"→ {out_path}")
     return stat
+
+
+def cap_influences(meshes, k=4) -> int:
+    """每顶点只留最大的 k 组并归一（平滑后必做：引擎/glTF 只吃 4 影响）。
+
+    返回「被截断的顶点数」。**归一很关键**：挑完 top-k 权重和会小于 1，不补平均会让
+    整件位移不足（看起来像「没绑住」）。
+    """
+    import numpy as np
+    n_cut = 0
+    for o in meshes:
+        nv, ng = len(o.data.vertices), len(o.vertex_groups)
+        if nv < 2 or ng == 0:
+            continue
+        W = np.zeros((nv, ng), dtype=np.float32)
+        for v in o.data.vertices:
+            for g in v.groups:
+                W[v.index, g.group] = g.weight
+        n_cut += int(((W > 1e-6).sum(1) > k).sum())
+        if ng > k:
+            keep = np.argpartition(-W, k - 1, axis=1)[:, :k]
+            mask = np.zeros_like(W, dtype=bool)
+            np.put_along_axis(mask, keep, True, axis=1)
+            W = W * mask
+        s = W.sum(1)
+        s[s <= 1e-9] = 1.0
+        W /= s[:, None]
+        for gi, g in enumerate(o.vertex_groups):
+            col = W[:, gi]
+            g.remove(range(nv))
+            for vi in np.nonzero(col > 0)[0]:
+                g.add([int(vi)], float(col[vi]), "REPLACE")
+    return n_cut
 
 
 def _smooth_all(meshes, iterations):
@@ -1025,6 +1068,7 @@ def main(argv=None) -> int:
                      stitch=bool(o.get("stitch")),
                      roles=bool(o.get("roles")),
                      autobreadth=bool(o.get("autobreadth")),
+                     smooth=int(o.get("smooth", 0) or 0),
                      manifest=str(o.get("manifest") or "") or None)
         if o.get("json"):
             import json as _json
