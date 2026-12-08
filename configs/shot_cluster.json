@@ -330,6 +330,14 @@
   "test_shot_shadow.py": {
    "kind": "test",
    "loc": 52
+  },
+  "metrics.py": {
+   "kind": "prod",
+   "loc": 306
+  },
+  "test_metrics_pure.py": {
+   "kind": "test",
+   "loc": 92
   }
  }
 }
