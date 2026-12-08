@@ -149,6 +149,8 @@ def probe(path: str) -> dict:
     w_h = list(img.size) if img is not None else None
     # 有效分辨率：把"只有 45% 被用到"折回边长，得到这张贴图**实际承载**的像素尺度
     eff_px = round(w_h[0] * big["coverage"] ** 0.5) if w_h else None
+    area_m2 = float(sum(g.area for g in geoms))
+    dens = round(w_h[0] * (big["coverage"] / area_m2) ** 0.5) if (w_h and area_m2 > 0) else None
     waste_m = round(w_h[0] * w_h[1] * (1 - big["coverage"]) / 1e6, 1) if w_h else None
     return {
         "path": str(path),
@@ -158,6 +160,8 @@ def probe(path: str) -> dict:
         "tex_format": type(img).__name__ if img is not None else None,
         "effective_px": eff_px,
         "waste_mtexel": waste_m,
+        "surface_area_m2": round(area_m2, 3),
+        "texel_density": dens,
     }
 
 
@@ -167,6 +171,7 @@ def main(argv=None) -> int:
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--json-out")
     ap.add_argument("--waste", action="store_true", help="按空贴图像素排出降档候选")
+    ap.add_argument("--plan", nargs="?", const="full_1440", help="按观看条件给出「降到哪一档为止」")
     a = ap.parse_args(argv)
     if a.all:
         paths = sorted(str(p) for p in DIST.rglob("*.glb") if "/.work/" not in str(p))
@@ -190,6 +195,20 @@ def main(argv=None) -> int:
         print(f"  {name:<30}{r['islands']:>6}{r['uv_sets']:>5}{r['coverage']:>7.2f}"
               f"{r['overlap']:>7.3f}{r['degenerate']:>7.3f}  {'+'.join(r['channels']) or '-':<28}"
               f"{r['tex_size']} {r['tex_format']}")
+    if a.plan:
+        import viewing_conditions as vc
+        print(f"\n观看条件 {a.plan}：要求 {vc.px_per_m(a.plan):.0f} px/m\n"
+              f"{'资产':<30}{'面积':>7}{'密度px/m':>10}{'需边长':>8}{'判词':>6}{'可降到':>8}")
+        for r in sorted([x for x in rows if "error" not in x and x.get("texel_density")
+                         and "_split" not in Path(x["path"]).stem], key=lambda x: x["texel_density"]):
+            rel = "/".join(Path(r["path"]).relative_to(DIST).parts[:2])[:30]
+            pl = vc.plan(r["tex_size"][0], r["coverage"], r["surface_area_m2"], a.plan)
+            tail = str(pl["can_drop_to"]) if pl["can_drop_to"] else f"升{pl['upgrade_to']}"
+            mark = " ←低" if pl["verdict"] == "LOW" else ""
+            print(f"  {rel:<30}{r['surface_area_m2']:>7.2f}{r['texel_density']:>10}"
+                  f"{pl['required_tex']:>8}{pl['verdict']:>6}{tail:>8}{mark}")
+        print("\n读法：判词 LOW=该预置下密度不足（有效边长够不够由密度算，不看 coverage）；")
+        print("      可降到=保住该预置密度的最大档位（不是「无损」，是「够看」）；升N=现档不够，该预置需升到 N。")
     if a.json_out:
         Path(a.json_out).write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
     if a.waste:

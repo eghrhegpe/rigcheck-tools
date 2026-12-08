@@ -1,0 +1,24 @@
+{
+ "_note": "观看条件 → px/m。改这里等于改「够不够清晰」的判断；改完跑 test_resolution_plan.py。推导见 _rigcheck/viewing_conditions.py 头部：px_per_m = 屏幕高像素 × 角色占屏比例 ÷ 角色高度(m)，三个数字都来自屏幕规格与取景，不是经验系数。",
+ "character_height_m": 1.65,
+ "presets": {
+  "hud_1080": {
+   "screen_h": 1080,
+   "char_frac": 0.85,
+   "scene": "低配/展台/网页内嵌，1080p 全身",
+   "provenance": "1920x1080 常见显示器，全身留边 15% → 1080*0.85/1.65 = 556 px/m"
+  },
+  "full_1440": {
+   "screen_h": 1440,
+   "char_frac": 0.90,
+   "scene": "默认目标：1440p 全身看片",
+   "provenance": "2560x1440 满屏拉片，全身占 90% → 1440*0.90/1.65 = 785 px/m"
+  },
+  "close_1440": {
+   "screen_h": 1440,
+   "char_frac": 1.80,
+   "scene": "头肩/半身特写：画面高约 0.92 m",
+   "provenance": "1440p 下取景压到半身，1.65 m 角色只显示上半 0.92 m → 1440*1.80/1.65 = 1571 px/m（=全身的 2x）"
+  }
+ }
+}
