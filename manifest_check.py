@@ -27,6 +27,9 @@ def check(payload, allow_pending=True):
         if miss:
             bad.append((name, "missing_readings", sorted(set(miss))))
             r["breadth"] = PENDING
+        if r.get("indifferent") and r.get("breadth") != PENDING:
+            bad.append((name, "indifferent_has_breadth", r.get("breadth")))
+            r["breadth"] = PENDING
         if r.get("suspect_rigid") and r.get("breadth") != PENDING:
             bad.append((name, "rigid_has_breadth", r.get("breadth")))
             r["breadth"] = PENDING

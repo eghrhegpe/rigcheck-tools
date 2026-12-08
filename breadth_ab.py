@@ -22,7 +22,21 @@ import part_roles as pr
 import part_features as pf
 import weight_rebind as wr
 
+ANCHOR_HIGH_MAX = 0.05    # 可锚定：高熵顶点占比 ≤5%（9 条贴边分布 0% / 6–8%，谷底在此）
+ANCHOR_NULL_MAX = 0.25    # 只有 >25% 顶点游移才判「无唯一跟随对象」；6–8% 属部分可锚定
 FOLLOW_RATIO_MAX = 0.60   # 跟随误差/件对角线：6 资产分布谷底（袖口 34% ↔ 138%，ADR §十八.5.5）
+def _assert_distinct(part, cand):
+    """候选骨集合必须两两不同——相同说明构造阶段合并了（不是「宽度没差别」）。"""
+    sets = {k: frozenset(v) for k, v in cand.items()}
+    for a in sets:
+        for b in sets:
+            if a < b and a == b:
+                pass
+    if len(set(sets.values())) < len(sets):
+        raise AssertionError(f"候选骨集合相同，构造阶段合并：{part} "
+                             f"{ {k: len(v) for k, v in sets.items()} }")
+
+
 DEFAULT_BONES = ("DEF-spine.002", "DEF-spine.003", "DEF-spine.004")
 DEG = 70.0
 
@@ -159,14 +173,18 @@ def _anchor_stats(ob, skins, k=6):
             "k": k, "verts": int(len(hs))}
 
 
-def _follow_err(arm, ob, skins, bones, deg=DEG):
+def _follow_err(arm, ob, skins, bones, deg=DEG, anchor=None):
     """「整件 vs 所贴身体点」的跟随误差 p95（mm）。
 
     分母是**皮肤并集**上最近点的位移：抓的是「不撕但不动」——袖口跟脊柱走、
-    臂抬起时整件不跟着走。与接缝守卫（布缝 vs 贴身点，7mm 量级）分母不同，阈值不可复用。
+    臂抬起时整件不跟着走。是否需要皮肤不能靠「中位距离 >15mm」单点裁决
+    （宽松袖口在阈值边缘反复横跳），改用锚定熵：高熵顶点占比 >ANCHOR_HIGH_MAX
+    说明这件在静止姿态就没有唯一跟随目标，此时才记 null（ADR §二十.6）。
     """
     from mathutils import kdtree
     if not skins:
+        return None
+    if anchor and (anchor.get("high_share") or 0) > ANCHOR_NULL_MAX:
         return None
     rest = [ob.matrix_world @ v.co for v in ob.data.vertices]
     owner, idx, pts = [], [], []
@@ -181,10 +199,10 @@ def _follow_err(arm, ob, skins, bones, deg=DEG):
     kd.balance()
     hit = [kd.find(c) for c in rest]
     nb = [h[1] for h in hit]
+    # 保留一个「皮肤完全没有可用参照」的兜底：不是 15mm 裁决，而是根本够不到皮肤
+    # （card1/card2/unicorn 没有躯干皮肤，最近点全在十几厘米外）。锚定熵已在上游把关。
     d0 = float(np.median([h[2] for h in hit])) if hit else 0.0
-    if d0 > 0.015:
-        # 布离皮肤中位 >15mm：这件下面根本没有可当参照的身体（card1 就没有躯干皮肤，
-        # 只有手臂/腿/头，整件布最近的皮肤点都在十几厘米外）→ 跟随误差无意义，返回 None。
+    if d0 > 0.060:
         return None
     objs = {m.name: m for m in skins}
     worst = 0.0
@@ -313,7 +331,9 @@ def main(argv):
                          "why": "结构性单侧：件无对侧骨可给，宽度不参与 A/B，走角色表基底",
                          "readings": {"narrow": None, "broad": None}})
             continue
+        anc = _anchor_stats(o, skins) if skins and o not in skins else None
         cand = {"narrow": wl, "broad": wl2}
+        _assert_distinct(o.name, cand)
         legacy = wr.zone_bones(o.name, bones)
         if legacy:
             legacy = wr.strip_arm_bones(o.name, set(legacy))
@@ -334,7 +354,7 @@ def main(argv):
             m["probe_bones"] = sorted(set(probe))   # 与整链 G6t 对照时用来排除「探针不同」的漂移
             m["diag_mm"] = round(float(np.linalg.norm(pts.max(axis=0) - pts.min(axis=0)) * 1000), 1)
             if skins and o not in skins:
-                m["follow_p95_mm"] = _follow_err(arm, o, skins, probe, a.deg)
+                m["follow_p95_mm"] = _follow_err(arm, o, skins, probe, a.deg, anc)
                 fv = m["follow_p95_mm"]
                 m["follow_ratio"] = (None if fv is None or not m["diag_mm"]
                                      else round(fv / m["diag_mm"], 3))
@@ -349,18 +369,20 @@ def main(argv):
             out[tag] = m
         # 一骨锁死的候选 p99.9 恒为 1.0：没有形变不等于绑定对，是「不动」——
         # 直接判无效，否则宽档靠「全骨竞争 → top1 截断成刚性」作弊（koharu 袖口实测 1.0）
+        triple_same = len({(round(v["p999"], 3), round(v["spike_rate"], 4))
+                           for v in out.values()}) == 1
         sc = {k: v["p999"] + 3.0 * v["spike_rate"]
               + (9.0 if (v["rigid_share"] > 0.5 or v["w_var"] < 0.01
                          or (v.get("follow_ratio") is not None and v["follow_ratio"] > FOLLOW_RATIO_MAX))
                  else 0.0)
               for k, v in out.items()}
         pick = min(sc, key=sc.get)
-        anc = _anchor_stats(o, skins) if skins and o not in skins else None
         fp = {"size_mm": [round(float(x) * 1000, 1) for x in (pts.max(axis=0) - pts.min(axis=0))],
               "verts": int(len(pts))}
         rows.append({
             "fingerprint": fp,
             "anchor": anc,
+            "anchor_partial": bool(anc and (anc.get("high_share") or 0) > ANCHOR_HIGH_MAX),
             "part": o.name, "role": p.get("role"), "side": p.get("side"),
             "breadth": pick,
             "delta": round(sc[pick] - min(v for k, v in sc.items() if k != pick), 3),
@@ -372,6 +394,7 @@ def main(argv):
                 + ("[无效:刚性]" if v["rigid_share"] > 0.5 else "")
                 for k, v in out.items()),
             "suspect_rigid": out[pick]["p999"] < 1.01 and out[pick]["w_var"] < 0.01,
+            "indifferent": bool(triple_same and len(out) > 1),
             "verdict": ("pass" if out[pick]["p999"] <= a.limit_p999
                         and out[pick]["spike_rate"] <= 0.005 else "relative_best_but_fail"),
             "legacy_source": wr.legacy_rule(o.name) if pick == "legacy" else "",
