@@ -158,6 +158,26 @@ def main() -> int:
     check(tk["lost_area"] >= 0.80, f"小春 8K→2048 稀释 {tk['lost_area']*100:.0f}% 体表面积——降档的损失在这里，不在重打包")
     check(tk["head_new_starved"] <= 0.01, "但 2048 仍够 785，损失是富余不是信息")
 
+    print("\n[重烘焙忠实度：中位忠实，代价落在原来吃肥的碎岛]")
+    import rebake_probe as rb
+    g = __import__("trimesh").load(rb.DEFAULT, process=False)
+    geo = max(list(g.geometry.values()), key=lambda x: len(x.faces))
+    V = __import__("numpy").asarray(geo.vertices, float)
+    F = __import__("numpy").asarray(geo.faces, __import__("numpy").int64)
+    UV = __import__("numpy").asarray(geo.visual.uv, float)
+    src = __import__("numpy").asarray(geo.visual.material.baseColorTexture.convert("RGB"))[:, :, ::-1].copy()
+    vm, idx, uvb, _ = __import__("xatlas_pack").atlas_generate(
+        V.astype(__import__("numpy").float32), F.astype(__import__("numpy").uint32),
+        resolution=2048, padding=4, brute_force=False)
+    VM = __import__("numpy").asarray(vm); IDX = __import__("numpy").asarray(idx)
+    dst_uv = __import__("numpy").asarray(uvb, float)[IDX]
+    baked, filled = rb.bake(src, UV[VM][IDX], dst_uv, 2048)
+    st = rb.fidelity(src, baked, UV[VM][IDX], dst_uv, 20000)
+    check(filled < 0.6, f"栅格化阶段只填了 {filled*100:.0f}%（补洞后 100%，DN 读数不受缝影响）")
+    check(st["dn_p50"] <= 1.0, f"重烘焙中位色差 {st['dn_p50']} DN（<1 DN = 内容主体忠实）")
+    check(st["frac_gt8"] > 0.10,
+          f"{st['frac_gt8']*100:.0f}% 的点色差 >8 DN——集中在原来吃肥的碎岛（资源被搬走的代价）")
+
     print("\n[使用方式闸：未登记一律不降（fail-closed）]")
     uc = vc.load_usage()
     check(uc["_default"]["usage"] == "undecided", "默认使用方式 = undecided")
