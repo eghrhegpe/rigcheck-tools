@@ -561,6 +561,80 @@ def _self_declared_line(line: str, name: str) -> bool:
     return _line_declares_name(line, name)
 
 
+def walk_evidence(root: Path, text: str):
+    """枚举一篇文档里的证据指针，逐条给出状态（**单一真源**，2026-12-08 收口）。
+
+    产出 `(pointer, status, line_no)`，`status ∈ {"alive", "declared", "dead"}`：
+      alive    —— 读数在盘（`reports/` 根，或本篇声明过的 `.work/…` 同名件）；
+      declared —— 不在盘，但正文自陈「已出库/已转述」——读者看得见为什么点不开；
+      dead     —— 不在盘也没自陈，就是欠账。
+
+    为什么必须单份：`docs_lint` 的闸和 `dead_evidence_report` 的存量清单是两个读者。
+    2026-12-08 实测过一次分叉——闸口径放宽后 `docs_lint` 已 16 项，清单却还在报
+    「未销账 2 处」，因为清单自己抄了一份 `_walk_pointers`、没跟上豁免。
+    两个读者必须读同一句话，否则「修好了」永远只是一半。
+    """
+    root = Path(root).resolve()
+    rroot = reports_root(effective_tool_root(root))
+    # 本篇声明过的、确实在盘的料（含 `.work/trials/…`）→ 它们的裸名可点开，不算死链。
+    # 起因（2026-12-08 实测）：1125 正文先给全路径 `.work/trials/t3_quad_hardweld/mouth_chart_diag.json`，
+    # 上文又用裸名引用它；只认 reports 根的旧实现把一个活件判成死指针。
+    alive_names = set()
+    for m in RE_BACKTICK_FILE.finditer(text):
+        tok = m.group(1)
+        cand = root / tok
+        if not cand.exists():
+            cand = rroot / tok
+        if cand.exists():
+            alive_names.add(Path(tok).name)
+
+    seen = set()
+    for rx in (RE_EVIDENCE_PTR, RE_EVIDENCE_CTX):
+        for m in rx.finditer(text):
+            rel = m.group(1).rstrip(".,;:)")
+            if rel in EVIDENCE_EXAMPLE or rel in EVIDENCE_BY_NAME:
+                continue
+            line_start = text.rfind("\n", 0, m.start()) + 1
+            line_end = text.find("\n", m.start())
+            line = text[line_start:line_end if line_end > 0 else len(text)]
+            if RE_EVIDENCE_ARG.search(line) or RE_EVIDENCE_RULE.search(line):
+                continue
+            if rel in seen:
+                continue
+            seen.add(rel)
+            if (rroot / rel).exists():
+                status = "alive"
+            elif _self_declared(text, m.start(), rel):
+                status = "declared"
+            else:
+                status = "dead"
+            yield rel, status, text[:m.start()].count("\n") + 1
+
+    # **兄弟裸名**：同一行的清单里，没重复写目录的裸文件名（`congyu_seam_v3.json`）。
+    # 上一版闸门看不见这类死链（实测 5 处）——读者照样要点开，点不开就是死链。
+    for i, raw_line in enumerate(text.splitlines(), 1):
+        ptrs = []
+        for rx in (RE_EVIDENCE_PTR, RE_EVIDENCE_CTX):
+            for m in rx.finditer(raw_line):
+                ptrs.append(m.group(1).rstrip(".,;:)"))
+        if not ptrs:
+            continue
+        for m in RE_BARE_SIBLING.finditer(raw_line):
+            name = m.group(1)
+            if name in EVIDENCE_EXAMPLE or name in EVIDENCE_BY_NAME:
+                continue
+            if name in ptrs or name in seen:
+                continue                      # 全长路径/同名已查过
+            if name in alive_names or _resolve_sibling(root, name, ptrs):
+                status = "alive"
+            elif _self_declared_line(raw_line, name):
+                status = "declared"
+            else:
+                status = "dead"
+            seen.add(name)
+            yield name, status, i
+
+
 def dead_evidence(root: Path, doc_rel: str, text: str) -> list[str]:
     """找出这篇文档里指向不存在读数的证据指针（R35-F4，2026-12-02）。
 
@@ -576,58 +650,8 @@ def dead_evidence(root: Path, doc_rel: str, text: str) -> list[str]:
       ④ 文档自陈（指针所在处明说「已出库/已转述」）——读者看得见为什么点不开；
       ⑤ 存量基线（DEAD_EVIDENCE_BASELINE）——过渡态，销一条少一条。
     """
-    root = Path(root).resolve()
-    ev_dead = set()
-    # 本篇声明过的、确实在盘的料（含 `.work/trials/…`）→ 它们的裸名可点开，不算死链。
-    # 起因（2026-12-08 实测）：1125 正文先给全路径 `.work/trials/t3_quad_hardweld/mouth_chart_diag.json`，
-    # 上文又用裸名引用它；闸只认 reports 根，于是把一个活件判成死指针。
-    alive_names = set()
-    for m in RE_BACKTICK_FILE.finditer(text):
-        tok = m.group(1)
-        cand = root / tok
-        if not cand.exists():
-            cand = reports_root(effective_tool_root(root)) / tok
-        if cand.exists():
-            alive_names.add(Path(tok).name)
-    for rx in (RE_EVIDENCE_PTR, RE_EVIDENCE_CTX):
-        for m in rx.finditer(text):
-            rel = m.group(1).rstrip(".,;:)")
-            if rel in EVIDENCE_EXAMPLE or rel in EVIDENCE_BY_NAME:
-                continue
-            line_start = text.rfind("\n", 0, m.start()) + 1
-            line_end = text.find("\n", m.start())
-            line = text[line_start:line_end if line_end > 0 else len(text)]
-            if RE_EVIDENCE_ARG.search(line) or RE_EVIDENCE_RULE.search(line):
-                continue
-            if not (reports_root(effective_tool_root(root)) / rel).exists():
-                if _self_declared(text, m.start(), rel):
-                    continue
-                ev_dead.add(rel)
-
-    # **兄弟裸名**：同一行的清单里，没重复写目录的裸文件名（`congyu_seam_v3.json`）。
-    # 上一版闸门看不见这类死链（实测 5 处）——读者照样要点开，点不开就是死链。
-    for raw_line in text.splitlines():
-        ptrs = []
-        for rx in (RE_EVIDENCE_PTR, RE_EVIDENCE_CTX):
-            for m in rx.finditer(raw_line):
-                ptrs.append(m.group(1).rstrip(".,;:)"))
-        if not ptrs:
-            continue
-        for m in RE_BARE_SIBLING.finditer(raw_line):
-            name = m.group(1)
-            if name in EVIDENCE_EXAMPLE or name in EVIDENCE_BY_NAME:
-                continue
-            if name in ptrs:
-                continue                      # 已经被上面那条路径查过了
-            if name in alive_names:
-                continue                      # 本篇别处给过活路径（如 .work/trials/…）
-            if _resolve_sibling(root, name, ptrs):
-                continue
-            if _self_declared_line(raw_line, name):
-                continue
-            ev_dead.add(name)
-
-    return sorted(r for r in ev_dead if (doc_rel, r) not in DEAD_EVIDENCE_BASELINE)
+    return sorted({p for p, status, _ in walk_evidence(root, text)
+                   if status == "dead" and (doc_rel, p) not in DEAD_EVIDENCE_BASELINE})
 
 
 def lint(root: Path):
