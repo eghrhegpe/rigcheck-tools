@@ -1,0 +1,157 @@
+# -*- coding: utf-8 -*-
+"""loc_budget.py — 截图簇行数预算账本（T0 的一部分，纯 python，不开 Blender）
+
+    python3 _rigcheck/loc_budget.py freeze     # 冻结当前簇清单（写 configs/shot_cluster.json）
+    python3 _rigcheck/loc_budget.py report     # 现算 vs 预算：删了多少 / 新长出来什么
+    python3 _rigcheck/loc_budget.py --check    # 超预算 rc=1（CI 用）
+
+口径（2026-12-08 拍板）：只算 .py 物理行；fixture/JSON/YAML 不计入行数预算，
+但 fixture 组数单独有上限（默认 350 组）。新增未登记文件不算违规，但会让 rc=3，
+逼着人把它写进清单或改名离开簇——「静默长大」才是预算失效的真原因。
+"""
+from __future__ import annotations
+
+import json
+import re
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+CONF = HERE / "configs" / "shot_cluster.json"
+REPORT = HERE / "reports" / "loc_budget.json"
+FIXTURES = HERE / "fixtures" / "shot_golden"
+
+# 簇的识别规则：文件名命中即算截图代码（冻结后以清单为准，规则只用于发现新增）
+CLUSTER_RE = re.compile(
+    r"(shot|render|contact_sheet|view_contract|viewer_serve|view_|viewcompare|"
+    r"compare|preview|pose|turntable|legend|overlay|frame|bind_views|normalize_views|"
+    r"classify_shots|split_shots)", re.I)
+
+BUDGET = {"prod": 2400, "test": 700, "fixtures_max": 350}
+
+
+def loc(p: Path) -> int:
+    with open(p, "r", encoding="utf-8", errors="ignore") as f:
+        return sum(1 for _ in f)
+
+
+def in_cluster(p: Path) -> bool:
+    return bool(CLUSTER_RE.search(p.stem))
+
+
+def scan() -> dict:
+    files = {}
+    for p in sorted(HERE.glob("*.py")):
+        if not in_cluster(p):
+            continue
+        kind = "test" if p.name.startswith("test_") else "prod"
+        files[p.name] = {"kind": kind, "loc": loc(p)}
+    return files
+
+
+def read_conf() -> dict:
+    if not CONF.exists():
+        print(f"缺 {CONF.name}：先跑 loc_budget.py freeze")
+        sys.exit(2)
+    return json.loads(CONF.read_text(encoding="utf-8"))
+
+
+def freeze() -> int:
+    files = scan()
+    prod = sum(v["loc"] for v in files.values() if v["kind"] == "prod")
+    test = sum(v["loc"] for v in files.values() if v["kind"] == "test")
+    data = {
+        "frozen_at": "2026-12-08",
+        "budget": BUDGET,
+        "baseline": {"prod": prod, "test": test, "total": prod + test},
+        "files": files,
+    }
+    CONF.parent.mkdir(parents=True, exist_ok=True)
+    CONF.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"冻结 {len(files)} 个文件：prod {prod} / test {test} = {prod + test} 行")
+    print(f"→ {CONF}")
+    return 0
+
+
+def fixture_groups() -> int:
+    if not FIXTURES.exists():
+        return 0
+    return sum(1 for d in FIXTURES.iterdir() if (d / "case.json").exists())
+
+
+def report(check: bool = False) -> int:
+    conf = read_conf()
+    now = scan()
+    base = conf["files"]
+    budget = conf.get("budget", BUDGET)
+
+    gone = [n for n in base if n not in now]
+    new = [n for n in now if n not in base]
+    changed = [(n, base[n]["loc"], now[n]["loc"]) for n in base if n in now
+               and base[n]["loc"] != now[n]["loc"]]
+
+    prod = sum(v["loc"] for v in now.values() if v["kind"] == "prod")
+    test = sum(v["loc"] for v in now.values() if v["kind"] == "test")
+    total = prod + test
+    saved = conf["baseline"]["total"] - total + sum(
+        now[n]["loc"] for n in new)  # 新增抵消一部分删减
+    groups = fixture_groups()
+
+    print(f"簇：{len(now)} 文件  prod {prod} / test {test} = {total} 行"
+          f"（基线 {conf['baseline']['total']}，净减 {saved}）")
+    print(f"预算：prod ≤{budget['prod']} / test ≤{budget['test']} / fixture ≤{budget['fixtures_max']} 组"
+          f"（现 {groups} 组）")
+    if gone:
+        print(f"删掉 {len(gone)} 个：{', '.join(gone[:12])}{'…' if len(gone) > 12 else ''}")
+    if new:
+        print(f"⚠ 未登记新增 {len(new)} 个（要么写进清单，要么挪出簇）：")
+        for n in new:
+            print(f"   +{now[n]['loc']:>5}  {n}")
+    if changed:
+        print(f"有改动的 {len(changed)} 个：")
+        for n, a, b in sorted(changed, key=lambda t: t[2] - t[1])[:12]:
+            print(f"   {b - a:+6d}  {n}  ({a}→{b})")
+
+    over = []
+    if prod > budget["prod"]:
+        over.append(f"prod {prod}>{budget['prod']}")
+    if test > budget["test"]:
+        over.append(f"test {test}>{budget['test']}")
+    if groups > budget["fixtures_max"]:
+        over.append(f"fixtures {groups}>{budget['fixtures_max']}")
+
+    REPORT.parent.mkdir(parents=True, exist_ok=True)
+    REPORT.write_text(json.dumps({
+        "files": len(now), "prod": prod, "test": test, "total": total,
+        "baseline": conf["baseline"], "deleted": gone, "new": new,
+        "changed": [{"name": n, "from": a, "to": b} for n, a, b in changed],
+        "budget": budget, "fixtures": groups, "over": over,
+    }, ensure_ascii=False, indent=1), encoding="utf-8")
+
+    if check:
+        if over:
+            print("BUDGET_FAIL " + "；".join(over))
+            return 1
+        if new:
+            print("BUDGET_WARN 未登记新增：预算没超，但清单没跟上")
+            return 3
+        print("BUDGET_PASS")
+    return 0
+
+
+def main() -> int:
+    a = sys.argv[1:]
+    if not a:
+        return report()
+    if a[0] == "freeze":
+        return freeze()
+    if a[0] == "--check":
+        return report(check=True)
+    if a[0] == "report":
+        return report()
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,303 @@
+{
+ "frozen_at": "2026-12-08",
+ "budget": {
+  "prod": 2400,
+  "test": 700,
+  "fixtures_max": 350
+ },
+ "baseline": {
+  "prod": 12730,
+  "test": 2648,
+  "total": 15378
+ },
+ "files": {
+  "anim_render.py": {
+   "kind": "prod",
+   "loc": 202
+  },
+  "asset_rig_frame.py": {
+   "kind": "prod",
+   "loc": 85
+  },
+  "audit_shots_layout.py": {
+   "kind": "prod",
+   "loc": 104
+  },
+  "backfill_shot_manifest.py": {
+   "kind": "prod",
+   "loc": 91
+  },
+  "batch_shots_backfill.py": {
+   "kind": "prod",
+   "loc": 165
+  },
+  "bind_views.py": {
+   "kind": "prod",
+   "loc": 559
+  },
+  "classify_shots.py": {
+   "kind": "prod",
+   "loc": 72
+  },
+  "contact_sheet.py": {
+   "kind": "prod",
+   "loc": 178
+  },
+  "frame_worst.py": {
+   "kind": "prod",
+   "loc": 135
+  },
+  "hilite_render.py": {
+   "kind": "prod",
+   "loc": 108
+  },
+  "home_shot.py": {
+   "kind": "prod",
+   "loc": 76
+  },
+  "leak_preview.py": {
+   "kind": "prod",
+   "loc": 304
+  },
+  "legend_render.py": {
+   "kind": "prod",
+   "loc": 92
+  },
+  "mesh_render.py": {
+   "kind": "prod",
+   "loc": 155
+  },
+  "migrate_shots_layout.py": {
+   "kind": "prod",
+   "loc": 85
+  },
+  "normalize_views.py": {
+   "kind": "prod",
+   "loc": 139
+  },
+  "pose_audit.py": {
+   "kind": "prod",
+   "loc": 119
+  },
+  "pose_check.py": {
+   "kind": "prod",
+   "loc": 43
+  },
+  "pose_edge_by_obj.py": {
+   "kind": "prod",
+   "loc": 110
+  },
+  "pose_hash.py": {
+   "kind": "prod",
+   "loc": 53
+  },
+  "pose_render.py": {
+   "kind": "prod",
+   "loc": 86
+  },
+  "pose_shot.py": {
+   "kind": "prod",
+   "loc": 462
+  },
+  "pose_sweep.py": {
+   "kind": "prod",
+   "loc": 407
+  },
+  "pose_util.py": {
+   "kind": "prod",
+   "loc": 77
+  },
+  "preview_geom.py": {
+   "kind": "prod",
+   "loc": 41
+  },
+  "preview_parts.py": {
+   "kind": "prod",
+   "loc": 281
+  },
+  "preview_sheet.py": {
+   "kind": "prod",
+   "loc": 91
+  },
+  "ref_overlay.py": {
+   "kind": "prod",
+   "loc": 707
+  },
+  "ref_overlay_render.py": {
+   "kind": "prod",
+   "loc": 260
+  },
+  "render_common.py": {
+   "kind": "prod",
+   "loc": 270
+  },
+  "render_registry_check.py": {
+   "kind": "prod",
+   "loc": 107
+  },
+  "repose.py": {
+   "kind": "prod",
+   "loc": 410
+  },
+  "shot_audit.py": {
+   "kind": "prod",
+   "loc": 195
+  },
+  "shot_base.py": {
+   "kind": "prod",
+   "loc": 296
+  },
+  "shot_diff.py": {
+   "kind": "prod",
+   "loc": 310
+  },
+  "shot_manifest.py": {
+   "kind": "prod",
+   "loc": 47
+  },
+  "shot_track.py": {
+   "kind": "prod",
+   "loc": 241
+  },
+  "shot_turnaround.py": {
+   "kind": "prod",
+   "loc": 304
+  },
+  "shot_util.py": {
+   "kind": "prod",
+   "loc": 286
+  },
+  "shotlib.py": {
+   "kind": "prod",
+   "loc": 577
+  },
+  "smart_render.py": {
+   "kind": "prod",
+   "loc": 134
+  },
+  "split_shots_tree.py": {
+   "kind": "prod",
+   "loc": 96
+  },
+  "test_backfill_shot_manifest.py": {
+   "kind": "test",
+   "loc": 41
+  },
+  "test_bind_views.py": {
+   "kind": "test",
+   "loc": 81
+  },
+  "test_bind_views_iso.py": {
+   "kind": "test",
+   "loc": 126
+  },
+  "test_classify_shots.py": {
+   "kind": "test",
+   "loc": 27
+  },
+  "test_eyediag_render.py": {
+   "kind": "test",
+   "loc": 97
+  },
+  "test_eyediag_snapshot.py": {
+   "kind": "test",
+   "loc": 107
+  },
+  "test_migrate_shots_layout.py": {
+   "kind": "test",
+   "loc": 43
+  },
+  "test_normalize_views.py": {
+   "kind": "test",
+   "loc": 100
+  },
+  "test_pose_audit.py": {
+   "kind": "test",
+   "loc": 34
+  },
+  "test_pose_sweep.py": {
+   "kind": "test",
+   "loc": 67
+  },
+  "test_pose_util.py": {
+   "kind": "test",
+   "loc": 50
+  },
+  "test_preview_geom.py": {
+   "kind": "test",
+   "loc": 42
+  },
+  "test_preview_sheet.py": {
+   "kind": "test",
+   "loc": 39
+  },
+  "test_repose.py": {
+   "kind": "test",
+   "loc": 136
+  },
+  "test_shot_audit.py": {
+   "kind": "test",
+   "loc": 96
+  },
+  "test_shot_base.py": {
+   "kind": "test",
+   "loc": 177
+  },
+  "test_shot_base_guard.py": {
+   "kind": "test",
+   "loc": 76
+  },
+  "test_shot_diff.py": {
+   "kind": "test",
+   "loc": 223
+  },
+  "test_shot_manifest.py": {
+   "kind": "test",
+   "loc": 33
+  },
+  "test_shot_track.py": {
+   "kind": "test",
+   "loc": 148
+  },
+  "test_shot_util.py": {
+   "kind": "test",
+   "loc": 212
+  },
+  "test_shotlib.py": {
+   "kind": "test",
+   "loc": 257
+  },
+  "test_split_shots_tree.py": {
+   "kind": "test",
+   "loc": 25
+  },
+  "test_view_contract.py": {
+   "kind": "test",
+   "loc": 45
+  },
+  "test_view_selfcheck.py": {
+   "kind": "test",
+   "loc": 366
+  },
+  "turntable_render.py": {
+   "kind": "prod",
+   "loc": 132
+  },
+  "view_compare.py": {
+   "kind": "prod",
+   "loc": 358
+  },
+  "view_contract.py": {
+   "kind": "prod",
+   "loc": 46
+  },
+  "view_selfcheck.py": {
+   "kind": "prod",
+   "loc": 886
+  },
+  "viewer_serve.py": {
+   "kind": "prod",
+   "loc": 2748
+  }
+ }
+}
