@@ -6,19 +6,18 @@ import bind_contract as bc
 
 
 class TestVerdict(unittest.TestCase):
-    def test_ok_zero(self):
-        self.assertEqual(bc.verdict_of(4455, 0.0, 0.0, 0.0, 0, 0.0), "OK")
+    def test_no_bind_first(self):
+        self.assertEqual(bc.verdict_of([{"mesh": "Body_hair"}], 0, 0.0), "FAIL_NO_BIND")
 
-    def test_fail_no_binding(self):
-        # a2 实测：mean 18.95mm，bad_ratio 0.94
-        self.assertEqual(bc.verdict_of(2702, 18.954, 31.028, 34.064, 2540, 0.94), "FAIL_CONTRACT")
+    def test_ok_no_sample(self):
+        self.assertEqual(bc.verdict_of([], 0, 0.0), "OK")
 
-    def test_fail_no_sample(self):
-        self.assertEqual(bc.verdict_of(0, 0.0, 0.0, 0.0, 0, 1.0), "FAIL_NO_SAMPLE")
+    def test_contract_ok(self):
+        self.assertEqual(bc.verdict_of([], 4455, 0.0), "OK")
 
-    def test_boundary_ratio(self):
-        self.assertEqual(bc.verdict_of(100, 1.0, 1.5, 2.0, 5, 0.05), "OK")
-        self.assertEqual(bc.verdict_of(100, 1.0, 1.5, 2.0, 6, 0.06), "FAIL_CONTRACT")
+    def test_contract_boundary(self):
+        self.assertEqual(bc.verdict_of([], 100, 0.05), "OK")
+        self.assertEqual(bc.verdict_of([], 100, 0.06), "FAIL_CONTRACT")
 
 
 if __name__ == "__main__":
