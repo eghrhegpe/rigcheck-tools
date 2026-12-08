@@ -18,7 +18,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 import view_selfcheck as V
 
 FAIL, N = [], [0]
@@ -355,6 +355,29 @@ def main():
     _c2b = [c for c in _sh2["checks"] if c["id"] == "C2"][0]
     ok("C2 back 也 FAIL → 聚合 FAIL", _c2b["values"]["edge_verdict"] == "FAIL", str(_c2b["values"]))
     ok("C2 聚合 FAIL 在 --strict 下可升红", _c2b["escalate_under_strict"] is True, str(_c2b))
+
+    # C3 专用容差：工作台明暗边缘被 bg_tol=12 吃掉一圈时，对称件会假 fail。
+    # 构造左右边缘灰度差 5/15 的对称件：C3 用 2 应 pass，用 12 应 fail。
+    with tempfile.TemporaryDirectory() as td:
+        shape = np.zeros((256, 256), bool); shape[24:232, 24:232] = True
+        def _edge(v):
+            arr = np.full((256, 256, 3), 200, np.uint8); arr[shape] = 80
+            er = np.asarray(Image.fromarray((shape * 255).astype(np.uint8))
+                            .filter(ImageFilter.MinFilter(21))) > 0
+            arr[shape & ~er] = v
+            return arr
+        d = Path(td)
+        for n, a in (("front", _edge(200)), ("back", _edge(200)),
+                     ("left", _edge(195)), ("right", np.fliplr(_edge(185))) ):
+            save(d / f"{n}.png", a)
+        paths = {n: d / f"{n}.png" for n in ("front", "back", "left", "right")}
+        r2 = V.judge(paths, c3_bg_tol=2)[1]
+        r12 = V.judge(paths, c3_bg_tol=12)[1]
+        c3_2 = [c for c in r2["checks"] if c["id"] == "C3"][0]
+        c3_12 = [c for c in r12["checks"] if c["id"] == "C3"][0]
+        ok("C3 专用容差 2 → 对称件 pass", c3_2["level"] == "pass", f"{c3_2['level']} {c3_2['values']}")
+        ok("C3 专用容差 12 → 同一件假 fail（证明旧口径）", c3_12["level"] == "fail",
+           f"{c3_12['level']} {c3_12['values']}")
 
     print(f"{N[0] - len(FAIL)}/{N[0]} 通过")
     for f in FAIL:
