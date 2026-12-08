@@ -135,8 +135,9 @@ class HitsSummary(unittest.TestCase):
             os.remove(p)
 
     @staticmethod
-    def _rows(n, src, day=0, grid=True, tag="t", by="spec"):
-        return [{"tag": tag, "covered": True, "source": src, "grid_emitted": grid,
+    def _rows(n, src, day=0, sidecar=True, tag="t", by="spec"):
+        return [{"tag": tag, "covered": True, "source": src,
+                 "sidecar_emitted": sidecar,
                  "rendered_by": by, "spec_hit": True,
                  "views_expect": 4, "views_emitted": 4, "phase": "post-switch",
                  "epoch": S.CURRENT_EPOCH,
@@ -156,32 +157,32 @@ class HitsSummary(unittest.TestCase):
         self.assertTrue(e["ready"], e["reasons"])
         self.assertGreaterEqual(e["span_days"], 7)
 
-    def test_missing_grid_counts_covered_not_full(self):
-        """A 方案：缺 grid 的行**算 covered**（counter 不停摆），但不进 full，靠比例拦。"""
-        e = self._run(self._rows(10, "a.glb") + self._rows(10, "b.glb", grid=None), min_days=0)
-        self.assertEqual(e["covered"], 20, "缺 grid 也要计入 covered，否则 spec 路径永远攒不动")
+    def test_missing_sidecar_counts_covered_not_full(self):
+        """缺 sidecar 的行**算 covered**（counter 不停摆），但不进 full，靠比例拦。"""
+        e = self._run(self._rows(10, "a.glb") + self._rows(10, "b.glb", sidecar=None), min_days=0)
+        self.assertEqual(e["covered"], 20, "缺 sidecar 也要计入 covered，否则 spec 路径永远攒不动")
         self.assertEqual(e["full"], 10)
-        self.assertFalse(e["ready"], "grid 比例 50% < 90%，必须拦")
-        self.assertTrue(any("全功能(grid)" in r for r in e["reasons"]), e["reasons"])
+        self.assertFalse(e["ready"], "evidence 比例 50% < 90%，必须拦")
+        self.assertTrue(any("全功能(evidence)" in r for r in e["reasons"]), e["reasons"])
 
-    def test_spec_path_without_grid_grows_covered_but_never_ready(self):
-        """spec 路径不出 grid 时的真实形态：covered 涨到 30，full 只有 10，判据仍 BLOCKED。"""
-        e = self._run(self._rows(10, "a.glb", day=0) + self._rows(20, "b.glb", day=7, grid=False))
+    def test_spec_path_without_sidecar_grows_covered_but_never_ready(self):
+        """spec 路径缺 sidecar 时的真实形态：covered 涨到 30，full 只有 10，判据仍 BLOCKED。"""
+        e = self._run(self._rows(10, "a.glb", day=0) + self._rows(20, "b.glb", day=7, sidecar=False))
         self.assertEqual(e["covered"], 30)
         self.assertEqual(e["full"], 10)
         self.assertFalse(e["ready"])
 
-    def test_grid_ratio_denominator_is_current_epoch_only(self):
-        """四项跨代合并，但 grid 只按当前 epoch 算分母：e1 的 20 条进不了 grid 分母。"""
+    def test_evidence_ratio_denominator_is_current_epoch_only(self):
+        """四项跨代合并，但 evidence 只按当前 epoch 算分母：e1 的 20 条进不了 e2 分母。"""
         rows = ([{"tag": "t", "covered": True, "spec_hit": True, "rendered_by": "spec",
                   "views_expect": 4, "views_emitted": 4, "source": "a.glb", "epoch": "e1",
-                  "grid_emitted": False, "ts": "2026-12-01T10:00:00"} for _ in range(10)]
+                  "sidecar_emitted": True, "ts": "2026-12-01T10:00:00"} for _ in range(10)]
                 + [{"tag": "t", "covered": True, "spec_hit": True, "rendered_by": "spec",
                     "views_expect": 4, "views_emitted": 4, "source": "b.glb", "epoch": "e1",
-                    "grid_emitted": False, "ts": "2026-12-01T11:00:00"} for _ in range(10)]
+                    "sidecar_emitted": True, "ts": "2026-12-01T11:00:00"} for _ in range(10)]
                 + [{"tag": "t", "covered": True, "spec_hit": True, "rendered_by": "spec",
                     "views_expect": 4, "views_emitted": 4, "source": "a.glb", "epoch": "e2",
-                    "grid_emitted": True, "ts": "2026-12-08T10:00:00"} for _ in range(2)])
+                    "sidecar_emitted": True, "ts": "2026-12-08T10:00:00"} for _ in range(2)])
         import shot as _S
         old = _S.CURRENT_EPOCH
         _S.CURRENT_EPOCH = "e2"
@@ -189,8 +190,8 @@ class HitsSummary(unittest.TestCase):
             e = self._run(rows, min_each=5, min_days=7, min_active_days=2)
         finally:
             _S.CURRENT_EPOCH = old
-        self.assertEqual(e["grid_cov"], 2, "grid 分母只能来自 e2")
-        self.assertEqual(e["grid_ratio"], 1.0)
+        self.assertEqual(e["evidence_cov"], 2, "evidence 分母只能来自 e2")
+        self.assertEqual(e["evidence_ratio"], 1.0)
         self.assertEqual(e["covered"], 22, "其余四项允许跨代合并")
         self.assertTrue(e["ready"], e["reasons"])
 

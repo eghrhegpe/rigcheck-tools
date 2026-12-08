@@ -161,10 +161,11 @@ def cmd_render(a) -> int:
         rc = rc or one_rc
         if one_rc == 0:
             od = Path(a.outdir) if a.outdir else None
-            g = (od / "grid.png").exists() if od else False
             try:
                 record_hit(s.get("source", ""), mode="spec", outdir=str(a.outdir or ""),
-                           tag="shot_render", grid=g, rendered_by=render_token(argv))
+                           tag="shot_render", grid=False,
+                           sidecar=(od / "pose_sidecar.json").exists() if od else False,
+                           rendered_by=render_token(argv))
             except Exception as _e:
                 print(f"SPEC_HIT_SKIP {_e}")
     return rc
@@ -237,8 +238,8 @@ def render_token(argv) -> str:
     return ""                   # 只有「确实没有路径信息」（旧行/干查）才给空
 
 
-CURRENT_EPOCH = "e2"      # 影响渲染语义/判据语义的变更提交里必须改这个值（见 record_hit docstring）
-EPOCH_NOTE = ("e1 = spec 接管期（无 grid、无 sidecar）；sheet.py spec 模式接上后开 e2")
+CURRENT_EPOCH = "e3"      # e3 = legacy _grid 退役；full 改看 sidecar，不再看 grid
+EPOCH_NOTE = ("e1 = spec 接管期（无 grid、无 sidecar）；e2 = sheet.py spec 模式；e3 = grid 退役，full=sidecar")
 
 
 def primary_spec_of(hits):
@@ -319,18 +320,15 @@ def record_hit(source: str, mode: str = "", outdir: str = "", tag: str = "",
     - `views_emitted` = outdir 里实际产出的方向数（按 `*_<view>.png` 数）；
     - `covered = spec_hit and rendered_by == "spec" and views_emitted == views_expect > 0`。
 
-    `epoch`：攒量期不是静止的。件集（grid/sidecar）、spec 定义、引擎参数、判据语义
-    任一变更，都要在**同一提交**里改 `CURRENT_EPOCH` 并开新 epoch —— 否则第 1–3 天
-    无 grid 的行和第 4–7 天有 grid 的行会混成「20 次全功能覆盖」，审计一问就崩。
-    判据口径（2026-12-08 定稿，e2 开门前写死）：
+    `epoch`：攒量期不是静止的。件集（sidecar）、spec 定义、引擎参数、判据语义
+    任一变更，都要在**同一提交**里改 `CURRENT_EPOCH` 并开新 epoch，否则旧口径的行
+    会混进新口径的“全功能覆盖”。e3 起 legacy `_grid` 退役，`full` 不再看 grid，
+    改看 `sidecar_emitted`（四向 + 相机/姿势指纹）；`grid_emitted` 只保留为历史字段。
 
-    - **四项可跨代合并**：总次数、每资产下限、活跃日、跨度——它们衡量的是「接管能力」，
-      e1 的行照样算数；
-    - **grid_ratio 只按当前 epoch（`CURRENT_EPOCH`）的 covered 算分母**。e1 定义就是
-      无 grid，把它拉进来会稀释分母（e2 得攒到 20/0.9≈22 条才够 90%），等于用 e1 的
-      缺口给 e2 判据下绊。
-    - 所以 e1 攒到 20 条也永远不会 READY：那不是「只差 sheet.py」，而是**分母不在这一代**。
-      `hits` 输出里 grid 行标注「仅 eN 段」。
+    - **四项可跨代合并**：总次数、每资产下限、活跃日、跨度——它们衡量的是「接管能力」；
+    - **evidence_ratio 只按当前 epoch（`CURRENT_EPOCH`）的 covered 算分母**，避免旧代
+      的缺 sidecar 行稀释当前代；
+    - e3 之后 `full = covered 且 sidecar_emitted=true`，不再把 grid 缺失当引擎不完整。
 
     2026-12-08 实测：改造前 `covered = bool(hits)`，等于把「有 spec」写成「被 spec 接管」，
     legacy 跑一次就 covered=true —— 这一列会被 legacy 自己灌满。旧 4 行没有 `rendered_by`，
@@ -371,7 +369,7 @@ def cmd_cover(a) -> int:
 
 
 def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
-                 grid_ratio: float = 0.9, min_active_days: int = 0,
+                 evidence_ratio: float = 0.9, min_active_days: int = 0,
                  allow_cross_epoch: bool = True) -> dict:
     """退役判据（2026-12-08 评审后定稿，A 方案）：**covered 涨、full 单独统计**，避免死锁。
 
@@ -383,10 +381,9 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
 
     现口径：
     - `covered`（按 tag/资产/跨度统计）= 有 spec 接管且路径正确，**不含** grid 要求；
-    - `full` = covered 且 `grid_emitted=true`，单独成列；
-    - 退役要求 covered 四项达标 **且** `full/covered ≥ grid_ratio`（默认 90%）。
-      spec 路径不出 grid 会让这个比例一直起不来 → 判据仍然拦着，但台账不再停摆，
-      缺口在 `reasons` 里显式报出来（不是靠 `valid` 一直是 0 让所有人猜）。
+    - `full` = covered 且 `sidecar_emitted=true`，单独成列；
+    - 退役要求 covered 四项达标 **且** `full/covered ≥ evidence_ratio`（默认 90%）。
+      sidecar 缺失的 covered 行会让这个比例起不来，缺口在 `reasons` 里显式报出来。
     """
     path = Path(os.environ.get("RIGCHECK_SPEC_HITS") or (HERE / "reports" / "shot_spec_hits.jsonl"))
     rows = []
@@ -401,7 +398,7 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
     for r in rows:
         tag = r.get("tag") or "-"
         e = by.setdefault(tag, {"runs": 0, "covered": 0, "bare": 0, "full": 0,
-                                "grid_unknown": 0, "legacy": 0, "unmarked": 0,
+                                "evidence_unknown": 0, "legacy": 0, "unmarked": 0,
                                 "partial": 0, "partial_min": None, "rolled_back": 0,
                                 "no_sidecar": 0,
                                 "spec_hit_runs": 0, "spec_hit_assets": set(),
@@ -443,12 +440,12 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
         e["per_asset"][src] = e["per_asset"].get(src, 0) + 1
         if r.get("sidecar_emitted") is False:
             e["no_sidecar"] += 1                  # 缺 sidecar：C0/C1/C2 未测，不许当 pass
-        if r.get("grid_emitted") is True:
+        if r.get("sidecar_emitted") is True:
             e["full"] += 1
             e["full_by_epoch"][ep] = e["full_by_epoch"].get(ep, 0) + 1
             e["per_asset_full"][src] = e["per_asset_full"].get(src, 0) + 1
         else:
-            e["grid_unknown"] += 1                # 未出 grid / 旧行无字段，都算「没证据」
+            e["evidence_unknown"] += 1            # 缺 sidecar / 旧行无字段，都算「没证据」
         ts = str(r.get("ts") or "")
         if ts:
             e["first"] = min(e["first"] or ts, ts)
@@ -515,13 +512,13 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
             reasons.append("legacy 执行 %d 行（有 spec 却仍走旧脚本，不算接管）" % e["legacy"])
         if e["unmarked"]:
             reasons.append("未标路径 %d 行（旧行/干查，provisional 不计 covered）" % e["unmarked"])
-        if ratio < grid_ratio:
-            reasons.append("全功能(grid) %d/%d=%.0f%%（仅 %s 段）< %.0f%%（缺 grid = 引擎件集不完整：spec 路径尚未产出）"
-                           % (cur_full, cur_cov, ratio * 100, CURRENT_EPOCH, grid_ratio * 100))
+        if ratio < evidence_ratio:
+            reasons.append("全功能(evidence) %d/%d=%.0f%%（仅 %s 段）< %.0f%%（缺 sidecar = 相机/姿势证据不完整）"
+                           % (cur_full, cur_cov, ratio * 100, CURRENT_EPOCH, evidence_ratio * 100))
         out[tag] = {"runs": e["runs"], "covered": e["covered"], "bare": e["bare"],
-                    "full": e["full"], "grid_unknown": e["grid_unknown"],
-                    "grid_ratio": round(ratio, 3), "grid_epoch": CURRENT_EPOCH,
-                    "grid_cov": cur_cov, "grid_full": cur_full, "assets": assets,
+                    "full": e["full"], "evidence_unknown": e["evidence_unknown"],
+                    "evidence_ratio": round(ratio, 3), "evidence_epoch": CURRENT_EPOCH,
+                    "evidence_cov": cur_cov, "evidence_full": cur_full, "assets": assets,
                     "covered_assets": covered_assets, "spec_hit_assets": hit_assets,
                     "spec_hit_runs": e["spec_hit_runs"],
                     "legacy": e["legacy"], "unmarked": e["unmarked"],
@@ -552,19 +549,19 @@ def _gap_line(e, a) -> str:
     if e["covered_assets"] < 2:
         parts.append("接管资产 %d/2" % e["covered_assets"])
     import math
-    need = math.ceil(a.grid_ratio * max(a.min, e["covered"])) if not e["ready"] else 0
+    need = math.ceil(a.evidence_ratio * max(a.min, e["covered"])) if not e["ready"] else 0
     if e["full"] < need:
-            parts.append("grid %d/%d（等 sheet.py spec 模式）" % (e["grid_full"], need))
+            parts.append("evidence %d/%d（缺 sidecar）" % (e["evidence_full"], need))
     return " · ".join(parts)
 
 
 def cmd_hits(a) -> int:
-    for tag, e in hits_summary(a.min, a.min_each, a.min_days, a.grid_ratio,
+    for tag, e in hits_summary(a.min, a.min_each, a.min_days, a.evidence_ratio,
                                a.min_active_days, a.allow_cross_epoch).items():
         state = "READY" if e["ready"] else "BLOCKED"
         span = "N/A" if e["span_days"] is None else "%.1fd" % e["span_days"]
         print(f"{state:<8}{tag:<12} runs={e['runs']} spec_hit={e['spec_hit_runs']} "
-              f"covered={e['covered']} full={e['full']}({e['grid_ratio']:.0%}) "
+              f"covered={e['covered']} full={e['full']}({e['evidence_ratio']:.0%}) "
               f"epoch={e['epoch_max'] or '-'}:{e['epoch_max_n']} 活跃日={e['active_days']} "
               f"bare={e['bare']} partial={e['partial']} 接管资产={e['covered_assets']} "
               f"命中资产={e['spec_hit_assets']} 跨度={span}")
@@ -604,8 +601,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="有 covered 的不同日期数下限（0=只查首末差，突击风险自担）")
     hm.add_argument("--allow-cross-epoch", action="store_true",
                     help="允许跨 epoch 合并计数（需在文档里写明理由）")
-    hm.add_argument("--grid-ratio", type=float, default=0.9,
-                    help="全功能(grid)跑占比下限：spec 路径没出 grid 时这一项会一直拦着")
+    hm.add_argument("--evidence-ratio", "--grid-ratio", dest="evidence_ratio", type=float, default=0.9,
+                    help="全功能(evidence)占比下限（sidecar 证据；--grid-ratio 为旧别名）")
     hm.set_defaults(func=cmd_hits)
     st = sub.add_parser("selftest")
     st.set_defaults(func=cmd_selftest)
