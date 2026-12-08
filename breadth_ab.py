@@ -264,9 +264,12 @@ def main(argv):
     ap = argparse.ArgumentParser()
     ap.add_argument("--parts", default="", help="逗号分隔的件名；默认取所有 cloth 角色件")
     ap.add_argument("--bones", default=",".join(DEFAULT_BONES))
-    ap.add_argument("--deg", type=float, default=DEG)
+    ap.add_argument("--deg", default=str(DEG),
+                    help="单值或逗号列表（30,45,70）；多档时取最坏，与闸门 G6t torso 档同口径")
     ap.add_argument("--k", type=int, default=4)
     ap.add_argument("--power", type=float, default=4.0)
+    ap.add_argument("--no-rebind", action="store_true",
+                    help="只测现有权重，不重算不快照（用于与整链闸门对同一批权重做口径对照）")
     ap.add_argument("--smooth", default="0", help="同链路平滑 r:iters（如 0.05:2）；默认关")
     ap.add_argument("--follow-limit", type=float, default=0.0,
                     help="跟随误差 p95 上限（mm）；0 = 只统计不判（先跑分布）")
@@ -343,30 +346,46 @@ def main(argv):
                 cand["legacy"] = legacy
         out = {}
         for tag, w in cand.items():
-            plan = wr.plan_part(pts, w, seg, k=a.k, power=a.power)
-            _apply(o, plan, w)
-            if a.smooth and a.smooth != "0":
+            if not a.no_rebind:
+                plan = wr.plan_part(pts, w, seg, k=a.k, power=a.power)
+                _apply(o, plan, w)
+            if a.smooth and a.smooth != "0" and not a.no_rebind:
                 r_, i_ = (a.smooth.split(":") + ["2"])[:2]
                 _smooth(o, sorted(w), float(r_), int(i_))
             probe = [b.strip() for b in a.bones.split(",") if b.strip()]
             if p.get("role") == "accessory_sleeve":
                 probe = probe + sorted(ARM_EXTRA & set(bones))
-            m = _measure(arm, o, probe, a.deg)
+            # 闸门 G6t 的 torso 档是 30/45/70 三档取最坏（bind_gate.TORSO_DEG），
+            # 这里只跑 70 会系统性偏低，card2 的 −0.107 就来自这一档。
+            degs = [float(x) for x in str(a.deg).split(",") if x.strip()]
+            ml = [_measure(arm, o, probe, d) for d in degs]
+            m = max(ml, key=lambda r: (r.get("p999") or 0.0))
             m["probes"] = len(probe)
             m["probe_bones"] = sorted(set(probe))   # 与整链 G6t 对照时用来排除「探针不同」的漂移
             m["diag_mm"] = round(float(np.linalg.norm(pts.max(axis=0) - pts.min(axis=0)) * 1000), 1)
             if skins and o not in skins:
-                m["follow_p95_mm"] = _follow_err(arm, o, skins, probe, a.deg, anc)
+                m["follow_p95_mm"] = _follow_err(arm, o, skins, probe, float(m.get("deg") or degs[0]), anc)
                 fv = m["follow_p95_mm"]
                 m["follow_ratio"] = (None if fv is None or not m["diag_mm"]
                                      else round(fv / m["diag_mm"], 3))
-            m["rigid_share"] = round(float(np.mean([len(x) == 1 for x in plan])), 3)
+            if a.no_rebind:
+                m["rigid_share"] = round(float(np.mean(
+                    [1.0 if len([g for g in v.groups if g.weight > 1e-5]) <= 1 else 0.0
+                     for v in o.data.vertices])), 3)
+            else:
+                m["rigid_share"] = round(float(np.mean([len(x) == 1 for x in plan])), 3)
             # 「整件权重逐点完全相同」也是一种假赢家：形变是刚体变换 → p99.9 恒 1.0，
             # 但布件本该有渐变。用逐点权重的标准差把它抓出来（比 rigid_share 更准）
             wm = {}
-            for vi, lst in enumerate(plan):
-                for n, w in lst:
-                    wm.setdefault(n, np.zeros(len(plan)))[vi] = w
+            if a.no_rebind:
+                idx = {g.name: g.index for g in o.vertex_groups}
+                for v in o.data.vertices:
+                    for gr in v.groups:
+                        wm.setdefault(gr.group, np.zeros(len(o.data.vertices)))[v.index] = float(gr.weight)
+            else:
+                for vi, lst in enumerate(plan):
+                    for n, w in lst:
+                        wm.setdefault(n, np.zeros(len(plan)))[vi] = w
             m["w_var"] = round(float(max((np.std(a) for a in wm.values()), default=0.0)), 5)
             out[tag] = m
         # 一骨锁死的候选 p99.9 恒为 1.0：没有形变不等于绑定对，是「不动」——

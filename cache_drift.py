@@ -32,7 +32,9 @@ def _rows(path):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--manifest", required=True)
+    ap.add_argument("--manifest", default="")
+    ap.add_argument("--baseline", nargs="+", default=[],
+                    help="同口径漂移：基线闸门 JSON（与 --chain 同一把尺，只比 p99.9/尖刺）")
     ap.add_argument("--chain", required=True, nargs="+")
     ap.add_argument("--tol-p999", type=float, default=0.10)
     ap.add_argument("--tol-spike", type=float, default=0.001)
@@ -47,6 +49,42 @@ def main():
     def asset_of_gate(fname):
         stem = Path(fname).stem                      # gate_r6_card1
         return stem.rsplit("_", 1)[-1]
+
+    if a.baseline:
+        # A/B 缓存与整链闸门是两把尺（自建 LBS vs Blender 求值网格），不能互相比。
+        # 漂移必须同尺比：这一支只比「闸门→闸门」。
+        base = {}
+        for f in a.baseline:
+            asset = asset_of_gate(f)
+            for row in _rows(f):
+                base[(asset, row.get("part") or row.get("name"))] = row
+        drift, incomparable, n = [], [], 0
+        for f in a.chain:
+            asset = asset_of_gate(f)
+            for row in _rows(f):
+                key = (asset, row.get("part") or row.get("name"))
+                b = base.get(key)
+                if not b:
+                    incomparable.append(("", key[1], "基线缺行"))
+                    continue
+                nxt, prv = row.get("p999"), b.get("p999")
+                if nxt is None or prv is None:
+                    incomparable.append(("", key[1], "缺 p99.9"))
+                    continue
+                n += 1
+                if abs(nxt - prv) > a.tol_p999:
+                    drift.append((asset, key[1], f"p99.9 {prv}→{nxt}"))
+        for d_, p_, why in drift:
+            print(f"DRIFT {p_} [{d_}] {why}")
+        for _, p_, why in incomparable:
+            print(f"INCOMPARABLE {p_} {why}")
+        ratio = (len(drift) / n) if n else 0.0
+        ver = "UNSAFE_ROLLBACK" if (len(drift) >= a.burst or ratio >= 0.20) else "OK"
+        if n < 3:
+            ver = "OK｜comparable样本不足(%d<3)→降级逐件回退" % n
+        print(f"CACHE_DRIFT(same-meter) drifted={len(drift)} comparable={n} "
+              f"incomparable={len(incomparable)} burst={a.burst} verdict={ver}")
+        return 0
 
     man = {}
     for f in Path(a.manifest).glob("breadth_*.json"):
