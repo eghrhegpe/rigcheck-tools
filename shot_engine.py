@@ -172,6 +172,34 @@ def main() -> int:
     }
     (outdir / f"{spec['name']}_meta.json").write_text(
         json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
+
+    # 与 legacy 共用 canonical sidecar：没有它，spec 路由在 run.py 里会被判 SIDECAR_MISS，
+    # baseline/view_signature 也无从谈起。pose_hash 无骨架时允许为空，不冒充 REST。
+    try:
+        import pose_hash as _ph
+        pose_info = _ph.pose_hash()
+    except BaseException as e:
+        pose_info = {"pose_hash": None, "error": str(e)}
+    front = _AXIS.get(str(spec.get("front_axis", "-Y")).upper(), (0, -1, 0))
+    sidecar = {
+        "pose_hash": pose_info.get("pose_hash"),
+        "pose_error": pose_info.get("error"),
+        "blender_version": bpy.app.version_string,
+        "engine": scene.render.engine,
+        "resolution": [int(scene.render.resolution_x), int(scene.render.resolution_y)],
+        "seed": 0,
+        "frame": int(scene.frame_current),
+        "pose_mode": "as-saved",
+        "front_dir": [float(x) for x in front],
+        "front_source": f"spec({spec.get('name')}:{spec.get('front_axis')})",
+        "manual_override": False,
+        "film_transparent": bool(scene.render.film_transparent),
+        "cams": cams,
+        "source": spec.get("source"),
+    }
+    (outdir / "pose_sidecar.json").write_text(
+        json.dumps(sidecar, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"POSE_SIDECAR {outdir / 'pose_sidecar.json'}")
     print(f"SHOT_OK {outdir} views={views} {meta['elapsed_s']}s")
     return 0
 
