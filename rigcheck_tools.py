@@ -202,6 +202,11 @@ TOOLS = {
         "file": "part_peek.py", "runner": "python", "digest": ("可疑件", "v="),
         "doc": "docs/751", "what": "OBJ/GLB 逐件结构：件数/材质/岛/UV（技能包 s3 检查在直调）",
     },
+    "mesh_sweep": {
+        "file": "mesh_sweep.py", "runner": "blender_file", "digest": ("SWEEP cells", "seconds="),
+        "entry": None,
+        "purpose": "全骨×角度×件大扫描：1080 格分布特征（p99.9/尖刺/位移）+ 自动疑点清单",
+    },
     "mesh_stats": {
         "file": "mesh_stats.py", "runner": "blender_file", "digest": ("STAT DEF", "p99="),
         "entry": None,
