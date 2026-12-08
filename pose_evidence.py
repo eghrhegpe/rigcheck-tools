@@ -81,6 +81,7 @@ if only:
             m.hide_render = True
 
 for tag, pos in (("front", (ctr[0] + 3 * size, ctr[1], ctr[2])),
+                 ("back", (ctr[0] - 3 * size, ctr[1], ctr[2])),
                  ("q", (ctr[0] + 2.2 * size, ctr[1] + 2.2 * size, ctr[2] + .55 * size))):
     if tag not in views: continue
     cam.location = pos
