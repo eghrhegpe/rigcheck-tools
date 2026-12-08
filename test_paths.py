@@ -4,7 +4,8 @@ import paths
 
 def test_roots():
     assert paths.asset_root("a").name == "a"
-    assert paths.fixture_root("b").parts[-2:] == ("fixtures", "shots") or "fixtures" in paths.fixture_root("b").parts
+    parts = paths.fixture_root("b").parts
+    assert "fixtures" in parts and "shots" in parts
     assert paths.analysis_root("c").name == "c"
     assert paths.legacy_root("d").name == "d"
     assert paths.vrt_fixture_root("e").name == "e"
