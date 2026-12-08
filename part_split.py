@@ -397,6 +397,34 @@ def split_body(body, arm, *, quiet=False, geometric=False):
         shells.append((comp, gidx, polys, c, bone, zl, zh, zone_g))
     head_cloud = np.vstack(head_chunks) if head_chunks else None
 
+    if geo:
+        # 垂饰归属：先用裙壳量 bbox，再把落在盒里的臂/手细长壳改判给裙（单层壳补救）
+        cloth = [sh[3] for sh in shells if sh[7] == "cloth_long"]
+        if cloth:
+            lo = np.min(np.array([c.min(0) for c in cloth]), axis=0)
+            hi = np.max(np.array([c.max(0) for c in cloth]), axis=0)
+            box = tuple(float(v) for v in lo) + tuple(float(v) for v in hi)
+            box = (box[0], box[3], box[1], box[4], box[2], box[5])
+            fixed = 0
+            for i, sh in enumerate(shells):
+                zone = sh[7]
+                if zone in ("arm", "hand"):
+                    pts = sh[3]
+                    cz = float(pts[:, 2].mean())
+                    span = (sh[6] - sh[5]) / max(1e-9, height)
+                    top = pts[pts[:, 2] >= pts[:, 2].max() - 0.05 * max(1e-9, sh[6] - sh[5])]
+                    rz = float(top[:, 2].mean() - z0) / max(1e-9, height)
+                    rx = float(top[:, 0].mean()) / max(1e-9, height)
+                    nz = ornament_target(zone, (float(pts[:, 0].mean()),
+                                                float(pts[:, 1].mean()), cz), span, box)
+                    if waist_attachment(rz, rx, span):
+                        nz = "cloth_long"
+                    if nz != zone:
+                        shells[i] = sh[:7] + (nz,)
+                        fixed += 1
+            if fixed and not quiet:
+                print(f"ORNAMENT 臂/手 → 裙：{fixed} 壳（重心进裙 bbox 或悬挂根在腰线）")
+
     made, used = [], {}
     for comp, gidx, polys, c, bone, zl, zh, zone_g in shells:
         loc = {int(g): i for i, g in enumerate(gidx)}
@@ -473,6 +501,43 @@ def merge_key(m) -> str:
     if zone in ("arm", "hand", "leg", "foot", "hair_long"):
         return f"{zone}_{m['side']}"
     return zone
+
+
+def waist_attachment(root_z_rel: float, root_x_rel: float, span_rel: float,
+                     band=(0.42, 0.62), max_x: float = 0.22) -> bool:
+    """悬挂点在腰带的细长壳 → 归布件。
+
+    比「重心落进裙包围盒」更贴语义：看**最高处（悬挂点）**挂在哪，而不是重心在哪。
+    腰侧垂带/前襟绦子的最高点都在腰线带（0.42–0.62 身高）且离中线不远；
+    真正的手在髋高但 |x|≈0.29（card1 实测）→ 被 max_x 挡掉；袖子根在肩 0.8 → 挡掉。
+    只处理有竖向跨度的壳（垂饰才长），碎块不动。
+    """
+    return (band[0] <= root_z_rel <= band[1] and abs(root_x_rel) <= max_x
+            and span_rel >= 0.10)
+
+
+def ornament_target(zone: str, center, span_rel: float, box, margin_rel: float = 0.03) -> str:
+    """细长垂饰的归属修正（纯函数）：臂/手件若重心落在裙件包围盒里，改判给裙。
+
+    为什么（card1 H3.5 实测）：巫女服是**单层壳**，腰侧垂带/穗子悬在裙面外侧、
+    位置更靠近手，按 r90/高度带会被判成 hand 或 arm；权重一旦跟着手走，抬臂 35°
+    穗子就横着飞过裙面（染色图里那几条粉/白条）。它们物理上属于腰带/裙装，
+    抬腿转身都该跟裙走。判据只用「重心落进裙 bbox + 有一定竖向跨度」，不做碰撞。
+    """
+    if zone not in ("arm", "hand"):
+        return zone
+    if span_rel < 0.10:          # 太短的不算垂饰（袖口碎块、袖箍）
+        return zone
+    if not box:
+        return zone
+    x0, x1, y0, y1, z0, z1 = box
+    m = margin_rel
+    cx, cy, cz = center
+    if (x0 - m) <= cx <= (x1 + m) and (y0 - m) <= cy <= (y1 + m) and (z0 - m) <= cz <= (z1 + m):
+        return "cloth_long"
+    return zone
+
+
 
 
 def merge_zones(made, quiet=False, cap_verts=0):

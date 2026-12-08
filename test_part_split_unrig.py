@@ -69,6 +69,28 @@ class GeoZoneTest(unittest.TestCase):
     def test_feet_not_swallowed_by_skirt_rule(self):
         self.assertEqual(p.geo_zone(0.00, 0.05, 0.06, r90_rel=0.15), "foot")
 
+    def test_waist_root_absorbs_tassel(self):
+        self.assertTrue(p.waist_attachment(0.52, 0.12, 0.22))
+
+    def test_shoulder_root_stays_arm(self):
+        self.assertFalse(p.waist_attachment(0.80, 0.18, 0.30))
+
+    def test_hand_at_hip_off_axis_stays(self):
+        self.assertFalse(p.waist_attachment(0.46, 0.29, 0.16))
+
+    def test_ornament_inside_skirt_box(self):
+        box = (0.0, 0.20, -0.10, 0.10, 0.10, 0.52)
+        self.assertEqual(p.ornament_target("hand", (0.10, 0.0, 0.40), 0.20, box),
+                         "cloth_long")
+
+    def test_sleeve_outside_skirt_box_stays_arm(self):
+        box = (0.0, 0.20, -0.10, 0.10, 0.10, 0.52)
+        self.assertEqual(p.ornament_target("arm", (0.28, 0.0, 0.62), 0.30, box), "arm")
+
+    def test_short_fragment_stays(self):
+        box = (0.0, 0.20, -0.10, 0.10, 0.10, 0.52)
+        self.assertEqual(p.ornament_target("hand", (0.10, 0.0, 0.40), 0.05, box), "hand")
+
     def test_never_empty_or_other(self):
         for args in [(0.0, 0.03, 0.0), (0.2, 0.3, -0.02), (0.9, 0.95, 0.0)]:
             z = p.geo_zone(*args)

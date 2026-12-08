@@ -490,14 +490,78 @@ def cmd_morph(a) -> int:
     return 1 if nf else 0
 
 
+def _unpack_meshopt(path: Path) -> Path:
+    """把 meshopt 压缩的 glb 归一化成 `<stem>_plain.glb`（调 glb_unpack.py）。"""
+    import subprocess
+    import blender_path
+    dst = path.with_name(path.stem + "_plain.glb")
+    if dst.exists() and dst.stat().st_mtime >= path.stat().st_mtime:
+        return dst
+    exe = blender_path.try_find()
+    if not exe:
+        raise RuntimeError("找不到 Blender，无法解 meshopt；请设 RIGCHECK_BLENDER")
+    script = Path(__file__).resolve().parent / "glb_unpack.py"
+    r = subprocess.run([str(exe), "-b", "--python", str(script), "--",
+                        "--in", str(path), "--out", str(dst)],
+                       capture_output=True, text=True)
+    if r.returncode != 0 or not dst.exists():
+        raise RuntimeError(f"glb_unpack 失败：{(r.stdout + r.stderr)[-400:]}")
+    print(f"UNPACK {path.name} → {dst.name}（meshopt 已解码，后续探针读这个）")
+    return dst
+
+
+def cmd_unpack(a) -> int:
+    """meshopt/draco 压缩 glb → 纯字节可读 glb（下游渲染器兼容 + 探针可读）。"""
+    path = Path(a.path)
+    if not path.is_file() or path.suffix.lower() != ".glb":
+        print(f"用法错误：unpack 只接受存在的单个 .glb，收到 {path}", file=sys.stderr)
+        return 2
+    import glbchunk
+    js, _ = None, None
+    try:
+        js, _ = glbchunk.load(path)
+    except glbchunk.MeshoptCompressed:
+        pass
+    if js is not None:
+        print(f"NOOP {path.name} 本来就是无压缩 glb（{path.stat().st_size} B）")
+        return 0
+    dst = Path(a.out) if a.out else path.with_name(path.stem + "_plain.glb")
+    try:
+        import subprocess
+        import blender_path
+        exe = blender_path.try_find()
+        if not exe:
+            print("× 找不到 Blender（设 RIGCHECK_BLENDER 后再试）", file=sys.stderr)
+            return 2
+        script = Path(__file__).resolve().parent / "glb_unpack.py"
+        r = subprocess.run([str(exe), "-b", "--python", str(script), "--",
+                            "--in", str(path), "--out", str(dst)],
+                           capture_output=True, text=True)
+        if r.returncode != 0 or not dst.exists():
+            print(f"× glb_unpack 失败：{(r.stdout + r.stderr)[-400:]}", file=sys.stderr)
+            return 1
+    except Exception as e:  # noqa: BLE001
+        print(f"× {e}", file=sys.stderr)
+        return 2
+    print(f"UNPACK OK {dst} ({dst.stat().st_size} B)")
+    return 0
+
+
 def cmd_eyeprobe(a) -> int:
     """眼部 UV 岛准入探针：眼睛是独立件/独立岛，还是画在脸贴图上的像素（docs/778）。"""
     import eye_island_probe as eip
+    import glbchunk
+    from glbchunk import MeshoptCompressed as glbchunk_meshopt
     path = Path(a.path)
     if not path.is_file() or path.suffix.lower() != ".glb":
         print(f"用法错误：eyeprobe 只接受存在的单个 .glb，收到 {path}", file=sys.stderr)
         return 2
-    r = eip.probe(path)
+    try:
+        r = eip.probe(path)
+    except glbchunk_meshopt as e:
+        print(f"! {e}")
+        path = _unpack_meshopt(path)
+        r = eip.probe(path)
     if a.out:
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)
         Path(a.out).write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -4448,6 +4512,12 @@ def main(argv=None) -> int:
     ep.add_argument("--out", help="机读读数落盘路径（可选）")
     ep.add_argument("--strict", action="store_true", help="EYE_PAINTED_NO_ISLAND 时退出码 2（默认只报告）")
     ep.set_defaults(func=cmd_eyeprobe)
+
+    up = sub.add_parser("unpack", help="meshopt/draco 压缩 glb → 纯字节可读 glb（下游渲染器与探针前置）",
+                        parents=[common])
+    up.add_argument("path", nargs="?", default=".", help="单个 .glb 文件")
+    up.add_argument("--out", default=None, help="输出路径（默认 <stem>_plain.glb）")
+    up.set_defaults(func=cmd_unpack)
 
     import spring_probe as _spring
     sp = sub.add_parser("spring", help="VRM SpringBone 探针：链节参数解析 + node 无头垂落/超调测量（docs/1114）",

@@ -74,6 +74,30 @@ def _split_chunks(data: bytes):
     return js, binc
 
 
+class MeshoptCompressed(ValueError):
+    """bufferView 级 meshopt 压缩：字节层读不到真数据，必须先归一化。
+
+    为什么单独一个异常：`struct.unpack_from` 在压缩视图上只会抛 `struct.error`
+    （"unpack requires a buffer of 12 bytes"），现场看不出是压缩，容易误判成文件坏。
+    Tripo H3.5 的 glb 正是这种（card1 4/5 个 bufferView 压缩）。
+    解法是 `_rigcheck/glb_unpack.py`（Blender import→export 无压缩 glb）或
+    `run.py unpack`，不是在这里硬解。
+    """
+
+
+def compressed_views(js) -> list:
+    return [i for i, bv in enumerate(js.get("bufferViews", []))
+            if "EXT_meshopt_compression" in bv.get("extensions", {})]
+
+
+def _refuse_compressed(js, path):
+    views = compressed_views(js)
+    if views:
+        raise MeshoptCompressed(
+            f"{path} 有 {len(views)}/{len(js.get('bufferViews', []))} 个 bufferView 用 "
+            f"EXT_meshopt_compression；先跑 `run.py unpack`（或 blender --python glb_unpack.py）")
+
+
 def load(path):
     """宽松读：返回 (json_doc, bin_bytes)。只校验 magic，不校验长度与 version。"""
     raw = Path(path).read_bytes()
@@ -85,6 +109,7 @@ def load(path):
     js, binc = _split_chunks(raw)
     if js is None:
         raise ValueError("no JSON chunk")
+    _refuse_compressed(js, path)
     return js, binc
 
 
@@ -104,6 +129,7 @@ def parse_strict(path):
     js, binc = _split_chunks(raw[:length])
     if js is None:
         raise ValueError("no JSON chunk")
+    _refuse_compressed(js, path)
     return js, binc, len(raw)
 
 

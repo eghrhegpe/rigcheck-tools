@@ -202,6 +202,16 @@ TOOLS = {
         "file": "part_peek.py", "runner": "python", "digest": ("可疑件", "v="),
         "doc": "docs/751", "what": "OBJ/GLB 逐件结构：件数/材质/岛/UV（技能包 s3 检查在直调）",
     },
+    "glb_unpack": {
+        "file": "glb_unpack.py", "runner": "blender_file", "digest": ("UNPACK OK", "bytes="),
+        "entry": "unpack",
+        "purpose": "meshopt/draco 压缩 glb → 纯字节 glb（下游渲染器兼容；Blender 内置解码器，零新依赖）",
+    },
+    "gap_offset": {
+        "file": "gap_offset.py", "runner": "blender_file", "digest": ("GAP ", "moved="),
+        "entry": None,
+        "purpose": "单层壳安全间隙：布件径向外推 3mm、腿内缩 1.5mm（不引入碰撞/解算）",
+    },
     "geo_rig": {
         "file": "geo_rig.py", "runner": "blender_file", "digest": ("GEO_RIG", "→"),
         "entry": None,
