@@ -209,7 +209,7 @@ def compare_dirs(baseline: Path, current: Path, view: str = "front", floor: int 
 
 def selfcheck() -> int:
     import paths
-    base = paths.asset_root("pose_std_base")
+    base = paths.fixture_root("pose_std_base")
     m = compare_dirs(base, base, "front")
     assert m["max_edge_dev_px"] == 0 and m["verdict"] == "PASS", m
     print("selfcheck ok", json.dumps(m, ensure_ascii=False))

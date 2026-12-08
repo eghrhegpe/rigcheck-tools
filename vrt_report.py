@@ -226,7 +226,7 @@ def make_panel(baseline: Path, current: Path, out: Path, view: str = "front") ->
 
 
 def selfcheck() -> int:
-    base = paths.asset_root("pose_std_base")
+    base = paths.fixture_root("pose_std_base")
     m = measure(base, base, "front")
     assert m["max_edge_dev_px"] == 0 and m["verdict"] == "PASS", m
     print("selfcheck ok", json.dumps(m, ensure_ascii=False))

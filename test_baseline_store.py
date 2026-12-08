@@ -29,7 +29,7 @@ def test_env_hash_deterministic():
 
 
 def test_record_and_get():
-    shots = paths.asset_root("pose_std_left1024")
+    shots = paths.fixture_root("pose_std_left1024")
     with tempfile.TemporaryDirectory() as td:
         store = Path(td) / "baseline_edges.json"
         res = B.record_views(store, "pose_std_base", shots, "envX", "poseY",
@@ -48,7 +48,7 @@ def test_record_and_get():
 
 
 def test_duplicate_requires_force():
-    shots = paths.asset_root("pose_std_left1024")
+    shots = paths.fixture_root("pose_std_left1024")
     with tempfile.TemporaryDirectory() as td:
         store = Path(td) / "b.json"
         B.record_views(store, "a", shots, "e", "p", "u", ["front"], note="initial")
