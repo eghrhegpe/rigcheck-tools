@@ -22,7 +22,7 @@ def test_run_ignores_below_floor():
 
 
 def test_self_compare_is_pass_and_zero():
-    base = Path("reports/visual_proof/pose_std_base")
+    base = Path("reports/shots/pose_std_base")
     m = measure(base, base, "front")
     assert m["max_edge_dev_px"] == 0
     assert m["verdict"] == "PASS"
@@ -30,7 +30,7 @@ def test_self_compare_is_pass_and_zero():
 
 def test_contact_and_palette_panels():
     import tempfile
-    shots = Path("reports/visual_proof/pose_std_left1024")
+    shots = Path("reports/shots/pose_std_left1024")
     with tempfile.TemporaryDirectory() as td:
         assert make_contact_sheet(shots, Path(td), []).exists()
         assert make_palette_panel(shots, Path(td), []).exists()
