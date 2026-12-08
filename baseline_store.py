@@ -111,7 +111,7 @@ def edges_from_json(left, right) -> tuple[np.ndarray, np.ndarray]:
 
 
 def record_views(store_path, asset: str, shots: Path, env: str, pose: str,
-                 approved_by: str, views: list[str], floor: int = 2, force: bool = False) -> dict:
+                 approved_by: str, views: list[str], floor: int | None = None, force: bool = False) -> dict:
     paths, _, _ = V.resolve_views(Path(shots))
     doc = load_store(store_path)
     a = doc["assets"].setdefault(asset, {})
@@ -123,11 +123,13 @@ def record_views(store_path, asset: str, shots: Path, env: str, pose: str,
         mask = V.load_mask(paths[view])
         left, right = E.row_edges(mask)
         h = int(mask.shape[0])
+        f = E.floor_for(h) if floor is None else int(floor)
         entry = {
             "env_hash": env, "pose_hash": pose, "height": h,
             "left_edges": edges_to_json(left, right)[0],
             "right_edges": edges_to_json(left, right)[1],
-            "floor": int(floor), "run_min": max(3, h // 256),
+            "band_fg": E.band_fg(mask),
+            "floor": f, "run_min": max(3, h // 256),
             "approved_by": approved_by,
             "approved_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
@@ -147,7 +149,8 @@ def get_entry(store: dict, asset: str, view: str, env: str) -> dict | None:
 
 def compare_entry(entry: dict, mask: np.ndarray) -> dict:
     left, right = edges_from_json(entry["left_edges"], entry["right_edges"])
-    return E.compare_arrays(left, right, mask, int(entry.get("floor", 2)))
+    return E.compare_arrays(left, right, mask, int(entry.get("floor") or E.floor_for(mask.shape[0])),
+                            band_fg_base=entry.get("band_fg"))
 
 
 def main() -> int:
@@ -161,7 +164,7 @@ def main() -> int:
     r.add_argument("--pose-hash", required=True)
     r.add_argument("--approved-by", required=True)
     r.add_argument("--views", default="front,back,right")
-    r.add_argument("--floor", type=int, default=2)
+    r.add_argument("--floor", type=int, default=None)
     r.add_argument("--force", action="store_true")
     e = sub.add_parser("env")
     e.add_argument("--engine", default="EEVEE")

@@ -1,6 +1,6 @@
 """edge_diff 单测：横向/纵向平移、局部缩窄、单行尖峰。"""
 import numpy as np
-from edge_diff import compare_masks, row_edges, aggregate_views
+from edge_diff import compare_masks, row_edges, aggregate_views, floor_for, band_fg
 
 
 def _rect(h=200, w=200, y0=50, y1=150, x0=60, x1=140):
@@ -55,6 +55,23 @@ def test_single_row_spike_does_not_fail():
     assert m["verdict"] == "PASS"
 
 
+def test_floor_scales_with_height():
+    assert floor_for(1024) == 2
+    assert floor_for(2048) == 4
+    assert floor_for(4096) == 8
+    assert floor_for(200) == 2
+
+
+def test_band_area_catches_internal_hole():
+    a = _rect()
+    b = a.copy()
+    b[95:105, 80:120] = False   # 内部洞：左右外沿不变
+    m = compare_masks(a, b)
+    assert m["max_edge_dev_px"] == 0
+    assert m["band_fg_delta_max_frac"] > 0.03
+    assert m["band_fg_delta_bands"]
+
+
 def _v(verdict, shrink=0.0, shift=False):
     return {"verdict": verdict, "shrink_area_frac": shrink, "shift_over_floor": shift}
 
@@ -75,4 +92,6 @@ if __name__ == "__main__":
     test_local_narrowing_fails()
     test_single_row_spike_does_not_fail()
     test_aggregate_rules()
-    print("test_edge_diff 6/6 ok")
+    test_floor_scales_with_height()
+    test_band_area_catches_internal_hole()
+    print("test_edge_diff 8/8 ok")

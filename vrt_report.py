@@ -45,7 +45,7 @@ def measure(baseline: Path, current: Path, view: str = "front") -> dict:
         raise SystemExit(f"view {view} 不在 {baseline} / {current} 中")
     mb = V.load_mask(b[view])
     mc = V.load_mask(c[view])
-    m = E.compare_masks(mb, mc, FLOOR_PX)
+    m = E.compare_masks(mb, mc, None)
     m.update({"view": view, "baseline": str(baseline), "current": str(current)})
     return m
 
@@ -81,12 +81,12 @@ def make_panel(baseline: Path, current: Path, out: Path, view: str = "front") ->
         f"verdict     {metrics['verdict']}",
         f"max edge    {metrics['max_edge_dev_px']} px",
         f"p95 edge    {metrics['p95_edge_dev_px']} px",
-        f"run > {FLOOR_PX}px   {metrics['max_run_over_floor']} rows (need >= {metrics['run_min']})",
+        f"run > {metrics['floor_px']}px   {metrics['max_run_over_floor']} rows (need >= {metrics['run_min']})",
         f"shrink      {metrics['shrink_area_frac'] * 100:.2f}% of fg",
         f"shift       {metrics['centroid_shift_px']} px",
         "",
         "rule: |x_left/right current - baseline| per row;",
-        f"FAIL on run >= {metrics['run_min']} rows or shift > {FLOOR_PX}px.",
+        f"FAIL on run >= {metrics['run_min']} rows or shift > {metrics['floor_px']}px.",
     ]
     ax[1, 1].text(0.02, 0.95, "\n".join(lines), va="top", fontsize=13, family="monospace",
                   color=color if metrics["verdict"] == "FAIL" else "black")

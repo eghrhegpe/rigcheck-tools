@@ -21,7 +21,19 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import view_selfcheck as V  # noqa: E402
 
-FLOOR_PX = 2
+FLOOR_PX = 2  # 兼容旧调用；新代码用 floor_for(H) 自适应
+
+
+def floor_for(height: int) -> int:
+    """地板随分辨率缩放：1024→2、2048→4、4K→8。"""
+    return max(2, int(round(height / 512.0)))
+
+
+def band_fg(mask: np.ndarray, band_rows: int = 16) -> list[int]:
+    """固定高度分带前景像素数；用于抓外沿不变的内洞/间隙。"""
+    m = np.asarray(mask, bool)
+    h = m.shape[0]
+    return [int(m[y:y + band_rows].sum()) for y in range(0, h, band_rows)]
 
 
 def row_edges(mask: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -63,25 +75,32 @@ def longest_run(dev: np.ndarray, floor: int) -> int:
 
 
 def compare_arrays(left_b: np.ndarray, right_b: np.ndarray, mask_c: np.ndarray,
-                   floor: int = FLOOR_PX) -> dict:
+                   floor: int | None = None, band_fg_base: list | None = None) -> dict:
     """用已存基线左右边缘数组 vs 当前 mask；高度必须一致。"""
     if len(left_b) != mask_c.shape[0]:
         raise SystemExit(f"基线行数 {len(left_b)} != 当前 {mask_c.shape[0]}，请重建基线")
     left_c, right_c = row_edges(mask_c)
-    return _compare_core(left_b, right_b, left_c, right_c, int(mask_c.shape[0]), floor,
-                         fg_ref=float(np.asarray(mask_c, bool).sum()))
+    h = int(mask_c.shape[0])
+    f = floor_for(h) if floor is None else int(floor)
+    return _compare_core(left_b, right_b, left_c, right_c, h, f,
+                         fg_ref=float(np.asarray(mask_c, bool).sum()),
+                         mask_c=mask_c, band_fg_base=band_fg_base)
 
 
-def compare_masks(mask_b: np.ndarray, mask_c: np.ndarray, floor: int = FLOOR_PX) -> dict:
+def compare_masks(mask_b: np.ndarray, mask_c: np.ndarray, floor: int | None = None) -> dict:
     if mask_b.shape != mask_c.shape:
         raise SystemExit(f"画布不一致 {mask_b.shape} vs {mask_c.shape}，请重建基线")
     left_b, right_b = row_edges(mask_b)
     left_c, right_c = row_edges(mask_c)
-    return _compare_core(left_b, right_b, left_c, right_c, int(mask_b.shape[0]), floor,
-                         fg_ref=float(np.asarray(mask_b, bool).sum()))
+    h = int(mask_b.shape[0])
+    f = floor_for(h) if floor is None else int(floor)
+    return _compare_core(left_b, right_b, left_c, right_c, h, f,
+                         fg_ref=float(np.asarray(mask_b, bool).sum()),
+                         mask_b=mask_b, mask_c=mask_c)
 
 
-def _compare_core(left_b, right_b, left_c, right_c, h: int, floor: int, fg_ref: float) -> dict:
+def _compare_core(left_b, right_b, left_c, right_c, h: int, floor: int, fg_ref: float,
+                  mask_b=None, mask_c=None, band_fg_base=None) -> dict:
     if len(left_b) != len(left_c):
         raise SystemExit(f"基线行数 {len(left_b)} != 当前 {len(left_c)}，请重建基线")
     run_min = max(3, h // 256)
@@ -102,7 +121,28 @@ def _compare_core(left_b, right_b, left_c, right_c, h: int, floor: int, fg_ref: 
     run = longest_run(dev, floor)
     dx, dy = _centroid_from_rows(left_b, right_b, left_c, right_c)
     shift_over = max(abs(dx), abs(dy)) > floor
-    fg = fg_ref or 1.0
+    fg = float(np.nansum(w_b)) or (fg_ref or 1.0)
+    band_vals = None
+    if band_fg_base is not None and mask_c is not None:
+        bfg = np.array([float(x) for x in band_fg_base], dtype=float)
+        cfg = np.array([float(x) for x in band_fg(mask_c)], dtype=float)
+        if len(bfg) == len(cfg) and len(bfg):
+            rel = np.abs(cfg - bfg) / np.maximum(bfg, 50.0)
+            band_vals = {
+                "band_fg_delta_max_frac": round(float(rel.max()), 4),
+                "band_fg_delta_bands": [int(i) for i in np.where(rel > 0.03)[0]],
+                "band_rows": 16,
+            }
+    elif mask_b is not None and mask_c is not None:
+        bfg = np.array(band_fg(mask_b), dtype=float)
+        cfg = np.array(band_fg(mask_c), dtype=float)
+        if len(bfg) == len(cfg) and len(bfg):
+            rel = np.abs(cfg - bfg) / np.maximum(bfg, 50.0)
+            band_vals = {
+                "band_fg_delta_max_frac": round(float(rel.max()), 4),
+                "band_fg_delta_bands": [int(i) for i in np.where(rel > 0.03)[0]],
+                "band_rows": 16,
+            }
     return {
         "height": int(h),
         "floor_px": int(floor),
@@ -117,6 +157,7 @@ def _compare_core(left_b, right_b, left_c, right_c, h: int, floor: int, fg_ref: 
         "expand_area_frac": round(expand / fg, 4),
         "centroid_shift_px": [round(dx, 2), round(dy, 2)],
         "shift_over_floor": bool(shift_over),
+        **(band_vals or {}),
         "verdict": "FAIL" if (run >= run_min or shift_over) else "PASS",
     }
 

@@ -240,7 +240,8 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
                     def _arr(v):
                         return np.array([np.nan if x is None else float(x) for x in v], dtype=float)
                     m = _E.compare_arrays(_arr(ent["left_edges"]), _arr(ent["right_edges"]),
-                                          names[view], int(ent.get("floor", 2)))
+                                          names[view], int(ent.get("floor") or _E.floor_for(names[view].shape[0])),
+                                          band_fg_base=ent.get("band_fg"))
                     edge_detail[view] = m
             worst = max(edge_detail.values(), key=lambda x: (x["max_run_over_floor"], x["max_edge_dev_px"]), default=None)
             agg = None
@@ -262,6 +263,7 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
                 edge_max_run=(worst or {}).get("max_run_over_floor"),
                 edge_shrink_frac=(worst or {}).get("shrink_area_frac"),
                 edge_centroid_shift=(worst or {}).get("centroid_shift_px"),
+                edge_band_delta_max=max((v.get("band_fg_delta_max_frac") or 0.0) for v in edge_detail.values()) if edge_detail else None,
                 edge_verdict=(agg or {}).get("verdict"),
                 edge_reason=(agg or {}).get("reason"),
                 edge_flagged_views=(agg or {}).get("flagged_views"),
