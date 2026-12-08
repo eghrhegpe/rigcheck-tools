@@ -87,6 +87,21 @@ def cmd_list(a) -> int:
     return 0
 
 
+def resolve_outdir(outdir) -> str:
+    """相对 outdir 一律按**仓库根**解析——与 shot_engine.py 的口径一致（它也是 parent.parent）。
+
+    为什么必须单源：引擎把 `reports/x` 落到仓库根，而 run.py 的自检/清单按 cwd（_rigcheck）
+    写 → 同一逻辑路径裂成两个物理目录，图在一处、selfcheck 在另一处，count_views 还数 0。
+    这是 source_key 的目录版本：计数与产物必须落在同一个 `realpath` 上。
+    """
+    if not outdir:
+        return ""
+    p = Path(outdir)
+    if not p.is_absolute():
+        p = HERE.parent / p
+    return str(p.resolve())
+
+
 def spec_argv(s, outdir="", size=0, only="") -> list:
     """把一条 spec 落成 runtime json 并组出**完整命令**（cmd_render 与 run.py 共用）。
 
@@ -104,7 +119,7 @@ def spec_argv(s, outdir="", size=0, only="") -> list:
     if size:
         argv += ["--size", str(size)]
     if outdir:
-        argv += ["--outdir", str(outdir)]
+        argv += ["--outdir", resolve_outdir(outdir)]
     if only:
         argv += ["--only", only]
     return argv
@@ -250,14 +265,18 @@ def expected_views(source: str) -> list:
 def count_views(outdir: str, views) -> int:
     """outdir 里实际产出的方向数：按 `*_<view>.png` 统计，缺一个就少一个。
 
+    路径先按仓库根归一（resolve_outdir），否则相对 outdir 会数到空目录 → covered 永远 0。
+    
+
     为什么不能用 returncode：引擎返回 0 不代表四个方向都写出来了（某向超时被吞、
     相机参数异常静默跳过都可能是 0）。这是「命令跑完了」和「这活被完整接管」的差别，
     和当初 covering() 只回答「有没有 spec」是同一类错误。
     """
-    if not outdir or not Path(outdir).exists():
+    d = Path(resolve_outdir(outdir) or "")
+    if not d.exists():
         return 0
-    hits = {p.name for p in Path(outdir).glob("*.png")}
-    return sum(1 for v in views if any(n.endswith(f"_{v}.png") for n in hits))
+    names = {p.name for p in d.glob("*.png")}
+    return sum(1 for v in views if any(n.endswith(f"_{v}.png") for n in names))
 
 
 def record_hit(source: str, mode: str = "", outdir: str = "", tag: str = "",
@@ -340,10 +359,13 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
         tag = r.get("tag") or "-"
         e = by.setdefault(tag, {"runs": 0, "covered": 0, "bare": 0, "full": 0,
                                 "grid_unknown": 0, "legacy": 0, "unmarked": 0,
-                                "partial": 0, "partial_min": None,
+                                "partial": 0, "partial_min": None, "rolled_back": 0,
                                 "spec_hit_runs": 0, "spec_hit_assets": set(),
                                 "per_asset": {}, "per_asset_full": {},
                                 "first": None, "last": None})
+        if r.get("rolled_back") is True:       # 回滚边界内的行：保留证据但不参与任何计数
+            e["rolled_back"] = e.get("rolled_back", 0) + 1
+            continue
         e["runs"] += 1
         src0 = str(r.get("source_key") or r.get("source", ""))
         if r.get("spec_hit") is True:          # 覆盖面：命中就算，与是否接管无关
@@ -415,6 +437,8 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
         if hit_assets > covered_assets:
             reasons.append("spec 命中资产 %d / 接管资产 %d（差 %d：命中存在但未接管）"
                            % (hit_assets, covered_assets, hit_assets - covered_assets))
+        if e["rolled_back"]:
+            reasons.append("已回滚 %d 行（保留证据，不计 covered）" % e["rolled_back"])
         if e["legacy"]:
             reasons.append("legacy 执行 %d 行（有 spec 却仍走旧脚本，不算接管）" % e["legacy"])
         if e["unmarked"]:
@@ -429,6 +453,7 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
                     "spec_hit_runs": e["spec_hit_runs"],
                     "legacy": e["legacy"], "unmarked": e["unmarked"],
                     "partial": e["partial"], "partial_min": e["partial_min"],
+                    "rolled_back": e["rolled_back"],
                     "per_asset": e["per_asset"], "per_asset_full": e["per_asset_full"],
                     "span_days": None if span is None else round(span, 1),
                     "span_status": span_status,

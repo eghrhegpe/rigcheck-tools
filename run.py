@@ -583,6 +583,8 @@ def cmd_bindchain(a) -> int:
     wr_args = ["--rebuild", "--k", "4", "--power", "4", "--out", str(w1)]
     if getattr(a, "roles", False):
         wr_args.insert(1, "--roles")      # 角色驱动白名单（ADR §十八）
+    if getattr(a, "manifest", ""):
+        wr_args += ["--manifest", str(a.manifest)]   # 件级宽窄清单（覆盖层，缺省回退窄基底）
     if not step("weight_rebind.py", src, w1, wr_args, "weights"):
         return 1
     if not step("skirt_rig.py", w1, w2,
@@ -1522,6 +1524,8 @@ def cmd_shots(a) -> int:
         _die("模式冲突：--fast（灰模）与 --cel（cel 预览）二选一")
     outdir = Path(a.outdir) if a.outdir else paths.asset_root(
         f"{p.stem}-cel" if mode == "cel" else p.stem)
+    import shot as _S0
+    outdir = Path(_S0.resolve_outdir(outdir)) if a.outdir else outdir   # 与引擎同口径（仓库根）
     outdir.mkdir(parents=True, exist_ok=True)
     flag = "--glb" if a.glb else ("--obj" if a.obj else "--blend")
     argv = [flag, str(p), "--outdir", str(outdir), "--size", str(a.size)]
@@ -4604,6 +4608,7 @@ def main(argv=None) -> int:
     bc.add_argument("src", nargs="?", default=".", help="拆件+间隙后的 .blend（*_geo_parts_gap.blend）")
     bc.add_argument("--out", default=None, help="最终 blend（默认 <stem>_chain.blend）")
     bc.add_argument("--follow", type=float, default=0.18, help="裙轻跟随（默认 0.18）")
+    bc.add_argument("--manifest", default="", help="breadth_manifest 目录/文件；给了就按件声明取窄/宽")
     bc.add_argument("--torso-radius", type=float, default=0.05,
                     help="torso 空间平滑半径（米，默认 0.05：步进扫描的膝点，见 ADR §十六）")
     bc.add_argument("--torso-iters", type=int, default=2, help="torso 平滑迭代（默认 2）")
