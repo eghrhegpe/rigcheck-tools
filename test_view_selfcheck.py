@@ -125,6 +125,14 @@ def main():
     rc = run(d5)
     ok("左右错位 rc=1", rc == 1, f"rc={rc}")
 
+    # ⑤b 头发天然不对称：全身 IoU 掉下 0.9，但身体仍镜像 → C3 应 pass
+    L = body(narrow=True); L[0:80, 150:190] = HAIR
+    R = body(narrow=True)
+    _c3 = [c for c in V.check({"left": V.load_mask(_tmp_png(d / "g_left.png", L)),
+                              "right": V.load_mask(_tmp_png(d / "g_right.png", R))})["checks"] if c["id"] == "C3"][0]
+    ok("C3 去头顶后不误伤单侧头发", _c3["level"] == "pass" and _c3["values"]["iou_full"] < 0.9,
+       str(_c3["values"]))
+
     # ⑥ 未测 ≠ pass：只给 front
     d6 = d / "one"; d6.mkdir()
     save(d6 / "f_front.png", body())
@@ -293,10 +301,11 @@ def main():
        str(c6c["values"]))
     ok("构成差 side=None（均值色未触发）", c6c["values"]["deltae_side"] is None, str(c6c["values"]))
 
-    # ⑳ C2 局部偏差记录项：max_px / max_row / frac / p95 都要在 values 里（不判级）
+    # ⑳ C2 旧 profile/corr 已退役，只留在 legacy_metrics（不判级、不进 core_digest）
     c2r = [c for c in rep["checks"] if c["id"] == "C2"][0]
     for k in ("profile_dev_max_px", "profile_dev_max_row", "profile_dev_frac", "profile_dev_p95_px"):
-        ok(f"C2 带 {k}", k in c2r["values"], str(c2r["values"]))
+        ok(f"C2 legacy 带 {k}", k in c2r["values"].get("legacy_metrics", {}), str(c2r["values"]))
+    ok("C2 顶层不再有 corr", "corr" not in c2r["values"], str(c2r["values"]))
     ok("C2 恒 pass（record-only）", c2r["level"] == "pass", c2r["level"])
 
     # C2 同帧边缘记录：基线一致 → 0/PASS；整体横移 5px → edge FAIL 但 C2 仍 pass

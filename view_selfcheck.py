@@ -49,7 +49,8 @@ from rigcheck_util import ensure_utf8_stdio
 # —— 阈值（2026-12-07 首版，按真图标定；改前先看 docs/1121 §三）——
 CAL_TOL_PX = 2          # 1024 图上 2px；大图按 0.2% 高度放宽（见 cal_tol）
 PROF_CORR_MIN = 0.90    # 真图 1.000
-MIRROR_IOU_MIN = 0.90   # 左右应互为镜像；只给一侧 = untested
+MIRROR_IOU_MIN = 0.90
+C3_HEAD_FRAC = 0.20   # C3 只比身体：头发/发饰天然左右不对称   # 左右应互为镜像；只给一侧 = untested
 COMP_MIN_FRAC = 0.002   # 连通块计数只算 ≥0.2% 前景像素的块（噪点不算碎片）
 DUP_IOU_MAX = 0.97      # 轮廓 IoU 上限（真图 front/back 0.866）
 DUP_MAD_MAX = 6.0       # 轮廓重合到 0.97 后，像素均差 ≤6 才算「同一张图」（0-255）
@@ -256,9 +257,9 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
                         f"；聚合 {agg['verdict']}（{agg['reason']}）")
             c2_level = "warn" if (agg or {}).get("verdict") in ("FAIL", "WARN") else "pass"
             add("C2", c2_level, msg, escalate=((agg or {}).get("verdict") == "FAIL"),
-                corr=round(r, 4), profile_dev_max_px=int(mx), profile_dev_max_row=imax,
-                profile_dev_frac=round(mx / mw, 4),
-                profile_dev_p95_px=round(float(np.percentile(dev, 95)), 2),
+                legacy_metrics={"corr": round(r, 4), "profile_dev_max_px": int(mx),
+                                "profile_dev_max_row": imax, "profile_dev_frac": round(mx / mw, 4),
+                                "profile_dev_p95_px": round(float(np.percentile(dev, 95)), 2)},
                 edge_record_only=True,
                 edge_views=len(edge_detail),
                 edge_max_px=(worst or {}).get("max_edge_dev_px"),
@@ -279,9 +280,19 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
     if "left" in names and "right" in names:
         l = names["left"]
         r = np.fliplr(names["right"])
-        iou = P.iou_geom(l, r)
+        iou_full = P.iou_geom(l, r)
+        ys = np.where(l.any(axis=1) | r.any(axis=1))[0]
+        if len(ys):
+            y0, y1 = int(ys.min()), int(ys.max())
+            head = int((y1 - y0 + 1) * C3_HEAD_FRAC)
+            iou_body = P.iou_geom(l[y0 + head:y1 + 1], r[y0 + head:y1 + 1])
+        else:
+            iou_body = iou_full
+        iou = iou_body if iou_body is not None else iou_full
         add("C3", _level(iou is not None and iou >= mirror_min),
-            f"left vs flip(right) IoU {iou:.3f}（下限 {mirror_min}）", iou=round(iou, 4))
+            f"left vs flip(right) 身体 IoU {iou:.3f}（下限 {mirror_min}；全身 {iou_full:.3f}，"
+            f"去头顶 {C3_HEAD_FRAC:.0%} 仅记录）",
+            iou=round(iou, 4), iou_full=round(iou_full, 4), head_frac_cropped=C3_HEAD_FRAC)
     else:
         add("C3", "na", "左右只给一侧：镜像判据不适用（不是缺检）", views=sorted(names))
 

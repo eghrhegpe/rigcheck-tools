@@ -73,13 +73,18 @@ def make_panel(baseline: Path, current: Path, out: Path, view: str = "front") ->
     ax[1, 0].imshow(heat); ax[1, 0].set_title("pixel diff heatmap (red = changed)")
     for a in (ax[0, 0], ax[0, 1], ax[1, 0]):
         a.axis("off")
+    # max_dev_row 水平线：人眼直接落到出问题的高度，不用在大图里找
+    row = int(metrics.get("max_dev_row", 0))
+    for a in (ax[0, 0], ax[0, 1], ax[1, 0]):
+        a.axhline(row, color="#ff00aa", lw=1.2, ls="--", alpha=0.9)
+        a.text(3, row - 4, f"row {row}", color="#ff00aa", fontsize=8)
 
     ax[1, 1].axis("off")
     color = "#b00020" if metrics["verdict"] == "FAIL" else "#0a7a32"
     lines = [
         f"view        {metrics['view']}",
         f"verdict     {metrics['verdict']}",
-        f"max edge    {metrics['max_edge_dev_px']} px",
+        f"max edge    {metrics['max_edge_dev_px']} px @ row {metrics.get('max_dev_row')} ({metrics.get('max_dev_side')})",
         f"p95 edge    {metrics['p95_edge_dev_px']} px",
         f"run > {metrics['floor_px']}px   {metrics['max_run_over_floor']} rows (need >= {metrics['run_min']})",
         f"shrink      {metrics['shrink_area_frac'] * 100:.2f}% of fg",

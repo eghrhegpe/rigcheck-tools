@@ -148,6 +148,9 @@ def _compare_core(left_b, right_b, left_c, right_c, h: int, floor: int, fg_ref: 
         "floor_px": int(floor),
         "run_min": int(run_min),
         "max_edge_dev_px": int(dev.max()),
+        "max_dev_row": int(np.argmax(dev)),
+        "max_dev_side": ("left" if np.abs(left_c - left_b)[np.argmax(dev)] >=
+                         np.abs(right_c - right_b)[np.argmax(dev)] else "right"),
         "p95_edge_dev_px": round(float(np.percentile(dev, 95)), 2),
         "frac_rows_over_floor": round(float((dev > floor).mean()), 4),
         "max_run_over_floor": int(run),

@@ -290,7 +290,7 @@ def _digest_norm(v):
 
 
 # 仅记录、不判级的 values 前缀：不计入 core_digest，避免「补读数」被误判成输入变化
-_RECORD_ONLY = {"C2": ("profile_dev_", "edge_", "corr")}
+_RECORD_ONLY = {"C2": ("profile_dev_", "edge_", "corr", "legacy_metrics")}
 
 
 def _core_values(c):
