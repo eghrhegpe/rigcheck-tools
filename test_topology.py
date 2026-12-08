@@ -1,4 +1,4 @@
-"""test_topology.py — 壳口径的负向对照（纯 stdlib，无需 Blender）。
+"""test_topology.py — 壳口径负向对照：共边=同壳、只共顶点=两壳；纯 stdlib，无需 Blender。
 
 锁两件事：
   face   共边=同壳；只共顶点=两壳
@@ -6,7 +6,7 @@
 """
 import os, sys, unittest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import topology
 
 
@@ -59,4 +59,5 @@ class TestShellDef(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main(verbosity=2)
+    r = unittest.main(exit=False, verbosity=2).result      # 显式给失败码，别让 selftest 零判别
+    sys.exit(0 if r.wasSuccessful() else 1)

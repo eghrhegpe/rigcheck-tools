@@ -35,4 +35,5 @@ class TestPreviewSheet(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main(verbosity=2)
+    r = unittest.main(exit=False, verbosity=2).result      # 显式给失败码，别让 selftest 零判别
+    sys.exit(0 if r.wasSuccessful() else 1)

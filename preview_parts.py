@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""preview_parts.py — 分件/拆除预览：按对象或按连通壳涂色，正交渲多视图。
+"""preview_parts.py — 分件/拆除预览：对象 / 壳 / 面集三模式 + 三视图原生拼图（--shell-def face|vertex）。
 
     blender -b x.blend --python-exit-code 2 -P _rigcheck/preview_parts.py -- \
         --outdir DIR --tag name [--views front,back,q34] [--res 700x900]
