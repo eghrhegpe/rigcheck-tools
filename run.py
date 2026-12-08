@@ -1429,7 +1429,20 @@ def cmd_shots(a) -> int:
     gate_rc = 0
     if r.returncode == 0 and mode != "cel":
         import view_selfcheck as VS
-        gate_rc, rep = VS.run_dir(outdir)
+        baseline_edges = None
+        bs = getattr(a, "baseline_store", None)
+        if bs:
+            if not getattr(a, "env_hash", None):
+                _die("--baseline-store 需要同时给 --env-hash（避免姿势/分辨率错配）")
+            import baseline_store as _B
+            asset = getattr(a, "asset_id", None) or outdir.name
+            doc = _B.load_store(bs)
+            baseline_edges = {v: _B.get_entry(doc, asset, v, a.env_hash)
+                              for v in VS.auto_views(outdir)}
+            baseline_edges = {k: v for k, v in baseline_edges.items() if v}
+            if not baseline_edges:
+                print(f"BASELINE_MISS asset={asset} env={a.env_hash}（不猜其他 env）")
+        gate_rc, rep = VS.run_dir(outdir, baseline_edges=baseline_edges)
         rep["overall"] = rep["verdict"].lower()
         rep["gate"] = "hard" if rep["n_fail"] else ("soft" if any(c["level"] == "warn" for c in rep["checks"]) else "pass")
         from datetime import datetime
@@ -1863,6 +1876,10 @@ def cmd_viewselfcheck(a) -> int:
         argv += ["--bg-tol", str(a.bg_tol)]
     if getattr(a, "palette_min", None) is not None:
         argv += ["--palette-min", str(a.palette_min)]
+    for k in ("baseline_store", "asset_id", "env_hash"):
+        v = getattr(a, k, None)
+        if v:
+            argv += ["--" + k.replace("_", "-"), str(v)]
     return V.main(argv)
 
 
@@ -4826,6 +4843,9 @@ def main(argv=None) -> int:
                     help="cel 额外开 hair 三件套（Z 渐变/竖丝/天使环）；默认关")
     sh.add_argument("--diff-prev", default="",
                     help="与上次同结构截图目录逐张比（改前=上次、改后=本次）：打印读数并落 shotdiff.json + diff/ 红图")
+    sh.add_argument("--baseline-store", default=None, help="baseline_edges.json（C2 同帧边缘记录）")
+    sh.add_argument("--asset-id", default=None, help="基线库资产键（默认 outdir 名）")
+    sh.add_argument("--env-hash", default=None, help="环境指纹（baseline-store 必填）")
     sh.set_defaults(func=cmd_shots)
 
     ov = sub.add_parser("overlay", help="设定图正视图叠模型正视图：轮廓 IoU/分带/长宽比 + 反自欺对照（辅助尺子，不进闸门）",
@@ -4914,6 +4934,9 @@ def main(argv=None) -> int:
     vs.add_argument("--strict", action="store_true", help="warn 也判红")
     vs.add_argument("--bg-tol", type=int, default=12, help="不透明底背景色差阈值（默认 12）")
     vs.add_argument("--palette-min", type=float, default=None, help="色域 Jaccard 下限（默认 0.45）")
+    vs.add_argument("--baseline-store", default=None, help="baseline_edges.json（C2 同帧边缘记录）")
+    vs.add_argument("--asset-id", default=None, help="基线库资产键（默认目录名）")
+    vs.add_argument("--env-hash", default=None, help="环境指纹（baseline-store 必填，避免错配）")
     vs.set_defaults(func=cmd_viewselfcheck)
 
     dl = sub.add_parser("docslint", help="文档层一致性：README 收录双向/docs 互引悬空/STAGE_DOCS 分发指向存在性/清单条目链接形态",

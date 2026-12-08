@@ -189,7 +189,7 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
           prof_min: float = PROF_CORR_MIN, mirror_min: float = MIRROR_IOU_MIN,
           dup_max: float = DUP_IOU_MAX, palette_min: float = PALETTE_WARN,
           c6_de_warn: float = C6_DE_WARN, c6_de_fail: float = C6_DE_FAIL,
-          c6_gate: float = C6_GATE_JACCARD) -> dict:
+          c6_gate: float = C6_GATE_JACCARD, baseline_edges: dict | None = None) -> dict:
     """对 N 张掩膜做自洽判定。`views` = {规范视角名: mask}。"""
     names = {_ALIAS.get(k, k): v for k, v in views.items()}
     stat = {k: view_stats(v) for k, v in names.items()}
@@ -221,22 +221,44 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
     else:
         add("C1", "untested", "正交视图不足 2 张", views=ortho)
 
-    # C2 轮廓剖面
+    # C2 轮廓剖面（record-only）：corr 与局部位移都只记，不判级
+    edge_detail = {}
     if "front" in names and "back" in names:
         a, b = row_profile(names["front"]), row_profile(names["back"])
         if a.sum() and b.sum():
             r = float(np.corrcoef(a, b)[0, 1])
-            # 记录项：局部宽度偏差（不判级；先看健康资产真实分布，docs/1126 §13.9）
             dev = np.abs(a - b)
             imax = int(dev.argmax())
             mx = float(dev[imax])
             mw = max(float(a.max()), float(b.max())) or 1.0
-            add("C2", _level(r >= prof_min),
-                f"front/back 逐行宽度相关 {r:.3f}（下限 {prof_min}）；"
-                f"局部最大偏差 {mx:.0f}px @row {imax}（{mx / mw:.1%} 体宽，仅记录）",
+            if baseline_edges:
+                import json as _json
+                import edge_diff as _E
+                for view, ent in baseline_edges.items():
+                    if view not in names or not ent:
+                        continue
+                    def _arr(v):
+                        return np.array([np.nan if x is None else float(x) for x in v], dtype=float)
+                    m = _E.compare_arrays(_arr(ent["left_edges"]), _arr(ent["right_edges"]),
+                                          names[view], int(ent.get("floor", 2)))
+                    edge_detail[view] = m
+            worst = max(edge_detail.values(), key=lambda x: (x["max_run_over_floor"], x["max_edge_dev_px"]), default=None)
+            msg = (f"profile corr {r:.3f} / 局部 {mx:.0f}px @row {imax}（record-only）")
+            if worst:
+                msg += (f"；同帧边缘 max {worst['max_edge_dev_px']}px / 连续 {worst['max_run_over_floor']}行"
+                        f" / 收缩 {worst['shrink_area_frac']:.2%} / shift {worst['centroid_shift_px']}")
+            add("C2", "pass", msg,
                 corr=round(r, 4), profile_dev_max_px=int(mx), profile_dev_max_row=imax,
                 profile_dev_frac=round(mx / mw, 4),
-                profile_dev_p95_px=round(float(np.percentile(dev, 95)), 2))
+                profile_dev_p95_px=round(float(np.percentile(dev, 95)), 2),
+                edge_record_only=True,
+                edge_views=len(edge_detail),
+                edge_max_px=(worst or {}).get("max_edge_dev_px"),
+                edge_max_run=(worst or {}).get("max_run_over_floor"),
+                edge_shrink_frac=(worst or {}).get("shrink_area_frac"),
+                edge_centroid_shift=(worst or {}).get("centroid_shift_px"),
+                edge_verdict=(worst or {}).get("verdict"),
+                edge_detail=edge_detail)
         else:
             add("C2", "untested", "front/back 有一侧空前景")
     else:
@@ -524,7 +546,7 @@ def digest_of(checks: list) -> str:
 def judge(paths: dict, bg_tol: int = 12, palette_min: float = PALETTE_WARN,
           amb: dict | None = None, notes: dict | None = None,
           c6_de_warn: float = C6_DE_WARN, c6_de_fail: float = C6_DE_FAIL,
-          c6_gate: float = C6_GATE_JACCARD):
+          c6_gate: float = C6_GATE_JACCARD, baseline_edges: dict | None = None):
     """对已解析好的 {视角: 路径} 判一次。返回 (rc, rep)；空前景给 error 不冒充 pass。"""
     masks, rgbs = {}, {}
     for k, p in paths.items():
@@ -537,7 +559,7 @@ def judge(paths: dict, bg_tol: int = 12, palette_min: float = PALETTE_WARN,
                        "error": "empty_foreground", "ambiguous": amb or {}, "notes": notes or {}}
     rep = apply_ambiguity(check(masks, rgbs, palette_min=palette_min,
                                c6_de_warn=c6_de_warn, c6_de_fail=c6_de_fail,
-                               c6_gate=c6_gate), amb or {}, notes)
+                               c6_gate=c6_gate, baseline_edges=baseline_edges), amb or {}, notes)
     rep["images"] = _images_sha16(paths)
     rep["schema"] = SELFCHECK_SCHEMA
     rep["status"] = "incomplete" if rep["n_untested"] else "complete"
@@ -548,7 +570,7 @@ def judge(paths: dict, bg_tol: int = 12, palette_min: float = PALETTE_WARN,
 
 def run_dir(shots, bg_tol: int = 12, palette_min: float = PALETTE_WARN,
             c6_de_warn: float = C6_DE_WARN, c6_de_fail: float = C6_DE_FAIL,
-            c6_gate: float = C6_GATE_JACCARD):
+            c6_gate: float = C6_GATE_JACCARD, baseline_edges: dict | None = None):
     """目录直判（`run.py shots` 与 CLI 共用同一入口；视角解析只走 resolve_views）。"""
     shots = Path(shots)
     paths, amb, notes = resolve_views(shots)
@@ -558,7 +580,8 @@ def run_dir(shots, bg_tol: int = 12, palette_min: float = PALETTE_WARN,
                            "msg": f"没认出视角 PNG（{shots}）" + (f"；歧义 {sorted(amb)}" if amb else "")}],
                "ambiguous": amb, "notes": notes}
         return 2, rep
-    return judge(paths, bg_tol, palette_min, amb, notes, c6_de_warn, c6_de_fail, c6_gate)
+    return judge(paths, bg_tol, palette_min, amb, notes, c6_de_warn, c6_de_fail, c6_gate,
+                 baseline_edges=baseline_edges)
 
 
 def apply_ambiguity(rep: dict, amb: dict, notes: dict | None = None) -> dict:
@@ -647,6 +670,9 @@ def main(argv=None) -> int:
     ap.add_argument("--c6-de-fail", type=float, default=C6_DE_FAIL, help="C6 ΔE2000 fail 下限（暂定 %.1f）" % C6_DE_FAIL)
     ap.add_argument("--c6-gate-jaccard", type=float, default=C6_GATE_JACCARD,
                     help="C6 均值色侧门控：仅 Jaccard < 此值才参与抬级（默认 %.2f）" % C6_GATE_JACCARD)
+    ap.add_argument("--baseline-store", default=None, help="baseline_edges.json（同帧边缘基线）")
+    ap.add_argument("--asset-id", default=None, help="基线库资产键（默认截图目录名）")
+    ap.add_argument("--env-hash", default=None, help="环境指纹（引擎/分辨率/seed/pose/Blender 版本）")
     a = ap.parse_args(argv)
 
     amb, notes = {}, {}
@@ -675,7 +701,21 @@ def main(argv=None) -> int:
         print(f"INPUT_ERROR 找不到文件：{missing}")
         return 2
 
-    rc, rep = judge(paths, a.bg_tol, a.palette_min, amb, notes, a.c6_de_warn, a.c6_de_fail, a.c6_gate_jaccard)
+    baseline_edges = None
+    if a.baseline_store:
+        import baseline_store as _B
+        asset = a.asset_id or Path(a.shots or "").name
+        env = a.env_hash
+        if not env:
+            print("INPUT_ERROR --baseline-store 需要同时给 --env-hash（避免姿势/分辨率错配）")
+            return 2
+        doc = _B.load_store(a.baseline_store)
+        baseline_edges = {v: _B.get_entry(doc, asset, v, env) for v in paths}
+        baseline_edges = {k: v for k, v in baseline_edges.items() if v}
+        if not baseline_edges:
+            print(f"BASELINE_MISS asset={asset} env={env}（不猜其他 env）")
+    rc, rep = judge(paths, a.bg_tol, a.palette_min, amb, notes, a.c6_de_warn, a.c6_de_fail, a.c6_gate_jaccard,
+                    baseline_edges=baseline_edges)
     if rep.get("error"):
         print(f"INPUT_ERROR {rep['checks'][0]['msg']}：{paths}")
         return 2

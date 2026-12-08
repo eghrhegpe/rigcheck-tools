@@ -148,7 +148,7 @@ rep_c2b = {**rep, "digest": "c2_new",
 b_c2 = M.selfcheck_block(rep_c2b, prev=p2)
 ok("C2 记录项记 metric_switched", b_c2["transition"] == "metric_switched", str(b_c2.get("transition")))
 ok("C2 记录项 core 不变", p2["core_digest"] == b_c2["core_digest"], str(p2["core_digest"]))
-ok("C2 detail 说明 record-only", "profile_dev_max_px" in (b_c2.get("transition_detail") or ""),
+ok("C2 detail 说明 record-only", "record-only" in (b_c2.get("transition_detail") or ""),
    str(b_c2.get("transition_detail")))
 
 # C1 读数变了 → inputs_changed，正常清零重计

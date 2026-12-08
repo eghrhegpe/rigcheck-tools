@@ -1,0 +1,58 @@
+"""baseline_store 单测：稳定哈希、env_hash、record/get、compare_entry。"""
+import tempfile
+from pathlib import Path
+
+import numpy as np
+
+import baseline_store as B
+import view_selfcheck as V
+import edge_diff as E
+
+
+def test_stable_hash_ignores_float_jitter():
+    a = B.stable_hash({"x": 1.00001, "y": [2.00002]})
+    b = B.stable_hash({"x": 1.00000, "y": [2.00000]})
+    assert a == b
+
+
+def test_env_hash_deterministic():
+    assert B.env_hash("EEVEE", 1024, 1024, 1, "abc") == B.env_hash("EEVEE", 1024, 1024, 1, "abc")
+    assert B.env_hash("EEVEE", 2048, 1024, 1, "abc") != B.env_hash("EEVEE", 1024, 1024, 1, "abc")
+
+
+def test_record_and_get():
+    shots = Path("reports/visual_proof/pose_std_base")
+    with tempfile.TemporaryDirectory() as td:
+        store = Path(td) / "baseline_edges.json"
+        res = B.record_views(store, "pose_std_base", shots, "envX", "poseY",
+                             "user", ["front", "back", "right"], floor=2)
+        assert res == {"front": "ok", "back": "ok", "right": "ok"}, res
+        doc = B.load_store(store)
+        ent = B.get_entry(doc, "pose_std_base", "front", "envX")
+        assert ent and ent["approved_by"] == "user" and ent["height"] == 1024
+        masks, _, _ = V.resolve_views(shots)
+        m = B.compare_entry(ent, V.load_mask(masks["front"]))
+
+        def _arr(v):
+            return np.array([np.nan if x is None else float(x) for x in v])
+        assert m["max_edge_dev_px"] == 0 and m["verdict"] == "PASS"
+
+
+def test_duplicate_requires_force():
+    shots = Path("reports/visual_proof/pose_std_base")
+    with tempfile.TemporaryDirectory() as td:
+        store = Path(td) / "b.json"
+        B.record_views(store, "a", shots, "e", "p", "u", ["front"])
+        r2 = B.record_views(store, "a", shots, "e", "p", "u2", ["front"])
+        assert r2 == {"front": "exists"}
+        r3 = B.record_views(store, "a", shots, "e", "p2", "u3", ["front"], force=True)
+        assert r3 == {"front": "ok"}
+        assert B.get_entry(B.load_store(store), "a", "front", "e")["pose_hash"] == "p2"
+
+
+if __name__ == "__main__":
+    test_stable_hash_ignores_float_jitter()
+    test_env_hash_deterministic()
+    test_record_and_get()
+    test_duplicate_requires_force()
+    print("test_baseline_store 4/4 ok")

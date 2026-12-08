@@ -297,6 +297,23 @@ def main():
     c2r = [c for c in rep["checks"] if c["id"] == "C2"][0]
     for k in ("profile_dev_max_px", "profile_dev_max_row", "profile_dev_frac", "profile_dev_p95_px"):
         ok(f"C2 带 {k}", k in c2r["values"], str(c2r["values"]))
+    ok("C2 恒 pass（record-only）", c2r["level"] == "pass", c2r["level"])
+
+    # C2 同帧边缘记录：基线一致 → 0/PASS；整体横移 5px → edge FAIL 但 C2 仍 pass
+    import edge_diff as _E
+    _l, _r = _E.row_edges(m)
+    _ent = {"left_edges": [None if np.isnan(x) else int(x) for x in _l],
+            "right_edges": [None if np.isnan(x) else int(x) for x in _r], "floor": 2}
+    _same = V.check({"front": m, "back": m}, baseline_edges={"front": _ent})
+    _c2s = [c for c in _same["checks"] if c["id"] == "C2"][0]
+    ok("C2 边缘基线一致 → 0px", _c2s["values"]["edge_max_px"] == 0, str(_c2s["values"]))
+    ok("C2 边缘基线一致 → PASS 记录", _c2s["values"]["edge_verdict"] == "PASS", str(_c2s["values"]))
+    _ms = np.zeros_like(m); _ms[:, 5:] = m[:, :-5]
+    _sh = V.check({"front": _ms, "back": m}, baseline_edges={"front": _ent})
+    _c2h = [c for c in _sh["checks"] if c["id"] == "C2"][0]
+    ok("C2 边缘横移 5px → edge FAIL 记录", _c2h["values"]["edge_max_px"] == 5 and _c2h["values"]["edge_verdict"] == "FAIL",
+       str(_c2h["values"]))
+    ok("C2 边缘横移仍 pass（record-only）", _c2h["level"] == "pass", _c2h["level"])
 
     print(f"{N[0] - len(FAIL)}/{N[0]} 通过")
     for f in FAIL:

@@ -290,7 +290,7 @@ def _digest_norm(v):
 
 
 # 仅记录、不判级的 values 前缀：不计入 core_digest，避免「补读数」被误判成输入变化
-_RECORD_ONLY = {"C2": ("profile_dev_",)}
+_RECORD_ONLY = {"C2": ("profile_dev_", "edge_", "corr")}
 
 
 def _core_values(c):
@@ -334,8 +334,9 @@ def _sc_transition(prev, block):
                     "C1–C5 unchanged")
         if ids == ["C2"]:
             return ("metric_switched", pd,
-                    "C2 profile_dev_max_px / _row / _frac / _p95 added as record-only (2026-12-08); "
-                    "C2 level unchanged; C1/C3–C5 unchanged")
+                    "C2 metric upgraded to edge_diff, record-only (2026-12-08); "
+                    "corr/profile_dev retired from verdict; edge fields excluded from core_digest; "
+                    "C1/C3–C5 unchanged")
         return ("metric_switched", pd,
                 f"record-only metric expanded: {','.join(ids) or 'values'}; levels unchanged")
     return ("inputs_changed", pd, "C1–C5 读数或指纹变化")

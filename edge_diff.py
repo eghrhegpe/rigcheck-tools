@@ -38,12 +38,20 @@ def row_edges(mask: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return left, right
 
 
-def centroid_shift(mask_a: np.ndarray, mask_b: np.ndarray) -> tuple[float, float]:
-    a = np.argwhere(mask_a)
-    b = np.argwhere(mask_b)
-    if len(a) == 0 or len(b) == 0:
-        return 0.0, 0.0
-    return float(b[:, 1].mean() - a[:, 1].mean()), float(b[:, 0].mean() - a[:, 0].mean())
+def _centroid_from_rows(left_b, right_b, left_c, right_c) -> tuple[float, float]:
+    """只由左右边缘估算质心：每行中心 = (l+r)/2，行存在按宽度加权。"""
+    def one(l, r):
+        ok = ~np.isnan(l)
+        w = np.where(ok, r - l + 1, 0.0)
+        if not ok.any() or w.sum() == 0:
+            return 0.0, 0.0
+        ys = np.arange(len(l))[ok]
+        cx = float(np.nansum((l + r) / 2 * w) / w.sum())
+        cy = float((ys * w[ok]).sum() / w.sum())
+        return cx, cy
+    bx, by = one(left_b, right_b)
+    cx, cy = one(left_c, right_c)
+    return cx - bx, cy - by
 
 
 def longest_run(dev: np.ndarray, floor: int) -> int:
@@ -54,12 +62,28 @@ def longest_run(dev: np.ndarray, floor: int) -> int:
     return best
 
 
+def compare_arrays(left_b: np.ndarray, right_b: np.ndarray, mask_c: np.ndarray,
+                   floor: int = FLOOR_PX) -> dict:
+    """用已存基线左右边缘数组 vs 当前 mask；高度必须一致。"""
+    if len(left_b) != mask_c.shape[0]:
+        raise SystemExit(f"基线行数 {len(left_b)} != 当前 {mask_c.shape[0]}，请重建基线")
+    left_c, right_c = row_edges(mask_c)
+    return _compare_core(left_b, right_b, left_c, right_c, int(mask_c.shape[0]), floor,
+                         fg_ref=float(np.asarray(mask_c, bool).sum()))
+
+
 def compare_masks(mask_b: np.ndarray, mask_c: np.ndarray, floor: int = FLOOR_PX) -> dict:
     if mask_b.shape != mask_c.shape:
         raise SystemExit(f"画布不一致 {mask_b.shape} vs {mask_c.shape}，请重建基线")
     left_b, right_b = row_edges(mask_b)
     left_c, right_c = row_edges(mask_c)
-    h = mask_b.shape[0]
+    return _compare_core(left_b, right_b, left_c, right_c, int(mask_b.shape[0]), floor,
+                         fg_ref=float(np.asarray(mask_b, bool).sum()))
+
+
+def _compare_core(left_b, right_b, left_c, right_c, h: int, floor: int, fg_ref: float) -> dict:
+    if len(left_b) != len(left_c):
+        raise SystemExit(f"基线行数 {len(left_b)} != 当前 {len(left_c)}，请重建基线")
     run_min = max(3, h // 256)
 
     both = ~np.isnan(left_b) & ~np.isnan(left_c)
@@ -76,9 +100,9 @@ def compare_masks(mask_b: np.ndarray, mask_c: np.ndarray, floor: int = FLOOR_PX)
     expand = float(np.maximum(0.0, w_c - w_b).sum())
 
     run = longest_run(dev, floor)
-    dx, dy = centroid_shift(mask_b, mask_c)
+    dx, dy = _centroid_from_rows(left_b, right_b, left_c, right_c)
     shift_over = max(abs(dx), abs(dy)) > floor
-    fg = float(np.asarray(mask_b, bool).sum()) or 1.0
+    fg = fg_ref or 1.0
     return {
         "height": int(h),
         "floor_px": int(floor),
