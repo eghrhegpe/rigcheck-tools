@@ -591,7 +591,7 @@ def cmd_bindchain(a) -> int:
              "DEF-spine.005,DEF-breast.L,DEF-pelvis.L")
     if not step("weight_spatial.py", w2, dst,
                 ["--part", "cloth_top", "--bones", torso,
-                 "--radius", str(a.torso_radius), "--iters", "3", "--out", str(dst)], "torso"):
+                 "--radius", str(a.torso_radius), "--iters", str(a.torso_iters), "--out", str(dst)], "torso"):
         return 1
     print(f"CHAIN OK {dst}")
     if str(a.gate) not in ("0", "false", "no"):
@@ -4579,7 +4579,9 @@ def main(argv=None) -> int:
     bc.add_argument("src", nargs="?", default=".", help="拆件+间隙后的 .blend（*_geo_parts_gap.blend）")
     bc.add_argument("--out", default=None, help="最终 blend（默认 <stem>_chain.blend）")
     bc.add_argument("--follow", type=float, default=0.18, help="裙轻跟随（默认 0.18）")
-    bc.add_argument("--torso-radius", type=float, default=0.04, help="torso 空间平滑半径（米，默认 0.04）")
+    bc.add_argument("--torso-radius", type=float, default=0.05,
+                    help="torso 空间平滑半径（米，默认 0.05：步进扫描的膝点，见 ADR §十六）")
+    bc.add_argument("--torso-iters", type=int, default=2, help="torso 平滑迭代（默认 2）")
     bc.add_argument("--gate", default="1", help="跑完是否接 bindgate（0 关）")
     bc.set_defaults(func=cmd_bindchain)
 

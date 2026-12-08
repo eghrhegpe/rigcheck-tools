@@ -69,9 +69,14 @@ for m in meshes:
     ok = l0 >= 0.002
     if not ok.any(): continue
     ratio = l1[ok] / l0[ok]; elong = l1[ok] - l0[ok]
+    # 口径统一（ADR §十六）：spike = 拉伸比>2.5 且 绝对伸长>10mm（两者都要）
+    # elong_gt10mm 单列保留，只用它会被长边误计（长边 1% 伸长就 >10mm，不是尖刺）
+    spike = (ratio > 2.5) & (elong > 0.010)
     rows[m.name] = {"p999": round(float(np.quantile(ratio, .999)), 3),
                     "max": round(float(ratio.max()), 3),
-                    "spikes_gt10mm": int((elong > 0.010).sum()),
+                    "spikes_gt10mm": int(spike.sum()),
+                    "elong_gt10mm": int((elong > 0.010).sum()),
+                    "spike_rate": round(float(spike.mean()), 5),
                     "maxdisp": round(float(np.abs(p - r).max()) * 1000, 1),
                     "edges": int(ok.sum())}
 
