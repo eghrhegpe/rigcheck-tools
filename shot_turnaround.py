@@ -34,9 +34,16 @@ def main():
     ap.add_argument("--size", type=int, default=1024)
     ap.add_argument("--fast", action="store_true",
                     help="Workbench 灰模（结构目检用，约 5s；观感/贴图裁定仍用 EEVEE）")
+    ap.add_argument("--cel", action="store_true",
+                    help="cel 预览（迭代用：四阶硬色阶+rim；不判验收，manifest acceptance=false）")
+    ap.add_argument("--cel-hair", action="store_true",
+                    help="cel 额外开 hair 三件套（Z 渐变/竖丝/天使环）；默认关（套衣服会串味）")
     ap.add_argument("--front-axis", default="",
                     help="强制正面轴（+X/-X/+Y/-Y）。不给则按骨架自动判（facing.py）")
     a = ap.parse_args(argv_after_ddash())
+    if a.fast and a.cel:
+        print("模式冲突：--fast（灰模）与 --cel（cel 预览）二选一")
+        return 2
     srcs = [x for x in (a.glb, a.obj, a.blend) if x]
     if len(srcs) != 1:
         print("source 三选一：--glb / --obj / --blend")
@@ -86,11 +93,29 @@ def main():
     # ② film_transparent + 合成器 AlphaOver 钉底色在 5.2 headless 行为不稳定（同代码忽而透明底）已废弃。
     # 取低 strength 世界底：bg 渲出≈0.80 灰白，环境 0.6 + 太阳 0.6 下白布≈0.96 不削顶。
     scene = bpy.context.scene
+    cel_sun = None                 # cel：每向前的主光（下面按机位逐向摆，见渲染循环）
     if a.fast:
         # 结构目检（骨架/姿态/穿模）不需要贴图色：EEVEE 单件 64s，Workbench 约 5s。
         # 观感裁定（贴图是否发灰、UV 是否错位）必须走 EEVEE，别用这份灰模下结论。
         render_common.setup_gray_workbench(scene, a.size, a.size)
         print("FAST workbench 灰模：仅供结构目检，不可用于贴图/观感裁定")
+    elif a.cel:
+        # cel 预览：迭代看色块/明暗结构，不进验收。引擎仍要 EEVEE（ShaderToRGB 只在 EEVEE 有）。
+        # 材质只在本进程里换，不 save_mainfile —— 源件零改动。
+        render_common.setup_tex_eevee(scene, a.size, a.size)
+        # 白底 0.6 + 太阳 0.6 是给「带贴图 EEVEE」的口径；cel 的输入是 ShaderToRGB 亮度，
+        # 环境 0.6 会把整件推到最亮一档（实测渲成一张近白图）。压环境、提主光，拉开四阶。
+        for o in scene.objects:
+            if o.type == "LIGHT" and o.data.type == "SUN":
+                o.data.energy = 5.0
+                cel_sun = o
+        if scene.world and scene.world.use_nodes:
+            bg = scene.world.node_tree.nodes.get("Background")
+            if bg:
+                bg.inputs[1].default_value = 0.20
+        import cel_shader
+        n_mat = cel_shader.apply(meshes, hair=a.cel_hair)
+        print(f"CEL 预览：{n_mat} 份材质，hair={a.cel_hair}；ITER_ONLY（不作验收口径）")
     else:
         render_common.setup_tex_eevee(scene, a.size, a.size)
         render_common.relink_missing_images()   # R45：dist 的 blend 引生成源相对路径，搬仓后必断
@@ -177,6 +202,15 @@ def main():
         cam_data.ortho_scale = ortho_for(direction)
         cam.location = loc
         cam.rotation_euler = (Vector(ctr) - loc).to_track_quat("-Z", "Y").to_euler()
+        if a.cel and cel_sun is not None:
+            # 主光跟机位走（前向 0.75 + 侧向 0.45 + 上 0.45）：四阶要的是「每向都读得出形体」。
+            # 固定太阳会让背向机位整片落进最暗一档；纯 headlight 又会让正面整片同档（实测只剩轮廓）。
+            # 侧向偏移才有大块明暗交界，正是 cel 要看的东西。
+            d = (Vector(ctr) - loc).normalized()
+            side = d.cross(Vector((0.0, 0.0, 1.0)))
+            side = side.normalized() if side.length > 1e-6 else Vector((1.0, 0.0, 0.0))
+            d = (d * 0.75 + side * 0.45 + Vector((0.0, 0.0, 0.45))).normalized()
+            cel_sun.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
         path = os.path.join(a.outdir, f"{stem}_{tag}.png")
         scene.render.filepath = path
         bpy.ops.render.render(write_still=True)
@@ -194,10 +228,11 @@ def main():
         tags.append(path)
         print("SHOT " + path)
         try:
-            S.stamp(a.outdir, [path], "shot_turnaround", 3,
+            S.stamp(a.outdir, [path], "shot_turnaround", 4,
                     blend=(a.blend or None), cam=cam, view=tag, pose="as-saved",
-                    res=(a.size, a.size),
-                    extra={"source": srcs[0], "front_dir": list(front_dir)})
+                    res=(a.size, a.size), acceptance=(not a.cel),
+                    extra={"source": srcs[0], "front_dir": list(front_dir),
+                           "mode": "cel" if a.cel else ("fast" if a.fast else "eevee")})
         except Exception as e:
             print("STAMP_ERROR %s（清单缺失，shot_audit 会判来历不明）" % e)
 
@@ -220,9 +255,10 @@ def main():
         print("SHOT " + out.filepath_raw)
     if grid_path:
         try:
-            S.stamp(a.outdir, [grid_path], "shot_turnaround", 3,
+            S.stamp(a.outdir, [grid_path], "shot_turnaround", 4,
                     blend=(a.blend or None), cam=None, view="grid(front|side|back)",
-                    pose="as-saved", res=(a.size, a.size), extra={"grid": True})
+                    pose="as-saved", res=(a.size, a.size), acceptance=(not a.cel),
+                    extra={"grid": True, "mode": "cel" if a.cel else ("fast" if a.fast else "eevee")})
         except Exception as e:
             print("STAMP_ERROR %s" % e)
     print(f"SHOTS_DONE {a.outdir}")

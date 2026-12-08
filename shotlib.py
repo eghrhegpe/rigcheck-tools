@@ -520,11 +520,14 @@ def _rel_paths(obj):
 
 
 def stamp(outdir, files, tool, tool_rev, blend=None, cam=None, view=None,
-          pose=None, res=None, extra=None):
+          pose=None, res=None, extra=None, acceptance=True):
     """把本轮出图写进 `<outdir>/manifest.json`（**合并**，不覆盖上一轮别的工具）。
 
     有了它才能回答：这张图是哪份 blend、什么机位、摆的什么姿势、哪版工具渲的。
     没有它，隔天看到一张"袖口飞了"的图，说不清是权重变了还是机位变了。
+
+    `acceptance=False` 给迭代预览（如 `shots --cel`）用：**写进条目与文档顶层**，不靠
+    目录名区分——目录名会被复制粘贴带走，字段不会（T6 的交付要求）。
     """
     import hashlib
     import json
@@ -545,7 +548,8 @@ def stamp(outdir, files, tool, tool_rev, blend=None, cam=None, view=None,
             base_blend["sha"] = file_sha(blend, 12)
     common = {"tool": tool, "tool_rev": tool_rev, "blend": base_blend,
               "cam": cam_state(cam), "view": view, "pose": pose,
-              "res": list(res) if res else None, "extra": _rel_paths(extra) if extra else None}
+              "res": list(res) if res else None, "acceptance": bool(acceptance),
+              "extra": _rel_paths(extra) if extra else None}
     for f in files:
         ap = os.path.abspath(f)
         if not os.path.exists(ap):
@@ -558,6 +562,8 @@ def stamp(outdir, files, tool, tool_rev, blend=None, cam=None, view=None,
                   "pix": pixel_sha(ap), "bytes": os.path.getsize(ap)})
         entries[:] = [x for x in entries if x.get("file") != e["file"]] + [e]
     doc["entries"] = sorted(entries, key=lambda x: x.get("file", ""))
+    # 顶层取「全部条目都为真」：只要混进一张迭代图，整份清单就不再是验收清单。
+    doc["acceptance"] = all(bool(x.get("acceptance", True)) for x in doc["entries"])
     with open(fp, "w", encoding="utf-8") as f:
         json.dump(doc, f, ensure_ascii=False, indent=1)
     return fp

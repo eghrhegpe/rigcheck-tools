@@ -1332,31 +1332,102 @@ def cmd_refs(a) -> int:
     return code_index.main(argv)
 
 
+def _cel_artifacts(outdir: Path, stem: str, size: int):
+    """cel 迭代图的产物硬检查：文件在、非空、尺寸对（不判观感/配色）。
+
+    迭代图跳过 view_selfcheck（C6 跨视图配色会被 rim/硬色阶打成缺陷），但不能连
+    「渲出来了没有」都不查——半张黑图被当成 cel 效果是最容易发生的假绿。
+    """
+    import glb_uv_peek
+    bad = []
+    for tag in ("front", "side", "back"):
+        f = outdir / f"{stem}_{tag}.png"
+        if not f.exists() or f.stat().st_size <= 0:
+            bad.append(f"{tag} 缺失/空")
+            continue
+        w, h = glb_uv_peek.image_size(_read_bytes(f))
+        if (w, h) != (size, size):
+            bad.append(f"{tag} 尺寸 {w}x{h} ≠ {size}")
+    g = outdir / f"{stem}_grid.png"
+    if not g.exists() or g.stat().st_size <= 0:
+        bad.append("grid 缺失/空")
+    else:
+        w, h = glb_uv_peek.image_size(_read_bytes(g))
+        if (w, h) != (size * 3, size):
+            bad.append(f"grid 尺寸 {w}x{h} ≠ {size * 3}x{size}")
+    return bad
+
+
+def _read_bytes(p: Path) -> bytes:
+    with open(p, "rb") as f:
+        return f.read()
+
+
+def _cel_manifest(outdir: Path, stem: str) -> list:
+    """清单必须是迭代清单：顶层与每条都 acceptance=false（字段随文件走，不靠目录名）。"""
+    mp = outdir / "manifest.json"
+    if not mp.exists():
+        return ["manifest.json 缺失"]
+    try:
+        doc = json.loads(mp.read_text(encoding="utf-8"))
+    except Exception as e:
+        return [f"manifest 解析失败：{e}"]
+    bad = []
+    if doc.get("acceptance") is not False:
+        bad.append("顶层 acceptance 不是 false")
+    entries = doc.get("entries") or []
+    if not entries:
+        bad.append("entries 为空")
+    for e in entries:
+        if e.get("acceptance") is not False:
+            bad.append("%s acceptance 不是 false" % e.get("file"))
+        if (e.get("extra") or {}).get("mode") != "cel":
+            bad.append("%s mode 不是 cel" % e.get("file"))
+    return bad
+
+
 def cmd_shots(a) -> int:
-    """标准验收三视图：观感裁定/目检/交付验收的统一输入。"""
+    """标准验收三视图：观感裁定/目检/交付验收的统一输入。--cel 是迭代档，不判验收。"""
     srcs = [x for x in (a.glb, a.obj, a.blend) if x]
     if len(srcs) != 1:
         _die("source 三选一：--glb / --obj / --blend")
     p = Path(srcs[0])
     if not p.exists():
         _die(f"找不到 {p}")
-    outdir = Path(a.outdir) if a.outdir else REPORTS / f"shots_{p.stem}"
+    mode = "cel" if getattr(a, "cel", False) else ("fast" if getattr(a, "fast", False) else "eevee")
+    if mode == "cel" and getattr(a, "fast", False):
+        _die("模式冲突：--fast（灰模）与 --cel（cel 预览）二选一")
+    outdir = Path(a.outdir) if a.outdir else REPORTS / (
+        f"shots_cel_{p.stem}" if mode == "cel" else f"shots_{p.stem}")
     outdir.mkdir(parents=True, exist_ok=True)
     flag = "--glb" if a.glb else ("--obj" if a.obj else "--blend")
     argv = [flag, str(p), "--outdir", str(outdir), "--size", str(a.size)]
-    if getattr(a, "fast", False):
+    if mode == "cel":
+        argv.append("--cel")
+    elif mode == "fast":
         argv.append("--fast")
+    if getattr(a, "cel_hair", False):
+        argv.append("--cel-hair")
     r = run_blender(_script("shot_turnaround"), argv, keep=None)
     grid = outdir / f"{p.stem}_grid.png"
     if r.returncode == 0 and grid.exists():
         annotate_cells(grid, [("front", 0.0, 1 / 3), ("side", 1 / 3, 2 / 3), ("back", 2 / 3, 1.0)],
-                       note=f"{p.name} · {a.size}px/格 · as-saved")
+                       note=f"{p.name} · {a.size}px/格 · {mode} · as-saved")
     for f in sorted(outdir.glob("*.png")):
         print("  " + str(f))
 
-    # N 视图自洽闸（docs/1126）：渲完立即判，annotate 之前（annotate 会往 grid 画字，别污染输入）
+    if mode == "cel":
+        bad = _cel_artifacts(outdir, p.stem, a.size) + _cel_manifest(outdir, p.stem)
+        if bad:
+            print("CEL_BAD " + "；".join(bad))
+            return 2
+        print("MANIFEST acceptance=false（顶层 + 全部条目；字段随文件走，不靠目录名）")
+        print("ITER_ONLY  --cel 迭代预览：不作验收口径，不跑 view_selfcheck（docs/1108 T6）")
+
+    # N 视图自洽闸（docs/1126）：渲完立即判。--cel 整体跳过（rim/硬色阶会打 C6 配色），
+    # 不做「部分降级」——降级阈值混进来，迭代图就会开始被当验收图读。
     gate_rc = 0
-    if r.returncode == 0:
+    if r.returncode == 0 and mode != "cel":
         import view_selfcheck as VS
         gate_rc, rep = VS.run_dir(outdir)
         rep["overall"] = rep["verdict"].lower()
@@ -4740,15 +4811,19 @@ def main(argv=None) -> int:
     sk.add_argument("--out", default=None, help="单件输出路径（默认 reports/skel/<stem>.skel.json）")
     sk.set_defaults(func=cmd_skel)
 
-    sh = sub.add_parser("shots", help="标准验收三视图：正交 front/side/back + 三联拼图 → reports/shots_*；同址落 <stem>_facing.json（逐件正面轴，供 UV 热区投影选平面）",
+    sh = sub.add_parser("shots", help="标准验收三视图：正交 front/side/back + 三联拼图 → reports/shots_*；同址落 <stem>_facing.json（逐件正面轴，供 UV 热区投影选平面）。三档：默认 EEVEE / --fast 灰模 / --cel 迭代预览",
                         parents=[common])
     sh.add_argument("--glb", default="")
     sh.add_argument("--obj", default="")
     sh.add_argument("--blend", default="")
-    sh.add_argument("--outdir", default="", help="默认 _rigcheck/reports/shots_<文件名>/")
+    sh.add_argument("--outdir", default="", help="默认 _rigcheck/reports/shots_<文件名>/（--cel 落 shots_cel_<文件名>/）")
     sh.add_argument("--size", type=int, default=1024)
     sh.add_argument("--fast", action="store_true",
                     help="Workbench 灰模（结构目检约 5s；观感/贴图裁定仍用 EEVEE）")
+    sh.add_argument("--cel", action="store_true",
+                    help="cel 迭代预览（四阶硬色阶+rim；不判验收，manifest acceptance=false，整体跳过 view_selfcheck）")
+    sh.add_argument("--cel-hair", action="store_true",
+                    help="cel 额外开 hair 三件套（Z 渐变/竖丝/天使环）；默认关")
     sh.add_argument("--diff-prev", default="",
                     help="与上次同结构截图目录逐张比（改前=上次、改后=本次）：打印读数并落 shotdiff.json + diff/ 红图")
     sh.set_defaults(func=cmd_shots)
