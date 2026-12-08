@@ -181,6 +181,12 @@ def main() -> int:
     check(st["frac_gt8"] > 0.10,
           f"{st['frac_gt8']*100:.0f}% 的点色差 >8 DN——集中在原来吃肥的碎岛（资源被搬走的代价）")
 
+    print("\n[brute force：白拿 7% 密度，但 23× 时间——只在最终烘焙开]")
+    import inspect
+    sig = inspect.signature(rp.run_one)
+    check("brute" in sig.parameters and sig.parameters["brute"].default is False,
+          "run_one 有 brute 开关且默认关（探针跑 14 件不能开，23× 时间扛不住）")
+
     print("\n[使用方式闸：未登记一律不降（fail-closed）]")
     uc = vc.load_usage()
     check(uc["_default"]["usage"] == "undecided", "默认使用方式 = undecided")

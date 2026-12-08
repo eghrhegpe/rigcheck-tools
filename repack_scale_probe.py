@@ -82,7 +82,7 @@ def _fit_limit(rows: list[dict]) -> dict:
 
 
 def run_one(name: str, path: str, padding: int = PADDING, relative: bool = False,
-            bad_scale: float | None = None, bad_frac: float = 0.3) -> dict:
+            bad_scale: float | None = None, bad_frac: float = 0.3, brute: bool = False) -> dict:
     import trimesh
     from xatlas_pack import atlas_generate
 
@@ -96,7 +96,7 @@ def run_one(name: str, path: str, padding: int = PADDING, relative: bool = False
     for res in RES:
         pad = padding_plan(res, relative)
         vm, idx, uv, used = atlas_generate(V, F, resolution=res, padding=pad,
-                                          brute_force=False)
+                                          brute_force=brute)
         # xatlas 返回的是重映射后的顶点/面；uv 与 vmapping 对齐
         V2 = V[np.asarray(vm)]
         F2 = np.asarray(idx, dtype=np.int64).reshape(-1, 3)
@@ -211,6 +211,8 @@ def main(argv=None) -> int:
     ap.add_argument("glb", nargs="?")
     ap.add_argument("--padding", type=int, default=PADDING)
     ap.add_argument("--relative", action="store_true", help="gutter 按档位等比（k=4/4096），钳 4px 下限")
+    ap.add_argument("--brute", action="store_true",
+                    help="brute force 打包：+7% 密度，但单件 33s（1.5s→33.5s，22×）")
     ap.add_argument("--transfer", action="store_true",
                     help="量重烘焙代价：重打包后逐面密度相对原 UV 的变化")
     ap.add_argument("--bad-scale", type=float, default=None,
@@ -233,7 +235,7 @@ def main(argv=None) -> int:
         return 0
     out = []
     for name, p in cases.items():
-        r = run_one(name, p, a.padding, a.relative, a.bad_scale)
+        r = run_one(name, p, a.padding, a.relative, a.bad_scale, brute=a.brute)
         out.append(r)
         print(f"\n{name}  面积 {r['area_m2']} m²  padding {a.padding} texel")
         print(f"  {'档位':>6}{'pad':>5}{'岛':>7}{'覆盖':>8}{'重叠':>8}{'spread':>8}{'密度px/m':>10}"
