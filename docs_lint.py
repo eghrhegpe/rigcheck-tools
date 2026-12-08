@@ -63,6 +63,12 @@ RE_EVIDENCE_PTR = re.compile(r"`(?:_rigcheck/)?reports/([\w\-./]+\.(?:json|png|t
 RE_EVIDENCE_CTX = re.compile(r"(?:读数落|证据|报告在|读数在|输出到)\s*`?(?:_rigcheck/)?reports/([\w\-./]+\.(?:json|png|txt)|[\w\-./]+/)")
 # 命令行形态：`--out-json reports/x.json` 之类，产物不在盘是正常的
 RE_EVIDENCE_ARG = re.compile(r"--[\w\-]*(?:out|json|out-json|outdir)[=\s]+(?:_rigcheck/)?reports/")
+# 规则/口径语境的第三类假阳性（2026-12-08 实测）：`--register 只认 reports/bindgate/`、
+# `docs/、/tmp 一律拒`——路径在这里是**命名约定与白名单**，不是「去这儿看读数」。
+# 判据只认这种明确限定范围的说法；单独出现「口径」不算，否则真指针会借"口径"逃检。
+RE_EVIDENCE_RULE = re.compile(r"只认|一律拒|白名单|纳入白名单|落点口径")
+# 本篇自己声明过的活路径（含 `.work/trials/…` 这类不在 reports 下、但确实在盘的料）。
+RE_BACKTICK_FILE = re.compile(r"`([^`\s]+\.(?:json|png|txt))`")
 
 # 假阳性白名单（实测逐条核过）：占位示例 / 正文拿文件名讲字段而非指路
 EVIDENCE_EXAMPLE = {"xxx.json", "xxx.png", "xxx.txt", "xx.json", "xx.txt",
@@ -572,6 +578,17 @@ def dead_evidence(root: Path, doc_rel: str, text: str) -> list[str]:
     """
     root = Path(root).resolve()
     ev_dead = set()
+    # 本篇声明过的、确实在盘的料（含 `.work/trials/…`）→ 它们的裸名可点开，不算死链。
+    # 起因（2026-12-08 实测）：1125 正文先给全路径 `.work/trials/t3_quad_hardweld/mouth_chart_diag.json`，
+    # 上文又用裸名引用它；闸只认 reports 根，于是把一个活件判成死指针。
+    alive_names = set()
+    for m in RE_BACKTICK_FILE.finditer(text):
+        tok = m.group(1)
+        cand = root / tok
+        if not cand.exists():
+            cand = reports_root(effective_tool_root(root)) / tok
+        if cand.exists():
+            alive_names.add(Path(tok).name)
     for rx in (RE_EVIDENCE_PTR, RE_EVIDENCE_CTX):
         for m in rx.finditer(text):
             rel = m.group(1).rstrip(".,;:)")
@@ -580,7 +597,7 @@ def dead_evidence(root: Path, doc_rel: str, text: str) -> list[str]:
             line_start = text.rfind("\n", 0, m.start()) + 1
             line_end = text.find("\n", m.start())
             line = text[line_start:line_end if line_end > 0 else len(text)]
-            if RE_EVIDENCE_ARG.search(line):
+            if RE_EVIDENCE_ARG.search(line) or RE_EVIDENCE_RULE.search(line):
                 continue
             if not (reports_root(effective_tool_root(root)) / rel).exists():
                 if _self_declared(text, m.start(), rel):
@@ -602,6 +619,8 @@ def dead_evidence(root: Path, doc_rel: str, text: str) -> list[str]:
                 continue
             if name in ptrs:
                 continue                      # 已经被上面那条路径查过了
+            if name in alive_names:
+                continue                      # 本篇别处给过活路径（如 .work/trials/…）
             if _resolve_sibling(root, name, ptrs):
                 continue
             if _self_declared_line(raw_line, name):
