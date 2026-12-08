@@ -561,7 +561,8 @@ def cmd_hits(a) -> int:
         state = "READY" if e["ready"] else "BLOCKED"
         span = "N/A" if e["span_days"] is None else "%.1fd" % e["span_days"]
         print(f"{state:<8}{tag:<12} runs={e['runs']} spec_hit={e['spec_hit_runs']} "
-              f"covered={e['covered']} full={e['full']}({e['evidence_ratio']:.0%}) "
+              f"covered={e['covered']} full={e['full']} "
+              f"ev={e['evidence_epoch']}:{e['evidence_full']}/{e['evidence_cov']}({e['evidence_ratio']:.0%}) "
               f"epoch={e['epoch_max'] or '-'}:{e['epoch_max_n']} 活跃日={e['active_days']} "
               f"bare={e['bare']} partial={e['partial']} 接管资产={e['covered_assets']} "
               f"命中资产={e['spec_hit_assets']} 跨度={span}")
