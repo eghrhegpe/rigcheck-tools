@@ -22,6 +22,13 @@ JOINTS = argv[argv.index("--joints") + 1]
 OUT = argv[argv.index("--out") + 1]
 WELD = float(argv[argv.index("--weld") + 1]) if "--weld" in argv else 0.0001
 DROP_FACE = "--drop-face" in argv
+HEAD_TIP_TOL = float(argv[argv.index("--head-tip-tol") + 1]) if "--head-tip-tol" in argv else 0.05
+
+
+def check_head_tip(head_tip_z, mesh_top_z, tol=0.05):
+    """head_tip 低于网格顶超过 tol → (gap, False)。ARP 会把下颌当头顶（独角兽差 132 mm）。"""
+    gap = float(mesh_top_z) - float(head_tip_z)
+    return gap, gap <= tol
 BODY_NAME = argv[argv.index("--body-name") + 1] if "--body-name" in argv else "Body"
 RIG_NAME = argv[argv.index("--rig-name") + 1] if "--rig-name" in argv else "Metarig"
 YAW = math.radians(180.0)   # 与 smart_render.py 默认 --yaw 一致
@@ -70,6 +77,13 @@ bpy.ops.object.transform_apply(rotation=True)
 mesh.name = BODY_NAME
 zs = [(mesh.matrix_world @ v.co).z for v in mesh.data.vertices]
 print(f"[smart_metarig] z[{min(zs):.3f},{max(zs):.3f}] joints_frame={data['frame']}")
+_gap, _ok = check_head_tip(head_tip.z, max(zs), HEAD_TIP_TOL)
+if not _ok:
+    raise SystemExit(
+        "[smart_metarig] head_tip 低于网格顶 %.0f mm（head_tip=%.3f, mesh_top=%.3f）："
+        "ARP 关节把下颌/颈骨当成了头顶，头骨会天生偏短，拒绝摆位。"
+        "改 joints.json 的 head_tip_z 后重跑，或显式传 --head-tip-tol 放宽。" % (_gap * 1000, head_tip.z, max(zs)))
+print("[smart_metarig] head_tip ok: gap=%.1f mm" % (_gap * 1000))
 
 # ---------- 2. metarig：抓默认，断连接（stageA 原样） ----------
 import addon_utils
