@@ -198,7 +198,7 @@ class HitsAudit(unittest.TestCase):
     """口径自证脚本本身要进回归：谁能写 covered、写的时候带没带路径、读的时候信不信。"""
 
     def test_audit_script_passes(self):
-        import subprocess, sys
+        import os, subprocess, sys
         r = subprocess.run([sys.executable, "hits_audit.py", "--quiet"],
                            cwd=os.path.dirname(os.path.abspath(__file__)),
                            capture_output=True, text=True)
