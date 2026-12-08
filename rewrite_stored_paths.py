@@ -6,7 +6,8 @@
 import argparse, json
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
+import paths
+ROOT = paths.HERE
 BASE = ROOT / "baselines/c2/baseline_edges.json"
 
 
@@ -19,7 +20,7 @@ def rewrite(doc, shots_root=None):
                 if "/reports/visual_proof/" in sd:
                     old = sd
                     name = Path(sd).name
-                    new = str(Path(shots_root or (ROOT / "reports/shots")) / name)
+                    new = str(Path(shots_root or paths.SHOTS) / name)
                     if Path(new).is_dir():
                         e["shots_dir"] = new
                         rows.append((a, v, h, old, new))

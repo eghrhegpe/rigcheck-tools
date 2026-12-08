@@ -3,8 +3,9 @@
 import argparse, json
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
-REPORTS = ROOT / "reports"
+import paths
+ROOT = paths.HERE
+REPORTS = paths.REPORTS
 
 
 def _map(s, shots_root):

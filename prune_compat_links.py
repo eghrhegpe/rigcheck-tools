@@ -6,11 +6,12 @@
   2) 目标存在且在 shots 内
   3) 基线 JSON / 测试源码里没有该旧路径引用
 """
-import argparse, json
+import argparse, json, re
 from pathlib import Path
 import audit_shots_layout as A
+import paths
 
-REPORTS = Path(__file__).resolve().parent / "reports"
+REPORTS = paths.REPORTS
 
 
 def _refs(reports: Path):
@@ -23,12 +24,16 @@ def _refs(reports: Path):
                 if "visual_proof" in sd:
                     names.add(Path(sd).name)
     for p in sorted(Path(__file__).resolve().parent.glob("test_*.py")):
-        txt = p.read_text(encoding="utf-8", errors="ignore")
-        for line in txt.splitlines():
-            if "visual_proof" in line:
-                for tok in line.replace('"', " ").replace("'", " ").split():
-                    if "visual_proof" in tok:
-                        names.add(Path(tok).name)
+        for line in p.read_text(encoding="utf-8", errors="ignore").splitlines():
+            if "visual_proof" not in line:
+                continue
+            # 引号里的路径片段 + 裸标识符；宁可多跳过，不误删
+            for m in re.findall(r'["\']([^"\']+)["\']', line):
+                for part in Path(m).parts:
+                    if part and part not in (".", ".."):
+                        names.add(part)
+            for tok in re.findall(r'[A-Za-z0-9_\-\u4e00-\u9fff]+', line):
+                names.add(tok)
     return names
 
 

@@ -7,9 +7,10 @@ import argparse, json
 from datetime import datetime
 from pathlib import Path
 
+import paths
 import view_contract as VC
 
-REPORTS = Path(__file__).resolve().parent / "reports"
+REPORTS = paths.REPORTS
 
 
 def _load(p: Path):

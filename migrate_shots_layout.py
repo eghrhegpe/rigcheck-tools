@@ -2,8 +2,9 @@
 """把旧出图根收敛到 reports/shots/<asset>/；默认 dry-run，--apply 才移动并留兼容软链。"""
 import argparse, json, os, shutil
 from pathlib import Path
+import paths
 
-REPORTS = Path(__file__).resolve().parent / "reports"
+REPORTS = paths.REPORTS
 DEST_ROOT = REPORTS / "shots"
 
 

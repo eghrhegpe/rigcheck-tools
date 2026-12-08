@@ -32,6 +32,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import slots           # 槽位名单一事实源
+import paths
 import status_scan  # run.py status 的实现体（同目录，纯 stdlib 不开 Blender）
 import code_index  # 符号/引用反查的实现体（R44-F2/F3，纯 AST 只读）
 import gate_cache  # 判词缓存（工作树指纹 → 复用上次输出）
@@ -1399,7 +1400,7 @@ def cmd_shots(a) -> int:
     mode = "cel" if getattr(a, "cel", False) else ("fast" if getattr(a, "fast", False) else "eevee")
     if mode == "cel" and getattr(a, "fast", False):
         _die("模式冲突：--fast（灰模）与 --cel（cel 预览）二选一")
-    outdir = Path(a.outdir) if a.outdir else REPORTS / "shots" / (
+    outdir = Path(a.outdir) if a.outdir else paths.asset_root(
         f"{p.stem}-cel" if mode == "cel" else p.stem)
     outdir.mkdir(parents=True, exist_ok=True)
     flag = "--glb" if a.glb else ("--obj" if a.obj else "--blend")
@@ -4412,6 +4413,8 @@ def cmd_partsplit(a) -> int:
         argv.append("--dry-run")
     if getattr(a, "merge_zones", False):
         argv.append("--merge-zones")
+    if getattr(a, "no_rig", False):
+        argv.append("--no-rig")
     p = in_blender(str(blend), _script("part_split"), argv, verbose=a.verbose)
     return min(p.returncode, 2)
 
@@ -4800,6 +4803,8 @@ def main(argv=None) -> int:
     ps.add_argument("--dry-run", dest="dry_run", action="store_true")
     ps.add_argument("--merge-zones", dest="merge_zones", action="store_true",
                     help="按 zone 合并成 ~9 件语义件（拆到 428 件时 G1 无意义）")
+    ps.add_argument("--no-rig", dest="no_rig", action="store_true",
+                    help="无骨架件：不读顶点组/不做骨名 zone，按高度带+中线判部位（ADR-009 L0）")
     ps.set_defaults(func=cmd_partsplit)
 
     lp = sub.add_parser("limbprobe", help="肢体件特写探针：只框这段，出静息/摆后/差异三联图（docs/1022）",

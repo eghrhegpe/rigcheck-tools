@@ -1,6 +1,7 @@
 """baseline_store 单测：稳定哈希、env_hash、record/get、compare_entry。"""
 import tempfile
 from pathlib import Path
+import paths
 
 import numpy as np
 
@@ -28,7 +29,7 @@ def test_env_hash_deterministic():
 
 
 def test_record_and_get():
-    shots = Path("reports/shots/pose_std_left1024")
+    shots = paths.asset_root("pose_std_left1024")
     with tempfile.TemporaryDirectory() as td:
         store = Path(td) / "baseline_edges.json"
         res = B.record_views(store, "pose_std_base", shots, "envX", "poseY",
@@ -47,7 +48,7 @@ def test_record_and_get():
 
 
 def test_duplicate_requires_force():
-    shots = Path("reports/shots/pose_std_left1024")
+    shots = paths.asset_root("pose_std_left1024")
     with tempfile.TemporaryDirectory() as td:
         store = Path(td) / "b.json"
         B.record_views(store, "a", shots, "e", "p", "u", ["front"], note="initial")

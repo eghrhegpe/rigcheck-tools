@@ -8,9 +8,10 @@ import argparse, json, os, re
 from collections import Counter
 from pathlib import Path
 
+import paths
 import view_contract as VC
 
-REPORTS = Path(__file__).resolve().parent / "reports"
+REPORTS = paths.REPORTS
 
 
 def _load(p):
@@ -21,7 +22,7 @@ def _load(p):
 
 
 def audit(reports: Path, root: Path | None = None):
-    root = Path(root or (reports / "shots"))
+    root = Path(root or (Path(reports) / "shots"))
     errors, warnings = [], []
     dirs = [d for d in sorted(root.iterdir()) if d.is_dir() and not d.is_symlink()]
     status = Counter()
@@ -36,7 +37,7 @@ def audit(reports: Path, root: Path | None = None):
                 errors.append(f"{d.name}: manifest view {v} 文件不存在 {p}")
     # 兼容软链
     links = []
-    vp = reports / "visual_proof"
+    vp = Path(reports) / "visual_proof"
     if vp.is_dir():
         links = [p for p in sorted(vp.iterdir()) if p.is_symlink()]
     bad_links, outside = [], []
@@ -47,7 +48,7 @@ def audit(reports: Path, root: Path | None = None):
         elif root not in target.parents and target != root:
             outside.append(str(p))
     # 顶层 VRT fixture
-    vrt = reports / "vrt"
+    vrt = Path(reports) / "vrt"
     vrt_dirs = [d.name for d in vrt.iterdir() if d.is_dir() and not d.is_symlink()] if vrt.is_dir() else []
     vrt_links = [d.name for d in vrt.iterdir() if d.is_symlink()] if vrt.is_dir() else []
     # 旧路径引用
