@@ -206,6 +206,41 @@ class HitsSummary(unittest.TestCase):
         self.assertFalse(e["ready"], "集中在同一天不说明稳定覆盖")
 
 
+class RenderToken(unittest.TestCase):
+    """render_token 是「执行路径证据」的唯一来源，必须能区分三种入口且拒绝混合。"""
+
+    def test_tokens(self):
+        self.assertEqual(S.render_token(["b", "-P", "/x/shot_engine.py"]), "spec")
+        self.assertEqual(S.render_token(["b", "-P", "/x/shot_turnaround.py"]), "legacy")
+        self.assertEqual(S.render_token(["b", "--asset", "x"]), "")
+        self.assertEqual(S.render_token(["b", "-P", "/x/shot_engine.py",
+                                         "-P", "/y/shot_turnaround.py"]), "mixed")
+
+    SRC = "rigcheck-dist/千恋万花-丛雨/制服/绑定工作区（tripo-p2.0）/congyu_school_v4.glb"
+
+    def test_mixed_is_refused_not_silently_unmarked(self):
+        import os, tempfile
+        with tempfile.TemporaryDirectory() as td:
+            os.environ["RIGCHECK_SPEC_HITS"] = os.path.join(td, "h.jsonl")
+            try:
+                with self.assertRaises(ValueError):
+                    S.record_hit(self.SRC, rendered_by="mixed")
+            finally:
+                os.environ.pop("RIGCHECK_SPEC_HITS", None)
+
+    def test_source_key_collapses_relative_and_absolute(self):
+        import tempfile
+        from pathlib import Path
+        import os
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as td:
+            f = Path(td) / "a.glb"
+            f.write_text("x")
+            self.assertEqual(S.source_key(str(f)), S.source_key(os.path.relpath(str(f), str(HERE))))
+
+
+
+
 class HitsAudit(unittest.TestCase):
     """口径自证脚本本身要进回归：谁能写 covered、写的时候带没带路径、读的时候信不信。"""
 

@@ -1534,9 +1534,10 @@ def cmd_shots(a) -> int:
     r = run_blender(_script("shot_turnaround"), argv, keep=None)
     try:                                    # 退役读数：这次活有没有 spec 接管（只记不改路）
         import shot as _S
+        _by = _S.render_token([str(_script("shot_turnaround"))] + argv)   # 由实际命令反推
         _hit = _S.record_hit(p, mode=mode, outdir=str(outdir), tag="cmd_shots",
                                  grid=(outdir / f"{p.stem}_grid.png").exists(),
-                                 rendered_by="legacy")   # 执行路径仍是 shot_turnaround
+                                 rendered_by=_by)
         print(("SPEC_HIT " if _hit["spec_hit"] else "SPEC_BARE ")
               + f"{p.name} specs={_hit['specs']} (rendered_by=legacy，不计 covered)")
     except Exception as _e:                 # 记不上不能挡渲染

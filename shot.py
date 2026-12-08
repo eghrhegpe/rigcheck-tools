@@ -188,11 +188,35 @@ def render_token(argv) -> str:
     这里改成看 argv 里到底挂了哪个入口：`shot_engine.py` → spec，`shot_turnaround.py` → legacy。
     """
     names = [Path(x).name for x in argv if isinstance(x, str)]
-    if any(n == "shot_engine.py" for n in names):
+    is_spec = any(n == "shot_engine.py" for n in names)
+    is_legacy = any("shot_turnaround" in n for n in names)
+    if is_spec and is_legacy:
+        return "mixed"          # 两个入口同时挂：路径有歧义，必须拒绝记账，不能记成「无信息」
+    if is_spec:
         return "spec"
-    if any("shot_turnaround" in n for n in names):
+    if is_legacy:
         return "legacy"
-    return ""
+    return ""                   # 只有「确实没有路径信息」（旧行/干查）才给空
+
+
+def source_key(source: str) -> str:
+    """资产身份：同一件资产用相对路径/绝对路径调用时必须是**同一个 key**。
+
+    为什么必须有：`per_asset` 是按 source 字符串去重的。`cmd_shots --glb ../rigcheck-dist/x.glb`
+    与 `shot.py render --asset x`（内部 source 是 `rigcheck-dist/x.glb`）会写成两个不同字符串，
+    「接管资产 2」就会把同一件资产数成两件——这是「19A+1B」漏洞的路径版本。
+    解析顺序：原样 → 仓库根(HERE.parent) → _rigcheck 内；取第一个存在的，realpath 归一。
+    解析不到就退回原字符串（不猜）。
+    """
+    raw = str(source)
+    for base in (Path("."), HERE.parent, HERE):
+        cand = (base / raw) if not Path(raw).is_absolute() else Path(raw)
+        try:
+            if cand.exists():
+                return os.path.realpath(str(cand))
+        except OSError:
+            pass
+    return raw
 
 
 def record_hit(source: str, mode: str = "", outdir: str = "", tag: str = "",
@@ -209,11 +233,14 @@ def record_hit(source: str, mode: str = "", outdir: str = "", tag: str = "",
     legacy 跑一次就 covered=true —— 这一列会被 legacy 自己灌满。旧 4 行没有 `rendered_by`，
     按新定义全部是 unmarked，不计 covered（provisional，cost 4 行，不心疼）。
     """
-    hits = covering(source)
+    hits = covering(source)          # 唯一「source → spec」判定，将来路由决策也必须调它
     spec_hit = bool(hits)
+    if rendered_by == "mixed":
+        raise ValueError("rendered_by=mixed：同一次执行挂了两个渲染入口，路径有歧义，拒绝记账")
     by = rendered_by if rendered_by in ("spec", "legacy", "query") else ""
     row = {"ts": __import__("datetime").datetime.now().isoformat(timespec="seconds"),
-           "source": str(source), "mode": mode, "outdir": str(outdir), "tag": tag,
+           "source": str(source), "source_key": source_key(source),
+           "mode": mode, "outdir": str(outdir), "tag": tag,
            "spec_hit": spec_hit, "rendered_by": by,
            "covered": bool(spec_hit and by == "spec"), "specs": [s.get("name") for s in hits],
            "grid_emitted": grid,          # 全功能与否：None=未知（旧行/未测）
@@ -266,7 +293,7 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
                                 "per_asset": {}, "per_asset_full": {},
                                 "first": None, "last": None})
         e["runs"] += 1
-        src0 = str(r.get("source", ""))
+        src0 = str(r.get("source_key") or r.get("source", ""))
         if r.get("spec_hit") is True:          # 覆盖面：命中就算，与是否接管无关
             e["spec_hit_runs"] += 1
             e["spec_hit_assets"].add(src0)
