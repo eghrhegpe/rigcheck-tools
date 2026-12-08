@@ -138,6 +138,16 @@ bpy.ops.object.mode_set(mode="WEIGHT_PAINT")
 bpy.ops.object.vertex_group_limit_total(limit=4)
 bpy.ops.object.mode_set(mode="OBJECT")
 
+# 8.5) 骨架审计闸（docs/1172）：外来骨 / 嫁接 / 权重写在非形变骨 → 拒导出
+import rig_audit as ra
+_res = ra.audit(rig, {b.name for b in meta.data.bones},
+                [o for o in bpy.data.objects if o.type == 'MESH'
+                 and not o.name.startswith(("WGT-", "VIS-"))])
+_v = ra.verdict(_res)
+print(f"[rig_audit] {_v} foreign={_res['foreign'][:4]} graft={len(_res['grafts'])} dead={len(_res['dead_groups'])}")
+if _v.startswith("FAIL"):
+    raise RuntimeError(f"骨架审计未过：{_v}；明细 _rigcheck/rig_audit.py，规范 docs/002 §12")
+
 # 9) 导出 + 保存
 bpy.ops.object.select_all(action='DESELECT')
 rig.select_set(True); body.select_set(True); bpy.context.view_layer.objects.active = rig
