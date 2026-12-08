@@ -180,6 +180,9 @@ def audit_root(reports: Path, root: Path | None = None):
         # contact 是展示层，但它的几何必须与 canonical view_evidence 同源；漂移要报出来。
         ci = _load(d / "contact_index.json")
         ci_views = ((ci.get("info") or {}).get("views") or {})
+        if not ci_views and (ci.get("info") or {}).get("selfcheck"):
+            # contact 不复制几何时，引用 selfcheck.views；审计仍按同一字段比对。
+            ci_views = (_load(ci["info"]["selfcheck"]).get("views") or {})
         ve = sm.get("view_evidence") if isinstance(sm.get("view_evidence"), dict) else {}
         for v, info in ci_views.items():
             ev = ve.get(v) if isinstance(ve.get(v), dict) else {}

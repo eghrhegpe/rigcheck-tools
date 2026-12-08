@@ -190,6 +190,14 @@ def draw_info(d, info, box, fonts):
     d.text((x, y), "VIEW GEOMETRY", fill=INFO_TITLE, font=f_cap)
     y += 22
     views = info.get("views") or {}
+    if not views:
+        ref = info.get("selfcheck")
+        if ref:
+            try:
+                with open(ref, encoding="utf-8") as f:
+                    views = json.load(f).get("views") or {}
+            except (OSError, ValueError):
+                views = {}
     order = list(info.get("view_order") or []) or (
         [v for v in VIEW_PAIRS if v in views] +
         [v for v in views if v not in VIEW_PAIRS])

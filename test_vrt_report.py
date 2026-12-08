@@ -92,6 +92,21 @@ def test_vrt_index_keeps_each_view():
         assert all((Path(td) / f"metrics_{v}.json").exists() for v in ("front", "left", "right", "back"))
 
 
+def test_contact_geometry_ref_avoids_duplicate():
+    import tempfile
+    shots = paths.fixture_root("bound_c1_1px")
+    with tempfile.TemporaryDirectory() as td:
+        out = Path(td)
+        ref = out / "selfcheck.json"
+        ref.write_text(json.dumps({"views": {
+            v: {"bbox": [0, 0, 8, 8], "fg_frac": 0.5, "ncomp": 1, "size": [8, 8]}
+            for v in ("front", "right", "back")}}), encoding="utf-8")
+        assert make_contact_sheet(shots, out, [], geometry_ref=ref).exists()
+        idx = json.loads((out / "contact_index.json").read_text())
+        assert "views" not in idx["info"]
+        assert idx["info"]["selfcheck"] == str(ref)
+
+
 def test_contact_and_palette_panels():
     import tempfile
     shots = paths.fixture_root("pose_std_left1024")

@@ -81,11 +81,13 @@ def make_evidence_panel(current: Path, out: Path, view: str, boxes: list, title:
 
 
 def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evidence sheet",
-                      view_stats: dict | None = None) -> Path:
+                      view_stats: dict | None = None, geometry_ref: Path | str | None = None) -> Path:
     """evidence sheet：4 视图 2×2、3 视图 3×1、2 视图 2×1；排版交给 sheet.py（index 模式）。
 
     view_stats 传入 `selfcheck.views` 时，contact 不再自己重算 bbox/fg/ncomp；
     只有 profiles 需要掩膜，属于展示层派生，不冒充 evidence。
+    geometry_ref 指向 selfcheck.json 时，contact_index 不复制 views 几何，只记引用；
+    sheet.py 渲染信息卡时从该文件读 views。独立调用没有 ref 时保留旧快照。
     """
     import sheet as CS
     import view_contract as VC
@@ -116,8 +118,7 @@ def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evide
         "size": stats[views[0]]["size"][0],
         "views": {v: {"bbox": stats[v]["bbox"], "fg_frac": stats[v]["fg_frac"],
                       "ncomp": stats[v]["ncomp"]} for v in views},
-        "profiles": profiles,
-        "guides": {"top": top, "bottom": bot},
+        "profiles": profiles,        "guides": {"top": top, "bottom": bot},
         "anchors": {"top": top, "bottom": bot, "height": bot - top,
                     "canvas": stats[views[0]]["size"][0],
                     "c1": {"dtop": c1v.get("dtop"), "dbot": c1v.get("dbot"), "tol": c1v.get("tol")},
@@ -132,6 +133,9 @@ def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evide
                  "flagged": c2v.get("edge_flagged_views") or []},
         "top_labels": True,
     }
+    if geometry_ref:
+        info["selfcheck"] = str(geometry_ref)
+        info.pop("views", None)
     rows, status = [], {}
     for c in checks or []:
         if c.get("level") not in ("fail", "warn"):
