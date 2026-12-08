@@ -9,6 +9,11 @@ GLB 文件名≠读数 stem 的情形，如 朝武芳乃-私服-v4-2k vs -v4_2K�
 用法：
   python _rigcheck/batch_shots_backfill.py           # dry-run 列待渲件
   python _rigcheck/batch_shots_backfill.py --apply   # 真渲
+
+**活跃性（2026-12-08 标注）**：一次性回填任务，9 件已于 2026-12-05 渲完；
+当前**不是**活跃入口。若再跑 `--apply`，它会写 `tag=backfill` 的 legacy 行
+（hits 里独立成一行），退役判据的「legacy 零调用」会因此卡住 —— 这是可见的，
+不是静默的。真要长期跑就应迁到 spec 路径。
 """
 from __future__ import annotations
 

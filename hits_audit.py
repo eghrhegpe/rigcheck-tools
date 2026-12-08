@@ -14,6 +14,9 @@ A4 台账自洽：covered=true 且 rendered_by 存在但 ≠ spec → FAIL
 A5 空 rendered_by 旧行允许存在，但必须打印 provisional 数量
 A6 phase 边界：post-switch 的行必须带路径证据（rendered_by 非空），否则切换后的行
    无法回滚定位，也分不清「切换前旧行」与「切换后写失败」
+A7 计数等式：审计**独立重算**各桶（covered/partial/legacy/bare/unmarked），
+   与 shot.hits_summary 的输出逐项比对；并要求 runs == 五桶之和。计数必须能被等式验证，
+   不能只靠人读（同一原则：views_emitted 数文件、equation 数桶）
 
 自带负向样本（--selftest）：干净台账 PASS 只证明「没坏」，不证明「能抓坏」。三条 fixture
 分别构造 A4/A2/A1 的脏样本，审计必须报 FAIL —— 否则审计本身就是装饰。
@@ -108,6 +111,55 @@ def audit(root=None, ledger=None):
                 fails.append("A6 post-switch 行缺 rendered_by（回滚时无法分清旧行与写失败）")
             if r.get("covered") is True and by and by != "spec":
                 fails.append("A4 covered=true 但 rendered_by=%r（%s）" % (by, r.get("source")))
+            if by == "spec" and r.get("covered") is not True:
+                exp, got = int(r.get("views_expect") or 0), int(r.get("views_emitted") or 0)
+                if exp and got >= exp:
+                    fails.append("A7 spec 渲染且方向齐却未标 covered（%s）" % r.get("source"))
+    # A7：独立重算五桶，与 hits_summary 比对（不共享实现，避免同一个 bug 两次）
+    if path.exists():
+        try:
+            sys.path.insert(0, str(root))
+            import shot as _S
+            summ = _S.hits_summary()
+        except Exception as e:                      # 台账在但 shot 不可用：报出来，不静默
+            fails.append("A7 无法加载 shot.hits_summary：%s" % e)
+            summ = {}
+        if summ:
+            buckets = {}
+            for ln in path.read_text(encoding="utf-8").splitlines():
+                if not ln.strip():
+                    continue
+                try:
+                    r = json.loads(ln)
+                except json.JSONDecodeError:
+                    continue
+                if r.get("rolled_back") is True:
+                    continue
+                t = r.get("tag") or "-"
+                b = buckets.setdefault(t, {"covered": 0, "partial": 0, "legacy": 0,
+                                           "bare": 0, "unmarked": 0})
+                by = r.get("rendered_by") or ""
+                if r.get("covered") is True and by == "spec":
+                    b["covered"] += 1
+                elif by == "spec" and int(r.get("views_expect") or 0) and \
+                        int(r.get("views_emitted") or 0) < int(r.get("views_expect") or 0):
+                    b["partial"] += 1
+                elif r.get("spec_hit") is True and by == "legacy":
+                    b["legacy"] += 1
+                elif r.get("spec_hit") is False:
+                    b["bare"] += 1
+                else:
+                    b["unmarked"] += 1
+            for t, b in buckets.items():
+                got = summ.get(t)
+                if not got:
+                    fails.append("A7 台账 tag=%r 在 hits 输出里缺席" % t)
+                    continue
+                for k, v in b.items():
+                    if got.get(k) != v:
+                        fails.append("A7 %s.%s 重算=%d / hits=%r" % (t, k, v, got.get(k)))
+                if not got.get("equation_ok", True):
+                    fails.append("A7 %s 计数等式不成立：%s" % (t, got.get("reasons")))
     return fails, callers, counts, phases
 
 
@@ -152,6 +204,15 @@ def selftest() -> int:
         if not any(f.startswith("A6") for f in fails):
             bad.append("F5 post-switch 缺 rendered_by 没被 A6 抓到")
 
+        # F6：方向齐、spec 渲染，却没标 covered → A7 必须抓到
+        led3 = td / "h3.jsonl"
+        led3.write_text(json.dumps({"tag": "t", "rendered_by": "spec", "views_expect": 4,
+                                    "views_emitted": 4, "covered": False,
+                                    "source": "a.glb"}) + "\n", encoding="utf-8")
+        fails = audit(root=td, ledger=led3)[0]
+        if not any(f.startswith("A7") for f in fails):
+            bad.append("F6 方向齐却 covered=false 没被 A7 抓到")
+
         # F3：旁路写台账路径
         (td / "other.py").write_text(
             "def dump(rows):\n    open('shot_spec_hits.jsonl', 'a')\n", encoding="utf-8")
@@ -166,7 +227,7 @@ def selftest() -> int:
         for b in bad:
             print("  × " + b)
         return 1
-    print("SELFTEST_PASS 五条脏样本各被对应断言抓到（A4 / A2 / A2b / A1 / A6）")
+    print("SELFTEST_PASS 六条脏样本各被对应断言抓到（A4 / A2 / A2b / A1 / A6 / A7）")
     return 0
 
 
@@ -191,7 +252,7 @@ def main() -> int:
         for f in fails:
             print("  × " + f)
         return 1
-    print("AUDIT_PASS A1–A6 全部成立")
+    print("AUDIT_PASS A1–A7 全部成立")
     return 0
 
 

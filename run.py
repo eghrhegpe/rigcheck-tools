@@ -1536,7 +1536,8 @@ def cmd_shots(a) -> int:
     if getattr(a, "cel_hair", False):
         argv.append("--cel-hair")
     import shot as _S
-    spec_rows = [] if mode == "cel" else _S.covering(str(p))
+    _one = None if mode == "cel" else _S.primary_spec(str(p))
+    spec_rows = [_one] if _one else []
     if spec_rows:
         # 切换：有 spec 就走 spec 引擎（命令与 `shot.py render` 同源，见 shot.spec_argv）
         print("SPEC_ROUTE %s specs=%s → spec 引擎"
@@ -1552,6 +1553,7 @@ def cmd_shots(a) -> int:
     try:                                    # 退役读数：这次活是谁执行、有没有 spec 接管
         _hit = _S.record_hit(p, mode=mode, outdir=str(outdir), tag="cmd_shots",
                                  grid=(outdir / f"{p.stem}_grid.png").exists(),
+                                 sidecar=(outdir / "pose_sidecar.json").exists(),
                                  rendered_by=_by)
         print(("SPEC_HIT " if _hit["spec_hit"] else "SPEC_BARE ")
               + f"{p.name} specs={_hit['specs']} rendered_by={_hit['rendered_by']} "

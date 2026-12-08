@@ -237,6 +237,28 @@ def render_token(argv) -> str:
     return ""                   # 只有「确实没有路径信息」（旧行/干查）才给空
 
 
+def primary_spec_of(hits):
+    """选择规则的实现本体：方向数最多者胜，同分按名字稳定排序。"""
+    if not hits:
+        return None
+    return sorted(hits, key=lambda s: (-len(s.get("views") or []), str(s.get("name"))))[0]
+
+
+def primary_spec(source: str):
+    """一次活只选**一条** spec：方向数最多者胜，同分按名字稳定排序，命中即停。
+
+    为什么必须一条：`covering` 对丛雨同时命中四向(`four_view_gray`)与三向
+    (`three_view_gray`)，切换后一次 `cmd_shots` 渲 7 张图、记一行 views=4/4 —— 那一行
+    的语义是「四个方向齐」，实际执行了两次 spec。现在两 spec 输出同目录同名（front/
+    right/back 互相覆盖）只是**文件名覆盖的运气**；一旦输出按 spec 名分目录，
+    `count_views` 该数哪个目录就没有答案了。
+
+    选择规则必须与渲染走同一个函数：`cmd_shots` 与 `shot.py render --asset` 都调它，
+    否则一条活的两条入口会各渲各的。四向优先、三向兜底，就是「选多的、按名字定序」。
+    """
+    return primary_spec_of(covering(source))
+
+
 def source_key(source: str) -> str:
     """资产身份：同一件资产用相对路径/绝对路径调用时必须是**同一个 key**。
 
@@ -281,7 +303,8 @@ def count_views(outdir: str, views) -> int:
 
 def record_hit(source: str, mode: str = "", outdir: str = "", tag: str = "",
                grid: bool | None = None, rendered_by: str = "",
-               views_emitted: int | None = None, phase: str = "post-switch") -> dict:
+               views_emitted: int | None = None, phase: str = "post-switch",
+               sidecar: bool | None = None) -> dict:
     """把「这次调用是谁执行的、有没有 spec 接管」记一行（追加写，机器可数）。
 
     `covered` 的定义是**「被 spec 渲染完整接管」**：不是「跑成功了」，不是「这资产有 spec」，
@@ -296,7 +319,7 @@ def record_hit(source: str, mode: str = "", outdir: str = "", tag: str = "",
     legacy 跑一次就 covered=true —— 这一列会被 legacy 自己灌满。旧 4 行没有 `rendered_by`，
     按新定义全部是 unmarked，不计 covered（provisional，cost 4 行，不心疼）。
     """
-    hits = covering(source)          # 唯一「source → spec」判定，将来路由决策也必须调它
+    hits = covering(source)          # 唯一「source → spec」判定（选择用 primary_spec）
     spec_hit = bool(hits)
     if rendered_by == "mixed":
         raise ValueError("rendered_by=mixed：同一次执行挂了两个渲染入口，路径有歧义，拒绝记账")
@@ -314,6 +337,7 @@ def record_hit(source: str, mode: str = "", outdir: str = "", tag: str = "",
            "covered": covered,
            "specs": [sk.get("name") for sk in hits],
            "grid_emitted": grid,          # 全功能与否：None=未知（旧行/未测）
+           "sidecar_emitted": sidecar,    # 姿势/相机指纹：缺它 view_selfcheck 会 UNTESTED
            "views": views}
     path = Path(os.environ.get("RIGCHECK_SPEC_HITS") or (HERE / "reports" / "shot_spec_hits.jsonl"))
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -360,6 +384,7 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
         e = by.setdefault(tag, {"runs": 0, "covered": 0, "bare": 0, "full": 0,
                                 "grid_unknown": 0, "legacy": 0, "unmarked": 0,
                                 "partial": 0, "partial_min": None, "rolled_back": 0,
+                                "no_sidecar": 0,
                                 "spec_hit_runs": 0, "spec_hit_assets": set(),
                                 "per_asset": {}, "per_asset_full": {},
                                 "first": None, "last": None})
@@ -383,13 +408,16 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
                 continue
             if r.get("spec_hit") is True and rby == "legacy":
                 e["legacy"] += 1                  # 有 spec 但旧脚本执行 → 不算接管
+            elif r.get("spec_hit") is False:
+                e["bare"] += 1                    # 压根没有 spec：这条活仍是纯 legacy
             else:
-                e["bare"] += 1 if r.get("spec_hit") is False else 0
                 e["unmarked"] += 1                # 旧行/干查：路径未标，provisional
             continue
         src = src0
         e["covered"] += 1
         e["per_asset"][src] = e["per_asset"].get(src, 0) + 1
+        if r.get("sidecar_emitted") is False:
+            e["no_sidecar"] += 1                  # 缺 sidecar：C0/C1/C2 未测，不许当 pass
         if r.get("grid_emitted") is True:
             e["full"] += 1
             e["per_asset_full"][src] = e["per_asset_full"].get(src, 0) + 1
@@ -437,6 +465,14 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
         if hit_assets > covered_assets:
             reasons.append("spec 命中资产 %d / 接管资产 %d（差 %d：命中存在但未接管）"
                            % (hit_assets, covered_assets, hit_assets - covered_assets))
+        parts = e["covered"] + e["partial"] + e["legacy"] + e["bare"] + e["unmarked"]
+        eq_ok = parts == e["runs"]
+        if not eq_ok:
+            reasons.append("计数不自洽：covered+partial+legacy+bare+unmarked=%d ≠ runs=%d"
+                           % (parts, e["runs"]))
+        if e["no_sidecar"]:
+            reasons.append("sidecar 缺失 %d 行（C0/C1/C2 未测，不当 pass；等 spec 引擎补 pose_sidecar）"
+                           % e["no_sidecar"])
         if e["rolled_back"]:
             reasons.append("已回滚 %d 行（保留证据，不计 covered）" % e["rolled_back"])
         if e["legacy"]:
@@ -453,10 +489,10 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
                     "spec_hit_runs": e["spec_hit_runs"],
                     "legacy": e["legacy"], "unmarked": e["unmarked"],
                     "partial": e["partial"], "partial_min": e["partial_min"],
-                    "rolled_back": e["rolled_back"],
+                    "rolled_back": e["rolled_back"], "no_sidecar": e["no_sidecar"],
                     "per_asset": e["per_asset"], "per_asset_full": e["per_asset_full"],
                     "span_days": None if span is None else round(span, 1),
-                    "span_status": span_status,
+                    "span_status": span_status, "equation_ok": eq_ok,
                     "ready": not reasons, "reasons": reasons}
     return out
 

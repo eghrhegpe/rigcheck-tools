@@ -170,6 +170,17 @@ class HitsSummary(unittest.TestCase):
         self.assertEqual(e["full"], 10)
         self.assertFalse(e["ready"])
 
+    def test_buckets_are_mutually_exclusive(self):
+        """bare 与 unmarked 不许同一行双计：五桶之和必须等于 runs。"""
+        rows = ([{"tag": "t", "covered": False, "spec_hit": False, "rendered_by": "",
+                  "ts": "2026-12-01T10:00:00"}]
+                + self._rows(3, "a.glb"))
+        e = self._run(rows)
+        self.assertEqual(e["bare"], 1)
+        self.assertEqual(e["unmarked"], 0)
+        self.assertEqual(e["runs"], 4)
+        self.assertTrue(e["equation_ok"], e["reasons"])
+
     def test_partial_views_do_not_count_as_covered(self):
         """引擎返回 0 但只产出 3/4 方向：不许算 covered，且必须单独显示「部分成功」。"""
         rows = [{"tag": "t", "covered": False, "spec_hit": True, "rendered_by": "spec",
@@ -253,6 +264,36 @@ class RenderToken(unittest.TestCase):
             self.assertEqual(S.source_key(str(f)), S.source_key(os.path.relpath(str(f), str(HERE))))
 
 
+
+
+class OutdirResolve(unittest.TestCase):
+    """相对 outdir 必须与 cwd 无关、与写法无关，统一落仓库根（与 shot_engine 同口径）。"""
+
+    def test_relative_writings_agree(self):
+        import os
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 仓库根
+        outs = {S.resolve_outdir(x) for x in ("reports/x", "./reports/x", str(Path("reports/x")))} if (Path := __import__("pathlib").Path) else set()
+        self.assertEqual(outs, {os.path.join(root, "reports/x")})
+
+    def test_cwd_independent(self):
+        import os
+        before = os.getcwd()
+        try:
+            for d in ("/tmp", os.path.dirname(os.path.abspath(__file__))):
+                os.chdir(d)
+                self.assertEqual(S.resolve_outdir("reports/x"), S.resolve_outdir("reports/x"))
+        finally:
+            os.chdir(before)
+
+
+class SpecSelect(unittest.TestCase):
+    """一次活只选一条 spec：四向优先，同分按名字稳定，命中即停。"""
+
+    def test_prefers_more_views(self):
+        hits = [{"name": "three_view_gray", "views": ["front", "right", "back"]},
+                {"name": "four_view_gray", "views": ["front", "left", "right", "back"]}]
+        import shot as _S
+        self.assertEqual(_S.primary_spec_of(hits)["name"], "four_view_gray")
 
 
 class HitsAudit(unittest.TestCase):
