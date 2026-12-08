@@ -100,6 +100,7 @@ try:
     def _ev(g6="OK", g8="SKIP", blend="x.blend", blend_sha=_sha):
         # 指纹落在 bindgate 块（与 run.py --register 写的位置一致），不塞进 motion_smoke
         return {"bindgate": {
+            "rev": u.rule_rev("bind_gate"),
             "verdict": "OK",
             "motion_smoke": {"ran": True, "g6": g6, "g8": g8, "clip": 1},
             "blend": blend, "blend_sha": blend_sha,
@@ -128,8 +129,10 @@ finally:
 
 _src_run = (HERE / "run.py").read_text(encoding="utf-8")
 check("--register 写 12 位 blend_sha（比对口径同源）",
-      'hashlib.sha256(blend.read_bytes()).hexdigest()[:12]' in _src_run)
+      "sha256_of(blend, short=12)" in _src_run)
 check("--register 只落主件（副件不覆盖主账）", "REGISTER_REFUSE" in _src_run)
+check("--register 拒收仓外读数（/tmp 报告无从复核）", "不在仓内" in _src_run)
+check("--register 落 failed 清单（报告没了也能读出哪条红）", '"failed": failed' in _src_run)
 
 # 收口放在最后：上面 T1 段若早退，那几条「烟测未跑 → 不得 U3」永远不会影响 rc
 # （2026-12-08 实测：旧版在 G7 段后就 sys.exit，T1 三条只打印断言、从不计红）

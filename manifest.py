@@ -777,6 +777,10 @@ def _checks_from_probe(probe, src_path):
     _pk = peak_of(_ap)
     out["deform_probe"] = {
         "armature": probe.get("armature"),
+        # 被测件归属：探针侧一直写 `blend`，固化时丢掉 → 任务卡只能拿「37% 坏姿态」
+        # 去卡一件不知道是哪份 blend 的账（docs/1108 §八）。原样带过去。
+        **({"blend": probe.get("blend")} if probe.get("blend") else {}),
+        **({"src_sha": probe.get("src_sha")} if probe.get("src_sha") else {}),
         # 判据版本随读数走（R39-F1）：探针侧的探针版本，固化后 status 才能报「判据漂移」。
         "tool_rev": probe.get("tool_rev"),
         # 读数「从哪儿量的」＋「哪些形变引擎里没有」（R38-F6）：此前 non_exported_modifiers

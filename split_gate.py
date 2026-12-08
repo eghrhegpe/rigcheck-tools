@@ -41,7 +41,7 @@ except ModuleNotFoundError:  # pragma: no cover
     bpy = None
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from rigcheck_util import ensure_utf8_stdio, repo_rel  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio, repo_rel, sha256_of  # noqa: E402
 
 SPLIT_GATE_REV = 3   # rev3：G4 由「名字命中」换成「有效眼件 / 画眼 WARN」（docs/1099）
 MIN_PARTS = 8
@@ -306,6 +306,7 @@ def probe_blend(strict=False):
         topo = None
     r = judge(parts, len(mats), strict=strict, uv=uv, topo=topo)
     r["file"] = repo_rel(bpy.data.filepath)   # 仓内相对：绝对路径换机即废（toollint readout-abs-path）
+    r["src_sha"] = sha256_of(bpy.data.filepath, short=16)   # 被测件归属（docs/1108 §八）
     r["format"] = "blend"
     return r
 

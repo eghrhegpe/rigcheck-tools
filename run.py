@@ -39,6 +39,7 @@ import blender_path  # Blender 可执行文件发现的唯一实现
 from layout_scan import _is_model_dir, cmd_layout  # 存放规范闸门实现体（R43-F2；_is_model_dir 供旧测试）
 from rigcheck_util import pad as _pad, ensure_utf8_stdio, write_json  # 纯 Python 侧唯一实现（status_scan 共用）
 from rigcheck_util import asset_dir_candidates, repo_rel, default_asset_root  # 账本搬家：资产目录枚举域跨三仓根（2026-12-03）
+from rigcheck_util import sha256_of  # 分块 sha：大 .blend/.glb 不整块进内存（R43 口径）
 from rigcheck_util import BUDGET_TIERS, BONES_MIN, _ratio_band, rule_rev  # 预算分档/档位口径（R15-F4：下沉到 util，断开 rigfit→run 反向依赖）
 from rigcheck_util import RATIO_BAND_SMOOTH, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT
 from rigcheck_tools import TOOLS, DELIVER_CHAIN  # 编排脚本名集中台账（R15-F1/F8）+ deliver 三向映射（R15-F2/F9）
@@ -4071,7 +4072,7 @@ def cmd_relink_stamp(a) -> int:
             if not p.exists():
                 miss += 1
                 continue
-            sha = hashlib.sha256(p.read_bytes()).hexdigest()
+            sha = sha256_of(p)
             mb = round(p.stat().st_size / 1e6, 1)
             if blk.get("glb_sha") == sha and blk.get("glb_mb") == mb:
                 same += 1
@@ -4259,13 +4260,21 @@ def cmd_bindgate(a) -> int:
                 print("REGISTER_REFUSE %s：账主件是 %s，本次是 %s（副件不落主账）"
                       % (ap, primary, repo_rel(blend)))
                 return min(p.returncode, 2)
-            import hashlib
+            rep = repo_rel(a.json)
+            if os.path.isabs(rep):
+                # /tmp 里的读数下一轮就没了：账里只剩 verdict，连哪条 G 红都查不回来
+                print("REGISTER_REFUSE %s：读数 %s 不在仓内（须落在 reports/ 下才能复核）"
+                      % (ap, rep))
+                return min(p.returncode, 2)
+            failed = [k.upper() for k in ("g1", "g2", "g3", "g4", "g5", "g6", "g7", "g8")
+                      if str((doc.get(k) or {}).get("verdict", "")).upper().startswith("FAIL")]
             asset.setdefault("checks", {})["bindgate"] = {
                 "rev": doc.get("rev"), "verdict": doc.get("verdict"),
+                "failed": failed,          # 报告被清理后仍能读出「哪几条红」
                 "motion_smoke": doc.get("motion_smoke") or {},
-                "report": repo_rel(a.json),
+                "report": rep,
                 "blend": repo_rel(blend),
-                "blend_sha": hashlib.sha256(blend.read_bytes()).hexdigest()[:12],
+                "blend_sha": sha256_of(blend, short=12),
             }
             from rigcheck_util import atomic_write_text
             atomic_write_text(ap, json.dumps(asset, ensure_ascii=False, indent=1))

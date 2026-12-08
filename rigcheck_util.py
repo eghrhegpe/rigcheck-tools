@@ -14,6 +14,7 @@ import contextlib
 import hashlib
 import os
 import time
+from functools import lru_cache
 from pathlib import Path
 
 # 仓库根（本文件在 _rigcheck/ 下；AGENTS：_rigcheck 是 clone 到本目录的独立仓库）
@@ -56,6 +57,32 @@ def resolve(p):
         if c.exists():
             return c
     return REPO_ROOT / q
+
+
+def _path_candidates(p, root):
+    """读数里的件路径 → 候选绝对路径：绝对原样；相对同时按仓根与 `rigcheck-dist` 展开。
+
+    两条相对基准都真实存在：`asset.json` 的 `files.blend` 相对 `rigcheck-dist` 写，
+    `bindgate --register` 的 `blend` 相对仓根写（run.py 的落账校验也是这两个候选）。
+    只做路径归一化，不 `exists()`——缺件由调用方自己报。
+    """
+    q = Path(str(p))
+    if q.is_absolute():
+        return {q.resolve()}
+    base = Path(root or REPO_ROOT)
+    return {(base / q).resolve(), (base / "rigcheck-dist" / q).resolve()}
+
+
+def same_asset_file(a, b, root=None):
+    """两条路径写法不同（仓根相对 / rigcheck-dist 相对 / 绝对 / 带 `./`）但指向同一份文件。
+
+    返回 True/False；任一侧为空 → None（无从比对，口径交给调用方）。
+    **不要**直接比字符串：账里主件与学生证据大概率一个仓根相对、一个绝对，
+    直接 `!=` 会把本来一致的账全判成陈旧（docs/1108 的 8 件历史资产就是这么被误伤的）。
+    """
+    if not a or not b:
+        return None
+    return bool(_path_candidates(a, root) & _path_candidates(b, root))
 
 
 def reports_root(tool_root=None):
@@ -531,6 +558,8 @@ def sha256_of(path, full: bool = False, short: int | None = None) -> str | None:
 # 里没有规则版本 ⇒ 谁也查不出（实测：鞍马小春同一 sha，asset.json 记 PASS，今日 gate 记 FAIL）。
 # 修法不是新造 hash 机制，是把各判据文件**已经有的** rev 常量抄进冻结副本。
 RULE_SOURCES = {
+    "bind_gate": ("bind_gate.py", "GATE_REV"),
+    "split_gate": ("split_gate.py", "SPLIT_GATE_REV"),
     "glb_gate": ("glb_gate.py", "GLB_GATE_REV"),
     "rig_families": ("rig_families.py", "RIG_FAMILIES_REV"),
     "probe_deform": ("probe_deform.py", "PROBE_DEFORM_REV"),
@@ -578,8 +607,12 @@ def read_const(path, name):
     return None
 
 
+@lru_cache(maxsize=None)
 def rule_rev(key):
-    """当前判据版本号；读不到返回 None（调用方降级成 UNKNOWN，不当成「一致」）。"""
+    """当前判据版本号；读不到返回 None（调用方降级成 UNKNOWN，不当成「一致」）。
+
+    加缓存：AST 读源码 5ms/次，`task --all` 一件要问两次；判据文件在一个进程里不会变。
+    """
     src = RULE_SOURCES.get(key)
     if not src:
         return None
@@ -1227,12 +1260,14 @@ BIND_STAGES = (
     },
 )
 
-def motion_smoke_ok(checks, root=None):
+def motion_smoke_ok(checks, root=None, primary=None):
     """U2 动作烟测是否已跑、没判 FAIL，且**跑的就是现在这份 blend**（同件比对）。
 
-    证据唯一来源：`checks.bindgate.motion_smoke`（bind_gate `--json` 里的同名块，
-    `run.py bindgate --register <asset.json>` 落账）。烟测没跑就不许进 U3/U4——
-    U3 的 walkgen/limits 只管「走路参数」，管不了「肩膀一抬就塌」。
+    证据唯一来源：`checks.bindgate`（bind_gate `--json` 落账，`run.py bindgate
+    --register <asset.json>` 写入）。判词顺序：ran → G6/G8 → **整闸 verdict** →
+    **GATE_REV** → 件指纹。后两条是 2026-12-08 补的：只看 `motion_smoke` 两项等于把
+    「U2b 绑权通过」偷换成「动作两项没红」（芳乃账上 verdict=FAIL、g6/g8=OK）；
+    判据升版后旧 PASS 也会顺着 `rev` 缺口混进新闸（docs/738）。
 
     指纹：`--register` 落账时同写 `blend`（相对仓路径）与 `blend_sha`（bytes sha256 前
     12 位）。这里按**证据自己记的那条路径**复算，不猜「第一份 blend」（一件资产可能 9 份
@@ -1243,6 +1278,9 @@ def motion_smoke_ok(checks, root=None):
     docs/1099 实测）——代价是多跑一次烟测；宁可重跑，不可拿旧读数放行。
 
     `root`：证据里相对路径的解析根（生产传仓根 REPO_ROOT）。不传时按 CWD/仓根兜底。
+    `primary`：`files.blend`（账主件）。传了就先比对「证据记的件 == 账主件」——
+    重绑输出到**新文件**时旧件字节不变、sha 依旧相等，只查 sha 拦不住。任一侧为空
+    （老账没写 files.blend）→ 跳过这条，保持原有口径，别把无证据的老账一锅端。
     """
     b = (checks or {}).get("bindgate") or {}
     m = b.get("motion_smoke") or {}
@@ -1251,17 +1289,40 @@ def motion_smoke_ok(checks, root=None):
     bad = [k for k in ("g6", "g8") if str(m.get(k, "")).upper().startswith("FAIL")]
     if bad:
         return False, "动作烟测 FAIL " + "/".join(bad)
+    # 整闸判词：U3 的前提是「U2b 绑权通过」，不是「动作两项没红」。G1/G2/G3/G7 任一 FAIL
+    # 时 smoke 仍可能全绿（芳乃账上就是这样：verdict=FAIL、g6/g8=OK），只查动作会放行。
+    verdict = b.get("verdict")
+    if verdict and str(verdict).upper().startswith("FAIL"):
+        codes = [str(x) for x in (b.get("failed") or []) if x]
+        return False, ("绑权门禁 FAIL%s（非动作项未过，U3 放行前提是 U2b 整闸 OK）"
+                       % (("（未过项 %s）" % "/".join(codes)) if codes else ""))
+    # 判据版本：GATE_REV 升过（2→3→4）而旧证据照用 = 拿旧尺子的 PASS 过新闸（docs/738）
+    cur_rev = rule_rev("bind_gate")
+    if cur_rev is not None:
+        rev = b.get("rev")
+        if rev is None:
+            return False, "烟测证据没记 GATE_REV（旧登记），证不出按哪版判据跑的"
+        try:
+            if int(rev) < int(cur_rev):
+                return False, ("烟测证据是 GATE_REV %s 的旧口径（当前 %s），须重跑 bindgate"
+                               % (rev, cur_rev))
+        except (TypeError, ValueError):
+            return False, "烟测证据的 GATE_REV 不可读（%r）" % (rev,)
     rel, sha = b.get("blend"), b.get("blend_sha")
     if not rel:
         return False, "烟测证据未记 blend 路径（旧登记），无法证明对应当前件"
     if not sha:
         return False, "烟测证据未记 blend 指纹（旧登记），重刷权重后无从比对"
+    if primary and same_asset_file(rel, primary, root) is False:
+        # 重绑到新件时旧文件字节没变、sha 仍相等，只查 sha 会漏（docs/1108 §二）
+        return False, ("烟测证据记的是 %s，账主件是 %s（归一化后仍不是同一份），"
+                       "换件/重绑后旧 ran 不得放行" % (rel, primary))
     p = Path(str(rel))
     if not p.is_absolute():
         p = (Path(root) / p) if root else resolve(rel)
     if not p.exists():
         return False, "烟测证据指向的 blend 已不在原路径（%s）" % rel
-    cur = hashlib.sha256(p.read_bytes()).hexdigest()[:12]
+    cur = sha256_of(p, short=12)
     if cur != str(sha):
         return False, ("烟测证据指纹 %s 与当前 blend %s 不一致（重刷/重存过工程），"
                        "须重跑 bindgate --register" % (str(sha)[:12], cur))
