@@ -48,16 +48,22 @@ with tempfile.TemporaryDirectory() as td:
     os.environ.pop("SKIP_PRECOMMIT")
 
     os.remove(os.path.join(repo, ".session_paths"))
-    ok("无清单不启用 → rc=0", P.main(repo) == 0)
-
-    # 三种状态要能分开读：没装（无清单）/ 跳过（SKIP_PRECOMMIT）/ 真触发。
-    # 没有这一行，「闸整天没触发」与「闸放行了」在终端上是同一个结局。
     import contextlib
     import io
+    first = io.StringIO()
+    with contextlib.redirect_stdout(first):
+        rc_off = P.main(repo)
+    ok("无清单不启用 → rc=0", rc_off == 0)
+    ok("无清单要显式说「未启用」，不许静默", "未启用" in first.getvalue(), first.getvalue())
+
+    # 「安静」不等于「失明」：同仓库第二次起只落日志，但日志里必须有这一条。
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         P.main(repo)
-    ok("无清单要显式说「未启用」，不许静默", "未启用" in buf.getvalue(), buf.getvalue())
+    log = os.path.join(repo, "_rigcheck", ".gate_cache", "precommit_path_gate.log")
+    logged = os.path.exists(log) and "未启用" in open(log, encoding="utf-8").read()
+    ok("重复调用：终端安静但日志留痕（未启用）", buf.getvalue().strip() == "" and logged,
+       buf.getvalue() + " log_ok=" + str(logged))
 
 print(f"{len(FAIL)} 失败" if FAIL else "precommit_paths 全部通过")
 sys.exit(1 if FAIL else 0)
