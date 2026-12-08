@@ -29,6 +29,7 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import render_common as RC  # noqa: E402  出图/相机唯一实现（T2b）
 import shotlib as SL                  # noqa: E402  出图清单（blend/机位/姿势）
 import riglib  # noqa: E402
 import rig_profile as rp
@@ -201,8 +202,7 @@ def _render_legend(sc, cam, cam_data, meshes, colors, outdir, tag, rw, rh):
         made.append(sw)
         made.append(_text(cam, nm, size, x + size * 1.05, y, white))
     out = os.path.join(outdir, f"{tag}_legend.png")
-    sc.render.filepath = out
-    bpy.ops.render.render(write_still=True)
+    RC.render_to(sc, out, guard=False)
     try:
         SL.stamp(outdir, [out], "pose_shot", 2, blend=bpy.data.filepath, cam=cam,
                  view="legend", pose="legend", res=(lw, lh), extra={"legend": True})
@@ -276,11 +276,7 @@ def main(argv=None) -> int:
     sc.render.resolution_x, sc.render.resolution_y = rw, rh
     sc.render.film_transparent = False
 
-    cam_data = bpy.data.cameras.new("POSESHOT")
-    cam_data.type = "ORTHO"
-    cam = bpy.data.objects.new("POSESHOT", cam_data)
-    sc.collection.objects.link(cam)
-    sc.camera = cam
+    cam, cam_data = RC.create_ortho_cam(sc, "POSESHOT")
 
     def flush(n=2):
         for _ in range(n):
@@ -395,8 +391,7 @@ def main(argv=None) -> int:
         for view in views:
             aim(view)
             path = os.path.join(outdir, f"{tag}_{name}_{view}.png")
-            sc.render.filepath = path
-            bpy.ops.render.render(write_still=True)
+            RC.render_to(sc, path, guard=False)
             try:
                 SL.stamp(outdir, [path], "pose_shot", 2, blend=bpy.data.filepath, cam=cam,
                          view=view, pose=name, res=(rw, rh),

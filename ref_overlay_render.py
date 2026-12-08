@@ -212,11 +212,8 @@ def main():
     dist = float(np.linalg.norm(V.max(0) - V.min(0))) * 3 + 1.0
     cam_loc = cam_center + front * dist
 
-    cam_data = bpy.data.cameras.new("ov")
-    cam_data.type = "ORTHO"
+    cam, cam_data = RC.create_ortho_cam(bpy.context.scene, "ov")
     cam_data.ortho_scale = ortho_scale
-    cam = bpy.data.objects.new("ov", cam_data)
-    bpy.context.scene.collection.objects.link(cam)
     scene = bpy.context.scene
     scene.camera = cam
     cam.location = Vector(cam_loc)

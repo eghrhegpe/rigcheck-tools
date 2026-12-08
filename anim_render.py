@@ -24,6 +24,7 @@ import numpy as np
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import render_common as RC  # noqa: E402  出图/相机唯一实现（T2b）
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 from riglib import pick_armature, mesh_children, bind_action, clear_pose  # noqa: E402
 from facing import resolve_front, front_cam_offset, front_ortho_width  # noqa: E402
@@ -36,7 +37,10 @@ def setup_camera(scene, meshes, arm, o):
 
     正面轴与布光都跟骨架朝向走（`--axis` 仅作显式覆盖），不再按 +Y 写死。
     """
-    cam = bpy.data.objects.get("anim_cam") or bpy.data.objects.new("anim_cam", bpy.data.cameras.new("anim_cam"))
+    from render_common import create_ortho_cam
+    cam = bpy.data.objects.get("anim_cam")
+    if cam is None:
+        cam, _ = create_ortho_cam(scene, "anim_cam")
     if cam.name not in scene.collection.objects:
         scene.collection.objects.link(cam)
     cam.data.type = "ORTHO"
@@ -171,8 +175,7 @@ def main():
         want_frames = [int(x) for x in frames_opt.split(",") if x.strip()]
         for f in want_frames:
             scene.frame_set(f)
-            scene.render.filepath = os.path.join(png_dir, f"f{f:04d}")
-            bpy.ops.render.render(write_still=True)
+            RC.render_to(scene, os.path.join(png_dir, f"f{f:04d}"), guard=False)
         # 还原回 range 起点，避免后续 MP4 从中间开始
         scene.frame_set(start)
         _guard_pngs(png_dir, [want_frames[0], want_frames[len(want_frames) // 2], want_frames[-1]])

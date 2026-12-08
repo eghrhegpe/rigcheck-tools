@@ -23,6 +23,9 @@ import os
 import sys
 from mathutils import Vector
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import render_common as RC  # noqa: E402  出图/相机唯一实现（T2b）
+
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 
 
@@ -96,12 +99,8 @@ scn.render.image_settings.file_format = 'JPEG'
 scn.render.image_settings.quality = 98
 
 # ---------- 相机（ARP 公式，auto_rig_smart.py:2974-3071） ----------
-cam_data = bpy.data.cameras.new("smart_cam")
-cam_data.type = 'ORTHO'
+cam, cam_data = RC.create_ortho_cam(scn, "smart_cam")
 cam_data.clip_end = 50000
-cam = bpy.data.objects.new("smart_cam", cam_data)
-bpy.context.collection.objects.link(cam)
-scn.camera = cam
 
 
 def shoot(name, location, rotation, ortho_scale):
@@ -110,8 +109,7 @@ def shoot(name, location, rotation, ortho_scale):
     cam_data.ortho_scale = ortho_scale
     bpy.context.view_layer.update()
     path = os.path.join(OUTDIR, name + ".jpg")
-    scn.render.filepath = path
-    bpy.ops.render.render(write_still=True)
+    RC.render_to(scn, path, guard=False)
     print(f"[smart_render] {name}: cam=({location[0]:.2f},{location[1]:.2f},{location[2]:.2f}) "
           f"ortho={ortho_scale:.3f} -> {path}")
 

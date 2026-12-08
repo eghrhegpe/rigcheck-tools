@@ -21,6 +21,7 @@ import argparse, colorsys, json, os, sys, time
 import bpy
 from mathutils import Matrix, Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import render_common as RC  # noqa: E402  出图/相机唯一实现（T2b）
 import preview_geom
 import topology
 from mesh_topo import union_find
@@ -133,8 +134,7 @@ def render(a, objs):
     sc.display.render_aa = "16"
     w, h = (int(x) for x in a.res.split("x"))
     sc.render.resolution_x = w; sc.render.resolution_y = h
-    cd = bpy.data.cameras.new("cam"); cd.type = "ORTHO"
-    cam = bpy.data.objects.new("cam", cd); sc.collection.objects.link(cam); sc.camera = cam
+    cam, cd = RC.create_ortho_cam(sc, "cam")
     dist = tall * 4; aspect = w / h
     corners = [Vector((x, y, z)) for x in (lo.x, hi.x) for y in (lo.y, hi.y) for z in (lo.z, hi.z)]
     up = up_axis(objs)
@@ -157,8 +157,7 @@ def render(a, objs):
         hh = max(abs((c - Vector(center)).dot(up)) for c in corners) * 2
         cd.ortho_scale = max(hh, hw / aspect) * 1.08
         out = os.path.join(os.path.abspath(a.outdir), "%s_%s.png" % (a.tag, name.strip()))
-        sc.render.filepath = out
-        bpy.ops.render.render(write_still=True)
+        RC.render_to(sc, out, guard=False)
         print("wrote", out)
 
 

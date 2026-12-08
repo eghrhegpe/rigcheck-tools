@@ -45,5 +45,31 @@ class EngineVer(unittest.TestCase):
         self.assertLessEqual(len(sha), 20)
 
 
+class SingleCamera(unittest.TestCase):
+    """自建相机只允许出现在定义处（render_common / shotlib），调用方一律调 create_ortho_cam。
+
+    为什么（T2b，2026-12-08）：全仓 21 处 `bpy.data.cameras.new` 各自 3–4 行，
+    谁抄漏 `type="ORTHO"` / 忘记 link / 忘记 scene.camera 都出不了图。
+    """
+
+    ALLOW = {"render_common.py", "shotlib.py", "test_shotlib.py", "test_shot_contract.py"}
+
+    def test_no_selfbuilt_camera_in_cluster(self):
+        import json
+        from pathlib import Path
+        files = json.loads(Path("configs/shot_cluster.json").read_text(encoding="utf-8"))
+        files = files["files"] if isinstance(files, dict) else files
+        if isinstance(files, dict):
+            files = list(files)
+        bad = []
+        for n in files:
+            p = Path(n)
+            if p.name in self.ALLOW or not p.exists():
+                continue
+            if "bpy.data.cameras.new" in p.read_text(encoding="utf-8", errors="ignore"):
+                bad.append(n)
+        self.assertEqual(bad, [], "这些文件自建相机，应改调 render_common.create_ortho_cam：%s" % bad)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
