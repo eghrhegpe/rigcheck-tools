@@ -150,7 +150,7 @@ def main() -> int:
         cams[v] = matrix
         cams_meta[v] = {"ortho_scale": round(float(span), 6),
                         "loc": [round(float(x), 6) for x in cam.location],
-                        "matrix": matrix, "sensor_fit": cam_data.sensor_fit}
+                        "sensor_fit": cam_data.sensor_fit}
         fp = outdir / f"{spec['name']}_{v}.png"
         render_common.render_to(scene, str(fp), guard=("crop" in spec.get("gates", ["crop"])))
         files.append(str(fp))

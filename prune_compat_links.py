@@ -39,8 +39,7 @@ def _refs(reports: Path):
 
 def candidates(reports: Path):
     out = []
-    for sub in ("visual_proof", "vrt"):
-        d = reports / sub
+    for d in (paths.compat_visual_proof_root(reports), paths.compat_vrt_root(reports)):
         if not d.is_dir():
             continue
         for p in sorted(d.iterdir()):

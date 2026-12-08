@@ -259,7 +259,7 @@ def main(argv=None):
             r = audit(d)
             if r["errors"] or r["warns"]:
                 assets[d.name] = r
-        out = {"root": str(shots), "layout": layout, "assets": assets,
+        out = {"root": str(shots.resolve()), "layout": layout, "assets": assets,
                "errors": len(layout.get("errors") or []) +
                          sum(len(r.get("errors") or []) for r in assets.values()),
                "warnings": len(layout.get("warnings") or []) +
