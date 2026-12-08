@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 REQ = ("p999", "spike_rate", "worst", "rigid_share")
+FOLLOW_RATIO_MAX = 0.60   # 与 breadth_ab 同值；分布见 ADR §十八.5.5
 PENDING = "pending"
 
 
@@ -28,6 +29,14 @@ def check(payload, allow_pending=True):
             r["breadth"] = PENDING
         if r.get("suspect_rigid") and r.get("breadth") != PENDING:
             bad.append((name, "rigid_has_breadth", r.get("breadth")))
+            r["breadth"] = PENDING
+        # 4) 跟随误差：候选的 follow/diag > 0.6 → 该候选不能进选档；
+        #    若赢家本身超限，breadth 退回 pending（「不撕但不动」不许当通过）
+        pick = r.get("breadth")
+        pv = (rd.get(pick) or {}) if pick in rd else {}
+        fr = pv.get("follow_ratio")
+        if fr is not None and fr > FOLLOW_RATIO_MAX:
+            bad.append((name, "chosen_follow_over", fr))
             r["breadth"] = PENDING
         if r.get("breadth") == "legacy" and not r.get("legacy_source"):
             bad.append((name, "legacy_without_source", ""))
@@ -46,6 +55,7 @@ def main(argv):
     files = [Path(p) for p in argv if p.endswith(".json")]
     total = {"rows": 0, PENDING: 0, "narrow": 0, "broad": 0, "legacy": 0, "suspect": 0}
     problems = []
+    chosen_fail = []
     for f in files:
         payload = json.loads(f.read_text())
         rows, bad = check(payload)
@@ -55,10 +65,14 @@ def main(argv):
         for r in rows:
             total[r["breadth"]] = total.get(r["breadth"], 0) + 1
         problems += [(str(f.name),) + b for b in bad]
+        chosen_fail += [(f.name, r["part"], r["breadth"], r.get("verdict"))
+                        for r in rows if r.get("verdict") == "relative_best_but_fail"]
         print(f"CHECK {f.name} rows={len(rows)} pending={sum(1 for r in rows if r['breadth']==PENDING)} "
               f"suspect={sum(1 for r in rows if r.get('suspect_rigid'))}")
     for p in problems:
         print("  ✗", *p)
+    for c in chosen_fail:
+        print("  ! 相对最优但跨阈值:", *c)
     print(f"TOTAL rows={total['rows']} narrow={total['narrow']} broad={total['broad']} "
           f"legacy={total['legacy']} pending={total[PENDING]} suspect={total['suspect']} "
           f"problems={len(problems)}")

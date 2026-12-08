@@ -22,6 +22,7 @@ import part_roles as pr
 import part_features as pf
 import weight_rebind as wr
 
+FOLLOW_RATIO_MAX = 0.60   # 跟随误差/件对角线：6 资产分布谷底（袖口 34% ↔ 138%，ADR §十八.5.5）
 DEFAULT_BONES = ("DEF-spine.002", "DEF-spine.003", "DEF-spine.004")
 DEG = 70.0
 
@@ -278,8 +279,12 @@ def main(argv):
                 probe = probe + sorted(ARM_EXTRA & set(bones))
             m = _measure(arm, o, probe, a.deg)
             m["probes"] = len(probe)
+            m["diag_mm"] = round(float(np.linalg.norm(pts.max(axis=0) - pts.min(axis=0)) * 1000), 1)
             if skins and o not in skins:
                 m["follow_p95_mm"] = _follow_err(arm, o, skins, probe, a.deg)
+                fv = m["follow_p95_mm"]
+                m["follow_ratio"] = (None if fv is None or not m["diag_mm"]
+                                     else round(fv / m["diag_mm"], 3))
             m["rigid_share"] = round(float(np.mean([len(x) == 1 for x in plan])), 3)
             # 「整件权重逐点完全相同」也是一种假赢家：形变是刚体变换 → p99.9 恒 1.0，
             # 但布件本该有渐变。用逐点权重的标准差把它抓出来（比 rigid_share 更准）
@@ -292,7 +297,9 @@ def main(argv):
         # 一骨锁死的候选 p99.9 恒为 1.0：没有形变不等于绑定对，是「不动」——
         # 直接判无效，否则宽档靠「全骨竞争 → top1 截断成刚性」作弊（koharu 袖口实测 1.0）
         sc = {k: v["p999"] + 3.0 * v["spike_rate"]
-              + (9.0 if (v["rigid_share"] > 0.5 or v["w_var"] < 0.01) else 0.0)
+              + (9.0 if (v["rigid_share"] > 0.5 or v["w_var"] < 0.01
+                         or (v.get("follow_ratio") is not None and v["follow_ratio"] > FOLLOW_RATIO_MAX))
+                 else 0.0)
               for k, v in out.items()}
         pick = min(sc, key=sc.get)
         fp = {"size_mm": [round(float(x) * 1000, 1) for x in (pts.max(axis=0) - pts.min(axis=0))],
@@ -305,6 +312,8 @@ def main(argv):
             "why": "；".join(
                 f"{k}: {v['p999']}/{v['spike_rate']}"
                 + ("[无效:w_var<0.01]" if v["w_var"] < 0.01 else "")
+                + ("[无效:跟随>60%]"
+                   if (v.get("follow_ratio") or 0) > FOLLOW_RATIO_MAX else "")
                 + ("[无效:刚性]" if v["rigid_share"] > 0.5 else "")
                 for k, v in out.items()),
             "suspect_rigid": out[pick]["p999"] < 1.01 and out[pick]["w_var"] < 0.01,
