@@ -96,26 +96,41 @@ def main() -> int:
     t0 = time.time()
     spec = json.loads(Path(a.spec).read_text(encoding="utf-8"))
     size = a.size or int(spec.get("size", 512))
+    res = tuple(int(x) for x in (spec.get("res") or (size, size)))
     views = [v for v in (a.only.split(",") if a.only else spec.get("views", ["front"])) if v]
 
     meshes = _load(spec)
     scene = bpy.context.scene
+    if spec.get("lying"):
+        # 横躺测试位（1165/1166 的已知场景）：整棵根节点挂空物体转 90°，只用于取景口径 fixture
+        ctr = np.mean([np.array(o.matrix_world.translation) for o in meshes], axis=0)
+        emp = bpy.data.objects.new("lying_pivot", None)
+        scene.collection.objects.link(emp)
+        emp.location = tuple(float(x) for x in ctr)
+        for o in [x for x in bpy.data.objects if x.parent is None and x.type in ("MESH", "ARMATURE")]:
+            o.parent = emp
+            o.matrix_parent_inverse = emp.matrix_world.inverted()
+        emp.rotation_euler.x = np.pi / 2
+        bpy.context.view_layer.update()
     shading = spec.get("shading", "gray")
     if shading == "gray":
-        render_common.setup_gray_workbench(scene, size, size)
+        render_common.setup_gray_workbench(scene, res[0], res[1])
     elif shading in ("tex", "cel"):
-        render_common.setup_tex_eevee(scene, size, size)
+        render_common.setup_tex_eevee(scene, res[0], res[1])
         render_common.relink_missing_images()
     else:
         raise ValueError(f"未知 shading={shading}")
 
     cam, cam_data = render_common.create_ortho_cam(scene, "shot")
+    # frame_span 的语义是「竖向跨度」；默认 sensor_fit=AUTO 在横幅画幅下会把 ortho_scale
+    # 映射到横向 → 高个主体上下被裁（16:9 实测）。钉 VERTICAL 后语义在所有画幅成立。
+    cam_data.sensor_fit = "VERTICAL"
     lo, hi = _bounds(meshes)
     center = tuple(float(x) for x in (lo + hi) / 2)
     spans = hi - lo
     dirs = _dirs(spec.get("front_axis", "-Y"))
     mult = float(spec.get("mult", 1.15))
-    aspect = size / size
+    aspect = res[0] / res[1]
     outdir = Path(a.outdir or spec.get("output", "reports/shots_spec"))
     if not outdir.is_absolute():
         outdir = (Path(__file__).resolve().parent.parent / outdir).resolve()
@@ -132,7 +147,8 @@ def main() -> int:
         S.place(cam, center, span, tuple(d.tolist()))
         cams[v] = {"ortho_scale": round(float(span), 6),
                    "loc": [round(float(x), 6) for x in cam.location],
-                   "matrix": [round(float(x), 6) for row in cam.matrix_world for x in row]}
+                   "matrix": [round(float(x), 6) for row in cam.matrix_world for x in row],
+                   "sensor_fit": cam_data.sensor_fit}
         fp = outdir / f"{spec['name']}_{v}.png"
         render_common.render_to(scene, str(fp), guard=("crop" in spec.get("gates", ["crop"])))
         files.append(str(fp))
@@ -148,8 +164,10 @@ def main() -> int:
         "engine": ENGINE, "engine_ver": engine_ver, "cas_id": cas_id,
         "name": spec["name"], "spec_sha": spec_sha,
         "source": spec["source"], "source_sha": src_sha,
-        "size": size, "shading": shading, "views": views, "cameras": cams,
-        "front_axis": spec.get("front_axis", ""),
+        "size": list(res), "shading": shading, "views": views, "cameras": cams,
+        "front_axis": spec.get("front_axis", ""), "lying": bool(spec.get("lying")),
+        "subject_span_m": [round(float(x), 4) for x in spans],
+        "subject_center_m": [round(float(x), 4) for x in center],
         "elapsed_s": round(time.time() - t0, 2), "files": files,
     }
     (outdir / f"{spec['name']}_meta.json").write_text(
