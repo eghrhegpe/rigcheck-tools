@@ -396,6 +396,17 @@ class AssetTable(unittest.TestCase):
             rc = S.cmd_assets(argparse.Namespace(root=td, json=""))
             self.assertEqual(rc, 2)
 
+    def test_assets_strict_gate(self):
+        import argparse, json, tempfile
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td) / "a"; d.mkdir()
+            (d / "shot_manifest.json").write_text(json.dumps(
+                {"views": {"front": "x"}, "evidence_status": "partial"}), encoding="utf-8")
+            (d / "contact_index.json").write_text(json.dumps({"schema": "contact_index/v1"}), encoding="utf-8")
+            rc = S.cmd_assets(argparse.Namespace(root=td, json="", strict=True))
+            self.assertEqual(rc, 1)
+            self.assertFalse((d / "pose_sidecar.json").exists())
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

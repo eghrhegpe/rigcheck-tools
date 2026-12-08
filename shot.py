@@ -627,6 +627,20 @@ def cmd_assets(a) -> int:
     miss = [r["asset"] for r in rows if not r["sidecar"]]
     print(f"\n合计 {len(rows)} 件｜sidecar 缺 {len(miss)} 件"
           + (f"：{', '.join(miss)}" if miss else ""))
+    if getattr(a, "strict", False):
+        # 只闸结构完整度：视图不齐 / 缺 sidecar / 卡版本旧。QA 过不过归 qa_verdict，不在这里判。
+        bad = []
+        for r in rows:
+            if r["views"] != 4:
+                bad.append(f"{r['asset']}: 视图 {r['views']}/4")
+            if not r["sidecar"]:
+                bad.append(f"{r['asset']}: 缺 pose_sidecar")
+            if r["card"] != "contact_index/v2":
+                bad.append(f"{r['asset']}: 卡版本 {r['card']}")
+        if bad:
+            print("STRICT 未过：\n  " + "\n  ".join(bad))
+            return 1
+        print("STRICT 通过：结构完整度 12/12 级别（视图 4/4 + sidecar + 卡 v2）")
     return 0
 
 
@@ -698,6 +712,8 @@ def build_parser() -> argparse.ArgumentParser:
     as_ = sub.add_parser("assets", help="盘点已落盘的生产资产：视图/信封/QA/sidecar/卡版本")
     as_.add_argument("--root", default="", help="默认 _rigcheck/reports/shots")
     as_.add_argument("--json", default="", help="机读落盘")
+    as_.add_argument("--strict", action="store_true",
+                     help="结构闸：视图 4/4 + sidecar + 卡 v2，任一不合格退出 1")
     as_.set_defaults(func=cmd_assets)
     au = sub.add_parser("audit", help="审计：单目录 / --root 全树（转发 shot_audit）")
     au.add_argument("target", nargs="?", default="")
