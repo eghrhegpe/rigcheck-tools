@@ -578,7 +578,10 @@ def s3_block(s3):
     """s3gate --json → checks.s3gate（R41-F2：S4 入口的机器证据）。
 
     判据版本随读数走（与 glb_gate 同款）：s3gate_rev 记成 tool_rev，status 可比对。
-    checks 只留非 PASS 行（PASS 行没有行动信息）；readouts 保全三数/件数/岛数。
+    checks 只留非 PASS 行（PASS 行没有行动信息）；readouts 保全三数/件数/岛数，
+    rev=2 起另含 lineage_guess / strata（同线分位）。
+    topk（前 3 件 + bbox/高度带）单独冻结：这是"计数不是位置"的落点——
+    没有它，台账只能说"有几件可疑"，说不出"可疑在哪"。
     """
     return {
         "verdict": s3.get("verdict"),
@@ -589,6 +592,7 @@ def s3_block(s3):
         "checks": [c for c in (s3.get("checks") or [])
                    if isinstance(c, dict) and c.get("level") != "PASS"],
         "readouts": s3.get("readouts"),
+        "topk": s3.get("topk") or [],
     }
 
 

@@ -35,7 +35,9 @@ from rigcheck_util import (BUDGET_TIERS, UV_ISLAND_GATE, S3_COMPONENT_GATE,  # n
 rigcheck_util.ensure_utf8_stdio()
 
 # 判定规则版本（≠ part_peek.TOOL_REV：那是读数口径，这是总判定合成规则）。改规则必须 +1。
-S3GATE_REV = 1
+# 2026-12-08 +1：输出契约新增 lineage_guess / strata（同线分位）/ topk（前 3 件带位置）。
+# 判定与退出码不变——这一版只让读数被记下来，不是新判据。
+S3GATE_REV = 2
 RC = {"PASS": 0, "PASS_WITH_LIMITS": 0, "BLOCKED": 1}
 _ORDER = {"PASS": 0, "PASS_WITH_LIMITS": 1, "BLOCKED": 2}
 
@@ -46,6 +48,104 @@ def _row(checks, code, level, detail, action=""):
 
 def _escalate(worst, level):
     return level if _ORDER[level] > _ORDER[worst] else worst
+
+
+# ── 分层基线 + top-k（2026-12-08）
+# 存量实测：nm_per_vert 的旧阈值 0.02 落在全库 P87，标记率恒为 13.7%——它是"固定分位"，
+# 不是校准。混杂（混元直出 0% vs tripo 拆件 13.8%）压过缺陷信号，所以这一版只做三件事：
+#   ① 从读数派生 lineage_guess（不读路径，路径命名会漂）；
+#   ② 报"同线分位"（同 lineage 的 P50/P95/P99），不改判定；
+#   ③ top-k 待核清单带 bbox/y_band——"计数不是位置"的落地。
+# 基线由存量读数生成（baselines/s3/strata.json，132 份 / 8,328 件），不重算几何。
+S3_STRATA_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                              "baselines", "s3", "strata.json")
+_STRATA = None
+TOPK_N = 3
+STRATA_Q = [0.0, 0.5, 0.75, 0.9, 0.95, 0.99, 1.0]
+
+
+def strata():
+    global _STRATA
+    if _STRATA is None:
+        try:
+            with open(S3_STRATA_PATH, encoding="utf-8") as f:
+                _STRATA = json.load(f)
+        except Exception:
+            _STRATA = {}
+    return _STRATA
+
+
+def lineage_of(shells, faces, bnd):
+    """产线猜测：只从读数派生，与 baselines/s3/strata.json 的 lineage_rules 同一条。"""
+    if (shells or 0) <= 1 and (faces or 0) >= 45000 and (bnd == 0 if bnd is not None else True):
+        return "hunyuan_direct"
+    if (shells or 0) >= 20:
+        return "tripo_split"
+    return "unknown"
+
+
+def _pct(knots, x):
+    """按冻结的 7 个分位结点做线性插值，返回 0..1 经验分位。"""
+    if not knots or x is None:
+        return None
+    if x <= knots[0]:
+        return 0.0
+    if x >= knots[-1]:
+        return 1.0
+    for i in range(1, len(knots)):
+        if x <= knots[i]:
+            k0, k1 = knots[i - 1], knots[i]
+            if k1 == k0:
+                return STRATA_Q[i]
+            return STRATA_Q[i - 1] + (x - k0) / (k1 - k0) * (STRATA_Q[i] - STRATA_Q[i - 1])
+    return 1.0
+
+
+def strata_block(ro):
+    """同线分位块：value 是本件速率，p50/p95/p99 是同线 132 份文件的分布。"""
+    faces = ro.get("tri_equiv") or ro.get("tri") or ro.get("faces") or 0
+    lin = lineage_of(ro.get("shells"), faces, ro.get("boundary_edges"))
+    lb = (strata().get("lineages") or {}).get(lin)
+    if not lb:
+        return lin, None
+    m = lb.get("metrics") or {}
+    blk = {"lineage": lin, "n_files": lb.get("files"), "n_parts": lb.get("parts"), "metrics": {}}
+    for key, val in (("shells_per_1k", (ro.get("shells") or 0) * 1000 / faces if faces else None),
+                     ("bnd_per_1k", (ro.get("boundary_edges") * 1000 / faces)
+                      if (faces and ro.get("boundary_edges") is not None) else None),
+                     ("nm_per_1k", (ro.get("nonmanifold_edges") * 1000 / faces)
+                      if (faces and ro.get("nonmanifold_edges") is not None) else None)):
+        if key not in m:
+            continue
+        blk["metrics"][key] = {"value": None if val is None else round(val, 2),
+                               "p50": m[key].get("p50"), "p95": m[key].get("p95"),
+                               "p99": m[key].get("p99")}
+    return lin, blk
+
+
+def topk(parts, lin, k=TOPK_N):
+    """按同线分位排序的前 k 件：带件号、面数、非流形、bbox、高度带。"""
+    m = ((strata().get("lineages") or {}).get(lin) or {}).get("metrics") or {}
+    nk, hk = m.get("nm_ratio_knots"), m.get("hole_ratio_knots")
+    rows = []
+    for i, p in enumerate(parts):
+        pn = _pct(nk, float(p.get("nm_ratio") or 0)) if nk else None
+        ph = _pct(hk, float(p.get("hole_ratio") or 0)) if (hk and p.get("topo") == "multi") else 0.0
+        rows.append((max(pn or 0.0, ph or 0.0), i, p, pn, ph))
+    rows.sort(key=lambda t: t[0], reverse=True)
+    out = []
+    for score, i, p, pn, ph in rows[:k]:
+        if score <= 0:
+            continue
+        out.append({"part": i, "score": round(score, 3),
+                    "nm_pct": None if pn is None else round(pn, 2),
+                    "hole_pct": None if ph is None else round(ph, 2),
+                    "faces": p.get("faces"), "verts": p.get("verts"),
+                    "nm_edges": p.get("nonmanifold_edges"),
+                    "hole_ratio": p.get("hole_ratio"),
+                    "suspect": p.get("suspect") or "",
+                    "bbox": p.get("bbox"), "y_band": p.get("y_band")})
+    return out
 
 
 def _suspect_rows(checks, parts):
@@ -110,6 +210,12 @@ def gate_obj(path, intent="bind"):
     parts = pa.get("parts") or []
     ro.update(parts_total=len(parts), shells=pa.get("shells"), shell_merges=pa.get("shell_merges"),
               suspect=sum(1 for p in parts if p.get("suspect")))
+    # 同线分位 + top-k（只读，不改判定；见本文件 _escalate 后的注释）
+    _lin, _sb = strata_block(ro)
+    ro["lineage_guess"] = _lin
+    if _sb:
+        ro["strata"] = _sb
+    r["topk"] = topk(parts, _lin)
     _suspect_rows(checks, parts)
 
     # ③ UV 闸门（岛数单源 UV_ISLAND_GATE；只管采样型取色，结构型平涂不受限 docs/106）
@@ -167,7 +273,14 @@ def gate_glb(path, intent="bind"):
     tri = pa.get("faces", 0)  # glTF 只认三角面（docs/114），faces 即 tri 数
     ro.update(verts=pa.get("verts"), tri=tri, parts_total=len(parts),
               shells=pa.get("shells"), shell_merges=pa.get("shell_merges"),
-              suspect=sum(1 for p in parts if p.get("suspect")), uv_islands=None)
+              suspect=sum(1 for p in parts if p.get("suspect")), uv_islands=None,
+              boundary_edges=sum(int(p.get("boundary_edges") or 0) for p in parts),
+              nonmanifold_edges=sum(int(p.get("nonmanifold_edges") or 0) for p in parts))
+    _lin, _sb = strata_block(ro)
+    ro["lineage_guess"] = _lin
+    if _sb:
+        ro["strata"] = _sb
+    r["topk"] = topk(parts, _lin)
     _suspect_rows(checks, parts)
 
     lv, note, act = face_pressure(tri, intent)
@@ -236,6 +349,28 @@ def render(r):
             lines.append(f"     -> {c['action']}")
     n_b = sum(1 for c in r["checks"] if c["level"] == "BLOCKED")
     n_w = sum(1 for c in r["checks"] if c["level"] == "PASS_WITH_LIMITS")
+    sb = r["readouts"].get("strata")
+    if sb:
+        m = sb.get("metrics") or {}
+        seg = []
+        for key, label in (("shells_per_1k", "壳"), ("bnd_per_1k", "边界"), ("nm_per_1k", "非流形")):
+            v = m.get(key)
+            if v and v.get("value") is not None:
+                seg.append(f"{label}/千面 {v['value']:g}（同线 P50 {v['p50']:g} / P95 {v['p95']:g}）")
+        if seg:
+            lines.append(f" 同线 {sb['lineage']}（{sb['n_files']} 份 / {sb['n_parts']} 件，焊后口径）："
+                         + "；".join(seg))
+    top = r.get("topk") or []
+    if top:
+        lines.append(f" top{len(top)} 待核（同线分位排序，附位置；只是复核清单，不改判定）：")
+        for t in top:
+            bb = t.get("bbox") or []
+            pos = "-" if len(bb) != 6 else (f"x{bb[0]:.2f}~{bb[1]:.2f} y{bb[2]:.2f}~{bb[3]:.2f} "
+                                            f"z{bb[4]:.2f}~{bb[5]:.2f}")
+            npct = "-" if t.get("nm_pct") is None else f"{t['nm_pct'] * 100:.0f}%"
+            lines.append(f"     #{t['part']} 面{t.get('faces')} 非流形{t.get('nm_edges')}（同线分位 {npct}）"
+                         f" 破口{t.get('hole_ratio')} 带{t.get('y_band')} {pos}"
+                         f"{(' [' + t['suspect'] + ']') if t.get('suspect') else ''}")
     tail = {"PASS": "S3 出口成立：S3.5 网页 UV→贴图 / S4b 拆分→补全 二选一，不得直接 S4（S3 卡硬闸 6）",
             "PASS_WITH_LIMITS": f"{n_w} 项提醒——known_limits 记明后按出口继续",
             "BLOCKED": f"{n_b} 项阻断——先处理再重跑本命令"}[r["verdict"]]
