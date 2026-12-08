@@ -11,12 +11,6 @@
 from __future__ import annotations
 
 FROZEN = {
-    "asset_facing_sheets.py": {
-        "千恋万花-丛雨/绑定成品/congyu_sym_animated.glb": 1,
-        "千恋万花-常陆茉子/绑定成品/matsuri_tripo_animated.glb": 1,
-        "千恋万花-朝武芳乃/绑定成品/fangnai_sym_animated.glb": 1,
-        "千恋万花-马庭芦花/绑定成品/luhua_sym_animated.glb": 1,
-    },
     "batch_shots_backfill.py": {
         "千恋万花-朝武芳乃/私服/生成源（tripo3d-p2）/贴图生成（2Kpbr）/朝武芳乃-私服-v4_2K.glb": 2,
         "千恋万花-朝武芳乃/私服/生成源（tripo3d-p2）/贴图生成（4Kpbr）/朝武芳乃-居家服-v4_4K.glb": 1,

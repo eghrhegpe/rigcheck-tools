@@ -42,7 +42,6 @@ FROZEN = frozenset(
     "arp_graft",
     "arp_headless_patch",
     "arp_trial",
-    "asset_facing_sheets",
     "asset_rig_frame",
     "attach_mat",
     "attribute_deform",
