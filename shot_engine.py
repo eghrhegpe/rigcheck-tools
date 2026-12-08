@@ -194,6 +194,7 @@ def main() -> int:
         "pose_mode": "as-saved",
         "front_dir": [float(x) for x in front],
         "front_source": f"spec({spec.get('name')}:{spec.get('front_axis')})",
+        "front_source_kind": "spec",
         "manual_override": False,
         "film_transparent": bool(scene.render.film_transparent),
         "cams": cams,

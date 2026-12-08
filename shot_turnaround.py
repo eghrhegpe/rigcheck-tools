@@ -386,6 +386,7 @@ def main():
         "pose_mode": a.pose_mode,
         "front_dir": [round(float(v), 4) for v in front_dir],
         "front_source": fsrc,
+        "front_source_kind": SC.front_source_kind(fsrc),
         "manual_override": fsrc == "manual_override",
         "film_transparent": bool(scene.render.film_transparent),
         "cams": SC.normalize_cams(cams),

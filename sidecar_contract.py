@@ -32,6 +32,25 @@ def normalize_front_dir(value):
     return [0.0, 1.0 if y > 0 else -1.0, 0.0]
 
 
+def front_source_kind(raw):
+    """把描述性 front_source 收成稳定枚举，供消费端判断来源而不解析字符串。
+
+    只做分类，不改变原始 front_source；未知来源保留 unknown，避免假装知道。
+    """
+    s = str(raw or "").strip().lower()
+    if s == "manual_override" or s.startswith("manual"):
+        return "manual_override"
+    if s.startswith("spec("):
+        return "spec"
+    if s.startswith("rig("):
+        return "rig"
+    if s.startswith("obj_facing"):
+        return "obj_facing"
+    if s.startswith("default"):
+        return "default"
+    return "unknown"
+
+
 def normalize_cams(cams):
     """把 legacy 矩阵列表与 spec 具名 dict 都收成 `{view: [16 floats]}`。
 
