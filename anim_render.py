@@ -38,8 +38,10 @@ def setup_camera(scene, meshes, arm, o):
     正面轴与布光都跟骨架朝向走（`--axis` 仅作显式覆盖），不再按 +Y 写死。
     """
     from render_common import create_ortho_cam
+    # 复用场景里已有相机，但**必须满足 create_ortho_cam 的约束**（类型 CAMERA + 正交）：
+    # 若被别的流程塞了一个透视相机/非相机对象，get 到它照出来的不是正交图，直接重建。
     cam = bpy.data.objects.get("anim_cam")
-    if cam is None:
+    if cam is None or cam.type != "CAMERA" or cam.data.type != "ORTHO":
         cam, _ = create_ortho_cam(scene, "anim_cam")
     if cam.name not in scene.collection.objects:
         scene.collection.objects.link(cam)
