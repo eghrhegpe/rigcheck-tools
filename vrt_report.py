@@ -81,6 +81,40 @@ def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evide
     import view_contract as VC
     paths, _, _ = V.resolve_views(shots)
     views = CS.diagnostic_order(VC.order(paths))
+    masks = {v: V.load_mask(paths[v]) for v in views}
+    stats = {v: V.view_stats(masks[v]) for v in views}
+    profiles = {}
+    for v, m in masks.items():
+        rows_y = m.sum(axis=1).astype(float)
+        edges = np.linspace(0, len(rows_y), 129).astype(int)
+        profiles[v] = [round(float(rows_y[a:b].max()) / max(1, m.shape[1]), 3)
+                       if b > a else 0.0 for a, b in zip(edges[:-1], edges[1:])]
+    def _cv(cid):
+        return next((c.get("values") or {} for c in checks or [] if c.get("id") == cid), {})
+
+    top = int(np.median([stats[v]["bbox"][1] for v in views]))
+    bot = int(np.median([stats[v]["bbox"][3] for v in views]))
+    c1v, c3v, c4v, c6v = _cv("C1"), _cv("C3"), _cv("C4"), _cv("C6")
+    info = {
+        "subtitle": f"{stats[views[0]]['size'][0]}² · {len(views)} views · {len(checks or [])} checks",
+        "verdict": ("FAIL" if any(c.get("level") == "fail" for c in checks or []) else
+                    "WARN" if any(c.get("level") == "warn" for c in checks or []) else "PASS"),
+        "size": stats[views[0]]["size"][0],
+        "views": {v: {"bbox": stats[v]["bbox"], "fg_frac": stats[v]["fg_frac"],
+                      "ncomp": stats[v]["ncomp"]} for v in views},
+        "profiles": profiles,
+        "guides": {"top": top, "bottom": bot},
+        "anchors": {"top": top, "bottom": bot, "height": bot - top,
+                    "canvas": stats[views[0]]["size"][0],
+                    "c1": {"dtop": c1v.get("dtop"), "dbot": c1v.get("dbot"), "tol": c1v.get("tol")},
+                    "c3": {"iou": c3v.get("iou"), "iou_full": c3v.get("iou_full"),
+                           "head_frac": c3v.get("head_frac_cropped")},
+                    "c4": c4v.get("counts") or {},
+                    "c6": {"deltae_max": c6v.get("deltae_max"),
+                           "mean_color_deltae_max": c6v.get("mean_color_deltae_max")}},
+        "checks": [{"id": c.get("id"), "level": c.get("level"),
+                    "summary": c.get("summary") or c.get("cause") or ""} for c in checks or []],
+    }
     rows, status = [], {}
     for c in checks or []:
         if c.get("level") not in ("fail", "warn"):
@@ -106,10 +140,10 @@ def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evide
     verdict = "FAIL" if any(c.get("level") == "fail" for c in checks or []) else (
         "WARN" if any(c.get("level") == "warn" for c in checks or []) else "PASS")
     idx.write_text(json.dumps({"title": title, "verdict": verdict, "columns": ["c0", "c1"],
-                               "rows": rows}, ensure_ascii=False, indent=2))
+                               "rows": rows, "info": info}, ensure_ascii=False, indent=2))
     panel = out / "contact_sheet.png"
     CS.main(["--index", str(idx), "--out", str(panel), "--cols", "2", "--tile-w", "520",
-             "--title", title, "--max-rows", "2"])
+             "--title", title, "--max-rows", "2", "--info-w", "430"])
     return panel
 
 

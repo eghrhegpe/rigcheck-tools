@@ -1,4 +1,5 @@
 """vrt_report 的单测：连续超差行数判据与自比对。"""
+import json
 import numpy as np
 from contact_sheet import diagnostic_order
 from vrt_report import longest_run, measure, make_contact_sheet, make_palette_panel
@@ -40,6 +41,8 @@ def test_contact_and_palette_panels():
     shots = paths.fixture_root("pose_std_left1024")
     with tempfile.TemporaryDirectory() as td:
         assert make_contact_sheet(shots, Path(td), []).exists()
+        idx = json.loads((Path(td) / "contact_index.json").read_text())
+        assert "info" in idx and len(idx["info"].get("profiles") or {}) == 4
         assert make_palette_panel(shots, Path(td), []).exists()
 
 
