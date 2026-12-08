@@ -33,7 +33,7 @@ _AXIS_VEC = {"+X": (1.0, 0.0, 0.0), "-X": (-1.0, 0.0, 0.0),
 
 
 def _parse_axis(raw):
-    """--front-axis 接受 +X/-X/+Y/-Y 或 JSON 向量 [x,y,z]（只认水平轴）。"""
+    """--front-axis 接受 +X/-X/+Y/-Y（集合 {"+X", "-X", "+Y", "-Y"}）或 JSON 向量 [x,y,z]（只认水平轴）。"""
     s = str(raw or "").strip()
     if s.startswith("["):
         try:
