@@ -123,6 +123,8 @@ FROZEN = frozenset(
     "parts_tab_check",
     "pmx_peek",
     "pmx_roundtrip",
+    "pmx_band_run",
+    "pmx_band_summary",
     "pose_check",
     "pose_edge_by_obj",
     "pose_render",
