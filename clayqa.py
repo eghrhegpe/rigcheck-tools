@@ -167,15 +167,32 @@ def measure(front="", side="", back=""):
     return out
 
 
+def measure_dir(dirpath):
+    """按 <stem>_front/left/right/back.png 读一组四视图（shots 默认命名）。"""
+    stem = os.path.basename(os.path.abspath(dirpath))
+    pick = {}
+    for tag in ("front", "side", "back"):
+        for name in (f"{stem}_{tag}.png", f"{stem}_{'left' if tag == 'side' else tag}.png"):
+            p2 = os.path.join(dirpath, name)
+            if os.path.exists(p2):
+                pick[tag] = p2
+                break
+    r = measure(pick.get("front", ""), pick.get("side", ""), pick.get("back", ""))
+    for v in r["views"].values():
+        v.pop("_mask", None)
+    return r
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
+    ap.add_argument("--dir", default="", help="四视图目录（按 <stem>_front/left/right/back.png）")
     ap.add_argument("--front", default="")
     ap.add_argument("--side", default="")
     ap.add_argument("--back", default="")
     ap.add_argument("--json", default="")
     ap.add_argument("--write-silhouette", default="", help="把剪影图（黑底白形）写到该目录")
     a = ap.parse_args(argv)
-    r = measure(a.front, a.side, a.back)
+    r = measure_dir(a.dir) if a.dir else measure(a.front, a.side, a.back)
     masks = {t: v.pop("_mask", None) for t, v in r["views"].items()}
     for tag, v in r["views"].items():
         print(f"{tag}: {v}")

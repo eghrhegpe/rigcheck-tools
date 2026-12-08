@@ -1652,6 +1652,22 @@ def cmd_shots(a) -> int:
     for f in sorted(outdir.glob("*.png")):
         print("  " + str(f))
 
+    # 白模读数：图已落盘，顺手算剪影层读数并落 <stem>_clay.json（只记不改交付裁决）。
+    # 钩子挂在这里而不是 deliver：deliver 只有 GLB，没有帧；帧是这条命令产出的。
+    try:
+        import clayqa as _C
+        _cr = _C.measure_dir(str(outdir))
+        _cr["columns"] = _C.COLUMNS
+        _cj = outdir / f"{p.stem}_clay.json"
+        _cj.write_text(json.dumps(_cr, ensure_ascii=False, indent=1), encoding="utf-8")
+        _f = ((_cr.get("views") or {}).get("front") or {})
+        _s = _f.get("silhouette") or {}
+        _fr = _f.get("framing") or {}
+        print(f"CLAY 画高 {_fr.get('fill_height_pct')}%｜透光洞 {_s.get('holes')}（{_s.get('hole_area_pct')}%）"
+              f"｜连通块 {_s.get('components')}｜灰度 {(_f.get('gray') or {}).get('mean')} → {_cj.name}")
+    except Exception as _e:      # 读数不该挡渲染，但必须可见（同 s3gate auto 的教训）
+        print(f"CLAY_SKIP {type(_e).__name__}: {_e}")
+
     if mode == "cel":
         bad = _cel_artifacts(outdir, p.stem, a.size) + _cel_manifest(outdir, p.stem)
         if bad:
