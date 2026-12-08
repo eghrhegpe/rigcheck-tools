@@ -67,11 +67,6 @@ def fg_mask(rgba):
     return np.abs(rgb - bg).max(axis=2) > BG_TOL
 
 
-def bbox(mask):
-    """[x0,y0,x1,y1] / None —— 委托 pixlib（本模块不再维护第二份）。"""
-    return P.bbox(mask)
-
-
 def moment(mask):
     """前景的面积与质心（亚像素）：整幅平移改的是质心，局部改形状改的是面积。
 
@@ -84,16 +79,6 @@ def moment(mask):
     if not len(xs):
         return None
     return {"cx": float(xs.mean()), "cy": float(ys.mean()), "area": int(len(xs))}
-
-
-def iou(a, b):
-    """**前景** IoU：任一为空返回 None（未测），空并集不返回 1.0。
-
-    2026-12-07 改口径：旧实现在两张空掩膜时返回 1.0，等于「整件衣料/整条袖子
-    离开画面」也报 iou=1.0（实测 fg_px=[0,0] 仍判 OK）。几何互比要 0.0 口径的
-    去用 `pixlib.iou_geom`（shotlib 那边就是它）。
-    """
-    return P.iou_fg(a, b)
 
 
 def laplacian(lum):
@@ -126,7 +111,7 @@ def report(a_path, b_path, same_frame_px=1, over=32, mask=None) -> dict:
     rgb_d = np.abs(A[..., :3] - B[..., :3])
     px_d = rgb_d.max(axis=2)
     fa, fb = fg_mask(A), fg_mask(B)
-    ba, bb = bbox(fa), bbox(fb)
+    ba, bb = P.bbox(fa), P.bbox(fb)
     cov = (float(fa.mean()), float(fb.mean()))
     frame_check, dmax, same = "bbox", None, None
     no_subject = False
@@ -202,7 +187,7 @@ def report(a_path, b_path, same_frame_px=1, over=32, mask=None) -> dict:
             "silhouette_iou": None if iou_val is None else round(iou_val, 4),
             "max_abs_diff": round(float(px_d.max()), 3),
             "hot_px": int(hot.sum()),
-            "hot_bbox": bbox(hot),
+            "hot_bbox": P.bbox(hot),
             # 2026-12-07：hot_bbox 是全部热点的总包围盒，一个孤立噪点就能把它拉满；
             # 连通块 + 细长形状门槛才扛得住（`seam_candidates` 抓 1px 裂缝）。
             "hot_components_n": hot_comp.get("n", 0),
