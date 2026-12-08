@@ -394,8 +394,8 @@ def draw_panels(sp, out, pad=18, label_h=34, footer_h=0):
     imgs = [None if p.get("type") == "text" else Image.open(p["path"]).convert("RGB")
             for p in panels]
     real = [i for i in imgs if i is not None]
-    cw = max(i.width for i in real) if real else 700
-    ch = max(i.height for i in real) if real else 900
+    cw = int(sp.get("card_w") or (max(i.width for i in real) if real else 700))
+    ch = int(sp.get("card_h") or (max(i.height for i in real) if real else 900))
     footer_lines = sp.get("footer", [])
     fh = footer_h or (len(footer_lines) * P_FOOTER_H + 20 if footer_lines else 0)
     W = cols * cw + (cols + 1) * pad

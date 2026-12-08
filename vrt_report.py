@@ -182,18 +182,22 @@ def make_family_sheet(family: str, members: list, out: Path) -> Path:
     info["subtitle"] = f"{family} · {len(members)} variants · 3 views"
     info["verdict"] = ("FAIL" if any(v["verdict"] == "FAIL" for v in variants) else
                        "WARN" if any(v["verdict"] == "WARN" for v in variants) else "PASS")
-    info["variants"] = variants
     out.mkdir(parents=True, exist_ok=True)
     idx = out / "contact_index.json"
     idx.write_text(json.dumps({"title": f"family {family}", "verdict": info["verdict"],
                                "columns": ["c0", "c1", "c2"], "rows": rows, "info": info},
                               ensure_ascii=False, indent=2))
-    (out / "family.json").write_text(json.dumps({"family": family, "members": variants},
+    page_size = 6
+    page_count = (len(rows) + page_size - 1) // page_size
+    base = out / "contact_sheet.png"
+    pages = ([base] if page_count == 1 else
+             [out / f"contact_sheet_p{i}.png" for i in range(1, page_count + 1)])
+    CS.main(["--index", str(idx), "--out", str(base), "--cols", "3", "--tile-w", "360",
+             "--title", f"family {family}", "--max-rows", str(page_size), "--info-w", "430"])
+    (out / "family.json").write_text(json.dumps({"family": family, "members": variants,
+                                                 "pages": [str(p) for p in pages]},
                                                 ensure_ascii=False, indent=2))
-    panel = out / "contact_sheet.png"
-    CS.main(["--index", str(idx), "--out", str(panel), "--cols", "3", "--tile-w", "360",
-             "--title", f"family {family}", "--max-rows", "0", "--info-w", "430"])
-    return panel
+    return pages
 
 
 def make_palette_panel(shots: Path, out: Path, checks: list) -> Path:

@@ -51,11 +51,28 @@ def test_family_sheet_one_row_per_variant():
     shots = paths.fixture_root("bound_c1_1px").parent
     members = sorted(shots.glob("bound_c1_*"))
     with tempfile.TemporaryDirectory() as td:
-        p = make_family_sheet("bound_c1", members, Path(td))
-        assert Image.open(p).size == (1570, 1322)
+        pages = make_family_sheet("bound_c1", members, Path(td))
+        assert len(pages) == 1
+        assert Image.open(pages[0]).size == (1570, 1322)
         idx = json.loads((Path(td) / "contact_index.json").read_text())
         assert len(idx["rows"]) == 3
-        assert [v["name"] for v in idx["info"]["variants"]] == [m.name for m in members]
+        meta = json.loads((Path(td) / "family.json").read_text())
+        assert [m["name"] for m in meta["members"]] == [m.name for m in members]
+
+
+def test_family_sheet_paginates_long_family():
+    import tempfile
+    from PIL import Image
+    shots = paths.fixture_root("bound_c4_1024px").parent
+    members = sorted(shots.glob("bound_c4_*"))
+    with tempfile.TemporaryDirectory() as td:
+        pages = make_family_sheet("bound_c4", members, Path(td))
+        assert len(pages) == 2
+        assert Image.open(pages[0]).size == (1570, 2558)
+        assert Image.open(pages[1]).size == (1570, 2146)
+        idx = json.loads((Path(td) / "contact_index.json").read_text())
+        assert len(idx["rows"]) == 11
+        assert "variants" not in idx["info"]
 
 
 def test_contact_and_palette_panels():
@@ -73,8 +90,9 @@ if __name__ == "__main__":
     test_three_view_uses_three_by_one()
     test_contact_and_palette_panels()
     test_family_sheet_one_row_per_variant()
+    test_family_sheet_paginates_long_family()
     test_run_zero_when_isolated_spikes()
     test_run_counts_contiguous_block()
     test_run_ignores_below_floor()
     test_self_compare_is_pass_and_zero()
-    print("test_vrt_report 8/8 ok")
+    print("test_vrt_report 9/9 ok")
