@@ -69,6 +69,9 @@ RE_EVIDENCE_ARG = re.compile(r"--[\w\-]*(?:out|json|out-json|outdir)[=\s]+(?:_ri
 RE_EVIDENCE_RULE = re.compile(r"只认|一律拒|白名单|纳入白名单|落点口径")
 # 本篇自己声明过的活路径（含 `.work/trials/…` 这类不在 reports 下、但确实在盘的料）。
 RE_BACKTICK_FILE = re.compile(r"`([^`\s]+\.(?:json|png|txt))`")
+# 现役文档的 `.work/` 临时读数（2026-12-08 加）：`.work` 会被清，只给现役文档上闸，
+# 证据类老文档里的死指针是档案常态。花括号列表由函数里排除（不是真路径）。
+RE_WORK_PTR = re.compile(r"`((?:_rigcheck/)?\.work/[\w\-./*]+\.(?:json|png|txt))`")
 
 # 假阳性白名单（实测逐条核过）：占位示例 / 正文拿文件名讲字段而非指路
 EVIDENCE_EXAMPLE = {"xxx.json", "xxx.png", "xxx.txt", "xx.json", "xx.txt",
@@ -635,6 +638,38 @@ def walk_evidence(root: Path, text: str):
             yield name, status, i
 
 
+def work_pointers_dead(root: Path, text: str) -> list[tuple[str, int]]:
+    """现役文档里指向 `.work/` 但盘上已经没有的读数（2026-12-08）。
+
+    只给**现役**文档用（调用方按头部 `服役` 决定）：`.work` 是明确会被清的临时区，
+    证据类历史文档里的死指针是档案常态，不值得当欠账；现役文档点不开才是断链。
+    返回 `[(指针, 行号)]`，行号供处置时直接定位。
+
+    三种写法不猜：
+      · 含 `{...}` 的花括号列表是「一次跑多组」的记号，不是路径；
+      · 含 `*` 的按 glob 判——有任一名命中即算在盘（`shots/fit/*_armfit_front.png`）；
+      · 该行已自陈「已转述/不保留」→ 读者看得见原因，不上闸。
+    """
+    root = Path(root).resolve()
+    base = root / "_rigcheck"
+    out = []
+    for i, line in enumerate(text.splitlines(), 1):
+        for m in RE_WORK_PTR.finditer(line):
+            tok = m.group(1).rstrip(".,;:)")
+            if "{" in tok:
+                continue
+            if any(k in line for k in RE_SELF_DECLARED):
+                continue
+            rel = tok[len("_rigcheck/"):] if tok.startswith("_rigcheck/") else tok
+            if "*" in rel:
+                if any(base.glob(rel)):
+                    continue
+            elif (base / rel).exists():
+                continue
+            out.append((tok, i))
+    return out
+
+
 def dead_evidence(root: Path, doc_rel: str, text: str) -> list[str]:
     """找出这篇文档里指向不存在读数的证据指针（R35-F4，2026-12-02）。
 
@@ -718,6 +753,15 @@ def lint(root: Path):
             continue
         if h["服役"] not in docs_meta.SERVICES:
             problems.append(f"docs/{p.name}：服役 `{h['服役']}` 不在 {docs_meta.SERVICES}")
+        # ⑨ 现役文档的 `.work/` 读数（2026-12-08 加）。`.work` 是会被清的临时区，
+        #    证据类老文档里的指针死了是历史正常态；但现役文档是要照着干活的口径，
+        #    读数点不开 = 复核链断。实测 6 篇 10 条（1003/713/1079/1116/1125/1129）。
+        if h["服役"] == "现役":
+            for ptr, line_no in work_pointers_dead(root, text):
+                problems.append(
+                    f"docs/{p.name}:{line_no}：现役文档的 `.work` 读数 `{ptr}` 不在盘"
+                    "（.work 是临时区，会被清）——把读数拷进 `_rigcheck/reports/` 改指活路径，"
+                    "或正文自陈「已转述/不保留」")
         if len(h["一句话"]) > 240:
             n_long += 1
     if n_long:
