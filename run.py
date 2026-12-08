@@ -1549,7 +1549,7 @@ def _cel_manifest(outdir: Path, stem: str) -> list:
 
 
 def cmd_shots(a) -> int:
-    """标准验收三视图：观感裁定/目检/交付验收的统一输入。--cel 是迭代档，不判验收。"""
+    """标准验收四视图：观感裁定/目检/交付验收的统一输入。--cel 是迭代档，不判验收。"""
     srcs = [x for x in (a.glb, a.obj, a.blend) if x]
     if len(srcs) != 1:
         _die("source 三选一：--glb / --obj / --blend")

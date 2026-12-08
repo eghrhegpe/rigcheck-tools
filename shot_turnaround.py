@@ -1,12 +1,12 @@
-"""shot_turnaround.py — 标准验收四视图（正交 front/left/right/back + 三联拼图；left/right 成对供 C3）
+"""shot_turnaround.py — 标准验收四视图（正交 front/left/right/back；left/right 成对供 C3）
 
     blender -b --python shot_turnaround.py -- (--glb x.glb | --obj y.obj | --blend z.blend) --outdir DIR [--size 1024]
 
 为什么存在：观感裁定（贴图 v3 vs v7）、骨架目检、交付验收都需要「每次都一样的输入」。
 此前对比图是各资产 .work 临时脚本渲的，口径不一。本脚本统一口径：
 EEVEE 带材质（贴图版出 baseColor）、正交相机按联合包围盒取景、白底、Standard 变换（不调色，AI 读色不失真）。
-三张单图 + 一张三联拼图（blender 自带 numpy 横向拼接，不引 PIL）。
-只渲不判——观感裁定是人/AI 看图的事，这里只保证输入一致。
+四张单图；`run.py shots` 之后生成四视图 contact_sheet.png。三视图 _grid.png 仅作 legacy 缩略图兜底，
+不是验收证据。只渲不判——观感裁定是人/AI 看图的事，这里只保证输入一致。
 """
 import argparse
 import json
@@ -92,7 +92,7 @@ def main():
     ap.add_argument("--cel-hair", action="store_true",
                     help="cel 额外开 hair 三件套（Z 渐变/竖丝/天使环）；默认关（套衣服会串味）")
     ap.add_argument("--front-axis", default="",
-                    help="强制正面轴（+X/-X/+Y/-Y）。不给则按骨架自动判（facing.py）")
+                    help="强制正面轴（+X/-X/+Y/-Y；-Y 写作 --front-axis=-Y）。不给则按骨架自动判（facing.py）")
     ap.add_argument("--pose-mode", choices=["as-saved", "rest"], default="as-saved",
                     help="as-saved=保留源文件当前动作/帧；rest=临时切骨架 REST（不改源件）")
     a = ap.parse_args(argv_after_ddash())
