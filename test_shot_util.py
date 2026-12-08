@@ -105,6 +105,25 @@ def test_framed_blank_raises_as_blank_not_crop():
         raise AssertionError("纯背景必须抛错")
 
 
+def test_wide_body_crop_pinned():
+    """现状快照：宽件（1.4 宽 × 1.0 高）在竖幅 0.8 下，shot_util 的取景会裁掉 15% 宽。
+
+    这不是期望行为，是把 2026-12-08 的缺陷钉住——修法见 docs/1165：取景公式应委托
+    shotlib.frame_span（宽件要 **除** aspect），而不是 shotlib 坑 6 描述的「乘」。
+    钉住的意义：改公式时这条断言必须翻转，否则等于没修。
+    """
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import shotlib as L
+    lo, hi, asp = (-0.7, 0, 0.0), (0.7, 0, 1.0), 0.8
+    sp = s.ortho_scale(lo, hi)
+    visible_w = sp * asp
+    assert visible_w < 1.4, "若已修好，此断言应失败——请改成 >= 1.4 并删掉本注释"
+    assert abs(1.4 - visible_w - 0.213) < 0.02
+    # 正确口径：frame_span 在同样 margin 下不会裁
+    good = L.frame_span(1.4, 1.0, asp, mult=1.06)
+    assert good * asp >= 1.4
+
+
 if __name__ == "__main__":
     # R31-F3 口径：run.py 直接执行本文件、以 rc 判定，所以这里必须自带收集器。
     # （2026-12-08 实测：本文件此前没有 __main__，`python3 test_xxx.py` 恒 rc=0 空转，是假绿。）
