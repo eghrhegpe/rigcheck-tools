@@ -101,6 +101,41 @@ def main() -> int:
     else:
         print("  ⚠ status.json 缺失，消费链断言跳过")
 
+    # ── 第二段：全表「空像素账」——两个不同的问题，别混成一问 ──
+    print("\n[waste] 空像素账（排除拆件）")
+    all_rows = []
+    for g in sorted(DIST.rglob("*.glb")):
+        if "/.work/" in str(g) or "_split" in g.stem or "split_parts" in str(g):
+            continue
+        try:
+            r = probe(str(g))
+        except Exception as e:
+            print(f"  ⚠ {g.stem} 失败 {type(e).__name__}")
+            continue
+        if "error" not in r and r.get("waste_mtexel") is not None:
+            all_rows.append(r)
+
+    if all_rows:
+        total = sum(r["waste_mtexel"] for r in all_rows)
+        big8k = [r for r in all_rows if r["tex_size"][0] >= 8192]
+        check(total > 50, f"空像素合计 {total:.1f} M texel >50（≈{total*4:.0f} MB RGBA8 空转）")
+        check(len(big8k) >= 3, f"8K 件 {len(big8k)} 件 ≥3")
+        if big8k:
+            check(min(r["waste_mtexel"] for r in big8k) >= 8,
+                  f"8K 件最少也空 {min(r['waste_mtexel'] for r in big8k):.1f} M texel ≥8"
+                  "（档位越高，空得越多——浪费是绝对量问题）")
+        koh = next((r for r in all_rows if r["path"].endswith("bind_koharu_obj8k.glb")), None)
+        if koh:
+            check(koh["effective_px"] >= 6500,
+                  f"小春 obj-8K 有效边长 {koh['effective_px']} ≥6500（74% 覆盖撑得起 8K，降档有损）")
+        eff = {Path(r["path"]).parent.parent.parent.name: r["effective_px"] for r in all_rows}
+        lian = next((r for r in all_rows if "莲" in r["path"]), None)
+        if lian:
+            check(lian["effective_px"] < 1500,
+                  f"莲有效边长 {lian['effective_px']} <1500（2048 的 67%，降到 1K 无损）")
+        check(sum(1 for r in all_rows if r["coverage"] < 0.60 and r["tex_size"][0] >= 2048) == 1,
+              "全表只有 1 件触发「覆盖<0.6 且 ≥2048」降档候选（芳乃制服 0.66 刚好在线外）")
+
     if bad:
         print(f"\nFAIL：{len(bad)} 条不成立")
         return 1

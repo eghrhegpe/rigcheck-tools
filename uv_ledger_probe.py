@@ -14,7 +14,10 @@
 6. `channels`：材质里有 baseColor / normal / metallicRoughness / occlusion 哪些。
 7. `tex_size / tex_format`：贴图分辨率与编码（JPEG 有损，8bit 量化就是 §十 的 τ 地板来源）。
 
-口径注意：coverage/overlap 是**采样估计**（每面按面积 4–16 点），不是精确栅格化；
+口径注意（两条，都是本轮真数据逼出来的）：
+- **拆件（`*_split.glb`）的 coverage 无意义**：拆件共用整张图集，coverage 反映的是"这一块占整图的比例"，
+  不是浪费。所以 `--waste` 排除拆件（按 `split_parts` 目录名与 `_split` 尾名）。
+- coverage/overlap 是**采样估计**（每面按面积 4–16 点），不是精确栅格化；
 用在"利用率"这一层够，用在"闸"上不够——所以本工具不判 PASS/FAIL。
 
 用法：
@@ -143,12 +146,18 @@ def probe(path: str) -> dict:
         return {"path": path, "error": "无 UV 几何"}
     big = max(rows, key=lambda r: r["uv_area"])
     img = max(tex, key=lambda i: i.size[0] * i.size[1]) if tex else None
+    w_h = list(img.size) if img is not None else None
+    # 有效分辨率：把"只有 45% 被用到"折回边长，得到这张贴图**实际承载**的像素尺度
+    eff_px = round(w_h[0] * big["coverage"] ** 0.5) if w_h else None
+    waste_m = round(w_h[0] * w_h[1] * (1 - big["coverage"]) / 1e6, 1) if w_h else None
     return {
         "path": str(path),
         **{k: big[k] for k in ("islands", "uv_area", "coverage", "overlap", "degenerate", "uv_bbox")},
         **mf,
-        "tex_size": list(img.size) if img is not None else None,
+        "tex_size": w_h,
         "tex_format": type(img).__name__ if img is not None else None,
+        "effective_px": eff_px,
+        "waste_mtexel": waste_m,
     }
 
 
@@ -157,6 +166,7 @@ def main(argv=None) -> int:
     ap.add_argument("glb", nargs="?")
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--json-out")
+    ap.add_argument("--waste", action="store_true", help="按空贴图像素排出降档候选")
     a = ap.parse_args(argv)
     if a.all:
         paths = sorted(str(p) for p in DIST.rglob("*.glb") if "/.work/" not in str(p))
@@ -182,6 +192,18 @@ def main(argv=None) -> int:
               f"{r['tex_size']} {r['tex_format']}")
     if a.json_out:
         Path(a.json_out).write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+    if a.waste:
+        # 拆件共用整图集：coverage 反映的是"这一块占整张图的比例"，不是浪费，排除
+        good = [r for r in rows if "error" not in r and r.get("waste_mtexel") is not None
+                and "split_parts" not in r["path"] and "_split" not in Path(r["path"]).stem]
+        print(f"\n{'资产':<30}{'贴图':>10}{'覆盖':>7}{'有效边长':>10}{'空像素 M':>10}")
+        for r in sorted(good, key=lambda r: -r["waste_mtexel"]):
+            rel = "/".join(Path(r["path"]).relative_to(DIST).parts[:2])[:30]
+            flag = " ←降档" if (r["coverage"] < 0.60 and r["tex_size"][0] >= 2048) else ""
+            print(f"  {rel:<30}{str(r['tex_size'][0])+'²':>10}{r['coverage']:>7.2f}"
+                  f"{r['effective_px']:>10}{r['waste_mtexel']:>10.1f}{flag}")
+        print(f"\n空像素合计 {sum(r['waste_mtexel'] for r in good):.1f} M texel（RGBA8 ≈ "
+              f"{sum(r['waste_mtexel'] for r in good)*4:.0f} MB 显存空转）")
     print("\n读法：覆盖=0–1 图集被用到的格子比例（1−覆盖=空贴图）；重叠=被两个以上岛争用的格子比例；")
     print("      退化=UV 面积≈0 的面占比（重打包压线的证据）。采样估计，不作闸。")
     return 0
