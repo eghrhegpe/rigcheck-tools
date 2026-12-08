@@ -46,6 +46,50 @@ def coverage(arr, bg=None, tol=0.06, stride=2):
     return float((np.abs(a - b).max(axis=2) > tol).mean())
 
 
+def foreground_mask(arr, bg=None, tol=0.06):
+    """与背景差异超过 tol 的前景像素布尔图（HxW）。"""
+    np = _np()
+    a = np.asarray(arr, dtype=float)
+    if a.ndim != 3:
+        raise ValueError("需要 HxWxC 数组")
+    a3 = a[:, :, :3]
+    if bg is None:
+        edge = np.concatenate([a3[0], a3[-1], a3[:, 0], a3[:, -1]])
+        bg = np.median(edge, axis=0)
+    return np.abs(a3 - np.asarray(bg, dtype=float)[:3]).max(axis=2) > tol
+
+
+def framed(arr, bg=None, tol=0.06, margin_px=2):
+    """主体外接框 + 是否触及画面边。touch 非空 = 疑似被裁边。"""
+    np = _np()
+    m = foreground_mask(arr, bg=bg, tol=tol)
+    if not m.any():
+        return {"empty": True, "touch": ["all"], "fill": 0.0}
+    ys, xs = np.where(m)
+    h, w = m.shape
+    x0, x1, y0, y1 = int(xs.min()), int(xs.max()), int(ys.min()), int(ys.max())
+    touch = []
+    if x0 <= margin_px: touch.append("left")
+    if x1 >= w - 1 - margin_px: touch.append("right")
+    if y0 <= margin_px: touch.append("top")
+    if y1 >= h - 1 - margin_px: touch.append("bottom")
+    return {"empty": False, "x0": x0, "x1": x1, "y0": y0, "y1": y1,
+            "w": w, "h": h, "touch": touch, "fill": float(m.mean()),
+            "cover_w": (x1 - x0 + 1) / w, "cover_h": (y1 - y0 + 1) / h}
+
+
+def assert_framed(arr, bg=None, tol=0.06, margin_px=2, min_fill=0.02):
+    """两件事一起守：不是空图、主体没被裁边。"""
+    f = framed(arr, bg=bg, tol=tol, margin_px=margin_px)
+    if f["empty"] or f["fill"] < min_fill:
+        raise AssertionError("疑似空图：前景覆盖 %.3f%% < %.1f%%" % (f["fill"] * 100, min_fill * 100))
+    if f["touch"]:
+        raise AssertionError(
+            "疑似裁边：主体触及 %s 边｜外接框 x %d..%d / %d, y %d..%d / %d"
+            % ("/".join(f["touch"]), f["x0"], f["x1"], f["w"], f["y0"], f["y1"], f["h"]))
+    return f
+
+
 def assert_not_blank(arr, bg=None, min_cover=0.02, tol=0.06):
     """出图必须不是空的：前景覆盖低于 min_cover 直接抛错。
 

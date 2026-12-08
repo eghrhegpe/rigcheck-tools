@@ -62,3 +62,62 @@ def test_空图必须被拦():
     half = blank.copy()
     half[16:48, 16:48] = (0.72, 0.73, 0.78)
     assert s.assert_not_blank(half, bg) > 0.2
+
+
+def test_framed_center_is_clean():
+    import numpy as np
+    """居中方块：外接框完整、不触边、assert_framed 通过。"""
+    bgc = (0.26, 0.28, 0.34)
+    a = np.zeros((64, 64, 3), dtype=float) + np.array(bgc)
+    a[16:48, 16:48] = (0.72, 0.73, 0.78)
+    f = s.framed(a, bgc)
+    assert f["touch"] == [], f["touch"]
+    assert f["x0"] >= 2 and f["x1"] <= 61 and f["y0"] >= 2 and f["y1"] <= 61
+    s.assert_framed(a, bgc)
+
+
+def test_framed_touching_edge_raises():
+    import numpy as np
+    """方块贴左/上边：touch 必须报出两边，assert_framed 必须抛错。"""
+    bgc = (0.26, 0.28, 0.34)
+    a = np.zeros((64, 64, 3), dtype=float) + np.array(bgc)
+    a[0:30, 0:20] = (0.72, 0.73, 0.78)
+    f = s.framed(a, bgc)
+    assert set(f["touch"]) == {"left", "top"}, f["touch"]
+    try:
+        s.assert_framed(a, bgc)
+    except AssertionError as e:
+        assert "裁边" in str(e), e
+    else:
+        raise AssertionError("贴边必须抛错")
+
+
+def test_framed_blank_raises_as_blank_not_crop():
+    import numpy as np
+    """纯背景：assert_framed 报「空图」，不能误报成「裁边」。"""
+    bgc = (0.26, 0.28, 0.34)
+    a = np.zeros((64, 64, 3), dtype=float) + np.array(bgc)
+    try:
+        s.assert_framed(a, bgc)
+    except AssertionError as e:
+        assert "空图" in str(e), e
+    else:
+        raise AssertionError("纯背景必须抛错")
+
+
+if __name__ == "__main__":
+    # R31-F3 口径：run.py 直接执行本文件、以 rc 判定，所以这里必须自带收集器。
+    # （2026-12-08 实测：本文件此前没有 __main__，`python3 test_xxx.py` 恒 rc=0 空转，是假绿。）
+    import sys, traceback
+    fns = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
+    bad = []
+    for fn in fns:
+        try:
+            fn()
+            print("ok   %s" % fn.__name__)
+        except BaseException:
+            bad.append(fn.__name__)
+            print("FAIL %s" % fn.__name__)
+            traceback.print_exc()
+    print("PASS %d/%d" % (len(fns) - len(bad), len(fns)))
+    sys.exit(1 if bad else 0)

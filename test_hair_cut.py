@@ -127,3 +127,21 @@ def test_face面落进hair必须报错():
             pass
         else:
             raise AssertionError("face 面落在 hair 时必须 SystemExit")
+
+
+if __name__ == "__main__":
+    # R31-F3 口径：run.py 直接执行本文件、以 rc 判定，所以这里必须自带收集器。
+    # （2026-12-08 实测：本文件此前没有 __main__，`python3 test_xxx.py` 恒 rc=0 空转，是假绿。）
+    import sys, traceback
+    fns = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
+    bad = []
+    for fn in fns:
+        try:
+            fn()
+            print("ok   %s" % fn.__name__)
+        except BaseException:
+            bad.append(fn.__name__)
+            print("FAIL %s" % fn.__name__)
+            traceback.print_exc()
+    print("PASS %d/%d" % (len(fns) - len(bad), len(fns)))
+    sys.exit(1 if bad else 0)
