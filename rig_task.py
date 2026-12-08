@@ -27,8 +27,9 @@ def _load(p):
         return None
 
 
-def card(asset_dir: Path, reports: Path | None = None) -> dict:
+def card(asset_dir: Path, reports: Path | None = None, root: Path | None = None) -> dict:
     reports = reports or (Path(__file__).resolve().parent / "reports")
+    root = root or Path(__file__).resolve().parent.parent   # 证据里相对路径的解析根（仓根）
     a = _load(asset_dir / "asset.json")
     split = _load(reports / "split" / f"{asset_dir.name}.json")
     gate = _load(reports / "split_gate" / f"{asset_dir.name}.json")
@@ -75,7 +76,7 @@ def card(asset_dir: Path, reports: Path | None = None) -> dict:
                 todo.append("python3 _rigcheck/run.py weights --blend <blend>")
                 verify.append("deform_probe verdict 坏姿态归零")
             elif not (a.get("rig") or {}).get("animations"):
-                smoke_ok, smoke_why = motion_smoke_ok(checks)
+                smoke_ok, smoke_why = motion_smoke_ok(checks, root)
                 if not smoke_ok:
                     stage = "U2 绑权"
                     blocker.append(smoke_why + "；U3/U4 准入前必须补跑")

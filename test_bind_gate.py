@@ -86,17 +86,56 @@ check("G7 可关", '"pen-check"' in _src)
 check("穿透前提不成立时 SKIP 而不是 OK",
       'return "SKIP"' in _pu and "件间无贴合面" in _pu and "无 hair 类件" in _pu)
 
+# T1 动作烟测前置（docs/1108）+ 同件指纹（docs/1109 §二）：U2 没跑烟测 → 不许进 U3/U4
+import hashlib as _hashlib  # noqa: E402
+import shutil as _shutil  # noqa: E402
+import tempfile as _tempfile  # noqa: E402
+
+_tmp = Path(_tempfile.mkdtemp(prefix="smoke_ev_"))
+try:
+    _blend = _tmp / "x.blend"
+    _blend.write_bytes(b"evidence-v1\n")
+    _sha = _hashlib.sha256(_blend.read_bytes()).hexdigest()[:12]
+
+    def _ev(g6="OK", g8="SKIP", blend="x.blend", blend_sha=_sha):
+        # 指纹落在 bindgate 块（与 run.py --register 写的位置一致），不塞进 motion_smoke
+        return {"bindgate": {
+            "verdict": "OK",
+            "motion_smoke": {"ran": True, "g6": g6, "g8": g8, "clip": 1},
+            "blend": blend, "blend_sha": blend_sha,
+        }}
+
+    smoke_ok, _why = u.motion_smoke_ok({"bindgate": {"verdict": "OK"}})
+    check("烟测未跑 → 不得 U3", smoke_ok is False)
+    smoke_ok, _why = u.motion_smoke_ok(_ev(g8="SKIP"), _tmp)
+    check("G6 跑过、G8 无 clip、指纹同 → 放行", smoke_ok is True, _why)
+    smoke_ok, _why = u.motion_smoke_ok(_ev(g6="FAIL"), _tmp)
+    check("烟测 G6 FAIL → 不得 U3", smoke_ok is False)
+
+    _blend.write_bytes(b"evidence-v2-after-rebake\n")   # 重刷权重：同路径、新字节
+    smoke_ok, _why = u.motion_smoke_ok(_ev(), _tmp)
+    check("重刷权重后旧 ran 不得放行（指纹不一致）",
+          smoke_ok is False and "不一致" in _why, _why)
+    smoke_ok, _why = u.motion_smoke_ok(_ev(blend_sha=""), _tmp)
+    check("旧证据缺 blend_sha → 不放行", smoke_ok is False, _why)
+    smoke_ok, _why = u.motion_smoke_ok(_ev(blend=""), _tmp)
+    check("旧证据缺 blend 路径 → 不放行", smoke_ok is False, _why)
+    _blend.unlink()
+    smoke_ok, _why = u.motion_smoke_ok(_ev(), _tmp)
+    check("证据指向的 blend 丢失 → 不放行", smoke_ok is False, _why)
+finally:
+    _shutil.rmtree(_tmp, ignore_errors=True)
+
+_src_run = (HERE / "run.py").read_text(encoding="utf-8")
+check("--register 写 12 位 blend_sha（比对口径同源）",
+      'hashlib.sha256(blend.read_bytes()).hexdigest()[:12]' in _src_run)
+check("--register 只落主件（副件不覆盖主账）", "REGISTER_REFUSE" in _src_run)
+
+# 收口放在最后：上面 T1 段若早退，那几条「烟测未跑 → 不得 U3」永远不会影响 rc
+# （2026-12-08 实测：旧版在 G7 段后就 sys.exit，T1 三条只打印断言、从不计红）
 if BAD:
     print("FAIL %d 项：" % len(BAD))
     for n, d in BAD:
         print("  -", n, d)
     sys.exit(1)
-print("OK %d 项（G1/G2/G3/G4 边界 + 位移读数）" % OK)
-
-# T1 动作烟测前置（docs/1108）：U2 没跑烟测 → 不许进 U3/U4
-smoke_ok, _why = u.motion_smoke_ok({"bindgate": {"verdict": "OK"}})
-check("烟测未跑 → 不得 U3", smoke_ok is False)
-smoke_ok, _why = u.motion_smoke_ok({"bindgate": {"motion_smoke": {"ran": True, "g6": "OK", "g8": "SKIP"}}})
-check("G6 跑过、G8 无 clip → 放行", smoke_ok is True)
-smoke_ok, _why = u.motion_smoke_ok({"bindgate": {"motion_smoke": {"ran": True, "g6": "FAIL", "g8": "OK"}}})
-check("烟测 G6 FAIL → 不得 U3", smoke_ok is False)
+print("OK %d 项（G1/G2/G3/G4 边界 + 位移读数 + T1 烟测同件指纹）" % OK)

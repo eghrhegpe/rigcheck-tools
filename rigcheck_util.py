@@ -11,6 +11,7 @@ import slots
 import numpy as _np
 
 import contextlib
+import hashlib
 import os
 import time
 from pathlib import Path
@@ -1212,7 +1213,7 @@ BIND_STAGES = (
     },
     {
         "id": "U3/U4", "name": "U3/U4 动作",
-        "entry": "U2 绑权通过，且动作烟测已跑（checks.bindgate.motion_smoke.ran）",
+        "entry": "U2 绑权通过，且动作烟测已跑、证据指纹与当前 blend 一致（checks.bindgate.motion_smoke.ran + blend_sha）",
         "cmds": ["walkgen", "playback", "limits"],
         "verdict": "膝/肘在限位内、落盘误差达标",
         "exit": "骨长改过就必须重做落地",
@@ -1226,12 +1227,22 @@ BIND_STAGES = (
     },
 )
 
-def motion_smoke_ok(checks):
-    """U2 动作烟测是否已跑且没判 FAIL。
+def motion_smoke_ok(checks, root=None):
+    """U2 动作烟测是否已跑、没判 FAIL，且**跑的就是现在这份 blend**（同件比对）。
 
     证据唯一来源：`checks.bindgate.motion_smoke`（bind_gate `--json` 里的同名块，
     `run.py bindgate --register <asset.json>` 落账）。烟测没跑就不许进 U3/U4——
     U3 的 walkgen/limits 只管「走路参数」，管不了「肩膀一抬就塌」。
+
+    指纹：`--register` 落账时同写 `blend`（相对仓路径）与 `blend_sha`（bytes sha256 前
+    12 位）。这里按**证据自己记的那条路径**复算，不猜「第一份 blend」（一件资产可能 9 份
+    blend，docs/1109 §二）。不一致 = 重刷过权重 / 重存过工程，旧 `ran` 不得给 U3 准入。
+    旧登记没写 `blend`/`blend_sha` 的，按陈旧处理——证不出对应哪一版，就不放行。
+
+    口径边界：bytes 指纹最保守，同一工程仅重存也会换 sha（Blender 写会话 UUID，
+    docs/1099 实测）——代价是多跑一次烟测；宁可重跑，不可拿旧读数放行。
+
+    `root`：证据里相对路径的解析根（生产传仓根 REPO_ROOT）。不传时按 CWD/仓根兜底。
     """
     b = (checks or {}).get("bindgate") or {}
     m = b.get("motion_smoke") or {}
@@ -1240,7 +1251,22 @@ def motion_smoke_ok(checks):
     bad = [k for k in ("g6", "g8") if str(m.get(k, "")).upper().startswith("FAIL")]
     if bad:
         return False, "动作烟测 FAIL " + "/".join(bad)
-    return True, "G6 %s / G8 %s / clip %s" % (m.get("g6"), m.get("g8"), m.get("clip", 0))
+    rel, sha = b.get("blend"), b.get("blend_sha")
+    if not rel:
+        return False, "烟测证据未记 blend 路径（旧登记），无法证明对应当前件"
+    if not sha:
+        return False, "烟测证据未记 blend 指纹（旧登记），重刷权重后无从比对"
+    p = Path(str(rel))
+    if not p.is_absolute():
+        p = (Path(root) / p) if root else resolve(rel)
+    if not p.exists():
+        return False, "烟测证据指向的 blend 已不在原路径（%s）" % rel
+    cur = hashlib.sha256(p.read_bytes()).hexdigest()[:12]
+    if cur != str(sha):
+        return False, ("烟测证据指纹 %s 与当前 blend %s 不一致（重刷/重存过工程），"
+                       "须重跑 bindgate --register" % (str(sha)[:12], cur))
+    return True, "G6 %s / G8 %s / clip %s / sha %s" % (
+        m.get("g6"), m.get("g8"), m.get("clip", 0), cur)
 
 
 BIND_STAGE_NAMES = tuple(s["name"] for s in BIND_STAGES)

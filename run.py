@@ -4128,7 +4128,17 @@ def cmd_bindgate(a) -> int:
         if v is not None:
             argv += ["--" + k, str(v)]
     p = in_blender(str(blend), _script("bind_gate"), argv, verbose=a.verbose)
-    if getattr(a, "register", None) and p.returncode in (0, 1) and a.json and Path(a.json).is_file():
+    reg = getattr(a, "register", None)
+    if reg and p.returncode not in (0, 1):
+        # 静默跳过 = 下一轮以为「登记过」；rc 不是 PASS/FAIL 就明说没落账
+        print("REGISTER_REFUSE %s：bindgate rc=%s（不是 0/1 读数，不落账）"
+              % (reg, p.returncode), file=sys.stderr)
+    elif reg and not a.json:
+        print("REGISTER_REFUSE %s：缺 --json（证据必须留读数文件，否则无从复核）"
+              % reg, file=sys.stderr)
+    elif reg and not Path(a.json).is_file():
+        print("REGISTER_REFUSE %s：读数文件没生成 %s" % (reg, a.json), file=sys.stderr)
+    elif reg:
         try:
             doc = json.loads(Path(a.json).read_text(encoding="utf-8"))
             ap = Path(a.register)
