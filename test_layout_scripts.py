@@ -32,6 +32,25 @@ def test_prune_only_links():
         assert not link.exists() and (rep / "shots/zz_trial/zz_trial_front.png").exists()
 
 
+def test_audit_reports_evidence_status_and_drift():
+    import json
+    with tempfile.TemporaryDirectory() as td:
+        rep = Path(td); d = rep / "shots/mix"; d.mkdir(parents=True)
+        _png(d / "mix_front.png")
+        (d / "shot_manifest.json").write_text(json.dumps(
+            {"status": "verified", "evidence_status": "verified",
+             "status_scope": "evidence", "qa_verdict": "pass", "views": {}}))
+        d2 = rep / "shots/drift"; d2.mkdir()
+        _png(d2 / "drift_front.png")
+        (d2 / "shot_manifest.json").write_text(json.dumps(
+            {"status": "verified", "evidence_status": "partial", "qa_verdict": "pass", "views": {}}))
+        r = audit_root(rep)
+        assert r["evidence_status"] == {"verified": 1, "partial": 1}
+        assert any("口径不自洽" in w for w in r["warnings"])
+        assert "drift" in " ".join(r["status_scope_drift"])
+
+
 if __name__ == "__main__":
     test_audit_ok_and_bad_link(); test_prune_only_links()
-    print("test_layout_scripts 2/2 ok")
+    test_audit_reports_evidence_status_and_drift()
+    print("test_layout_scripts 3/3 ok")

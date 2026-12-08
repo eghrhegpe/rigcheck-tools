@@ -171,11 +171,20 @@ def audit_root(reports: Path, root: Path | None = None):
     errors, warnings = [], []
     dirs = [d for d in sorted(root.iterdir()) if d.is_dir() and not d.is_symlink()]
     status = Counter()
+    ev_status = Counter()
     qa = Counter()
+    scope_drift = []
     missing_manifest = []
     for d in dirs:
         sm = _load(d / "shot_manifest.json")
         status[sm.get("status", "missing")] += 1
+        # evidence_status 是 status 的规范名；旧清单只有 status，回退读它。
+        ev = sm.get("evidence_status") or sm.get("status") or "missing"
+        ev_status[ev] += 1
+        if sm.get("status_scope") and sm.get("status_scope") != "evidence":
+            scope_drift.append(f"{d.name}: status_scope={sm.get('status_scope')!r}")
+        if sm.get("evidence_status") and sm.get("status") and sm["evidence_status"] != sm["status"]:
+            scope_drift.append(f"{d.name}: status={sm['status']!r} ≠ evidence_status={sm['evidence_status']!r}")
         qa[sm.get("qa_verdict") or "missing"] += 1
         if not (d / "shot_manifest.json").exists():
             missing_manifest.append(d.name)
@@ -237,8 +246,13 @@ def audit_root(reports: Path, root: Path | None = None):
         warnings.append(f"{len(baseline_old)} 条基线 shots_dir 仍指 visual_proof，不能删链")
     if code_refs:
         warnings.append(f"{len(code_refs)} 个测试仍引用 visual_proof 路径，不能删链")
+    if scope_drift:
+        warnings.append(f"{len(scope_drift)} 个 manifest 的 status 口径不自洽")
     return {
-        "root": str(root), "dirs": len(dirs), "status": dict(status),
+        "root": str(root), "dirs": len(dirs),
+        # status 是原始字段（兼容读），evidence_status 是规范口径，两者应恒等。
+        "status": dict(status), "evidence_status": dict(ev_status),
+        "status_scope_drift": scope_drift,
         "qa_verdict": dict(qa),
         "missing_manifest": missing_manifest, "links": len(links),
         "bad_links": bad_links, "outside": outside,

@@ -17,6 +17,7 @@ def test_order_and_verified():
         doc = SM.build(d, "asset", 8, {"generated": "t"}, {})
         assert doc["view_order"] == ["front", "left", "right", "back"]
         assert doc["status"] == "verified"
+        assert doc["evidence_status"] == "verified" and doc["status_scope"] == "evidence"
         assert doc["legacy"] is False
         assert doc["evidence_schema"] == "view_evidence/v2"
         assert doc["schema"] == "shot_manifest/v2"
@@ -57,6 +58,20 @@ def test_checks_are_asset_level_and_vrt_per_view():
         assert doc["check_verdict"] == "PASS" and doc["qa_verdict"] is None
 
 
+def test_status_is_evidence_only_not_qa():
+    """信封完整 ≠ 验收通过：verified 可以配 qa_verdict=fail，两字段各说各的。"""
+    import json
+    with tempfile.TemporaryDirectory() as td:
+        d = Path(td) / "d"; d.mkdir()
+        for v in ("front", "left", "right", "back"):
+            _png(d / f"d_{v}.png")
+        (d / "selfcheck.json").write_text(json.dumps(
+            {"generated": "t", "verdict": "FAIL", "qa_verdict": "fail"}))
+        doc = SM.build(d, "d", 8, json.loads((d / "selfcheck.json").read_text()), {})
+        assert doc["status"] == "verified" and doc["status_scope"] == "evidence"
+        assert doc["qa_verdict"] == "fail" and doc["qa_verdict"] != doc["status"]
+
+
 def test_legacy_manifest_falls_back():
     doc = {"views": {"front": "/x/f.png"},
            "selfcheck": {"checks": [{"id": "C0", "level": "pass"}],
@@ -83,6 +98,7 @@ def test_enrich_legacy_doc():
 if __name__ == "__main__":
     test_order_and_verified(); test_partial_and_legacy()
     test_checks_are_asset_level_and_vrt_per_view()
+    test_status_is_evidence_only_not_qa()
     test_legacy_manifest_falls_back()
     test_enrich_legacy_doc()
-    print("test_shot_manifest 5/5 ok")
+    print("test_shot_manifest 6/6 ok")

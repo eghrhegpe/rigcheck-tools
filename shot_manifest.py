@@ -210,7 +210,12 @@ def build(asset_dir, asset_stem, size, selfcheck, pose, views=None, *,
         "check_meta": check_meta,
         "check_verdict": sc.get("verdict"),
         "qa_verdict": sc.get("qa_verdict"),
+        # status 只描述「证据信封是否完整」，不表示 QA 通过：
+        # 四视图齐 + selfcheck 在 → verified，缺一个 → partial，无图 → empty。
+        # 验收结论只看 qa_verdict（来自 selfcheck/契约），两者不得互相代读。
         "status": status,
+        "status_scope": "evidence",
+        "evidence_status": status,
         "legacy": bool(legacy),
         "source": "backfill_shot_manifest" if legacy else "run.py shots",
     }
