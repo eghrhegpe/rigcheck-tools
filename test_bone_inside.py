@@ -63,6 +63,8 @@ def main():
     check("链-左前臂", bone_chain("mixamorig:LeftForeArm"), "larm")
     check("链-右大腿 Rigify", bone_chain("DEF-thigh.R"), "rleg")
     check("链-左手指", bone_chain("mixamorig:LeftIndex2"), "larm")
+    check("链-带序号 .L.001", bone_chain("DEF-thigh.L.001"), "lleg")
+    check("链-右臂 _R", bone_chain("upperarm_R"), "rarm")
     check("链-眼球归 other", bone_chain("LeftEye"), "other")
     check("链色-左臂", shot_color("DEF-upper_arm.L", "chain"), CHAIN_RGBA["larm"])
     check("链色-袖口手", shot_color("DEF-hand.R", "chain"), CHAIN_RGBA["rarm"])

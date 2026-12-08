@@ -232,7 +232,7 @@ def _main(o):
             verdicts = {r["bone"]: r["verdict"] for r in rows}
             color = str(o.get("shot-color", "red")).lower()
             all_b = str(o.get("shot-all", "0")) not in ("0", "")
-            chain["shots"] = _shoot(
+            outs, meta = _shoot(
                 arm, meshes, [d["bone"] for d in detail], str(o["shot"]),
                 views=str(o.get("views", "front")), color_mode=color,
                 all_bones=all_b,
@@ -240,11 +240,23 @@ def _main(o):
                 verdicts=verdicts, xray=o.get("shot-xray"),
                 size=str(o.get("shot-size", "640x900")),
                 front_override=o.get("axis"))
-            chain["shot_meta"] = {"color": color, "views": str(o.get("views", "front")),
-                                  "all_bones": all_b, "joints": str(o.get("shot-joints", "0")) not in ("0", ""),
-                                  "size": str(o.get("shot-size", "640x900")),
-                                  "xray_alpha": o.get("shot-xray", "auto")}
-    return rows, quiet, o, chain
+            chain["shots"] = outs
+            chain["shot_meta"] = meta
+
+    shot = None
+    if o.get("shot") and not o.get("bones"):
+        color = str(o.get("shot-color", "red")).lower()
+        outs, meta = _shoot(
+            arm, meshes, [], str(o["shot"]),
+            views=str(o.get("views", "front")), color_mode=color,
+            all_bones=True,
+            joints=str(o.get("shot-joints", "0")) not in ("0", ""),
+            verdicts={r["bone"]: r["verdict"] for r in rows},
+            xray=o.get("shot-xray"),
+            size=str(o.get("shot-size", "640x900")),
+            front_override=o.get("axis"))
+        shot = dict(meta, shots=outs)
+    return rows, quiet, o, chain, shot
 
 
 def bone_chain(name):
@@ -252,12 +264,13 @@ def bone_chain(name):
 
     只吃名字，不读权重：这是**画图用的粗分组**，不承担绑定判据。
     """
+    import re
     n = str(name).lower()
 
     def side():
-        if "left" in n or n.endswith((".l", "_l", "-l")) or n.startswith("l_"):
+        if "left" in n or re.search(r"[._-]l(\.\d+)?$", n) or n.startswith("l_"):
             return "l"
-        if "right" in n or n.endswith((".r", "_r", "-r")) or n.startswith("r_"):
+        if "right" in n or re.search(r"[._-]r(\.\d+)?$", n) or n.startswith("r_"):
             return "r"
         return ""
 
@@ -333,6 +346,7 @@ def _shoot(arm, meshes, names, path, views="front", color_mode="red",
         return mats[key]
 
     made = []
+    tubes = 0
     for name in draw:
         b = arm.data.bones.get(name)
         h, t = b.head_local.copy(), b.tail_local.copy()
@@ -350,6 +364,7 @@ def _shoot(arm, meshes, names, path, views="front", color_mode="red",
         ob.data.materials.append(mat_for(col))
         ob.color = col
         made.append(ob)
+        tubes += 1
         if joints:
             bpy.ops.mesh.primitive_uv_sphere_add(segments=10, ring_count=6,
                                                 radius=r * 1.3, location=h)
@@ -448,17 +463,23 @@ def _shoot(arm, meshes, names, path, views="front", color_mode="red",
         bpy.data.images.remove(bone)
         bpy.data.images.remove(img)
 
+    meta = {"color": str(color_mode).lower(), "views": views_n,
+            "all_bones": bool(all_bones), "joints": bool(joints),
+            "size": [sx, sy], "body_alpha": body_alpha,
+            "bones_drawn": tubes, "facing": src}
     print("SHOTFACE %s note=%s" % (src, note or "ok"))
-    return outs
+    return outs, meta
 
 
 def main(argv=None):
     o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
-    rows, quiet, o, chain = _main(o)
+    rows, quiet, o, chain, shot = _main(o)
     out_bad = [r for r in rows if r["verdict"] == "BARE"]
     thin = [r for r in rows if r["own_gap_mm"] is not None and r["own_gap_mm"] > SKIN_MM]
     doc = {"tool_rev": INSIDE_REV, "skin_mm": float(o.get("skin", SKIN_MM)),
            "n_deform": len(rows), "bare": len(out_bad), "out_of_piece": len(thin), "bones": rows}
+    if shot:
+        doc["shot"] = shot
     if chain is not None:
         doc["chain"] = chain
         for d in chain["bones_detail"]:
@@ -470,6 +491,9 @@ def main(argv=None):
               (chain["median"], CHAIN_LINE_MM, chain["verdict"]))
         for p in chain.get("shots") or []:
             print("SHOT " + p)
+    if shot:
+        for p in shot.get("shots") or []:
+            print("SHOT " + p)
     if not quiet:
         order = sorted(rows, key=lambda r: (r["verdict"] != "BARE", -r["bare_mm"]))
         for r in order:
@@ -479,7 +503,7 @@ def main(argv=None):
     print(f"INSIDE deform={len(rows)} BARE={len(out_bad)} own_ne_geom={len(thin)} min_bare={min((r['bare_mm'] for r in rows), default=0)}mm")
     if o.get("out"):
         print(f"json → {write_json(o['out'], doc, indent=1)}")
-    if chain is not None and chain["verdict"] == "OUTSIDE":
+    if chain is not None and chain.get("verdict") == "OUTSIDE":
         return 3
     return 3 if ("strict" in o and (out_bad or thin)) else 0
 
