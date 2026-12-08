@@ -134,6 +134,13 @@ check("--register 只落主件（副件不覆盖主账）", "REGISTER_REFUSE" in
 check("--register 拒收非 reports/bindgate 读数", "不在 _rigcheck/reports/bindgate/" in _src_run)
 check("--register 落 failed 清单（报告没了也能读出哪条红）", '"failed": failed' in _src_run)
 
+# G6t 躯干弯折的探针规格（纯函数）
+_tb, _dg = bg.torso_spec("DEF-spine.002,DEF-spine.003", "30,45", {"DEF-spine.002", "DEF-spine.003"})
+check("G6t 取到两根存在骨", _tb == ["DEF-spine.002", "DEF-spine.003"], str(_tb))
+check("G6t 角度正负都扫", _dg == [-30, 30, -45, 45], str(_dg))
+_tb2, _ = bg.torso_spec("DEF-spine.002,DEF-nope", "45", {"DEF-spine.002"})
+check("G6t 剔掉不存在的骨（不许静默放过）", _tb2 == ["DEF-spine.002"], str(_tb2))
+check("G6t 坏角度被忽略", bg.torso_spec("", "abc,45", set(bg.TORSO_BONES))[1] == [-45, 45])
 # 落点判据本体（纯函数，不经 Blender）
 check("读数在 reports/bindgate/ → 收", u.is_reports_under("reports/bindgate/a.json", "bindgate"))
 check("_rigcheck 前缀也认", u.is_reports_under("_rigcheck/reports/bindgate/a.json", "bindgate"))

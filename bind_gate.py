@@ -187,6 +187,29 @@ def _ug(ob, i):
     return ob.vertex_groups[i].name
 
 
+TORSO_BONES = ("DEF-spine.002", "DEF-spine.003", "DEF-spine.004")
+TORSO_DEG = "30,45,70"
+
+
+def torso_spec(bones_arg, deg_arg, have):
+    """G6t 的探针规格（纯函数）：返回 (存在的骨, [−d,+d,−D,+D])。
+
+    角度正负都扫：脊柱局部 X 的正负在左右/前後约定上可能相反，只扫一边会漏
+    （card1 修前只有 +70° 到 5.65×，−70° 是 1.0×）。不存在的骨直接剔掉，闸门不许因
+    骨架没这段就静默放过。
+    """
+    bones = [b.strip() for b in str(bones_arg or ",".join(TORSO_BONES)).split(",") if b.strip()]
+    bones = [b for b in bones if b in have]
+    degs = []
+    for d in str(deg_arg or TORSO_DEG).split(","):
+        try:
+            v = float(d)
+        except (TypeError, ValueError):
+            continue
+        degs += [-v, v]
+    return bones, degs
+
+
 def main(argv=None) -> int:
     o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
     max_share = float(o.get("max-share", 0.40))
@@ -341,6 +364,25 @@ def main(argv=None) -> int:
         print("GATE G6 deform_live %s %d 格 × %d 件｜%s｜阈值 skin≤%.2f hair≤%.2f cloth≤%.2f"
               % (g6, len(pbones) * (len(dxs) * len(dzs) - 1), len(meshes), desc,
                  lim6["skin"], lim6["hair"], lim6["cloth"]))
+
+    # G6t 躯干弯折抽检（2026-12-08 加）：G6 的探针只有四肢骨 + spine.006，看不见
+    # torso 上衣在 spine 弯折下的撕裂 —— card1 实测 spine.003 45° p99.9 4.26×、尖刺 201 条，
+    # 而 G6 当时全绿（cloth 1.00×）。判据只取 cloth 类：脊柱单骨硬掰 90° 会让腿部皮肤
+    # 自身超 skin 阈值（leg_R 2.40×），那是骨形变不是权重错，不该由这道闸门判死。
+    do_torso = str(o.get("torso-check", "1")) not in ("0", "false", "no")
+    if do_deform and do_torso:
+        tb, degs = torso_spec(o.get("torso-bones"), o.get("torso-deg"), set(arm.pose.bones.keys()))
+        rows_t = [r for r in ps.sweep(arm, meshes, tb, degs, (0,)) if r["class"] == "cloth"] \
+            if tb and degs else []
+        lim_t = {"cloth": lim6["cloth"] if do_deform else float(o.get("limit-cloth", rp.ACCEPT_STRETCH_CLOTH))}
+        worst_t, g6t = ps.verdict(rows_t, lim_t) if rows_t else ({}, "SKIP")
+        if g6t not in ("OK", "SKIP") and g6 != "FAIL":
+            g6 = "FAIL"
+        wt = worst_t.get("cloth") or {}
+        print("GATE G6t torso_bend %s｜%d 骨 × %d 角度｜%s｜阈值 cloth≤%.2f"
+              % (g6t, len(tb), len(degs),
+                 ("cloth p99.9 %.2fx（%s %s°）" % (wt["p999"], wt["part"], int(wt["x"]))) if wt else "无 cloth 件",
+                 lim_t["cloth"]))
 
     # G7 穿透（2026-12-07 加）：G6 只看"同一件被拉开"，看不见"整件搬错挤进别的件"。
     # 判据：hair 类变号对 > pen_hair_max → FAIL（好件 1 / 坏件 16–17，见 docs/1067）。
