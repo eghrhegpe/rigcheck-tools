@@ -202,6 +202,11 @@ TOOLS = {
         "file": "part_peek.py", "runner": "python", "digest": ("可疑件", "v="),
         "doc": "docs/751", "what": "OBJ/GLB 逐件结构：件数/材质/岛/UV（技能包 s3 检查在直调）",
     },
+    "weight_spatial": {
+        "file": "weight_spatial.py", "runner": "blender_file", "digest": ("SPATIAL", "grad "),
+        "entry": None,
+        "purpose": "整件按空间半径平滑指定骨权重（治 top-4 截断台阶）；cloth_top 用 40mm×3",
+    },
     "mesh_sweep": {
         "file": "mesh_sweep.py", "runner": "blender_file", "digest": ("SWEEP cells", "seconds="),
         "entry": None,
