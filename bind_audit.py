@@ -438,14 +438,21 @@ def main(argv=None) -> int:
     _flush()
 
     if "--semantic" in sys.argv:
+        global CUFF_Z, CUFF_X, SEMANTIC
+        import assetrules
+        _rp = sys.argv[sys.argv.index("--rules") + 1] if "--rules" in sys.argv else None
+        _r = assetrules.load(_rp)
+        if _r:
+            SEMANTIC = _r["semantic"]
+            _c = _r["regions"]["cuff"]
+            CUFF_Z, CUFF_X = tuple(_c["z"]), _c["abs_x"]
         import json as _json
         sem = run_semantic([m for m in bpy.data.objects if m.type == "MESH"])
-        print("BIND_AUDIT " + _json.dumps(sem, ensure_ascii=False))
         _o = None
         if "--out" in sys.argv and sys.argv.index("--out") + 1 < len(sys.argv):
             _o = sys.argv[sys.argv.index("--out") + 1]
-        if _o:
-            open(_o, "w").write(_json.dumps(sem, ensure_ascii=False, indent=1))
+        import reportlib
+        reportlib.emit("BIND_AUDIT", sem, _o, limit=None)
         return 0 if sem["verdict"] == "OK" else 2
 
     print(f"AUDIT {os.path.basename(bpy.data.filepath)} rev{BIND_AUDIT_REV} "

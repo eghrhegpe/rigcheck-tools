@@ -17,6 +17,8 @@
   另加 NO_METARIG（找不到权威 metarig，直接无法判）。
 """
 import json, os, re, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import reportlib, assetrules
 
 try:
     import bpy
@@ -81,11 +83,16 @@ def verdict(st):
 
 def main(argv=None):
     argv = argv if argv is not None else sys.argv
+    def kv(k, d=None):
+        return argv[argv.index(k) + 1] if k in argv else d
     out = None
     if "--" in argv and "--out" in argv:
         out = argv[argv.index("--out") + 1]
     if "--allow" in argv:
         ALLOW.update(x.strip() for x in argv[argv.index("--allow") + 1].split(",") if x.strip())
+    _rules = assetrules.load(kv("--rules") if "--rules" in argv else None)
+    if _rules:
+        ALLOW.update(_rules.get("allow_bones", []))
     arms = [o for o in bpy.data.objects if o.type == 'ARMATURE']
     meta = find_metarig(arms)
     if meta is None:
@@ -97,13 +104,15 @@ def main(argv=None):
             res = {"verdict": "FAIL_NO_RIG", "metarig": meta.name}
         else:
             meshes = [o for o in bpy.data.objects if o.type == 'MESH' and not o.name.startswith("WGT-")]
+            _errs = assetrules.validate(_rules, [b.name for b in rig.data.bones])
+            if _errs:
+                reportlib.emit("RIG_AUDIT", {"verdict": "FAIL_BAD_RULES", "errors": _errs}, out)
+                return 2
             st = audit(rig, {b.name for b in meta.data.bones}, meshes)
             st.update(verdict=verdict(st), rig=rig.name, metarig=meta.name,
                       nbones=len(rig.data.bones), nmeta=len(meta.data.bones))
             res = st
-    print("RIG_AUDIT", json.dumps(res, ensure_ascii=False)[:1200])
-    if out:
-        json.dump(res, open(out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    reportlib.emit("RIG_AUDIT", res, out, limit=1200)
     return 1 if res["verdict"].startswith("FAIL") else 0
 
 if __name__ == "__main__":

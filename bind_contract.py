@@ -24,6 +24,7 @@ except ModuleNotFoundError:      # 纯逻辑可单测
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import reportlib, assetrules
 try:
     import riglib                    # 探针侧唯一几何内核（2026-08 起 17 个脚本共用）
 except ModuleNotFoundError:
@@ -244,20 +245,25 @@ def main(argv=None):
         return args[args.index(k) + 1] if k in args else d
 
     out = kv("--out")
-    bones = tuple(x.strip() for x in kv("--bones", ",".join(DEFAULT_BONES)).split(",") if x.strip())
+    rules = assetrules.load(kv("--rules"))
+    th = (rules or {}).get("thresholds", {})
+    bones = tuple(x.strip() for x in kv("--bones", ",".join(
+        (rules or {}).get("chains") or DEFAULT_BONES)).split(",") if x.strip())
     deg = float(kv("--deg", 10.0))
-    tol = float(kv("--tol-mm", TOL_MM))
+    tol = float(kv("--tol-mm", th.get("tol_mm", TOL_MM)))
     meshes_sel = kv("--mesh")
     do_coverage = "--coverage" in args
     rig = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda o: len(o.data.bones))
     meshes = [o for o in bpy.data.objects if o.type == 'MESH'
               and not o.name.startswith(("WGT-", "VIS-"))
               and (not meshes_sel or o.name in meshes_sel.split(","))]
+    _errs = assetrules.validate(rules, [b.name for b in rig.data.bones])
+    if _errs:
+        reportlib.emit("BIND_CONTRACT", {"verdict": "FAIL_BAD_RULES", "errors": _errs}, out)
+        return 2
     res = (run_coverage(rig, meshes, deg=deg) if do_coverage
            else run_batch(rig, meshes, bones=bones, deg=deg, tol_mm=tol))
-    print("BIND_CONTRACT", json.dumps(res, ensure_ascii=False)[:1600])
-    if out:
-        json.dump(res, open(out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    reportlib.emit("BIND_CONTRACT", res, out)
     return 0 if res["verdict"] == "OK" else 1
 
 
