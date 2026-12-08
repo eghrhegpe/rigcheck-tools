@@ -40,18 +40,27 @@ def main():
     ap.add_argument("--burst", type=int, default=3)
     a = ap.parse_args()
 
+    def asset_of_breadth(fname):
+        stem = Path(fname).stem                      # breadth_card1
+        return stem.replace("breadth_", "", 1)
+
+    def asset_of_gate(fname):
+        stem = Path(fname).stem                      # gate_r6_card1
+        return stem.rsplit("_", 1)[-1]
+
     man = {}
     for f in Path(a.manifest).glob("breadth_*.json"):
         for r in json.loads(f.read_text()).get("rows", []):
-            man[r.get("part")] = r
+            man[(asset_of_breadth(f.name), r.get("part"))] = r
 
-    drift = []
+    drift, incomparable = [], []
     for f in a.chain:
+        asset = asset_of_gate(f)
         for row in _rows(f):
             part = row.get("part") or row.get("name")
-            if part not in man:
+            if (asset, part) not in man:
                 continue
-            m = man[part]
+            m = man[(asset, part)]
             b = m.get("breadth")
             if b not in ("narrow", "broad", "legacy"):
                 continue
@@ -66,15 +75,36 @@ def main():
             if "follow_ratio" in row and cached.get("follow_ratio") is not None:
                 if abs(row["follow_ratio"] - cached["follow_ratio"]) > a.tol_follow:
                     reasons.append(f"follow {cached['follow_ratio']}→{row['follow_ratio']}")
-            if reasons:
+            cmp_ok = True
+            mp = cached.get("probe_bones")
+            cp = row.get("probes")
+            if mp and cp and set(mp) != set(cp):
+                # 标注不可比，而不是跳过：跳过会让报告从 11 条变 0 条，问题被藏起来；
+                # 标注后每行都保留「口径不同、未参与比对」，探针集对齐后可重新纳入。
+                incomparable.append({"part": part, "breadth": b,
+                                     "manifest_probes": sorted(mp),
+                                     "chain_probes": sorted(cp)})
+                cmp_ok = False
+            if reasons and cmp_ok:
                 drift.append({"part": part, "breadth": b, "why": reasons})
 
     valid = sum(1 for m in man.values() if m.get("breadth") in ("narrow", "broad", "legacy"))
-    unsafe = len(drift) >= a.burst or (valid and len(drift) / valid >= 0.20)
+    comparable = max(0, valid - len(incomparable))
     for d in drift:
         print(f"DRIFT {d['part']} [{d['breadth']}] " + "; ".join(d["why"]))
-    print(f"CACHE_DRIFT drifted={len(drift)} covered={valid} burst={a.burst} "
-          f"verdict={'UNSAFE_ROLLBACK' if unsafe else 'OK'}")
+    for d in incomparable:
+        print(f"INCOMPARABLE {d['part']} [{d['breadth']}] "
+              f"manifest={len(d['manifest_probes'])}根 chain={len(d['chain_probes'])}根")
+    # 突发保护只在 comparable 行上生效；可比样本 <3 时降级为逐件回退（统计无意义）
+    if comparable < 3:
+        unsafe = False
+        note = f"comparable样本不足({comparable}<3)→降级逐件回退"
+    else:
+        unsafe = len(drift) >= a.burst or (len(drift) / max(comparable, 1) >= 0.20)
+        note = ""
+    print(f"CACHE_DRIFT drifted={len(drift)} covered={valid} comparable={comparable} "
+          f"incomparable={len(incomparable)} burst={a.burst} "
+          f"verdict={'UNSAFE_ROLLBACK' if unsafe else 'OK'}{'｜'+note if note else ''}")
     return 1 if unsafe else 0
 
 

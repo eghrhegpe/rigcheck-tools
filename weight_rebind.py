@@ -371,7 +371,13 @@ ARM_BONE_PREF = ("DEF-shoulder.", "DEF-upper_arm.", "DEF-forearm.", "DEF-hand.",
                   "DEF-palm.", "DEF-thumb.", "DEF-f_")
 
 
-def strip_arm_bones(part_name: str, wl):
+# 只放「袖段/袖口」：kimono_01/02 是胸腰件，臂骨从肩点斜穿胸腔，
+# 按距离反比会抢走躯干侧面顶点（实测 kimono_02 2.52→8.88×，ADR §二十 R6）
+KEEP_ARM_PREFIX = ("arm", "coat", "sleeve", "trim", "cuff")
+KEEP_ARM_ROLES = ("accessory_sleeve", "skin_arm")
+
+
+def strip_arm_bones(part_name: str, wl, role: str = ""):
     """非臂件把臂骨从白名单里摘掉（纯函数）。
 
     为什么（card1 H3.5 实测）：比例骨架的上臂骨从肩点斜穿胸腔内侧，胸/腰顶点到骨段
@@ -381,7 +387,9 @@ def strip_arm_bones(part_name: str, wl):
     if part_name.startswith("hand"):
         # 手件只许臂链：手上被平均进来的脊柱权重会让「手随躯干、腕随手」撕开
         return {n for n in wl if not n.startswith("DEF-spine")}
-    if part_name.startswith(("arm", "coat")):
+    if part_name.startswith(KEEP_ARM_PREFIX) or role in KEEP_ARM_ROLES:
+        # 袖类必须留臂骨：按名字一刀切会把 `sleeve_trim_*` 的臂骨摘掉，
+        # 袖口只剩 spine.003/.004 → 抬臂不动（跟随 105mm 的来源，ADR §二十）。
         return set(wl)
     return {n for n in wl if not n.startswith(ARM_BONE_PREF)}
 
@@ -549,7 +557,7 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
         if wl is None:
             wl = set(bones)
             stat["no_zone"].append(o.name)
-        wl = strip_arm_bones(o.name, wl)
+        wl = strip_arm_bones(o.name, wl, (feats.get(o.name) or {}).get("role", "") if feats else "")
         stat["parts"] += 1
         pts = np.array([(o.matrix_world @ v.co)[:] for v in o.data.vertices], dtype=float)
         if len(pts) <= RIGID_MAX_VERTS:

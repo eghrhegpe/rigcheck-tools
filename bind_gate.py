@@ -56,7 +56,16 @@ DEFAULT_PROBES = ("DEF-upper_arm.L", "DEF-upper_arm.R",
 
 
 # ── 纯判据（无 bpy，单测钉住） ───────────────────────────────────────────────
-def _by_part(rows):
+def _part_probes(meshes):
+    """件 → 它实际吃到的骨集合（用于 G6t 选探针：含臂骨的布件要弯臂）。"""
+    out = {}
+    for ob in meshes:
+        gs = {g.name for g in ob.vertex_groups}
+        out[ob.name] = gs
+    return out
+
+
+def _by_part(rows, probes=None):
     """把 sweep 的行按件聚合（cache_drift 的逐件基线；只留 p99.9 与尖刺的最大值）。"""
     agg = {}
     for r in rows:
@@ -66,8 +75,12 @@ def _by_part(rows):
         if cur is None or v[0] > cur[0] or (v[0] == cur[0] and v[1] > cur[1]):
             agg[k] = v
     return [{"part": p, "class": c, "p999": round(v[0], 3),
-             "spike_rate": round(v[1], 5), "worst_bone": v[2], "deg": v[3]}
+             "spike_rate": round(v[1], 5), "worst_bone": v[2], "deg": v[3],
+             "probes": sorted((probes or {}).get(p, []))}
             for (p, c), v in sorted(agg.items())]
+
+
+ARM_PROBES = ("DEF-upper_arm.L", "DEF-upper_arm.R", "DEF-forearm.L", "DEF-forearm.R")
 
 
 def fail_codes(pairs):
@@ -385,10 +398,28 @@ def main(argv=None) -> int:
     # 而 G6 当时全绿（cloth 1.00×）。判据只取 cloth 类：脊柱单骨硬掰 90° 会让腿部皮肤
     # 自身超 skin 阈值（leg_R 2.40×），那是骨形变不是权重错，不该由这道闸门判死。
     do_torso = str(o.get("torso-check", "1")) not in ("0", "false", "no")
+    pb_all, arm_b = _part_probes(meshes), []
     if do_deform and do_torso:
         tb, degs = torso_spec(o.get("torso-bones"), o.get("torso-deg"), set(arm.pose.bones.keys()))
         rows_t = [r for r in ps.sweep(arm, meshes, tb, degs, (0,)) if r["class"] == "cloth"] \
             if tb and degs else []
+        # 臂探针档（ADR §二十）：白名单含臂骨的布件（袖口/袖段）在只有脊柱探针时是
+        # 「不撕但不动」的假绿——A/B 已经用臂探针量过，整链必须同一把尺。
+        pb_all = _part_probes(meshes)
+        arm_b = [b for b in ARM_PROBES if b in arm.pose.bones]
+        arm_parts = [n for n, gs in pb_all.items() if gs & set(ARM_PROBES)]
+        rows_arm = []
+        if arm_b and arm_parts:
+            rows_arm = [r for r in ps.sweep(arm, meshes, arm_b, degs, (0,))
+                        if r["class"] == "cloth" and r["part"] in arm_parts]
+            # 逐件合并：同一件在两把尺下的最坏值取大（两套都能弄坏它才算通过）
+            best = {}
+            for r in rows_t + rows_arm:
+                k = r["part"]
+                if k not in best or (r["p999"], r.get("spike_rate", 0)) > \
+                        (best[k]["p999"], best[k].get("spike_rate", 0)):
+                    best[k] = r
+            rows_t = list(best.values())
         lim_t = {"cloth": lim6["cloth"] if do_deform else float(o.get("limit-cloth", rp.ACCEPT_STRETCH_CLOTH))}
         sp_lim_t = {"cloth": float(o.get("torso-spike-rate", 0.005))}
         worst_t, g6t = ps.verdict(rows_t, lim_t, sp_lim_t) if rows_t else ({}, "SKIP")
@@ -504,7 +535,8 @@ def main(argv=None) -> int:
                                   "spike_rate": round(worst_t["cloth"].get("spike_rate", 0.0), 5),
                                   "part": worst_t["cloth"]["part"],
                                   "deg": worst_t["cloth"]["x"]}),
-                       "parts": _by_part(rows_t)},
+                       "parts": _by_part(rows_t, {n: (set(tb + arm_b) if n in arm_parts
+                                                  else set(tb)) for n in pb_all})},
                "g7": ({"verdict": g7, "hair_dragged": pen.get("hair_dragged"),
                        "hair_stuck": pen.get("hair_stuck"), "cells": pen.get("cells", {}),
                        "worst": pen.get("worst")} |
@@ -521,7 +553,8 @@ def main(argv=None) -> int:
                                   "spike_rate": round(worst_t["cloth"].get("spike_rate", 0.0), 5),
                                   "part": worst_t["cloth"]["part"],
                                   "deg": worst_t["cloth"]["x"]}),
-                       "parts": _by_part(rows_t)},
+                       "parts": _by_part(rows_t, {n: (set(tb + arm_b) if n in arm_parts
+                                                  else set(tb)) for n in pb_all})},
                "verdict": "FAIL" if fail else "OK"}
         with open(o["json"], "w", encoding="utf-8") as f:
             json.dump(doc, f, ensure_ascii=False, indent=1)
