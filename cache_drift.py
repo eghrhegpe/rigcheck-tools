@@ -33,6 +33,10 @@ def _rows(path):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--manifest", default="")
+    ap.add_argument("--crosscheck", action="store_true",
+                    help="跨尺交叉验证：只比排序方向与探针集，不认绝对值")
+    ap.add_argument("--chain-breadth", default="narrow",
+                    help="整链实际用的档（默认 narrow；交叉验证只比这一档的同料读数）")
     ap.add_argument("--baseline", nargs="+", default=[],
                     help="同口径漂移：基线闸门 JSON（与 --chain 同一把尺，只比 p99.9/尖刺）")
     ap.add_argument("--chain", required=True, nargs="+")
@@ -49,6 +53,45 @@ def main():
     def asset_of_gate(fname):
         stem = Path(fname).stem                      # gate_r6_card1
         return stem.rsplit("_", 1)[-1]
+
+    if a.crosscheck:
+        # 双尺交叉验证：绝对值不可比（尺差是变数，见 ADR §二十.6），
+        # 只核两件事 —— ① 探针集是否同一套 ② 方向/量级是否一致（差 >0.15 或比 <0.9 标低置信）
+        man = {}
+        for f in Path(a.manifest).glob("breadth_*.json"):
+            for r in json.loads(f.read_text()).get("rows", []):
+                man[(asset_of_breadth(f.name), r.get("part"))] = r
+        agree, low, incomp = [], [], []
+        for f in a.chain:
+            asset = asset_of_gate(f)
+            for row in _rows(f):
+                nm = row.get("part") or row.get("name")
+                m = man.get((asset, nm))
+                if not m:
+                    continue
+                b = a.chain_breadth
+                c = (m.get("readings") or {}).get(b) or {}
+                if c.get("p999") is None or row.get("p999") is None:
+                    continue
+                pa, pg = c.get("probe_bones"), row.get("probe_bones")
+                if pa and pg and sorted(pa) != sorted(pg):
+                    incomp.append((asset, nm, f"探针 {len(pa)} vs {len(pg)}"))
+                    continue
+                prv, nxt = c["p999"], row["p999"]
+                d = nxt - prv
+                if abs(d) <= 0.15 and 0.90 <= (nxt / prv if prv else 0) <= 1.10:
+                    agree.append((asset, nm, b, prv, nxt, d))
+                else:
+                    low.append((asset, nm, b, prv, nxt, d, m.get("breadth")))
+        for x in agree:
+            print(f"AGREE  {x[1]:16} [{x[2]}] A/B {x[3]:.3f} / 链 {x[4]:.3f} （Δ{x[5]:+.3f}）")
+        for x in low:
+            print(f"LOW_CONF {x[1]:14} [{x[2]}] A/B {x[3]:.3f} / 链 {x[4]:.3f} "
+                  f"（Δ{x[5]:+.3f}，A/B赢档={x[6]}）")
+        for x in incomp:
+            print(f"INCOMPARABLE {x[1]:12} {x[2]}")
+        print(f"CROSSCHECK agree={len(agree)} low_conf={len(low)} incomparable={len(incomp)}")
+        return 0
 
     if a.baseline:
         # A/B 缓存与整链闸门是两把尺（自建 LBS vs Blender 求值网格），不能互相比。

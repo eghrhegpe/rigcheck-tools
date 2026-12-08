@@ -65,7 +65,7 @@ def _part_probes(meshes):
     return out
 
 
-def _by_part(rows, probes=None):
+def _by_part(rows, probes=None, breadth=None):
     """把 sweep 的行按件聚合（cache_drift 的逐件基线；只留 p99.9 与尖刺的最大值）。"""
     agg = {}
     for r in rows:
@@ -76,7 +76,8 @@ def _by_part(rows, probes=None):
             agg[k] = v
     return [{"part": p, "class": c, "p999": round(v[0], 3),
              "spike_rate": round(v[1], 5), "worst_bone": v[2], "deg": v[3],
-             "probes": sorted((probes or {}).get(p, []))}
+             "probes": sorted((probes or {}).get(p, [])),
+             "breadth": (breadth or {}).get(p)}
             for (p, c), v in sorted(agg.items())]
 
 
@@ -265,6 +266,7 @@ def main(argv=None) -> int:
         arm = max(arms, key=lambda x: (sum(len(m.data.vertices) for m in _meshes(x)),
                                        len(_deform_names(x))))
     meshes = _meshes(arm)
+    _bmap = {ob.name: ob.get("rig_breadth") for ob in meshes}
     if not meshes:
         print("GATE arm 骨架 %s 下没有网格（骨架：%s）"
               % (arm.name, ", ".join("%s=%d件" % (x.name, len(_meshes(x))) for x in arms)))
@@ -536,7 +538,7 @@ def main(argv=None) -> int:
                                   "part": worst_t["cloth"]["part"],
                                   "deg": worst_t["cloth"]["x"]}),
                        "parts": _by_part(rows_t, {n: (set(tb + arm_b) if n in arm_parts
-                                                  else set(tb)) for n in pb_all})},
+                                                  else set(tb)) for n in pb_all}, _bmap)},
                "g7": ({"verdict": g7, "hair_dragged": pen.get("hair_dragged"),
                        "hair_stuck": pen.get("hair_stuck"), "cells": pen.get("cells", {}),
                        "worst": pen.get("worst")} |
@@ -554,7 +556,7 @@ def main(argv=None) -> int:
                                   "part": worst_t["cloth"]["part"],
                                   "deg": worst_t["cloth"]["x"]}),
                        "parts": _by_part(rows_t, {n: (set(tb + arm_b) if n in arm_parts
-                                                  else set(tb)) for n in pb_all})},
+                                                  else set(tb)) for n in pb_all}, _bmap)},
                "verdict": "FAIL" if fail else "OK"}
         with open(o["json"], "w", encoding="utf-8") as f:
             json.dump(doc, f, ensure_ascii=False, indent=1)
