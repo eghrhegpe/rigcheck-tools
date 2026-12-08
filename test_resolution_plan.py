@@ -136,6 +136,17 @@ def main() -> int:
     check(vc.plan(2048, 0.45, 1.25, "full_1440", starved_frac=0.0)["verdict"] == "OK",
           "0% 不够 → OK（丛雨那类均匀富余件）")
 
+    print("\n[重打包能不能把 84% 不足抹平]")
+    rr = rp.run_one("莲·常服", rp.DEFAULT_CASES["莲·常服"])
+    by = {x["res"]: x for x in rr["rows"]}
+    check(by[2048]["starved_frac"] <= 0.02,
+          f"莲 2048 重打包后不足面积 {by[2048]['starved_frac']*100:.0f}%（现状 84%）——打包策略可解")
+    check(by[2048]["density_p5"] >= 785,
+          f"重打包 p5 岛密度 {by[2048]['density_p5']} ≥785（xatlas 按表面积均分，天然均匀）")
+    check(by[1024]["starved_frac"] >= 0.9,
+          f"但 1024 重打包 {by[1024]['starved_frac']*100:.0f}% 不足——打包解决的是分配，补不了档位")
+    check(by[4096]["starved_frac"] <= 0.02, "4096 重打包同样 0% 不足（分配对了，档位只决定富余）")
+
     print("\n[使用方式闸：未登记一律不降（fail-closed）]")
     uc = vc.load_usage()
     check(uc["_default"]["usage"] == "undecided", "默认使用方式 = undecided")

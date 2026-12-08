@@ -101,6 +101,11 @@ def run_one(name: str, path: str, padding: int = PADDING, relative: bool = False
         V2 = V[np.asarray(vm)]
         F2 = np.asarray(idx, dtype=np.int64).reshape(-1, 3)
         u = util(V2, F2, np.asarray(uv))
+        ratio, ww = u.pop("_isl_ratio"), u.pop("_isl_w")
+        dens_isl = res * np.sqrt(ratio)
+        order = np.argsort(dens_isl)
+        cum = np.cumsum(ww[order]) / max(ww.sum(), 1e-9)
+        dq = {q: float(dens_isl[order][np.searchsorted(cum, q / 100)]) for q in (5, 50)}
         frac = _island_area_fractions(V2, F2, np.asarray(uv))
         spread_clean = round(density_spread(V2, F2, np.asarray(uv)), 2)
         spread_bad = None
@@ -118,6 +123,9 @@ def run_one(name: str, path: str, padding: int = PADDING, relative: bool = False
             "spread": spread_clean,
             "spread_bad": spread_bad,
             "texel_density": round(res * (u["coverage"] / area) ** 0.5, 0),
+            "density_p5": round(dq[5]),
+            "density_p50": round(dq[50]),
+            "starved_frac": round(float(ww[dens_isl < 785].sum() / max(ww.sum(), 1e-9)), 3),
             "padding_px": pad,
             "_frac": frac,
         })
@@ -154,11 +162,12 @@ def main(argv=None) -> int:
         out.append(r)
         print(f"\n{name}  面积 {r['area_m2']} m²  padding {a.padding} texel")
         print(f"  {'档位':>6}{'pad':>5}{'岛':>7}{'覆盖':>8}{'重叠':>8}{'spread':>8}{'密度px/m':>10}"
-              f"{'spread坏':>10}{'密度px/m':>10}{'gutter空':>9}{'布局空':>8}{'岛漂移 p50/p95':>18}")
+              f"{'spread坏':>10}{'密度px/m':>10}{'p5岛':>8}{'欠面积':>8}{'gutter空':>8}{'布局空':>8}{'岛漂移':>14}")
         for x in r["rows"]:
             bad = f"{x['spread_bad']:>10.2f}" if x.get("spread_bad") else ""
             print(f"  {x['res']:>6}{x['padding_px']:>5}{x['islands']:>7}{x['coverage']:>8.3f}{x['overlap']:>8.3f}"
-                  f"{x['spread']:>8.2f}{bad}{x['texel_density']:>10.0f}{x['gutter_empty']:>9.3f}{x['layout_empty']:>8.3f}"
+                  f"{x['spread']:>8.2f}{bad}{x['texel_density']:>10.0f}{x['density_p5']:>8}"
+              f"{x['starved_frac']*100:>7.0f}%{x['gutter_empty']:>8.3f}{x['layout_empty']:>8.3f}"
                   f"{x['island_frac_p50_drift']:>12.3f}/{x['island_frac_p95_drift']:.3f}")
         print(f"  → 覆盖极限 {r['coverage_limit']:.3f}：布局空置 {r['layout_empty']:.3f}（档位无关）、"
               f"gutter 空置随 1/res 变化")
