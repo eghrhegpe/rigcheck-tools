@@ -172,6 +172,41 @@ def zone_bones(part_name: str, bone_names, dom_bone: str = "") -> set | None:
     return None
 
 
+def legacy_rule(part_name: str) -> str:
+    """旧件名表里匹配到哪条规则（给 breadth 清单的 legacy_source 用）。
+
+    清单必须写清「legacy 是经验档」的来源：`legacy` 不是几何推断，而是这条名字规则
+    在历史资产上跑出来的读数；不标来源，跨资产复用时会被误当「可泛化宽档」（ADR §十八.5）。
+    """
+    n = part_name
+    if n.startswith("hair_long"):
+        return "hair_long/own_chain+spine.006"
+    if n.startswith("cloth_long"):
+        return "cloth_long"
+    if n.startswith(("kimono_01", "kimono_02")):
+        return "kimono_01|02→coat"
+    if n.startswith("kimono_03"):
+        return "kimono_03→cloth_long"
+    if n.startswith("sleeve_trim"):
+        return "sleeve_trim→coat"
+    if n.startswith("obi"):
+        return "obi→spine.001/.002+pelvis"
+    if n.startswith(("hair_tail", "hair_bun", "hair_cap")):
+        return "hair_tail|bun|cap→spine.006"
+    for pref in ("face", "brow", "eyelid", "iris", "lash", "glint", "mouth", "neck_head"):
+        if n.startswith(pref):
+            return f"{pref}→head"
+    if n.startswith("shoe"):
+        return "shoe→foot(side)"
+    if n.startswith("skirt"):
+        return "skirt→cloth_long"
+    if n in ("body", "Body", "skin", "Skin"):
+        return "body|skin(exact)→ALL"
+    if n.startswith("coat"):
+        return "coat"
+    return "prefix:" + n.split("_")[0]
+
+
 def _coat_zone(bones) -> set | None:
     """连体外套的白名单：**两侧都给**。
 

@@ -152,6 +152,9 @@ def main(argv):
         if f:
             feats[m.name] = pr.propose(f)
 
+    # 探头要按件的位置选：袖口贴边挂在臂上，只弯脊柱时它如果整件跟脊柱走，
+    # 读数恰好 1.0（无拉伸=假绿）。所以 accessory_sleeve 必须同时弯臂骨。
+    ARM_EXTRA = {"DEF-upper_arm.L", "DEF-upper_arm.R", "DEF-forearm.L", "DEF-forearm.R"}
     want = [s.strip() for s in a.parts.split(",") if s.strip()]
     rows = []
     for o in meshes:
@@ -188,20 +191,40 @@ def main(argv):
             if a.smooth and a.smooth != "0":
                 r_, i_ = (a.smooth.split(":") + ["2"])[:2]
                 _smooth(o, sorted(w), float(r_), int(i_))
-            m = _measure(arm, o, [b.strip() for b in a.bones.split(",") if b.strip()], a.deg)
+            probe = [b.strip() for b in a.bones.split(",") if b.strip()]
+            if p.get("role") == "accessory_sleeve":
+                probe = probe + sorted(ARM_EXTRA & set(bones))
+            m = _measure(arm, o, probe, a.deg)
+            m["probes"] = len(probe)
             m["rigid_share"] = round(float(np.mean([len(x) == 1 for x in plan])), 3)
+            # 「整件权重逐点完全相同」也是一种假赢家：形变是刚体变换 → p99.9 恒 1.0，
+            # 但布件本该有渐变。用逐点权重的标准差把它抓出来（比 rigid_share 更准）
+            wm = {}
+            for vi, lst in enumerate(plan):
+                for n, w in lst:
+                    wm.setdefault(n, np.zeros(len(plan)))[vi] = w
+            m["w_var"] = round(float(max((np.std(a) for a in wm.values()), default=0.0)), 5)
             out[tag] = m
         # 一骨锁死的候选 p99.9 恒为 1.0：没有形变不等于绑定对，是「不动」——
         # 直接判无效，否则宽档靠「全骨竞争 → top1 截断成刚性」作弊（koharu 袖口实测 1.0）
-        sc = {k: v["p999"] + 3.0 * v["spike_rate"] + (9.0 if v["rigid_share"] > 0.5 else 0.0)
+        sc = {k: v["p999"] + 3.0 * v["spike_rate"]
+              + (9.0 if (v["rigid_share"] > 0.5 or v["w_var"] < 0.01) else 0.0)
               for k, v in out.items()}
         pick = min(sc, key=sc.get)
+        fp = {"size_mm": [round(float(x) * 1000, 1) for x in (pts.max(axis=0) - pts.min(axis=0))],
+              "verts": int(len(pts))}
         rows.append({
+            "fingerprint": fp,
             "part": o.name, "role": p.get("role"), "side": p.get("side"),
             "breadth": pick,
             "delta": round(sc[pick] - min(v for k, v in sc.items() if k != pick), 3),
-            "why": "；".join(f"{k}: {v['p999']}/{v['spike_rate']}" for k, v in out.items()),
-            "suspect_rigid": out[pick]["p999"] < 1.01,
+            "why": "；".join(
+                f"{k}: {v['p999']}/{v['spike_rate']}"
+                + ("[无效:w_var<0.01]" if v["w_var"] < 0.01 else "")
+                + ("[无效:刚性]" if v["rigid_share"] > 0.5 else "")
+                for k, v in out.items()),
+            "suspect_rigid": out[pick]["p999"] < 1.01 and out[pick]["w_var"] < 0.01,
+            "legacy_source": wr.legacy_rule(o.name) if pick == "legacy" else "",
             "readings": out,
         })
         print(f"AB {o.name} " + " ".join(
