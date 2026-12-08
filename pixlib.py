@@ -147,3 +147,56 @@ def seam_candidates(comp_doc, max_width=SEAM_MAX_WIDTH, min_len=SEAM_MIN_LEN,
         out.append(dict(c, axis=("v" if h >= w else "h"),
                         len_px=long_side, width_px=short_side))
     return out
+
+
+def _erode(mask, r: int):
+    """4 邻域方形腐蚀 r 次（纯 numpy，避免给 pixlib 引入 cv2）。"""
+    m = np.asarray(mask, bool).copy()
+    for _ in range(int(max(0, r))):
+        p = np.pad(m, 1, constant_values=False)
+        m = p[1:-1, 1:-1] & p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:]
+    return m
+
+
+def _dilate(mask, r: int):
+    m = np.asarray(mask, bool).copy()
+    for _ in range(int(max(0, r))):
+        p = np.pad(m, 1, constant_values=False)
+        m = p[1:-1, 1:-1] | p[:-2, 1:-1] | p[2:, 1:-1] | p[1:-1, :-2] | p[1:-1, 2:]
+    return m
+
+
+def opening(mask, r: int):
+    """形态学开运算：去掉比 r 细的结构（细刺、粘连碎片）。"""
+    return _dilate(_erode(mask, r), r)
+
+
+def attached_fragments(mask, r: int = 3, min_px: int = 16) -> dict:
+    """识别**粘在主体上**的细碎片：连通块计数看不见的那一类。
+
+    做法：开运算（半径 r）削掉所有「比 r 细」的结构 → 差值就是细刺/薄片，
+    再按 min_px 取连通块。rgb 层看不见「碎片粘主体」的问题（ADR §十九），
+    这里给一个能报数的识别口，而不是靠人眼。
+    返回 {"n": 块数, "px_total": 像素数, "components": [...]}，全空返回 n=0。
+    """
+    m = np.asarray(mask, bool)
+    if not m.any():
+        return {"n": 0, "px_total": 0, "components": []}
+    thin = m & ~opening(m, r)
+    out = components(thin, min_px=min_px, max_components=8)
+    # px_total 只算**过 min_px 的块**：开运算会把矩形四角削掉几个像素，
+    # 那是形状伪影不是碎片，不能让它把「无碎片」判成有像素
+    out["px_total"] = int(sum(c["px"] for c in out.get("components", [])))
+    return out
+
+
+def frag_share(mask, r: int = 3, min_px: int = 24) -> float | None:
+    """细碎片像素占比（分母=掩膜自身）。用于跨图比较：绝对值受画幅/件大小影响，占比不受。
+
+    标定（2026-12-08，640×860 EEVEE）：单件布掩膜干净 ≈0.08–0.12%，撕裂前 0.55%；
+    整身含发丝时 2%+ 属噪声（发尾/缎带本来就是细结构）→ 只在**按件掩膜**上使用。
+    """
+    m = np.asarray(mask, bool)
+    if not m.any():
+        return None
+    return float(attached_fragments(m, r=r, min_px=min_px)["px_total"]) / float(m.sum())
