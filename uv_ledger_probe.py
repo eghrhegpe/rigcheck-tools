@@ -215,6 +215,8 @@ def main(argv=None) -> int:
     ap.add_argument("--waste", action="store_true", help="按空贴图像素排出降档候选")
     ap.add_argument("--plan", nargs="?", const="full_1440", help="按观看条件给出「降到哪一档为止」")
     ap.add_argument("--ladder", action="store_true", help="贴图细节阶梯：逐档减半的 RMS（单文件）")
+    ap.add_argument("--usage", nargs="?", const="full_1440",
+                    help="按使用方式登记给降档建议（未登记一律不降，fail-closed）")
     a = ap.parse_args(argv)
     if a.all:
         paths = sorted(str(p) for p in DIST.rglob("*.glb") if "/.work/" not in str(p))
@@ -248,6 +250,31 @@ def main(argv=None) -> int:
         for row in detail_ladder(img):
             print(f"  降到 {row['size']}²（÷{row['factor']}）  RMS {row['rms_dn']:>5.2f} DN   p99 {row['p99_dn']:>5.1f}")
         print("  参考：JPEG q90 自身噪声约 1–2 DN；RMS 在这条线以下 = 该档信息在编码噪声底下。")
+    if a.usage:
+        import viewing_conditions as vc
+        uc = vc.load_usage()
+        print(f"\n使用方式登记（默认 {uc['_default']['usage']}）：{a.usage} 预置要求 {vc.px_per_m(a.usage):.0f} px/m")
+        print(f"  {'资产':<30}{'使用方式':>12}{'现档':>7}{'建议档':>8}{'可省texelM':>11}{'可省MB':>9}")
+        tot_m = tot_tex = 0.0
+        for r in sorted([x for x in rows if "error" not in x and x.get("texel_density")
+                         and "_split" not in Path(x["path"]).stem],
+                        key=lambda x: -x["waste_mtexel"]):
+            rel = "/".join(Path(r["path"]).relative_to(DIST).parts[:2])[:30]
+            u = vc.usage_for(r["path"], uc)
+            sug = vc.plan(r["tex_size"][0], r["coverage"], r["surface_area_m2"], a.usage,
+                          usage="minify_only")["can_drop_to"]
+            sug = sug or r["tex_size"][0]
+            saved_tex = (r["tex_size"][0] ** 2 - sug ** 2) / 1e6
+            note = "" if vc.can_downgrade(u) else "  ←未登记/需1:1"
+            if sug < r["tex_size"][0]:
+                tot_m += saved_tex * 4
+                tot_tex += saved_tex
+            print(f"  {rel:<30}{u:>12}{r['tex_size'][0]:>7}{sug:>8}{saved_tex:>11.1f}"
+                  f"{saved_tex*4:>9.1f}{note}")
+        reg = sum(1 for _ in (uc.get("assets") or {}))
+        print(f"\n若全部登记为 minify_only：可省 {tot_tex:.1f} M texel / ≈{tot_m:.0f} MB；"
+              f"当前已登记 {reg} 件 → 实际可省 0（fail-closed）。")
+        print("  注：未登记的代价是显存，误登记的代价是删掉的信息——后者删了就回不来，所以默认不降。")
     if a.plan:
         import viewing_conditions as vc
         print(f"\n观看条件 {a.plan}：要求 {vc.px_per_m(a.plan):.0f} px/m\n"
@@ -255,13 +282,19 @@ def main(argv=None) -> int:
         for r in sorted([x for x in rows if "error" not in x and x.get("texel_density")
                          and "_split" not in Path(x["path"]).stem], key=lambda x: x["texel_density"]):
             rel = "/".join(Path(r["path"]).relative_to(DIST).parts[:2])[:30]
-            pl = vc.plan(r["tex_size"][0], r["coverage"], r["surface_area_m2"], a.plan)
+            pl = vc.plan(r["tex_size"][0], r["coverage"], r["surface_area_m2"], a.plan,
+                         usage=vc.usage_for(r["path"]))
             p5 = r.get("density_p5")
             p5v = "—"
             if p5:
                 need = vc.px_per_m(a.plan)
                 p5v = "OK" if p5 >= need else "LOW"
-            tail = str(pl["can_drop_to"]) if pl["can_drop_to"] else f"升{pl['upgrade_to']}"
+            if pl["can_drop_to"]:
+                tail = str(pl["can_drop_to"])
+            elif pl.get("blocked_by_usage"):
+                tail = "不可降*"
+            else:
+                tail = f"升{pl['upgrade_to']}"
             mark = " ←低" if pl["verdict"] == "LOW" else ""
             print(f"  {rel:<30}{r['surface_area_m2']:>7.2f}{r['texel_density']:>10}"
                   f"{pl['required_tex']:>8}{pl['verdict']:>6}{p5 or 0:>7}{p5v:>5}{tail:>8}{mark}")

@@ -42,7 +42,7 @@ def main() -> int:
 
     print("\n[莲：1K 到底够不够]")
     tex, cov, area = 2048, 0.45, 1.25
-    pl = vc.plan(tex, cov, area, "full_1440")
+    pl = vc.plan(tex, cov, area, "full_1440", usage="minify_only")
     check(pl["verdict"] == "OK", f"莲 2048 覆盖 0.45 → 密度 {pl['texel_density']:.0f} ≥ 785")
     check(pl["can_drop_to"] == 2048, "莲不能降到 1K（上一轮「1K 无损」被密度判据推翻）")
     check(pl["required_tex"] > 1024, f"保住 785 需要 {pl['required_tex']} ≥1024 边长")
@@ -52,12 +52,14 @@ def main() -> int:
           f"即使紧密重打包，1024 档 {vc.density(1024, cov_1k_repack, area):.0f} px/m 仍 <785")
 
     print("\n[浪费 vs 有损：两条判据独立]")
-    pl8k = vc.plan(8192, 0.74, 1.27, "close_1440")
+    pl8k = vc.plan(8192, 0.74, 1.27, "close_1440", usage="minify_only")
     check(pl8k["waste_mtexel"] > 10, f"小春 8K 空 {pl8k['waste_mtexel']:.1f} M texel（浪费判据：该降）")
     check(pl8k["can_drop_to"] == 4096,
           f"但密度 {pl8k['texel_density']:.0f} 富余 → 可降到 4096（有损判据：降到 4K 为止）")
     check(pl8k["can_drop_to"] < 8192 and pl8k["waste_mtexel"] > 10,
           "两判据给出不同结论（降 vs 降多少）——用一个 coverage 阈值做不到")
+    check(vc.plan(8192, 0.74, 1.27, "close_1440")["can_drop_to"] is None,
+          "同样的数，未登记 usage 时不降——使用方式是三判据里的第三道闸")
 
     print("\n[多档位重打包：莲]")
     r = rp.run_one("莲·常服", rp.DEFAULT_CASES["莲·常服"])
@@ -121,6 +123,20 @@ def main() -> int:
     check(b[1024] / 24 >= 20, f"1K 档坏件 {b[1024]:.0f} 对闸 24 有 {b[1024]/24:.0f}× 裕度（闸在 1K 不会漏）")
     check(max(x["spread"] for x in r["rows"]) / 24 < 0.1,
           f"干净件最高 {max(x['spread'] for x in r['rows']):.2f} 只有闸的 1/13（不会误报）")
+
+    print("\n[使用方式闸：未登记一律不降（fail-closed）]")
+    uc = vc.load_usage()
+    check(uc["_default"]["usage"] == "undecided", "默认使用方式 = undecided")
+    check(vc.usage_for("某个没登记的资产", uc) == "undecided", "未登记资产解析为 undecided")
+    p_und = vc.plan(8192, 0.74, 1.27, "full_1440")
+    check(p_und["can_drop_to"] is None and p_und["blocked_by_usage"],
+          "小春 8K 未登记 → 不许降档（密度够也不降）")
+    check(vc.plan(8192, 0.74, 1.27, "full_1440", usage="minify_only")["can_drop_to"] == 2048,
+          "登记 minify_only 后才给出 8192→2048（full_1440 口径）")
+    check(vc.plan(8192, 0.74, 1.27, "close_1440", usage="minify_only")["can_drop_to"] == 4096,
+          "同一件在 close 预置只能到 4096（降档档位跟着观看条件走）")
+    check(vc.plan(8192, 0.74, 1.27, "full_1440", usage="inspectable")["can_drop_to"] is None,
+          "inspectable（会 1:1 看）→ 不降，密度再高也不降")
 
     print("\n[参数表带证据域]")
     gates = vc.load() and __import__("json").loads(

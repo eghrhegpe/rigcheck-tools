@@ -1,0 +1,9 @@
+{
+ "_note": "资产「使用方式」登记：决定能不能降档。降档的正确形式是「密度够 且 使用方式一定在 minify」——前一半 viewing_conditions 能算，后一半只能登记。默认 undecided 且 fail-closed（不降档），因为误降一档 8K 是删不掉的信息，而少降一档只是多占显存。",
+ "_default": {
+  "usage": "undecided",
+  "policy": "fail-closed：未登记一律不许降档",
+  "what": "minify_only=只在屏幕上按密度采样播放（可降档）；inspectable=会 1:1 放大看/立绘/贴图迁移源（不降档）；undecided=未定（不降档）"
+ },
+ "assets": {}
+}

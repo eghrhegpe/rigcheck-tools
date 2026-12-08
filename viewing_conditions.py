@@ -36,6 +36,8 @@ import json
 from pathlib import Path
 
 CONFIG = Path(__file__).parent / "configs" / "viewing_conditions.json"
+USAGE_CONFIG = Path(__file__).parent / "configs" / "asset_usage.json"
+USAGES = ("minify_only", "inspectable", "undecided")
 
 DEFAULT_HEIGHT_M = 1.65
 DEFAULT_PRESET = "full_1440"
@@ -44,6 +46,26 @@ DEFAULT_PRESET = "full_1440"
 def load(path: Path | str | None = None) -> dict:
     p = Path(path) if path else CONFIG
     return json.loads(p.read_text(encoding="utf-8"))
+
+
+def load_usage(path: Path | str | None = None) -> dict:
+    p = Path(path) if path else USAGE_CONFIG
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
+def usage_for(key: str, cfg: dict | None = None) -> str:
+    """按资产目录名/相对路径查使用方式；未登记 → `undecided`（fail-closed）。"""
+    c = cfg or load_usage()
+    for name, rec in (c.get("assets") or {}).items():
+        if name and (name in key):
+            u = (rec or {}).get("usage", "undecided")
+            return u if u in USAGES else "undecided"
+    return (c.get("_default") or {}).get("usage", "undecided")
+
+
+def can_downgrade(usage: str) -> bool:
+    """只有 minify_only 才允许降档：另外两种都可能被 1:1 检视，降了就删信息。"""
+    return usage == "minify_only"
 
 
 def px_per_m(preset: str = DEFAULT_PRESET, height_m: float | None = None,
@@ -74,7 +96,7 @@ def density(tex: int, coverage: float, area_m2: float) -> float:
 
 
 def plan(tex: int, coverage: float, area_m2: float, preset: str = DEFAULT_PRESET,
-         height_m: float | None = None) -> dict:
+         height_m: float | None = None, usage: str = "undecided") -> dict:
     """拆成两条独立判据：浪费（coverage 决定）与有损（密度决定）。
 
     - `waste_mtexel`：白扔多少 texel。分母是图集面积，与观看条件无关。
@@ -92,7 +114,13 @@ def plan(tex: int, coverage: float, area_m2: float, preset: str = DEFAULT_PRESET
         can_drop, upgrade = tex, None
         while can_drop // 2 >= need and can_drop // 2 >= 1:
             can_drop //= 2
+    allowed = can_downgrade(usage)
+    if not allowed:
+        can_drop, upgrade = None, (target if target > tex else None)
     return {
+        "usage": usage,
+        "downgrade_allowed": allowed,
+        "blocked_by_usage": (not allowed) and target <= tex,
         "target_tex": target,
         "can_drop_to": can_drop,
         "upgrade_to": upgrade,
