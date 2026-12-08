@@ -29,6 +29,8 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+import paths
+
 
 def _guard():
     if __name__ != "__main__":
@@ -158,9 +160,11 @@ def _load(p):
 def audit_root(reports: Path, root: Path | None = None):
     """全树结构体检：manifest 路径、contact/evidence 一致性、软链、旧引用。
 
-    这是 layout 体检的唯一实现；audit_shots_layout.py 仅保留兼容入口。
+    这是 layout 体检的唯一实现。路径统一经 paths 解析，避免审计器自己
+    再造一套 reports/shots、visual_proof、vrt 的拼接规则。
     """
-    root = Path(root or (Path(reports) / "shots"))
+    reports = Path(reports).resolve()
+    root = Path(root or (reports / "shots")).resolve()
     errors, warnings = [], []
     dirs = [d for d in sorted(root.iterdir()) if d.is_dir() and not d.is_symlink()]
     status = Counter()
@@ -184,7 +188,7 @@ def audit_root(reports: Path, root: Path | None = None):
                     errors.append(f"{d.name}: contact {v}.{k}={info.get(k)!r} ≠ view_evidence {ev.get(k)!r}")
     # 兼容软链
     links = []
-    vp = Path(reports) / "visual_proof"
+    vp = paths.compat_visual_proof_root(reports)
     if vp.is_dir():
         links = [p for p in sorted(vp.iterdir()) if p.is_symlink()]
     bad_links, outside = [], []
@@ -195,12 +199,12 @@ def audit_root(reports: Path, root: Path | None = None):
         elif root not in target.parents and target != root:
             outside.append(str(p))
     # 顶层 VRT fixture
-    vrt = Path(reports) / "vrt"
+    vrt = paths.compat_vrt_root(reports)
     vrt_dirs = [d.name for d in vrt.iterdir() if d.is_dir() and not d.is_symlink()] if vrt.is_dir() else []
     vrt_links = [d.name for d in vrt.iterdir() if d.is_symlink()] if vrt.is_dir() else []
     # 旧路径引用
     baseline_old = []
-    bp = Path(__file__).resolve().parent / "baselines/c2/baseline_edges.json"
+    bp = paths.baseline_compat_path()
     for a, vs in (_load(bp).get("assets") or {}).items():
         for v, envs in vs.items():
             for h, e in envs.items():

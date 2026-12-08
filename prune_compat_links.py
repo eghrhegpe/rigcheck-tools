@@ -8,7 +8,7 @@
 """
 import argparse, json, re
 from pathlib import Path
-import audit_shots_layout as A
+from shot_audit import _load
 import paths
 
 REPORTS = paths.REPORTS
@@ -16,8 +16,8 @@ REPORTS = paths.REPORTS
 
 def _refs(reports: Path):
     names = set()
-    bp = Path(__file__).resolve().parent / "baselines/c2/baseline_edges.json"
-    for a, vs in A._load(bp).get("assets", {}).items():
+    bp = paths.baseline_compat_path()
+    for a, vs in _load(bp).get("assets", {}).items():
         for v, envs in vs.items():
             for h, e in envs.items():
                 sd = e.get("shots_dir") or ""

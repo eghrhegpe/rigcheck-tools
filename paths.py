@@ -12,6 +12,7 @@ FIXTURES_SHOTS = REPORTS / "fixtures" / "shots"
 FIXTURES_VRT = REPORTS / "fixtures" / "vrt"
 ANALYSIS = REPORTS / "analysis"
 LEGACY = REPORTS / "legacy"
+BASELINE_COMPAT = HERE / "baselines" / "c2" / "baseline_edges.json"
 
 
 def asset_root(asset: str) -> Path:
@@ -34,14 +35,19 @@ def vrt_fixture_root(name: str) -> Path:
     return FIXTURES_VRT / name
 
 
-def compat_visual_proof_root() -> Path:
+def compat_visual_proof_root(reports: Path | None = None) -> Path:
     """过渡期旧根；新代码不要用，仅迁移/体检白名单。"""
-    return REPORTS / "visual_proof"
+    return (Path(reports) if reports else REPORTS) / "visual_proof"
 
 
-def compat_vrt_root() -> Path:
+def compat_vrt_root(reports: Path | None = None) -> Path:
     """过渡期旧根；新代码不要用，仅迁移/体检白名单。"""
-    return REPORTS / "vrt"
+    return (Path(reports) if reports else REPORTS) / "vrt"
+
+
+def baseline_compat_path() -> Path:
+    """旧 C2 baseline；只给迁移/兼容清理读，不是新基线真源。"""
+    return BASELINE_COMPAT
 
 
 def classify(name: str) -> str:
