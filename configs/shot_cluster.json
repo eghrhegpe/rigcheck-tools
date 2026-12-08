@@ -338,6 +338,10 @@
   "test_metrics_pure.py": {
    "kind": "test",
    "loc": 92
+  },
+  "test_shot_pixgate.py": {
+   "kind": "test",
+   "loc": 72
   }
  }
 }

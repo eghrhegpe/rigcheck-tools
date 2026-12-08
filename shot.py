@@ -168,12 +168,14 @@ def covering(source: str) -> list[dict]:
     return out
 
 
-def record_hit(source: str, mode: str = "", outdir: str = "", tag: str = "") -> dict:
+def record_hit(source: str, mode: str = "", outdir: str = "", tag: str = "",
+               grid: bool | None = None) -> dict:
     """把「这次调用有/没有 spec 接管」记一行（追加写，机器可数）。"""
     hits = covering(source)
     row = {"ts": __import__("datetime").datetime.now().isoformat(timespec="seconds"),
            "source": str(source), "mode": mode, "outdir": str(outdir), "tag": tag,
            "covered": bool(hits), "specs": [s.get("name") for s in hits],
+           "grid_emitted": grid,          # 全功能与否：None=未知（旧行/未测）
            "views": sorted({v for s in hits for v in (s.get("views") or [])})}
     path = Path(os.environ.get("RIGCHECK_SPEC_HITS") or (HERE / "reports" / "shot_spec_hits.jsonl"))
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -188,8 +190,15 @@ def cmd_cover(a) -> int:
     return 0 if row["covered"] else 3
 
 
-def hits_summary(min_runs: int = 20) -> dict:
-    """读命中台账：按 tag 统计 covered 次数与资产数，判「旧链能不能退」。"""
+def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
+                 require_grid: bool = True) -> dict:
+    """退役判据（2026-12-08 评审后收紧）：次数够、资产够**且每个资产各自够**、跨度够、且都是全功能跑。
+
+    三个结构性漏洞，各有一条断言挡着：
+    - 「19 次 A + 1 次 B」→ `min_each`（每资产下限），不是只数资产个数；
+    - 「引擎没出 grid 也算 covered」→ `require_grid`（`grid_emitted` 为真才计数，缺字段=未知，不计）；
+    - 「20 次集中在一小时内」→ `min_days`（首个与最后一个 covered 的日历跨度）。
+    """
     path = Path(os.environ.get("RIGCHECK_SPEC_HITS") or (HERE / "reports" / "shot_spec_hits.jsonl"))
     rows = []
     if path.exists():
@@ -198,29 +207,66 @@ def hits_summary(min_runs: int = 20) -> dict:
                 try:
                     rows.append(json.loads(ln))
                 except json.JSONDecodeError:
-                    continue                      # 坏行不挡统计，但要能被发现
+                    continue                      # 坏行不挡统计
     by = {}
     for r in rows:
         tag = r.get("tag") or "-"
-        ent = by.setdefault(tag, {"runs": 0, "covered": 0, "bare": 0, "assets": set()})
-        ent["runs"] += 1
-        ent["covered" if r.get("covered") else "bare"] += 1
-        if r.get("covered"):
-            ent["assets"].add(str(r.get("source", "")))
+        e = by.setdefault(tag, {"runs": 0, "covered": 0, "bare": 0,
+                                "valid": 0, "unknown_grid": 0, "per_asset": {},
+                                "first": None, "last": None})
+        e["runs"] += 1
+        if not r.get("covered"):
+            e["bare"] += 1
+            continue
+        e["covered"] += 1
+        if require_grid and r.get("grid_emitted") is not True:
+            e["unknown_grid"] += 1
+            continue
+        e["valid"] += 1
+        src = str(r.get("source", ""))
+        e["per_asset"][src] = e["per_asset"].get(src, 0) + 1
+        ts = str(r.get("ts") or "")
+        if ts:
+            e["first"] = min(e["first"] or ts, ts)
+            e["last"] = max(e["last"] or ts, ts)
     out = {}
     for tag, e in by.items():
-        ready = e["covered"] >= min_runs and len(e["assets"]) >= 2
+        span = 0.0
+        if e["first"] and e["last"]:
+            from datetime import datetime as _dt
+            try:
+                span = (_dt.fromisoformat(e["last"]) - _dt.fromisoformat(e["first"])).total_seconds() / 86400
+            except ValueError:
+                span = 0.0
+        assets = len(e["per_asset"])
+        thin = [k for k, v in e["per_asset"].items() if v < min_each]
+        reasons = []
+        if e["valid"] < min_runs:
+            reasons.append("全功能 covered %d/%d" % (e["valid"], min_runs))
+        if assets < 2:
+            reasons.append("资产 %d/2" % assets)
+        if thin:
+            reasons.append("单资产不足 %d 次：%d 个（%s）"
+                           % (min_each, len(thin), ", ".join(os.path.basename(k) for k in thin[:3])))
+        if span < min_days:
+            reasons.append("跨度 %.1f 天 < %d 天" % (span, min_days))
+        if e["unknown_grid"]:
+            reasons.append("grid 未知 %d 行（不算数）" % e["unknown_grid"])
         out[tag] = {"runs": e["runs"], "covered": e["covered"], "bare": e["bare"],
-                    "assets": len(e["assets"]), "ready": ready, "min_runs": min_runs}
+                    "valid": e["valid"], "assets": assets, "per_asset": e["per_asset"],
+                    "span_days": round(span, 1), "ready": not reasons, "reasons": reasons}
     return out
 
 
 def cmd_hits(a) -> int:
-    for tag, e in hits_summary(a.min).items():
+    for tag, e in hits_summary(a.min, a.min_each, a.min_days).items():
         state = "READY" if e["ready"] else "BLOCKED"
-        why = ("covered 够且 ≥2 资产" if e["ready"]
-               else f"covered {e['covered']}/{e['min_runs']}、资产 {e['assets']}/2")
-        print(f"{state:<8}{tag:<12} runs={e['runs']} covered={e['covered']} bare={e['bare']} （{why}）")
+        print(f"{state:<8}{tag:<12} runs={e['runs']} covered={e['covered']} valid={e['valid']} "
+              f"bare={e['bare']} 资产={e['assets']} 跨度={e['span_days']}d")
+        for src, n in sorted(e["per_asset"].items()):
+            print(f"         · {os.path.basename(src)}: {n}")
+        for why in e["reasons"]:
+            print(f"         ! {why}")
     return 0
 
 
@@ -246,6 +292,8 @@ def build_parser() -> argparse.ArgumentParser:
     cv.set_defaults(func=cmd_cover)
     hm = sub.add_parser("hits")
     hm.add_argument("--min", type=int, default=20)
+    hm.add_argument("--min-each", type=int, default=5, help="每个资产各自的下限")
+    hm.add_argument("--min-days", type=int, default=7, help="首末 covered 的日历跨度下限")
     hm.set_defaults(func=cmd_hits)
     st = sub.add_parser("selftest")
     st.set_defaults(func=cmd_selftest)

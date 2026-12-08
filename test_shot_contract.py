@@ -116,9 +116,9 @@ class SpecRouting(unittest.TestCase):
 
 
 class HitsSummary(unittest.TestCase):
-    """退役判据是「连续 covered + ≥2 资产」，这两条都必须能从台账算出来。"""
+    """退役判据的三条结构性漏洞，各一条断言：凑数、非全功能、时间跨度。"""
 
-    def _write(self, rows):
+    def _run(self, rows, **kw):
         import json, os, tempfile
         td = tempfile.mkdtemp()
         p = os.path.join(td, "h.jsonl")
@@ -126,41 +126,39 @@ class HitsSummary(unittest.TestCase):
             for r in rows:
                 f.write(json.dumps(r) + "\n")
         os.environ["RIGCHECK_SPEC_HITS"] = p
-        return p
-
-    def test_single_asset_x20_is_blocked(self):
-        import os
-        p = self._write([{"tag": "t", "covered": True, "source": "a.glb"}] * 30)
         try:
-            s = S.hits_summary(20)
+            return S.hits_summary(**kw)["t"]
         finally:
             os.environ.pop("RIGCHECK_SPEC_HITS", None)
             os.remove(p)
-        self.assertFalse(s["t"]["ready"], "同一资产刷 30 次也不算可退役")
 
-    def test_two_assets_x10_is_ready(self):
-        import os
-        rows = ([{"tag": "t", "covered": True, "source": "a.glb"}] * 10 +
-                [{"tag": "t", "covered": True, "source": "b.glb"}] * 10)
-        p = self._write(rows)
-        try:
-            s = S.hits_summary(20)
-        finally:
-            os.environ.pop("RIGCHECK_SPEC_HITS", None)
-            os.remove(p)
-        self.assertTrue(s["t"]["ready"], s)
+    @staticmethod
+    def _rows(n, src, day=0, grid=True, tag="t"):
+        return [{"tag": tag, "covered": True, "source": src, "grid_emitted": grid,
+                 "ts": "2026-12-0%dT10:00:00" % (1 + day)} for _ in range(n)]
 
-    def test_bare_breaks_nothing_but_counts(self):
-        import os
-        rows = ([{"tag": "t", "covered": True, "source": "a.glb"}] * 10 +
-                [{"tag": "t", "covered": False, "source": "c.glb"}] * 3)
-        p = self._write(rows)
-        try:
-            s = S.hits_summary(5)
-        finally:
-            os.environ.pop("RIGCHECK_SPEC_HITS", None)
-            os.remove(p)
-        self.assertEqual(s["t"]["bare"], 3)
+    def test_single_asset_x30_is_blocked(self):
+        e = self._run(self._rows(30, "a.glb"))
+        self.assertFalse(e["ready"], "同一资产刷 30 次不算可退役")
+
+    def test_19_plus_1_is_blocked(self):
+        e = self._run(self._rows(19, "a.glb") + self._rows(1, "b.glb"), min_days=0)
+        self.assertFalse(e["ready"], "19A+1B 不该判 READY：资产 B 只被验过 1 次")
+        self.assertTrue(any("单资产不足" in r for r in e["reasons"]), e["reasons"])
+
+    def test_10_plus_10_over_week_is_ready(self):
+        e = self._run(self._rows(10, "a.glb", day=0) + self._rows(10, "b.glb", day=7))
+        self.assertTrue(e["ready"], e["reasons"])
+        self.assertGreaterEqual(e["span_days"], 7)
+
+    def test_unknown_grid_rows_do_not_count(self):
+        e = self._run(self._rows(10, "a.glb") + self._rows(10, "b.glb", grid=None), min_days=0)
+        self.assertEqual(e["valid"], 10, "缺 grid_emitted 的行不能算全功能覆盖")
+        self.assertFalse(e["ready"])
+
+    def test_same_day_burst_is_blocked(self):
+        e = self._run(self._rows(10, "a.glb", day=0) + self._rows(10, "b.glb", day=0), min_days=7)
+        self.assertFalse(e["ready"], "集中在同一天不说明稳定覆盖")
 
 
 if __name__ == "__main__":

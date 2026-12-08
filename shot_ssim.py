@@ -63,6 +63,41 @@ def bbox(m: np.ndarray) -> tuple[int, int, int, int]:
     return int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())
 
 
+def strict_diff(a: np.ndarray, b: np.ndarray, tol: float = 8 / 255.0,
+                edge_gain: float = 20 / 255.0, aa_r: int = 1,
+                aa_max: float = 26 / 255.0) -> dict:
+    """独立于 SSIM 的硬门禁：**排除抗锯齿后**还剩多少真差异。
+
+    为什么不能只靠 SSIM：SSIM 是区域结构相似度，整体轮廓一致时对「孤立的一两个像素变了」
+    几乎不敏感——那正是内容真的变了的信号。这里把「紧贴强边缘」的差异判为 AA（渲染器的
+    亚像素采样），其余任何差异都算**硬差异**，必须为 0 才放行。
+    """
+    if a.ndim == 3:                                  # RGB：按通道取最大差异，灰度算梯度
+        d = np.abs(a - b).max(axis=2)
+        ga, gb = a.mean(axis=2), b.mean(axis=2)
+    else:
+        d = np.abs(a - b)
+        ga, gb = a, b
+    hard = d > tol
+    # 强边缘（任一图）：用于把差异归入「AA 噪声」
+    g = np.maximum(np.abs(np.gradient(ga)[0]) + np.abs(np.gradient(ga)[1]),
+                   np.abs(np.gradient(gb)[0]) + np.abs(np.gradient(gb)[1]))
+    edge = g > edge_gain
+    if aa_r > 0:                                    # 强边缘的 ±1px 邻域都算 AA 带（边缘脚下梯度会偏低）
+        from scipy.ndimage import maximum_filter
+        edge = maximum_filter(edge.astype(np.uint8), size=2 * aa_r + 1).astype(bool)
+    # AA 只在**小幅度**时成立：结构位移（整块错位 2px）同样发生在边缘，但差值很大，
+    # 不能拿「贴边」当免死金牌（2026-12-08 实测：2px 平移曾被全判成 AA → 假绿）。
+    aa = hard & edge & (d <= aa_max)
+    kept = hard & ~aa
+    ys, xs = np.where(kept)
+    return {"hard_px": int(kept.sum()),
+            "hard_max": round(float(d[kept].max()) if kept.any() else 0.0, 4),
+            "aa_px": int((hard & aa).sum()),
+            "first_hard_xy": [int(xs[0]), int(ys[0])] if len(xs) else None,
+            "gate": "pass" if not kept.any() else "fail"}
+
+
 def compare(ref: Path, cand: Path) -> dict:
     a, b = load(ref), load(cand)
     if a.shape != b.shape:
@@ -85,6 +120,7 @@ def compare(ref: Path, cand: Path) -> dict:
         "iou": round(inter / union, 4),
         "ssim": round(ssim(a, b), 5),
         "mae": round(float(np.abs(a - b).mean()), 5),
+        **strict_diff(a, b),
     }
 
 

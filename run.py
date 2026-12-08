@@ -580,8 +580,10 @@ def cmd_bindchain(a) -> int:
         print(f"CHAIN {tag} OK → {Path(out_blend).name}")
         return True
 
-    if not step("weight_rebind.py", src, w1,
-                ["--rebuild", "--k", "4", "--power", "4", "--out", str(w1)], "weights"):
+    wr_args = ["--rebuild", "--k", "4", "--power", "4", "--out", str(w1)]
+    if getattr(a, "roles", False):
+        wr_args.insert(1, "--roles")      # 角色驱动白名单（ADR §十八）
+    if not step("weight_rebind.py", src, w1, wr_args, "weights"):
         return 1
     if not step("skirt_rig.py", w1, w2,
                 ["--out", str(w2), "--lock", "0.12", "--follow", str(a.follow),
@@ -1532,7 +1534,8 @@ def cmd_shots(a) -> int:
     r = run_blender(_script("shot_turnaround"), argv, keep=None)
     try:                                    # 退役读数：这次活有没有 spec 接管（只记不改路）
         import shot as _S
-        _hit = _S.record_hit(p, mode=mode, outdir=str(outdir), tag="cmd_shots")
+        _hit = _S.record_hit(p, mode=mode, outdir=str(outdir), tag="cmd_shots",
+                                 grid=(outdir / f"{p.stem}_grid.png").exists())
         print(("SPEC_COVERED " if _hit["covered"] else "SPEC_BARE ")
               + f"{p.name} specs={_hit['specs']}")
     except Exception as _e:                 # 记不上不能挡渲染
@@ -4589,6 +4592,7 @@ def main(argv=None) -> int:
     bc.add_argument("--torso-radius", type=float, default=0.05,
                     help="torso 空间平滑半径（米，默认 0.05：步进扫描的膝点，见 ADR §十六）")
     bc.add_argument("--torso-iters", type=int, default=2, help="torso 平滑迭代（默认 2）")
+    bc.add_argument("--roles", action="store_true", help="件白名单走角色推断（实验，ADR §十八）")
     bc.add_argument("--gate", default="1", help="跑完是否接 bindgate（0 关）")
     bc.set_defaults(func=cmd_bindchain)
 
