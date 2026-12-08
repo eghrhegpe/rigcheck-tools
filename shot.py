@@ -237,6 +237,10 @@ def render_token(argv) -> str:
     return ""                   # 只有「确实没有路径信息」（旧行/干查）才给空
 
 
+CURRENT_EPOCH = "e1"      # 影响渲染语义/判据语义的变更提交里必须改这个值（见 record_hit docstring）
+EPOCH_NOTE = ("e1 = spec 接管期（无 grid、无 sidecar）；sheet.py spec 模式接上后开 e2")
+
+
 def primary_spec_of(hits):
     """选择规则的实现本体：方向数最多者胜，同分按名字稳定排序。"""
     if not hits:
@@ -304,7 +308,7 @@ def count_views(outdir: str, views) -> int:
 def record_hit(source: str, mode: str = "", outdir: str = "", tag: str = "",
                grid: bool | None = None, rendered_by: str = "",
                views_emitted: int | None = None, phase: str = "post-switch",
-               sidecar: bool | None = None) -> dict:
+               epoch: str = "", sidecar: bool | None = None) -> dict:
     """把「这次调用是谁执行的、有没有 spec 接管」记一行（追加写，机器可数）。
 
     `covered` 的定义是**「被 spec 渲染完整接管」**：不是「跑成功了」，不是「这资产有 spec」，
@@ -314,6 +318,11 @@ def record_hit(source: str, mode: str = "", outdir: str = "", tag: str = "",
       / `query`（cover 干查，没渲图）/ 空（旧行，未标）。
     - `views_emitted` = outdir 里实际产出的方向数（按 `*_<view>.png` 数）；
     - `covered = spec_hit and rendered_by == "spec" and views_emitted == views_expect > 0`。
+
+    `epoch`：攒量期不是静止的。件集（grid/sidecar）、spec 定义、引擎参数、判据语义
+    任一变更，都要在**同一提交**里改 `CURRENT_EPOCH` 并开新 epoch —— 否则第 1–3 天
+    无 grid 的行和第 4–7 天有 grid 的行会混成「20 次全功能覆盖」，审计一问就崩。
+    退役判据要求「至少 min_runs 次 covered 落在**同一个** epoch」（或显式声明合并）。
 
     2026-12-08 实测：改造前 `covered = bool(hits)`，等于把「有 spec」写成「被 spec 接管」，
     legacy 跑一次就 covered=true —— 这一列会被 legacy 自己灌满。旧 4 行没有 `rendered_by`，
@@ -332,6 +341,7 @@ def record_hit(source: str, mode: str = "", outdir: str = "", tag: str = "",
     row = {"ts": __import__("datetime").datetime.now().isoformat(timespec="seconds"),
            "source": str(source), "source_key": source_key(source),
            "mode": mode, "outdir": str(outdir), "tag": tag, "phase": phase,
+           "epoch": epoch or CURRENT_EPOCH,
            "spec_hit": spec_hit, "rendered_by": by,
            "views_expect": expect, "views_emitted": emitted,
            "covered": covered,
@@ -353,7 +363,8 @@ def cmd_cover(a) -> int:
 
 
 def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
-                 grid_ratio: float = 0.9) -> dict:
+                 grid_ratio: float = 0.9, min_active_days: int = 0,
+                 allow_cross_epoch: bool = False) -> dict:
     """退役判据（2026-12-08 评审后定稿，A 方案）：**covered 涨、full 单独统计**，避免死锁。
 
     原式把 `valid` 定义成「covered 且出了 grid」，而 spec 引擎当前**不出 grid**（要等
@@ -386,6 +397,7 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
                                 "partial": 0, "partial_min": None, "rolled_back": 0,
                                 "no_sidecar": 0,
                                 "spec_hit_runs": 0, "spec_hit_assets": set(),
+                                "epochs": {}, "active_days": set(),
                                 "per_asset": {}, "per_asset_full": {},
                                 "first": None, "last": None})
         if r.get("rolled_back") is True:       # 回滚边界内的行：保留证据但不参与任何计数
@@ -415,6 +427,11 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
             continue
         src = src0
         e["covered"] += 1
+        ep = str(r.get("epoch") or "e1")
+        e["epochs"][ep] = e["epochs"].get(ep, 0) + 1
+        ts0 = str(r.get("ts") or "")
+        if ts0:
+            e["active_days"].add(ts0[:10])
         e["per_asset"][src] = e["per_asset"].get(src, 0) + 1
         if r.get("sidecar_emitted") is False:
             e["no_sidecar"] += 1                  # 缺 sidecar：C0/C1/C2 未测，不许当 pass
@@ -440,6 +457,9 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
         # 资产数分两列：spec_hit_assets 只是「有 spec 的覆盖面」，**不是接管证据**；
         # 退役判据只认 covered_assets（rendered_by=="spec" 的行里出现过的资产）。
         covered_assets = len(e["per_asset"])
+        ep_max = max(e["epochs"].values()) if e["epochs"] else 0
+        ep_name = max(e["epochs"], key=lambda k: e["epochs"][k]) if e["epochs"] else ""
+        active_days = len(e["active_days"])
         hit_assets = len(e["spec_hit_assets"])
         assets = covered_assets
         thin = [k for k, v in e["per_asset"].items() if v < min_each]
@@ -447,6 +467,12 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
         reasons = []
         if e["covered"] < min_runs:
             reasons.append("covered %d/%d" % (e["covered"], min_runs))
+        elif not allow_cross_epoch and ep_max < min_runs:
+            reasons.append("单一 epoch 最多 %d/%d 次（跨 epoch 需显式声明合并；各 epoch：%s）"
+                           % (ep_max, min_runs, e["epochs"]))
+        if min_active_days and active_days < min_active_days:
+            reasons.append("有 covered 的日期 %d 天 < %d 天（首末差挡不住突击）"
+                           % (active_days, min_active_days))
         if covered_assets < 2:
             reasons.append("接管资产 %d/2" % covered_assets)
         if thin:
@@ -490,6 +516,8 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
                     "legacy": e["legacy"], "unmarked": e["unmarked"],
                     "partial": e["partial"], "partial_min": e["partial_min"],
                     "rolled_back": e["rolled_back"], "no_sidecar": e["no_sidecar"],
+                    "epochs": e["epochs"], "epoch_max": ep_name, "epoch_max_n": ep_max,
+                    "active_days": active_days,
                     "per_asset": e["per_asset"], "per_asset_full": e["per_asset_full"],
                     "span_days": None if span is None else round(span, 1),
                     "span_status": span_status, "equation_ok": eq_ok,
@@ -498,11 +526,13 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
 
 
 def cmd_hits(a) -> int:
-    for tag, e in hits_summary(a.min, a.min_each, a.min_days, a.grid_ratio).items():
+    for tag, e in hits_summary(a.min, a.min_each, a.min_days, a.grid_ratio,
+                               a.min_active_days, a.allow_cross_epoch).items():
         state = "READY" if e["ready"] else "BLOCKED"
         span = "N/A" if e["span_days"] is None else "%.1fd" % e["span_days"]
         print(f"{state:<8}{tag:<12} runs={e['runs']} spec_hit={e['spec_hit_runs']} "
               f"covered={e['covered']} full={e['full']}({e['grid_ratio']:.0%}) "
+              f"epoch={e['epoch_max'] or '-'}:{e['epoch_max_n']} 活跃日={e['active_days']} "
               f"bare={e['bare']} partial={e['partial']} 接管资产={e['covered_assets']} "
               f"命中资产={e['spec_hit_assets']} 跨度={span}")
         for src, n in sorted(e["per_asset"].items()):
@@ -536,6 +566,10 @@ def build_parser() -> argparse.ArgumentParser:
     hm.add_argument("--min", type=int, default=20)
     hm.add_argument("--min-each", type=int, default=5, help="每个资产各自的下限")
     hm.add_argument("--min-days", type=int, default=7, help="首末 covered 的日历跨度下限")
+    hm.add_argument("--min-active-days", type=int, default=0,
+                    help="有 covered 的不同日期数下限（0=只查首末差，突击风险自担）")
+    hm.add_argument("--allow-cross-epoch", action="store_true",
+                    help="允许跨 epoch 合并计数（需在文档里写明理由）")
     hm.add_argument("--grid-ratio", type=float, default=0.9,
                     help="全功能(grid)跑占比下限：spec 路径没出 grid 时这一项会一直拦着")
     hm.set_defaults(func=cmd_hits)

@@ -14,6 +14,8 @@ A4 台账自洽：covered=true 且 rendered_by 存在但 ≠ spec → FAIL
 A5 空 rendered_by 旧行允许存在，但必须打印 provisional 数量
 A6 phase 边界：post-switch 的行必须带路径证据（rendered_by 非空），否则切换后的行
    无法回滚定位，也分不清「切换前旧行」与「切换后写失败」
+A8 epoch 显式化：post-switch 行必须带 epoch 字段（否则攒量期跨变更点无法分组，
+   20 次可能混着「无 grid」与「有 grid」两种口径）
 A7 计数等式：审计**独立重算**各桶（covered/partial/legacy/bare/unmarked），
    与 shot.hits_summary 的输出逐项比对；并要求 runs == 五桶之和。计数必须能被等式验证，
    不能只靠人读（同一原则：views_emitted 数文件、equation 数桶）
@@ -107,6 +109,8 @@ def audit(root=None, ledger=None):
             counts[by or "(空)"] = counts.get(by or "(空)", 0) + 1
             ph = r.get("phase") or "(无)"
             phases[ph] = phases.get(ph, 0) + 1
+            if ph == "post-switch" and not (r.get("epoch") or ""):
+                fails.append("A8 post-switch 行缺 epoch（攒量期变更点无法分组）")
             if ph == "post-switch" and not by:
                 fails.append("A6 post-switch 行缺 rendered_by（回滚时无法分清旧行与写失败）")
             if r.get("covered") is True and by and by != "spec":
@@ -252,7 +256,7 @@ def main() -> int:
         for f in fails:
             print("  × " + f)
         return 1
-    print("AUDIT_PASS A1–A7 全部成立")
+    print("AUDIT_PASS A1–A8 全部成立")
     return 0
 
 

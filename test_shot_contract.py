@@ -170,6 +170,32 @@ class HitsSummary(unittest.TestCase):
         self.assertEqual(e["full"], 10)
         self.assertFalse(e["ready"])
 
+    def test_single_epoch_requirement(self):
+        """25 次跨两个 epoch（15+10）：总数够，但单一 epoch 不够 → 必须拦，除非显式允许。"""
+        rows = ([{"tag": "t", "covered": True, "spec_hit": True, "rendered_by": "spec",
+                  "views_expect": 4, "views_emitted": 4, "source": "a.glb", "epoch": "e1",
+                  "ts": "2026-12-01T10:00:00"} for _ in range(15)]
+                + [{"tag": "t", "covered": True, "spec_hit": True, "rendered_by": "spec",
+                    "views_expect": 4, "views_emitted": 4, "source": "a.glb", "epoch": "e2",
+                    "ts": "2026-12-06T10:00:00"} for _ in range(10)])
+        e = self._run(rows, min_each=5, min_days=5)
+        self.assertFalse(e["ready"], "15+10 跨 epoch 不该 READY")
+        self.assertTrue(any("单一 epoch" in x for x in e["reasons"]), e["reasons"])
+        e2 = self._run(rows, min_each=5, min_days=5, allow_cross_epoch=True)
+        self.assertFalse(any("单一 epoch" in x for x in e2["reasons"]), e2["reasons"])
+
+    def test_active_days_gate(self):
+        """首末差 7 天但只有 2 天在跑：min_active_days 必须能拦住突击。"""
+        rows = ([{"tag": "t", "covered": True, "spec_hit": True, "rendered_by": "spec",
+                  "views_expect": 4, "views_emitted": 4, "source": "a.glb",
+                  "ts": "2026-12-01T10:00:00"} for _ in range(1)]
+                + [{"tag": "t", "covered": True, "spec_hit": True, "rendered_by": "spec",
+                    "views_expect": 4, "views_emitted": 4, "source": "a.glb",
+                    "ts": "2026-12-08T10:00:00"} for _ in range(19)])
+        e = self._run(rows, min_each=5, min_days=7, min_active_days=4)
+        self.assertFalse(e["ready"])
+        self.assertTrue(any("日期" in x for x in e["reasons"]), e["reasons"])
+
     def test_buckets_are_mutually_exclusive(self):
         """bare 与 unmarked 不许同一行双计：五桶之和必须等于 runs。"""
         rows = ([{"tag": "t", "covered": False, "spec_hit": False, "rendered_by": "",
