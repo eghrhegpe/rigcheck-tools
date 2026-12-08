@@ -117,6 +117,13 @@ def main():
     save(d4 / "d_right.png", body(narrow=True, blob=True)[:, ::-1])
     ok("碎片 rc=1", run(d4) == 1)
 
+    # ④b 顶部小远端块 = 发饰，降 warn 且 strict 不升红
+    M = body(); M[8:20, 8:20] = HAIR
+    _m4 = V.load_mask(_tmp_png(d / "h_hair.png", M))
+    _c4 = [c for c in V.check({"front": _m4, "back": _m4})["checks"] if c["id"] == "C4"][0]
+    ok("C4 发饰远端块 warn", _c4["level"] == "warn", str(_c4))
+    ok("C4 发饰 warn 不被 strict 升红", _c4["escalate_under_strict"] is False, str(_c4))
+
     # ⑤ 反例：左右不互为镜像（左错位 12px）
     d5 = d / "mirror"; d5.mkdir()
     save(d5 / "e_front.png", body()); save(d5 / "e_back.png", body(head=HAIR))

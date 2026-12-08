@@ -64,7 +64,9 @@ SELFCHECK_SCHEMA = 1   # 自洽块内部结构版本（与 asset.json 的 ASSET_
 STRICT_ESCALATE = {"C4": True, "C6": False}
 NEAR_PX = 20          # C4：碎块 bbox 与主体 bbox 的间隔 ≥ 此值才算「远端」（贴身的断开件不算）
 SPECK_PX = 40         # C4：碎块面积下限（像素）；再小的不判（噪点）
-SPECK_MAX_FRAC = 0.01 # C4：远端块 ≤ 主体 1% 才算「碎屑」；更大的报 warn（真分离件，如鞋/后摆）
+SPECK_MAX_FRAC = 0.01
+C4_HAIR_ZONE = 0.25   # 远端块起点落在主体顶部 25% 内 → 发型/发饰，降 warn
+C4_HAIR_MAX_FRAC = 0.05 # C4：远端块 ≤ 主体 1% 才算「碎屑」；更大的报 warn（真分离件，如鞋/后摆）
 BODY_MIN_FRAC = 0.60  # C4：主体块 < 60% 前景 = 被拆开（断体/半身漏渲），硬判红        # 每通道 4bit → 16^3 桶
 _ORTHO = ("front", "back", "left", "right", "side")
 _ALIAS = {"side": "right", "q34": "q34", "persp": "q34", "perspective": "q34"}
@@ -301,7 +303,7 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
     broken = {k: round(stat[k]["components"][0]["px"] / max(1, stat[k]["fg_px"]), 3)
               for k in names
               if stat[k]["components"] and stat[k]["components"][0]["px"] < stat[k]["fg_px"] * BODY_MIN_FRAC}
-    far_px, far_big = {}, {}
+    far_px, far_hair, far_big = {}, {}, {}
     body_px = {}
     for k, m in names.items():
         comps = stat[k]["components"]
@@ -315,7 +317,12 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
             if c["px"] < SPECK_PX or db[y0:y1 + 1, x0:x1 + 1].any():
                 continue
             if c["px"] <= comps[0]["px"] * SPECK_MAX_FRAC:
-                far_px[k] = far_px.get(k, 0) + c["px"]
+                body_y0, body_h = body[1], max(1, body[3] - body[1])
+                if (y0 <= body_y0 + C4_HAIR_ZONE * body_h
+                        and c["px"] <= comps[0]["px"] * C4_HAIR_MAX_FRAC):
+                    far_hair[k] = far_hair.get(k, 0) + c["px"]   # 发型/发饰，不是缺陷
+                else:
+                    far_px[k] = far_px.get(k, 0) + c["px"]
             else:
                 far_big.setdefault(k, []).append(c["px"])
     def _frac(v):
@@ -325,8 +332,13 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
             counts=counts, broken=broken)
     elif far_px:
         add("C4", "fail", f"远端碎屑 {far_px} px（离主体 ≥{NEAR_PX}px，且 ≤{SPECK_MAX_FRAC:.0%} 主体）",
-            counts=counts, far_px=far_px, frac=_frac(far_px),
-            body_px={k: body_px[k] for k in far_px})
+            counts=counts, far_px=far_px, hair_far_px=far_hair, frac=_frac(far_px),
+            hair_frac=_frac(far_hair), body_px={k: body_px[k] for k in far_px})
+    elif far_hair:
+        add("C4", "warn", f"发型/配件远端块 {far_hair} px（起点在主体顶部 {C4_HAIR_ZONE:.0%} 内，"
+                          f"≤{C4_HAIR_MAX_FRAC:.0%} 主体）→ warn，不判缺陷",
+            escalate=False, counts=counts, hair_far_px=far_hair, hair_frac=_frac(far_hair),
+            body_px={k: body_px[k] for k in far_hair})
     elif far_big:
         add("C4", "warn", f"疑似主体散件 {far_big}（体积大，先确认是不是真的分离件）",
             counts=counts, far_big={k: v for k, v in far_big.items()},
