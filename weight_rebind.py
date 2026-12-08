@@ -377,7 +377,21 @@ KEEP_ARM_PREFIX = ("arm", "coat", "sleeve", "trim", "cuff")
 KEEP_ARM_ROLES = ("accessory_sleeve", "skin_arm")
 
 
-def strip_arm_bones(part_name: str, wl, role: str = ""):
+def arm_reach(xspan: float, char_h: float, h_ratio: float = 0.40) -> bool:
+    """这件布是否**真的包住手臂**：横向跨度 ≥ 0.22×骨架高。
+
+    为什么不用「整类 cloth_upper 一律放行」（ADR §二十.10）：
+    unicorn `cloth_top` 含袖（xspan 0.526m），放行臂骨 4.90→4.34；但 card1/card2 的
+    上衣 xspan 只有 0.28–0.29m，同样放行会 1.76→3.41、1.82→3.45 —— 整类放行是错的。
+    几何上「跨到两只手」才是袖：实测 card1/card2 上衣 xspan/H = 0.29/0.28，
+    unicorn 含袖上衣 0.53 → 阈值取 0.40（两者之间有 0.11 的空隙，不是贴着卡）。
+    """
+    if char_h <= 1e-6:
+        return False
+    return xspan >= h_ratio * char_h
+
+
+def strip_arm_bones(part_name: str, wl, role: str = "", allow_arm: bool = False):
     """非臂件把臂骨从白名单里摘掉（纯函数）。
 
     为什么（card1 H3.5 实测）：比例骨架的上臂骨从肩点斜穿胸腔内侧，胸/腰顶点到骨段
@@ -387,6 +401,9 @@ def strip_arm_bones(part_name: str, wl, role: str = ""):
     if part_name.startswith("hand"):
         # 手件只许臂链：手上被平均进来的脊柱权重会让「手随躯干、腕随手」撕开
         return {n for n in wl if not n.startswith("DEF-spine")}
+    if allow_arm and role == "cloth_upper":
+        # 只对「几何上真包住手臂」的上衣放行（arm_reach 判定），不对整类放行
+        return set(wl)
     if part_name.startswith(KEEP_ARM_PREFIX) or role in KEEP_ARM_ROLES:
         # 袖类必须留臂骨：按名字一刀切会把 `sleeve_trim_*` 的臂骨摘掉，
         # 袖口只剩 spine.003/.004 → 抬臂不动（跟随 105mm 的来源，ADR §二十）。
@@ -533,6 +550,10 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
         stat["role_conf"] = {c: sum(1 for p in feats.values() if p["conf"] == c)
                             for c in ("high", "mid", "low")}
         stat["_raw"] = raw_feats
+    import numpy as _np
+    _allz = _np.concatenate([_np.array([(o.matrix_world @ v.co)[2] for v in o.data.vertices])
+                             for o in meshes]) if meshes else _np.zeros(1)
+    _char_h = float(_allz.max() - _allz.min())
     for o in meshes:
         bdec = "role"
         if feats is not None:
@@ -561,7 +582,12 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
         if wl is None:
             wl = set(bones)
             stat["no_zone"].append(o.name)
-        wl = strip_arm_bones(o.name, wl, (feats.get(o.name) or {}).get("role", "") if feats else "")
+        _role = (feats.get(o.name) or {}).get("role", "") if feats else ""
+        wl = strip_arm_bones(o.name, wl, _role,
+                             allow_arm=(_role == "cloth_upper" and arm_reach(
+                                 float(max((o.matrix_world @ v.co)[0] for v in o.data.vertices)
+                                       - min((o.matrix_world @ v.co)[0] for v in o.data.vertices)),
+                                 _char_h)))
         stat["parts"] += 1
         pts = np.array([(o.matrix_world @ v.co)[:] for v in o.data.vertices], dtype=float)
         if len(pts) <= RIGID_MAX_VERTS:

@@ -312,5 +312,15 @@ class StripArmBonesTest(unittest.TestCase):
                          {"DEF-upper_arm.L", "DEF-forearm.L"})
 
 
+def test_arm_reach_threshold():
+    """上衣是否「真包住手臂」：xspan/H ≥ 0.40。card1/2 实测 0.29/0.28 不该放行。
+    整类放行的反证：card1 1.76→3.41、card2 1.82→3.45（ADR §二十.10）。"""
+    assert w.arm_reach(0.29, 1.0) is False
+    assert w.arm_reach(0.28, 1.0) is False
+    assert w.arm_reach(0.534, 1.015) is True
+    assert w.arm_reach(0.40, 1.0) is True
+    assert w.arm_reach(0.5, 0.0) is False
+
+
 if __name__ == "__main__":
     raise SystemExit(main())
