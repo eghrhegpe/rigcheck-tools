@@ -124,6 +124,21 @@ def main():
     ok("C4 发饰远端块 pass（记录，不判缺陷）", _c4["level"] == "pass", str(_c4))
     ok("C4 发饰放行不被 strict 升红", _c4["escalate_under_strict"] is False, str(_c4))
 
+    # ④c 基线配件白名单：同一远端块 pass；新增远端块仍 fail
+    _sig = V.far_component_signatures(_m4)
+    import edge_diff as _ED
+    _l4, _r4 = _ED.row_edges(_m4)
+    _base4 = {"left_edges": [None if np.isnan(x) else int(x) for x in _l4],
+              "right_edges": [None if np.isnan(x) else int(x) for x in _r4],
+              "far_components": _sig}
+    _ent4 = {"front": _base4, "back": _base4}
+    _c4w = [c for c in V.check({"front": _m4, "back": _m4}, baseline_edges=_ent4)["checks"] if c["id"] == "C4"][0]
+    ok("C4 基线已审批配件 pass", _c4w["level"] == "pass", str(_c4w))
+    M2 = body(); M2[8:20, 8:20] = HAIR; M2[300:312, 8:20] = HAIR
+    _m5 = V.load_mask(_tmp_png(d / "h_new.png", M2))
+    _c4n = [c for c in V.check({"front": _m5, "back": _m5}, baseline_edges=_ent4)["checks"] if c["id"] == "C4"][0]
+    ok("C4 新增远端块仍 fail", _c4n["level"] == "fail", str(_c4n))
+
     # ⑤ 反例：左右不互为镜像（左错位 12px）
     d5 = d / "mirror"; d5.mkdir()
     save(d5 / "e_front.png", body()); save(d5 / "e_back.png", body(head=HAIR))

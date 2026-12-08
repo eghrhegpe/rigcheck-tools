@@ -187,6 +187,40 @@ def c6_level(palette_de: float, mean_de: float | None, jaccard: float | None,
     return "pass", None
 
 
+
+
+
+
+def _far_match(c: dict, approved: list, h: int) -> bool:
+    """当前远端块是否命中基线已审批签名（中心近 + 面积同量级）。"""
+    x0, y0, x1, y1 = c["bbox"]; cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    tol = max(4.0, h * 0.01)
+    for a in approved:
+        if not (a.get("px") and 0.5 <= c["px"] / a["px"] <= 2.0):
+            continue
+        if abs(cx - a.get("cx", 1e9)) <= tol and abs(cy - a.get("cy", 1e9)) <= tol:
+            return True
+    return False
+
+
+def far_component_signatures(mask: np.ndarray) -> list:
+    """C4 可审批的远端块签名：bbox/px/中心。用于基线白名单，避免每个发型都靠阈值放行。"""
+    st = view_stats(mask)
+    comps = st["components"]
+    if len(comps) < 2:
+        return []
+    body = comps[0]["bbox"]
+    db = _dilate(_body_mask(mask), NEAR_PX)
+    out = []
+    for c in comps[1:]:
+        x0, y0, x1, y1 = c["bbox"]
+        if c["px"] < SPECK_PX or db[y0:y1 + 1, x0:x1 + 1].any():
+            continue
+        out.append({"bbox": c["bbox"], "px": c["px"],
+                    "cx": round((x0 + x1) / 2, 1), "cy": round((y0 + y1) / 2, 1)})
+    return out
+
+
 def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
           prof_min: float = PROF_CORR_MIN, mirror_min: float = MIRROR_IOU_MIN,
           dup_max: float = DUP_IOU_MAX, palette_min: float = PALETTE_WARN,
@@ -344,9 +378,12 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
         body = comps[0]["bbox"]
         body_px[k] = comps[0]["px"]
         db = _dilate(_body_mask(m), NEAR_PX)
+        approved = ((baseline_edges or {}).get(k) or {}).get("far_components") or []
         for c in comps[1:]:
             x0, y0, x1, y1 = c["bbox"]
             if c["px"] < SPECK_PX or db[y0:y1 + 1, x0:x1 + 1].any():
+                continue
+            if approved and _far_match(c, approved, stat[k]["size"][1]):
                 continue
             if c["px"] <= comps[0]["px"] * SPECK_MAX_FRAC:
                 body_y0, body_h = body[1], max(1, body[3] - body[1])

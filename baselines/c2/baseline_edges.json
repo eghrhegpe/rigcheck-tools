@@ -8328,7 +8328,8 @@
      "approved_by": "cli",
      "approved_at": "2026-12-08T02:33:30+00:00",
      "approval_note": "migrated from .work pre-governance (initial baseline)",
-     "approved_tag": "baseline-approved-c2-2026-12-08"
+     "approved_tag": "baseline-approved-c2-2026-12-08",
+     "far_components": []
     }
    },
    "back": {
@@ -10460,7 +10461,31 @@
      "approved_by": "cli",
      "approved_at": "2026-12-08T02:33:30+00:00",
      "approval_note": "migrated from .work pre-governance (initial baseline)",
-     "approved_tag": "baseline-approved-c2-2026-12-08"
+     "approved_tag": "baseline-approved-c2-2026-12-08",
+     "far_components": [
+      {
+       "bbox": [
+        500,
+        122,
+        564,
+        156
+       ],
+       "px": 594,
+       "cx": 532.0,
+       "cy": 139.0
+      },
+      {
+       "bbox": [
+        503,
+        116,
+        564,
+        141
+       ],
+       "px": 547,
+       "cx": 533.5,
+       "cy": 128.5
+      }
+     ]
     }
    },
    "right": {
@@ -12592,7 +12617,8 @@
      "approved_by": "cli",
      "approved_at": "2026-12-08T02:33:30+00:00",
      "approval_note": "migrated from .work pre-governance (initial baseline)",
-     "approved_tag": "baseline-approved-c2-2026-12-08"
+     "approved_tag": "baseline-approved-c2-2026-12-08",
+     "far_components": []
     }
    }
   },
@@ -14726,7 +14752,8 @@
      "approved_by": "cli",
      "approved_at": "2026-12-08T02:33:31+00:00",
      "approval_note": "migrated from .work pre-governance (initial baseline)",
-     "approved_tag": "baseline-approved-c2-2026-12-08"
+     "approved_tag": "baseline-approved-c2-2026-12-08",
+     "far_components": []
     }
    },
    "back": {
@@ -16858,7 +16885,8 @@
      "approved_by": "cli",
      "approved_at": "2026-12-08T02:33:31+00:00",
      "approval_note": "migrated from .work pre-governance (initial baseline)",
-     "approved_tag": "baseline-approved-c2-2026-12-08"
+     "approved_tag": "baseline-approved-c2-2026-12-08",
+     "far_components": []
     }
    },
    "right": {
@@ -18990,7 +19018,8 @@
      "approved_by": "cli",
      "approved_at": "2026-12-08T02:33:31+00:00",
      "approval_note": "migrated from .work pre-governance (initial baseline)",
-     "approved_tag": "baseline-approved-c2-2026-12-08"
+     "approved_tag": "baseline-approved-c2-2026-12-08",
+     "far_components": []
     }
    }
   },
@@ -21124,7 +21153,8 @@
      "approved_by": "cli",
      "approved_at": "2026-12-08T02:33:31+00:00",
      "approval_note": "migrated from .work pre-governance (initial baseline)",
-     "approved_tag": "baseline-approved-c2-2026-12-08"
+     "approved_tag": "baseline-approved-c2-2026-12-08",
+     "far_components": []
     }
    },
    "back": {
@@ -23256,7 +23286,8 @@
      "approved_by": "cli",
      "approved_at": "2026-12-08T02:33:32+00:00",
      "approval_note": "migrated from .work pre-governance (initial baseline)",
-     "approved_tag": "baseline-approved-c2-2026-12-08"
+     "approved_tag": "baseline-approved-c2-2026-12-08",
+     "far_components": []
     }
    },
    "right": {
@@ -25388,7 +25419,8 @@
      "approved_by": "cli",
      "approved_at": "2026-12-08T02:33:32+00:00",
      "approval_note": "migrated from .work pre-governance (initial baseline)",
-     "approved_tag": "baseline-approved-c2-2026-12-08"
+     "approved_tag": "baseline-approved-c2-2026-12-08",
+     "far_components": []
     }
    }
   },
@@ -27522,7 +27554,8 @@
      "approved_by": "cli",
      "approved_at": "2026-12-08T02:33:32+00:00",
      "approval_note": "migrated from .work pre-governance (initial baseline)",
-     "approved_tag": "baseline-approved-c2-2026-12-08"
+     "approved_tag": "baseline-approved-c2-2026-12-08",
+     "far_components": []
     }
    },
    "back": {
@@ -29654,7 +29687,31 @@
      "approved_by": "cli",
      "approved_at": "2026-12-08T02:33:33+00:00",
      "approval_note": "migrated from .work pre-governance (initial baseline)",
-     "approved_tag": "baseline-approved-c2-2026-12-08"
+     "approved_tag": "baseline-approved-c2-2026-12-08",
+     "far_components": [
+      {
+       "bbox": [
+        501,
+        122,
+        566,
+        156
+       ],
+       "px": 597,
+       "cx": 533.5,
+       "cy": 139.0
+      },
+      {
+       "bbox": [
+        506,
+        116,
+        566,
+        141
+       ],
+       "px": 541,
+       "cx": 536.0,
+       "cy": 128.5
+      }
+     ]
     }
    },
    "right": {
@@ -31786,7 +31843,8 @@
      "approved_by": "cli",
      "approved_at": "2026-12-08T02:33:33+00:00",
      "approval_note": "migrated from .work pre-governance (initial baseline)",
-     "approved_tag": "baseline-approved-c2-2026-12-08"
+     "approved_tag": "baseline-approved-c2-2026-12-08",
+     "far_components": []
     }
    }
   },
@@ -33920,7 +33978,8 @@
      "approved_by": "cli",
      "approved_at": "2026-12-08T02:33:33+00:00",
      "approval_note": "migrated from .work pre-governance (initial baseline)",
-     "approved_tag": "baseline-approved-c2-2026-12-08"
+     "approved_tag": "baseline-approved-c2-2026-12-08",
+     "far_components": []
     }
    },
    "back": {
@@ -36052,7 +36111,20 @@
      "approved_by": "cli",
      "approved_at": "2026-12-08T02:33:33+00:00",
      "approval_note": "migrated from .work pre-governance (initial baseline)",
-     "approved_tag": "baseline-approved-c2-2026-12-08"
+     "approved_tag": "baseline-approved-c2-2026-12-08",
+     "far_components": [
+      {
+       "bbox": [
+        499,
+        122,
+        564,
+        156
+       ],
+       "px": 592,
+       "cx": 531.5,
+       "cy": 139.0
+      }
+     ]
     }
    },
    "right": {
@@ -38184,7 +38256,8 @@
      "approved_by": "cli",
      "approved_at": "2026-12-08T02:33:34+00:00",
      "approval_note": "migrated from .work pre-governance (initial baseline)",
-     "approved_tag": "baseline-approved-c2-2026-12-08"
+     "approved_tag": "baseline-approved-c2-2026-12-08",
+     "far_components": []
     }
    }
   },
@@ -42430,7 +42503,8 @@
      "approved_by": "cli",
      "approved_at": "2026-12-08T02:33:35+00:00",
      "approval_note": "migrated from .work pre-governance (initial baseline)",
-     "approved_tag": "baseline-approved-c2-2026-12-08"
+     "approved_tag": "baseline-approved-c2-2026-12-08",
+     "far_components": []
     }
    },
    "back": {
@@ -46674,7 +46748,8 @@
      "approved_by": "cli",
      "approved_at": "2026-12-08T02:33:35+00:00",
      "approval_note": "migrated from .work pre-governance (initial baseline)",
-     "approved_tag": "baseline-approved-c2-2026-12-08"
+     "approved_tag": "baseline-approved-c2-2026-12-08",
+     "far_components": []
     }
    },
    "right": {
@@ -50918,13 +50993,14 @@
      "approved_by": "cli",
      "approved_at": "2026-12-08T02:33:36+00:00",
      "approval_note": "migrated from .work pre-governance (initial baseline)",
-     "approved_tag": "baseline-approved-c2-2026-12-08"
+     "approved_tag": "baseline-approved-c2-2026-12-08",
+     "far_components": []
     }
    }
   }
  },
  "governance": {
-  "approval_tag": "baseline-approved-c2-2026-12-08",
+  "approval_tag": "baseline-approved-c2-2026-12-08-r2",
   "policy": "record 必须 --note；force 必须说明变更；tag 指向审批快照"
  }
 }
