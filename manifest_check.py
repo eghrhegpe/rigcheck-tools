@@ -49,6 +49,15 @@ def check(payload, allow_pending=True):
         if b in ("narrow", "broad", "legacy") and not (rd.get(b) or {}):
             bad.append((name, "breadth_without_reading", b))
             r["breadth"] = PENDING
+        # broad/fail 可以在字段层面并存，但必须显式声明 abs_pass：
+        # abs_pass=False 的件只能以 verdict=fail/relative_best_but_fail 存在
+        bb = r.get("breadth")
+        if bb in ("narrow", "broad", "legacy"):
+            if "abs_pass" not in r:
+                bad.append((name, "missing_abs_pass", bb))
+            elif not r["abs_pass"] and not str(r.get("verdict") or "").startswith(
+                    ("fail", "relative_best_but_fail")):
+                bad.append((name, "abs_pass_false_without_verdict", bb))
         if r.get("breadth") in (None, "") and allow_pending:
             r["breadth"] = PENDING
     return rows, bad

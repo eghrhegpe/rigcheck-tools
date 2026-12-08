@@ -581,10 +581,16 @@ def cmd_bindchain(a) -> int:
         return True
 
     wr_args = ["--rebuild", "--k", "4", "--power", "4", "--out", str(w1)]
-    if getattr(a, "roles", False):
+    # 默认链（R8 切换）：角色驱动 + 清单覆盖层自动生效。
+    # --no-roles 关角色，--no-manifest 关清单；两者都给 = 回到旧件名表。
+    if not getattr(a, "no_roles", False):
         wr_args.insert(1, "--roles")      # 角色驱动白名单（ADR §十八）
-    if getattr(a, "manifest", ""):
-        wr_args += ["--manifest", str(a.manifest)]   # 件级宽窄清单（覆盖层，缺省回退窄基底）
+    man = str(getattr(a, "manifest", "") or "")
+    if not man and not getattr(a, "no_manifest", False):
+        cand = sorted(Path(w1).parent.glob("breadth_*.json"))
+        man = str(Path(w1).parent) if cand else ""
+    if man:
+        wr_args += ["--manifest", man]   # 件级宽窄清单（覆盖层，缺省回退窄基底）
     if not step("weight_rebind.py", src, w1, wr_args, "weights"):
         return 1
     if not step("skirt_rig.py", w1, w2,
@@ -1549,6 +1555,8 @@ def cmd_shots(a) -> int:
         argv.append("--fast")
     if getattr(a, "cel_hair", False):
         argv.append("--cel-hair")
+    if getattr(a, "front_axis", ""):
+        argv.append(f"--front-axis={a.front_axis}")
     if getattr(a, "pose_mode", "as-saved") != "as-saved":
         argv.extend(["--pose-mode", a.pose_mode])
     import shot as _S
@@ -1556,6 +1564,8 @@ def cmd_shots(a) -> int:
     spec_rows = [_one] if _one else []
     if spec_rows and getattr(a, "pose_mode", "as-saved") != "as-saved":
         _die("--pose-mode rest 目前只支持 legacy shot_turnaround；该资产有 spec，拒绝静默忽略")
+    if spec_rows and getattr(a, "front_axis", ""):
+        _die("--front-axis 目前只支持 legacy shot_turnaround；该资产有 spec，拒绝静默忽略")
     if spec_rows:
         # 切换：有 spec 就走 spec 引擎（命令与 `shot.py render` 同源，见 shot.spec_argv）
         print("SPEC_ROUTE %s specs=%s → spec 引擎"
@@ -1566,7 +1576,7 @@ def cmd_shots(a) -> int:
         print("SPEC_NO_GRID 当前 spec 路径不产出 grid（由 sheet.py spec 模式提供），"
               "勿因此退回 legacy")
     else:
-        r = run_blender(_script("shot_turnaround"), argv, keep=["POSE_MODE", "[WARN]", "ENV_HASH"])
+        r = run_blender(_script("shot_turnaround"), argv, keep=["POSE_MODE", "[WARN]", "ENV_HASH", "FRONT_OVERRIDE", "FRONT_AXIS_BAD"])
         _by = _S.render_token([str(_script("shot_turnaround"))] + argv)   # 由实际命令反推
     try:                                    # 退役读数：这次活是谁执行、有没有 spec 接管
         _hit = _S.record_hit(p, mode=mode, outdir=str(outdir), tag="cmd_shots",
@@ -4632,7 +4642,11 @@ def main(argv=None) -> int:
     bc.add_argument("--torso-radius", type=float, default=0.05,
                     help="torso 空间平滑半径（米，默认 0.05：步进扫描的膝点，见 ADR §十六）")
     bc.add_argument("--torso-iters", type=int, default=2, help="torso 平滑迭代（默认 2）")
-    bc.add_argument("--roles", action="store_true", help="件白名单走角色推断（实验，ADR §十八）")
+    bc.add_argument("--roles", action="store_true",
+                    help="（R8 后已为默认）件白名单走角色推断；保留以兼容旧命令行")
+    bc.add_argument("--no-roles", action="store_true", help="关角色推断，回旧件名表")
+    bc.add_argument("--no-manifest", action="store_true",
+                    help="关清单覆盖层（默认自动使用 out 目录下的 breadth_*.json）")
     bc.add_argument("--gate", default="1", help="跑完是否接 bindgate（0 关）")
     bc.set_defaults(func=cmd_bindchain)
 
@@ -5105,7 +5119,7 @@ def main(argv=None) -> int:
     sh.add_argument("--glb", default="")
     sh.add_argument("--obj", default="")
     sh.add_argument("--blend", default="")
-    sh.add_argument("--outdir", default="", help="默认 _rigcheck/reports/shots/<文件名>/（--cel 落 <文件名>-cel/）")
+    sh.add_argument("--outdir", default="", help="默认 _rigcheck/reports/shots/<文件名>/（--cel 落 shots_cel_<文件名>/）")
     sh.add_argument("--size", type=int, default=1024)
     sh.add_argument("--fast", action="store_true",
                     help="Workbench 灰模（结构目检约 5s；观感/贴图裁定仍用 EEVEE）")
@@ -5120,6 +5134,8 @@ def main(argv=None) -> int:
     sh.add_argument("--env-hash", default=None, help="环境指纹（baseline-store 必填）")
     sh.add_argument("--pose-mode", choices=["as-saved", "rest"], default="as-saved",
                     help="as-saved=源文件当前动作/帧；rest=临时切骨架 REST（不改源件）")
+    sh.add_argument("--front-axis", default="",
+                    help="人工正面轴覆盖（+X/-X/+Y/-Y 或 [x,y,z]）；只走 legacy，落 <stem>_facing.json 后可在后续运行复用")
     sh.set_defaults(func=cmd_shots)
 
     ov = sub.add_parser("overlay", help="设定图正视图叠模型正视图：轮廓 IoU/分带/长宽比 + 反自欺对照（辅助尺子，不进闸门）",

@@ -406,6 +406,9 @@ def main(argv):
             "anchor_partial": bool(anc and (anc.get("high_share") or 0) > ANCHOR_HIGH_MAX),
             "part": o.name, "role": p.get("role"), "side": p.get("side"),
             "breadth": pick,
+            # 绝对通过 vs 相对最优：两者必须分开存字段，不能靠 why 文字兜
+            "abs_pass": bool((out[pick].get("p999") or 9.9) <= 3.0
+                             and (out[pick].get("spike_rate") or 0.0) <= 0.005),
             "delta": round(sc[pick] - min(v for k, v in sc.items() if k != pick), 3),
             "why": "；".join(
                 f"{k}: {v['p999']}/{v['spike_rate']}"

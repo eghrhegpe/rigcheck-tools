@@ -1,8 +1,12 @@
 """整链复核 vs A/B 缓存：逐件漂移 + 突发保护（ADR §十八.6）。
 
-用法：
-    python3 cache_drift.py --manifest <dir> --chain <gate.json 或 rows.json> \
-        --tol-p999 0.10 --tol-spike 0.001 --tol-follow 0.15 --burst 3
+用法（必须显式选一种模式，否则返回 2）：
+    同尺漂移（这是唯一的漂移判据）：
+        python3 cache_drift.py --manifest <dir> --baseline <旧闸门.json...> \
+            --chain <新闸门.json...> --known-fail asset:part,... --burst 3
+    跨尺方向验证（只验排序/档位，不出漂移判词）：
+        python3 cache_drift.py --manifest <dir> --crosscheck --chain <闸门.json...>
+    兼容旧报告：--manifest-legacy（不得作为切换依据）
 
 判定：
 - 单件漂移 → 该件回退 fallback 并标 cache_drift（不回滚其它件）；
@@ -42,6 +46,8 @@ def main():
     ap.add_argument("--baseline", nargs="+", default=[],
                     help="同口径漂移：基线闸门 JSON（与 --chain 同一把尺，只比 p99.9/尖刺）")
     ap.add_argument("--chain", nargs="+", default=[])
+    ap.add_argument("--known-fail", default="",
+                    help="已知既有失败（asset:part 逗号分隔）：仍进报告但不参与漂移判定")
     ap.add_argument("--tol-p999", type=float, default=0.10)
     ap.add_argument("--tol-spike", type=float, default=0.001)
     ap.add_argument("--tol-follow", type=float, default=0.15)
@@ -75,6 +81,10 @@ def main():
                 declared = m.get("breadth")
                 chain_b = row.get("breadth") or a.chain_breadth
                 fb = declared in (None, "pending") and chain_b in fb_modes
+                if declared in (None, "pending") and chain_b not in fb_modes:
+                    # pending 件链上却走了实名档：说明链构建时的清单与现在不一致（旧链）或 fallback 异常
+                    low.append((asset, nm, declared or "pending", chain_b, None, None))
+                    continue
                 if fb:
                     eff = "narrow"                     # pending 件在链上就是窄基底
                 elif declared in ("narrow", "broad", "legacy") and not m.get("suspect_rigid"):
@@ -122,7 +132,8 @@ def main():
             asset = asset_of_gate(f)
             for row in _rows(f):
                 base[(asset, row.get("part") or row.get("name"))] = row
-        drift, incomparable, n = [], [], 0
+        kf = {t.strip() for t in str(a.known_fail).split(",") if t.strip()}
+        drift, incomparable, known, n = [], [], [], 0
         for f in a.chain:
             asset = asset_of_gate(f)
             for row in _rows(f):
@@ -135,9 +146,14 @@ def main():
                 if nxt is None or prv is None:
                     incomparable.append(("", key[1], "缺 p99.9"))
                     continue
+                if f"{asset}:{key[1]}" in kf:
+                    known.append((asset, key[1], f"p99.9 {prv}→{nxt}"))
+                    continue
                 n += 1
                 if abs(nxt - prv) > a.tol_p999:
                     drift.append((asset, key[1], f"p99.9 {prv}→{nxt}"))
+        for d_, p_, why in known:
+            print(f"KNOWN_FAIL {p_} [{d_}] {why}（不计入漂移判定）")
         for d_, p_, why in drift:
             print(f"DRIFT {p_} [{d_}] {why}")
         for _, p_, why in incomparable:
