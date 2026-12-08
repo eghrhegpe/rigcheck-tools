@@ -66,6 +66,33 @@ def evidence_views(doc):
     return _make_view_evidence(views, order, sc, doc.get("size"), vrt_entries)
 
 
+def enrich(doc):
+    """给旧 shot_manifest 补 canonical 字段；保留原有 status/source/路径，不伪造判词。"""
+    out = dict(doc or {})
+    out.setdefault("evidence_schema", VIEW_EVIDENCE_SCHEMA)
+    if not isinstance(out.get("view_evidence"), dict) or not out["view_evidence"]:
+        out["view_evidence"] = evidence_views(out)
+    sc = dict(out.get("selfcheck") or {})
+    if out.get("asset"):
+        sc.setdefault("asset", out["asset"])
+    if out.get("view_order"):
+        sc.setdefault("view_order", out["view_order"])
+    if out.get("generated"):
+        sc.setdefault("generated", out["generated"])
+    out["selfcheck"] = sc
+    if not isinstance(out.get("check_meta"), dict) or not out["check_meta"]:
+        out["check_meta"] = _checks(sc)[1]
+    if not out.get("check_verdict") and sc.get("verdict"):
+        out["check_verdict"] = sc.get("verdict")
+    if not out.get("qa_verdict") and sc.get("qa_verdict"):
+        out["qa_verdict"] = sc.get("qa_verdict")
+    if not out.get("vrt_index") and out.get("vrt"):
+        ip = Path(out["vrt"]) / "vrt_index.json"
+        if ip.exists():
+            out["vrt_index"] = str(ip)
+    return out
+
+
 def build(asset_dir, asset_stem, size, selfcheck, pose, views=None, *,
           contact_sheet=None, color_report=None, vrt=None,
           status=None, legacy=False, render_manifest=None):

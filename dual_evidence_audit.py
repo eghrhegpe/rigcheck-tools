@@ -111,8 +111,11 @@ def main(argv=None):
             continue
         results.append(compare_one(d))
     for r in results:
-        print("%-6s %-32s old=%s new=%s" % (
-            r["status"], r["asset"], r["old"]["verdict"], r["new"]["verdict"]))
+        if "old" in r and "new" in r:
+            print("%-6s %-32s old=%s new=%s" % (
+                r["status"], r["asset"], r["old"]["verdict"], r["new"]["verdict"]))
+        else:
+            print("%-6s %-32s" % (r["status"], r["asset"]))
         for x in r["issues"]:
             print("  × " + x)
     if a.json:

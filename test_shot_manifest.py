@@ -63,8 +63,20 @@ def test_legacy_manifest_falls_back():
     assert ve["front"]["fg_px"] == 3
 
 
+def test_enrich_legacy_doc():
+    doc = {"asset": "a", "generated": "t", "view_order": ["front"],
+           "views": {"front": "/x/f.png"},
+           "selfcheck": {"verdict": "PASS", "checks": [{"id": "C0", "level": "pass"}]}}
+    got = SM.enrich(doc)
+    assert got["evidence_schema"] == "view_evidence/v1"
+    assert got["view_evidence"]["front"]["path"] == "/x/f.png"
+    assert got["check_verdict"] == "PASS"
+    assert got["selfcheck"]["asset"] == "a" and got["selfcheck"]["view_order"] == ["front"]
+
+
 if __name__ == "__main__":
     test_order_and_verified(); test_partial_and_legacy()
     test_view_evidence_carries_checks_and_vrt()
     test_legacy_manifest_falls_back()
-    print("test_shot_manifest 4/4 ok")
+    test_enrich_legacy_doc()
+    print("test_shot_manifest 5/5 ok")
