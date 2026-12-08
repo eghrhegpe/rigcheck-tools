@@ -22,6 +22,7 @@ import bpy
 from mathutils import Matrix, Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import preview_geom
+import topology
 from mesh_topo import union_find
 from riglib import static_bbox as mesh_bbox
 
@@ -93,30 +94,7 @@ def shells_paint(obj, weld, max_parts, shell_def="face", gray=(0.18, 0.18, 0.20,
         m = obj.modifiers.new("weld", "WELD"); m.merge_threshold = weld
         bpy.ops.object.modifier_apply(modifier=m.name)
         me = obj.data
-    if shell_def == "vertex":
-        find, union = union_find(len(me.vertices))
-        for p in me.polygons:
-            b = p.vertices[0]
-            for v in p.vertices[1:]:
-                union(b, v)
-        comp = {}
-        for v in range(len(me.vertices)):
-            comp.setdefault(find(v), []).append(v)
-        groups = sorted(comp.values(), key=len, reverse=True)
-    else:
-        # 面-边连通：两个面共享一条边才算同壳（与 split_risk.py 同口径）
-        find, union = union_find(len(me.polygons))
-        edge_faces = {}
-        for p in me.polygons:
-            for ek in p.edge_keys:
-                edge_faces.setdefault(ek, []).append(p.index)
-        for fs in edge_faces.values():
-            for i in range(1, len(fs)):
-                union(fs[0], fs[i])
-        comp = {}
-        for p in me.polygons:
-            comp.setdefault(find(p.index), []).append(p.index)
-        groups = sorted(comp.values(), key=len, reverse=True)
+    groups = topology.groups(me, shell_def)
     n = min(len(groups), max_parts)
     if shell_def == "vertex":
         attr = me.color_attributes.new("pv", "FLOAT_COLOR", "POINT")

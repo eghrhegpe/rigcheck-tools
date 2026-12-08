@@ -14,33 +14,24 @@
 """
 import argparse, json, os, sys
 import bpy, bmesh
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import topology
 from mathutils import Vector
 
 EPS = 1e-5
 
 
 def shells_of(me):
-    bm = bmesh.new(); bm.from_mesh(me); bm.faces.ensure_lookup_table()
-    seen, out = set(), []
-    for f in bm.faces:
-        if f.index in seen:
-            continue
-        stack, comp = [f], []
-        seen.add(f.index)
-        while stack:
-            cur = stack.pop(); comp.append(cur)
-            for e in cur.edges:
-                for lf in e.link_faces:
-                    if lf.index not in seen:
-                        seen.add(lf.index); stack.append(lf)
-        vs = {v for fc in comp for v in fc.verts}
-        co = [v.co for v in vs]
+    groups = topology.groups(me, "face")
+    out = []
+    for g in groups:
+        vs = {v for pi in g for v in me.polygons[pi].vertices}
+        co = [me.vertices[v].co for v in vs]
         mn = Vector((min(c.x for c in co), min(c.y for c in co), min(c.z for c in co)))
         mx = Vector((max(c.x for c in co), max(c.y for c in co), max(c.z for c in co)))
-        cen = sum(co, Vector()) / len(co)
-        out.append({"faces": len(comp), "bbox": [list(mn), list(mx)], "cen": list(cen)})
-    zero = sum(1 for f in bm.faces if f.calc_area() < 1e-9)
-    bm.free()
+        out.append({"faces": len(g), "bbox": [list(mn), list(mx)],
+                    "cen": list(sum(co, Vector()) / len(co))})
+    zero = sum(1 for p in me.polygons if p.area < 1e-9)
     return out, zero
 
 

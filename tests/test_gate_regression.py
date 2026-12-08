@@ -3,7 +3,7 @@
 fast 段（默认跑，秒级）：静态断言 bind_flow 的挂载点仍是「拆件出口 → 01_parts」。
 blender 段（--blender）：真跑原始/清理后 blend，断言 rc 与点名。
 """
-import os, re, subprocess, sys, argparse
+import glob, json, os, re, subprocess, sys, argparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -71,6 +71,100 @@ def t_all_callers_flag():
     return f"{total} 个 Blender 调用点全部带 flag 且顺序正确"
 
 
+def t_fixture_source_hash():
+    """fixture 是确定性派生物：源 01_parts.blend 的 sha256 必须与登记一致。"""
+    import hashlib, json
+    reg = json.load(open(os.path.join(HERE, "fixture_contract.json"), encoding="utf-8"))
+    src = os.path.join(ROOT, reg["src_rel"])
+    assert os.path.isfile(src), f"缺 fixture 源 {src}"
+    sha = hashlib.sha256(open(src, "rb").read()).hexdigest()
+    assert sha == reg["src_sha256"], (
+        "flow_t/01_parts.blend 被改动（源 sha 漂移）：%s… ≠ 登记 %s…\n"
+        "若是有意替换，请重跑 make_clean_fixture.py 并更新 fixture_contract.json"
+        % (sha[:16], reg["src_sha256"][:16]))
+    man = os.path.join(CLEAN_FIX + ".manifest.json")
+    if os.path.isfile(man):
+        m = json.load(open(man, encoding="utf-8"))
+        assert m["src_sha256"] == reg["src_sha256"], "现有 fixture 由另一个源版本生成，需重建"
+        if "geom_sha256" in reg:
+            assert m.get("geom_sha256") == reg["geom_sha256"], (
+                "源未变但派生几何漂移（out 摘要不一致）：修派生，不要更新 golden 值")
+    return f"fixture 源 sha={sha[:12]} 与登记一致"
+
+
+def t_rc_classify():
+    sys.path.insert(0, os.path.join(ROOT, "_rigcheck"))
+    import gate_rc
+    cases = [(0, "", "ok"), (1, "", "asset_fail"), (97, "", "infra_crash"),
+             (2, "Traceback (most recent call last)", "infra_crash"),
+             (2, "usage: x.py [-h]", "usage_error"), (124, "", "timeout"),
+             (137, "Killed", "infra_crash"), (139, "Segmentation fault", "infra_crash"),
+             (-11, "", "infra_crash"), (5, "", "infra_crash"),
+             (2, "Fatal Python error: Segmentation fault", "infra_crash")]
+    for rc, log, want in cases:
+        got = gate_rc.classify(rc, log)
+        assert got == want, f"rc={rc} log={log[:20]!r} 期望 {want} 实得 {got}"
+    return f"{len(cases)} 个 rc 分类断言通过"
+
+
+def t_rc_resolve():
+    """字段优先 / 缺失回退 / 值非法报错——三条路径都要带电。"""
+    sys.path.insert(0, os.path.join(ROOT, "_rigcheck"))
+    import gate_rc
+    tb = "Traceback (most recent call last):"
+    cases = [
+        ({"rc_class": "ok"}, 0, "", "ok"),
+        ({"rc_class": "timeout"}, 124, "", "timeout"),
+        ({"rc_class": "ok_report_only"}, 1, "", "ok_report_only"),
+        ({}, 2, tb, "infra_crash"),            # 回退：崩溃
+        ({}, 2, "usage: x.py [-h]", "usage_error"),  # 回退：用法错误
+        ({}, 97, "", "infra_crash"),
+        ({}, 137, "Killed", "infra_crash"),
+    ]
+    for man, rc, log, want in cases:
+        got = gate_rc.resolve(man, rc, log)
+        assert got == want, f"resolve({man}, rc={rc}) 期望 {want} 实得 {got}"
+    # 字段合法但与 rc 矛盾 → 同一条拒绝路径
+    for man, rc in (({"rc_class": "ok"}, 1), ({"rc_class": "asset_fail"}, 0),
+                    ({"rc_class": "timeout"}, 0), ({"rc_class": "infra_crash"}, 0)):
+        try:
+            gate_rc.resolve(man, rc, "")
+        except ValueError:
+            continue
+        raise AssertionError(f"{man} 与 rc={rc} 矛盾却没报错")
+    assert gate_rc.resolve({"rc_class": "ok_report_only"}, 0, "") == "ok_report_only"
+    for bad in ("FAIL", "", "crash", "ok "):
+        try:
+            gate_rc.resolve({"rc_class": bad}, 0, "")
+        except ValueError:
+            continue
+        raise AssertionError(f"非法 rc_class {bad!r} 应报错，却被透传")
+    return f"{len(cases)} 条字段/回退路径 + 4 条非法值 + 4 条 rc 矛盾全部带电"
+
+
+def t_shell_def_single_source():
+    """壳连通只能有一份实现：除 topology.py 外不得自己写 edge_keys 并查集。"""
+    top = open(os.path.join(ROOT, "_rigcheck/topology.py"), encoding="utf-8").read()
+    assert 'SHELL_DEF = "face"' in top, "默认口径必须是 face（与门禁 islands 一致）"
+    for f in ("preview_parts.py", "split_risk.py", "split_contract.py"):
+        src = open(os.path.join(ROOT, "_rigcheck", f), encoding="utf-8").read()
+        assert "import topology" in src, f"{f} 未接线 topology"
+        assert "edge_keys" not in src, f"{f} 仍有自己的共边实现"
+    sc = open(os.path.join(ROOT, "_rigcheck/split_contract.py"), encoding="utf-8").read()
+    assert '"shell_def": topology.SHELL_DEF' in sc, "契约未记录 shell_def"
+    return "壳实现单源 + 契约记录口径"
+
+
+def t_canary_raise():
+    """不依赖业务代码：flag 链路必须仍然带电（Blender 升级先红在这里）。"""
+    canary = os.path.join(HERE, "canary_raise.py")
+    p = subprocess.run([BLENDER, "-b", "--factory-startup", "--python-exit-code", "2",
+                        "-P", canary], capture_output=True, text=True, timeout=300)
+    assert p.returncode == 2, f"canary 应 rc=2，实际 {p.returncode}"
+    assert "canary: flag 链路必须带电" in (p.stdout + p.stderr), "canary 消息没打出来"
+    return "canary rc=2 且消息可见"
+
+
 def t_raw_red():
     assert os.path.isfile(RAW), f"缺样本 {RAW}"
     rc, out = run_contract(RAW, "zero_area,transforms,material")
@@ -83,10 +177,14 @@ def t_raw_red():
 def t_clean_green():
     ensure_clean()
     rc, out = run_contract(CLEAN, "zero_area,transforms,material",
-                           ("--baseline", "/tmp/gate_reg_base.json"))
+                           ("--baseline", "/tmp/gate_reg_base.json",
+                            "--json", "/tmp/gate_reg_manifest.json"))
     assert rc == 0, f"清理后应 rc=0，实际 {rc}: {out[-500:]}"
     assert "OK" in out or "WARN" in out
-    return "清理后 46 件 rc=0"
+    man = json.load(open("/tmp/gate_reg_manifest.json", encoding="utf-8"))
+    assert man.get("shell_def") == "face", f"manifest 口径漂移: {man.get('shell_def')}"
+    assert man.get("rc_class") == "ok", f"rc_class 异常: {man.get('rc_class')}"
+    return "清理后 46 件 rc=0，manifest shell_def=face"
 
 
 def t_crash_fail_closed():
@@ -129,8 +227,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--blender", action="store_true", help="跑真机用例（约 2 分钟）")
     a = ap.parse_args()
-    tests = [t_mount_point, t_all_callers_flag] + ([t_raw_red, t_clean_green, t_crash_fail_closed,
-                               t_flag_order] if a.blender else [])
+    tests = [t_mount_point, t_all_callers_flag, t_fixture_source_hash, t_rc_classify, t_rc_resolve,
+             t_shell_def_single_source] + ([t_raw_red, t_clean_green, t_crash_fail_closed,
+                               t_canary_raise, t_flag_order] if a.blender else [])
     ok = 0
     for t in tests:
         try:

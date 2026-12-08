@@ -25,6 +25,8 @@ from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import asset_contract as ac  # noqa: E402  五项的唯一实现
+import gate_rc                # noqa: E402  退出码语义唯一事实源
+import topology               # noqa: E402  壳连通唯一实现
 
 
 def parse():
@@ -73,34 +75,8 @@ def diag_degenerate(objs, src_path):
 
 
 def poly_islands(me):
-    """面级连通分量（用顶点索引并查集，不依赖 bmesh 生命周期）。返回 [poly_index...] 分组。"""
-    n = len(me.polygons)
-    par = list(range(n))
-
-    def f(a):
-        while par[a] != a:
-            par[a] = par[par[a]]
-            a = par[a]
-        return a
-
-    # 必须按"共享边"连通；只按共享顶点会把相邻岛并掉（§二十二 实测）
-    e2p = {}
-    for p in me.polygons:
-        vs = list(p.vertices)
-        for i in range(len(vs)):
-            e2p.setdefault(tuple(sorted((vs[i], vs[(i + 1) % len(vs)]))), []).append(p.index)
-    for ps in e2p.values():
-        if len(ps) < 2:
-            continue
-        a = f(ps[0])
-        for b in ps[1:]:
-            x, y = f(a), f(b)
-            if x != y:
-                par[x] = y
-    groups = {}
-    for i in range(n):
-        groups.setdefault(f(i), []).append(i)
-    return groups
+    """面-边连通分量；实现在 topology.face_groups()（唯一口径，见 SHELL_DEF）。"""
+    return {i: g for i, g in enumerate(topology.face_groups(me))}
 
 
 def diag_tiny_islands(objs, tiny_area=1.0):
@@ -253,8 +229,11 @@ def main():
             json.dump({"blend": bpy.data.filepath, "objects": len(objs),
                        "transforms": t, "unit_scale": u, "pivot": p, "zero_area": z, "material": m,
                        "degenerate": rows_deg, "degenerate_src": rows_src,
+                       "shell_def": topology.SHELL_DEF,
                        "tiny_islands": rows_tiny, "island_stats": isl_stats,
                        "island_new": new_isl, "island_lost": lost_isl, "critical": crit, "warn": warn,
+                       "rc_class": "ok_report_only" if a.report_only else
+                       gate_rc.classify(0 if not crit else 1),
                        "report_only": a.report_only},
                       f, ensure_ascii=False, indent=1)
     raise SystemExit(0 if (a.report_only or not crit) else 1)
