@@ -1,0 +1,204 @@
+# -*- coding: utf-8 -*-
+"""preview_parts.py — 分件/拆除预览：按对象或按连通壳涂色，正交渲多视图。
+
+    blender -b x.blend --python-exit-code 2 -P _rigcheck/preview_parts.py -- \
+        --outdir DIR --tag name [--views front,back,q34] [--res 700x900]
+        [--faceset hair958.json --hi "#ff3b30"]    # 拆除集高亮：其余灰
+
+三种着色来源（优先级从高到低）：
+  1) --faceset：面集里的面涂 --hi 色，其余涂灰（看「要拆掉的到底是哪块」）；
+  2) 多 mesh 对象：每个对象一色；
+  3) 单 mesh：焊 0.1mm 后按顶点连通壳涂色（同 part_color 口径）。
+
+机位：y-up 模型，手工构造相机基（-Z=forward, +Y=世界 Y, +X=Y×Z），
+不用 to_track_quat('-Z','Y')——它会把 up 对到世界 +Z，y-up 模型整图转 90°。
+"""
+import argparse, colorsys, json, os, sys
+import bpy
+from mathutils import Matrix, Vector
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from mesh_topo import union_find
+from riglib import static_bbox as mesh_bbox
+
+# 上轴自动判：包围盒最长轴。z-up（Blender 常规导入）与 y-up（OBJ 空间）都覆盖。
+def up_axis(objs):
+    lo, hi = mesh_bbox(objs)
+    d = hi - lo
+    return ["X", "Y", "Z"][max(range(3), key=lambda i: d[i])]
+
+
+def view_dirs(up):
+    """返回 {name: forward}：forward 是相机朝向，相机位置在 center - forward*dist。"""
+    if up == "Z":      # 人朝 -Y 常见
+        return {"front": (0, -1, 0), "back": (0, 1, 0), "side": (1, 0, 0),
+                "q34": (0.7, -0.7, 0.15)}
+    return {"front": (-1, 0, 0), "back": (1, 0, 0), "side": (0, -1, 0),
+            "q34": (-0.75, -0.65, 0.10)}
+
+
+def args():
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--outdir", required=True)
+    ap.add_argument("--tag", required=True)
+    ap.add_argument("--views", default="front,back,q34")
+    ap.add_argument("--res", default="700x900")
+    ap.add_argument("--weld", type=float, default=1e-4)
+    ap.add_argument("--max-parts", type=int, default=64)
+    ap.add_argument("--faceset", default="")
+    ap.add_argument("--hi", default="#ff3b30")
+    ap.add_argument("--only-obj", default="", help="只渲这个对象（faceset 模式默认最大件）")
+    return ap.parse_args(argv)
+
+
+def hex2rgb(h):
+    h = h.lstrip("#")
+    return tuple(int(h[i:i + 2], 16) / 255.0 * 2.2 for i in (0, 2, 4))  # 近似线性
+
+
+def paint_object(obj, rgba):
+    me = obj.data
+    attr = me.color_attributes.get("pv")
+    if not attr:
+        attr = me.color_attributes.new("pv", "FLOAT_COLOR", "POINT")
+    for i in range(len(me.vertices)):
+        attr.data[i].color = rgba
+    me.update()
+
+
+def paint_face_hi(obj, face_ids, hi_rgba, gray=(0.12, 0.12, 0.14, 1.0)):
+    me = obj.data
+    attr = me.color_attributes.get("pv") or me.color_attributes.new("pv", "FLOAT_COLOR", "POINT")
+    hit = set(me.polygons[f].vertices[0] for f in face_ids if f < len(me.polygons))
+    # 顶点落在高亮面的顶点上色（近似即可，预览用）
+    for p in me.polygons:
+        if p.index in face_ids:
+            hit.update(p.vertices)
+    for i in range(len(me.vertices)):
+        attr.data[i].color = hi_rgba if i in hit else gray
+    me.update()
+    return len(hit)
+
+
+def shells_paint(obj, weld, max_parts, gray=(0.18, 0.18, 0.20, 1.0)):
+    me = obj.data
+    if weld:
+        bpy.context.view_layer.objects.active = obj
+        m = obj.modifiers.new("weld", "WELD"); m.merge_threshold = weld
+        bpy.ops.object.modifier_apply(modifier=m.name)
+        me = obj.data
+    find, union = union_find(len(me.vertices))
+    for p in me.polygons:
+        b = p.vertices[0]
+        for v in p.vertices[1:]:
+            union(b, v)
+    comp = {}
+    for v in range(len(me.vertices)):
+        comp.setdefault(find(v), []).append(v)
+    groups = sorted(comp.values(), key=len, reverse=True)
+    n = min(len(groups), max_parts)
+    attr = me.color_attributes.new("pv", "FLOAT_COLOR", "POINT")
+    for gi, g in enumerate(groups):
+        c = gray
+        if gi < n:
+            h = (gi * 0.618) % 1.0
+            c = colorsys.hls_to_rgb(h, 0.45 + 0.18 * ((gi % 3) / 2.0), 0.55) + (1.0,)
+        for v in g:
+            attr.data[v].color = c
+    me.update()
+    return len(groups), [len(g) for g in groups[:n]]
+
+
+def render(a, objs):
+    lo, hi = mesh_bbox(objs)
+    center = (lo + hi) / 2; size = hi - lo
+    tall = max(size.x, size.y, size.z)
+    sc = bpy.context.scene
+    sc.render.engine = "BLENDER_WORKBENCH"
+    sh = sc.display.shading
+    sh.light = "STUDIO"; sh.color_type = "VERTEX"; sh.show_cavity = True
+    sh.cavity_type = "BOTH"; sh.show_object_outline = False
+    sh.background_type = "VIEWPORT"; sh.background_color = (.08, .08, .10)
+    sc.display.render_aa = "16"
+    w, h = (int(x) for x in a.res.split("x"))
+    sc.render.resolution_x = w; sc.render.resolution_y = h
+    cd = bpy.data.cameras.new("cam"); cd.type = "ORTHO"
+    cam = bpy.data.objects.new("cam", cd); sc.collection.objects.link(cam); sc.camera = cam
+    dist = tall * 4; aspect = w / h
+    corners = [Vector((x, y, z)) for x in (lo.x, hi.x) for y in (lo.y, hi.y) for z in (lo.z, hi.z)]
+    up = up_axis(objs)
+    VF = view_dirs(up)
+    UP = {"X": Vector((1, 0, 0)), "Y": Vector((0, 1, 0)), "Z": Vector((0, 0, 1))}[up]
+    print("UP", up)
+    os.makedirs(os.path.abspath(a.outdir), exist_ok=True)
+    for name in a.views.split(","):
+        fwd = Vector(VF[name.strip()]).normalized()
+        z = -fwd
+        y = (UP - fwd * UP.dot(fwd)).normalized()
+        x = y.cross(z)
+        rot = Matrix((x, y, z)).transposed()
+        cam.matrix_world = Matrix(((x.x, y.x, z.x, center.x - fwd.x * dist),
+                                   (x.y, y.y, z.y, center.y - fwd.y * dist),
+                                   (x.z, y.z, z.z, center.z - fwd.z * dist),
+                                   (0, 0, 0, 1)))
+        right = rot @ Vector((1, 0, 0)); up = rot @ Vector((0, 1, 0))
+        hw = max(abs((c - Vector(center)).dot(right)) for c in corners) * 2
+        hh = max(abs((c - Vector(center)).dot(up)) for c in corners) * 2
+        cd.ortho_scale = max(hh, hw / aspect) * 1.08
+        out = os.path.join(os.path.abspath(a.outdir), "%s_%s.png" % (a.tag, name.strip()))
+        sc.render.filepath = out
+        bpy.ops.render.render(write_still=True)
+        print("wrote", out)
+
+
+def main():
+    a = args()
+    objs = [o for o in bpy.data.objects
+            if o.type == "MESH" and len(o.data.polygons) and not o.name.startswith("WGT-")]
+    objs.sort(key=lambda o: len(o.data.polygons), reverse=True)
+    meta = {"tag": a.tag, "objects": [], "mode": None}
+    if a.faceset:
+        fs = json.load(open(a.faceset, encoding="utf-8"))
+        ids = fs["faces"] if isinstance(fs, dict) else fs
+        tgt = next((o for o in objs if o.name == a.only_obj), objs[0])
+        if a.only_obj and tgt.name != a.only_obj:
+            raise SystemExit("找不到对象 %s" % a.only_obj)
+        hv = paint_face_hi(tgt, set(ids), hex2rgb(a.hi) + (1.0,))
+        for o in objs:
+            if o is not tgt:
+                paint_object(o, (0.12, 0.12, 0.14, 1.0))
+        meta["mode"] = "faceset"; meta["faceset_faces"] = len(ids)
+        meta["hi_obj"] = tgt.name; meta["hi_vertices"] = hv
+    elif len(objs) > 1:
+        meta["mode"] = "object"
+        for i, o in enumerate(objs):
+            c = (colorsys.hls_to_rgb((i * 0.618) % 1.0, 0.5, 0.6) + (1.0,)) if i < a.max_parts \
+                else (0.2, 0.2, 0.22, 1.0)
+            paint_object(o, c)
+            meta["objects"].append({"name": o.name, "faces": len(o.data.polygons),
+                                    "color": "#%02x%02x%02x" % tuple(int(min(1, v) * 255) for v in c[:3])})
+    else:
+        meta["mode"] = "shells"
+        n, sizes = shells_paint(objs[0], a.weld, a.max_parts)
+        meta["shells"] = n; meta["top_sizes"] = sizes
+        meta["objects"].append({"name": objs[0].name, "faces": len(objs[0].data.polygons)})
+    if a.faceset:  # faceset 模式也记录对象清单
+        for o in objs:
+            if o.name not in [x["name"] for x in meta["objects"]]:
+                meta["objects"].append({"name": o.name, "faces": len(o.data.polygons)})
+    outdir = os.path.abspath(a.outdir)
+    os.makedirs(outdir, exist_ok=True)
+    json.dump(meta, open(os.path.join(outdir, "%s_meta.json" % a.tag), "w"),
+              ensure_ascii=False, indent=1)
+    print("PREVIEW", a.tag, meta["mode"], "objects=%d" % len(objs))
+    render(a, objs)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except SystemExit:
+        raise
+    except BaseException:
+        import traceback; traceback.print_exc()
+        sys.stdout.flush(); sys.stderr.flush(); os._exit(97)
