@@ -26,6 +26,9 @@ _WIN_ROOTS = (Path(r"C:\Program Files\Blender Foundation"),
 # /home/user/opt/blender-5.2.5-linux-x64/blender，却被报「找不到 blender」，
 # 整条 deliver 只能靠静态单测（连拆件闸真跑都被这条挡住）。
 _OPT_PATTERNS = ("opt/blender*/blender", "blender*/blender", "opt/Blender*/blender")
+# 与项目齐平的顶层目录（2026-12-09 迁位）：云电脑的后续会话很少读全文档，但会 `ls ~/dev`。
+# 把可执行文件放在 `~/dev/_tools/blender-*`，探测顺序也放到 ~/opt 之前——显眼位置即当前版本。
+_DEV_PATTERNS = ("dev/_tools/blender*/blender", "dev/blender*/blender")
 _OPT_ROOTS = (Path("/opt"),)
 
 # 公开分发要跨平台：mac/Linux 常见安装位。有 PATH 优先走 PATH（shutil.which）。
@@ -51,6 +54,14 @@ def _dir_version(name: str):
     return tuple(int(x) for x in m.groups(default="0")) if m else (-1,)
 
 
+def _dev_cands():
+    """~/dev 顶层（与项目齐平）下的 Blender；同样按版本降序。"""
+    out = []
+    for pat in _DEV_PATTERNS:
+        out += [p for p in Path.home().glob(pat) if p.is_file()]
+    return sorted(out, key=lambda p: _dir_version(p.parent.name), reverse=True)
+
+
 def _opt_cands():
     """~ /opt 下的自解压安装（不在 PATH 也能认），版本高的优先。"""
     out = []
@@ -71,7 +82,7 @@ def try_find():
     w = shutil.which("blender") or shutil.which("blender.exe")
     if w:
         return w
-    cands = _opt_cands()
+    cands = _dev_cands() + _opt_cands()
     for root in _WIN_ROOTS:
         if root.exists():
             # R38-F60：字典序 reverse 排序在两位数小版本上选错（"4.9" > "4.10"），

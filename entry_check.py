@@ -257,7 +257,9 @@ def rows(root: Path = Path(".")) -> list[tuple[str, str, bool, str]]:
     A(("E17", "无不可达文档", not bad, "全部可达" if not bad else f"{len(bad)} 份没人读：{bad[:3]}"))
     nt = _tool_count()
     p16 = next(iter(sorted((root / "docs").glob("016-*.md"))), None)
-    nums = {int(x) for pair in re.findall(r"(\d+) 个脚本 / (\d+) 入库", _rd(p16) if p16 else "") for x in pair}
+    # 只比「脚本总数」：docgen 的行文是「N 个脚本 / M 入库 + K 临时」，M 是入库数
+    # （交付件/临时不计），拿 M 去比工具仓 HEAD 会必然差 1（2026-12-09 实测 593/592 恒红）。
+    nums = {int(x) for x in re.findall(r"(\d+) 个脚本", _rd(p16) if p16 else "")}
     A(("E20", "工具计数与工具仓同步", nt is None or not nums or nums == {nt},
        f"文档 {sorted(nums) or '—'} / 工具仓 HEAD {nt if nt is not None else '—'}"))
     act = _rd(root / "ACTIVE.md")
