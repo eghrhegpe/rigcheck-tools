@@ -8322,7 +8322,7 @@
       0,
       0
      ],
-     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/visual_proof/pose_std_auto",
+     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/shots/pose_std_auto",
      "floor": 2,
      "run_min": 4,
      "approved_by": "cli",
@@ -10455,7 +10455,7 @@
       0,
       0
      ],
-     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/visual_proof/pose_std_auto",
+     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/shots/pose_std_auto",
      "floor": 2,
      "run_min": 4,
      "approved_by": "cli",
@@ -12611,7 +12611,7 @@
       0,
       0
      ],
-     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/visual_proof/pose_std_auto",
+     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/shots/pose_std_auto",
      "floor": 2,
      "run_min": 4,
      "approved_by": "cli",
@@ -14746,7 +14746,7 @@
       0,
       0
      ],
-     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/visual_proof/pose_std_fangnai_uniform",
+     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/shots/pose_std_fangnai_uniform",
      "floor": 2,
      "run_min": 4,
      "approved_by": "cli",
@@ -16879,7 +16879,7 @@
       0,
       0
      ],
-     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/visual_proof/pose_std_fangnai_uniform",
+     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/shots/pose_std_fangnai_uniform",
      "floor": 2,
      "run_min": 4,
      "approved_by": "cli",
@@ -19012,7 +19012,7 @@
       0,
       0
      ],
-     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/visual_proof/pose_std_fangnai_uniform",
+     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/shots/pose_std_fangnai_uniform",
      "floor": 2,
      "run_min": 4,
      "approved_by": "cli",
@@ -21147,7 +21147,7 @@
       0,
       0
      ],
-     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/visual_proof/pose_std_congyu_uniform",
+     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/shots/pose_std_congyu_uniform",
      "floor": 2,
      "run_min": 4,
      "approved_by": "cli",
@@ -23280,7 +23280,7 @@
       0,
       0
      ],
-     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/visual_proof/pose_std_congyu_uniform",
+     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/shots/pose_std_congyu_uniform",
      "floor": 2,
      "run_min": 4,
      "approved_by": "cli",
@@ -25413,7 +25413,7 @@
       0,
       0
      ],
-     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/visual_proof/pose_std_congyu_uniform",
+     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/shots/pose_std_congyu_uniform",
      "floor": 2,
      "run_min": 4,
      "approved_by": "cli",
@@ -27548,7 +27548,7 @@
       0,
       0
      ],
-     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/visual_proof/stress_elbow90_clean",
+     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/shots/stress_elbow90_clean",
      "floor": 2,
      "run_min": 4,
      "approved_by": "cli",
@@ -29681,7 +29681,7 @@
       0,
       0
      ],
-     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/visual_proof/stress_elbow90_clean",
+     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/shots/stress_elbow90_clean",
      "floor": 2,
      "run_min": 4,
      "approved_by": "cli",
@@ -31837,7 +31837,7 @@
       0,
       0
      ],
-     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/visual_proof/stress_elbow90_clean",
+     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/shots/stress_elbow90_clean",
      "floor": 2,
      "run_min": 4,
      "approved_by": "cli",
@@ -33972,7 +33972,7 @@
       0,
       0
      ],
-     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/visual_proof/shoulder45_clean",
+     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/shots/shoulder45_clean",
      "floor": 2,
      "run_min": 4,
      "approved_by": "cli",
@@ -36105,7 +36105,7 @@
       0,
       0
      ],
-     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/visual_proof/shoulder45_clean",
+     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/shots/shoulder45_clean",
      "floor": 2,
      "run_min": 4,
      "approved_by": "cli",
@@ -38250,7 +38250,7 @@
       0,
       0
      ],
-     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/visual_proof/shoulder45_clean",
+     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/shots/shoulder45_clean",
      "floor": 2,
      "run_min": 4,
      "approved_by": "cli",
@@ -42497,7 +42497,7 @@
       0,
       0
      ],
-     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/visual_proof/shoulder45_2048",
+     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/shots/shoulder45_2048",
      "floor": 4,
      "run_min": 8,
      "approved_by": "cli",
@@ -46742,7 +46742,7 @@
       0,
       0
      ],
-     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/visual_proof/shoulder45_2048",
+     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/shots/shoulder45_2048",
      "floor": 4,
      "run_min": 8,
      "approved_by": "cli",
@@ -50987,7 +50987,7 @@
       0,
       0
      ],
-     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/visual_proof/shoulder45_2048",
+     "shots_dir": "/home/user/dev/AI-3d-model-library/_rigcheck/reports/shots/shoulder45_2048",
      "floor": 4,
      "run_min": 8,
      "approved_by": "cli",

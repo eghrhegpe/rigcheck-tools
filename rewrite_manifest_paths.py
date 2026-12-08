@@ -1,0 +1,57 @@
+# -*- coding: utf-8 -*-
+"""修正 shot_manifest.json 里的旧 visual_proof 路径；默认 dry-run。"""
+import argparse, json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+REPORTS = ROOT / "reports"
+
+
+def _map(s, shots_root):
+    if "reports/visual_proof/" not in s:
+        return s, True
+    if s.startswith("_rigcheck/"):
+        new = s[len("_rigcheck/"):].replace("reports/visual_proof/", "reports/shots/")
+    else:
+        new = s.replace("reports/visual_proof/", "reports/shots/")
+    return new, Path(new).exists()
+
+
+def walk(obj, shots_root, missing):
+    if isinstance(obj, dict):
+        return {k: walk(v, shots_root, missing) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [walk(v, shots_root, missing) for v in obj]
+    if isinstance(obj, str) and "reports/visual_proof/" in obj:
+        new, ok = _map(obj, shots_root)
+        if not ok:
+            missing.append((obj, new))
+        return new
+    return obj
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--root", default="")
+    ap.add_argument("--apply", action="store_true")
+    a = ap.parse_args(argv)
+    root = Path(a.root) if a.root else REPORTS / "shots"
+    changed = planned = 0
+    missing = []
+    for p in sorted(root.glob("**/shot_manifest.json")):
+        doc = json.loads(p.read_text(encoding="utf-8"))
+        new = walk(doc, root, missing)
+        if new != doc:
+            print(f"{'WRITE' if a.apply else 'DRY  '} {p}")
+            planned += 1
+            if a.apply:
+                p.write_text(json.dumps(new, ensure_ascii=False, indent=1), encoding="utf-8")
+                changed += 1
+    for old, new in missing:
+        print(f"MISSING {old} -> {new}")
+    print(f"{'rewritten' if a.apply else 'dry-run'}: {changed if a.apply else planned} / missing {len(missing)}")
+    return 2 if missing else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
