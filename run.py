@@ -1711,7 +1711,13 @@ def cmd_shots(a) -> int:
             sp = outdir / "pose_sidecar.json"
             if sp.exists():
                 sidecar = json.loads(sp.read_text(encoding="utf-8"))
-            sm = _SM.build(outdir, p.stem, a.size, rep, sidecar,
+            sm_stem = (_one.get("name") if _one else p.stem)
+            sm_views = None
+            if _one:
+                sm_views = {v: str(outdir / f"{_one['name']}_{v}.png")
+                            for v in (_one.get("views") or [])
+                            if (outdir / f"{_one['name']}_{v}.png").exists()}
+            sm = _SM.build(outdir, sm_stem, a.size, rep, sidecar, views=sm_views,
                            contact_sheet=rep.get("contact_sheet_path"),
                            color_report=rep.get("color_report_path"),
                            vrt=rep.get("vrt_report_path"))
