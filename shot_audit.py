@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """shot_audit.py — 出图清单体检 / 两轮出图比对（系统 python 直接跑，不开 Blender；stale=清单与盘不符，不报 same）
 
+    python3 _rigcheck/shot_audit.py --root _rigcheck/reports/shots [--json out.json]
     python3 _rigcheck/shot_audit.py <shots目录>
     python3 _rigcheck/shot_audit.py <旧目录> --compare <新目录>
-    python3 _rigcheck/shot_audit.py --root _rigcheck/reports/shots   # raw + layout 全树审计
 
 为什么要这套：2026-12-07 之前的出图是**裸 PNG**——没有机位、没有 blend 指纹、没有工具版本。
 于是"这张图袖口飞了"说不清是权重变了、机位变了，还是拿错 blend 渲的；两轮图也没法机器比。
@@ -246,10 +246,15 @@ def main(argv=None):
         return 2
     # 全树只读审计：raw manifest 与 layout/contact 不一致一次报出来；旧单目录入口保持。
     if args[0] in ("--root", "-r"):
-        if len(args) < 2:
+        if len(args) < 2 or args[1].startswith("-"):
             print("--root 需要 reports/shots 路径")
             return 2
         root = Path(args[1])
+        json_out = ""
+        if "--json" in args:
+            i = args.index("--json")
+            if i + 1 < len(args):
+                json_out = args[i + 1]
         shots = root if root.name == "shots" else root / "shots"
         layout = audit_root(shots.parent, shots)
         assets = {}
@@ -264,7 +269,10 @@ def main(argv=None):
                          sum(len(r.get("errors") or []) for r in assets.values()),
                "warnings": len(layout.get("warnings") or []) +
                            sum(len(r.get("warns") or []) for r in assets.values())}
-        print(json.dumps(out, ensure_ascii=False, indent=1))
+        text = json.dumps(out, ensure_ascii=False, indent=1)
+        print(text)
+        if json_out:
+            Path(json_out).write_text(text, encoding="utf-8")
         return 1 if out["errors"] else 0
     target = Path(args[0])
     cmp_dir = None
