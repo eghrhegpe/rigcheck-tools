@@ -54,8 +54,8 @@ def main(argv=None):
     ap.add_argument("--root", default="")
     ap.add_argument("--apply", action="store_true")
     a = ap.parse_args(argv)
-    reports = Path(a.root) if a.root else REPORTS
-    shots = reports / "shots"
+    reports = Path(a.root).resolve() if a.root else REPORTS
+    shots = (reports / "shots").resolve()
     refs = _refs(reports)
     removed = planned = skipped = 0
     for p in candidates(reports):
