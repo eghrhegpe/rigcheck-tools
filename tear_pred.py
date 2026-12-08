@@ -75,7 +75,7 @@ def main() -> int:
             ok = l0 >= max(0.0005, 0.02 * med)
             ratio_all = np.where(l0 > 1e-9, l1 / np.maximum(l0, 1e-9), 1.0)
             ratio = ratio_all[ok]
-            elong = l1 - l0
+            elong = (l1 - l0)[ok]          # 必须与 ratio 同掩码，否则历史件上长度不齐（koharu 实测 4610 vs 4644）
             seam = int(np.sum((l0 < 0.001) & (ratio_all > RATIO_WARN)))   # 近重合边被拉开 = 缝
             real_tear = int(np.sum((ratio > RATIO_WARN) & (elong > 0.010)))  # 只看拉长 >10mm 的
             hard = int(np.sum((ratio > RATIO_HARD) & (elong > 0.010)))
@@ -92,7 +92,9 @@ def main() -> int:
                     "wb": max(wvec(m, b), key=wvec(m, b).get) if wvec(m, b) else "-",
                 })
             disp = float(np.abs(posed - rest).max())
-            stats[m.name] = max(stats.get(m.name, {"max": 0, "hard": 0}), {"max": ratio.max(), "hard": hard}, key=lambda x: x["max"])
+            stats[m.name] = max(stats.get(m.name, {"max": 0, "hard": 0}),
+                                {"max": float(ratio.max()) if len(ratio) else 1.0, "hard": hard},
+                                key=lambda x: x["max"])
             print(f"TEAR {probe:18s} {m.name:14s} edges={len(e):6d} maxdisp={disp*1000:.1f}mm max={ratio.max():.2f}x seam={seam} tear>10mm={real_tear} "
                   f">2x={100*warn_share:.2f}% >3x={hard}")
         pb.matrix_basis = rest_pose[pb.name]

@@ -51,6 +51,7 @@ def main() -> int:
     o = parse_kv_argv()
     part = str(o.get("part", "cloth_top"))
     names = [b.strip() for b in str(o.get("bones", "")).split(",") if b.strip()]
+    auto = names == ["auto"]   # 自动：所有 DEF-spine* / DEF-breast* / DEF-pelvis* 组
     radius = float(o.get("radius", 0.02))   # 绝对米制：0.02 = 2cm
     iters = int(o.get("iters", 3))
     out = str(o.get("out", ""))
@@ -63,6 +64,9 @@ def main() -> int:
         n = len(ob.data.vertices)
         zs = [v.co.z for v in ob.data.vertices]
         H = (max(zs) - min(zs)) or 1.0
+        if auto:
+            pat = ("DEF-spine", "DEF-breast", "DEF-pelvis")
+            names = [g.name for g in ob.vertex_groups if g.name.startswith(pat)]
         w = read_w(ob, names)
         if not w:
             print("SPATIAL skip", ob.name, "no groups")
