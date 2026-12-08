@@ -145,6 +145,20 @@ def render_specs(rows, outdir="", size=0, only="", quiet=False) -> tuple:
     return rc, last
 
 
+def _spec_outdir(s, outdir="") -> str:
+    """这一条 spec 的**实际落图目录**：显式 --outdir 优先，否则用 spec 的 output。
+
+    单源：引擎（shot_engine.py）按 `spec["output"] or reports/shots_spec` 落盘，且相对
+    路径按仓库根解析。记账若只看 `--outdir`，默认调用就会数到一个空目录 → views_emitted=0
+    → covered 恒 False，图明明渲了却不进台账。这里与引擎保持同一口径。
+    """
+    if outdir:
+        return resolve_outdir(outdir)
+    out = s.get("output") or "reports/shots_spec"
+    p = Path(out)
+    return str((p if p.is_absolute() else HERE.parent / p).resolve())
+
+
 def cmd_render(a) -> int:
     """只走 spec 引擎，**不 fallback 到 legacy**：无 spec → 报错退出；渲染失败 → 不记台账行。
 
@@ -159,14 +173,14 @@ def cmd_render(a) -> int:
         return 2
     rc = 0
     for s in rows:
+        od = Path(_spec_outdir(s, a.outdir))
         one_rc, argv = render_specs([s], a.outdir, a.size, a.only)
         rc = rc or one_rc
         if one_rc == 0:
-            od = Path(a.outdir) if a.outdir else None
             try:
-                record_hit(s.get("source", ""), mode="spec", outdir=str(a.outdir or ""),
+                record_hit(s.get("source", ""), mode="spec", outdir=str(od),
                            tag="shot_render", grid=False,
-                           sidecar=(od / "pose_sidecar.json").exists() if od else False,
+                           sidecar=(od / "pose_sidecar.json").exists(),
                            rendered_by=render_token(argv))
             except Exception as _e:
                 print(f"SPEC_HIT_SKIP {_e}")

@@ -408,5 +408,14 @@ class AssetTable(unittest.TestCase):
             self.assertFalse((d / "pose_sidecar.json").exists())
 
 
+    def test_spec_outdir_matches_engine_convention(self):
+        """记账目录必须与引擎落图目录同一口径，否则默认调用 covered 恒 False。"""
+        self.assertEqual(S._spec_outdir({"output": "reports/shots_spec/a/b"}, ""),
+                         str((S.ROOT / "reports/shots_spec/a/b").resolve()))
+        self.assertEqual(S._spec_outdir({"output": "reports/x"}, "/tmp/od"), "/tmp/od")
+        # 没有 output 键时与 shot_engine.py 的默认一致
+        self.assertEqual(S._spec_outdir({}, ""), str((S.ROOT / "reports/shots_spec").resolve()))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
