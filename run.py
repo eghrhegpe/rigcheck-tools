@@ -169,7 +169,19 @@ def _status_body(a, json_out=_UNSET, write=True) -> int:
         print(f"× --binding-root 不是目录：{bind_root}")
         return 2
     doc = status_scan.scan_tree(root, invar=invar, bind_root=bind_root)
+    # 缝判据豁免登记（2026-12-08）：重采样贴图的跨岛不连续是构造性质，判据对它们必然恒红。
+    # 单列成 unjudgeable：不记红、也不记合格——免得红条被学会忽略。登记册见 texture_sources.py。
+    try:
+        import texture_sources as _ts
+        doc["unjudgeable"] = _ts.collect()["unjudgeable"]
+    except Exception as e:                       # 登记册坏了不该拖垮 status
+        doc["unjudgeable"] = []
+        print(f"  ⚠ texture_sources 不可用：{type(e).__name__}: {e}")
     print(status_scan.render(doc))
+    if doc.get("unjudgeable"):
+        print(f"\n  ⚠ 不可判 {len(doc['unjudgeable'])} 件（贴图重采样 → 缝闸豁免，不记红也不记合格）：")
+        for r in doc["unjudgeable"]:
+            print(f"     {r['glb'].split('/')[-1]:<44} {r['source']}")
     if not write:
         print("\njson → （未写盘：doctor 只读体检；要刷新加 --write）")
         return 1 if doc["red"] else 0

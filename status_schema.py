@@ -67,6 +67,11 @@ TOP = {
     "yellow": "int",
     "pending_adrs": ("list", None),
     "global_adrs": ("list", None),
+    # 2026-12-08：缝判据的豁免登记（texture_sources.py 生产）。不可判 ≠ 红，也 ≠ 合格。
+    "unjudgeable": ("list", ("obj", {
+        "asset": "str", "glb": "str", "source": "str",
+        "evidence": "str", "declared": "str|null", "by": "str",
+    })),
 }
 
 ASSET = {

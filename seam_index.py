@@ -18,7 +18,7 @@ EPS_SEG = 1e-6
 CORNERS = (0, 1, 2)
 
 
-def seam_pairs_fast(verts, faces, uv, max_seams: int | None = None, rng=None) -> np.ndarray:
+def seam_pairs_fast(verts, faces, uv, max_seams: int | None = None, rng=None, with_faces: bool = False):
     V = np.asarray(verts, dtype=np.float64)
     F = np.asarray(faces, dtype=np.int64)
     UV = np.asarray(uv, dtype=np.float64)
@@ -41,14 +41,15 @@ def seam_pairs_fast(verts, faces, uv, max_seams: int | None = None, rng=None) ->
     uv1 = UV[i1]
     s_lo = np.where(swapped[:, :, None], uv1, uv0)
     s_hi = np.where(swapped[:, :, None], uv0, uv1)
+    fid = np.repeat(np.arange(len(F)), 3)      # 每条边所属的面
 
     # 3) 展平、去退化边、按 (lo,hi) 分组
     lo, hi = lo.reshape(-1), hi.reshape(-1)
     s_lo, s_hi = s_lo.reshape(-1, 2), s_hi.reshape(-1, 2)
     keep = lo != hi
-    lo, hi, s_lo, s_hi = lo[keep], hi[keep], s_lo[keep], s_hi[keep]
+    lo, hi, s_lo, s_hi, f = lo[keep], hi[keep], s_lo[keep], s_hi[keep], fid[keep]
     order = np.lexsort((hi, lo))
-    lo, hi, s_lo, s_hi = lo[order], hi[order], s_lo[order], s_hi[order]
+    lo, hi, s_lo, s_hi, f = lo[order], hi[order], s_lo[order], s_hi[order], f[order]
 
     # 4) 分组，只留长度恰为 2 的（= 两侧各一面）
     newgroup = np.r_[True, (lo[1:] != lo[:-1]) | (hi[1:] != hi[:-1])]
@@ -68,11 +69,18 @@ def seam_pairs_fast(verts, faces, uv, max_seams: int | None = None, rng=None) ->
     A0, A1, B0, B1 = A0[seam], A1[seam], B0[seam], B1[seam]
 
     m = len(A0)
+    pickset = None
     if max_seams and m > max_seams:
-        pick = rng.choice(m, max_seams, replace=False) if rng is not None else np.linspace(0, m - 1, max_seams).astype(int)
-        A0, A1, B0, B1 = A0[pick], A1[pick], B0[pick], B1[pick]
+        pickset = rng.choice(m, max_seams, replace=False) if rng is not None else np.linspace(0, m - 1, max_seams).astype(int)
+        A0, A1, B0, B1 = A0[pickset], A1[pickset], B0[pickset], B1[pickset]
 
     out = np.empty((len(A0), 4), dtype=np.float32)
     out[:, 0:2] = (A0 + A1) / 2
     out[:, 2:4] = (B0 + B1) / 2
+    if with_faces:
+        fa, fb = f[first], f[first + 1]
+        fa, fb = fa[seam], fb[seam]
+        if pickset is not None:
+            fa, fb = fa[pickset], fb[pickset]
+        return out, fa.astype(np.int64), fb.astype(np.int64)
     return out
