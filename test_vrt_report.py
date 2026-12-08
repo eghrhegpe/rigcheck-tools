@@ -24,7 +24,7 @@ def test_run_ignores_below_floor():
 def test_self_compare_is_pass_and_zero():
     base = Path("reports/visual_proof/pose_std_base")
     m = measure(base, base, "front")
-    assert m["max_px"] == 0
+    assert m["max_edge_dev_px"] == 0
     assert m["verdict"] == "PASS"
 
 

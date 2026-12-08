@@ -24,6 +24,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import view_selfcheck as V  # noqa: E402
+import edge_diff as E  # noqa: E402
 
 FLOOR_PX = 2
 RUN_MIN = 3
@@ -44,25 +45,9 @@ def measure(baseline: Path, current: Path, view: str = "front") -> dict:
         raise SystemExit(f"view {view} 不在 {baseline} / {current} 中")
     mb = V.load_mask(b[view])
     mc = V.load_mask(c[view])
-    prof_b = V.row_profile(mb).astype(float)
-    prof_c = V.row_profile(mc).astype(float)
-    dev = np.abs(prof_b - prof_c)
-    dev = np.where(np.isnan(dev), 0.0, dev)
-    run = longest_run(dev, FLOOR_PX)
-    verdict = "FAIL" if run >= RUN_MIN else "PASS"
-    return {
-        "view": view,
-        "baseline": str(baseline),
-        "current": str(current),
-        "corr": float(np.corrcoef(prof_b, prof_c)[0, 1]) if prof_b.std() and prof_c.std() else 1.0,
-        "max_px": int(dev.max()),
-        "p95_px": round(float(np.percentile(dev, 95)), 2),
-        "frac_over_floor": round(float((dev > FLOOR_PX).mean()), 4),
-        "max_run_over_floor": run,
-        "floor_px": FLOOR_PX,
-        "run_min": RUN_MIN,
-        "verdict": verdict,
-    }
+    m = E.compare_masks(mb, mc, FLOOR_PX)
+    m.update({"view": view, "baseline": str(baseline), "current": str(current)})
+    return m
 
 
 def make_panel(baseline: Path, current: Path, out: Path, view: str = "front") -> dict:
@@ -94,14 +79,14 @@ def make_panel(baseline: Path, current: Path, out: Path, view: str = "front") ->
     lines = [
         f"view        {metrics['view']}",
         f"verdict     {metrics['verdict']}",
-        f"corr        {metrics['corr']:.4f}",
-        f"max dev     {metrics['max_px']} px",
-        f"p95 dev     {metrics['p95_px']} px",
-        f"over floor  {metrics['frac_over_floor'] * 100:.1f}%",
-        f"run > {FLOOR_PX}px   {metrics['max_run_over_floor']} rows (need >= {RUN_MIN})",
+        f"max edge    {metrics['max_edge_dev_px']} px",
+        f"p95 edge    {metrics['p95_edge_dev_px']} px",
+        f"run > {FLOOR_PX}px   {metrics['max_run_over_floor']} rows (need >= {metrics['run_min']})",
+        f"shrink      {metrics['shrink_area_frac'] * 100:.2f}% of fg",
+        f"shift       {metrics['centroid_shift_px']} px",
         "",
-        "rule: max |width_current - width_baseline| per row;",
-        "FAIL only when a contiguous run exceeds the floor.",
+        "rule: |x_left/right current - baseline| per row;",
+        f"FAIL on run >= {metrics['run_min']} rows or shift > {FLOOR_PX}px.",
     ]
     ax[1, 1].text(0.02, 0.95, "\n".join(lines), va="top", fontsize=13, family="monospace",
                   color=color if metrics["verdict"] == "FAIL" else "black")
@@ -118,7 +103,7 @@ def make_panel(baseline: Path, current: Path, out: Path, view: str = "front") ->
 def selfcheck() -> int:
     base = Path("reports/visual_proof/pose_std_base")
     m = measure(base, base, "front")
-    assert m["max_px"] == 0 and m["verdict"] == "PASS", m
+    assert m["max_edge_dev_px"] == 0 and m["verdict"] == "PASS", m
     print("selfcheck ok", json.dumps(m, ensure_ascii=False))
     return 0
 
