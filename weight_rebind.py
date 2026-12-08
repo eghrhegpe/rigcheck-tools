@@ -554,6 +554,7 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
                 stat.setdefault("breadth", {})[o.name] = bdec
         else:
             wl = zone_bones(o.name, bones)
+        o["rig_role"] = (feats.get(o.name) or {}).get("role", "unknown") if feats else "unknown"
         # 记「这件实际用了哪个档」：跨尺交叉验证必须知道链用的是哪一档，
         # 否则会把「档不同」误判成「尺差」（kimono_01/02、unicorn 就是这么误判的）
         o["rig_breadth"] = bdec

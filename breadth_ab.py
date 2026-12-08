@@ -17,6 +17,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bpy
 import numpy as np
 
+import measure_metrics as mm
+import probe_policy as pp
+
 import pose_util
 import part_roles as pr
 import part_features as pf
@@ -239,7 +242,7 @@ def _measure(arm, ob, bones, deg=DEG):
     l0 = np.linalg.norm(rest[edges[:, 0]] - rest[edges[:, 1]], axis=1)
     # 与闸门同口径：pose_sweep.MIN_EDGE=0.002 绝对阈（此前用「0.02×中位」相对阈，
     # 会放进更短的边 → p99.9 偏高 0.38×。kimono_02 2.900 vs 2.518 的差异就来自这里）
-    keep = l0 >= 0.002
+    keep = mm.keep_mask(l0)
     p999, rate, worst = 0.0, 0.0, ""
     for b in bones:
         if b not in arm.pose.bones:
@@ -249,8 +252,7 @@ def _measure(arm, ob, bones, deg=DEG):
             P = _deformed(ob)
             l1 = np.linalg.norm(P[edges[:, 0]] - P[edges[:, 1]], axis=1)
             r = l1[keep] / l0[keep]
-            v = float(np.quantile(r, 0.999))
-            sp = float(((r > 2.5) & ((l1[keep] - l0[keep]) > 0.010)).mean())
+            v, sp = mm.score(l0, l1, keep)
             if v + 3.0 * sp > p999 + 3.0 * rate:
                 p999, rate, worst = v, sp, f"{b}{d:+.0f}"
     pose_util.unmute_all()
@@ -352,9 +354,8 @@ def main(argv):
             if a.smooth and a.smooth != "0" and not a.no_rebind:
                 r_, i_ = (a.smooth.split(":") + ["2"])[:2]
                 _smooth(o, sorted(w), float(r_), int(i_))
-            probe = [b.strip() for b in a.bones.split(",") if b.strip()]
-            if p.get("role") == "accessory_sleeve":
-                probe = probe + sorted(ARM_EXTRA & set(bones))
+            probe = list(pp.probes_for(p.get("role"), p.get("side"), set(bones),
+                                       torso=tuple(b.strip() for b in a.bones.split(",") if b.strip())))
             # 闸门 G6t 的 torso 档是 30/45/70 三档取最坏（bind_gate.TORSO_DEG），
             # 这里只跑 70 会系统性偏低，card2 的 −0.107 就来自这一档。
             degs = [float(x) for x in str(a.deg).split(",") if x.strip()]

@@ -379,7 +379,8 @@ def main(argv=None) -> int:
     g6, worst6, rows6 = "SKIP", {}, []
     g6t, worst_t, rows_t = "SKIP", {}, []
     if do_deform:
-        import pose_sweep as ps          # 延迟导入：纯判据部分不依赖它
+        import pose_sweep as ps
+        import probe_policy as pp          # 延迟导入：纯判据部分不依赖它
         pbones = [b.strip() for b in str(o.get("deform-bones", "DEF-upper_arm.L,DEF-upper_arm.R")).split(",") if b.strip()]
         dxs = ps.parse_range(o.get("deform-x", "-60,60,60"), (-60, 60, 60))
         dzs = ps.parse_range(o.get("deform-z", "-60,60"), (-60, 60, 120))
@@ -409,7 +410,13 @@ def main(argv=None) -> int:
         # 「不撕但不动」的假绿——A/B 已经用臂探针量过，整链必须同一把尺。
         pb_all = _part_probes(meshes)
         arm_b = [b for b in ARM_PROBES if b in arm.pose.bones]
-        arm_parts = [n for n, gs in pb_all.items() if gs & set(ARM_PROBES)]
+        # 臂探针档由 **role 声明** 决定，权重只作旧 blend 的兜底（ADR §二十.8.1：
+        # 探针集曾跟着权重走，窄基底摘掉臂骨后 7→3，同一件读出 1.9→4.9）。
+        _roles = {ob.name: ob.get("rig_role") for ob in meshes}
+        arm_parts = [ob.name for ob in meshes
+                     if _roles.get(ob.name) in pp.ARM_PROBE_ROLES
+                     or (_roles.get(ob.name) is None
+                         and pb_all.get(ob.name, set()) & set(ARM_PROBES))]
         rows_arm = []
         if arm_b and arm_parts:
             rows_arm = [r for r in ps.sweep(arm, meshes, arm_b, degs, (0,))
