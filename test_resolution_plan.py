@@ -187,6 +187,20 @@ def main() -> int:
     check("brute" in sig.parameters and sig.parameters["brute"].default is False,
           "run_one 有 brute 开关且默认关（探针跑 14 件不能开，23× 时间扛不住）")
 
+    print("\n[4096 原生就不需要 brute：低档的差是 padding 税]")
+    import trimesh as _tm
+    import numpy as _np
+    from xatlas_pack import atlas_generate as _ag
+    from uv_ledger_probe import util as _util
+    _g = _tm.load(rp.DEFAULT_CASES["莲·常服"], process=False)
+    _geo = max(list(_g.geometry.values()), key=lambda x: len(x.faces))
+    _V = _np.asarray(_geo.vertices, _np.float64)
+    _F = _np.asarray(_geo.faces, _np.int64)
+    _vm, _i, _uv, _ = _ag(_V.astype(_np.float32), _F.astype(_np.uint32),
+                          resolution=4096, padding=4, brute_force=False)
+    _c = _util(_V[_np.asarray(_vm)], _np.asarray(_i), _np.asarray(_uv))["coverage_geo"]
+    check(_c >= 0.49, f"4096 非 brute 覆盖 {_c:.3f} ≥0.49（与 2048 brute 的 0.508 相当，3 秒 vs 34 秒）")
+
     print("\n[使用方式闸：未登记一律不降（fail-closed）]")
     uc = vc.load_usage()
     check(uc["_default"]["usage"] == "undecided", "默认使用方式 = undecided")
