@@ -24,6 +24,20 @@ def test_apply_moves_and_symlinks():
         assert (root / "shots_b").is_symlink()
 
 
+def test_vrt_into_asset_and_idempotent():
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td); (root / "vrt/a").mkdir(parents=True); (root / "vrt/a/v.json").write_text("{}")
+        (root / "shots/a").mkdir(parents=True)
+        M.main(["--root", td, "--vrt"])
+        assert (root / "vrt/a/v.json").exists()
+        M.main(["--root", td, "--vrt", "--apply"])
+        assert (root / "shots/a/vrt/v.json").exists()
+        assert (root / "vrt/a").is_symlink()
+        # 已迁移的软链不应再被当候选
+        M.main(["--root", td, "--vrt"])
+        assert not (root / "shots/a/vrt").is_symlink()
+
+
 if __name__ == "__main__":
-    test_dry_run_no_move(); test_apply_moves_and_symlinks()
-    print("test_migrate_shots_layout 2/2 ok")
+    test_dry_run_no_move(); test_apply_moves_and_symlinks(); test_vrt_into_asset_and_idempotent()
+    print("test_migrate_shots_layout 3/3 ok")

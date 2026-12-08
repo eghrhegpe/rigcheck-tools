@@ -1508,29 +1508,16 @@ def cmd_shots(a) -> int:
             json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
         # 对外只认这一份：视图 + 姿势 + 自检 + 证据页，全部聚合
         try:
-            import view_contract as _VC
+            import shot_manifest as _SM
             sidecar = {}
             sp = outdir / "pose_sidecar.json"
             if sp.exists():
                 sidecar = json.loads(sp.read_text(encoding="utf-8"))
-            shots = {v: str(outdir / f"{p.stem}_{v}.png") for v in _VC.CANONICAL
-                     if (outdir / f"{p.stem}_{v}.png").exists()}
-            sm = {
-                "asset": outdir.name,
-                "asset_stem": p.stem,
-                "generated": rep.get("generated"),
-                "size": a.size,
-                "views": shots,
-                "view_order": list(shots),
-                "pose": sidecar,
-                "selfcheck": rep,
-                "selfcheck_path": str(outdir / "selfcheck.json"),
-                "contact_sheet": rep.get("contact_sheet_path"),
-                "color_report": rep.get("color_report_path"),
-                "vrt": rep.get("vrt_report_path"),
-            }
-            (outdir / "shot_manifest.json").write_text(
-                json.dumps(sm, ensure_ascii=False, indent=1), encoding="utf-8")
+            sm = _SM.build(outdir, p.stem, a.size, rep, sidecar,
+                           contact_sheet=rep.get("contact_sheet_path"),
+                           color_report=rep.get("color_report_path"),
+                           vrt=rep.get("vrt_report_path"))
+            _SM.write(outdir / "shot_manifest.json", sm)
             print("SHOT_MANIFEST → %s" % (outdir / "shot_manifest.json"))
         except Exception as e:
             print(f"SHOT_MANIFEST_ERROR {e}")
