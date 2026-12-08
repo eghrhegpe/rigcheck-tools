@@ -92,6 +92,14 @@ def render_one(stem, glb, apply, blender) -> tuple[str, str]:
     if not os.path.isfile(front_png):
         return "FAIL", f"shot_turnaround 未产出 {glb_stem}_front.png（目录: {written[:5]}）"
 
+    # 这条路径也调用 shot_turnaround：不记账的话退役判据的「零调用」就只覆盖 cmd_shots
+    try:
+        import shot as _S
+        _S.record_hit(glb, mode="eevee", outdir=outdir, tag="backfill", grid=False,
+                      rendered_by=_S.render_token([str(HERE / "shot_turnaround.py")]))
+    except Exception as _e:
+        print(f"SPEC_HIT_SKIP {_e}")
+
     # 若 GLB 文件名≠读数 stem，重命名输出
     if needs_rename:
         for f in os.listdir(outdir):

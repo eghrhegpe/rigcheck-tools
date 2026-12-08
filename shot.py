@@ -87,11 +87,51 @@ def cmd_list(a) -> int:
     return 0
 
 
+def spec_argv(s, outdir="", size=0, only="") -> list:
+    """把一条 spec 落成 runtime json 并组出**完整命令**（cmd_render 与 run.py 共用）。
+
+    单源的意义：cmd_shots 切换后走的必须是同一条命令，否则「探针 A 通过」不代表
+    cmd_shots 的参数拼接也对（render_token 只看入口名，参数拼错不会报错）。
+    """
+    clean = {k: v for k, v in s.items() if not k.startswith("_")}
+    clean["front_axis"] = resolve_front_axis(s)              # 资产属性，解析后落 runtime
+    clean["_engine_sha"] = engine_sha()
+    tmp = HERE / "reports" / "specs_runtime" / f"{s['name']}.json"
+    tmp.parent.mkdir(parents=True, exist_ok=True)
+    tmp.write_text(json.dumps(clean, ensure_ascii=False, indent=1), encoding="utf-8")
+    argv = [blender(), "-b", "--factory-startup", "--python-exit-code", "2",
+            "-P", str(ENGINE), "--", str(tmp)]
+    if size:
+        argv += ["--size", str(size)]
+    if outdir:
+        argv += ["--outdir", str(outdir)]
+    if only:
+        argv += ["--only", only]
+    return argv
+
+
+def render_specs(rows, outdir="", size=0, only="", quiet=False) -> tuple:
+    """逐条跑 spec 引擎；返回 (rc, 最后一条 argv)。**不记账**——记账归调用点，token 由 argv 反推。"""
+    rc, last = 0, []
+    for s in rows:
+        argv = spec_argv(s, outdir, size, only)
+        last = argv
+        if not quiet:
+            print(f"render {s['name']} …")
+        p = subprocess.run(argv, capture_output=True, text=True, errors="replace")
+        tail = [ln for ln in (p.stdout or "").splitlines() if ln.startswith(("SHOT_OK", "Error", "Traceback"))]
+        if tail:
+            print("\n".join(tail[-4:]))
+        elif p.returncode:
+            print((p.stderr or "")[-400:])
+        rc = rc or p.returncode
+    return rc, last
+
+
 def cmd_render(a) -> int:
     """只走 spec 引擎，**不 fallback 到 legacy**：无 spec → 报错退出；渲染失败 → 不记台账行。
 
-    所以 `rendered_by` 自报 `spec` 是安全的——前提是它由 argv 反推（见 render_token），
-    而不是调用点写死。将来若加 fallback，必须先改成分支取 token，A2b 会先报出来。
+    `rendered_by` 由 argv 反推（render_token），不是调用点写死。
     """
     rows = match(a.asset) if a.asset else specs()
     if a.spec:
@@ -102,26 +142,9 @@ def cmd_render(a) -> int:
         return 2
     rc = 0
     for s in rows:
-        clean = {k: v for k, v in s.items() if not k.startswith("_")}
-        clean["front_axis"] = resolve_front_axis(s)          # 资产属性，解析后落 runtime
-        clean["_engine_sha"] = engine_sha()
-        tmp = HERE / "reports" / "specs_runtime" / f"{s['name']}.json"
-        tmp.parent.mkdir(parents=True, exist_ok=True)
-        tmp.write_text(json.dumps(clean, ensure_ascii=False, indent=1), encoding="utf-8")
-        argv = [blender(), "-b", "--factory-startup", "--python-exit-code", "2",
-                "-P", str(ENGINE), "--", str(tmp)]
-        if a.size:
-            argv += ["--size", str(a.size)]
-        if a.outdir:
-            argv += ["--outdir", a.outdir]
-        if a.only:
-            argv += ["--only", a.only]
-        print(f"render {s['name']} …")
-        p = subprocess.run(argv, capture_output=True, text=True, errors="replace")
-        tail = [ln for ln in (p.stdout or "").splitlines() if ln.startswith(("SHOT_OK", "Error", "Traceback"))]
-        print("\n".join(tail[-4:]) or (p.stderr or "")[-400:])
-        rc = rc or p.returncode
-        if p.returncode == 0:                 # 只有真渲成功才记「被 spec 接管」
+        one_rc, argv = render_specs([s], a.outdir, a.size, a.only)
+        rc = rc or one_rc
+        if one_rc == 0:
             od = Path(a.outdir) if a.outdir else None
             g = (od / "grid.png").exists() if od else False
             try:
@@ -239,7 +262,7 @@ def count_views(outdir: str, views) -> int:
 
 def record_hit(source: str, mode: str = "", outdir: str = "", tag: str = "",
                grid: bool | None = None, rendered_by: str = "",
-               views_emitted: int | None = None, phase: str = "pre-switch") -> dict:
+               views_emitted: int | None = None, phase: str = "post-switch") -> dict:
     """把「这次调用是谁执行的、有没有 spec 接管」记一行（追加写，机器可数）。
 
     `covered` 的定义是**「被 spec 渲染完整接管」**：不是「跑成功了」，不是「这资产有 spec」，

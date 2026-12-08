@@ -1531,15 +1531,28 @@ def cmd_shots(a) -> int:
         argv.append("--fast")
     if getattr(a, "cel_hair", False):
         argv.append("--cel-hair")
-    r = run_blender(_script("shot_turnaround"), argv, keep=None)
-    try:                                    # 退役读数：这次活有没有 spec 接管（只记不改路）
-        import shot as _S
+    import shot as _S
+    spec_rows = [] if mode == "cel" else _S.covering(str(p))
+    if spec_rows:
+        # 切换：有 spec 就走 spec 引擎（命令与 `shot.py render` 同源，见 shot.spec_argv）
+        print("SPEC_ROUTE %s specs=%s → spec 引擎"
+              % (p.name, [s.get("name") for s in spec_rows]))
+        rc, argv_used = _S.render_specs(spec_rows, str(outdir), a.size)
+        r = type("R", (), {"returncode": rc})()
+        _by = _S.render_token(argv_used)
+        print("SPEC_NO_GRID 当前 spec 路径不产出 grid（由 sheet.py spec 模式提供），"
+              "勿因此退回 legacy")
+    else:
+        r = run_blender(_script("shot_turnaround"), argv, keep=None)
         _by = _S.render_token([str(_script("shot_turnaround"))] + argv)   # 由实际命令反推
+    try:                                    # 退役读数：这次活是谁执行、有没有 spec 接管
         _hit = _S.record_hit(p, mode=mode, outdir=str(outdir), tag="cmd_shots",
                                  grid=(outdir / f"{p.stem}_grid.png").exists(),
                                  rendered_by=_by)
         print(("SPEC_HIT " if _hit["spec_hit"] else "SPEC_BARE ")
-              + f"{p.name} specs={_hit['specs']} (rendered_by=legacy，不计 covered)")
+              + f"{p.name} specs={_hit['specs']} rendered_by={_hit['rendered_by']} "
+              + f"views={_hit['views_emitted']}/{_hit['views_expect']} "
+              + ("covered" if _hit["covered"] else "不计 covered"))
     except Exception as _e:                 # 记不上不能挡渲染
         print(f"SPEC_HIT_SKIP {_e}")
     grid = outdir / f"{p.stem}_grid.png"
