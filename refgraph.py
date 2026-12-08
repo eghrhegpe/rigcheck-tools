@@ -92,6 +92,59 @@ def build(with_docs: bool = False) -> dict:
     return {"with_docs": with_docs, "files": len(files), "rows": rows}
 
 
+def liveness(rows: list[dict], days: int = 60, age_fn=None) -> list[dict]:
+    """给「DEAD」补死亡证明：四道证据任一存在即不是死件（2026-12-08 实测）。
+
+    只按 import 数判死会漏掉独立 CLI：全仓 337 个 DEAD 里绝大多数是「人敲命令跑」
+    的工具，inbound=0 是设计而非废弃。四道证据：
+      1. 文档点名（docs/ + .agents/skills，测过：asset_rig_frame 10 处）
+      2. toollint / scripts_root 基线名单（删了 toollint 直接红）
+      3. run.py 台账入口（TOOLS）
+      4. 测试点名（test_*.py 里的字面量，含 --python 调用）
+      5. 新鲜度：60 天内改过 → 不判死（今天的活儿不叫死件）
+    """
+    base = (HERE / "scripts_root_baseline.py").read_text(encoding="utf-8", errors="ignore")
+    tlb = (HERE / "toollint_rules_baseline.py").read_text(encoding="utf-8", errors="ignore")
+    from rigcheck_tools import TOOLS
+    entries = {v["file"] for v in TOOLS.values()}
+    tests_txt = "\n".join(p.read_text(encoding="utf-8", errors="ignore")
+                          for p in HERE.glob("test_*.py"))
+
+    out = []
+    for r in rows:
+        stem = r["stem"]
+        ev = {
+            "docs": r.get("docs", 0),
+            "baseline": f'"{stem}"' in base or f"{stem}.py" in tlb,
+            "entry": r["name"] in entries,
+            "tests": f"{stem}.py" in tests_txt or f"import {stem}" in tests_txt,
+            "inbound": r["inbound"],
+        }
+        fresh = (age_fn or _days_since)(r["name"])
+        ev["age_days"] = fresh
+        r2 = dict(r, evidence=ev)
+        verdict = "RETIRE" if (
+            ev["inbound"] == 0 and ev["docs"] == 0 and not ev["baseline"]
+            and not ev["entry"] and not ev["tests"] and fresh >= days) else "KEEP"
+        r2["retire"] = verdict
+        out.append(r2)
+    return out
+
+
+def _days_since(name: str) -> int:
+    """文件最后一次提交距今多少天（未入 git 记 0 = 新鲜）。"""
+    import datetime as _dt
+    import subprocess
+    try:
+        s = subprocess.run(["git", "log", "-1", "--format=%cs", "--", name],
+                           cwd=HERE, capture_output=True, text=True).stdout.strip()
+        if not s:
+            return 0
+        return (_dt.date.today() - _dt.date.fromisoformat(s)).days
+    except Exception:
+        return 0
+
+
 def main() -> int:
     a = sys.argv[1:]
     with_docs = "--docs" in a
@@ -104,6 +157,18 @@ def main() -> int:
           f"SEMI(2–5) {len(semi)} 个 / {sum(r['loc'] for r in semi)} 行")
     print(f"合计可删候选：{len(dead) + len(semi)} 个 / {sum(r['loc'] for r in dead + semi)} 行"
           f"（占生产截图代码 {sum(r['loc'] for r in dead + semi) / max(1, sum(r['loc'] for r in cluster)):.0%}）")
+    living = liveness([r for r in cluster if r["tier"] == "DEAD"], days=60) if "--docs" in a else []
+    if living:
+        retire = [r for r in living if r["retire"] == "RETIRE"]
+        keep = [r for r in living if r["retire"] == "KEEP"]
+        print(f"死亡证明（四道证据 + 60 天新鲜度）：可退休 {len(retire)} 个 / "
+              f"{sum(r['loc'] for r in retire)} 行；证据不足 {len(keep)} 个 / "
+              f"{sum(r['loc'] for r in keep)} 行")
+        data["retire"] = retire
+        data["keep"] = keep
+        if retire:
+            for r in retire:
+                print(f"  RETIRE {r['name']} ({r['loc']} 行)")
     print("\n引用数  行数  docs  脚本")
     for r in (dead + semi)[:30]:
         print(f"{r['inbound']:>4}  {r['loc']:>6}  {r['docs']:>4}  {r['name']}")
