@@ -40,7 +40,15 @@ DOCS = ROOT / "docs"
 
 SERVICES = ("现役", "证据", "归档")
 KEYS = ("一句话", "服役", "来源", "状态")
-_HDR_RE = re.compile(r"^>\s*(一句话|服役|来源|状态)\s*[：:]\s*(.*)$")
+
+# 头部键的四种常见写法都要认（2026-12-08 实测口径）：
+#   `> 一句话：`（规范）／`> **一句话**：`／`> **一句话：**`／`- 一句话：`
+# 值两侧的 `**` 一并剥掉。早先只认 `> key：` 时，加粗写法会被判「缺头」，
+# 而报错信息只说缺、不说它其实认不出——写在别处的同一个键就白写了。
+_HDR_RE = re.compile(
+    r"^(?:>|[-*])?\s*(?:\*\*)?(?P<key>一句话|服役|来源|状态)(?:\*\*)?"
+    r"\s*[：:]\s*(?:\*\*)?(?P<val>.*)$")
+HEAD_WINDOW = 20        # 头只认 H1 之后这 20 行内，正文深处的引用块不算头
 
 
 def _write_preserve_eol(path: Path, text: str):
@@ -61,14 +69,38 @@ def _write_preserve_eol(path: Path, text: str):
 
 
 def headers_of(text: str) -> dict:
-    """取文件里第一个连续的 `> key：value` 元数据块（H1 之后）。"""
+    """取 H1 之后 `HEAD_WINDOW` 行内第一段元数据块（`> key：value`，容忍加粗/列表写法）。
+
+    两个边界是刻意的（都有快照，见 `test_docs_meta.py`）：
+    - **只认头部窗口（H1 之后 `HEAD_WINDOW` 行，或文件开头 `HEAD_WINDOW` 行）**：
+      正文深处的引用块不算头，否则「文件里有一句 `> 状态：`」就能让缺头的文档白通过。
+      窗口从**文件开头**算也必要：79x 这一批把四行写在 H1 **之上**（前置元数据风格），
+      只认 H1 之后会把它们整批误判成缺头（2026-12-08 实测 6 篇）。
+    - **块内最多隔 1 个空行**：连写是规范，隔一行多半是排版手误，仍认；
+      隔两行以上就当作块结束——再往下捞会把正文列表当元数据。
+    """
+    lines = text.splitlines()
+    h1 = next((i for i, line in enumerate(lines) if line.startswith("# ")), None)
+    limit = min(len(lines), (h1 + HEAD_WINDOW) if h1 is not None else HEAD_WINDOW)
     out = {}
-    for line in text.splitlines():
-        m = _HDR_RE.match(line.strip())
-        if m:
-            out.setdefault(m.group(1), m.group(2).strip())
-        elif out:
-            break          # 元数据块只认开头连续那几行
+    blanks = 0
+    for line in lines[:limit]:
+        s = line.strip()
+        if not s:
+            if not out:
+                continue           # H1 与头之间的空行属正常排版
+            blanks += 1
+            if blanks > 1:
+                break
+            continue
+        m = _HDR_RE.match(s)
+        if not m:
+            if out:
+                break              # 遇到第一行非元数据正文，块结束
+            continue               # 头之前的副标题/分隔线不妨碍继续找
+        blanks = 0
+        val = m.group("val").strip().rstrip("**").strip()
+        out.setdefault(m.group("key"), val)
     return out
 
 

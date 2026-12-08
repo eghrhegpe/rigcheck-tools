@@ -48,6 +48,51 @@ class Headers(unittest.TestCase):
         h2 = docs_meta.headers_of(HEAD + "\n> 一句话：第二处\n")
         self.assertEqual(h2["一句话"], "这篇讲某件事的普查与结论")
 
+    # ---- 头部写法的容错边界（2026-12-08：从「只认 > key：」放宽到四种常见写法）----
+
+    def test_bold_key_is_recognized(self):
+        h = docs_meta.headers_of("# x\n\n> **一句话**：加粗键也算\n> **服役**：证据\n")
+        self.assertEqual(h["一句话"], "加粗键也算")
+        self.assertEqual(h["服役"], "证据")
+
+    def test_bold_wrapping_whole_line_is_recognized(self):
+        h = docs_meta.headers_of("# x\n\n> **一句话：** 冒号也被包进加粗\n> **服役：** 证据\n")
+        self.assertEqual(h["一句话"], "冒号也被包进加粗")
+
+    def test_no_quote_prefix_in_head_window(self):
+        h = docs_meta.headers_of("# x\n\n一句话：没有 > 前缀\n服役：证据\n")
+        self.assertEqual(h["一句话"], "没有 > 前缀")
+
+    def test_dash_list_prefix_is_recognized(self):
+        h = docs_meta.headers_of("# x\n\n- 一句话：列表写法\n- 服役：证据\n")
+        self.assertEqual(h["一句话"], "列表写法")
+
+    def test_front_matter_above_h1_is_recognized(self):
+        """79x 这批把四行写在 H1 之上——只认 H1 之后会整批误判成缺头。"""
+        text = ("> 一句话：前置元数据\n> 服役：证据\n> 来源：本机实跑\n> 状态：12-06 建\n\n"
+                "# 792 · 标题\n\n正文。\n")
+        h = docs_meta.headers_of(text)
+        self.assertEqual(len(h), 4, h)
+
+    def test_deep_blockquote_is_not_header(self):
+        """正文深处（窗口外）的 `> 状态：` 不许冒充头部——否则缺头文档会白通过。"""
+        text = "# x\n\n" + "正文行。\n" * 25 + "\n> 一句话：这是正文引用，不是头\n> 服役：证据\n"
+        self.assertEqual({}, docs_meta.headers_of(text))
+
+    def test_one_blank_between_keys_still_header(self):
+        h = docs_meta.headers_of("# x\n\n> 一句话：隔一行\n\n> 服役：证据\n")
+        self.assertEqual(h["一句话"], "隔一行")
+        self.assertEqual(h["服役"], "证据")
+
+    def test_two_blanks_end_the_block(self):
+        h = docs_meta.headers_of("# x\n\n> 一句话：隔两行\n\n\n> 服役：证据\n")
+        self.assertEqual(h["一句话"], "隔两行")
+        self.assertNotIn("服役", h)
+
+    def test_trailing_bold_in_value_is_stripped(self):
+        h = docs_meta.headers_of("# x\n\n> 一句话：值也加粗**\n> 服役：证据\n")
+        self.assertEqual(h["一句话"], "值也加粗")
+
     def test_seed_is_idempotent_and_prefers_index(self):
         with tempfile.TemporaryDirectory() as td:
             docs = Path(td)
