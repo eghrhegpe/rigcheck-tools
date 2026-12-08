@@ -119,7 +119,7 @@ def zone_of(bone: str, z_lo: float, z_hi: float, height: float,
 
 
 def geo_zone(z_lo_rel: float, z_hi_rel: float, cx_rel: float,
-             wrist_rel: float = 0.45) -> str:
+             wrist_rel: float = 0.45, r90_rel: float = 0.0) -> str:
     """无骨架件的部位判据：只看**归一化高度带 + 离中线距离**，不看骨名。
 
     三个入参都按身高归一（0 = 脚底，1 = 头顶）：
@@ -151,7 +151,10 @@ def geo_zone(z_lo_rel: float, z_hi_rel: float, cx_rel: float,
         return "arm"
     if mid > 0.56:
         return "cloth_top"
-    if mid > 0.40:
+    # 裙面 vs 腿：下身的壳按「离身体轴的最远半径」分家。裙是围一圈的筒（r90 能到
+    # 0.15–0.3H），腿是贴着轴的两根柱（r90 多在 0.09 以内）。只看高度带会把裙摆
+    # 判成 leg（card1 实测 40 个壳、10,830 顶点），抬腿时裙片跟着一条腿走。
+    if mid > 0.40 or (r90_rel > 0.11 and 0.08 <= mid < 0.58):
         return "cloth_long"
     if mid > 0.06:
         return "leg"
@@ -385,8 +388,10 @@ def split_body(body, arm, *, quiet=False, geometric=False):
         b = np.bincount(d[d >= 0], minlength=len(gnames)) if len(gnames) else None
         bone = gnames[int(b.argmax())] if (b is not None and b.sum()) else ""
         zl, zh = float(c[:, 2].min()), float(c[:, 2].max())
+        r90 = float(np.percentile(np.sqrt(c[:, 0] ** 2 + c[:, 1] ** 2), 90)) if geo else 0.0
         zone_g = geo_zone((zl - z0) / max(1e-9, height), (zh - z0) / max(1e-9, height),
-                          float(c[:, 0].mean()) / max(1e-9, height), wrist_rel) if geo else None
+                          float(c[:, 0].mean()) / max(1e-9, height), wrist_rel,
+                          r90 / max(1e-9, height)) if geo else None
         if not geo and zone_of(bone, zl, zh, height) == "head":
             head_chunks.append(c)
         shells.append((comp, gidx, polys, c, bone, zl, zh, zone_g))

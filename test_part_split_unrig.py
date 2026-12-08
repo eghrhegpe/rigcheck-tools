@@ -58,6 +58,17 @@ class GeoZoneTest(unittest.TestCase):
     def test_long_span_without_head_is_cloth(self):
         self.assertEqual(p.geo_zone(0.03, 0.60, 0.02), "cloth_long")
 
+    def test_skirt_panel_by_radius(self):
+        # 裙片：中高在腿上段但 r90 到 0.15H（围一圈的筒）→ 必须归 cloth_long
+        self.assertEqual(p.geo_zone(0.18, 0.42, 0.10, r90_rel=0.15), "cloth_long")
+
+    def test_leg_by_radius_stays_leg(self):
+        # 腿：贴着轴（r90 0.05H）→ 仍然是 leg，不许被裙规则吞掉
+        self.assertEqual(p.geo_zone(0.18, 0.42, 0.06, r90_rel=0.05), "leg")
+
+    def test_feet_not_swallowed_by_skirt_rule(self):
+        self.assertEqual(p.geo_zone(0.00, 0.05, 0.06, r90_rel=0.15), "foot")
+
     def test_never_empty_or_other(self):
         for args in [(0.0, 0.03, 0.0), (0.2, 0.3, -0.02), (0.9, 0.95, 0.0)]:
             z = p.geo_zone(*args)
