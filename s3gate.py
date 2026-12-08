@@ -41,7 +41,9 @@ S3GATE_REV = 2
 RC = {"PASS": 0, "PASS_WITH_LIMITS": 0, "BLOCKED": 1}
 _ORDER = {"PASS": 0, "PASS_WITH_LIMITS": 1, "BLOCKED": 2}
 # 上游（rigcheck_util.face_pressure）用 OK/WARN/BLOCKED 三态；OBJ 分支手写了映射，
-# GLB 分支漏了 → 面数落在 8k–12k 档的 GLB 直接 KeyError 'WARN'（2026-12-08 实跑撞到）。
+# GLB 分支漏了 → 三角落在 pc 档预算(80k)之上的 GLB 直接 KeyError 'WARN'（2026-12-08 实跑撞到，
+# 96,429 tri 必现）。教训写在这里不写在提交里：**闸自己崩掉比漏报更难发现**——
+# 漏报还有读数可查，崩掉只剩一行 traceback，且往往被"没人传"这类流程解释盖过去。
 # 映射收进 _escalate：任何调用方漏转都退化成降级提醒，不会把整条链崩成 traceback。
 _LEVEL_ALIAS = {"OK": "PASS", "WARN": "PASS_WITH_LIMITS"}
 
