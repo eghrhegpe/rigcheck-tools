@@ -106,7 +106,8 @@ class SpecRouting(unittest.TestCase):
             p = os.path.join(td, "hits.jsonl")
             os.environ["RIGCHECK_SPEC_HITS"] = p
             try:
-                S.record_hit(self.SRC, mode="fast", outdir=td, tag="test", rendered_by="spec")
+                S.record_hit(self.SRC, mode="fast", outdir=td, tag="test", rendered_by="spec",
+                             views_emitted=4)
                 S.record_hit(self.SRC, mode="eevee", rendered_by="legacy")
             finally:
                 os.environ.pop("RIGCHECK_SPEC_HITS", None)
@@ -137,6 +138,7 @@ class HitsSummary(unittest.TestCase):
     def _rows(n, src, day=0, grid=True, tag="t", by="spec"):
         return [{"tag": tag, "covered": True, "source": src, "grid_emitted": grid,
                  "rendered_by": by, "spec_hit": True,
+                 "views_expect": 4, "views_emitted": 4, "phase": "post-switch",
                  "ts": "2026-12-0%dT10:00:00" % (1 + day)} for _ in range(n)]
 
     def test_single_asset_x30_is_blocked(self):
@@ -167,6 +169,18 @@ class HitsSummary(unittest.TestCase):
         self.assertEqual(e["covered"], 30)
         self.assertEqual(e["full"], 10)
         self.assertFalse(e["ready"])
+
+    def test_partial_views_do_not_count_as_covered(self):
+        """引擎返回 0 但只产出 3/4 方向：不许算 covered，且必须单独显示「部分成功」。"""
+        rows = [{"tag": "t", "covered": False, "spec_hit": True, "rendered_by": "spec",
+                 "source": "a.glb", "views_expect": 4, "views_emitted": 3,
+                 "ts": "2026-12-01T10:00:00"} for _ in range(20)]
+        e = self._run(rows, min_days=0)
+        self.assertEqual(e["covered"], 0, "方向不全不能算接管")
+        self.assertEqual(e["partial"], 20)
+        self.assertEqual(e["partial_min"], 3)
+        self.assertFalse(e["ready"])
+        self.assertTrue(any("部分成功 20 行" in x for x in e["reasons"]), e["reasons"])
 
     def test_spec_hit_assets_do_not_satisfy_asset_gate(self):
         """spec_hit 有 2 个资产、但只有 1 个被 spec 渲染过 → 「接管资产 1/2」必须拦。"""

@@ -305,7 +305,7 @@
   },
   "shot.py": {
    "kind": "prod",
-   "loc": 176
+   "loc": 467
   },
   "shot_engine.py": {
    "kind": "prod",
@@ -325,7 +325,7 @@
   },
   "test_shot_contract.py": {
    "kind": "test",
-   "loc": 75
+   "loc": 278
   },
   "test_shot_shadow.py": {
    "kind": "test",
@@ -345,7 +345,7 @@
   },
   "hits_audit.py": {
    "kind": "test",
-   "loc": 100
+   "loc": 199
   }
  }
 }

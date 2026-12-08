@@ -12,6 +12,8 @@ A2b 声明必须与分支一致（渲染路径证据，而非意图）：写 ren
 A3 读入口不许信自称：hits_summary 必须读 rendered_by
 A4 台账自洽：covered=true 且 rendered_by 存在但 ≠ spec → FAIL
 A5 空 rendered_by 旧行允许存在，但必须打印 provisional 数量
+A6 phase 边界：post-switch 的行必须带路径证据（rendered_by 非空），否则切换后的行
+   无法回滚定位，也分不清「切换前旧行」与「切换后写失败」
 
 自带负向样本（--selftest）：干净台账 PASS 只证明「没坏」，不证明「能抓坏」。三条 fixture
 分别构造 A4/A2/A1 的脏样本，审计必须报 FAIL —— 否则审计本身就是装饰。
@@ -88,7 +90,7 @@ def audit(root=None, ledger=None):
                 fails.append("A3 hits_summary 没读 rendered_by：又回到信任行内自称的 covered")
 
     path = Path(ledger or os.environ.get("RIGCHECK_SPEC_HITS") or (root / "reports" / HIT_FILE))
-    counts = {}
+    counts, phases = {}, {}
     if path.exists():
         for ln in path.read_text(encoding="utf-8").splitlines():
             if not ln.strip():
@@ -100,9 +102,13 @@ def audit(root=None, ledger=None):
                 continue
             by = r.get("rendered_by") or ""
             counts[by or "(空)"] = counts.get(by or "(空)", 0) + 1
+            ph = r.get("phase") or "(无)"
+            phases[ph] = phases.get(ph, 0) + 1
+            if ph == "post-switch" and not by:
+                fails.append("A6 post-switch 行缺 rendered_by（回滚时无法分清旧行与写失败）")
             if r.get("covered") is True and by and by != "spec":
                 fails.append("A4 covered=true 但 rendered_by=%r（%s）" % (by, r.get("source")))
-    return fails, callers, counts
+    return fails, callers, counts, phases
 
 
 def selftest() -> int:
@@ -114,7 +120,7 @@ def selftest() -> int:
         led = td / "h.jsonl"
         led.write_text(json.dumps({"covered": True, "rendered_by": "legacy",
                                    "source": "a.glb"}) + "\n", encoding="utf-8")
-        fails, _c, _n = audit(root=td, ledger=led)
+        fails = audit(root=td, ledger=led)[0]
         if not any(f.startswith("A4") for f in fails):
             bad.append("F1 台账 covered=true+legacy 没被 A4 抓到")
 
@@ -124,7 +130,7 @@ def selftest() -> int:
             "def record_hit(x):\n    pass\n", encoding="utf-8")
         (td / "writer.py").write_text(
             "def go(src):\n    record_hit(src, mode='fast')\n", encoding="utf-8")
-        fails, _c, _n = audit(root=td, ledger=td / "none.jsonl")
+        fails = audit(root=td, ledger=td / "none.jsonl")[0]
         if not any(f.startswith("A2 ") for f in fails):
             bad.append("F2 漏传 rendered_by 没被 A2 抓到")
 
@@ -133,14 +139,23 @@ def selftest() -> int:
             "ENGINE = 'e'\n\ndef cmd_render():\n"
             "    if False:\n        run('shot_turnaround.py')\n"
             "    record_hit(src, rendered_by='spec')\n", encoding="utf-8")
-        fails, _c, _n = audit(root=td, ledger=td / "none.jsonl")
+        fails = audit(root=td, ledger=td / "none.jsonl")[0]
         if not any("含 shot_turnaround" in f for f in fails):
             bad.append("F4 spec 声明配 legacy fallback 没被 A2b 抓到")
+
+        # F5：post-switch 行缺路径证据 → A6 必须抓到
+        led2 = td / "h2.jsonl"
+        led2.write_text(json.dumps({"phase": "post-switch", "rendered_by": "",
+                                    "covered": False, "source": "a.glb"}) + "\n",
+                        encoding="utf-8")
+        fails = audit(root=td, ledger=led2)[0]
+        if not any(f.startswith("A6") for f in fails):
+            bad.append("F5 post-switch 缺 rendered_by 没被 A6 抓到")
 
         # F3：旁路写台账路径
         (td / "other.py").write_text(
             "def dump(rows):\n    open('shot_spec_hits.jsonl', 'a')\n", encoding="utf-8")
-        fails, _c, _n = audit(root=td, ledger=td / "none.jsonl")
+        fails = audit(root=td, ledger=td / "none.jsonl")[0]
         if not any(f.startswith("A1") for f in fails):
             bad.append("F3 旁路写台账没被 A1 抓到")
     finally:
@@ -151,7 +166,7 @@ def selftest() -> int:
         for b in bad:
             print("  × " + b)
         return 1
-    print("SELFTEST_PASS 四条脏样本各被对应断言抓到（A4 / A2 / A2b / A1）")
+    print("SELFTEST_PASS 五条脏样本各被对应断言抓到（A4 / A2 / A2b / A1 / A6）")
     return 0
 
 
@@ -164,18 +179,19 @@ def main() -> int:
     a = ap.parse_args()
     if a.selftest:
         return selftest()
-    fails, callers, counts = audit(a.root or None, a.ledger or None)
+    fails, callers, counts, phases = audit(a.root or None, a.ledger or None)
     if not a.quiet:
         print("写入口（record_hit 调用点 %d 个）：" % len(callers))
         for name, i, line, _b, _t in callers:
             print("  · %s:%d %s" % (name, i, line[:90]))
         print("台账 rendered_by 分布：%s" % (counts or "（无台账）"))
+        print("台账 phase 分布：%s" % (phases or "（无台账）"))
     if fails:
         print("\nAUDIT_FAIL")
         for f in fails:
             print("  × " + f)
         return 1
-    print("AUDIT_PASS A1–A5 全部成立")
+    print("AUDIT_PASS A1–A6 全部成立")
     return 0
 
 

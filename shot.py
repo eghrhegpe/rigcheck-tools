@@ -219,15 +219,36 @@ def source_key(source: str) -> str:
     return raw
 
 
+def expected_views(source: str) -> list:
+    """这件资产的 spec 声明的方向集（用于判「四个方向是否都产出」）。"""
+    return sorted({v for s in covering(source) for v in (s.get("views") or [])})
+
+
+def count_views(outdir: str, views) -> int:
+    """outdir 里实际产出的方向数：按 `*_<view>.png` 统计，缺一个就少一个。
+
+    为什么不能用 returncode：引擎返回 0 不代表四个方向都写出来了（某向超时被吞、
+    相机参数异常静默跳过都可能是 0）。这是「命令跑完了」和「这活被完整接管」的差别，
+    和当初 covering() 只回答「有没有 spec」是同一类错误。
+    """
+    if not outdir or not Path(outdir).exists():
+        return 0
+    hits = {p.name for p in Path(outdir).glob("*.png")}
+    return sum(1 for v in views if any(n.endswith(f"_{v}.png") for n in hits))
+
+
 def record_hit(source: str, mode: str = "", outdir: str = "", tag: str = "",
-               grid: bool | None = None, rendered_by: str = "") -> dict:
+               grid: bool | None = None, rendered_by: str = "",
+               views_emitted: int | None = None, phase: str = "pre-switch") -> dict:
     """把「这次调用是谁执行的、有没有 spec 接管」记一行（追加写，机器可数）。
 
-    `covered` 的定义是**「被 spec 渲染接管」**，不是「跑成功了」，也不是「这资产有 spec」：
+    `covered` 的定义是**「被 spec 渲染完整接管」**：不是「跑成功了」，不是「这资产有 spec」，
+    也不是「引擎返回 0」（某向超时被吞照样返回 0）：
     - `spec_hit` = 这个 source 有没有 spec 覆盖（资产属性）；
     - `rendered_by` = 这一行是谁渲的：`spec`（shot.py render）/ `legacy`（cmd_shots 旧脚本）
       / `query`（cover 干查，没渲图）/ 空（旧行，未标）。
-    - `covered = spec_hit and rendered_by == "spec"`。
+    - `views_emitted` = outdir 里实际产出的方向数（按 `*_<view>.png` 数）；
+    - `covered = spec_hit and rendered_by == "spec" and views_emitted == views_expect > 0`。
 
     2026-12-08 实测：改造前 `covered = bool(hits)`，等于把「有 spec」写成「被 spec 接管」，
     legacy 跑一次就 covered=true —— 这一列会被 legacy 自己灌满。旧 4 行没有 `rendered_by`，
@@ -238,13 +259,20 @@ def record_hit(source: str, mode: str = "", outdir: str = "", tag: str = "",
     if rendered_by == "mixed":
         raise ValueError("rendered_by=mixed：同一次执行挂了两个渲染入口，路径有歧义，拒绝记账")
     by = rendered_by if rendered_by in ("spec", "legacy", "query") else ""
+    views = sorted({v for sk in hits for v in (sk.get("views") or [])})
+    expect = len(views)
+    emitted = count_views(outdir, views) if views_emitted is None else int(views_emitted)
+    # covered 三重条件：被 spec 渲染 **且** 声明的方向全部产出。returncode=0 不等于方向齐。
+    covered = bool(spec_hit and by == "spec" and expect > 0 and emitted >= expect)
     row = {"ts": __import__("datetime").datetime.now().isoformat(timespec="seconds"),
            "source": str(source), "source_key": source_key(source),
-           "mode": mode, "outdir": str(outdir), "tag": tag,
+           "mode": mode, "outdir": str(outdir), "tag": tag, "phase": phase,
            "spec_hit": spec_hit, "rendered_by": by,
-           "covered": bool(spec_hit and by == "spec"), "specs": [s.get("name") for s in hits],
+           "views_expect": expect, "views_emitted": emitted,
+           "covered": covered,
+           "specs": [sk.get("name") for sk in hits],
            "grid_emitted": grid,          # 全功能与否：None=未知（旧行/未测）
-           "views": sorted({v for s in hits for v in (s.get("views") or [])})}
+           "views": views}
     path = Path(os.environ.get("RIGCHECK_SPEC_HITS") or (HERE / "reports" / "shot_spec_hits.jsonl"))
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as f:
@@ -289,6 +317,7 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
         tag = r.get("tag") or "-"
         e = by.setdefault(tag, {"runs": 0, "covered": 0, "bare": 0, "full": 0,
                                 "grid_unknown": 0, "legacy": 0, "unmarked": 0,
+                                "partial": 0, "partial_min": None,
                                 "spec_hit_runs": 0, "spec_hit_assets": set(),
                                 "per_asset": {}, "per_asset_full": {},
                                 "first": None, "last": None})
@@ -301,6 +330,12 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
         # 以「行内自称 covered」不可信（旧 writer 把 bool(hits) 写成 covered），
         # 这里按**路径证据**重算：只有 rendered_by=="spec" 且渲染成功才算接管。
         if not (r.get("covered") is True and rby == "spec"):
+            exp = int(r.get("views_expect") or 0)
+            got = int(r.get("views_emitted") or 0)
+            if rby == "spec" and exp and got < exp:
+                e["partial"] += 1                 # spec 渲了但方向不全：不算接管，也不许藏起来
+                e["partial_min"] = got if e["partial_min"] is None else min(e["partial_min"], got)
+                continue
             if r.get("spec_hit") is True and rby == "legacy":
                 e["legacy"] += 1                  # 有 spec 但旧脚本执行 → 不算接管
             else:
@@ -350,6 +385,10 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
             reasons.append("跨度不可算（时间戳解析失败）")
         elif span < min_days:
             reasons.append("跨度 %.1f 天 < %d 天" % (span, min_days))
+        if e["partial"]:
+            reasons.append("部分成功 %d 行（最少 %d/%d 方向，缺向也写了 covered 是原漏洞）"
+                           % (e["partial"], e["partial_min"] or 0,
+                              int(max([r.get("views_expect") or 0 for r in rows] or [0]))))
         if hit_assets > covered_assets:
             reasons.append("spec 命中资产 %d / 接管资产 %d（差 %d：命中存在但未接管）"
                            % (hit_assets, covered_assets, hit_assets - covered_assets))
@@ -366,6 +405,7 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
                     "covered_assets": covered_assets, "spec_hit_assets": hit_assets,
                     "spec_hit_runs": e["spec_hit_runs"],
                     "legacy": e["legacy"], "unmarked": e["unmarked"],
+                    "partial": e["partial"], "partial_min": e["partial_min"],
                     "per_asset": e["per_asset"], "per_asset_full": e["per_asset_full"],
                     "span_days": None if span is None else round(span, 1),
                     "span_status": span_status,
@@ -379,7 +419,7 @@ def cmd_hits(a) -> int:
         span = "N/A" if e["span_days"] is None else "%.1fd" % e["span_days"]
         print(f"{state:<8}{tag:<12} runs={e['runs']} spec_hit={e['spec_hit_runs']} "
               f"covered={e['covered']} full={e['full']}({e['grid_ratio']:.0%}) "
-              f"bare={e['bare']} 接管资产={e['covered_assets']} "
+              f"bare={e['bare']} partial={e['partial']} 接管资产={e['covered_assets']} "
               f"命中资产={e['spec_hit_assets']} 跨度={span}")
         for src, n in sorted(e["per_asset"].items()):
             print(f"         · {os.path.basename(src)}: {n}（全功能 {e['per_asset_full'].get(src, 0)}）")
