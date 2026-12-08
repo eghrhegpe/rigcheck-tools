@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""hair_cut.py — A′ 头发拆离 CLI：壳口径选件 → 面账 → 拆离 → 权重归一化 → 发根重指 head。
+"""hair_cut.py — A′ 头发拆离 CLI：面集(faceset)选件 → 面账 → 拆离 → 权重归一化 → 发根重指 head。
 
 为什么要有（docs/1161）：docs/1153–1160 的 A′ 拆离只在 stageB_a2.blend 里做过一次，
 面数账平、权重 0 残缺，但没有可复现命令，也没有回归测试。本工具把那一次固化成 CLI。
@@ -100,9 +100,10 @@ def _load_faceset(path, expect=None, record=True):
     ids = data.get("faces") if isinstance(data, dict) else data
     if expect is not None and len(ids) != int(expect):
         raise SystemExit(f"faceset 面数 {len(ids)} != --expect {expect}")
+    asset = data.get("asset") if isinstance(data, dict) else None
     if record:
         FACESET_SHA.update(sha16=hashlib.sha256(raw).hexdigest()[:16],
-                           path=os.path.abspath(path), count=len(ids))
+                           path=os.path.abspath(path), count=len(ids), asset=asset)
     return [int(i) for i in ids]
 
 
@@ -146,6 +147,22 @@ def _obj_mode(args):
     _write_obj_subset(os.path.join(outdir, "hair.obj"), src, [i for i in range(face_total) if hair_mask[i]])
     _write_obj_subset(os.path.join(outdir, "body.obj"), src, [i for i in range(face_total) if not hair_mask[i]])
     man["outputs"] = dict(hair=os.path.join(outdir, "hair.obj"), body=os.path.join(outdir, "body.obj"))
+    if args.get("expect_face"):
+        n = int(args["expect_face"])
+        ff = args.get("face_faceset")
+        if not ff:
+            man["face_group"] = dict(expect=n, status="unverified",
+                                     note="缺 --face-faceset；按面积/壳数猜不出贴片组")
+        else:
+            ids = _load_faceset(ff, n, record=False)
+            _d = json.loads(open(ff, encoding="utf-8").read())
+            asset = _d.get("asset") if isinstance(_d, dict) else None
+            bad_range = [i for i in ids if i < 0 or i >= len(faces)]
+            bad_hair = [i for i in ids if 0 <= i < len(faces) and hair_mask[i]]
+            if bad_range or bad_hair:
+                raise SystemExit(f"face 组断言失败：{len(bad_range)} 面越界、{len(bad_hair)} 面落在 hair")
+            man["face_group"] = dict(expect=n, count=len(ids), status="pass",
+                                     not_in_hair=0, asset=asset)
     if args.get("json"):
         _dump(man, args["json"])
     _print_summary(man)

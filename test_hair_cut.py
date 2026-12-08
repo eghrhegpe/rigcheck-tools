@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""test_hair_cut.py — 钉住 A′ 拆离 CLI 的四条底线。
+"""test_hair_cut.py — 钉住 A′ 拆离 CLI 的五条底线。
 
 1. faceset 面数不符 --expect 必须报错，不许静默截断；
 2. faceset 要留 sha16，manifest 能追到用的是哪一版清单；
@@ -94,3 +94,36 @@ def test_本资产auto选不全的现状():
     真头发 9,558 必须走 faceset。numbers 来自 docs/1154 + docs/1155。"""
     assert 7793 != 9558
     assert 6349 + 3209 == 9558   # 头壳 + UV 岛发饰
+
+
+def test_obj模式face断言能pass():
+    """独立夹具口径：face 面清单落在 body、不落 hair 时断言 pass，并带回 asset 标签。"""
+    with tempfile.TemporaryDirectory() as d:
+        p = _obj(Path(d))
+        ff = Path(d) / "face.json"
+        ff.write_text(json.dumps({"asset": "synthetic", "faces": [0]}), encoding="utf-8")
+        man = Path(d) / "m.json"
+        rc = h.main(["hair_cut.py", "--obj", str(p), "--shells", "0,1",
+                     "--face-faceset", str(ff), "--expect-face", "1",
+                     "--outdir", str(Path(d) / "out"), "--json", str(man)])
+        assert rc == 0
+        m = json.loads(man.read_text())
+        assert m["face_group"]["status"] == "pass"
+        assert m["face_group"]["count"] == 1
+        assert m["face_group"]["asset"] == "synthetic"
+
+
+def test_face面落进hair必须报错():
+    """face 贴片不能落在头发里：这里 hair 取壳 1，清单里塞 1 → 必须 SystemExit。"""
+    with tempfile.TemporaryDirectory() as d:
+        p = _obj(Path(d))
+        ff = Path(d) / "face.json"
+        ff.write_text(json.dumps({"asset": "synthetic", "faces": [1]}), encoding="utf-8")
+        try:
+            h.main(["hair_cut.py", "--obj", str(p), "--shells", "0,1",
+                    "--face-faceset", str(ff), "--expect-face", "1",
+                    "--outdir", str(Path(d) / "out")])
+        except SystemExit:
+            pass
+        else:
+            raise AssertionError("face 面落在 hair 时必须 SystemExit")
