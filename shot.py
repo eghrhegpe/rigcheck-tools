@@ -497,8 +497,10 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
             reasons.append("计数不自洽：covered+partial+legacy+bare+unmarked=%d ≠ runs=%d"
                            % (parts, e["runs"]))
         if e["no_sidecar"]:
-            reasons.append("sidecar 缺失 %d 行（C0/C1/C2 未测，不当 pass；等 spec 引擎补 pose_sidecar）"
-                           % e["no_sidecar"])
+            # 有意排除：sidecar 缺的是 C0/C1/C2 三项自检，不属「四向视图接管」。
+            # 把它塞进 covered 会让 covered 语义变宽；由 view_selfcheck 在 sheet.py 接上后单独补测。
+            reasons.append("sidecar 缺失 %d/%d（**不参与退役判据**，范围划分：C0/C1/C2 由 view_selfcheck 补测）"
+                           % (e["no_sidecar"], e["covered"] or 0))
         if e["rolled_back"]:
             reasons.append("已回滚 %d 行（保留证据，不计 covered）" % e["rolled_back"])
         if e["legacy"]:
@@ -516,6 +518,7 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
                     "legacy": e["legacy"], "unmarked": e["unmarked"],
                     "partial": e["partial"], "partial_min": e["partial_min"],
                     "rolled_back": e["rolled_back"], "no_sidecar": e["no_sidecar"],
+                    "sidecar_missing": e["no_sidecar"], "sidecar_in_gate": False,
                     "epochs": e["epochs"], "epoch_max": ep_name, "epoch_max_n": ep_max,
                     "active_days": active_days,
                     "per_asset": e["per_asset"], "per_asset_full": e["per_asset_full"],
@@ -523,6 +526,27 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
                     "span_status": span_status, "equation_ok": eq_ok,
                     "ready": not reasons, "reasons": reasons}
     return out
+
+
+def _gap_line(e, a) -> str:
+    """把四个阻塞项翻译成「还差多少」，攒量期每次跑完一眼看出该跑哪件资产。"""
+    parts = ["总 %d/%d" % (e["covered"], a.min)]
+    if e["span_days"] is None:
+        parts.append("跨度 N/A（需 ≥2 次）")
+    else:
+        parts.append("跨度 %.1f/%dd" % (e["span_days"], a.min_days))
+    if a.min_active_days:
+        parts.append("活跃日 %d/%d" % (e["active_days"], a.min_active_days))
+    for src, n in sorted(e["per_asset"].items(), key=lambda kv: kv[1]):
+        if n < a.min_each:
+            parts.append("%s 差 %d" % (os.path.basename(src).replace(".glb", ""), a.min_each - n))
+    if e["covered_assets"] < 2:
+        parts.append("接管资产 %d/2" % e["covered_assets"])
+    import math
+    need = math.ceil(a.grid_ratio * max(a.min, e["covered"])) if not e["ready"] else 0
+    if e["full"] < need:
+        parts.append("grid %d/%d（等 sheet.py spec 模式）" % (e["full"], need))
+    return " · ".join(parts)
 
 
 def cmd_hits(a) -> int:
@@ -539,6 +563,7 @@ def cmd_hits(a) -> int:
             print(f"         · {os.path.basename(src)}: {n}（全功能 {e['per_asset_full'].get(src, 0)}）")
         for why in e["reasons"]:
             print(f"         ! {why}")
+        print("         距 READY：" + _gap_line(e, a))
     return 0
 
 

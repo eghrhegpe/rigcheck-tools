@@ -14,6 +14,9 @@ A4 台账自洽：covered=true 且 rendered_by 存在但 ≠ spec → FAIL
 A5 空 rendered_by 旧行允许存在，但必须打印 provisional 数量
 A6 phase 边界：post-switch 的行必须带路径证据（rendered_by 非空），否则切换后的行
    无法回滚定位，也分不清「切换前旧行」与「切换后写失败」
+A9 epoch 名副其实：epoch=e1 的行不许 grid_emitted=true（e1 定义=无 grid 期）。
+   sheet.py 一接上、第一行带 grid 的 covered 写进来就 FAIL —— e2 的开辟从「人记得改
+   常量」变成「机制拦住」，否则 e1 的定义会被悄悄破坏而 A8 只查字段存在不查语义
 A8 epoch 显式化：post-switch 行必须带 epoch 字段（否则攒量期跨变更点无法分组，
    20 次可能混着「无 grid」与「有 grid」两种口径）
 A7 计数等式：审计**独立重算**各桶（covered/partial/legacy/bare/unmarked），
@@ -109,6 +112,8 @@ def audit(root=None, ledger=None):
             counts[by or "(空)"] = counts.get(by or "(空)", 0) + 1
             ph = r.get("phase") or "(无)"
             phases[ph] = phases.get(ph, 0) + 1
+            if (r.get("epoch") or "") == "e1" and r.get("grid_emitted") is True:
+                fails.append("A9 epoch=e1 却 grid_emitted=true：e1 定义（无 grid）被破坏，需开 e2")
             if ph == "post-switch" and not (r.get("epoch") or ""):
                 fails.append("A8 post-switch 行缺 epoch（攒量期变更点无法分组）")
             if ph == "post-switch" and not by:
@@ -217,6 +222,15 @@ def selftest() -> int:
         if not any(f.startswith("A7") for f in fails):
             bad.append("F6 方向齐却 covered=false 没被 A7 抓到")
 
+        # F7：e1 行带 grid → A9 必须抓到（e2 该开了）
+        led4 = td / "h4.jsonl"
+        led4.write_text(json.dumps({"epoch": "e1", "grid_emitted": True, "covered": True,
+                                    "rendered_by": "spec", "phase": "post-switch",
+                                    "source": "a.glb"}) + "\n", encoding="utf-8")
+        fails = audit(root=td, ledger=led4)[0]
+        if not any(f.startswith("A9") for f in fails):
+            bad.append("F7 e1 带 grid 没被 A9 抓到")
+
         # F3：旁路写台账路径
         (td / "other.py").write_text(
             "def dump(rows):\n    open('shot_spec_hits.jsonl', 'a')\n", encoding="utf-8")
@@ -231,7 +245,7 @@ def selftest() -> int:
         for b in bad:
             print("  × " + b)
         return 1
-    print("SELFTEST_PASS 六条脏样本各被对应断言抓到（A4 / A2 / A2b / A1 / A6 / A7）")
+    print("SELFTEST_PASS 七条脏样本各被对应断言抓到（A4 / A2 / A2b / A1 / A6 / A7 / A9）")
     return 0
 
 
@@ -256,7 +270,7 @@ def main() -> int:
         for f in fails:
             print("  × " + f)
         return 1
-    print("AUDIT_PASS A1–A8 全部成立")
+    print("AUDIT_PASS A1–A9 全部成立")
     return 0
 
 
