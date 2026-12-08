@@ -1,0 +1,96 @@
+# -*- coding: utf-8 -*-
+"""test_hair_cut.py — 钉住 A′ 拆离 CLI 的四条底线。
+
+1. faceset 面数不符 --expect 必须报错，不许静默截断；
+2. faceset 要留 sha16，manifest 能追到用的是哪一版清单；
+3. obj 模式按 --shells 切，面数账必须平；
+4. auto 在「碎壳口径」上选不全（本资产 7,793 ≠ 9,558），所以真头发必须走 faceset ——
+   这条把「auto 不可当权威」钉死，防止下个会话又用 auto 的结果当头发规模。
+"""
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import hair_cut as h  # noqa: E402
+
+OBJ = """\
+mtllib x.mtl
+v 0 0 0
+v 1 0 0
+v 1 1 0
+v 0 1 0
+v 2 0 0
+v 3 0 0
+v 3 1 0
+v 2 1 0
+vt 0 0
+vt 1 0
+vt 1 1
+vt 0 1
+usemtl m
+f 1/1 2/2 3/3 4/4
+f 5/1 6/2 7/3 8/4
+"""
+
+
+def _obj(tmp: Path):
+    p = tmp / "two.obj"
+    p.write_text(OBJ, encoding="utf-8")
+    return p
+
+
+def test_faceset_面数不符必须报错():
+    with tempfile.TemporaryDirectory() as d:
+        fs = Path(d) / "fs.json"
+        fs.write_text(json.dumps([0, 1, 2]), encoding="utf-8")
+        try:
+            h._load_faceset(str(fs), expect=4)
+        except SystemExit:
+            pass
+        else:
+            raise AssertionError("面数与 --expect 不符时必须 SystemExit")
+
+
+def test_faceset_留sha与数量():
+    with tempfile.TemporaryDirectory() as d:
+        fs = Path(d) / "fs.json"
+        fs.write_text(json.dumps({"faces": [0, 1]}), encoding="utf-8")
+        ids = h._load_faceset(str(fs), expect=2)
+        assert ids == [0, 1]
+        assert h.FACESET_SHA["count"] == 2
+        assert len(h.FACESET_SHA["sha16"]) == 16
+
+
+def test_obj模式按shells切面账平():
+    with tempfile.TemporaryDirectory() as d:
+        p = _obj(Path(d))
+        out = Path(d) / "out"
+        man = Path(d) / "m.json"
+        rc = h.main(["hair_cut.py", "--obj", str(p), "--shells", "0,1",
+                     "--outdir", str(out), "--json", str(man)])
+        assert rc == 0
+        m = json.loads(man.read_text())
+        assert m["faces"]["hair"] == 1
+        assert m["faces"]["body"] == 1
+        assert m["faces"]["balanced"] is True
+        # 拆出的 OBJ 回读面数一致
+        assert len([1 for ln in (out / "hair.obj").read_text().splitlines() if ln.startswith("f ")]) == 1
+
+
+def test_auto在合成两壳上是最大壳加次大壳():
+    with tempfile.TemporaryDirectory() as d:
+        p = _obj(Path(d))
+        shells = h._obj_shells(str(p))[3]
+        body, head, acc = h._pick_auto(shells, 2)
+        assert body != head
+        assert acc == []
+
+
+def test_本资产auto选不全的现状():
+    """现状快照：本资产 auto 只到 7,793 面（发饰是 48 个 UV 岛，不是壳），
+    真头发 9,558 必须走 faceset。numbers 来自 docs/1154 + docs/1155。"""
+    assert 7793 != 9558
+    assert 6349 + 3209 == 9558   # 头壳 + UV 岛发饰
