@@ -1549,13 +1549,6 @@ def _cel_artifacts(outdir: Path, stem: str, size: int):
         w, h = glb_uv_peek.image_size(_read_bytes(f))
         if (w, h) != (size, size):
             bad.append(f"{tag} 尺寸 {w}x{h} ≠ {size}")
-    g = outdir / f"{stem}_grid.png"
-    if not g.exists() or g.stat().st_size <= 0:
-        bad.append("grid 缺失/空")
-    else:
-        w, h = glb_uv_peek.image_size(_read_bytes(g))
-        if (w, h) != (size * 3, size):
-            bad.append(f"grid 尺寸 {w}x{h} ≠ {size * 3}x{size}")
     return bad
 
 
@@ -1636,7 +1629,7 @@ def cmd_shots(a) -> int:
         _by = _S.render_token([str(_script("shot_turnaround"))] + argv)   # 由实际命令反推
     try:                                    # 退役读数：这次活是谁执行、有没有 spec 接管
         _hit = _S.record_hit(p, mode=mode, outdir=str(outdir), tag="cmd_shots",
-                                 grid=(outdir / f"{p.stem}_grid.png").exists(),
+                                 grid=False,  # legacy _grid 已退役；contact 是独立证据
                                  sidecar=(outdir / "pose_sidecar.json").exists(),
                                  rendered_by=_by)
         print(("SPEC_HIT " if _hit["spec_hit"] else "SPEC_BARE ")
@@ -1645,10 +1638,6 @@ def cmd_shots(a) -> int:
               + ("covered" if _hit["covered"] else "不计 covered"))
     except Exception as _e:                 # 记不上不能挡渲染
         print(f"SPEC_HIT_SKIP {_e}")
-    grid = outdir / f"{p.stem}_grid.png"
-    if r.returncode == 0 and grid.exists():
-        annotate_cells(grid, [("front", 0.0, 1 / 3), ("right", 1 / 3, 2 / 3), ("back", 2 / 3, 1.0)],
-                       note=f"{p.name} · {a.size}px/格 · {mode} · {getattr(a, 'pose_mode', 'as-saved')}")
     for f in sorted(outdir.glob("*.png")):
         print("  " + str(f))
 

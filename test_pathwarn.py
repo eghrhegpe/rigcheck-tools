@@ -4,7 +4,7 @@
 钉住五件事：
 1. refs 路径要在**三个资产根**里任一命中才算对；全没命中才报 ref_missing；
 2. URL / `_rigcheck/` / 绝对路径不参与检查（不是资产内相对路径）；
-3. 缩略图顺序 shots grid → shots front → visual_proof；
+3. 缩略图顺序 shots contact → shots front → visual_proof 旧兜底；
 4. **多个候选目录不猜**：照样出图，但必须报 thumb_ambiguous 并列出候选；
 5. collect 把 md_dangling 拍平成逐条（`doc.misses[]`），by_kind 数得上。
 """
@@ -58,11 +58,11 @@ with tempfile.TemporaryDirectory() as td:
     r0 = P.resolve_thumb("系列-epsilon", "epsilon_tripo", ["shots_epsilon_anim"], rep)
     ok("shots contact 优先", r0["url"].endswith("contact_sheet.png"), r0["url"])
 
-    # ③ 缩略图：无 contact 时 grid 优先
+    # ③ 缩略图：无 contact 时 front 优先，shots 内 grid 已退役
     touch(os.path.join(rep, "shots_alpha_anim", "alpha_anim_grid.png"))
     touch(os.path.join(rep, "shots_alpha_anim", "alpha_anim_front.png"))
     r = P.resolve_thumb("系列-alpha", "alpha_tripo", ["shots_alpha_anim"], rep)
-    ok("shots grid 优先", r["url"].endswith("alpha_anim_grid.png"), r["url"])
+    ok("shots grid 退役，front 优先", r["url"].endswith("alpha_anim_front.png"), r["url"])
     ok("单候选不报歧义", r["warn"] is None, r["warn"])
 
     # ③ 只有 front

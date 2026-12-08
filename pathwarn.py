@@ -77,7 +77,8 @@ def visual_proof_index(reports):
 def resolve_thumb(asset_dir, asset_id, shots_dirs, reports, vp_index=None):
     """返回 `{"url": str, "warn": dict|None}`。
 
-    顺序：shots 内 `contact_sheet.png` → `<stem>_grid.png` → `<stem>_front.png` → `visual_proof/*/<stem>_grid.png`。
+    顺序：shots 内 `contact_sheet.png` → `<stem>_front.png`；`_grid.png` 已退役，不再参与缩略图。
+    `visual_proof/*/<stem>_grid.png` 仅作最后兼容兜底。
     多个 shots 目录都匹配时**不猜**：逐个试到第一个真出图为止，但照样报 `thumb_ambiguous`。
     """
     cands = thumb_candidates(asset_dir, asset_id, shots_dirs)
@@ -89,7 +90,7 @@ def resolve_thumb(asset_dir, asset_id, shots_dirs, reports, vp_index=None):
     reports = reports or ""
     for shot in cands:
         stem = shot[6:] if shot.startswith("shots_") else shot
-        for name in ("contact_sheet.png", stem + "_grid.png", stem + "_front.png"):
+        for name in ("contact_sheet.png", stem + "_front.png"):
             fp = os.path.join(reports, shot, name)
             if os.path.isfile(fp):
                 return {"url": "/_rigcheck/reports/%s/%s" % (shot, name), "warn": warn}

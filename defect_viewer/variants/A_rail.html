@@ -306,8 +306,9 @@ async function loadStatus() {
           ${match ? `<button data-data="${match.file}">缺陷定位</button>` : ''}
           ${a.files?.glb?.exists ? `<button data-p="${a.files.glb.path}">进门分析</button>` : ''}
         </div>
-        ${shot ? `<img src="/_rigcheck/reports/${shot}/${shot.replace(/^shots_/,'')}_grid.png"
-           onerror="this.style.display='none'" onload="this.style.display='block'">` : ''}
+        ${shot ? `<img src="/_rigcheck/reports/${shot}/contact_sheet.png"
+           onerror="this.src='/_rigcheck/reports/${shot}/${shot.replace(/^shots_/,'')}_front.png';this.style.display='block'"
+           onload="this.style.display='block'"` : ''}
       </div>`;
     }).join('');
     ag.querySelectorAll('.abtns button').forEach(btn => {

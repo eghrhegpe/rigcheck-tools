@@ -2,7 +2,7 @@
 """test_viewer_thumb — 资产卡缩略图的取件判据（docs/1110 遗留：硬拼 URL → 每卡一个 404）
 
 钉住四件事：
-1. shots 目录里真有 `<stem>_grid.png` 就用它（就近优先）；
+1. shots 目录里 `<stem>_grid.png` 已退役，不再作为缩略图；
 2. 只有 `<stem>_front.png` 时退而用它；
 3. shots 里只剩 facing.json、渲图落在 `visual_proof/` 时能找到；
 4. 一张都没有 → 返回空串（前端出占位），**绝不编造 URL**。
@@ -31,7 +31,7 @@ def touch(p):
 
 with tempfile.TemporaryDirectory() as td:
     rep = os.path.join(td, "reports")
-    # A：shots 内有 grid
+    # A：shots 内只有已退役的 grid
     touch(os.path.join(rep, "shots_alpha_anim", "alpha_anim_grid.png"))
     # B：shots 内只有 front
     touch(os.path.join(rep, "shots_beta_anim", "beta_anim_front.png"))
@@ -42,8 +42,7 @@ with tempfile.TemporaryDirectory() as td:
     touch(os.path.join(rep, "shots_delta_anim", "delta_anim_facing.json"))
     dirs = ["shots_alpha_anim", "shots_beta_anim", "shots_gamma_anim", "shots_delta_anim"]
 
-    ok("shots 内 grid 优先", V._asset_thumb("系列-alpha", "alpha_tripo", dirs, rep)
-       == "/_rigcheck/reports/shots_alpha_anim/alpha_anim_grid.png")
+    ok("shots 内退役 grid 不出图", V._asset_thumb("系列-alpha", "alpha_tripo", dirs, rep) == "")
     ok("退到 front", V._asset_thumb("系列-beta", "beta_tripo", dirs, rep)
        == "/_rigcheck/reports/shots_beta_anim/beta_anim_front.png")
     ok("visual_proof 兜底", V._asset_thumb("系列-gamma", "gamma_tripo", dirs, rep)

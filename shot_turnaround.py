@@ -5,8 +5,8 @@
 为什么存在：观感裁定（贴图 v3 vs v7）、骨架目检、交付验收都需要「每次都一样的输入」。
 此前对比图是各资产 .work 临时脚本渲的，口径不一。本脚本统一口径：
 EEVEE 带材质（贴图版出 baseColor）、正交相机按联合包围盒取景、白底、Standard 变换（不调色，AI 读色不失真）。
-四张单图；`run.py shots` 之后生成四视图 contact_sheet.png。三视图 _grid.png 仅作 legacy 缩略图兜底，
-不是验收证据。只渲不判——观感裁定是人/AI 看图的事，这里只保证输入一致。
+四张单图；`run.py shots` 之后生成四视图 contact_sheet.png。缩略图只认 contact/front，
+不再生成三视图 _grid.png（2026-12-09 退役）。只渲不判——观感裁定是人/AI 看图的事，这里只保证输入一致。
 """
 import argparse
 import json
@@ -338,35 +338,6 @@ def main():
         except Exception as e:
             print("STAMP_ERROR %s（清单缺失，shot_audit 会判来历不明）" % e)
 
-    # 三联拼图
-    planes = []
-    grid_tags = {"front", "right", "back"}
-    for p in tags:
-        if Path(p).stem.rsplit("_", 1)[-1] not in grid_tags:
-            continue
-        img = bpy.data.images.load(p)
-        buf = np.empty(img.size[0] * img.size[1] * 4, dtype=np.float32)
-        img.pixels.foreach_get(buf)
-        planes.append(buf.reshape(img.size[1], img.size[0], 4))
-    grid_path = None
-    if len(planes) == 3 and len({p.shape for p in planes}) == 1:
-        grid = np.concatenate(planes, axis=1)
-        out = bpy.data.images.new(f"{stem}_grid", grid.shape[1], grid.shape[0], alpha=False)
-        out.pixels.foreach_set(grid.reshape(-1))
-        grid_path = os.path.join(a.outdir, f"{stem}_grid.png")
-        out.filepath_raw = grid_path
-        out.file_format = "PNG"
-        out.save()
-        print("SHOT " + out.filepath_raw)
-    if grid_path:
-        try:
-            S.stamp(a.outdir, [grid_path], "shot_turnaround", 4,
-                    blend=(a.blend or None), cam=None, view="grid(front|right|back)",
-                    pose=a.pose_mode, res=(a.size, a.size), acceptance=(not a.cel),
-                    extra={"grid": True, "legacy_thumb": True, "derived_from": list(tags),
-                           "mode": "cel" if a.cel else ("fast" if a.fast else "eevee")})
-        except Exception as e:
-            print("STAMP_ERROR %s" % e)
     # pose / 相机 sidecar：环境指纹由 run.py 推导，渲染参数与姿势不再靠手传
     try:
         import pose_hash as ph
