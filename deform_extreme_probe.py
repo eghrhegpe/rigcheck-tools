@@ -32,16 +32,21 @@ def _args():
         i = raw.index("--json")
         json_out = raw[i + 1] if i + 1 < len(raw) else ""
         raw = raw[:i] + raw[i + 2:]
+    min_mm = 0.0
+    if "--min-mm" in raw:
+        i = raw.index("--min-mm")
+        min_mm = float(raw[i + 1])
+        raw = raw[:i] + raw[i + 2:]
     if len(raw) < 3:
         print("用法: blender -b -P deform_extreme_probe.py -- <glb> <bone> <deg> [--json out]")
         raise SystemExit(2)
-    return raw[0], raw[1], float(raw[2]), json_out
+    return raw[0], raw[1], float(raw[2]), json_out, min_mm
 
 
 def main() -> int:
     import bpy
 
-    glb, bone_name, deg, json_out = _args()
+    glb, bone_name, deg, json_out, min_mm = _args()
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=glb)
     arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
@@ -72,11 +77,15 @@ def main() -> int:
     oe = body.evaluated_get(dg)
     me = oe.to_mesh()
     posed = [oe.matrix_world @ v.co for v in me.vertices]
-    ratios, seam = [], []
+    ratios, seam, short = [], [], 0
+    floor = max(1e-9, min_mm / 1000.0)
     for e in body.data.edges:
         a, b = e.vertices[0], e.vertices[1]
         r0 = (rest[a] - rest[b]).length
         if r0 < 1e-9:
+            continue
+        if r0 < floor:
+            short += 1
             continue
         r = (posed[a] - posed[b]).length / r0
         ratios.append(r)
@@ -96,6 +105,7 @@ def main() -> int:
            "n_gt5": sum(1 for r in ratios if r > 5),
            "n_gt10": sum(1 for r in ratios if r > 10),
            "n_lt03": sum(1 for r in ratios if r < 0.3),
+           "min_edge_mm": min_mm, "short_edges_skipped": short,
            "seam_edges": len(seam),
            "seam_max": round(max(seam), 2) if seam else 0,
            "vgroups": len(body.vertex_groups)}
