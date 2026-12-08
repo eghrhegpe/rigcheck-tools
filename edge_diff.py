@@ -121,6 +121,38 @@ def _compare_core(left_b, right_b, left_c, right_c, h: int, floor: int, fg_ref: 
     }
 
 
+
+
+def aggregate_views(detail: dict, shrink_warn: float = 0.01) -> dict:
+    """三视图聚合：back 主视角一票否决；front/right 双边互证；大面积/位移单票抬级。
+
+    - back FAIL → FAIL
+    - 非 back 单视图 FAIL：若 shrink>1% 或 shift>floor → WARN；否则记 flagged，等另一边
+    - front 与 right 同时 FAIL → WARN
+    - 其余 PASS（flagged 仍记录，便于人工看）
+    """
+    if not detail:
+        return {"verdict": None, "flagged_views": [], "reason": "no_baseline_views"}
+    back = detail.get("back")
+    if back and back["verdict"] == "FAIL":
+        return {"verdict": "FAIL", "flagged_views": ["back"], "reason": "back_veto"}
+    flagged, strong = [], []
+    for v in ("front", "right"):
+        m = detail.get(v)
+        if not m or m["verdict"] != "FAIL":
+            continue
+        flagged.append(v)
+        if m["shrink_area_frac"] > shrink_warn or m.get("shift_over_floor"):
+            strong.append(v)
+    if strong:
+        return {"verdict": "WARN", "flagged_views": flagged, "reason": "single_view_area_or_shift:" + ",".join(strong)}
+    if len(flagged) >= 2:
+        return {"verdict": "WARN", "flagged_views": flagged, "reason": "front_right_both_fail"}
+    if flagged and not back:
+        return {"verdict": "WARN", "flagged_views": flagged, "reason": "partial_views_no_back"}
+    return {"verdict": "PASS", "flagged_views": flagged, "reason": "ok"}
+
+
 def compare_dirs(baseline: Path, current: Path, view: str = "front", floor: int = FLOOR_PX) -> dict:
     b, _, _ = V.resolve_views(baseline)
     c, _, _ = V.resolve_views(current)

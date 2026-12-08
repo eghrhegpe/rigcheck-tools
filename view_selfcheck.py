@@ -243,10 +243,15 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
                                           names[view], int(ent.get("floor", 2)))
                     edge_detail[view] = m
             worst = max(edge_detail.values(), key=lambda x: (x["max_run_over_floor"], x["max_edge_dev_px"]), default=None)
+            agg = None
+            if edge_detail:
+                import edge_diff as _E2
+                agg = _E2.aggregate_views(edge_detail)
             msg = (f"profile corr {r:.3f} / 局部 {mx:.0f}px @row {imax}（record-only）")
             if worst:
                 msg += (f"；同帧边缘 max {worst['max_edge_dev_px']}px / 连续 {worst['max_run_over_floor']}行"
-                        f" / 收缩 {worst['shrink_area_frac']:.2%} / shift {worst['centroid_shift_px']}")
+                        f" / 收缩 {worst['shrink_area_frac']:.2%} / shift {worst['centroid_shift_px']}"
+                        f"；聚合 {agg['verdict']}（{agg['reason']}）")
             add("C2", "pass", msg,
                 corr=round(r, 4), profile_dev_max_px=int(mx), profile_dev_max_row=imax,
                 profile_dev_frac=round(mx / mw, 4),
@@ -257,7 +262,9 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
                 edge_max_run=(worst or {}).get("max_run_over_floor"),
                 edge_shrink_frac=(worst or {}).get("shrink_area_frac"),
                 edge_centroid_shift=(worst or {}).get("centroid_shift_px"),
-                edge_verdict=(worst or {}).get("verdict"),
+                edge_verdict=(agg or {}).get("verdict"),
+                edge_reason=(agg or {}).get("reason"),
+                edge_flagged_views=(agg or {}).get("flagged_views"),
                 edge_detail=edge_detail)
         else:
             add("C2", "untested", "front/back 有一侧空前景")

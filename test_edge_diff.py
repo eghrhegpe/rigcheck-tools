@@ -1,6 +1,6 @@
 """edge_diff 单测：横向/纵向平移、局部缩窄、单行尖峰。"""
 import numpy as np
-from edge_diff import compare_masks, row_edges
+from edge_diff import compare_masks, row_edges, aggregate_views
 
 
 def _rect(h=200, w=200, y0=50, y1=150, x0=60, x1=140):
@@ -55,10 +55,24 @@ def test_single_row_spike_does_not_fail():
     assert m["verdict"] == "PASS"
 
 
+def _v(verdict, shrink=0.0, shift=False):
+    return {"verdict": verdict, "shrink_area_frac": shrink, "shift_over_floor": shift}
+
+
+def test_aggregate_rules():
+    assert aggregate_views({"back": _v("FAIL")})["verdict"] == "FAIL"
+    assert aggregate_views({"back": _v("PASS"), "front": _v("FAIL"), "right": _v("PASS")})["verdict"] == "PASS"
+    assert aggregate_views({"back": _v("PASS"), "front": _v("FAIL"), "right": _v("FAIL")})["verdict"] == "WARN"
+    assert aggregate_views({"back": _v("PASS"), "front": _v("FAIL", shrink=0.02)})["verdict"] == "WARN"
+    assert aggregate_views({"back": _v("PASS"), "front": _v("FAIL", shift=True)})["verdict"] == "WARN"
+    assert aggregate_views({"front": _v("FAIL")})["verdict"] == "WARN"
+
+
 if __name__ == "__main__":
     test_row_edges()
     test_horizontal_shift_fails()
     test_vertical_shift_fails()
     test_local_narrowing_fails()
     test_single_row_spike_does_not_fail()
-    print("test_edge_diff 5/5 ok")
+    test_aggregate_rules()
+    print("test_edge_diff 6/6 ok")

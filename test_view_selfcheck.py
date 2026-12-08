@@ -311,7 +311,7 @@ def main():
     _ms = np.zeros_like(m); _ms[:, 5:] = m[:, :-5]
     _sh = V.check({"front": _ms, "back": m}, baseline_edges={"front": _ent})
     _c2h = [c for c in _sh["checks"] if c["id"] == "C2"][0]
-    ok("C2 边缘横移 5px → edge FAIL 记录", _c2h["values"]["edge_max_px"] == 5 and _c2h["values"]["edge_verdict"] == "FAIL",
+    ok("C2 边缘横移 5px → WARN 记录（缺 back，单视图不直接红）", _c2h["values"]["edge_max_px"] == 5 and _c2h["values"]["edge_verdict"] == "WARN",
        str(_c2h["values"]))
     ok("C2 边缘横移仍 pass（record-only）", _c2h["level"] == "pass", _c2h["level"])
 

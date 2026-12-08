@@ -15,6 +15,13 @@ def test_stable_hash_ignores_float_jitter():
     assert a == b
 
 
+def test_env_from_sidecar():
+    side = {"pose_hash": "abc", "engine": "EEVEE", "resolution": [1024, 1024],
+            "seed": 0, "blender_version": "5.2.5-alpha"}
+    assert B.env_from_sidecar(side) == B.env_hash("EEVEE", 1024, 1024, 0, "abc", "5.2")
+    assert B.major_blender("5.2.5-alpha") == "5.2"
+
+
 def test_env_hash_deterministic():
     assert B.env_hash("EEVEE", 1024, 1024, 1, "abc") == B.env_hash("EEVEE", 1024, 1024, 1, "abc")
     assert B.env_hash("EEVEE", 2048, 1024, 1, "abc") != B.env_hash("EEVEE", 1024, 1024, 1, "abc")
@@ -52,7 +59,8 @@ def test_duplicate_requires_force():
 
 if __name__ == "__main__":
     test_stable_hash_ignores_float_jitter()
+    test_env_from_sidecar()
     test_env_hash_deterministic()
     test_record_and_get()
     test_duplicate_requires_force()
-    print("test_baseline_store 4/4 ok")
+    print("test_baseline_store 5/5 ok")

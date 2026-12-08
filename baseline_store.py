@@ -60,6 +60,22 @@ def env_hash(engine: str, width: int, height: int, seed: int, pose: str,
     return stable_hash(payload)
 
 
+def major_blender(version: str) -> str:
+    import re
+    m = re.match(r"(\d+\.\d+)", version or "")
+    return m.group(1) if m else (version or "")
+
+
+def env_from_sidecar(side: dict) -> str:
+    """pose_sidecar.json → env_hash；pose 为空直接拒绝，不猜。"""
+    if not side.get("pose_hash"):
+        raise SystemExit("pose_sidecar 缺 pose_hash，拒绝推导 env_hash")
+    res = side.get("resolution") or [0, 0]
+    return env_hash(side.get("engine") or "", int(res[0]), int(res[1]),
+                    int(side.get("seed") or 0), side["pose_hash"],
+                    major_blender(side.get("blender_version") or ""))
+
+
 def empty_store() -> dict:
     return {"version": 1, "assets": {}}
 

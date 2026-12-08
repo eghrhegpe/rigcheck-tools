@@ -197,6 +197,7 @@ def main():
         json.dump(facing_side, f, ensure_ascii=False, indent=2)
 
     tags = []
+    cams = {}
     for tag, direction in (("front", front_dir), ("side", side_dir), ("back", back_dir)):
         loc = Vector(ctr) + Vector(direction) * dist
         cam_data.ortho_scale = ortho_for(direction)
@@ -211,6 +212,7 @@ def main():
             side = side.normalized() if side.length > 1e-6 else Vector((1.0, 0.0, 0.0))
             d = (d * 0.75 + side * 0.45 + Vector((0.0, 0.0, 0.45))).normalized()
             cel_sun.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
+        cams[tag] = [round(float(x), 6) for row in cam.matrix_world for x in row]
         path = os.path.join(a.outdir, f"{stem}_{tag}.png")
         scene.render.filepath = path
         bpy.ops.render.render(write_still=True)
@@ -261,6 +263,33 @@ def main():
                     extra={"grid": True, "mode": "cel" if a.cel else ("fast" if a.fast else "eevee")})
         except Exception as e:
             print("STAMP_ERROR %s" % e)
+    # pose / 相机 sidecar：环境指纹由 run.py 推导，渲染参数与姿势不再靠手传
+    try:
+        import pose_hash as ph
+        pose_info = ph.pose_hash()
+    except Exception as e:
+        pose_info = {"pose_hash": None, "error": str(e)}
+    seed = 0
+    try:
+        seed = int(getattr(scene, "cycles").seed)
+    except Exception:
+        pass
+    sidecar = {
+        "pose_hash": pose_info.get("pose_hash"),
+        "pose_error": pose_info.get("error"),
+        "blender_version": bpy.app.version_string,
+        "engine": scene.render.engine,
+        "resolution": [int(scene.render.resolution_x), int(scene.render.resolution_y)],
+        "seed": seed,
+        "frame": int(scene.frame_current),
+        "film_transparent": bool(scene.render.film_transparent),
+        "cams": cams,
+        "source": (a.blend or a.glb or a.obj),
+    }
+    side_path = os.path.join(a.outdir, "pose_sidecar.json")
+    with open(side_path, "w", encoding="utf-8") as f:
+        json.dump(sidecar, f, ensure_ascii=False, indent=1)
+    print("POSE_SIDECAR " + side_path)
     print(f"SHOTS_DONE {a.outdir}")
     return 0
 

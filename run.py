@@ -1431,10 +1431,26 @@ def cmd_shots(a) -> int:
         import view_selfcheck as VS
         baseline_edges = None
         bs = getattr(a, "baseline_store", None)
-        if bs:
-            if not getattr(a, "env_hash", None):
-                _die("--baseline-store 需要同时给 --env-hash（避免姿势/分辨率错配）")
+        side_path = outdir / "pose_sidecar.json"
+        if not side_path.exists():
+            print("SIDECAR_MISS 缺 pose_sidecar.json（渲染脚本未落姿势/相机指纹）")
+            if bs:
+                _die("--baseline-store 需要 pose_sidecar.json；拒绝猜 env_hash")
+        else:
+            side = json.loads(side_path.read_text(encoding="utf-8"))
+            if not side.get("pose_hash"):
+                print("SIDECAR_BAD pose_hash 空：%s" % side.get("pose_error"))
+                if bs:
+                    _die("pose_hash 为空，拒绝登记/比对基线")
             import baseline_store as _B
+            env = _B.env_from_sidecar(side)
+            ver = _B.major_blender(side.get("blender_version") or "")
+            if getattr(a, "env_hash", None) and a.env_hash != env:
+                _die(f"--env-hash 与 sidecar 推导不一致：手传 {a.env_hash} / 推导 {env}")
+            a.env_hash = env
+            print(f"ENV_HASH {env} pose={side['pose_hash']} res={side['resolution']} "
+                  f"engine={side.get('engine')} blender={ver}")
+        if bs:
             asset = getattr(a, "asset_id", None) or outdir.name
             doc = _B.load_store(bs)
             baseline_edges = {v: _B.get_entry(doc, asset, v, a.env_hash)
