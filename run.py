@@ -1726,6 +1726,16 @@ def cmd_shots(a) -> int:
                            vrt=rep.get("vrt_report_path"))
             _SM.write(outdir / "shot_manifest.json", sm)
             print("SHOT_MANIFEST → %s" % (outdir / "shot_manifest.json"))
+            # contact 已消费 selfcheck.views；这里做写入时硬断言，audit 只留兜底。
+            ci_path = outdir / "contact_index.json"
+            if ci_path.exists():
+                ci = json.loads(ci_path.read_text(encoding="utf-8"))
+                for v, info in ((ci.get("info") or {}).get("views") or {}).items():
+                    ev = (sm.get("view_evidence") or {}).get(v) or {}
+                    for k in ("bbox", "fg_frac", "ncomp"):
+                        if k in info and ev.get(k) is not None and info[k] != ev[k]:
+                            print(f"CONTACT_EVIDENCE_MISMATCH {v}.{k}: {info[k]!r} != {ev[k]!r}")
+                            gate_rc = 2
         except Exception as e:
             print(f"SHOT_MANIFEST_ERROR {e}")
         print("SELFCHECK → %s" % (outdir / "selfcheck.json"))
