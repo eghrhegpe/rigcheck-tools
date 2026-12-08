@@ -38,6 +38,7 @@ import argparse
 import hashlib
 import json
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -66,7 +67,7 @@ C4_HAIR_ZONE = 0.25   # 远端块起点落在主体顶部 25% 内 → 发型/发
 C4_HAIR_MAX_FRAC = 0.05 # C4：远端块 ≤ 主体 1% 才算「碎屑」；更大的报 warn（真分离件，如鞋/后摆）
 BODY_MIN_FRAC = 0.60  # C4：主体块 < 60% 前景 = 被拆开（断体/半身漏渲），硬判红        # 每通道 4bit → 16^3 桶
 _ORTHO = ("front", "back", "left", "right")
-from view_contract import normalize_view as _normalize_view
+from view_contract import normalize_view as _normalize_view, order as _view_order
 
 
 from metrics import (  # noqa: F401  （本文件内部与外部 V.* 调用都走这里）
@@ -437,6 +438,9 @@ def judge(paths: dict, bg_tol: int = 12, palette_min: float = PALETTE_WARN,
                                c6_gate=c6_gate, baseline_edges=baseline_edges,
                                c3_views=c3_masks or None, c1_views=c1_masks), amb or {}, notes)
     rep["images"] = _images_sha16(paths)
+    rep["asset"] = Path(next(iter(paths.values()))).parent.name
+    rep["view_order"] = _view_order(paths.keys())
+    rep["generated"] = datetime.now().isoformat(timespec="seconds")
     rep["schema"] = SELFCHECK_SCHEMA
     rep["status"] = "incomplete" if rep["n_untested"] else "complete"
     rep["digest"] = digest_of(rep["checks"])

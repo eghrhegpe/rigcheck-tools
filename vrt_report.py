@@ -73,7 +73,7 @@ def make_evidence_panel(current: Path, out: Path, view: str, boxes: list, title:
     meta = {"view": view, "title": title, "boxes": boxes[:3], "panel": str(path),
             "current": str(current)}
     (out / f"{view}_evidence.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2))
-    _write_vrt_index(out)
+    _write_vrt_index(out, asset=current.name)
     return meta
 
 
@@ -147,7 +147,10 @@ def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evide
     idx = out / "contact_index.json"
     verdict = "FAIL" if any(c.get("level") == "fail" for c in checks or []) else (
         "WARN" if any(c.get("level") == "warn" for c in checks or []) else "PASS")
-    idx.write_text(json.dumps({"title": title, "verdict": verdict,
+    idx.write_text(json.dumps({"schema": "contact_index/v1",
+                               "generated": datetime.now().isoformat(timespec="seconds"),
+                               "asset": shots.name,
+                               "title": title, "verdict": verdict,
                                "columns": [f"c{i}" for i in range(cols)],
                                "rows": rows, "info": info}, ensure_ascii=False, indent=2))
     panel = out / "contact_sheet.png"
@@ -189,7 +192,10 @@ def make_family_sheet(family: str, members: list, out: Path) -> Path:
                        "WARN" if any(v["verdict"] == "WARN" for v in variants) else "PASS")
     out.mkdir(parents=True, exist_ok=True)
     idx = out / "contact_index.json"
-    idx.write_text(json.dumps({"title": f"family {family}", "verdict": info["verdict"],
+    idx.write_text(json.dumps({"schema": "contact_index/v1",
+                               "generated": datetime.now().isoformat(timespec="seconds"),
+                               "asset": family,
+                               "title": f"family {family}", "verdict": info["verdict"],
                                "columns": ["c0", "c1", "c2"], "rows": rows, "info": info},
                               ensure_ascii=False, indent=2))
     page_size = 6
@@ -205,15 +211,20 @@ def make_family_sheet(family: str, members: list, out: Path) -> Path:
                              "total": len(rows), "members": variants[start:end],
                              "next": os.path.basename(str(pages[pi + 1])) if pi + 1 < page_count else ""}
         page_idx = out / f"contact_index_p{pi + 1}.json"
-        page_idx.write_text(json.dumps({"title": f"family {family}", "verdict": info["verdict"],
+        page_idx.write_text(json.dumps({"schema": "contact_index/v1",
+                                        "generated": datetime.now().isoformat(timespec="seconds"),
+                                        "asset": family,
+                                        "title": f"family {family}", "verdict": info["verdict"],
                                         "columns": ["c0", "c1", "c2"], "rows": chunk,
                                         "info": page_info}, ensure_ascii=False, indent=2))
         CS.main(["--index", str(page_idx), "--out", str(pages[pi]), "--cols", "3",
                  "--tile-w", "360", "--title", f"family {family}",
                  "--max-rows", "0", "--info-w", "430"])
-    (out / "family.json").write_text(json.dumps({"family": family, "members": variants,
-                                                 "pages": [str(p) for p in pages]},
-                                                ensure_ascii=False, indent=2))
+    (out / "family.json").write_text(json.dumps({
+        "schema": "family/v1", "generated": datetime.now().isoformat(timespec="seconds"),
+        "family": family, "view_order": ["front", "right", "back"],
+        "members": variants, "pages": [str(p) for p in pages]},
+        ensure_ascii=False, indent=2))
     return pages
 
 
@@ -241,7 +252,7 @@ def make_palette_panel(shots: Path, out: Path, checks: list) -> Path:
     return path
 
 
-def _write_vrt_index(out: Path) -> Path:
+def _write_vrt_index(out: Path, asset: str | None = None) -> Path:
     """把同目录的 per-view metrics / panel / zoom 收成一份可消费的索引。"""
     order = {"front": 0, "right": 1, "back": 2, "left": 3}
     entries = []
@@ -267,8 +278,9 @@ def _write_vrt_index(out: Path) -> Path:
         evidence.append({"view": e.get("view"), "panel": e.get("panel"),
                          "title": e.get("title"), "boxes": e.get("boxes"),
                          "current": e.get("current"), "evidence_json": str(ep)})
-    doc = {"schema": 1, "generated": datetime.now().isoformat(timespec="seconds"),
-           "views": [e["view"] for e in entries], "entries": entries,
+    ordered = [e["view"] for e in entries]
+    doc = {"schema": 1, "asset": asset, "generated": datetime.now().isoformat(timespec="seconds"),
+           "views": ordered, "view_order": ordered, "entries": entries,
            "evidence": evidence}
     ip = out / "vrt_index.json"
     ip.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -365,7 +377,7 @@ def make_panel(baseline: Path, current: Path, out: Path, view: str = "front") ->
     legacy = out / "metrics.json"
     if not legacy.exists():
         legacy.write_text(json.dumps(metrics, ensure_ascii=False, indent=2), encoding="utf-8")
-    metrics["vrt_index"] = str(_write_vrt_index(out))
+    metrics["vrt_index"] = str(_write_vrt_index(out, asset=current.name))
     return metrics
 
 

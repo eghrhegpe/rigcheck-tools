@@ -56,8 +56,10 @@ def test_family_sheet_one_row_per_variant():
         assert Image.open(pages[0]).size == (1570, 1322)
         idx = json.loads((Path(td) / "contact_index.json").read_text())
         assert len(idx["rows"]) == 3
+        assert idx["schema"] == "contact_index/v1" and idx["asset"] == "bound_c1"
         meta = json.loads((Path(td) / "family.json").read_text())
         assert [m["name"] for m in meta["members"]] == [m.name for m in members]
+        assert meta["schema"] == "family/v1" and meta["view_order"] == ["front", "right", "back"]
 
 
 def test_family_sheet_paginates_long_family():
@@ -85,6 +87,8 @@ def test_vrt_index_keeps_each_view():
             make_panel(base, base, Path(td), v)
         idx = json.loads((Path(td) / "vrt_index.json").read_text())
         assert idx["views"] == ["front", "right", "back"]
+        assert idx["asset"] == "pose_std_base"
+        assert idx["view_order"] == ["front", "right", "back"]
         assert all((Path(td) / f"metrics_{v}.json").exists() for v in ("front", "right", "back"))
 
 

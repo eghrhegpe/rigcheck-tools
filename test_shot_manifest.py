@@ -18,6 +18,9 @@ def test_order_and_verified():
         assert doc["view_order"] == ["front", "left", "right", "back"]
         assert doc["status"] == "verified"
         assert doc["legacy"] is False
+        assert doc["evidence_schema"] == "view_evidence/v1"
+        assert doc["view_evidence"]["front"]["path"].endswith("asset_front.png")
+        assert doc["view_evidence"]["front"]["size"] == [8, 8]
 
 
 def test_partial_and_legacy():
@@ -28,6 +31,25 @@ def test_partial_and_legacy():
         assert doc["views"] == {"front": str(d / "b_front.png")}
 
 
+def test_view_evidence_carries_checks_and_vrt():
+    import json
+    with tempfile.TemporaryDirectory() as td:
+        d = Path(td) / "c"; d.mkdir(); _png(d / "c_front.png")
+        (d / "vrt").mkdir()
+        (d / "vrt" / "vrt_index.json").write_text(json.dumps({
+            "entries": [{"view": "front", "verdict": "FAIL", "metrics": "m.json"}]}), encoding="utf-8")
+        sc = {"verdict": "PASS", "checks": [{"id": "C0", "level": "pass"}],
+              "views": {"front": {"size": [8, 8], "bbox": [0, 0, 8, 8],
+                                  "fg_px": 32, "fg_frac": 0.5, "ncomp": 1}}}
+        doc = SM.build(d, "c", 8, sc, {}, vrt=d / "vrt")
+        ve = doc["view_evidence"]["front"]
+        assert doc["vrt_index"].endswith("vrt_index.json")
+        assert ve["checks"] == {"C0": "pass"} and ve["fg_px"] == 32
+        assert ve["vrt"]["verdict"] == "FAIL"
+        assert doc["check_verdict"] == "PASS" and doc["qa_verdict"] is None
+
+
 if __name__ == "__main__":
     test_order_and_verified(); test_partial_and_legacy()
-    print("test_shot_manifest 2/2 ok")
+    test_view_evidence_carries_checks_and_vrt()
+    print("test_shot_manifest 3/3 ok")
