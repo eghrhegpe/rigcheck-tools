@@ -71,5 +71,21 @@ class SingleCamera(unittest.TestCase):
         self.assertEqual(bad, [], "这些文件自建相机，应改调 render_common.create_ortho_cam：%s" % bad)
 
 
+class SpecCoverage(unittest.TestCase):
+    """spec 集合必须覆盖正交四向：否则「旧四视图链退役」时会出现无人接管的视角。"""
+
+    def test_ortho_four_covered(self):
+        views = set()
+        for sp in S.specs():
+            views |= set(sp.get("views") or [])
+        missing = sorted({"front", "left", "right", "back"} - views)
+        self.assertEqual(missing, [], "spec 里缺这些视角，退役旧链会断：%s" % missing)
+
+    def test_spec_budget_and_size(self):
+        for sp in S.specs():
+            self.assertIn(sp.get("shading", "gray"), ("gray", "material"), sp.get("name"))
+            self.assertLessEqual(int(sp.get("size") or 512), 1024, sp.get("name"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
