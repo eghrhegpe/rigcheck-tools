@@ -33,6 +33,7 @@ from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import facing as facing_mod          # noqa: E402
 from rigcheck_util import argv_after_ddash  # noqa: E402
+import render_common as RC  # noqa: E402  出图出口（透明背景自动跳过守门，docs/1164 §8）
 
 
 def main():
@@ -242,8 +243,7 @@ def main():
         sh.show_object_outline = False
         sh.show_cavity = False
         sh.show_shadows = False
-    scene.render.filepath = os.path.abspath(out)
-    bpy.ops.render.render(write_still=True)
+    RC.render_to(scene, os.path.abspath(out))   # film_transparent → 守门自动跳过，只统一出口
 
     # 自检：alpha 覆盖率（非 0 像素占比）
     img = bpy.data.images.load(os.path.abspath(out), check_existing=False)

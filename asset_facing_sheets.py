@@ -5,6 +5,8 @@ from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from riglib import pick_biggest_mesh  # noqa: E402  （主网格挑选唯一实现）
+import render_common as RC  # noqa: E402  出图出口/守门（docs/1164）
+from shotlib import frame_span  # noqa: E402  取景尺寸唯一实现（docs/1165）
 
 ROOT = sys.argv[sys.argv.index("--") + 1:][0]
 JOBS = [
@@ -39,12 +41,20 @@ for tag, rel in JOBS:
     co = np.empty(len(mesh.data.vertices) * 3)
     mesh.data.vertices.foreach_get("co", co)
     co = co.reshape(-1, 3)
+    # glTF 导入会带旋转/缩放，局部 co 直接当世界用会整体错位（2026-12-08 守门抓到外接框 0..108/420）
+    mw = np.array(mesh.matrix_world)
+    co = co @ mw[:3, :3].T + mw[:3, 3]
     zmin, zmax = float(co[:, 2].min()), float(co[:, 2].max())
-    center = co[(co[:, 2] > zmin + 0.6 * (zmax - zmin))].mean(axis=0)
+    dx = float(co[:, 0].max() - co[:, 0].min())
+    dy = float(co[:, 1].max() - co[:, 1].min())
+    # 相机对准整件 bbox 中心（原来用头部均值，画幅却按全身取——主体被挤到左上角，
+    # 2026-12-08 接守门时被 assert_framed 抓到：x 0..103 / 420、y 0..137 / 420 触 left/top）
+    center = (co.min(axis=0) + co.max(axis=0)) / 2.0
 
     cam_data = bpy.data.cameras.new("C")
     cam_data.type = "ORTHO"
-    cam_data.ortho_scale = (zmax - zmin) * 1.05
+    # 取景尺寸委托 frame_span（1165）：方形 420×420，aspect=1.0；宽件不再被按身高裁掉
+    cam_data.ortho_scale = frame_span(max(dx, dy), zmax - zmin, 1.0, mult=1.05)
     cam = bpy.data.objects.new("C", cam_data)
     scene.collection.objects.link(cam)
     scene.camera = cam
@@ -52,16 +62,23 @@ for tag, rel in JOBS:
                     ("plusY", (0, 1, 0)), ("minusY", (0, -1, 0))):
         cam.location = Vector(center) + Vector(d) * 4.0
         cam.rotation_euler = (-Vector(d)).to_track_quat("-Z", "Y").to_euler()
-        scene.render.filepath = os.path.join(OUT, "%s_%s.png" % (tag, vtag))
-        bpy.ops.render.render(write_still=True)
+        RC.render_to(scene, os.path.join(OUT, "%s_%s.png" % (tag, vtag)))   # 出图守门
     print("RENDERED", tag)
 
-# 拼四联图
-from PIL import Image
+# 拼四联图 —— Blender 内没有 PIL（2026-12-08 实测：本段此前一直静默失败，只出 4 张单图）
+from shot_util import read_png  # noqa: E402  读 PNG 唯一实现（走 bpy）
 for tag, _ in JOBS:
-    sheet = Image.new("RGB", (RES * 2, RES * 2), (255, 255, 255))
-    for i, vtag in enumerate(("plusX", "minusX", "plusY", "minusY")):
-        im = Image.open(os.path.join(OUT, "%s_%s.png" % (tag, vtag))).convert("RGB")
-        sheet.paste(im, ((i % 2) * RES, (i // 2) * RES))
-    sheet.save(os.path.join(OUT, "sheet_%s.png" % tag))
+    tiles = [read_png(os.path.join(OUT, "%s_%s.png" % (tag, v))) for v in
+             ("plusX", "minusX", "plusY", "minusY")]
+    top = np.concatenate([tiles[0], tiles[1]], axis=1)
+    bot = np.concatenate([tiles[2], tiles[3]], axis=1)
+    sheet = np.concatenate([top, bot], axis=0)          # 自上而下（read_png 已翻转）
+    h, w = sheet.shape[:2]
+    out_path = os.path.join(OUT, "sheet_%s.png" % tag)
+    img = bpy.data.images.new("sheet_%s" % tag, width=w, height=h, alpha=True)
+    img.pixels.foreach_set(sheet[::-1].astype(np.float32).ravel())   # bpy 自下而上
+    img.filepath_raw = out_path
+    img.file_format = "PNG"
+    img.save()
+    bpy.data.images.remove(img)
     print("SHEET", tag)
