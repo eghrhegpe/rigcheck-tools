@@ -32,7 +32,9 @@ def _parse(argv):
             d[f[2:]] = argv[argv.index(f) + 1]
     for req in ("obj", "fbx", "out"):
         if req not in d:
-            raise SystemExit("[joints_from_skeleton] 缺 --%s" % req)
+            # rc=2 才是硬失败（SystemExit(字符串) 会退成 1 假绿，fbx_to_obj 同注）
+            print("[joints_from_skeleton] 缺 --%s" % req, file=sys.stderr)
+            raise SystemExit(2)
     return d
 
 
@@ -41,7 +43,8 @@ def fbx_bones(path):
     bpy.ops.import_scene.fbx(filepath=path)
     arm = next((o for o in bpy.context.scene.objects if o.type == "ARMATURE"), None)
     if arm is None:
-        raise SystemExit("[joints_from_skeleton] FBX 无骨架: %s" % path)
+        print("[joints_from_skeleton] FBX 无骨架: %s" % path, file=sys.stderr)
+        raise SystemExit(2)
     mw = arm.matrix_world
     return {b.name: {"head": tuple(mw @ b.head_local), "tail": tuple(mw @ b.tail_local)}
             for b in arm.data.bones}
@@ -74,6 +77,19 @@ def obj_stageA(path):
     return m, pre, post, min(zs), max(zs)
 
 
+def mesh_closest(mesh, stageA):
+    """每关节到网格表面的最近距离（mm）。resid 测不到「OBJ 与骨架不同帧/尺度」，
+    这一项才是跨件真正的防线——docs/1100 §三。"""
+    mw_inv = mesh.matrix_world.inverted()
+    diag = {}
+    for k, v in stageA.items():
+        p = Vector(v)
+        hit, loc, nor, idx = mesh.closest_point_on_mesh(mw_inv @ p)
+        dd = ((mesh.matrix_world @ loc) - p).length * 1000 if hit else -1.0
+        diag[k] = {"stageA": [round(float(c), 4) for c in v], "closest_mm": round(dd, 2)}
+    return diag
+
+
 def main(argv=None):
     import numpy as np
     import joints_from_skeleton_core as core
@@ -103,14 +119,17 @@ def main(argv=None):
     if miss:
         print("[joints_from_skeleton] WARN 缺关节: %s" % miss)
 
+    diag = mesh_closest(mesh, stageA)
+    dd = sorted(v["closest_mm"] for v in diag.values())
+    med = dd[len(dd) // 2]
+    mx = dd[-1]
+    print("[joints_from_skeleton] closest_mm 中位=%.1f 最大=%.1f（%s）"
+          % (med, mx, max(diag, key=lambda k: diag[k]["closest_mm"])))
+    if mx > 150.0:
+        print("[joints_from_skeleton] WARN 关节离网格最远 %.0fmm——OBJ 与骨架很可能不同帧/不同变体"
+              % mx, file=sys.stderr)
+
     if a.get("diag"):
-        mw_inv = mesh.matrix_world.inverted()
-        diag = {}
-        for k, v in stageA.items():
-            p = Vector(v)
-            hit, loc, nor, idx = mesh.closest_point_on_mesh(mw_inv @ p)
-            dd = ((mesh.matrix_world @ loc) - p).length * 1000 if hit else -1.0
-            diag[k] = {"stageA": [round(float(c), 4) for c in v], "closest_mm": round(dd, 2)}
         with open(a["diag"], "w", encoding="utf-8") as f:
             json.dump(diag, f, indent=2, ensure_ascii=False)
         print("[diag] %s" % a["diag"])

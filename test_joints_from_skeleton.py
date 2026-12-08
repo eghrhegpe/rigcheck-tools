@@ -110,7 +110,76 @@ check("finalize 后 17 关节齐 + 无缺", core.check_complete(joints) == [], s
 # 键名沿用 canonical 侧（不额外换名）：left_* 仍在 left_*
 check("left/right 键不被交换", "left_shoulder" in joints and "right_shoulder" in joints)
 
+# ── 4. to_stageA：套刚体变换的约定（post ≈ pre @ R.T + t，与 kabsch 同一方向）──
+R4 = np.array([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])  # Rz(90)
+t4 = np.array([1.0, 2.0, 3.0])
+sa4 = core.to_stageA({"pelvis": np.array([1.0, 0.0, 0.5])}, R4, t4)
+check("to_stageA 用 R@v+t（转置写错即红）",
+      np.allclose(sa4["pelvis"], R4 @ np.array([1.0, 0.0, 0.5]) + t4),
+      str(sa4["pelvis"].tolist()))
+
+# kabsch ↔ to_stageA 闭环：同一 R0/t0 生成 post，再拟合回去套点，落点必须等于直接变换
+ax = np.radians(25.0)
+R0z = np.array([[np.cos(ax), -np.sin(ax), 0], [np.sin(ax), np.cos(ax), 0], [0, 0, 1]])
+ay = np.radians(40.0)
+R0y = np.array([[np.cos(ay), 0, np.sin(ay)], [0, 1, 0], [-np.sin(ay), 0, np.cos(ay)]])
+R0 = R0z @ R0y
+Q0 = P @ R0.T + ttrue
+Rf, tf = core.kabsch(P, Q0)
+for v in ([0.1, 0.2, 0.7], [-0.3, 0.0, 0.0]):
+    va = np.asarray(v)
+    check("kabsch→to_stageA 闭环 v=%s" % v,
+          np.allclose(core.to_stageA({"j": va}, Rf, tf)["j"], va @ R0.T + ttrue, atol=1e-9))
+
+# ── 5. check_complete 有判别力：缺哪个报哪个 ──────────────────────────
+check("REQUIRED 恰 17 键", len(core.REQUIRED) == 17, str(len(core.REQUIRED)))
+broken = dict(joints)
+del broken["left_ankle"]
+check("缺 left_ankle 精确报出", core.check_complete(broken) == ["left_ankle"],
+      str(core.check_complete(broken)))
+check("齐全时返回空", core.check_complete(joints) == [])
+
+# ── 6. 别名回退：每族至少钉一条 + Spine02 走 tail 的特殊分支 ──────────
+def _swap(bd, old, new):
+    out = dict(bd)
+    out[new] = out.pop(old)
+    return out
+
+for old, new, key in (("L_Forearm", "L_Lowerarm", "left_elbow"),
+                      ("L_Forearm", "L_Elbow", "left_elbow"),
+                      ("L_Thigh", "L_Upperleg", "left_thigh"),
+                      ("L_Calf", "L_Shin", "left_knee"),
+                      ("L_Foot", "L_Ankle", "left_ankle")):
+    ba = _swap(bones, old, new)
+    got = core.build_raw(ba)
+    check("别名 %s→%s" % (old, new), np.allclose(got[key], ba[new]["head"]), str(got[key]))
+
+# R_Hand→R_Wrist 那条其实测的是右腕，补回正确断言
+ba = _swap(bones, "R_Hand", "R_Wrist")
+check("别名 R_Hand→R_Wrist 落 right_wrist",
+      np.allclose(core.build_raw(ba)["right_wrist"], ba["R_Wrist"]["head"]))
+
+# 无 Neck 系列时退到 Spine02，取 tail（唯一走 tail 的候选分支）
+bs = {k: v for k, v in bones.items() if k != "NeckTwist01"}
+bs["Spine02"] = bone("Spine02", (0, 0, 0.70), (0, 0, 0.75))
+check("neck 回退 Spine02.tail", np.allclose(core.build_raw(bs)["neck"], (0, 0, 0.75)))
+
+# Pelvis 缺失时回退 Hip
+bh = {("Hip" if k == "Pelvis" else k): v for k, v in bones.items()}
+check("pelvis 回退 Hip", np.allclose(core.build_raw(bh)["pelvis"], (0, 0, 0.50)))
+
+# Tripo 真骨架同时有 Hip 与 Pelvis——候选顺序即优先级，Pelvis 必须压过 Hip
+bb = dict(bones)
+bb["Hip"] = bone("Hip", (0, 0, 0.52), (0, 0, 0.53))
+check("Pelvis 与 Hip 并存时优先 Pelvis",
+      np.allclose(core.build_raw(bb)["pelvis"], (0, 0, 0.50)))
+
 print("[test_joints_from_skeleton] %d ok, %d bad" % (OK, len(BAD)))
 for n, d in BAD:
     print("  FAIL", n, d)
+# 计数下限钉住「至少跑了这么多项」——删 check 行不会静默变绿
+_MIN = 34
+if OK + len(BAD) < _MIN:
+    print("  FAIL 断言总数 %d < %d（有测试没跑到）" % (OK + len(BAD), _MIN))
+    BAD.append(("count-floor", ""))
 sys.exit(1 if BAD else 0)

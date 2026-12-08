@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """joints_from_skeleton_core.py — `joints_from_skeleton` 的纯逻辑（无 bpy，单测钉住）
 
-为什么单独拆：`joints_from_skeleton.py` 一进来就 import bpy，系统 python 导不进去，
+为什么单独拆：`joints_from_skeleton.py` 顶层依赖 bpy（Blender 脚本），系统 python 导不进去，
 骨名映射 / Kabsch 刚体拟合 / 坐标收尾就没法用测试钉死。这里只放与 bpy 无关的纯函数。
 
 约定（与 smart_metarig 对齐，docs/1100）：
