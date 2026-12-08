@@ -47,8 +47,8 @@ def coherence(tex: np.ndarray) -> float:
     return float((l1 - l2) / (l1 + l2)) if (l1 + l2) > 0 else 0.0
 
 
-def uv_islands(verts, faces, uv) -> int:
-    """UV 连通域数：跨"非缝边"的两面连通（与 seam_index 同口径的补集）。"""
+def island_labels(verts, faces, uv) -> tuple[np.ndarray, int]:
+    """每面所属 UV 连通域标签（跨"非缝边"连通，与 seam_index 同口径的补集）。"""
     F = np.asarray(faces, dtype=np.int64)
     UV = np.asarray(uv, dtype=np.float64)
     V = np.asarray(verts, dtype=np.float64)
@@ -83,8 +83,33 @@ def uv_islands(verts, faces, uv) -> int:
     import scipy.sparse as sp
     from scipy.sparse.csgraph import connected_components
     adj = sp.coo_matrix((np.ones(len(fa)), (fa, fb)), shape=(len(F), len(F)))
-    n, _ = connected_components(adj, directed=False)
-    return int(n)
+    n, lab = connected_components(adj, directed=False)
+    return lab, int(n)
+
+
+def uv_islands(verts, faces, uv) -> int:
+    return island_labels(verts, faces, uv)[1]
+
+
+def shrink_islands(verts, faces, uv, frac: float = 0.3, scale: float = 0.1, seed: int = 1) -> np.ndarray:
+    """受控扰动：随机 `frac` 比例的 UV 岛，绕自身重心缩到 `scale` 倍（模拟重打包把岛压成细条）。
+
+    这是 §十三 的标定手段：spread 对"岛被压多少"的响应是 1/s² 量级，用它给真资产的读数
+    反推畸变幅度（不是给资产做闸）。
+    """
+    F = np.asarray(faces, dtype=np.int64)
+    UV = np.asarray(uv, dtype=np.float64).copy()
+    lab, n = island_labels(verts, F, UV)
+    rng = np.random.default_rng(seed)
+    pick = rng.choice(n, max(1, int(frac * n)), replace=False)
+    for i in pick:
+        m = lab == i
+        if not m.any():
+            continue
+        ids = np.unique(F[m])
+        c = UV[ids].mean(0)
+        UV[ids] = (UV[ids] - c) * scale + c
+    return UV
 
 
 def density_spread(verts, faces, uv) -> float:
