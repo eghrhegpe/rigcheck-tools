@@ -195,7 +195,7 @@ def main() -> int:
     asset = a.asset or Path(a.shots).name
     views = [x.strip() for x in a.views.split(",") if x.strip()]
     res = record_views(a.store, asset, Path(a.shots), a.env_hash, a.pose_hash,
-                       a.approved_by, views, a.floor, a.force)
+                       a.approved_by, views, a.floor, a.force, note=a.note)
     print(json.dumps(res, ensure_ascii=False))
     return 0
 

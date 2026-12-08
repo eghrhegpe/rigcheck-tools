@@ -83,13 +83,13 @@ def test_vrt_index_keeps_each_view():
     import tempfile
     base = paths.fixture_root("pose_std_base")
     with tempfile.TemporaryDirectory() as td:
-        for v in ("front", "right", "back"):
+        for v in ("front", "left", "right", "back"):
             make_panel(base, base, Path(td), v)
         idx = json.loads((Path(td) / "vrt_index.json").read_text())
-        assert idx["views"] == ["front", "right", "back"]
+        assert idx["views"] == ["front", "left", "right", "back"]
         assert idx["asset"] == "pose_std_base"
-        assert idx["view_order"] == ["front", "right", "back"]
-        assert all((Path(td) / f"metrics_{v}.json").exists() for v in ("front", "right", "back"))
+        assert idx["view_order"] == ["front", "left", "right", "back"]
+        assert all((Path(td) / f"metrics_{v}.json").exists() for v in ("front", "left", "right", "back"))
 
 
 def test_contact_and_palette_panels():

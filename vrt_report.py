@@ -255,7 +255,7 @@ def make_palette_panel(shots: Path, out: Path, checks: list) -> Path:
 
 def _write_vrt_index(out: Path, asset: str | None = None) -> Path:
     """把同目录的 per-view metrics / panel / zoom 收成一份可消费的索引。"""
-    order = {"front": 0, "right": 1, "back": 2, "left": 3}
+    order = {"front": 0, "left": 1, "right": 2, "back": 3}
     entries = []
     for mp in sorted(out.glob("metrics_*.json")):
         try:
