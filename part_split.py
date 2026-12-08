@@ -458,9 +458,14 @@ def split_body(body, arm, *, quiet=False, geometric=False):
 
 
 def merge_key(m) -> str:
-    """合并键：同一 zone（带侧别）算一件。纯函数，测试直接调。"""
+    """合并键：同一 zone（带侧别）算一件。纯函数，测试直接调。
+
+    `cloth_long` 不按侧别拆（2026-12-08）：裙子是一条筒，中线切成 L/R 后每件只认
+    自己那侧大腿，抬一条腿中线就裂开。合成一件后中线顶点到两条大腿等距，距离权重
+    自然给出 50/50 过渡。头发仍按侧（左右各一条链骨，不能并）。
+    """
     zone = m["zone"]
-    if zone in ("arm", "hand", "leg", "foot", "hair_long", "cloth_long"):
+    if zone in ("arm", "hand", "leg", "foot", "hair_long"):
         return f"{zone}_{m['side']}"
     return zone
 

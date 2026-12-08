@@ -133,6 +133,15 @@ def zone_bones(part_name: str, bone_names, dom_bone: str = "") -> set | None:
         # 走 coat 白名单（躯干 + 肩/上臂/前臂 + 腿），让身段和袖段各自就近吃骨。
         return _coat_zone(bones)
     side = side_of(dom_bone) if re.search(r"[._](L|R)(?:[._]|$)", dom_bone or "") else side_of(n)
+    if n.startswith("cloth_long"):
+        # 裙件两侧都给（2026-12-08）：合并成一件后名字里没有 L/R，按件名定侧会只给
+        # thigh.L，右半条裙子拿不到右腿 → 抬右腿裙子不动、腿穿出（card1 实测 277 顶点
+        # 全是 thigh.L，一个 thigh.R 都没有）。两侧都给，距离自己会选对边。
+        sided, plain = _ZONE_BONES["cloth_long"]
+        out = set(plain)
+        for sd in ("L", "R"):
+            out |= {t.format(s=sd) for t in sided}
+        return {b for b in out if b in bones} or None
     if n.startswith("coat"):
         return _coat_zone(bones)
     for pref, (sided, plain) in _ZONE_BONES.items():
