@@ -16,8 +16,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from bone_inside import (SAMPLE_T, bone_verdict, island_of_faces, pick_owner,  # noqa: E402
-                         sample_points)
+from bone_inside import (CHAIN_RGBA, SAMPLE_T, bone_chain, bone_verdict,  # noqa: E402
+                         island_of_faces, pick_owner, sample_points, shot_color)
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
 ensure_utf8_stdio()
@@ -57,11 +57,25 @@ def main():
     check("归属取最大", pick_owner({("B", 0): 1.0, ("B", 3): 9.0}), ("B", 3))
     check("空归属", pick_owner({}), None)
 
+    # 骨管着色（2026-12-08）：默认红不变；chain 按名分组；status 吃逐骨判词
+    check("快照-默认红", shot_color("mixamorig:LeftArm"), (0.92, 0.09, 0.09, 1.0))
+    check("链-脊柱", bone_chain("mixamorig:Spine1"), "spine")
+    check("链-左前臂", bone_chain("mixamorig:LeftForeArm"), "larm")
+    check("链-右大腿 Rigify", bone_chain("DEF-thigh.R"), "rleg")
+    check("链-左手指", bone_chain("mixamorig:LeftIndex2"), "larm")
+    check("链-眼球归 other", bone_chain("LeftEye"), "other")
+    check("链色-左臂", shot_color("DEF-upper_arm.L", "chain"), CHAIN_RGBA["larm"])
+    check("链色-袖口手", shot_color("DEF-hand.R", "chain"), CHAIN_RGBA["rarm"])
+    check("状态-BARE 红", shot_color("x", "status", "BARE")[0] > 0.8, True)
+    check("状态-缺判词回落 OK", shot_color("x", "status", None)[1] > 0.5, True)
+
     # 源码守卫：不许把 cover/权重归属当判据（本轮真踩过）
     src = (Path(__file__).resolve().parent / "bone_inside.py").read_text(encoding="utf-8")
     check("判定含 bare", "verdict = \"BARE\" if bare > skin" in src, True)
     check("cover 不进判定", "cover_ratio < 0.999 or" not in src, True)
     check("退化面不建 BVH", "except ValueError" in src, True)
+    check("front 不硬编码 +Y", "resolve_front(arm" in src, True)
+    check("全骨叠加开关", "shot-all" in src, True)
 
     if FAILS:
         print(f"FAIL {len(FAILS)}")
