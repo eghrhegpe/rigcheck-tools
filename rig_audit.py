@@ -26,6 +26,7 @@ except ModuleNotFoundError:      # 纯逻辑可单测
 CTRL_RE = re.compile(r"_(fk|ik|ik_swing|ik_pole|ik_target|tweak|parent|parent_widget|master|drv|roll|rock|spin|heel)")
 STRIP_RE = re.compile(r"\.\d+$")
 PREFIX = ("ORG-", "DEF-", "MCH-", "VIS-", "VIS_", "WGT-", "IK-", "FK-")
+ALLOW = set()
 BASE_OK = {"root", "torso", "hips", "chest", "pivot", "head", "neck", "spine_fk", "spine_fk.001",
            "spine_fk.002", "spine_fk.003", "MCH-torso.parent",
            "MCH-WGT-hips", "MCH-pivot", "MCH-ROT-neck", "MCH-ROT-head",
@@ -50,7 +51,7 @@ def allowed(name, meta_names):
 def audit(rig, meta_names, meshes):
     st = {"foreign": [], "dead_groups": [], "grafts": [], "unallowed_groups": []}
     for b in rig.data.bones:
-        if not allowed(b.name, meta_names): st["foreign"].append(b.name)
+        if not allowed(b.name, meta_names) and b.name not in ALLOW: st["foreign"].append(b.name)
     foreign = set(st["foreign"])
     for b in rig.data.bones:
         for c in rig.pose.bones[b.name].constraints:
@@ -60,11 +61,13 @@ def audit(rig, meta_names, meshes):
     deform = {b.name for b in rig.data.bones if b.use_deform}
     bone_names = {b.name for b in rig.data.bones}
     for ob in meshes:
-        for g in ob.vertex_groups:
-            n = g.name
+        used = set()                                # 只有真的带权重的组才算数
+        for v in ob.data.vertices:
+            for g in v.groups:
+                if g.weight > 1e-4: used.add(ob.vertex_groups[g.group].name)
+        for n in used:
             if n in deform: continue
-            if n in bone_names:                    # 骨存在但不形变 → 死组（真问题）
-                st["dead_groups"].append({"mesh": ob.name, "group": n})
+            if n in bone_names: st["dead_groups"].append({"mesh": ob.name, "group": n})
             elif not CTRL_RE.search(n) and n not in meta_names:
                 st["dead_groups"].append({"mesh": ob.name, "group": n, "note": "no_bone"})
     return st
@@ -81,6 +84,8 @@ def main(argv=None):
     out = None
     if "--" in argv and "--out" in argv:
         out = argv[argv.index("--out") + 1]
+    if "--allow" in argv:
+        ALLOW.update(x.strip() for x in argv[argv.index("--allow") + 1].split(",") if x.strip())
     arms = [o for o in bpy.data.objects if o.type == 'ARMATURE']
     meta = find_metarig(arms)
     if meta is None:
