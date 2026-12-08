@@ -441,6 +441,11 @@ def main(argv=None) -> int:
         import json as _json
         sem = run_semantic([m for m in bpy.data.objects if m.type == "MESH"])
         print("BIND_AUDIT " + _json.dumps(sem, ensure_ascii=False))
+        _o = None
+        if "--out" in sys.argv and sys.argv.index("--out") + 1 < len(sys.argv):
+            _o = sys.argv[sys.argv.index("--out") + 1]
+        if _o:
+            open(_o, "w").write(_json.dumps(sem, ensure_ascii=False, indent=1))
         return 0 if sem["verdict"] == "OK" else 2
 
     print(f"AUDIT {os.path.basename(bpy.data.filepath)} rev{BIND_AUDIT_REV} "
