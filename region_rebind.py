@@ -106,6 +106,7 @@ def main() -> int:
     max_inf = int(kw.get('max_inf', 4))
     seam_rings = int(kw.get('seam_rings', 0))
     seam_iters = int(kw.get('seam_iters', 0))
+    max_dom = float(kw.get('max_dom_mm', 0.0)) / 1000.0  # 0 = 关闭距离闸
     k = int(kw.get('k', 3))
     json_out = kw.get('json')
 
@@ -161,9 +162,15 @@ def main() -> int:
         vg = {}
         co = [mw @ v.co for v in ob.data.vertices]
         W = []
+        fallback = 0
         for idx, p in enumerate(co):
-            g = grp.get(doms[idx], 'other')
-            cand = near(doms[idx]) if doms[idx] in bones else zones[g]
+            d0 = doms[idx]
+            if d0 in bones and seg_dist(p, *bones[d0]) > max_dom:
+                # 主导骨离得太远 => 标签不可信，改用全局最近骨
+                d0 = min(bones, key=lambda n: seg_dist(p, *bones[n]))
+                fallback += 1
+            g = grp.get(d0, 'other')
+            cand = near(d0) if d0 in bones else zones[g]
             cand = list(cand) or zones[g]
             ds = sorted(((seg_dist(p, *bones[n]), n) for n in cand), key=lambda t: t[0])[:k]
             ws = [(1.0 / (d + 1e-5) ** power, n) for d, n in ds]
@@ -237,6 +244,7 @@ def main() -> int:
                 vg[n2] = g2
                 g2.add([vI], w2 / s, 'REPLACE')
         report['verts'] += len(co)
+        report['fallback_verts'] = report.get('fallback_verts', 0) + fallback
         report['parts'] += 1
 
     # 汇总骨质量
