@@ -179,6 +179,7 @@ def probe(path: str) -> dict:
     # 有效分辨率：把"只有 45% 被用到"折回边长，得到这张贴图**实际承载**的像素尺度
     eff_px = round(w_h[0] * big["coverage"] ** 0.5) if w_h else None
     area_m2 = float(sum(g.area for g in geoms))
+    starved = {}
     if w_h and len(isl_ratio) > 10:
         dens_isl = w_h[0] * np.sqrt(isl_ratio)
         # 按 3D 面积加权：不加权的话 p5 会被一堆 0.0001 m² 的碎岛（袖口、扣子）主导
@@ -187,6 +188,11 @@ def probe(path: str) -> dict:
         cum = np.cumsum(wts[order]) / wts.sum()
         d_p5, d_p50, d_p95 = (round(float(dens_isl[order][np.searchsorted(cum, q / 100)]))
                               for q in (5, 50, 95))
+        # 欠密度"体表面积"占比：比 p5 直观——"有 X% 的身体低于该预置要求"
+        import viewing_conditions as vc
+        for pr in ("full_1440", "close_1440", "hud_1080"):
+            need = vc.px_per_m(pr)
+            starved[pr] = round(float(wts[dens_isl < need].sum() / wts.sum()), 3)
     else:
         d_p5 = d_p50 = d_p95 = None
     dens = round(w_h[0] * (big["coverage"] / area_m2) ** 0.5) if (w_h and area_m2 > 0) else None
@@ -204,6 +210,7 @@ def probe(path: str) -> dict:
         "density_p5": d_p5,
         "density_p50": d_p50,
         "density_p95": d_p95,
+        "starved_frac": starved,
     }
 
 
@@ -282,8 +289,10 @@ def main(argv=None) -> int:
         for r in sorted([x for x in rows if "error" not in x and x.get("texel_density")
                          and "_split" not in Path(x["path"]).stem], key=lambda x: x["texel_density"]):
             rel = "/".join(Path(r["path"]).relative_to(DIST).parts[:2])[:30]
+            st = (r.get("starved_frac") or {}).get(a.plan)
             pl = vc.plan(r["tex_size"][0], r["coverage"], r["surface_area_m2"], a.plan,
-                         usage=vc.usage_for(r["path"]))
+                         usage=vc.usage_for(r["path"]), starved_frac=st)
+            st = (r.get("starved_frac") or {}).get(a.plan)
             p5 = r.get("density_p5")
             p5v = "—"
             if p5:
@@ -297,7 +306,8 @@ def main(argv=None) -> int:
                 tail = f"升{pl['upgrade_to']}"
             mark = " ←低" if pl["verdict"] == "LOW" else ""
             print(f"  {rel:<30}{r['surface_area_m2']:>7.2f}{r['texel_density']:>10}"
-                  f"{pl['required_tex']:>8}{pl['verdict']:>6}{p5 or 0:>7}{p5v:>5}{tail:>8}{mark}")
+                  f"{pl['required_tex']:>8}{pl['verdict']:>6}{p5 or 0:>7}{p5v:>5}"
+                  f"{(str(round(st*100))+'%') if st is not None else '—':>7}{tail:>9}{mark}")
         print("\n读法：判词 LOW=该预置下密度不足（有效边长够不够由密度算，不看 coverage）；")
         print("      可降到=保住该预置密度的最大档位（不是「无损」，是「够看」）；升N=现档不够，该预置需升到 N。")
     if a.json_out:

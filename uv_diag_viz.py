@@ -104,7 +104,8 @@ def _island_density(g, uv, tex: int) -> tuple[np.ndarray, np.ndarray, dict]:
     q = {f"p{p}": float(d[order][np.searchsorted(cum, p / 100)]) for p in (5, 50, 95)}
     return dens[lab], a3, {"islands": int(n), **{k: round(v) for k, v in q.items()},
                            "global": round(tex * np.sqrt(i2.sum() / i3.sum())),
-                           "_dens_isl": dens[ok], "_w_isl": i3[ok]}
+                           "_dens_isl": dens[ok], "_w_isl": i3[ok],
+                           "need": None}
 
 
 def _panel_base(img, tex: int | None) -> Image.Image:
@@ -117,6 +118,9 @@ def render(glb: str, preset: str = "full_1440", title: str | None = None) -> Ima
     g, uv, img, tex, area = _load(glb)
     dens_per_face, a3, stat = _island_density(g, uv, tex or 2048)
     need = vc.px_per_m(preset)
+    w, dd = stat["_w_isl"], stat["_dens_isl"]
+    stat["starved_frac"] = float(w[dd < need].sum() / max(w.sum(), 1e-9))
+    stat["over_frac"] = float(w[dd > 4 * need].sum() / max(w.sum(), 1e-9))
 
     F = np.asarray(g.faces, dtype=np.int64)
     UV = np.asarray(uv, dtype=np.float64)
@@ -142,9 +146,18 @@ def render(glb: str, preset: str = "full_1440", title: str | None = None) -> Ima
     # 2) 密度热力（每面按所属岛上色）
     B = Image.new("RGB", (S, S), (18, 18, 18))
     db = ImageDraw.Draw(B)
-    for f, d in zip(F, dens_per_face):
+    # 每个岛的 3D 面积份额 → 明度系数：占身体越多的岛越亮，碎噪声块暗下去
+    lab_f, _n = island_labels(np.asarray(g.vertices, dtype=np.float64), F, UV)
+    share = np.bincount(lab_f, weights=a3, minlength=_n)
+    share = share / max(share.sum(), 1e-9)
+    k = np.clip(np.power(np.maximum(share, 1e-6) / max(np.max(share), 1e-9), 0.30), 0.55, 1.0)
+    kmap = k[lab_f]
+    for f, d, kk in zip(F, dens_per_face, kmap):
         p = [(float(UV[i, 0]) * S, (1 - float(UV[i, 1])) * S) for i in f]
-        db.polygon(p, fill=_color_for(float(d)))
+        c = _color_for(float(d))
+        # 明度权重只做"往背景灰收"，不直接乘：乘出来会黑成一片，色相也丢了
+        bg = (18, 18, 18)
+        db.polygon(p, fill=tuple(int(c[i] * kk + bg[i] * (1 - kk)) for i in range(3)))
     # 阈值参考线（竖直白虚线，位于颜色轴上 need 的位置 → 画在色标里）
 
     # 3) 空置 / 重叠
@@ -185,9 +198,15 @@ def render(glb: str, preset: str = "full_1440", title: str | None = None) -> Ima
 
     d = ImageDraw.Draw(out)
     d.text((20, 10), title or Path(glb).stem, font=_font(34), fill=(236, 236, 236))
-    d.text((20, 52), f"{tex}²  {stat['islands']} 岛  ·  覆盖见右栏  ·  密度 px/m："
+    d.text((20, 52), f"{tex}²  {stat['islands']} 岛  ·  密度 px/m："
                     f"p5 {stat['p5']} / p50 {stat['p50']} / p95 {stat['p95']} · 全局 {stat['global']}",
            font=_font(22), fill=(176, 176, 176))
+    frac = stat["starved_frac"]
+    badge = f"低于 {need:.0f} 的身体面积：{frac * 100:.0f}%"
+    col = (208, 48, 40) if frac > 0.5 else ((232, 176, 48) if frac > 0.2 else (96, 186, 88))
+    d.text((20 + S + 20, 14), badge, font=_font(30), fill=col)
+    d.text((20 + S + 20, 52), f"富余 4× 以上的面积：{stat['over_frac'] * 100:.0f}%",
+           font=_font(22), fill=(150, 150, 150))
     for i, (lab, x) in enumerate((("① 贴图 + UV 岛边界", 20), ("② 密度热力（UV 空间）", 20 + S + 20),
                                   ("③ 空置 / 重叠", 20 + (S + 20) * 2))):
         d.text((x, HDR - 30), lab, font=_font(20), fill=(150, 150, 150))

@@ -95,8 +95,24 @@ def density(tex: int, coverage: float, area_m2: float) -> float:
     return tex * (coverage / max(area_m2, 1e-6)) ** 0.5
 
 
+def _verdict(tex: int, coverage: float, area_m2: float, preset: str,
+             starved_frac: float | None) -> str:
+    """判词：有体表面积数据就按它（≤5% OK / ≤30% MIX / >30% LOW），否则退回全局密度。"""
+    if starved_frac is not None:
+        if starved_frac <= 0.05:
+            return "OK"
+        if starved_frac <= 0.30:
+            return "MIX"
+        return "LOW"
+    return "OK" if density(tex, coverage, area_m2) >= px_per_m(preset) else "LOW"
+
+
 def plan(tex: int, coverage: float, area_m2: float, preset: str = DEFAULT_PRESET,
-         height_m: float | None = None, usage: str = "undecided") -> dict:
+         height_m: float | None = None, usage: str = "undecided",
+         starved_frac: float | None = None) -> dict:
+    """`starved_frac`（体表面积低于该预置要求的比例）一旦给出，判词就按它算，
+    不再用全局密度——全局是"平均"，对不均匀的资产会给出完全相反的结论
+    （莲全局 1224 ≥ 785 判 OK，实际 84% 的身体不够）。"""
     """拆成两条独立判据：浪费（coverage 决定）与有损（密度决定）。
 
     - `waste_mtexel`：白扔多少 texel。分母是图集面积，与观看条件无关。
@@ -131,5 +147,6 @@ def plan(tex: int, coverage: float, area_m2: float, preset: str = DEFAULT_PRESET
         "waste_mtexel": round(tex * tex * (1 - coverage) / 1e6, 2),
         "max_tex": can_drop,
         "lossy_if_halved": density(tex // 2, coverage, area_m2) < px_per_m(preset, height_m),
-        "verdict": "OK" if density(tex, coverage, area_m2) >= px_per_m(preset, height_m) else "LOW",
+        "verdict": _verdict(tex, coverage, area_m2, preset, starved_frac),
+        "verdict_basis": "体表面积" if starved_frac is not None else "全局密度",
     }

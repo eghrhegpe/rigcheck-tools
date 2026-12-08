@@ -124,6 +124,18 @@ def main() -> int:
     check(max(x["spread"] for x in r["rows"]) / 24 < 0.1,
           f"干净件最高 {max(x['spread'] for x in r['rows']):.2f} 只有闸的 1/13（不会误报）")
 
+    print("\n[判词口径：全局密度 vs 体表面积]")
+    check(vc.plan(2048, 0.45, 1.25, "full_1440")["verdict"] == "OK",
+          "只给全局数时莲判 OK（这就是错的那一版）")
+    check(vc.plan(2048, 0.45, 1.25, "full_1440", starved_frac=0.844)["verdict"] == "LOW",
+          "给体表面积后莲判 LOW（84% 的身体不够；全局 1224 ≥ 785 却判 OK 是自相矛盾）")
+    check(vc.plan(2048, 0.45, 1.25, "full_1440", starved_frac=0.844)["verdict_basis"] == "体表面积",
+          "判词标注依据（体表面积），可追溯")
+    check(vc.plan(2048, 0.45, 1.25, "full_1440", starved_frac=0.12)["verdict"] == "MIX",
+          "5%<x≤30% 判 MIX（不再二分成 OK/LOW）")
+    check(vc.plan(2048, 0.45, 1.25, "full_1440", starved_frac=0.0)["verdict"] == "OK",
+          "0% 不够 → OK（丛雨那类均匀富余件）")
+
     print("\n[使用方式闸：未登记一律不降（fail-closed）]")
     uc = vc.load_usage()
     check(uc["_default"]["usage"] == "undecided", "默认使用方式 = undecided")
