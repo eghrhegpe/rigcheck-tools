@@ -102,7 +102,7 @@ def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evide
     bots = [stats[v]["bbox"][3] for v in views if np.isfinite(stats[v]["bbox"][3])]
     top = int(np.median(tops)) if tops else 0
     bot = int(np.median(bots)) if bots else 0
-    c1v, c3v, c4v, c6v = _cv("C1"), _cv("C3"), _cv("C4"), _cv("C6")
+    c1v, c2v, c3v, c4v, c6v = _cv("C1"), _cv("C2"), _cv("C3"), _cv("C4"), _cv("C6")
     info = {
         "view_order": list(views),
         "subtitle": f"{stats[views[0]]['size'][0]}² · {len(views)} views · {len(checks or [])} checks",
@@ -123,6 +123,9 @@ def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evide
                            "mean_color_deltae_max": c6v.get("mean_color_deltae_max")}},
         "checks": [{"id": c.get("id"), "level": c.get("level"),
                     "summary": c.get("summary") or c.get("cause") or ""} for c in checks or []],
+        "edge": {"max_px": c2v.get("edge_max_px"), "max_run": c2v.get("edge_max_run"),
+                 "flagged": c2v.get("edge_flagged_views") or []},
+        "top_labels": True,
     }
     rows, status = [], {}
     for c in checks or []:
@@ -153,7 +156,8 @@ def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evide
                                "asset": shots.name,
                                "title": title, "verdict": verdict,
                                "columns": [f"c{i}" for i in range(cols)],
-                               "rows": rows, "info": info}, ensure_ascii=False, indent=2))
+                               "rows": rows, "top_labels": True,
+                               "info": info}, ensure_ascii=False, indent=2))
     panel = out / "contact_sheet.png"
     CS.main(["--index", str(idx), "--out", str(panel), "--cols", str(cols),
              "--tile-w", "560" if cols == 3 else "520",

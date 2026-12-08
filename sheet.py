@@ -56,6 +56,7 @@ INFO_TITLE = (40, 40, 48)
 CURVE = {"left": (28, 116, 196), "right": (198, 78, 52),
          "front": (26, 148, 92), "back": (132, 84, 184)}
 VIEW_PAIRS = ("left", "right", "front", "back")
+VISUAL_ORDER = ("front", "left", "back", "right")
 
 
 def font(size, bold=False):
@@ -130,15 +131,29 @@ def tile_caption(row, view):
 
 
 def diagnostic_order(views):
-    """单状态四视图证据表的格子顺序：left/right 同排，front/back 同排。
+    """单状态四视图证据表的格子顺序：front/left 在上，back/right 在下。
 
-    2×2 按 canonical 顺序直切会把 left/right 放到对角，C3 镜像对没法一眼对照；
-    这里只决定格子里放谁，不改 2×2 尺寸。非四视图原样返回。
+    canonical 顺序（front,left,right,back）按 2×2 直切会把 back 放到右上，
+    读起来像“先看侧脸再看后脑勺”。这里改成 Z 字阅读顺序（方案 A）：
+    上排 front/left，下排 back/right；只决定拼图格位，不改证据索引的 canonical
+    view_order（`vrt_index` / `shot_manifest` 仍是 front,left,right,back）。
+    非四视图原样返回。
     """
     vs = list(views)
     if len(vs) == 4 and all(v in vs for v in VIEW_PAIRS):
-        return list(VIEW_PAIRS)
+        return list(VISUAL_ORDER)
     return vs
+
+
+def tile_top_label(row, column_key):
+    """图上方的大标签：从 labels 里取视图名，判词单独上色。"""
+    label = str((row.get("labels") or {}).get(column_key) or
+                row.get("state") or column_key)
+    name = label.split("·", 1)[0].strip() or str(column_key)
+    low = label.lower()
+    status = ("FAIL" if "fail" in low else "WARN" if "warn" in low else
+              "PASS" if "pass" in low else "")
+    return name.upper(), status
 
 
 # ---------------------------------------------------------------- index 模式
@@ -221,12 +236,17 @@ def draw_info(d, info, box, fonts):
         n = len(vals)
         pts = [(plot_x + min(1.0, float(val)) * plot_w,
                 plot_y + (1.0 - (i + 0.5) / n) * plot_h) for i, val in enumerate(vals)]
-        d.line(pts, fill=CURVE.get(v, (90, 90, 100)), width=2)
+        base = CURVE.get(v, (90, 90, 100))
+        # 4 条线只做“整体外轮廓”参考：细线 + 向白底混合，避免抢单视图细节。
+        soft = tuple(int(255 - (255 - c) * 0.55) for c in base)
+        d.line(pts, fill=soft, width=1)
     ly = plot_y + plot_h + 10
     for i, v in enumerate(order):
         lx = x + (i % 2) * (inner // 2)
         yy = ly + (i // 2) * 17
-        d.line([lx, yy + 7, lx + 14, yy + 7], fill=CURVE.get(v, (90, 90, 100)), width=3)
+        base = CURVE.get(v, (90, 90, 100))
+        soft = tuple(int(255 - (255 - c) * 0.55) for c in base)
+        d.line([lx, yy + 7, lx + 14, yy + 7], fill=soft, width=1)
         d.text((lx + 19, yy), v, fill=SUB, font=f_x)
     y = ly + 2 * 17 + 12
 
@@ -238,6 +258,13 @@ def draw_info(d, info, box, fonts):
         msg = f"{c.get('id', '')} {lv} {c.get('summary') or c.get('cause') or ''}".strip()
         d.text((x, y), fit_text(d, msg, f_x, inner), fill=col, font=f_x)
         y += 15 if compact else 18
+    edge = info.get("edge") or {}
+    if edge:
+        flagged = ", ".join(str(v) for v in (edge.get("flagged") or [])) or "none"
+        d.text((x, y), fit_text(d, f"MAX EDGE {edge.get('max_px', '?')}px · "
+                                     f"run {edge.get('max_run', '?')} · flagged {flagged}",
+                                f_x, inner), fill=SUB, font=f_x)
+        y += 16
     y += 4
     d.line([x, y, x + inner, y], fill=INFO_LINE)
     y += 10
@@ -360,6 +387,9 @@ def render_index(index, out, cols_n=0, tile_w=1024, title="", subtitle="",
         cols = cols[:cols_n]
 
     f_cap, f_h, f_s, f_x = (font(15), font(22), font(14), font(11))
+    f_lab = font(18, True)
+    top_labels = bool(doc.get("top_labels"))
+    tile_label_h = 28 if top_labels else 0
 
     # 先按第一张有效图定比例
     ratio = 0.75
@@ -373,7 +403,7 @@ def render_index(index, out, cols_n=0, tile_w=1024, title="", subtitle="",
             continue
         break
     tile_h = int(round(tile_w * ratio))
-    cap_h, pad, header_h = 40, 12, 74
+    cap_h, pad, header_h = (0 if top_labels else 40), 12, 74
 
     # 12-07 分页：8 状态 × 1 视角曾拼成 792×8694（1:11），视觉模型缩到 1024 长边后每格只剩 ~120px。
     # 每页最多 max_rows 行；多页写 <stem>_p1.png / _p2.png…，每页尺寸一致。
@@ -383,7 +413,8 @@ def render_index(index, out, cols_n=0, tile_w=1024, title="", subtitle="",
     made = []
     for pi, page_rows in enumerate(pages, 1):
         out_p = out if len(pages) == 1 else "%s_p%d%s" % (stem, pi, ext or ".png")
-        base_W, H, pos = layout_grid(len(page_rows), len(cols), tile_w, tile_h, cap_h, pad, header_h)
+        base_W, H, pos = layout_grid(len(page_rows), len(cols), tile_w, tile_h, cap_h, pad,
+                                     header_h + tile_label_h)
         iw = info_w if doc.get("info") else 0
         W = base_W + (iw + pad if iw else 0)
         im = Image.new("RGB", (W, H), BG)
@@ -414,9 +445,20 @@ def render_index(index, out, cols_n=0, tile_w=1024, title="", subtitle="",
                     d.text((x + 10, y + tile_h // 2 - 8), "MISSING %s" % v, fill=FG, font=f_s)
                     d.rectangle([x, y, x + tile_w - 1, y + tile_h - 1], outline=(222, 223, 228))
                     missing.append((r.get("state"), v))
-                d.rectangle([x, y + tile_h, x + tile_w - 1, y + tile_h + cap_h - 1], fill=CAP_BG)
-                d.text((x + 8, y + tile_h + 10), fit_text(d, tile_caption(r, v), f_cap, tile_w - 16),
-                       fill=FG, font=f_cap)
+                if top_labels:
+                    name, status = tile_top_label(r, v)
+                    d.rectangle([x, y - tile_label_h, x + tile_w - 1, y - 1],
+                                fill=(28, 30, 38))
+                    d.text((x + 10, y - tile_label_h + 5), name, fill=(255, 255, 255),
+                           font=f_lab)
+                    if status:
+                        scol = FAILC if status == "FAIL" else (176, 120, 30) if status == "WARN" else (120, 220, 150)
+                        d.text((x + tile_w - 10 - int(d.textlength(status, font=f_lab)),
+                                y - tile_label_h + 5), status, fill=scol, font=f_lab)
+                if cap_h:
+                    d.rectangle([x, y + tile_h, x + tile_w - 1, y + tile_h + cap_h - 1], fill=CAP_BG)
+                    d.text((x + 8, y + tile_h + 10), fit_text(d, tile_caption(r, v), f_cap, tile_w - 16),
+                           fill=FG, font=f_cap)
 
         if iw:
             draw_guides(d, pos, len(page_rows), len(cols), tile_w, tile_h, doc["info"])

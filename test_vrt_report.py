@@ -31,8 +31,8 @@ def test_self_compare_is_pass_and_zero():
     assert m["verdict"] == "PASS"
 
 
-def test_contact_order_pairs_mirror():
-    assert diagnostic_order(["front", "left", "right", "back"]) == ["left", "right", "front", "back"]
+def test_contact_order_front_first():
+    assert diagnostic_order(["front", "left", "right", "back"]) == ["front", "left", "back", "right"]
     assert diagnostic_order(["front", "right", "back"]) == ["front", "right", "back"]
 
 
@@ -42,7 +42,7 @@ def test_three_view_uses_three_by_one():
     with tempfile.TemporaryDirectory() as td:
         p = make_contact_sheet(shots, Path(td), [])
         from PIL import Image
-        assert Image.open(p).size == (2170, 698)
+        assert Image.open(p).size == (2170, 686)
 
 
 def test_family_sheet_one_row_per_variant():
@@ -103,7 +103,7 @@ def test_contact_and_palette_panels():
 
 
 if __name__ == "__main__":
-    test_contact_order_pairs_mirror()
+    test_contact_order_front_first()
     test_three_view_uses_three_by_one()
     test_contact_and_palette_panels()
     test_family_sheet_one_row_per_variant()
