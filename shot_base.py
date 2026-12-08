@@ -54,7 +54,36 @@ def baseline_dir(store, name):
     return os.path.join(store, name)
 
 
-def accept(shots, name, store=DEFAULT_STORE, force=False, note=""):
+FRAME_GUARD_SKIP = ("detail", "close", "crop", "probe", "zoom")
+
+
+def frame_health(path, margin_px=2, min_fill=0.02):
+    """单帧健康检查：空图 / 裁边。读 PNG 走 PIL（系统 python 无 bpy），判据走 shot_util.framed。"""
+    import numpy as np
+    from PIL import Image
+    from shot_util import framed
+    a = np.asarray(Image.open(path).convert("RGB"), dtype=np.float32) / 255.0
+    f = framed(a, margin_px=margin_px)
+    if f["empty"] or f["fill"] < min_fill:
+        return {"ok": False, "reason": "空图（前景 %.1f%%）" % (f["fill"] * 100), "detail": f}
+    if f["touch"]:
+        return {"ok": False, "reason": "裁边（触及 %s）" % "/".join(f["touch"]), "detail": f}
+    return {"ok": True, "detail": f}
+
+
+def guard_frames(shots, files, margin_px=2, min_fill=0.02, skip=FRAME_GUARD_SKIP):
+    """逐帧体检；文件名含特写/诊断关键字的一律跳过（它们是故意裁边的）。"""
+    bad = []
+    for f in files:
+        if any(k in f.lower() for k in skip):
+            continue
+        h = frame_health(os.path.join(shots, f), margin_px, min_fill)
+        if not h["ok"]:
+            bad.append({"file": f, "reason": h["reason"]})
+    return bad
+
+
+def accept(shots, name, store=DEFAULT_STORE, force=False, note="", guard=True):
     """冻结：PNG + manifest.json 抄进基线目录，写 baseline.json（逐帧 sha256 + blend 血缘）。"""
     src = baseline_dir(store, name)
     if os.path.isdir(src) and not force:
@@ -63,6 +92,11 @@ def accept(shots, name, store=DEFAULT_STORE, force=False, note=""):
     files = _pngs(shots)
     if not files:
         return {"error": "no_png", "path": shots}
+    if guard:
+        # 空图/裁边图绝不能进基线：否则基线本身被污染，后续 check 永远在比「空的漂移」（docs/1165 §5）
+        bad = guard_frames(shots, files)
+        if bad:
+            return {"error": "frame_unhealthy", "path": shots, "bad": bad}
     if os.path.isdir(src):
         shutil.rmtree(src)
     os.makedirs(src)
@@ -186,6 +220,8 @@ def main(argv=None) -> int:
     a.add_argument("--store", default=DEFAULT_STORE)
     a.add_argument("--force", action="store_true", help="覆盖已有基线（默认拒绝）")
     a.add_argument("--note", default="", help="签字备注：谁、为什么接受这份基线")
+    a.add_argument("--no-guard", dest="guard", action="store_false", default=True,
+                   help="跳过帧健康检查（空图/裁边可进基线；只在已知要冻结诊断图时用）")
     sg = a.add_mutually_exclusive_group()
     sg.add_argument("--selfcheck", dest="selfcheck", action="store_true", default=True,
                     help="冻结前先过 N 视图自洽（默认开；不过就拒绝冻结）")
@@ -216,7 +252,14 @@ def main(argv=None) -> int:
             if sc:
                 print("BASELINE 拒绝冻结：N 视图自洽不过（先修视图，再冻结基线）")
                 return RC_BAD_BASE
-        r = accept(ns.shots, name, ns.store, ns.force, ns.note)
+        r = accept(ns.shots, name, ns.store, ns.force, ns.note, guard=ns.guard)
+        if r.get("error") == "frame_unhealthy":
+            bad = r["bad"][:6]
+            print("BASELINE 拒绝冻结：%d 帧未过体检" % len(r["bad"]))
+            for b in bad:
+                print("  × %s：%s" % (b["file"], b["reason"]))
+            print("  （确认是故意裁边的诊断图就加 --no-guard，或在文件名里带 detail/close/crop/probe/zoom）")
+            return RC_BAD_BASE
         if r.get("error") == "baseline_exists":
             print("BASELINE %s 已存在（%s）；确认要覆盖就加 --force" % (name, r["path"]))
             return RC_BAD_BASE

@@ -137,6 +137,31 @@ def test_横躺资产靠画幅而不是靠轴参数():
     assert wide / 1.0 < 2.0, "宽画幅下留白应显著收缩（%.2f 倍）" % (wide / 1.0)
 
 
+def test_触边口径与edge_touch可换算():
+    """同一张遮罩：`edge_touch>0` ⇔ `framed(margin_px=1)` 报触边。
+
+    edge_touch 是剪影回归口径（贴 1px 就让 IoU 假低，必须严厉）；
+    framed(margin_px=2) 是交付图口径（容抗锯齿）。两者不合并，但换算必须成立，
+    否则「触边」在两条链上会给出两种答案（docs/1165 §11）。
+    """
+    import numpy as np
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import shotlib as L
+    bg = 0.25
+    for name, mask in (
+        ("贴顶", np.pad(np.ones((6, 8), bool), ((0, 58), (10, 46))),),
+        ("居中", np.pad(np.ones((6, 8), bool), ((20, 38), (20, 36))),),
+    ):
+        m = mask
+        a = np.zeros((64, 64, 3), dtype=float) + bg
+        a[m] = 0.70
+        f = s.framed(a, bg=(bg, bg, bg), margin_px=1)
+        if name == "贴顶":
+            assert L.edge_touch(m) > 0 and f["touch"], "贴边必须两边都说贴边"
+        else:
+            assert L.edge_touch(m) == 0 and f["touch"] == [], "居中必须两边都说没贴边"
+
+
 if __name__ == "__main__":
     # R31-F3 口径：run.py 直接执行本文件、以 rc 判定，所以这里必须自带收集器。
     # （2026-12-08 实测：本文件此前没有 __main__，`python3 test_xxx.py` 恒 rc=0 空转，是假绿。）
