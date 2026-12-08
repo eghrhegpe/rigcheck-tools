@@ -322,7 +322,15 @@ def record_hit(source: str, mode: str = "", outdir: str = "", tag: str = "",
     `epoch`：攒量期不是静止的。件集（grid/sidecar）、spec 定义、引擎参数、判据语义
     任一变更，都要在**同一提交**里改 `CURRENT_EPOCH` 并开新 epoch —— 否则第 1–3 天
     无 grid 的行和第 4–7 天有 grid 的行会混成「20 次全功能覆盖」，审计一问就崩。
-    退役判据要求「至少 min_runs 次 covered 落在**同一个** epoch」（或显式声明合并）。
+    判据口径（2026-12-08 定稿，e2 开门前写死）：
+
+    - **四项可跨代合并**：总次数、每资产下限、活跃日、跨度——它们衡量的是「接管能力」，
+      e1 的行照样算数；
+    - **grid_ratio 只按当前 epoch（`CURRENT_EPOCH`）的 covered 算分母**。e1 定义就是
+      无 grid，把它拉进来会稀释分母（e2 得攒到 20/0.9≈22 条才够 90%），等于用 e1 的
+      缺口给 e2 判据下绊。
+    - 所以 e1 攒到 20 条也永远不会 READY：那不是「只差 sheet.py」，而是**分母不在这一代**。
+      `hits` 输出里 grid 行标注「仅 eN 段」。
 
     2026-12-08 实测：改造前 `covered = bool(hits)`，等于把「有 spec」写成「被 spec 接管」，
     legacy 跑一次就 covered=true —— 这一列会被 legacy 自己灌满。旧 4 行没有 `rendered_by`，
@@ -364,7 +372,7 @@ def cmd_cover(a) -> int:
 
 def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
                  grid_ratio: float = 0.9, min_active_days: int = 0,
-                 allow_cross_epoch: bool = False) -> dict:
+                 allow_cross_epoch: bool = True) -> dict:
     """退役判据（2026-12-08 评审后定稿，A 方案）：**covered 涨、full 单独统计**，避免死锁。
 
     原式把 `valid` 定义成「covered 且出了 grid」，而 spec 引擎当前**不出 grid**（要等
@@ -397,7 +405,7 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
                                 "partial": 0, "partial_min": None, "rolled_back": 0,
                                 "no_sidecar": 0,
                                 "spec_hit_runs": 0, "spec_hit_assets": set(),
-                                "epochs": {}, "active_days": set(),
+                                "epochs": {}, "active_days": set(), "full_by_epoch": {},
                                 "per_asset": {}, "per_asset_full": {},
                                 "first": None, "last": None})
         if r.get("rolled_back") is True:       # 回滚边界内的行：保留证据但不参与任何计数
@@ -437,6 +445,7 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
             e["no_sidecar"] += 1                  # 缺 sidecar：C0/C1/C2 未测，不许当 pass
         if r.get("grid_emitted") is True:
             e["full"] += 1
+            e["full_by_epoch"][ep] = e["full_by_epoch"].get(ep, 0) + 1
             e["per_asset_full"][src] = e["per_asset_full"].get(src, 0) + 1
         else:
             e["grid_unknown"] += 1                # 未出 grid / 旧行无字段，都算「没证据」
@@ -463,13 +472,12 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
         hit_assets = len(e["spec_hit_assets"])
         assets = covered_assets
         thin = [k for k, v in e["per_asset"].items() if v < min_each]
-        ratio = (e["full"] / e["covered"]) if e["covered"] else 0.0
+        cur_cov = e["epochs"].get(CURRENT_EPOCH, 0)
+        cur_full = e["full_by_epoch"].get(CURRENT_EPOCH, 0)
+        ratio = (cur_full / cur_cov) if cur_cov else 0.0
         reasons = []
         if e["covered"] < min_runs:
             reasons.append("covered %d/%d" % (e["covered"], min_runs))
-        elif not allow_cross_epoch and ep_max < min_runs:
-            reasons.append("单一 epoch 最多 %d/%d 次（跨 epoch 需显式声明合并；各 epoch：%s）"
-                           % (ep_max, min_runs, e["epochs"]))
         if min_active_days and active_days < min_active_days:
             reasons.append("有 covered 的日期 %d 天 < %d 天（首末差挡不住突击）"
                            % (active_days, min_active_days))
@@ -507,12 +515,13 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
             reasons.append("legacy 执行 %d 行（有 spec 却仍走旧脚本，不算接管）" % e["legacy"])
         if e["unmarked"]:
             reasons.append("未标路径 %d 行（旧行/干查，provisional 不计 covered）" % e["unmarked"])
-        if e["covered"] and ratio < grid_ratio:
-            reasons.append("全功能(grid) %d/%d=%.0f%% < %.0f%%（缺 grid = 引擎件集不完整：spec 路径尚未产出）"
-                           % (e["full"], e["covered"], ratio * 100, grid_ratio * 100))
+        if ratio < grid_ratio:
+            reasons.append("全功能(grid) %d/%d=%.0f%%（仅 %s 段）< %.0f%%（缺 grid = 引擎件集不完整：spec 路径尚未产出）"
+                           % (cur_full, cur_cov, ratio * 100, CURRENT_EPOCH, grid_ratio * 100))
         out[tag] = {"runs": e["runs"], "covered": e["covered"], "bare": e["bare"],
                     "full": e["full"], "grid_unknown": e["grid_unknown"],
-                    "grid_ratio": round(ratio, 3), "assets": assets,
+                    "grid_ratio": round(ratio, 3), "grid_epoch": CURRENT_EPOCH,
+                    "grid_cov": cur_cov, "grid_full": cur_full, "assets": assets,
                     "covered_assets": covered_assets, "spec_hit_assets": hit_assets,
                     "spec_hit_runs": e["spec_hit_runs"],
                     "legacy": e["legacy"], "unmarked": e["unmarked"],
@@ -545,7 +554,7 @@ def _gap_line(e, a) -> str:
     import math
     need = math.ceil(a.grid_ratio * max(a.min, e["covered"])) if not e["ready"] else 0
     if e["full"] < need:
-        parts.append("grid %d/%d（等 sheet.py spec 模式）" % (e["full"], need))
+            parts.append("grid %d/%d（等 sheet.py spec 模式）" % (e["grid_full"], need))
     return " · ".join(parts)
 
 

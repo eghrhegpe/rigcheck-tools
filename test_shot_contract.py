@@ -170,19 +170,28 @@ class HitsSummary(unittest.TestCase):
         self.assertEqual(e["full"], 10)
         self.assertFalse(e["ready"])
 
-    def test_single_epoch_requirement(self):
-        """25 次跨两个 epoch（15+10）：总数够，但单一 epoch 不够 → 必须拦，除非显式允许。"""
+    def test_grid_ratio_denominator_is_current_epoch_only(self):
+        """四项跨代合并，但 grid 只按当前 epoch 算分母：e1 的 20 条进不了 grid 分母。"""
         rows = ([{"tag": "t", "covered": True, "spec_hit": True, "rendered_by": "spec",
                   "views_expect": 4, "views_emitted": 4, "source": "a.glb", "epoch": "e1",
-                  "ts": "2026-12-01T10:00:00"} for _ in range(15)]
+                  "grid_emitted": False, "ts": "2026-12-01T10:00:00"} for _ in range(10)]
+                + [{"tag": "t", "covered": True, "spec_hit": True, "rendered_by": "spec",
+                    "views_expect": 4, "views_emitted": 4, "source": "b.glb", "epoch": "e1",
+                    "grid_emitted": False, "ts": "2026-12-01T11:00:00"} for _ in range(10)]
                 + [{"tag": "t", "covered": True, "spec_hit": True, "rendered_by": "spec",
                     "views_expect": 4, "views_emitted": 4, "source": "a.glb", "epoch": "e2",
-                    "ts": "2026-12-06T10:00:00"} for _ in range(10)])
-        e = self._run(rows, min_each=5, min_days=5)
-        self.assertFalse(e["ready"], "15+10 跨 epoch 不该 READY")
-        self.assertTrue(any("单一 epoch" in x for x in e["reasons"]), e["reasons"])
-        e2 = self._run(rows, min_each=5, min_days=5, allow_cross_epoch=True)
-        self.assertFalse(any("单一 epoch" in x for x in e2["reasons"]), e2["reasons"])
+                    "grid_emitted": True, "ts": "2026-12-08T10:00:00"} for _ in range(2)])
+        import shot as _S
+        old = _S.CURRENT_EPOCH
+        _S.CURRENT_EPOCH = "e2"
+        try:
+            e = self._run(rows, min_each=5, min_days=7, min_active_days=2)
+        finally:
+            _S.CURRENT_EPOCH = old
+        self.assertEqual(e["grid_cov"], 2, "grid 分母只能来自 e2")
+        self.assertEqual(e["grid_ratio"], 1.0)
+        self.assertEqual(e["covered"], 22, "其余四项允许跨代合并")
+        self.assertTrue(e["ready"], e["reasons"])
 
     def test_active_days_gate(self):
         """首末差 7 天但只有 2 天在跑：min_active_days 必须能拦住突击。"""
