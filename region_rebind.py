@@ -96,7 +96,7 @@ def main() -> int:
     i = 0
     while i < len(argv):
         if argv[i].startswith('--'):
-            kw[argv[i][2:]] = argv[i + 1] if i + 1 < len(argv) and not argv[i + 1].startswith('--') else True
+            kw[argv[i][2:].replace('-', '_')] = argv[i + 1] if i + 1 < len(argv) and not argv[i + 1].startswith('--') else True
             i += 2
         else:
             i += 1
@@ -104,6 +104,8 @@ def main() -> int:
     power = float(kw.get('power', 4.0))
     smooth = int(kw.get('smooth', 3))
     max_inf = int(kw.get('max_inf', 4))
+    seam_rings = int(kw.get('seam_rings', 0))
+    seam_iters = int(kw.get('seam_iters', 0))
     k = int(kw.get('k', 3))
     json_out = kw.get('json')
 
@@ -192,6 +194,40 @@ def main() -> int:
                     mixw[n2] = 0.5 * wv.get(n2, 0.0) + 0.5 * acc.get(n2, 0.0)
                 NW.append(mixw)
             W = NW
+
+        # 接缝带二次平滑：只对跨区边两侧 rings 环内顶点加大平滑，不动全局
+        if seam_rings > 0 and seam_iters > 0:
+            seam, band = set(), set()
+            for e in ob.data.edges:
+                a, b = e.vertices
+                if (co[a] - co[b]).length < 1e-3:      # 退化边不算接缝
+                    continue
+                if grp.get(doms[a], 'other') != grp.get(doms[b], 'other'):
+                    seam.add(a); seam.add(b)
+            band = set(seam); front = list(seam)
+            for _ in range(seam_rings):
+                nxt = []
+                for x in front:
+                    for y in adj[x]:
+                        if y not in band:
+                            band.add(y); nxt.append(y)
+                front = nxt
+            for _ in range(seam_iters):
+                NW = []
+                for vI, wv in enumerate(W):
+                    nb = adj[vI] if vI in band else []
+                    if not nb:
+                        NW.append(dict(wv)); continue
+                    acc = {}
+                    for u in nb:
+                        for n2, w2 in W[u].items():
+                            acc[n2] = acc.get(n2, 0.0) + w2
+                    for n2 in acc:
+                        acc[n2] /= len(nb)
+                    NW.append({n2: 0.5 * wv.get(n2, 0.0) + 0.5 * acc.get(n2, 0.0)
+                               for n2 in set(acc) | set(wv)})
+                W = NW
+            report['seam_band'] = len(band)
 
         for vI, wv in enumerate(W):
             top = sorted(wv.items(), key=lambda t: -t[1])[:max_inf]
