@@ -219,12 +219,27 @@ def probe(path: str) -> dict:
     }
 
 
+def quadrant(verdict: str, dn_per_cm: float, flat_area: float) -> str:
+    """密度 × 内容 四象限：别动 / 可降档 / 值得升档 / 先重画。"""
+    ok = verdict != "LOW"
+    empty = flat_area >= 0.25 or dn_per_cm < 8
+    if ok and empty:
+        return "别动"
+    if ok:
+        return "可降档"
+    if dn_per_cm >= 15 and flat_area < 0.2:
+        return "值得升档"
+    return "先重画"
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("glb", nargs="?")
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--json-out")
     ap.add_argument("--waste", action="store_true", help="按空贴图像素排出降档候选")
+    ap.add_argument("--content", action="store_true",
+                    help="给 --plan 表加内容能量轴（DN/cm、平涂面积）与四象限判词")
     ap.add_argument("--plan", nargs="?", const="full_1440", help="按观看条件给出「降到哪一档为止」")
     ap.add_argument("--ladder", action="store_true", help="贴图细节阶梯：逐档减半的 RMS（单文件）")
     ap.add_argument("--usage", nargs="?", const="full_1440",
@@ -289,8 +304,12 @@ def main(argv=None) -> int:
         print("  注：未登记的代价是显存，误登记的代价是删掉的信息——后者删了就回不来，所以默认不降。")
     if a.plan:
         import viewing_conditions as vc
+        ce = None
+        if a.content:
+            import content_energy_probe as ce
         print(f"\n观看条件 {a.plan}：要求 {vc.px_per_m(a.plan):.0f} px/m\n"
-              f"{'资产':<30}{'面积':>7}{'密度px/m':>10}{'需边长':>8}{'判词':>6}{'p5岛密度':>8}{'判':>4}{'可降到':>8}")
+              f"{'资产':<30}{'面积':>7}{'密度px/m':>10}{'需边长':>8}{'判词':>6}{'p5岛密度':>8}{'判':>4}{'可降到':>8}"
+              + (f"{'DN/cm':>7}{'象限':>8}" if ce else ""))
         for r in sorted([x for x in rows if "error" not in x and x.get("texel_density")
                          and "_split" not in Path(x["path"]).stem], key=lambda x: x["texel_density"]):
             rel = "/".join(Path(r["path"]).relative_to(DIST).parts[:2])[:30]
@@ -310,11 +329,21 @@ def main(argv=None) -> int:
             else:
                 tail = f"升{pl['upgrade_to']}"
             mark = " ←低" if pl["verdict"] == "LOW" else ""
+            extra = ""
+            if ce is not None:
+                cm = ce.measure(r["path"])
+                if cm:
+                    dn, flat = cm["dn_per_cm_p50"], cm["flat_area"]
+                    q = quadrant(pl["verdict"], dn, flat)
+                    extra = f"{dn:>7.1f}{q:>8}"
             print(f"  {rel:<30}{r['surface_area_m2']:>7.2f}{r['texel_density']:>10}"
                   f"{pl['required_tex']:>8}{pl['verdict']:>6}{p5 or 0:>7}{p5v:>5}"
-                  f"{(str(round(st*100))+'%') if st is not None else '—':>7}{tail:>9}{mark}")
+                  f"{(str(round(st*100))+'%') if st is not None else '—':>7}{tail:>9}{mark}{extra}")
         print("\n读法：判词 LOW=该预置下密度不足（有效边长够不够由密度算，不看 coverage）；")
         print("      可降到=保住该预置密度的最大档位（不是「无损」，是「够看」）；升N=现档不够，该预置需升到 N。")
+        if ce:
+            print("      象限=密度判词 × 内容能量（DN/cm、平涂面积）：别动=密度够且内容空；可降档=密度够且内容密；"
+                  "值得升档=密度不够但内容密；先重画=又不够又空。")
     if a.json_out:
         Path(a.json_out).write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
     if a.waste:

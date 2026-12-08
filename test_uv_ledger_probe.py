@@ -142,6 +142,13 @@ def main() -> int:
         check(plan_drop_1k >= 4,
               f"full_1440 下可降到 1024 的有 {plan_drop_1k} 件（密度判据给结论，不再用 coverage 线）")
 
+    print("\n[四象限：密度 × 内容]")
+    from uv_ledger_probe import quadrant
+    check(quadrant("OK", 2.0, 0.55) == "别动", "甜品店：密度够但 2.0 DN/cm + 55% 平涂 → 别动")
+    check(quadrant("LOW", 11.3, 0.31) == "先重画", "莲（现状）：密度不够且内容偏空 → 先重画")
+    check(quadrant("LOW", 36.7, 0.13) == "值得升档", "芦花若不足：内容密 → 值得升档")
+    check(quadrant("OK", 18.3, 0.11) == "可降档", "丛雨校服：密度够且内容密 → 可降档")
+
     print("\n[局部密度：全局数掩盖了什么]")
     lian_r = rows.get("莲·常服")
     if lian_r:
