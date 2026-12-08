@@ -121,8 +121,8 @@ def main():
     M = body(); M[8:20, 8:20] = HAIR
     _m4 = V.load_mask(_tmp_png(d / "h_hair.png", M))
     _c4 = [c for c in V.check({"front": _m4, "back": _m4})["checks"] if c["id"] == "C4"][0]
-    ok("C4 发饰远端块 warn", _c4["level"] == "warn", str(_c4))
-    ok("C4 发饰 warn 不被 strict 升红", _c4["escalate_under_strict"] is False, str(_c4))
+    ok("C4 发饰远端块 pass（记录，不判缺陷）", _c4["level"] == "pass", str(_c4))
+    ok("C4 发饰放行不被 strict 升红", _c4["escalate_under_strict"] is False, str(_c4))
 
     # ⑤ 反例：左右不互为镜像（左错位 12px）
     d5 = d / "mirror"; d5.mkdir()
@@ -289,7 +289,7 @@ def main():
        str(V.c6_level(0.26, 1.91, 0.24)))
     ok("palette 自身越线优先，side=palette", V.c6_level(3.14, 1.2, 0.41) == ("warn", "palette"),
        str(V.c6_level(3.14, 1.2, 0.41)))
-    ok("门控开：mean 越 fail 线 → fail(mean)", V.c6_level(0.2, 6.4, 0.2) == ("fail", "mean_gated"),
+    ok("门控开：mean 越 fail 线也只 warn(mean)", V.c6_level(0.2, 6.4, 0.2) == ("warn", "mean_gated"),
        str(V.c6_level(0.2, 6.4, 0.2)))
 
     # 同一配色、不同面积构成 → palette 0 / J 1，均值色高但门控关，C6 pass

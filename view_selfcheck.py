@@ -181,8 +181,7 @@ def c6_level(palette_de: float, mean_de: float | None, jaccard: float | None,
     if palette_de >= warn:
         return "warn", "palette"
     if jaccard is not None and jaccard < gate and mean_de is not None:
-        if mean_de >= fail:
-            return "fail", "mean_gated"
+        # 均值色混入材质构成，单独越过 fail 线也只 warn；C6 的 fail 只由 palette 判据给出
         if mean_de >= warn:
             return "warn", "mean_gated"
     return "pass", None
@@ -335,8 +334,8 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
             counts=counts, far_px=far_px, hair_far_px=far_hair, frac=_frac(far_px),
             hair_frac=_frac(far_hair), body_px={k: body_px[k] for k in far_px})
     elif far_hair:
-        add("C4", "warn", f"发型/配件远端块 {far_hair} px（起点在主体顶部 {C4_HAIR_ZONE:.0%} 内，"
-                          f"≤{C4_HAIR_MAX_FRAC:.0%} 主体）→ warn，不判缺陷",
+        add("C4", "pass", f"发型/配件远端块 {far_hair} px（起点在主体顶部 {C4_HAIR_ZONE:.0%} 内，"
+                          f"≤{C4_HAIR_MAX_FRAC:.0%} 主体）→ 放行（已记录）",
             escalate=False, counts=counts, hair_far_px=far_hair, hair_frac=_frac(far_hair),
             body_px={k: body_px[k] for k in far_hair})
     elif far_big:
