@@ -167,6 +167,15 @@ def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evide
     CS.main(["--index", str(idx), "--out", str(panel), "--cols", str(cols),
              "--tile-w", "560" if cols == 3 else "520",
              "--title", title, "--max-rows", "2", "--info-w", "430"])
+    # contact 是派生证据，也必须进 raw manifest；否则 shot_audit 会把它判成“来历不明 PNG”。
+    try:
+        import shotlib as _S
+        from PIL import Image as _Img
+        w, h = _Img.open(panel).size
+        _S.stamp(out, [str(panel)], "vrt_report", 1, view="contact", res=(w, h),
+                 extra={"derived_from": [str(paths[v]) for v in views]})
+    except Exception as e:
+        print(f"CONTACT_STAMP_ERROR {e}")
     return panel
 
 

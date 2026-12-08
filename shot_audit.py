@@ -149,7 +149,31 @@ def main(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
     if not args:
         print("用法：shot_audit.py <目录> [--compare <另一目录>] [--blend <blend>]")
+        print("      shot_audit.py --root <reports/shots>   # 全树 raw + layout 一次审计")
         return 2
+    # 全树只读审计：raw manifest 与 layout/contact 不一致一次报出来；旧单目录入口保持。
+    if args[0] in ("--root", "-r"):
+        if len(args) < 2:
+            print("--root 需要 reports/shots 路径")
+            return 2
+        root = Path(args[1])
+        shots = root if root.name == "shots" else root / "shots"
+        import audit_shots_layout as L
+        layout = L.audit(shots.parent, shots)
+        assets = {}
+        for d in sorted(shots.iterdir()):
+            if not d.is_dir() or d.is_symlink():
+                continue
+            r = audit(d)
+            if r["errors"] or r["warns"]:
+                assets[d.name] = r
+        out = {"root": str(shots), "layout": layout, "assets": assets,
+               "errors": len(layout.get("errors") or []) +
+                         sum(len(r.get("errors") or []) for r in assets.values()),
+               "warnings": len(layout.get("warnings") or []) +
+                           sum(len(r.get("warns") or []) for r in assets.values())}
+        print(json.dumps(out, ensure_ascii=False, indent=1))
+        return 1 if out["errors"] else 0
     target = Path(args[0])
     cmp_dir = None
     blend = None
