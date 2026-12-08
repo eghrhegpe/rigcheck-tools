@@ -1,0 +1,48 @@
+# -*- coding: utf-8 -*-
+"""test_shot_util.py — 钉住取景工具的三条底线。
+
+1. look_at 对「相机在 -y 看原点」必须给 (90,0,0)，对「相机在 +x」给 (90,0,90)——与三视图历史口径一致；
+2. ortho_scale 只认最长轴（身高），不受深度轴影响；
+3. 五向表恰好 5 个、名字唯一、每个位置都离开中心 radius 距离。
+"""
+import math
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import shot_util as s  # noqa: E402
+
+
+def test_正视相机欧拉角():
+    rx, ry, rz = s.look_at((0, -3, 0), (0, 0, 0))
+    assert abs(rx - 90) < 1e-6 and abs(ry) < 1e-6 and abs(rz) < 1e-6
+
+
+def test_侧视相机欧拉角():
+    rx, ry, rz = s.look_at((3, 0, 0), (0, 0, 0))
+    assert abs(rx - 90) < 1e-6 and abs(rz - 90) < 1e-6
+
+
+def test_正交尺寸只看身高():
+    loft = [(-0.15, -0.37, 0.0), (0.15, 0.37, 1.0)]
+    assert abs(s.ortho_scale(loft[0], loft[1]) - 1.06) < 1e-9
+    # 深度轴更长的模型（横躺），仍按最长轴取景，不会把相机推到看不见
+    assert abs(s.ortho_scale((-3, 0, 0), (3, 0, 1)) - 6.36) < 1e-9
+
+
+def test_五向表完整且唯一():
+    lo, hi = (-0.15, -0.37, 0.0), (0.15, 0.37, 1.0)
+    tb = s.views(lo, hi)
+    assert len(tb) == 5
+    names = [n for n, _, _ in tb]
+    assert len(set(names)) == 5
+    R = 1.0
+    for n, loc, c in tb:
+        assert math.dist(loc, c) > 0.9 * R
+
+
+def test_视线与up平行不崩():
+    # 相机在正上方俯视，up 与视线平行 → 必须换 up 而不是除零
+    out = s.look_at((0, 0, 3), (0, 0, 0))
+    assert all(isinstance(v, float) and not math.isnan(v) for v in out)

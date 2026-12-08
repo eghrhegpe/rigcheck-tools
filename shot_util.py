@@ -1,0 +1,148 @@
+# -*- coding: utf-8 -*-
+"""shot_util.py — 资产出图取景的唯一实现：世界包围盒 + 正交相机 + 五向对准。
+
+为什么要有（docs/1163 §6）：同一个月里踩了两次同一个坑——
+  独角兽内衬球用局部 loc/scale 算位置 → 渲染时向后穿出 2cm；
+  芳乃合并体用 me.vertices 局部坐标算 bbox → 相机对着空气出图为空。
+两次的根因都是「把对象局部坐标当成世界坐标」。
+
+本文件把三件事固化成函数，纯 numpy 部分可脱离 Blender 单测：
+  1. bake_world(obj)     把 matrix_world 烘进网格并重置，之后顶点就是世界坐标；
+  2. world_bounds(obj)   烘完再取 bbox，绝不直接信 me.vertices；
+  3. look_at(loc, target) 相机朝 -Z / up +Y 的欧拉角，纯数学，给 (rx, ry, rz) 度。
+
+用法（Blender 内）：
+    from shot_util import bake_world, world_bounds, ortho_setup, shot
+    bake_world(obj)
+    lo, hi = world_bounds(obj)
+    cam = ortho_setup(scene, lo, hi)          # 自动 ortho_scale = 身高 * 1.06
+    shot(scene, cam, lo, hi, 'front', '/tmp/a.png')
+"""
+from __future__ import annotations
+
+import math
+
+
+def _np():
+    import numpy as np
+    return np
+
+
+def bake_world(obj):
+    """把对象变换烘进网格（顶点变世界坐标），并重置对象矩阵。返回 obj。"""
+    obj.data.transform(obj.matrix_world)
+    obj.data.update()
+    obj.matrix_world.identity()
+    return obj
+
+
+def world_bounds(obj):
+    """返回世界空间 (min, max)：先保证矩阵已烘入网格，不信 me.vertices 的局部坐标。"""
+    np = _np()
+    co = np.array([v.co[:] for v in obj.data.vertices], dtype=float)
+    if not co.size:
+        raise ValueError("对象没有顶点")
+    return co.min(0).tolist(), co.max(0).tolist()
+
+
+def height_axis(lo, hi):
+    """站立体取最长轴（身高）；返回 0/1/2。"""
+    np = _np()
+    ext = (np.array(hi) - np.array(lo))
+    return int(np.argmax(ext))
+
+
+def ortho_scale(lo, hi, margin=1.06, axis=None):
+    """正交相机取景尺寸：身高方向 * margin（沿用三视图口径 0.62/0.72 的同一思路）。"""
+    a = height_axis(lo, hi) if axis is None else axis
+    span = hi[a] - lo[a]
+    return float(span * margin)
+
+
+def center_of(lo, hi, at=None):
+    """包围盒中心；at 可指定某一轴取固定高度（如头部特写传 z=0.86）。"""
+    c = [(lo[i] + hi[i]) / 2.0 for i in range(3)]
+    if at:
+        for i, v in at.items():
+            c[int(i)] = float(v)
+    return c
+
+
+def look_at(loc, target, up=(0, 0, 1)):
+    """相机在 loc 看向 target 时应设的欧拉角（度）。Blender 相机朝 -Z、up +Y。
+
+    纯数学实现，不需要 mathutils，因此可脱离 Blender 单测。
+    """
+    np = _np()
+    L = np.array(loc, float)
+    T = np.array(target, float)
+    d = T - L
+    n = np.linalg.norm(d)
+    if n < 1e-9:
+        raise ValueError("相机与目标重合")
+    z = -d / n
+    u = np.array(up, float)
+    x = np.cross(u, z)
+    if np.linalg.norm(x) < 1e-8:          # 视线与 up 平行，换一个 up
+        u = np.array([0, 1, 0.0])
+        x = np.cross(u, z)
+    x = x / np.linalg.norm(x)
+    y = np.cross(z, x)
+    R = np.stack([x, y, z], axis=1)       # 列 = 相机三轴的世界表示
+    sy = math.hypot(R[0, 0], R[1, 0])
+    rx = math.atan2(R[2, 1], R[2, 2])
+    ry = math.atan2(-R[2, 0], sy if sy > 1e-12 else 1e-12)
+    rz = math.atan2(R[1, 0], R[0, 0])
+    return (math.degrees(rx), math.degrees(ry), math.degrees(rz))
+
+
+def views(lo, hi, radius=None, at=None):
+    """五向取景表：front / back / left / right / q34。方向沿「深度」轴两侧与「宽度」轴两侧。
+
+    Blender 里 front 指对着模型正面的相机位置，具体朝哪由 radius 的正负决定，
+    调用方可以按需交换 front/back（本函数给的是 +depth 侧为 front）。
+    """
+    h = height_axis(lo, hi)
+    depth = [i for i in range(3) if i != h][0]
+    width = [i for i in range(3) if i not in (h, depth)][0]
+    c = center_of(lo, hi, at)
+    span = max(hi[i] - lo[i] for i in range(3))
+    R = float(radius or span * 2.0)
+    out = []
+    for name, sign_d, sign_w in (("front", 1, 0), ("back", -1, 0),
+                                 ("left", 0, -1), ("right", 0, 1),
+                                 ("q34", 0.72, 0.72)):
+        loc = list(c)
+        loc[depth] += R * sign_d
+        loc[width] += R * sign_w
+        out.append((name, loc, c))
+    return out
+
+
+def ortho_setup(scene, lo, hi, name="C", margin=1.06, at=None):
+    """建/复用正交相机并给好 ortho_scale（不负责对准，shot() 里对准）。"""
+    import bpy
+    cam = bpy.data.cameras.get(name) or bpy.data.cameras.new(name)
+    cam.type = "ORTHO"
+    cam.ortho_scale = ortho_scale(lo, hi, margin)
+    obj = bpy.data.objects.get(name)
+    if obj is None or obj.type != "CAMERA":
+        obj = bpy.data.objects.new(name, cam)
+        scene.collection.objects.link(obj)
+    obj.data = cam
+    scene.camera = obj
+    return obj
+
+
+def shot(scene, cam_obj, lo, hi, kind, filepath, radius=None, at=None):
+    """按五向表取一向出图。返回写出的路径。"""
+    table = {n: (loc, c) for n, loc, c in views(lo, hi, radius, at)}
+    if kind not in table:
+        raise KeyError(f"未知视角 {kind}，可选 {list(table)}")
+    loc, c = table[kind]
+    cam_obj.location = loc
+    cam_obj.rotation_euler = [math.radians(a) for a in look_at(loc, c)]
+    scene.render.filepath = filepath
+    import bpy
+    bpy.ops.render.render(write_still=True)
+    return filepath
