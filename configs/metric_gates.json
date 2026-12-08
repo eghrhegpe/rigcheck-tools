@@ -3,10 +3,21 @@
  "spread": {
   "value": 24,
   "what": "density_spread = p95÷p5(每面 UV 面积/3D 面积)",
-  "evidence_domain": "4096 档（夹逼两端都是 2K/4K 口径：在用最高 11.1、莲 423）",
+  "evidence_domain": "4096 档为主（真资产夹逼：在用最高 11.1 / 莲 423），1K–4K 三档已用自造坏件补验",
   "basis": "11.1 vs 423 差 38×；24 对在用最高值有 2.2× 裕度，对坏件有 17.6× 排除力",
   "scale_drift": "档位引起 +26%（1K 1.68 vs 4K 1.33）",
-  "unverified": "1K 档的坏件没测过——24 这一行不能直接用于 1K 判定"
+  "unverified": null,
+  "bad_reference": {
+   "how": "自造坏件：xatlas 打包后用 shrink_islands(frac=0.3, scale=0.05) 复现 §13 的『按岛重标定』",
+   "spread": {
+    "1024": 554,
+    "2048": 495,
+    "4096": 472
+   },
+   "real_asset_423": "4K 档自造 472 与真资产 423 差 11%（同一机制独立复现）",
+   "why_no_packer_needed": "坏因是打包后的 UV 操作，不是 Tripo 的 chart 生成；岛数三档恒定已证明后者不是坏因",
+   "margin_at_1k": "554/24 = 23×；且坏件在低档读数更高（方向保守，不会漏）"
+  }
  },
  "texel_density": {
   "full_1440": 785,

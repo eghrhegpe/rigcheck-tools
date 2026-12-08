@@ -25,7 +25,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 from uv_ledger_probe import util  # noqa: E402
-from texture_structure_probe import DIST, density_spread, island_labels  # noqa: E402
+from texture_structure_probe import DIST, density_spread, island_labels, shrink_islands  # noqa: E402
 
 import numpy as np  # noqa: E402
 
@@ -81,7 +81,8 @@ def _fit_limit(rows: list[dict]) -> dict:
             "b": round(float(sol[1]), 1)}
 
 
-def run_one(name: str, path: str, padding: int = PADDING, relative: bool = False) -> dict:
+def run_one(name: str, path: str, padding: int = PADDING, relative: bool = False,
+            bad_scale: float | None = None, bad_frac: float = 0.3) -> dict:
     import trimesh
     from xatlas_pack import atlas_generate
 
@@ -101,6 +102,12 @@ def run_one(name: str, path: str, padding: int = PADDING, relative: bool = False
         F2 = np.asarray(idx, dtype=np.int64).reshape(-1, 3)
         u = util(V2, F2, np.asarray(uv))
         frac = _island_area_fractions(V2, F2, np.asarray(uv))
+        spread_clean = round(density_spread(V2, F2, np.asarray(uv)), 2)
+        spread_bad = None
+        if bad_scale is not None:
+            # 自造坏件：打包后再按岛重标定（正是 §13 判定的 Tripo 坏因），不依赖我们拿不到的打包器
+            uv_bad = shrink_islands(V2, F2, np.asarray(uv), frac=bad_frac, scale=bad_scale, seed=3)
+            spread_bad = round(density_spread(V2, F2, uv_bad), 2)
         rows.append({
             "res": res,
             "islands": u["islands"],
@@ -108,7 +115,8 @@ def run_one(name: str, path: str, padding: int = PADDING, relative: bool = False
             "overlap": round(u["overlap"], 4),
             "degenerate": round(u["degenerate"], 4),
             "uv_area": round(u["uv_area"], 4),
-            "spread": round(density_spread(V2, F2, np.asarray(uv)), 2),
+            "spread": spread_clean,
+            "spread_bad": spread_bad,
             "texel_density": round(res * (u["coverage"] / area) ** 0.5, 0),
             "padding_px": pad,
             "_frac": frac,
@@ -133,6 +141,8 @@ def main(argv=None) -> int:
     ap.add_argument("glb", nargs="?")
     ap.add_argument("--padding", type=int, default=PADDING)
     ap.add_argument("--relative", action="store_true", help="gutter 按档位等比（k=4/4096），钳 4px 下限")
+    ap.add_argument("--bad-scale", type=float, default=None,
+                    help="自造坏件：打包后随机 30%% 岛缩到该 scale（复现 §13 的按岛重标定）")
     ap.add_argument("--json-out")
     a = ap.parse_args(argv)
     cases = DEFAULT_CASES if a.all else ({Path(a.glb).stem: a.glb} if a.glb else {})
@@ -140,14 +150,15 @@ def main(argv=None) -> int:
         ap.error("给一个 .glb 或 --all")
     out = []
     for name, p in cases.items():
-        r = run_one(name, p, a.padding, a.relative)
+        r = run_one(name, p, a.padding, a.relative, a.bad_scale)
         out.append(r)
         print(f"\n{name}  面积 {r['area_m2']} m²  padding {a.padding} texel")
         print(f"  {'档位':>6}{'pad':>5}{'岛':>7}{'覆盖':>8}{'重叠':>8}{'spread':>8}{'密度px/m':>10}"
-              f"{'gutter空':>9}{'布局空':>8}{'岛占比漂移 p50/p95':>22}")
+              f"{'spread坏':>10}{'密度px/m':>10}{'gutter空':>9}{'布局空':>8}{'岛漂移 p50/p95':>18}")
         for x in r["rows"]:
+            bad = f"{x['spread_bad']:>10.2f}" if x.get("spread_bad") else ""
             print(f"  {x['res']:>6}{x['padding_px']:>5}{x['islands']:>7}{x['coverage']:>8.3f}{x['overlap']:>8.3f}"
-                  f"{x['spread']:>8.2f}{x['texel_density']:>10.0f}{x['gutter_empty']:>9.3f}{x['layout_empty']:>8.3f}"
+                  f"{x['spread']:>8.2f}{bad}{x['texel_density']:>10.0f}{x['gutter_empty']:>9.3f}{x['layout_empty']:>8.3f}"
                   f"{x['island_frac_p50_drift']:>12.3f}/{x['island_frac_p95_drift']:.3f}")
         print(f"  → 覆盖极限 {r['coverage_limit']:.3f}：布局空置 {r['layout_empty']:.3f}（档位无关）、"
               f"gutter 空置随 1/res 变化")

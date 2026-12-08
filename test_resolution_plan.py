@@ -109,12 +109,26 @@ def main() -> int:
     check(1500 < vc.px_per_m("close_1440"),
           "2K 重打包 1474–1500 < 1571 → 特写不够；4K 是下限，不能再降一档")
 
+    print("\n[1K 坏件：自造，不依赖拿不到的打包器]")
+    rb = rp.run_one("莲·常服", rp.DEFAULT_CASES["莲·常服"], bad_scale=0.05)
+    b = {x["res"]: x["spread_bad"] for x in rb["rows"]}
+    check(all(b[v] is not None for v in (1024, 2048, 4096)), "三档都能量出坏件 spread")
+    check(b[1024] > b[2048] > b[4096],
+          f"坏件 spread 随档位降 {b[1024]:.0f} > {b[2048]:.0f} > {b[4096]:.0f}"
+          "（低档更高 = 更易触发，方向保守，不会漏）")
+    check(abs(b[4096] - 423) / 423 < 0.2,
+          f"4K 档自造 {b[4096]:.0f} 与真资产 423 同在 ±20%（同一机制的独立复现）")
+    check(b[1024] / 24 >= 20, f"1K 档坏件 {b[1024]:.0f} 对闸 24 有 {b[1024]/24:.0f}× 裕度（闸在 1K 不会漏）")
+    check(max(x["spread"] for x in r["rows"]) / 24 < 0.1,
+          f"干净件最高 {max(x['spread'] for x in r['rows']):.2f} 只有闸的 1/13（不会误报）")
+
     print("\n[参数表带证据域]")
     gates = vc.load() and __import__("json").loads(
         (Path(__file__).parent / "configs" / "metric_gates.json").read_text(encoding="utf-8"))
     check(gates["spread"]["value"] == 24, "spread 闸 = 24")
     check("4096" in gates["spread"]["evidence_domain"], f"证据域写明 4096 档：{gates['spread']['evidence_domain'][:28]}…")
-    check("1K" in gates["spread"]["unverified"], "并写明 1K 坏件未测（不能拿 1K 数据来夹）")
+    check("1K" in gates["spread"]["evidence_domain"],
+          "证据域已扩到 1K（自造坏件 s=0.05：554 对 24 有 23× 裕度）")
     check(gates["waste"]["gutter_floor_px"] == 4, "gutter 下限 4px 已登记")
 
     if bad:
