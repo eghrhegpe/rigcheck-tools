@@ -3,6 +3,7 @@
 
     python3 _rigcheck/shot_audit.py <shots目录>
     python3 _rigcheck/shot_audit.py <旧目录> --compare <新目录>
+    python3 _rigcheck/shot_audit.py --root _rigcheck/reports/shots   # raw + layout 全树审计
 
 为什么要这套：2026-12-07 之前的出图是**裸 PNG**——没有机位、没有 blend 指纹、没有工具版本。
 于是"这张图袖口飞了"说不清是权重变了、机位变了，还是拿错 blend 渲的；两轮图也没法机器比。
