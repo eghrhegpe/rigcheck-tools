@@ -835,14 +835,27 @@ def cmd_deliver(a) -> int:
     # 因为闸自己崩掉比漏报更难发现（s3gate rev=2 的 GLB 漏映射就是这么埋了一整天）。
     if getattr(a, "s3gate", "") == "auto":
         s3_json = _rep_dir / f"{asset}{_tag}_s3gate.json"
+        err_log = _rep_dir / f"{asset}{_tag}_s3gate_error.log"
         print(f"  s3gate auto → {s3_json.name}（只记录，不拦交付）")
         try:
             import s3gate as _s3
             _s3.main([str(glb), "--json", str(s3_json)])
+            if err_log.exists():
+                err_log.unlink()          # 上一轮崩溃日志已过时，别让旧坑冒充新坑
             a.s3gate = str(s3_json)
         except Exception as e:  # 读数异常不该把交付整条链带走
-            print(f"  s3gate auto 失败（{type(e).__name__}: {e}），本次不冻结 checks.s3gate")
+            # 但必须留痕：吞掉 traceback = 同类 bug 再埋几个月（rev=2 的 GLB KeyError 就是这么埋的）。
+            import traceback
+            err_log.write_text(
+                f"# s3gate auto 失败\n# glb: {glb}\n# asset: {asset}{_tag}\n"
+                f"# {type(e).__name__}: {e}\n\n" + traceback.format_exc(), encoding="utf-8")
+            print(f"  s3gate auto 失败（{type(e).__name__}: {e}）→ {err_log.name}；"
+                  "本次不冻结 checks.s3gate")
             a.s3gate = ""
+    elif getattr(a, "s3gate", ""):
+        err_log = _rep_dir / f"{asset}{_tag}_s3gate_error.log"
+        if err_log.exists():
+            err_log.unlink()
 
     _flag = {c["role"]: c["manifest_flag"] for c in DELIVER_CHAIN}
 
@@ -1011,6 +1024,10 @@ def cmd_deliver(a) -> int:
     margs += _manifest_opts()
     p = run_py("manifest", margs, verbose=a.verbose)
     print("  " + (p.stdout.strip().splitlines()[-1] if p.stdout.strip() else p.stderr.strip()[-300:]))
+    # 「没跑」必须在交付日志里可见：否则下一轮盘点会看到「checks.s3gate 全缺」，
+    # 又分不清是没开、崩了、还是压根没跑（rev=1 的归因错误就是这么来的）。
+    if not getattr(a, "s3gate", ""):
+        print("  s3gate: not run（checks.s3gate 本次为空；要留读数用 --s3gate auto）")
     if p.returncode >= 2:
         print("  注意： manifest 崩溃——asset.json 未固化完整，退出码 2")
         return 2
@@ -1592,7 +1609,7 @@ def cmd_shots(a) -> int:
     grid = outdir / f"{p.stem}_grid.png"
     if r.returncode == 0 and grid.exists():
         annotate_cells(grid, [("front", 0.0, 1 / 3), ("right", 1 / 3, 2 / 3), ("back", 2 / 3, 1.0)],
-                       note=f"{p.name} · {a.size}px/格 · {mode} · as-saved")
+                       note=f"{p.name} · {a.size}px/格 · {mode} · {getattr(a, 'pose_mode', 'as-saved')}")
     for f in sorted(outdir.glob("*.png")):
         print("  " + str(f))
 
@@ -1628,12 +1645,15 @@ def cmd_shots(a) -> int:
             if getattr(a, "env_hash", None) and a.env_hash != env:
                 _die(f"--env-hash 与 sidecar 推导不一致：手传 {a.env_hash} / 推导 {env}")
             a.env_hash = env
-            print(f"ENV_HASH {env} pose={side['pose_hash']} res={side['resolution']} "
+            view_sig = _B.view_signature_from_sidecar(side)
+            a.view_signature = view_sig
+            print(f"ENV_HASH {env} pose={side['pose_hash']} view_sig={view_sig or '-'} res={side['resolution']} "
                   f"engine={side.get('engine')} blender={ver}")
         if bs:
             asset = getattr(a, "asset_id", None) or outdir.name
             doc = _B.load_store(bs)
-            baseline_edges = {v: _B.get_entry(doc, asset, v, a.env_hash)
+            baseline_edges = {v: _B.get_entry(doc, asset, v, a.env_hash,
+                                              getattr(a, "view_signature", None))
                               for v in VS.auto_views(outdir)}
             baseline_edges = {k: v for k, v in baseline_edges.items() if v}
             if not baseline_edges:

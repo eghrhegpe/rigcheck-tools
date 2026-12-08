@@ -1,5 +1,5 @@
 {
- "version": 1,
+ "version": 2,
  "built": "2026-12-08",
  "source": {
   "kind": "reports/part/*_parts.json",
@@ -8,29 +8,34 @@
   "note": "文件级折一条；只读存量读数，不重算几何"
  },
  "lineage_rules": {
-  "hunyuan_direct": "shells<=1 且 faces>=45000 且 boundary_edges==0",
-  "tripo_split": "shells>=20",
+  "hunyuan_direct": "文件合计：shells<=1 且 faces>=45000 且 boundary_edges==0",
+  "tripo_split": "文件合计：shells>=20",
   "unknown": "其余（含焊后 1 壳的中模）"
  },
+ "small_n_rule": "n_files<30 的层只报 P50/max，P95/P99 不外推",
  "lineages": {
   "hunyuan_direct": {
    "files": 8,
    "parts": 8,
+   "small_n": true,
    "metrics": {
     "shells_per_1k": {
      "p50": 0.02,
      "p95": 0.02,
-     "p99": 0.02
+     "p99": 0.02,
+     "max": 0.02
     },
     "bnd_per_1k": {
      "p50": 0.0,
      "p95": 0.0,
-     "p99": 0.0
+     "p99": 0.0,
+     "max": 0.0
     },
     "nm_per_1k": {
      "p50": 0.0,
      "p95": 0.53,
-     "p99": 0.67
+     "p99": 0.67,
+     "max": 0.71
     },
     "nm_ratio_knots": [
      0.0,
@@ -55,21 +60,25 @@
   "tripo_split": {
    "files": 115,
    "parts": 8156,
+   "small_n": false,
    "metrics": {
     "shells_per_1k": {
      "p50": 1.77,
      "p95": 3.54,
-     "p99": 10.41
+     "p99": 10.41,
+     "max": 11.21
     },
     "bnd_per_1k": {
      "p50": 83.42,
      "p95": 199.07,
-     "p99": 365.62
+     "p99": 365.62,
+     "max": 458.87
     },
     "nm_per_1k": {
      "p50": 25.61,
      "p95": 73.47,
-     "p99": 110.72
+     "p99": 110.72,
+     "max": 246.23
     },
     "nm_ratio_knots": [
      0.0,
@@ -94,21 +103,25 @@
   "unknown": {
    "files": 9,
    "parts": 164,
+   "small_n": true,
    "metrics": {
     "shells_per_1k": {
      "p50": 0.03,
      "p95": 600.03,
-     "p99": 920.01
+     "p99": 920.01,
+     "max": 1000.0
     },
     "bnd_per_1k": {
      "p50": 0.0,
      "p95": 1845.87,
-     "p99": 2769.17
+     "p99": 2769.17,
+     "max": 3000.0
     },
     "nm_per_1k": {
      "p50": 0.0,
      "p95": 60.93,
-     "p99": 73.13
+     "p99": 73.13,
+     "max": 76.18
     },
     "nm_ratio_knots": [
      0.0,

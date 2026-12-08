@@ -119,7 +119,11 @@ def strata_block(ro):
     if not lb:
         return lin, None
     m = lb.get("metrics") or {}
-    blk = {"lineage": lin, "n_files": lb.get("files"), "n_parts": lb.get("parts"), "metrics": {}}
+    n_files = lb.get("files") or 0
+    # n<30 的层：P95/P99 与"最大值"几乎同义（混元层 8 份，P99 就是 max）。
+    # 保留字段但标 small_n，判词只报 P50/max——不让人把 8 件的分位当分布读。
+    blk = {"lineage": lin, "n_files": n_files, "n_parts": lb.get("parts"),
+           "small_n": n_files < 30, "metrics": {}}
     for key, val in (("shells_per_1k", (ro.get("shells") or 0) * 1000 / faces if faces else None),
                      ("bnd_per_1k", (ro.get("boundary_edges") * 1000 / faces)
                       if (faces and ro.get("boundary_edges") is not None) else None),
@@ -129,7 +133,7 @@ def strata_block(ro):
             continue
         blk["metrics"][key] = {"value": None if val is None else round(val, 2),
                                "p50": m[key].get("p50"), "p95": m[key].get("p95"),
-                               "p99": m[key].get("p99")}
+                               "p99": m[key].get("p99"), "max": m[key].get("max")}
     return lin, blk
 
 
@@ -366,10 +370,14 @@ def render(r):
         for key, label in (("shells_per_1k", "壳"), ("bnd_per_1k", "边界"), ("nm_per_1k", "非流形")):
             v = m.get(key)
             if v and v.get("value") is not None:
-                seg.append(f"{label}/千面 {v['value']:g}（同线 P50 {v['p50']:g} / P95 {v['p95']:g}）")
+                if sb.get("small_n"):
+                    seg.append(f"{label}/千面 {v['value']:g}（同线 P50 {v['p50']:g} / max {v.get('max', '-')}）")
+                else:
+                    seg.append(f"{label}/千面 {v['value']:g}（同线 P50 {v['p50']:g} / P95 {v['p95']:g}）")
         if seg:
+            tail = "；n<30，P95/P99 与 max 同义，仅报 P50/max" if sb.get("small_n") else ""
             lines.append(f" 同线 {sb['lineage']}（{sb['n_files']} 份 / {sb['n_parts']} 件，焊后口径）："
-                         + "；".join(seg))
+                         + "；".join(seg) + tail)
     top = r.get("topk") or []
     if top:
         lines.append(f" top{len(top)} 待核（同线分位排序，附位置；只是复核清单，不改判定）：")
