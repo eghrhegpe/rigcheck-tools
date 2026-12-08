@@ -22,7 +22,7 @@
 
 产物：
   `{outdir}/tiles/{tag}_{state}_{view}.png`   单格
-  `{outdir}/{tag}_sheet.png`                  对照表（调 `contact_sheet.py`，PIL 加标题）
+  `{outdir}/{tag}_sheet.png`                  对照表（调 `sheet.py --mode index`，PIL 加标题）
   `{outdir}/{tag}_index.json`                 每格的状态/骨/角度/读数，可追溯
 """
 import json
@@ -541,10 +541,10 @@ def main(argv=None) -> int:
     print("INDEX %s（%d 状态 × %d 视角）" % (idx, len(doc["rows"]), len(views)))
     if "no-sheet" not in o:
         sheet = os.path.join(outdir, "%s_sheet.png" % tag)
-        rc = subprocess.run([_sheet_python(), os.path.join(HERE, "contact_sheet.py"),
+        rc = subprocess.run([_sheet_python(), os.path.join(HERE, "sheet.py"),
                              "--index", idx, "--out", sheet, "--tile-w", str(rw)]).returncode
         if rc != 0:
-            print("WARN contact_sheet 失败 rc=%d（单格图仍在 %s）" % (rc, outdir), file=sys.stderr)
+            print("WARN sheet.py index 失败 rc=%d（单格图仍在 %s）" % (rc, outdir), file=sys.stderr)
     files = [s["tiles"][v] for s in doc["rows"] for v in doc["columns"]] if not quiet else []
     man = S.stamp(outdir, files, "bind_views", 3, blend=bpy.data.filepath, cam=cam,
                   view=",".join(doc["columns"]), pose="preset:%s" % preset,

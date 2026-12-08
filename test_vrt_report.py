@@ -1,7 +1,7 @@
 """vrt_report 的单测：连续超差行数判据与自比对。"""
 import json
 import numpy as np
-from contact_sheet import diagnostic_order
+from sheet import diagnostic_order
 from vrt_report import longest_run, measure, make_contact_sheet, make_palette_panel
 from pathlib import Path
 import paths

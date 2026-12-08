@@ -632,7 +632,7 @@ CAP_RULES = (
     ("贴图", ("uv", "tex", "texture", "part_color", "skin_classify", "xatlas")),
     ("物理", ("spring", "cloth", "hair_phys", "houdini")),
     ("渲染", ("shot", "view_compare", "mesh_render", "pose_render", "turntable", "anim_render",
-             "home_shot", "hilite", "paint_by_bone", "show_island", "contact_sheet",
+             "home_shot", "hilite", "paint_by_bone", "show_island", "sheet",
              "crop_turnaround", "limb_probe", "mesh_view", "outline")),
     ("治理", ("toollint", "docslint", "docgen", "docs_", "guard", "spec", "status", "manifest",
              "ledger", "code_index", "dupe", "dead_evidence", "repo_hygiene", "entry_check",

@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import bind_views as bv  # noqa: E402
-import contact_sheet as cs  # noqa: E402
+import sheet as cs  # noqa: E402
 
 OK, BAD = 0, []
 
