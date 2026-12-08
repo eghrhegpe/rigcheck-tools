@@ -88,6 +88,28 @@ def docs_block_stale(repo: str, cached: list) -> tuple[bool, str]:
     return True, (r.stdout or "") + (r.stderr or "")
 
 
+def _note_once(repo: str, text: str) -> None:
+    """同一条提示：该仓库首次出现时打印，之后只落日志（把「安静」与「失明」分开）。"""
+    import hashlib
+    import time
+    base = os.path.join(repo, "_rigcheck", ".gate_cache")
+    os.makedirs(base, exist_ok=True)
+    key = hashlib.sha256(os.path.abspath(repo).encode()).hexdigest()[:10]
+    seen = os.path.join(base, f"path_gate_notice_{key}.seen")
+    try:
+        with open(os.path.join(base, "precommit_path_gate.log"), "a", encoding="utf-8") as f:
+            f.write("%s repo=%s %s\n" % (time.strftime("%Y-%m-%dT%H:%M:%S"), os.path.abspath(repo), text))
+    except OSError:
+        pass
+    if os.path.exists(seen):
+        return
+    print(f"[precommit] {text}（此提示每个仓库只打印一次，后续只记 .gate_cache/precommit_path_gate.log）")
+    try:
+        open(seen, "w", encoding="utf-8").close()
+    except OSError:
+        pass
+
+
 def main(repo: str = ".") -> int:
     stale, msg = docs_block_stale(repo, staged_paths(repo))
     if stale:
@@ -103,8 +125,11 @@ def main(repo: str = ".") -> int:
         # 但**不能静默**：2026-12-08 实测主仓与工具仓都没有 .session_paths，
         # 于是这道闸整天一次也没触发，而提交里不断扫进并行会话的文件——
         # 「闸没触发」「闸被跳过」「闸根本没装」是三种状态，事后要能分开读。
-        print(f"[precommit] 未启用路径范围闸：仓库根没有 {LIST_NAME}"
-              f"（本次只查生成块新鲜度；要启用就写一行一路径前缀）")
+        # 「闸没触发 / 被跳过 / 根本没装」要能分开读，但**不许刷屏**（2026-12-08 用户反馈：
+        # 每次提交都提示一遍等于噪音，人会开始无视它）。改为：控制台只提示一次，
+        # 之后每次照旧落一行到 precommit_path_gate.log——状态仍可审计，只是不吵。
+        _note_once(repo, f"未启用路径范围闸：仓库根没有 {LIST_NAME}"
+                         f"（本次只查生成块新鲜度；要启用就写一行一路径前缀）")
         return 0
     bad = violations(staged_paths(repo), allow)
     if not bad:
