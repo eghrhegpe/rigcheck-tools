@@ -23,6 +23,12 @@ except ModuleNotFoundError:      # 纯逻辑可单测
     bpy = None
 import numpy as np
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+try:
+    import riglib                    # 探针侧唯一几何内核（2026-08 起 17 个脚本共用）
+except ModuleNotFoundError:
+    riglib = None
+
 TOL_MM = 2.0
 MAX_BAD_RATIO = 0.05
 MIN_MOVE_MM = 0.5
@@ -43,38 +49,27 @@ def verdict_of(no_bind, samples, bad_ratio, max_bad_ratio=MAX_BAD_RATIO):
 
 
 def _mdiff(a, b):
-    return max(abs(a[i][j] - b[i][j]) for i in range(4) for j in range(4))
+    return riglib.mat_diff(a, b)
 
 
 def _reset(rig):
-    for pb in rig.pose.bones:
-        pb.rotation_mode = 'XYZ'
-        pb.rotation_euler = (0, 0, 0)
-        pb.location = (0, 0, 0)
-        pb.scale = (1, 1, 1)
+    """回 rest。等效于旧版「rotation_mode=XYZ + loc/rot/scale 归零」，交由 riglib 统一。"""
+    riglib.clear_pose(rig)
     bpy.context.view_layer.update()
 
 
 def _mats(rig):
-    return {b.name: b.matrix.copy() for b in rig.pose.bones}
+    return riglib.pose_snapshot(rig)
 
 
 def _eval_co(ob):
     dg = bpy.context.evaluated_depsgraph_get()
     dg.update()
-    ev = ob.evaluated_get(dg)
-    me = ev.to_mesh()
-    mw = np.array(ob.matrix_world)
-    co = np.array([list(v.co) for v in me.vertices]) @ mw[:3, :3].T + mw[:3, 3]
-    ev.to_mesh_clear()
-    return co
+    return riglib.world_co(ob, dg)
 
 
 def _rest_co(ob):
-    mw = np.array(ob.matrix_world)
-    co = np.empty(len(ob.data.vertices) * 3)
-    ob.data.vertices.foreach_get("co", co)
-    return co.reshape(-1, 3) @ mw[:3, :3].T + mw[:3, 3]
+    return riglib.xform(ob.matrix_world, riglib.rest_coords(ob))
 
 
 def run(rig, meshes, bone="head", deg=10.0, tol_mm=TOL_MM, min_move_mm=MIN_MOVE_MM,

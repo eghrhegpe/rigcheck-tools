@@ -103,6 +103,20 @@ def sample_world(objs, dg, want_edges=True):
     return out
 
 
+def pose_snapshot(arm):
+    """当前 pose 下每根骨的 4x4 世界矩阵快照（name -> Matrix）。
+
+    此前 bind_contract._mats / bind_audit._pose / probe 类脚本各写一份；
+    判据类工具需要「同一时刻的整骨架快照」来算受影响骨链。
+    """
+    return {b.name: b.matrix.copy() for b in arm.pose.bones}
+
+
+def mat_diff(a, b):
+    """两个 4x4 的最大绝对元素差。矩阵''变了没有''的统一口径。"""
+    return max(abs(a[i][j] - b[i][j]) for i in range(4) for j in range(4))
+
+
 def clear_pose(arm, keep_mode=False):
     """清姿态回 rest。keep_mode=True 时不改 rotation_mode。
 
