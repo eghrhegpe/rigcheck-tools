@@ -77,6 +77,46 @@ def main() -> int:
     check(rows[1024]["spread"] / rows[4096]["spread"] < 1.5,
           "档位引起的 spread 漂移 <1.5x，而坏件/好件差 38x（423 vs 11）→ 单阈值仍可用，只需留裕度")
 
+    print("\n[跨档位外推的检查项：判据里有没有不随档位缩放的固定项]")
+    check(rp.padding_plan(1024, relative=True) == 4 and rp.padding_plan(2048, relative=True) == 4
+          and rp.padding_plan(4096, relative=True) == 4,
+          "等比 gutter 在 ≤4096 三档全被 4px 物理下限钳住（等于没改）")
+    check(rp.padding_plan(8192, relative=True) == 8, "8192 档才升到 8px（等比真正生效）")
+    check(rp.padding_plan(1024, relative=False) == rp.padding_plan(1024, relative=True),
+          "1K 固定 4px 与等比 4px 同值——所以 1K 的 12.8% 漂移不可能靠改规则消掉")
+
+    print("\n[覆盖分列：gutter 空 / 布局空]")
+    check(abs(r["coverage_limit"] - 0.763) < 0.01, f"莲覆盖极限 {r['coverage_limit']:.3f} ≈0.763（拟合 c∞−b/res）")
+    check(abs(r["layout_empty"] - 0.237) < 0.01, f"布局空置 {r['layout_empty']:.3f} ≈0.237（档位无关，降档救不了）")
+    g1k = rows[1024]["gutter_empty"]
+    g4k = rows[4096]["gutter_empty"]
+    check(g1k > 0.20 and g4k < 0.08, f"gutter 空置 1K {g1k:.3f} → 4K {g4k:.3f}（∝1/res 的那一半）")
+    check(abs(g1k + r["layout_empty"] - (1 - rows[1024]["coverage"])) < 0.01,
+          "两列相加 = 总空置（口径闭合）")
+
+    print("\n[结论都要带预置条件]")
+    d1k = vc.density(1024, 0.529, area)
+    check(d1k > vc.px_per_m("hud_1080"), f"莲 1K = {d1k:.0f} > hud_1080 556（1080p 下 1K 仍够）")
+    check(d1k < vc.px_per_m("full_1440"), f"莲 1K = {d1k:.0f} < full_1440 785（1440p 全身不够）")
+    check(vc.plan(1024, 0.529, area, "hud_1080")["verdict"] == "OK",
+          "所以「莲不能降 1K」要带条件：不能用于 full_1440 及以上")
+
+    print("\n[8K 的冗余倍数：两个口径分开说]")
+    d8k = vc.density(8192, 0.74, 1.27)
+    check(abs(d8k / vc.px_per_m("close_1440") - 4.0) < 0.2,
+          f"6255/1571 ≈ {d8k / vc.px_per_m('close_1440'):.1f}（相对特写需求）")
+    check(abs(d8k / 3115 - 2.0) < 0.1, f"6255/3115 ≈ {d8k / 3115:.1f}（相对重打包 4K 实测密度）")
+    check(1500 < vc.px_per_m("close_1440"),
+          "2K 重打包 1474–1500 < 1571 → 特写不够；4K 是下限，不能再降一档")
+
+    print("\n[参数表带证据域]")
+    gates = vc.load() and __import__("json").loads(
+        (Path(__file__).parent / "configs" / "metric_gates.json").read_text(encoding="utf-8"))
+    check(gates["spread"]["value"] == 24, "spread 闸 = 24")
+    check("4096" in gates["spread"]["evidence_domain"], f"证据域写明 4096 档：{gates['spread']['evidence_domain'][:28]}…")
+    check("1K" in gates["spread"]["unverified"], "并写明 1K 坏件未测（不能拿 1K 数据来夹）")
+    check(gates["waste"]["gutter_floor_px"] == 4, "gutter 下限 4px 已登记")
+
     if bad:
         print(f"\nFAIL：{len(bad)} 条不成立")
         return 1

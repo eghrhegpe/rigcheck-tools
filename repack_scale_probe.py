@@ -4,12 +4,12 @@
 **为什么**：前一轮的「第三件样本」是等来的；这一轮是**造**的——档位是我定的，
 所以能把 1K/2K/4K 三档一次性都跑出来。三个问题一次回答：
 
-1. `spread` 随档位变吗？→ 若不变，spread 闸就是一个数（不必按档位分设）；
-   若变，说明闸必须挂档位。**先验上它应该不变**：spread = p95÷p5(a2/a3)，对整体 UV 缩放免疫。
-   这个"应该不变"要在数据上验一遍，不能凭推理了事。
-2. `coverage` 随档位变吗？→ 4 texel 的 gutter 在 1024 上占 0.39% 边长、在 4096 上只占 0.098%，
-   所以低档位 gutter 相对更贵，覆盖率必然更低。**若覆盖率也基本不变**，说明空置是布局问题，
-   跟分辨率无关（那降档就纯粹是砍信息，不省浪费）。
+1. `spread` 随档位变吗？→ **变了**（1.33→1.68，+26%）。原因不是布局被重排，而是 gutter 是
+   **固定像素数**：1024 档占 0.39% 边长、4096 只占 0.098%，小岛被压得更多 → p5 被拉低 →
+   spread 抬高。教训：比值量 ≠ 缩放无关，判据里只要有一个"不随档位缩放的固定项"，跨档位外推就失效。
+2. `coverage` 随档位变吗？→ 变（0.529→0.703），且能拆成两半：`c(res) = c∞ − b/res` 拟合出
+   **布局空置**（与档位无关，莲 23.7%）与 **gutter 空置**（∝1/res，1K 23.4% / 4K 6.0%）。
+   降档只救 gutter 那一半，救不了布局空置——不分列就会把"降档省显存"算得过于乐观。
 3. 岛间相对尺度守恒吗？→ 每个岛的 uv 面积占比在 1K 与 4K 之间应该一致；
    漂移大就是 "xatlas 按档位重排岛"（等于 §13.1 那个 423 的坏因）。
 
@@ -36,7 +36,20 @@ DEFAULT_CASES = {
     "小春·obj8K": str(DIST / "千恋万花-鞍马小春" / "私服" / "绑定工作区（obj-8K 重绑）" / "bind_koharu_obj8k.glb"),
 }
 RES = (1024, 2048, 4096)
-PADDING = 4
+PADDING = 4          # 4 texel 物理下限：BC/DXT 4×4 块，低于 4 就渗色
+REF_RES = 4096       # k 的参照档：k = 4/4096
+
+
+def padding_plan(res: int, relative: bool = False) -> int:
+    """gutter 像素数。
+
+    `relative=True` 时按挡位等比：k×res，k=4/4096，**但钳在 4 px 下限**——
+    4 texel 是 BC 4×4 块的物理下限，等比缩到 4 px 以下就是用渗色换尺度。
+    结果：≤4096 三档全被下限钳成 4（等比在这里等于没改），8192 才升到 8。
+    """
+    if not relative:
+        return PADDING
+    return max(PADDING, int(round(res * PADDING / REF_RES)))
 
 
 def _island_area_fractions(verts, faces, uv) -> np.ndarray:
@@ -54,7 +67,21 @@ def _island_area_fractions(verts, faces, uv) -> np.ndarray:
     return tot / s if s > 0 else tot
 
 
-def run_one(name: str, path: str, padding: int = PADDING) -> dict:
+def _fit_limit(rows: list[dict]) -> dict:
+    """c(res) = c∞ − b/res 拟合：把"gutter 空置"（∝1/res）与"布局空置"（与档位无关）分开。"""
+    r = np.array([x["res"] for x in rows], dtype=np.float64)
+    c = np.array([x["coverage"] for x in rows], dtype=np.float64)
+    A = np.vstack([np.ones_like(r), 1.0 / r]).T
+    sol, *_ = np.linalg.lstsq(A, c, rcond=None)
+    c_inf = float(sol[0])
+    for x in rows:
+        x["gutter_empty"] = round(c_inf - x["coverage"], 3)
+        x["layout_empty"] = round(1.0 - c_inf, 3)
+    return {"coverage_limit": round(c_inf, 3), "layout_empty": round(1.0 - c_inf, 3),
+            "b": round(float(sol[1]), 1)}
+
+
+def run_one(name: str, path: str, padding: int = PADDING, relative: bool = False) -> dict:
     import trimesh
     from xatlas_pack import atlas_generate
 
@@ -66,7 +93,8 @@ def run_one(name: str, path: str, padding: int = PADDING) -> dict:
 
     rows = []
     for res in RES:
-        vm, idx, uv, used = atlas_generate(V, F, resolution=res, padding=padding,
+        pad = padding_plan(res, relative)
+        vm, idx, uv, used = atlas_generate(V, F, resolution=res, padding=pad,
                                           brute_force=False)
         # xatlas 返回的是重映射后的顶点/面；uv 与 vmapping 对齐
         V2 = V[np.asarray(vm)]
@@ -82,6 +110,7 @@ def run_one(name: str, path: str, padding: int = PADDING) -> dict:
             "uv_area": round(u["uv_area"], 4),
             "spread": round(density_spread(V2, F2, np.asarray(uv)), 2),
             "texel_density": round(res * (u["coverage"] / area) ** 0.5, 0),
+            "padding_px": pad,
             "_frac": frac,
         })
     base = rows[-1]["_frac"]  # 4K 作基准
@@ -93,8 +122,9 @@ def run_one(name: str, path: str, padding: int = PADDING) -> dict:
         r["island_frac_p50_drift"] = round(float(np.median(drift)), 3)
         r["island_frac_p95_drift"] = round(float(np.percentile(drift, 95)), 3)
         r["islands_vs_4k"] = int(n)
+    lim = _fit_limit(rows)
     return {"name": name, "path": path, "area_m2": round(area, 3),
-            "padding": padding, "rows": rows}
+            "padding": padding, "relative": relative, **lim, "rows": rows}
 
 
 def main(argv=None) -> int:
@@ -102,6 +132,7 @@ def main(argv=None) -> int:
     ap.add_argument("--all", action="store_true")
     ap.add_argument("glb", nargs="?")
     ap.add_argument("--padding", type=int, default=PADDING)
+    ap.add_argument("--relative", action="store_true", help="gutter 按档位等比（k=4/4096），钳 4px 下限")
     ap.add_argument("--json-out")
     a = ap.parse_args(argv)
     cases = DEFAULT_CASES if a.all else ({Path(a.glb).stem: a.glb} if a.glb else {})
@@ -109,19 +140,22 @@ def main(argv=None) -> int:
         ap.error("给一个 .glb 或 --all")
     out = []
     for name, p in cases.items():
-        r = run_one(name, p, a.padding)
+        r = run_one(name, p, a.padding, a.relative)
         out.append(r)
         print(f"\n{name}  面积 {r['area_m2']} m²  padding {a.padding} texel")
-        print(f"  {'档位':>6}{'岛':>7}{'覆盖':>8}{'重叠':>8}{'spread':>8}{'密度px/m':>10}"
-              f"{'岛占比漂移 p50/p95':>22}")
+        print(f"  {'档位':>6}{'pad':>5}{'岛':>7}{'覆盖':>8}{'重叠':>8}{'spread':>8}{'密度px/m':>10}"
+              f"{'gutter空':>9}{'布局空':>8}{'岛占比漂移 p50/p95':>22}")
         for x in r["rows"]:
-            print(f"  {x['res']:>6}{x['islands']:>7}{x['coverage']:>8.3f}{x['overlap']:>8.3f}"
-                  f"{x['spread']:>8.2f}{x['texel_density']:>10.0f}"
+            print(f"  {x['res']:>6}{x['padding_px']:>5}{x['islands']:>7}{x['coverage']:>8.3f}{x['overlap']:>8.3f}"
+                  f"{x['spread']:>8.2f}{x['texel_density']:>10.0f}{x['gutter_empty']:>9.3f}{x['layout_empty']:>8.3f}"
                   f"{x['island_frac_p50_drift']:>12.3f}/{x['island_frac_p95_drift']:.3f}")
+        print(f"  → 覆盖极限 {r['coverage_limit']:.3f}：布局空置 {r['layout_empty']:.3f}（档位无关）、"
+              f"gutter 空置随 1/res 变化")
     if a.json_out:
         Path(a.json_out).write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
-    print("\n读法：spread 对整体缩放免疫（p95÷p5 是比值）→ 预期三档一致；覆盖率随档位下降 = gutter 相对变贵；")
-    print("      岛占比漂移 = 打包链有没有按档位重排岛（>0.05 就该怀疑保尺度那条链）。")
+    print("\n读法：spread 随档位降（gutter 固定像素 → 小岛被压更多 → p5 被拉低），不是缩放无关；")
+    print("      覆盖 = 覆盖极限 − gutter 空 − 布局空；布局空与档位无关（降档救不了）；")
+    print("      岛占比漂移 = 固定 gutter 在低档把岛间相对尺度重排（1K 12.8%）。")
     return 0
 
 
