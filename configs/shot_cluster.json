@@ -342,6 +342,10 @@
   "test_shot_pixgate.py": {
    "kind": "test",
    "loc": 72
+  },
+  "hits_audit.py": {
+   "kind": "test",
+   "loc": 100
   }
  }
 }

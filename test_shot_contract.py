@@ -194,5 +194,16 @@ class HitsSummary(unittest.TestCase):
         self.assertFalse(e["ready"], "集中在同一天不说明稳定覆盖")
 
 
+class HitsAudit(unittest.TestCase):
+    """口径自证脚本本身要进回归：谁能写 covered、写的时候带没带路径、读的时候信不信。"""
+
+    def test_audit_script_passes(self):
+        import subprocess, sys
+        r = subprocess.run([sys.executable, "hits_audit.py", "--quiet"],
+                           cwd=os.path.dirname(os.path.abspath(__file__)),
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, (r.stdout or "")[-500:] + (r.stderr or "")[-300:])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
