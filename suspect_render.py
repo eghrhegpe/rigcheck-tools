@@ -7,8 +7,10 @@
     suspect_<stem>.png   2×2：正/背全身 + 头颈肩带放大，红=可疑件
     suspects_<stem>.json 可疑件清单（bbox / y_band / 判据标签），供下游直接读
 
-为什么不用 Blender：VM 里没有 Blender，view_compare 跑不了；投影渲染只依赖
-trimesh + matplotlib，足以回答「哪块可疑、在哪个部位」，不给观感结论。
+为什么另开投影图：Blender 是有的（`/home/user/bin/blender`，5.2.5 LTS，PATH 未收录），
+`run.py viewcompare` 可无头真渲染（四版三视角约 45s），但那出的是「像不像」；
+本脚本回答的是「可疑件在哪」——同一个件涂红、带 bbox/高度带，选局部重试圈选时直接对着看。
+两者是互补关系，别互相替代。
 """
 import argparse
 import json
