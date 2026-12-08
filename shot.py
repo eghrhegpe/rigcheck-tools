@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -120,7 +121,7 @@ def cmd_render(a) -> int:
 
 def cmd_selftest(a) -> int:
     """三条机械断言：入口税、朝向可解析、朝向不二写。"""
-    args = [x.dest for x in CONF_ACTIONS if x.required]
+    args = [x.dest for x in CONF_RENDER_ACTIONS if x.required]
     bad = [n for n in args if "spec" in n and n not in ("asset",)]
     print(f"必填参数：{args}")
     rc = 0
@@ -151,8 +152,44 @@ def cmd_selftest(a) -> int:
     return rc
 
 
+def covering(source: str) -> list[dict]:
+    """哪些 spec 覆盖这个源文件（按 spec 的 source 字段判，不看文件名相似度）。
+
+    退役判据要的是「旧脚本今天还有几次调用」，所以匹配必须严：源路径不同就不是同一件活。
+    """
+    src = str(source).replace("\\", "/")
+    out = []
+    for sp in specs():
+        want = str(sp.get("source", "")).replace("\\", "/")
+        if not want:
+            continue
+        if src.endswith(want) or want.endswith(src):
+            out.append(sp)
+    return out
+
+
+def record_hit(source: str, mode: str = "", outdir: str = "", tag: str = "") -> dict:
+    """把「这次调用有/没有 spec 接管」记一行（追加写，机器可数）。"""
+    hits = covering(source)
+    row = {"ts": __import__("datetime").datetime.now().isoformat(timespec="seconds"),
+           "source": str(source), "mode": mode, "outdir": str(outdir), "tag": tag,
+           "covered": bool(hits), "specs": [s.get("name") for s in hits],
+           "views": sorted({v for s in hits for v in (s.get("views") or [])})}
+    path = Path(os.environ.get("RIGCHECK_SPEC_HITS") or (HERE / "reports" / "shot_spec_hits.jsonl"))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    return row
+
+
+def cmd_cover(a) -> int:
+    row = record_hit(a.source, a.mode, a.outdir, a.tag)
+    print(("COVERED " if row["covered"] else "BARE ") + f"{row['source']} specs={row['specs']}")
+    return 0 if row["covered"] else 3
+
+
 def build_parser() -> argparse.ArgumentParser:
-    global CONF_ACTIONS
+    global CONF_ACTIONS, CONF_RENDER_ACTIONS
     ap = argparse.ArgumentParser(description="截图栈唯一入口")
     sub = ap.add_subparsers(dest="verb", required=True)
     ls = sub.add_parser("list")
@@ -165,9 +202,16 @@ def build_parser() -> argparse.ArgumentParser:
     rd.add_argument("--outdir", default="")
     rd.add_argument("--only", default="")
     rd.set_defaults(func=cmd_render)
+    cv = sub.add_parser("cover")
+    cv.add_argument("--source", required=True)
+    cv.add_argument("--mode", default="")
+    cv.add_argument("--outdir", default="")
+    cv.add_argument("--tag", default="")
+    cv.set_defaults(func=cmd_cover)
     st = sub.add_parser("selftest")
     st.set_defaults(func=cmd_selftest)
     CONF_ACTIONS = [x for p in sub.choices.values() for x in p._actions]
+    CONF_RENDER_ACTIONS = [x for x in sub.choices['render']._actions]
     return ap
 
 

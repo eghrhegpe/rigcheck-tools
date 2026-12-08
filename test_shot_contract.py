@@ -15,10 +15,12 @@ import shot as S  # noqa: E402
 
 class EntryTax(unittest.TestCase):
     def test_spec_not_required(self):
+        # 入口税只管**出图** verb：cover/selftest/list 是记账与自检，不是截图入口
         ap = S.build_parser()
-        acts = [x for p in ap._subparsers._group_actions[0].choices.values() for x in p._actions]
-        required = [x.dest for x in acts if x.required]
+        subs = ap._subparsers._group_actions[0].choices
+        required = [x.dest for x in subs["render"]._actions if x.required]
         self.assertEqual(required, ["asset"])
+        self.assertNotIn("spec", required)
 
 
 class FrontAxis(unittest.TestCase):
@@ -85,6 +87,32 @@ class SpecCoverage(unittest.TestCase):
         for sp in S.specs():
             self.assertIn(sp.get("shading", "gray"), ("gray", "material"), sp.get("name"))
             self.assertLessEqual(int(sp.get("size") or 512), 1024, sp.get("name"))
+
+
+class SpecRouting(unittest.TestCase):
+    """退役读数：`cover` 必须按「源路径」判，且能记行（记不上就是没有读数的假绿）。"""
+
+    SRC = "rigcheck-dist/千恋万花-丛雨/制服/绑定工作区（tripo-p2.0）/congyu_school_v4.glb"
+
+    def test_cover_by_source(self):
+        self.assertTrue(S.covering(self.SRC), "源路径精确匹配应命中 spec")
+        self.assertFalse(S.covering("rigcheck-dist/别的资产/x.glb"), "换了源文件不该命中")
+
+    def test_record_hit_appends_line(self):
+        import json
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            p = os.path.join(td, "hits.jsonl")
+            os.environ["RIGCHECK_SPEC_HITS"] = p
+            try:
+                S.record_hit(self.SRC, mode="fast", outdir=td, tag="test")
+                S.record_hit(self.SRC, mode="eevee")
+            finally:
+                os.environ.pop("RIGCHECK_SPEC_HITS", None)
+            rows = [json.loads(x) for x in open(p, encoding="utf-8") if x.strip()]
+        self.assertEqual(len(rows), 2, "每次调用必须各留一行（不能合并/覆盖）")
+        self.assertTrue(rows[0]["covered"] and rows[0]["tag"] == "test")
 
 
 if __name__ == "__main__":

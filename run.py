@@ -1530,6 +1530,13 @@ def cmd_shots(a) -> int:
     if getattr(a, "cel_hair", False):
         argv.append("--cel-hair")
     r = run_blender(_script("shot_turnaround"), argv, keep=None)
+    try:                                    # 退役读数：这次活有没有 spec 接管（只记不改路）
+        import shot as _S
+        _hit = _S.record_hit(p, mode=mode, outdir=str(outdir), tag="cmd_shots")
+        print(("SPEC_COVERED " if _hit["covered"] else "SPEC_BARE ")
+              + f"{p.name} specs={_hit['specs']}")
+    except Exception as _e:                 # 记不上不能挡渲染
+        print(f"SPEC_HIT_SKIP {_e}")
     grid = outdir / f"{p.stem}_grid.png"
     if r.returncode == 0 and grid.exists():
         annotate_cells(grid, [("front", 0.0, 1 / 3), ("right", 1 / 3, 2 / 3), ("back", 2 / 3, 1.0)],
