@@ -375,14 +375,16 @@ def main(argv=None) -> int:
         rows_t = [r for r in ps.sweep(arm, meshes, tb, degs, (0,)) if r["class"] == "cloth"] \
             if tb and degs else []
         lim_t = {"cloth": lim6["cloth"] if do_deform else float(o.get("limit-cloth", rp.ACCEPT_STRETCH_CLOTH))}
-        worst_t, g6t = ps.verdict(rows_t, lim_t) if rows_t else ({}, "SKIP")
+        sp_lim_t = {"cloth": float(o.get("torso-spike-rate", 0.005))}
+        worst_t, g6t = ps.verdict(rows_t, lim_t, sp_lim_t) if rows_t else ({}, "SKIP")
         if g6t not in ("OK", "SKIP") and g6 != "FAIL":
             g6 = "FAIL"
         wt = worst_t.get("cloth") or {}
-        print("GATE G6t torso_bend %s｜%d 骨 × %d 角度｜%s｜阈值 cloth≤%.2f"
+        print("GATE G6t torso_bend %s｜%d 骨 × %d 角度｜%s｜阈值 cloth≤%.2f 且 尖刺占比≤%.2f%%"
               % (g6t, len(tb), len(degs),
-                 ("cloth p99.9 %.2fx（%s %s°）" % (wt["p999"], wt["part"], int(wt["x"]))) if wt else "无 cloth 件",
-                 lim_t["cloth"]))
+                 ("cloth p99.9 %.2fx / 尖刺 %.2f%%（%s %s°）"
+                  % (wt["p999"], 100 * wt.get("spike_rate", 0.0), wt["part"], int(wt["x"]))) if wt else "无 cloth 件",
+                 lim_t["cloth"], 100 * sp_lim_t["cloth"]))
 
     # G7 穿透（2026-12-07 加）：G6 只看"同一件被拉开"，看不见"整件搬错挤进别的件"。
     # 判据：hair 类变号对 > pen_hair_max → FAIL（好件 1 / 坏件 16–17，见 docs/1067）。

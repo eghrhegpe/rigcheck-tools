@@ -134,14 +134,35 @@ def zone_bones(part_name: str, bone_names, dom_bone: str = "") -> set | None:
         return _coat_zone(bones)
     side = side_of(dom_bone) if re.search(r"[._](L|R)(?:[._]|$)", dom_bone or "") else side_of(n)
     if n.startswith("cloth_long"):
-        # 裙件两侧都给（2026-12-08）：合并成一件后名字里没有 L/R，按件名定侧会只给
-        # thigh.L，右半条裙子拿不到右腿 → 抬右腿裙子不动、腿穿出（card1 实测 277 顶点
-        # 全是 thigh.L，一个 thigh.R 都没有）。两侧都给，距离自己会选对边。
-        sided, plain = _ZONE_BONES["cloth_long"]
-        out = set(plain)
-        for sd in ("L", "R"):
-            out |= {t.format(s=sd) for t in sided}
+        return _cloth_long_zone(bones)
+    # 旧资产（小春）命名别名：kimono/sleeve_trim/obi/hair_tail 都不是本项目的标准前缀，
+    # 之前 zone_bones 一律返回 None → 整模重建会跳过这些件，只能一件件白名单（打地鼠）。
+    # 按「件在身上的位置」给别名，等于把「逐件修」换成「整族一次重建」（ADR §十七）。
+    if n.startswith(("kimono_01", "kimono_02")):
+        return _coat_zone(bones)                  # 上半身：躯干 + 肩/上臂/前臂 + 胯/腿
+    if n.startswith("kimono_03"):
+        return _cloth_long_zone(bones)            # 下摆段：按裙件，只吃胯 + 大腿
+    if n.startswith("sleeve_trim"):
+        return _coat_zone(bones)                  # 袖口贴边：允许臂骨
+    if n.startswith("obi"):
+        out = {"DEF-spine.001", "DEF-spine.002", "DEF-pelvis.L", "DEF-pelvis.R"}
+        return {b for b in out if b in bones} or None   # 腰带：腰段两根 + 胯
+    if n.startswith(("hair_tail", "hair_bun", "hair_cap")):
+        return {"DEF-spine.006"} & bones          # 没有发链骨：只能整根跟头，宁可僵不可撕
+    if n.startswith(("face", "brow", "eyelid", "iris", "lash", "glint", "mouth", "neck_head")):
+        return {b for b in _ZONE_BONES["head"][1] if b in bones} or None   # 头部件
+    if n.startswith("shoe"):
+        sd = side_of(n)
+        out = {t.format(s=sd) for t in _ZONE_BONES["foot"][0]}
         return {b for b in out if b in bones} or None
+    if n.startswith("skirt"):
+        return _cloth_long_zone(bones)
+    if n in ("body", "Body", "skin", "Skin"):
+        # **整壳皮肤**（小春 `body` z 0.00–0.69，含腿脚与躯干）：白名单必须是全骨架，
+        # 否则腿被锁在 spine/pelvis 上、膝盖不动（这件的 heat 权重本来就是全骨架）。
+        # 只认**精确名**：`body_01` 这种横跨中线的胸段件仍走前缀规则、按主导骨定侧，
+        # 否则左右侧白名单会互相越区（test_midline_piece_gets_both_sides 钉这条）。
+        return set(bones)
     if n.startswith("coat"):
         return _coat_zone(bones)
     for pref, (sided, plain) in _ZONE_BONES.items():
@@ -160,6 +181,16 @@ def _coat_zone(bones) -> set | None:
     两侧都给之后，顶点各自的**到骨距离**会自己选对边。
     """
     sided, plain = _ZONE_BONES["coat"]
+    out = set(plain)
+    for sd in ("L", "R"):
+        out |= {t.format(s=sd) for t in sided}
+    return {b for b in out if b in bones} or None
+
+
+def _cloth_long_zone(bones) -> set | None:
+    """裙件白名单：**两侧都给**。合并成一件后名字里没有 L/R，按件名定侧会只给 thigh.L，
+    右半条裙子拿不到右腿 → 抬右腿裙子不动、腿穿出（card1 实测 277 顶点全是 thigh.L）。"""
+    sided, plain = _ZONE_BONES["cloth_long"]
     out = set(plain)
     for sd in ("L", "R"):
         out |= {t.format(s=sd) for t in sided}
@@ -383,7 +414,11 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False) ->
 
     bones = [b.name for b in arm.data.bones if b.use_deform]
     mw_a = arm.matrix_world
-    seg = {b.name: (mw_a @ b.head_local, mw_a @ b.tail_local) for b in arm.data.bones}
+    # 必须是 ndarray：_pdist 用的是 numpy 的 .sum()，mathutils.Vector 没有
+    # （rigid 路径只在小件上跑，巫女服三件都 >RIGID_MAX_VERTS，所以这个坑一直没露——小春的
+    #  WGT 控件 32 顶点件一进整模重建就 AttributeError）
+    seg = {b.name: (np.array((mw_a @ b.head_local)[:], dtype=float),
+                    np.array((mw_a @ b.tail_local)[:], dtype=float)) for b in arm.data.bones}
     stat = {"parts": 0, "rigid": 0, "verts": 0, "zero": 0, "min_sum": 1.0,
             "no_zone": [], "max_inf": 0, "stitched": 0}
     sums_all = []

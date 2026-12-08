@@ -45,8 +45,12 @@ from rigcheck_util import parse_kv_argv, write_json  # noqa: E402
 import pose_util  # noqa: E402  （摆骨前静音约束：rigify 的 COPY_TRANSFORMS 会盖掉直接摆骨）
 import rig_profile as rp                        # noqa: E402
 
-SKIN = ("leg_", "body_", "head_", "arm_", "hand_", "foot_")
-HAIR = ("hair_long",)
+# 前缀分类必须认「历史件命名」，否则 skin/hair 会静默落进 cloth 桶、按更宽阈值放过：
+# 小春 `body`（z0–0.69 含腿脚）原来被当 cloth，G7 的 hair 穿透判据也因「无 hair 类件」整段 SKIP。
+# 判据见 ADR §十七。
+SKIN = ("leg_", "body", "head_", "arm_", "hand_", "foot_",
+        "face", "neck_head", "eye", "brow", "lash", "mouth", "iris", "glint")
+HAIR = ("hair_long", "hair_tail", "hair_bun", "hair_cap")
 SWEEP_REV = 1
 MIN_EDGE = 0.002        # 只认原始边长 ≥ 2 mm 的边（退化边会把比值放大成噪声）
 
@@ -64,9 +68,10 @@ def parse_range(s, default):
 
 
 def klass(name):
-    if name.startswith(HAIR):
+    n = name.lower()
+    if n.startswith(HAIR):
         return "hair"
-    if name.startswith(SKIN):
+    if n.startswith(SKIN):
         return "skin"
     return "cloth"
 
@@ -77,15 +82,20 @@ def worst_rows(rows, key="ratio", k=5, klass_filter=None):
     return sorted(pool, key=lambda r: (-r[key], r["part"]))[:k]
 
 
-def verdict(rows, limits):
-    """三档取最坏，返回 (worst dict, 判词)。"""
+def verdict(rows, limits, spike_limits=None):
+    """三档取最坏，返回 (worst dict, 判词)。
+
+    spike_limits：可选 {class: 上限占比}，与 p99.9 双判（ADR §十六）。
+    """
     worst = {}
     for c in ("skin", "hair", "cloth"):
         top = worst_rows(rows, k=1, klass_filter=c)
         worst[c] = top[0] if top else None
     # 判词看 **p99.9**，不看单边最大值：一条退化边的比值会把整件资产判死（第一轮 28× 就是这个）
+    sp_lim = spike_limits or {}
     bad = [c for c in ("skin", "hair", "cloth")
-           if worst[c] and worst[c]["p999"] > limits[c]]
+           if worst[c] and (worst[c]["p999"] > limits[c]
+                            or (c in sp_lim and worst[c].get("spike_rate", 0.0) > sp_lim[c]))]
     return worst, ("FAIL " + "+".join(b.upper() for b in bad) if bad else "OK")
 
 
@@ -256,11 +266,16 @@ def sweep(arm, meshes, bones, xs, zs, shotdir=None, shots=0):
                     e2 = e[k]
                     L = np.linalg.norm(cur[n][e2[:, 0]] - cur[n][e2[:, 1]], axis=1)
                     r = L / base[n][k]
+                    b0 = base[n][k]
+                    # 尖刺口径（ADR §十六）：拉伸比>2.5 且 绝对伸长>10mm，两者都要
+                    sp = int(((r > 2.5) & (L - b0 > 0.010)).sum())
                     i = int(r.argmax())
                     mid = 0.5 * (rest[n][e2[i, 0]] + rest[n][e2[i, 1]])
                     rows.append({"bone": bone, "x": ax, "z": az, "part": n,
                                  "class": klass(n), "ratio": round(float(r.max()), 3),
                                  "p999": round(float(np.quantile(r, 0.999)), 3),
+                                 "spikes": sp,
+                                 "spike_rate": round(float(sp) / max(len(r), 1), 5),
                                  "at": [round(float(v), 3) for v in mid]})
     _clear(arm)
     return rows

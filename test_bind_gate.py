@@ -149,6 +149,22 @@ check("仓外绝对路径 → 拒", not u.is_reports_under("/tmp/s3_fn/bindgate.
 check("reports 根下但不在 bindgate/ → 拒", not u.is_reports_under("reports/other/a.json", "bindgate"))
 check("bindgate2 不算 bindgate/", not u.is_reports_under("reports/bindgate2/a.json", "bindgate"))
 
+
+# G6t 双判：p99.9 + 尖刺占比（0.5%）——小春 9.03% vs 好件 ≤0.01%
+import pose_sweep as _ps
+
+
+def _rw(p999, rate, cls="cloth", part="cloth_top"):
+    return [{"bone": "DEF-spine.003", "x": 70, "z": 0, "part": part, "class": cls,
+             "ratio": p999, "p999": p999, "spikes": 0, "spike_rate": rate, "at": [0, 0, 0]}]
+
+
+_lim, _sp = {"cloth": 3.0}, {"cloth": 0.005}
+check("尖刺 9% → FAIL", _ps.verdict(_rw(2.0, 0.09), _lim, _sp)[1].startswith("FAIL"))
+check("尖刺 0.01% → OK", _ps.verdict(_rw(2.0, 0.0001), _lim, _sp)[1] == "OK")
+check("p99.9 5× → FAIL", _ps.verdict(_rw(5.0, 0.0), _lim, _sp)[1].startswith("FAIL"))
+check("不传 spike_limits → 老行为", _ps.verdict(_rw(2.0, 0.09), _lim)[1] == "OK")
+
 # 收口放在最后：上面 T1 段若早退，那几条「烟测未跑 → 不得 U3」永远不会影响 rc
 # （2026-12-08 实测：旧版在 G7 段后就 sys.exit，T1 三条只打印断言、从不计红）
 if BAD:

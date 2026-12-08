@@ -142,6 +142,27 @@ def test_arm_dominant_side_overrides_part_name():
     assert not any(("thigh" in b or "shin" in b or "pelvis" in b) for b in wl)
 
 
+def test_koharu_aliases():
+    """旧资产命名别名（kimono/obi/sleeve_trim/hair_tail/shoe/skirt/face）：整模重建不许跳过。"""
+    assert w.zone_bones("kimono_01", BONES) & {"DEF-shoulder.L", "DEF-upper_arm.L"}
+    k3 = w.zone_bones("kimono_03", BONES)
+    assert "DEF-thigh.L" in k3 and "DEF-thigh.R" in k3 and "DEF-upper_arm.L" not in k3
+    obi = w.zone_bones("obi_bow_01", BONES)
+    assert obi <= {"DEF-spine.001", "DEF-spine.002", "DEF-pelvis.L", "DEF-pelvis.R"}
+    assert "DEF-spine.005" not in obi          # 42.75× 的元凶必须被剔掉
+    assert w.zone_bones("hair_tail_L", BONES) == {"DEF-spine.006"}
+    sh = w.zone_bones("shoe_L_01", BONES)
+    assert "DEF-foot.L" in sh and "DEF-foot.R" not in sh
+    assert w.zone_bones("skirt_01", BONES)  # 裙件两侧都给
+    assert "DEF-breast.L" not in w.zone_bones("face_01", BONES)
+
+
+def test_body_exact_name_gets_all_bones():
+    """整壳皮肤按精确名给全骨架；`body_01` 这类横跨中线件仍按主导骨定侧。"""
+    assert w.zone_bones("body", BONES) == set(BONES)
+    assert "DEF-breast.L" not in w.zone_bones("body_01", BONES, "DEF-breast.R")
+
+
 def test_unknown_name_with_dominant_still_none():
     """认不出的件名不许靠主导骨猜——猜错比不动更贵。"""
     assert w.zone_bones("blob_01", BONES, dom_bone="DEF-thigh.L") is None
