@@ -482,7 +482,7 @@ def _plan_score(arm, ob, plan, rest, edges, bone, deg=70.0):
 
 
 def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
-            roles=False, autobreadth=False) -> dict:
+            roles=False, autobreadth=False, manifest=None) -> dict:
     """把所有网格的权重**清空重建**，落盘。
 
     `stitch` 默认 **关**：card1 H3.5 实测「同位置跨件取平均」反而更坏（1.09× → 122×）——
@@ -499,29 +499,51 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
     #  WGT 控件 32 顶点件一进整模重建就 AttributeError）
     seg = {b.name: (np.array((mw_a @ b.head_local)[:], dtype=float),
                     np.array((mw_a @ b.tail_local)[:], dtype=float)) for b in arm.data.bones}
-    stat = {"parts": 0, "rigid": 0, "verts": 0, "zero": 0, "min_sum": 1.0,
+    stat = {"breadth": {}, "parts": 0, "rigid": 0, "verts": 0, "zero": 0, "min_sum": 1.0,
             "no_zone": [], "max_inf": 0, "stitched": 0}
     sums_all = []
     plans = []
     feats = None
+    mrows = []
+    if manifest:
+        import breadth_manifest as bm
+        mrows = bm.load(str(manifest).split(","))
+        stat["manifest_rows"] = len(mrows)
     if roles:
         # 角色驱动（ADR §十八）：白名单不再按件名查表，而是「几何+权重特征 → 角色 → 骨族表达式」
         import part_features as pf
         import part_roles as pr
         allz = [(m.matrix_world @ v.co).z for m in meshes for v in m.data.vertices]
         H = (max(allz) - min(allz)) if allz else 1.0
-        feats = {}
+        feats, raw_feats = {}, {}
         for m in meshes:
             f = pf.features_for(m, H, bones)
             if f:
+                raw_feats[m.name] = f
                 feats[m.name] = pr.propose(f)
         stat["roles"] = {n: p["role"] for n, p in feats.items()}
         stat["role_conf"] = {c: sum(1 for p in feats.values() if p["conf"] == c)
                             for c in ("high", "mid", "low")}
+        stat["_raw"] = raw_feats
     for o in meshes:
+        bdec = "pending"
         if feats is not None:
             p = feats.get(o.name) or {}
             wl = pr.zone_for(p.get("role", "unknown"), p.get("side", "L"), bones) if p else None
+            if mrows:
+                import breadth_manifest as bm
+                fp = bm.fingerprint(raw_feats.get(o.name, {}), len(o.data.vertices))
+                row = bm.match(mrows, o.name, fp)
+                bdec = bm.decide(row)
+                if bdec == "broad" and wl:
+                    role_b = ("cloth_coat" if p.get("role") in ("cloth_upper", "cloth_coat")
+                              else p.get("role"))
+                    wl = pr.mirrored(pr.zone_for(role_b, p.get("side", "L"), bones) or wl, bones)
+                elif bdec == "legacy":
+                    lw = zone_bones(o.name, bones)
+                    if lw:
+                        wl = lw
+                stat.setdefault("breadth", {})[o.name] = bdec
         else:
             wl = zone_bones(o.name, bones)
         if wl is None:
@@ -584,6 +606,11 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
           f"zero={stat['zero']} min_sum={stat['min_sum']:.3f} "
           f"lt0.90={stats['lt_090']}% max_inf={stat['max_inf']} seam={stat['stitched']} "
           f"no_zone={stat['no_zone']}")
+    if stat.get("breadth"):
+        bs = {}
+        for v in stat["breadth"].values():
+            bs[v] = bs.get(v, 0) + 1
+        print("BREADTH " + " ".join(f"{k}={v}" for k, v in sorted(bs.items())))
     for row in stat.get("autobreadth", []):
         print(f"AUTOBREADTH {row[0]} narrow={row[1]} broad={row[2]} → {row[3]}")
     bpy.ops.wm.save_as_mainfile(filepath=str(out_path))
@@ -959,7 +986,8 @@ def main(argv=None) -> int:
                      power=float(o.get("power", 4.0)),
                      stitch=bool(o.get("stitch")),
                      roles=bool(o.get("roles")),
-                     autobreadth=bool(o.get("autobreadth")))
+                     autobreadth=bool(o.get("autobreadth")),
+                     manifest=str(o.get("manifest") or "") or None)
         if o.get("json"):
             import json as _json
             from pathlib import Path as _P
