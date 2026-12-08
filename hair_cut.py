@@ -163,6 +163,10 @@ def _obj_mode(args):
                 raise SystemExit(f"face 组断言失败：{len(bad_range)} 面越界、{len(bad_hair)} 面落在 hair")
             man["face_group"] = dict(expect=n, count=len(ids), status="pass",
                                      not_in_hair=0, asset=asset)
+    if args.get("verify_isolated"):
+        base = args.get("outdir") or os.path.dirname(os.path.abspath(args.get("out") or src)) or "."
+        man["verify_isolated"] = _isolated_verify(
+            [n for n in ("Body_hair", "Body", "HeadShell") if bpy.data.objects.get(n)], base)
     if args.get("json"):
         _dump(man, args["json"])
     _print_summary(man)
@@ -443,10 +447,79 @@ def _blend_mode(args):
     if args.get("out"):
         bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(args["out"]))
         man["outputs"] = dict(blend=os.path.abspath(args["out"]))
+    if args.get("verify_isolated"):
+        base = args.get("outdir") or os.path.dirname(os.path.abspath(args.get("out") or src)) or "."
+        man["verify_isolated"] = _isolated_verify(
+            [n for n in ("Body_hair", "Body", "HeadShell") if bpy.data.objects.get(n)], base)
     if args.get("json"):
         _dump(man, args["json"])
     _print_summary(man)
     return 0
+
+
+def _world_bbox(ob):
+    import numpy as np
+    mw = np.array(ob.matrix_world)
+    co = np.empty(len(ob.data.vertices) * 3, dtype=np.float32)
+    ob.data.vertices.foreach_get("co", co)
+    co = co.reshape(-1, 3) @ mw[:3, :3].T + mw[:3, 3]
+    return [float(x) for x in co.min(0)], [float(x) for x in co.max(0)]
+
+
+def _isolated_verify(names, outdir, tag="iso"):
+    """每个拆出件单独渲四视图 + 拼图 + 空帧守门。
+
+    为什么要：面账能被「选错对象」骗（2026-12-08 实测：把整件当头发读了半天）。
+    画面不会——某件单渲出来是什么，一眼就看见。见 docs/1168。
+    """
+    import bpy
+    import numpy as np
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import shot_util as S
+    os.makedirs(outdir, exist_ok=True)
+    sc = bpy.context.scene
+    prev = {o.name: o.hide_render for o in bpy.data.objects if o.type == "MESH"}
+    w0, h0 = sc.render.resolution_x, sc.render.resolution_y
+    sc.render.engine = "BLENDER_WORKBENCH"
+    sc.render.resolution_x, sc.render.resolution_y = 240, 320
+    sh = sc.display.shading
+    sh.light, sh.color_type = "STUDIO", "MATERIAL"
+    done = []
+    try:
+        for name in names:
+            ob = bpy.data.objects.get(name)
+            if ob is None:
+                continue
+            for o in bpy.data.objects:
+                if o.type == "MESH":
+                    o.hide_render = o.name != name
+            bpy.context.view_layer.update()
+            lo, hi = _world_bbox(ob)
+            cam = S.ortho_setup(sc, lo, hi)
+            tiles = []
+            for kind in ("front", "left", "back", "right"):
+                p = os.path.join(outdir, "%s_%s_%s.png" % (tag, name, kind))
+                S.shot(sc, cam, lo, hi, kind, p)
+                tiles.append(p)
+            S.assert_sequence_samples(tiles)     # 某方向全空 = 这件没渲出来
+            top = np.concatenate([S.read_png(tiles[0]), S.read_png(tiles[1])], axis=1)
+            bot = np.concatenate([S.read_png(tiles[2]), S.read_png(tiles[3])], axis=1)
+            sheet = np.concatenate([top, bot], axis=0)
+            sp = os.path.join(outdir, "%s_%s_sheet.png" % (tag, name))
+            img = bpy.data.images.new("iso_" + name, width=sheet.shape[1], height=sheet.shape[0], alpha=True)
+            img.pixels.foreach_set(sheet[::-1].astype(np.float32).ravel())
+            img.filepath_raw = sp
+            img.file_format = "PNG"
+            img.save()
+            bpy.data.images.remove(img)
+            done.append(sp)
+            print("[hair_cut] isolated %s -> %s" % (name, sp))
+    finally:
+        for o in bpy.data.objects:
+            if o.type == "MESH" and o.name in prev:
+                o.hide_render = prev[o.name]
+        sc.render.resolution_x, sc.render.resolution_y = w0, h0
+    return done
 
 
 def _manifest(args, rev, src, body, head, acc, hair_shells, hair_faces, body_faces, total,
@@ -499,9 +572,9 @@ def _argv(argv):
     return argv[1:]
 
 
-def main(argv):
+def _parse_args(a):
+    """命令行 → dict。独立成函数是为了能被单测钉住（参数名写错比逻辑错更常见）。"""
     args = {}
-    a = _argv(argv)
     i = 0
     while i < len(a):
         k = a[i]
@@ -512,11 +585,16 @@ def main(argv):
             val = a[i + 1]
             args[key] = [int(x) for x in val.split(",") if x.strip()] if key == "shells" else val
             i += 2
-        elif k in ("--auto", "--shell-inlay", "--no-reroot"):
+        elif k in ("--auto", "--shell-inlay", "--no-reroot", "--verify-isolated"):
             args[k.lstrip("-").replace("-", "_")] = True
             i += 1
         else:
             i += 1
+    return args
+
+
+def main(argv):
+    args = _parse_args(_argv(argv))
     if args.get("obj"):
         return _obj_mode(args)
     if args.get("blend"):

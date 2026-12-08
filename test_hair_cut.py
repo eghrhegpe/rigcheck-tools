@@ -129,6 +129,17 @@ def test_face面落进hair必须报错():
             raise AssertionError("face 面落在 hair 时必须 SystemExit")
 
 
+def test_参数解析_verify_isolated被识别():
+    """`--verify-isolated` 必须是布尔开关且不吞后一个参数（写错参数名=静默失效）。"""
+    import hair_cut as h
+    a = h._parse_args(["--blend", "x.blend", "--verify-isolated", "--expect", "9558"])
+    assert a["blend"] == "x.blend"
+    assert a["verify_isolated"] is True
+    assert a["expect"] == "9558"
+    # 不带开关时不能凭空出现
+    assert "verify_isolated" not in h._parse_args(["--blend", "x.blend"])
+
+
 if __name__ == "__main__":
     # R31-F3 口径：run.py 直接执行本文件、以 rc 判定，所以这里必须自带收集器。
     # （2026-12-08 实测：本文件此前没有 __main__，`python3 test_xxx.py` 恒 rc=0 空转，是假绿。）
