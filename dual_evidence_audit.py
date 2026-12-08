@@ -61,11 +61,11 @@ def compare_one(d: Path):
                        status=manifest.get("status"), vrt=manifest.get("vrt"),
                        legacy=bool(manifest.get("legacy")))
     new_views = SM.evidence_views(new_doc)
-    new_checks = (next(iter(new_views.values()), {}) or {}).get("checks") if new_views else {}
+    new_checks = new_doc.get("checks") or {}
     new_verdict = new_doc.get("check_verdict")
     new_order = new_doc.get("view_order") or []
-    new_edge = {k: ((v.get("check_meta") or {}).get(k) or {}).get("edge_verdict")
-                for k, v in new_views.items()}
+    new_meta = new_doc.get("check_meta") or {}
+    new_edge = {k: (v or {}).get("edge_verdict") for k, v in new_meta.items()}
     issues = []
     if set(old_views) != set(new_views):
         issues.append("view set %s != %s" % (sorted(old_views), sorted(new_views)))
@@ -79,11 +79,7 @@ def compare_one(d: Path):
     if list(old_order) != list(new_order):
         issues.append("view_order %s != %s" % (old_order, new_order))
     for cid, ev in old_edge.items():
-        got = None
-        for v in new_views.values():
-            got = (v.get("check_meta") or {}).get(cid, {}).get("edge_verdict")
-            if got is not None:
-                break
+        got = new_edge.get(cid)
         if got != ev:
             issues.append("edge %s %s != %s" % (cid, ev, got))
     return {

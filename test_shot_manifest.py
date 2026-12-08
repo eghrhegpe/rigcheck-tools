@@ -18,7 +18,8 @@ def test_order_and_verified():
         assert doc["view_order"] == ["front", "left", "right", "back"]
         assert doc["status"] == "verified"
         assert doc["legacy"] is False
-        assert doc["evidence_schema"] == "view_evidence/v1"
+        assert doc["evidence_schema"] == "view_evidence/v2"
+        assert doc["schema"] == "shot_manifest/v2"
         assert doc["view_evidence"]["front"]["path"].endswith("asset_front.png")
         assert doc["view_evidence"]["front"]["size"] == [8, 8]
 
@@ -31,7 +32,7 @@ def test_partial_and_legacy():
         assert doc["views"] == {"front": str(d / "b_front.png")}
 
 
-def test_view_evidence_carries_checks_and_vrt():
+def test_checks_are_asset_level_and_vrt_per_view():
     import json
     with tempfile.TemporaryDirectory() as td:
         d = Path(td) / "c"; d.mkdir(); _png(d / "c_front.png")
@@ -47,8 +48,9 @@ def test_view_evidence_carries_checks_and_vrt():
         doc = SM.build(d, "c", 8, sc, {}, vrt=d / "vrt")
         ve = doc["view_evidence"]["front"]
         assert doc["vrt_index"].endswith("vrt_index.json")
-        assert ve["checks"] == {"C0": "pass", "C2": "warn"} and ve["fg_px"] == 32
-        assert ve["check_meta"]["C2"]["edge_verdict"] == "FAIL"
+        assert doc["checks"] == {"C0": "pass", "C2": "warn"} and ve["fg_px"] == 32
+        assert "checks" not in ve and "check_meta" not in ve
+        assert doc["check_meta"]["C2"]["edge_verdict"] == "FAIL"
         assert ve["vrt"]["verdict"] == "FAIL"
         assert doc["check_verdict"] == "PASS" and doc["qa_verdict"] is None
 
@@ -68,15 +70,16 @@ def test_enrich_legacy_doc():
            "views": {"front": "/x/f.png"},
            "selfcheck": {"verdict": "PASS", "checks": [{"id": "C0", "level": "pass"}]}}
     got = SM.enrich(doc)
-    assert got["evidence_schema"] == "view_evidence/v1"
+    assert got["evidence_schema"] == "view_evidence/v2"
     assert got["view_evidence"]["front"]["path"] == "/x/f.png"
+    assert got["checks"] == {"C0": "pass"}
     assert got["check_verdict"] == "PASS"
     assert got["selfcheck"]["asset"] == "a" and got["selfcheck"]["view_order"] == ["front"]
 
 
 if __name__ == "__main__":
     test_order_and_verified(); test_partial_and_legacy()
-    test_view_evidence_carries_checks_and_vrt()
+    test_checks_are_asset_level_and_vrt_per_view()
     test_legacy_manifest_falls_back()
     test_enrich_legacy_doc()
     print("test_shot_manifest 5/5 ok")

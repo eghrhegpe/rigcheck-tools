@@ -27,21 +27,30 @@ def _checks(sc):
     return checks, meta
 
 
-def _make_view_evidence(views, order, selfcheck, size, vrt_entries=None):
+def _make_view_evidence(views, order, selfcheck, size, vrt_entries=None,
+                        include_checks=False):
+    """view 级几何/VR；checks 默认只在 manifest 顶层存一份。
+
+    include_checks=True 只给旧 manifest 的兼容回退用：旧文档没有 view_evidence
+    时，调用方拿不到顶层 checks，只能在重建出的 view 里带上。
+    """
     sc = selfcheck or {}
     checks, check_meta = _checks(sc)
     sc_views = sc.get("views") if isinstance(sc.get("views"), dict) else {}
     out = {}
     for v in order:
         sv = sc_views.get(v) if isinstance(sc_views.get(v), dict) else {}
-        out[v] = {
+        rec = {
             "view": v, "path": views[v],
             "size": sv.get("size") or [size, size],
             "bbox": sv.get("bbox"), "fg_px": sv.get("fg_px"),
             "fg_frac": sv.get("fg_frac"), "ncomp": sv.get("ncomp"),
-            "checks": checks, "check_meta": check_meta,
             "vrt": (vrt_entries or {}).get(v),
         }
+        if include_checks:
+            rec["checks"] = checks
+            rec["check_meta"] = check_meta
+        out[v] = rec
     return out
 
 
@@ -55,7 +64,10 @@ def _vrt_entries(vrt_index):
 
 
 def evidence_views(doc):
-    """读 canonical view_evidence；旧 manifest 回退到 views + selfcheck.checks。"""
+    """读 canonical view_evidence；旧 manifest 回退到 views + selfcheck.checks。
+
+    回退路径给 view 带 checks，因为没有顶层 checks 可引用；新 build 不再带。
+    """
     ve = doc.get("view_evidence") if isinstance(doc, dict) else None
     if isinstance(ve, dict) and ve:
         return ve
@@ -63,7 +75,8 @@ def evidence_views(doc):
     order = doc.get("view_order") or VC.order(views)
     sc = doc.get("selfcheck") if isinstance(doc.get("selfcheck"), dict) else {}
     vrt_entries = _vrt_entries(doc.get("vrt_index")) if doc.get("vrt_index") else {}
-    return _make_view_evidence(views, order, sc, doc.get("size"), vrt_entries)
+    return _make_view_evidence(views, order, sc, doc.get("size"), vrt_entries,
+                               include_checks=True)
 
 
 def enrich(doc):
@@ -82,6 +95,8 @@ def enrich(doc):
     out["selfcheck"] = sc
     if not isinstance(out.get("check_meta"), dict) or not out["check_meta"]:
         out["check_meta"] = _checks(sc)[1]
+    if not isinstance(out.get("checks"), dict) or not out["checks"]:
+        out["checks"] = _checks(sc)[0]
     if not out.get("check_verdict") and sc.get("verdict"):
         out["check_verdict"] = sc.get("verdict")
     if not out.get("qa_verdict") and sc.get("qa_verdict"):
@@ -142,6 +157,7 @@ def build(asset_dir, asset_stem, size, selfcheck, pose, views=None, *,
         "vrt": str(vrt) if vrt else (str(d / "vrt") if (d / "vrt").is_dir() else None),
         "vrt_index": str(vrt_path / "vrt_index.json") if vrt_index.exists() else None,
         "view_evidence": view_evidence,
+        "checks": checks,
         "check_meta": check_meta,
         "check_verdict": sc.get("verdict"),
         "qa_verdict": sc.get("qa_verdict"),
