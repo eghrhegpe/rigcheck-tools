@@ -162,6 +162,12 @@ def draw_info(d, info, box, fonts):
     vcol = FAILC if verdict.upper().startswith("FAIL") else OKC
     d.text((x, y), f"判词 {verdict}", fill=vcol, font=f_cap)
     y += 26
+    page = info.get("page") or {}
+    if page:
+        d.text((x, y), f"PAGE {page.get('index', '?')}/{page.get('count', '?')}"
+                         f" · {len(page.get('members') or [])}/{page.get('total', '?')} variants",
+               fill=SUB, font=f_x)
+        y += 18
     d.line([x, y, x + inner, y], fill=INFO_LINE)
     y += 12
 
@@ -263,6 +269,23 @@ def draw_info(d, info, box, fonts):
         y += 15 if compact else 18
     y += 4
     d.text((x, y), "GUIDE 线 = 顶/底 + 25/50/75% + 中轴；曲线 = 每行前景宽度", fill=SUB, font=f_x)
+    page_members = page.get("members") or []
+    if page_members:
+        y += 18
+        d.line([x, y, x + inner, y], fill=INFO_LINE)
+        y += 10
+        d.text((x, y), f"THIS PAGE ({len(page_members)})", fill=INFO_TITLE, font=f_cap)
+        y += 22
+        for v in page_members:
+            lv = str(v.get("verdict") or "")
+            col = FAILC if lv.upper().startswith("FAIL") else (176, 120, 30) if lv == "WARN" else SUB
+            d.text((x, y), fit_text(d, f"{v.get('name', '?')} · {lv or '?'}", f_x, inner),
+                   fill=col, font=f_x)
+            y += 17
+        nxt = page.get("next") or ""
+        if nxt:
+            y += 6
+            d.text((x, y), f"NEXT PAGE → {nxt}", fill=SUB, font=f_x)
     variants = info.get("variants") or []
     if variants:
         y += 18

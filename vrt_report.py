@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -192,8 +193,21 @@ def make_family_sheet(family: str, members: list, out: Path) -> Path:
     base = out / "contact_sheet.png"
     pages = ([base] if page_count == 1 else
              [out / f"contact_sheet_p{i}.png" for i in range(1, page_count + 1)])
-    CS.main(["--index", str(idx), "--out", str(base), "--cols", "3", "--tile-w", "360",
-             "--title", f"family {family}", "--max-rows", str(page_size), "--info-w", "430"])
+    for pi in range(page_count):
+        start, end = pi * page_size, min(len(rows), (pi + 1) * page_size)
+        chunk = rows[start:end]
+        page_info = dict(info)
+        if page_count > 1:
+            page_info["page"] = {"index": pi + 1, "count": page_count,
+                                 "total": len(rows), "members": variants[start:end],
+                                 "next": os.path.basename(str(pages[pi + 1])) if pi + 1 < page_count else ""}
+        page_idx = out / f"contact_index_p{pi + 1}.json"
+        page_idx.write_text(json.dumps({"title": f"family {family}", "verdict": info["verdict"],
+                                        "columns": ["c0", "c1", "c2"], "rows": chunk,
+                                        "info": page_info}, ensure_ascii=False, indent=2))
+        CS.main(["--index", str(page_idx), "--out", str(pages[pi]), "--cols", "3",
+                 "--tile-w", "360", "--title", f"family {family}",
+                 "--max-rows", "0", "--info-w", "430"])
     (out / "family.json").write_text(json.dumps({"family": family, "members": variants,
                                                  "pages": [str(p) for p in pages]},
                                                 ensure_ascii=False, indent=2))
