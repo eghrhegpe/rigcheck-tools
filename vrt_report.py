@@ -80,15 +80,20 @@ def make_evidence_panel(current: Path, out: Path, view: str, boxes: list, title:
 
 
 
-def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evidence sheet") -> Path:
-    """evidence sheet：4 视图 2×2、3 视图 3×1、2 视图 2×1；排版交给 sheet.py（index 模式）。"""
+def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evidence sheet",
+                      view_stats: dict | None = None) -> Path:
+    """evidence sheet：4 视图 2×2、3 视图 3×1、2 视图 2×1；排版交给 sheet.py（index 模式）。
+
+    view_stats 传入 `selfcheck.views` 时，contact 不再自己重算 bbox/fg/ncomp；
+    只有 profiles 需要掩膜，属于展示层派生，不冒充 evidence。
+    """
     import sheet as CS
     import view_contract as VC
     paths, _, _ = V.resolve_views(shots)
     views = CS.diagnostic_order(VC.order(paths))
     cols = 3 if len(views) == 3 else 2
     masks = {v: V.load_mask(paths[v]) for v in views}
-    stats = {v: V.view_stats(masks[v]) for v in views}
+    stats = {v: (view_stats or {}).get(v) or V.view_stats(masks[v]) for v in views}
     profiles = {}
     for v, m in masks.items():
         rows_y = m.sum(axis=1).astype(float)

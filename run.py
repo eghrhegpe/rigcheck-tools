@@ -1670,7 +1670,8 @@ def cmd_shots(a) -> int:
             import vrt_report as _VR
             sheet_dir = outdir
             rep["contact_sheet_path"] = str(_VR.make_contact_sheet(
-                outdir, sheet_dir, rep["checks"], outdir.name))
+                outdir, sheet_dir, rep["checks"], outdir.name,
+                view_stats=rep.get("views")))
             c6 = next((c for c in rep["checks"] if c.get("id") == "C6"), None)
             if c6 and c6.get("level") in ("fail", "warn"):
                 rep["color_report_path"] = str(_VR.make_palette_panel(outdir, sheet_dir, rep["checks"]))
