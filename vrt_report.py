@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import view_selfcheck as V  # noqa: E402
@@ -58,7 +58,6 @@ def make_evidence_panel(current: Path, out: Path, view: str, boxes: list, title:
     """无 baseline 的降级图：current + 红框；boxes=[{bbox:[x0,y0,x1,y1],px}]。"""
     c, _, _ = V.resolve_views(current)
     im = Image.open(c[view]).convert("RGB")
-    from PIL import ImageDraw
     dr = ImageDraw.Draw(im)
     for b in boxes[:3]:
         x0, y0, x1, y1 = [int(v) for v in b["bbox"]]
@@ -71,6 +70,67 @@ def make_evidence_panel(current: Path, out: Path, view: str, boxes: list, title:
             "current": str(current)}
     (out / f"{view}_evidence.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2))
     return meta
+
+
+
+
+def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evidence sheet") -> Path:
+    """2×2 contact sheet：每格 view + 该视图的 fail/warn cause。"""
+    paths, _, _ = V.resolve_views(shots)
+    views = [v for v in ("front", "left", "right", "back") if v in paths]
+    cell = 520
+    pad = 26
+    W, H = cell * 2 + pad * 3, (cell + pad) * 2 + pad + 34
+    out.mkdir(parents=True, exist_ok=True)
+    sheet = Image.new("RGB", (W, H), "white")
+    dr = ImageDraw.Draw(sheet)
+    dr.text((pad, 8), title, fill="black")
+    status = {}
+    for c in checks or []:
+        if c.get("level") not in ("fail", "warn"):
+            continue
+        ev = c.get("evidence") or []
+        for e in ev:
+            for v in (e.get("view"), *(e.get("views") or [])):
+                if v:
+                    status.setdefault(v, []).append(f"{c['id']} {c['level']} {c.get('cause','')}".strip())
+        for v, d in ((c.get("values") or {}).get("edge_detail") or {}).items():
+            if d.get("verdict") in ("FAIL", "WARN"):
+                status.setdefault(v, []).append(f"{c['id']} {d['verdict']} edge_dev")
+    for i, v in enumerate(views):
+        im = Image.open(paths[v]).convert("RGB"); im.thumbnail((cell, cell))
+        x = pad + (i % 2) * (cell + pad); y = 34 + (i // 2) * (cell + pad)
+        sheet.paste(im, (x, y))
+        tags = status.get(v, [])
+        lab = v + (" · " + " / ".join(tags[:2]) if tags else " · pass")
+        dr.text((x, y - 14), lab[:110], fill="#b00020" if tags else "#0a7a32")
+    path = out / "contact_sheet.png"
+    sheet.save(path)
+    return path
+
+
+def make_palette_panel(shots: Path, out: Path, checks: list) -> Path:
+    """C6 色板证据：每视图 top 6 量化色 + 占比。"""
+    paths, _, _ = V.resolve_views(shots)
+    views = [v for v in ("front", "left", "right", "back") if v in paths]
+    W, H = 1100, 90 + 84 * max(1, len(views))
+    out.mkdir(parents=True, exist_ok=True)
+    im = Image.new("RGB", (W, H), "white"); dr = ImageDraw.Draw(im)
+    dr.text((12, 12), "C6 palette evidence (top 6 quantized colors / view)", fill="black")
+    for r, v in enumerate(views):
+        m = V.load_mask(paths[v]); rgb = np.asarray(Image.open(paths[v]).convert("RGB"))
+        cols, frac = V.palette_profile(m, rgb)
+        order = np.argsort(frac)[::-1]
+        cols, frac = cols[order], frac[order]
+        y = 50 + r * 84
+        dr.text((12, y + 24), v, fill="black")
+        for j in range(min(6, len(cols))):
+            c = tuple(int(x) for x in cols[j]); x = 90 + j * 150
+            dr.rectangle([x, y, x + 54, y + 54], fill=c)
+            dr.text((x + 60, y + 18), f"{frac[j]*100:.1f}%", fill="black")
+    path = out / "palette_panel.png"
+    im.save(path)
+    return path
 
 
 def make_zoom(baseline: Path, current: Path, out: Path, view: str, row: int) -> Path:

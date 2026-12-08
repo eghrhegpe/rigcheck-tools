@@ -1,6 +1,6 @@
 """vrt_report 的单测：连续超差行数判据与自比对。"""
 import numpy as np
-from vrt_report import longest_run, measure
+from vrt_report import longest_run, measure, make_contact_sheet, make_palette_panel
 from pathlib import Path
 
 
@@ -28,9 +28,18 @@ def test_self_compare_is_pass_and_zero():
     assert m["verdict"] == "PASS"
 
 
+def test_contact_and_palette_panels():
+    import tempfile
+    shots = Path("reports/visual_proof/pose_std_left1024")
+    with tempfile.TemporaryDirectory() as td:
+        assert make_contact_sheet(shots, Path(td), []).exists()
+        assert make_palette_panel(shots, Path(td), []).exists()
+
+
 if __name__ == "__main__":
+    test_contact_and_palette_panels()
     test_run_zero_when_isolated_spikes()
     test_run_counts_contiguous_block()
     test_run_ignores_below_floor()
     test_self_compare_is_pass_and_zero()
-    print("test_vrt_report 4/4 ok")
+    print("test_vrt_report 5/5 ok")

@@ -379,6 +379,8 @@ def selfcheck_block(rep, prev=None, tag=None, now=None):
         "gate": rep.get("gate") or ("hard" if rep.get("n_fail") else "pass"),
         "views": sorted((rep.get("images") or {}).keys()),
         "images": rep.get("images") or {},
+        "contact_sheet": rep.get("contact_sheet_path"),
+        "color_report": rep.get("color_report_path"),
         "checks": checks,
         "checks_summary": [
             {k: c.get(k) for k in ("id", "level", "cause", "summary", "evidence", "crop") if c.get(k)}

@@ -1467,6 +1467,17 @@ def cmd_shots(a) -> int:
         from datetime import datetime
         rep["generated"] = datetime.now().isoformat(timespec="seconds")
         rep["tool_rev"] = "view_selfcheck"
+        # 视觉证据页：2×2 contact sheet；C6 fail/warn 再加色板
+        try:
+            import vrt_report as _VR
+            sheet_dir = REPORTS / "vrt" / outdir.name
+            rep["contact_sheet_path"] = str(_VR.make_contact_sheet(
+                outdir, sheet_dir, rep["checks"], outdir.name))
+            c6 = next((c for c in rep["checks"] if c.get("id") == "C6"), None)
+            if c6 and c6.get("level") in ("fail", "warn"):
+                rep["color_report_path"] = str(_VR.make_palette_panel(outdir, sheet_dir, rep["checks"]))
+        except Exception as e:
+            print(f"CONTACT_ERROR {e}")
         # VRT 归档：有基线就把四宫格落到 reports/vrt/<asset>/<env_hash>/，并写回 selfcheck
         try:
             c2 = next((c for c in rep["checks"] if c.get("id") == "C2"), None)
