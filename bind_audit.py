@@ -335,6 +335,83 @@ def verdict(st, hits, worst, hair, cls, a, strict=False):
     return bad, warn
 
 
+
+ARM_FAMILY = ("DEF-upper_arm.", "DEF-forearm.", "DEF-hand.", "DEF-palm.",
+              "DEF-thumb.", "DEF-f_index.", "DEF-f_middle.", "DEF-f_ring.", "DEF-f_pinky.",
+              "DEF-shoulder.")
+SPINE_FAMILY = ("DEF-spine.",)
+HAIR_ALLOW = ("DEF-spine.006", "hair_01", "hair_02", "DEF-spine.005")
+CUFF_Z = (0.53, 0.66)
+CUFF_X = 0.07
+
+
+def _in_cuff(co):
+    return CUFF_Z[0] <= co.z <= CUFF_Z[1] and abs(co.x) > CUFF_X
+
+
+SEMANTIC = {
+    "Body_hair": [
+        {"region": "not_cuff", "allow": HAIR_ALLOW},
+        {"region": "cuff", "allow": ARM_FAMILY + SPINE_FAMILY},
+    ],
+    "HeadShell": [{"region": "all", "allow": ("DEF-spine.006",)}],
+}
+
+
+def _cuff_vids(ob):
+    """面级袖口集：任一面有顶点落在盒内，该面全部顶点算袖口（与 420 顶点口径一致）。"""
+    vids = set()
+    for p in ob.data.polygons:
+        if any(_in_cuff(ob.data.vertices[i].co) for i in p.vertices):
+            vids.update(p.vertices)
+    return vids
+
+
+def _allowed(obj_name, co, in_cuff=False):
+    rules = SEMANTIC.get(obj_name)
+    if not rules:
+        return None
+    for r in rules:
+        if r["region"] == "all":
+            return r["allow"]
+        if r["region"] == "cuff" and in_cuff:
+            return r["allow"]
+        if r["region"] == "not_cuff" and not in_cuff:
+            return r["allow"]
+    return ()
+
+
+def run_semantic(meshes):
+    """部件-骨语义白名单：某区域该不该有某骨权重。
+    注意：不看 Armature modifier —— 「件没绑定」正是要抓的对象，不能静默跳过。"""
+    bad = {}
+    targets = [ob for ob in bpy.data.objects
+               if ob.type == "MESH" and ob.name in SEMANTIC]
+    missing = sorted(set(SEMANTIC) - {ob.name for ob in targets})
+    for ob in targets:
+        rules = SEMANTIC.get(ob.name)
+        if not rules:
+            continue
+        cv = _cuff_vids(ob)
+        gname = {g.index: g.name for g in ob.vertex_groups}
+        for v in ob.data.vertices:
+            allow = _allowed(ob.name, v.co, _in_cuff(v.co))
+            for g in v.groups:
+                if g.weight <= 1e-4:
+                    continue
+                n = gname[g.group]
+                inj = any(n.startswith(p) for p in allow)
+                if not inj:
+                    k = (ob.name, n)
+                    bad[k] = bad.get(k, 0) + 1
+    viol = [{"object": k[0], "bone": k[1], "verts": v} for k, v in
+            sorted(bad.items(), key=lambda x: -x[1])]
+    fail = bool(viol or missing)
+    return {"verdict": "FAIL_SEMANTIC" if fail else "OK",
+            "violations": viol[:12], "missing_objects": missing,
+            "scan_objects": [o.name for o in targets]}
+
+
 def main(argv=None) -> int:
     o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
     SKIPPED.clear()
@@ -358,6 +435,12 @@ def main(argv=None) -> int:
     except Exception as e:                     # 非 rigify 骨不需要切
         print(f"WARN fk_mode 跳过：{e}", file=sys.stderr)
     _flush()
+
+    if "--semantic" in sys.argv:
+        import json as _json
+        sem = run_semantic([m for m in bpy.data.objects if m.type == "MESH"])
+        print("BIND_AUDIT " + _json.dumps(sem, ensure_ascii=False))
+        return 0 if sem["verdict"] == "OK" else 2
 
     print(f"AUDIT {os.path.basename(bpy.data.filepath)} rev{BIND_AUDIT_REV} "
           f"parts={len(meshes)} bones={len(arm.data.bones)}")
