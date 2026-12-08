@@ -1399,8 +1399,8 @@ def cmd_shots(a) -> int:
     mode = "cel" if getattr(a, "cel", False) else ("fast" if getattr(a, "fast", False) else "eevee")
     if mode == "cel" and getattr(a, "fast", False):
         _die("模式冲突：--fast（灰模）与 --cel（cel 预览）二选一")
-    outdir = Path(a.outdir) if a.outdir else REPORTS / (
-        f"shots_cel_{p.stem}" if mode == "cel" else f"shots_{p.stem}")
+    outdir = Path(a.outdir) if a.outdir else REPORTS / "shots" / (
+        f"{p.stem}-cel" if mode == "cel" else p.stem)
     outdir.mkdir(parents=True, exist_ok=True)
     flag = "--glb" if a.glb else ("--obj" if a.obj else "--blend")
     argv = [flag, str(p), "--outdir", str(outdir), "--size", str(a.size)]
@@ -1413,7 +1413,7 @@ def cmd_shots(a) -> int:
     r = run_blender(_script("shot_turnaround"), argv, keep=None)
     grid = outdir / f"{p.stem}_grid.png"
     if r.returncode == 0 and grid.exists():
-        annotate_cells(grid, [("front", 0.0, 1 / 3), ("side", 1 / 3, 2 / 3), ("back", 2 / 3, 1.0)],
+        annotate_cells(grid, [("front", 0.0, 1 / 3), ("right", 1 / 3, 2 / 3), ("back", 2 / 3, 1.0)],
                        note=f"{p.name} · {a.size}px/格 · {mode} · as-saved")
     for f in sorted(outdir.glob("*.png")):
         print("  " + str(f))
@@ -1470,7 +1470,7 @@ def cmd_shots(a) -> int:
         # 视觉证据页：2×2 contact sheet；C6 fail/warn 再加色板
         try:
             import vrt_report as _VR
-            sheet_dir = REPORTS / "vrt" / outdir.name
+            sheet_dir = outdir
             rep["contact_sheet_path"] = str(_VR.make_contact_sheet(
                 outdir, sheet_dir, rep["checks"], outdir.name))
             c6 = next((c for c in rep["checks"] if c.get("id") == "C6"), None)
@@ -1484,7 +1484,7 @@ def cmd_shots(a) -> int:
             detail = ((c2 or {}).get("values") or {}).get("edge_detail") or {}
             if detail and baseline_edges and getattr(a, "env_hash", None):
                 import vrt_report as _VR
-                vrt_dir = REPORTS / "vrt" / outdir.name / a.env_hash
+                vrt_dir = outdir / "vrt" / a.env_hash
                 for view, ent in baseline_edges.items():
                     sd = (ent or {}).get("shots_dir")
                     if sd and Path(sd).is_dir() and view in detail:
@@ -1495,7 +1495,7 @@ def cmd_shots(a) -> int:
             c4_boxes = ((c4 or {}).get("values") or {}).get("boxes") or {}
             if c4 and c4.get("level") in ("fail", "warn") and c4_boxes:
                 import vrt_report as _VR
-                vrt_dir = REPORTS / "vrt" / outdir.name / "no_baseline"
+                vrt_dir = outdir / "vrt" / "no_baseline"
                 for view, bs in c4_boxes.items():
                     _VR.make_evidence_panel(outdir, vrt_dir, view, bs,
                                             c4.get("summary") or c4.get("msg", ""))
@@ -1506,6 +1506,34 @@ def cmd_shots(a) -> int:
         print(VS.text(rep))
         (outdir / "selfcheck.json").write_text(
             json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+        # 对外只认这一份：视图 + 姿势 + 自检 + 证据页，全部聚合
+        try:
+            import view_contract as _VC
+            sidecar = {}
+            sp = outdir / "pose_sidecar.json"
+            if sp.exists():
+                sidecar = json.loads(sp.read_text(encoding="utf-8"))
+            shots = {v: str(outdir / f"{p.stem}_{v}.png") for v in _VC.CANONICAL
+                     if (outdir / f"{p.stem}_{v}.png").exists()}
+            sm = {
+                "asset": outdir.name,
+                "asset_stem": p.stem,
+                "generated": rep.get("generated"),
+                "size": a.size,
+                "views": shots,
+                "view_order": list(shots),
+                "pose": sidecar,
+                "selfcheck": rep,
+                "selfcheck_path": str(outdir / "selfcheck.json"),
+                "contact_sheet": rep.get("contact_sheet_path"),
+                "color_report": rep.get("color_report_path"),
+                "vrt": rep.get("vrt_report_path"),
+            }
+            (outdir / "shot_manifest.json").write_text(
+                json.dumps(sm, ensure_ascii=False, indent=1), encoding="utf-8")
+            print("SHOT_MANIFEST → %s" % (outdir / "shot_manifest.json"))
+        except Exception as e:
+            print(f"SHOT_MANIFEST_ERROR {e}")
         print("SELFCHECK → %s" % (outdir / "selfcheck.json"))
         if gate_rc == 2:
             return 2
@@ -4897,7 +4925,7 @@ def main(argv=None) -> int:
     sh.add_argument("--glb", default="")
     sh.add_argument("--obj", default="")
     sh.add_argument("--blend", default="")
-    sh.add_argument("--outdir", default="", help="默认 _rigcheck/reports/shots_<文件名>/（--cel 落 shots_cel_<文件名>/）")
+    sh.add_argument("--outdir", default="", help="默认 _rigcheck/reports/shots/<文件名>/（--cel 落 <文件名>-cel/）")
     sh.add_argument("--size", type=int, default=1024)
     sh.add_argument("--fast", action="store_true",
                     help="Workbench 灰模（结构目检约 5s；观感/贴图裁定仍用 EEVEE）")

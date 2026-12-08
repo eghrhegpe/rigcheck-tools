@@ -41,7 +41,10 @@ OKC = (22, 120, 60)
 
 
 def tile_caption(row, view):
-    """一格标题：状态 + 视角 + 读数（纯字符串，单测钉住）。"""
+    """一格标题：显式 labels > 状态 + 视角 + 读数（纯字符串，单测钉住）。"""
+    labels = row.get("labels") or {}
+    if view in labels:
+        return str(labels[view])[:120]
     parts = [str(row.get("state", "?"))]
     if row.get("bone"):
         parts.append(str(row["bone"]).replace("DEF-", ""))   # 前缀人人一样，占地方

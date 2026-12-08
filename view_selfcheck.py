@@ -69,7 +69,7 @@ C4_HAIR_ZONE = 0.25   # 远端块起点落在主体顶部 25% 内 → 发型/发
 C4_HAIR_MAX_FRAC = 0.05 # C4：远端块 ≤ 主体 1% 才算「碎屑」；更大的报 warn（真分离件，如鞋/后摆）
 BODY_MIN_FRAC = 0.60  # C4：主体块 < 60% 前景 = 被拆开（断体/半身漏渲），硬判红        # 每通道 4bit → 16^3 桶
 _ORTHO = ("front", "back", "left", "right", "side")
-_ALIAS = {"side": "right", "q34": "q34", "persp": "q34", "perspective": "q34"}
+from view_contract import normalize_view as _normalize_view
 
 
 def load_mask(path: str | Path, bg_tol: int = 12) -> np.ndarray:
@@ -227,7 +227,7 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
           c6_de_warn: float = C6_DE_WARN, c6_de_fail: float = C6_DE_FAIL,
           c6_gate: float = C6_GATE_JACCARD, baseline_edges: dict | None = None) -> dict:
     """对 N 张掩膜做自洽判定。`views` = {规范视角名: mask}。"""
-    names = {_ALIAS.get(k, k): v for k, v in views.items()}
+    names = {_normalize_view(k): v for k, v in views.items()}
     stat = {k: view_stats(v) for k, v in names.items()}
     checks = []
 
@@ -763,7 +763,7 @@ def _buckets(shots: Path) -> dict:
         stem = p.stem.lower()
         for tag in ("front", "back", "left", "right", "side", "q34"):
             if stem == tag or stem.endswith("_" + tag) or stem.endswith("-" + tag):
-                buckets.setdefault(_ALIAS.get(tag, tag), []).append(p)
+                buckets.setdefault(_normalize_view(tag), []).append(p)
     return buckets
 
 

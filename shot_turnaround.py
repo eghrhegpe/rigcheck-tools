@@ -202,7 +202,7 @@ def main():
     tags = []
     cams = {}
     for tag, direction in (("front", front_dir), ("left", left_dir),
-                           ("side", side_dir), ("back", back_dir)):
+                           ("right", side_dir), ("back", back_dir)):
         loc = Vector(ctr) + Vector(direction) * dist
         cam_data.ortho_scale = ortho_for(direction)
         cam.location = loc
@@ -244,7 +244,7 @@ def main():
 
     # 三联拼图
     planes = []
-    grid_tags = {"front", "side", "back"}
+    grid_tags = {"front", "right", "back"}
     for p in tags:
         if Path(p).stem.rsplit("_", 1)[-1] not in grid_tags:
             continue

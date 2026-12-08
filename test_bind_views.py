@@ -70,6 +70,8 @@ check("标题含状态/骨/角度/视角/读数",
 check("标题不带 DEF- 前缀（省宽度）", "DEF-" not in cap, cap)
 cap2 = cs.tile_caption({"state": "rest"}, "side")
 check("rest 标题不出现 None", "None" not in cap2 and "°" not in cap2, cap2)
+cap3 = cs.tile_caption({"state": "rest", "labels": {"front": "front · C3 fail"}}, "front")
+check("显式 labels 优先", cap3 == "front · C3 fail", cap3)
 
 if BAD:
     print("FAIL %d 项：" % len(BAD))

@@ -75,38 +75,41 @@ def make_evidence_panel(current: Path, out: Path, view: str, boxes: list, title:
 
 
 def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evidence sheet") -> Path:
-    """2×2 contact sheet：每格 view + 该视图的 fail/warn cause。"""
+    """2×2 evidence sheet：排版交给 contact_sheet.py，本函数只组装 index。"""
+    import contact_sheet as CS
+    import view_contract as VC
     paths, _, _ = V.resolve_views(shots)
-    views = [v for v in ("front", "left", "right", "back") if v in paths]
-    cell = 520
-    pad = 26
-    W, H = cell * 2 + pad * 3, (cell + pad) * 2 + pad + 34
-    out.mkdir(parents=True, exist_ok=True)
-    sheet = Image.new("RGB", (W, H), "white")
-    dr = ImageDraw.Draw(sheet)
-    dr.text((pad, 8), title, fill="black")
-    status = {}
+    views = VC.order(paths)
+    rows, status = [], {}
     for c in checks or []:
         if c.get("level") not in ("fail", "warn"):
             continue
-        ev = c.get("evidence") or []
-        for e in ev:
+        for e in c.get("evidence") or []:
             for v in (e.get("view"), *(e.get("views") or [])):
                 if v:
                     status.setdefault(v, []).append(f"{c['id']} {c['level']} {c.get('cause','')}".strip())
         for v, d in ((c.get("values") or {}).get("edge_detail") or {}).items():
             if d.get("verdict") in ("FAIL", "WARN"):
                 status.setdefault(v, []).append(f"{c['id']} {d['verdict']} edge_dev")
-    for i, v in enumerate(views):
-        im = Image.open(paths[v]).convert("RGB"); im.thumbnail((cell, cell))
-        x = pad + (i % 2) * (cell + pad); y = 34 + (i // 2) * (cell + pad)
-        sheet.paste(im, (x, y))
-        tags = status.get(v, [])
-        lab = v + (" · " + " / ".join(tags[:2]) if tags else " · pass")
-        dr.text((x, y - 14), lab[:110], fill="#b00020" if tags else "#0a7a32")
-    path = out / "contact_sheet.png"
-    sheet.save(path)
-    return path
+    for i in range(0, len(views), 2):
+        pair = views[i:i + 2]
+        row = {"state": "", "tiles": {}, "labels": {}}
+        for j, v in enumerate(pair):
+            key = f"c{j}"
+            row["tiles"][key] = str(paths[v])
+            tags = status.get(v, [])
+            row["labels"][key] = v + (" · " + " / ".join(tags[:2]) if tags else " · pass")
+        rows.append(row)
+    out.mkdir(parents=True, exist_ok=True)
+    idx = out / "contact_index.json"
+    verdict = "FAIL" if any(c.get("level") == "fail" for c in checks or []) else (
+        "WARN" if any(c.get("level") == "warn" for c in checks or []) else "PASS")
+    idx.write_text(json.dumps({"title": title, "verdict": verdict, "columns": ["c0", "c1"],
+                               "rows": rows}, ensure_ascii=False, indent=2))
+    panel = out / "contact_sheet.png"
+    CS.main(["--index", str(idx), "--out", str(panel), "--cols", "2", "--tile-w", "520",
+             "--title", title, "--max-rows", "2"])
+    return panel
 
 
 def make_palette_panel(shots: Path, out: Path, checks: list) -> Path:
