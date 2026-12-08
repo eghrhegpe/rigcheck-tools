@@ -137,7 +137,7 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
     else:
         add("C1", "untested", "正交视图不足 2 张", views=ortho)
 
-    # C2 轮廓剖面（record-only）：corr 与局部位移都只记，不判级
+    # C2 轮廓剖面：无基线时仅 record；有基线时按同帧边缘比对参与聚合
     edge_detail = {}
     if "front" in names and "back" in names:
         a, b = row_profile(names["front"]), row_profile(names["back"])
@@ -165,7 +165,9 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
             if edge_detail:
                 import edge_diff as _E2
                 agg = _E2.aggregate_views(edge_detail)
-            msg = (f"profile corr {r:.3f} / 局部 {mx:.0f}px @row {imax}（record-only）")
+            msg = f"profile corr {r:.3f} / 局部 {mx:.0f}px @row {imax}"
+            if not worst:
+                msg += "（record-only）"
             if worst:
                 msg += (f"；同帧边缘 max {worst['max_edge_dev_px']}px / 连续 {worst['max_run_over_floor']}行"
                         f" / 收缩 {worst['shrink_area_frac']:.2%} / shift {worst['centroid_shift_px']}"
@@ -190,7 +192,7 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
                 legacy_metrics={"corr": round(r, 4), "profile_dev_max_px": int(mx),
                                 "profile_dev_max_row": imax, "profile_dev_frac": round(mx / mw, 4),
                                 "profile_dev_p95_px": round(float(np.percentile(dev, 95)), 2)},
-                edge_record_only=True,
+                edge_record_only=not bool(edge_detail),
                 edge_views=len(edge_detail),
                 edge_max_px=(worst or {}).get("max_edge_dev_px"),
                 edge_max_run=(worst or {}).get("max_run_over_floor"),
