@@ -64,6 +64,115 @@ def top_lock(z_rel_from_top: float, lock: float = 0.12) -> float:
     return 1.0 - z_rel_from_top / lock
 
 
+def white_vertices(ob, thresh: float = 0.72, sat_max: float = 0.18):
+    """按贴图采样找「白料」顶点（内衬/白腰带垂带），返回 bool 数组。
+
+    为什么按颜色：这件只有一个材质，白内衬和白垂带与红裙同 mesh、同 UV 图集；
+    几何上它们和裙面贴在一起，只有贴图能区分。白料不参与大腿跟随，否则抬腿时
+    白条会从裙面里钻出来（实测 10%/18% 都出现）。
+    """
+    import numpy as np
+    mesh = ob.data
+    img = None
+    for slot in ob.material_slots:
+        m = slot.material
+        if not (m and m.use_nodes):
+            continue
+        for n in m.node_tree.nodes:
+            if n.type == "TEX_IMAGE" and n.image:
+                img = n.image
+                break
+        if img:
+            break
+    if img is None or not mesh.uv_layers:
+        return np.zeros(len(mesh.vertices), dtype=bool)
+    w, h = img.size
+    px = np.array(img.pixels[:], dtype=np.float32).reshape(h, w, 4)
+    uv = mesh.uv_layers.active.data
+    white = np.zeros(len(mesh.vertices), dtype=np.float32)
+    seen = np.zeros(len(mesh.vertices), dtype=bool)
+    for poly in mesh.polygons:
+        u, v = uv[poly.loop_start].uv
+        x = min(w - 1, max(0, int((u % 1.0) * w)))
+        y = min(h - 1, max(0, int((v % 1.0) * h)))
+        r, g, b = px[y, x, :3]
+        mx, mn = max(r, g, b), min(r, g, b)
+        sat = 0.0 if mx <= 1e-5 else (mx - mn) / mx
+        is_white = mx >= thresh and sat <= sat_max
+        for vi in poly.vertices:
+            if not seen[vi]:
+                white[vi] = 1.0 if is_white else 0.0
+                seen[vi] = True
+
+    # 按「连通壳」整体判定：白壳整壳不跟随（避免红白边界撕裂——同一条边两端权重不同必撕）
+    import bmesh
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    comp = [-1] * len(mesh.vertices)
+    cid = 0
+    for v in bm.verts:
+        if comp[v.index] >= 0:
+            continue
+        stack = [v]
+        comp[v.index] = cid
+        while stack:
+            x = stack.pop()
+            for e in x.link_edges:
+                o = e.other_vert(x)
+                if comp[o.index] < 0:
+                    comp[o.index] = cid
+                    stack.append(o)
+        cid += 1
+    bm.free()
+    comp = np.array(comp)
+    mask = np.zeros(len(mesh.vertices), dtype=bool)
+    for c in range(cid):
+        idx = comp == c
+        if idx.any() and white[idx].mean() >= 0.5:
+            mask[idx] = True
+    return mask
+
+
+def smooth_thigh_spatial(ob, names, radius: float, iters: int = 2) -> None:
+    """按**空间半径**平滑大腿权重（不是按拓扑）——红裙与白内衬是两层，拓扑不相连，
+    按边平滑会让两层权重错开、抬腿时白层从红面里钻出来（实测白条）。
+    """
+    from mathutils import kdtree
+    n = len(ob.data.vertices)
+    co = [ob.matrix_world @ v.co for v in ob.data.vertices]
+    kd = kdtree.KDTree(n)
+    for i, c in enumerate(co):
+        kd.insert(c, i)
+    kd.balance()
+    idx = {g.name: g.index for g in ob.vertex_groups}
+    w = {nm: np.zeros(n) for nm in names if nm in idx}
+    for v in ob.data.vertices:
+        for gr in v.groups:
+            for nm, arr in w.items():
+                if gr.group == idx[nm]:
+                    arr[v.index] = gr.weight
+    nb = [[i for (_, i, _) in kd.find_range(co[i], radius)] for i in range(n)]
+    for _ in range(iters):
+        for nm, arr in w.items():
+            w[nm] = np.array([arr[nb[i]].mean() if nb[i] else arr[i] for i in range(n)])
+    for nm, arr in w.items():
+        g = ob.vertex_groups[nm]
+        for i in range(n):
+            if arr[i] > 1e-5:
+                g.add([i], float(arr[i]), "REPLACE")
+            else:
+                g.remove([i])
+    for v in ob.data.vertices:
+        ts = sum(arr[v.index] for arr in w.values())
+        other = 1.0 - min(1.0, ts)
+        rest = [gr for gr in v.groups if ob.vertex_groups[gr.group].name not in w]
+        so = sum(gr.weight for gr in rest)
+        if so > 1e-6:
+            k = other / so
+            for gr in rest:
+                ob.vertex_groups[gr.group].add([v.index], gr.weight * k, "REPLACE")
+
+
 def smooth_thigh(ob, names, iters: int = 2) -> None:
     """把大腿跟随权重在网格上做 2 次邻域平滑——硬台阶会在摆姿势时把短边拉成尖刺。
 
@@ -111,7 +220,7 @@ def main() -> int:
     chains_n = int(o.get("chains", 8))
     segs_n = int(o.get("segs", 3))
     lock = float(o.get("lock", 0.12))
-    follow = float(o.get("follow", 0.0))   # 默认关：10%/18% 实测指标 CLEAN，但裙内衬白条会露头
+    follow = float(o.get("follow", 0.18))   # 18% 轻跟随：必须配空间平滑，否则两层错开
     part_name = o.get("part", "cloth_long")
     arm = max((x for x in bpy.data.objects if x.type == "ARMATURE"), key=lambda a: len(a.data.bones))
     parts = [x for x in bpy.data.objects if x.type == "MESH" and x.name.split(".")[0] == part_name]
@@ -166,6 +275,7 @@ def main() -> int:
     ob.vertex_groups.clear()
     groups = {f"SKIRT-{i}-{s}": ob.vertex_groups.new(name=f"SKIRT-{i}-{s}")
               for i in range(chains_n) for s in range(segs_n)}
+    WHITE = white_vertices(ob) if follow > 0.0 else None
     g_root = ob.vertex_groups.new(name="SKIRT-ROOT")
     g_thigh = {}
     for side, sg in (("L", 1.0), ("R", -1.0)):
@@ -183,7 +293,7 @@ def main() -> int:
         if lk > 1e-6:
             acc["SKIRT-ROOT"] = lk
         # 轻跟随：裙前摆按侧向高斯 × 竖向门限取大腿旋转的一小部分（默认 18%）
-        if follow > 0.0:
+        if follow > 0.0 and not WHITE[v.index]:
             gate = min(1.0, max(0.0, t / 0.60)) ** 1.5   # 从腰 0 连续长到下摆，避免硬台阶
             for side, sx in (("L", 0.031), ("R", -0.031)):
                 dl = (w.x - sx) / (0.16 * H)
@@ -212,8 +322,14 @@ def main() -> int:
                  else groups[name])
             g.add([v.index], wt / norm, "REPLACE")
 
-    if follow > 0.0:
-        smooth_thigh(ob, ("DEF-thigh.L", "DEF-thigh.R"), iters=2)
+    smooth_n = int(o.get("smooth", 2))
+    spatial = float(o.get("spatial", 0.035))   # 3.5% 身高半径跨层平滑（红裙/白内衬同值）
+    if follow > 0.0 and smooth_n > 0:
+        if spatial > 0:
+            smooth_thigh_spatial(ob, ("DEF-thigh.L", "DEF-thigh.R"),
+                                 spatial * H, iters=smooth_n)
+        else:
+            smooth_thigh(ob, ("DEF-thigh.L", "DEF-thigh.R"), iters=smooth_n)
     bpy.ops.wm.save_as_mainfile(filepath=str(out))
     print(f"SKIRT chains={chains_n} segs={segs_n} bones={chains_n * segs_n + 1} verts={len(ob.data.vertices)} "
           f"z=[{z_lo:.3f},{z_hi:.3f}] radii={[round(r, 3) for r in radii]}")
