@@ -125,6 +125,7 @@ FROZEN = frozenset(
     "pmx_roundtrip",
     "pmx_band_run",
     "pmx_band_summary",
+    "weight_hist_probe",
     "pose_check",
     "pose_edge_by_obj",
     "pose_render",
