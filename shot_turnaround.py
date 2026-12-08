@@ -359,7 +359,7 @@ def main():
             S.stamp(a.outdir, [grid_path], "shot_turnaround", 4,
                     blend=(a.blend or None), cam=None, view="grid(front|right|back)",
                     pose=a.pose_mode, res=(a.size, a.size), acceptance=(not a.cel),
-                    extra={"grid": True, "derived_from": list(tags),
+                    extra={"grid": True, "legacy_thumb": True, "derived_from": list(tags),
                            "mode": "cel" if a.cel else ("fast" if a.fast else "eevee")})
         except Exception as e:
             print("STAMP_ERROR %s" % e)
@@ -383,6 +383,9 @@ def main():
         "seed": seed,
         "frame": int(scene.frame_current),
         "pose_mode": a.pose_mode,
+        "front_dir": [round(float(v), 4) for v in front_dir],
+        "front_source": fsrc,
+        "manual_override": fsrc == "manual_override",
         "film_transparent": bool(scene.render.film_transparent),
         "cams": cams,
         "source": (a.blend or a.glb or a.obj),

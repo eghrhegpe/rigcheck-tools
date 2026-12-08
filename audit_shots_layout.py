@@ -35,6 +35,15 @@ def audit(reports: Path, root: Path | None = None):
         for v, p in (sm.get("views") or {}).items():
             if not Path(p).exists():
                 errors.append(f"{d.name}: manifest view {v} 文件不存在 {p}")
+        # contact 是展示层，但它的几何必须与 canonical view_evidence 同源；漂移要报出来。
+        ci = _load(d / "contact_index.json")
+        ci_views = ((ci.get("info") or {}).get("views") or {})
+        ve = sm.get("view_evidence") if isinstance(sm.get("view_evidence"), dict) else {}
+        for v, info in ci_views.items():
+            ev = ve.get(v) if isinstance(ve.get(v), dict) else {}
+            for k in ("bbox", "fg_frac", "ncomp"):
+                if k in info and ev.get(k) is not None and info.get(k) != ev.get(k):
+                    errors.append(f"{d.name}: contact {v}.{k}={info.get(k)!r} ≠ view_evidence {ev.get(k)!r}")
     # 兼容软链
     links = []
     vp = Path(reports) / "visual_proof"

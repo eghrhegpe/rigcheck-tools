@@ -52,7 +52,13 @@ with tempfile.TemporaryDirectory() as td:
     ok("URL/仓库绝对口径跳过", all(x["path"] not in ("https://example.com/x.png", "_rigcheck/reports/x.png") for x in w))
     ok("where 带层级", w and w[0]["where"] == "refs.outfits.缺.views.front", w and w[0]["where"])
 
-    # ② 缩略图：grid 优先
+    # ② 缩略图：四视图 contact 优先，grid/front 退为 fallback
+    touch(os.path.join(rep, "shots_epsilon_anim", "contact_sheet.png"))
+    touch(os.path.join(rep, "shots_epsilon_anim", "epsilon_anim_grid.png"))
+    r0 = P.resolve_thumb("系列-epsilon", "epsilon_tripo", ["shots_epsilon_anim"], rep)
+    ok("shots contact 优先", r0["url"].endswith("contact_sheet.png"), r0["url"])
+
+    # ③ 缩略图：无 contact 时 grid 优先
     touch(os.path.join(rep, "shots_alpha_anim", "alpha_anim_grid.png"))
     touch(os.path.join(rep, "shots_alpha_anim", "alpha_anim_front.png"))
     r = P.resolve_thumb("系列-alpha", "alpha_tripo", ["shots_alpha_anim"], rep)

@@ -59,10 +59,31 @@ def test_duplicate_requires_force():
         assert B.get_entry(B.load_store(store), "a", "front", "e")["pose_hash"] == "p2"
 
 
+def test_view_signature_requires_match():
+    """方向签名是 env_hash 的加法：旧 entry 无签名兼容，新 entry 有签名必须匹配。"""
+    shots = paths.fixture_root("pose_std_left1024")
+    side = {"pose_hash": "abc", "engine": "EEVEE", "resolution": [1024, 1024],
+            "seed": 0, "blender_version": "5.2.5", "front_dir": [0, -1, 0],
+            "cams": {"front": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]}}
+    sig = B.view_signature_from_sidecar(side)
+    assert sig and len(sig) == 16
+    with tempfile.TemporaryDirectory() as td:
+        store = Path(td) / "b.json"
+        B.record_views(store, "a", shots, "e", "p", "u", ["front"], note="sig",
+                       view_signature=sig)
+        doc = B.load_store(store)
+        assert B.get_entry(doc, "a", "front", "e", sig)
+        assert B.get_entry(doc, "a", "front", "e", "wrong") is None
+        # 旧 entry 无签名：仍可读
+        B.record_views(store, "old", shots, "e", "p", "u", ["front"], note="legacy")
+        assert B.get_entry(B.load_store(store), "old", "front", "e", sig)
+
+
 if __name__ == "__main__":
     test_stable_hash_ignores_float_jitter()
     test_env_from_sidecar()
     test_env_hash_deterministic()
     test_record_and_get()
     test_duplicate_requires_force()
-    print("test_baseline_store 5/5 ok")
+    test_view_signature_requires_match()
+    print("test_baseline_store 6/6 ok")

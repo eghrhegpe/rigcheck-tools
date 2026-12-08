@@ -76,6 +76,19 @@ def env_from_sidecar(side: dict) -> str:
                     major_blender(side.get("blender_version") or ""))
 
 
+def view_signature_from_sidecar(side: dict) -> str | None:
+    """视图方向/机位签名；与 env_hash 分开，避免改 env 语义让旧基线全部失效。
+
+    只有 sidecar 带 front_dir/cams 时才生成；旧 sidecar 返回 None，保持兼容。
+    """
+    cams = side.get("cams") if isinstance(side.get("cams"), dict) else None
+    front = side.get("front_dir") if isinstance(side.get("front_dir"), (list, tuple)) else None
+    if not cams and front is None:
+        return None
+    return stable_hash({"front_dir": list(front) if front is not None else None,
+                        "cams": cams or {}})
+
+
 def empty_store() -> dict:
     return {"version": 1, "assets": {}}
 
@@ -112,7 +125,7 @@ def edges_from_json(left, right) -> tuple[np.ndarray, np.ndarray]:
 
 def record_views(store_path, asset: str, shots: Path, env: str, pose: str,
                  approved_by: str, views: list[str], floor: int | None = None,
-                 force: bool = False, note: str = "") -> dict:
+                 force: bool = False, note: str = "", view_signature: str | None = None) -> dict:
     if not note.strip():
         raise ValueError("基线审批必须写 --note（变更说明/参考原画），拒绝 muscle-memory approve")
     paths, _, _ = V.resolve_views(Path(shots))
@@ -139,6 +152,8 @@ def record_views(store_path, asset: str, shots: Path, env: str, pose: str,
             "approval_note": note,
             "approved_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
+        if view_signature:
+            entry["view_signature"] = view_signature
         bucket = a.setdefault(view, {})
         if env in bucket and not force:
             recorded[view] = "exists"
@@ -149,8 +164,12 @@ def record_views(store_path, asset: str, shots: Path, env: str, pose: str,
     return recorded
 
 
-def get_entry(store: dict, asset: str, view: str, env: str) -> dict | None:
-    return ((store.get("assets") or {}).get(asset) or {}).get(view, {}).get(env)
+def get_entry(store: dict, asset: str, view: str, env: str,
+              view_signature: str | None = None) -> dict | None:
+    ent = ((store.get("assets") or {}).get(asset) or {}).get(view, {}).get(env)
+    if ent and view_signature and ent.get("view_signature") and ent["view_signature"] != view_signature:
+        return None
+    return ent
 
 
 def compare_entry(entry: dict, mask: np.ndarray) -> dict:
@@ -173,6 +192,7 @@ def main() -> int:
     r.add_argument("--views", default="front,back,right")
     r.add_argument("--floor", type=int, default=None)
     r.add_argument("--force", action="store_true")
+    r.add_argument("--view-signature", default=None)
     e = sub.add_parser("env")
     e.add_argument("--engine", default="EEVEE")
     e.add_argument("--width", type=int, required=True)
@@ -195,7 +215,8 @@ def main() -> int:
     asset = a.asset or Path(a.shots).name
     views = [x.strip() for x in a.views.split(",") if x.strip()]
     res = record_views(a.store, asset, Path(a.shots), a.env_hash, a.pose_hash,
-                       a.approved_by, views, a.floor, a.force, note=a.note)
+                       a.approved_by, views, a.floor, a.force, note=a.note,
+                       view_signature=a.view_signature)
     print(json.dumps(res, ensure_ascii=False))
     return 0
 
