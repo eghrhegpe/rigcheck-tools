@@ -384,6 +384,13 @@ def selfcheck_block(rep, prev=None, tag=None, now=None):
         "transition_detail": t_detail,
         "warn_streak": streak,
         "chronic_warn": any(n >= 3 for n in streak.values()),
+        "c2": next((
+            {"level": c.get("level"), "edge_verdict": (c.get("values") or {}).get("edge_verdict"),
+             "edge_max_px": (c.get("values") or {}).get("edge_max_px"),
+             "edge_max_run": (c.get("values") or {}).get("edge_max_run"),
+             "edge_band_delta_max": (c.get("values") or {}).get("edge_band_delta_max"),
+             "flagged_views": (c.get("values") or {}).get("edge_flagged_views")}
+            for c in checks if c.get("id") == "C2"), None),
         "chronic_stale": any(n >= 6 for n in streak.values()),
         "semantic_check": None,
         "semantic_reason": "not implemented（VLM rubric 未建）",

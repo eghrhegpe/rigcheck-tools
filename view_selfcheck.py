@@ -195,9 +195,10 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
     stat = {k: view_stats(v) for k, v in names.items()}
     checks = []
 
-    def add(cid, level, msg, **vals):
+    def add(cid, level, msg, escalate=None, **vals):
         checks.append({"id": cid, "level": level, "msg": msg, "values": vals,
-                       "escalate_under_strict": bool(STRICT_ESCALATE.get(cid, True))})
+                       "escalate_under_strict": (bool(STRICT_ESCALATE.get(cid, True))
+                                                  if escalate is None else bool(escalate))})
 
     # C0 视图齐全
     need = {"front", "back"}
@@ -253,7 +254,8 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
                 msg += (f"；同帧边缘 max {worst['max_edge_dev_px']}px / 连续 {worst['max_run_over_floor']}行"
                         f" / 收缩 {worst['shrink_area_frac']:.2%} / shift {worst['centroid_shift_px']}"
                         f"；聚合 {agg['verdict']}（{agg['reason']}）")
-            add("C2", "pass", msg,
+            c2_level = "warn" if (agg or {}).get("verdict") in ("FAIL", "WARN") else "pass"
+            add("C2", c2_level, msg, escalate=((agg or {}).get("verdict") == "FAIL"),
                 corr=round(r, 4), profile_dev_max_px=int(mx), profile_dev_max_row=imax,
                 profile_dev_frac=round(mx / mw, 4),
                 profile_dev_p95_px=round(float(np.percentile(dev, 95)), 2),
@@ -611,7 +613,15 @@ def apply_ambiguity(rep: dict, amb: dict, notes: dict | None = None) -> dict:
 
 
 def text(rep: dict) -> str:
-    head = f"SELFCHECK {rep['verdict']} (fail {rep['n_fail']} / untested {rep['n_untested']})"
+    if rep.get("n_fail"):
+        status = "FAIL"
+    elif rep.get("n_untested"):
+        status = "UNTESTED"
+    elif any(c.get("level") == "warn" for c in rep.get("checks") or []):
+        status = "WARN"
+    else:
+        status = "PASS"
+    head = f"SELFCHECK {status} (fail {rep['n_fail']} / untested {rep['n_untested']})"
     lines = [head]
     for c in rep["checks"]:
         mark = {"pass": "✓", "warn": "!", "fail": "×", "untested": "?", "na": "-"}[c["level"]]

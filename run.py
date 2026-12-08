@@ -1460,11 +1460,27 @@ def cmd_shots(a) -> int:
             if not baseline_edges:
                 print(f"BASELINE_MISS asset={asset} env={a.env_hash}（不猜其他 env）")
         gate_rc, rep = VS.run_dir(outdir, baseline_edges=baseline_edges)
-        rep["overall"] = rep["verdict"].lower()
-        rep["gate"] = "hard" if rep["n_fail"] else ("soft" if any(c["level"] == "warn" for c in rep["checks"]) else "pass")
+        soft = any(c["level"] == "warn" for c in rep["checks"])
+        rep["overall"] = "fail" if rep["n_fail"] else ("warn" if soft else "pass")
+        rep["gate"] = "hard" if rep["n_fail"] else ("soft" if soft else "pass")
         from datetime import datetime
         rep["generated"] = datetime.now().isoformat(timespec="seconds")
         rep["tool_rev"] = "view_selfcheck"
+        # VRT 归档：有基线就把四宫格落到 reports/vrt/<asset>/<env_hash>/，并写回 selfcheck
+        try:
+            c2 = next((c for c in rep["checks"] if c.get("id") == "C2"), None)
+            detail = ((c2 or {}).get("values") or {}).get("edge_detail") or {}
+            if detail and baseline_edges and getattr(a, "env_hash", None):
+                import vrt_report as _VR
+                vrt_dir = REPORTS / "vrt" / outdir.name / a.env_hash
+                for view, ent in baseline_edges.items():
+                    sd = (ent or {}).get("shots_dir")
+                    if sd and Path(sd).is_dir() and view in detail:
+                        _VR.make_panel(Path(sd), outdir, vrt_dir, view)
+                rep["vrt_report_path"] = str(vrt_dir)
+                print(f"VRT_REPORT {vrt_dir}")
+        except Exception as e:
+            print(f"VRT_ERROR {e}")
         print(VS.text(rep))
         (outdir / "selfcheck.json").write_text(
             json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")

@@ -313,7 +313,11 @@ def main():
     _c2h = [c for c in _sh["checks"] if c["id"] == "C2"][0]
     ok("C2 边缘横移 5px → WARN 记录（缺 back，单视图不直接红）", _c2h["values"]["edge_max_px"] == 5 and _c2h["values"]["edge_verdict"] == "WARN",
        str(_c2h["values"]))
-    ok("C2 边缘横移仍 pass（record-only）", _c2h["level"] == "pass", _c2h["level"])
+    ok("C2 边缘横移 → warn（WARN 档，不阻断）", _c2h["level"] == "warn", _c2h["level"])
+    _sh2 = V.check({"front": _ms, "back": _ms}, baseline_edges={"front": _ent, "back": _ent})
+    _c2b = [c for c in _sh2["checks"] if c["id"] == "C2"][0]
+    ok("C2 back 也 FAIL → 聚合 FAIL", _c2b["values"]["edge_verdict"] == "FAIL", str(_c2b["values"]))
+    ok("C2 聚合 FAIL 在 --strict 下可升红", _c2b["escalate_under_strict"] is True, str(_c2b))
 
     print(f"{N[0] - len(FAIL)}/{N[0]} 通过")
     for f in FAIL:
