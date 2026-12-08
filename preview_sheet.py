@@ -41,9 +41,15 @@ def main():
     panels = sp["panels"]
     cols = int(sp.get("cols", len(panels)))
     rows = (len(panels) + cols - 1) // cols
-    imgs = [Image.open(p["path"]).convert("RGB") for p in panels]
-    cw = max(i.width for i in imgs)
-    ch = max(i.height for i in imgs)
+    imgs = []
+    for p in panels:
+        if p.get("type") == "text":          # 数据卡：不依赖图片，直接把读数写成一格
+            imgs.append(None)
+        else:
+            imgs.append(Image.open(p["path"]).convert("RGB"))
+    real = [i for i in imgs if i is not None]
+    cw = max(i.width for i in real) if real else 700
+    ch = max(i.height for i in real) if real else 900
     title_h = 56
     footer_lines = sp.get("footer", [])
     fh = a.footer_h or (len(footer_lines) * 24 + 20 if footer_lines else 0)
@@ -56,8 +62,17 @@ def main():
         r, c = divmod(idx, cols)
         x = a.pad + c * (cw + a.pad)
         y = title_h + r * (ch + a.label_h + a.pad)
-        sheet.paste(im, (x + (cw - im.width) // 2, y))
-        lab = p.get("label", os.path.basename(p["path"]))
+        if im is None:                        # 数据卡
+            d.rectangle((x, y, x + cw, y + ch), fill=(34, 34, 40))
+            ty = y + 24
+            d.text((x + 22, ty), p.get("title", "数据卡"), font=font(22, True), fill=ACC)
+            ty += 40
+            for ln in p.get("lines", []):
+                d.text((x + 22, ty), ln, font=font(17), fill=FG)
+                ty += 27
+        else:
+            sheet.paste(im, (x + (cw - im.width) // 2, y))
+        lab = p.get("label") or os.path.basename(p.get("path") or "数据卡")
         d.text((x + 6, y + ch + 6), lab, font=font(20), fill=FG)
         if p.get("sub"):
             d.text((x + cw - 6 - d.textlength(p["sub"], font=font(16)), y + ch + 9),

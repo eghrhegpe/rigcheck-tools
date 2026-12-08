@@ -17,7 +17,7 @@
 机位：y-up 模型，手工构造相机基（-Z=forward, +Y=世界 Y, +X=Y×Z），
 不用 to_track_quat('-Z','Y')——它会把 up 对到世界 +Z，y-up 模型整图转 90°。
 """
-import argparse, colorsys, json, os, sys
+import argparse, colorsys, json, os, sys, time
 import bpy
 from mathutils import Matrix, Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -49,6 +49,8 @@ def args():
     ap.add_argument("--only-obj", default="", help="只渲这个对象（faceset 模式默认最大件）")
     ap.add_argument("--front", default="", help="模型正面方向：+Y/-Y/+X/-X（默认按上轴给 +Y）")
     ap.add_argument("--sheet", action="store_true", help="渲完自动拼一张带水印的三视图")
+    ap.add_argument("--layout", default="auto", choices=["auto", "row", "2x2"],
+                    help="auto：双视图排一行；三视图及以上 2×2（3 视图时第 4 格放数据卡）")
     ap.add_argument("--title", default="", help="拼图标题，缺省由资产名生成")
     return ap.parse_args(argv)
 
@@ -166,10 +168,37 @@ def make_sheet(a, meta):
         sub = "objects=%d" % len(meta.get("objects", []))
     else:
         sub = "壳 %d" % meta.get("shells", 0)
+    layout = a.layout
+    if layout == "auto":
+        layout = "row" if len(views) <= 2 else "2x2"
+    cols = len(views) if layout == "row" else 2
+    panels = [{"path": os.path.join(outdir, "%s_%s.png" % (a.tag, v)),
+               "label": SIDE_LABEL.get(v, v), "sub": sub} for v in views]
+    if layout == "2x2" and len(views) % 2 == 1:      # 奇数格：补一张数据卡
+        card = {"type": "text", "title": "读数",
+                "label": "数据卡", "sub": ""}
+        card["lines"] = [
+            "asset  %s" % os.path.basename(bpy.data.filepath or "?"),
+            "mode   %s" % meta["mode"],
+            "up     %s" % up_axis([o for o in bpy.data.objects if o.type == "MESH" and len(o.data.polygons)]),
+            "front  %s" % (a.front or "auto"),
+        ]
+        if meta["mode"] == "faceset":
+            card["lines"] += ["faces  %d（hi）" % meta.get("faceset_faces", 0),
+                              "verts  %s" % meta.get("hi_vertices", 0),
+                              "set    %s" % os.path.basename(a.faceset),
+                              "sha16  %s" % meta.get("faceset_sha16", "?")]
+        elif meta["mode"] == "object":
+            card["lines"] += ["pieces %d" % len(meta.get("objects", [])),
+                              "top    %s" % ", ".join(str(o["faces"]) for o in meta["objects"][:4])]
+        else:
+            card["lines"] += ["shells %s" % meta.get("shells"),
+                              "top    %s" % ", ".join(str(x) for x in meta.get("top_sizes", [])[:4])]
+        card["lines"] += ["views  %s" % a.views, "date   %s" % time.strftime("%Y-%m-%d")]
+        panels.append(card)
     spec = {"title": title,
-            "cols": len(views),
-            "panels": [{"path": os.path.join(outdir, "%s_%s.png" % (a.tag, v)),
-                        "label": SIDE_LABEL.get(v, v), "sub": sub} for v in views],
+            "cols": cols,
+            "panels": panels,
             "footer": ["asset=%s  mode=%s  up=%s  front=%s" %
                        (os.path.basename(bpy.data.filepath or "?"), meta["mode"],
                         up_axis([o for o in bpy.data.objects if o.type == "MESH" and len(o.data.polygons)]),
@@ -205,6 +234,8 @@ def main():
             if o is not tgt:
                 paint_object(o, (0.12, 0.12, 0.14, 1.0))
         meta["mode"] = "faceset"; meta["faceset_faces"] = len(ids)
+        import hashlib
+        meta["faceset_sha16"] = hashlib.sha256(open(a.faceset, "rb").read()).hexdigest()[:16]
         meta["hi_obj"] = tgt.name; meta["hi_vertices"] = hv
     elif len(objs) > 1:
         meta["mode"] = "object"
