@@ -28,6 +28,27 @@ RE_DOCS_PATH = re.compile(r"docs[\\/]([\w\-./]+\.md)")
 RE_SCRIPT = re.compile(r"_rigcheck[\\/]([\w\-]+\.py)")
 RE_STAGETOK = re.compile(r"^(?:\d{3}|1\d{3})(-[\w\-]+)?$")   # 分发表 token 合法形态（小节号 2.2 之类不算）
 
+_NUMERIC_NAME = re.compile(r"^\d{3,4}-")
+_DATED_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}-")
+_YEAR_LIKE = re.compile(r"^(?:19|20)\d{2}-")
+
+
+def name_complies(filename: str) -> bool:
+    """docs 命名规范：三位/四位编号，或 `YYYY-MM-DD-<topic>.md`（编号段封盘后的新形态）。
+
+    纯函数，便于现状快照（`test_docs_lint_naming.py`）。判断分三种：
+    ① `19xx/20xx-` 开头的一律按日期处理，必须是 `YYYY-MM-DD-<topic>` 完整形态
+       ——否则 `2026-12-08.md`（缺 topic）和 `2026-1-8-plan.md`（没补零）会被
+       `^\\d{3,4}-` 当成四位编号放过，这类半成品一旦进索引就无法自解释是什么；
+    ② 其余三位/四位编号（`105-` / `1018-`）放行；
+    ③ 没有编号也不是日期 → 不合规。
+    """
+    stem = filename[:-3] if filename.endswith(".md") else filename
+    if _YEAR_LIKE.match(stem):
+        return bool(_DATED_NAME.match(stem))
+    return bool(_NUMERIC_NAME.match(stem))
+
+
 # 证据指针（读数 dump）：`_rigcheck/reports/xxx.json` / `reports/xxx.json`。
 # 2026-12-02 加（R35-F4）：docs/219 立了「料（可重跑 dump）不进库、账才进库」的判据，
 # 于是文档里引用的 reports/*.json 会随清理消失——指针一死，那条结论就只剩一句断言，
@@ -764,10 +785,14 @@ def lint(root: Path):
         else:
             in_table = False
 
-    # ⑤ 编号规范（提醒，不算问题）
+    # ⑤ 命名规范（提醒，不算问题）
+    #    编号段已封盘（2026-12-08，ACTIVE §四）：新文档按 `YYYY-MM-DD-<topic>.md` 进 docs。
+    #    规则必须同时放行两种形态——否则每篇新文档都吃一条「无编号」噪声：
+    #    2026-12-08 实测 147 条提醒全来自这条，3 条真提醒被埋掉。
     for p in sorted(docs.glob("*.md")):
-        if p.name != "README.md" and not re.match(r"^\d{3}-", p.name):
-            infos.append(f"docs/{p.name} 无三位编号前缀（收录规则见 docs/README.md 末节）")
+        if p.name != "README.md" and not name_complies(p.name):
+            infos.append(f"docs/{p.name} 命名不合规（既无三位/四位编号，也非 `YYYY-MM-DD-<topic>`；"
+                         f"收录规则见 docs/README.md 末节）")
 
     # ⑤a 资产说明.md 的目录表：首列声明的文件必须真在盘上（2026-11-29 加，R7-F40）
     #     目录表是「这个目录里有什么」的声明，声明一个不存在的文件 = 读者按图索骥扑空，

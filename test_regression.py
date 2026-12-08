@@ -929,7 +929,7 @@ class TestDistributionPortability(unittest.TestCase):
 
         实测样本取自公开 clone（无二进制 + 三仓齐）：status 的 DELIVERABLE_MISSING、
         docslint 的目录表/证据指针、table 的二进制派生过期、critique 的料指针各一条，
-        外加一条「无三位编号前缀」——后者是能当场改的真问题，不该被豁免。
+        外加一条「命名不合规」——后者是能当场改的真问题，不该被豁免。
         """
         import run as runner
         samples = [
@@ -938,14 +938,14 @@ class TestDistributionPortability(unittest.TestCase):
             ("docslint", "× docs/953-x.md：证据指针 `_rigcheck/reports/a.png` 不存在——按 docs/219 账/料分治"),
             ("table", "× 某资产/说明.md: fact 占位符 某资产::tri 已过期（文件里 '59,938'，实际 '—'）"),
             ("critique", "× 台账第 29 轮 R28 发现 R28-F8：证据路径不存在 → `_rigcheck/reports/a.png`"),
-            ("docslint", "× docs/1000-x.md 无三位编号前缀（收录规则见 docs/README.md 末节）"),
+            ("docslint", "× docs/plan_status.md 命名不合规（既无三位/四位编号，也非 `YYYY-MM-DD-<topic>`；收录规则见 docs/README.md 末节）"),
             ("status", "    [黄] ADR_PENDING: ADR-005 状态待拍板（不是红，不该被计数）"),
         ]
         excused = 0
         for name, line in samples:
             out, n = runner.classify_public(name, line)
             excused += n
-            if name == "docslint" and "无三位编号前缀" in line:
+            if name == "docslint" and "命名不合规" in line:
                 self.assertEqual(n, 0, "真问题被 --public 顺手豁免了")
                 self.assertTrue(out[0].lstrip().startswith("×"), "未登记的 red 必须照红")
         self.assertEqual(excused, 5, f"5 条登记缺件应全部降级，实际 {excused}")
