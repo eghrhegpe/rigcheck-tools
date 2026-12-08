@@ -7,24 +7,30 @@ REPORTS = Path(__file__).resolve().parent / "reports"
 DEST_ROOT = REPORTS / "shots"
 
 
-def candidates():
+def candidates(reports=None, dest=None):
+    reports = Path(reports or REPORTS)
+    dest = Path(dest or DEST_ROOT)
     out = []
-    vp = REPORTS / "visual_proof"
+    vp = reports / "visual_proof"
     if vp.is_dir():
-        out += [(d, DEST_ROOT / d.name) for d in sorted(vp.iterdir()) if d.is_dir()]
-    for d in sorted(REPORTS.glob("shots_*")):
+        out += [(d, dest / d.name) for d in sorted(vp.iterdir()) if d.is_dir()]
+    for d in sorted(reports.glob("shots_*")):
         if d.is_dir():
-            out.append((d, DEST_ROOT / d.name[len("shots_"):]))
+            out.append((d, dest / d.name[len("shots_"):]))
     return out
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser()
+    ap.add_argument("--root", default="", help="reports 根，默认 _rigcheck/reports")
+    ap.add_argument("--dest", default="", help="目标根，默认 <root>/shots")
     ap.add_argument("--apply", action="store_true")
-    a = ap.parse_args()
-    DEST_ROOT.mkdir(parents=True, exist_ok=True)
+    a = ap.parse_args(argv)
+    reports = Path(a.root) if a.root else REPORTS
+    dest = Path(a.dest) if a.dest else reports / "shots"
+    dest.mkdir(parents=True, exist_ok=True)
     moved = skipped = 0
-    for src, dst in candidates():
+    for src, dst in candidates(reports, dest):
         if dst.exists() or dst.is_symlink():
             print(f"SKIP 已存在 {dst}")
             skipped += 1
@@ -34,7 +40,8 @@ def main():
             shutil.move(str(src), str(dst))
             os.symlink(os.path.relpath(dst, src.parent), src)
             moved += 1
-    print(f"{'moved' if a.apply else 'dry-run'}: {moved if a.apply else len(candidates()) - skipped} / skipped {skipped}")
+    total = len(candidates(reports, dest))
+    print(f"{'moved' if a.apply else 'dry-run'}: {moved if a.apply else total - skipped} / skipped {skipped}")
 
 
 if __name__ == "__main__":
