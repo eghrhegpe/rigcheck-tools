@@ -75,12 +75,24 @@ def make_evidence_panel(current: Path, out: Path, view: str, boxes: list, title:
 
 
 
+def _contact_order(views: list) -> list:
+    """四视图证据表按“诊断对”排：left/right 同排，front/back 同排。
+
+    2×2 按 canonical 顺序直接切两行会把 left/right 放到对角，C3 镜像对没法一眼看；
+    但 1×4 又太宽。这里只改格子里放谁，不改 2×2 的尺寸。
+    """
+    vs = list(views)
+    if len(vs) == 4 and all(v in vs for v in ("left", "right", "front", "back")):
+        return ["left", "right", "front", "back"]
+    return vs
+
+
 def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evidence sheet") -> Path:
     """2×2 evidence sheet：排版交给 contact_sheet.py，本函数只组装 index。"""
     import contact_sheet as CS
     import view_contract as VC
     paths, _, _ = V.resolve_views(shots)
-    views = VC.order(paths)
+    views = _contact_order(VC.order(paths))
     rows, status = [], {}
     for c in checks or []:
         if c.get("level") not in ("fail", "warn"):

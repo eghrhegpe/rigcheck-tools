@@ -1,6 +1,6 @@
 """vrt_report 的单测：连续超差行数判据与自比对。"""
 import numpy as np
-from vrt_report import longest_run, measure, make_contact_sheet, make_palette_panel
+from vrt_report import longest_run, measure, make_contact_sheet, make_palette_panel, _contact_order
 from pathlib import Path
 import paths
 
@@ -29,6 +29,11 @@ def test_self_compare_is_pass_and_zero():
     assert m["verdict"] == "PASS"
 
 
+def test_contact_order_pairs_mirror():
+    assert _contact_order(["front", "left", "right", "back"]) == ["left", "right", "front", "back"]
+    assert _contact_order(["front", "right", "back"]) == ["front", "right", "back"]
+
+
 def test_contact_and_palette_panels():
     import tempfile
     shots = paths.fixture_root("pose_std_left1024")
@@ -38,9 +43,10 @@ def test_contact_and_palette_panels():
 
 
 if __name__ == "__main__":
+    test_contact_order_pairs_mirror()
     test_contact_and_palette_panels()
     test_run_zero_when_isolated_spikes()
     test_run_counts_contiguous_block()
     test_run_ignores_below_floor()
     test_self_compare_is_pass_and_zero()
-    print("test_vrt_report 5/5 ok")
+    print("test_vrt_report 6/6 ok")
