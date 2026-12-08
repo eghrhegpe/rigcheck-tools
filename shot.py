@@ -44,6 +44,37 @@ def blender() -> str:
     return blender_path.find()
 
 
+def engine_sha() -> str:
+    """CAS 的 engine_ver 三元组之一：引擎代码 git sha（不在仓里时记 unknown）。"""
+    try:
+        p = subprocess.run(["git", "-C", str(HERE), "rev-parse", "--short", "HEAD"],
+                           capture_output=True, text=True, timeout=5)
+        return p.stdout.strip() or "unknown"
+    except Exception:
+        return "unknown"
+
+
+def registry() -> dict:
+    path = SPECS.parent / "front_axis_registry.yaml"
+    return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+
+
+def resolve_front_axis(spec: dict) -> str:
+    """朝向只从登记表来；spec 手写的值必须与表一致，否则报错（不落到默认）。"""
+    reg = registry()
+    asset = str(spec.get("asset", ""))
+    declared = str(spec.get("front_axis", "") or "").strip()
+    resolved = (reg.get("assets") or {}).get(asset)
+    if not resolved:
+        resolved = (reg.get("series") or {}).get(asset.split("-")[0])
+    if not resolved:
+        raise SystemExit(f"FRONT_AXIS_UNREGISTERED {asset}：先在 shots/front_axis_registry.yaml 登记"
+                         f"（实测 FACING 后再写，别默认）")
+    if declared and declared != resolved:
+        raise SystemExit(f"FRONT_AXIS_CONFLICT {asset}：spec={declared} registry={resolved}")
+    return str(resolved)
+
+
 def cmd_list(a) -> int:
     rows = match(a.asset) if a.asset else specs()
     if not rows:
@@ -65,9 +96,11 @@ def cmd_render(a) -> int:
         return 2
     rc = 0
     for s in rows:
+        clean = {k: v for k, v in s.items() if not k.startswith("_")}
+        clean["front_axis"] = resolve_front_axis(s)          # 资产属性，解析后落 runtime
+        clean["_engine_sha"] = engine_sha()
         tmp = HERE / "reports" / "specs_runtime" / f"{s['name']}.json"
         tmp.parent.mkdir(parents=True, exist_ok=True)
-        clean = {k: v for k, v in s.items() if not k.startswith("_")}
         tmp.write_text(json.dumps(clean, ensure_ascii=False, indent=1), encoding="utf-8")
         argv = [blender(), "-b", "--factory-startup", "--python-exit-code", "2",
                 "-P", str(ENGINE), "--", str(tmp)]
@@ -86,15 +119,36 @@ def cmd_render(a) -> int:
 
 
 def cmd_selftest(a) -> int:
-    """入口税断言：全仓唯一入口不得要求 spec 路径。"""
+    """三条机械断言：入口税、朝向可解析、朝向不二写。"""
     args = [x.dest for x in CONF_ACTIONS if x.required]
     bad = [n for n in args if "spec" in n and n not in ("asset",)]
     print(f"必填参数：{args}")
+    rc = 0
     if bad:
         print(f"ENTRY_TAX_FAIL 必填里出现 spec 相关参数：{bad}")
-        return 1
-    print("ENTRY_TAX_PASS（spec 自动发现；--spec 仅作单镜头覆盖）")
-    return 0
+        rc = 1
+    else:
+        print("ENTRY_TAX_PASS（spec 自动发现；--spec 仅作单镜头覆盖）")
+
+    unresolved, conflict = [], []
+    for s in specs():
+        declared = str(s.get("front_axis", "") or "").strip()
+        try:
+            resolved = resolve_front_axis(s)
+        except SystemExit as e:
+            unresolved.append(f"{s.get('name')}: {e}")
+            continue
+        if declared and declared != resolved:
+            conflict.append(str(s.get("name")))
+    if unresolved:
+        print("FRONT_AXIS_UNREGISTERED " + "；".join(unresolved))
+        rc = 1
+    else:
+        print(f"FRONT_AXIS_PASS（{len(specs())} 份 spec 全部可从 registry 解析）")
+    if conflict:
+        print(f"FRONT_AXIS_CONFLICT {'；'.join(conflict)}")
+        rc = 1
+    return rc
 
 
 def build_parser() -> argparse.ArgumentParser:

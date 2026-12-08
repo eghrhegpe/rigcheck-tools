@@ -137,10 +137,19 @@ def main() -> int:
         render_common.render_to(scene, str(fp), guard=("crop" in spec.get("gates", ["crop"])))
         files.append(str(fp))
 
+    engine_ver = (f"blender={bpy.app.version_string}|bpy={bpy.app.version_string}"
+                  f"|code={spec.get('_engine_sha', 'unknown')}")
+    spec_sha = _sha(Path(a.spec))
+    src = Path(spec["source"])
+    src_sha = _sha(src) if src.exists() else ""
+    # CAS 口径（§4.3）：任一环节变（spec / 资产字节 / 引擎三元组）都必须换 id，不许撞
+    cas_id = hashlib.sha256(f"{spec_sha}|{src_sha}|{engine_ver}".encode()).hexdigest()[:16]
     meta = {
-        "engine": ENGINE, "name": spec["name"], "spec_sha": _sha(Path(a.spec)),
-        "source": spec["source"], "source_sha": _sha(Path(spec["source"])) if Path(spec["source"]).exists() else "",
+        "engine": ENGINE, "engine_ver": engine_ver, "cas_id": cas_id,
+        "name": spec["name"], "spec_sha": spec_sha,
+        "source": spec["source"], "source_sha": src_sha,
         "size": size, "shading": shading, "views": views, "cameras": cams,
+        "front_axis": spec.get("front_axis", ""),
         "elapsed_s": round(time.time() - t0, 2), "files": files,
     }
     (outdir / f"{spec['name']}_meta.json").write_text(
