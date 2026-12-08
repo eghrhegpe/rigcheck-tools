@@ -13,8 +13,16 @@
 边界：白模图**回答不了** UV 拉伸、贴图色差、水密/壁厚、内部穿模（不出轮廓时）。
 这些必须走几何读数（s3gate / defect_inv），不能拿图替代。
 
+两条读数分组（不混进同一判词）：
+  gray_*       灰度均值/过曝/细节能量 —— 只答「受光与体积转折读不读得出」
+  silhouette_* 剪影面积/画高占比/连通块/洞 —— 只答「外轮廓完不完整」
+  aux          镜像 IoU —— 未校准，只做同件前后对比，不进判词、不跨件横比
+
+所有读数带 framing_rev：换取景即换版本，跨版本不许横比（2026-12-08 critique 第一条）。
+
 用法：
-    python3 clayqa.py --front a_front.png --side a_side.png --back a_back.png [--json out.json]
+    python3 clayqa.py --front a_front.png --side a_side.png --back a_back.png \
+        [--json out.json] [--write-silhouette outdir]
 """
 import argparse
 import json
@@ -25,6 +33,35 @@ import numpy as np
 from PIL import Image
 
 BG_TOL = 18          # 与角落背景色的 RGB 距离阈值
+# 取景版本：shot_turnaround 是**正交相机**、ortho_scale = 最大跨度的 1.15 倍 → 画高占比 ≈87%。
+# 改 margin / 改投影方式都会让剪影读数不可比，所以读数必须带 rev 冻结。
+try:
+    from framing_rev import FRAMING_REV, ORTHO_MARGIN
+except Exception:                     # 单文件搬运时不带模块也能跑
+    FRAMING_REV, ORTHO_MARGIN = "v1-ortho-1.15", 1.15
+
+# 每列「测什么 / 不能判什么」，跟着读数一起进 json，防止下一轮把列义读歪
+COLUMNS = {
+    "gray.mean": dict(group="gray", measures="主体内平均亮度（白模该是中灰）",
+                      cannot="不判形体正确性", rev=FRAMING_REV, aux=False),
+    "gray.blown": dict(group="gray", measures="贴近 255 的像素占比（过曝会压平明暗）",
+                       cannot="不判是否过亮到丢失结构", rev=FRAMING_REV, aux=False),
+    "gray.detail_energy": dict(group="gray", measures="主体内灰度梯度均值（形体细节量）",
+                               cannot="不判细节好坏；贴图噪声也会抬高该值", rev=FRAMING_REV, aux=False),
+    "silhouette.area_px": dict(group="silhouette", measures="剪影像素面积",
+                               cannot="不判主体大小（人体本来就是窄条）", rev=FRAMING_REV, aux=False),
+    "silhouette.fill_height_pct": dict(group="silhouette", measures="画高占比 = 剪影高/画幅高",
+                                       cannot="不判宽度是否合适", rev=FRAMING_REV, aux=False),
+    "silhouette.area_pct": dict(group="silhouette", measures="剪影面积/画幅面积（旧口径，人体天然偏低）",
+                                cannot="不能当「主体太小」的判据，判大小用 fill_height_pct",
+                                rev=FRAMING_REV, aux=False),
+    "silhouette.components": dict(group="silhouette", measures="剪影连通块数（图上有几个分离块）",
+                                  cannot="不判网格碎不碎——碎壳归 defect_inv.fragmentation",
+                                  rev=FRAMING_REV, aux=True),
+    "silhouette.mirror_iou": dict(group="silhouette", measures="正面左右镜像重叠率",
+                                  cannot="未校准：不对称姿势/单侧道具/碎发都会压低，只做同件对比",
+                                  rev=FRAMING_REV, aux=True),
+}
 EDGE_PX = 3          # 包围盒离画幅边缘多少像素内算「贴边被裁」
 
 
@@ -73,13 +110,19 @@ def _metrics(path):
     # 细节能量：轮廓内灰度梯度（用整图梯度后掩码）
     g = np.hypot(*np.gradient(a.mean(axis=2).astype(np.float32)))
     detail = round(float(g[m].mean()), 2) if area else None
-    return dict(image=os.path.basename(path), px_area=area,
-                coverage=round(area / (w * h) * 100, 1),
-                bbox=[bw, bh], aspect=round(bw / bh, 3) if bh else None,
-                mirror_iou=round(inter / union, 3) if union else None,
-                compactness=compact, components=ncomp,
-                clipped=bool(x0 <= EDGE_PX or y0 <= EDGE_PX or x1 >= w - EDGE_PX or y1 >= h - EDGE_PX),
-                luminance=lum, detail_energy=detail)
+    return dict(image=os.path.basename(path), framing_rev=FRAMING_REV,
+                camera="ortho",
+                framing=dict(canvas=[w, h], bbox=[bw, bh], bbox_xy=[x0, y0],
+                             fill_height_pct=round(bh / h * 100, 1),
+                             fill_width_pct=round(bw / w * 100, 1),
+                             clipped=bool(x0 <= EDGE_PX or y0 <= EDGE_PX
+                                          or x1 >= w - EDGE_PX or y1 >= h - EDGE_PX)),
+                gray=dict(lum, detail_energy=detail),
+                silhouette=dict(area_px=area, area_pct=round(area / (w * h) * 100, 1),
+                                aspect=round(bw / bh, 3) if bh else None,
+                                components=ncomp, mirror_iou=round(inter / union, 3) if union else None,
+                                compactness=compact, holes=None),
+                _mask=m)
 
 
 def measure(front="", side="", back=""):
@@ -92,16 +135,18 @@ def measure(front="", side="", back=""):
     v = out["views"]
     f, b, s = v.get("front", {}), v.get("back", {}), v.get("side", {})
     checks = []
-    if f.get("coverage") is not None and f["coverage"] < 25:
-        checks.append("占画幅过小：主体在画面里不到 1/4，形态细节看不清（重设取景）")
-    if f.get("clipped") or b.get("clipped") or s.get("clipped"):
+    fh = (f.get("framing") or {}).get("fill_height_pct")
+    if fh is not None and fh < 60:
+        checks.append(f"画高占比 {fh}% <60%：主体没占满画高，形态细节浪费（改取景并同步升 framing_rev）")
+    if fh is not None and fh > 98:
+        checks.append(f"画高占比 {fh}% ≥98%：贴边风险，手脚可能被裁")
+    if any((v.get("framing") or {}).get("clipped") for v in (f, b, s)):
         checks.append("主体贴边被裁：四视图取景过紧，手脚可能缺")
-    if f.get("mirror_iou") is not None and f["mirror_iou"] < 0.80:
-        checks.append(f"正面左右镜像 IoU {f['mirror_iou']}：不对称姿势/单侧道具会正常降低，没姿势说明时先当真")
-    if f.get("luminance") and f["luminance"]["blown"] > 8:
-        checks.append(f"白模过曝（{f['luminance']['blown']}% 像素贴近 255）：形体被压平，换中灰")
-    if f.get("components") and f["components"] > 6:
-        checks.append(f"轮廓 {f['components']} 个连通块：可能有碎块/飘件")
+    if (f.get("gray") or {}).get("blown", 0) > 8:
+        checks.append(f"白模过曝（{f['gray']['blown']}% 像素贴近 255）：形体被压平，换中灰")
+    if (f.get("silhouette") or {}).get("components", 0) > 6:
+        checks.append(f"剪影 {f['silhouette']['components']} 个连通块（aux，未校准）：图上破洞/碎块多，"
+                      "只描述图像，不据此推断网格碎不碎")
     out["checks"] = checks
     return out
 
@@ -112,12 +157,22 @@ def main(argv=None):
     ap.add_argument("--side", default="")
     ap.add_argument("--back", default="")
     ap.add_argument("--json", default="")
+    ap.add_argument("--write-silhouette", default="", help="把剪影图（黑底白形）写到该目录")
     a = ap.parse_args(argv)
     r = measure(a.front, a.side, a.back)
+    masks = {t: v.pop("_mask", None) for t, v in r["views"].items()}
     for tag, v in r["views"].items():
         print(f"{tag}: {v}")
+    if a.write_silhouette:
+        os.makedirs(a.write_silhouette, exist_ok=True)
+        for tag, m in masks.items():
+            if m is not None:
+                out = os.path.join(a.write_silhouette, f"{tag}_silhouette.png")
+                Image.fromarray((~m * 255).astype(np.uint8)).save(out)
+                print("silhouette →", out)
     for c in r["checks"]:
         print("  ⚠ " + c)
+    r["columns"] = COLUMNS
     if a.json:
         os.makedirs(os.path.dirname(os.path.abspath(a.json)), exist_ok=True)
         with open(a.json, "w", encoding="utf-8") as f:

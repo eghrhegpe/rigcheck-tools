@@ -25,6 +25,7 @@ import render_common                  # noqa: E402  渲染口径单源（带材�
 import shotlib as S                   # noqa: E402  出图清单（manifest：blend/机位/姿势）
 import sidecar_contract as SC          # noqa: E402  sidecar 归一化（cams/front）
 from rigcheck_util import argv_after_ddash  # noqa: E402
+import framing_rev  # noqa: E402  取景版本单源（clayqa 读数按 rev 冻结）
 
 
 _AXIS_VEC = {"+X": (1.0, 0.0, 0.0), "-X": (-1.0, 0.0, 0.0),
@@ -331,6 +332,8 @@ def main():
                     blend=(a.blend or None), cam=cam, view=tag, pose=a.pose_mode,
                     res=(a.size, a.size), acceptance=(not a.cel),
                     extra={"source": srcs[0], "front_dir": list(front_dir),
+                           "framing_rev": framing_rev.FRAMING_REV,
+                           "ortho_margin": framing_rev.ORTHO_MARGIN,
                            "mode": "cel" if a.cel else ("fast" if a.fast else "eevee")})
         except Exception as e:
             print("STAMP_ERROR %s（清单缺失，shot_audit 会判来历不明）" % e)
@@ -387,6 +390,8 @@ def main():
         "front_dir": [round(float(v), 4) for v in front_dir],
         "front_source": fsrc,
         "front_source_kind": SC.front_source_kind(fsrc),
+        "framing_rev": framing_rev.FRAMING_REV,
+        "ortho_margin": framing_rev.ORTHO_MARGIN,
         "manual_override": fsrc == "manual_override",
         "film_transparent": bool(scene.render.film_transparent),
         "cams": SC.normalize_cams(cams),
