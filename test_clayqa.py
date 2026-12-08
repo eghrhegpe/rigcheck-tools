@@ -54,6 +54,18 @@ class TestClayQA(unittest.TestCase):
         self.assertEqual(r["silhouette"]["holes"], 1)
         self.assertAlmostEqual(r["silhouette"]["hole_area_pct"], 3.8, delta=0.2)
 
+    def test_dir_stem_inferred_when_dirname_differs(self):
+        """`--outdir /tmp/x` 时目录名 ≠ 文件 stem：必须扫 *_front.png 反推，
+        不能拿目录名拼文件名（2026-12-09 端到端实测：静默读成 views={}）。"""
+        m = np.zeros((1024, 1024), dtype=bool)
+        m[68:958, 300:724] = True
+        d = tempfile.mkdtemp(prefix="shots_probe_")
+        Image.fromarray((~m * 255).astype(np.uint8)).save(
+            os.path.join(d, "asset_front.png"))
+        r = C.measure_dir(d)
+        self.assertIn("front", r["views"])
+        self.assertEqual(r["views"]["front"]["framing"]["fill_height_pct"], 86.9)
+
     def test_columns_annotated(self):
         for k in ("silhouette.fill_height_pct", "silhouette.mirror_iou",
                   "gray.blown", "gray.detail_energy"):

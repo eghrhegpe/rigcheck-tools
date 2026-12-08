@@ -178,6 +178,17 @@ def _status_body(a, json_out=_UNSET, write=True) -> int:
         doc["unjudgeable"] = []
         print(f"  ⚠ texture_sources 不可用：{type(e).__name__}: {e}")
     print(status_scan.render(doc))
+    if json_out is None:      # 只给人体检路径打；导出 JSON 时保持机器可解析
+        # 2026-12-09：本机 Blender 在 ~/opt 但不在 PATH，`which blender` 为空 → 连续五轮
+        # 文档写「本机无 Blender」，实际渲染链一直可用。这一行给每次体检一个可核对的答案。
+        try:
+            import blender_path as _bp
+            _exe = _bp.try_find()
+        except Exception as e:
+            _exe = None
+            print(f"  ⚠ blender_path 不可用：{type(e).__name__}: {e}")
+        print(f"BLENDER {_exe}" if _exe else
+              "BLENDER NOT_FOUND（PATH 与 ~/opt 都没有：设 RIGCHECK_BLENDER 或解压到 ~/opt）")
     if doc.get("unjudgeable"):
         print(f"\n  ⚠ 不可判 {len(doc['unjudgeable'])} 件（贴图重采样 → 缝闸豁免，不记红也不记合格）：")
         for r in doc["unjudgeable"]:
@@ -1680,8 +1691,11 @@ def cmd_shots(a) -> int:
         else:
             side = json.loads(side_path.read_text(encoding="utf-8"))
             if not side.get("pose_hash"):
-                print("SIDECAR_BAD pose_hash 空：%s" % side.get("pose_error"))
-                if bs:
+                _noarm = side.get("pose_state") == "no_armature"
+                print(("SIDECAR_NOARM 该件无骨架，pose 不适用（env 用 no_armature 占位）"
+                       if _noarm else
+                       "SIDECAR_BAD pose_hash 空：%s" % side.get("pose_error")))
+                if bs and not _noarm:
                     _die("pose_hash 为空，拒绝登记/比对基线")
             import baseline_store as _B
             env = _B.env_from_sidecar(side)

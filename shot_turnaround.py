@@ -352,6 +352,12 @@ def main():
     sidecar = {
         "pose_hash": pose_info.get("pose_hash"),
         "pose_error": pose_info.get("error"),
+        # 三种状态必须分开：hashed（有骨架）/ no_armature（本来没骨架，事实性缺省）/
+        # unavailable（该有却读不出，属信息缺失，基线仍须拒绝）。混成一个 None 会让
+        # 无骨架件在 env 推导处被当成"读数丢失"直接炸掉（2026-12-09 实测）。
+        "pose_state": ("hashed" if pose_info.get("pose_hash")
+                       else ("no_armature" if "没有 armature" in str(pose_info.get("error") or "")
+                             else "unavailable")),
         "blender_version": bpy.app.version_string,
         "engine": scene.render.engine,
         "resolution": [int(scene.render.resolution_x), int(scene.render.resolution_y)],

@@ -27,6 +27,7 @@
 """
 import argparse
 import json
+import glob
 import os
 import sys
 
@@ -170,6 +171,12 @@ def measure(front="", side="", back=""):
 def measure_dir(dirpath):
     """按 <stem>_front/left/right/back.png 读一组四视图（shots 默认命名）。"""
     stem = os.path.basename(os.path.abspath(dirpath))
+    # 目录名不一定等于文件 stem（`--outdir /tmp/x` 时 stem 是资产名、目录名是 x）：
+    # 目录名对不上就退回扫 `<任意>_front.png` 反推，否则静默读空（2026-12-09 端到端抓到）。
+    if not os.path.exists(os.path.join(dirpath, f"{stem}_front.png")):
+        cands = sorted(glob.glob(os.path.join(dirpath, "*_front.png")))
+        if cands:
+            stem = os.path.basename(cands[0])[: -len("_front.png")]
     pick = {}
     for tag in ("front", "side", "back"):
         for name in (f"{stem}_{tag}.png", f"{stem}_{'left' if tag == 'side' else tag}.png"):

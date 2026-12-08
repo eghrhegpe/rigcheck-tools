@@ -67,12 +67,21 @@ def major_blender(version: str) -> str:
 
 
 def env_from_sidecar(side: dict) -> str:
-    """pose_sidecar.json → env_hash；pose 为空直接拒绝，不猜。"""
-    if not side.get("pose_hash"):
-        raise SystemExit("pose_sidecar 缺 pose_hash，拒绝推导 env_hash")
+    """pose_sidecar.json → env_hash。
+
+    pose 缺失分两种：`no_armature` 是事实（未绑定的 GLB 本来就没有姿势），用固定
+    占位 `no_armature` 进 hash——它与任何 16 位 hex 姿势指纹不可碰撞，且不改变
+    env_hash 公式，已有基线不受影响；其余缺失（读不出/未写）仍然拒绝，不猜。
+    """
+    pose = side.get("pose_hash")
+    if not pose:
+        if side.get("pose_state") == "no_armature":
+            pose = "no_armature"
+        else:
+            raise SystemExit("pose_sidecar 缺 pose_hash，拒绝推导 env_hash")
     res = side.get("resolution") or [0, 0]
     return env_hash(side.get("engine") or "", int(res[0]), int(res[1]),
-                    int(side.get("seed") or 0), side["pose_hash"],
+                    int(side.get("seed") or 0), pose,
                     major_blender(side.get("blender_version") or ""))
 
 
@@ -167,7 +176,7 @@ def record_views(store_path, asset: str, shots: Path, env: str, pose: str,
 
 def get_entry(store: dict, asset: str, view: str, env: str,
               view_signature: str | None = None) -> dict | None:
-    ent = ((store.get("assets") or {}).get(asset) or {}).get(view, {}).get(env)
+    ent = (((store.get("assets") or {}).get(asset) or {}).get(view) or {}).get(env)
     if ent and view_signature and ent.get("view_signature") and ent["view_signature"] != view_signature:
         return None
     return ent

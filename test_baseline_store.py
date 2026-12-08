@@ -23,6 +23,20 @@ def test_env_from_sidecar():
     assert B.major_blender("5.2.5-alpha") == "5.2"
 
 
+def test_env_from_sidecar_no_armature():
+    """无骨架件：pose_state=no_armature 用固定占位；缺 state 的仍必须拒绝（不猜）。"""
+    side = {"pose_hash": None, "pose_state": "no_armature", "engine": "EEVEE",
+            "resolution": [1024, 1024], "seed": 0, "blender_version": "5.2.5"}
+    assert B.env_from_sidecar(side) == B.env_hash("EEVEE", 1024, 1024, 0, "no_armature", "5.2")
+    bad = dict(side, pose_state=None)
+    try:
+        B.env_from_sidecar(bad)
+    except SystemExit as e:
+        assert "缺 pose_hash" in str(e.code)
+    else:
+        raise AssertionError("缺 pose_state 时不应推导 env")
+
+
 def test_env_hash_deterministic():
     assert B.env_hash("EEVEE", 1024, 1024, 1, "abc") == B.env_hash("EEVEE", 1024, 1024, 1, "abc")
     assert B.env_hash("EEVEE", 2048, 1024, 1, "abc") != B.env_hash("EEVEE", 1024, 1024, 1, "abc")
@@ -85,6 +99,7 @@ def test_view_signature_requires_match():
 
 
 if __name__ == "__main__":
+    import sys
     test_stable_hash_ignores_float_jitter()
     test_env_from_sidecar()
     test_env_hash_deterministic()
@@ -92,3 +107,4 @@ if __name__ == "__main__":
     test_duplicate_requires_force()
     test_view_signature_requires_match()
     print("test_baseline_store 6/6 ok")
+    sys.exit(0)
