@@ -56,6 +56,14 @@ def _full_selfcheck(doc):
     return sc if isinstance(sc, dict) else {}
 
 
+def _vrt_summary(entry):
+    """view_evidence 只留 VRT 判词和最大边缘偏差；路径在 vrt_index。"""
+    if not isinstance(entry, dict):
+        return None
+    return {k: entry[k] for k in ("view", "verdict", "max_edge_dev_px")
+            if k in entry}
+
+
 def _make_view_evidence(views, order, selfcheck, size, vrt_entries=None,
                         include_checks=False):
     """view 级几何/VR；checks 默认只在 manifest 顶层存一份。
@@ -74,7 +82,7 @@ def _make_view_evidence(views, order, selfcheck, size, vrt_entries=None,
             "size": sv.get("size") or [size, size],
             "bbox": sv.get("bbox"), "fg_px": sv.get("fg_px"),
             "fg_frac": sv.get("fg_frac"), "ncomp": sv.get("ncomp"),
-            "vrt": (vrt_entries or {}).get(v),
+            "vrt": _vrt_summary((vrt_entries or {}).get(v)),
         }
         if include_checks:
             rec["checks"] = checks
@@ -135,6 +143,8 @@ def enrich(doc):
         if isinstance(rec, dict):
             rec.pop("checks", None)
             rec.pop("check_meta", None)
+            if isinstance(rec.get("vrt"), dict) and "verdict" in rec["vrt"]:
+                rec["vrt"] = _vrt_summary(rec["vrt"])
     out["selfcheck"] = _selfcheck_summary(sc)
     if not out.get("check_verdict") and sc.get("verdict"):
         out["check_verdict"] = sc.get("verdict")

@@ -53,6 +53,7 @@ def test_checks_are_asset_level_and_vrt_per_view():
         assert "checks" not in ve and "check_meta" not in ve
         assert doc["check_meta"]["C2"]["edge_verdict"] == "FAIL"
         assert ve["vrt"]["verdict"] == "FAIL"
+        assert "metrics" not in ve["vrt"]
         assert doc["check_verdict"] == "PASS" and doc["qa_verdict"] is None
 
 
