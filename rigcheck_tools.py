@@ -202,6 +202,11 @@ TOOLS = {
         "file": "part_peek.py", "runner": "python", "digest": ("可疑件", "v="),
         "doc": "docs/751", "what": "OBJ/GLB 逐件结构：件数/材质/岛/UV（技能包 s3 检查在直调）",
     },
+    "skirt_rig": {
+        "file": "skirt_rig.py", "runner": "blender_file", "digest": ("SKIRT chains", "bones="),
+        "entry": None,
+        "purpose": "长裙裙骨环 8 链×3 节 + 腰口锁根骨 + 扇区权重（无碰撞/无解算，ADR-009 L0）",
+    },
     "glb_unpack": {
         "file": "glb_unpack.py", "runner": "blender_file", "digest": ("UNPACK OK", "bytes="),
         "entry": "unpack",
