@@ -56,6 +56,20 @@ DEFAULT_PROBES = ("DEF-upper_arm.L", "DEF-upper_arm.R",
 
 
 # ── 纯判据（无 bpy，单测钉住） ───────────────────────────────────────────────
+def _by_part(rows):
+    """把 sweep 的行按件聚合（cache_drift 的逐件基线；只留 p99.9 与尖刺的最大值）。"""
+    agg = {}
+    for r in rows:
+        k = (r["part"], r["class"])
+        cur = agg.get(k)
+        v = (r["p999"], r.get("spike_rate", 0.0), r["bone"], r["x"])
+        if cur is None or v[0] > cur[0] or (v[0] == cur[0] and v[1] > cur[1]):
+            agg[k] = v
+    return [{"part": p, "class": c, "p999": round(v[0], 3),
+             "spike_rate": round(v[1], 5), "worst_bone": v[2], "deg": v[3]}
+            for (p, c), v in sorted(agg.items())]
+
+
 def fail_codes(pairs):
     """[(代号, 判词)] → 进汇总的代号。按**前缀**匹配，不按等值。
 
@@ -348,6 +362,7 @@ def main(argv=None) -> int:
     # 用 2 骨 × 5 格的小扫（不是 49 格全扫）：闸门要能进流水线，20 秒内跑完。
     do_deform = str(o.get("deform-check", "1")) not in ("0", "false", "no")
     g6, worst6, rows6 = "SKIP", {}, []
+    g6t, worst_t, rows_t = "SKIP", {}, []
     if do_deform:
         import pose_sweep as ps          # 延迟导入：纯判据部分不依赖它
         pbones = [b.strip() for b in str(o.get("deform-bones", "DEF-upper_arm.L,DEF-upper_arm.R")).split(",") if b.strip()]
@@ -481,7 +496,15 @@ def main(argv=None) -> int:
                                     {"p999": round(worst6[c]["p999"], 3),
                                      "max": round(worst6[c]["ratio"], 3),
                                      "part": worst6[c]["part"]}) for c in ("skin", "hair", "cloth")},
-                      "cells": len(rows6)},
+                      "cells": len(rows6),
+                      "parts": _by_part(rows6)},
+               "g6t": {"verdict": g6t,
+                       "worst": (None if not (worst_t or {}).get("cloth") else
+                                 {"p999": round(worst_t["cloth"]["p999"], 3),
+                                  "spike_rate": round(worst_t["cloth"].get("spike_rate", 0.0), 5),
+                                  "part": worst_t["cloth"]["part"],
+                                  "deg": worst_t["cloth"]["x"]}),
+                       "parts": _by_part(rows_t)},
                "g7": ({"verdict": g7, "hair_dragged": pen.get("hair_dragged"),
                        "hair_stuck": pen.get("hair_stuck"), "cells": pen.get("cells", {}),
                        "worst": pen.get("worst")} |
@@ -490,7 +513,15 @@ def main(argv=None) -> int:
                "motion_smoke": {"ran": bool(rows6 or clip_info.get("clips")),
                                 "g6": g6, "g8": g8,
                                 "clip": len(clip_info.get("clips", [])),
-                                "cells": len(rows6)},
+                                "cells": len(rows6),
+                      "parts": _by_part(rows6)},
+               "g6t": {"verdict": g6t,
+                       "worst": (None if not (worst_t or {}).get("cloth") else
+                                 {"p999": round(worst_t["cloth"]["p999"], 3),
+                                  "spike_rate": round(worst_t["cloth"].get("spike_rate", 0.0), 5),
+                                  "part": worst_t["cloth"]["part"],
+                                  "deg": worst_t["cloth"]["x"]}),
+                       "parts": _by_part(rows_t)},
                "verdict": "FAIL" if fail else "OK"}
         with open(o["json"], "w", encoding="utf-8") as f:
             json.dump(doc, f, ensure_ascii=False, indent=1)

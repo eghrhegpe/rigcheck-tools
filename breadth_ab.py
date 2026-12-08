@@ -279,6 +279,7 @@ def main(argv):
                 probe = probe + sorted(ARM_EXTRA & set(bones))
             m = _measure(arm, o, probe, a.deg)
             m["probes"] = len(probe)
+            m["probe_bones"] = sorted(set(probe))   # 与整链 G6t 对照时用来排除「探针不同」的漂移
             m["diag_mm"] = round(float(np.linalg.norm(pts.max(axis=0) - pts.min(axis=0)) * 1000), 1)
             if skins and o not in skins:
                 m["follow_p95_mm"] = _follow_err(arm, o, skins, probe, a.deg)

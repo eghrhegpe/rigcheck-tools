@@ -16,9 +16,14 @@ from pathlib import Path
 
 
 def _rows(path):
+    """闸门 JSON 的逐件行：g6t.parts / g6.parts（G6t 优先，cache 比的是躯干弯折）。"""
     d = json.loads(Path(path).read_text())
     if isinstance(d, list):
         return d
+    for key in ("g6t", "g6"):
+        blk = d.get(key) or {}
+        if isinstance(blk.get("parts"), list):
+            return blk["parts"]
     for k in ("rows", "parts", "items"):
         if isinstance(d.get(k), list):
             return d[k]

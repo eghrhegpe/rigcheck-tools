@@ -67,8 +67,18 @@ def parse_range(s, default):
     return [lo + i * step for i in range(n + 1)]
 
 
+CONTROL = ("wgt", "control", "ctrl", "empty")
+
+
 def klass(name):
+    """件 → 形变桶；控点/空件单独成 `control`，不进 skin/hair/cloth。
+
+    为什么（ADR §十九）：前缀表把 `WGT-RIG-*` 这类 32 顶点控点算成 cloth，
+    每资产 132 件，clotп 桶的 worst 被零形变件稀释（gate 里出现过 p99.9 1.000 的假绿）。
+    """
     n = name.lower()
+    if n.startswith(CONTROL):
+        return "control"
     if n.startswith(HAIR):
         return "hair"
     if n.startswith(SKIN):
