@@ -23,6 +23,7 @@ import facing as facing_mod          # noqa: E402  本地模块：正面轴判�
 import obj_facing                     # noqa: E402  无骨架白模的几何朝向判据
 import render_common                  # noqa: E402  渲染口径单源（带材质/相机）
 import shotlib as S                   # noqa: E402  出图清单（manifest：blend/机位/姿势）
+import sidecar_contract as SC          # noqa: E402  sidecar 归一化（cams/front）
 from rigcheck_util import argv_after_ddash  # noqa: E402
 
 
@@ -387,7 +388,7 @@ def main():
         "front_source": fsrc,
         "manual_override": fsrc == "manual_override",
         "film_transparent": bool(scene.render.film_transparent),
-        "cams": cams,
+        "cams": SC.normalize_cams(cams),
         "source": (a.blend or a.glb or a.obj),
     }
     side_path = os.path.join(a.outdir, "pose_sidecar.json")

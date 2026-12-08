@@ -79,14 +79,15 @@ def env_from_sidecar(side: dict) -> str:
 def view_signature_from_sidecar(side: dict) -> str | None:
     """视图方向/机位签名；与 env_hash 分开，避免改 env 语义让旧基线全部失效。
 
-    只有 sidecar 带 front_dir/cams 时才生成；旧 sidecar 返回 None，保持兼容。
+    cams 先经 sidecar_contract 归一化：legacy 的 16-float 列表与 spec 的
+    {ortho_scale,loc,matrix} 都收成同一种矩阵列表，同一机位才不会因写法不同换签名。
     """
-    cams = side.get("cams") if isinstance(side.get("cams"), dict) else None
-    front = side.get("front_dir") if isinstance(side.get("front_dir"), (list, tuple)) else None
+    import sidecar_contract as SC
+    cams = SC.normalize_cams(side.get("cams"))
+    front = SC.normalize_front_dir(side.get("front_dir"))
     if not cams and front is None:
         return None
-    return stable_hash({"front_dir": list(front) if front is not None else None,
-                        "cams": cams or {}})
+    return stable_hash({"front_dir": front, "cams": cams})
 
 
 def empty_store() -> dict:

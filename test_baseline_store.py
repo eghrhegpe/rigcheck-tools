@@ -67,6 +67,11 @@ def test_view_signature_requires_match():
             "cams": {"front": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]}}
     sig = B.view_signature_from_sidecar(side)
     assert sig and len(sig) == 16
+    # spec 的具名 cams 与 legacy 的 16-float 必须归一化成同一个签名
+    spec_side = {**side, "cams": {"front": {
+        "ortho_scale": 1.0, "loc": [0, 0, 0],
+        "matrix": side["cams"]["front"]}}}
+    assert B.view_signature_from_sidecar(spec_side) == sig
     with tempfile.TemporaryDirectory() as td:
         store = Path(td) / "b.json"
         B.record_views(store, "a", shots, "e", "p", "u", ["front"], note="sig",

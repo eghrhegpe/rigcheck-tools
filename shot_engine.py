@@ -24,6 +24,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import render_common   # noqa: E402
 import shotlib as S    # noqa: E402
+import sidecar_contract as SC  # noqa: E402
 
 ENGINE = "shot-engine/0.1"
 _AXIS = {"+X": (1, 0, 0), "-X": (-1, 0, 0), "+Y": (0, 1, 0), "-Y": (0, -1, 0)}
@@ -136,7 +137,7 @@ def main() -> int:
         outdir = (Path(__file__).resolve().parent.parent / outdir).resolve()
     outdir.mkdir(parents=True, exist_ok=True)
 
-    cams, files = {}, []
+    cams, cams_meta, files = {}, {}, []
     for v in views:
         if v not in dirs:
             raise ValueError(f"未知视角 {v}（可用 {sorted(dirs)}）")
@@ -145,10 +146,11 @@ def main() -> int:
         span = S.frame_span(dx, float(spans[2]), aspect, mult, spec.get("mode", "auto"))
         d = np.array(dirs[v], float) * max(span, 1.0) * 3.0
         S.place(cam, center, span, tuple(d.tolist()))
-        cams[v] = {"ortho_scale": round(float(span), 6),
-                   "loc": [round(float(x), 6) for x in cam.location],
-                   "matrix": [round(float(x), 6) for row in cam.matrix_world for x in row],
-                   "sensor_fit": cam_data.sensor_fit}
+        matrix = [round(float(x), 6) for row in cam.matrix_world for x in row]
+        cams[v] = matrix
+        cams_meta[v] = {"ortho_scale": round(float(span), 6),
+                        "loc": [round(float(x), 6) for x in cam.location],
+                        "matrix": matrix, "sensor_fit": cam_data.sensor_fit}
         fp = outdir / f"{spec['name']}_{v}.png"
         render_common.render_to(scene, str(fp), guard=("crop" in spec.get("gates", ["crop"])))
         files.append(str(fp))
@@ -164,7 +166,7 @@ def main() -> int:
         "engine": ENGINE, "engine_ver": engine_ver, "cas_id": cas_id,
         "name": spec["name"], "spec_sha": spec_sha,
         "source": spec["source"], "source_sha": src_sha,
-        "size": list(res), "shading": shading, "views": views, "cameras": cams,
+        "size": list(res), "shading": shading, "views": views, "cameras": cams_meta,
         "front_axis": spec.get("front_axis", ""), "lying": bool(spec.get("lying")),
         "subject_span_m": [round(float(x), 4) for x in spans],
         "subject_center_m": [round(float(x), 4) for x in center],
@@ -180,7 +182,7 @@ def main() -> int:
         pose_info = _ph.pose_hash()
     except BaseException as e:
         pose_info = {"pose_hash": None, "error": str(e)}
-    front = _AXIS.get(str(spec.get("front_axis", "-Y")).upper(), (0, -1, 0))
+    front = SC.axis_vec(spec.get("front_axis", "-Y"))
     sidecar = {
         "pose_hash": pose_info.get("pose_hash"),
         "pose_error": pose_info.get("error"),
@@ -195,6 +197,7 @@ def main() -> int:
         "manual_override": False,
         "film_transparent": bool(scene.render.film_transparent),
         "cams": cams,
+        "cams_meta": cams_meta,
         "source": spec.get("source"),
     }
     (outdir / "pose_sidecar.json").write_text(
