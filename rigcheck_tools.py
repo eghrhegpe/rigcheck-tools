@@ -202,6 +202,11 @@ TOOLS = {
         "file": "part_peek.py", "runner": "python", "digest": ("可疑件", "v="),
         "doc": "docs/751", "what": "OBJ/GLB 逐件结构：件数/材质/岛/UV（技能包 s3 检查在直调）",
     },
+    "tear_pred": {
+        "file": "tear_pred.py", "runner": "blender_file", "digest": ("TEAR verdict", "worst="),
+        "entry": None,
+        "purpose": "撕裂预判：探针骨逐边拉伸 + 权重跳变 + 近重合缝，动画前给 TEAR_RISK/CLEAN",
+    },
     "skirt_rig": {
         "file": "skirt_rig.py", "runner": "blender_file", "digest": ("SKIRT chains", "bones="),
         "entry": None,

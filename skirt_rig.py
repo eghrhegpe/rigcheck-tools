@@ -47,8 +47,10 @@ def vertical_weights(t: float, segs: int = 3) -> dict:
         return {segs - 1: 1.0}
     k = min(segs - 1, int(math.floor(t)))
     u = min(1.0, t - k)
+    if k == segs - 1:            # 已在最后一节：全部给它，别给 1-u 的残渣
+        return {k: 1.0}
     w = {k: 1.0 - u}
-    if k + 1 < segs and u > 1e-9:
+    if u > 1e-9:
         w[k + 1] = u
     return {i: v for i, v in w.items() if v > 1e-9}
 
@@ -62,12 +64,54 @@ def top_lock(z_rel_from_top: float, lock: float = 0.12) -> float:
     return 1.0 - z_rel_from_top / lock
 
 
+def smooth_thigh(ob, names, iters: int = 2) -> None:
+    """把大腿跟随权重在网格上做 2 次邻域平滑——硬台阶会在摆姿势时把短边拉成尖刺。
+
+    做法：读两组权重 → 按边邻域拉普拉斯平滑 → 其余组按 (1-新大腿和) 等比缩放，
+    保证每个顶点权重和仍为 1。
+    """
+    n = len(ob.data.vertices)
+    adj = [[] for _ in range(n)]
+    for e in ob.data.edges:
+        a, b = e.vertices
+        adj[a].append(b)
+        adj[b].append(a)
+    idx = {g.name: g.index for g in ob.vertex_groups}
+    w = {nm: np.zeros(n) for nm in names if nm in idx}
+    for v in ob.data.vertices:
+        for gr in v.groups:
+            for nm, arr in w.items():
+                if gr.group == idx[nm]:
+                    arr[v.index] = gr.weight
+    for _ in range(iters):
+        for nm, arr in w.items():
+            avg = np.array([arr[nb].mean() if nb else arr[i] for i, nb in enumerate(adj)])
+            w[nm] = 0.5 * arr + 0.5 * avg
+    for nm, arr in w.items():                     # 平滑后回写给组
+        g = ob.vertex_groups[nm]
+        for i in range(n):
+            if arr[i] > 1e-5:
+                g.add([i], float(arr[i]), "REPLACE")
+            else:
+                g.remove([i])
+    for v in ob.data.vertices:                    # 其余组等比缩到 1-大腿和
+        ts = sum(arr[v.index] for arr in w.values())
+        other = 1.0 - min(1.0, ts)
+        rest = [gr for gr in v.groups if ob.vertex_groups[gr.group].name not in w]
+        so = sum(gr.weight for gr in rest)
+        if so > 1e-6:
+            k = other / so
+            for gr in rest:
+                ob.vertex_groups[gr.group].add([v.index], gr.weight * k, "REPLACE")
+
+
 def main() -> int:
     o = parse_kv_argv()
     out = Path(o.get("out") or (bpy.data.filepath or "skirt.blend").replace(".blend", "_skirt.blend")).resolve()
     chains_n = int(o.get("chains", 8))
     segs_n = int(o.get("segs", 3))
     lock = float(o.get("lock", 0.12))
+    follow = float(o.get("follow", 0.0))   # 默认关：10%/18% 实测指标 CLEAN，但裙内衬白条会露头
     part_name = o.get("part", "cloth_long")
     arm = max((x for x in bpy.data.objects if x.type == "ARMATURE"), key=lambda a: len(a.data.bones))
     parts = [x for x in bpy.data.objects if x.type == "MESH" and x.name.split(".")[0] == part_name]
@@ -123,6 +167,9 @@ def main() -> int:
     groups = {f"SKIRT-{i}-{s}": ob.vertex_groups.new(name=f"SKIRT-{i}-{s}")
               for i in range(chains_n) for s in range(segs_n)}
     g_root = ob.vertex_groups.new(name="SKIRT-ROOT")
+    g_thigh = {}
+    for side, sg in (("L", 1.0), ("R", -1.0)):
+        g_thigh[side] = ob.vertex_groups.new(name=f"DEF-thigh.{side}")
     inv = ob.matrix_world.inverted()
     for v in ob.data.vertices:
         w = ob.matrix_world @ v.co
@@ -135,15 +182,38 @@ def main() -> int:
                 acc[f"SKIRT-{ci}-{si}"] = cw * sw * (1.0 - lk)
         if lk > 1e-6:
             acc["SKIRT-ROOT"] = lk
+        # 轻跟随：裙前摆按侧向高斯 × 竖向门限取大腿旋转的一小部分（默认 18%）
+        if follow > 0.0:
+            gate = min(1.0, max(0.0, t / 0.60)) ** 1.5   # 从腰 0 连续长到下摆，避免硬台阶
+            for side, sx in (("L", 0.031), ("R", -0.031)):
+                dl = (w.x - sx) / (0.16 * H)
+                fw = follow * gate * math.exp(-(dl * dl))
+                if fw > 1e-4:
+                    acc[f"DEF-thigh.{side}"] = acc.get(f"DEF-thigh.{side}", 0.0) + fw
+            fsum = sum(v for k, v in acc.items() if k.startswith("DEF-thigh"))
+            if fsum > 0:
+                scale = max(0.40, 1.0 - min(0.5, fsum))   # 裙骨最多让出 50%
+                for k in list(acc):
+                    if not k.startswith("DEF-thigh"):
+                        acc[k] *= scale
         tot = sum(acc.values())
         if tot <= 0:
             continue
         kept = sorted(acc.items(), key=lambda kv: -kv[1])[:4]
+        # 硬上限：大腿总权重 ≤ follow（跟随不能反客为主，否则等于回到「裙跟腿」）
+        tsum = sum(wt for n, wt in kept if n.startswith("DEF-thigh"))
+        if tsum > follow and tsum > 0:
+            cap = follow / tsum
+            kept = [(n, wt * cap if n.startswith("DEF-thigh") else wt) for n, wt in kept]
         norm = sum(wt for _, wt in kept)          # 截断后重新归一，别把 12% 权重丢掉
         for name, wt in kept:
-            g = g_root if name == "SKIRT-ROOT" else groups[name]
+            g = (g_root if name == "SKIRT-ROOT"
+                 else g_thigh[name.split(".")[-1]] if name.startswith("DEF-thigh")
+                 else groups[name])
             g.add([v.index], wt / norm, "REPLACE")
 
+    if follow > 0.0:
+        smooth_thigh(ob, ("DEF-thigh.L", "DEF-thigh.R"), iters=2)
     bpy.ops.wm.save_as_mainfile(filepath=str(out))
     print(f"SKIRT chains={chains_n} segs={segs_n} bones={chains_n * segs_n + 1} verts={len(ob.data.vertices)} "
           f"z=[{z_lo:.3f},{z_hi:.3f}] radii={[round(r, 3) for r in radii]}")
