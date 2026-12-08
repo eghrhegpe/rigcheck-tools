@@ -6,6 +6,7 @@ from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from riglib import pick_biggest_mesh  # noqa: E402  （主网格挑选唯一实现）
 import render_common as RC  # noqa: E402  出图出口/守门（docs/1164）
+import shotlib as S  # noqa: E402  出图清单（manifest：机位/来源）
 from shotlib import frame_span  # noqa: E402  取景尺寸唯一实现（docs/1165）
 
 ROOT = sys.argv[sys.argv.index("--") + 1:][0]
@@ -62,7 +63,13 @@ for tag, rel in JOBS:
                     ("plusY", (0, 1, 0)), ("minusY", (0, -1, 0))):
         cam.location = Vector(center) + Vector(d) * 4.0
         cam.rotation_euler = (-Vector(d)).to_track_quat("-Z", "Y").to_euler()
-        RC.render_to(scene, os.path.join(OUT, "%s_%s.png" % (tag, vtag)))   # 出图守门
+        path = os.path.join(OUT, "%s_%s.png" % (tag, vtag))
+        RC.render_to(scene, path)   # 出图守门
+        try:
+            S.stamp(OUT, [path], "asset_facing_sheets", 1, cam=cam, view=vtag,
+                    pose="as-saved", res=(RES, RES), extra={"source": os.path.join(ROOT, rel)})
+        except Exception as e:
+            print("STAMP_ERROR %s（清单缺失，shot_audit 会判来历不明）" % e)
     print("RENDERED", tag)
 
 # 拼四联图 —— Blender 内没有 PIL（2026-12-08 实测：本段此前一直静默失败，只出 4 张单图）
@@ -81,4 +88,12 @@ for tag, _ in JOBS:
     img.file_format = "PNG"
     img.save()
     bpy.data.images.remove(img)
+    try:
+        S.stamp(OUT, [out_path], "asset_facing_sheets", 1, view="sheet(%s)" % tag,
+                pose="as-saved", res=(w, h),
+                extra={"source": os.path.join(ROOT, dict(JOBS)[tag]),
+                       "derived_from": [os.path.join(OUT, "%s_%s.png" % (tag, v))
+                                         for v in ("plusX", "minusX", "plusY", "minusY")]})
+    except Exception as e:
+        print("STAMP_ERROR %s" % e)
     print("SHEET", tag)

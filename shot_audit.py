@@ -95,7 +95,7 @@ def audit(outdir: Path, check_blend=None):
             res["warns"].append("%s 渲的不是指定的 blend（清单=%s）" % (name, b["path"]))
         elif b.get("path") and not b.get("sha"):
             res["warns"].append("%s 的 blend 没落 sha（blend 可能已被改）" % name)
-        if not (e.get("cam") or {}).get("ortho_scale"):
+        if not (e.get("cam") or {}).get("ortho_scale") and not der:
             res["warns"].append("%s 缺机位参数（无法判断图变是不是机位变）" % name)
     return res
 

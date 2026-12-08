@@ -2,7 +2,7 @@
 import json
 import numpy as np
 from sheet import diagnostic_order
-from vrt_report import longest_run, measure, make_contact_sheet, make_palette_panel, make_family_sheet
+from vrt_report import longest_run, measure, make_contact_sheet, make_palette_panel, make_family_sheet, make_panel
 from pathlib import Path
 import paths
 
@@ -77,6 +77,17 @@ def test_family_sheet_paginates_long_family():
         assert "C4" in page1["info"]["page"]["members"][0]["checks"]
 
 
+def test_vrt_index_keeps_each_view():
+    import tempfile
+    base = paths.fixture_root("pose_std_base")
+    with tempfile.TemporaryDirectory() as td:
+        for v in ("front", "right", "back"):
+            make_panel(base, base, Path(td), v)
+        idx = json.loads((Path(td) / "vrt_index.json").read_text())
+        assert idx["views"] == ["front", "right", "back"]
+        assert all((Path(td) / f"metrics_{v}.json").exists() for v in ("front", "right", "back"))
+
+
 def test_contact_and_palette_panels():
     import tempfile
     shots = paths.fixture_root("pose_std_left1024")
@@ -93,8 +104,9 @@ if __name__ == "__main__":
     test_contact_and_palette_panels()
     test_family_sheet_one_row_per_variant()
     test_family_sheet_paginates_long_family()
+    test_vrt_index_keeps_each_view()
     test_run_zero_when_isolated_spikes()
     test_run_counts_contiguous_block()
     test_run_ignores_below_floor()
     test_self_compare_is_pass_and_zero()
-    print("test_vrt_report 9/9 ok")
+    print("test_vrt_report 10/10 ok")

@@ -90,6 +90,17 @@ with tempfile.TemporaryDirectory() as td:
     c = A.compare(d0, d2)
     ok("cam changed -> changed_camera", c["changed_camera"] == ["a_front.png"], c)
 
+    # 8) 派生图（拼图）有 derived_from、无机位 → 不报缺机位
+    d3 = td / "derived"
+    d3.mkdir();
+    (d3 / "sheet.png").write_bytes(b"PNG-SHEET")
+    ed = {"file": "sheet.png", "sha": A.sha_of(d3 / "sheet.png"), "pix": "p",
+          "blend": None, "cam": None, "extra": {"derived_from": ["x.png"]}}
+    (d3 / "manifest.json").write_text(json.dumps({"entries": [ed]}), encoding="utf-8")
+    r = A.audit(d3)
+    ok("derived sheet without cam is not warned",
+       not any("缺机位" in x for x in r["warns"]), r["warns"])
+
 for f in FAIL:
     print("FAIL " + f)
 print("%d/%d" % (N[0] - len(FAIL), N[0]))

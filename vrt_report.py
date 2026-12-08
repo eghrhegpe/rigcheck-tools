@@ -19,6 +19,7 @@ import json
 import os
 import sys
 import tempfile
+from datetime import datetime
 from pathlib import Path
 import paths
 
@@ -72,6 +73,7 @@ def make_evidence_panel(current: Path, out: Path, view: str, boxes: list, title:
     meta = {"view": view, "title": title, "boxes": boxes[:3], "panel": str(path),
             "current": str(current)}
     (out / f"{view}_evidence.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2))
+    _write_vrt_index(out)
     return meta
 
 
@@ -239,6 +241,40 @@ def make_palette_panel(shots: Path, out: Path, checks: list) -> Path:
     return path
 
 
+def _write_vrt_index(out: Path) -> Path:
+    """把同目录的 per-view metrics / panel / zoom 收成一份可消费的索引。"""
+    order = {"front": 0, "right": 1, "back": 2, "left": 3}
+    entries = []
+    for mp in sorted(out.glob("metrics_*.json")):
+        try:
+            m = json.loads(mp.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        view = m.get("view") or mp.stem.removeprefix("metrics_")
+        entries.append({
+            "view": view, "verdict": m.get("verdict"),
+            "baseline": m.get("baseline"), "current": m.get("current"),
+            "max_edge_dev_px": m.get("max_edge_dev_px"),
+            "metrics": str(mp), "panel": m.get("panel"), "zoom": m.get("zoom_path"),
+        })
+    entries.sort(key=lambda e: (order.get(e["view"], 99), e["view"]))
+    evidence = []
+    for ep in sorted(out.glob("*_evidence.json")):
+        try:
+            e = json.loads(ep.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        evidence.append({"view": e.get("view"), "panel": e.get("panel"),
+                         "title": e.get("title"), "boxes": e.get("boxes"),
+                         "current": e.get("current"), "evidence_json": str(ep)})
+    doc = {"schema": 1, "generated": datetime.now().isoformat(timespec="seconds"),
+           "views": [e["view"] for e in entries], "entries": entries,
+           "evidence": evidence}
+    ip = out / "vrt_index.json"
+    ip.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
+    return ip
+
+
 def make_zoom(baseline: Path, current: Path, out: Path, view: str, row: int) -> Path:
     """三联放大带：baseline / current / diff，高度随分辨率 max(80,H/8)。"""
     b, _, _ = V.resolve_views(baseline)
@@ -323,7 +359,13 @@ def make_panel(baseline: Path, current: Path, out: Path, view: str = "front") ->
         metrics["zoom_path"] = str(make_zoom(baseline, current, out, view, int(metrics.get("max_dev_row", 0))))
     except Exception as e:
         metrics["zoom_error"] = str(e)
-    (out / "metrics.json").write_text(json.dumps(metrics, indent=2, ensure_ascii=False))
+    mp = out / f"metrics_{view}.json"
+    metrics["metrics_path"] = str(mp)
+    mp.write_text(json.dumps(metrics, ensure_ascii=False, indent=2), encoding="utf-8")
+    legacy = out / "metrics.json"
+    if not legacy.exists():
+        legacy.write_text(json.dumps(metrics, ensure_ascii=False, indent=2), encoding="utf-8")
+    metrics["vrt_index"] = str(_write_vrt_index(out))
     return metrics
 
 

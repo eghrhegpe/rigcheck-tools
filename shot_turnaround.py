@@ -266,7 +266,8 @@ def main():
             S.stamp(a.outdir, [grid_path], "shot_turnaround", 4,
                     blend=(a.blend or None), cam=None, view="grid(front|right|back)",
                     pose="as-saved", res=(a.size, a.size), acceptance=(not a.cel),
-                    extra={"grid": True, "mode": "cel" if a.cel else ("fast" if a.fast else "eevee")})
+                    extra={"grid": True, "derived_from": list(tags),
+                           "mode": "cel" if a.cel else ("fast" if a.fast else "eevee")})
         except Exception as e:
             print("STAMP_ERROR %s" % e)
     # pose / 相机 sidecar：环境指纹由 run.py 推导，渲染参数与姿势不再靠手传
