@@ -31,7 +31,7 @@ import numpy as np  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).parent))
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
-from texture_structure_probe import density_spread, shrink_islands, DIST  # noqa: E402
+from texture_structure_probe import density_spread, uv_islands, shrink_islands, DIST  # noqa: E402
 
 ensure_utf8_stdio()
 
@@ -42,6 +42,9 @@ OTHER = [
     DIST / "千恋万花-鞍马小春" / "私服" / "绑定工作区（obj-8K 重绑）" / "bind_koharu_obj8k.glb",
 ]
 LIAN = DIST / "永不枯萎的世界与终焉之花-莲" / "常服" / "绑定工作区（tripo-p2.0）" / "lian_tri_atlas_animated.glb"
+# 第二件"重打包"样本：Tripo 生成端自己打包的单图集（packing ON，48,273 面 / 1 材质 4 键）
+TRIPO_ATLAS = (DIST.parent / "rigcheck-assets" / "永不枯萎的世界与终焉之花-莲" / "常服"
+               / "生成源（tripo3d-p2）" / "贴图生成（2Kpbr）" / "莲-水手服-v1-2kpbr.obj")
 SCALES = (1.0, 0.5, 0.3, 0.2, 0.1, 0.05)
 
 
@@ -97,6 +100,24 @@ def main() -> int:
     # 曲线在 s=0.1 前不到 177，故 423 应落在 (0.1, 0.05] 区间
     check(li > curve[0.1], f"莲 {li:.1f} > s=0.1 的 {curve[0.1]:.1f}（比 1/10 缩放更糟）")
     check(li < curve[0.05], f"莲 {li:.1f} < s=0.05 的 {curve[0.05]:.1f}（没到 1/20）")
+
+    # 双侧参照：Tripo 自己打包的单图集（48,273 面）也属"重打包"，但它是权威源，必须活得下来
+    if TRIPO_ATLAS.exists():
+        import trimesh
+        sc = trimesh.load(str(TRIPO_ATLAS), process=False, force="mesh", split_object=True) \
+            if False else trimesh.load(str(TRIPO_ATLAS), process=False)
+        geoms = [g for g in (sc.geometry.values() if hasattr(sc, "geometry") else [sc])
+                 if getattr(g.visual, "uv", None) is not None]
+        g = max(geoms, key=lambda x: len(x.faces))
+        v, f, uv = (np.asarray(g.vertices, dtype=np.float64), np.asarray(g.faces, dtype=np.int64),
+                    np.asarray(g.visual.uv, dtype=np.float64))
+        ts, ti = density_spread(v, f, uv), uv_islands(v, f, uv)
+        print(f"  Tripo 单图集(权威源) spread {ts:.1f} islands {ti}")
+        check(ts <= 16, f"Tripo 权威源 {ts:.1f} ≤16（候选闸不能把权威源切掉）")
+        check(li / ts >= 20, f"本地重打包比权威源差 {li / ts:.0f}× ≥20×（阈值双边都有裕度）")
+        li_isl = uv_islands(*_geom(LIAN))
+        check(abs(li_isl - ti) / ti < 0.05,
+              f"两边岛数 {li_isl} vs {ti} 相差 <5%（岛数没变，坏在按岛缩放）")
 
     if bad:
         print(f"\nFAIL：{len(bad)} 条不成立")
