@@ -100,6 +100,72 @@ def _pose(arm, bone, deg):
     bpy.context.view_layer.update()
 
 
+def _body_anchor(meshes, feats):
+    """「所贴身体」= 所有皮肤件拼成的一张点云（不是挑最大那件）。
+
+    card1 最大的皮肤件是 `arm_L`（5622 顶点）：只挑它会拿手臂点当下肢/腰布的参照，
+    跟随误差算成 428mm。皮肤必须按**并集**当分母，最近点才知道落在躯干还是手臂。
+    """
+    skins = [m for m in meshes
+             if (feats.get(m.name) or {}).get("role") in ("skin_shell", "skin_arm", "skin_leg",
+                                                           "skin_head")]
+    return skins or None
+
+
+def _follow_err(arm, ob, skins, bones, deg=DEG):
+    """「整件 vs 所贴身体点」的跟随误差 p95（mm）。
+
+    分母是**皮肤并集**上最近点的位移：抓的是「不撕但不动」——袖口跟脊柱走、
+    臂抬起时整件不跟着走。与接缝守卫（布缝 vs 贴身点，7mm 量级）分母不同，阈值不可复用。
+    """
+    from mathutils import kdtree
+    if not skins:
+        return None
+    rest = [ob.matrix_world @ v.co for v in ob.data.vertices]
+    owner, idx, pts = [], [], []
+    for m in skins:
+        for i, v in enumerate(m.data.vertices):
+            owner.append(m)
+            idx.append(i)
+            pts.append(m.matrix_world @ v.co)
+    kd = kdtree.KDTree(len(pts))
+    for i, c in enumerate(pts):
+        kd.insert(c, i)
+    kd.balance()
+    hit = [kd.find(c) for c in rest]
+    nb = [h[1] for h in hit]
+    d0 = float(np.median([h[2] for h in hit])) if hit else 0.0
+    if d0 > 0.015:
+        # 布离皮肤中位 >15mm：这件下面根本没有可当参照的身体（card1 就没有躯干皮肤，
+        # 只有手臂/腿/头，整件布最近的皮肤点都在十几厘米外）→ 跟随误差无意义，返回 None。
+        return None
+    objs = {m.name: m for m in skins}
+    worst = 0.0
+    for b in bones:
+        if b not in arm.pose.bones:
+            continue
+        for d in (deg, -deg):
+            _pose(arm, b, d)
+            P = _deformed(ob)
+            dv = P - np.array(rest, dtype=float)
+            dbs, flat = {}, []
+            for name, m in objs.items():
+                Q = _deformed(m)
+                dbs[name] = Q - np.array([(m.matrix_world @ v.co)[:] for v in m.data.vertices],
+                                        dtype=float)
+                flat.extend(dbs[name])
+            db = np.array(flat, dtype=float)[[k for k in nb]] if len(pts) == len(flat) else None
+            if db is None:
+                continue
+            err = np.linalg.norm(dv - db, axis=1)
+            worst = max(worst, float(np.quantile(err, 0.95)))
+    pose_util.unmute_all()
+    for pb in arm.pose.bones:
+        pb.rotation_euler = (0, 0, 0)
+    bpy.context.view_layer.update()
+    return round(worst * 1000.0, 2)
+
+
 def _measure(arm, ob, bones, deg=DEG):
     rest = np.array([(ob.matrix_world @ v.co)[:] for v in ob.data.vertices], dtype=float)
     edges = np.array([[e.vertices[0], e.vertices[1]] for e in ob.data.edges])
@@ -135,6 +201,9 @@ def main(argv):
     ap.add_argument("--k", type=int, default=4)
     ap.add_argument("--power", type=float, default=4.0)
     ap.add_argument("--smooth", default="0", help="同链路平滑 r:iters（如 0.05:2）；默认关")
+    ap.add_argument("--follow-limit", type=float, default=0.0,
+                    help="跟随误差 p95 上限（mm）；0 = 只统计不判（先跑分布）")
+    ap.add_argument("--limit-p999", type=float, default=3.0, help="该资产的 G6t cloth 阈值")
     ap.add_argument("--json", default="")
     a = ap.parse_args(argv)
 
@@ -155,6 +224,16 @@ def main(argv):
     # 探头要按件的位置选：袖口贴边挂在臂上，只弯脊柱时它如果整件跟脊柱走，
     # 读数恰好 1.0（无拉伸=假绿）。所以 accessory_sleeve 必须同时弯臂骨。
     ARM_EXTRA = {"DEF-upper_arm.L", "DEF-upper_arm.R", "DEF-forearm.L", "DEF-forearm.R"}
+    skins = _body_anchor(meshes, feats)
+    # 皮肤必须先按角色窄基底绑上：源 blend（parts_gap）里皮肤没有权重，
+    # 否则「身体点位移」恒为 0，跟随误差退化成「这件自己动了多少」（实测 428mm 假数）。
+    for m in skins:
+        q = feats.get(m.name) or {}
+        wlm = pr.zone_for(q.get("role", "unknown"), q.get("side", "L"), bones)
+        if not wlm:
+            continue
+        pts_m = np.array([(m.matrix_world @ v.co)[:] for v in m.data.vertices], dtype=float)
+        _apply(m, wr.plan_part(pts_m, wr.strip_arm_bones(m.name, wlm), seg, k=a.k, power=a.power), wlm)
     want = [s.strip() for s in a.parts.split(",") if s.strip()]
     rows = []
     for o in meshes:
@@ -174,8 +253,11 @@ def main(argv):
         wl2 = pr.zone_for(role_b, p.get("side", "L"), bones) or wl
         wl2 = pr.mirrored(wl2, bones)
         if wl2 == wl:
+            # 单侧件没有 A/B 维度：宽度不靠读数决定，靠角色表基底兜底。
+            # 给结论就是「数据填了一半、剩下靠默认」——breadth 只能是 pending。
             rows.append({"part": o.name, "role": p.get("role"), "side": p.get("side"),
-                         "breadth": "narrow", "why": "窄/宽同集合（件无对侧骨可给）",
+                         "breadth": "pending", "single_side": True,
+                         "why": "结构性单侧：件无对侧骨可给，宽度不参与 A/B，走角色表基底",
                          "readings": {"narrow": None, "broad": None}})
             continue
         cand = {"narrow": wl, "broad": wl2}
@@ -196,6 +278,8 @@ def main(argv):
                 probe = probe + sorted(ARM_EXTRA & set(bones))
             m = _measure(arm, o, probe, a.deg)
             m["probes"] = len(probe)
+            if skins and o not in skins:
+                m["follow_p95_mm"] = _follow_err(arm, o, skins, probe, a.deg)
             m["rigid_share"] = round(float(np.mean([len(x) == 1 for x in plan])), 3)
             # 「整件权重逐点完全相同」也是一种假赢家：形变是刚体变换 → p99.9 恒 1.0，
             # 但布件本该有渐变。用逐点权重的标准差把它抓出来（比 rigid_share 更准）
@@ -224,6 +308,8 @@ def main(argv):
                 + ("[无效:刚性]" if v["rigid_share"] > 0.5 else "")
                 for k, v in out.items()),
             "suspect_rigid": out[pick]["p999"] < 1.01 and out[pick]["w_var"] < 0.01,
+            "verdict": ("pass" if out[pick]["p999"] <= a.limit_p999
+                        and out[pick]["spike_rate"] <= 0.005 else "relative_best_but_fail"),
             "legacy_source": wr.legacy_rule(o.name) if pick == "legacy" else "",
             "readings": out,
         })

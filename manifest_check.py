@@ -32,6 +32,11 @@ def check(payload, allow_pending=True):
         if r.get("breadth") == "legacy" and not r.get("legacy_source"):
             bad.append((name, "legacy_without_source", ""))
             r["breadth"] = PENDING
+        # 规则 1 的补漏：有结论但该候选本身没有读数（单侧件常踩），一律 pending。
+        b = r.get("breadth")
+        if b in ("narrow", "broad", "legacy") and not (rd.get(b) or {}):
+            bad.append((name, "breadth_without_reading", b))
+            r["breadth"] = PENDING
         if r.get("breadth") in (None, "") and allow_pending:
             r["breadth"] = PENDING
     return rows, bad
