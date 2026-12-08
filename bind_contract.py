@@ -162,6 +162,60 @@ def _run_impl(rig, meshes, bone, deg, tol_mm, min_move_mm, max_bad_ratio):
     }
 
 
+import re as _re
+_CAND_RE = _re.compile(r"(_fk|_ik|_tweak|_parent|_master|^head|^neck|^spine_fk|^tweak_spine)")
+_SKIP_PRE = ("DEF-", "ORG-", "MCH-", "VIS-", "WGT-", "VIS_")
+
+
+def _used_deform(rig, meshes):
+    used = set()
+    for ob in meshes:
+        for v in ob.data.vertices:
+            for g in v.groups:
+                if g.weight > 1e-4:
+                    used.add(ob.vertex_groups[g.group].name)
+    return {n for n in used if n in rig.data.bones and rig.data.bones[n].use_deform}
+
+
+def run_coverage(rig, meshes, deg=10.0):
+    """覆盖矩阵：每根能用到的形变骨，是否至少有一根控制骨能真正驱动它。"""
+    import math
+    deform = {b.name for b in rig.data.bones if b.use_deform}
+    used = _used_deform(rig, meshes)
+    cands = [b.name for b in rig.data.bones
+             if not b.name.startswith(_SKIP_PRE) and _CAND_RE.search(b.name)]
+    ikbak = {}
+    for pb in rig.pose.bones:
+        if 'IK_FK' in pb.keys():
+            ikbak[pb.name] = pb['IK_FK']
+    covered = set()
+    channel_log = []
+    try:
+        for c in cands:
+            for n, v in ikbak.items():
+                rig.pose.bones[n]['IK_FK'] = 1.0
+            _reset(rig)
+            rest = _mats(rig)
+            rig.pose.bones[c].rotation_euler = (0, 0, math.radians(deg))
+            bpy.context.view_layer.update()
+            pose = _mats(rig)
+            aff = {n for n in pose if _mdiff(pose[n], rest[n]) > _MAT_EPS} & deform
+            if aff:
+                covered |= aff
+                channel_log.append({"bone": c, "def_hit": len(aff)})
+    finally:
+        for n, v in ikbak.items():
+            rig.pose.bones[n]['IK_FK'] = v
+        _reset(rig)
+    uncovered = sorted(used - covered)
+    return {
+        "verdict": "FAIL_UNCOVERED" if uncovered else "OK",
+        "used_deform": len(used), "covered_deform": len(covered & used),
+        "uncovered": uncovered, "channels": len(channel_log),
+        "channels_with_def": channel_log[:12],
+    }
+
+
 def run_batch(rig, meshes, bones=DEFAULT_BONES, deg=10.0, **kw):
     results = []
     for b in bones:
@@ -199,11 +253,13 @@ def main(argv=None):
     deg = float(kv("--deg", 10.0))
     tol = float(kv("--tol-mm", TOL_MM))
     meshes_sel = kv("--mesh")
+    do_coverage = "--coverage" in args
     rig = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda o: len(o.data.bones))
     meshes = [o for o in bpy.data.objects if o.type == 'MESH'
               and not o.name.startswith(("WGT-", "VIS-"))
               and (not meshes_sel or o.name in meshes_sel.split(","))]
-    res = run_batch(rig, meshes, bones=bones, deg=deg, tol_mm=tol)
+    res = (run_coverage(rig, meshes, deg=deg) if do_coverage
+           else run_batch(rig, meshes, bones=bones, deg=deg, tol_mm=tol))
     print("BIND_CONTRACT", json.dumps(res, ensure_ascii=False)[:1600])
     if out:
         json.dump(res, open(out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
