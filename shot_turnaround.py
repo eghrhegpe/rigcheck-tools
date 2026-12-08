@@ -26,6 +26,58 @@ import shotlib as S                   # noqa: E402  出图清单（manifest：bl
 from rigcheck_util import argv_after_ddash  # noqa: E402
 
 
+_AXIS_VEC = {"+X": (1.0, 0.0, 0.0), "-X": (-1.0, 0.0, 0.0),
+             "+Y": (0.0, 1.0, 0.0), "-Y": (0.0, -1.0, 0.0)}
+
+
+def _parse_axis(raw):
+    """--front-axis 接受 +X/-X/+Y/-Y 或 JSON 向量 [x,y,z]（只认水平轴）。"""
+    s = str(raw or "").strip()
+    if s.startswith("["):
+        try:
+            vals = json.loads(s)
+            if len(vals) != 3:
+                raise ValueError("向量必须是 3 个数")
+            x, y = float(vals[0]), float(vals[1])
+            if abs(x) < 1e-6 and abs(y) < 1e-6:
+                raise ValueError("向量水平分量为 0")
+            if abs(x) >= abs(y):
+                return (1.0 if x > 0 else -1.0, 0.0, 0.0)
+            return (0.0, 1.0 if y > 0 else -1.0, 0.0)
+        except Exception as e:
+            raise ValueError(f"无法解析 --front-axis {raw!r}: {e}")
+    key = s.upper()
+    if key not in _AXIS_VEC:
+        raise ValueError("--front-axis 只认 +X/-X/+Y/-Y 或 [x,y,z]")
+    return _AXIS_VEC[key]
+
+
+def _read_manual_override(outdir, stem):
+    """读已落盘的 <stem>_facing.json；只有 source=manual_override 才生效。
+
+    这样一个人工纠偏只写一次，后续 shots 不会又被骨骼启发式翻回去。
+    """
+    p = Path(outdir) / f"{stem}_facing.json"
+    if not p.exists():
+        return None
+    try:
+        d = json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    if d.get("manual_override") is not True and d.get("source") != "manual_override":
+        return None
+    fd = d.get("front_dir")
+    if not isinstance(fd, (list, tuple)) or len(fd) < 2:
+        return None
+    try:
+        x, y = float(fd[0]), float(fd[1])
+    except (TypeError, ValueError):
+        return None
+    if abs(x) < 1e-6 and abs(y) < 1e-6:
+        return None
+    return (1.0 if x > 0 else -1.0, 0.0, 0.0) if abs(x) >= abs(y) else (0.0, 1.0 if y > 0 else -1.0, 0.0), d.get("reason", "")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--glb", default="")
@@ -171,20 +223,27 @@ def main():
     # 硬编码 front=(0,-1,0) 渲出来是**背面**（芳乃：_front.png 是后脑勺，_back.png 才是正脸）。
     front_dir, side_dir, back_dir = (0, -1, 0), (1, 0, 0), (0, 1, 0)
     fsrc = "default(-Y)"
-    override = (a.front_axis or "").strip().upper()
-    if override:
+    manual = _read_manual_override(a.outdir, stem)
+    override_raw = (a.front_axis or "").strip()
+    if override_raw:
         # R38-F51：正面轴只能取**水平**轴（±X/±Y）。_AXIS_VEC 收口表含 ±Z，但 side/right
         # 向量由 front 的水平分量旋转 90° 得到——front=±Z 时 side_dir/back_dir 全退成
         # (0,0,0)，相机落包围盒中心、视线零向量 → 静默渲废图（不报错）。故此处显式拒 Z。
-        horiz = {"+X", "-X", "+Y", "-Y"}
-        if override not in horiz:
-            print(f"FRONT_AXIS_BAD {override}（正面轴只认水平轴 " + "/".join(sorted(horiz))
-                  + "；±Z 是上下方向不是「面朝哪边」）")
+        try:
+            front_dir = _parse_axis(override_raw)
+        except ValueError as e:
+            print(f"FRONT_AXIS_BAD {e}")
             return 2
-        front_dir = obj_facing._AXIS_VEC[override]
         side_dir = (-front_dir[1], front_dir[0], 0)
         back_dir = (-front_dir[0], -front_dir[1], 0)
-        fsrc = f"override({override})"
+        fsrc = "manual_override"
+        manual = (front_dir, f"cli --front-axis {override_raw}")
+    elif manual:
+        front_dir, reason = manual
+        side_dir = (-front_dir[1], front_dir[0], 0)
+        back_dir = (-front_dir[0], -front_dir[1], 0)
+        fsrc = "manual_override"
+        print(f"FRONT_OVERRIDE {front_dir}（{reason or 'manual_override'}；跳过骨骼启发式）")
     else:
         arms = [ob for ob in bpy.context.scene.objects if ob.type == "ARMATURE"]
         if arms:
@@ -227,7 +286,9 @@ def main():
                    "side_dir": [round(float(v), 4) for v in side_dir],
                    "left_dir": [round(float(v), 4) for v in left_dir],
                    "back_dir": [round(float(v), 4) for v in back_dir],
-                   "source": fsrc, "blender_axis": f"{front_dir[0]:+.0f}X {front_dir[1]:+.0f}Y".strip()}
+                   "source": fsrc, "manual_override": fsrc == "manual_override",
+                   "reason": manual[1] if manual and fsrc == "manual_override" else "",
+                   "blender_axis": f"{front_dir[0]:+.0f}X {front_dir[1]:+.0f}Y".strip()}
     with open(os.path.join(a.outdir, f"{stem}_facing.json"), "w", encoding="utf-8") as f:
         json.dump(facing_side, f, ensure_ascii=False, indent=2)
 
