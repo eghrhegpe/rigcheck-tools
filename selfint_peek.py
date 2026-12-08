@@ -453,6 +453,11 @@ def run(path, top=8, margin=EDGE_MARGIN, audit=0, max_pairs=MAX_PAIRS_PER_TRI,
         "angle_median_deg": round(float(np.median(ang)), 1) if len(ang) else 0.0,
         "same_part": same,
         "cross_part": cross,
+        # 同件内部自交才是建模缺陷；跨件（衣层/发束叠着）本来就是分层资产常态。
+        # 两个轴的计数分开报，判词才分得清「层叠」和「穿模」。
+        "same_dep_ge_0p5mm": int(sum(1 for h in hits if h[2] == h[3] and h[5] >= 0.5)),
+        "same_dep_ge_2mm": int(sum(1 for h in hits if h[2] == h[3] and h[5] >= 2.0)),
+        "cross_dep_ge_0p5mm": int(sum(1 for h in hits if h[2] != h[3] and h[5] >= 0.5)),
         "rate_per_1k_tris": round(len(hits) / max(1, len(tris)) * 1000.0, 2),
         "worst_parts": [
             {"part": k, "verts": parts[k]["verts"], "same_part_of": parts[k]["shells"],
