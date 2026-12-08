@@ -6,6 +6,8 @@
 
 清单：仓库根 `.session_paths`，一行一个路径前缀（`*` 结尾表示目录前缀）。
 越界时打印具体路径；确认无误用 `SKIP_PRECOMMIT=1 git commit ...` 放行。
+没有清单时不拦，但会打一行「未启用」——否则「闸没装」「闸没触发」「闸被跳过」
+在终端上是同一个结局，事后读不出来（2026-12-08 两个仓都没有清单，闸整天形同虚设）。
 不做运行期 git 锁，也不改索引——只提示，决定权在人。
 """
 import datetime
@@ -97,7 +99,13 @@ def main(repo: str = ".") -> int:
         _log_skip(repo, "stale_blocks", staged_paths(repo))
     allow = allowed_prefixes(os.path.join(repo, LIST_NAME))
     if not allow:
-        return 0                      # 没登记清单 = 不启用，避免空仓库被拦
+        # 没登记清单 = 路径范围闸不启用（避免空仓库/新克隆被拦）。
+        # 但**不能静默**：2026-12-08 实测主仓与工具仓都没有 .session_paths，
+        # 于是这道闸整天一次也没触发，而提交里不断扫进并行会话的文件——
+        # 「闸没触发」「闸被跳过」「闸根本没装」是三种状态，事后要能分开读。
+        print(f"[precommit] 未启用路径范围闸：仓库根没有 {LIST_NAME}"
+              f"（本次只查生成块新鲜度；要启用就写一行一路径前缀）")
+        return 0
     bad = violations(staged_paths(repo), allow)
     if not bad:
         return 0

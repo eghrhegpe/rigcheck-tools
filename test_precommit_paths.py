@@ -50,5 +50,14 @@ with tempfile.TemporaryDirectory() as td:
     os.remove(os.path.join(repo, ".session_paths"))
     ok("无清单不启用 → rc=0", P.main(repo) == 0)
 
+    # 三种状态要能分开读：没装（无清单）/ 跳过（SKIP_PRECOMMIT）/ 真触发。
+    # 没有这一行，「闸整天没触发」与「闸放行了」在终端上是同一个结局。
+    import contextlib
+    import io
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        P.main(repo)
+    ok("无清单要显式说「未启用」，不许静默", "未启用" in buf.getvalue(), buf.getvalue())
+
 print(f"{len(FAIL)} 失败" if FAIL else "precommit_paths 全部通过")
 sys.exit(1 if FAIL else 0)
