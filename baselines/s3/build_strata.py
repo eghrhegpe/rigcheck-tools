@@ -24,8 +24,13 @@ SMALL_N = 30
 
 
 def lineage(shells, faces, bnd):
-    """文件级产线猜测：只读读数，不读路径（路径会改名/搬仓）。"""
-    if shells <= 1 and faces >= 45000 and bnd == 0:
+    """文件级产线猜测：只读读数，不读路径（路径会改名/搬仓）。
+
+    v3：旧规则 `shells<=1 && faces>=45k && bnd==0` 双向误分类——把 1 壳 1.49M 面高模当混元，
+    又把 2–5 壳的 59.9k 真混元件（茉子/芳乃校服、小春/芦花和服、独角兽常服）扔进 unknown。
+    改用实测签名：闭合 + 面数贴 60k 档 + 壳数 ≤6。
+    """
+    if bnd == 0 and 55000 <= faces <= 65000 and shells <= 6:
         return "hunyuan_direct"
     if shells >= 20:
         return "tripo_split"
@@ -59,12 +64,12 @@ def main():
                               nm_ratio=float(x.get("nm_ratio") or 0),
                               hole_ratio=float(x.get("hole_ratio") or 0)))
 
-    out = {"version": 2, "built": "2026-12-08",
+    out = {"version": 3, "built": "2026-12-08",
            "source": {"kind": "reports/part/*_parts.json", "files": len(files),
                       "parts": len(parts),
                       "note": "文件级折一条；只读存量读数，不重算几何"},
            "lineage_rules": {
-               "hunyuan_direct": "文件合计：shells<=1 且 faces>=45000 且 boundary_edges==0",
+               "hunyuan_direct": "文件合计：boundary_edges==0 且 55000<=faces<=65000 且 shells<=6（混元直出实测签名）",
                "tripo_split": "文件合计：shells>=20",
                "unknown": "其余（含焊后 1 壳的中模）"},
            "small_n_rule": f"n_files<{SMALL_N} 的层只报 P50/max，P95/P99 不外推",

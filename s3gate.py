@@ -86,10 +86,18 @@ def strata():
 
 
 def lineage_of(shells, faces, bnd):
-    """产线猜测：只从读数派生，与 baselines/s3/strata.json 的 lineage_rules 同一条。"""
-    if (shells or 0) <= 1 and (faces or 0) >= 45000 and (bnd == 0 if bnd is not None else True):
+    """产线猜测：只从读数派生，与 baselines/s3/strata.json 的 lineage_rules 同一条。
+
+    v3（2026-12-08，基线 version 3）：旧规则 `shells<=1 && faces>=45k && bnd==0` 双向误分类——
+    ① 把 1 壳 1.49M 面的高模（独角兽_幸福乐章）当混元，混元层 n=8 里混进一头大象；
+    ② 混元直出件实测壳数 1–5（茉子/芳乃校服、小春/芦花和服、独角兽常服都是 2–5 壳的 59.9k 真混元件），
+       旧规则把它们全扔进 unknown，混元层实际样本只有 13 份而账上写着 8 份。
+    改用混元的实测签名：**闭合 + 面数贴 60k 档（55k–65k）+ 壳数 ≤6**。tripo 智能网格面数不贴档、壳数 ≥20，可分。
+    """
+    sh, fa = shells or 0, faces or 0
+    if (bnd == 0 if bnd is not None else True) and 55000 <= fa <= 65000 and sh <= 6:
         return "hunyuan_direct"
-    if (shells or 0) >= 20:
+    if sh >= 20:
         return "tripo_split"
     return "unknown"
 

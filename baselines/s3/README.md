@@ -1,6 +1,6 @@
 # S3 分层基线（受控快照）
 
-- 文件：`strata.json`（`version: 2`），按 `lineages[lineage]` 存 `files/parts/small_n` 计数与两组分布：
+- 文件：`strata.json`（`version: 3`），按 `lineages[lineage]` 存 `files/parts/small_n` 计数与两组分布：
   - 文件级速率：`shells_per_1k` / `bnd_per_1k` / `nm_per_1k` 的 P50/P95/P99/**max**；
   - 件级分位结点：`nm_ratio_knots` / `hole_ratio_knots`（7 个分位，供 s3gate 插值排序）。
 - 生成：本目录 `build_strata.py`（仅读 `_rigcheck/reports/part/*/*_parts.json`，不重算几何）。
@@ -17,8 +17,12 @@
 2. **n<30 不外推分位**：`hunyuan_direct` 8 份、`unknown` 9 份，P95/P99 与 max 同义。
    字段照给（下游可读），但标 `small_n=true`，s3gate 判词只报 P50/max，并在行尾点名降级。
    混元层的 top-k 排序因此天然弱（8 份里挑 3），语义是「层内相对异常」，不是「全库绝对异常」。
-3. **lineage 由读数派生，不读路径**：`shells<=1 且 faces>=45000 且 boundary_edges==0` → `hunyuan_direct`；
-   `shells>=20` → `tripo_split`；其余 `unknown`。路径里的「混元/tripo」是历史命名，会改名。
+3. **lineage 由读数派生，不读路径**，v3 规则（2026-12-08 改）：
+   `boundary_edges==0 且 55000<=faces<=65000 且 shells<=6` → `hunyuan_direct`；`shells>=20` → `tripo_split`；其余 `unknown`。
+   改这条的理由（v2 双向误分类）：v2 是 `shells<=1 且 faces>=45000 且 bnd==0`，同时
+   ① 把 1 壳 **1.49M 面**的 `独角兽_幸福乐章` 当混元（一头大象混进 n=8 的层，nm/千面 max 0.71 就是它撑起来的）；
+   ② 把 **2–5 壳的 59.9k 真混元件**（茉子/芳乃校服、小春/芦花和服、独角兽常服）全扔进 `unknown`——
+   混元层账上写 8 份、实际 12 份。改后混元层 nm/千面 max 从 0.71 降到 0.20，`unknown` 从 9 份降到 5 份。
 
 ## 扩表可行性（2026-12-08 dry-run）
 

@@ -83,6 +83,7 @@ class TestStrataSmallN(unittest.TestCase):
         hun = (st.get("lineages") or {}).get("hunyuan_direct") or {}
         self.assertTrue(hun.get("files"))
         self.assertEqual(hun.get("small_n"), hun["files"] < 30)
+        self.assertGreaterEqual(hun["files"], 12, "v3 规则：混元层应含 12 份（旧规则漏掉 2–5 壳的真混元件）")
         self.assertTrue(hun["small_n"], f"混元层 {hun.get('files')} 份，应标 small_n")
         self.assertIn("max", hun["metrics"]["nm_per_1k"])
 
@@ -92,8 +93,8 @@ class TestStrataSmallN(unittest.TestCase):
         self.assertFalse(tri.get("small_n"), f"tripo 层 {tri.get('files')} 份")
 
     def test_render_degrades_p95_when_small_n(self):
-        ro = {"tri": 90000, "shells": 1, "boundary_edges": 0,
-              "nonmanifold_edges": 10}
+        ro = {"tri": 60000, "shells": 1, "boundary_edges": 0,
+              "nonmanifold_edges": 10}   # 60k 闭合单壳 = 混元实测签名（v3 规则）
         lin, blk = s3gate.strata_block(ro)
         self.assertEqual(lin, "hunyuan_direct")
         self.assertTrue(blk["small_n"])
@@ -103,6 +104,33 @@ class TestStrataSmallN(unittest.TestCase):
         self.assertIn("max", txt)
         self.assertIn("仅报 P50/max", txt)            # 说明句必须点名降级
         self.assertNotIn("/ P95 ", txt)                # 每段读数不许再报 P95 数值
+
+
+class TestLineageV3(unittest.TestCase):
+    """v3 规则：混元直出件实测是「闭合 + 贴 60k 档 + 1–5 壳」，tripo 智能网格壳数 ≥20。
+
+    v2 的双向误分类：1 壳 1.49M 面高模被当混元（污染 n=8 的层）；2–5 壳 59.9k 真混元件被扔进 unknown。
+    """
+
+    def test_hunyuan_multi_shell_still_hunyuan(self):
+        self.assertEqual(s3gate.lineage_of(5, 59518, 0), "hunyuan_direct")
+        self.assertEqual(s3gate.lineage_of(2, 59906, 0), "hunyuan_direct")
+
+    def test_hires_single_shell_not_hunyuan(self):
+        self.assertEqual(s3gate.lineage_of(1, 1494542, 0), "unknown")
+        self.assertEqual(s3gate.lineage_of(3, 1431104, 6), "unknown")
+
+    def test_far_from_60k_is_unknown(self):
+        self.assertEqual(s3gate.lineage_of(1, 23063, 2645), "unknown")
+        self.assertEqual(s3gate.lineage_of(0, 53048, 5272), "unknown")
+
+    def test_tripo_still_split(self):
+        self.assertEqual(s3gate.lineage_of(35, 28405, 300), "tripo_split")
+
+    def test_baseline_hunyuan_has_no_hires_outlier(self):
+        hun = (s3gate.strata().get("lineages") or {}).get("hunyuan_direct") or {}
+        self.assertLessEqual(hun["metrics"]["nm_per_1k"]["max"], 5.0,
+                             f"混元层 nm/千面 max={hun['metrics']['nm_per_1k']['max']}，疑似又混进高模")
 
 
 if __name__ == "__main__":
