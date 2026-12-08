@@ -407,13 +407,17 @@ def _blend_mode(args):
         sme.materials.append(mat)
         sg = sob.vertex_groups.new(name="head")
         sg.add(list(range(len(sme.vertices))), 1.0, "REPLACE")
+        # 内衬只服务「导出时防穿帮」，不参与预览渲染——否则蛋壳会扣在脖子上，
+        # 视觉上等于「脖子没了」（2026-12-08 实测，docs/1168）
+        sob.hide_render = True
         if arm is not None:
             sob.parent = arm
             sob.matrix_parent_inverse = arm.matrix_world.inverted()
         co = [v.co for v in sme.vertices]
         shell_stats = dict(bbox=[round(min(c[i] for c in co), 3) for i in range(3)]
                            + [round(max(c[i] for c in co), 3) for i in range(3)],
-                           center=[cx, cy, cz], axes=[rx, ry, rz])
+                           center=[cx, cy, cz], axes=[rx, ry, rz],
+                           render_hidden=True)
 
     # face 组断言：只认面清单（442 = 12 个眼/眉/嘴贴片，docs/1120），不许按面积猜
     face_check = None
