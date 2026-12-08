@@ -41,6 +41,8 @@ def main():
                     help="cel 额外开 hair 三件套（Z 渐变/竖丝/天使环）；默认关（套衣服会串味）")
     ap.add_argument("--front-axis", default="",
                     help="强制正面轴（+X/-X/+Y/-Y）。不给则按骨架自动判（facing.py）")
+    ap.add_argument("--pose-mode", choices=["as-saved", "rest"], default="as-saved",
+                    help="as-saved=保留源文件当前动作/帧；rest=临时切骨架 REST（不改源件）")
     a = ap.parse_args(argv_after_ddash())
     if a.fast and a.cel:
         print("模式冲突：--fast（灰模）与 --cel（cel 预览）二选一")
@@ -58,6 +60,17 @@ def main():
             bpy.ops.import_scene.gltf(filepath=os.path.abspath(a.glb))
         else:
             bpy.ops.wm.obj_import(filepath=os.path.abspath(a.obj))
+    if a.pose_mode == "rest":
+        # 只在本渲染进程切 REST；不 save_mainfile，源件零改动。
+        # 动画资产的 walk/idle 中间态不应被当成形状基线。
+        for ob in bpy.data.objects:
+            if ob.type == "ARMATURE":
+                if ob.animation_data:
+                    ob.animation_data.action = None
+                ob.data.pose_position = "REST"
+        print("POSE_MODE rest（骨架 REST；动作预览请用 as-saved）")
+    else:
+        print("POSE_MODE as-saved")
     meshes = [ob for ob in bpy.data.objects if ob.type == "MESH" and len(ob.data.polygons)]
     if not meshes:
         print("NO_MESH")
@@ -234,7 +247,7 @@ def main():
         print("SHOT " + path)
         try:
             S.stamp(a.outdir, [path], "shot_turnaround", 4,
-                    blend=(a.blend or None), cam=cam, view=tag, pose="as-saved",
+                    blend=(a.blend or None), cam=cam, view=tag, pose=a.pose_mode,
                     res=(a.size, a.size), acceptance=(not a.cel),
                     extra={"source": srcs[0], "front_dir": list(front_dir),
                            "mode": "cel" if a.cel else ("fast" if a.fast else "eevee")})
@@ -265,7 +278,7 @@ def main():
         try:
             S.stamp(a.outdir, [grid_path], "shot_turnaround", 4,
                     blend=(a.blend or None), cam=None, view="grid(front|right|back)",
-                    pose="as-saved", res=(a.size, a.size), acceptance=(not a.cel),
+                    pose=a.pose_mode, res=(a.size, a.size), acceptance=(not a.cel),
                     extra={"grid": True, "derived_from": list(tags),
                            "mode": "cel" if a.cel else ("fast" if a.fast else "eevee")})
         except Exception as e:
@@ -289,6 +302,7 @@ def main():
         "resolution": [int(scene.render.resolution_x), int(scene.render.resolution_y)],
         "seed": seed,
         "frame": int(scene.frame_current),
+        "pose_mode": a.pose_mode,
         "film_transparent": bool(scene.render.film_transparent),
         "cams": cams,
         "source": (a.blend or a.glb or a.obj),

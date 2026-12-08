@@ -1535,9 +1535,13 @@ def cmd_shots(a) -> int:
         argv.append("--fast")
     if getattr(a, "cel_hair", False):
         argv.append("--cel-hair")
+    if getattr(a, "pose_mode", "as-saved") != "as-saved":
+        argv.extend(["--pose-mode", a.pose_mode])
     import shot as _S
     _one = None if mode == "cel" else _S.primary_spec(str(p))
     spec_rows = [_one] if _one else []
+    if spec_rows and getattr(a, "pose_mode", "as-saved") != "as-saved":
+        _die("--pose-mode rest 目前只支持 legacy shot_turnaround；该资产有 spec，拒绝静默忽略")
     if spec_rows:
         # 切换：有 spec 就走 spec 引擎（命令与 `shot.py render` 同源，见 shot.spec_argv）
         print("SPEC_ROUTE %s specs=%s → spec 引擎"
@@ -5099,6 +5103,8 @@ def main(argv=None) -> int:
     sh.add_argument("--baseline-store", default=None, help="baseline_edges.json（C2 同帧边缘记录）")
     sh.add_argument("--asset-id", default=None, help="基线库资产键（默认 outdir 名）")
     sh.add_argument("--env-hash", default=None, help="环境指纹（baseline-store 必填）")
+    sh.add_argument("--pose-mode", choices=["as-saved", "rest"], default="as-saved",
+                    help="as-saved=源文件当前动作/帧；rest=临时切骨架 REST（不改源件）")
     sh.set_defaults(func=cmd_shots)
 
     ov = sub.add_parser("overlay", help="设定图正视图叠模型正视图：轮廓 IoU/分带/长宽比 + 反自欺对照（辅助尺子，不进闸门）",
