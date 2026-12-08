@@ -40,13 +40,23 @@ rigcheck_util.ensure_utf8_stdio()
 S3GATE_REV = 2
 RC = {"PASS": 0, "PASS_WITH_LIMITS": 0, "BLOCKED": 1}
 _ORDER = {"PASS": 0, "PASS_WITH_LIMITS": 1, "BLOCKED": 2}
+# 上游（rigcheck_util.face_pressure）用 OK/WARN/BLOCKED 三态；OBJ 分支手写了映射，
+# GLB 分支漏了 → 面数落在 8k–12k 档的 GLB 直接 KeyError 'WARN'（2026-12-08 实跑撞到）。
+# 映射收进 _escalate：任何调用方漏转都退化成降级提醒，不会把整条链崩成 traceback。
+_LEVEL_ALIAS = {"OK": "PASS", "WARN": "PASS_WITH_LIMITS"}
 
 
 def _row(checks, code, level, detail, action=""):
+    """level 在入口就归一到三态：JSON/判词/下游 manifest 都只该见到 PASS｜PASS_WITH_LIMITS｜BLOCKED。
+    例外：未知等级是编程错误，宁可当场炸，不要静默降级成提醒。"""
+    level = _LEVEL_ALIAS.get(level, level)
+    if level not in _ORDER:
+        raise ValueError(f"[s3gate] 未知判定等级 {level!r}（{code}）：只许 PASS / PASS_WITH_LIMITS / BLOCKED")
     checks.append({"code": code, "level": level, "detail": detail, "action": action})
 
 
 def _escalate(worst, level):
+    level = _LEVEL_ALIAS.get(level, level)
     return level if _ORDER[level] > _ORDER[worst] else worst
 
 

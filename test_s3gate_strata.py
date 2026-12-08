@@ -70,5 +70,33 @@ class TestContract(unittest.TestCase):
             self.assertIn(r["verdict"], ("PASS", "PASS_WITH_LIMITS", "BLOCKED"))
 
 
+class TestLevelCanon(unittest.TestCase):
+    """OK/WARN 别名必须在入口归一：GLB 分支漏映射曾把整条链崩成 KeyError（2026-12-08 实跑）。
+
+    face_pressure 返回 OK/WARN/BLOCKED，OBJ 分支手写了映射、GLB 分支只映射了 OK；
+    三角落在 8k–12k 档的 GLB 因此 traceback——闸自己崩掉比漏报更难发现。
+    """
+
+    def test_row_canonicalizes_alias(self):
+        checks = []
+        s3gate._row(checks, "TRI_BUDGET", "WARN", "三角 96,429")
+        s3gate._row(checks, "X", "OK", "ok")
+        self.assertEqual([c["level"] for c in checks], ["PASS_WITH_LIMITS", "PASS"])
+        # 判词能渲染（mark 表只认三态）
+        txt = s3gate.render({"file": "x.obj", "ext": ".obj", "src_sha": "0" * 16,
+                             "s3gate_rev": s3gate.S3GATE_REV, "verdict": "PASS_WITH_LIMITS",
+                             "checks": checks, "readouts": {}, "topk": []})
+        self.assertIn("!", txt)
+
+    def test_escalate_canonicalizes_alias(self):
+        self.assertEqual(s3gate._escalate("PASS", "WARN"), "PASS_WITH_LIMITS")
+        self.assertEqual(s3gate._escalate("PASS_WITH_LIMITS", "OK"), "PASS_WITH_LIMITS")
+        self.assertEqual(s3gate._escalate("PASS", "BLOCKED"), "BLOCKED")
+
+    def test_unknown_level_fails_loud(self):
+        with self.assertRaises(ValueError):
+            s3gate._row([], "X", "FAIL", "拼错的等级")
+
+
 if __name__ == "__main__":
     unittest.main()

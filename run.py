@@ -824,6 +824,20 @@ def cmd_deliver(a) -> int:
     bind_rep = _rep_dir / f"{asset}{_tag}_bind.json"  # check_bind 的报告（裁决字符串型，非文件，单列）
     split_rep = _rep_dir / f"{asset}{_tag}_split.json"
 
+    # `--s3gate auto`：deliver 自己跑 s3gate，不再要求先手工跑一遍再把 JSON 传进来。
+    # 只冻结读数（边界/非流形/同线分位/top-3 位置），**不改交付裁决**：s3gate 崩了也照常交付，
+    # 因为闸自己崩掉比漏报更难发现（s3gate rev=2 的 GLB 漏映射就是这么埋了一整天）。
+    if getattr(a, "s3gate", "") == "auto":
+        s3_json = _rep_dir / f"{asset}{_tag}_s3gate.json"
+        print(f"  s3gate auto → {s3_json.name}（只记录，不拦交付）")
+        try:
+            import s3gate as _s3
+            _s3.main([str(glb), "--json", str(s3_json)])
+            a.s3gate = str(s3_json)
+        except Exception as e:  # 读数异常不该把交付整条链带走
+            print(f"  s3gate auto 失败（{type(e).__name__}: {e}），本次不冻结 checks.s3gate")
+            a.s3gate = ""
+
     _flag = {c["role"]: c["manifest_flag"] for c in DELIVER_CHAIN}
 
     def _manifest_opts() -> list:
@@ -4707,7 +4721,8 @@ def main(argv=None) -> int:
     d.add_argument("--poses", action="store_true",
                    help="形变步追加命名复合姿态（抬臂/步行等），对接 forge 的绑定验收口径")
     d.add_argument("--s3gate", default="",
-                   help="可选：s3gate.py --json 报告；透传 manifest 冻结 checks.s3gate")
+                   help="可选：s3gate.py --json 报告；透传 manifest 冻结 checks.s3gate。"
+                        "填 auto = deliver 自己在交付 GLB 上跑一遍（3–4s，只记录不拦交付）")
     d.add_argument("--bind-intent", dest="bind_intent", choices=("bind", "static"), default="bind",
                    help="static=静态展示件：跳过绑定/形变/动作三步，asset.json 写 bind=na")
     d.set_defaults(func=cmd_deliver)
