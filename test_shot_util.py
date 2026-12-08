@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""test_shot_util.py — 钉住取景工具的三条底线。
+"""test_shot_util.py — 钉住取景工具的三条底线（2026-12-08 起实现住在 shotlib）。
 
 1. look_at 对「相机在 -y 看原点」必须给 (90,0,0)，对「相机在 +x」给 (90,0,90)——与三视图历史口径一致；
 2. ortho_scale 只认最长轴（身高），不受深度轴影响；
@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import shot_util as s  # noqa: E402
+import shotlib as s  # noqa: E402
 
 
 def test_正视相机欧拉角():

@@ -237,7 +237,7 @@ def render_to(scene, path=None, guard=None, min_fill=0.02):
     if guard is None:
         guard = (not scene.render.film_transparent) and os.environ.get("SKIP_SHOT_GUARD", "") != "1"
     if guard:
-        from shot_util import read_png, assert_framed
+        from shotlib import read_png, assert_framed
         assert_framed(read_png(out), min_fill=min_fill)
     return out
 

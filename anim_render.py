@@ -104,7 +104,7 @@ def setup_camera(scene, meshes, arm, o):
 
 def _guard_pngs(png_dir, frames):
     """序列抽帧守门：首/中/尾只判「有没有东西」（docs/1167 §4）。"""
-    from shot_util import assert_sequence_samples
+    from shotlib import assert_sequence_samples
     picks = [os.path.join(png_dir, "f%04d.png" % f) for f in frames]
     picks = [p for p in picks if os.path.isfile(p)]
     if picks:

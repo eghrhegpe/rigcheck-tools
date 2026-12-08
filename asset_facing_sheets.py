@@ -66,7 +66,7 @@ for tag, rel in JOBS:
     print("RENDERED", tag)
 
 # 拼四联图 —— Blender 内没有 PIL（2026-12-08 实测：本段此前一直静默失败，只出 4 张单图）
-from shot_util import read_png  # noqa: E402  读 PNG 唯一实现（走 bpy）
+from shotlib import read_png  # noqa: E402  读 PNG 唯一实现（走 bpy）
 for tag, _ in JOBS:
     tiles = [read_png(os.path.join(OUT, "%s_%s.png" % (tag, v))) for v in
              ("plusX", "minusX", "plusY", "minusY")]

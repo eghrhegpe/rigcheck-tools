@@ -58,10 +58,10 @@ FRAME_GUARD_SKIP = ("detail", "close", "crop", "probe", "zoom")
 
 
 def frame_health(path, margin_px=2, min_fill=0.02):
-    """单帧健康检查：空图 / 裁边。读 PNG 走 PIL（系统 python 无 bpy），判据走 shot_util.framed。"""
+    """单帧健康检查：空图 / 裁边。读 PNG 走 PIL（系统 python 无 bpy），判据走 shotlib.framed。"""
     import numpy as np
     from PIL import Image
-    from shot_util import framed
+    from shotlib import framed
     a = np.asarray(Image.open(path).convert("RGB"), dtype=np.float32) / 255.0
     f = framed(a, margin_px=margin_px)
     if f["empty"] or f["fill"] < min_fill:

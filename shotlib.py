@@ -575,3 +575,214 @@ def stamp(outdir, files, tool, tool_rev, blend=None, cam=None, view=None,
     with open(fp, "w", encoding="utf-8") as f:
         json.dump(doc, f, ensure_ascii=False, indent=1)
     return fp
+
+
+# ── 取景/像素判据（2026-12-08 从 shot_util.py 并入；原文件已删）────────────
+# 并入原则：只保留「shotlib 没有的」，同名能力不复制第二份——
+#   read_png 复用 _pixels（同一实现），shot() 复用 render()（同一出图路径），
+#   ortho_scale 仍委托 frame_span（坑 7 的唯一公式）。
+
+def coverage(arr, bg=None, tol=0.06, stride=2):
+    """前景覆盖率。bg=None 时自动取「画面外圈中位色」——不依赖色彩管理。"""
+    a = np.asarray(arr, dtype=float)
+    if a.ndim != 3:
+        raise ValueError("需要 HxWxC 数组")
+    a3 = a[:, :, :3]
+    if bg is None:
+        edge = np.concatenate([a3[0], a3[-1], a3[:, 0], a3[:, -1]])
+        bg = np.median(edge, axis=0)
+    a = a3[::stride, ::stride, :]
+    b = np.asarray(bg, dtype=float)[:3]
+    return float((np.abs(a - b).max(axis=2) > tol).mean())
+
+
+def foreground_mask(arr, bg=None, tol=0.06):
+    """与背景差异超过 tol 的前景像素布尔图（HxW）。"""
+    a = np.asarray(arr, dtype=float)
+    if a.ndim != 3:
+        raise ValueError("需要 HxWxC 数组")
+    a3 = a[:, :, :3]
+    if bg is None:
+        edge = np.concatenate([a3[0], a3[-1], a3[:, 0], a3[:, -1]])
+        bg = np.median(edge, axis=0)
+    return np.abs(a3 - np.asarray(bg, dtype=float)[:3]).max(axis=2) > tol
+
+
+def framed(arr, bg=None, tol=0.06, margin_px=2):
+    """主体外接框 + 是否触及画面边。touch 非空 = 疑似被裁边。"""
+    m = foreground_mask(arr, bg=bg, tol=tol)
+    if not m.any():
+        return {"empty": True, "touch": ["all"], "fill": 0.0}
+    ys, xs = np.where(m)
+    h, w = m.shape
+    x0, x1, y0, y1 = int(xs.min()), int(xs.max()), int(ys.min()), int(ys.max())
+    touch = []
+    if x0 <= margin_px: touch.append("left")
+    if x1 >= w - 1 - margin_px: touch.append("right")
+    if y0 <= margin_px: touch.append("top")
+    if y1 >= h - 1 - margin_px: touch.append("bottom")
+    return {"empty": False, "x0": x0, "x1": x1, "y0": y0, "y1": y1,
+            "w": w, "h": h, "touch": touch, "fill": float(m.mean()),
+            "cover_w": (x1 - x0 + 1) / w, "cover_h": (y1 - y0 + 1) / h}
+
+
+def assert_framed(arr, bg=None, tol=0.06, margin_px=2, min_fill=0.02):
+    """两件事一起守：不是空图、主体没被裁边。"""
+    f = framed(arr, bg=bg, tol=tol, margin_px=margin_px)
+    if f["empty"] or f["fill"] < min_fill:
+        raise AssertionError("疑似空图：前景覆盖 %.3f%% < %.1f%%" % (f["fill"] * 100, min_fill * 100))
+    if f["touch"]:
+        raise AssertionError(
+            "疑似裁边：主体触及 %s 边｜外接框 x %d..%d / %d, y %d..%d / %d"
+            % ("/".join(f["touch"]), f["x0"], f["x1"], f["w"], f["y0"], f["y1"], f["h"]))
+    return f
+
+
+def blank_cover(arr):
+    """自适应「有没有东西」：透明图看 alpha 覆盖，实底图看与背景差。"""
+    a = np.asarray(arr, dtype=float)
+    if a.ndim != 3 or a.shape[2] < 4:
+        return coverage(a)
+    alpha = a[:, :, 3]
+    if (alpha > 0.01).mean() < 0.985:
+        return float((alpha > 0.05).mean())
+    return coverage(a)
+
+
+def assert_not_blank(arr, bg=None, min_cover=0.02, tol=0.06):
+    """出图必须不是空的（docs/1164：相机对空出图，账上正常图是纯背景）。"""
+    c = coverage(arr, bg, tol=tol)
+    if c < min_cover:
+        raise AssertionError(f"疑似空图：前景覆盖 {c:.3%} < {min_cover:.1%}")
+    return c
+
+
+def assert_sequence_samples(paths, min_cover=0.005, reader=None):
+    """序列抽帧守门：只判「有没有东西」，不判构图（绕圈/摆姿贴边是合法的）。"""
+    if not paths:
+        raise AssertionError("序列抽帧为空")
+    rd = reader or read_png
+    covers = []
+    for p in paths:
+        c = blank_cover(rd(p))
+        covers.append((p, c))
+        if c < min_cover:
+            raise AssertionError("序列帧疑似空白：%s 覆盖 %.3f%% < %.2f%%"
+                                 % (p, c * 100, min_cover * 100))
+    return covers
+
+
+def read_png(path):
+    """PNG → float32 HxWx4（自上而下）。走 _pixels，不再复制第二份读取实现。"""
+    return _pixels(path)
+
+
+def bake_world(obj):
+    """把对象变换烘进网格（顶点变世界坐标），并重置对象矩阵。返回 obj。"""
+    obj.data.transform(obj.matrix_world)
+    obj.data.update()
+    obj.matrix_world.identity()
+    return obj
+
+
+def world_bounds(obj):
+    """世界空间 (min, max)：不信 me.vertices 的局部坐标（两次踩坑的共同根因）。"""
+    co = np.array([v.co[:] for v in obj.data.vertices], dtype=float)
+    if not co.size:
+        raise ValueError("对象没有顶点")
+    return co.min(0).tolist(), co.max(0).tolist()
+
+
+def height_axis(lo, hi):
+    """站立体取最长轴（身高）；返回 0/1/2。"""
+    ext = (np.array(hi) - np.array(lo))
+    return int(np.argmax(ext))
+
+
+def ortho_scale(lo, hi, margin=1.06, aspect=None, axis=2):
+    """正交取景的**竖向跨度**，公式唯一来自 frame_span（坑 7）。
+
+    axis：高度轴，默认 2。横躺资产请显式传 axis=0/1，否则拿长度当身高。
+    """
+    h = hi[axis] - lo[axis]
+    others = [i for i in range(3) if i != axis]
+    w = max(hi[others[0]] - lo[others[0]], hi[others[1]] - lo[others[1]])
+    return float(frame_span(w, h, 1.0 if not aspect else float(aspect), mult=float(margin)))
+
+
+def center_of(lo, hi, at=None):
+    """包围盒中心；at 可指定某轴取固定高度（如头部特写传 z=0.86）。"""
+    c = [(lo[i] + hi[i]) / 2.0 for i in range(3)]
+    if at:
+        for i, v in at.items():
+            c[int(i)] = float(v)
+    return c
+
+
+def look_at(loc, target, up=(0, 0, 1)):
+    """相机在 loc 看向 target 的欧拉角（度）。Blender 相机朝 -Z、up +Y。纯数学可单测。"""
+    L = np.array(loc, float)
+    T = np.array(target, float)
+    d = T - L
+    n = np.linalg.norm(d)
+    if n < 1e-9:
+        raise ValueError("相机与目标重合")
+    z = -d / n
+    u = np.array(up, float)
+    x = np.cross(u, z)
+    if np.linalg.norm(x) < 1e-8:
+        u = np.array([0, 1, 0.0])
+        x = np.cross(u, z)
+    x = x / np.linalg.norm(x)
+    y = np.cross(z, x)
+    R = np.stack([x, y, z], axis=1)
+    sy = np.hypot(R[0, 0], R[1, 0])
+    rx = np.arctan2(R[2, 1], R[2, 2])
+    ry = np.arctan2(-R[2, 0], sy if sy > 1e-12 else 1e-12)
+    rz = np.arctan2(R[1, 0], R[0, 0])
+    return (float(np.degrees(rx)), float(np.degrees(ry)), float(np.degrees(rz)))
+
+
+def views(lo, hi, radius=None, at=None):
+    """五向取景表：front / back / left / right / q34（+深度侧为 front）。"""
+    h = height_axis(lo, hi)
+    depth = [i for i in range(3) if i != h][0]
+    width = [i for i in range(3) if i not in (h, depth)][0]
+    c = center_of(lo, hi, at)
+    span = max(hi[i] - lo[i] for i in range(3))
+    R = float(radius or span * 2.0)
+    out = []
+    for name, sign_d, sign_w in (("front", 1, 0), ("back", -1, 0),
+                                 ("left", 0, -1), ("right", 0, 1),
+                                 ("q34", 0.72, 0.72)):
+        loc = list(c)
+        loc[depth] += R * sign_d
+        loc[width] += R * sign_w
+        out.append((name, loc, c))
+    return out
+
+
+def ortho_setup(scene, lo, hi, name="C", margin=1.06, at=None):
+    """正交相机：创建复用 render_common.create_ortho_cam（唯一实现），这里只补 ortho_scale。"""
+    from render_common import create_ortho_cam
+    obj = bpy.data.objects.get(name)
+    if obj is not None and obj.type == "CAMERA":
+        cam_data = obj.data
+        scene.camera = obj
+    else:
+        obj, cam_data = create_ortho_cam(scene, name)
+    cam_data.type = "ORTHO"
+    asp = float(scene.render.resolution_x) / float(scene.render.resolution_y or 1)
+    cam_data.ortho_scale = ortho_scale(lo, hi, margin, aspect=asp)
+    return obj
+
+
+def shot(scene, cam_obj, lo, hi, kind, filepath, radius=None, at=None):
+    """按五向表取一向出图。出图复用 render()（唯一路径），这里不自调 render.render。"""
+    table = {n: (loc, c) for n, loc, c in views(lo, hi, radius, at)}
+    if kind not in table:
+        raise KeyError(f"未知视角 {kind}，可选 {list(table)}")
+    loc, c = table[kind]
+    cam_obj.location = loc
+    cam_obj.rotation_euler = [float(np.radians(a)) for a in look_at(loc, c)]
+    return render(scene, filepath, guard=False)
