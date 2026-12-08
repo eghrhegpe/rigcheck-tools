@@ -74,7 +74,8 @@
    "height_m": 1.55,
    "worst": [],
    "bone_axis_outside": [],
-   "roll_flags": []
+   "roll_flags": [],
+   "blend": "fixture.blend"
   },
   "anim_probe": {
    "armature": "Armature",

@@ -93,7 +93,8 @@
     }
    ],
    "bone_axis_outside": [],
-   "roll_flags": []
+   "roll_flags": [],
+   "blend": "fixture.blend"
   },
   "deform_pose": {
    "named_pose_runs": 1,
