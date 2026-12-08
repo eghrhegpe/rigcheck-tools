@@ -203,7 +203,7 @@ def draw_info(d, info, box, fonts):
         d.text((x, y), fit_text(d, line, f_x, inner), fill=SUB, font=f_x)
         y += 18
     y += 4
-    d.text((x, y), "GUIDE 线 = 正交顶/底 + 中轴；曲线 = 每行前景宽度", fill=SUB, font=f_x)
+    d.text((x, y), "GUIDE 线 = 顶/底 + 25/50/75% + 中轴；曲线 = 每行前景宽度", fill=SUB, font=f_x)
 
 
 def draw_guides(d, pos, n_rows, n_cols, tile_w, tile_h, info):
@@ -218,6 +218,11 @@ def draw_guides(d, pos, n_rows, n_cols, tile_w, tile_h, info):
             for yy in (top, bot):
                 dashed(d, [x + 2, y + yy, x + tile_w - 3, y + yy],
                        fill=(118, 186, 214), dash=8, gap=6)
+            # 体高 25/50/75% 等比线：只画在身体区间内，不拿画布中线冒充。
+            for frac in (0.25, 0.50, 0.75):
+                yy = top + int((bot - top) * frac)
+                dashed(d, [x + 2, y + yy, x + tile_w - 3, y + yy],
+                       fill=(174, 202, 220), dash=5, gap=6)
             dashed(d, [x + tile_w // 2, y + 2, x + tile_w // 2, y + tile_h - 3],
                    fill=(190, 205, 218), dash=4, gap=7)
 
