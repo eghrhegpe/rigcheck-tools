@@ -402,7 +402,52 @@ def stitch_plans(plans, allow=None, max_inf=4, quant=1e-5) -> int:
     return touched
 
 
-def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False) -> dict:
+def _lbs_points(arm, ob, plan, pose_bone, deg):
+    """不写权重，直接按 LBS 预算摆姿后的顶点位置（窄/宽白名单的 A/B 试算用）。"""
+    import numpy as np
+    from pose_util import mute, set_world, unmute_all
+    pb = arm.pose.bones[pose_bone]
+    unmute_all(); mute(pb); set_world(pb, "x", deg)
+    bpy.context.view_layer.update()
+    M = {}
+    for n in {n for lst in plan for n, _ in lst}:
+        if n in arm.pose.bones:
+            M[n] = np.array(arm.pose.bones[n].matrix @
+                            arm.data.bones[n].matrix_local.inverted(), dtype=float)
+    P = np.array([(ob.matrix_world @ v.co)[:] for v in ob.data.vertices], dtype=float)
+    out = np.zeros_like(P)
+    for vi, lst in enumerate(plan):
+        acc = 0.0
+        for n, w in lst:
+            if n in M:
+                m = M[n]
+                out[vi] += w * (P[vi] @ m[:3, :3].T + m[:3, 3])
+        acc += 1
+    unmute_all()
+    return out
+
+
+def _plan_score(arm, ob, plan, rest, edges, bone, deg=70.0):
+    """一根骨 ±deg 的 p99.9 + 尖刺占比，作为「这一档白名单好不好」的排序键。"""
+    import numpy as np
+    best = None
+    for d in (deg, -deg):
+        try:
+            P = _lbs_points(arm, ob, plan, bone, d)
+        except Exception:
+            return 9.9, 1.0
+        l0 = np.linalg.norm(rest[edges[:, 0]] - rest[edges[:, 1]], axis=1)
+        l1 = np.linalg.norm(P[edges[:, 0]] - P[edges[:, 1]], axis=1)
+        ok = l0 >= 0.002
+        r = l1[ok] / l0[ok]
+        rate = float(((r > 2.5) & ((l1[ok] - l0[ok]) > 0.010)).mean())
+        v = float(np.quantile(r, 0.999)) + 3.0 * rate
+        best = v if best is None else max(best, v)
+    return best, rate
+
+
+def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
+            roles=False, autobreadth=False) -> dict:
     """把所有网格的权重**清空重建**，落盘。
 
     `stitch` 默认 **关**：card1 H3.5 实测「同位置跨件取平均」反而更坏（1.09× → 122×）——
@@ -423,8 +468,27 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False) ->
             "no_zone": [], "max_inf": 0, "stitched": 0}
     sums_all = []
     plans = []
+    feats = None
+    if roles:
+        # 角色驱动（ADR §十八）：白名单不再按件名查表，而是「几何+权重特征 → 角色 → 骨族表达式」
+        import part_features as pf
+        import part_roles as pr
+        allz = [(m.matrix_world @ v.co).z for m in meshes for v in m.data.vertices]
+        H = (max(allz) - min(allz)) if allz else 1.0
+        feats = {}
+        for m in meshes:
+            f = pf.features_for(m, H, bones)
+            if f:
+                feats[m.name] = pr.propose(f)
+        stat["roles"] = {n: p["role"] for n, p in feats.items()}
+        stat["role_conf"] = {c: sum(1 for p in feats.values() if p["conf"] == c)
+                            for c in ("high", "mid", "low")}
     for o in meshes:
-        wl = zone_bones(o.name, bones)
+        if feats is not None:
+            p = feats.get(o.name) or {}
+            wl = pr.zone_for(p.get("role", "unknown"), p.get("side", "L"), bones) if p else None
+        else:
+            wl = zone_bones(o.name, bones)
         if wl is None:
             wl = set(bones)
             stat["no_zone"].append(o.name)
@@ -439,6 +503,21 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False) ->
             stat["rigid"] += 1
         else:
             plan = plan_part(pts, wl, seg, k=k, power=power)
+            if autobreadth and feats is not None and (feats.get(o.name) or {}).get("role") in pr.CLOTH_ROLES:
+                wl2 = pr.mirrored(wl, bones)
+                if wl2 != wl:
+                    plan2 = plan_part(pts, wl2, seg, k=k, power=power)
+                    edges = np.array([[e.vertices[0], e.vertices[1]] for e in o.data.edges])
+                    probe = min(((n, _pdist(pts.mean(axis=0), *seg[n])) for n in wl if n in seg),
+                                key=lambda t: t[1], default=(None, 0.0))[0]
+                    if probe:
+                        s1, _ = _plan_score(arm, o, plan, pts, edges, probe)
+                        s2, _ = _plan_score(arm, o, plan2, pts, edges, probe)
+                        pick = "broad" if s2 < s1 - 0.02 else "narrow"
+                        if pick == "broad":
+                            plan, wl = plan2, wl2
+                        stat.setdefault("autobreadth", []).append(
+                            (o.name, round(s1, 2), round(s2, 2), pick))
         plans.append((o, plan, wl))
     if stitch:
         stat["stitched"] = stitch_plans([(o, plan) for o, plan, _w in plans],
@@ -470,6 +549,8 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False) ->
           f"zero={stat['zero']} min_sum={stat['min_sum']:.3f} "
           f"lt0.90={stats['lt_090']}% max_inf={stat['max_inf']} seam={stat['stitched']} "
           f"no_zone={stat['no_zone']}")
+    for row in stat.get("autobreadth", []):
+        print(f"AUTOBREADTH {row[0]} narrow={row[1]} broad={row[2]} → {row[3]}")
     bpy.ops.wm.save_as_mainfile(filepath=str(out_path))
     print(f"→ {out_path}")
     return stat
@@ -841,7 +922,9 @@ def main(argv=None) -> int:
             return 2
         st = rebuild(arm, meshes, out, k=int(o.get("k", 4)),
                      power=float(o.get("power", 4.0)),
-                     stitch=bool(o.get("stitch")))
+                     stitch=bool(o.get("stitch")),
+                     roles=bool(o.get("roles")),
+                     autobreadth=bool(o.get("autobreadth")))
         if o.get("json"):
             import json as _json
             from pathlib import Path as _P
