@@ -8,6 +8,7 @@
 状态一多（十几根骨 × 四视角），看的人不知道哪格是「左臂上抬 90°」还是「左臂后摆 60°」，
 只能回去翻命令——这正是「抽象表达不出来」的那部分信息被丢掉了。
 
+视图顺序：单状态四视图由 `diagnostic_order()` 统一排成 left/right、front/back；
 本工具只做一件事：**每格带标题**（状态名/视角/读数），并在表头放判词。
 输入 `index.json`（由 `bind_views.py` 产出）：
 
@@ -69,6 +70,21 @@ def fit_text(draw, text, font, max_w):
         else:
             hi = mid - 1
     return text[:lo] + ell
+
+
+VIEW_PAIRS = ("left", "right", "front", "back")
+
+
+def diagnostic_order(views):
+    """单状态四视图证据表的格子顺序：left/right 同排，front/back 同排。
+
+    2×2 按 canonical 顺序直切会把 left/right 放到对角，C3 镜像对没法一眼对照；
+    这里只决定格子里放谁，不改 2×2 尺寸。非四视图原样返回。
+    """
+    vs = list(views)
+    if len(vs) == 4 and all(v in vs for v in VIEW_PAIRS):
+        return list(VIEW_PAIRS)
+    return vs
 
 
 def layout(n_rows, n_cols, tile_w, tile_h, cap_h, pad, header_h):
