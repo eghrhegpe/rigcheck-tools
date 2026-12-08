@@ -2,7 +2,7 @@
 import json
 import numpy as np
 from sheet import diagnostic_order
-from vrt_report import longest_run, measure, make_contact_sheet, make_palette_panel
+from vrt_report import longest_run, measure, make_contact_sheet, make_palette_panel, make_family_sheet
 from pathlib import Path
 import paths
 
@@ -45,6 +45,19 @@ def test_three_view_uses_three_by_one():
         assert Image.open(p).size == (2170, 698)
 
 
+def test_family_sheet_one_row_per_variant():
+    import tempfile
+    from PIL import Image
+    shots = paths.fixture_root("bound_c1_1px").parent
+    members = sorted(shots.glob("bound_c1_*"))
+    with tempfile.TemporaryDirectory() as td:
+        p = make_family_sheet("bound_c1", members, Path(td))
+        assert Image.open(p).size == (1570, 1322)
+        idx = json.loads((Path(td) / "contact_index.json").read_text())
+        assert len(idx["rows"]) == 3
+        assert [v["name"] for v in idx["info"]["variants"]] == [m.name for m in members]
+
+
 def test_contact_and_palette_panels():
     import tempfile
     shots = paths.fixture_root("pose_std_left1024")
@@ -59,8 +72,9 @@ if __name__ == "__main__":
     test_contact_order_pairs_mirror()
     test_three_view_uses_three_by_one()
     test_contact_and_palette_panels()
+    test_family_sheet_one_row_per_variant()
     test_run_zero_when_isolated_spikes()
     test_run_counts_contiguous_block()
     test_run_ignores_below_floor()
     test_self_compare_is_pass_and_zero()
-    print("test_vrt_report 7/7 ok")
+    print("test_vrt_report 8/8 ok")

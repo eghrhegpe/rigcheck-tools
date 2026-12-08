@@ -263,6 +263,19 @@ def draw_info(d, info, box, fonts):
         y += 15 if compact else 18
     y += 4
     d.text((x, y), "GUIDE 线 = 顶/底 + 25/50/75% + 中轴；曲线 = 每行前景宽度", fill=SUB, font=f_x)
+    variants = info.get("variants") or []
+    if variants:
+        y += 18
+        d.line([x, y, x + inner, y], fill=INFO_LINE)
+        y += 10
+        d.text((x, y), f"VARIANTS ({len(variants)})", fill=INFO_TITLE, font=f_cap)
+        y += 22
+        for v in variants:
+            lv = str(v.get("verdict") or v.get("level") or "")
+            col = FAILC if lv.upper().startswith("FAIL") else (176, 120, 30) if lv == "WARN" else SUB
+            txt = f"{v.get('name', '?')} · {lv or '?'}"
+            d.text((x, y), fit_text(d, txt, f_x, inner), fill=col, font=f_x)
+            y += 17
 
 
 def draw_guides(d, pos, n_rows, n_cols, tile_w, tile_h, info):

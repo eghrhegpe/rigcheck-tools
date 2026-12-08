@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import tempfile
 from pathlib import Path
 import paths
 
@@ -93,8 +94,10 @@ def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evide
     def _cv(cid):
         return next((c.get("values") or {} for c in checks or [] if c.get("id") == cid), {})
 
-    top = int(np.median([stats[v]["bbox"][1] for v in views]))
-    bot = int(np.median([stats[v]["bbox"][3] for v in views]))
+    tops = [stats[v]["bbox"][1] for v in views if np.isfinite(stats[v]["bbox"][1])]
+    bots = [stats[v]["bbox"][3] for v in views if np.isfinite(stats[v]["bbox"][3])]
+    top = int(np.median(tops)) if tops else 0
+    bot = int(np.median(bots)) if bots else 0
     c1v, c3v, c4v, c6v = _cv("C1"), _cv("C3"), _cv("C4"), _cv("C6")
     info = {
         "view_order": list(views),
@@ -148,6 +151,48 @@ def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evide
     CS.main(["--index", str(idx), "--out", str(panel), "--cols", str(cols),
              "--tile-w", "560" if cols == 3 else "520",
              "--title", title, "--max-rows", "2", "--info-w", "430"])
+    return panel
+
+
+def make_family_sheet(family: str, members: list, out: Path) -> Path:
+    """同源变体族表：一行一个变体，三列视图，右栏列全量成员/verdict。"""
+    import sheet as CS
+    members = [Path(m) for m in members]
+    rep_dir = members[0]
+    rep_checks = []
+    if (rep_dir / "selfcheck.json").exists():
+        rep_checks = json.loads((rep_dir / "selfcheck.json").read_text()).get("checks") or []
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        make_contact_sheet(rep_dir, tmp, rep_checks, title=family)
+        info = json.loads((tmp / "contact_index.json").read_text())["info"]
+    rows, variants = [], []
+    for d in members:
+        sc = json.loads((d / "selfcheck.json").read_text()) if (d / "selfcheck.json").exists() else {}
+        verdict = sc.get("verdict") or "?"
+        paths, _, _ = V.resolve_views(d)
+        row = {"state": d.name, "read": verdict, "tiles": {}, "labels": {}}
+        for j, v in enumerate(("front", "right", "back")):
+            if v in paths:
+                row["tiles"][f"c{j}"] = str(paths[v])
+                row["labels"][f"c{j}"] = f"{d.name} · {v}｜{verdict}"
+        rows.append(row)
+        variants.append({"name": d.name, "verdict": verdict})
+    info["family"] = family
+    info["subtitle"] = f"{family} · {len(members)} variants · 3 views"
+    info["verdict"] = ("FAIL" if any(v["verdict"] == "FAIL" for v in variants) else
+                       "WARN" if any(v["verdict"] == "WARN" for v in variants) else "PASS")
+    info["variants"] = variants
+    out.mkdir(parents=True, exist_ok=True)
+    idx = out / "contact_index.json"
+    idx.write_text(json.dumps({"title": f"family {family}", "verdict": info["verdict"],
+                               "columns": ["c0", "c1", "c2"], "rows": rows, "info": info},
+                              ensure_ascii=False, indent=2))
+    (out / "family.json").write_text(json.dumps({"family": family, "members": variants},
+                                                ensure_ascii=False, indent=2))
+    panel = out / "contact_sheet.png"
+    CS.main(["--index", str(idx), "--out", str(panel), "--cols", "3", "--tile-w", "360",
+             "--title", f"family {family}", "--max-rows", "0", "--info-w", "430"])
     return panel
 
 
