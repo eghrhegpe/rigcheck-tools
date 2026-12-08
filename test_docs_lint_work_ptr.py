@@ -63,6 +63,20 @@ class WorkPointerTest(unittest.TestCase):
         text = "读数 `_rigcheck/.work/t/ok.json`\n"
         self.assertEqual([], L.work_pointers_dead(self.root, text))
 
+    def test_bare_dot_work_resolves_repo_root(self):
+        """裸 `.work/…` 指仓库根的按资产干活目录（只查 _rigcheck 会误杀活件）。"""
+        (self.root / ".work" / "unicorn_bind_4k").mkdir(parents=True)
+        (self.root / ".work" / "unicorn_bind_4k" / "parts.json").write_text("{}", encoding="utf-8")
+        text = "`parts.json`：`.work/unicorn_bind_4k/parts.json`，含 hair_ids\n"
+        self.assertEqual([], L.work_pointers_dead(self.root, text))
+
+    def test_bare_dot_work_falls_back_to_tool_scratch(self):
+        """裸写在工具仓 scratch 里的 `.work/…` 也认（两个根任一在盘即活）。"""
+        (self.root / "_rigcheck" / ".work" / "t").mkdir(parents=True)
+        (self.root / "_rigcheck" / ".work" / "t" / "s.json").write_text("{}", encoding="utf-8")
+        text = "读数 `.work/t/s.json`\n"
+        self.assertEqual([], L.work_pointers_dead(self.root, text))
+
     def test_glob_hit_is_alive(self):
         d = self.root / "_rigcheck" / ".work" / "shots" / "fit"
         d.mkdir(parents=True)

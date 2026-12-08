@@ -102,7 +102,6 @@ def analyze(objs):
     return {"objects": len(objs), "faces": tot, "shells": len(shells),
             "max_shell": {"obj": maxsh["obj"], "faces": maxsh["faces"],
                           "share": round(maxsh["faces"] / tot, 3)},
-            "tops": [],
             "tiny": {"count": len(tiny), "faces": sum(s["faces"] for s in tiny)},
             "inner": {"count": len(inner), "deep": sum(1 for s in inner if s["deep"]),
                       "top": sorted(inner, key=lambda s: -s["faces"])[:4]},

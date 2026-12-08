@@ -649,6 +649,11 @@ def work_pointers_dead(root: Path, text: str) -> list[tuple[str, int]]:
       · 含 `{...}` 的花括号列表是「一次跑多组」的记号，不是路径；
       · 含 `*` 的按 glob 判——有任一名命中即算在盘（`shots/fit/*_armfit_front.png`）；
       · 该行已自陈「已转述/不保留」→ 读者看得见原因，不上闸。
+
+    `.work` 有两个根（2026-12-08 实测纠正）：文档裸写的 `.work/…` 是**仓库根**下
+    按资产开的干活目录（`.work/unicorn_bind_4k_2026-12-07/parts.json` 就在那儿），
+    工具自己的 scratch 才是 `_rigcheck/.work/…`（`docs/1125` 就是这么区分写的）。
+    只查 `_rigcheck/.work` 会把 3 条活件判死，所以两边都查，任一在盘即算活。
     """
     root = Path(root).resolve()
     base = root / "_rigcheck"
@@ -660,11 +665,15 @@ def work_pointers_dead(root: Path, text: str) -> list[tuple[str, int]]:
                 continue
             if any(k in line for k in RE_SELF_DECLARED):
                 continue
-            rel = tok[len("_rigcheck/"):] if tok.startswith("_rigcheck/") else tok
-            if "*" in rel:
-                if any(base.glob(rel)):
+            if tok.startswith("_rigcheck/"):
+                cands = [base / tok[len("_rigcheck/"):]]
+            else:
+                # 裸 `.work/…` 先认仓库根（文档的实际写法），再退回工具仓 scratch
+                cands = [root / tok, base / tok]
+            if "*" in tok:
+                if any(any(c.parent.glob(c.name)) for c in cands):
                     continue
-            elif (base / rel).exists():
+            elif any(c.exists() for c in cands):
                 continue
             out.append((tok, i))
     return out
