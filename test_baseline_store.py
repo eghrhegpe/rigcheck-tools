@@ -37,6 +37,7 @@ def test_record_and_get():
         doc = B.load_store(store)
         ent = B.get_entry(doc, "pose_std_base", "front", "envX")
         assert ent and ent["approved_by"] == "user" and ent["height"] == 1024
+        assert ent["approval_note"] == "initial"
         masks, _, _ = V.resolve_views(shots)
         m = B.compare_entry(ent, V.load_mask(masks["front"]))
 
