@@ -1,5 +1,8 @@
 # -*- coding: utf-8 -*-
-from view_contract import normalize_view, normalize_views, order, require_pair
+from pathlib import Path
+import shotlib
+import view_selfcheck
+from view_contract import normalize_view, normalize_views, order, require_pair, DEFAULT_VIEWS
 
 
 def test_aliases():
@@ -27,6 +30,16 @@ def test_pair_from_legacy():
     assert require_pair(["side", "side_left"]) == []
 
 
+def test_internal_defaults_have_no_side():
+    assert DEFAULT_VIEWS == ("front", "back", "right")
+    assert "side" not in shotlib._VIEW
+    assert "side" not in view_selfcheck._ORTHO
+    root = Path(__file__).parent
+    assert 'default="front,back,side"' not in (root / "view_compare.py").read_text()
+    assert 'default="front,back,side"' not in (root / "run.py").read_text()
+    assert '"side": (-90, 0)' not in (root / "bind_views.py").read_text()
+
+
 if __name__ == "__main__":
-    test_aliases(); test_collision(); test_order(); test_pair_from_legacy()
-    print("test_view_contract 4/4 ok")
+    test_aliases(); test_collision(); test_order(); test_pair_from_legacy(); test_internal_defaults_have_no_side()
+    print("test_view_contract 5/5 ok")

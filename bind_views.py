@@ -2,7 +2,7 @@
 """bind_views.py — 一条命令出「一堆图 + 一张带标题的对照表」（视觉联审用）
 
     blender -b asset.blend -P bind_views.py -- --outdir shots/ [--preset arms|probe|parts|tpose]
-        [--bones DEF-upper_arm.R,DEF-forearm.R] [--views front,side,back,q34] [--isolate 件名前缀] [--isolate-bone 骨名,骨名] [--margin 1.6] [--res 420x600] [--heat] [--heat-thresh 5]
+        [--bones DEF-upper_arm.R,DEF-forearm.R] [--views front,right,back,q34] [--isolate 件名前缀] [--isolate-bone 骨名,骨名] [--margin 1.6] [--res 420x600] [--heat] [--heat-thresh 5]
         [--states "rest;DEF-upper_arm.L:x:90;..."] [--no-sheet] [--cols 4]
 
 为什么要有（2026-12-07）：当天四次「数字说没事、其实是死的」，全靠人肉一张张渲才看出来。
@@ -44,6 +44,7 @@ import palette_util as pu  # noqa: E402
 import pose_util  # noqa: E402
 import render_common  # noqa: E402  出图守门单源（docs/1164）
 import shotlib as S  # noqa: E402  （相机/采样唯一实现）
+import view_contract as VC  # noqa: E402  视图命名唯一契约
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
 
 VIEWS_REV = 2  # 12-07: 基线改为文件保存姿态（原为清 basis，Tripo 件会拧碎）
@@ -55,8 +56,8 @@ ARM_STATES = [("L_up90", "DEF-upper_arm.L", 90, 0), ("L_dn90", "DEF-upper_arm.L"
               ("R_up90", "DEF-upper_arm.R", 90, 0), ("R_dn90", "DEF-upper_arm.R", -90, 0),
               ("LR_up90", "DEF-upper_arm.L+DEF-upper_arm.R", 90, 0)]
 VIEW_ANGLES = {"front": (0, 0), "back": (180, 0), "left": (90, 0),
-               "right": (-90, 0), "side": (-90, 0),     # side = pose_shot 的老口径（从 −X 看）
-               "q34": (35, 8)}   # 偏航°, 俯仰°（0,0 = 从 +Y 看正面）
+               "right": (-90, 0), "q34": (35, 8)}   # 偏航°, 俯仰°（0,0 = 从 +Y 看正面）
+# 老 side 只在输入边界经 view_contract.normalize_view() 归一为 right，内部表不再保留。
 
 
 def preset_states(preset):
@@ -291,8 +292,8 @@ def _tpose(o, outdir, arm, meshes, rw, rh):
     """真 T 姿出图（原 papers/tpose_shot.py 的唯一实现）：清 basis→全静音→臂链逐根世界对齐→
     Workbench 单色灰→front/side 两视。输出名保持 tpose_<view>.png，像素与原脚本一致。"""
     from mathutils import Vector
-    views = [v.strip() for v in str(o.get("views", "front,side")).split(",") if v.strip()]
-    views = [v for v in views if v in VIEW_ANGLES] or ["front", "side"]
+    views = [VC.normalize_view(v.strip()) for v in str(o.get("views", "front,right")).split(",") if v.strip()]
+    views = [v for v in views if v in VIEW_ANGLES] or ["front", "right"]
     S.clear_basis(arm)
     if o.get("nomute", "0") != "1":
         S.mute_all(arm)
@@ -345,8 +346,8 @@ def main(argv=None) -> int:
         return 2
     tag = o.get("tag", "views")
     preset = str(o.get("preset", "arms"))
-    views = [v.strip() for v in str(o.get("views", "front,side,back")).split(",") if v.strip()]
-    views = [v for v in views if v in VIEW_ANGLES] or ["front", "side", "back"]
+    views = [VC.normalize_view(v.strip()) for v in str(o.get("views", "front,right,back")).split(",") if v.strip()]
+    views = [v for v in views if v in VIEW_ANGLES] or ["front", "right", "back"]
     # tpose 并入前（papers/tpose_shot.py）默认 720x900；不给 --res 时保持旧默认，
     # 否则 postbind_suite 的 T 姿图会静默换尺寸，两轮对比直接 INVALID。
     default_res = "720x900" if str(o.get("preset", "arms")) == "tpose" else "420x600"

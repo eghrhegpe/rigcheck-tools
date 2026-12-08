@@ -1343,7 +1343,7 @@ def _cel_artifacts(outdir: Path, stem: str, size: int):
     """
     import glb_uv_peek
     bad = []
-    for tag in ("front", "side", "back"):
+    for tag in ("front", "right", "back"):
         f = outdir / f"{stem}_{tag}.png"
         if not f.exists() or f.stat().st_size <= 0:
             bad.append(f"{tag} 缺失/空")
@@ -4640,7 +4640,7 @@ def main(argv=None) -> int:
     vc.add_argument("--ref-auto", action="store_true", help="按资产槽位自动选参考：三视图输入源 → 整件三视图 → 权威源立绘")
     vc.add_argument("--ref-back", default="")
     vc.add_argument("--outdir", required=True)
-    vc.add_argument("--views", default="front,back,side")
+    vc.add_argument("--views", default="front,back,right", help="side 会归一为 right")
     vc.add_argument("--mode", default="tex", choices=["tex", "gray"])
     vc.add_argument("--size", type=int, default=1024, help="单格边长；12-07 统一长边 1024")
     vc.add_argument("--front-axis", default="")

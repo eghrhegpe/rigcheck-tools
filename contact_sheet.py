@@ -11,10 +11,10 @@
 本工具只做一件事：**每格带标题**（状态名/视角/读数），并在表头放判词。
 输入 `index.json`（由 `bind_views.py` 产出）：
 
-    {"title": "...", "verdict": "...", "columns": ["front", "side", ...],
+    {"title": "...", "verdict": "...", "columns": ["front", "right", ...],
      "rows": [{"state": "L_up90", "bone": "DEF-upper_arm.L", "deg": 90,
                "read": "max 26.7mm / 4596v",
-               "tiles": {"front": "…/x_front.png", "side": "…"}}]}
+               "tiles": {"front": "…/x_front.png", "right": "…"}}]}
 
 只读 PNG，不改渲染结果；缺图的那格画成灰底 + `MISSING`，绝不悄悄跳过（少一格会被看成没缺陷）。
 """

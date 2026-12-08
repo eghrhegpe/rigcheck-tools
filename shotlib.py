@@ -201,8 +201,7 @@ def ortho(scene, name="shotcam", dist=4.0):
 
 
 _VIEW = {"front": (0, 4, 0), "back": (0, -4, 0),
-         "right": (4, 0, 0), "left": (-4, 0, 0),
-         "side": (4, 0, 0), "side_left": (-4, 0, 0)}
+         "right": (4, 0, 0), "left": (-4, 0, 0)}
 
 
 def frame_span(dx, dz, aspect, mult=1.35, mode="auto"):

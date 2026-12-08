@@ -5,6 +5,8 @@
 外部旧名一律经 normalize_view() 清洗；禁止各工具自己维护 _ALIAS。
 """
 CANONICAL = ("front", "left", "right", "back", "q34")
+# 旧三视图默认只保留 canonical 名；side 仅作为外部输入别名，不再出现在内部默认集合。
+DEFAULT_VIEWS = ("front", "back", "right")
 ALIASES = {
     "side": "right",
     "side_right": "right",

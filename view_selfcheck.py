@@ -44,6 +44,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 import pixlib as P
+import verdict_map as qa  # 六档 QA 结论（docs/1157，additive）
 from rigcheck_util import ensure_utf8_stdio
 
 # —— 阈值（2026-12-07 首版，按真图标定；改前先看 docs/1121 §三）——
@@ -68,7 +69,7 @@ SPECK_MAX_FRAC = 0.01
 C4_HAIR_ZONE = 0.25   # 远端块起点落在主体顶部 25% 内 → 发型/发饰，降 warn
 C4_HAIR_MAX_FRAC = 0.05 # C4：远端块 ≤ 主体 1% 才算「碎屑」；更大的报 warn（真分离件，如鞋/后摆）
 BODY_MIN_FRAC = 0.60  # C4：主体块 < 60% 前景 = 被拆开（断体/半身漏渲），硬判红        # 每通道 4bit → 16^3 桶
-_ORTHO = ("front", "back", "left", "right", "side")
+_ORTHO = ("front", "back", "left", "right")
 from view_contract import normalize_view as _normalize_view
 
 
@@ -687,10 +688,12 @@ def judge(paths: dict, bg_tol: int = 12, palette_min: float = PALETTE_WARN,
         masks[k] = load_mask(p, bg_tol)
         rgbs[k] = np.asarray(Image.open(p).convert("RGB"))
         if not masks[k].any():
-            return 2, {"ok": False, "verdict": "UNTESTED", "n_fail": 0, "n_untested": 1, "n_na": 0,
+            rep_err = {"ok": False, "verdict": "UNTESTED", "n_fail": 0, "n_untested": 1, "n_na": 0,
                        "checks": [{"id": "C0", "level": "untested",
                                    "msg": f"{k} 前景为空（背景判错？调 --bg-tol）"}],
                        "error": "empty_foreground", "ambiguous": amb or {}, "notes": notes or {}}
+            rep_err["qa_verdict"] = qa.from_view(rep_err)
+            return 2, rep_err
     rep = apply_ambiguity(check(masks, rgbs, palette_min=palette_min,
                                c6_de_warn=c6_de_warn, c6_de_fail=c6_de_fail,
                                c6_gate=c6_gate, baseline_edges=baseline_edges), amb or {}, notes)
@@ -698,6 +701,7 @@ def judge(paths: dict, bg_tol: int = 12, palette_min: float = PALETTE_WARN,
     rep["schema"] = SELFCHECK_SCHEMA
     rep["status"] = "incomplete" if rep["n_untested"] else "complete"
     rep["digest"] = digest_of(rep["checks"])
+    rep["qa_verdict"] = qa.from_view(rep)
     rc = 1 if rep["n_fail"] else (2 if rep["n_untested"] else 0)
     return rc, rep
 

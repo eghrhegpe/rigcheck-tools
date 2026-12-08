@@ -1,4 +1,4 @@
-"""shot_turnaround.py — 标准验收三视图（正交 front/side/back + 三联拼图）
+"""shot_turnaround.py — 标准验收四视图（正交 front/left/right/back + 三联拼图；left/right 成对供 C3）
 
     blender -b --python shot_turnaround.py -- (--glb x.glb | --obj y.obj | --blend z.blend) --outdir DIR [--size 1024]
 
@@ -264,7 +264,7 @@ def main():
     if grid_path:
         try:
             S.stamp(a.outdir, [grid_path], "shot_turnaround", 4,
-                    blend=(a.blend or None), cam=None, view="grid(front|side|back)",
+                    blend=(a.blend or None), cam=None, view="grid(front|right|back)",
                     pose="as-saved", res=(a.size, a.size), acceptance=(not a.cel),
                     extra={"grid": True, "mode": "cel" if a.cel else ("fast" if a.fast else "eevee")})
         except Exception as e:

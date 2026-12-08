@@ -3,7 +3,7 @@
     blender -b --factory-startup -P _rigcheck\\view_compare.py -- ^
         --models v1.obj v2.obj v3.obj v4.obj ^
         [--glob <通配>] [--ref-front views/front.png] [--ref-back views/back.png] ^
-        --outdir <资产>/.work/viewcompare [--views front,back,side,q34] ^
+        --outdir <资产>/.work/viewcompare [--views front,back,right,q34] ^
         [--mode tex|gray] [--size 800] [--layout rows]
 
 为什么存在（2026-12-03）：目视判定是「判据已清单化、执行完全自由化」的两截。
@@ -42,7 +42,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import facing as facing_mod          # noqa: E402  骨架正面轴判据
 import obj_facing                     # noqa: E402  无骨架白模几何朝向判据
 import render_common                  # noqa: E402  渲染口径单源（灰模/带材质/相机/像素）
-import shotlib as S                   # noqa: E402  出图清单（manifest：机位/来源）
+import shotlib as S                   # noqa: E402
+import view_contract as VC           # noqa: E402  视图命名唯一契约  出图清单（manifest：机位/来源）
 from rigcheck_util import argv_after_ddash, ensure_utf8_stdio, repo_rel  # noqa: E402
 import riglib                         # noqa: E402  import_model 唯一实现
 from riglib import static_bbox as mesh_bbox  # noqa: E402  rest 包围盒唯一实现
@@ -58,7 +59,7 @@ def parse_args():
     ap.add_argument("--ref-back", default="", help="背面参考图（置顶行）")
     ap.add_argument("--refs", nargs="*", default=[], help="按 --views 顺序逐视角参考图（推荐：三视图输入源）")
     ap.add_argument("--outdir", required=True, help="输出目录（绝对路径）")
-    ap.add_argument("--views", default="front,back,side", help="视角，逗号分隔")
+    ap.add_argument("--views", default=",".join(VC.DEFAULT_VIEWS), help="视角，逗号分隔；side 会归一为 right")
     ap.add_argument("--mode", default="tex", choices=["tex", "gray"],
                     help="tex=带材质 EEVEE；gray=白模单色 Workbench")
     ap.add_argument("--size", type=int, default=800, help="每视角渲染边长（px）")
@@ -167,7 +168,8 @@ def render_one_model(a, path, tag, gray):
     front_dir, side_dir, back_dir, fsrc = fd
     print(f"FACING {tag} {fsrc} front={front_dir} side={side_dir} back={back_dir}")
 
-    views = {"front": front_dir, "back": back_dir, "side": side_dir,
+    views = {"front": front_dir, "back": back_dir, "right": side_dir,
+             "left": (-side_dir[0], -side_dir[1], -side_dir[2]),
              "q34": (-0.75, -0.65, 0.10), "q34b": (0.75, -0.65, 0.10), "top": (0, 0.001, 1)}
     aspect = a.size / max(1, a.size)
 
@@ -180,7 +182,7 @@ def render_one_model(a, path, tag, gray):
     os.makedirs(a.outdir, exist_ok=True)
     outs = []
     for name in a.views.split(","):
-        name = name.strip()
+        name = VC.normalize_view(name.strip())
         if name not in views:
             continue
         forward = Vector(views[name]).normalized()
