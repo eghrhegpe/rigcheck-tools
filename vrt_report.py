@@ -22,6 +22,7 @@ import tempfile
 from datetime import datetime
 from pathlib import Path
 import paths
+from schema_constants import CONTACT_INDEX_SCHEMA, FAMILY_SCHEMA, VRT_INDEX_SCHEMA
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -147,7 +148,7 @@ def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evide
     idx = out / "contact_index.json"
     verdict = "FAIL" if any(c.get("level") == "fail" for c in checks or []) else (
         "WARN" if any(c.get("level") == "warn" for c in checks or []) else "PASS")
-    idx.write_text(json.dumps({"schema": "contact_index/v1",
+    idx.write_text(json.dumps({"schema": CONTACT_INDEX_SCHEMA,
                                "generated": datetime.now().isoformat(timespec="seconds"),
                                "asset": shots.name,
                                "title": title, "verdict": verdict,
@@ -192,7 +193,7 @@ def make_family_sheet(family: str, members: list, out: Path) -> Path:
                        "WARN" if any(v["verdict"] == "WARN" for v in variants) else "PASS")
     out.mkdir(parents=True, exist_ok=True)
     idx = out / "contact_index.json"
-    idx.write_text(json.dumps({"schema": "contact_index/v1",
+    idx.write_text(json.dumps({"schema": CONTACT_INDEX_SCHEMA,
                                "generated": datetime.now().isoformat(timespec="seconds"),
                                "asset": family,
                                "title": f"family {family}", "verdict": info["verdict"],
@@ -211,7 +212,7 @@ def make_family_sheet(family: str, members: list, out: Path) -> Path:
                              "total": len(rows), "members": variants[start:end],
                              "next": os.path.basename(str(pages[pi + 1])) if pi + 1 < page_count else ""}
         page_idx = out / f"contact_index_p{pi + 1}.json"
-        page_idx.write_text(json.dumps({"schema": "contact_index/v1",
+        page_idx.write_text(json.dumps({"schema": CONTACT_INDEX_SCHEMA,
                                         "generated": datetime.now().isoformat(timespec="seconds"),
                                         "asset": family,
                                         "title": f"family {family}", "verdict": info["verdict"],
@@ -221,7 +222,7 @@ def make_family_sheet(family: str, members: list, out: Path) -> Path:
                  "--tile-w", "360", "--title", f"family {family}",
                  "--max-rows", "0", "--info-w", "430"])
     (out / "family.json").write_text(json.dumps({
-        "schema": "family/v1", "generated": datetime.now().isoformat(timespec="seconds"),
+        "schema": FAMILY_SCHEMA, "generated": datetime.now().isoformat(timespec="seconds"),
         "family": family, "view_order": ["front", "right", "back"],
         "members": variants, "pages": [str(p) for p in pages]},
         ensure_ascii=False, indent=2))
@@ -279,7 +280,7 @@ def _write_vrt_index(out: Path, asset: str | None = None) -> Path:
                          "title": e.get("title"), "boxes": e.get("boxes"),
                          "current": e.get("current"), "evidence_json": str(ep)})
     ordered = [e["view"] for e in entries]
-    doc = {"schema": 1, "asset": asset, "generated": datetime.now().isoformat(timespec="seconds"),
+    doc = {"schema": VRT_INDEX_SCHEMA, "asset": asset, "generated": datetime.now().isoformat(timespec="seconds"),
            "views": ordered, "view_order": ordered, "entries": entries,
            "evidence": evidence}
     ip = out / "vrt_index.json"

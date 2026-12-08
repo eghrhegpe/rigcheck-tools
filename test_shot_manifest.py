@@ -38,18 +38,33 @@ def test_view_evidence_carries_checks_and_vrt():
         (d / "vrt").mkdir()
         (d / "vrt" / "vrt_index.json").write_text(json.dumps({
             "entries": [{"view": "front", "verdict": "FAIL", "metrics": "m.json"}]}), encoding="utf-8")
-        sc = {"verdict": "PASS", "checks": [{"id": "C0", "level": "pass"}],
+        sc = {"verdict": "PASS", "checks": [
+            {"id": "C0", "level": "pass"},
+            {"id": "C2", "level": "warn", "cause": "edge_dev",
+             "values": {"edge_verdict": "FAIL", "edge_reason": "shift"}}],
               "views": {"front": {"size": [8, 8], "bbox": [0, 0, 8, 8],
                                   "fg_px": 32, "fg_frac": 0.5, "ncomp": 1}}}
         doc = SM.build(d, "c", 8, sc, {}, vrt=d / "vrt")
         ve = doc["view_evidence"]["front"]
         assert doc["vrt_index"].endswith("vrt_index.json")
-        assert ve["checks"] == {"C0": "pass"} and ve["fg_px"] == 32
+        assert ve["checks"] == {"C0": "pass", "C2": "warn"} and ve["fg_px"] == 32
+        assert ve["check_meta"]["C2"]["edge_verdict"] == "FAIL"
         assert ve["vrt"]["verdict"] == "FAIL"
         assert doc["check_verdict"] == "PASS" and doc["qa_verdict"] is None
+
+
+def test_legacy_manifest_falls_back():
+    doc = {"views": {"front": "/x/f.png"},
+           "selfcheck": {"checks": [{"id": "C0", "level": "pass"}],
+                         "views": {"front": {"size": [8, 8], "fg_px": 3}}}}
+    ve = SM.evidence_views(doc)
+    assert ve["front"]["path"] == "/x/f.png"
+    assert ve["front"]["checks"] == {"C0": "pass"}
+    assert ve["front"]["fg_px"] == 3
 
 
 if __name__ == "__main__":
     test_order_and_verified(); test_partial_and_legacy()
     test_view_evidence_carries_checks_and_vrt()
-    print("test_shot_manifest 3/3 ok")
+    test_legacy_manifest_falls_back()
+    print("test_shot_manifest 4/4 ok")

@@ -21,6 +21,7 @@ from __future__ import annotations
 import os
 
 import numpy as np
+from schema_constants import RENDER_MANIFEST_SCHEMA_REV
 
 try:                                  # 纯判据（iou/mirror/网格）要能在系统 python 里单测
     import bpy
@@ -540,14 +541,14 @@ def stamp(outdir, files, tool, tool_rev, blend=None, cam=None, view=None,
     import hashlib
     import json
     fp = os.path.join(outdir, "manifest.json")
-    doc = {"schema_rev": 1}
+    doc = {"schema_rev": RENDER_MANIFEST_SCHEMA_REV}
     if os.path.exists(fp):
         try:
             with open(fp, encoding="utf-8") as f:
                 doc = json.load(f)
-            doc.setdefault("schema_rev", 1)
+            doc.setdefault("schema_rev", RENDER_MANIFEST_SCHEMA_REV)
         except (json, ValueError):
-            doc = {"schema_rev": 1}
+            doc = {"schema_rev": RENDER_MANIFEST_SCHEMA_REV}
     entries = doc.setdefault("entries", [])
     base_blend = None
     if blend:

@@ -5,6 +5,65 @@ import json
 from datetime import datetime
 from pathlib import Path
 import view_contract as VC
+from schema_constants import SHOT_MANIFEST_SCHEMA, VIEW_EVIDENCE_SCHEMA
+
+
+def _checks(sc):
+    checks = {c.get("id"): c.get("level") for c in (sc.get("checks") or [])
+              if isinstance(c, dict) and c.get("id")}
+    meta = {}
+    for c in (sc.get("checks") or []):
+        if not isinstance(c, dict) or not c.get("id"):
+            continue
+        m = {"level": c.get("level")}
+        for k in ("cause", "summary"):
+            if c.get(k):
+                m[k] = c[k]
+        vals = c.get("values") if isinstance(c.get("values"), dict) else {}
+        for k in ("edge_verdict", "edge_reason", "edge_flagged_views"):
+            if vals.get(k) is not None:
+                m[k] = vals[k]
+        meta[c["id"]] = m
+    return checks, meta
+
+
+def _make_view_evidence(views, order, selfcheck, size, vrt_entries=None):
+    sc = selfcheck or {}
+    checks, check_meta = _checks(sc)
+    sc_views = sc.get("views") if isinstance(sc.get("views"), dict) else {}
+    out = {}
+    for v in order:
+        sv = sc_views.get(v) if isinstance(sc_views.get(v), dict) else {}
+        out[v] = {
+            "view": v, "path": views[v],
+            "size": sv.get("size") or [size, size],
+            "bbox": sv.get("bbox"), "fg_px": sv.get("fg_px"),
+            "fg_frac": sv.get("fg_frac"), "ncomp": sv.get("ncomp"),
+            "checks": checks, "check_meta": check_meta,
+            "vrt": (vrt_entries or {}).get(v),
+        }
+    return out
+
+
+def _vrt_entries(vrt_index):
+    try:
+        doc = json.loads(Path(vrt_index).read_text(encoding="utf-8"))
+        return {e.get("view"): e for e in doc.get("entries", [])
+                if isinstance(e, dict) and e.get("view")}
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def evidence_views(doc):
+    """读 canonical view_evidence；旧 manifest 回退到 views + selfcheck.checks。"""
+    ve = doc.get("view_evidence") if isinstance(doc, dict) else None
+    if isinstance(ve, dict) and ve:
+        return ve
+    views = doc.get("views") if isinstance(doc.get("views"), dict) else {}
+    order = doc.get("view_order") or VC.order(views)
+    sc = doc.get("selfcheck") if isinstance(doc.get("selfcheck"), dict) else {}
+    vrt_entries = _vrt_entries(doc.get("vrt_index")) if doc.get("vrt_index") else {}
+    return _make_view_evidence(views, order, sc, doc.get("size"), vrt_entries)
 
 
 def build(asset_dir, asset_stem, size, selfcheck, pose, views=None, *,
@@ -24,9 +83,7 @@ def build(asset_dir, asset_stem, size, selfcheck, pose, views=None, *,
     sc.setdefault("asset", d.name)
     sc.setdefault("view_order", order)
     sc.setdefault("generated", gen)
-    checks = {c.get("id"): c.get("level") for c in (sc.get("checks") or [])
-              if isinstance(c, dict) and c.get("id")}
-    sc_views = sc.get("views") if isinstance(sc.get("views"), dict) else {}
+    checks, check_meta = _checks(sc)
     vrt_path = Path(vrt) if vrt else (d / "vrt")
     vrt_entries = {}
     vrt_index = vrt_path / "vrt_index.json"
@@ -37,23 +94,10 @@ def build(asset_dir, asset_stem, size, selfcheck, pose, views=None, *,
                            if isinstance(e, dict) and e.get("view")}
         except (OSError, ValueError):
             vrt_entries = {}
-    view_evidence = {}
-    for v in order:
-        sv = sc_views.get(v) if isinstance(sc_views.get(v), dict) else {}
-        view_evidence[v] = {
-            "view": v,
-            "path": views[v],
-            "size": sv.get("size") or [size, size],
-            "bbox": sv.get("bbox"),
-            "fg_px": sv.get("fg_px"),
-            "fg_frac": sv.get("fg_frac"),
-            "ncomp": sv.get("ncomp"),
-            "checks": checks,
-            "vrt": vrt_entries.get(v),
-        }
+    view_evidence = _make_view_evidence(views, order, sc, size, vrt_entries)
     return {
-        "schema": "shot_manifest/v1",
-        "evidence_schema": "view_evidence/v1",
+        "schema": SHOT_MANIFEST_SCHEMA,
+        "evidence_schema": VIEW_EVIDENCE_SCHEMA,
         "asset": d.name,
         "asset_stem": asset_stem,
         "generated": gen,
@@ -71,6 +115,7 @@ def build(asset_dir, asset_stem, size, selfcheck, pose, views=None, *,
         "vrt": str(vrt) if vrt else (str(d / "vrt") if (d / "vrt").is_dir() else None),
         "vrt_index": str(vrt_path / "vrt_index.json") if vrt_index.exists() else None,
         "view_evidence": view_evidence,
+        "check_meta": check_meta,
         "check_verdict": sc.get("verdict"),
         "qa_verdict": sc.get("qa_verdict"),
         "status": status,

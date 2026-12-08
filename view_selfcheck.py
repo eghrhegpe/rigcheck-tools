@@ -59,7 +59,7 @@ C3_BG_TOL = 2         # C3 专用：工作台灰底的明暗边缘差 10~12 会�
 DUP_IOU_MAX = 0.97      # 轮廓 IoU 上限（真图 front/back 0.866）
 DUP_MAD_MAX = 6.0       # 轮廓重合到 0.97 后，像素均差 ≤6 才算「同一张图」（0-255）
 PALETTE_BINS = 4
-SELFCHECK_SCHEMA = 1   # 自洽块内部结构版本（与 asset.json 的 ASSET_SCHEMA 分开管，见 docs/1126）
+from schema_constants import SELFCHECK_SCHEMA  # 自洽块版本，独立于 asset/contact 版本
 # --strict 只升级「结构性」warn；描述性（色域）永远不升级，否则每次 strict 都被材质灯照红（docs/1126 §二）
 STRICT_ESCALATE = {"C4": True, "C6": False}
 SPECK_MAX_FRAC = 0.01
