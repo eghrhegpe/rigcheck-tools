@@ -30,6 +30,7 @@ class TestDefectInv(unittest.TestCase):
         r = D.measure(p, selfint=False)
         self.assertEqual(r["verdict"]["render"], "PASS")
         self.assertEqual(r["verdict"]["print"], "PASS")
+        self.assertEqual(r["verdict"]["continuity"], "PASS", "小件不该撞碎片阈值")
         self.assertEqual(r["topology"]["flip_edges"], 0)
 
     def test_open_box_fails_print_not_render(self):

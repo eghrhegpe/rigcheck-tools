@@ -76,6 +76,20 @@ def _topology(m):
     )
 
 
+def _fragmentation(m):
+    """碎片化：每壳面数中位 / 大壳占比。混元直出实测 60k 面切成 1,437 壳、每壳中位 8 面——
+    这种「泡沫」几乎不可能自交，于是自交指标天然漂亮，但它没有连续曲面可用。
+    把碎片化单列一轴，防止用碎片躲过自交判词。
+    """
+    if not len(m.faces):
+        return dict(shells=0, median_faces_per_shell=0, max_shell_faces=0)
+    import trimesh
+    lab = trimesh.graph.connected_component_labels(m.face_adjacency, node_count=len(m.faces))
+    sz = np.bincount(lab)
+    return dict(shells=int(len(sz)), median_faces_per_shell=int(np.median(sz)),
+                max_shell_faces=int(sz.max()), p10_faces_per_shell=int(np.percentile(sz, 10)))
+
+
 def _shell_count(m):
     """壳数：按面邻接做连通分量。不用 `m.split()`——它在本库的开放网格上会把进程打死。"""
     if not len(m.faces):
@@ -113,6 +127,7 @@ def measure(path, selfint=True):
     topo = _topology(m)
     out = dict(file=path, verts=int(len(m.vertices)), faces=int(len(m.faces)))
     out["topology"] = topo
+    out["fragmentation"] = _fragmentation(m)
     out["thickness"] = _thickness(m)
     height = float(m.extents.max()) if len(m.faces) else 0.0   # 身高=最长边，不是固定 z 轴
     out["units"] = dict(height=round(height, 4) if height else None,
@@ -142,6 +157,10 @@ def measure(path, selfint=True):
     render_ok = t["flip_edges"] == 0 and int(si_.get("same_dep_ge_2mm") or 0) == 0
     print_ok = (t["watertight"] and t["nonmanifold_edges"] == 0
                 and t["flip_edges"] == 0 and t["degenerate_faces"] == 0)
+    # 连续性：壳内面数中位 <20 就是碎片泡沫（混元直出实测 8–10 面/壳），无论自交多低都不可用
+    frag = out["fragmentation"]
+    # 件太小（<2k 面）时碎片阈值不适用：一个 box 12 面、每壳 6 面并不代表泡沫
+    continuity_ok = frag["median_faces_per_shell"] >= 20 or out["faces"] < 2000
     thin = out["thickness"].get("p5_mm")
     issues = []
     if not t["watertight"]:
@@ -167,11 +186,16 @@ def measure(path, selfint=True):
     if si.get("cross_dep_ge_0p5mm"):
         issues.append({"issue": "layering_cross_part", "severity": "info",
                        "detail": f"跨件 {si['cross_dep_ge_0p5mm']} 对穿出 ≥0.5mm（衣层/发束层叠，分层资产常态）"})
+    if not continuity_ok:
+        issues.append({"issue": "fragmented", "severity": "critical",
+                       "detail": f"{frag['shells']} 壳、每壳面数中位 {frag['median_faces_per_shell']}"
+                                 f"（<20 = 片段泡沫：自交低是因为没连续曲面可交）"})
     if thin is not None and thin < THIN_P5_MM:
         issues.append({"issue": "thin_wall", "severity": "info",
                        "detail": f"壁厚 P5 {thin}mm < {THIN_P5_MM}mm（FDM 需 1.2mm）"})
     out.update(verdict={"render": "PASS" if render_ok else "FAIL",
                         "print": "PASS" if print_ok else "FAIL",
+                        "continuity": "PASS" if continuity_ok else "FAIL",
                         "basis": "3MF Core Spec §mesh / X3D printability / Autodesk Netfabb；自交按穿出深度分档"},
                issues=issues, sec=round(time.time() - t0, 1))
     return out
@@ -184,13 +208,15 @@ def render(r):
     si = r.get("selfint", {})
     th = r.get("thickness", {})
     head = (f"{os.path.basename(r['file'])}：三角 {r['faces']:,} / 焊后 {t['shells']} 壳 | "
-            f"render={r['verdict']['render']} print={r['verdict']['print']}")
+            f"render={r['verdict']['render']} print={r['verdict']['print']} "
+            f"continuity={r['verdict']['continuity']}")
     lines = [head,
              f"  水密={t['watertight']} 边界边={t['boundary_edges']:,} 非流形={t['nonmanifold_edges']} "
              f"翻转={t['flip_edges']} 退化={t['degenerate_faces']}",
              f"  自交 {si.get('selfint_pairs', '?')} 对（同件≥0.5mm {si.get('same_dep_ge_0p5mm', '?')} / "
              f"跨件≥0.5mm {si.get('cross_dep_ge_0p5mm', '?')}，最深 {si.get('depth_max_pct_height', '?')}% 身高）",
-             f"  壁厚 中位 {th.get('med_mm', '?')}mm / P5 {th.get('p5_mm', '?')}mm / 最小 {th.get('min_mm', '?')}mm"]
+             f"  壁厚 中位 {th.get('med_mm', '?')}mm / P5 {th.get('p5_mm', '?')}mm / 最小 {th.get('min_mm', '?')}mm",
+             f"  碎片化 {r['fragmentation']['shells']} 壳 / 每壳中位 {r['fragmentation']['median_faces_per_shell']} 面"]
     for it in r["issues"]:
         lines.append(f"  [{it['severity']}] {it['issue']}: {it['detail']}")
     return "\n".join(lines)
