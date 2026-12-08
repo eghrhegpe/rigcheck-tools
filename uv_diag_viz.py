@@ -188,6 +188,44 @@ def render(glb: str, preset: str = "full_1440", title: str | None = None) -> Ima
     rgb[occ > 1] = (214, 56, 190)
     C = Image.fromarray(rgb)
 
+    # ① 角标：最糊的那块岛，按原生 1:1 裁一个 340px 窗口贴上去（不缩放=能看见真实像素）
+    if img is not None:
+        INSET = 340
+        lab_isl, n_isl = lab_f, _n
+        area_w = np.bincount(lab_isl, weights=a3, minlength=n_isl)
+        dens_all = np.array([float(dens_per_face[lab_f == i][0]) if (lab_f == i).any() else 1e9
+                             for i in range(n_isl)])
+        # 选"最大的一块糊岛"：密度低于要求的岛里，3D 面积最大那块；没有这类岛就取密度最低的
+        starved_ids = np.where((dens_all < need) & (area_w > 0.01))[0]
+        if len(starved_ids):
+            worst = int(starved_ids[int(np.argmax(area_w[starved_ids]))])
+            picked = "最大糊岛"
+        else:
+            big = np.where(area_w > np.percentile(area_w[area_w > 0], 90))[0]
+            worst = int(big[int(np.argmax(area_w[big]))]) if len(big) else 0
+            picked = "样本岛"
+        if True:
+            m = lab_f == worst
+            uv_w = UV[F[m]].reshape(-1, 2)
+            cx_u, cy_u = uv_w[:, 0].mean(), uv_w[:, 1].mean()
+            T = img.size[0]
+            cx, cy = int(cx_u * T), int((1 - cy_u) * T)
+            half = INSET // 2
+            x0 = int(np.clip(cx - half, 0, T - INSET))
+            y0 = int(np.clip(cy - half, 0, T - INSET))
+            crop = img.convert("RGB").crop((x0, y0, x0 + INSET, y0 + INSET))
+            A.paste(crop, (S - INSET - 14, 14))
+            dd = ImageDraw.Draw(A)
+            ddw = float(dens_all[worst])
+            bx, by = S - INSET - 16, 12
+            dd.rectangle([bx, by, S - 2, by + INSET + 62], outline=(255, 220, 60), width=3)
+            dd.rectangle([bx + 2, by + INSET + 4, S - 4, by + INSET + 60], fill=(16, 16, 16))
+            dd.text((bx + 8, by + INSET + 8), f"1:1 原生 {INSET}px",
+                    font=_font(20), fill=(255, 220, 60))
+            dd.text((bx + 8, by + INSET + 32),
+                    f"{picked} {ddw:.0f} px/m · {area_w[worst] * 1e4:.0f} cm²",
+                    font=_font(18), fill=(232, 232, 232))
+
     # 合成
     HIST = 150
     W = S * 3 + 40 * 2
