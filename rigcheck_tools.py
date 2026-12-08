@@ -202,6 +202,11 @@ TOOLS = {
         "file": "part_peek.py", "runner": "python", "digest": ("可疑件", "v="),
         "doc": "docs/751", "what": "OBJ/GLB 逐件结构：件数/材质/岛/UV（技能包 s3 检查在直调）",
     },
+    "mesh_stats": {
+        "file": "mesh_stats.py", "runner": "blender_file", "digest": ("STAT DEF", "p99="),
+        "entry": None,
+        "purpose": "网格级大统计：探针姿态下逐边拉伸/权重跳变分布（p50–p99.9、>2x 占比、>10mm 尖刺）",
+    },
     "tear_pred": {
         "file": "tear_pred.py", "runner": "blender_file", "digest": ("TEAR verdict", "worst="),
         "entry": None,
