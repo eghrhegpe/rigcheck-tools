@@ -105,7 +105,7 @@ def _island_density(g, uv, tex: int) -> tuple[np.ndarray, np.ndarray, dict]:
     return dens[lab], a3, {"islands": int(n), **{k: round(v) for k, v in q.items()},
                            "global": round(tex * np.sqrt(i2.sum() / i3.sum())),
                            "_dens_isl": dens[ok], "_w_isl": i3[ok],
-                           "need": None}
+                           "_uv_isl": i2[ok], "need": None}
 
 
 def _panel_base(img, tex: int | None) -> Image.Image:
@@ -119,6 +119,9 @@ def render(glb: str, preset: str = "full_1440", title: str | None = None) -> Ima
     dens_per_face, a3, stat = _island_density(g, uv, tex or 2048)
     need = vc.px_per_m(preset)
     w, dd = stat["_w_isl"], stat["_dens_isl"]
+    uv_isl = stat["_uv_isl"]
+    tiny = (w / max(w.sum(), 1e-9)) < 0.01
+    stat["uv_on_tiny"] = float(uv_isl[tiny].sum() / max(uv_isl.sum(), 1e-9))
     stat["starved_frac"] = float(w[dd < need].sum() / max(w.sum(), 1e-9))
     stat["over_frac"] = float(w[dd > 4 * need].sum() / max(w.sum(), 1e-9))
 
@@ -186,6 +189,17 @@ def render(glb: str, preset: str = "full_1440", title: str | None = None) -> Ima
     rgb = np.zeros((S, S, 3), dtype=np.uint8)
     rgb[occ > 0] = (60, 170, 90)
     rgb[occ > 1] = (214, 56, 190)
+    # 与②同一套口径：只服务 <1% 身体的碎岛压暗，别让"贴图占得多"冒充"身体重要"
+    lab_of_face, _nn = island_labels(np.asarray(g.vertices, dtype=np.float64), F, UV)
+    sh = np.bincount(lab_of_face, weights=a3, minlength=_nn)
+    kf = np.clip(np.power(np.maximum(sh, 1e-6) / max(np.max(sh), 1e-9), 0.30), 0.55, 1.0)[lab_of_face]
+    Wm = Image.new("L", (S, S), 0)
+    dwm = ImageDraw.Draw(Wm)
+    for f, kv in zip(F, kf):
+        p3 = [(float(UV[i, 0]) * S, (1 - float(UV[i, 1])) * S) for i in f]
+        dwm.polygon(p3, fill=int(kv * 255))
+    wf = np.asarray(Wm, dtype=np.float32)[..., None] / 255.0
+    rgb = (rgb.astype(np.float32) * wf).astype(np.uint8)
     C = Image.fromarray(rgb)
 
     # ① 角标：最糊的那块岛，按原生 1:1 裁一个 340px 窗口贴上去（不缩放=能看见真实像素）
@@ -245,8 +259,13 @@ def render(glb: str, preset: str = "full_1440", title: str | None = None) -> Ima
     d.text((20 + S + 20, 14), badge, font=_font(30), fill=col)
     d.text((20 + S + 20, 52), f"富余 4× 以上的面积：{stat['over_frac'] * 100:.0f}%",
            font=_font(22), fill=(150, 150, 150))
-    for i, (lab, x) in enumerate((("① 贴图 + UV 岛边界", 20), ("② 密度热力（UV 空间）", 20 + S + 20),
-                                  ("③ 空置 / 重叠", 20 + (S + 20) * 2))):
+    ut = stat["uv_on_tiny"]
+    d.text((20 + (S + 20) * 2, 14), f"贴图面积 {ut * 100:.0f}% 服务 <1% 的身体",
+           font=_font(28), fill=(232, 176, 48) if ut > 0.3 else (150, 150, 150))
+    d.text((20 + (S + 20) * 2, 52), "（③ 里这些碎岛已压暗；亮绿=真占身体）",
+           font=_font(20), fill=(140, 140, 140))
+    for i, (lab, x) in enumerate((("① 贴图 + UV 岛边界（角标 1:1）", 20), ("② 密度热力（UV 空间）", 20 + S + 20),
+                                  ("③ 空置/重叠（同按 3D 份额压暗）", 20 + (S + 20) * 2))):
         d.text((x, HDR - 30), lab, font=_font(20), fill=(150, 150, 150))
 
     # 3D 面积加权直方图（贴在②下方）：UV 里看着一片青，不代表身体不糊——口径按 3D 算才对
