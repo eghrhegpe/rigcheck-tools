@@ -202,6 +202,11 @@ TOOLS = {
         "file": "part_peek.py", "runner": "python", "digest": ("可疑件", "v="),
         "doc": "docs/751", "what": "OBJ/GLB 逐件结构：件数/材质/岛/UV（技能包 s3 检查在直调）",
     },
+    "geo_rig": {
+        "file": "geo_rig.py", "runner": "blender_file", "digest": ("GEO_RIG", "→"),
+        "entry": None,
+        "purpose": "确定性比例骨架：包围盒 + 宽度带 → DEF-* 关节，无 joints.json/ARP/Tripo 依赖（ADR-009 L0）",
+    },
     "part_split": {
         "file": "part_split.py", "runner": "blender_file", "digest": ("SPLIT parts", "→"),
         "doc": "docs/1003", "what": "按连通壳拆部件件（保权重/UV/材质/父子）+ 长壳刚性回头（长壳绑骨前置）",
@@ -481,6 +486,9 @@ TOOLS["skel_readout"] = {"file": "skeleton_readout.py", "runner": "blender_scrip
 # 两个都由绑定技能包直接点名（`python3 _rigcheck/postbind_suite.py` /
 # `papers/*` 里 `import shotlib`），不占 run.py 子命令；登记只为让
 # toollint 规则 17「新增未收编」归零，调用方式不变。
+TOOLS["verdict_map"] = {"file": "verdict_map.py", "runner": None, "digest": None,
+                         "entry": None,
+                         "purpose": "六档 QA 结论归一（docs/1157）：把 contract/view/gate/suite/W0 的散装判词映射成 pass/conditional pass/untested/na/fail/input_error，只读不改 rc"}
 TOOLS["postbind_suite"] = {"file": "postbind_suite.py", "runner": "py", "digest": None,
                            "entry": None,
                            "purpose": "绑定后「无脑跑一轮」总编排：9 阶段顺序与判词归属写死一次，致命 FAIL 退 1，出 suite.json/suite.md"}

@@ -282,6 +282,155 @@ def reclaim_weights(p, targets, seg, k=3, power=4.0):
     return [(n, w / s0) for n, w in inv]
 
 
+def plan_part(points, targets, seg, k=4, power=4.0):
+    """整件权重计划（L1 确定性）：每点 `reclaim_weights` 一次，返回 [[(骨, w), ...], ...]。
+
+    和 `fix()` 的差别：`fix` 只修**已有**权重（无权重顶点直接跳过，空件永远空）；
+    这里从零开始给每个顶点算权重，所以「无骨架干拉建模」出来的件第一次绑就有满覆盖。
+    纯函数：不碰 bpy，测试直接喂点列 + 骨段字典。
+    """
+    return [reclaim_weights(p, targets, seg, k=k, power=power) for p in points]
+
+
+ARM_BONE_PREF = ("DEF-shoulder.", "DEF-upper_arm.", "DEF-forearm.", "DEF-hand.",
+                  "DEF-palm.", "DEF-thumb.", "DEF-f_")
+
+
+def strip_arm_bones(part_name: str, wl):
+    """非臂件把臂骨从白名单里摘掉（纯函数）。
+
+    为什么（card1 H3.5 实测）：比例骨架的上臂骨从肩点斜穿胸腔内侧，胸/腰顶点到骨段
+    只有 2cm，按距离四次方反比 → 躯干侧面顶点 0.947 归 `upper_arm.L`，紧邻顶点归脊柱，
+    抬臂 20° 直接 16.4×。拆件之后袖子在 `arm_*` 件里，躯干件本来就不该有臂骨。
+    """
+    if part_name.startswith("hand"):
+        # 手件只许臂链：手上被平均进来的脊柱权重会让「手随躯干、腕随手」撕开
+        return {n for n in wl if not n.startswith("DEF-spine")}
+    if part_name.startswith(("arm", "coat")):
+        return set(wl)
+    return {n for n in wl if not n.startswith(ARM_BONE_PREF)}
+
+
+def stitch_plans(plans, allow=None, max_inf=4, quant=1e-5) -> int:
+    """把「同一位置、分属不同件」的顶点权重取平均，返回被对齐的位置数。
+
+    为什么必须做（card1 H3.5 实测）：拆件后同一圈接缝顶点被复制成 N 份，各件按自己的
+    骨白名单算距离权重 → 袖根吃 `shoulder`、躯干吃 `spine.003`，抬臂 20° 时接缝两侧
+    位移不同，G6 拉伸 p99.9 直接 6.39×。位置相同的点本应拿同一份权重，这就是那条约束。
+
+    `allow`：件名 → 白名单。**两个件的白名单没有交集就不缝**——手正好垂在裙边、
+    两腿在裆部贴在一起这类「不同曲面碰巧同点」不是切缝，混权重会把手/腿的位移
+    带到裙子上（card1 实测 48.98×）。切缝两侧一定共享脊柱系骨头，交集非空。
+    """
+    from collections import defaultdict
+
+    allow = allow or {}
+    pos_map = defaultdict(list)
+    for o, plan in plans:
+        mw = o.matrix_world
+        for vi, lst in enumerate(plan):
+            p = mw @ o.data.vertices[vi].co
+            pos_map[(round(p.x, 5), round(p.y, 5), round(p.z, 5))].append((o, vi, lst))
+    touched = 0
+    for items in pos_map.values():
+        if len(items) < 2:
+            continue
+        names = {o.name for o, _vi, _lst in items}
+        if allow:
+            wl = [set(allow.get(n) or ()) for n in names]
+            common = set.intersection(*wl) if all(wl) else set()
+            if not common:
+                continue
+        acc = defaultdict(float)
+        for _o, _vi, lst in items:
+            for n, w in lst:
+                acc[n] += w
+        k = float(len(items))
+        # **只留两边白名单里的交集**：头壳和上衣在领口同点，交集是 spine.004/.005，
+        # 不能把上衣的 shoulder/upper_arm 平均进头壳（否则转头带肩、肩动扯头）。
+        if common:
+            acc = defaultdict(float, {n: w for n, w in acc.items() if n in common})
+        tot = sum(acc.values())
+        if tot <= 1e-9:
+            continue
+        merged = dict(sorted(((n, w / tot) for n, w in acc.items()), key=lambda t: -t[1])[:max_inf])
+        tot2 = sum(merged.values()) or 1.0
+        merged = [(n, w / tot2) for n, w in merged.items()]
+        for _o, _vi, lst in items:
+            lst[:] = merged   # 直接写回每个成员自己的计划列表（不查 id：bpy 代理的 id 不稳）
+        touched += 1
+    return touched
+
+
+def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False) -> dict:
+    """把所有网格的权重**清空重建**，落盘。
+
+    `stitch` 默认 **关**：card1 H3.5 实测「同位置跨件取平均」反而更坏（1.09× → 122×）——
+    同位置的点分属不同曲面（手垂在裙边、两腿贴裆），平均会把别的部件的骨位移带过来。
+    真要缝接缝，得先有「哪些重合点是切缝」的判据（按原壳 id 对齐），那是下一步。
+    """
+    import bpy
+    import numpy as np
+
+    bones = [b.name for b in arm.data.bones if b.use_deform]
+    mw_a = arm.matrix_world
+    seg = {b.name: (mw_a @ b.head_local, mw_a @ b.tail_local) for b in arm.data.bones}
+    stat = {"parts": 0, "rigid": 0, "verts": 0, "zero": 0, "min_sum": 1.0,
+            "no_zone": [], "max_inf": 0, "stitched": 0}
+    sums_all = []
+    plans = []
+    for o in meshes:
+        wl = zone_bones(o.name, bones)
+        if wl is None:
+            wl = set(bones)
+            stat["no_zone"].append(o.name)
+        wl = strip_arm_bones(o.name, wl)
+        stat["parts"] += 1
+        pts = np.array([(o.matrix_world @ v.co)[:] for v in o.data.vertices], dtype=float)
+        if len(pts) <= RIGID_MAX_VERTS:
+            ctr = pts.mean(axis=0)
+            near = min(((n, _pdist(ctr, *seg[n])) for n in wl if n in seg),
+                       key=lambda t: t[1], default=(sorted(wl)[0], 0.0))[0]
+            plan = [[(near, 1.0)] for _ in pts]
+            stat["rigid"] += 1
+        else:
+            plan = plan_part(pts, wl, seg, k=k, power=power)
+        plans.append((o, plan, wl))
+    if stitch:
+        stat["stitched"] = stitch_plans([(o, plan) for o, plan, _w in plans],
+                                        allow={o.name: wl for o, _p, wl in plans}, max_inf=k)
+    for o, plan, _w in plans:
+        for g in list(o.vertex_groups):
+            o.vertex_groups.remove(g)
+        groups = {}
+        for vi, lst in enumerate(plan):
+            for n, w in lst:
+                if w <= 0:
+                    continue
+                if n not in groups:
+                    groups[n] = o.vertex_groups.new(name=n)
+                groups[n].add([vi], float(w), "REPLACE")
+        stat["verts"] += len(plan)
+        inf = max((len(x) for x in plan), default=0)
+        stat["max_inf"] = max(stat["max_inf"], inf)
+        for lst in plan:
+            s_ = sum(w for _, w in lst)
+            if s_ <= 0:
+                stat["zero"] += 1
+            sums_all.append(s_)
+            stat["min_sum"] = min(stat["min_sum"], s_)
+    # 平滑留给 fix() 的既有路径；L1 首版不引入额外算子，便于复现
+    stats = sum_stats(sums_all)
+    stat.update(stats)
+    print(f"REBUILD parts={stat['parts']} verts={stat['verts']} rigid={stat['rigid']} "
+          f"zero={stat['zero']} min_sum={stat['min_sum']:.3f} "
+          f"lt0.90={stats['lt_090']}% max_inf={stat['max_inf']} seam={stat['stitched']} "
+          f"no_zone={stat['no_zone']}")
+    bpy.ops.wm.save_as_mainfile(filepath=str(out_path))
+    print(f"→ {out_path}")
+    return stat
+
+
 def _segments(arm):
     import numpy as np
     return {b.name: (np.array(b.head_local[:]), np.array(b.tail_local[:])) for b in arm.data.bones}
@@ -641,6 +790,20 @@ def main(argv=None) -> int:
             print("--reheat 需要 --out", file=sys.stderr)
             return 2
         reheat(arm, meshes, out, keep_hair=bool(o.get("keep-hair")))
+    if o.get("rebuild"):
+        out = o.get("out")
+        if not out:
+            print("--rebuild 需要 --out", file=sys.stderr)
+            return 2
+        st = rebuild(arm, meshes, out, k=int(o.get("k", 4)),
+                     power=float(o.get("power", 4.0)),
+                     stitch=bool(o.get("stitch")))
+        if o.get("json"):
+            import json as _json
+            from pathlib import Path as _P
+            _P(o["json"]).parent.mkdir(parents=True, exist_ok=True)
+            _P(o["json"]).write_text(_json.dumps(st, ensure_ascii=False, indent=2),
+                                     encoding="utf-8")
     if o.get("fix"):
         out = o.get("out")
         if not out:

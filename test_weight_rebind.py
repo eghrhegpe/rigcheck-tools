@@ -246,5 +246,50 @@ def main():
     return 0
 
 
+import unittest  # noqa: E402
+
+
+class PlanPartTest(unittest.TestCase):
+    """L1 确定性权重：不依赖任何既有权重，空件也能算满。"""
+
+    def setUp(self):
+        import numpy as np
+        self.seg = {"DEF-thigh.L": (np.array([0.0, 0.0, 0.5]), np.array([0.0, 0.0, 0.3])),
+                    "DEF-shin.L": (np.array([0.0, 0.0, 0.3]), np.array([0.0, 0.0, 0.05]))}
+        self.wl = set(self.seg)
+
+    def test_sum_is_one_and_k_bounded(self):
+        import numpy as np
+        pts = np.array([[0.02, 0.0, 0.45], [0.0, 0.0, 0.28], [0.0, 0.0, 0.08]])
+        plan = w.plan_part(pts, self.wl, self.seg, k=2, power=4.0)
+        for lst in plan:
+            self.assertAlmostEqual(sum(w for _, w in lst), 1.0, places=9)
+            self.assertLessEqual(len(lst), 2)
+
+    def test_nearest_bone_dominates(self):
+        import numpy as np
+        pts = np.array([[0.0, 0.0, 0.46], [0.0, 0.0, 0.07]])
+        plan = w.plan_part(pts, self.wl, self.seg)
+        top0 = max(plan[0], key=lambda t: t[1])[0]
+        top1 = max(plan[1], key=lambda t: t[1])[0]
+        self.assertEqual(top0, "DEF-thigh.L")
+        self.assertEqual(top1, "DEF-shin.L")
+        self.assertGreater(plan[0][0][1] if plan[0][0][0] == "DEF-thigh.L" else dict(plan[0])["DEF-thigh.L"], 0.5)
+
+
+class StripArmBonesTest(unittest.TestCase):
+    def test_torso_drops_arm_chain(self):
+        wl = {"DEF-spine.002", "DEF-upper_arm.L", "DEF-shoulder.L", "DEF-pelvis.L"}
+        out = w.strip_arm_bones("cloth_top", wl)
+        self.assertEqual(out, {"DEF-spine.002", "DEF-pelvis.L"})
+
+    def test_arm_part_keeps_arm_chain(self):
+        wl = {"DEF-spine.002", "DEF-upper_arm.L", "DEF-forearm.L"}
+        self.assertEqual(w.strip_arm_bones("arm_L", wl), wl)
+        # 手件：留臂链、摘脊柱（手上被平均进来的脊柱权重会让腕口撕开）
+        self.assertEqual(w.strip_arm_bones("hand_R", wl),
+                         {"DEF-upper_arm.L", "DEF-forearm.L"})
+
+
 if __name__ == "__main__":
     raise SystemExit(main())
