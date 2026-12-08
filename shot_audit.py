@@ -64,7 +64,7 @@ def load_manifest(outdir: Path):
 
 def audit(outdir: Path, check_blend=None):
     doc, err = load_manifest(outdir)
-    res = {"dir": str(outdir), "errors": [], "warns": [], "n_entries": 0}
+    res = {"dir": str(outdir), "errors": [], "warns": [], "notes": [], "n_entries": 0}
     if err:
         res["errors"].append(err)
         return res
@@ -90,7 +90,10 @@ def audit(outdir: Path, check_blend=None):
             if src.get("path"):
                 if src.get("sha") and os.path.exists(src["path"]) and sha_of(src["path"], 12) != src["sha"]:
                     res["warns"].append("%s 的模型源已改（清单 sha 对不上）" % name)
-                res["warns"].append("%s 无 blend 血缘（源=模型 %s）" % (name, os.path.basename(src["path"])))
+                if str(src["path"]).lower().endswith(".glb"):
+                    res["notes"].append("%s 由 .glb 直接渲染，无 blend 血缘（设计如此）" % name)
+                else:
+                    res["warns"].append("%s 无 blend 血缘（源=模型 %s）" % (name, os.path.basename(src["path"])))
             elif der:
                 pass                      # 拼图/派生图：由 derived_from 自证，不要求 blend
             else:
@@ -168,10 +171,12 @@ def audit_root(reports: Path, root: Path | None = None):
     errors, warnings = [], []
     dirs = [d for d in sorted(root.iterdir()) if d.is_dir() and not d.is_symlink()]
     status = Counter()
+    qa = Counter()
     missing_manifest = []
     for d in dirs:
         sm = _load(d / "shot_manifest.json")
         status[sm.get("status", "missing")] += 1
+        qa[sm.get("qa_verdict") or "missing"] += 1
         if not (d / "shot_manifest.json").exists():
             missing_manifest.append(d.name)
         for v, p in (sm.get("views") or {}).items():
@@ -234,6 +239,7 @@ def audit_root(reports: Path, root: Path | None = None):
         warnings.append(f"{len(code_refs)} 个测试仍引用 visual_proof 路径，不能删链")
     return {
         "root": str(root), "dirs": len(dirs), "status": dict(status),
+        "qa_verdict": dict(qa),
         "missing_manifest": missing_manifest, "links": len(links),
         "bad_links": bad_links, "outside": outside,
         "vrt_fixtures": vrt_dirs, "vrt_links": vrt_links, "baseline_old_refs": baseline_old,
@@ -265,7 +271,7 @@ def main(argv=None):
             if not d.is_dir() or d.is_symlink():
                 continue
             r = audit(d)
-            if r["errors"] or r["warns"]:
+            if r["errors"] or r["warns"] or r.get("notes"):
                 assets[d.name] = r
         out = {"root": str(shots.resolve()), "layout": layout, "assets": assets,
                "errors": len(layout.get("errors") or []) +
