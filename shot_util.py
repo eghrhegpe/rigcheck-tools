@@ -143,11 +143,24 @@ def height_axis(lo, hi):
     return int(np.argmax(ext))
 
 
-def ortho_scale(lo, hi, margin=1.06, axis=None):
-    """正交相机取景尺寸：身高方向 * margin（沿用三视图口径 0.62/0.72 的同一思路）。"""
-    a = height_axis(lo, hi) if axis is None else axis
-    span = hi[a] - lo[a]
-    return float(span * margin)
+def ortho_scale(lo, hi, margin=1.06, aspect=None, axis=2):
+    """正交取景的**竖向跨度**（ortho_scale），公式委托 `shotlib.frame_span`（唯一实现）。
+
+    口径来源：shotlib 坑 6（2026-07-07 实测）——竖幅里按「宽度 × aspect」算会裁宽，
+    宽件必须 **除** aspect：`span = margin * max(竖向, 横向/aspect)`。
+    1165 实测：宽 1.4 / 高 1.0 / aspect 0.8 时，旧「最长轴 × margin」只给 1.484，
+    横向可见 1.187 < 1.4，裁 15%。
+
+    axis：高度轴，默认 2（Blender 世界 z）。**横躺资产（转台/躺姿）请显式传 axis=0/1**，
+          否则会拿长度当身高，整身图挤成一条。
+    aspect：画幅宽高比 = resolution_x / resolution_y；None 视为 1.0（方形）。
+    """
+    from shotlib import frame_span
+    h = hi[axis] - lo[axis]
+    others = [i for i in range(3) if i != axis]
+    w = max(hi[others[0]] - lo[others[0]], hi[others[1]] - lo[others[1]])
+    asp = 1.0 if not aspect else float(aspect)
+    return float(frame_span(w, h, asp, mult=float(margin)))
 
 
 def center_of(lo, hi, at=None):
@@ -224,7 +237,8 @@ def ortho_setup(scene, lo, hi, name="C", margin=1.06, at=None):
     else:
         obj, cam_data = create_ortho_cam(scene, name)
     cam_data.type = "ORTHO"
-    cam_data.ortho_scale = ortho_scale(lo, hi, margin)
+    asp = float(scene.render.resolution_x) / float(scene.render.resolution_y or 1)
+    cam_data.ortho_scale = ortho_scale(lo, hi, margin, aspect=asp)
     return obj
 
 

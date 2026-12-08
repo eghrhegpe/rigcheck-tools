@@ -105,23 +105,36 @@ def test_framed_blank_raises_as_blank_not_crop():
         raise AssertionError("纯背景必须抛错")
 
 
-def test_wide_body_crop_pinned():
-    """现状快照：宽件（1.4 宽 × 1.0 高）在竖幅 0.8 下，shot_util 的取景会裁掉 15% 宽。
+def test_wide_body_no_crop():
+    """宽件竖幅必须不裁（1165 缺陷已修）：竖向跨度要按「横向/aspect」撑开。
 
-    这不是期望行为，是把 2026-12-08 的缺陷钉住——修法见 docs/1165：取景公式应委托
-    shotlib.frame_span（宽件要 **除** aspect），而不是 shotlib 坑 6 描述的「乘」。
-    钉住的意义：改公式时这条断言必须翻转，否则等于没修。
+    历史：宽 1.4 / 高 1.0 / aspect 0.8，旧「最长轴 × margin」给 1.484，
+    横向可见 1.187 < 1.4（裁 15%）。修法 = 委托 shotlib.frame_span（除 aspect）。
     """
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import shotlib as L
     lo, hi, asp = (-0.7, 0, 0.0), (0.7, 0, 1.0), 0.8
-    sp = s.ortho_scale(lo, hi)
-    visible_w = sp * asp
-    assert visible_w < 1.4, "若已修好，此断言应失败——请改成 >= 1.4 并删掉本注释"
-    assert abs(1.4 - visible_w - 0.213) < 0.02
-    # 正确口径：frame_span 在同样 margin 下不会裁
-    good = L.frame_span(1.4, 1.0, asp, mult=1.06)
-    assert good * asp >= 1.4
+    sp = s.ortho_scale(lo, hi, aspect=asp)
+    assert sp * asp >= 1.4 - 1e-9, "横向可见 %.3f 仍不足 1.4" % (sp * asp)
+    # 方形画幅同样不能只按身高
+    assert s.ortho_scale(lo, hi, aspect=1.0) >= 1.4 - 1e-9
+    # 站立体（高占优）仍只认身高：1.0 × 1.06
+    tall = (-0.075, -0.185, 0.0), (0.075, 0.185, 1.0)
+    assert abs(s.ortho_scale(tall[0], tall[1]) - 1.06) < 1e-9
+
+
+def test_横躺资产靠画幅而不是靠轴参数():
+    """横躺件（长 3.0 / 高 1.0）默认竖幅不裁但留白极大，改宽画幅才贴。
+
+    裁定（1165 §5 未决 2 的答案）：不引入 axis 参数——取景公式已按
+    `max(高度, 横向/aspect)` 撑开，任何朝向都不裁；横躺件该换的是**画幅**，不是高度轴。
+    """
+    lo, hi = (0, -0.15, -0.5), (3.0, 0.15, 0.5)
+    portrait = s.ortho_scale(lo, hi, aspect=0.8)
+    assert portrait * 0.8 >= 3.0 - 1e-9, "竖幅也不能裁"
+    # 但竖向可见 3.975 vs 模型高 1.0 —— 主体只占 1/4，画面浪费
+    assert portrait / 1.0 > 3.0
+    wide = s.ortho_scale(lo, hi, aspect=2.0)
+    assert wide * 2.0 >= 3.0 - 1e-9
+    assert wide / 1.0 < 2.0, "宽画幅下留白应显著收缩（%.2f 倍）" % (wide / 1.0)
 
 
 if __name__ == "__main__":
