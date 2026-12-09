@@ -542,7 +542,8 @@ def main(argv=None) -> int:
     if "no-sheet" not in o:
         sheet = os.path.join(outdir, "%s_sheet.png" % tag)
         rc = subprocess.run([_sheet_python(), os.path.join(HERE, "sheet.py"),
-                             "--index", idx, "--out", sheet, "--tile-w", str(rw)]).returncode
+                             "--index", idx, "--out", sheet, "--tile-w", str(rw),
+                             "--caller", "bind_views"]).returncode
         if rc != 0:
             print("WARN sheet.py index 失败 rc=%d（单格图仍在 %s）" % (rc, outdir), file=sys.stderr)
     files = [s["tiles"][v] for s in doc["rows"] for v in doc["columns"]] if not quiet else []

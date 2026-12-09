@@ -188,7 +188,8 @@ def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evide
     panel = out / "contact_sheet.png"
     CS.main(["--index", str(idx), "--out", str(panel), "--cols", str(cols),
              "--tile-w", "560" if cols == 3 else "520",
-             "--title", title, "--max-rows", "2", "--info-w", "430"])
+             "--title", title, "--max-rows", "2", "--info-w", "430",
+                "--caller", "vrt_report"])
     # contact 是派生证据，也必须进 raw manifest；否则 shot_audit 会把它判成“来历不明 PNG”。
     try:
         import shotlib as _S
@@ -260,7 +261,7 @@ def make_family_sheet(family: str, members: list, out: Path) -> Path:
                                         "info": page_info}, ensure_ascii=False, indent=2))
         CS.main(["--index", str(page_idx), "--out", str(pages[pi]), "--cols", "3",
                  "--tile-w", "360", "--title", f"family {family}",
-                 "--max-rows", "0", "--info-w", "430"])
+                 "--max-rows", "0", "--info-w", "430", "--caller", "vrt_report"])
     (out / "family.json").write_text(json.dumps({
         "schema": FAMILY_SCHEMA, "generated": datetime.now().isoformat(timespec="seconds"),
         "family": family, "view_order": ["front", "right", "back"],

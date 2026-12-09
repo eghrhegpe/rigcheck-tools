@@ -17,9 +17,12 @@
   可选右栏信息卡（几何表 / 纵坐标分布曲线 / 判据摘要 / 等比线），超行分页 `_p1/_p2`。
 """
 import argparse
+import hashlib
 import json
 import os
 import sys
+from datetime import datetime
+from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -281,23 +284,26 @@ def draw_info(d, info, box, fonts):
     y += 22
     c4 = a.get("c4") or {}
     c4s = " / ".join(f"{k} {c4[k]}" for k in VIEW_PAIRS if k in c4) or "?"
-    head = a.get("c3", {}).get("head_frac")
+    c1 = a.get("c1") or {}
+    c3 = a.get("c3") or {}
+    c6 = a.get("c6") or {}
+    head = c3.get("head_frac")
     heads = f"{float(head) * 100:.0f}%" if isinstance(head, (int, float)) else "?"
     lines = [
         f"top {a.get('top', '?')} / bottom {a.get('bottom', '?')} · height {a.get('height', '?')} px",
-        f"canvas {a.get('canvas', '?')}² · C1 tol {a.get('c1', {}).get('tol', '?')} px",
-        f"C1 dtop {a.get('c1', {}).get('dtop', '?')} / dbot {a.get('c1', {}).get('dbot', '?')}",
-        (f"C3 body {a.get('c3', {}).get('iou')} / full {a.get('c3', {}).get('iou_full')}"
-         f" · head-crop {heads}") if a.get('c3', {}).get('iou') is not None
+        f"canvas {a.get('canvas', '?')}² · C1 tol {c1.get('tol', '?')} px",
+        f"C1 dtop {c1.get('dtop', '?')} / dbot {c1.get('dbot', '?')}",
+        (f"C3 body {c3.get('iou')} / full {c3.get('iou_full')}"
+         f" · head-crop {heads}") if c3.get('iou') is not None
         else "C3 n/a（需要 left+right）",
         f"C4 comps {c4s}",
-        f"C6 ΔE max {a.get('c6', {}).get('deltae_max', '?')}"
-        f" / mean {a.get('c6', {}).get('mean_color_deltae_max', '?')}",
+        f"C6 ΔE max {c6.get('deltae_max', '?')}"
+        f" / mean {c6.get('mean_color_deltae_max', '?')}",
     ]
     if compact:
         lines = [
             lines[0],
-            f"{lines[1]} · C1 dtop {a.get('c1', {}).get('dtop', '?')} / dbot {a.get('c1', {}).get('dbot', '?')}",
+            f"{lines[1]} · C1 dtop {c1.get('dtop', '?')} / dbot {c1.get('dbot', '?')}",
             lines[3], lines[4], lines[5],
         ]
     for line in lines:
@@ -533,6 +539,48 @@ def draw_panels(sp, out, pad=18, label_h=34, footer_h=0):
 MODES = ("panels", "index")
 
 
+def _record_use(mode, out, caller, index_path="", info_w=0):
+    """用量台账：谁（哪条入口）在什么时候、用什么模式、拼了哪张图。
+
+    为什么要记：这套版式的「利用频率」此前只能靠 `find -newermt` 数文件，分不清
+    `run.py shots` 的验收入口和 `bind_views` 的排障入口各占多少；口径一吵就回到猜。
+    台账是 append-only 的 jsonl，渲染失败不记（不是「用过」，是「试过」）。
+    路径可用 RIGCHECK_SHEET_USAGE 覆盖（测试/临时跑不污染生产账）。
+    """
+    path = Path(os.environ.get("RIGCHECK_SHEET_USAGE")
+                or (Path(__file__).resolve().parent / "reports" / "sheet_usage.jsonl"))
+    root = Path(__file__).resolve().parent.parent
+    try:
+        inside = Path(out).resolve().is_relative_to(root)
+    except (OSError, ValueError):
+        inside = False
+    if not inside and os.environ.get("RIGCHECK_SHEET_USAGE_SCOPE") != "all":
+        # /tmp 里的测试/探针产物不是生产用量，记进去只会污染频率
+        print("SHEET_USAGE_SKIP 仓外产物不记", file=sys.stderr)
+        return
+    sha = ""
+    try:
+        sha = hashlib.sha256(Path(out).read_bytes()).hexdigest()[:16]
+    except OSError:
+        pass
+    tiles = 0
+    if index_path:
+        try:
+            with open(index_path, encoding="utf-8") as f:
+                tiles = len((json.load(f) or {}).get("rows") or [])
+        except (OSError, ValueError):
+            tiles = 0
+    row = {"ts": datetime.now().isoformat(timespec="seconds"),
+           "mode": mode, "caller": caller or "sheet.py",
+           "out": str(out), "sha": sha, "rows": tiles, "info_w": int(info_w or 0)}
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    except OSError as e:          # 记账失败不挡出图：图和台账是两份证据，缺一份不该让另一份消失
+        print(f"SHEET_USAGE_SKIP {type(e).__name__}: {e}", file=sys.stderr)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--mode", default="", choices=MODES, help="留空则按是否给 --index 自动选")
@@ -548,18 +596,25 @@ def main(argv=None):
     ap.add_argument("--pad", type=int, default=18, help="panels 模式外边距")
     ap.add_argument("--label-h", type=int, default=34, help="panels 模式标签带高")
     ap.add_argument("--footer-h", type=int, default=0, help="panels 模式页脚高；0=自动")
+    ap.add_argument("--caller", default="", help="谁在调（shots/vrt_report/bind_views/…），只进用量台账")
     a = ap.parse_args(argv)
 
+    caller = a.caller or Path(sys.argv[0]).stem
     mode = a.mode or ("index" if a.index else "panels")
     if mode == "index":
         if not a.index:
             ap.error("index 模式需要 --index")
-        return render_index(a.index, a.out, a.cols, a.tile_w, a.title, a.subtitle,
-                            a.max_rows, a.info_w)
+        rc = render_index(a.index, a.out, a.cols, a.tile_w, a.title, a.subtitle,
+                          a.max_rows, a.info_w)
+        if rc == 0:
+            _record_use("index", a.out, caller, a.index, a.info_w)
+        return rc
     if not a.spec:
         ap.error("panels 模式需要 --spec")
-    sp = json.load(open(a.spec, encoding="utf-8"))
+    with open(a.spec, encoding="utf-8") as f:
+        sp = json.load(f)
     w, h = draw_panels(sp, a.out, a.pad, a.label_h, a.footer_h)
+    _record_use("panels", a.out, caller)
     print("SHEET", a.out, "%dx%d" % (w, h))     # 输出格式与旧 preview_sheet 一致
     return 0
 
