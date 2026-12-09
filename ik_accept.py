@@ -7,13 +7,19 @@
   3) 闭合 = IK 求值后 foot 骨头 与 目标 的距离（mm）
   4) 左右对称 = |ratio_L - ratio_R|
 探针自检：rest 时闭合应 <0.1mm。
+
+读数口径（2026-12-10 起）：比例读数先做短边排除——阈值 `max(4mm, 0.15×本侧中位边长)`，
+随资产尺度走（这批 1.0m/1.6m 混着，写死 4mm 在 1.6m 件上偏松）。**p99 与 max 必须同集合**，
+否则会出现「p99 干净但 max 爆」的永久噪声。同时输出绝对毫米（`abs_p99_mm` / `abs_max_mm`）
+与被排除短边的条数、最大绝对增量（`edges_lt_thr` / `abs_max_lt_thr`）：只报「排除了几条」而不报
+「它们拉了多少毫米」，分不出噪声还是真撕裂。实现唯一在 `rigcheck_util.stretch_stats`。
 """
 import json, math, os, sys
 import bpy, numpy as np
 from mathutils import Vector
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
 from riglib import clear_pose, import_model, mesh_children, pick_armature, sample_world
-from rigcheck_util import dual_worst
+from rigcheck_util import dual_worst, stretch_stats
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/rigcheck-binding/千恋万花-常陆茉子/制服/.work")  # name-ok: rig_names 只发源于这个 .work（未落库），换目录直接 ImportError，不存在静默改名失效
 from rig_names import resolver
 
@@ -93,7 +99,7 @@ for side in ("L", "R"):
     l1 = np.concatenate([np.linalg.norm(cur[n][e[:, 0]] - cur[n][e[:, 1]], axis=1)
                          for n, (e, l0) in base_edges.items()])
     l0 = np.concatenate([l0 for (e, l0) in base_edges.values()])
-    stretch_p99 = float(np.quantile(l1 / np.maximum(l0, 1e-9), 0.99))
+    st = stretch_stats(l0, l1)   # 短边排除 + p99/max 同集合 + 绝对毫米（唯一算法层，见 rigcheck_util）
     if os.environ.get("IK_WORST") == side:
         e_all = np.concatenate([e for (e, _) in base_edges.values()])
         r_all = l1 / np.maximum(l0, 1e-9)
@@ -111,8 +117,14 @@ for side in ("L", "R"):
                  "closure_rest_mm": round(c_rest, 3), "closure_mm": round(closure(), 3),
                  "ratio": round(ratio, 3), "ratio_minus_1": round(abs(ratio - 1), 3),
                  "disp_med_mm": round(med, 2), "disp_p99_mm": round(float(np.quantile(disp, 0.99)), 2),
-                 "stretch_p99": round(stretch_p99, 3),
-                 "stretch_max": round(float((l1 / np.maximum(l0, 1e-9)).max()), 3),
+                 "stretch_p99": round(st["stretch_p99"], 3),
+                 "stretch_max": round(st["stretch_max"], 3),
+                 "short_edge_mm": st["short_edge_mm"],
+                 "edges_ge_thr": st["edges_ge_thr"],
+                 "edges_lt_thr": st["edges_lt_thr"],
+                 "abs_max_lt_thr": round(st["abs_max_lt_thr"], 2),
+                 "abs_p99_mm": round(st["abs_p99_mm"], 2),
+                 "abs_max_mm": round(st["abs_max_mm"], 2),
                  "knee_deg": round(knee_deg - k_rest, 1), "knee_abs_deg": round(knee_deg, 1), "knee_rest_deg": round(k_rest, 1)}
     print("IK", side, json.dumps(res[side], ensure_ascii=False))
     pb_shin.constraints.remove(c)

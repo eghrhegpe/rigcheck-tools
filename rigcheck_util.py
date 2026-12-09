@@ -1468,3 +1468,49 @@ def dual_worst(left: dict, right: dict, p99_gate: float = IK_P99_GATE,
     return {"verdict": "FAIL" if reasons else "PASS", "worst_side": side,
             "worst_p99": round(win[1], 3), "worst_max": round(win[0], 3),
             "reasons": reasons}
+
+
+def stretch_stats(l0, l1, min_edge_mm: float = 4.0, rel: float = 0.15) -> dict:
+    """边长比读数的唯一算法层：短边排除 + p99/max 同集合 + 绝对毫米兜底。
+
+    **为什么不是直接 quantile**（`edge_metrics.py` 已写过的同一件事）：比例会骗人——
+    袖口 4mm 的边拉 2mm 就是 50%，1mm 的边拉 6mm 是 700%。实测 `matsuri_tripo_animated`
+    L 侧 p99 1.175 / max 7.328（6.24 倍），极值全来自 1–3mm 的短边。
+
+    **为什么 p99 与 max 必须同集合**：有人只过滤 p99、max 仍用全量，两列不同分布，
+    「p99 干净但 max 爆」会变成永久性噪声；判词说不清红在哪。
+
+    **为什么阈值不是写死 4mm**：这批资产身高 1.0m 与 1.6m 混着，4mm 在后者只相当于 2.5mm。
+    取 `max(4mm, rel×中位边长)`，让阈值随尺度走（`bone_inside` 的 length×0.05 同为相对式）。
+
+    **被排除的短边要报数**：`edges_lt_thr` 与 `abs_max_lt_thr`——只给「排除了」而不给
+    「排除掉的最大绝对增量」，就看不出被刷掉的是噪声还是真撕裂（真撕裂要去看绝对毫米）。
+
+    全短边（keep 为空）时回退全量并置 `fell_back`，不静默 NaN。
+    """
+    l0 = _np.asarray(l0, dtype=float)
+    l1 = _np.asarray(l1, dtype=float)
+    if l0.size == 0:
+        return {"stretch_p99": float("nan"), "stretch_max": float("nan"),
+                "short_edge_mm": 0.0, "edges_ge_thr": 0, "edges_lt_thr": 0,
+                "abs_max_lt_thr": 0.0, "abs_p99_mm": float("nan"),
+                "abs_max_mm": float("nan"), "fell_back": True}
+    thr = max(min_edge_mm / 1000.0, rel * float(_np.median(l0)))
+    keep = l0 >= thr
+    fell_back = not bool(keep.any())
+    if fell_back:
+        keep = _np.ones_like(l0, dtype=bool)
+    ratio = l1 / _np.maximum(l0, 1e-9)
+    dmm = (l1 - l0) * 1000.0
+    drop = ~keep
+    return {
+        "stretch_p99": float(_np.quantile(ratio[keep], 0.99)),
+        "stretch_max": float(ratio[keep].max()),
+        "short_edge_mm": round(thr * 1000, 2),
+        "edges_ge_thr": int(keep.sum()),
+        "edges_lt_thr": 0 if fell_back else int(drop.sum()),
+        "abs_max_lt_thr": 0.0 if (fell_back or not drop.any()) else float(dmm[drop].max()),
+        "abs_p99_mm": float(_np.quantile(dmm[keep], 0.99)),
+        "abs_max_mm": float(dmm.max()),
+        "fell_back": fell_back,
+    }
