@@ -30,6 +30,7 @@ def test_klass():
     check("klass 头发", ps.klass("hair_long_L_01") == "hair")
     check("klass 皮肤", ps.klass("leg_L_01") == "skin")
     check("klass 布料", ps.klass("cloth_top_03") == "cloth")
+    check("klass 裸名 head 算皮肤（拆件后件名）", ps.klass("head") == "skin")
 
 
 def _row(part, ratio, p999=None, cls=None):

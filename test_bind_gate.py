@@ -185,6 +185,20 @@ check("G7 豁免: hair_dragged 同步归零",
 _out2, _n2 = bg.apply_hair_arm_exempt([dict(_rows[0], by_klass=dict(_rows[0]["by_klass"]))], 5.0)
 check("G7 豁免: 长发真吃了臂骨权重时不动账", _n2 == 0 and _out2[0]["by_klass"]["hair"] == 3)
 
+# R45：并集口径（纯函数，不依赖 Blender）——拆件前后必须读出同一套数
+import numpy as _np
+import measure_metrics as _mm
+_l0 = _np.array([0.01, 0.02, 0.02, 0.05, 0.001])   # 最后一条是退化边，必须被过滤
+_l1 = _np.array([0.03, 0.05, 0.052, 0.16, 0.9])
+_one = _mm.union_metrics([(_l0, _l1)])
+check("union: 与整件一次量读数一致", abs(_one["n"] - 4) == 0 and _one["n"] == 4)
+_two = _mm.union_metrics([(_l0[:2], _l1[:2]), (_l0[2:], _l1[2:])])
+check("union: 拆成两件后 p99.9/尖刺不变（分组不抬高百分位）",
+      abs(_one["p999"] - _two["p999"]) < 1e-9
+      and abs(_one["spike_rate"] - _two["spike_rate"]) < 1e-12
+      and _one["spikes"] == _two["spikes"] == 3)
+check("union: 退化边不计入 n", _one["n"] == 4)
+
 # 收口放在最后：上面 T1 段若早退，那几条「烟测未跑 → 不得 U3」永远不会影响 rc
 # （2026-12-08 实测：旧版在 G7 段后就 sys.exit，T1 三条只打印断言、从不计红）
 if BAD:

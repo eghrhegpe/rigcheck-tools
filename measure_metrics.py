@@ -56,6 +56,30 @@ def score(l0: np.ndarray, l1: np.ndarray, keep: np.ndarray | None = None) -> tup
     return float(np.quantile(r, P999_Q)), spike_rate(l0, l1, keep)
 
 
+def union_metrics(pairs, min_edge: float = MIN_EDGE) -> dict:
+    """多件 (l0, l1) 合成一套读数：账不分件，只问「这条边伸了多少」。
+
+    存在的理由（ADR §二十.24）：拆件后 per-part 百分位按件分组，小件会把
+    全局分位数抬高（matsuri 3.256→3.45），拆件前后的判词因此不可比。并集口径
+    与件数、分件边界无关，是拓扑/拆件改动前后唯一稳定的尺。
+    """
+    l0s, l1s = [], []
+    for l0, l1 in pairs:
+        k = keep_mask(l0, min_edge)
+        if k.any():
+            l0s.append(l0[k])
+            l1s.append(l1[k])
+    if not l0s:
+        return {"p999": 0.0, "max": 0.0, "spike_rate": 0.0, "spikes": 0, "n": 0}
+    l0 = np.concatenate(l0s)
+    l1 = np.concatenate(l1s)
+    r = l1 / l0
+    d = l1 - l0
+    sp = int(((r > SPIKE_RATIO) & (d > SPIKE_ABS_MM * 1e-3)).sum())
+    return {"p999": float(np.quantile(r, P999_Q)), "max": float(r.max()),
+            "spike_rate": float(sp) / len(r), "spikes": sp, "n": int(len(r))}
+
+
 def rank_score(p999: float, rate: float) -> float:
     """候选排序分：p99.9 + 3×尖刺占比（单条退化边不该赢过整体形变）。"""
     return float(p999) + 3.0 * float(rate)

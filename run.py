@@ -637,6 +637,8 @@ def cmd_bindchain(a) -> int:
         import sys as _sys
         gate_args = [_sys.executable, str(Path(__file__).resolve().parent / "run.py"),
                      "bindgate", "--blend", str(dst)]
+        if getattr(a, "union", None) is not None:
+            gate_args += ["--union", str(a.union)]
         sm = str(getattr(a, "section_matrix", "auto") or "auto")
         if sm == "0":
             gate_args += ["--section-matrix", "0"]
@@ -4663,6 +4665,8 @@ def cmd_bindgate(a) -> int:
                  ("clip-dead", a.clip_dead), ("deform-model", a.deform_model)):
         if v is not None:
             argv += ["--" + k, str(v)]
+    if getattr(a, "union", None):
+        argv += ["--union", str(a.union)]
     if getattr(a, "no_section", False):
         argv += ["--no-section"]
     if getattr(a, "hair_arm_exempt", None):
@@ -4852,6 +4856,8 @@ def main(argv=None) -> int:
     bc.add_argument("--section-matrix", dest="section_matrix", default="auto",
                     choices=["auto", "0", "1"],
                     help="交付前自检：闸门判红时自动出一行切片矩阵（auto=只有 G6t 覆盖到躯干才出）")
+    bc.add_argument("--union", dest="union", default=None, choices=["0", "1", "auto", "all"],
+                    help="闸门用并集口径（不分件取百分位）：拆件/改拓扑前后唯一可比的尺")
     bc.add_argument("--fold-bbones", dest="fold_bbones", default="",
                     help="把名字含这些子串的多段 B-Bone 折成单段（逗号分隔；默认不折，只有作者骨架需要）")
     bc.add_argument("--no-roles", action="store_true", help="关角色推断，回旧件名表")
@@ -5180,6 +5186,8 @@ def main(argv=None) -> int:
     pg.add_argument("--hair-arm-exempt", dest="hair_arm_exempt", default=None,
                     choices=["auto", "0", "1"],
                     help="G7：长发件与臂骨无权重往来时，手臂格的 hair 变号记为姿势碰撞（默认不启用）")
+    pg.add_argument("--union", dest="union", default=None, choices=["0", "1", "auto", "all"],
+                    help="并集口径：全资产同类件的边合成一套 p99.9/尖刺（拆件前后可比，ADR §二十.24）")
     pg.add_argument("--no-section", dest="no_section", action="store_true",
                     help="判红不自动出横切面图（默认 G6t FAIL 时出 *_section.png）")
     pg.add_argument("--register", default=None, help="把 verdict/motion_smoke 落进 asset.json 的 checks.bindgate（U3 准入证据）")

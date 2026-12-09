@@ -425,6 +425,13 @@ def main(argv=None) -> int:
     # 判据与 pose_sweep 同源（p99.9 边长比），阈值取 RIG_PARAMS，不另立一套。
     # 用 2 骨 × 5 格的小扫（不是 49 格全扫）：闸门要能进流水线，20 秒内跑完。
     do_deform = str(o.get("deform-check", "1")) not in ("0", "false", "no")
+    # 并集口径（ADR §二十.24）：量「这条边伸了多少」，不按件分组取百分位。
+    # 拆件/拓扑改动前后只有这一口径可比（per-part 会因件边界变化漂 3.256→3.45）。
+    union = str(o.get("union", "0")).lower() in ("1", "true", "yes", "on", "auto", "all")
+    # "all"：全部件塞进一个桶（类由 --union-class 指定，默认 cloth）。拆件/改拓扑前后
+    # 边集不变时，只有这一档判词不动（ADR §二十.24）。
+    union_all = str(o.get("union", "0")).lower() == "all"
+    union_class = str(o.get("union-class", "cloth"))
     g6, worst6, rows6 = "SKIP", {}, []
     # 判红自动切面（ADR §二十.16）：G6t FAIL 时按「最热边高度」切一刀出图。
     # 为什么挂在闸门里而不是事后手搓：判红的瞬间才知道是哪根骨、哪个角度、哪个件；
@@ -451,7 +458,9 @@ def main(argv=None) -> int:
         pbones = [b.strip() for b in str(o.get("deform-bones", "DEF-upper_arm.L,DEF-upper_arm.R")).split(",") if b.strip()]
         dxs = ps.parse_range(o.get("deform-x", "-60,60,60"), (-60, 60, 60))
         dzs = ps.parse_range(o.get("deform-z", "-60,60"), (-60, 60, 120))
-        rows6 = ps.sweep(arm, meshes, pbones, dxs, dzs)
+        rows6 = (ps.sweep_union(arm, meshes, pbones, dxs, dzs,
+                                klass_override=(union_class if union_all else None)) if union
+                 else ps.sweep(arm, meshes, pbones, dxs, dzs))
         ps._clear(arm)                   # 扫完把姿势清掉，别把最后那格带进 json/后续步骤
         lim6 = {"skin": float(o.get("limit-skin", rp.ACCEPT_STRETCH_SKIN)),
                 "hair": float(o.get("limit-hair", rp.ACCEPT_STRETCH_HAIR)),
@@ -471,7 +480,11 @@ def main(argv=None) -> int:
     pb_all, arm_b = _part_probes(meshes), []
     if do_deform and do_torso:
         tb, degs = torso_spec(o.get("torso-bones"), o.get("torso-deg"), set(arm.pose.bones.keys()))
-        rows_t = [r for r in ps.sweep(arm, meshes, tb, degs, (0,)) if r["class"] == "cloth"] \
+        rows_t = ([r for r in ps.sweep_union(arm, meshes, tb, degs, (0,),
+                                             klass_override=(union_class if union_all else None))
+                   if r["class"] == "cloth"]
+                  if union else
+                  [r for r in ps.sweep(arm, meshes, tb, degs, (0,)) if r["class"] == "cloth"]) \
             if tb and degs else []
         # 臂探针档（ADR §二十）：白名单含臂骨的布件（袖口/袖段）在只有脊柱探针时是
         # 「不撕但不动」的假绿——A/B 已经用臂探针量过，整链必须同一把尺。
@@ -485,7 +498,14 @@ def main(argv=None) -> int:
                      or (_roles.get(ob.name) is None
                          and pb_all.get(ob.name, set()) & set(ARM_PROBES))]
         rows_arm = []
-        if arm_b and arm_parts:
+        if union:
+            # 并集口径下「两把尺」直接并成一组骨再扫：分件合并会重新引入分组差。
+            bones_u = list(dict.fromkeys(list(tb) + arm_b))
+            if bones_u and degs:
+                rows_t = [r for r in ps.sweep_union(arm, meshes, bones_u, degs, (0,),
+                                                    klass_override=(union_class if union_all else None))
+                          if r["class"] == "cloth"]
+        elif arm_b and arm_parts:
             rows_arm = [r for r in ps.sweep(arm, meshes, arm_b, degs, (0,))
                         if r["class"] == "cloth" and r["part"] in arm_parts]
             # 逐件合并：同一件在两把尺下的最坏值取大（两套都能弄坏它才算通过）
@@ -502,26 +522,29 @@ def main(argv=None) -> int:
         if g6t not in ("OK", "SKIP") and g6 != "FAIL":
             g6 = "FAIL"
         wt = worst_t.get("cloth") or {}
-        wrow = next((r for r in rows_t if r.get("part") == wt.get("part")), {})
+        # 并集行没有件名，最坏边所在的件记在 part_worst（判红出图要用真件）
+        wpart = str(wt.get("part_worst") or wt.get("part") or "")
+        wrow = wt if union else next((r for r in rows_t if r.get("part") == wt.get("part")), {})
         wbone = str(wt.get("worst_bone") or wrow.get("worst_bone") or wrow.get("bone") or "")
         sect_png, sect_mat, mat_cells, mat_rows = "", "", "", []
         print("GATE G6t torso_bend %s｜%d 骨 × %d 角度｜%s｜阈值 cloth≤%.2f 且 尖刺占比≤%.2f%%"
               % (g6t, len(tb), len(degs),
-                 ("cloth p99.9 %.2fx / 尖刺 %.2f%%（%s %s°）"
-                  % (wt["p999"], 100 * wt.get("spike_rate", 0.0), wt["part"], int(wt["x"]))) if wt else "无 cloth 件",
+                 ("cloth p99.9 %.2fx / 尖刺 %.2f%%（%s%s %s°）"
+                  % (wt["p999"], 100 * wt.get("spike_rate", 0.0),
+                     "并集·最坏件 " if union else "", wpart, int(wt["x"]))) if wt else "无 cloth 件",
                  lim_t["cloth"], 100 * sp_lim_t["cloth"]))
         # 判红就出图：刀面取热边高度，往下 1 px 都不猜（ADR §二十.16）
         if g6t.startswith("FAIL") and wt and not ("no-section" in o):
             from pathlib import Path as _P
             base = _P(o["json"]) if o.get("json") else _P(out or ".")
             sect_png = str(base.with_suffix("")) + "_section.png"
-            sect_png, _z = _auto_section(str(wt["part"]), wbone, float(wt.get("x", 0.0)),
+            sect_png, _z = _auto_section(wpart, wbone, float(wt.get("x", 0.0)),
                                          sect_png, hot_edges=True)
             sect_png = sect_png or ""
             # 用 GATE 前缀：run.py 的 VERDICT_KEEP 只放行判词行，别的前缀会被静默吃掉
             if sect_png:
                 print("GATE  section %s（%s %s %s° 热边高度，判红自动出图）"
-                      % (sect_png, wt["part"], wbone, int(wt.get("x", 0))))
+                      % (sect_png, wpart, wbone, int(wt.get("x", 0))))
             # 一行矩阵：判红的骨 × 全部角度（ADR §二十.21）。一格容易被当成挑图，
             # 一行能同时看到「哪几度坏、哪几度本来就没事」；口径直接复用 section_matrix。
             # 只出格子，拼图回 run.py（Blender 自带 python 没 PIL；ADR §二十.21）
@@ -529,7 +552,7 @@ def main(argv=None) -> int:
                 try:
                     import section_matrix as _sm
                     _cdir = str(base.with_suffix("")) + ".sect"
-                    _rows = _sm.render_cells(str(wt["part"]), [wbone], list(degs), _cdir,
+                    _rows = _sm.render_cells(wpart, [wbone], list(degs), _cdir,
                                              px=int(o.get("section-px", 200)), z_default=_z)
                     if _rows:
                         mat_cells, mat_png = _cdir, str(base.with_suffix("")) + "_matrix.png"
@@ -652,6 +675,8 @@ def main(argv=None) -> int:
                                       for r in clip_info.get("big_suspect", [])],
                       "reason": clip_info.get("reason")},
                "deform_model": dm,
+               "union": ("all" if union_all else bool(union)),
+               "union_class": union_class if union_all else None,
                "bbone_multi": len(bb_multi),
                "g6": {"verdict": g6,
                       "worst": {c: (None if not worst6.get(c) else
@@ -659,20 +684,21 @@ def main(argv=None) -> int:
                                      "max": round(worst6[c]["ratio"], 3),
                                      "part": worst6[c]["part"]}) for c in ("skin", "hair", "cloth")},
                       "cells": len(rows6),
-                      "parts": _by_part(rows6)},
+                      "parts": [] if union else _by_part(rows6)},
                "g6t": {"verdict": g6t,
                        "worst": (None if not (worst_t or {}).get("cloth") else
                                  {"p999": round(worst_t["cloth"]["p999"], 3),
                                   "spike_rate": round(worst_t["cloth"].get("spike_rate", 0.0), 5),
-                                  "part": worst_t["cloth"]["part"],
+                                  "part": wpart,
                                   "bone": wbone,
                                   "deg": worst_t["cloth"]["x"]}),
                        "auto_section": sect_png,
                        "auto_section_matrix": sect_mat,
                        "auto_section_matrix_cells": mat_cells,
                        "section_matrix_rows": mat_rows,
-                       "parts": _by_part(rows_t, {n: (set(tb + arm_b) if n in arm_parts
-                                                  else set(tb)) for n in pb_all}, _bmap)},
+                       "parts": [] if union else
+                                _by_part(rows_t, {n: (set(tb + arm_b) if n in arm_parts
+                                                      else set(tb)) for n in pb_all}, _bmap)},
                "g7": ({"verdict": g7, "hair_dragged": pen.get("hair_dragged"),
                        "hair_stuck": pen.get("hair_stuck"), "cells": pen.get("cells", {}),
                        "worst": pen.get("worst")} |
