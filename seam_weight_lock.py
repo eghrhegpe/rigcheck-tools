@@ -24,7 +24,7 @@ if str(HERE) not in sys.path:
 
 def parse_argv():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    o = {"out": "seamlock.blend", "grid": 1e-4, "top": 4, "dry": False, "rings": 0}
+    o = {"out": "seamlock.blend", "grid": 1e-4, "top": 4, "dry": False, "rings": 0, "harmonic": 0, "project": 0, "iters": 10}
     i = 0
     while i < len(argv):
         if argv[i] == "--out":
@@ -35,6 +35,12 @@ def parse_argv():
             o["top"] = int(argv[i + 1]); i += 2
         elif argv[i] == "--rings":
             o["rings"] = int(argv[i + 1]); i += 2
+        elif argv[i] == "--project":
+            o["project"] = int(argv[i + 1]); i += 2
+        elif argv[i] == "--iters":
+            o["iters"] = int(argv[i + 1]); i += 2
+        elif argv[i] == "--harmonic":
+            o["harmonic"] = int(argv[i + 1]); i += 2
         elif argv[i] == "--dry":
             o["dry"] = True; i += 1
         else:
@@ -132,6 +138,90 @@ def main():
                     W[k][i] = {g: w / su for g, w in acc.items()}
                     touched.add((k, i))
 
+    # 调和扩散：接缝顶点钉死（Dirichlet），其余顶点向邻居均值迭代 N 次——
+    # 把「两侧不同的权重场」摊成一片渐变，而不是把 5× 全压在接缝一圈（§二十.54 教训）
+    if o["harmonic"]:
+        locked = {}
+        for (kk, i) in touched:
+            locked.setdefault(kk, set()).add(i)
+        for k, m in enumerate(meshes):
+            pin = locked.get(k) or set()
+            if not pin:
+                continue
+            adj = {i: [] for i in range(len(m.data.vertices))}
+            for e in m.data.edges:
+                a, b = e.vertices
+                adj[a].append(b); adj[b].append(a)
+            order = [i for i in range(len(m.data.vertices)) if i not in pin]
+            for _ in range(o["harmonic"]):
+                for i in order:
+                    nb = adj[i]
+                    if not nb:
+                        continue
+                    acc = {}
+                    for j in nb:
+                        for g, w in W[k][j].items():
+                            acc[g] = acc.get(g, 0.0) + w / len(nb)
+                    acc = dict(sorted(acc.items(), key=lambda t: -t[1])[:o["top"]])
+                    su = sum(acc.values())
+                    if su > 0:
+                        W[k][i] = {g: w / su for g, w in acc.items()}
+                        touched.add((k, i))
+
+    # 跨缝投影：把切缝对当成「跨件边」接进同一张图，只在缝外 R 圈内做迭代平滑。
+    # 与 harmonic 的差别：两侧一起解，缝上每轮强制取对侧均值——权重场在缝处连续，
+    # 且不会因为「各自钉死一圈」而把整片内部拖走（§二十.54 里 p99 143mm 就是这么来的）。
+    if o["project"]:
+        starts2 = [0]
+        for m in meshes:
+            starts2.append(starts2[-1] + len(m.data.vertices))
+        gadj = {}
+        for k, m in enumerate(meshes):
+            off = starts2[k]
+            for e in m.data.edges:
+                a, b = off + e.vertices[0], off + e.vertices[1]
+                gadj.setdefault(a, []).append(b)
+                gadj.setdefault(b, []).append(a)
+        prs = [(a, b) for a, b in zip(i0.tolist(), i1.tolist())]
+        for a, b in prs:
+            gadj.setdefault(a, []).append(b)
+            gadj.setdefault(b, []).append(a)
+        band = {a for a, _ in prs} | {b for _, b in prs}
+        for _ in range(o["project"]):
+            band |= {nb for g in list(band) for nb in gadj.get(g, [])}
+
+        def gw(g):
+            k, i = loc(g)
+            return W[k][i]
+
+        for _ in range(o["iters"]):
+            for g in band:
+                nb = gadj.get(g)
+                if not nb:
+                    continue
+                acc = {}
+                for h in nb:
+                    for name, w in gw(h).items():
+                        acc[name] = acc.get(name, 0.0) + w / len(nb)
+                acc = dict(sorted(acc.items(), key=lambda t: -t[1])[:o["top"]])
+                su = sum(acc.values())
+                if su > 0:
+                    k, i = loc(g)
+                    W[k][i] = {name: w / su for name, w in acc.items()}
+                    touched.add((k, i))
+            for a, b in prs:
+                ka, ia = loc(a); kb, ib = loc(b)
+                acc = {}
+                for d in (W[ka][ia], W[kb][ib]):
+                    for name, w in d.items():
+                        acc[name] = acc.get(name, 0.0) + 0.5 * w
+                acc = dict(sorted(acc.items(), key=lambda t: -t[1])[:o["top"]])
+                su = sum(acc.values())
+                if su > 0:
+                    acc = {name: w / su for name, w in acc.items()}
+                    W[ka][ia] = W[kb][ib] = acc
+                    touched.add((ka, ia)); touched.add((kb, ib))
+
     # 落盘：清掉这些顶点的全部组，再按新权重写回
     if not o["dry"]:
         for k, m in enumerate(meshes):
@@ -152,8 +242,9 @@ def main():
                     m.vertex_groups[gidx[g]].add([i], val, "REPLACE")
         bpy.ops.wm.save_as_mainfile(filepath=str(Path(o["out"]).resolve()))
 
-    print("SEAMLOCK pairs %d｜改写 %d 对｜顶点 %d｜top%d｜rings%d｜%s"
-          % (len(i0), moved, len(touched), o["top"], o["rings"],
+    print("SEAMLOCK pairs %d｜改写 %d 对｜顶点 %d｜top%d｜rings%d｜harm%d｜proj%d×%d｜%s"
+          % (len(i0), moved, len(touched), o["top"], o["rings"], o["harmonic"],
+             o["project"], o["iters"],
              "dry" if o["dry"] else o["out"]))
     print("SEAMLOCK 件 %s" % names)
 
