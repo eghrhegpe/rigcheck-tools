@@ -109,9 +109,23 @@ def reset_pose():
         pb.rotation_mode = "XYZ"; pb.rotation_euler = (0, 0, 0)
         pb.location = (0, 0, 0); pb.scale = (1, 1, 1)
 tr_bad = []
+def find_bone(name):
+    if name in arm.pose.bones: return name
+    base = name.replace("DEF-", "")
+    for b in arm.pose.bones:
+        if b.name == base or b.name.endswith("." + base): return b.name
+    if base == "hips":  # 单根骨架用根骨代替 hips
+        roots_ = [b.name for b in arm.data.bones if b.parent is None]
+        if len(roots_) == 1: return roots_[0]
+    return None
 for drv, kind, tgts, ratio in TRANS:
-    if drv not in arm.pose.bones:
+    rb = find_bone(drv)
+    if rb is None:
         print("A6 transfer｜缺骨 %s，跳过" % drv); continue
+    drv = rb
+    tgts = tuple(t for t in tgts if t in bpy.data.objects)
+    if not tgts:
+        print("A6 transfer｜%s 目标件不存在（单件资产不适用），跳过" % drv); continue
     reset_pose(); dg.update()
     rest = {n: centroid(n) for n in tgts}
     arm.pose.bones[drv].rotation_mode = "XYZ"
