@@ -33,6 +33,7 @@ schema 对齐（与 defect_export.py 一致，前端零改动即可渲）：
 缓存：--out 已存在且比源 obj 新 → 跳过（同 viewer_serve._want 判据）。
 """
 import json
+import math
 import os
 import sys
 
@@ -57,6 +58,56 @@ def load_raw_mesh(path):
     _nv, coords, faces = load_mesh(path)
     return coords, faces
 
+
+
+def contact_stats(xs, ys, zs, comp, radius_mm=1.5, top_k=10):
+    """件级接触图（纯 stdlib）：跨连通块、距离 ≤ radius_mm 的顶点对统计。
+
+    只登记不判红：≥8 对=层叠接触（正常），1 对=点接触（正常），2–7 对=待查。
+    这是 2026-12-09 白模检测收口时新立的登记项，不参与任何闸门（ADR-009 §二十.46）。
+    """
+    r = radius_mm / 1000.0
+    r2 = r * r
+    cell = r
+    grid = {}
+    for i, (x, y, z) in enumerate(zip(xs, ys, zs)):
+        k = (int(math.floor(x / cell)), int(math.floor(y / cell)), int(math.floor(z / cell)))
+        grid.setdefault(k, []).append(i)
+    pairs = {}
+    for i, (x, y, z) in enumerate(zip(xs, ys, zs)):
+        ci = comp[i] if i < len(comp) else -1
+        cx, cy, cz = int(math.floor(x / cell)), int(math.floor(y / cell)), int(math.floor(z / cell))
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for dz in (-1, 0, 1):
+                    for j in grid.get((cx + dx, cy + dy, cz + dz), ()):
+                        if j <= i:
+                            continue
+                        cj = comp[j] if j < len(comp) else -1
+                        if cj == ci:
+                            continue
+                        ddx, ddy, ddz = x - xs[j], y - ys[j], z - zs[j]
+                        if ddx * ddx + ddy * ddy + ddz * ddz <= r2:
+                            key = (ci, cj) if ci < cj else (cj, ci)
+                            pairs[key] = pairs.get(key, 0) + 1
+    b_one = b_mid = b_big = 0
+    for n in pairs.values():
+        if n == 1:
+            b_one += 1
+        elif n < 8:
+            b_mid += 1
+        else:
+            b_big += 1
+    top = sorted(pairs.items(), key=lambda kv: -kv[1])[:top_k]
+    return {
+        "radius_mm": radius_mm,
+        "shells": len(set(comp)),
+        "pairs": len(pairs),
+        "pair_vert_pairs": {"1": b_one, "2-7": b_mid, "8+": b_big},
+        "max_pairs_one_pair": top[0][1] if top else 0,
+        "top": [{"a": int(a), "b": int(b), "verts": int(n)} for (a, b), n in top],
+        "note": "跨连通块 1.5mm 内重合顶点对；只登记不判红（ADR-009 §二十.46）",
+    }
 
 def defect_edges(xs, ys, zs, polys, min_m=0.0005):
     """焊 0.1mm 后按边分类，返回 (nm, flip) 边端点（0-based 原始代表顶点号）。
@@ -326,6 +377,7 @@ def build(path, parts_override=None):
         "seam_pairs_total": 0,          # renderStats 对 null 直接 .toLocaleString() 炸（实测）→ 补 0 兜底
         "poses": [], "uvs": uvs, "uv_density": uv_density, "uv_meta": uv_meta, "textures": [],
         "parts": r["parts"],
+        "contact": contact_stats(xs, ys, zs, vertex_comp),
         "defect_edges": {"nm": de_nm, "flip": de_flip,
                          "min_mm": 0.5, "note": "焊0.1mm边级；短边<0.5mm丢弃；与服务端边级图同口径"},
         "facing": facing,                # obj_facing 结论（纯展示：前端显示面朝哪 + 正/背视按钮）
