@@ -29,6 +29,10 @@ toollint 规则 6 会校验三方一致：文件在盘上存在 / entry 是真�
 from __future__ import annotations
 
 TOOLS = {
+    "bone_trim": {
+        "file": "bone_trim.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "收长骨：只缩 shoulder/breast/pelvis 尾端、方向不动；实测 GLB 不存骨长，仅 Blender 内有效",
+    },
     "bone_fit": {
         "file": "bone_fit.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "骨架贴合检查：逐骨采样点六向射线判内外 + 最近表面距离 + 骨长；可出骨管叠加图",
