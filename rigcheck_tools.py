@@ -29,6 +29,10 @@ toollint 规则 6 会校验三方一致：文件在盘上存在 / entry 是真�
 from __future__ import annotations
 
 TOOLS = {
+    "bone_fit": {
+        "file": "bone_fit.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "骨架贴合检查：逐骨采样点六向射线判内外 + 最近表面距离 + 骨长；可出骨管叠加图",
+    },
     "finger_count": {
         "file": "finger_count.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "数手指：手部测地极大+指管去重，判多指/连蹼（白模阶段最容易漏的一类）",
