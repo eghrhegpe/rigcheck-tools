@@ -519,6 +519,16 @@ TOOLS["weight_diff"] = {"file": "weight_diff.py", "runner": "blender_file",
                         "entry": None,
                         "purpose": "四同对照：两版权重同姿势顶点位移差/热边/翻面，抓「和=1 但已塌」（ADR §二十.29）"}
 
+TOOLS["weight_group_audit"] = {"file": "weight_group_audit.py", "runner": "blender_file",
+                               "digest": ("WEIGHT_AUDIT|", "DROP_ORPHANS|"),
+                               "entry": None,
+                               "purpose": "顶点组↔骨对账 + 孤儿组清理 + 形变骨口径影响数/权重和复检（XF_Tools merge 后清场，2026-12-09）"}
+
+TOOLS["stretch_view"] = {"file": "stretch_view.py", "runner": "blender_file",
+                          "digest": ("FOCUS", "Saved"),
+                          "entry": None,
+                          "purpose": "按判定格出拉伸图（只动一根骨、顶点按最大边比上色），让图与判词对齐（ADR §二十.38）"}
+
 TOOLS["zone_split"] = {"file": "zone_split.py", "runner": "blender_file",
                        "digest": ("ZONE ", "PART ", "→ "),
                        "entry": None,

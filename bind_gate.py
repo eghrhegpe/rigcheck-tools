@@ -681,9 +681,11 @@ def main(argv=None) -> int:
         sect_png, sect_mat, mat_cells, mat_rows = "", "", "", []
         print("GATE G6t torso_bend %s｜%d 骨 × %d 角度｜类别 %s｜%s｜阈值 %s 且 尖刺占比≤%.2f%%"
               % (g6t, len(tb), len(degs), "/".join(sorted(tclasses)),
-                 ("%s p99.9 %.2fx / 尖刺 %.2f%%（%s%s %s°）"
+                 ("%s p99.9 %.2fx / 尖刺 %.2f%%（%s%s %s°）｜本格最大边 %s"
                   % (str(wt.get("class", "")), wt["p999"], 100 * wt.get("spike_rate", 0.0),
-                     "并集·最坏件 " if union else "", wpart, int(wt["x"]))) if wt else "无 %s 件" % "/".join(sorted(tclasses)),
+                     "并集·最坏件 " if union else "", wpart, int(wt["x"]),
+                     ("%.2fx（p99.9 的 %.1f 倍）" % (wt["ratio"], wt["ratio"] / max(1e-6, wt["p999"])))
+                     if wt.get("ratio") else "-")) if wt else "无 %s 件" % "/".join(sorted(tclasses)),
                  "/".join("%s≤%.2f" % (c, lim_t[c]) for c in sorted(tclasses)),
                  100 * float(o.get("torso-spike-rate", 0.005))))
         # 判红就出图：刀面取热边高度，往下 1 px 都不猜（ADR §二十.16）
