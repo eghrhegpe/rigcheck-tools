@@ -492,6 +492,10 @@ TOOLS["section_compare"] = {"file": "section_compare.py", "runner": "blender_fil
                             "digest": ("SECTION ", "section 找不到"),
                             "entry": "section",
                             "purpose": "横切面对比：沿水平面切开布料、从上往下拍切口，撕裂处会飞出一圈尖刺（ADR §二十.15）"}
+TOOLS["section_matrix"] = {"file": "section_matrix.py", "runner": "blender_file",
+                           "digest": ("MATRIX ", "matrix 找不到"),
+                           "entry": None,
+                           "purpose": "多骨×多角度切片矩阵：一次跑完 18 格切片+读数，供一眼扫全（ADR §二十.20）"}
 
 TOOLS["bind_gate"] = {"file": "bind_gate.py", "runner": "blender_file",
                       "digest": ("G1 ", "G2 ", "G3 ", "G4 ", "GATE"), "entry": "bindgate",
