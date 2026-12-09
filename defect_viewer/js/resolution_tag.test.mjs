@@ -2,17 +2,25 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resBadge } from './resolution_tag.js';
 
-test('封顶 → 黄字带毫米', () => {
-  const r = resBadge({ gen: 'remesh-capped', capped: true, detail_mm: 12.7, rule: '面数 59832 ≥ 57000' });
+test('封顶 → 黄字带细节占比', () => {
+  const r = resBadge({ gen: 'remesh-capped', capped: true, detail_rel_pct: 1.36, detail_mm: 12.7, tris: 59832, rule: '面数 59832（顶带 57000–62000）' });
   assert.equal(r.hidden, false);
   assert.ok(r.html.includes('分辨率封顶'));
-  assert.ok(r.html.includes('12.7mm'));
+  assert.ok(r.html.includes('1.36%'));
 });
 
 test('自适应 → 绿字，不写"封顶"', () => {
-  const r = resBadge({ gen: 'adaptive', capped: false, detail_mm: 6.6, rule: '未封顶（49757 面 / 6.6mm）' });
+  const r = resBadge({ gen: 'adaptive', capped: false, detail_rel_pct: 0.66, detail_mm: 6.6, tris: 49757, rule: '面数 49757 不在顶带 57000–62000' });
   assert.equal(r.hidden, false);
   assert.ok(r.html.includes('自适应'));
+  assert.ok(!r.html.includes('封顶 ·'));
+});
+
+test('高密度源 → 蓝字带面数，不说封顶', () => {
+  const r = resBadge({ gen: 'high-density', capped: false, detail_rel_pct: 0.15, tris: 1431104, rule: '高密度源：1431104 面' });
+  assert.equal(r.hidden, false);
+  assert.ok(r.html.includes('高密度源'));
+  assert.ok(r.html.includes('1,431,104'));
   assert.ok(!r.html.includes('封顶 ·'));
 });
 

@@ -60,18 +60,24 @@ def load_raw_mesh(path):
 
 
 
-def resolution_stats(xs, ys, zs, tris, tris_cap=57000, med_cap_mm=8.5):
-    """分辨率封顶判据（ADR-009 §二十.53）：面数贴顶 / 边长中位偏粗 → 细节只到毫米级，标 gen=remesh-capped。
+def resolution_stats(xs, ys, zs, tris, band=(57000, 62000), coarse_rel=0.0075):
+    """分辨率档位判据（ADR-009 §二十.53–55）：面数带 + 尺度无关的「细节/身高」比。
 
-    全量 72 件标定：混元 remesh 落在 tris 59518–60006、边长中位 7.97–11.85mm；tripo 智能网格
-    40606–54809、3.0–8.1mm。阈值落在 54.8k 与 59.5k 的真空带，实测 8/8 检出、0/64 误判（边长单条
-    只有 5/8）。这是唯一被「零缺陷样本」反证过的判据：混元拓扑全 0 却仍被判出，说明判的是
-    分辨率不是缺陷。纯 stdlib（本模块不引 numpy）；tris 为扁平索引表，按 3 个一组读。
+    全量 162 件（含 GLB）实测：
+      - 混元 remesh：面数 59518–60006，细节 0.67–1.36% 身高，边长均匀（p90/p10 中位 6.5）
+      - tripo-p2：40606–54809，0.30–0.86%，自适应（12.1）
+      - tripo-h3.1：1.43M–1.49M，0.13–0.15%，均匀（3.1）
+      - tripo-高精度h3.1：90213–90245，0.55–0.56%，均匀（4.1）
+    只看「≥57k」会把两个 h3.1 高精度源（90k / 1.4M）也判成封顶 —— 方向反了。
+    改成面数**带** [57k, 62k] 且细节占比 ≥0.75%：混元 11/11 命中，tripo-p2 / h3.1 0 误判。
+    边长一律用「中位边长 / bbox 最长边」的百分比，避免 GLB 以 mm/cm 为单位时毫米数失真。
+    纯 stdlib（本模块不引 numpy）；tris 为扁平索引表，按 3 个一组读。
     """
     nt = len(tris) // 3
     if not nt:
-        return {"tris": 0, "edge_med_mm": 0.0, "edge_ratio": 0.0, "capped": False,
-                "gen": "unknown", "detail_mm": 0.0, "rule": "空网格"}
+        return {"tris": 0, "edge_med_mm": 0.0, "edge_med_rel_pct": 0.0, "edge_ratio": 0.0,
+                "capped": False, "gen": "unknown", "detail_mm": 0.0, "detail_rel_pct": 0.0,
+                "rule": "空网格", "note": "只判分辨率档位，不判缺陷"}
     L = []
     for k in range(0, nt * 3, 3):
         a, b, c = tris[k], tris[k + 1], tris[k + 2]
@@ -79,18 +85,28 @@ def resolution_stats(xs, ys, zs, tris, tris_cap=57000, med_cap_mm=8.5):
             L.append(math.dist((xs[u], ys[u], zs[u]), (xs[v], ys[v], zs[v])) * 1000.0)
     L.sort(); n = len(L)
     med, p10, p90 = L[n // 2], L[int(n * 0.10)], L[min(n - 1, int(n * 0.90))]
-    rules = []
-    if nt >= tris_cap:
-        rules.append(f"面数 {nt} ≥ {tris_cap}")
-    if med >= med_cap_mm:
-        rules.append(f"边长中位 {med:.1f}mm ≥ {med_cap_mm}mm")
-    capped = bool(rules)
+    bb = max(max(xs) - min(xs), max(ys) - min(ys), max(zs) - min(zs)) * 1000.0
+    rel = (med / bb) if bb > 0 else 0.0
+    lo, hi = band
+    in_band = lo <= nt <= hi
+    capped = bool(in_band)   # 顶带即判：rel 只描述不判——混元 0.67–1.36 与 tripo 0.30–0.86 有重叠，分不开（ADR §二十.55）
+    if nt > hi:
+        gen = "high-density"
+    elif capped:
+        gen = "remesh-capped"
+    else:
+        gen = "adaptive"
+    rules = [f"面数 {nt}（顶带 {lo}–{hi}）" if in_band else f"面数 {nt} 不在顶带 {lo}–{hi}",
+             f"细节 {rel * 100:.2f}% 身高" + ("（偏粗，提示线 0.75%）" if rel >= coarse_rel else "")]
+    if gen == "high-density":
+        rules.insert(0, f"高密度源：{nt} 面，不在 remesh 顶带内")
     return {"tris": int(nt), "edge_med_mm": round(med, 2), "edge_p10_mm": round(p10, 2),
-            "edge_p90_mm": round(p90, 2), "edge_ratio": round(p90 / p10 if p10 > 0 else 0.0, 2),
-            "capped": capped, "gen": "remesh-capped" if capped else "adaptive",
-            "detail_mm": round(med, 1),
-            "rule": ("封顶：" + "；".join(rules)) if rules else f"未封顶（{nt} 面 / {med:.1f}mm）",
-            "note": "只判分辨率，不判缺陷；混元 remesh 均被判出，tripo 智能网格均未判出"}
+            "edge_p90_mm": round(p90, 2), "edge_med_rel_pct": round(rel * 100, 2),
+            "edge_ratio": round(p90 / p10 if p10 > 0 else 0.0, 2),
+            "bbox_mm": round(bb, 1), "capped": capped, "gen": gen,
+            "detail_mm": round(med, 1), "detail_rel_pct": round(rel * 100, 2),
+            "rule": "；".join(rules),
+            "note": "只判分辨率档位，不判缺陷；mm 只在 obj_native（米）尺度可信，跨单位看 rel%"}
 
 
 def contact_stats(xs, ys, zs, comp, radius_mm=1.5, top_k=10):

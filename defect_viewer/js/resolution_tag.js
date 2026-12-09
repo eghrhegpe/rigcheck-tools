@@ -1,13 +1,18 @@
-// 分辨率封顶标记（ADR-009 §二十.53）：three.json 的 resolution 字段 → 3D 页一行提示。
-// 只描述分辨率，不描述缺陷；措辞里别出现「缺陷/破面」这类词，免得被当成质量判词。
+// 分辨率档位标记（ADR-009 §二十.53–55）：three.json 的 resolution 字段 → 3D 页一行提示。
+// 三档：remesh-capped（贴顶带，细节到毫米级就没了）/ high-density（h3.1 那类高精度源）/ adaptive。
+// 只描述分辨率，不描述缺陷；措辞里别出现「缺陷/破面」，免得被当成质量判词。
 export function resBadge(res) {
   if (!res || !res.gen || res.gen === 'unknown') return { hidden: true, html: '' };
-  const mm = res.detail_mm == null ? '—' : String(res.detail_mm);
+  const pct = res.detail_rel_pct == null ? '—' : String(res.detail_rel_pct);
+  const mm = res.detail_mm == null ? null : String(res.detail_mm);
   const rule = res.rule ? ` <span style="color:#8a94a6">${esc(res.rule)}</span>` : '';
+  const size = res.tris ? `（${Number(res.tris).toLocaleString()} 面）` : '';
   if (res.capped) {
-    return { hidden: false, html: `<span style="color:#e0a030">▲ 分辨率封顶 · 细节 ${mm}mm</span>${rule}` };
+    return { hidden: false, html: `<span style="color:#e0a030">▲ 分辨率封顶 · 细节 ${pct}% 身高</span>${rule}` };
   }
-  return { hidden: false, html: `<span style="color:#7bd88f">分辨率 ${mm}mm · 自适应</span>${rule}` };
+  if (res.gen === 'high-density') {
+    return { hidden: false, html: `<span style="color:#7fb2e5">高密度源 ${size} · 细节 ${pct}%</span>${rule}` };
+  }
+  return { hidden: false, html: `<span style="color:#7bd88f">自适应 · 细节 ${pct}%${mm ? `（约 ${mm}mm）` : ''}</span>${rule}` };
 }
-function rule_text(s) { return String(s).replace(/[<>&]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c])); }
-function esc(s) { return rule_text(s); }
+function esc(s) { return String(s).replace(/[<>&]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c])); }
