@@ -607,6 +607,9 @@ def cmd_bindchain(a) -> int:
     sm = int(getattr(a, "smooth", 0) or 0)
     if sm:
         wr_args += ["--smooth", str(sm)]   # 件内 Laplacian：抹 top-k 截断翻面（ADR §二十.12）
+    fb = str(getattr(a, "fold_bbones", "") or "")
+    if fb:
+        wr_args += ["--fold-bbones", fb]   # 件级/资产级折段声明（ADR §二十.13/§二十.14）
     # 默认链（R8 切换）：角色驱动 + 清单覆盖层自动生效。
     # --no-roles 关角色，--no-manifest 关清单；两者都给 = 回到旧件名表。
     if not getattr(a, "no_roles", False):
@@ -4622,6 +4625,8 @@ def cmd_bindgate(a) -> int:
             argv += ["--" + k, str(v)]
     if getattr(a, "no_section", False):
         argv += ["--no-section"]
+    if getattr(a, "hair_arm_exempt", None):
+        argv += ["--hair-arm-exempt", str(a.hair_arm_exempt)]
     p = in_blender(str(blend), _script("bind_gate"), argv, verbose=a.verbose)
     reg = getattr(a, "register", None)
     if reg and p.returncode not in (0, 1):
@@ -4803,6 +4808,8 @@ def main(argv=None) -> int:
     bc.add_argument("--torso-iters", type=int, default=2, help="torso 平滑迭代（默认 2）")
     bc.add_argument("--roles", action="store_true",
                     help="（R8 后已为默认）件白名单走角色推断；保留以兼容旧命令行")
+    bc.add_argument("--fold-bbones", dest="fold_bbones", default="",
+                    help="把名字含这些子串的多段 B-Bone 折成单段（逗号分隔；默认不折，只有作者骨架需要）")
     bc.add_argument("--no-roles", action="store_true", help="关角色推断，回旧件名表")
     bc.add_argument("--no-manifest", action="store_true",
                     help="关清单覆盖层（默认自动使用 out 目录下的 breadth_*.json）")
@@ -5126,6 +5133,9 @@ def main(argv=None) -> int:
     # 形变模型自报（ADR §二十.11）：bbone（默认，按作者骨架测）/ lbs（折叠 B-Bone 段，等于 glTF/引擎）
     pg.add_argument("--deform-model", dest="deform_model", default=None,
                     choices=["bbone", "lbs"], help="除错口径；lbs 会把 B-Bone 多段骨折成单段再测")
+    pg.add_argument("--hair-arm-exempt", dest="hair_arm_exempt", default=None,
+                    choices=["auto", "0", "1"],
+                    help="G7：长发件与臂骨无权重往来时，手臂格的 hair 变号记为姿势碰撞（默认不启用）")
     pg.add_argument("--no-section", dest="no_section", action="store_true",
                     help="判红不自动出横切面图（默认 G6t FAIL 时出 *_section.png）")
     pg.add_argument("--register", default=None, help="把 verdict/motion_smoke 落进 asset.json 的 checks.bindgate（U3 准入证据）")

@@ -173,6 +173,18 @@ check("deform: 没有 B-Bone 的骨架默认 lbs", bg.resolve_deform_model("", 0
 check("deform: 显式 lbs 覆盖缺省", bg.resolve_deform_model("lbs", 52) == "lbs")
 check("deform: 显式 bbone 覆盖缺省", bg.resolve_deform_model("bbone", 0) == "bbone")
 
+# R44：G7 长发-手臂碰撞豁免（纯函数，不依赖 Blender）
+_rows = [{"bone": "DEF-upper_arm.L", "by_klass": {"hair": 3, "skin": 1},
+          "hair_dragged": 2, "flips": 4},
+         {"bone": "DEF-spine.004", "by_klass": {"hair": 1}, "hair_dragged": 0, "flips": 1}]
+_out, _n = bg.apply_hair_arm_exempt([dict(r, by_klass=dict(r["by_klass"])) for r in _rows], 0.0)
+check("G7 豁免: 臂骨格 hair 账搬进 *_exempt", _n == 3 and _out[0]["by_klass"]["hair"] == 0
+      and _out[0]["hair_exempt"] == 3 and _out[1]["by_klass"]["hair"] == 1)
+check("G7 豁免: hair_dragged 同步归零",
+      _out[0]["hair_dragged"] == 0 and _out[0]["hair_dragged_exempt"] == 2)
+_out2, _n2 = bg.apply_hair_arm_exempt([dict(_rows[0], by_klass=dict(_rows[0]["by_klass"]))], 5.0)
+check("G7 豁免: 长发真吃了臂骨权重时不动账", _n2 == 0 and _out2[0]["by_klass"]["hair"] == 3)
+
 # 收口放在最后：上面 T1 段若早退，那几条「烟测未跑 → 不得 U3」永远不会影响 rc
 # （2026-12-08 实测：旧版在 G7 段后就 sys.exit，T1 三条只打印断言、从不计红）
 if BAD:
@@ -181,3 +193,4 @@ if BAD:
         print("  -", n, d)
     sys.exit(1)
 print("OK %d 项（G1/G2/G3/G4 边界 + 位移读数 + T1 烟测同件指纹）" % OK)
+

@@ -507,7 +507,7 @@ def _plan_score(arm, ob, plan, rest, edges, bone, deg=70.0):
 
 
 def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
-            roles=False, autobreadth=False, manifest=None) -> dict:
+            roles=False, autobreadth=False, manifest=None, fold_bbones="") -> dict:
     """把所有网格的权重**清空重建**，落盘。
 
     `stitch` 默认 **关**：card1 H3.5 实测「同位置跨件取平均」反而更坏（1.09× → 122×）——
@@ -661,6 +661,18 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
         print("BREADTH " + " ".join(f"{k}={v}" for k, v in sorted(bs.items())))
     for row in stat.get("autobreadth", []):
         print(f"AUTOBREADTH {row[0]} narrow={row[1]} broad={row[2]} → {row[3]}")
+    # 件级/资产级「折段」声明（ADR §二十.13/§二十.14）：多段 B-Bone 的顶点会落进不同段矩阵，
+    # 相邻顶点跨段即跳变。只有作者骨架（unicorn）靠它救命；对 LBS 资产是 no-op，
+    # 对 matsuri 反而更差（2.92→3.02），所以**默认不折**，由调用方显式点名骨链。
+    n_fold = 0
+    pats = [t.strip() for t in str(fold_bbones).split(",") if t.strip()]
+    if pats:
+        for b in arm.data.bones:
+            if b.bbone_segments > 1 and any(t in b.name for t in pats):
+                b.bbone_segments = 1
+                n_fold += 1
+        print("FOLD_BBONE %d 根 → 单段（%s）" % (n_fold, ",".join(pats)))
+    stat["fold_bbone"] = n_fold
     bpy.ops.wm.save_as_mainfile(filepath=str(out_path))
     print(f"→ {out_path}")
     return stat
@@ -1069,7 +1081,8 @@ def main(argv=None) -> int:
                      roles=bool(o.get("roles")),
                      autobreadth=bool(o.get("autobreadth")),
                      smooth=int(o.get("smooth", 0) or 0),
-                     manifest=str(o.get("manifest") or "") or None)
+                     manifest=str(o.get("manifest") or "") or None,
+                     fold_bbones=str(o.get("fold-bbones") or ""))
         if o.get("json"):
             import json as _json
             from pathlib import Path as _P

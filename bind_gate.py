@@ -249,6 +249,30 @@ def resolve_deform_model(requested: str, n_multi: int) -> str:
     return "bbone" if n_multi else "lbs"
 
 
+def apply_hair_arm_exempt(rows, w_arm, thresh=0.5):
+    """长发件与臂骨无权重往来（w_arm<thresh）时，手臂格里的 hair 变号是姿势碰撞。
+
+    只搬账、不改总变号：把 `by_klass["hair"]` 与 `hair_dragged` 挪进 `*_exempt`，
+    让 G7 的 hair 判词不看这部分；诊断字段仍留在 cells 里可查。
+    返回 (rows, 豁免条数)。
+    """
+    if w_arm >= thresh:
+        return rows, 0
+    n_ex = 0
+    for c in rows:
+        if str(c.get("bone", "")).split(".")[0] in ("DEF-upper_arm", "DEF-forearm", "DEF-hand"):
+            n = int((c.get("by_klass") or {}).get("hair", 0))
+            if n:
+                c["hair_exempt"] = c.get("hair_exempt", 0) + n
+                c["by_klass"]["hair"] = 0
+                n_ex += n
+            d = int(c.get("hair_dragged", 0))
+            if d:
+                c["hair_dragged_exempt"] = c.get("hair_dragged_exempt", 0) + d
+                c["hair_dragged"] = 0
+    return rows, n_ex
+
+
 def main(argv=None) -> int:
     o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
     max_share = float(o.get("max-share", 0.40))
@@ -512,7 +536,29 @@ def main(argv=None) -> int:
                 ("DEF-upper_arm.R", 60.0, 0.0), ("DEF-thigh.L", 45.0, 0.0)]
         n_hair = sum(1 for o in meshes if ps.klass(o.name) == "hair")
         rows7 = pu.cells(arm, meshes, L, T, plan, stuck=stuck) if len(L["A"]) else []
+        # G7 口径扩展（opt-in，默认关）：长发件若与臂骨**完全无权重往来**，手臂格里的 hair 变号
+        # 是「抬手扫进静态长发」的姿势碰撞，不是权重缺陷（unicorn hair_long_L 臂骨权重 0 条、
+        # 父链根在 DEF-spine.006）。默认不做，历史判词可复现；`--hair-arm-exempt auto` 显式开。
+        n_ex = 0
+        if str(o.get("hair-arm-exempt", "0")).lower() in ("auto", "1", "yes", "true"):
+            arm_g = {b.name for b in arm.data.bones
+                     if b.name.split(".")[0] in ("DEF-upper_arm", "DEF-forearm", "DEF-hand")}
+            w_arm = 0.0
+            for ob in meshes:
+                if ps.klass(ob.name) != "hair":
+                    continue
+                gi = {g.index for g in ob.vertex_groups if g.name in arm_g}
+                for v in ob.data.vertices:
+                    for g in v.groups:
+                        if g.group in gi:
+                            w_arm += g.weight
+            if w_arm < 0.5:
+                rows7, n_ex = apply_hair_arm_exempt(rows7, w_arm)
+                if n_ex:
+                    print("GATE  note hair-arm-collision 豁免 %d（长发件对臂骨权重和 %.2f<0.5）"
+                          % (n_ex, w_arm))
         g7, pen = pu.verdict(rows7, pen_hair_max, n_links=len(L["A"]), n_hair_pieces=n_hair)
+        pen["hair_exempt"] = n_ex
         w = pen.get("worst") or {}
         print("GATE G7 deform_penetration %s｜贴合点对 %d｜hair 变号 %d（拖 %d/卡 %d，限 %d）｜总变号 %d"
               "｜最深 %s%s" % (g7, len(L["A"]), pen["hair"], pen.get("hair_dragged", 0),
