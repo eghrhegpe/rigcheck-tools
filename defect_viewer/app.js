@@ -2386,6 +2386,46 @@ function setPosed(i) {
   }
 }
 
+
+/* 缺陷边画成细三棱柱：WebGL 线宽被驱动锁 1px，全身看不出来；tube 直径随模型高度走，
+   远景也有 2~3px。edges 端点索引与几何 position 共用，四模/单版都能用。 */
+function makeDefectTube(geometry, edges, color, radius) {
+  const pos = geometry.getAttribute('position').array;
+  const vp = [], vi = [];
+  const push = (x, y, z) => { vp.push(x, y, z); };
+  for (const e of (edges || [])) {
+    const a = e[0] * 3, b = e[1] * 3;
+    const ax = pos[a], ay = pos[a + 1], az = pos[a + 2];
+    const bx = pos[b], by = pos[b + 1], bz = pos[b + 2];
+    let dx = bx - ax, dy = by - ay, dz = bz - az;
+    const len = Math.hypot(dx, dy, dz);
+    if (len < 1e-9) continue;
+    dx /= len; dy /= len; dz /= len;
+    const rx = Math.abs(dy) > .95 ? 1 : 0, ry = Math.abs(dy) > .95 ? 0 : 1;
+    let sx = dy * 0 - dz * ry, sy = dz * rx - dx * 0, sz = dx * ry - dy * rx;
+    const sl = Math.hypot(sx, sy, sz) || 1; sx /= sl; sy /= sl; sz /= sl;
+    const tx = dy * sz - dz * sy, ty = dz * sx - dx * sz, tz = dx * sy - dy * sx;
+    const base = vp.length / 3;
+    for (const [px, py, pz] of [[ax, ay, az], [bx, by, bz]]) {
+      for (const [u, v] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) {
+        push(px + (sx * u + tx * v) * radius, py + (sy * u + ty * v) * radius,
+             pz + (sz * u + tz * v) * radius);
+      }
+    }
+    for (let k = 0; k < 4; k++) {
+      const n = (k + 1) % 4;
+      vi.push(base + k, base + n, base + 4 + n, base + k, base + 4 + n, base + 4 + k);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(vp, 3));
+  g.setIndex(vi);
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({
+    color, transparent: true, opacity: .95, side: THREE.DoubleSide }));
+  m.renderOrder = 2;   // 走深度测试：背面的缺陷边不透过身体，前后分得清
+  return m;
+}
+
 function syncEdgeLines() {
   if (edgeLines) edgeLines.visible = (vMode === 'edge');
 }
@@ -3019,22 +3059,12 @@ function applyData() {
   edgeLines = null;
   const de = D.defect_edges;
   if (de && ((de.nm && de.nm.length) || (de.flip && de.flip.length))) {
-    // 两色分开画、各用实色材质：LineBasicMaterial + 顶点色在 swiftshader 实测被当白线，
-    // 分对象最稳（也便于以后调粗/调透明）。
+    // 画成细 tube（WebGL 线宽锁 1px，远景几乎看不见）；直径按模型高度定，缩放到 128px 也有 2px。
     edgeLines = new THREE.Group();
-    const addSeg = (arr, color) => {
-      if (!arr || !arr.length) return;
-      const idx = [];
-      for (const e of arr) idx.push(e[0], e[1]);
-      const eg = new THREE.BufferGeometry();
-      eg.setAttribute('position', posAttr);
-      eg.setIndex(idx);
-      const ln = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({
-        color, transparent: true, opacity: .95, depthTest: false }));
-      ln.renderOrder = 3;   // 压在面上，别被白模壳挡住
-      edgeLines.add(ln);
-    };
-    addSeg(de.nm, 0xe5484d); addSeg(de.flip, 0xff4fd8);
+    const h = geo.boundingBox ? (geo.boundingBox.getSize(new THREE.Vector3()).y || 1) : 1;
+    const rad = h * 0.006;
+    if (de.nm && de.nm.length) edgeLines.add(makeDefectTube(geo, de.nm, 0xe5484d, rad));
+    if (de.flip && de.flip.length) edgeLines.add(makeDefectTube(geo, de.flip, 0xff4fd8, rad * .8));
     scene.add(edgeLines);
   }
 
@@ -3251,20 +3281,10 @@ function makeQuadScene(js, v) {
     // 与单版「缺陷边」一致：灰模 + 只画缺陷边；四格也走同一判据。
     sc.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({
       color: 0x9aa3ad, roughness: .85, metalness: 0, flatShading: true, side: THREE.DoubleSide })));
-    const addSeg = (arr, color) => {
-      if (!arr || !arr.length) return;
-      const idx = [];
-      for (const e of arr) idx.push(e[0], e[1]);
-      const eg = new THREE.BufferGeometry();
-      eg.setAttribute('position', g.getAttribute('position'));
-      eg.setIndex(idx);
-      const ln = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({
-        color, transparent: true, opacity: .95, depthTest: false }));
-      ln.renderOrder = 3;
-      sc.add(ln);
-    };
-    addSeg(js.defect_edges.nm, 0xe5484d);
-    addSeg(js.defect_edges.flip, 0xff4fd8);
+    const h = g.boundingBox ? (g.boundingBox.getSize(new THREE.Vector3()).y || 1) : 1;
+    const rad = h * 0.006;
+    if (js.defect_edges.nm?.length) sc.add(makeDefectTube(g, js.defect_edges.nm, 0xe5484d, rad));
+    if (js.defect_edges.flip?.length) sc.add(makeDefectTube(g, js.defect_edges.flip, 0xff4fd8, rad * .8));
     return sc;
   }
   const col = new Float32Array(n * 3);
