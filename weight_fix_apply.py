@@ -109,7 +109,11 @@ def write_weights(m, w):
 
 def main():
     o = parse_argv()
-    arm = pick_arm(); meshes = skin_meshes(arm)
+    arm = pick_arm()
+    # 归一化/cap 是**交付口径**，必须覆盖全部变形件（只改 skin 类会漏 cloth/hair，
+    # 那部分顶点的和仍会是 0.71–2.12，glb 靠导出器兜底才变 1，见 §二十.56）
+    meshes = [m for m in bpy.data.objects if m.type == "MESH" and m.parent == arm
+              and len(m.vertex_groups)]
     chg, per_vert = [], 0
     for m in meshes:
         w0 = read_weights(m)

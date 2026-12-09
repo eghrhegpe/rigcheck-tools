@@ -351,23 +351,27 @@ def run_py(script: str, args=(), label=None, verbose=False):
     return run(cmd, label or script, verbose=verbose)
 
 
-_IN_GATE = False
-
-
 def _gate(name: str, a, fn) -> int:
     """读类闸门的统一入口：六仓工作树没动就复用上次判词（--no-cache 强制重跑）。
 
-    嵌套调用（doctor 里各分项）不再套一层缓存，否则同一份判词会被缓存两次、
-    命中顺序也乱。
+    2026-12-09（D9）：**允许嵌套命中**。原实现用 `_IN_GATE` 把 doctor 内部分项
+    （docslint/toollint/table）一律挡在缓存外，理由是「同一份判词被缓存两次、命中顺序会乱」——
+    实测代价是同一个人提交前 `guard` 再 `doctor` 会把 docslint(~31s)/toollint(~43s)/table(~31s)
+    再全跑一遍（D9 的 35s 重叠就是这么来的）。缓存键是「闸门名 + 该闸门读的那几个仓的指纹」
+    （`gate_cache.GATE_SCOPE`），同名同树 → 判词必然相同；内层写一份、外层整段再写一份，
+    只是多占几个 KB，换来的是第二次命令直接命中。深度只用于「同名自嵌套」防死循环。
     """
-    global _IN_GATE
-    if _IN_GATE or getattr(a, "no_cache", False):
-        return fn()
-    _IN_GATE = True
-    try:
-        return gate_cache.cached(name, fn)
-    finally:
-        _IN_GATE = False
+    if getattr(a, "no_cache", False) or getattr(a, "fix", False):
+        return fn()          # --fix 会改盘：判词是「改完的」，缓存它等于缓存状态变化
+    p = getattr(a, "path", None)
+    if p:
+        # 缓存键只有「闸门名 + 仓指纹」，不含 --path：非默认根直跑，免得两个根串味
+        try:
+            if Path(p).resolve() != HERE.parent:
+                return fn()
+        except OSError:
+            return fn()
+    return gate_cache.cached(name, fn)
 
 
 def run_blender(script: str, args=(), blend=None, keep=_UNSET, label=None, verbose=False):
