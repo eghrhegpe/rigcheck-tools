@@ -315,7 +315,19 @@ async function openVariant3D(obj, dir) {
   vMode = want;
   syncVariantFocus(obj);   // 显示哪版就选中哪版：三处高亮统一由这里兜底（含首次进 3D 时 chip 未定的情形）
   const ok = await switchData(`/api/obj-three?dir=${encodeURIComponent(dir)}&obj=${encodeURIComponent(obj)}`);
-  if (!ok || !isCurrent()) return;
+  if (!ok || !isCurrent()) {
+    // 失败时旧网格还在场景里、旧摘要也还挂着，只有 chip 高亮换成了新版：
+    // 不处理就是「选中 A、画面和读数还是 B」的假一致。这里清画面并把摘要改成失败态。
+    if (isCurrent()) {
+      if (mesh) mesh.visible = false;
+      if (wire) wire.visible = false;
+      $('v3dSummary').innerHTML = `<b style="color:var(--tx)">${esc(stemOf(obj))}</b><br>`
+        + '<span style="color:#e5484d">读数加载失败：/api/obj-three 未返回本版数据（画面已清空，不代表空模型）</span><br>'
+        + '<span style="color:var(--dim)">可重试：重选同一版或刷新页面</span>';
+      toast('本版读数加载失败：' + stemOf(obj));
+    }
+    return;
+  }
   if (!borrow3DToVariant()) return;
   setVMode(want);   // 从 UV 预览回来：恢复白模自己的模式，别把 UV 密度带进来（非 quiet：顺手把 URL 的 vmode 清掉）
   const pm = await partmap(dir);
@@ -384,7 +396,15 @@ function setVariantTab(tab) {
     toggleQuad();   // 4模同框：async 取 4 份读数后借视口铺 2×2
   }
 }
-function takeDeepObj() { const v = _deepObjPending; _deepObjPending = ''; return v; }
+function takeDeepObj() {
+  const v = _deepObjPending;
+  _deepObjPending = '';
+  if (!v) return '';
+  const norm = x => String(x || '').replace(/\\/g, '/');
+  if (_deepObjScope.asset && norm(_deepObjScope.asset) !== norm(curAsset?.dir)) return '';
+  if (_deepObjScope.outfit && norm(_deepObjScope.outfit) !== norm(curOutfit)) return '';
+  return v;
+}
 
 async function ensureVariant3D(wantArg = '') {
   const want = wantArg || takeDeepObj();
@@ -443,6 +463,12 @@ const _vModeByStage = { ...V_MODE_HOME };   // 每页记住自己的模式，切
 // 不先存下来会被「已有 _vActiveObj」抢跑（实测刷新后总落第一版）。
 let _deepObjPending = new URLSearchParams(location.search).get('obj')
   || new URLSearchParams(location.search).get('vobj') || '';
+// 深链 obj 只在它带来的 asset/outfit 还成立时才算数：先换了资产再进 3D，
+// 不能拿上一资产的版名去新资产里碰运气（碰巧同名就是串数据）。
+const _deepObjScope = {
+  asset: new URLSearchParams(location.search).get('asset') || '',
+  outfit: new URLSearchParams(location.search).get('outfit') || '',
+};
 const vStage = () => (viewport.borrower() === 'uv' ? 'uv' : 'variant');
 let vMode = 'edge';                      // 白模默认只画缺陷边（与服务端边级图同口径），件级总览在「分级总览」
 let _vPicked = null;                     // 当前点选的连通块下标（射线拾取）
@@ -1449,8 +1475,10 @@ if (noWebGL) {
   note.textContent = '3D 视图不可用：当前浏览器/环境没有 WebGL（无 GPU 的服务器、'
     + '关闭硬件加速、headless 都会这样）。看板、读数、台账照常可用；'
     + '要看模型请换有 GPU 的浏览器，或在本机用 Blender 渲染。';
-  const _vp = canvas.parentElement;
-  (_vp && _vp.parentElement ? _vp.parentElement : document.body).insertBefore(note, _vp);
+  // 提示要挂在 #viewport 里：原来插到 viewport 外，3D 页高度为 0 / 被面板盖住时看不见，
+  // 表现成「空白画布 + 没有任何解释」（平台重启把 --disable-gpu 写回时复现）。
+  const _vp = $('viewport') || canvas.parentElement;
+  if (_vp) _vp.appendChild(note); else document.body.appendChild(note);
   setTimeout(() => {
     const st = document.getElementById('dViewStage');
     if (st && st.offsetParent) return;
