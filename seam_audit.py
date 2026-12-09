@@ -29,7 +29,7 @@ SPINE = ["DEF-spine.001", "DEF-spine.002", "DEF-spine.003",
 def parse_argv():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     o = {"total": 70.0, "influences": "4", "topn": 12, "out": "seam_audit.json",
-         "grid": 1e-4}
+         "grid": 1e-4, "bones": ""}
     i = 0
     while i < len(argv):
         if argv[i] in ("--out", "--influences"):
@@ -38,6 +38,8 @@ def parse_argv():
             o["total"] = float(argv[i + 1]); i += 2
         elif argv[i] == "--topn":
             o["topn"] = int(argv[i + 1]); i += 2
+        elif argv[i] == "--bones":
+            o["bones"] = argv[i + 1]; i += 2
         elif argv[i] == "--grid":
             o["grid"] = float(argv[i + 1]); i += 2
         else:
@@ -96,8 +98,10 @@ def main():
 
     # 摆姿势
     ps._clear(arm)
-    R = mathutils.Matrix.Rotation(np.radians(o["total"] / 6), 3, "X")
-    for n in SPINE:
+    bones = ([b.strip() for b in o["bones"].split(",") if b.strip()]
+             if o["bones"] else SPINE)
+    R = mathutils.Matrix.Rotation(np.radians(o["total"] / len(bones)), 3, "X")
+    for n in bones:
         pb = arm.pose.bones.get(n)
         if pb is None:
             continue

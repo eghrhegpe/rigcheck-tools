@@ -38,7 +38,7 @@ def parse_argv():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     o = {"totals": "45,60,70", "joints": 6, "out": "chain_gate.json", "asset": "asset",
          "mode": "chain", "influences": "4", "limit": 2.1, "parts": False,
-         "seams": False, "seam_mm": 2.0}
+         "seams": False, "seam_mm": 2.0, "bones": ""}
     i = 0
     while i < len(argv):
         for k in ("--totals", "--out", "--asset", "--mode", "--influences"):
@@ -49,6 +49,8 @@ def parse_argv():
                 o["joints"] = int(argv[i + 1]); i += 2
             elif argv[i] == "--limit":
                 o["limit"] = float(argv[i + 1]); i += 2
+            elif argv[i] == "--bones":
+                o["bones"] = argv[i + 1]; i += 2
             elif argv[i] == "--seams":
                 o["seams"] = True; i += 1
             elif argv[i] == "--seam-mm":
@@ -167,7 +169,8 @@ def main():
             if o["mode"] == "single":
                 bones, each = ["DEF-spine.002"], total * sgn
             else:
-                bones = SPINE[:o["joints"]]
+                bones = ([b.strip() for b in o["bones"].split(",") if b.strip()]
+                         if o["bones"] else SPINE[:o["joints"]])
                 each = total * sgn / len(bones)
             ps._clear(arm)
             applied = [b for b in bones if b in arm.pose.bones]
