@@ -165,7 +165,7 @@ def _bone_overlay(arm, names, radius_mm=None, joint_mm=None):
         elif b.length < 0.005:
             names = [x for x in names if x != name]
     for name, ratio in suspect:
-        print("BONE_SUSPECT %-22s %.2fH（跨半身，不画）" % (name, ratio))
+        print("VIEWS  BONE_SUSPECT %-22s %.2fH（跨半身，不画）" % (name, ratio))
     mat = bpy.data.materials.new("BONE_OVERLAY")
     mat.diffuse_color = rgb + (1.0,)
     for i, name in enumerate(names):
@@ -275,7 +275,7 @@ def _isolate(meshes, o):
         if keep:
             for m in meshes:
                 m.hide_render = m not in keep
-            print("ISOLATE %d/%d 件：%s" % (len(keep), len(meshes),
+            print("VIEWS  ISOLATE %d/%d 件：%s" % (len(keep), len(meshes),
                                           ", ".join(m.name for m in keep[:6])))
             return keep
         print("WARN --isolate %s 没匹配到件" % iso, file=sys.stderr)
@@ -315,7 +315,7 @@ def _tpose(o, outdir, arm, meshes, rw, rh):
     man = S.stamp(outdir, files, "bind_views(tpose)", 4, blend=bpy.data.filepath, cam=cam,
                   view=",".join(views), pose="T(清basis+全静音+臂链对齐+CX)", res=(rw, rh),
                   extra={"preset": "tpose", "mute": o.get("nomute", "0") != "1"})
-    print("MANIFEST %s" % man)
+    print("VIEWS  MANIFEST %s" % man)
     return 0
 
 
@@ -422,7 +422,7 @@ def main(argv=None) -> int:
         else:
             names = [b.strip() for b in str(bones_opt).split(",") if b.strip()]
         overlay = _bone_overlay(arm, names)
-        print("BONES overlay %d 根" % (len(overlay[0])))
+        print("VIEWS  BONES overlay %d 根" % (len(overlay[0])))
 
     total = sum(len(m.data.vertices) for m in meshes)
     doc = {"title": "%s · %s" % (os.path.basename(bpy.data.filepath or "blend"), preset),
@@ -465,7 +465,7 @@ def main(argv=None) -> int:
         peak = max(peaks) if peaks else 0.0
         # 按各状态峰值取量程，保证图上的红点与 caption 的 max 同一数量级，不截顶
         vmax = max(25.0, math.ceil(peak / 25.0) * 25.0)
-        print("HEAT_MAX auto %.0fmm（跨状态峰值 %.1f）" % (vmax, peak))
+        print("VIEWS  HEAT_MAX auto %.0fmm（跨状态峰值 %.1f）" % (vmax, peak))
     # 扫完回到基线，避免热区图从上一姿态起渲
     apply_state(None, 0, 0)
     if heat:
@@ -549,7 +549,7 @@ def main(argv=None) -> int:
     man = S.stamp(outdir, files, "bind_views", 3, blend=bpy.data.filepath, cam=cam,
                   view=",".join(doc["columns"]), pose="preset:%s" % preset,
                   res=(rw, rh), extra={"heat": heat, "verts": total, "parts": len(meshes)})
-    print("MANIFEST %s" % man)
+    print("VIEWS  MANIFEST %s" % man)
     print("VIEWS %s" % outdir)
     return 0
 

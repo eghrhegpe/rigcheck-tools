@@ -635,8 +635,15 @@ def cmd_bindchain(a) -> int:
     print(f"CHAIN OK {dst}")
     if str(a.gate) not in ("0", "false", "no"):
         import sys as _sys
-        return subprocess.run([_sys.executable, str(Path(__file__).resolve().parent / "run.py"),
-                               "bindgate", "--blend", str(dst)]).returncode
+        gate_args = [_sys.executable, str(Path(__file__).resolve().parent / "run.py"),
+                     "bindgate", "--blend", str(dst)]
+        sm = str(getattr(a, "section_matrix", "auto") or "auto")
+        if sm == "0":
+            gate_args += ["--section-matrix", "0"]
+        else:
+            # 交付自检要有证据文件：判词/切面/矩阵都落在 <dst>.gate.json 旁边
+            gate_args += ["--json", str(dst.with_name(dst.stem + ".gate.json"))]
+        return subprocess.run(gate_args).returncode
     return 0
 
 
@@ -4842,6 +4849,9 @@ def main(argv=None) -> int:
     bc.add_argument("--torso-iters", type=int, default=2, help="torso 平滑迭代（默认 2）")
     bc.add_argument("--roles", action="store_true",
                     help="（R8 后已为默认）件白名单走角色推断；保留以兼容旧命令行")
+    bc.add_argument("--section-matrix", dest="section_matrix", default="auto",
+                    choices=["auto", "0", "1"],
+                    help="交付前自检：闸门判红时自动出一行切片矩阵（auto=只有 G6t 覆盖到躯干才出）")
     bc.add_argument("--fold-bbones", dest="fold_bbones", default="",
                     help="把名字含这些子串的多段 B-Bone 折成单段（逗号分隔；默认不折，只有作者骨架需要）")
     bc.add_argument("--no-roles", action="store_true", help="关角色推断，回旧件名表")

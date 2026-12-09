@@ -71,7 +71,6 @@ STOCK = {
     "banner-visible": {
         "bind_gate.py": 1,
         "bind_priority.py": 1,
-        "bind_views.py": 6,
         "bone_inside.py": 5,
         "fbx_to_obj.py": 1,
         "ikfk_wire.py": 1,

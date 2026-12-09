@@ -671,8 +671,11 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
             if b.bbone_segments > 1 and any(t in b.name for t in pats):
                 b.bbone_segments = 1
                 n_fold += 1
-        print("FOLD_BBONE %d 根 → 单段（%s）" % (n_fold, ",".join(pats)))
+        print("白名单重绑 FOLD_BBONE %d 根 → 单段（%s）" % (n_fold, ",".join(pats)))
     stat["fold_bbone"] = n_fold
+    if n_fold:
+        import bpy as _b
+        stat["fold_bbone_tested_on"] = "blender %s" % _b.app.version_string
     bpy.ops.wm.save_as_mainfile(filepath=str(out_path))
     print(f"→ {out_path}")
     return stat
