@@ -1460,6 +1460,23 @@ def cmd_walkgen(a) -> int:
     return min(p.returncode, 1) if p.returncode < 2 else p.returncode
 
 
+def cmd_fkwalk(a) -> int:
+    """非 Rigify 骨架的 FK 走循环（2026-12-09）：骨名族自动映射 + 逐骨实测摆动轴。
+
+    与 `walkgen` 的分工：`walkgen` 写死 Rigify（`DEF-foot.L` / `thigh_fk.*`），mixamo 类骨架会
+    `KeyError` 退出；本命令按骨名族找腿/髋/臂、实测「前后摆是哪个本地轴」，再生成 24 帧 cycle
+    并报落地读数。没有 IK，支撑相必然有浮空/轻穿与滑移，读数只报不改。
+    """
+    argv = ["--frames", str(a.frames), "--leg", str(a.leg), "--knee", str(a.knee), "--arm", str(a.arm)]
+    if a.write:
+        argv += ["--write", a.write]
+    if a.out:
+        argv += ["--out", a.out]
+    p = run_blender(_script("anim_fkwalk"), argv, blend=a.blend,
+                    keep=("FKWALK ",), verbose=a.verbose)
+    return min(p.returncode, 1) if p.returncode < 2 else p.returncode
+
+
 def cmd_forensics(a) -> int:
     """形变超线边归因：**不开 Blender**，直读 GLB，报「哪条边 / 两端权重 / 壳归属」（docs/760）。
 
@@ -3845,6 +3862,8 @@ def cmd_ledger(a) -> int:
         argv += ["--json", a.json_out]
     if getattr(a, "list_missing", False):
         argv.append("--list-missing")
+    if getattr(a, "growth", False):
+        argv += ["--growth", "--days", str(a.days), "--top", str(a.top)]
     return ledger.main(argv)
 
 
@@ -5309,6 +5328,17 @@ def main(argv=None) -> int:
                          "同族 six 件 inside/weights 都有，补上）")
     bc.set_defaults(func=cmd_cover)
 
+    fk = sub.add_parser("fkwalk", help="非 Rigify 骨架的 FK 走循环：骨名族映射 + 实测摆动轴（2026-12-09）",
+                        parents=[common])
+    fk.add_argument("--blend", required=True)
+    fk.add_argument("--write", default=None, help="另存路径")
+    fk.add_argument("--out", default=None, help="JSON 落盘")
+    fk.add_argument("--frames", type=int, default=24)
+    fk.add_argument("--leg", type=float, default=24.0)
+    fk.add_argument("--knee", type=float, default=38.0)
+    fk.add_argument("--arm", type=float, default=16.0)
+    fk.set_defaults(func=cmd_fkwalk)
+
     tk = sub.add_parser("task", help="任务卡：现在哪个阶段、卡在哪、下一步跑什么（docs/792）",
                         parents=[common])
     tk.add_argument("asset", nargs="?", default=None, help="资产目录（rigcheck-dist/xxx）")
@@ -5897,6 +5927,9 @@ def main(argv=None) -> int:
     lg.add_argument("--check", action="store_true", help="只判词：RED 退出 1（pre-commit/doctor 用）")
     lg.add_argument("--json-out", default=None, help="落盘 json（默认不写）")
     lg.add_argument("--list-missing", action="store_true", help="逐件列出已跟踪却不在盘的件")
+    lg.add_argument("--growth", action="store_true", help="近 N 天新增件按二级目录聚类（D13）")
+    lg.add_argument("--days", type=int, default=7, help="growth 窗口天数（默认 7）")
+    lg.add_argument("--top", type=int, default=12, help="growth 只列前 N 个目录")
     lg.set_defaults(func=cmd_ledger)
 
     fz = sub.add_parser("freeze",

@@ -62,6 +62,8 @@ DOMAIN = {
     "freeze.readout_gone": "账仓读数（readout_fp_baseline 已失效条目数，D12）",
     "freeze.reports_gone": "账仓根级（reports_root_baseline 已失效条目数，D12）",
     "freeze.accounts_missing": "账仓（已跟踪却不在盘的件数，ledger）",
+    "ledger.tracked": "账仓（跟踪总件数，ledger scan）",
+    "ledger.added_7d": "账仓（近 7 天新增件数，ledger --growth，D13）",
 }
 
 
@@ -218,6 +220,13 @@ def collect(run_table: bool = True, _fence_fn=None, run_freeze: bool = True) -> 
             m["freeze.reports_gone"] = rr
         if am is not None:
             m["freeze.accounts_missing"] = am
+
+    try:                    # D13：账仓增速进快照，diff 里才看得见「谁在倒料」
+        import ledger as _ledger
+        m["ledger.tracked"] = _ledger.scan().get("tracked")
+        m["ledger.added_7d"] = _ledger.growth(days=7).get("added")
+    except (ImportError, OSError, ValueError, KeyError, TypeError):
+        pass
 
     fence1 = (_fence_fn or _fence)()
     stable, why = _fence_verdict(fence0, fence1)

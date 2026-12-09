@@ -25,6 +25,7 @@ import json
 import subprocess
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -77,6 +78,47 @@ def scan(root: Path | None = None) -> dict:
     return out
 
 
+ROOT_LEVEL = "（根级）"
+
+
+def _bucket(path: str, levels: int = 2) -> str:
+    """新增件归到「二级目录」：`fixtures/shots/x.json`→`fixtures/shots`；根级散件单列。"""
+    parts = [p for p in path.split("/") if p]
+    if len(parts) <= 1:
+        return ROOT_LEVEL
+    return "/".join(parts[:levels])
+
+
+def growth(root: Path | None = None, days: int = 7) -> dict:
+    """账仓增速：近 `days` 天**新增**（A）的件数，按二级目录聚类。
+
+    为什么（D13）：D11 的 ledger 只看「脏件总数」，看不到「谁在什么时候往里倒料」。
+    2026-12-09 实测一次入账 1101 件里 992 是新增，`fixtures/shots/` 占 402（89 个参数
+    扫描组、每组固定 3–7 件证据 json）。脏件数只在 150/400 两条线上报警，增速完全没有判据。
+    """
+    repo = ledger_root(root)
+    out = {"days": days, "added": 0, "per_day": 0.0, "dirs": [],
+           "root_level": 0, "ok": False, "why": ""}
+    if not _git(repo, "rev-parse", "--git-dir").strip():
+        out["why"] = "不是 git 仓（公开 clone 或未初始化）"
+        return out
+    txt = _git(repo, "-c", "core.quotepath=false", "log", f"--since={days}.days.ago", "--diff-filter=A",
+               "--name-only", "--format=")
+    seen, paths = set(), []
+    for line in txt.split("\n"):
+        p = line.strip()
+        if p and p not in seen:          # 同一路径跨多次提交只算一件
+            seen.add(p)
+            paths.append(p)
+    out["ok"] = True
+    out["added"] = len(paths)
+    out["per_day"] = round(len(paths) / max(days, 1), 1)
+    counts = Counter(_bucket(p) for p in paths)
+    out["dirs"] = counts.most_common()
+    out["root_level"] = counts.get(ROOT_LEVEL, 0)
+    return out
+
+
 def verdict(s: dict) -> tuple[str, list]:
     """(判词, 原因列表)。RED / YELLOW / OK。"""
     if not s.get("ok"):
@@ -99,7 +141,24 @@ def main(argv=None) -> int:
     ap.add_argument("--check", action="store_true", help="只判词：RED 退出 1（pre-commit/doctor 用）")
     ap.add_argument("--json", dest="json_out", default=None)
     ap.add_argument("--list-missing", action="store_true", help="逐件列出已跟踪但不在盘的件")
+    ap.add_argument("--growth", action="store_true", help="近 N 天新增件按二级目录聚类（D13）")
+    ap.add_argument("--days", type=int, default=7, help="growth 窗口天数（默认 7）")
+    ap.add_argument("--top", type=int, default=12, help="growth 只列前 N 个目录")
     a = ap.parse_args(list(argv or []))
+
+    if a.growth:
+        g = growth(a.root, a.days)
+        if a.json_out:
+            Path(a.json_out).write_text(json.dumps(g, ensure_ascii=False, indent=1), encoding="utf-8")
+        if not g["ok"]:
+            print(f"ledger/growth: SKIP（{g['why']}）")
+            return 0
+        print(f"ledger/growth：近 {a.days} 天新增 {g['added']} 件（{g['per_day']}/天）")
+        for key, n in g["dirs"][:a.top]:
+            print(f"  {n:6d}  {key}")
+        if g["root_level"]:
+            print(f"  · 根级散件 {g['root_level']} 件（与 reports-root-frozen 同源）")
+        return 0
 
     s = scan(a.root)
     v, why = verdict(s)

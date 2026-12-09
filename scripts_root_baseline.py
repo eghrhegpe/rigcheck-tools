@@ -177,6 +177,7 @@ FROZEN = frozenset(
     "test_image_size",
     "test_intake_refs",
     "test_layout_names",
+    "test_ledger_growth",
     "test_ledger_metrics",
     "test_pmx_peek",
     "test_regression",

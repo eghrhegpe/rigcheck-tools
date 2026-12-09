@@ -1,0 +1,90 @@
+# -*- coding: utf-8 -*-
+"""D13：账仓增速读数（ledger.growth）的判据快照。
+
+现状（2026-12-09 建）：ledger 只看脏件总数（150/400 两条线），看不到「谁在倒料」——
+一次入账 1101 件里 992 是新增，`fixtures/shots/` 占 402。本测试锁三件事：
+1) 只算**新增**（A），同路径跨多次提交只算一件；
+2) 窗口外的老提交不计，窗口放大才计；
+3) 归到「二级目录」，根级散件单列。
+"""
+import os
+import subprocess
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+import ledger
+
+
+def _git(repo: Path, *args: str, env: dict | None = None) -> None:
+    e = dict(os.environ, **(env or {}))
+    cp = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, env=e)
+    if cp.returncode != 0:
+        raise AssertionError(f"git {args} 失败：{cp.stderr}")
+
+
+class GrowthTest(unittest.TestCase):
+    def setUp(self):
+        self._td = tempfile.TemporaryDirectory()
+        self.repo = Path(self._td.name)
+        _git(self.repo, "init", "-q")
+        _git(self.repo, "config", "user.email", "t@t")
+        _git(self.repo, "config", "user.name", "t")
+        (self.repo / "old").mkdir()
+        (self.repo / "old" / "a.json").write_text("{}", encoding="utf-8")
+        _git(self.repo, "add", "-A")
+        old_ts = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - 10 * 86400))
+        _git(self.repo, "commit", "-qm", "old", f"--date={old_ts}",
+             env={"GIT_COMMITTER_DATE": old_ts})
+
+    def tearDown(self):
+        self._td.cleanup()
+
+    def _commit_new(self, rels):
+        for rel in rels:
+            p = self.repo / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text("{}", encoding="utf-8")
+        _git(self.repo, "add", "-A")
+        _git(self.repo, "commit", "-qm", "new")
+
+    def test_counts_new_only_and_buckets(self):
+        self._commit_new(["fixtures/shots/a.json", "fixtures/shots/b.json",
+                          "texture/x/y.json", "root.json"])
+        g = ledger.growth(self.repo, days=7)
+        self.assertTrue(g["ok"])
+        self.assertEqual(g["added"], 4)          # old/ 是 10 天前，不算
+        self.assertEqual(g["root_level"], 1)
+        keys = dict(g["dirs"])
+        self.assertEqual(keys.get("fixtures/shots"), 2)
+        self.assertEqual(keys.get("texture/x"), 1)
+
+    def test_window_is_respected(self):
+        self._commit_new(["n.json"])
+        self.assertEqual(ledger.growth(self.repo, days=7)["added"], 1)
+        self.assertEqual(ledger.growth(self.repo, days=30)["added"], 2)   # 老件进窗
+
+    def test_same_path_multi_commit_counted_once(self):
+        self._commit_new(["dup/one.json"])
+        (self.repo / "dup").mkdir(exist_ok=True)
+        (self.repo / "dup" / "second.json").write_text("{}", encoding="utf-8")
+        _git(self.repo, "add", "-A")
+        _git(self.repo, "commit", "-qm", "second")
+        g = ledger.growth(self.repo, days=7)
+        self.assertEqual(g["added"], 2)          # one + second，不重复计 one
+
+    def test_bucket_pure(self):
+        self.assertEqual(ledger._bucket("a.json"), ledger.ROOT_LEVEL)
+        self.assertEqual(ledger._bucket("part/x/x.json"), "part/x")
+        self.assertEqual(ledger._bucket("fixtures/shots/deep/x.json"), "fixtures/shots")
+
+    def test_not_a_repo(self):
+        with tempfile.TemporaryDirectory() as td:
+            g = ledger.growth(Path(td), days=7)
+            self.assertFalse(g["ok"])
+            self.assertTrue(g["why"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
