@@ -581,6 +581,10 @@ TOOLS["chain_gate"] = {"file": "chain_gate.py", "runner": "blender_file",
                        "digest": ("CHAIN ", "JSON|"), "entry": None,
                        "purpose": "整链摊派口径读数：总角均摊到 6 节脊柱，glb 上出 p999/ELS/abs + 判词（ADR §二十.51）"}
 
+TOOLS["seam_bone_audit"] = {"file": "seam_bone_audit.py", "runner": "blender_file",
+                             "digest": ("SEAMBONE ", "JSON|"), "entry": None,
+                             "purpose": "切缝 vs 骨位：缝点最近骨、两侧主导骨、是否与最近骨一致——判「谁没跟上」（ADR §二十.59）"}
+
 TOOLS["seam_audit"] = {"file": "seam_audit.py", "runner": "blender_file",
                         "digest": ("SEAM ", "JSON|"), "entry": None,
                         "purpose": "切缝体检：按件对统计贴合点权重 L1 与摆后间隙，定位白牙落在哪两件（ADR §二十.58）"}
