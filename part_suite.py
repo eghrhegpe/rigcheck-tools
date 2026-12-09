@@ -1,0 +1,285 @@
+# -*- coding: utf-8 -*-
+"""part_suite.py — 按部位跑标准测试动作：固定顺序、自动隔离、出读数 + 出图素材。
+
+    blender -b <bind.blend> --python _rigcheck/part_suite.py -- --out <dir> [--only legs,waist] [--no-render]
+
+顺序 = 支撑链（髋 → 膝 → 踝 → 趾 → 腰 → 胸 → 肩 → 肘 → 腕 → 颈 → 头 → 裙），不按骨名。
+隔离 = 读数全测（该部位有权的件，含被拖走的裙/袖），出图才隐藏（腿测藏上衣裙壳，裙测只留裙壳）。
+出图选择 = 每个部位的最坏动作 + 全部 FAIL 动作；图+数据卡由 part_sheet.py 拼。
+"""
+import json
+import os
+import sys
+
+import bpy
+from mathutils import Vector
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import pose_util  # noqa: E402
+from riglib import clear_pose  # noqa: E402
+from rigcheck_util import gate_mm as gate_of_height  # noqa: E402
+from shotlib import ortho_setup, shot  # noqa: E402  （取景唯一入口：不手写相机欧拉）
+
+ARM_NAME = "Koharu_Tripo_Refit_Rig"
+GATE_FALLBACK = 10.47
+
+
+def _opt(flag, default=None):
+    a = sys.argv
+    if flag in a:
+        i = a.index(flag)
+        return a[i + 1] if i + 1 < len(a) else default
+    return default
+
+
+def _S(n):
+    return (n + ".L", n + ".R")
+
+
+PARTS = [
+    ("leg_hip", "髋", "抬腿 / 后踢 / 外展", _S("DEF-thigh"),
+     [(60, "x"), (90, "x"), (45, "x"), (25, "y")], "side", [".017"]),
+    ("leg_knee", "膝", "屈膝", _S("DEF-shin"), [(90, "x"), (120, "x")], "side", [".017"]),
+    ("leg_ankle", "踝", "背屈 / 跖屈 / 内外翻", _S("DEF-foot"), [(30, "x"), (40, "x"), (20, "y")], "side", [".017"]),
+    ("leg_toe", "趾", "弯折", _S("DEF-toe"), [(35, "x")], "side", [".017"]),
+    ("waist", "腰", "前屈 / 侧屈 / 扭转", ["DEF-spine.001"], [(45, "x"), (30, "y"), (30, "z")], "side", ["__all"]),
+    ("chest", "胸", "后伸 / 扭转", ["DEF-spine.004"], [(30, "x"), (30, "z")], "side", ["__all"]),
+    ("shoulder", "肩", "侧举 / 前举 / 后摆", _S("DEF-upper_arm"), [(90, "y"), (45, "z"), (45, "x")], "front", ["__all"]),
+    ("elbow", "肘", "屈", _S("DEF-forearm"), [(120, "z"), (90, "x")], "front", ["__all"]),
+    ("wrist", "腕", "屈伸 / 侧偏", _S("DEF-hand"), [(45, "x"), (30, "y")], "front", ["__all"]),
+    ("neck", "颈", "转 / 侧", ["DEF-spine.005"], [(60, "z"), (30, "y")], "front", ["__all"]),
+    ("head", "头", "点 / 转", ["DEF-spine.006"], [(30, "x"), (45, "z")], "front", ["__all"]),
+    ("skirt", "裙", "前后摆 / 侧摆", ["DEF-skirt"], [(30, "x"), (25, "y")], "side", ["__only_017"]),
+]
+
+
+def find_arm():
+    if ARM_NAME in bpy.data.objects:
+        return bpy.data.objects[ARM_NAME]
+    arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
+    return max(arms, key=lambda a: sum(1 for b in a.data.bones if b.use_deform))
+
+
+def meshes_of():
+    return [o for o in bpy.data.objects if o.type == "MESH" and o.vertex_groups]
+
+
+def rest_edges(ob):
+    v = ob.data.vertices
+    return [(e.vertices[0], e.vertices[1],
+             (v[e.vertices[0]].co - v[e.vertices[1]].co).length) for e in ob.data.edges]
+
+
+def cluster_meshes(arm, bones, meshes, thr=0.15, min_frac=0.03):
+    out = []
+    for ob in meshes:
+        names = {vg.index: vg.name for vg in ob.vertex_groups}
+        want = set(bones)
+        n = 0
+        for v in ob.data.vertices:
+            s = sum(g.weight for g in v.groups if names.get(g.group) in want)
+            if s >= thr:
+                n += 1
+        if ob.data.vertices and n / len(ob.data.vertices) >= min_frac:
+            out.append(ob)
+    return out
+
+
+def eval_delta(ob, rest, dg, gate):
+    ev = ob.evaluated_get(dg)
+    me = ev.to_mesh()
+    vs = me.vertices
+    sc = ob.matrix_world.to_scale()
+    k = (abs(sc.x) + abs(sc.y) + abs(sc.z)) / 3.0
+    ds = [abs((vs[a].co - vs[b].co).length - r) * 1000.0 * k for a, b, r in rest]
+    ev.to_mesh_clear()
+    if not ds:
+        return 0.0, 0.0, 0, 0
+    ds.sort()
+    return ds[-1], ds[min(len(ds) - 1, int(len(ds) * 0.99))], sum(1 for d in ds if d > gate), len(ds)
+
+
+def bbox_of(objs, dg):
+    """世界空间 (lo, hi)：按摆后 evaluated 网格算，抬起的腿不会被 rest bbox 切掉。"""
+    lo = [1e9, 1e9, 1e9]
+    hi = [-1e9, -1e9, -1e9]
+    for ob in objs:
+        ev = ob.evaluated_get(dg)
+        me = ev.to_mesh()
+        for v in me.vertices:
+            w = ob.matrix_world @ v.co
+            for i in range(3):
+                lo[i] = min(lo[i], w[i])
+                hi[i] = max(hi[i], w[i])
+        ev.to_mesh_clear()
+    return lo, hi
+
+
+def main():
+    out = _opt("--out", "reports/part_suite")
+    only = _opt("--only")
+    only = set(only.split(",")) if only else None
+    do_render = "--no-render" not in sys.argv
+    os.makedirs(out, exist_ok=True)
+
+    sc = bpy.context.scene
+    arm = find_arm()
+    meshes = meshes_of()
+    rest = {ob.name: rest_edges(ob) for ob in meshes}
+    h = max((ob.matrix_world @ v.co).z for ob in meshes for v in ob.data.vertices)
+    gate = gate_of_height(h) if h > 0.5 else GATE_FALLBACK
+    print(f"arm={arm.name} height≈{h:.4f} gate={gate:.2f}mm")
+
+    for pb in arm.pose.bones:
+        pose_util.mute(pb)
+
+    rows = []
+    parts_meta = []
+    for pi, (pid, label, desc, bones, motions, view, hide) in enumerate(PARTS, 1):
+        if only and pid not in only:
+            continue
+        bones = [b for b in bones if b in arm.data.bones]
+        if not bones:
+            continue
+        cluster = cluster_meshes(arm, bones, meshes)
+        part_rows = []
+        for deg, axis in motions:
+            for sign in (1, -1):
+                for bone in bones:
+                    side = bone[-2:] if bone.endswith((".L", ".R")) else ""
+                    clear_pose(arm, keep_mode=True)
+                    pb = arm.pose.bones[bone]
+                    pose_util.set_world(pb, axis, deg * sign)
+                    bpy.context.view_layer.update()
+                    dg = bpy.context.evaluated_depsgraph_get()
+                    delta = pb.tail - pb.bone.head_local - (Vector(pb.bone.tail_local) - Vector(pb.bone.head_local))
+                    if axis == "x":
+                        dirn = "前" if delta.y < 0 else "后"
+                    elif axis == "y":
+                        dirn = "外" if ((side == ".L" and delta.x > 0) or (side == ".R" and delta.x < 0)) else "内"
+                    else:
+                        dirn = "左" if delta.x < 0 else "右"
+                    mx_all, p99_all, over_all, worst = 0.0, 0.0, 0, "-"
+                    per = {}
+                    for ob in cluster:
+                        mx, p99, ov, _ = eval_delta(ob, rest[ob.name], dg, gate)
+                        per[ob.name[-4:]] = {"max": round(mx, 2), "p99": round(p99, 2), "over": ov}
+                        if mx > mx_all:
+                            mx_all, worst = mx, ob.name[-4:]
+                        p99_all = max(p99_all, p99)
+                        over_all += ov
+                    verdict = "FAIL" if (p99_all > gate or mx_all > 2 * gate) else ("NEAR" if mx_all > gate else "PASS")
+                    rec = {"part": pid, "part_idx": pi, "label": label, "motion": f"{axis.upper()}{deg}",
+                           "dir": dirn, "bone": bone, "side": side or "-", "deg": deg * sign,
+                           "axis": axis, "max_mm": round(mx_all, 2), "p99_mm": round(p99_all, 2),
+                           "over": over_all, "worst": worst, "verdict": verdict,
+                           "cluster_n": len(cluster), "per_piece": per}
+                    part_rows.append(rec)
+                    rows.append(rec)
+                    print(f"{pi:02d} {pid:9s} {bone:18s} {dirn}{deg:<4} max={mx_all:6.2f} p99={p99_all:5.2f} over={over_all:<4} {verdict} ({worst})")
+        # 取景集合：该部位有权件 + 父骨有权件（按 hide 规则过滤），rest 包围盒 → 同一部位共用一框
+        showset = set(cluster)
+        p0 = arm.data.bones.get(bones[0])
+        par = p0.parent if p0 else None
+        while par is not None and not par.name.startswith("DEF-"):
+            par = par.parent
+        if par is not None:
+            showset |= set(cluster_meshes(arm, [par.name], meshes))
+        shown = []
+        for ob in meshes:
+            if hide and hide[0] == "__only_017":
+                keep = ob.name.endswith(".017")
+            elif hide and hide[0] == "__all":
+                keep = True
+            elif hide:
+                keep = (ob in showset) and not any(ob.name.endswith(x) for x in hide)
+            else:
+                keep = True
+            if keep:
+                shown.append(ob)
+        plo = [1e9] * 3
+        phi = [-1e9] * 3
+        for ob in shown:
+            mw = ob.matrix_world
+            for v in ob.data.vertices:
+                w = mw @ v.co
+                for i in range(3):
+                    plo[i] = min(plo[i], w[i])
+                    phi[i] = max(phi[i], w[i])
+        parts_meta.append({"idx": pi, "part": pid, "label": label, "desc": desc, "bones": bones,
+                           "view": view, "hide": hide, "cluster": [o.name for o in cluster],
+                           "rows": part_rows, "shown": [o.name for o in shown], "lo": plo, "hi": phi,
+                           "failed": sum(1 for r in part_rows if r["verdict"] == "FAIL")})
+
+    # ---- 出图选择：每部位最坏一条 + 所有 FAIL ----
+    json.dump({"gate_mm": round(gate, 2), "height_m": round(h, 4), "parts": parts_meta,
+               "failed_total": sum(p["failed"] for p in parts_meta),
+               "rows_total": len(rows)}, open(os.path.join(out, "part_suite.json"), "w"), ensure_ascii=False, indent=1)
+
+    if not do_render:
+        pose_util.unmute_all()
+        return
+
+    sc.render.engine = "BLENDER_WORKBENCH"
+    sc.display.shading.light = "STUDIO"
+    sc.display.shading.color_type = "MATERIAL"
+    sc.render.resolution_x, sc.render.resolution_y = 520, 700
+    sc.render.film_transparent = True
+
+    # 取景：一个部位一框（该部位件集的 rest 包围盒，margin 1.18），同部位内所有动作同框
+
+    panels = []
+    for meta in parts_meta:
+        lo0, hi0 = meta["lo"], meta["hi"]
+        cam = ortho_setup(sc, lo0, hi0, name="PS_CAM", margin=1.32)
+        picks = [r for r in meta["rows"] if r["verdict"] == "FAIL"]
+        worst = max(meta["rows"], key=lambda r: r["max_mm"]) if meta["rows"] else None
+        if worst and worst not in picks:
+            picks.append(worst)
+        for rec in picks:
+            clear_pose(arm, keep_mode=True)
+            pose_util.set_world(arm.pose.bones[rec["bone"]], rec["axis"], rec["deg"])
+            bpy.context.view_layer.update()
+            dg = bpy.context.evaluated_depsgraph_get()
+            showset = set(cluster_meshes(arm, meta["bones"], meshes))
+            pb0 = arm.data.bones.get(meta["bones"][0])
+            par = pb0.parent if pb0 else None
+            while par is not None and not par.name.startswith("DEF-"):
+                par = par.parent
+            if par is not None:
+                showset |= set(cluster_meshes(arm, [par.name], meshes))
+            shown = []
+            for ob in meshes:
+                if meta["hide"] and meta["hide"][0] == "__only_017":
+                    keep = ob.name.endswith(".017")
+                elif meta["hide"] and meta["hide"][0] == "__all":
+                    keep = True
+                elif meta["hide"]:
+                    keep = (ob in showset) and not any(ob.name.endswith(x) for x in meta["hide"])
+                else:
+                    keep = True
+                ob.hide_render = not keep
+                if keep:
+                    shown.append(ob)
+            files = {}
+            # 脸朝 -Y（实测：相机在 -Y 拍到脸）；shotlib 的 left=-Y 是正脸，侧身取 +X
+            for kind, tag in (("left", "front"), ("front", "side")):
+                fp = os.path.join(out, f"{meta['idx']:02d}_{meta['part']}_{rec['motion']}_{rec['dir']}_{rec['side']}_{tag}.png")
+                shot(sc, cam, lo0, hi0, kind, fp)
+                files[tag] = os.path.basename(fp)
+            for ob in meshes:
+                ob.hide_render = False
+            panels.append({"meta_idx": meta["idx"], "part": meta["part"], "label": meta["label"],
+                           "desc": meta["desc"], "view": meta["view"], "rec": rec, "files": files})
+        del worst
+
+    pose_util.unmute_all()
+    clear_pose(arm, keep_mode=True)
+    json.dump({"panels": panels, "gate_mm": round(gate, 2), "height_m": round(h, 4)},
+              open(os.path.join(out, "panels.json"), "w"), ensure_ascii=False, indent=1)
+    print(f"→ {out}: rows={len(rows)} failed={sum(p['failed'] for p in parts_meta)} panels={len(panels)}")
+
+
+if __name__ == "__main__":
+    main()
