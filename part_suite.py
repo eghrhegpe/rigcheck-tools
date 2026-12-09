@@ -20,7 +20,7 @@ import pose_util  # noqa: E402
 from riglib import clear_pose  # noqa: E402
 from blame_pick import pick_blame  # noqa: E402
 from rigcheck_util import gate_mm as gate_of_height  # noqa: E402
-from shotlib import ortho_setup, shot  # noqa: E402
+from shotlib import ortho_setup, shot, views, render  # 取景/出图唯一入口  # noqa: E402
 from bpy_extras.object_utils import world_to_camera_view  # noqa: E402
 from mathutils import Vector  # noqa: E402  （取景唯一入口：不手写相机欧拉）
 
@@ -48,9 +48,9 @@ PARTS = [
     ("leg_toe", "趾", "弯折", _S("DEF-toe"), [(35, "x")], "side", [".017"]),
     ("waist", "腰", "前屈 / 侧屈 / 扭转", ["DEF-spine.001"], [(45, "x"), (30, "y"), (30, "z")], "side", ["__all"]),
     ("chest", "胸", "后伸 / 扭转", ["DEF-spine.004"], [(30, "x"), (30, "z")], "side", ["__all"]),
-    ("shoulder", "肩", "侧举 / 前举 / 后摆", _S("DEF-upper_arm"), [(90, "y"), (45, "z"), (45, "x")], "front", ["__all"]),
-    ("elbow", "肘", "屈", _S("DEF-forearm"), [(120, "z"), (90, "x")], "front", ["__all"]),
-    ("wrist", "腕", "屈伸 / 侧偏", _S("DEF-hand"), [(45, "x"), (30, "y")], "front", ["__all"]),
+    ("shoulder", "肩", "侧举 / 前举 / 后摆", _S("DEF-upper_arm"), [(90, "y"), (45, "z"), (45, "x")], "front", ["__arm"]),
+    ("elbow", "肘", "屈", _S("DEF-forearm"), [(120, "z"), (90, "x")], "front", ["__arm"]),
+    ("wrist", "腕", "屈伸 / 侧偏", _S("DEF-hand"), [(45, "x"), (30, "y")], "front", ["__arm"]),
     ("neck", "颈", "转 / 侧", ["DEF-spine.005"], [(60, "z"), (30, "y")], "front", ["__all"]),
     ("head", "头", "点 / 转", ["DEF-spine.006"], [(30, "x"), (45, "z")], "front", ["__all"]),
     ("skirt", "裙", "前后摆 / 侧摆", ["DEF-skirt"], [(30, "x"), (25, "y")], "side", ["__only_017"]),
@@ -245,6 +245,78 @@ def bbox_of(objs, dg):
     return lo, hi
 
 
+
+ARM_KW = ("upper_arm", "forearm", "hand", "shoulder")
+
+
+def arm_pieces(meshes, thr=0.02):
+    """哪些件真的带手臂链权重（袖、手、袖根）；躯干/裙壳若只有零星 shoulder 权重也会被捞进来。"""
+    keep = {}
+    for ob in meshes:
+        idx = {vg.index: vg.name for vg in ob.vertex_groups}
+        hit = set()
+        for v in ob.data.vertices:
+            for g in v.groups:
+                nm = idx.get(g.group, "")
+                if g.weight >= thr and any(k in nm for k in ARM_KW):
+                    hit.add(nm)
+        keep[ob.name] = bool(hit)
+    return keep
+
+
+
+
+def _seg_dist(p, a, b):
+    ab = b - a
+    t = max(0.0, min(1.0, (p - a).dot(ab) / max(ab.length_squared, 1e-9)))
+    return (p - (a + ab * t)).length
+
+
+def apply_arm_mask(objs, side="", vgname="PS_ARM_MASK", thr=0.02, arm=None, reach=0.16):
+    """件内再按顶点级隔离：只留带手臂链权重的顶点（.017 是连通壳，件级过滤救不了裙摆）。
+    用 Mask modifier + 顶点组实现，Workbench 渲染即生效。"""
+    added = []
+    for ob in objs:
+        vg = ob.vertex_groups.get(vgname) or ob.vertex_groups.new(name=vgname)
+        idx = {g.index: g.name for g in ob.vertex_groups if g.name != vgname}
+        segs = []
+        if arm is not None:
+            for bn in arm.data.bones:
+                if bn.name.startswith("DEF-") and any(k in bn.name for k in ARM_KW) and (not side or bn.name.endswith(side)):
+                    segs.append((arm.matrix_world @ bn.head_local, arm.matrix_world @ bn.tail_local))
+        keep = [v.index for v in ob.data.vertices
+                if (any(g.weight >= thr and any(k in idx.get(g.group, "") for k in ARM_KW)
+                        and (not side or idx.get(g.group, "").endswith(side)) for g in v.groups)
+                    and (not segs or min(_seg_dist(ob.matrix_world @ v.co, a, b) for a, b in segs) <= reach))]
+        vg.add(keep, 1.0, "REPLACE")
+        md = ob.modifiers.new("PS_ARM_MASK", "MASK")
+        md.vertex_group = vg.name
+        md.invert_vertex_group = False
+        added.append((ob, md))
+    return added
+
+
+def clear_arm_mask(added):
+    for ob, md in added:
+        if md.name in ob.modifiers:
+            ob.modifiers.remove(md)
+    for ob, _ in added:
+        vg = ob.vertex_groups.get("PS_ARM_MASK")
+        if vg is not None:
+            ob.vertex_groups.remove(vg)
+
+
+
+
+def shot_top(scene, cam, lo, hi, fp, margin=1.06):
+    """顶视：肘/腕在水平面内折叠，只有从 +Z 俯视才看得清内侧塌陷。"""
+    c = Vector([(lo[i] + hi[i]) * 0.5 for i in range(3)])
+    span = max(hi[i] - lo[i] for i in range(3))
+    cam.location = c + Vector((0.0, 0.0, span * 2.0))
+    cam.rotation_euler = Vector((0.0, 0.0, -1.0)).to_track_quat("-Z", "Y").to_euler()
+    cam.data.ortho_scale = span * margin / min(1.0, scene.render.resolution_x / scene.render.resolution_y)
+    return render(scene, fp, guard=False)
+
 def main():
     out = _opt("--out", "reports/part_suite")
     only = _opt("--only")
@@ -277,7 +349,7 @@ def main():
         if not bones or len(drv) != len(bones):
             print("! %s 控制骨缺失：%s" % (pid, [b for b in [drive_name(x) for x in bones] if b not in arm.pose.bones]))
             continue
-        cluster = meshes if (hide and hide[0] == "__all") else cluster_meshes(arm, bones, meshes)
+        cluster = meshes if (hide and hide[0] in ("__all", "__arm")) else cluster_meshes(arm, bones, meshes)
         part_rows = []
         for deg, axis in motions:
             for sign in (1, -1):
@@ -384,9 +456,12 @@ def main():
         for cn in sorted(chain - set(bones)):
             showset |= set(cluster_meshes(arm, [cn], meshes))
         shown = []
+        armw = arm_pieces(meshes) if (hide and hide[0] == "__arm") else None
         for ob in meshes:
             if hide and hide[0] == "__only_017":
                 keep = ob.name.endswith(".017")
+            elif hide and hide[0] == "__arm":
+                keep = bool(armw.get(ob.name))
             elif hide and hide[0] == "__all":
                 keep = True
             elif hide:
@@ -433,6 +508,7 @@ def main():
         if worst and worst not in picks:
             picks.append(worst)
         shown_objs = [ob for ob in meshes if ob.name in meta["shown"]]
+        is_arm = bool(meta["hide"] and meta["hide"][0] == "__arm")
         # 取景 = rest bbox ∪ 该部位所有入选动作用摆后 bbox，腿抬起不会出框
         lo0, hi0 = list(meta["lo"]), list(meta["hi"])
         for rec in picks:
@@ -444,6 +520,22 @@ def main():
                 lo0[i] = min(lo0[i], bl[i])
                 hi0[i] = max(hi0[i], bh[i])
         clear_pose(arm, keep_mode=True)
+        # 手臂页：左右臂各占一框（遮罩只留被测那侧的臂顶点），否则两臂横陈、主体缩成一条
+        frames = {}
+        if is_arm and picks:
+            for rec in picks:
+                mk = apply_arm_mask(shown_objs, rec["side"], arm=arm)
+                clear_pose(arm, keep_mode=True)
+                bpy.context.view_layer.update()
+                rl, rh = bbox_of(shown_objs, bpy.context.evaluated_depsgraph_get())
+                pose_util.set_world(arm.pose.bones[rec["bone"]], rec["axis"], rec["deg"])
+                bpy.context.view_layer.update()
+                bl, bh = bbox_of(shown_objs, bpy.context.evaluated_depsgraph_get())
+                lo1 = [min(rl[i], bl[i]) for i in range(3)]
+                hi1 = [max(rh[i], bh[i]) for i in range(3)]
+                frames[id(rec)] = (lo1, hi1)
+                clear_arm_mask(mk)
+            clear_pose(arm, keep_mode=True)
         cam = ortho_setup(sc, lo0, hi0, name="PS_CAM", margin=1.15)
         for rec in picks:
             clear_pose(arm, keep_mode=True)
@@ -457,10 +549,20 @@ def main():
                 par = par.parent
             if par is not None:
                 showset |= set(cluster_meshes(arm, [par.name], meshes))
+            arm_mask = apply_arm_mask(shown_objs, rec["side"], arm=arm) if is_arm else []
+            if is_arm and frames.get(id(rec)):
+                lo0, hi0 = frames[id(rec)]
+                cam = ortho_setup(sc, lo0, hi0, name="PS_CAM", margin=1.15)
+                sc.render.resolution_x, sc.render.resolution_y = 520, 520
+            elif not is_arm:
+                sc.render.resolution_x, sc.render.resolution_y = 520, 700
             shown = []
+            armw = arm_pieces(meshes) if (meta["hide"] and meta["hide"][0] == "__arm") else None
             for ob in meshes:
                 if meta["hide"] and meta["hide"][0] == "__only_017":
                     keep = ob.name.endswith(".017")
+                elif meta["hide"] and meta["hide"][0] == "__arm":
+                    keep = bool(armw.get(ob.name))
                 elif meta["hide"] and meta["hide"][0] == "__all":
                     keep = True
                 elif meta["hide"]:
@@ -472,9 +574,13 @@ def main():
                     shown.append(ob)
             files, ovs = {}, {}
             # 脸朝 -Y（实测：相机在 -Y 拍到脸）；shotlib 的 left=-Y 是正脸，侧身取 +X
-            for kind, tag in (("left", "front"), ("front", "side")):
+            kinds = (("left", "front"), ("front", "side")) + ((("top", "top"),) if is_arm else ())
+            for kind, tag in kinds:
                 fp = os.path.join(out, f"{meta['idx']:02d}_{meta['part']}_{rec['motion']}_{rec['dir']}_{rec['side']}_{tag}.png")
-                shot(sc, cam, lo0, hi0, kind, fp)
+                if kind == "top":
+                    shot_top(sc, cam, lo0, hi0, fp)
+                else:
+                    shot(sc, cam, lo0, hi0, kind, fp)
                 files[tag] = os.path.basename(fp)
                 bpy.context.view_layer.update()
                 ovs[tag] = {"lines": [], "ground": None}
@@ -499,6 +605,7 @@ def main():
                 ctr = cam.matrix_world.translation
                 g1 = world_to_camera_view(sc, cam, right * -2.0 + Vector((ctr.x, ctr.y, 0.0)))
                 ovs[tag]["ground"] = round(g1[1], 4) if 0.0 <= g1[1] <= 1.0 else None
+            clear_arm_mask(arm_mask)
             for ob in meshes:
                 ob.hide_render = False
             panels.append({"meta_idx": meta["idx"], "part": meta["part"], "label": meta["label"],
