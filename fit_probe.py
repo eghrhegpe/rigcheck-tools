@@ -11,6 +11,13 @@
 confidence：low 表示「自有权重顶点来自多个件、且点云体积远大于骨长」——
 大概率是宽袍/长摆造成的几何假信号，别当成绑错。
 
+边界（实测，2026-12-09）：
+- EMPTY 是唯一零假阳的硬信号（与权重定义同源）。
+- FAR 只对「薄壳/短骨/贴骨区域」有效：把 DEF-shin.L 横移 40mm 不报、80mm 只报 HULL（near 27.8mm）——
+  腿是厚肉，权重云包着骨，横移检不出。别拿它判「骨在肉里错位」。
+- DRAPE / HULL 单条命中都是线索不是结论；宽袍（袖/裙）稳定产生 3.7–5.9 倍骨长的 DRAPE 噪声。
+- 只吃 rest pose：依赖约束（如 STRETCH_TO）在姿态下才暴露的问题，这里测不到。
+
 用法（blender 内）：
     blender -b <blend> --python _rigcheck/fit_probe.py -- --out report.json [--far-mm 60]
 """

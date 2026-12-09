@@ -391,6 +391,27 @@ def arm_reach(xspan: float, char_h: float, h_ratio: float = 0.40) -> bool:
     return xspan >= h_ratio * char_h
 
 
+def arm_in_geometry(ob, char_h, lo=0.60, hi=0.95, ratio=0.30):
+    """这件几何里**真的有手臂**：肩高带的横向跨度 ≥ ratio×身高。
+
+    为什么（ADR §二十.29）：合并成一件的全身皮肤（matsuri `Matsuri_Body` 26745 顶点）
+    名字不带 arm/sleeve，role 是 skin，`strip_arm_bones` 就把臂骨全摘了 → 源文件里
+    0.99 的 `DEF-upper_arm.L` 权重被重绑清零，G3 报「手臂死骨」。判几何而不是判名字：
+    裙摆虽宽但 z 低（不在肩高带），不会误放行；card1/card2 的躯干件跨度只有 0.29H。
+    """
+    if char_h <= 1e-6 or not len(ob.data.vertices):
+        return False
+    mw = ob.matrix_world
+    xs = []
+    for v in ob.data.vertices:
+        p = mw @ v.co
+        if lo * char_h <= p.z <= hi * char_h:
+            xs.append(p.x)
+    if not xs:
+        return False
+    return (max(xs) - min(xs)) >= ratio * char_h
+
+
 def strip_arm_bones(part_name: str, wl, role: str = "", allow_arm: bool = False):
     """非臂件把臂骨从白名单里摘掉（纯函数）。
 
@@ -401,7 +422,7 @@ def strip_arm_bones(part_name: str, wl, role: str = "", allow_arm: bool = False)
     if part_name.startswith("hand"):
         # 手件只许臂链：手上被平均进来的脊柱权重会让「手随躯干、腕随手」撕开
         return {n for n in wl if not n.startswith("DEF-spine")}
-    if allow_arm and role == "cloth_upper":
+    if allow_arm:
         # 只对「几何上真包住手臂」的上衣放行（arm_reach 判定），不对整类放行
         return set(wl)
     if part_name.startswith(KEEP_ARM_PREFIX) or role in KEEP_ARM_ROLES:
@@ -585,10 +606,10 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
             stat["no_zone"].append(o.name)
         _role = (feats.get(o.name) or {}).get("role", "") if feats else ""
         wl = strip_arm_bones(o.name, wl, _role,
-                             allow_arm=(_role == "cloth_upper" and arm_reach(
+                             allow_arm=((_role == "cloth_upper" and arm_reach(
                                  float(max((o.matrix_world @ v.co)[0] for v in o.data.vertices)
                                        - min((o.matrix_world @ v.co)[0] for v in o.data.vertices)),
-                                 _char_h)))
+                                 _char_h)) or arm_in_geometry(o, _char_h)))
         stat["parts"] += 1
         pts = np.array([(o.matrix_world @ v.co)[:] for v in o.data.vertices], dtype=float)
         if len(pts) <= RIGID_MAX_VERTS:
