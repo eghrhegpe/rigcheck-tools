@@ -103,6 +103,15 @@ def scan(root: Path) -> list[dict]:
     return [check_dir(d) for d in sorted(root.rglob("交付现状")) if d.is_dir()]
 
 
+def uncovered(root: Path) -> list[str]:
+    """有 asset.json 但旁边没有现状图的交付件——「0 处 = OK」不算数，得看分母。"""
+    out = []
+    for aj in sorted(root.rglob("asset.json")):
+        if not (aj.parent / SUB).is_dir():
+            out.append(str(aj.parent))
+    return out
+
+
 def main(argv=None) -> int:
     from rigcheck_util import ensure_utf8_stdio
     ensure_utf8_stdio()
@@ -115,7 +124,12 @@ def main(argv=None) -> int:
         print(f"找不到 {root}")
         return 2
     rows = scan(root)
+    miss = uncovered(root)
+    total = len(rows) + len(miss)
     print(f"交付现状图：{len(rows)} 处（{root}）")
+    print(f"交付件覆盖：{len(rows)}/{total} 件有图" + (f"，缺 {len(miss)} 件（老件未重交付）" if miss else ""))
+    for m in miss:
+        print(f"  [缺图] {m}")
     bad = 0
     for r in rows:
         if r["level"] == "FAIL":
@@ -125,9 +139,10 @@ def main(argv=None) -> int:
             print(f"         {n}")
     if a.json:
         Path(a.json).parent.mkdir(parents=True, exist_ok=True)
-        Path(a.json).write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+        Path(a.json).write_text(json.dumps({"dirs": rows, "uncovered": miss},
+                                           ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"json → {a.json}")
-    print(f"判词：{'FAIL' if bad else 'OK'}（FAIL {bad} / 共 {len(rows)}）")
+    print(f"判词：{'FAIL' if bad else 'OK'}（FAIL {bad} / 有图 {len(rows)} / 交付件 {total}）")
     return 1 if bad else 0
 
 

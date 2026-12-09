@@ -78,6 +78,15 @@ class Levels(unittest.TestCase):
                 "files": {"glb_sha": "另一版"}, "checks": {}}), encoding="utf-8")
             self.assertEqual(A.check_dir(d)["level"], "FAIL")
 
+    def test_uncovered_counts_denominator(self):
+        with tempfile.TemporaryDirectory() as td:
+            _build(Path(td))
+            bare = Path(td) / "裸件"
+            bare.mkdir()
+            (bare / "asset.json").write_text('{"files": {}}', encoding="utf-8")
+            self.assertEqual(len(A.uncovered(Path(td))), 1)
+            self.assertIn("裸件", A.uncovered(Path(td))[0])
+
     def test_scan_counts(self):
         with tempfile.TemporaryDirectory() as td:
             _build(Path(td))
