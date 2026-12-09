@@ -27,7 +27,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 REPOS = (".", "_rigcheck", "_rigcheck/reports", "rigcheck-assets", "rigcheck-dist", "rigcheck-binding")
 CACHE_DIR = Path(os.environ.get("GATE_CACHE_DIR") or (HERE / ".gate_cache"))
-REV = "2"                      # 缓存格式版本：改缓存键语义时抬这个数
+REV = "3"                      # 缓存格式版本：改缓存键语义时抬这个数
+                               # 3 (2026-12-09)：脏文件补 (size, mtime_ns)，同一批脏文件的再次改动不再复用旧判词
 
 # 每条闸门真正读的仓：范围越窄，缓存越容易命中，也不会被无关仓的改动误伤。
 # `_rigcheck` 里新冒出的脚本会改 toollint 判词，所以它必须整仓算；assets/dist 只与
@@ -82,6 +83,33 @@ def _git(repo: Path, *args: str) -> str:
     return cp.stdout if cp.returncode == 0 else ""
 
 
+def _dirty_sig(base: Path, raw: str) -> str:
+    """脏文件的 (路径, 大小, mtime_ns) 摘要。
+
+    只看 status 文本不够：同一批脏文件再改一次内容，porcelain 一个字都不变，
+    于是「工作树一致」的旧判词会被复用。2026-12-09 预检前实测到两例：
+    `table --check` 在 `--write` 之后仍报 5 块过期（缓存 rc=1）、precommit 用旧判词拦提交。
+    补每个脏文件一次 stat（脏文件通常个位数，成本可忽略），内容改动改 mtime_ns 即失效。
+    """
+    parts = [x for x in raw.split("\0") if x]
+    items = []
+    i = 0
+    while i < len(parts):
+        ent = parts[i]
+        st, pth = ent[:2], ent[3:]
+        if st and st[0] in ("R", "C"):
+            i += 1                      # -z 下重命名/复制条目后面紧跟原路径，跳过
+        i += 1
+        if not pth:
+            continue
+        try:
+            s = (base / pth).stat()
+            items.append(f"{pth}:{s.st_size}:{s.st_mtime_ns}")
+        except OSError:
+            items.append(f"{pth}:-")
+    return hashlib.sha1("|".join(sorted(items)).encode("utf-8")).hexdigest()
+
+
 def tree_key(scope=None) -> str | None:
     """六仓 (HEAD, status) 的摘要；任一仓读不到就返回 None（调用方按未命中处理）。
 
@@ -101,9 +129,10 @@ def tree_key(scope=None) -> str | None:
         if not head:
             return None
         extra = ["--ignored=matching"] if repo in IGNORED_REPOS else []
-        dirt = _git(p, "-c", "core.untrackedCache=true", "status", "--porcelain", *extra)
+        dirt = _git(p, "-c", "core.untrackedCache=true", "status", "--porcelain", "-z", *extra)
+        # -z 输出不带引号转义，路径能直接 stat；文本摘要与脏文件 sig 都用这一份输出
         return (f"{repo}|{head}|{hashlib.sha1(dirt.encode('utf-8')).hexdigest()}"
-                f"|{_dirsig(p)}")
+                f"|{_dirty_sig(p, dirt)}|{_dirsig(p)}")
 
     try:
         with ThreadPoolExecutor(max_workers=len(repos)) as ex:
