@@ -28,6 +28,10 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from rigcheck_util import ensure_utf8_stdio  # noqa: E402
+
+ensure_utf8_stdio()  # 直跑打印 ✓⚠ 时 Windows/重定向编码兜底（toollint/stdio-guard）
 ROOT = HERE.parent
 CHECKS = HERE / "reports" / "checks"
 DEFAULT_OUT = CHECKS / "snapshot.json"

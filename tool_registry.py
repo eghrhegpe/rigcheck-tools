@@ -122,7 +122,7 @@ def render(root: Path | None = None) -> int:
         here = _here(root)
         print("\n新增未收编（硬红，逐条给形态，处置见 docs/738 方案 C）：")
         for s in st["new_unregistered"]:
-            kind = st.get("buckets", {}).get(s, "?")
+            kind = (st.get("buckets") or {}).get(s, "?")
             ok, msg = entry(here, s)
             print(f"  × {s}.py  [{kind}]  " + (msg if ok else "无入口 → run.py tools --register " + s))
     if st["dropped"]:
