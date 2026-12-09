@@ -54,6 +54,7 @@ stereo = kv("stereo", "0") == "1"   # 微动视差对：同机位横移 ±sep，
 sep = float(kv("sep", "3.0"))
 mode = kv("mode", "local")   # local=骨局部欧拉（与 deform/bindgate 探针同口径）| world=pose_util 世界轴
 preview = kv("preview", "")
+psmooth = int(kv("preview-smooth", "3"))   # 环线代理的权重平滑轮数：只加环不平滑读数不变
 os.makedirs(outdir, exist_ok=True)
 
 arm = next(o for o in bpy.data.objects if o.type == "ARMATURE" and any(
@@ -325,6 +326,17 @@ if preview:
         bmesh.update_edit_mesh(dup.data)
         bpy.ops.mesh.subdivide(number_cuts=cuts)
         bpy.ops.object.mode_set(mode="OBJECT")
+        if psmooth > 0:
+            try:
+                bpy.context.view_layer.objects.active = dup
+                bpy.ops.object.mode_set(mode="WEIGHT_PAINT")
+                bpy.ops.object.vertex_group_smooth(group_select_mode="ALL",
+                                                   factor=0.5, repeat=psmooth)
+                bpy.ops.object.mode_set(mode="OBJECT")
+                print("PREVIEW SMOOTH %d 轮" % psmooth)
+            except Exception as _e:   # 平滑拿不到就明说，别让 expected 冒充改善
+                bpy.ops.object.mode_set(mode="OBJECT") if bpy.context.object and                     bpy.context.object.mode != "OBJECT" else None
+                print("PREVIEW SMOOTH_SKIP %s: %s" % (type(_e).__name__, _e))
         src.hide_set(True)
         src.hide_render = True
         print("PREVIEW", dup.name, "sel", nsel, "verts", len(dup.data.vertices))
@@ -335,11 +347,26 @@ if preview:
         rows2 = all_rows(rest2, exp_c)
         S2 = em.summarize(rows2, gate, red)
         print("PREVIEW 红线 %d 橙 %d max %.1fmm %s" % (S2["red"], S2["orange"], S2["max_mm"], S2["max_obj"]))
-        tubes(rows2, exp_c, (1, 0.05, 0.05), "HL_red_p")
-        tubes(rows2, exp_c, (1, 0.62, 0.25), "HL_org_p")
-        shoot("expected", target)
-        report["expected"] = S2
-        report["captions"]["expected"] = em.caption(S2, "预期(%s+%d环)" % (obj_name, cuts))
+        # 加环只补新边、不改老边权重：若读数与现状逐项相同，这张「预期」没有任何证据价值，
+        # 写出去反而会被当成「修完就好了」。实测 2026-12-09 甜品店服 .017：20/44/38.3 三项全等。
+        _same = (S2["red"], S2["orange"], round(S2["max_mm"], 1)) == (
+            S["red"], S["orange"], round(S["max_mm"], 1))
+        if _same:
+            print("PREVIEW_NO_EFFECT 加 %d 环后读数与现状相同（%d/%d/%.1fmm），不写预期态"
+                  "——环线只补新边，老边拉伸没变；要真降必须同时平滑权重"
+                  % (cuts, S2["red"], S2["orange"], S2["max_mm"]), file=sys.stderr)
+            for _f in os.listdir(outdir):      # 清掉上次可能留下的 expected 图，免得 sheet 误用
+                if _f.startswith(tag + "_expected_"):
+                    os.remove(os.path.join(outdir, _f))
+            report["preview_no_effect"] = True
+        else:
+            tubes(rows2, exp_c, (1, 0.05, 0.05), "HL_red_p")
+            tubes(rows2, exp_c, (1, 0.62, 0.25), "HL_org_p")
+            shoot("expected", target)
+            report["expected"] = S2
+            _cap = dict(S2)
+            _cap["max_obj"] = str(_cap.get("max_obj") or "").replace("_PREVIEW", "")
+            report["captions"]["expected"] = em.caption(_cap, "预期(%s+%d环)" % (obj_name, cuts))
 
 with open(os.path.join(outdir, tag + "_metrics.json"), "w", encoding="utf-8") as f:
     json.dump(report, f, ensure_ascii=False, indent=2)
