@@ -86,5 +86,47 @@ class GrowthTest(unittest.TestCase):
             self.assertTrue(g["why"])
 
 
+
+class TestGrowthAlerts(unittest.TestCase):
+    """黄线：单目录 > 300/7 天、根级 > 30/7 天（测试把阈值压小，避免造 300 个文件）。"""
+
+    def setUp(self):
+        self._td = tempfile.TemporaryDirectory()
+        self.repo = Path(self._td.name)
+        _git(self.repo, "init", "-q")
+        _git(self.repo, "config", "user.email", "t@t")
+        _git(self.repo, "config", "user.name", "t")
+        self._old = (ledger.GROWTH_DIR_YELLOW_PER_7D, ledger.GROWTH_ROOT_YELLOW_PER_7D)
+        ledger.GROWTH_DIR_YELLOW_PER_7D, ledger.GROWTH_ROOT_YELLOW_PER_7D = 3, 3
+
+    def tearDown(self):
+        ledger.GROWTH_DIR_YELLOW_PER_7D, ledger.GROWTH_ROOT_YELLOW_PER_7D = self._old
+        self._td.cleanup()
+
+    def _commit(self, rels):
+        for rel in rels:
+            p = self.repo / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text("{}", encoding="utf-8")
+        _git(self.repo, "add", "-A")
+        _git(self.repo, "commit", "-qm", "c")
+
+    def test_dir_and_root_alerts(self):
+        self._commit([f"fx/{i}.json" for i in range(4)] + [f"r{i}.json" for i in range(4)])
+        g = ledger.growth(self.repo, days=7)
+        dirs = {a["dir"] for a in g["alerts"]}
+        self.assertIn("fx", dirs)
+        self.assertIn(ledger.ROOT_LEVEL, dirs)
+
+    def test_threshold_scales_with_window(self):
+        self._commit([f"fx/{i}.json" for i in range(4)])
+        self.assertEqual([a["dir"] for a in ledger.growth(self.repo, days=7)["alerts"]], ["fx"])
+        self.assertEqual(ledger.growth(self.repo, days=14)["alerts"], [])   # 阈值×2，4 件不够
+
+    def test_under_threshold_no_alert(self):
+        self._commit([f"fx/{i}.json" for i in range(3)])
+        self.assertEqual(ledger.growth(self.repo, days=7)["alerts"], [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

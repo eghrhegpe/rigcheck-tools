@@ -79,14 +79,20 @@ def scan(root: Path | None = None) -> dict:
 
 
 ROOT_LEVEL = "（根级）"
+# 增速黄线（按 7 天口径，窗口放大/缩小按天数等比缩放）：单目录 / 根级
+GROWTH_DIR_YELLOW_PER_7D = 300
+GROWTH_ROOT_YELLOW_PER_7D = 30
 
 
 def _bucket(path: str, levels: int = 2) -> str:
-    """新增件归到「二级目录」：`fixtures/shots/x.json`→`fixtures/shots`；根级散件单列。"""
-    parts = [p for p in path.split("/") if p]
-    if len(parts) <= 1:
+    """新增件归到「二级目录」：`fixtures/shots/x.json`→`fixtures/shots`；根级散件单列。
+
+    先剥掉文件名再取前 `levels` 段——`fx/0.json` 归 `fx`，不是 `fx/0.json`。
+    """
+    dirs = [p for p in path.split("/") if p][:-1]
+    if not dirs:
         return ROOT_LEVEL
-    return "/".join(parts[:levels])
+    return "/".join(dirs[:levels])
 
 
 def growth(root: Path | None = None, days: int = 7) -> dict:
@@ -116,6 +122,24 @@ def growth(root: Path | None = None, days: int = 7) -> dict:
     counts = Counter(_bucket(p) for p in paths)
     out["dirs"] = counts.most_common()
     out["root_level"] = counts.get(ROOT_LEVEL, 0)
+    out["alerts"] = growth_alerts(out)
+    return out
+
+
+def growth_alerts(g: dict) -> list:
+    """增速黄线（纯函数，可测）：单二级目录 > 300/7 天，或根级 > 30/7 天。
+
+    为什么黄而不是红：产出节奏本身是正常的（一天 165 件）；黄线提醒「这个落点正在堆积」，
+    该由写侧改落点或定期归档，而不是让闸门阻断提交。
+    """
+    days = max(int(g.get("days") or 7), 1)
+    dir_thr = GROWTH_DIR_YELLOW_PER_7D * days / 7
+    root_thr = GROWTH_ROOT_YELLOW_PER_7D * days / 7
+    out = []
+    for key, n in g.get("dirs") or []:
+        thr = root_thr if key == ROOT_LEVEL else dir_thr
+        if n > thr:
+            out.append({"dir": key, "added": int(n), "threshold": round(thr, 1)})
     return out
 
 
@@ -158,6 +182,9 @@ def main(argv=None) -> int:
             print(f"  {n:6d}  {key}")
         if g["root_level"]:
             print(f"  · 根级散件 {g['root_level']} 件（与 reports-root-frozen 同源）")
+        for al in g.get("alerts") or []:
+            print(f"  · 黄线：{al['dir']} 新增 {al['added']} 件 > 阈值 {al['threshold']}/窗口"
+                  f"——落点在堆积，由写侧改落点或定期归档")
         return 0
 
     s = scan(a.root)
