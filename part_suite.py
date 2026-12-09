@@ -18,6 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import pose_util  # noqa: E402
 from riglib import clear_pose  # noqa: E402
+from blame_pick import pick_blame  # noqa: E402
 from rigcheck_util import gate_mm as gate_of_height  # noqa: E402
 from shotlib import ortho_setup, shot  # noqa: E402
 from bpy_extras.object_utils import world_to_camera_view  # noqa: E402
@@ -108,6 +109,18 @@ def cluster_meshes(arm, bones, meshes, thr=0.15, min_frac=0.03):
     return out
 
 
+def bone_skin(arm):
+    """每根 DEF 骨的世界蒙皮矩阵（含骨骼静止矩阵的逆），用于按顶点位置算真实位移。"""
+    out = {}
+    aw = arm.matrix_world
+    awi = aw.inverted()
+    for pb in arm.pose.bones:
+        if not pb.name.startswith("DEF-"):
+            continue
+        out[pb.name] = aw @ pb.matrix @ pb.bone.matrix_local.inverted() @ awi
+    return out
+
+
 def read_w(ob):
     """每个顶点的 DEF 权重字典（按顶点序），用于给超线边定「责任骨」。"""
     gi = {g.index: g.name for g in ob.vertex_groups}
@@ -115,7 +128,7 @@ def read_w(ob):
             for v in ob.data.vertices]
 
 
-def eval_delta(ob, rest, dg, gate, W=None):
+def eval_delta(ob, rest, dg, gate, W=None, disp=None, rest_co=None):
     ev = ob.evaluated_get(dg)
     me = ev.to_mesh()
     vs = me.vertices
@@ -128,17 +141,67 @@ def eval_delta(ob, rest, dg, gate, W=None):
         ds.append(d)
         if d > gate and W is not None:
             wa, wb = W[a], W[b]
-            # 责任骨 = 这条边两端权重差最大的那根：位移差就是它造成的
-            key = max(set(wa) | set(wb), key=lambda x: abs(wa.get(x, 0.0) - wb.get(x, 0.0)))
-            dw = abs(wa.get(key, 0.0) - wb.get(key, 0.0))
-            blame[key] = blame.get(key, 0) + 1
-            if best is None or dw > best[0]:
-                best = (dw, key, wa.get(key, 0.0), wb.get(key, 0.0), d)
+            mid = ob.matrix_world @ ((rest_co[a] + rest_co[b]) * 0.5)
+            posed = ob.matrix_world @ ((vs[a].co + vs[b].co) * 0.5)
+            # 贡献 = 权重差 × 「这根骨把它拉到的位置」与「顶点实际位置」的距离
+            # 用实际姿态做参照：裙骨一动不动、但邻点跟腰走，差值就是裙骨造成的（消融实测如此）
+            d_eff = {}
+            for kk in set(wa) | set(wb):
+                m = (disp or {}).get(kk)
+                if m is not None:
+                    d_eff[kk] = (((m @ mid) - posed).length) * 1000.0
+            got = pick_blame(wa, wb, d_eff)
+            if got:
+                key, dw, score = got
+                blame[key] = blame.get(key, 0) + 1
+                if best is None or score > best[0]:
+                    best = (score, key, wa.get(key, 0.0), wb.get(key, 0.0), d, dw)
     ev.to_mesh_clear()
     if not ds:
         return 0.0, 0.0, 0, 0, {}, None
     ds.sort()
     return ds[-1], ds[min(len(ds) - 1, int(len(ds) * 0.99))], sum(1 for d in ds if d > gate), len(ds), blame, best
+
+
+def edge_len(ob):
+    dg = bpy.context.evaluated_depsgraph_get()
+    ev = ob.evaluated_get(dg)
+    me = ev.to_mesh()
+    out = [(e.vertices[0], e.vertices[1]) for e in ob.data.edges]
+    co = [v.co.copy() for v in me.vertices]
+    ev.to_mesh_clear()
+    return out, co
+
+
+def ablate_edge(ob, a, b, cands, wgt, base_d):
+    """把候选骨在两端顶点上的权重清零（重新归一），量这条边降了多少 —— 真实责任骨。"""
+    names = {g.name: g for g in ob.vertex_groups}
+    orig = ({k: v for k, v in wgt[a].items()}, {k: v for k, v in wgt[b].items()})
+    rest_r = (ob.data.vertices[a].co - ob.data.vertices[b].co).length * 1000.0
+    res = []
+    for k in cands:
+        vg = names.get(k)
+        if vg is None:
+            continue
+        for idx, od in ((a, orig[0]), (b, orig[1])):
+            if k not in od:
+                continue
+            nw = {x: v for x, v in od.items() if x != k}
+            tot = sum(nw.values())
+            vg.remove([idx])
+            if tot > 1e-9:
+                for x, v in nw.items():
+                    names[x].add([idx], v / tot, "REPLACE")
+        bpy.context.view_layer.update()
+        edges, co = edge_len(ob)
+        d = abs((co[a] - co[b]).length * 1000.0 - rest_r)
+        res.append((round(base_d - d, 2), k))   # 降幅越大 = 越接近真凶
+        for idx, od in ((a, orig[0]), (b, orig[1])):
+            vg.remove([idx])
+            for x, v in od.items():
+                names[x].add([idx], v, "REPLACE")
+        bpy.context.view_layer.update()
+    return res
 
 
 def bbox_of(objs, dg):
@@ -169,6 +232,7 @@ def main():
     meshes = meshes_of()
     rest = {ob.name: rest_edges(ob) for ob in meshes}
     wgt = {ob.name: read_w(ob) for ob in meshes}
+    rest_co = {ob.name: [v.co.copy() for v in ob.data.vertices] for ob in meshes}
     h = max((ob.matrix_world @ v.co).z for ob in meshes for v in ob.data.vertices)
     gate = gate_of_height(h) if h > 0.5 else GATE_FALLBACK
     print(f"arm={arm.name} height≈{h:.4f} gate={gate:.2f}mm")
@@ -199,6 +263,7 @@ def main():
                     pose_util.set_world(pb, axis, deg * sign)
                     bpy.context.view_layer.update()
                     dg = bpy.context.evaluated_depsgraph_get()
+                    disp = bone_skin(arm)
                     delta = pb.tail - pb.bone.head_local - (Vector(pb.bone.tail_local) - Vector(pb.bone.head_local))
                     if axis == "x":
                         dirn = "前" if delta.y < 0 else "后"
@@ -210,7 +275,8 @@ def main():
                     per = {}
                     blame_all, best_all = {}, None
                     for ob in cluster:
-                        mx, p99, ov, _, blame, best = eval_delta(ob, rest[ob.name], dg, gate, wgt[ob.name])
+                        mx, p99, ov, _, blame, best = eval_delta(ob, rest[ob.name], dg, gate, wgt[ob.name], disp,
+                                                                 rest_co[ob.name])
                         for k2, v2 in blame.items():
                             blame_all[k2] = blame_all.get(k2, 0) + v2
                         if best is not None and (best_all is None or best[0] > best_all[0]):
@@ -221,15 +287,46 @@ def main():
                         p99_all = max(p99_all, p99)
                         over_all += ov
                     verdict = "FAIL" if (p99_all > gate or mx_all > 2 * gate) else ("NEAR" if mx_all > gate else "PASS")
+                    if verdict != "PASS" and worst != "-":
+                        ob_w = next((o for o in cluster if o.name.endswith(worst)), None)
+                        if ob_w is not None and len(wgt[ob_w.name]) > 0:
+                            edges, co = edge_len(ob_w)
+                            rest_r = {i: (ob_w.data.vertices[x].co - ob_w.data.vertices[y].co).length
+                                      for i, (x, y) in enumerate(edges)}
+                            base_d, ea, eb = 0.0, None, None
+                            针对 = wgt[ob_w.name]
+                            for i, (x, y) in enumerate(edges):
+                                d = abs((co[x] - co[y]).length - rest_r[i]) * 1000.0
+                                if d > base_d:
+                                    base_d, ea, eb = d, x, y
+                            cands = [k for k in set(针对[ea]) | set(针对[eb])
+                                     if abs(针对[ea].get(k, 0.0) - 针对[eb].get(k, 0.0)) > 0.03]
+                            if cands:
+                                res = ablate_edge(ob_w, ea, eb, cands, 针对, base_d)
+                                res.sort(reverse=True)
+                                if os.environ.get("PS_DEBUG") and pid in os.environ["PS_DEBUG"].split(","):
+                                    print("   ABL", pid, f"{axis}{deg*sign:+d}", ob_w.name[-5:], f"base={base_d:.1f}", res[:4])
+                                if res and res[0][0] > 2.0:
+                                    blame_ab = res[0][1]
+                                else:
+                                    blame_ab = None
+                            else:
+                                blame_ab = None
+                        else:
+                            blame_ab = None
+                    else:
+                        blame_ab = None
                     rec = {"part": pid, "part_idx": pi, "label": label, "motion": f"{axis.upper()}{deg}",
                            "dir": dirn, "bone": bone, "side": side or "-", "deg": deg * sign,
                            "axis": axis, "max_mm": round(mx_all, 2), "p99_mm": round(p99_all, 2),
                            "over": over_all, "worst": worst, "verdict": verdict,
                            "cluster_n": len(cluster), "per_piece": per,
-                           "blame": (max(blame_all, key=blame_all.get) if blame_all else "-"),
+                           "blame": (blame_ab or (max(blame_all, key=blame_all.get) if blame_all else "-")),
+                           "blame_mode": ("ablate" if blame_ab else "heuristic"),
                            "blame_n": (max(blame_all.values()) if blame_all else 0),
                            "blame_pair": ([round(best_all[2], 2), round(best_all[3], 2)] if best_all else []),
-                           "blame_dw": (round(best_all[0], 2) if best_all else 0)}
+                           "blame_dw": (round(best_all[5], 2) if best_all and len(best_all) > 5 else 0),
+                           "blame_score": (round(best_all[0], 1) if best_all else 0)}
                     part_rows.append(rec)
                     rows.append(rec)
                     print(f"{pi:02d} {pid:9s} {bone:18s} {dirn}{deg:<4} max={mx_all:6.2f} p99={p99_all:5.2f} over={over_all:<4} {verdict} ({worst})  blame={rec['blame']} Δ{rec['blame_dw']}")

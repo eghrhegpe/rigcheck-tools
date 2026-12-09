@@ -128,6 +128,100 @@ def _add_hot_overlay(segs, zcut, width, top=40):
     return ob
 
 
+def _add_hot_bars(segs, width=0.0025):
+    """把热边画成 3D 细棒（不是贴平面）：换视角也不会退化成一根线。"""
+    import mathutils
+    verts, faces = [], []
+    for seg in segs:
+        x1, y1, x2, y2, zc = seg[:5]
+        a = mathutils.Vector((x1, y1, zc))
+        b = mathutils.Vector((x2, y2, zc))
+        d = b - a
+        L = d.length or 1e-6
+        dn = d / L
+        up = mathutils.Vector((0, 0, 1))
+        u = dn.cross(up)
+        if u.length < 1e-6:
+            u = mathutils.Vector((1, 0, 0))
+        u.normalize()
+        v = dn.cross(u).normalized()
+        hw = width * 0.5
+        i = len(verts)
+        for p in (a - dn * L, a, b, b + dn * L):   # 两端各延伸半段，视觉连续
+            for su, sv in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+                verts.append(tuple(p + u * (hw * su) + v * (hw * sv)))
+        for k in range(3):
+            o = i + k * 4
+            faces.append((o, o + 1, o + 5, o + 4))
+            faces.append((o + 1, o + 2, o + 6, o + 5))
+            faces.append((o + 2, o + 3, o + 7, o + 6))
+            faces.append((o + 3, o, o + 4, o + 7))
+        o = i + 12
+        faces.append((o, o + 1, o + 2, o + 3))
+    me = bpy.data.meshes.new("SECTION_HOT_BARS")
+    me.from_pydata(verts, [], faces)
+    ob = bpy.data.objects.new("SECTION_HOT_BARS", me)
+    ob.color = (1.0, 0.08, 0.08, 1.0)
+    bpy.context.scene.collection.objects.link(ob)
+    return ob
+
+
+def render_view(part_name, out, px=300, hot=False, hot_thr=2.5, hot_top=60, margin=8):
+    """不动刀：整件正面 45° 正交拍一张，热边描成红棒（实战视角）。"""
+    import mathutils
+    tgt = bpy.data.objects.get(part_name)
+    if tgt is None or tgt.type != "MESH":
+        return ""
+    dg = bpy.context.evaluated_depsgraph_get()
+    me = bpy.data.meshes.new_from_object(tgt.evaluated_get(dg))
+    ob = bpy.data.objects.new("SECTION_VIEW", me)
+    bpy.context.scene.collection.objects.link(ob)
+    ob.matrix_world = tgt.matrix_world.copy()
+    ob.color = (0.78, 0.42, 0.40, 1.0)
+    hots = []
+    if hot:
+        segs = hot_edges_now(part_name, hot_thr)
+        if segs:
+            hots.append(_add_hot_bars(segs[:hot_top]))
+    # 包围盒定相机：正交宽度按最宽方向 + margin
+    vs = [ob.matrix_world @ v.co for v in me.vertices]
+    if not vs:
+        return ""
+    lo = mathutils.Vector((min(v.x for v in vs), min(v.y for v in vs), min(v.z for v in vs)))
+    hi = mathutils.Vector((max(v.x for v in vs), max(v.y for v in vs), max(v.z for v in vs)))
+    ctr = (lo + hi) * 0.5
+    span = max((hi - lo).x, (hi - lo).y, (hi - lo).z)
+    for m in bpy.data.objects:
+        if m.type == "MESH":
+            m.hide_render = (m is not ob) and (m not in hots)
+    sc = bpy.context.scene
+    cam = bpy.data.objects.get("SECTION_CAM")
+    if cam is None:
+        cd = bpy.data.cameras.new("SECTION_CAM")
+        cam = bpy.data.objects.new("SECTION_CAM", cd)
+        sc.collection.objects.link(cam)
+    cam.data.type = "ORTHO"
+    cam.data.ortho_scale = span * (1.0 + margin / 100.0) * 1.05
+    d = mathutils.Vector((0.55, -1.0, 0.35)).normalized()
+    cam.location = ctr + d * (span * 3.0)
+    cam.rotation_euler = (-d).to_track_quat("-Z", "Y").to_euler()
+    sc.camera = cam
+    sc.render.engine = "BLENDER_WORKBENCH"
+    sh = sc.display.shading
+    sh.light = "STUDIO"
+    sh.color_type = "OBJECT"
+    try:
+        sh.background_type = "VIEWPORT"
+        sh.background_color = (0.97, 0.97, 0.97)
+    except AttributeError:
+        pass
+    sc.render.resolution_x = px
+    sc.render.resolution_y = px
+    sc.render.filepath = out
+    bpy.ops.render.render(write_still=True)
+    return out
+
+
 def render_slice(part_name, zcut, out, px=620, scale=0.34, show_all=False, hot=False, hot_thr=2.5,
                  hot_top=40):
     """在**当前姿势**下把件沿 z 平面切开、封口、正交俯拍，返回图片路径。"""
@@ -148,6 +242,9 @@ def render_slice(part_name, zcut, out, px=620, scale=0.34, show_all=False, hot=F
     cut_edges = [e for e in res["geom_cut"] if isinstance(e, bmesh.types.BMEdge)]
     if cut_edges:
         bmesh.ops.holes_fill(bm, edges=cut_edges, sides=0)
+        # 封口面的朝向由 holes_fill 自己定，斜切时常整片反过来；不重算就会透出背景
+        # （2026-12-09 矩阵图 +50°/+70° 那几格的正中大洞就是它）
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.to_mesh(me)
     bm.free()
     cut.color = (1.0, 0.30, 0.30, 1.0)
