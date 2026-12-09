@@ -514,6 +514,11 @@ TOOLS["heat_dump"] = {"file": "heat_dump.py", "runner": "blender_file",
                       "entry": None,
                       "purpose": "取权重四元组 + 角度阶梯读数，供 heat_figs 出图（ADR §二十.27）"}
 
+TOOLS["weight_diff"] = {"file": "weight_diff.py", "runner": "blender_file",
+                        "digest": ("dispHot", "weight_diff", "TOPO_MISMATCH"),
+                        "entry": None,
+                        "purpose": "四同对照：两版权重同姿势顶点位移差/热边/翻面，抓「和=1 但已塌」（ADR §二十.29）"}
+
 TOOLS["bind_gate"] = {"file": "bind_gate.py", "runner": "blender_file",
                       "digest": ("G1 ", "G2 ", "G3 ", "G4 ", "GATE"), "entry": "bindgate",
                       "purpose": "绑定存在性闸门：G1 最大件占比/G2 heat 覆盖/G3 死骨/G4 单骨占比（抓假绿）"}

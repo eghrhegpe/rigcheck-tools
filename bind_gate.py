@@ -689,10 +689,19 @@ def main(argv=None) -> int:
 
     fail = fail_codes((("G1", g1), ("G2", g2), ("G3", g3), ("G6", g6), ("G7", g7), ("G8", g8)))
     warns = [w for w, v in (("G4", g4), ("G5", "WARN" if g5 else "OK")) if v != "OK"]
-    print("GATE verdict %s%s" % ("FAIL " + " ".join(fail) if fail else "OK",
-                                 "" if not warns else "（%s WARN）" % "/".join(warns)))
+    # 权重来源（ADR §二十.29）：artist/source 说明「没被 rebuild 换过」，rebuild 说明
+    # 「这份读数是重建产物的」，判词旁边必须看得见，避免又把重绑读数当资产属性。
+    wsrc = ""
+    try:
+        wsrc = str(arm.get("rigcheck_weights_source") or "")
+    except Exception:
+        wsrc = ""
+    print("GATE verdict %s%s%s" % ("FAIL " + " ".join(fail) if fail else "OK",
+                                   "" if not warns else "（%s WARN）" % "/".join(warns),
+                                   "" if not wsrc else "｜weights_source=%s" % wsrc))
     if o.get("json"):
         doc = {"rev": GATE_REV,
+               "weights_source": wsrc,
                "thresholds": {"max_share": max_share, "min_cov": min_cov,
                               "min_move_mm": min_move, "min_moved_verts": min_verts,
                               "max_owner": max_owner,

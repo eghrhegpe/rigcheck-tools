@@ -603,7 +603,12 @@ def cmd_bindchain(a) -> int:
         print(f"CHAIN {tag} OK → {Path(out_blend).name}")
         return True
 
-    wr_args = ["--rebuild", "--k", "4", "--power", "4", "--out", str(w1)]
+    if getattr(a, "keep_weights", False):
+        # ADR §二十.29：源资产自带完整 DEF 权重时，rebuild 是从零投影，会把美术的
+        # 平滑过渡换成硬分配（matsuri 实测 G6 1.76→3.18、臂骨权重被摘）。这里只盖章不重算。
+        wr_args = ["--keep", "--out", str(w1)]
+    else:
+        wr_args = ["--rebuild", "--k", "4", "--power", "4", "--out", str(w1)]
     sm = int(getattr(a, "smooth", 0) or 0)
     if sm:
         wr_args += ["--smooth", str(sm)]   # 件内 Laplacian：抹 top-k 截断翻面（ADR §二十.12）
@@ -4451,8 +4456,13 @@ def cmd_exportassert(a) -> int:
     if not path.exists():
         print(f"用法错误：找不到 {path}", file=sys.stderr)
         return 2
-    p = run_blender(_script("export_assert"), ["--tier", a.tier], blend=str(path),
-                    keep=("A1", "A2", "A3", "A4", "NOTE", "VERDICT", "FAIL"), verbose=a.verbose)
+    argv = ["--tier", a.tier]
+    if a.waiver: argv += ["--waiver", a.waiver]
+    if a.reason: argv += ["--reason", a.reason]
+    if a.trigger: argv += ["--trigger", a.trigger]
+    p = run_blender(_script("export_assert"), argv, blend=str(path),
+                    keep=("A0", "A1", "A2", "A3", "A4", "NOTE", "WAIVED", "WAIVER", "VERDICT", "FAIL"),
+                    verbose=a.verbose)
     return min(p.returncode, 2)
 
 
@@ -4882,6 +4892,9 @@ def main(argv=None) -> int:
                     help="闸门用并集口径（不分件取百分位）：拆件/改拓扑前后唯一可比的尺")
     bc.add_argument("--fold-bbones", dest="fold_bbones", default="",
                     help="把名字含这些子串的多段 B-Bone 折成单段（逗号分隔；默认不折，只有作者骨架需要）")
+    bc.add_argument("--keep-weights", dest="keep_weights", action="store_true",
+                    help="资产已自带蒙皮时原样沿用权重（不 rebuild），只盖 provenance 戳；"
+                         "判据交给闸门 G2（ADR §二十.29）")
     bc.add_argument("--no-roles", action="store_true", help="关角色推断，回旧件名表")
     bc.add_argument("--no-manifest", action="store_true",
                     help="关清单覆盖层（默认自动使用 out 目录下的 breadth_*.json）")
@@ -5302,6 +5315,9 @@ def main(argv=None) -> int:
                         parents=[common])
     ex.add_argument("--blend", required=True)
     ex.add_argument("--tier", default="pc", choices=["pc", "mobile", "vrchat"])
+    ex.add_argument("--waiver", default=None, help="受控豁免的断言名，逗号分隔（目前只接受 A4）")
+    ex.add_argument("--reason", default=None, help="豁免理由（写进 waiver 记录）")
+    ex.add_argument("--trigger", default=None, help="升级触发条件（出现即转必修）")
     ex.set_defaults(func=cmd_exportassert)
 
     bi = sub.add_parser("inside", help="骨在不在皮里：骨段采样到最近表面的有符号距离（docs/778）",
