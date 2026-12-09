@@ -435,6 +435,25 @@ async function ensureVariant3D(wantArg = '') {
   const first = hit || vs[0];
   if (first && vTab === '3d' && !quadOn) { syncVariantFocus(first.name); openVariant3D(first.name, dir); }
 }
+/* 切资产/换装/换源后的 variant 舞台统一事务：
+   先等卡片+门控+chip 就位，再按上一态恢复 3D/四模；禁止在各个入口各拼一套顺序。 */
+let _variantScopeSeq = 0;
+async function refreshVariantScope({ stage = null } = {}) {
+  if (curTab !== 'variant') return;
+  const token = ++_variantScopeSeq;
+  await renderVariant();                 // 卡片、diff、门控都在这里落定
+  if (token !== _variantScopeSeq || curTab !== 'variant') return;
+  if (vTab === '3d' || stage === '3d' || stage === 'quad') await renderV3dPick();
+  if (!stage) return;
+  if (stage === 'quad') {
+    // 门控已由 renderVariant 更新；不足 2 版就落单版，不留空 2×2、也不甩回概览
+    if (!$('quadBtn')?.disabled) setVariantTab('quad');
+    else setVariantTab('3d');
+  } else {
+    setVariantTab('3d');
+  }
+}
+
 (function buildVariantTabs() {
   const host = $('vTabs'); if (!host) return;
   host.querySelectorAll('button.vt').forEach(b => b.remove());  // 幂等：热替换/重跑不重复生成
@@ -847,6 +866,9 @@ function renderDimPicker() {
   fill(gs, vg, curGen);
 }
 function setOutfit(name) {
+    const stageBefore = curTab === 'variant'
+      ? ($('viewport')?.classList.contains('quad-on') ? 'quad' : (vTab === '3d' ? '3d' : null))
+      : null;
     const hadBorrow = !!viewport.borrower();
     if (hadBorrow) releaseViewport();
     curOutfit = name;
@@ -863,9 +885,9 @@ function setOutfit(name) {
     if ($('viewport')?.classList.contains('quad-on')) exitQuad();   // 旧服装的四份场景先释放
     renderDimPicker();
     renderHome(); renderRefImg();
-    if (curTab === 'defect') setDefectTab(dTab); else TABFN[curTab]?.();
-    // 换装/换源时 3D/四模舞台也要重铺：只 renderVariant 会把 canvas 留在旧视口，页面空舞台。
-    if (curTab === 'variant' && (vTab === '3d' || vTab === 'quad')) setVariantTab(vTab);
+    if (curTab === 'defect') setDefectTab(dTab);
+    else if (curTab === 'variant') refreshVariantScope({ stage: stageBefore });
+    else TABFN[curTab]?.();
     syncUrl();
     emitStateHook();
     toast('服装切到 ' + name + '（UV/贴图/形变/选版按本套收敛' + (hadBorrow ? '；3D 预览已收起' : '') + '）');
@@ -876,17 +898,12 @@ function bindDimPicker() {
     curGen = e.target.value;
     _vActiveObj = null;
     _vPicked = null;   // 同源族：换生成源换了 parts 清单，旧拾取下标同样失效
-    const wasQuad = quadOn;
-    const was3d = curTab === 'variant' && vTab === '3d' && !wasQuad;
-    if (wasQuad) exitQuad();
-    const pr = TABFN[curTab]?.();
-    Promise.resolve(pr).then(async () => {
-      // 切生成源会换掉 #v3dPick 的 chip 清单；renderVariant 不负责这排，必须单独重画，
-      // 否则新源的模型 + 旧源的 chip（真机：切到混元后仍显示 5 个 tripo 版）。
-      if (vTab === '3d') await renderV3dPick();
-      if (wasQuad && vTab === 'quad') toggleQuad();
-      else if (was3d && vTab === '3d') ensureVariant3D();
-    });
+    const stageBefore = curTab === 'variant'
+      ? ($('viewport')?.classList.contains('quad-on') ? 'quad' : (vTab === '3d' ? '3d' : null))
+      : null;
+    if ($('viewport')?.classList.contains('quad-on')) exitQuad();
+    if (curTab === 'variant') refreshVariantScope({ stage: stageBefore });
+    else TABFN[curTab]?.();
     syncUrl();
     emitStateHook();
     toast('生成源切到 ' + curGen + '（读数与交付件不变）');
@@ -2104,7 +2121,10 @@ if (apiOK) {
     curAsset = findAsset(dir);
     if (!curAsset) return;
     // 不能用 quadOn 变量做首屏判据：setAsset 在初始化阶段就会被调用，而 quadOn 的 let 在后面才执行（TDZ）。
-    if ($('viewport')?.classList.contains('quad-on')) exitQuad();   // 旧资产的四份场景先释放
+    const _wasQuad = $('viewport')?.classList.contains('quad-on');
+    const stageBefore = _wasQuad ? 'quad' : (window.__viewerReady && curTab === 'variant' && vTab === '3d' ? '3d' : null);
+    const _relay3d = window.__viewerReady && curTab === 'variant' && (vTab === '3d' || vTab === 'quad');
+    if (_wasQuad) exitQuad();   // 旧资产的四份场景先释放
     const _srcQ = _setAssetFirstCall ? Q_INIT : q;
     _setAssetFirstCall = false;
     const oStmt = _srcQ.get('outfit'), gStmt = _srcQ.get('gen');
@@ -2127,8 +2147,7 @@ if (apiOK) {
     document.querySelectorAll('.acard').forEach(c => c.classList.toggle('sel', c.dataset.dir === dir));
     renderStepper(); applyGating(); renderPageHeader();
     renderSources();
-    // 切资产时 3D 舞台还是旧资产的模型/摘要/chip：先清画面和摘要，再让 setVariantTab 重新取新版。
-    const _relay3d = window.__viewerReady && curTab === 'variant' && (vTab === '3d' || vTab === 'quad');
+    // 切资产时 3D 舞台还是旧资产的模型/摘要/chip：先清画面和摘要，再让统一事务重新取新版。
     if (_relay3d && vTab === '3d') {
       if (mesh) mesh.visible = false;
       if (wire) wire.visible = false;
@@ -2142,19 +2161,16 @@ if (apiOK) {
         showPane('defect');
         renderStats();
       }
+    } else if (_relay3d) {
+      refreshVariantScope({ stage: stageBefore });   // 卡片+门控+chip 落定后，再恢复上一舞台态
     } else {
-      TABFN[curTab]?.();
+      TABFN[curTab]?.();   // 初始化阶段：仍交给 startTab/vtab 恢复逻辑，避免 TDZ
     }
     if (jump === 'reload') {
       recomputeGate();
       if (!_relay3d) applyData();   // 3D/四模要换新资产自己的读数；先把旧 DATA 画回舞台就是旧模型借新标题
       renderStats(); syncUrl({ dir });
     }
-    // 原实现只跑 TABFN.variant：renderVariant 见 #v3dHost 可见就认为“3D 已铺”，
-    // 结果旧资产的模型、摘要、chip 全留在新资产标题下（真机串数据）。这里按 tab 重铺。
-    // 初始化阶段的 setAsset（line ~2140）早于 quadOn 的 let 声明，不能同步进 setVariantTab（TDZ）；
-    // 首屏的重铺继续交给下面的 vtab 恢复逻辑，只有 ready 后的用户切资产才走这里。
-    if (_relay3d) setVariantTab(vTab);
     emitStateHook();
   };
   $('gasset').onchange = e => setAsset(e.target.value, 'reload');
