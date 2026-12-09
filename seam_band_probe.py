@@ -136,7 +136,7 @@ def edge_stats(rest, E, d, base, keep):
             "spikes": sp, "spike_rate": round(float(sp) / max(len(r), 1), 5)}
 
 
-def smooth_band(W, E, dist, band_m, alpha, iters=1):
+def smooth_band(W, E, dist, band_m, alpha, iters=1, pin=0.0):
     """带内权重做一次邻域平均（邻接矩阵稀疏，用边表累加）。"""
     n, nb = W.shape
     sel = np.where(dist <= band_m)[0]
@@ -153,14 +153,17 @@ def smooth_band(W, E, dist, band_m, alpha, iters=1):
             nb_sum[b] += W[a]
             nb_cnt[b] += 1
     W2 = W.copy()
+    # 带缘一圈钉住（Dirichlet），避免平滑与未平滑交界处造新台阶；
+    # 但「热区本身」不钉（dist≤10mm）：热边常就落在件边界上，钉住它等于保留缺陷。
+    upd = (dist <= band_m - pin) | (dist <= 0.010)
     for _ in range(int(iters)):
         nb_sum[:] = 0.0
         nb_cnt[:] = 0.0
         for a, b in E:
-            if dist[a] <= band_m:
+            if upd[a]:
                 nb_sum[a] += W2[b]
                 nb_cnt[a] += 1
-            if dist[b] <= band_m:
+            if upd[b]:
                 nb_sum[b] += W2[a]
                 nb_cnt[b] += 1
         ok = nb_cnt > 0
@@ -247,17 +250,8 @@ def analyze_part(ob, arm, names, bones, degs):
     W = weights_of(ob, names)
     dist, nb = boundary_dist(ob, E)
 
-    cands = {"base": W}
-    for band in (0.020, 0.040):
-        for alpha in (0.5, 1.0):
-            for iters in (1, 3):
-                sfx = "R%d_a%.1f_it%d" % (band * 1000, alpha, iters)
-                W2, _n = smooth_band(W, E, dist, band, alpha, iters=iters)
-                cands["smooth_all_" + sfx] = W2
-                cands["spine_only_" + sfx] = spine_only(W, W2, names)
-
-    out = {"part": ob.name, "verts": len(rest), "boundary_verts": nb,
-           "edges": int(keep.sum()), "cases": {}}
+    # ---- 第一遍：摆每根骨每档，收集基准读数、热边、热区种子、翻的骨列 ----
+    poses, seeds, union_cols = {}, [], set()
     for bone in bones:
         pb = arm.pose.bones.get(bone)
         if pb is None:
@@ -268,62 +262,55 @@ def analyze_part(ob, arm, names, bones, degs):
             pose_util.set_world(pb, "x", deg)
             bpy.context.view_layer.update()
             mats = bone_mats(arm, names)
-            # 先算基准热边（pair 候选要用）
             cur = rest + disp_from_w(W, rest, mats, names)
             L0, L1 = base[keep], np.linalg.norm(cur[E[keep, 0]] - cur[E[keep, 1]], axis=1)
             r = L1 / L0
             e = E[keep]
             hot = r > 2.5
-            i = int(r.argmax())
-            a, b = e[i]
-            # 最坏边：按「权重×骨位移」算各骨的实际贡献差，找出真正把边拉开的骨
-            contrib = []
-            da_all = {}
-            for nm in names:
-                Mb = mats.get(nm)
-                if Mb is None:
-                    continue
-                pa = rest[a] @ Mb[:3, :3].T + Mb[:3, 3]
-                pb_ = rest[b] @ Mb[:3, :3].T + Mb[:3, 3]
-                da_all[nm] = (W[a, names.index(nm)] * (pa - rest[a])
-                              - W[b, names.index(nm)] * (pb_ - rest[b]))
-            contrib = sorted(((float(np.linalg.norm(v)), nm) for nm, v in da_all.items()),
-                             reverse=True)[:3]
-            hd = hotband_dist(rest, E, np.unique(np.concatenate([e[hot, 0], e[hot, 1]]))) if hot.any() else dist
-            topcols, top_pairs, _cnt = pair_cols_from_hot(W, E, keep, r, names)
-            Wp = smooth_cols(W, E, dist, topcols, 0.040, 0.5, iters=3)
-            Wh = smooth_band(W, E, hd, 0.040, 1.0, iters=3)[0]
-            sims = {k: edge_stats(rest, E, disp_from_w(Wc, rest, mats, names), base, keep)
-                    for k, Wc in cands.items()}
-            sims["pair_only_R40_it3"] = edge_stats(
-                rest, E, disp_from_w(Wp, rest, mats, names), base, keep)
-            sims["hotband_R40_it3"] = edge_stats(
-                rest, E, disp_from_w(Wh, rest, mats, names), base, keep)
-            hot = r > 2.5
-            wset = lambda vi: {names[j]: round(float(W[vi, j]), 3) for j in np.where(W[vi] > 0.05)[0]}
-            # 热边两端「换了哪根骨」：取权重差最大的两根，看是不是父子相邻段互换
-            pairs = {}
-            for aa, bb in zip(e[hot, 0], e[hot, 1]):
-                dv = W[aa] - W[bb]
-                j1, j2 = np.argsort(-np.abs(dv))[:2]
-                key = "%s↔%s" % tuple(sorted([names[j1], names[j2]]))
-                pairs[key] = pairs.get(key, 0) + 1
-            out["cases"]["%s_%+d" % (bone, deg)] = {
-                "base": sims["base"], "sim": sims,
-                "hot": int(hot.sum()),
-                "hot_within_10mm": int((dist[e[hot, 0]] <= 0.010).sum()),
-                "hot_within_40mm": int((dist[e[hot, 0]] <= 0.040).sum()),
-                "hot_dist_p50_mm": round(float(np.median(dist[e[hot, 0]]) * 1000), 1) if hot.any() else None,
-                "worst_edge_mm": round(float(L0[i] * 1000), 2),
-                "worst_endpoints": [wset(a), wset(b)],
-                "weight_l1_diff": round(float(np.abs(W[a] - W[b]).sum()), 3),
-                "shared_bones": sorted(names[j] for j in
-                                        (set(np.where(W[a] > 0.05)[0]) & set(np.where(W[b] > 0.05)[0]))),
-                "hot_pairs": dict(sorted(pairs.items(), key=lambda kv: -kv[1])[:3]),
-                "pair_cols": [names[j] for j in topcols],
-                "worst_contrib_mm": [(round(v * 1000, 1), nm) for v, nm in contrib],
-            }
-    # 臂探针档（G6 用），与脊柱档并列
+            key = "%s_%+d" % (bone, deg)
+            poses[key] = {"mats": mats, "r": r, "e": e, "hot": hot,
+                          "base": edge_stats(rest, E, cur - rest, base, keep)}
+            if hot.any():
+                seeds.extend(np.unique(np.concatenate([e[hot, 0], e[hot, 1]])))
+                cols, _p, _c = pair_cols_from_hot(W, E, keep, r, names, top=1)
+                union_cols |= set(cols)
+    pose_util.unmute_all()
+
+    hd = hotband_dist(rest, E, np.unique(seeds)) if seeds else dist
+    cands = {"base": W}
+    cands["hotband_all_R40_it10"] = smooth_band(W, E, hd, 0.040, 1.0, iters=10)[0]
+    cands["pinned_R40_it60"] = smooth_band(W, E, hd, 0.040, 1.0, iters=60, pin=0.008)[0]
+    cands["pinned_R60_it60"] = smooth_band(W, E, hd, 0.060, 1.0, iters=60, pin=0.010)[0]
+    if union_cols:
+        cands["pairunion_R40_it10"] = smooth_cols(W, E, hd, sorted(union_cols), 0.040, 1.0, iters=10)
+
+    out = {"part": ob.name, "verts": len(rest), "boundary_verts": nb,
+           "edges": int(keep.sum()), "pair_cols": sorted(names[j] for j in union_cols),
+           "cases": {}}
+    for key, pc in poses.items():
+        mats, r, e, hot = pc["mats"], pc["r"], pc["e"], pc["hot"]
+        i = int(r.argmax())
+        a, b = e[i]
+        wset = lambda vi: {names[j]: round(float(W[vi, j]), 3) for j in np.where(W[vi] > 0.05)[0]}
+        pairs = {}
+        for aa, bb in zip(e[hot, 0], e[hot, 1]):
+            dv = W[aa] - W[bb]
+            j1, j2 = np.argsort(-np.abs(dv))[:2]
+            k2 = "%s↔%s" % tuple(sorted([names[j1], names[j2]]))
+            pairs[k2] = pairs.get(k2, 0) + 1
+        sims = {k: edge_stats(rest, E, disp_from_w(Wc, rest, mats, names), base, keep)
+                for k, Wc in cands.items()}
+        out["cases"][key] = {
+            "base": pc["base"], "sim": sims, "hot": int(hot.sum()),
+            "hot_within_10mm": int((dist[e[hot, 0]] <= 0.010).sum()) if hot.any() else 0,
+            "worst_edge_mm": round(float(base[keep][i] * 1000), 2),
+            "worst_endpoints": [wset(a), wset(b)],
+            "weight_l1_diff": round(float(np.abs(W[a] - W[b]).sum()), 3),
+            "worst_at": [round(float(v), 3) for v in (0.5 * (rest[a] + rest[b]))],
+            "worst_dist_mm": round(float(dist[a]) * 1000, 1),
+            "hot_pairs": dict(sorted(pairs.items(), key=lambda kv: -kv[1])[:3]),
+        }
+    # 臂探针档
     pba = arm.pose.bones.get("DEF-upper_arm.R")
     if pba is not None:
         pose_util.unmute_all()

@@ -106,7 +106,7 @@ def hotband(co, E, seeds, cap):
     return d
 
 
-def slot_pass(ob, E, dist, cap, alpha, iters, gnames):
+def slot_pass(ob, E, dist, cap, alpha, iters, gnames, pin=0.0):
     """带内所有权重列做 iters 次邻域平均，直接写回顶点组。"""
     n = len(ob.data.vertices)
     G = len(gnames)
@@ -118,15 +118,18 @@ def slot_pass(ob, E, dist, cap, alpha, iters, gnames):
             if gname in gidx:
                 W[v.index, gnames.index(gname)] = ge.weight
     sel = dist <= cap
+    # 带缘一圈钉住（Dirichlet）：平滑区与未动区之间不留新台阶；
+    # 热区本身（≤10mm）不钉——热边常落在件边界上，钉住等于把缺陷保下来。
+    upd = (dist <= cap - pin) | (dist <= 0.010)
     W2 = W.copy()
     for _ in range(int(iters)):
         nb = np.zeros_like(W2)
         cnt = np.zeros(n)
         for a, b in E:
-            if dist[a] <= cap:
+            if upd[a]:
                 nb[a] += W2[b]
                 cnt[a] += 1
-            if dist[b] <= cap:
+            if upd[b]:
                 nb[b] += W2[a]
                 cnt[b] += 1
         ok = cnt > 0
@@ -160,6 +163,7 @@ def main():
     bones = [b.strip() for b in str(o.get("bones", "DEF-spine.002,DEF-spine.003,DEF-spine.004")).split(",") if b.strip()]
     degs = [float(x) for x in str(o.get("degs", "-70,70")).split(",") if x.strip()]
     cap = float(o.get("radius", 40)) / 1000.0
+    pin = float(o.get("pin", 8)) / 1000.0
     alpha = float(o.get("alpha", 1.0))
     iters = int(o.get("iters", 3))
     out = str(o.get("out", ""))
@@ -207,7 +211,7 @@ def main():
             print("SLOT %s 无热边（%s）→ 跳过" % (part, ",".join(before)))
             continue
         dist = hotband(co, E, np.unique(seeds), cap)
-        nsel, changed = slot_pass(ob, E, dist, cap, alpha, iters, gnames)
+        nsel, changed = slot_pass(ob, E, dist, cap, alpha, iters, gnames, pin=pin)
         # 复测（同样的骨/角）
         after = {}
         for bone in bones:
@@ -226,7 +230,8 @@ def main():
                     "max": round(float(r.max()), 3), "hot": int((r > 2.5).sum())}
         pose_util.unmute_all()
         report[part] = {"band_verts": nsel, "weight_writes": changed,
-                        "radius_mm": cap * 1000, "iters": iters, "alpha": alpha,
+                        "radius_mm": cap * 1000, "pin_mm": pin * 1000,
+                        "iters": iters, "alpha": alpha,
                         "before": before, "after": after}
         print("SLOT %s 带内 %d 顶点，权重写入 %d 次（R%.0fmm ×%d）"
               % (part, nsel, changed, cap * 1000, iters))
