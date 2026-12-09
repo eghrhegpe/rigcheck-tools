@@ -68,9 +68,10 @@ def status(root: Path | None = None) -> dict:
 HINTS = """\
 没入口。三条合法路径（选一条再登记）：
   1. 收进 rigcheck_tools.TOOLS 台账（runner/entry 写清怎么跑）；
-  2. 挂 run.py 子命令（在 run.py 里 import/调用它，闸门认这个引用）；
-  3. test_* 或 viewer_*_check 命名（各自由 selftest / --json CLI 兜底）。
+  2. 挂 run.py 子命令，或被任一 `_rigcheck/*.py` import / 以 `"x.py"` 字面量引用（闸门认这个引用）；
+  3. test_* 或 viewer_*_check 命名（各自由 run.py selftest / --json CLI 兜底）。
 都不适用（真的一次性探针/直跑件）→ 加 --freeze --why "<为什么不需要统一入口>"。
+注意：`docs/016` 索引只是给人查的目录，补它**不会**消这条红（判据只认上面三条，见 toollint.has_entry）。
 """
 
 

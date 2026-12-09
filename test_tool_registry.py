@@ -80,13 +80,39 @@ def test_missing_file_is_rejected():
         assert not ok and "没有根级脚本" in msg, msg
 
 
+def test_hints_match_gate_semantics():
+    """提示文案必须与 toollint.has_entry 的判据同口径（D6）。
+
+    2026-12-09 实测事故：docs/016 覆盖 689/689 仍红，因为 has_entry 根本不认
+    docs/016——提示里却写着「要么进 docs/016 索引」，等于把人往不可达路径上引。
+    这里钉住：三条合法路径要在，docs/016 只能以「不消红」的口径出现。
+    """
+    import toollint
+    hints = tr.HINTS
+    for want in ("TOOLS", "run.py", "test_*", "viewer_*_check", "--freeze"):
+        assert want in hints, f"提示缺合法路径 {want}"
+    # has_entry 的四类真入口必须在文案里有人对应
+    assert "被任一" in hints and "import" in hints, "第 2 条要写清「任一根级脚本引用」而非只认 run.py"
+    if "docs/016" in hints:
+        assert "不会" in hints, "docs/016 出现在提示里就必须同时写明「不消红」"
+    # 反向钉：不能出现「进 docs/016 索引即可」这类旧句式
+    for bad in ("要么进 docs/016", "进 docs/016 索引——"):
+        assert bad not in hints, f"提示还在误导：{bad}"
+    # 文案里的路径要真能过闸门（抽第 3 条验证）
+    with tempfile.TemporaryDirectory() as t:
+        root = Path(t)
+        here = _fake(root, {"test_hint_case.py": "print(1)\n"})
+        tool_stems, refs = tr._stems(here)
+        assert toollint.has_entry("test_hint_case", refs, tool_stems), "test_* 路径与闸门口径不一致"
+
+
 def _run() -> int:
     from rigcheck_util import ensure_utf8_stdio
     ensure_utf8_stdio()
     bad = 0
     for fn in (test_refuses_without_entry_and_lists_paths, test_accepts_when_referenced,
                test_freeze_requires_why, test_freeze_writes_list_and_log_idempotent,
-               test_missing_file_is_rejected):
+               test_missing_file_is_rejected, test_hints_match_gate_semantics):
         try:
             fn()
             print(f"✓ {fn.__name__}")
