@@ -61,12 +61,11 @@ def main():
     d = json.load(open(SNAP, encoding="utf-8"))
     v = d["variants"]
     assert abs(v["src"]["transition_z"] - 415.3) < 0.5
-    for tag in ("handmove_warp", "regen_warp"):
-        assert abs(v[tag]["transition_z"] - 315.4) < 1.0, (tag, v[tag]["transition_z"])
+    assert abs(v["handmove_warp"]["transition_z"] - 315.4) < 1.0, v["handmove_warp"]["transition_z"]
     # 手挪骨留下约束不一致：同一权重最坏边拉伸 11.5×
     assert v["handmove_warp"]["pose60_max"] > 8.0, v["handmove_warp"]["pose60_max"]
-    # 重生成后回到源件水平
-    assert v["regen_warp"]["pose60_max"] <= v["src"]["pose60_max"] + 0.1
+    # 重生成那一行已撤回（形变冻结，测的是死姿态），不再当证据用
+    assert "INVALID" in v["regen_warp"]
     # heat 重算丢了源件的平滑度（台阶差 4 倍）
     assert v["handmove_heat"]["alpha_step_mean"] > 4 * v["src"]["alpha_step_mean"]
     # 过渡带对齐了，但手挪骨没解决问题
