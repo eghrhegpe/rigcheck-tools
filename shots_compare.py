@@ -29,6 +29,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import pose_util
 import edge_metrics as em
+import shot_framing as SF
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 def kv(k, d=""): return argv[argv.index("--" + k) + 1] if ("--" + k) in argv else d
@@ -272,6 +273,19 @@ for spec in poses:
 arm.update_tag()
 bpy.context.view_layer.update()
 now_c = snap(True)
+
+# 摆姿自检：几何没动就别往下渲「对照」——两张一样的图比没有图更误导。
+# 实测 2026-12-09：mode=local 对 metarig 控制骨架不生效（rest/now 像素一致、max 0.0），
+# 只有 mode=world 才真形变；这里把这种「静默空摆」变成显式退出码 2。
+_dmax_mm = SF.max_disp_mm(rest_c, now_c)      # 坐标是米，图上口径是 mm
+print("POSE_MOVE max %.3fmm（mode=%s，%d 根骨）" % (_dmax_mm, mode, len(poses)))
+if _dmax_mm < 0.1 and not flag("allow-static"):
+    print("POSE_NO_EFFECT 摆姿没有让任何网格移动（max %.3fmm）：mode=%s，pose=%s。"
+          "多半是局部欧拉被骨架约束覆盖——换 --mode world 或检查骨名；"
+          "确实要拍静息对照就加 --allow-static。" % (_dmax_mm, mode, ";".join(poses),
+                                                    ), file=sys.stderr)
+    sys.exit(2)
+
 rows = all_rows(rest_c, now_c)
 S = em.summarize(rows, gate, red)
 print("红线 %d 橙 %d max %.1fmm %s" % (S["red"], S["orange"], S["max_mm"], S["max_obj"]))

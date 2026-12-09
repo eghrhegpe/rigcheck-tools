@@ -66,6 +66,13 @@ def main():
     assert v["handmove_warp"]["pose60_max"] > 8.0, v["handmove_warp"]["pose60_max"]
     # 重生成那一行已撤回（形变冻结，测的是死姿态），不再当证据用
     assert "INVALID" in v["regen_warp"]
+    # 修好 IK_FK 之后的真数据：过渡带对齐、活性恢复、膝弯比源件更轻
+    fx = v["regen_fixed"]
+    assert abs(fx["transition_z"] - 315.4) < 1.0, fx["transition_z"]
+    assert fx["activity_delta_mm"] > 200, fx["activity_delta_mm"]
+    assert len(set(fx["frames_unmuted"].values())) > 1
+    assert fx["pose60_max"] <= v["src"]["pose60_max"]
+    assert abs(fx["alpha_step_mean"] - v["src"]["alpha_step_mean"]) < 1e-4
     # heat 重算丢了源件的平滑度（台阶差 4 倍）
     assert v["handmove_heat"]["alpha_step_mean"] > 4 * v["src"]["alpha_step_mean"]
     # 过渡带对齐了，但手挪骨没解决问题

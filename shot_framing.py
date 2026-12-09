@@ -42,3 +42,21 @@ def ortho_frame(direction, spans, margin: float = 1.15) -> float:
     w = float(sum(abs(spans[i]) * abs(right[i]) for i in range(3)))
     h = float(sum(abs(spans[i]) * abs(up[i]) for i in range(3)))
     return float(max(w, h, 1e-6)) * margin
+
+
+def max_disp_mm(rest: dict, now: dict) -> float:
+    """两套顶点快照（对象名 → 世界坐标列表，单位米）之间的最大位移，返回毫米。
+
+    用于「摆姿到底动没动」自检：0 就是没动（局部欧拉被约束覆盖 / 骨名错），
+    0.03m 这种量级换算成 30mm 才与图上的 mm 口径一致。"""
+    dmax = 0.0
+    for name, pts in rest.items():
+        cur = now.get(name) or ()
+        for a, b in zip(pts, cur):
+            dx = a[0] - b[0]
+            dy = a[1] - b[1]
+            dz = a[2] - b[2]
+            d = dx * dx + dy * dy + dz * dz
+            if d > dmax:
+                dmax = d
+    return float(dmax) ** 0.5 * 1000.0

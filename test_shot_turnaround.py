@@ -53,5 +53,21 @@ class OrthoFrame(unittest.TestCase):
         self.assertAlmostEqual(float(np.linalg.norm(d)), 1.0, places=6)
 
 
+class MaxDisp(unittest.TestCase):
+    def test_identical_snapshots_are_zero(self):
+        snap = {"a": [(0.0, 0.0, 0.0), (0.1, 0.0, 0.0)]}
+        self.assertEqual(T.max_disp_mm(snap, snap), 0.0)
+
+    def test_one_vertex_moved_three_cm_is_30mm(self):
+        rest = {"a": [(0.0, 0.0, 0.0)]}
+        now = {"a": [(0.03, 0.0, 0.0)]}
+        self.assertAlmostEqual(T.max_disp_mm(rest, now), 30.0, places=6)
+
+    def test_missing_object_or_vertex_is_skipped_not_faked(self):
+        rest = {"a": [(0.0, 0.0, 0.0), (0.05, 0.0, 0.0)]}
+        now = {"b": [(0.0, 0.0, 0.0)]}          # 名字不一致 + 顶点数不足
+        self.assertEqual(T.max_disp_mm(rest, now), 0.0)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
