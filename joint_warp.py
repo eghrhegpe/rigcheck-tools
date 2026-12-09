@@ -73,6 +73,16 @@ def split(mass, alpha, shares):
     return out
 
 
+def split_nonzero(mass, alpha, shares):
+    """同 split，但只为原本有权重的组分配（避免凭空造出第 5、6 根影响骨）。
+
+    实测踩过：把 mass 平摊给整条腿的所有组（左右+两段），单点影响数从 4 涨到 6，
+    被 §二十.69 的「影响数 ≤4」检查抓出来。
+    """
+    keep = {k: v for k, v in shares.items() if v > 1e-6}
+    return split(mass, alpha, keep) if keep else {}
+
+
 def remap_alpha(alpha_new_z, src_alpha, old, new):
     """顶点在「新链」z 处的 α 目标值：映回旧链再查源件剖面。"""
     return alpha_at(src_alpha, remap_param(alpha_new_z, old, new))

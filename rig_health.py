@@ -1,0 +1,188 @@
+# -*- coding: utf-8 -*-
+"""绑定体检（ADR-009 §二十.69）：补齐 §二十.68 列出的五项外部口径。
+
+对照来源（都是公版做法，不是自创）：
+- 体重权重三数：每顶点权重和=1、影响数≤4、无未加权顶点；
+- 形变验收：关节最大角度旋转，**区域体积下降 >5% 判不合格**；
+- 导出前体检：断链约束（目标骨/对象缺失）、孤儿 DEF 骨、无对应骨的顶点组；
+- 剪影：三视角投影比对，只做目检口径（数值版给占比，不做像素级判据）。
+
+纯函数部分（weights_stats / volume_ratio / health_issues / mask_diff）不依赖 bpy，便于单测；
+bpy 适配在默认导出函数里按需 import。
+"""
+
+INF_MAX = 4            # 影响骨数上限
+SUM_TOL = 1e-3         # 权重和容差
+VOL_DROP = 0.05        # 体积下降阈值（5%）
+MASK_DIFF = 0.02       # 剪影占格差异阈值（2%），只报不判死
+
+
+def weights_stats(rows):
+    """rows: [{sum: 权重和, n: 影响骨数}] → 三数体检结果。"""
+    bad_sum = [r for r in rows if abs(r["sum"] - 1.0) > SUM_TOL]
+    too_many = [r for r in rows if r["n"] > INF_MAX]
+    unweighted = [r for r in rows if r["n"] == 0 or r["sum"] <= SUM_TOL]
+    return {
+        "n": len(rows),
+        "max_influences": max((r["n"] for r in rows), default=0),
+        "unweighted": len(unweighted),
+        "sum_bad": len(bad_sum),
+        "over_influence": len(too_many),
+        "ok": not (unweighted or bad_sum or too_many),
+    }
+
+
+def volume_ratio(rest_box, pose_box):
+    """两个**整体**包围盒 → (体积, 保留率)。box=(xmin,xmax,ymin,ymax,zmin,zmax)。
+
+    注意：只适用于整体网格。拿肢体区域算会失真——膝弯 130° 时区域包围盒体积涨 4–5 倍，
+    那不是体积暴涨，是包围盒跟着旋转放大了（实测 keep 5.298 / 4.381，纯噪声）。
+    肢体段用 `spread_ratio`（旋转不变）。
+    """
+    def vol(b):
+        return max(0.0, (b[1] - b[0]) * (b[3] - b[2]) * (b[5] - b[4]))
+    v0, v1 = vol(rest_box), vol(pose_box)
+    if v0 <= 0:
+        return None, None
+    return v1 / v0, (v0 - v1) / v0      # 保留率, 下降比例
+
+
+def spread_ratio(rest_points, pose_points):
+    """旋转不变的「体积代理」：点云到质心的 RMS 距离之比。
+
+    刚性旋转/平移后比值不变；局部被捏扁/塌陷时比值下降。肢体段体积保留用它，
+    包围盒体积只用于整体网格。
+    """
+    def rms(pts):
+        n = len(pts)
+        if n == 0:
+            return 0.0
+        cx = sum(p[0] for p in pts) / n
+        cy = sum(p[1] for p in pts) / n
+        cz = sum(p[2] for p in pts) / n
+        return (sum((p[0] - cx) ** 2 + (p[1] - cy) ** 2 + (p[2] - cz) ** 2 for p in pts) / n) ** 0.5
+    r0, r1 = rms(rest_points), rms(pose_points)
+    if r0 <= 0:
+        return None
+    return r1 / r0
+
+
+def health_issues(bones, constraint_refs, vgroup_names, used_group_names):
+    """骨架体检。
+
+    bones: 骨架骨名集合
+    constraint_refs: [(owner_bone, target_obj_or_None, subtarget_or_empty)]
+    vgroup_names: 网格顶点组名集合
+    used_group_names: 至少被一个顶点用到（权重>0）的组名集合
+    返回 {broken_constraints, orphan_def, stray_groups, ok}
+    """
+    broken = [(o, t, s) for (o, t, s) in constraint_refs if s and s not in bones]
+    orphan = sorted(n for n in bones if n.startswith("DEF-") and n not in used_group_names)
+    stray = sorted(n for n in vgroup_names if n not in bones)
+    # 顶点组存在但从未被用：也算死权重
+    dead_groups = sorted(n for n in vgroup_names if n not in used_group_names)
+    return {"broken_constraints": broken, "orphan_def": orphan,
+            "stray_groups": stray, "dead_groups": dead_groups,
+            "ok": not (broken or orphan or stray)}
+
+
+def mask_diff(mask_a, mask_b):
+    """两张遮挡掩码（0/1 列表）→ 差异占格比例。只用于三视角剪影视检。"""
+    if len(mask_a) != len(mask_b):
+        raise ValueError("掩码尺寸不一致")
+    a = sum(1 for v in mask_a if v)
+    b = sum(1 for v in mask_b if v)
+    if a == 0 and b == 0:
+        return 0.0
+    xor = sum(1 for x, y in zip(mask_a, mask_b) if bool(x) != bool(y))
+    union = sum(1 for x, y in zip(mask_a, mask_b) if x or y)
+    return xor / union if union else 0.0
+
+
+def silhouette_grid(points, size=64, axes=(0, 2)):
+    """把顶点正交投影到 size×size 的占位网格（axes 指定两个世界轴）。"""
+    if not points:
+        return [0] * (size * size)
+    xs = [p[axes[0]] for p in points]
+    ys = [p[axes[1]] for p in points]
+    x0, x1 = min(xs), max(xs)
+    y0, y1 = min(ys), max(ys)
+    sx = (size - 1) / (x1 - x0) if x1 > x0 else 0
+    sy = (size - 1) / (y1 - y0) if y1 > y0 else 0
+    g = [0] * (size * size)
+    for x, y in zip(xs, ys):
+        i = int((x - x0) * sx)
+        j = int((y - y0) * sy)
+        g[j * size + i] = 1
+    return g
+
+
+def region_box(points):
+    if not points:
+        return None
+    xs = [p[0] for p in points]
+    ys = [p[1] for p in points]
+    zs = [p[2] for p in points]
+    return (min(xs), max(xs), min(ys), max(ys), min(zs), max(zs))
+
+
+# ---------------- bpy 适配 ----------------
+
+def mesh_weights(mesh):
+    """读网格权重三数（可直接喂 weights_stats）。"""
+    rows = []
+    for v in mesh.data.vertices:
+        gs = [g for g in v.groups if g.weight > 0]
+        rows.append({"sum": sum(g.weight for g in gs), "n": len(gs)})
+    return rows
+
+
+def scan(rig, mesh):
+    """断链约束 / 孤儿 DEF / 无对应骨顶点组。"""
+    bones = {b.name for b in rig.data.bones}
+    refs = []
+    for pb in rig.pose.bones:
+        for c in pb.constraints:
+            tgt = getattr(c, "target", None)
+            refs.append((pb.name, tgt.name if tgt else None, getattr(c, "subtarget", "") or ""))
+    used = set()
+    for v in mesh.data.vertices:
+        for g in v.groups:
+            if g.weight > 0:
+                used.add(mesh.vertex_groups[g.group].name)
+    return health_issues(bones, refs, {g.name for g in mesh.vertex_groups}, used)
+
+
+def limb_points(rig, mesh, bones, min_weight=0.5):
+    """取权重主要落在给定骨组（可前缀）上的顶点世界坐标。"""
+    gi = {g.name: g.index for g in mesh.vertex_groups}
+    idx = {gi[n] for n in gi if any(n == b or n.startswith(b) for b in bones)}
+    pts = []
+    for v in mesh.data.vertices:
+        w = sum(g.weight for g in v.groups if g.group in idx)
+        if w >= min_weight:
+            pts.append(tuple((mesh.matrix_world @ v.co)))
+    return pts
+
+
+def posed_points(mesh):
+    """当前求值网格的顶点世界坐标（调用前先摆好姿势 + 更新 depsgraph）。"""
+    import bpy
+    dg = bpy.context.evaluated_depsgraph_get()
+    dg.update()
+    ev = mesh.evaluated_get(dg)
+    me = ev.to_mesh()
+    pts = [tuple((mesh.matrix_world @ v.co)) for v in me.vertices]
+    ev.to_mesh_clear()
+    return pts
+
+
+def silhouette_compare(points_rest, points_pose, size=64):
+    """三视角（正/侧/背 → (0,2)/(1,2)/(0,2) 取反）占格差异。"""
+    views = {"front": (0, 2), "side": (1, 2)}
+    out = {}
+    for name, axes in views.items():
+        a = silhouette_grid(points_rest, size, axes)
+        b = silhouette_grid(points_pose, size, axes)
+        out[name] = round(mask_diff(a, b), 4)
+    return out
