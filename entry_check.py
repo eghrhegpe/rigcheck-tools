@@ -32,7 +32,14 @@ DESC_BRANCHES = {"3d-asset-pipeline": ("S0", "S1", "S2", "S3", "S4a", "S4b", "S5
                  "scope-grill": ("D1", "D2", "D3", "D4", "D5")}
 MD_LINK = re.compile(r"\]\(([^)#]+\.md)\)")
 LINK_RE = re.compile(r"\]\(([^)]+?\.md)(?:#[^)]*)?\)|`([^`\s]+?\.md)`")
-UNREACHABLE_EXEMPT = ("rigcheck-assets/", "rigcheck-binding/", "rigcheck-dist/")
+# E17 豁免（2026-12-09 扩）：可达性只对「正式文档」成立。
+#   .work/              交接件与实验草稿（会被清理，不是文档，按可达性计必假红）
+#   _rigcheck/reports/  数据/读数目录（docs/README 规矩：只放 json/png，不放文档）
+#   _rigcheck/archive/  _rigcheck/baselines/  冻结读数与基线快照（料，不是知识）
+#   docs/freeze/        冻结快照（时间点读数，不进阅读路径）
+UNREACHABLE_EXEMPT = ("rigcheck-assets/", "rigcheck-binding/", "rigcheck-dist/",
+                      ".work/", "_rigcheck/reports/", "_rigcheck/archive/",
+                      "_rigcheck/baselines/", "docs/freeze/")
 
 
 _TEXT_CACHE: dict[Path, str] = {}
@@ -340,6 +347,8 @@ def _fixtures() -> list[tuple[str, set[str], dict]]:
         ("链接指空", {"E3"}, dict(desc=GOOD, body="\n三层事实源见 [没这份](references/nope.md)。\n")),
         ("AGENTS 双围栏", {"E4"}, dict(desc=GOOD, agents="# 红线\n\n```\na\n```\n\n```\nb\n```\n")),
         ("docs 孤儿", {"E17"}, dict(desc=GOOD, docs={"orphan.md": "# 没人链我\n"})),
+        # 交接件/读数目录不是文档：同一份没人链，放在 .work/ 不应触发 E17（2026-12-09 实测 28 份假红）
+        ("工作区交接件豁免", set(), dict(desc=GOOD, docs={".work/handoff/x.md": "# 交接\n"})),
         ("四问缺一", {"E18"}, dict(desc=GOOD, grill=True)),
         ("反问缺类", {"E19"}, dict(desc=GOOD, grill="noask")),
         ("计数不同步", {"E20"}, dict(desc=GOOD, docs={"016-tool-index.md": "Σ 9 个脚本 / 9 入库\n"}, toolcount="8")),
@@ -393,8 +402,10 @@ def _selftest() -> int:
             (root / "AGENTS.md").write_text(spec.get("agents", "# 红线\n"), encoding="utf-8")
             (root / "ACTIVE.md").write_text(spec.get("active", "# ACTIVE\n\n> 当前指针：S0\n"), encoding="utf-8")
             for sub, files in (spec.get("docs") or {}).items():
-                (root / "docs").mkdir(exist_ok=True)
-                (root / "docs" / sub).write_text(files, encoding="utf-8")
+                # 嵌套路径（如 `.work/handoff/x.md`）按相对根的写法展开，别只塞进 docs/
+                pth = root / (sub if sub.startswith(".") else "docs/" + sub)
+                pth.parent.mkdir(parents=True, exist_ok=True)
+                pth.write_text(files, encoding="utf-8")
             got = {r[0] for r in rows(root) if not r[2]}
             covered |= got
             log.append(f"{name}{sorted(got)}")
