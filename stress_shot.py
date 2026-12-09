@@ -36,7 +36,7 @@ sc.collection.objects.link(cam); sc.camera = cam; cam_d.type = "ORTHO"
 sc.render.engine = "BLENDER_WORKBENCH"; sc.render.resolution_x = res; sc.render.resolution_y = res
 try:
     sc.display.shading.color_type = "TEXTURE"; sc.display.shading.light = "STUDIO"
-except Exception: pass
+except (AttributeError, TypeError): pass
 
 def apply(spec):
     for pb in arm.pose.bones:

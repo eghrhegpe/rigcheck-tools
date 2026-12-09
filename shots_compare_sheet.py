@@ -57,7 +57,7 @@ def load_font(size):
         if os.path.exists(f):
             try:
                 return ImageFont.truetype(f, size)
-            except Exception:
+            except (OSError, ValueError):
                 continue
     return ImageFont.load_default()
 

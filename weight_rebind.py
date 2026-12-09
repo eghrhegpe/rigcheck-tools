@@ -843,7 +843,7 @@ def _stamp_source(arm, source: str) -> None:
     """
     try:
         arm[WEIGHTS_SOURCE_KEY] = str(source)
-    except Exception:
+    except (AttributeError, TypeError, RuntimeError):
         pass
 
 

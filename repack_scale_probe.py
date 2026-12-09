@@ -174,8 +174,8 @@ def transfer_cost(path: str, res: int = 2048, preset: str = "full_1440") -> dict
     try:
         img = getattr(gobj.visual.material, "baseColorTexture", None) or getattr(gobj.visual.material, "image", None)
         tex_old = max(res, int(img.size[0]))
-    except Exception:
-        pass
+    except (AttributeError, TypeError, IndexError, ValueError) as e:
+        print(f"贴图尺寸读取失败，退回渲染分辨率: {e}", file=sys.stderr)
     d_old, a3 = dens(V, F, UV, tex_old)
     vm, idx, uv, _ = atlas_generate(V.astype(np.float32), F.astype(np.uint32),
                                     resolution=res, padding=4, brute_force=False)

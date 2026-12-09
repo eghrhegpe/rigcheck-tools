@@ -78,7 +78,7 @@ def export(o, path):
     try:
         bpy.ops.object.shade_smooth()
         bpy.ops.mesh.customdata_custom_splitnormals_clear()
-    except Exception:
+    except (AttributeError, RuntimeError):
         pass
     to_y_up(o)
     bpy.ops.wm.obj_export(filepath=path, export_selected_objects=True,

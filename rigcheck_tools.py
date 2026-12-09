@@ -53,7 +53,7 @@ TOOLS = {
     # ── 对照出图（人工复核用，不参与交付判词）───────────────────────────────
     "shots_compare": {
         "file": "shots_compare.py", "runner": "blender_file",
-        "digest": ("红线", "PREVIEW", "METRICS"), "entry": None,
+        "digest": ("红线", "PREVIEW", "METRICS", "MUTED", "CAM", "DIST", "PREVIEW_SKIP"), "entry": None,
         "purpose": "同机位静息/现状/预期三态对照图：逐边拉伸差染红橙（gate 9mm，>2x 记尖峰），预期态用带状加环线代理",
     },
     "stereo_pair": {
@@ -375,7 +375,7 @@ TOOLS = {
         "doc": "docs/1003", "what": "导出前断言：影响数≤4/无PreserveVolume/手单骨刚性/肢体链骨长≤0.35H（glTF=LBS）",
     },
     "chain_gap": {
-        "file": "chain_gap.py", "runner": "blender_file", "digest": ("CHAIN", "VERDICT"),
+        "file": "chain_gap.py", "runner": "blender_file", "digest": ("CHAIN", "VERDICT", "GATE"),
         "doc": "docs/1003", "what": "骨链覆盖闸：肢体长件跨了几段骨就必须有对应顶点组，缺链即 FAIL",
     },
     "split_audit": {
