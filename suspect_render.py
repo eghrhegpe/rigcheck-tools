@@ -112,14 +112,24 @@ def draw(ax, T, V, ec, view, title, zoom=None, draw_bnd=False):
 
 
 def worst_band(parts):
-    """WARN/ERR 件最多的 y_band（放大带跟着缺陷走，不再永远切头颈肩）。"""
-    acc = defaultdict(int)
+    """缺陷边最密的 y_band（放大带跟着红/品红线走，不跟件数走）。
+
+    v4-R1 实测：按件数选，2 个 48 顶点的负体积小件就把放大带拽到脚部 0.00~0.19，
+    而 417 条非流形边的大头在腰/袖。改按 nm+flip 边数加权；无边数时退回件数。
+    """
+    edges = defaultdict(int)
+    counts = defaultdict(int)
     for p in parts:
-        if p.get('severity') in ('ERR', 'WARN'):
-            acc[p['y_band']] += 1
-    if not acc:
+        if p.get('severity') not in ('ERR', 'WARN'):
+            continue
+        b = p.get('y_band')
+        counts[b] += 1
+        edges[b] += (p.get('nonmanifold_edges') or 0) + (p.get('flip_edges') or 0)
+    if not counts:
         return None
-    return max(acc.items(), key=lambda kv: (kv[1], -kv[0]))[0]
+    if sum(edges.values()) > 0:
+        return max(edges.items(), key=lambda kv: (kv[1], -kv[0]))[0]
+    return max(counts.items(), key=lambda kv: (kv[1], -kv[0]))[0]
 
 
 def legacy_panel(axes, V, F, parts, stem):

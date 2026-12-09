@@ -131,6 +131,7 @@ def main():
     parts_json = os.path.join(outdir, f"{tag}_parts.json")
     n_parts = suspect = None
     n_err = n_warn = n_info = None
+    n_faces = n_verts = None
     uv_islands = n_mats = None
 
     # 1. part_peek（OBJ 侧件清单）
@@ -151,6 +152,8 @@ def main():
                 n_err = sum(1 for p in plist if p.get("severity") == "ERR")
                 n_warn = sum(1 for p in plist if p.get("severity") == "WARN")
                 n_info = sum(1 for p in plist if p.get("severity") == "INFO")
+                n_faces = int(data.get("faces") or 0)
+                n_verts = int(data.get("verts") or 0)
             except Exception as e:
                 print(f"[warn] 读 parts.json 失败: {e}")
 
@@ -182,8 +185,11 @@ def main():
 
     # 闸门①：件健康——**只拦 ERR**（obj 才有；glb 走不了 part_peek）
     # WARN 不阻断：件数 >20 才额外提示（劣质生成别一次性冲进资产库），单件仍可采纳。
-    g1 = None if n_err is None else (n_err == 0)
-    if n_err is None:
+    empty = (n_faces == 0 or n_verts == 0 or n_parts == 0) if n_faces is not None else False
+    g1 = None if n_err is None else (n_err == 0 and not empty)
+    if empty:
+        g1_txt = f"空网格（面 {n_faces} / 顶点 {n_verts} / 件 {n_parts}）——加载未完成或导出损坏"
+    elif n_err is None:
         g1_txt = "仅 GLB，跳过（需 .obj 才能逐件体检）"
     else:
         g1_txt = f"ERR {n_err} / WARN {n_warn} / INFO {n_info}（件 {n_parts}）"
@@ -223,7 +229,7 @@ def main():
   👁 手指（全模型正面图目检，脚本测不出「缺件」）: {g3_txt}
      → 打开正面图：双手腰部两侧张开，每手数到 5 根手指 + 脚趾分明 = 补上；无指球桩 = FAIL
 三条全过 → E1 PASS，此法推广；任一 FAIL → 记 docs/603「❌ 不值」栏，改走换 prompt/多视角整件重生成
-→ 本轮自动结论：{'❌ 拦下（有 ERR），不进 S4/S5' if (g1 is False or g2 is False) else '✅ 放行（手指仍需目检）'}
+→ 本轮自动结论：{'❌ 拦下（有 ERR 或空网格），不进 S4/S5' if (g1 is False or g2 is False) else '✅ 放行（手指仍需目检）'}
 产物落 {outdir}/
 """)
 
@@ -245,4 +251,10 @@ def main():
             },
         }
         with open(json_out, "w", encoding="utf-8") as f:
-            json.du
+            json.dump(doc, f, ensure_ascii=False, indent=1)
+        print(f"json → {json_out}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

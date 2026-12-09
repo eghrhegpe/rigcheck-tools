@@ -25,6 +25,7 @@ from rigcheck_util import repo_rel, weld_remap  # noqa: E402  （焊接量化映
 from rigcheck_util import (uf_find, uf_union, WELD_TOL_DIGITS, S3_ZERO_VOL_EPS,  # noqa: E402
                            S3_HOLE_RATIO, S3_NM_RATIO, S3_SPLIT_VERTS,
                            S3_SEV_NM_EDGES, S3_SEV_NM_VERTS, S3_SEV_FLIP,
+                           S3_SEV_NEGVOL_SMALL,
                            SHEET_THICK_EPS)  # 并查集/S3 判据单源（2026-12-02 收口）
 import mesh_topology as mt  # noqa: E402  （薄片厚度：与原点无关的那一套）
 from rigcheck_util import pad as _pad  # noqa: E402  （显示宽度补空格唯一实现）
@@ -177,8 +178,13 @@ def severity_of(p, purpose="character"):
     nmv = p.get("nm_verts") or 0
     flip = p.get("flip_edges") or 0
     topo = p.get("topo") or ""
+    warn = []
     if p.get("neg_vol"):
-        return "ERR", "负体积（闭合件体积<0）"
+        v = abs(p.get("volume") or 0.0)
+        if v < S3_SEV_NEGVOL_SMALL:
+            warn.append(f"负体积{v:.0e}（极小件，疑镜像翻面→翻法线可修）")
+        else:
+            return "ERR", f"负体积（闭合件体积<0，{v:.4f}）"
     if purpose == "print":
         bad = []
         if (p.get("boundary_edges") or 0) > 0:
@@ -187,7 +193,6 @@ def severity_of(p, purpose="character"):
             bad.append(f"非流形{nm}条（打印）")
         if bad:
             return "ERR", " ".join(bad)
-    warn = []
     if "碎" in (p.get("suspect") or ""):
         warn.append("碎件（multi 且洞占比>50%）")
     if nm >= S3_SEV_NM_EDGES and nmv >= S3_SEV_NM_VERTS:
