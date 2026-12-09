@@ -22,6 +22,13 @@ from pathlib import Path
 from rigcheck_util import asset_dir_candidates  # 账本搬家：规则 23 跨候选根枚举（2026-12-03）
 
 
+def _scan(here: Path, pattern: str, only=None):
+    """判据扫描的文件集：`only` 给文件名集合时只扫这些（pre-commit 只判本次，D7-7c）。"""
+    if not only:
+        return sorted(here.glob(pattern))
+    return sorted(p for p in here.glob(pattern) if p.name in only)
+
+
 # ────────────────────────────────────────────────────────────────────
 # 规则 18：退出码契约（SystemExit(字符串) ⇒ rc=1，调用方常只拦 rc>=2）
 # ────────────────────────────────────────────────────────────────────
@@ -73,7 +80,7 @@ class _SystemExitStrVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
 
-def check_exit_code_contract(here: Path):
+def check_exit_code_contract(here: Path, only=None):
     """规则 18：`raise SystemExit("msg")` / `sys.exit("msg")` ⇒ 退出码是 1。
 
     为什么当缺陷：项目里 `run.py` 用子进程退出码分「正常 / 校验失败 / 崩溃」三档，
@@ -90,7 +97,7 @@ def check_exit_code_contract(here: Path):
 
     called = _scripts_called_by_run_py(here)
     hits = []
-    for p in sorted(here.glob("*.py")):
+    for p in _scan(here, "*.py", only):
         if p.name in ("toollint.py", "toollint_rules.py", "run.py"):
             continue
         if p.name not in called:
@@ -133,7 +140,7 @@ def _scripts_called_by_run_py(here: Path) -> set:
 # 口径：只抓 **test_*.py**。判据 = 文件里有 `if __name__ == "__main__":` 块，
 # 且该块（及其调用的 main/run）**没有** sys.exit / raise SystemExit。
 
-def check_test_exit_code(here: Path):
+def check_test_exit_code(here: Path, only=None):
     """规则 19：test_*.py 的 __main__ 必须把失败码传出去。
 
     为什么当缺陷：selftest 是本仓唯一的「判据回归」闸门，它只认子进程 rc。
@@ -147,7 +154,7 @@ def check_test_exit_code(here: Path):
     口径：只抓「__main__ 块里既没有 sys.exit / raise SystemExit，也没有 unittest.main()」的。
     """
     hits = []
-    for p in sorted(here.glob("test_*.py")):
+    for p in _scan(here, "test_*.py", only):
         try:
             src = p.read_text(encoding="utf-8")
             tree = fastast.parse(src)
@@ -234,7 +241,7 @@ def _func_exits(tree, name: str) -> bool:
 #     `"" or "index"` 是空串兜底（viewer_serve 的 `?view=` 解析）⇒ 不抓。
 # 故 (a) 只在**两侧都是 0 下标**时成立。
 
-def check_dead_fallback(here: Path):
+def check_dead_fallback(here: Path, only=None):
     """规则 20：抓「兜底写法实际兜不住」的两种形态。
 
     (a) `seq[0] or fallback` —— seq 为空时 seq[0] 抛 IndexError，or 的右半永不求值。
@@ -244,7 +251,7 @@ def check_dead_fallback(here: Path):
         实测：variant_redesign_check.py:105 `result.get("B_matrix", {}).get("matrixExists")`。
     """
     hits = []
-    for p in sorted(here.glob("*.py")):
+    for p in _scan(here, "*.py", only):
         try:
             src = p.read_text(encoding="utf-8")
             tree = fastast.parse(src)
@@ -297,7 +304,7 @@ def check_dead_fallback(here: Path):
 # 口径：抓「对顶点列表做双重循环 + 每对算一个叉积面积」的形态。
 # 这是形状判据，不是数值判据 —— 只能抓明显的那一类。
 
-def check_polygon_area_fan(here: Path):
+def check_polygon_area_fan(here: Path, only=None):
     """规则 21：多边形面积必须用三角扇（相邻顶点对），不许对全部顶点对求和。
 
     为什么当缺陷：面积 = Σ 相邻对的三角形面积。对全部 C(n-1,2) 个顶点对求和会把
@@ -311,7 +318,7 @@ def check_polygon_area_fan(here: Path):
     豁免：内层循环体里出现 `pts[i + 1]` 形（相邻对）⇒ 三角扇，不算。
     """
     hits = []
-    for p in sorted(here.glob("*.py")):
+    for p in _scan(here, "*.py", only):
         try:
             src = p.read_text(encoding="utf-8")
             tree = fastast.parse(src)
@@ -367,7 +374,7 @@ def check_polygon_area_fan(here: Path):
 #
 # 口径：抓「临时名是定值字符串（拼接出来的字面量）」且**不含** pid/uuid/tempfile 的形态。
 
-def check_atomic_tmp_unique(here: Path):
+def check_atomic_tmp_unique(here: Path, only=None):
     """规则 22：原子写的临时文件名必须唯一（含 pid / uuid / tempfile）。
 
     为什么当缺陷：固定 ".tmp" 后缀 ⇒ 并发写同一目标时两个进程抢同一个临时文件
@@ -380,7 +387,7 @@ def check_atomic_tmp_unique(here: Path):
     中间那层 `_dump` 是嵌套函数，所以只盯 `open()` 会漏（本条原来就是这么漏的）。
     """
     hits = []
-    for p in sorted(here.glob("*.py")):
+    for p in _scan(here, "*.py", only):
         try:
             src = p.read_text(encoding="utf-8")
             tree = fastast.parse(src)
@@ -487,7 +494,7 @@ def check_asset_ptr_canonical(root: Path):
     return sorted(hits)
 
 
-def check_silent_broad_except(here: Path):
+def check_silent_broad_except(here: Path, only=None):
     """规则 24（R43-F5）：静默吞未知异常只罚增量。
 
     `except Exception/BaseException`（或裸 `except:`）后函数体**只有 pass/continue**
@@ -499,7 +506,7 @@ def check_silent_broad_except(here: Path):
     """
     import ast
     hits = []
-    for p in sorted(here.glob("*.py")):
+    for p in _scan(here, "*.py", only):
         try:
             tree = fastast.parse(p.read_text(encoding="utf-8", errors="ignore"))
         except SyntaxError:
@@ -603,7 +610,7 @@ def _code_literals(tree):
             if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in skip]
 
 
-def check_hardcoded_asset_name(here: Path):
+def check_hardcoded_asset_name(here: Path, only=None):
     """规则 25：工具脚本的**代码字面量**里不许出现资产名/服装名（该从 status 派生）。
 
     实测（2026-12-05）：77 处 / 26 文件，几乎全是「默认值/示例路径绑死某件资产」——
@@ -620,7 +627,7 @@ def check_hardcoded_asset_name(here: Path):
         return []                        # 没有账仓快照：判据无从谈起，跳过（不误红）
     ordered = sorted(names, key=len, reverse=True)
     hits = []
-    for p in sorted(here.glob("*.py")):
+    for p in _scan(here, "*.py", only):
         if p.name.startswith("test_") or p.name in NAME_LINT_SKIP or p.name == "toollint_rules.py":
             continue
         try:

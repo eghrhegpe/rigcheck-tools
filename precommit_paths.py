@@ -155,6 +155,29 @@ def docs_lint_gate(repo: str, cached: list) -> tuple[bool, str]:
     return True, (r.stdout or "") + (r.stderr or "")
 
 
+def toollint_gate(repo: str, cached: list) -> tuple[bool, str]:
+    """本次 staged 有**根级**脚本改动时跑 `toollint --fast`（D7-7c，实测约 2.9s）。
+
+    只在工具仓形态生效（`<repo>/toollint.py` 存在）：主仓里 `_rigcheck` 被 ignore，
+    工具改动不会进主仓 index；主仓钩子走的是 `$root/_rigcheck/precommit_paths.py`，
+    此时 `<repo>/toollint.py` 不存在 → 本闸自动跳过（别把它当「装了没跑」）。
+    `--fast` 自己只判本次 staged：(新件未收编 / stdio 兜底 / 退出码 / test 退出码 /
+    死兜底 / 多边形扇 / 原子临时名 / 静默吞异常 / 写死资产名 / 横幅可见)，且行级判据
+    只认本次新增行——改老文件一行不会被那文件的历史违规连坐。
+    """
+    if os.environ.get("PRECOMMIT_GATE", "fast") == "off":
+        return False, ""
+    tool = os.path.join(repo, "toollint.py")
+    if not os.path.exists(tool):
+        return False, ""
+    if not any(p.endswith(".py") and "/" not in p and p != "__init__.py" for p in cached):
+        return False, ""
+    r = subprocess.run([sys.executable, tool, "--fast"], cwd=repo, capture_output=True, text=True)
+    if r.returncode == 0:
+        return False, ""
+    return True, (r.stdout or "") + (r.stderr or "")
+
+
 def docs_block_stale(repo: str, cached: list) -> tuple[bool, str]:
     """生成块（016 工具索引 / INDEX 全量表）提交前是否过期。
 
@@ -216,6 +239,15 @@ def main(repo: str = ".") -> int:
         if os.environ.get("SKIP_PRECOMMIT") != "1":
             return 1
         _log_skip(repo, "doc_refs", cached)
+    llbad, msg = toollint_gate(repo, cached)
+    if llbad:
+        print("[precommit] 本次 staged 的根级脚本有新件卫生问题（toollint --fast，存量不连坐）：")
+        print(msg.strip()[-800:])
+        print("修：按上面每条改；未收编的进 rigcheck_tools.TOOLS 或挂 run.py/被引用。"
+              "急用 SKIP_PRECOMMIT=1（会记 precommit_skips.log）。整体关：PRECOMMIT_GATE=off。")
+        if os.environ.get("SKIP_PRECOMMIT") != "1":
+            return 1
+        _log_skip(repo, "toollint_fast", cached)
     stale, msg = docs_block_stale(repo, cached)
     if stale:
         print("[precommit] 生成块过期（工具/索引变了但没刷表）：")

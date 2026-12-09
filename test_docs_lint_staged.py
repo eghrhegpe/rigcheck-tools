@@ -92,6 +92,15 @@ class StagedOnly(unittest.TestCase):
         self.assertEqual(precommit_paths.docs_lint_gate(str(self.tmp), ["_rigcheck/run.py"]),
                          (False, ""))
 
+    def test_toollint_gate_skips_main_repo_form(self):
+        """主仓形态（仓根没有 toollint.py）必须自动跳过——别把「没装」读成「跑过绿了」。"""
+        self.assertEqual(precommit_paths.toollint_gate(str(self.tmp), ["_rigcheck/run.py"]),
+                         (False, ""))
+
+    def test_toollint_gate_skips_non_root_py(self):
+        (self.tmp / "toollint.py").write_text("print('x')\n", encoding="utf-8")
+        self.assertEqual(precommit_paths.toollint_gate(str(self.tmp), ["sub/x.py"]), (False, ""))
+
     def test_missing_headers_blocks(self):
         (self.tmp / "docs" / "004-bare.md").write_text("# 004-bare\n\n没头没脑。\n", encoding="utf-8")
         _git(self.tmp, "add", "docs/004-bare.md")

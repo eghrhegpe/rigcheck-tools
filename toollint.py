@@ -274,7 +274,7 @@ def script_kind(here: Path, stem: str) -> str:
     return _KIND_LIB
 
 
-def check_scripts_increment(root: Path, here: Path):
+def check_scripts_increment(root: Path, here: Path, extra: list | None = None):
     """规则 17：脚本收编**只拦增量**（docs/738 方案 C / R39-F4）。
 
     为什么不是「未收编 > 0 就硬红」：那会当场红 105 件 ⇒ doctor 立刻 ❌ ⇒ 硬红变噪音
@@ -303,6 +303,10 @@ def check_scripts_increment(root: Path, here: Path):
         return res
 
     scripts = _scripts(here)
+    # pre-commit 形态（D7-7c）：staged 新增件还没进 HEAD，`_scripts` 按 HEAD 取名永远看不到它们
+    # ⇒ 增量闸在提交时等于失明。`extra` 只由 run_fast 传入（本次 staged 新增的 stem）。
+    if extra:
+        scripts = sorted(set(scripts) | {s for s in extra if s})
     res["n_scripts"] = len(scripts)
     tool_stems = {m["file"][:-3] for m in rigcheck_tools.TOOLS.values()}
     refs = _script_refs(here)
@@ -451,7 +455,7 @@ def _stmt_text(lines, i):
     return txt
 
 
-def check_visible_banner(here: Path):
+def check_visible_banner(here: Path, only=None):
     """判词横幅的 print 首字面量必须落在台账 digest 关键词里，否则终端看不到它。
 
     2026-12-09 实撞：bind_gate 里 `AUTOSEC …` 打出来了，`run.py bindgate` 终端却只有
@@ -465,6 +469,8 @@ def check_visible_banner(here: Path):
         return []
     hits = []
     for m in sorted(rigcheck_tools.TOOLS.values(), key=lambda x: str(x.get("file"))):
+        if only and str(m.get("file")) not in only:
+            continue
         keep = m.get("digest") or ()
         f = here / str(m.get("file") or "")
         if not keep or m.get("file") in (None, "") or not f.is_file():
@@ -2015,6 +2021,125 @@ def run(root: Path, here: Path) -> int:
     return rc
 
 
+def _staged_py(here: Path):
+    """本次 staged 的根级 `_rigcheck/*.py`：文件名、其中**新增**的文件名、每文件新增行号。
+
+    为什么行号：改了老文件的一行，不该被这文件里的历史违规连坐（7a/7b 同一个坑）。
+    """
+    import subprocess
+
+    def _ls(flag: str) -> list:
+        r = subprocess.run(["git", "-C", str(here), "diff", "--cached", "--name-only", "-z",
+                            "--diff-filter=" + flag], capture_output=True, text=True)
+        return [p for p in (r.stdout or "").split("\0") if p]
+
+    def _keep(p: str) -> bool:
+        return p.endswith(".py") and "/" not in p and p != "__init__.py"
+
+    files = [_p for _p in _ls("AM") if _keep(_p)]
+    newf = {p for p in _ls("A") if _keep(p)}
+    added = {}
+    for p in files:
+        r = subprocess.run(["git", "-C", str(here), "diff", "--cached", "-U0", "--no-color", "--", p],
+                           capture_output=True, text=True)
+        out, ln = set(), None
+        for line in (r.stdout or "").splitlines():
+            if line.startswith("@@"):
+                try:
+                    ln = int(line.split("+")[1].split("@@")[0].strip().split(",")[0])
+                except (IndexError, ValueError):
+                    ln = None
+                continue
+            if line.startswith(("+++", "---")):
+                continue
+            if line.startswith("+"):
+                if ln is not None:
+                    out.add(ln)
+                    ln += 1
+            elif line.startswith("-"):
+                continue          # -U0 下删除行不推进新文件行号
+            elif ln is not None:
+                ln += 1
+        added[p] = out
+    return files, newf, added
+
+
+def run_fast(root: Path, here: Path) -> int:
+    """pre-commit 形态（D7-7c）：只判本次 staged 的根级脚本，行级判据只认本次新增行。
+
+    选型：只留「新件最容易踩、且能定位到行」的几条——未收编（新件整文件判）、
+    stdio 兜底（文件级判据，只判本次新增文件）、退出码契约 / test 退出码 / 死兜底 /
+    多边形扇 / 原子临时名 / 静默吞异常 / 写死资产名 / 横幅可见（行级，只认本次 +行）。
+    不跑：016 覆盖、台账三方一致、UV/flag 镜像、three 缓存、viewer 契约、docs 跨仓引用——
+    这些是全树一致性、且由并行会话共同决定，拿它们拦单人提交只会逼出 SKIP_PRECOMMIT。
+    """
+    files, newf, added = _staged_py(here)
+    if not files:
+        print("toollint(fast)：本次没有根级 _rigcheck/*.py 改动（跳）")
+        return 0
+    rc = 0
+
+    fileset = set(files)
+
+    def _new_hits(hits):
+        return [h for h in hits if h[0] in files and h[1] in (added.get(h[0]) or set())]
+
+    sinc = check_scripts_increment(root, here, extra=sorted(p[:-3] for p in newf))
+    if sinc["error"]:
+        rc = 1
+        print("× " + sinc["error"])
+    else:
+        nu = sinc["new_unregistered"]
+        if nu:
+            rc = 1
+            print(f"× 本次新增未收编的根级脚本 {len(nu)} 个（进 rigcheck_tools.TOOLS / 挂 run.py 子命令 / 被根级脚本引用）：")
+            for s in nu:
+                print("   - " + s + ".py")
+        print(f"toollint(fast)/scripts-increment：新增未收编 {len(nu)}")
+
+    stdio = [n for n in check_stdio_guard(here) if n in newf]
+    if stdio:
+        rc = 1
+        print(f"× 本次新增的直跑件打印 ✓⚠→ 却没有 stdio 兜底 {len(stdio)} 个（入口加 rigcheck_util.ensure_utf8_stdio()）：")
+        for s in stdio:
+            print("   - " + s)
+    print(f"toollint(fast)/stdio-guard：{len(stdio)}")
+
+    import toollint_rules as trules
+    rules = [
+        ("exit-code", "SystemExit(字符串) 退出码是 1，run.py 只拦 rc≥2",
+         trules.check_exit_code_contract(here, only=fileset)),
+        ("test-exit", "test_*.py 的 __main__ 不传失败码",
+         trules.check_test_exit_code(here, only=fileset)),
+        ("dead-fallback", "死兜底 seq[0] or cand[0] / .get(k, {}).get(x)",
+         trules.check_dead_fallback(here, only=fileset)),
+        ("polygon-fan", "多边形面积按全部顶点对求和（应三角扇）",
+         trules.check_polygon_area_fan(here, only=fileset)),
+        ("atomic-tmp", "原子写临时名是定值（并发互踩）",
+         trules.check_atomic_tmp_unique(here, only=fileset)),
+        ("silent-broad-except", "静默吞未知异常（except Exception 仅 pass/continue）",
+         trules.check_silent_broad_except(here, only=fileset)),
+        ("asset-name", "代码字面量新写死资产名/服装名",
+         trules.check_hardcoded_asset_name(here, only=fileset)),
+        ("banner-visible", "判词横幅前缀不在台账 digest（run.py keep 摘要会吞掉）",
+         check_visible_banner(here, only=fileset)),
+    ]
+    for key, why, hits in rules:
+        keep = _new_hits(hits)
+        if keep:
+            rc = 1
+            print(f"× {why}：本次新增 {len(keep)} 处：")
+            for f, ln, what in keep[:10]:
+                print(f"   - {f}:{ln}  {what}")
+            if len(keep) > 10:
+                print(f"   …… 其余 {len(keep) - 10} 处略")
+        print(f"toollint(fast)/{key}：{len(keep)}")
+
+    print(f"toollint(fast)：{'OK' if rc == 0 else 'FAIL'}  （判了 {len(files)} 个文件："
+          f"{', '.join(files[:6])}{' …' if len(files) > 6 else ''}）")
+    return rc
+
+
 if __name__ == "__main__":
     import os as _os, sys as _sys
     _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
@@ -2026,4 +2151,6 @@ if __name__ == "__main__":
     if "--write-viewer-contract" in _sys.argv:
         print(f"written {write_viewer_contract(_here)}")
         sys.exit(0)
+    if "--fast" in _sys.argv:
+        sys.exit(run_fast(_here.parent, _here))
     sys.exit(run(_here.parent, _here))
