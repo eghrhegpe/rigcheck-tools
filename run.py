@@ -4859,6 +4859,25 @@ def cmd_partsplit(a) -> int:
     return min(p.returncode, 2)
 
 
+def cmd_zonesplit(a) -> int:
+    """单壳资产按主导骨族+高度带拆件（ADR-009 §二十.33）：只对「最大壳 ≥50%」的资产生效。"""
+    blend = Path(a.blend)
+    if not blend.exists():
+        print(f"用法错误：找不到 {blend}", file=sys.stderr)
+        return 2
+    argv = []
+    if not a.dry_run:
+        argv += ["--out", a.out]
+    if a.json:
+        argv += ["--json", a.json]
+    if a.dry_run:
+        argv.append("--dry-run")
+    if a.force:
+        argv.append("--force")
+    p = in_blender(str(blend), _script("zone_split"), argv, verbose=a.verbose)
+    return min(p.returncode, 2)
+
+
 def main(argv=None) -> int:
     ensure_utf8_stdio()  # GBK 控制台重定向时防 ✓/✅/→ 崩溃（run.py + 进程内 docgen/flowcheck 全覆盖）
     argv = list(sys.argv[1:] if argv is None else argv)
@@ -5322,6 +5341,16 @@ def main(argv=None) -> int:
     ps.add_argument("--no-rig", dest="no_rig", action="store_true",
                     help="无骨架件：不读顶点组/不做骨名 zone，按高度带+中线判部位（ADR-009 L0）")
     ps.set_defaults(func=cmd_partsplit)
+
+    zsp = sub.add_parser("zonesplit",
+                         help="单壳资产按主导骨族+高度带拆件（破 G1 单件 100%；ADR-009 §二十.33）",
+                         parents=[common])
+    zsp.add_argument("--blend", required=True)
+    zsp.add_argument("--out", default=None, help="拆完落盘的 .blend（--dry-run 时可省）")
+    zsp.add_argument("--json", default=None, help="件清单读数")
+    zsp.add_argument("--dry-run", dest="dry_run", action="store_true", help="只报 zone 分布")
+    zsp.add_argument("--force", action="store_true", help="关掉「最大壳 ≥50%」守卫，强切已拆件资产")
+    zsp.set_defaults(func=cmd_zonesplit)
 
     lp = sub.add_parser("limbprobe", help="肢体件特写探针：只框这段，出静息/摆后/差异三联图（docs/1022）",
                         parents=[common])

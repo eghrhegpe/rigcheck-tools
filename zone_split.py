@@ -108,7 +108,20 @@ def main(argv=None):
     deform = {b.name for b in arm.data.bones if b.use_deform}
     meshes = [m for m in bpy.data.objects if m.type == "MESH" and len(m.data.vertices) >= 200
               and any(md.type == "ARMATURE" for md in m.modifiers)]
-    stats = {"parts": [], "src": []}
+    total_v = sum(len(m.data.vertices) for m in meshes) or 1
+    # 单壳守卫：本工具是给「一个壳占了整模」的资产用的。已按壳拆过的资产（unicorn 12 件、
+    # matsuri 12 件）再切会二次切碎、把现有闸门读数打乱，所以最大壳 <50% 时默认跳过。
+    if not o.get("force"):
+        big = [m for m in meshes if len(m.data.vertices) / total_v >= 0.5]
+        for m in meshes:
+            if m not in big:
+                print("SKIP %-20s 只占 %.1f%%（非单壳资产，先按壳拆；--force 可强切）"
+                      % (m.name, 100.0 * len(m.data.vertices) / total_v))
+        meshes = big
+        if not meshes:
+            print("NO_SINGLE_SHELL 最大壳不足 50%，退出（多半已拆过件）", file=sys.stderr)
+            return 2
+    stats = {"parts": [], "src": [], "skipped": total_v}
     for m in meshes:
         mw = m.matrix_world
         zc = np.array([(mw @ v.co).z for v in m.data.vertices])
