@@ -81,8 +81,10 @@ def panel(path, p, gate, img_w=300, img_h=400, card_w=270):
     ]
     if r.get("blame") and r["blame"] != "-":
         lines.append(("责任骨", f"{r['blame'].replace('DEF-', '')}  Δ{r['blame_dw']:.2f}"))
+    if r.get("blame_joint_mm") and r.get("blame_pred_mm") is not None:
+        lines.append(("清前三骨", f"余 {r['blame_pred_mm']:.1f} mm  (降 {r['blame_joint_mm']:.1f})"))
     for k, v in lines:
-        hot = (k == "责任骨")
+        hot = (k in ("责任骨", "清前三骨"))
         d.text((x, y), k, font=f, fill=(135, 135, 135))
         d.text((x + 58, y), str(v), font=f, fill=(180, 45, 45) if hot else (25, 25, 25))
         y += 19

@@ -173,35 +173,60 @@ def edge_len(ob):
     return out, co
 
 
-def ablate_edge(ob, a, b, cands, wgt, base_d):
-    """把候选骨在两端顶点上的权重清零（重新归一），量这条边降了多少 —— 真实责任骨。"""
+def zero_weights(ob, a, b, bones, wgt):
+    """把 bones 在这些顶点上的权重清零并重归一。返回还原用的原始权重。"""
     names = {g.name: g for g in ob.vertex_groups}
     orig = ({k: v for k, v in wgt[a].items()}, {k: v for k, v in wgt[b].items()})
+    for idx, od in ((a, orig[0]), (b, orig[1])):
+        drop = [k for k in bones if k in od and k in names]
+        rest = {x: v for x, v in od.items() if x not in bones}
+        tot = sum(rest.values())
+        for k in drop:
+            names[k].remove([idx])
+        if tot > 1e-9:
+            for x, v in rest.items():
+                if x in names:
+                    names[x].add([idx], v / tot, "REPLACE")
+    return orig
+
+
+def restore_weights(ob, a, b, wgt_pair):
+    names = {g.name: g for g in ob.vertex_groups}
+    for idx, od in ((a, wgt_pair[0]), (b, wgt_pair[1])):
+        for g in ob.vertex_groups:
+            pass
+        # 先清空该顶点所有 DEF 组，再按原样写回
+        for g in names.values():
+            g.remove([idx])
+        for x, v in od.items():
+            names[x].add([idx], v, "REPLACE")
+
+
+def ablate_edge(ob, a, b, cands, wgt, base_d):
+    """把候选骨在两端顶点上的权重清零（重新归一），量这条边降了多少 —— 真实责任骨。"""
     rest_r = (ob.data.vertices[a].co - ob.data.vertices[b].co).length * 1000.0
     res = []
     for k in cands:
-        vg = names.get(k)
-        if vg is None:
-            continue
-        for idx, od in ((a, orig[0]), (b, orig[1])):
-            if k not in od:
-                continue
-            nw = {x: v for x, v in od.items() if x != k}
-            tot = sum(nw.values())
-            vg.remove([idx])
-            if tot > 1e-9:
-                for x, v in nw.items():
-                    names[x].add([idx], v / tot, "REPLACE")
+        orig = zero_weights(ob, a, b, [k], wgt)
         bpy.context.view_layer.update()
         edges, co = edge_len(ob)
         d = abs((co[a] - co[b]).length * 1000.0 - rest_r)
         res.append((round(base_d - d, 2), k))   # 降幅越大 = 越接近真凶
-        for idx, od in ((a, orig[0]), (b, orig[1])):
-            vg.remove([idx])
-            for x, v in od.items():
-                names[x].add([idx], v, "REPLACE")
+        restore_weights(ob, a, b, orig)
         bpy.context.view_layer.update()
     return res
+
+
+def ablate_joint(ob, a, b, bones, wgt, base_d):
+    """同时清零几根骨：Top3 联合是否比单清第一名更接近修好。"""
+    rest_r = (ob.data.vertices[a].co - ob.data.vertices[b].co).length * 1000.0
+    orig = zero_weights(ob, a, b, bones, wgt)
+    bpy.context.view_layer.update()
+    edges, co = edge_len(ob)
+    d = abs((co[a] - co[b]).length * 1000.0 - rest_r)
+    restore_weights(ob, a, b, orig)
+    bpy.context.view_layer.update()
+    return round(base_d - d, 2)
 
 
 def bbox_of(objs, dg):
@@ -287,6 +312,8 @@ def main():
                         p99_all = max(p99_all, p99)
                         over_all += ov
                     verdict = "FAIL" if (p99_all > gate or mx_all > 2 * gate) else ("NEAR" if mx_all > gate else "PASS")
+                    top3 = []
+                    joint = None
                     if verdict != "PASS" and worst != "-":
                         ob_w = next((o for o in cluster if o.name.endswith(worst)), None)
                         if ob_w is not None and len(wgt[ob_w.name]) > 0:
@@ -304,6 +331,11 @@ def main():
                             if cands:
                                 res = ablate_edge(ob_w, ea, eb, cands, 针对, base_d)
                                 res.sort(reverse=True)
+                                top3 = [[k, v] for v, k in res[:3]]
+                                try:
+                                    joint = ablate_joint(ob_w, ea, eb, [k for k, _v in top3], 针对, base_d) if top3 else 0.0
+                                except Exception:
+                                    joint = None
                                 if os.environ.get("PS_DEBUG") and pid in os.environ["PS_DEBUG"].split(","):
                                     print("   ABL", pid, f"{axis}{deg*sign:+d}", ob_w.name[-5:], f"base={base_d:.1f}", res[:4])
                                 if res and res[0][0] > 2.0:
@@ -326,7 +358,9 @@ def main():
                            "blame_n": (max(blame_all.values()) if blame_all else 0),
                            "blame_pair": ([round(best_all[2], 2), round(best_all[3], 2)] if best_all else []),
                            "blame_dw": (round(best_all[5], 2) if best_all and len(best_all) > 5 else 0),
-                           "blame_score": (round(best_all[0], 1) if best_all else 0)}
+                           "blame_score": (round(best_all[0], 1) if best_all else 0),
+                           "blame_top3": top3, "blame_joint_mm": joint,
+                           "blame_pred_mm": (round(max(0.0, mx_all - joint), 1) if joint not in (None, 0.0) else None)}
                     part_rows.append(rec)
                     rows.append(rec)
                     print(f"{pi:02d} {pid:9s} {bone:18s} {dirn}{deg:<4} max={mx_all:6.2f} p99={p99_all:5.2f} over={over_all:<4} {verdict} ({worst})  blame={rec['blame']} Δ{rec['blame_dw']}")
