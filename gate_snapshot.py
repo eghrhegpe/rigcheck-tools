@@ -59,6 +59,9 @@ DOMAIN = {
     "index.expired": "docs/016 + INDEX（生成块）",
     "worktree.stable": "工作树（采集期间是否被并行提交/改动穿过）",
     "worktree.fence": "工作树（采集前后 HEAD/脏件签名的变化）",
+    "freeze.readout_gone": "账仓读数（readout_fp_baseline 已失效条目数，D12）",
+    "freeze.reports_gone": "账仓根级（reports_root_baseline 已失效条目数，D12）",
+    "freeze.accounts_missing": "账仓（已跟踪却不在盘的件数，ledger）",
 }
 
 
@@ -107,6 +110,37 @@ def _table_expired() -> int | None:
     return _int(r"table-check：(\d+) 个", cp.stdout or "")
 
 
+def _freeze_counts():
+    """三份冻结名单的「已失效条目数」（D12）：这数只该往下走，上去了说明名单在豁免旧账。
+
+    readout 那项要逐份读 json（约 7s），所以和 table 一样由调用方决定跑不跑。
+    """
+    ro = rr = am = None
+    try:
+        import toollint
+    except ImportError:            # 公开 clone 里 toollint 可能不在：三项一律 <缺>
+        toollint = None
+    if toollint is not None:
+        try:
+            ro = len(toollint.check_readout_fingerprints(HERE)[1])
+        except Exception:          # 单点失败不该让整张快照读不出来
+            ro = None
+        try:
+            rr = len(toollint.check_reports_root_growth(ROOT)[1])
+        except Exception:
+            rr = None
+    try:
+        import ledger
+    except ImportError:
+        ledger = None
+    if ledger is not None:
+        try:
+            am = len(ledger.scan().get("missing") or [])
+        except Exception:
+            am = None
+    return ro, rr, am
+
+
 def _fence() -> tuple:
     """采集的「树静止」栅栏：两仓 HEAD + 脏件数。
 
@@ -128,7 +162,7 @@ def _fence_verdict(f0: tuple, f1: tuple) -> tuple[bool, str]:
     return False, "；".join(diffs)
 
 
-def collect(run_table: bool = True, _fence_fn=None) -> dict:
+def collect(run_table: bool = True, _fence_fn=None, run_freeze: bool = True) -> dict:
     """把各闸门读数汇成一条快照（纯读；唯一写入是 subprocess 的 stdout 缓冲）。
 
     `_fence_fn` 只为测试注入（默认取真仓 HEAD/脏件数）；采集结束再取一次，
@@ -175,6 +209,15 @@ def collect(run_table: bool = True, _fence_fn=None) -> dict:
     m["worktree.rig_head"] = _git_head(short=True, repo=rig)
     m["worktree.main_dirty"] = _dirty_count(ROOT)
     m["worktree.rig_dirty"] = _dirty_count(rig)
+
+    if run_freeze:                # D12：名单失效条目数进快照，diff 里才看得见「名单在变松」
+        ro, rr, am = _freeze_counts()
+        if ro is not None:
+            m["freeze.readout_gone"] = ro
+        if rr is not None:
+            m["freeze.reports_gone"] = rr
+        if am is not None:
+            m["freeze.accounts_missing"] = am
 
     fence1 = (_fence_fn or _fence)()
     stable, why = _fence_verdict(fence0, fence1)

@@ -629,6 +629,9 @@ TOOLS["gate_snap"] = {"file": "gate_snap.py", "runner": "py", "digest": None, "e
 TOOLS["ledger"] = {"file": "ledger.py", "runner": "py", "digest": ("ledger",),
                    "entry": "ledger",
                    "purpose": "账仓健康读数：脏件分类 / 已跟踪却不在盘的件 / RED·YELLOW 判词（D11）"}
+TOOLS["freeze"] = {"file": "freeze_prune.py", "runner": "py", "digest": ("freeze_prune",),
+                   "entry": "freeze_prune",
+                   "purpose": "三份冻结名单的体检与裁剪：缺项率判失真 / --prune 逐行删已失效条目（D12）"}
 TOOLS["gate_cache"] = {"file": "gate_cache.py", "runner": "module", "digest": None, "entry": None,
                        "purpose": "判词缓存：六仓 (HEAD,status) 指纹一致就复用上次输出（按闸门收窄到它真读的仓）"}
 TOOLS["fsmemo"] = {"file": "fsmemo.py", "runner": "module", "digest": None, "entry": None,

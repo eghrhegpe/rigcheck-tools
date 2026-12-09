@@ -3820,6 +3820,21 @@ def cmd_guard(a) -> int:
     return guard.main(argv)
 
 
+def cmd_freeze(a) -> int:
+    """三份冻结名单的体检与裁剪（D12）：缺项率 = 名单在豁免旧账的比例。"""
+    import freeze_prune
+    argv = []
+    if getattr(a, "check", False):
+        argv.append("--check")
+    if getattr(a, "prune", False):
+        argv.append("--prune")
+    if getattr(a, "write", False):
+        argv.append("--write")
+    if getattr(a, "json_out", None):
+        argv += ["--json-out", a.json_out]
+    return freeze_prune.main(argv)
+
+
 def cmd_ledger(a) -> int:
     """账仓健康读数（D11）：只读判词，不替人提交；--check 供钩子/doctor 取 rc。"""
     import ledger
@@ -5883,6 +5898,15 @@ def main(argv=None) -> int:
     lg.add_argument("--json-out", default=None, help="落盘 json（默认不写）")
     lg.add_argument("--list-missing", action="store_true", help="逐件列出已跟踪却不在盘的件")
     lg.set_defaults(func=cmd_ledger)
+
+    fz = sub.add_parser("freeze",
+                        help="冻结名单体检：缺项率判失真 / --prune 删已失效条目（D12）",
+                        parents=[common])
+    fz.add_argument("--check", action="store_true", help="只报数与失真判词（缺项率 >80% 红、>50% 黄）")
+    fz.add_argument("--prune", action="store_true", help="删失效条目（默认 dry-run）")
+    fz.add_argument("--write", action="store_true", help="配合 --prune：真改 baseline 文件")
+    fz.add_argument("--json-out", default=None, help="三份名单读数落盘 json")
+    fz.set_defaults(func=cmd_freeze)
 
     tl2 = sub.add_parser("tools",
                          help="脚本登记（规则 17 执行端）：增量未收编清单 / --register 先验入口再写名单",
