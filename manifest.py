@@ -328,7 +328,7 @@ def _sc_transition(prev, block):
         ids = ids_core or ids_all
         if ids == ["C6"]:
             return ("metric_switched", pd,
-                    "C6 level driven by Jaccard-gated max(palette_deltae, mean_color_deltae) (2026-12-08); "
+                    "C6 level driven by Jaccard-gated max(palette_deltae, mean_color_deltae) (2026-12-08); "  # name-ok: 说明串含量程编号 C6，不是资产名
                     "palette-only missed whole-image drift (+10: palette 0.26 vs true 3.05); "
                     "bare max() false-red on material-composition differences (shots_制服 mean 4.36); "
                     "C1–C5 unchanged")
@@ -611,6 +611,33 @@ def split_block(sg):
         "file": os.path.basename(str(sg.get("file") or "")),
         "stats": sg.get("stats"),
         "codes": codes,
+    }
+
+
+def shots_block(path):
+    """deliver_shots.json → checks.shots（图那一半的机器证据）。
+
+    为什么进账：只把 PNG 落在件目录里，下一轮无从判断「这张图是哪一版 glb、哪个引擎、
+    哪一次渲染」；有了 dir + 双 sha256 + epoch，图和数才是同一条链上的两份证据。
+    读不出来就返回 ok=False + error，不冒充「图已留」。
+    """
+    try:
+        with open(path, encoding="utf-8") as f:
+            sj = json.load(f)
+    except (OSError, ValueError) as e:
+        return {"ok": False, "error": f"{type(e).__name__}: {e}", "src_file": os.path.basename(str(path))}
+    return {
+        "ok": bool(sj.get("ok")),
+        "dir": sj.get("dir"),
+        "contact": os.path.basename(str(sj.get("contact") or "")) or None,
+        "contact_sha256": sj.get("contact_sha256"),
+        "source_sha256": sj.get("source_sha256"),
+        "epoch": sj.get("epoch"),
+        "size": sj.get("size"),
+        "sidecar": bool(sj.get("sidecar")),
+        "views": len(sj.get("views") or []),
+        "taken_at": sj.get("taken_at"),
+        "src_file": os.path.basename(str(path)),
     }
 
 
@@ -937,6 +964,9 @@ def _arg_parser():
                                         "缺省 = native_not_run，不冒充通过（docs/1126 §三）")
     ap.add_argument("--s3gate", help="s3gate.py --json 输出的 JSON（S3 白模总判定；"
                     "冻结进 checks.s3gate，让 S4 入口有机器证据「S3 已过」）")
+    ap.add_argument("--shots", help="deliver_shots.py 落的 deliver_shots.json（deliver --shots auto 产出）；"
+                                    "冻结进 checks.shots：目录 / contact sha256 / 源 glb sha256 / epoch，"
+                                    "让这张现状图能被 view_signature 认领，而不是无血缘图")
     ap.add_argument("--bind", default="-",
                     help="ok / no-weights / no-modifier / names-mismatch / na / -；"
                          "na = 本件不打算绑定（静态展示件/高面数道具），绑定与形变/动作判据不适用")
@@ -1718,6 +1748,8 @@ def main():
         checks_new["s3gate"] = s3_block(s3g)
     if sgd:
         checks_new["split"] = split_block(sgd)
+    if getattr(args, "shots", ""):
+        checks_new["shots"] = shots_block(args.shots)
 
     checks_new.update(_checks_from_probe(probe, args.probe))
     checks_new.update(_checks_from_anim(anim))

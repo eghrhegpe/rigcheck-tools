@@ -72,7 +72,7 @@ export const C_TAB_BY_KEY = Object.fromEntries(C_TAB_SPECS.map(s => [s.key, s]))
 
 /* 每页的 3D 只认自己的着色模式，不串页。 */
 export const V_STAGE_MODES = {
-  variant: ['clay', 'comp', 'sus', 'flags', 'band'],
+  variant: ['clay', 'edge', 'comp', 'sus', 'flags', 'band'],
   uv:      ['clay', 'uvdensity'],   // 素模看几何 / 密度看 UV；白模判据色不进 UV
 };
 export const vModeAllowed = (stage, mode) =>
@@ -194,9 +194,9 @@ export const FLAG_SPEC = FLAG_SPEC_JUDGE.map(s => {
 });
 
 /* 分级色（单一事实源 = _rigcheck/part_peek.py severity_of）：前端只显示，不重判。 */
-export const SEV_COLOR = { ERR: '#e5484d', WARN: '#ef9f27', INFO: '#b18cf0', OK: '#3a5c46' };
-export const SEV_NAME = { ERR: '错误', WARN: '警告', INFO: '读数', OK: '健康' };
-export const SEV_RANK = { ERR: 3, WARN: 2, INFO: 1, OK: 0 };
+export const SEV_COLOR = { ERR: '#e5484d', WARN: '#ef9f27', STRUCT: '#e8590c', INFO: '#b18cf0', OK: '#3a5c46' };
+export const SEV_NAME = { ERR: '错误', WARN: '警告', STRUCT: '结构破损', INFO: '读数', OK: '健康' };
+export const SEV_RANK = { ERR: 3, WARN: 2, STRUCT: 2, INFO: 1, OK: 0 };
 
 export const FLAG_HEALTHY = { code: 0, name: '健康', color: '#3a5c46' };
 export const FLAG_UNKNOWN = { code: 6, name: '未识别', color: '#ff4fd8' };

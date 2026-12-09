@@ -35,12 +35,13 @@ from matplotlib.collections import PolyCollection, LineCollection
 
 import part_peek as pp
 import rigcheck_util as ru
+import edge_diag
 
 ru.ensure_utf8_stdio()
 
 C_BODY = '#9aa0a6'
 C_NM, C_FLIP, C_BND, C_LEGACY = '#e5484d', '#ff4fd8', '#ef9f27', '#e8452c'
-MIN_EDGE_M = 0.0005   # 0.5mm：更短的边投影后就是噪点，不画
+MIN_EDGE_M = edge_diag.MIN_EDGE_M   # 0.5mm：更短的边投影后就是噪点，不画
 
 
 def _tri_from_faces(faces, remap):
@@ -63,24 +64,12 @@ def load_welded(path):
 
 
 def edge_classes(T, V):
-    """焊后边分类：bnd(1 面) / nm(≥3 面) / flip(2 面且绕向相反)。短边（<0.5mm）丢弃防噪点。"""
-    acc = defaultdict(lambda: [0, 0])
-    for a, b, c in T:
-        for u, v in ((a, b), (b, c), (c, a)):
-            key = (u, v) if u < v else (v, u)
-            acc[key][0] += 1
-            acc[key][1] += 1 if u < v else -1
-    out = {'bnd': [], 'nm': [], 'flip': []}
-    for (u, v), (n, s) in acc.items():
-        if np.linalg.norm(V[u] - V[v]) < MIN_EDGE_M:
-            continue
-        if n == 1:
-            out['bnd'].append((u, v))
-        elif n >= 3:
-            out['nm'].append((u, v))
-        elif n == 2 and abs(s) == 2:
-            out['flip'].append((u, v))
-    return out
+    """焊后边分类：bnd(1 面) / nm(≥3 面) / flip(2 面且绕向相反)。短边（<0.5mm）丢弃防噪点。
+
+    R44：分类实现单源到 edge_diag.classify_tris；本函数只把 numpy 的 T/V 原样传入，
+    保持老调用方拿到的 dict 契约不变。
+    """
+    return edge_diag.classify_tris(T, V, MIN_EDGE_M)
 
 
 def draw_body(ax, T, V, view):
@@ -206,8 +195,9 @@ def main(argv=None):
 
     keys = ('faces', 'verts', 'topo', 'boundary_loops', 'chi', 'hole_ratio', 'nm_ratio',
             'nonmanifold_edges', 'flip_edges', 'nm_verts', 'y_band', 'bbox',
-            'suspect', 'severity', 'severity_reason')
+            'suspect', 'severity', 'severity_tag', 'severity_reason')
     sev = {k: sum(1 for p in parts if p.get('severity') == k) for k in ('ERR', 'WARN', 'INFO', 'OK')}
+    sev['STRUCTURAL'] = sum(1 for p in parts if p.get('severity_tag') == 'STRUCTURAL')
     js = os.path.join(out, f'suspects_{stem}.json')
     json.dump({'file': a.mesh, 'purpose': a.purpose, 'parts': len(parts), 'summary': sev,
                'suspects': [{k: p.get(k) for k in keys} for p in parts]},
@@ -217,7 +207,7 @@ def main(argv=None):
           f'（历史 suspect 读数 {sum(1 for p in parts if p.get("suspect"))}）')
     for p in parts:
         if p.get('severity') in ('ERR', 'WARN'):
-            print(f'  [{p["severity"]}] yband={p["y_band"]} verts={p["verts"]} '
+            print(f'  [{p["severity"]}/{(p.get('severity_tag') or '—')}] yband={p["y_band"]} verts={p["verts"]} '
                   f'nm={p["nonmanifold_edges"]} flip={p["flip_edges"]} «{p.get("severity_reason")}»')
     print(f'图 → {png}\n清单 → {js}  ({note})')
     return 0

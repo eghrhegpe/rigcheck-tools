@@ -25,7 +25,7 @@ from rigcheck_util import repo_rel, weld_remap  # noqa: E402  （焊接量化映
 from rigcheck_util import (uf_find, uf_union, WELD_TOL_DIGITS, S3_ZERO_VOL_EPS,  # noqa: E402
                            S3_HOLE_RATIO, S3_NM_RATIO, S3_SPLIT_VERTS,
                            S3_SEV_NM_EDGES, S3_SEV_NM_VERTS, S3_SEV_FLIP,
-                           S3_SEV_NEGVOL_SMALL,
+                           S3_SEV_NEGVOL_SMALL, S3_SEV_STRUCT_NM, S3_SEV_STRUCT_NMV,
                            SHEET_THICK_EPS)  # 并查集/S3 判据单源（2026-12-02 收口）
 import mesh_topology as mt  # noqa: E402  （薄片厚度：与原点无关的那一套）
 from rigcheck_util import pad as _pad  # noqa: E402  （显示宽度补空格唯一实现）
@@ -213,6 +213,26 @@ def severity_of(p, purpose="character"):
     if info:
         return "INFO", " ".join(info)
     return "OK", ""
+
+
+def severity_tag_of(p, severity):
+    """WARN 细分（不降级）：STRUCTURAL=高密度结构破损，TOPOLOGY=少量脏边/可翻面修。
+
+    v1-R3 的连衣裙单件 `nm=33/nm_verts=30`、v4 躯干 `nm=254` 这类走 STRUCTURAL；
+    1~19 条、或极小件负体积（疑镜像翻面）走 TOPOLOGY。闸门对两者一视同仁，只作告警分级。
+    """
+    if severity != "WARN":
+        return ""
+    nm = p.get("nonmanifold_edges") or 0
+    nmv = p.get("nm_verts") or 0
+    if "碎" in (p.get("suspect") or ""):
+        return "STRUCTURAL"
+    # 大件上 10 条以上也算结构破损：4,107 顶躯干 14 条，绑骨/权重同样会炸
+    if nm >= S3_SEV_STRUCT_NM:
+        return "STRUCTURAL"
+    if nm >= 10 and (p.get("verts") or 0) >= 3000:
+        return "STRUCTURAL"
+    return "TOPOLOGY"
 
 
 def analyze(path, vertex_maps=False, topo=None, with_bowtie=True, purpose="character"):
@@ -460,6 +480,7 @@ def analyze(path, vertex_maps=False, topo=None, with_bowtie=True, purpose="chara
     # 分级（单一事实源）：suspect 保留作历史读数，severity 供闸门/渲染/表共用。
     for p in parts:
         p["severity"], p["severity_reason"] = severity_of(p, purpose)
+        p["severity_tag"] = severity_tag_of(p, p["severity"])
 
     _sh = [p["shells"] for p in parts]
     out = {
@@ -529,7 +550,8 @@ def print_report(r):
           f"（闸门只拦 ERR；WARN 需显式采纳，INFO 只读数）")
     for i, p in enumerate(r["parts"]):
         if p.get("severity") in ("ERR", "WARN"):
-            print(f"    [{p['severity']}] #{i} {p['verts']:,}顶 y≈{p['y_band']:.2f}"
+            _tag = f"·{p['severity_tag']}" if p.get("severity_tag") else ""
+            print(f"    [{p['severity']}{_tag}] #{i} {p['verts']:,}顶 y≈{p['y_band']:.2f}"
                   f"({band_label(p['y_band'])}) {p.get('severity_reason', '')}"
                   f"{'  «' + p['suspect'] + '»' if p['suspect'] else ''}")
     if voina:

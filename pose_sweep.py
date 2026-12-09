@@ -103,7 +103,10 @@ def verdict(rows, limits, spike_limits=None):
     """
     worst = {}
     for c in ("skin", "hair", "cloth"):
-        top = worst_rows(rows, k=1, klass_filter=c)
+        # 必须按 **p99.9** 取最坏行（2026-12-09 实测）：`worst_rows` 默认按 `ratio`（单边最大值）
+        # 排序，一条退化边就能让某行 ratio 9× 而 p99.9 仍是 1.0，于是 verdict 读到 1.0 判 OK——
+        # 正是「验证通过但东西已经坏」那种假绿。判词既然看 p99.9，取行也得看 p99.9。
+        top = worst_rows(rows, key="p999", k=1, klass_filter=c)
         worst[c] = top[0] if top else None
     # 判词看 **p99.9**，不看单边最大值：一条退化边的比值会把整件资产判死（第一轮 28× 就是这个）
     sp_lim = spike_limits or {}
@@ -288,6 +291,9 @@ def sweep(arm, meshes, bones, xs, zs, shotdir=None, shots=0):
                     rows.append({"bone": bone, "x": ax, "z": az, "part": n,
                                  "class": klass(n), "ratio": round(float(r.max()), 3),
                                  "p999": round(float(np.quantile(r, mm.P999_Q)), 3),
+                                 "els": round(float(np.abs(r - 1.0).mean()), 4),
+                                 "abs_p999_mm": round(float(np.quantile((L - b0) * 1000.0, mm.P999_Q)), 2),
+                                 "abs_max_mm": round(float((L - b0).max() * 1000.0), 2),
                                  "spikes": sp,
                                  "spike_rate": round(float(sp) / max(len(r), 1), 5),
                                  "at": [round(float(v), 3) for v in mid]})
@@ -361,6 +367,9 @@ def sweep_union(arm, meshes, bones, xs, zs, klass_filter=None, klass_override=No
                                  "bone": bone, "x": ax, "z": az,
                                  "ratio": round(float(flat.max()), 3),
                                  "p999": round(u["p999"], 3),
+                                 "els": round(u.get("els", 0.0), 4),
+                                 "abs_p999_mm": round(u.get("abs_p999_mm", 0.0), 2),
+                                 "abs_max_mm": round(u.get("abs_max_mm", 0.0), 2),
                                  "spikes": u["spikes"],
                                  "spike_rate": round(u["spike_rate"], 5),
                                  "at": [round(float(v), 3) for v in mid]})

@@ -30,6 +30,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 import pose_util  # noqa: E402
+import render_common as rc  # noqa: E402（出图口径单源，ADR §二十.40）
 from rigcheck_util import parse_kv_argv  # noqa: E402
 
 
@@ -195,30 +196,14 @@ def render_view(part_name, out, px=300, hot=False, hot_thr=2.5, hot_top=60, marg
         if m.type == "MESH":
             m.hide_render = (m is not ob) and (m not in hots)
     sc = bpy.context.scene
-    cam = bpy.data.objects.get("SECTION_CAM")
-    if cam is None:
-        cd = bpy.data.cameras.new("SECTION_CAM")
-        cam = bpy.data.objects.new("SECTION_CAM", cd)
-        sc.collection.objects.link(cam)
-    cam.data.type = "ORTHO"
-    cam.data.ortho_scale = span * (1.0 + margin / 100.0) * 1.05
+    cam, cd = rc.create_ortho_cam(sc, "SECTION_CAM", reuse=True)
+    cd.type = "ORTHO"
+    cd.ortho_scale = span * (1.0 + margin / 100.0) * 1.05
     d = mathutils.Vector((0.55, -1.0, 0.35)).normalized()
     cam.location = ctr + d * (span * 3.0)
     cam.rotation_euler = (-d).to_track_quat("-Z", "Y").to_euler()
-    sc.camera = cam
-    sc.render.engine = "BLENDER_WORKBENCH"
-    sh = sc.display.shading
-    sh.light = "STUDIO"
-    sh.color_type = "OBJECT"
-    try:
-        sh.background_type = "VIEWPORT"
-        sh.background_color = (0.97, 0.97, 0.97)
-    except AttributeError:
-        pass
-    sc.render.resolution_x = px
-    sc.render.resolution_y = px
-    sc.render.filepath = out
-    bpy.ops.render.render(write_still=True)
+    rc.setup_section_workbench(sc, px, px)
+    rc.render_to(sc, out, guard=False)
     return out
 
 
@@ -258,12 +243,8 @@ def render_slice(part_name, zcut, out, px=620, scale=0.34, show_all=False, hot=F
         if m.type == "MESH":
             m.hide_render = (not show_all) and (m is not cut) and (m not in hots)
     sc = bpy.context.scene
-    cam = bpy.data.objects.get("SECTION_CAM")
-    if cam is None:
-        cd = bpy.data.cameras.new("SECTION_CAM")
-        cam = bpy.data.objects.new("SECTION_CAM", cd)
-        sc.collection.objects.link(cam)
-    cam.data.type = "ORTHO"
+    cam, cd = rc.create_ortho_cam(sc, "SECTION_CAM", reuse=True)
+    cd.type = "ORTHO"
     if fit:
         # 单件自适应：小件（拆件后的 cloth_top/袖片）用固定 0.34 画幅会只剩一角。
         # 按**切开后**的包围盒定画幅与相机中心；clip 也跟着包围盒走，别让件被前后裁掉。
@@ -272,32 +253,22 @@ def render_slice(part_name, zcut, out, px=620, scale=0.34, show_all=False, hot=F
         if xs:
             cx, cy = (min(xs) + max(xs)) * 0.5, (min(ys) + max(ys)) * 0.5
             span = max(max(xs) - min(xs), max(ys) - min(ys), 1e-4)
-            cam.data.ortho_scale = span * 1.15
+            cd.ortho_scale = span * 1.15
             cam.location = (cx, cy, zcut + 1.0)
         else:
-            cam.data.ortho_scale = scale
+            cd.ortho_scale = scale
             cam.location = (0.0, 0.0, zcut + 1.0)
-        cam.data.clip_start = 0.01
-        cam.data.clip_end = 10.0
+        cd.clip_start = 0.01
+        cd.clip_end = 10.0
     else:
-        cam.data.ortho_scale = scale
+        cd.ortho_scale = scale
+        cd.clip_start = 0.01
+        cd.clip_end = 10.0
         cam.location = (0.0, 0.0, zcut + 1.0)
     cam.rotation_euler = (0.0, 0.0, 0.0)
-    sc.camera = cam
-    sc.render.engine = "BLENDER_WORKBENCH"
-    sh = sc.display.shading
-    sh.light = "STUDIO"
-    sh.color_type = "OBJECT"
-    # 背景固定成浅灰：默认跟场景/主题走，同一口径两次跑会一张白一张黑，拼图时很扎眼
-    try:
-        sh.background_type = "VIEWPORT"
-        sh.background_color = (0.97, 0.97, 0.97)
-    except AttributeError:
-        pass
-    sc.render.resolution_x = px
-    sc.render.resolution_y = px
-    sc.render.filepath = out
-    bpy.ops.render.render(write_still=True)
+    # 口径单源：引擎/光照/底色/分辨率走 render_common（原先这里是第四份内联副本）
+    rc.setup_section_workbench(sc, px, px)
+    rc.render_to(sc, out, guard=False)
     return out
 
 

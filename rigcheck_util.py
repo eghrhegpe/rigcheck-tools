@@ -304,6 +304,8 @@ S3_SEV_NM_EDGES = 5            # WARN：单件非流形边绝对条数（比例�
 S3_SEV_NM_VERTS = 3            # WARN：同时要求至少 3 个蝴蝶结顶点，避免 1 条脏边定罪
 S3_SEV_FLIP = 8            # WARN：单件翻转边（绕向不连续）条数
 S3_SEV_NEGVOL_SMALL = 1e-3  # 闭合件 |体积|<1e-3 判 WARN（极小件多为镜像翻面，翻法线可修）
+S3_SEV_STRUCT_NM = 20      # WARN 细分 STRUCTURAL：非流形边 ≥20 且 nm_verts ≥10（高密度，绑骨会炸）
+S3_SEV_STRUCT_NMV = 10
 S3_COMPONENT_GATE = 100        # 未焊连通块红线（rigfit ③；docs/400 存量 929–1,073 块）
 S3_WELDED_OK_GATE = 100        # 焊后仍 >100 块 = 焊救不动，回生成端降件数（rigfit ③）
 

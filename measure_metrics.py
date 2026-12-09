@@ -56,6 +56,48 @@ def score(l0: np.ndarray, l1: np.ndarray, keep: np.ndarray | None = None) -> tup
     return float(np.quantile(r, P999_Q)), spike_rate(l0, l1, keep)
 
 
+def els(l0: np.ndarray, l1: np.ndarray, keep: np.ndarray | None = None) -> float:
+    """Edge Length Score（本仓口径，2026-12-09）：|Δl|/l0 的均值，越低越好。
+
+    与论文同名不同式：这里不做归一化裁剪，直接把「平均相对边长偏差」当平滑度读数。
+    存在的理由（ADR §二十.45）：p99.9 只看最坏 0.1%，短边被 1mm 分母放大后能顶掉整件判词；
+    ELS 是均值口径，对单条退化边不敏感，适合回答「整体形变有没有塌」。
+    """
+    if keep is None:
+        keep = keep_mask(l0)
+    r = l1[keep] / l0[keep]
+    return float(np.abs(r - 1.0).mean()) if len(r) else 0.0
+
+
+def abs_stretch_mm(l0: np.ndarray, l1: np.ndarray, keep: np.ndarray | None = None) -> np.ndarray:
+    """每条有效边的绝对伸长（毫米，正=拉伸）。"""
+    if keep is None:
+        keep = keep_mask(l0)
+    return (l1[keep] - l0[keep]) * 1000.0
+
+
+def report(l0: np.ndarray, l1: np.ndarray, min_edge: float = MIN_EDGE) -> dict:
+    """一把尺出全列读数：比值 p99.9（历史判词）+ ELS + 绝对毫米 + 尖刺。
+
+    存在的理由（ADR §二十.45）：判词要能回答「这条边到底伸了几毫米」，
+    而不是只给一个被短边分母放大的比值。旧字段保留，新字段并列，调用方自己选。
+    """
+    k = keep_mask(l0, min_edge)
+    r = l1[k] / l0[k] if k.any() else np.zeros(0)
+    d = (l1[k] - l0[k]) * 1000.0 if k.any() else np.zeros(0)
+    sp = int(((r > SPIKE_RATIO) & (d > SPIKE_ABS_MM)).sum()) if len(r) else 0
+    return {
+        "n": int(k.sum()),
+        "p999": float(np.quantile(r, P999_Q)) if len(r) else 0.0,
+        "max": float(r.max()) if len(r) else 0.0,
+        "els": float(np.abs(r - 1.0).mean()) if len(r) else 0.0,
+        "abs_p999_mm": float(np.quantile(d, P999_Q)) if len(d) else 0.0,
+        "abs_max_mm": float(d.max()) if len(d) else 0.0,
+        "spike_rate": float(sp) / len(r) if len(r) else 0.0,
+        "spikes": sp,
+    }
+
+
 def union_metrics(pairs, min_edge: float = MIN_EDGE) -> dict:
     """多件 (l0, l1) 合成一套读数：账不分件，只问「这条边伸了多少」。
 
@@ -76,7 +118,11 @@ def union_metrics(pairs, min_edge: float = MIN_EDGE) -> dict:
     r = l1 / l0
     d = l1 - l0
     sp = int(((r > SPIKE_RATIO) & (d > SPIKE_ABS_MM * 1e-3)).sum())
+    dmm = d * 1000.0
     return {"p999": float(np.quantile(r, P999_Q)), "max": float(r.max()),
+            "els": float(np.abs(r - 1.0).mean()),
+            "abs_p999_mm": float(np.quantile(dmm, P999_Q)),
+            "abs_max_mm": float(dmm.max()),
             "spike_rate": float(sp) / len(r), "spikes": sp, "n": int(len(r))}
 
 

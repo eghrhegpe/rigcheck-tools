@@ -32,31 +32,41 @@ import os
 import sys
 from math import radians
 
-import bpy
+try:            # 纯色带/取景函数要能在系统 python 下单测（bpy 只在 Blender 内有）
+    import bpy
+except ModuleNotFoundError:      # pragma: no cover
+    bpy = None
 import numpy as np
 
 # sys.path 由调用方脚本的 `sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))` 保证
 
 
-def setup_gray_workbench(scene, size_x=800, size_y=800):
-    """灰模 Workbench 口径（唯一消费者：mesh_render.py, view_compare.py）。
+def setup_gray_workbench(scene, size_x=800, size_y=800, color_type="SINGLE",
+                         background=(0.13, 0.13, 0.15), cavity=True, aa="16"):
+    """灰模 Workbench 口径（消费者：mesh_render / view_compare / section_compare）。
 
     STUDIO 光照 + SINGLE 单色 + 腔体填充 + 暗背景 + 抗锯齿 16。
     参数 1:1 照抄 mesh_render.py:109-128，此后改口径只改这一处。
+
+    `color_type="OBJECT"` 给「要按物体色区分」的场景用（切面：封口红、其余灰）；
+    此时 `cavity=False, aa=None` 由 `setup_section_workbench` 传入，保持切面图历史观感
+    （腔体描边会把 5mm 级的撕裂尖刺边缘加粗，切面图靠的正是尖刺轮廓）。
     """
     scene.render.engine = "BLENDER_WORKBENCH"
     sh = scene.display.shading
     sh.light = "STUDIO"
-    sh.color_type = "SINGLE"
+    sh.color_type = color_type
     sh.single_color = (0.80, 0.80, 0.82)
-    sh.show_cavity = True
-    sh.cavity_type = "BOTH"
-    sh.curvature_ridge_factor = 1.2
-    sh.curvature_valley_factor = 1.2
+    sh.show_cavity = bool(cavity)
+    if cavity:
+        sh.cavity_type = "BOTH"
+        sh.curvature_ridge_factor = 1.2
+        sh.curvature_valley_factor = 1.2
     sh.show_object_outline = False
     sh.background_type = "VIEWPORT"
-    sh.background_color = (0.13, 0.13, 0.15)
-    scene.display.render_aa = "16"
+    sh.background_color = tuple(background)
+    if aa:
+        scene.display.render_aa = aa
     scene.render.resolution_x = size_x
     scene.render.resolution_y = size_y
     scene.render.resolution_percentage = 100
@@ -211,8 +221,52 @@ def composite_over(path, fill=0.16):
     img.save()
 
 
-def create_ortho_cam(scene, name="cam"):
-    """创建正交相机并设为活动相机，返回 (cam, cam_data)。"""
+def stretch_cmap(t):
+    """拉伸比 → RGBA 色带（蓝=1.0 不动，黄≈2.0，红≥3.5）。纯 numpy，单测钉边界。
+
+    放在单源里（ADR §二十.39）：判词、出图、矩阵若各自调色，同一读数会看起来不一样。
+    """
+    import numpy as np
+    t = np.clip((np.asarray(t, dtype=float) - 1.0) / 2.5, 0.0, 1.0)
+    r = np.clip((t - 0.55) / 0.45, 0.0, 1.0)
+    g = np.clip(1.0 - np.abs(t - 0.55) / 0.30, 0.0, 1.0) * 0.85
+    b = np.clip(1.0 - t / 0.55, 0.0, 1.0)
+    return np.stack([r, g, b, np.ones_like(r)], axis=-1)
+
+
+def setup_mat_workbench(scene, size_x=800, size_y=800):
+    """材质/顶点色 Workbench 口径（消费者：riglib.setup_ortho_camera → limb_probe 等）。
+
+    MATERIAL 色模式 + 无腔体 + **透明底**：limb_probe 那批老图实测 alpha=0、RGB 底 0/0/0
+    （贴在白底查看器上就是白底灰模）。透明是**既有观感**，不是靠 headless 默认的运气——
+    显式写 `film_transparent=True` + 黑 VIEWPORT 底，产物逐像素与老图对齐。
+    """
+    setup_gray_workbench(scene, size_x, size_y, color_type="MATERIAL",
+                         background=(0.0, 0.0, 0.0), cavity=False, aa=None)
+    scene.render.film_transparent = True
+
+
+def setup_section_workbench(scene, size_x=560, size_y=560):
+    """切面（横切俯拍）口径：OBJECT 色模式 + 浅灰底 0.97 + 无腔体 + 默认 AA。
+
+    为什么和灰模不同底：切面图是同件**前后对照**看尖刺/翻折，浅底能把黑边尖刺看清楚；
+    暗底那套（0.13）是全身剪影用。两者同一条 `setup_gray_workbench`，只是参数分支。
+    """
+    setup_gray_workbench(scene, size_x, size_y, color_type="OBJECT",
+                         background=(0.97, 0.97, 0.97), cavity=False, aa=None)
+
+
+def create_ortho_cam(scene, name="cam", reuse=False):
+    """创建正交相机并设为活动相机，返回 (cam, cam_data)。
+
+    `reuse=True`：同名相机已存在就复用（切面图每格重渲都新建一个 SECTION_CAM，
+    几十格后场景里堆一堆残留相机，出 .blend 时一起被带走）。
+    """
+    if reuse:
+        ob = bpy.data.objects.get(name)
+        if ob is not None and ob.type == "CAMERA":
+            scene.camera = ob
+            return ob, ob.data
     cam_data = bpy.data.cameras.new(name)
     cam_data.type = "ORTHO"
     cam = bpy.data.objects.new(name, cam_data)

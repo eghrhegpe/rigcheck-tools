@@ -603,7 +603,34 @@ def cmd_bindchain(a) -> int:
         print(f"CHAIN {tag} OK → {Path(out_blend).name}")
         return True
 
-    wr_args = ["--rebuild", "--k", "4", "--power", "4", "--out", str(w1)]
+    kw = str(getattr(a, "keep_weights", "auto") or "auto").lower()
+    keep = kw in ("on", "1", "true", "yes")
+    if kw == "auto":
+        # 先探源：覆盖率（有权重口径）+ 是否绑骨。只探不落盘。
+        try:
+            import subprocess as _sp
+            pr = _sp.run([str(exe), "-b", str(src), "--python",
+                          str(Path(__file__).resolve().parent / "weight_rebind.py"),
+                          "--", "--probe"], capture_output=True, text=True)
+            line = [ln for ln in (pr.stdout or "").splitlines() if ln.startswith("PROBE ")]
+            cov = 0.0
+            armg = 0
+            if line:
+                kv = dict(tok.split("=") for tok in line[-1].split()[1:] if "=" in tok)
+                cov = float(kv.get("cov", 0) or 0)
+                armg = int(kv.get("arm_groups", 0) or 0)
+            keep = (cov >= 0.99 and armg > 0)
+            print("CHAIN probe 覆盖 %.1f%% 臂组 %d → %s"
+                  % (100 * cov, armg, "KEEP 源权重" if keep else "REBUILD"))
+        except Exception as _e:
+            print("CHAIN probe 失败（%s）→ 按 rebuild 走" % str(_e)[:80], file=sys.stderr)
+            keep = False
+    if keep:
+        # ADR §二十.29：源资产自带完整 DEF 权重时，rebuild 是从零投影，会把美术的
+        # 平滑过渡换成硬分配（matsuri 实测 G6 1.76→3.18、臂骨被摘）。这里只盖章不重算。
+        wr_args = ["--keep", "--out", str(w1)]
+    else:
+        wr_args = ["--rebuild", "--k", "4", "--power", "4", "--out", str(w1)]
     sm = int(getattr(a, "smooth", 0) or 0)
     if sm:
         wr_args += ["--smooth", str(sm)]   # 件内 Laplacian：抹 top-k 截断翻面（ADR §二十.12）
@@ -632,19 +659,55 @@ def cmd_bindchain(a) -> int:
                 ["--part", "cloth_top", "--bones", torso,
                  "--radius", str(a.torso_radius), "--iters", str(a.torso_iters), "--out", str(dst)], "torso"):
         return 1
-    print(f"CHAIN OK {dst}")
+
+    # 拆件步骤（ADR §二十.33/34）：单壳资产 partsplit 只会出 1 件 → G1 恒 100% FAIL。
+    # auto = 先试 zonesplit（自带「最大壳 ≥50%」守卫），被守卫挡回再走 partsplit --merge-zones。
+    split_mode = str(getattr(a, "split", "none") or "none").lower()
+    gate_target = dst
+    if split_mode in ("auto", "zones", "shells"):
+        def try_split(script, out, extra):
+            r = subprocess.run([str(exe), "-b", str(dst), "--python",
+                                str(Path(__file__).resolve().parent / script), "--",
+                                "--out", str(out), *extra],
+                               capture_output=True, text=True)
+            return r.returncode == 0 and Path(out).exists(), r.returncode, (r.stdout + r.stderr)
+
+        sp_out = dst.with_name(dst.stem + "_split.blend")
+        sp_json = dst.with_name(dst.stem + "_parts.json")
+        made = False
+        if split_mode in ("auto", "zones"):
+            ok, rc, log = try_split("zone_split.py", sp_out, ["--json", str(sp_json)])
+            if ok:
+                print(f"CHAIN split zones → {sp_out.name}")
+                made = True
+            elif split_mode == "zones" or rc != 2:
+                print("× split(zones) 失败：%s" % log[-400:], file=sys.stderr)
+                return 1
+            else:
+                print("CHAIN split zones 被单壳守卫挡回（%s）→ 退回按壳拆"
+                      % [ln for ln in log.splitlines() if "NO_SINGLE_SHELL" in ln][-1:])
+        if not made:
+            ok, _rc, log = try_split("part_split.py", sp_out, ["--merge-zones", "--json", str(sp_json)])
+            if not ok:
+                print("× split(shells) 失败：%s" % log[-400:], file=sys.stderr)
+                return 1
+            print(f"CHAIN split shells → {sp_out.name}")
+        gate_target = sp_out
+    print(f"CHAIN OK {gate_target}")
     if str(a.gate) not in ("0", "false", "no"):
         import sys as _sys
         gate_args = [_sys.executable, str(Path(__file__).resolve().parent / "run.py"),
-                     "bindgate", "--blend", str(dst)]
+                     "bindgate", "--blend", str(gate_target)]
         if getattr(a, "union", None) is not None:
             gate_args += ["--union", str(a.union)]
+        if getattr(a, "torso_classes", None):
+            gate_args += ["--torso-classes", str(a.torso_classes)]
         sm = str(getattr(a, "section_matrix", "auto") or "auto")
         if sm == "0":
             gate_args += ["--section-matrix", "0"]
         else:
             # 交付自检要有证据文件：判词/切面/矩阵都落在 <dst>.gate.json 旁边
-            gate_args += ["--json", str(dst.with_name(dst.stem + ".gate.json"))]
+            gate_args += ["--json", str(gate_target.with_name(gate_target.stem + ".gate.json"))]
         return subprocess.run(gate_args).returncode
     return 0
 
@@ -846,6 +909,27 @@ def deform_needs_glb(pd: dict) -> tuple[bool, str]:
     return (bool(why), "；".join(why))
 
 
+def _deliver_shots(a, glb: Path, out_path: str) -> str:
+    """deliver --shots auto 的共用段：渲一张交付现状图 → 返回 deliver_shots.json 路径。
+
+    失败不拦交付（照 --s3gate auto 的口径）：打印 + 落 error.log，返回 ""，
+    manifest 就不写 checks.shots——「没留下图」要在日志里可见，不能装成留下过。
+    """
+    import deliver_shots as _dsh
+    od = _dsh.outdir_for(Path(out_path))
+    print(f"复检：交付现状图（--shots auto）→ {od}")
+    r = _dsh.render(glb, od, size=getattr(a, "shots_size", 512),
+                    front_axis=getattr(a, "shots_front_axis", ""))
+    if r.get("ok"):
+        sha = str(r.get("contact_sha256") or "")[:12]
+        print(f"  ok {r.get('contact')}（{r.get('elapsed_s')}s，sha {sha}）")
+        for n in r.get("notes") or []:
+            print(f"    {n}")
+        return str(od / "deliver_shots.json")
+    print(f"  注意： 交付现状图失败（{r.get('error')}）——不拦交付；日志 {r.get('error_log')}")
+    return ""
+
+
 def cmd_deliver(a) -> int:
     asset = a.asset
     if getattr(a, "primary_outfit", ""):
@@ -1003,11 +1087,16 @@ def cmd_deliver(a) -> int:
         print("3/5 绑定：跳过（--bind-intent static → bind=na）")
         print("4/5 形变：跳过（静态件无骨架可摆）")
         print("5/5 动作：跳过（静态件不带动作）")
+        _shots_json = ""
+        if getattr(a, "shots", "") == "auto":
+            _shots_json = _deliver_shots(a, glb, a.out)
         print("固化 asset.json（bind=na）")
         margs = ["--asset", asset, "--kind", a.kind, "--source", a.source,
                  "--blend", str(blend), "--glb", str(glb), _flag["gate"], str(gate_rep),
                  _flag["split"], str(split_rep),
                  "--bind", "na", "--out", a.out] + _manifest_opts()
+        if _shots_json:
+            margs += ["--shots", _shots_json]
         p = run_py("manifest", margs, verbose=a.verbose)
         print("  " + (p.stdout.strip().splitlines()[-1] if p.stdout.strip() else p.stderr.strip()[-300:]))
         if p.returncode >= 2:
@@ -1080,6 +1169,9 @@ def cmd_deliver(a) -> int:
     if _crash("动作步", p, anim_rep):
         return 2
 
+    _shots_json = ""
+    if getattr(a, "shots", "") == "auto":
+        _shots_json = _deliver_shots(a, glb, a.out)
     print("固化 asset.json")
     margs = ["--asset", asset, "--kind", a.kind, "--source", a.source,
              "--blend", str(blend), "--glb", str(glb),
@@ -1087,6 +1179,8 @@ def cmd_deliver(a) -> int:
              _flag["split"], str(split_rep),
              "--bind", bind, "--out", a.out]
     margs += _manifest_opts()
+    if _shots_json:
+        margs += ["--shots", _shots_json]
     p = run_py("manifest", margs, verbose=a.verbose)
     print("  " + (p.stdout.strip().splitlines()[-1] if p.stdout.strip() else p.stderr.strip()[-300:]))
     # 「没跑」必须在交付日志里可见：否则下一轮盘点会看到「checks.s3gate 全缺」，
@@ -3685,6 +3779,31 @@ def cmd_guard(a) -> int:
     return guard.main(argv)
 
 
+def cmd_snapshot(a) -> int:
+    """闸门读数快照 + 差集（只读归因：变了哪项、落在谁的域）。"""
+    import gate_snapshot
+    argv = []
+    if getattr(a, "dry_run", False):
+        argv.append("--dry-run")
+    if getattr(a, "show", False):
+        argv.append("--show")
+    if getattr(a, "json_out", None):
+        argv += ["--json", a.json_out]
+    return gate_snapshot.main(argv)
+
+
+def cmd_tools(a) -> int:
+    """脚本登记（规则 17 的执行端）：先验入口，再决定能不能写名单。"""
+    import tool_registry
+    stem = getattr(a, "register", None)
+    if stem:
+        ok, msg = tool_registry.register(stem, freeze=getattr(a, "freeze", False),
+                                         why=getattr(a, "why", "") or "")
+        print(msg)
+        return 0 if ok else 1
+    return tool_registry.render()
+
+
 def cmd_spec(a) -> int:
     """判据口径唯一出口（docs/795）：常量从脚本 AST 读，文档只引用。"""
     import spec
@@ -4440,6 +4559,27 @@ def cmd_relink_stamp(a) -> int:
     return 0
 
 
+def cmd_exportassert(a) -> int:
+    """导出前断言（glTF 只有 LBS + JOINTS_0/WEIGHTS_0 VEC4）：视口好看 ≠ 引擎达标。
+
+    A1 每顶点影响 ≤4（mobile ≤2）；A2 不得开 Preserve Volume；A3 手部件单骨刚性 + 袖口不跨 >2 骨；
+    A4 肢体链骨长 ≤0.35H（抓「一根骨横跨整条手臂」这类嫁接错位）。
+    退出码：0 = OK；1 = FAIL；2 = 用法/崩溃。
+    """
+    path = Path(a.blend)
+    if not path.exists():
+        print(f"用法错误：找不到 {path}", file=sys.stderr)
+        return 2
+    argv = ["--tier", a.tier]
+    if a.waiver: argv += ["--waiver", a.waiver]
+    if a.reason: argv += ["--reason", a.reason]
+    if a.trigger: argv += ["--trigger", a.trigger]
+    p = run_blender(_script("export_assert"), argv, blend=str(path),
+                    keep=("A0", "A1", "A2", "A3", "A4", "NOTE", "WAIVED", "WAIVER", "VERDICT", "FAIL"),
+                    verbose=a.verbose)
+    return min(p.returncode, 2)
+
+
 def cmd_limbprobe(a) -> int:
     """肢体件特写探针（docs/1022）：只动一根骨、只框这段、出静息/摆后/差异三联图。
 
@@ -4811,6 +4951,42 @@ def cmd_partsplit(a) -> int:
     return min(p.returncode, 2)
 
 
+def cmd_stretch(a) -> int:
+    """按判定格出拉伸图（ADR-009 §二十.38/39）：只动一根骨，顶点按最大边比上色。"""
+    blend = Path(a.blend)
+    if not blend.exists():
+        print(f"用法错误：找不到 {blend}", file=sys.stderr)
+        return 2
+    argv = ["--bone", a.bone, "--deg", str(a.deg), "--out", a.out]
+    if a.focus:
+        argv += ["--focus", a.focus]
+    if a.tag:
+        argv += ["--tag", a.tag]
+    if a.scale:
+        argv += ["--scale", str(a.scale)]
+    p = in_blender(str(blend), _script("stretch_view"), argv, verbose=a.verbose)
+    return min(p.returncode, 2)
+
+
+def cmd_zonesplit(a) -> int:
+    """单壳资产按主导骨族+高度带拆件（ADR-009 §二十.33）：只对「最大壳 ≥50%」的资产生效。"""
+    blend = Path(a.blend)
+    if not blend.exists():
+        print(f"用法错误：找不到 {blend}", file=sys.stderr)
+        return 2
+    argv = []
+    if not a.dry_run:
+        argv += ["--out", a.out]
+    if a.json:
+        argv += ["--json", a.json]
+    if a.dry_run:
+        argv.append("--dry-run")
+    if a.force:
+        argv.append("--force")
+    p = in_blender(str(blend), _script("zone_split"), argv, verbose=a.verbose)
+    return min(p.returncode, 2)
+
+
 def main(argv=None) -> int:
     ensure_utf8_stdio()  # GBK 控制台重定向时防 ✓/✅/→ 崩溃（run.py + 进程内 docgen/flowcheck 全覆盖）
     argv = list(sys.argv[1:] if argv is None else argv)
@@ -4866,9 +5042,18 @@ def main(argv=None) -> int:
                     help="闸门用并集口径（不分件取百分位）：拆件/改拓扑前后唯一可比的尺")
     bc.add_argument("--fold-bbones", dest="fold_bbones", default="",
                     help="把名字含这些子串的多段 B-Bone 折成单段（逗号分隔；默认不折，只有作者骨架需要）")
+    bc.add_argument("--keep-weights", dest="keep_weights", default="auto",
+                    choices=["auto", "on", "off"],
+                    help="资产已自带蒙皮时沿用权重（不 rebuild），只盖 provenance 戳。"
+                         "auto=先探源覆盖率，≥99%% 且源已绑骨则 keep，否则 rebuild（ADR §二十.30）")
     bc.add_argument("--no-roles", action="store_true", help="关角色推断，回旧件名表")
     bc.add_argument("--no-manifest", action="store_true",
                     help="关清单覆盖层（默认自动使用 out 目录下的 breadth_*.json）")
+    bc.add_argument("--torso-classes", dest="torso_classes", default=None,
+                    help="G6t 躯干类别（默认 cloth；测皮肤过渡带要给 cloth,skin）")
+    bc.add_argument("--split", default="none", choices=["none", "auto", "zones", "shells"],
+                    help="收尾拆件：auto=先试 zonesplit（单壳资产按主导骨族切），被守卫挡回再 partsplit --merge-zones；"
+                         "zones/shells=指定手法；none=不拆（ADR §二十.33/34）")
     bc.add_argument("--gate", default="1", help="跑完是否接 bindgate（0 关）")
     # 件内 Laplacian 迭代数。默认 8（ADR §二十.12 实测：unicorn skin 3.88→1.91、cloth LBS 2.58→1.81；
     # card1 1.76 / card2 1.82 / koharu 2.50 全部不变或更好）。0 = 关，用于复现旧读数。
@@ -4965,6 +5150,15 @@ def main(argv=None) -> int:
     d.add_argument("--defects", choices=("", "auto", "strict"), default="",
                    help="缺陷账：auto=跑 defect_inv 落 _defects.json 并打判词（不拦交付）；"
                         "strict=render 硬线（同件 ≥2mm 自交 0 且翻转 0）不过就拒交付")
+    d.add_argument("--shots", choices=("", "auto"), default="",
+                   help="复检现状图：auto=固化前渲一份四视图 contact 到 <件目录>/体检图/交付现状/，"
+                        "manifest 冻结 checks.shots（图/数分工的图那一半）。失败只落 error.log 不拦交付。"
+                        "默认关：四视图是分钟级，不该拖慢每次交付")
+    d.add_argument("--shots-size", type=int, default=512,
+                   help="--shots auto 的分辨率（默认 512，与截图栈验收档同口径）")
+    d.add_argument("--shots-front-axis", default="",
+                   help="--shots auto 的正面轴覆盖（-Y 写作 --shots-front-axis=-Y）；"
+                        "不给则按骨架自动判，方向判反的件要显式给")
     d.add_argument("--bind-intent", dest="bind_intent", choices=("bind", "static"), default="bind",
                    help="static=静态展示件：跳过绑定/形变/动作三步，asset.json 写 bind=na")
     d.set_defaults(func=cmd_deliver)
@@ -5271,6 +5465,28 @@ def main(argv=None) -> int:
                     help="无骨架件：不读顶点组/不做骨名 zone，按高度带+中线判部位（ADR-009 L0）")
     ps.set_defaults(func=cmd_partsplit)
 
+    zsp = sub.add_parser("zonesplit",
+                         help="单壳资产按主导骨族+高度带拆件（破 G1 单件 100%；ADR-009 §二十.33）",
+                         parents=[common])
+    zsp.add_argument("--blend", required=True)
+    zsp.add_argument("--out", default=None, help="拆完落盘的 .blend（--dry-run 时可省）")
+    zsp.add_argument("--json", default=None, help="件清单读数")
+    zsp.add_argument("--dry-run", dest="dry_run", action="store_true", help="只报 zone 分布")
+    zsp.add_argument("--force", action="store_true", help="关掉「最大壳 ≥50%」守卫，强切已拆件资产")
+    zsp.set_defaults(func=cmd_zonesplit)
+
+    stp = sub.add_parser("stretch",
+                         help="按判定格出拉伸图（只动一根骨、顶点按最大边比上色；ADR-009 §二十.38）",
+                         parents=[common])
+    stp.add_argument("--blend", required=True)
+    stp.add_argument("--bone", required=True)
+    stp.add_argument("--deg", type=float, default=70.0)
+    stp.add_argument("--focus", default=None, help="特写框哪一件（默认取顶点最多的那件）")
+    stp.add_argument("--out", required=True, help="图片输出目录")
+    stp.add_argument("--tag", default=None)
+    stp.add_argument("--scale", type=float, default=None, help="特写正交视野（米）")
+    stp.set_defaults(func=cmd_stretch)
+
     lp = sub.add_parser("limbprobe", help="肢体件特写探针：只框这段，出静息/摆后/差异三联图（docs/1022）",
                         parents=[common])
     lp.add_argument("path", help=".blend")
@@ -5281,6 +5497,15 @@ def main(argv=None) -> int:
     lp.add_argument("--tag", default=None)
     lp.add_argument("--no-pair", action="store_true", help="只框这一侧，不并左右腿")
     lp.set_defaults(func=cmd_limbprobe)
+
+    ex = sub.add_parser("exportassert", help="导出前断言：影响≤4/无PreserveVolume/手单骨/骨长比例（glTF=LBS）",
+                        parents=[common])
+    ex.add_argument("--blend", required=True)
+    ex.add_argument("--tier", default="pc", choices=["pc", "mobile", "vrchat"])
+    ex.add_argument("--waiver", default=None, help="受控豁免的断言名，逗号分隔（目前只接受 A4）")
+    ex.add_argument("--reason", default=None, help="豁免理由（写进 waiver 记录）")
+    ex.add_argument("--trigger", default=None, help="升级触发条件（出现即转必修）")
+    ex.set_defaults(func=cmd_exportassert)
 
     bi = sub.add_parser("inside", help="骨在不在皮里：骨段采样到最近表面的有符号距离（docs/778）",
                         parents=[common])
@@ -5587,6 +5812,25 @@ def main(argv=None) -> int:
     dc.add_argument("--write", action="store_true",
                     help="允许体检写盘：刷新 status.json 与 backup_manifest.sha256（默认只读，不写这两本账）")
     dc.set_defaults(func=cmd_doctor)
+
+    sn = sub.add_parser("snapshot",
+                        help="闸门读数快照 + 差集（只读归因：哪项变了、落在谁的域；不重跑慢闸门）",
+                        parents=[common])
+    sn.add_argument("--dry-run", action="store_true", help="现算并比，不写盘")
+    sn.add_argument("--show", action="store_true", help="只读盘上最新快照，不现算")
+    sn.add_argument("--json-out", default=None,
+                    help="快照落点（默认 reports/checks/snapshot.json）")
+    sn.set_defaults(func=cmd_snapshot)
+
+    tl2 = sub.add_parser("tools",
+                         help="脚本登记（规则 17 执行端）：增量未收编清单 / --register 先验入口再写名单",
+                         parents=[common])
+    tl2.add_argument("--register", default=None, metavar="STEM",
+                     help="登记 _rigcheck/<STEM>.py；没入口默认拒绝")
+    tl2.add_argument("--freeze", action="store_true",
+                     help="没入口但确属一次性/直跑件：写进 scripts_root_added.txt 旁路名单")
+    tl2.add_argument("--why", default="", help="--freeze 必须给理由（写进审计行）")
+    tl2.set_defaults(func=cmd_tools)
 
     st = sub.add_parser("selftest", help="跑 _rigcheck/test_*.py（cwd 固定主仓根，一次跑全并汇总）",
                         parents=[common])

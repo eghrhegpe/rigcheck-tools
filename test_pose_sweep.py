@@ -54,6 +54,11 @@ def test_verdict():
     bad_rows = [_row("cloth_top_03", 4.0, p999=3.7)]
     _w, v = ps.verdict(bad_rows, limits)
     check("verdict 成片拉伸判红", v == "FAIL CLOTH", v)
+    # 2026-12-09 回归：一行 ratio 9×/p99.9 1.0（退化边）不能把另一行 p99.9 2.6 的成片拉伸挡掉
+    mask = [_row("cloth_top_03", 9.0, p999=1.0), _row("leg_L_01", 2.7, p999=2.6)]
+    _w, v = ps.verdict(mask, limits)
+    check("verdict 取行按 p99.9（退化边不能挡红）", v == "FAIL SKIN", v)
+    check("verdict 报的 p99.9 是成片那个", _w["skin"]["p999"] == 2.6, _w["skin"])
     two = [_row("cloth_top_03", 4.0, p999=3.7), _row("leg_L_01", 5.0, p999=2.4)]
     _w, v = ps.verdict(two, limits)
     check("verdict 两档都超", v == "FAIL SKIN+CLOTH", v)

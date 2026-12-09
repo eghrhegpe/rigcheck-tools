@@ -1,0 +1,9 @@
+{
+ "src_rel": "rigcheck-dist/千恋万花-丛雨/私服/绑定工作区（tripo-p2.0）/.work/flow_t/01_parts.blend",
+ "src_sha256": "951a278797ed5a8c6c5e7249d863d224185647c17cf18712a18492792e89f09f",
+ "objects": 46,
+ "cleaned_before": 4,
+ "cleaned_after": 0,
+ "note": "源或清理逻辑有意变更时更新此文件；一致 geometry 摘要即派生确定",
+ "geom_sha256": "3f2af4726b298e3c393e7c7579f1e0e0edcc5930ec109a7281c98493509bf774"
+}

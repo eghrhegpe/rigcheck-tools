@@ -1,0 +1,334 @@
+# -*- coding: utf-8 -*-
+"""shots_compare.py — 同机位「静息 / 现状 / 预期」三态对照图，把超线边画成实体
+
+    blender -b x.blend -P _rigcheck/shots_compare.py -- \
+        --outdir DIR --tag f14_spine --pose "DEF-spine:X:-45" \
+        [--view side|front|q34|both|"q34,side"] [--dist 0.72] [--res 1100] \
+        [--lens 50] [--elev 10] [--floor 0] [--ortho 1] \
+        [--preview "skirt_09:z:0.500:0.612"] [--anim 0] [--gate 9] [--red 18]
+
+为什么要有这个工具（2026-12-09 教训）：以前 `stress_shot` 只「摆骨→拍照」，22mm 的边拉伸
+在 1000px 全身图上不到 2px，肉眼看不见，读数只躺在 deform.json 里 → 人和评审都以为没事。
+这里把两态逐边长度差算出来，超过 gate 的边在**变形后的真实位置**挂一根染色细管
+（红 >2×gate、橙 >gate），相机/焦距/灯光全锁，前后可比。
+
+口径：mm 增量、gate=9mm（bindgate 同），2×gate=18mm 记尖峰。判词由 edge_metrics 出，
+图与数字必须成对（见 edge_metrics.caption），禁止「看图估」。
+
+取景：默认 **50mm 透视 + 10cm 棋盘地面**（V3.1，2026-12-09 用户反馈「看不清楚远近关系」：
+正交图把前后压成一张纸，地面与投影是最省事的深度线索）。`--ortho 1` 回旧口径；
+`--dist` 直接给摄距（腰特写 0.7m 量级），`q34` 为俯 10°/方位 52° 的四分之三视角。
+
+`--preview obj:axis:lo:hi[:cuts]`：对某件在带状区域加环线（subdivide，权重插值）当
+「预期修复」的拓扑代理，产物只用于方向验证，文件名带 expected_，**不进交付台账**。
+"""
+import bpy, bmesh, os, sys, json, math
+from mathutils import Vector
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import pose_util
+import edge_metrics as em
+
+argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+def kv(k, d=""): return argv[argv.index("--" + k) + 1] if ("--" + k) in argv else d
+def flag(k): return ("--" + k) in argv
+
+outdir = kv("outdir", "/tmp/shots_compare")
+tag = kv("tag", "cmp")
+poses = [p for p in kv("pose", "").split(";") if p.strip()]
+vraw = kv("view", "side")
+views = ["side", "front"] if vraw == "both" else [v.strip() for v in vraw.split(",") if v.strip()]
+res = int(kv("res", "960"))
+scale = float(kv("scale", "0"))   # 0=按静息包围盒自动取景（三态同框）
+gate = float(kv("gate", "9.0"))
+red = float(kv("red", "18.0"))
+anim = kv("anim", "0") == "1"
+lens = float(kv("lens", "50"))     # 透视焦段：50mm 接近人眼，远近关系比正交好读
+elev = float(kv("elev", "10"))     # 相机俯角（度）：给地面与投影留位置
+dist = float(kv("dist", "0"))      # 0=按包围盒自动推距离
+ortho = kv("ortho", "0") == "1"
+floor_on = kv("floor", "1") == "1"
+stereo = kv("stereo", "0") == "1"   # 微动视差对：同机位横移 ±sep，出 L/R 供立体/抖动观看
+sep = float(kv("sep", "3.0"))
+mode = kv("mode", "local")   # local=骨局部欧拉（与 deform/bindgate 探针同口径）| world=pose_util 世界轴
+preview = kv("preview", "")
+os.makedirs(outdir, exist_ok=True)
+
+arm = next(o for o in bpy.data.objects if o.type == "ARMATURE" and any(
+    b.name.startswith("DEF-") for b in o.pose.bones))
+if not anim and arm.animation_data:
+    arm.animation_data.action = None
+    for t in arm.animation_data.nla_tracks:
+        t.mute = True
+    print("MUTED action/NLA")
+
+meshes = [o for o in bpy.data.objects if o.type == "MESH" and len(o.data.vertices) > 0 and not o.hide_render]
+print("MESHES", len(meshes), "VERTS", sum(len(o.data.vertices) for o in meshes))
+
+
+def snap(pose):
+    arm.data.pose_position = "POSE" if pose else "REST"
+    bpy.context.view_layer.update()
+    dg = bpy.context.evaluated_depsgraph_get()
+    out = {}
+    for o in meshes:
+        if o.hide_render:
+            continue
+        ev = o.evaluated_get(dg)
+        me = ev.to_mesh()
+        mw = o.matrix_world
+        out[o.name] = [tuple(mw @ v.co) for v in me.vertices]
+        ev.to_mesh_clear()
+    return out
+
+
+def all_rows(rest, pose_c):
+    rows = []
+    for o in meshes:
+        if o.name not in rest or o.name not in pose_c:
+            continue
+        edges = [(e.vertices[0], e.vertices[1]) for e in o.data.edges]
+        rows += em.edge_rows(rest[o.name], pose_c[o.name], edges, o.name)
+    rows.sort(key=lambda x: -x[5])
+    return rows
+
+
+def tubes(rows_sel, pose_c, color, name, radius=0.0022):
+    sel = [em.classify(r[5], gate, red) for r in rows_sel]
+    keep = [r for r, c in zip(rows_sel, sel) if c != "ok"]
+    if not keep:
+        return None
+    verts, faces = [], []
+    for r in keep:
+        p1 = Vector(pose_c[r[0]][r[1]])
+        p2 = Vector(pose_c[r[0]][r[2]])
+        if (p2 - p1).length < 1e-6:
+            continue
+        d = (p2 - p1).normalized()
+        up = Vector((0, 0, 1)) if abs(d.z) < 0.9 else Vector((1, 0, 0))
+        u = d.cross(up).normalized() * radius
+        v = d.cross(u).normalized() * radius
+        base = len(verts)
+        for p in (p1, p2):
+            for s in (u, -u, v, -v):
+                verts.append(tuple(p + s))
+        for i in range(4):
+            j = (i + 1) % 4
+            faces.append((base + i, base + j, base + 4 + j, base + 4 + i))
+        faces.append((base + 3, base + 2, base + 1, base + 0))
+        faces.append((base + 4, base + 5, base + 6, base + 7))
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    me.update()
+    ob = bpy.data.objects.new(name, me)
+    bpy.context.collection.objects.link(ob)
+    mat = bpy.data.materials.new(name + "_m")
+    mat.use_nodes = True
+    bsdf = mat.node_tree.nodes.get("Principled BSDF")
+    bsdf.inputs["Base Color"].default_value = (*color, 1)
+    if "Emission Color" in bsdf.inputs:
+        bsdf.inputs["Emission Color"].default_value = (*color, 1)
+        bsdf.inputs["Emission Strength"].default_value = 2.0
+    me.materials.append(mat)
+    return ob
+
+
+# ---- 灯光 / 相机 ----
+sc = bpy.context.scene
+sc.render.engine = "BLENDER_EEVEE"
+sc.render.resolution_x = res
+sc.render.resolution_y = res
+world = bpy.data.worlds.get("World") or bpy.data.worlds.new("World")
+sc.world = world
+world.use_nodes = True
+bg = world.node_tree.nodes.get("Background")
+if bg:
+    bg.inputs[0].default_value = (0.09, 0.10, 0.115, 1)
+    bg.inputs[1].default_value = 1.2
+for nm, loc, energy, size in (("K", (0.9, -1.1, 0.9), 60, 1.2),
+                              ("F", (-1.2, -0.6, 0.6), 25, 1.6),
+                              ("R", (0.2, 1.4, 0.8), 40, 1.0)):
+    if nm in bpy.data.objects:
+        continue
+    lt = bpy.data.lights.new(nm, "AREA")
+    lt.energy, lt.size = energy, size
+    lo = bpy.data.objects.new(nm, lt)
+    lo.location = loc
+    bpy.context.collection.objects.link(lo)
+
+cam_d = bpy.data.cameras.new("CMP")
+cam_d.type = "ORTHO" if ortho else "PERSP"
+cam_d.lens = lens
+cam_d.ortho_scale = scale or 1.2
+cam = bpy.data.objects.new("CMP", cam_d)
+bpy.context.collection.objects.link(cam)
+sc.camera = cam
+print("CAM %s lens=%.0fmm elev=%.0f°" % (cam_d.type, lens, elev))
+
+# 地面：棋盘格给出尺度与「脚踩在哪」，正交图最大的毛病就是没有地面参照、前后景压成一张纸
+FLOOR = None
+if floor_on:
+    me = bpy.data.meshes.new("FLOOR")
+    me.from_pydata([(-2.5, -2.5, 0), (2.5, -2.5, 0), (2.5, 2.5, 0), (-2.5, 2.5, 0)], [], [(0, 1, 2, 3)])
+    me.update()
+    FLOOR = bpy.data.objects.new("FLOOR", me)
+    bpy.context.collection.objects.link(FLOOR)
+    mat = bpy.data.materials.new("FLOOR_m")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    bsdf.inputs["Roughness"].default_value = 0.92
+    tex = nt.nodes.new("ShaderNodeTexChecker")   # 10cm 方格 = 尺度尺
+    tex.inputs["Scale"].default_value = 10.0
+    tex.inputs["Color1"].default_value = (0.30, 0.31, 0.34, 1)
+    tex.inputs["Color2"].default_value = (0.24, 0.25, 0.28, 1)
+    nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    me.materials.append(mat)
+
+
+def frame_target(pose_c, hint):
+    pts = []
+    for n, cs in pose_c.items():
+        if hint and hint in n:
+            pts += cs[:400]
+    if not pts:
+        pts = [p for cs in pose_c.values() for p in cs[:60]]
+    c = em.barycenter(pts)
+    return Vector(c)
+
+
+def bbox(pose_c):
+    pts = [p for cs in pose_c.values() for p in cs]
+    lo = [min(p[i] for p in pts) for i in range(3)]
+    hi = [max(p[i] for p in pts) for i in range(3)]
+    return lo, hi
+
+
+def auto_dist(target):
+    """按包围盒半径推透视距离：保证三态都在框内，且留 15% 余量。"""
+    lo, hi = bbox(rest_c)
+    r = max(max(hi[i] - lo[i] for i in range(3)) * 0.5,
+            (Vector(hi) - Vector(lo)).length * 0.35)
+    fov = 2.0 * math.atan(18.0 / lens)
+    return r / math.tan(fov * 0.5) * 1.12
+
+
+AZI = {"side": 90.0, "front": 0.0, "q34": 52.0}
+
+
+def shoot(tag2, target, d=0.0):
+    for v in views:
+        base = math.radians(AZI.get(v, 90.0))
+        e = math.radians(elev)
+        offs = [(-sep, "L"), (sep, "R")] if stereo else [(0.0, "")]
+        for off, sfx in offs:
+            a = base + math.radians(off)
+            dirv = Vector((math.sin(a), -math.cos(a), math.tan(e))).normalized()
+            cam.location = target + dirv * (d or (dist or auto_dist(target)))
+            cam.rotation_euler = (target - cam.location).to_track_quat("-Z", "Y").to_euler()
+            name = "%s_%s_%s%s.png" % (tag, tag2, v, ("_" + sfx) if sfx else "")
+            sc.render.filepath = os.path.join(outdir, name)
+            bpy.ops.render.render(write_still=True)
+            print("SHOT", sc.render.filepath)
+
+
+# ---- 1) 静息 ----
+rest_c = snap(False)
+lo, hi = bbox(rest_c)
+if FLOOR:
+    FLOOR.location.z = lo[2] - 0.003
+zoom = (scale > 0 or dist > 0)
+if zoom:
+    t0 = frame_target(rest_c, (preview.split(":")[0] if preview else "skirt"))
+    target = Vector((0.0, t0.y, t0.z))   # 特写对准身体轴线：取件质心会把画面顶偏
+else:
+    target = Vector(em.barycenter([p for cs in rest_c.values() for p in cs]))
+# 特写时按「腰高」推距离：dist 由 --dist 直接给，--scale 视作相对全身的取景比例
+DIST = dist or ((hi[2] - lo[2]) * 0.9 if zoom else auto_dist(target))
+print("DIST %.2fm target=(%.2f,%.2f,%.2f)" % (DIST, target.x, target.y, target.z))
+shoot("rest", target, DIST)
+
+# ---- 2) 摆姿 ----
+hold = []
+for spec in poses:
+    parts = spec.split(":")
+    if len(parts) != 3:
+        raise SystemExit("pose 格式 bone:axis:deg，收到 %r" % spec)
+    bone, axis, deg = parts[0], parts[1], float(parts[2])
+    pb = arm.pose.bones.get(bone)
+    if not pb:
+        raise SystemExit("骨不存在：%s" % bone)
+    if mode == "world":
+        pose_util.mute(pb)
+        hold.append(pb)
+        pose_util.set_world(pb, axis, deg)
+    else:
+        idx = {"x": 0, "y": 1, "z": 2}[axis.lower()]
+        pb.rotation_mode = "XYZ"
+        e = list(pb.rotation_euler)
+        e[idx] = math.radians(deg)
+        pb.rotation_euler = e
+arm.update_tag()
+bpy.context.view_layer.update()
+now_c = snap(True)
+rows = all_rows(rest_c, now_c)
+S = em.summarize(rows, gate, red)
+print("红线 %d 橙 %d max %.1fmm %s" % (S["red"], S["orange"], S["max_mm"], S["max_obj"]))
+t_red = tubes(rows, now_c, (1, 0.05, 0.05), "HL_red")
+t_org = tubes(rows, now_c, (1, 0.62, 0.25), "HL_org")
+shoot("now", target)
+for o in (t_red, t_org):
+    if o:
+        o.hide_render = True
+
+report = {"blend": bpy.data.filepath, "tag": tag, "pose": poses, "gate_mm": gate,
+          "now": S, "captions": {"now": em.caption(S, "现状")}}
+
+# ---- 3) 预期（可选）：带状加环线代理 ----
+if preview:
+    p = preview.split(":")
+    obj_name, axis, lo, hi = p[0], p[1], float(p[2]), float(p[3])
+    cuts = int(p[4]) if len(p) > 4 else 1
+    src = next((o for o in bpy.data.objects if o.name.startswith(obj_name)), None)
+    if not src:
+        print("PREVIEW_SKIP 无此件", obj_name)
+    else:
+        dup = src.copy()
+        dup.data = src.data.copy()
+        dup.name = src.name + "_PREVIEW"
+        dup.animation_data_clear()
+        bpy.context.collection.objects.link(dup)
+        bpy.context.view_layer.objects.active = dup
+        dup.select_set(True)
+        src.select_set(False)
+        idx = {"x": 0, "y": 1, "z": 2}[axis.lower()]
+        bpy.ops.object.mode_set(mode="EDIT")
+        bm = bmesh.from_edit_mesh(dup.data)
+        for v in bm.verts:
+            v.select = lo <= v.co[idx] <= hi
+        nsel = sum(1 for v in bm.verts if v.select)
+        bmesh.update_edit_mesh(dup.data)
+        bpy.ops.mesh.subdivide(number_cuts=cuts)
+        bpy.ops.object.mode_set(mode="OBJECT")
+        src.hide_set(True)
+        src.hide_render = True
+        print("PREVIEW", dup.name, "sel", nsel, "verts", len(dup.data.vertices))
+        meshes = [o for o in bpy.data.objects
+                  if o.type == "MESH" and not o.hide_render and len(o.data.vertices) > 0]
+        rest2 = snap(False)
+        exp_c = snap(True)
+        rows2 = all_rows(rest2, exp_c)
+        S2 = em.summarize(rows2, gate, red)
+        print("PREVIEW 红线 %d 橙 %d max %.1fmm %s" % (S2["red"], S2["orange"], S2["max_mm"], S2["max_obj"]))
+        tubes(rows2, exp_c, (1, 0.05, 0.05), "HL_red_p")
+        tubes(rows2, exp_c, (1, 0.62, 0.25), "HL_org_p")
+        shoot("expected", target)
+        report["expected"] = S2
+        report["captions"]["expected"] = em.caption(S2, "预期(%s+%d环)" % (obj_name, cuts))
+
+with open(os.path.join(outdir, tag + "_metrics.json"), "w", encoding="utf-8") as f:
+    json.dump(report, f, ensure_ascii=False, indent=2)
+print("METRICS", os.path.join(outdir, tag + "_metrics.json"))
+pose_util.unmute_all()
+print("DONE")

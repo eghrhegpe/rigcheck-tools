@@ -38,6 +38,7 @@ import { statsEmpty } from './js/empty_stats.js';
 import { multipartRow, flagChipsHtml, multipartSummaryHtml, semTargetIndex } from './js/multipart_join.js';
 import { createDefectTabs } from './js/defect_tabs.js';
 import { createVariantReads } from './js/variant_reads.js';
+import { variantPool } from './js/variant_pool.js';
 import { createCritPanel } from './js/crit_panel.js';
 
 let q = new URLSearchParams(location.search);
@@ -161,8 +162,7 @@ async function openUVDensityPreview() {
   const pm = await partmap(dir);
   if (!isCurrent()) return;
   if (!pm || pm.error) { toast('变体清单读取失败：' + (pm?.error || 'unknown')); return; }
-  const vs = (pm?.variants || []).filter(v => !v.broken
-    && (v.format === 'obj' || /\.obj$/i.test(String(v.name || ''))));
+  const { healthy: vs } = variantPool(pm, null, { objOnly: true });
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
   const { pool, uvObj } = pickUvPreviewVariant(vs, curOutfit, gen?.dir);
   if (!pool.length) { toast('当前服装/生成源下没有可用 OBJ 变体，3D 密度预览无件可开'); return; }
@@ -213,16 +213,8 @@ async function openArea3DPreview(rec, focusShell = null) {
   const pm = await partmap(dir);
   if (!isCurrent()) return;
   const base = String(ab.file || '').replace(/\\/g, '/').split('/').pop();
-  const vs = (pm?.variants || []).filter(v => v.registered && !v.broken);
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
-  let pool = gen ? vs.filter(v => v.dir === gen.dir) : vs;
-  if (outfit) {
-    const own = pool.filter(v => {
-      const s = String(v.name || '').replace(/\\/g, '/');
-      return s.startsWith(outfit + '/') || s.includes('/' + outfit + '/');
-    });
-    if (own.length) pool = own;
-  }
+  const { playable: pool } = variantPool(pm, gen?.dir, { outfit });
   const v = pool.find(x =>
     String(x.name || '').replace(/\\/g, '/').split('/').pop() === base);
   if (!v) return;
@@ -301,7 +293,12 @@ function applyVariantTabGate(nVariants, genName) {
     note.hidden = !blocked.length;   // 常驻 DOM、按显隐切换：契约静态 testid 与 role=status 都稳定
   }
   _vGateNote = blocked;
-  if (g[vTab] === false) { vTab = 'overview'; setVariantTab('overview'); }
+  if (g[vTab] === false) {
+    // 当前停在 4模同框、但新资产不足 2 版：落到单版 3D，不要直接甩回概览（会丢掉“正在看模型”的上下文）。
+    const fallback = vTab === 'quad' ? '3d' : 'overview';
+    vTab = fallback;
+    setVariantTab(fallback);
+  }
 }
 let _vActiveObj = null;   // 当前 3D 直显的 obj（切概览/数据表再切回时恢复；换资产/换生成源必须清，见 setAsset / bindDimPicker）
 async function openVariant3D(obj, dir) {
@@ -315,7 +312,22 @@ async function openVariant3D(obj, dir) {
   vMode = want;
   syncVariantFocus(obj);   // 显示哪版就选中哪版：三处高亮统一由这里兜底（含首次进 3D 时 chip 未定的情形）
   const ok = await switchData(`/api/obj-three?dir=${encodeURIComponent(dir)}&obj=${encodeURIComponent(obj)}`);
-  if (!ok || !isCurrent()) return;
+  // 注意 loadJson 取数失败时返回 true 并写 D.load_error（看板可以带着错误态继续画），
+  // 所以这里不能只看 ok：3D 页必须把 load_error 当失败，否则会出现「空白舞台 + 看似正常的摘要」。
+  if (!ok || !isCurrent() || D.load_error) {
+    // 失败时旧网格还在场景里、旧摘要也还挂着，只有 chip 高亮换成了新版：
+    // 不处理就是「选中 A、画面和读数还是 B」的假一致。这里清画面并把摘要改成失败态。
+    if (isCurrent()) {
+      if (mesh) mesh.visible = false;
+      if (wire) wire.visible = false;
+      const err = D.load_error ? String(D.load_error) : '未返回本版数据';
+      $('v3dSummary').innerHTML = `<b style="color:var(--tx)">${esc(stemOf(obj))}</b><br>`
+        + '<span style="color:#e5484d">读数加载失败：' + esc(err) + '（画面已清空，不代表空模型）</span><br>'
+        + '<span style="color:var(--dim)">可重试：重选同一版会强制重取，不用刷新页面</span>';
+      toast('本版读数加载失败：' + stemOf(obj));
+    }
+    return;
+  }
   if (!borrow3DToVariant()) return;
   setVMode(want);   // 从 UV 预览回来：恢复白模自己的模式，别把 UV 密度带进来（非 quiet：顺手把 URL 的 vmode 清掉）
   const pm = await partmap(dir);
@@ -346,9 +358,14 @@ async function openVariant3D(obj, dir) {
   renderVariantGuide();        // 指导栏按当前模式重算
   syncUrl({ tab: 'variant' }); // URL 的 off 快照跟着新勾选走（深链可复现）
   requestAnimationFrame(resize);
+  // 深链直达 vtab=3d 时，首帧 resize 可能早于 v3d-open 布局生效（canvas 停在 300×150 → 空白舞台）。
+  // 再补一次延时 resize，只在尺寸真的落地后生效，幂等。
+  setTimeout(resize, 120);
 }
 function setVariantTab(tab) {
   if (!V_TAB_BY_KEY[tab]) tab = 'overview';
+  // 4模不可用时优先落单版 3D，别把用户甩回概览；3D 也禁用才退 overview。
+  if (tab === 'quad' && $('quadBtn')?.disabled) tab = '3d';
   if ($(V_TAB_BY_KEY[tab].id)?.disabled) tab = 'overview';   // 门控态不接受禁用 tab（深链已退回，这里是点击兜底）
   vTab = tab;
   const stage = V_TAB_BY_KEY[tab].stage;   // 3D / 4模同框占用借来的 #viewport
@@ -372,26 +389,62 @@ function setVariantTab(tab) {
     renderVariantGrid();   // 选版对照总拼图：.work 下 view_compare grid 枚举（缺图时收起块），同 renderPart 懒加载口径
     if (quadOn) exitQuad();
     renderV3dPick().then(() => {   // 舞台顶部模型 chip：独立于概览卡，同源 partmap + curGen
-      if (_vActiveObj && curAsset?.dir) openVariant3D(_vActiveObj, curAsset.dir);
+      const pend = takeDeepObj();
+      if (pend) ensureVariant3D(pend);            // 深链指定版优先，别被 _vActiveObj 回填抢跑
+      else if (_vActiveObj && curAsset?.dir) openVariant3D(_vActiveObj, curAsset.dir);
       else ensureVariant3D();      // 没进过单版：取第一版铺上，别留空舞台
     });
   } else if (tab === 'quad' && !quadOn) {
     toggleQuad();   // 4模同框：async 取 4 份读数后借视口铺 2×2
   }
 }
-async function ensureVariant3D() {
+function takeDeepObj() {
+  const v = _deepObjPending;
+  _deepObjPending = '';
+  if (!v) return '';
+  const norm = x => String(x || '').replace(/\\/g, '/');
+  if (_deepObjScope.asset && norm(_deepObjScope.asset) !== norm(curAsset?.dir)) return '';
+  if (_deepObjScope.outfit && norm(_deepObjScope.outfit) !== norm(curOutfit)) return '';
+  return v;
+}
+
+async function ensureVariant3D(wantArg = '') {
+  const want = wantArg || takeDeepObj();
   const seq = ++_previewSeq;
   const dir = curAsset?.dir;
   const isCurrent = () => seq === _previewSeq && dir === curAsset?.dir;
-  if (!dir || vTab !== '3d' || quadOn || !$('v3dHost').hidden) return;
+  // 原条件 `!$('v3dHost').hidden` 会在「3D 已可见」时直接返回——切资产后舞台正是可见的，
+  // 于是新资产不铺第一版，旧资产模型/摘要留在原地。stage 是否需要重铺由调用方决定（无 _vActiveObj 才进来）。
+  if (!dir || vTab !== '3d' || quadOn) return;
   const pm = await partmap(dir);
   if (!isCurrent()) return;
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
-  const pool = (pm?.variants || []).filter(v => v.registered && !v.broken);
-  const vs = gen ? pool.filter(v => v.dir === gen.dir) : pool;
-  const first = vs[0];
+  const { playable: vs } = variantPool(pm, gen?.dir);
+  const norm = x => String(x || '').replace(/\\/g, '/');
+  const hit = want && vs.find(v => norm(v.name) === norm(want) || norm(v.rel) === norm(want) || norm(v.name).endsWith(norm(want)));
+  if (want && !hit) toast('深链版未登记或不属于本生成源：' + want + '，已回退第一版');
+  const first = hit || vs[0];
   if (first && vTab === '3d' && !quadOn) { syncVariantFocus(first.name); openVariant3D(first.name, dir); }
 }
+/* 切资产/换装/换源后的 variant 舞台统一事务：
+   先等卡片+门控+chip 就位，再按上一态恢复 3D/四模；禁止在各个入口各拼一套顺序。 */
+let _variantScopeSeq = 0;
+async function refreshVariantScope({ stage = null } = {}) {
+  if (curTab !== 'variant') return;
+  const token = ++_variantScopeSeq;
+  await renderVariant();                 // 卡片、diff、门控都在这里落定
+  if (token !== _variantScopeSeq || curTab !== 'variant') return;
+  if (vTab === '3d' || stage === '3d' || stage === 'quad') await renderV3dPick();
+  if (!stage) return;
+  if (stage === 'quad') {
+    // 门控已由 renderVariant 更新；不足 2 版就落单版，不留空 2×2、也不甩回概览
+    if (!$('quadBtn')?.disabled) setVariantTab('quad');
+    else setVariantTab('3d');
+  } else {
+    setVariantTab('3d');
+  }
+}
+
 (function buildVariantTabs() {
   const host = $('vTabs'); if (!host) return;
   host.querySelectorAll('button.vt').forEach(b => b.remove());  // 幂等：热替换/重跑不重复生成
@@ -426,10 +479,20 @@ for (const [v, t] of Object.entries(VMIRROR)) {
 }
 
 /* 白模诊断一次只选一种，图例和提示跟着换。 */
-const V_MODE_HOME = { variant: 'sus', uv: 'uvdensity' };
+const V_MODE_HOME = { variant: 'edge', uv: 'uvdensity' };
 const _vModeByStage = { ...V_MODE_HOME };   // 每页记住自己的模式，切页不串色
+// 深链 obj 只消费一次：setVariantTab('3d') 里 syncUrl 之外还有 renderV3dPick 的异步回填，
+// 不先存下来会被「已有 _vActiveObj」抢跑（实测刷新后总落第一版）。
+let _deepObjPending = new URLSearchParams(location.search).get('obj')
+  || new URLSearchParams(location.search).get('vobj') || '';
+// 深链 obj 只在它带来的 asset/outfit 还成立时才算数：先换了资产再进 3D，
+// 不能拿上一资产的版名去新资产里碰运气（碰巧同名就是串数据）。
+const _deepObjScope = {
+  asset: new URLSearchParams(location.search).get('asset') || '',
+  outfit: new URLSearchParams(location.search).get('outfit') || '',
+};
 const vStage = () => (viewport.borrower() === 'uv' ? 'uv' : 'variant');
-let vMode = 'sus';                       // 白模默认可疑块总览，与旧默认观感一致
+let vMode = 'edge';                      // 白模默认只画缺陷边（与服务端边级图同口径），件级总览在「分级总览」
 let _vPicked = null;                     // 当前点选的连通块下标（射线拾取）
 let _pendingSem = null;                  // 3D 摘要点「语义部件」后待高亮的 { partIdx }（切换 tab 后由 renderPart 消费）
 const V_MODE_LABEL = { clay: '素模', comp: '连通块', sus: '可疑块', flags: '判据分色', band: '高度带', uvdensity: 'UV 密度' };
@@ -649,7 +712,8 @@ function renderVariantLegend() {
   let html = '';
   if (vMode === 'clay') html = '无着色：看整体轮廓与拆件外形。判读请切到下面的诊断模式。';
   else if (vMode === 'comp') html = `每块一色（焊 0.1mm ${partTerm('component')}，≠UV 岛）。<br>${sw('#1D9E75', '一块一色')} 每色 = 一个${partTerm('component')}（拓扑壳，不是${partTerm('semantic')}）`;
-  else if (vMode === 'sus') html = `${sw(SEV_COLOR.ERR, '错误(ERR)')}　${sw(SEV_COLOR.WARN, '警告(WARN)')}　${sw(SEV_COLOR.INFO, '读数(INFO)')}　${sw(SEV_COLOR.OK, '健康')}<br>分级来自 part_peek.severity_of（单一事实源），本页只画不改；闸门只拦 ERR，WARN 需显式采纳。`;
+  else if (vMode === 'edge') html = `${sw('#e5484d', '非流形(≥3 面)')}　${sw('#ff4fd8', '翻转(2 面绕向相反)')}<br>焊 0.1mm 后按边分类，<b>只画缺陷边</b>；短边 &lt;0.5mm 不画（投影即噪点）。与服务端边级图同口径，大躯干不再整件涂橙；件级分级切「分级总览」。`;
+  else if (vMode === 'sus') html = `${sw(SEV_COLOR.ERR, '错误(ERR)')}　${sw(SEV_COLOR.WARN, '警告(WARN)')}　${sw(SEV_COLOR.STRUCT, '结构破损')}　${sw(SEV_COLOR.INFO, '读数(INFO)')}　${sw(SEV_COLOR.OK, '健康')}<br>件级总览：整件按 part_peek.severity_of 上色（单一事实源），不是缺陷位置；定位切「缺陷边」或看服务端边级图。闸门只拦 ERR。`;
   else if (vMode === 'flags') html = [0, ...FLAG_SPEC.map(s => s.code), VOL_NA.code, 6].map(k =>
     sw(FLAG_COLOR[k], FLAG_NAME[k])).join('　') +
     `<br>每个${partTerm('component')}只取一个主色 = 最需处置项（同一${partTerm('component')}多判据时按处置优先级取最高）；洋红 = 未识别，先看同块「标记」列；灰 = 体积判据不适用（开壳${partTerm('component')}，体积符号无定义）。`;
@@ -681,8 +745,11 @@ async function renderVariantGuide(idx = _vPicked) {
     const s = pick.suspect || (pick.vol_na ? '无（体积判据不适用：开壳件体积符号无定义）' : '未命中判据');
     const act = `<span class="guide-act" id="vGoPartsPart">去「分件预期」看这个${partTerm('component')} →</span>`;
     const sp = bandSpan(pick);
+    const sev = pick.severity || '';
+    const tagTxt = pick.severity_tag === 'STRUCTURAL' ? '结构破损' : (pick.severity_tag ? '局部脏边' : '');
+    const sevLine = sev ? `<br>分级：<b style="color:${SEV_COLOR[tagTxt === '结构破损' ? 'STRUCT' : sev] || '#ccc'}">${sev}${tagTxt ? '·' + tagTxt : ''}</b> ${esc(pick.severity_reason || '')}` : '';
     el.innerHTML = `<span class="part-hit">${partTerm('component')}#${idx}</span> · ${pick.verts.toLocaleString()}v @${bandLabel(pick.y_band)}<br>
-      标记：${esc(s)}<br><span style="color:${bndTone(pick)}">边界 ${pick.boundary_edges}</span> · 非流形 ${pick.nonmanifold_edges} · 绕向 ${pick.flip_edges}
+      旧比例判据：${esc(s)}${sevLine}<br><span style="color:${bndTone(pick)}">边界 ${pick.boundary_edges}</span> · 非流形 ${pick.nonmanifold_edges} · 绕向 ${pick.flip_edges}
       ${sp >= 3 ? `<br><span style="color:#ffb347">⚠ 跨 ${sp} 身高带（长壳）→ 不能整块绑死，heat + 吸附</span>` : ''}<br>${act}`;
     el.querySelector('#vGoPartsPart').onclick = () => gotoPartExpected(idx);
     return;
@@ -710,7 +777,7 @@ async function renderVariantGuide(idx = _vPicked) {
   const GUIDE = {
     clay: '先看整体轮廓；发现局部异常后切「判据分色」定位。',
     comp: `焊后${partTerm('component')} ${parts.length} 个（0.1mm 焊，≠${partTerm('semantic')}）。数量明显多于${partTerm('semantic')}数 = 拓扑碎块/未焊，不是真的拆成了这么多件。`,
-    sus: `本版 <span class="part-hit">${sus} 个</span>可疑${partTerm('component')}（${kindText}）。按处置候选：${actText}（回生成端=先目检是否真缺件）；点橙红区域看具体是哪一个。${srcNote}`,
+    sus: `本版 <span class="part-hit">${sus} 个</span>可疑${partTerm('component')}（${kindText}）${(() => { const n = cp.filter(p => p.severity_tag === 'STRUCTURAL').length; return n ? `，其中<b style="color:#ffb347">结构破损 ${n} 件</b>（高密度非流形，建议局部修复或重摇，不降级）` : ''; })()}。按处置候选：${actText}（回生成端=先目检是否真缺件）；点橙红区域看具体是哪一个。${srcNote}`,
     flags: `判据分布：${kindText}。碎/开壳 → 先目检是否缺件，确认缺件才回生成端；负体积 → 翻法线；非流形 → 修边。`,
     band: `跨 ≥3 身高带的长壳 ${longBand} 个${partTerm('component')}需 heat + 吸附，不能整个权重 1.0（119 §四）。`,
   };
@@ -790,6 +857,9 @@ function renderDimPicker() {
   fill(gs, vg, curGen);
 }
 function setOutfit(name) {
+    const stageBefore = curTab === 'variant'
+      ? ($('viewport')?.classList.contains('quad-on') ? 'quad' : (vTab === '3d' ? '3d' : null))
+      : null;
     const hadBorrow = !!viewport.borrower();
     if (hadBorrow) releaseViewport();
     curOutfit = name;
@@ -803,9 +873,12 @@ function setOutfit(name) {
       _vActiveObj = null;
       _vPicked = null;   // 同换源路径：服装切换改了 parts 清单，旧拾取下标失效
     }
+    if ($('viewport')?.classList.contains('quad-on')) exitQuad();   // 旧服装的四份场景先释放
     renderDimPicker();
     renderHome(); renderRefImg();
-    if (curTab === 'defect') setDefectTab(dTab); else TABFN[curTab]?.();
+    if (curTab === 'defect') setDefectTab(dTab);
+    else if (curTab === 'variant') refreshVariantScope({ stage: stageBefore });
+    else TABFN[curTab]?.();
     syncUrl();
     emitStateHook();
     toast('服装切到 ' + name + '（UV/贴图/形变/选版按本套收敛' + (hadBorrow ? '；3D 预览已收起' : '') + '）');
@@ -816,14 +889,12 @@ function bindDimPicker() {
     curGen = e.target.value;
     _vActiveObj = null;
     _vPicked = null;   // 同源族：换生成源换了 parts 清单，旧拾取下标同样失效
-    const wasQuad = quadOn;
-    const was3d = curTab === 'variant' && vTab === '3d' && !wasQuad;
-    if (wasQuad) exitQuad();
-    const pr = TABFN[curTab]?.();
-    Promise.resolve(pr).then(() => {
-      if (wasQuad && vTab === 'quad') toggleQuad();
-      else if (was3d && vTab === '3d') ensureVariant3D();
-    });
+    const stageBefore = curTab === 'variant'
+      ? ($('viewport')?.classList.contains('quad-on') ? 'quad' : (vTab === '3d' ? '3d' : null))
+      : null;
+    if ($('viewport')?.classList.contains('quad-on')) exitQuad();
+    if (curTab === 'variant') refreshVariantScope({ stage: stageBefore });
+    else TABFN[curTab]?.();
     syncUrl();
     emitStateHook();
     toast('生成源切到 ' + curGen + '（读数与交付件不变）');
@@ -1065,8 +1136,7 @@ async function renderV3dPick() {
   const pm = await partmap(dir);
   if (!isCurrent()) return;
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
-  const vsAll = (pm?.variants || []).filter(v => v.registered && !v.broken);
-  const vs = gen ? vsAll.filter(v => v.dir === gen.dir) : vsAll;
+  const { playable: vs } = variantPool(pm, gen?.dir);
   if (!vs.length) { pick.hidden = true; return; }
   pick.hidden = false;
   pick.innerHTML = vs.map(v => `<button type="button" class="chipbtn${v.name === _vFocus ? ' on' : ''}"
@@ -1113,7 +1183,6 @@ async function renderVariant() {
   if (!isCurrent()) return;
   hdrAge('variantAsset', dir, 'partmap', dir);
   if (!pm || pm.error) return grid.innerHTML = `<div class="irep">⚠ ${pm?.error || '接口失败'}<br>白模登记：python _rigcheck\\variant_scan.py --asset "${dir}"</div>`;
-  const vsAll = pm.variants || [];
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
   if (!gen && (curAsset?.generations || []).length) {
     applyVariantTabGate(0, null);
@@ -1121,8 +1190,10 @@ async function renderVariant() {
       当前服装「${esc(curOutfit || '未选')}」没有可见的生成源（asset.json 的服装归属可能与生成源不一致）。
       请在顶栏切换服装 / 生成源；要修根因改 <code>asset.json</code> 的 <code>files.primary_outfit</code>。</div>`;
   }
-  const vs = gen ? vsAll.filter(v => v.dir === gen.dir) : vsAll;
-  applyVariantTabGate(vs.filter(v => v.registered && !v.broken).length, gen?.name);  // 164 能力门控
+  const pool = variantPool(pm, gen?.dir);
+  const vsAll = pool.all;
+  const vs = pool.scoped;
+  applyVariantTabGate(pool.playable.length, gen?.name);  // 164 能力门控
   const genNote = gen && !vs.length
     ? `<div class="guide" style="grid-column:1/-1">生成源「${esc(gen.name)}」无变体读数（先跑 variant_scan）</div>` : '';
   if (!vsAll.length) return grid.innerHTML =
@@ -1242,8 +1313,9 @@ async function renderPart() {
   if (!isCurrent()) return;
   hdrAge('partAsset', dir, 'partmap', dir);
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
-  const vsAll = (pm?.variants || []).filter(v => v.registered && !v.broken);
-  const vs = gen ? vsAll.filter(v => v.dir === gen.dir) : vsAll;
+  const pool = variantPool(pm, gen?.dir);
+  const vsAll = pool.allPlayable;
+  const vs = pool.playable;
   if (!vsAll.length) return body.innerHTML =
     `<div class="guide">无已登记的逐${partTerm('component')}读数。先在「变体」页确认白模进门，再跑
      <code>python _rigcheck\\variant_scan.py --asset "${dir}"</code></div>`;
@@ -1428,8 +1500,10 @@ if (noWebGL) {
   note.textContent = '3D 视图不可用：当前浏览器/环境没有 WebGL（无 GPU 的服务器、'
     + '关闭硬件加速、headless 都会这样）。看板、读数、台账照常可用；'
     + '要看模型请换有 GPU 的浏览器，或在本机用 Blender 渲染。';
-  const _vp = canvas.parentElement;
-  (_vp && _vp.parentElement ? _vp.parentElement : document.body).insertBefore(note, _vp);
+  // 提示要挂在 #viewport 里：原来插到 viewport 外，3D 页高度为 0 / 被面板盖住时看不见，
+  // 表现成「空白画布 + 没有任何解释」（平台重启把 --disable-gpu 写回时复现）。
+  const _vp = $('viewport') || canvas.parentElement;
+  if (_vp) _vp.appendChild(note); else document.body.appendChild(note);
   setTimeout(() => {
     const st = document.getElementById('dViewStage');
     if (st && st.offsetParent) return;
@@ -1442,7 +1516,7 @@ let matClay = null, matHeat = null;
 let pos = null, posAttr = null, geo = null, heatAttr = null, compAttr = null, susAttr = null,
     flagsAttr = null, bandAttr = null, uvDensityAttr = null, area3dAttr = null;
 let mesh = null, wire = null, posed = null, posedGeo = null, posedAttr = null, marker = null;
-let defLines = null, seamLines = null, seamPoints = null, current = [];
+let defLines = null, seamLines = null, seamPoints = null, edgeLines = null, current = [];
 let posedSrc = -1, linePosArr = null, selPose = 0, uvDrawnKey = '';
 
 const gateAsset = () => curAsset || _urlAsset;
@@ -2008,6 +2082,8 @@ if (apiOK) {
     }).join('');
     $('gasset').innerHTML = '<option>— 选择资产 —</option>' +
       stat.assets.map(a => `<option value="${esc(a.dir)}">${esc(a.dir)}</option>`).join('');
+    // 重填 options 会把 value 打回占位：curAsset 已定时回填，否则深链/刷新后顶栏显示「— 选择资产 —」而数据已加载
+    if (curAsset) $('gasset').value = curAsset.dir;
     $('drawerGrid').querySelectorAll('.ditem').forEach(d =>
       d.onclick = () => {
         setAsset(d.dataset.dir, 'defect');
@@ -2036,6 +2112,11 @@ if (apiOK) {
   setAsset = (dir, jump) => {
     curAsset = findAsset(dir);
     if (!curAsset) return;
+    // 不能用 quadOn 变量做首屏判据：setAsset 在初始化阶段就会被调用，而 quadOn 的 let 在后面才执行（TDZ）。
+    const _wasQuad = $('viewport')?.classList.contains('quad-on');
+    const stageBefore = _wasQuad ? 'quad' : (window.__viewerReady && curTab === 'variant' && vTab === '3d' ? '3d' : null);
+    const _relay3d = window.__viewerReady && curTab === 'variant' && (vTab === '3d' || vTab === 'quad');
+    if (_wasQuad) exitQuad();   // 旧资产的四份场景先释放
     const _srcQ = _setAssetFirstCall ? Q_INIT : q;
     _setAssetFirstCall = false;
     const oStmt = _srcQ.get('outfit'), gStmt = _srcQ.get('gen');
@@ -2058,6 +2139,12 @@ if (apiOK) {
     document.querySelectorAll('.acard').forEach(c => c.classList.toggle('sel', c.dataset.dir === dir));
     renderStepper(); applyGating(); renderPageHeader();
     renderSources();
+    // 切资产时 3D 舞台还是旧资产的模型/摘要/chip：先清画面和摘要，再让统一事务重新取新版。
+    if (_relay3d && vTab === '3d') {
+      if (mesh) mesh.visible = false;
+      if (wire) wire.visible = false;
+      $('v3dSummary').innerHTML = '切换资产：正在加载新版读数…';
+    }
     const hit = matchAssetDefect(curAsset, 'defect_');
     if (jump === 'defect') {
       if (hit.meta && hit.meta.file !== DATA)
@@ -2066,11 +2153,15 @@ if (apiOK) {
         showPane('defect');
         renderStats();
       }
+    } else if (_relay3d) {
+      refreshVariantScope({ stage: stageBefore });   // 卡片+门控+chip 落定后，再恢复上一舞台态
     } else {
-      TABFN[curTab]?.();
+      TABFN[curTab]?.();   // 初始化阶段：仍交给 startTab/vtab 恢复逻辑，避免 TDZ
     }
     if (jump === 'reload') {
-      recomputeGate(); applyData(); renderStats(); syncUrl({ dir });
+      recomputeGate();
+      if (!_relay3d) applyData();   // 3D/四模要换新资产自己的读数；先把旧 DATA 画回舞台就是旧模型借新标题
+      renderStats(); syncUrl({ dir });
     }
     emitStateHook();
   };
@@ -2297,12 +2388,12 @@ function disposeObj(o) {
 }
 
 function dropDataObjects() {
-  for (const o of [mesh, wire, posed, defLines, seamLines, seamPoints]) {
+  for (const o of [mesh, wire, posed, defLines, seamLines, seamPoints, edgeLines]) {
     if (!o) continue;
     scene.remove(o);
     disposeObj(o);
   }
-  mesh = wire = posed = defLines = seamLines = seamPoints = null;
+  mesh = wire = posed = defLines = seamLines = seamPoints = edgeLines = null;
   posedAttr = null;
   susAttr = flagsAttr = bandAttr = null;
 }
@@ -2373,8 +2464,53 @@ function setPosed(i) {
   }
 }
 
+
+/* 缺陷边画成细三棱柱：WebGL 线宽被驱动锁 1px，全身看不出来；tube 直径随模型高度走，
+   远景也有 2~3px。edges 端点索引与几何 position 共用，四模/单版都能用。 */
+function makeDefectTube(geometry, edges, color, radius) {
+  const pos = geometry.getAttribute('position').array;
+  const vp = [], vi = [];
+  const push = (x, y, z) => { vp.push(x, y, z); };
+  for (const e of (edges || [])) {
+    const a = e[0] * 3, b = e[1] * 3;
+    const ax = pos[a], ay = pos[a + 1], az = pos[a + 2];
+    const bx = pos[b], by = pos[b + 1], bz = pos[b + 2];
+    let dx = bx - ax, dy = by - ay, dz = bz - az;
+    const len = Math.hypot(dx, dy, dz);
+    if (len < 1e-9) continue;
+    dx /= len; dy /= len; dz /= len;
+    const rx = Math.abs(dy) > .95 ? 1 : 0, ry = Math.abs(dy) > .95 ? 0 : 1;
+    let sx = dy * 0 - dz * ry, sy = dz * rx - dx * 0, sz = dx * ry - dy * rx;
+    const sl = Math.hypot(sx, sy, sz) || 1; sx /= sl; sy /= sl; sz /= sl;
+    const tx = dy * sz - dz * sy, ty = dz * sx - dx * sz, tz = dx * sy - dy * sx;
+    const base = vp.length / 3;
+    for (const [px, py, pz] of [[ax, ay, az], [bx, by, bz]]) {
+      for (const [u, v] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) {
+        push(px + (sx * u + tx * v) * radius, py + (sy * u + ty * v) * radius,
+             pz + (sz * u + tz * v) * radius);
+      }
+    }
+    for (let k = 0; k < 4; k++) {
+      const n = (k + 1) % 4;
+      vi.push(base + k, base + n, base + 4 + n, base + k, base + 4 + n, base + 4 + k);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(vp, 3));
+  g.setIndex(vi);
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({
+    color, transparent: true, opacity: .95, side: THREE.DoubleSide }));
+  m.renderOrder = 2;   // 走深度测试：背面的缺陷边不透过身体，前后分得清
+  return m;
+}
+
+function syncEdgeLines() {
+  if (edgeLines) edgeLines.visible = (vMode === 'edge');
+}
+
 function applySurface() {
   if (!mesh) return;
+  syncEdgeLines();
   if (whiteStageActive() && D.generated_kind === 'area3d' && area3dAttr) {
     geo.setAttribute('color', area3dAttr);
     mesh.material = matHeat;
@@ -2774,7 +2910,9 @@ function drawUV() {
 async function switchData(url, opts = {}) {
   const next = url || '';
   const seq = ++_switchSeq;
-  const same = next === DATA && !opts.force;
+  // 上次取数失败（D.load_error）时，同 URL 不能算“已经在看这一份”：
+  // 否则重选同一版会命中 2858 的短路，永远不再重试。
+  const same = next === DATA && !opts.force && !D.load_error;
   if (!same) {
     _dataCtrl?.abort();
     _dataCtrl = new AbortController();
@@ -2785,7 +2923,7 @@ async function switchData(url, opts = {}) {
     if (seq !== _switchSeq) return false;
     cacheDel('defect', next);   // R14：同名重导 = 内容已更新，读数缓存必须作废再取
   }
-  if (next === DATA && !opts.force) {
+  if (next === DATA && !opts.force && !D.load_error) {
     if (opts.tab) showPane(opts.tab);
     return true;
   }
@@ -2828,6 +2966,7 @@ function syncUrl(opts = {}) {
   if (curTab === 'ledger' && ledSec !== 'assets') p.set('sec', ledSec); else p.delete('sec');
   if (curTab === 'ledger' && ledSec === 'crit' && critPanel.cViewKey() !== 'queue') p.set('cview', critPanel.cViewKey()); else p.delete('cview');
   if (curTab === 'variant' && vTab === '3d' && vMode !== 'sus') p.set('vmode', vMode); else p.delete('vmode');
+  if (curTab === 'variant' && vTab === '3d' && _vActiveObj) p.set('obj', _vActiveObj); else p.delete('obj');
   if (curOutfit && (curAsset?.outfits || []).length > 1) p.set('outfit', curOutfit); else p.delete('outfit');
   if (curGen && (curAsset?.generations || []).length > 1) p.set('gen', curGen); else p.delete('gen');
   if (D.poses.length) p.set('pose', String(selPose)); else p.delete('pose');
@@ -2923,7 +3062,10 @@ function applyData() {
   // 没有该字段时按旧 suspect 布尔降级成 WARN —— 只影响配色，不新算判据。
   if ((D.suspect && D.suspect.length === D.n_verts) ||
       (Array.isArray(D.parts) && D.parts.some(p => p && 'severity' in p))) {
-    const sevTier = (p) => (p && p.severity) || ((p && p.suspect) ? 'WARN' : 'OK');
+    const sevTier = (p) => {
+      if (p && p.severity === 'WARN' && p.severity_tag === 'STRUCTURAL') return 'STRUCT';
+      return (p && p.severity) || ((p && p.suspect) ? 'WARN' : 'OK');
+    };
     const perColor = D.parts && D.parts.length
       ? D.parts.map(p => SEV_COLOR[sevTier(p)] || SEV_COLOR.OK)
       : null;
@@ -2992,6 +3134,20 @@ function applyData() {
   wire = new THREE.LineSegments(wireGeo,
     new THREE.LineBasicMaterial({ color: 0x5a6673, transparent: true, opacity: .5 }));
   scene.add(wire);
+
+  // 缺陷边（2026-12-09）：与服务端 suspect_render 同一口径，只画焊后非流形/翻转边。
+  // 件级分级仍走 susAttr（「分级总览」），这里解决「大躯干一 WARN 涂满上身」的定位问题。
+  edgeLines = null;
+  const de = D.defect_edges;
+  if (de && ((de.nm && de.nm.length) || (de.flip && de.flip.length))) {
+    // 画成细 tube（WebGL 线宽锁 1px，远景几乎看不见）；直径按模型高度定，缩放到 128px 也有 2px。
+    edgeLines = new THREE.Group();
+    const h = geo.boundingBox ? (geo.boundingBox.getSize(new THREE.Vector3()).y || 1) : 1;
+    const rad = h * 0.006;
+    if (de.nm && de.nm.length) edgeLines.add(makeDefectTube(geo, de.nm, 0xe5484d, rad));
+    if (de.flip && de.flip.length) edgeLines.add(makeDefectTube(geo, de.flip, 0xff4fd8, rad * .8));
+    scene.add(edgeLines);
+  }
 
   posedGeo = new THREE.BufferGeometry();
   posedAttr = new THREE.BufferAttribute(new Float32Array(pos), 3);   // 专用缓冲，选姿态就地覆写用（R14）
@@ -3202,6 +3358,16 @@ function makeQuadScene(js, v) {
   }
   g.attributes.position.needsUpdate = true; g.computeVertexNormals();
   const n = js.n_verts || js.positions.length;
+  if (vMode === 'edge' && js.defect_edges) {
+    // 与单版「缺陷边」一致：灰模 + 只画缺陷边；四格也走同一判据。
+    sc.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({
+      color: 0x9aa3ad, roughness: .85, metalness: 0, flatShading: true, side: THREE.DoubleSide })));
+    const h = g.boundingBox ? (g.boundingBox.getSize(new THREE.Vector3()).y || 1) : 1;
+    const rad = h * 0.006;
+    if (js.defect_edges.nm?.length) sc.add(makeDefectTube(g, js.defect_edges.nm, 0xe5484d, rad));
+    if (js.defect_edges.flip?.length) sc.add(makeDefectTube(g, js.defect_edges.flip, 0xff4fd8, rad * .8));
+    return sc;
+  }
   const col = new Float32Array(n * 3);
   const ok = new THREE.Color(0x3a5c46), bad = new THREE.Color(SUS_COLOR);
   for (let i = 0; i < n; i++) {
@@ -3228,10 +3394,21 @@ async function toggleQuad() {
   if (!dir) return toast('先在顶栏选资产');
   const pm = await partmap(dir);
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
-  const pool = (pm?.variants || []).filter(v => v.registered && !v.broken);
-  const vs = (gen ? pool.filter(v => v.dir === gen.dir) : pool).slice(0, 4);
-  if (_vGateState.quad === false) return toast('当前生成源不足 2 版，无法 4模同框');
-  if (!vs.length) return toast('没有已登记的白模变体（先跑 variant_scan）');
+  const { playable } = variantPool(pm, gen?.dir);
+  const vs = playable.slice(0, 4);
+  // 门控失败时如果当前还停在「四模同框」，不能把用户干留在空 2×2：
+  // 落到单版 3D（再由 setVariantTab 的门控决定是否能进），并保留 toast 说明原因。
+  const leaveQuadTo3D = () => { if (vTab === 'quad') setVariantTab('3d'); };
+  if (_vGateState.quad === false) {
+    toast('当前生成源不足 2 版，无法 4模同框');
+    leaveQuadTo3D();
+    return;
+  }
+  if (!vs.length) {
+    toast('没有已登记的白模变体（先跑 variant_scan）');
+    leaveQuadTo3D();
+    return;
+  }
   $('quadBtn').disabled = true;
   toast('四版同看：正在取 4 份白模读数…');
   try {
@@ -3248,7 +3425,7 @@ async function toggleQuad() {
     borrow3DToVariant();
     $('viewport').classList.add('quad-on');
     $('v3dSummary').innerHTML = `<b style="color:var(--tx)">四版对比</b><br>${vs.length} 版并排 · 同步转/缩<br>
-      <span style="color:var(--dim)">每版独立归一化取景；颜色 = part_peek suspect（不新算指标）</span>`;
+      <span style="color:var(--dim)">每版独立归一化取景；${vMode === 'edge' ? '灰模 + 红/品红缺陷边（与单版同口径）' : '颜色 = part_peek suspect（不新算指标）'}</span>`;
     requestAnimationFrame(resize);
     toast('四版同看已开：拖任一处，四版同步转');
   } catch (e) {

@@ -81,6 +81,5 @@ STOCK = {
         "repose.py": 2,
         "skill_cmd_check.py": 1,
         "view_compare.py": 6,
-        "weight_rebind.py": 2,
     },
 }

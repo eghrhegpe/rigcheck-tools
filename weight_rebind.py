@@ -697,6 +697,7 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
     if n_fold:
         import bpy as _b
         stat["fold_bbone_tested_on"] = "blender %s" % _b.app.version_string
+    _stamp_source(arm, "rebuild")
     bpy.ops.wm.save_as_mainfile(filepath=str(out_path))
     print(f"→ {out_path}")
     return stat
@@ -823,10 +824,52 @@ def fix(arm, meshes, out_path, smooth=WEIGHT_SMOOTH_ITERS, max_inf=WEIGHT_MAX_IN
     if smooth:   # 刚性碎件不参与平滑，否则会被邻件抹成半刚
         skip = {o.name for o, _ in rough}
         _smooth_all([o for o in meshes if o.name not in skip], smooth)
+    _stamp_source(arm, "rebuild")
     bpy.ops.wm.save_as_mainfile(filepath=out_path)
     stat["smooth"] = smooth
     print(f"白名单重绑 {stat}")
     print(f"→ {out_path}")
+    return stat
+
+
+WEIGHTS_SOURCE_KEY = "rigcheck_weights_source"
+
+
+def _stamp_source(arm, source: str) -> None:
+    """在骨架上盖「这份权重从哪来」的戳（gate/账本可读）。
+
+    为什么（ADR §二十.29）：G2 口径错了两年，凡是「源权重和 <0.9」的资产都会被 rebuild；
+    修好口径后要靠这个字段把「artist|heat|rebuild|fix」分清楚，才能查出哪些资产被误降级。
+    """
+    try:
+        arm[WEIGHTS_SOURCE_KEY] = str(source)
+    except Exception:
+        pass
+
+
+def keep_weights(arm, meshes, out_path) -> dict:
+    """原样保留权重落盘（只盖 provenance 戳），供「源资产已蒙皮」的资产跳过重绑。
+
+    判据只在**闸门**里：覆盖不到 99% 时 gate G2 会判红，这里不提前拦截——
+    因为「和 0.5–0.9」是正常的美术手刷（Blender 变形时归一化，ADR §二十.29），
+    不能拿它当「没权重」。
+    """
+    deform = {b.name for b in arm.data.bones if b.use_deform}
+    total = good = 0
+    for m in meshes:
+        names = [g.name for g in m.vertex_groups]
+        for v in m.data.vertices:
+            total += 1
+            s = sum(gr.weight for gr in v.groups
+                    if names[gr.group] in deform and gr.weight > 0)
+            if s > 1e-4:
+                good += 1
+    stat = {"keep": True, "verts": total, "covered": good,
+            "cov": round(good / max(1, total), 4)}
+    _stamp_source(arm, "source")
+    bpy.ops.wm.save_as_mainfile(filepath=str(out_path))
+    print("权重保留 KEEP 覆盖 %.1f%%（%d/%d）→ %s"
+          % (100 * stat["cov"], good, total, out_path))
     return stat
 
 
@@ -1074,6 +1117,7 @@ def reheat(arm, meshes, out_path, normalize=True, keep_hair=False) -> dict:
         if nz:
             stat["snap"] = stat.get("snap", 0) + nz
             print("SNAP  %-16s %5d 顶点权重为 0 → 吸附最近骨" % (obj.name, nz))
+    _stamp_source(arm, "heat")
     bpy.ops.wm.save_as_mainfile(filepath=out_path)
     print(f"按件重跑 heat {stat}")
     print(f"→ {out_path}")
@@ -1094,6 +1138,37 @@ def main(argv=None) -> int:
             print("--reheat 需要 --out", file=sys.stderr)
             return 2
         reheat(arm, meshes, out, keep_hair=bool(o.get("keep-hair")))
+    if o.get("probe"):
+        deform = {b.name for b in arm.data.bones if b.use_deform}
+        tot = cov = 0
+        armg = set()
+        for m in meshes:
+            names = [g.name for g in m.vertex_groups]
+            for n in names:
+                ln = n.lower()
+                if any(k in ln for k in ("upper_arm", "forearm", "hand", "shoulder")):
+                    armg.add(n)
+            for v in m.data.vertices:
+                tot += 1
+                s = sum(gr.weight for gr in v.groups
+                        if names[gr.group] in deform and gr.weight > 0)
+                if s > 1e-4:
+                    cov += 1
+        print("PROBE cov=%.4f verts=%d arm_groups=%d deform=%d"
+              % (cov / max(1, tot), tot, len(armg), len(deform)))
+        return 0
+    if o.get("keep"):
+        out = o.get("out")
+        if not out:
+            print("--keep 需要 --out", file=sys.stderr)
+            return 2
+        st = keep_weights(arm, meshes, out)
+        if o.get("json"):
+            import json as _json
+            from pathlib import Path as _P
+            _P(o["json"]).parent.mkdir(parents=True, exist_ok=True)
+            _P(o["json"]).write_text(_json.dumps(st, ensure_ascii=False, indent=2),
+                                     encoding="utf-8")
     if o.get("rebuild"):
         out = o.get("out")
         if not out:

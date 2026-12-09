@@ -385,27 +385,18 @@ def depsgraph_bbox(meshes, dg):
 
 
 def setup_ortho_camera(scene, center, scale, res=900):
-    """建正交相机 + Workbench MATERIAL 渲染设置（渲图脚本样板，R14-F5）。
+    """建正交相机 + 材质 Workbench 渲染设置（渲图脚本样板，R14-F5）。
 
     返回相机对象；位置/朝向由调用方逐视角设（正面轴判据在各脚本，不放这里）。
-    此前 pose_render / hilite_render 等各自手写同款 12 行。
+    2026-12-09：口径改走 `render_common`（ADR §二十.41）——这 12 行曾是它之前的一版
+    「小单源」，与主单源重复；相机/引擎/底色现在只有一处可改。
     """
-    import bpy
+    import render_common as rc
 
-    cam_data = bpy.data.cameras.new("ORTHO")
-    cam_data.type = "ORTHO"
-    cam_data.ortho_scale = scale
-    cam = bpy.data.objects.new("ORTHO", cam_data)
-    scene.collection.objects.link(cam)
-    scene.camera = cam
-    scene.render.engine = "BLENDER_WORKBENCH"
-    scene.display.shading.light = "STUDIO"
-    scene.display.shading.color_type = "MATERIAL"
-    scene.display.shading.show_cavity = False
-    scene.render.film_transparent = False
-    scene.render.resolution_x = res
-    scene.render.resolution_y = res
-    scene.render.image_settings.file_format = "PNG"
+    cam, cd = rc.create_ortho_cam(scene, "ORTHO", reuse=True)
+    cd.type = "ORTHO"
+    cd.ortho_scale = scale
+    rc.setup_mat_workbench(scene, res, res)
     return cam
 
 

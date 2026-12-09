@@ -24,6 +24,8 @@
 自己算成「有入口」**，孤儿候选会假性归零（实测踩过：写成文件名后「未收编」从 105 变 0）。
 存 stem 就碰不到那条正则。
 """
+from pathlib import Path
+
 FROZEN = frozenset(
 [
     "action_probe",
@@ -219,3 +221,23 @@ FROZEN = frozenset(
     "worst_edges",
     "xfer_weights",
 ])
+
+# ── 增量登记旁路（2026-12-09）────────────────────────────────────────────────
+# `run.py tools --register <stem> --freeze --why "..."` 把「已确认无入口但确属一次性/直跑件」
+# 的新脚本写进 `scripts_root_added.txt`（一行一个 stem），这里并进 FROZEN。
+#
+# 为什么用旁路文件而不是改上面那坨字面量：登记是**高频、单人单行**的动作，改 Python 字面量
+# 每次都要动整个 `frozenset(...)` 块，冲突面大且 diff 吵。旁路文件只增不改，登记的审计行
+# 另落 `reports/checks/tools_register_log.jsonl`。
+# 手改字面量仍是主路径（存量 100+ 条就不适合挪到旁路了）。
+def _extra_frozen() -> frozenset:
+    p = Path(__file__).with_name("scripts_root_added.txt")
+    try:
+        lines = p.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return frozenset()
+    return frozenset(ln.strip() for ln in lines
+                     if ln.strip() and not ln.lstrip().startswith("#"))
+
+
+FROZEN = FROZEN | _extra_frozen()

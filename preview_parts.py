@@ -216,7 +216,8 @@ def make_sheet(a, meta):
     json.dump(spec, open(sp_path, "w"), ensure_ascii=False, indent=1)
     out = os.path.join(outdir, "%s_sheet.png" % a.tag)
     try:
-        r = sp.run([py, os.path.join(here, "sheet.py"), "--spec", sp_path, "--out", out],
+        r = sp.run([py, os.path.join(here, "sheet.py"), "--spec", sp_path, "--out", out,
+                    "--caller", "preview_parts"],
                    capture_output=True, text=True, timeout=120)
         print(r.stdout.strip() or r.stderr.strip())
     except Exception as e:

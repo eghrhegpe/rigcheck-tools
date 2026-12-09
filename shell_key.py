@@ -1,0 +1,131 @@
+# -*- coding: utf-8 -*-
+"""shell_key.py — 用本地壳签名匹配 Tripo 回包，不依赖返回顺序。
+
+签名 = 面数 + 质心(x,y,z) + bbox；质心为主键，面数做容差次级过滤。
+默认：质心距 <= 全局 bbox 对角线 2%；面数容差 <=10% 或 <=5 面。
+输出 pairs / merged / split / unmatched，供 W0b 拆壳前 dry-run。
+"""
+from __future__ import annotations
+import argparse, json
+import numpy as np
+
+def load_obj(path):
+    vs, fs = [], []
+    for line in open(path, errors='ignore'):
+        if line.startswith('v '):
+            vs.append([float(x) for x in line.split()[1:4]])
+        elif line.startswith('f '):
+            idx = [int(t.split('/')[0]) - 1 for t in line.split()[1:]]
+            for k in range(1, len(idx) - 1):
+                fs.append([idx[0], idx[k], idx[k + 1]])
+    return np.asarray(vs, float), np.asarray(fs, np.int64)
+
+def shells(V, F):
+    parent = {}
+    def find(a):
+        parent.setdefault(a, a)
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]; a = parent[a]
+        return a
+    def union(a, b):
+        ra, rb = find(a), find(b)
+        if ra != rb: parent[rb] = ra
+    keys = [tuple(np.round(V[i], 4).tolist()) for i in range(len(V))]
+    for t in F:
+        union(keys[int(t[0])], keys[int(t[1])]); union(keys[int(t[1])], keys[int(t[2])])
+    roots = [find(keys[int(t[0])]) for t in F]
+    ids = {r: i for i, r in enumerate({r for r in roots})}
+    sid = np.asarray([ids[r] for r in roots])
+    out = []
+    for s in range(len(ids)):
+        tris = F[sid == s]; pts = V[tris.reshape(-1)]
+        out.append({'shell': s, 'faces': int(len(tris)),
+                    'centroid': pts.mean(0), 'bbox_min': pts.min(0), 'bbox_max': pts.max(0)})
+    return out
+
+def _diag(shells_):
+    mn = np.min([s['bbox_min'] for s in shells_], 0); mx = np.max([s['bbox_max'] for s in shells_], 0)
+    return float(np.linalg.norm(mx - mn))
+
+def match(src, dst, dist_tol=0.02, face_tol=0.10, face_abs=5):
+    diag = _diag(src + dst); tol = diag * dist_tol
+    pairs, used_s, used_d = [], set(), set()
+    order = []
+    for i, a in enumerate(src):
+        for j, b in enumerate(dst):
+            dist = float(np.linalg.norm(a['centroid'] - b['centroid']))
+            if dist > tol: continue
+            diff = abs(a['faces'] - b['faces'])
+            if diff > face_abs and diff / max(a['faces'], b['faces'], 1) > face_tol: continue
+            order.append((dist, -min(a['faces'], b['faces']) / max(a['faces'], b['faces'], 1), i, j, diff))
+    order.sort()
+    for dist, _, i, j, diff in order:
+        if i in used_s or j in used_d: continue
+        used_s.add(i); used_d.add(j)
+        pairs.append({'src': i, 'dst': j, 'dist': round(dist, 4),
+                      'src_faces': src[i]['faces'], 'dst_faces': dst[j]['faces'], 'face_delta': diff})
+    # 一对多：dst 被多个 src 映射 => Tripo 合并；src 命中多个 dst => 拆分
+    merged, split = [], []
+    count_merged = len(dst) < len(src)
+    count_split = len(dst) > len(src)
+    for i in range(len(src)) if count_split else []:
+        near = [j for j, b in enumerate(dst)
+                if np.linalg.norm(src[i]['centroid'] - b['centroid']) <= tol]
+        got = [p['dst'] for p in pairs if p['src'] == i]
+        if len(got) == 1 and len(near) > 1:
+            split.append({'src': i, 'near_dst': near})
+    for j in range(len(dst)) if count_merged else []:
+        near_src = [i for i, a in enumerate(src)
+                    if np.linalg.norm(a['centroid'] - dst[j]['centroid']) <= tol]
+        got = [p['src'] for p in pairs if p['dst'] == j]
+        if len(near_src) > 1 or len(got) > 1:
+            merged.append({'dst': j, 'src': got, 'near_src': near_src})
+            continue
+        # 合并兜底：dst bbox 完整包住 >=2 个 src，且面数之和接近 dst
+        if len(got) <= 1:
+            contained = []
+            for i, a in enumerate(src):
+                lo = np.maximum(a['bbox_min'], dst[j]['bbox_min'])
+                hi = np.minimum(a['bbox_max'], dst[j]['bbox_max'])
+                inter = float(np.prod(np.maximum(0.0, hi - lo)))
+                va = float(np.prod(a['bbox_max'] - a['bbox_min']))
+                if va > 0 and inter / va >= 0.50:
+                    contained.append(i)
+            if len(contained) >= 2:
+                sf = sum(src[i]['faces'] for i in contained)
+                if abs(sf - dst[j]['faces']) / max(dst[j]['faces'], 1) <= 0.15:
+                    merged.append({'dst': j, 'src': got, 'contained_src': contained})
+    unmatched_src = [i for i in range(len(src)) if i not in used_s]
+    unmatched_dst = [j for j in range(len(dst)) if j not in used_d]
+    delta = len(dst) - len(src)
+    return {'pairs': pairs, 'merged': merged, 'split': split,
+            'unmatched_src': unmatched_src, 'unmatched_dst': unmatched_dst,
+            'shell_delta': delta, 'merged_count_estimate': max(0, -delta),
+            'split_count_estimate': max(0, delta),
+            'tol_m': round(tol, 5), 'bbox_diag_m': round(diag, 5)}
+
+def summarize(r, n_src, n_dst):
+    return ({'src_shells': n_src, 'dst_shells': n_dst, 'matched': len(r['pairs']),
+             'merged': len(r['merged']), 'split': len(r['split']),
+             'merged_count_estimate': r['merged_count_estimate'], 'split_count_estimate': r['split_count_estimate'],
+             'unmatched_src': len(r['unmatched_src']), 'unmatched_dst': len(r['unmatched_dst'])},
+            len(r['pairs']) == n_src == n_dst and r['shell_delta'] == 0 and not r['unmatched_src'] and not r['unmatched_dst'])
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument('src'); ap.add_argument('dst')
+    ap.add_argument('--dist-tol', type=float, default=0.02)
+    ap.add_argument('--face-tol', type=float, default=0.10)
+    ap.add_argument('--face-abs', type=int, default=5)
+    ap.add_argument('--json')
+    a = ap.parse_args(argv)
+    V1, F1 = load_obj(a.src); V2, F2 = load_obj(a.dst)
+    s1, s2 = shells(V1, F1), shells(V2, F2)
+    r = match(s1, s2, a.dist_tol, a.face_tol, a.face_abs)
+    sm, ok = summarize(r, len(s1), len(s2)); sm['ok'] = ok; sm.update(r)
+    if a.json: json.dump(sm, open(a.json, 'w'), ensure_ascii=False, indent=2)
+    print(json.dumps(sm, ensure_ascii=False, indent=2))
+    return 0 if ok else 1
+
+if __name__ == '__main__':
+    raise SystemExit(main())

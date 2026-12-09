@@ -94,12 +94,33 @@ def test_ignored_reading_in_reports_is_visible():
     assert during != after, "被 ignore 的读数变化没进指纹"
 
 
+def test_dirty_content_edit_is_visible():
+    """同一批脏文件再改一次内容 → 指纹必须变（2026-12-09 假红的根因）。
+
+    反例现场：`table --write` 之后 `table --check` 仍报 5 块过期、precommit 用旧判词
+    拦提交。原因是旧键只摘 status 文本，脏文件内容再变时 status 一个字都不变。
+    """
+    probe = HERE / "zz_dirtysig_probe.txt"
+    probe.write_text("a\n", encoding="utf-8")
+    try:
+        raw1 = gc._git(HERE, "status", "--porcelain", "-z")
+        sig1 = gc._dirty_sig(HERE, raw1)     # 必须在改内容之前摘，否则 stat 到的是新状态
+        probe.write_text("bb\n", encoding="utf-8")          # 同一路径、仍是未跟踪，status 不变
+        raw2 = gc._git(HERE, "status", "--porcelain", "-z")
+        sig2 = gc._dirty_sig(HERE, raw2)
+        assert raw1 == raw2, "内容改动居然让 status 文本变了（测不到盲区）"
+        assert sig1 != sig2, "脏文件内容改了，_dirty_sig 没变——旧判词会被复用"
+    finally:
+        probe.unlink()
+
+
 def _run() -> int:
     from rigcheck_util import ensure_utf8_stdio   # 本件打印 ✓/×，直跑要自带编码兜底（docs/143）
     ensure_utf8_stdio()
     bad = 0
     for fn in (test_audit_has_no_gap, test_gate_code_change_is_visible_to_every_scope,
-               test_empty_dir_is_visible, test_ignored_reading_in_reports_is_visible):
+               test_empty_dir_is_visible, test_ignored_reading_in_reports_is_visible,
+               test_dirty_content_edit_is_visible):
         try:
             fn()
             print(f"✓ {fn.__name__}")

@@ -35,6 +35,7 @@ G1/G2/G3/G6/G8 FAIL → 退出码 1（上游 `bind_flow` 直接落 FAIL 判词�
 import json
 import math
 import os
+import re
 import sys
 
 try:
@@ -92,6 +93,27 @@ def fail_codes(pairs):
     芦花的 coat 被刚性挂到头骨、G6 打印 `FAIL SKIN+CLOTH`，最终判词却是 `OK`。
     """
     return [g for g, v in pairs if str(v).startswith("FAIL")]
+
+
+def part_weight_verdict(rows, min_verts=200, partial_share=0.3):
+    """件级零权重判词（G2b，2026-12-09 加）。纯函数，单测直接钉。
+
+    rows: [(件名, 零权重顶点数, 顶点数)] → (判词, 全零件, 部分零件)
+
+    为什么单独一道：G2 是**整模**口径（有权重的顶点 / 总顶点），一个整件全零权重
+    会被别的件的好权重平均进 100%——unicorn 的 hair_long_L 7136 顶点一直是 0，
+    整模仍报 100%，直到单壳守卫顺带撞见。方向与 fit_probe 的骨→件 `EMPTY(nw=0)`
+    对称：那边问「这根骨有没有顶点」，这边问「这件有没有骨」。
+    """
+    zero_parts, partial = [], []
+    for name, nz, n in rows:
+        if n <= 0 or nz <= 0:
+            continue
+        if nz >= min_verts and nz == n:
+            zero_parts.append((name, nz, n))
+        elif nz >= max(min_verts, int(partial_share * n)):
+            partial.append((name, nz, n))
+    return ("FAIL" if zero_parts else "OK"), zero_parts, partial
 
 
 def share_verdict(max_share, limit):
@@ -166,12 +188,82 @@ def _eval_pts(objs, dg):
     return out
 
 
+def own_clip_actions(actions, arm_name):
+    """G8 选片：只留「属于这套骨架」的 action（纯函数，单测钉）。
+
+    Blender 5.x 分段动作给每个 action 若干 slot，slot 标识是 `OB<物体名>`。
+    一个 blend 里常躺着别人的动作（koharu 文件里有 3 段 `OBMatsuri_Rig`），
+    拿别人的片子判自己＝假红：通道名一根都对不上 → 全 0 位移 → 被记成
+    「件焊在死骨上」判 FAIL。4.x 的 action 没有 slots，这时只能放行（按骨名匹配兜底）。
+    """
+    out = []
+    for a in actions:
+        slots = list(getattr(a, "slots", []) or [])
+        if not slots:
+            out.append(a)
+            continue
+        if any(getattr(sl, "identifier", "") == "OB" + arm_name for sl in slots):
+            out.append(a)
+    return out
+
+
+def pick_clip_actions(actions, arm_name, picks=None, max_n=2):
+    """默认选片：走路优先 + 一段非 idle，且必须属于这套骨架；显式 picks 原样透传。"""
+    if picks:
+        return [a for a in actions if a.name in picks]
+    own = own_clip_actions(actions, arm_name)
+    return ([a for a in own if "walk" in a.name][:1]
+            + [a for a in own if "walk" not in a.name][:1])[:max_n]
+
+
+def _clip_bone_names(act):
+    """action 里所有 `pose.bones[...]` 通道的骨名（跨 slot 取并，5.x 走 layers→bags）。"""
+    names = set()
+    try:
+        import riglib
+        fcs = list(riglib.iter_fcurves(act))
+    except Exception:
+        fcs = []
+    for fc in fcs:
+        m = re.search(r'pose\.bones\["([^"]+)"\]', fc.data_path)
+        if m:
+            names.add(m.group(1))
+    return names
+
+
+def _clip_action_fits(act, arm, min_share=0.5):
+    """这段动作能不能拿来判这套骨架。
+
+    Blender 5.x 的 slot 名常写着一个**已改名/已删除**的对象（koharu 的
+    `agree_retarget` 写着 `OBKoharu_Sym_Rig`，文件里根本没有这个物体），
+    但通道用的 `DEF-*` 骨名和绑定骨架完全对得上。只认 slot 字符串会把这种
+    真能播的 clip 全判成「没有 action」，所以补一条「骨名重合 ≥min_share」的放行；
+    反过来，别人的 clip（matsuri 的 `thigh_fk.L`）骨名 0 重合，照样挡住。
+    """
+    own = {b.name for b in arm.pose.bones}
+    names = _clip_bone_names(act)
+    if not names:
+        return False, 0
+    hit = len(names & own) / float(len(names))
+    return hit >= min_share, hit
+
+
 def _clip_rows(arm, meshes, act, step=8):
-    """一段 clip 里逐件的 (位移, 主导骨末端弧长)。bpy 侧，判词在 clip_util。"""
+    """一段 clip 里逐件的 (位移, 主导骨末端弧长)。bpy 侧，判词在 clip_util。
+
+    2026-12-09 补一条：slot 挑到了、但 bag 里的骨名**一根都不在这套骨架**上时，
+    以前会照跑——结果是全 0 位移 + 全 0 骨弧长，被 `clip_verdict` 记成
+    「这四件焊死骨」（koharu 就是这么被判 FAIL G8 的）。这种「借来的动作」必须如实跳过。
+    """
     import riglib
     ad, slot = riglib.bind_action(arm, act)
     if getattr(act, "slots", None) and slot is None:
         return None, "没有属于 %s 的 slot" % arm.name
+    if slot is not None:
+        fit, share = _clip_action_fits(act, arm, 0.0)
+        if not fit:
+            return None, "slot %s 里的骨一根都不在 %s（借来的动作）" % (
+                getattr(slot, "identifier", "?"), arm.name)
     f0, f1 = int(act.frame_range[0]), int(act.frame_range[1])
     frames = list(range(f0, max(f1, f0 + 1) + 1, max(1, step)))
     dg = bpy.context.evaluated_depsgraph_get()
@@ -361,6 +453,25 @@ def main(argv=None) -> int:
     print("GATE G2 heat_cov %s 有权重覆盖 %.1f%%（%d/%d）%s"
           % (g2, 100 * cov, good, total,
              "" if not worst else "｜最差 %s %d/%d 顶点" % worst))
+
+    # G2b 件级零权重（2026-12-09 加）：G2 是**整模**口径，一个整件全零权重会被别的件的
+    # 好权重平均进 100%（unicorn 的 hair_long_L 7136 顶点就是这么被漏掉的，还是单壳守卫
+    # 顺带撞见的）。方向与 fit_probe 的骨→件 `EMPTY(nw=0)` 对称：这里是 件→骨。
+    part_rows = []
+    for m in meshes:
+        n = len(m.data.vertices)
+        mask = stuck.get(m.name)
+        part_rows.append((m.name, int(np.count_nonzero(mask)) if mask is not None and n else 0, n))
+    g2b, part_zero, part_partial = part_weight_verdict(
+        part_rows, int(o.get("part-min-verts", 200)))
+    print("GATE G2b part_weights %s%s%s"
+          % (g2b,
+             "" if not part_zero else "｜零权重件 %d：%s"
+             % (len(part_zero), "，".join("%s %d/%d" % r for r in part_zero)),
+             "" if not part_partial else "｜部分零权重 %d：%s"
+             % (len(part_partial), "，".join("%s %d/%d (%d%%)"
+                                            % (r[0], r[1], r[2], 100 * r[1] // max(1, r[2]))
+                                            for r in part_partial))))
 
     # G3 死骨检测：每根探针骨转一个角度，看皮动没动
     # 坑（实测）：rigify 的 DEF-* 挂着 `COPY_TRANSFORMS`（源=骨架自身），直接改
@@ -570,9 +681,13 @@ def main(argv=None) -> int:
         sect_png, sect_mat, mat_cells, mat_rows = "", "", "", []
         print("GATE G6t torso_bend %s｜%d 骨 × %d 角度｜类别 %s｜%s｜阈值 %s 且 尖刺占比≤%.2f%%"
               % (g6t, len(tb), len(degs), "/".join(sorted(tclasses)),
-                 ("%s p99.9 %.2fx / 尖刺 %.2f%%（%s%s %s°）"
-                  % (str(wt.get("class", "")), wt["p999"], 100 * wt.get("spike_rate", 0.0),
-                     "并集·最坏件 " if union else "", wpart, int(wt["x"]))) if wt else "无 %s 件" % "/".join(sorted(tclasses)),
+                 ("%s p99.9 %.2fx / ELS %.3f / 绝对 p99.9 %+.1fmm（max %+.1f）/ 尖刺 %.2f%%（%s%s %s°）｜本格最大边 %s"
+                  % (str(wt.get("class", "")), wt["p999"], wt.get("els", 0.0),
+                     wt.get("abs_p999_mm", 0.0), wt.get("abs_max_mm", 0.0),
+                     100 * wt.get("spike_rate", 0.0),
+                     "并集·最坏件 " if union else "", wpart, int(wt["x"]),
+                     ("%.2fx（p99.9 的 %.1f 倍）" % (wt["ratio"], wt["ratio"] / max(1e-6, wt["p999"])))
+                     if wt.get("ratio") else "-")) if wt else "无 %s 件" % "/".join(sorted(tclasses)),
                  "/".join("%s≤%.2f" % (c, lim_t[c]) for c in sorted(tclasses)),
                  100 * float(o.get("torso-spike-rate", 0.005))))
         # 判红就出图：刀面取热边高度，往下 1 px 都不猜（ADR §二十.16）
@@ -616,7 +731,9 @@ def main(argv=None) -> int:
         L = pu.build_links(R, T, near)
         plan = [("DEF-upper_arm.L", 60.0, 0.0), ("DEF-upper_arm.L", -60.0, 0.0),
                 ("DEF-upper_arm.R", 60.0, 0.0), ("DEF-thigh.L", 45.0, 0.0)]
-        n_hair = sum(1 for o in meshes if ps.klass(o.name) == "hair")
+        # 真头发件按**主导骨**算（ADR §二十.32）：只按名字会把「上衣侧片」当头发，
+        # 也会让「资产没有头发骨」的情况假 OK；没有真头发件时 G7 应 SKIP。
+        n_hair = len(pu.hair_parts(arm, meshes))
         rows7 = pu.cells(arm, meshes, L, T, plan, stuck=stuck) if len(L["A"]) else []
         # G7 口径扩展（opt-in，默认关）：长发件若与臂骨**完全无权重往来**，手臂格里的 hair 变号
         # 是「抬手扫进静态长发」的姿势碰撞，不是权重缺陷（unicorn hair_long_L 臂骨权重 0 条、
@@ -660,8 +777,10 @@ def main(argv=None) -> int:
         if picks:
             acts = [a for a in acts if a.name in picks]
         else:   # 默认只挑两段：走路优先，再挑一段非 idle
-            acts = ([a for a in bpy.data.actions if "walk" in a.name][:1]
-                    or []) + [a for a in bpy.data.actions if "walk" not in a.name][:1]
+            # 且必须**真的属于这套骨架**（有 OB<骨架名> slot）——一个 blend 里常同时存着
+            # 别人的动作（koharu 文件里躺着 3 段 matsuri 的 slot），拿别人的 clip 判自己＝假红。
+            acts = pick_clip_actions(bpy.data.actions, arm.name, None,
+                                     int(o.get("clip-max", 2)))
         rows8, used, reasons = [], [], []
         for act in acts[:int(o.get("clip-max", 2))]:
             rows, why = _clip_rows(arm, meshes, act, int(o.get("clip-step", 8)))
@@ -678,7 +797,12 @@ def main(argv=None) -> int:
             if clip_info.get("dead"):
                 clip_info["worst"] = cu.worst_line(clip_info["dead"][0])
         else:
-            clip_info = {"reason": "；".join(reasons) or "文件里没有可绑到该骨架的 action"}
+            others = [a.name for a in bpy.data.actions][:6]
+            clip_info = {"reason": "；".join(reasons) or (
+                "文件里没有可绑到该骨架的 action"
+                + ("（有 %d 段：%s，slot 都不是 OB%s）"
+                   % (len(bpy.data.actions), ",".join(others), arm.name)
+                   if others else ""))}
         print("GATE G8 clip_motion %s｜clips %s｜%s%s"
               % (g8, ",".join(used) or "-",
                  clip_info.get("reason") or "DEAD %d｜SUSPECT %d｜%s"
@@ -687,12 +811,22 @@ def main(argv=None) -> int:
                  ("｜WILD %d" % len(clip_info["wild"])) if clip_info.get("wild") else ""))
         bpy.context.scene.frame_set(bpy.context.scene.frame_current)
 
-    fail = fail_codes((("G1", g1), ("G2", g2), ("G3", g3), ("G6", g6), ("G7", g7), ("G8", g8)))
+    fail = fail_codes((("G1", g1), ("G2", g2), ("G2b", g2b), ("G3", g3),
+                       ("G6", g6), ("G7", g7), ("G8", g8)))
     warns = [w for w, v in (("G4", g4), ("G5", "WARN" if g5 else "OK")) if v != "OK"]
-    print("GATE verdict %s%s" % ("FAIL " + " ".join(fail) if fail else "OK",
-                                 "" if not warns else "（%s WARN）" % "/".join(warns)))
+    # 权重来源（ADR §二十.29）：artist/source 说明「没被 rebuild 换过」，rebuild 说明
+    # 「这份读数是重建产物的」，判词旁边必须看得见，避免又把重绑读数当资产属性。
+    wsrc = ""
+    try:
+        wsrc = str(arm.get("rigcheck_weights_source") or "")
+    except Exception:
+        wsrc = ""
+    print("GATE verdict %s%s%s" % ("FAIL " + " ".join(fail) if fail else "OK",
+                                   "" if not warns else "（%s WARN）" % "/".join(warns),
+                                   "" if not wsrc else "｜weights_source=%s" % wsrc))
     if o.get("json"):
         doc = {"rev": GATE_REV,
+               "weights_source": wsrc,
                "thresholds": {"max_share": max_share, "min_cov": min_cov,
                               "min_move_mm": min_move, "min_moved_verts": min_verts,
                               "max_owner": max_owner,
@@ -710,6 +844,9 @@ def main(argv=None) -> int:
                       "top": [[k, round(v, 2)] for k, v in top]},
                "g5": {"verdict": "WARN" if g5 else "OK", "height_m": round(height, 4),
                       "bones": [[n, round(r, 3)] for n, r in g5]},
+               "g2b": {"verdict": g2b,
+                       "zero_parts": [{"part": nm, "zero": nz, "verts": n} for nm, nz, n in part_zero],
+                       "partial_parts": [{"part": nm, "zero": nz, "verts": n} for nm, nz, n in part_partial]},
                "g8": {"verdict": g8,
                       "clips": clip_info.get("clips", []),
                       "dead": [{"part": r["part"], "move_mm": round(r["move_mm"], 1),
@@ -733,6 +870,9 @@ def main(argv=None) -> int:
                        "classes": sorted(tclasses),
                        "worst": (None if not worst_t else
                                  {"p999": round(wt["p999"], 3),
+                                  "els": round(wt.get("els", 0.0), 4),
+                                  "abs_p999_mm": round(wt.get("abs_p999_mm", 0.0), 2),
+                                  "abs_max_mm": round(wt.get("abs_max_mm", 0.0), 2),
                                   "class": wt.get("class"),
                                   "spike_rate": round(wt.get("spike_rate", 0.0), 5),
                                   "part": wpart,

@@ -178,6 +178,14 @@ def gate(path, edge_mm=0.0):
                         s = _np.zeros(cnt_n)
                         for k in range(ncomp):
                             s += w64[:, k]
+                        # 多属性组：第二组权重（JOINTS_1/WEIGHTS_1）也计入和，
+                        # 否则 >4 影响的件会被假报 WEIGHT_SUM（实测 final16：871 行 0.844–1.0）。
+                        w1 = at.get("WEIGHTS_1")
+                        if w1 and binc is not None:
+                            fw1 = accessor_np(g, binc, w1)
+                            if fw1 is not None and fw1.size:
+                                n1 = min(cnt_n, fw1.shape[0])
+                                s[:n1] += fw1[:n1].astype(_np.float64).sum(axis=1)
                         fmin, fmax = float(s.min()), float(s.max())
                         wsum_min = fmin if wsum_min is None else min(wsum_min, fmin)
                         wsum_max = fmax if wsum_max is None else max(wsum_max, fmax)
@@ -292,7 +300,9 @@ def gate(path, edge_mm=0.0):
 
     if has_j1:
         add("WARN", "JOINTS_1",
-            "存在 JOINTS_1/WEIGHTS_1（>4 骨影响）；glTF 核心只允许每组 4 骨，Godot 会丢弃第二组")
+            "存在 JOINTS_1/WEIGHTS_1（>4 骨影响）：规范允许（每组 JOINT_n/WEIGHT_n 限 4，可多组），"
+            "但导入/运行支持不一——glTFast/UE Interchange 截断到 4，Godot 丢弃第二组；"
+            "当前交付链路按 4，多组只为探针留档")
     if max_infl > 4:
         add("WARN", "MAX_INFLUENCES", f"单顶点最多 {max_infl} 骨影响（目标 ≤4）")
     # Unity 单个 skinned mesh 的 skin 调色板上限 256（超出会拆分或直接报错）；UE 更高、

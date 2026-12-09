@@ -2540,7 +2540,7 @@ class Handler(SimpleHTTPRequestHandler):
             if os.path.isfile(out) and os.path.getmtime(out) >= max(os.path.getmtime(x) for x in deps):
                 try:
                     _cached = json.loads(_raw_json_bytes(out))
-                    need = any(k not in _cached for k in ("facing", "uv_density"))
+                    need = any(k not in _cached for k in ("facing", "uv_density", "defect_edges"))
                 except Exception:
                     need = True
             if need:
