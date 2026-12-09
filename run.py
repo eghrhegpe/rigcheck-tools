@@ -3779,6 +3779,19 @@ def cmd_guard(a) -> int:
     return guard.main(argv)
 
 
+def cmd_snapshot(a) -> int:
+    """闸门读数快照 + 差集（只读归因：变了哪项、落在谁的域）。"""
+    import gate_snapshot
+    argv = []
+    if getattr(a, "dry_run", False):
+        argv.append("--dry-run")
+    if getattr(a, "show", False):
+        argv.append("--show")
+    if getattr(a, "json_out", None):
+        argv += ["--json", a.json_out]
+    return gate_snapshot.main(argv)
+
+
 def cmd_spec(a) -> int:
     """判据口径唯一出口（docs/795）：常量从脚本 AST 读，文档只引用。"""
     import spec
@@ -5787,6 +5800,15 @@ def main(argv=None) -> int:
     dc.add_argument("--write", action="store_true",
                     help="允许体检写盘：刷新 status.json 与 backup_manifest.sha256（默认只读，不写这两本账）")
     dc.set_defaults(func=cmd_doctor)
+
+    sn = sub.add_parser("snapshot",
+                        help="闸门读数快照 + 差集（只读归因：哪项变了、落在谁的域；不重跑慢闸门）",
+                        parents=[common])
+    sn.add_argument("--dry-run", action="store_true", help="现算并比，不写盘")
+    sn.add_argument("--show", action="store_true", help="只读盘上最新快照，不现算")
+    sn.add_argument("--json-out", default=None,
+                    help="快照落点（默认 reports/checks/snapshot.json）")
+    sn.set_defaults(func=cmd_snapshot)
 
     st = sub.add_parser("selftest", help="跑 _rigcheck/test_*.py（cwd 固定主仓根，一次跑全并汇总）",
                         parents=[common])
