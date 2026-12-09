@@ -1,8 +1,26 @@
 #!/bin/sh
 # 提交期旁路提醒：staged 路径是否都在本会话 .session_paths 里（docs/1126 §十一）。
+# 第二道：新增根级 .py 是否形成「未收编」增量（只罚增量；默认提示，INVENTORY_GATE=1 才拦）。
 # 装法：sh hooks/install.sh（工具仓）或 sh _rigcheck/hooks/install.sh（主仓）
 root=$(git rev-parse --show-toplevel) || exit 0
 tool="$root/_rigcheck/precommit_paths.py"
 [ -f "$tool" ] || tool="$root/precommit_paths.py"     # 在工具仓自己里提交时
 [ -f "$tool" ] || exit 0
-exec python3 "$tool" "$root"
+python3 "$tool" "$root" || exit 1
+
+# ── 未收编增量闸（2026-12-09）──
+# 只为「本次新增的 .py」触发；全库扫描约 5s，不改索引、不写文件。
+inv="$root/_rigcheck/script_inventory.py"
+[ -f "$inv" ] || inv="$root/script_inventory.py"
+[ -f "$inv" ] || exit 0
+git diff --cached --name-only --diff-filter=A | grep -qE '^[^/]+\.py$' || exit 0
+out=$(python3 "$inv" --check-baseline --quiet 2>&1)
+rc=$?
+if [ -n "$out" ]; then
+  echo "$out"
+  if [ "$rc" -eq 2 ] && [ "${INVENTORY_GATE:-0}" = "1" ]; then
+    echo "INVENTORY_GATE: 新增未收编脚本。先登记 rigcheck_tools.TOOLS / docs016，或 SKIP_PRECOMMIT=1 放行。" >&2
+    exit 2
+  fi
+fi
+exit 0

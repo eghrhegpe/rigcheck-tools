@@ -3,7 +3,8 @@
 
     blender -b x.blend -P _rigcheck/shots_compare.py -- \
         --outdir DIR --tag f14_spine --pose "DEF-spine:X:-45" \
-        [--view side|front|both] [--scale 0.55] [--res 960] \
+        [--view side|front|q34|both|"q34,side"] [--dist 0.72] [--res 1100] \
+        [--lens 50] [--elev 10] [--floor 0] [--ortho 1] \
         [--preview "skirt_09:z:0.500:0.612"] [--anim 0] [--gate 9] [--red 18]
 
 为什么要有这个工具（2026-12-09 教训）：以前 `stress_shot` 只「摆骨→拍照」，22mm 的边拉伸
@@ -13,6 +14,10 @@
 
 口径：mm 增量、gate=9mm（bindgate 同），2×gate=18mm 记尖峰。判词由 edge_metrics 出，
 图与数字必须成对（见 edge_metrics.caption），禁止「看图估」。
+
+取景：默认 **50mm 透视 + 10cm 棋盘地面**（V3.1，2026-12-09 用户反馈「看不清楚远近关系」：
+正交图把前后压成一张纸，地面与投影是最省事的深度线索）。`--ortho 1` 回旧口径；
+`--dist` 直接给摄距（腰特写 0.7m 量级），`q34` 为俯 10°/方位 52° 的四分之三视角。
 
 `--preview obj:axis:lo:hi[:cuts]`：对某件在带状区域加环线（subdivide，权重插值）当
 「预期修复」的拓扑代理，产物只用于方向验证，文件名带 expected_，**不进交付台账**。
@@ -32,12 +37,18 @@ def flag(k): return ("--" + k) in argv
 outdir = kv("outdir", "/tmp/shots_compare")
 tag = kv("tag", "cmp")
 poses = [p for p in kv("pose", "").split(";") if p.strip()]
-views = ["side", "front"] if kv("view", "side") == "both" else [kv("view", "side")]
+vraw = kv("view", "side")
+views = ["side", "front"] if vraw == "both" else [v.strip() for v in vraw.split(",") if v.strip()]
 res = int(kv("res", "960"))
 scale = float(kv("scale", "0"))   # 0=按静息包围盒自动取景（三态同框）
 gate = float(kv("gate", "9.0"))
 red = float(kv("red", "18.0"))
 anim = kv("anim", "0") == "1"
+lens = float(kv("lens", "50"))     # 透视焦段：50mm 接近人眼，远近关系比正交好读
+elev = float(kv("elev", "10"))     # 相机俯角（度）：给地面与投影留位置
+dist = float(kv("dist", "0"))      # 0=按包围盒自动推距离
+ortho = kv("ortho", "0") == "1"
+floor_on = kv("floor", "1") == "1"
 mode = kv("mode", "local")   # local=骨局部欧拉（与 deform/bindgate 探针同口径）| world=pose_util 世界轴
 preview = kv("preview", "")
 os.makedirs(outdir, exist_ok=True)
@@ -145,11 +156,33 @@ for nm, loc, energy, size in (("K", (0.9, -1.1, 0.9), 60, 1.2),
     bpy.context.collection.objects.link(lo)
 
 cam_d = bpy.data.cameras.new("CMP")
-cam_d.type = "ORTHO"
-cam_d.ortho_scale = scale
+cam_d.type = "ORTHO" if ortho else "PERSP"
+cam_d.lens = lens
+cam_d.ortho_scale = scale or 1.2
 cam = bpy.data.objects.new("CMP", cam_d)
 bpy.context.collection.objects.link(cam)
 sc.camera = cam
+print("CAM %s lens=%.0fmm elev=%.0f°" % (cam_d.type, lens, elev))
+
+# 地面：棋盘格给出尺度与「脚踩在哪」，正交图最大的毛病就是没有地面参照、前后景压成一张纸
+FLOOR = None
+if floor_on:
+    me = bpy.data.meshes.new("FLOOR")
+    me.from_pydata([(-2.5, -2.5, 0), (2.5, -2.5, 0), (2.5, 2.5, 0), (-2.5, 2.5, 0)], [], [(0, 1, 2, 3)])
+    me.update()
+    FLOOR = bpy.data.objects.new("FLOOR", me)
+    bpy.context.collection.objects.link(FLOOR)
+    mat = bpy.data.materials.new("FLOOR_m")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    bsdf.inputs["Roughness"].default_value = 0.92
+    tex = nt.nodes.new("ShaderNodeTexChecker")   # 10cm 方格 = 尺度尺
+    tex.inputs["Scale"].default_value = 10.0
+    tex.inputs["Color1"].default_value = (0.30, 0.31, 0.34, 1)
+    tex.inputs["Color2"].default_value = (0.24, 0.25, 0.28, 1)
+    nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    me.materials.append(mat)
 
 
 def frame_target(pose_c, hint):
@@ -163,19 +196,31 @@ def frame_target(pose_c, hint):
     return Vector(c)
 
 
-def auto_scale(pose_c):
-    """按静息全部顶点包围盒取正交尺度：三态同框，避免摆姿把身子移出画面。"""
-    xs = [p[0] for cs in pose_c.values() for p in cs]
-    ys = [p[1] for cs in pose_c.values() for p in cs]
-    zs = [p[2] for cs in pose_c.values() for p in cs]
-    dim = max(max(xs) - min(xs), max(ys) - min(ys), max(zs) - min(zs))
-    return max(0.3, dim * 1.32)
+def bbox(pose_c):
+    pts = [p for cs in pose_c.values() for p in cs]
+    lo = [min(p[i] for p in pts) for i in range(3)]
+    hi = [max(p[i] for p in pts) for i in range(3)]
+    return lo, hi
 
 
-def shoot(tag2, target):
+def auto_dist(target):
+    """按包围盒半径推透视距离：保证三态都在框内，且留 15% 余量。"""
+    lo, hi = bbox(rest_c)
+    r = max(max(hi[i] - lo[i] for i in range(3)) * 0.5,
+            (Vector(hi) - Vector(lo)).length * 0.35)
+    fov = 2.0 * math.atan(18.0 / lens)
+    return r / math.tan(fov * 0.5) * 1.12
+
+
+AZI = {"side": 90.0, "front": 0.0, "q34": 52.0}
+
+
+def shoot(tag2, target, d=0.0):
     for v in views:
-        dirv = Vector((1, -0.12, 0.06)) if v == "side" else Vector((0.05, -1, 0.05))
-        cam.location = target + dirv.normalized() * 1.2
+        a = math.radians(AZI.get(v, 90.0))
+        e = math.radians(elev)
+        dirv = Vector((math.sin(a), -math.cos(a), math.tan(e))).normalized()
+        cam.location = target + dirv * (d or (dist or auto_dist(target)))
         cam.rotation_euler = (target - cam.location).to_track_quat("-Z", "Y").to_euler()
         sc.render.filepath = os.path.join(outdir, "%s_%s_%s.png" % (tag, tag2, v))
         bpy.ops.render.render(write_still=True)
@@ -184,12 +229,19 @@ def shoot(tag2, target):
 
 # ---- 1) 静息 ----
 rest_c = snap(False)
-target = frame_target(rest_c, "") if not scale else frame_target(rest_c, preview.split(":")[0] if preview else "")
-target = Vector(em.barycenter([p for cs in rest_c.values() for p in cs]))
-if not scale:
-    cam_d.ortho_scale = auto_scale(rest_c)
-    print("AUTO_SCALE %.3f" % cam_d.ortho_scale)
-shoot("rest", target)
+lo, hi = bbox(rest_c)
+if FLOOR:
+    FLOOR.location.z = lo[2] - 0.003
+zoom = (scale > 0 or dist > 0)
+if zoom:
+    t0 = frame_target(rest_c, (preview.split(":")[0] if preview else "skirt"))
+    target = Vector((0.0, t0.y, t0.z))   # 特写对准身体轴线：取件质心会把画面顶偏
+else:
+    target = Vector(em.barycenter([p for cs in rest_c.values() for p in cs]))
+# 特写时按「腰高」推距离：dist 由 --dist 直接给，--scale 视作相对全身的取景比例
+DIST = dist or ((hi[2] - lo[2]) * 0.9 if zoom else auto_dist(target))
+print("DIST %.2fm target=(%.2f,%.2f,%.2f)" % (DIST, target.x, target.y, target.z))
+shoot("rest", target, DIST)
 
 # ---- 2) 摆姿 ----
 hold = []
