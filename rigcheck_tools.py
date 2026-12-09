@@ -577,6 +577,14 @@ TOOLS["spine_split_probe"] = {"file": "spine_split_probe.py", "runner": "blender
                              "digest": ("SPLIT ", "JSON|"), "entry": None,
                              "purpose": "整链摊派实验：总角均摊到 N 节脊柱后量 glb 形变（回答「要不要整条骨架」）（ADR §二十.50）"}
 
+TOOLS["chain_gate"] = {"file": "chain_gate.py", "runner": "blender_file",
+                       "digest": ("CHAIN ", "JSON|"), "entry": None,
+                       "purpose": "整链摊派口径读数：总角均摊到 6 节脊柱，glb 上出 p999/ELS/abs + 判词（ADR §二十.51）"}
+
+TOOLS["weight_fix_apply"] = {"file": "weight_fix_apply.py", "runner": "blender_file",
+                             "digest": ("WFIX ", "Saved|"), "entry": None,
+                             "purpose": "权重修复落盘：归一化+拉普拉斯平滑（保 top4），写新 blend（ADR §二十.51）"}
+
 TOOLS["stretch_view"] = {"file": "stretch_view.py", "runner": "blender_file",
                           "digest": ("FOCUS", "Saved"),
                           "entry": None,
