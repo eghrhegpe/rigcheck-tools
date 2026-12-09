@@ -6,7 +6,7 @@ export const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&l
   .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 export const fmtMm = v => (typeof v === 'number' ? String(Math.round(v * 100) / 100) : (v ?? '—'));
 export const boneName = b => (typeof b === 'string' ? b : (b && b.bone) || '');
-export const TOGGLE_IDS = ['tMesh', 'tWire', 'tDef', 'tSeam', 'tXray', 'tPosed', 'tAll'];
+export const TOGGLE_IDS = ['tMesh', 'tWire', 'tDef', 'tSeam', 'tXray', 'tPosed', 'tAll', 'tTwoSided'];
 export const D_MODES = ['clay', 'heat', 'comp', 'sus'];
 
 export const when = t => {

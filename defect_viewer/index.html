@@ -224,6 +224,7 @@ window.addEventListener("error", function (ev) {
                 <label><input type="checkbox" id="tPosed" data-testid="vw-layer-posed"> 变形形态</label>
                 <div class="tg-group">高级修饰（罕用）</div>
                 <label><input type="checkbox" id="tXray" data-testid="vw-layer-xray"> X 光</label>
+                <label title="开＝背面按翻转法线打光（薄片背面不再发黑）；关＝露出背面暗块。改的是显示口径，不动几何；暗块判据已改用深度跳变（见 ADR-009 §二十.48）"><input type="checkbox" id="tTwoSided" data-testid="vw-layer-twoside" checked> 双面法线打光</label>
                 <label><input type="checkbox" id="tAll" data-testid="vw-layer-all"> 全部姿态（并集）</label>
               </div></details>
 <!-- 图例跟着着色和叠层重画。 -->

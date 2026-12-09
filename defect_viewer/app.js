@@ -1,5 +1,6 @@
 /* 资产控制台的前端：把 /api 的读数铺成"左栏阶段轴 + 各页视图"，并维护那一个 3D 视口。 */
 import * as THREE from 'three';
+import { injectTwoSidedNormal } from './js/twoside.js';
 import { esc, fmtMm, boneName, TOGGLE_IDS, D_MODES, when, normalizeD, emptyD, deformOver,
   RENDER_ROLE, renderOf, imgTag, statusLabel, stemOf,
   worstPose, ratioOf, deformPeak, overLinePoses, flagsBy, sevHex,
@@ -458,7 +459,7 @@ async function refreshVariantScope({ stage = null } = {}) {
 })();
 
 const STAGE_LAYERS = {
-  variant: { tMesh: 1 },
+  variant: { tMesh: 1, tTwoSided: 1 },
   defect:  { tMesh: 1, tDef: 1, tSeam: 1 },
 };
 function setStageLayers(stage) {
@@ -1513,6 +1514,25 @@ if (noWebGL) {
 
 /* 换读数只重建这一层；渲染器、相机、灯光一直留着。 */
 let matClay = null, matHeat = null;
+/* 双面法线打光（产品显示口径，ADR-009 §二十.48）：DoubleSide 让背面可见，但背面按原法线打光会近似纯黑，
+   薄壳翻面处就成片「暗块」，与真缺陷在视觉上无法区分。这里在片段着色器里按 gl_FrontFacing 翻转法线，
+   等价于两面都当正面照。只改显示，不动几何；「暗块」验收已换深度跳变判据，不吃光照。 */
+let twoSidedLight = true;
+function twoSidedNormals(mat) { mat.userData.twosidedHook = true; return mat; }
+function wireTwoSided(m) {
+  m.onBeforeCompile = twoSidedLight
+    ? sh => { sh.fragmentShader = injectTwoSidedNormal(sh.fragmentShader, true); }
+    : () => {};
+  m.customProgramCacheKey = () => (twoSidedLight ? 'twoside-normal' : 'onepass-normal');
+  m.needsUpdate = true;
+}
+function applyTwoSided(on) {
+  twoSidedLight = !!on;
+  for (const m of [matClay, matHeat]) if (m && m.userData.twosidedHook) wireTwoSided(m);
+  for (const sc of quadScenes) sc.traverse(o => {
+    if (o.material && o.material.userData.twosidedHook) wireTwoSided(o.material);
+  });
+}
 let pos = null, posAttr = null, geo = null, heatAttr = null, compAttr = null, susAttr = null,
     flagsAttr = null, bandAttr = null, uvDensityAttr = null, area3dAttr = null;
 let mesh = null, wire = null, posed = null, posedGeo = null, posedAttr = null, marker = null;
@@ -3011,12 +3031,13 @@ function applyData() {
   selPose = 0; posedSrc = -1;
   _d3dAutoFocused = false;
   if (!matClay) {
-    matClay = new THREE.MeshStandardMaterial({ color: 0x9aa3ad, roughness: .85, metalness: 0, flatShading: true,
+    matClay = twoSidedNormals(new THREE.MeshStandardMaterial({ color: 0x9aa3ad, roughness: .85, metalness: 0, flatShading: true,
       side: THREE.DoubleSide,   // 生成件薄壳大量翻面（v1 载读 92 条绕向冲突边）：单面剔除=翅膀忽隐忽现，误判缺件
-      polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 });
-    matHeat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .85, metalness: 0, flatShading: true,
+      polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 }));
+    matHeat = twoSidedNormals(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .85, metalness: 0, flatShading: true,
       side: THREE.DoubleSide,
-      polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 });
+      polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 }));
+    applyTwoSided($('tTwoSided') ? $('tTwoSided').checked : true);
   }
   if (!D.positions || !D.positions.length) {
     pos = new Float32Array(0); linePosArr = null; posAttr = null; geo = null; heatAttr = null; posedAttr = null;
@@ -3252,6 +3273,7 @@ $('tPosed').onchange = e => {
   }
   renderDefLegend();
 };
+if ($('tTwoSided')) $('tTwoSided').onchange = e => { applyTwoSided(e.target.checked); try { emitState(); } catch (_) {} };
 $('tXray').onchange = e => {
   for (const m of [matClay, matHeat]) {
     if (!m) continue;
@@ -3360,8 +3382,8 @@ function makeQuadScene(js, v) {
   const n = js.n_verts || js.positions.length;
   if (vMode === 'edge' && js.defect_edges) {
     // 与单版「缺陷边」一致：灰模 + 只画缺陷边；四格也走同一判据。
-    sc.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({
-      color: 0x9aa3ad, roughness: .85, metalness: 0, flatShading: true, side: THREE.DoubleSide })));
+    sc.add(new THREE.Mesh(g, twoSidedNormals(new THREE.MeshStandardMaterial({
+      color: 0x9aa3ad, roughness: .85, metalness: 0, flatShading: true, side: THREE.DoubleSide }))));
     const h = g.boundingBox ? (g.boundingBox.getSize(new THREE.Vector3()).y || 1) : 1;
     const rad = h * 0.006;
     if (js.defect_edges.nm?.length) sc.add(makeDefectTube(g, js.defect_edges.nm, 0xe5484d, rad));
@@ -3375,8 +3397,8 @@ function makeQuadScene(js, v) {
     col[i * 3] = cc.r; col[i * 3 + 1] = cc.g; col[i * 3 + 2] = cc.b;
   }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  sc.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({
-    vertexColors: true, roughness: .85, metalness: 0, flatShading: true, side: THREE.DoubleSide })));
+  sc.add(new THREE.Mesh(g, twoSidedNormals(new THREE.MeshStandardMaterial({
+    vertexColors: true, roughness: .85, metalness: 0, flatShading: true, side: THREE.DoubleSide }))));
   return sc;
 }
 function exitQuad() {
