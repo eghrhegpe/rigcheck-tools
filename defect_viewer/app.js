@@ -301,7 +301,12 @@ function applyVariantTabGate(nVariants, genName) {
     note.hidden = !blocked.length;   // 常驻 DOM、按显隐切换：契约静态 testid 与 role=status 都稳定
   }
   _vGateNote = blocked;
-  if (g[vTab] === false) { vTab = 'overview'; setVariantTab('overview'); }
+  if (g[vTab] === false) {
+    // 当前停在 4模同框、但新资产不足 2 版：落到单版 3D，不要直接甩回概览（会丢掉“正在看模型”的上下文）。
+    const fallback = vTab === 'quad' ? '3d' : 'overview';
+    vTab = fallback;
+    setVariantTab(fallback);
+  }
 }
 let _vActiveObj = null;   // 当前 3D 直显的 obj（切概览/数据表再切回时恢复；换资产/换生成源必须清，见 setAsset / bindDimPicker）
 async function openVariant3D(obj, dir) {
@@ -367,6 +372,8 @@ async function openVariant3D(obj, dir) {
 }
 function setVariantTab(tab) {
   if (!V_TAB_BY_KEY[tab]) tab = 'overview';
+  // 4模不可用时优先落单版 3D，别把用户甩回概览；3D 也禁用才退 overview。
+  if (tab === 'quad' && $('quadBtn')?.disabled) tab = '3d';
   if ($(V_TAB_BY_KEY[tab].id)?.disabled) tab = 'overview';   // 门控态不接受禁用 tab（深链已退回，这里是点击兜底）
   vTab = tab;
   const stage = V_TAB_BY_KEY[tab].stage;   // 3D / 4模同框占用借来的 #viewport
@@ -3381,8 +3388,19 @@ async function toggleQuad() {
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
   const pool = (pm?.variants || []).filter(v => v.registered && !v.broken);
   const vs = (gen ? pool.filter(v => v.dir === gen.dir) : pool).slice(0, 4);
-  if (_vGateState.quad === false) return toast('当前生成源不足 2 版，无法 4模同框');
-  if (!vs.length) return toast('没有已登记的白模变体（先跑 variant_scan）');
+  // 门控失败时如果当前还停在「四模同框」，不能把用户干留在空 2×2：
+  // 落到单版 3D（再由 setVariantTab 的门控决定是否能进），并保留 toast 说明原因。
+  const leaveQuadTo3D = () => { if (vTab === 'quad') setVariantTab('3d'); };
+  if (_vGateState.quad === false) {
+    toast('当前生成源不足 2 版，无法 4模同框');
+    leaveQuadTo3D();
+    return;
+  }
+  if (!vs.length) {
+    toast('没有已登记的白模变体（先跑 variant_scan）');
+    leaveQuadTo3D();
+    return;
+  }
   $('quadBtn').disabled = true;
   toast('四版同看：正在取 4 份白模读数…');
   try {
