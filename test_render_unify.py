@@ -49,9 +49,18 @@ check("stretch_view 用 create_ortho_cam（不自建相机）", "create_ortho_ca
 check("stretch_view 用 render_to 出图（不直接 ops.render）", "render_to(" in sv)
 check("stretch_view 不自设 engine/光照", "render.engine" not in sv and "lights.new(" not in sv)
 
+sec = (HERE / "section_compare.py").read_text(encoding="utf-8")
+check("section_compare 已登记为渲染消费者", "section_compare.py" in toollint.RENDER_CONSUMERS)
+check("section_compare 走 setup_section_workbench", "setup_section_workbench" in sec)
+check("section_compare 走 render_to 出图", "render_to(" in sec)
+check("section_compare 不再新建相机", "cameras.new(" not in sec)
+check("section_compare 不再内联 engine/光照", "render.engine" not in sec and "lights.new(" not in sec)
+check("section_compare 两处出图都并入单源（俯切 + 斜拍）",
+      sec.count("render_to(") == 2 and sec.count("setup_section_workbench") == 2)
+
 if FAIL:
     print("FAILED %d" % len(FAIL))
     for n, d in FAIL:
         print("  -", n, d)
     sys.exit(1)
-print("渲染口径单源 %d 项全过" % 15)
+print("渲染口径单源 %d 项全过" % 21)
