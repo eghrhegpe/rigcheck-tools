@@ -52,11 +52,14 @@ ortho = kv("ortho", "0") == "1"
 floor_on = kv("floor", "1") == "1"
 stereo = kv("stereo", "0") == "1"   # 微动视差对：同机位横移 ±sep，出 L/R 供立体/抖动观看
 sep = float(kv("sep", "3.0"))
+mutes = [x.strip() for x in kv("mute", "").split(",") if x.strip()]  # 连链静音：子和孙的 COPY_TRANSFORMS 不静音就继承不到父的弯
+chain_mute = kv("chain-mute", "1") != "0"   # 默认连链：DEF 骨摆姿不静音子孙，子孙的 COPY_TRANSFORMS 会把父的弯吃掉
 mode = kv("mode", "local")   # local=骨局部欧拉（与 deform/bindgate 探针同口径）| world=pose_util 世界轴
 preview = kv("preview", "")
 shade = kv("shade", "texture")            # texture|clay|wire：看形/看边/看穿，别靠贴图猜
 hides = [x.strip() for x in kv("hide", "").split(",") if x.strip()]  # 前缀：隔离件名查归属
 heal = int(kv("heal-smooth", "0"))        # 跨腰权重愈合轮数：0=关，通用修法不认具体件名
+sg = int(kv("skirt-grad", "0"))           # 裙摆按高度渐变：把腰/胸权重沿身高让给裙骨，不认件名
 psmooth = int(kv("preview-smooth", "3"))   # 环线代理的权重平滑轮数：只加环不平滑读数不变
 os.makedirs(outdir, exist_ok=True)
 
@@ -96,6 +99,53 @@ def _wdict(v):
 def _wdist(a, b):
     keys = set(a) | set(b)
     return 0.5 * sum(abs(a.get(k, 0.0) - b.get(k, 0.0)) for k in keys)
+
+if sg > 0:                                 # 通用：髋线→摆底，脊柱权重按高度线性让给裙/腿
+    _arm0 = None
+    for _o0 in meshes:
+        for _m0 in _o0.modifiers:
+            if _m0.type == "ARMATURE" and _m0.object:
+                _arm0 = _m0.object
+    if _arm0:
+        _zhip = (_arm0.matrix_world @ _arm0.data.bones["DEF-spine"].head_local).z
+        _zlow = min((_arm0.matrix_world @ _arm0.data.bones[n].tail_local).z
+                    for n in _arm0.data.bones.keys() if n.startswith("DEF-skirt")) if any(
+                        n.startswith("DEF-skirt") for n in _arm0.data.bones.keys()) else _zhip - 0.3
+        _grad = 0
+        for o in meshes:
+            _me = o.data
+            _gcls = {g.index: _bone_cls(g.name) for g in o.vertex_groups}
+            _kig = o.vertex_groups.get("DEF-skirt") or o.vertex_groups.new(name="DEF-skirt")
+            _seen = {c for c in _gcls.values() if c in ("waist", "chest", "skirt", "leg")}
+            _seen |= {_bone_cls(g.name) for g in o.vertex_groups if _bone_cls(g.name) in ("waist", "chest", "skirt", "leg")}
+            if len(_seen) < 2:
+                continue
+            for v in _me.vertices:
+                _z = (o.matrix_world @ v.co).z
+                if _z >= _zhip:
+                    continue
+                _t = max(0.0, min(1.0, (_z - _zlow) / max(1e-6, (_zhip - _zlow))))
+                _sp, _lo = {}, {}
+                for ge in v.groups:
+                    _c = _gcls.get(ge.group)
+                    if _c in ("waist", "chest"):
+                        _sp[ge.group] = _sp.get(ge.group, 0.0) + ge.weight
+                    elif _c in ("skirt", "leg"):
+                        _lo[ge.group] = _lo.get(ge.group, 0.0) + ge.weight
+                if not _sp:
+                    continue
+                for g in o.vertex_groups:
+                    g.remove([v.index])
+                for gi, w in _sp.items():
+                    o.vertex_groups[gi].add([v.index], w * _t, "REPLACE")
+                _low_sum = sum(_lo.values())
+                if _low_sum > 1e-4:
+                    for gi, w in _lo.items():
+                        o.vertex_groups[gi].add([v.index], w + (1.0 - _t) * (w / _low_sum), "REPLACE")
+                else:
+                    _kig.add([v.index], 1.0 - _t, "REPLACE")
+                _grad += 1
+        print("SKIRT_GRAD %d 顶点：髋 %.3f→摆 %.3f 线性让权" % (_grad, _zhip, _zlow), file=sys.stderr)
 
 if heal > 0:                                # 通用：跨腰件先补环（权重跳变处），再扩散
     import bmesh
@@ -417,6 +467,12 @@ print("DIST %.2fm target=(%.2f,%.2f,%.2f)" % (DIST, target.x, target.y, target.z
 shoot("rest", target, DIST)
 
 # ---- 2) 摆姿 ----
+for mn in mutes:
+    _p = arm.pose.bones.get(mn)
+    if _p:
+        pose_util.mute(_p)
+    else:
+        print("MUTE_MISS %s" % mn, file=sys.stderr)
 hold = []
 for spec in poses:
     parts = spec.split(":")
@@ -427,6 +483,13 @@ for spec in poses:
     if not pb:
         raise SystemExit("骨不存在：%s" % bone)
     if mode == "world":
+        _stack = [pb]
+        if chain_mute:                      # 子孙一起静音，弯才传得下去
+            while _stack:
+                _q = _stack.pop()
+                for _c in _q.children:
+                    pose_util.mute(_c)
+                    _stack.append(_c)
         pose_util.mute(pb)
         hold.append(pb)
         pose_util.set_world(pb, axis, deg)
