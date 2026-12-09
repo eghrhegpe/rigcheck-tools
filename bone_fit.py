@@ -25,6 +25,7 @@ json_out = kv("json", "")
 render_dir = kv("render", "")
 views = [v.strip() for v in kv("views", "side").split(",") if v.strip()]
 res = int(kv("res", "800"))
+flag_long = float(kv("flag-long", "300"))   # 骨长阈值(mm)：超过画红管，正常绿管
 only = kv("only", "DEF-")
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -110,6 +111,12 @@ if render_dir:
     if "Emission Color" in bsdf.inputs:
         bsdf.inputs["Emission Color"].default_value = (0.05, 1.0, 0.25, 1)
         bsdf.inputs["Emission Strength"].default_value = 1.5
+    matR = bpy.data.materials.new("BONE_R"); matR.use_nodes = True
+    bR = matR.node_tree.nodes.get("Principled BSDF")
+    bR.inputs["Base Color"].default_value = (1.0, 0.12, 0.08, 1)
+    if "Emission Color" in bR.inputs:
+        bR.inputs["Emission Color"].default_value = (1.0, 0.12, 0.08, 1)
+        bR.inputs["Emission Strength"].default_value = 1.5
     for o in meshes:
         o.data.materials.clear()
         m2 = bpy.data.materials.new(o.name + "_clay"); m2.use_nodes = True
@@ -131,7 +138,7 @@ if render_dir:
         # 用骨矩阵：骨局部 +Z 对齐 head->tail，位置取 head
         q = (t - h).to_track_quat("Z", "Y")
         ob.matrix_world = arm.matrix_world @ (Matrix := __import__("mathutils").Matrix.Translation(h) @ q.to_matrix().to_4x4())
-        me.materials.append(mat)
+        me.materials.append(matR if L * 1000 > flag_long else mat)
         bpy.context.collection.objects.link(ob)
     sc = bpy.context.scene
     sc.render.engine = "BLENDER_EEVEE"
