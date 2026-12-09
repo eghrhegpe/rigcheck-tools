@@ -32,6 +32,7 @@ schema 对齐（与 defect_export.py 一致，前端零改动即可渲）：
 坐标：按 OBJ 原样输出（与 part_peek 的 bbox/y_band 同系，显示自洽即可）。
 缓存：--out 已存在且比源 obj 新 → 跳过（同 viewer_serve._want 判据）。
 """
+import json
 import os
 import sys
 from collections import defaultdict
@@ -69,6 +70,37 @@ def load_raw_mesh(path):
         _nv, (xs, ys, zs), faces = load_glb_mesh(path)
         return (xs, ys, zs), faces
     return load_raw_obj(path)
+
+
+
+def defect_edges(xs, ys, zs, polys, min_m=0.0005):
+    """焊 0.1mm 后按边分类，返回 (nm, flip) 边端点（0-based 原始顶点号）。
+
+    与 suspect_render.edge_classes 同一口径（≥3 面=非流形；2 面绕向相反=翻转；
+    <0.5mm 短边丢弃，投影/渲染都是噪点）。焊后端点必是代表顶点，原始 positions
+    在代表顶点上的坐标就是焊后坐标，前端可直接按 [a,b] 索引画线。
+    """
+    remap = rigcheck_util.weld_remap(xs, ys, zs)
+    acc = defaultdict(lambda: [0, 0])
+    for poly in polys:
+        w = [remap[v] for v in poly]
+        m = len(w)
+        for k in range(m):
+            a, b = w[k], w[(k + 1) % m]
+            key = (a, b) if a < b else (b, a)
+            acc[key][0] += 1
+            acc[key][1] += 1 if a < b else -1
+    nm, flip = [], []
+    for (a, b), (n, s) in acc.items():
+        ax, ay, az = xs[a - 1], ys[a - 1], zs[a - 1]
+        bx, by, bz = xs[b - 1], ys[b - 1], zs[b - 1]
+        if ((ax - bx) ** 2 + (ay - by) ** 2 + (az - bz) ** 2) ** 0.5 < min_m:
+            continue
+        if n >= 3:
+            nm.append([a - 1, b - 1])
+        elif n == 2 and abs(s) == 2:
+            flip.append([a - 1, b - 1])
+    return nm, flip
 
 
 def _density_from_triplets(triplets, xs, ys, zs, nv):
@@ -258,6 +290,7 @@ def build(path, parts_override=None):
                 seen_edge.add(ek)
                 edges.append([ek[0], ek[1]])
 
+    de_nm, de_flip = defect_edges(xs, ys, zs, polys)
     # suspect 逐顶点：查该顶点所在件（component 下标）→ part_peek 是否标 suspect
     part_sus = [1 if p.get("suspect") else 0 for p in r["parts"]]
     suspect = [part_sus[ci] if 0 <= ci < len(part_sus) else 0 for ci in vertex_comp]
@@ -320,6 +353,8 @@ def build(path, parts_override=None):
         "seam_pairs_total": 0,          # renderStats 对 null 直接 .toLocaleString() 炸（实测）→ 补 0 兜底
         "poses": [], "uvs": uvs, "uv_density": uv_density, "uv_meta": uv_meta, "textures": [],
         "parts": r["parts"],
+        "defect_edges": {"nm": de_nm, "flip": de_flip,
+                         "min_mm": 0.5, "note": "焊0.1mm边级；短边<0.5mm丢弃；与服务端边级图同口径"},
         "facing": facing,                # obj_facing 结论（纯展示：前端显示面朝哪 + 正/背视按钮）
     }
 
@@ -369,7 +404,14 @@ def main(argv=None):
                     parts_cands.append(os.path.join(d_out, f))
     stale_parts = bool(parts_cands and os.path.isfile(out)
                        and os.path.getmtime(max(parts_cands, key=os.path.getmtime)) > os.path.getmtime(out))
-    if os.path.isfile(out) and os.path.getmtime(out) >= os.path.getmtime(path) and not stale_parts:
+    has_edges = True
+    if os.path.isfile(out):
+        try:
+            has_edges = "defect_edges" in json.load(open(out, encoding="utf-8"))
+        except Exception:
+            has_edges = False
+    if (os.path.isfile(out) and os.path.getmtime(out) >= os.path.getmtime(path)
+            and not stale_parts and has_edges):
         print(f"cache hit → {out}（源未变，跳过）")
         return 0
     r = build(path)

@@ -72,7 +72,7 @@ export const C_TAB_BY_KEY = Object.fromEntries(C_TAB_SPECS.map(s => [s.key, s]))
 
 /* 每页的 3D 只认自己的着色模式，不串页。 */
 export const V_STAGE_MODES = {
-  variant: ['clay', 'comp', 'sus', 'flags', 'band'],
+  variant: ['clay', 'edge', 'comp', 'sus', 'flags', 'band'],
   uv:      ['clay', 'uvdensity'],   // 素模看几何 / 密度看 UV；白模判据色不进 UV
 };
 export const vModeAllowed = (stage, mode) =>

@@ -130,8 +130,9 @@ window.addEventListener("error", function (ev) {
             <div id="vDock" class="d3d-dock" data-testid="vw-variant-dock">
               <div class="d3d-pillbox"><div id="vModes" class="dmode d3d-modes" role="radiogroup" aria-label="白模诊断模式">
                 <label><input type="radio" name="vMode" value="clay" data-testid="vw-vmode-clay"><span>素模</span></label>
+                <label><input type="radio" name="vMode" value="edge" data-testid="vw-vmode-edge"><span>缺陷边</span></label>
                 <label><input type="radio" name="vMode" value="comp" data-testid="vw-vmode-comp"><span>连通块</span></label>
-                <label class="on"><input type="radio" name="vMode" value="sus" data-testid="vw-vmode-sus" checked title="按焊 0.1mm 连通块判可疑，不是语义部件"><span>可疑块</span></label>
+                <label><input type="radio" name="vMode" value="sus" data-testid="vw-vmode-sus" title="整件按分级上色，不是缺陷位置"><span>分级总览</span></label>
                 <label><input type="radio" name="vMode" value="flags" data-testid="vw-vmode-flags"><span>判据分色</span></label>
                 <label><input type="radio" name="vMode" value="band" data-testid="vw-vmode-band"><span>高度带</span></label>
               </div></div>

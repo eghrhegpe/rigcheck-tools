@@ -429,10 +429,10 @@ for (const [v, t] of Object.entries(VMIRROR)) {
 }
 
 /* 白模诊断一次只选一种，图例和提示跟着换。 */
-const V_MODE_HOME = { variant: 'sus', uv: 'uvdensity' };
+const V_MODE_HOME = { variant: 'edge', uv: 'uvdensity' };
 const _vModeByStage = { ...V_MODE_HOME };   // 每页记住自己的模式，切页不串色
 const vStage = () => (viewport.borrower() === 'uv' ? 'uv' : 'variant');
-let vMode = 'sus';                       // 白模默认可疑块总览，与旧默认观感一致
+let vMode = 'edge';                      // 白模默认只画缺陷边（与服务端边级图同口径），件级总览在「分级总览」
 let _vPicked = null;                     // 当前点选的连通块下标（射线拾取）
 let _pendingSem = null;                  // 3D 摘要点「语义部件」后待高亮的 { partIdx }（切换 tab 后由 renderPart 消费）
 const V_MODE_LABEL = { clay: '素模', comp: '连通块', sus: '可疑块', flags: '判据分色', band: '高度带', uvdensity: 'UV 密度' };
@@ -652,7 +652,8 @@ function renderVariantLegend() {
   let html = '';
   if (vMode === 'clay') html = '无着色：看整体轮廓与拆件外形。判读请切到下面的诊断模式。';
   else if (vMode === 'comp') html = `每块一色（焊 0.1mm ${partTerm('component')}，≠UV 岛）。<br>${sw('#1D9E75', '一块一色')} 每色 = 一个${partTerm('component')}（拓扑壳，不是${partTerm('semantic')}）`;
-  else if (vMode === 'sus') html = `${sw(SEV_COLOR.ERR, '错误(ERR)')}　${sw(SEV_COLOR.WARN, '警告(WARN)')}　${sw(SEV_COLOR.STRUCT, '结构破损')}　${sw(SEV_COLOR.INFO, '读数(INFO)')}　${sw(SEV_COLOR.OK, '健康')}<br>分级来自 part_peek.severity_of（单一事实源），本页只画不改；闸门只拦 ERR，WARN 需显式采纳。`;
+  else if (vMode === 'edge') html = `${sw('#e5484d', '非流形(≥3 面)')}　${sw('#ff4fd8', '翻转(2 面绕向相反)')}<br>焊 0.1mm 后按边分类，<b>只画缺陷边</b>，短边 &lt;0.5mm 不画（投影即噪点）——与服务端边级图同一口径。大躯干 104 箭头不再整件涂橙；要看件级分级切「分级总览」。`;
+  else if (vMode === 'sus') html = `${sw(SEV_COLOR.ERR, '错误(ERR)')}　${sw(SEV_COLOR.WARN, '警告(WARN)')}　${sw(SEV_COLOR.STRUCT, '结构破损')}　${sw(SEV_COLOR.INFO, '读数(INFO)')}　${sw(SEV_COLOR.OK, '健康')}<br>件级总览：整件按 part_peek.severity_of 上色（单一事实源），不是缺陷位置；定位切「缺陷边」或看服务端边级图。闸门只拦 ERR。`;
   else if (vMode === 'flags') html = [0, ...FLAG_SPEC.map(s => s.code), VOL_NA.code, 6].map(k =>
     sw(FLAG_COLOR[k], FLAG_NAME[k])).join('　') +
     `<br>每个${partTerm('component')}只取一个主色 = 最需处置项（同一${partTerm('component')}多判据时按处置优先级取最高）；洋红 = 未识别，先看同块「标记」列；灰 = 体积判据不适用（开壳${partTerm('component')}，体积符号无定义）。`;
@@ -1448,7 +1449,7 @@ let matClay = null, matHeat = null;
 let pos = null, posAttr = null, geo = null, heatAttr = null, compAttr = null, susAttr = null,
     flagsAttr = null, bandAttr = null, uvDensityAttr = null, area3dAttr = null;
 let mesh = null, wire = null, posed = null, posedGeo = null, posedAttr = null, marker = null;
-let defLines = null, seamLines = null, seamPoints = null, current = [];
+let defLines = null, seamLines = null, seamPoints = null, edgeLines = null, current = [];
 let posedSrc = -1, linePosArr = null, selPose = 0, uvDrawnKey = '';
 
 const gateAsset = () => curAsset || _urlAsset;
@@ -2305,12 +2306,12 @@ function disposeObj(o) {
 }
 
 function dropDataObjects() {
-  for (const o of [mesh, wire, posed, defLines, seamLines, seamPoints]) {
+  for (const o of [mesh, wire, posed, defLines, seamLines, seamPoints, edgeLines]) {
     if (!o) continue;
     scene.remove(o);
     disposeObj(o);
   }
-  mesh = wire = posed = defLines = seamLines = seamPoints = null;
+  mesh = wire = posed = defLines = seamLines = seamPoints = edgeLines = null;
   posedAttr = null;
   susAttr = flagsAttr = bandAttr = null;
 }
@@ -2381,8 +2382,13 @@ function setPosed(i) {
   }
 }
 
+function syncEdgeLines() {
+  if (edgeLines) edgeLines.visible = (vMode === 'edge');
+}
+
 function applySurface() {
   if (!mesh) return;
+  syncEdgeLines();
   if (whiteStageActive() && D.generated_kind === 'area3d' && area3dAttr) {
     geo.setAttribute('color', area3dAttr);
     mesh.material = matHeat;
@@ -3003,6 +3009,30 @@ function applyData() {
   wire = new THREE.LineSegments(wireGeo,
     new THREE.LineBasicMaterial({ color: 0x5a6673, transparent: true, opacity: .5 }));
   scene.add(wire);
+
+  // 缺陷边（2026-12-09）：与服务端 suspect_render 同一口径，只画焊后非流形/翻转边。
+  // 件级分级仍走 susAttr（「分级总览」），这里解决「大躯干一 WARN 涂满上身」的定位问题。
+  edgeLines = null;
+  const de = D.defect_edges;
+  if (de && ((de.nm && de.nm.length) || (de.flip && de.flip.length))) {
+    const segs = [], cols = [];
+    const cNM = new THREE.Color('#e5484d'), cFlip = new THREE.Color('#ff4fd8');
+    const push = (arr, c) => {
+      for (const e of (arr || [])) {
+        segs.push(e[0], e[1]);
+        cols.push(c.r, c.g, c.b, c.r, c.g, c.b);
+      }
+    };
+    push(de.nm, cNM); push(de.flip, cFlip);
+    const eg = new THREE.BufferGeometry();
+    eg.setAttribute('position', posAttr);
+    eg.setIndex(segs);
+    eg.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+    edgeLines = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({
+      vertexColors: true, transparent: true, opacity: .95, depthTest: false }));
+    edgeLines.renderOrder = 3;   // 压在面上，别被白模壳挡住
+    scene.add(edgeLines);
+  }
 
   posedGeo = new THREE.BufferGeometry();
   posedAttr = new THREE.BufferAttribute(new Float32Array(pos), 3);   // 专用缓冲，选姿态就地覆写用（R14）

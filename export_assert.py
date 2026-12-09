@@ -89,8 +89,14 @@ if arm.animation_data:
     arm.animation_data.action = None
     for t in arm.animation_data.nla_tracks: t.mute = True
 import mathutils
-TRANS = [("DEF-spine.003", ("arm_L_02", "head_01"), 0.02),
-         ("DEF-hips", ("foot_L_01", "arm_L_02"), 0.02)]
+# 两种判据：move=必须跟着动（≥0.02H）；still=必须不动（≤0.01H，抓「转脊柱把腿带走」这类串扰）
+TRANS = [("DEF-spine.001", "move", ("arm_L_02", "head_01"), 0.02),
+         ("DEF-spine.003", "move", ("arm_L_02", "head_01"), 0.02),
+         ("DEF-spine.006", "move", ("arm_L_02",), 0.02),
+         ("DEF-hips", "move", ("foot_L_01", "arm_L_02", "hair_long_R_01"), 0.02),
+         ("DEF-thigh.L", "move", ("foot_L_01",), 0.02),
+         ("DEF-spine.003", "still", ("foot_L_01", "skirt_01"), 0.01),
+         ("DEF-thigh.L", "still", ("head_01", "arm_L_02"), 0.01)]
 dg = bpy.context.evaluated_depsgraph_get()
 def centroid(name):
     e = bpy.context.evaluated_depsgraph_get(); e.update()
@@ -103,7 +109,7 @@ def reset_pose():
         pb.rotation_mode = "XYZ"; pb.rotation_euler = (0, 0, 0)
         pb.location = (0, 0, 0); pb.scale = (1, 1, 1)
 tr_bad = []
-for drv, tgts, ratio in TRANS:
+for drv, kind, tgts, ratio in TRANS:
     if drv not in arm.pose.bones:
         print("A6 transfer｜缺骨 %s，跳过" % drv); continue
     reset_pose(); dg.update()
@@ -114,11 +120,15 @@ for drv, tgts, ratio in TRANS:
     moved = {n: (centroid(n) - rest[n]).length for n in tgts}
     need = ratio * H
     txt = " ".join("%s=%.0f" % (n, moved[n] * 1000) for n in tgts)
-    print("A6 transfer｜%s Z30° → %s（阈 %.0fmm）" % (drv, txt, need * 1000))
+    print("A6 transfer｜%s %s｜%s Z30° → %s（阈 %s %.0fmm）"
+          % (drv, kind, drv, txt, "≥" if kind == "move" else "≤", need * 1000))
     for n in tgts:
-        if moved[n] < need: tr_bad.append("%s→%s %.0fmm" % (drv, n, moved[n] * 1000))
+        if kind == "move" and moved[n] < need:
+            tr_bad.append("%s→%s %.0fmm（应 ≥%.0f）" % (drv, n, moved[n] * 1000, need * 1000))
+        if kind == "still" and moved[n] > need:
+            tr_bad.append("%s→%s %.0fmm（应 ≤%.0f）" % (drv, n, moved[n] * 1000, need * 1000))
     reset_pose()
-if tr_bad: bad.append("A6 传导丢失（%s）" % ", ".join(tr_bad))
+if tr_bad: bad.append("A6 传导异常（%s）" % "; ".join(tr_bad))
 
 waived = [b for b in bad if any(b.split()[0] == w for w in WAIVER)]
 hard = [b for b in bad if b not in waived]
