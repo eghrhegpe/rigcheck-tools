@@ -234,6 +234,18 @@ def stretch_cmap(t):
     return np.stack([r, g, b, np.ones_like(r)], axis=-1)
 
 
+def setup_mat_workbench(scene, size_x=800, size_y=800):
+    """材质/顶点色 Workbench 口径（消费者：riglib.setup_ortho_camera → limb_probe 等）。
+
+    MATERIAL 色模式 + 无腔体 + **透明底**：limb_probe 那批老图实测 alpha=0、RGB 底 0/0/0
+    （贴在白底查看器上就是白底灰模）。透明是**既有观感**，不是靠 headless 默认的运气——
+    显式写 `film_transparent=True` + 黑 VIEWPORT 底，产物逐像素与老图对齐。
+    """
+    setup_gray_workbench(scene, size_x, size_y, color_type="MATERIAL",
+                         background=(0.0, 0.0, 0.0), cavity=False, aa=None)
+    scene.render.film_transparent = True
+
+
 def setup_section_workbench(scene, size_x=560, size_y=560):
     """切面（横切俯拍）口径：OBJECT 色模式 + 浅灰底 0.97 + 无腔体 + 默认 AA。
 

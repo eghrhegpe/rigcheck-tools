@@ -1316,7 +1316,8 @@ def check_unbound_names(here: Path):
 
 
 # 渲染口径三消费者（2026-12-03 收口：口径单源 render_common.py，`1007`）
-RENDER_CONSUMERS = ("view_compare.py", "mesh_render.py", "shot_turnaround.py", "section_compare.py", "stretch_view.py")
+RENDER_CONSUMERS = ("view_compare.py", "mesh_render.py", "shot_turnaround.py", "section_compare.py",
+                     "stretch_view.py", "riglib.py")
 # 不许在消费者脚本里内联再抄的光照/相机赋值（值域=render_common 的两套 setup + create_ortho_cam）
 RENDER_INLINE_PATTERNS = [
     re.compile(r"\.render\.engine\s*="),

@@ -58,9 +58,18 @@ check("section_compare 不再内联 engine/光照", "render.engine" not in sec a
 check("section_compare 两处出图都并入单源（俯切 + 斜拍）",
       sec.count("render_to(") == 2 and sec.count("setup_section_workbench") == 2)
 
+rig = (HERE / "riglib.py").read_text(encoding="utf-8")
+check("riglib 已登记为渲染消费者", "riglib.py" in toollint.RENDER_CONSUMERS)
+check("riglib 走 create_ortho_cam（不再 cameras.new）",
+      "create_ortho_cam" in rig and "cameras.new(" not in rig)
+check("riglib 走 setup_mat_workbench", "setup_mat_workbench" in rig)
+check("riglib 不再内联 engine/光照", "render.engine" not in rig and "lights.new(" not in rig)
+check("MATERIAL 口径显式透明底（修过的回归，别退回去）",
+      'film_transparent = True' in (HERE / "render_common.py").read_text(encoding="utf-8"))
+
 if FAIL:
     print("FAILED %d" % len(FAIL))
     for n, d in FAIL:
         print("  -", n, d)
     sys.exit(1)
-print("渲染口径单源 %d 项全过" % 21)
+print("渲染口径单源 %d 项全过" % 26)
