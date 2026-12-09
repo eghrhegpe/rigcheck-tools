@@ -29,6 +29,10 @@ toollint 规则 6 会校验三方一致：文件在盘上存在 / entry 是真�
 from __future__ import annotations
 
 TOOLS = {
+    "finger_count": {
+        "file": "finger_count.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "数手指：手部测地极大+指管去重，判多指/连蹼（白模阶段最容易漏的一类）",
+    },
     "eye_island_probe": {
         "file": "eye_island_probe.py", "runner": "py", "digest": None, "entry": "eyeprobe",
         "purpose": "眼部 UV 岛准入探针：眼睛是独立件/独立岛，还是画在脸贴图的像素（docs/778）",

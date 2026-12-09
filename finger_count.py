@@ -1,0 +1,152 @@
+# -*- coding: utf-8 -*-
+"""finger_count.py — 数手指：手部测地极大 + 指管去重，判「多指 / 连蹼」
+
+    blender -b asset.blend -P finger_count.py -- [--side L|R|both] [--part arm_L] \
+        [--bone DEF-hand.L] [--merge 0.018] [--expect 5] [--json r.json]
+
+为什么要有（2026-12-10）：白模阶段最容易漏的一类缺陷——AI 生成的手**指缝不通到底**
+（同一张面从掌连到指尖，只在最后 1cm 裂开），灰模+低模下肉眼很难数清，等到贴图/特写
+才发现多出一根。koharu 实测：拇指之外还有 6 个指管凸起，正常应 4 个。
+
+做法（只用网格自身，不依赖视角）：
+  1. 手部 = `DEF-hand.<side>` 权重 >0.2 的顶点（不按 x 阈值切，半身像/短臂也稳）。
+  2. 从手骨 head 起做**测地 Dijkstra**（沿边累加长度），得到每点到腕的距离。
+  3. 手部顶点里的**测地局部极大**（2 环最大 + 突出度 >4mm）就是指尖候选：
+     一根手指的指尖无论从哪个视角看都满足，且不受相机影响。
+  4. 候选按 `--merge` 半径去重（同一指管的双凸起会并掉），剩下的就是指管数。
+  5. 超 `--expect` 判 WARN 并把每个指尖坐标打出来，供渲染标记复核。
+
+口径边界：只数「指尖凸起」，不判长短、不判关节位置；蹼连得极深时会把两根并成一根（少报
+不会多报），所以要配一张标点渲染看一眼。
+"""
+import sys
+import json
+
+import numpy as np
+
+HERE = __import__("os").path.dirname(__import__("os").path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+try:
+    import bpy
+except ModuleNotFoundError:      # pragma: no cover
+    bpy = None
+
+
+def dedupe_tips(points, dists, merge=0.018):
+    """指尖候选去重（纯函数）：按测地距离从远到近，离已保留点 < merge 的并掉。"""
+    kept = []
+    for i in np.argsort(-np.asarray(dists)):
+        p = np.asarray(points)[i]
+        near = any(np.linalg.norm(p - np.asarray(points)[k]) < merge for k, _ in kept)
+        if not near:
+            kept.append((int(i), float(dists[i])))
+    return kept
+
+
+def finger_verdict(n_digits, expect=5):
+    """判词（纯函数）：少指/多指/正常。"""
+    if n_digits < expect:
+        return "WARN 少指 %d<%d" % (n_digits, expect)
+    if n_digits > expect:
+        return "WARN 多指 %d>%d" % (n_digits, expect)
+    return "OK %d" % n_digits
+
+
+def count_side(side, part=None, bone=None, merge=0.018, expect=5):
+    part = part or ("arm_" + side)
+    bone = bone or ("DEF-hand." + side)
+    arm = next(o for o in bpy.data.objects if o.type == "ARMATURE" and bone in o.data.bones)
+    m = bpy.data.objects[part]
+    # 手部顶点 = 手骨 + 任何指骨（Rigify 的 DEF-f_index.01.L 一类）：
+    # 只按 hand 权重圈，正确绑定的手会把手指全漏掉（茉子实测只剩 1 个凸起）。
+    import re
+    pat = re.compile(r"(hand|finger|thumb|f_index|f_middle|f_ring|f_pinky)", re.I)
+    groups = {g.index: g.name for g in m.vertex_groups if pat.search(g.name)}
+    V = np.array([v.co[:] for v in m.data.vertices])
+    W = np.zeros(len(V))
+    for v in m.data.vertices:
+        for g in v.groups:
+            if g.group in groups:
+                W[v.index] += g.weight
+    E = np.array([[e.vertices[0], e.vertices[1]] for e in m.data.edges])
+    L = np.linalg.norm(V[E[:, 0]] - V[E[:, 1]], axis=1)
+    adj = {}
+    for (a, b), l in zip(E, L):
+        adj.setdefault(int(a), []).append((int(b), float(l)))
+        adj.setdefault(int(b), []).append((int(a), float(l)))
+    head = np.array(arm.data.bones[bone].head_local[:])
+    src = list(np.where(np.linalg.norm(V - head, axis=1) < 0.006)[0])
+    d = np.full(len(V), 1e9)
+    import heapq
+    h = []
+    for s in src:
+        d[s] = 0.0
+        h.append((0.0, int(s)))
+    heapq.heapify(h)
+    while h:
+        du, u = heapq.heappop(h)
+        if du > d[u] + 1e-12:
+            continue
+        for w, l in adj.get(u, ()):
+            nd = du + l
+            if nd < d[w] - 1e-12:
+                d[w] = nd
+                heapq.heappush(h, (nd, w))
+    hand = [i for i in range(len(V)) if W[i] > 0.2 and d[i] < 1e8]
+    dmax = max([d[i] for i in hand] + [1e-9])
+    tips, dd = [], []
+    for g in hand:
+        nb = {x[0] for x in adj.get(g, ())}
+        for j in list(nb):
+            nb |= {x[0] for x in adj.get(j, ())}
+        if d[g] < max([d[x] for x in nb] + [d[g]]) - 1e-9:
+            continue
+        nb3 = set(nb)
+        for j in list(nb):
+            nb3 |= {x[0] for x in adj.get(j, ())}
+        prom = d[g] - min([d[x] for x in nb3] + [d[g]])
+        if prom > 0.004 and d[g] > 0.35 * dmax:   # 腕环侧也有浅凸起，按测地深度滤掉
+            tips.append(g)
+            dd.append(d[g])
+    kept = dedupe_tips([V[i] for i in tips], dd, merge)
+    digits = [(float(dd[k]), [round(float(x), 3) for x in V[tips[k]]]) for k, _ in kept]
+    digits.sort(key=lambda t: -t[0])
+    return {"side": side, "part": part, "bone": bone, "hand_verts": len(hand),
+            "geo_max_mm": round(float(max(d[i] for i in hand)) * 1000.0, 1),
+            "tip_candidates": len(tips), "digits": len(digits),
+            "points": digits, "verdict": finger_verdict(len(digits), expect)}
+
+
+def main(argv=None):
+    from rigcheck_util import ensure_utf8_stdio, parse_kv_argv
+    ensure_utf8_stdio()
+    o = parse_kv_argv(argv)
+    sides = ["L", "R"] if str(o.get("side", "both")).lower() in ("both", "lr") else [str(o.get("side")).upper()[:1]]
+    merge = float(o.get("merge", 0.018))
+    expect = int(o.get("expect", 5))
+    out = []
+    for s in sides:
+        try:
+            r = count_side(s, o.get("part") if s == "L" else o.get("part-r"),
+                           o.get("bone") if s == "L" else o.get("bone-r"), merge, expect)
+        except Exception as e:                       # 半身像/无手件：记 SKIP 不判死
+            print("FINGER %s SKIP %s" % (s, e))
+            continue
+        out.append(r)
+        print("FINGER %s %s｜手部顶点 %d｜测地最远 %.1fmm｜候选 %d｜**指管 %d**"
+              % (s, r["verdict"], r["hand_verts"], r["geo_max_mm"], r["tip_candidates"], r["digits"]))
+        for dist, p in r["points"]:
+            print("  TIP geo=%.1fmm at %s" % (dist * 1000.0, tuple(p)))
+    jp = o.get("json")
+    if jp:
+        with open(jp, "w", encoding="utf-8") as f:
+            json.dump(out, f, ensure_ascii=False, indent=1)
+        print("FINGER json -> %s" % jp)
+    bad = [r for r in out if r["verdict"].startswith("WARN")]
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
