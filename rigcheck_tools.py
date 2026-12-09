@@ -597,6 +597,10 @@ TOOLS["weight_format_check"] = {"file": "weight_format_check.py", "runner": "ble
                                  "digest": ("WFC ", "JSON|"), "entry": None,
                                  "purpose": "权重格式化体检：≤4 影响 / Σ=1 / 无 0 权 / 已绑 / 组名对骨（blend 与 glb 双尺）（ADR §二十.56）"}
 
+TOOLS["skeleton_chain_check"] = {"file": "skeleton_chain_check.py", "runner": "blender_file",
+                                  "digest": ("SKCHK", "JSON|"), "entry": None,
+                                  "purpose": "骨架摊派体检：带权重的骨必须挂在带权重骨下，否则引擎转脊柱时臂腿胸冻结（ADR §二十.65）"}
+
 TOOLS["weight_fix_apply"] = {"file": "weight_fix_apply.py", "runner": "blender_file",
                              "digest": ("WFIX ", "Saved|"), "entry": None,
                              "purpose": "权重修复落盘：归一化+拉普拉斯平滑（保 top4），写新 blend（ADR §二十.51）"}
