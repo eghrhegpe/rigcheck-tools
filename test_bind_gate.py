@@ -283,5 +283,11 @@ check("G10 6/6 fail 模式判 FAIL", bg.finger_gate_verdict(_i(6, 6), 5, "fail")
 check("G10 少指也报", bg.finger_gate_verdict(_i(4, 5)).startswith("WARN"))
 check("G10 off 记 SKIP", bg.finger_gate_verdict(_i(6, 6), 5, "off") == "SKIP")
 check("G10 无手件 SKIP", bg.finger_gate_verdict([]) == "SKIP")
+_w = lambda l, r, wl, wr: [{"side": "L", "digits": l, "web": {"max_ratio": wl}},
+                          {"side": "R", "digits": r, "web": {"max_ratio": wr}}]
+check("G10 5/5 但蹼 0.71 → OK（未过 0.85）", bg.finger_gate_verdict(_w(5, 5, 0.38, 0.71)) == "OK 5")
+check("G10 5/5 但蹼 0.92 → WARN 连蹼", "连蹼" in bg.finger_gate_verdict(_w(5, 5, 0.38, 0.92)))
+check("G10 蹼阈值可调 0.6", "连蹼" in bg.finger_gate_verdict(_w(5, 5, 0.38, 0.71), 5, "warn", 0.6))
+check("G10 fail 模式连蹼也 FAIL", bg.finger_gate_verdict(_w(5, 5, 0.38, 0.92), 5, "fail").startswith("FAIL"))
 
 print("OK %d 项（G1/G2/G2b/G3/G4/G6abs/G9 边界 + 位移读数 + T1 烟测同件指纹）" % OK)

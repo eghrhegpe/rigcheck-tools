@@ -60,6 +60,58 @@ def finger_verdict(n_digits, expect=5):
     return "OK %d" % n_digits
 
 
+def tip_pair_web(V, adj, hand, tips, merge_pairs=0.045, web_max=0.85):
+    """相邻指尖的「蹼粘连度」：欧氏距离 / 表面距离（纯函数）。
+
+    正常手：相邻指尖欧氏 ~15mm、绕过指缝的表面距离 ~30mm → ratio ≈ 0.5；
+    蹼连到底：表面距离≈直线距离 → ratio 趋 1。取每对里最近的几对（欧氏 < merge_pairs），
+    报最大值。`tips` 是顶点索引列表。
+    """
+    import heapq
+    hand = set(int(i) for i in hand)
+    n = len(V)
+    D = {}
+    for t in tips:
+        d = {int(t): 0.0}
+        h = [(0.0, int(t))]
+        while h:
+            du, u = heapq.heappop(h)
+            if du > d.get(u, 1e9) + 1e-12:
+                continue
+            for w, l in adj.get(u, ()):
+                if w not in hand:
+                    continue
+                nd = du + l
+                if nd < d.get(w, 1e9) - 1e-12:
+                    d[w] = nd
+                    heapq.heappush(h, (nd, w))
+        D[int(t)] = d
+    pairs = []
+    for a in range(len(tips)):
+        for b in range(a + 1, len(tips)):
+            i, j = int(tips[a]), int(tips[b])
+            eu = float(np.linalg.norm(V[i] - V[j]))
+            if eu > merge_pairs:
+                continue
+            ge = D[i].get(j, 1e9)
+            if ge >= 1e8:
+                continue
+            pairs.append({"i": i, "j": j, "euclid_mm": round(eu * 1000.0, 1),
+                          "geo_mm": round(ge * 1000.0, 1),
+                          "ratio": round(eu / max(ge, 1e-9), 3)})
+    pairs.sort(key=lambda p: -p["ratio"])
+    return {"pairs": pairs, "max_ratio": pairs[0]["ratio"] if pairs else 0.0,
+            "verdict": web_verdict(pairs[0]["ratio"] if pairs else 0.0, web_max)}
+
+
+def web_verdict(max_ratio, web_max=0.85):
+    """连蹼判词（纯函数）：表面距离和直线距离差不多，就说明指缝没通到底。"""
+    if max_ratio <= 0:
+        return "SKIP"
+    return ("WARN 连蹼 %.2f>%.2f" % (max_ratio, web_max)) if max_ratio > web_max \
+        else "OK %.2f" % max_ratio
+
+
 def count_side(side, part=None, bone=None, merge=0.018, expect=5):
     part = part or ("arm_" + side)
     bone = bone or ("DEF-hand." + side)
@@ -143,7 +195,10 @@ def count_side(side, part=None, bone=None, merge=0.018, expect=5):
     kept = dedupe_tips([V[i] for i in tips], dd, merge)
     digits = [(float(dd[k]), [round(float(x), 3) for x in V[tips[k]]]) for k, _ in kept]
     digits.sort(key=lambda t: -t[0])
+    tip_ids = [tips[k] for k, _ in kept]
+    web = tip_pair_web(V, adj, hand, tip_ids)
     return {"side": side, "part": part, "bone": bone, "hand_verts": len(hand),
+            "web": web,
             "geo_max_mm": round(float(max(d[i] for i in hand)) * 1000.0, 1),
             "tip_candidates": len(tips), "digits": len(digits),
             "points": digits, "verdict": finger_verdict(len(digits), expect)}
@@ -165,8 +220,9 @@ def main(argv=None):
             print("FINGER %s SKIP %s" % (s, e))
             continue
         out.append(r)
-        print("FINGER %s %s｜手部顶点 %d｜测地最远 %.1fmm｜候选 %d｜**指管 %d**"
-              % (s, r["verdict"], r["hand_verts"], r["geo_max_mm"], r["tip_candidates"], r["digits"]))
+        print("FINGER %s %s｜手部顶点 %d｜测地最远 %.1fmm｜候选 %d｜**指管 %d**｜蹼 %s"
+              % (s, r["verdict"], r["hand_verts"], r["geo_max_mm"], r["tip_candidates"],
+                 r["digits"], r["web"]["verdict"]))
         for dist, p in r["points"]:
             print("  TIP geo=%.1fmm at %s" % (dist * 1000.0, tuple(p)))
     jp = o.get("json")

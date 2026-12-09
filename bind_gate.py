@@ -171,7 +171,7 @@ def chain_verdict(n_bad, mode="warn"):
     return "FAIL" if mode == "fail" else "WARN"
 
 
-def finger_gate_verdict(rows, expect=5, mode="warn"):
+def finger_gate_verdict(rows, expect=5, mode="warn", web_max=0.85):
     """G10 判词（纯函数）：每侧指管数 vs 期望；无手件 SKIP；异常见 WARN/FAIL。
 
     rows: [{"side": "L", "digits": 6}, ...]。默认 warn 与 G9 同口径——存量件别被翻判词，
@@ -181,10 +181,21 @@ def finger_gate_verdict(rows, expect=5, mode="warn"):
     if mode == "off" or not rows:
         return "SKIP"
     bad = [r for r in rows if int(r.get("digits", 0)) != int(expect)]
-    if not bad:
+    # 连蹼单列一条：指管数可以对（5 根都在），但指缝没通到底——koharu R 侧就是这样
+    # （5 处指管、最近一对指尖 29mm 只绕出 40.6mm 表面距离，蹼比 0.71）。
+    web_bad = [r for r in rows
+               if float((r.get("web") or {}).get("max_ratio", 0.0)) > float(web_max)]
+    if not bad and not web_bad:
         return "OK %d" % int(expect)
-    desc = "，".join("%s=%d" % (r.get("side"), int(r.get("digits", 0))) for r in bad)
-    return ("FAIL" if mode == "fail" else "WARN") + " 指管 %s（期望 %d）" % (desc, int(expect))
+    bits = []
+    if bad:
+        bits.append("指管 " + "，".join("%s=%d" % (r.get("side"), int(r.get("digits", 0)))
+                                       for r in bad) + "（期望 %d）" % int(expect))
+    if web_bad:
+        bits.append("连蹼 " + "，".join("%s=%.2f>%.2f" % (r.get("side"),
+                                                          float((r.get("web") or {}).get("max_ratio", 0.0)),
+                                                          float(web_max)) for r in web_bad))
+    return ("FAIL" if mode == "fail" else "WARN") + " " + "；".join(bits)
 
 
 def part_weight_verdict(rows, min_verts=200, partial_share=0.3):
@@ -659,8 +670,9 @@ def main(argv=None) -> int:
 
     print("GATE G10 finger_count %s｜%s%s"
           % (g10,
-             "，".join("%s %d 指（手部 %d 顶点、候选凸起 %d）"
-                       % (r["side"], r["digits"], r["hand_verts"], r["tip_candidates"])
+             "，".join("%s %d 指（%d 顶点、候选 %d、蹼 %.2f）"
+                       % (r["side"], r["digits"], r["hand_verts"], r["tip_candidates"],
+                          (r.get("web") or {}).get("max_ratio", 0.0))
                        for r in finger_rows) or "无手件",
              "｜blend 拓扑口径（引擎复导会按 UV/法线拆点，指管不可数）"))
     # G2b 件级零权重（2026-12-09 加）：G2 是**整模**口径，一个整件全零权重会被别的件的
@@ -1100,6 +1112,7 @@ def main(argv=None) -> int:
                        "sides": [{"side": r["side"], "digits": r["digits"],
                                   "hand_verts": r["hand_verts"],
                                   "tips": r["tip_candidates"],
+                                  "web": r.get("web"),
                                   "points": [p for _, p in r["points"]]} for r in finger_rows]},
                "g9": {"verdict": g9, "mode": chain_mode,
                       "weighted": len(weighted),
