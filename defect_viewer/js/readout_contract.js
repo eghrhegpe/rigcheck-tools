@@ -24,4 +24,4 @@ export const FLAG_SPEC = [
 export const UV_CODES = ["BLUR_MAJOR", "BLUR_MINOR", "DRAWCALL_BAD", "DRAWCALL_WARN", "NON_POT", "NO_TEX", "NO_UV", "OK", "PASS", "SAMPLE_FORBIDDEN", "SAMPLE_OK"];
 export const TEX_CODES = ["DRAWCALL_BAD", "DRAWCALL_WARN", "EXTERNAL_IMG", "NON_POT", "NO_IMAGE", "OK", "PBR_INCOMPLETE"];
 export const UV_REV = "2026-12-01b";
-export const TEX_REV = "2026-12-01a";
+export const TEX_REV = "2026-12-09a";
