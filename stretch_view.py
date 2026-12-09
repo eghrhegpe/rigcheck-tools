@@ -15,11 +15,15 @@ import bpy
 import os
 import sys
 import numpy as np
-from mathutils import Vector
+from mathutils import Vector, Matrix
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import measure_metrics as mm
 import pose_sweep as ps
 import render_common
+import pose_util
+
+SPINE = ["DEF-spine.001", "DEF-spine.002", "DEF-spine.003",
+         "DEF-spine.004", "DEF-spine.005", "DEF-spine.006"]
 
 from rigcheck_util import parse_kv_argv
 o = parse_kv_argv()
@@ -28,9 +32,20 @@ deg = float(o.get("deg", 70))
 outdir = o.get("out", ".")
 focus = o.get("focus") or ""
 scale_close = float(o.get("scale", 0.34))
-tag = o.get("tag") or (bone.replace("DEF-", "") + "_" + str(deg))
+tag = o.get("tag") or ((bone or "chain").replace("DEF-", "") + "_" + str(deg))
+VIEW = str(o.get("view", "front")).lower()   # 先存住：下面列表推导里的 o 会被 bpy 对象覆盖
+GLB = str(o.get("glb", ""))
 out_full = "%s/%s_full.png" % (outdir, tag)
 out_close = "%s/%s_focus.png" % (outdir, tag)
+
+if GLB not in ("", "0", "false"):
+    # glb 口径：blend 里 DEF 骨被 COPY_TRANSFORMS 钉住，直接掰 DEF 只动局部；
+    # 导出重导入后才是「无约束骨链」，链式累加与引擎一致（同 chain_gate）。
+    bpy.ops.export_scene.gltf(filepath="/tmp/stretch_rest.glb", export_format="GLB",
+                              export_skins=True, export_all_influences=False,
+                              export_materials="NONE", use_selection=False)
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath="/tmp/stretch_rest.glb")
 
 meshes = [o for o in bpy.data.objects if o.type == 'MESH' and len(o.data.vertices) > 200
           and any(md.type == 'ARMATURE' and md.object for md in o.modifiers)]
@@ -40,8 +55,28 @@ edges = {o.name: np.array([[e.vertices[0], e.vertices[1]] for e in o.data.edges]
 l0 = {o.name: np.linalg.norm(rest[o.name][edges[o.name][:,0]] - rest[o.name][edges[o.name][:,1]], axis=1) for o in meshes}
 keep = {o.name: mm.keep_mask(l0[o.name]) for o in meshes}
 
+chain = int(o.get("chain", 0) or 0)
+total = float(o.get("total", deg))
 ps._clear(arm)
-ps._pose2(arm, bone, deg, 0)
+if chain:
+    # 整链摊派：总角均摊到前 N 节脊柱，每节绕自身世界 X 轴转（同 chain_gate 口径）
+    bones = [b for b in SPINE[:chain] if b in arm.pose.bones]
+    each = total / max(len(bones), 1)
+    R = Matrix.Rotation(np.radians(each), 3, "X")
+    for b in bones:
+        pb = arm.pose.bones[b]
+        pose_util.mute(pb)
+        m = (arm.matrix_world @ pb.bone.matrix_local).to_3x3()
+        pb.rotation_mode = "QUATERNION"
+        pb.rotation_quaternion = (m.inverted() @ R @ m).to_quaternion()
+    ps._flush()
+    _b = bpy.data.objects.get("body")
+    if _b is not None:
+        _d = np.linalg.norm(ps._co(_b) - rest["body"], axis=1).max() if "body" in rest else 0
+        print("CHAINPOSE", arm.name, len(bones), "applied", sum(1 for b in bones if b in arm.pose.bones),
+              round(each, 2), "delta_max_mm", round(float(_d) * 1000, 1))
+else:
+    ps._pose2(arm, bone, deg, 0)
 cur = {o.name: ps._co(o) for o in meshes}
 
 def cmap(t):
@@ -83,7 +118,11 @@ lo, hi = allco.min(0), allco.max(0)
 ctr = Vector(((lo[0]+hi[0])/2, (lo[1]+hi[1])/2, (lo[2]+hi[2])/2))
 H = float(hi[2]-lo[2])
 
-def shoot(path, center, scale, loc=(0,-4,0), res=(900,1200)):
+_view = VIEW
+_LOC = {"front": (0, -4, 0), "back": (0, 4, 0), "side": (4, 0, 0)}.get(_view, (0, -4, 0))
+
+
+def shoot(path, center, scale, loc=_LOC, res=(900,1200)):
     cam_d.ortho_scale = scale
     cam.location = Vector(center) + Vector(loc)
     cam.rotation_mode='QUATERNION'
@@ -97,5 +136,6 @@ c = cur[focus if focus in cur else sorted(cur, key=lambda k: len(cur[k]))[-1]]
 clo, chi = c.min(0), c.max(0)
 cc = tuple(((clo+chi)/2).tolist())
 print("FOCUS", focus, "bbox", clo.round(3), chi.round(3), "ctr", [round(v,3) for v in cc])
-shoot(out_close, cc, scale_close, loc=(0.2,-2.6,0.05), res=(900,900))
+_cl = (_LOC[0] * 0.65 + (0.2 if _view == "front" else 0), _LOC[1] * 0.65, 0.05)
+shoot(out_close, cc, scale_close, loc=_cl, res=(900,900))
 print("OK viz")
