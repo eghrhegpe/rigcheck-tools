@@ -133,6 +133,8 @@ def main(argv=None) -> int:
     ap.add_argument("--blend-probe", dest="blend_probe", action="store_true", default=True,
                     help="实测源 .blend 件数（默认开，7–8s/件）")
     ap.add_argument("--no-blend-probe", dest="blend_probe", action="store_false")
+    ap.add_argument("--mark", default="",
+                    help="把本次判定写成「历史件」台账（一个 json），体检拿它把缺图从分母里摘出去")
     a = ap.parse_args(argv)
     root = Path(a.root)
     if not root.exists():
@@ -152,6 +154,15 @@ def main(argv=None) -> int:
         Path(a.json).write_text(json.dumps({"root": str(root), "rows": rows, "tally": tally},
                                            ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"json → {a.json}")
+    if a.mark:
+        import datetime
+        led = {"date": datetime.date.today().isoformat(), "root": str(root),
+               "note": "标历史=不再追现状图；重出/重拆后应删掉本行再交付",
+               "rows": [{"dir": r["dir"], "asset": r["asset"], "level": r["level"], "why": r["why"]}
+                        for r in rows]}
+        Path(a.mark).parent.mkdir(parents=True, exist_ok=True)
+        Path(a.mark).write_text(json.dumps(led, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"历史件台账 → {a.mark}（{len(rows)} 件）")
     return 0
 
 

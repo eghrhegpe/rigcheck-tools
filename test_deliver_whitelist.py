@@ -4,7 +4,9 @@
 每条用例都是为了钉住一个「凭直觉会判错」的边界：
 GLB 缺失 ≠ 可重拆；blend 件数够 ≠ 可重导（105 件未绑碎件照样不过闸）。
 """
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -48,6 +50,20 @@ class Tiers(unittest.TestCase):
 
     def test_unprobed_blend_is_rework(self):
         self.assertEqual(W.classify(FAIL_GLB, blend_ok=True, blend=None)[0], "REWORK_NEEDED")
+
+
+class MarkLedger(unittest.TestCase):
+    def test_mark_writes_ledger(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "dist"
+            d = root / "某件"
+            d.mkdir(parents=True)
+            (d / "asset.json").write_text('{"asset": "x", "files": {}}', encoding="utf-8")
+            led = Path(td) / "hist.json"
+            W.main(["--root", str(root), "--no-blend-probe", "--mark", str(led)])
+            data = json.loads(led.read_text(encoding="utf-8"))
+            self.assertEqual(len(data["rows"]), 1)
+            self.assertEqual(data["rows"][0]["dir"], "某件")
 
 
 class ScanShape(unittest.TestCase):

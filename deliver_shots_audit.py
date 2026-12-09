@@ -99,16 +99,30 @@ def check_dir(d: Path) -> dict:
     return row
 
 
+def load_historical(path: Path) -> dict[str, str]:
+    """历史件台账（`deliver_whitelist.py --mark` 写的 json）：dir 名 → 理由。"""
+    try:
+        with open(path, encoding="utf-8") as f:
+            led = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return {r.get("dir") or "": (r.get("why") or r.get("level") or "标历史")
+            for r in (led.get("rows") or []) if r.get("dir")}
+
+
 def scan(root: Path) -> list[dict]:
     return [check_dir(d) for d in sorted(root.rglob("交付现状")) if d.is_dir()]
 
 
-def uncovered(root: Path) -> list[str]:
+def uncovered(root: Path, historical: dict[str, str] | None = None) -> list[str]:
     """有 asset.json 但旁边没有现状图的交付件——「0 处 = OK」不算数，得看分母。"""
     out = []
     for aj in sorted(root.rglob("asset.json")):
-        if not (aj.parent / SUB).is_dir():
-            out.append(str(aj.parent))
+        if (aj.parent / SUB).is_dir():
+            continue
+        if historical and aj.parent.name in historical:
+            continue        # 标了历史件：不再算「缺图」，从分母里摘出去
+        out.append(str(aj.parent))
     return out
 
 
@@ -118,18 +132,24 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="交付现状图体检（图/账/交付件三方）")
     ap.add_argument("--root", default=str(ROOT / "rigcheck-dist"))
     ap.add_argument("--json", default="")
+    ap.add_argument("--historical", default="",
+                    help="历史件台账 json（默认 _rigcheck/baselines/deliver_historical.json）")
     a = ap.parse_args(argv)
     root = Path(a.root)
     if not root.exists():
         print(f"找不到 {root}")
         return 2
+    hp = Path(a.historical) if a.historical else HERE / "baselines" / "deliver_historical.json"
+    hist = load_historical(hp)
     rows = scan(root)
-    miss = uncovered(root)
-    total = len(rows) + len(miss)
+    miss = uncovered(root, hist)
+    n_hist = sum(1 for aj in root.rglob("asset.json")
+                 if not (aj.parent / SUB).is_dir() and aj.parent.name in hist)
+    total = len(rows) + len(miss) + n_hist
     print(f"交付现状图：{len(rows)} 处（{root}）")
-    print(f"交付件覆盖：{len(rows)}/{total} 件有图" + (f"，缺 {len(miss)} 件（老件未重交付）" if miss else ""))
+    print(f"交付件覆盖：有图 {len(rows)} / 标历史 {n_hist} / 待补 {len(miss)}（共 {total}）")
     for m in miss:
-        print(f"  [缺图] {m}")
+        print(f"  [待补] {m}")
     bad = 0
     for r in rows:
         if r["level"] == "FAIL":
@@ -139,7 +159,9 @@ def main(argv=None) -> int:
             print(f"         {n}")
     if a.json:
         Path(a.json).parent.mkdir(parents=True, exist_ok=True)
-        Path(a.json).write_text(json.dumps({"dirs": rows, "uncovered": miss},
+        Path(a.json).write_text(json.dumps({"dirs": rows, "uncovered": miss,
+                                            "historical": {k: hist[k] for k in hist
+                                                           if any(p.name == k for p in root.rglob(p.name))}},
                                            ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"json → {a.json}")
     print(f"判词：{'FAIL' if bad else 'OK'}（FAIL {bad} / 有图 {len(rows)} / 交付件 {total}）")

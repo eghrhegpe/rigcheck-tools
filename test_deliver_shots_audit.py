@@ -87,6 +87,20 @@ class Levels(unittest.TestCase):
             self.assertEqual(len(A.uncovered(Path(td))), 1)
             self.assertIn("裸件", A.uncovered(Path(td))[0])
 
+    def test_historical_marks_leave_denominator(self):
+        """标历史件不再算「待补」：分母从「缺 N」变成「标历史 N」。"""
+        with tempfile.TemporaryDirectory() as td:
+            bare = Path(td) / "历史件"
+            bare.mkdir()
+            (bare / "asset.json").write_text('{"files": {}}', encoding="utf-8")
+            self.assertEqual(len(A.uncovered(Path(td))), 1)
+            led = Path(td) / "led.json"
+            led.write_text(json.dumps({"rows": [{"dir": "历史件", "level": "REGEN_NEEDED",
+                                                "why": "源 blend 也是整模"}]}), encoding="utf-8")
+            hist = A.load_historical(led)
+            self.assertEqual(len(A.uncovered(Path(td), hist)), 0)
+            self.assertIn("历史件", hist)
+
     def test_scan_counts(self):
         with tempfile.TemporaryDirectory() as td:
             _build(Path(td))
