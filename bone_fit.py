@@ -49,33 +49,33 @@ for o in meshes:
     bvh.append((BVHTree.FromBMesh(bm), o.matrix_world.copy()))
     bm.free(); e.to_mesh_clear()
 
-DIRS = [Vector((1,0,0)), Vector((-1,0,0)), Vector((0,1,0)), Vector((0,-1,0)), Vector((0,0,1)), Vector((0,0,-1))]
-def inside(p):
-    votes = 0
-    for d in DIRS:
-        hits = 0; o = p.copy()
-        for _ in range(8):
-            best = None
-            for tree, mw in bvh:
-                loc = mw.inverted() @ o
-                r = tree.ray_cast(loc, mw.inverted().to_3x3() @ d)
-                if r[0] is not None:
-                    dist = (r[0] - loc).length
-                    if best is None or dist < best[0]:
-                        best = (dist, mw @ r[0])
-            if best is None: break
-            hits += 1; o = best[1] + d * 1e-5
-        if hits % 2 == 1: votes += 1
-    return votes >= 4
-
-def clearance(p):
-    best = 1e9
+def _nearest(p):
+    """返回 (最近点, 外向法线, 距离)——跨所有网格取最近。"""
+    best = None
     for tree, mw in bvh:
         loc = mw.inverted() @ p
         r = tree.find_nearest(loc)
-        if r[0] is not None:
-            best = min(best, (mw @ r[0] - p).length)
+        if r[0] is None: continue
+        co = mw @ r[0]
+        n = (mw.to_3x3() @ r[1]).normalized()
+        d = (co - p).length
+        if best is None or d < best[2]:
+            best = (co, n, d)
     return best
+
+def signed_mm(p):
+    """>0 在体内。逐网格取有符号值再取最大：任一封闭网格判内即内，避免法线翻面的单件误导。"""
+    best = -1e9; dmin = 1e9
+    for tree, mw in bvh:
+        loc = mw.inverted() @ p
+        r = tree.find_nearest(loc)
+        if r[0] is None: continue
+        co = mw @ r[0]
+        n = (mw.to_3x3() @ r[1]).normalized()
+        d = (co - p).length
+        sd = (co - p).dot(n) * 1000.0
+        best = max(best, sd); dmin = min(dmin, d * 1000.0)
+    return best, dmin
 
 rows = []; bad = []
 for b in arm.data.bones:
@@ -83,23 +83,39 @@ for b in arm.data.bones:
     L = (b.tail_local - b.head_local).length
     if L < 1e-4: continue
     pts = [b.head_local + (b.tail_local - b.head_local) * t for t in (0.0, 0.25, 0.5, 0.75, 1.0)]
-    ins = [inside(p) for p in pts]
-    cl = [clearance(p) for p in pts]
-    ratio = sum(ins) / len(ins)
-    row = {"bone": b.name, "len_mm": round(L * 1000, 1), "inside": round(ratio, 2),
-           "min_clear_mm": round(min(cl) * 1000, 1), "out_pts": [i for i, v in enumerate(ins) if not v]}
+    sv = [signed_mm(p) for p in pts]
+    worst = min(x[0] for x in sv)
+    row = {"bone": b.name, "len_mm": round(L * 1000, 1),
+           "sd_min_mm": round(worst, 1), "out_pts": [i for i, x in enumerate(sv) if x[0] <= 0],
+           "inside": 1.0 if worst > 0 else round(sum(1 for x in sv if x[0] > 0) / 5.0, 2)}
     rows.append(row)
-    if ratio < 1: bad.append(row)
+    if worst <= 0: bad.append(row)
 
-rows.sort(key=lambda r: (r["inside"], r["min_clear_mm"]))
-res_out = {"glb": glb, "bones": len(rows), "bad": len(bad),
+rows.sort(key=lambda r: (r["sd_min_mm"]))
+# 长度比：肩/胸参照双上臂头距，盆参照双大腿头距
+def _head(n):
+    b = arm.data.bones.get(n); return b.head_local if b else None
+def _span(a, b):
+    ha, hb = _head(a), _head(b)
+    return (ha - hb).length if (ha and hb) else 0.0
+ref = {"shoulder": _span("DEF-upper_arm.L", "DEF-upper_arm.R"),
+       "breast": _span("DEF-upper_arm.L", "DEF-upper_arm.R"),
+       "pelvis": _span("DEF-thigh.L", "DEF-thigh.R")}
+ratios = []
+for r in rows:
+    key = next((k for k in ref if k in r["bone"]), None)
+    if key and ref[key] > 1e-6:
+        ratios.append({"bone": r["bone"], "len_mm": r["len_mm"], "ref_mm": round(ref[key] * 1000, 1),
+                       "ratio": round(r["len_mm"] / (ref[key] * 1000), 2)})
+ratios.sort(key=lambda x: -x["ratio"])
+res_out = {"ratios": ratios, "glb": glb, "bones": len(rows), "bad": len(bad),
            "mean_inside": round(sum(r["inside"] for r in rows) / max(1, len(rows)), 3),
-           "min_clear_mm": min(r["min_clear_mm"] for r in rows) if rows else 0,
+           "min_sd_mm": min(r["sd_min_mm"] for r in rows) if rows else 0,
            "top_bad": bad[:12], "rows": rows}
-print("BONE_FIT bones=%d bad=%d mean_inside=%.2f min_clear=%.1fmm"
-      % (res_out["bones"], len(bad), res_out["mean_inside"], res_out["min_clear_mm"]))
+print("BONE_FIT bones=%d out=%d min_sd=%.1fmm" % (res_out["bones"], len(bad), res_out["min_sd_mm"]))
+print("LEN_RATIO " + ", ".join("%s %.2fx" % (x["bone"], x["ratio"]) for x in ratios[:6]))
 for r in bad[:8]:
-    print("  OUT %-18s inside=%.2f clear=%.1fmm pts=%s" % (r["bone"], r["inside"], r["min_clear_mm"], r["out_pts"]))
+    print("  OUT %-18s sd_min=%+.1fmm pts=%s" % (r["bone"], r["sd_min_mm"], r["out_pts"]))
 if json_out:
     json.dump(res_out, open(json_out, "w"), ensure_ascii=False)
 
@@ -111,6 +127,12 @@ if render_dir:
     if "Emission Color" in bsdf.inputs:
         bsdf.inputs["Emission Color"].default_value = (0.05, 1.0, 0.25, 1)
         bsdf.inputs["Emission Strength"].default_value = 1.5
+    matO = bpy.data.materials.new("BONE_O"); matO.use_nodes = True
+    bO = matO.node_tree.nodes.get("Principled BSDF")
+    bO.inputs["Base Color"].default_value = (1.0, 0.55, 0.10, 1)
+    if "Emission Color" in bO.inputs:
+        bO.inputs["Emission Color"].default_value = (1.0, 0.55, 0.10, 1)
+        bO.inputs["Emission Strength"].default_value = 1.4
     matR = bpy.data.materials.new("BONE_R"); matR.use_nodes = True
     bR = matR.node_tree.nodes.get("Principled BSDF")
     bR.inputs["Base Color"].default_value = (1.0, 0.12, 0.08, 1)
@@ -138,7 +160,8 @@ if render_dir:
         # 用骨矩阵：骨局部 +Z 对齐 head->tail，位置取 head
         q = (t - h).to_track_quat("Z", "Y")
         ob.matrix_world = arm.matrix_world @ (Matrix := __import__("mathutils").Matrix.Translation(h) @ q.to_matrix().to_4x4())
-        me.materials.append(matR if L * 1000 > flag_long else mat)
+        _sd = next((x["sd_min_mm"] for x in rows if x["bone"] == b.name), 0)
+        me.materials.append(matR if _sd <= 0 else (matO if _sd < 2 else mat))
         bpy.context.collection.objects.link(ob)
     sc = bpy.context.scene
     sc.render.engine = "BLENDER_EEVEE"
