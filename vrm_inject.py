@@ -46,7 +46,7 @@ RIGIFY_TO_VRM = {
     "chest":       "spine.002",
     "upperChest":  "spine.003",
     "neck":        "spine.004",
-    "head":        "spine.006",   # spine.005 是 1mm 过渡骨，跳过
+    "head":        "spine.005",   # 005 是真实头骨段（实测长 0.047），006 只有 0.026 是头顶末端
     # 腿（必需 6 根：upperLeg/lowerLeg/foot ×2；toes 可选；thighTwist/calfTwist 不在 1.0 enum）
     "leftUpperLeg":     "thigh.L",
     "leftLowerLeg":     "shin.L",
