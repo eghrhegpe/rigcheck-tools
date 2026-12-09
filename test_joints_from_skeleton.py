@@ -110,6 +110,31 @@ check("finalize 后 17 关节齐 + 无缺", core.check_complete(joints) == [], s
 # 键名沿用 canonical 侧（不额外换名）：left_* 仍在 left_*
 check("left/right 键不被交换", "left_shoulder" in joints and "right_shoulder" in joints)
 
+# ── 3b. 莲系谱逃生舱：yaw 旋转 / 趾向自证 / 显式换侧（默认绝不自动，docs/1100 §四）──
+q = core.yaw_about((1.0, 0.0, 0.5), 90, (0.0, 0.0, 0.0))
+check("yaw_about 90°（Rz 约定，逆时针）", np.allclose(q, (0.0, 1.0, 0.5), atol=1e-12), str(q.tolist()))
+q = core.yaw_about((1.0, 0.0, 0.5), 180, (0.5, 0.5, 0.0))
+check("yaw_about 绕 pivot 而非原点", np.allclose(q, (0.0, 1.0, 0.5), atol=1e-12), str(q.tolist()))
+sw = core.yaw_set({"a": (1.0, 0.0, 2.0)}, 270, (0, 0, 0))["a"]
+check("yaw_set 整套转且 z 不动", np.allclose(sw, (0.0, -1.0, 2.0), atol=1e-12), str(sw.tolist()))
+fd = core.forward_dir((0.0, -1.0, 0.0), (0.0, 0.0, 0.0))
+check("forward_dir 归一化", np.allclose(fd, (0.0, -1.0, 0.0)))
+check("forward_dir 退化给 None", core.forward_dir((1, 1, 0), (1, 1, 9)) is None)
+bb2 = dict(bones)
+bb2["L_ToeBase"] = bone("L_ToeBase", (0.05, -0.05, 0.0), (0.05, -0.12, 0.0))
+bb2["R_ToeBase"] = bone("R_ToeBase", (-0.05, -0.05, 0.0), (-0.05, -0.12, 0.0))
+check("build_raw 抓到 left_toe", np.allclose(core.build_raw(bb2)["left_toe"], (0.05, -0.05, 0.0)))
+check("finalize 默认不换侧（41 骨纪律）", "left_shoulder" in joints)   # 上方 joints 用默认 swap
+jj, _ = core.finalize(stageA, z2=1.0, swap=True)
+check("finalize swap=True 才换侧", np.allclose(jj["right_shoulder"], joints["left_shoulder"]))
+check("swap 后仍是 17 键", len(jj) == 17 and core.check_complete(jj) == [])
+check("side_swap_needed：left 落 +X 判 True",
+      core.side_swap_needed({"left_shoulder": (0.1, 0, 0.7), "left_elbow": (0.2, 0, 0.5),
+                             "left_wrist": (0.3, 0, 0.4)}))
+check("side_swap_needed：left 落 −X 判 False（41 骨常态）",
+      not core.side_swap_needed({"left_shoulder": (-0.1, 0, 0.7), "left_elbow": (-0.2, 0, 0.5),
+                                 "left_wrist": (-0.3, 0, 0.4)}))
+
 # ── 4. to_stageA：套刚体变换的约定（post ≈ pre @ R.T + t，与 kabsch 同一方向）──
 R4 = np.array([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])  # Rz(90)
 t4 = np.array([1.0, 2.0, 3.0])
@@ -178,7 +203,7 @@ print("[test_joints_from_skeleton] %d ok, %d bad" % (OK, len(BAD)))
 for n, d in BAD:
     print("  FAIL", n, d)
 # 计数下限钉住「至少跑了这么多项」——删 check 行不会静默变绿
-_MIN = 34
+_MIN = 44
 if OK + len(BAD) < _MIN:
     print("  FAIL 断言总数 %d < %d（有测试没跑到）" % (OK + len(BAD), _MIN))
     BAD.append(("count-floor", ""))

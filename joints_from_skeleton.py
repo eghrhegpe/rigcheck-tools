@@ -1,16 +1,20 @@
 # -*- coding: utf-8 -*-
-"""joints_from_skeleton.py — 从现成骨架(Tripo FBX)反解 smart_metarig 的 joints.json
-（替代 smart_joints.py 里「调 ARP AI exe」那一步；交付链不再经过 AutoRigPro 推理 exe）
+"""joints_from_skeleton.py — 从现成骨架(Tripo FBX/GLB)反解 smart_metarig 的 joints.json
+（替代 smart_joints.py 里「调 ARP AI exe」那一步；交付链不再经过 AutoRigPro 推理 exe。
+--fbx 参数收 .fbx 也收 .glb/.gltf——莲只有带动作 GLB，42 骨版命名，docs/1100 §四）
 
 坐标对齐靠实测：把 OBJ 按 smart_metarig 同款流程导入（obj_import → remove_doubles →
 rotation_euler=(90,0,90) → transform_apply），用同一批顶点「旋转前/后」的世界坐标做
-Kabsch 刚体拟合（OBJ-raw-world → stageA），再套到骨架关节上——不猜 euler 顺序，直接复刻
-真实发生的变换。joints.json 值 = Rz(180)@stageA（smart_metarig 会对值做 ROT_BACK=Rz(-180)）；
-侧别沿用 canonical(Tripo) 侧、不做额外换名（详见 joints_from_skeleton_core 与 docs/1100）。
+Kabsch 刚体拟合（OBJ-raw-world → stageA），再套到关节上——不猜 euler 顺序，直接复刻
+真实发生的变换。joints.json 值 = Rz(180)@stageA（smart_metarig 会对值做 ROT_BACK=Rz(-180)）。
+侧别/朝向**默认按 41 骨 FBX 纪律**（L_* 落 −X、不额外换名）；42 骨 GLB 系谱（莲）是另一套约定
+（朝向差 180°、L_* 落 +X），用 --yawprobe 看四候选读数后人定 --yaw / --swap yes——**不自动搜**
+（T-pose 网格前后近对称，几何分打不开 yaw 0/180，实测会误伤 FBX 件，docs/1100 §四）。
 
 跑法（blender 5.2）：
   blender -b --factory-startup -P _rigcheck\\joints_from_skeleton.py -- \
-      --obj <mesh.obj> --fbx <rig.fbx> --out joints.json [--diag diag.json]
+      --obj <mesh.obj> --fbx <rig.fbx|rig.glb> --out joints.json [--diag diag.json] \
+      [--yawprobe] [--yaw 0|90|180|270] [--swap yes|no]
 """
 import sys
 import json
@@ -27,9 +31,10 @@ def _argv():
 
 def _parse(argv):
     d = {}
-    for f in ("--obj", "--fbx", "--out", "--diag"):
+    for f in ("--obj", "--fbx", "--out", "--diag", "--yaw", "--swap"):
         if f in argv:
             d[f[2:]] = argv[argv.index(f) + 1]
+    d["yawprobe"] = "--yawprobe" in argv   # 开关：打印四候选 yaw 的几何分供人判
     for req in ("obj", "fbx", "out"):
         if req not in d:
             # rc=2 才是硬失败（SystemExit(字符串) 会退成 1 假绿，fbx_to_obj 同注）
@@ -40,10 +45,14 @@ def _parse(argv):
 
 def fbx_bones(path):
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.fbx(filepath=path)
+    # 莲等件只带动作 GLB（42 骨版，docs/1100 §四）——按扩展名分发导入，读骨逻辑同一条
+    if path.lower().endswith((".glb", ".gltf")):
+        bpy.ops.import_scene.gltf(filepath=path)
+    else:
+        bpy.ops.import_scene.fbx(filepath=path)
     arm = next((o for o in bpy.context.scene.objects if o.type == "ARMATURE"), None)
     if arm is None:
-        print("[joints_from_skeleton] FBX 无骨架: %s" % path, file=sys.stderr)
+        print("[joints_from_skeleton] 骨架文件无 armature: %s" % path, file=sys.stderr)
         raise SystemExit(2)
     mw = arm.matrix_world
     return {b.name: {"head": tuple(mw @ b.head_local), "tail": tuple(mw @ b.tail_local)}
@@ -105,15 +114,27 @@ def main(argv=None):
     resid = float(np.max(np.linalg.norm((preA @ R.T + t) - postA, axis=1)))
 
     stageA = core.to_stageA(raw, R, t)
-    joints, stageA = core.finalize(stageA, z2)
+    yaw = int(a.get("yaw", 0))
+    if yaw:
+        # 骨架系谱的朝向可能与网格差 90/180/270（莲 42 骨 GLB，docs/1100 §四）。
+        # **不做自动择 yaw**：人形 T-pose 网格前后近对称，closest_mm 分不开 0/180
+        # （2026-12-09 实测：芳乃自动搜索错选 180、打穿已提交管线）——须人看 --yawprobe 后指定。
+        stageA = core.yaw_set(stageA, yaw, stageA["pelvis"])
+    swap = a.get("swap", "no")
+    if swap not in ("yes", "no"):
+        print("[joints_from_skeleton] --swap 只收 yes/no，收到 %r" % swap, file=sys.stderr)
+        raise SystemExit(2)
+    stageA.pop("left_toe", None)   # 趾骨只喂 forward_dir 自证，不进 joints.json（17 键契约）
+    stageA.pop("right_toe", None)
+    joints, stageA = core.finalize(stageA, z2, swap=(swap == "yes"))
     miss = core.check_complete(joints)
 
-    out = {"frame": "ARP(+Z up, facing -Y)", "top_view": "skeleton",
+    out = {"frame": "ARP(+Z up, facing -Y)", "top_view": "skeleton", "yaw_deg": yaw,
            "bbox": {"z1": round(float(z1), 5), "z2": round(float(z2), 5)}, "joints": joints}
     with open(a["out"], "w", encoding="utf-8") as f:
         json.dump(out, f, indent=2, ensure_ascii=False)
-    print("[joints_from_skeleton] %d joints -> %s  T_fit_resid=%.3fmm bbox.z1=%.3f z2=%.3f"
-          % (len(joints), a["out"], resid * 1000, z1, z2))
+    print("[joints_from_skeleton] %d joints -> %s  yaw=%d° T_fit_resid=%.3fmm bbox.z1=%.3f z2=%.3f"
+          % (len(joints), a["out"], yaw, resid * 1000, z1, z2))
     if resid > 1.0:
         print("[joints_from_skeleton] WARN 刚体拟合残差 %.2fmm 偏大（OBJ 与骨架可能不同帧）" % (resid * 1000))
     if miss:
@@ -126,8 +147,25 @@ def main(argv=None):
     print("[joints_from_skeleton] closest_mm 中位=%.1f 最大=%.1f（%s）"
           % (med, mx, max(diag, key=lambda k: diag[k]["closest_mm"])))
     if mx > 150.0:
-        print("[joints_from_skeleton] WARN 关节离网格最远 %.0fmm——OBJ 与骨架很可能不同帧/不同变体"
+        print("[joints_from_skeleton] WARN 关节离网格最远 %.0fmm——OBJ 与骨架很可能不同帧/姿态不匹配"
               % mx, file=sys.stderr)
+        if not yaw:
+            print("[joints_from_skeleton] hint 骨架朝向与网格差转角？试 --yawprobe 后手动 --yaw 0|90|180|270",
+                  file=sys.stderr)
+
+    if a.get("yawprobe"):
+        pivot = core.to_stageA(raw, R, t)["pelvis"]
+        base = core.to_stageA(raw, R, t)
+        for y in (0, 90, 180, 270):
+            c = core.yaw_set(base, y, pivot) if y else base
+            d = mesh_closest(mesh, c)
+            vals = sorted(d[k]["closest_mm"] for k in core.REQUIRED if k in d)
+            fd = (core.forward_dir(c["left_toe"], c["left_ankle"])
+                  if "left_toe" in c else None)
+            print("[yawprobe] yaw=%3d med=%.1f max=%.1f toe.y=%s" % (
+                y, vals[len(vals) // 2], vals[-1],
+                "无趾骨" if fd is None else "%+.2f" % fd[1]))
+        print("[yawprobe] 注意：人形网格前后近对称，med 分不开 yaw=0/180——以 toe.y 与资产常识定夺")
 
     if a.get("diag"):
         with open(a["diag"], "w", encoding="utf-8") as f:

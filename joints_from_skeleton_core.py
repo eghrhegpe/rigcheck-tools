@@ -9,6 +9,8 @@
     head_tip 先取 Head.tail（Tripo 的 Head 骨很短，实际由 finalize 用网格顶 z2 覆盖）。
   - Tripo 的 `L_*` 在 stageA 帧落 −X，恰是 GT 的 .R；故 json 键名沿用 canonical(Tripo) 侧、
     **不做额外换名**，交给 smart_metarig 内部那次 swap 落到正确骨。
+    例外是 42 骨 GLB 系谱（莲）：朝向差 180°、L_* 落 +X——用 --yaw 180 --swap yes 两个
+    显式逃生舱处理，**不自动判**（对称网格上 x 符号与几何分都会骗人，docs/1100 §四）。
 """
 import numpy as np
 
@@ -26,7 +28,10 @@ def _v(bones, name, end):
 
 
 def build_raw(bones):
-    """{骨名: {'head':(x,y,z),'tail':(x,y,z)}} → {canonical 关节: np.array}（骨架 raw 帧，17 个）。"""
+    """{骨名: {'head':(x,y,z),'tail':(x,y,z)}} → {canonical 关节: np.array}（骨架 raw 帧）。
+
+    17 个必需关节之外，有趾骨时另存 left/right_toe（仅供朝向自证，不进 joints.json）。
+    """
     pelvis = _v(bones, pick(bones, "Pelvis", "Hip"), "head")
     neck_name = pick(bones, "NeckTwist01", "Neck", "Spine02")
     neck = _v(bones, neck_name, "tail" if neck_name == "Spine02" else "head")
@@ -46,6 +51,9 @@ def build_raw(bones):
         J[side + "_thigh"] = _v(bones, thigh, "head")
         J[side + "_knee"] = _v(bones, calf, "head")
         J[side + "_ankle"] = _v(bones, foot, "head")
+        toe = next((pre + n for n in ("ToeBase", "Toe", "Ball") if pre + n in bones), None)
+        if toe:
+            J[side + "_toe"] = _v(bones, toe, "head")   # 仅朝向自证用，finalize 前剔除
     return J
 
 
@@ -74,11 +82,60 @@ def rz180(v):
     return np.array([-v[0], -v[1], v[2]])
 
 
-def finalize(stageA, z2):
+def yaw_about(v, deg, pivot):
+    """绕过 pivot 的竖直轴转 deg（逆时针为正，同 Rz(+deg) 作用在 x,y）。"""
+    th = np.radians(float(deg))
+    c, s = np.cos(th), np.sin(th)
+    v = np.asarray(v, dtype=float)
+    d = v - np.asarray(pivot, dtype=float)
+    return np.array([pivot[0] + d[0] * c - d[1] * s,
+                     pivot[1] + d[0] * s + d[1] * c,
+                     v[2]])
+
+
+def yaw_set(joints, deg, pivot):
+    """整套关节绕 pivot 转 deg。"""
+    return {k: yaw_about(v, deg, pivot) for k, v in joints.items()}
+
+
+def forward_dir(toe, foot):
+    """趾−踝 的水平单位向量（骨架自己声明的「前」）；无趾骨/退化返回 None。"""
+    d = np.asarray(toe, dtype=float) - np.asarray(foot, dtype=float)
+    d[2] = 0.0
+    n = float(np.linalg.norm(d))
+    return d / n if n > 1e-6 else None
+
+
+def side_swap_needed(stageA):
+    """侧别规则（docs/1100 坑3 的推广）：json 的 left_* 必须装**落 −X** 的那侧关节
+    （−X = GT 的 .R；smart_metarig 内部那次 key swap 靠这个约定落对骨）。
+    41 骨 Tripo FBX 的 L_* 天然落 −X（不触发）；42 骨 GLB 系谱的 L_* 落 +X（触发换名）。
+    取肩/肘/腕三点 x 中位判，抗单点噪声。"""
+    xs = [float(np.asarray(stageA[k], dtype=float)[0])
+          for k in ("left_shoulder", "left_elbow", "left_wrist") if k in stageA]
+    return bool(xs) and float(np.median(xs)) > 0.0
+
+
+def swap_side_keys(joints):
+    """把 left_*/right_* 键名互换、值不动（配合 side_swap_needed 用）。其余键原样。"""
+    out = {}
+    for k, v in joints.items():
+        if k.startswith("left_"):
+            out["right_" + k[5:]] = v
+        elif k.startswith("right_"):
+            out["left_" + k[6:]] = v
+        else:
+            out[k] = v
+    return out
+
+
+def finalize(stageA, z2, swap=False):
     """stageA 关节 → (joints.json 用的 joints 字典, 修正后的 stageA)。
 
     head_tip 覆盖为「颈 xy + 网格顶 z2」——Tripo 的 Head.tail 太短，不是头顶（docs/1100）。
-    键名沿用 canonical(Tripo) 侧；值做 rz180 以抵消 smart_metarig 的 ROT_BACK。
+    值做 rz180 以抵消 smart_metarig 的 ROT_BACK。**侧别默认不换**（41 骨 FBX 的 L_* 天然落 −X，
+    docs/1100 坑3）；仅当骨架系谱相反（如 42 骨 GLB）时由调用方显式 swap=True——
+    自动判 x 符号在不对称姿态下会误伤，故不做（见 side_swap_needed 注释）。
     """
     stageA = {k: np.asarray(v, dtype=float) for k, v in stageA.items()}
     neck = stageA["neck"]
@@ -86,6 +143,8 @@ def finalize(stageA, z2):
     out = {}
     for k, v in stageA.items():
         out[k] = [round(float(c), 5) for c in rz180(v)]
+    if swap:
+        out = swap_side_keys(out)
     return dict(sorted(out.items())), stageA
 
 
