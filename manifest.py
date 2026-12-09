@@ -328,7 +328,7 @@ def _sc_transition(prev, block):
         ids = ids_core or ids_all
         if ids == ["C6"]:
             return ("metric_switched", pd,
-                    "C6 level driven by Jaccard-gated max(palette_deltae, mean_color_deltae) (2026-12-08); "
+                    "C6 level driven by Jaccard-gated max(palette_deltae, mean_color_deltae) (2026-12-08); "  # name-ok: 说明串含量程编号 C6，不是资产名
                     "palette-only missed whole-image drift (+10: palette 0.26 vs true 3.05); "
                     "bare max() false-red on material-composition differences (shots_制服 mean 4.36); "
                     "C1–C5 unchanged")
