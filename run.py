@@ -603,9 +603,31 @@ def cmd_bindchain(a) -> int:
         print(f"CHAIN {tag} OK → {Path(out_blend).name}")
         return True
 
-    if getattr(a, "keep_weights", False):
+    kw = str(getattr(a, "keep_weights", "auto") or "auto").lower()
+    keep = kw in ("on", "1", "true", "yes")
+    if kw == "auto":
+        # 先探源：覆盖率（有权重口径）+ 是否绑骨。只探不落盘。
+        try:
+            import subprocess as _sp
+            pr = _sp.run([str(exe), "-b", str(src), "--python",
+                          str(Path(__file__).resolve().parent / "weight_rebind.py"),
+                          "--", "--probe"], capture_output=True, text=True)
+            line = [ln for ln in (pr.stdout or "").splitlines() if ln.startswith("PROBE ")]
+            cov = 0.0
+            armg = 0
+            if line:
+                kv = dict(tok.split("=") for tok in line[-1].split()[1:] if "=" in tok)
+                cov = float(kv.get("cov", 0) or 0)
+                armg = int(kv.get("arm_groups", 0) or 0)
+            keep = (cov >= 0.99 and armg > 0)
+            print("CHAIN probe 覆盖 %.1f%% 臂组 %d → %s"
+                  % (100 * cov, armg, "KEEP 源权重" if keep else "REBUILD"))
+        except Exception as _e:
+            print("CHAIN probe 失败（%s）→ 按 rebuild 走" % str(_e)[:80], file=sys.stderr)
+            keep = False
+    if keep:
         # ADR §二十.29：源资产自带完整 DEF 权重时，rebuild 是从零投影，会把美术的
-        # 平滑过渡换成硬分配（matsuri 实测 G6 1.76→3.18、臂骨权重被摘）。这里只盖章不重算。
+        # 平滑过渡换成硬分配（matsuri 实测 G6 1.76→3.18、臂骨被摘）。这里只盖章不重算。
         wr_args = ["--keep", "--out", str(w1)]
     else:
         wr_args = ["--rebuild", "--k", "4", "--power", "4", "--out", str(w1)]
@@ -4892,9 +4914,10 @@ def main(argv=None) -> int:
                     help="闸门用并集口径（不分件取百分位）：拆件/改拓扑前后唯一可比的尺")
     bc.add_argument("--fold-bbones", dest="fold_bbones", default="",
                     help="把名字含这些子串的多段 B-Bone 折成单段（逗号分隔；默认不折，只有作者骨架需要）")
-    bc.add_argument("--keep-weights", dest="keep_weights", action="store_true",
-                    help="资产已自带蒙皮时原样沿用权重（不 rebuild），只盖 provenance 戳；"
-                         "判据交给闸门 G2（ADR §二十.29）")
+    bc.add_argument("--keep-weights", dest="keep_weights", default="auto",
+                    choices=["auto", "on", "off"],
+                    help="资产已自带蒙皮时沿用权重（不 rebuild），只盖 provenance 戳。"
+                         "auto=先探源覆盖率，≥99%% 且源已绑骨则 keep，否则 rebuild（ADR §二十.30）")
     bc.add_argument("--no-roles", action="store_true", help="关角色推断，回旧件名表")
     bc.add_argument("--no-manifest", action="store_true",
                     help="关清单覆盖层（默认自动使用 out 目录下的 breadth_*.json）")

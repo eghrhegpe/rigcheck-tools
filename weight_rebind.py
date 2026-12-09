@@ -1138,6 +1138,25 @@ def main(argv=None) -> int:
             print("--reheat 需要 --out", file=sys.stderr)
             return 2
         reheat(arm, meshes, out, keep_hair=bool(o.get("keep-hair")))
+    if o.get("probe"):
+        deform = {b.name for b in arm.data.bones if b.use_deform}
+        tot = cov = 0
+        armg = set()
+        for m in meshes:
+            names = [g.name for g in m.vertex_groups]
+            for n in names:
+                ln = n.lower()
+                if any(k in ln for k in ("upper_arm", "forearm", "hand", "shoulder")):
+                    armg.add(n)
+            for v in m.data.vertices:
+                tot += 1
+                s = sum(gr.weight for gr in v.groups
+                        if names[gr.group] in deform and gr.weight > 0)
+                if s > 1e-4:
+                    cov += 1
+        print("PROBE cov=%.4f verts=%d arm_groups=%d deform=%d"
+              % (cov / max(1, tot), tot, len(armg), len(deform)))
+        return 0
     if o.get("keep"):
         out = o.get("out")
         if not out:
