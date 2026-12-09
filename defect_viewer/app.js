@@ -346,6 +346,9 @@ async function openVariant3D(obj, dir) {
   renderVariantGuide();        // 指导栏按当前模式重算
   syncUrl({ tab: 'variant' }); // URL 的 off 快照跟着新勾选走（深链可复现）
   requestAnimationFrame(resize);
+  // 深链直达 vtab=3d 时，首帧 resize 可能早于 v3d-open 布局生效（canvas 停在 300×150 → 空白舞台）。
+  // 再补一次延时 resize，只在尺寸真的落地后生效，幂等。
+  setTimeout(resize, 120);
 }
 function setVariantTab(tab) {
   if (!V_TAB_BY_KEY[tab]) tab = 'overview';
@@ -649,7 +652,7 @@ function renderVariantLegend() {
   let html = '';
   if (vMode === 'clay') html = '无着色：看整体轮廓与拆件外形。判读请切到下面的诊断模式。';
   else if (vMode === 'comp') html = `每块一色（焊 0.1mm ${partTerm('component')}，≠UV 岛）。<br>${sw('#1D9E75', '一块一色')} 每色 = 一个${partTerm('component')}（拓扑壳，不是${partTerm('semantic')}）`;
-  else if (vMode === 'sus') html = `${sw(SEV_COLOR.ERR, '错误(ERR)')}　${sw(SEV_COLOR.WARN, '警告(WARN)')}　${sw(SEV_COLOR.INFO, '读数(INFO)')}　${sw(SEV_COLOR.OK, '健康')}<br>分级来自 part_peek.severity_of（单一事实源），本页只画不改；闸门只拦 ERR，WARN 需显式采纳。`;
+  else if (vMode === 'sus') html = `${sw(SEV_COLOR.ERR, '错误(ERR)')}　${sw(SEV_COLOR.WARN, '警告(WARN)')}　${sw(SEV_COLOR.STRUCT, '结构破损')}　${sw(SEV_COLOR.INFO, '读数(INFO)')}　${sw(SEV_COLOR.OK, '健康')}<br>分级来自 part_peek.severity_of（单一事实源），本页只画不改；闸门只拦 ERR，WARN 需显式采纳。`;
   else if (vMode === 'flags') html = [0, ...FLAG_SPEC.map(s => s.code), VOL_NA.code, 6].map(k =>
     sw(FLAG_COLOR[k], FLAG_NAME[k])).join('　') +
     `<br>每个${partTerm('component')}只取一个主色 = 最需处置项（同一${partTerm('component')}多判据时按处置优先级取最高）；洋红 = 未识别，先看同块「标记」列；灰 = 体积判据不适用（开壳${partTerm('component')}，体积符号无定义）。`;
@@ -683,7 +686,7 @@ async function renderVariantGuide(idx = _vPicked) {
     const sp = bandSpan(pick);
     const sev = pick.severity || '';
     const tagTxt = pick.severity_tag === 'STRUCTURAL' ? '结构破损' : (pick.severity_tag ? '局部脏边' : '');
-    const sevLine = sev ? `<br>分级：<b style="color:${SEV_COLOR[sev] || '#ccc'}">${sev}${tagTxt ? '·' + tagTxt : ''}</b> ${esc(pick.severity_reason || '')}` : '';
+    const sevLine = sev ? `<br>分级：<b style="color:${SEV_COLOR[tagTxt === '结构破损' ? 'STRUCT' : sev] || '#ccc'}">${sev}${tagTxt ? '·' + tagTxt : ''}</b> ${esc(pick.severity_reason || '')}` : '';
     el.innerHTML = `<span class="part-hit">${partTerm('component')}#${idx}</span> · ${pick.verts.toLocaleString()}v @${bandLabel(pick.y_band)}<br>
       旧比例判据：${esc(s)}${sevLine}<br><span style="color:${bndTone(pick)}">边界 ${pick.boundary_edges}</span> · 非流形 ${pick.nonmanifold_edges} · 绕向 ${pick.flip_edges}
       ${sp >= 3 ? `<br><span style="color:#ffb347">⚠ 跨 ${sp} 身高带（长壳）→ 不能整块绑死，heat + 吸附</span>` : ''}<br>${act}`;
@@ -2011,6 +2014,8 @@ if (apiOK) {
     }).join('');
     $('gasset').innerHTML = '<option>— 选择资产 —</option>' +
       stat.assets.map(a => `<option value="${esc(a.dir)}">${esc(a.dir)}</option>`).join('');
+    // 重填 options 会把 value 打回占位：curAsset 已定时回填，否则深链/刷新后顶栏显示「— 选择资产 —」而数据已加载
+    if (curAsset) $('gasset').value = curAsset.dir;
     $('drawerGrid').querySelectorAll('.ditem').forEach(d =>
       d.onclick = () => {
         setAsset(d.dataset.dir, 'defect');
@@ -2926,7 +2931,10 @@ function applyData() {
   // 没有该字段时按旧 suspect 布尔降级成 WARN —— 只影响配色，不新算判据。
   if ((D.suspect && D.suspect.length === D.n_verts) ||
       (Array.isArray(D.parts) && D.parts.some(p => p && 'severity' in p))) {
-    const sevTier = (p) => (p && p.severity) || ((p && p.suspect) ? 'WARN' : 'OK');
+    const sevTier = (p) => {
+      if (p && p.severity === 'WARN' && p.severity_tag === 'STRUCTURAL') return 'STRUCT';
+      return (p && p.severity) || ((p && p.suspect) ? 'WARN' : 'OK');
+    };
     const perColor = D.parts && D.parts.length
       ? D.parts.map(p => SEV_COLOR[sevTier(p)] || SEV_COLOR.OK)
       : null;
