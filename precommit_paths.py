@@ -127,6 +127,34 @@ def skills_entry_gate(repo: str, cached: list) -> tuple[bool, str]:
                   % len(hits)) + "\n".join("  + " + h for h in hits[:8])
 
 
+DOC_LINT_PATHS = ("docs/", "AGENTS.md")
+
+
+def docs_lint_gate(repo: str, cached: list) -> tuple[bool, str]:
+    """本次 staged 的 docs/AGENTS md 是否带坏引用（D7-7b，约 0.7s）。
+
+    只跑文件局部判据（docs_lint.py --staged）：头部四行、引用存在性、裸编号歧义、
+    死证据指针、新增文档未进 INDEX。全局项（编号唯一/INDEX 双向收录/README 表格/
+    auto 生成块）不进本闸——它们大多由并行会话与 `table --write` 共同决定，
+    拿它们拦单人提交就是误伤（7a 的 E12 全量闸同一个坑）。
+    """
+    if os.environ.get("PRECOMMIT_GATE", "fast") == "off":
+        return False, ""
+    hit = [p for p in cached
+           if (p.startswith(DOC_LINT_PATHS[0]) or p == DOC_LINT_PATHS[1])
+           and p.endswith((".md", ".markdown"))]
+    if not hit:
+        return False, ""
+    lint = os.path.join(repo, "_rigcheck", "docs_lint.py")
+    if not os.path.exists(lint):
+        return False, ""
+    r = subprocess.run([sys.executable, lint, repo, "--staged"],
+                       cwd=repo, capture_output=True, text=True)
+    if r.returncode == 0:
+        return False, ""
+    return True, (r.stdout or "") + (r.stderr or "")
+
+
 def docs_block_stale(repo: str, cached: list) -> tuple[bool, str]:
     """生成块（016 工具索引 / INDEX 全量表）提交前是否过期。
 
@@ -179,6 +207,15 @@ def main(repo: str = ".") -> int:
         if os.environ.get("SKIP_PRECOMMIT") != "1":
             return 1
         _log_skip(repo, "entry_drift", cached)
+    refbad, msg = docs_lint_gate(repo, cached)
+    if refbad:
+        print("[precommit] 本次 staged 的 docs/AGENTS 有坏引用（局部判据，存量不拦）：")
+        print(msg.strip()[-700:])
+        print("修：按上面每条改正文/改指针（新文档还要跑 table --write 收录）；"
+              "急用 SKIP_PRECOMMIT=1（会记 precommit_skips.log）。整体关：PRECOMMIT_GATE=off。")
+        if os.environ.get("SKIP_PRECOMMIT") != "1":
+            return 1
+        _log_skip(repo, "doc_refs", cached)
     stale, msg = docs_block_stale(repo, cached)
     if stale:
         print("[precommit] 生成块过期（工具/索引变了但没刷表）：")

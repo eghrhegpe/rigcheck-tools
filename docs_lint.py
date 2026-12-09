@@ -711,6 +711,81 @@ def dead_evidence(root: Path, doc_rel: str, text: str) -> list[str]:
                    if status == "dead" and (doc_rel, p) not in DEAD_EVIDENCE_BASELINE})
 
 
+def _dup_numbers(docs: Path) -> dict:
+    """docs 编号 → 文件名列表（撞号检测与「裸编号歧义」共用，避免两处各算一份）。"""
+    dup: dict[str, list[str]] = {}
+    for p in sorted(docs.glob("*.md")):
+        num = num_prefix(p.name)
+        if num:
+            dup.setdefault(num, []).append(p.name)
+    return dup
+
+
+def _lint_header(p: Path, root: Path, text: str) -> tuple[list, bool]:
+    """单个 docs/*.md 的头部四行判据。返回 (problems, 一句话超 240 字?) 。
+
+    lint() 全仓扫描与 `--staged`（pre-commit 只判本次）共用这一处口径。
+    """
+    import docs_meta
+    problems: list[str] = []
+    long_one = False
+    if p.name == "README.md":
+        return problems, long_one
+    h = docs_meta.headers_of(text)
+    miss = [k for k in docs_meta.KEYS if not h.get(k)]
+    if miss:
+        problems.append(f"docs/{p.name}：缺头部元数据 {miss}（一句话/服役/来源/状态，见 docs_meta.py）")
+        return problems, long_one
+    if h["服役"] not in docs_meta.SERVICES:
+        problems.append(f"docs/{p.name}：服役 `{h['服役']}` 不在 {docs_meta.SERVICES}")
+    # ⑨ 现役文档的 `.work/` 读数（2026-12-08 加）。`.work` 是会被清的临时区，
+    #    证据类老文档里的指针死了是历史正常态；但现役文档是要照着干活的口径，
+    #    读数点不开 = 复核链断。实测 6 篇 10 条（1003/713/1079/1116/1125/1129）。
+    if h["服役"] == "现役":
+        for ptr, line_no in work_pointers_dead(root, text):
+            problems.append(
+                f"docs/{p.name}:{line_no}：现役文档的 `.work` 读数 `{ptr}` 不在盘"
+                "（.work 是临时区，会被清）——把读数拷进 `_rigcheck/reports/` 改指活路径，"
+                "或正文自陈「已转述/不保留」")
+    if len(h["一句话"]) > 240:
+        long_one = True
+    return problems, long_one
+
+
+def _lint_refs(md: Path, root: Path, idx: dict, dup: dict) -> list:
+    """单个 md 的引用判据：文档引用存在性 / 裸编号歧义 / docs 路径 / 脚本 / 死证据指针。
+
+    lint() 与 `--staged` 共用；全局项（编号唯一、INDEX 收录、auto 块）不在本函数内。
+    """
+    docs = root / "docs"
+    problems: list[str] = []
+    text = md.read_text(encoding="utf-8", errors="ignore")
+    refs = [m.group(1) for m in RE_REF_BT.finditer(text)]
+    refs += [m.group(1) for m in RE_REF_FILE.finditer(text)]
+    for tok in refs:
+        if _resolve(tok, idx) is None:
+            problems.append(f"{md.relative_to(root).as_posix()}：引用 `{tok}` 没有对应文档")
+        elif re.fullmatch(r"\d{3,4}", tok) and len(dup.get(tok) or []) > 1:
+            problems.append(f"{md.relative_to(root).as_posix()}：裸编号 `{tok}` 有歧义"
+                            f"（{dup[tok]}）——写全名，别让人猜指哪篇")
+    for m in RE_DOCS_PATH.finditer(text):
+        if not (docs / m.group(1)).exists():
+            problems.append(f"{md.relative_to(root).as_posix()}：引用 docs/{m.group(1)} 不存在")
+    for m in RE_SCRIPT.finditer(text):
+        if not (effective_tool_root(root) / "_rigcheck" / m.group(1)).exists():
+            problems.append(f"{md.relative_to(root).as_posix()}：引用 _rigcheck/{m.group(1)} 不存在")
+    # ⑤ 证据指针存在性（2026-12-02 加，R35-F4）
+    # 判据与 219 的账/料总则配套：料不进库 → 指针会死 → 结论失去可复核性。
+    # 报错形态给两条出路：重跑补证，或把该结论降级为「已转述/目视」。
+    doc_rel = md.relative_to(root).as_posix()
+    for rel in dead_evidence(root, doc_rel, text):
+        problems.append(
+            f"{doc_rel}：证据指针 `_rigcheck/reports/{rel}` 不存在"
+            "——按 docs/219 账/料判据，料（可重跑 dump）不进库；"
+            "要么重跑补证，要么把该结论降级为「已转述」并在正文写明")
+    return problems
+
+
 def lint(root: Path):
     root = Path(root).resolve()
     docs = root / "docs"
@@ -766,26 +841,9 @@ def lint(root: Path):
                             "——人工位在文档头部四行，删掉这些副本")
     n_long = 0
     for p, text in docs_meta.iter_docs(docs):
-        if p.name == "README.md":
-            continue
-        h = docs_meta.headers_of(text)
-        miss = [k for k in docs_meta.KEYS if not h.get(k)]
-        if miss:
-            problems.append(f"docs/{p.name}：缺头部元数据 {miss}（一句话/服役/来源/状态，见 docs_meta.py）")
-            continue
-        if h["服役"] not in docs_meta.SERVICES:
-            problems.append(f"docs/{p.name}：服役 `{h['服役']}` 不在 {docs_meta.SERVICES}")
-        # ⑨ 现役文档的 `.work/` 读数（2026-12-08 加）。`.work` 是会被清的临时区，
-        #    证据类老文档里的指针死了是历史正常态；但现役文档是要照着干活的口径，
-        #    读数点不开 = 复核链断。实测 6 篇 10 条（1003/713/1079/1116/1125/1129）。
-        if h["服役"] == "现役":
-            for ptr, line_no in work_pointers_dead(root, text):
-                problems.append(
-                    f"docs/{p.name}:{line_no}：现役文档的 `.work` 读数 `{ptr}` 不在盘"
-                    "（.work 是临时区，会被清）——把读数拷进 `_rigcheck/reports/` 改指活路径，"
-                    "或正文自陈「已转述/不保留」")
-        if len(h["一句话"]) > 240:
-            n_long += 1
+        pr, long_one = _lint_header(p, root, text)
+        problems.extend(pr)
+        n_long += 1 if long_one else 0
     if n_long:
         infos.append(f"{n_long} 篇头部「一句话」超 240 字——索引只展示前 ~160 字，"
                      "细节请留在正文（头部太长等于把索引又抄了一遍）")
@@ -831,30 +889,7 @@ def lint(root: Path):
 
     targets = sorted(docs.glob("*.md")) + ([root / "AGENTS.md"] if (root / "AGENTS.md").exists() else [])
     for md in targets:
-        text = md.read_text(encoding="utf-8", errors="ignore")
-        refs = [m.group(1) for m in RE_REF_BT.finditer(text)]
-        refs += [m.group(1) for m in RE_REF_FILE.finditer(text)]
-        for tok in refs:
-            if _resolve(tok, idx) is None:
-                problems.append(f"{md.relative_to(root).as_posix()}：引用 `{tok}` 没有对应文档")
-            elif re.fullmatch(r"\d{3,4}", tok) and len(dup.get(tok) or []) > 1:
-                problems.append(f"{md.relative_to(root).as_posix()}：裸编号 `{tok}` 有歧义"
-                                f"（{dup[tok]}）——写全名，别让人猜指哪篇")
-        for m in RE_DOCS_PATH.finditer(text):
-            if not (docs / m.group(1)).exists():
-                problems.append(f"{md.relative_to(root).as_posix()}：引用 docs/{m.group(1)} 不存在")
-        for m in RE_SCRIPT.finditer(text):
-            if not (effective_tool_root(root) / "_rigcheck" / m.group(1)).exists():
-                problems.append(f"{md.relative_to(root).as_posix()}：引用 _rigcheck/{m.group(1)} 不存在")
-        # ⑤ 证据指针存在性（2026-12-02 加，R35-F4）
-        # 判据与 219 的账/料总则配套：料不进库 → 指针会死 → 结论失去可复核性。
-        # 报错形态给两条出路：重跑补证，或把该结论降级为「已转述/目视」。
-        doc_rel = md.relative_to(root).as_posix()
-        for rel in dead_evidence(root, doc_rel, text):
-            problems.append(
-                f"{doc_rel}：证据指针 `_rigcheck/reports/{rel}` 不存在"
-                "——按 docs/219 账/料判据，料（可重跑 dump）不进库；"
-                "要么重跑补证，要么把该结论降级为「已转述」并在正文写明")
+        problems.extend(_lint_refs(md, root, idx, dup))
 
     # ③ STAGE_DOCS 阶段分发表 → 文档存在性（brief「该读」的数据源，手维护最易漂移）
     import run
@@ -997,9 +1032,89 @@ def fix_links(docs_dir: Path) -> int:
     return changed
 
 
+def _staged_md(root: Path) -> list:
+    """staged 里本次新增/改动的 md（只认 docs/*.md 与 AGENTS.md，且文件在盘上）。"""
+    import subprocess
+    r = subprocess.run(
+        ["git", "-C", str(root), "diff", "--cached", "--name-only", "-z", "--diff-filter=AM"],
+        capture_output=True, text=True)
+    out = []
+    for p in (r.stdout or "").split("\0"):
+        if not p or not p.endswith((".md", ".markdown")):
+            continue
+        if p == "AGENTS.md" or p.startswith("docs/"):
+            if (root / p).is_file():
+                out.append(p)
+    return out
+
+
+def _staged_new(root: Path) -> list:
+    """staged 里本次**新增**的文件（ADD），供「新文档必须带索引」用。"""
+    import subprocess
+    r = subprocess.run(
+        ["git", "-C", str(root), "diff", "--cached", "--name-only", "-z", "--diff-filter=A"],
+        capture_output=True, text=True)
+    return [p for p in (r.stdout or "").split("\0") if p]
+
+
+def lint_staged(root: Path, rels: list):
+    """只判本次 staged 的 md（pre-commit 用，D7-7b）。
+
+    为什么不是「跑全量 lint 再过滤」：全量 39 项存量绝大多数与本次改动无关，
+    拿它们拦提交 = 任何人改任何文档都被拦到别人清零为止（和 E12 全量闸同一个坑）。
+    这里只跑**文件局部判据**（头部四行、引用存在性、裸编号歧义、死证据）；
+    全局项（编号唯一、INDEX 收录、auto 块、README 表格）留给全量 lint 与 19:30 报文。
+    """
+    root = Path(root).resolve()
+    docs = root / "docs"
+    idx = _doc_index(docs)
+    dup = _dup_numbers(docs)
+    problems, infos = [], []
+    long_n = 0
+    # 新增文档必须同时进 INDEX（table --write 会自动收录）：否则它一落地就是「未收录」存量红，
+    # 且本闸只判本次——不在这里拦，就没人拦得住「新文档不带索引」这个源头（2026-12-09 实测）。
+    index_p = docs / "_archive" / "INDEX.md"
+    index_text = index_p.read_text(encoding="utf-8", errors="ignore") if index_p.is_file() else ""
+    new_docs = [p for p in _staged_new(root) if p.startswith("docs/") and p.endswith(".md")
+                and (root / p).is_file() and p.count("/") == 1 and Path(p).name != "README.md"]
+    for p in new_docs:
+        if Path(p).name not in index_text:
+            problems.append(f"{p}：新增文档未收录进 docs/_archive/INDEX.md"
+                            "——先跑 `python _rigcheck/run.py table --write` 再一起提交")
+    for rel in sorted(rels):
+        p = root / rel
+        if not p.is_file() or p.suffix.lower() not in (".md", ".markdown"):
+            continue
+        if p.parent == docs:
+            pr, long_one = _lint_header(p, root, p.read_text(encoding="utf-8", errors="ignore"))
+            problems.extend(pr)
+            long_n += 1 if long_one else 0
+        elif rel != "AGENTS.md":
+            continue
+        problems.extend(_lint_refs(p, root, idx, dup))
+    if long_n:
+        infos.append(f"{long_n} 篇头部「一句话」超 240 字（提醒，不拦）")
+    return problems, infos
+
+
 def main(argv=None) -> int:
     import sys
+    argv = list(argv or [])
+    staged = "--staged" in argv
+    argv = [a for a in argv if a != "--staged"]
     root = Path(argv[0] if argv else ".")
+    if staged:
+        rels = _staged_md(root)
+        if not rels:
+            print("docs-lint(staged)：本次没有 docs/AGENTS 的 md 改动（跳）")
+            return 0
+        problems, infos = lint_staged(root, rels)
+        for p in problems:
+            print("× " + p)
+        for i in infos:
+            print("· " + i)
+        print(f"\ndocs-lint(staged)：{len(problems)} 个问题（只判 {len(rels)} 个本次改动文件，存量不拦）")
+        return 1 if problems else 0
     problems, infos = lint(root)
     for p in problems:
         print("× " + p)
