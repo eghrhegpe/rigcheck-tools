@@ -70,10 +70,13 @@
 24. **静默吞异常只罚增量**（R43-F5）：`except Exception/BaseException`（或裸 except）后函数体
     仅 `pass/continue` ＝把未知异常降级成「看起来正常」，是「假读数 / 静默 skip」的温床。
     存量按文件计数冻结在 `toollint_rules_baseline.STOCK["silent-broad-except"]`，同一文件变多即红。
+25. **判词横幅必须落在台账 digest 里**（2026-12-09，R44）：`run.py` 的 keep 摘要只放行
+    `rigcheck_tools.TOOLS[名].digest` 关键词，横幅首字面量不在名单 = 子进程打了终端看不到
+    （`AUTOSEC` 实撞）。stderr 豁免；存量按文件计数冻结在 `STOCK["banner-visible"]`，只罚增量。
 
 退出码：索引缺失或 Blender 旁路或台账不一致或存盘件踩默认或 UV 镜像漂移或判据镜像漂移
 或 manifest refs 入口洗交付段或未绑定名字或读数含仓内绝对路径或 reports 根级冒出名单外散件
-或宿主声明分叉或**新增未收编的根级脚本**或**规则 18–24 出现基线外新增** → 1；其余只告警。
+或宿主声明分叉或**新增未收编的根级脚本**或**规则 18–25 出现基线外新增** → 1；其余只告警。
 """
 from __future__ import annotations
 
@@ -419,6 +422,58 @@ def check_entry_convention(here: Path):
         m = re.search(r"^def main\(\):\s*$", t, re.M)
         if m and re.search(r"sys\.argv", t[m.end():m.end() + 2000]):
             hits.append(p.name)
+    return hits
+
+
+# ------------------------------------------------------------------ 规则 4b
+_BANNER_PRINT_RE = re.compile(r'print\s*\(\s*"(?P<w>[A-Z][A-Z0-9_]{2,})\s')
+
+
+def _stmt_text(lines, i):
+    """第 i 行（1 基）开始的 print 语句原文：按括号配平吃到收口，别按固定行窗猜。
+
+    固定 ±3 行窗会把「后面某行的 print(..., file=sys.stderr)」也算进本行，stdout 横幅
+    因此被误判成 stderr 而漏报（2026-12-09 自测第一版就吃了这个亏）。
+    """
+    txt = lines[i - 1]
+    bal = txt.count("(") - txt.count(")")
+    j = i
+    while bal > 0 and j < len(lines):
+        txt += lines[j]
+        bal += lines[j].count("(") - lines[j].count(")")
+        j += 1
+    return txt
+
+
+def check_visible_banner(here: Path):
+    """判词横幅的 print 首字面量必须落在台账 digest 关键词里，否则终端看不到它。
+
+    2026-12-09 实撞：bind_gate 里 `AUTOSEC …` 打出来了，`run.py bindgate` 终端却只有
+    GATE 一行——`run()` 的 keep 摘要只放行 `DIGEST` 关键词，非白名单前缀等于没打。
+    关键词不另抄名单，直接取 `rigcheck_tools.TOOLS` 的 digest（与 run.py 同源）；
+    只扫「首字面量是 `AAAA␠`」的 print（判词横幅形态），stderr 与调试串不罚。
+    """
+    try:
+        import rigcheck_tools
+    except Exception:
+        return []
+    hits = []
+    for m in sorted(rigcheck_tools.TOOLS.values(), key=lambda x: str(x.get("file"))):
+        keep = m.get("digest") or ()
+        f = here / str(m.get("file") or "")
+        if not keep or m.get("file") in (None, "") or not f.is_file():
+            continue
+        lines = f.read_text(encoding="utf-8", errors="replace").splitlines()
+        for i, ln in enumerate(lines, 1):
+            mm = _BANNER_PRINT_RE.search(ln)
+            if not mm:
+                continue
+            w = mm.group("w").strip()
+            if any(w in str(k) for k in keep):
+                continue
+            if "stderr" in _stmt_text(lines, i):
+                continue
+            hits.append((str(m.get("file")), i, "「%s」不在 digest %s" % (w, list(keep))))
     return hits
 
 
@@ -1890,6 +1945,8 @@ def run(root: Path, here: Path) -> int:
          trules.check_asset_ptr_canonical(root)),
         ("silent-broad-except", "静默吞未知异常（except Exception 后仅 pass/continue）只罚增量，R43-F5",
          trules.check_silent_broad_except(here)),
+        ("banner-visible", "判词横幅前缀不在台账 digest 里（run.py 的 keep 摘要会整行吞掉，R44）",
+         check_visible_banner(here)),
     ]
     for key, why, hits in r38:
         stock = dict(trbase.STOCK.get(key) or {})
