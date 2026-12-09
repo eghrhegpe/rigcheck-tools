@@ -69,6 +69,27 @@ DEFAULT_PROBES = ("DEF-upper_arm.L", "DEF-upper_arm.R",
                   "DEF-shin.L", "DEF-shin.R",
                   "DEF-spine.006")
 
+# G6 探针预设（ADR §二十.65 十三）：G6 历史默认只扫两根上臂骨，腿/腰的格子从来没进过
+# 判词——茉子那套手绑 rig 腰 5.27×/42mm 仍被判 OK 就是这么来的。预设不改变默认值
+# （历史判词可复现），要覆盖腿/腰时显式 `--deform-bones core|wide`。
+PROBE_PRESETS = {
+    "arm": ("DEF-upper_arm.L", "DEF-upper_arm.R"),                 # 历史默认（2 骨）
+    "core": ("DEF-upper_arm.L", "DEF-upper_arm.R",
+             "DEF-thigh.L", "DEF-thigh.R", "DEF-spine.005"),       # 臂 + 髋 + 腰（5 骨）
+    "wide": DEFAULT_PROBES + ("DEF-spine.005",),                   # 四肢 + 腰（10 骨）
+}
+
+
+def expand_probes(spec):
+    """探针规格 → 骨名表（纯函数）：`core`/`arm`/`wide` 走预设，其余按逗号表原样。
+
+    预设只展开，不校验骨是否存在；缺失骨由 sweep 那边报缺骨行，闸门不至于默默少扫。
+    """
+    key = str(spec).strip()
+    if key in PROBE_PRESETS:
+        return list(PROBE_PRESETS[key])
+    return [b.strip() for b in key.split(",") if b.strip()]
+
 
 # ── 纯判据（无 bpy，单测钉住） ───────────────────────────────────────────────
 def _part_probes(meshes):
@@ -724,7 +745,7 @@ def main(argv=None) -> int:
     if do_deform:
         import pose_sweep as ps
         import probe_policy as pp          # 延迟导入：纯判据部分不依赖它
-        pbones = [b.strip() for b in str(o.get("deform-bones", "DEF-upper_arm.L,DEF-upper_arm.R")).split(",") if b.strip()]
+        pbones = expand_probes(o.get("deform-bones", "arm"))
         dxs = ps.parse_range(o.get("deform-x", "-60,60,60"), (-60, 60, 60))
         dzs = ps.parse_range(o.get("deform-z", "-60,60"), (-60, 60, 120))
         rows6 = (ps.sweep_union(arm, meshes, pbones, dxs, dzs,

@@ -265,4 +265,14 @@ check("G6abs 混合类有一类超线就 FAIL",
       == "FAIL SKIN+CLOTH")
 check("G6abs OK 不动", bg.abs_floor_verdict("OK", _w(1.0), 8.0) == "OK")
 
+# G6 探针预设（ADR §二十.65 十三）：默认两骨不变，core/wide 才覆盖腿与腰
+check("探针预设 arm 两骨", bg.expand_probes("arm") == ["DEF-upper_arm.L", "DEF-upper_arm.R"])
+check("探针预设 core 含髋与腰",
+      bg.expand_probes("core") == ["DEF-upper_arm.L", "DEF-upper_arm.R",
+                                   "DEF-thigh.L", "DEF-thigh.R", "DEF-spine.005"])
+check("探针预设 wide 十骨含腰",
+      len(bg.expand_probes("wide")) == 10 and "DEF-spine.005" in bg.expand_probes("wide"))
+check("探针逗号表原样解析", bg.expand_probes("DEF-thigh.L, DEF-spine.005")
+      == ["DEF-thigh.L", "DEF-spine.005"])
+
 print("OK %d 项（G1/G2/G2b/G3/G4/G6abs/G9 边界 + 位移读数 + T1 烟测同件指纹）" % OK)
