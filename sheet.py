@@ -197,6 +197,10 @@ def draw_info(d, info, box, fonts):
         for ln in _meta_lines(d, meta, f_x, inner):
             d.text((x, y), fit_text(d, ln, f_x, inner), fill=SUB, font=f_x)
             y += 17
+    extra = str(info.get("extra") or "")
+    if extra:
+        d.text((x, y), fit_text(d, extra, f_x, inner), fill=SUB, font=f_x)
+        y += 17
     verdict = str(info.get("verdict") or "")
     if verdict:
         vcol = FAILC if verdict.upper().startswith("FAIL") else OKC

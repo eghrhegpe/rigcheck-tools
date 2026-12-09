@@ -10,6 +10,10 @@ import shot_meta as M  # noqa: E402
 
 
 class MetaLine(unittest.TestCase):
+
+    def test_tool_without_rev_is_not_rendered_as_dangling_word(self):
+        self.assertEqual(M.meta_line(asset="a", tool="eyediag"),
+                         "a · eyediag · %s" % M.when_string())   # 工具在、rev 不悬空
     def test_full_order(self):
         s = M.meta_line(asset="鞍马小春", verdict="WARN", key="max 22.2mm",
                         sha="8ba8cc77deadbeef", tool="shot_turnaround", rev="5",

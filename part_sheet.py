@@ -130,10 +130,12 @@ def main():
     gate = js["gate_mm"]
     panels = pj["panels"]
     _fail = sum(1 for p in panels if p["rec"]["verdict"] == "FAIL")
-    _meta = SMETA.meta_line(asset=os.path.basename(os.path.dirname(dp.rstrip(os.sep))) or "part_suite",
+    _meta = SMETA.meta_line(asset=js.get("asset") or os.path.basename(os.path.dirname(dp.rstrip(os.sep))) or "part_suite",
                             verdict="FAIL" if _fail else "PASS",
                             key="%d/%d 格 FAIL · gate %.1fmm" % (_fail, len(panels), gate),
-                            tool="part_sheet", rev="1")
+                            sha=js.get("source_sha8") or "",
+                            tool="part_sheet", rev="1",
+                            when=js.get("generated"))
 
     # 1) 难度序：FAIL → NEAR → PASS，同级按 max 降序
     grid(sorted(panels, key=rank), dp, gate, 3, "sheet_difficulty.png",

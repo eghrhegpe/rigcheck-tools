@@ -84,10 +84,14 @@ def main():
     f0 = load_font(16)
     # 抬头一行：哪件/哪个动作、判词、gate、工具版本、时间——图离开会话也能对回台账
     _now = rep.get("now") or {}
+    _mx = _now.get("max_mm")
+    _red = _now.get("red")
     _meta = SMETA.meta_line(
         asset=rep.get("asset") or os.path.basename(os.path.dirname(a.dir.rstrip(os.sep))) or a.tag,
         verdict=str(rep.get("verdict") or _now.get("verdict") or ""),
-        key="%s · gate %smm" % (a.tag, rep.get("gate_mm", _now.get("gate_mm", "?"))),
+        key="%s · max %smm · red %s · gate %smm" % (
+            a.tag, ("%.1f" % _mx) if isinstance(_mx, (int, float)) else "?",
+            _red if _red is not None else "?", rep.get("gate_mm", "?")),
         sha=rep.get("source_sha8") or "",
         tool="shots_compare_sheet", rev="1")
     dr.text((pad, 8), _meta, fill=(196, 202, 212), font=f0)
@@ -99,8 +103,10 @@ def main():
         cap = label[s] if s == "rest" else caps.get(s, label[s])
         for li, line in enumerate(wrap(cap, W - 8)):
             dr.text((x, pad + top + W + 8 + li * 32), line, fill=(238, 238, 242), font=f1)
+    _g = int(rep.get("gate_mm", 9))
+    _r = int(_red) if isinstance(_red, (int, float)) else 2 * _g
     leg = "红线 = 单边拉伸 >%dmm（2×gate）　橙 = %d–%dmm　gate=%dmm" % (
-        int(rep.get("now", {}).get("red_mm", 18)), int(rep.get("gate_mm", 9)),
+        _r, _g,
         int(rep.get("gate_mm", 9) * 2), int(rep.get("gate_mm", 9)))
     dr.text((pad, W + bar + pad + 10 + top), leg, fill=(180, 186, 196), font=f2)
     out = a.out or os.path.join(a.dir, a.tag + "_sheet.png")

@@ -46,7 +46,7 @@ def meta_line(asset: str = "", verdict: str = "", key: str = "", sha: str = "",
     """一条抬头：资产 · 判词 · 关键数 · 源 sha8 · 工具 rev · 时间[ · extra]。"""
     parts = []
     for v in (asset, verdict, key, (f"sha {sha[:8]}" if sha else ""),
-              (f"{tool} rev{rev}" if tool else ""), when_string(when), extra):
+              (f"{tool} rev{rev}" if tool and rev else tool), when_string(when), extra):
         s = str(v or "").strip()
         if s:
             parts.append(s)

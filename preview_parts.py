@@ -21,6 +21,8 @@ import argparse, colorsys, json, os, sys, time
 import bpy
 from mathutils import Matrix, Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import shot_meta as SMETA  # noqa: E402  抬头（sha8/时间）
 import render_common as RC  # noqa: E402  出图/相机唯一实现（T2b）
 import preview_geom
 import topology
@@ -210,6 +212,8 @@ def make_sheet(a, meta):
                         up_axis([o for o in bpy.data.objects if o.type == "MESH" and len(o.data.polygons)]),
                         a.front or "auto"),
                        "blender=%s  正交机位（手工基）  views=%s" % (bpy.app.version_string, a.views),
+                       "sha %s  when %s" % (SMETA.sha8(bpy.data.filepath) if bpy.data.filepath else "?",
+                                            SMETA.when_string()),
                        "tool=preview_parts.py + sheet.py"]}
     sp_path = os.path.join(outdir, "%s_sheet_spec.json" % a.tag)
     os.makedirs(outdir, exist_ok=True)
