@@ -67,6 +67,33 @@ RIGIFY_TO_VRM = {
     "rightHand":        "hand.R",
 }
 
+# 交付件的骨名族不止 Rigify：实测 2026-12-10「常陆茉子-制服-绑定-v2.glb」是 mixamorig: 系
+# （mixamorig:Hips / Spine / LeftUpLeg / LeftArm / LeftFoot …，另带 8 根 SkirtB*），
+# 原实现只试 "DEF-" + 骨名 → 当场「必需骨缺失 15/15」，一件交付件都过不了（ADR-010 已定 .vrm 是交付腿）。
+# **不能**拿 Rigify 的 def_suffix 反推 mixamo 名：Rigify 的 hips 落在 DEF-spine（第一根脊柱骨），
+# 而 mixamo 的骨盆叫 mixamorig:Hips——语义错一层，hips 会被错绑到 Spine 上。所以按 VRM 语义名单独列。
+_MIXAMO = {
+    "hips": "Hips", "spine": "Spine", "chest": "Spine1", "upperChest": "Spine2",
+    "neck": "Neck", "head": "Head",
+    "leftShoulder": "LeftShoulder", "leftUpperArm": "LeftArm",
+    "leftLowerArm": "LeftForeArm", "leftHand": "LeftHand",
+    "rightShoulder": "RightShoulder", "rightUpperArm": "RightArm",
+    "rightLowerArm": "RightForeArm", "rightHand": "RightHand",
+    "leftUpperLeg": "LeftUpLeg", "leftLowerLeg": "LeftLeg",
+    "leftFoot": "LeftFoot", "leftToes": "LeftToeBase",
+    "rightUpperLeg": "RightUpLeg", "rightLowerLeg": "RightLeg",
+    "rightFoot": "RightFoot", "rightToes": "RightToeBase",
+}
+
+
+def _node_candidates(vrm_name: str, def_suffix: str):
+    """同一根骨在交付件里可能的节点名：Rigify（DEF-/裸名）与 mixamo 前缀（按 VRM 语义名取）。"""
+    out = ["DEF-" + def_suffix, def_suffix]
+    if vrm_name in _MIXAMO:
+        out.append("mixamorig:" + _MIXAMO[vrm_name])
+    return out
+
+
 # 手指（可选，但出现必须按父子链完整）：VRM 用 Thumb/Index/Middle/Ring/Little，Rigify 用 thumb/f_index/...
 _FINGER_MAP = {
     "Thumb":   ("thumb", ["Metacarpal", "Proximal", "Distal"]),   # thumb.01=Metacarpal(0.x 叫 Proximal)
@@ -137,8 +164,7 @@ def build_human_bones(gltf: dict, verbose=False):
     mapped = set()
     missing_required = []
     for vrm_name, def_suffix in RIGIFY_TO_VRM.items():
-        node_name = "DEF-" + def_suffix
-        idx = name2idx.get(node_name)
+        idx = next((name2idx[c] for c in _node_candidates(vrm_name, def_suffix) if c in name2idx), None)
         if idx is None:
             if vrm_name in REQUIRED_BONES:
                 missing_required.append(vrm_name)
