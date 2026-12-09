@@ -38,6 +38,7 @@ import { statsEmpty } from './js/empty_stats.js';
 import { multipartRow, flagChipsHtml, multipartSummaryHtml, semTargetIndex } from './js/multipart_join.js';
 import { createDefectTabs } from './js/defect_tabs.js';
 import { createVariantReads } from './js/variant_reads.js';
+import { variantPool } from './js/variant_pool.js';
 import { createCritPanel } from './js/crit_panel.js';
 
 let q = new URLSearchParams(location.search);
@@ -161,8 +162,7 @@ async function openUVDensityPreview() {
   const pm = await partmap(dir);
   if (!isCurrent()) return;
   if (!pm || pm.error) { toast('变体清单读取失败：' + (pm?.error || 'unknown')); return; }
-  const vs = (pm?.variants || []).filter(v => !v.broken
-    && (v.format === 'obj' || /\.obj$/i.test(String(v.name || ''))));
+  const { healthy: vs } = variantPool(pm, null, { objOnly: true });
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
   const { pool, uvObj } = pickUvPreviewVariant(vs, curOutfit, gen?.dir);
   if (!pool.length) { toast('当前服装/生成源下没有可用 OBJ 变体，3D 密度预览无件可开'); return; }
@@ -213,16 +213,8 @@ async function openArea3DPreview(rec, focusShell = null) {
   const pm = await partmap(dir);
   if (!isCurrent()) return;
   const base = String(ab.file || '').replace(/\\/g, '/').split('/').pop();
-  const vs = (pm?.variants || []).filter(v => v.registered && !v.broken);
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
-  let pool = gen ? vs.filter(v => v.dir === gen.dir) : vs;
-  if (outfit) {
-    const own = pool.filter(v => {
-      const s = String(v.name || '').replace(/\\/g, '/');
-      return s.startsWith(outfit + '/') || s.includes('/' + outfit + '/');
-    });
-    if (own.length) pool = own;
-  }
+  const { playable: pool } = variantPool(pm, gen?.dir, { outfit });
   const v = pool.find(x =>
     String(x.name || '').replace(/\\/g, '/').split('/').pop() === base);
   if (!v) return;
@@ -427,8 +419,7 @@ async function ensureVariant3D(wantArg = '') {
   const pm = await partmap(dir);
   if (!isCurrent()) return;
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
-  const pool = (pm?.variants || []).filter(v => v.registered && !v.broken);
-  const vs = gen ? pool.filter(v => v.dir === gen.dir) : pool;
+  const { playable: vs } = variantPool(pm, gen?.dir);
   const norm = x => String(x || '').replace(/\\/g, '/');
   const hit = want && vs.find(v => norm(v.name) === norm(want) || norm(v.rel) === norm(want) || norm(v.name).endsWith(norm(want)));
   if (want && !hit) toast('深链版未登记或不属于本生成源：' + want + '，已回退第一版');
@@ -1145,8 +1136,7 @@ async function renderV3dPick() {
   const pm = await partmap(dir);
   if (!isCurrent()) return;
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
-  const vsAll = (pm?.variants || []).filter(v => v.registered && !v.broken);
-  const vs = gen ? vsAll.filter(v => v.dir === gen.dir) : vsAll;
+  const { playable: vs } = variantPool(pm, gen?.dir);
   if (!vs.length) { pick.hidden = true; return; }
   pick.hidden = false;
   pick.innerHTML = vs.map(v => `<button type="button" class="chipbtn${v.name === _vFocus ? ' on' : ''}"
@@ -1193,7 +1183,6 @@ async function renderVariant() {
   if (!isCurrent()) return;
   hdrAge('variantAsset', dir, 'partmap', dir);
   if (!pm || pm.error) return grid.innerHTML = `<div class="irep">⚠ ${pm?.error || '接口失败'}<br>白模登记：python _rigcheck\\variant_scan.py --asset "${dir}"</div>`;
-  const vsAll = pm.variants || [];
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
   if (!gen && (curAsset?.generations || []).length) {
     applyVariantTabGate(0, null);
@@ -1201,8 +1190,10 @@ async function renderVariant() {
       当前服装「${esc(curOutfit || '未选')}」没有可见的生成源（asset.json 的服装归属可能与生成源不一致）。
       请在顶栏切换服装 / 生成源；要修根因改 <code>asset.json</code> 的 <code>files.primary_outfit</code>。</div>`;
   }
-  const vs = gen ? vsAll.filter(v => v.dir === gen.dir) : vsAll;
-  applyVariantTabGate(vs.filter(v => v.registered && !v.broken).length, gen?.name);  // 164 能力门控
+  const pool = variantPool(pm, gen?.dir);
+  const vsAll = pool.all;
+  const vs = pool.scoped;
+  applyVariantTabGate(pool.playable.length, gen?.name);  // 164 能力门控
   const genNote = gen && !vs.length
     ? `<div class="guide" style="grid-column:1/-1">生成源「${esc(gen.name)}」无变体读数（先跑 variant_scan）</div>` : '';
   if (!vsAll.length) return grid.innerHTML =
@@ -1322,8 +1313,9 @@ async function renderPart() {
   if (!isCurrent()) return;
   hdrAge('partAsset', dir, 'partmap', dir);
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
-  const vsAll = (pm?.variants || []).filter(v => v.registered && !v.broken);
-  const vs = gen ? vsAll.filter(v => v.dir === gen.dir) : vsAll;
+  const pool = variantPool(pm, gen?.dir);
+  const vsAll = pool.allPlayable;
+  const vs = pool.playable;
   if (!vsAll.length) return body.innerHTML =
     `<div class="guide">无已登记的逐${partTerm('component')}读数。先在「变体」页确认白模进门，再跑
      <code>python _rigcheck\\variant_scan.py --asset "${dir}"</code></div>`;
@@ -3402,8 +3394,8 @@ async function toggleQuad() {
   if (!dir) return toast('先在顶栏选资产');
   const pm = await partmap(dir);
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
-  const pool = (pm?.variants || []).filter(v => v.registered && !v.broken);
-  const vs = (gen ? pool.filter(v => v.dir === gen.dir) : pool).slice(0, 4);
+  const { playable } = variantPool(pm, gen?.dir);
+  const vs = playable.slice(0, 4);
   // 门控失败时如果当前还停在「四模同框」，不能把用户干留在空 2×2：
   // 落到单版 3D（再由 setVariantTab 的门控决定是否能进），并保留 toast 说明原因。
   const leaveQuadTo3D = () => { if (vTab === 'quad') setVariantTab('3d'); };
