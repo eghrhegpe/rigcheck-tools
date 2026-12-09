@@ -698,6 +698,8 @@ TOOLS["uv_weld_pack"] = {"file": "uv_weld_pack.py", "runner": "blender_script", 
                         "purpose": "先按 0.1mm 量化焊重合顶点，再把组 UV pack 到 0–1（不重展）。"}
 TOOLS["weight_slot_fix"] = {"file": "weight_slot_fix.py", "runner": "blender_file", "digest": None, "entry": None,
                            "purpose": "热区带权重平滑（「错骨小格」重分配）"}
+TOOLS["deliver_snapshot"] = {"file": "deliver_snapshot.py", "runner": "py", "digest": ("SNAPSHOT",), "entry": None,
+                            "purpose": "deliver 四环读数现状快照：改 deliver 前钉基线，改完 --check 判零漂移"}
 
 # ── 2026-12-09 批量收编（三）：剩余 7 件，runner 按 docstring 的 blender 调用式判定 ──
 # 带 x.blend 的用 blender_file；--factory-startup 的用 blender_script。

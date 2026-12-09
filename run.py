@@ -909,6 +909,27 @@ def deform_needs_glb(pd: dict) -> tuple[bool, str]:
     return (bool(why), "；".join(why))
 
 
+def _deliver_shots(a, glb: Path, out_path: str) -> str:
+    """deliver --shots auto 的共用段：渲一张交付现状图 → 返回 deliver_shots.json 路径。
+
+    失败不拦交付（照 --s3gate auto 的口径）：打印 + 落 error.log，返回 ""，
+    manifest 就不写 checks.shots——「没留下图」要在日志里可见，不能装成留下过。
+    """
+    import deliver_shots as _dsh
+    od = _dsh.outdir_for(Path(out_path))
+    print(f"复检：交付现状图（--shots auto）→ {od}")
+    r = _dsh.render(glb, od, size=getattr(a, "shots_size", 512),
+                    front_axis=getattr(a, "shots_front_axis", ""))
+    if r.get("ok"):
+        sha = str(r.get("contact_sha256") or "")[:12]
+        print(f"  ok {r.get('contact')}（{r.get('elapsed_s')}s，sha {sha}）")
+        for n in r.get("notes") or []:
+            print(f"    {n}")
+        return str(od / "deliver_shots.json")
+    print(f"  注意： 交付现状图失败（{r.get('error')}）——不拦交付；日志 {r.get('error_log')}")
+    return ""
+
+
 def cmd_deliver(a) -> int:
     asset = a.asset
     if getattr(a, "primary_outfit", ""):
@@ -1066,11 +1087,16 @@ def cmd_deliver(a) -> int:
         print("3/5 绑定：跳过（--bind-intent static → bind=na）")
         print("4/5 形变：跳过（静态件无骨架可摆）")
         print("5/5 动作：跳过（静态件不带动作）")
+        _shots_json = ""
+        if getattr(a, "shots", "") == "auto":
+            _shots_json = _deliver_shots(a, glb, a.out)
         print("固化 asset.json（bind=na）")
         margs = ["--asset", asset, "--kind", a.kind, "--source", a.source,
                  "--blend", str(blend), "--glb", str(glb), _flag["gate"], str(gate_rep),
                  _flag["split"], str(split_rep),
                  "--bind", "na", "--out", a.out] + _manifest_opts()
+        if _shots_json:
+            margs += ["--shots", _shots_json]
         p = run_py("manifest", margs, verbose=a.verbose)
         print("  " + (p.stdout.strip().splitlines()[-1] if p.stdout.strip() else p.stderr.strip()[-300:]))
         if p.returncode >= 2:
@@ -1143,6 +1169,9 @@ def cmd_deliver(a) -> int:
     if _crash("动作步", p, anim_rep):
         return 2
 
+    _shots_json = ""
+    if getattr(a, "shots", "") == "auto":
+        _shots_json = _deliver_shots(a, glb, a.out)
     print("固化 asset.json")
     margs = ["--asset", asset, "--kind", a.kind, "--source", a.source,
              "--blend", str(blend), "--glb", str(glb),
@@ -1150,6 +1179,8 @@ def cmd_deliver(a) -> int:
              _flag["split"], str(split_rep),
              "--bind", bind, "--out", a.out]
     margs += _manifest_opts()
+    if _shots_json:
+        margs += ["--shots", _shots_json]
     p = run_py("manifest", margs, verbose=a.verbose)
     print("  " + (p.stdout.strip().splitlines()[-1] if p.stdout.strip() else p.stderr.strip()[-300:]))
     # 「没跑」必须在交付日志里可见：否则下一轮盘点会看到「checks.s3gate 全缺」，
@@ -5094,6 +5125,15 @@ def main(argv=None) -> int:
     d.add_argument("--defects", choices=("", "auto", "strict"), default="",
                    help="缺陷账：auto=跑 defect_inv 落 _defects.json 并打判词（不拦交付）；"
                         "strict=render 硬线（同件 ≥2mm 自交 0 且翻转 0）不过就拒交付")
+    d.add_argument("--shots", choices=("", "auto"), default="",
+                   help="复检现状图：auto=固化前渲一份四视图 contact 到 <件目录>/体检图/交付现状/，"
+                        "manifest 冻结 checks.shots（图/数分工的图那一半）。失败只落 error.log 不拦交付。"
+                        "默认关：四视图是分钟级，不该拖慢每次交付")
+    d.add_argument("--shots-size", type=int, default=512,
+                   help="--shots auto 的分辨率（默认 512，与截图栈验收档同口径）")
+    d.add_argument("--shots-front-axis", default="",
+                   help="--shots auto 的正面轴覆盖（-Y 写作 --shots-front-axis=-Y）；"
+                        "不给则按骨架自动判，方向判反的件要显式给")
     d.add_argument("--bind-intent", dest="bind_intent", choices=("bind", "static"), default="bind",
                    help="static=静态展示件：跳过绑定/形变/动作三步，asset.json 写 bind=na")
     d.set_defaults(func=cmd_deliver)
