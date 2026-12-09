@@ -46,11 +46,14 @@ def parse_args():
         elif k == "--rotate":
             a["rotate"] = argv[i + 1] not in ("0", "false", "False"); i += 2
         else:
-            raise SystemExit("unknown arg: %s" % k)
+            print("unknown arg: %s" % k, file=sys.stderr)
+            raise SystemExit(2)
     if not a["dir"] or not a["outdir"]:
-        raise SystemExit("need --dir and --outdir")
+        print("need --dir and --outdir", file=sys.stderr)
+        raise SystemExit(2)
     if a["mode"] not in ("pack", "weld"):
-        raise SystemExit("--mode must be pack|weld")
+        print("--mode must be pack|weld", file=sys.stderr)
+        raise SystemExit(2)
     return a
 
 
@@ -77,7 +80,8 @@ def one(path, outdir, margin, rotate, mode):
     me = obj.data
     nv0, nface0 = len(me.vertices), len(me.polygons)
     if nv0 != nv_obj:
-        raise SystemExit("顶点数不一致：OBJ %d / 导入 %d，无法按序号焊" % (nv_obj, nv0))
+        print("顶点数不一致：OBJ %d / 导入 %d，无法按序号焊" % (nv_obj, nv0), file=sys.stderr)
+        raise SystemExit(2)
     area0 = uv_area(me)
     bm = bmesh.new(); bm.from_mesh(me)
     bm.verts.ensure_lookup_table()

@@ -19,6 +19,7 @@ import re
 import sys
 from collections import defaultdict
 from pathlib import Path
+from rigcheck_util import ensure_utf8_stdio
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -179,4 +180,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    ensure_utf8_stdio()
     sys.exit(main())

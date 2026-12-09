@@ -48,9 +48,11 @@ def parse_args():
         elif k == "--facing":
             a["facing"] = argv[i + 1]; i += 2
         else:
-            raise SystemExit("unknown arg: %s" % k)
+            print("unknown arg: %s" % k, file=sys.stderr)
+            raise SystemExit(2)
     if not a["dir"] or not a["outdir"]:
-        raise SystemExit("need --dir and --outdir")
+        print("need --dir and --outdir", file=sys.stderr)
+        raise SystemExit(2)
     return a
 
 
@@ -121,7 +123,8 @@ def main():
         bpy.ops.wm.obj_import(filepath=os.path.join(a["dir"], fn))
         new = [o for o in bpy.context.scene.objects if o.type == "MESH" and o not in before]
         if not new:
-            raise SystemExit(f"导入没有网格：{fn}")
+            print(f"导入没有网格：{fn}", file=sys.stderr)
+            raise SystemExit(2)
         for o in new:
             o.name = group
             me = o.data

@@ -15,6 +15,7 @@ import sys
 from PIL import Image, ImageDraw, ImageFont
 
 import shot_meta as SMETA
+from rigcheck_util import ensure_utf8_stdio
 
 FONT = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
 FONT_B = "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"
@@ -124,7 +125,8 @@ def grid(panels, dirpath, gate, cols, outname, title, meta=""):
 def main():
     dp = _opt("--dir")
     if not dp:
-        sys.exit("用法: python3 part_sheet.py --dir <part_suite 输出目录>")
+        print("用法: python3 part_sheet.py --dir <part_suite 输出目录>", file=sys.stderr)
+        raise SystemExit(2)
     js = json.load(open(os.path.join(dp, "part_suite.json"), encoding="utf-8"))
     pj = json.load(open(os.path.join(dp, "panels.json"), encoding="utf-8"))
     gate = js["gate_mm"]
@@ -160,4 +162,5 @@ def main():
 
 
 if __name__ == "__main__":
+    ensure_utf8_stdio()
     main()

@@ -194,9 +194,58 @@ def check_test_exit_code(here: Path, only=None):
             if isinstance(sub, ast.Raise):
                 has_exit = True
                 break
+        # 2026-12-09 实测（_tmp 探针：assert 反掉后真实 rc=1）：
+        # `if __name__ == "__main__": test_a(); test_b()` 这种「直接调 test_*」的块，
+        # 函数体内有未被 except 吞掉的 assert/raise 时失败会抛未捕获异常 ⇒ 子进程 rc≠0，
+        # selftest 能判 ✗。原口径把这类也算红，属**判据过严**，订正为豁免。
+        if not has_exit and _test_calls_exit(tree, main_block):
+            has_exit = True
         if not has_exit:
             hits.append((p.name, main_block.lineno, "__main__ 块没有 sys.exit / raise SystemExit ⇒ 失败也退 0"))
     return sorted(hits)
+
+
+def _test_calls_exit(tree, main_block) -> bool:
+    """`__main__` 块直接调本文件 test_* 函数，且函数体有「不会被 except 吞」的 assert/raise。
+
+    保守点：
+    - `__main__` 块里只要有 try（不论 handler 写什么），一律不豁免——怕失败被吞成 0；
+    - 函数体内的 assert/raise 若在某个 try 里，且该 try 的任一 handler 不含 raise，判为可被吞。
+    """
+    for sub in ast.walk(main_block):
+        if isinstance(sub, ast.Try):
+            return False
+    # 泛化：__main__ 里直接调用的**本文件函数**都算（不止 test_* —— test_shell_key.py 是 main()）。
+    # 循环形态（`for k,v in fns: v()`，函数由 globals() 过滤 test_ 前缀得来）单独认：
+    # 块里出现 globals() 且伴随 "test_" 字面量 ⇒ 等价于直接调用本文件 test_*。
+    for sub in ast.walk(main_block):
+        if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Name) and sub.func.id == "globals":
+            if any(isinstance(x, ast.Constant) and isinstance(x.value, str) and "test_" in x.value
+                   for x in ast.walk(main_block)):
+                return True
+    called = {sub.func.id for sub in ast.walk(main_block)
+              if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Name)}
+    if not called:
+        return False
+    parents = {id(c): n for n in ast.walk(tree) for c in ast.iter_child_nodes(n)}
+
+    def swallowed(node) -> bool:
+        p = parents.get(id(node))
+        while p is not None:
+            if isinstance(p, ast.Try):
+                for h in p.handlers:
+                    if not any(isinstance(x, ast.Raise) for x in ast.walk(h)):
+                        return True
+            p = parents.get(id(p))
+        return False
+
+    for node in tree.body:
+        if not isinstance(node, ast.FunctionDef) or node.name not in called:
+            continue
+        for sub in ast.walk(node):
+            if isinstance(sub, (ast.Assert, ast.Raise)) and not swallowed(sub):
+                return True
+    return False
 
 
 def _func_exits(tree, name: str) -> bool:

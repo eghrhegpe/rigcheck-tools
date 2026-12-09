@@ -268,7 +268,8 @@ def main():
         za = float(toks[1]) if len(toks) == 4 and toks[0] == which else None
         part_loops = [l for l in boundary_components(bm) if owner(l) == which]
         if not part_loops:
-            raise SystemExit(f"FAIL：crop 需要先能识别 {which} 件开口环")
+            print(f"FAIL：crop 需要先能识别 {which} 件开口环", file=sys.stderr)
+            raise SystemExit(2)
         target = min(part_loops, key=lambda l: abs(l["centroid"].z - za)) if za else \
             min(part_loops, key=lambda l: l["centroid"].z)
         # 2) 该环所属壳的所有几何
@@ -341,11 +342,13 @@ def main():
         elif len(toks) == 2:
             za, zb = float(toks[0]), float(toks[1])
         else:
-            raise SystemExit("--rings 只接受 '0.861:0.864' 或 'head:0.861:body:0.864'")
+            print("--rings 只接受 '0.861:0.864' 或 'head:0.861:body:0.864'", file=sys.stderr)
+            raise SystemExit(2)
         cand_a = [k for k, l in enumerate(loops) if oa is None or owner(l) == oa]
         cand_b = [k for k, l in enumerate(loops) if ob is None or owner(l) == ob]
         if not cand_a or not cand_b:
-            raise SystemExit("FAIL：--rings 指定的件里没有开口环")
+            print("FAIL：--rings 指定的件里没有开口环", file=sys.stderr)
+            raise SystemExit(2)
         ia = min(cand_a, key=lambda k: abs(loops[k]["centroid"].z - za))
         ib = min(cand_b, key=lambda k: abs(loops[k]["centroid"].z - zb))
         la, lb = loops[ia], loops[ib]

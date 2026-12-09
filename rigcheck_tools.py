@@ -729,7 +729,7 @@ TOOLS["loc_budget"] = {"file": "loc_budget.py", "runner": "py", "digest": None, 
                       "purpose": "截图簇行数预算账本（T0 的一部分，纯 python，不开 Blender）"}
 TOOLS["manifest_check"] = {"file": "manifest_check.py", "runner": "py", "digest": None, "entry": None,
                           "purpose": "breadth_manifest/1 闭环检查（ADR §十八.5）：切换 klass_for 前必须全绿。"}
-TOOLS["proof_marks"] = {"file": "proof_marks.py", "runner": "py", "digest": None, "entry": None,
+TOOLS["proof_marks"] = {"file": "proof_marks.py", "runner": "blender_file", "digest": None, "entry": None,
                        "purpose": "把超线边打成红点再出图（取证：同一机位、同一姿势）"}
 TOOLS["repack_export"] = {"file": "repack_export.py", "runner": "py", "digest": None, "entry": None,
                          "purpose": "把重打包结果落成文件：新 UV + 重烘焙贴图，导出到独立目录，绝不动原件。"}
@@ -740,7 +740,7 @@ TOOLS["shell_list_audit"] = {"file": "shell_list_audit.py", "runner": "py", "dig
 
 # ── 2026-12-09 批量收编（二）：有 __main__ 的 Blender 探针（runner=blender_script，digest 暂 None）──
 # 依据：文件里有 __main__ 且不依赖外部 --blend；无 __main__ 的 7 件留待人工确认后再登记。
-TOOLS["apply_align_card"] = {"file": "apply_align_card.py", "runner": "python", "digest": None, "entry": None,
+TOOLS["apply_align_card"] = {"file": "apply_align_card.py", "runner": None, "digest": None, "entry": None,
                             "purpose": "把 align-workbench 导出的卡落到 Blender（通用版）。"}
 TOOLS["arm_mirror_fix"] = {"file": "arm_mirror_fix.py", "runner": "blender_file", "digest": None, "entry": None,
                           "purpose": "用左臂镜像修复右臂 DEF 骨（Rigify DEF 层）"}
