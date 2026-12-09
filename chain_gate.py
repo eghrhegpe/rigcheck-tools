@@ -37,7 +37,8 @@ SPINE = ["DEF-spine.001", "DEF-spine.002", "DEF-spine.003",
 def parse_argv():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     o = {"totals": "45,60,70", "joints": 6, "out": "chain_gate.json", "asset": "asset",
-         "mode": "chain", "influences": "4", "limit": 2.1, "parts": False}
+         "mode": "chain", "influences": "4", "limit": 2.1, "parts": False,
+         "seams": False, "seam_mm": 2.0}
     i = 0
     while i < len(argv):
         for k in ("--totals", "--out", "--asset", "--mode", "--influences"):
@@ -48,6 +49,10 @@ def parse_argv():
                 o["joints"] = int(argv[i + 1]); i += 2
             elif argv[i] == "--limit":
                 o["limit"] = float(argv[i + 1]); i += 2
+            elif argv[i] == "--seams":
+                o["seams"] = True; i += 1
+            elif argv[i] == "--seam-mm":
+                o["seam_mm"] = float(argv[i + 1]); i += 2
             elif argv[i] == "--parts":
                 o["parts"] = True; i += 1
             else:
@@ -132,6 +137,30 @@ def main():
     for m in meshes:
         groups.setdefault(ps.klass(m.name), []).append(m.name)
 
+    # 跨件贴合点（拆件切缝）：静止重合、权重不同 → 摆开就分缝，即「白牙」。
+    # 逐件边集只有件内边，**永远看不见这条缝**（ADR §二十.54 的闸门盲区）。
+    names_all = [m.name for m in meshes]
+    seam_i0 = seam_i1 = None
+    if o["seams"]:
+        P = np.concatenate([rest[n] for n in names_all])
+        owner = np.concatenate([np.full(len(rest[n]), k) for k, n in enumerate(names_all)])
+        key = np.round(P * 10000).astype(np.int64)
+        order = np.lexsort((key[:, 2], key[:, 1], key[:, 0]))
+        ks, idx = key[order], order
+        pr = np.where(np.all(ks[1:] == ks[:-1], axis=1))[0]
+        a, b = idx[pr], idx[pr + 1]
+        keep = owner[a] != owner[b]
+        seam_i0, seam_i1 = a[keep], b[keep]
+        print("CHAIN 切缝对 %d（跨件贴合点）" % len(seam_i0))
+
+    def _seam(cur_all):
+        if seam_i0 is None or not len(seam_i0):
+            return {}
+        d = np.linalg.norm(cur_all[seam_i0] - cur_all[seam_i1], axis=1) * 1000.0
+        return {"seam_p99_mm": round(float(np.quantile(d, 0.99)), 2),
+                "seam_max_mm": round(float(d.max()), 2),
+                "seam_gt1": int((d > 1.0).sum()), "seam_n": int(len(d))}
+
     rows, part_rows = [], []
     for total in totals:
         for sgn in (+1, -1):
@@ -160,10 +189,13 @@ def main():
                     r.update({"class": cls, "total_deg": total * sgn,
                               "joints": len(applied), "deg_each": round(each, 1)})
                     cls_rows.append(r)
+            sm = _seam(np.concatenate([cur[n] for n in names_all]))
             bad = [r for r in cls_rows if r["p999"] > o["limit"]]
-            verdict = "FAIL " + "+".join(sorted(r["class"].upper() for r in bad)) if bad else "PASS"
+            seam_bad = bool(sm) and sm["seam_p99_mm"] > o["seam_mm"]
+            parts_bad = [r["class"].upper() for r in bad] + (["SEAM"] if seam_bad else [])
+            verdict = "FAIL " + "+".join(sorted(parts_bad)) if parts_bad else "PASS"
             for r in cls_rows:
-                r["verdict"] = verdict
+                r.update(sm); r["verdict"] = verdict
                 rows.append(r)
             w = max(cls_rows, key=lambda r: r["p999"]) if cls_rows else {"p999": 0, "els": 0,
                                                                         "abs_p999_mm": 0,
@@ -171,10 +203,13 @@ def main():
                                                                         "max_disp_mm": 0,
                                                                         "spike_rate": 0}
             print("CHAIN %-5s %5.1f° / %d 节，每节 %+.1f°  p999 %.2f（%s）ELS %.3f  abs %.1fmm  "
-                  "max %.1fmm  disp %.1fmm  spike %.2f%%"
+                  "max %.1fmm  disp %.1fmm  spike %.2f%%%s"
                   % (verdict, total * sgn, len(applied), each, w["p999"], w.get("class", "-"),
                      w["els"], w["abs_p999_mm"], w["abs_max_mm"], w["max_disp_mm"],
-                     100 * w["spike_rate"]))
+                     100 * w["spike_rate"],
+                     ("  切缝 p99 %.1fmm max %.1fmm >1mm %d/%d"
+                      % (sm["seam_p99_mm"], sm["seam_max_mm"], sm["seam_gt1"], sm["seam_n"])
+                      if sm else "")))
             ps._clear(arm)
 
     if part_rows:
