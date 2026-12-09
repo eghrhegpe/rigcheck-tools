@@ -585,6 +585,10 @@ TOOLS["seam_weight_lock"] = {"file": "seam_weight_lock.py", "runner": "blender_f
                               "digest": ("SEAMLOCK", "Saved|"), "entry": None,
                               "purpose": "拆件切缝权重锁定实验：贴合点权重取平均(+外圈平滑)，压白牙（ADR §二十.54）"}
 
+TOOLS["weight_format_check"] = {"file": "weight_format_check.py", "runner": "blender_file",
+                                 "digest": ("WFC ", "JSON|"), "entry": None,
+                                 "purpose": "权重格式化体检：≤4 影响 / Σ=1 / 无 0 权 / 已绑 / 组名对骨（blend 与 glb 双尺）（ADR §二十.56）"}
+
 TOOLS["weight_fix_apply"] = {"file": "weight_fix_apply.py", "runner": "blender_file",
                              "digest": ("WFIX ", "Saved|"), "entry": None,
                              "purpose": "权重修复落盘：归一化+拉普拉斯平滑（保 top4），写新 blend（ADR §二十.51）"}
