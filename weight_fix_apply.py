@@ -24,7 +24,7 @@ import pose_sweep as ps  # noqa: E402
 def parse_argv():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     o = {"alpha": 0.3, "iters": 2, "top": 4, "floor": 0.004,
-         "out": "fixed.blend", "normalize": True}
+         "out": "fixed.blend", "normalize": True, "mode": "smooth"}
     i = 0
     while i < len(argv):
         if argv[i] == "--alpha":
@@ -37,6 +37,8 @@ def parse_argv():
             o["floor"] = float(argv[i + 1]); i += 2
         elif argv[i] == "--out":
             o["out"] = argv[i + 1]; i += 2
+        elif argv[i] == "--mode":
+            o["mode"] = argv[i + 1]; i += 2
         elif argv[i] == "--no-normalize":
             o["normalize"] = False; i += 1
         else:
@@ -111,16 +113,20 @@ def main():
     chg, per_vert = [], 0
     for m in meshes:
         w0 = read_weights(m)
-        w1 = smooth(m, normalize(w0) if o["normalize"] else w0, o["alpha"], o["iters"],
-                    o["top"], o["floor"])
+        base = normalize(w0) if o["normalize"] else w0
+        if o["mode"] == "cap":
+            w1 = [dict(sorted(d.items(), key=lambda t: -t[1])[:o["top"]]) for d in base]
+            w1 = [{k: v / sum(d.values()) for k, v in d.items()} if d else {} for d in w1]
+        else:
+            w1 = smooth(m, base, o["alpha"], o["iters"], o["top"], o["floor"])
         write_weights(m, w1)
         for a, b in zip(w0, w1):
             keys = set(a) | set(b)
             s = sum(abs(a.get(k, 0.0) - b.get(k, 0.0)) for k in keys)
             chg.append(s)
         per_vert += len(w0)
-    print("WFIX alpha %.2f iters %d top %d floor %.3f 件 %d 顶点 %d ｜ 权重 L1 变化 中位 %.3f 最大 %.3f"
-          % (o["alpha"], o["iters"], o["top"], o["floor"], len(meshes), per_vert,
+    print("WFIX mode %s alpha %.2f iters %d top %d floor %.3f 件 %d 顶点 %d ｜ 权重 L1 变化 中位 %.3f 最大 %.3f"
+          % (o["mode"], o["alpha"], o["iters"], o["top"], o["floor"], len(meshes), per_vert,
              float(np.median(chg)), float(np.max(chg))))
     out = Path(o["out"]); out.parent.mkdir(parents=True, exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=str(out.resolve()))
