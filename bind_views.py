@@ -44,6 +44,9 @@ import palette_util as pu  # noqa: E402
 import pose_util  # noqa: E402
 import render_common  # noqa: E402  出图守门单源（docs/1164）
 import shotlib as S  # noqa: E402  （相机/采样唯一实现）
+import shot_meta as SMETA  # noqa: E402  抬头信息行（资产/关键数/sha/rev/时间）
+
+BV_REV = "3"   # 卡面口径：rev3 起带信息卡抬头（上一轮 rev2 = heat 量程改版）
 import view_contract as VC  # noqa: E402  视图命名唯一契约
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
 
@@ -522,7 +525,8 @@ def main(argv=None) -> int:
                 render_common.render_to(sc, path)   # 出图守门：空图/裁边
             tiles[v] = path
         doc["rows"].append({"state": state, "bone": bones, "deg": ax if bones else None,
-                            "az": az if bones else None, "read": read, "tiles": tiles})
+                            "az": az if bones else None, "read": read,
+                            "max_mm": round(float(maxmm), 1), "tiles": tiles})
         print("TILE %-10s %s" % (state, read or "rest"))
 
     pose_util.unmute_all()
@@ -535,6 +539,36 @@ def main(argv=None) -> int:
                 m.data.color_attributes.remove(a)
         sc.display.shading.color_type = "OBJECT"
 
+    # 抬头信息（关掉会话后仍要能看懂）：哪件、哪一版、最坏一格多少 mm、骨架规模
+    rows_mm = [(r.get("max_mm") or 0.0, r.get("state")) for r in doc["rows"] if r.get("bone")]
+    worst_mm, worst_state = max(rows_mm) if rows_mm else (0.0, "")
+    try:
+        bones_all = list(arm.data.bones)
+        rig = {"armatures": 1, "bones": len(bones_all),
+               "bones_deform": sum(1 for b in bones_all if b.use_deform),
+               "bones_def_named": sum(1 for b in bones_all if b.name.startswith("DEF-")),
+               "meshes": len(meshes),
+               "meshes_weighted": sum(1 for m in meshes
+                                      if getattr(m, "vertex_groups", None) and len(m.vertex_groups)),
+               "meshes_armature_mod": sum(1 for m in meshes
+                                          if any(md.type == "ARMATURE" for md in m.modifiers))}
+    except Exception as e:      # 骨架读数不该让出图失败，但要在卡上明说
+        rig = {"error": "%s: %s" % (type(e).__name__, e)}
+        print("VIEWS  RIG_UNAVAILABLE %s" % e, file=sys.stderr)
+    doc["info"] = {
+        "subtitle": doc.get("subtitle") or "%d 状态 × %d 视角 · %d 件" % (
+            len(doc["rows"]), len(views), len(meshes)),
+        "meta": SMETA.meta_line(
+            asset=os.path.basename(bpy.data.filepath or "blend"),
+            key=("worst %.1fmm @ %s" % (worst_mm, worst_state)) if worst_state else "",
+            sha=SMETA.sha8(bpy.data.filepath) if bpy.data.filepath else "",
+            tool="bind_views", rev=BV_REV),
+        "rig": rig,
+        "extra": "heat 量程 %s mm" % (("%.0f" % vmax) if heat else "关"),
+    }
+    print("VIEWS  META worst=%.1fmm@%s bones=%s" % (worst_mm, worst_state or "-",
+                                                    rig.get("bones", "-")))
+
     idx = os.path.join(outdir, "%s_index.json" % tag)
     with open(idx, "w", encoding="utf-8") as f:
         json.dump(doc, f, ensure_ascii=False, indent=1)
@@ -543,7 +577,8 @@ def main(argv=None) -> int:
         sheet = os.path.join(outdir, "%s_sheet.png" % tag)
         rc = subprocess.run([_sheet_python(), os.path.join(HERE, "sheet.py"),
                              "--index", idx, "--out", sheet, "--tile-w", str(rw),
-                             "--caller", "bind_views"]).returncode
+                             "--caller", "bind_views",
+                             "--info-w", "400"]).returncode   # 右栏卡片：抬头行 + RIG 读数
         if rc != 0:
             print("WARN sheet.py index 失败 rc=%d（单格图仍在 %s）" % (rc, outdir), file=sys.stderr)
     files = [s["tiles"][v] for s in doc["rows"] for v in doc["columns"]] if not quiet else []

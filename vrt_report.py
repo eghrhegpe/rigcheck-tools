@@ -132,8 +132,15 @@ def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evide
             side = json.loads(sp.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         side = {}
+    import shot_meta as SMETA
+    _verdict = ("FAIL" if any(c.get("level") == "fail" for c in checks or []) else
+                "WARN" if any(c.get("level") == "warn" for c in checks or []) else "PASS")
     info = {
         "view_order": list(views),
+        "meta": SMETA.meta_line(asset=side.get("source_name") or shots.name, verdict=_verdict,
+                                key="%d images" % len(views), sha=side.get("source_sha8") or "",
+                                tool="shot_turnaround", rev=str(side.get("tool_rev") or 6),
+                                when=side.get("rendered_at")),
         "rig": side.get("rig") or {},
         "pose": {"hash": side.get("pose_hash"), "mode": side.get("pose_mode")},
         "subtitle": f"{stats[views[0]]['size'][0]}² · {len(views)} views · {len(checks or [])} checks",

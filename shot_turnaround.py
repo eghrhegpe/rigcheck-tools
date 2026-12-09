@@ -28,6 +28,7 @@ import sidecar_contract as SC          # noqa: E402  sidecar 归一化（cams/fr
 from rigcheck_util import argv_after_ddash  # noqa: E402
 import framing_rev  # noqa: E402  取景版本单源（clayqa 读数按 rev 冻结）
 import shot_framing as SF  # noqa: E402  纯计算取景/方向（不 import bpy，可单测）
+import shot_meta as SMETA  # noqa: E402  抬头信息行（资产/判词/关键数/sha/rev/时间）
 
 
 _AXIS_VEC = {"+X": (1.0, 0.0, 0.0), "-X": (-1.0, 0.0, 0.0),
@@ -331,7 +332,7 @@ def main():
         tags.append(path)
         print("SHOT " + path)
         try:
-            S.stamp(a.outdir, [path], "shot_turnaround", 5,   # rev5：四视图 + q34（rev4 = 四视图）
+            S.stamp(a.outdir, [path], "shot_turnaround", 6,   # rev6：rev5 五视图之上加 sha8/时间抬头（rev5 = 四视图+q34）
                     blend=(a.blend or None), cam=cam, view=tag, pose=a.pose_mode,
                     res=(a.size, a.size), acceptance=(not a.cel),
                     extra={"source": srcs[0], "front_dir": list(front_dir),
@@ -409,6 +410,10 @@ def main():
         "film_transparent": bool(scene.render.film_transparent),
         "cams": SC.normalize_cams(cams),
         "source": (a.blend or a.glb or a.obj),
+        "source_name": os.path.splitext(os.path.basename(str(srcs[0])))[0],
+        "source_sha8": SMETA.sha8(srcs[0]),
+        "tool_rev": 6,
+        "rendered_at": SMETA.when_string(),
         "rig": rig,
     }
     side_path = os.path.join(a.outdir, "pose_sidecar.json")

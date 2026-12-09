@@ -14,6 +14,8 @@ import sys
 
 from PIL import Image, ImageDraw, ImageFont
 
+import shot_meta as SMETA
+
 FONT = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
 FONT_B = "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"
 C_FAIL, C_NEAR, C_PASS = (198, 40, 40), (230, 145, 20), (46, 125, 50)
@@ -97,19 +99,23 @@ def panel(path, p, gate, img_w=300, img_h=400, card_w=270):
     return out
 
 
-def grid(panels, dirpath, gate, cols, outname, title):
+def grid(panels, dirpath, gate, cols, outname, title, meta=""):
     if not panels:
         return
     tw = 300 + 270
     th = 430
     rows = (len(panels) + cols - 1) // cols
-    img = Image.new("RGB", (tw * cols + 12 * (cols - 1), th * rows + 12 * (rows - 1) + 34), "white")
+    head = 56 if meta else 34
+    img = Image.new("RGB", (tw * cols + 12 * (cols - 1), th * rows + 12 * (rows - 1) + head), "white")
     d = ImageDraw.Draw(img)
     f = ImageFont.truetype(FONT_B, 20)
     d.text((6, 6), title, font=f, fill=(20, 20, 20))
+    if meta:
+        f_m = ImageFont.truetype(FONT, 14)
+        d.text((8, 32), meta, font=f_m, fill=(110, 110, 110))
     for i, p in enumerate(panels):
         x = (i % cols) * (tw + 12)
-        y = (i // cols) * (th + 12) + 34
+        y = (i // cols) * (th + 12) + head
         img.paste(panel(os.path.join(dirpath, p["files"][p["view"]]), p, gate), (x, y))
     img.save(os.path.join(dirpath, outname))
     print("→", outname, img.size)
@@ -123,10 +129,15 @@ def main():
     pj = json.load(open(os.path.join(dp, "panels.json"), encoding="utf-8"))
     gate = js["gate_mm"]
     panels = pj["panels"]
+    _fail = sum(1 for p in panels if p["rec"]["verdict"] == "FAIL")
+    _meta = SMETA.meta_line(asset=os.path.basename(os.path.dirname(dp.rstrip(os.sep))) or "part_suite",
+                            verdict="FAIL" if _fail else "PASS",
+                            key="%d/%d 格 FAIL · gate %.1fmm" % (_fail, len(panels), gate),
+                            tool="part_sheet", rev="1")
 
     # 1) 难度序：FAIL → NEAR → PASS，同级按 max 降序
     grid(sorted(panels, key=rank), dp, gate, 3, "sheet_difficulty.png",
-         "部位测试 · 按难度排（FAIL 优先）")
+         "部位测试 · 按难度排（FAIL 优先）", _meta)
 
     # 2) 空间序：每个部位取一条最狠的
     best, seen = [], set()
@@ -136,14 +147,14 @@ def main():
         seen.add(p["part"])
         best.append(p)
     best.sort(key=lambda p: BODY_ORDER.index(p["part"]) if p["part"] in BODY_ORDER else 99)
-    grid(best, dp, gate, 4, "sheet_body.png", "部位测试 · 按空间顺序（头 → 趾）")
+    grid(best, dp, gate, 4, "sheet_body.png", "部位测试 · 按空间顺序（头 → 趾）", _meta)
 
     # 3) 单页：有坏动作的部位，按严重度
     for part in dict.fromkeys(p["part"] for p in panels if p["rec"]["verdict"] == "FAIL"):
         rows = [p for p in panels if p["part"] == part]
         rows.sort(key=rank)
         grid(rows, dp, gate, 3, f"sheet_part_{part}.png",
-             f"{rows[0]['meta_idx']:02d} {rows[0]['label']} · 全部坏动作（{len(rows)}）")
+             f"{rows[0]['meta_idx']:02d} {rows[0]['label']} · 全部坏动作（{len(rows)}）", _meta)
 
 
 if __name__ == "__main__":

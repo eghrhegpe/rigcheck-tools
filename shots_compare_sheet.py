@@ -10,8 +10,11 @@
 判词一律取自 shots_compare 落盘的 metrics.json（同一把尺子），不在排版层重算，
 避免「图上一套数字、台账另一套」。
 """
-import argparse, json, os
+import argparse, json, os, sys
 from PIL import Image, ImageDraw, ImageFont
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import shot_meta as SMETA  # noqa: E402
 
 FONTS = [
     "/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc",
@@ -75,20 +78,31 @@ def main():
             lines.append(cur)
         return lines or [txt]
 
-    sheet = Image.new("RGB", (a.cols * W + pad * (a.cols + 1), W + bar + pad * 2 + 44), (18, 20, 26))
+    sheet = Image.new("RGB", (a.cols * W + pad * (a.cols + 1), W + bar + pad * 2 + 44 + 34), (18, 20, 26))
     dr = ImageDraw.Draw(sheet)
     f1, f2 = load_font(24), load_font(21)
+    f0 = load_font(16)
+    # 抬头一行：哪件/哪个动作、判词、gate、工具版本、时间——图离开会话也能对回台账
+    _now = rep.get("now") or {}
+    _meta = SMETA.meta_line(
+        asset=rep.get("asset") or os.path.basename(os.path.dirname(a.dir.rstrip(os.sep))) or a.tag,
+        verdict=str(rep.get("verdict") or _now.get("verdict") or ""),
+        key="%s · gate %smm" % (a.tag, rep.get("gate_mm", _now.get("gate_mm", "?"))),
+        sha=rep.get("source_sha8") or "",
+        tool="shots_compare_sheet", rev="1")
+    dr.text((pad, 8), _meta, fill=(196, 202, 212), font=f0)
+    top = 34
     for i, s in enumerate(states):
         im = Image.open(os.path.join(a.dir, "%s_%s_%s.png" % (a.tag, s, a.view))).convert("RGB").resize((W, W))
         x = pad + i * (W + pad)
-        sheet.paste(im, (x, pad))
+        sheet.paste(im, (x, pad + top))
         cap = label[s] if s == "rest" else caps.get(s, label[s])
         for li, line in enumerate(wrap(cap, W - 8)):
-            dr.text((x, pad + W + 8 + li * 32), line, fill=(238, 238, 242), font=f1)
+            dr.text((x, pad + top + W + 8 + li * 32), line, fill=(238, 238, 242), font=f1)
     leg = "红线 = 单边拉伸 >%dmm（2×gate）　橙 = %d–%dmm　gate=%dmm" % (
         int(rep.get("now", {}).get("red_mm", 18)), int(rep.get("gate_mm", 9)),
         int(rep.get("gate_mm", 9) * 2), int(rep.get("gate_mm", 9)))
-    dr.text((pad, W + bar + pad + 10), leg, fill=(180, 186, 196), font=f2)
+    dr.text((pad, W + bar + pad + 10 + top), leg, fill=(180, 186, 196), font=f2)
     out = a.out or os.path.join(a.dir, a.tag + "_sheet.png")
     sheet.save(out)
     print("SHEET %s %dx%d states=%s" % (out, sheet.width, sheet.height, ",".join(states)))
