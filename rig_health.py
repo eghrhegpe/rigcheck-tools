@@ -222,3 +222,114 @@ def classify_orphans(orphan_names, whitelist=CAPABILITY_PREFIXES):
         (cap if any(n.startswith(p) for p in whitelist) else structural).append(n)
     return {"capability": sorted(cap), "structural": sorted(structural),
             "ok": not structural}
+
+FK_PROP_RE = r"^(IK_FK|FK_IK|IKFK)(\..*)?$"
+
+
+def is_fk_prop(name):
+    """判断一个自定义属性是不是「IK/FK 切换开关」（rigify 里挂在肢体控制骨上，值 0=IK、1=FK）。"""
+    import re
+    return bool(re.match(FK_PROP_RE, name, re.I))
+
+
+def find_fk_switches(rig):
+    """收集 rig 与各 pose bone 上的 IK/FK 开关：[(owner_name, prop, value)]。"""
+    out = []
+    for owner_name, owner in _fk_owners(rig):
+        for k in owner.keys():
+            if is_fk_prop(k):
+                out.append((owner_name, k, float(owner[k])))
+    return out
+
+
+def _fk_owners(rig):
+    owners = [("<rig>", rig)]
+    for pb in rig.pose.bones:
+        owners.append((pb.name, pb))
+    return owners
+
+
+def force_fk(rig):
+    """把全部 IK/FK 开关置 1（FK），返回可回滚的 [(owner_name, prop, old)]。
+
+    为什么要前置：`IK_FK=0` 时 FK 骨的旋转被 IK 解覆盖，探针会读到「位移 0.0mm」，
+    误判成「骨没接上/蒙皮死了」。§二十.66 那次全套误判就是这么来的。
+    """
+    tokens = []
+    owners = dict(_fk_owners(rig))
+    for owner_name, prop, val in find_fk_switches(rig):
+        if abs(val - 1.0) > 1e-6:
+            tokens.append((owner_name, prop, val))
+            owners[owner_name][prop] = 1.0
+    return tokens
+
+
+def restore_fk(rig, tokens):
+    owners = dict(_fk_owners(rig))
+    for owner_name, prop, old in tokens:
+        owners[owner_name][prop] = old
+
+
+def activity_probe(rig, meshes, bone, deg=40, frame=None, force=True, compare=False):
+    """测「转这根骨会不会真的动蒙皮」，返回 dict。
+
+    - 先读 IK/FK 开关；force=True 时置 FK 并在结束时回滚；
+    - 用两次 frame_set + dg.update 取形变（一次会读到旧求值）；
+    - 返回 base/posed/delta(mm)、fk_switches、forced、dead。
+    """
+    import bpy, math
+
+    scene = bpy.context.scene
+    if frame is not None:
+        scene.frame_set(frame)
+    scene.frame_set(scene.frame_current)
+    bpy.context.view_layer.update()
+
+    switches = find_fk_switches(rig)
+    tokens = force_fk(rig) if force else []
+    bpy.context.view_layer.update()
+
+    pb = rig.pose.bones.get(bone)
+    if pb is None:
+        if tokens:
+            restore_fk(rig, tokens)
+        return {"bone": bone, "error": "no bone", "fk_switches": switches}
+
+    mode = pb.rotation_mode
+    old = (pb.location[:], pb.rotation_quaternion[:], pb.rotation_euler[:], pb.scale[:])
+
+    def snap():
+        dg = bpy.context.evaluated_depsgraph_get()
+        dg.update()
+        mx = 0.0
+        for m in meshes:
+            ev = m.evaluated_get(dg)
+            me = ev.to_mesh()
+            for i, v in enumerate(me.vertices):
+                mx = max(mx, (v.co - m.data.vertices[i].co).length * 1000.0)
+            ev.to_mesh_clear()
+        return mx
+
+    base = snap()
+    pb.rotation_mode = 'QUATERNION'
+    a = math.radians(deg / 2.0)
+    pb.rotation_quaternion = (math.cos(a), math.sin(a), 0.0, 0.0)
+    bpy.context.view_layer.update()
+    posed = snap()
+
+    pb.rotation_mode = mode
+    pb.location, pb.rotation_quaternion, pb.rotation_euler, pb.scale = old
+    if tokens:
+        restore_fk(rig, tokens)
+    bpy.context.view_layer.update()
+    delta = abs(posed - base)
+    out = {"bone": bone, "base": round(base, 1), "posed": round(posed, 1),
+           "delta": round(delta, 1), "fk_switches": switches, "forced": len(tokens),
+           "dead": delta < 2.0}
+    if compare and switches and any(abs(v - 1.0) > 1e-6 for _, _, v in switches):
+        # 再测一次「不强制 FK」，用来判断 IK 是否在掩盖真实运动
+        out["ik_only"] = activity_probe(rig, meshes, bone, deg=deg, frame=frame, force=False, compare=False)
+        ratio = out["delta"] / max(out["ik_only"]["delta"], 1e-6)
+        out["masked_by_ik"] = ratio > 2.0
+        out["ratio"] = round(min(ratio, 999.0), 2)
+    return out

@@ -9,8 +9,9 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rig_health import (INF_MAX, VOL_DROP, classify_orphans, health_issues, mask_diff,
-                        scan_all, silhouette_grid, spread_ratio, volume_ratio, weights_stats)
+from rig_health import (INF_MAX, VOL_DROP, classify_orphans, health_issues, is_fk_prop,
+                        mask_diff, scan_all, silhouette_grid, spread_ratio, volume_ratio,
+                        weights_stats)
 from rigcheck_util import ensure_utf8_stdio
 
 SNAP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".work",
@@ -90,6 +91,10 @@ def main():
         pose = type("P", (), {"bones": []})()
     sc = scan_all(Rig2(), [m1, m2])
     assert sc["orphan_def"] == [], sc
+
+    # 7d) IK/FK 开关识别：只认 IK_FK / FK_IK / IKFK（含 .L/.R 后缀），名字撞车的不算
+    assert is_fk_prop("IK_FK") and is_fk_prop("IK_FK.L") and is_fk_prop("ikfk")
+    assert not is_fk_prop("rig_id") and not is_fk_prop("IK_FK_thigh") and not is_fk_prop("FK")
 
     # 8) 真件快照：改后用零跳过重排 → 影响数回到 4；静息剪影 0 差异
     d = json.load(open(SNAP, encoding="utf-8"))
