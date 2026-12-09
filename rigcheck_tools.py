@@ -622,6 +622,9 @@ TOOLS["xatlas_quad"] = {"file": "xatlas_quad.py", "runner": "py", "digest": None
                         "purpose": "四边面 OBJ 三角化后跑 xatlas，量占用/自重叠/密度（对照线，占用 56.7%）"}
 TOOLS["gate_snap"] = {"file": "gate_snap.py", "runner": "py", "digest": None, "entry": None,
                       "purpose": "闸门对拍：拍输出快照 / 改完逐字比（耗时与绝对路径归一化，判据文本一字不动）"}
+TOOLS["ledger"] = {"file": "ledger.py", "runner": "py", "digest": ("ledger",),
+                   "entry": "ledger",
+                   "purpose": "账仓健康读数：脏件分类 / 已跟踪却不在盘的件 / RED·YELLOW 判词（D11）"}
 TOOLS["gate_cache"] = {"file": "gate_cache.py", "runner": "module", "digest": None, "entry": None,
                        "purpose": "判词缓存：六仓 (HEAD,status) 指纹一致就复用上次输出（按闸门收窄到它真读的仓）"}
 TOOLS["fsmemo"] = {"file": "fsmemo.py", "runner": "module", "digest": None, "entry": None,

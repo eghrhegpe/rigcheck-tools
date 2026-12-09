@@ -1866,8 +1866,13 @@ def cmd_shots(a) -> int:
         try:
             import vrt_report as _VR
             sheet_dir = outdir
+            try:   # 抬头用资产名而不是临时 outdir 名（图离开会话还得能认出是哪件）
+                _side = json.loads((outdir / "pose_sidecar.json").read_text(encoding="utf-8"))
+                _title = _side.get("source_name") or outdir.name
+            except (OSError, ValueError):
+                _title = outdir.name
             rep["contact_sheet_path"] = str(_VR.make_contact_sheet(
-                outdir, sheet_dir, rep["checks"], outdir.name,
+                outdir, sheet_dir, rep["checks"], _title,
                 view_stats=rep.get("views"), geometry_ref=outdir / "selfcheck.json"))
             c6 = next((c for c in rep["checks"] if c.get("id") == "C6"), None)
             if c6 and c6.get("level") in ("fail", "warn"):
@@ -3813,6 +3818,19 @@ def cmd_guard(a) -> int:
     if getattr(a, "only", None):
         argv += ["--only", a.only]
     return guard.main(argv)
+
+
+def cmd_ledger(a) -> int:
+    """账仓健康读数（D11）：只读判词，不替人提交；--check 供钩子/doctor 取 rc。"""
+    import ledger
+    argv = []
+    if getattr(a, "check", False):
+        argv.append("--check")
+    if getattr(a, "json_out", None):
+        argv += ["--json", a.json_out]
+    if getattr(a, "list_missing", False):
+        argv.append("--list-missing")
+    return ledger.main(argv)
 
 
 def cmd_snapshot(a) -> int:
@@ -5857,6 +5875,14 @@ def main(argv=None) -> int:
     sn.add_argument("--json-out", default=None,
                     help="快照落点（默认 reports/checks/snapshot.json）")
     sn.set_defaults(func=cmd_snapshot)
+
+    lg = sub.add_parser("ledger",
+                       help="账仓健康读数：脏件分类 / 已跟踪却不在盘的件 / 判词（D11）",
+                       parents=[common])
+    lg.add_argument("--check", action="store_true", help="只判词：RED 退出 1（pre-commit/doctor 用）")
+    lg.add_argument("--json-out", default=None, help="落盘 json（默认不写）")
+    lg.add_argument("--list-missing", action="store_true", help="逐件列出已跟踪却不在盘的件")
+    lg.set_defaults(func=cmd_ledger)
 
     tl2 = sub.add_parser("tools",
                          help="脚本登记（规则 17 执行端）：增量未收编清单 / --register 先验入口再写名单",
