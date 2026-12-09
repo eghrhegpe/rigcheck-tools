@@ -43,6 +43,10 @@ DOMAIN = {
     "docs.notes": "docs/",
     "tools.verdict": "_rigcheck/",
     "tools.index_count": "_rigcheck/（docs/016 生成块）",
+    "worktree.main_dirty": "工作树（主仓未提交件：文档/索引/资产说明）",
+    "worktree.rig_dirty": "工作树（_rigcheck 未提交件：脚本/读数）",
+    "worktree.main_head": "主仓 HEAD（提交动作）",
+    "worktree.rig_head": "_rigcheck HEAD（提交动作）",
     "status.red": "资产台账（rigcheck-dist / 交付件）",
     "status.yellow": "资产台账（rigcheck-dist / 交付件）",
     "status.assets": "资产台账（rigcheck-dist / 交付件）",
@@ -64,13 +68,27 @@ def _int(pattern: str, text: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
-def _git_head(short: bool = False) -> str:
-    args = ["git", "-C", str(ROOT), "rev-parse"] + (["--short", "HEAD"] if short else ["HEAD"])
+def _git_head(short: bool = False, repo: Path | None = None) -> str:
+    args = ["git", "-C", str(repo or ROOT), "rev-parse"] + (["--short", "HEAD"] if short else ["HEAD"])
     try:
         cp = subprocess.run(args, capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
         return ""
     return cp.stdout.strip() if cp.returncode == 0 else ""
+
+
+def _dirty_count(repo: Path) -> int | None:
+    """未提交/未跟踪件数（含 --ignored=matching 会把整树重扫，这里不加）。"""
+    if not (repo / ".git").exists():
+        return None
+    try:
+        cp = subprocess.run(["git", "-C", str(repo), "status", "--porcelain"],
+                            capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if cp.returncode != 0:
+        return None
+    return len([ln for ln in cp.stdout.splitlines() if ln.strip()])
 
 
 def _table_expired() -> int | None:
@@ -118,6 +136,13 @@ def collect(run_table: bool = True) -> dict:
 
     if run_table:
         m["index.expired"] = _table_expired()
+
+    # 工作树本身也是「读数为什么会变」的证据：别的线加件/提交通常先在这里露头
+    rig = HERE
+    m["worktree.main_head"] = _git_head(short=True) or None
+    m["worktree.rig_head"] = _git_head(short=True, repo=rig)
+    m["worktree.main_dirty"] = _dirty_count(ROOT)
+    m["worktree.rig_dirty"] = _dirty_count(rig)
     return {k: v for k, v in m.items() if v is not None}
 
 
