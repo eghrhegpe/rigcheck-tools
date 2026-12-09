@@ -54,6 +54,8 @@ stereo = kv("stereo", "0") == "1"   # 微动视差对：同机位横移 ±sep，
 sep = float(kv("sep", "3.0"))
 mode = kv("mode", "local")   # local=骨局部欧拉（与 deform/bindgate 探针同口径）| world=pose_util 世界轴
 preview = kv("preview", "")
+shade = kv("shade", "texture")            # texture|clay|wire：看形/看边/看穿，别靠贴图猜
+hides = [x.strip() for x in kv("hide", "").split(",") if x.strip()]  # 前缀：隔离件名查归属
 psmooth = int(kv("preview-smooth", "3"))   # 环线代理的权重平滑轮数：只加环不平滑读数不变
 os.makedirs(outdir, exist_ok=True)
 
@@ -65,8 +67,86 @@ if not anim and arm.animation_data:
         t.mute = True
     print("MUTED action/NLA")
 
+for _pref in hides:                    # 隔离：先藏再数，读数只算看得见的件
+    _n = 0
+    for o in bpy.data.objects:
+        if o.type == "MESH" and o.name.startswith(_pref):
+            o.hide_render = True
+            _n += 1
+    print("HIDDEN %s：%d 件" % (_pref, _n), file=sys.stderr)
 meshes = [o for o in bpy.data.objects if o.type == "MESH" and len(o.data.vertices) > 0 and not o.hide_render]
 print("MESHES", len(meshes), "VERTS", sum(len(o.data.vertices) for o in meshes))
+
+if shade == "clay":
+    _m = bpy.data.materials.new("CLAY_MAT")
+    _m.use_nodes = True
+    _b = _m.node_tree.nodes.get("Principled BSDF")
+    if _b:
+        _b.inputs["Base Color"].default_value = (0.55, 0.55, 0.56, 1.0)
+        _b.inputs["Roughness"].default_value = 0.62
+    for o in meshes:
+        o.data.materials.clear()
+        o.data.materials.append(_m)
+    print("SHADE CLAY %d 件" % len(meshes), file=sys.stderr)
+elif shade == "bones":                 # 按主权重骨上色：看这件到底被哪根骨拖走
+    def _tint(n):
+        if n.startswith("DEF-spine") or n == "spine":
+            return (0.85, 0.20, 0.18, 1.0)      # 红：脊柱/腰
+        if "thigh" in n or "shin" in n or "foot" in n or "toe" in n:
+            return (0.18, 0.62, 0.28, 1.0)      # 绿：腿
+        if "upper_arm" in n or "forearm" in n or "hand" in n:
+            return (0.20, 0.42, 0.85, 1.0)      # 蓝：臂
+        if n.startswith("DEF-") and ("skirt" in n or "cloth" in n):
+            return (0.92, 0.78, 0.20, 1.0)      # 黄：裙/布骨
+        return (0.55, 0.55, 0.58, 1.0)           # 灰：其余
+    _m = bpy.data.materials.new("BONE_MAT")
+    _m.use_nodes = True
+    _nt = _m.node_tree
+    for _n in list(_nt.nodes):
+        _nt.nodes.remove(_n)
+    _vc = _nt.nodes.new("ShaderNodeVertexColor")
+    _vc.layer_name = "BONECOL"
+    _em = _nt.nodes.new("ShaderNodeEmission")
+    _nt.links.new(_vc.outputs["Color"], _em.inputs["Color"])
+    _out = _nt.nodes.new("ShaderNodeOutputMaterial")
+    _nt.links.new(_em.outputs["Emission"], _out.inputs["Surface"])
+    for o in meshes:
+        _me = o.data
+        _gi = {g.index: _tint(g.name) for g in o.vertex_groups}
+        if "BONECOL" in _me.color_attributes:
+            _me.color_attributes.remove(_me.color_attributes["BONECOL"])
+        _ca = _me.color_attributes.new(name="BONECOL", type="BYTE_COLOR", domain="CORNER")
+        for _v in _me.vertices:
+            _best = None
+            _bw = -1.0
+            for _ge in _v.groups:
+                if _ge.weight > _bw:
+                    _bw = _ge.weight
+                    _best = _gi.get(_ge.group, (0.55, 0.55, 0.58, 1.0))
+            _best = _best or (0.55, 0.55, 0.58, 1.0)
+        # 逐 loop 上色（link_edges 太慢，直接按 polygon 顶点索引写）
+        for _poly in _me.polygons:
+            for _vi in _poly.vertices:
+                _vv = _me.vertices[_vi]
+                _best = None
+                _bw = -1.0
+                for _ge in _vv.groups:
+                    if _ge.weight > _bw:
+                        _bw = _ge.weight
+                        _best = _gi.get(_ge.group, (0.55, 0.55, 0.58, 1.0))
+                _best = _best or (0.55, 0.55, 0.58, 1.0)
+                for _li in _poly.loop_indices:
+                    if _me.loops[_li].vertex_index == _vi:
+                        _ca.data[_li].color = _best
+        _me.materials.clear()
+        _me.materials.append(_m)
+    print("SHADE BONES %d 件（红=脊柱链 绿=腿 蓝=臂 黄=裙布 灰=未绑/其余）" % len(meshes), file=sys.stderr)
+elif shade == "wire":
+    for o in meshes:
+        _w = o.modifiers.new("WIRE_ONLY", "WIREFRAME")
+        _w.thickness = 0.0018
+        _w.use_replace = True
+    print("SHADE WIRE %d 件（线框替面，看边被拉到哪）" % len(meshes), file=sys.stderr)
 
 
 def snap(pose):
