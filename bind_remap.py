@@ -122,26 +122,28 @@ def main(argv=None):
                                      resolution=a.res, padding=4, brute_force=False)
     vm = np.asarray(vm).ravel()
     idx = np.asarray(idx).astype(np.uint32).ravel()
-    uv2 = np.asarray(uvb, np.float64)[idx.reshape(-1, 3)].reshape(-1, 2)
+    uvn = np.asarray(uvb, np.float64).reshape(-1, 2)   # 逐顶点，不能按面展开（否则 count 与 POSITION 不符）
 
-    src = np.asarray(Image.open(__import__("io").BytesIO(
-        open(os.path.join(os.path.dirname(a.glb), "_repack_2048",
-                          "lian_tri_atlas_animated_repack2048.png"), "rb").read())).convert("RGB"))
-    src = src[:, :, ::-1].copy()
+    # 烘焙的源必须是**原件自己的贴图**（不是别人跑出来的重打包图集，UV 口径对不上）
+    bc = js["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"]["index"]
+    img_i = js["textures"][bc]["source"]
+    bv0 = js["bufferViews"][js["images"][img_i]["bufferView"]]
+    raw = bin_[bv0.get("byteOffset", 0): bv0.get("byteOffset", 0) + bv0["byteLength"]]
+    src = np.asarray(Image.open(__import__("io").BytesIO(raw)).convert("RGB"))[:, :, ::-1].copy()
 
     w = Writer(js, bin_)
     attrs["POSITION"] = w.add(POS[vm].astype(np.float32), 34962)
     if NRM is not None:
         n2 = NRM[vm] / (np.linalg.norm(NRM[vm], axis=1, keepdims=True) + 1e-9)
         attrs["NORMAL"] = w.add(n2.astype(np.float32), 34962)
-    attrs["TEXCOORD_0"] = w.add(uv2.astype(np.float32), 34962)
+    attrs["TEXCOORD_0"] = w.add(uvn.astype(np.float32), 34962)
     attrs["JOINTS_0"] = w.add(J[vm], 34962)
     attrs["WEIGHTS_0"] = w.add(W[vm], 34962)
     prim["indices"] = w.add(idx, 34963)
 
     # 贴图：把重烘焙的图集换成新件自己的（否则 UV 换了、贴图还是旧的，出来就是错的）
     uv_face_old = UV[vm][idx].reshape(-1, 3, 2)
-    uv_face_new = uv2[idx].reshape(-1, 3, 2)
+    uv_face_new = uvn[idx].reshape(-1, 3, 2)
     baked, _ = bake(src, uv_face_old, uv_face_new, a.res)
     while len(w.bin) % 4:
         w.bin.append(0)
@@ -170,6 +172,7 @@ def main(argv=None):
 
     # 验证：新权重和、关节最大索引、法线长度
     Wn = W[vm].sum(1)
+    assert len(uvn) == len(vm), "UV 顶点数 %d != 顶点数 %d" % (len(uvn), len(vm))
     print("新件 顶点 %d 面 %d  权重和 p50 %.3f  min %.3f max %.3f  关节上限 %d (骨数 %d)" %
           (len(vm), len(idx) // 3, float(np.median(Wn)), Wn.min(), Wn.max(),
            int(J[vm].max()), len(js["skins"][0]["joints"])))
