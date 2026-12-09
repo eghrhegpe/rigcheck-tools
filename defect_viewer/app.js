@@ -392,7 +392,9 @@ async function ensureVariant3D() {
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
   const pool = (pm?.variants || []).filter(v => v.registered && !v.broken);
   const vs = gen ? pool.filter(v => v.dir === gen.dir) : pool;
-  const first = vs[0];
+  const want = new URLSearchParams(location.search).get('obj');
+  const norm = x => String(x || '').replace(/\\/g, '/');
+  const first = (want && vs.find(v => norm(v.name) === norm(want) || norm(v.rel) === norm(want) || norm(v.name).endsWith(norm(want)))) || vs[0];
   if (first && vTab === '3d' && !quadOn) { syncVariantFocus(first.name); openVariant3D(first.name, dir); }
 }
 (function buildVariantTabs() {
@@ -652,7 +654,7 @@ function renderVariantLegend() {
   let html = '';
   if (vMode === 'clay') html = '无着色：看整体轮廓与拆件外形。判读请切到下面的诊断模式。';
   else if (vMode === 'comp') html = `每块一色（焊 0.1mm ${partTerm('component')}，≠UV 岛）。<br>${sw('#1D9E75', '一块一色')} 每色 = 一个${partTerm('component')}（拓扑壳，不是${partTerm('semantic')}）`;
-  else if (vMode === 'edge') html = `${sw('#e5484d', '非流形(≥3 面)')}　${sw('#ff4fd8', '翻转(2 面绕向相反)')}<br>焊 0.1mm 后按边分类，<b>只画缺陷边</b>，短边 &lt;0.5mm 不画（投影即噪点）——与服务端边级图同一口径。大躯干 104 箭头不再整件涂橙；要看件级分级切「分级总览」。`;
+  else if (vMode === 'edge') html = `${sw('#e5484d', '非流形(≥3 面)')}　${sw('#ff4fd8', '翻转(2 面绕向相反)')}<br>焊 0.1mm 后按边分类，<b>只画缺陷边</b>；短边 &lt;0.5mm 不画（投影即噪点）。与服务端边级图同口径，大躯干不再整件涂橙；件级分级切「分级总览」。`;
   else if (vMode === 'sus') html = `${sw(SEV_COLOR.ERR, '错误(ERR)')}　${sw(SEV_COLOR.WARN, '警告(WARN)')}　${sw(SEV_COLOR.STRUCT, '结构破损')}　${sw(SEV_COLOR.INFO, '读数(INFO)')}　${sw(SEV_COLOR.OK, '健康')}<br>件级总览：整件按 part_peek.severity_of 上色（单一事实源），不是缺陷位置；定位切「缺陷边」或看服务端边级图。闸门只拦 ERR。`;
   else if (vMode === 'flags') html = [0, ...FLAG_SPEC.map(s => s.code), VOL_NA.code, 6].map(k =>
     sw(FLAG_COLOR[k], FLAG_NAME[k])).join('　') +
@@ -813,6 +815,8 @@ function setOutfit(name) {
     renderDimPicker();
     renderHome(); renderRefImg();
     if (curTab === 'defect') setDefectTab(dTab); else TABFN[curTab]?.();
+    // 换装/换源时 3D/四模舞台也要重铺：只 renderVariant 会把 canvas 留在旧视口，页面空舞台。
+    if (curTab === 'variant' && (vTab === '3d' || vTab === 'quad')) setVariantTab(vTab);
     syncUrl();
     emitStateHook();
     toast('服装切到 ' + name + '（UV/贴图/形变/选版按本套收敛' + (hadBorrow ? '；3D 预览已收起' : '') + '）');
@@ -3015,22 +3019,22 @@ function applyData() {
   edgeLines = null;
   const de = D.defect_edges;
   if (de && ((de.nm && de.nm.length) || (de.flip && de.flip.length))) {
-    const segs = [], cols = [];
-    const cNM = new THREE.Color('#e5484d'), cFlip = new THREE.Color('#ff4fd8');
-    const push = (arr, c) => {
-      for (const e of (arr || [])) {
-        segs.push(e[0], e[1]);
-        cols.push(c.r, c.g, c.b, c.r, c.g, c.b);
-      }
+    // 两色分开画、各用实色材质：LineBasicMaterial + 顶点色在 swiftshader 实测被当白线，
+    // 分对象最稳（也便于以后调粗/调透明）。
+    edgeLines = new THREE.Group();
+    const addSeg = (arr, color) => {
+      if (!arr || !arr.length) return;
+      const idx = [];
+      for (const e of arr) idx.push(e[0], e[1]);
+      const eg = new THREE.BufferGeometry();
+      eg.setAttribute('position', posAttr);
+      eg.setIndex(idx);
+      const ln = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({
+        color, transparent: true, opacity: .95, depthTest: false }));
+      ln.renderOrder = 3;   // 压在面上，别被白模壳挡住
+      edgeLines.add(ln);
     };
-    push(de.nm, cNM); push(de.flip, cFlip);
-    const eg = new THREE.BufferGeometry();
-    eg.setAttribute('position', posAttr);
-    eg.setIndex(segs);
-    eg.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
-    edgeLines = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({
-      vertexColors: true, transparent: true, opacity: .95, depthTest: false }));
-    edgeLines.renderOrder = 3;   // 压在面上，别被白模壳挡住
+    addSeg(de.nm, 0xe5484d); addSeg(de.flip, 0xff4fd8);
     scene.add(edgeLines);
   }
 
@@ -3243,6 +3247,26 @@ function makeQuadScene(js, v) {
   }
   g.attributes.position.needsUpdate = true; g.computeVertexNormals();
   const n = js.n_verts || js.positions.length;
+  if (vMode === 'edge' && js.defect_edges) {
+    // 与单版「缺陷边」一致：灰模 + 只画缺陷边；四格也走同一判据。
+    sc.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({
+      color: 0x9aa3ad, roughness: .85, metalness: 0, flatShading: true, side: THREE.DoubleSide })));
+    const addSeg = (arr, color) => {
+      if (!arr || !arr.length) return;
+      const idx = [];
+      for (const e of arr) idx.push(e[0], e[1]);
+      const eg = new THREE.BufferGeometry();
+      eg.setAttribute('position', g.getAttribute('position'));
+      eg.setIndex(idx);
+      const ln = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({
+        color, transparent: true, opacity: .95, depthTest: false }));
+      ln.renderOrder = 3;
+      sc.add(ln);
+    };
+    addSeg(js.defect_edges.nm, 0xe5484d);
+    addSeg(js.defect_edges.flip, 0xff4fd8);
+    return sc;
+  }
   const col = new Float32Array(n * 3);
   const ok = new THREE.Color(0x3a5c46), bad = new THREE.Color(SUS_COLOR);
   for (let i = 0; i < n; i++) {
@@ -3289,7 +3313,7 @@ async function toggleQuad() {
     borrow3DToVariant();
     $('viewport').classList.add('quad-on');
     $('v3dSummary').innerHTML = `<b style="color:var(--tx)">四版对比</b><br>${vs.length} 版并排 · 同步转/缩<br>
-      <span style="color:var(--dim)">每版独立归一化取景；颜色 = part_peek suspect（不新算指标）</span>`;
+      <span style="color:var(--dim)">每版独立归一化取景；${vMode === 'edge' ? '灰模 + 红/品红缺陷边（与单版同口径）' : '颜色 = part_peek suspect（不新算指标）'}</span>`;
     requestAnimationFrame(resize);
     toast('四版同看已开：拖任一处，四版同步转');
   } catch (e) {
