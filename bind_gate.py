@@ -282,6 +282,9 @@ def main(argv=None) -> int:
     probe_deg = float(o.get("probe-deg", 20.0))
     probes = [b.strip() for b in str(o.get("probe-bones", "")).split(",") if b.strip()] \
         or list(DEFAULT_PROBES)
+    # 资产级「本来就没有这个部位」的探针（如半身像无手臂）：显式登记，G3 记 SKIP 不判死，
+    # 但 JSON 里留 expected_empty，避免下次换个资产又当死骨（ADR §二十.29）。
+    probe_empty = {b.strip() for b in str(o.get("probe-empty", "")).split(",") if b.strip()}
     quiet = "quiet" in o
 
     # 骨架选择：Rigify 件里 Metarig（控制骨、无网格）常排在真骨架前面，
@@ -374,6 +377,9 @@ def main(argv=None) -> int:
         else:
             plan.append((bn, None, "missing"))
     for bn, actual, kind in plan:
+        if bn in probe_empty:
+            moves.append((bn, None, 0, None, "expected_empty"))
+            continue
         pb = arm.pose.bones.get(actual) if actual else None
         if pb is None:
             moves.append((bn, None, 0, None, kind))
@@ -693,6 +699,7 @@ def main(argv=None) -> int:
                       "moves": {b: {"max_mm": (None if m is None else round(m, 2)),
                                     "n_moved": c, "as": a, "bone_type": k}
                                 for b, m, c, a, k in moves},
+                      "expected_empty": sorted(probe_empty),
                       "min_moved_verts": min_verts, "dead": dead},
                "g4": {"verdict": g4, "owner": round(owner, 4),
                       "top": [[k, round(v, 2)] for k, v in top]},

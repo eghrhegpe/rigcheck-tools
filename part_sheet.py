@@ -32,7 +32,7 @@ def color(v):
 
 def rank(p):
     v = p["rec"]["verdict"]
-    return ({"FAIL": 0, "NEAR": 1, "PASS": 2}[v], -p["rec"]["max_mm"])
+    return ({"FAIL": 0, "NEAR": 1, "NA": 2, "N/A": 2, "PASS": 2}[v], -p["rec"]["max_mm"])
 
 
 def panel(path, p, gate, img_w=300, img_h=400, card_w=270):

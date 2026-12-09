@@ -385,6 +385,17 @@ def main():
             print("! %s 控制骨缺失：%s" % (pid, [b for b in [drive_name(x) for x in bones] if b not in arm.pose.bones]))
             continue
         cluster = meshes if (hide and hide[0] in ("__all", "__arm")) else cluster_meshes(arm, bones, meshes)
+        # 空骨：被驱动的 DEF 骨在所有测量件里没有任何权重 ⇒ 这行测的是别的骨在动，判 N/A
+        def _bone_weighted(defname):
+            for ob in cluster:
+                idx = {g.index: g.name for g in ob.vertex_groups}
+                for v in ob.data.vertices:
+                    if any(idx.get(g.group, "") == defname and g.weight >= 0.02 for g in v.groups):
+                        return True
+            return False
+        empty = [b for b in bones if not _bone_weighted(b)]
+        if empty:
+            print("! %s 空骨 %s：该骨无任何权重顶点，判 N/A" % (pid, empty))
         part_rows = []
         for deg, axis in motions:
             for sign in (1, -1):
@@ -421,10 +432,13 @@ def main():
                             mx_all, worst = mx, ob.name[-4:]
                         p99_all = max(p99_all, p99)
                         over_all += ov
-                    verdict = "FAIL" if (p99_all > gate or mx_all > 2 * gate) else ("NEAR" if mx_all > gate else "PASS")
+                    if empty:
+                        verdict = "N/A"
+                    else:
+                        verdict = "FAIL" if (p99_all > gate or mx_all > 2 * gate) else ("NEAR" if mx_all > gate else "PASS")
                     top3 = []
                     joint = None
-                    if verdict != "PASS" and worst != "-":
+                    if verdict not in ("PASS", "N/A") and worst != "-":
                         ob_w = next((o for o in cluster if o.name.endswith(worst)), None)
                         if ob_w is not None and len(wgt[ob_w.name]) > 0:
                             edges, co = edge_len(ob_w)
