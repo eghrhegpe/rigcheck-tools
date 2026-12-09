@@ -35,6 +35,7 @@ G1/G2/G3/G6/G8 FAIL → 退出码 1（上游 `bind_flow` 直接落 FAIL 判词�
 import json
 import math
 import os
+import re
 import sys
 
 try:
@@ -166,12 +167,54 @@ def _eval_pts(objs, dg):
     return out
 
 
+def _clip_bone_names(act):
+    """action 里所有 `pose.bones[...]` 通道的骨名（跨 slot 取并，5.x 走 layers→bags）。"""
+    names = set()
+    try:
+        import riglib
+        fcs = list(riglib.iter_fcurves(act))
+    except Exception:
+        fcs = []
+    for fc in fcs:
+        m = re.search(r'pose\.bones\["([^"]+)"\]', fc.data_path)
+        if m:
+            names.add(m.group(1))
+    return names
+
+
+def _clip_action_fits(act, arm, min_share=0.5):
+    """这段动作能不能拿来判这套骨架。
+
+    Blender 5.x 的 slot 名常写着一个**已改名/已删除**的对象（koharu 的
+    `agree_retarget` 写着 `OBKoharu_Sym_Rig`，文件里根本没有这个物体），
+    但通道用的 `DEF-*` 骨名和绑定骨架完全对得上。只认 slot 字符串会把这种
+    真能播的 clip 全判成「没有 action」，所以补一条「骨名重合 ≥min_share」的放行；
+    反过来，别人的 clip（matsuri 的 `thigh_fk.L`）骨名 0 重合，照样挡住。
+    """
+    own = {b.name for b in arm.pose.bones}
+    names = _clip_bone_names(act)
+    if not names:
+        return False, 0
+    hit = len(names & own) / float(len(names))
+    return hit >= min_share, hit
+
+
 def _clip_rows(arm, meshes, act, step=8):
-    """一段 clip 里逐件的 (位移, 主导骨末端弧长)。bpy 侧，判词在 clip_util。"""
+    """一段 clip 里逐件的 (位移, 主导骨末端弧长)。bpy 侧，判词在 clip_util。
+
+    2026-12-09 补一条：slot 挑到了、但 bag 里的骨名**一根都不在这套骨架**上时，
+    以前会照跑——结果是全 0 位移 + 全 0 骨弧长，被 `clip_verdict` 记成
+    「这四件焊死骨」（koharu 就是这么被判 FAIL G8 的）。这种「借来的动作」必须如实跳过。
+    """
     import riglib
     ad, slot = riglib.bind_action(arm, act)
     if getattr(act, "slots", None) and slot is None:
         return None, "没有属于 %s 的 slot" % arm.name
+    if slot is not None:
+        fit, share = _clip_action_fits(act, arm, 0.0)
+        if not fit:
+            return None, "slot %s 里的骨一根都不在 %s（借来的动作）" % (
+                getattr(slot, "identifier", "?"), arm.name)
     f0, f1 = int(act.frame_range[0]), int(act.frame_range[1])
     frames = list(range(f0, max(f1, f0 + 1) + 1, max(1, step)))
     dg = bpy.context.evaluated_depsgraph_get()
@@ -662,8 +705,13 @@ def main(argv=None) -> int:
         if picks:
             acts = [a for a in acts if a.name in picks]
         else:   # 默认只挑两段：走路优先，再挑一段非 idle
-            acts = ([a for a in bpy.data.actions if "walk" in a.name][:1]
-                    or []) + [a for a in bpy.data.actions if "walk" not in a.name][:1]
+            # 且必须**真的属于这套骨架**（有 OB<骨架名> slot）——一个 blend 里常同时存着
+            # 别人的动作（koharu 文件里躺着 3 段 matsuri 的 slot），拿别人的 clip 判自己＝假红。
+            own = [a for a in bpy.data.actions
+                   if any(getattr(sl, "identifier", "") == "OB" + arm.name
+                          for sl in (getattr(a, "slots", []) or []))]
+            acts = ([a for a in own if "walk" in a.name][:1]
+                    or []) + [a for a in own if "walk" not in a.name][:1]
         rows8, used, reasons = [], [], []
         for act in acts[:int(o.get("clip-max", 2))]:
             rows, why = _clip_rows(arm, meshes, act, int(o.get("clip-step", 8)))
@@ -680,7 +728,12 @@ def main(argv=None) -> int:
             if clip_info.get("dead"):
                 clip_info["worst"] = cu.worst_line(clip_info["dead"][0])
         else:
-            clip_info = {"reason": "；".join(reasons) or "文件里没有可绑到该骨架的 action"}
+            others = [a.name for a in bpy.data.actions][:6]
+            clip_info = {"reason": "；".join(reasons) or (
+                "文件里没有可绑到该骨架的 action"
+                + ("（有 %d 段：%s，slot 都不是 OB%s）"
+                   % (len(bpy.data.actions), ",".join(others), arm.name)
+                   if others else ""))}
         print("GATE G8 clip_motion %s｜clips %s｜%s%s"
               % (g8, ",".join(used) or "-",
                  clip_info.get("reason") or "DEAD %d｜SUSPECT %d｜%s"

@@ -659,19 +659,55 @@ def cmd_bindchain(a) -> int:
                 ["--part", "cloth_top", "--bones", torso,
                  "--radius", str(a.torso_radius), "--iters", str(a.torso_iters), "--out", str(dst)], "torso"):
         return 1
-    print(f"CHAIN OK {dst}")
+
+    # 拆件步骤（ADR §二十.33/34）：单壳资产 partsplit 只会出 1 件 → G1 恒 100% FAIL。
+    # auto = 先试 zonesplit（自带「最大壳 ≥50%」守卫），被守卫挡回再走 partsplit --merge-zones。
+    split_mode = str(getattr(a, "split", "none") or "none").lower()
+    gate_target = dst
+    if split_mode in ("auto", "zones", "shells"):
+        def try_split(script, out, extra):
+            r = subprocess.run([str(exe), "-b", str(dst), "--python",
+                                str(Path(__file__).resolve().parent / script), "--",
+                                "--out", str(out), *extra],
+                               capture_output=True, text=True)
+            return r.returncode == 0 and Path(out).exists(), r.returncode, (r.stdout + r.stderr)
+
+        sp_out = dst.with_name(dst.stem + "_split.blend")
+        sp_json = dst.with_name(dst.stem + "_parts.json")
+        made = False
+        if split_mode in ("auto", "zones"):
+            ok, rc, log = try_split("zone_split.py", sp_out, ["--json", str(sp_json)])
+            if ok:
+                print(f"CHAIN split zones → {sp_out.name}")
+                made = True
+            elif split_mode == "zones" or rc != 2:
+                print("× split(zones) 失败：%s" % log[-400:], file=sys.stderr)
+                return 1
+            else:
+                print("CHAIN split zones 被单壳守卫挡回（%s）→ 退回按壳拆"
+                      % [ln for ln in log.splitlines() if "NO_SINGLE_SHELL" in ln][-1:])
+        if not made:
+            ok, _rc, log = try_split("part_split.py", sp_out, ["--merge-zones", "--json", str(sp_json)])
+            if not ok:
+                print("× split(shells) 失败：%s" % log[-400:], file=sys.stderr)
+                return 1
+            print(f"CHAIN split shells → {sp_out.name}")
+        gate_target = sp_out
+    print(f"CHAIN OK {gate_target}")
     if str(a.gate) not in ("0", "false", "no"):
         import sys as _sys
         gate_args = [_sys.executable, str(Path(__file__).resolve().parent / "run.py"),
-                     "bindgate", "--blend", str(dst)]
+                     "bindgate", "--blend", str(gate_target)]
         if getattr(a, "union", None) is not None:
             gate_args += ["--union", str(a.union)]
+        if getattr(a, "torso_classes", None):
+            gate_args += ["--torso-classes", str(a.torso_classes)]
         sm = str(getattr(a, "section_matrix", "auto") or "auto")
         if sm == "0":
             gate_args += ["--section-matrix", "0"]
         else:
             # 交付自检要有证据文件：判词/切面/矩阵都落在 <dst>.gate.json 旁边
-            gate_args += ["--json", str(dst.with_name(dst.stem + ".gate.json"))]
+            gate_args += ["--json", str(gate_target.with_name(gate_target.stem + ".gate.json"))]
         return subprocess.run(gate_args).returncode
     return 0
 
@@ -4940,6 +4976,11 @@ def main(argv=None) -> int:
     bc.add_argument("--no-roles", action="store_true", help="关角色推断，回旧件名表")
     bc.add_argument("--no-manifest", action="store_true",
                     help="关清单覆盖层（默认自动使用 out 目录下的 breadth_*.json）")
+    bc.add_argument("--torso-classes", dest="torso_classes", default=None,
+                    help="G6t 躯干类别（默认 cloth；测皮肤过渡带要给 cloth,skin）")
+    bc.add_argument("--split", default="none", choices=["none", "auto", "zones", "shells"],
+                    help="收尾拆件：auto=先试 zonesplit（单壳资产按主导骨族切），被守卫挡回再 partsplit --merge-zones；"
+                         "zones/shells=指定手法；none=不拆（ADR §二十.33/34）")
     bc.add_argument("--gate", default="1", help="跑完是否接 bindgate（0 关）")
     # 件内 Laplacian 迭代数。默认 8（ADR §二十.12 实测：unicorn skin 3.88→1.91、cloth LBS 2.58→1.81；
     # card1 1.76 / card2 1.82 / koharu 2.50 全部不变或更好）。0 = 关，用于复现旧读数。
