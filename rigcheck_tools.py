@@ -545,6 +545,14 @@ TOOLS["script_inventory"] = {"file": "script_inventory.py", "runner": "py",
                              "entry": None,
                              "purpose": "脚本治理三源对账：盘/registry/docs016 差集与状态分类，只读出 JSON/Markdown（2026-12-09）"}
 
+TOOLS["ruler_compare"] = {"file": "ruler_compare.py", "runner": "blender_file",
+                         "digest": ("RULER ", "JSON|"), "entry": None,
+                         "purpose": "多参数判尺对比：min_edge × 量尺 × bbone × 姿势，出敏感度表（ADR §二十.45）"}
+
+TOOLS["glb_ruler"] = {"file": "glb_ruler.py", "runner": "blender_file",
+                      "digest": ("GLB ", "JSON|"), "entry": None,
+                      "purpose": "交付口径探针：导出 glb → 重导入 → 同姿势并列 blend/glb 读数（ADR §二十.45 方案 A）"}
+
 TOOLS["stretch_view"] = {"file": "stretch_view.py", "runner": "blender_file",
                           "digest": ("FOCUS", "Saved"),
                           "entry": None,

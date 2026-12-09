@@ -291,6 +291,9 @@ def sweep(arm, meshes, bones, xs, zs, shotdir=None, shots=0):
                     rows.append({"bone": bone, "x": ax, "z": az, "part": n,
                                  "class": klass(n), "ratio": round(float(r.max()), 3),
                                  "p999": round(float(np.quantile(r, mm.P999_Q)), 3),
+                                 "els": round(float(np.abs(r - 1.0).mean()), 4),
+                                 "abs_p999_mm": round(float(np.quantile((L - b0) * 1000.0, mm.P999_Q)), 2),
+                                 "abs_max_mm": round(float((L - b0).max() * 1000.0), 2),
                                  "spikes": sp,
                                  "spike_rate": round(float(sp) / max(len(r), 1), 5),
                                  "at": [round(float(v), 3) for v in mid]})
@@ -364,6 +367,9 @@ def sweep_union(arm, meshes, bones, xs, zs, klass_filter=None, klass_override=No
                                  "bone": bone, "x": ax, "z": az,
                                  "ratio": round(float(flat.max()), 3),
                                  "p999": round(u["p999"], 3),
+                                 "els": round(u.get("els", 0.0), 4),
+                                 "abs_p999_mm": round(u.get("abs_p999_mm", 0.0), 2),
+                                 "abs_max_mm": round(u.get("abs_max_mm", 0.0), 2),
                                  "spikes": u["spikes"],
                                  "spike_rate": round(u["spike_rate"], 5),
                                  "at": [round(float(v), 3) for v in mid]})

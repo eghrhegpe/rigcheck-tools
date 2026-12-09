@@ -1,4 +1,6 @@
 """单尺度量内核的快照测试：钉住「短边不算数」「尖刺要同时看比值与绝对伸长」。"""
+import sys
+
 import numpy as np
 import measure_metrics as mm
 
@@ -43,9 +45,45 @@ def test_abs_pass_boundaries():
     assert mm.abs_pass(1.0, 0.006) is False
 
 
+def test_report_short_edge_not_judged_by_els():
+    """ADR §二十.45：1.5mm 边拉 20× 会让比值 p99.9 很高，但 ELS / 绝对毫米都小——
+    判词要能用后两列把「短边分母放大」与「真拉开」分开。"""
+    l0 = np.array([0.05] * 9000 + [0.0015] * 10)
+    l1 = l0.copy()
+    l1[9000:] = 0.030                      # 1.5mm → 30mm（比值 20×，绝对 +28.5mm）
+    rep = mm.report(l0, l1)
+    assert rep["n"] == 9000               # <2mm 的边不进闸门边集
+    assert rep["p999"] == 1.0             # 闸门口径看不到那条短边
+    loose = mm.report(l0, l1, min_edge=0.0)
+    assert loose["p999"] > 10.0           # 松口径立刻被放大
+    # 绝对毫米：真拉开 28.5mm，该显形
+    assert abs(loose["abs_max_mm"] - 28.5) < 0.01
+    # ELS 是均值：10/9010 条边拉 20×，均值 ~0.021（不抓少量单边，抓整体塌陷）
+    assert loose["els"] < 0.05
+
+
+def test_report_stable_fields():
+    l0 = np.array([0.05, 0.05, 0.05])
+    l1 = np.array([0.05, 0.10, 0.05])
+    rep = mm.report(l0, l1)
+    assert rep["n"] == 3 and 1.9 < rep["p999"] <= 2.0 and abs(rep["els"] - 1 / 3) < 1e-3
+    assert abs(rep["abs_max_mm"] - 50.0) < 1e-9
+    for k in ("p999", "max", "els", "abs_p999_mm", "abs_max_mm", "spike_rate", "spikes", "n"):
+        assert k in rep and k in mm.union_metrics([(l0, l1)])
+
+
+def test_union_metrics_els_consistent():
+    l0 = np.array([0.02, 0.02])
+    l1 = np.array([0.02, 0.03])
+    u = mm.union_metrics([(l0, l1)])
+    assert abs(u["p999"] - 1.5) < 1e-3 and abs(u["els"] - 0.25) < 1e-9
+    assert abs(u["abs_max_mm"] - 10.0) < 1e-9
+
+
 if __name__ == "__main__":
     fns = [(k, v) for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     for k, v in fns:
         v()
         print("ok  " + k)
     print(f"{len(fns)} 项全过")
+    sys.exit(0)

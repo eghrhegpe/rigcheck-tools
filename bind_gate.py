@@ -681,8 +681,10 @@ def main(argv=None) -> int:
         sect_png, sect_mat, mat_cells, mat_rows = "", "", "", []
         print("GATE G6t torso_bend %s｜%d 骨 × %d 角度｜类别 %s｜%s｜阈值 %s 且 尖刺占比≤%.2f%%"
               % (g6t, len(tb), len(degs), "/".join(sorted(tclasses)),
-                 ("%s p99.9 %.2fx / 尖刺 %.2f%%（%s%s %s°）｜本格最大边 %s"
-                  % (str(wt.get("class", "")), wt["p999"], 100 * wt.get("spike_rate", 0.0),
+                 ("%s p99.9 %.2fx / ELS %.3f / 绝对 p99.9 %+.1fmm（max %+.1f）/ 尖刺 %.2f%%（%s%s %s°）｜本格最大边 %s"
+                  % (str(wt.get("class", "")), wt["p999"], wt.get("els", 0.0),
+                     wt.get("abs_p999_mm", 0.0), wt.get("abs_max_mm", 0.0),
+                     100 * wt.get("spike_rate", 0.0),
                      "并集·最坏件 " if union else "", wpart, int(wt["x"]),
                      ("%.2fx（p99.9 的 %.1f 倍）" % (wt["ratio"], wt["ratio"] / max(1e-6, wt["p999"])))
                      if wt.get("ratio") else "-")) if wt else "无 %s 件" % "/".join(sorted(tclasses)),
@@ -868,6 +870,9 @@ def main(argv=None) -> int:
                        "classes": sorted(tclasses),
                        "worst": (None if not worst_t else
                                  {"p999": round(wt["p999"], 3),
+                                  "els": round(wt.get("els", 0.0), 4),
+                                  "abs_p999_mm": round(wt.get("abs_p999_mm", 0.0), 2),
+                                  "abs_max_mm": round(wt.get("abs_max_mm", 0.0), 2),
                                   "class": wt.get("class"),
                                   "spike_rate": round(wt.get("spike_rate", 0.0), 5),
                                   "part": wpart,
