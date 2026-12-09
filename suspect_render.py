@@ -206,8 +206,9 @@ def main(argv=None):
 
     keys = ('faces', 'verts', 'topo', 'boundary_loops', 'chi', 'hole_ratio', 'nm_ratio',
             'nonmanifold_edges', 'flip_edges', 'nm_verts', 'y_band', 'bbox',
-            'suspect', 'severity', 'severity_reason')
+            'suspect', 'severity', 'severity_tag', 'severity_reason')
     sev = {k: sum(1 for p in parts if p.get('severity') == k) for k in ('ERR', 'WARN', 'INFO', 'OK')}
+    sev['STRUCTURAL'] = sum(1 for p in parts if p.get('severity_tag') == 'STRUCTURAL')
     js = os.path.join(out, f'suspects_{stem}.json')
     json.dump({'file': a.mesh, 'purpose': a.purpose, 'parts': len(parts), 'summary': sev,
                'suspects': [{k: p.get(k) for k in keys} for p in parts]},
@@ -217,7 +218,7 @@ def main(argv=None):
           f'（历史 suspect 读数 {sum(1 for p in parts if p.get("suspect"))}）')
     for p in parts:
         if p.get('severity') in ('ERR', 'WARN'):
-            print(f'  [{p["severity"]}] yband={p["y_band"]} verts={p["verts"]} '
+            print(f'  [{p["severity"]}/{(p.get('severity_tag') or '—')}] yband={p["y_band"]} verts={p["verts"]} '
                   f'nm={p["nonmanifold_edges"]} flip={p["flip_edges"]} «{p.get("severity_reason")}»')
     print(f'图 → {png}\n清单 → {js}  ({note})')
     return 0

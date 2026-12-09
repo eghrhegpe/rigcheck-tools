@@ -681,8 +681,11 @@ async function renderVariantGuide(idx = _vPicked) {
     const s = pick.suspect || (pick.vol_na ? '无（体积判据不适用：开壳件体积符号无定义）' : '未命中判据');
     const act = `<span class="guide-act" id="vGoPartsPart">去「分件预期」看这个${partTerm('component')} →</span>`;
     const sp = bandSpan(pick);
+    const sev = pick.severity || '';
+    const tagTxt = pick.severity_tag === 'STRUCTURAL' ? '结构破损' : (pick.severity_tag ? '局部脏边' : '');
+    const sevLine = sev ? `<br>分级：<b style="color:${SEV_COLOR[sev] || '#ccc'}">${sev}${tagTxt ? '·' + tagTxt : ''}</b> ${esc(pick.severity_reason || '')}` : '';
     el.innerHTML = `<span class="part-hit">${partTerm('component')}#${idx}</span> · ${pick.verts.toLocaleString()}v @${bandLabel(pick.y_band)}<br>
-      标记：${esc(s)}<br><span style="color:${bndTone(pick)}">边界 ${pick.boundary_edges}</span> · 非流形 ${pick.nonmanifold_edges} · 绕向 ${pick.flip_edges}
+      旧比例判据：${esc(s)}${sevLine}<br><span style="color:${bndTone(pick)}">边界 ${pick.boundary_edges}</span> · 非流形 ${pick.nonmanifold_edges} · 绕向 ${pick.flip_edges}
       ${sp >= 3 ? `<br><span style="color:#ffb347">⚠ 跨 ${sp} 身高带（长壳）→ 不能整块绑死，heat + 吸附</span>` : ''}<br>${act}`;
     el.querySelector('#vGoPartsPart').onclick = () => gotoPartExpected(idx);
     return;
@@ -710,7 +713,7 @@ async function renderVariantGuide(idx = _vPicked) {
   const GUIDE = {
     clay: '先看整体轮廓；发现局部异常后切「判据分色」定位。',
     comp: `焊后${partTerm('component')} ${parts.length} 个（0.1mm 焊，≠${partTerm('semantic')}）。数量明显多于${partTerm('semantic')}数 = 拓扑碎块/未焊，不是真的拆成了这么多件。`,
-    sus: `本版 <span class="part-hit">${sus} 个</span>可疑${partTerm('component')}（${kindText}）。按处置候选：${actText}（回生成端=先目检是否真缺件）；点橙红区域看具体是哪一个。${srcNote}`,
+    sus: `本版 <span class="part-hit">${sus} 个</span>可疑${partTerm('component')}（${kindText}）${(() => { const n = cp.filter(p => p.severity_tag === 'STRUCTURAL').length; return n ? `，其中<b style="color:#ffb347">结构破损 ${n} 件</b>（高密度非流形，建议局部修复或重摇，不降级）` : ''; })()}。按处置候选：${actText}（回生成端=先目检是否真缺件）；点橙红区域看具体是哪一个。${srcNote}`,
     flags: `判据分布：${kindText}。碎/开壳 → 先目检是否缺件，确认缺件才回生成端；负体积 → 翻法线；非流形 → 修边。`,
     band: `跨 ≥3 身高带的长壳 ${longBand} 个${partTerm('component')}需 heat + 吸附，不能整个权重 1.0（119 §四）。`,
   };

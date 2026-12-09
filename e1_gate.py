@@ -130,7 +130,7 @@ def main():
 
     parts_json = os.path.join(outdir, f"{tag}_parts.json")
     n_parts = suspect = None
-    n_err = n_warn = n_info = None
+    n_err = n_warn = n_info = n_struct = None
     n_faces = n_verts = None
     uv_islands = n_mats = None
 
@@ -152,6 +152,7 @@ def main():
                 n_err = sum(1 for p in plist if p.get("severity") == "ERR")
                 n_warn = sum(1 for p in plist if p.get("severity") == "WARN")
                 n_info = sum(1 for p in plist if p.get("severity") == "INFO")
+                n_struct = sum(1 for p in plist if p.get("severity_tag") == "STRUCTURAL")
                 n_faces = int(data.get("faces") or 0)
                 n_verts = int(data.get("verts") or 0)
             except Exception as e:
@@ -192,7 +193,9 @@ def main():
     elif n_err is None:
         g1_txt = "仅 GLB，跳过（需 .obj 才能逐件体检）"
     else:
-        g1_txt = f"ERR {n_err} / WARN {n_warn} / INFO {n_info}（件 {n_parts}）"
+        g1_txt = f"ERR {n_err} / WARN {n_warn}（结构 {n_struct}） / INFO {n_info}（件 {n_parts}）"
+        if n_struct:
+            g1_txt += f" ⚠ 结构破损 {n_struct} 件（高密度非流形），建议局部修复或重摇，不阻断"
         if n_warn > 20:
             g1_txt += f" ⚠ WARN {n_warn}>20，质检密度异常（不阻断单件，建议整批复核）"
     # 闸门②：UV 岛数 + 材质数（glb 才有；obj 需先导 glb）——**相对基线不恶化**（docs/195）
