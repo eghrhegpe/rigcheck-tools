@@ -333,3 +333,81 @@ def activity_probe(rig, meshes, bone, deg=40, frame=None, force=True, compare=Fa
         out["masked_by_ik"] = ratio > 2.0
         out["ratio"] = round(min(ratio, 999.0), 2)
     return out
+
+
+IK_SAMPLE_STEP = 5
+
+
+def _ik_chains(rig):
+    """收集启用中的 IK 约束及其链：[(约束所在骨, 目标世界点函数, 链骨列表)]。
+
+    链骨列表从约束所在骨向上数 `chain_count` 根（含自身），用于算「链总长」。
+    """
+    import bpy
+
+    out = []
+    for pb in rig.pose.bones:
+        for c in pb.constraints:
+            if c.type != "IK" or not c.target:
+                continue
+            if getattr(c, "influence", 1.0) < 0.5:
+                continue
+            chain = [pb]
+            n = int(getattr(c, "chain_count", 3) or 3)
+            cur = pb
+            for _ in range(n - 1):
+                cur = cur.parent
+                if cur is None:
+                    break
+                chain.append(cur)
+
+            def target_point(c=c):
+                tgt = c.target
+                if c.subtarget and getattr(tgt, "pose", None) and c.subtarget in tgt.pose.bones:
+                    # Blender 的 IK 把链尖对齐到目标骨的 head（不是 tail），用 tail 会多算一节骨长
+                    return tgt.matrix_world @ tgt.pose.bones[c.subtarget].head
+                return tgt.matrix_world.translation
+
+            out.append((pb, target_point, chain))
+    return out
+
+
+def ik_reach_check(rig, frames=None, step=IK_SAMPLE_STEP, warn_ratio=1.05):
+    """逐帧量「IK 链够不够得着目标」，返回每条约束的峰值缺口。
+
+    口径：required = 链根 head 到目标 tail 的实际距离（逐帧随动画变）；
+    available = 链上各骨 rest 长度之和。required > available 时链必须被拉长，
+    缺口 mm 就是「动画要求超出骨架可达范围」的量。与 use_stretch 无关，
+    因此 stretch 打开时肉眼看不到、但动画其实在硬拽。
+    """
+    import bpy, math
+
+    scene = bpy.context.scene
+    prev = scene.frame_current
+    chains = _ik_chains(rig)
+    if frames is None:
+        a, b = scene.frame_start, scene.frame_end
+        frames = list(range(a, b + 1, max(1, step))) or [a]
+
+    out = []
+    for pb, target_point, chain in chains:
+        avail = sum(p.bone.length for p in chain) * 1000.0
+        peak = {"required": 0.0, "gap": -1e9, "frame": prev, "ratio": 0.0}
+        for fr in frames:
+            scene.frame_set(fr)
+            scene.frame_set(fr)
+            bpy.context.view_layer.update()
+            root_head = rig.matrix_world @ chain[-1].head
+            req = (target_point() - root_head).length * 1000.0
+            ratio = req / max(avail, 1e-6)
+            gap = req - avail
+            if ratio > peak["ratio"]:
+                peak = {"required": round(req, 1), "gap": round(gap, 1),
+                        "frame": fr, "ratio": round(ratio, 3)}
+        out.append({"bone": pb.name, "chain": [p.name for p in chain],
+                    "available_mm": round(avail, 1),
+                    "required_mm": peak["required"], "gap_mm": peak["gap"],
+                    "ratio": peak["ratio"], "frame": peak["frame"],
+                    "ok": peak["ratio"] <= warn_ratio})
+    scene.frame_set(prev)
+    return out
