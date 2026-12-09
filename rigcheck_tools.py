@@ -573,6 +573,10 @@ TOOLS["procedural_weight_probe"] = {"file": "procedural_weight_probe.py", "runne
                                     "digest": ("PROC ", "JSON|"), "entry": None,
                                     "purpose": "算法权重对照：按顶点到骨段距离 exp(-(d/σ)²) 重算权重，验「换权重能否救」（ADR §二十.49）"}
 
+TOOLS["spine_split_probe"] = {"file": "spine_split_probe.py", "runner": "blender_file",
+                             "digest": ("SPLIT ", "JSON|"), "entry": None,
+                             "purpose": "整链摊派实验：总角均摊到 N 节脊柱后量 glb 形变（回答「要不要整条骨架」）（ADR §二十.50）"}
+
 TOOLS["stretch_view"] = {"file": "stretch_view.py", "runner": "blender_file",
                           "digest": ("FOCUS", "Saved"),
                           "entry": None,
