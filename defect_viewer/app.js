@@ -315,15 +315,18 @@ async function openVariant3D(obj, dir) {
   vMode = want;
   syncVariantFocus(obj);   // 显示哪版就选中哪版：三处高亮统一由这里兜底（含首次进 3D 时 chip 未定的情形）
   const ok = await switchData(`/api/obj-three?dir=${encodeURIComponent(dir)}&obj=${encodeURIComponent(obj)}`);
-  if (!ok || !isCurrent()) {
+  // 注意 loadJson 取数失败时返回 true 并写 D.load_error（看板可以带着错误态继续画），
+  // 所以这里不能只看 ok：3D 页必须把 load_error 当失败，否则会出现「空白舞台 + 看似正常的摘要」。
+  if (!ok || !isCurrent() || D.load_error) {
     // 失败时旧网格还在场景里、旧摘要也还挂着，只有 chip 高亮换成了新版：
     // 不处理就是「选中 A、画面和读数还是 B」的假一致。这里清画面并把摘要改成失败态。
     if (isCurrent()) {
       if (mesh) mesh.visible = false;
       if (wire) wire.visible = false;
+      const err = D.load_error ? String(D.load_error) : '未返回本版数据';
       $('v3dSummary').innerHTML = `<b style="color:var(--tx)">${esc(stemOf(obj))}</b><br>`
-        + '<span style="color:#e5484d">读数加载失败：/api/obj-three 未返回本版数据（画面已清空，不代表空模型）</span><br>'
-        + '<span style="color:var(--dim)">可重试：重选同一版或刷新页面</span>';
+        + '<span style="color:#e5484d">读数加载失败：' + esc(err) + '（画面已清空，不代表空模型）</span><br>'
+        + '<span style="color:var(--dim)">可重试：重选同一版会强制重取，不用刷新页面</span>';
       toast('本版读数加载失败：' + stemOf(obj));
     }
     return;
@@ -2870,7 +2873,9 @@ function drawUV() {
 async function switchData(url, opts = {}) {
   const next = url || '';
   const seq = ++_switchSeq;
-  const same = next === DATA && !opts.force;
+  // 上次取数失败（D.load_error）时，同 URL 不能算“已经在看这一份”：
+  // 否则重选同一版会命中 2858 的短路，永远不再重试。
+  const same = next === DATA && !opts.force && !D.load_error;
   if (!same) {
     _dataCtrl?.abort();
     _dataCtrl = new AbortController();
@@ -2881,7 +2886,7 @@ async function switchData(url, opts = {}) {
     if (seq !== _switchSeq) return false;
     cacheDel('defect', next);   // R14：同名重导 = 内容已更新，读数缓存必须作废再取
   }
-  if (next === DATA && !opts.force) {
+  if (next === DATA && !opts.force && !D.load_error) {
     if (opts.tab) showPane(opts.tab);
     return true;
   }
