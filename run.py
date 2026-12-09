@@ -4618,6 +4618,8 @@ def cmd_bindgate(a) -> int:
                  ("clip-dead", a.clip_dead), ("deform-model", a.deform_model)):
         if v is not None:
             argv += ["--" + k, str(v)]
+    if getattr(a, "no_section", False):
+        argv += ["--no-section"]
     p = in_blender(str(blend), _script("bind_gate"), argv, verbose=a.verbose)
     reg = getattr(a, "register", None)
     if reg and p.returncode not in (0, 1):
@@ -5122,6 +5124,8 @@ def main(argv=None) -> int:
     # 形变模型自报（ADR §二十.11）：bbone（默认，按作者骨架测）/ lbs（折叠 B-Bone 段，等于 glTF/引擎）
     pg.add_argument("--deform-model", dest="deform_model", default=None,
                     choices=["bbone", "lbs"], help="除错口径；lbs 会把 B-Bone 多段骨折成单段再测")
+    pg.add_argument("--no-section", dest="no_section", action="store_true",
+                    help="判红不自动出横切面图（默认 G6t FAIL 时出 *_section.png）")
     pg.add_argument("--register", default=None, help="把 verdict/motion_smoke 落进 asset.json 的 checks.bindgate（U3 准入证据）")
     pg.set_defaults(func=cmd_bindgate)
 

@@ -402,6 +402,23 @@ def main(argv=None) -> int:
     # 用 2 骨 × 5 格的小扫（不是 49 格全扫）：闸门要能进流水线，20 秒内跑完。
     do_deform = str(o.get("deform-check", "1")) not in ("0", "false", "no")
     g6, worst6, rows6 = "SKIP", {}, []
+    # 判红自动切面（ADR §二十.15/§二十.16）：G6t FAIL 时按「最热边高度」切一刀出图。
+    # 为什么挂在闸门里而不是事后手搓：判红的瞬间才知道是哪根骨、哪个角度、哪个件；
+    # 隔一天再查，`worst_bone/deg` 是有的，但「坏在哪一圈」得重新摆姿势才算得出来。
+    def _auto_section(part, bone, deg, out_png) -> str:
+        try:
+            import section_compare as _sc
+        except Exception:
+            return ""
+        z, hot = _sc.hottest_z(part, bone, deg)
+        if z is None:
+            return ""
+        p = _sc.render_slice(part, z, out_png, px=560, scale=float(o.get("section-scale", 0.34)))
+        if p:
+            print("SECTION %s @%s %+.0f° z=%.3f（热边 %d 条）-> %s"
+                  % (part, bone, deg, z, hot, out_png))
+        return p
+
     g6t, worst_t, rows_t = "SKIP", {}, []
     if do_deform:
         import pose_sweep as ps
@@ -460,11 +477,24 @@ def main(argv=None) -> int:
         if g6t not in ("OK", "SKIP") and g6 != "FAIL":
             g6 = "FAIL"
         wt = worst_t.get("cloth") or {}
+        wrow = next((r for r in rows_t if r.get("part") == wt.get("part")), {})
+        wbone = str(wt.get("worst_bone") or wrow.get("worst_bone") or wrow.get("bone") or "")
+        sect_png = ""
         print("GATE G6t torso_bend %s｜%d 骨 × %d 角度｜%s｜阈值 cloth≤%.2f 且 尖刺占比≤%.2f%%"
               % (g6t, len(tb), len(degs),
                  ("cloth p99.9 %.2fx / 尖刺 %.2f%%（%s %s°）"
                   % (wt["p999"], 100 * wt.get("spike_rate", 0.0), wt["part"], int(wt["x"]))) if wt else "无 cloth 件",
                  lim_t["cloth"], 100 * sp_lim_t["cloth"]))
+        # 判红就出图：刀面取热边高度，往下 1 px 都不猜（ADR §二十.16）
+        if g6t.startswith("FAIL") and wt and not ("no-section" in o):
+            from pathlib import Path as _P
+            base = _P(o["json"]) if o.get("json") else _P(out or ".")
+            sect_png = str(base.with_suffix("")) + "_section.png"
+            sect_png = _auto_section(str(wt["part"]), wbone, float(wt.get("x", 0.0)), sect_png) or ""
+            # 用 GATE 前缀：run.py 的 VERDICT_KEEP 只放行判词行，别的前缀会被静默吃掉
+            if sect_png:
+                print("GATE  section %s（%s %s %s° 热边高度，判红自动出图）"
+                      % (sect_png, wt["part"], wbone, int(wt.get("x", 0))))
 
     # G7 穿透（2026-12-07 加）：G6 只看"同一件被拉开"，看不见"整件搬错挤进别的件"。
     # 判据：hair 类变号对 > pen_hair_max → FAIL（好件 1 / 坏件 16–17，见 docs/1067）。
@@ -570,7 +600,9 @@ def main(argv=None) -> int:
                                  {"p999": round(worst_t["cloth"]["p999"], 3),
                                   "spike_rate": round(worst_t["cloth"].get("spike_rate", 0.0), 5),
                                   "part": worst_t["cloth"]["part"],
+                                  "bone": wbone,
                                   "deg": worst_t["cloth"]["x"]}),
+                       "auto_section": sect_png,
                        "parts": _by_part(rows_t, {n: (set(tb + arm_b) if n in arm_parts
                                                   else set(tb)) for n in pb_all}, _bmap)},
                "g7": ({"verdict": g7, "hair_dragged": pen.get("hair_dragged"),
