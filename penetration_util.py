@@ -108,6 +108,33 @@ def _cur(meshes):
     return out
 
 
+def _dominant(meshes):
+    """每件的**主导形变骨**（按权重总量取最大）。用于识别「件名冒充头发」的件。"""
+    out = {}
+    for m in meshes:
+        names = {g.index: g.name for g in m.vertex_groups}
+        tot = {}
+        for v in m.data.vertices:
+            for g in v.groups:
+                n = names.get(g.group)
+                if n:
+                    tot[n] = tot.get(n, 0.0) + g.weight
+        out[m.name] = max(tot, key=tot.get) if tot else ""
+    return out
+
+
+def hair_parts(arm, meshes):
+    """真的头发件：件名像头发 **且** 主导骨是头发骨。
+
+    为什么（ADR §二十.32）：matsuri 的 `hair_long_R` 主导骨是 `DEF-spine.001`（胸），
+    整件是上衣侧片；按名字算 hair 会把「胸口/脸壳互穿」记成头发撕裂（4 对、5.98mm）。
+    同理，资产根本没有头发骨时，G7 的 hair 判据无处落，应该 SKIP 而不是假 OK。
+    """
+    dom = _dominant(meshes)
+    hb = {b.name for b in arm.data.bones if "hair" in b.name.lower()}
+    return [n for n, b in dom.items() if ps.klass(n) == "hair" and b in hb]
+
+
 def cells(arm, meshes, L, T, plan, stuck=None):
     """plan: [(骨名, x°, z°)]；返回每格的统计（含按件类分账）。
 
@@ -135,6 +162,17 @@ def cells(arm, meshes, L, T, plan, stuck=None):
         flip = np.sign(sd1) != np.sign(L["SD"])
         depth = np.where(flip, np.abs(sd1) * 1000.0, 0.0)
         kl = np.array([ps.klass(n) for n in L["A"]])
+        # 件名冒充头发（ADR §二十.32）：matsuri 的 `hair_long_R` 里装的是**脸/口腔内壳**
+        # （主导骨 spine.006 / tongue / cheek.B.R），变号会把「脸颊自穿」记成头发撕裂。
+        # 真头发件的判据改成**主导骨是头发骨**，不是名字前缀。
+        if not hasattr(cells, "_dom"):
+            dom = _dominant(meshes)
+            hair_bones = {b.name for b in arm.data.bones if "hair" in b.name.lower()}
+            cells._dom = (dom, hair_bones)
+        dom, hair_bones = cells._dom
+        for nm in set(L["A"].tolist()):
+            if ps.klass(nm) == "hair" and dom.get(nm) not in hair_bones:
+                kl[L["A"] == nm] = "skin"
         is_stuck = np.zeros(len(L["A"]), dtype=bool)
         if stuck:
             for nm, mask in stuck.items():
@@ -162,17 +200,20 @@ def verdict(cell_rows, hair_max=3, n_links=None, n_hair_pieces=None):
     没有 hair 类件时判据无处落。芦花 `luhua_sym_animated` 就是 1 件、贴合 0 对——
     这种情况打 OK 就是又一个假绿。
     """
-    if n_links == 0:
-        return "SKIP", {"reason": "件间无贴合面（未拆件？），穿透无从测", "hair": 0, "total": 0,
-                        "limit": hair_max, "cells": {}, "worst": None}
-    if n_hair_pieces == 0:
-        return "SKIP", {"reason": "无 hair 类件，判据无处落", "hair": 0, "total": 0,
-                        "limit": hair_max, "cells": {}, "worst": None}
     hair = sum(c["by_klass"].get("hair", 0) for c in cell_rows)
     dragged = sum(c.get("hair_dragged", 0) for c in cell_rows)
     n_stuck = sum(c.get("hair_stuck", 0) for c in cell_rows)
     total = sum(c["flips"] for c in cell_rows)
     worst = max((c for c in cell_rows), key=lambda c: c["max_mm"], default=None)
+    cells_doc = {("%s|%+.0f|%+.0f" % (c["bone"], c["x"], c["z"])): c for c in cell_rows}
+    # SKIP 也要把观测到的数量带出去（total/worst/cells），否则「没有可判对象」会连
+    # 「实际有多少 self-intersection」一起吞掉（ADR §二十.32）。
+    base = {"hair": hair, "hair_dragged": dragged, "hair_stuck": n_stuck,
+            "total": total, "limit": hair_max, "cells": cells_doc, "worst": worst}
+    if n_links == 0:
+        return "SKIP", dict(base, reason="件间无贴合面（未拆件？），穿透无从测", cells={}, worst=None)
+    if n_hair_pieces == 0:
+        return "SKIP", dict(base, reason="无 hair 类件（无头发骨/无真头发件），判据无处落")
     # 判词用 hair 变号总数：实测「拖/卡」拆分**会漏报**——verU2 的坏头发正是
     # 「一半有权重一半没有」的剪切边界，flip 多发生在卡住的那半边，按「拖」判会漏
     # （2026-12-07 回测：verU2 hair 16 → 拖 2，判成 OK）。所以拆出来的两个数只作诊断，

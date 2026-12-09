@@ -616,7 +616,9 @@ def main(argv=None) -> int:
         L = pu.build_links(R, T, near)
         plan = [("DEF-upper_arm.L", 60.0, 0.0), ("DEF-upper_arm.L", -60.0, 0.0),
                 ("DEF-upper_arm.R", 60.0, 0.0), ("DEF-thigh.L", 45.0, 0.0)]
-        n_hair = sum(1 for o in meshes if ps.klass(o.name) == "hair")
+        # 真头发件按**主导骨**算（ADR §二十.32）：只按名字会把「上衣侧片」当头发，
+        # 也会让「资产没有头发骨」的情况假 OK；没有真头发件时 G7 应 SKIP。
+        n_hair = len(pu.hair_parts(arm, meshes))
         rows7 = pu.cells(arm, meshes, L, T, plan, stuck=stuck) if len(L["A"]) else []
         # G7 口径扩展（opt-in，默认关）：长发件若与臂骨**完全无权重往来**，手臂格里的 hair 变号
         # 是「抬手扫进静态长发」的姿势碰撞，不是权重缺陷（unicorn hair_long_L 臂骨权重 0 条、

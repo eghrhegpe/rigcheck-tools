@@ -14,6 +14,8 @@ argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 def kv(k, d=None): return argv[argv.index("--" + k) + 1] if ("--" + k) in argv else d
 
 tier = kv("tier", "pc"); LIM = 2 if tier in ("mobile",) else 4
+WAIVER = [x for x in (kv("waiver", "") or "").split(",") if x]
+REASON = kv("reason", ""); TRIGGER = kv("trigger", "")
 arm = [o for o in bpy.data.objects if o.type == "ARMATURE"][0]
 
 bad = []
@@ -57,10 +59,15 @@ if cuff_bad: print("A3 cuff_band｜跨 >2 骨的袖口顶点：%s" % ", ".join(c
 else: print("A3 cuff_band｜袖口过渡带（y 0.32–0.385）无 >2 骨顶点")
 
 # A4 骨长比例：单根骨超过 0.35H 视为与网格比例失配（G5 只在 bindgate 里 WARN，这里升级成硬断言）
+# H 前置校验：全件 bbox（与 bindgate G5「身高」同口径），不许用单件 dimensions
 zs = [(o.matrix_world @ v.co).z for o in bpy.data.objects if o.type == "MESH" for v in o.data.vertices]
-H = (max(zs) - min(zs)) if zs else 1.0
+H = (max(zs) - min(zs)) if zs else 0.0
+print("A0 height｜H=%.3f m（来源 global_bbox/all_meshes，n=%d 点）" % (H, len(zs)))
+if not (0.5 <= H <= 3.0):
+    print("VERDICT FAIL"); print("  FAIL A0 身高 %.3f 异常：bbox 可能漏件或单位不对，A4 会连坐误报" % H); sys.exit(1)
 long_bones = []
-LIMB = ("shoulder", "upper_arm", "forearm", "hand", "thigh", "shin", "foot")
+# 肢体链白名单（显式配置，别散在代码里）：只查这些基名，pelvis/breast 等区域骨不查
+LIMB = tuple(x for x in (kv("limb-chain") or "shoulder,upper_arm,upper_arm.001,forearm,forearm.001,hand,thigh,thigh.001,shin,shin.001,foot,toe").split(",") if x)
 for b in arm.data.bones:
     base = b.name.replace("DEF-", "").split(".")[0]
     if base not in LIMB: continue
@@ -70,9 +77,58 @@ print("A4 bone_span｜身高 %.3f m｜肢体链里超 0.35H 的骨 %d（%s）" %
 if long_bones:
     bad.append("A4 %d 根骨长 >0.35H（%s）" % (len(long_bones), [t[0] for t in long_bones]))
 
-print("VERDICT " + ("FAIL" if bad else "OK"))
-for b in bad: print("  FAIL", b)
+# A5 树性：骨架必须是单根连通树。glb_gate/bindgate 只看权重分布与边长，看不见「谁该跟谁一起动」；
+# 根骨 >1 时，引擎里转躯干不会带手臂（实测 spine.006 Z30° 手臂仅动 10mm）。
+roots = [b.name for b in arm.data.bones if b.parent is None]
+print("A5 skeleton_tree｜骨 %d｜根骨 %d（%s）" % (len(arm.data.bones), len(roots), roots[:4]))
+if len(roots) > 1: bad.append("A5 根骨 %d 条（%s）" % (len(roots), roots[:4]))
+
+# A6 传导：驱动骨转 30°，目标件质心必须真的动。这是「骨架拓扑对不对」的行为侧证据。
+# 先清 action / mute NLA，否则姿态被动画覆盖，读数全是同一帧。
+if arm.animation_data:
+    arm.animation_data.action = None
+    for t in arm.animation_data.nla_tracks: t.mute = True
+import mathutils
+TRANS = [("DEF-spine.003", ("arm_L_02", "head_01"), 0.02),
+         ("DEF-hips", ("foot_L_01", "arm_L_02"), 0.02)]
+dg = bpy.context.evaluated_depsgraph_get()
+def centroid(name):
+    e = bpy.context.evaluated_depsgraph_get(); e.update()
+    o = bpy.data.objects[name].evaluated_get(e); me = o.to_mesh()
+    c = mathutils.Vector((0, 0, 0))
+    for v in me.vertices: c += o.matrix_world @ v.co
+    c /= max(1, len(me.vertices)); o.to_mesh_clear(); return c
+def reset_pose():
+    for pb in arm.pose.bones:
+        pb.rotation_mode = "XYZ"; pb.rotation_euler = (0, 0, 0)
+        pb.location = (0, 0, 0); pb.scale = (1, 1, 1)
+tr_bad = []
+for drv, tgts, ratio in TRANS:
+    if drv not in arm.pose.bones:
+        print("A6 transfer｜缺骨 %s，跳过" % drv); continue
+    reset_pose(); dg.update()
+    rest = {n: centroid(n) for n in tgts}
+    arm.pose.bones[drv].rotation_mode = "XYZ"
+    arm.pose.bones[drv].rotation_euler = (0, 0, 0.524)  # Z 30°
+    dg.update()
+    moved = {n: (centroid(n) - rest[n]).length for n in tgts}
+    need = ratio * H
+    txt = " ".join("%s=%.0f" % (n, moved[n] * 1000) for n in tgts)
+    print("A6 transfer｜%s Z30° → %s（阈 %.0fmm）" % (drv, txt, need * 1000))
+    for n in tgts:
+        if moved[n] < need: tr_bad.append("%s→%s %.0fmm" % (drv, n, moved[n] * 1000))
+    reset_pose()
+if tr_bad: bad.append("A6 传导丢失（%s）" % ", ".join(tr_bad))
+
+waived = [b for b in bad if any(b.split()[0] == w for w in WAIVER)]
+hard = [b for b in bad if b not in waived]
+for b in waived:
+    print("  WAIVED", b)
+if WAIVER and REASON: print("WAIVER｜scope=%s｜reason=%s｜trigger=%s" % (",".join(WAIVER), REASON, TRIGGER))
+print("VERDICT " + ("FAIL" if hard else "OK"))
+for b in hard: print("  FAIL", b)
 j = kv("json")
 if j: json.dump({"tier": tier, "bad": bad, "verdict": "FAIL" if bad else "OK",
-                 "max_influence": mx, "over4": over4, "dqs": dqs}, open(j, "w"), ensure_ascii=False, indent=1)
-sys.exit(1 if bad else 0)
+                 "max_influence": mx, "over4": over4, "dqs": dqs, "height": round(H, 3),
+                 "waived": waived, "waiver_reason": REASON, "waiver_trigger": TRIGGER}, open(j, "w"), ensure_ascii=False, indent=1)
+sys.exit(1 if hard else 0)
