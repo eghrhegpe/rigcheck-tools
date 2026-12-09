@@ -212,6 +212,34 @@ check("G2b: 200 顶点阈值边界（199 豁免 / 200 判红）",
 _v, _z, _p = bg.part_weight_verdict([("a", 300, 300), ("b", 250, 250), ("c", 0, 400)])
 check("G2b: 多件零权重全点名", _v == "FAIL" and len(_z) == 2)
 
+# G8 选片（2026-12-09）：别人的动作不能拿来判自己
+class _Slot:
+    def __init__(self, ident):
+        self.identifier = ident
+
+
+class _Act:
+    def __init__(self, name, idents):
+        self.name = name
+        self.slots = [_Slot(i) for i in idents]
+
+
+_acts = [_Act("walk_cycle", ["OBMatsuri_Rig"]), _Act("idle", ["OBMatsuri_Rig"]),
+         _Act("agree_retarget", ["OBKoharu_Sym_Rig"]), _Act("legacy_pose", [])]
+_own = bg.own_clip_actions(_acts, "Koharu_Tripo_Refit_Rig")
+check("G8: 只留下属于本骨架的 action（别人的 slot 全挡）",
+      [a.name for a in _own] == ["legacy_pose"])
+_own2 = bg.own_clip_actions(_acts, "Matsuri_Rig")
+check("G8: 换成 matsuri 骨架时，走路片能选上",
+      sorted(a.name for a in _own2) == ["idle", "legacy_pose", "walk_cycle"])
+_pick = bg.pick_clip_actions(_acts, "Matsuri_Rig", None, 2)
+check("G8: 默认选片走路优先", _pick and _pick[0].name == "walk_cycle" and len(_pick) == 2)
+_pick2 = bg.pick_clip_actions(_acts, "Koharu_Tripo_Refit_Rig", ["agree_retarget"])
+check("G8: --clip-pick 显式给名时原样透传（允许借名复查）",
+      [a.name for a in _pick2] == ["agree_retarget"])
+check("G8: 没有本骨架的片子时选空 → 上层判 SKIP",
+      bg.pick_clip_actions([_Act("x", ["OBOther"])], "Koharu_Tripo_Refit_Rig") == [])
+
 # 收口放在最后：上面 T1 段若早退，那几条「烟测未跑 → 不得 U3」永远不会影响 rc
 # （2026-12-08 实测：旧版在 G7 段后就 sys.exit，T1 三条只打印断言、从不计红）
 if BAD:

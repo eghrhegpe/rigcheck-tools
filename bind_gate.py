@@ -188,6 +188,34 @@ def _eval_pts(objs, dg):
     return out
 
 
+def own_clip_actions(actions, arm_name):
+    """G8 选片：只留「属于这套骨架」的 action（纯函数，单测钉）。
+
+    Blender 5.x 分段动作给每个 action 若干 slot，slot 标识是 `OB<物体名>`。
+    一个 blend 里常躺着别人的动作（koharu 文件里有 3 段 `OBMatsuri_Rig`），
+    拿别人的片子判自己＝假红：通道名一根都对不上 → 全 0 位移 → 被记成
+    「件焊在死骨上」判 FAIL。4.x 的 action 没有 slots，这时只能放行（按骨名匹配兜底）。
+    """
+    out = []
+    for a in actions:
+        slots = list(getattr(a, "slots", []) or [])
+        if not slots:
+            out.append(a)
+            continue
+        if any(getattr(sl, "identifier", "") == "OB" + arm_name for sl in slots):
+            out.append(a)
+    return out
+
+
+def pick_clip_actions(actions, arm_name, picks=None, max_n=2):
+    """默认选片：走路优先 + 一段非 idle，且必须属于这套骨架；显式 picks 原样透传。"""
+    if picks:
+        return [a for a in actions if a.name in picks]
+    own = own_clip_actions(actions, arm_name)
+    return ([a for a in own if "walk" in a.name][:1]
+            + [a for a in own if "walk" not in a.name][:1])[:max_n]
+
+
 def _clip_bone_names(act):
     """action 里所有 `pose.bones[...]` 通道的骨名（跨 slot 取并，5.x 走 layers→bags）。"""
     names = set()
@@ -747,11 +775,8 @@ def main(argv=None) -> int:
         else:   # 默认只挑两段：走路优先，再挑一段非 idle
             # 且必须**真的属于这套骨架**（有 OB<骨架名> slot）——一个 blend 里常同时存着
             # 别人的动作（koharu 文件里躺着 3 段 matsuri 的 slot），拿别人的 clip 判自己＝假红。
-            own = [a for a in bpy.data.actions
-                   if any(getattr(sl, "identifier", "") == "OB" + arm.name
-                          for sl in (getattr(a, "slots", []) or []))]
-            acts = ([a for a in own if "walk" in a.name][:1]
-                    or []) + [a for a in own if "walk" not in a.name][:1]
+            acts = pick_clip_actions(bpy.data.actions, arm.name, None,
+                                     int(o.get("clip-max", 2)))
         rows8, used, reasons = [], [], []
         for act in acts[:int(o.get("clip-max", 2))]:
             rows, why = _clip_rows(arm, meshes, act, int(o.get("clip-step", 8)))

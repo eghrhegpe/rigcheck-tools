@@ -43,12 +43,42 @@ def case_unknown_bone():
     return zs.zone_of_vertex("DEF-something.weird", 0.5) == "other"
 
 
+def case_guard_single_shell():
+    kept, skipped = zs.single_shell_selection([("body", 29912), ("eye_R", 52)])
+    return [k[0] for k in kept] == ["body"] and [k[0] for k in skipped] == ["eye_R"]
+
+
+def case_guard_split_asset():
+    # 19 件、最大 25.6% → 全部挡住（unicorn 就是这一格，分母按真实件表算）
+    sizes = [("hair_long_L", 7136), ("head", 4501), ("leg_L", 3523), ("leg_R", 3120),
+             ("cloth_top", 3111), ("arm_L", 1421), ("hand_L", 1337), ("body", 1309),
+             ("arm_R", 1150), ("cloth_long_L", 207), ("cloth_long_R", 207),
+             ("hip", 178), ("foot_L", 134), ("foot_R", 121), ("eye_R", 52), ("lid_R", 52)]
+    kept, skipped = zs.single_shell_selection(sizes)
+    return kept == [] and len(skipped) == len(sizes)
+
+
+def case_guard_exact_half_kept():
+    # 边界：正好 50% 要切开（宁可切开，不要静默挡住）
+    kept, _ = zs.single_shell_selection([("a", 500), ("b", 500)])
+    return len(kept) == 2
+
+
+def case_guard_empty():
+    kept, skipped = zs.single_shell_selection([])
+    return kept == [] and skipped == []
+
+
 CASES = [("spine.006 归头", case_spine_top_is_head),
          ("上肢左右", case_arm_sides),
          ("下肢左右", case_leg_sides),
          ("骨盆归 hip", case_hip),
          ("body 高度带", case_body_bands),
-         ("未知骨归 other", case_unknown_bone)]
+         ("未知骨归 other", case_unknown_bone),
+         ("单壳守卫：单壳放行/小件挡住", case_guard_single_shell),
+         ("单壳守卫：已拆件资产全挡", case_guard_split_asset),
+         ("单壳守卫：50% 边界切开", case_guard_exact_half_kept),
+         ("单壳守卫：空输入", case_guard_empty)]
 
 if __name__ == "__main__":
     bad = 0

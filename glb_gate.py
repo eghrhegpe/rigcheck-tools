@@ -292,7 +292,9 @@ def gate(path, edge_mm=0.0):
 
     if has_j1:
         add("WARN", "JOINTS_1",
-            "存在 JOINTS_1/WEIGHTS_1（>4 骨影响）；glTF 核心只允许每组 4 骨，Godot 会丢弃第二组")
+            "存在 JOINTS_1/WEIGHTS_1（>4 骨影响）：规范允许（每组 JOINT_n/WEIGHT_n 限 4，可多组），"
+            "但导入/运行支持不一——glTFast/UE Interchange 截断到 4，Godot 丢弃第二组；"
+            "当前交付链路按 4，多组只为探针留档")
     if max_infl > 4:
         add("WARN", "MAX_INFLUENCES", f"单顶点最多 {max_infl} 骨影响（目标 ≤4）")
     # Unity 单个 skinned mesh 的 skin 调色板上限 256（超出会拆分或直接报错）；UE 更高、

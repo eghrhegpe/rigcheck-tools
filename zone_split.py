@@ -65,6 +65,20 @@ def zone_of_vertex(bone: str, zn: float) -> str:
     return "other"
 
 
+def single_shell_selection(sizes, min_share=0.5):
+    """单壳守卫的纯判据：[(名字, 顶点数)] → (要切的件, 被挡的件)。
+
+    本工具只对「一个壳占了整模」的资产有意义；已按壳拆过的资产（unicorn 19 件、
+    matsuri 12 件）再切会二次切碎、把已验过的闸门读数作废。边界取 **≥min_share**：
+    刚好 50/50 的两壳件仍算单壳（宁可切开，不要静默挡住）。
+    """
+    total = sum(n for _nm, n in sizes) or 1
+    kept, skipped = [], []
+    for nm, n in sizes:
+        (kept if n / float(total) >= min_share else skipped).append((nm, n))
+    return kept, skipped
+
+
 def main(argv=None):
     import bpy
     import bmesh
@@ -116,12 +130,12 @@ def main(argv=None):
     # 单壳守卫：本工具是给「一个壳占了整模」的资产用的。已按壳拆过的资产（unicorn 12 件、
     # matsuri 12 件）再切会二次切碎、把现有闸门读数打乱，所以最大壳 <50% 时默认跳过。
     if not o.get("force"):
-        big = [m for m in meshes if len(m.data.vertices) / total_v >= 0.5]
-        for m in meshes:
-            if m not in big:
-                print("SKIP %-20s 只占 %.1f%%（非单壳资产，先按壳拆；--force 可强切）"
-                      % (m.name, 100.0 * len(m.data.vertices) / total_v))
-        meshes = big
+        kept, skipped = single_shell_selection(
+            [(m.name, len(m.data.vertices)) for m in meshes])
+        for nm, n in skipped:
+            print("SKIP %-20s 只占 %.1f%%（非单壳资产，先按壳拆；--force 可强切）"
+                  % (nm, 100.0 * n / total_v))
+        meshes = [m for m in meshes if m.name in {nm for nm, _n in kept}]
         if not meshes:
             print("NO_SINGLE_SHELL 最大壳不足 50%，退出（多半已拆过件）", file=sys.stderr)
             return 2
