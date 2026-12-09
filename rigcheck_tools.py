@@ -519,6 +519,11 @@ TOOLS["weight_diff"] = {"file": "weight_diff.py", "runner": "blender_file",
                         "entry": None,
                         "purpose": "四同对照：两版权重同姿势顶点位移差/热边/翻面，抓「和=1 但已塌」（ADR §二十.29）"}
 
+TOOLS["zone_split"] = {"file": "zone_split.py", "runner": "blender_file",
+                       "digest": ("ZONE ", "PART ", "→ "),
+                       "entry": None,
+                       "purpose": "单壳全身件按主导骨族+高度带切成可测件，破 G1 单件 100%（ADR §二十.33）"}
+
 TOOLS["bind_gate"] = {"file": "bind_gate.py", "runner": "blender_file",
                       "digest": ("G1 ", "G2 ", "G3 ", "G4 ", "GATE"), "entry": "bindgate",
                       "purpose": "绑定存在性闸门：G1 最大件占比/G2 heat 覆盖/G3 死骨/G4 单骨占比（抓假绿）"}

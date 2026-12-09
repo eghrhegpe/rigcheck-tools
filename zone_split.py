@@ -1,0 +1,176 @@
+# -*- coding: utf-8 -*-
+"""zone_split.py — 单壳全身件按**主导骨族 + 高度带**切成可测的件
+
+    blender -b X.blend --python zone_split.py -- --out Y.blend --json z.json [--dry-run]
+
+为什么要有（ADR-009 §二十.32/33）：koharu 的绑定体是一个 29912 顶点的**连通单壳**
+（1 个材质、59968 面），`part_split` 只能按连通岛切 → 出 1 件 → G1 永远 100% FAIL、
+G6t 因为「无 cloth/skin 件」永远 SKIP。它和权重路径无关，是拆件问题。
+
+切法（只用已有信息，不依赖 UV/材质岛）：
+  1. 顶点 → 主导形变骨 → 骨族：head / arm_L/R / leg_L/R / hip / body；
+  2. body（spine 链/胸）再按高度带切：chest（≥0.60H）/ waist（0.45–0.60H）/ skirt（<0.45H）；
+  3. 面归族：三个顶点多数决定（切出来的边界按面走，不切碎面）。
+
+输出件名直接对齐 `pose_sweep.klass` 的桶：`head` / `body` / `arm_L` / `leg_L` / `hip` /
+`cloth_skirt`，这样闸门的分类不用再教一遍。
+"""
+import json
+import sys
+from pathlib import Path
+
+
+def _families():
+    return [
+        ("head", ("head", "jaw", "cheek", "tongue", "eye", "lid", "brow", "lip",
+                  "nose", "ear", "teeth", "chin", "forehead")),
+        ("arm", ("upper_arm", "forearm", "hand", "shoulder", "f_index", "f_middle",
+                 "f_ring", "f_pinky", "thumb", "palm", "wrist")),
+        ("leg", ("thigh", "shin", "calf", "foot", "toe", "heel")),
+        ("hip", ("pelvis", "hips")),
+        ("body", ("spine", "breast", "chest", "torso", "neck")),
+    ]
+
+
+def bone_family(name: str) -> str:
+    n = name.lower()
+    for fam, keys in _families():
+        if any(k in n for k in keys):
+            return fam
+    return "other"
+
+
+def zone_of_vertex(bone: str, zn: float) -> str:
+    """顶点 zone：先看骨族，body 再按归一化高度分 chest/waist/skirt。
+
+    `spine.006` 这类顶节骨在 rigify 里就是头，所以 body 族里 z 最高的那段归 head，
+    否则单壳的脖子/脸会被算进躯干（matsuri 那次 `head` 掉进 cloth 就是这么来的）。
+    """
+    fam = bone_family(bone)
+    if fam == "head":
+        return "head"
+    side = ".l" if ".l" in bone.lower() else (".r" if ".r" in bone.lower() else "")
+    if fam in ("arm", "leg"):
+        return "%s_%s" % (fam, "L" if side == ".l" else ("R" if side == ".r" else "L"))
+    if fam == "hip":
+        return "hip"
+    if fam == "body":
+        if bone.lower().endswith("spine.006") or zn >= 0.90:
+            return "head"
+        if zn >= 0.60:
+            return "body"
+        if zn >= 0.45:
+            return "body"
+        return "cloth_skirt"
+    return "other"
+
+
+def main(argv=None):
+    import bpy
+    import bmesh
+    import numpy as np
+
+    argv = sys.argv[sys.argv.index("--") + 1:] if argv is None else argv
+    o = {}
+    i = 0
+    while i < len(argv):
+        if argv[i].startswith("--"):
+            k = argv[i][2:]
+            if i + 1 < len(argv) and not argv[i + 1].startswith("--"):
+                o[k] = argv[i + 1]
+                i += 2
+            else:
+                o[k] = True
+                i += 1
+        else:
+            i += 1
+
+    out = o.get("out")
+    if not out and not o.get("dry-run"):
+        print("--out 必填（或 --dry-run）", file=sys.stderr)
+        return 2
+
+    # 骨架归属看 Armature 修改器的 Object 字段（ADR §二十.29），不看「哪个骨架骨更多」。
+    arm = None
+    for ob in bpy.data.objects:
+        if ob.type != "MESH":
+            continue
+        for md in ob.modifiers:
+            if md.type == "ARMATURE" and md.object is not None:
+                arm = md.object
+                break
+        if arm:
+            break
+    if arm is None:
+        print("NO_ARMATURE", file=sys.stderr)
+        return 2
+
+    deform = {b.name for b in arm.data.bones if b.use_deform}
+    meshes = [m for m in bpy.data.objects if m.type == "MESH" and len(m.data.vertices) >= 200
+              and any(md.type == "ARMATURE" for md in m.modifiers)]
+    stats = {"parts": [], "src": []}
+    for m in meshes:
+        mw = m.matrix_world
+        zc = np.array([(mw @ v.co).z for v in m.data.vertices])
+        H = float(zc.max() - zc.min()) or 1.0
+        z0 = float(zc.min())
+        names = {g.index: g.name for g in m.vertex_groups}
+        vz = []
+        for v in m.data.vertices:
+            best = max(((g.weight, names.get(g.group, "")) for g in v.groups
+                        if names.get(g.group, "") in deform), default=(0, ""))
+            vz.append((best[1], (zc[v.index] - z0) / H))
+        zone_v = np.array([zone_of_vertex(b, zn) for b, zn in vz])
+        # 面归族：三顶点多数（切面不碎）
+        poly_zone = []
+        for p in m.data.polygons:
+            zs = zone_v[list(p.vertices)]
+            vals, counts = np.unique(zs, return_counts=True)
+            poly_zone.append(str(vals[int(np.argmax(counts))]))
+        poly_zone = np.array(poly_zone)
+        per = {z: int((zone_v == z).sum()) for z in set(zone_v.tolist())}
+        stats["src"].append({"mesh": m.name, "verts": len(zone_v), "zones": per})
+        print("ZONE %-20s %s" % (m.name, per))
+        if o.get("dry-run"):
+            continue
+        # 按 zone 复制 + 删别的面（保留材质/UV/权重，边界按面走）
+        for z in sorted(set(poly_zone.tolist())):
+            idx = np.where(poly_zone == z)[0]
+            if len(idx) < 20:
+                continue
+            twin = m.copy()
+            twin.data = m.data.copy()
+            twin.name = z if m.name.lower().startswith("koharu") else "%s_%s" % (z, m.name)
+            twin.parent = m.parent
+            bpy.context.scene.collection.objects.link(twin)
+            bm = bmesh.new()
+            bm.from_mesh(twin.data)
+            bm.faces.ensure_lookup_table()
+            keep = set(int(x) for x in idx)
+            for f in list(bm.faces):
+                if f.index not in keep:
+                    bm.faces.remove(f)
+            loose = [v for v in bm.verts if not v.link_faces]
+            for v in loose:
+                bm.verts.remove(v)
+            bm.to_mesh(twin.data)
+            bm.free()
+            stats["parts"].append({"name": twin.name, "zone": z,
+                                   "verts": len(twin.data.vertices),
+                                   "faces": len(twin.data.polygons)})
+            print("PART %-24s zone=%-12s v=%d f=%d"
+                  % (twin.name, z, len(twin.data.vertices), len(twin.data.polygons)))
+        # 原壳删掉（已被完全覆盖）
+        bpy.data.objects.remove(m, do_unlink=True)
+
+    if o.get("json"):
+        Path(o["json"]).parent.mkdir(parents=True, exist_ok=True)
+        Path(o["json"]).write_text(json.dumps(stats, ensure_ascii=False, indent=2), encoding="utf-8")
+    if out and not o.get("dry-run"):
+        bpy.ops.wm.save_as_mainfile(filepath=str(out))
+        print("→ %s（%d 件）" % (out, len(stats["parts"])))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
