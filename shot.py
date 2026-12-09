@@ -634,7 +634,7 @@ def cmd_assets(a) -> int:
     print(_pad("资产", 34) + _pad("视图", 7) + _pad("信封", 10) + _pad("QA", 7)
           + _pad("sidecar", 9) + _pad("卡版本", 18) + "生成")
     for r in rows:
-        print(_pad(r["asset"], 34) + _pad(f"{r['views']}/4", 7)
+        print(_pad(r["asset"], 34) + _pad(f"{r['views']}/4+", 7)
               + _pad(r["evidence_status"], 10) + _pad(r["qa_verdict"], 7)
               + _pad("有" if r["sidecar"] else "缺", 9)
               + _pad(r["card"], 18) + r["generated"])
@@ -645,7 +645,7 @@ def cmd_assets(a) -> int:
         # 只闸结构完整度：视图不齐 / 缺 sidecar / 卡版本旧。QA 过不过归 qa_verdict，不在这里判。
         bad = []
         for r in rows:
-            if r["views"] != 4:
+            if r["views"] < 4:      # rev5 起新件渲 5 张（四视图 + q34）；老件 4 张照旧合格
                 bad.append(f"{r['asset']}: 视图 {r['views']}/4")
             if not r["sidecar"]:
                 bad.append(f"{r['asset']}: 缺 pose_sidecar")

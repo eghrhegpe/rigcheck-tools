@@ -128,7 +128,31 @@ def test_contact_and_palette_panels():
         assert make_palette_panel(shots, Path(td), []).exists()
 
 
-if __name__ == "__main__":
+def test_five_view_contact_uses_three_columns_one_page():
+    """四正交 + q34：必须 3 列（3+2）单页；走 2 列会切出 contact_sheet_p2，交付只认首张。"""
+    import tempfile
+    import shutil
+    src = paths.fixture_root("pose_std_base")
+    with tempfile.TemporaryDirectory() as td:
+        work = Path(td) / "shots"
+        work.mkdir()
+        for v in ("front", "left", "right", "back"):
+            shutil.copy(src / f"pose_std_base_{v}.png", work / f"x_{v}.png")
+        shutil.copy(src / "pose_std_base_front.png", work / "x_q34.png")
+        out = Path(td) / "out"
+        sheet_path = make_contact_sheet(work, out, [])
+        idx = json.loads((out / "contact_index.json").read_text())
+        cols = len(idx["columns"])
+        assert cols == 3, cols
+        assert len(idx["rows"]) == 2, len(idx["rows"])
+        assert len(idx["rows"][1]["tiles"]) == 2
+        assert idx["info"]["view_order"][-1] == "q34"
+        assert sheet_path.exists()
+        assert not list(out.glob("contact_sheet_p*.png"))
+        assert "5 views" in idx["info"]["subtitle"]
+
+
+def main() -> int:
     test_contact_order_front_first()
     test_three_view_uses_three_by_one()
     test_contact_and_palette_panels()
@@ -139,4 +163,10 @@ if __name__ == "__main__":
     test_run_counts_contiguous_block()
     test_run_ignores_below_floor()
     test_self_compare_is_pass_and_zero()
-    print("test_vrt_report 10/10 ok")
+    test_five_view_contact_uses_three_columns_one_page()
+    print("test_vrt_report 11/11 ok")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

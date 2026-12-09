@@ -1,11 +1,12 @@
-"""shot_turnaround.py — 标准验收四视图（正交 front/left/right/back；left/right 成对供 C3）
+"""shot_turnaround.py — 标准验收四视图 + 3/4（正交 front/left/right/back；left/right 成对供 C3）
 
     blender -b --python shot_turnaround.py -- (--glb x.glb | --obj y.obj | --blend z.blend) --outdir DIR [--size 1024]
 
 为什么存在：观感裁定（贴图 v3 vs v7）、骨架目检、交付验收都需要「每次都一样的输入」。
 此前对比图是各资产 .work 临时脚本渲的，口径不一。本脚本统一口径：
 EEVEE 带材质（贴图版出 baseColor）、正交相机按联合包围盒取景、白底、Standard 变换（不调色，AI 读色不失真）。
-四张单图；`run.py shots` 之后生成四视图 contact_sheet.png。缩略图只认 contact/front，
+q34 是 front/right 的 45° 平分向，补「正交极端都不成立、转到中间才走形」的盲区
+（行业 turnaround 的标准第五视图）。四张正交单图；`run.py shots` 之后生成四视图 contact_sheet.png。缩略图只认 contact/front，
 不再生成三视图 _grid.png（2026-12-09 退役）。只渲不判——观感裁定是人/AI 看图的事，这里只保证输入一致。
 """
 import argparse
@@ -26,6 +27,7 @@ import shotlib as S                   # noqa: E402  出图清单（manifest：bl
 import sidecar_contract as SC          # noqa: E402  sidecar 归一化（cams/front）
 from rigcheck_util import argv_after_ddash  # noqa: E402
 import framing_rev  # noqa: E402  取景版本单源（clayqa 读数按 rev 冻结）
+import shot_framing as SF  # noqa: E402  纯计算取景/方向（不 import bpy，可单测）
 
 
 _AXIS_VEC = {"+X": (1.0, 0.0, 0.0), "-X": (-1.0, 0.0, 0.0),
@@ -211,11 +213,9 @@ def main():
 
     cam, cam_data = render_common.create_ortho_cam(scene, "shot")
 
-    # 每向单独取景：正交框只看与视线垂直的两轴跨度（T-pose 的侧视图若按整体半径取会缩成小条）
+    # 每向单独取景：正交框 = max(右轴投影宽, 上轴投影高) × 1.15（口径在 shot_framing）
     def ortho_for(direction):
-        d = np.asarray(direction, float)
-        inplane = [i for i in range(3) if abs(d[i]) < 0.5]
-        return float(max(spans[i] for i in inplane)) * 1.15
+        return SF.ortho_frame(direction, spans)
 
     dist = float(spans.max()) * 3
     stem = os.path.splitext(os.path.basename(srcs[0]))[0]
@@ -296,8 +296,11 @@ def main():
 
     tags = []
     cams = {}
+    q34 = SF.q34_dir(front_dir, side_dir)
+    print("Q34_DIR " + str(np.round(q34, 4)))
     for tag, direction in (("front", front_dir), ("left", left_dir),
-                           ("right", side_dir), ("back", back_dir)):
+                           ("right", side_dir), ("back", back_dir),
+                           ("q34", tuple(float(x) for x in q34))):
         loc = Vector(ctr) + Vector(direction) * dist
         cam_data.ortho_scale = ortho_for(direction)
         cam.location = loc
@@ -328,7 +331,7 @@ def main():
         tags.append(path)
         print("SHOT " + path)
         try:
-            S.stamp(a.outdir, [path], "shot_turnaround", 4,
+            S.stamp(a.outdir, [path], "shot_turnaround", 5,   # rev5：四视图 + q34（rev4 = 四视图）
                     blend=(a.blend or None), cam=cam, view=tag, pose=a.pose_mode,
                     res=(a.size, a.size), acceptance=(not a.cel),
                     extra={"source": srcs[0], "front_dir": list(front_dir),
@@ -347,8 +350,10 @@ def main():
     seed = 0
     try:
         seed = int(getattr(scene, "cycles").seed)
-    except Exception:
-        pass
+    except Exception as e:          # EEVEE 无 cycles 设置：seed 只是可选读数，不当失败
+        seed = 0
+        if os.environ.get("RIGCHECK_DEBUG", "").strip():
+            print("SEED_UNAVAILABLE %s" % e)
     sidecar = {
         "pose_hash": pose_info.get("pose_hash"),
         "pose_error": pose_info.get("error"),

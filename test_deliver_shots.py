@@ -4,7 +4,7 @@
 覆盖四条不能静默漂的约束：
 1. 默认关：`deliver --shots` 缺省是 ""，不传就不该有任何副作用；
 2. 不拦交付：渲染失败只返回 ok=False + error，绝不抛异常/改退出码；
-3. 不吃生产台账：渲染走临时 `RIGCHECK_SPEC_HITS`，生产 shot_spec_hits.jsonl 不涨；
+3. 不吃生产台账：渲染走临时 `RIGCHECK_SPEC_HITS`，生产台账不涨；
 4. 血缘入账：manifest 的 checks.shots 必须带 dir / 双 sha / epoch，缺文件时 ok=False。
 """
 import json

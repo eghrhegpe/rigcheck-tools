@@ -451,14 +451,21 @@ def render_index(index, out, cols_n=0, tile_w=1024, title="", subtitle="",
             for j, v in enumerate(cols):
                 x, y = pos[i * len(cols) + j]
                 src = (r.get("tiles") or {}).get(v)
+                blank_ok = bool(r.get("allow_blank"))
                 if src and os.path.exists(src):
                     im.paste(Image.open(src).convert("RGB").resize((tile_w, tile_h), Image.LANCZOS), (x, y))
+                    d.rectangle([x, y, x + tile_w - 1, y + tile_h - 1], outline=(222, 223, 228))
+                elif blank_ok:
+                    # 版式空位（如 5 视图的 3+2 末格）：留白，不当缺证
+                    d.rectangle([x, y, x + tile_w - 1, y + tile_h - 1], fill=CAP_BG)
                     d.rectangle([x, y, x + tile_w - 1, y + tile_h - 1], outline=(222, 223, 228))
                 else:
                     d.rectangle([x, y, x + tile_w - 1, y + tile_h - 1], fill=MISS)
                     d.text((x + 10, y + tile_h // 2 - 8), "MISSING %s" % v, fill=FG, font=f_s)
                     d.rectangle([x, y, x + tile_w - 1, y + tile_h - 1], outline=(222, 223, 228))
                     missing.append((r.get("state"), v))
+                if blank_ok and not (src and os.path.exists(src)):
+                    continue        # 版式空位：不画视图名/状态，免得读成一张失败的 C2
                 if top_labels:
                     name, status = tile_top_label(r, v)
                     d.rectangle([x, y - tile_label_h, x + tile_w - 1, y - 1],
