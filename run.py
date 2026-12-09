@@ -909,6 +909,22 @@ def deform_needs_glb(pd: dict) -> tuple[bool, str]:
     return (bool(why), "；".join(why))
 
 
+def _resolve_shots_mode(a) -> str:
+    """--shots 的生效值：显式给的优先；留空时**新件默认 auto**、老件关。
+
+    新件的判据是 `--out` 指向的 asset.json 不存在——这件第一次交付，恰恰是最该有
+    「长什么样」留痕的时刻。老件重交付默认关（四视图 30–50s，不该拖慢每次维护）。
+    """
+    mode = getattr(a, "shots", "") or ""
+    if mode:
+        return mode
+    out = getattr(a, "out", "") or ""
+    try:
+        return "auto" if out and not Path(out).exists() else ""
+    except OSError:
+        return ""
+
+
 def _deliver_shots(a, glb: Path, out_path: str) -> str:
     """deliver --shots auto 的共用段：渲一张交付现状图 → 返回 deliver_shots.json 路径。
 
@@ -1052,6 +1068,10 @@ def cmd_deliver(a) -> int:
 
     # 1/5 拆件闸（docs/793 权威）：`skillxref` ④ 点过名——deliver 链不含拆件闸，
     # 拆件 FAIL 也照交。这里前移到交付第一步，FAIL 直接拒绝交付（不产新读数、不洗台账）。
+    _shots_mode = _resolve_shots_mode(a)
+    if not getattr(a, "shots", "") and _shots_mode == "auto":
+        print("新件默认留现状图（--shots auto；老件重交付要显式开）")
+
     print("1/5 拆件闸")
     _fresh(split_rep)
     p = in_blender(blend, _script("split_gate"), ["--out", str(split_rep)], verbose=a.verbose)
@@ -1088,7 +1108,7 @@ def cmd_deliver(a) -> int:
         print("4/5 形变：跳过（静态件无骨架可摆）")
         print("5/5 动作：跳过（静态件不带动作）")
         _shots_json = ""
-        if getattr(a, "shots", "") == "auto":
+        if _shots_mode == "auto":
             _shots_json = _deliver_shots(a, glb, a.out)
         print("固化 asset.json（bind=na）")
         margs = ["--asset", asset, "--kind", a.kind, "--source", a.source,
@@ -1170,7 +1190,7 @@ def cmd_deliver(a) -> int:
         return 2
 
     _shots_json = ""
-    if getattr(a, "shots", "") == "auto":
+    if _shots_mode == "auto":
         _shots_json = _deliver_shots(a, glb, a.out)
     print("固化 asset.json")
     margs = ["--asset", asset, "--kind", a.kind, "--source", a.source,
@@ -5153,7 +5173,7 @@ def main(argv=None) -> int:
     d.add_argument("--shots", choices=("", "auto"), default="",
                    help="复检现状图：auto=固化前渲一份四视图 contact 到 <件目录>/体检图/交付现状/，"
                         "manifest 冻结 checks.shots（图/数分工的图那一半）。失败只落 error.log 不拦交付。"
-                        "默认关：四视图是分钟级，不该拖慢每次交付")
+                        "留空 = 新件（asset.json 尚不存在）默认 auto，老件默认关——老件重交付显式 --shots auto")
     d.add_argument("--shots-size", type=int, default=512,
                    help="--shots auto 的分辨率（默认 512，与截图栈验收档同口径）")
     d.add_argument("--shots-front-axis", default="",
