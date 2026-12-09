@@ -23,6 +23,15 @@ CORE_DEF = (
     "DEF-thigh.L", "DEF-thigh.R", "DEF-shin.L", "DEF-shin.R",
     "DEF-foot.L", "DEF-foot.R", "DEF-toe.L", "DEF-toe.R",
 )
+# 附加链命名（ADR-009 §二十.59）：语义[链号].段号[.侧]，侧在末尾；段号.侧 与 Rigify 同序（DEF-f_index.01.L）。
+#   新写法  DEF-hair_long_01.01.L / DEF-shell_01.01 / DEF-skirt
+#   旧写法  DEF-hair_long_L_01_01 / DEF-shell01_01（侧夹在中间、双下划线编号）→ 只登记为 legacy，不判红
+ATTACH_DOTTED = re.compile(r"^DEF-(?P<stem>[a-z]+(?:_[a-z]+)*_\d{2})\.(?P<seg>\d{2})(?:\.(?P<side>[LR]))?$")
+ATTACH_DOTTED_NOSIDE = re.compile(r"^DEF-(?P<stem>shell_\d{2}|skirt)\.(?P<seg>\d{2})$")
+ATTACH_LEGACY = re.compile(r"^DEF-(?P<stem>[a-z_]+?)_(?P<side>[LR])_(?P<chain>\d{2})_(?P<seg>\d{2})$")
+ATTACH_LEGACY_NOSIDE = re.compile(r"^DEF-(?P<stem>[a-z]+\d{2})_(?P<seg>\d{2})$")
+ATTACH_PLAIN = re.compile(r"^DEF-(?P<stem>skirt|hair_long|shell)$")
+
 HAND_RE = re.compile(r"^DEF-(f_[a-z]+|palm|thumb)\.")
 FACE_RE = re.compile(r"^DEF-(brow|lid|lip|cheek|chin|ear|forehead|jaw|nose|temple|tongue)(\b|\.)")
 
@@ -32,6 +41,37 @@ LEVEL_MIN, LEVEL_HAND, LEVEL_FACE = "L-min", "L-hand", "L-face"
 def semantic(name):
     """剥段号：DEF-spine.003 → DEF-spine；DEF-hair_long_L_01_01 原样（本身带编号语义）。"""
     return re.sub(r"\.\d{3}$", "", name)
+
+
+def parse_attached(name):
+    """解析附加链骨名。返回 {style, stem, chain, seg, side}；不认识返回 {"style": "unknown"}。"""
+    m = ATTACH_DOTTED.match(name) or ATTACH_DOTTED_NOSIDE.match(name)
+    if m:
+        gd = m.groupdict()
+        stem = gd["stem"]
+        return {"style": "dotted", "stem": stem, "seg": gd.get("seg"),
+                "chain": stem.rsplit("_", 1)[1] if "_" in stem else None,
+                "side": gd.get("side")}
+    m = ATTACH_LEGACY.match(name) or ATTACH_LEGACY_NOSIDE.match(name)
+    if m:
+        gd = m.groupdict()
+        return {"style": "legacy", "stem": gd["stem"], "chain": gd.get("chain"),
+                "seg": gd.get("seg"), "side": gd.get("side")}
+    m = ATTACH_PLAIN.match(name)
+    if m:
+        return {"style": "plain", "stem": m.group("stem"), "chain": None, "seg": None, "side": None}
+    return {"style": "unknown"}
+
+
+def attached_styles(names):
+    """附加链命名风格统计：{'dotted': n, 'legacy': n, 'plain': n}，用于推行新写法。"""
+    out = {"dotted": 0, "legacy": 0, "plain": 0}
+    for n in names:
+        if n.startswith(("DEF-hair", "DEF-shell", "DEF-skirt")):
+            st = parse_attached(n)["style"]
+            if st in out:
+                out[st] += 1
+    return out
 
 
 def def_semantics(names):

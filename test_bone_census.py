@@ -11,10 +11,12 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from bone_census import CORE_DEF, audit, semantic
+from bone_census import CORE_DEF, audit, attached_styles, parse_attached, semantic
 
 SNAP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".work",
                     "tripo_image_mode_2026-12-09", "rig_bone_census.json")
+ATTACH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".work",
+                      "tripo_image_mode_2026-12-09", "attach_bones.json")
 
 
 def main():
@@ -57,7 +59,29 @@ def main():
     attached = [n for r in rows for n in r["attached"]]
     assert any(n.startswith("DEF-hair_long_") for n in attached), attached
     assert any("shell" in n for n in attached) and any("skirt" in n for n in attached), attached
-    print("test_bone_census: 7/7 通过（26 件：L-hand 16 / L-face 5 / L-min 5）")
+    # 8) 附加链命名：新写法 dotted 可解析出 链/段/侧，且侧在末尾
+    a = parse_attached("DEF-hair_long_01.02.L")
+    assert a == {"style": "dotted", "stem": "hair_long_01", "seg": "02", "chain": "01", "side": "L"}, a
+    assert parse_attached("DEF-shell_01.01")["style"] == "dotted"
+    assert parse_attached("DEF-skirt")["style"] == "plain"
+
+    # 9) 旧写法仍能解析（用于统计存量），但被标 legacy，不当新标准
+    assert parse_attached("DEF-hair_long_L_01_01")["style"] == "legacy"
+    assert parse_attached("DEF-shell01_01")["style"] == "legacy"
+    assert parse_attached("DEF-arm_left")["style"] == "unknown"
+
+    # 10) 现状：3 件附加链全是 legacy/plain，0 件 dotted（这就是要推的部分）
+    rows = json.load(open(ATTACH, encoding="utf-8"))["files"]
+    assert len(rows) == 3, len(rows)
+    assert all(r["styles"]["dotted"] == 0 for r in rows), [r["styles"] for r in rows]
+    assert sum(r["styles"]["legacy"] for r in rows) == 8, [r["styles"] for r in rows]
+
+    # 11) 权重证据：6/2/1 根附加骨都真的带权（改名不是空转，断权=实际掉顶点）
+    w = {k: v for r in rows for k, v in r["weights"].items()}
+    assert w["DEF-hair_long_L_01_01"] == 1400 and w["DEF-hair_long_R_01_01"] == 1652, w
+    assert w["DEF-shell01_01"] == 2430 and w["DEF-skirt"] == 6310, w
+
+    print("test_bone_census: 11/11 通过（26 件：L-hand 16 / L-face 5 / L-min 5；附加链 8 legacy + 1 plain）")
 
 
 if __name__ == "__main__":
