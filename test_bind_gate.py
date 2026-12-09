@@ -253,4 +253,16 @@ check("G9 默认模式：10 断链只 WARN", bg.chain_verdict(10) == "WARN")
 check("G9 fail 模式：10 断链判 FAIL", bg.chain_verdict(10, "fail") == "FAIL")
 check("G9 off 模式：记 SKIP", bg.chain_verdict(10, "off") == "SKIP")
 
-print("OK %d 项（G1/G2/G2b/G3/G4/G9 边界 + 位移读数 + T1 烟测同件指纹）" % OK)
+# G6 绝对下限（ADR §二十.65 十一）
+_w = lambda mm: {"skin": {"abs_p999_mm": mm}, "hair": None, "cloth": None}
+check("G6abs 2.40x/5mm 降 WARN", bg.abs_floor_verdict("FAIL SKIN", _w(5.0), 8.0) == "WARN SKIN")
+check("G6abs 2.40x/9mm 仍 FAIL", bg.abs_floor_verdict("FAIL SKIN", _w(9.0), 8.0) == "FAIL SKIN")
+check("G6abs 2.40x/11.5mm 仍 FAIL", bg.abs_floor_verdict("FAIL SKIN", _w(11.52), 8.0) == "FAIL SKIN")
+check("G6abs floor=0 不降级", bg.abs_floor_verdict("FAIL SKIN", _w(1.0), 0.0) == "FAIL SKIN")
+check("G6abs 混合类有一类超线就 FAIL",
+      bg.abs_floor_verdict("FAIL SKIN+CLOTH",
+                           {"skin": {"abs_p999_mm": 4.0}, "cloth": {"abs_p999_mm": 9.0}}, 8.0)
+      == "FAIL SKIN+CLOTH")
+check("G6abs OK 不动", bg.abs_floor_verdict("OK", _w(1.0), 8.0) == "OK")
+
+print("OK %d 项（G1/G2/G2b/G3/G4/G6abs/G9 边界 + 位移读数 + T1 烟测同件指纹）" % OK)

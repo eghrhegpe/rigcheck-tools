@@ -53,6 +53,11 @@ except ModuleNotFoundError:      # pragma: no cover
     bpy = None
 import numpy as np
 
+try:
+    import mathutils
+except ModuleNotFoundError:      # 纯判据单测（系统 python）
+    mathutils = None
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
 import rig_profile as rp  # noqa: E402  （G6 的阈值与 bind_audit/pose_sweep 同源，不另立一套）
@@ -102,6 +107,29 @@ def fail_codes(pairs):
     芦花的 coat 被刚性挂到头骨、G6 打印 `FAIL SKIN+CLOTH`，最终判词却是 `OK`。
     """
     return [g for g, v in pairs if str(v).startswith("FAIL")]
+
+
+def abs_floor_verdict(verdict, worst, floor_mm, classes=("skin", "hair", "cloth")):
+    """G6 的绝对下限（纯函数）：只有「比例超线」但该格绝对拉伸 < floor_mm 时降为 WARN。
+
+    为什么要（ADR §二十.65 十一）：p99.9 不看绝对值，21 条 2.1–2.6mm 的短边就能把 skin
+    拉到 2.4×，绝对只 +5mm；这种账和「11.5mm 的腋窝折痕」混在同一个 FAIL 里，
+    验收时没法区分。判词里的类名（"FAIL SKIN+CLOTH"）与 worst 一一对应。
+    """
+    v = str(verdict)
+    if not v.startswith("FAIL") or floor_mm <= 0:
+        return v
+    parts = v.split()
+    if len(parts) < 2:
+        return v
+    bad = [c for c in parts[1].split("+") if c.lower() in classes]
+    if not bad:
+        return v
+    for c in bad:
+        w = (worst or {}).get(c.lower())
+        if w is None or float(w.get("abs_p999_mm", 1e9)) >= floor_mm:
+            return v
+    return "WARN " + parts[1]
 
 
 def chain_verdict(n_bad, mode="warn"):
@@ -388,6 +416,46 @@ def apply_hair_arm_exempt(rows, w_arm, thresh=0.5):
     return rows, n_ex
 
 
+def _g6_closeup(arm, row, out_png, scale=0.14):
+    """在最坏边位置拍一张 140mm 特写（Workbench + cavity），返回路径或空串。"""
+    part, bone, x, z = row.get("part"), row.get("bone"), float(row.get("x", 0)), float(row.get("z", 0))
+    at = row.get("at")
+    if not (part and bone and at):
+        return ""
+    import pose_sweep as ps
+    sc = bpy.context.scene
+    _eng = sc.render.engine
+    try:
+        ps._pose2(arm, bone, x, z)
+        for ob in bpy.data.objects:
+            if ob.type == "MESH" and ob.name.startswith("WGT-"):
+                ob.hide_render = True
+        sc.render.engine = "BLENDER_WORKBENCH"
+        sh = sc.display.shading
+        sh.light = "STUDIO"; sh.color_type = "SINGLE"
+        sh.single_color = (0.82, 0.70, 0.66)
+        sh.show_cavity = True; sh.cavity_type = "BOTH"
+        sc.render.resolution_x = sc.render.resolution_y = 900
+        cam_d = bpy.data.cameras.new("g6cam"); cam_d.type = "ORTHO"; cam_d.ortho_scale = scale
+        cam = bpy.data.objects.new("g6cam", cam_d); sc.collection.objects.link(cam)
+        ctr = mathutils.Vector(at)
+        cam.location = ctr + mathutils.Vector((0, -1, 0.10))
+        cam.rotation_mode = "QUATERNION"
+        cam.rotation_quaternion = (ctr - cam.location).to_track_quat("-Z", "Y")
+        os.makedirs(os.path.dirname(out_png), exist_ok=True)
+        sc.render.filepath = out_png
+        old_cam = sc.camera
+        sc.camera = cam
+        bpy.ops.render.render(write_still=True)
+        sc.camera = old_cam
+        bpy.data.objects.remove(cam, do_unlink=True)
+        print("GATE G6 closeup -> %s（%s @ %s %+.0f°/%+.0f°）" % (out_png, part, bone, x, z))
+        return out_png
+    finally:
+        sc.render.engine = _eng
+        ps._clear(arm)
+
+
 def main(argv=None) -> int:
     o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
     max_share = float(o.get("max-share", 0.40))
@@ -396,6 +464,7 @@ def main(argv=None) -> int:
     max_owner = float(o.get("max-owner", 0.30))
     probe_deg = float(o.get("probe-deg", 20.0))
     chain_mode = str(o.get("chain-mode", "warn")).lower()
+    g6_abs = float(o.get("g6-abs-mm", 8.0))
     probes = [b.strip() for b in str(o.get("probe-bones", "")).split(",") if b.strip()] \
         or list(DEFAULT_PROBES)
     # 资产级「本来就没有这个部位」的探针（如半身像无手臂）：显式登记，G3 记 SKIP 不判死，
@@ -630,7 +699,7 @@ def main(argv=None) -> int:
     # 边集不变时，只有这一档判词不动（ADR §二十.24）。
     union_all = str(o.get("union", "0")).lower() == "all"
     union_class = str(o.get("union-class", "cloth"))
-    g6, worst6, rows6 = "SKIP", {}, []
+    g6, g6_raw, g6_shot, worst6, rows6 = "SKIP", "SKIP", "", {}, []
     # 判红自动切面（ADR §二十.16）：G6t FAIL 时按「最热边高度」切一刀出图。
     # 为什么挂在闸门里而不是事后手搓：判红的瞬间才知道是哪根骨、哪个角度、哪个件；
     # 隔一天再查，`worst_bone/deg` 是有的，但「坏在哪一圈」得重新摆姿势才算得出来。
@@ -650,6 +719,8 @@ def main(argv=None) -> int:
         return p, z
 
     g6t, worst_t, rows_t = "SKIP", {}, []
+    # --torso-check 0 时下面这块不跑，json 仍要读这四个名（2026-12-09 实测的 UnboundLocal）
+    sect_png, sect_mat, mat_cells, mat_rows = "", "", "", []
     if do_deform:
         import pose_sweep as ps
         import probe_policy as pp          # 延迟导入：纯判据部分不依赖它
@@ -664,6 +735,27 @@ def main(argv=None) -> int:
                 "hair": float(o.get("limit-hair", rp.ACCEPT_STRETCH_HAIR)),
                 "cloth": float(o.get("limit-cloth", rp.ACCEPT_STRETCH_CLOTH))}
         worst6, g6 = ps.verdict(rows6, lim6)
+        g6_raw = g6
+        g6 = abs_floor_verdict(g6, worst6, g6_abs)
+        if g6 != g6_raw:
+            print("GATE G6 abs_floor 降级 %s → %s（绝对 p99.9 < %.1fmm）" % (g6_raw, g6, g6_abs))
+        # 判红自动出特写：坏点位置 rows 里就有（`at`），140mm 视野钉在那一圈，
+        # 不然整身图上 11mm 的折痕根本看不见（ADR §二十.65 十一）。
+        if str(g6_raw).startswith("FAIL"):
+            _cl = [c for c in ("skin", "hair", "cloth")
+                   if worst6.get(c) and str(g6_raw).find(c.upper()) >= 0]
+            _c = _cl[0] if _cl else "skin"
+            _w = worst6.get(_c) or {}
+            if _w.get("at"):
+                try:
+                    _shot = _g6_closeup(arm, _w, os.path.join(
+                        os.path.dirname(os.path.abspath(__file__)), "reports",
+                        "g6_%s_%s_%+.0f.png" % (_w.get("part", "x"), _w.get("bone", "b").replace("DEF-", ""),
+                                                float(_w.get("x", 0)))))
+                    g6_shot = _shot
+                except Exception as e:
+                    print("GATE G6 closeup 失败：%s" % e)
+                    g6_shot = ""
         desc = "，".join("%s p99.9 %.2fx（%s）" % (
             c, worst6[c]["p999"], worst6[c]["part"]) for c in ("skin", "hair", "cloth") if worst6[c])
         print("GATE G6 deform_live %s %d 格 × %d 件｜%s｜阈值 skin≤%.2f hair≤%.2f cloth≤%.2f"
@@ -679,6 +771,8 @@ def main(argv=None) -> int:
     # 也纳入判定；单开跑某资产，别直接改默认（ADR §二十.26）。
     tclasses = {x.strip() for x in str(o.get("torso-classes", "cloth")).split(",") if x.strip()}
     pb_all, arm_b = _part_probes(meshes), []
+    arm_parts, rows_arm = [], []
+    tb, degs = [], []
     if do_deform and do_torso:
         tb, degs = torso_spec(o.get("torso-bones"), o.get("torso-deg"), set(arm.pose.bones.keys()))
         rows_t = ([r for r in ps.sweep_union(arm, meshes, tb, degs, (0,),
@@ -879,7 +973,7 @@ def main(argv=None) -> int:
     fail = fail_codes((("G1", g1), ("G2", g2), ("G2b", g2b), ("G3", g3),
                        ("G6", g6), ("G7", g7), ("G8", g8), ("G9", g9)))
     warns = [w for w, v in (("G4", g4), ("G5", "WARN" if g5 else "OK"),
-                            ("G9", g9)) if v != "OK"]
+                            ("G6", g6), ("G9", g9)) if v != "OK"]
     # 权重来源（ADR §二十.29）：artist/source 说明「没被 rebuild 换过」，rebuild 说明
     # 「这份读数是重建产物的」，判词旁边必须看得见，避免又把重绑读数当资产属性。
     wsrc = ""
@@ -930,7 +1024,8 @@ def main(argv=None) -> int:
                "union": ("all" if union_all else bool(union)),
                "union_class": union_class if union_all else None,
                "bbone_multi": len(bb_multi),
-               "g6": {"verdict": g6,
+               "g6": {"verdict": g6, "verdict_raw": g6_raw,
+                      "auto_shot": g6_shot,
                       "worst": {c: (None if not worst6.get(c) else
                                     {"p999": round(worst6[c]["p999"], 3),
                                      "max": round(worst6[c]["ratio"], 3),
