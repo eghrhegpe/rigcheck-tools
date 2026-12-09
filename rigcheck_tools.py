@@ -553,6 +553,14 @@ TOOLS["glb_ruler"] = {"file": "glb_ruler.py", "runner": "blender_file",
                       "digest": ("GLB ", "JSON|"), "entry": None,
                       "purpose": "交付口径探针：导出 glb → 重导入 → 同姿势并列 blend/glb 读数（ADR §二十.45 方案 A）"}
 
+TOOLS["weight_bind_probe"] = {"file": "weight_bind_probe.py", "runner": "blender_file",
+                              "digest": ("WBPROBE ", "JSON|"), "entry": None,
+                              "purpose": "权重绑定诊断：影响数/权重和体检 + 跨骨对 p99.9 + L1 分桶 + 最坏长边（ADR §二十.48）"}
+
+TOOLS["weight_fix_probe"] = {"file": "weight_fix_probe.py", "runner": "blender_file",
+                             "digest": ("WBFIX ", "JSON|"), "entry": None,
+                             "purpose": "权重修复可用性实验：归一化 / 拉普拉斯平滑，量在 glb 交付口径（ADR §二十.48）"}
+
 TOOLS["stretch_view"] = {"file": "stretch_view.py", "runner": "blender_file",
                           "digest": ("FOCUS", "Saved"),
                           "entry": None,
