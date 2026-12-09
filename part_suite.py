@@ -56,6 +56,26 @@ PARTS = [
 ]
 
 
+# 驱动骨 = 控制骨（动画师真正动的那些）；这里列的是 DEF 变形骨，测的时候换成控制骨驱动。
+# 直接摆 DEF 会漏掉挂在 ORG-* 上的肩/胸/臂链（ORG 父是 tweak/control），读数会假性放大。
+CTRL = {
+    "DEF-thigh": "thigh_fk", "DEF-shin": "shin_fk", "DEF-foot": "foot_fk", "DEF-toe": "toe_fk",
+    "DEF-spine.001": "spine_fk.002", "DEF-spine.004": "tweak_spine.004", "DEF-spine.005": "neck", "DEF-spine.006": "head",
+    "DEF-shoulder": "shoulder", "DEF-upper_arm": "upper_arm_fk", "DEF-forearm": "forearm_fk", "DEF-hand": "hand_fk",
+    "DEF-breast": "breast", "DEF-skirt": "DEF-skirt",
+}
+
+
+def drive_name(def_bone):
+    """DEF 变形骨 → 控制骨（保留 .L/.R/.001 后缀）。"""
+    base, suf = def_bone, ""
+    for b in sorted(CTRL, key=len, reverse=True):
+        if def_bone == b or def_bone.startswith(b + ".") or def_bone.startswith(b + "_"):
+            base, suf = b, def_bone[len(b):]
+            break
+    return CTRL.get(base, def_bone) + suf
+
+
 def find_arm():
     if ARM_NAME in bpy.data.objects:
         return bpy.data.objects[ARM_NAME]
@@ -133,8 +153,9 @@ def main():
     gate = gate_of_height(h) if h > 0.5 else GATE_FALLBACK
     print(f"arm={arm.name} height≈{h:.4f} gate={gate:.2f}mm")
 
-    for pb in arm.pose.bones:
-        pose_util.mute(pb)
+    pose_util.unmute_all()
+    if arm.animation_data:
+        arm.animation_data.action = None
 
     rows = []
     parts_meta = []
@@ -142,13 +163,16 @@ def main():
         if only and pid not in only:
             continue
         bones = [b for b in bones if b in arm.data.bones]
-        if not bones:
+        drv = [drive_name(b) for b in bones]
+        drv = [b for b in drv if b in arm.pose.bones]
+        if not bones or len(drv) != len(bones):
+            print("! %s 控制骨缺失：%s" % (pid, [b for b in [drive_name(x) for x in bones] if b not in arm.pose.bones]))
             continue
-        cluster = cluster_meshes(arm, bones, meshes)
+        cluster = meshes if (hide and hide[0] == "__all") else cluster_meshes(arm, bones, meshes)
         part_rows = []
         for deg, axis in motions:
             for sign in (1, -1):
-                for bone in bones:
+                for bone, db in zip(drv, bones):
                     side = bone[-2:] if bone.endswith((".L", ".R")) else ""
                     clear_pose(arm, keep_mode=True)
                     pb = arm.pose.bones[bone]
@@ -188,11 +212,17 @@ def main():
             par = par.parent
         if par is not None:
             showset |= set(cluster_meshes(arm, [par.name], meshes))
-        # 下游一层的 DEF 也带上：测髋/膝时要看见踝与靴，否则框在脚踝处截断
-        for bn in meta["bones"] if "meta" in dir() else bones:
+        # 下游整条链的 DEF 都带上：测髋要看见踝与靴，否则框在脚踝处截断
+        def _desc(bn, acc):
             for ch in arm.data.bones[bn].children:
-                if ch.name.startswith("DEF-"):
-                    showset |= set(cluster_meshes(arm, [ch.name], meshes))
+                if ch.name.startswith("DEF-") and ch.name not in acc:
+                    acc.add(ch.name)
+                    _desc(ch.name, acc)
+        chain = set(bones);
+        for bn in bones:
+            _desc(bn, chain)
+        for cn in sorted(chain - set(bones)):
+            showset |= set(cluster_meshes(arm, [cn], meshes))
         shown = []
         for ob in meshes:
             if hide and hide[0] == "__only_017":
