@@ -56,6 +56,20 @@ for side in ("L", "R"):
 if cuff_bad: print("A3 cuff_band｜跨 >2 骨的袖口顶点：%s" % ", ".join(cuff_bad)); bad.append("A3 袖口过渡带跨骨过多")
 else: print("A3 cuff_band｜袖口过渡带（y 0.32–0.385）无 >2 骨顶点")
 
+# A4 骨长比例：单根骨超过 0.35H 视为与网格比例失配（G5 只在 bindgate 里 WARN，这里升级成硬断言）
+zs = [(o.matrix_world @ v.co).z for o in bpy.data.objects if o.type == "MESH" for v in o.data.vertices]
+H = (max(zs) - min(zs)) if zs else 1.0
+long_bones = []
+LIMB = ("shoulder", "upper_arm", "forearm", "hand", "thigh", "shin", "foot")
+for b in arm.data.bones:
+    base = b.name.replace("DEF-", "").split(".")[0]
+    if base not in LIMB: continue
+    L = (b.tail_local - b.head_local).length
+    if H > 0 and L / H > 0.35: long_bones.append((b.name, round(L / H, 2)))
+print("A4 bone_span｜身高 %.3f m｜肢体链里超 0.35H 的骨 %d（%s）" % (H, len(long_bones), long_bones[:4]))
+if long_bones:
+    bad.append("A4 %d 根骨长 >0.35H（%s）" % (len(long_bones), [t[0] for t in long_bones]))
+
 print("VERDICT " + ("FAIL" if bad else "OK"))
 for b in bad: print("  FAIL", b)
 j = kv("json")

@@ -4440,6 +4440,22 @@ def cmd_relink_stamp(a) -> int:
     return 0
 
 
+def cmd_exportassert(a) -> int:
+    """导出前断言（glTF 只有 LBS + JOINTS_0/WEIGHTS_0 VEC4）：视口好看 ≠ 引擎达标。
+
+    A1 每顶点影响 ≤4（mobile ≤2）；A2 不得开 Preserve Volume；A3 手部件单骨刚性 + 袖口不跨 >2 骨；
+    A4 肢体链骨长 ≤0.35H（抓「一根骨横跨整条手臂」这类嫁接错位）。
+    退出码：0 = OK；1 = FAIL；2 = 用法/崩溃。
+    """
+    path = Path(a.blend)
+    if not path.exists():
+        print(f"用法错误：找不到 {path}", file=sys.stderr)
+        return 2
+    p = run_blender(_script("export_assert"), ["--tier", a.tier], blend=str(path),
+                    keep=("A1", "A2", "A3", "A4", "NOTE", "VERDICT", "FAIL"), verbose=a.verbose)
+    return min(p.returncode, 2)
+
+
 def cmd_limbprobe(a) -> int:
     """肢体件特写探针（docs/1022）：只动一根骨、只框这段、出静息/摆后/差异三联图。
 
@@ -5281,6 +5297,12 @@ def main(argv=None) -> int:
     lp.add_argument("--tag", default=None)
     lp.add_argument("--no-pair", action="store_true", help="只框这一侧，不并左右腿")
     lp.set_defaults(func=cmd_limbprobe)
+
+    ex = sub.add_parser("exportassert", help="导出前断言：影响≤4/无PreserveVolume/手单骨/骨长比例（glTF=LBS）",
+                        parents=[common])
+    ex.add_argument("--blend", required=True)
+    ex.add_argument("--tier", default="pc", choices=["pc", "mobile", "vrchat"])
+    ex.set_defaults(func=cmd_exportassert)
 
     bi = sub.add_parser("inside", help="骨在不在皮里：骨段采样到最近表面的有符号距离（docs/778）",
                         parents=[common])

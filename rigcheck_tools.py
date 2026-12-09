@@ -354,6 +354,14 @@ TOOLS = {
         "file": "limb_probe.py", "runner": "blender_file", "digest": ("DISP", "MODE", "CONTAM", "判词"),
         "doc": "docs/1022", "what": "肢体件特写探针：只动一根骨、只框这段、出静息/摆后/差异三联图",
     },
+    "export_assert": {
+        "file": "export_assert.py", "runner": "blender_file", "digest": ("A1", "A2", "A3", "A4", "VERDICT"),
+        "doc": "docs/1003", "what": "导出前断言：影响数≤4/无PreserveVolume/手单骨刚性/肢体链骨长≤0.35H（glTF=LBS）",
+    },
+    "chain_gap": {
+        "file": "chain_gap.py", "runner": "blender_file", "digest": ("CHAIN", "VERDICT"),
+        "doc": "docs/1003", "what": "骨链覆盖闸：肢体长件跨了几段骨就必须有对应顶点组，缺链即 FAIL",
+    },
     "split_audit": {
         "file": "split_audit.py", "runner": "blender_file", "digest": ("SPLIT ",),
         "doc": "docs/793", "what": "拆没拆件：对象数/材质数/最大连通壳占比",
