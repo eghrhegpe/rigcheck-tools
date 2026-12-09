@@ -735,6 +735,8 @@ TOOLS["sheet_usage"] = {"file": "sheet_usage.py", "runner": "py", "digest": ("�
                          "purpose": "拼图版式用量台账汇总：按 caller 数 sheet.py 出了多少张（频率不再靠数文件）"}
 TOOLS["deliver_shots_audit"] = {"file": "deliver_shots_audit.py", "runner": "py", "digest": ("交付现状图",), "entry": None,
                                "purpose": "交付现状图体检：contact sha / 账 / asset.json 三方对得上（补 shot_audit 扫不到的那块）"}
+TOOLS["deliver_whitelist"] = {"file": "deliver_whitelist.py", "runner": "py", "digest": ("交付现状图",), "entry": None,
+                                "purpose": "老件重交付白名单：每件今天过不过拆件闸（GLB + 源 blend 都实测），决定补图分母"}
 
 # ── 2026-12-09 批量收编（三）：剩余 7 件，runner 按 docstring 的 blender 调用式判定 ──
 # 带 x.blend 的用 blender_file；--factory-startup 的用 blender_script。
