@@ -2,6 +2,7 @@
 import { esc, RENDER_ROLE, renderOf, imgTag, statusClass, statusLabel,
   deformOver, deformPeak, overLinePoses, flagsBy } from './util.js';
 import { matchNote } from './configs.js';
+import { stageLanes, stageLabel } from './stage_lanes.js';
 
 export function createHomePane(ctx) {
   const { $, getAsset, getOutfit, getTab, matchAssetDefect, assetVisual,
@@ -55,10 +56,9 @@ export function createHomePane(ctx) {
       : (a.art ? `<div class="hero-basis" title="已登记基准立绘">
           <img src="${a.art}" alt="${esc(a.dir)} 设计基准" onerror="this.parentElement.style.display='none'"><span>设计基准</span></div>` : '');
     const limits = a.known_limits || [];
-    // 双车道（ADR-007 / docs/003）：G 是生成侧，S/U 是阶段台账；不再只拿 pointer 当唯一阶段。
-    const gen = a.stage_gen ? String(a.stage_gen) : '';
-    const led = a.stage_ledger ? String(a.stage_ledger) : (a.pointer != null ? 'S' + a.pointer : '');
-    const stageTxt = [gen, led].filter(Boolean).join(' · ');
+    // 取值逻辑在 js/stage_lanes.js（纯函数，单测钉住）：G 生成侧 + 台账 S·U 两车道。
+    const { led } = stageLanes(a);
+    const stageTxt = stageLabel(a);
     const gateV = a.gate_verdict && a.gate_verdict !== '—' ? String(a.gate_verdict) : '';
     const gateFind = ((a.glb_gate_brief || {}).findings || []).filter(f => f.level !== 'INFO').length;
     const gateCell = gateV

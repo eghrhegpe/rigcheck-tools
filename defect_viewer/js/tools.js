@@ -17,6 +17,7 @@ export function toolsSummary(rows = []) {
   const byCount = (a, b) => (b[1] - a[1]) || String(a[0]).localeCompare(String(b[0]));
   return {
     total: rows.filter(Boolean).length,
+    registered: rows.filter(r => r && r.registered).length,
     caps: [...caps.entries()].sort(byCount),
     uses: [...uses.entries()].sort(byCount),
   };
@@ -31,9 +32,9 @@ export function toolsFilter(rows = [], { q = '', cap = '', use = '' } = {}) {
     && (!t || String(r.file).toLowerCase().includes(t) || String(r.purpose || '').toLowerCase().includes(t)));
 }
 
-/** @type {{q:string,cap:string,use:string,loaded:boolean,rows:any[],error:string,source:string,sourceAt:string,headerTotal:(number|null)}} */
+/** @type {{q:string,cap:string,use:string,loaded:boolean,rows:any[],error:string,source:string,sourceAt:string,headerTotal:(number|null),registryTotal:(number|null)}} */
 const state = { q: '', cap: '', use: '', loaded: false,
-  rows: [], error: '', source: '', sourceAt: '', headerTotal: null };
+  rows: [], error: '', source: '', sourceAt: '', headerTotal: null, registryTotal: null };
 
 function chipRow(list, key, label) {
   const chips = list.map(([k, n]) =>
@@ -56,6 +57,7 @@ export function renderTools() {
     state.source = d?.source || '';
     state.sourceAt = d?.source_mtime_text || '';
     state.headerTotal = Number.isFinite(d?.header_total) ? d.header_total : null;
+    state.registryTotal = Number.isFinite(d?.registry_total) ? d.registry_total : null;
     state.loaded = true;
     paint();
   }).catch(e => {
@@ -69,6 +71,7 @@ export function renderTools() {
     const sum = toolsSummary(rows);
     const kpi = [
       ['清单行数', sum.total],
+      ['台账已登记', sum.registered],
       ['docs≥4 篇', (sum.uses.find(u => u[0] === '在用') || [0, 0])[1]],
       ['docs 1–3 篇', (sum.uses.find(u => u[0] === '备用') || [0, 0])[1]],
       ['新件 ≤14 天', (sum.uses.find(u => u[0] === '新件') || [0, 0])[1]],
@@ -80,7 +83,8 @@ export function renderTools() {
       <div class="tools-kpis" data-testid="vw-tools-kpis">${kpi}</div>
       <div class="guide" data-testid="vw-tools-caliber"><b>口径</b>：这张表是 <b>docs 提及热度榜</b>，不是工具台账。
         「在用/备用/新件」只按被 docs 提到的篇数分档——新工具刚推广时通常还是「新件」，老工具也可能靠历史文档长期「在用」。
-        想知道某个工具今天该不该跑，以 <code>run.py toollint</code> / <code>rigcheck_tools.py</code> 台账为准。</div>
+        「台账」列来自 <code>rigcheck_tools.py</code> 的 TOOLS：有 entry 的才可能被 <code>run.py</code> 直接调度；
+        想知道某个工具今天该不该跑，以台账 + <code>run.py toollint</code> 为准。</div>
       ${chipRow(sum.caps, 'cap', '能力域')}
       ${chipRow(sum.uses, 'use', '文档热度')}
       <div class="tools-search">
@@ -112,19 +116,20 @@ export function renderTools() {
     const shown = toolsFilter(rows, state);
     const wrap = $('toolsTableWrap');
     const cnt = $('vw-tools-count');
-    if (cnt) cnt.textContent = `${shown.length} / ${sum.total} 行${state.headerTotal != null && state.headerTotal !== sum.total ? ' · 016 头部计数 ' + state.headerTotal : ''}${state.source ? ' · ' + state.source : ''}${state.sourceAt ? ' @ ' + state.sourceAt : ''}`;
+    if (cnt) cnt.textContent = `${shown.length} / ${sum.total} 行${state.headerTotal != null && state.headerTotal !== sum.total ? ' · 016 头部计数 ' + state.headerTotal : ''}${state.registryTotal != null ? ' · 台账 ' + sum.registered + '/' + state.registryTotal : ''}${state.source ? ' · ' + state.source : ''}${state.sourceAt ? ' @ ' + state.sourceAt : ''}`;
     if (!wrap) return;
     if (!shown.length) {
       wrap.innerHTML = '<div class="empty">没有匹配的工具：把搜索词清掉，或把能力域/文档热度切回「全部」。</div>';
       return;
     }
     wrap.innerHTML = `<table class="pt tools-table" data-testid="vw-tools-table"><thead><tr>
-        <th>工具</th><th>形态</th><th>能力域</th><th>文档热度</th><th>用途</th></tr></thead><tbody>
+        <th>工具</th><th>形态</th><th>能力域</th><th>文档热度</th><th>台账</th><th>用途</th></tr></thead><tbody>
         ${shown.map(r => `<tr>
           <td><code>${esc(r.file)}</code></td>
           <td>${esc(r.kind)}</td>
           <td>${esc(r.cap)}</td>
           <td>${esc(r.use)}${r.refs ? ` <span class="dim">(${r.refs} 篇)</span>` : ''}</td>
+          <td>${r.entry ? `<code>${esc(r.entry)}</code>` : (r.registered ? '已登记' : '—')}</td>
           <td class="tools-purpose">${esc(r.purpose || '—')}</td></tr>`).join('')}
         </tbody></table>`;
   }

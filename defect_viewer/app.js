@@ -9,6 +9,7 @@ import { createStage } from './js/stage3d.js';
 import { createViewportController } from './js/viewport.js';
 import { createAnimPane } from './js/anim.js';
 import { createHomePane } from './js/home.js';
+import { stageLanes, pageUnlockedByU, U_PAGE_MIN } from './js/stage_lanes.js';
 import { renderTools } from './js/tools.js';
 import { createRefImgPane } from './js/refimg.js';
 import { createDataLoader } from './js/data_loader.js';
@@ -958,15 +959,19 @@ const _tip0 = {};   // 原始 tooltip 存一份，解除灰态时还原
 function applyGating() {
   const ptr = curAsset ? (curAsset.pointer ?? 0) : null;
   const glb = !!curAsset?.files?.glb?.exists;
+  const led = curAsset?.stage_ledger ? String(curAsset.stage_ledger) : '';
   for (const b of document.querySelectorAll('#rail button[data-tab]')) {
     const k = b.dataset.tab;
     if (!(_tip0[k] ??= b.dataset.tip)) continue;
     let why = null;
     if (curAsset && STAGE_MIN[k] != null) {
+      const uOk = pageUnlockedByU(k, led);   // null = 旧 S 件，回退 pointer 门
       if (k === 'defect' && !glb) why = '无指针 GLB（files.glb 不存在）——先绑骨出库：run.py deliver --poses';
       else if (k === 'uv' && curAsset.uv_reports === 0)
         why = `本资产 0 份 UV 读数：先跑 ${STAGE_CMD.uv}（或 variant_scan --asset 本件）`;
-      else if (k !== 'uv' && ptr < STAGE_MIN[k]) why = `指针 S${ptr} ＜ S${STAGE_MIN[k]}：本页要 S${STAGE_MIN[k]} 后的读数。解锁：${STAGE_CMD[k] || '先推进阶段指针'}`;
+      else if (uOk === false)
+        why = `台账 ${led} ＜ U${U_PAGE_MIN[k]}：本页要 U${U_PAGE_MIN[k]} 后的读数。解锁：${STAGE_CMD[k] || '先推进阶段台账'}`;
+      else if (uOk == null && k !== 'uv' && ptr < STAGE_MIN[k]) why = `指针 S${ptr} ＜ S${STAGE_MIN[k]}：本页要 S${STAGE_MIN[k]} 后的读数。解锁：${STAGE_CMD[k] || '先推进阶段指针'}`;
     }
     if (why) {
       b.classList.add('locked');
@@ -984,11 +989,8 @@ function applyGating() {
 function renderStepper() {
   const a = curAsset;
   if (!a) { $('stepper').innerHTML = ''; return; }
-  // 双车道（ADR-007 / docs/003）：生成侧 G0–G4 走 files.stage_gen，绑定侧走 files.stage（S/U）。
-  // 旧版把两条线压成 S0–S6 七格，G 车道和新号 U1–U5 都没地方落（2026-12-10 锐评修正）。
-  const gen = a.stage_gen ? String(a.stage_gen) : '—';
-  const led = a.stage_ledger ? String(a.stage_ledger)
-    : (a.pointer != null ? `S${a.pointer}` : '—');
+  // 取值逻辑在 js/stage_lanes.js（纯函数，单测钉住）；这里只管铺 DOM。
+  const { gen, led } = stageLanes(a);
   const lane = (k, v, title) =>
     `<span class="slane" title="${esc(title)}"><em>${k}</em><i class="${v === '—' ? '' : 'now'}">${esc(v)}</i></span>`;
   $('stepper').innerHTML =

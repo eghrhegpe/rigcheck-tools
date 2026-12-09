@@ -9,8 +9,9 @@ const row = (o = {}) => ({ file: 'a.py', kind: 'cli', cap: '其他', use: '备�
 
 // ---- ① 汇总 ----
 {
-  const s = toolsSummary([row({ cap: '形变' }), row({ cap: '形变' }), row({ cap: '测试', use: '回归网' }), null]);
+  const s = toolsSummary([row({ cap: '形变' }), row({ cap: '形变', registered: true, entry: 'gate' }), row({ cap: '测试', use: '回归网' }), null]);
   ok(s.total === 3, 'null 行不计入 total');
+  ok(s.registered === 1, 'registered 只数台账已登记行');
   ok(s.caps[0][0] === '形变' && s.caps[0][1] === 2, 'cap 按数量降序，第一名是 2');
   ok(s.caps.length === 2, 'cap 去重后只有 2 类');
   ok(s.uses.find(u => u[0] === '回归网')?.[1] === 1, 'uses 也计数');

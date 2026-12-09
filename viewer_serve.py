@@ -816,6 +816,14 @@ def tools_index_data(root=None):
         if hn:
             header_total = int(hn.group(0))
     rows = []
+    # 编排台账（rigcheck_tools.TOOLS）是「谁有 run.py 入口」的机读来源；docs/016 只说明热度。
+    # 两源并排显示，避免把「文档里被提得多」误当成「工具当前在用」。
+    try:
+        import rigcheck_tools as _rt
+        reg = {v.get("file"): v for v in _rt.TOOLS.values()
+               if isinstance(v, dict) and v.get("file")}
+    except Exception:
+        reg = {}
     for ln in m.group(1).splitlines():
         r = _re.match(r"^\| `([^`]+\.py)` \| (\w+) \| (\S+) \| ([^|]+?) \| (.+?) \|$", ln.strip())
         if not r:
@@ -826,8 +834,10 @@ def tools_index_data(root=None):
         mm = _re.search(r"\((\d+)\)", use_raw)
         if mm:
             refs = int(mm.group(1))
+        ent = reg.get(r.group(1)) or {}
         rows.append({"file": r.group(1), "kind": r.group(2), "cap": r.group(3),
-                     "use": use, "refs": refs, "purpose": r.group(5)})
+                     "use": use, "refs": refs, "purpose": r.group(5),
+                     "registered": bool(ent), "entry": ent.get("entry") or ""})
     caps, uses = {}, {}
     for x in rows:
         caps[x["cap"]] = caps.get(x["cap"], 0) + 1
@@ -841,6 +851,8 @@ def tools_index_data(root=None):
     return {"schema": "tools_index/1", "source": os.path.basename(cands[0]),
             "source_mtime": mtime, "source_mtime_text": mtime_text,
             "header_total": header_total,
+            "registry_total": len(reg),
+            "registered_rows": sum(1 for x in rows if x["registered"]),
             "rows": rows, "caps": caps, "uses": uses, "total": len(rows), "error": ""}
 
 
