@@ -124,12 +124,32 @@ def measure(arm, meshes, poses, world=False):
             l0s.append(base[n]); l1s.append(l1)
         l0 = np.concatenate(l0s); l1 = np.concatenate(l1s)
         disp = max(float(np.linalg.norm(cur[n] - rest[n], axis=1).max()) for n in cur)
+        # 分类并集：skin/cloth/hair（与闸门 G6/G6t 的账本同构）
+        cls_l0, cls_l1 = {}, {}
+        for n, e in edges.items():
+            if not len(e):
+                continue
+            k = mm.keep_mask(base[n])
+            if not k.any():
+                continue
+            c = ps.klass(n)
+            cls_l0.setdefault(c, []).append(base[n][k])
+            cls_l1.setdefault(c, []).append(
+                np.linalg.norm(cur[n][e[k][:, 0]] - cur[n][e[k][:, 1]], axis=1))
         per = {}
         for me in MIN_EDGES_MM:
             r = mm.report(l0, l1, min_edge=me / 1000.0)
             per["%.1f" % me] = {k: (round(v, 4) if isinstance(v, float) else v)
                                 for k, v in r.items()}
-        rows.append({"bone": bone, "deg": shown, "max_disp_mm": round(disp * 1000, 1), "min_edge_mm": per})
+            for c in cls_l0:
+                rc = mm.report(np.concatenate(cls_l0[c]), np.concatenate(cls_l1[c]),
+                               min_edge=me / 1000.0)
+                per["%.1f" % me][c] = {"p999": round(rc["p999"], 3),
+                                       "els": round(rc["els"], 4),
+                                       "abs_p999_mm": round(rc["abs_p999_mm"], 1),
+                                       "n": rc["n"]}
+        rows.append({"bone": bone, "deg": shown, "max_disp_mm": round(disp * 1000, 1),
+                     "min_edge_mm": per})
     ps._clear(arm)
     return rows, {"verts": int(sum(len(v) for v in rest.values())),
                   "edges": int(sum(len(e) for e in edges.values())),
@@ -162,6 +182,8 @@ def main():
     glb_poses = [(b, (world_R[i] if world_R[i] is not None else d))
                  for i, (b, d) in enumerate(poses)]
     glb_rows, glb_meta = measure(arm2, meshes2, glb_poses, world=True)
+    for b_row, g_row in zip(blend_rows, glb_rows):
+        g_row["deg"] = b_row["deg"]          # 世界旋转档没有角度值，回填原始度数
 
     def pack(rows, meta):
         return {"meta": meta, "poses": rows}
