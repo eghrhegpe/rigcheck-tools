@@ -561,6 +561,18 @@ TOOLS["weight_fix_probe"] = {"file": "weight_fix_probe.py", "runner": "blender_f
                              "digest": ("WBFIX ", "JSON|"), "entry": None,
                              "purpose": "权重修复可用性实验：归一化 / 拉普拉斯平滑，量在 glb 交付口径（ADR §二十.48）"}
 
+TOOLS["long_edge_probe"] = {"file": "long_edge_probe.py", "runner": "blender_file",
+                            "digest": ("LONGE ", "JSON|"), "entry": None,
+                            "purpose": "跨关节长边定位：按件边长分布 + 长边两端主导骨 + 跨件同坐标重复顶点（ADR §二十.49）"}
+
+TOOLS["long_edge_cut"] = {"file": "long_edge_cut.py", "runner": "blender_file",
+                          "digest": ("CUT ", "JSON|"), "entry": None,
+                          "purpose": "拓扑侧实验：切 >阈值 长边后量 glb 形变与面数代价（ADR §二十.49）"}
+
+TOOLS["procedural_weight_probe"] = {"file": "procedural_weight_probe.py", "runner": "blender_file",
+                                    "digest": ("PROC ", "JSON|"), "entry": None,
+                                    "purpose": "算法权重对照：按顶点到骨段距离 exp(-(d/σ)²) 重算权重，验「换权重能否救」（ADR §二十.49）"}
+
 TOOLS["stretch_view"] = {"file": "stretch_view.py", "runner": "blender_file",
                           "digest": ("FOCUS", "Saved"),
                           "entry": None,
