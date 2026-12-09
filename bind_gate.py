@@ -363,10 +363,20 @@ def main(argv=None) -> int:
     rest = _eval_pts(meshes, dg)
     min_verts = int(o.get("min-moved-verts", 20))
     dead, moves, muted_n = [], [], 0
+    # 探针名回退（ADR §二十.28）：手绑/Rigify 混用的资产里形变骨可能就叫 `upper_arm.L`，
+    # 没有 `DEF-` 前缀。缺 DEF-xxx 时按裸名再找一次，并在 JSON 记录 bone_type，别当成死骨。
+    plan = []
     for bn in probes:
-        pb = arm.pose.bones.get(bn)
+        if bn in arm.pose.bones:
+            plan.append((bn, bn, "deform"))
+        elif bn.startswith("DEF-") and bn[4:] in arm.pose.bones:
+            plan.append((bn, bn[4:], "raw"))
+        else:
+            plan.append((bn, None, "missing"))
+    for bn, actual, kind in plan:
+        pb = arm.pose.bones.get(actual) if actual else None
         if pb is None:
-            moves.append((bn, None, 0))
+            moves.append((bn, None, 0, None, kind))
             continue
         cons = [(c, c.mute) for c in pb.constraints]
         for c, _ in cons:
@@ -384,12 +394,13 @@ def main(argv=None) -> int:
         for c, m0 in cons:
             c.mute = m0
         bpy.context.view_layer.update()
-        moves.append((bn, mm, nv))
+        moves.append((bn, mm, nv, actual, kind))
         if mm < min_move or nv < min_verts:
             dead.append(bn)
     g3 = "FAIL" if dead else "OK"
-    detail = "，".join("%s:%.1fmm/%dv" % (b, m if m is not None else float("nan"), c)
-                      for b, m, c in moves)
+    detail = "，".join("%s%s:%.1fmm/%dv" % (b, "" if a in (None, b) else "→%s" % a,
+                                            m if m is not None else float("nan"), c)
+                       for b, m, c, a, _k in moves)
     print("GATE G3 bone_live %s 转 %.0f° 位移 %s｜阈值 ≥%.1fmm 且 ≥%d 顶点%s%s"
           % (g3, probe_deg, detail, min_move, min_verts,
              "" if not dead else "｜死骨 %d 根：%s" % (len(dead), ", ".join(dead)),
@@ -680,7 +691,8 @@ def main(argv=None) -> int:
                "g2": {"verdict": g2, "coverage": round(cov, 4), "worst": worst},
                "g3": {"verdict": g3,
                       "moves": {b: {"max_mm": (None if m is None else round(m, 2)),
-                                    "n_moved": c} for b, m, c in moves},
+                                    "n_moved": c, "as": a, "bone_type": k}
+                                for b, m, c, a, k in moves},
                       "min_moved_verts": min_verts, "dead": dead},
                "g4": {"verdict": g4, "owner": round(owner, 4),
                       "top": [[k, round(v, 2)] for k, v in top]},

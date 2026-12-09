@@ -43,7 +43,7 @@ for j,(b,zh) in enumerate(names):
 cbx=PAD; cby=TITLE_H+12+2*S+PAD+8; cbw=2*S+PAD; cbh=14
 for i in range(cbw):
     dr.rectangle([cbx+i,cby,cbx+i+1,cby+cbh],fill=jet(i/cbw))
-dr.text((cbx,cby+cbh+4),'权重 0 → 峰值（每图独立归一，蓝0 / 红体表峰值≈0.32）',font=f(13),fill=(60,60,60))
+dr.text((cbx,cby+cbh+4),'权重 0 → 峰值（每图独立归一，蓝0 / 红≈0.32）· 相邻红带的黄/绿交界 = 0.2–0.3 的混合过渡区',font=f(13),fill=(60,60,60))
 img.save('heat/fig1_weights.png') if False else None
 img.save(os.path.join(OUT,'heat_1_weights.png'))
 # 图2 拉伸
@@ -75,8 +75,10 @@ dr3.text((40,22),'图3 单骨角度阶梯：拉伸随角度单调积累，−70�
 # 生理区
 dr3.rectangle([px(-12),T,W3-R,H3-B],fill=(228,240,228))
 dr3.rectangle([W3-R-196,T+6,W3-R-6,T+58],fill=(255,255,255))
-dr3.text((W3-R-206,T+10),'生理区间：腰椎单节 |角| ≤12°',font=f(12),fill=(40,90,40))
-dr3.text((W3-R-206,T+30),'−70° 是它的 6 倍，整条曲线都在压力侧',font=f(12),fill=(40,90,40))
+dr3.rectangle([W3-R-250,T+6,W3-R-4,T+64],fill=(255,255,255))
+dr3.text((W3-R-244,T+10),'生理区间：屈伸 10–12°/节',font=f(11),fill=(40,90,40))
+dr3.text((W3-R-244,T+26),'L3–L4 侧弯 ≤8°',font=f(11),fill=(40,90,40))
+dr3.text((W3-R-244,T+44),'−70° 是它的 6 倍',font=f(11),fill=(40,90,40))
 for v in (1.0,1.5,2.0,2.5,3.0,3.5):
     dr3.line([L,py(v),W3-R,py(v)],fill=(226,226,226))
     dr3.text((L-52,py(v)-9),'%.1fx'%v,font=f(12),fill=(90,90,90))
