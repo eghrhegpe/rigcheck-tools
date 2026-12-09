@@ -207,7 +207,12 @@
     "vw-variant-grid-wrap": "选版对照总拼图块容器（details；.work 下 view_compare grid 枚举，2026-12-03；无 grid 时整块不渲染）",
     "vw-variant-grid-summary": "选版对照总拼图 <summary>（含份数 meta）",
     "vw-variant-grid-meta": "选版对照总拼图份数提示（summary 内联小字）",
-    "vw-variant-grid-box": "选版对照总拼图正文容器（版本切换 + 图 + 缺图出图命令）"
+    "vw-variant-grid-box": "选版对照总拼图正文容器（版本切换 + 图 + 缺图出图命令）",
+    "vw-tab-tools": "左侧阶段轴「工具」页入口（ALL，数据页）",
+    "vw-pane-tools": "工具页 pane 容器",
+    "vw-tools-body": "工具页渲染根节点（/api/tools 行 → KPI/筛选/表）",
+    "vw-src-warn": "台账数据源页的读数归属警告容器",
+    "vw-vmode-edge": "变体 3D 诊断模式单选：缺陷边"
   },
   "dynamic": {
     "vw-anim-card": "动作卡（配 data-file）",
@@ -307,7 +312,14 @@
     "vw-uv-goto-source": "UV 判读页「换版 →」按钮（动态；切到源选版）",
     "vw-uv-threeq-pick": "UV 源选版页 GLB 三问读数件选版区（动态；先选产物再判读）",
     "vw-uv-density-gauge": "UV 判读页密度尺（动态；四档底色 + 中位/大岛游标，log10 横轴）",
-    "vw-selection-broken": "变体选版线索：selection_error 读数损坏提示（动态，用于区分“读数坏了”与“没跑选版”）"
+    "vw-selection-broken": "变体选版线索：selection_error 读数损坏提示（动态，用于区分“读数坏了”与“没跑选版”）",
+    "vw-pathwarn-list": "台账数据源页：「引用路径预警」明细列表（动态，无预警时不出）",
+    "vw-pathwarn-ok": "台账数据源页：路径预警全绿态（动态）",
+    "vw-tools-caliber": "工具页口径横幅：文档热度 ≠ 工具台账（动态）",
+    "vw-tools-kpis": "工具页 KPI 行（清单行数 / docs≥4 / docs1–3 / 新件 / 回归网）",
+    "vw-tools-count": "工具页当前筛选命中行数 + 数据源时刻",
+    "vw-tools-q": "工具页搜索框（文件名/用途，不分大小写）",
+    "vw-tools-table": "工具页清单表（文件/形态/能力域/文档热度/用途）"
   },
   "url_params": {
     "_doc": "可寻址的 URL 查询参数。改 URL = 改视图状态，脚本可据此直接落到指定读数与姿态。",
@@ -325,7 +337,8 @@
     "gen": "生成源名（从 生成源（xxx） 目录名派生，如 tripo3d-p2）",
     "sec": "台账子页：assets/intake/src/crit/help（仅 tab=ledger 且非默认 assets 时写入；?tab=ledger&sec=crit 直达锐评台账）",
     "cview": "锐评工作区视图：queue（默认，销账队列；746 起唯一视图，默认值不写入 URL）",
-    "dmode": "形变页表面着色单选：clay/heat/comp/sus（默认 clay 不写，744；旧 off=tHeat 语义已并入）"
+    "dmode": "形变页表面着色单选：clay/heat/comp/sus（默认 clay 不写，744；旧 off=tHeat 语义已并入）",
+    "obj": "变体 deep link：白模变体名（?tab=variant&vtab=3d&obj=<v.name>，003 深链消费一次）"
   },
   "js_api": {
     "_doc": "运行时 API 契约（160）：window.__V 是脚本读数的主入口（docs/152），静态闸门核对成员在 app.js 的 window.__V 对象里定义、快照字段在 snapshot() 返回；运行时校验核对活页面里成员可调用、快照字段齐全。改成员/字段名必须同步本清单与两个校验脚本。",

@@ -809,6 +809,12 @@ def tools_index_data(root=None):
     m = _re.search(r"<!--\s*auto:tool-index\s*-->(.*?)<!--\s*/auto\s*-->", text, _re.S)
     if not m:
         return {"schema": "tools_index/1", "rows": [], "error": "016 里没有 auto:tool-index 块"}
+    hm = _re.search(r"<!--\s*auto:tool-count\s*-->(.*?)<!--\s*/auto\s*-->", text, _re.S)
+    header_total = None
+    if hm:
+        hn = _re.search(r"\d+", hm.group(1))
+        if hn:
+            header_total = int(hn.group(0))
     rows = []
     for ln in m.group(1).splitlines():
         r = _re.match(r"^\| `([^`]+\.py)` \| (\w+) \| (\S+) \| ([^|]+?) \| (.+?) \|$", ln.strip())
@@ -826,7 +832,15 @@ def tools_index_data(root=None):
     for x in rows:
         caps[x["cap"]] = caps.get(x["cap"], 0) + 1
         uses[x["use"]] = uses.get(x["use"], 0) + 1
+    try:
+        st = os.stat(cands[0])
+        mtime_text = time.strftime("%m-%d %H:%M", time.localtime(st.st_mtime))
+        mtime = st.st_mtime
+    except OSError:
+        mtime, mtime_text = None, ""
     return {"schema": "tools_index/1", "source": os.path.basename(cands[0]),
+            "source_mtime": mtime, "source_mtime_text": mtime_text,
+            "header_total": header_total,
             "rows": rows, "caps": caps, "uses": uses, "total": len(rows), "error": ""}
 
 

@@ -55,7 +55,15 @@ export function createHomePane(ctx) {
       : (a.art ? `<div class="hero-basis" title="已登记基准立绘">
           <img src="${a.art}" alt="${esc(a.dir)} 设计基准" onerror="this.parentElement.style.display='none'"><span>设计基准</span></div>` : '');
     const limits = a.known_limits || [];
-    const stage = a.pointer ?? 0;
+    // 双车道（ADR-007 / docs/003）：G 是生成侧，S/U 是阶段台账；不再只拿 pointer 当唯一阶段。
+    const gen = a.stage_gen ? String(a.stage_gen) : '';
+    const led = a.stage_ledger ? String(a.stage_ledger) : (a.pointer != null ? 'S' + a.pointer : '');
+    const stageTxt = [gen, led].filter(Boolean).join(' · ');
+    const gateV = a.gate_verdict && a.gate_verdict !== '—' ? String(a.gate_verdict) : '';
+    const gateFind = ((a.glb_gate_brief || {}).findings || []).filter(f => f.level !== 'INFO').length;
+    const gateCell = gateV
+      ? `<span style="color:var(--${gateV === 'PASS' ? 'green' : 'amber'})">结构闸门 ${esc(gateV)}</span>`
+      : (a.files?.glb?.exists ? '<span class="warn">结构闸门未固化</span>' : '<span class="warn">缺指针 GLB</span>');
     const ov = deformOver(ds);
     const pk = deformPeak(ds), olp = overLinePoses(ds);
     const hflags = [...flagsBy(a, 'red'), ...flagsBy(a, 'yellow')];
@@ -68,7 +76,7 @@ export function createHomePane(ctx) {
         ${matBadge || `<span class="status-badge ${statusClass(a.status)}">${statusLabel(a.status)}</span>`}</div>
       </div>
       <div class="hero-info">
-        <div class="hero-status panel-card"><div><div class="big">${stage >= 0 ? 'S' + stage + ' · ' : ''}${matBadge ? '素材（不走验收）' : statusLabel(a.status)}</div><div class="sub">${a.stage_gen ? `生成侧 ${esc(a.stage_gen)} · ` : ''}${a.gate_mm ? `gate ${a.gate_mm}mm（身高 × 0.9%）` : '暂无 gate 读数'}${hit.meta ? ` · ${matchNote(hit.how)}` : ''}</div></div></div>
+        <div class="hero-status panel-card"><div><div class="big">${stageTxt ? esc(stageTxt) + ' · ' : ''}${matBadge ? '素材（不走验收）' : statusLabel(a.status)}</div><div class="sub">${led ? `台账 ${esc(led)} · ` : ''}${a.gate_mm ? `gate ${a.gate_mm}mm（身高 × 0.9%）` : '暂无 gate 读数'}${hit.meta ? ` · ${matchNote(hit.how)}` : ''}</div></div></div>
         ${pointerOff ? `<div class="guide" data-testid="vw-home-pointer-outfit">下面形变/动作数字来自指针件（${esc(pointerOutfit)}），`
           + `当前看的是「${esc(curOutfit)}」——不是这一套的读数；切顶栏到 ${esc(pointerOutfit)} 再看判读。</div>` : ''}
         <div class="home-metrics">
@@ -90,7 +98,7 @@ export function createHomePane(ctx) {
         <div class="section-title"><h3>读数摘要</h3><span>交付件预算 · 峰值与超线边成对读</span></div>
         ${assetBudgetHtml()}
         <table class="pt"><thead><tr><th>检查</th><th>结果</th><th>说明</th></tr></thead><tbody>
-          <tr><td>结构 / 绑定</td><td>${a.files?.glb?.exists ? '<span style="color:var(--green)">指针件存在</span>' : '<span class="warn">缺指针 GLB</span>'}</td><td>${a.joints ? a.joints + ' joints' : '骨数未知'}</td></tr>
+          <tr><td>结构 / 绑定</td><td>${gateCell}</td><td>${a.joints ? a.joints + ' joints' : '骨数未知'}${gateFind ? ` · glb_gate ${gateFind} 项` : ''}</td></tr>
           <tr><td>形变峰值</td><td>${pk ? pk.mm + ' mm' : '—'}</td><td>${pk ? esc(pk.bone) + (pk.full ? '' : '（worst 首条，未取全量）') : '暂无探针读数'}${olp ? ` · ${olp.n}/${olp.m} 姿态超线` : ''}</td></tr>
           <tr><td>撕边最多</td><td>${ds.worst_mm != null ? ds.worst_mm + ' mm' : '—'}</td><td>${ds.worst_bone ? esc(ds.worst_bone) + ` · 超线边 ${ov ? ov.n.toLocaleString() : '—'}` : '—'}</td></tr>
           <tr><td>动作</td><td>${worstAnim != null ? worstAnim.toFixed(1) + ' mm' : '—'}</td><td>${clips.length} 个动作段</td></tr>

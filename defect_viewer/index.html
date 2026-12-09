@@ -34,24 +34,24 @@ window.addEventListener("error", function (ev) {
     <label class="dim" id="dimOutfitWrap" hidden>服装 <select id="outfitSel" data-testid="vw-outfit-select" aria-label="选择服装"></select></label>
     <label class="dim" id="dimGenWrap" hidden>生成源 <select id="genSel" data-testid="vw-gen-select" aria-label="选择生成源"></select></label>
   </div>
-  <div id="stepper" data-testid="vw-stepper" title="当前资产阶段指针（说明.md，run.py status 解析）"></div>
+  <div id="stepper" data-testid="vw-stepper" title="双车道：生成侧 G0–G4（asset.json files.stage_gen）· 绑定侧 files.stage（新号 U1–U5，旧件仍可能是 S4–S6）"></div>
   <span class="spacer"></span>
   <button id="btnRailRefresh" data-testid="vw-rail-refresh" class="icon-button" title="重跑 status 并刷新读数" aria-label="重跑 status 并刷新读数">⟳</button>
   <button id="btnDrawer" data-testid="vw-drawer-toggle" class="top-button primary">资产库</button>
 </header>
 
 <nav id="rail" data-testid="vw-rail" aria-label="阶段轴">
-  <div class="nav-label" data-testid="vw-rail-group-gen">生成侧 · S0–S3.5</div>
-  <button data-testid="vw-tab-overview" data-tab="overview" aria-label="资产概览（S0–S6）" data-tip="当前资产的状态、关键指标与下一步"><span class="nav-icon">◫</span><span class="nav-text">资产概览</span><span class="nav-stage">S0–S6</span></button>
+  <div class="nav-label" data-testid="vw-rail-group-gen">生成侧 · S1–S5b</div>
+  <button data-testid="vw-tab-overview" data-tab="overview" aria-label="资产概览（全链）" data-tip="当前资产的状态、关键指标与下一步"><span class="nav-icon">◫</span><span class="nav-text">资产概览</span><span class="nav-stage">全链</span></button>
   <button data-testid="vw-tab-refimg" data-tab="refimg" aria-label="素材（S1）" data-tip="素材：立绘、手办图、四视图与线稿"><span class="nav-icon">▣</span><span class="nav-text">素材</span><span class="nav-stage">S1</span></button>
   <button data-testid="vw-tab-variant" data-tab="variant" aria-label="变体（S2）" data-tip="变体：白模全量登记与 objdiff 对比"><span class="nav-icon">▤</span><span class="nav-text">变体</span><span class="nav-stage">S2</span></button>
 <!-- 贴图材质并进 UV 页的折叠区。 -->
-  <button data-testid="vw-tab-uv" data-tab="uv" aria-label="UV / 贴图（S3.5–S5）" data-tip="UV 与贴图：两道工序。整模走 S3.5 UV 判读/桥接→S5 贴图；拆分件跳过 UV 直接 S5；岛数/texel/材质分档属 S5 本地判据"><span class="nav-icon">◈</span><span class="nav-text">UV / 贴图</span><span class="nav-stage">S3.5–S5</span></button>
-  <div class="nav-label secondary" data-testid="vw-rail-group-bind">绑定侧 · S4–S6</div>
-  <button data-testid="vw-tab-defect" data-tab="defect" aria-label="形变（S4）" data-tip="形变：3D 超线边与接缝定位（绑骨出库后）"><span class="nav-icon">◇</span><span class="nav-text">形变</span><span class="nav-stage">S4</span></button>
-  <button data-testid="vw-tab-anim" data-tab="anim" aria-label="动作（S4）" data-tip="动作：逐帧超线边与骨归因"><span class="nav-icon">▶</span><span class="nav-text">动作</span><span class="nav-stage">S4</span></button>
+  <button data-testid="vw-tab-uv" data-tab="uv" aria-label="UV / 贴图（S4a/S4b · S5a/S5b）" data-tip="UV 与贴图：整模走 S4a 智能 UV→S5a 首版贴图；拆分件走 S4b→S5a；S5b 修补。岛数/texel/材质分档属 S5a 本地判据"><span class="nav-icon">◈</span><span class="nav-text">UV / 贴图</span><span class="nav-stage">S4a/S4b·S5a/S5b</span></button>
+  <div class="nav-label secondary" data-testid="vw-rail-group-bind">绑定侧 · U1–U5</div>
+  <button data-testid="vw-tab-defect" data-tab="defect" aria-label="形变（U2）" data-tip="形变：3D 超线边与接缝定位（U2 绑骨/绑权后）"><span class="nav-icon">◇</span><span class="nav-text">形变</span><span class="nav-stage">U2</span></button>
+  <button data-testid="vw-tab-anim" data-tab="anim" aria-label="动作（U3/U4）" data-tip="动作：逐帧超线边与骨归因（U3 局部 / U4 全身）"><span class="nav-icon">▶</span><span class="nav-text">动作</span><span class="nav-stage">U3/U4</span></button>
   <div class="nav-label secondary" data-testid="vw-rail-group-data">数据</div>
-  <button data-testid="vw-tab-tools" data-tab="tools" aria-label="工具（ALL）" data-tip="工具清单：427 个脚本按能力域/在用状态排，数据来自 docs/016 生成块"><span class="nav-icon">⚒</span><span class="nav-text">工具</span><span class="nav-stage">ALL</span></button>
+  <button data-testid="vw-tab-tools" data-tab="tools" aria-label="工具（ALL）" data-tip="工具清单：按能力域/文档热度排，数据来自 docs/016 生成块（热度≠在用状态）"><span class="nav-icon">⚒</span><span class="nav-text">工具</span><span class="nav-stage">ALL</span></button>
   <button data-testid="vw-tab-ledger" data-tab="ledger" aria-label="台账（ALL）" data-tip="台账：资产总览、进门分析、数据源与口径"><span class="nav-icon">≡</span><span class="nav-text">台账</span><span class="nav-stage">ALL</span></button>
   <div class="rail-spacer"></div>
   <div class="rail-note">结构可写 · 数值只读<br><span>新建/登记走抽屉与素材页 · 读数只认 Blender 探针</span></div>
@@ -409,7 +409,7 @@ window.addEventListener("error", function (ev) {
           <details><summary>闸门口径</summary><p>主指标 = 边长绝对增量 mm；gate = 身高 × 0.9%。峰值与超线边数成对读。接缝分同壳错位与跨件错位；UV 岛 &gt; 200 禁采样型取色。</p></details>
           <details><summary>台账三个数各是什么</summary><p><b>形变峰值</b> = 全 438 姿态里 <code>max_mm</code> 最大的那条（asset.json <code>checks.deform_probe.peak_*</code>）；<b>撕边最多</b> = 按超线边数排序的首条（<code>worst[0]</code>），两者不同属正常，标「未取全量」说明该件还没补 <code>peak_*</code>，按 <code>manifest.py --backfill-over</code> 补。<b>超线边</b> = 全量姿态 <code>gt_edge</code> 之和（<code>over_total</code>），标「最坏5姿态合计」说明只有子集和。<b>超线姿态 N/M</b> 来自探针 <code>failed_poses</code>（语义是「超线的姿态数」，不是跑失败）。</p></details>
           <details><summary>读数新鲜度</summary><p>卡片「读数新鲜度」比的是 asset.json <code>files.*_sha</code>（固化/补写那一刻的交付件指纹）。只有 <code>backup_manifest</code> 可比时报警 <code>STALE_NO_FROZEN_SHA</code>，指纹是事后补的报警 <code>STAMPED_BASELINE</code>——两者都说明「冻结以来没变」尚未被证明，别把 <code>copy_only</code> 读成「肯定没重导」。补指纹：<code>manifest.py --stamp-sha --out 资产目录\asset.json</code>。</p></details>
-          <details><summary>阶段轴语义</summary><p>素材 S1 → 变体 S2（含「分件预期」第五 tab）→ 贴图 UV S3.5（绑骨前的 UV→贴图桥；岛数/texel/材质分档判据属 S5 本地精修）→ 形变 S4 → 动作 S4。阶段码以 skill 决策表为准（docs/202/204），与左栏按钮上的角标逐项对应；贴图 UV 前移到形变之前，因为 UV 没验过绑骨后贴图对不上。分件读数随变体登记一起取，不再单开入口；置灰只认说明.md 的阶段指针与指针件存在性。</p></details>
+          <details><summary>阶段轴语义</summary><p><b>两条线独立推进</b>（ADR-007 / docs/003）。生成侧：G0 参考图 → G1 白模 → G2 贴图 → G3 焊死 → G4 选版入库，机读 <code>files.stage_gen</code>；生成工序 S 车道：S1 素材 → S2 生成 → S3 白模 → <b>S4a</b> 整模智能 UV / <b>S4b</b> 云端拆件 二选一 → <b>S5a</b> 首版贴图 / <b>S5b</b> 修补 → S6 入库。绑定侧：<b>U1</b> 绑定前检查 → <b>U2</b> 绑骨/绑权 → <b>U3</b> 局部动作 / <b>U4</b> 全身动作 → U5 表情 → S6 交付验收。顶栏 stepper 分「生成 / 台账」两格显示，不再压成单条 S0–S6 进度条；阶段码以 skill 决策表为准，与左栏角标逐项对应。置灰仍只认阶段指针与指针件存在性（旧件指针仍是 S4–S6，新件走 U1–U5）。</p></details>
           <details><summary>数据边界</summary><p>页面只渲染 Blender 探针读数，不重新计算指标。原始 JSON、命令和探针来源均保留在数据源与详情区域。</p></details>
         </div>
       </section>

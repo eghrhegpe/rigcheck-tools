@@ -982,11 +982,18 @@ function applyGating() {
   }
 }
 function renderStepper() {
-  const ptr = curAsset?.pointer;
-  $('stepper').innerHTML = curAsset
-    ? [...Array(7).keys()].map(s =>
-        `<i class="${s === ptr ? 'now' : (ptr != null && s < ptr ? 'hit' : '')}">S${s}</i>`).join('')
-    : '';
+  const a = curAsset;
+  if (!a) { $('stepper').innerHTML = ''; return; }
+  // 双车道（ADR-007 / docs/003）：生成侧 G0–G4 走 files.stage_gen，绑定侧走 files.stage（S/U）。
+  // 旧版把两条线压成 S0–S6 七格，G 车道和新号 U1–U5 都没地方落（2026-12-10 锐评修正）。
+  const gen = a.stage_gen ? String(a.stage_gen) : '—';
+  const led = a.stage_ledger ? String(a.stage_ledger)
+    : (a.pointer != null ? `S${a.pointer}` : '—');
+  const lane = (k, v, title) =>
+    `<span class="slane" title="${esc(title)}"><em>${k}</em><i class="${v === '—' ? '' : 'now'}">${esc(v)}</i></span>`;
+  $('stepper').innerHTML =
+    lane('生成', gen, '生成侧 G0–G4：asset.json files.stage_gen（ADR-007）')
+    + lane('台账', led, '绑定侧阶段：asset.json files.stage（新号 U1–U5；旧件仍可能是 S4–S6）');
 }
 const TABFN = { overview: () => renderHome(), refimg: () => renderRefImg(), variant: () => renderVariant(),
   anim: () => renderAnim(), uv: () => { renderUVPane(); renderTexturePane(); },

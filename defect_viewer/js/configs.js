@@ -11,7 +11,8 @@ export { UV_BLUR_PX_PER_M, UV_AMPLE_PX_PER_M, UV_OVER_PX_PER_M,
   BAND_EDGES_JUDGE as BAND_EDGES,
   UV_CODES, TEX_CODES, UV_REV, TEX_REV };
 
-/* 页起点比资产进度晚，就置灰并说明原因。 */
+/* 页门控：仍是旧 S 指针的遗留门（2026-12-10 起 stepper/标签已分生成 G / 台账 S·U 两车道，
+   但 gating 还没接新号；别把这里的数字当阶段真源）。 */
 export const STAGE_MIN = { variant: 2, defect: 4, anim: 4, uv: 3.5 };
 export const STAGE_CMD = {
   variant: 'python _rigcheck\\run.py status .   # 变体登记见 docs/119 §五',
