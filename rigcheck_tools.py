@@ -37,6 +37,10 @@ TOOLS = {
         "file": "bone_fit.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "骨架贴合检查：逐骨采样点六向射线判内外 + 最近表面距离 + 骨长；可出骨管叠加图",
     },
+    "spike_saliency": {
+        "file": "spike_saliency.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "尖刺分类：测地显著度分出「贴真结构」与「孤立三角噪声」，engine 口径摆姿",
+    },
     "finger_count": {
         "file": "finger_count.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "数手指：手部测地极大+指管去重，判多指/连蹼（白模阶段最容易漏的一类）",
