@@ -68,6 +68,65 @@ def _log_skip(repo: str, reason: str, paths: list) -> None:
         pass
 
 
+SKILL_ENTRY_PATHS = (".agents/skills/", "AGENTS.md")
+
+
+def _entry_neg_re():
+    """禁令句正则的唯一口径：直接用 entry_check.NEG_RE（别在钩子里另抄一份）。"""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import entry_check
+    return entry_check.NEG_RE
+
+
+def _added_lines(repo: str, path: str) -> list:
+    """单个 staged 文件的 `+` 行（带新文件行号）。-U0 只给变化行，够判「本次引入」。"""
+    r = subprocess.run(["git", "-C", repo, "diff", "--cached", "-U0", "--no-color", "--", path],
+                       capture_output=True, text=True)
+    out, lineno = [], None
+    for ln in (r.stdout or "").splitlines():
+        if ln.startswith("@@"):
+            try:
+                lineno = int(ln.split("+", 1)[1].split(",")[0].split(" ")[0])
+            except (IndexError, ValueError):
+                lineno = None
+            continue
+        if ln.startswith("+++") or not ln.startswith("+"):
+            continue
+        out.append((lineno, ln[1:]))
+        if lineno is not None:
+            lineno += 1
+    return out
+
+
+def skills_entry_gate(repo: str, cached: list) -> tuple[bool, str]:
+    """staged 的 skill / AGENTS 新增行是否引入禁令句（E10/E12 的「只判本次」版，D7-7a）。
+
+    为什么不跑全量 `entry_check`（8.4s）：E12 是**全仓累计数**，今天存量 63 句，
+    接成全量闸等于「任何人改任何 skill 都被拦，直到别人把存量清零」——那不是闸，
+    是逼所有人 SKIP_PRECOMMIT。判据改成「本次 staged 新增行里的禁令句」：
+    存量不拦（那是既有债，由 19:30 报文记账）、新增必拦（这是本次能改的）。
+    正则只认 `entry_check.NEG_RE` 一处口径，别在钩子里另抄。
+    """
+    if os.environ.get("PRECOMMIT_GATE", "fast") == "off":
+        return False, ""
+    hits = []
+    neg = None
+    for p in cached:
+        if not (p.startswith(SKILL_ENTRY_PATHS[0]) or p == SKILL_ENTRY_PATHS[1]):
+            continue
+        if not p.endswith((".md", ".markdown")):
+            continue
+        if neg is None:
+            neg = _entry_neg_re()
+        for lineno, text in _added_lines(repo, p):
+            if neg.search(text):
+                hits.append(f"{p}:{lineno if lineno else '?'}  {text.strip()[:110]}")
+    if not hits:
+        return False, ""
+    return True, ("本次 staged 在 skill/AGENTS 里新增了 %d 句禁令（E10/E12 判据，存量不在本闸拦）：\n"
+                  % len(hits)) + "\n".join("  + " + h for h in hits[:8])
+
+
 def docs_block_stale(repo: str, cached: list) -> tuple[bool, str]:
     """生成块（016 工具索引 / INDEX 全量表）提交前是否过期。
 
@@ -111,7 +170,16 @@ def _note_once(repo: str, text: str) -> None:
 
 
 def main(repo: str = ".") -> int:
-    stale, msg = docs_block_stale(repo, staged_paths(repo))
+    cached = staged_paths(repo)
+    blocked, msg = skills_entry_gate(repo, cached)
+    if blocked:
+        print("[precommit] skill / AGENTS 本次新增了禁令句（E10/E12，存量不拦）：")
+        print(msg.strip()[-900:])
+        print("修：改成「应/须」正述；急用 SKIP_PRECOMMIT=1（会记 precommit_skips.log）。整体关：PRECOMMIT_GATE=off。")
+        if os.environ.get("SKIP_PRECOMMIT") != "1":
+            return 1
+        _log_skip(repo, "entry_drift", cached)
+    stale, msg = docs_block_stale(repo, cached)
     if stale:
         print("[precommit] 生成块过期（工具/索引变了但没刷表）：")
         print(msg.strip()[-600:])
