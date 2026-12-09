@@ -32,6 +32,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import slots           # 槽位名单一事实源
+import paths
 import status_scan  # run.py status 的实现体（同目录，纯 stdlib 不开 Blender）
 import code_index  # 符号/引用反查的实现体（R44-F2/F3，纯 AST 只读）
 import gate_cache  # 判词缓存（工作树指纹 → 复用上次输出）
@@ -39,6 +40,8 @@ import blender_path  # Blender 可执行文件发现的唯一实现
 from layout_scan import _is_model_dir, cmd_layout  # 存放规范闸门实现体（R43-F2；_is_model_dir 供旧测试）
 from rigcheck_util import pad as _pad, ensure_utf8_stdio, write_json  # 纯 Python 侧唯一实现（status_scan 共用）
 from rigcheck_util import asset_dir_candidates, repo_rel, default_asset_root  # 账本搬家：资产目录枚举域跨三仓根（2026-12-03）
+from rigcheck_util import sha256_of  # 分块 sha：大 .blend/.glb 不整块进内存（R43 口径）
+from rigcheck_util import is_reports_under  # 证据落点闸：只认 _rigcheck/reports/bindgate/
 from rigcheck_util import BUDGET_TIERS, BONES_MIN, _ratio_band, rule_rev  # 预算分档/档位口径（R15-F4：下沉到 util，断开 rigfit→run 反向依赖）
 from rigcheck_util import RATIO_BAND_SMOOTH, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT
 from rigcheck_tools import TOOLS, DELIVER_CHAIN  # 编排脚本名集中台账（R15-F1/F8）+ deliver 三向映射（R15-F2/F9）
@@ -166,7 +169,30 @@ def _status_body(a, json_out=_UNSET, write=True) -> int:
         print(f"× --binding-root 不是目录：{bind_root}")
         return 2
     doc = status_scan.scan_tree(root, invar=invar, bind_root=bind_root)
+    # 缝判据豁免登记（2026-12-08）：重采样贴图的跨岛不连续是构造性质，判据对它们必然恒红。
+    # 单列成 unjudgeable：不记红、也不记合格——免得红条被学会忽略。登记册见 texture_sources.py。
+    try:
+        import texture_sources as _ts
+        doc["unjudgeable"] = _ts.collect()["unjudgeable"]
+    except Exception as e:                       # 登记册坏了不该拖垮 status
+        doc["unjudgeable"] = []
+        print(f"  ⚠ texture_sources 不可用：{type(e).__name__}: {e}")
     print(status_scan.render(doc))
+    if json_out is None:      # 只给人体检路径打；导出 JSON 时保持机器可解析
+        # 2026-12-09：本机 Blender 在 ~/opt 但不在 PATH，`which blender` 为空 → 连续五轮
+        # 文档写「本机无 Blender」，实际渲染链一直可用。这一行给每次体检一个可核对的答案。
+        try:
+            import blender_path as _bp
+            _exe = _bp.try_find()
+        except Exception as e:
+            _exe = None
+            print(f"  ⚠ blender_path 不可用：{type(e).__name__}: {e}")
+        print(f"BLENDER {_exe}" if _exe else
+              "BLENDER NOT_FOUND（PATH 与 ~/opt 都没有：设 RIGCHECK_BLENDER 或解压到 ~/opt）")
+    if doc.get("unjudgeable"):
+        print(f"\n  ⚠ 不可判 {len(doc['unjudgeable'])} 件（贴图重采样 → 缝闸豁免，不记红也不记合格）：")
+        for r in doc["unjudgeable"]:
+            print(f"     {r['glb'].split('/')[-1]:<44} {r['source']}")
     if not write:
         print("\njson → （未写盘：doctor 只读体检；要刷新加 --write）")
         return 1 if doc["red"] else 0
@@ -206,6 +232,82 @@ def _die(msg: str):
     """
     print(f"× {msg}")
     raise SystemExit(2)
+
+_FONT_CANDIDATES = ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+                    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
+
+
+def _ui_font(px):
+    from PIL import ImageFont
+    for fp in _FONT_CANDIDATES:
+        if os.path.exists(fp):
+            try:
+                return ImageFont.truetype(fp, px)
+            except OSError:
+                continue
+    return ImageFont.load_default()
+
+
+def annotate_cells(png, cells, note=None, pos="bottom"):
+    """在图片底边画一条半透明 caption 条；不改画布尺寸、不改主体像素。
+
+    cells: [(text, x0_frac, x1_frac)] —— 分格标题；note: 右下角一行补充读数。
+    Blender 解释器没有 PIL，所以这一步只能在 run.py（系统 python）里做；
+    写完后同步 manifest 的 sha/pix/bytes，否则 shot_audit 会判「图被改过但清单没更新」。
+    """
+    png = Path(png)
+    if not png.is_file():
+        return False
+    try:
+        from PIL import Image, ImageDraw
+    except ModuleNotFoundError:
+        return False
+    im = Image.open(png).convert("RGB")
+    w, h = im.size
+    d = ImageDraw.Draw(im)
+    f = _ui_font(max(16, min(30, int(h * 0.022))))
+    # 不铺黑条：铺条会压住脚/裙摆。分格标题画在每格左下的空白背景上，颜色按底色反推。
+    bg = im.getpixel((3, h - 4))
+    dark_bg = sum(bg[:3]) < 300
+    fg = (235, 238, 242) if dark_bg else (38, 42, 48)
+    y = max(8, int(h * 0.012)) if pos == "top" else h - max(30, int(h * 0.034))
+    stroke = (0, 0, 0) if not dark_bg else (245, 245, 245)
+    for text, x0, x1 in cells:
+        tx = int(w * x0) + 10
+        if pos == "top":
+            tw = d.textlength(text, font=f)
+            d.rectangle([tx - 4, max(2, y - 6), tx + tw + 4, y + int(f.size * 1.3)],
+                        fill=(0, 0, 0))
+            d.text((tx, y), text, fill=(240, 242, 245), font=f)
+        else:
+            d.text((tx, y), text, fill=fg, font=f, stroke_width=2, stroke_fill=stroke)
+    if note:
+        tw = d.textlength(note, font=f)
+        if pos == "top":
+            # 顶栏常压住头发/衣领：只给文字本身垫一块半透明底，不全宽铺条
+            d.rectangle([w - tw - 18, max(2, y - 6), w - 4, y + int(f.size * 1.3)],
+                        fill=(0, 0, 0))
+            d.text((w - tw - 10, y), note, fill=(240, 242, 245), font=f, stroke_width=0)
+        else:
+            d.text((w - tw - 10, y), note, fill=fg, font=f,
+                   stroke_width=2, stroke_fill=stroke)
+    im.save(png)
+
+    man = png.parent / "manifest.json"
+    if man.is_file():
+        import shotlib as _S
+        doc = json.loads(man.read_text(encoding="utf-8"))
+        hit = False
+        for e in doc.get("entries", []):
+            if e.get("file") == png.name:
+                e["sha"] = _S.file_sha(str(png), 16)
+                e["pix"] = _S.pixel_sha(str(png))
+                e["bytes"] = png.stat().st_size
+                hit = True
+        if hit:
+            man.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+    return True
+
 
 def find_blender() -> str:
     """兼容旧调用名；实现已收进 blender_path.py（RIGCHECK_BLENDER / BLENDER_EXE 都认）。"""
@@ -411,14 +513,157 @@ def cmd_morph(a) -> int:
     return 1 if nf else 0
 
 
+def _unpack_meshopt(path: Path) -> Path:
+    """把 meshopt 压缩的 glb 归一化成 `<stem>_plain.glb`（调 glb_unpack.py）。"""
+    import subprocess
+    import blender_path
+    dst = path.with_name(path.stem + "_plain.glb")
+    if dst.exists() and dst.stat().st_mtime >= path.stat().st_mtime:
+        return dst
+    exe = blender_path.try_find()
+    if not exe:
+        raise RuntimeError("找不到 Blender，无法解 meshopt；请设 RIGCHECK_BLENDER")
+    script = Path(__file__).resolve().parent / "glb_unpack.py"
+    r = subprocess.run([str(exe), "-b", "--python", str(script), "--",
+                        "--in", str(path), "--out", str(dst)],
+                       capture_output=True, text=True)
+    if r.returncode != 0 or not dst.exists():
+        raise RuntimeError(f"glb_unpack 失败：{(r.stdout + r.stderr)[-400:]}")
+    print(f"UNPACK {path.name} → {dst.name}（meshopt 已解码，后续探针读这个）")
+    return dst
+
+
+def cmd_unpack(a) -> int:
+    """meshopt/draco 压缩 glb → 纯字节可读 glb（下游渲染器兼容 + 探针可读）。"""
+    path = Path(a.path)
+    if not path.is_file() or path.suffix.lower() != ".glb":
+        print(f"用法错误：unpack 只接受存在的单个 .glb，收到 {path}", file=sys.stderr)
+        return 2
+    import glbchunk
+    js, _ = None, None
+    try:
+        js, _ = glbchunk.load(path)
+    except glbchunk.MeshoptCompressed:
+        pass
+    if js is not None:
+        print(f"NOOP {path.name} 本来就是无压缩 glb（{path.stat().st_size} B）")
+        return 0
+    dst = Path(a.out) if a.out else path.with_name(path.stem + "_plain.glb")
+    try:
+        import subprocess
+        import blender_path
+        exe = blender_path.try_find()
+        if not exe:
+            print("× 找不到 Blender（设 RIGCHECK_BLENDER 后再试）", file=sys.stderr)
+            return 2
+        script = Path(__file__).resolve().parent / "glb_unpack.py"
+        r = subprocess.run([str(exe), "-b", "--python", str(script), "--",
+                            "--in", str(path), "--out", str(dst)],
+                           capture_output=True, text=True)
+        if r.returncode != 0 or not dst.exists():
+            print(f"× glb_unpack 失败：{(r.stdout + r.stderr)[-400:]}", file=sys.stderr)
+            return 1
+    except Exception as e:  # noqa: BLE001
+        print(f"× {e}", file=sys.stderr)
+        return 2
+    print(f"UNPACK OK {dst} ({dst.stat().st_size} B)")
+    return 0
+
+
+def cmd_bindchain(a) -> int:
+    """无骨架绑定链：一次跑完 重绑权重 → 裙骨 → torso 空间平滑 → 双闸。
+
+    为什么要有（ADR-009 §十二）：这条链的每一步都有「顺序不能反」的理由——
+    `weight_rebind --rebuild` 必须在拆件+间隙之后（它按件白名单重算距离权重）；
+    裙骨必须在权重重绑之后（否则会被 rebuild 覆盖掉）；`weight_spatial` 必须在裙骨之后
+    （裙骨会新加大腿/裙链权重，先平滑会把它们抹平）；双闸放最后，任何一步改了权重都重判。
+    手工三步容易漏掉第三步（card1 实测漏掉时 G6t 5.65× 判 FAIL）。
+    """
+    src = Path(getattr(a, "src", "."))
+    if not src.is_file() or src.suffix.lower() != ".blend":
+        print(f"用法错误：bindchain 只接受存在的单个 .blend，收到 {src}", file=sys.stderr)
+        return 2
+    dst = Path(a.out) if getattr(a, "out", None) else src.with_name(src.stem + "_chain.blend")
+    w1 = dst.with_name(dst.stem + "_w.blend")
+    w2 = dst.with_name(dst.stem + "_skirt.blend")
+    import subprocess
+    import blender_path
+    exe = blender_path.try_find()
+    if not exe:
+        print("× 找不到 Blender（设 RIGCHECK_BLENDER 后再试）", file=sys.stderr)
+        return 2
+
+    def step(script, src_blend, out_blend, args, tag):
+        r = subprocess.run([str(exe), "-b", str(src_blend), "--python",
+                            str(Path(__file__).resolve().parent / script), "--", *args],
+                           capture_output=True, text=True)
+        if r.returncode != 0 or not Path(out_blend).exists():
+            print(f"× {tag} 失败：{(r.stdout + r.stderr)[-500:]}", file=sys.stderr)
+            return False
+        print(f"CHAIN {tag} OK → {Path(out_blend).name}")
+        return True
+
+    wr_args = ["--rebuild", "--k", "4", "--power", "4", "--out", str(w1)]
+    sm = int(getattr(a, "smooth", 0) or 0)
+    if sm:
+        wr_args += ["--smooth", str(sm)]   # 件内 Laplacian：抹 top-k 截断翻面（ADR §二十.12）
+    fb = str(getattr(a, "fold_bbones", "") or "")
+    if fb:
+        wr_args += ["--fold-bbones", fb]   # 件级/资产级折段声明（ADR §二十.13/§二十.14）
+    # 默认链（R8 切换）：角色驱动 + 清单覆盖层自动生效。
+    # --no-roles 关角色，--no-manifest 关清单；两者都给 = 回到旧件名表。
+    if not getattr(a, "no_roles", False):
+        wr_args.insert(1, "--roles")      # 角色驱动白名单（ADR §十八）
+    man = str(getattr(a, "manifest", "") or "")
+    if not man and not getattr(a, "no_manifest", False):
+        cand = sorted(Path(w1).parent.glob("breadth_*.json"))
+        man = str(Path(w1).parent) if cand else ""
+    if man:
+        wr_args += ["--manifest", man]   # 件级宽窄清单（覆盖层，缺省回退窄基底）
+    if not step("weight_rebind.py", src, w1, wr_args, "weights"):
+        return 1
+    if not step("skirt_rig.py", w1, w2,
+                ["--out", str(w2), "--lock", "0.12", "--follow", str(a.follow),
+                 "--spatial", "0.035", "--smooth", "2"], "skirt"):
+        return 1
+    torso = ("DEF-spine.001,DEF-spine.002,DEF-spine.003,DEF-spine.004,"
+             "DEF-spine.005,DEF-breast.L,DEF-pelvis.L")
+    if not step("weight_spatial.py", w2, dst,
+                ["--part", "cloth_top", "--bones", torso,
+                 "--radius", str(a.torso_radius), "--iters", str(a.torso_iters), "--out", str(dst)], "torso"):
+        return 1
+    print(f"CHAIN OK {dst}")
+    if str(a.gate) not in ("0", "false", "no"):
+        import sys as _sys
+        gate_args = [_sys.executable, str(Path(__file__).resolve().parent / "run.py"),
+                     "bindgate", "--blend", str(dst)]
+        if getattr(a, "union", None) is not None:
+            gate_args += ["--union", str(a.union)]
+        sm = str(getattr(a, "section_matrix", "auto") or "auto")
+        if sm == "0":
+            gate_args += ["--section-matrix", "0"]
+        else:
+            # 交付自检要有证据文件：判词/切面/矩阵都落在 <dst>.gate.json 旁边
+            gate_args += ["--json", str(dst.with_name(dst.stem + ".gate.json"))]
+        return subprocess.run(gate_args).returncode
+    return 0
+
+
 def cmd_eyeprobe(a) -> int:
     """眼部 UV 岛准入探针：眼睛是独立件/独立岛，还是画在脸贴图上的像素（docs/778）。"""
     import eye_island_probe as eip
+    import glbchunk
+    from glbchunk import MeshoptCompressed as glbchunk_meshopt
     path = Path(a.path)
     if not path.is_file() or path.suffix.lower() != ".glb":
         print(f"用法错误：eyeprobe 只接受存在的单个 .glb，收到 {path}", file=sys.stderr)
         return 2
-    r = eip.probe(path)
+    try:
+        r = eip.probe(path)
+    except glbchunk_meshopt as e:
+        print(f"! {e}")
+        path = _unpack_meshopt(path)
+        r = eip.probe(path)
     if a.out:
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)
         Path(a.out).write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -436,6 +681,38 @@ def cmd_eyeprobe(a) -> int:
     print(f"  判读 {r['verdict']}")
     if a.strict and r["verdict"] == "EYE_PAINTED_NO_ISLAND":
         return 2
+    return 0
+
+
+def cmd_spring(a) -> int:
+    """VRM SpringBone 探针（docs/1114）：纯 Python 解析 humanoid/链节/collider；--run 调 node 无头测垂落/超调/收敛。"""
+    import spring_probe as sp
+    path = Path(a.path)
+    if not path.is_file() or path.suffix.lower() not in (".glb", ".vrm"):
+        print(f"用法错误：spring 只接受存在的单个 .glb/.vrm，收到 {path}", file=sys.stderr)
+        return 2
+    try:
+        report = sp.build_report(
+            path, run=a.run, tip=a.tip, drive_bone=a.drive_bone,
+            static_frames=a.static_frames, step_frames=a.step_frames,
+            step_deg=a.step_deg, dt=a.dt,
+            node_modules=a.node_modules or None, verbose=a.verbose,
+        )
+    except sp.SpringProbeError as e:
+        print(f"× {e}", file=sys.stderr)
+        return 1 if a.run else 2
+    out = a.json or a.out
+    if out:
+        Path(out).parent.mkdir(parents=True, exist_ok=True)
+        Path(out).write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"== SpringBone 探针 {path.name} (rev {sp.REV}) ==")
+    sp._print_parse(report)
+    if a.run:
+        sp._print_runtime(report)
+        if out:
+            print(f"  读数 → {out}")
+    elif out:
+        print(f"  解析读数 → {out}")
     return 0
 
 
@@ -590,6 +867,60 @@ def cmd_deliver(a) -> int:
     gate_rep, deform_rep, anim_rep = _rep["gate"], _rep["deform"], _rep["anim"]
     bind_rep = _rep_dir / f"{asset}{_tag}_bind.json"  # check_bind 的报告（裁决字符串型，非文件，单列）
     split_rep = _rep_dir / f"{asset}{_tag}_split.json"
+
+    # `--s3gate auto`：deliver 自己跑 s3gate，不再要求先手工跑一遍再把 JSON 传进来。
+    # 只冻结读数（边界/非流形/同线分位/top-3 位置），**不改交付裁决**：s3gate 崩了也照常交付，
+    # 因为闸自己崩掉比漏报更难发现（s3gate rev=2 的 GLB 漏映射就是这么埋了一整天）。
+    if getattr(a, "s3gate", "") == "auto":
+        s3_json = _rep_dir / f"{asset}{_tag}_s3gate.json"
+        err_log = _rep_dir / f"{asset}{_tag}_s3gate_error.log"
+        print(f"  s3gate auto → {s3_json.name}（只记录，不拦交付）")
+        try:
+            import s3gate as _s3
+            _s3.main([str(glb), "--json", str(s3_json)])
+            if err_log.exists():
+                err_log.unlink()          # 上一轮崩溃日志已过时，别让旧坑冒充新坑
+            a.s3gate = str(s3_json)
+        except Exception as e:  # 读数异常不该把交付整条链带走
+            # 但必须留痕：吞掉 traceback = 同类 bug 再埋几个月（rev=2 的 GLB KeyError 就是这么埋的）。
+            import traceback
+            err_log.write_text(
+                f"# s3gate auto 失败\n# glb: {glb}\n# asset: {asset}{_tag}\n"
+                f"# {type(e).__name__}: {e}\n\n" + traceback.format_exc(), encoding="utf-8")
+            print(f"  s3gate auto 失败（{type(e).__name__}: {e}）→ {err_log.name}；"
+                  "本次不冻结 checks.s3gate")
+            a.s3gate = ""
+    elif getattr(a, "s3gate", ""):
+        err_log = _rep_dir / f"{asset}{_tag}_s3gate_error.log"
+        if err_log.exists():
+            err_log.unlink()
+
+    # `--defects`：判词来自「印得出/看得见」两轴（defect_inv），不是内部百分位。
+    # auto 只记账不拦；strict 用 render 硬线（同件 ≥2mm 自交 0、翻转 0）拦交付。
+    if getattr(a, "defects", ""):
+        d_json = _rep_dir / f"{asset}{_tag}_defects.json"
+        err_log = _rep_dir / f"{asset}{_tag}_defects_error.log"
+        print(f"  defects {a.defects} → {d_json.name}")
+        try:
+            import defect_inv as _di
+            _r = _di.measure(str(glb))
+            d_json.write_text(json.dumps(_r, ensure_ascii=False, indent=1), encoding="utf-8")
+            if err_log.exists():
+                err_log.unlink()
+            si = _r.get("selfint", {}) or {}
+            print(f"  defects: render={_r['verdict']['render']} print={_r['verdict']['print']}"
+                  f"｜同件≥2mm 自交 {si.get('same_dep_ge_2mm')} 对、翻转 {_r['topology']['flip_edges']} 条、"
+                  f"水密={_r['topology']['watertight']}")
+            if a.defects == "strict" and _r["verdict"]["render"] != "PASS":
+                _die(f"defects strict：render 硬线不过（同件≥2mm 自交 {si.get('same_dep_ge_2mm')}、"
+                     f"翻转 {_r['topology']['flip_edges']}）→ 见 {d_json.name}")
+        except SystemExit:
+            raise
+        except Exception as e:               # 读数异常不带走整条链，但必须留痕
+            import traceback
+            err_log.write_text(f"# defects 失败\n# glb: {glb}\n# asset: {asset}{_tag}\n"
+                               f"# {type(e).__name__}: {e}\n\n" + traceback.format_exc(), encoding="utf-8")
+            print(f"  defects 失败（{type(e).__name__}: {e}）→ {err_log.name}")
 
     _flag = {c["role"]: c["manifest_flag"] for c in DELIVER_CHAIN}
 
@@ -758,6 +1089,10 @@ def cmd_deliver(a) -> int:
     margs += _manifest_opts()
     p = run_py("manifest", margs, verbose=a.verbose)
     print("  " + (p.stdout.strip().splitlines()[-1] if p.stdout.strip() else p.stderr.strip()[-300:]))
+    # 「没跑」必须在交付日志里可见：否则下一轮盘点会看到「checks.s3gate 全缺」，
+    # 又分不清是没开、崩了、还是压根没跑（rev=1 的归因错误就是这么来的）。
+    if not getattr(a, "s3gate", ""):
+        print("  s3gate: not run（checks.s3gate 本次为空；要留读数用 --s3gate auto）")
     if p.returncode >= 2:
         print("  注意： manifest 崩溃——asset.json 未固化完整，退出码 2")
         return 2
@@ -1224,24 +1559,277 @@ def cmd_refs(a) -> int:
     return code_index.main(argv)
 
 
+def _cel_artifacts(outdir: Path, stem: str, size: int):
+    """cel 迭代图的产物硬检查：文件在、非空、尺寸对（不判观感/配色）。
+
+    迭代图跳过 view_selfcheck（C6 跨视图配色会被 rim/硬色阶打成缺陷），但不能连
+    「渲出来了没有」都不查——半张黑图被当成 cel 效果是最容易发生的假绿。
+    """
+    import glb_uv_peek
+    bad = []
+    for tag in ("front", "right", "back"):
+        f = outdir / f"{stem}_{tag}.png"
+        if not f.exists() or f.stat().st_size <= 0:
+            bad.append(f"{tag} 缺失/空")
+            continue
+        w, h = glb_uv_peek.image_size(_read_bytes(f))
+        if (w, h) != (size, size):
+            bad.append(f"{tag} 尺寸 {w}x{h} ≠ {size}")
+    return bad
+
+
+def _read_bytes(p: Path) -> bytes:
+    with open(p, "rb") as f:
+        return f.read()
+
+
+def _cel_manifest(outdir: Path, stem: str) -> list:
+    """清单必须是迭代清单：顶层与每条都 acceptance=false（字段随文件走，不靠目录名）。"""
+    mp = outdir / "manifest.json"
+    if not mp.exists():
+        return ["manifest.json 缺失"]
+    try:
+        doc = json.loads(mp.read_text(encoding="utf-8"))
+    except Exception as e:
+        return [f"manifest 解析失败：{e}"]
+    bad = []
+    if doc.get("acceptance") is not False:
+        bad.append("顶层 acceptance 不是 false")
+    entries = doc.get("entries") or []
+    if not entries:
+        bad.append("entries 为空")
+    for e in entries:
+        if e.get("acceptance") is not False:
+            bad.append("%s acceptance 不是 false" % e.get("file"))
+        if (e.get("extra") or {}).get("mode") != "cel":
+            bad.append("%s mode 不是 cel" % e.get("file"))
+    return bad
+
+
 def cmd_shots(a) -> int:
-    """标准验收三视图：观感裁定/目检/交付验收的统一输入。"""
+    """标准验收四视图：观感裁定/目检/交付验收的统一输入。--cel 是迭代档，不判验收。"""
     srcs = [x for x in (a.glb, a.obj, a.blend) if x]
     if len(srcs) != 1:
         _die("source 三选一：--glb / --obj / --blend")
     p = Path(srcs[0])
     if not p.exists():
         _die(f"找不到 {p}")
-    outdir = Path(a.outdir) if a.outdir else REPORTS / f"shots_{p.stem}"
+    mode = "cel" if getattr(a, "cel", False) else ("fast" if getattr(a, "fast", False) else "eevee")
+    if mode == "cel" and getattr(a, "fast", False):
+        _die("模式冲突：--fast（灰模）与 --cel（cel 预览）二选一")
+    outdir = Path(a.outdir) if a.outdir else paths.asset_root(
+        f"shots_cel_{p.stem}" if mode == "cel" else p.stem)
+    import shot as _S0
+    outdir = Path(_S0.resolve_outdir(outdir)) if a.outdir else outdir   # 与引擎同口径（仓库根）
     outdir.mkdir(parents=True, exist_ok=True)
     flag = "--glb" if a.glb else ("--obj" if a.obj else "--blend")
     argv = [flag, str(p), "--outdir", str(outdir), "--size", str(a.size)]
-    if getattr(a, "fast", False):
+    if mode == "cel":
+        argv.append("--cel")
+    elif mode == "fast":
         argv.append("--fast")
-    r = run_blender(_script("shot_turnaround"), argv, keep=None)
+    if getattr(a, "cel_hair", False):
+        argv.append("--cel-hair")
+    if getattr(a, "front_axis", ""):
+        argv.append(f"--front-axis={a.front_axis}")
+    if getattr(a, "pose_mode", "as-saved") != "as-saved":
+        argv.extend(["--pose-mode", a.pose_mode])
+    import shot as _S
+    _one = None if mode == "cel" else _S.primary_spec(str(p))
+    spec_rows = [_one] if _one else []
+    if spec_rows and getattr(a, "pose_mode", "as-saved") != "as-saved":
+        _die("--pose-mode rest 目前只支持 legacy shot_turnaround；该资产有 spec，拒绝静默忽略")
+    if spec_rows and getattr(a, "front_axis", ""):
+        _die("--front-axis 目前只支持 legacy shot_turnaround；该资产有 spec，拒绝静默忽略")
+    if spec_rows:
+        # 切换：有 spec 就走 spec 引擎（命令与 `shot.py render` 同源，见 shot.spec_argv）
+        print("SPEC_ROUTE %s specs=%s → spec 引擎"
+              % (p.name, [s.get("name") for s in spec_rows]))
+        rc, argv_used = _S.render_specs(spec_rows, str(outdir), a.size)
+        r = type("R", (), {"returncode": rc})()
+        _by = _S.render_token(argv_used)
+        print("SPEC_NO_GRID 当前 spec 路径不产出 grid（由 sheet.py spec 模式提供），"
+              "勿因此退回 legacy")
+    else:
+        r = run_blender(_script("shot_turnaround"), argv, keep=["POSE_MODE", "[WARN]", "ENV_HASH", "FRONT_OVERRIDE", "FRONT_AXIS_BAD"])
+        _by = _S.render_token([str(_script("shot_turnaround"))] + argv)   # 由实际命令反推
+    try:                                    # 退役读数：这次活是谁执行、有没有 spec 接管
+        _hit = _S.record_hit(p, mode=mode, outdir=str(outdir), tag="cmd_shots",
+                                 grid=False,  # legacy _grid 已退役；contact 是独立证据
+                                 sidecar=(outdir / "pose_sidecar.json").exists(),
+                                 rendered_by=_by)
+        print(("SPEC_HIT " if _hit["spec_hit"] else "SPEC_BARE ")
+              + f"{p.name} specs={_hit['specs']} rendered_by={_hit['rendered_by']} "
+              + f"views={_hit['views_emitted']}/{_hit['views_expect']} "
+              + ("covered" if _hit["covered"] else "不计 covered"))
+    except Exception as _e:                 # 记不上不能挡渲染
+        print(f"SPEC_HIT_SKIP {_e}")
     for f in sorted(outdir.glob("*.png")):
         print("  " + str(f))
-    return r.returncode
+
+    # 白模读数：图已落盘，顺手算剪影层读数并落 <stem>_clay.json（只记不改交付裁决）。
+    # 钩子挂在这里而不是 deliver：deliver 只有 GLB，没有帧；帧是这条命令产出的。
+    try:
+        import clayqa as _C
+        _cr = _C.measure_dir(str(outdir))
+        _cr["columns"] = _C.COLUMNS
+        _cj = outdir / f"{p.stem}_clay.json"
+        _cj.write_text(json.dumps(_cr, ensure_ascii=False, indent=1), encoding="utf-8")
+        _f = ((_cr.get("views") or {}).get("front") or {})
+        _s = _f.get("silhouette") or {}
+        _fr = _f.get("framing") or {}
+        print(f"CLAY 画高 {_fr.get('fill_height_pct')}%｜透光洞 {_s.get('holes')}（{_s.get('hole_area_pct')}%）"
+              f"｜连通块 {_s.get('components')}｜灰度 {(_f.get('gray') or {}).get('mean')} → {_cj.name}")
+    except Exception as _e:      # 读数不该挡渲染，但必须可见（同 s3gate auto 的教训）
+        print(f"CLAY_SKIP {type(_e).__name__}: {_e}")
+
+    if mode == "cel":
+        bad = _cel_artifacts(outdir, p.stem, a.size) + _cel_manifest(outdir, p.stem)
+        if bad:
+            print("CEL_BAD " + "；".join(bad))
+            return 2
+        print("MANIFEST acceptance=false（顶层 + 全部条目；字段随文件走，不靠目录名）")
+        print("ITER_ONLY  --cel 迭代预览：不作验收口径，不跑 view_selfcheck（docs/1108 T6）")
+
+    # N 视图自洽闸（docs/1126）：渲完立即判。--cel 整体跳过（rim/硬色阶会打 C6 配色），
+    # 不做「部分降级」——降级阈值混进来，迭代图就会开始被当验收图读。
+    gate_rc = 0
+    if r.returncode == 0 and mode != "cel":
+        import view_selfcheck as VS
+        baseline_edges = None
+        bs = getattr(a, "baseline_store", None)
+        side_path = outdir / "pose_sidecar.json"
+        if not side_path.exists():
+            print("SIDECAR_MISS 缺 pose_sidecar.json（渲染脚本未落姿势/相机指纹）")
+            if bs:
+                _die("--baseline-store 需要 pose_sidecar.json；拒绝猜 env_hash")
+        else:
+            side = json.loads(side_path.read_text(encoding="utf-8"))
+            if not side.get("pose_hash"):
+                _noarm = side.get("pose_state") == "no_armature"
+                print(("SIDECAR_NOARM 该件无骨架，pose 不适用（env 用 no_armature 占位）"
+                       if _noarm else
+                       "SIDECAR_BAD pose_hash 空：%s" % side.get("pose_error")))
+                if bs and not _noarm:
+                    _die("pose_hash 为空，拒绝登记/比对基线")
+            import baseline_store as _B
+            env = _B.env_from_sidecar(side)
+            ver = _B.major_blender(side.get("blender_version") or "")
+            if getattr(a, "env_hash", None) and a.env_hash != env:
+                _die(f"--env-hash 与 sidecar 推导不一致：手传 {a.env_hash} / 推导 {env}")
+            a.env_hash = env
+            view_sig = _B.view_signature_from_sidecar(side)
+            a.view_signature = view_sig
+            print(f"ENV_HASH {env} pose={side['pose_hash']} view_sig={view_sig or '-'} res={side['resolution']} "
+                  f"engine={side.get('engine')} blender={ver}")
+        if bs:
+            asset = getattr(a, "asset_id", None) or outdir.name
+            doc = _B.load_store(bs)
+            baseline_edges = {v: _B.get_entry(doc, asset, v, a.env_hash,
+                                              getattr(a, "view_signature", None))
+                              for v in VS.auto_views(outdir)}
+            baseline_edges = {k: v for k, v in baseline_edges.items() if v}
+            if not baseline_edges:
+                print(f"BASELINE_MISS asset={asset} env={a.env_hash}（不猜其他 env）")
+        gate_rc, rep = VS.run_dir(outdir, baseline_edges=baseline_edges)
+        soft = any(c["level"] == "warn" for c in rep["checks"])
+        rep["overall"] = "fail" if rep["n_fail"] else ("warn" if soft else "pass")
+        rep["gate"] = "hard" if rep["n_fail"] else ("soft" if soft else "pass")
+        from datetime import datetime
+        rep["generated"] = datetime.now().isoformat(timespec="seconds")
+        rep["tool_rev"] = "view_selfcheck"
+        # contact 的几何卡只读这份 selfcheck；先落盘，避免 contact_index 再抄一份 views。
+        (outdir / "selfcheck.json").write_text(
+            json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+        # 视觉证据页：2×2 contact sheet；C6 fail/warn 再加色板
+        try:
+            import vrt_report as _VR
+            sheet_dir = outdir
+            rep["contact_sheet_path"] = str(_VR.make_contact_sheet(
+                outdir, sheet_dir, rep["checks"], outdir.name,
+                view_stats=rep.get("views"), geometry_ref=outdir / "selfcheck.json"))
+            c6 = next((c for c in rep["checks"] if c.get("id") == "C6"), None)
+            if c6 and c6.get("level") in ("fail", "warn"):
+                rep["color_report_path"] = str(_VR.make_palette_panel(outdir, sheet_dir, rep["checks"]))
+        except Exception as e:
+            print(f"CONTACT_ERROR {e}")
+        # VRT 归档：有基线就把四宫格落到 reports/vrt/<asset>/<env_hash>/，并写回 selfcheck
+        try:
+            c2 = next((c for c in rep["checks"] if c.get("id") == "C2"), None)
+            detail = ((c2 or {}).get("values") or {}).get("edge_detail") or {}
+            if detail and baseline_edges and getattr(a, "env_hash", None):
+                import vrt_report as _VR
+                vrt_dir = outdir / "vrt" / a.env_hash
+                for view, ent in baseline_edges.items():
+                    sd = (ent or {}).get("shots_dir")
+                    if sd and Path(sd).is_dir() and view in detail:
+                        _VR.make_panel(Path(sd), outdir, vrt_dir, view)
+                rep["vrt_report_path"] = str(vrt_dir)
+                print(f"VRT_REPORT {vrt_dir}")
+            c4 = next((c for c in rep["checks"] if c.get("id") == "C4"), None)
+            c4_boxes = ((c4 or {}).get("values") or {}).get("boxes") or {}
+            if c4 and c4.get("level") in ("fail", "warn") and c4_boxes:
+                import vrt_report as _VR
+                vrt_dir = outdir / "vrt" / "no_baseline"
+                for view, bs in c4_boxes.items():
+                    _VR.make_evidence_panel(outdir, vrt_dir, view, bs,
+                                            c4.get("summary") or c4.get("msg", ""))
+                rep["vrt_report_path"] = str(vrt_dir)
+                print(f"VRT_REPORT {vrt_dir}")
+        except Exception as e:
+            print(f"VRT_ERROR {e}")
+        print(VS.text(rep))
+        (outdir / "selfcheck.json").write_text(
+            json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+        # 对外只认这一份：视图 + 姿势 + 自检 + 证据页，全部聚合
+        try:
+            import shot_manifest as _SM
+            sidecar = {}
+            sp = outdir / "pose_sidecar.json"
+            if sp.exists():
+                sidecar = json.loads(sp.read_text(encoding="utf-8"))
+            if getattr(a, "view_signature", None):
+                sidecar["view_signature"] = a.view_signature
+            sm_stem = (_one.get("name") if _one else p.stem)
+            sm_views = None
+            if _one:
+                sm_views = {v: str(outdir / f"{_one['name']}_{v}.png")
+                            for v in (_one.get("views") or [])
+                            if (outdir / f"{_one['name']}_{v}.png").exists()}
+            sm = _SM.build(outdir, sm_stem, a.size, rep, sidecar, views=sm_views,
+                           contact_sheet=rep.get("contact_sheet_path"),
+                           color_report=rep.get("color_report_path"),
+                           vrt=rep.get("vrt_report_path"))
+            _SM.write(outdir / "shot_manifest.json", sm)
+            print("SHOT_MANIFEST → %s" % (outdir / "shot_manifest.json"))
+            # contact 已消费 selfcheck.views；这里做写入时硬断言，audit 只留兜底。
+            ci_path = outdir / "contact_index.json"
+            if ci_path.exists():
+                ci = json.loads(ci_path.read_text(encoding="utf-8"))
+                for v, info in ((ci.get("info") or {}).get("views") or {}).items():
+                    ev = (sm.get("view_evidence") or {}).get(v) or {}
+                    for k in ("bbox", "fg_frac", "ncomp"):
+                        if k in info and ev.get(k) is not None and info[k] != ev[k]:
+                            print(f"CONTACT_EVIDENCE_MISMATCH {v}.{k}: {info[k]!r} != {ev[k]!r}")
+                            gate_rc = 2
+        except Exception as e:
+            print(f"SHOT_MANIFEST_ERROR {e}")
+        print("SELFCHECK → %s" % (outdir / "selfcheck.json"))
+        if gate_rc == 2:
+            return 2
+    prev = getattr(a, "diff_prev", "")
+    if prev and r.returncode == 0:
+        if not Path(prev).is_dir():
+            print("DIFF_SKIP 不是目录：%s" % prev)
+        else:
+            import shot_track
+            res = shot_track.compare_dirs(str(outdir), str(prev),
+                                          heatmap_dir=str(outdir / "diff"))
+            print(shot_track.text(res))
+            jp = outdir / "shotdiff.json"
+            jp.write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+            print("DIFFJSON %s" % jp)
+    return gate_rc if gate_rc == 1 else r.returncode
 
 
 def cmd_glb_export(a) -> int:
@@ -1413,6 +2001,11 @@ def _overlay_run(glb: str, ref: str, outdir: Path, view: str = "front",
             data = json.loads(out_json.read_text(encoding="utf-8"))
         except ValueError:
             data = None
+    if res.returncode == 0 and out_png.is_file() and data:
+        annotate_cells(out_png, [], note="IoU=%.4f · 长宽比=%.4f · 躯干带误差 均%.1f%%/峰%.1f%%" % (
+            data.get("iou", 0.0), data.get("aspect_ratio_model_over_ref", 0.0),
+            data.get("torso_width_err_mean", 0.0) * 100.0,
+            data.get("torso_width_err_max", 0.0) * 100.0), pos="top")
     return res.returncode, data, (res.stdout or "")
 
 
@@ -1632,6 +2225,52 @@ def cmd_objdiff(a) -> int:
         return 0
     print(obj_diff.diff(a.a, a.b))
     return 0
+
+
+def cmd_viewselfcheck(a) -> int:
+    """N 视图自洽闸（跨视角，不渲图）：标定/剖面/镜像/连通块/反重复/色域。"""
+    import view_selfcheck as V
+    argv = (["--shots", a.shots] if a.shots else ["--map", a.map])
+    if getattr(a, "json", None):
+        argv += ["--json", a.json]
+    if getattr(a, "strict", False):
+        argv += ["--strict"]
+    if getattr(a, "bg_tol", 12) != 12:
+        argv += ["--bg-tol", str(a.bg_tol)]
+    if getattr(a, "palette_min", None) is not None:
+        argv += ["--palette-min", str(a.palette_min)]
+    for k in ("baseline_store", "asset_id", "env_hash"):
+        v = getattr(a, k, None)
+        if v:
+            argv += ["--" + k.replace("_", "-"), str(v)]
+    return V.main(argv)
+
+
+def cmd_shotdiff(a) -> int:
+    """两张同帧 PNG 的数值差报告（只报变化，不进闸门；docs/1007 §5.1）。"""
+    import shot_diff
+    for p in (a.a, a.b, getattr(a, "mask", None)):
+        if p and not Path(p).exists():
+            _die(f"找不到 {p}")
+    rep = None
+    try:
+        rep = shot_diff.report(a.a, a.b, a.same_frame_px, a.over, a.mask)
+    except Exception as e:
+        print("INPUT_ERROR %s" % e)
+        return 2
+    print(shot_diff.text(rep))
+    if getattr(a, "heatmap", None):
+        try:
+            h = shot_diff.heatmap(a.a, a.b, a.heatmap, a.over)
+            print("HEATMAP %s hot=%d mild=%d" % (h["heatmap"], h["hot_px"], h["mild_px"]))
+        except Exception as e:
+            print("HEATMAP_ERROR %s" % e)
+    if getattr(a, "json", None):
+        out = Path(a.json)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"json → {out}")
+    return 3 if rep["verdict"] == "INVALID_FRAME" else 0
 
 
 def cmd_docslint(a) -> int:
@@ -2941,6 +3580,49 @@ def _entrycheck_body(a) -> int:
     return 0 if not bad else 1
 
 
+def _auto_refs(model_path, views):
+    """按资产槽位选参考图：三视图输入源（逐视角，生成输入）→ 整件三视图 → 权威源立绘。
+
+    docs 槽位口径：`三视图输入源/` 是逐视角生成输入；`整件三视图/` 是合成拼图、只给人看；
+    `权威源立绘/` 只做配色/配饰核对。能拿到逐视角文件就不该拿拼图或立绘。
+    """
+    from pathlib import Path as _P
+    p = _P(model_path).resolve()
+    parts = p.parts
+    ref_root = None
+    roots = [Path.cwd()] + [q for q in Path.cwd().parents[:5]]
+    for i in range(len(parts) - 1):
+        for root in roots:
+            a = root / "rigcheck-assets" / parts[i] / parts[i + 1]
+            if (a / "参考图").is_dir():
+                ref_root = a / "参考图"
+                break
+        if ref_root:
+            break
+    if ref_root is None:
+        return [], "模型不在资产目录内"
+
+    views_dir = ref_root / "三视图输入源"
+    out = []
+    for v in [x.strip() for x in views.split(",") if x.strip()]:
+        cands = {"front": ["front.png"], "back": ["back.png"],
+                 "side": ["left.png", "right.png"]}.get(v, ["front.png"])
+        hit = next((views_dir / c for c in cands if (views_dir / c).is_file()), None)
+        if hit:
+            out.append((v, str(hit)))
+    if out:
+        return out, "三视图输入源"
+    sheet_dir = ref_root / "整件三视图"
+    sheets = sorted(sheet_dir.glob("*.png")) if sheet_dir.is_dir() else []
+    if len(sheets) == 1:
+        return [(v, str(sheets[0])) for v in views.split(",")], "整件三视图(单图)"
+    art_dir = ref_root / "权威源立绘"
+    arts = sorted(art_dir.glob("*.png")) if art_dir.is_dir() else []
+    if len(arts) == 1:
+        return [("front", str(arts[0]))], "权威源立绘(仅正面)"
+    return [], "未找到可用参考图"
+
+
 def cmd_viewcompare(a) -> int:
     """多版对比拼图：参考图顶行 + 每版一行（技能包 s3-variant-selection 的唯一入口）。
 
@@ -2950,6 +3632,20 @@ def cmd_viewcompare(a) -> int:
     argv = []
     if a.models:
         argv += ["--models", *a.models]
+    if getattr(a, "ref_auto", False) and a.models and not (a.ref_front or a.ref_back):
+        refs, src = _auto_refs(a.models[0], a.views)
+        if refs and src == "三视图输入源":
+            argv += ["--refs", *[r for _, r in refs]]
+            print("REF_AUTO 用 %s：%s" % (src, "，".join(v for v, _ in refs)))
+        elif refs and "(单图)" in src:
+            # 拼图不能按视角对位，退回单张置顶（明确打印，避免误读成逐视角）
+            argv += ["--ref-front", refs[0][1]]
+            print("REF_AUTO 只有拼图（%s），置顶单张；要看逐视角请补 三视图输入源/" % src)
+        elif refs:
+            argv += ["--ref-front", refs[0][1]]
+            print("REF_AUTO 只有%s：%s" % (src, refs[0][1]))
+        else:
+            print("REF_AUTO 无参考：%s" % src)
     for flag, val in (("--glob", a.glob), ("--ref-front", a.ref_front),
                       ("--ref-back", a.ref_back), ("--views", a.views),
                       ("--front-axis", a.front_axis)):
@@ -2957,6 +3653,16 @@ def cmd_viewcompare(a) -> int:
             argv += [flag, val]
     argv += ["--outdir", a.outdir, "--mode", a.mode, "--size", str(a.size)]
     p = run_blender("view_compare.py", argv, keep=("VIEW", "grid", "NO_OUTPUT"), verbose=a.verbose)
+    grid = Path(a.outdir) / "view_compare_grid.png"
+    if p.returncode == 0 and grid.exists() and a.models:
+        n = len(a.models)
+        note = ("行 1-%d = 模型，末行 = 参考图" % n) if n > 1 else "行 1 = 模型，行 2 = 参考图"
+        zh = {"front": "正面", "back": "背面", "side": "侧面", "q34": "斜前", "q34b": "斜后", "top": "俯视"}
+        cols = [zh.get(v.strip(), v.strip()) for v in a.views.split(",") if v.strip()]
+        cells = []
+        for i, name in enumerate(cols):
+            cells.append((name, i / len(cols), (i + 1) / len(cols)))
+        annotate_cells(grid, cells, note=note, pos="top")
     return min(p.returncode, 2)
 
 
@@ -3712,7 +4418,7 @@ def cmd_relink_stamp(a) -> int:
             if not p.exists():
                 miss += 1
                 continue
-            sha = hashlib.sha256(p.read_bytes()).hexdigest()
+            sha = sha256_of(p)
             mb = round(p.stat().st_size / 1e6, 1)
             if blk.get("glb_sha") == sha and blk.get("glb_mb") == mb:
                 same += 1
@@ -3754,7 +4460,60 @@ def cmd_limbprobe(a) -> int:
     p = run_blender(_script("limb_probe"), argv, blend=str(path),
                     keep=("RESOLVE", "BONE", "MODE", "RAW", "DISP", "CONTAM", "DIFF", "SAVE", "JSON", "判词"),
                     verbose=a.verbose)
+    if p.returncode == 0 and a.outdir:
+        panels = sorted(Path(a.outdir).glob((a.tag or "*") + "_panel_*.png"))
+        for pn in panels:
+            annotate_cells(pn, [("静息", 0.0, 1 / 3), ("摆后", 1 / 3, 2 / 3), ("差异（热区）", 2 / 3, 1.0)],
+                           note=f"{a.bone} · {a.axis} {a.deg:+.1f}° · {pn.parent.name}")
     return min(p.returncode, 2)
+
+
+def cmd_eyediag(a) -> int:
+    """眼部闭合件诊断（docs/842）：件到头壳有符号深度 + 骨通道实测位移 + 标注图。
+
+    只出读数，不出「好不好看」：深度 mm 与位移 px 都是量；观感走人工三态（docs/1007）。
+    退出码：0 = 无 FAIL 项；1 = 有 FAIL（如 BONE_CHANNEL_DEAD）；2 = 用法错误/没跑成。
+    """
+    if a.selftest:
+        p = run_py("eyediag_draw", ["--selftest"], verbose=a.verbose)
+        return min(p.returncode, 2)
+    if not a.blend:
+        print("用法错误：eyediag 需要 --blend（--selftest 除外）", file=sys.stderr)
+        return 2
+    blend = Path(a.blend)
+    if not blend.is_file():
+        print(f"用法错误：找不到 {blend}", file=sys.stderr)
+        return 2
+    out = Path(a.out) if a.out else blend.with_suffix(".eyediag.json")
+    shot = None
+    argv = ["--out", str(out)]
+    if a.sheet:
+        shot = Path(a.sheet).with_name(Path(a.sheet).stem + ".parts.png")
+        argv += ["--shot", str(shot)]
+    for k, v in (("head", a.head), ("parts", a.parts), ("armature", a.armature),
+                 ("ortho", a.ortho), ("res", a.res), ("z", a.z), ("pose-deg", a.pose_deg),
+                 ("shift-mm", a.shift_mm)):
+        if v not in (None, ""):
+            argv += ["--" + k, str(v)]
+    if a.sweep:                       # 负数开头的值必须写成 --k=v，否则 argparse 当成选项
+        argv.append(f"--sweep={a.sweep}")
+    p = run_blender(_script("eyediag"), argv, blend=str(blend), verbose=a.verbose)
+    if p.returncode >= 2 or not out.exists():
+        print(f"× eyediag 未产出读数（rc={p.returncode}，{out} 缺失）", file=sys.stderr)
+        return 2
+    if a.sheet:
+        stem = Path(shot).stem
+        base = Path(shot).with_name((stem[:-6] if stem.endswith(".parts") else stem) + ".base.png")
+        if base.is_file():
+            c = run_py("eyediag_cover", ["--json", str(out), "--base", str(base), "--parts", str(shot)],
+                       verbose=a.verbose)
+            if c.returncode:
+                return min(c.returncode, 2)
+        q = run_py("eyediag_draw", ["--json", str(out), "--shot", str(base), "--out", str(a.sheet)],
+                   verbose=a.verbose)
+        if q.returncode:
+            return min(q.returncode, 2)
+    return 0 if p.returncode == 0 else 1
 
 
 def cmd_splitgate(a) -> int:
@@ -3798,6 +4557,93 @@ def cmd_splitgate(a) -> int:
     return 2
 
 
+def cmd_section(a) -> int:
+    """横切面对比（ADR §二十.15）：两版各切一刀，拼成一张带标签的对照图。
+
+    为什么是「切」而不是「拍全身」：撕裂发生在**一圈接缝**上，全身照里那圈要么被别的件挡住、
+    要么只有几个像素；把它沿水平面切开从上往下拍，坏的地方直接飞出一圈尖刺，一眼就能看出量级。
+    """
+    from pathlib import Path as _P
+    out = _P(a.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.parent / ".sect_tmp"
+    tmp.mkdir(parents=True, exist_ok=True)
+    p1, p2 = tmp / "a.png", tmp / "b.png"
+    base = ["--part", a.part, "--z", str(a.z), "--scale", str(a.scale), "--px", str(a.px)]
+    if getattr(a, "hot", False):
+        base += ["--hot", "--hot-thr", str(a.hot_thr)]
+    if a.bone:
+        base += ["--bone", a.bone, "--deg", str(a.deg)]
+    for blend, png, extra in ((a.a, p1, []), (a.b, p2, (["--collapse"] if a.collapse_b else []))):
+        r = in_blender(str(blend), _script("section_compare"), base + ["--out", str(png)] + extra,
+                       verbose=a.verbose)
+        if r.returncode != 0 or not png.exists():
+            print("section 失败：%s（rc=%s）" % (blend, r.returncode), file=sys.stderr)
+            return 2
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+    except Exception:                                        # 没装 PIL 就只留两张原图
+        print("section 无 PIL，输出：%s %s" % (p1, p2))
+        return 0
+    A, B = Image.open(str(p1)).convert("RGB"), Image.open(str(p2)).convert("RGB")
+    w, h = A.size
+    canvas = Image.new("RGB", (w * 2 + 12, h + 34), (255, 255, 255))
+    canvas.paste(A, (0, 34))
+    canvas.paste(B, (w + 12, 34))
+    d = ImageDraw.Draw(canvas)
+    font = None
+    # 标签是中文时 DejaVu 会画成方框；优先 CJK 字体（Noto CJK 是 ttc，PIL 支持 index=0）
+    for fp in ("/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc",
+               "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+               "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"):
+        if _P(fp).exists():
+            from PIL import ImageFont as _IF
+            font = _IF.truetype(fp, 16)
+            break
+    if font is None:
+        from PIL import ImageFont as _IF
+        font = _IF.load_default()
+    d.text((8, 8), a.label_a, fill=(150, 0, 0), font=font)
+    d.text((w + 20, 8), a.label_b, fill=(0, 110, 40), font=font)
+    canvas.save(str(out))
+    print("SECTION -> %s（刀面 z=%.3f，件 %s，骨 %s %+.0f°）"
+          % (out, a.z, a.part, a.bone or "-", a.deg))
+    return 0
+
+
+def _compose_gate_matrix(a) -> None:
+    """闸门判红时只出了格子（Blender 无 PIL），拼图在这儿做（ADR §二十.21）。
+
+    读闸门 JSON 里的 `g6t.auto_section_matrix_cells / section_matrix_rows`，
+    拼成一张 `<json>_matrix.png`；任何一步缺失就安静跳过，绝不影响判词。
+    """
+    from pathlib import Path
+    jp = Path(str(getattr(a, "json", "") or ""))
+    if not jp.is_file():
+        return
+    try:
+        doc = json.loads(jp.read_text(encoding="utf-8"))
+        g = doc.get("g6t") or {}
+        cells = str(g.get("auto_section_matrix_cells") or "")
+        rows = g.get("section_matrix_rows") or []
+        if not cells or not rows:
+            return
+        cdir = Path(cells)
+        if not cdir.is_absolute():
+            cdir = ROOT / cdir
+        import sect_grid
+        tup = [(r["tag"], r["bone"], float(r["deg"]), 0.0, float(r["p999"]), 0.0, 0,
+                str(cdir / (r["tag"] + ".png"))) for r in rows]
+        out = str(jp.with_suffix("")) + "_matrix.png"
+        sect_grid.compose_grid(tup, out, "%s × %s：判红自动矩阵（每格=该角度切片；右下角 p99.9）"
+                               % (g["worst"]["part"], g["worst"]["bone"]))
+        g["auto_section_matrix"] = out
+        jp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+        print("GATE  matrix %s" % out)
+    except Exception as e:
+        print("GATE  note matrix 拼图跳过：%s" % e)
+
+
 def cmd_bindgate(a) -> int:
     """绑定闸门（docs/1003 §十六之十七之四）：判「变形到底存不存在」，不是「变形好不好看」。
 
@@ -3816,10 +4662,74 @@ def cmd_bindgate(a) -> int:
                  ("max-owner", a.max_owner), ("probe-bones", a.probe_bones),
                  ("clip-check", a.clip_check), ("clip-pick", a.clip_pick),
                  ("clip-step", a.clip_step), ("clip-max", a.clip_max),
-                 ("clip-dead", a.clip_dead)):
+                 ("clip-dead", a.clip_dead), ("deform-model", a.deform_model)):
         if v is not None:
             argv += ["--" + k, str(v)]
+    if getattr(a, "union", None):
+        argv += ["--union", str(a.union)]
+    if getattr(a, "probe_empty", None):
+        argv += ["--probe-empty", str(a.probe_empty)]
+    if getattr(a, "torso_classes", None):
+        argv += ["--torso-classes", str(a.torso_classes)]
+    if getattr(a, "torso_skin", None):
+        argv += ["--torso-skin", str(a.torso_skin)]
+    if getattr(a, "no_section", False):
+        argv += ["--no-section"]
+    if getattr(a, "hair_arm_exempt", None):
+        argv += ["--hair-arm-exempt", str(a.hair_arm_exempt)]
     p = in_blender(str(blend), _script("bind_gate"), argv, verbose=a.verbose)
+    _compose_gate_matrix(a)
+    reg = getattr(a, "register", None)
+    if reg and p.returncode not in (0, 1):
+        # 静默跳过 = 下一轮以为「登记过」；rc 不是 PASS/FAIL 就明说没落账
+        print("REGISTER_REFUSE %s：bindgate rc=%s（不是 0/1 读数，不落账）"
+              % (reg, p.returncode), file=sys.stderr)
+    elif reg and not a.json:
+        print("REGISTER_REFUSE %s：缺 --json（证据必须留读数文件，否则无从复核）"
+              % reg, file=sys.stderr)
+    elif reg and not Path(a.json).is_file():
+        print("REGISTER_REFUSE %s：读数文件没生成 %s" % (reg, a.json), file=sys.stderr)
+    elif reg:
+        try:
+            doc = json.loads(Path(a.json).read_text(encoding="utf-8"))
+            ap = Path(a.register)
+            asset = json.loads(ap.read_text(encoding="utf-8"))
+            primary = (asset.get("files") or {}).get("blend")
+            match = False
+            if primary:
+                for cand in (ROOT / primary, ROOT / "rigcheck-dist" / primary):
+                    if cand.exists() and cand.resolve() == blend.resolve():
+                        match = True
+                        break
+            if primary and not match:
+                # 一件资产账只登记主件；拿副件读数覆盖会把 U3 准入换成另一件的身子
+                print("REGISTER_REFUSE %s：账主件是 %s，本次是 %s（副件不落主账）"
+                      % (ap, primary, repo_rel(blend)))
+                return min(p.returncode, 2)
+            rep = repo_rel(a.json)
+            if not is_reports_under(rep, "bindgate"):
+                # 只拒「仓外」不够：仓库内散落在 docs/、assets/ 下的 json 也会被静默收账。
+                # 证据必须住在统一落点，下一轮才知道去哪儿复核。
+                print("REGISTER_REFUSE %s：读数 %s 不在 _rigcheck/reports/bindgate/ 下（%s）"
+                      % (ap, rep, "仓外临时盘易失效" if os.path.isabs(rep) else "证据须落统一目录"))
+                return min(p.returncode, 2)
+            failed = [k.upper() for k in ("g1", "g2", "g3", "g4", "g5", "g6", "g7", "g8")
+                      if str((doc.get(k) or {}).get("verdict", "")).upper().startswith("FAIL")]
+            asset.setdefault("checks", {})["bindgate"] = {
+                "rev": doc.get("rev"), "verdict": doc.get("verdict"),
+                "failed": failed,          # 报告被清理后仍能读出「哪几条红」
+                "motion_smoke": doc.get("motion_smoke") or {},
+                "report": rep,
+                "blend": repo_rel(blend),
+                "blend_sha": sha256_of(blend, short=12),
+            }
+            from rigcheck_util import atomic_write_text
+            atomic_write_text(ap, json.dumps(asset, ensure_ascii=False, indent=1))
+            m = (doc.get("motion_smoke") or {})
+            print("REGISTER bindgate -> %s（motion_smoke ran=%s G6=%s G8=%s）"
+                  % (ap, m.get("ran"), m.get("g6"), m.get("g8")))
+        except Exception as e:
+            print("REGISTER_FAIL %s: %s" % (a.register, e), file=sys.stderr)
     return min(p.returncode, 2)
 
 
@@ -3852,7 +4762,8 @@ def cmd_repose(a) -> int:
 
 
 def cmd_views(a) -> int:
-    """视觉联审：一条命令出「姿态矩阵 × 视角 × 热力」的对照表（docs/1003 §十六之十七之五）。"""
+    """视觉联审：一条命令出「姿态矩阵 × 视角 × 热力」的对照表（docs/1003 §十六之十七之五）；
+    `--preset tpose` 出真 T 姿两视（原 papers/tpose_shot.py，12-07 并入）。"""
     blend = Path(a.blend)
     if not blend.exists():
         print(f"用法错误：找不到 {blend}", file=sys.stderr)
@@ -3894,6 +4805,8 @@ def cmd_partsplit(a) -> int:
         argv.append("--dry-run")
     if getattr(a, "merge_zones", False):
         argv.append("--merge-zones")
+    if getattr(a, "no_rig", False):
+        argv.append("--no-rig")
     p = in_blender(str(blend), _script("part_split"), argv, verbose=a.verbose)
     return min(p.returncode, 2)
 
@@ -3927,6 +4840,58 @@ def main(argv=None) -> int:
     ep.add_argument("--out", help="机读读数落盘路径（可选）")
     ep.add_argument("--strict", action="store_true", help="EYE_PAINTED_NO_ISLAND 时退出码 2（默认只报告）")
     ep.set_defaults(func=cmd_eyeprobe)
+
+    up = sub.add_parser("unpack", help="meshopt/draco 压缩 glb → 纯字节可读 glb（下游渲染器与探针前置）",
+                        parents=[common])
+    up.add_argument("path", nargs="?", default=".", help="单个 .glb 文件")
+    up.add_argument("--out", default=None, help="输出路径（默认 <stem>_plain.glb）")
+    up.set_defaults(func=cmd_unpack)
+
+    bc = sub.add_parser("bindchain",
+                        help="无骨架绑定链：重绑权重 → 裙骨 → torso 空间平滑 → 双闸（ADR-009 §十二）",
+                        parents=[common])
+    bc.add_argument("src", nargs="?", default=".", help="拆件+间隙后的 .blend（*_geo_parts_gap.blend）")
+    bc.add_argument("--out", default=None, help="最终 blend（默认 <stem>_chain.blend）")
+    bc.add_argument("--follow", type=float, default=0.18, help="裙轻跟随（默认 0.18）")
+    bc.add_argument("--manifest", default="", help="breadth_manifest 目录/文件；给了就按件声明取窄/宽")
+    bc.add_argument("--torso-radius", type=float, default=0.05,
+                    help="torso 空间平滑半径（米，默认 0.05：步进扫描的膝点，见 ADR §十六）")
+    bc.add_argument("--torso-iters", type=int, default=2, help="torso 平滑迭代（默认 2）")
+    bc.add_argument("--roles", action="store_true",
+                    help="（R8 后已为默认）件白名单走角色推断；保留以兼容旧命令行")
+    bc.add_argument("--section-matrix", dest="section_matrix", default="auto",
+                    choices=["auto", "0", "1"],
+                    help="交付前自检：闸门判红时自动出一行切片矩阵（auto=只有 G6t 覆盖到躯干才出）")
+    bc.add_argument("--union", dest="union", default=None, choices=["0", "1", "auto", "all"],
+                    help="闸门用并集口径（不分件取百分位）：拆件/改拓扑前后唯一可比的尺")
+    bc.add_argument("--fold-bbones", dest="fold_bbones", default="",
+                    help="把名字含这些子串的多段 B-Bone 折成单段（逗号分隔；默认不折，只有作者骨架需要）")
+    bc.add_argument("--no-roles", action="store_true", help="关角色推断，回旧件名表")
+    bc.add_argument("--no-manifest", action="store_true",
+                    help="关清单覆盖层（默认自动使用 out 目录下的 breadth_*.json）")
+    bc.add_argument("--gate", default="1", help="跑完是否接 bindgate（0 关）")
+    # 件内 Laplacian 迭代数。默认 8（ADR §二十.12 实测：unicorn skin 3.88→1.91、cloth LBS 2.58→1.81；
+    # card1 1.76 / card2 1.82 / koharu 2.50 全部不变或更好）。0 = 关，用于复现旧读数。
+    bc.add_argument("--smooth", type=int, default=8, help="重绑后件内 Laplacian 迭代数（0=关）")
+    bc.set_defaults(func=cmd_bindchain)
+
+    import spring_probe as _spring
+    sp = sub.add_parser("spring", help="VRM SpringBone 探针：链节参数解析 + node 无头垂落/超调测量（docs/1114）",
+                        parents=[common],
+                        epilog="依赖安装（node_modules 不入库）：" + _spring.INSTALL_CMD)
+    sp.add_argument("path", nargs="?", default=".", help="单个 .glb/.vrm 文件")
+    sp.add_argument("--run", action="store_true", help="跑 node 运行时测量（默认只做纯 Python 解析，不开 node）")
+    sp.add_argument("--tip", default="", help="tip 节点名（默认首链末节 joint）")
+    sp.add_argument("--drive-bone", default="hips", help="阶跃驱动骨（默认 hips）")
+    sp.add_argument("--static-frames", type=int, default=60, help="静止帧数（默认 60）")
+    sp.add_argument("--step-frames", type=int, default=120, help="阶跃后帧数（默认 120）")
+    sp.add_argument("--step-deg", type=float, default=20.0, help="驱动骨绕 Z 阶跃角（默认 20°）")
+    sp.add_argument("--dt", type=float, default=1 / 60, help="固定步长秒（默认 1/60）")
+    sp.add_argument("--node-modules", default="",
+                    help="node_modules 目录（优先于 RIGCHECK_SPRING_NODE_MODULES 与默认 .work 路径）")
+    sp.add_argument("--json", dest="json", default="", help="结构化读数落盘 JSON")
+    sp.add_argument("--out", default="", help="同 --json（机读读数落盘路径）")
+    sp.set_defaults(func=cmd_spring)
 
     tx = sub.add_parser("texture", help="贴图/材质结构检查：PBR 槽位/外链闭合/尺寸·2的幂·材质数（docs/210 第一刀）",
                         parents=[common])
@@ -3995,7 +4960,11 @@ def main(argv=None) -> int:
     d.add_argument("--poses", action="store_true",
                    help="形变步追加命名复合姿态（抬臂/步行等），对接 forge 的绑定验收口径")
     d.add_argument("--s3gate", default="",
-                   help="可选：s3gate.py --json 报告；透传 manifest 冻结 checks.s3gate")
+                   help="可选：s3gate.py --json 报告；透传 manifest 冻结 checks.s3gate。"
+                        "填 auto = deliver 自己在交付 GLB 上跑一遍（3–4s，只记录不拦交付）")
+    d.add_argument("--defects", choices=("", "auto", "strict"), default="",
+                   help="缺陷账：auto=跑 defect_inv 落 _defects.json 并打判词（不拦交付）；"
+                        "strict=render 硬线（同件 ≥2mm 自交 0 且翻转 0）不过就拒交付")
     d.add_argument("--bind-intent", dest="bind_intent", choices=("bind", "static"), default="bind",
                    help="static=静态展示件：跳过绑定/形变/动作三步，asset.json 写 bind=na")
     d.set_defaults(func=cmd_deliver)
@@ -4098,11 +5067,12 @@ def main(argv=None) -> int:
     vc.add_argument("--models", nargs="*", default=[])
     vc.add_argument("--glob", default="")
     vc.add_argument("--ref-front", default="")
+    vc.add_argument("--ref-auto", action="store_true", help="按资产槽位自动选参考：三视图输入源 → 整件三视图 → 权威源立绘")
     vc.add_argument("--ref-back", default="")
     vc.add_argument("--outdir", required=True)
-    vc.add_argument("--views", default="front,back,side")
+    vc.add_argument("--views", default="front,back,right", help="side 会归一为 right")
     vc.add_argument("--mode", default="tex", choices=["tex", "gray"])
-    vc.add_argument("--size", type=int, default=800)
+    vc.add_argument("--size", type=int, default=1024, help="单格边长；12-07 统一长边 1024")
     vc.add_argument("--front-axis", default="")
     vc.set_defaults(func=cmd_viewcompare)
 
@@ -4183,6 +5153,23 @@ def main(argv=None) -> int:
     sg.add_argument("--out", default=None)
     sg.set_defaults(func=cmd_splitgate)
 
+    ed = sub.add_parser("eyediag", help="眼部闭合件诊断：深度/骨通道/标注图（docs/842）",
+                        parents=[common])
+    ed.add_argument("--blend", default="", help="读 .blend（--selftest 时可空）")
+    ed.add_argument("--head", default="")
+    ed.add_argument("--parts", default="")
+    ed.add_argument("--armature", default="")
+    ed.add_argument("--pose-deg", dest="pose_deg", type=float, default=20.0)
+    ed.add_argument("--shift-mm", dest="shift_mm", type=float, default=4.5)
+    ed.add_argument("--ortho", type=float, default=0.28)
+    ed.add_argument("--res", default="1024x1024", help="12-07 统一单帧 1024²")
+    ed.add_argument("--z", type=float, default=0.895)
+    ed.add_argument("--out", default=None, help="读数 json 路径")
+    ed.add_argument("--sheet", default=None, help="标注图路径（给了才渲+画）")
+    ed.add_argument("--sweep", default="-3,-1.5,0,1.5,3,4.5,6", help="逐档行程渲染（mm，逗号分隔）")
+    ed.add_argument("--selftest", action="store_true")
+    ed.set_defaults(func=cmd_eyediag)
+
     pg = sub.add_parser("bindgate", help="绑定闸门：分件占比/heat 覆盖/死骨/单骨吞权重（docs/1003）",
                         parents=[common])
     pg.add_argument("--blend", required=True)
@@ -4199,7 +5186,42 @@ def main(argv=None) -> int:
     pg.add_argument("--clip-step", dest="clip_step", type=int, default=None)
     pg.add_argument("--clip-max", dest="clip_max", type=int, default=None)
     pg.add_argument("--clip-dead", dest="clip_dead", type=float, default=None)
+    # 形变模型自报（ADR §二十.11）：bbone（默认，按作者骨架测）/ lbs（折叠 B-Bone 段，等于 glTF/引擎）
+    pg.add_argument("--deform-model", dest="deform_model", default=None,
+                    choices=["bbone", "lbs"], help="除错口径；lbs 会把 B-Bone 多段骨折成单段再测")
+    pg.add_argument("--hair-arm-exempt", dest="hair_arm_exempt", default=None,
+                    choices=["auto", "0", "1"],
+                    help="G7：长发件与臂骨无权重往来时，手臂格的 hair 变号记为姿势碰撞（默认不启用）")
+    pg.add_argument("--probe-empty", dest="probe_empty", default=None,
+                    help="G3 资产级豁免：这些探针骨本来就没几何（如半身像无手臂），记 SKIP 不判死")
+    pg.add_argument("--torso-skin", dest="torso_skin", default=None, choices=["warn", "fail"],
+                    help="G6t 里 skin 越线：warn=打印读数但不影响判词（默认），fail=判红")
+    pg.add_argument("--torso-classes", dest="torso_classes", default=None,
+                    help="G6t 类别口径（默认 cloth；cloth,skin 时把脊柱弯折下的皮肤也纳入）")
+    pg.add_argument("--union", dest="union", default=None, choices=["0", "1", "auto", "all"],
+                    help="并集口径：全资产同类件的边合成一套 p99.9/尖刺（拆件前后可比，ADR §二十.24）")
+    pg.add_argument("--no-section", dest="no_section", action="store_true",
+                    help="判红不自动出横切面图（默认 G6t FAIL 时出 *_section.png）")
+    pg.add_argument("--register", default=None, help="把 verdict/motion_smoke 落进 asset.json 的 checks.bindgate（U3 准入证据）")
     pg.set_defaults(func=cmd_bindgate)
+
+    se = sub.add_parser("section", help="横切面对比：同一刀切两版权重/骨架，出一张左右对照图（ADR §二十.15）",
+                        parents=[common])
+    se.add_argument("--a", required=True, help="A 版 blend（通常是作者骨架原样）")
+    se.add_argument("--b", required=True, help="B 版 blend（通常是折段/平滑后）")
+    se.add_argument("--part", default="cloth_top")
+    se.add_argument("--z", type=float, required=True, help="水平切割面高度（世界坐标 z）")
+    se.add_argument("--bone", default="", help="摆哪根骨；空=rest")
+    se.add_argument("--deg", type=float, default=0.0)
+    se.add_argument("--out", required=True, help="输出合成图路径（png）")
+    se.add_argument("--label-a", default="A")
+    se.add_argument("--label-b", default="B")
+    se.add_argument("--collapse-b", action="store_true", help="B 版先把多段 B-Bone 折成单段")
+    se.add_argument("--scale", type=float, default=0.34, help="正交相机宽度（米）")
+    se.add_argument("--px", type=int, default=620)
+    se.add_argument("--hot", action="store_true", help="把 ratio>--hot-thr 的热边描成红线（单张也能看出撕在哪）")
+    se.add_argument("--hot-thr", dest="hot_thr", type=float, default=2.5)
+    se.set_defaults(func=cmd_section)
 
     pv = sub.add_parser("views", help="视觉联审：姿态矩阵×视角×热力 → 一格一标题的对照表（docs/1003）",
                         parents=[common])
@@ -4208,9 +5230,10 @@ def main(argv=None) -> int:
     pv.add_argument("--tag", default="views")
     pv.add_argument("--preset", default="arms", choices=["arms", "probe", "parts"])
     pv.add_argument("--views", default="front,side", help="逗号分隔：front/side/back/left/right/q34")
-    pv.add_argument("--res", default="380x540")
+    pv.add_argument("--res", default="1024x1024", help="单格画布；12-07 统一单帧 1024²")
     pv.add_argument("--heat", action="store_true", help="位移热力（相对 rest，mm）")
-    pv.add_argument("--heat-max", dest="heat_max", type=float, default=60.0)
+    pv.add_argument("--heat-max", dest="heat_max", type=float, default=0.0,
+                    help="0=自动（p99 向上取整到 25mm）；给数=固定量程 mm")
     pv.add_argument("--no-sheet", dest="no_sheet", action="store_true")
     pv.add_argument("--isolate", default=None, help="按件名前缀隔离（隐藏其余件）")
     pv.add_argument("--isolate-bone", dest="isolate_bone", default=None,
@@ -4244,6 +5267,8 @@ def main(argv=None) -> int:
     ps.add_argument("--dry-run", dest="dry_run", action="store_true")
     ps.add_argument("--merge-zones", dest="merge_zones", action="store_true",
                     help="按 zone 合并成 ~9 件语义件（拆到 428 件时 G1 无意义）")
+    ps.add_argument("--no-rig", dest="no_rig", action="store_true",
+                    help="无骨架件：不读顶点组/不做骨名 zone，按高度带+中线判部位（ADR-009 L0）")
     ps.set_defaults(func=cmd_partsplit)
 
     lp = sub.add_parser("limbprobe", help="肢体件特写探针：只框这段，出静息/摆后/差异三联图（docs/1022）",
@@ -4351,15 +5376,28 @@ def main(argv=None) -> int:
     sk.add_argument("--out", default=None, help="单件输出路径（默认 reports/skel/<stem>.skel.json）")
     sk.set_defaults(func=cmd_skel)
 
-    sh = sub.add_parser("shots", help="标准验收三视图：正交 front/side/back + 三联拼图 → reports/shots_*；同址落 <stem>_facing.json（逐件正面轴，供 UV 热区投影选平面）",
+    sh = sub.add_parser("shots", help="标准验收三视图：正交 front/side/back + 三联拼图 → reports/shots_*；同址落 <stem>_facing.json（逐件正面轴，供 UV 热区投影选平面）。三档：默认 EEVEE / --fast 灰模 / --cel 迭代预览",
                         parents=[common])
     sh.add_argument("--glb", default="")
     sh.add_argument("--obj", default="")
     sh.add_argument("--blend", default="")
-    sh.add_argument("--outdir", default="", help="默认 _rigcheck/reports/shots_<文件名>/")
+    sh.add_argument("--outdir", default="", help="默认 _rigcheck/reports/shots/<文件名>/（--cel 落 shots_cel_<文件名>/）")
     sh.add_argument("--size", type=int, default=1024)
     sh.add_argument("--fast", action="store_true",
                     help="Workbench 灰模（结构目检约 5s；观感/贴图裁定仍用 EEVEE）")
+    sh.add_argument("--cel", action="store_true",
+                    help="cel 迭代预览（四阶硬色阶+rim；不判验收，manifest acceptance=false，整体跳过 view_selfcheck）")
+    sh.add_argument("--cel-hair", action="store_true",
+                    help="cel 额外开 hair 三件套（Z 渐变/竖丝/天使环）；默认关")
+    sh.add_argument("--diff-prev", default="",
+                    help="与上次同结构截图目录逐张比（改前=上次、改后=本次）：打印读数并落 shotdiff.json + diff/ 红图")
+    sh.add_argument("--baseline-store", default=None, help="baseline_edges.json（C2 同帧边缘记录）")
+    sh.add_argument("--asset-id", default=None, help="基线库资产键（默认 outdir 名）")
+    sh.add_argument("--env-hash", default=None, help="环境指纹（baseline-store 必填）")
+    sh.add_argument("--pose-mode", choices=["as-saved", "rest"], default="as-saved",
+                    help="as-saved=源文件当前动作/帧；rest=临时切骨架 REST（不改源件）")
+    sh.add_argument("--front-axis", default="",
+                    help="人工正面轴覆盖（+X/-X/+Y/-Y 或 [x,y,z]）；只走 legacy，落 <stem>_facing.json 后可在后续运行复用")
     sh.set_defaults(func=cmd_shots)
 
     ov = sub.add_parser("overlay", help="设定图正视图叠模型正视图：轮廓 IoU/分带/长宽比 + 反自欺对照（辅助尺子，不进闸门）",
@@ -4424,6 +5462,34 @@ def main(argv=None) -> int:
     od.add_argument("b")
     od.add_argument("--json", default=None, help="Δ 表落 JSON（viewer F2 变体页用；不传=打屏）")
     od.set_defaults(func=cmd_objdiff)
+
+    sd = sub.add_parser("shotdiff",
+                        help="两张同帧 PNG 的数值差报告（均值/p95/超线面积/轮廓 IoU/单点最大+热点框；可出差异红图）",
+                        parents=[common])
+    sd.add_argument("a", help="改前 PNG")
+    sd.add_argument("b", help="改后 PNG")
+    sd.add_argument("--json", default=None, help="读数落盘（建议 reports/imgdiff/<名>.json）")
+    sd.add_argument("--same-frame-px", type=int, default=1,
+                    help="同帧门槛：前景包围盒四边差上限（默认 1px）")
+    sd.add_argument("--over", type=int, default=32, help="面积读数阈值（灰阶，默认 32）")
+    sd.add_argument("--mask", default=None, help="分区 Laplacian 的稳定 mask（可选）")
+    sd.add_argument("--heatmap", default=None, help="差异红图输出 PNG（红=超线，黄=可见未超线）")
+    sd.set_defaults(func=cmd_shotdiff)
+
+    vs = sub.add_parser("viewselfcheck",
+                        help="N 视图自洽闸（只读不渲）：正交标定/前背轮廓/左右镜像/连通块/反重复/色域",
+                        parents=[common])
+    gv = vs.add_mutually_exclusive_group(required=True)
+    gv.add_argument("--shots", help="截图目录（自动认 *_front/_back/_left/_right/_side/_q34.png）")
+    gv.add_argument("--map", help="显式映射：front=a.png,back=b.png,right=r.png")
+    vs.add_argument("--json", default=None, help="读数落盘")
+    vs.add_argument("--strict", action="store_true", help="warn 也判红")
+    vs.add_argument("--bg-tol", type=int, default=12, help="不透明底背景色差阈值（默认 12）")
+    vs.add_argument("--palette-min", type=float, default=None, help="色域 Jaccard 下限（默认 0.45）")
+    vs.add_argument("--baseline-store", default=None, help="baseline_edges.json（C2 同帧边缘记录）")
+    vs.add_argument("--asset-id", default=None, help="基线库资产键（默认目录名）")
+    vs.add_argument("--env-hash", default=None, help="环境指纹（baseline-store 必填，避免错配）")
+    vs.set_defaults(func=cmd_viewselfcheck)
 
     dl = sub.add_parser("docslint", help="文档层一致性：README 收录双向/docs 互引悬空/STAGE_DOCS 分发指向存在性/清单条目链接形态",
                         parents=[common])

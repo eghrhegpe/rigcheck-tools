@@ -49,6 +49,7 @@ window.addEventListener("error", function (ev) {
   <button data-testid="vw-tab-defect" data-tab="defect" aria-label="形变（S4）" data-tip="形变：3D 超线边与接缝定位（绑骨出库后）"><span class="nav-icon">◇</span><span class="nav-text">形变</span><span class="nav-stage">S4</span></button>
   <button data-testid="vw-tab-anim" data-tab="anim" aria-label="动作（S4）" data-tip="动作：逐帧超线边与骨归因"><span class="nav-icon">▶</span><span class="nav-text">动作</span><span class="nav-stage">S4</span></button>
   <div class="nav-label secondary" data-testid="vw-rail-group-data">数据</div>
+  <button data-testid="vw-tab-tools" data-tab="tools" aria-label="工具（ALL）" data-tip="工具清单：427 个脚本按能力域/在用状态排，数据来自 docs/016 生成块"><span class="nav-icon">⚒</span><span class="nav-text">工具</span><span class="nav-stage">ALL</span></button>
   <button data-testid="vw-tab-ledger" data-tab="ledger" aria-label="台账（ALL）" data-tip="台账：资产总览、进门分析、数据源与口径"><span class="nav-icon">≡</span><span class="nav-text">台账</span><span class="nav-stage">ALL</span></button>
   <div class="rail-spacer"></div>
   <div class="rail-note">结构可写 · 数值只读<br><span>新建/登记走抽屉与素材页 · 读数只认 Blender 探针</span></div>
@@ -336,6 +337,10 @@ window.addEventListener("error", function (ev) {
         </div>
       </section>
 
+      <section id="pane-tools" data-testid="vw-pane-tools" class="pane" style="display:none; padding:14px 16px;">
+        <div id="toolsBody" data-testid="vw-tools-body"></div>
+      </section>
+
       <section id="pane-ledger" data-testid="vw-pane-ledger" class="pane" style="display:none; flex-direction:column; padding:0;">
         <div class="ltabs">
           <button data-testid="vw-ledger-tab-assets" data-sec="assets" class="on">资产总览</button>
@@ -363,6 +368,7 @@ window.addEventListener("error", function (ev) {
           </div>
         </div>
         <div class="lsec" id="tab-src" data-testid="vw-ledger-sec-src" style="display:none;">
+          <div id="srcWarn" data-testid="vw-src-warn"></div>
           <div id="srcGrid" data-testid="vw-src-grid" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:10px;"></div>
         </div>
         <div class="lsec" id="tab-crit" data-testid="vw-ledger-sec-crit" style="display:none;">

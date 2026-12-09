@@ -299,8 +299,9 @@ function renderAssets() {
     const acts = (a.actions || []).join('\n');
     const m = matchMeta(a);
     const sd = shotDir(a);
-    const shotImg = sd ? `<img src="/_rigcheck/reports/${sd}/${sd.replace(/^shots_/,'')}_grid.png"
-        onerror="this.style.display='none'" onload="this.style.display='block'">` : '';
+    const shotImg = sd ? `<img src="/_rigcheck/reports/${sd}/contact_sheet.png"
+        onerror="this.src='/_rigcheck/reports/${sd}/${sd.replace(/^shots_/,'')}_front.png';this.style.display='block'"
+        onload="this.style.display='block'">` : '';
     return `<div class="acard ${CUR===a?'sel':''}" data-id="${a.asset_id}">
       <h3>${a.dir}</h3>
       <span class="st ${st}">${st}</span> <span style="color:var(--dim);font-size:11px;">指针 S${a.pointer ?? '—'}</span>
@@ -337,7 +338,7 @@ function renderLibrary() {
     const sd = shotDir(a);
     const tok = (a.asset_id||'').split('_')[0];
     const img = sd
-      ? `<img src="/_rigcheck/reports/${sd}/${sd.replace(/^shots_/,'')}_grid.png" onerror="this.src='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22/>'">`
+      ? `<img src="/_rigcheck/reports/${sd}/contact_sheet.png" onerror="this.src='/_rigcheck/reports/${sd}/${sd.replace(/^shots_/,'')}_front.png'">`
       : `<img src="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22/>" style="display:none">`;
     const st = (a.status||'').toUpperCase();
     return `<div class="lib ${CUR===a?'sel':''}" data-id="${a.asset_id}" title="${a.dir} · ${st}">

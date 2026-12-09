@@ -25,8 +25,14 @@ class MergeKeyTest(unittest.TestCase):
         self.assertEqual(part_split.merge_key({"zone": "arm", "side": "R"}), "arm_R")
 
     def test_side_zones(self):
-        for z in ("hair_long", "cloth_long", "hand", "leg", "foot", "arm"):
+        # cloth_long 已从「带侧别」移出（2026-12-08）：裙子是一条筒，按中线切成两件
+        # 后各吃自己那侧大腿，抬腿时中线直接裂开（card1 抬腿 25° 实测可见缝）。
+        for z in ("hair_long", "hand", "leg", "foot", "arm"):
             self.assertEqual(part_split.merge_key({"zone": z, "side": "L"}), z + "_L")
+
+    def test_skirt_merged_across_sides(self):
+        self.assertEqual(part_split.merge_key({"zone": "cloth_long", "side": "L"}), "cloth_long")
+        self.assertEqual(part_split.merge_key({"zone": "cloth_long", "side": "R"}), "cloth_long")
 
     def test_center_zones(self):
         self.assertEqual(part_split.merge_key({"zone": "head", "side": "L"}), "head")

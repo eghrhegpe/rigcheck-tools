@@ -9,7 +9,7 @@ G1–G7 都不查这个：件可以绑上、可以不拉开、可以不穿透，
 
 用法：blender -b <blend> -P side_mix_probe.py -- [--share 0.01] [--top 12]
 """
-import bpy, sys
+import bpy, sys, os
 import numpy as np
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -31,11 +31,8 @@ meshes = [o for o in bpy.data.objects if o.type == "MESH"
 deform = {b.name for b in arm.data.bones if b.use_deform}
 
 
-def side_of(name):
-    for pat, s in ((".L", "L"), ("_L_", "L"), (".R", "R"), ("_R_", "R")):
-        if pat in name:
-            return s
-    return None
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from rigcheck_util import side_of  # noqa: E402  （唯一口径）
 
 
 rows = []

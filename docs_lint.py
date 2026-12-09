@@ -28,6 +28,40 @@ RE_DOCS_PATH = re.compile(r"docs[\\/]([\w\-./]+\.md)")
 RE_SCRIPT = re.compile(r"_rigcheck[\\/]([\w\-]+\.py)")
 RE_STAGETOK = re.compile(r"^(?:\d{3}|1\d{3})(-[\w\-]+)?$")   # 分发表 token 合法形态（小节号 2.2 之类不算）
 
+_NUMERIC_NAME = re.compile(r"^(\d{3,4})-")
+_DATED_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}-")
+_YEAR_LIKE = re.compile(r"^(?:19|20)\d{2}-")
+
+
+def num_prefix(filename: str) -> str | None:
+    """文档名的**段编号**；日期前缀不算编号（`2026-12-08-x.md` 不是编号 2026）。
+
+    2026-12-08 实测：编号段封盘后新文档走 `YYYY-MM-DD-<topic>`，撞号检查用
+    `^\\d{3,4}-` 裸正则会把两篇同日文档读成「编号 2026 撞成 2 篇」的假红。
+    「什么算编号」只有这一份定义，撞号检查与编号索引都走它。
+    """
+    if _DATED_NAME.match(filename) or _YEAR_LIKE.match(filename):
+        return None
+    m = _NUMERIC_NAME.match(filename)
+    return m.group(1) if m else None
+
+
+def name_complies(filename: str) -> bool:
+    """docs 命名规范：三位/四位编号，或 `YYYY-MM-DD-<topic>.md`（编号段封盘后的新形态）。
+
+    纯函数，便于现状快照（`test_docs_lint_naming.py`）。判断分三种：
+    ① `19xx/20xx-` 开头的一律按日期处理，必须是 `YYYY-MM-DD-<topic>` 完整形态
+       ——否则 `2026-12-08.md`（缺 topic）和 `2026-1-8-plan.md`（没补零）会被
+       `^\\d{3,4}-` 当成四位编号放过，这类半成品一旦进索引就无法自解释是什么；
+    ② 其余三位/四位编号（`105-` / `1018-`）放行；
+    ③ 没有编号也不是日期 → 不合规。
+    """
+    stem = filename[:-3] if filename.endswith(".md") else filename
+    if _YEAR_LIKE.match(stem):
+        return bool(_DATED_NAME.match(stem))
+    return bool(_NUMERIC_NAME.match(stem))  # 有编号即合规
+
+
 # 证据指针（读数 dump）：`_rigcheck/reports/xxx.json` / `reports/xxx.json`。
 # 2026-12-02 加（R35-F4）：docs/219 立了「料（可重跑 dump）不进库、账才进库」的判据，
 # 于是文档里引用的 reports/*.json 会随清理消失——指针一死，那条结论就只剩一句断言，
@@ -42,6 +76,15 @@ RE_EVIDENCE_PTR = re.compile(r"`(?:_rigcheck/)?reports/([\w\-./]+\.(?:json|png|t
 RE_EVIDENCE_CTX = re.compile(r"(?:读数落|证据|报告在|读数在|输出到)\s*`?(?:_rigcheck/)?reports/([\w\-./]+\.(?:json|png|txt)|[\w\-./]+/)")
 # 命令行形态：`--out-json reports/x.json` 之类，产物不在盘是正常的
 RE_EVIDENCE_ARG = re.compile(r"--[\w\-]*(?:out|json|out-json|outdir)[=\s]+(?:_rigcheck/)?reports/")
+# 规则/口径语境的第三类假阳性（2026-12-08 实测）：`--register 只认 reports/bindgate/`、
+# `docs/、/tmp 一律拒`——路径在这里是**命名约定与白名单**，不是「去这儿看读数」。
+# 判据只认这种明确限定范围的说法；单独出现「口径」不算，否则真指针会借"口径"逃检。
+RE_EVIDENCE_RULE = re.compile(r"只认|一律拒|白名单|纳入白名单|落点口径")
+# 本篇自己声明过的活路径（含 `.work/trials/…` 这类不在 reports 下、但确实在盘的料）。
+RE_BACKTICK_FILE = re.compile(r"`([^`\s]+\.(?:json|png|txt))`")
+# 现役文档的 `.work/` 临时读数（2026-12-08 加）：`.work` 会被清，只给现役文档上闸，
+# 证据类老文档里的死指针是档案常态。花括号列表由函数里排除（不是真路径）。
+RE_WORK_PTR = re.compile(r"`((?:_rigcheck/)?\.work/[\w\-./*]+\.(?:json|png|txt))`")
 
 # 假阳性白名单（实测逐条核过）：占位示例 / 正文拿文件名讲字段而非指路
 EVIDENCE_EXAMPLE = {"xxx.json", "xxx.png", "xxx.txt", "xx.json", "xx.txt",
@@ -109,9 +152,9 @@ def _doc_index(docs: Path) -> dict:
     """编号 / stem / 完整文件名 → 文件名。"""
     idx = {}
     for p in sorted(docs.glob("*.md")):
-        m = re.match(r"^(\d{3,4})-", p.name)
-        if m:
-            idx.setdefault(m.group(1), p.name)
+        num = num_prefix(p.name)
+        if num:
+            idx.setdefault(num, p.name)
         idx[p.stem] = p.name
         idx[p.name] = p.name
     return idx
@@ -534,6 +577,121 @@ def _self_declared_line(line: str, name: str) -> bool:
     return _line_declares_name(line, name)
 
 
+def walk_evidence(root: Path, text: str):
+    """枚举一篇文档里的证据指针，逐条给出状态（**单一真源**，2026-12-08 收口）。
+
+    产出 `(pointer, status, line_no)`，`status ∈ {"alive", "declared", "dead"}`：
+      alive    —— 读数在盘（`reports/` 根，或本篇声明过的 `.work/…` 同名件）；
+      declared —— 不在盘，但正文自陈「已出库/已转述」——读者看得见为什么点不开；
+      dead     —— 不在盘也没自陈，就是欠账。
+
+    为什么必须单份：`docs_lint` 的闸和 `dead_evidence_report` 的存量清单是两个读者。
+    2026-12-08 实测过一次分叉——闸口径放宽后 `docs_lint` 已 16 项，清单却还在报
+    「未销账 2 处」，因为清单自己抄了一份 `_walk_pointers`、没跟上豁免。
+    两个读者必须读同一句话，否则「修好了」永远只是一半。
+    """
+    root = Path(root).resolve()
+    rroot = reports_root(effective_tool_root(root))
+    # 本篇声明过的、确实在盘的料（含 `.work/trials/…`）→ 它们的裸名可点开，不算死链。
+    # 起因（2026-12-08 实测）：1125 正文先给全路径 `.work/trials/t3_quad_hardweld/mouth_chart_diag.json`，
+    # 上文又用裸名引用它；只认 reports 根的旧实现把一个活件判成死指针。
+    alive_names = set()
+    for m in RE_BACKTICK_FILE.finditer(text):
+        tok = m.group(1)
+        cand = root / tok
+        if not cand.exists():
+            cand = rroot / tok
+        if cand.exists():
+            alive_names.add(Path(tok).name)
+
+    seen = set()
+    for rx in (RE_EVIDENCE_PTR, RE_EVIDENCE_CTX):
+        for m in rx.finditer(text):
+            rel = m.group(1).rstrip(".,;:)")
+            if rel in EVIDENCE_EXAMPLE or rel in EVIDENCE_BY_NAME:
+                continue
+            line_start = text.rfind("\n", 0, m.start()) + 1
+            line_end = text.find("\n", m.start())
+            line = text[line_start:line_end if line_end > 0 else len(text)]
+            if RE_EVIDENCE_ARG.search(line) or RE_EVIDENCE_RULE.search(line):
+                continue
+            if rel in seen:
+                continue
+            seen.add(rel)
+            if (rroot / rel).exists():
+                status = "alive"
+            elif _self_declared(text, m.start(), rel):
+                status = "declared"
+            else:
+                status = "dead"
+            yield rel, status, text[:m.start()].count("\n") + 1
+
+    # **兄弟裸名**：同一行的清单里，没重复写目录的裸文件名（`congyu_seam_v3.json`）。
+    # 上一版闸门看不见这类死链（实测 5 处）——读者照样要点开，点不开就是死链。
+    for i, raw_line in enumerate(text.splitlines(), 1):
+        ptrs = []
+        for rx in (RE_EVIDENCE_PTR, RE_EVIDENCE_CTX):
+            for m in rx.finditer(raw_line):
+                ptrs.append(m.group(1).rstrip(".,;:)"))
+        if not ptrs:
+            continue
+        for m in RE_BARE_SIBLING.finditer(raw_line):
+            name = m.group(1)
+            if name in EVIDENCE_EXAMPLE or name in EVIDENCE_BY_NAME:
+                continue
+            if name in ptrs or name in seen:
+                continue                      # 全长路径/同名已查过
+            if name in alive_names or _resolve_sibling(root, name, ptrs):
+                status = "alive"
+            elif _self_declared_line(raw_line, name):
+                status = "declared"
+            else:
+                status = "dead"
+            seen.add(name)
+            yield name, status, i
+
+
+def work_pointers_dead(root: Path, text: str) -> list[tuple[str, int]]:
+    """现役文档里指向 `.work/` 但盘上已经没有的读数（2026-12-08）。
+
+    只给**现役**文档用（调用方按头部 `服役` 决定）：`.work` 是明确会被清的临时区，
+    证据类历史文档里的死指针是档案常态，不值得当欠账；现役文档点不开才是断链。
+    返回 `[(指针, 行号)]`，行号供处置时直接定位。
+
+    三种写法不猜：
+      · 含 `{...}` 的花括号列表是「一次跑多组」的记号，不是路径；
+      · 含 `*` 的按 glob 判——有任一名命中即算在盘（`shots/fit/*_armfit_front.png`）；
+      · 该行已自陈「已转述/不保留」→ 读者看得见原因，不上闸。
+
+    `.work` 有两个根（2026-12-08 实测纠正）：文档裸写的 `.work/…` 是**仓库根**下
+    按资产开的干活目录（`.work/unicorn_bind_4k_2026-12-07/parts.json` 就在那儿），
+    工具自己的 scratch 才是 `_rigcheck/.work/…`（`docs/1125` 就是这么区分写的）。
+    只查 `_rigcheck/.work` 会把 3 条活件判死，所以两边都查，任一在盘即算活。
+    """
+    root = Path(root).resolve()
+    base = root / "_rigcheck"
+    out = []
+    for i, line in enumerate(text.splitlines(), 1):
+        for m in RE_WORK_PTR.finditer(line):
+            tok = m.group(1).rstrip(".,;:)")
+            if "{" in tok:
+                continue
+            if any(k in line for k in RE_SELF_DECLARED):
+                continue
+            if tok.startswith("_rigcheck/"):
+                cands = [base / tok[len("_rigcheck/"):]]
+            else:
+                # 裸 `.work/…` 先认仓库根（文档的实际写法），再退回工具仓 scratch
+                cands = [root / tok, base / tok]
+            if "*" in tok:
+                if any(any(c.parent.glob(c.name)) for c in cands):
+                    continue
+            elif any(c.exists() for c in cands):
+                continue
+            out.append((tok, i))
+    return out
+
+
 def dead_evidence(root: Path, doc_rel: str, text: str) -> list[str]:
     """找出这篇文档里指向不存在读数的证据指针（R35-F4，2026-12-02）。
 
@@ -549,45 +707,8 @@ def dead_evidence(root: Path, doc_rel: str, text: str) -> list[str]:
       ④ 文档自陈（指针所在处明说「已出库/已转述」）——读者看得见为什么点不开；
       ⑤ 存量基线（DEAD_EVIDENCE_BASELINE）——过渡态，销一条少一条。
     """
-    root = Path(root).resolve()
-    ev_dead = set()
-    for rx in (RE_EVIDENCE_PTR, RE_EVIDENCE_CTX):
-        for m in rx.finditer(text):
-            rel = m.group(1).rstrip(".,;:)")
-            if rel in EVIDENCE_EXAMPLE or rel in EVIDENCE_BY_NAME:
-                continue
-            line_start = text.rfind("\n", 0, m.start()) + 1
-            line_end = text.find("\n", m.start())
-            line = text[line_start:line_end if line_end > 0 else len(text)]
-            if RE_EVIDENCE_ARG.search(line):
-                continue
-            if not (reports_root(effective_tool_root(root)) / rel).exists():
-                if _self_declared(text, m.start(), rel):
-                    continue
-                ev_dead.add(rel)
-
-    # **兄弟裸名**：同一行的清单里，没重复写目录的裸文件名（`congyu_seam_v3.json`）。
-    # 上一版闸门看不见这类死链（实测 5 处）——读者照样要点开，点不开就是死链。
-    for raw_line in text.splitlines():
-        ptrs = []
-        for rx in (RE_EVIDENCE_PTR, RE_EVIDENCE_CTX):
-            for m in rx.finditer(raw_line):
-                ptrs.append(m.group(1).rstrip(".,;:)"))
-        if not ptrs:
-            continue
-        for m in RE_BARE_SIBLING.finditer(raw_line):
-            name = m.group(1)
-            if name in EVIDENCE_EXAMPLE or name in EVIDENCE_BY_NAME:
-                continue
-            if name in ptrs:
-                continue                      # 已经被上面那条路径查过了
-            if _resolve_sibling(root, name, ptrs):
-                continue
-            if _self_declared_line(raw_line, name):
-                continue
-            ev_dead.add(name)
-
-    return sorted(r for r in ev_dead if (doc_rel, r) not in DEAD_EVIDENCE_BASELINE)
+    return sorted({p for p, status, _ in walk_evidence(root, text)
+                   if status == "dead" and (doc_rel, p) not in DEAD_EVIDENCE_BASELINE})
 
 
 def lint(root: Path):
@@ -597,9 +718,13 @@ def lint(root: Path):
     problems, infos = [], []
 
     if not readme.exists():
-        return ["docs/README.md 不存在——索引没了"], []
+        return ["docs/README.md 不存在——入口页没了"], []
+    index = docs / "_archive" / "INDEX.md"
+    if not index.exists():
+        return ["docs/_archive/INDEX.md 不存在——证据全量索引没了"], []
     idx = _doc_index(docs)
     readme_text = readme.read_text(encoding="utf-8")
+    index_text = index.read_text(encoding="utf-8")
 
     # ①a 编号唯一（2026-11-29 加，R7-F16）：docs/105 与 docs/116 各撞成两篇，
     #     `_doc_index` 用 setdefault 静默取排序第一篇——于是「引用 `105`」指哪篇
@@ -607,37 +732,37 @@ def lint(root: Path):
     #     未用号）+ 全仓改引用，否则裸引用永远有歧义。
     dup: dict[str, list[str]] = {}
     for p in sorted(docs.glob("*.md")):
-        m = re.match(r"^(\d{3,4})-", p.name)
-        if m:
-            dup.setdefault(m.group(1), []).append(p.name)
+        num = num_prefix(p.name)
+        if num:
+            dup.setdefault(num, []).append(p.name)
     for num, names in sorted(dup.items()):
         if len(names) > 1:
             problems.append(f"docs/ 编号 `{num}` 撞成 {len(names)} 篇：{names}"
                             f"——改号（该段最小未用号）并全仓改引用；"
                             f"在此之前任何裸引用 `{num}` 都无法判断指哪篇")
 
-    # ① README 全量清单 ↔ docs/*.md 双向收录
+    # ① 证据全量索引 ↔ docs/*.md 双向收录（2026-12-08：全量表迁出根入口，住 _archive/INDEX.md）
     for p in sorted(docs.glob("*.md")):
-        if p.name != "README.md" and p.name not in readme_text:
-            problems.append(f"docs/{p.name} 未收录进 docs/README.md 全量清单")
-    for m in re.finditer(r"`(\d{3}-[\w\-.]+?\.md)`", readme_text):
+        if p.name != "README.md" and p.name not in index_text:
+            problems.append(f"docs/{p.name} 未收录进 docs/_archive/INDEX.md 全量清单")
+    for m in re.finditer(r"\]\(\.\./([^)#\s]+?\.md)\)", index_text):
         if not (docs / m.group(1)).exists():
-            problems.append(f"README 清单指向不存在的 docs/{m.group(1)}")
+            problems.append(f"INDEX 清单指向不存在的 docs/{m.group(1)}")
 
     # ⑥ 头部元数据是索引的唯一人工位（2026-12-02 拍板，ADR-006 选 A；写法见 _rigcheck/docs_meta.py）
     #     翻方向的动机：这张表原本 185 行手写、每篇正文又各有一句自述——同一事实维护两处，
     #     就是锐评台账 R7 一整轮手抄漂移的温床。生成块 + 头部缺检 = 让「副本」不可能再存在。
     import docs_meta
 
-    if "<!-- auto:docs-index -->" not in readme_text:
-        problems.append("docs/README.md 的「全量清单」不是 `auto:docs-index` 生成块——"
+    if "<!-- auto:docs-index -->" not in index_text:
+        problems.append("docs/_archive/INDEX.md 的「全量清单」不是 `auto:docs-index` 生成块——"
                         "手写表下次 `table --write` 会被整段覆盖，且手抄漂移无人拦")
     else:
-        body = readme_text.split("<!-- auto:docs-index -->", 1)[1].split("<!-- /auto", 1)[0]
-        outside = readme_text.replace(body, "")
+        body = index_text.split("<!-- auto:docs-index -->", 1)[1].split("<!-- /auto", 1)[0]
+        outside = index_text.replace(body, "")
         hand = re.findall(r"^\|\s*\[`(\d{3,4}-[\w\-.]+\.md)`\]", outside, re.M)
         if hand:
-            problems.append(f"docs/README.md 生成块之外还有 {len(hand)} 行手写索引：{hand[:4]}…"
+            problems.append(f"docs/_archive/INDEX.md 生成块之外还有 {len(hand)} 行手写索引：{hand[:4]}…"
                             "——人工位在文档头部四行，删掉这些副本")
     n_long = 0
     for p, text in docs_meta.iter_docs(docs):
@@ -650,6 +775,15 @@ def lint(root: Path):
             continue
         if h["服役"] not in docs_meta.SERVICES:
             problems.append(f"docs/{p.name}：服役 `{h['服役']}` 不在 {docs_meta.SERVICES}")
+        # ⑨ 现役文档的 `.work/` 读数（2026-12-08 加）。`.work` 是会被清的临时区，
+        #    证据类老文档里的指针死了是历史正常态；但现役文档是要照着干活的口径，
+        #    读数点不开 = 复核链断。实测 6 篇 10 条（1003/713/1079/1116/1125/1129）。
+        if h["服役"] == "现役":
+            for ptr, line_no in work_pointers_dead(root, text):
+                problems.append(
+                    f"docs/{p.name}:{line_no}：现役文档的 `.work` 读数 `{ptr}` 不在盘"
+                    "（.work 是临时区，会被清）——把读数拷进 `_rigcheck/reports/` 改指活路径，"
+                    "或正文自陈「已转述/不保留」")
         if len(h["一句话"]) > 240:
             n_long += 1
     if n_long:
@@ -740,30 +874,34 @@ def lint(root: Path):
         return re.sub(r"`[^`]*`", "", line).count("|")
 
     section, in_table, header_cols, tbl_start = "", False, 0, 0
-    for i, line in enumerate(readme_text.splitlines(), 1):
+    for i, line in enumerate(index_text.splitlines(), 1):
         if line.startswith("## "):
             section = line[3:].strip()
             in_table = False
             continue
         # ④-a 正文/列表行尾巴接上表格行：`。| `xxx.md` | ...`（117 那次就是这个形态）
         if not line.startswith("|") and re.search(r"。\|\s*`\d{3}-", line):
-            problems.append(f"docs/README.md:{i} 表格行被接到正文末尾（应独占一行）")
+            problems.append(f"docs/_archive/INDEX.md:{i} 表格行被接到正文末尾（应独占一行）")
         if line.startswith("|"):
             n = _cells(line)
             if not in_table:
                 in_table, header_cols, tbl_start = True, n, i
             elif n != header_cols:
                 problems.append(
-                    f"docs/README.md:{i} 表格列数 {n}≠表头 {header_cols}（块起 L{tbl_start}，疑似两行合并或缺列）")
+                    f"docs/_archive/INDEX.md:{i} 表格列数 {n}≠表头 {header_cols}（块起 L{tbl_start}，疑似两行合并或缺列）")
             if section != "全量清单":
-                problems.append(f"docs/README.md:{i} 表格行出现在「{section}」章节（应只在「全量清单」）")
+                problems.append(f"docs/_archive/INDEX.md:{i} 表格行出现在「{section}」章节（应只在「全量清单」）")
         else:
             in_table = False
 
-    # ⑤ 编号规范（提醒，不算问题）
+    # ⑤ 命名规范（提醒，不算问题）
+    #    编号段已封盘（2026-12-08，ACTIVE §四）：新文档按 `YYYY-MM-DD-<topic>.md` 进 docs。
+    #    规则必须同时放行两种形态——否则每篇新文档都吃一条「无编号」噪声：
+    #    2026-12-08 实测 147 条提醒全来自这条，3 条真提醒被埋掉。
     for p in sorted(docs.glob("*.md")):
-        if p.name != "README.md" and not re.match(r"^\d{3}-", p.name):
-            infos.append(f"docs/{p.name} 无三位编号前缀（收录规则见 docs/README.md 末节）")
+        if p.name != "README.md" and not name_complies(p.name):
+            infos.append(f"docs/{p.name} 命名不合规（既无三位/四位编号，也非 `YYYY-MM-DD-<topic>`；"
+                         f"收录规则见 docs/README.md 末节）")
 
     # ⑤a 资产说明.md 的目录表：首列声明的文件必须真在盘上（2026-11-29 加，R7-F40）
     #     目录表是「这个目录里有什么」的声明，声明一个不存在的文件 = 读者按图索骥扑空，
@@ -817,7 +955,7 @@ def lint(root: Path):
     #    本地看「收录了」、网页上看就是满屏断链。全量清单首列必须是 [x.md](x.md) 链接。
     #    只查「首列恰好是一个存在的 `NNN-*.md`」的行，bullet/目录行（vrm-tutorial/）不误报。
     section = ""
-    for i, line in enumerate(readme_text.splitlines(), 1):
+    for i, line in enumerate(index_text.splitlines(), 1):
         if line.startswith("## "):
             section = line[3:].strip()
             continue
@@ -825,7 +963,7 @@ def lint(root: Path):
             continue
         m = re.match(r"^\|\s*`(\d{3}-[\w.\-]+\.md)`\s*\|", line)
         if m and (docs / m.group(1)).exists():
-            problems.append(f"docs/README.md:{i} 清单条目 `{m.group(1)}` 是裸文件名"
+            problems.append(f"docs/_archive/INDEX.md:{i} 清单条目 `{m.group(1)}` 是裸文件名"
                             f"（GitHub 渲染成代码文本点不动）→ run.py docslint --fix 一键链接化")
 
     return problems, infos
@@ -835,12 +973,12 @@ RE_TABLE_DOC = re.compile(r"^\|\s*`(\d{3}-[\w.\-]+\.md)`\s*\|")
 
 
 def fix_links(docs_dir: Path) -> int:
-    """把「全量清单」表格首列的裸 `NNN-xxx.md` 转成 [name](name) 真链接（就地改 docs/README.md）。
+    """把「全量清单」表格首列的裸 `NNN-xxx.md` 转成 [name](../name) 真链接（就地改 docs/_archive/INDEX.md）。
 
     只动全量清单章节、只动首列恰好是一个存在文件的行；已是链接的行（701）原样跳过。
     返回改动行数。
     """
-    readme = docs_dir / "README.md"
+    readme = docs_dir / "_archive" / "INDEX.md"
     lines = readme.read_text(encoding="utf-8").splitlines(keepends=True)
     section, changed = "", 0
     for i, line in enumerate(lines):
@@ -852,7 +990,7 @@ def fix_links(docs_dir: Path) -> int:
         m = RE_TABLE_DOC.match(line)
         if m and (docs_dir / m.group(1)).exists():
             name = m.group(1)
-            lines[i] = line[:m.start(1) - 1] + f"[`{name}`]({name})" + line[m.end(1) + 1:]
+            lines[i] = line[:m.start(1) - 1] + f"[`{name}`](../{name})" + line[m.end(1) + 1:]
             changed += 1
     if changed:
         readme.write_text("".join(lines), encoding="utf-8")

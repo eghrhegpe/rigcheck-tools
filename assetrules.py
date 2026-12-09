@@ -1,0 +1,45 @@
+# -*- coding: utf-8 -*-
+"""assetrules.py — 判据规则表：骨链/白名单/区域/阈值从代码里搬出来。
+
+设计约束：
+- 规则只描述「期望」，不描述「怎么测」；
+- 加载后必须 `validate`：未知键报错、骨名不存在报错。白名单漏项的代价从改代码降成改 json，
+  所以校验必须比代码更严，否则「写错一个名字」会静默通过。
+"""
+import json, os
+
+KNOWN = {"asset", "chains", "allow_bones", "semantic", "regions", "thresholds"}
+DEFAULT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rules", "unicorn.json")
+
+
+def load(path=None):
+    """显式加载：path 为空返回 None（默认不读任何规则表）。
+
+    不默认读取是为了保住「登记必须显式」——否则 `--allow` 的负面用例会被文件静默放行。
+    """
+    p = path or DEFAULT_PATH
+    if not path or not os.path.exists(p):
+        return None
+    d = json.load(open(p, encoding="utf-8"))
+    unknown = set(d) - KNOWN
+    if unknown:
+        raise ValueError(f"规则表有未知键 {sorted(unknown)}，允许 {sorted(KNOWN)}")
+    return d
+
+
+def validate(rules, bone_names=None):
+    """骨架存在性校验：chains 缺失骨 → 阻断；allow_bones 缺失 → 仅告警（允许表可含变体专属骨）。"""
+    if not rules:
+        return []
+    errs = []
+    names = set(bone_names) if bone_names else None
+    if names is not None:
+        for b in rules.get("chains", []):
+            if b not in names:
+                errs.append(f"chains: 骨不存在 {b!r}")
+        for ob, rs in (rules.get("semantic") or {}).items():
+            for r in rs:
+                for b in r.get("allow", []):
+                    if b not in names:
+                        errs.append(f"semantic.{ob}: 骨不存在 {b!r}")
+    return errs

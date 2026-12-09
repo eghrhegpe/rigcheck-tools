@@ -29,6 +29,8 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import render_common as RC  # noqa: E402  出图/相机唯一实现（T2b）
+import shotlib as SL                  # noqa: E402  出图清单（blend/机位/姿势）
 import riglib  # noqa: E402
 import rig_profile as rp
 import palette_util as pu  # noqa: E402
@@ -200,8 +202,12 @@ def _render_legend(sc, cam, cam_data, meshes, colors, outdir, tag, rw, rh):
         made.append(sw)
         made.append(_text(cam, nm, size, x + size * 1.05, y, white))
     out = os.path.join(outdir, f"{tag}_legend.png")
-    sc.render.filepath = out
-    bpy.ops.render.render(write_still=True)
+    RC.render_to(sc, out, guard=False)
+    try:
+        SL.stamp(outdir, [out], "pose_shot", 2, blend=bpy.data.filepath, cam=cam,
+                 view="legend", pose="legend", res=(lw, lh), extra={"legend": True})
+    except Exception as e:
+        print("STAMP_ERROR %s" % e)
     for ob in made:
         cu = ob.data if ob.type == "FONT" else None
         bpy.data.objects.remove(ob, do_unlink=True)
@@ -270,11 +276,7 @@ def main(argv=None) -> int:
     sc.render.resolution_x, sc.render.resolution_y = rw, rh
     sc.render.film_transparent = False
 
-    cam_data = bpy.data.cameras.new("POSESHOT")
-    cam_data.type = "ORTHO"
-    cam = bpy.data.objects.new("POSESHOT", cam_data)
-    sc.collection.objects.link(cam)
-    sc.camera = cam
+    cam, cam_data = RC.create_ortho_cam(sc, "POSESHOT")
 
     def flush(n=2):
         for _ in range(n):
@@ -319,6 +321,11 @@ def main(argv=None) -> int:
     cam_data.ortho_scale = (max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])
                             * rp.SHOT_ORTHO_MARGIN)
 
+    axis_frame = (o.get("axis-frame") or "local").strip().lower()
+    if axis_frame not in ("local", "world"):
+        print(f"WARN --axis-frame 只认 local/world，收到 {axis_frame!r}，按 local 跑", file=sys.stderr)
+        axis_frame = "local"
+
     def apply_pose(expr):
         for part in expr.split("+"):
             bone, axis, deg = part.strip().split(":")
@@ -327,6 +334,11 @@ def main(argv=None) -> int:
                 print(f"WARN 找不到骨 {bone}，跳过", file=sys.stderr)
                 continue
             pose_util.mute(pb)
+            if axis_frame == "world":
+                # 世界轴：与 pose_proof 同语义（`upper_arm.L:y:-90` = 真侧举）。
+                # 前提是父骨在 rest；多骨同一链时按顺序摆，读数会偏，只适合单骨探针。
+                pose_util.set_world(pb, axis, deg)
+                continue
             pb.rotation_mode = "XYZ"
             e = list(pb.rotation_euler)
             e[AXIS[axis.strip().lower()]] += float(deg) * 3.141592653589793 / 180.0
@@ -379,8 +391,13 @@ def main(argv=None) -> int:
         for view in views:
             aim(view)
             path = os.path.join(outdir, f"{tag}_{name}_{view}.png")
-            sc.render.filepath = path
-            bpy.ops.render.render(write_still=True)
+            RC.render_to(sc, path, guard=False)
+            try:
+                SL.stamp(outdir, [path], "pose_shot", 2, blend=bpy.data.filepath, cam=cam,
+                         view=view, pose=name, res=(rw, rh),
+                         extra={"tag": tag, "close": close})
+            except Exception as e:
+                print("STAMP_ERROR %s（清单缺失，shot_audit 会判来历不明）" % e)
             files[(name, view)] = path
         for ob in labels:
             cu = ob.data
@@ -395,7 +412,7 @@ def main(argv=None) -> int:
             json.dump({k: {"rgb": [round(c, 4) for c in v[:3]], "verts": _vc.get(k, 0)}
                        for k, v in sorted(colors.items())}, f, ensure_ascii=False, indent=1)
         print(f"JSON {jp}（{len(colors)} 件颜色）")
-        # 图例默认交给 `legend_render.py`（PIL 字体清晰）；bpy 文字版只在显式要时出
+        # 图例工具 `legend_render.py` 已于 2026-12-08 退役（零调用方）；本工具的 bpy 文字版照旧可用
         if str(o.get("legend", "0")).strip().lower() not in ("0", "off", "false", "no"):
             _render_legend(sc, cam, cam_data, meshes, colors, outdir, tag, rw, rh)
 
@@ -420,6 +437,12 @@ def main(argv=None) -> int:
     sheet.filepath_raw = out
     sheet.file_format = "PNG"
     sheet.save()
+    try:
+        SL.stamp(outdir, [out], "pose_shot", 2, blend=bpy.data.filepath, cam=None, view="sheet",
+                 pose=",".join(n for n, _ in states), res=None,
+                 extra={"grid": True, "derived_from": list(files.values())})
+    except Exception as e:
+        print("STAMP_ERROR %s" % e)
     print(f"SHEET {out}（{len(states)} 状态 × {len(views)} 视角，行=视角 列=状态）")
     if heat and heat_json:
         _dump_heat(outdir, tag, heat_json)

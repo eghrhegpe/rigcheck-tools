@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""跑表前硬前置：截图判据链的回归全绿才算“可跑表”。
+
+    python3 preflight.py            # 快检：自洽/截图/台账/提交通道 + manifest 金样
+    python3 preflight.py --full     # 加全量 test_regression（~60s）
+
+金样（TestManifestBuildGolden）必须在这里跑：12-07 它红了三周没人发现，`--outfit`
+分支的 NameError 一直带病。凡是“平时没人跑”的测试，都挂到这个入口。
+"""
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+FAST = [
+    ("自洽判据", [sys.executable, "test_view_selfcheck.py"]),
+    ("截图基线", [sys.executable, "test_shot_base.py"]),
+    ("台账自洽块", [sys.executable, "test_manifest_selfcheck.py"]),
+    ("提交期旁路", [sys.executable, "test_precommit_paths.py"]),
+    ("manifest 金样", [sys.executable, "test_regression.py", "TestManifestBuildGolden"]),
+]
+FULL = [("全量回归", [sys.executable, "test_regression.py"])]
+
+
+def run(jobs):
+    bad = []
+    for name, cmd in jobs:
+        r = subprocess.run(cmd, cwd=str(HERE), capture_output=True, text=True, encoding="utf-8")
+        ok = r.returncode == 0
+        print(f"{'PASS' if ok else 'FAIL'}  {name}")
+        if not ok:
+            tail = "\n".join((r.stdout or r.stderr or "").strip().splitlines()[-6:])
+            print(f"      {tail}")
+            bad.append(name)
+    return bad
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    jobs = FAST + (FULL if "--full" in argv else [])
+    bad = run(jobs)
+    print(f"preflight: {'全绿' if not bad else '红 ' + ' / '.join(bad)}")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -16,6 +16,7 @@ import numpy as np
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import render_common as RC  # noqa: E402  出图/相机唯一实现（T2b）
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 from riglib import pick_armature, mesh_children, clear_pose  # noqa: E402
 
@@ -91,10 +92,8 @@ def main():
 
     center, size = setup_scene(scene, meshes, o)
 
-    cam_data = bpy.data.cameras.new("tt_cam")
-    cam_data.type = "ORTHO"
+    cam, cam_data = RC.create_ortho_cam(scene, "tt_cam")
     cam_data.ortho_scale = max(size.x, size.z) * 1.2
-    cam = bpy.data.objects.new("tt_cam", cam_data)
     scene.collection.objects.link(cam)
     scene.camera = cam
 
@@ -114,10 +113,16 @@ def main():
         cam.location = center + offset
         cam.rotation_euler = (center - cam.location).to_track_quat("-Z", "Y").to_euler()
         scene.frame_set(1)
-        scene.render.filepath = os.path.join(png_dir, f"f{i + 1:04d}")
-        bpy.ops.render.render(write_still=True)
+        RC.render_to(scene, os.path.join(png_dir, f"f{i + 1:04d}"), guard=False)
 
-    print(f"TT_PNGS {png_dir} frames={n_frames}")
+    # 序列抽帧守门（docs/1167 §4 序列组）：只判有没有东西，不判构图（绕圈贴边正常）
+    from shotlib import assert_sequence_samples
+    picks = [os.path.join(png_dir, "f%04d.png" % i)
+             for i in (1, max(1, n_frames // 2), n_frames)]
+    picks = [p for p in picks if os.path.isfile(p)]
+    if picks:
+        assert_sequence_samples(picks)
+    print(f"TT_PNGS {png_dir} frames={n_frames} guarded={len(picks)}")
     return 0
 
 

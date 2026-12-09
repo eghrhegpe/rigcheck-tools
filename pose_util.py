@@ -20,7 +20,34 @@
 
 只静音传进来的那根骨；父骨上的约束不动（父骨被驱动不影响子骨**局部**旋转的增量）。
 """
+import math
+
 SAVED = {}
+
+# 世界轴 → 3×3 旋转轴向量（摆骨语义按**世界**轴算，换哪根骨意思都一样）
+AXES = {"x": (1, 0, 0), "y": (0, 1, 0), "z": (0, 0, 1)}
+
+
+def world_basis(pb, axis, deg):
+    """把「世界轴 R(axis,deg)」换算成该骨的 matrix_basis 欧拉（前提：父级仍在 rest）。
+
+    为什么需要：直接改 `rotation_euler[0/1/2]` 绕的是**骨局部**轴。对垂下来的手臂，
+    局部 X 是「前后摆」而正交正面相机几乎看不出轮廓变化——`papers/pose_proof.py`
+    第一版九张图清一色「手臂朝下」就是栽在这。pose_proof 用世界轴后
+    `upper_arm.L:Y:-90` 才是真侧举（质心 420mm+，局部 X 只有 78mm）。
+    """
+    from mathutils import Matrix, Vector
+    ax = AXES[str(axis).lower()] if isinstance(axis, str) else Vector(axis)
+    R = Matrix.Rotation(math.radians(float(deg)), 3, ax)
+    M = pb.bone.matrix_local.to_3x3()
+    return (M.inverted() @ R @ M).to_euler("XYZ")
+
+
+def set_world(pb, axis, deg):
+    """按世界轴摆一根骨（rotation_mode=XYZ + 换算欧拉）。"""
+    pb.rotation_mode = "XYZ"
+    pb.rotation_euler = world_basis(pb, axis, deg)
+    return pb
 
 
 def mute(pb):

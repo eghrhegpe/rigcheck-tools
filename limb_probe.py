@@ -1,7 +1,7 @@
 """limb_probe.py — 单个肢体件特写探针：只动这根骨、只框这条腿、出「静息 | 摆后 | 差异」三联图
 
     blender -b asset.blend -P limb_probe.py -- --bone foot.L [--deg 35] [--axis X]
-        [--pair 0] [--outdir _rigcheck/reports] [--tag footL] [--res 700] [--pad 1.35]
+        [--pair 0] [--outdir _rigcheck/reports] [--tag footL] [--res 1024] [--pad 1.35]
 
 为什么要有它（2026-12-05）：仓里所有渲图工具（pose_render / hilite_render / view_compare /
 run.py shots）都按**全模型包围盒**取景，于是「正在绑脚」时看到的是全身缩略图，脚占 30 像素；
@@ -246,7 +246,7 @@ def main():
         return 2
     deg = float(o.get("deg", 35))
     axis = AXIS.get(str(o.get("axis", "X")).upper(), 0)
-    res = int(o.get("res", 700))
+    res = int(o.get("res", 1024))  # 12-07 统一长边 1024
     pad = float(o.get("pad", 1.35))
     outdir = o.get("outdir", "_rigcheck/reports")
     tag = o.get("tag", bone_in.replace(".", ""))
@@ -468,11 +468,13 @@ def main():
     for v in views:
         a = load_png(os.path.join(outdir, f"{tag}_rest_{v}.png"), res)
         b = load_png(os.path.join(outdir, f"{tag}_pose_{v}.png"), res)
-        gap = np.ones((res, 6, 4), np.float32)
         # 首选顶点色原图（颜色在拓扑上），退回投影热区
         third = load_png(heat_paths[v], res) if v in heat_paths else diffs[v]
-        save_png(np.concatenate([a, gap, b, gap, third], axis=1),
-                 os.path.join(outdir, f"{tag}_panel_{v}.png"))
+        # 12-07 三联面板与 shots 拼图同宽：不插 gap，改成在 1024 边界上压 2px 暗线
+        panel = np.concatenate([a, b, third], axis=1)
+        for k in (1, 2):
+            panel[:, k * res - 1:k * res + 1, :3] = 0.08
+        save_png(panel, os.path.join(outdir, f"{tag}_panel_{v}.png"))
 
     out = {
         "bone": bone, "mode": mode, "sides": sides, "axis": "XYZ"[axis], "deg": deg,

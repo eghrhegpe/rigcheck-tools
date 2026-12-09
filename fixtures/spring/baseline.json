@@ -1,0 +1,53 @@
+{
+  "note": "仓内 fixture 的固化基线读数；离线测试按这里的容差区间比对，不要求逐位相等。",
+  "source_doc": "docs/1114-vrm_springbone_feasibility_2026-12-07.md",
+  "source_workdir": ".work/t5_springbone_node_2026-12-07/summary.json",
+  "file": "min_hair_4j.vrm.glb",
+  "size_bytes": 2716,
+  "config": {
+    "frames": 180,
+    "static_frames": 60,
+    "step_frames": 120,
+    "dt": 0.016666666666666666,
+    "step_deg": 20,
+    "drive_bone": "hips",
+    "tip": "hair_3",
+    "step_axis": "Z"
+  },
+  "parse": {
+    "humanoid_hit": 15,
+    "humanoid_required": 15,
+    "chain_count": 1,
+    "joint_names": ["hair_0", "hair_1", "hair_2", "hair_3"],
+    "joint_count": 4,
+    "stiffness": 0.3,
+    "dragForce": 0.5,
+    "gravityPower": 1.0,
+    "gravityDir": [0, -1, 0],
+    "hitRadius": 0.01,
+    "collider_count": 0,
+    "collider_group_count": 0
+  },
+  "runtime": {
+    "droop_mm_3d": 158.26,
+    "droop_mm_y": 118.22,
+    "step_max_disp_mm": 115.53,
+    "step_peak_frame": 69,
+    "overshoot_vs_rigid_mm": 11.34,
+    "settle_frame": 70,
+    "lag_settle_frame": 72,
+    "final_residual_vs_rigid_mm": 158.26
+  },
+  "tolerance": {
+    "droop_mm_3d": {"rel": 0.20, "abs_mm": 15.0, "basis": "确定性求解但跨 node/平台/three-vrm 小版本存在浮点与求解器漂移；取基线 ±20% 相对带，15mm 绝对地板兜底小数值。"},
+    "step_max_disp_mm": {"rel": 0.20, "abs_mm": 15.0, "basis": "同垂落口径：±20% 相对带 + 15mm 绝对地板。"},
+    "overshoot_vs_rigid_mm": {"abs_mm": 5.0, "basis": "基线仅 11.34mm，相对带会过窄；取 ±5mm 绝对带，容忍刚性参考轨与惯性分量的平台漂移。"},
+    "step_peak_frame": {"frames": 10, "basis": "峰值帧受离散步长影响，±10 帧（约 1/6 扫描窗）。"},
+    "lag_settle_frame": {"frames": 15, "basis": "收敛帧对阻尼/拖拽参数敏感，±15 帧宽判带，不做硬相等。"}
+  },
+  "versions": {
+    "node": "v22.23.4",
+    "three": "0.187.0",
+    "three_vrm": "3.6.1"
+  }
+}

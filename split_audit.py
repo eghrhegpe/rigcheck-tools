@@ -25,7 +25,7 @@ except ModuleNotFoundError:  # pragma: no cover
     bpy = None
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from rigcheck_util import parse_kv_argv  # noqa: E402
+from rigcheck_util import parse_kv_argv, repo_rel, sha256_of  # noqa: E402
 
 AUDIT_REV = 2
 PART_WORDS = ("body", "head", "face", "hair", "brow", "eye", "mouth", "ear",
@@ -48,6 +48,9 @@ def audit(strict=False):
         "tool_rev": AUDIT_REV,
         "source": "split_gate",
         "gate_rev": sg.SPLIT_GATE_REV,
+        # 被测件归属（docs/1108 §八）：只按资产名索引的读数会被当成另一套服装的判词
+        "file": repo_rel(bpy.data.filepath),
+        "src_sha": sha256_of(bpy.data.filepath, short=16),
         "verdict": r["verdict"],                    # SPLIT_PASS / SPLIT_FAIL
         "parts": st["parts"],
         "materials": st["materials"],

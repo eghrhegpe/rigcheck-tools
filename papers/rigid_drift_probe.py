@@ -8,20 +8,19 @@
 
 输出每件一行 + 全件 ratio 的 p95 / max。
 """
-import bpy, json, sys, math
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from rigcheck_util import seg_dist  # noqa: E402
+
+import bpy, json, math
 from mathutils import Vector
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 out = None
 if "--out" in argv:
     out = argv[argv.index("--out") + 1]
-
-
-def seg_dist(p, a, b):
-    ab = b - a
-    L2 = ab.length_squared
-    t = 0.0 if L2 < 1e-12 else max(0.0, min(1.0, (p - a).dot(ab) / L2))
-    return (p - (a + ab * t)).length
 
 
 arm = next((o for o in bpy.data.objects if o.type == "ARMATURE"), None)

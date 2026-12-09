@@ -3,7 +3,7 @@
     blender -b --factory-startup -P _rigcheck\\view_compare.py -- ^
         --models v1.obj v2.obj v3.obj v4.obj ^
         [--glob <通配>] [--ref-front views/front.png] [--ref-back views/back.png] ^
-        --outdir <资产>/.work/viewcompare [--views front,back,side,q34] ^
+        --outdir <资产>/.work/viewcompare [--views front,back,right,q34] ^
         [--mode tex|gray] [--size 800] [--layout rows]
 
 为什么存在（2026-12-03）：目视判定是「判据已清单化、执行完全自由化」的两截。
@@ -42,7 +42,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import facing as facing_mod          # noqa: E402  骨架正面轴判据
 import obj_facing                     # noqa: E402  无骨架白模几何朝向判据
 import render_common                  # noqa: E402  渲染口径单源（灰模/带材质/相机/像素）
-from rigcheck_util import argv_after_ddash, ensure_utf8_stdio  # noqa: E402
+import shotlib as S                   # noqa: E402
+import view_contract as VC           # noqa: E402  视图命名唯一契约  出图清单（manifest：机位/来源）
+from rigcheck_util import argv_after_ddash, ensure_utf8_stdio, repo_rel  # noqa: E402
 import riglib                         # noqa: E402  import_model 唯一实现
 from riglib import static_bbox as mesh_bbox  # noqa: E402  rest 包围盒唯一实现
 
@@ -55,8 +57,9 @@ def parse_args():
     ap.add_argument("--glob", default="", help="通配符，自动展开进 --models（如 'v*.obj'）")
     ap.add_argument("--ref-front", default="", help="正面参考图（置顶行）")
     ap.add_argument("--ref-back", default="", help="背面参考图（置顶行）")
+    ap.add_argument("--refs", nargs="*", default=[], help="按 --views 顺序逐视角参考图（推荐：三视图输入源）")
     ap.add_argument("--outdir", required=True, help="输出目录（绝对路径）")
-    ap.add_argument("--views", default="front,back,side", help="视角，逗号分隔")
+    ap.add_argument("--views", default=",".join(VC.DEFAULT_VIEWS), help="视角，逗号分隔；side 会归一为 right")
     ap.add_argument("--mode", default="tex", choices=["tex", "gray"],
                     help="tex=带材质 EEVEE；gray=白模单色 Workbench")
     ap.add_argument("--size", type=int, default=800, help="每视角渲染边长（px）")
@@ -165,7 +168,8 @@ def render_one_model(a, path, tag, gray):
     front_dir, side_dir, back_dir, fsrc = fd
     print(f"FACING {tag} {fsrc} front={front_dir} side={side_dir} back={back_dir}")
 
-    views = {"front": front_dir, "back": back_dir, "side": side_dir,
+    views = {"front": front_dir, "back": back_dir, "right": side_dir,
+             "left": (-side_dir[0], -side_dir[1], -side_dir[2]),
              "q34": (-0.75, -0.65, 0.10), "q34b": (0.75, -0.65, 0.10), "top": (0, 0.001, 1)}
     aspect = a.size / max(1, a.size)
 
@@ -178,16 +182,22 @@ def render_one_model(a, path, tag, gray):
     os.makedirs(a.outdir, exist_ok=True)
     outs = []
     for name in a.views.split(","):
-        name = name.strip()
+        name = VC.normalize_view(name.strip())
         if name not in views:
             continue
         forward = Vector(views[name]).normalized()
-        cam.location = Vector(center) - forward * dist
+        cam.location = Vector(center) + forward * dist  # 相机放在正面上方看回来（与 shots 同口径，2026-12-07 修 180° 反）
         cam.rotation_euler = (Vector(center) - cam.location).to_track_quat("-Z", "Y").to_euler()
         cam_data.ortho_scale = ortho_for(views[name])
         out = os.path.join(os.path.abspath(a.outdir), f"{tag}_{name}.png")
         bpy.context.scene.render.filepath = out
         bpy.ops.render.render(write_still=True)
+        try:
+            S.stamp(a.outdir, [out], "view_compare", 2, blend=None, cam=cam, view=name,
+                    pose="as-is", res=(a.size, a.size),
+                    extra={"source": repo_rel(os.path.abspath(path)), "mode": a.mode})
+        except Exception as e:
+            print("STAMP_ERROR %s（清单缺失，shot_audit 会判来历不明）" % e)
         print("RENDER " + out)
         outs.append(out)
     return outs
@@ -220,7 +230,8 @@ def main():
 
     # 参考图置顶行（若给了）
     ref_planes = []
-    for ref in [p for p in (a.ref_front, a.ref_back) if p]:
+    ref_list = list(a.refs) if a.refs else [p for p in (a.ref_front, a.ref_back) if p]
+    for ref in ref_list:
         try:
             ref_planes.append(("ref", load_plane(ref, a.size)))
         except Exception as e:
@@ -241,10 +252,77 @@ def main():
 
     if ref_planes:
         ref_imgs = [p for _, p in ref_planes]
-        h = max(p.shape[0] for p in ref_imgs)
-        ref_imgs = [np.pad(p, ((0, h - p.shape[0]), (0, 0), (0, 0))) if p.shape[0] < h else p
-                    for p in ref_imgs]
-        ref_row = np.concatenate(ref_imgs, axis=1)
+        # 统一「尺子」：参考图裁到人物外框，按模型格的人物高度缩放，脚底对齐同一基线。
+        # 不裁不缩时 512×1024 的逐视角图和 1024 渲染格里的人物高度根本不可比。
+        def _bbox(arr, tol=0.05):
+            """人物外框；底部只认「宽行」，避开参考图上烤死的 正面/背面 小字（窄行会把框拉长、
+            把人物缩一圈——2026-12-07 在私服2 上实测到）。"""
+            edge = np.concatenate([arr[:, :6, :3], arr[:, -6:, :3]], axis=1)
+            row_bg = np.median(edge, axis=1)
+            m = (np.abs(arr[:, :, :3] - row_bg[:, None, :]).max(axis=2) > tol)
+            if not m.any():
+                return 0, arr.shape[0], 0, arr.shape[1]
+            rows_w = m.sum(axis=1)
+            has = rows_w > 0
+            # 按「空行 >=2」切段，取最宽的一段当人物；参考图底部烤死的小字是另一段窄行
+            runs = []
+            start = None
+            gap = 0
+            for y in range(len(has)):
+                if has[y]:
+                    if start is None:
+                        start = y
+                    gap = 0
+                elif start is not None:
+                    gap += 1
+                    if gap >= 8:
+                        runs.append((start, y - gap + 1))
+                        start = None
+            if start is not None:
+                runs.append((start, len(has)))
+            top, bot = max(runs, key=lambda r: rows_w[r[0]:r[1]].max())
+            cols = np.where(m[top:bot].any(axis=0))[0]
+            return int(top), int(bot), int(cols.min()), int(cols.max()) + 1
+
+        def _resize(arr, h, w):
+            ys = np.linspace(0, arr.shape[0] - 1, h).astype(int)
+            xs = np.linspace(0, arr.shape[1] - 1, w).astype(int)
+            return arr[np.ix_(ys, xs)]
+
+        model_cell = grid_rows[0][1][:, :a.size]
+        mbg = model_cell[2, 2, :]
+        my0, my1, mx0, mx1 = _bbox(model_cell)
+        mh = my1 - my0
+        mcx = (mx0 + mx1) / 2.0
+        fixed = []
+        for p in ref_imgs:
+            y0, y1, x0, x1 = _bbox(p)
+            crop = p[y0:y1, x0:x1]
+            cap = int(a.size * 0.96)
+            k = mh / max(1, crop.shape[0])
+            w = int(round(crop.shape[1] * k))
+            if w > cap:
+                k = cap / max(1, crop.shape[1])
+                w = cap
+            h = max(1, int(round(crop.shape[0] * k)))
+            crop = _resize(crop, h, w)
+            # 参考图底色是浅米灰影棚，和渲染灰底不同：按「行内两侧边缘的中位色」判背景，
+            # 换成渲染底色，人物白袜/白衬衫与底色差 >0.05 会被保留。
+            edge = np.concatenate([crop[:, :4, :3], crop[:, -4:, :3]], axis=1)
+            row_bg = np.median(edge, axis=1)
+            d = np.abs(crop[:, :, :3] - row_bg[:, None, :]).max(axis=2)
+            crop[:, :, :3] = np.where((d < 0.05)[:, :, None], mbg[:3], crop[:, :, :3])
+            sq = np.ones((a.size, a.size, p.shape[2]), dtype=np.float32) * mbg
+            yy = min(max(0, my1 - h), a.size - h)
+            xx = min(max(0, int(round(mcx - w / 2.0))), a.size - w)
+            # 参考图自带浅灰影棚底，直接贴会变成一块白方块：边缘 18px 羽化融进渲染底色
+            fy = np.minimum(np.arange(h), np.arange(h)[::-1])[:, None]
+            fx = np.minimum(np.arange(w), np.arange(w)[::-1])[None, :]
+            alpha = np.clip(np.minimum(fy, fx) / 18.0, 0.0, 1.0)[:, :, None]
+            sq[yy:yy + h, xx:xx + w, :3] = (sq[yy:yy + h, xx:xx + w, :3] * (1.0 - alpha)
+                                            + crop[:, :, :3] * alpha)
+            fixed.append(sq)
+        ref_row = np.concatenate(fixed, axis=1)
         grid_rows.insert(0, ("ref", ref_row))
 
     # 纵向堆叠
@@ -258,11 +336,19 @@ def main():
     # 拼图：纯 numpy，不引 PIL（Blender 自带 numpy；PIL 不在 Blender 的 sys.path 内，
     # uv_area_budget 是纯 Python 跑所以有 PIL，Blender 内没有）。
     grid_path = os.path.join(os.path.abspath(a.outdir), "view_compare_grid.png")
+    grid_sources = [p for _, outs in rows for p in outs]
+
     out_img = bpy.data.images.new("view_compare_grid", big.shape[1], big.shape[0], alpha=True)
     out_img.pixels.foreach_set(big.reshape(-1))
     out_img.filepath_raw = grid_path
     out_img.file_format = "PNG"
     out_img.save()
+    try:
+        S.stamp(a.outdir, [grid_path], "view_compare", 2, blend=None, cam=None, view="grid",
+                pose="as-is", res=None,
+                extra={"grid": True, "derived_from": grid_sources})
+    except Exception as e:
+        print("STAMP_ERROR %s（拼图缺清单，shot_audit 会判来历不明）" % e)
     print("VIEWCOMPARE_GRID " + grid_path)
     print(f"VIEWCOMPARE_DONE rows={len(grid_rows)} mode={a.mode} views={a.views}")
     return 0

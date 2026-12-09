@@ -29,6 +29,15 @@ from pathlib import Path
 
 REV = 1
 
+# 表情网络三档（docs/1108 T4）：只认结构存在性，不判演得好不好。
+TIER_TOKENS = {
+    "眼": ("blink", "wink", "eye", "pupil", "iris"),
+    "眉": ("brow",),
+    "口": ("mouth", "lip", "jaw", "tongue", "teeth", "tooth", "od_"),
+}
+ORAL_TOKENS = ("tongue", "jaw", "teeth", "tooth")
+ORAL_MESH_TOKENS = ("mouth", "lip", "口腔")
+
 
 class GlbError(Exception):
     pass
@@ -65,6 +74,36 @@ def parse_expect(spec: str) -> dict[str, list[str]]:
             raise ValueError(f"expect 项不完整：{chunk!r}")
         out[name.strip()] = ks
     return out
+
+
+def expression_coverage(rows: list[dict]) -> dict:
+    """把形态键按「眼 / 眉 / 口」三档归并，并判口腔结构在不在。
+
+    为什么单列（docs/1108）：`glb_morph_peek` 原来的 `--expect` 是「某件该带哪几个键」，
+    对上游件（键名不归我们管）只能一路 WARN；CXP 路线强调「眼睛、嘴、表情三缺一不做」，
+    需要的不是逐件键名对账，而是**整套网络齐不齐**。本函数只数结构，不判表演。
+    """
+    tiers = {t: set() for t in TIER_TOKENS}
+    oral_keys, oral_meshes = set(), []
+    for r in rows:
+        for k in r.get("keys") or []:
+            low = k.lower()
+            for tier, toks in TIER_TOKENS.items():
+                if any(tok in low for tok in toks):
+                    tiers[tier].add(k)
+            if any(tok in low for tok in ORAL_TOKENS):
+                oral_keys.add(k)
+        name = (r.get("name") or "").lower()
+        if any(tok in name for tok in ORAL_MESH_TOKENS):
+            oral_meshes.append(r.get("name"))
+    covered = [t for t in ("眼", "眉", "口") if tiers[t]]
+    return {"tiers": {t: sorted(tiers[t]) for t in tiers},
+            "counts": {t: len(tiers[t]) for t in tiers},
+            "covered": covered, "tiers_total": 3,
+            "oral_keys": sorted(oral_keys), "oral_meshes": oral_meshes,
+            "oral": bool(oral_keys or oral_meshes),
+            "verdict": "齐" if len(covered) == 3 and (oral_keys or oral_meshes)
+                       else ("缺 %d 档" % (3 - len(covered)) + ("" if oral_keys or oral_meshes else " 且无口腔"))}
 
 
 def probe_morphs(path: str | Path, expect: dict[str, list[str]]) -> dict:
@@ -150,6 +189,8 @@ def main(argv=None) -> int:
     ap.add_argument("--expect", default="", help="name=key1,key2;name2=key")
     ap.add_argument("--out", default="")
     ap.add_argument("--quiet", action="store_true")
+    ap.add_argument("--coverage", action="store_true",
+                    help="表情网络审计：按 眼/眉/口 三档数形态键 + 口腔结构（只报不判）")
     a = ap.parse_args(argv)
     p = Path(a.path)
     if not p.exists() or p.suffix.lower() != ".glb":
@@ -164,6 +205,10 @@ def main(argv=None) -> int:
     if a.out:
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)
         Path(a.out).write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")
+    cov = None
+    if a.coverage:
+        cov = expression_coverage(r["rows"])
+        r["expression_coverage"] = cov
     if not a.quiet:
         print(f"== 形态键探针 {p.name} (rev {REV}) ==")
         for row in r["rows"]:
@@ -171,8 +216,18 @@ def main(argv=None) -> int:
                 print(f"  {row['name']:<14} prims={row['prims']:<3} keys={row['keys']}")
         for f in r["findings"]:
             print(f"  {f['level']:<4} {f['code']:<22} {f['mesh']}: {f['msg']}")
+        if cov:
+            oral_txt = []
+            if cov["oral_meshes"]:
+                oral_txt.append(cov["oral_meshes"][0])
+            if cov["oral_keys"]:
+                oral_txt.append("%d 个舌/颌/齿键" % len(cov["oral_keys"]))
+            print("  EXPR 眼 %d / 眉 %d / 口 %d 键；口腔 %s（%s）→ %s" % (
+                cov["counts"]["眼"], cov["counts"]["眉"], cov["counts"]["口"],
+                "有" if cov["oral"] else "无", "、".join(oral_txt) or "—", cov["verdict"]))
         print(f"  判读 {r['verdict']}（FAIL {len([f for f in r['findings'] if f['level']=='FAIL'])} / "
               f"WARN {len([f for f in r['findings'] if f['level']=='WARN'])}）")
+    # 覆盖率是审计读数，不改探针退出码（0/1 仍只看结构 FAIL）
     return 1 if r["verdict"] == "FAIL" else 0
 
 

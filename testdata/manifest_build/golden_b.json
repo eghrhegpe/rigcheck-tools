@@ -1,45 +1,64 @@
 {
+ "schema": 2,
  "asset": "fixture_b",
+ "kind": "character",
+ "source": "tripo",
+ "files": {
+  "blend": null,
+  "glb": "_rigcheck/testdata/manifest_build/fake_asset.glb",
+  "blend_mb": null,
+  "glb_mb": 0.0,
+  "glb_sha": "d57ed0dd494a1e50c0f279bb857b7c6b6b69a5fe26cc93fd95a01f7e4bfb8c5f",
+  "sha_src": "freeze"
+ },
  "bind": "ok",
+ "known_limits": [],
+ "refs": {},
+ "selfcheck": {
+  "schema": 1,
+  "status": "not_run",
+  "tag": "native_not_run",
+  "checks": [],
+  "semantic_check": null,
+  "reference_anchor": null,
+  "semantic_reason": "not implemented（VLM rubric 未建）"
+ },
+ "geometry": {
+  "vertices": 57834,
+  "triangles": 50801,
+  "materials": 2,
+  "images": 1,
+  "height_m": 1.55,
+  "up_extent": [
+   0.62,
+   1.55,
+   0.38
+  ]
+ },
+ "rig": {
+  "skins": 1,
+  "joints": 73,
+  "max_influences": 4,
+  "weight_sum_range": [
+   0.99,
+   1.01
+  ],
+  "unweighted_vertices": 0,
+  "animations": [
+   "idle"
+  ],
+  "morph_targets": 0
+ },
  "checks": {
-  "anim_probe": {
-   "armature": "Armature",
-   "by_action": {
-    "walk": {
-     "edges_over_gate": 9,
-     "edges_total": 1200,
-     "frames": 2,
-     "frames_sampled": 2,
-     "max_mm": 13.2,
-     "worst_frame": 8
-    }
-   },
-   "frames_sampled": 2,
-   "gate_mm": 9.0,
-   "tool_rev": "anim_probe-2026-12-05"
-  },
-  "deform_pose": {
-   "named_pose_blocked": 0,
-   "named_pose_failed": 1,
-   "named_pose_runs": 1,
-   "named_pose_skipped": 0,
-   "tool_rev": "glb_probe-2026-12-05",
-   "worst": [
-    {
-     "gt_edge": 1,
-     "max_mm": 9.5,
-     "name": "T"
-    }
-   ]
+  "glb_gate": {
+   "verdict": "PASS",
+   "findings": [],
+   "tool_rev": "glb_gate-2026-12-05",
+   "rule_deps": {}
   },
   "deform_probe": {
    "armature": "Armature",
-   "blocked_bones": [],
-   "bone_axis_outside": [],
-   "double_deform_fixed": [],
-   "failed_poses": 4,
-   "gate_mm": 9.0,
-   "height_m": 1.55,
+   "tool_rev": "glb_probe-2026-12-05",
    "measured_from": "blend",
    "non_exported_modifiers": [
     {
@@ -47,79 +66,70 @@
      "type": "CORRECTIVE_SMOOTH"
     }
    ],
-   "over_poses_listed": 2,
+   "double_deform_fixed": [],
+   "readout_caveat": "blend_side_optimistic",
+   "poses_run": 96,
+   "failed_poses": 4,
    "over_total": 9,
-   "peak_axis": "Z",
+   "over_poses_listed": 2,
+   "peak_mm": 12.4,
    "peak_bone": "DEF-forearm.L",
+   "peak_axis": "Z",
    "peak_deg": -45,
    "peak_gt_edge": 6,
-   "peak_mm": 12.4,
-   "poses_blocked": 0,
-   "poses_run": 96,
-   "probe_generated": "2026-12-05T10:00:00+08:00",
-   "readout_caveat": "blend_side_optimistic",
-   "roll_flags": [],
    "src_report": "probe_bad.json",
-   "tool_rev": "glb_probe-2026-12-05",
+   "probe_generated": "2026-12-05T10:00:00+08:00",
+   "poses_blocked": 0,
+   "blocked_bones": [],
+   "gate_mm": 9.0,
+   "height_m": 1.55,
    "worst": [
     {
-     "axis": "Z",
      "bone": "DEF-forearm.L",
+     "axis": "Z",
      "deg": -45,
      "gt_edge": 6,
      "max_mm": 12.4
     }
+   ],
+   "bone_axis_outside": [],
+   "roll_flags": [],
+   "blend": "fixture.blend"
+  },
+  "deform_pose": {
+   "named_pose_runs": 1,
+   "named_pose_failed": 1,
+   "named_pose_skipped": 0,
+   "named_pose_blocked": 0,
+   "tool_rev": "glb_probe-2026-12-05",
+   "worst": [
+    {
+     "name": "T",
+     "gt_edge": 1,
+     "max_mm": 9.5
+    }
    ]
   },
-  "glb_gate": {
-   "findings": [],
-   "rule_deps": {},
-   "tool_rev": "glb_gate-2026-12-05",
-   "verdict": "PASS"
+  "anim_probe": {
+   "armature": "Armature",
+   "gate_mm": 9.0,
+   "tool_rev": "anim_probe-2026-12-05",
+   "frames_sampled": 2,
+   "by_action": {
+    "walk": {
+     "max_mm": 13.2,
+     "frames_sampled": 2,
+     "worst_frame": 8,
+     "frames": 2,
+     "edges_over_gate": 9,
+     "edges_total": 1200
+    }
+   }
   }
  },
- "files": {
-  "blend": null,
-  "blend_mb": null,
-  "glb": "_rigcheck/testdata/manifest_build/fake_asset.glb",
-  "glb_mb": 0.0,
-  "glb_sha": "d57ed0dd494a1e50c0f279bb857b7c6b6b69a5fe26cc93fd95a01f7e4bfb8c5f",
-  "sha_src": "freeze"
- },
- "geometry": {
-  "height_m": 1.55,
-  "images": 1,
-  "materials": 2,
-  "triangles": 50801,
-  "up_extent": [
-   0.62,
-   1.55,
-   0.38
-  ],
-  "vertices": 57834
- },
- "kind": "character",
- "known_limits": [],
+ "status": "PASS_WITH_LIMITS",
  "reasons": [
   "文件自带动作本身超线：walk 帧 8 达 13mm（gate 9.0mm）",
   "形变超线：4 个单骨姿态超 gate，明细见 checks.deform_probe"
- ],
- "refs": {},
- "rig": {
-  "animations": [
-   "idle"
-  ],
-  "joints": 73,
-  "max_influences": 4,
-  "morph_targets": 0,
-  "skins": 1,
-  "unweighted_vertices": 0,
-  "weight_sum_range": [
-   0.99,
-   1.01
-  ]
- },
- "schema": 1,
- "source": "tripo",
- "status": "PASS_WITH_LIMITS"
+ ]
 }

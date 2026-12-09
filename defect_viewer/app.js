@@ -9,6 +9,7 @@ import { createStage } from './js/stage3d.js';
 import { createViewportController } from './js/viewport.js';
 import { createAnimPane } from './js/anim.js';
 import { createHomePane } from './js/home.js';
+import { renderTools } from './js/tools.js';
 import { createRefImgPane } from './js/refimg.js';
 import { createDataLoader } from './js/data_loader.js';
 import { createPageTabHost } from './js/page_tabs.js';
@@ -22,7 +23,7 @@ import { STAGE_MIN, STAGE_CMD, PANESET, PAGE_META, D_TAB_SPECS, D_TAB_BY_KEY,
   RATIO_BAND_SMOOTH, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT,
   glbStemOf, jsonStemOf, MATCH_NOTE, matchNote, STOPS, SEV_HEX,
   FLAG_SPEC, FLAG_NAME, FLAG_COLOR, flagCodeOf, partActionOf, PART_ACTIONS, PART_ACTION_LABELS, partActionWeight, VOL_NA,
-  TOPO_NAME, PART_TERMS, partTerm, vModeAllowed } from './js/configs.js';
+  TOPO_NAME, PART_TERMS, partTerm, vModeAllowed, SEV_COLOR } from './js/configs.js';
 import { createUi } from './js/ui.js';
 import { matchAssetDefect as _matchAssetDefect } from './js/match.js';
 import { pickUvPreviewVariant } from './js/uv_preview.js';
@@ -648,7 +649,7 @@ function renderVariantLegend() {
   let html = '';
   if (vMode === 'clay') html = '无着色：看整体轮廓与拆件外形。判读请切到下面的诊断模式。';
   else if (vMode === 'comp') html = `每块一色（焊 0.1mm ${partTerm('component')}，≠UV 岛）。<br>${sw('#1D9E75', '一块一色')} 每色 = 一个${partTerm('component')}（拓扑壳，不是${partTerm('semantic')}）`;
-  else if (vMode === 'sus') html = `${sw(FLAG_COLOR[0], '深绿')} 未标记　${sw(SUS_COLOR, '橙红')} 命中判据<br>判据来自 part_peek，本页只画不改；点橙红看是哪类问题。`;
+  else if (vMode === 'sus') html = `${sw(SEV_COLOR.ERR, '错误(ERR)')}　${sw(SEV_COLOR.WARN, '警告(WARN)')}　${sw(SEV_COLOR.INFO, '读数(INFO)')}　${sw(SEV_COLOR.OK, '健康')}<br>分级来自 part_peek.severity_of（单一事实源），本页只画不改；闸门只拦 ERR，WARN 需显式采纳。`;
   else if (vMode === 'flags') html = [0, ...FLAG_SPEC.map(s => s.code), VOL_NA.code, 6].map(k =>
     sw(FLAG_COLOR[k], FLAG_NAME[k])).join('　') +
     `<br>每个${partTerm('component')}只取一个主色 = 最需处置项（同一${partTerm('component')}多判据时按处置优先级取最高）；洋红 = 未识别，先看同块「标记」列；灰 = 体积判据不适用（开壳${partTerm('component')}，体积符号无定义）。`;
@@ -840,10 +841,39 @@ function assetVisual(a) {
   const cover = renderOf(a, RENDER_ROLE.cover);
   if (cover) return imgTag(cover, a.dir + ' 3D 分色正面');
   if (a.art) return `<img src="${a.art}" alt="${esc(a.dir)}" onerror="this.style.display='none'">`;
-  const tok = (a.asset_id || '').split('_')[0];
-  const shot = (stat?.shots_dirs || []).find(s => s.includes(tok) || s.includes((a.dir || '').split('-').pop()));
-  return shot ? `<img src="/_rigcheck/reports/${shot}/${shot.replace(/^shots_/, '')}_grid.png" alt="${esc(a.dir)}" onerror="this.style.display='none'">` : '';
+  // 缩略图 URL 由 /api/status 的 a.thumb 给出（服务端只认真存在的那张）；
+  // 以前这里硬拼 shots/<stem>_grid.png，文件不在就 404 再被 onerror 藏掉（docs/1110 遗留）。
+  return a.thumb ? `<img src="${a.thumb}" alt="${esc(a.dir)}" onerror="this.style.display='none'">` : '';
 }
+/* 路径预警：引用路径找不到 / 缩略图多个候选 / 文档路径失效——清单在「台账 → 数据源」顶部。
+   只显示事实（哪条路径、哪个候选），修法留给人（docs/1110 补记三）。 */
+async function renderPathWarn() {
+  const box = $('srcWarn');
+  if (!box) return;
+  let d = null;
+  try { d = await (await fetch('/api/pathwarn', { cache: 'no-store' })).json(); } catch (e) { /* 接口没开也不挡数据源列表 */ }
+  if (!d) return;
+  if (d.error) { box.innerHTML = `<div class="pw-item warn">预警接口出错：${esc(d.error)}</div>`; return; }
+  if (!d.count) { box.innerHTML = '<div class="pw-ok" data-testid="vw-pathwarn-ok">路径预警：引用路径与缩略图全部对得上</div>'; return; }
+  const kindName = { ref_missing: '引用路径找不到', thumb_ambiguous: '缩略图多个候选', md_dangling: '文档路径失效' };
+  const rowOf = w => {
+    if (w.kind === 'thumb_ambiguous') {
+      return `<li><b>${kindName[w.kind]}</b> · ${esc(w.asset || '')}：候选 ${(w.candidates || []).map(x => esc(x)).join(' / ')}</li>`;
+    }
+    if (w.kind === 'md_dangling') {
+      return `<li><b>${kindName[w.kind]}</b> · ${esc(w.md || '')} → <code>${esc(w.path || '')}</code>${w.why ? `（${esc(w.why)}）` : ''}</li>`;
+    }
+    return `<li><b>${kindName[w.kind] || w.kind}</b> · ${esc(w.asset || '')} · ${esc(w.where || '')} → <code>${esc(w.path || '')}</code></li>`;
+  };
+  const all = (d.warnings || []).map(rowOf);
+  const head = all.slice(0, 6).join('');       // 头 6 条直接看；长尾折叠，别把数据源列表挤到下一屏
+  const rest = all.length > 6
+    ? `<details class="pw-fold"><summary>展开其余 ${all.length - 6} 条</summary><ul class="pw-list">${all.slice(6).join('')}</ul></details>`
+    : '';
+  box.innerHTML = `<div class="pw-head">⚠ 路径预警 <b>${d.count}</b> 条${Object.keys(d.by_kind || {}).map(k => ` · ${esc(kindName[k] || k)} ${d.by_kind[k]}`).join('')}</div>
+    <ul class="pw-list" data-testid="vw-pathwarn-list">${head}</ul>${rest}`;
+}
+
 function ledTab(sec) {
   ledSec = sec;
   document.querySelectorAll('.ltabs button').forEach(b => b.classList.toggle('on', b.dataset.sec === sec));
@@ -888,7 +918,8 @@ function renderStepper() {
     : '';
 }
 const TABFN = { overview: () => renderHome(), refimg: () => renderRefImg(), variant: () => renderVariant(),
-  anim: () => renderAnim(), uv: () => { renderUVPane(); renderTexturePane(); } };
+  anim: () => renderAnim(), uv: () => { renderUVPane(); renderTexturePane(); },
+  tools: () => renderTools() };
 document.querySelectorAll('#rail button[data-tab]').forEach(b => b.onclick = () => {
   const t = b.dataset.tab;
   if (b.dataset.locktip) { toast('⛔ ' + b.dataset.locktip); return; }
@@ -1616,6 +1647,7 @@ if (apiOK) {
     });
   }
   renderSources();
+  renderPathWarn();
   sel.onchange = () => { if (!sel.value) return; switchData(sel.value, { tab: curTab }); };
 
 
@@ -1899,8 +1931,6 @@ if (apiOK) {
       const meta = `${a.tri ? a.tri.toLocaleString()+' tri' : ''}${a.joints ? ' · '+a.joints+' joints' : ''}\n${glb}${a.known_limits_n ? ' · known_limits ' + a.known_limits_n : ''}`;
       const acts = (a.actions || []).join('\n');
       const hit = matchAssetDefect(a, 'defect_');
-      const tok = (a.asset_id || '').split('_')[0];      // congyu_tripo → congyu
-      const shot = (stat.shots_dirs || []).find(s => s.includes(tok) || s.includes((a.dir || '').split('-').pop()));
       const ds = a.deform_summary;
       const gateTag = ds ? ` / gate <b>${a.gate_mm ?? '?'}</b>mm` : '';
       const ov = deformOver(ds);
@@ -1954,7 +1984,7 @@ if (apiOK) {
                title="${a.art_reg ? '基准立绘（已登记 refs.character_art）' : '三视图目录启发式找到的立绘（未登记，可在「进门分析」登记）'} · 点开参考图页"
                data-refimg="${esc(a.dir)}"
                onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph',textContent:'立绘文件丢失'}))">`
-          : shot ? `<img src="/_rigcheck/reports/${shot}/${shot.replace(/^shots_/, '')}_grid.png" title="模型三视图渲图（该资产未登记基准立绘）" onerror="this.style.display='none'" onload="this.style.display='block'">`
+          : a.thumb ? `<img src="${a.thumb}" title="模型三视图渲图（该资产未登记基准立绘）" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph',textContent:'无渲图'}))">`
           : '<div class="ph">无立绘</div>'}
       </div>`;
     };
@@ -1971,12 +2001,10 @@ if (apiOK) {
     });
     ag.querySelectorAll('.acard').forEach(c => c.onclick = () => setAsset(c.dataset.dir, null));
     $('drawerGrid').innerHTML = stat.assets.map(a => {
-      const tok = (a.asset_id || '').split('_')[0];
-      const shot = (stat.shots_dirs || []).find(s => s.includes(tok) || s.includes((a.dir || '').split('-').pop()));
       return `<div class="ditem" data-dir="${esc(a.dir)}" data-testid="vw-drawer-item" title="${esc(a.dir)}（S${a.pointer ?? '—'}·${esc(a.status)}）">
-        ${shot ? `<img src="/_rigcheck/reports/${shot}/${shot.replace(/^shots_/, '')}_grid.png" alt="" onerror="this.remove()" onload="this.style.display='block'">` : '<div class="ph">无图</div>'}
+        ${(a.thumb || a.art) ? `<img src="${a.thumb || a.art}" alt="" onerror="this.remove()">` : '<div class="ph">无图</div>'}
         <div><div class="dname">${esc(a.dir)}</div><div class="dmeta">${statusLabel(a.status)} · ${a.tri ? a.tri.toLocaleString() + ' tri' : '面数未知'}</div></div>
-        <div class="dstage">S${a.pointer ?? '—'}</div></div>`;
+        <div class="dstage">S${a.pointer ?? '—'}${a.path_warn ? `<span class="pw-badge" title="引用路径预警 ${a.path_warn} 条：到「台账 → 数据源」看清单">⚠${a.path_warn}</span>` : ''}</div></div>`;
     }).join('');
     $('gasset').innerHTML = '<option>— 选择资产 —</option>' +
       stat.assets.map(a => `<option value="${esc(a.dir)}">${esc(a.dir)}</option>`).join('');
@@ -2891,11 +2919,24 @@ function applyData() {
     }
     compAttr = new THREE.BufferAttribute(cc, 3);
   }
-  if (D.suspect && D.suspect.length === D.n_verts) {
-    const sa = new Float32Array(D.suspect.length * 3);
-    const cOk = new THREE.Color(0x3a5c46), cSus = new THREE.Color(SUS_COLOR);
-    for (let i = 0; i < D.suspect.length; i++) {
-      const c = D.suspect[i] ? cSus : cOk;
+  // 分级通道（2026-12-09）：优先读 parts[].severity（单一事实源 = part_peek.severity_of），
+  // 没有该字段时按旧 suspect 布尔降级成 WARN —— 只影响配色，不新算判据。
+  if ((D.suspect && D.suspect.length === D.n_verts) ||
+      (Array.isArray(D.parts) && D.parts.some(p => p && 'severity' in p))) {
+    const sevTier = (p) => (p && p.severity) || ((p && p.suspect) ? 'WARN' : 'OK');
+    const perColor = D.parts && D.parts.length
+      ? D.parts.map(p => SEV_COLOR[sevTier(p)] || SEV_COLOR.OK)
+      : null;
+    const sa = new Float32Array(D.n_verts * 3);
+    const cOk = new THREE.Color(SEV_COLOR.OK);
+    for (let i = 0; i < D.n_verts; i++) {
+      let hex = null;
+      if (perColor && D.components && D.components.length === D.n_verts) {
+        const ci = D.components[i];
+        hex = (ci >= 0 && ci < perColor.length) ? perColor[ci] : null;
+      }
+      if (!hex) hex = (D.suspect && D.suspect[i]) ? SEV_COLOR.WARN : null;
+      const c = hex ? new THREE.Color(hex) : cOk;
       sa[i * 3] = c.r; sa[i * 3 + 1] = c.g; sa[i * 3 + 2] = c.b;
     }
     susAttr = new THREE.BufferAttribute(sa, 3);

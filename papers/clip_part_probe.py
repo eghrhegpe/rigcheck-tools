@@ -26,6 +26,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import riglib  # noqa: E402
+import weight_util as W  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
 
 ensure_utf8_stdio()
@@ -58,13 +59,8 @@ def sample(ob):
 
 
 def dom_of(ob):
-    tot = {}
-    for v in ob.data.vertices:
-        for g in v.groups:
-            nm = ob.vertex_groups[g.group].name
-            tot[nm] = tot.get(nm, 0.0) + g.weight
-    return max(tot, key=tot.get) if tot else ""
-
+    """件级主导骨（旧口径=权重和最大）；显式 by="sum" 保留读数可比性。"""
+    return W.dominant_name([vg.name for vg in ob.vertex_groups], ob.data.vertices, by="sum")
 
 def bone_tip_travel(name, frames, ag):
     """该骨末端在这些帧里的最大位移（米）；骨不在骨架里返回 None。"""

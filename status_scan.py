@@ -790,6 +790,17 @@ def _prehash_pointers(root: Path, dirs, bind_root: Path | None = None) -> dict:
         return dict(zip(ordered, ex.map(sha256_of, ordered)))
 
 
+def _local_naive(dt):
+    """统一到「本机本地时间、无时区」：账本 generated 带 +08:00，文件 mtime 是 naive。
+
+    naive 与 aware 直接相减会 TypeError，且 scan_tree 会整件资产 SCAN_ERROR
+    （实测致 variant_scan parts=0、viewer「0 版登记」）。
+    """
+    if dt is None or dt.tzinfo is None:
+        return dt
+    return dt.astimezone().replace(tzinfo=None)
+
+
 def _check_file_staleness(ent, block, label, key, pre_sha, sha_man, flag, generated,
                           asset_dir_name=""):
     """单交付槽的新鲜度判据（顶层 files 与 files.outfits.<服装> 共用）。
@@ -800,7 +811,7 @@ def _check_file_staleness(ent, block, label, key, pre_sha, sha_man, flag, genera
     if not ent["exists"]:
         return
     try:
-        gen_dt = datetime.fromisoformat(generated) if generated else None
+        gen_dt = _local_naive(datetime.fromisoformat(generated)) if generated else None
     except ValueError:
         gen_dt = None
     frozen = block.get(f"{key}_sha")
@@ -808,7 +819,7 @@ def _check_file_staleness(ent, block, label, key, pre_sha, sha_man, flag, genera
     ent["sha_src"] = (block.get("sha_src") or "freeze") if frozen else None
     if not gen_dt:
         return
-    mt = datetime.fromisoformat(ent["mtime"])
+    mt = _local_naive(datetime.fromisoformat(ent["mtime"]))
     touched = mt - gen_dt > timedelta(seconds=120)
     p = ent["path"]
     if not touched and not frozen:
@@ -2097,7 +2108,7 @@ def _verdict(rec, data):
     sp = rec.get("split") or {}
     # 拆件是更上游的结构闸：单对象交付时权重/形变都是下游，先报它（docs/789/793）
     # 判据只有 split_gate 一处：SPLIT_FAIL（含旧版 MONOLITH 读数）一律拦
-    if sp.get("verdict") in ("SPLIT_FAIL", "MONOLITH"):
+    if sp.get("verdict") in ("SPLIT_FAIL", "SPLIT_FAIL_REGEN", "MONOLITH"):
         return "SPLIT_BLOCKED"
     if d is not None and d["failed_poses"]:
         return "DEFORM_FAIL_KNOWN"

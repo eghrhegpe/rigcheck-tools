@@ -138,6 +138,32 @@ bpy.ops.object.mode_set(mode="WEIGHT_PAINT")
 bpy.ops.object.vertex_group_limit_total(limit=4)
 bpy.ops.object.mode_set(mode="OBJECT")
 
+# 8.45) 规则表（显式 --rules 才加载；不加载时行为与本文件 10e4ffc 完全一致）
+import assetrules
+_rules = assetrules.load(kv("--rules"))
+_allow = (_rules or {}).get("allow_bones")
+_th = (_rules or {}).get("thresholds") or {}
+print(f"[rules] {'loaded' if _rules else 'none'} allow={_allow} "
+      f"tol={_th.get('tol_mm')} rel={_th.get('rel_tol')}")
+
+# 8.5) 骨架审计闸（docs/1172）：外来骨 / 嫁接 / 权重写在非形变骨 → 拒导出
+import rig_audit as ra
+_res = ra.audit(rig, {b.name for b in meta.data.bones},
+                [o for o in bpy.data.objects if o.type == 'MESH'
+                 and not o.name.startswith(("WGT-", "VIS-"))], allow=_allow)
+_v = ra.verdict(_res)
+print(f"[rig_audit] {_v} foreign={_res['foreign'][:4]} graft={len(_res['grafts'])} dead={len(_res['dead_groups'])}")
+if _v.startswith("FAIL"):
+    raise RuntimeError(f"骨架审计未过：{_v}；明细 _rigcheck/rig_audit.py，规范 docs/002 §12")
+
+# 8.6) 形变契约闸（docs/1173）：权重声称该走多远，实测必须走多远
+import bind_contract as bc
+_tol, _tol_src = bc.resolve_tol(_rules, [body])
+_c = bc.run(rig, [body], bone="head", deg=10.0, tol_mm=_tol)
+print(f"[bind_contract] {_c['verdict']} samples={_c['samples']} mean={_c['mean_mm']}mm bad_ratio={_c['bad_ratio']}")
+if _c["verdict"] != "OK":
+    raise RuntimeError(f"形变契约未过：{_c}；见 _rigcheck/bind_contract.py")
+
 # 9) 导出 + 保存
 bpy.ops.object.select_all(action='DESELECT')
 rig.select_set(True); body.select_set(True); bpy.context.view_layer.objects.active = rig

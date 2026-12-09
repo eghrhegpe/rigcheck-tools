@@ -1,0 +1,244 @@
+"""门禁双向回归：红线带电 + 绿线正常 + 挂载点不被误改 + 静默链不断。
+
+fast 段（默认跑，秒级）：静态断言 bind_flow 的挂载点仍是「拆件出口 → 01_parts」。
+blender 段（--blender）：真跑原始/清理后 blend，断言 rc 与点名。
+"""
+import glob, json, os, re, subprocess, sys, argparse
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+BLENDER = os.environ.get("BLENDER", "/home/user/opt/blender-5.2.5-linux-x64/blender")
+RAW = os.path.join(ROOT, "rigcheck-dist/千恋万花-丛雨/私服/绑定工作区（tripo-p2.0）/congyu_tpose_p2_bind.blend")
+WORK = os.path.join(ROOT, "rigcheck-dist/千恋万花-丛雨/私服/绑定工作区（tripo-p2.0）/.work")
+CLEAN_FIX = os.environ.get("CONTRACT_CLEAN_BLEND") or os.path.join(WORK, "fixtures/01_parts_clean.blend")
+CLEAN_SRC = os.path.join(WORK, "flow_t/01_parts.blend")
+CLEAN = CLEAN_FIX
+
+
+def ensure_clean():
+    """fixture 不落 git；缺了就按入口清理重建（blender -b 源 -P make_clean_fixture）。"""
+    if os.path.isfile(CLEAN_FIX):
+        return CLEAN_FIX
+    assert os.path.isfile(CLEAN_SRC), f"缺源样本 {CLEAN_SRC}"
+    p = subprocess.run([BLENDER, "-b", CLEAN_SRC, "--python-exit-code", "1",
+                        "-P", os.path.join(HERE, "make_clean_fixture.py"),
+                        "--", CLEAN_SRC, CLEAN_FIX], capture_output=True, text=True, timeout=600)
+    assert p.returncode == 0 and os.path.isfile(CLEAN_FIX), f"重建 fixture 失败 rc={p.returncode}"
+    return CLEAN_FIX
+ZERO_PARTS = ["arm_L_01", "arm_R_01", "foot_L_01"]
+
+# 铁律：--python-exit-code 必须在 -P 之前，否则 Blender 按顺序解析后直接忽略（实测 rc=0）
+def run_contract(blend, block, extra=()):
+    cmd = [BLENDER, "-b", blend, "--python-exit-code", "1",
+           "-P", os.path.join(ROOT, "_rigcheck/split_contract.py"),
+           "--", "--block", block, *extra]
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    return p.returncode, p.stdout + p.stderr
+
+
+def t_mount_point():
+    src = open(os.path.join(ROOT, "_rigcheck/bind_flow.py"), encoding="utf-8").read()
+    assert "01_parts_contract.json" in src, "manifest 落盘名被改"
+    assert re.search(r'--block", "zero_area,transforms,material"', src), "critical 列表被改"
+    assert "01_parts" in src, "挂载的 blend 不是清理后 01_parts"
+    i_flag = src.find('"--python-exit-code"')
+    i_p = src.find('"-P", script')
+    assert i_flag != -1 and i_p != -1 and i_flag < i_p, "bind_flow 里 --python-exit-code 排到了 -P 之后"
+    return "挂载点=01_parts，三项 critical 未被改，flag 顺序正确"
+
+
+def t_all_callers_flag():
+    """仓内每个真实 subprocess Blender 调用都必须带 --python-exit-code，且排在 -P/--python 之前。"""
+    import pathlib
+    bad, total = [], 0
+    pat = re.compile(r"\[(?:BLENDER|blender|_find_blender\(\)|bpy\.app\.binary_path)[^\]]*\]", re.S)
+    for f in pathlib.Path(ROOT, "_rigcheck").rglob("*.py"):
+        txt = f.read_text(encoding="utf-8", errors="ignore")
+        for m in pat.finditer(txt):
+            lit = m.group(0)
+            if "boom" in lit:      # t_flag_order 的反例写法，故意不带
+                continue
+            if not ('"-P"' in lit or '"--python"' in lit):
+                continue
+            total += 1
+            i_flag = lit.find('"--python-exit-code"')
+            i_py = min([i for i in (lit.find('"-P"'), lit.find('"--python"')) if i >= 0])
+            if i_flag < 0:
+                bad.append((str(f), "缺 flag", lit[:90]))
+            elif i_flag > i_py:
+                bad.append((str(f), "flag 在 -P 之后", lit[:90]))
+    assert not bad, "未带/错位 --python-exit-code：\n" + "\n".join("%s %s %s" % b for b in bad)
+    return f"{total} 个 Blender 调用点全部带 flag 且顺序正确"
+
+
+def t_fixture_source_hash():
+    """fixture 是确定性派生物：源 01_parts.blend 的 sha256 必须与登记一致。"""
+    import hashlib, json
+    reg = json.load(open(os.path.join(HERE, "fixture_contract.json"), encoding="utf-8"))
+    src = os.path.join(ROOT, reg["src_rel"])
+    assert os.path.isfile(src), f"缺 fixture 源 {src}"
+    sha = hashlib.sha256(open(src, "rb").read()).hexdigest()
+    assert sha == reg["src_sha256"], (
+        "flow_t/01_parts.blend 被改动（源 sha 漂移）：%s… ≠ 登记 %s…\n"
+        "若是有意替换，请重跑 make_clean_fixture.py 并更新 fixture_contract.json"
+        % (sha[:16], reg["src_sha256"][:16]))
+    man = os.path.join(CLEAN_FIX + ".manifest.json")
+    if os.path.isfile(man):
+        m = json.load(open(man, encoding="utf-8"))
+        assert m["src_sha256"] == reg["src_sha256"], "现有 fixture 由另一个源版本生成，需重建"
+        if "geom_sha256" in reg:
+            assert m.get("geom_sha256") == reg["geom_sha256"], (
+                "源未变但派生几何漂移（out 摘要不一致）：修派生，不要更新 golden 值")
+    return f"fixture 源 sha={sha[:12]} 与登记一致"
+
+
+def t_rc_classify():
+    sys.path.insert(0, os.path.join(ROOT, "_rigcheck"))
+    import gate_rc
+    cases = [(0, "", "ok"), (1, "", "asset_fail"), (97, "", "infra_crash"),
+             (2, "Traceback (most recent call last)", "infra_crash"),
+             (2, "usage: x.py [-h]", "usage_error"), (124, "", "timeout"),
+             (137, "Killed", "infra_crash"), (139, "Segmentation fault", "infra_crash"),
+             (-11, "", "infra_crash"), (5, "", "infra_crash"),
+             (2, "Fatal Python error: Segmentation fault", "infra_crash")]
+    for rc, log, want in cases:
+        got = gate_rc.classify(rc, log)
+        assert got == want, f"rc={rc} log={log[:20]!r} 期望 {want} 实得 {got}"
+    return f"{len(cases)} 个 rc 分类断言通过"
+
+
+def t_rc_resolve():
+    """字段优先 / 缺失回退 / 值非法报错——三条路径都要带电。"""
+    sys.path.insert(0, os.path.join(ROOT, "_rigcheck"))
+    import gate_rc
+    tb = "Traceback (most recent call last):"
+    cases = [
+        ({"rc_class": "ok"}, 0, "", "ok"),
+        ({"rc_class": "timeout"}, 124, "", "timeout"),
+        ({"rc_class": "ok_report_only"}, 1, "", "ok_report_only"),
+        ({}, 2, tb, "infra_crash"),            # 回退：崩溃
+        ({}, 2, "usage: x.py [-h]", "usage_error"),  # 回退：用法错误
+        ({}, 97, "", "infra_crash"),
+        ({}, 137, "Killed", "infra_crash"),
+    ]
+    for man, rc, log, want in cases:
+        got = gate_rc.resolve(man, rc, log)
+        assert got == want, f"resolve({man}, rc={rc}) 期望 {want} 实得 {got}"
+    # 字段合法但与 rc 矛盾 → 同一条拒绝路径
+    for man, rc in (({"rc_class": "ok"}, 1), ({"rc_class": "asset_fail"}, 0),
+                    ({"rc_class": "timeout"}, 0), ({"rc_class": "infra_crash"}, 0)):
+        try:
+            gate_rc.resolve(man, rc, "")
+        except ValueError:
+            continue
+        raise AssertionError(f"{man} 与 rc={rc} 矛盾却没报错")
+    assert gate_rc.resolve({"rc_class": "ok_report_only"}, 0, "") == "ok_report_only"
+    for bad in ("FAIL", "", "crash", "ok "):
+        try:
+            gate_rc.resolve({"rc_class": bad}, 0, "")
+        except ValueError:
+            continue
+        raise AssertionError(f"非法 rc_class {bad!r} 应报错，却被透传")
+    return f"{len(cases)} 条字段/回退路径 + 4 条非法值 + 4 条 rc 矛盾全部带电"
+
+
+def t_shell_def_single_source():
+    """壳连通只能有一份实现：除 topology.py 外不得自己写 edge_keys 并查集。"""
+    top = open(os.path.join(ROOT, "_rigcheck/topology.py"), encoding="utf-8").read()
+    assert 'SHELL_DEF = "face"' in top, "默认口径必须是 face（与门禁 islands 一致）"
+    for f in ("preview_parts.py", "split_risk.py", "split_contract.py"):
+        src = open(os.path.join(ROOT, "_rigcheck", f), encoding="utf-8").read()
+        assert "import topology" in src, f"{f} 未接线 topology"
+        assert "edge_keys" not in src, f"{f} 仍有自己的共边实现"
+    sc = open(os.path.join(ROOT, "_rigcheck/split_contract.py"), encoding="utf-8").read()
+    assert '"shell_def": topology.SHELL_DEF' in sc, "契约未记录 shell_def"
+    return "壳实现单源 + 契约记录口径"
+
+
+def t_canary_raise():
+    """不依赖业务代码：flag 链路必须仍然带电（Blender 升级先红在这里）。"""
+    canary = os.path.join(HERE, "canary_raise.py")
+    p = subprocess.run([BLENDER, "-b", "--factory-startup", "--python-exit-code", "2",
+                        "-P", canary], capture_output=True, text=True, timeout=300)
+    assert p.returncode == 2, f"canary 应 rc=2，实际 {p.returncode}"
+    assert "canary: flag 链路必须带电" in (p.stdout + p.stderr), "canary 消息没打出来"
+    return "canary rc=2 且消息可见"
+
+
+def t_raw_red():
+    assert os.path.isfile(RAW), f"缺样本 {RAW}"
+    rc, out = run_contract(RAW, "zero_area,transforms,material")
+    assert rc == 1, f"原始 blend 应 rc=1（红线带电），实际 {rc}"
+    for n in ZERO_PARTS:
+        assert re.search(r"FAIL ZERO_AREA\s+%s" % n, out), f"未点名 {n}"
+    return "原始 blend rc=1 且点名 3 件"
+
+
+def t_clean_green():
+    ensure_clean()
+    rc, out = run_contract(CLEAN, "zero_area,transforms,material",
+                           ("--baseline", "/tmp/gate_reg_base.json",
+                            "--json", "/tmp/gate_reg_manifest.json"))
+    assert rc == 0, f"清理后应 rc=0，实际 {rc}: {out[-500:]}"
+    assert "OK" in out or "WARN" in out
+    man = json.load(open("/tmp/gate_reg_manifest.json", encoding="utf-8"))
+    assert man.get("shell_def") == "face", f"manifest 口径漂移: {man.get('shell_def')}"
+    assert man.get("rc_class") == "ok", f"rc_class 异常: {man.get('rc_class')}"
+    return "清理后 46 件 rc=0，manifest shell_def=face"
+
+
+def t_crash_fail_closed():
+    """脚本自身炸掉必须给非 0 且非 1 的码（97），绝不能被当成通过。"""
+    src = open(os.path.join(ROOT, "_rigcheck/split_contract.py"), encoding="utf-8").read()
+    probe = os.path.join(ROOT, "_rigcheck/_probe_crash_sc.py")
+    stub = "def main():\n    raise RuntimeError('probe crash')"
+    open(probe, "w", encoding="utf-8").write(src.replace("def main():", stub, 1))
+    try:
+        ensure_clean()
+        p = subprocess.run([BLENDER, "-b", CLEAN, "--python-exit-code", "1", "-P", probe, "--"],
+                           capture_output=True, text=True, timeout=600)
+        assert p.returncode == 97, f"崩溃应 rc=97，实际 {p.returncode}"
+        assert "probe crash" in (p.stdout + p.stderr), "崩溃 traceback 丢了（缓冲未刷）"
+    finally:
+        if os.path.isfile(probe):
+            os.remove(probe)
+    return "崩溃 fail-closed rc=97，traceback 可见"
+
+
+def t_flag_order():
+    """--python-exit-code 在 -P 之后会被忽略；在之前才生效。"""
+    import tempfile
+    boom = os.path.join(tempfile.gettempdir(), "_boom_probe.py")
+    open(boom, "w").write("raise RuntimeError('boom')\n")
+    try:
+        ensure_clean()
+        bad = subprocess.run([BLENDER, "-b", CLEAN, "-P", boom, "--python-exit-code", "1"],
+                             capture_output=True, text=True, timeout=300).returncode
+        good = subprocess.run([BLENDER, "-b", CLEAN, "--python-exit-code", "1", "-P", boom],
+                              capture_output=True, text=True, timeout=300).returncode
+        assert bad == 0, f"-P 在前的写法应返回 0（证明该位置无效），实际 {bad}"
+        assert good == 1, f"flag 在前应返回 1，实际 {good}"
+    finally:
+        os.remove(boom)
+    return "flag 在 -P 后=0 / 在 -P 前=1"
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--blender", action="store_true", help="跑真机用例（约 2 分钟）")
+    a = ap.parse_args()
+    tests = [t_mount_point, t_all_callers_flag, t_fixture_source_hash, t_rc_classify, t_rc_resolve,
+             t_shell_def_single_source] + ([t_raw_red, t_clean_green, t_crash_fail_closed,
+                               t_canary_raise, t_flag_order] if a.blender else [])
+    ok = 0
+    for t in tests:
+        try:
+            print(f"PASS {t.__name__}: {t()}"); ok += 1
+        except AssertionError as e:
+            print(f"FAIL {t.__name__}: {e}")
+    print(f"{ok}/{len(tests)} PASS")
+    return 0 if ok == len(tests) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

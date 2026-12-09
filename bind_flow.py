@@ -34,6 +34,105 @@ import bind_gate  # noqa: E402
 import bind_views  # noqa: E402
 import flow_args  # noqa: E402
 import part_split  # noqa: E402
+import verdict_map as vm  # noqa: E402  六档影子日志（docs/1157）
+
+
+def _flow_exit(old_rc, qa, stage):
+    """所有 main() 出口统一走这里：打印影子行，再按开关决定返回旧 rc 还是新 rc。"""
+    print(vm.shadow_line("bind_flow:" + stage, old_rc, qa))
+    return _flow_rc(old_rc, qa)
+
+
+def _flow_rc(old_rc, qa):
+    """阶段二：只有显式 RIGCHECK_STRICT_VERDICT=1 才切；默认返回旧 rc。"""
+    return vm.projected_rc(qa, old_rc) if vm.strict_verdict_enabled() else old_rc
+
+
+def _shadow_qa(manifest, rc, grc, vrc, views_enabled):
+    """只给影子日志算六档，不参与返回值。"""
+    if grc != 0:
+        return "input_error" if grc == 2 else "fail"
+    if rc == 2:
+        return "input_error"
+    if rc != 0:
+        return "fail"
+    if "FAIL" in str(manifest.get("gate") or ""):
+        return "fail"
+    audit = manifest.get("verdict")
+    if isinstance(audit, list):
+        audit = "OK" if audit == ["OK"] else "FAIL"
+    if str(audit or "").upper() not in ("OK", "PASS", "PASS_WITH_LIMITS"):
+        return "fail"
+    if views_enabled and vrc != 0:
+        return "input_error" if vrc == 2 else "fail"
+    if not views_enabled:
+        return "untested"  # 合法跳过：这轮没图，不能当已验证
+    return "pass"
+
+
+def _read_gate_json(path, fallback_crit):
+    """读 split_contract 的 json：坏文件 / 空文件 / 顶层不是对象都落空表 + 原 crit，
+    绝不让 KeyError / JSONDecodeError 穿出流水线；每次失败留一行 [WARN][PARSER]。"""
+    if not os.path.isfile(path):
+        return {}, fallback_crit
+    try:
+        with open(path, encoding="utf-8") as fh:
+            d = json.load(fh)
+        if not isinstance(d, dict):
+            raise ValueError(f"顶层不是对象：{type(d).__name__}")
+        return d, d.get("critical", fallback_crit)
+    except Exception as e:      # 空文件 / 截断 / 顶层是 list
+        print(f"[WARN][PARSER] {os.path.basename(path)} 读取失败：{type(e).__name__}: {e}", file=sys.stderr)
+        return {}, fallback_crit
+
+
+def _parse_d2(line):
+    """`  D2 孤岛基线 …新增 3 件` → (3, 0)，带「回落」→ (3, 1)。坏行打 PARSE_WARN 再返回 None：
+    计数显示 0 时必须能区分「资产真没岛」和「这行没解析出来」。"""
+    try:
+        new = int(line.split("新增", 1)[1].split("件")[0])
+        lost = int(line.split("回落", 1)[1].split("件")[0]) if "回落" in line else 0
+        return new, lost
+    except Exception as e:      # 只有格式漂移会走到这
+        print(f"[WARN][PARSER] D2 基线行解析失败：{line.strip()[:60]}（{type(e).__name__}）", file=sys.stderr)
+        return None
+
+
+def _run_split_contract(blend_path, out_json, src=""):
+    """拆件出口契约：只报告模式跑 split_contract.py，返回 rc/verdict/critical。
+    注意：Blender 后台对未捕获异常默认返回 0。标准写法（flag 必须在 -P 之前）：
+        blender -b x.blend --python-exit-code 2 -P s.py -- args   # 崩溃 → rc=2
+        blender -b x.blend -P s.py --python-exit-code 2 -- args   # 错！flag 被忽略 → rc=0
+        blender -b x.blend -P s.py -- args                        # 无兜底 → rc=0
+    契约脚本自身另有 os._exit(97) 兜底，于是 rc 三分：0 通过 / 1 资产不达标 / 97 脚本崩溃。"""
+    import subprocess
+    import sys as _sys
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "split_contract.py")
+    # --python-exit-code 必须排在 -P 之前：Blender 按命令行顺序解析，写在 -P 之后会被忽略（实测 rc=0）
+    cmd = [bpy.app.binary_path, "-b", blend_path, "--python-exit-code", "1", "-P", script,
+           "--", "--block", "zero_area,transforms,material", "--json", out_json]   # 三项 critical（负向用例已验）
+    if src and os.path.isfile(src):
+        cmd += ["--src", src]
+    base = os.path.join(os.path.dirname(out_json), "01_parts_islands_baseline.json")
+    cmd += ["--baseline", base]
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    crit, verdict, new_isl, lost_isl, rc_class, gate_doc = [], "SKIP", 0, 0, None, {}
+    for ln in p.stdout.splitlines():
+        if ln.startswith("  D2 孤岛基线"):
+            parsed = _parse_d2(ln)
+            if parsed:
+                new_isl, lost_isl = parsed
+        if ln.startswith("CONTRACT"):
+            verdict = ln.split("→", 1)[-1].strip()
+            m = ln.split("FAIL", 1)
+            if len(m) > 1:
+                crit = [x.strip().rstrip("（只报告）") for x in m[1].replace("（只报告）", "").split(",")]
+    gate_doc, crit = _read_gate_json(out_json, crit)
+    import gate_rc
+    # 字段优先；缺失才回退（带日志）；字段值非法直接 ValueError，不透传
+    rc_class = gate_rc.resolve(gate_doc, p.returncode, p.stdout + p.stderr)
+    return {"rc": p.returncode, "verdict": verdict, "critical": crit,
+            "new_islands": new_isl, "lost_islands": lost_isl, "rc_class": rc_class}
 import rig_profile as rp  # noqa: E402
 import weight_rebind as wr  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
@@ -93,22 +192,32 @@ def main(argv=None) -> int:
     if not work:
         print("用法：-- --src 整模.blend --work <目录> [--hair-chain 骨] [--head-follow 1.0] [--shots]",
               file=sys.stderr)
-        return 2
+        return _flow_exit(2, "input_error", "no-work")
     os.makedirs(work, exist_ok=True)
     if src:
-        bpy.ops.wm.open_mainfile(filepath=os.path.abspath(src))
+        try:
+            bpy.ops.wm.open_mainfile(filepath=os.path.abspath(src))
+        except Exception as e:
+            print(f"FLOW 打开输入失败：{type(e).__name__}: {e}", file=sys.stderr)
+            return _flow_exit(2, "input_error", "open-input")
     elif not bpy.data.filepath:
         print("没有 --src，也没有打开的 blend", file=sys.stderr)
-        return 2
+        return _flow_exit(2, "input_error", "no-src")
     src_path = bpy.data.filepath
     manifest = {"rev": BIND_FLOW_REV, "profile_rev": rp.RIG_PROFILE_REV,
                 "src": {"path": src_path, "sha256": _sha256(src_path)},
                 "stages": [], "params": {k: v for k, v in o.items() if k != "src"}}
+    manifest["scope"] = vm.file_scope(src_path)  # full SHA256；manifest.src.sha256 仍是 16 位短指纹
+    manifest["scope_issues"] = vm.scope_issues(manifest["scope"], "suite")
+    if manifest["scope_issues"]:
+        print("FLOW scope: " + "; ".join(i["level"] + ":" + i["key"]
+                                         for i in manifest["scope_issues"]),
+              file=sys.stderr)
 
     arm = wr._pick_arm()
     if arm is None:
         print("NO_ARMATURE")
-        return 2
+        return _flow_exit(2, "input_error", "no-armature")
     meshes, total = _mesh_total(arm)
     manifest["input"] = {"meshes": len(meshes), "verts": total,
                          "bones": len(arm.data.bones)}
@@ -122,7 +231,7 @@ def main(argv=None) -> int:
             print(f"REFUSE 输入已拆过：{len(meshes)} 件、最大件只占 "
                   f"{max(len(m.data.vertices) for m in meshes) / max(1, total):.0%} 顶点；"
                   f"要绑已拆的件请加 --skip-split", file=sys.stderr)
-            return 2
+            return _flow_exit(2, "input_error", "looks-split")
         parts_path = os.path.join(work, "01_parts.blend")
         args = ["--", "--out", parts_path]
         if o.get("hair-chain"):
@@ -130,11 +239,26 @@ def main(argv=None) -> int:
         rc = part_split.main(args)
         if rc != 0:
             print(f"FLOW split 失败 rc={rc}", file=sys.stderr)
-            return rc
+            return _flow_exit(rc, vm.from_gate(rc, "part_split"), "split")
         manifest["stages"].append({"stage": "split", "tool_rev": part_split.PART_SPLIT_REV,
                                    "params": {k: o.get(k) for k in ("hair-chain", "segments")},
                                    "out": parts_path, "sha256": _sha256(parts_path)})
         print(f"FLOW split -> {parts_path} sha={_sha256(parts_path)}")
+
+        # ── 段 1.2：拆件出口契约（L0 五项 + 两条诊断，只报告不阻断）──
+        # 成品态多是合并单体、区分力全在拆件态；这里挂上才有读数。docs/1137
+        gate_json = os.path.join(work, "01_parts_contract.json")
+        gate = _run_split_contract(parts_path, gate_json, src=os.path.join(work, "00_src.blend"))
+        manifest["stages"].append({"stage": "split_contract", "tool": "split_contract.py",
+                                   "report_only": False, "block": "zero_area,transforms,material",
+                                   "rc": gate["rc"], "json": gate_json,
+                                   "critical": gate["critical"], "new_islands": gate["new_islands"],
+                                   "lost_islands": gate["lost_islands"],
+                                   "rc_class": gate["rc_class"]})
+        print(f"FLOW split_contract -> {gate['verdict']} rc={gate['rc']}")
+        if gate["rc"] != 0:
+            print(f"FLOW split_contract 阻断：critical={gate['critical']}，拒绝进绑定", file=sys.stderr)
+            return _flow_exit(1, vm.from_gate(gate["rc"], gate["verdict"]), "split_contract")
 
     # ── 段 1.5：头跟颈开关（生成侧默认 0，必须显式写死）──
     hf = float(o.get("head-follow", 1.0))
@@ -150,11 +274,11 @@ def main(argv=None) -> int:
         sides = parse_defrig(o.get("defrig"))
         if sides is None:
             print("× --defrig 要写全两侧：--defrig \"L=件名,R=件名\"", file=sys.stderr)
-            return 2
+            return _flow_exit(2, "input_error", "defrig-arg")
         missing = [v for v in sides.values() if v not in bpy.data.objects]
         if missing:
             print(f"× --defrig 的件不在场景里：{missing}", file=sys.stderr)
-            return 2
+            return _flow_exit(2, "input_error", "defrig-missing")
         import defrig_build as drb
         arm, _rows = drb.build(sides["L"], sides["R"])
         defrig_path = os.path.join(work, "01b_defrig.blend")
@@ -176,7 +300,7 @@ def main(argv=None) -> int:
     rc = wr.main(rargs)
     if rc != 0:
         print(f"FLOW reheat 失败 rc={rc}", file=sys.stderr)
-        return rc
+        return _flow_exit(rc, vm.from_gate(rc, "reheat"), "reheat")
     manifest["stages"].append({"stage": "reheat", "tool_rev": wr.WEIGHT_REBIND_REV,
                                "params": {"normalize": True,
                                           "keep_hair": not o.get("reheat-hair")},
@@ -192,7 +316,7 @@ def main(argv=None) -> int:
         rc = ws.main(["--", "--rigid", rigid_spec, "--out", reheat_path])
         if rc != 0:
             print(f"FLOW rigid 失败 rc={rc}", file=sys.stderr)
-            return rc
+            return _flow_exit(rc, vm.from_gate(rc, "rigid"), "rigid")
         manifest["stages"].append({"stage": "rigid", "tool_rev": ws.SMOOTH_REV,
                                    "params": {"rigid": rigid_spec},
                                    "out": reheat_path, "sha256": _sha256(reheat_path)})
@@ -212,12 +336,34 @@ def main(argv=None) -> int:
         rc = cy.main(cargs)
         if rc != 0:
             print(f"FLOW clav 失败 rc={rc}", file=sys.stderr)
-            return rc
+            return _flow_exit(rc, vm.from_gate(rc, "clav"), "clav")
         manifest["stages"].append({"stage": "clav", "tool_rev": cy.CLAV_REV,
                                    "params": {"pieces": str(o.get("clav-pieces", "cloth_top_01")),
                                               "share": float(o.get("clav-share", 0.55))},
                                    "out": reheat_path, "sha256": _sha256(reheat_path)})
         print(f"FLOW clav -> {reheat_path} sha={_sha256(reheat_path)}")
+
+    # ── 段 2.9：形变契约（docs/1173）权重说该走多远，实测必须走多远 ──
+    import bind_contract as bc, assetrules
+    _rules = assetrules.load(o.get("rules")) if o.get("rules") else None
+    _th = (_rules or {}).get("thresholds") or {}
+    _rig = max([x for x in bpy.data.objects if x.type == 'ARMATURE'],
+               key=lambda x: len(x.data.bones), default=None)
+    _meshes = [x for x in bpy.data.objects if x.type == 'MESH'
+               and not x.name.startswith(("WGT-", "VIS-"))]
+    _bone = o.get("contract-bone", "head")
+    if _rig is not None and _bone in _rig.pose.bones:
+        _tol, _tol_src = bc.resolve_tol(_rules, _meshes)
+        _c = bc.run(_rig, _meshes, bone=_bone, deg=float(o.get("contract-deg", 10.0)),
+                    tol_mm=_tol)
+        contract_path = os.path.join(work, "03_contract.json")
+        json.dump(_c, open(contract_path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        manifest["stages"].append({"stage": "contract", "params": {"bone": _bone, "deg": float(o.get("contract-deg", 10.0))},
+                                   "out": contract_path, "sha256": _sha256(contract_path),
+                                   "verdict": _c["verdict"]})
+        print(f"FLOW contract {_c['verdict']} samples={_c['samples']} mean={_c['mean_mm']}mm")
+        if _c["verdict"] != "OK":
+            return _flow_exit(1, _c["verdict"], "contract")
 
     # ── 段 3：判词（只认刚产出的这个内存状态，等于 02 文件）──
     audit_path = os.path.join(work, "03_audit.json")
@@ -277,10 +423,13 @@ def main(argv=None) -> int:
         json.dump(manifest, f, ensure_ascii=False, indent=1)
     print(f"FLOW manifest -> {mp}")
     print(f"FLOW verdict {manifest.get('verdict')}｜gate {manifest.get('gate')}")
+    views = flow_args.views_enabled(o)
+    qa = _shadow_qa(manifest, rc, grc, vrc, views)
+    old_rc = 4 if grc != 0 else (0 if rc == 0 else 3)
+    print(vm.shadow_line("bind_flow", old_rc, qa))
     if grc != 0:
         print("FLOW 闸门未过：这份产物不许当基线（见 04_gate.json）", file=sys.stderr)
-        return 4
-    return 0 if rc == 0 else 3
+    return _flow_rc(old_rc, qa)
 
 
 if __name__ == "__main__":

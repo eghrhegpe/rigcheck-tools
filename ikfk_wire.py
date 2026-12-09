@@ -31,16 +31,7 @@ from rigcheck_util import parse_kv_argv as opts  # noqa: E402
 from riglib import clear_pose, mesh_children, pick_armature, sample_world  # noqa: E402
 
 
-def side_of(name):
-    for s in (".L.", ".R.", "_L.", "_R."):
-        if s in name:
-            return "L" if s.startswith((".L", "_L")) else "R"
-    for s in (".L", ".R", "_L", "_R"):
-        if name.endswith(s):
-            return s[-1].upper()
-    return None
-
-
+from rigcheck_util import side_of  # noqa: E402,F401  （唯一口径）
 def ikfk_source(arm, side):
     for pb in arm.pose.bones:
         if "IK_FK" in pb.keys() and (side is None or side_of(pb.name) == side):

@@ -44,7 +44,8 @@ except ModuleNotFoundError:  # pragma: no cover
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rig_profile import (WEIGHT_CUTOFF, WEIGHT_MAX_INFLUENCES,
                          WEIGHT_OFFZONE_LIFT, WEIGHT_SMOOTH_ITERS)
-from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, write_json  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, seg_dist, write_json
+from rigcheck_util import side_of as _side_of  # noqa: E402
 
 ensure_utf8_stdio()
 
@@ -108,9 +109,8 @@ _ZONE_BONES = {
 
 
 def side_of(part_name: str) -> str:
-    """名字里的左右：`_L_` / `_R_` / 结尾 `_L` / `DEF-x.L.001`。**不按解剖纠正**（资产本身非 canonical）。"""
-    m = re.search(r"[._](L|R)(?:[._]|$)", part_name)
-    return m.group(1) if m else "L"
+    """名字里的左右（默认 "L"：资产本身非解剖对称，认不出时按左侧白名单走）。"""
+    return _side_of(part_name, default="L")
 
 
 def zone_bones(part_name: str, bone_names, dom_bone: str = "") -> set | None:
@@ -133,6 +133,36 @@ def zone_bones(part_name: str, bone_names, dom_bone: str = "") -> set | None:
         # 走 coat 白名单（躯干 + 肩/上臂/前臂 + 腿），让身段和袖段各自就近吃骨。
         return _coat_zone(bones)
     side = side_of(dom_bone) if re.search(r"[._](L|R)(?:[._]|$)", dom_bone or "") else side_of(n)
+    if n.startswith("cloth_long"):
+        return _cloth_long_zone(bones)
+    # 旧资产（小春）命名别名：kimono/sleeve_trim/obi/hair_tail 都不是本项目的标准前缀，
+    # 之前 zone_bones 一律返回 None → 整模重建会跳过这些件，只能一件件白名单（打地鼠）。
+    # 按「件在身上的位置」给别名，等于把「逐件修」换成「整族一次重建」（ADR §十七）。
+    if n.startswith(("kimono_01", "kimono_02")):
+        return _coat_zone(bones)                  # 上半身：躯干 + 肩/上臂/前臂 + 胯/腿
+    if n.startswith("kimono_03"):
+        return _cloth_long_zone(bones)            # 下摆段：按裙件，只吃胯 + 大腿
+    if n.startswith("sleeve_trim"):
+        return _coat_zone(bones)                  # 袖口贴边：允许臂骨
+    if n.startswith("obi"):
+        out = {"DEF-spine.001", "DEF-spine.002", "DEF-pelvis.L", "DEF-pelvis.R"}
+        return {b for b in out if b in bones} or None   # 腰带：腰段两根 + 胯
+    if n.startswith(("hair_tail", "hair_bun", "hair_cap")):
+        return {"DEF-spine.006"} & bones          # 没有发链骨：只能整根跟头，宁可僵不可撕
+    if n.startswith(("face", "brow", "eyelid", "iris", "lash", "glint", "mouth", "neck_head")):
+        return {b for b in _ZONE_BONES["head"][1] if b in bones} or None   # 头部件
+    if n.startswith("shoe"):
+        sd = side_of(n)
+        out = {t.format(s=sd) for t in _ZONE_BONES["foot"][0]}
+        return {b for b in out if b in bones} or None
+    if n.startswith("skirt"):
+        return _cloth_long_zone(bones)
+    if n in ("body", "Body", "skin", "Skin"):
+        # **整壳皮肤**（小春 `body` z 0.00–0.69，含腿脚与躯干）：白名单必须是全骨架，
+        # 否则腿被锁在 spine/pelvis 上、膝盖不动（这件的 heat 权重本来就是全骨架）。
+        # 只认**精确名**：`body_01` 这种横跨中线的胸段件仍走前缀规则、按主导骨定侧，
+        # 否则左右侧白名单会互相越区（test_midline_piece_gets_both_sides 钉这条）。
+        return set(bones)
     if n.startswith("coat"):
         return _coat_zone(bones)
     for pref, (sided, plain) in _ZONE_BONES.items():
@@ -140,6 +170,41 @@ def zone_bones(part_name: str, bone_names, dom_bone: str = "") -> set | None:
             out = {t.format(s=side) for t in sided} | set(plain)
             return {b for b in out if b in bones} or None
     return None
+
+
+def legacy_rule(part_name: str) -> str:
+    """旧件名表里匹配到哪条规则（给 breadth 清单的 legacy_source 用）。
+
+    清单必须写清「legacy 是经验档」的来源：`legacy` 不是几何推断，而是这条名字规则
+    在历史资产上跑出来的读数；不标来源，跨资产复用时会被误当「可泛化宽档」（ADR §十八.5）。
+    """
+    n = part_name
+    if n.startswith("hair_long"):
+        return "hair_long/own_chain+spine.006"
+    if n.startswith("cloth_long"):
+        return "cloth_long"
+    if n.startswith(("kimono_01", "kimono_02")):
+        return "kimono_01|02→coat"
+    if n.startswith("kimono_03"):
+        return "kimono_03→cloth_long"
+    if n.startswith("sleeve_trim"):
+        return "sleeve_trim→coat"
+    if n.startswith("obi"):
+        return "obi→spine.001/.002+pelvis"
+    if n.startswith(("hair_tail", "hair_bun", "hair_cap")):
+        return "hair_tail|bun|cap→spine.006"
+    for pref in ("face", "brow", "eyelid", "iris", "lash", "glint", "mouth", "neck_head"):
+        if n.startswith(pref):
+            return f"{pref}→head"
+    if n.startswith("shoe"):
+        return "shoe→foot(side)"
+    if n.startswith("skirt"):
+        return "skirt→cloth_long"
+    if n in ("body", "Body", "skin", "Skin"):
+        return "body|skin(exact)→ALL"
+    if n.startswith("coat"):
+        return "coat"
+    return "prefix:" + n.split("_")[0]
 
 
 def _coat_zone(bones) -> set | None:
@@ -151,6 +216,16 @@ def _coat_zone(bones) -> set | None:
     两侧都给之后，顶点各自的**到骨距离**会自己选对边。
     """
     sided, plain = _ZONE_BONES["coat"]
+    out = set(plain)
+    for sd in ("L", "R"):
+        out |= {t.format(s=sd) for t in sided}
+    return {b for b in out if b in bones} or None
+
+
+def _cloth_long_zone(bones) -> set | None:
+    """裙件白名单：**两侧都给**。合并成一件后名字里没有 L/R，按件名定侧会只给 thigh.L，
+    右半条裙子拿不到右腿 → 抬右腿裙子不动、腿穿出（card1 实测 277 顶点全是 thigh.L）。"""
+    sided, plain = _ZONE_BONES["cloth_long"]
     out = set(plain)
     for sd in ("L", "R"):
         out |= {t.format(s=sd) for t in sided}
@@ -191,6 +266,440 @@ def _pdist(p, a, b):
 
 
 ARM_CHAIN = ("DEF-shoulder.", "DEF-upper_arm.", "DEF-forearm.", "DEF-hand.")
+
+# 「肢端骨」：自带窄骨域，几何离骨段不会超过 ~10cm。零件远在 12cm 外却由它主导 =
+# 权重越区（丛雨校服 25,431 顶点整模 heat，发丝垂到手边就整段挂 DEF-hand.L，抬臂拖出 752mm）。
+# 刻意**不含** thigh/pelvis/spine/shoulder/head：长裙挂 thigh、长发挂 spine.006 是合法远距。
+LIMB_END_PREFIX = ("hand", "palm", "f_", "thumb", "finger", "forearm", "upper_arm",
+                   "foot", "toe", "shin")
+
+
+def _bone_base(name):
+    n = str(name)
+    for pre in ("DEF-", "ORG-", "MCH-", "VIS-"):
+        if n.startswith(pre):
+            n = n[len(pre):]
+    return n.lower()
+
+
+def is_limb_end_bone(name):
+    """是不是「骨域窄」的肢端骨（手/指/前臂/大臂/脚/趾/小腿）。"""
+    return _bone_base(name).startswith(LIMB_END_PREFIX)
+
+
+HAIR_FOLLOW_MIN = 0.75      # 低于此算「迟滞」：发片只拿到不到 3/4 的头部位移
+HAIR_STR_MAX = 1.15         # 高于此算「失真」：边长 p99 已超过 15%（可见）
+
+
+def hair_verdict(follow, str_p99, follow_min=HAIR_FOLLOW_MIN, str_max=HAIR_STR_MAX):
+    """头发跟头方案的单格判词：PASS / LAG(迟滞) / DISTORT(失真) / NA(参照为0)。"""
+    if follow is None:
+        return "NA"
+    if str_p99 is not None and str_p99 > str_max:
+        return "DISTORT"
+    if follow < follow_min:
+        return "LAG"
+    return "PASS"
+
+
+def mix_share(z, z0, z1, power=1.0):
+    """z 在 [z0,z1] 里的归一高度（0=底, 1=顶）；越界钳位。power 可压曲率。"""
+    t = 0.0 if z1 <= z0 else (float(z) - float(z0)) / (float(z1) - float(z0))
+    t = max(0.0, min(1.0, t))
+    return t ** float(power)
+
+
+def vertex_islands(nverts, edges):
+    """连通分量（并查集，纯 python 够快：25k 顶点/50k 边毫秒级）。返回每个顶点的岛根 id。"""
+    import numpy as np
+    parent = list(range(int(nverts)))
+
+    def find(x):
+        root = x
+        while parent[root] != root:
+            root = parent[root]
+        while parent[x] != root:
+            parent[x], x = root, parent[x]
+        return root
+
+    for a, b in edges:
+        ra, rb = find(int(a)), find(int(b))
+        if ra != rb:
+            parent[ra] = rb
+    out = np.empty(int(nverts), dtype=np.int32)
+    for i in range(int(nverts)):
+        out[i] = find(i)
+    return out
+
+
+def island_signature(nv, bb_mm):
+    """岛的稳定身份证：顶点数 + z/x 范围（毫米取整）。不随连通分量编号/顺序变。"""
+    z0, z1 = int(round(bb_mm[2][0])), int(round(bb_mm[2][1]))
+    x0, x1 = int(round(bb_mm[0][0])), int(round(bb_mm[0][1]))
+    return "i%d-z%d-%d-x%d-%d" % (int(nv), z0, z1, x0, x1)
+
+
+def reclaim_weights(p, targets, seg, k=3, power=4.0):
+    """点 p 的权重在 targets 里按「到骨段距离^-power」分给最近 k 根（和为 1）。
+
+    单骨刚性回收会把发片曲率拉直（docs/1106 边界），所以在最近几根骨之间留一点
+    混合：最近骨仍是主力，次近骨只吃零头，边界顶点不会整块瞬移。
+    """
+    import numpy as np
+    p = np.asarray(p, dtype=float)
+    cand = sorted(((n, _pdist(p, np.asarray(a, float), np.asarray(b, float)))
+                   for n, (a, b) in seg.items() if n in targets), key=lambda t: t[1])
+    cand = cand[:max(1, int(k))]
+    if not cand:
+        return []
+    inv = [(n, 1.0 / max(d, 0.005) ** power) for n, d in cand]
+    s0 = sum(w for _, w in inv) or 1.0
+    return [(n, w / s0) for n, w in inv]
+
+
+def plan_part(points, targets, seg, k=4, power=4.0):
+    """整件权重计划（L1 确定性）：每点 `reclaim_weights` 一次，返回 [[(骨, w), ...], ...]。
+
+    和 `fix()` 的差别：`fix` 只修**已有**权重（无权重顶点直接跳过，空件永远空）；
+    这里从零开始给每个顶点算权重，所以「无骨架干拉建模」出来的件第一次绑就有满覆盖。
+    纯函数：不碰 bpy，测试直接喂点列 + 骨段字典。
+    """
+    return [reclaim_weights(p, targets, seg, k=k, power=power) for p in points]
+
+
+ARM_BONE_PREF = ("DEF-shoulder.", "DEF-upper_arm.", "DEF-forearm.", "DEF-hand.",
+                  "DEF-palm.", "DEF-thumb.", "DEF-f_")
+
+
+# 只放「袖段/袖口」：kimono_01/02 是胸腰件，臂骨从肩点斜穿胸腔，
+# 按距离反比会抢走躯干侧面顶点（实测 kimono_02 2.52→8.88×，ADR §二十 R6）
+KEEP_ARM_PREFIX = ("arm", "coat", "sleeve", "trim", "cuff")
+KEEP_ARM_ROLES = ("accessory_sleeve", "skin_arm")
+
+
+def arm_reach(xspan: float, char_h: float, h_ratio: float = 0.40) -> bool:
+    """这件布是否**真的包住手臂**：横向跨度 ≥ 0.22×骨架高。
+
+    为什么不用「整类 cloth_upper 一律放行」（ADR §二十.10）：
+    unicorn `cloth_top` 含袖（xspan 0.526m），放行臂骨 4.90→4.34；但 card1/card2 的
+    上衣 xspan 只有 0.28–0.29m，同样放行会 1.76→3.41、1.82→3.45 —— 整类放行是错的。
+    几何上「跨到两只手」才是袖：实测 card1/card2 上衣 xspan/H = 0.29/0.28，
+    unicorn 含袖上衣 0.53 → 阈值取 0.40（两者之间有 0.11 的空隙，不是贴着卡）。
+    """
+    if char_h <= 1e-6:
+        return False
+    return xspan >= h_ratio * char_h
+
+
+def arm_in_geometry(ob, char_h, lo=0.60, hi=0.95, ratio=0.30):
+    """这件几何里**真的有手臂**：肩高带的横向跨度 ≥ ratio×身高。
+
+    为什么（ADR §二十.29）：合并成一件的全身皮肤（matsuri `Matsuri_Body` 26745 顶点）
+    名字不带 arm/sleeve，role 是 skin，`strip_arm_bones` 就把臂骨全摘了 → 源文件里
+    0.99 的 `DEF-upper_arm.L` 权重被重绑清零，G3 报「手臂死骨」。判几何而不是判名字：
+    裙摆虽宽但 z 低（不在肩高带），不会误放行；card1/card2 的躯干件跨度只有 0.29H。
+    """
+    if char_h <= 1e-6 or not len(ob.data.vertices):
+        return False
+    mw = ob.matrix_world
+    xs = []
+    for v in ob.data.vertices:
+        p = mw @ v.co
+        if lo * char_h <= p.z <= hi * char_h:
+            xs.append(p.x)
+    if not xs:
+        return False
+    return (max(xs) - min(xs)) >= ratio * char_h
+
+
+def strip_arm_bones(part_name: str, wl, role: str = "", allow_arm: bool = False):
+    """非臂件把臂骨从白名单里摘掉（纯函数）。
+
+    为什么（card1 H3.5 实测）：比例骨架的上臂骨从肩点斜穿胸腔内侧，胸/腰顶点到骨段
+    只有 2cm，按距离四次方反比 → 躯干侧面顶点 0.947 归 `upper_arm.L`，紧邻顶点归脊柱，
+    抬臂 20° 直接 16.4×。拆件之后袖子在 `arm_*` 件里，躯干件本来就不该有臂骨。
+    """
+    if part_name.startswith("hand"):
+        # 手件只许臂链：手上被平均进来的脊柱权重会让「手随躯干、腕随手」撕开
+        return {n for n in wl if not n.startswith("DEF-spine")}
+    if allow_arm:
+        # 只对「几何上真包住手臂」的上衣放行（arm_reach 判定），不对整类放行
+        return set(wl)
+    if part_name.startswith(KEEP_ARM_PREFIX) or role in KEEP_ARM_ROLES:
+        # 袖类必须留臂骨：按名字一刀切会把 `sleeve_trim_*` 的臂骨摘掉，
+        # 袖口只剩 spine.003/.004 → 抬臂不动（跟随 105mm 的来源，ADR §二十）。
+        return set(wl)
+    return {n for n in wl if not n.startswith(ARM_BONE_PREF)}
+
+
+def stitch_plans(plans, allow=None, max_inf=4, quant=1e-5) -> int:
+    """把「同一位置、分属不同件」的顶点权重取平均，返回被对齐的位置数。
+
+    为什么必须做（card1 H3.5 实测）：拆件后同一圈接缝顶点被复制成 N 份，各件按自己的
+    骨白名单算距离权重 → 袖根吃 `shoulder`、躯干吃 `spine.003`，抬臂 20° 时接缝两侧
+    位移不同，G6 拉伸 p99.9 直接 6.39×。位置相同的点本应拿同一份权重，这就是那条约束。
+
+    `allow`：件名 → 白名单。**两个件的白名单没有交集就不缝**——手正好垂在裙边、
+    两腿在裆部贴在一起这类「不同曲面碰巧同点」不是切缝，混权重会把手/腿的位移
+    带到裙子上（card1 实测 48.98×）。切缝两侧一定共享脊柱系骨头，交集非空。
+    """
+    from collections import defaultdict
+
+    allow = allow or {}
+    pos_map = defaultdict(list)
+    for o, plan in plans:
+        mw = o.matrix_world
+        for vi, lst in enumerate(plan):
+            p = mw @ o.data.vertices[vi].co
+            pos_map[(round(p.x, 5), round(p.y, 5), round(p.z, 5))].append((o, vi, lst))
+    touched = 0
+    for items in pos_map.values():
+        if len(items) < 2:
+            continue
+        names = {o.name for o, _vi, _lst in items}
+        if allow:
+            wl = [set(allow.get(n) or ()) for n in names]
+            common = set.intersection(*wl) if all(wl) else set()
+            if not common:
+                continue
+        acc = defaultdict(float)
+        for _o, _vi, lst in items:
+            for n, w in lst:
+                acc[n] += w
+        k = float(len(items))
+        # **只留两边白名单里的交集**：头壳和上衣在领口同点，交集是 spine.004/.005，
+        # 不能把上衣的 shoulder/upper_arm 平均进头壳（否则转头带肩、肩动扯头）。
+        if common:
+            acc = defaultdict(float, {n: w for n, w in acc.items() if n in common})
+        tot = sum(acc.values())
+        if tot <= 1e-9:
+            continue
+        merged = dict(sorted(((n, w / tot) for n, w in acc.items()), key=lambda t: -t[1])[:max_inf])
+        tot2 = sum(merged.values()) or 1.0
+        merged = [(n, w / tot2) for n, w in merged.items()]
+        for _o, _vi, lst in items:
+            lst[:] = merged   # 直接写回每个成员自己的计划列表（不查 id：bpy 代理的 id 不稳）
+        touched += 1
+    return touched
+
+
+def _lbs_points(arm, ob, plan, pose_bone, deg):
+    """不写权重，直接按 LBS 预算摆姿后的顶点位置（窄/宽白名单的 A/B 试算用）。"""
+    import numpy as np
+    from pose_util import mute, set_world, unmute_all
+    pb = arm.pose.bones[pose_bone]
+    unmute_all(); mute(pb); set_world(pb, "x", deg)
+    bpy.context.view_layer.update()
+    M = {}
+    for n in {n for lst in plan for n, _ in lst}:
+        if n in arm.pose.bones:
+            M[n] = np.array(arm.pose.bones[n].matrix @
+                            arm.data.bones[n].matrix_local.inverted(), dtype=float)
+    P = np.array([(ob.matrix_world @ v.co)[:] for v in ob.data.vertices], dtype=float)
+    out = np.zeros_like(P)
+    for vi, lst in enumerate(plan):
+        acc = 0.0
+        for n, w in lst:
+            if n in M:
+                m = M[n]
+                out[vi] += w * (P[vi] @ m[:3, :3].T + m[:3, 3])
+        acc += 1
+    unmute_all()
+    return out
+
+
+def _plan_score(arm, ob, plan, rest, edges, bone, deg=70.0):
+    """一根骨 ±deg 的 p99.9 + 尖刺占比，作为「这一档白名单好不好」的排序键。"""
+    import numpy as np
+    best = None
+    for d in (deg, -deg):
+        try:
+            P = _lbs_points(arm, ob, plan, bone, d)
+        except Exception:
+            return 9.9, 1.0
+        l0 = np.linalg.norm(rest[edges[:, 0]] - rest[edges[:, 1]], axis=1)
+        l1 = np.linalg.norm(P[edges[:, 0]] - P[edges[:, 1]], axis=1)
+        ok = l0 >= 0.002
+        r = l1[ok] / l0[ok]
+        rate = float(((r > 2.5) & ((l1[ok] - l0[ok]) > 0.010)).mean())
+        v = float(np.quantile(r, 0.999)) + 3.0 * rate
+        best = v if best is None else max(best, v)
+    return best, rate
+
+
+def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
+            roles=False, autobreadth=False, manifest=None, fold_bbones="") -> dict:
+    """把所有网格的权重**清空重建**，落盘。
+
+    `stitch` 默认 **关**：card1 H3.5 实测「同位置跨件取平均」反而更坏（1.09× → 122×）——
+    同位置的点分属不同曲面（手垂在裙边、两腿贴裆），平均会把别的部件的骨位移带过来。
+    真要缝接缝，得先有「哪些重合点是切缝」的判据（按原壳 id 对齐），那是下一步。
+    """
+    import bpy
+    import numpy as np
+
+    bones = [b.name for b in arm.data.bones if b.use_deform]
+    mw_a = arm.matrix_world
+    # 必须是 ndarray：_pdist 用的是 numpy 的 .sum()，mathutils.Vector 没有
+    # （rigid 路径只在小件上跑，巫女服三件都 >RIGID_MAX_VERTS，所以这个坑一直没露——小春的
+    #  WGT 控件 32 顶点件一进整模重建就 AttributeError）
+    seg = {b.name: (np.array((mw_a @ b.head_local)[:], dtype=float),
+                    np.array((mw_a @ b.tail_local)[:], dtype=float)) for b in arm.data.bones}
+    rigid_names = set()
+    stat = {"breadth": {}, "parts": 0, "rigid": 0, "verts": 0, "zero": 0, "min_sum": 1.0,
+            "no_zone": [], "max_inf": 0, "stitched": 0}
+    sums_all = []
+    plans = []
+    feats = None
+    mrows = []
+    if manifest:
+        import breadth_manifest as bm
+        mrows = bm.load(str(manifest).split(","))
+        stat["manifest_rows"] = len(mrows)
+    if roles:
+        # 角色驱动（ADR §十八）：白名单不再按件名查表，而是「几何+权重特征 → 角色 → 骨族表达式」
+        import part_features as pf
+        import part_roles as pr
+        allz = [(m.matrix_world @ v.co).z for m in meshes for v in m.data.vertices]
+        H = (max(allz) - min(allz)) if allz else 1.0
+        feats, raw_feats = {}, {}
+        for m in meshes:
+            f = pf.features_for(m, H, bones)
+            if f:
+                raw_feats[m.name] = f
+                feats[m.name] = pr.propose(f)
+        stat["roles"] = {n: p["role"] for n, p in feats.items()}
+        stat["role_conf"] = {c: sum(1 for p in feats.values() if p["conf"] == c)
+                            for c in ("high", "mid", "low")}
+        stat["_raw"] = raw_feats
+    import numpy as _np
+    _allz = _np.concatenate([_np.array([(o.matrix_world @ v.co)[2] for v in o.data.vertices])
+                             for o in meshes]) if meshes else _np.zeros(1)
+    _char_h = float(_allz.max() - _allz.min())
+    for o in meshes:
+        bdec = "role"
+        if feats is not None:
+            p = feats.get(o.name) or {}
+            wl = pr.zone_for(p.get("role", "unknown"), p.get("side", "L"), bones) if p else None
+            if mrows:
+                import breadth_manifest as bm
+                fp = bm.fingerprint(raw_feats.get(o.name, {}), len(o.data.vertices))
+                row = bm.match(mrows, o.name, fp)
+                bdec = bm.decide(row)
+                if bdec == "broad" and wl:
+                    role_b = ("cloth_coat" if p.get("role") in ("cloth_upper", "cloth_coat")
+                              else p.get("role"))
+                    wl = pr.mirrored(pr.zone_for(role_b, p.get("side", "L"), bones) or wl, bones)
+                elif bdec == "legacy":
+                    lw = zone_bones(o.name, bones)
+                    if lw:
+                        wl = lw
+                stat.setdefault("breadth", {})[o.name] = bdec
+        else:
+            wl = zone_bones(o.name, bones)
+        o["rig_role"] = (feats.get(o.name) or {}).get("role", "unknown") if feats else "unknown"
+        # 记「这件实际用了哪个档」：跨尺交叉验证必须知道链用的是哪一档，
+        # 否则会把「档不同」误判成「尺差」（kimono_01/02、unicorn 就是这么误判的）
+        o["rig_breadth"] = bdec
+        if wl is None:
+            wl = set(bones)
+            stat["no_zone"].append(o.name)
+        _role = (feats.get(o.name) or {}).get("role", "") if feats else ""
+        wl = strip_arm_bones(o.name, wl, _role,
+                             allow_arm=((_role == "cloth_upper" and arm_reach(
+                                 float(max((o.matrix_world @ v.co)[0] for v in o.data.vertices)
+                                       - min((o.matrix_world @ v.co)[0] for v in o.data.vertices)),
+                                 _char_h)) or arm_in_geometry(o, _char_h)))
+        stat["parts"] += 1
+        pts = np.array([(o.matrix_world @ v.co)[:] for v in o.data.vertices], dtype=float)
+        if len(pts) <= RIGID_MAX_VERTS:
+            ctr = pts.mean(axis=0)
+            near = min(((n, _pdist(ctr, *seg[n])) for n in wl if n in seg),
+                       key=lambda t: t[1], default=(sorted(wl)[0], 0.0))[0]
+            plan = [[(near, 1.0)] for _ in pts]
+            stat["rigid"] += 1
+            rigid_names.add(o.name)
+        else:
+            plan = plan_part(pts, wl, seg, k=k, power=power)
+            if autobreadth and feats is not None and (feats.get(o.name) or {}).get("role") in pr.CLOTH_ROLES:
+                wl2 = pr.mirrored(wl, bones)
+                if wl2 != wl:
+                    plan2 = plan_part(pts, wl2, seg, k=k, power=power)
+                    edges = np.array([[e.vertices[0], e.vertices[1]] for e in o.data.edges])
+                    probe = min(((n, _pdist(pts.mean(axis=0), *seg[n])) for n in wl if n in seg),
+                                key=lambda t: t[1], default=(None, 0.0))[0]
+                    if probe:
+                        s1, _ = _plan_score(arm, o, plan, pts, edges, probe)
+                        s2, _ = _plan_score(arm, o, plan2, pts, edges, probe)
+                        pick = "broad" if s2 < s1 - 0.02 else "narrow"
+                        if pick == "broad":
+                            plan, wl = plan2, wl2
+                        stat.setdefault("autobreadth", []).append(
+                            (o.name, round(s1, 2), round(s2, 2), pick))
+        plans.append((o, plan, wl))
+    if stitch:
+        stat["stitched"] = stitch_plans([(o, plan) for o, plan, _w in plans],
+                                        allow={o.name: wl for o, _p, wl in plans}, max_inf=k)
+    for o, plan, _w in plans:
+        for g in list(o.vertex_groups):
+            o.vertex_groups.remove(g)
+        groups = {}
+        for vi, lst in enumerate(plan):
+            for n, w in lst:
+                if w <= 0:
+                    continue
+                if n not in groups:
+                    groups[n] = o.vertex_groups.new(name=n)
+                groups[n].add([vi], float(w), "REPLACE")
+        stat["verts"] += len(plan)
+        inf = max((len(x) for x in plan), default=0)
+        stat["max_inf"] = max(stat["max_inf"], inf)
+        for lst in plan:
+            s_ = sum(w for _, w in lst)
+            if s_ <= 0:
+                stat["zero"] += 1
+            sums_all.append(s_)
+            stat["min_sum"] = min(stat["min_sum"], s_)
+    # 件内 Laplacian（默认 0=不引入算子，便于复现）。要它的原因只有一个：
+    # top-k 截断会在「第 k 与第 k+1 名距离打平」处翻面，相邻顶点第 4 项在两根骨之间跳
+    # （unicorn arm_R 腋下 v908/v923：forearm.R.001 0.10 ↔ spine.003 0.10，抬臂 60° 撕 3.3×）。
+    # 截断翻面是**逐顶点**决定的，只能靠邻接平均把它抹平；刚性件不参与，否则被抹成半刚。
+    if smooth:
+        _smooth_all([o for o in meshes if o.name not in rigid_names], int(smooth))
+        # 平滑会把邻点的第 5/6 根骨带进来，超出引擎 4 影响预算，所以抹完必须重新截断
+        stat["capped"] = cap_influences([o for o in meshes if o.name not in rigid_names], k)
+        stat["smooth"] = int(smooth)
+    stats = sum_stats(sums_all)
+    stat.update(stats)
+    print(f"REBUILD parts={stat['parts']} verts={stat['verts']} rigid={stat['rigid']} "
+          f"zero={stat['zero']} min_sum={stat['min_sum']:.3f} "
+          f"lt0.90={stats['lt_090']}% max_inf={stat['max_inf']} seam={stat['stitched']} "
+          f"no_zone={stat['no_zone']}")
+    if stat.get("breadth"):
+        bs = {}
+        for v in stat["breadth"].values():
+            bs[v] = bs.get(v, 0) + 1
+        print("BREADTH " + " ".join(f"{k}={v}" for k, v in sorted(bs.items())))
+    for row in stat.get("autobreadth", []):
+        print(f"AUTOBREADTH {row[0]} narrow={row[1]} broad={row[2]} → {row[3]}")
+    # 件级/资产级「折段」声明（ADR §二十.13/§二十.14）：多段 B-Bone 的顶点会落进不同段矩阵，
+    # 相邻顶点跨段即跳变。只有作者骨架（unicorn）靠它救命；对 LBS 资产是 no-op，
+    # 对 matsuri 反而更差（2.92→3.02），所以**默认不折**，由调用方显式点名骨链。
+    n_fold = 0
+    pats = [t.strip() for t in str(fold_bbones).split(",") if t.strip()]
+    if pats:
+        for b in arm.data.bones:
+            if b.bbone_segments > 1 and any(t in b.name for t in pats):
+                b.bbone_segments = 1
+                n_fold += 1
+        print("白名单重绑 FOLD_BBONE %d 根 → 单段（%s）" % (n_fold, ",".join(pats)))
+    stat["fold_bbone"] = n_fold
+    if n_fold:
+        import bpy as _b
+        stat["fold_bbone_tested_on"] = "blender %s" % _b.app.version_string
+    bpy.ops.wm.save_as_mainfile(filepath=str(out_path))
+    print(f"→ {out_path}")
+    return stat
 
 
 def _segments(arm):
@@ -321,6 +830,39 @@ def fix(arm, meshes, out_path, smooth=WEIGHT_SMOOTH_ITERS, max_inf=WEIGHT_MAX_IN
     return stat
 
 
+def cap_influences(meshes, k=4) -> int:
+    """每顶点只留最大的 k 组并归一（平滑后必做：引擎/glTF 只吃 4 影响）。
+
+    返回「被截断的顶点数」。**归一很关键**：挑完 top-k 权重和会小于 1，不补平均会让
+    整件位移不足（看起来像「没绑住」）。
+    """
+    import numpy as np
+    n_cut = 0
+    for o in meshes:
+        nv, ng = len(o.data.vertices), len(o.vertex_groups)
+        if nv < 2 or ng == 0:
+            continue
+        W = np.zeros((nv, ng), dtype=np.float32)
+        for v in o.data.vertices:
+            for g in v.groups:
+                W[v.index, g.group] = g.weight
+        n_cut += int(((W > 1e-6).sum(1) > k).sum())
+        if ng > k:
+            keep = np.argpartition(-W, k - 1, axis=1)[:, :k]
+            mask = np.zeros_like(W, dtype=bool)
+            np.put_along_axis(mask, keep, True, axis=1)
+            W = W * mask
+        s = W.sum(1)
+        s[s <= 1e-9] = 1.0
+        W /= s[:, None]
+        for gi, g in enumerate(o.vertex_groups):
+            col = W[:, gi]
+            g.remove(range(nv))
+            for vi in np.nonzero(col > 0)[0]:
+                g.add([int(vi)], float(col[vi]), "REPLACE")
+    return n_cut
+
+
 def _smooth_all(meshes, iterations):
     """沿件内边做 Laplacian 权重平滑（`bpy.ops.object.vertex_group_smooth` 在 headless 下 poll 不过）。"""
     import numpy as np
@@ -378,16 +920,6 @@ def whitelist_union(obj, bone_names) -> set:
             if extra:
                 wl |= extra
     return wl
-
-
-def seg_dist(p, a, b):
-    """点到骨段的距离（米）。点/骨都要在同一坐标系里。"""
-    ab = b - a
-    l2 = ab.dot(ab)
-    if l2 < 1e-12:
-        return (p - a).length
-    t = max(0.0, min(1.0, (p - a).dot(ab) / l2))
-    return (p - (a + ab * t)).length
 
 
 def nearest_bone(p, bones, allowed=None):
@@ -562,6 +1094,25 @@ def main(argv=None) -> int:
             print("--reheat 需要 --out", file=sys.stderr)
             return 2
         reheat(arm, meshes, out, keep_hair=bool(o.get("keep-hair")))
+    if o.get("rebuild"):
+        out = o.get("out")
+        if not out:
+            print("--rebuild 需要 --out", file=sys.stderr)
+            return 2
+        st = rebuild(arm, meshes, out, k=int(o.get("k", 4)),
+                     power=float(o.get("power", 4.0)),
+                     stitch=bool(o.get("stitch")),
+                     roles=bool(o.get("roles")),
+                     autobreadth=bool(o.get("autobreadth")),
+                     smooth=int(o.get("smooth", 0) or 0),
+                     manifest=str(o.get("manifest") or "") or None,
+                     fold_bbones=str(o.get("fold-bbones") or ""))
+        if o.get("json"):
+            import json as _json
+            from pathlib import Path as _P
+            _P(o["json"]).parent.mkdir(parents=True, exist_ok=True)
+            _P(o["json"]).write_text(_json.dumps(st, ensure_ascii=False, indent=2),
+                                     encoding="utf-8")
     if o.get("fix"):
         out = o.get("out")
         if not out:

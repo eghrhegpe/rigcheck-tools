@@ -96,6 +96,41 @@ class DeadEvidenceTest(unittest.TestCase):
         rel = self._doc("100-g.md", body)
         self.assertEqual([], self._dead(rel, body))
 
+    # ---- ②b 规则语境与 .work 活件（2026-12-08 补，实测两类假阳性）----
+
+    def test_rule_context_paths_are_not_pointers(self):
+        """`只认 reports/bindgate/`、`一律拒` 讲的是命名白名单，不是「去这儿看读数」。"""
+        body = ("新增 `is_reports_under(rel, sub)`，`--register` 只认 `reports/bindgate/` "
+                "与 `_rigcheck/reports/bindgate/`；`docs/`、`/tmp` 一律拒。\n")
+        rel = self._doc("100-h.md", body)
+        self.assertEqual([], self._dead(rel, body))
+
+    def test_plain_context_word_does_not_excuse_dead_pointer(self):
+        """反向控制：光有「口径」二字不算规则语境，真死指针照红。"""
+        body = "口径见 `docs/219`；读数落 `reports/gone9.json`。\n"
+        rel = self._doc("100-i.md", body)
+        self.assertIn("gone9.json", self._dead(rel, body))
+
+    def test_bare_name_backed_by_living_work_path(self):
+        """本篇别处给了 `.work/trials/…` 的活路径时，上文裸名不算死链（1125 实测形态）。"""
+        (self.root / "_rigcheck" / "reports" / "vp").mkdir()
+        (self.root / "_rigcheck" / "reports" / "vp" / "ok.png").write_bytes(b"x")
+        (self.root / "_rigcheck" / ".work" / "trials" / "t").mkdir(parents=True)
+        (self.root / "_rigcheck" / ".work" / "trials" / "t" / "mouth_diag.json").write_text("{}", encoding="utf-8")
+        body = ("可视化：`reports/vp/ok.png`；读数 `mouth_diag.json`。\n\n"
+                "- 全路径：`_rigcheck/.work/trials/t/mouth_diag.json`\n")
+        rel = self._doc("100-j.md", body)
+        self.assertEqual([], self._dead(rel, body))
+
+    def test_bare_name_without_living_work_path_still_dead(self):
+        """同一形态但 `.work` 那份不在盘 → 裸名照红。"""
+        (self.root / "_rigcheck" / "reports" / "vp2").mkdir()
+        (self.root / "_rigcheck" / "reports" / "vp2" / "ok.png").write_bytes(b"x")
+        body = ("可视化：`reports/vp2/ok.png`；读数 `mouth_missing.json`。\n\n"
+                "- 全路径：`_rigcheck/.work/trials/t/mouth_missing.json`\n")
+        rel = self._doc("100-k.md", body)
+        self.assertIn("mouth_missing.json", self._dead(rel, body))
+
     # ---- ③ 机器侧基线已退休（2026-12-02，R37）----
     # 曾经有「存量基线只减不增」三条测试，现在整套机制退休了：
     # 豁免只认**文档正文自陈**——机器与读者读同一句话。

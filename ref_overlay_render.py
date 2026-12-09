@@ -33,6 +33,7 @@ from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import facing as facing_mod          # noqa: E402
 from rigcheck_util import argv_after_ddash  # noqa: E402
+import render_common as RC  # noqa: E402  出图出口（透明背景自动跳过守门，docs/1164 §8）
 
 
 def main():
@@ -211,11 +212,8 @@ def main():
     dist = float(np.linalg.norm(V.max(0) - V.min(0))) * 3 + 1.0
     cam_loc = cam_center + front * dist
 
-    cam_data = bpy.data.cameras.new("ov")
-    cam_data.type = "ORTHO"
+    cam, cam_data = RC.create_ortho_cam(bpy.context.scene, "ov")
     cam_data.ortho_scale = ortho_scale
-    cam = bpy.data.objects.new("ov", cam_data)
-    bpy.context.scene.collection.objects.link(cam)
     scene = bpy.context.scene
     scene.camera = cam
     cam.location = Vector(cam_loc)
@@ -235,13 +233,14 @@ def main():
     if scene.render.engine == "BLENDER_WORKBENCH":
         sh = scene.display.shading
         sh.light = "STUDIO"
-        sh.color_type = "SINGLE"
+        # params.tex=1 → 渲带 basecolor 的实色图（做「立绘染色叠模型」目视对位用）；
+        # 默认仍出灰轮廓蒙版——蒙版才是判 IoU 的口径，实色图不参与打分。
+        sh.color_type = "TEXTURE" if P.get("tex") else "SINGLE"
         sh.single_color = (0.8, 0.8, 0.8)
         sh.show_object_outline = False
         sh.show_cavity = False
         sh.show_shadows = False
-    scene.render.filepath = os.path.abspath(out)
-    bpy.ops.render.render(write_still=True)
+    RC.render_to(scene, os.path.abspath(out))   # film_transparent → 守门自动跳过，只统一出口
 
     # 自检：alpha 覆盖率（非 0 像素占比）
     img = bpy.data.images.load(os.path.abspath(out), check_existing=False)

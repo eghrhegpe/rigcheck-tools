@@ -1,0 +1,142 @@
+"""vrt_report 的单测：连续超差行数判据与自比对。"""
+import json
+import numpy as np
+from sheet import diagnostic_order
+from vrt_report import longest_run, measure, make_contact_sheet, make_palette_panel, make_family_sheet, make_panel
+from pathlib import Path
+import paths
+
+
+def test_run_zero_when_isolated_spikes():
+    dev = np.zeros(128)
+    dev[[10, 40, 90]] = 50
+    assert longest_run(dev, 2) == 1
+
+
+def test_run_counts_contiguous_block():
+    dev = np.zeros(128)
+    dev[50:56] = 9
+    assert longest_run(dev, 2) == 6
+
+
+def test_run_ignores_below_floor():
+    dev = np.ones(128)
+    assert longest_run(dev, 2) == 0
+
+
+def test_self_compare_is_pass_and_zero():
+    base = paths.fixture_root("pose_std_base")
+    m = measure(base, base, "front")
+    assert m["max_edge_dev_px"] == 0
+    assert m["verdict"] == "PASS"
+
+
+def test_contact_order_front_first():
+    assert diagnostic_order(["front", "left", "right", "back"]) == ["front", "left", "back", "right"]
+    assert diagnostic_order(["front", "right", "back"]) == ["front", "right", "back"]
+
+
+def test_three_view_uses_three_by_one():
+    import tempfile
+    shots = paths.fixture_root("bound_c1_1px")
+    with tempfile.TemporaryDirectory() as td:
+        p = make_contact_sheet(shots, Path(td), [])
+        from PIL import Image
+        assert Image.open(p).size == (2170, 686)
+
+
+def test_family_sheet_one_row_per_variant():
+    import tempfile
+    from PIL import Image
+    shots = paths.fixture_root("bound_c1_1px").parent
+    members = sorted(shots.glob("bound_c1_*"))
+    with tempfile.TemporaryDirectory() as td:
+        pages = make_family_sheet("bound_c1", members, Path(td))
+        assert len(pages) == 1
+        assert Image.open(pages[0]).size == (1570, 1322)
+        idx = json.loads((Path(td) / "contact_index.json").read_text())
+        assert len(idx["rows"]) == 3
+        assert idx["schema"] == "contact_index/v2" and idx["asset"] == "bound_c1"
+        meta = json.loads((Path(td) / "family.json").read_text())
+        assert [m["name"] for m in meta["members"]] == [m.name for m in members]
+        assert meta["schema"] == "family/v1" and meta["view_order"] == ["front", "right", "back"]
+
+
+def test_family_sheet_paginates_long_family():
+    import tempfile
+    from PIL import Image
+    shots = paths.fixture_root("bound_c4_1024px").parent
+    members = sorted(shots.glob("bound_c4_*"))
+    with tempfile.TemporaryDirectory() as td:
+        pages = make_family_sheet("bound_c4", members, Path(td))
+        assert len(pages) == 2
+        assert Image.open(pages[0]).size == (1570, 2558)
+        assert Image.open(pages[1]).size == (1570, 2146)
+        idx = json.loads((Path(td) / "contact_index.json").read_text())
+        assert len(idx["rows"]) == 11
+        assert "variants" not in idx["info"]
+        page1 = json.loads((Path(td) / "contact_index_p1.json").read_text())
+        assert "C4" in page1["info"]["page"]["members"][0]["checks"]
+
+
+def test_vrt_index_keeps_each_view():
+    import tempfile
+    base = paths.fixture_root("pose_std_base")
+    with tempfile.TemporaryDirectory() as td:
+        for v in ("front", "left", "right", "back"):
+            make_panel(base, base, Path(td), v)
+        idx = json.loads((Path(td) / "vrt_index.json").read_text())
+        assert idx["views"] == ["front", "left", "right", "back"]
+        assert idx["asset"] == "pose_std_base"
+        assert idx["view_order"] == ["front", "left", "right", "back"]
+        assert all((Path(td) / f"metrics_{v}.json").exists() for v in ("front", "left", "right", "back"))
+
+
+def test_contact_geometry_ref_avoids_duplicate():
+    import tempfile
+    shots = paths.fixture_root("bound_c1_1px")
+    with tempfile.TemporaryDirectory() as td:
+        out = Path(td)
+        ref = out / "selfcheck.json"
+        ref.write_text(json.dumps({"views": {
+            v: {"bbox": [0, 0, 8, 8], "fg_frac": 0.5, "ncomp": 1, "size": [8, 8]}
+            for v in ("front", "right", "back")}}), encoding="utf-8")
+        assert make_contact_sheet(shots, out, [], geometry_ref=ref).exists()
+        idx = json.loads((out / "contact_index.json").read_text())
+        assert idx["schema"] == "contact_index/v2"
+        assert "views" not in idx["info"]
+        assert idx["info"]["selfcheck"] == str(ref)
+
+
+def test_contact_index_v2_rejects_duplicate_geometry():
+    from vrt_report import index_violations
+    ok = {"schema": "contact_index/v2",
+          "info": {"selfcheck": "/x/selfcheck.json"}}
+    bad = {"schema": "contact_index/v2",
+           "info": {"selfcheck": "/x/selfcheck.json", "views": {"front": {"bbox": [0, 0, 1, 1]}}}}
+    assert index_violations(ok) == []
+    assert "并存" in index_violations(bad)[0]
+
+
+def test_contact_and_palette_panels():
+    import tempfile
+    shots = paths.fixture_root("pose_std_left1024")
+    with tempfile.TemporaryDirectory() as td:
+        assert make_contact_sheet(shots, Path(td), []).exists()
+        idx = json.loads((Path(td) / "contact_index.json").read_text())
+        assert "info" in idx and len(idx["info"].get("profiles") or {}) == 4
+        assert make_palette_panel(shots, Path(td), []).exists()
+
+
+if __name__ == "__main__":
+    test_contact_order_front_first()
+    test_three_view_uses_three_by_one()
+    test_contact_and_palette_panels()
+    test_family_sheet_one_row_per_variant()
+    test_family_sheet_paginates_long_family()
+    test_vrt_index_keeps_each_view()
+    test_run_zero_when_isolated_spikes()
+    test_run_counts_contiguous_block()
+    test_run_ignores_below_floor()
+    test_self_compare_is_pass_and_zero()
+    print("test_vrt_report 10/10 ok")

@@ -11,6 +11,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import bind_gate as bg  # noqa: E402
+import rigcheck_util as u  # noqa: E402
 
 OK, BAD = 0, []
 
@@ -85,9 +86,125 @@ check("G7 可关", '"pen-check"' in _src)
 check("穿透前提不成立时 SKIP 而不是 OK",
       'return "SKIP"' in _pu and "件间无贴合面" in _pu and "无 hair 类件" in _pu)
 
+# T1 动作烟测前置（docs/1108）+ 同件指纹（docs/1109 §二）：U2 没跑烟测 → 不许进 U3/U4
+import hashlib as _hashlib  # noqa: E402
+import shutil as _shutil  # noqa: E402
+import tempfile as _tempfile  # noqa: E402
+
+_tmp = Path(_tempfile.mkdtemp(prefix="smoke_ev_"))
+try:
+    _blend = _tmp / "x.blend"
+    _blend.write_bytes(b"evidence-v1\n")
+    _sha = _hashlib.sha256(_blend.read_bytes()).hexdigest()[:12]
+
+    def _ev(g6="OK", g8="SKIP", blend="x.blend", blend_sha=_sha):
+        # 指纹落在 bindgate 块（与 run.py --register 写的位置一致），不塞进 motion_smoke
+        return {"bindgate": {
+            "rev": u.rule_rev("bind_gate"),
+            "verdict": "OK",
+            "motion_smoke": {"ran": True, "g6": g6, "g8": g8, "clip": 1},
+            "blend": blend, "blend_sha": blend_sha,
+        }}
+
+    smoke_ok, _why = u.motion_smoke_ok({"bindgate": {"verdict": "OK"}})
+    check("烟测未跑 → 不得 U3", smoke_ok is False)
+    smoke_ok, _why = u.motion_smoke_ok(_ev(g8="SKIP"), _tmp)
+    check("G6 跑过、G8 无 clip、指纹同 → 放行", smoke_ok is True, _why)
+    smoke_ok, _why = u.motion_smoke_ok(_ev(g6="FAIL"), _tmp)
+    check("烟测 G6 FAIL → 不得 U3", smoke_ok is False)
+
+    _blend.write_bytes(b"evidence-v2-after-rebake\n")   # 重刷权重：同路径、新字节
+    smoke_ok, _why = u.motion_smoke_ok(_ev(), _tmp)
+    check("重刷权重后旧 ran 不得放行（指纹不一致）",
+          smoke_ok is False and "不一致" in _why, _why)
+    smoke_ok, _why = u.motion_smoke_ok(_ev(blend_sha=""), _tmp)
+    check("旧证据缺 blend_sha → 不放行", smoke_ok is False, _why)
+    smoke_ok, _why = u.motion_smoke_ok(_ev(blend=""), _tmp)
+    check("旧证据缺 blend 路径 → 不放行", smoke_ok is False, _why)
+    _blend.unlink()
+    smoke_ok, _why = u.motion_smoke_ok(_ev(), _tmp)
+    check("证据指向的 blend 丢失 → 不放行", smoke_ok is False, _why)
+finally:
+    _shutil.rmtree(_tmp, ignore_errors=True)
+
+_src_run = (HERE / "run.py").read_text(encoding="utf-8")
+check("--register 写 12 位 blend_sha（比对口径同源）",
+      "sha256_of(blend, short=12)" in _src_run)
+check("--register 只落主件（副件不覆盖主账）", "REGISTER_REFUSE" in _src_run)
+check("--register 拒收非 reports/bindgate 读数", "不在 _rigcheck/reports/bindgate/" in _src_run)
+check("--register 落 failed 清单（报告没了也能读出哪条红）", '"failed": failed' in _src_run)
+
+# G6t 躯干弯折的探针规格（纯函数）
+_tb, _dg = bg.torso_spec("DEF-spine.002,DEF-spine.003", "30,45", {"DEF-spine.002", "DEF-spine.003"})
+check("G6t 取到两根存在骨", _tb == ["DEF-spine.002", "DEF-spine.003"], str(_tb))
+check("G6t 角度正负都扫", _dg == [-30, 30, -45, 45], str(_dg))
+_tb2, _ = bg.torso_spec("DEF-spine.002,DEF-nope", "45", {"DEF-spine.002"})
+check("G6t 剔掉不存在的骨（不许静默放过）", _tb2 == ["DEF-spine.002"], str(_tb2))
+check("G6t 坏角度被忽略", bg.torso_spec("", "abc,45", set(bg.TORSO_BONES))[1] == [-45, 45])
+# 落点判据本体（纯函数，不经 Blender）
+check("读数在 reports/bindgate/ → 收", u.is_reports_under("reports/bindgate/a.json", "bindgate"))
+check("_rigcheck 前缀也认", u.is_reports_under("_rigcheck/reports/bindgate/a.json", "bindgate"))
+check("散在 docs/ → 拒", not u.is_reports_under("docs/bindgate.json", "bindgate"))
+check("仓外绝对路径 → 拒", not u.is_reports_under("/tmp/s3_fn/bindgate.json", "bindgate"))
+check("reports 根下但不在 bindgate/ → 拒", not u.is_reports_under("reports/other/a.json", "bindgate"))
+check("bindgate2 不算 bindgate/", not u.is_reports_under("reports/bindgate2/a.json", "bindgate"))
+
+
+# G6t 双判：p99.9 + 尖刺占比（0.5%）——小春 9.03% vs 好件 ≤0.01%
+import pose_sweep as _ps
+
+
+def _rw(p999, rate, cls="cloth", part="cloth_top"):
+    return [{"bone": "DEF-spine.003", "x": 70, "z": 0, "part": part, "class": cls,
+             "ratio": p999, "p999": p999, "spikes": 0, "spike_rate": rate, "at": [0, 0, 0]}]
+
+
+_lim, _sp = {"cloth": 3.0}, {"cloth": 0.005}
+check("尖刺 9% → FAIL", _ps.verdict(_rw(2.0, 0.09), _lim, _sp)[1].startswith("FAIL"))
+check("尖刺 0.01% → OK", _ps.verdict(_rw(2.0, 0.0001), _lim, _sp)[1] == "OK")
+check("p99.9 5× → FAIL", _ps.verdict(_rw(5.0, 0.0), _lim, _sp)[1].startswith("FAIL"))
+check("不传 spike_limits → 老行为", _ps.verdict(_rw(2.0, 0.09), _lim)[1] == "OK")
+
+# ── 形变模型自报（ADR §二十.11）───────────────────────────────────────
+# 多段 B-Bone 的骨架（Rigify 8/10 段）与自建 geo_rig（0 段）**不是同一把尺**：
+# 顶点按参数落到某一段拿该段矩阵，相邻顶点跨段就跳变（unicorn cloth_top 4.34× 的真因）。
+check("deform: 多段 B-Bone 骨架默认 bbone", bg.resolve_deform_model("", 52) == "bbone")
+check("deform: 没有 B-Bone 的骨架默认 lbs", bg.resolve_deform_model("", 0) == "lbs")
+check("deform: 显式 lbs 覆盖缺省", bg.resolve_deform_model("lbs", 52) == "lbs")
+check("deform: 显式 bbone 覆盖缺省", bg.resolve_deform_model("bbone", 0) == "bbone")
+
+# R44：G7 长发-手臂碰撞豁免（纯函数，不依赖 Blender）
+_rows = [{"bone": "DEF-upper_arm.L", "by_klass": {"hair": 3, "skin": 1},
+          "hair_dragged": 2, "flips": 4},
+         {"bone": "DEF-spine.004", "by_klass": {"hair": 1}, "hair_dragged": 0, "flips": 1}]
+_out, _n = bg.apply_hair_arm_exempt([dict(r, by_klass=dict(r["by_klass"])) for r in _rows], 0.0)
+check("G7 豁免: 臂骨格 hair 账搬进 *_exempt", _n == 3 and _out[0]["by_klass"]["hair"] == 0
+      and _out[0]["hair_exempt"] == 3 and _out[1]["by_klass"]["hair"] == 1)
+check("G7 豁免: hair_dragged 同步归零",
+      _out[0]["hair_dragged"] == 0 and _out[0]["hair_dragged_exempt"] == 2)
+_out2, _n2 = bg.apply_hair_arm_exempt([dict(_rows[0], by_klass=dict(_rows[0]["by_klass"]))], 5.0)
+check("G7 豁免: 长发真吃了臂骨权重时不动账", _n2 == 0 and _out2[0]["by_klass"]["hair"] == 3)
+
+# R45：并集口径（纯函数，不依赖 Blender）——拆件前后必须读出同一套数
+import numpy as _np
+import measure_metrics as _mm
+_l0 = _np.array([0.01, 0.02, 0.02, 0.05, 0.001])   # 最后一条是退化边，必须被过滤
+_l1 = _np.array([0.03, 0.05, 0.052, 0.16, 0.9])
+_one = _mm.union_metrics([(_l0, _l1)])
+check("union: 与整件一次量读数一致", abs(_one["n"] - 4) == 0 and _one["n"] == 4)
+_two = _mm.union_metrics([(_l0[:2], _l1[:2]), (_l0[2:], _l1[2:])])
+check("union: 拆成两件后 p99.9/尖刺不变（分组不抬高百分位）",
+      abs(_one["p999"] - _two["p999"]) < 1e-9
+      and abs(_one["spike_rate"] - _two["spike_rate"]) < 1e-12
+      and _one["spikes"] == _two["spikes"] == 3)
+check("union: 退化边不计入 n", _one["n"] == 4)
+
+# 收口放在最后：上面 T1 段若早退，那几条「烟测未跑 → 不得 U3」永远不会影响 rc
+# （2026-12-08 实测：旧版在 G7 段后就 sys.exit，T1 三条只打印断言、从不计红）
 if BAD:
     print("FAIL %d 项：" % len(BAD))
     for n, d in BAD:
         print("  -", n, d)
     sys.exit(1)
-print("OK %d 项（G1/G2/G3/G4 边界 + 位移读数）" % OK)
+print("OK %d 项（G1/G2/G3/G4 边界 + 位移读数 + T1 烟测同件指纹）" % OK)
+

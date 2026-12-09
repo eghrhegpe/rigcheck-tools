@@ -22,18 +22,24 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 
 import bpy  # noqa: E402
 import numpy as np  # noqa: E402
-from mathutils import Matrix, Vector  # noqa: E402
+from mathutils import Vector  # noqa: E402
 
-import pose_util  # noqa: E402
+import shotlib as S  # noqa: E402
+import weight_util as W  # noqa: E402
+from rigcheck_util import parse_kv_argv  # noqa: E402
 
 
 def opt(name, default, cast=str):
-    argv = _sys.argv[_sys.argv.index("--") + 1:] if "--" in _sys.argv else []
-    if name in argv:
-        i = argv.index(name)
-        if i + 1 < len(argv):
-            return cast(argv[i + 1])
-    return default
+    v = OPT.get(name.strip("-"))
+    if v is None or v == "":
+        return default
+    try:
+        return cast(v)
+    except (TypeError, ValueError):
+        return default
+
+
+OPT = parse_kv_argv()
 
 
 OUT = opt("--out", "/tmp/partsweep")
@@ -73,33 +79,12 @@ if ONLY:
     want = {x.strip() for x in ONLY.split(",") if x.strip()}
     MESHES = [o for o in MESHES if any(o.name.startswith(w) for w in want)]
 
-scene = bpy.context.scene
-scene.render.engine = "BLENDER_WORKBENCH"
-sh = scene.display.shading
-sh.light = "STUDIO"
-sh.color_type = "OBJECT"
-sh.show_object_outline = True
-scene.render.resolution_x, scene.render.resolution_y = rw, rh
-scene.render.film_transparent = False
-scene.world = bpy.data.worlds.new("pw") if not scene.world else scene.world
-scene.world.color = (0.94, 0.94, 0.94)
+scene = S.setup_workbench(bpy.context.scene, res=(rw, rh), bg=0.94)
+cam, cam_data, _ = S.ortho(scene, "pcam")
 
-cam_data = bpy.data.cameras.new("pcam")
-cam_data.type = "ORTHO"
-cam = bpy.data.objects.new("pcam", cam_data)
-scene.collection.objects.link(cam)
-scene.camera = cam
-
-zs = []
-for o in MESHES:
-    mw = o.matrix_world
-    zs += [(mw @ o.data.vertices[i].co).z for i in range(0, len(o.data.vertices),
-                                                       max(1, len(o.data.vertices) // 100))]
-z0, z1 = min(zs), max(zs)
-span = (z1 - z0) * 1.15
-cam_data.ortho_scale = span
-cam.location = (0, 3.0, (z0 + z1) / 2)
-cam.rotation_euler = (1.5707963, 0.0, 3.14159265)
+# 初始机位只作兜底：每件渲前都会被 frame_for 按自己的包围盒重定
+_lo, _hi = S.bbox(MESHES, per_obj=100)
+S.fit(cam, cam_data, _lo, _hi, view="front", mult=1.15, res=(rw, rh), mode="z")
 
 
 for o in MESHES:
@@ -107,32 +92,19 @@ for o in MESHES:
 
 
 def clear():
-    for pb in ARM.pose.bones:
-        pb.rotation_mode = "XYZ"
-        pb.rotation_euler = (0.0, 0.0, 0.0)
-        pb.location = (0.0, 0.0, 0.0)
-    pose_util.unmute_all()
+    S.clear_basis(ARM)
+    S.unmute_all(ARM)
 
 
-AXIS_W = {"x": Vector((1.0, 0.0, 0.0)), "y": Vector((0.0, 1.0, 0.0)),
-          "z": Vector((0.0, 0.0, 1.0))}
 
 
 def apply_pose():
     clear()
-    for pb in ARM.pose.bones:
-        pose_util.mute(pb)
+    S.mute_all(ARM)
     for part in POSE.split("+"):
-        bone, axis, deg = [s.strip() for s in part.split(":")]
-        pb = ARM.pose.bones.get(bone) or ARM.pose.bones.get("DEF-" + bone)
-        if pb is None:
+        bone, axis, deg = [x.strip() for x in part.split(":")]
+        if not S.twist_world(ARM, bone, axis, float(deg)):
             print("NO_BONE", bone)
-            continue
-        R = Matrix.Rotation(float(deg) * 3.14159265358979 / 180.0, 3, AXIS_W[axis.lower()])
-        M = pb.bone.matrix_local.to_3x3()
-        pb.rotation_mode = "XYZ"
-        pb.rotation_euler = (M.inverted() @ R @ M).to_euler("XYZ")
-    bpy.context.view_layer.update()
 
 
 def sample(ob):
@@ -144,15 +116,8 @@ def sample(ob):
 
 
 def dominant_of(ob):
-    gn = [vg.name for vg in ob.vertex_groups]
-    dom = {}
-    for v in ob.data.vertices:
-        if not v.groups:
-            continue
-        g = max(v.groups, key=lambda g: g.weight)
-        dom[gn[g.group]] = dom.get(gn[g.group], 0) + 1
-    return max(dom.items(), key=lambda kv: kv[1])[0] if dom else "-"
-
+    """件级主导骨：被最多顶点当成主导的那根（唯一实现在 weight_util.dominant_name）。"""
+    return W.dominant_name([vg.name for vg in ob.vertex_groups], ob.data.vertices)
 
 if LABEL:
     mat = bpy.data.materials.new("lblmat")
@@ -180,29 +145,16 @@ def part_bbox(ob):
 
 
 def frame_for(lo, hi):
-    """每件按自己的包围盒取景（默认）：小件不再只剩一个点。
+    """每件按自己的包围盒取景：小件不再只剩一个点。
 
-    rest 与 pose 用**同一个**取景（并集），否则位移会被缩放骗——这条是从 `pose_shot` 抄来的教训。
+    rest 与 pose 传**并集**包围盒，否则位移会被缩放骗（shotlib.fit 的坑 3）。
     """
-    c = (lo + hi) / 2.0
-    span_p = max(hi.x - lo.x, (hi.z - lo.z) * rw / rh if rh else hi.z - lo.z) * 1.35
-    cam_data.ortho_scale = max(span_p, 0.05)
-    cam.location = (c.x, 3.0, c.z)
-    cam.rotation_euler = (1.5707963, 0.0, 3.14159265)
+    S.fit(cam, cam_data, lo, hi, view="front", mult=1.35, res=(rw, rh), mode="auto")
 
 
 def label_for(i, name, extra=""):
-    half_w = 0.5 * cam_data.ortho_scale * (rw / rh if rw < rh else 1.0)
-    half_h = 0.5 * cam_data.ortho_scale * (rh / rw if rh < rw else 1.0)
-    cu = bpy.data.curves.new(type="FONT", name="L")
-    cu.body = ("p%02d %s %s" % (i, name, extra)).strip()
-    cu.size = 0.055 * cam_data.ortho_scale
-    ob = bpy.data.objects.new("L", cu)
-    scene.collection.objects.link(ob)
-    ob.parent = cam
-    ob.location = (-0.95 * half_w, -0.92 * half_h, -2.0)
-    ob.color = (0.10, 0.10, 0.10, 1.0)
-    return ob
+    return S.label_camera(scene, cam, ("p%02d %s %s" % (i, name, extra)).strip(),
+                          cam_data.ortho_scale, (rw, rh))
 
 
 for i, o in enumerate(sorted(MESHES, key=lambda o: o.name)):
@@ -247,49 +199,22 @@ for m in ALL_MESHES:
 clear()
 
 
-def _load(path):
-    img = bpy.data.images.load(path, check_existing=False)
-    w, h = img.size
-    buf = np.empty(w * h * 4, dtype=np.float32)
-    img.pixels.foreach_get(buf)
-    a = buf.reshape(h, w, 4)[::-1, :, :3].copy()
-    bpy.data.images.remove(img)
-    return a
-
-
-def _save(arr, path):
-    h, w, _ = arr.shape
-    img = bpy.data.images.new("sheet", width=w, height=h, alpha=False)
-    rgba = np.concatenate([arr[::-1], np.ones((h, w, 1), dtype=np.float32)], axis=2)
-    img.pixels.foreach_set(rgba.ravel())
-    img.filepath_raw = path
-    img.file_format = "PNG"
-    img.save()
-    bpy.data.images.remove(img)
-
-
-# 拼图：每行 PAIRS 对（左 rest、右 pose），每格之间留 4px 白边
+# 拼图交给 shotlib（每行 PAIRS 对：左 rest、右 pose）
 pad = 4
-rows = PAIRS
-per_sheet = rows * PAIRS
+per_sheet = PAIRS * PAIRS
 sheets = []
 for s0 in range(0, len(index), per_sheet):
     chunk = index[s0:s0 + per_sheet]
-    cols = PAIRS * 2
-    grid = np.ones((rows * (rh + pad) + pad, cols * (rw + pad) + pad, 3), dtype=np.float32) * 0.96
-    for k, item in enumerate(chunk):
-        r, c = divmod(k, PAIRS)
-        a = _load(os.path.join(OUT, item["file_rest"]))
-        b = _load(os.path.join(OUT, item["file_pose"]))
-        y = pad + r * (rh + pad)
-        x0 = pad + (2 * c) * (rw + pad)
-        x1 = pad + (2 * c + 1) * (rw + pad)
-        grid[y:y + rh, x0:x0 + rw] = a
-        grid[y:y + rh, x1:x1 + rw] = b
+    paths = []
+    for item in chunk:
+        paths += [os.path.join(OUT, item["file_rest"]), os.path.join(OUT, item["file_pose"])]
     p = os.path.join(OUT, "sheet_%02d.png" % (s0 // per_sheet))
-    _save(grid, p)
+    S.montage(paths, PAIRS * 2, p, pad=pad)
     sheets.append({"file": os.path.basename(p), "from": chunk[0]["idx"], "to": chunk[-1]["idx"]})
     print("SHEET", p, chunk[0]["idx"], "..", chunk[-1]["idx"])
+    S.stamp(OUT, paths + [p], "part_sweep", 3, blend=bpy.data.filepath, cam=cam,
+            view="front", pose=POSE, res=(rw, rh),
+            extra={"pairs": PAIRS, "min_verts": MINV, "only": ONLY})
 
 with open(os.path.join(OUT, "index.json"), "w", encoding="utf-8") as fh:
     json.dump({"pose": POSE, "parts": index, "sheets": sheets}, fh, ensure_ascii=False, indent=1)

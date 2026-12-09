@@ -36,8 +36,13 @@ def test_boundary_019_vs_021():
 
 
 def test_small_bone_travel_does_not_vote():
-    """骨只走 10mm 的件不参与投票：否则静止件会把分母做大，DEAD 永远抓不到。"""
-    v, info = cu.clip_verdict([mk("a", 1.0, 10.0), mk("b", 400.0, 300.0)])
+    """骨只走 10mm 的小件不参与投票：否则静止件会把分母做大，DEAD 永远抓不到。
+
+    件必须**小**（20/1020 顶点 ≈ 2%，低于 big_share=5%）：SUSPECT 规则上线后，
+    占半张网格又不动的件会被判 big_suspect（那是另一条必须红的判据，
+    `test_welded_to_static_bone_fails` 钉的就是它）。这里只测「不投票」。
+    """
+    v, info = cu.clip_verdict([mk("a", 1.0, 10.0, n=20), mk("b", 400.0, 300.0, n=1000)])
     assert v == "OK" and info["alive"] == 1
 
 
@@ -66,6 +71,7 @@ def test_runaway_is_warn_not_fail():
 if __name__ == "__main__":
     import traceback
     ok = 0
+    bad = 0
     for name, fn in sorted(globals().items()):
         if name.startswith("test_"):
             try:
@@ -75,4 +81,6 @@ if __name__ == "__main__":
             except Exception:
                 traceback.print_exc()
                 print("FAIL", name)
-    print("\nclip_util 判据 %d 项" % ok)
+                bad += 1
+    print("\nclip_util 判据 %d 项，失败 %d 项" % (ok + bad, bad))
+    sys.exit(1 if bad else 0)

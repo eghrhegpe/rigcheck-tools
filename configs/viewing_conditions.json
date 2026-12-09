@@ -1,0 +1,30 @@
+{
+ "_note": "观看条件 → px/m。px_per_m 是派生值（屏幕高像素 × 占屏比例 ÷ 角色高度），由 test_resolution_plan.py 校验与除法一致；frame_height_m 是取景高度（显式登记，改它等于改「特写有多特」→ 不足清单长度会跟着变，而预置名不用动）。",
+ "character_height_m": 1.65,
+ "presets": {
+  "hud_1080": {
+   "screen_h": 1080,
+   "char_frac": 0.85,
+   "scene": "低配/展台/网页内嵌，1080p 全身",
+   "provenance": "1920x1080 常见显示器，全身留边 15% → 1080*0.85/1.65 = 556 px/m",
+   "frame_height_m": 1.941,
+   "px_per_m": 556
+  },
+  "full_1440": {
+   "screen_h": 1440,
+   "char_frac": 0.9,
+   "scene": "默认目标：1440p 全身看片",
+   "provenance": "2560x1440 满屏拉片，全身占 90% → 1440*0.90/1.65 = 785 px/m",
+   "frame_height_m": 1.833,
+   "px_per_m": 785
+  },
+  "close_1440": {
+   "screen_h": 1440,
+   "char_frac": 1.8,
+   "scene": "头肩/半身特写：画面高约 0.92 m",
+   "provenance": "1440p 下取景压到半身，1.65 m 角色只显示上半 0.92 m → 1440*1.80/1.65 = 1571 px/m（=全身的 2x）",
+   "frame_height_m": 0.917,
+   "px_per_m": 1571
+  }
+ }
+}

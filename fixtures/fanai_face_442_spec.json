@@ -1,0 +1,41 @@
+{
+  "asset": "fanai_private",
+  "tool": "hair_cut",
+  "order": [
+    "body",
+    "face",
+    "hair",
+    "acc",
+    "belt",
+    "hand",
+    "legs",
+    "shoe",
+    "skirt"
+  ],
+  "face_counts": {
+    "body": 10968,
+    "face": 442,
+    "hair": 4437,
+    "acc": 2719,
+    "belt": 528,
+    "hand": 2758,
+    "legs": 5304,
+    "shoe": 1687,
+    "skirt": 964
+  },
+  "total": 29807,
+  "face_offset": 10968,
+  "face_count": 442,
+  "piece_sha16": {
+    "body": "8d51ef0bed7f2269",
+    "face": "9f67b4a3de36aa9d",
+    "hair": "aea796e3f2b4b637",
+    "acc": "e77260285009a708",
+    "belt": "6a421121b074b925",
+    "hand": "be813bb575cdd3b3",
+    "legs": "7f600062cad6dff6",
+    "shoe": "88857471ce42897c",
+    "skirt": "9ab91be91fddbae4"
+  },
+  "merged_obj_sha16": "18a8d5b82ac1b7ed"
+}

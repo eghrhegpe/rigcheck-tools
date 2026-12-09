@@ -44,7 +44,8 @@ from mesh_topo import component_labels  # noqa: E402  并查集唯一实现
 from rig_profile import (GEOM_HEAD_GAP, GEOM_HEAD_GAP_BAND, GEOM_SPAN_LONG,
                          GEOM_SPAN_SECOND, GEOM_TOP_HIGH, HAIR_ROOT_ANCHOR,
                          HAIR_SEGMENTS)
-from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, write_json  # noqa: E402
+from rigcheck_util import side_or_x as _side_or_x, ensure_utf8_stdio, parse_kv_argv, write_json
+from weight_util import dominant as _wu_dominant  # noqa: E402
 
 ensure_utf8_stdio()
 
@@ -117,6 +118,49 @@ def zone_of(bone: str, z_lo: float, z_hi: float, height: float,
     return zone
 
 
+def geo_zone(z_lo_rel: float, z_hi_rel: float, cx_rel: float,
+             wrist_rel: float = 0.45, r90_rel: float = 0.0) -> str:
+    """无骨架件的部位判据：只看**归一化高度带 + 离中线距离**，不看骨名。
+
+    三个入参都按身高归一（0 = 脚底，1 = 头顶）：
+      - `z_lo_rel/z_hi_rel`：壳的 z 底/顶；
+      - `cx_rel`：壳重心到中线 x=0 的距离（带符号不用，只取绝对值）。
+
+    判序（先长壳再短壳，和 `zone_of` 同一条理）：
+      1. 跨度 > `GEOM_SPAN_LONG`：顶到 `GEOM_TOP_HIGH` 以上 → `hair_long`，否则 `cloth_long`；
+      2. 底边已在 0.84 以上 → `head`；
+      3. 偏中线 > 0.24、跨度 < 0.2、且中高不高于腕高 +0.15 → `hand`（手在臂段下端，
+         `wrist_rel` 由 `geo_rig.hand_level` 按「宽度带」量出来，默认 0.45）；
+      3b. 偏中线 > 0.10 且中高 > 0.56 → `arm`；
+      4. 中高 > 0.56 → `cloth_top`；> 0.40 → `cloth_long`；> 0.06 → `leg`；其余 `foot`。
+
+    输出一定是 `weight_rebind.zone_bones` 认识的键（`head` / `cloth_top` / `cloth_long` /
+    `arm` / `hand` / `leg` / `foot` / `hair_long`），**不会返回 `other`**——没有骨名可依时
+    `other` 只会让整件拿不到权重白名单。纯函数，测试直接喂三个数。
+    """
+    span = z_hi_rel - z_lo_rel
+    mid = 0.5 * (z_lo_rel + z_hi_rel)
+    if span > GEOM_SPAN_LONG:
+        return "hair_long" if z_hi_rel > GEOM_TOP_HIGH else "cloth_long"
+    if z_lo_rel >= 0.84:
+        return "head"
+    cx = abs(cx_rel)
+    if cx > 0.24 and span < 0.20 and mid <= wrist_rel + 0.15:
+        return "hand"
+    if cx > 0.10 and mid > 0.56:
+        return "arm"
+    if mid > 0.56:
+        return "cloth_top"
+    # 裙面 vs 腿：下身的壳按「离身体轴的最远半径」分家。裙是围一圈的筒（r90 能到
+    # 0.15–0.3H），腿是贴着轴的两根柱（r90 多在 0.09 以内）。只看高度带会把裙摆
+    # 判成 leg（card1 实测 40 个壳、10,830 顶点），抬腿时裙片跟着一条腿走。
+    if mid > 0.40 or (r90_rel > 0.11 and 0.08 <= mid < 0.58):
+        return "cloth_long"
+    if mid > 0.06:
+        return "leg"
+    return "foot"
+
+
 def crosses_midline(co, height: float, eps_ratio: float = 0.01) -> bool:
     """壳是否横跨身体中线 x=0（允 1% 身高的抖动）。
 
@@ -144,27 +188,13 @@ def head_gap_of(co_a, co_head) -> float:
 
 
 def side_of(bone: str, x_mean: float) -> str:
-    """左右：优先认骨名尾（.L/.R），没有才用重心 x 符号。"""
-    if bone.endswith(".L") or ".L." in bone:
-        return "L"
-    if bone.endswith(".R") or ".R." in bone:
-        return "R"
-    return "L" if x_mean < 0 else "R"
+    """左右：优先认名字（`.L`/`_L_`），没有才用重心 x 符号（唯一口径见 rigcheck_util）。"""
+    return _side_or_x(bone, x_mean)
 
 
 def _dominant(ob):
-    """每顶点主导顶点组下标（weight 最大者），与 bone_inside/weight_audit 同口径。"""
-    import numpy as np
-    me = ob.data
-    dom = np.full(len(me.vertices), -1, dtype=np.int32)
-    for v in me.vertices:
-        best, bw = -1, 0.0
-        for g in v.groups:
-            if g.weight > bw:
-                best, bw = g.group, g.weight
-        dom[v.index] = best
-    return dom
-
+    """每顶点主导顶点组下标（唯一实现在 weight_util.dominant；并列取先出现的）。"""
+    return _wu_dominant([g.name for g in ob.vertex_groups], ob.data.vertices)
 
 def _sstep(a: float, b: float, x: float) -> float:
     t = 0.0 if b <= a else min(1.0, max(0.0, (x - a) / (b - a)))
@@ -284,8 +314,40 @@ def rebind_part(ob, bone: str) -> int:
     return n
 
 
-def split_body(body, arm, *, quiet=False):
-    """把 body 按连通壳拆成若干对象，返回 [(obj, meta)]。原 body 由调用方删。"""
+def clean_degenerate(ob, dist=1e-6, thr=1e-10, quiet=True):
+    """拆件入口清理：把导入自带/三角化留下的零面积面溶解掉。
+    实测（丛雨 flow_t）：1e-6 即可清零且不掉面；1e-4 会掉 5 面，1e-3 掉 2,002 面。
+    范围严格限定在 body 自己的 BMesh，且在 split_body 之前，不波及拆件产物。"""
+    import bmesh
+    me = ob.data
+    before = sum(1 for p in me.polygons if p.area < thr)
+    if not before:
+        return 0, 0
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bmesh.ops.dissolve_degenerate(bm, dist=dist, edges=bm.edges[:])
+    # 第二道：共线薄片（零面积但边长 ~1mm）dissolve 管不到，用 collapse 把它的边并成一个点
+    for _ in range(3):
+        bad = [f for f in bm.faces if f.calc_area() < thr]
+        if not bad:
+            break
+        edges = {e for f in bad for e in f.edges}
+        bmesh.ops.collapse(bm, edges=list(edges), uvs=True)
+    bm.to_mesh(me)
+    bm.free()
+    me.update()
+    after = sum(1 for p in me.polygons if p.area < thr)
+    if not quiet:
+        print(f"CLEAN degenerate {before} → {after}（dist={dist:g}）")
+    return before, after
+
+
+def split_body(body, arm, *, quiet=False, geometric=False):
+    """把 body 按连通壳拆成若干对象，返回 [(obj, meta)]。原 body 由调用方删。
+
+    `geometric=True`（或 `arm is None`）：按 `geo_zone` 只看高度带/中线判部位，
+    不碰顶点组、不挂修改器——这是 ADR-009 的「无骨架干拉建模」主线入口。
+    """
     import numpy as np
 
     me = body.data
@@ -297,6 +359,14 @@ def split_body(body, arm, *, quiet=False):
     dom = _dominant(body)
     gnames = [g.name for g in body.vertex_groups]
     height = float(co[:, 2].max() - co[:, 2].min())
+    geo = geometric or arm is None or not gnames
+    z0 = float(co[:, 2].min())
+    wrist_rel = 0.45
+    if geo and height > 0:
+        from geo_rig import hand_level
+        mw = body.matrix_world
+        wco = np.array([(mw @ v.co)[:] for v in me.vertices], dtype=np.float64)
+        wrist_rel = (hand_level(wco) - z0) / height
 
     # 面按壳归组（一个面的顶点必在同一壳：壳是边连通块）
     faces_of = {}
@@ -318,16 +388,48 @@ def split_body(body, arm, *, quiet=False):
         b = np.bincount(d[d >= 0], minlength=len(gnames)) if len(gnames) else None
         bone = gnames[int(b.argmax())] if (b is not None and b.sum()) else ""
         zl, zh = float(c[:, 2].min()), float(c[:, 2].max())
-        if zone_of(bone, zl, zh, height) == "head":
+        r90 = float(np.percentile(np.sqrt(c[:, 0] ** 2 + c[:, 1] ** 2), 90)) if geo else 0.0
+        zone_g = geo_zone((zl - z0) / max(1e-9, height), (zh - z0) / max(1e-9, height),
+                          float(c[:, 0].mean()) / max(1e-9, height), wrist_rel,
+                          r90 / max(1e-9, height)) if geo else None
+        if not geo and zone_of(bone, zl, zh, height) == "head":
             head_chunks.append(c)
-        shells.append((comp, gidx, polys, c, bone, zl, zh))
+        shells.append((comp, gidx, polys, c, bone, zl, zh, zone_g))
     head_cloud = np.vstack(head_chunks) if head_chunks else None
 
+    if geo:
+        # 垂饰归属：先用裙壳量 bbox，再把落在盒里的臂/手细长壳改判给裙（单层壳补救）
+        cloth = [sh[3] for sh in shells if sh[7] == "cloth_long"]
+        if cloth:
+            lo = np.min(np.array([c.min(0) for c in cloth]), axis=0)
+            hi = np.max(np.array([c.max(0) for c in cloth]), axis=0)
+            box = tuple(float(v) for v in lo) + tuple(float(v) for v in hi)
+            box = (box[0], box[3], box[1], box[4], box[2], box[5])
+            fixed = 0
+            for i, sh in enumerate(shells):
+                zone = sh[7]
+                if zone in ("arm", "hand"):
+                    pts = sh[3]
+                    cz = float(pts[:, 2].mean())
+                    span = (sh[6] - sh[5]) / max(1e-9, height)
+                    top = pts[pts[:, 2] >= pts[:, 2].max() - 0.05 * max(1e-9, sh[6] - sh[5])]
+                    rz = float(top[:, 2].mean() - z0) / max(1e-9, height)
+                    rx = float(top[:, 0].mean()) / max(1e-9, height)
+                    nz = ornament_target(zone, (float(pts[:, 0].mean()),
+                                                float(pts[:, 1].mean()), cz), span, box)
+                    if waist_attachment(rz, rx, span):
+                        nz = "cloth_long"
+                    if nz != zone:
+                        shells[i] = sh[:7] + (nz,)
+                        fixed += 1
+            if fixed and not quiet:
+                print(f"ORNAMENT 臂/手 → 裙：{fixed} 壳（重心进裙 bbox 或悬挂根在腰线）")
+
     made, used = [], {}
-    for comp, gidx, polys, c, bone, zl, zh in shells:
+    for comp, gidx, polys, c, bone, zl, zh, zone_g in shells:
         loc = {int(g): i for i, g in enumerate(gidx)}
         gap = head_gap_of(c, head_cloud)
-        zone = zone_of(bone, zl, zh, height, head_gap=gap)
+        zone = zone_g or zone_of(bone, zl, zh, height, head_gap=gap)
         if zone in ("arm", "hand") and crosses_midline(c, height):
             zone = "cloth_top"      # 跨中线的不可能是手/臂（A-pose 贴髋的腰饰），见表头注释
         side = side_of(bone, float(c[:, 0].mean()))
@@ -356,23 +458,25 @@ def split_body(body, arm, *, quiet=False):
         ob = bpy.data.objects.new(name, nm)
         bpy.context.scene.collection.objects.link(ob)
         ob.matrix_world = body.matrix_world.copy()
-        ob.parent = arm
-        ob.parent_type = body.parent_type
+        if arm is not None:
+            ob.parent = arm
+            ob.parent_type = body.parent_type
         for mod in body.modifiers:
-            if mod.type != "ARMATURE":
+            if mod.type != "ARMATURE" or arm is None:
                 continue
             m2 = ob.modifiers.new(mod.name, "ARMATURE")
             m2.object = arm
             m2.use_vertex_groups = mod.use_vertex_groups
             m2.use_bone_envelopes = mod.use_bone_envelopes
-        # 权重：只建这件真的用到的组，名字与顺序照原件
-        where = {}
-        for gi, gname in enumerate(gnames):
-            where[gi] = ob.vertex_groups.new(name=gname)
-        for i, gv in enumerate(gidx):
-            for g in me.vertices[int(gv)].groups:
-                if g.weight:
-                    where[g.group].add([i], g.weight, "REPLACE")
+        # 权重：只建这件真的用到的组，名字与顺序照原件（无骨架件没有组可搬）
+        if gnames:
+            where = {}
+            for gi, gname in enumerate(gnames):
+                where[gi] = ob.vertex_groups.new(name=gname)
+            for i, gv in enumerate(gidx):
+                for g in me.vertices[int(gv)].groups:
+                    if g.weight:
+                        where[g.group].add([i], g.weight, "REPLACE")
         ob["source_shell"] = comp
         ob["source_bone"] = bone
         ob["source_verts"] = [int(x) for x in gidx]   # 复验用：逐点对回原件
@@ -387,42 +491,133 @@ def split_body(body, arm, *, quiet=False):
 
 
 def merge_key(m) -> str:
-    """合并键：同一 zone（带侧别）算一件。纯函数，测试直接调。"""
+    """合并键：同一 zone（带侧别）算一件。纯函数，测试直接调。
+
+    `cloth_long` 不按侧别拆（2026-12-08）：裙子是一条筒，中线切成 L/R 后每件只认
+    自己那侧大腿，抬一条腿中线就裂开。合成一件后中线顶点到两条大腿等距，距离权重
+    自然给出 50/50 过渡。头发仍按侧（左右各一条链骨，不能并）。
+    """
     zone = m["zone"]
-    if zone in ("arm", "hand", "leg", "foot", "hair_long", "cloth_long"):
+    if zone in ("arm", "hand", "leg", "foot", "hair_long"):
         return f"{zone}_{m['side']}"
     return zone
 
 
-def merge_zones(made, quiet=False):
+def is_long_skirt(span_rel: float, bottom_rel: float, r90_rel: float,
+                  cover_deg: float = 360.0) -> bool:
+    """长裙判定（纯函数）：竖向够长 + 过膝 + 环身。
+
+    上游口径（CLO EveryWear / SwayRig / 古风游戏布料）都把「裙」当成独立件单独给
+    裙骨环：沿周长 4–8 根 rib × 2–3 节，腰口锁 Hips，下摆随动。要自动走到那条分支，
+    先得把裙认出来——不能靠件名，靠几何：
+      · 竖向跨度 ≥ 0.30 身高（上衣/短裙不满足）
+      · 底边 ≤ 0.30 身高（过膝才算长裙；及膝以下才需要环骨）
+      · 环身半径 r90 ≥ 0.10 身高 且角度覆盖 ≥ 240°（筒状，不是一片飘带/前襟）
+    """
+    return span_rel >= 0.30 and bottom_rel <= 0.30 and r90_rel >= 0.10 and cover_deg >= 240.0
+
+
+def waist_attachment(root_z_rel: float, root_x_rel: float, span_rel: float,
+                     band=(0.42, 0.62), max_x: float = 0.22) -> bool:
+    """悬挂点在腰带的细长壳 → 归布件。
+
+    比「重心落进裙包围盒」更贴语义：看**最高处（悬挂点）**挂在哪，而不是重心在哪。
+    腰侧垂带/前襟绦子的最高点都在腰线带（0.42–0.62 身高）且离中线不远；
+    真正的手在髋高但 |x|≈0.29（card1 实测）→ 被 max_x 挡掉；袖子根在肩 0.8 → 挡掉。
+    只处理有竖向跨度的壳（垂饰才长），碎块不动。
+    """
+    return (band[0] <= root_z_rel <= band[1] and abs(root_x_rel) <= max_x
+            and span_rel >= 0.10)
+
+
+def ornament_target(zone: str, center, span_rel: float, box, margin_rel: float = 0.03) -> str:
+    """细长垂饰的归属修正（纯函数）：臂/手件若重心落在裙件包围盒里，改判给裙。
+
+    为什么（card1 H3.5 实测）：巫女服是**单层壳**，腰侧垂带/穗子悬在裙面外侧、
+    位置更靠近手，按 r90/高度带会被判成 hand 或 arm；权重一旦跟着手走，抬臂 35°
+    穗子就横着飞过裙面（染色图里那几条粉/白条）。它们物理上属于腰带/裙装，
+    抬腿转身都该跟裙走。判据只用「重心落进裙 bbox + 有一定竖向跨度」，不做碰撞。
+    """
+    if zone not in ("arm", "hand"):
+        return zone
+    if span_rel < 0.10:          # 太短的不算垂饰（袖口碎块、袖箍）
+        return zone
+    if not box:
+        return zone
+    x0, x1, y0, y1, z0, z1 = box
+    m = margin_rel
+    cx, cy, cz = center
+    if (x0 - m) <= cx <= (x1 + m) and (y0 - m) <= cy <= (y1 + m) and (z0 - m) <= cz <= (z1 + m):
+        return "cloth_long"
+    return zone
+
+
+
+
+def merge_zones(made, quiet=False, cap_verts=0):
     """把同 zone 的壳 join 成一件：428 件 → ~9 件语义件。
 
     为什么（2026-12-06）：G1 只看「最大件 ≤40%」，拆到 428 件永远满足——
     过拆让闸门从「抓假绿」变成「无意义通过」。交付粒度应是语义件，不是每颗扣子。
     join 会按名合并顶点组、按槽合并材质、UV 层合并，权重/贴图不掉。
+
+    `cap_verts`（>0 时生效）：某个 zone 合起来会超过这个顶点数（G2 的 45% 上限），
+    就不整块合，而是按壳重心 z **从下往上贪心对半**拆成两件（`zone_01` / `zone_02`）。
+    两个副本在切缝处的顶点坐标相同 → 距离权重相同 → 不会撕开；换来的是 G2 过关。
     """
     groups = {}
     for ob, m in made:
         groups.setdefault(merge_key(m), []).append((ob, m))
     out = []
     for key, items in sorted(groups.items()):
-        base_ob, base_m = items[0]
-        if len(items) > 1:
-            bpy.ops.object.select_all(action="DESELECT")
-            for ob, _ in items:
-                ob.select_set(True)
-            bpy.context.view_layer.objects.active = base_ob
-            bpy.ops.object.join()
-            base_ob = bpy.context.view_layer.objects.active
-        base_ob.name = key
-        base_ob.data.name = key
-        out.append((base_ob, dict(name=key, zone=base_m["zone"], side=base_m["side"],
-                                  verts=len(base_ob.data.vertices),
-                                  faces=len(base_ob.data.polygons),
-                                  shells=len(items))))
-        if not quiet:
-            print(f"MERGE {key:14s} shells={len(items):3d} v={len(base_ob.data.vertices)}")
+        total = sum(m["verts"] for _, m in items)
+        chunks = [(key, items)]
+        if cap_verts and total > cap_verts and len(items) > 1:
+            chunks = []
+            for i, sub in enumerate(_z_split(items)):
+                chunks.append((f"{key}_{i + 1:02d}", sub))
+            if not quiet:
+                print(f"MERGE {key:14s} v={total} > cap {cap_verts} → 按 z 对半 {len(chunks)} 件")
+        for name, sub in chunks:
+            # 先把成员改成临时名再落最终名：原壳名就叫 `cloth_top_01`…，直接改成
+            # `cloth_top_01` 会被 Blender 判重名 → 变 `cloth_top_01.001`（名字就不再是语义名）
+            for i, (ob, _m) in enumerate(sub):
+                ob.name = f"tmp{i:03d}_{ob.name}"[:63]
+            base_ob, base_m = sub[0]
+            if len(sub) > 1:
+                bpy.ops.object.select_all(action="DESELECT")
+                for ob, _ in sub:
+                    ob.select_set(True)
+                bpy.context.view_layer.objects.active = base_ob
+                bpy.ops.object.join()
+                base_ob = bpy.context.view_layer.objects.active
+            base_ob.name = name
+            base_ob.data.name = name
+            out.append((base_ob, dict(name=name, zone=base_m["zone"], side=base_m["side"],
+                                      verts=len(base_ob.data.vertices),
+                                      faces=len(base_ob.data.polygons),
+                                      shells=len(sub))))
+            if not quiet:
+                print(f"MERGE {name:14s} shells={len(sub):3d} v={len(base_ob.data.vertices)}")
     return out
+
+
+def _z_split(items):
+    """按壳重心 z 从低到高切两段（下半段先攒到总量一半）。确定性，不随排序抖动。"""
+    def cz(it):
+        vs = it[0].data.vertices
+        return sum(v.co.z for v in vs) / max(1, len(vs))
+
+    order = sorted(items, key=cz)
+    half = 0.5 * sum(m["verts"] for _, m in order)
+    lo, hi, acc = [], [], 0
+    for it in order:
+        if acc < half or not lo:
+            lo.append(it)
+            acc += it[1]["verts"]
+        else:
+            hi.append(it)
+    return [g for g in (lo, hi) if g]
 
 
 def verify(body, made):
@@ -444,12 +639,24 @@ def verify(body, made):
 def main(argv=None) -> int:
     o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
     if not o.get("out"):
-        print("用法：-- --out x_split.blend [--json r.json] [--body NAME] [--dry-run]", file=sys.stderr)
+        print("用法：-- --out x_split.blend [--json r.json] [--body NAME] [--dry-run]\n"
+              "      [--no-rig 无骨架件：按高度带/中线做几何 zone]", file=sys.stderr)
         return 2
     from riglib import mesh_children, pick_armature
 
+    no_rig = "no-rig" in o
     arm = pick_armature()
-    meshes = mesh_children(arm)
+    if arm is None and not no_rig:
+        print("ARMATURE|MISSING|scene has no armature; 无骨架件请加 --no-rig（ADR-009 L0）",
+              file=sys.stderr)
+        return 2
+    if arm is None:
+        meshes = [ob for ob in bpy.context.scene.objects if ob.type == "MESH" and ob.data]
+    else:
+        meshes = mesh_children(arm)
+    if not meshes:
+        print("ARMATURE|MISSING|no mesh to split", file=sys.stderr)
+        return 2
     want = o.get("body")
     body = next((m for m in meshes if m.name == want), None) if want else None
     if body is None:
@@ -459,13 +666,17 @@ def main(argv=None) -> int:
         return 2
 
     quiet = "quiet" in o
-    made, height = split_body(body, arm, quiet=quiet)
+    # 入口清理：导入自带/三角化留下的零面积面，先消化再拆（docs/1121 L0）
+    deg_before, deg_after = clean_degenerate(body, quiet=quiet)
+    if deg_before:
+        print(f"SPLIT clean degenerate {deg_before} → {deg_after}")
+    made, height = split_body(body, arm, quiet=quiet, geometric=no_rig)
     hair_bone = o.get("hair-bone")
     hair_fixed = []
     hair_chain = o.get("hair-chain")
     chained = []
     if hair_chain:
-        if hair_chain not in arm.data.bones:
+        if arm is None or hair_chain not in arm.data.bones:
             print(f"找不到挂点骨 {hair_chain}", file=sys.stderr)
             return 2
         segs = int(o.get("segments") or 2)
@@ -476,7 +687,7 @@ def main(argv=None) -> int:
                     chained.append(info)
                     m["chain"] = info["bones"]
     elif hair_bone:
-        if hair_bone not in arm.data.bones:
+        if arm is None or hair_bone not in arm.data.bones:
             print(f"找不到骨 {hair_bone}", file=sys.stderr)
             return 2
         for ob, m in made:
@@ -486,17 +697,26 @@ def main(argv=None) -> int:
                 if not quiet:
                     print(f"REBIND {m['name']} → {hair_bone}（清 {cleared} 组）")
     chk = verify(body, made)
+    deg_parts = sum(1 for (ob, _m) in made for p in ob.data.polygons if p.area < 1e-10)
+    if deg_parts:
+        print(f"SPLIT 产物零面积面 {deg_parts} 个（入口已清 {deg_before}），需查哪一步新造")
     rows = [m for _, m in made]
     nparts = len(made)
     if "merge-zones" in o:
-        merged = merge_zones(made, quiet=quiet)
+        try:
+            from split_gate import MAX_VERT_SHARE
+            cap = int(MAX_VERT_SHARE * len(body.data.vertices))
+        except Exception:   # 闸门模块不在时退回 45%（同一口径，仅防漂）
+            cap = int(0.45 * len(body.data.vertices))
+        merged = merge_zones(made, quiet=quiet, cap_verts=cap)
         rows = [m for _, m in merged]
         nparts = len(merged)
         vsum = sum(r["verts"] for r in rows)
         if vsum != chk["verts_parts"]:
             print(f"合并后顶点不守恒 {vsum} != {chk['verts_parts']}", file=sys.stderr)
             return 1
-    doc = {"tool_rev": PART_SPLIT_REV, "arm": arm.name, "src": body.name,
+    doc = {"tool_rev": PART_SPLIT_REV, "arm": arm.name if arm else "-", "no_rig": no_rig,
+           "src": body.name,
            "height_m": round(height, 4), "parts": nparts,
            "merged": "merge-zones" in o,
            "by_zone": {}, "hair_bone": o.get("hair-bone"), "hair_fixed": hair_fixed,

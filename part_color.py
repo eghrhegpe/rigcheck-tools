@@ -197,4 +197,5 @@ def main():
     setup_and_render(a, objs)
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """bind_views.py — 一条命令出「一堆图 + 一张带标题的对照表」（视觉联审用）
 
-    blender -b asset.blend -P bind_views.py -- --outdir shots/ [--preset arms|probe|parts]
-        [--bones DEF-upper_arm.R,DEF-forearm.R] [--views front,side,back,q34] [--isolate 件名前缀] [--isolate-bone 骨名,骨名] [--margin 1.6] [--res 420x600] [--heat] [--heat-thresh 5]
+    blender -b asset.blend -P bind_views.py -- --outdir shots/ [--preset arms|probe|parts|tpose]
+        [--bones DEF-upper_arm.R,DEF-forearm.R] [--views front,right,back,q34] [--isolate 件名前缀] [--isolate-bone 骨名,骨名] [--margin 1.6] [--res 420x600] [--heat] [--heat-thresh 5]
         [--states "rest;DEF-upper_arm.L:x:90;..."] [--no-sheet] [--cols 4]
 
 为什么要有（2026-12-07）：当天四次「数字说没事、其实是死的」，全靠人肉一张张渲才看出来。
@@ -11,7 +11,8 @@
 
   --preset arms   左/右臂 × x(−90,0,90) × z(−90,0,90) 里挑 9 格 + 双臂同抬（默认）
   --preset probe  闸门 G3 的探针骨各转 45°（9 根），用来一眼看「哪根骨是死的」
-  --preset parts  rest 一件一色（配 `legend_render.py` 出图例）
+  --preset parts  rest 一件一色（图例工具 legend_render 已于 2026-12-08 退役）
+  --preset tpose  真 T 姿两视（清 basis+全静音+臂链世界对齐；原 papers/tpose_shot.py，12-07 并入）
 
 上色两种：
   默认 OBJECT 色 = 一件一色（`palette_util.auto_palette`，按顶点数排色）
@@ -21,7 +22,7 @@
 
 产物：
   `{outdir}/tiles/{tag}_{state}_{view}.png`   单格
-  `{outdir}/{tag}_sheet.png`                  对照表（调 `contact_sheet.py`，PIL 加标题）
+  `{outdir}/{tag}_sheet.png`                  对照表（调 `sheet.py --mode index`，PIL 加标题）
   `{outdir}/{tag}_index.json`                 每格的状态/骨/角度/读数，可追溯
 """
 import json
@@ -41,9 +42,12 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import palette_util as pu  # noqa: E402
 import pose_util  # noqa: E402
+import render_common  # noqa: E402  出图守门单源（docs/1164）
+import shotlib as S  # noqa: E402  （相机/采样唯一实现）
+import view_contract as VC  # noqa: E402  视图命名唯一契约
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
 
-VIEWS_REV = 1
+VIEWS_REV = 2  # 12-07: 基线改为文件保存姿态（原为清 basis，Tripo 件会拧碎）
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROBE_BONES = ("DEF-upper_arm.L", "DEF-upper_arm.R", "DEF-forearm.L", "DEF-forearm.R",
                "DEF-thigh.L", "DEF-thigh.R", "DEF-shin.L", "DEF-shin.R", "DEF-spine.006")
@@ -52,8 +56,8 @@ ARM_STATES = [("L_up90", "DEF-upper_arm.L", 90, 0), ("L_dn90", "DEF-upper_arm.L"
               ("R_up90", "DEF-upper_arm.R", 90, 0), ("R_dn90", "DEF-upper_arm.R", -90, 0),
               ("LR_up90", "DEF-upper_arm.L+DEF-upper_arm.R", 90, 0)]
 VIEW_ANGLES = {"front": (0, 0), "back": (180, 0), "left": (90, 0),
-               "right": (-90, 0), "side": (-90, 0),     # side = pose_shot 的老口径（从 −X 看）
-               "q34": (35, 8)}   # 偏航°, 俯仰°（0,0 = 从 +Y 看正面）
+               "right": (-90, 0), "q34": (35, 8)}   # 偏航°, 俯仰°（0,0 = 从 +Y 看正面）
+# 老 side 只在输入边界经 view_contract.normalize_view() 归一为 right，内部表不再保留。
 
 
 def preset_states(preset):
@@ -72,22 +76,13 @@ def view_angle(view):
 
 
 def _meshes(arm):
-    return [o for o in bpy.context.view_layer.objects
-            if o.type == "MESH" and any(m.type == "ARMATURE" and m.object is arm
-                                        for m in o.modifiers)]
+    """绑到该骨架的件（唯一实现在 shotlib.skinned）。"""
+    return S.skinned(arm)
 
 
-def _pts(objs, dg):
-    out = []
-    for o in objs:
-        e = o.evaluated_get(dg)
-        me = e.to_mesh()
-        mw = np.array(e.matrix_world, dtype=float)
-        P = np.empty((len(me.vertices), 3), dtype=float)
-        me.vertices.foreach_get("co", P.ravel())
-        out.append(P @ mw[:3, :3].T + mw[:3, 3])
-        e.to_mesh_clear()
-    return out
+def _pts(objs, dg=None):
+    """按件全量世界坐标（唯一实现在 shotlib.points_each；`dg` 保留只为旧签名）。"""
+    return S.points_each(objs, None)
 
 
 def _paint_heat(objs, posed, rest, vmax_mm):
@@ -170,7 +165,7 @@ def _bone_overlay(arm, names, radius_mm=None, joint_mm=None):
         elif b.length < 0.005:
             names = [x for x in names if x != name]
     for name, ratio in suspect:
-        print("BONE_SUSPECT %-22s %.2fH（跨半身，不画）" % (name, ratio))
+        print("VIEWS  BONE_SUSPECT %-22s %.2fH（跨半身，不画）" % (name, ratio))
     mat = bpy.data.materials.new("BONE_OVERLAY")
     mat.diffuse_color = rgb + (1.0,)
     for i, name in enumerate(names):
@@ -280,7 +275,7 @@ def _isolate(meshes, o):
         if keep:
             for m in meshes:
                 m.hide_render = m not in keep
-            print("ISOLATE %d/%d 件：%s" % (len(keep), len(meshes),
+            print("VIEWS  ISOLATE %d/%d 件：%s" % (len(keep), len(meshes),
                                           ", ".join(m.name for m in keep[:6])))
             return keep
         print("WARN --isolate %s 没匹配到件" % iso, file=sys.stderr)
@@ -293,6 +288,55 @@ def _isolate(meshes, o):
     return meshes
 
 
+def _tpose(o, outdir, arm, meshes, rw, rh):
+    """真 T 姿出图（原 papers/tpose_shot.py 的唯一实现）：清 basis→全静音→臂链逐根世界对齐→
+    Workbench 单色灰→front/side 两视。输出名保持 tpose_<view>.png，像素与原脚本一致。"""
+    from mathutils import Vector
+    views = [VC.normalize_view(v.strip()) for v in str(o.get("views", "front,right")).split(",") if v.strip()]
+    views = [v for v in views if v in VIEW_ANGLES] or ["front", "right"]
+    S.clear_basis(arm)
+    if o.get("nomute", "0") != "1":
+        S.mute_all(arm)
+    if o.get("noaim", "0") != "1":
+        for side, sgn in (("L", 1.0), ("R", -1.0)):
+            for b in ("upper_arm.%s" % side, "forearm.%s" % side, "hand.%s" % side):
+                S.aim_world(arm, "DEF-" + b, Vector((sgn, 0.0, 0.0)))
+    scene = S.setup_workbench(bpy.context.scene, res=(rw, rh), single=(0.62, 0.62, 0.62),
+                              shadows=False)
+    lo, hi = S.bbox(meshes, per_obj=400)
+    cam, cam_data, _ = S.ortho(scene, "Tcam")
+    files = []
+    for v in views:
+        S.fit(cam, cam_data, lo, hi, view=v, mult=1.30, res=(rw, rh), mode="z")
+        fp = os.path.join(outdir, "tpose_%s.png" % v)
+        S.render(scene, fp)
+        print("SHOT", fp)
+        files.append(fp)
+    man = S.stamp(outdir, files, "bind_views(tpose)", 4, blend=bpy.data.filepath, cam=cam,
+                  view=",".join(views), pose="T(清basis+全静音+臂链对齐+CX)", res=(rw, rh),
+                  extra={"preset": "tpose", "mute": o.get("nomute", "0") != "1"})
+    print("VIEWS  MANIFEST %s" % man)
+    return 0
+
+
+def _sheet_python() -> str:
+    """挑一个能 `import PIL` 的解释器来拼表。
+
+    Blender 自带的解释器缺 PIL，直调 `python3` 又可能落到它的 PATH 上——
+    12-07 实测拼表 rc=1 且被 runner 的 keep 过滤吞掉，目录里只剩单格没有 sheet。
+    """
+    import shutil
+    cands = [os.environ.get("RIGCHECK_PY")]
+    if "python" in os.path.basename(sys.executable):
+        cands.append(sys.executable)
+    cands += [shutil.which("python3.12"), shutil.which("python3")]
+    for c in cands:
+        if c and subprocess.run([c, "-c", "import PIL"],
+                                capture_output=True).returncode == 0:
+            return c
+    return "python3"
+
+
 def main(argv=None) -> int:
     o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
     outdir = o.get("outdir")
@@ -302,15 +346,21 @@ def main(argv=None) -> int:
         return 2
     tag = o.get("tag", "views")
     preset = str(o.get("preset", "arms"))
-    views = [v.strip() for v in str(o.get("views", "front,side,back")).split(",") if v.strip()]
-    views = [v for v in views if v in VIEW_ANGLES] or ["front", "side", "back"]
-    rw, rh = (int(x) for x in str(o.get("res", "420x600")).lower().split("x"))
+    views = [VC.normalize_view(v.strip()) for v in str(o.get("views", "front,right,back")).split(",") if v.strip()]
+    views = [v for v in views if v in VIEW_ANGLES] or ["front", "right", "back"]
+    # tpose 并入前（papers/tpose_shot.py）默认 720x900；不给 --res 时保持旧默认，
+    # 否则 postbind_suite 的 T 姿图会静默换尺寸，两轮对比直接 INVALID。
+    default_res = "720x900" if str(o.get("preset", "arms")) == "tpose" else "420x600"
+    rw, rh = (int(x) for x in str(o.get("res", default_res)).lower().split("x"))
     heat = bool(o.get("heat"))
     thresh = float(o.get("heat-thresh", 5))
     vmax = float(o.get("heat-max", 60))
     quiet = "quiet" in o
 
-    arm = next((x for x in bpy.data.objects if x.type == "ARMATURE"), None)
+    arms = [x for x in bpy.data.objects if x.type == "ARMATURE"]
+    # 多骨架文件（Tripo 件常见 Metarig + RIG-*）：挑真正带网格子件的那副，
+    # 不按 data.objects 顺序抓第一根（12-07 实测第一根常是空 Metarig → NO_MESH_UNDER_ARMATURE）。
+    arm = max(arms, key=lambda a: len(_meshes(a)), default=None)
     if arm is None:
         print("NO_ARMATURE")
         return 2
@@ -318,6 +368,8 @@ def main(argv=None) -> int:
     if not meshes:
         print("NO_MESH_UNDER_ARMATURE")
         return 2
+    if preset == "tpose":
+        return _tpose(o, outdir, arm, meshes, rw, rh)
     meshes = _isolate(meshes, o)
     bpy.context.view_layer.update()
     os.makedirs(os.path.join(outdir, "tiles"), exist_ok=True)
@@ -341,14 +393,15 @@ def main(argv=None) -> int:
         for m in meshes:
             m.color = pal.get(m.name, pu.DEFAULT_RGB)
 
-    cam_data = bpy.data.cameras.new("BINDVIEWS")
-    cam_data.type = "ORTHO"
-    cam = bpy.data.objects.new("BINDVIEWS", cam_data)
-    sc.collection.objects.link(cam)
-    sc.camera = cam
+    cam, cam_data, _ = S.ortho(sc, "BINDVIEWS")
 
     dg = bpy.context.evaluated_depsgraph_get()
     rest = _pts(meshes, dg)
+    # 12-07 修：blend 里的「静息」不是 basis=identity。Tripo 捆好的件存着一整套
+    # 对齐姿态（DEF-spine 绕 Y 90° 等），清 basis 会把整件拧成破布（实测 rest 格
+    # 裙摆撕裂、手臂消失），热力也会把「清姿态」的 90° 位移算进读数。
+    # 正确基线 = 文件保存时的 pose（baseline），每格在它上面加增量。
+    base = {pb.name: pb.matrix_basis.copy() for pb in arm.pose.bones}
     P = np.vstack(rest)
     lo, hi = P.min(0), P.max(0)
     center = (lo + hi) / 2.0
@@ -357,16 +410,9 @@ def main(argv=None) -> int:
     dist = float(max(hi - lo)) * 3.0
 
     def aim(view):
-        from mathutils import Vector
-        yaw, pitch = view_angle(view)
-        yaw, pitch = math.radians(yaw), math.radians(pitch)
-        c = Vector(tuple(center))
         # yaw=0 → 相机在 +Y 侧（模型面朝 +Y，看到的是正脸）；-90 → −X 侧（= pose_shot 的 side）
-        off = Vector((math.sin(yaw) * math.cos(pitch),
-                      math.cos(yaw) * math.cos(pitch),
-                      math.sin(pitch))) * dist
-        cam.location = c + off
-        cam.rotation_euler = (c - cam.location).to_track_quat("-Z", "Y").to_euler()
+        yaw, pitch = view_angle(view)
+        S.place_yaw_pitch(cam, center, cam_data.ortho_scale, yaw, pitch, dist=dist)
 
     bones_opt = o.get("bones")
     overlay = ([], [])
@@ -376,33 +422,59 @@ def main(argv=None) -> int:
         else:
             names = [b.strip() for b in str(bones_opt).split(",") if b.strip()]
         overlay = _bone_overlay(arm, names)
-        print("BONES overlay %d 根" % (len(overlay[0])))
+        print("VIEWS  BONES overlay %d 根" % (len(overlay[0])))
 
     total = sum(len(m.data.vertices) for m in meshes)
     doc = {"title": "%s · %s" % (os.path.basename(bpy.data.filepath or "blend"), preset),
            "columns": views, "rows": [], "heat": heat, "res": [rw, rh],
            "verts": total, "parts": len(meshes)}
-    for state, bones, ax, az in preset_states(preset):
+
+    from mathutils import Matrix
+
+    def apply_state(bones, ax, az):
+        """恢复文件保存姿态，再在目标骨上叠增量；返回一次 set 之后的 depsgraph。"""
         pose_util.unmute_all()
         for pb in arm.pose.bones:
-            pb.matrix_basis.identity()
-        bpy.context.view_layer.update()
-        moved = 0
+            pb.matrix_basis = base.get(pb.name, pb.matrix_basis).copy()
         if bones:
-            names = [b for b in str(bones).split("+") if b]
-            for bn in names:
+            for bn in [b for b in str(bones).split("+") if b]:
                 pb = arm.pose.bones.get(bn)
                 if pb is None:
                     print("WARN 找不到骨 %s" % bn, file=sys.stderr)
                     continue
                 pose_util.mute(pb)
-                pb.rotation_mode = "XYZ"
-                e = list(pb.rotation_euler)
-                e[0] += math.radians(ax)
-                e[2] += math.radians(az)
-                pb.rotation_euler = e
-            bpy.context.view_layer.update()
-            dg = bpy.context.evaluated_depsgraph_get()
+                m = base.get(bn)
+                m = m.copy() if m is not None else pb.matrix_basis.copy()
+                m = m @ Matrix.Rotation(math.radians(ax), 4, "X") \
+                      @ Matrix.Rotation(math.radians(az), 4, "Z")
+                pb.matrix_basis = m
+        bpy.context.view_layer.update()
+        return bpy.context.evaluated_depsgraph_get()
+
+    # 12-07：热力量程改为自动（--heat-max 0）。固定 60mm 在抬臂 90° 时整片截顶、
+    # 固定 200mm 时小位移全糊成蓝；先扫一遍所有状态，取 p99 向上取整到 25mm。
+    if heat and vmax <= 0:
+        peaks = []
+        for state, bones, ax, az in preset_states(preset):
+            if not bones:
+                continue
+            dg2 = apply_state(bones, ax, az)
+            now2 = _pts(meshes, dg2)
+            peaks.append(max(float(np.linalg.norm(a - b, axis=1).max() * 1000.0)
+                             for a, b in zip(rest, now2)))
+        peak = max(peaks) if peaks else 0.0
+        # 按各状态峰值取量程，保证图上的红点与 caption 的 max 同一数量级，不截顶
+        vmax = max(25.0, math.ceil(peak / 25.0) * 25.0)
+        print("VIEWS  HEAT_MAX auto %.0fmm（跨状态峰值 %.1f）" % (vmax, peak))
+    # 扫完回到基线，避免热区图从上一姿态起渲
+    apply_state(None, 0, 0)
+    if heat:
+        doc["subtitle"] = "heat 0–%.0f mm · 蓝→红（超量程截顶）" % vmax
+
+    for state, bones, ax, az in preset_states(preset):
+        moved = 0
+        if bones:
+            dg = apply_state(bones, ax, az)
             now = _pts(meshes, dg)
             dm = [float(np.linalg.norm(a - b, axis=1).max() * 1000.0) for a, b in zip(rest, now)]
             moved = int(sum((np.linalg.norm(a - b, axis=1) * 1000.0 >= 2.0).sum()
@@ -414,7 +486,7 @@ def main(argv=None) -> int:
             maxmm = 0.0
             if heat:
                 _paint_heat(meshes, rest, rest, vmax)   # rest 恒 0mm（全是蓝），用来比色阶
-        read = None if not bones else "max %.1fmm / %dv" % (maxmm, moved)
+        read = None if not bones else "max %.1f mm · %s v" % (maxmm, format(moved, ","))
         tiles = {}
         for v in views:
             aim(v)
@@ -447,8 +519,7 @@ def main(argv=None) -> int:
                     m.hide_render = False
                 sc.render.film_transparent = False
             else:
-                sc.render.filepath = path
-                bpy.ops.render.render(write_still=True)
+                render_common.render_to(sc, path)   # 出图守门：空图/裁边
             tiles[v] = path
         doc["rows"].append({"state": state, "bone": bones, "deg": ax if bones else None,
                             "az": az if bones else None, "read": read, "tiles": tiles})
@@ -456,7 +527,7 @@ def main(argv=None) -> int:
 
     pose_util.unmute_all()
     for pb in arm.pose.bones:
-        pb.matrix_basis.identity()
+        pb.matrix_basis = base.get(pb.name, pb.matrix_basis).copy()
     if heat:
         for m in meshes:
             a = m.data.color_attributes.get("heat")
@@ -470,13 +541,16 @@ def main(argv=None) -> int:
     print("INDEX %s（%d 状态 × %d 视角）" % (idx, len(doc["rows"]), len(views)))
     if "no-sheet" not in o:
         sheet = os.path.join(outdir, "%s_sheet.png" % tag)
-        rc = subprocess.run([sys.executable if os.path.basename(sys.executable).startswith("python3")
-                             else "python3", os.path.join(HERE, "contact_sheet.py"),
+        rc = subprocess.run([_sheet_python(), os.path.join(HERE, "sheet.py"),
                              "--index", idx, "--out", sheet, "--tile-w", str(rw)]).returncode
         if rc != 0:
-            print("WARN contact_sheet 失败 rc=%d（单格图仍在 %s）" % (rc, outdir), file=sys.stderr)
-    if not quiet:
-        print("VIEWS %s" % outdir)
+            print("WARN sheet.py index 失败 rc=%d（单格图仍在 %s）" % (rc, outdir), file=sys.stderr)
+    files = [s["tiles"][v] for s in doc["rows"] for v in doc["columns"]] if not quiet else []
+    man = S.stamp(outdir, files, "bind_views", 3, blend=bpy.data.filepath, cam=cam,
+                  view=",".join(doc["columns"]), pose="preset:%s" % preset,
+                  res=(rw, rh), extra={"heat": heat, "verts": total, "parts": len(meshes)})
+    print("VIEWS  MANIFEST %s" % man)
+    print("VIEWS %s" % outdir)
     return 0
 
 

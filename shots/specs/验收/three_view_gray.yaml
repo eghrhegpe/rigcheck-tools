@@ -1,0 +1,12 @@
+# 验收三视图（灰模）：脚本时代的 shot_turnaround --fast 等价物
+name: three_view_gray
+asset: 千恋万花-丛雨
+source: rigcheck-dist/千恋万花-丛雨/制服/绑定工作区（tripo-p2.0）/congyu_school_v4.glb
+views: [front, right, back]
+shading: gray
+front_axis: "+Y"
+framing: body
+mult: 1.15
+size: 512
+output: reports/shots_spec/千恋万花-丛雨/three_view_gray
+gates: [crop]

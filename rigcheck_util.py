@@ -8,9 +8,13 @@ from __future__ import annotations
 
 import slots
 
+import numpy as _np
+
 import contextlib
+import hashlib
 import os
 import time
+from functools import lru_cache
 from pathlib import Path
 
 # 仓库根（本文件在 _rigcheck/ 下；AGENTS：_rigcheck 是 clone 到本目录的独立仓库）
@@ -53,6 +57,48 @@ def resolve(p):
         if c.exists():
             return c
     return REPO_ROOT / q
+
+
+def _path_candidates(p, root):
+    """读数里的件路径 → 候选绝对路径：绝对原样；相对同时按仓根与 `rigcheck-dist` 展开。
+
+    两条相对基准都真实存在：`asset.json` 的 `files.blend` 相对 `rigcheck-dist` 写，
+    `bindgate --register` 的 `blend` 相对仓根写（run.py 的落账校验也是这两个候选）。
+    只做路径归一化，不 `exists()`——缺件由调用方自己报。
+    """
+    q = Path(str(p))
+    if q.is_absolute():
+        return {q.resolve()}
+    base = Path(root or REPO_ROOT)
+    return {(base / q).resolve(), (base / "rigcheck-dist" / q).resolve()}
+
+
+def same_asset_file(a, b, root=None):
+    """两条路径写法不同（仓根相对 / rigcheck-dist 相对 / 绝对 / 带 `./`）但指向同一份文件。
+
+    返回 True/False；任一侧为空 → None（无从比对，口径交给调用方）。
+    **不要**直接比字符串：账里主件与学生证据大概率一个仓根相对、一个绝对，
+    直接 `!=` 会把本来一致的账全判成陈旧（docs/1108 的 8 件历史资产就是这么被误伤的）。
+    """
+    if not a or not b:
+        return None
+    return bool(_path_candidates(a, root) & _path_candidates(b, root))
+
+
+def is_reports_under(rel, sub=None):
+    """读数相对路径是否落在工具仓 `reports/<sub>/` 下（`_rigcheck/reports/...` 也认）。
+
+    为什么收紧：`--register` 只拒「仓外」，仓库内散落在 docs/、assets/ 下的 json
+    照样会被收进账——路径合法但证据不在统一落点，下一轮没人知道去哪儿复核。
+    """
+    parts = Path(str(rel or "")).parts
+    if parts[:1] == ("_rigcheck",):
+        parts = parts[1:]
+    if not parts or parts[0] != "reports":
+        return False
+    if sub is not None and (len(parts) < 3 or parts[1] != sub):
+        return False
+    return True
 
 
 def reports_root(tool_root=None):
@@ -253,6 +299,11 @@ SHEET_THICK_EPS = 1e-4         # 无厚度片阈值：顶点最小主轴展布 <
 S3_HOLE_RATIO = 0.5            # multi 件破口占比红线（docs/712：只有 multi 才走此判据）
 S3_NM_RATIO = 0.02             # 逐件非流形边/顶点占比红线（docs/119 按比例判的校准产物）
 S3_SPLIT_VERTS = 30            # 碎/开壳分界：≥30 顶点叫「碎」，以下叫「开壳」（part_peek）
+# 分级阈值（part_peek.severity_of 单一实现；2026-12-09 从 v1/v4 八份读数校准）
+S3_SEV_NM_EDGES = 5            # WARN：单件非流形边绝对条数（比例法对小件畸形惩罚，改绝对数）
+S3_SEV_NM_VERTS = 3            # WARN：同时要求至少 3 个蝴蝶结顶点，避免 1 条脏边定罪
+S3_SEV_FLIP = 8            # WARN：单件翻转边（绕向不连续）条数
+S3_SEV_NEGVOL_SMALL = 1e-3  # 闭合件 |体积|<1e-3 判 WARN（极小件多为镜像翻面，翻法线可修）
 S3_COMPONENT_GATE = 100        # 未焊连通块红线（rigfit ③；docs/400 存量 929–1,073 块）
 S3_WELDED_OK_GATE = 100        # 焊后仍 >100 块 = 焊救不动，回生成端降件数（rigfit ③）
 
@@ -497,7 +548,7 @@ def implicit_main_outfit(refs: dict, asset_dir: str = "") -> str:
     return name
 
 
-def sha256_of(path, full: bool = False, short: int | None = None) -> str | None:
+def sha256_of(path, full: bool = False, short: int | None = None, chunk_size: int = 1 << 20) -> str | None:
     """文件 sha256（分块读，防大文件爆内存）。失败返回 None（调用方自行降级）。
 
     收敛此前三份：run._sha16（截 16 位）、status_scan._sha256（全 hex）、
@@ -512,7 +563,7 @@ def sha256_of(path, full: bool = False, short: int | None = None) -> str | None:
             if full:
                 h.update(f.read())
             else:
-                for chunk in iter(lambda: f.read(1 << 20), b""):
+                for chunk in iter(lambda: f.read(chunk_size), b""):
                     h.update(chunk)
         d = h.hexdigest()
         return d[:short] if short else d
@@ -528,6 +579,8 @@ def sha256_of(path, full: bool = False, short: int | None = None) -> str | None:
 # 里没有规则版本 ⇒ 谁也查不出（实测：鞍马小春同一 sha，asset.json 记 PASS，今日 gate 记 FAIL）。
 # 修法不是新造 hash 机制，是把各判据文件**已经有的** rev 常量抄进冻结副本。
 RULE_SOURCES = {
+    "bind_gate": ("bind_gate.py", "GATE_REV"),
+    "split_gate": ("split_gate.py", "SPLIT_GATE_REV"),
     "glb_gate": ("glb_gate.py", "GLB_GATE_REV"),
     "rig_families": ("rig_families.py", "RIG_FAMILIES_REV"),
     "probe_deform": ("probe_deform.py", "PROBE_DEFORM_REV"),
@@ -575,12 +628,28 @@ def read_const(path, name):
     return None
 
 
+@lru_cache(maxsize=None)
+def _read_const_by_stat(path_str, name, mtime_ns, size):
+    """按 (路径, mtime, size) 缓存 AST 读值：判据文件被改，键就变，缓存自动失效。"""
+    return read_const(path_str, name)
+
+
 def rule_rev(key):
-    """当前判据版本号；读不到返回 None（调用方降级成 UNKNOWN，不当成「一致」）。"""
+    """当前判据版本号；读不到返回 None（调用方降级成 UNKNOWN，不当成「一致」）。
+
+    缓存键带 mtime+size：`task --all` 一件问两次，AST 解析 5ms/次要省；但测试里
+    「改判据文件 → 再断言」必须能看到新值，不能靠调用方记得 `cache_clear()`。
+    stat 一次是微秒级，省的是解析。
+    """
     src = RULE_SOURCES.get(key)
     if not src:
         return None
-    return read_const(tools_dir() / src[0], src[1])
+    p = tools_dir() / src[0]
+    try:
+        st = p.stat()
+    except OSError:
+        return read_const(p, src[1])
+    return _read_const_by_stat(str(p), src[1], st.st_mtime_ns, st.st_size)
 
 
 def ensure_utf8_stdio() -> None:
@@ -1192,7 +1261,7 @@ BIND_STAGES = (
         "entry": "已有 asset.json，准备进绑定",
         "cmds": ["s3gate", "rigfit", "splitgate", "texprobe"],
         "verdict": "s3gate PASS/PASS_WITH_LIMITS；splitgate SPLIT_PASS；texprobe OK",
-        "exit": "s3gate BLOCKED → 回生成端；拆件 FAIL → 按 docs/1003 重拆；贴图 MISSING → 先补贴图",
+        "exit": "s3gate BLOCKED → 回生成端；SPLIT_FAIL_REGEN（拆不开/破洞/粘连/缺面）→ 回生成端重出、别硬拆；其余 FAIL → 按 docs/1003 重拆；贴图 MISSING → 先补贴图",
     },
     {
         "id": "U2a", "name": "U2 绑骨",
@@ -1205,12 +1274,12 @@ BIND_STAGES = (
         "id": "U2b", "name": "U2 绑权",
         "entry": "U2 绑骨完成",
         "cmds": ["weights", "normals", "controls", "bindgate"],
-        "verdict": "LEAK 低、法线朝外；bind_gate OK（最大件≤40%、覆盖≥99%、探针骨都动、动作抽检 p99.9 不超 ACCEPT_STRETCH_*、hair 类穿透 ≤3 对）",
+        "verdict": "LEAK 低、法线朝外；bind_gate OK（最大件≤40%、覆盖≥99%、探针骨都动、动作烟测已跑且 G6 p99.9 不超 ACCEPT_STRETCH_*、G8 真实 clip 无 DEAD、hair 类穿透 ≤3 对）",
         "exit": "串权 → 查拆件（回 U1）再刷权重；gate FAIL → 先修前提，别调权重",
     },
     {
         "id": "U3/U4", "name": "U3/U4 动作",
-        "entry": "U2 绑权通过",
+        "entry": "U2 绑权通过，且动作烟测已跑、证据指纹与当前 blend 一致（checks.bindgate.motion_smoke.ran + blend_sha）",
         "cmds": ["walkgen", "playback", "limits"],
         "verdict": "膝/肘在限位内、落盘误差达标",
         "exit": "骨长改过就必须重做落地",
@@ -1224,4 +1293,127 @@ BIND_STAGES = (
     },
 )
 
+def motion_smoke_ok(checks, root=None, primary=None):
+    """U2 动作烟测是否已跑、没判 FAIL，且**跑的就是现在这份 blend**（同件比对）。
+
+    证据唯一来源：`checks.bindgate`（bind_gate `--json` 落账，`run.py bindgate
+    --register <asset.json>` 写入）。判词顺序：ran → G6/G8 → **整闸 verdict** →
+    **GATE_REV** → 件指纹。后两条是 2026-12-08 补的：只看 `motion_smoke` 两项等于把
+    「U2b 绑权通过」偷换成「动作两项没红」（芳乃账上 verdict=FAIL、g6/g8=OK）；
+    判据升版后旧 PASS 也会顺着 `rev` 缺口混进新闸（docs/738）。
+
+    指纹：`--register` 落账时同写 `blend`（相对仓路径）与 `blend_sha`（bytes sha256 前
+    12 位）。这里按**证据自己记的那条路径**复算，不猜「第一份 blend」（一件资产可能 9 份
+    blend，docs/1109 §二）。不一致 = 重刷过权重 / 重存过工程，旧 `ran` 不得给 U3 准入。
+    旧登记没写 `blend`/`blend_sha` 的，按陈旧处理——证不出对应哪一版，就不放行。
+
+    口径边界：bytes 指纹最保守，同一工程仅重存也会换 sha（Blender 写会话 UUID，
+    docs/1099 实测）——代价是多跑一次烟测；宁可重跑，不可拿旧读数放行。
+
+    `root`：证据里相对路径的解析根（生产传仓根 REPO_ROOT）。不传时按 CWD/仓根兜底。
+    `primary`：`files.blend`（账主件）。传了就先比对「证据记的件 == 账主件」——
+    重绑输出到**新文件**时旧件字节不变、sha 依旧相等，只查 sha 拦不住。任一侧为空
+    （老账没写 files.blend）→ 跳过这条，保持原有口径，别把无证据的老账一锅端。
+    """
+    b = (checks or {}).get("bindgate") or {}
+    m = b.get("motion_smoke") or {}
+    if not m.get("ran"):
+        return False, "动作烟测未跑"
+    bad = [k for k in ("g6", "g8") if str(m.get(k, "")).upper().startswith("FAIL")]
+    if bad:
+        return False, "动作烟测 FAIL " + "/".join(bad)
+    # 整闸判词：U3 的前提是「U2b 绑权通过」，不是「动作两项没红」。G1/G2/G3/G7 任一 FAIL
+    # 时 smoke 仍可能全绿（芳乃账上就是这样：verdict=FAIL、g6/g8=OK），只查动作会放行。
+    verdict = b.get("verdict")
+    if verdict and str(verdict).upper().startswith("FAIL"):
+        raw = b.get("failed")
+        if isinstance(raw, (list, tuple)):
+            codes = [str(x) for x in raw if x]
+        else:
+            # 老账没有 failed；万一有人手写成字符串 "G6"，也不能按字符拆成 "G/6"
+            codes = [str(raw)] if raw else []
+        return False, ("绑权门禁 FAIL%s（非动作项未过，U3 放行前提是 U2b 整闸 OK）"
+                       % (("（未过项 %s）" % "/".join(codes)) if codes else ""))
+    # 判据版本：GATE_REV 升过（2→3→4）而旧证据照用 = 拿旧尺子的 PASS 过新闸（docs/738）
+    cur_rev = rule_rev("bind_gate")
+    if cur_rev is not None:
+        rev = b.get("rev")
+        if rev is None:
+            return False, "烟测证据没记 GATE_REV（旧登记），证不出按哪版判据跑的"
+        try:
+            if int(rev) < int(cur_rev):
+                return False, ("烟测证据是 GATE_REV %s 的旧口径（当前 %s），须重跑 bindgate"
+                               % (rev, cur_rev))
+        except (TypeError, ValueError):
+            return False, "烟测证据的 GATE_REV 不可读（%r）" % (rev,)
+    rel, sha = b.get("blend"), b.get("blend_sha")
+    if not rel:
+        return False, "烟测证据未记 blend 路径（旧登记），无法证明对应当前件"
+    if not sha:
+        return False, "烟测证据未记 blend 指纹（旧登记），重刷权重后无从比对"
+    if primary and same_asset_file(rel, primary, root) is False:
+        # 重绑到新件时旧文件字节没变、sha 仍相等，只查 sha 会漏（docs/1108 §二）
+        return False, ("烟测证据记的是 %s，账主件是 %s（归一化后仍不是同一份），"
+                       "换件/重绑后旧 ran 不得放行" % (rel, primary))
+    p = Path(str(rel))
+    if not p.is_absolute():
+        p = (Path(root) / p) if root else resolve(rel)
+    if not p.exists():
+        return False, "烟测证据指向的 blend 已不在原路径（%s）" % rel
+    cur = sha256_of(p, short=12)
+    if cur != str(sha):
+        return False, ("烟测证据指纹 %s 与当前 blend %s 不一致（重刷/重存过工程），"
+                       "须重跑 bindgate --register" % (str(sha)[:12], cur))
+    return True, "G6 %s / G8 %s / clip %s / sha %s" % (
+        m.get("g6"), m.get("g8"), m.get("clip", 0), cur)
+
+
 BIND_STAGE_NAMES = tuple(s["name"] for s in BIND_STAGES)
+
+
+def seg_dist(p, a, b):
+    """点到**骨线段**的距离（唯一实现；单位跟随输入，米 / mm 都行）。
+
+    `p` 为 3 维 → 返回 float；`p` 为 N×3 → 返回长度 N 的数组。
+    退化骨（a==b）按点距算，不除零——这条口径抄的是 `limb_geom.seg_dist`
+    （binding_sanity / bone_extent / component_audit / hilite_render / misbind_audit /
+    weight_probe 各抄过一遍，桩件阈值全按它标定，换算法等於换所有阈值）。
+    """
+    pp = _np.asarray(p, dtype=_np.float64)
+    aa = _np.asarray(a, dtype=_np.float64)
+    bb = _np.asarray(b, dtype=_np.float64)
+    d = bb - aa
+    L2 = float(d @ d)
+    single = pp.ndim == 1
+    if single:
+        pp = pp.reshape(1, 3)
+    if L2 < 1e-18:
+        out = _np.linalg.norm(pp - aa, axis=1)
+    else:
+        t = _np.clip(((pp - aa) @ d) / L2, 0.0, 1.0)
+        out = _np.linalg.norm(pp - aa - t[:, None] * d, axis=1)
+    return float(out[0]) if single else out
+
+
+_SIDE_RE = r"[._](L|R)(?:[._]|$)"
+
+
+def side_of(name: str, default=None):
+    """名字里的左右（**唯一口径**）：`[._]L[._]`/`[._]R[._]` 命中中段，`[._]L`/`[._]R` 命中结尾。
+
+    覆盖四类写法：`DEF-shin.L.001`、`foot_fk.L`、`leg_L_01`、`hair_long_R_01`。
+    **不用子串匹配**：`LeftArm` / `Shoulder` 这种英文单词里的 L/R 不算侧别（旧实现里
+    `part_name_truth`、`side_mix_probe` 用 `".L" in n` 就会把 `.Left` 判成 L）。
+    认不出返回 `default`（绑定侧默认传 "L"，因为资产本身常非解剖对称）。
+    """
+    import re
+    m = re.search(_SIDE_RE, name or "")
+    return m.group(1) if m else default
+
+
+def side_or_x(name: str, x_mean: float) -> str:
+    """先认名字，认不出才用重心 x 符号（`part_split` 的绑前口径；中线件 x≈0 → R）。"""
+    s = side_of(name)
+    if s:
+        return s
+    return "L" if x_mean < 0 else "R"

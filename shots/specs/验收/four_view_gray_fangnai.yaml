@@ -1,0 +1,13 @@
+# 验收四视图（灰模）：芳乃-制服，与 four_view_gray 同版式
+# 选它的理由：73 骨、权重和 1.000、未绑点 0、解剖判 OK、带 5 段动画；系列 +Y 已在注册表实测
+name: four_view_gray_fangnai
+asset: 千恋万花-朝武芳乃
+source: rigcheck-dist/千恋万花-朝武芳乃/制服/绑定工作区（tripo-p2.0）/fangnai_sym_animated.glb
+views: [front, left, right, back]
+shading: gray
+front_axis: "+Y"
+framing: body
+mult: 1.15
+size: 512
+output: reports/shots_spec/千恋万花-朝武芳乃/four_view_gray_fangnai
+gates: [crop]

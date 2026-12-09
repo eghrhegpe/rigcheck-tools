@@ -21,9 +21,10 @@
 """
 import bpy, sys, os, json
 import numpy as np
-from mathutils import Vector, Matrix
+from mathutils import Vector
 
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
+import shotlib as S                   # 出图清单（blend/机位/姿势）
 import pose_util  # noqa: E402 （静音约束：不然底姿被 COPY_TRANSFORMS 盖回 rest，出的是假图）
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -87,11 +88,7 @@ scene.render.film_transparent = False
 scene.world = bpy.data.worlds.new("proofw") if not scene.world else scene.world
 scene.world.color = (0.94, 0.94, 0.94)
 
-cam_data = bpy.data.cameras.new("proofcam")
-cam_data.type = "ORTHO"
-cam = bpy.data.objects.new("proofcam", cam_data)
-scene.collection.objects.link(cam)
-scene.camera = cam
+cam, cam_data, _dist = S.ortho(scene, "proofcam")   # 相机对象唯一实现（shotlib → render_common）
 
 
 def rest_bbox():
@@ -112,12 +109,10 @@ H = _z1 - _z0
 
 
 def frame(view, span, zc):
-    """正交相机；span 是竖直视野高度。三视都用同一 span，跨视角可比。"""
+    """正交机位；span 是竖直视野高度。三视共用同一 span，跨视角可比（机位摆放走 shotlib.place）。"""
     d = {"front": Vector((0, 4, 0)), "side": Vector((4, 0, 0)),
          "q34": Vector((2.8, 2.8, 0)), "back": Vector((0, -4, 0))}[view]
-    cam_data.ortho_scale = span
-    cam.location = Vector((0, 0, zc)) + d
-    cam.rotation_euler = (-d).to_track_quat('-Z', 'Y').to_euler()
+    S.place(cam, (0, 0, zc), span, d)
 
 
 def clear_pose():
@@ -127,21 +122,13 @@ def clear_pose():
         b.location = (0.0, 0.0, 0.0)
 
 
-AX = {"X": Vector((1, 0, 0)), "Y": Vector((0, 1, 0)), "Z": Vector((0, 0, 1))}
-
-
 def world_rot(bone_name, axis, deg):
-    """把「世界轴 R」换算成该骨的 matrix_basis 旋转（前提：父级仍在 rest）。"""
+    """世界轴摆骨（换算实现唯一：`pose_util.set_world`）。"""
     pb = arm.pose.bones.get(bone_name) or arm.pose.bones.get("DEF-" + bone_name)
     if pb is None:
         print("NO_BONE", bone_name)
         return None
-    R = Matrix.Rotation(np.radians(deg), 3, AX[axis])
-    M = pb.bone.matrix_local.to_3x3()
-    basis = M.inverted() @ R @ M
-    pb.rotation_mode = "XYZ"
-    pb.rotation_euler = basis.to_euler("XYZ")
-    return pb
+    return pose_util.set_world(pb, axis, deg)
 
 
 def apply(spec):
@@ -163,7 +150,15 @@ def apply(spec):
     bpy.context.view_layer.update()
 
 
-def centroids():
+REST_PTS = {}
+
+
+def sample_pts():
+    """每个目标件取固定步长的顶点（世界坐标），rest 时存一份，后面按顶点算位移。
+
+    为什么不用质心：`arm_L_01` 这种**跨关节**的件，质心就在肩关节附近，转 90° 只挪 14mm，
+    可它远端的腕口已经走了 300mm+。质心读数会把「绑得好」报成「没动」，这是 12-07 实测踩的坑。
+    """
     out = {}
     for name in PARTS:
         o = bpy.data.objects.get(name)
@@ -174,10 +169,21 @@ def centroids():
         mw = ev.matrix_world
         n = len(ev.data.vertices)
         step = max(1, n // 300)
-        pts = [mw @ ev.data.vertices[i].co for i in range(0, n, step)]
-        c = sum(pts, Vector()) / len(pts)
-        out[name] = tuple(round(v, 4) for v in c)
+        out[name] = np.array([[*(mw @ ev.data.vertices[i].co)] for i in range(0, n, step)])
     return out
+
+
+def centroids():
+    cur = sample_pts()
+    res = {}
+    for name, pts in cur.items():
+        if name not in REST_PTS:
+            continue
+        ref = REST_PTS[name]
+        d = np.linalg.norm(pts - ref, axis=1)
+        res[name] = (float(np.mean(pts - ref, axis=0)[0]), float(np.mean(pts - ref, axis=0)[1]),
+                     float(np.mean(pts - ref, axis=0)[2]), float(np.percentile(d, 95)))
+    return res
 
 
 def _load_px(path):
@@ -220,6 +226,7 @@ zc = (_z0 + _z1) / 2
 
 clear_pose()
 pose_util.unmute_all()
+REST_PTS.update(sample_pts())
 rest_c = centroids()
 made = {}
 for view in VIEWS:
@@ -237,11 +244,11 @@ for st in POSES:
     c = centroids()
     for name, cc in c.items():
         if name in rest_c:
-            a, b = Vector(rest_c[name]), Vector(cc)
-            dv = b - a
-            moves.setdefault(tag, {})[name] = [round(v, 4) for v in dv]
-            print("MOVE %-26s %-18s d=(%+.3f %+.3f %+.3f) |d|=%.3fm"
-                  % (tag, name, dv.x, dv.y, dv.z, dv.length))
+            a = Vector(rest_c[name][:3])
+            dv = Vector(cc[:3])
+            moves.setdefault(tag, {})[name] = [round(v, 4) for v in dv] + [round(cc[3], 3)]
+            print("MOVE %-26s %-16s centroid=(%+.3f %+.3f %+.3f) p95=%.3fm"
+                  % (tag, name, dv.x, dv.y, dv.z, cc[3]))
     for view in VIEWS:
         frame(view, span, zc)
         scene.render.filepath = os.path.join(OUT, f"{tag}_{view}.png")
@@ -258,4 +265,12 @@ for st in POSES:
 with open(os.path.join(OUT, "moves.json"), "w", encoding="utf-8") as fh:
     json.dump(moves, fh, ensure_ascii=False, indent=1)
 print("MOVES_JSON", os.path.join(OUT, "moves.json"))
+try:
+    pngs = sorted(os.path.join(OUT, f) for f in os.listdir(OUT) if f.endswith(".png"))
+    man = S.stamp(OUT, pngs, "pose_proof", 3, blend=bpy.data.filepath, cam=cam,
+                  view=",".join(VIEWS), pose=",".join(POSES), res=(rw, rh),
+                  extra={"diff": bool(DO_DIFF)})
+    print("MANIFEST", man)
+except Exception as e:
+    print("STAMP_ERROR %s（清单缺失，shot_audit 会判来历不明）" % e)
 clear_pose()

@@ -50,6 +50,7 @@ def opt(name, default, cast=str):
 
 OUT = opt("--out", None)
 TOP = opt("--top", 12, int)
+TOP_ANCHOR = opt("--anchor-top", 2, int)
 NEAR_K = opt("--near-k", 1.10, float)
 RMIN = opt("--rmin", 0.50, float)
 DEG = opt("--deg", 90.0, float)
@@ -57,7 +58,7 @@ QUIET = "--quiet" in _sys.argv
 
 # ── 纯判据全部在 `response_core`（无 bpy，单测钉住），这里只留取数与摆姿 ──
 seg_dist = rc.seg_dist
-anchors = rc.anchors
+anchors_by_vote = rc.anchors_by_vote
 region_of = rc.region_of
 owner_off = rc.owner_off
 rigid = rc.rigid
@@ -121,10 +122,15 @@ def rotate_world(pb, deg):
 
 rest = {o.name: sample(o) for o in MESHES}
 means = {}
+vote = {}
 for o in MESHES:
     pts = rest[o.name]
-    means[o.name] = {bn: float(np.mean([seg_dist(p, a, b) for p in pts]))
-                     for bn, (a, b, _L) in BONES.items()}
+    d = {bn: np.array([seg_dist(p, a, b) for p in pts]) for bn, (a, b, _L) in BONES.items()}
+    means[o.name] = {bn: float(v.mean()) for bn, v in d.items()}
+    votes = {}
+    for bi in np.argmin(np.stack([d[bn] for bn in BONES], axis=1), axis=1):
+        votes[list(BONES)[bi]] = votes.get(list(BONES)[bi], 0) + 1
+    vote[o.name] = votes
 
 rows = []
 for o in MESHES:
@@ -139,7 +145,7 @@ for o in MESHES:
     if not dom:
         continue
     top, nv = max(dom.items(), key=lambda kv: kv[1])
-    anc = anchors(means[o.name], NEAR_K)
+    anc = anchors_by_vote(vote[o.name], TOP_ANCHOR)
     rows.append({"part": o.name, "n": len(o.data.vertices), "dominant": top,
                  "dominant_share": round(nv / max(1, len(o.data.vertices)), 3),
                  "anchor": anc[:3],

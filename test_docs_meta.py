@@ -48,6 +48,51 @@ class Headers(unittest.TestCase):
         h2 = docs_meta.headers_of(HEAD + "\n> 一句话：第二处\n")
         self.assertEqual(h2["一句话"], "这篇讲某件事的普查与结论")
 
+    # ---- 头部写法的容错边界（2026-12-08：从「只认 > key：」放宽到四种常见写法）----
+
+    def test_bold_key_is_recognized(self):
+        h = docs_meta.headers_of("# x\n\n> **一句话**：加粗键也算\n> **服役**：证据\n")
+        self.assertEqual(h["一句话"], "加粗键也算")
+        self.assertEqual(h["服役"], "证据")
+
+    def test_bold_wrapping_whole_line_is_recognized(self):
+        h = docs_meta.headers_of("# x\n\n> **一句话：** 冒号也被包进加粗\n> **服役：** 证据\n")
+        self.assertEqual(h["一句话"], "冒号也被包进加粗")
+
+    def test_no_quote_prefix_in_head_window(self):
+        h = docs_meta.headers_of("# x\n\n一句话：没有 > 前缀\n服役：证据\n")
+        self.assertEqual(h["一句话"], "没有 > 前缀")
+
+    def test_dash_list_prefix_is_recognized(self):
+        h = docs_meta.headers_of("# x\n\n- 一句话：列表写法\n- 服役：证据\n")
+        self.assertEqual(h["一句话"], "列表写法")
+
+    def test_front_matter_above_h1_is_recognized(self):
+        """79x 这批把四行写在 H1 之上——只认 H1 之后会整批误判成缺头。"""
+        text = ("> 一句话：前置元数据\n> 服役：证据\n> 来源：本机实跑\n> 状态：12-06 建\n\n"
+                "# 792 · 标题\n\n正文。\n")
+        h = docs_meta.headers_of(text)
+        self.assertEqual(len(h), 4, h)
+
+    def test_deep_blockquote_is_not_header(self):
+        """正文深处（窗口外）的 `> 状态：` 不许冒充头部——否则缺头文档会白通过。"""
+        text = "# x\n\n" + "正文行。\n" * 25 + "\n> 一句话：这是正文引用，不是头\n> 服役：证据\n"
+        self.assertEqual({}, docs_meta.headers_of(text))
+
+    def test_one_blank_between_keys_still_header(self):
+        h = docs_meta.headers_of("# x\n\n> 一句话：隔一行\n\n> 服役：证据\n")
+        self.assertEqual(h["一句话"], "隔一行")
+        self.assertEqual(h["服役"], "证据")
+
+    def test_two_blanks_end_the_block(self):
+        h = docs_meta.headers_of("# x\n\n> 一句话：隔两行\n\n\n> 服役：证据\n")
+        self.assertEqual(h["一句话"], "隔两行")
+        self.assertNotIn("服役", h)
+
+    def test_trailing_bold_in_value_is_stripped(self):
+        h = docs_meta.headers_of("# x\n\n> 一句话：值也加粗**\n> 服役：证据\n")
+        self.assertEqual(h["一句话"], "值也加粗")
+
     def test_seed_is_idempotent_and_prefers_index(self):
         with tempfile.TemporaryDirectory() as td:
             docs = Path(td)
@@ -80,12 +125,15 @@ class Headers(unittest.TestCase):
 class ServiceTable(unittest.TestCase):
     def test_families(self):
         cases = {
+            # 2026-12-08 收口：默认值翻证据；只有 ACTIVE 点名 + 001–099 核心手册是现役
             "017-GLOSSARY.md": "现役",       "002-ASSET_STANDARD.md": "现役",
             "200-ch_congyu.md": "证据",      "300-matsuri.md": "证据",
-            "603-x.md": "证据",              "703-x.md": "现役",   # 700 段是漂移进来的通用工具件
-            "709-x.md": "现役",              "105-defect_viewer.md": "证据",
-            "212-texture_review_gui_pane.md": "证据", "214-reports_disk_cleanup.md": "现役",
-            "219-reports_ledger_vs_dump.md": "现役",  "1000-x.md": "现役",
+            "603-x.md": "证据",              "703-x.md": "证据",
+            "709-x.md": "证据",              "105-defect_viewer.md": "证据",
+            "212-texture_review_gui_pane.md": "证据", "214-reports_disk_cleanup.md": "证据",
+            "219-reports_ledger_vs_dump.md": "证据",  "1000-x.md": "证据",
+            "1007-目视判定执行规范.md": "现役",       # 在 ACTIVE.md 必读里
+            "1141-a2_quantified_acceptance_2026-12-07.md": "证据",
         }
         for name, want in cases.items():
             self.assertEqual(docs_meta.service_default(name), want, f"{name} 分族判错")
@@ -148,7 +196,8 @@ class Tree(unittest.TestCase):
         self.assertEqual(problems, [], f"真实 docs 树头部不齐全：{problems[:4]}")
 
     def test_index_block_exists_in_readme(self):
-        t = (docs_meta.DOCS / "README.md").read_text(encoding="utf-8")
+        # 2026-12-08：全量表迁出根入口，住 docs/_archive/INDEX.md（README 只留一句链接）
+        t = (docs_meta.DOCS / "_archive" / "INDEX.md").read_text(encoding="utf-8")
         self.assertIn("<!-- auto:docs-index -->", t)
         body = t.split("<!-- auto:docs-index -->", 1)[1].split("<!-- /auto", 1)[0]
         self.assertGreaterEqual(len(re.findall(r"^\| \[`", body, re.M)), 180)

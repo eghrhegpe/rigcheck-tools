@@ -45,10 +45,15 @@ from rigcheck_util import parse_kv_argv, write_json  # noqa: E402
 import pose_util  # noqa: E402  （摆骨前静音约束：rigify 的 COPY_TRANSFORMS 会盖掉直接摆骨）
 import rig_profile as rp                        # noqa: E402
 
-SKIN = ("leg_", "body_", "head_", "arm_", "hand_", "foot_")
-HAIR = ("hair_long",)
+# 前缀分类必须认「历史件命名」，否则 skin/hair 会静默落进 cloth 桶、按更宽阈值放过：
+# 小春 `body`（z0–0.69 含腿脚）原来被当 cloth，G7 的 hair 穿透判据也因「无 hair 类件」整段 SKIP。
+# 判据见 ADR §十七。
+SKIN = ("leg_", "body", "head_", "arm_", "hand_", "foot_",
+        "face", "neck_head", "eye", "brow", "lash", "mouth", "iris", "glint")
+HAIR = ("hair_long", "hair_tail", "hair_bun", "hair_cap")
 SWEEP_REV = 1
-MIN_EDGE = 0.002        # 只认原始边长 ≥ 2 mm 的边（退化边会把比值放大成噪声）
+import measure_metrics as mm   # 边过滤/尖刺口径的唯一真源（ADR §二十.9）
+MIN_EDGE = mm.MIN_EDGE         # 兼容旧引用：值仍来自内核，别在本地再写字面量
 
 
 def parse_range(s, default):
@@ -63,10 +68,24 @@ def parse_range(s, default):
     return [lo + i * step for i in range(n + 1)]
 
 
+CONTROL = ("wgt", "control", "ctrl", "empty")
+
+
 def klass(name):
-    if name.startswith(HAIR):
+    """件 → 形变桶；控点/空件单独成 `control`，不进 skin/hair/cloth。
+
+    为什么（ADR §十九）：前缀表把 `WGT-RIG-*` 这类 32 顶点控点算成 cloth，
+    每资产 132 件，clotп 桶的 worst 被零形变件稀释（gate 里出现过 p99.9 1.000 的假绿）。
+    """
+    n = name.lower()
+    if n.startswith(CONTROL):
+        return "control"
+    if n.startswith(HAIR):
         return "hair"
-    if name.startswith(SKIN):
+    # `head`（拆件后的件名，matsuri/unicorn 都是裸名）必须算皮肤：旧表只有 `head_` 前缀，
+    # 裸 `head` 掉进 cloth 桶，脊柱弯折下的颈部皮肤撕裂被当成「布料撕裂」判红
+    # （ADR §二十.24：matsuri G6t 3.36 的 99/108 条热边全在 head）。
+    if n == "head" or n.startswith(SKIN):
         return "skin"
     return "cloth"
 
@@ -77,15 +96,20 @@ def worst_rows(rows, key="ratio", k=5, klass_filter=None):
     return sorted(pool, key=lambda r: (-r[key], r["part"]))[:k]
 
 
-def verdict(rows, limits):
-    """三档取最坏，返回 (worst dict, 判词)。"""
+def verdict(rows, limits, spike_limits=None):
+    """三档取最坏，返回 (worst dict, 判词)。
+
+    spike_limits：可选 {class: 上限占比}，与 p99.9 双判（ADR §十六）。
+    """
     worst = {}
     for c in ("skin", "hair", "cloth"):
         top = worst_rows(rows, k=1, klass_filter=c)
         worst[c] = top[0] if top else None
     # 判词看 **p99.9**，不看单边最大值：一条退化边的比值会把整件资产判死（第一轮 28× 就是这个）
+    sp_lim = spike_limits or {}
     bad = [c for c in ("skin", "hair", "cloth")
-           if worst[c] and worst[c]["p999"] > limits[c]]
+           if worst[c] and (worst[c]["p999"] > limits[c]
+                            or (c in sp_lim and worst[c].get("spike_rate", 0.0) > sp_lim[c]))]
     return worst, ("FAIL " + "+".join(b.upper() for b in bad) if bad else "OK")
 
 
@@ -236,7 +260,7 @@ def sweep(arm, meshes, bones, xs, zs, shotdir=None, shots=0):
     # 只统计**原始边长 ≥ MIN_EDGE** 的边：0.1 mm 的退化边涨到 3 mm 就是 30×，
     # 那是网格噪声不是形变（第一轮扫出 leg 28× 就是这么来的）
     base = {n: np.linalg.norm(rest[n][e[:, 0]] - rest[n][e[:, 1]], axis=1) for n, e in edges.items()}
-    keep = {n: b >= MIN_EDGE for n, b in base.items()}
+    keep = {n: mm.keep_mask(b) for n, b in base.items()}
     rows = []
     for bone in bones:
         if bone not in arm.pose.bones:
@@ -256,11 +280,89 @@ def sweep(arm, meshes, bones, xs, zs, shotdir=None, shots=0):
                     e2 = e[k]
                     L = np.linalg.norm(cur[n][e2[:, 0]] - cur[n][e2[:, 1]], axis=1)
                     r = L / base[n][k]
+                    b0 = base[n][k]
+                    # 尖刺口径交给内核（ADR §十六/§二十.9）：比>2.5 且 伸长>10mm
+                    sp = int(((r > mm.SPIKE_RATIO) & (L - b0 > mm.SPIKE_ABS_MM * 1e-3)).sum())
                     i = int(r.argmax())
                     mid = 0.5 * (rest[n][e2[i, 0]] + rest[n][e2[i, 1]])
                     rows.append({"bone": bone, "x": ax, "z": az, "part": n,
                                  "class": klass(n), "ratio": round(float(r.max()), 3),
-                                 "p999": round(float(np.quantile(r, 0.999)), 3),
+                                 "p999": round(float(np.quantile(r, mm.P999_Q)), 3),
+                                 "spikes": sp,
+                                 "spike_rate": round(float(sp) / max(len(r), 1), 5),
+                                 "at": [round(float(v), 3) for v in mid]})
+    _clear(arm)
+    return rows
+
+
+def sweep_union(arm, meshes, bones, xs, zs, klass_filter=None, klass_override=None):
+    """并集口径扫：同一格内把同类件的边**合成一套读数**，不分件取百分位。
+
+    与 `sweep` 的唯一差别是账本：`sweep` 逐件出 p99.9 再按件取最坏（闸门旧口径），
+    这里把所有件（按 skin/hair/cloth 类分组）的边拼起来算一个 p99.9/max/尖刺。
+    拆件、改拓扑前后只有这一口径可比（ADR §二十.24：matsuri 3.256 vs 3.45 全是分组差）。
+
+    返回行形如 {"part": "*union*", "class": c, "part_worst": 件名, ...}；
+    `part_worst` 是全局最坏边所在件，留给判红自动切面/矩阵定位用。
+    """
+    if BASE:
+        _clear(arm)
+        for b, q in BASE.items():
+            pb0 = arm.pose.bones.get(b)
+            if pb0 is not None:
+                pb0.rotation_mode = "QUATERNION"
+                pb0.rotation_quaternion = q
+        _flush()
+    else:
+        _clear(arm)
+    rest = {o.name: _co(o) for o in meshes}
+    edges = _edges(meshes)
+    base = {n: np.linalg.norm(rest[n][e[:, 0]] - rest[n][e[:, 1]], axis=1) for n, e in edges.items()}
+    keep = {n: mm.keep_mask(b) for n, b in base.items()}
+    rows = []
+    for bone in bones:
+        if bone not in arm.pose.bones:
+            print("SWEEP 缺骨 %s" % bone)
+            continue
+        for ax in xs:
+            for az in zs:
+                if ax == 0 and az == 0:
+                    continue
+                if not _pose2(arm, bone, ax, az):
+                    continue
+                cur = {o.name: _co(o) for o in meshes}
+                # klass_override：把全部件塞进同一个桶（`--union all`）。件名/分件边界变了、
+                # 但边集没变时，只有这一档能读出同一个数（ADR §二十.24 的 matsuri 2.92 基线）。
+                groups = {}          # class -> [(part, l0, l1, r)]
+                for n, e in edges.items():
+                    k = keep[n]
+                    if not k.any():
+                        continue
+                    e2 = e[k]
+                    b0 = base[n][k]
+                    L = np.linalg.norm(cur[n][e2[:, 0]] - cur[n][e2[:, 1]], axis=1)
+                    groups.setdefault(klass_override or klass(n), []).append((n, b0, L, L / b0))
+                for c, parts in groups.items():
+                    if klass_filter and c != klass_filter:
+                        continue
+                    u = mm.union_metrics([(b0, L) for _n, b0, L, _r in parts])
+                    flat = np.concatenate([p[3] for p in parts])
+                    i = int(flat.argmax())
+                    pw, m = parts[0][0], 0
+                    for nm, b0, L, rr in parts:
+                        if i < m + len(rr):
+                            pw = nm
+                            break
+                        m += len(rr)
+                    j = i - m
+                    mid = 0.5 * (rest[pw][edges[pw][keep[pw]][j, 0]]
+                                 + rest[pw][edges[pw][keep[pw]][j, 1]])
+                    rows.append({"part": "*union*", "class": c, "part_worst": pw,
+                                 "bone": bone, "x": ax, "z": az,
+                                 "ratio": round(float(flat.max()), 3),
+                                 "p999": round(u["p999"], 3),
+                                 "spikes": u["spikes"],
+                                 "spike_rate": round(u["spike_rate"], 5),
                                  "at": [round(float(v), 3) for v in mid]})
     _clear(arm)
     return rows

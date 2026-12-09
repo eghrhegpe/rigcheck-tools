@@ -1,6 +1,9 @@
 r"""selfint_peek.py — rest 姿态的面-面自交检查（有效性四条件里我们唯一没查的那条）
 
-    python _rigcheck\selfint_peek.py x.obj|x.glb [--json 读数.json] [--top 8] [--max-pairs 4000]
+    python _rigcheck\selfint_peek.py x.obj|x.glb [--json 读数.json] [--top 8] [--max-pairs 4000] [--legacy]
+
+默认走批量路径（NumPy，2026-12-08 实测 49,757 三角件 43s → 2.7s，16×）；
+--legacy 逐对原实现，只用于对拍/回退。两份读数都带 `solver` 字段，事后能分清谁算的。
 
 为什么要有它：网格有效性四条件（edge-manifold / vertex-manifold / **intersection-free** /
 orientable，见 docs/709 引的综述线）里，前三条 `part_peek` 已落读数（`nonmanifold_edges` /
@@ -46,6 +49,17 @@ AUDIT_MAX = 0        # >0 时附带前 N 对穿透的坐标明细（人工复核
 # R38-F44：撞上限的那部分候选原先**静默丢弃**，而密集穿插区恰好是第一个被丢的
 # （大三角 AABB 与几千个小三角重叠 → 它自己的候选先被截）。现在撞限即进读数。
 MAX_PAIRS_PER_TRI = 4000
+# 批量路径的候选对分块：1.49M 面的 独角兽_幸福乐章 会把逐对数组撑到几百 MB，
+# 按块处理让峰值内存与件规模脱钩（每块 20 万对 ≈ 40MB 中间量）。
+CHUNK_PAIRS = 200_000
+# 穿透深度数值下限：低于 1e-9 mm 的"命中"是退化薄片三角形的浮点噪声
+# （实测 丛雨-和服1 有 3 对 depth=8.8e-15mm、ang=2e-13°，引擎里等于没有）。
+# 两条路径共用同一判据，否则批量版会比逐对版少这几对、看起来像回归。
+DEPTH_FLOOR_MM = 1e-9
+# 扫描侧分块：1.49M 面件的候选对可到千万级，整表堆在内存会 OOM（7GB 机器，实测 2026-12-08）。
+# 按三角形块产出候选对，块内先过滤/判定再丢，峰值内存与件规模脱钩。
+SWEEP_CHUNK_TRIS = 40_000
+CANDIDATE_NOTICE_PAIRS = 20_000_000
 
 
 def triangulate(faces):
@@ -95,6 +109,187 @@ def sweep_pairs(lo, hi, max_pairs_per_tri=MAX_PAIRS_PER_TRI):
             k += 1
     return (np.array(pairs, dtype=np.int64) if pairs
             else np.zeros((0, 2), dtype=np.int64)), truncated
+
+
+def sweep_pairs_fast(lo, hi, max_pairs_per_tri=MAX_PAIRS_PER_TRI):
+    """`sweep_pairs` 的向量化版：同一判据（x 轴扫描 + y/z AABB 包含），逐 i 用 NumPy 掩码取窗口。
+
+    2026-12-08 实测（丛雨-和服1，49,757 三角、537,589 对）：24.4s → 1.36s（17.9×），
+    候选对集合与逐对版**完全一致**、截断计数一致。逐对版留着做 `--legacy` 对拍。
+    """
+    order = np.argsort(lo[:, 0], kind="stable")
+    lo, hi = lo[order], hi[order]
+    n = len(lo)
+    xlo = lo[:, 0]
+    ends = np.searchsorted(xlo, hi[:, 0], side="right")   # 每个 i 的窗口右界（lo 已按 x 排序）
+    out_i, out_k = [], []
+    truncated = 0
+    total = 0
+    for i in range(n):
+        k0 = i + 1
+        end = int(ends[i])
+        if end <= k0:
+            continue
+        cand = np.arange(k0, end, dtype=np.int64)
+        ok = ((lo[cand, 1] <= hi[i, 1]) & (lo[i, 1] <= hi[cand, 1])
+              & (lo[cand, 2] <= hi[i, 2]) & (lo[i, 2] <= hi[cand, 2]))
+        idx = cand[ok]
+        if not len(idx):
+            continue
+        if len(idx) > max_pairs_per_tri:
+            # 与原版同一语义：这个三角形的候选被截过 → 记一次，读数必须跟 truncated 一起读
+            truncated += 1
+            idx = idx[:max_pairs_per_tri]
+        total += len(idx)
+        out_i.append(np.full(len(idx), order[i], dtype=np.int64))
+        out_k.append(order[idx])
+    if not out_i:
+        return np.zeros((0, 2), dtype=np.int64), truncated
+    return np.stack([np.concatenate(out_i), np.concatenate(out_k)], axis=1), truncated
+
+
+def iter_sweep_fast(lo, hi, max_pairs_per_tri=MAX_PAIRS_PER_TRI, chunk_tris=SWEEP_CHUNK_TRIS):
+    """`sweep_pairs_fast` 的分块版：同一判据、同一截断语义，每 `chunk_tris` 个三角形 yield 一批对。
+
+    存在的理由只有一个：1.49M 面的件候选对到千万级，整表 np.stack 会顶爆 7GB 机器。
+    总量不设闸——**内存靠分块控住，不靠少算**；候选对总量照实填进报告。
+    """
+    order = np.argsort(lo[:, 0], kind="stable")
+    lo, hi = lo[order], hi[order]
+    n = len(lo)
+    xlo = lo[:, 0]
+    ends = np.searchsorted(xlo, hi[:, 0], side="right")
+    out_i, out_k = [], []
+    truncated = 0
+    for i in range(n):
+        k0 = i + 1
+        end = int(ends[i])
+        if end <= k0:
+            continue
+        cand = np.arange(k0, end, dtype=np.int64)
+        ok = ((lo[cand, 1] <= hi[i, 1]) & (lo[i, 1] <= hi[cand, 1])
+              & (lo[cand, 2] <= hi[i, 2]) & (lo[i, 2] <= hi[cand, 2]))
+        idx = cand[ok]
+        if not len(idx):
+            continue
+        if len(idx) > max_pairs_per_tri:
+            truncated += 1
+            idx = idx[:max_pairs_per_tri]
+        out_i.append(np.full(len(idx), order[i], dtype=np.int64))
+        out_k.append(order[idx])
+        if (i + 1) % chunk_tris == 0:
+            yield (np.stack([np.concatenate(out_i), np.concatenate(out_k)], axis=1)
+                   if out_i else np.zeros((0, 2), dtype=np.int64)), truncated
+            out_i, out_k, truncated = [], [], 0
+    # 收尾必须无条件吐一次：`continue` 会跳过块内 flush，小件全靠这里出数据
+    yield (np.stack([np.concatenate(out_i), np.concatenate(out_k)], axis=1)
+           if out_i else np.zeros((0, 2), dtype=np.int64)), truncated
+
+
+def _shared_mask(tris, pairs, chunk=CHUNK_PAIRS):
+    """向量化替换 `[shared_vertices(tris,i,j) for i,j in pairs]`：True = 两三角共顶点。
+
+    pairs 存的是 tris 的下标（不是顶点号）；共顶点对是相邻面，天然不算穿透。
+    """
+    out = np.zeros(len(pairs), dtype=bool)
+    for s in range(0, len(pairs), chunk):
+        q = pairs[s:s + chunk]
+        a = tris[q[:, 0]]                 # (m,3) 顶点号
+        b = tris[q[:, 1]]
+        out[s:s + len(q)] = (a[:, :, None] == b[:, None, :]).any(axis=(1, 2))
+    return out
+
+
+def _hit_chunk(co, tris, pairs, margin):
+    """批量 `strict_hit`（一块候选对）：返回 (mask, 角, 深度)。
+
+    语义与逐对版对齐：先试 (i,j) 再试 (j,i)，任一向命中即算；角/深度取该向 3 条边里**最深**的那条。
+    差异只在浮点：原版逐对算，退化薄片会掉出 1e-15mm 的"命中"，这里被 DEPTH_FLOOR_MM 滤掉。
+    """
+    M = len(pairs)
+    ang = np.zeros(M)
+    dep = np.zeros(M)
+    hit = np.zeros(M, dtype=bool)
+
+    def one_dir(idx_a, idx_b):
+        Ta = co[tris[idx_a] - 1]          # (M,3,3)
+        Tb = co[tris[idx_b] - 1]
+        nrm = np.cross(Tb[:, 1] - Tb[:, 0], Tb[:, 2] - Tb[:, 0])
+        nn = np.linalg.norm(nrm, axis=1)
+        valid = nn > 1e-18
+        best_ang = np.zeros(M)
+        best_dep = np.zeros(M)
+        ok_any = np.zeros(M, dtype=bool)
+        for e in range(3):
+            p = Ta[:, e, :]
+            q = Ta[:, (e + 1) % 3, :]
+            d0 = np.einsum("ij,ij->i", nrm, p - Tb[:, 0])
+            d1 = np.einsum("ij,ij->i", nrm, q - Tb[:, 0])
+            cross = (d0 * d1 < 0) & valid
+            tsafe = np.where(cross, d0 / np.where(cross, d0 - d1, 1.0), 0.0)
+            cross &= (tsafe > 1e-7) & (tsafe < 1.0 - 1e-7)
+            if not cross.any():
+                continue
+            pt = p + tsafe[:, None] * (q - p)
+            k = np.argmax(np.abs(nrm), axis=1)
+            inside = np.zeros(M, dtype=bool)
+            for kk in (0, 1, 2):
+                sel = (k == kk) & cross
+                if not sel.any():
+                    continue
+                ax = [0, 1, 2]
+                ax.remove(kk)
+                a_, b_ = ax
+                A, B, C = Tb[sel, 0], Tb[sel, 1], Tb[sel, 2]
+                P = pt[sel]
+                area = ((A[:, a_] - C[:, a_]) * (B[:, b_] - C[:, b_])
+                        - (B[:, a_] - C[:, a_]) * (A[:, b_] - C[:, b_]))
+                absarea = np.abs(area)
+                good = absarea > 1e-18
+                sgn = np.where(area > 0, 1.0, -1.0)
+                ds = []
+                for i0 in range(3):
+                    Q = Tb[sel, i0]                     # cr(pt, tri[i], tri[i+1])：q=tri[i], r=tri[i+1]
+                    R = Tb[sel, (i0 + 1) % 3]
+                    ds.append(sgn * ((P[:, a_] - R[:, a_]) * (Q[:, b_] - R[:, b_])
+                                     - (Q[:, a_] - R[:, a_]) * (P[:, b_] - R[:, b_])))
+                mind = np.minimum(np.minimum(ds[0], ds[1]), ds[2])
+                good &= (mind > 0) & (mind / np.where(good, absarea, 1.0) >= margin)
+                inside[sel] = good
+            use = cross & inside
+            if not use.any():
+                continue
+            el = np.linalg.norm(q - p, axis=1)
+            denom = np.where((el > 0) & (nn > 0), nn * el, 1.0)
+            ang_e = np.degrees(np.arcsin(np.minimum(1.0, np.abs(d0 - d1) / denom)))
+            dep_e = np.maximum(np.abs(d0), np.abs(d1)) / np.where(nn > 0, nn, 1.0) * 1000.0
+            upd = use & (~ok_any | (dep_e > best_dep))
+            best_ang = np.where(upd, ang_e, best_ang)
+            best_dep = np.where(upd, dep_e, best_dep)
+            ok_any |= use
+        return ok_any, best_ang, best_dep
+
+    ok1, a1, d1_ = one_dir(pairs[:, 0], pairs[:, 1])
+    ok2, a2, d2_ = one_dir(pairs[:, 1], pairs[:, 0])
+    hit = ok1 | ok2
+    ang = np.where(ok1, a1, a2)
+    dep = np.where(ok1, d1_, d2_)
+    hit &= dep >= DEPTH_FLOOR_MM          # 与逐对版同一深度下限
+    return hit, ang, dep
+
+
+def hits_batch(co, tris, pairs, margin, chunk=CHUNK_PAIRS):
+    """按块跑 `_hit_chunk`，峰值内存与件规模脱钩。"""
+    hit = np.zeros(len(pairs), dtype=bool)
+    ang = np.zeros(len(pairs))
+    dep = np.zeros(len(pairs))
+    for s in range(0, len(pairs), chunk):
+        q = pairs[s:s + chunk]
+        h, a, d = _hit_chunk(co, tris, q, margin)
+        hit[s:s + len(q)] = h
+        ang[s:s + len(q)] = a
+        dep[s:s + len(q)] = d
+    return hit, ang, dep
 
 
 def _inside_2d(pt, tri, nrm, margin):
@@ -147,6 +342,8 @@ def strict_hit(co, tris, i, j, margin):
         depth = max(abs(d0), abs(d1)) / nn * 1000.0
         if best is None or depth > best[1]:
             best = (ang, depth)
+    if best is not None and best[1] < DEPTH_FLOOR_MM:
+        return None                 # 浮点噪声，不是穿透（与批量路径同一判据）
     return best
 
 
@@ -154,7 +351,8 @@ def shared_vertices(tris, i, j):
     return len(set(int(x) for x in tris[i]) & set(int(x) for x in tris[j]))
 
 
-def run(path, top=8, margin=EDGE_MARGIN, audit=0, max_pairs=MAX_PAIRS_PER_TRI):
+def run(path, top=8, margin=EDGE_MARGIN, audit=0, max_pairs=MAX_PAIRS_PER_TRI,
+        fast=True):
     t0 = time.time()
     res = analyze(path, vertex_maps=True)
     if "error" in res:
@@ -167,16 +365,36 @@ def run(path, top=8, margin=EDGE_MARGIN, audit=0, max_pairs=MAX_PAIRS_PER_TRI):
 
     span = co.max(axis=0) - co.min(axis=0)
     lo, hi = tri_aabb(co, tris)
-    pairs, trunc_tris = sweep_pairs(lo, hi, max_pairs)
-    # 滤掉共顶点的相邻面对（含只贴一点的）
-    if len(pairs):
-        sv = np.array([shared_vertices(tris, i, j) for i, j in pairs], dtype=np.int8)
-        pairs = pairs[sv == 0]
-    hits = []
-    for i, j in pairs:
-        m = strict_hit(co, tris, int(i), int(j), margin) or strict_hit(co, tris, int(j), int(i), margin)
-        if m:
-            hits.append((int(i), int(j), int(tri_comp[i]), int(tri_comp[j]), m[0], m[1]))
+    if fast:
+        # 批量路径：三段各自向量化（扫描 / 共顶点过滤 / 穿透判定），语义与 --legacy 对齐
+        hits, trunc_tris, n_cand = [], 0, 0
+        for pairs, trunc in iter_sweep_fast(lo, hi, max_pairs):
+            trunc_tris += trunc
+            n_cand += len(pairs)
+            if not len(pairs):
+                continue
+            pairs = pairs[~_shared_mask(tris, pairs)]
+            if not len(pairs):
+                continue
+            hit, h_ang, h_dep = hits_batch(co, tris, pairs, margin)
+            hits.extend((int(i), int(j), int(tri_comp[i]), int(tri_comp[j]), float(a), float(d))
+                        for (i, j), h, a, d in zip(pairs, hit, h_ang, h_dep) if h)
+        if n_cand > CANDIDATE_NOTICE_PAIRS:
+            print(f"[selfint] 候选对 {n_cand:,}（> {CANDIDATE_NOTICE_PAIRS:,}）："
+                  f"已按 {SWEEP_CHUNK_TRIS:,} 三角/块流过，读数不受影响，只是慢", flush=True)
+        solver = "batch"
+    else:
+        pairs, trunc_tris = sweep_pairs(lo, hi, max_pairs)
+        # 滤掉共顶点的相邻面对（含只贴一点的）
+        if len(pairs):
+            sv = np.array([shared_vertices(tris, i, j) for i, j in pairs], dtype=np.int8)
+            pairs = pairs[sv == 0]
+        hits = []
+        for i, j in pairs:
+            m = strict_hit(co, tris, int(i), int(j), margin) or strict_hit(co, tris, int(j), int(i), margin)
+            if m:
+                hits.append((int(i), int(j), int(tri_comp[i]), int(tri_comp[j]), m[0], m[1]))
+        solver = "loop"
     audit_rows = []
     for i, j, a, b in hits[:audit]:
         for x, y in ((i, j), (j, i)):        # 命中可能来自任一方向，抽查要双向试
@@ -221,7 +439,7 @@ def run(path, top=8, margin=EDGE_MARGIN, audit=0, max_pairs=MAX_PAIRS_PER_TRI):
         "edge_margin": margin,
         "verts": nv, "tris": int(len(tris)), "parts": len(parts),
         "bbox_span": [round(float(v), 3) for v in span],
-        "candidate_pairs": int(len(pairs)),
+        "candidate_pairs": int(n_cand if fast else len(pairs)),
         # 截断 = 读数低估。这两项必须与 selfint_pairs 一起读（R38-F44）
         "candidate_pairs_cap": int(max_pairs),
         "truncated_tris": int(trunc_tris),
@@ -235,11 +453,17 @@ def run(path, top=8, margin=EDGE_MARGIN, audit=0, max_pairs=MAX_PAIRS_PER_TRI):
         "angle_median_deg": round(float(np.median(ang)), 1) if len(ang) else 0.0,
         "same_part": same,
         "cross_part": cross,
+        # 同件内部自交才是建模缺陷；跨件（衣层/发束叠着）本来就是分层资产常态。
+        # 两个轴的计数分开报，判词才分得清「层叠」和「穿模」。
+        "same_dep_ge_0p5mm": int(sum(1 for h in hits if h[2] == h[3] and h[5] >= 0.5)),
+        "same_dep_ge_2mm": int(sum(1 for h in hits if h[2] == h[3] and h[5] >= 2.0)),
+        "cross_dep_ge_0p5mm": int(sum(1 for h in hits if h[2] != h[3] and h[5] >= 0.5)),
         "rate_per_1k_tris": round(len(hits) / max(1, len(tris)) * 1000.0, 2),
         "worst_parts": [
             {"part": k, "verts": parts[k]["verts"], "same_part_of": parts[k]["shells"],
              "topo": parts[k].get("topo"), "hits": v} for k, v in ranked
         ],
+        "solver": solver,               # batch=向量化路径 / loop=逐对（--legacy）
         "sec": round(time.time() - t0, 1),
         "audit_rows": audit_rows,
     }
@@ -275,6 +499,7 @@ def main():
     margin = float(vals["--margin"]) if vals["--margin"] else EDGE_MARGIN
     audit = int(vals["--audit"]) if vals["--audit"] else 0
     max_pairs = int(vals["--max-pairs"]) if vals["--max-pairs"] else MAX_PAIRS_PER_TRI
+    legacy = "--legacy" in args
     json_out = vals["--json"]
     if not paths:
         print(__doc__)
@@ -282,7 +507,8 @@ def main():
     results = []
     for p in paths:
         try:
-            r = run(p, top=top, margin=margin, audit=audit, max_pairs=max_pairs)
+            r = run(p, top=top, margin=margin, audit=audit, max_pairs=max_pairs,
+                    fast=not legacy)
         except (ValueError, OSError) as e:
             print(f"[selfint_peek] {p} 读取失败：{e}")
             continue

@@ -630,6 +630,15 @@ def main(argv):
     for p_ in panels:
         canvas.paste(p_, (x, 0))
         x += p_.width + 10
+    # 12-07 统一审阅长边 1024：叠合图也按同一长边落盘，避免同一次联审里 910×1450 与 1024² 混排
+    if canvas.height != 1024:
+        canvas = canvas.resize((max(1, round(canvas.width * 1024 / canvas.height)), 1024),
+                               Image.BILINEAR)
+    # 12-07 单帧统一 1024²：两列（立绘 + 叠合）按高 1024 放进方画布，留深底边，不压扁
+    if canvas.size != (1024, 1024):
+        sq = Image.new("RGB", (1024, 1024), (28, 28, 30))
+        sq.paste(canvas, ((1024 - canvas.width) // 2, (1024 - canvas.height) // 2))
+        canvas = sq
     canvas.save(out_png)
 
     res = {

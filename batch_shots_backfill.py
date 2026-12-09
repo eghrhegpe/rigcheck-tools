@@ -9,6 +9,11 @@ GLB 文件名≠读数 stem 的情形，如 朝武芳乃-私服-v4-2k vs -v4_2K�
 用法：
   python _rigcheck/batch_shots_backfill.py           # dry-run 列待渲件
   python _rigcheck/batch_shots_backfill.py --apply   # 真渲
+
+**活跃性（2026-12-08 标注）**：一次性回填任务，9 件已于 2026-12-05 渲完；
+当前**不是**活跃入口。若再跑 `--apply`，它会写 `tag=backfill` 的 legacy 行
+（hits 里独立成一行），退役判据的「legacy 零调用」会因此卡住 —— 这是可见的，
+不是静默的。真要长期跑就应迁到 spec 路径。
 """
 from __future__ import annotations
 
@@ -76,7 +81,7 @@ def render_one(stem, glb, apply, blender) -> tuple[str, str]:
 
     # 渲：shot_turnaround 会按 GLB 文件名作 stem 写输出
     r = subprocess.run(
-        [blender, "-b", "--python", str(HERE / "shot_turnaround.py"), "--",
+        [blender, "--python-exit-code", "2", "-b", "--python", str(HERE / "shot_turnaround.py"), "--",
          "--glb", glb, "--outdir", outdir],
         capture_output=True, text=True, timeout=120
     )
@@ -91,6 +96,14 @@ def render_one(stem, glb, apply, blender) -> tuple[str, str]:
     front_png = os.path.join(outdir, glb_stem + "_front.png")
     if not os.path.isfile(front_png):
         return "FAIL", f"shot_turnaround 未产出 {glb_stem}_front.png（目录: {written[:5]}）"
+
+    # 这条路径也调用 shot_turnaround：不记账的话退役判据的「零调用」就只覆盖 cmd_shots
+    try:
+        import shot as _S
+        _S.record_hit(glb, mode="eevee", outdir=outdir, tag="backfill", grid=False,
+                      rendered_by=_S.render_token([str(HERE / "shot_turnaround.py")]))
+    except Exception as _e:
+        print(f"SPEC_HIT_SKIP {_e}")
 
     # 若 GLB 文件名≠读数 stem，重命名输出
     if needs_rename:

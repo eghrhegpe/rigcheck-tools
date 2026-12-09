@@ -65,4 +65,22 @@ STOCK = {
         "variant_select.py": 1,
         "viewer_serve.py": 14,
     },
+    # 规则 25（2026-12-09，R44）：判词横幅首字面量不在台账 digest 里 —— `run.py` 的 keep
+    # 摘要只放行 DIGEST 关键词，这些行打出来也看不到（实测 `AUTOSEC` 白查半小时）。
+    # 存量按文件计数冻结，只减不增：改文件时顺手把可见行统一成 `GATE ` 前缀并下调。
+    "banner-visible": {
+        "bind_gate.py": 1,
+        "bind_priority.py": 1,
+        "bone_inside.py": 5,
+        "fbx_to_obj.py": 1,
+        "ikfk_wire.py": 1,
+        "leak_preview.py": 3,
+        "limb_probe.py": 4,
+        "pose_shot.py": 3,
+        "probe_deform.py": 1,
+        "repose.py": 2,
+        "skill_cmd_check.py": 1,
+        "view_compare.py": 6,
+        "weight_rebind.py": 2,
+    },
 }

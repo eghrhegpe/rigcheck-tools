@@ -48,3 +48,40 @@ def chain_weight(names, verts, pred):
 
 def group_names(ob):
     return [g.name for g in ob.vertex_groups]
+
+def dominant_share(names, verts, allow=None):
+    """(每顶点主导组下标, 每组的「主导顶点数」)。计数口径：**顶点数**，不是权重和。"""
+    dom = dominant(names, verts, allow)
+    n = len(names)
+    cnt = np.bincount(dom[dom >= 0], minlength=n).astype(np.int64) if n else np.zeros(0, np.int64)
+    return dom, cnt
+
+
+def dominant_name(names, verts, allow=None, by="count"):
+    """件级主导骨名（空则 "-"）。
+
+    `by="count"`：被多少顶点当成主导（`part_sweep` 的 p95/R 就是按件讲，口径必须是件）；
+    `by="sum"`：权重和最大（`clip_part_probe` 旧口径，会把覆盖面宽的骨算大，
+    和"件的主导骨"不是同一件事，保留但必须显式传）。
+    """
+    names = list(names)
+    if not names:
+        return "-"
+    if by == "sum":
+        tot = np.zeros(len(names), dtype=np.float64)
+        for v in verts:
+            for g in v.groups:
+                if g.weight > 0.0:
+                    tot[g.group] += g.weight
+        return names[int(tot.argmax())] if tot.any() else "-"
+    _, cnt = dominant_share(names, verts, allow)
+    return names[int(cnt.argmax())] if cnt.any() else "-"
+
+
+def dominant_names(names, verts, allow=None):
+    """每顶点主导**组名**（object 数组，无权重的记空串）。"""
+    dom = dominant(names, verts, allow)
+    out = np.empty(len(verts), dtype=object)
+    for i, d in enumerate(dom):
+        out[i] = names[int(d)] if d >= 0 else ""
+    return out

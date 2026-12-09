@@ -56,6 +56,34 @@ DEFAULT_PROBES = ("DEF-upper_arm.L", "DEF-upper_arm.R",
 
 
 # ── 纯判据（无 bpy，单测钉住） ───────────────────────────────────────────────
+def _part_probes(meshes):
+    """件 → 它实际吃到的骨集合（用于 G6t 选探针：含臂骨的布件要弯臂）。"""
+    out = {}
+    for ob in meshes:
+        gs = {g.name for g in ob.vertex_groups}
+        out[ob.name] = gs
+    return out
+
+
+def _by_part(rows, probes=None, breadth=None):
+    """把 sweep 的行按件聚合（cache_drift 的逐件基线；只留 p99.9 与尖刺的最大值）。"""
+    agg = {}
+    for r in rows:
+        k = (r["part"], r["class"])
+        cur = agg.get(k)
+        v = (r["p999"], r.get("spike_rate", 0.0), r["bone"], r["x"])
+        if cur is None or v[0] > cur[0] or (v[0] == cur[0] and v[1] > cur[1]):
+            agg[k] = v
+    return [{"part": p, "class": c, "p999": round(v[0], 3),
+             "spike_rate": round(v[1], 5), "worst_bone": v[2], "deg": v[3],
+             "probes": sorted((probes or {}).get(p, [])),
+             "breadth": (breadth or {}).get(p)}
+            for (p, c), v in sorted(agg.items())]
+
+
+ARM_PROBES = ("DEF-upper_arm.L", "DEF-upper_arm.R", "DEF-forearm.L", "DEF-forearm.R")
+
+
 def fail_codes(pairs):
     """[(代号, 判词)] → 进汇总的代号。按**前缀**匹配，不按等值。
 
@@ -187,6 +215,64 @@ def _ug(ob, i):
     return ob.vertex_groups[i].name
 
 
+TORSO_BONES = ("DEF-spine.002", "DEF-spine.003", "DEF-spine.004")
+TORSO_DEG = "30,45,70"
+
+
+def torso_spec(bones_arg, deg_arg, have):
+    """G6t 的探针规格（纯函数）：返回 (存在的骨, [−d,+d,−D,+D])。
+
+    角度正负都扫：脊柱局部 X 的正负在左右/前後约定上可能相反，只扫一边会漏
+    （card1 修前只有 +70° 到 5.65×，−70° 是 1.0×）。不存在的骨直接剔掉，闸门不许因
+    骨架没这段就静默放过。
+    """
+    bones = [b.strip() for b in str(bones_arg or ",".join(TORSO_BONES)).split(",") if b.strip()]
+    bones = [b for b in bones if b in have]
+    degs = []
+    for d in str(deg_arg or TORSO_DEG).split(","):
+        try:
+            v = float(d)
+        except (TypeError, ValueError):
+            continue
+        degs += [-v, v]
+    return bones, degs
+
+
+def resolve_deform_model(requested: str, n_multi: int) -> str:
+    """测哪一尺：`bbone`=按作者骨架原样（B-Bone 多段），`lbs`=折成单段（== glTF/引擎）。
+
+    自报规则（ADR §二十.11）：显式指定优先；否则骨架带多段 B-Bone 就按 bbone，没有就是 lbs
+    （自建 geo_rig 根本没有 B-Bone，报 bbone 会让读数看起来像「同尺」其实骨不同）。
+    """
+    if requested in ("bbone", "lbs"):
+        return requested
+    return "bbone" if n_multi else "lbs"
+
+
+def apply_hair_arm_exempt(rows, w_arm, thresh=0.5):
+    """长发件与臂骨无权重往来（w_arm<thresh）时，手臂格里的 hair 变号是姿势碰撞。
+
+    只搬账、不改总变号：把 `by_klass["hair"]` 与 `hair_dragged` 挪进 `*_exempt`，
+    让 G7 的 hair 判词不看这部分；诊断字段仍留在 cells 里可查。
+    返回 (rows, 豁免条数)。
+    """
+    if w_arm >= thresh:
+        return rows, 0
+    n_ex = 0
+    for c in rows:
+        if str(c.get("bone", "")).split(".")[0] in ("DEF-upper_arm", "DEF-forearm", "DEF-hand"):
+            n = int((c.get("by_klass") or {}).get("hair", 0))
+            if n:
+                c["hair_exempt"] = c.get("hair_exempt", 0) + n
+                c["by_klass"]["hair"] = 0
+                n_ex += n
+            d = int(c.get("hair_dragged", 0))
+            if d:
+                c["hair_dragged_exempt"] = c.get("hair_dragged_exempt", 0) + d
+                c["hair_dragged"] = 0
+    return rows, n_ex
+
+
 def main(argv=None) -> int:
     o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
     max_share = float(o.get("max-share", 0.40))
@@ -196,6 +282,9 @@ def main(argv=None) -> int:
     probe_deg = float(o.get("probe-deg", 20.0))
     probes = [b.strip() for b in str(o.get("probe-bones", "")).split(",") if b.strip()] \
         or list(DEFAULT_PROBES)
+    # 资产级「本来就没有这个部位」的探针（如半身像无手臂）：显式登记，G3 记 SKIP 不判死，
+    # 但 JSON 里留 expected_empty，避免下次换个资产又当死骨（ADR §二十.29）。
+    probe_empty = {b.strip() for b in str(o.get("probe-empty", "")).split(",") if b.strip()}
     quiet = "quiet" in o
 
     # 骨架选择：Rigify 件里 Metarig（控制骨、无网格）常排在真骨架前面，
@@ -215,6 +304,7 @@ def main(argv=None) -> int:
         arm = max(arms, key=lambda x: (sum(len(m.data.vertices) for m in _meshes(x)),
                                        len(_deform_names(x))))
     meshes = _meshes(arm)
+    _bmap = {ob.name: ob.get("rig_breadth") for ob in meshes}
     if not meshes:
         print("GATE arm 骨架 %s 下没有网格（骨架：%s）"
               % (arm.name, ", ".join("%s=%d件" % (x.name, len(_meshes(x))) for x in arms)))
@@ -222,13 +312,32 @@ def main(argv=None) -> int:
     deform = _deform_names(arm)
     total = sum(len(m.data.vertices) for m in meshes)
 
+    # 形变模型自报（ADR §二十.11）：Rigify 的 DEF 骨大量带 8/10 段 B-Bone，顶点按参数落到
+    # 某一段、拿到该段矩阵；相邻顶点跨段就是一次跳变。unicorn cloth_top 4.34× 的真因是它，
+    # 不是骨白名单。`--deform-model lbs`（或 `--collapse-bbones`）把 B-Bone 折成单段再测，
+    # 那才是 glTF/引擎看到的 LBS。**两种模型的绝对值不可比**，只做同一模型内比较。
+    bb_multi = [(b.name, b.bbone_segments) for b in arm.data.bones if b.bbone_segments > 1]
+    dm = resolve_deform_model(str(o.get("deform-model", "")), len(bb_multi))
+    if "collapse-bbones" in o or dm == "lbs":
+        for b in arm.data.bones:
+            if b.bbone_segments > 1:
+                b.bbone_segments = 1
+        dm = "lbs"
+    print("GATE deform_model %s｜B-Bone 多段骨 %d 根%s"
+          % (dm, len(bb_multi), "" if dm == "bbone" else "（已折叠为单段）"))
+
     # G1 最大件占比
     big = max(len(m.data.vertices) for m in meshes)
     g1 = share_verdict(big / max(1, total), max_share)
     print("GATE G1 part_share %s 最大件 %.1f%%（%d/%d 顶点，%d 件，阈值 ≤%.0f%%）"
           % (g1, 100.0 * big / max(1, total), big, total, len(meshes), 100 * max_share))
 
-    # G2 heat 覆盖（权重和 ≥0.9 且至少一个 DEF 组有权重）
+    # G2 heat 覆盖（**至少一个 DEF 组有权重**就够）
+    # 口径修正（ADR §二十.29）：原来是「权重和 ≥0.9」。Armature 修改器在变形时会按
+    # 顶点总权重归一化，所以 `spine.002 0.45 + spine.003 0.30`（和 0.75）和 1.00 的
+    # 效果完全一样。matsuri 源权重里有 4563 个顶点和落在 0.5–0.9（美术手刷未 Normalize
+    # All），旧口径把它们判成「heat 没覆盖」→ 触发了整模重绑，反而把 1.76×/2.18× 的
+    # 好权重换成 2.92×/3.04× 并摘掉臂骨（G3 FAIL）。这里只判「一个变形权重都没有」。
     good = 0
     worst = None
     stuck = {}          # 件名 -> 权重和<0.9 的顶点位掩码（G7 用来分「拖动」与「卡住」）
@@ -238,7 +347,7 @@ def main(argv=None) -> int:
         for v in m.data.vertices:
             s = sum(gr.weight for gr in v.groups
                     if names[gr.group] in deform and gr.weight > 0)
-            if s >= 0.9:
+            if s > 1e-4:
                 good += 1
             else:
                 zero += 1
@@ -249,7 +358,7 @@ def main(argv=None) -> int:
             worst = (m.name, zero, len(m.data.vertices))
     cov = good / max(1, total)
     g2 = coverage_verdict(cov, min_cov)
-    print("GATE G2 heat_cov %s 权重和≥0.9 覆盖 %.1f%%（%d/%d）%s"
+    print("GATE G2 heat_cov %s 有权重覆盖 %.1f%%（%d/%d）%s"
           % (g2, 100 * cov, good, total,
              "" if not worst else "｜最差 %s %d/%d 顶点" % worst))
 
@@ -262,10 +371,23 @@ def main(argv=None) -> int:
     rest = _eval_pts(meshes, dg)
     min_verts = int(o.get("min-moved-verts", 20))
     dead, moves, muted_n = [], [], 0
+    # 探针名回退（ADR §二十.28）：手绑/Rigify 混用的资产里形变骨可能就叫 `upper_arm.L`，
+    # 没有 `DEF-` 前缀。缺 DEF-xxx 时按裸名再找一次，并在 JSON 记录 bone_type，别当成死骨。
+    plan = []
     for bn in probes:
-        pb = arm.pose.bones.get(bn)
+        if bn in arm.pose.bones:
+            plan.append((bn, bn, "deform"))
+        elif bn.startswith("DEF-") and bn[4:] in arm.pose.bones:
+            plan.append((bn, bn[4:], "raw"))
+        else:
+            plan.append((bn, None, "missing"))
+    for bn, actual, kind in plan:
+        if bn in probe_empty:
+            moves.append((bn, None, 0, None, "expected_empty"))
+            continue
+        pb = arm.pose.bones.get(actual) if actual else None
         if pb is None:
-            moves.append((bn, None, 0))
+            moves.append((bn, None, 0, None, kind))
             continue
         cons = [(c, c.mute) for c in pb.constraints]
         for c, _ in cons:
@@ -283,12 +405,13 @@ def main(argv=None) -> int:
         for c, m0 in cons:
             c.mute = m0
         bpy.context.view_layer.update()
-        moves.append((bn, mm, nv))
+        moves.append((bn, mm, nv, actual, kind))
         if mm < min_move or nv < min_verts:
             dead.append(bn)
     g3 = "FAIL" if dead else "OK"
-    detail = "，".join("%s:%.1fmm/%dv" % (b, m if m is not None else float("nan"), c)
-                      for b, m, c in moves)
+    detail = "，".join("%s%s:%.1fmm/%dv" % (b, "" if a in (None, b) else "→%s" % a,
+                                            m if m is not None else float("nan"), c)
+                       for b, m, c, a, _k in moves)
     print("GATE G3 bone_live %s 转 %.0f° 位移 %s｜阈值 ≥%.1fmm 且 ≥%d 顶点%s%s"
           % (g3, probe_deg, detail, min_move, min_verts,
              "" if not dead else "｜死骨 %d 根：%s" % (len(dead), ", ".join(dead)),
@@ -324,13 +447,42 @@ def main(argv=None) -> int:
     # 判据与 pose_sweep 同源（p99.9 边长比），阈值取 RIG_PARAMS，不另立一套。
     # 用 2 骨 × 5 格的小扫（不是 49 格全扫）：闸门要能进流水线，20 秒内跑完。
     do_deform = str(o.get("deform-check", "1")) not in ("0", "false", "no")
+    # 并集口径（ADR §二十.24）：量「这条边伸了多少」，不按件分组取百分位。
+    # 拆件/拓扑改动前后只有这一口径可比（per-part 会因件边界变化漂 3.256→3.45）。
+    union = str(o.get("union", "0")).lower() in ("1", "true", "yes", "on", "auto", "all")
+    # "all"：全部件塞进一个桶（类由 --union-class 指定，默认 cloth）。拆件/改拓扑前后
+    # 边集不变时，只有这一档判词不动（ADR §二十.24）。
+    union_all = str(o.get("union", "0")).lower() == "all"
+    union_class = str(o.get("union-class", "cloth"))
     g6, worst6, rows6 = "SKIP", {}, []
+    # 判红自动切面（ADR §二十.16）：G6t FAIL 时按「最热边高度」切一刀出图。
+    # 为什么挂在闸门里而不是事后手搓：判红的瞬间才知道是哪根骨、哪个角度、哪个件；
+    # 隔一天再查，`worst_bone/deg` 是有的，但「坏在哪一圈」得重新摆姿势才算得出来。
+    def _auto_section(part, bone, deg, out_png, hot_edges=False):
+        try:
+            import section_compare as _sc
+        except Exception:
+            return "", None
+        z, n_hot = _sc.hottest_z(part, bone, deg)
+        if z is None:
+            return ""
+        p = _sc.render_slice(part, z, out_png, px=560, scale=float(o.get("section-scale", 0.34)),
+                             hot=hot_edges)
+        if p:
+            print("SECTION %s @%s %+.0f° z=%.3f（热边 %d 条）-> %s"
+                  % (part, bone, deg, z, n_hot, out_png))
+        return p, z
+
+    g6t, worst_t, rows_t = "SKIP", {}, []
     if do_deform:
-        import pose_sweep as ps          # 延迟导入：纯判据部分不依赖它
+        import pose_sweep as ps
+        import probe_policy as pp          # 延迟导入：纯判据部分不依赖它
         pbones = [b.strip() for b in str(o.get("deform-bones", "DEF-upper_arm.L,DEF-upper_arm.R")).split(",") if b.strip()]
         dxs = ps.parse_range(o.get("deform-x", "-60,60,60"), (-60, 60, 60))
         dzs = ps.parse_range(o.get("deform-z", "-60,60"), (-60, 60, 120))
-        rows6 = ps.sweep(arm, meshes, pbones, dxs, dzs)
+        rows6 = (ps.sweep_union(arm, meshes, pbones, dxs, dzs,
+                                klass_override=(union_class if union_all else None)) if union
+                 else ps.sweep(arm, meshes, pbones, dxs, dzs))
         ps._clear(arm)                   # 扫完把姿势清掉，别把最后那格带进 json/后续步骤
         lim6 = {"skin": float(o.get("limit-skin", rp.ACCEPT_STRETCH_SKIN)),
                 "hair": float(o.get("limit-hair", rp.ACCEPT_STRETCH_HAIR)),
@@ -341,6 +493,116 @@ def main(argv=None) -> int:
         print("GATE G6 deform_live %s %d 格 × %d 件｜%s｜阈值 skin≤%.2f hair≤%.2f cloth≤%.2f"
               % (g6, len(pbones) * (len(dxs) * len(dzs) - 1), len(meshes), desc,
                  lim6["skin"], lim6["hair"], lim6["cloth"]))
+
+    # G6t 躯干弯折抽检（2026-12-08 加）：G6 的探针只有四肢骨 + spine.006，看不见
+    # torso 上衣在 spine 弯折下的撕裂 —— card1 实测 spine.003 45° p99.9 4.26×、尖刺 201 条，
+    # 而 G6 当时全绿（cloth 1.00×）。判据只取 cloth 类：脊柱单骨硬掰 90° 会让腿部皮肤
+    # 自身超 skin 阈值（leg_R 2.40×），那是骨形变不是权重错，不该由这道闸门判死。
+    do_torso = str(o.get("torso-check", "1")) not in ("0", "false", "no")
+    # G6t 的类别口径（默认 cloth，历史判词可复现）。`cloth,skin` 时把「脊柱弯折 × 皮肤」
+    # 也纳入判定；单开跑某资产，别直接改默认（ADR §二十.26）。
+    tclasses = {x.strip() for x in str(o.get("torso-classes", "cloth")).split(",") if x.strip()}
+    pb_all, arm_b = _part_probes(meshes), []
+    if do_deform and do_torso:
+        tb, degs = torso_spec(o.get("torso-bones"), o.get("torso-deg"), set(arm.pose.bones.keys()))
+        rows_t = ([r for r in ps.sweep_union(arm, meshes, tb, degs, (0,),
+                                             klass_override=(union_class if union_all else None))
+                   if r["class"] in tclasses]
+                  if union else
+                  [r for r in ps.sweep(arm, meshes, tb, degs, (0,)) if r["class"] in tclasses]) \
+            if tb and degs else []
+        # 臂探针档（ADR §二十）：白名单含臂骨的布件（袖口/袖段）在只有脊柱探针时是
+        # 「不撕但不动」的假绿——A/B 已经用臂探针量过，整链必须同一把尺。
+        pb_all = _part_probes(meshes)
+        arm_b = [b for b in ARM_PROBES if b in arm.pose.bones]
+        # 臂探针档由 **role 声明** 决定，权重只作旧 blend 的兜底（ADR §二十.8.1：
+        # 探针集曾跟着权重走，窄基底摘掉臂骨后 7→3，同一件读出 1.9→4.9）。
+        _roles = {ob.name: ob.get("rig_role") for ob in meshes}
+        arm_parts = [ob.name for ob in meshes
+                     if _roles.get(ob.name) in pp.ARM_PROBE_ROLES
+                     or (_roles.get(ob.name) is None
+                         and pb_all.get(ob.name, set()) & set(ARM_PROBES))]
+        rows_arm = []
+        if union:
+            # 并集口径下「两把尺」直接并成一组骨再扫：分件合并会重新引入分组差。
+            bones_u = list(dict.fromkeys(list(tb) + arm_b))
+            if bones_u and degs:
+                rows_t = [r for r in ps.sweep_union(arm, meshes, bones_u, degs, (0,),
+                                                    klass_override=(union_class if union_all else None))
+                          if r["class"] in tclasses]
+        elif arm_b and arm_parts:
+            rows_arm = [r for r in ps.sweep(arm, meshes, arm_b, degs, (0,))
+                        if r["class"] in tclasses and r["part"] in arm_parts]
+            # 逐件合并：同一件在两把尺下的最坏值取大（两套都能弄坏它才算通过）
+            best = {}
+            for r in rows_t + rows_arm:
+                k = r["part"]
+                if k not in best or (r["p999"], r.get("spike_rate", 0)) > \
+                        (best[k]["p999"], best[k].get("spike_rate", 0)):
+                    best[k] = r
+            rows_t = list(best.values())
+        lim_t = {"cloth": lim6["cloth"] if do_deform else float(o.get("limit-cloth", rp.ACCEPT_STRETCH_CLOTH)),
+                 "skin": float(o.get("limit-skin", rp.ACCEPT_STRETCH_SKIN)),
+                 "hair": float(o.get("limit-hair", rp.ACCEPT_STRETCH_HAIR))}
+        sp_lim_t = {c: float(o.get("torso-spike-rate", 0.005)) for c in tclasses}
+        worst_t, g6t = ps.verdict(rows_t, lim_t, sp_lim_t) if rows_t else ({}, "SKIP")
+        # skin 越线默认只 WARN（ADR §二十.27）：胸腰宽混合在单骨 70° 压力姿势下会超线，
+        # 但读数必须留在判词里可见，不能靠 known_fail 让它消失；改 FAIL 用 --torso-skin fail。
+        _exceed = [c for c in sorted(tclasses) if worst_t.get(c) and
+                   (worst_t[c]["p999"] > lim_t[c]
+                    or worst_t[c].get("spike_rate", 0.0) > sp_lim_t.get(c, 1e9))]
+        if g6t.startswith("FAIL") and _exceed == ["skin"] \
+                and str(o.get("torso-skin", "warn")).lower() != "fail":
+            g6t = "WARN SKIN"
+        if g6t.startswith("FAIL") and g6 != "FAIL":
+            g6 = "FAIL"
+        # 打印要落在**真正越线的类别**上：cloth 干净但 skin 越线时，别拿 cloth 的 1.58 去配 FAIL
+        _bad = [c for c in ("skin", "hair", "cloth")
+                if worst_t.get(c) and (worst_t[c]["p999"] > lim_t[c]
+                                       or worst_t[c].get("spike_rate", 0.0) > sp_lim_t.get(c, 1e9))]
+        wt = worst_t.get(_bad[0]) if _bad else (worst_t.get("cloth")
+                                               or next((worst_t[c] for c in sorted(worst_t)
+                                                        if worst_t[c]), {}))
+        # 并集行没有件名，最坏边所在的件记在 part_worst（判红出图要用真件）
+        wpart = str(wt.get("part_worst") or wt.get("part") or "")
+        wrow = wt if union else next((r for r in rows_t if r.get("part") == wt.get("part")), {})
+        wbone = str(wt.get("worst_bone") or wrow.get("worst_bone") or wrow.get("bone") or "")
+        sect_png, sect_mat, mat_cells, mat_rows = "", "", "", []
+        print("GATE G6t torso_bend %s｜%d 骨 × %d 角度｜类别 %s｜%s｜阈值 %s 且 尖刺占比≤%.2f%%"
+              % (g6t, len(tb), len(degs), "/".join(sorted(tclasses)),
+                 ("%s p99.9 %.2fx / 尖刺 %.2f%%（%s%s %s°）"
+                  % (str(wt.get("class", "")), wt["p999"], 100 * wt.get("spike_rate", 0.0),
+                     "并集·最坏件 " if union else "", wpart, int(wt["x"]))) if wt else "无 %s 件" % "/".join(sorted(tclasses)),
+                 "/".join("%s≤%.2f" % (c, lim_t[c]) for c in sorted(tclasses)),
+                 100 * float(o.get("torso-spike-rate", 0.005))))
+        # 判红就出图：刀面取热边高度，往下 1 px 都不猜（ADR §二十.16）
+        if g6t.startswith("FAIL") and wt and not ("no-section" in o):
+            from pathlib import Path as _P
+            base = _P(o["json"]) if o.get("json") else _P(out or ".")
+            sect_png = str(base.with_suffix("")) + "_section.png"
+            sect_png, _z = _auto_section(wpart, wbone, float(wt.get("x", 0.0)),
+                                         sect_png, hot_edges=True)
+            sect_png = sect_png or ""
+            # 用 GATE 前缀：run.py 的 VERDICT_KEEP 只放行判词行，别的前缀会被静默吃掉
+            if sect_png:
+                print("GATE  section %s（%s %s %s° 热边高度，判红自动出图）"
+                      % (sect_png, wpart, wbone, int(wt.get("x", 0))))
+            # 一行矩阵：判红的骨 × 全部角度（ADR §二十.21）。一格容易被当成挑图，
+            # 一行能同时看到「哪几度坏、哪几度本来就没事」；口径直接复用 section_matrix。
+            # 只出格子，拼图回 run.py（Blender 自带 python 没 PIL；ADR §二十.21）
+            if sect_png and str(o.get("section-matrix", "1")).lower() not in ("0", "no", "false"):
+                try:
+                    import section_matrix as _sm
+                    _cdir = str(base.with_suffix("")) + ".sect"
+                    _rows = _sm.render_cells(wpart, [wbone], list(degs), _cdir,
+                                             px=int(o.get("section-px", 200)), z_default=_z)
+                    if _rows:
+                        mat_cells, mat_png = _cdir, str(base.with_suffix("")) + "_matrix.png"
+                        mat_rows = [{"tag": t[0], "bone": t[1], "deg": t[2], "p999": t[4]}
+                                    for t in _rows]
+                        print("GATE  cells %s" % mat_cells)
+                except Exception as e:                      # 出图失败不能把判词带崩
+                    print("GATE  note matrix 失败：%s" % e)
 
     # G7 穿透（2026-12-07 加）：G6 只看"同一件被拉开"，看不见"整件搬错挤进别的件"。
     # 判据：hair 类变号对 > pen_hair_max → FAIL（好件 1 / 坏件 16–17，见 docs/1067）。
@@ -356,7 +618,29 @@ def main(argv=None) -> int:
                 ("DEF-upper_arm.R", 60.0, 0.0), ("DEF-thigh.L", 45.0, 0.0)]
         n_hair = sum(1 for o in meshes if ps.klass(o.name) == "hair")
         rows7 = pu.cells(arm, meshes, L, T, plan, stuck=stuck) if len(L["A"]) else []
+        # G7 口径扩展（opt-in，默认关）：长发件若与臂骨**完全无权重往来**，手臂格里的 hair 变号
+        # 是「抬手扫进静态长发」的姿势碰撞，不是权重缺陷（unicorn hair_long_L 臂骨权重 0 条、
+        # 父链根在 DEF-spine.006）。默认不做，历史判词可复现；`--hair-arm-exempt auto` 显式开。
+        n_ex = 0
+        if str(o.get("hair-arm-exempt", "0")).lower() in ("auto", "1", "yes", "true"):
+            arm_g = {b.name for b in arm.data.bones
+                     if b.name.split(".")[0] in ("DEF-upper_arm", "DEF-forearm", "DEF-hand")}
+            w_arm = 0.0
+            for ob in meshes:
+                if ps.klass(ob.name) != "hair":
+                    continue
+                gi = {g.index for g in ob.vertex_groups if g.name in arm_g}
+                for v in ob.data.vertices:
+                    for g in v.groups:
+                        if g.group in gi:
+                            w_arm += g.weight
+            if w_arm < 0.5:
+                rows7, n_ex = apply_hair_arm_exempt(rows7, w_arm)
+                if n_ex:
+                    print("GATE  note hair-arm-collision 豁免 %d（长发件对臂骨权重和 %.2f<0.5）"
+                          % (n_ex, w_arm))
         g7, pen = pu.verdict(rows7, pen_hair_max, n_links=len(L["A"]), n_hair_pieces=n_hair)
+        pen["hair_exempt"] = n_ex
         w = pen.get("worst") or {}
         print("GATE G7 deform_penetration %s｜贴合点对 %d｜hair 变号 %d（拖 %d/卡 %d，限 %d）｜总变号 %d"
               "｜最深 %s%s" % (g7, len(L["A"]), pen["hair"], pen.get("hair_dragged", 0),
@@ -418,7 +702,9 @@ def main(argv=None) -> int:
                "g2": {"verdict": g2, "coverage": round(cov, 4), "worst": worst},
                "g3": {"verdict": g3,
                       "moves": {b: {"max_mm": (None if m is None else round(m, 2)),
-                                    "n_moved": c} for b, m, c in moves},
+                                    "n_moved": c, "as": a, "bone_type": k}
+                                for b, m, c, a, k in moves},
+                      "expected_empty": sorted(probe_empty),
                       "min_moved_verts": min_verts, "dead": dead},
                "g4": {"verdict": g4, "owner": round(owner, 4),
                       "top": [[k, round(v, 2)] for k, v in top]},
@@ -432,17 +718,43 @@ def main(argv=None) -> int:
                                        "bone_mm": round(r["bone_mm"], 1), "dom": r.get("dom")}
                                       for r in clip_info.get("big_suspect", [])],
                       "reason": clip_info.get("reason")},
+               "deform_model": dm,
+               "union": ("all" if union_all else bool(union)),
+               "union_class": union_class if union_all else None,
+               "bbone_multi": len(bb_multi),
                "g6": {"verdict": g6,
                       "worst": {c: (None if not worst6.get(c) else
                                     {"p999": round(worst6[c]["p999"], 3),
                                      "max": round(worst6[c]["ratio"], 3),
                                      "part": worst6[c]["part"]}) for c in ("skin", "hair", "cloth")},
-                      "cells": len(rows6)},
+                      "cells": len(rows6),
+                      "parts": [] if union else _by_part(rows6)},
+               "g6t": {"verdict": g6t,
+                       "classes": sorted(tclasses),
+                       "worst": (None if not worst_t else
+                                 {"p999": round(wt["p999"], 3),
+                                  "class": wt.get("class"),
+                                  "spike_rate": round(wt.get("spike_rate", 0.0), 5),
+                                  "part": wpart,
+                                  "bone": wbone,
+                                  "deg": wt["x"]}),
+                       "auto_section": sect_png,
+                       "auto_section_matrix": sect_mat,
+                       "auto_section_matrix_cells": mat_cells,
+                       "section_matrix_rows": mat_rows,
+                       "parts": [] if union else
+                                _by_part(rows_t, {n: (set(tb + arm_b) if n in arm_parts
+                                                      else set(tb)) for n in pb_all}, _bmap)},
                "g7": ({"verdict": g7, "hair_dragged": pen.get("hair_dragged"),
                        "hair_stuck": pen.get("hair_stuck"), "cells": pen.get("cells", {}),
                        "worst": pen.get("worst")} |
                       ({"hair": pen.get("hair"), "total": pen.get("total"),
                         "limit": pen.get("limit"), "reason": pen.get("reason")} if pen else {})),
+               "motion_smoke": {"ran": bool(rows6 or clip_info.get("clips")),
+                                "g6": g6, "g8": g8,
+                                "clip": len(clip_info.get("clips", [])),
+                                "cells": len(rows6),
+                      "parts": _by_part(rows6)},
                "verdict": "FAIL" if fail else "OK"}
         with open(o["json"], "w", encoding="utf-8") as f:
             json.dump(doc, f, ensure_ascii=False, indent=1)

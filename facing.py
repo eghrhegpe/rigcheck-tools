@@ -53,9 +53,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 # 骨名前缀：Rigify 生成的是 DEF-*，也有 ARP 的 ORG-*/ctrl 命名
 TOE_PATS = ("def-toe", "toe.l", "toe.r", "ball.l", "ball.r",
-            "toes_01", "toe_01")   # ARP 骨名是 toes_01.l/.r（2026-11-30 实测漏判）；
+            "toes_01", "toe_01", "lefttoebase", "righttoebase")   # 末两项：Mixamo 命名
+                                   # ARP 骨名是 toes_01.l/.r（2026-11-30 实测漏判）；
                                    # 不能用裸 "toe"：会吃到 toes_01 / toe_fk / toe_pole 一堆
-FOOT_PATS = ("def-foot", "foot.l", "foot.r")
+FOOT_PATS = ("def-foot", "foot.l", "foot.r", "leftfoot", "rightfoot")   # 末两项：Mixamo
 SHIN_PATS = ("def-shin", "shin.l", "shin.r", "lowerleg", "calf")
 
 AXIS_LABEL = {(1, 0): "+X", (-1, 0): "-X", (0, 1): "+Y", (0, -1): "-Y"}

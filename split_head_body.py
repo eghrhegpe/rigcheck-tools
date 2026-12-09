@@ -51,9 +51,12 @@ def build(name, keep_above):
     geom = list(bm.verts) + list(bm.edges) + list(bm.faces)
     bmesh.ops.bisect_plane(bm, geom=geom, plane_co=(0, 0, z_cut), plane_no=(0, 0, 1),
                            clear_outer=(not keep_above), clear_inner=keep_above)
+    # 只补切面开口；不要补眼窝/嘴等原开口，否则头件会被封成“恐怖面具”
     open_edges = [e for e in bm.edges if len(e.link_faces) == 1]
-    if open_edges:
-        bmesh.ops.holes_fill(bm, edges=open_edges, sides=0)
+    cut_edges = [e for e in open_edges
+                 if all(abs(v.co.z - z_cut) <= 1e-3 for v in e.verts)]
+    if cut_edges:
+        bmesh.ops.holes_fill(bm, edges=cut_edges, sides=0)
     bm.to_mesh(o.data); bm.free()
     o.name = name
     return o
@@ -68,6 +71,15 @@ def to_y_up(o):
 
 
 def export(o, path):
+    # 清掉导入的 split normals，按平滑重算；否则头件渲染成分面硬边
+    bpy.context.view_layer.objects.active = o
+    for x in bpy.context.scene.objects: x.select_set(False)
+    o.select_set(True)
+    try:
+        bpy.ops.object.shade_smooth()
+        bpy.ops.mesh.customdata_custom_splitnormals_clear()
+    except Exception:
+        pass
     to_y_up(o)
     bpy.ops.wm.obj_export(filepath=path, export_selected_objects=True,
                           export_materials=True, forward_axis='NEGATIVE_Z', up_axis='Y')

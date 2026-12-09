@@ -5,6 +5,7 @@ from concurrent.futures import Future, TimeoutError as FutureTimeout
 from collections import OrderedDict
 from datetime import date, datetime
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+import pathwarn
 from urllib.parse import urlparse, quote, unquote, parse_qs
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -473,6 +474,11 @@ def _warm_meta_cache():
 
 IMG_EXT = (".png", ".jpg", ".jpeg", ".webp")
 
+def _asset_thumb(asset_dir, asset_id, shots_dirs, reports=None):
+    """缩略图 URL——口径在 `pathwarn.resolve_thumb`（只认真存在的文件，多个候选要报歧义）。"""
+    return pathwarn.resolve_thumb(asset_dir, asset_id, shots_dirs, reports or REPORTS)["url"]
+
+
 def _art_for(asset_dir, aj):
     """基准立绘解析（设计意图优先于产出——用户权威口径：卡片该显示原始立绘/喂 Tripo 的三视图）："""
     refs = (aj.get("refs") or {}) if isinstance(aj, dict) else {}
@@ -786,6 +792,44 @@ def _asset_dir_names():
 
 
 _DIRS_CACHE = []
+def tools_index_data(root=None):
+    """解析 `docs/016` 的 `auto:tool-index` 生成块 → 工具清单 JSON（/api/tools 的取数）。
+
+    为什么要这条通道（docs/1110）：清单的真相在 016 生成块里，但人得翻 400 行表格。
+    控制台已有 viewer_serve，加一条只读接口即可——不新建 UI 技术栈。
+    只读、不落盘；块缺失返回 {"rows": [], "error": ...}。
+    """
+    import glob as _glob
+    import re as _re
+    root = root or ROOT
+    cands = sorted(_glob.glob(os.path.join(root, "docs", "016-*.md")))
+    if not cands:
+        return {"schema": "tools_index/1", "rows": [], "error": "docs/016 不存在"}
+    text = open(cands[0], encoding="utf-8", errors="ignore").read()
+    m = _re.search(r"<!--\s*auto:tool-index\s*-->(.*?)<!--\s*/auto\s*-->", text, _re.S)
+    if not m:
+        return {"schema": "tools_index/1", "rows": [], "error": "016 里没有 auto:tool-index 块"}
+    rows = []
+    for ln in m.group(1).splitlines():
+        r = _re.match(r"^\| `([^`]+\.py)` \| (\w+) \| (\S+) \| ([^|]+?) \| (.+?) \|$", ln.strip())
+        if not r:
+            continue
+        use_raw = r.group(4).strip()
+        use = use_raw.split("(")[0]
+        refs = 0
+        mm = _re.search(r"\((\d+)\)", use_raw)
+        if mm:
+            refs = int(mm.group(1))
+        rows.append({"file": r.group(1), "kind": r.group(2), "cap": r.group(3),
+                     "use": use, "refs": refs, "purpose": r.group(5)})
+    caps, uses = {}, {}
+    for x in rows:
+        caps[x["cap"]] = caps.get(x["cap"], 0) + 1
+        uses[x["use"]] = uses.get(x["use"], 0) + 1
+    return {"schema": "tools_index/1", "source": os.path.basename(cands[0]),
+            "rows": rows, "caps": caps, "uses": uses, "total": len(rows), "error": ""}
+
+
 _DIRS_ERR = ""   # 最近一次「资产目录表读不出」的原因（读成功即清空）；仅供 /api/status 诊断与测试
 
 
@@ -2000,7 +2044,7 @@ def _post_render_variant(h, req):
             os.remove(old)
         except OSError:
             pass
-    cmd = [BLENDER, "-b", "--factory-startup", "--python", os.path.join(HERE, "part_color.py"),
+    cmd = [BLENDER, "--python-exit-code", "2", "-b", "--factory-startup", "--python", os.path.join(HERE, "part_color.py"),
            "--", "--in", src, "--outdir", outdir, "--tag", stem + "_p", "--meta"]
     with _RENDER_LOCK:
         try:
@@ -2042,7 +2086,7 @@ def _post_compare_shots(h, req):
             os.remove(old)
         except OSError:
             pass
-    cmd = [BLENDER, "-b", "--factory-startup", "--python", os.path.join(HERE, "mesh_render.py"),
+    cmd = [BLENDER, "--python-exit-code", "2", "-b", "--factory-startup", "--python", os.path.join(HERE, "mesh_render.py"),
            "--", "--in", src, "--outdir", outdir, "--tag", stem + "_c",
            "--views", "front,back,left"]
     with _RENDER_LOCK:
@@ -2115,7 +2159,7 @@ def _post_defect(h, req):
     stem = re.sub(r"[^\w\-]", "_", os.path.splitext(os.path.basename(path))[0])
     if mode == "anim":
         out = defect_out_path(path, "animdefect", stem)
-        cmd = [BLENDER, "-b", "--python", os.path.join(HERE, "anim_defect_export.py"),
+        cmd = [BLENDER, "--python-exit-code", "2", "-b", "--python", os.path.join(HERE, "anim_defect_export.py"),
                "--", "--glb", path, "--out", out]
         for k in ("step", "top_frames", "top_edges"):
             if k in req:
@@ -2147,7 +2191,7 @@ def _post_defect(h, req):
         probe, probe_how = _probe_match(path, stem)
     sys.stderr.write("[serve] probe: %s（%s）\n" % (
         os.path.basename(probe) if probe else "无", probe_how))
-    cmd = [BLENDER, "-b", "--python", os.path.join(HERE, "defect_export.py"),
+    cmd = [BLENDER, "--python-exit-code", "2", "-b", "--python", os.path.join(HERE, "defect_export.py"),
            "--", "--glb", path, "--out", out]
     if probe:
         cmd += ["--probe", probe]
@@ -2373,6 +2417,22 @@ class Handler(SimpleHTTPRequestHandler):
             if job is None:
                 return self._json({"error": "作业不存在或已被清理"}, 404)
             return self._json(job)
+        if p == "/api/pathwarn":
+            try:
+                st = _load_json_checked(os.path.join(REPORTS, "status.json"))
+            except Exception as e:
+                return self._json({"count": 0, "warnings": [], "error": "status.json 不可用: %s" % e}, 500)
+            sd = [os.path.basename(x) for x in glob.glob(os.path.join(REPORTS, "shots_*"))]
+            return self._json(pathwarn.collect(st, REPORTS, _asset_bases(), sd))
+        if p == "/api/tools":
+            body = json.dumps(tools_index_data(), ensure_ascii=False).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if p == "/api/status":
             qs = urlparse(self.path).query
             force = "force=1" in qs
@@ -2430,6 +2490,8 @@ class Handler(SimpleHTTPRequestHandler):
                            "port": self.server.server_address[1], "three": THREE_REV}
             d["env"] = {"blender": BLENDER or None}
             d["dirs_error"] = _DIRS_ERR or None
+            _sd = d.get("shots_dirs") or []
+            _vp = pathwarn.visual_proof_index(REPORTS)      # 整表扫一次，别每件 glob（12 件 × 0.13s）
             for a in d.get("assets", []):
                 ap = _ledger_file(a.get("dir", ""))
                 try:
@@ -2437,6 +2499,10 @@ class Handler(SimpleHTTPRequestHandler):
                 except Exception:
                     aj = {}
                 a["art"], a["art_reg"] = _art_for(a.get("dir", ""), aj)
+                _tw = pathwarn.resolve_thumb(a.get("dir", ""), a.get("asset_id", ""), _sd, REPORTS, _vp)
+                a["thumb"] = _tw["url"]
+                a["thumb_warn"] = _tw["warn"]
+                a["path_warn"] = pathwarn.count_for_asset(a, _asset_bases(), _sd, REPORTS, _vp)
             return self._json(d)
         if p == "/api/refimgs":
             qs = parse_qs(urlparse(self.path).query)

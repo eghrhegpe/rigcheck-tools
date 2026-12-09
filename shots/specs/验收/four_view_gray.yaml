@@ -1,0 +1,12 @@
+# 验收四视图（灰模）：脚本时代 shot_turnaround --fast 的四向等价物（含 left/right 镜像对）
+name: four_view_gray
+asset: 千恋万花-丛雨
+source: rigcheck-dist/千恋万花-丛雨/制服/绑定工作区（tripo-p2.0）/congyu_school_v4.glb
+views: [front, left, right, back]
+shading: gray
+front_axis: "+Y"
+framing: body
+mult: 1.15
+size: 512
+output: reports/shots_spec/千恋万花-丛雨/four_view_gray
+gates: [crop]

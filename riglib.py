@@ -103,6 +103,20 @@ def sample_world(objs, dg, want_edges=True):
     return out
 
 
+def pose_snapshot(arm):
+    """当前 pose 下每根骨的 4x4 世界矩阵快照（name -> Matrix）。
+
+    此前 bind_contract._mats / bind_audit._pose / probe 类脚本各写一份；
+    判据类工具需要「同一时刻的整骨架快照」来算受影响骨链。
+    """
+    return {b.name: b.matrix.copy() for b in arm.pose.bones}
+
+
+def mat_diff(a, b):
+    """两个 4x4 的最大绝对元素差。矩阵''变了没有''的统一口径。"""
+    return max(abs(a[i][j] - b[i][j]) for i in range(4) for j in range(4))
+
+
 def clear_pose(arm, keep_mode=False):
     """清姿态回 rest。keep_mode=True 时不改 rotation_mode。
 
@@ -611,3 +625,37 @@ def visible_meshes(arm):
     于是「检查左小腿」时裙子/发丝/对侧腿全在圈里，读数与「腿到底缺不缺」无关。
     """
     return [m for m in mesh_children(arm) if not is_hidden(m)]
+
+
+def lateral_axis(co) -> str:
+    """水平面里哪条轴是「左右」：取包围盒更宽的那条（x 或 y）。
+
+    为什么要这个：Tripo 出的 glb 朝向不定，有的件手臂沿 +y（y 比 x 宽 3 倍以上）。
+    拆件/放关节全按 x 当左右，朝向错了会把两只袖子当成「前襟」并进躯干。
+    """
+    ex = float(np.ptp(np.asarray(co)[:, 0]))
+    ey = float(np.ptp(np.asarray(co)[:, 1]))
+    return "x" if ex >= ey else "y"
+
+
+def to_canonical(ob, *, quiet=True):
+    """把「手臂沿 y」的网格绕 z 转 90° 到「手臂沿 x」，返回转的角度（已对则 0）。
+
+    只转**未绑**件：已绑网格转对象会连骨架一起错位，那是 `bindgate` 该拦的事。
+    """
+    import bpy
+    from mathutils import Matrix
+
+    co = xform(ob.matrix_world, rest_coords(ob))
+    if lateral_axis(co) == "x":
+        return 0.0
+    rot = Matrix.Rotation(1.5707963267948966, 4, "Z")
+    ob.matrix_world = rot @ ob.matrix_world
+    bpy.context.view_layer.objects.active = ob
+    for o in bpy.context.selected_objects:
+        o.select_set(False)
+    ob.select_set(True)
+    bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+    if not quiet:
+        print(f"CANON {ob.name} y→x（绕 z +90°）")
+    return 90.0

@@ -36,7 +36,6 @@ if str(HERE) not in sys.path:
 
 import docs_lint      # noqa: E402
 from rigcheck_util import ensure_utf8_stdio      # noqa: E402
-from rigcheck_util import reports_root, effective_tool_root  # noqa: E402  （docs/753 读数在工具仓）
 ensure_utf8_stdio()
 
 
@@ -60,11 +59,13 @@ def scan_all(root: Path) -> list[dict]:
     for md in _targets(root):
         text = md.read_text(encoding="utf-8", errors="ignore")
         doc_rel = md.relative_to(root).as_posix()
-        for rel, declared, line_no in _walk_pointers(root, text):
+        for rel, status, line_no in docs_lint.walk_evidence(root, text):
+            if status == "alive":
+                continue          # 在盘的料不是债
             rows.append({
                 "doc": doc_rel,
                 "pointer": rel,
-                "self_declared": declared,
+                "self_declared": status == "declared",
                 "line_no": line_no,
             })
     return rows
@@ -81,62 +82,18 @@ def scan_unsettled(root: Path) -> list[dict]:
     for md in _targets(root):
         text = md.read_text(encoding="utf-8", errors="ignore")
         doc_rel = md.relative_to(root).as_posix()
-        for rel in docs_lint.dead_evidence(root, doc_rel, text):
+        for rel, status, line_no in docs_lint.walk_evidence(root, text):
+            if status != "dead":
+                continue
+            if (doc_rel, rel) in docs_lint.DEAD_EVIDENCE_BASELINE:
+                continue
             rows.append({
                 "doc": doc_rel,
                 "pointer": rel,
                 "self_declared": False,
-                "line_no": _find_line(text, rel),
+                "line_no": line_no,
             })
     return rows
-
-
-def _walk_pointers(root: Path, text: str):
-    """产出 (指针, 是否已自陈, 行号) —— 含 `reports/` 指针与兄弟裸名两种形态。"""
-    seen = set()
-    for rx in (docs_lint.RE_EVIDENCE_PTR, docs_lint.RE_EVIDENCE_CTX):
-        for m in rx.finditer(text):
-            rel = m.group(1).rstrip(".,;:)")
-            if rel in docs_lint.EVIDENCE_EXAMPLE or rel in docs_lint.EVIDENCE_BY_NAME:
-                continue
-            ls = text.rfind("\n", 0, m.start()) + 1
-            le = text.find("\n", m.start())
-            line = text[ls:le if le > 0 else len(text)]
-            if docs_lint.RE_EVIDENCE_ARG.search(line):
-                continue
-            if (reports_root(effective_tool_root(root)) / rel).exists():
-                continue
-            if rel in seen:
-                continue
-            seen.add(rel)
-            yield rel, docs_lint._self_declared(text, m.start(), rel), \
-                text[:m.start()].count("\n") + 1
-    # 兄弟裸名（同行清单里没重复写目录的裸文件名）
-    for i, line in enumerate(text.splitlines(), 1):
-        ptrs = [m.group(1).rstrip(".,;:)")
-                for rx in (docs_lint.RE_EVIDENCE_PTR, docs_lint.RE_EVIDENCE_CTX)
-                for m in rx.finditer(line)]
-        if not ptrs:
-            continue
-        for m in docs_lint.RE_BARE_SIBLING.finditer(line):
-            name = m.group(1)
-            if name in docs_lint.EVIDENCE_EXAMPLE or name in docs_lint.EVIDENCE_BY_NAME:
-                continue
-            if name in ptrs or name in seen:
-                continue
-            if docs_lint._resolve_sibling(root, name, ptrs):
-                continue
-            seen.add(name)
-            yield name, docs_lint._self_declared_line(line, name), i
-
-
-def _find_line(text: str, rel: str) -> int:
-    """这个指针在文中的行号（1 起；找不到返 0）。"""
-    base = rel.rstrip("/").split("/")[-1]
-    for i, line in enumerate(text.splitlines(), 1):
-        if base in line or rel in line:
-            return i
-    return 0
 
 
 def main(argv=None) -> int:

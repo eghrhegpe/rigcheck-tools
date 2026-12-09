@@ -1,0 +1,12 @@
+{
+ "asset": "unicorn",
+ "chains": ["head", "upper_arm_fk.L", "forearm_fk.L", "thigh_fk.L", "spine_fk.002"],
+ "allow_bones": ["hair_01", "hair_02"],
+ "semantic": {
+  "Body_hair": [{"region": "not_cuff", "allow": ["DEF-spine.006", "hair_01", "hair_02", "DEF-spine.005"]}],
+  "HeadShell": [{"region": "all", "allow": ["DEF-spine.006"]}]
+ },
+ "regions": {"cuff": {"z": [0.53, 0.66], "abs_x": 0.07, "mode": "face_set"}},
+ "thresholds": {"tol_mm": null, "rel_tol": 0.00118, "min_tol_mm": 0.5,
+                "bad_ratio": 0.05, "no_bind_move_mm": 1.0}
+}

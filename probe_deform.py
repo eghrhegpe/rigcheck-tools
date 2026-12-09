@@ -29,7 +29,7 @@ from mathutils import Euler, Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from riglib import clear_pose, edge_lengths, mesh_children, neutralize_double_deform, sample_world  # noqa: E402  （mesh_children 曾四处逐字重复，收敛 riglib）
 from rigcheck_util import (argv_after_ddash, deform_verdict, gate_mm as _gate_mm,  # noqa: E402  （R9-F6：闸门口径唯一实现）
-                        STRAIN_FLOOR_MM, repo_rel, strain_stats, weighted_quantile)
+                        STRAIN_FLOOR_MM, repo_rel, sha256_of, strain_stats, weighted_quantile)
 
 CORE = ("upperarm", "forearm", "hand", "thigh", "shin", "foot", "toe",
         "spine", "chest", "neck", "head", "hips")
@@ -544,6 +544,7 @@ def main():
     report = {
         "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
         "blend": repo_rel(bpy.data.filepath),
+        "src_sha": sha256_of(bpy.data.filepath, short=16),   # 被测件归属（docs/1108 §八）
         "blender": bpy.app.version_string,
         # 判据版本（R39-F1）：随读数走，冻结进 asset.json 的 checks.deform_probe.tool_rev。
         "tool_rev": PROBE_DEFORM_REV,

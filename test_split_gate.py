@@ -33,7 +33,9 @@ def test_pass_normal():
 def test_fail_monolith():
     r = g.judge([mk("Body", 5000, 9000, mats=("m",))], 1)
     codes = {c["code"] for c in r["codes"]}
-    assert r["verdict"] == "SPLIT_FAIL"
+    # T2（docs/1003）：整模/拆不开 → 生成端重出，不是硬拆
+    assert r["verdict"] == "SPLIT_FAIL_REGEN", r
+    assert "拆不开" in (r.get("regen") or [""])[0], r
     # G3 已换尺子（rev2）：材质数不再判，出现在 G3m 记账里
     assert {"G1", "G2", "G6", "G4", "G3m"} <= codes, codes
     assert "G3" not in codes or {c["code"]: c["level"] for c in r["codes"]}["G3"] != "ERROR"
@@ -64,10 +66,33 @@ def test_uv_absent_skips_instead_of_passing():
         assert lv["G3"][0] == "INFO" and "SKIP" in lv["G3"][1] or "未测" in lv["G3"][1], lv
 
 
-def test_fail_no_eyes():
+def test_painted_eyes_is_warn_not_fail():
+    """画眼（一件眼件都没有）不再拦交付形态：G4 降 WARN，判词仍是 PASS（docs/1099 rev3）。"""
     ps = [mk(f"part_{i}", mats=(f"m{i % 3}",)) for i in range(10)]
     r = g.judge(ps, 3)
-    assert "G4" in {c["code"] for c in r["codes"]}
+    lv = {c["code"]: c["level"] for c in r["codes"]}
+    assert lv.get("G4") == "WARN", r["codes"]
+    assert r["verdict"] == "SPLIT_PASS", r
+    assert r["stats"]["eye_mode"] == "painted"
+
+
+def test_fake_eye_cards_rejected():
+    """名字骗不过：4 顶点、无 UV、无材质/权重的空平面叫 eye_L/eye_R 仍然 FAIL。"""
+    ps = [mk(f"part_{i}", mats=(f"m{i % 3}",)) for i in range(10)]
+    ps += [mk("eye_L", 4, 1, uv=False, mats=()), mk("eye_R", 4, 1, uv=False, mats=())]
+    r = g.judge(ps, 3)
+    codes = {c["code"]: c["level"] for c in r["codes"]}
+    assert codes.get("G4") == "ERROR", r["codes"]
+    assert r["verdict"] == "SPLIT_FAIL"
+    assert r["stats"]["eye_mode"] == "invalid"
+
+
+def test_one_side_eyes_fail():
+    ps = [mk(f"part_{i}", mats=(f"m{i % 3}",)) for i in range(10)]
+    ps += [mk("iris_L", 20, 10, mats=("eye",))]
+    r = g.judge(ps, 3)
+    assert {c["code"]: c["level"] for c in r["codes"]}.get("G4") == "ERROR"
+    assert r["stats"]["eye_mode"] == "one_side"
 
 
 def test_aux_parts_not_counted():
@@ -106,7 +131,7 @@ def test_big_head_part_blocked():
 # ── 12-06 归因：G1 成立 ⇒ 下游降到 INFO + cause，红项数 = 独立失因数 ──────────
 def test_monolith_reports_one_independent_red():
     r = g.judge([mk("Body", 5000, 9000, mats=("m",))], 1)
-    assert r["verdict"] == "SPLIT_FAIL"
+    assert r["verdict"] == "SPLIT_FAIL_REGEN"
     assert r["stats"]["errors"] == 1, r["stats"]        # 13/13 件实测：5 条红其实 1 个失因
     assert r["stats"]["implied"] == 3                   # rev2：G3 不再由材质产生连带项
     red = [c["code"] for c in r["codes"] if c["level"] == "ERROR"]
@@ -167,3 +192,33 @@ if __name__ == "__main__":
         print(f"PASS {fn.__name__}")
     print(f"{len(fns) - bad}/{len(fns)} 通过")
     sys.exit(1 if bad else 0)
+
+# ── T2 退回重生成出口（docs/1003）：破洞 / 粘连 / 缺面 ─────────────────────
+def test_regen_holes():
+    r = g.judge(parts(), 3, topo={"holes": 1200, "edges": 40000, "faces": 20000,
+                                  "nonmanifold": 0, "degenerate": 0, "watertight": True})
+    assert r["verdict"] == "SPLIT_FAIL_REGEN", r
+    assert "破洞" in r["regen"], r
+    assert "G9" in {c["code"] for c in r["codes"]}
+
+
+def test_regen_nonmanifold():
+    r = g.judge(parts(), 3, topo={"holes": 0, "edges": 4000, "faces": 2000,
+                                  "nonmanifold": 300, "degenerate": 0})
+    assert r["verdict"] == "SPLIT_FAIL_REGEN", r
+    assert "粘连" in r["regen"], r
+    assert "G10" in {c["code"] for c in r["codes"]}
+
+
+def test_regen_degenerate():
+    r = g.judge(parts(), 3, topo={"holes": 0, "edges": 4000, "faces": 2000,
+                                  "nonmanifold": 0, "degenerate": 100})
+    assert r["verdict"] == "SPLIT_FAIL_REGEN", r
+    assert "缺面" in r["regen"], r
+    assert "G11" in {c["code"] for c in r["codes"]}
+
+
+def test_normal_topo_stays_pass():
+    r = g.judge(parts(), 3, topo={"holes": 0, "edges": 4000, "faces": 2000,
+                                  "nonmanifold": 0, "degenerate": 0})
+    assert r["verdict"] == "SPLIT_PASS", r
