@@ -49,6 +49,10 @@ def panel(path, p, gate, img_w=300, img_h=400, card_w=270):
         gy = max(0, min(img_h - 1, int(round((1.0 - g) * img_h))))
         for xx in range(6, img_w - 6, 12):
             d0.line([xx, gy, xx + 6, gy], fill=(190, 190, 190), width=1)
+    bl = ov.get("blame")
+    if bl:  # 责任骨：红线加粗，一眼看到是谁在拉
+        d0.line([bl[0] * img_w, (1 - bl[1]) * img_h, bl[2] * img_w, (1 - bl[3]) * img_h],
+                fill=(200, 60, 60), width=3)
     for ln in ov.get("lines") or []:  # 该部位骨段折线
         d0.line([ln[0] * img_w, (1 - ln[1]) * img_h, ln[2] * img_w, (1 - ln[3]) * img_h],
                 fill=(120, 120, 190), width=2)
@@ -75,9 +79,12 @@ def panel(path, p, gate, img_w=300, img_h=400, card_w=270):
         ("最坏件", r["worst"]),
         ("测量件", f"{r['cluster_n']}"),
     ]
+    if r.get("blame") and r["blame"] != "-":
+        lines.append(("责任骨", f"{r['blame'].replace('DEF-', '')}  Δ{r['blame_dw']:.2f}"))
     for k, v in lines:
+        hot = (k == "责任骨")
         d.text((x, y), k, font=f, fill=(135, 135, 135))
-        d.text((x + 58, y), str(v), font=f, fill=(25, 25, 25))
+        d.text((x + 58, y), str(v), font=f, fill=(180, 45, 45) if hot else (25, 25, 25))
         y += 19
     y += 8
     label, chip = r["verdict"], col

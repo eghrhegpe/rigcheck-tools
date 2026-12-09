@@ -108,18 +108,37 @@ def cluster_meshes(arm, bones, meshes, thr=0.15, min_frac=0.03):
     return out
 
 
-def eval_delta(ob, rest, dg, gate):
+def read_w(ob):
+    """每个顶点的 DEF 权重字典（按顶点序），用于给超线边定「责任骨」。"""
+    gi = {g.index: g.name for g in ob.vertex_groups}
+    return [{gi[x.group]: x.weight for x in v.groups if x.weight >= 1e-3 and x.group in gi}
+            for v in ob.data.vertices]
+
+
+def eval_delta(ob, rest, dg, gate, W=None):
     ev = ob.evaluated_get(dg)
     me = ev.to_mesh()
     vs = me.vertices
     sc = ob.matrix_world.to_scale()
     k = (abs(sc.x) + abs(sc.y) + abs(sc.z)) / 3.0
-    ds = [abs((vs[a].co - vs[b].co).length - r) * 1000.0 * k for a, b, r in rest]
+    ds = []
+    blame, best = {}, None
+    for a, b, r in rest:
+        d = abs((vs[a].co - vs[b].co).length - r) * 1000.0 * k
+        ds.append(d)
+        if d > gate and W is not None:
+            wa, wb = W[a], W[b]
+            # 责任骨 = 这条边两端权重差最大的那根：位移差就是它造成的
+            key = max(set(wa) | set(wb), key=lambda x: abs(wa.get(x, 0.0) - wb.get(x, 0.0)))
+            dw = abs(wa.get(key, 0.0) - wb.get(key, 0.0))
+            blame[key] = blame.get(key, 0) + 1
+            if best is None or dw > best[0]:
+                best = (dw, key, wa.get(key, 0.0), wb.get(key, 0.0), d)
     ev.to_mesh_clear()
     if not ds:
-        return 0.0, 0.0, 0, 0
+        return 0.0, 0.0, 0, 0, {}, None
     ds.sort()
-    return ds[-1], ds[min(len(ds) - 1, int(len(ds) * 0.99))], sum(1 for d in ds if d > gate), len(ds)
+    return ds[-1], ds[min(len(ds) - 1, int(len(ds) * 0.99))], sum(1 for d in ds if d > gate), len(ds), blame, best
 
 
 def bbox_of(objs, dg):
@@ -149,6 +168,7 @@ def main():
     arm = find_arm()
     meshes = meshes_of()
     rest = {ob.name: rest_edges(ob) for ob in meshes}
+    wgt = {ob.name: read_w(ob) for ob in meshes}
     h = max((ob.matrix_world @ v.co).z for ob in meshes for v in ob.data.vertices)
     gate = gate_of_height(h) if h > 0.5 else GATE_FALLBACK
     print(f"arm={arm.name} height≈{h:.4f} gate={gate:.2f}mm")
@@ -188,8 +208,13 @@ def main():
                         dirn = "左" if delta.x < 0 else "右"
                     mx_all, p99_all, over_all, worst = 0.0, 0.0, 0, "-"
                     per = {}
+                    blame_all, best_all = {}, None
                     for ob in cluster:
-                        mx, p99, ov, _ = eval_delta(ob, rest[ob.name], dg, gate)
+                        mx, p99, ov, _, blame, best = eval_delta(ob, rest[ob.name], dg, gate, wgt[ob.name])
+                        for k2, v2 in blame.items():
+                            blame_all[k2] = blame_all.get(k2, 0) + v2
+                        if best is not None and (best_all is None or best[0] > best_all[0]):
+                            best_all = best
                         per[ob.name[-4:]] = {"max": round(mx, 2), "p99": round(p99, 2), "over": ov}
                         if mx > mx_all:
                             mx_all, worst = mx, ob.name[-4:]
@@ -200,10 +225,14 @@ def main():
                            "dir": dirn, "bone": bone, "side": side or "-", "deg": deg * sign,
                            "axis": axis, "max_mm": round(mx_all, 2), "p99_mm": round(p99_all, 2),
                            "over": over_all, "worst": worst, "verdict": verdict,
-                           "cluster_n": len(cluster), "per_piece": per}
+                           "cluster_n": len(cluster), "per_piece": per,
+                           "blame": (max(blame_all, key=blame_all.get) if blame_all else "-"),
+                           "blame_n": (max(blame_all.values()) if blame_all else 0),
+                           "blame_pair": ([round(best_all[2], 2), round(best_all[3], 2)] if best_all else []),
+                           "blame_dw": (round(best_all[0], 2) if best_all else 0)}
                     part_rows.append(rec)
                     rows.append(rec)
-                    print(f"{pi:02d} {pid:9s} {bone:18s} {dirn}{deg:<4} max={mx_all:6.2f} p99={p99_all:5.2f} over={over_all:<4} {verdict} ({worst})")
+                    print(f"{pi:02d} {pid:9s} {bone:18s} {dirn}{deg:<4} max={mx_all:6.2f} p99={p99_all:5.2f} over={over_all:<4} {verdict} ({worst})  blame={rec['blame']} Δ{rec['blame_dw']}")
         # 取景集合：该部位有权件 + 父骨有权件（按 hide 规则过滤），rest 包围盒 → 同一部位共用一框
         showset = set(cluster)
         p0 = arm.data.bones.get(bones[0])
@@ -328,6 +357,12 @@ def main():
                     nt = world_to_camera_view(sc, cam, tw)
                     ovs[tag]["lines"].append([round(nh[0], 4), round(nh[1], 4),
                                                round(nt[0], 4), round(nt[1], 4)])
+                bb = rec.get("blame", "-")
+                if bb and bb != "-" and bb in arm.pose.bones:
+                    pbb2 = arm.pose.bones[bb]
+                    nh2 = world_to_camera_view(sc, cam, arm.matrix_world @ pbb2.head)
+                    nt2 = world_to_camera_view(sc, cam, arm.matrix_world @ pbb2.tail)
+                    ovs[tag]["blame"] = [round(nh2[0], 4), round(nh2[1], 4), round(nt2[0], 4), round(nt2[1], 4)]
                 # 地面：z=0 上沿相机右轴取两点投影，正交且无 roll 时得到一条水平线
                 right = cam.matrix_world.to_3x3() @ Vector((1, 0, 0))
                 ctr = cam.matrix_world.translation
