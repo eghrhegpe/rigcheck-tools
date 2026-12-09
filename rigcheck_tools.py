@@ -50,6 +50,17 @@ TOOLS = {
         "file": "eyediag_draw.py", "runner": "py", "digest": ("→ 诊断图",), "entry": None,
         "purpose": "eyediag 读数画成带描边/色标/数值的诊断图（PIL，跑在系统 python）",
     },
+    # ── 对照出图（人工复核用，不参与交付判词）───────────────────────────────
+    "shots_compare": {
+        "file": "shots_compare.py", "runner": "blender_file",
+        "digest": ("红线", "PREVIEW", "METRICS"), "entry": None,
+        "purpose": "同机位静息/现状/预期三态对照图：逐边拉伸差染红橙（gate 9mm，>2x 记尖峰），预期态用带状加环线代理",
+    },
+    "shots_compare_sheet": {
+        "file": "shots_compare_sheet.py", "runner": "py",
+        "digest": ("SHEET",), "entry": None,
+        "purpose": "把 shots_compare 的三态图拼成带判词的对照表（PIL；判词读 metrics.json，不重算）",
+    },
     # ── 出库闸门 / 探针（deliver / gate / audit / where 驱动）─────────────────
     "glb_gate": {
         "file": "glb_gate.py", "runner": "py", "digest": None, "entry": "gate",
@@ -524,6 +535,11 @@ TOOLS["weight_group_audit"] = {"file": "weight_group_audit.py", "runner": "blend
                                "digest": ("WEIGHT_AUDIT|", "DROP_ORPHANS|"),
                                "entry": None,
                                "purpose": "顶点组↔骨对账 + 孤儿组清理 + 形变骨口径影响数/权重和复检（XF_Tools merge 后清场，2026-12-09）"}
+
+TOOLS["script_inventory"] = {"file": "script_inventory.py", "runner": "py",
+                             "digest": ("INVENTORY|", "JSON|"),
+                             "entry": None,
+                             "purpose": "脚本治理三源对账：盘/registry/docs016 差集与状态分类，只读出 JSON/Markdown（2026-12-09）"}
 
 TOOLS["stretch_view"] = {"file": "stretch_view.py", "runner": "blender_file",
                           "digest": ("FOCUS", "Saved"),
