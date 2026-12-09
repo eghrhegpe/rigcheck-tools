@@ -4545,6 +4545,58 @@ def cmd_splitgate(a) -> int:
     return 2
 
 
+def cmd_section(a) -> int:
+    """横切面对比（ADR §二十.15）：两版各切一刀，拼成一张带标签的对照图。
+
+    为什么是「切」而不是「拍全身」：撕裂发生在**一圈接缝**上，全身照里那圈要么被别的件挡住、
+    要么只有几个像素；把它沿水平面切开从上往下拍，坏的地方直接飞出一圈尖刺，一眼就能看出量级。
+    """
+    from pathlib import Path as _P
+    out = _P(a.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.parent / ".sect_tmp"
+    tmp.mkdir(parents=True, exist_ok=True)
+    p1, p2 = tmp / "a.png", tmp / "b.png"
+    base = ["--part", a.part, "--z", str(a.z), "--scale", str(a.scale), "--px", str(a.px)]
+    if a.bone:
+        base += ["--bone", a.bone, "--deg", str(a.deg)]
+    for blend, png, extra in ((a.a, p1, []), (a.b, p2, (["--collapse"] if a.collapse_b else []))):
+        r = in_blender(str(blend), _script("section_compare"), base + ["--out", str(png)] + extra,
+                       verbose=a.verbose)
+        if r.returncode != 0 or not png.exists():
+            print("section 失败：%s（rc=%s）" % (blend, r.returncode), file=sys.stderr)
+            return 2
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+    except Exception:                                        # 没装 PIL 就只留两张原图
+        print("section 无 PIL，输出：%s %s" % (p1, p2))
+        return 0
+    A, B = Image.open(str(p1)).convert("RGB"), Image.open(str(p2)).convert("RGB")
+    w, h = A.size
+    canvas = Image.new("RGB", (w * 2 + 12, h + 34), (255, 255, 255))
+    canvas.paste(A, (0, 34))
+    canvas.paste(B, (w + 12, 34))
+    d = ImageDraw.Draw(canvas)
+    font = None
+    # 标签是中文时 DejaVu 会画成方框；优先 CJK 字体（Noto CJK 是 ttc，PIL 支持 index=0）
+    for fp in ("/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc",
+               "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+               "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"):
+        if _P(fp).exists():
+            from PIL import ImageFont as _IF
+            font = _IF.truetype(fp, 16)
+            break
+    if font is None:
+        from PIL import ImageFont as _IF
+        font = _IF.load_default()
+    d.text((8, 8), a.label_a, fill=(150, 0, 0), font=font)
+    d.text((w + 20, 8), a.label_b, fill=(0, 110, 40), font=font)
+    canvas.save(str(out))
+    print("SECTION -> %s（刀面 z=%.3f，件 %s，骨 %s %+.0f°）"
+          % (out, a.z, a.part, a.bone or "-", a.deg))
+    return 0
+
+
 def cmd_bindgate(a) -> int:
     """绑定闸门（docs/1003 §十六之十七之四）：判「变形到底存不存在」，不是「变形好不好看」。
 
@@ -5072,6 +5124,22 @@ def main(argv=None) -> int:
                     choices=["bbone", "lbs"], help="除错口径；lbs 会把 B-Bone 多段骨折成单段再测")
     pg.add_argument("--register", default=None, help="把 verdict/motion_smoke 落进 asset.json 的 checks.bindgate（U3 准入证据）")
     pg.set_defaults(func=cmd_bindgate)
+
+    se = sub.add_parser("section", help="横切面对比：同一刀切两版权重/骨架，出一张左右对照图（ADR §二十.15）",
+                        parents=[common])
+    se.add_argument("--a", required=True, help="A 版 blend（通常是作者骨架原样）")
+    se.add_argument("--b", required=True, help="B 版 blend（通常是折段/平滑后）")
+    se.add_argument("--part", default="cloth_top")
+    se.add_argument("--z", type=float, required=True, help="水平切割面高度（世界坐标 z）")
+    se.add_argument("--bone", default="", help="摆哪根骨；空=rest")
+    se.add_argument("--deg", type=float, default=0.0)
+    se.add_argument("--out", required=True, help="输出合成图路径（png）")
+    se.add_argument("--label-a", default="A")
+    se.add_argument("--label-b", default="B")
+    se.add_argument("--collapse-b", action="store_true", help="B 版先把多段 B-Bone 折成单段")
+    se.add_argument("--scale", type=float, default=0.34, help="正交相机宽度（米）")
+    se.add_argument("--px", type=int, default=620)
+    se.set_defaults(func=cmd_section)
 
     pv = sub.add_parser("views", help="视觉联审：姿态矩阵×视角×热力 → 一格一标题的对照表（docs/1003）",
                         parents=[common])

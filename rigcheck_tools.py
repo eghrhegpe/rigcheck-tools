@@ -488,6 +488,11 @@ TOOLS["repose"] = {"file": "repose.py", "runner": "blender_script",
                    "purpose": "姿态重生：A 类只拉直骨架（网格/权重哈希断言不变）+ B 类拿无动作 OBJ 重绑"}
 
 
+TOOLS["section_compare"] = {"file": "section_compare.py", "runner": "blender_file",
+                            "digest": ("SECTION ", "section 找不到"),
+                            "entry": "section",
+                            "purpose": "横切面对比：沿水平面切开布料、从上往下拍切口，撕裂处会飞出一圈尖刺（ADR §二十.15）"}
+
 TOOLS["bind_gate"] = {"file": "bind_gate.py", "runner": "blender_file",
                       "digest": ("G1 ", "G2 ", "G3 ", "G4 ", "GATE"), "entry": "bindgate",
                       "purpose": "绑定存在性闸门：G1 最大件占比/G2 heat 覆盖/G3 死骨/G4 单骨占比（抓假绿）"}
