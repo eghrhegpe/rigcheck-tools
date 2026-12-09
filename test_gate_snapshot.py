@@ -45,17 +45,54 @@ def test_collect_keys_are_registered():
 
 
 def test_roundtrip_and_history():
-    with tempfile.TemporaryDirectory() as t:
-        out = str(Path(t) / "snap.json")
-        assert gs.main(["--json", out, "--dry-run"]) == 0
-        assert not (Path(t) / "snap.json").exists(), "--dry-run 居然写了盘"
-        assert gs.main(["--json", out]) == 0
-        first = json.loads(Path(out).read_text(encoding="utf-8"))
-        assert first["latest"]["metrics"], "第一次应落一条 latest"
-        assert gs.main(["--json", out]) == 0
-        second = json.loads(Path(out).read_text(encoding="utf-8"))
-        assert second["latest"]["metrics"] == first["latest"]["metrics"], "同一棵树两次读数不一致"
-        assert second["history"], "第二次应把上一条进 history"
+    """写盘—再读的结构守恒（数值不钉死：活仓上别的线随时在变，钉数值就是造 flaky）。
+
+    2026-12-09 首跑实测红过一次「同一棵树两次读数不一致」——不是写入坏了，是采集
+    期间别的会话提交了。数值全等这条判据在活仓上本来就不可测，改由 `_fence` 自证；
+    这里钉的是「文件写对了、历史留着、键集合稳定」。
+    """
+    orig = gs._fence
+    gs._fence = lambda: ("H", 0, "R", 0)       # 冻结栅栏：测写入，不测活跃仓库
+    try:
+        with tempfile.TemporaryDirectory() as t:
+            out = str(Path(t) / "snap.json")
+            assert gs.main(["--json", out, "--dry-run"]) == 0
+            assert not (Path(t) / "snap.json").exists(), "--dry-run 居然写了盘"
+            assert gs.main(["--json", out]) == 0
+            first = json.loads(Path(out).read_text(encoding="utf-8"))
+            assert first["latest"]["metrics"], "第一次应落一条 latest"
+            assert first["latest"]["ts"], "latest 必须带 ts"
+            assert gs.main(["--json", out]) == 0
+            second = json.loads(Path(out).read_text(encoding="utf-8"))
+            assert set(second["latest"]["metrics"]) == set(first["latest"]["metrics"]), "两次采集键集合漂移"
+            assert second["history"], "第二次应把上一条进 history"
+            assert second["history"][-1]["ts"] == first["latest"]["ts"], "历史应保留上一条 ts"
+    finally:
+        gs._fence = orig
+
+
+def test_fence_verdict_is_pure():
+    """栅栏判定是纯函数：同值静止、异值给出逐字段差异（D10）。"""
+    assert gs._fence_verdict(("A", 0, "B", 0), ("A", 0, "B", 0)) == (True, "")
+    ok, why = gs._fence_verdict(("A", 0, "B", 0), ("A", 3, "B", 0))
+    assert not ok and "main_dirty: 0 → 3" in why, why
+    ok, why = gs._fence_verdict(("A", 0, "B", 0), ("C", 0, "B", 0))
+    assert not ok and "main_head: A → C" in why, why
+
+
+def test_stale_fence_refuses_write():
+    """采集跨树 ⇒ rc=2 且一个字节都不写（宁可没有快照，也不要拼接读数）。"""
+    calls = iter([("A", 0, "B", 0), ("A", 1, "B", 0)] * 3)
+    orig = gs._fence
+    gs._fence = lambda: next(calls)
+    try:
+        with tempfile.TemporaryDirectory() as t:
+            out = str(Path(t) / "snap.json")
+            rc = gs.main(["--json", out])
+            assert rc == 2, f"跨树采集应 rc=2，实际 {rc}"
+            assert not (Path(t) / "snap.json").exists(), "跨树了还把快照写进了盘"
+    finally:
+        gs._fence = orig
 
 
 def _run() -> int:
@@ -64,7 +101,8 @@ def _run() -> int:
     bad = 0
     for fn in (test_diff_marks_change_with_domain, test_diff_identical_is_empty,
                test_diff_first_run_is_empty, test_collect_keys_are_registered,
-               test_roundtrip_and_history):
+               test_roundtrip_and_history, test_fence_verdict_is_pure,
+               test_stale_fence_refuses_write):
         try:
             fn()
             print(f"✓ {fn.__name__}")

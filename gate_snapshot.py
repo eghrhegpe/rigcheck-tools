@@ -57,6 +57,8 @@ DOMAIN = {
     "status.unjudgeable": "资产台账（rigcheck-dist / 交付件）",
     "status.generated": "资产台账（rigcheck-dist / 交付件）",
     "index.expired": "docs/016 + INDEX（生成块）",
+    "worktree.stable": "工作树（采集期间是否被并行提交/改动穿过）",
+    "worktree.fence": "工作树（采集前后 HEAD/脏件签名的变化）",
 }
 
 
@@ -105,9 +107,35 @@ def _table_expired() -> int | None:
     return _int(r"table-check：(\d+) 个", cp.stdout or "")
 
 
-def collect(run_table: bool = True) -> dict:
-    """把各闸门读数汇成一条快照（纯读；唯一写入是 subprocess 的 stdout 缓冲）。"""
+def _fence() -> tuple:
+    """采集的「树静止」栅栏：两仓 HEAD + 脏件数。
+
+    2026-12-09 实测（D10）：`test_roundtrip_and_history` 首跑红「同一棵树两次读数不一致」，
+    根因是 collect 跑一次约 1~3s，期间别的会话正在开分支/提交/加件——一次快照可能
+    前半段读的是 A 树、后半段读的是 B 树，diff 出来的「变化」是拼接噪声，不是因果。
+    判据必须自证「读数期间树没动」，否则 snapshot 只是又一个会飘的读数。
+    """
+    return (_git_head(short=True), _dirty_count(ROOT),
+            _git_head(short=True, repo=HERE), _dirty_count(HERE))
+
+
+def _fence_verdict(f0: tuple, f1: tuple) -> tuple[bool, str]:
+    """纯函数（可测）：两栅栏相同 ⇒ 采集期静止。差异压成一行，便于写进快照。"""
+    if f0 == f1:
+        return True, ""
+    fields = ("main_head", "main_dirty", "rig_head", "rig_dirty")
+    diffs = [f"{k}: {a} → {b}" for k, a, b in zip(fields, f0, f1) if a != b]
+    return False, "；".join(diffs)
+
+
+def collect(run_table: bool = True, _fence_fn=None) -> dict:
+    """把各闸门读数汇成一条快照（纯读；唯一写入是 subprocess 的 stdout 缓冲）。
+
+    `_fence_fn` 只为测试注入（默认取真仓 HEAD/脏件数）；采集结束再取一次，
+    两次不同就把 `worktree.stable=False` 写进指标，由 main 拒绝落盘。
+    """
     m: dict[str, object] = {}
+    fence0 = (_fence_fn or _fence)()
 
     g = _read_json(CHECKS / "guard.json")
     if g:
@@ -147,6 +175,12 @@ def collect(run_table: bool = True) -> dict:
     m["worktree.rig_head"] = _git_head(short=True, repo=rig)
     m["worktree.main_dirty"] = _dirty_count(ROOT)
     m["worktree.rig_dirty"] = _dirty_count(rig)
+
+    fence1 = (_fence_fn or _fence)()
+    stable, why = _fence_verdict(fence0, fence1)
+    m["worktree.stable"] = stable
+    if not stable:
+        m["worktree.fence"] = why
     return {k: v for k, v in m.items() if v is not None}
 
 
@@ -188,6 +222,10 @@ def main(argv=None) -> int:
         return 0
 
     cur = collect()
+    if cur.get("worktree.stable") is False:
+        print(f"× 采集期间树变了（{cur.get('worktree.fence')}）：这份快照跨了两棵树，不写盘。")
+        print("  等并行提交停下再跑一次；读数不跨树是快照的前提，不是可选项。")
+        return 2
     changes = diff(latest.get("metrics") or {}, cur)
 
     print(f"快照 {len(cur)} 项" + (f"；盘上一条 {latest.get('ts')}" if latest else "（首次）"))

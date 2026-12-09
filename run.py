@@ -50,6 +50,7 @@ HERE = Path(__file__).resolve().parent
 REPORTS = HERE / "reports"
 ROOT = HERE.parent
 _UNSET = object()  # R8-F5：区分「调用方没传」与「显式传 None」
+_LAST_STATUS_DOC = None  # 同进程内 status 刚现算的 doc；doctor/status_schema 复用它（D8，2026-12-09）
 
 # 每个脚本默认回显哪些行（不写就是全吞，-v 才全打印）。
 # R15-F1/F8：不再手写——从 rigcheck_tools.TOOLS 的 digest 字段派生，脚本名与摘要同源。
@@ -169,6 +170,8 @@ def _status_body(a, json_out=_UNSET, write=True) -> int:
         print(f"× --binding-root 不是目录：{bind_root}")
         return 2
     doc = status_scan.scan_tree(root, invar=invar, bind_root=bind_root)
+    global _LAST_STATUS_DOC
+    _LAST_STATUS_DOC = doc      # doctor 的 status_schema 校验这份现算 doc，不读盘上旧快照（D8）
     # 缝判据豁免登记（2026-12-08）：重采样贴图的跨岛不连续是构造性质，判据对它们必然恒红。
     # 单列成 unjudgeable：不记红、也不记合格——免得红条被学会忽略。登记册见 texture_sources.py。
     try:
@@ -3305,28 +3308,37 @@ def cmd_check(a) -> int:
 
 
 def _run_status_schema() -> int:
-    """校验盘上 `reports/status.json` 的字段契约（docs/773 P0、docs/778）。
+    """校验 status 文档的字段契约（docs/773 P0、docs/778）。
 
-    只读：不重算 status，只查快照形状。改过生成器就先 `run.py status .` 再体检，
-    否则查的是旧快照（报「未知键」时先确认这一点，别急着改 schema）。
+    数据源优先级（2026-12-09, D8）：**同一进程里 status 刚现算的 doc** > 盘上
+    `reports/status.json`。原先只读盘上文件，而 doctor 的 status 只算不落盘——于是
+    「schema 校验」其实在查一本没人刷新的旧账：本机重写后转绿，换台机器照样红，
+    红绿取决于上次谁跑过 `status --write`，不取决于代码。盘上文件只在没有现算 doc
+    （单跑 `status_schema` 子命令、或 status 提前 rc=2 退出）时兜底。
     """
+    global _LAST_STATUS_DOC
     import status_schema
-    path = os.path.join(HERE, "reports", "status.json")
-    if not os.path.exists(path):
-        print("  [SKIP] 账仓未见 status.json（未 clone 或还没跑过 run.py status）")
-        return 0
-    with open(path, encoding="utf-8") as f:
-        doc = json.load(f)
+    doc, src = _LAST_STATUS_DOC, "现算"
+    if doc is None:
+        path = os.path.join(HERE, "reports", "status.json")
+        if not os.path.exists(path):
+            print("  [SKIP] 账仓未见 status.json（未 clone 或还没跑过 run.py status）")
+            return 0
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f)
+        src = "盘上快照（未现算）"
     errs = status_schema.validate(doc)
     n = len(doc.get("assets") or [])
     if errs:
-        print(f"  × status schema 违规 {len(errs)} 处（{n} 件资产）：")
+        print(f"  × status schema 违规 {len(errs)} 处（{n} 件资产，源={src}）：")
         for e in errs[:20]:
             print("     " + e)
         if len(errs) > 20:
             print(f"     … 还有 {len(errs) - 20} 处；全量看 python _rigcheck/status_schema.py")
         return 1
-    print(f"  ✅ status schema 通过：{n} 件资产 × {len(status_schema.ASSET)} 个键")
+    print(f"  ✅ status schema 通过：{n} 件资产 × {len(status_schema.ASSET)} 个键（源={src}）")
+    if src != "现算":
+        print("     ⚠ 校验的是盘上快照；要查当前代码产出的形状，先跑 run.py doctor 或 status --write")
     return 0
 
 
