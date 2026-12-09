@@ -95,6 +95,27 @@ def fail_codes(pairs):
     return [g for g, v in pairs if str(v).startswith("FAIL")]
 
 
+def part_weight_verdict(rows, min_verts=200, partial_share=0.3):
+    """件级零权重判词（G2b，2026-12-09 加）。纯函数，单测直接钉。
+
+    rows: [(件名, 零权重顶点数, 顶点数)] → (判词, 全零件, 部分零件)
+
+    为什么单独一道：G2 是**整模**口径（有权重的顶点 / 总顶点），一个整件全零权重
+    会被别的件的好权重平均进 100%——unicorn 的 hair_long_L 7136 顶点一直是 0，
+    整模仍报 100%，直到单壳守卫顺带撞见。方向与 fit_probe 的骨→件 `EMPTY(nw=0)`
+    对称：那边问「这根骨有没有顶点」，这边问「这件有没有骨」。
+    """
+    zero_parts, partial = [], []
+    for name, nz, n in rows:
+        if n <= 0 or nz <= 0:
+            continue
+        if nz >= min_verts and nz == n:
+            zero_parts.append((name, nz, n))
+        elif nz >= max(min_verts, int(partial_share * n)):
+            partial.append((name, nz, n))
+    return ("FAIL" if zero_parts else "OK"), zero_parts, partial
+
+
 def share_verdict(max_share, limit):
     return "FAIL" if max_share > limit else "OK"
 
@@ -404,6 +425,25 @@ def main(argv=None) -> int:
     print("GATE G2 heat_cov %s 有权重覆盖 %.1f%%（%d/%d）%s"
           % (g2, 100 * cov, good, total,
              "" if not worst else "｜最差 %s %d/%d 顶点" % worst))
+
+    # G2b 件级零权重（2026-12-09 加）：G2 是**整模**口径，一个整件全零权重会被别的件的
+    # 好权重平均进 100%（unicorn 的 hair_long_L 7136 顶点就是这么被漏掉的，还是单壳守卫
+    # 顺带撞见的）。方向与 fit_probe 的骨→件 `EMPTY(nw=0)` 对称：这里是 件→骨。
+    part_rows = []
+    for m in meshes:
+        n = len(m.data.vertices)
+        mask = stuck.get(m.name)
+        part_rows.append((m.name, int(np.count_nonzero(mask)) if mask is not None and n else 0, n))
+    g2b, part_zero, part_partial = part_weight_verdict(
+        part_rows, int(o.get("part-min-verts", 200)))
+    print("GATE G2b part_weights %s%s%s"
+          % (g2b,
+             "" if not part_zero else "｜零权重件 %d：%s"
+             % (len(part_zero), "，".join("%s %d/%d" % r for r in part_zero)),
+             "" if not part_partial else "｜部分零权重 %d：%s"
+             % (len(part_partial), "，".join("%s %d/%d (%d%%)"
+                                            % (r[0], r[1], r[2], 100 * r[1] // max(1, r[2]))
+                                            for r in part_partial))))
 
     # G3 死骨检测：每根探针骨转一个角度，看皮动没动
     # 坑（实测）：rigify 的 DEF-* 挂着 `COPY_TRANSFORMS`（源=骨架自身），直接改
@@ -742,7 +782,8 @@ def main(argv=None) -> int:
                  ("｜WILD %d" % len(clip_info["wild"])) if clip_info.get("wild") else ""))
         bpy.context.scene.frame_set(bpy.context.scene.frame_current)
 
-    fail = fail_codes((("G1", g1), ("G2", g2), ("G3", g3), ("G6", g6), ("G7", g7), ("G8", g8)))
+    fail = fail_codes((("G1", g1), ("G2", g2), ("G2b", g2b), ("G3", g3),
+                       ("G6", g6), ("G7", g7), ("G8", g8)))
     warns = [w for w, v in (("G4", g4), ("G5", "WARN" if g5 else "OK")) if v != "OK"]
     # 权重来源（ADR §二十.29）：artist/source 说明「没被 rebuild 换过」，rebuild 说明
     # 「这份读数是重建产物的」，判词旁边必须看得见，避免又把重绑读数当资产属性。
@@ -774,6 +815,9 @@ def main(argv=None) -> int:
                       "top": [[k, round(v, 2)] for k, v in top]},
                "g5": {"verdict": "WARN" if g5 else "OK", "height_m": round(height, 4),
                       "bones": [[n, round(r, 3)] for n, r in g5]},
+               "g2b": {"verdict": g2b,
+                       "zero_parts": [{"part": nm, "zero": nz, "verts": n} for nm, nz, n in part_zero],
+                       "partial_parts": [{"part": nm, "zero": nz, "verts": n} for nm, nz, n in part_partial]},
                "g8": {"verdict": g8,
                       "clips": clip_info.get("clips", []),
                       "dead": [{"part": r["part"], "move_mm": round(r["move_mm"], 1),

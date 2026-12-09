@@ -90,19 +90,23 @@ def main(argv=None):
         print("--out 必填（或 --dry-run）", file=sys.stderr)
         return 2
 
-    # 骨架归属看 Armature 修改器的 Object 字段（ADR §二十.29），不看「哪个骨架骨更多」。
-    arm = None
-    for ob in bpy.data.objects:
-        if ob.type != "MESH":
-            continue
-        for md in ob.modifiers:
-            if md.type == "ARMATURE" and md.object is not None:
-                arm = md.object
-                break
-        if arm:
-            break
-    if arm is None:
+    # 骨架归属看 Armature 修改器的 Object 字段（ADR §二十.29），且**从最大的绑定壳取**：
+    # unicorn 这种文件里同时有 `独角兽_Rig`（DEF-*）、`Metarig`（裸名）和一堆 WGT 控件，
+    # 按「第一个带修改器的网格」取会拿到控件/元骨架 → 整件顶点被判成 `other`（2026-12-09 实测踩过）。
+    bound = [m for m in bpy.data.objects if m.type == "MESH" and len(m.data.vertices) >= 200
+             and any(md.type == "ARMATURE" and md.object is not None for md in m.modifiers)]
+    if not bound:
         print("NO_ARMATURE", file=sys.stderr)
+        return 2
+    big = max(bound, key=lambda m: len(m.data.vertices))
+    arm = next(md.object for md in big.modifiers if md.type == "ARMATURE" and md.object)
+    print("ARM %s（取自最大绑定壳 %s %d 顶点）" % (arm.name, big.name, len(big.data.vertices)))
+    # 归属自检：骨架的形变骨至少要和某件的顶点组名有交集，否则基本是拿错了骨架
+    idx_names = {g.name for m in bound for g in m.vertex_groups}
+    hit = len({b.name for b in arm.data.bones if b.use_deform} & idx_names)
+    if hit == 0:
+        print("ARM_MISMATCH：%s 的形变骨和所有件的顶点组零交集（多半取错骨架）" % arm.name,
+              file=sys.stderr)
         return 2
 
     deform = {b.name for b in arm.data.bones if b.use_deform}
