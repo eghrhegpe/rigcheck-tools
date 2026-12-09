@@ -96,6 +96,7 @@ ASSET = {
     "outfit_limits_n": ("dict", "int"),
     "outfit_stages": ("dict", "str"),
     "gate_verdict": "str",
+    "gate_checks": ("dict", "str"),
     "versions": ("list", None),
     "candidates": ("list", None),
     "pending_decisions": ("list", ("obj", {

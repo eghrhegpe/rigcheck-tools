@@ -59,11 +59,18 @@ export function createHomePane(ctx) {
     // 取值逻辑在 js/stage_lanes.js（纯函数，单测钉住）：G 生成侧 + 台账 S·U 两车道。
     const { led } = stageLanes(a);
     const stageTxt = stageLabel(a);
-    const gateV = a.gate_verdict && a.gate_verdict !== '—' ? String(a.gate_verdict) : '';
+    const gateMap = a.gate_checks || {};
+    const gateEntries = Object.entries(gateMap).filter(([, v]) => v && v !== '—');
+    const failGate = gateEntries.find(([, v]) => /FAIL|BLOCKED/i.test(String(v)));
+    const gateV = failGate ? `${failGate[0]} ${failGate[1]}`
+      : (a.gate_verdict && a.gate_verdict !== '—' ? String(a.gate_verdict) : '');
+    const gateColor = failGate ? 'red' : (gateV === 'PASS' ? 'green' : 'amber');
     const gateFind = ((a.glb_gate_brief || {}).findings || []).filter(f => f.level !== 'INFO').length;
     const gateCell = gateV
-      ? `<span style="color:var(--${gateV === 'PASS' ? 'green' : 'amber'})">结构闸门 ${esc(gateV)}</span>`
+      ? `<span style="color:var(--${gateColor})">${failGate ? '闸门' : '结构闸门'} ${esc(gateV)}</span>`
       : (a.files?.glb?.exists ? '<span class="warn">结构闸门未固化</span>' : '<span class="warn">缺指针 GLB</span>');
+    const extraGates = gateEntries.filter(([k]) => k !== 'glb_gate');
+    const gateNote = extraGates.length ? ` · ${extraGates.map(([k, v]) => `${k} ${v}`).join(' · ')}` : '';
     const ov = deformOver(ds);
     const pk = deformPeak(ds), olp = overLinePoses(ds);
     const hflags = [...flagsBy(a, 'red'), ...flagsBy(a, 'yellow')];
@@ -98,7 +105,7 @@ export function createHomePane(ctx) {
         <div class="section-title"><h3>读数摘要</h3><span>交付件预算 · 峰值与超线边成对读</span></div>
         ${assetBudgetHtml()}
         <table class="pt"><thead><tr><th>检查</th><th>结果</th><th>说明</th></tr></thead><tbody>
-          <tr><td>结构 / 绑定</td><td>${gateCell}</td><td>${a.joints ? a.joints + ' joints' : '骨数未知'}${gateFind ? ` · glb_gate ${gateFind} 项` : ''}</td></tr>
+          <tr><td>结构 / 绑定</td><td>${gateCell}</td><td>${a.joints ? a.joints + ' joints' : '骨数未知'}${gateNote}${gateFind ? ` · glb_gate ${gateFind} 项` : ''}</td></tr>
           <tr><td>形变峰值</td><td>${pk ? pk.mm + ' mm' : '—'}</td><td>${pk ? esc(pk.bone) + (pk.full ? '' : '（worst 首条，未取全量）') : '暂无探针读数'}${olp ? ` · ${olp.n}/${olp.m} 姿态超线` : ''}</td></tr>
           <tr><td>撕边最多</td><td>${ds.worst_mm != null ? ds.worst_mm + ' mm' : '—'}</td><td>${ds.worst_bone ? esc(ds.worst_bone) + ` · 超线边 ${ov ? ov.n.toLocaleString() : '—'}` : '—'}</td></tr>
           <tr><td>动作</td><td>${worstAnim != null ? worstAnim.toFixed(1) + ' mm' : '—'}</td><td>${clips.length} 个动作段</td></tr>

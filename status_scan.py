@@ -1189,6 +1189,10 @@ def _collect_judgement(ctx):
     _checks = (data or {}).get("checks") or {}
     # 结构闸判词单独留一格：首屏判定要写「结构 PASS ｜ 形变 61% 超线」，不能把两者混成一个词。
     rec["gate_verdict"] = (_checks.get("glb_gate") or {}).get("verdict") or "—"
+    # 所有带 verdict 的闸门块（glb_gate / bind_gate / split …）留给 GUI 做「哪道闸红了」摘要；
+    # gate_verdict 仍只指结构闸，别把两者混成一个词。
+    rec["gate_checks"] = {k: v.get("verdict") for k, v in _checks.items()
+                          if isinstance(v, dict) and v.get("verdict")}
     # 每个冻结块 → 它可能来自哪个判据文件（同一份读数有多个生产者时都认）
     _rev_srcs = {
         "glb_gate": ("glb_gate",),
