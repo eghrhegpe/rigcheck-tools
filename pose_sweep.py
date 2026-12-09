@@ -321,6 +321,7 @@ def sweep(arm, meshes, bones, xs, zs, shotdir=None, shots=0):
                                  "abs_p999_mm": round(float(np.quantile((L - b0) * 1000.0, mm.P999_Q)), 2),
                                  "abs_max_mm": round(float((L - b0).max() * 1000.0), 2),
                                  "spikes": sp,
+                                 "n": int(len(r)),
                                  "spike_rate": round(float(sp) / max(len(r), 1), 5),
                                  "at": [round(float(v), 3) for v in mid]})
     _clear(arm)
@@ -397,6 +398,7 @@ def sweep_union(arm, meshes, bones, xs, zs, klass_filter=None, klass_override=No
                                  "abs_p999_mm": round(u.get("abs_p999_mm", 0.0), 2),
                                  "abs_max_mm": round(u.get("abs_max_mm", 0.0), 2),
                                  "spikes": u["spikes"],
+                                 "n": int(u.get("n", 0)),
                                  "spike_rate": round(u["spike_rate"], 5),
                                  "at": [round(float(v), 3) for v in mid]})
     _clear(arm)
