@@ -192,6 +192,12 @@ export const FLAG_SPEC = FLAG_SPEC_JUDGE.map(s => {
   if (!style) throw new Error(`FLAG_SPEC code ${s.code} 缺显示色：补 configs.js FLAG_STYLE`);
   return { ...s, ...style };
 });
+
+/* 分级色（单一事实源 = _rigcheck/part_peek.py severity_of）：前端只显示，不重判。 */
+export const SEV_COLOR = { ERR: '#e5484d', WARN: '#ef9f27', INFO: '#b18cf0', OK: '#3a5c46' };
+export const SEV_NAME = { ERR: '错误', WARN: '警告', INFO: '读数', OK: '健康' };
+export const SEV_RANK = { ERR: 3, WARN: 2, INFO: 1, OK: 0 };
+
 export const FLAG_HEALTHY = { code: 0, name: '健康', color: '#3a5c46' };
 export const FLAG_UNKNOWN = { code: 6, name: '未识别', color: '#ff4fd8' };
 export const VOL_NA = { code: 7, name: '体积不适用', color: '#8b93a1' };

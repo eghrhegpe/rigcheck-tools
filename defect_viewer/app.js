@@ -23,7 +23,7 @@ import { STAGE_MIN, STAGE_CMD, PANESET, PAGE_META, D_TAB_SPECS, D_TAB_BY_KEY,
   RATIO_BAND_SMOOTH, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT,
   glbStemOf, jsonStemOf, MATCH_NOTE, matchNote, STOPS, SEV_HEX,
   FLAG_SPEC, FLAG_NAME, FLAG_COLOR, flagCodeOf, partActionOf, PART_ACTIONS, PART_ACTION_LABELS, partActionWeight, VOL_NA,
-  TOPO_NAME, PART_TERMS, partTerm, vModeAllowed } from './js/configs.js';
+  TOPO_NAME, PART_TERMS, partTerm, vModeAllowed, SEV_COLOR } from './js/configs.js';
 import { createUi } from './js/ui.js';
 import { matchAssetDefect as _matchAssetDefect } from './js/match.js';
 import { pickUvPreviewVariant } from './js/uv_preview.js';
@@ -649,7 +649,7 @@ function renderVariantLegend() {
   let html = '';
   if (vMode === 'clay') html = '无着色：看整体轮廓与拆件外形。判读请切到下面的诊断模式。';
   else if (vMode === 'comp') html = `每块一色（焊 0.1mm ${partTerm('component')}，≠UV 岛）。<br>${sw('#1D9E75', '一块一色')} 每色 = 一个${partTerm('component')}（拓扑壳，不是${partTerm('semantic')}）`;
-  else if (vMode === 'sus') html = `${sw(FLAG_COLOR[0], '深绿')} 未标记　${sw(SUS_COLOR, '橙红')} 命中判据<br>判据来自 part_peek，本页只画不改；点橙红看是哪类问题。`;
+  else if (vMode === 'sus') html = `${sw(SEV_COLOR.ERR, '错误(ERR)')}　${sw(SEV_COLOR.WARN, '警告(WARN)')}　${sw(SEV_COLOR.INFO, '读数(INFO)')}　${sw(SEV_COLOR.OK, '健康')}<br>分级来自 part_peek.severity_of（单一事实源），本页只画不改；闸门只拦 ERR，WARN 需显式采纳。`;
   else if (vMode === 'flags') html = [0, ...FLAG_SPEC.map(s => s.code), VOL_NA.code, 6].map(k =>
     sw(FLAG_COLOR[k], FLAG_NAME[k])).join('　') +
     `<br>每个${partTerm('component')}只取一个主色 = 最需处置项（同一${partTerm('component')}多判据时按处置优先级取最高）；洋红 = 未识别，先看同块「标记」列；灰 = 体积判据不适用（开壳${partTerm('component')}，体积符号无定义）。`;
@@ -2919,11 +2919,24 @@ function applyData() {
     }
     compAttr = new THREE.BufferAttribute(cc, 3);
   }
-  if (D.suspect && D.suspect.length === D.n_verts) {
-    const sa = new Float32Array(D.suspect.length * 3);
-    const cOk = new THREE.Color(0x3a5c46), cSus = new THREE.Color(SUS_COLOR);
-    for (let i = 0; i < D.suspect.length; i++) {
-      const c = D.suspect[i] ? cSus : cOk;
+  // 分级通道（2026-12-09）：优先读 parts[].severity（单一事实源 = part_peek.severity_of），
+  // 没有该字段时按旧 suspect 布尔降级成 WARN —— 只影响配色，不新算判据。
+  if ((D.suspect && D.suspect.length === D.n_verts) ||
+      (Array.isArray(D.parts) && D.parts.some(p => p && 'severity' in p))) {
+    const sevTier = (p) => (p && p.severity) || ((p && p.suspect) ? 'WARN' : 'OK');
+    const perColor = D.parts && D.parts.length
+      ? D.parts.map(p => SEV_COLOR[sevTier(p)] || SEV_COLOR.OK)
+      : null;
+    const sa = new Float32Array(D.n_verts * 3);
+    const cOk = new THREE.Color(SEV_COLOR.OK);
+    for (let i = 0; i < D.n_verts; i++) {
+      let hex = null;
+      if (perColor && D.components && D.components.length === D.n_verts) {
+        const ci = D.components[i];
+        hex = (ci >= 0 && ci < perColor.length) ? perColor[ci] : null;
+      }
+      if (!hex) hex = (D.suspect && D.suspect[i]) ? SEV_COLOR.WARN : null;
+      const c = hex ? new THREE.Color(hex) : cOk;
       sa[i * 3] = c.r; sa[i * 3 + 1] = c.g; sa[i * 3 + 2] = c.b;
     }
     susAttr = new THREE.BufferAttribute(sa, 3);

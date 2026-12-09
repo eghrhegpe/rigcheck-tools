@@ -24,6 +24,7 @@ import rigcheck_util  # noqa: E402  （显式入 path 兼容 -I 隔离模式：U
 from rigcheck_util import repo_rel, weld_remap  # noqa: E402  （焊接量化映射唯一实现，R17-F5）
 from rigcheck_util import (uf_find, uf_union, WELD_TOL_DIGITS, S3_ZERO_VOL_EPS,  # noqa: E402
                            S3_HOLE_RATIO, S3_NM_RATIO, S3_SPLIT_VERTS,
+                           S3_SEV_NM_EDGES, S3_SEV_NM_VERTS, S3_SEV_FLIP,
                            SHEET_THICK_EPS)  # 并查集/S3 判据单源（2026-12-02 收口）
 import mesh_topology as mt  # noqa: E402  （薄片厚度：与原点无关的那一套）
 from rigcheck_util import pad as _pad  # noqa: E402  （显示宽度补空格唯一实现）
@@ -162,7 +163,54 @@ def _bowtie_verts(face_list):
     return bad
 
 
-def analyze(path, vertex_maps=False, topo=None, with_bowtie=True):
+def severity_of(p, purpose="character"):
+    """逐件分级：ERR / WARN / INFO / OK（单一事实源，闸门与渲染都读这里）。
+
+    suspect 是历史读数（比例法，保留不断老账），severity 才是处置级：
+      ERR  面数=0 / 闭合件负体积 / 打印用途下的边界边与非流形
+      WARN 碎(multi 且洞>0.5) / 非流形绝对条数≥5 且 nm_verts≥3 / 翻转边≥8
+      INFO 非流形 1~4 条（接缝）/ 薄壳 / 开放薄面 / 闭合高亏格
+    用途：character|prop 默认豁免开放薄面的边界；print 按水密判。
+    """
+    closed = (p.get("boundary_loops") or 0) == 0
+    nm = p.get("nonmanifold_edges") or 0
+    nmv = p.get("nm_verts") or 0
+    flip = p.get("flip_edges") or 0
+    topo = p.get("topo") or ""
+    if p.get("neg_vol"):
+        return "ERR", "负体积（闭合件体积<0）"
+    if purpose == "print":
+        bad = []
+        if (p.get("boundary_edges") or 0) > 0:
+            bad.append(f"边界边{p['boundary_edges']}条（打印不水密）")
+        if nm >= 1:
+            bad.append(f"非流形{nm}条（打印）")
+        if bad:
+            return "ERR", " ".join(bad)
+    warn = []
+    if "碎" in (p.get("suspect") or ""):
+        warn.append("碎件（multi 且洞占比>50%）")
+    if nm >= S3_SEV_NM_EDGES and nmv >= S3_SEV_NM_VERTS:
+        warn.append(f"非流形{nm}条/顶点{nmv}")
+    if flip >= S3_SEV_FLIP:
+        warn.append(f"翻转{flip}条")
+    if warn:
+        return "WARN", " ".join(warn)
+    info = []
+    if nm >= 1:
+        info.append(f"非流形{nm}条（接缝读数）")
+    if p.get("sheet"):
+        info.append("薄壳")
+    if topo in ("disc", "annulus", "tube") and not p.get("suspect"):
+        info.append("开放薄面")
+    if topo == "closed_messy":
+        info.append("闭合高亏格")
+    if info:
+        return "INFO", " ".join(info)
+    return "OK", ""
+
+
+def analyze(path, vertex_maps=False, topo=None, with_bowtie=True, purpose="character"):
     """焊 0.1mm 后按连通块逐件体检。返回部件列表（按顶点数降序）+ 全模型汇总。
 
     vertex_maps=True 时额外返回三份**逐原始顶点**数组，供 obj_three.py 纯 Python 出
@@ -172,6 +220,8 @@ def analyze(path, vertex_maps=False, topo=None, with_bowtie=True):
     默认 False：parts.json 输出与体积完全不变（新增键只在开关下挂上）。
     with_bowtie=False：不跑逐顶点蝴蝶结读数（nm_verts 置 None）。s3gate 不消费该字段，
     只为省掉 0.3s；单独跑 part_peek 仍默认 True，输出不变。
+    purpose="print" 时按水密口径判级（边界边/非流形一律 ERROR）；默认 character/prop
+    把开放薄面（disc/annulus/tube）的边界当合法结构。分级见 severity_of()。
     """
     identity = topo is not None and topo.weld_nv == topo.nv
     if topo is not None:
@@ -402,6 +452,10 @@ def analyze(path, vertex_maps=False, topo=None, with_bowtie=True):
         cy = (p["bbox"][2 * up] + p["bbox"][2 * up + 1]) / 2   # bbox = x0,x1,y0,y1,z0,z1
         p["y_band"] = round((cy - upmin) / h, 2)
 
+    # 分级（单一事实源）：suspect 保留作历史读数，severity 供闸门/渲染/表共用。
+    for p in parts:
+        p["severity"], p["severity_reason"] = severity_of(p, purpose)
+
     _sh = [p["shells"] for p in parts]
     out = {
         "file": repo_rel(path),
@@ -461,6 +515,18 @@ def print_report(r):
     voina = [p for p in r["parts"] if p.get("vol_na")]
     print(f"  可疑件 {len(suspects)}/{len(r['parts'])}（碎裂/非流形/薄壳/负体积，按比例判）→ "
           f"候选：送回生成端局部重建，别整件重跑")
+    sev = {}
+    for p in r["parts"]:
+        s = p.get("severity", "OK")
+        sev[s] = sev.get(s, 0) + 1
+    print(f"  分级 ERR {sev.get('ERR', 0)} / WARN {sev.get('WARN', 0)} / "
+          f"INFO {sev.get('INFO', 0)} / OK {sev.get('OK', 0)}"
+          f"（闸门只拦 ERR；WARN 需显式采纳，INFO 只读数）")
+    for i, p in enumerate(r["parts"]):
+        if p.get("severity") in ("ERR", "WARN"):
+            print(f"    [{p['severity']}] #{i} {p['verts']:,}顶 y≈{p['y_band']:.2f}"
+                  f"({band_label(p['y_band'])}) {p.get('severity_reason', '')}"
+                  f"{'  «' + p['suspect'] + '»' if p['suspect'] else ''}")
     if voina:
         print(f"  体积判据不适用 {len(voina)} 件（开壳/薄壳：体积符号无定义，不算负体积也不算健康）")
     print(f"  零容差壳 {r.get('shells', 0)} 块 vs 焊后件 {len(r['parts'])} 件 —— "
@@ -496,6 +562,14 @@ def print_compare(ra, rb):
 def main():
     argv = sys.argv[1:]
     out = None
+    purpose = "character"
+    if "--purpose" in argv:
+        i = argv.index("--purpose")
+        purpose = argv[i + 1]
+        if purpose not in ("character", "prop", "print"):
+            print(f"[part_peek] --purpose 只认 character|prop|print，收到 {purpose}", file=sys.stderr)
+            raise SystemExit(2)
+        argv = [a for j, a in enumerate(argv) if j not in (i, i + 1)]
     if "--json" in argv:
         out = argv[argv.index("--json") + 1]
         argv = [a for a in argv if a != out and a != "--json"]
@@ -507,7 +581,7 @@ def main():
 
     if compare:
         try:
-            ra, rb = analyze(compare[0]), analyze(compare[1])
+            ra, rb = analyze(compare[0], purpose=purpose), analyze(compare[1], purpose=purpose)
         except (ValueError, OSError) as e:
             print(f"[part_peek] 读取失败：{e}", file=sys.stderr)
             raise SystemExit(2)
@@ -518,7 +592,7 @@ def main():
         if not argv:
             print(__doc__); return 1
         try:
-            results = [analyze(p) for p in argv]
+            results = [analyze(p, purpose=purpose) for p in argv]
         except (ValueError, OSError) as e:
             print(f"[part_peek] 读取失败：{e}", file=sys.stderr)
             raise SystemExit(2)

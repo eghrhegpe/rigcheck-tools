@@ -299,6 +299,10 @@ SHEET_THICK_EPS = 1e-4         # 无厚度片阈值：顶点最小主轴展布 <
 S3_HOLE_RATIO = 0.5            # multi 件破口占比红线（docs/712：只有 multi 才走此判据）
 S3_NM_RATIO = 0.02             # 逐件非流形边/顶点占比红线（docs/119 按比例判的校准产物）
 S3_SPLIT_VERTS = 30            # 碎/开壳分界：≥30 顶点叫「碎」，以下叫「开壳」（part_peek）
+# 分级阈值（part_peek.severity_of 单一实现；2026-12-09 从 v1/v4 八份读数校准）
+S3_SEV_NM_EDGES = 5            # WARN：单件非流形边绝对条数（比例法对小件畸形惩罚，改绝对数）
+S3_SEV_NM_VERTS = 3            # WARN：同时要求至少 3 个蝴蝶结顶点，避免 1 条脏边定罪
+S3_SEV_FLIP = 8                # WARN：单件翻转边（绕向不连续）条数
 S3_COMPONENT_GATE = 100        # 未焊连通块红线（rigfit ③；docs/400 存量 929–1,073 块）
 S3_WELDED_OK_GATE = 100        # 焊后仍 >100 块 = 焊救不动，回生成端降件数（rigfit ③）
 

@@ -49,7 +49,7 @@ PARTS = [
     ("waist", "腰", "前屈 / 侧屈 / 扭转", ["DEF-spine.001"], [(45, "x"), (30, "y"), (30, "z")], "side", ["__all"]),
     ("chest", "胸", "后伸 / 扭转", ["DEF-spine.004"], [(30, "x"), (30, "z")], "side", ["__all"]),
     ("shoulder", "肩", "侧举 / 前举 / 后摆", _S("DEF-upper_arm"), [(90, "y"), (45, "z"), (45, "x")], "front", ["__arm"]),
-    ("elbow", "肘", "屈", _S("DEF-forearm"), [(120, "z"), (90, "x")], "front", ["__arm"]),
+    ("elbow", "肘", "屈", _S("DEF-forearm"), [(120, "flex"), (90, "flex")], "front", ["__arm"]),
     ("wrist", "腕", "屈伸 / 侧偏", _S("DEF-hand"), [(45, "x"), (30, "y")], "front", ["__arm"]),
     ("neck", "颈", "转 / 侧", ["DEF-spine.005"], [(60, "z"), (30, "y")], "front", ["__all"]),
     ("head", "头", "点 / 转", ["DEF-spine.006"], [(30, "x"), (45, "z")], "front", ["__all"]),
@@ -65,6 +65,22 @@ CTRL = {
     "DEF-shoulder": "shoulder", "DEF-upper_arm": "upper_arm_fk", "DEF-forearm": "forearm_fk", "DEF-hand": "hand_fk",
     "DEF-breast": "breast", "DEF-skirt": "DEF-skirt",
 }
+
+
+def flex_axis(arm, bone):
+    """肘/膝屈曲轴 = 上段骨方向 × 下段骨方向。按世界 Z 摆实际是绕骨轴扭转（会把振袖拧成糖纸）。"""
+    side = bone[-2:] if bone.endswith((".L", ".R")) else ""
+    base = bone[:-2] if side else bone
+    if not base.startswith("DEF-forearm"):
+        return "z"
+    ua = arm.data.bones.get("DEF-upper_arm" + side)
+    fa = arm.data.bones.get("DEF-forearm" + side)
+    if not (ua and fa):
+        return "z"
+    u = (ua.tail_local - ua.head_local).normalized()
+    f = (fa.tail_local - fa.head_local).normalized()
+    ax = u.cross(f)
+    return tuple(ax.normalized()) if ax.length > 1e-6 else "z"
 
 
 def drive_name(def_bone):
@@ -373,15 +389,18 @@ def main():
         for deg, axis in motions:
             for sign in (1, -1):
                 for bone, db in zip(drv, bones):
+                    ax1 = flex_axis(arm, db) if axis == "flex" else axis
                     side = bone[-2:] if bone.endswith((".L", ".R")) else ""
                     clear_pose(arm, keep_mode=True)
                     pb = arm.pose.bones[bone]
-                    pose_util.set_world(pb, axis, deg * sign)
+                    pose_util.set_world(pb, ax1, deg * sign)
                     bpy.context.view_layer.update()
                     dg = bpy.context.evaluated_depsgraph_get()
                     disp = bone_skin(arm)
                     delta = pb.tail - pb.bone.head_local - (Vector(pb.bone.tail_local) - Vector(pb.bone.head_local))
-                    if axis == "x":
+                    if axis == "flex":
+                        dirn = "屈" if sign > 0 else "伸"
+                    elif axis == "x":
                         dirn = "前" if delta.y < 0 else "后"
                     elif axis == "y":
                         dirn = "外" if ((side == ".L" and delta.x > 0) or (side == ".R" and delta.x < 0)) else "内"
@@ -532,7 +551,7 @@ def main():
         lo0, hi0 = list(meta["lo"]), list(meta["hi"])
         for rec in picks:
             clear_pose(arm, keep_mode=True)
-            pose_util.set_world(arm.pose.bones[rec["bone"]], rec["axis"], rec["deg"])
+            pose_util.set_world(arm.pose.bones[rec["bone"]], (flex_axis(arm, rec["bone"]) if rec["axis"] == "flex" else rec["axis"]), rec["deg"])
             bpy.context.view_layer.update()
             bl, bh = bbox_of(shown_objs, bpy.context.evaluated_depsgraph_get())
             for i in range(3):
@@ -547,7 +566,8 @@ def main():
                 clear_pose(arm, keep_mode=True)
                 bpy.context.view_layer.update()
                 rl, rh = bbox_robust(shown_objs, bpy.context.evaluated_depsgraph_get())
-                pose_util.set_world(arm.pose.bones[rec["bone"]], rec["axis"], rec["deg"])
+                axr = flex_axis(arm, rec["bone"]) if rec["axis"] == "flex" else rec["axis"]
+                pose_util.set_world(arm.pose.bones[rec["bone"]], axr, rec["deg"])
                 bpy.context.view_layer.update()
                 bl, bh = bbox_robust(shown_objs, bpy.context.evaluated_depsgraph_get())
                 lo1 = [min(rl[i], bl[i]) for i in range(3)]
@@ -558,7 +578,8 @@ def main():
         cam = ortho_setup(sc, lo0, hi0, name="PS_CAM", margin=1.15)
         for rec in picks:
             clear_pose(arm, keep_mode=True)
-            pose_util.set_world(arm.pose.bones[rec["bone"]], rec["axis"], rec["deg"])
+            axr = flex_axis(arm, rec["bone"]) if rec["axis"] == "flex" else rec["axis"]
+            pose_util.set_world(arm.pose.bones[rec["bone"]], axr, rec["deg"])
             bpy.context.view_layer.update()
             dg = bpy.context.evaluated_depsgraph_get()
             showset = set(cluster_meshes(arm, meta["bones"], meshes))

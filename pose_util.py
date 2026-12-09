@@ -36,8 +36,9 @@ def world_basis(pb, axis, deg):
     第一版九张图清一色「手臂朝下」就是栽在这。pose_proof 用世界轴后
     `upper_arm.L:Y:-90` 才是真侧举（质心 420mm+，局部 X 只有 78mm）。
     """
-    from mathutils import Matrix
-    R = Matrix.Rotation(math.radians(float(deg)), 3, AXES[str(axis).lower()])
+    from mathutils import Matrix, Vector
+    ax = AXES[str(axis).lower()] if isinstance(axis, str) else Vector(axis)
+    R = Matrix.Rotation(math.radians(float(deg)), 3, ax)
     M = pb.bone.matrix_local.to_3x3()
     return (M.inverted() @ R @ M).to_euler("XYZ")
 

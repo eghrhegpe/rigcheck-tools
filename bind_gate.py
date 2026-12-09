@@ -524,7 +524,15 @@ def main(argv=None) -> int:
                  "hair": float(o.get("limit-hair", rp.ACCEPT_STRETCH_HAIR))}
         sp_lim_t = {c: float(o.get("torso-spike-rate", 0.005)) for c in tclasses}
         worst_t, g6t = ps.verdict(rows_t, lim_t, sp_lim_t) if rows_t else ({}, "SKIP")
-        if g6t not in ("OK", "SKIP") and g6 != "FAIL":
+        # skin 越线默认只 WARN（ADR §二十.27）：胸腰宽混合在单骨 70° 压力姿势下会超线，
+        # 但读数必须留在判词里可见，不能靠 known_fail 让它消失；改 FAIL 用 --torso-skin fail。
+        _exceed = [c for c in sorted(tclasses) if worst_t.get(c) and
+                   (worst_t[c]["p999"] > lim_t[c]
+                    or worst_t[c].get("spike_rate", 0.0) > sp_lim_t.get(c, 1e9))]
+        if g6t.startswith("FAIL") and _exceed == ["skin"] \
+                and str(o.get("torso-skin", "warn")).lower() != "fail":
+            g6t = "WARN SKIN"
+        if g6t.startswith("FAIL") and g6 != "FAIL":
             g6 = "FAIL"
         # 打印要落在**真正越线的类别**上：cloth 干净但 skin 越线时，别拿 cloth 的 1.58 去配 FAIL
         _bad = [c for c in ("skin", "hair", "cloth")

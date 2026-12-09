@@ -105,6 +105,7 @@ def main():
 
     # 参数
     tag, outdir, json_out, baseline = "e1", os.path.abspath("reports/e1"), None, None
+    purpose = "character"
     i = 1
     while i < len(argv):
         if argv[i] == "--tag":
@@ -113,6 +114,8 @@ def main():
             outdir = os.path.abspath(argv[i + 1]); i += 2
         elif argv[i] == "--json":
             json_out = os.path.abspath(argv[i + 1]); i += 2
+        elif argv[i] == "--purpose":
+            purpose = argv[i + 1]; i += 2
         elif argv[i] == "--baseline":
             baseline = os.path.abspath(argv[i + 1]); i += 2
         else:
@@ -127,12 +130,13 @@ def main():
 
     parts_json = os.path.join(outdir, f"{tag}_parts.json")
     n_parts = suspect = None
+    n_err = n_warn = n_info = None
     uv_islands = n_mats = None
 
     # 1. part_peek（OBJ 侧件清单）
     if ext == ".obj":
         r = run([sys.executable, os.path.join(HERE, "part_peek.py"), prod,
-                 "--json", parts_json])
+                 "--purpose", purpose, "--json", parts_json])
         print(r.stdout)
         if os.path.exists(parts_json):
             try:
@@ -143,6 +147,10 @@ def main():
                 plist = data.get("parts", [])
                 n_parts = len(plist)
                 suspect = sum(1 for p in plist if p.get("suspect"))
+                # 分级计数（单一事实源 = part_peek.severity_of）：闸门只拦 ERR
+                n_err = sum(1 for p in plist if p.get("severity") == "ERR")
+                n_warn = sum(1 for p in plist if p.get("severity") == "WARN")
+                n_info = sum(1 for p in plist if p.get("severity") == "INFO")
             except Exception as e:
                 print(f"[warn] 读 parts.json 失败: {e}")
 
@@ -172,9 +180,15 @@ def main():
     def mark(ok):
         return "✅" if ok else ("❌" if ok is not None else "⬜ 待读数")
 
-    # 闸门①：件健康——无新增可疑件（obj 才有；glb 走不了 part_peek）
-    g1 = None if suspect is None else (suspect == 0)
-    g1_txt = f"可疑件 {suspect}/{n_parts} 件" if suspect is not None else "仅 GLB，跳过（需 .obj 才能逐件体检）"
+    # 闸门①：件健康——**只拦 ERR**（obj 才有；glb 走不了 part_peek）
+    # WARN 不阻断：件数 >20 才额外提示（劣质生成别一次性冲进资产库），单件仍可采纳。
+    g1 = None if n_err is None else (n_err == 0)
+    if n_err is None:
+        g1_txt = "仅 GLB，跳过（需 .obj 才能逐件体检）"
+    else:
+        g1_txt = f"ERR {n_err} / WARN {n_warn} / INFO {n_info}（件 {n_parts}）"
+        if n_warn > 20:
+            g1_txt += f" ⚠ WARN {n_warn}>20，质检密度异常（不阻断单件，建议整批复核）"
     # 闸门②：UV 岛数 + 材质数（glb 才有；obj 需先导 glb）——**相对基线不恶化**（docs/195）
     base_isl = base_mat = None
     if baseline:
@@ -209,6 +223,7 @@ def main():
   👁 手指（全模型正面图目检，脚本测不出「缺件」）: {g3_txt}
      → 打开正面图：双手腰部两侧张开，每手数到 5 根手指 + 脚趾分明 = 补上；无指球桩 = FAIL
 三条全过 → E1 PASS，此法推广；任一 FAIL → 记 docs/603「❌ 不值」栏，改走换 prompt/多视角整件重生成
+→ 本轮自动结论：{'❌ 拦下（有 ERR），不进 S4/S5' if (g1 is False or g2 is False) else '✅ 放行（手指仍需目检）'}
 产物落 {outdir}/
 """)
 
@@ -217,7 +232,7 @@ def main():
         doc = {
             "file": prod, "tag": tag,
             "gates": {
-                "part_health": None if g1 is None else {"pass": g1, "suspect": suspect, "parts": n_parts},
+                "part_health": None if g1 is None else {"pass": g1, "err": n_err, "warn": n_warn, "info": n_info, "suspect": suspect, "parts": n_parts},
                 "uv_material": (None if uv_islands is None else {
                     "pass": g2, "uv_islands": uv_islands, "materials": n_mats,
                     # pass 可空 = 未比较（没给 --baseline）；自动化消费方别把 null 读成失败
@@ -230,10 +245,4 @@ def main():
             },
         }
         with open(json_out, "w", encoding="utf-8") as f:
-            json.dump(doc, f, ensure_ascii=False, indent=1)
-        print(f"json → {json_out}")
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+            json.du
