@@ -206,6 +206,21 @@ def _script_refs(here: Path):
     return refs
 
 
+def has_entry(stem: str, refs: dict, tool_stems: set[str]) -> bool:
+    """脚本「有没有入口」的唯一口径（规则 17 与 `run.py tools --register` 共用）。
+
+    别在这里之外再写一份判断——2026-12-09 登记动作上线时，两处口径不一致会
+    让「命令说已登记、闸门说仍无入口」来回打架。
+    """
+    if stem in tool_stems:
+        return True
+    if stem.startswith("test_"):          # run.py selftest 逐个跑
+        return True
+    if stem.startswith("viewer_") and stem.endswith("_check"):
+        return True
+    return any(stem in ms for src, ms in refs.items() if src != stem)
+
+
 def _entry_kind(here: Path, stem: str) -> str:
     """孤儿脚本「其实怎么被跑」的五分（R40 复核：未收编 112 里只有一小撮真无入口）。
 
@@ -297,16 +312,7 @@ def check_scripts_increment(root: Path, here: Path):
             continue
         reachable |= {m for m in mentioned if m in set(scripts)}
 
-    def has_entry(stem):
-        if stem in tool_stems:
-            return True
-        if stem.startswith("test_"):          # run.py selftest 逐个跑
-            return True
-        if stem.startswith("viewer_") and stem.endswith("_check"):
-            return True
-        return any(stem in ms for src, ms in refs.items() if src != stem)
-
-    unregistered = {s for s in scripts if not has_entry(s)}
+    unregistered = {s for s in scripts if not has_entry(s, refs, tool_stems)}
     res["buckets"] = {s: script_kind(here, s) for s in sorted(unregistered)}
     frozen = set(FROZEN)
     res["new_unregistered"] = sorted((unregistered & set(scripts)) - frozen)

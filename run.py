@@ -3792,6 +3792,18 @@ def cmd_snapshot(a) -> int:
     return gate_snapshot.main(argv)
 
 
+def cmd_tools(a) -> int:
+    """脚本登记（规则 17 的执行端）：先验入口，再决定能不能写名单。"""
+    import tool_registry
+    stem = getattr(a, "register", None)
+    if stem:
+        ok, msg = tool_registry.register(stem, freeze=getattr(a, "freeze", False),
+                                         why=getattr(a, "why", "") or "")
+        print(msg)
+        return 0 if ok else 1
+    return tool_registry.render()
+
+
 def cmd_spec(a) -> int:
     """判据口径唯一出口（docs/795）：常量从脚本 AST 读，文档只引用。"""
     import spec
@@ -5809,6 +5821,16 @@ def main(argv=None) -> int:
     sn.add_argument("--json-out", default=None,
                     help="快照落点（默认 reports/checks/snapshot.json）")
     sn.set_defaults(func=cmd_snapshot)
+
+    tl2 = sub.add_parser("tools",
+                         help="脚本登记（规则 17 执行端）：增量未收编清单 / --register 先验入口再写名单",
+                         parents=[common])
+    tl2.add_argument("--register", default=None, metavar="STEM",
+                     help="登记 _rigcheck/<STEM>.py；没入口默认拒绝")
+    tl2.add_argument("--freeze", action="store_true",
+                     help="没入口但确属一次性/直跑件：写进 scripts_root_added.txt 旁路名单")
+    tl2.add_argument("--why", default="", help="--freeze 必须给理由（写进审计行）")
+    tl2.set_defaults(func=cmd_tools)
 
     st = sub.add_parser("selftest", help="跑 _rigcheck/test_*.py（cwd 固定主仓根，一次跑全并汇总）",
                         parents=[common])
