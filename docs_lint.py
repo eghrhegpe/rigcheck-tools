@@ -157,6 +157,18 @@ def _doc_index(docs: Path) -> dict:
             idx.setdefault(num, p.name)
         idx[p.stem] = p.name
         idx[p.name] = p.name
+    # 2026-12-09 代际归档（D13）：归档件的编号仍算「存在」——砍的是「每篇都要进全量清单」
+    # 这条登记义务，不是知识本身。否则一次归档会让正文里上百处 `` `203` `` 全变「引用没有
+    # 对应文档」（实测 39→306）。值写相对 docs 的路径，回查时能直接点开。
+    for p in sorted(docs.glob("_archive/**/*.md")):
+        if p.name == "INDEX.md":
+            continue
+        rel = p.relative_to(docs).as_posix()
+        num = num_prefix(p.name)
+        if num:
+            idx.setdefault(num, rel)
+        idx.setdefault(p.stem, rel)
+        idx.setdefault(p.name, rel)
     return idx
 
 
@@ -793,7 +805,10 @@ def _lint_refs(md: Path, root: Path, idx: dict, dup: dict, only_lines=None) -> l
         if not _ok(m.start()):
             continue
         if not (docs / m.group(1)).exists():
-            problems.append(f"{rel_doc}：引用 docs/{m.group(1)} 不存在")
+            # 2026-12-09 代际归档（D13）：`docs/<名>` 在根下没有、但在 `_archive/` 里有同名件
+            # 就不算断——归档只是换了目录，编号与文件名不变。
+            if not any(q.name == Path(m.group(1)).name for q in (docs / "_archive").rglob("*.md")):
+                problems.append(f"{rel_doc}：引用 docs/{m.group(1)} 不存在")
     for m in RE_SCRIPT.finditer(text):
         if not _ok(m.start()):
             continue
@@ -1065,7 +1080,8 @@ def _staged_md(root: Path) -> list:
     for p in (r.stdout or "").split("\0"):
         if not p or not p.endswith((".md", ".markdown")):
             continue
-        if p == "AGENTS.md" or p.startswith("docs/"):
+        # 2026-12-09 代际归档：`docs/_archive/` 是归档桶，不进全量清单也不做头部判据
+        if p == "AGENTS.md" or (p.startswith("docs/") and not p.startswith("docs/_archive/")):
             if (root / p).is_file():
                 out.append(p)
     return out
@@ -1102,7 +1118,8 @@ def _staged_new(root: Path) -> list:
     r = subprocess.run(
         ["git", "-C", str(root), "diff", "--cached", "--name-only", "-z", "--diff-filter=A"],
         capture_output=True, text=True)
-    return [p for p in (r.stdout or "").split("\0") if p]
+    return [p for p in (r.stdout or "").split("\0")
+            if p and not p.startswith("docs/_archive/")]   # 归档件不算「新文档必须带索引」
 
 
 def lint_staged(root: Path, rels: list):
