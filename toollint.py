@@ -1589,13 +1589,16 @@ def check_accounts_missing(here: Path):
     rep = here / "reports"
     if not (rep / ".git").exists():
         return None
-    cp = subprocess.run(["git", "-c", "core.quotepath=off", "ls-files", "-z"],
-                        cwd=str(rep), capture_output=True)
-    if cp.returncode != 0:
+    # 口径单源（2026-12-09，D11）：与 `run.py ledger` 同一份读数。原先这里自算一遍
+    # （ls-files 全表 + 逐个 exists），ledger 又用 `ls-files --deleted`——两处实现同一判据，
+    # 实测两边 14 件同集，但不能保证以后还同集（正是 fastast / docs_lint 收口的同一种病）。
+    import ledger
+    s = ledger.scan(rep)
+    if not s.get("ok"):
         return None
+    cp = None
     # NUL 分隔（docs/219 §二 的教训：中文路径走 quotepath 转义会让 stat 全失败，报假账）
-    files = [f for f in cp.stdout.decode("utf-8", "replace").split(chr(0)) if f]
-    return sorted(f for f in files if not (rep / f.replace("/", os.sep)).exists())
+    return sorted(s["missing"])
 
 
 def run(root: Path, here: Path) -> int:
