@@ -375,14 +375,19 @@ function setVariantTab(tab) {
     renderVariantGrid();   // 选版对照总拼图：.work 下 view_compare grid 枚举（缺图时收起块），同 renderPart 懒加载口径
     if (quadOn) exitQuad();
     renderV3dPick().then(() => {   // 舞台顶部模型 chip：独立于概览卡，同源 partmap + curGen
-      if (_vActiveObj && curAsset?.dir) openVariant3D(_vActiveObj, curAsset.dir);
+      const pend = takeDeepObj();
+      if (pend) ensureVariant3D(pend);            // 深链指定版优先，别被 _vActiveObj 回填抢跑
+      else if (_vActiveObj && curAsset?.dir) openVariant3D(_vActiveObj, curAsset.dir);
       else ensureVariant3D();      // 没进过单版：取第一版铺上，别留空舞台
     });
   } else if (tab === 'quad' && !quadOn) {
     toggleQuad();   // 4模同框：async 取 4 份读数后借视口铺 2×2
   }
 }
-async function ensureVariant3D() {
+function takeDeepObj() { const v = _deepObjPending; _deepObjPending = ''; return v; }
+
+async function ensureVariant3D(wantArg = '') {
+  const want = wantArg || takeDeepObj();
   const seq = ++_previewSeq;
   const dir = curAsset?.dir;
   const isCurrent = () => seq === _previewSeq && dir === curAsset?.dir;
@@ -392,9 +397,10 @@ async function ensureVariant3D() {
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
   const pool = (pm?.variants || []).filter(v => v.registered && !v.broken);
   const vs = gen ? pool.filter(v => v.dir === gen.dir) : pool;
-  const want = new URLSearchParams(location.search).get('obj');
   const norm = x => String(x || '').replace(/\\/g, '/');
-  const first = (want && vs.find(v => norm(v.name) === norm(want) || norm(v.rel) === norm(want) || norm(v.name).endsWith(norm(want)))) || vs[0];
+  const hit = want && vs.find(v => norm(v.name) === norm(want) || norm(v.rel) === norm(want) || norm(v.name).endsWith(norm(want)));
+  if (want && !hit) toast('深链版未登记或不属于本生成源：' + want + '，已回退第一版');
+  const first = hit || vs[0];
   if (first && vTab === '3d' && !quadOn) { syncVariantFocus(first.name); openVariant3D(first.name, dir); }
 }
 (function buildVariantTabs() {
@@ -433,6 +439,10 @@ for (const [v, t] of Object.entries(VMIRROR)) {
 /* 白模诊断一次只选一种，图例和提示跟着换。 */
 const V_MODE_HOME = { variant: 'edge', uv: 'uvdensity' };
 const _vModeByStage = { ...V_MODE_HOME };   // 每页记住自己的模式，切页不串色
+// 深链 obj 只消费一次：setVariantTab('3d') 里 syncUrl 之外还有 renderV3dPick 的异步回填，
+// 不先存下来会被「已有 _vActiveObj」抢跑（实测刷新后总落第一版）。
+let _deepObjPending = new URLSearchParams(location.search).get('obj')
+  || new URLSearchParams(location.search).get('vobj') || '';
 const vStage = () => (viewport.borrower() === 'uv' ? 'uv' : 'variant');
 let vMode = 'edge';                      // 白模默认只画缺陷边（与服务端边级图同口径），件级总览在「分级总览」
 let _vPicked = null;                     // 当前点选的连通块下标（射线拾取）
@@ -2886,6 +2896,7 @@ function syncUrl(opts = {}) {
   if (curTab === 'ledger' && ledSec !== 'assets') p.set('sec', ledSec); else p.delete('sec');
   if (curTab === 'ledger' && ledSec === 'crit' && critPanel.cViewKey() !== 'queue') p.set('cview', critPanel.cViewKey()); else p.delete('cview');
   if (curTab === 'variant' && vTab === '3d' && vMode !== 'sus') p.set('vmode', vMode); else p.delete('vmode');
+  if (curTab === 'variant' && vTab === '3d' && _vActiveObj) p.set('obj', _vActiveObj); else p.delete('obj');
   if (curOutfit && (curAsset?.outfits || []).length > 1) p.set('outfit', curOutfit); else p.delete('outfit');
   if (curGen && (curAsset?.generations || []).length > 1) p.set('gen', curGen); else p.delete('gen');
   if (D.poses.length) p.set('pose', String(selPose)); else p.delete('pose');

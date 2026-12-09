@@ -178,6 +178,14 @@ def gate(path, edge_mm=0.0):
                         s = _np.zeros(cnt_n)
                         for k in range(ncomp):
                             s += w64[:, k]
+                        # 多属性组：第二组权重（JOINTS_1/WEIGHTS_1）也计入和，
+                        # 否则 >4 影响的件会被假报 WEIGHT_SUM（实测 final16：871 行 0.844–1.0）。
+                        w1 = at.get("WEIGHTS_1")
+                        if w1 and binc is not None:
+                            fw1 = accessor_np(g, binc, w1)
+                            if fw1 is not None and fw1.size:
+                                n1 = min(cnt_n, fw1.shape[0])
+                                s[:n1] += fw1[:n1].astype(_np.float64).sum(axis=1)
                         fmin, fmax = float(s.min()), float(s.max())
                         wsum_min = fmin if wsum_min is None else min(wsum_min, fmin)
                         wsum_max = fmax if wsum_max is None else max(wsum_max, fmax)
