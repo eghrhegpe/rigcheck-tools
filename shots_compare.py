@@ -49,6 +49,8 @@ elev = float(kv("elev", "10"))     # 相机俯角（度）：给地面与投影�
 dist = float(kv("dist", "0"))      # 0=按包围盒自动推距离
 ortho = kv("ortho", "0") == "1"
 floor_on = kv("floor", "1") == "1"
+stereo = kv("stereo", "0") == "1"   # 微动视差对：同机位横移 ±sep，出 L/R 供立体/抖动观看
+sep = float(kv("sep", "3.0"))
 mode = kv("mode", "local")   # local=骨局部欧拉（与 deform/bindgate 探针同口径）| world=pose_util 世界轴
 preview = kv("preview", "")
 os.makedirs(outdir, exist_ok=True)
@@ -217,14 +219,18 @@ AZI = {"side": 90.0, "front": 0.0, "q34": 52.0}
 
 def shoot(tag2, target, d=0.0):
     for v in views:
-        a = math.radians(AZI.get(v, 90.0))
+        base = math.radians(AZI.get(v, 90.0))
         e = math.radians(elev)
-        dirv = Vector((math.sin(a), -math.cos(a), math.tan(e))).normalized()
-        cam.location = target + dirv * (d or (dist or auto_dist(target)))
-        cam.rotation_euler = (target - cam.location).to_track_quat("-Z", "Y").to_euler()
-        sc.render.filepath = os.path.join(outdir, "%s_%s_%s.png" % (tag, tag2, v))
-        bpy.ops.render.render(write_still=True)
-        print("SHOT", sc.render.filepath)
+        offs = [(-sep, "L"), (sep, "R")] if stereo else [(0.0, "")]
+        for off, sfx in offs:
+            a = base + math.radians(off)
+            dirv = Vector((math.sin(a), -math.cos(a), math.tan(e))).normalized()
+            cam.location = target + dirv * (d or (dist or auto_dist(target)))
+            cam.rotation_euler = (target - cam.location).to_track_quat("-Z", "Y").to_euler()
+            name = "%s_%s_%s%s.png" % (tag, tag2, v, ("_" + sfx) if sfx else "")
+            sc.render.filepath = os.path.join(outdir, name)
+            bpy.ops.render.render(write_still=True)
+            print("SHOT", sc.render.filepath)
 
 
 # ---- 1) 静息 ----

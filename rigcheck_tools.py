@@ -56,6 +56,10 @@ TOOLS = {
         "digest": ("红线", "PREVIEW", "METRICS"), "entry": None,
         "purpose": "同机位静息/现状/预期三态对照图：逐边拉伸差染红橙（gate 9mm，>2x 记尖峰），预期态用带状加环线代理",
     },
+    "stereo_pair": {
+        "file": "stereo_pair.py", "runner": "py", "digest": ("STEREO",), "entry": None,
+        "purpose": "L/R 视差对转三种观看形态：并排/红青/抖动 GIF（单图看不出远近时用）",
+    },
     "shots_compare_sheet": {
         "file": "shots_compare_sheet.py", "runner": "py",
         "digest": ("SHEET",), "entry": None,
