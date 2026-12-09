@@ -186,3 +186,26 @@ def silhouette_compare(points_rest, points_pose, size=64):
         b = silhouette_grid(points_pose, size, axes)
         out[name] = round(mask_diff(a, b), 4)
     return out
+
+# 资产先天不支持的 DEF：米特手（palm/f_/thumb/toe）、纯贴图脸（brow/lid/ear/nose/lip/jaw/chin/forehead/cheek/tongue/teeth）、
+# 平胸/短发时无几何可形变的 breast/head。这些无权重属正常，按能力白名单豁免。
+CAPABILITY_PREFIXES = (
+    "DEF-f_", "DEF-thumb", "DEF-palm", "DEF-toe",
+    "DEF-brow", "DEF-lid", "DEF-ear", "DEF-nose", "DEF-lip", "DEF-jaw",
+    "DEF-chin", "DEF-forehead", "DEF-cheek", "DEF-tongue", "DEF-teeth",
+    "DEF-breast", "DEF-head",
+)
+
+
+def classify_orphans(orphan_names, whitelist=CAPABILITY_PREFIXES):
+    """把无权重 DEF 分成「资产先天不支持」与「结构性缺失」两类。
+
+    前者（手指/手掌/脚趾/面部/胸部）在合并手掌 + 贴图脸的资产里注定不形变，可豁免；
+    后者（spine/thigh/shin/upper_arm/shoulder/foot/hair 等）说明权重没铺到该铺的骨，
+    是必须修的真问题——白名单绝不能顺手放过它们。
+    """
+    cap, structural = [], []
+    for n in orphan_names:
+        (cap if any(n.startswith(p) for p in whitelist) else structural).append(n)
+    return {"capability": sorted(cap), "structural": sorted(structural),
+            "ok": not structural}

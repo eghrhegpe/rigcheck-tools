@@ -9,8 +9,8 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rig_health import (INF_MAX, VOL_DROP, health_issues, mask_diff, silhouette_grid,
-                        spread_ratio, volume_ratio, weights_stats)
+from rig_health import (INF_MAX, VOL_DROP, classify_orphans, health_issues, mask_diff,
+                        silhouette_grid, spread_ratio, volume_ratio, weights_stats)
 from rigcheck_util import ensure_utf8_stdio
 
 SNAP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".work",
@@ -54,6 +54,14 @@ def main():
     g1 = silhouette_grid(pts, 8, (0, 2))
     g2 = silhouette_grid(pts, 8, (0, 2))
     assert g1 == g2 and sum(g1) >= 3  # 4 点投到 (x,z) 有 1 点重合
+
+    # 7b) 孤儿 DEF 三分类：手指/面部豁免，脊柱/大腿/hair 属结构性缺失
+    c = classify_orphans(["DEF-f_index.01.L", "DEF-palm.02.R", "DEF-forehead.R.001",
+                          "DEF-spine", "DEF-thigh.L.001", "DEF-hair_long_01.01.L"])
+    assert c["capability"] == ["DEF-f_index.01.L", "DEF-forehead.R.001", "DEF-palm.02.R"]
+    assert c["structural"] == ["DEF-hair_long_01.01.L", "DEF-spine", "DEF-thigh.L.001"]
+    assert c["ok"] is False
+    assert classify_orphans(["DEF-lip.B.L", "DEF-toe.R"])["ok"] is True
 
     # 8) 真件快照：改后用零跳过重排 → 影响数回到 4；静息剪影 0 差异
     d = json.load(open(SNAP, encoding="utf-8"))
