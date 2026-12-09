@@ -9,7 +9,7 @@ const CSS = `
 .uv-read-split { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(360px,.85fr);
   gap:14px; align-items:stretch; }
 .uv-read-split .uv-3d-card { display:flex; flex-direction:column; }
-.uv-read-split .uv-3d-card .uv-3d-wrap { flex:1 1 auto; min-height:300px; height:auto; }
+.uv-read-split .uv-3d-card .uv-3d-wrap { flex:0 1 auto; min-height:300px; height:min(360px, 44vh); }
 .uv-read-data { min-width:0; }
 .uv-read-data .uv-q:first-child { margin-top:0; }
 @media (max-width:1200px) { .uv-read-split { grid-template-columns:1fr; } }
@@ -118,6 +118,9 @@ export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
   scene.background = new THREE.Color(0x0d141d);
   const camera = new THREE.PerspectiveCamera(42, 1, 0.02, 100);
   camera.position.set(2.35, 0.18, 0);
+  // 竖画布（窄 pane）水平 FOV 会塌到 ~18°，模型角宽 ~37° 直接被裁——按宽高比把机位推远，
+  // 保证水平半 FOV 始终容得下归一化后的 1.6 单位宽模型。
+  let fitDist = 2.35;
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
   controls.target.set(0, 0, 0);
@@ -182,6 +185,17 @@ export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
     const w = Math.max(160, Math.floor(r.width)), h = Math.max(160, Math.floor(r.height));
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
+    // 机位随宽高比外推：模型归一化后最宽 ~1.6 单位（半径 ~0.8+标记），水平半 FOV = atan(tan(21°)·aspect)。
+    // 窄 pane（aspect<1）水平 FOV 塌到 ~18°，模型角宽 ~37° 被横向裁——按 tan(halfW) 反推所需距离，
+    // 保证 0.8/sin(halfW) 容得下。aspect≥1 时维持原机位 2.35。
+    const halfW = Math.atan(Math.tan(THREE.MathUtils.degToRad(21)) * camera.aspect);
+    const dist = Math.max(2.35, 0.8 / Math.max(Math.tan(halfW), 1e-3));
+    if (Math.abs(dist - fitDist) > 0.05) {
+      const dir = camera.position.clone().normalize();
+      camera.position.copy(dir.multiplyScalar(dist));
+      fitDist = dist;
+      controls.update();
+    }
     camera.updateProjectionMatrix();
   }
   const ro = new ResizeObserver(resize);
@@ -330,7 +344,9 @@ export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(d.uvs, 2));
-    geo.setIndex(d.indices);
+    // three r187 setIndex 只对普通 Array 自动包 BufferAttribute；TypedArray 会被原样赋值，
+    // 渲染器读 index.array 得 undefined → createBuffer 崩「byteLength of undefined」。必须显式包。
+    geo.setIndex(new THREE.BufferAttribute(d.indices, 1));
     geo.computeVertexNormals();
     const pbr = d.pbr;
     let mat;

@@ -580,8 +580,8 @@ export function createUvPane(ctx) {
         g.lineTo(X(uv[c0 * 2]), Y(uv[c0 * 2 + 1]));
         g.closePath();
       }
-      g.strokeStyle = _uv2dMode === 'mix' ? 'rgba(190, 215, 238, .55)' : 'rgba(166, 190, 214, .30)';
-      g.lineWidth = _uv2dMode === 'mix' ? 0.9 : 0.7;
+      g.strokeStyle = _uv2dMode === 'mix' ? 'rgba(190, 215, 238, .62)' : 'rgba(166, 190, 214, .42)';
+      g.lineWidth = _uv2dMode === 'mix' ? 1.0 : 0.9;
       g.stroke();
     }
     if (_uvIslandSel >= 0) {
