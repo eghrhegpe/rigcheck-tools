@@ -32,6 +32,10 @@
                 肩缝 65–81mm 就是这么来的，权重怎么调都补不上。默认 `--chain-mode warn`
                 （存量 Rigify 件普遍如此，翻判词要有意为之）；`--chain-mode fail` 用于出口。
 
+  G10 finger_count 数手指（2026-12-10 加，ADR §二十.65）：手部测地指尖 + 18mm 去重，
+                每侧指管数 ≠ --finger-expect（默认 5）就报——白模阶段连蹼/多指肉眼数不清，
+                同类缺陷等到贴图或特写才发现。默认 `--finger-mode warn`，出口用 fail/off。
+
 `--engine 1`：先把当前件导出 glb 再重导入，所有闸改在**无约束骨链**上跑（与
 `chain_gate` / `SKCHK --glb 1` 同源）；顶点被按 UV/法线拆分，件内绝对数不可与 blend 直接比。
 
@@ -165,6 +169,22 @@ def chain_verdict(n_bad, mode="warn"):
     if not n_bad:
         return "OK"
     return "FAIL" if mode == "fail" else "WARN"
+
+
+def finger_gate_verdict(rows, expect=5, mode="warn"):
+    """G10 判词（纯函数）：每侧指管数 vs 期望；无手件 SKIP；异常见 WARN/FAIL。
+
+    rows: [{"side": "L", "digits": 6}, ...]。默认 warn 与 G9 同口径——存量件别被翻判词，
+    出口/新件显式 `--finger-mode fail`。
+    """
+    mode = str(mode or "warn").lower()
+    if mode == "off" or not rows:
+        return "SKIP"
+    bad = [r for r in rows if int(r.get("digits", 0)) != int(expect)]
+    if not bad:
+        return "OK %d" % int(expect)
+    desc = "，".join("%s=%d" % (r.get("side"), int(r.get("digits", 0))) for r in bad)
+    return ("FAIL" if mode == "fail" else "WARN") + " 指管 %s（期望 %d）" % (desc, int(expect))
 
 
 def part_weight_verdict(rows, min_verts=200, partial_share=0.3):
@@ -494,6 +514,38 @@ def main(argv=None) -> int:
     quiet = "quiet" in o
     engine = str(o.get("engine", "")).lower() not in ("", "0", "false")
 
+    # G10 手指计数（2026-12-10 加）：白模阶段最容易漏的一类——多指/连蹼。只认手部顶点
+    # （hand/finger/thumb 组）+ 测地指尖，不看视角。**必须在 engine 复导之前算**：glb 会把
+    # 网格按 UV/法线拆成三点小岛（koharu 实测 arm_L 拆成 1192 个分量、指管数成 17），
+    # 拓扑口径只能是 blend 原网格；没有 hand 骨的件 SKIP。
+    finger_mode = str(o.get("finger-mode", "warn"))
+    finger_rows = []
+    if finger_mode.lower() != "off":
+        try:
+            import finger_count as fc
+        except Exception as e:
+            fc = None
+            print("GATE G10 finger SKIP（finger_count 不可用：%s）" % e)
+        if fc is not None:
+            expect = int(o.get("finger-expect", 5))
+            _arm = next((x for x in bpy.data.objects
+                         if x.type == "ARMATURE" and "DEF-hand.L" in x.data.bones), None)
+            for side in ("L", "R"):
+                bn = "DEF-hand." + side
+                if _arm is None or bn not in _arm.data.bones:
+                    continue
+                part = str(o.get("finger-part-" + side.lower(), "arm_" + side))
+                if part not in bpy.data.objects:
+                    continue
+                try:
+                    r = fc.count_side(side, part, bn, float(o.get("finger-merge", 0.018)), expect)
+                except Exception as e:
+                    print("GATE G10 finger %s SKIP（%s）" % (side, e))
+                    continue
+                finger_rows.append(r)
+    g10 = finger_gate_verdict(finger_rows, int(o.get("finger-expect", 5)), finger_mode)
+
+
     # --engine：把当前件导出成 glb 再重导入，后面所有闸都在**无约束骨链**上跑。
     # 为什么（ADR §二十.65）：blend 里的 DEF 骨被 COPY_TRANSFORMS/Stretch To 钉住，
     # 直接掰 DEF 得到的是「局部动、链路不动」的读数（G6 skin 2.58× 就是这么来的）；
@@ -605,6 +657,12 @@ def main(argv=None) -> int:
                  "%s←%s %d" % (b, p, n) for b, p, n in chain_bad[:6])
              + (" 等" if len(chain_bad) > 6 else "")))
 
+    print("GATE G10 finger_count %s｜%s%s"
+          % (g10,
+             "，".join("%s %d 指（手部 %d 顶点、候选凸起 %d）"
+                       % (r["side"], r["digits"], r["hand_verts"], r["tip_candidates"])
+                       for r in finger_rows) or "无手件",
+             "｜blend 拓扑口径（引擎复导会按 UV/法线拆点，指管不可数）"))
     # G2b 件级零权重（2026-12-09 加）：G2 是**整模**口径，一个整件全零权重会被别的件的
     # 好权重平均进 100%（unicorn 的 hair_long_L 7136 顶点就是这么被漏掉的，还是单壳守卫
     # 顺带撞见的）。方向与 fit_probe 的骨→件 `EMPTY(nw=0)` 对称：这里是 件→骨。
@@ -992,9 +1050,10 @@ def main(argv=None) -> int:
         bpy.context.scene.frame_set(bpy.context.scene.frame_current)
 
     fail = fail_codes((("G1", g1), ("G2", g2), ("G2b", g2b), ("G3", g3),
-                       ("G6", g6), ("G7", g7), ("G8", g8), ("G9", g9)))
+                       ("G6", g6), ("G7", g7), ("G8", g8), ("G9", g9), ("G10", g10)))
     warns = [w for w, v in (("G4", g4), ("G5", "WARN" if g5 else "OK"),
-                            ("G6", g6), ("G9", g9)) if v != "OK"]
+                            ("G6", g6), ("G9", g9), ("G10", g10)) if v != "OK"]
+    warns = sorted({w.split()[0] for w in warns})
     # 权重来源（ADR §二十.29）：artist/source 说明「没被 rebuild 换过」，rebuild 说明
     # 「这份读数是重建产物的」，判词旁边必须看得见，避免又把重绑读数当资产属性。
     wsrc = ""
@@ -1036,6 +1095,12 @@ def main(argv=None) -> int:
                                        "bone_mm": round(r["bone_mm"], 1), "dom": r.get("dom")}
                                       for r in clip_info.get("big_suspect", [])],
                       "reason": clip_info.get("reason")},
+               "g10": {"verdict": g10, "mode": finger_mode,
+                       "expect": int(o.get("finger-expect", 5)),
+                       "sides": [{"side": r["side"], "digits": r["digits"],
+                                  "hand_verts": r["hand_verts"],
+                                  "tips": r["tip_candidates"],
+                                  "points": [p for _, p in r["points"]]} for r in finger_rows]},
                "g9": {"verdict": g9, "mode": chain_mode,
                       "weighted": len(weighted),
                       "broken": [{"bone": b, "parent": p, "verts": n}

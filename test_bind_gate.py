@@ -275,4 +275,13 @@ check("探针预设 wide 十骨含腰",
 check("探针逗号表原样解析", bg.expand_probes("DEF-thigh.L, DEF-spine.005")
       == ["DEF-thigh.L", "DEF-spine.005"])
 
+# G10 手指计数（ADR §二十.65 十九）
+_i = lambda l, r: [{"side": "L", "digits": l}, {"side": "R", "digits": r}]
+check("G10 5/5 判 OK", bg.finger_gate_verdict(_i(5, 5)) == "OK 5")
+check("G10 6/6 默认只有 WARN", bg.finger_gate_verdict(_i(6, 6)).startswith("WARN"))
+check("G10 6/6 fail 模式判 FAIL", bg.finger_gate_verdict(_i(6, 6), 5, "fail").startswith("FAIL"))
+check("G10 少指也报", bg.finger_gate_verdict(_i(4, 5)).startswith("WARN"))
+check("G10 off 记 SKIP", bg.finger_gate_verdict(_i(6, 6), 5, "off") == "SKIP")
+check("G10 无手件 SKIP", bg.finger_gate_verdict([]) == "SKIP")
+
 print("OK %d 项（G1/G2/G2b/G3/G4/G6abs/G9 边界 + 位移读数 + T1 烟测同件指纹）" % OK)

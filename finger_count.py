@@ -14,6 +14,8 @@
   3. 手部顶点里的**测地局部极大**（2 环最大 + 突出度 >4mm）就是指尖候选：
      一根手指的指尖无论从哪个视角看都满足，且不受相机影响。
   4. 候选按 `--merge` 半径去重（同一指管的双凸起会并掉），剩下的就是指管数。
+     **口径弱点**：去重半径是硬阈值。koharu 实测同一份网格，10/18/25/32mm → 7 / 5·6 / 4 / 3；
+     候选凸起数（7）才是稳的原始信号，去重数是「至少这么多根」。
   5. 超 `--expect` 判 WARN 并把每个指尖坐标打出来，供渲染标记复核。
 
 口径边界：只数「指尖凸起」，不判长短、不判关节位置；蹼连得极深时会把两根并成一根（少报
@@ -35,7 +37,11 @@ except ModuleNotFoundError:      # pragma: no cover
 
 
 def dedupe_tips(points, dists, merge=0.018):
-    """指尖候选去重（纯函数）：按测地距离从远到近，离已保留点 < merge 的并掉。"""
+    """指尖候选去重（纯函数）：按测地距离从远到近，离已保留点 < merge 的并掉。
+
+    注意口径：merge 是硬阈值，**数出来的指管数对它敏感**（koharu 实测 10/18/25/32mm 把
+    同一份网格数成 7 / 5·6 / 4 / 3）。所以判词必须同时给候选数，人工标点复核一次。
+    """
     kept = []
     for i in np.argsort(-np.asarray(dists)):
         p = np.asarray(points)[i]
@@ -64,7 +70,7 @@ def count_side(side, part=None, bone=None, merge=0.018, expect=5):
     import re
     pat = re.compile(r"(hand|finger|thumb|f_index|f_middle|f_ring|f_pinky)", re.I)
     groups = {g.index: g.name for g in m.vertex_groups if pat.search(g.name)}
-    V = np.array([v.co[:] for v in m.data.vertices])
+    V = np.array([(m.matrix_world @ v.co)[:] for v in m.data.vertices])
     W = np.zeros(len(V))
     for v in m.data.vertices:
         for g in v.groups:
@@ -76,25 +82,49 @@ def count_side(side, part=None, bone=None, merge=0.018, expect=5):
     for (a, b), l in zip(E, L):
         adj.setdefault(int(a), []).append((int(b), float(l)))
         adj.setdefault(int(b), []).append((int(a), float(l)))
-    head = np.array(arm.data.bones[bone].head_local[:])
-    src = list(np.where(np.linalg.norm(V - head, axis=1) < 0.006)[0])
-    d = np.full(len(V), 1e9)
-    import heapq
-    h = []
-    for s in src:
-        d[s] = 0.0
-        h.append((0.0, int(s)))
-    heapq.heapify(h)
-    while h:
-        du, u = heapq.heappop(h)
-        if du > d[u] + 1e-12:
+    head = np.array((arm.matrix_world @ arm.data.bones[bone].head_local)[:])
+    # 手部顶点图：glb 复导后手会按 UV/法线拆成独立岛，不能只从腕环一个种子做 Dijkstra
+    # （koharu engine 口径实测只剩 72 个顶点可达，指管被数成 1）。逐连通分量各种一个
+    # 种子（该分量里离手骨 head 最近的点），分量内测地距离比。
+    handset = [i for i in range(len(V)) if W[i] > 0.2]
+    comp = {}
+    cid = 0
+    for g in handset:
+        if g in comp:
             continue
-        for w, l in adj.get(u, ()):
-            nd = du + l
-            if nd < d[w] - 1e-12:
-                d[w] = nd
-                heapq.heappush(h, (nd, w))
-    hand = [i for i in range(len(V)) if W[i] > 0.2 and d[i] < 1e8]
+        stack = [g]; comp[g] = cid
+        while stack:
+            u = stack.pop()
+            for w, _l in adj.get(u, ()):
+                if w not in comp and W[w] > 0.2:
+                    comp[w] = cid; stack.append(w)
+        cid += 1
+    d = np.full(len(V), 1e9)
+    par = [-1] * len(V)
+    import heapq
+    for c in range(cid):
+        verts = [i for i in handset if comp[i] == c]
+        seeds = [i for i in verts if float(np.linalg.norm(V[i] - head)) <= 0.006]
+        if not seeds:
+            seeds = [min(verts, key=lambda i: float(np.linalg.norm(V[i] - head)))]
+        sd = seeds[0]
+        for i in seeds:
+            d[i] = 0.0
+        h = [(0.0, i) for i in seeds]
+        heapq.heapify(h)
+        while h:
+            du, u = heapq.heappop(h)
+            if du > d[u] + 1e-12:
+                continue
+            for w, l in adj.get(u, ()):
+                if comp.get(w) != c:
+                    continue
+                nd = du + l
+                if nd < d[w] - 1e-12:
+                    d[w] = nd
+                    par[w] = u
+                    heapq.heappush(h, (nd, w))
+    hand = [i for i in handset if d[i] < 1e8]
     dmax = max([d[i] for i in hand] + [1e-9])
     tips, dd = [], []
     for g in hand:
