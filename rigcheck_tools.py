@@ -488,6 +488,13 @@ TOOLS["gen3d_drive"] = {"file": "gen3d_drive.py", "runner": "blender_script",
 # 既然改成 Blender 语义，就别让它留在 CLI 表里自相矛盾
 _BUCKET_CLI_12_05.pop("gen3d_drive", None)
 
+# ── 12-10：IK 交付验收（四条口径 + 双侧取最差）──────────────────────────────
+# blender 带 CLI：`blender -b --factory-startup -P ik_accept.py -- <glb> <out.json> [--mm 40]`。
+# 它 2026-12-09 就发源在 .work 里，一直没进 TOOLS（台账读它的 json 也只抄了 L 侧）。
+TOOLS["ik_accept"] = {"file": "ik_accept.py", "runner": "blender_script",
+                      "digest": ("IK_ACCEPT",), "entry": None,
+                      "what": "IK 交付验收四条（跟手/拉伸/闭合/对称），输出双侧结论 res[both]"}
+
 # ── 12-06：判据判别力体检（docs/738 的可复算版）──────────────────────────────
 # 只读 reports/*.json，不开 Blender、不读资产字节：审的是「已落盘的判断分不分得开」。
 # 走 raw 通用启动器，不单独占子命令（它是体检，不是闸门；同 retire 只报不红）。

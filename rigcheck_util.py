@@ -1419,3 +1419,52 @@ def side_or_x(name: str, x_mean: float) -> str:
     if s:
         return s
     return "L" if x_mean < 0 else "R"
+
+
+IK_P99_GATE = 1.20
+IK_MAX_GATE = 2.00
+
+
+def dual_worst(left: dict, right: dict, p99_gate: float = IK_P99_GATE,
+               max_gate: float = IK_MAX_GATE, ratio_tol: float = 0.10,
+               close_mm: float = 2.0, sym_tol: float = 0.05) -> dict:
+    """两侧 IK 读数 → 双侧口径结论（台账 `P0 链弯台账` L/M/N 列的唯一实现）。
+
+    **为什么有它**：`ik_accept.py` 逐侧各量一遍，但汇总台账原来只抄了 `res["L"]`，
+    右腿更差的读数没进表——实测 25 件里 11 件右腿越线，其中 5 件在台账里还是「合格」。
+    根因不是探针，是汇总侧没有「双侧取最差」这一步，所以把它收成一处纯函数。
+
+    口径是台账 A17 的四条（两侧都要测，取更差那侧判）：
+      跟手度 |ratio-1| <= 0.10；局部拉伸 p99 <= 1.20、max <= 2.00
+      （1.2~2.0 要单列，>2 基本是 STRETCH_TO 没关）；闭合 <= 2mm；对称 |ratio_L-ratio_R| <= 0.05。
+    worst 侧按 `(max, p99)` 逐项比，取更差那侧的整组值（不跨侧拼值——
+    拼出来的数在图上找不到对应那一条边，人说不出话）。两侧完全打平时取 L。
+
+    任一侧缺 `stretch_p99`（无脚部顶点）→ `NA`，不当 0 也不当通过。
+    返回里 `reasons` 列出每一条越线项（含具体侧与数值），判词要能一句话说出为什么红。
+    """
+    ls, rs = (left or {}).get("stretch_p99"), (right or {}).get("stretch_p99")
+    if ls is None or rs is None:
+        return {"verdict": "NA", "worst_side": None, "worst_p99": None, "worst_max": None,
+                "reasons": ["无脚部顶点，两侧都无读数"]}
+    lk = (float(left.get("stretch_max") or 0), float(ls))
+    rk = (float(right.get("stretch_max") or 0), float(rs))
+    win, side = (lk, "L") if lk > rk else (rk, "R")
+    reasons = []
+    for tag, d in (("L", left), ("R", right)):
+        r, cl = d.get("ratio"), d.get("closure_mm")
+        if r is not None and abs(float(r) - 1) > ratio_tol:
+            reasons.append(f"跟手度 {tag}={float(r):.3f}（|Δ|>{ratio_tol:.2f}）")
+        if cl is not None and float(cl) > close_mm:
+            reasons.append(f"闭合 {tag}={float(cl):.2f}mm>{close_mm}mm")
+    for tag, mx, p in (("L", lk[0], lk[1]), ("R", rk[0], rk[1])):
+        if p > p99_gate:
+            reasons.append(f"p99 {tag}={p:.3f}>{p99_gate}")
+        if mx > max_gate:
+            reasons.append(f"max {tag}={mx:.3f}>{max_gate}（STRETCH_TO 未关）")
+    lr, rr = left.get("ratio"), right.get("ratio")
+    if lr is not None and rr is not None and abs(float(lr) - float(rr)) > sym_tol:
+        reasons.append(f"左右不对称 |{float(lr):.3f}-{float(rr):.3f}|>{sym_tol:.2f}")
+    return {"verdict": "FAIL" if reasons else "PASS", "worst_side": side,
+            "worst_p99": round(win[1], 3), "worst_max": round(win[0], 3),
+            "reasons": reasons}
