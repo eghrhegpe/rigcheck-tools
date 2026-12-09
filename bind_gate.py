@@ -332,7 +332,12 @@ def main(argv=None) -> int:
     print("GATE G1 part_share %s 最大件 %.1f%%（%d/%d 顶点，%d 件，阈值 ≤%.0f%%）"
           % (g1, 100.0 * big / max(1, total), big, total, len(meshes), 100 * max_share))
 
-    # G2 heat 覆盖（权重和 ≥0.9 且至少一个 DEF 组有权重）
+    # G2 heat 覆盖（**至少一个 DEF 组有权重**就够）
+    # 口径修正（ADR §二十.29）：原来是「权重和 ≥0.9」。Armature 修改器在变形时会按
+    # 顶点总权重归一化，所以 `spine.002 0.45 + spine.003 0.30`（和 0.75）和 1.00 的
+    # 效果完全一样。matsuri 源权重里有 4563 个顶点和落在 0.5–0.9（美术手刷未 Normalize
+    # All），旧口径把它们判成「heat 没覆盖」→ 触发了整模重绑，反而把 1.76×/2.18× 的
+    # 好权重换成 2.92×/3.04× 并摘掉臂骨（G3 FAIL）。这里只判「一个变形权重都没有」。
     good = 0
     worst = None
     stuck = {}          # 件名 -> 权重和<0.9 的顶点位掩码（G7 用来分「拖动」与「卡住」）
@@ -342,7 +347,7 @@ def main(argv=None) -> int:
         for v in m.data.vertices:
             s = sum(gr.weight for gr in v.groups
                     if names[gr.group] in deform and gr.weight > 0)
-            if s >= 0.9:
+            if s > 1e-4:
                 good += 1
             else:
                 zero += 1
@@ -353,7 +358,7 @@ def main(argv=None) -> int:
             worst = (m.name, zero, len(m.data.vertices))
     cov = good / max(1, total)
     g2 = coverage_verdict(cov, min_cov)
-    print("GATE G2 heat_cov %s 权重和≥0.9 覆盖 %.1f%%（%d/%d）%s"
+    print("GATE G2 heat_cov %s 有权重覆盖 %.1f%%（%d/%d）%s"
           % (g2, 100 * cov, good, total,
              "" if not worst else "｜最差 %s %d/%d 顶点" % worst))
 
