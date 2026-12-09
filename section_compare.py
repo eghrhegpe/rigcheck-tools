@@ -3,17 +3,21 @@
 
     blender -b x.blend --python section_compare.py -- \
         --part cloth_top --z 0.78 --bone DEF-spine.004 --deg -30 --out p.png \
-        [--collapse] [--scale 0.34]
+        [--collapse] [--scale 0.34] [--show-all] [--hot] [--hot-thr 2.5]
 
 为什么要有（2026-12-09）：闸门只给数字，`4.43× → 1.86×` 看不出「怎么坏的」。
-把布料沿水平面切掉上半、把切口封上、从上往下拍，撕裂处会直接**飞出一圈尖刺/翻折面片**，
-不撕的地方就是干净的一圈椭圆。这就是「横截面」这一眼。
+把布料沿水平面切掉上半、把切口封上、从上往下拍，撕裂处会直接飞出一圈尖刺/翻折面片，
+不撕的地方就是干净的一圈椭圆。
 
 口径：
 - 姿势用 `pose_util.mute/set_world`（rigify 的 COPY_TRANSFORMS 会盖掉直接摆骨）。
-- 切开的是**摆完姿势后的求值网格**（不是 rest），所以看到的是该姿势下真实撕裂。
+- 切开的是**摆完姿势后的求值网格**（不是 rest），看到的就是该姿势下真实撕裂。
 - `--collapse` 先把多段 B-Bone 折成单段（== LBS/引擎），用来和作者骨架对照。
-- 默认只显示切出来的那一件；`--show-all` 保留其余网格当参照（会挡视线，慎用）。
+
+对外可复用（bind_gate 判红时直接调）：
+- `hottest_z(part, bone, deg)`：热边中点 z 中位数 = 「坏在哪就切哪」的刀面；
+- `render_slice(part, z, out, hot=True)`：在当前姿势下切 + 封口 + 渲染；
+  `hot=True` 把 ratio>thr 的热边描成红线（单张图也能指出撕裂在哪条边，不必靠对照）。
 """
 import sys
 import bmesh
@@ -38,49 +42,104 @@ def _main_armature():
                                       if m.type == "MESH" and m.parent == a))
 
 
-def main() -> int:
-    o = parse_kv_argv()
-    part = str(o.get("part", "cloth_top"))
-    zcut = float(o.get("z", 0.78))
-    bone = str(o.get("bone", ""))
-    deg = float(o.get("deg", 0.0))
-    out = str(o.get("out", ""))
-    if not out:
-        print("section 需要 --out", file=sys.stderr)
-        return 2
+def hottest_z(part_name, bone, deg, thr=2.5):
+    """摆好该骨该角度后，找「最热边」所在的高度当刀面。
 
+    不用件 bbox 中点：撕裂只在接缝那一圈（unicorn 在肩带 z≈0.78，件中点却在腰），
+    切腰拍不到东西。返回 (z, 热边数)；没有热边时退回顶点 z 中位数。
+    """
+    import numpy as np
     arm = _main_armature()
-    if arm is None:
-        print("section 找不到骨架", file=sys.stderr)
-        return 2
-    if "collapse" in o:
-        n = sum(1 for b in arm.data.bones if b.bbone_segments > 1)
-        for b in arm.data.bones:
-            if b.bbone_segments > 1:
-                b.bbone_segments = 1
-        print("SECTION collapse B-Bone %d 根" % n)
-
-    if bone:
-        pose_util.unmute_all()
-        pb = arm.pose.bones.get(bone)
-        if pb is None:
-            print("section 找不到骨 %s" % bone, file=sys.stderr)
-            return 2
-        pose_util.mute(pb)
-        pose_util.set_world(pb, "x", deg)
+    tgt = bpy.data.objects.get(part_name)
+    if arm is None or tgt is None:
+        return None, 0
+    pb = arm.pose.bones.get(bone)
+    if pb is None:
+        return None, 0
+    pose_util.unmute_all()
+    pose_util.mute(pb)
+    pose_util.set_world(pb, "x", deg)
     bpy.context.view_layer.update()
+    dg = bpy.context.evaluated_depsgraph_get()
+    me = tgt.evaluated_get(dg).to_mesh()
+    rest = np.array([(tgt.matrix_world @ v.co)[:] for v in tgt.data.vertices])
+    now = np.array([(tgt.matrix_world @ me.vertices[i].co)[:] for i in range(len(me.vertices))])
+    E = np.array([e.vertices[:] for e in tgt.data.edges])
+    if not len(E):
+        return float(np.median(now[:, 2])), 0
+    L0 = np.linalg.norm(rest[E[:, 0]] - rest[E[:, 1]], axis=1)
+    L1 = np.linalg.norm(now[E[:, 0]] - now[E[:, 1]], axis=1)
+    ok = L0 >= 0.002
+    r = np.where(ok, L1 / np.maximum(L0, 1e-9), 0.0)
+    hot = r > thr
+    if not hot.any():
+        return float(np.median(now[:, 2])), 0
+    zm = (now[E[hot, 0], 2] + now[E[hot, 1], 2]) * 0.5
+    return float(np.median(zm)), int(hot.sum())
 
-    tgt = bpy.data.objects.get(part)
+
+def hot_edges_now(part_name, thr=2.5):
+    """当前姿势下 ratio>thr 的边，返回 [(x1,y1,x2,y2,z), …]（世界系，给切面图描边用）。"""
+    import numpy as np
+    tgt = bpy.data.objects.get(part_name)
+    if tgt is None or not len(tgt.data.edges):
+        return []
+    dg = bpy.context.evaluated_depsgraph_get()
+    me = tgt.evaluated_get(dg).to_mesh()
+    rest = np.array([(tgt.matrix_world @ v.co)[:] for v in tgt.data.vertices])
+    now = np.array([(tgt.matrix_world @ me.vertices[i].co)[:] for i in range(len(me.vertices))])
+    E = np.array([e.vertices[:] for e in tgt.data.edges])
+    L0 = np.linalg.norm(rest[E[:, 0]] - rest[E[:, 1]], axis=1)
+    L1 = np.linalg.norm(now[E[:, 0]] - now[E[:, 1]], axis=1)
+    ok = L0 >= 0.002
+    r = np.where(ok, L1 / np.maximum(L0, 1e-9), 0.0)
+    hot = r > thr
+    out = []
+    idx = np.where(hot)[0]
+    idx = idx[np.argsort(-r[idx])]          # 最热的先画：叠色时红得最实的是最坏那条
+    for i in idx:
+        a, b = E[i]
+        pa, pb = now[a], now[b]
+        out.append((float(pa[0]), float(pa[1]), float(pb[0]), float(pb[1]),
+                    float((pa[2] + pb[2]) * 0.5), float(r[i])))
+    return out
+
+
+def _add_hot_overlay(segs, zcut, width, top=40):
+    """把热边画成贴在切面上的红色细带（俯拍时就是一条红线）。
+
+    只画最热的 top 条：81 条全画会糊成一坨红斑，反而看不出「哪一圈断」。
+    """
+    verts, faces = [], []
+    for x1, y1, x2, y2, _z, _r in segs[:top]:
+        dx, dy = x2 - x1, y2 - y1
+        n = (dx * dx + dy * dy) ** 0.5 or 1.0
+        px, py = -dy / n * width * 0.5, dx / n * width * 0.5
+        z = zcut + 0.0008
+        i = len(verts)
+        verts += [(x1 + px, y1 + py, z), (x1 - px, y1 - py, z),
+                  (x2 - px, y2 - py, z), (x2 + px, y2 + py, z)]
+        faces.append((i, i + 1, i + 2, i + 3))
+    me = bpy.data.meshes.new("SECTION_HOT")
+    me.from_pydata(verts, [], faces)
+    ob = bpy.data.objects.new("SECTION_HOT", me)
+    ob.color = (1.0, 0.10, 0.10, 1.0)
+    bpy.context.scene.collection.objects.link(ob)
+    return ob
+
+
+def render_slice(part_name, zcut, out, px=620, scale=0.34, show_all=False, hot=False, hot_thr=2.5,
+                 hot_top=40):
+    """在**当前姿势**下把件沿 z 平面切开、封口、正交俯拍，返回图片路径。"""
+    tgt = bpy.data.objects.get(part_name)
     if tgt is None or tgt.type != "MESH":
-        print("section 找不到件 %s" % part, file=sys.stderr)
-        return 2
-
+        print("section 找不到件 %s" % part_name, file=sys.stderr)
+        return ""
     dg = bpy.context.evaluated_depsgraph_get()
     me = bpy.data.meshes.new_from_object(tgt.evaluated_get(dg))
     cut = bpy.data.objects.new("SECTION_CUT", me)
     bpy.context.scene.collection.objects.link(cut)
     cut.matrix_world = tgt.matrix_world.copy()
-
     bm = bmesh.new()
     bm.from_mesh(me)
     res = bmesh.ops.bisect_plane(
@@ -92,12 +151,15 @@ def main() -> int:
     bm.to_mesh(me)
     bm.free()
     cut.color = (1.0, 0.30, 0.30, 1.0)
-
-    show_all = "show-all" in o
+    hots = []
+    if hot:
+        segs = hot_edges_now(part_name, hot_thr)
+        if segs:
+            hots.append(_add_hot_overlay(segs, zcut, width=max(0.0012, 0.0016 * scale / 0.34),
+                                        top=int(hot_top)))
     for m in bpy.data.objects:
         if m.type == "MESH":
-            m.hide_render = (m is not cut) if not show_all else False
-
+            m.hide_render = (not show_all) and (m is not cut) and (m not in hots)
     sc = bpy.context.scene
     cam = bpy.data.objects.get("SECTION_CAM")
     if cam is None:
@@ -105,21 +167,62 @@ def main() -> int:
         cam = bpy.data.objects.new("SECTION_CAM", cd)
         sc.collection.objects.link(cam)
     cam.data.type = "ORTHO"
-    cam.data.ortho_scale = float(o.get("scale", 0.34))
+    cam.data.ortho_scale = scale
     cam.location = (0.0, 0.0, zcut + 1.0)
     cam.rotation_euler = (0.0, 0.0, 0.0)
     sc.camera = cam
-
     sc.render.engine = "BLENDER_WORKBENCH"
     sh = sc.display.shading
     sh.light = "STUDIO"
     sh.color_type = "OBJECT"
-    sc.render.resolution_x = int(o.get("px", 620))
-    sc.render.resolution_y = int(o.get("px", 620))
+    # 背景固定成浅灰：默认跟场景/主题走，同一口径两次跑会一张白一张黑，拼图时很扎眼
+    try:
+        sh.background_type = "VIEWPORT"
+        sh.background_color = (0.97, 0.97, 0.97)
+    except AttributeError:
+        pass
+    sc.render.resolution_x = px
+    sc.render.resolution_y = px
     sc.render.filepath = out
     bpy.ops.render.render(write_still=True)
-    print("SECTION %s z=%.3f %s %s%.0f -> %s"
-          % (part, zcut, bone or "-", "" if not bone else "x", deg, out))
+    return out
+
+
+def main():
+    o = parse_kv_argv()
+    part = str(o.get("part", "cloth_top"))
+    zcut = float(o.get("z", 0.78))
+    bone = str(o.get("bone", ""))
+    deg = float(o.get("deg", 0.0))
+    out = str(o.get("out", ""))
+    if not out:
+        print("section 需要 --out", file=sys.stderr)
+        return 2
+    arm = _main_armature()
+    if arm is None:
+        print("section 找不到骨架", file=sys.stderr)
+        return 2
+    if "collapse" in o:
+        n = sum(1 for b in arm.data.bones if b.bbone_segments > 1)
+        for b in arm.data.bones:
+            if b.bbone_segments > 1:
+                b.bbone_segments = 1
+        print("SECTION collapse B-Bone %d 根" % n)
+    if bone:
+        pose_util.unmute_all()
+        pb = arm.pose.bones.get(bone)
+        if pb is None:
+            print("section 找不到骨 %s" % bone, file=sys.stderr)
+            return 2
+        pose_util.mute(pb)
+        pose_util.set_world(pb, "x", deg)
+    bpy.context.view_layer.update()
+    if not render_slice(part, zcut, out, px=int(o.get("px", 620)),
+                        scale=float(o.get("scale", 0.34)), show_all="show-all" in o,
+                        hot="hot" in o, hot_thr=float(o.get("hot-thr", 2.5)),
+                        hot_top=int(o.get("hot-top", 40))):
+        return 2
+    print("SECTION %s z=%.3f %s x%+.0f -> %s" % (part, zcut, bone or "-", deg, out))
     return 0
 
 

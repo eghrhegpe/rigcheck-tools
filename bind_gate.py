@@ -402,21 +402,22 @@ def main(argv=None) -> int:
     # 用 2 骨 × 5 格的小扫（不是 49 格全扫）：闸门要能进流水线，20 秒内跑完。
     do_deform = str(o.get("deform-check", "1")) not in ("0", "false", "no")
     g6, worst6, rows6 = "SKIP", {}, []
-    # 判红自动切面（ADR §二十.15/§二十.16）：G6t FAIL 时按「最热边高度」切一刀出图。
+    # 判红自动切面（ADR §二十.16）：G6t FAIL 时按「最热边高度」切一刀出图。
     # 为什么挂在闸门里而不是事后手搓：判红的瞬间才知道是哪根骨、哪个角度、哪个件；
     # 隔一天再查，`worst_bone/deg` 是有的，但「坏在哪一圈」得重新摆姿势才算得出来。
-    def _auto_section(part, bone, deg, out_png) -> str:
+    def _auto_section(part, bone, deg, out_png, hot_edges=False) -> str:
         try:
             import section_compare as _sc
         except Exception:
             return ""
-        z, hot = _sc.hottest_z(part, bone, deg)
+        z, n_hot = _sc.hottest_z(part, bone, deg)
         if z is None:
             return ""
-        p = _sc.render_slice(part, z, out_png, px=560, scale=float(o.get("section-scale", 0.34)))
+        p = _sc.render_slice(part, z, out_png, px=560, scale=float(o.get("section-scale", 0.34)),
+                             hot=hot_edges)
         if p:
             print("SECTION %s @%s %+.0f° z=%.3f（热边 %d 条）-> %s"
-                  % (part, bone, deg, z, hot, out_png))
+                  % (part, bone, deg, z, n_hot, out_png))
         return p
 
     g6t, worst_t, rows_t = "SKIP", {}, []
@@ -490,7 +491,8 @@ def main(argv=None) -> int:
             from pathlib import Path as _P
             base = _P(o["json"]) if o.get("json") else _P(out or ".")
             sect_png = str(base.with_suffix("")) + "_section.png"
-            sect_png = _auto_section(str(wt["part"]), wbone, float(wt.get("x", 0.0)), sect_png) or ""
+            sect_png = _auto_section(str(wt["part"]), wbone, float(wt.get("x", 0.0)),
+                                     sect_png, hot_edges=True) or ""
             # 用 GATE 前缀：run.py 的 VERDICT_KEEP 只放行判词行，别的前缀会被静默吃掉
             if sect_png:
                 print("GATE  section %s（%s %s %s° 热边高度，判红自动出图）"

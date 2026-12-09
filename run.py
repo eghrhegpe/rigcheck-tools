@@ -4558,6 +4558,8 @@ def cmd_section(a) -> int:
     tmp.mkdir(parents=True, exist_ok=True)
     p1, p2 = tmp / "a.png", tmp / "b.png"
     base = ["--part", a.part, "--z", str(a.z), "--scale", str(a.scale), "--px", str(a.px)]
+    if getattr(a, "hot", False):
+        base += ["--hot", "--hot-thr", str(a.hot_thr)]
     if a.bone:
         base += ["--bone", a.bone, "--deg", str(a.deg)]
     for blend, png, extra in ((a.a, p1, []), (a.b, p2, (["--collapse"] if a.collapse_b else []))):
@@ -5143,6 +5145,8 @@ def main(argv=None) -> int:
     se.add_argument("--collapse-b", action="store_true", help="B 版先把多段 B-Bone 折成单段")
     se.add_argument("--scale", type=float, default=0.34, help="正交相机宽度（米）")
     se.add_argument("--px", type=int, default=620)
+    se.add_argument("--hot", action="store_true", help="把 ratio>--hot-thr 的热边描成红线（单张也能看出撕在哪）")
+    se.add_argument("--hot-thr", dest="hot_thr", type=float, default=2.5)
     se.set_defaults(func=cmd_section)
 
     pv = sub.add_parser("views", help="视觉联审：姿态矩阵×视角×热力 → 一格一标题的对照表（docs/1003）",
