@@ -24,7 +24,7 @@ if str(HERE) not in sys.path:
 
 def parse_argv():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    o = {"out": "seamlock.blend", "grid": 1e-4, "top": 4, "dry": False, "rings": 0, "harmonic": 0, "project": 0, "iters": 10}
+    o = {"out": "seamlock.blend", "grid": 1e-4, "top": 4, "dry": False, "rings": 0, "harmonic": 0, "project": 0, "iters": 10, "only": "", "take": ""}
     i = 0
     while i < len(argv):
         if argv[i] == "--out":
@@ -41,6 +41,10 @@ def parse_argv():
             o["iters"] = int(argv[i + 1]); i += 2
         elif argv[i] == "--harmonic":
             o["harmonic"] = int(argv[i + 1]); i += 2
+        elif argv[i] == "--take":
+            o["take"] = argv[i + 1]; i += 2
+        elif argv[i] == "--only":
+            o["only"] = argv[i + 1]; i += 2
         elif argv[i] == "--dry":
             o["dry"] = True; i += 1
         else:
@@ -90,16 +94,26 @@ def main():
                 return k, gid - starts[k]
         raise IndexError(gid)
 
+    only = {p.strip() for p in str(o.get("only") or "").split(",") if p.strip()}
     touched, moved = set(), 0
     for a, b in zip(i0.tolist(), i1.tolist()):
         ka, ia = loc(a); kb, ib = loc(b)
+        if only:
+            pk = "|".join(sorted((meshes[ka].name, meshes[kb].name)))
+            if pk not in {("|".join(sorted(t.split("|"))) if "|" in t else t) for t in only}:
+                continue
         wa, wb = W[ka][ia], W[kb][ib]
         if wa == wb:
             continue
-        merged = {}
-        for d in (wa, wb):
-            for g, w in d.items():
-                merged[g] = merged.get(g, 0.0) + 0.5 * w
+        if o["take"] == "b":
+            merged = dict(wb)
+        elif o["take"] == "a":
+            merged = dict(wa)
+        else:
+            merged = {}
+            for d in (wa, wb):
+                for g, w in d.items():
+                    merged[g] = merged.get(g, 0.0) + 0.5 * w
         merged = dict(sorted(merged.items(), key=lambda t: -t[1])[:o["top"]])
         s = sum(merged.values())
         if s <= 0:
