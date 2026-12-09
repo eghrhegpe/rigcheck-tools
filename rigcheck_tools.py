@@ -493,6 +493,9 @@ TOOLS["discrim_power"] = {"file": "discrim_power.py", "runner": "py", "digest": 
 TOOLS["verdict_audit"] = {"file": "verdict_audit.py", "runner": "py", "digest": None,
                           "entry": "raw",
                           "purpose": "首屏判定出口体检：每条 return 有没有真读数/网格反例，同标签几条来路"}
+TOOLS["part_scan"] = {"file": "part_scan.py", "runner": "blender_script", "digest": None,
+                      "entry": "raw",
+                      "purpose": "易混部位统一摸排：跨类权重/薄片/裙域逐件扫描（2026-12-09 文档）"}
 TOOLS["criterion_probe"] = {"file": "criterion_probe.py", "runner": "py", "digest": None,
                             "entry": "raw",
                             "purpose": "判据方向/灵敏度受控扰动标定：已知坏扰动下 worse 该不该亮、剂量是否单调"}
