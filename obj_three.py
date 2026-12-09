@@ -60,6 +60,39 @@ def load_raw_mesh(path):
 
 
 
+def resolution_stats(xs, ys, zs, tris, tris_cap=57000, med_cap_mm=8.5):
+    """分辨率封顶判据（ADR-009 §二十.53）：面数贴顶 / 边长中位偏粗 → 细节只到毫米级，标 gen=remesh-capped。
+
+    全量 72 件标定：混元 remesh 落在 tris 59518–60006、边长中位 7.97–11.85mm；tripo 智能网格
+    40606–54809、3.0–8.1mm。阈值落在 54.8k 与 59.5k 的真空带，实测 8/8 检出、0/64 误判（边长单条
+    只有 5/8）。这是唯一被「零缺陷样本」反证过的判据：混元拓扑全 0 却仍被判出，说明判的是
+    分辨率不是缺陷。纯 stdlib（本模块不引 numpy）；tris 为扁平索引表，按 3 个一组读。
+    """
+    nt = len(tris) // 3
+    if not nt:
+        return {"tris": 0, "edge_med_mm": 0.0, "edge_ratio": 0.0, "capped": False,
+                "gen": "unknown", "detail_mm": 0.0, "rule": "空网格"}
+    L = []
+    for k in range(0, nt * 3, 3):
+        a, b, c = tris[k], tris[k + 1], tris[k + 2]
+        for u, v in ((a, b), (b, c), (c, a)):
+            L.append(math.dist((xs[u], ys[u], zs[u]), (xs[v], ys[v], zs[v])) * 1000.0)
+    L.sort(); n = len(L)
+    med, p10, p90 = L[n // 2], L[int(n * 0.10)], L[min(n - 1, int(n * 0.90))]
+    rules = []
+    if nt >= tris_cap:
+        rules.append(f"面数 {nt} ≥ {tris_cap}")
+    if med >= med_cap_mm:
+        rules.append(f"边长中位 {med:.1f}mm ≥ {med_cap_mm}mm")
+    capped = bool(rules)
+    return {"tris": int(nt), "edge_med_mm": round(med, 2), "edge_p10_mm": round(p10, 2),
+            "edge_p90_mm": round(p90, 2), "edge_ratio": round(p90 / p10 if p10 > 0 else 0.0, 2),
+            "capped": capped, "gen": "remesh-capped" if capped else "adaptive",
+            "detail_mm": round(med, 1),
+            "rule": ("封顶：" + "；".join(rules)) if rules else f"未封顶（{nt} 面 / {med:.1f}mm）",
+            "note": "只判分辨率，不判缺陷；混元 remesh 均被判出，tripo 智能网格均未判出"}
+
+
 def contact_stats(xs, ys, zs, comp, radius_mm=1.5, top_k=10):
     """件级接触图（纯 stdlib）：跨连通块、距离 ≤ radius_mm 的顶点对统计。
 
@@ -378,6 +411,7 @@ def build(path, parts_override=None):
         "poses": [], "uvs": uvs, "uv_density": uv_density, "uv_meta": uv_meta, "textures": [],
         "parts": r["parts"],
         "contact": contact_stats(xs, ys, zs, vertex_comp),
+        "resolution": resolution_stats(xs, ys, zs, tris),
         "defect_edges": {"nm": de_nm, "flip": de_flip,
                          "min_mm": 0.5, "note": "焊0.1mm边级；短边<0.5mm丢弃；与服务端边级图同口径"},
         "facing": facing,                # obj_facing 结论（纯展示：前端显示面朝哪 + 正/背视按钮）

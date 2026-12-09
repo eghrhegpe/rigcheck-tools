@@ -1,6 +1,7 @@
 /* 资产控制台的前端：把 /api 的读数铺成"左栏阶段轴 + 各页视图"，并维护那一个 3D 视口。 */
 import * as THREE from 'three';
 import { injectTwoSidedNormal } from './js/twoside.js';
+import { resBadge } from './js/resolution_tag.js';
 import { esc, fmtMm, boneName, TOGGLE_IDS, D_MODES, when, normalizeD, emptyD, deformOver,
   RENDER_ROLE, renderOf, imgTag, statusLabel, stemOf,
   worstPose, ratioOf, deformPeak, overLinePoses, flagsBy, sevHex,
@@ -3048,6 +3049,13 @@ function applyData() {
     dmodeOff('comp', true); dmodeOff('sus', true);
     drawUV();
     return;
+  }
+  // 分辨率封顶（ADR-009 §二十.53）：只判分辨率、不判缺陷；告诉接手的人「这版细节到毫米级就没了」。
+  const resTag = $('vResTag');
+  if (resTag) {
+    const rb = resBadge(D.resolution);
+    resTag.style.display = rb.hidden ? 'none' : '';
+    resTag.innerHTML = rb.html;
   }
   pos = new Float32Array(D.positions.flat());
   posAttr = new THREE.BufferAttribute(pos, 3);
