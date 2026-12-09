@@ -397,6 +397,11 @@ TOOLS = {
         "entry": "weights",
         "purpose": "动态权重探针：转控制骨量差分位移，purity 判权重是否被布/腿抢走（docs/774）",
     },
+    "anim_fkwalk": {
+        "file": "anim_fkwalk.py", "runner": "blender_file",
+        "digest": ("FKWALK ", "status"),
+        "entry": "fkwalk", "purpose": "非 Rigify 骨架的 FK 走循环：骨名族自动映射 + 逐骨实测摆动轴 + 落地读数（2026-12-09）",
+    },
     "anim_limits": {
         "file": "anim_limits.py", "runner": "blender_file", "digest": ("CLIP ",),
         "entry": "limits", "purpose": "动作可用性体检：关节超限/左右同相/骨长拉伸（docs/765）",
@@ -638,7 +643,7 @@ TOOLS["ledger"] = {"file": "ledger.py", "runner": "py", "digest": ("ledger",),
                    "entry": "ledger",
                    "purpose": "账仓健康读数：脏件分类 / 已跟踪却不在盘的件 / RED·YELLOW 判词（D11）"}
 TOOLS["freeze"] = {"file": "freeze_prune.py", "runner": "py", "digest": ("freeze_prune",),
-                   "entry": "freeze_prune",
+                   "entry": "freeze",
                    "purpose": "三份冻结名单的体检与裁剪：缺项率判失真 / --prune 逐行删已失效条目（D12）"}
 TOOLS["gate_cache"] = {"file": "gate_cache.py", "runner": "module", "digest": None, "entry": None,
                        "purpose": "判词缓存：六仓 (HEAD,status) 指纹一致就复用上次输出（按闸门收窄到它真读的仓）"}
