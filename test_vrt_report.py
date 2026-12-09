@@ -152,6 +152,31 @@ def test_five_view_contact_uses_three_columns_one_page():
         assert "5 views" in idx["info"]["subtitle"]
 
 
+
+def test_rig_facts_surface_into_contact_info():
+    """网格图之外的骨骼信息不能缺位：sidecar 有 rig，contact_index.info 必须带着它。"""
+    import tempfile
+    import shutil
+    src = paths.fixture_root("pose_std_base")
+    with tempfile.TemporaryDirectory() as td:
+        work = Path(td) / "shots"
+        work.mkdir()
+        for v in ("front", "left", "right", "back"):
+            shutil.copy(src / f"pose_std_base_{v}.png", work / f"x_{v}.png")
+        (work / "pose_sidecar.json").write_text(json.dumps({
+            "pose_hash": "abc123", "pose_mode": "as-saved",
+            "rig": {"armatures": 1, "bones": 168, "bones_deform": 90,
+                    "bones_def_named": 87, "meshes": 58,
+                    "meshes_weighted": 58, "meshes_armature_mod": 12}}), encoding="utf-8")
+        out = Path(td) / "out"
+        assert make_contact_sheet(work, out, []).exists()
+        idx = json.loads((out / "contact_index.json").read_text())
+        rig = idx["info"]["rig"]
+        assert rig["bones"] == 168 and rig["bones_def_named"] == 87
+        assert rig["meshes_weighted"] == 58
+        assert idx["info"]["pose"]["hash"] == "abc123"
+
+
 def main() -> int:
     test_contact_order_front_first()
     test_three_view_uses_three_by_one()
@@ -164,7 +189,8 @@ def main() -> int:
     test_run_ignores_below_floor()
     test_self_compare_is_pass_and_zero()
     test_five_view_contact_uses_three_columns_one_page()
-    print("test_vrt_report 11/11 ok")
+    test_rig_facts_surface_into_contact_info()
+    print("test_vrt_report 12/12 ok")
     return 0
 
 

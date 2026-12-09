@@ -125,8 +125,17 @@ def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evide
     top = int(np.median(tops)) if tops else 0
     bot = int(np.median(bots)) if bots else 0
     c1v, c2v, c3v, c4v, c6v = _cv("C1"), _cv("C2"), _cv("C3"), _cv("C4"), _cv("C6")
+    side = {}
+    try:
+        sp = shots / "pose_sidecar.json"
+        if sp.exists():
+            side = json.loads(sp.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        side = {}
     info = {
         "view_order": list(views),
+        "rig": side.get("rig") or {},
+        "pose": {"hash": side.get("pose_hash"), "mode": side.get("pose_mode")},
         "subtitle": f"{stats[views[0]]['size'][0]}² · {len(views)} views · {len(checks or [])} checks",
         "verdict": ("FAIL" if any(c.get("level") == "fail" for c in checks or []) else
                     "WARN" if any(c.get("level") == "warn" for c in checks or []) else "PASS"),

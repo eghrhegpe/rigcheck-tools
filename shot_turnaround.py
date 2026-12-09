@@ -341,6 +341,37 @@ def main():
         except Exception as e:
             print("STAMP_ERROR %s（清单缺失，shot_audit 会判来历不明）" % e)
 
+    # 骨骼信息（图外的「另一半」）：网格图看不出骨架规模/绑定覆盖，这里落成读数，
+    # 由 contact 信息卡显式列出——不给骨骼截图，也不让骨骼信息缺位。
+    rig = {}
+    try:
+        arms = [ob for ob in bpy.data.objects if ob.type == "ARMATURE"]
+        if arms:
+            core = max(arms, key=lambda o: len(o.data.bones))
+            bones = list(core.data.bones)
+            rig = {
+                "armatures": len(arms),
+                "armature": core.name,
+                "bones": len(bones),
+                "bones_deform": sum(1 for b in bones if b.use_deform),
+                "bones_def_named": sum(1 for b in bones if b.name.startswith("DEF-")),
+                "meshes": len(meshes),
+                "meshes_weighted": sum(1 for ob in meshes if getattr(ob, "vertex_groups", None) and len(ob.vertex_groups)),
+                "meshes_armature_mod": sum(1 for ob in meshes
+                                           if any(m.type == "ARMATURE" for m in ob.modifiers)),
+                "source": "shot_turnaround",
+            }
+        else:
+            rig = {"armatures": 0, "bones": 0, "bones_deform": 0, "bones_def_named": 0,
+                   "meshes": len(meshes), "meshes_weighted": 0, "meshes_armature_mod": 0,
+                   "source": "shot_turnaround", "note": "无骨架（静态件）"}
+        print("RIG armatures=%s bones=%s deform=%s DEF=%s meshes=%s weighted=%s"
+              % (rig["armatures"], rig["bones"], rig["bones_deform"],
+                 rig["bones_def_named"], rig["meshes"], rig["meshes_weighted"]))
+    except Exception as e:
+        rig = {"error": "%s: %s" % (type(e).__name__, e)}
+        print("RIG_UNAVAILABLE %s" % e)
+
     # pose / 相机 sidecar：环境指纹由 run.py 推导，渲染参数与姿势不再靠手传
     try:
         import pose_hash as ph
@@ -378,6 +409,7 @@ def main():
         "film_transparent": bool(scene.render.film_transparent),
         "cams": SC.normalize_cams(cams),
         "source": (a.blend or a.glb or a.obj),
+        "rig": rig,
     }
     side_path = os.path.join(a.outdir, "pose_sidecar.json")
     with open(side_path, "w", encoding="utf-8") as f:

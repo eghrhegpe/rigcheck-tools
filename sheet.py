@@ -223,6 +223,29 @@ def draw_info(d, info, box, fonts):
     d.line([x, y - 2, x + inner, y - 2], fill=INFO_LINE)
     y += 10
 
+    rig = info.get("rig") or {}
+    pose = info.get("pose") or {}
+    if rig or pose.get("hash"):
+        d.text((x, y), "RIG / 骨骼", fill=INFO_TITLE, font=f_cap)
+        y += 22
+        if rig.get("error"):
+            d.text((x, y), fit_text(d, "读数失败：" + str(rig["error"])[:60], f_x, inner), fill=FAILC, font=f_x)
+            y += 18
+        elif rig:
+            d.text((x, y), f"armatures {rig.get('armatures', 0)} · bones {rig.get('bones', 0)}"
+                            f"（DEF {rig.get('bones_def_named', 0)} / deform {rig.get('bones_deform', 0)}）",
+                   fill=SUB, font=f_x)
+            y += 17
+            d.text((x, y), f"meshes {rig.get('meshes', 0)} · 带权重 {rig.get('meshes_weighted', 0)}"
+                            f" · 骨骼修改器 {rig.get('meshes_armature_mod', 0)}",
+                   fill=SUB, font=f_x)
+            y += 17
+        if pose.get("hash"):
+            d.text((x, y), f"pose {pose['hash']}（{pose.get('mode') or '-'}）", fill=SUB, font=f_x)
+            y += 17
+        d.line([x, y - 2, x + inner, y - 2], fill=INFO_LINE)
+        y += 10
+
     d.text((x, y), "Y-PROFILE / 纵坐标分布", fill=INFO_TITLE, font=f_cap)
     y += 22
     size = float(info.get("size") or 1024)
