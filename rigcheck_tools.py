@@ -497,6 +497,15 @@ TOOLS["section_matrix"] = {"file": "section_matrix.py", "runner": "blender_file"
                            "entry": None,
                            "purpose": "多骨×多角度切片矩阵：一次跑完 18 格切片+读数，供一眼扫全（ADR §二十.20）"}
 
+TOOLS["weight_heat"] = {"file": "weight_heat.py", "runner": "blender_file",
+                        "digest": ("HEAT ", "weight_heat"),
+                        "entry": None,
+                        "purpose": "权重/拉伸热力图：固定正交机位出图，证明宽混合是设计、拉伸落在哪（ADR §二十.27）"}
+TOOLS["heat_dump"] = {"file": "heat_dump.py", "runner": "blender_file",
+                      "digest": ("DUMP ", "heat_dump"),
+                      "entry": None,
+                      "purpose": "取权重四元组 + 角度阶梯读数，供 heat_figs 出图（ADR §二十.27）"}
+
 TOOLS["bind_gate"] = {"file": "bind_gate.py", "runner": "blender_file",
                       "digest": ("G1 ", "G2 ", "G3 ", "G4 ", "GATE"), "entry": "bindgate",
                       "purpose": "绑定存在性闸门：G1 最大件占比/G2 heat 覆盖/G3 死骨/G4 单骨占比（抓假绿）"}
