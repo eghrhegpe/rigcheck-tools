@@ -124,13 +124,6 @@ def main(argv=None):
     idx = np.asarray(idx).astype(np.uint32).ravel()
     uvn = np.asarray(uvb, np.float64).reshape(-1, 2)   # 逐顶点，不能按面展开（否则 count 与 POSITION 不符）
 
-    # 烘焙的源必须是**原件自己的贴图**（不是别人跑出来的重打包图集，UV 口径对不上）
-    bc = js["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"]["index"]
-    img_i = js["textures"][bc]["source"]
-    bv0 = js["bufferViews"][js["images"][img_i]["bufferView"]]
-    raw = bin_[bv0.get("byteOffset", 0): bv0.get("byteOffset", 0) + bv0["byteLength"]]
-    src = np.asarray(Image.open(__import__("io").BytesIO(raw)).convert("RGB"))[:, :, ::-1].copy()
-
     w = Writer(js, bin_)
     attrs["POSITION"] = w.add(POS[vm].astype(np.float32), 34962)
     if NRM is not None:
@@ -140,29 +133,52 @@ def main(argv=None):
     attrs["JOINTS_0"] = w.add(J[vm], 34962)
     attrs["WEIGHTS_0"] = w.add(W[vm], 34962)
     prim["indices"] = w.add(idx, 34963)
-
-    # 贴图：把重烘焙的图集换成新件自己的（否则 UV 换了、贴图还是旧的，出来就是错的）
     uv_face_old = UV[vm][idx].reshape(-1, 3, 2)
     uv_face_new = uvn[idx].reshape(-1, 3, 2)
-    baked, _ = bake(src, uv_face_old, uv_face_new, a.res)
+
+    # 三张图都得换布局：baseColor 换了 UV 不换图 = 全错；normal / metallicRoughness
+    # 同样按旧 UV 布局，不换就是"用新 UV 采样旧布局"，法线会乱。
+    mat = js["materials"][0]
+    pmr = mat.get("pbrMetallicRoughness", {})
+    roles = []
+    if "baseColorTexture" in pmr:
+        roles.append(("base", pmr["baseColorTexture"]))
+    if "metallicRoughnessTexture" in pmr:
+        roles.append(("mr", pmr["metallicRoughnessTexture"]))
+    if "normalTexture" in mat:
+        roles.append(("normal", mat["normalTexture"]))
     while len(w.bin) % 4:
         w.bin.append(0)
-    img_off = len(w.bin)
-    img_bytes = __import__("io").BytesIO()
-    Image.fromarray(baked[:, :, ::-1]).save(img_bytes, format="PNG")
-    img_bytes = img_bytes.getvalue()
-    w.bin += img_bytes
-    w.js["bufferViews"].append({"buffer": 0, "byteOffset": img_off, "byteLength": len(img_bytes)})
-    w.js.setdefault("images", []).append({"bufferView": len(w.js["bufferViews"]) - 1,
-                                          "mimeType": "image/png"})
-    w.js.setdefault("textures", []).append({"sampler": 0, "source": len(w.js["images"]) - 1})
-    mat = w.js["materials"][0]
-    tex_key = "pbrMetallicRoughness" if "pbrMetallicRoughness" in mat else None
-    if tex_key and "baseColorTexture" in mat[tex_key]:
-        mat[tex_key]["baseColorTexture"]["index"] = len(w.js["textures"]) - 1
-    else:
-        mat.setdefault(tex_key or "pbrMetallicRoughness", {})["baseColorTexture"] = {
-            "index": len(w.js["textures"]) - 1}
+    for role, ref in roles:
+        src_i = js["textures"][ref["index"]]["source"]
+        bv0 = js["bufferViews"][js["images"][src_i]["bufferView"]]
+        raw = bin_[bv0.get("byteOffset", 0): bv0.get("byteOffset", 0) + bv0["byteLength"]]
+        img = np.asarray(Image.open(__import__("io").BytesIO(raw)).convert("RGB"))
+        if role == "normal":
+            v = img.astype(np.float32) / 127.5 - 1.0          # 解成向量再搬，最后重新归一化
+            rep = np.zeros_like(v, np.uint8)
+            for c in range(3):
+                ch = np.clip((v[:, :, c] + 1) * 127.5, 0, 255).astype(np.uint8)
+                ch3 = np.dstack([ch, ch, ch])
+                ch_b, _ = bake(ch3, uv_face_old, uv_face_new, a.res)
+                rep[:, :, c] = ch_b[:, :, 0]
+            nv = rep.astype(np.float32) / 127.5 - 1.0
+            nv /= (np.linalg.norm(nv, axis=2, keepdims=True) + 1e-6)
+            rep = np.clip((nv + 1) * 127.5, 0, 255).astype(np.uint8)
+            out_img = Image.fromarray(rep)
+        else:
+            b, _ = bake(img[:, :, ::-1].copy(), uv_face_old, uv_face_new, a.res)   # 内部按 BGR 处理
+            out_img = Image.fromarray(b[:, :, ::-1])
+        buf = __import__("io").BytesIO()
+        out_img.save(buf, format="PNG")
+        blob = buf.getvalue()
+        off = len(w.bin)
+        w.bin += blob
+        w.js["bufferViews"].append({"buffer": 0, "byteOffset": off, "byteLength": len(blob)})
+        w.js.setdefault("images", []).append({"bufferView": len(w.js["bufferViews"]) - 1,
+                                              "mimeType": "image/png"})
+        w.js.setdefault("textures", []).append({"sampler": 0, "source": len(w.js["images"]) - 1})
+        ref["index"] = len(w.js["textures"]) - 1
 
     out = a.out or os.path.join(os.path.dirname(a.glb), f"_repack_{a.res}",
                                 "lian_repack2048_rigged.glb")
