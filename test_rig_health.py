@@ -73,7 +73,7 @@ def main():
     assert abs(d["before"]["weights"]["sum_bad"] - d["after"]["weights"]["sum_bad"]) < 100
     assert d["after"]["weights"]["sum_bad"] > 20000
 
-    print("rig_health 8/8 通过")
+    print("rig_health 9/9 通过")
     return 0
 
 

@@ -29,10 +29,13 @@ from rigcheck_util import parse_kv_argv
 o = parse_kv_argv()
 bone = o.get("bone")
 deg = float(o.get("deg", 70))
+degz = float(o.get("deg-z", 0))
+degy = float(o.get("deg-y", 0))
 outdir = o.get("out", ".")
 focus = o.get("focus") or ""
 scale_close = float(o.get("scale", 0.34))
-tag = o.get("tag") or ((bone or "chain").replace("DEF-", "") + "_" + str(deg))
+tag = o.get("tag") or ((bone or "chain").replace("DEF-", "") + "_" + str(deg)
+                        + ("" if (degz or degy) else ""))
 VIEW = str(o.get("view", "front")).lower()   # 先存住：下面列表推导里的 o 会被 bpy 对象覆盖
 GLB = str(o.get("glb", ""))
 out_full = "%s/%s_full.png" % (outdir, tag)
@@ -76,7 +79,7 @@ if chain:
         print("CHAINPOSE", arm.name, len(bones), "applied", sum(1 for b in bones if b in arm.pose.bones),
               round(each, 2), "delta_max_mm", round(float(_d) * 1000, 1))
 else:
-    ps._pose2(arm, bone, deg, 0)
+    ps._pose2_xyz(arm, bone, deg, degy, degz)
 cur = {o.name: ps._co(o) for o in meshes}
 
 def cmap(t):
@@ -137,5 +140,10 @@ clo, chi = c.min(0), c.max(0)
 cc = tuple(((clo+chi)/2).tolist())
 print("FOCUS", focus, "bbox", clo.round(3), chi.round(3), "ctr", [round(v,3) for v in cc])
 _cl = (_LOC[0] * 0.65 + (0.2 if _view == "front" else 0), _LOC[1] * 0.65, 0.05)
+_at = str(o.get("at", "")).strip()
+if _at:
+    # `--at x,y,z`：特写镜头钉在世界坐标上（腋窝/领口这类「件 bbox 中心不在坏点」的位置）
+    cc = tuple(float(v) for v in _at.split(","))
+    print("AT", cc, "scale", scale_close)
 shoot(out_close, cc, scale_close, loc=_cl, res=(900,900))
 print("OK viz")
