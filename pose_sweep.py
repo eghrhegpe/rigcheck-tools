@@ -103,7 +103,10 @@ def verdict(rows, limits, spike_limits=None):
     """
     worst = {}
     for c in ("skin", "hair", "cloth"):
-        top = worst_rows(rows, k=1, klass_filter=c)
+        # 必须按 **p99.9** 取最坏行（2026-12-09 实测）：`worst_rows` 默认按 `ratio`（单边最大值）
+        # 排序，一条退化边就能让某行 ratio 9× 而 p99.9 仍是 1.0，于是 verdict 读到 1.0 判 OK——
+        # 正是「验证通过但东西已经坏」那种假绿。判词既然看 p99.9，取行也得看 p99.9。
+        top = worst_rows(rows, key="p999", k=1, klass_filter=c)
         worst[c] = top[0] if top else None
     # 判词看 **p99.9**，不看单边最大值：一条退化边的比值会把整件资产判死（第一轮 28× 就是这个）
     sp_lim = spike_limits or {}
