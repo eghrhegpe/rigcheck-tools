@@ -873,7 +873,10 @@ function bindDimPicker() {
     const was3d = curTab === 'variant' && vTab === '3d' && !wasQuad;
     if (wasQuad) exitQuad();
     const pr = TABFN[curTab]?.();
-    Promise.resolve(pr).then(() => {
+    Promise.resolve(pr).then(async () => {
+      // 切生成源会换掉 #v3dPick 的 chip 清单；renderVariant 不负责这排，必须单独重画，
+      // 否则新源的模型 + 旧源的 chip（真机：切到混元后仍显示 5 个 tripo 版）。
+      if (vTab === '3d') await renderV3dPick();
       if (wasQuad && vTab === 'quad') toggleQuad();
       else if (was3d && vTab === '3d') ensureVariant3D();
     });
