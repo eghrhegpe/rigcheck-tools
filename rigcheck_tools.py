@@ -581,6 +581,10 @@ TOOLS["chain_gate"] = {"file": "chain_gate.py", "runner": "blender_file",
                        "digest": ("CHAIN ", "JSON|"), "entry": None,
                        "purpose": "整链摊派口径读数：总角均摊到 6 节脊柱，glb 上出 p999/ELS/abs + 判词（ADR §二十.51）"}
 
+TOOLS["seam_weight_lock"] = {"file": "seam_weight_lock.py", "runner": "blender_file",
+                              "digest": ("SEAMLOCK", "Saved|"), "entry": None,
+                              "purpose": "拆件切缝权重锁定实验：贴合点权重取平均(+外圈平滑)，压白牙（ADR §二十.54）"}
+
 TOOLS["weight_fix_apply"] = {"file": "weight_fix_apply.py", "runner": "blender_file",
                              "digest": ("WFIX ", "Saved|"), "entry": None,
                              "purpose": "权重修复落盘：归一化+拉普拉斯平滑（保 top4），写新 blend（ADR §二十.51）"}
