@@ -246,6 +246,25 @@ def bbox_of(objs, dg):
 
 
 
+
+
+def bbox_robust(objs, dg, pct=2.0):
+    """2/98 分位包围盒：Mask 遮罩后偶有零星远点，极值包围盒会把主体缩成一个点。"""
+    import numpy as _np
+    pts = []
+    for ob in objs:
+        ev = ob.evaluated_get(dg)
+        me = ev.to_mesh()
+        pts.extend([tuple(ob.matrix_world @ v.co) for v in me.vertices])
+        ev.to_mesh_clear()
+    if not pts:
+        return [0, 0, 0], [0, 0, 0]
+    a = _np.asarray(pts, dtype=_np.float64)
+    lo = list(_np.percentile(a, pct, axis=0))
+    hi = list(_np.percentile(a, 100.0 - pct, axis=0))
+    return lo, hi
+
+
 ARM_KW = ("upper_arm", "forearm", "hand", "shoulder")
 
 
@@ -527,10 +546,10 @@ def main():
                 mk = apply_arm_mask(shown_objs, rec["side"], arm=arm)
                 clear_pose(arm, keep_mode=True)
                 bpy.context.view_layer.update()
-                rl, rh = bbox_of(shown_objs, bpy.context.evaluated_depsgraph_get())
+                rl, rh = bbox_robust(shown_objs, bpy.context.evaluated_depsgraph_get())
                 pose_util.set_world(arm.pose.bones[rec["bone"]], rec["axis"], rec["deg"])
                 bpy.context.view_layer.update()
-                bl, bh = bbox_of(shown_objs, bpy.context.evaluated_depsgraph_get())
+                bl, bh = bbox_robust(shown_objs, bpy.context.evaluated_depsgraph_get())
                 lo1 = [min(rl[i], bl[i]) for i in range(3)]
                 hi1 = [max(rh[i], bh[i]) for i in range(3)]
                 frames[id(rec)] = (lo1, hi1)
@@ -550,10 +569,11 @@ def main():
             if par is not None:
                 showset |= set(cluster_meshes(arm, [par.name], meshes))
             arm_mask = apply_arm_mask(shown_objs, rec["side"], arm=arm) if is_arm else []
-            if is_arm and frames.get(id(rec)):
-                lo0, hi0 = frames[id(rec)]
-                cam = ortho_setup(sc, lo0, hi0, name="PS_CAM", margin=1.15)
+            if is_arm and arm_mask:
+                bpy.context.view_layer.update()
+                lo0, hi0 = bbox_robust(shown_objs, bpy.context.evaluated_depsgraph_get())
                 sc.render.resolution_x, sc.render.resolution_y = 520, 520
+                cam = ortho_setup(sc, lo0, hi0, name="PS_CAM", margin=1.08)
             elif not is_arm:
                 sc.render.resolution_x, sc.render.resolution_y = 520, 700
             shown = []
@@ -576,7 +596,7 @@ def main():
             # 脸朝 -Y（实测：相机在 -Y 拍到脸）；shotlib 的 left=-Y 是正脸，侧身取 +X
             kinds = (("left", "front"), ("front", "side")) + ((("top", "top"),) if is_arm else ())
             for kind, tag in kinds:
-                fp = os.path.join(out, f"{meta['idx']:02d}_{meta['part']}_{rec['motion']}_{rec['dir']}_{rec['side']}_{tag}.png")
+                fp = os.path.join(out, f"{meta['idx']:02d}_{meta['part']}_{rec['motion']}_{rec['dir']}_{rec['side']}{rec['deg']:+d}_{tag}.png")
                 if kind == "top":
                     shot_top(sc, cam, lo0, hi0, fp)
                 else:

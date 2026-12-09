@@ -477,14 +477,17 @@ def main(argv=None) -> int:
     # 而 G6 当时全绿（cloth 1.00×）。判据只取 cloth 类：脊柱单骨硬掰 90° 会让腿部皮肤
     # 自身超 skin 阈值（leg_R 2.40×），那是骨形变不是权重错，不该由这道闸门判死。
     do_torso = str(o.get("torso-check", "1")) not in ("0", "false", "no")
+    # G6t 的类别口径（默认 cloth，历史判词可复现）。`cloth,skin` 时把「脊柱弯折 × 皮肤」
+    # 也纳入判定；单开跑某资产，别直接改默认（ADR §二十.26）。
+    tclasses = {x.strip() for x in str(o.get("torso-classes", "cloth")).split(",") if x.strip()}
     pb_all, arm_b = _part_probes(meshes), []
     if do_deform and do_torso:
         tb, degs = torso_spec(o.get("torso-bones"), o.get("torso-deg"), set(arm.pose.bones.keys()))
         rows_t = ([r for r in ps.sweep_union(arm, meshes, tb, degs, (0,),
                                              klass_override=(union_class if union_all else None))
-                   if r["class"] == "cloth"]
+                   if r["class"] in tclasses]
                   if union else
-                  [r for r in ps.sweep(arm, meshes, tb, degs, (0,)) if r["class"] == "cloth"]) \
+                  [r for r in ps.sweep(arm, meshes, tb, degs, (0,)) if r["class"] in tclasses]) \
             if tb and degs else []
         # 臂探针档（ADR §二十）：白名单含臂骨的布件（袖口/袖段）在只有脊柱探针时是
         # 「不撕但不动」的假绿——A/B 已经用臂探针量过，整链必须同一把尺。
@@ -504,10 +507,10 @@ def main(argv=None) -> int:
             if bones_u and degs:
                 rows_t = [r for r in ps.sweep_union(arm, meshes, bones_u, degs, (0,),
                                                     klass_override=(union_class if union_all else None))
-                          if r["class"] == "cloth"]
+                          if r["class"] in tclasses]
         elif arm_b and arm_parts:
             rows_arm = [r for r in ps.sweep(arm, meshes, arm_b, degs, (0,))
-                        if r["class"] == "cloth" and r["part"] in arm_parts]
+                        if r["class"] in tclasses and r["part"] in arm_parts]
             # 逐件合并：同一件在两把尺下的最坏值取大（两套都能弄坏它才算通过）
             best = {}
             for r in rows_t + rows_arm:
@@ -516,23 +519,27 @@ def main(argv=None) -> int:
                         (best[k]["p999"], best[k].get("spike_rate", 0)):
                     best[k] = r
             rows_t = list(best.values())
-        lim_t = {"cloth": lim6["cloth"] if do_deform else float(o.get("limit-cloth", rp.ACCEPT_STRETCH_CLOTH))}
-        sp_lim_t = {"cloth": float(o.get("torso-spike-rate", 0.005))}
+        lim_t = {"cloth": lim6["cloth"] if do_deform else float(o.get("limit-cloth", rp.ACCEPT_STRETCH_CLOTH)),
+                 "skin": float(o.get("limit-skin", rp.ACCEPT_STRETCH_SKIN)),
+                 "hair": float(o.get("limit-hair", rp.ACCEPT_STRETCH_HAIR))}
+        sp_lim_t = {c: float(o.get("torso-spike-rate", 0.005)) for c in tclasses}
         worst_t, g6t = ps.verdict(rows_t, lim_t, sp_lim_t) if rows_t else ({}, "SKIP")
         if g6t not in ("OK", "SKIP") and g6 != "FAIL":
             g6 = "FAIL"
-        wt = worst_t.get("cloth") or {}
+        wt = worst_t.get("cloth") or next((worst_t[c] for c in sorted(worst_t)
+                                          if worst_t[c] and c not in ("cloth",)), {})
         # 并集行没有件名，最坏边所在的件记在 part_worst（判红出图要用真件）
         wpart = str(wt.get("part_worst") or wt.get("part") or "")
         wrow = wt if union else next((r for r in rows_t if r.get("part") == wt.get("part")), {})
         wbone = str(wt.get("worst_bone") or wrow.get("worst_bone") or wrow.get("bone") or "")
         sect_png, sect_mat, mat_cells, mat_rows = "", "", "", []
-        print("GATE G6t torso_bend %s｜%d 骨 × %d 角度｜%s｜阈值 cloth≤%.2f 且 尖刺占比≤%.2f%%"
-              % (g6t, len(tb), len(degs),
+        print("GATE G6t torso_bend %s｜%d 骨 × %d 角度｜类别 %s｜%s｜阈值 %s 且 尖刺占比≤%.2f%%"
+              % (g6t, len(tb), len(degs), "/".join(sorted(tclasses)),
                  ("cloth p99.9 %.2fx / 尖刺 %.2f%%（%s%s %s°）"
                   % (wt["p999"], 100 * wt.get("spike_rate", 0.0),
                      "并集·最坏件 " if union else "", wpart, int(wt["x"]))) if wt else "无 cloth 件",
-                 lim_t["cloth"], 100 * sp_lim_t["cloth"]))
+                 "/".join("%s≤%.2f" % (c, lim_t[c]) for c in sorted(tclasses)),
+                 100 * float(o.get("torso-spike-rate", 0.005))))
         # 判红就出图：刀面取热边高度，往下 1 px 都不猜（ADR §二十.16）
         if g6t.startswith("FAIL") and wt and not ("no-section" in o):
             from pathlib import Path as _P
@@ -686,12 +693,14 @@ def main(argv=None) -> int:
                       "cells": len(rows6),
                       "parts": [] if union else _by_part(rows6)},
                "g6t": {"verdict": g6t,
-                       "worst": (None if not (worst_t or {}).get("cloth") else
-                                 {"p999": round(worst_t["cloth"]["p999"], 3),
-                                  "spike_rate": round(worst_t["cloth"].get("spike_rate", 0.0), 5),
+                       "classes": sorted(tclasses),
+                       "worst": (None if not worst_t else
+                                 {"p999": round(wt["p999"], 3),
+                                  "class": wt.get("class"),
+                                  "spike_rate": round(wt.get("spike_rate", 0.0), 5),
                                   "part": wpart,
                                   "bone": wbone,
-                                  "deg": worst_t["cloth"]["x"]}),
+                                  "deg": wt["x"]}),
                        "auto_section": sect_png,
                        "auto_section_matrix": sect_mat,
                        "auto_section_matrix_cells": mat_cells,
