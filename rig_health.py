@@ -138,7 +138,16 @@ def mesh_weights(mesh):
 
 
 def scan(rig, mesh):
-    """断链约束 / 孤儿 DEF / 无对应骨顶点组。"""
+    """单网格版扫描。**多网格资产必须用 `scan_all`**——按单网格算会把「只在别的部件上用到」的骨误判成孤儿。
+
+    实测踩过：`congyu_tpose_p2_bind` 46 个部件，按最大网格扫出 24 根「结构性孤儿」，
+    并到全文件却全都有权重（`DEF-foot.L` 在另 334 个顶点上有权），纯属口径假阳性。
+    """
+    return scan_all(rig, [mesh])
+
+
+def scan_all(rig, meshes):
+    """断链约束 / 孤儿 DEF / 无对应骨顶点组，按**全文件所有蒙皮网格的并集**算。"""
     bones = {b.name for b in rig.data.bones}
     refs = []
     for pb in rig.pose.bones:
@@ -146,10 +155,11 @@ def scan(rig, mesh):
             tgt = getattr(c, "target", None)
             refs.append((pb.name, tgt.name if tgt else None, getattr(c, "subtarget", "") or ""))
     used = set()
-    for v in mesh.data.vertices:
-        for g in v.groups:
-            if g.weight > 0:
-                used.add(mesh.vertex_groups[g.group].name)
+    for mesh in meshes:
+        for v in mesh.data.vertices:
+            for g in v.groups:
+                if g.weight > 0:
+                    used.add(mesh.vertex_groups[g.group].name)
     return health_issues(bones, refs, {g.name for g in mesh.vertex_groups}, used)
 
 

@@ -10,7 +10,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rig_health import (INF_MAX, VOL_DROP, classify_orphans, health_issues, mask_diff,
-                        silhouette_grid, spread_ratio, volume_ratio, weights_stats)
+                        scan_all, silhouette_grid, spread_ratio, volume_ratio, weights_stats)
 from rigcheck_util import ensure_utf8_stdio
 
 SNAP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".work",
@@ -62,6 +62,31 @@ def main():
     assert c["structural"] == ["DEF-hair_long_01.01.L", "DEF-spine", "DEF-thigh.L.001"]
     assert c["ok"] is False
     assert classify_orphans(["DEF-lip.B.L", "DEF-toe.R"])["ok"] is True
+
+    # 7c) 多网格扫描：骨在 A 网格无权、在 B 网格有权 → 不算孤儿
+    class _B:
+        name = "DEF-x"
+    class _Rig:
+        data = type("D", (), {"bones": [_B()]})()
+        pose = type("P", (), {"bones": []})()
+    class _Mesh:
+        data = type("MD", (), {"vertices": []})()
+        vertex_groups = []
+    # 用真实对象构造：两网格各持一个组，并集里两根骨都有权重
+    class V:
+        def __init__(self, groups): self.groups = groups
+    class G:
+        def __init__(self, group, weight): self.group, self.weight = group, weight
+    class VG:
+        def __init__(self, name): self.name = name
+    m1 = _Mesh(); m1.data.vertices = [V([G(0, 1.0)])]; m1.vertex_groups = [VG("DEF-a")]
+    m2 = _Mesh(); m2.data.vertices = [V([G(0, 1.0)])]; m2.vertex_groups = [VG("DEF-b")]
+    class Rig2:
+        data = type("D", (), {"bones": [type("B", (), {"name": "DEF-a"})(),
+                                        type("B", (), {"name": "DEF-b"})]})()
+        pose = type("P", (), {"bones": []})()
+    sc = scan_all(Rig2(), [m1, m2])
+    assert sc["orphan_def"] == [], sc
 
     # 8) 真件快照：改后用零跳过重排 → 影响数回到 4；静息剪影 0 差异
     d = json.load(open(SNAP, encoding="utf-8"))
