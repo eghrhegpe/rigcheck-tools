@@ -32,7 +32,10 @@ import os
 import sys
 from math import radians
 
-import bpy
+try:            # 纯色带/取景函数要能在系统 python 下单测（bpy 只在 Blender 内有）
+    import bpy
+except ModuleNotFoundError:      # pragma: no cover
+    bpy = None
 import numpy as np
 
 # sys.path 由调用方脚本的 `sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))` 保证
@@ -209,6 +212,19 @@ def composite_over(path, fill=0.16):
     img.filepath_raw = path
     img.file_format = "PNG"
     img.save()
+
+
+def stretch_cmap(t):
+    """拉伸比 → RGBA 色带（蓝=1.0 不动，黄≈2.0，红≥3.5）。纯 numpy，单测钉边界。
+
+    放在单源里（ADR §二十.39）：判词、出图、矩阵若各自调色，同一读数会看起来不一样。
+    """
+    import numpy as np
+    t = np.clip((np.asarray(t, dtype=float) - 1.0) / 2.5, 0.0, 1.0)
+    r = np.clip((t - 0.55) / 0.45, 0.0, 1.0)
+    g = np.clip(1.0 - np.abs(t - 0.55) / 0.30, 0.0, 1.0) * 0.85
+    b = np.clip(1.0 - t / 0.55, 0.0, 1.0)
+    return np.stack([r, g, b, np.ones_like(r)], axis=-1)
 
 
 def create_ortho_cam(scene, name="cam"):

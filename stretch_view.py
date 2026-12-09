@@ -11,10 +11,15 @@ p99.9 1.77×）是一小片腕背，躯干整片 2.95× 根本没出镜。这个
 对比既有工具：`limb_probe` 是单骨段静息|摆后|差异三联（按骨段取景、只渲不判）；
 `_auto_section` 是 FAIL 才出的切面；`heat_figs` 是权重分布。这里补的是「当前格 × 拉伸」。
 """
-import bpy, sys, numpy as np
+import bpy
+import os
+import sys
+import numpy as np
 from mathutils import Vector
-sys.path.insert(0, '/home/user/dev/AI-3d-model-library/_rigcheck')
-import pose_sweep as ps, measure_metrics as mm
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import measure_metrics as mm
+import pose_sweep as ps
+import render_common
 
 from rigcheck_util import parse_kv_argv
 o = parse_kv_argv()
@@ -40,12 +45,8 @@ ps._pose2(arm, bone, deg, 0)
 cur = {o.name: ps._co(o) for o in meshes}
 
 def cmap(t):
-    # t: 1.0→0.0, >=3.5→1.0 ; 蓝-青-黄-红
-    t = np.clip((t - 1.0) / 2.5, 0, 1)
-    r = np.clip((t - 0.55) / 0.45, 0, 1)
-    g = np.clip(1 - abs(t - 0.55) / 0.30, 0, 1) * 0.85
-    b = np.clip(1 - t / 0.55, 0, 1)
-    return np.stack([r, g, b, np.ones_like(r)], axis=1)
+    # 色带单源在 render_common.stretch_cmap（ADR §二十.39）
+    return render_common.stretch_cmap(t)
 
 for o in meshes:
     e = edges[o.name]; k = keep[o.name]
@@ -70,29 +71,25 @@ for o in meshes:
 for ob in list(bpy.data.objects):
     if ob.type in {"LIGHT", "CAMERA"}:
         bpy.data.objects.remove(ob, do_unlink=True)
-w = bpy.context.scene.world or bpy.data.worlds.new("W"); bpy.context.scene.world = w
-w.use_nodes = True; w.node_tree.nodes["Background"].inputs[0].default_value = (0.03,0.03,0.035,1)
-w.node_tree.nodes["Background"].inputs[1].default_value = 0.35
+
+# 口径走 render_common 单源（引擎/色彩/世界/太阳/相机/出图守门都在那边，ADR §二十.39）
+sc = bpy.context.scene
+render_common.setup_tex_eevee(sc, 900, 900)
+cam, cam_d = render_common.create_ortho_cam(sc, "cam")
 
 # 取图范围
 allco = np.concatenate([cur[o.name] for o in meshes])
 lo, hi = allco.min(0), allco.max(0)
 ctr = Vector(((lo[0]+hi[0])/2, (lo[1]+hi[1])/2, (lo[2]+hi[2])/2))
 H = float(hi[2]-lo[2])
-d = bpy.data.cameras.new("C"); d.type='ORTHO'; d.ortho_scale = H*1.12
-cam = bpy.data.objects.new("C", d); bpy.context.scene.collection.objects.link(cam); bpy.context.scene.camera = cam
-
-sc = bpy.context.scene
-sc.render.engine='BLENDER_EEVEE'; sc.render.film_transparent=False
 
 def shoot(path, center, scale, loc=(0,-4,0), res=(900,1200)):
-    d.ortho_scale = scale
+    cam_d.ortho_scale = scale
     cam.location = Vector(center) + Vector(loc)
     cam.rotation_mode='QUATERNION'
     cam.rotation_quaternion = (Vector(center)-cam.location).to_track_quat('-Z','Y')
     sc.render.resolution_x, sc.render.resolution_y = res
-    sc.render.filepath = path
-    bpy.ops.render.render(write_still=True)
+    render_common.render_to(sc, path, guard=False)
 
 shoot(out_full, tuple(ctr), H*1.12, res=(760,1200))
 # 特写：arm_R 与胸交界

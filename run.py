@@ -4895,6 +4895,23 @@ def cmd_partsplit(a) -> int:
     return min(p.returncode, 2)
 
 
+def cmd_stretch(a) -> int:
+    """按判定格出拉伸图（ADR-009 §二十.38/39）：只动一根骨，顶点按最大边比上色。"""
+    blend = Path(a.blend)
+    if not blend.exists():
+        print(f"用法错误：找不到 {blend}", file=sys.stderr)
+        return 2
+    argv = ["--bone", a.bone, "--deg", str(a.deg), "--out", a.out]
+    if a.focus:
+        argv += ["--focus", a.focus]
+    if a.tag:
+        argv += ["--tag", a.tag]
+    if a.scale:
+        argv += ["--scale", str(a.scale)]
+    p = in_blender(str(blend), _script("stretch_view"), argv, verbose=a.verbose)
+    return min(p.returncode, 2)
+
+
 def cmd_zonesplit(a) -> int:
     """单壳资产按主导骨族+高度带拆件（ADR-009 §二十.33）：只对「最大壳 ≥50%」的资产生效。"""
     blend = Path(a.blend)
@@ -5392,6 +5409,18 @@ def main(argv=None) -> int:
     zsp.add_argument("--dry-run", dest="dry_run", action="store_true", help="只报 zone 分布")
     zsp.add_argument("--force", action="store_true", help="关掉「最大壳 ≥50%」守卫，强切已拆件资产")
     zsp.set_defaults(func=cmd_zonesplit)
+
+    stp = sub.add_parser("stretch",
+                         help="按判定格出拉伸图（只动一根骨、顶点按最大边比上色；ADR-009 §二十.38）",
+                         parents=[common])
+    stp.add_argument("--blend", required=True)
+    stp.add_argument("--bone", required=True)
+    stp.add_argument("--deg", type=float, default=70.0)
+    stp.add_argument("--focus", default=None, help="特写框哪一件（默认取顶点最多的那件）")
+    stp.add_argument("--out", required=True, help="图片输出目录")
+    stp.add_argument("--tag", default=None)
+    stp.add_argument("--scale", type=float, default=None, help="特写正交视野（米）")
+    stp.set_defaults(func=cmd_stretch)
 
     lp = sub.add_parser("limbprobe", help="肢体件特写探针：只框这段，出静息/摆后/差异三联图（docs/1022）",
                         parents=[common])
