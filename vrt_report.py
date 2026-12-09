@@ -135,12 +135,17 @@ def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evide
     import shot_meta as SMETA
     _verdict = ("FAIL" if any(c.get("level") == "fail" for c in checks or []) else
                 "WARN" if any(c.get("level") == "warn" for c in checks or []) else "PASS")
+    _when = side.get("rendered_at") or SMETA.when_string()
+    _mf = SMETA.meta_fields(asset=side.get("source_name") or shots.name, verdict=_verdict,
+                            key="%d images" % len(views), sha=side.get("source_sha8") or "",
+                            tool="shot_turnaround", rev=str(side.get("tool_rev") or 6),
+                            when=_when)
     info = {
         "view_order": list(views),
-        "meta": SMETA.meta_line(asset=side.get("source_name") or shots.name, verdict=_verdict,
-                                key="%d images" % len(views), sha=side.get("source_sha8") or "",
-                                tool="shot_turnaround", rev=str(side.get("tool_rev") or 6),
-                                when=side.get("rendered_at")),
+        "meta": SMETA.meta_line(asset=_mf["asset"], verdict=_mf["verdict"], key=_mf["key"],
+                                sha=_mf["sha8"], tool=_mf["tool"], rev=_mf["rev"],
+                                when=_mf["when"]),
+        "meta_parts": _mf,
         "rig": side.get("rig") or {},
         "pose": {"hash": side.get("pose_hash"), "mode": side.get("pose_mode")},
         "subtitle": f"{stats[views[0]]['size'][0]}² · {len(views)} views · {len(checks or [])} checks",

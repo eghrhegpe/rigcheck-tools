@@ -11,6 +11,16 @@ import shot_meta as M  # noqa: E402
 
 class MetaLine(unittest.TestCase):
 
+    def test_fields_are_structured_and_line_is_derived_from_them(self):
+        f = M.meta_fields(asset="a", verdict="PASS", key="5 images", sha="0123456789abcdef",
+                          tool="t", rev="7", when="12-09 21:10")
+        self.assertEqual(f["sha8"], "01234567")          # 结构字段也只留 8 位
+        self.assertEqual(f["when"], "12-09 21:10")
+        line = M.meta_line(asset="a", verdict="PASS", key="5 images",
+                           sha="0123456789abcdef", tool="t", rev="7", when="12-09 21:10")
+        self.assertIn("sha 01234567", line)
+        self.assertEqual(line, "a · PASS · 5 images · sha 01234567 · t rev7 · 12-09 21:10")
+
     def test_tool_without_rev_is_not_rendered_as_dangling_word(self):
         self.assertEqual(M.meta_line(asset="a", tool="eyediag"),
                          "a · eyediag · %s" % M.when_string())   # 工具在、rev 不悬空

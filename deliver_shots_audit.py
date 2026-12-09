@@ -12,7 +12,9 @@
   2. 图没被手改过：contact 的 sha256 与账里记的一致；
   3. 血缘对得上：账里的 `source_sha256` = 同件 asset.json 的 `files.glb_sha`，
      且 asset.json 冻结的 `checks.shots.contact_sha256` 与账一致（没冻结 = WARN，不是 FAIL，
-     因为老件可能从未重交付过）。
+     因为老件可能从未重交付过）；
+  4. 图上写的与件是同一版：contact_index 的 `info.meta_parts.sha8`（信息卡抬眼）必须
+     = 交付 GLB 的 sha 前 8。图被转手/贴错件时，这一条最先炸。
 
 退出码：0 全 PASS/WARN；1 有 FAIL（缺图/被改/血缘不符）。
 """
@@ -87,6 +89,23 @@ def check_dir(d: Path) -> dict:
     if glb_sha and src_sha and glb_sha != src_sha:
         row["level"] = "FAIL"
         row["notes"].append("source_sha256 ≠ asset.json files.glb_sha（渲的不是这一版交付件）")
+    # 第 4 问：信息卡抬头自称的 sha8 必须就是这版交付件的 sha8（结构字段，不拆字符串）
+    ci = d / "contact_index.json"
+    if ci.exists():
+        try:
+            mp = (json.loads(ci.read_text(encoding="utf-8")).get("info") or {}).get("meta_parts") or {}
+        except (OSError, ValueError):
+            mp = {}
+        claim = str(mp.get("sha8") or "")
+        if claim:
+            row["card_sha8"] = claim
+            if glb_sha and not glb_sha.startswith(claim):
+                row["level"] = "FAIL"
+                row["notes"].append(
+                    "图上抬头 sha %s ≠ 交付件 glb_sha 前8 %s（图与件不是同一版）"
+                    % (claim, glb_sha[:8]))
+        elif glb_sha:
+            row["notes"].append("contact_index 有但缺 info.meta_parts（老图未带抬眼，跳过第4问）")
     frozen = (asset.get("checks") or {}).get("shots") or {}
     if not frozen:
         if row["level"] == "PASS":
@@ -161,7 +180,8 @@ def main(argv=None) -> int:
         Path(a.json).parent.mkdir(parents=True, exist_ok=True)
         Path(a.json).write_text(json.dumps({"dirs": rows, "uncovered": miss,
                                             "historical": {k: hist[k] for k in hist
-                                                           if any(p.name == k for p in root.rglob(p.name))}},
+                                                           if any(p.name == k for p in
+                                                                  root.rglob("*") if p.is_dir())}},
                                            ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"json → {a.json}")
     print(f"判词：{'FAIL' if bad else 'OK'}（FAIL {bad} / 有图 {len(rows)} / 交付件 {total}）")

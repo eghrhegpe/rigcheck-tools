@@ -20,7 +20,8 @@ def _sha(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
-def _build(td: Path, *, ok=True, tamper=False, asset=True, frozen=True, ledger=True):
+def _build(td: Path, *, ok=True, tamper=False, asset=True, frozen=True, ledger=True,
+           card_sha8=None):
     d = td / "件" / "体检图" / "交付现状"
     d.mkdir(parents=True, exist_ok=True)
     contact = d / "contact_sheet.png"
@@ -33,6 +34,10 @@ def _build(td: Path, *, ok=True, tamper=False, asset=True, frozen=True, ledger=T
             "source_sha256": "glb-abc", "epoch": "e3", "size": 512,
             "sidecar": True, "views": ["a", "b"], "error": None if ok else "rc=1",
         }), encoding="utf-8")
+    if card_sha8 is not None:
+        (d / "contact_index.json").write_text(json.dumps({
+            "info": {"meta_parts": {"sha8": card_sha8, "asset": "件", "tool": "shot_turnaround"}
+        }}), encoding="utf-8")
     if asset:
         (td / "件" / "asset.json").write_text(json.dumps({
             "asset": "件", "files": {"glb_sha": "glb-abc"},
@@ -70,6 +75,20 @@ class Levels(unittest.TestCase):
             r = A.check_dir(d)
             self.assertEqual(r["level"], "WARN")
             self.assertTrue(any("未冻结" in n for n in r["notes"]))
+
+    def test_card_sha_matches_glb_sha_is_pass(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = _build(Path(td), card_sha8="glb-abc")
+            row = A.check_dir(d)
+            self.assertEqual(row["level"], "PASS")
+            self.assertEqual(row["card_sha8"], "glb-abc")
+
+    def test_card_sha_mismatch_is_fail(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = _build(Path(td), card_sha8="deadbeef")
+            row = A.check_dir(d)
+            self.assertEqual(row["level"], "FAIL")
+            self.assertIn("图与件不是同一版", "".join(row["notes"]))
 
     def test_source_sha_mismatch_is_fail(self):
         with tempfile.TemporaryDirectory() as td:
