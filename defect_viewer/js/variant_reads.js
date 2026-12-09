@@ -210,7 +210,7 @@ export function createVariantReads(ctx) {
                   : `<b>没有命中${esc(regenLabel)}的件</b>（负体积/非流形本地修，薄壳属正常）。`}</div>`);
       } else {
         items.push(`<div style="margin-bottom:6px"><b style="color:#7bd88f">${esc(p.name)}</b>：无可疑件（拓扑健康）。
-          下一步按形态分流：单网格零 UV 走 S3.5a 网页展 UV（Save 后导出），拆分件直接 S3.5b 贴图（119/s3.5-uv）。</div>`);
+          下一步按形态分流：单网格零 UV 走 S4a 网页展 UV（Save 后导出），拆分件走 S4b→S5a 贴图（119/s3.5-uv）。</div>`);
       }
     }
     if (per.some(p => p.full?.parts?.some(pt => pt.suspect))) {
@@ -275,7 +275,7 @@ export function createVariantReads(ctx) {
       }
     }
     items.push(`<div style="color:var(--dim); font-size:11px; margin-top:6px; border-top:1px solid var(--line); padding-top:4px">
-      💡 进入绑骨前：贴图由生成端/S3.5b 提供；单网格零 UV 走 S3.5a 网页展 UV（Save 后导出），拆分件直接贴图（602/730）；贴图要单图集 + 三角面（docs/116）。
+      💡 进入绑骨前：贴图由生成端/S5a 提供；单网格零 UV 走 S4a 网页展 UV（Save 后导出），拆分件走 S4b→S5a（602/730）；贴图要单图集 + 三角面（docs/116）。
       本面板只组装探针现成读数，判据全文见 docs/119。</div>`);
     return `<div style="color:#fff; font-size:13px; margin-bottom:4px">🧭 下一步建议（119 口径）</div>${items.join('')}`;
   }

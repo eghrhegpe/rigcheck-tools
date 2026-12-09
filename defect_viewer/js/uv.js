@@ -260,7 +260,7 @@ export function createUvPane(ctx) {
       : previewUrl
         ? `<div class="s35-preview" data-testid="vw-s35-preview">
           <a href="${esc(previewUrl)}" target="_blank" rel="noopener" title="打开原图">
-            <img src="${esc(previewUrl)}" alt="S3.5 权威源登记预览图" loading="lazy"></a>
+            <img src="${esc(previewUrl)}" alt="S4a/S5a 权威源登记预览图" loading="lazy"></a>
           <span class="s35-preview-note">登记预览 · <b>${esc(cj.outfit || '全资产')}</b></span></div>`
         : `<div class="s35-art-empty">未登记预览图</div>`;
     return {
@@ -722,7 +722,7 @@ export function createUvPane(ctx) {
       bindUvExtras(area);   // 面积预算缺图 onerror / 版切换（PNG 不进库）
       body.innerHTML = `${resourceBar(s35, uv, outfit)}${skipNote}<div class="guide">当前服装「${esc(outfit || '未选')}」尚无三问读数（有贴图/密度字段的 GLB 读数）。登记：<br>
       <code>python _rigcheck\\variant_scan.py --asset "${dir}"</code>（认 files.glb 指针跑 glb_uv_peek --json）<br>
-      白模/零 UV 件属正常形态——单网格走 S3.5a 网页 Smart UV，拆分件直接 S3.5b（602/730）；本页等带贴图 GLB 交付件。</div>`;
+      白模/零 UV 件属正常形态——单网格走 S4a 网页 Smart UV，拆分件走 S4b→S5a（602/730）；本页等带贴图 GLB 交付件。</div>`;
       renderUVHot([], dir);
       _uv3d?.clear(); _uv3dCtx = null;   // 同源 3D 也收起来，别留上一件的几何
       bindResourceBar(body);
@@ -986,7 +986,7 @@ export function createUvPane(ctx) {
           _uvSel = i; _uvManual = { dir, stem: b.dataset.stem }; renderUVPane();
           ctx.setUvTab?.('read');
         }
-        else vlog('S3.5 权威源读数不在表里：' + b.dataset.stem, false);
+        else vlog('S4a/S5a 权威源读数不在表里：' + b.dataset.stem, false);
       };
     });
     bridge.querySelectorAll('[data-testid="vw-s35-verdict"]').forEach(b => {
@@ -1006,11 +1006,11 @@ export function createUvPane(ctx) {
             body: JSON.stringify({ dir, outfit: ctx.curOutfit() || '', id, state, note }), timeout: 15000
           });
           if (!j.ok) throw new Error(j.error || '写回失败');
-          vlog(`S3.5 ${id} → ${j.verdict_label || state}（${j.passed}/${j.total} 通过）`, true);
+          vlog(`S4a/S5a ${id} → ${j.verdict_label || state}（${j.passed}/${j.total} 通过）`, true);
           cacheDel('s35', dir);
           renderUVPane();
         } catch (e) {
-          vlog('S3.5 判定写回失败：' + (e?.message || e), false);
+          vlog('S4a/S5a 判定写回失败：' + (e?.message || e), false);
           if (grp) grp.querySelectorAll('button').forEach(x => { x.disabled = false; });
         }
       };
@@ -1026,11 +1026,11 @@ export function createUvPane(ctx) {
             body: JSON.stringify({ dir, outfit: ctx.curOutfit() || '', id, state }), timeout: 15000
           });
           if (!j.ok) throw new Error(j.error || '写回失败');
-          vlog(`S3.5 ${j.decision_label || state}（${j.passed}/${j.total} 已确认）`, true);
+          vlog(`S4a/S5a ${j.decision_label || state}（${j.passed}/${j.total} 已确认）`, true);
           cacheDel('s35', dir);
           renderUVPane();
         } catch (e) {
-          vlog('S3.5 决策写回失败：' + (e?.message || e), false);
+          vlog('S4a/S5a 决策写回失败：' + (e?.message || e), false);
           if (grp) grp.querySelectorAll('button').forEach(x => { x.disabled = false; });
         }
       };

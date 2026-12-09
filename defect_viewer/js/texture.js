@@ -46,7 +46,7 @@ export function createTexturePane(ctx) {
     if (!rs.length) {
       body.innerHTML = `${hiddenNote}<div class="guide"><span class="uv-stage-tag st-g2" data-testid="vw-uv-stage-g2">S5 贴图 · 结构读数</span>
       当前服装「${esc(outfit || '未选')}」还没有贴图结构读数。
-      <span style="color:var(--dim)">整模先走 S3.5 UV 再贴图；拆分件可以直接贴图，不展 UV。灰模件没有贴图是正常状态。</span></div>`;
+      <span style="color:var(--dim)">整模先走 S4a UV 再 S5a 贴图；拆分件走 S4b→S5a，不展 UV。灰模件没有贴图是正常状态。</span></div>`;
       return;
     }
     const want = (glbStemOf(curAsset) || '').toLowerCase();
