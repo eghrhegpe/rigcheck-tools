@@ -89,7 +89,7 @@ export function renderTools() {
       ${chipRow(sum.uses, 'use', '文档热度')}
       <div class="tools-search">
         <input id="toolsQ" data-testid="vw-tools-q" placeholder="搜文件名或用途，如 bind / 贴图 / gate" value="${esc(state.q)}">
-        <span class="dim" data-testid="vw-tools-count"></span>
+        <span class="dim" id="toolsCount" data-testid="vw-tools-count"></span>
       </div>
       <div class="tools-table-wrap" id="toolsTableWrap"></div>
       <p class="hint">分档：被 ≥4 篇 docs 提到记「在用」，1–3 篇记「备用」，0 篇且 14 天内落的记「新件」（新件不是死件）。能力域按脚本名前缀启发式归域，「其他」占大头说明命名还不成域。</p>`;
@@ -115,7 +115,7 @@ export function renderTools() {
     const sum = toolsSummary(rows);
     const shown = toolsFilter(rows, state);
     const wrap = $('toolsTableWrap');
-    const cnt = $('vw-tools-count');
+    const cnt = $('toolsCount');
     if (cnt) cnt.textContent = `${shown.length} / ${sum.total} 行${state.headerTotal != null && state.headerTotal !== sum.total ? ' · 016 头部计数 ' + state.headerTotal : ''}${state.registryTotal != null ? ' · 台账 ' + sum.registered + '/' + state.registryTotal : ''}${state.source ? ' · ' + state.source : ''}${state.sourceAt ? ' @ ' + state.sourceAt : ''}`;
     if (!wrap) return;
     if (!shown.length) {
