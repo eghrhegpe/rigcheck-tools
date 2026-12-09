@@ -3,7 +3,7 @@
     python _rigcheck\\obj_three.py x.obj|x.glb [--out reports/part/<资产>/<件名>_three.json]
 
     GLB 支持（2026-12-01，docs/704）：纯 GLB 生成源（Tripo 智能网格）也要能在变体页看 3D；
-    读取复用 part_peek.load_glb_mesh（glbchunk accessor/node 世界矩阵），不另写一套。
+    读取复用 part_peek.load_mesh（OBJ 解析 / glbchunk accessor/node 世界矩阵），不另写一套。
 
 为什么：缺陷页的 three 渲染器几何全来自 defect JSON 的 positions/triangles/components 数组
 （app.js applyData 实锤，零 GLB/OBJLoader 依赖）。白模 variant 页此前只有数字 + 静态平涂 PNG，
@@ -35,11 +35,11 @@ schema 对齐（与 defect_export.py 一致，前端零改动即可渲）：
 import json
 import os
 import sys
-from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rigcheck_util  # noqa: E402
-from part_peek import analyze, load_glb_mesh  # noqa: E402  （焊 0.1mm 连通块与 GLB 读取唯一实现，别在这儿重写一套）
+from part_peek import analyze, load_mesh  # noqa: E402  （焊 0.1mm 连通块、OBJ/GLB 读取唯一实现，别在这儿重写一套）
+import edge_diag  # noqa: E402  （边分类唯一实现，服务端四图同口径）
 
 rigcheck_util.ensure_utf8_stdio()
 
@@ -48,59 +48,32 @@ rigcheck_util.ensure_utf8_stdio()
 MAX_VERTS = 400000
 
 
-def load_raw_obj(path):
-    """读 OBJ 的 v/f（1-based，保留多边形原样）。与 part_peek.load_obj 同解析，
-    但这里要的是「三角化后的 flat 索引 + 无向边集」供 three，part_peek 只回计数。"""
-    xs, ys, zs = [], [], []
-    polys = []  # 每个面 = 1-based 顶点索引列表
-    with open(path, "r", encoding="utf-8", errors="ignore") as f:
-        for line in f:
-            if line.startswith("v "):
-                p = line.split()
-                xs.append(float(p[1])); ys.append(float(p[2])); zs.append(float(p[3]))
-            elif line.startswith("f "):
-                polys.append([int(t.split("/")[0]) for t in line.split()[1:]])
-    return (xs, ys, zs), polys
-
-
 def load_raw_mesh(path):
-    """按扩展名分派 OBJ / GLB；GLB 已是三角面，faces 同为 1-based 顶点索引。"""
-    ext = os.path.splitext(path)[1].lower()
-    if ext == ".glb":
-        _nv, (xs, ys, zs), faces = load_glb_mesh(path)
-        return (xs, ys, zs), faces
-    return load_raw_obj(path)
+    """按扩展名分派 OBJ / GLB；统一返回 ((xs, ys, zs), faces)，faces 为 1-based 顶点索引。
 
+    R44：删掉本地第二份 OBJ v/f 循环，改走 part_peek.load_mesh → rigcheck_util.load_obj_faces：
+    负索引归一、FBX 显式报错、GLB 世界矩阵都在同一入口，不再各写一套。
+    """
+    _nv, coords, faces = load_mesh(path)
+    return coords, faces
 
 
 def defect_edges(xs, ys, zs, polys, min_m=0.0005):
-    """焊 0.1mm 后按边分类，返回 (nm, flip) 边端点（0-based 原始顶点号）。
+    """焊 0.1mm 后按边分类，返回 (nm, flip) 边端点（0-based 原始代表顶点号）。
 
-    与 suspect_render.edge_classes 同一口径（≥3 面=非流形；2 面绕向相反=翻转；
-    <0.5mm 短边丢弃，投影/渲染都是噪点）。焊后端点必是代表顶点，原始 positions
-    在代表顶点上的坐标就是焊后坐标，前端可直接按 [a,b] 索引画线。
+    与服务端 suspect_render 共用 edge_diag.classify_tris：先按 polygon 扇形三角化，
+    再统一做 ≥3 面=非流形、2 面绕向相反=翻转、<min_m 短边丢弃。三角网格计数不变；
+    四边形面不再出现「一份按环扫、一份按三角化」的边集合分叉。
     """
     remap = rigcheck_util.weld_remap(xs, ys, zs)
-    acc = defaultdict(lambda: [0, 0])
+    coords = list(zip(xs, ys, zs))
+    tris = []
     for poly in polys:
-        w = [remap[v] for v in poly]
-        m = len(w)
-        for k in range(m):
-            a, b = w[k], w[(k + 1) % m]
-            key = (a, b) if a < b else (b, a)
-            acc[key][0] += 1
-            acc[key][1] += 1 if a < b else -1
-    nm, flip = [], []
-    for (a, b), (n, s) in acc.items():
-        ax, ay, az = xs[a - 1], ys[a - 1], zs[a - 1]
-        bx, by, bz = xs[b - 1], ys[b - 1], zs[b - 1]
-        if ((ax - bx) ** 2 + (ay - by) ** 2 + (az - bz) ** 2) ** 0.5 < min_m:
-            continue
-        if n >= 3:
-            nm.append([a - 1, b - 1])
-        elif n == 2 and abs(s) == 2:
-            flip.append([a - 1, b - 1])
-    return nm, flip
+        w = [remap[v] - 1 for v in poly]
+        for k in range(1, len(w) - 1):
+            tris.append((w[0], w[k], w[k + 1]))
+    ec = edge_diag.classify_tris(tris, coords, min_m)
+    return ec["nm"], ec["flip"]
 
 
 def _density_from_triplets(triplets, xs, ys, zs, nv):
@@ -235,7 +208,7 @@ def uv_per_vertex(path, nv, polys, coords):
         return [], [], {"reason": "no-vt-or-face-mismatch"}
     n_vt = len(vt)
     xs, ys, zs = coords
-    # parse_uv 的面序与 load_raw_obj 的 polys 同序（都按 f 行出现序），逐面对齐。
+    # parse_uv 的面序与 load_raw_mesh 的 polys 同序（都按 f 行出现序），逐面对齐。
     # 12-04 P1-B：计算口径抽到 _density_from_triplets，GLB 分支复用同一份。
     triplets = []
     for _fv, ft, poly in zip(faces_v, faces_vt, polys):
