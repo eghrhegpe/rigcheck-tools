@@ -54,7 +54,8 @@ def render_cells(part, bones, degs, outdir, px=240, scale=0.34, z_default=None):
             if n_hot == 0 and z_default:
                 z = float(z_default)
             png = str(outdir / ("%s.png" % tag))
-            sc.render_slice(part, z, png, px=px, scale=scale, hot=True)
+            # 矩阵每格装的是单件：固定画幅会把小件拍成一角 → 自适应包围盒（fit=True）
+            sc.render_slice(part, z, png, px=px, scale=scale, hot=True, fit=True)
             res.append((tag, b, d, z, p999, spike, n_hot, png))
     return res
 

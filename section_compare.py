@@ -223,7 +223,7 @@ def render_view(part_name, out, px=300, hot=False, hot_thr=2.5, hot_top=60, marg
 
 
 def render_slice(part_name, zcut, out, px=620, scale=0.34, show_all=False, hot=False, hot_thr=2.5,
-                 hot_top=40):
+                 hot_top=40, fit=False):
     """在**当前姿势**下把件沿 z 平面切开、封口、正交俯拍，返回图片路径。"""
     tgt = bpy.data.objects.get(part_name)
     if tgt is None or tgt.type != "MESH":
@@ -264,8 +264,24 @@ def render_slice(part_name, zcut, out, px=620, scale=0.34, show_all=False, hot=F
         cam = bpy.data.objects.new("SECTION_CAM", cd)
         sc.collection.objects.link(cam)
     cam.data.type = "ORTHO"
-    cam.data.ortho_scale = scale
-    cam.location = (0.0, 0.0, zcut + 1.0)
+    if fit:
+        # 单件自适应：小件（拆件后的 cloth_top/袖片）用固定 0.34 画幅会只剩一角。
+        # 按**切开后**的包围盒定画幅与相机中心；clip 也跟着包围盒走，别让件被前后裁掉。
+        xs = [v.co.x for v in me.vertices]
+        ys = [v.co.y for v in me.vertices]
+        if xs:
+            cx, cy = (min(xs) + max(xs)) * 0.5, (min(ys) + max(ys)) * 0.5
+            span = max(max(xs) - min(xs), max(ys) - min(ys), 1e-4)
+            cam.data.ortho_scale = span * 1.15
+            cam.location = (cx, cy, zcut + 1.0)
+        else:
+            cam.data.ortho_scale = scale
+            cam.location = (0.0, 0.0, zcut + 1.0)
+        cam.data.clip_start = 0.01
+        cam.data.clip_end = 10.0
+    else:
+        cam.data.ortho_scale = scale
+        cam.location = (0.0, 0.0, zcut + 1.0)
     cam.rotation_euler = (0.0, 0.0, 0.0)
     sc.camera = cam
     sc.render.engine = "BLENDER_WORKBENCH"
