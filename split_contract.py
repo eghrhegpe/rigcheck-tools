@@ -25,6 +25,7 @@ from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import asset_contract as ac  # noqa: E402  五项的唯一实现
+import verdict_map as qa       # noqa: E402  六档 QA 结论（docs/1157，additive）
 import gate_rc                # noqa: E402  退出码语义唯一事实源
 import topology               # noqa: E402  壳连通唯一实现
 
@@ -225,17 +226,19 @@ def main():
             r["obj"], r["islands"], r["tiny_area_mm2"], r["dist_to_rest_mm"]))
 
     if a.json:
+        payload = {"blend": bpy.data.filepath, "objects": len(objs),
+                   "transforms": t, "unit_scale": u, "pivot": p, "zero_area": z, "material": m,
+                   "degenerate": rows_deg, "degenerate_src": rows_src,
+                   "shell_def": topology.SHELL_DEF,
+                   "tiny_islands": rows_tiny, "island_stats": isl_stats,
+                   "island_new": new_isl, "island_lost": lost_isl, "critical": crit, "warn": warn,
+                   "rc_class": "ok_report_only" if a.report_only else
+                   gate_rc.classify(0 if not crit else 1),
+                   "report_only": a.report_only}
+        payload["qa_verdict"] = qa.from_contract(
+            {"blocking": crit, "warning": warn, "report_only": a.report_only})
         with open(a.json, "w", encoding="utf-8") as f:
-            json.dump({"blend": bpy.data.filepath, "objects": len(objs),
-                       "transforms": t, "unit_scale": u, "pivot": p, "zero_area": z, "material": m,
-                       "degenerate": rows_deg, "degenerate_src": rows_src,
-                       "shell_def": topology.SHELL_DEF,
-                       "tiny_islands": rows_tiny, "island_stats": isl_stats,
-                       "island_new": new_isl, "island_lost": lost_isl, "critical": crit, "warn": warn,
-                       "rc_class": "ok_report_only" if a.report_only else
-                       gate_rc.classify(0 if not crit else 1),
-                       "report_only": a.report_only},
-                      f, ensure_ascii=False, indent=1)
+            json.dump(payload, f, ensure_ascii=False, indent=1)
     raise SystemExit(0 if (a.report_only or not crit) else 1)
 
 

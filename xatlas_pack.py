@@ -25,7 +25,7 @@ DEFAULT_BRUTE_MAX_TRIS = 80_000
 def atlas_generate(verts, tris, *, brute_force=None,
                    rotate_charts_to_axis=True, rotate_charts=True,
                    max_brute_tris=DEFAULT_BRUTE_MAX_TRIS, verbose=False,
-                   chart_options=None, **pack_options):
+                   chart_options=None, normals=None, **pack_options):
     """显式构造 PackOptions 后跑 xatlas，返回 (vmapping, indices, uvs, used)。
 
     verts: (N,3) float；tris: (M,3) uint32（必须是三角面）。
@@ -69,7 +69,7 @@ def atlas_generate(verts, tris, *, brute_force=None,
     opts.rotate_charts = bool(rotate_charts)
 
     atlas = xatlas.Atlas()
-    atlas.add_mesh(V, F)
+    atlas.add_mesh(V, F, normals=normals)
     atlas.generate(chart_options=co, pack_options=opts, verbose=bool(verbose))
     vmapping, indices, uvs = atlas.get_mesh(0)
     return vmapping, indices, uvs, used

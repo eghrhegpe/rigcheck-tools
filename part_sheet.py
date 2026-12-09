@@ -42,7 +42,17 @@ def panel(path, p, gate, img_w=300, img_h=400, card_w=270):
         bg.paste(im, mask=im.getchannel("A"))
         im = bg
     im = im.convert("RGB").resize((img_w, img_h))
-    W, H = img_w + card_w, max(img_h, 420)
+    ov = (p.get("overlay") or {}).get(p["view"]) or {}
+    d0 = ImageDraw.Draw(im)
+    g = ov.get("ground")
+    if g is not None:  # 地面参考线（z=0），虚线
+        gy = max(0, min(img_h - 1, int(round((1.0 - g) * img_h))))
+        for xx in range(6, img_w - 6, 12):
+            d0.line([xx, gy, xx + 6, gy], fill=(190, 190, 190), width=1)
+    for ln in ov.get("lines") or []:  # 该部位骨段折线
+        d0.line([ln[0] * img_w, (1 - ln[1]) * img_h, ln[2] * img_w, (1 - ln[3]) * img_h],
+                fill=(120, 120, 190), width=2)
+    W, H = img_w + card_w, 30 + img_h + 6
     out = Image.new("RGB", (W, H), "white")
     d = ImageDraw.Draw(out)
     r = p["rec"]

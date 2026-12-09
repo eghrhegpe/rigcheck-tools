@@ -69,6 +69,15 @@ class GeoZoneTest(unittest.TestCase):
     def test_feet_not_swallowed_by_skirt_rule(self):
         self.assertEqual(p.geo_zone(0.00, 0.05, 0.06, r90_rel=0.15), "foot")
 
+    def test_long_skirt_detected(self):
+        self.assertTrue(p.is_long_skirt(0.50, 0.10, 0.16, 360))
+
+    def test_short_skirt_rejected(self):
+        self.assertFalse(p.is_long_skirt(0.20, 0.30, 0.16, 360))
+
+    def test_ribbon_rejected_no_ring(self):
+        self.assertFalse(p.is_long_skirt(0.50, 0.10, 0.03, 40))
+
     def test_waist_root_absorbs_tassel(self):
         self.assertTrue(p.waist_attachment(0.52, 0.12, 0.22))
 

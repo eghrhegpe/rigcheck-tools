@@ -18,11 +18,15 @@
 """
 import argparse
 import json
+import os
 import sys
 from collections import defaultdict
 
 import bpy
 import bmesh
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import verdict_map as qa  # noqa: E402  六档 QA 结论（docs/1157，additive）
 
 
 def parse():
@@ -352,14 +356,16 @@ def main():
             rc = 1
 
     if a.json:
+        payload = {"blend": bpy.data.filepath, "objects": len(objs),
+                   "tiny_mode": a.tiny_mode, "tiny_scope": a.tiny_scope,
+                   "transforms": t, "pivot": p, "zero_area": z, "material": m,
+                   "islands": isl_detail, "islands_fail": isl_fail,
+                   "blocking": blocking, "warning": warning,
+                   "tiny_allow": a.tiny_allow, "skip_transforms": a.skip_transforms,
+                   "report_only": a.report_only}
+        payload["qa_verdict"] = qa.from_contract(payload)
         with open(a.json, "w", encoding="utf-8") as f:
-            json.dump({"blend": bpy.data.filepath, "objects": len(objs),
-                       "tiny_mode": a.tiny_mode, "tiny_scope": a.tiny_scope,
-                       "transforms": t, "pivot": p, "zero_area": z, "material": m,
-                       "islands": isl_detail, "islands_fail": isl_fail,
-                       "blocking": blocking, "warning": warning,
-                       "tiny_allow": a.tiny_allow, "skip_transforms": a.skip_transforms,
-                       "report_only": a.report_only}, f, ensure_ascii=False, indent=1)
+            json.dump(payload, f, ensure_ascii=False, indent=1)
 
     # 哨兵：只有走完五项 + JSON 写出后才会打印。调用侧解析这一行，比 Blender 退出码可靠
     # （脚本异常若被 try/except 吞掉，进程仍会退 0）。

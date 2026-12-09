@@ -19,7 +19,9 @@ sys.path.insert(0, HERE)
 import pose_util  # noqa: E402
 from riglib import clear_pose  # noqa: E402
 from rigcheck_util import gate_mm as gate_of_height  # noqa: E402
-from shotlib import ortho_setup, shot  # noqa: E402  （取景唯一入口：不手写相机欧拉）
+from shotlib import ortho_setup, shot  # noqa: E402
+from bpy_extras.object_utils import world_to_camera_view  # noqa: E402
+from mathutils import Vector  # noqa: E402  （取景唯一入口：不手写相机欧拉）
 
 ARM_NAME = "Koharu_Tripo_Refit_Rig"
 GATE_FALLBACK = 10.47
@@ -186,6 +188,11 @@ def main():
             par = par.parent
         if par is not None:
             showset |= set(cluster_meshes(arm, [par.name], meshes))
+        # 下游一层的 DEF 也带上：测髋/膝时要看见踝与靴，否则框在脚踝处截断
+        for bn in meta["bones"] if "meta" in dir() else bones:
+            for ch in arm.data.bones[bn].children:
+                if ch.name.startswith("DEF-"):
+                    showset |= set(cluster_meshes(arm, [ch.name], meshes))
         shown = []
         for ob in meshes:
             if hide and hide[0] == "__only_017":
@@ -231,12 +238,23 @@ def main():
 
     panels = []
     for meta in parts_meta:
-        lo0, hi0 = meta["lo"], meta["hi"]
-        cam = ortho_setup(sc, lo0, hi0, name="PS_CAM", margin=1.32)
         picks = [r for r in meta["rows"] if r["verdict"] == "FAIL"]
         worst = max(meta["rows"], key=lambda r: r["max_mm"]) if meta["rows"] else None
         if worst and worst not in picks:
             picks.append(worst)
+        shown_objs = [ob for ob in meshes if ob.name in meta["shown"]]
+        # 取景 = rest bbox ∪ 该部位所有入选动作用摆后 bbox，腿抬起不会出框
+        lo0, hi0 = list(meta["lo"]), list(meta["hi"])
+        for rec in picks:
+            clear_pose(arm, keep_mode=True)
+            pose_util.set_world(arm.pose.bones[rec["bone"]], rec["axis"], rec["deg"])
+            bpy.context.view_layer.update()
+            bl, bh = bbox_of(shown_objs, bpy.context.evaluated_depsgraph_get())
+            for i in range(3):
+                lo0[i] = min(lo0[i], bl[i])
+                hi0[i] = max(hi0[i], bh[i])
+        clear_pose(arm, keep_mode=True)
+        cam = ortho_setup(sc, lo0, hi0, name="PS_CAM", margin=1.15)
         for rec in picks:
             clear_pose(arm, keep_mode=True)
             pose_util.set_world(arm.pose.bones[rec["bone"]], rec["axis"], rec["deg"])
@@ -262,16 +280,34 @@ def main():
                 ob.hide_render = not keep
                 if keep:
                     shown.append(ob)
-            files = {}
+            files, ovs = {}, {}
             # 脸朝 -Y（实测：相机在 -Y 拍到脸）；shotlib 的 left=-Y 是正脸，侧身取 +X
             for kind, tag in (("left", "front"), ("front", "side")):
                 fp = os.path.join(out, f"{meta['idx']:02d}_{meta['part']}_{rec['motion']}_{rec['dir']}_{rec['side']}_{tag}.png")
                 shot(sc, cam, lo0, hi0, kind, fp)
                 files[tag] = os.path.basename(fp)
+                bpy.context.view_layer.update()
+                ovs[tag] = {"lines": [], "ground": None}
+                for bn in meta["bones"]:
+                    pbb = arm.pose.bones.get(bn)
+                    if pbb is None:
+                        continue
+                    hw = arm.matrix_world @ pbb.head
+                    tw = arm.matrix_world @ pbb.tail
+                    nh = world_to_camera_view(sc, cam, hw)
+                    nt = world_to_camera_view(sc, cam, tw)
+                    ovs[tag]["lines"].append([round(nh[0], 4), round(nh[1], 4),
+                                               round(nt[0], 4), round(nt[1], 4)])
+                # 地面：z=0 上沿相机右轴取两点投影，正交且无 roll 时得到一条水平线
+                right = cam.matrix_world.to_3x3() @ Vector((1, 0, 0))
+                ctr = cam.matrix_world.translation
+                g1 = world_to_camera_view(sc, cam, right * -2.0 + Vector((ctr.x, ctr.y, 0.0)))
+                ovs[tag]["ground"] = round(g1[1], 4) if 0.0 <= g1[1] <= 1.0 else None
             for ob in meshes:
                 ob.hide_render = False
             panels.append({"meta_idx": meta["idx"], "part": meta["part"], "label": meta["label"],
-                           "desc": meta["desc"], "view": meta["view"], "rec": rec, "files": files})
+                           "desc": meta["desc"], "view": meta["view"], "rec": rec, "files": files,
+                           "overlay": ovs})
         del worst
 
     pose_util.unmute_all()

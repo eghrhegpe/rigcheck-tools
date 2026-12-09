@@ -503,6 +503,20 @@ def merge_key(m) -> str:
     return zone
 
 
+def is_long_skirt(span_rel: float, bottom_rel: float, r90_rel: float,
+                  cover_deg: float = 360.0) -> bool:
+    """长裙判定（纯函数）：竖向够长 + 过膝 + 环身。
+
+    上游口径（CLO EveryWear / SwayRig / 古风游戏布料）都把「裙」当成独立件单独给
+    裙骨环：沿周长 4–8 根 rib × 2–3 节，腰口锁 Hips，下摆随动。要自动走到那条分支，
+    先得把裙认出来——不能靠件名，靠几何：
+      · 竖向跨度 ≥ 0.30 身高（上衣/短裙不满足）
+      · 底边 ≤ 0.30 身高（过膝才算长裙；及膝以下才需要环骨）
+      · 环身半径 r90 ≥ 0.10 身高 且角度覆盖 ≥ 240°（筒状，不是一片飘带/前襟）
+    """
+    return span_rel >= 0.30 and bottom_rel <= 0.30 and r90_rel >= 0.10 and cover_deg >= 240.0
+
+
 def waist_attachment(root_z_rel: float, root_x_rel: float, span_rel: float,
                      band=(0.42, 0.62), max_x: float = 0.22) -> bool:
     """悬挂点在腰带的细长壳 → 归布件。

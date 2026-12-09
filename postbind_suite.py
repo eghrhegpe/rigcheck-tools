@@ -60,8 +60,13 @@ def run(cmd, timeout):
         return 124, "TIMEOUT %ds" % timeout, round(time.time() - t0, 1)
 
 
-def verdict_of(rc):
-    return {0: "OK", 1: "FAIL", 2: "USAGE", 3: "FAIL", 124: "TIMEOUT"}.get(rc, "FAIL" if rc else "OK")
+import gate_rc
+import verdict_map as vm  # 六档 QA 结论（docs/1157，additive）
+def verdict_of(rc, txt=""):
+    """rc=2 既可能是脚本崩溃、也可能是参数拼错：有 Traceback 判 CRASH，否则 USAGE。"""
+    if rc == 3:
+        return "FAIL"
+    return gate_rc.label(rc, txt)
 
 
 def tail(txt, n=6):
@@ -85,11 +90,22 @@ def main(argv=None) -> int:
                     help='按件名前缀放宽："SkirtBow=15,Teacher=15"')
     ap.add_argument("--contract-tiny-area", type=float, default=1.0, help="孤岛硬线 mm²（签名 1.0）")
     ap.add_argument("--contract-tiny-diag", type=float, default=1.0, help="孤岛对角线硬线 mm（签名 1.0）")
+    ap.add_argument("--scope-strict", action="store_true",
+                    help="scope 出现 ERROR_INVALID_SCOPE（格式坏）时硬拦；缺字段仍只 WARN")
     a = ap.parse_args(argv)
 
     a.blend = os.path.abspath(a.blend)
     a.obj_a = os.path.abspath(a.obj_a) if a.obj_a else None
     a.obj_t = os.path.abspath(a.obj_t) if a.obj_t else None
+    scope = vm.file_scope(a.blend)
+    scope_issues = vm.scope_issues(scope, "suite")
+    scope_errors = [i for i in scope_issues if i["level"] == "ERROR_INVALID_SCOPE"]
+    if scope_errors:
+        print("SCOPE " + "; ".join(i["key"] + "=" + str(i["value"]) for i in scope_errors),
+              file=sys.stderr)
+    if a.scope_strict and scope_errors:
+        print("SCOPE_STRICT 拒绝：scope 格式坏，先修输入再跑", file=sys.stderr)
+        return 2
     out = os.path.abspath(a.out) if a.out else os.path.join(
         os.path.dirname(a.blend), "suite")
     os.makedirs(out, exist_ok=True)
@@ -145,9 +161,9 @@ def main(argv=None) -> int:
         bit = ("transforms:1,pivot:2,zero_area:4,material:8,islands:16"
                if sid == "contract" and rc else "")
         results.append({"id": sid, "level": level, "desc": desc, "rc": rc,
-                        "verdict": verdict_of(rc), "sec": sec, "tail": tail(txt),
+                        "verdict": verdict_of(rc, txt), "sec": sec, "tail": tail(txt),
                         **({"rc_mask_hint": bit} if bit else {})})
-        print("[%-9s] %-5s %5.1fs" % (sid, verdict_of(rc), sec))
+        print("[%-9s] %-5s %5.1fs" % (sid, verdict_of(rc, txt), sec))
 
 
     if not a.quick:
@@ -155,14 +171,14 @@ def main(argv=None) -> int:
         rc, txt, sec = run([sys.executable, RUN, "limits", "--blend", a.blend,
                             "--out", os.path.join(out, "limits.json")], a.clip_timeout)
         results.append({"id": "limits", "level": "advisory", "desc": "动画 clip 关节角合规",
-                        "rc": rc, "verdict": verdict_of(rc), "sec": sec, "tail": tail(txt)})
-        print("[%-9s] %-5s %5.1fs" % ("limits", verdict_of(rc), sec))
+                        "rc": rc, "verdict": verdict_of(rc, txt), "sec": sec, "tail": tail(txt)})
+        print("[%-9s] %-5s %5.1fs" % ("limits", verdict_of(rc, txt), sec))
 
         rc, txt, sec = run([sys.executable, RUN, "playback", "--blend", a.blend,
                             "--out", os.path.join(out, "playback.json")], a.clip_timeout)
         results.append({"id": "playback", "level": "advisory", "desc": "clip 是否能正常播放",
-                        "rc": rc, "verdict": verdict_of(rc), "sec": sec, "tail": tail(txt)})
-        print("[%-9s] %-5s %5.1fs" % ("playback", verdict_of(rc), sec))
+                        "rc": rc, "verdict": verdict_of(rc, txt), "sec": sec, "tail": tail(txt)})
+        print("[%-9s] %-5s %5.1fs" % ("playback", verdict_of(rc, txt), sec))
 
         # 视觉出口：真 T 姿（清 basis + 全静音 + 整链对齐）
         shots = os.path.join(out, "shots")
@@ -171,8 +187,8 @@ def main(argv=None) -> int:
                             "--", "--outdir", shots, "--preset", "tpose",
                             "--views", "front,side", "--res", "720x900"], a.clip_timeout)
         results.append({"id": "tpose_shot", "level": "advisory", "desc": "真 T 姿出图",
-                        "rc": rc, "verdict": verdict_of(rc), "sec": sec, "tail": tail(txt)})
-        print("[%-9s] %-5s %5.1fs" % ("tpose_shot", verdict_of(rc), sec))
+                        "rc": rc, "verdict": verdict_of(rc, txt), "sec": sec, "tail": tail(txt)})
+        print("[%-9s] %-5s %5.1fs" % ("tpose_shot", verdict_of(rc, txt), sec))
 
         # 出图清单体检：每张图都要能自证 blend/机位/工具版本（advisory，先报不拦）
         dirs = [shots] + ([os.path.join(out, "silhouette")] if (a.obj_a or a.obj_t) else [])
@@ -185,9 +201,9 @@ def main(argv=None) -> int:
             txt_l.append(t1)
         results.append({"id": "shot_audit", "level": "advisory",
                         "desc": "出图清单：覆盖/指纹/血缘/机位",
-                        "rc": rc_l, "verdict": verdict_of(rc_l), "sec": 0.0,
+                        "rc": rc_l, "verdict": verdict_of(rc_l, txt_l), "sec": 0.0,
                         "tail": tail("\n".join(txt_l))})
-        print("[%-9s] %-5s %5.1fs" % ("shot_audit", verdict_of(rc_l), 0.0))
+        print("[%-9s] %-5s %5.1fs" % ("shot_audit", verdict_of(rc_l, txt_l), 0.0))
 
         # 源回归：只有给了源才跑，且是**致命**级（不像原版不能交付）
         if a.obj_a or a.obj_t:
@@ -197,7 +213,7 @@ def main(argv=None) -> int:
                                 "--out", os.path.join(out, "silhouette")], a.timeout)
             # rc 是主判据（silhouette_regress 现在 FAIL 退 1）；"VERDICT FAIL" 文本兜底
             # 只覆盖旧版脚本/被别的包装吞掉 rc 的情况，避免输出措辞一变就静默变绿。
-            v = verdict_of(rc)
+            v = verdict_of(rc, txt)
             if v == "OK" and "VERDICT FAIL" in txt:
                 v = "FAIL"
             results.append({"id": "silhouette", "level": "critical",
@@ -211,8 +227,8 @@ def main(argv=None) -> int:
                                 "--out", os.path.join(out, "partsweep"),
                                 "--from-json", os.path.join(out, "response.json")], a.timeout)
             results.append({"id": "part_sweep", "level": "advisory", "desc": "逐件隔离出图",
-                            "rc": rc, "verdict": verdict_of(rc), "sec": sec, "tail": tail(txt)})
-            print("[%-9s] %-5s %5.1fs" % ("part_sweep", verdict_of(rc), sec))
+                            "rc": rc, "verdict": verdict_of(rc, txt), "sec": sec, "tail": tail(txt)})
+            print("[%-9s] %-5s %5.1fs" % ("part_sweep", verdict_of(rc, txt), sec))
 
         # 绑定对象优先级：放在出图之后跑，才能把 silhouette 的 S0 结论带进来
         prio = [BLENDER, "-b", a.blend, "--python-exit-code", "2", "-P",
@@ -235,6 +251,8 @@ def main(argv=None) -> int:
     warn = [r for r in results if r["level"] != "critical" and r["verdict"] != "OK"]
     doc = {"schema_rev": 1, "blend": os.path.abspath(a.blend), "out": out,
            "verdict": "FAIL " + " ".join(r["id"] for r in fatal) if fatal else "OK",
+           "qa_verdict": vm.from_suite({"stages": results}),
+           "scope": scope, "scope_issues": scope_issues,
            "stages": results, "fatal": [r["id"] for r in fatal], "warn": [r["id"] for r in warn]}
     with open(os.path.join(out, "suite.json"), "w", encoding="utf-8") as f:
         json.dump(doc, f, ensure_ascii=False, indent=1)
@@ -244,7 +262,10 @@ def main(argv=None) -> int:
     for r in results:
         lines.append("| %s | %s | **%s** | %.1f | %s |"
                      % (r["id"], r["level"], r["verdict"], r["sec"], r["desc"]))
-    lines += ["", "总判：**%s**" % doc["verdict"]]
+    lines += ["", "总判：**%s**" % doc["verdict"],
+              "", "QA 结论：**%s**（docs/1157 六档口径）" % doc["qa_verdict"],
+              "", "Scope：`%s` sha256=`%s` date=`%s`" % (
+                  scope["asset"], scope["asset_sha256"][:16] + "…", scope["date"])]
     for r in fatal + warn:
         lines += ["", "### %s %s" % (r["id"], r["verdict"]),
                   "```", *r["tail"], "```"]

@@ -38,6 +38,11 @@ class XatlasPackTest(unittest.TestCase):
         _, _, _, used = atlas_generate(v, f, rotate_charts_to_axis=False)
         self.assertIs(used["rotate_charts_to_axis"], False)
 
+    def test_chart_option_passthrough(self):
+        v, f = _tetra()
+        _, _, _, used = atlas_generate(v, f, chart_options={"normal_seam_weight": 50.0})
+        self.assertEqual(used["chart.normal_seam_weight"], 50.0)
+
     def test_unknown_pack_option_raises(self):
         v, f = _tetra()
         with self.assertRaises(AttributeError):
