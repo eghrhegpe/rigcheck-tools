@@ -414,7 +414,9 @@ async function ensureVariant3D(wantArg = '') {
   const seq = ++_previewSeq;
   const dir = curAsset?.dir;
   const isCurrent = () => seq === _previewSeq && dir === curAsset?.dir;
-  if (!dir || vTab !== '3d' || quadOn || !$('v3dHost').hidden) return;
+  // 原条件 `!$('v3dHost').hidden` 会在「3D 已可见」时直接返回——切资产后舞台正是可见的，
+  // 于是新资产不铺第一版，旧资产模型/摘要留在原地。stage 是否需要重铺由调用方决定（无 _vActiveObj 才进来）。
+  if (!dir || vTab !== '3d' || quadOn) return;
   const pm = await partmap(dir);
   if (!isCurrent()) return;
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
@@ -851,6 +853,7 @@ function setOutfit(name) {
       _vActiveObj = null;
       _vPicked = null;   // 同换源路径：服装切换改了 parts 清单，旧拾取下标失效
     }
+    if ($('viewport')?.classList.contains('quad-on')) exitQuad();   // 旧服装的四份场景先释放
     renderDimPicker();
     renderHome(); renderRefImg();
     if (curTab === 'defect') setDefectTab(dTab); else TABFN[curTab]?.();
@@ -2090,6 +2093,8 @@ if (apiOK) {
   setAsset = (dir, jump) => {
     curAsset = findAsset(dir);
     if (!curAsset) return;
+    // 不能用 quadOn 变量做首屏判据：setAsset 在初始化阶段就会被调用，而 quadOn 的 let 在后面才执行（TDZ）。
+    if ($('viewport')?.classList.contains('quad-on')) exitQuad();   // 旧资产的四份场景先释放
     const _srcQ = _setAssetFirstCall ? Q_INIT : q;
     _setAssetFirstCall = false;
     const oStmt = _srcQ.get('outfit'), gStmt = _srcQ.get('gen');
@@ -2112,6 +2117,13 @@ if (apiOK) {
     document.querySelectorAll('.acard').forEach(c => c.classList.toggle('sel', c.dataset.dir === dir));
     renderStepper(); applyGating(); renderPageHeader();
     renderSources();
+    // 切资产时 3D 舞台还是旧资产的模型/摘要/chip：先清画面和摘要，再让 setVariantTab 重新取新版。
+    const _relay3d = window.__viewerReady && curTab === 'variant' && (vTab === '3d' || vTab === 'quad');
+    if (_relay3d && vTab === '3d') {
+      if (mesh) mesh.visible = false;
+      if (wire) wire.visible = false;
+      $('v3dSummary').innerHTML = '切换资产：正在加载新版读数…';
+    }
     const hit = matchAssetDefect(curAsset, 'defect_');
     if (jump === 'defect') {
       if (hit.meta && hit.meta.file !== DATA)
@@ -2124,8 +2136,15 @@ if (apiOK) {
       TABFN[curTab]?.();
     }
     if (jump === 'reload') {
-      recomputeGate(); applyData(); renderStats(); syncUrl({ dir });
+      recomputeGate();
+      if (!_relay3d) applyData();   // 3D/四模要换新资产自己的读数；先把旧 DATA 画回舞台就是旧模型借新标题
+      renderStats(); syncUrl({ dir });
     }
+    // 原实现只跑 TABFN.variant：renderVariant 见 #v3dHost 可见就认为“3D 已铺”，
+    // 结果旧资产的模型、摘要、chip 全留在新资产标题下（真机串数据）。这里按 tab 重铺。
+    // 初始化阶段的 setAsset（line ~2140）早于 quadOn 的 let 声明，不能同步进 setVariantTab（TDZ）；
+    // 首屏的重铺继续交给下面的 vtab 恢复逻辑，只有 ready 后的用户切资产才走这里。
+    if (_relay3d) setVariantTab(vTab);
     emitStateHook();
   };
   $('gasset').onchange = e => setAsset(e.target.value, 'reload');
