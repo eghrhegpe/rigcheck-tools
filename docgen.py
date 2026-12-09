@@ -53,6 +53,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import status_scan  # 机读真源：扫全树 → asset.json + 目录
+import fastast  # 形态判定（uses_bpy）与 toollint.script_kind 同一口径，勿各写各的
 from rigcheck_util import reports_root, effective_tool_root  # UV 普查表读工具仓，不随 --path 漂（docs/753）
 
 # 块级：`<!-- auto:NAME -->` 独占一行 … `<!-- /auto -->` 独占一行
@@ -698,7 +699,7 @@ def _render_tool_index(root: Path, truth: dict) -> str:
                 break
         if p.name.startswith("test_"):
             kind = "test"
-        elif re.search(r"\bimport\s+bpy\b", src):
+        elif fastast.uses_bpy(src, str(p)):
             kind = "blender"
         elif re.search(r"^\s*def\s+main\s*\(", src, re.M):
             kind = "cli"

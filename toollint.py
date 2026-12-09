@@ -238,7 +238,7 @@ def _entry_kind(here: Path, stem: str) -> str:
         return "test"
     if stem.startswith("viewer_") and stem.endswith("_check"):
         return "viewer"
-    if re.search(r"^\s*(?:import bpy|from bpy\b)", text, re.M):
+    if fastast.uses_bpy(text, stem):
         return "blender"
     if re.search(r"^if __name__\s*==\s*['\"]__main__['\"]", text, re.M):
         return "cli"
@@ -258,16 +258,16 @@ _KIND_LIB = "lib"              # 都没有：纯库，登记 lib 或并入调用
 
 
 def script_kind(here: Path, stem: str) -> str:
-    """→ "blender" / "cli" / "lib"。只看形态，不看内容对错。"""
+    """→ "blender" / "cli" / "lib"。只看形态，不看内容对错。
+    bpy 判定走 `fastast.uses_bpy`（AST 单一口径，2026-12-08 根修：全文正则被 docstring 字面
+    与 `import sys, os, bpy` 逗号形态双向误判，docs/2026-12-08-joints_from_skeleton 审查）。"""
     p = here / f"{stem}.py"
     try:
         src = p.read_text(encoding="utf-8", errors="ignore")
     except OSError:
         return _KIND_LIB
     import re as _re
-    # 用「词」而不是「行首」：实测 gen3d_drive 的 `import bpy` 不在行首（条件 import），
-    # 行首匹配会把它归成 CLI，与 toollint 自己的 blender-dep 规则打架。
-    if _re.search(r"\bimport\s+bpy\b", src):
+    if fastast.uses_bpy(src, str(p)):
         return _KIND_BLENDER
     if _re.search(r"^\s*def\s+main\s*\(", src, _re.M):
         return _KIND_CLI
@@ -686,13 +686,13 @@ BLENDER_RUNNERS = ("blender_file", "blender_script")
 
 
 def _imports_bpy(path: Path) -> bool:
-    s = path.read_text(encoding="utf-8", errors="replace")
-    if re.search(r"^\s*(?:import\s+bpy\b|from\s+bpy\b)", s, re.M):
-        return True
-    # 2026-12-02：runpy 包装器（glb_probe）自己不再顶层 import bpy——bpy 经被包装探针间接用
-    # （import_model 收口后拆掉了顶 import）。对含 runpy.run_path 的文件按「碰 bpy」判：
-    # runner=blender_script 起进程仍是对的，不判红。
-    return bool(re.search(r"\bimport\s+runpy\b", s))
+    # 2026-12-08 根修：口径并入 `fastast.uses_bpy`（AST 真 import + runpy 包装器回退，
+    # 含 12-02 的 glb_probe 注记），与 script_kind/_entry_kind 同源，不再各扫各的全文。
+    try:
+        s = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return fastast.uses_bpy(s, str(path))
 
 
 def check_index_coverage(root: Path, here: Path):

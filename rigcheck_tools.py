@@ -591,6 +591,9 @@ TOOLS["fastast"] = {"file": "fastast.py", "runner": "module", "digest": None, "e
 TOOLS["skel_readout"] = {"file": "skeleton_readout.py", "runner": "blender_script",
                          "digest": ("SKEL ",), "entry": "skel",
                          "purpose": "骨骼读数：蒙皮骨 rest/逐件权重/镜像基线 → 可 diff 的 sidecar（改骨、挪权重在 JSON 里看得见）"}
+TOOLS["joints_from_skeleton"] = {"file": "joints_from_skeleton.py", "runner": "blender_script",
+                                 "digest": ("joints_from_skeleton",), "entry": None,
+                                 "purpose": "从现成骨架(Tripo FBX/GLB)反解 smart_metarig 的 joints.json——替代 smart_joints 里调 ARP AI exe 那一步；42 骨 GLB 系谱走 --yaw/--swap 逃生舱（docs/2026-12-08-joints_from_skeleton）"}
 
 # ── 12-07：绑定后一键回归与出图底座（docs/1067 §绑定后）────────────────────
 # 两个都由绑定技能包直接点名（`python3 _rigcheck/postbind_suite.py` /

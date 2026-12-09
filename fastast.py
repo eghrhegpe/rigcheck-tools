@@ -58,3 +58,33 @@ def walk(tree: ast.AST) -> list[ast.AST]:
         _NODES[id(tree)] = nodes
         STATS["walk_real"] += 1
     return nodes
+
+
+def uses_bpy(src: str, path: str = "<src>") -> bool:
+    r"""文件是否真的依赖 bpy（AST 级），取代全文正则——2026-12-08 三代理审查钉的根因：
+    `\bimport\s+bpy\b` 会命中 docstring 字面（12 件误判 blender，含 joints_from_skeleton_core），
+    又漏掉 `import sys, os, bpy` 逗号形态（2 件漏判）。
+
+    回退与旧 `_imports_bpy` 同口径：SyntaxError 按旧正则判；runpy 包装器（glb_probe/
+    gen3d_drive）经被包装件间接用 bpy，按「碰 bpy」判——台账 blender_script 吻合。
+    bpy 与 runpy 都只认**真 import 节点**，本函数自己的文档字面不会命中自己（实测过）。
+    """
+    import re
+    try:
+        tree = parse(src, path)
+    except SyntaxError:
+        return bool(re.search(r"\bimport\s+bpy\b", src))
+    has_runpy = False
+    for n in walk(tree):
+        if isinstance(n, ast.Import):
+            for a in n.names:
+                if a.name == "bpy" or a.name.startswith("bpy."):
+                    return True
+                if a.name == "runpy":
+                    has_runpy = True
+        elif isinstance(n, ast.ImportFrom):
+            if (n.module or "") == "bpy" or (n.module or "").startswith("bpy."):
+                return True
+            if (n.module or "") == "runpy":
+                has_runpy = True
+    return has_runpy

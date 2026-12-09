@@ -5486,13 +5486,13 @@ def main(argv=None) -> int:
     ps.set_defaults(func=cmd_partsplit)
 
     zsp = sub.add_parser("zonesplit",
-                         help="单壳资产按主导骨族+高度带拆件（破 G1 单件 100%；ADR-009 §二十.33）",
+                         help="单壳资产按主导骨族+高度带拆件（破 G1 单件 100%%；ADR-009 §二十.33）",
                          parents=[common])
     zsp.add_argument("--blend", required=True)
     zsp.add_argument("--out", default=None, help="拆完落盘的 .blend（--dry-run 时可省）")
     zsp.add_argument("--json", default=None, help="件清单读数")
     zsp.add_argument("--dry-run", dest="dry_run", action="store_true", help="只报 zone 分布")
-    zsp.add_argument("--force", action="store_true", help="关掉「最大壳 ≥50%」守卫，强切已拆件资产")
+    zsp.add_argument("--force", action="store_true", help="关掉「最大壳 ≥50%%」守卫，强切已拆件资产")
     zsp.set_defaults(func=cmd_zonesplit)
 
     stp = sub.add_parser("stretch",
