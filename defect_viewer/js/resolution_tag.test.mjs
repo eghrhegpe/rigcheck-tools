@@ -35,3 +35,16 @@ test('规则文本转义，不吃 HTML', () => {
   assert.ok(r.html.includes('&lt;b&gt;'));
   assert.ok(!r.html.includes('<b>'));
 });
+
+test('尺度出带 → 红字说尺度，且不再谈分辨率档位（§二十.57）', () => {
+  const r = resBadge({ gen: 'adaptive', capped: false, scale: 'unit-suspect', bbox_mm: 100000, detail_rel_pct: 0.55, tris: 90213 });
+  assert.equal(r.hidden, false);
+  assert.ok(r.html.includes('尺度异常'));
+  assert.ok(r.html.includes('100000mm'));
+  assert.ok(!r.html.includes('自适应'));
+});
+
+test('scale=ok 时不改原有档位措辞', () => {
+  const r = resBadge({ gen: 'adaptive', capped: false, scale: 'ok', bbox_mm: 1000, detail_rel_pct: 0.55 });
+  assert.ok(r.html.includes('自适应'));
+});

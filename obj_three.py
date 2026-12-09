@@ -47,6 +47,9 @@ rigcheck_util.ensure_utf8_stdio()
 # 白模 three 几何的顶点上限护栏（见 build() 说明）。400k 顶点 ≈ 30 万面级，已能看出件形态；
 # 再大前端 positions.flat() 会明显卡死，回生成端出低面数网格更合算。
 MAX_VERTS = 400000
+# 尺度带（mm）：ADR-009 §二十.57。全量 162 件实测 bbox 939–1178（p5–p95，中位 1000），
+# 只有两件 100000（小春高精度 h3.1 的 glb，单位差 100×）。带外不静默：标 unit-suspect 让人看到。
+SCALE_BAND = (500.0, 2500.0)
 
 
 def load_raw_mesh(path):
@@ -58,6 +61,16 @@ def load_raw_mesh(path):
     _nv, coords, faces = load_mesh(path)
     return coords, faces
 
+
+
+def scale_kind(bbox_mm):
+    """尺度是否在角色身高带内（ADR-009 §二十.57）。只管「读出来的世界尺寸对不对」，不管缺陷。"""
+    lo, hi = SCALE_BAND
+    if not bbox_mm:
+        return "unknown"
+    if lo <= bbox_mm <= hi:
+        return "ok"
+    return "unit-suspect" if bbox_mm > hi else "tiny"
 
 
 def resolution_stats(xs, ys, zs, tris, band=(57000, 62000), coarse_rel=0.0075):
@@ -76,6 +89,7 @@ def resolution_stats(xs, ys, zs, tris, band=(57000, 62000), coarse_rel=0.0075):
     nt = len(tris) // 3
     if not nt:
         return {"tris": 0, "edge_med_mm": 0.0, "edge_med_rel_pct": 0.0, "edge_ratio": 0.0,
+                "bbox_mm": 0.0, "scale": "unknown",
                 "capped": False, "gen": "unknown", "detail_mm": 0.0, "detail_rel_pct": 0.0,
                 "rule": "空网格", "note": "只判分辨率档位，不判缺陷"}
     L = []
@@ -87,6 +101,7 @@ def resolution_stats(xs, ys, zs, tris, band=(57000, 62000), coarse_rel=0.0075):
     med, p10, p90 = L[n // 2], L[int(n * 0.10)], L[min(n - 1, int(n * 0.90))]
     bb = max(max(xs) - min(xs), max(ys) - min(ys), max(zs) - min(zs)) * 1000.0
     rel = (med / bb) if bb > 0 else 0.0
+    scale = scale_kind(bb)
     lo, hi = band
     in_band = lo <= nt <= hi
     capped = bool(in_band)   # 顶带即判：rel 只描述不判——混元 0.67–1.36 与 tripo 0.30–0.86 有重叠，分不开（ADR §二十.55）
@@ -100,10 +115,13 @@ def resolution_stats(xs, ys, zs, tris, band=(57000, 62000), coarse_rel=0.0075):
              f"细节 {rel * 100:.2f}% 身高" + ("（偏粗，提示线 0.75%）" if rel >= coarse_rel else "")]
     if gen == "high-density":
         rules.insert(0, f"高密度源：{nt} 面，不在 remesh 顶带内")
+    if scale != "ok":
+        rules.insert(0, f"尺度 {bb:.0f}mm 出 {SCALE_BAND[0]:.0f}–{SCALE_BAND[1]:.0f}mm 带"
+                        + ("（疑似 100× 单位错乱）" if scale == "unit-suspect" else "（疑似过小/贴片件）"))
     return {"tris": int(nt), "edge_med_mm": round(med, 2), "edge_p10_mm": round(p10, 2),
             "edge_p90_mm": round(p90, 2), "edge_med_rel_pct": round(rel * 100, 2),
             "edge_ratio": round(p90 / p10 if p10 > 0 else 0.0, 2),
-            "bbox_mm": round(bb, 1), "capped": capped, "gen": gen,
+            "bbox_mm": round(bb, 1), "scale": scale, "capped": capped, "gen": gen,
             "detail_mm": round(med, 1), "detail_rel_pct": round(rel * 100, 2),
             "rule": "；".join(rules),
             "note": "只判分辨率档位，不判缺陷；mm 只在 obj_native（米）尺度可信，跨单位看 rel%"}

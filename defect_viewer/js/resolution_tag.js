@@ -3,6 +3,12 @@
 // 只描述分辨率，不描述缺陷；措辞里别出现「缺陷/破面」，免得被当成质量判词。
 export function resBadge(res) {
   if (!res || !res.gen || res.gen === 'unknown') return { hidden: true, html: '' };
+  // 尺度出带优先：读出来的世界尺寸都不对，别在同一行再谈「分辨率档位」（ADR-009 §二十.57）
+  if (res.scale && res.scale !== 'ok') {
+    const bb = res.bbox_mm == null ? '—' : String(res.bbox_mm);
+    const why = res.scale === 'unit-suspect' ? '疑似 100× 单位错乱' : '疑似过小/贴片件';
+    return { hidden: false, html: `<span style="color:#e05a5a">尺度异常 · bbox ${bb}mm（${why}）</span>` };
+  }
   const pct = res.detail_rel_pct == null ? '—' : String(res.detail_rel_pct);
   const mm = res.detail_mm == null ? null : String(res.detail_mm);
   const rule = res.rule ? ` <span style="color:#8a94a6">${esc(res.rule)}</span>` : '';
