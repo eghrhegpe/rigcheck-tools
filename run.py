@@ -4602,6 +4602,39 @@ def cmd_section(a) -> int:
     return 0
 
 
+def _compose_gate_matrix(a) -> None:
+    """闸门判红时只出了格子（Blender 无 PIL），拼图在这儿做（ADR §二十.21）。
+
+    读闸门 JSON 里的 `g6t.auto_section_matrix_cells / section_matrix_rows`，
+    拼成一张 `<json>_matrix.png`；任何一步缺失就安静跳过，绝不影响判词。
+    """
+    from pathlib import Path
+    jp = Path(str(getattr(a, "json", "") or ""))
+    if not jp.is_file():
+        return
+    try:
+        doc = json.loads(jp.read_text(encoding="utf-8"))
+        g = doc.get("g6t") or {}
+        cells = str(g.get("auto_section_matrix_cells") or "")
+        rows = g.get("section_matrix_rows") or []
+        if not cells or not rows:
+            return
+        cdir = Path(cells)
+        if not cdir.is_absolute():
+            cdir = ROOT / cdir
+        import sect_grid
+        tup = [(r["tag"], r["bone"], float(r["deg"]), 0.0, float(r["p999"]), 0.0, 0,
+                str(cdir / (r["tag"] + ".png"))) for r in rows]
+        out = str(jp.with_suffix("")) + "_matrix.png"
+        sect_grid.compose_grid(tup, out, "%s × %s：判红自动矩阵（每格=该角度切片；右下角 p99.9）"
+                               % (g["worst"]["part"], g["worst"]["bone"]))
+        g["auto_section_matrix"] = out
+        jp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+        print("GATE  matrix %s" % out)
+    except Exception as e:
+        print("GATE  note matrix 拼图跳过：%s" % e)
+
+
 def cmd_bindgate(a) -> int:
     """绑定闸门（docs/1003 §十六之十七之四）：判「变形到底存不存在」，不是「变形好不好看」。
 
@@ -4628,6 +4661,7 @@ def cmd_bindgate(a) -> int:
     if getattr(a, "hair_arm_exempt", None):
         argv += ["--hair-arm-exempt", str(a.hair_arm_exempt)]
     p = in_blender(str(blend), _script("bind_gate"), argv, verbose=a.verbose)
+    _compose_gate_matrix(a)
     reg = getattr(a, "register", None)
     if reg and p.returncode not in (0, 1):
         # 静默跳过 = 下一轮以为「登记过」；rc 不是 PASS/FAIL 就明说没落账

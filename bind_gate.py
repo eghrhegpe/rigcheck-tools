@@ -429,11 +429,11 @@ def main(argv=None) -> int:
     # 判红自动切面（ADR §二十.16）：G6t FAIL 时按「最热边高度」切一刀出图。
     # 为什么挂在闸门里而不是事后手搓：判红的瞬间才知道是哪根骨、哪个角度、哪个件；
     # 隔一天再查，`worst_bone/deg` 是有的，但「坏在哪一圈」得重新摆姿势才算得出来。
-    def _auto_section(part, bone, deg, out_png, hot_edges=False) -> str:
+    def _auto_section(part, bone, deg, out_png, hot_edges=False):
         try:
             import section_compare as _sc
         except Exception:
-            return ""
+            return "", None
         z, n_hot = _sc.hottest_z(part, bone, deg)
         if z is None:
             return ""
@@ -442,7 +442,7 @@ def main(argv=None) -> int:
         if p:
             print("SECTION %s @%s %+.0f° z=%.3f（热边 %d 条）-> %s"
                   % (part, bone, deg, z, n_hot, out_png))
-        return p
+        return p, z
 
     g6t, worst_t, rows_t = "SKIP", {}, []
     if do_deform:
@@ -504,7 +504,7 @@ def main(argv=None) -> int:
         wt = worst_t.get("cloth") or {}
         wrow = next((r for r in rows_t if r.get("part") == wt.get("part")), {})
         wbone = str(wt.get("worst_bone") or wrow.get("worst_bone") or wrow.get("bone") or "")
-        sect_png = ""
+        sect_png, sect_mat, mat_cells, mat_rows = "", "", "", []
         print("GATE G6t torso_bend %s｜%d 骨 × %d 角度｜%s｜阈值 cloth≤%.2f 且 尖刺占比≤%.2f%%"
               % (g6t, len(tb), len(degs),
                  ("cloth p99.9 %.2fx / 尖刺 %.2f%%（%s %s°）"
@@ -515,12 +515,29 @@ def main(argv=None) -> int:
             from pathlib import Path as _P
             base = _P(o["json"]) if o.get("json") else _P(out or ".")
             sect_png = str(base.with_suffix("")) + "_section.png"
-            sect_png = _auto_section(str(wt["part"]), wbone, float(wt.get("x", 0.0)),
-                                     sect_png, hot_edges=True) or ""
+            sect_png, _z = _auto_section(str(wt["part"]), wbone, float(wt.get("x", 0.0)),
+                                         sect_png, hot_edges=True)
+            sect_png = sect_png or ""
             # 用 GATE 前缀：run.py 的 VERDICT_KEEP 只放行判词行，别的前缀会被静默吃掉
             if sect_png:
                 print("GATE  section %s（%s %s %s° 热边高度，判红自动出图）"
                       % (sect_png, wt["part"], wbone, int(wt.get("x", 0))))
+            # 一行矩阵：判红的骨 × 全部角度（ADR §二十.21）。一格容易被当成挑图，
+            # 一行能同时看到「哪几度坏、哪几度本来就没事」；口径直接复用 section_matrix。
+            # 只出格子，拼图回 run.py（Blender 自带 python 没 PIL；ADR §二十.21）
+            if sect_png and str(o.get("section-matrix", "1")).lower() not in ("0", "no", "false"):
+                try:
+                    import section_matrix as _sm
+                    _cdir = str(base.with_suffix("")) + ".sect"
+                    _rows = _sm.render_cells(str(wt["part"]), [wbone], list(degs), _cdir,
+                                             px=int(o.get("section-px", 200)), z_default=_z)
+                    if _rows:
+                        mat_cells, mat_png = _cdir, str(base.with_suffix("")) + "_matrix.png"
+                        mat_rows = [{"tag": t[0], "bone": t[1], "deg": t[2], "p999": t[4]}
+                                    for t in _rows]
+                        print("GATE  cells %s" % mat_cells)
+                except Exception as e:                      # 出图失败不能把判词带崩
+                    print("GATE  note matrix 失败：%s" % e)
 
     # G7 穿透（2026-12-07 加）：G6 只看"同一件被拉开"，看不见"整件搬错挤进别的件"。
     # 判据：hair 类变号对 > pen_hair_max → FAIL（好件 1 / 坏件 16–17，见 docs/1067）。
@@ -651,6 +668,9 @@ def main(argv=None) -> int:
                                   "bone": wbone,
                                   "deg": worst_t["cloth"]["x"]}),
                        "auto_section": sect_png,
+                       "auto_section_matrix": sect_mat,
+                       "auto_section_matrix_cells": mat_cells,
+                       "section_matrix_rows": mat_rows,
                        "parts": _by_part(rows_t, {n: (set(tb + arm_b) if n in arm_parts
                                                   else set(tb)) for n in pb_all}, _bmap)},
                "g7": ({"verdict": g7, "hair_dragged": pen.get("hair_dragged"),
