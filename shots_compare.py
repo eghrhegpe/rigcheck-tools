@@ -53,7 +53,10 @@ floor_on = kv("floor", "1") == "1"
 stereo = kv("stereo", "0") == "1"   # 微动视差对：同机位横移 ±sep，出 L/R 供立体/抖动观看
 sep = float(kv("sep", "3.0"))
 mutes = [x.strip() for x in kv("mute", "").split(",") if x.strip()]  # 连链静音：子和孙的 COPY_TRANSFORMS 不静音就继承不到父的弯
-chain_mute = kv("chain-mute", "1") != "0"   # 默认连链：DEF 骨摆姿不静音子孙，子孙的 COPY_TRANSFORMS 会把父的弯吃掉
+chain_mute = kv("chain-mute", "1") != "0"   # 默认连链：摆 DEF 骨时子孙一起静音，弯才传得下去
+baseline = kv("baseline", "rest")        # rest=REST 骨位（含绑定差）| zero=全骨清零姿势（P0 台账口径）
+glb = kv("glb", "")               # 直接给 .glb：脚本内 import，不再要求先转 .blend
+de_stiff = int(kv("de-stiff", "0"))      # 解硬绑：跨腰件权重扩散 N 轮（α=.5、限4、归一化、不加环）
 mode = kv("mode", "local")   # local=骨局部欧拉（与 deform/bindgate 探针同口径）| world=pose_util 世界轴
 preview = kv("preview", "")
 shade = kv("shade", "texture")            # texture|clay|wire：看形/看边/看穿，别靠贴图猜
@@ -63,6 +66,10 @@ sg = int(kv("skirt-grad", "0"))           # 裙摆按高度渐变：把腰/胸�
 psmooth = int(kv("preview-smooth", "3"))   # 环线代理的权重平滑轮数：只加环不平滑读数不变
 os.makedirs(outdir, exist_ok=True)
 
+if glb:
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=glb)
+    print("IMPORT_GLB %s" % glb, file=sys.stderr)
 arm = next(o for o in bpy.data.objects if o.type == "ARMATURE" and any(
     b.name.startswith("DEF-") for b in o.pose.bones))
 if not anim and arm.animation_data:
@@ -147,9 +154,12 @@ if sg > 0:                                 # 通用：髋线→摆底，脊柱�
                 _grad += 1
         print("SKIRT_GRAD %d 顶点：髋 %.3f→摆 %.3f 线性让权" % (_grad, _zhip, _zlow), file=sys.stderr)
 
+if de_stiff > 0:
+    heal = de_stiff                          # 同一实现，--de-stiff 只开扩散、不补环
+    print("DE_STIFF %d 轮" % de_stiff, file=sys.stderr)
 if heal > 0:                                # 通用：跨腰件先补环（权重跳变处），再扩散
     import bmesh
-    _loops = int(kv("heal-loops", "1"))
+    _loops = 0 if de_stiff else int(kv("heal-loops", "1"))
     _cross, _looped, _healed = 0, 0, 0
     for o in meshes:
         _me = o.data
@@ -162,7 +172,10 @@ if heal > 0:                                # 通用：跨腰件先补环（权�
                     _bw, _best = ge.weight, _gcls.get(ge.group, "other")
             _vcls[v.index] = _best
         _keep = {"waist", "chest", "skirt", "leg"}
-        if len({c for c in _vcls.values() if c in _keep}) < 2:
+        if de_stiff:                            # 解硬绑：分件资产每件可能只挂一类骨，仍要按件内混权扩
+            if len({ge.group for v in _me.vertices for ge in v.groups if ge.weight > 1e-4}) < 2:
+                continue
+        elif len({c for c in _vcls.values() if c in _keep}) < 2:
             continue                            # 不跨腰的件不动
         _cross += 1
         if _loops > 0:                          # 只在权重跳变边补环，等价「腰线加一圈过渡」
@@ -435,6 +448,8 @@ AZI = {"side": 90.0, "front": 0.0, "q34": 52.0}
 
 
 def shoot(tag2, target, d=0.0):
+    if flag("no-shot"):
+        return
     for v in views:
         base = math.radians(AZI.get(v, 90.0))
         e = math.radians(elev)
@@ -451,6 +466,14 @@ def shoot(tag2, target, d=0.0):
 
 
 # ---- 1) 静息 ----
+if baseline == "zero":                      # P0 口径：只清零旋转，location/scale 保留 glTF 的骨位偏移
+    for _pb in arm.pose.bones:
+        _pb.rotation_mode = "XYZ"
+        _pb.rotation_euler = (0.0, 0.0, 0.0)
+        _pb.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
+    arm.update_tag()
+    bpy.context.view_layer.update()
+    print("BASELINE zero-pose", file=sys.stderr)
 rest_c = snap(False)
 lo, hi = bbox(rest_c)
 if FLOOR:
@@ -473,7 +496,7 @@ for mn in mutes:
         pose_util.mute(_p)
     else:
         print("MUTE_MISS %s" % mn, file=sys.stderr)
-hold = []
+parsed = []
 for spec in poses:
     parts = spec.split(":")
     if len(parts) != 3:
@@ -482,18 +505,23 @@ for spec in poses:
     pb = arm.pose.bones.get(bone)
     if not pb:
         raise SystemExit("骨不存在：%s" % bone)
-    if mode == "world":
-        _stack = [pb]
-        if chain_mute:                      # 子孙一起静音，弯才传得下去
+    parsed.append((pb, axis, deg))
+hold = [p[0] for p in parsed]
+if mode == "world":                     # 先全静音再统一摆：逐骨「静音+摆」会让后摆的骨读到已改过的父世界矩阵
+    if chain_mute:
+        for pb, _a, _d in parsed:
+            _stack = [pb]
             while _stack:
                 _q = _stack.pop()
                 for _c in _q.children:
                     pose_util.mute(_c)
                     _stack.append(_c)
+    for pb, _a, _d in parsed:
         pose_util.mute(pb)
-        hold.append(pb)
+    for pb, axis, deg in parsed:
         pose_util.set_world(pb, axis, deg)
-    else:
+else:
+    for pb, axis, deg in parsed:
         idx = {"x": 0, "y": 1, "z": 2}[axis.lower()]
         pb.rotation_mode = "XYZ"
         e = list(pb.rotation_euler)
