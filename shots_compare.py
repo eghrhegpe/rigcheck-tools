@@ -56,6 +56,7 @@ mode = kv("mode", "local")   # local=骨局部欧拉（与 deform/bindgate 探�
 preview = kv("preview", "")
 shade = kv("shade", "texture")            # texture|clay|wire：看形/看边/看穿，别靠贴图猜
 hides = [x.strip() for x in kv("hide", "").split(",") if x.strip()]  # 前缀：隔离件名查归属
+heal = int(kv("heal-smooth", "0"))        # 跨腰权重愈合轮数：0=关，通用修法不认具体件名
 psmooth = int(kv("preview-smooth", "3"))   # 环线代理的权重平滑轮数：只加环不平滑读数不变
 os.makedirs(outdir, exist_ok=True)
 
@@ -76,6 +77,90 @@ for _pref in hides:                    # 隔离：先藏再数，读数只算看
     print("HIDDEN %s：%d 件" % (_pref, _n), file=sys.stderr)
 meshes = [o for o in bpy.data.objects if o.type == "MESH" and len(o.data.vertices) > 0 and not o.hide_render]
 print("MESHES", len(meshes), "VERTS", sum(len(o.data.vertices) for o in meshes))
+
+def _bone_cls(n):
+    """只分会影响腰胯的四段；其余归 other，不割。"""
+    if n in ("spine", "DEF-spine", "DEF-spine.001"):
+        return "waist"
+    if n.startswith("DEF-spine") or n == "spine":
+        return "chest"
+    if "skirt" in n or "cloth" in n:
+        return "skirt"
+    if "thigh" in n or "shin" in n or "foot" in n or "toe" in n:
+        return "leg"
+    return "other"
+
+def _wdict(v):
+    return {g.group: g.weight for g in v.groups if g.weight > 0.02}
+
+def _wdist(a, b):
+    keys = set(a) | set(b)
+    return 0.5 * sum(abs(a.get(k, 0.0) - b.get(k, 0.0)) for k in keys)
+
+if heal > 0:                                # 通用：跨腰件先补环（权重跳变处），再扩散
+    import bmesh
+    _loops = int(kv("heal-loops", "1"))
+    _cross, _looped, _healed = 0, 0, 0
+    for o in meshes:
+        _me = o.data
+        _gcls = {g.index: _bone_cls(g.name) for g in o.vertex_groups}
+        _vcls = {}
+        for v in _me.vertices:
+            _best, _bw = "other", -1.0
+            for ge in v.groups:
+                if ge.weight > _bw:
+                    _bw, _best = ge.weight, _gcls.get(ge.group, "other")
+            _vcls[v.index] = _best
+        _keep = {"waist", "chest", "skirt", "leg"}
+        if len({c for c in _vcls.values() if c in _keep}) < 2:
+            continue                            # 不跨腰的件不动
+        _cross += 1
+        if _loops > 0:                          # 只在权重跳变边补环，等价「腰线加一圈过渡」
+            for _ in range(_loops):
+                bm = bmesh.new(); bm.from_mesh(_me)
+                dl = bm.verts.layers.deform.verify()
+                _cut = []
+                for e in bm.edges:
+                    a, b = e.verts
+                    wa = {k: w for k, w in a[dl].items() if w > 0.02}
+                    wb = {k: w for k, w in b[dl].items() if w > 0.02}
+                    if _wdist(wa, wb) > 0.35:
+                        _cut.append(e)
+                if _cut:
+                    bmesh.ops.subdivide_edges(bm, edges=_cut, cuts=1, use_grid_fill=True)
+                    _looped += len(_cut)
+                bm.to_mesh(_me); bm.free()
+                _me.update()
+        _gcls = {g.index: _bone_cls(g.name) for g in o.vertex_groups}
+        _adj = {v.index: [] for v in _me.vertices}
+        for e in _me.edges:
+            _adj[e.vertices[0]].append(e.vertices[1]); _adj[e.vertices[1]].append(e.vertices[0])
+        _allv = list(range(len(_me.vertices)))
+        for _ in range(heal):
+            _new = {}
+            for vi in _allv:
+                _acc, _cn = {}, 0
+                for nb in _adj[vi]:
+                    for ge in _me.vertices[nb].groups:
+                        _acc[ge.group] = _acc.get(ge.group, 0.0) + ge.weight
+                    _cn += 1
+                if not _cn:
+                    continue
+                _old = {ge.group: ge.weight for ge in _me.vertices[vi].groups}
+                _mix = {gi: 0.5 * w for gi, w in _old.items()}
+                for gi, w in _acc.items():
+                    _mix[gi] = _mix.get(gi, 0.0) + 0.5 * (w / _cn)
+                _top = sorted(_mix.items(), key=lambda kv2: -kv2[1])[:4]   # 与账上 4 影响对齐
+                _sum = sum(w for _, w in _top) or 1.0
+                _new[vi] = [(gi, w / _sum) for gi, w in _top if w > 1e-4]
+            for vi, ws in _new.items():
+                for g in o.vertex_groups:
+                    g.remove([vi])
+                for gi, w in ws:
+                    o.vertex_groups[gi].add([vi], w, "REPLACE")
+        _healed += len(_allv)
+    print("HEAL 跨腰件 %d 件 · 补环 %d 条 · 扩散 %d 顶点 × %d 轮"
+          % (_cross, _looped, _healed, heal), file=sys.stderr)
 
 if shade == "clay":
     _m = bpy.data.materials.new("CLAY_MAT")
