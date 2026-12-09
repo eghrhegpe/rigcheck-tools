@@ -4,13 +4,13 @@
 为什么单独拆：`joints_from_skeleton.py` 顶层依赖 bpy（Blender 脚本），系统 python 导不进去，
 骨名映射 / Kabsch 刚体拟合 / 坐标收尾就没法用测试钉死。这里只放与 bpy 无关的纯函数。
 
-约定（与 smart_metarig 对齐，docs/1100）：
+约定（与 smart_metarig 对齐，docs/2026-12-08-joints_from_skeleton）：
   - 骨名 → canonical 关节：关节取「子骨 head」（如 elbow=L_Forearm.head、ankle=L_Foot.head），
     head_tip 先取 Head.tail（Tripo 的 Head 骨很短，实际由 finalize 用网格顶 z2 覆盖）。
   - Tripo 的 `L_*` 在 stageA 帧落 −X，恰是 GT 的 .R；故 json 键名沿用 canonical(Tripo) 侧、
     **不做额外换名**，交给 smart_metarig 内部那次 swap 落到正确骨。
     例外是 42 骨 GLB 系谱（莲）：朝向差 180°、L_* 落 +X——用 --yaw 180 --swap yes 两个
-    显式逃生舱处理，**不自动判**（对称网格上 x 符号与几何分都会骗人，docs/1100 §四）。
+    显式逃生舱处理，**不自动判**（对称网格上 x 符号与几何分都会骗人，docs/2026-12-08-joints_from_skeleton §四）。
 """
 import numpy as np
 
@@ -107,7 +107,7 @@ def forward_dir(toe, foot):
 
 
 def side_swap_needed(stageA):
-    """侧别规则（docs/1100 坑3 的推广）：json 的 left_* 必须装**落 −X** 的那侧关节
+    """侧别规则（docs/2026-12-08-joints_from_skeleton 坑3 的推广）：json 的 left_* 必须装**落 −X** 的那侧关节
     （−X = GT 的 .R；smart_metarig 内部那次 key swap 靠这个约定落对骨）。
     41 骨 Tripo FBX 的 L_* 天然落 −X（不触发）；42 骨 GLB 系谱的 L_* 落 +X（触发换名）。
     取肩/肘/腕三点 x 中位判，抗单点噪声。"""
@@ -132,9 +132,9 @@ def swap_side_keys(joints):
 def finalize(stageA, z2, swap=False):
     """stageA 关节 → (joints.json 用的 joints 字典, 修正后的 stageA)。
 
-    head_tip 覆盖为「颈 xy + 网格顶 z2」——Tripo 的 Head.tail 太短，不是头顶（docs/1100）。
+    head_tip 覆盖为「颈 xy + 网格顶 z2」——Tripo 的 Head.tail 太短，不是头顶（docs/2026-12-08-joints_from_skeleton）。
     值做 rz180 以抵消 smart_metarig 的 ROT_BACK。**侧别默认不换**（41 骨 FBX 的 L_* 天然落 −X，
-    docs/1100 坑3）；仅当骨架系谱相反（如 42 骨 GLB）时由调用方显式 swap=True——
+    docs/2026-12-08-joints_from_skeleton 坑3）；仅当骨架系谱相反（如 42 骨 GLB）时由调用方显式 swap=True——
     自动判 x 符号在不对称姿态下会误伤，故不做（见 side_swap_needed 注释）。
     """
     stageA = {k: np.asarray(v, dtype=float) for k, v in stageA.items()}

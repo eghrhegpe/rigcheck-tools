@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """joints_from_skeleton.py — 从现成骨架(Tripo FBX/GLB)反解 smart_metarig 的 joints.json
 （替代 smart_joints.py 里「调 ARP AI exe」那一步；交付链不再经过 AutoRigPro 推理 exe。
---fbx 参数收 .fbx 也收 .glb/.gltf——莲只有带动作 GLB，42 骨版命名，docs/1100 §四）
+--fbx 参数收 .fbx 也收 .glb/.gltf——莲只有带动作 GLB，42 骨版命名，docs/2026-12-08-joints_from_skeleton §四）
 
 坐标对齐靠实测：把 OBJ 按 smart_metarig 同款流程导入（obj_import → remove_doubles →
 rotation_euler=(90,0,90) → transform_apply），用同一批顶点「旋转前/后」的世界坐标做
@@ -9,7 +9,7 @@ Kabsch 刚体拟合（OBJ-raw-world → stageA），再套到关节上——不�
 真实发生的变换。joints.json 值 = Rz(180)@stageA（smart_metarig 会对值做 ROT_BACK=Rz(-180)）。
 侧别/朝向**默认按 41 骨 FBX 纪律**（L_* 落 −X、不额外换名）；42 骨 GLB 系谱（莲）是另一套约定
 （朝向差 180°、L_* 落 +X），用 --yawprobe 看四候选读数后人定 --yaw / --swap yes——**不自动搜**
-（T-pose 网格前后近对称，几何分打不开 yaw 0/180，实测会误伤 FBX 件，docs/1100 §四）。
+（T-pose 网格前后近对称，几何分打不开 yaw 0/180，实测会误伤 FBX 件，docs/2026-12-08-joints_from_skeleton §四）。
 
 跑法（blender 5.2）：
   blender -b --factory-startup -P _rigcheck\\joints_from_skeleton.py -- \
@@ -45,7 +45,7 @@ def _parse(argv):
 
 def fbx_bones(path):
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    # 莲等件只带动作 GLB（42 骨版，docs/1100 §四）——按扩展名分发导入，读骨逻辑同一条
+    # 莲等件只带动作 GLB（42 骨版，docs/2026-12-08-joints_from_skeleton §四）——按扩展名分发导入，读骨逻辑同一条
     if path.lower().endswith((".glb", ".gltf")):
         bpy.ops.import_scene.gltf(filepath=path)
     else:
@@ -88,7 +88,7 @@ def obj_stageA(path):
 
 def mesh_closest(mesh, stageA):
     """每关节到网格表面的最近距离（mm）。resid 测不到「OBJ 与骨架不同帧/尺度」，
-    这一项才是跨件真正的防线——docs/1100 §三。"""
+    这一项才是跨件真正的防线——docs/2026-12-08-joints_from_skeleton §三。"""
     mw_inv = mesh.matrix_world.inverted()
     diag = {}
     for k, v in stageA.items():
@@ -116,7 +116,7 @@ def main(argv=None):
     stageA = core.to_stageA(raw, R, t)
     yaw = int(a.get("yaw", 0))
     if yaw:
-        # 骨架系谱的朝向可能与网格差 90/180/270（莲 42 骨 GLB，docs/1100 §四）。
+        # 骨架系谱的朝向可能与网格差 90/180/270（莲 42 骨 GLB，docs/2026-12-08-joints_from_skeleton §四）。
         # **不做自动择 yaw**：人形 T-pose 网格前后近对称，closest_mm 分不开 0/180
         # （2026-12-09 实测：芳乃自动搜索错选 180、打穿已提交管线）——须人看 --yawprobe 后指定。
         stageA = core.yaw_set(stageA, yaw, stageA["pelvis"])

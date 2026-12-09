@@ -44,7 +44,7 @@ import blender_path  # noqa: E402
 import part_peek  # noqa: E402
 import genintake  # noqa: E402
 import toollint  # noqa: E402
-import fastast  # noqa: E402  uses_bpy 单一口径（docs/1100 审查根修）
+import fastast  # noqa: E402  uses_bpy 单一口径（docs/2026-12-08-joints_from_skeleton 审查根修）
 import docs_lint  # noqa: E402
 
 
@@ -3338,7 +3338,7 @@ class TestScriptKind(unittest.TestCase):
             self.assertEqual(toollint.script_kind(h, "缺失"), "lib", "读不到按纯库算，不炸")
 
     def test_uses_bpy_ast_not_text(self):
-        """2026-12-08 根修（docs/1100 审查）：bpy 判定走 AST 真 import，不扫全文。
+        """2026-12-08 根修（docs/2026-12-08-joints_from_skeleton 审查）：bpy 判定走 AST 真 import，不扫全文。
 
         旧 `\bimport\s+bpy\b` 全文正则双向误判：docstring/注释里写「不 import bpy」
         的纯库件被判 blender（12 件，含 joints_from_skeleton_core），而

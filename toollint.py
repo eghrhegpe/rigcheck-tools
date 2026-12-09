@@ -260,7 +260,7 @@ _KIND_LIB = "lib"              # 都没有：纯库，登记 lib 或并入调用
 def script_kind(here: Path, stem: str) -> str:
     """→ "blender" / "cli" / "lib"。只看形态，不看内容对错。
     bpy 判定走 `fastast.uses_bpy`（AST 单一口径，2026-12-08 根修：全文正则被 docstring 字面
-    与 `import sys, os, bpy` 逗号形态双向误判，docs/1100 审查）。"""
+    与 `import sys, os, bpy` 逗号形态双向误判，docs/2026-12-08-joints_from_skeleton 审查）。"""
     p = here / f"{stem}.py"
     try:
         src = p.read_text(encoding="utf-8", errors="ignore")

@@ -110,7 +110,7 @@ check("finalize 后 17 关节齐 + 无缺", core.check_complete(joints) == [], s
 # 键名沿用 canonical 侧（不额外换名）：left_* 仍在 left_*
 check("left/right 键不被交换", "left_shoulder" in joints and "right_shoulder" in joints)
 
-# ── 3b. 莲系谱逃生舱：yaw 旋转 / 趾向自证 / 显式换侧（默认绝不自动，docs/1100 §四）──
+# ── 3b. 莲系谱逃生舱：yaw 旋转 / 趾向自证 / 显式换侧（默认绝不自动，docs/2026-12-08-joints_from_skeleton §四）──
 q = core.yaw_about((1.0, 0.0, 0.5), 90, (0.0, 0.0, 0.0))
 check("yaw_about 90°（Rz 约定，逆时针）", np.allclose(q, (0.0, 1.0, 0.5), atol=1e-12), str(q.tolist()))
 q = core.yaw_about((1.0, 0.0, 0.5), 180, (0.5, 0.5, 0.0))
