@@ -247,5 +247,10 @@ if BAD:
     for n, d in BAD:
         print("  -", n, d)
     sys.exit(1)
-print("OK %d 项（G1/G2/G2b/G3/G4 边界 + 位移读数 + T1 烟测同件指纹）" % OK)
+# G9 骨架摊派（ADR §二十.65）
+check("G9 0 断链判 OK", bg.chain_verdict(0) == "OK")
+check("G9 默认模式：10 断链只 WARN", bg.chain_verdict(10) == "WARN")
+check("G9 fail 模式：10 断链判 FAIL", bg.chain_verdict(10, "fail") == "FAIL")
+check("G9 off 模式：记 SKIP", bg.chain_verdict(10, "off") == "SKIP")
 
+print("OK %d 项（G1/G2/G2b/G3/G4/G9 边界 + 位移读数 + T1 烟测同件指纹）" % OK)

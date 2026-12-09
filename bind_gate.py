@@ -26,6 +26,11 @@
   G8 clip_motion 真实 clip 逐件参与度（2026-12-07 加）：每件位移 vs 它主导骨末端弧长，
                 一件跟不上就 FAIL；全部骨都没动就 SKIP（NO_MOTION，别静默通过）。
 
+  G9 skeleton_chain 骨架摊派（2026-12-09 加，ADR §二十.65）：带权重的骨若挂在非带权重骨
+                （ORG/MCH 控制骨）下，引擎转 DEF 脊柱链时这根骨**不会跟着走**——koharu 的
+                肩缝 65–81mm 就是这么来的，权重怎么调都补不上。默认 `--chain-mode warn`
+                （存量 Rigify 件普遍如此，翻判词要有意为之）；`--chain-mode fail` 用于出口。
+
 G1/G2/G3/G6/G8 FAIL → 退出码 1（上游 `bind_flow` 直接落 FAIL 判词）；G4/G5 只 WARN。
 
 为什么加 G6（2026-12-06）：体素权重 A/B 的三个变体 G2 全部 100%、G3/G4 全 OK，
@@ -93,6 +98,20 @@ def fail_codes(pairs):
     芦花的 coat 被刚性挂到头骨、G6 打印 `FAIL SKIN+CLOTH`，最终判词却是 `OK`。
     """
     return [g for g, v in pairs if str(v).startswith("FAIL")]
+
+
+def chain_verdict(n_bad, mode="warn"):
+    """G9 判词（纯函数）：0 断链 OK；有断链按 --chain-mode 给 WARN/FAIL；off 记 SKIP。
+
+    默认 warn 是为了不翻存量件的判词——Rigify 件的 DEF 骨普遍挂在 ORG 下，
+    这条要被当成硬门槛得显式 `--chain-mode fail`（出口/新件用）。
+    """
+    mode = str(mode or "warn").lower()
+    if mode == "off":
+        return "SKIP"
+    if not n_bad:
+        return "OK"
+    return "FAIL" if mode == "fail" else "WARN"
 
 
 def part_weight_verdict(rows, min_verts=200, partial_share=0.3):
@@ -372,6 +391,7 @@ def main(argv=None) -> int:
     min_move = float(o.get("min-move-mm", 2.0))
     max_owner = float(o.get("max-owner", 0.30))
     probe_deg = float(o.get("probe-deg", 20.0))
+    chain_mode = str(o.get("chain-mode", "warn")).lower()
     probes = [b.strip() for b in str(o.get("probe-bones", "")).split(",") if b.strip()] \
         or list(DEFAULT_PROBES)
     # 资产级「本来就没有这个部位」的探针（如半身像无手臂）：显式登记，G3 记 SKIP 不判死，
@@ -453,6 +473,28 @@ def main(argv=None) -> int:
     print("GATE G2 heat_cov %s 有权重覆盖 %.1f%%（%d/%d）%s"
           % (g2, 100 * cov, good, total,
              "" if not worst else "｜最差 %s %d/%d 顶点" % worst))
+
+    # G9 骨架摊派（2026-12-09 加）：带权重的骨必须挂在带权重的骨下，否则引擎摊派时冻结
+    wcnt = {}
+    for m in meshes:
+        gname = {g.index: g.name for g in m.vertex_groups}
+        for v in m.data.vertices:
+            for gr in v.groups:
+                if gr.weight > 0:
+                    nm = gname.get(gr.group)
+                    wcnt[nm] = wcnt.get(nm, 0) + 1
+    bones_all = {b.name for b in arm.data.bones}
+    parent_of = {b.name: (b.parent.name if b.parent else None) for b in arm.data.bones}
+    weighted = {n for n in wcnt if n in bones_all}
+    chain_bad = [[b, parent_of.get(b), wcnt.get(b, 0)] for b in sorted(weighted)
+                 if parent_of.get(b) not in weighted and parent_of.get(b) not in ("root", None)]
+    g9 = chain_verdict(len(chain_bad), chain_mode)
+    print("GATE G9 skeleton_chain %s｜带权重骨 %d｜断链 %d%s%s"
+          % (g9, len(weighted), len(chain_bad),
+             "（mode=%s）" % chain_mode if chain_mode != "warn" else "",
+             "" if not chain_bad else "：" + "，".join(
+                 "%s←%s %d" % (b, p, n) for b, p, n in chain_bad[:6])
+             + (" 等" if len(chain_bad) > 6 else "")))
 
     # G2b 件级零权重（2026-12-09 加）：G2 是**整模**口径，一个整件全零权重会被别的件的
     # 好权重平均进 100%（unicorn 的 hair_long_L 7136 顶点就是这么被漏掉的，还是单壳守卫
@@ -812,8 +854,9 @@ def main(argv=None) -> int:
         bpy.context.scene.frame_set(bpy.context.scene.frame_current)
 
     fail = fail_codes((("G1", g1), ("G2", g2), ("G2b", g2b), ("G3", g3),
-                       ("G6", g6), ("G7", g7), ("G8", g8)))
-    warns = [w for w, v in (("G4", g4), ("G5", "WARN" if g5 else "OK")) if v != "OK"]
+                       ("G6", g6), ("G7", g7), ("G8", g8), ("G9", g9)))
+    warns = [w for w, v in (("G4", g4), ("G5", "WARN" if g5 else "OK"),
+                            ("G9", g9)) if v != "OK"]
     # 权重来源（ADR §二十.29）：artist/source 说明「没被 rebuild 换过」，rebuild 说明
     # 「这份读数是重建产物的」，判词旁边必须看得见，避免又把重绑读数当资产属性。
     wsrc = ""
@@ -855,6 +898,10 @@ def main(argv=None) -> int:
                                        "bone_mm": round(r["bone_mm"], 1), "dom": r.get("dom")}
                                       for r in clip_info.get("big_suspect", [])],
                       "reason": clip_info.get("reason")},
+               "g9": {"verdict": g9, "mode": chain_mode,
+                      "weighted": len(weighted),
+                      "broken": [{"bone": b, "parent": p, "verts": n}
+                                 for b, p, n in chain_bad]},
                "deform_model": dm,
                "union": ("all" if union_all else bool(union)),
                "union_class": union_class if union_all else None,
