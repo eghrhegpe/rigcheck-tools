@@ -26,7 +26,7 @@ render_dir = kv("render", "")
 views = [v.strip() for v in kv("views", "side").split(",") if v.strip()]
 res = int(kv("res", "800"))
 flag_long = float(kv("flag-long", "300"))   # 骨长阈值(mm)：超过画红管，正常绿管
-only = kv("only", "DEF-")
+only = kv("only", "DEF-")   # 传空串=按角色全查（跳过控制骨）
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=glb)
@@ -77,9 +77,17 @@ def signed_mm(p):
         best = max(best, sd); dmin = min(dmin, d * 1000.0)
     return best, dmin
 
+CTRL_HINT = ("root", "pole", "ctrl", "mch", "tweak", "offset", "target")
+cands = [b for b in arm.data.bones
+         if (b.name.startswith(only) if only else not any(h in b.name.lower() for h in CTRL_HINT))]
+if not cands:
+    print("BONE_FIT_NA 匹配 0 根骨（--only=%r）：名字前缀不对就报 N/A，不要当通过" % only, file=sys.stderr)
+    res_out = {"glb": glb, "na": True, "reason": "no_bone_match", "only": only}
+    if json_out: json.dump(res_out, open(json_out, "w"), ensure_ascii=False)
+    raise SystemExit(3)
+
 rows = []; bad = []
-for b in arm.data.bones:
-    if only and not b.name.startswith(only): continue
+for b in cands:
     L = (b.tail_local - b.head_local).length
     if L < 1e-4: continue
     pts = [b.head_local + (b.tail_local - b.head_local) * t for t in (0.0, 0.25, 0.5, 0.75, 1.0)]
