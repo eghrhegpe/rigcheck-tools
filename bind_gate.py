@@ -526,8 +526,13 @@ def main(argv=None) -> int:
         worst_t, g6t = ps.verdict(rows_t, lim_t, sp_lim_t) if rows_t else ({}, "SKIP")
         if g6t not in ("OK", "SKIP") and g6 != "FAIL":
             g6 = "FAIL"
-        wt = worst_t.get("cloth") or next((worst_t[c] for c in sorted(worst_t)
-                                          if worst_t[c] and c not in ("cloth",)), {})
+        # 打印要落在**真正越线的类别**上：cloth 干净但 skin 越线时，别拿 cloth 的 1.58 去配 FAIL
+        _bad = [c for c in ("skin", "hair", "cloth")
+                if worst_t.get(c) and (worst_t[c]["p999"] > lim_t[c]
+                                       or worst_t[c].get("spike_rate", 0.0) > sp_lim_t.get(c, 1e9))]
+        wt = worst_t.get(_bad[0]) if _bad else (worst_t.get("cloth")
+                                               or next((worst_t[c] for c in sorted(worst_t)
+                                                        if worst_t[c]), {}))
         # 并集行没有件名，最坏边所在的件记在 part_worst（判红出图要用真件）
         wpart = str(wt.get("part_worst") or wt.get("part") or "")
         wrow = wt if union else next((r for r in rows_t if r.get("part") == wt.get("part")), {})
@@ -535,9 +540,9 @@ def main(argv=None) -> int:
         sect_png, sect_mat, mat_cells, mat_rows = "", "", "", []
         print("GATE G6t torso_bend %s｜%d 骨 × %d 角度｜类别 %s｜%s｜阈值 %s 且 尖刺占比≤%.2f%%"
               % (g6t, len(tb), len(degs), "/".join(sorted(tclasses)),
-                 ("cloth p99.9 %.2fx / 尖刺 %.2f%%（%s%s %s°）"
-                  % (wt["p999"], 100 * wt.get("spike_rate", 0.0),
-                     "并集·最坏件 " if union else "", wpart, int(wt["x"]))) if wt else "无 cloth 件",
+                 ("%s p99.9 %.2fx / 尖刺 %.2f%%（%s%s %s°）"
+                  % (str(wt.get("class", "")), wt["p999"], 100 * wt.get("spike_rate", 0.0),
+                     "并集·最坏件 " if union else "", wpart, int(wt["x"]))) if wt else "无 %s 件" % "/".join(sorted(tclasses)),
                  "/".join("%s≤%.2f" % (c, lim_t[c]) for c in sorted(tclasses)),
                  100 * float(o.get("torso-spike-rate", 0.005))))
         # 判红就出图：刀面取热边高度，往下 1 px 都不猜（ADR §二十.16）

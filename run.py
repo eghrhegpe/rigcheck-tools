@@ -4667,6 +4667,8 @@ def cmd_bindgate(a) -> int:
             argv += ["--" + k, str(v)]
     if getattr(a, "union", None):
         argv += ["--union", str(a.union)]
+    if getattr(a, "torso_classes", None):
+        argv += ["--torso-classes", str(a.torso_classes)]
     if getattr(a, "no_section", False):
         argv += ["--no-section"]
     if getattr(a, "hair_arm_exempt", None):
@@ -5186,6 +5188,8 @@ def main(argv=None) -> int:
     pg.add_argument("--hair-arm-exempt", dest="hair_arm_exempt", default=None,
                     choices=["auto", "0", "1"],
                     help="G7：长发件与臂骨无权重往来时，手臂格的 hair 变号记为姿势碰撞（默认不启用）")
+    pg.add_argument("--torso-classes", dest="torso_classes", default=None,
+                    help="G6t 类别口径（默认 cloth；cloth,skin 时把脊柱弯折下的皮肤也纳入）")
     pg.add_argument("--union", dest="union", default=None, choices=["0", "1", "auto", "all"],
                     help="并集口径：全资产同类件的边合成一套 p99.9/尖刺（拆件前后可比，ADR §二十.24）")
     pg.add_argument("--no-section", dest="no_section", action="store_true",
