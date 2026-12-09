@@ -3,6 +3,7 @@
 
     blender -b asset.blend -P bind_gate.py -- [--json g.json] [--max-share 0.40]
         [--min-cov 0.99] [--min-move-mm 2.0] [--probe-bones ...] [--quiet]
+        [--engine 1] [--chain-mode warn|fail|off]
 
 为什么要有：2026-12-07 一天里连撞三次「工具跑通了、判词 OK、其实是死的」——
   1. 整模 bone heat 全 0 权重 → `bind_audit` 只报 stretch 0.0x（皮肤不动就 0 倍拉伸），静默；
@@ -30,6 +31,9 @@
                 （ORG/MCH 控制骨）下，引擎转 DEF 脊柱链时这根骨**不会跟着走**——koharu 的
                 肩缝 65–81mm 就是这么来的，权重怎么调都补不上。默认 `--chain-mode warn`
                 （存量 Rigify 件普遍如此，翻判词要有意为之）；`--chain-mode fail` 用于出口。
+
+`--engine 1`：先把当前件导出 glb 再重导入，所有闸改在**无约束骨链**上跑（与
+`chain_gate` / `SKCHK --glb 1` 同源）；顶点被按 UV/法线拆分，件内绝对数不可与 blend 直接比。
 
 G1/G2/G3/G6/G8 FAIL → 退出码 1（上游 `bind_flow` 直接落 FAIL 判词）；G4/G5 只 WARN。
 
@@ -398,6 +402,21 @@ def main(argv=None) -> int:
     # 但 JSON 里留 expected_empty，避免下次换个资产又当死骨（ADR §二十.29）。
     probe_empty = {b.strip() for b in str(o.get("probe-empty", "")).split(",") if b.strip()}
     quiet = "quiet" in o
+    engine = str(o.get("engine", "")).lower() not in ("", "0", "false")
+
+    # --engine：把当前件导出成 glb 再重导入，后面所有闸都在**无约束骨链**上跑。
+    # 为什么（ADR §二十.65）：blend 里的 DEF 骨被 COPY_TRANSFORMS/Stretch To 钉住，
+    # 直接掰 DEF 得到的是「局部动、链路不动」的读数（G6 skin 2.58× 就是这么来的）；
+    # 引擎看到的是烘进层级后的骨架，和 chain_gate / seam_audit / SKCHK --glb 1 同源。
+    if engine:
+        tmp = "/tmp/bind_gate_engine.glb"
+        bpy.ops.export_scene.gltf(filepath=tmp, export_format="GLB", export_skins=True,
+                                  export_all_influences=False, export_materials="NONE",
+                                  use_selection=False)
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        bpy.ops.import_scene.gltf(filepath=tmp)
+        print("GATE ENGINE glb 复导（约束烘进层级，B-Bone 折单段）｜顶点会按 UV/法线拆分，"
+              "件内绝对数不可与 blend 口径直接对比")
 
     # 骨架选择：Rigify 件里 Metarig（控制骨、无网格）常排在真骨架前面，
     # 直接取第一根会误报「骨架下没有网格」（芦花 2026-12-07 实测）。
@@ -590,7 +609,11 @@ def main(argv=None) -> int:
     # G5 骨长合理性（跨半身废骨）：只 WARN
     zs = [(m.matrix_world @ v.co).z for m in meshes for v in m.data.vertices]
     height = max(zs) - min(zs) if zs else 0.0
-    g5 = suspect_bones([(b.name, b.length) for b in arm.data.bones if b.use_deform], height)
+    # engine 口径下导入器会把所有骨标成 use_deform（含 IK target / MCH），
+    # 那不是「这块皮会被谁拖走」，只拿真正吃到权重的骨来判（否则 15 根控制骨全是假 WARN）。
+    _g5_bones = [(b.name, b.length) for b in arm.data.bones
+                 if (b.name in weighted if engine else b.use_deform)]
+    g5 = suspect_bones(_g5_bones, height)
     print("GATE G5 bone_extent %s 可疑骨 %d 根%s｜阈值 长>%.2fH（身高 %.0fmm）"
           % ("WARN" if g5 else "OK", len(g5),
              "" if not g5 else "：" + ", ".join("%s %.2fH" % (n, r) for n, r in g5),
@@ -902,6 +925,7 @@ def main(argv=None) -> int:
                       "weighted": len(weighted),
                       "broken": [{"bone": b, "parent": p, "verts": n}
                                  for b, p, n in chain_bad]},
+               "engine": bool(engine),
                "deform_model": dm,
                "union": ("all" if union_all else bool(union)),
                "union_class": union_class if union_all else None,
