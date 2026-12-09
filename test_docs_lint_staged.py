@@ -101,6 +101,23 @@ class StagedOnly(unittest.TestCase):
         (self.tmp / "toollint.py").write_text("print('x')\n", encoding="utf-8")
         self.assertEqual(precommit_paths.toollint_gate(str(self.tmp), ["sub/x.py"]), (False, ""))
 
+    def test_edit_old_doc_does_not_inherit_stock_dead_pointer(self):
+        """老文档里的存量死指针，不该拦「只改了别处一行」的提交。
+
+        实测原型（2026-12-09）：docs/016 里有一条存量死证据指针，table --write 后一提交
+        就被 7b 拦下——判据扫全文、不看本次新增行。修在改正文一行不该被那篇的旧账连坐。
+        """
+        (self.tmp / "docs" / "005-old.md").write_text(
+            HEAD_OK.replace("001-ok", "005-old")
+            + "\n证据见 `_rigcheck/reports/nope.json`（存量死指针）。\n", encoding="utf-8")
+        _git(self.tmp, "add", "-A")
+        _git(self.tmp, "commit", "-qm", "old with stock dead ptr", env=self.env)
+        with open(self.tmp / "docs" / "005-old.md", "a", encoding="utf-8") as f:
+            f.write("\n补一句与引用无关的正文。\n")
+        _git(self.tmp, "add", "docs/005-old.md")
+        pr, _ = self._staged()
+        self.assertEqual(pr, [], f"存量死指针把本次一行改动连坐了：{pr}")
+
     def test_missing_headers_blocks(self):
         (self.tmp / "docs" / "004-bare.md").write_text("# 004-bare\n\n没头没脑。\n", encoding="utf-8")
         _git(self.tmp, "add", "docs/004-bare.md")

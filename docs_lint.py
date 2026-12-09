@@ -692,7 +692,7 @@ def work_pointers_dead(root: Path, text: str) -> list[tuple[str, int]]:
     return out
 
 
-def dead_evidence(root: Path, doc_rel: str, text: str) -> list[str]:
+def dead_evidence(root: Path, doc_rel: str, text: str, lines=None) -> list[str]:
     """找出这篇文档里指向不存在读数的证据指针（R35-F4，2026-12-02）。
 
     判据与 219 的账/料总则配套：料（探针可重跑的 dump）不进库，且 219 的清理把
@@ -707,8 +707,11 @@ def dead_evidence(root: Path, doc_rel: str, text: str) -> list[str]:
       ④ 文档自陈（指针所在处明说「已出库/已转述」）——读者看得见为什么点不开；
       ⑤ 存量基线（DEAD_EVIDENCE_BASELINE）——过渡态，销一条少一条。
     """
-    return sorted({p for p, status, _ in walk_evidence(root, text)
+    hits = sorted({(p, no) for p, status, no in walk_evidence(root, text)
                    if status == "dead" and (doc_rel, p) not in DEAD_EVIDENCE_BASELINE})
+    if lines is not None:
+        return [p for p, no in hits if no in lines]      # pre-commit：只认本次 +行
+    return [p for p, _no in hits]
 
 
 def _dup_numbers(docs: Path) -> dict:
@@ -752,39 +755,59 @@ def _lint_header(p: Path, root: Path, text: str) -> tuple[list, bool]:
     return problems, long_one
 
 
-def _lint_refs(md: Path, root: Path, idx: dict, dup: dict) -> list:
+def _lineno(text: str, pos: int) -> int:
+    return text.count("\n", 0, pos) + 1
+
+
+def _lint_refs(md: Path, root: Path, idx: dict, dup: dict, only_lines=None) -> list:
     """单个 md 的引用判据：文档引用存在性 / 裸编号歧义 / docs 路径 / 脚本 / 死证据指针。
 
     lint() 与 `--staged` 共用；全局项（编号唯一、INDEX 收录、auto 块）不在本函数内。
+    `only_lines` 给「本次新增行号集」时只判落在这些行上的引用——改老文档一行，
+    不该被那篇里的存量死链连坐（2026-12-09 实测：改 docs/016 一行就被它的存量
+    死证据指针拦，只能 SKIP_PRECOMMIT，这正是 7a/7b 要避免的形态）。
     """
     docs = root / "docs"
     problems: list[str] = []
     text = md.read_text(encoding="utf-8", errors="ignore")
-    refs = [m.group(1) for m in RE_REF_BT.finditer(text)]
-    refs += [m.group(1) for m in RE_REF_FILE.finditer(text)]
-    for tok in refs:
+    pos_lines = []           # 与 refs 一一对应的行号
+    refs = []
+    for m in RE_REF_BT.finditer(text):
+        refs.append(m.group(1)); pos_lines.append(_lineno(text, m.start()))
+    for m in RE_REF_FILE.finditer(text):
+        refs.append(m.group(1)); pos_lines.append(_lineno(text, m.start()))
+    rel_doc = md.relative_to(root).as_posix()
+
+    def _ok(pos: int) -> bool:
+        return only_lines is None or _lineno(text, pos) in only_lines
+
+    for tok, no in zip(refs, pos_lines):
+        if only_lines is not None and no not in only_lines:
+            continue
         if _resolve(tok, idx) is None:
-            problems.append(f"{md.relative_to(root).as_posix()}：引用 `{tok}` 没有对应文档")
+            problems.append(f"{rel_doc}：引用 `{tok}` 没有对应文档")
         elif re.fullmatch(r"\d{3,4}", tok) and len(dup.get(tok) or []) > 1:
-            problems.append(f"{md.relative_to(root).as_posix()}：裸编号 `{tok}` 有歧义"
+            problems.append(f"{rel_doc}：裸编号 `{tok}` 有歧义"
                             f"（{dup[tok]}）——写全名，别让人猜指哪篇")
     for m in RE_DOCS_PATH.finditer(text):
+        if not _ok(m.start()):
+            continue
         if not (docs / m.group(1)).exists():
-            problems.append(f"{md.relative_to(root).as_posix()}：引用 docs/{m.group(1)} 不存在")
+            problems.append(f"{rel_doc}：引用 docs/{m.group(1)} 不存在")
     for m in RE_SCRIPT.finditer(text):
+        if not _ok(m.start()):
+            continue
         if not (effective_tool_root(root) / "_rigcheck" / m.group(1)).exists():
-            problems.append(f"{md.relative_to(root).as_posix()}：引用 _rigcheck/{m.group(1)} 不存在")
+            problems.append(f"{rel_doc}：引用 _rigcheck/{m.group(1)} 不存在")
     # ⑤ 证据指针存在性（2026-12-02 加，R35-F4）
     # 判据与 219 的账/料总则配套：料不进库 → 指针会死 → 结论失去可复核性。
     # 报错形态给两条出路：重跑补证，或把该结论降级为「已转述/目视」。
-    doc_rel = md.relative_to(root).as_posix()
-    for rel in dead_evidence(root, doc_rel, text):
+    for rel in dead_evidence(root, rel_doc, text, lines=only_lines):
         problems.append(
-            f"{doc_rel}：证据指针 `_rigcheck/reports/{rel}` 不存在"
+            f"{rel_doc}：证据指针 `_rigcheck/reports/{rel}` 不存在"
             "——按 docs/219 账/料判据，料（可重跑 dump）不进库；"
             "要么重跑补证，要么把该结论降级为「已转述」并在正文写明")
     return problems
-
 
 def lint(root: Path):
     root = Path(root).resolve()
@@ -1048,6 +1071,31 @@ def _staged_md(root: Path) -> list:
     return out
 
 
+def _added_linenos(root: Path, rel: str) -> set:
+    """单个 staged 文件的 `+` 行号（-U0 只给变化行）：pre-commit 只判本次引入的。"""
+    import subprocess
+    r = subprocess.run(["git", "-C", str(root), "diff", "--cached", "-U0", "--no-color", "--", rel],
+                       capture_output=True, text=True)
+    out, ln = set(), None
+    for line in (r.stdout or "").splitlines():
+        if line.startswith("@@"):
+            try:
+                ln = int(line.split("+")[1].split("@@")[0].strip().split(",")[0])
+            except (IndexError, ValueError):
+                ln = None
+            continue
+        if line.startswith(("+++", "---")):
+            continue
+        if line.startswith("+"):
+            if ln is not None:
+                out.add(ln); ln += 1
+        elif line.startswith("-"):
+            continue
+        elif ln is not None:
+            ln += 1
+    return out
+
+
 def _staged_new(root: Path) -> list:
     """staged 里本次**新增**的文件（ADD），供「新文档必须带索引」用。"""
     import subprocess
@@ -1071,6 +1119,7 @@ def lint_staged(root: Path, rels: list):
     dup = _dup_numbers(docs)
     problems, infos = [], []
     long_n = 0
+    newf = set(_staged_new(root))
     # 新增文档必须同时进 INDEX（table --write 会自动收录）：否则它一落地就是「未收录」存量红，
     # 且本闸只判本次——不在这里拦，就没人拦得住「新文档不带索引」这个源头（2026-12-09 实测）。
     index_p = docs / "_archive" / "INDEX.md"
@@ -1085,13 +1134,15 @@ def lint_staged(root: Path, rels: list):
         p = root / rel
         if not p.is_file() or p.suffix.lower() not in (".md", ".markdown"):
             continue
-        if p.parent == docs:
+        only = None if rel in newf else _added_linenos(root, rel)
+        if p.parent == docs and (rel in newf or not only or any(n <= 40 for n in only)):
+            # 头部判据只在「新文件」或「这次动了头部」时跑：改正文一行不该被那篇缺头连坐
             pr, long_one = _lint_header(p, root, p.read_text(encoding="utf-8", errors="ignore"))
             problems.extend(pr)
             long_n += 1 if long_one else 0
-        elif rel != "AGENTS.md":
+        elif rel != "AGENTS.md" and p.parent != docs:
             continue
-        problems.extend(_lint_refs(p, root, idx, dup))
+        problems.extend(_lint_refs(p, root, idx, dup, only_lines=only))
     if long_n:
         infos.append(f"{long_n} 篇头部「一句话」超 240 字（提醒，不拦）")
     return problems, infos
