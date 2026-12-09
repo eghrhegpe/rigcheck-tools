@@ -62,6 +62,9 @@ def main():
     assert c["structural"] == ["DEF-hair_long_01.01.L", "DEF-spine", "DEF-thigh.L.001"]
     assert c["ok"] is False
     assert classify_orphans(["DEF-lip.B.L", "DEF-toe.R"])["ok"] is True
+    # 手不属于能力豁免：手腕以下必须有权重（小春两件就栽在这条）
+    h = classify_orphans(["DEF-hand.L", "DEF-f_index.01.L"])
+    assert h["structural"] == ["DEF-hand.L"] and h["capability"] == ["DEF-f_index.01.L"]
 
     # 7c) 多网格扫描：骨在 A 网格无权、在 B 网格有权 → 不算孤儿
     class _B:

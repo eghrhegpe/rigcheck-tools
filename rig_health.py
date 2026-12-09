@@ -205,6 +205,9 @@ CAPABILITY_PREFIXES = (
     "DEF-chin", "DEF-forehead", "DEF-cheek", "DEF-tongue", "DEF-teeth",
     "DEF-breast", "DEF-head",
 )
+# 注意：`DEF-hand` 不在白名单里。手必须形变——小春两件手/前臂权重为 0，曾被
+# 「DEF-hand 属于能力豁免」这条错误放过（45 根孤儿全被归成能力豁免），实测手指/手掌
+# 可以豁免，手腕以下必须有权重。
 
 
 def classify_orphans(orphan_names, whitelist=CAPABILITY_PREFIXES):
