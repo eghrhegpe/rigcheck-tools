@@ -758,3 +758,41 @@ TOOLS["part_zone_rebind"] = {"file": "part_zone_rebind.py", "runner": "blender_f
                             "purpose": "只对指定件按白名单重算距离权重（历史件 A/B 取证用）"}
 TOOLS["shell_map"] = {"file": "shell_map.py", "runner": "blender_script", "digest": None, "entry": None,
                      "purpose": "连通壳着色渲染（分件图实证）"}
+
+# ── 2026-12-09 增量收编（分件/UV/pose 线；docs/016 均有索引行）────────────────
+# 这 16 件是规则 17「新增未收编」红项：均为直跑件（entry=None，非 run.py 子命令）。
+# runner 按代码实测：9 个 blender 件都在已打开场景上操作 bpy.data.objects、不自行开文件
+# （blender -b <blend> --python），故 blender_file；heat_figs/plot_sweep 虽无 __main__ 守卫，
+# 但模块顶层即 argparse/argv 直跑且不碰 bpy，归 py（docs/016 的「lib」是分类列不是 runner）。
+TOOLS["asset_index"] = {"file": "asset_index.py", "runner": "py", "digest": None, "entry": None,
+                       "purpose": "资产素材索引 / 槽位审计 / 分件图专属检查 / 重复几何检测"}
+TOOLS["breadth_ab"] = {"file": "breadth_ab.py", "runner": "blender_file", "digest": None, "entry": None,
+                       "purpose": "件级宽/窄白名单 A/B：用判据同款探针给每个布件测两档真实读数（ADR §十八 §4/§5）"}
+TOOLS["cache_drift"] = {"file": "cache_drift.py", "runner": "py", "digest": None, "entry": None,
+                       "purpose": "整链复核 vs A/B 缓存：逐件漂移 + 突发保护（ADR §十八.6）"}
+TOOLS["fit_probe"] = {"file": "fit_probe.py", "runner": "blender_file", "digest": None, "entry": None,
+                     "purpose": "骨-网格兼容性体检（预警器，不是裁判）"}
+TOOLS["heat_figs"] = {"file": "heat_figs.py", "runner": "py", "digest": None, "entry": None,
+                     "purpose": "读 heat_data.json 出热力图（PIL，系统 python 直跑）"}
+TOOLS["part_join"] = {"file": "part_join.py", "runner": "blender_file", "digest": None, "entry": None,
+                     "purpose": "U1d 分件装配通用工具：开口环配对→桥接→复测→审计单"}
+TOOLS["part_sheet"] = {"file": "part_sheet.py", "runner": "py", "digest": None, "entry": None,
+                      "purpose": "part_suite 的图册：图+数据卡，按难度/空间关系排序（系统 python，要 PIL）"}
+TOOLS["part_suite"] = {"file": "part_suite.py", "runner": "blender_file", "digest": None, "entry": None,
+                      "purpose": "按部位跑标准测试动作：固定顺序、自动隔离、出读数+出图素材"}
+TOOLS["plot_sweep"] = {"file": "plot_sweep.py", "runner": "py", "digest": None, "entry": None,
+                       "purpose": "读 sweep_full.json 画 p99.9 拉伸/尖峰扫描图（matplotlib Agg，系统 python）"}
+TOOLS["pose_evidence"] = {"file": "pose_evidence.py", "runner": "blender_file", "digest": None, "entry": None,
+                       "purpose": "同机位摆一根骨：出图+逐件分布读数（历史推演取证用）"}
+TOOLS["preflight"] = {"file": "preflight.py", "runner": "py", "digest": None, "entry": None,
+                      "purpose": "跑表前硬前置：截图判据链回归全绿才算可跑表"}
+TOOLS["preview_parts"] = {"file": "preview_parts.py", "runner": "blender_file", "digest": None, "entry": None,
+                        "purpose": "分件/拆除预览：对象/壳/面集三模式+三视图原生拼图（--shell-def face|v…）"}
+TOOLS["region_rebind"] = {"file": "region_rebind.py", "runner": "blender_file", "digest": None, "entry": None,
+                         "purpose": "按肢体分区重绑整模权重（不依赖件名白名单）"}
+TOOLS["split_risk"] = {"file": "split_risk.py", "runner": "blender_file", "digest": None, "entry": None,
+                      "purpose": "拆件前的结构风险体检（只报数，不判语义）"}
+TOOLS["stress_shot"] = {"file": "stress_shot.py", "runner": "blender_file", "digest": None, "entry": None,
+                       "purpose": "极限姿态特写：把 walk 循环换不出来的破绽用深折姿态逼出来"}
+TOOLS["suspect_render"] = {"file": "suspect_render.py", "runner": "py", "digest": None, "entry": None,
+                          "purpose": "可疑件定位渲染：把拓扑缺陷投影成图，供人目检/圈选局部重试"}
