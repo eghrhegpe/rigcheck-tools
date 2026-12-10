@@ -242,6 +242,33 @@ def part_weight_verdict(rows, min_verts=200, partial_share=0.3):
     return ("FAIL" if zero_parts else "OK"), zero_parts, partial
 
 
+
+def rigid_part_verdict(rows, warn=0.03, fail=0.10, single=0.95):
+    """G6r 刚体件占比（2026-12-10 加）。纯函数，单测钉。
+
+    rows: [(件名, 单骨顶点数, 顶点数)] → (判词, 占比, 全刚体件)
+
+    为什么要单独一道：G6 量的是**边长拉伸比**，刚体的边长比恒等于 1.00，于是
+    「把件绑死在一根骨上」会成为 G6 里最绿的那一档。凌波实测 124/257 件单骨、
+    8,800v/29.3%，G6 skin 直接报 1.00× 判 OK——这是假绿，不是好绑定。
+    口径按「件」而不是按「顶点」：长骨中段的顶点本来就该是单骨，整件都单骨才可疑。
+    """
+    tot = sum(n for _nm, _nz, n in rows) or 1
+    rigid_v, rigid = 0, []
+    for nm, nb, n in rows:
+        if n <= 0:
+            continue
+        if nb >= max(1, int(single * n)):
+            rigid_v += n
+            rigid.append((nm, n))
+    share = rigid_v / tot
+    if share > fail:
+        return "FAIL", share, rigid
+    if share > warn:
+        return "WARN", share, rigid
+    return "OK", share, rigid
+
+
 def share_verdict(max_share, limit):
     return "FAIL" if max_share > limit else "OK"
 
@@ -745,6 +772,26 @@ def main(argv=None) -> int:
                                             % (r[0], r[1], r[2], 100 * r[1] // max(1, r[2]))
                                             for r in part_partial))))
 
+    # G6r 刚体件（2026-12-10 加）：G6 的边长比对「绑死在单骨」完全不敏感（刚体恒 1.00×），
+    # 凌波 124/257 件单骨 8,800v/29.3% 却报 G6 skin 1.00× OK。按件统计，不按顶点。
+    rigid_rows = []
+    for m in meshes:
+        n = len(m.data.vertices)
+        if not n:
+            continue
+        nb = 0
+        for v in m.data.vertices:
+            if sum(1 for g in v.groups if g.weight > 1e-3) <= 1:
+                nb += 1
+        rigid_rows.append((m.name, nb, n))
+    g6r, rigid_share, rigid_parts = rigid_part_verdict(
+        rigid_rows, warn=float(o.get("rigid-warn", 0.03)),
+        fail=float(o.get("rigid-fail", 0.10)))
+    print("GATE G6r rigid_parts %s｜整件单骨 %d/%d 件、%.1f%% 顶点（阈值 WARN>3%% FAIL>10%%）%s"
+          % (g6r, len(rigid_parts), len(rigid_rows), 100 * rigid_share,
+             "" if not rigid_parts else "｜最大：" + "，".join(
+                 "%s %d" % r for r in sorted(rigid_parts, key=lambda x: -x[1])[:4])))
+
     # G3 死骨检测：每根探针骨转一个角度，看皮动没动
     # 坑（实测）：rigify 的 DEF-* 挂着 `COPY_TRANSFORMS`（源=骨架自身），直接改
     # `pose.bones[x].rotation_euler` 会被约束**整个盖掉**，位移读 0.0mm → 9 根骨全报死。
@@ -1113,9 +1160,9 @@ def main(argv=None) -> int:
         bpy.context.scene.frame_set(bpy.context.scene.frame_current)
 
     fail = fail_codes((("G1", g1), ("G2", g2), ("G2b", g2b), ("G3", g3),
-                       ("G6", g6), ("G7", g7), ("G8", g8), ("G9", g9), ("G10", g10)))
+                       ("G6", g6), ("G6r", g6r), ("G7", g7), ("G8", g8), ("G9", g9), ("G10", g10)))
     warns = [w for w, v in (("G4", g4), ("G5", "WARN" if g5 else "OK"),
-                            ("G6", g6), ("G9", g9), ("G10", g10)) if v != "OK"]
+                            ("G6", g6), ("G6r", g6r), ("G9", g9), ("G10", g10)) if v != "OK"]
     warns = sorted({w.split()[0] for w in warns})
     # 权重来源（ADR §二十.29）：artist/source 说明「没被 rebuild 换过」，rebuild 说明
     # 「这份读数是重建产物的」，判词旁边必须看得见，避免又把重绑读数当资产属性。
