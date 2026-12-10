@@ -417,13 +417,8 @@ def chain_joints(co, H, z0, n):
     return J, flags
 
 
-def seg_dist(p, a, b):
-    ab = b - a
-    L2 = ab.dot(ab)
-    if L2 <= 1e-12:
-        return (p - a).length
-    t = max(0.0, min(1.0, (p - a).dot(ab) / L2))
-    return (p - (a + ab * t)).length
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.geom import seg_dist  # noqa: E402  （唯一实现在 core/geom.py；原本地副本已删）
 
 
 def weight_nearest(ob, arm, H, max_infl=4):

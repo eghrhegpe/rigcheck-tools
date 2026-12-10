@@ -89,11 +89,8 @@ rig = bpy.context.active_object; rig.name = RIG_NAME
 print(f"[generate] bones={len(rig.data.bones)} deform={sum(1 for b in rig.data.bones if b.use_deform)}")
 
 # 6) 逐岛 heat + 吸附兜底
-def seg_dist(p, a, b):
-    ab = b - a; L2 = ab.length_squared
-    if L2 < 1e-12: return (p - a).length
-    t = max(0.0, min(1.0, (p - a).dot(ab) / L2))
-    return (p - (a + ab * t)).length
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.geom import seg_dist  # noqa: E402  （唯一实现在 core/geom.py；原本地副本已删）
 to_arm = rig.matrix_world.inverted()
 BONES = {b.name: (b.head_local, b.tail_local) for b in rig.data.bones if b.use_deform}
 n_snap_isl = 0

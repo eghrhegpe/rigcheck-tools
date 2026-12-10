@@ -39,11 +39,8 @@ for b in arm.data.bones:
                     np.array(MW @ b.tail_local, dtype=float))
 
 
-def seg_dist(p, a, b):
-    ab = b - a
-    den = float((ab * ab).sum())
-    t = 0.0 if den < 1e-12 else max(0.0, min(1.0, float(((p - a) * ab).sum()) / den))
-    return float(((p - (a + t * ab)) ** 2).sum()) ** 0.5
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.geom import seg_dist  # noqa: E402  （唯一实现在 core/geom.py；原本地副本已删）
 
 
 def dom_name(ob, v):

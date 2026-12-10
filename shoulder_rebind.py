@@ -46,10 +46,8 @@ def parse_argv():
     return o
 
 
-def seg_dist(p, a, b):
-    ab = b - a
-    t = 0.0 if ab.length_squared == 0 else max(0.0, min(1.0, (p - a).dot(ab) / ab.length_squared))
-    return (p - (a + t * ab)).length
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.geom import seg_dist  # noqa: E402  （唯一实现在 core/geom.py；原本地副本已删）
 
 
 def main():

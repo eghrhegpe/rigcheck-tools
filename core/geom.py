@@ -3,17 +3,31 @@
 约定：所有坐标必须由调用方转成世界坐标后传入；本模块不做 object 变换。
 """
 import math
-from mathutils import Vector
+
+import numpy as _np
 
 
 def seg_dist(p, a, b):
-    """点到线段的最短距离（t 夹 [0,1]）。"""
-    d = b - a
-    l2 = d.length_squared
-    if l2 < 1e-12:
-        return (p - a).length
-    s = max(0.0, min(1.0, (p - a).dot(d) / l2))
-    return (p - (a + d * s)).length
+    """点到**骨线段**的距离（全仓唯一实现；单位跟随输入，米 / mm 都行）。
+
+    `p` 为 3 维 → 返回 float；`p` 为 N×3 → 返回长度 N 的数组。
+    退化骨（a==b）按点距算，不除零。float64 与 `rigcheck_util` 旧实现逐位一致
+    （阈值都按它标定过，换算法等于换所有阈值）。
+    """
+    pp = _np.asarray(p, dtype=_np.float64)
+    aa = _np.asarray(a, dtype=_np.float64)
+    bb = _np.asarray(b, dtype=_np.float64)
+    d = bb - aa
+    L2 = float(d @ d)
+    single = pp.ndim == 1
+    if single:
+        pp = pp.reshape(1, 3)
+    if L2 < 1e-18:
+        out = _np.linalg.norm(pp - aa, axis=1)
+    else:
+        t = _np.clip(((pp - aa) @ d) / L2, 0.0, 1.0)
+        out = _np.linalg.norm(pp - aa - t[:, None] * d, axis=1)
+    return float(out[0]) if single else out
 
 
 def nearest_bone(p, segs):

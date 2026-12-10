@@ -301,10 +301,8 @@ def arm_pieces(meshes, thr=0.02):
 
 
 
-def _seg_dist(p, a, b):
-    ab = b - a
-    t = max(0.0, min(1.0, (p - a).dot(ab) / max(ab.length_squared, 1e-9)))
-    return (p - (a + ab * t)).length
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.geom import seg_dist as _seg_dist  # noqa: E402  （唯一实现在 core/geom.py；原本地副本已删）
 
 
 def apply_arm_mask(objs, side="", vgname="PS_ARM_MASK", thr=0.02, arm=None, reach=0.16):

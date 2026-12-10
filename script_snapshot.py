@@ -25,7 +25,8 @@ from script_audit import norm_body, walk, ROOT  # noqa: E402
 
 SNAP = os.path.join(ROOT, "reports", "script_snapshot.json")
 # 默认只锁本任务链条上的文件：别人随手改的 1000 个脚本不该天天把闸门刷红
-SCOPE = re.compile(r"^(body_|anim_|rig_parts2|hip_|ref_proportions|hand_region|unify|proportion_)"
+SCOPE = re.compile(r"^(core/|rigcheck_util\.py|hand_gate\.py"        # 核心层与共享层：改动影响面最大
+                   r"|body_|anim_|rig_parts2|hip_|ref_proportions|hand_region|unify|proportion_)"
                    r"|^parts/")
 ALL = False
 
