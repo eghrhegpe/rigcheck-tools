@@ -12,6 +12,7 @@
 用法: blender -b --factory-startup -P rig_from_uvisland.py -- <in.glb> [--render <dir>] [--save <out.blend>]
 """
 import bpy, sys, os, json
+from core.geom import seg_dist  # noqa: E402
 from mathutils import Vector
 from collections import defaultdict
 
@@ -137,14 +138,8 @@ for side in ("L", "R"):
             eb.parent = prev; eb.use_connect = True
         prev = eb
     segs = [(P(shoulder), P(elbow)), (P(elbow), P(wrist)), (P(wrist), P(tip))]
-    def sd(p, h, t):
-        ht = t - h; L2 = ht.length_squared
-        if L2 < 1e-12:
-            return (p - h).length
-        u = max(0.0, min(1.0, (p - h).dot(ht) / L2))
-        return (p - (h + ht * u)).length
-    dsl = sorted(min(sd(pts[i], h, t) for h, t in segs) for r in sl for i in r["verts"])
-    dhd = sorted(min(sd(pts[i], h, t) for h, t in segs) for r in hd for i in r["verts"])
+    dsl = sorted(min(seg_dist(pts[i], h, t) for h, t in segs) for r in sl for i in r["verts"])
+    dhd = sorted(min(seg_dist(pts[i], h, t) for h, t in segs) for r in hd for i in r["verts"])
     def pct(a, q):
         return a[min(len(a) - 1, int(q * (len(a) - 1)))] * 1000
     dsel = sorted(dsl + dhd)

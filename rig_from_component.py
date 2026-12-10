@@ -10,6 +10,7 @@
 用法: blender -b --factory-startup -P rig_from_component.py -- <in.obj> [--render <dir>] [--save <out.blend>]
 """
 import bpy, sys, os, json
+from core.geom import seg_dist  # noqa: E402
 from mathutils import Vector
 from collections import defaultdict
 
@@ -137,13 +138,7 @@ for rec, vs in arm_comps:
         bones.append(eb.name)
 
     segs = [(P(shoulder), P(elbow)), (P(elbow), P(wrist)), (P(wrist), P(dmax))]
-    def sd(p, h, t):
-        ht = t - h; L2 = ht.length_squared
-        if L2 < 1e-12:
-            return (p - h).length
-        u = max(0.0, min(1.0, (p - h).dot(ht) / L2))
-        return (p - (h + ht * u)).length
-    dists = sorted(min(sd(p, h, t) for h, t in segs) for p in ps)
+    dists = sorted(min(seg_dist(p, h, t) for h, t in segs) for p in ps)
     k = len(dists)
     report["sides"][side] = dict(
         verts=len(vs), shoulder_d=round(shoulder, 4), elbow_d=round(elbow, 4),

@@ -19,6 +19,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import bpy
+from core.geom import seg_dist as _dist  # noqa: E402  （唯一实现：core/geom.py）
 from mesh_topo import component_labels
 
 ARM_BASES = {"shoulder", "upper_arm", "forearm", "hand"}
@@ -37,15 +38,6 @@ def _args():
         elif a == "--ratio":
             ratio = float(raw[i + 1])
     return out, json_out, side, ratio
-
-
-def _dist(p, a, b):
-    ab = b - a
-    l2 = ab.length_squared
-    if l2 < 1e-12:
-        return (p - a).length
-    t = max(0.0, min(1.0, (p - a).dot(ab) / l2))
-    return (p - (a + ab * t)).length
 
 
 def main() -> int:

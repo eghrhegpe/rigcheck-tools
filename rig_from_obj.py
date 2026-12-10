@@ -14,6 +14,7 @@
 用法: blender -b --factory-startup -P rig_from_obj.py -- <in.obj> [--render <dir>] [--save <out.blend>]
 """
 import bpy, sys, os, json, math
+from core.geom import seg_dist  # noqa: E402  （唯一实现：core/geom.py）
 from mathutils import Vector
 
 def main():
@@ -146,12 +147,6 @@ def main():
     for b in rig.data.bones:
         h = rig.matrix_world @ b.head_local; t = rig.matrix_world @ b.tail_local
         segs.append((h, t))
-    def seg_dist(p, h, t):
-        ht = t - h; L2 = ht.length_squared
-        if L2 < 1e-12:
-            return (p - h).length
-        u = max(0.0, min(1.0, (p - h).dot(ht) / L2))
-        return (p - (h + ht * u)).length
     worst = 0.0; narm = 0
     for p in pts:
         d = abs((p[lat] - clat) / H); v = (p[up] - lo) / H

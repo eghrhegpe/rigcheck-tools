@@ -160,10 +160,49 @@ def check_pose_by_world(rig):
     return worst_m < 1e-6 and worst_v < 1e-6 and mismatch == 0
 
 
+# ── 4 静态归属（脚本式文件 import 就执行，不能靠 import 判归属） ──────────────
+STATIC = {
+    "core.geom":  ("seg_dist", ["rig_from_component.py", "rig_from_uvisland.py", "rig_from_obj.py",
+                                "sleeve_isolate.py", "papers/edge_forensics.py",
+                                "papers/owner_dist_probe.py", "tests/test_snapshot.py"]),
+    "core.weight": ("read_weights", ["breadth_ab.py", "param_sweep.py", "weight_spatial.py"]),
+    "core.rig": ("new_bone", ["rig_parts.py", "rig_min_full.py", "skirt_rig_min.py"]),
+    "riglib": ("pose_by_world", ["long_edge_cut.py", "procedural_weight_probe.py",
+                                 "weight_bind_probe.py", "weight_fix_probe.py"]),
+}
+
+
+def check_static():
+    """AST 判归属：调用方必须 from <core> import <sym>，且本文件里不再有同名 def。
+
+    为什么不 import：这些脚本是脚本式写法，模块级就跑 parse_kv_argv，import 会直接退出。
+    """
+    import ast
+    bad = []
+    for mod, (sym, files) in STATIC.items():
+        for f in files:
+            tree = ast.parse((HERE / f).read_text(encoding="utf-8"))
+            imported, defined = False, False
+            for n in ast.walk(tree):
+                if isinstance(n, ast.ImportFrom) and n.module == mod:
+                    if any(a.name == sym for a in n.names):   # 允许 as 别名（seg / weights / _dist）
+                        imported = True
+                if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == sym:
+                    defined = True
+            if not imported or defined:
+                bad.append("%s: %s import=%s 本地 def=%s" % (f, mod + "." + sym, imported, defined))
+    for f, why in ((b.split(":")[0], b) for b in bad):
+        print("  FAIL", why)
+    print("STATIC 归属 %d 处，坏 %d  %s" % (
+        sum(len(v[1]) for v in STATIC.values()), len(bad), "PASS" if not bad else "FAIL"))
+    return not bad
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     ok = check_read_weights()
     ok = check_seg() and ok
+    ok = check_static() and ok
     rig_path = argv[0] if argv else "/tmp/rebuild6/base3.glb"
     import bpy
     bpy.ops.wm.read_factory_settings(use_empty=True)
