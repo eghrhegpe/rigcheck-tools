@@ -32,12 +32,61 @@ def load_gltf_json(path):
     return out
 
 
+def load_glb_full(path):
+    """(gltf_json, bin_chunk)——承重断言要读 JOINTS_0/WEIGHTS_0。"""
+    with open(path, "rb") as f:
+        data = f.read()
+    if data[:4] != b"glTF":
+        raise SystemExit("NOT-GLB %s" % path)
+    off, js, bn = 12, None, None
+    while off < len(data):
+        clen, ctype = struct.unpack_from("<II", data, off)
+        body = data[off + 8: off + 8 + clen]
+        if ctype == 0x4E4F534A:
+            js = json.loads(body.decode("utf-8"))
+        elif ctype == 0x004E4942:
+            bn = body
+        off += 8 + clen
+    if js is None:
+        raise SystemExit("NO-JSON-CHUNK")
+    return js, bn
+
+
+def audit_humanoid_weights(path):
+    """按文件自己的 humanoid 映射查「子树承重」，返回 (rows, bad)。
+
+    为什么要能在导出件上复判（2026-12-10）：inject 时的承重体检只保护"新写的文件"，
+    已经交付出去的 `.vrm` 一旦 humanoid 落到空骨，动画不动却没人发现——判据必须两处入口同一口径。
+    """
+    sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent))
+    import vrm_inject as vi
+    g, bn = load_glb_full(path)
+    counts = vi._dominant_counts(g, bn)
+    hb = ((g.get("extensions") or {}).get("VRMC_vrm") or {}).get("humanoid", {}).get("humanBones", {})
+    names = [n.get("name", "") for n in g.get("nodes", [])]
+    rows, bad = [], []
+    for sem, slot in hb.items():
+        idx = slot.get("node")
+        if not isinstance(idx, int):
+            continue
+        sub = vi._subtree(g, idx)
+        w = sum(counts.get(i, 0) for i in sub)
+        rows.append({"semantic": sem, "bone": names[idx] if idx < len(names) else "", "subtree_dom": w})
+        if w == 0:
+            bad.append("HUMANOID-EMPTY %s=%s" % (sem, names[idx] if idx < len(names) else idx))
+    return rows, bad
+
+
 def main(argv):
     ap = argparse.ArgumentParser()
     ap.add_argument("file")
     ap.add_argument("--expect-bones", default="")
     ap.add_argument("--chain", action="append", default=[])
     ap.add_argument("--json", default="")
+    ap.add_argument("--weights", action="store_true",
+                    help="按文件自己的 humanoid 映射查子树承重（空骨 → HUMANOID-EMPTY）")
+    ap.add_argument("--allow-empty", default="",
+                    help="允许为空的语义槽（逗号分隔，如 leftHand,rightHand）：放过也留 ALLOWED 行")
     ap.add_argument("--min-meshes", type=int, default=0,
                     help="件数下限：导出器默认只导顶点最多的一件，半份文件也会节点齐全（四十八轮实测 1/20）")
     a = ap.parse_args(argv)
@@ -91,6 +140,16 @@ def main(argv):
             bad.append("CHAIN-JOINTS %s" % cname)
         if not ok_c:
             bad.append("CHAIN-COLLIDERS %s" % cname)
+    if a.weights:
+        rows, wbad = audit_humanoid_weights(a.file)
+        allow = {x for x in a.allow_empty.split(",") if x}
+        hard = [b for b in wbad if b.split()[1].split("=")[0] not in allow]
+        for b in wbad:
+            sem = b.split()[1].split("=")[0]
+            print("VNODES %s%s" % (b, "（已登记 allow）" if sem in allow else ""))
+        rep["humanoid"] = {"bones": len(rows), "empty": [b for b in wbad],
+                           "empty_allowed": sorted(allow)}
+        bad.extend(hard)
     print("VNODES nodes=%d meshes=%d verts=%d missing=%d" % (len(names), n_meshes, verts, len(miss)))
     for c, v in rep["chains"].items():
         print("VNODES chain %-14s joints=%d colliders=%s" % (c, v["joints"], v["colliders_nonempty"]))

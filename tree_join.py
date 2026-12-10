@@ -26,8 +26,32 @@ def main(argv):
     if not roots:
         print("TREE no-root")
         return 0
-    prefer = [b for b in roots if b.name in ("root", "Root", "hips", "DEF-spine")]
-    main_root = prefer[0] if prefer else max(roots, key=lambda b: len(b.children))
+    # 主根选择顺序：名字（root/hips/DEF-spine）→ **形变根骨**（它多半是 hips/センター，
+    # 挂到非形变 helper 下会把整棵形变树换个祖先）→ 子节点最多者。
+    prefer = [b for b in roots if b.name in ("root", "Root", "hips", "DEF-spine", "センター")]
+    # 「形变根骨」还要看**有没有权重**：MMD 的 操作中心/全ての親 都标 deform，但常是 0 权重的
+    # 结构骨，把它们当语义根会误拒（芭芭拉实测）。只有真承重的根才需要人拍板。
+    wsum = {}
+    for o in bpy.data.objects:
+        if o.type != 'MESH':
+            continue
+        for vg in o.vertex_groups:
+            wsum[vg.name] = wsum.get(vg.name, 0.0)
+        for v in o.data.vertices:
+            for g in v.groups:
+                nm = o.vertex_groups[g.group].name if g.group < len(o.vertex_groups) else ""
+                if nm:
+                    wsum[nm] = wsum.get(nm, 0.0) + g.weight
+    deform_roots = [b for b in roots if b.use_deform]
+    weighted_roots = [b for b in deform_roots if wsum.get(b.name, 0.0) > 1e-3]
+    if len(weighted_roots) > 1:
+        raise SystemExit("TREE-MULTIROOT-DEFORM 有 %d 根**承重**形变根骨（%s）——该并哪根是人的决定，脚本不猜"
+                         % (len(weighted_roots), ", ".join(b.name for b in weighted_roots)))
+    weighted_names = {b.name for b in weighted_roots}
+    deform_roots = weighted_roots
+    # 有形变根骨时**它就是主根**：把形变树挂到非形变 helper 下等于换祖先，语义会漂。
+    main_root = (deform_roots[0] if deform_roots
+                 else (prefer[0] if prefer else max(roots, key=lambda b: len(b.children))))
     main_name = main_root.name
     moved = []
     bpy.context.view_layer.objects.active = arm
@@ -41,8 +65,8 @@ def main(argv):
         e.parent = eb[main_root.name]
         e.use_connect = False
         e.head, e.tail = head, tail          # 保持 rest 不动
-        if arm.data.bones[name].use_deform:
-            raise SystemExit("TREE-DEFORM 拒绝改形变根骨 %s 的父子关系" % b.name)
+        if name in weighted_names:
+            raise SystemExit("TREE-DEFORM 拒绝改形变根骨 %s 的父子关系（主根=%s）" % (name, main_name))
         moved.append(name)
     bpy.ops.object.mode_set(mode='OBJECT')
     bpy.ops.wm.save_as_mainfile(filepath=out)

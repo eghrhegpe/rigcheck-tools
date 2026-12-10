@@ -1,0 +1,26 @@
+{
+  "note": "MMD 标准骨名 → VRM 语义槽。两条坑：①PMX 直出没有 DEF- 前缀；②腿的**承重骨是 `D` 变体**（`左足D`）——`左足/左ひざ/左足首` 是 IK 控制链，与 D 链同父并列，挂控制链会让整条腿不动。",
+  "map": {
+    "hips": "下半身",
+    "spine": "上半身",
+    "chest": "上半身2",
+    "neck": "首",
+    "head": "頭",
+    "leftShoulder": "左肩",
+    "leftUpperArm": "左腕",
+    "leftLowerArm": "左ひじ",
+    "leftHand": "左手首",
+    "rightShoulder": "右肩",
+    "rightUpperArm": "右腕",
+    "rightLowerArm": "右ひじ",
+    "rightHand": "右手首",
+    "leftUpperLeg": "左足D",
+    "leftLowerLeg": "左ひざD",
+    "leftFoot": "左足首D",
+    "leftToes": "左足先EX",
+    "rightUpperLeg": "右足D",
+    "rightLowerLeg": "右ひざD",
+    "rightFoot": "右足首D",
+    "rightToes": "右足先EX"
+  }
+}

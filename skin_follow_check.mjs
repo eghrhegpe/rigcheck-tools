@@ -35,6 +35,10 @@ const norm = (n) => String(n).replace(/^Normalized_/, '').replace(/^DEF-/, '')
   .replace(/[._]/g, '').replace(/\d{3}$/, '').toLowerCase();
 const node = vrm.humanoid?.getNormalizedBoneNode(boneName) || gltf.scene.getObjectByName(boneName);
 if (!node) { console.log('SKIN BONE-MISSING ' + boneName); process.exit(2); }
+// 采样范围 = 该骨**及其后代**：`DEF-forearm.L.001` 是续段子骨，转父骨时它一起转，
+// 只按「自己承重」取样会把合法的串联链误判成空链（2026-12-10 实测踩过）。
+const subtree = new Set();
+(() => { const walk = (o) => { subtree.add(norm(o.name)); o.children.forEach(walk); }; walk(node); })();
 const target = norm(node.name);
 const pick = [];
 gltf.scene.traverse((o) => {
@@ -47,11 +51,11 @@ gltf.scene.traverse((o) => {
     const bn = norm(bones[best]?.name || '');
     // 不设权重阈值：孪生骨/混合权重会让「w>0.8」筛到 0 个而 SKIP（假阴性）。取最大权重落点即可，
     // 位移幅度另由 max/mean 两列表达。
-    if (bn === target && bw > 0) pick.push({ o, i });
+    if (subtree.has(bn) && bw > 0) pick.push({ o, i });
   }
 });
 if (!pick.length) {
-  console.log('SKIN SKIP 目标骨没有支配顶点（w>0.8）——不判定，别当通过: ' + boneName);
+  console.log('SKIN SKIP 目标骨子树没有支配顶点——不判定，别当通过: ' + boneName);
   process.exit(3);
 }
 const pos = (s) => { const v = new THREE.Vector3(); s.o.getVertexPosition(s.i, v); return s.o.localToWorld(v); };

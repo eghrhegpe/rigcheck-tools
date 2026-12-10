@@ -233,41 +233,85 @@ def _base_name(nm):
     return _re.sub(r"\.?\d{3}$", "", nm or "")
 
 
-def _twin(gltf, idx, counts):
-    """同名孪生骨里挑承重最多的那根节点号（没有则 None）。"""
-    import re as _re
+def _subtree(gltf, idx):
+    """节点 idx 及其全部后代（骨链串联的判定基础）。"""
     nodes = gltf.get("nodes", [])
+    seen, stack = set(), [idx]
+    while stack:
+        i = stack.pop()
+        if i in seen:
+            continue
+        seen.add(i)
+        stack.extend(nodes[i].get("children", []))
+    return seen
+
+
+def _subtree_weight(gltf, idx, counts):
+    """该骨**及其后代**的支配顶点总数。
+
+    2026-12-10 更正：`DEF-forearm.L.001` 不是副本，是 `DEF-forearm.L` 的**续段子骨**（父链互现）。
+    转动 `DEF-forearm.L` 时子骨一起转，权重落在子骨上照样动——所以判据不是「该骨自己承重」，
+    而是「**子树**里有没有权重」。上一版按"自己 0 就 remap"会把 semantic 挂到子段上，属错修。
+    """
+    return sum(counts.get(i, 0) for i in _subtree(gltf, idx))
+
+
+def _sibling_dupes(gltf, idx, counts):
+    """同父、同基名、且自己承重的兄弟骨——这才是真副本（Blender 拷出来的平行骨）。"""
+    nodes = gltf.get("nodes", [])
+    par = None
+    for i, n in enumerate(nodes):
+        if idx in n.get("children", []):
+            par = i
+            break
+    if par is None:
+        return []
     base = _base_name(nodes[idx].get("name", ""))
-    cand = [i for i, n in enumerate(nodes)
-            if i != idx and counts.get(i, 0) > 0
-            and _re.fullmatch(_re.escape(base) + r"\.?\d{3}", n.get("name", ""))]
-    return max(cand, key=lambda i: counts[i]) if cand else None
+    out = []
+    for c in nodes[par].get("children", []):
+        if c == idx:
+            continue
+        nm = nodes[c].get("name", "")
+        if _base_name(nm) == base and counts.get(c, 0) > 0:
+            out.append(c)
+    return out
 
 
 def _remap_to_weighted(gltf, human, counts, verbose=True):
-    """humanoid 映射落到空骨时，改挂到同名的承重孪生骨上。返回 (remapped, empty)。"""
+    """humanoid 槽位的承重体检：子树承重 / 真副本改挂 / 真空骨。
+
+    三态：
+      · OK        —— 子树（含续段子骨）有承重：旋转会传下去，合法
+      · DETACHED  —— 自己子树 0 承重，但同父同基名的**平行副本**有：改挂副本并报 REMAP
+      · EMPTY     —— 子树 0 承重（真没有权重，如无指骨的资产）
+    """
     nodes = gltf.get("nodes", [])
     remapped, empty = [], []
     for sem, slot in human.items():
         idx = slot["node"]
-        if counts.get(idx, 0) > 0:
+        if _subtree_weight(gltf, idx, counts) > 0:
             continue
-        best = _twin(gltf, idx, counts)
-        if best is not None:
+        dup = _sibling_dupes(gltf, idx, counts)
+        if dup:
+            best = max(dup, key=lambda i: counts[i])
             remapped.append((sem, nodes[idx].get("name"), nodes[best].get("name"), counts[best]))
             slot["node"] = best
         else:
             empty.append((sem, nodes[idx].get("name", "")))
     if verbose:
         for sem, old, new, c in remapped:
-            print(f"VRM HUMANOID-REMAP {sem}: {old}(0 支配顶点) -> {new}({c})")
+            print(f"VRM HUMANOID-REMAP {sem}: {old}(子树 0 承重) -> 平行副本 {new}({c})")
         for sem, nm in empty:
-            print(f"VRM HUMANOID-EMPTY {sem}: {nm} 0 支配顶点（转这根骨，网格不动）")
+            print(f"VRM HUMANOID-EMPTY {sem}: {nm} 子树 0 支配顶点（转这根骨，网格不动）")
     return remapped, empty
 
 
-def build_human_bones(gltf: dict, verbose=False):
-    """返回 (humanBones dict, 已映射语义名集合, 缺失必需骨列表)。"""
+def build_human_bones(gltf: dict, verbose=False, name_map=None):
+    """返回 (humanBones dict, 已映射语义名集合, 缺失必需骨列表)。
+
+    `name_map`（VRM 语义 → 该资产的骨名）优先于 DEF- 约定：PMX 直出的资产骨名是
+    `上半身`/`左ひじ` 这类 MMD 标准名，靠 `tags/mmd_vrm_map.json` 才进得了 humanoid。
+    """
     nodes = gltf.get("nodes", [])
     name2idx = {}
     for i, n in enumerate(nodes):
@@ -277,8 +321,12 @@ def build_human_bones(gltf: dict, verbose=False):
     human = {}
     mapped = set()
     missing_required = []
+    name_map = name_map or {}
     for vrm_name, def_suffix in RIGIFY_TO_VRM.items():
-        idx = next((name2idx[c] for c in _node_candidates(vrm_name, def_suffix) if c in name2idx), None)
+        cands = list(_node_candidates(vrm_name, def_suffix))
+        if vrm_name in name_map:
+            cands = [name_map[vrm_name]] + cands
+        idx = next((name2idx[c] for c in cands if c in name2idx), None)
         if idx is None:
             if vrm_name in REQUIRED_BONES:
                 missing_required.append(vrm_name)
@@ -411,15 +459,16 @@ _LIMB_SEM = ("leftLowerArm", "rightLowerArm", "leftHand", "rightHand",
 
 
 def inject(glb_in: Path, glb_out: Path, name: str, author: str, verbose=False,
-           no_face_z=False, spring=False, spring_tags=None, allow_empty_humanoid=False):
+           no_face_z=False, spring=False, spring_tags=None, allow_empty_humanoid=False,
+           name_map=None):
     gltf, bin_chunk, ver = _read_glb(glb_in)
-    human, mapped, missing = build_human_bones(gltf, verbose=verbose)
+    human, mapped, missing = build_human_bones(gltf, verbose=verbose, name_map=name_map)
     # 名字命中≠承重命中：先按权重把 humanoid 拉到真正带权重的孪生骨上，再判空骨
     counts = _dominant_counts(gltf, bin_chunk)
     _remap_to_weighted(gltf, human, counts, verbose=True)
     empty_limb = [(sem, gltf["nodes"][h["node"]].get("name", ""))
                   for sem, h in human.items()
-                  if sem in _LIMB_SEM and counts.get(h["node"], 0) == 0]
+                  if sem in _LIMB_SEM and _subtree_weight(gltf, h["node"], counts) == 0]
     if empty_limb and not allow_empty_humanoid:
         print("VRM HUMANOID-EMPTY %d 根肢体骨 0 支配顶点（%s）——拒写；确属资产限制请加 "
               "--allow-empty-humanoid 并把它写进判词" % (len(empty_limb),
@@ -511,6 +560,13 @@ def inject(glb_in: Path, glb_out: Path, name: str, author: str, verbose=False,
     return 0
 
 
+def _load_name_map(path):
+    if not path:
+        return None
+    d = json.load(open(path))
+    return d.get("map") or d
+
+
 def main():
     ap = argparse.ArgumentParser(description="给 rigged GLB 注入 VRM 1.0 VRMC_vrm 扩展")
     ap.add_argument("glb", help="输入 GLB（已含 DEF-* 骨架）")
@@ -519,6 +575,8 @@ def main():
     ap.add_argument("--author", default="assets-3d-model", help="VRM meta.author")
     ap.add_argument("--spring-tags", default=None,
                     help="按标签表建 spring（四十五轮）：只生成 status=built 的链，缺节点/段长即 SystemExit")
+    ap.add_argument("--name-map", default=None,
+                    help="资产骨名表（VRM 语义 → 骨名 JSON，见 tags/mmd_vrm_map.json）；PMX 直出必传")
     ap.add_argument("--allow-empty-humanoid", action="store_true",
                     help="允许肢体 humanoid 骨 0 支配顶点（资产本身缺指骨/权重时），"
                          "放过也要留 HUMANOID-EMPTY-ALLOWED 判词")
@@ -536,7 +594,8 @@ def main():
         return inject(src, Path(a.out), a.name or src.stem, a.author,
                       verbose=a.verbose, no_face_z=a.no_face_z, spring=a.spring,
                       spring_tags=a.spring_tags,
-                      allow_empty_humanoid=a.allow_empty_humanoid)
+                      allow_empty_humanoid=a.allow_empty_humanoid,
+                      name_map=_load_name_map(a.name_map))
     except Exception as e:
         print(f"错误：{e}", file=sys.stderr)
         return 2
