@@ -29,6 +29,47 @@ from rigcheck_util import edge_delta_mm, parse_kv_argv as opts, gate_mm as _gate
 ANIM_PROBE_REV = "2026-12-04"   # 2026-12-04 = R38-F15 改绝对增量（压缩侧纳入 over/worst）
 
 
+
+# ── --status：只回答「这个文件有没有动画/姿态干扰」，不量形变 ────────────────
+# 存在的理由：莲的 GLB 带 3 个 action + 3 条 NLA，Armature 上挂着 agree，
+# 42 根骨里 23 根在"静止态"有非零姿态 —— 所有探针量到的其实是动作第 1 帧，
+# 而不是资产自己的 T-pose。判据用 matrix_basis（与 rotation_mode 无关），
+# 因为 glTF 导入的骨一律 QUATERNION，读 rotation_euler 会永远读到 0。
+from mathutils import Matrix as _M  # noqa: E402
+
+_ANIM_EPS = 1e-4        # matrix_basis 偏离单位矩阵的相对阈值（≈0.1mm/1m）
+
+def _basis_dev(pb):
+    b = pb.matrix_basis
+    d = 0.0
+    for r in range(4):
+        for c in range(4):
+            d = max(d, abs(b[r][c] - _M.Identity(4)[r][c]))
+    return d
+
+def anim_status(arm):
+    ad = arm.animation_data
+    acts = [a.name for a in bpy.data.actions]
+    nla = [(t.name, [st.action.name for st in t.strips if st.action])
+           for t in (ad.nla_tracks if ad else [])]
+    cur = ad.action.name if (ad and ad.action) else None
+    posed = [(pb.name, _basis_dev(pb)) for pb in arm.pose.bones if _basis_dev(pb) > _ANIM_EPS]
+    posed.sort(key=lambda kv: -kv[1])
+    state = "ANIMATED" if (acts or nla or cur) else ("POSED" if posed else "CLEAN")
+    print(f"ANIM_STATUS {state}  mesh={arm.name}  actions={len(acts)}  "
+          f"current={cur}  nla={len(nla)}  posed_bones={len(posed)}/{len(arm.pose.bones)}")
+    if acts:
+        print(f"  ACTIONS {', '.join(acts[:8])}{' …' if len(acts) > 8 else ''}")
+    for name, sname in nla[:6]:
+        print(f"  NLA {name} → {', '.join(sname) or '-'}")
+    if posed:
+        ex = ", ".join(f"{n}({d*1000:.0f}mm)" for n, d in posed[:6])
+        print(f"  POSED 偏离 rest 的骨: {ex}")
+    print("  ANIM_NOTE 有 actions/NLA/当前动作时，探针写 pose 会被动画覆写 → 先 solo/解绑再量；"
+          "POSED 表示静止态本身就不是 bind，读数相对的是这个姿态。")
+    print(f"report → status only（未量形变）")
+    return 0 if state == "CLEAN" else 2
+
 def main():
     o = opts()
     out = o.get("out", "anim_probe.json")
@@ -39,6 +80,8 @@ def main():
     if arm is None:
         print("NO_ARMATURE_WITH_MESH")
         return 2
+    if o.get("status"):
+        return anim_status(arm)
     parts, lo, hi = [], np.full(3, np.inf), np.full(3, -np.inf)
     meshes = mesh_children(arm)
     # 双重形变（parent_type=ARMATURE + 修改器）会让动作帧的读数凭空翻倍，先中和。

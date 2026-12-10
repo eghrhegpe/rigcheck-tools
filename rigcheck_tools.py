@@ -173,7 +173,7 @@ TOOLS = {
         "purpose": "绑定体检：顶点组/权重覆盖/修改器（deliver 第 2 步）",
     },
     "probe_deform": {
-        "file": "probe_deform.py", "runner": "blender_file", "digest": ("ASSET ", "FAILED_POSES", "max=", "report →"),
+        "file": "probe_deform.py", "runner": "blender_file", "digest": ("ASSET ", "FAILED_POSES", "VERDICT_BLOCKED", "max=", "report →"),
         "entry": "deliver", "purpose": "单骨/复合姿态形变探针（deliver 第 3 步）",
     },
     "glb_probe": {
