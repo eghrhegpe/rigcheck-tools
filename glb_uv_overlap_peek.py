@@ -24,42 +24,8 @@ from pathlib import Path
 import glbchunk  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402  (docs/143 修复 #6)
 from uv_overlap import (acc_rows, collect_tris, _line_hit, clip_area,  # noqa: E402 -- 唯一实现：uv_overlap.py
-                        selftest)
-
-
-def load(path):
-    js, binb = glbchunk.load(path)
-    return js, binb
-
-
-
-
-def world_mats(js):
-    return glbchunk.node_world_matrices(js)
-
-
-def mat_mul(a, b):
-    out = [0.0] * 16
-    for c in range(4):
-        for r in range(4):
-            s = 0.0
-            for k in range(4):
-                s += a[k * 4 + r] * b[c * 4 + k]
-            out[c * 4 + r] = s
-    return out
-
-
-def xform(m, p):
-    x, y, z = p
-    return (m[0]*x+m[4]*y+m[8]*z+m[12],
-            m[1]*x+m[5]*y+m[9]*z+m[13],
-            m[2]*x+m[6]*y+m[10]*z+m[14])
-
-
-
-
-def tri_area2(ax, ay, bx, by, cx, cy):
-    return (bx-ax)*(cy-ay) - (by-ay)*(cx-ax)
+                        selftest, load, mat_mul, overlap_area,
+                        world_mats, xform, tri_area2)
 
 
 def _box_area(box):
@@ -68,34 +34,6 @@ def _box_area(box):
         return 0.0
     du = max(0.0, box[1] - box[0]); dv = max(0.0, box[3] - box[2])
     return du * dv
-
-
-def overlap_area(t1, t2):
-    """2D 三角形相交布尔判定（快速预筛）：分离轴 = 两三角形的 6 条边法线。
-
-    R38-F48 病根（比「余量太大」更实）：原实现第一组循环里 `s1` 用循环变量 `A/B` 投影。
-    遍历 t1 的边时 A/B=t1，`s1` 是 t1、`s2` 是 t2，三条轴有效；**遍历 t2 的边时 A/B 已
-    变成 t2**，于是 `s1` 与 `s2` 都投影 t2 自身（逐字相同的两条区间），后三条轴恒重叠、
-    零区分力。SAT 实际只用了 t1 的 3 条轴 → 对凸形不完备，共顶点/共边的邻接对被判重叠
-    （随机 20 万对实测 5.8% 假阳，且全部是 `clip_area == 0`）。现固定 s1 投影 t1、
-    s2 投影 t2，6 轴都有效：只剩「真重叠」才返回 True。
-    """
-    a1 = [t1[0], t1[2], t1[4]]; b1 = [t1[1], t1[3], t1[5]]
-    a2 = [t2[0], t2[2], t2[4]]; b2 = [t2[1], t2[3], t2[5]]
-    # 分离轴 = 两三角形的 6 条边法线；投影基准随边取（平移不改区间关系）
-    for (A, B) in ((a1, b1), (a2, b2)):
-        for e in range(3):
-            ex = A[(e+1) % 3] - A[e]; ey = B[(e+1) % 3] - B[e]
-            nx, ny = ey, -ex
-            if nx == 0.0 and ny == 0.0:
-                continue
-            s1 = [nx*(a1[i]-A[e]) + ny*(b1[i]-B[e]) for i in range(3)]
-            s2 = [nx*(a2[i]-A[e]) + ny*(b2[i]-B[e]) for i in range(3)]
-            lo1, hi1 = min(s1), max(s1)
-            lo2, hi2 = min(s2), max(s2)
-            if lo1 >= hi2 - 1e-7 or lo2 >= hi1 - 1e-7:
-                return False  # 分开，或仅边/角接触
-    return True
 
 
 
