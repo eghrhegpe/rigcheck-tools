@@ -18,6 +18,8 @@
 import argparse
 import sys
 
+import json
+
 import bpy
 import numpy as np
 from mathutils import kdtree
@@ -187,7 +189,7 @@ def main():
         bpy.ops.wm.save_as_mainfile(filepath=a.out_blend)
         stats["out_blend"] = a.out_blend
 
-    print("SWAPSTATS %s" % stats)
+    print("SWAPSTATS " + json.dumps(stats, ensure_ascii=False))
 
 
 if __name__ == "__main__":

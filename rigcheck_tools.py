@@ -409,6 +409,10 @@ TOOLS = {
         "file": "uv_seam_metrics.py", "runner": "python", "digest": ("UV", "缝"),
         "purpose": "缝/UV 质量读数：岛数（走 uv_peek 唯一口径）、面积畸变分位、缝长密度、缝压折边比例；--xatlas 可现场对照一轮（ADR 二十.107）",
     },
+    "uv_swap": {
+        "file": "uv_swap.py", "runner": "python", "digest": ("UV", "装回"),
+        "purpose": "把重出的 UV 装回原 .blend（只改 UV 层，权重/形态键零改动），并按面把旧贴图重采样到新 UV；--verify 装完复核岛数缝长（ADR 二十.110）",
+    },
     "uv_area_budget": {
         "file": "uv_area_budget.py", "runner": "python", "digest": ("UV", "预算"),
         "doc": "docs/727", "what": "UV 面积预算：部件面积占比 vs 配额（技能包 s4a 在直调）",
