@@ -122,6 +122,13 @@ def main():
             mass[n] = mass.get(n, 0.0) + w
     top = sorted(mass.items(), key=lambda kv: -kv[1])[:8]
 
+    if moved.sum() == 0:
+        # 激励无效：盒内一个顶点都没跟手走，可能是姿态通道被约束/IK 开关掐死（实测 rigify 的
+        # hand_fk / hand_ik 直接改 location 对网格零位移），此时 0.0mm 不能当作「不跟手」的证据。
+        print("EXCITATION_INERT[%s/%s] 骨=%s 实移 %.1fmm 盒内 %d 顶点全部未动 —— 本读数不可用作结论"
+              % (SD, base(hand), hand, bone_delta, len(box)))
+        return 3
+
     print("DEAD[%s/%s] %s 骨=%s 停约束 %d 静音 action %d 盒 %d 顶点 设定 %.0fmm 实移 %.0fmm"
           % (SD, base(hand), os.path.basename(path), hand, ncons, len(killed), len(box),
              DISP * 1000, bone_delta))
