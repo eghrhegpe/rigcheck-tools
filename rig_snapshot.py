@@ -48,7 +48,7 @@ def dump(blend, out):
     return 0
 
 
-def diff(a, b, allow_add=0, allow_parts=()):
+def diff(a, b, allow_add=0, allow_parts=(), allow_bones=()):
     A = json.load(open(a))
     B = json.load(open(b))
     bad = False
@@ -56,7 +56,10 @@ def diff(a, b, allow_add=0, allow_parts=()):
     removed = [n for n in A["bones"] if n not in B["bones"]]
     changed = [n for n in A["bones"] if n in B["bones"] and A["bones"][n] != B["bones"][n]]
     print("SDIFF bones +%d -%d ~%d (allow_add=%d)" % (len(added), len(removed), len(changed), allow_add))
-    if len(added) > allow_add or removed or changed:
+    # --allow-bone：登记的骨**允许**属性变化（这轮就是 6 根改父：挂成链 vs 挂成兄弟是拓扑差异，
+    # 不是"改骨"式的偷懒）。名单外的骨变化照样 FAIL。
+    unexpected = [n for n in changed if n not in allow_bones]
+    if len(added) > allow_add or removed or unexpected:
         bad = True
         print("SDIFF bone-violation added=%s removed=%s changed=%s" % (added[:8], removed[:8], changed[:8]))
     for name in sorted(set(A["parts"]) | set(B["parts"])):
@@ -90,12 +93,15 @@ def main(argv):
             if argv[i] == "--allow-add":
                 o["allow_add"] = int(argv[i + 1])
                 i += 2
+            elif argv[i] == "--allow-bone":
+                o.setdefault("allow_bones", []).extend(argv[i + 1].split(","))
+                i += 2
             elif argv[i] == "--allow-part":
                 o["allow_parts"].append(argv[i + 1])
                 i += 2
             else:
                 i += 1
-        return diff(argv[1], argv[2], o["allow_add"], o["allow_parts"])
+        return diff(argv[1], argv[2], o["allow_add"], o["allow_parts"], o.get("allow_bones", []))
     blend = argv[0]
     out = argv[argv.index("--dump") + 1]
     return dump(blend, out)

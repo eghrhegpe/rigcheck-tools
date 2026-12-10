@@ -67,5 +67,20 @@ class T(unittest.TestCase):
     os.unlink(p)
 
 
+  def test_accessory_flip_to_spring_must_tag_dup(self):
+    """表里写着 would_violate_if_spring：一旦真翻成 spring，必须**立刻** TAG-DUP，不能靠人记着。"""
+    real = json.loads(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                        "tags", "rinze_tags.json"), encoding="utf-8").read())
+    acc = [t for t in real["tags"] if t.get("would_violate_if_spring")]
+    self.assertEqual(len(acc), 2, "期望两条 accessory 链带结构注记")
+    for t in acc:
+        t["spring"] = True
+    p = _w(real)
+    with self.assertRaises(SystemExit) as e:
+        bone_tags.load(p)
+    self.assertIn("TAG-DUP", str(e.exception))
+    os.unlink(p)
+
+
 if __name__ == "__main__":
     unittest.main()

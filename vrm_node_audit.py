@@ -60,6 +60,10 @@ def main(argv):
         bad.append("NODE-MISSING %d %s" % (len(miss), miss[:8]))
     sb = g.get("extensions", {}).get("VRMC_springBone", {})
     springs = sb.get("springs", [])
+    parent_of = {}
+    for i, n in enumerate(g.get("nodes", [])):
+        for c in n.get("children", []):
+            parent_of[c] = i
     for spec in a.chain:
         cname, joints = spec.split("=", 1)
         want = [j for j in joints.split(",") if j]
@@ -73,6 +77,13 @@ def main(argv):
                 hit = sp
                 break
         ok_j = hit is not None and len(hit.get("joints", [])) == len(want)
+        # joints 必须是**逐级祖先链**：分支（兄弟）塞进一条链在 three-vrm 里能跑，换运行时可能整个人丢掉。
+        if ok_j:
+            ids = [j.get("node") if isinstance(j, dict) else j for j in hit.get("joints", [])]
+            for x, y in zip(ids, ids[1:]):
+                if parent_of.get(y) != x:
+                    ok_j = False
+                    break
         ok_c = hit is not None and len(hit.get("colliderGroups", [])) > 0
         rep["chains"][cname] = {"joints_ok": ok_j, "colliders_nonempty": ok_c,
                                 "joints": (len(hit.get("joints", [])) if hit else 0)}
