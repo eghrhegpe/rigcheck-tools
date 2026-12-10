@@ -13,6 +13,7 @@
    要改权重只能走 UI，或生成后自己重刷权重。
 """
 import bpy,sys,math,os
+HMIN = float(os.environ.get("SKIRT_HMIN", "0.10"))
 sys.path.insert(0,"/tmp")
 import skirt_bone_generator as addon
 addon.register()
