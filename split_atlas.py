@@ -41,19 +41,19 @@ n = len(pts)
 # glTF 在 UV 缝上复制顶点，直接把 me.edges 当连通性会得到 451 个壳，等于 UV 岛，失去信息。
 # 先按位置焊接，才还原"物理上连在一起"的壳 —— §二十.154 的 33 块说的就是这个。
 _q = np.round(np.array([[p.x, p.y, p.z] for p in pts]) / 1e-5).astype(np.int64)
-_rep, weld = {}, np.arange(n)
-for i in range(n):
-    k = (_q[i, 0], _q[i, 1], _q[i, 2])
-    if k in _rep:
-        weld[i] = _rep[k]
-    else:
-        _rep[k] = i
+# 用 np.unique 求"唯一位置 → 代表顶点"，避免 python 字典在大网格上几十秒
+_uq, _rep, _inv = np.unique(_q, axis=0, return_index=True, return_inverse=True)
+_inv = _inv.reshape(-1)
+n_u = int(_inv.max() + 1)          # 焊接后的节点数，不是原始顶点数
+weld = _inv
 edges = np.array([[weld[e.vertices[0]], weld[e.vertices[1]]] for e in me.edges], dtype=np.int64)
-lab_cc, sizes_cc = components(n, edges)
+lab_u, sizes_cc = components(n_u, edges)
+lab_cc = lab_u[_inv]   # 展开回原始顶点，供着色
 ids_cc = ["C%02d" % (i + 1) for i in range(len(sizes_cc))]
 
 # --- M1 glb 原始连通壳（属性已按 UV 缝拆开，信息量≈UV 岛）
 edges_raw = np.array([[e.vertices[0], e.vertices[1]] for e in me.edges], dtype=np.int64)
+# 原始连通壳也得在原始顶点域上算，这里保持原样（属真实拓扑）
 lab_raw, sizes_raw = components(n, edges_raw)
 ids_raw = ["R%02d" % (i + 1) for i in range(len(sizes_raw))]
 
@@ -85,9 +85,10 @@ pos = np.array([[p.x, p.y, p.z] for p in pts], dtype="f4")
 
 # --- 计数
 _valid = sum(1 for x in sizes_cc if x >= 10)
+_maxshare = round(max(sizes_cc) / n_u, 4) if len(sizes_cc) else 0.0
 _debris = len(sizes_cc) - _valid
 cnt = dict(weld_shell=int(len(sizes_cc)), weld_shell_valid=int(_valid), debris=_debris,
-           uniq_pos=int(len(set(weld.tolist()))), raw_shell=int(len(sizes_raw)), uv=len(order_uv),
+           uniq_pos=n_u, max_shell_share=_maxshare, raw_shell=int(len(sizes_raw)), uv=len(order_uv),
            mat=int(len(set(lab_mat.tolist()))), band=int(NB), seam_dup=int(n - len(set(weld.tolist()))))
 
 # --- 壳 × UV 交叉表：哪一层被"焊"了
