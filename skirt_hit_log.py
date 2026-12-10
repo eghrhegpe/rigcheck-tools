@@ -20,7 +20,7 @@ def arg(k, d):
 tag = arg("TAG", "x")
 DEG = arg("DEG", 60)
 COLOR = arg("COLOR", 0)
-RL = arg("RL", 0.09)
+RL = arg("RL", 0.0)   # 0=全身体面（推荐）；>0 会按骨距裁掉臀部外皮，产生假深度
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=glb)
@@ -83,7 +83,10 @@ def dseg(p, h, t):
     L = d.length_squared or 1e-9
     u = max(0.0, min(1.0, (p - h).dot(d) / L))
     return (p - (h + d * u)).length
-bodyV = {i for i in range(n) if i not in skirtV and min(dseg(co[i], h, t) for _, h, t in AX) < RL}
+if RL and RL > 0.01:
+    bodyV = {i for i in range(n) if i not in skirtV and min(dseg(co[i], h, t) for _, h, t in AX) < RL}
+else:
+    bodyV = {i for i in range(n) if i not in skirtV}
 bodyF = [p.index for p in me.polygons if all(i in bodyV for i in p.vertices)]
 fs_idx = []
 for p in me.polygons:
@@ -119,30 +122,29 @@ def frame(deg):
         b = len(V); V.extend([tuple(vs[i]) for i in it])
         for k in range(1, len(it) - 1): T.append((b, b + k, b + k + 1))
     bvh = BVHTree.FromPolygons(V, T, all_triangles=True)
+    faceGroup = {}
+    for k, fi in enumerate(bodyF):
+        p = me.polygons[fi]
+        cnt = Counter(top1[v] for v in p.vertices if top1[v])
+        faceGroup[k] = cnt.most_common(1)[0][0] if cnt else "?"
     hits = {}
     for i in skirtV:
         loc, nor, idx, _ = bvh.find_nearest(vs[i])
         if loc is None: continue
         s = (vs[i] - loc).dot(nor)
         if s >= -1e-4: continue
-        best = None
-        for nm, h, t in AX:
-            d = dseg(vs[i], h, t)
-            if best is None or d < best[1]: best = (nm, d)
-        hits[i] = (best[0], -s, vs[i].copy(), Vector(nor))
+        bone = faceGroup.get(idx, "?")
+        hits[i] = (bone, -s, vs[i].copy(), Vector(nor))
     ev.to_mesh_clear()
     return hits
 
+HX = sorted(abs(c.x) for c in co)
+X60 = HX[int(len(HX) * 0.60)]
+
 def region(p, bone):
-    """相对骨段判前后内外：靠近中心=内侧；-Y 侧=前。"""
-    h = t = None
-    for nm, a, b in AX:
-        if nm == bone: h, t = a, b; break
-    if h is None: return "?"
-    mid = (h + t) / 2
-    d = p - mid
-    lat = "内" if abs(p.x) < abs(mid.x) else "外"
-    fb = "前" if d.y < 0 else "后"
+    """绝对位置判前后内外：y 小于质心=前；|x| 超过 60 分位=外。"""
+    lat = "外" if abs(p.x - cx) > X60 else "内"
+    fb = "前" if p.y < cy else "后"
     return fb + lat
 
 def clusters(hits):
