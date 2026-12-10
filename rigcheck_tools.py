@@ -613,6 +613,12 @@ TOOLS["arm_sweep"] = {"file": "arm_sweep.py", "runner": "py", "digest": None, "e
     "purpose": "肩/肘参数扫掠：逐档跑 rig_parts2（SH_T/SPAN/LOOPN/ARMPIT/SHW），收 DISP/STRETCH，自动拼对比图 + summary.json"}
 TOOLS["body_proportion"] = {"file": "body_proportion.py", "runner": "blender_script", "digest": None, "entry": "main",
     "purpose": "体型比例标尺：头宽(全宽/颅骨带)/身体肩宽/臂切片，全部折成头宽倍数；--render 出头三视图"}
+TOOLS["armpit_constraint_probe"] = {"file": "armpit_constraint_probe.py", "runner": "blender_script",
+    "digest": None, "entry": "main",
+    "purpose": "腋下推离约束证伪：拆 P(parity raycast+推离) 与 S(袖壳 BVH 自交)，判「约束有没有作用面」；--paint 染自交面"}
+TOOLS["skirt_constraint_probe"] = {"file": "skirt_constraint_probe.py", "runner": "blender_script",
+    "digest": None, "entry": "main",
+    "purpose": "裙摆推离约束适用性：裙×腿 / 裙×躯干分开数（含腰口嵌合），六档姿态 + 推离清零率/间隙/撕裂Δ"}
 TOOLS["gen3d_drive"] = {"file": "gen3d_drive.py", "runner": "blender_script",
                         "digest": None, "entry": None,
                         "purpose": "通用 3D 生成驱动：本地参考图 -> WorkBuddy 内置 3D 接口（混元）"}
