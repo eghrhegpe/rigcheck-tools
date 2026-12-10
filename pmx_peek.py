@@ -538,13 +538,16 @@ def parse(path: Path, detail: bool = False) -> dict:
     bcount = r.i4()
     flags = {"ik": 0, "grant": 0, "physics": 0, "tail_offset": 0, "axis": 0, "local_axis": 0}
     bone_names = []
+    bone_detail = [] if detail else None
     for _ in range(bcount):
-        bone_names.append(r.text(utf16))
+        bn = r.text(utf16)
+        bone_names.append(bn)
         r.text(utf16)
-        r.floats(3)                        # position
-        r.index(i_bone)                    # parent
+        bpos = r.floats(3)                 # position（PMX 单位，Y 上）
+        bparent = r.index(i_bone)
         r.i4()                             # layer
         flag = r.u2()
+        btail = None
         if flag & F_IK:
             flags["ik"] += 1
         if flag & F_GRANT:
@@ -559,7 +562,7 @@ def parse(path: Path, detail: bool = False) -> dict:
             r.index(i_bone)
         else:
             flags["tail_offset"] += 1
-            r.floats(3)
+            btail = r.floats(3)            # 尾巴是相对偏移（PMX 单位）
         if flag & F_GRANT:
             r.index(i_bone)
             r.f()
@@ -579,6 +582,10 @@ def parse(path: Path, detail: bool = False) -> dict:
                 if r.u1() == 1:
                     r.floats(6)
 
+        if detail:
+            bone_detail.append(dict(name=bn, pos=[round(v, 5) for v in bpos],
+                                    parent=bparent, tail_offset=(list(btail) if btail else None),
+                                    ik=bool(flag & F_IK)))
     _t(f"bones={bcount}", r)
     # ---- 表情 ----
     mocount = r.i4()
@@ -680,11 +687,14 @@ def parse(path: Path, detail: bool = False) -> dict:
         "weights": {WEIGHT_NAMES[k]: n for k, n in wtypes.items()},
         "single_bone_pct": round(100.0 * wtypes[0] / vcount, 1) if vcount else None,
         "size_units": [round(s, 3) for s in size_units],
+        "bbox_units": [[round(v, 3) for v in bmin], [round(v, 3) for v in bmax]],
         "height_cm_est": round(size_units[1] * 8.0, 1),
         "bytes": len(data),
         "parsed_bytes": r.p,
     }
     if detail:
+        out["verts_xyz"] = verts
+        out["bones_detail"] = bone_detail
         out["tex_stats"] = _analyze_textures(path, verts, uvs, faces, tex_paths, mat_tris, mat_tex)
     return out
 
