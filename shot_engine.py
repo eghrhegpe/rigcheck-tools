@@ -8,8 +8,8 @@
 取景公式唯一来自 `shotlib.frame_span`，相机对象唯一来自 `render_common.create_ortho_cam`，
 出图唯一经过 `render_common.render_to`（含空图/裁边守门）。
 """
-import riglib
 from __future__ import annotations
+import riglib
 
 import argparse
 import hashlib

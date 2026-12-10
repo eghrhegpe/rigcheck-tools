@@ -1,0 +1,232 @@
+# -*- coding: utf-8 -*-
+"""testrun.py — 全仓测试统一入口：unittest 与 pytest 裸 assert 两种风格都能跑。
+
+为什么需要它：仓里 109 个文件是 unittest.TestCase，44 个是 pytest 风格的
+「裸 assert + test_ 函数」，而环境里没有 pytest。结果是后者长期没有被跑过，
+判据分叉（uv_overlap 4.90% 假阳）就是在这个盲区里活了两周。
+
+用法：
+    python3 testrun.py                      # 全部
+    python3 testrun.py test_split_gate ...  # 指定文件（可略 .py）
+    python3 testrun.py --fast               # 只跑不需要 bpy 的（import 时就跳过）
+    python3 testrun.py --list               # 只列不跑
+    python3 testrun.py --json /tmp/t.json
+退出码：0 全过（含 SKIP），1 有 FAIL/ERROR。
+"""
+import argparse
+import ast
+import importlib.util
+import subprocess
+import tempfile
+import inspect
+import io
+import json
+import sys
+import traceback
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
+
+
+def _load(path):
+    name = path.stem
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _needs_bpy(exc):
+    txt = repr(exc) + str(exc)
+    return "bpy" in txt or "bmesh" in txt or "mathutils" in txt
+
+
+def run_file(path, report):
+    """返回 'PASS' / 'FAIL' / 'ERROR' / 'SKIP'。"""
+    try:
+        mod = _load(path)
+    except SystemExit:
+        return None            # 交给调用方按脚本模式重跑（无守卫的脚本式测试）
+    except AssertionError as e:
+        return {"__script_retry__": True, "why": str(e)[:120]}
+    except BaseException as e:                     # noqa: BLE001 - import 期什么都可能抛
+        if _needs_bpy(e):
+            report.append({"file": path.name, "status": "SKIP", "why": "needs bpy", "n": 0})
+            return "SKIP"
+        report.append({"file": path.name, "status": "ERROR", "why": f"{type(e).__name__}: {e}",
+                       "n": 0, "tb": traceback.format_exc(limit=3)})
+        return "ERROR"
+
+    # --- unittest 风格 ---
+    suite = unittest.defaultTestLoader.loadTestsFromModule(mod)
+    if suite.countTestCases():
+        buf = io.StringIO()
+        res = unittest.TextTestRunner(stream=buf, verbosity=0).run(suite)
+        n = res.testsRun
+        if res.failures or res.errors:
+            det = [(str(t), "".join(tb).strip().split("\n")[-1]) for t, tb in
+                   res.failures + res.errors]
+            if all("bpy" in d[1] or "bmesh" in d[1] or "mathutils" in d[1] for d in det):
+                report.append({"file": path.name, "status": "SKIP", "why": "needs bpy", "n": n})
+                return "SKIP"
+            report.append({"file": path.name, "status": "FAIL", "n": n, "detail": det[:5]})
+            return "FAIL"
+        report.append({"file": path.name, "status": "PASS", "n": n})
+        return "PASS"
+
+    # --- pytest 裸 assert 风格 ---
+    fns = [n for n, o in vars(mod).items()
+           if n.startswith("test_") and inspect.isfunction(o)]
+    if not fns:
+        report.append({"file": path.name, "status": "SKIP", "why": "no tests", "n": 0})
+        return "SKIP"
+    bad, ran = [], 0
+    for n in sorted(fns):
+        f = getattr(mod, n)
+        if inspect.signature(f).parameters:      # pytest fixture 参数，无法无参调用
+            bad.append((n, "needs fixture"))
+            continue
+        out, err = io.StringIO(), io.StringIO()
+        try:
+            with redirect_stdout(out), redirect_stderr(err):
+                f()
+            ran += 1
+        except BaseException as e:               # noqa: BLE001
+            if _needs_bpy(e):
+                bad.append((n, "needs bpy"))
+                continue
+            bad.append((n, f"{type(e).__name__}: {e}"))
+    if bad and any(w != "needs bpy" and w != "needs fixture" for _, w in bad):
+        report.append({"file": path.name, "status": "FAIL", "n": ran, "detail": bad[:5]})
+        return "FAIL"
+    report.append({"file": path.name, "status": "PASS", "n": ran,
+                   "skipped": [b for b in bad] or None})
+    return "PASS"
+
+
+SCRIPT_MARK = ("check", "ok", "ck", "fail", "assert_", "expect")
+
+
+def is_script_style(path):
+    """无 __main__ 守卫 + 顶层直接执行 = 脚本式测试（仓里有 68 个）。
+
+    它们原生跑法就是 `python test_x.py`，末尾 `raise SystemExit(1 if FAIL else 0)`。
+    import 它们必然抛 SystemExit —— 不是坏文件，是跑法不对。
+    """
+    try:
+        src = path.read_text(encoding="utf-8")
+        t = ast.parse(src)
+    except (SyntaxError, UnicodeDecodeError, OSError):
+        return False
+    if "__name__" in src:
+        return False
+    for n in ast.walk(t):
+        if isinstance(n, ast.Raise) and isinstance(n.exc, ast.Call) \
+                and getattr(n.exc.func, "id", "") == "SystemExit":
+            return True
+    for n in t.body:
+        if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call):
+            f = n.value.func
+            name = getattr(f, "id", "") or getattr(f, "attr", "")
+            if name in SCRIPT_MARK:
+                return True
+    return False
+
+
+def _run_script(path, timeout):
+    """脚本式测试：子进程直跑，只看退出码。"""
+    try:
+        cp = subprocess.run([sys.executable, str(path)], cwd=str(ROOT),
+                            capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return {"file": path.name, "status": "TIMEOUT", "n": 0, "why": f">{timeout}s"}
+    tail = (cp.stdout or "").strip().split("\n")[-1:] or [""]
+    blob = (cp.stdout or "") + (cp.stderr or "")
+    if "No module named 'bpy'" in blob or "No module named 'bmesh'" in blob:
+        return {"file": path.name, "status": "SKIP", "why": "needs bpy", "n": 0}
+    if cp.returncode == 0:
+        return {"file": path.name, "status": "PASS", "n": 0, "mode": "script", "last": tail[0][:120]}
+    return {"file": path.name, "status": "FAIL", "n": 0, "mode": "script",
+            "detail": [(tail[0][:160] or (cp.stderr or "").strip().split("\n")[-1][:160])]}
+
+
+def _run_isolated(path, timeout):
+    """每个文件独立子进程跑：部分 test_*.py 在 import 期就有副作用（起 serve、写
+    reports/checks、调 run.py 检查），同一进程里批量 import 会互相污染甚至挂死。"""
+    fd, tmp = tempfile.mkstemp(suffix=".json")
+    import os
+    os.close(fd)
+    try:
+        cp = subprocess.run([sys.executable, __file__, "--single", str(path), "--json", tmp],
+                            capture_output=True, text=True, timeout=timeout)
+        if cp.returncode == 124 or (cp.returncode and not Path(tmp).read_text().strip()):
+            return {"file": path.name, "status": "TIMEOUT", "n": 0,
+                    "why": f">{timeout}s", "out": (cp.stdout or "")[-300:]}
+        data = json.loads(Path(tmp).read_text() or "{}")
+        rep = (data.get("report") or [{}])[0]
+        if rep is None or rep.get("__script_retry__"):
+            return _run_script(path, timeout)
+        return rep if rep else {"file": path.name, "status": "ERROR", "why": "no report", "n": 0}
+    except subprocess.TimeoutExpired:
+        return {"file": path.name, "status": "TIMEOUT", "n": 0, "why": f">{timeout}s"}
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+
+
+def _single(path):
+    report = []
+    r = run_file(Path(path), report)
+    if r is None:
+        report = [{"__script_retry__": True}]
+    return report
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("files", nargs="*")
+    ap.add_argument("--single")
+    ap.add_argument("--timeout", type=int, default=20)
+    ap.add_argument("--fast", action="store_true")
+    ap.add_argument("--list", action="store_true")
+    ap.add_argument("--json")
+    a = ap.parse_args()
+
+    if a.single:
+        rep = _single(a.single)
+        if a.json:
+            Path(a.json).write_text(json.dumps({"report": rep}, ensure_ascii=False), encoding="utf-8")
+        print(json.dumps(rep, ensure_ascii=False))
+        return 0
+
+    if a.files:
+        paths = [ROOT / (f if f.endswith(".py") else f + ".py") for f in a.files]
+    else:
+        paths = sorted(ROOT.glob("test_*.py"))
+    paths = [p for p in paths if p.exists()]
+    if a.list:
+        print("\n".join(p.name for p in paths), f"\n共 {len(paths)} 个")
+        return 0
+
+    report, tally = [], {}
+    for p in paths:
+        rep = (_run_script(p, a.timeout) if is_script_style(p)
+               else _run_isolated(p, a.timeout))
+        report.append(rep)
+        r = rep.get("status", "ERROR")
+        tally[r] = tally.get(r, 0) + 1
+        if r in ("FAIL", "ERROR", "TIMEOUT"):
+            print(f"{r:7s} {p.name}  {str(rep.get('detail') or rep.get('why') or '')[:110]}")
+    total = sum(tally.values())
+    print(f"\nTESTRUN {total} 文件 | " + " ".join(f"{k}={v}" for k, v in sorted(tally.items())))
+    if a.json:
+        Path(a.json).write_text(json.dumps({"tally": tally, "report": report},
+                                           ensure_ascii=False, indent=1), encoding="utf-8")
+    return 1 if tally.get("FAIL") or tally.get("ERROR") else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

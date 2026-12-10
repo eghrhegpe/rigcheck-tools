@@ -16,8 +16,8 @@
    `<outdir>/deliver_shots.json`，manifest 再把它冻结成 `checks.shots`；没有它，
    这张图就是无血缘图，view_signature 无从认领。
 """
-import riglib
 from __future__ import annotations
+import riglib
 
 import hashlib
 import json

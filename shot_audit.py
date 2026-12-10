@@ -20,8 +20,8 @@
 
 退出码：0 合规；1 有硬错（漏条目/指纹不符/缺血缘/比对检出 stale 或 changed_geometry）。
 """
-import riglib
 from __future__ import annotations
+import riglib
 
 import hashlib
 import json

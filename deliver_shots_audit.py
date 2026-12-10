@@ -18,8 +18,8 @@
 
 退出码：0 全 PASS/WARN；1 有 FAIL（缺图/被改/血缘不符）。
 """
-import riglib
 from __future__ import annotations
+import riglib
 
 import argparse
 import hashlib

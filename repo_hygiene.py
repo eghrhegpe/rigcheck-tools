@@ -18,8 +18,8 @@
     python repo_hygiene.py D:\\GameDev                 # 人读
     python repo_hygiene.py D:\\GameDev --json out.json # 机读
 """
-import riglib
 from __future__ import annotations
+import riglib
 
 import argparse
 import json

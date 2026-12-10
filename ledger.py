@@ -18,8 +18,8 @@
     python _rigcheck/ledger.py [--check] [--json] [--list-missing] [根]
     python _rigcheck/run.py ledger [--check]
 """
-import riglib
 from __future__ import annotations
+import riglib
 
 import argparse
 import json

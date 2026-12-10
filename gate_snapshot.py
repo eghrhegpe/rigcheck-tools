@@ -18,8 +18,8 @@ entry/docs/tools 的口径直接读 `reports/checks/guard.json`（最后一次�
 判据边界：快照是**读数**，不进红项。它的用途是归因（谁的域变了），
 不是「变了就红」——并行线正常产出也应当让计数变化。
 """
-import riglib
 from __future__ import annotations
+import riglib
 
 import argparse
 import json

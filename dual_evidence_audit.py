@@ -8,8 +8,8 @@
 
     python3 _rigcheck/dual_evidence_audit.py [资产名...] [--json out.json]
 """
-import riglib
 from __future__ import annotations
+import riglib
 import argparse
 import json
 import sys

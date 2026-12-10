@@ -34,8 +34,8 @@ code 稳定、可 `--json` 落地，供 skill 或脚本推导改名 / 搬迁计�
     python _rigcheck\\layout_audit.py <根> --json out.json
 退出码：0 无硬问题（可能有提醒）；1 有 A/B/C/E 级结构硬问题。
 """
-import riglib
 from __future__ import annotations
+import riglib
 
 import json
 import os
