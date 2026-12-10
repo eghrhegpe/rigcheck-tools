@@ -101,21 +101,51 @@ def tidy(V, VT, F):
 
 
 # ---------------------------------------------------------------- 引擎
-def write_seam_weights(src, protect, seam_weight=8, workdir=None):
-    """按「y 带 [± 可只前侧]」写 OptCuts 的 `_weights` sidecar，返回 (临时网格路径, -s 值)。
+def protect_mask(P, spec):
+    """把 `--protect` 说明解析成逐顶点布尔带（纯函数，尺子可单测）。
 
-    protect 形如 "748:870" 或 "748:870:front"（front = 只保护 z 大于本带中位的半边）。
+    两种写法（坐标单位与 P 一致，毫米）：
+      ① 高度带 ``"y0:y1"`` / ``"y0:y1:front"``——front = 只取本带内 z 大于带中位的半边；
+      ② 三向盒 ``"x0:x1,y0:y1,z0:z1"``——任一维可写 ``*`` 表示不限，也可写成
+         ``"x=-95:-50,y=1025:1140,z=10:95"``（带轴名）；逗号分隔顺序按 x,y,z。
+    """
+    spec = str(spec)
+    if "," in spec:
+        rng = {}
+        clauses = spec.split(",")
+        bare = all("=" not in c for c in clauses)
+        for i, clause in enumerate(clauses):
+            if bare:                      # 不带轴名 → 按 x,y,z 顺序
+                axis, vals = ("x", "y", "z")[i], clause
+            else:                          # "y=1025:1140" 写法
+                axis, _, vals = clause.partition("=")
+            lo, _, hi = vals.partition(":")
+            lo, hi = lo.strip(), hi.strip()
+            rng[axis.strip()] = (float("-inf") if lo in ("*", "") else float(lo),
+                                 float("inf") if hi in ("*", "") else float(hi))
+        band = np.ones(len(P), bool)
+        for axis, (lo, hi) in rng.items():
+            idx = {"x": 0, "y": 1, "z": 2}[axis]
+            band &= (P[:, idx] >= lo) & (P[:, idx] <= hi)
+        return band
+    parts = spec.split(":")
+    y0, y1 = float(parts[0]), float(parts[1])
+    band = (P[:, 1] >= y0) & (P[:, 1] <= y1)
+    if len(parts) > 2 and parts[2].lower() == "front" and band.any():
+        band &= P[:, 2] > float(np.median(P[band, 2]))
+    return band
+
+
+def write_seam_weights(src, protect, seam_weight=8, workdir=None):
+    """按 `--protect` 说明写 OptCuts 的 `_weights` sidecar，返回 (临时网格路径, -s 值)。
+
+    protect 形如 "748:870"、"748:870:front" 或三向盒 "x0:x1,y0:y1,z0:z1"（见 protect_mask）。
     引擎侧：field = 1 + w×(s−1)，再做一环邻域平滑；s 由 CLI `-s` 传入。
     """
     V, F, UV, UVp = uv_seam_metrics.load_obj(src)
     s = 1000.0 if abs(V).max() < 10 else 1.0
     P = V * s
-    parts = str(protect).split(":")
-    y0, y1 = float(parts[0]), float(parts[1])
-    front_only = len(parts) > 2 and parts[2].lower() == "front"
-    band = (P[:, 1] >= y0) & (P[:, 1] <= y1)
-    if front_only:
-        band &= P[:, 2] > float(np.median(P[band, 2])) if band.any() else band
+    band = protect_mask(P, protect)
     w = np.zeros(len(P))
     w[band] = 1.0
     tmpdir = workdir or tempfile.mkdtemp(prefix="optprot_")
@@ -275,7 +305,7 @@ def main(argv=None):
     ap.add_argument("--engine", default="optcuts", choices=["optcuts", "xatlas", "smart", "none"])
     ap.add_argument("--u", dest="upper_bound", type=float, default=2.5, help="OptCuts 畸变上界，默认 2.5")
     ap.add_argument("--protect", default=None,
-                    help="缝规避带（只对 optcuts）：\"y0:y1\" 或 \"y0:y1:front\"（mm，front=只前侧 z>本带中位）")
+                    help="缝规避带（只对 optcuts）：\"y0:y1[:front]\" 或三向盒 \"x0:x1,y0:y1,z0:z1\"（mm）")
     ap.add_argument("--seam-weight", dest="seam_weight", type=int, default=8,
                     help="--protect 的权重上限（引擎 -s），默认 8")
     ap.add_argument("--no-pack", action="store_true")

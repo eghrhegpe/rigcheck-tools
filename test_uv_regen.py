@@ -68,11 +68,30 @@ def t_regen_none_engine_measures():
     assert rep["steps"][0]["step"] == "tidy"
 
 
+def t_protect_mask_band_and_box():
+    # 三点：左下前、右上后、带外
+    P = np.array([[0.0, 1000.0, 10.0],
+                  [10.0, 1050.0, -10.0],
+                  [0.0, 1200.0, 10.0]])
+    band = R.protect_mask(P, "1000:1100")
+    assert band.tolist() == [True, True, False], "高度带应只圈中点，实读 %s" % band.tolist()
+    # front：本带内 z 大于中位（中位 = 0.0）→ 只剩 z=10 那个
+    front = R.protect_mask(P, "1000:1100:front")
+    assert front.tolist() == [True, False, False], "front 应只留前侧，实读 %s" % front.tolist()
+    # 三向盒（不带轴名，按 x,y,z）：x 不限、y 1000..1100、z 0..20
+    box = R.protect_mask(P, "*:*,1000:1100,0:20")
+    assert box.tolist() == [True, False, False], "盒式应剔掉 z=-10，实读 %s" % box.tolist()
+    # 三向盒（带轴名 + 顺序打乱）
+    named = R.protect_mask(P, "z=0:20,y=1000:1100")
+    assert named.tolist() == [True, False, False], "带轴名应等价，实读 %s" % named.tolist()
+
+
 def main():
-    for fn in (t_tidy_drops_loose_vertex, t_tidy_keeps_uv_per_corner, t_regen_none_engine_measures):
+    for fn in (t_tidy_drops_loose_vertex, t_tidy_keeps_uv_per_corner,
+               t_regen_none_engine_measures, t_protect_mask_band_and_box):
         fn()
         print("PASS %s" % fn.__name__)
-    print("3/3 PASS")
+    print("4/4 PASS")
 
 
 if __name__ == "__main__":
