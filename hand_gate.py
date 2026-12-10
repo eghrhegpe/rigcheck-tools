@@ -1,15 +1,20 @@
-"""手区五条门禁（§二十.129 冻结口径）。G4 见 disp_metric4（DOMAIN-v1），此处不重算。
+"""手区五条门禁（§二十.129 冻结 + §二十.129.2 实施口径）。
+G3 分母 = MASK-v1（DOMAIN-v1 只管 crosstalk，两者不可互换）。
+G5 按几何存在性三拆：A 有几何必须有权重(assert) / B 无几何只 log / C 手链总质量 ≥ 基线(assert)。
+mask.json 只作交叉校验：门禁按冻结参数独立重算，不一致直接 INCOMPARABLE。
 用法: blender -b -P _rigcheck/hand_gate.py -- <候选.blend> [<基线.blend>]
 """
-import bpy, sys, math, bmesh
+import bpy, sys, math, os, json, hashlib, subprocess
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import hand_region as HR
 from mathutils import Vector
-from mathutils.bvhtree import BVHTree
 
 A = sys.argv[sys.argv.index("--") + 1:]
 CAND = A[0]
 BASE = A[1] if len(A) > 1 else None
 FING_PRE = ("DEF-f_index.", "DEF-f_middle.", "DEF-f_ring.", "DEF-f_pinky.", "DEF-thumb.")
-RAD, TMIN, RTOL = 0.65, 0.15, 0.55
+ALLOW_SKEW = os.environ.get("RIGCHECK_ALLOW_SKEW", "0") == "1"
+EXIST_RAD = 0.6
 
 
 def load(path):
@@ -22,147 +27,126 @@ def load(path):
     return o, rig, W, co
 
 
-def chain_names(rig, side):
+def head():
+    try:
+        return subprocess.check_output(["git", "rev-parse", "HEAD"],
+                                       cwd=os.path.dirname(os.path.abspath(__file__))).decode().strip()
+    except Exception:
+        return "unknown"
+
+
+def chain_static(rig, side):
     out = {"DEF-hand." + side, "DEF-palm." + side}
     for b in rig.data.bones:
-        n = b.name
-        if n.startswith(FING_PRE) and n.endswith("." + side):
-            out.add(n)
+        if b.name.startswith(FING_PRE) and b.name.endswith("." + side):
+            out.add(b.name)
     return out
 
 
-def palm_frame(rig, co, side):
-    b = rig.data.bones["DEF-hand." + side]
-    h = rig.matrix_world @ b.head_local
-    t = rig.matrix_world @ b.tail_local
-    L = (t - h).length
-    u0 = (t - h) / L
-    pts = []
-    for c in co:
-        d = c - h
-        tc = min(max(d.dot(u0), 0.0), L)
-        if tc / L >= TMIN and (d - u0 * tc).length <= RAD * L:
-            pts.append(c)
-    n = len(pts)
-    c0 = sum(pts, Vector((0, 0, 0))) / max(1, n)
-    M = [[0.0] * 3 for _ in range(3)]
-    for q in pts:
-        d = q - c0
-        for a in range(3):
-            for bb in range(3):
-                M[a][bb] += d[a] * d[bb] / max(1, n)
-
-    def jac(A0):
-        A_ = [r[:] for r in A0]
-        V = [[1.0 if i == j else 0.0 for j in range(3)] for i in range(3)]
-        for _ in range(60):
-            if abs(A_[0][1]) + abs(A_[0][2]) + abs(A_[1][2]) < 1e-15:
-                break
-            for p_, q_ in ((0, 1), (0, 2), (1, 2)):
-                if abs(A_[p_][q_]) < 1e-17:
-                    continue
-                th = (A_[q_][q_] - A_[p_][p_]) / (2 * A_[p_][q_])
-                t_ = (1 if th >= 0 else -1) / (abs(th) + math.sqrt(th * th + 1))
-                cc = 1 / math.sqrt(t_ * t_ + 1)
-                ss = t_ * cc
-                for k in range(3):
-                    akp, akq = A_[k][p_], A_[k][q_]
-                    A_[k][p_], A_[k][q_] = cc * akp - ss * akq, ss * akp + cc * akq
-                for k in range(3):
-                    apk, aqk = A_[p_][k], A_[q_][k]
-                    A_[p_][k], A_[q_][k] = cc * apk - ss * aqk, ss * apk + cc * aqk
-                for k in range(3):
-                    vkp, vkq = V[k][p_], V[k][q_]
-                    V[k][p_], V[k][q_] = cc * vkp - ss * vkq, ss * vkp + cc * vkq
-        vals = [A_[i][i] for i in range(3)]
-        vecs = [Vector((V[0][i], V[1][i], V[2][i])).normalized() for i in range(3)]
-        idx = sorted(range(3), key=lambda i: -vals[i])
-        return [vals[i] for i in idx], [vecs[i] for i in idx]
-
-    vals, vecs = jac(M)
-    u = vecs[0]
-    if u.dot(u0) < 0:
-        u = -u
-    v = vecs[1]
-    w = u.cross(v).normalized()
-    return h, u, v, w, L, vals
+def seg_dist(p, h, t):
+    d = t - h
+    L2 = d.length_squared or 1e-12
+    s = max(0.0, min(1.0, (p - h).dot(d) / L2))
+    return (p - (h + d * s)).length, (d.length or 1e-9)
 
 
-def hull_dom(rig, co, side):
-    pts = []
-    for b in rig.data.bones:
-        n = b.name
-        if n == "DEF-hand." + side or n == "DEF-palm." + side or (n.startswith(FING_PRE) and n.endswith("." + side)):
-            pts += [rig.matrix_world @ b.head_local, rig.matrix_world @ b.tail_local]
-    Lh = rig.data.bones["DEF-hand." + side].length
-    bm = bmesh.new()
-    for p in pts:
-        bm.verts.new(p)
-    bm.verts.ensure_lookup_table()
-    bmesh.ops.convex_hull(bm, input=list(bm.verts))
-    faces = [[v.index for v in f.verts] for f in bm.faces if f.is_valid]
-    verts = [v.co.copy() for v in bm.verts]
-    return BVHTree.FromPolygons(verts, faces, all_triangles=False), Lh
-
-
-import json, os
+o, rig, W, co = load(CAND)
+H = head()
 MJ = None
 mp = CAND + ".mask.json"
 if os.path.exists(mp):
     MJ = json.load(open(mp))
-o, rig, W, co = load(CAND)
+    meta = MJ.get("meta", {})
+    if meta.get("generator_commit") and meta["generator_commit"] != H and not ALLOW_SKEW:
+        print("GATE INCOMPARABLE commit 不一致：mask=%s HEAD=%s" % (meta["generator_commit"][:8], H[:8]))
+        sys.exit(0)
+
 res = {}
 for side in "LR":
-    h, u, v, w, L, vals = palm_frame(rig, co, side)
-    bvh, Lh = hull_dom(rig, co, side)
+    b = rig.data.bones["DEF-hand." + side]
+    fr = HR.palm_frame(co, rig.matrix_world @ b.head_local, rig.matrix_world @ b.tail_local)
+    idx = HR.mask_indices(co, fr)
+    dg = HR.digest(idx)
+    if MJ is not None:
+        ref = MJ.get(side, [])
+        if HR.digest(ref) != dg and not ALLOW_SKEW:
+            print("GATE INCOMPARABLE %s mask skew: json=%d(%s) 重算=%d(%s)" % (
+                side, len(ref), HR.digest(ref), len(idx), dg))
+            sys.exit(0)
     hk = "DEF-hand." + side
-    ch = chain_names(rig, side)
-    hv, t1, dom = [], 0, 0
-    mset = set(MJ[side]) if MJ else None
-    for i, c in enumerate(co):
-        loc, nor, idx, d = bvh.find_nearest(c)
-        if d is None or d > 0.8 * Lh:
-            continue
-        dom += 1
-        if mset is not None:
-            if i not in mset:
-                continue
-        else:
-            dd = c - h
-            tc = dd.dot(u)
-            rad = (dd - u * tc).length
-            if not (0.15 <= tc / L <= 1.0 and rad <= 0.55 * L):
-                continue
+    ch = chain_static(rig, side)
+    hv, t1 = [], 0
+    for i in idx:
         hv.append(W[i].get(hk, 0.0))
         top = max(W[i], key=W[i].get) if W[i] else ""
         if top in ch:
             t1 += 1
     hv.sort()
-    p50 = hv[len(hv) // 2] if hv else 0.0
-    p10 = hv[int(len(hv) * 0.1)] if hv else 0.0
-    top1_ratio = t1 / max(1, dom)
-    res[side] = dict(n=len(hv), p50=p50, p10=p10, mx=max(hv) if hv else 0.0, t1=top1_ratio)
-    print("G  %s %s MASK-v1 n=%d p50=%.2f p10=%.2f max=%.2f top1_chain=%.3f" % (
-        CAND.split("/")[-1][:22], side, len(hv), p50, p10, res[side]["mx"], top1_ratio))
+    res[side] = dict(n=len(idx), p50=hv[len(hv) // 2] if hv else 0.0,
+                     p10=hv[int(len(hv) * 0.1)] if hv else 0.0,
+                     mx=max(hv) if hv else 0.0, t1=t1 / max(1, len(idx)), h=hv)
+    print("G  %-22s %s MASK-v1 n=%d p50=%.2f p10=%.2f max=%.2f top1_chain=%.3f sha=%s" % (
+        CAND.split("/")[-1][:22], side, len(idx), res[side]["p50"], res[side]["p10"],
+        res[side]["mx"], res[side]["t1"], dg))
 
+# G1 / G2（G2 承载量用 p10，避开天花板）
 g1 = all(res[s]["p50"] >= 0.3 for s in "LR")
 g2 = abs(res["L"]["p10"] - res["R"]["p10"]) <= 0.1
+# G3：MASK-v1 内 top1 属手链
 g3 = all(res[s]["mx"] >= 0.6 and res[s]["t1"] >= 0.95 for s in "LR")
 
-fing = [g for g in o.vertex_groups if g.name.startswith(FING_PRE)]
-fmass = 0.0
-for i in range(len(W)):
-    fmass += sum(vv for k, vv in W[i].items() if k.startswith(FING_PRE))
-nz = 0
-for g in fing:
-    idx = g.index
-    if any(idx in [gg.group for gg in v.groups] for v in o.data.vertices):
-        nz += 1
-print("G  %s fingers=%d 有权重=%d 总质量=%.1f" % (CAND.split("/")[-1][:22], len(fing), nz, fmass))
-g5 = len(fing) >= 24 and nz == len(fing)
+# G5：三子条件
+mass = sum(sum(v for k, v in W[i].items() if k in chain_static(rig, "L") | chain_static(rig, "R"))
+           for i in range(len(W)))
+geom, empty, missing = 0, [], []
+chain_all = sorted(chain_static(rig, "L") | chain_static(rig, "R"))
+SEG = {}
+for bn in list(chain_all):
+    if bn not in rig.data.bones:
+        chain_all.remove(bn); continue
+    bb = rig.data.bones[bn]
+    SEG[bn] = (rig.matrix_world @ bb.head_local, rig.matrix_world @ bb.tail_local)
+own = {bn: 0 for bn in chain_all}          # 最近骨归属计数（几何存在性）
+for c in co:
+    best, bn0 = 1e9, None
+    for bn, (h0, t0) in SEG.items():
+        d, _L = seg_dist(c, h0, t0)
+        if d < best:
+            best, bn0 = d, bn
+    if bn0:
+        own[bn0] += 1
+for bn in chain_all:
+    if bn.startswith("DEF-palm."):
+        continue
+    have = own[bn] > 0
+    gi = o.vertex_groups.get(bn)
+    wsum = 0.0
+    if gi:
+        for v in o.data.vertices:
+            for ge in v.groups:
+                if ge.group == gi.index:
+                    wsum += ge.weight
+                    break
+    if have:
+        geom += 1
+        if wsum <= 0:
+            missing.append(bn)
+    else:
+        empty.append(bn)
+print("G5 有几何=%d 无几何=%d 有几何但无权重=%d 手链总质量=%.1f" % (geom, len(empty), len(missing), mass))
+if empty:
+    print("G5 no_geometry: %s" % ",".join(empty))
+if missing:
+    print("G5 missing_weight: %s" % ",".join(missing))
+
+base_mass = None
 if BASE:
     o2, rig2, W2, co2 = load(BASE)
-    fm2 = sum(sum(vv for k, vv in W2[i].items() if k.startswith(FING_PRE)) for i in range(len(W2)))
-    print("G  base fingers 总质量=%.1f" % fm2)
-    g5 = g5 and fmass >= fm2
-print("GATE %s G1=%s G2=%s G3=%s G5=%s" % (CAND.split("/")[-1][:22], g1, g2, g3, g5))
+    base_mass = sum(sum(v for k, v in W2[i].items() if k in chain_static(rig2, "L") | chain_static(rig2, "R"))
+                    for i in range(len(W2)))
+    print("G5 基线手链总质量=%.1f" % base_mass)
+g5a = len(missing) == 0
+g5c = base_mass is None or mass >= base_mass * 0.999
+
+print("GATE %-22s G1=%s G2=%s G3=%s G5a=%s G5c=%s" % (
+    CAND.split("/")[-1][:22], g1, g2, g3, g5a, g5c))

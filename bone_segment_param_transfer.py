@@ -6,6 +6,9 @@
 """
 import bpy, sys, os, math
 from mathutils import Vector, kdtree
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import hand_region
 
 A = sys.argv[sys.argv.index("--") + 1:]
 IN, OUT = A[0], A[1]
@@ -167,10 +170,11 @@ if AXIS in ("palm", "whit"):
             tc = min(max(d.dot(u0), 0.0), L0)
             if tc / L0 >= 0.15 and (d - u0 * tc).length <= RAD * L0:
                 pts.append(c)
-        pf = palm_frame(pts, u0, None)
+        pf = hand_region.palm_frame(co, h0, h0 + u0 * L0)
         if not pf:
             continue
-        o1, u1, v1, w1, Lu, (sv, sw, vals) = pf
+        o1, u1, v1, w1, Lu = pf["origin"], pf["u"], pf["v"], pf["w"], pf["Lpalm"]
+        sv, sw, vals = (0, 0, pf["lam"])
         if AXIS == "whit":
             v1 = v1 * (Lu / math.sqrt(max(vals[1], 1e-12)))
             w1 = w1 * (Lu / math.sqrt(max(vals[2], 1e-12)))
@@ -332,27 +336,32 @@ for k, lst in buckets.items():
     KDS[k] = (kd, lst)
 print("PT 源顶点=%d 桶=%s" % (len(sc), {k: len(v[1]) for k, v in KDS.items()}))
 
-# 目标 mask：最近链骨 == hand
+# 目标 mask：MASK-v1（单一事实源 hand_region），不再另行叠加骨轴门
 mask = []
 BLEED = {}
-for i, c in enumerate(co):
-    best = None
-    for key, fr in TFR.items():
-        f = feat(c, fr)
-        if best is None or f[4] < best[0][4]:
-            best = (f, key)
-    # 双门：最近链骨是 hand + 交付件本身在手臂链上已有权重（挡住裙/躯干被手骨"吸走"）
-    chain_mass = sum(v for k, v in cur[i].items() if k.startswith(("DEF-hand", "DEF-forearm", "DEF-upper_arm", "DEF-palm")))
-    if best and best[1][0] == "hand" and best[0][0] >= TMIN and chain_mass >= 0.08:
-        rad = math.hypot(best[0][1], best[0][2])          # 参数化径向（PCA 帧）
-        _bh, _bu, _bv, _bw, _bL = BFR[("hand", best[1][1])]
-        _bd = c - _bh
-        _btc = min(max(_bd.dot(_bu), 0.0), _bL)
-        rad_b = (_bd - _bu * _btc).length / _bL            # 局部性径向（骨轴帧）
-        if rad_b <= RTOL and rad <= RTOL:                  # 双门：两套参照系都不超容差
-            mask.append((i, best[1][1], best[0][:3], rad))
-        else:
-            BLEED[best[1]] = BLEED.get(best[1], 0) + 1
+if AXIS in ("palm", "whit"):
+    for s_ in "LR":
+        fr = TFR[("hand", s_)]
+        idx = hand_region.mask_indices(co, dict(origin=fr[0], u=fr[1], v=fr[2], w=fr[3], Lpalm=fr[4]))
+        for i in idx:
+            d = co[i] - fr[0]
+            tc = d.dot(fr[1])
+            rad = (d - fr[1] * tc).length / fr[4]
+            mask.append((i, s_, (tc / fr[4], 0.0, 0.0), rad))
+else:
+    for i, c in enumerate(co):
+        best = None
+        for key, fr in TFR.items():
+            f = feat(c, fr)
+            if best is None or f[4] < best[0][4]:
+                best = (f, key)
+        chain_mass = sum(v for k, v in cur[i].items() if k.startswith(("DEF-hand", "DEF-forearm", "DEF-upper_arm", "DEF-palm")))
+        if best and best[1][0] == "hand" and best[0][0] >= TMIN and chain_mass >= 0.08:
+            rad = math.hypot(best[0][1], best[0][2])
+            if rad <= RTOL:
+                mask.append((i, best[1][1], best[0][:3], rad))
+            else:
+                BLEED[best[1]] = BLEED.get(best[1], 0) + 1
 print("PT mask=%s 手区顶点=%d" % (MASK, len(mask)))
 
 G = {}
@@ -447,11 +456,19 @@ for _s, _d in DIAG.items():
 for nm in ("DEF-hand.L", "DEF-hand.R", "DEF-forearm.L"):
     a = sorted(cur[i].get(nm, 0) for i in range(n) if cur[i].get(nm, 0) > 0)
     print("PT %-13s n=%5d max=%.2f p50=%.2f >0.5=%4d" % (nm, len(a), a[-1] if a else 0, a[len(a) // 2] if a else 0, sum(1 for x in a if x > 0.5)))
-import json
+import json, subprocess
 _mj = {s_: sorted(i for i, sd, *_r in mask if sd == s_) for s_ in "LR"}
-_mj["frame"] = {s_: [list(map(float, BFR[("hand", s_)][0])),
-                     list(map(float, TFR[("hand", s_)][0])),
-                     float(TFR[("hand", s_)][4])] for s_ in "LR"}
+try:
+    _commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=HERE).decode().strip()
+except Exception:
+    _commit = "unknown"
+_mj["meta"] = dict(
+    mask_version=hand_region.VERSION, generator_commit=_commit, axis=AXIS, atten=ATTEN,
+    tmin=hand_region.TMIN, rtol=hand_region.RTOL, rad_est=hand_region.RAD_EST,
+    n={s_: len(_mj[s_]) for s_ in "LR"},
+    sha256={s_: hand_region.digest(_mj[s_]) for s_ in "LR"},
+    frame={s_: dict(origin=list(map(float, TFR[("hand", s_)][0])),
+                    Lpalm=float(TFR[("hand", s_)][4])) for s_ in "LR"})
 with open(OUT + ".mask.json", "w") as f:
     json.dump(_mj, f)
 bpy.ops.wm.save_as_mainfile(filepath=OUT); print("OUT", OUT)
