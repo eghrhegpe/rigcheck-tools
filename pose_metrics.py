@@ -129,6 +129,8 @@ def main():
                 "edge": [a, b], "stretch_mm": round(float(d_edge[k]), 2),
                 "rest_mm": [round(x * 1000, 1) for x in (ra.x, ra.y, ra.z)],
                 "rest_gap_mm": round((ra - rb).length * 1000, 2),
+                # 应变比才是跨件可比的量：绝对 mm 会被「这条边本来多长」放大/缩小
+                "strain_x": round(float(d_edge[k]) / max(0.05, (ra - rb).length * 1000), 2),
                 "z_frac": round(ra.z / H, 3),
                 "bone": [_dom_bone(ob, a), _dom_bone(ob, b)],
                 "weights": [_topw(ob, a), _topw(ob, b)]})
@@ -157,8 +159,8 @@ def main():
                   row["stretch"]["over_pct"], over, worst_bone))
         we = edges_top[0]
         fmt = lambda ws: "+".join("%s %.2f" % (n, w) for n, w in ws) or "-"
-        print("POSEMETRIC %-12s 最差边 #%d-#%d %.1fmm 间距%.1fmm z=%.2fH | %s ⟷ %s" % (
-            bn, we["edge"][0], we["edge"][1], we["stretch_mm"], we["rest_gap_mm"], we["z_frac"],
+        print("POSEMETRIC %-12s 最差边 #%d-#%d %.1fmm 间距%.1fmm 应变%.1f× z=%.2fH | %s ⟷ %s" % (
+            bn, we["edge"][0], we["edge"][1], we["stretch_mm"], we["rest_gap_mm"], we["strain_x"], we["z_frac"],
             fmt(we["weights"][0]), fmt(we["weights"][1])))
         ev.to_mesh_clear()
     bpy.ops.object.mode_set(mode="OBJECT")

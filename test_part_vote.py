@@ -54,5 +54,23 @@ ck("0.59 不过线", vote(100, e, c_no)[1] == {}, "")
 # --- 空输入不炸
 ck("空网格", vote(0, [], [])[1] == {}, "")
 
-print("\n%d/%d PASS" % (len(cases) + 8 - len(FAIL), len(cases) + 8))
+# --- 带投票（by="band"）：同链连通区各自锁，跨链边不连通
+e = [(i, i + 1) for i in range(109)]
+b1 = vote(110, e, ["arm.L"] * 60 + ["leg.L"] * 50, by="band")[1]
+ck("band: 60/50 两条带都过 min_pts", len(b1) == 2, str(b1))
+b2 = vote(100, e[:99], ["arm.L"] * 30 + ["leg.L"] * 70, by="band")[1]
+ck("band: 30 点带不过 min_pts", len(b2) == 1 and list(b2.values())[0] == "leg.L", str(b2))
+b3 = vote(100, e[:99], ["arm.L"] * 60 + ["leg.L"] * 40, by="shell")[1]
+ck("shell: 0.60 恰好过线", b3 != {}, str(b3))
+b4 = vote(100, e[:99], ["arm.L"] * 59 + ["leg.L"] * 41, by="shell")[1]
+ck("shell: 0.59 无优势不过线", b4 == {}, str(b4))
+
+# --- dominance：过半且领先 1.5× 也算明确（实测刀服袖+上身壳 0.54/0.30/0.15）
+d1 = vote(100, e[:99], ["arm.L"] * 54 + ["torso"] * 30 + ["leg.L"] * 16)[1]
+ck("dominance: 0.54/0.30 过", d1 != {}, str(d1))
+d2 = vote(100, e[:99], ["arm.L"] * 45 + ["torso"] * 35 + ["leg.L"] * 20)[1]
+ck("dominance: 0.45/0.35 不过", d2 == {}, str(d2))
+
+TOT = len(cases) + 6 + 5 + 4
+print("\n%d/%d PASS" % (TOT - len(FAIL), TOT))
 sys.exit(1 if FAIL else 0)

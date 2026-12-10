@@ -543,6 +543,10 @@ def weight_nearest(ob, arm, H, max_infl=4, hard=False):
 
 
 
+ZONE_SMOOTH = 2     # 接缝带 Laplacian 轮数（--smooth 可改；0 = 关）
+ZONE_VOTE = "shell"  # shell = 整壳投票（v3）；band = 同链连通带投票（v4，实测更差）
+
+
 def weight_zone(ob, arm, H, roles, power=4.0, topk=2, chain_k=2.5,
                 side_band=0.06, seam_band=0.04):
     """分区权重 v2：**软掩码**而不是硬切换。
@@ -587,14 +591,14 @@ def weight_zone(ob, arm, H, roles, power=4.0, topk=2, chain_k=2.5,
         vchain.append(bchain[min(bones, key=lambda x: seg_dist(p_, x[1], x[2]))[0]])
     lab_of, shell_chain, vstat = _pv_vote(
         len(ob.data.vertices), [(e.vertices[0], e.vertices[1]) for e in ob.data.edges],
-        vchain, min_pts=50, min_frac=0.60)
+        vchain, min_pts=50, min_frac=0.60, by=ZONE_VOTE)
     allowed_by_chain = {}
     for ch in ("arm.L", "arm.R", "leg.L", "leg.R"):
         ok = {nm for nm, c in bchain.items() if c == ch}
         ok |= {nm for nm, c in bchain.items() if c == "torso" and ("spine" in nm or "chest" in nm or "hips" in nm)}
         allowed_by_chain[ch] = ok
-    print("STUB zone shells=%d vetoed=%d %s verts_locked=%d" % (
-        vstat["shells"], vstat["vetoed"],
+    print("STUB zone vote=%s shells=%d vetoed=%d %s verts_locked=%d" % (
+        ZONE_VOTE, vstat["shells"], vstat["vetoed"],
         " ".join("%s=%d" % (k, v) for k, v in sorted(vstat["by_chain"].items())),
         vstat["verts_locked"]))
 
@@ -654,7 +658,7 @@ def weight_zone(ob, arm, H, roles, power=4.0, topk=2, chain_k=2.5,
     doms = {i: dom(i) for i in W}
     band = {i for i in W if any(doms.get(j) != doms[i] for j in nbr.get(i, []))}
     band |= {j for i in band for j in nbr.get(i, []) if j in W}
-    smooth = 2
+    smooth = ZONE_SMOOTH
     for _ in range(max(0, smooth)):
         newW = {}
         for i in band:
@@ -795,6 +799,10 @@ def main():
             opt["preset"] = argv[i + 1]; i += 2; continue
         if a == "--chain-n":
             opt["chain_n"] = argv[i + 1]; i += 2; continue
+        if a == "--smooth":
+            globals()["ZONE_SMOOTH"] = int(argv[i + 1]); i += 2; continue
+        if a == "--vote":
+            globals()["ZONE_VOTE"] = argv[i + 1]; i += 2; continue
         if a == "--weight":
             opt["weight"] = argv[i + 1]; i += 2; continue
         if a == "--out":
