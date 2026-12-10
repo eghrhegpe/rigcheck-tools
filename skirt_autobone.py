@@ -23,7 +23,7 @@ zlo,zhi,rad=float(argv[6]),float(argv[7]),float(argv[8])
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=glb)
 arm=[o for o in bpy.data.objects if o.type=="ARMATURE"][0]
-body=[o for o in bpy.data.objects if o.type=="MESH" and o.name.startswith("Matsuri")][0]
+body=max([o for o in bpy.data.objects if o.type=="MESH" and len(o.data.vertices)>500], key=lambda o: len(o.data.vertices))
 cx=sum((body.matrix_world@v.co).x for v in body.data.vertices)/len(body.data.vertices)
 cy=sum((body.matrix_world@v.co).y for v in body.data.vertices)/len(body.data.vertices)
 bpy.ops.object.select_all(action="DESELECT")

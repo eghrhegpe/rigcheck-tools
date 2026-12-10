@@ -18,7 +18,7 @@ ALLOW = ("AutoSkirt_", "DEF-spine", "DEF-pelvis", "DEF-thigh")
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=src)
-body = [o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith("Matsuri")][0]
+body = max([o for o in bpy.data.objects if o.type == "MESH" and len(o.data.vertices) > 500], key=lambda o: len(o.data.vertices))
 me = body.data
 cx = sum((body.matrix_world @ v.co).x for v in me.vertices) / len(me.vertices)
 cy = sum((body.matrix_world @ v.co).y for v in me.vertices) / len(me.vertices)

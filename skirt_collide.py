@@ -16,7 +16,7 @@ glb=argv[0]; ang=float(argv[1])
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=glb)
 arm=[o for o in bpy.data.objects if o.type=="ARMATURE"][0]
-body=[o for o in bpy.data.objects if o.type=="MESH" and o.name.startswith("Matsuri")][0]
+body=max([o for o in bpy.data.objects if o.type=="MESH" and len(o.data.vertices)>500],key=lambda o:len(o.data.vertices))
 gi={g.name:g.index for g in body.vertex_groups}
 sk=[i for n,i in gi.items() if n.startswith("AutoSkirt")]
 th=[i for n,i in gi.items() if n.startswith("DEF-thigh") or n.startswith("DEF-shin")]
@@ -26,7 +26,7 @@ for v in body.data.vertices:
     t=sum(g.weight for g in v.groups if g.group in th)
     ws.append(s); wt.append(t); z.append((body.matrix_world@v.co).z)
 cov=[i for i in range(len(ws)) if ws[i]>0.05]
-print("COVER n=%d zmin=%.3f zmax=%.3f"%(len(cov),min(z[i] for i in cov),max(z[i] for i in cov)))
+print("COVER n=%d zmin=%.3f zmax=%.3f"%(len(cov),(min(z[i] for i in cov) if cov else -1.0),(max(z[i] for i in cov) if cov else -1.0)))
 below=[i for i in cov if z[i]<0.45]; mix=[i for i in cov if wt[i]>0.05]
 print("BELOW045 n=%d  MIX_THIGH n=%d  (share %.1f%%)"%(len(below),len(mix),100.0*len(mix)/max(1,len(cov))))
 zs=sorted(z)
@@ -56,7 +56,28 @@ def faces(cond):
         ok=all(cond[p.vertices[0]],) and True
         out.append(p)
     return out
-fs=[p for p in m.polygons if all(ws[i]>0.15 for i in p.vertices)]
+mode_island = len(argv)>3 and argv[3]=="island"
+if mode_island:
+    cx=sum((body.matrix_world@v.co).x for v in body.data.vertices)/len(body.data.vertices)
+    cy=sum((body.matrix_world@v.co).y for v in body.data.vertices)/len(body.data.vertices)
+    import bmesh as _bm
+    bb=_bm.new(); bb.from_mesh(body.data); bb.verts.ensure_lookup_table()
+    seen=set(); keepI=set()
+    zc=float(argv[4]) if len(argv)>4 else 0.60
+    for v in bb.verts:
+        if v.index in seen: continue
+        seen.add(v.index); st=[v]; ids=[v.index]
+        while st:
+            c=st.pop()
+            for e in c.link_edges:
+                o2=e.other_vert(c)
+                if o2.index not in seen: seen.add(o2.index); st.append(o2); ids.append(o2.index)
+        zs_=[z[i] for i in ids]; rs_=[math.hypot((body.matrix_world@body.data.vertices[i].co).x-cx,(body.matrix_world@body.data.vertices[i].co).y-cy) for i in ids]
+        if len(ids)>=60 and min(zs_)>=0.30 and max(zs_)<=zc and (max(zs_)-min(zs_))>=0.08 and max(rs_)>=0.115:
+            keepI.update(ids)
+    fs=[p for p in m.polygons if all(i in keepI for i in p.vertices)]
+else:
+    fs=[p for p in m.polygons if all(ws[i]>0.15 for i in p.vertices)]
 ft=[p for p in m.polygons if all(wt[i]>0.35 for i in p.vertices)]
 def tree(polys):
     verts=[];idx=[]
