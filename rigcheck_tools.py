@@ -397,6 +397,14 @@ TOOLS = {
         "file": "uv_peek.py", "runner": "python", "digest": ("UV", "岛"),
         "doc": "docs/727", "what": "UV 岛统计：岛数/面积占比/密度（技能包在直调）",
     },
+    "uv_regen": {
+        "file": "uv_regen.py", "runner": "python", "digest": ("UV", "重出"),
+        "purpose": "一条命令重出 UV：清点孤立点/退化面 → optcuts|xatlas|smart → pack → 当场出读数（ADR 二十.109）",
+    },
+    "uv_chart_shape": {
+        "file": "uv_chart_shape.py", "runner": "python", "digest": ("UV", "形状"),
+        "purpose": "量岛的胖瘦：紧凑度 4πA/P²、包围盒填充率、PCA 细长比、图集利用率——片少不等于好打包",
+    },
     "uv_seam_metrics": {
         "file": "uv_seam_metrics.py", "runner": "python", "digest": ("UV", "缝"),
         "purpose": "缝/UV 质量读数：岛数（走 uv_peek 唯一口径）、面积畸变分位、缝长密度、缝压折边比例；--xatlas 可现场对照一轮（ADR 二十.107）",
@@ -974,3 +982,6 @@ TOOLS["cross_contrib_probe"] = {"file": "cross_contrib_probe.py", "runner": "ble
                                 "purpose": "足区跨侧贡献 D_cross=|p_all−p_same|：纯权重项，干净件恒 0，与足骨段数/B-Bone 无关"}
 TOOLS["foot_cross_repair"] = {"file": "foot_cross_repair.py", "runner": "blender_script", "digest": None, "entry": "raw",
                               "purpose": "足区跨侧权重定点修复：关段量 D_cross→移对侧组→本侧归一→限 4 影响，APPLY=1 落盘"}
+
+TOOLS["foreign_weight_probe"] = {"file": "foreign_weight_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+                                 "purpose": "肢体异链权重探针 REGION=foot|hand：D_foreign=|p_all−p_local|，干净件恒 0"}
