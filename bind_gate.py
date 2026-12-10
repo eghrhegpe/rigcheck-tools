@@ -829,9 +829,11 @@ def main(argv=None) -> int:
             _ex = [r for r in rigid_rows if any(str(r[0]).startswith(p) for p in _pref)]
             _rest = [r for r in rigid_rows if r not in _ex]
             if not _ex:
-                raise SystemExit("EMPTY-MATCH G6r 豁免命中 0 件（前缀 %s）" % _pref)
+                print("EMPTY-MATCH G6r 豁免命中 0 件（前缀 %s）" % _pref, file=sys.stderr)
+                raise SystemExit(2)
             if len(_rest) + len(_ex) != len(rigid_rows) or sum(r[2] for r in _rest) + sum(r[2] for r in _ex) != sum(r[2] for r in rigid_rows):
-                raise SystemExit("EXEMPT-SHAPE 豁免切分不守恒（不允许在此丢件或丢顶点）")
+                print("EXEMPT-SHAPE 豁免切分不守恒（不允许在此丢件或丢顶点）", file=sys.stderr)
+                raise SystemExit(2)
             print("GATE G6r exempt %d 件 / %d v（前缀 %s）｜非豁免件分子分母 %d/%d 逐位不变"
                   % (len(_ex), sum(r[2] for r in _ex), _pref,
                      sum(r[1] for r in _rest), sum(r[2] for r in _rest)))
