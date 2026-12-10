@@ -284,7 +284,9 @@ for i, side, f3, _rad in mask:
     # ① 几何先验：沿手骨 t 兜住掌/指段（t<0.15 交给前臂），② 局部性衰减在骨轴下算（PCA 轴只用于配 t）
     t = f3[0]
     hk = dname("hand", side)
-    prior = 0.0 if t < 0.15 else min(1.0, (t - 0.15) / 0.45)
+    _pr = A[A.index("--prior") + 1].split(",") if "--prior" in A else None
+    _p0, _p1 = (float(_pr[0]), float(_pr[1])) if _pr else (0.15, 0.45)
+    prior = 0.0 if t < _p0 else min(1.0, (t - _p0) / _p1)
     if prior > new.get(hk, 0.0):
         rest = {k: v for k, v in new.items() if k != hk}
         sr = sum(rest.values())
