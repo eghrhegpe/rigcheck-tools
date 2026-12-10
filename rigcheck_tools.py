@@ -310,6 +310,12 @@ TOOLS = {
         "file": "fix_weights.py", "runner": "blender_file", "digest": ("PAIRS ", "CONFLICT_EDGES"),
         "doc": "001", "what": "定点修硬分段绑定的交界权重（过渡带，--pairs/--alpha）",
     },
+    "testrun": {
+        "file": "testrun.py", "runner": "python", "digest": ("TESTRUN ", "PASS_INLINE"),
+        "doc": "1076",
+        "what": "全仓测试统一入口：unittest / pytest 裸 assert / 无守卫脚本式三种跑法；"
+                "--fast 跳慢测、--known-fails 只红新增",
+    },
     "tex_probe": {
         "file": "tex_probe.py",
         "runner": "blender_file",
