@@ -202,17 +202,72 @@ def build_human_bones(gltf: dict, verbose=False):
     return human, mapped, missing_required
 
 
+def build_spring_bone(gltf, skirt_prefix="DEF-skirt.", stiffness=0.5, drag=0.6,
+                      gravity=1.0, hit=0.03):
+    """自动建 VRMC_springBone：`<prefix><NNN>` 每根一串（含 `_s1/_s2` 子段），左右腿 capsule 当碰撞体。
+
+    规范（VRMC_springBone-1.0）：`springs[i].joints[n]` 必须是 `joints[n+1]` 的祖先；平行骨
+    不能共用一条链，所以每条扇骨各自一条链。collider 的 `node` + 局部 `offset/tail` 组成
+    capsule，`tail` 取子骨（shin）相对父骨（thigh）的 translation（glTF Y-up 空间）。
+    """
+    nodes = gltf.get("nodes", [])
+    idx = {n.get("name"): i for i, n in enumerate(nodes) if n.get("name")}
+    chains = []
+    for i in range(64):
+        root = f"{skirt_prefix}{i:03d}"
+        if root not in idx:
+            break
+        ch = [root] + [f"{root}_s{k}" for k in (1, 2) if f"{root}_s{k}" in idx]
+        chains.append(ch)
+    if not chains:
+        return None, []
+    colliders, groups = [], []
+    for side in ("L", "R"):
+        t, s = f"DEF-thigh.{side}", f"DEF-shin.{side}"
+        if t not in idx or s not in idx:
+            continue
+        trans = [0, 0, 0]
+        for c in nodes[idx[t]].get("children", []):
+            if c == idx[s]:
+                trans = nodes[idx[s]].get("translation", [0, 0, 0])
+                break
+        colliders.append({"node": idx[t],
+                          "shape": {"capsule": {"offset": [0, 0, 0], "radius": 0.085,
+                                                "tail": list(trans)}}})
+        groups.append({"name": "leg" + side, "colliders": [len(colliders) - 1]})
+    springs = []
+    for ci, ch in enumerate(chains):
+        joints = []
+        for k, nm in enumerate(ch):
+            joints.append({"node": idx[nm],
+                           "stiffness": float(stiffness) * (1.0 if k == 0 else 1.4),
+                           "gravityPower": float(gravity),
+                           "gravityDir": [0, -1, 0],
+                           "dragForce": float(drag),
+                           "hitRadius": float(hit)})
+        springs.append({"name": f"skirt{ci}", "joints": joints,
+                        "colliderGroups": list(range(len(groups)))})
+    return {"specVersion": "1.0", "colliders": colliders,
+            "colliderGroups": groups, "springs": springs}, chains
+
+
 def inject(glb_in: Path, glb_out: Path, name: str, author: str, verbose=False,
-           no_face_z=False):
+           no_face_z=False, spring=False):
     gltf, bin_chunk, ver = _read_glb(glb_in)
     human, mapped, missing = build_human_bones(gltf, verbose=verbose)
     if missing:
         print(f"必需骨缺失 {len(missing)}/15：{', '.join(missing)} —— 拒绝写文件", file=sys.stderr)
         return 1
     roots = _bone_roots(gltf)
+    # Blender glTF 导出器会为多根/游离骨补一个 `neutral_bone` 容器。它不是骨架语义骨，
+    # 不计入「骨架不是一棵树」判定（否则本次新增的 DEF-skirt 链会被误判拒绝落盘）。
+    _nodes = gltf.get("nodes", [])
+    _nm = (lambda r: str(_nodes[r].get("name", "")) if isinstance(r, int) else str(r))
+    roots = [r for r in roots if _nm(r).lower() not in ("neutral_bone", "neutral")]
     if len(roots) > 1:
         nodes = gltf.get("nodes", [])
-        nm = ", ".join(nodes[r].get("name", "?") for r in roots[:8])
+        nm = ", ".join(str(nodes[r].get("name", "?")) if isinstance(r, int) else str(r)
+                       for r in roots[:8])
         print(f"骨架不是一棵树：{len(roots)} 个根骨（{nm}{' …' if len(roots) > 8 else ''}）"
               f"—— Humanoid 要求 hips 是全体祖先，拒绝写文件", file=sys.stderr)
         return 1
@@ -255,6 +310,17 @@ def inject(glb_in: Path, glb_out: Path, name: str, author: str, verbose=False,
     used = gltf.setdefault("extensionsUsed", [])
     if "VRMC_vrm" not in used:
         used.append("VRMC_vrm")
+    if spring:
+        sp, chains = build_spring_bone(gltf)
+        if sp:
+            exts["VRMC_springBone"] = sp
+            if "VRMC_springBone" not in used:
+                used.append("VRMC_springBone")
+            print(f"VRMC_springBone 注入：{len(chains)} 条链（{len(chains[0])} 段/链）"
+                  f"× {len(sp['colliders'])} 个腿 capsule collider")
+        else:
+            print("警告：没找到 DEF-skirt.* 骨链，跳过 springBone", file=sys.stderr)
+            spring = False
     # **不进 extensionsRequired**（2026-12-02 实测）：Blender 5.2 glTF 导入器对
     # Required 里的未知扩展硬拒（"Extension VRMC_vrm is not available"），
     # 本仓全部验收探针都经 Blender 导入 → 进 Required = 自断复核链。
@@ -272,6 +338,8 @@ def main():
     ap.add_argument("--out", required=True, help="输出 VRM-ready GLB")
     ap.add_argument("--name", default="", help="VRM meta.name（资产名）")
     ap.add_argument("--author", default="assets-3d-model", help="VRM meta.author")
+    ap.add_argument("--spring", action="store_true",
+                    help="额外注入 VRMC_springBone（DEF-skirt.* 骨链 + 双腿 capsule collider）")
     ap.add_argument("--no-face-z", action="store_true",
                     help="不加 180° 根旋转（默认加：本仓交付件朝 −Z，VRM 1.0 约定 +Z）")
     ap.add_argument("--verbose", action="store_true")
@@ -282,7 +350,7 @@ def main():
         return 2
     try:
         return inject(src, Path(a.out), a.name or src.stem, a.author,
-                      verbose=a.verbose, no_face_z=a.no_face_z)
+                      verbose=a.verbose, no_face_z=a.no_face_z, spring=a.spring)
     except Exception as e:
         print(f"错误：{e}", file=sys.stderr)
         return 2
