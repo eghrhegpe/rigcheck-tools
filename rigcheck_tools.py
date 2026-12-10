@@ -433,6 +433,14 @@ TOOLS = {
         "file": "uv_verdict.py", "runner": "python", "digest": ("UV", "判决", "UVDEC", "UVDENS"),
         "purpose": "UV 缝/畸变轨的共享判决：一条命令出八件一张表（片数/缝与可见缝除√A/p95/p99/逐面纹素密度/翻面），码 SEAM_CLEAN|OK|KNOWN|WARN|FAIL_GEOM|INVALID_SCALE；闸门值一律取 mesh_guard，--base 加回归轨（二十.118 十五）",
     },
+    "body_meter": {
+        "file": "body_meter.py", "runner": "blender", "digest": ("体量", "METER"),
+        "purpose": "体量测量：上游源件与交付分件同尺子量（z 分带稳健宽深、尺度自检 mm/m、最宽水平轴拧到 x、--norm 身高归一），逐带对照出 DIVERGED；另报分件 bbox、跨件权重组、head 壳归属（到其它对象表面 p50 距离）。内核在 body_meter_core.py（纯 numpy，可 CI 单测），页面渲染在 body_meter_page.py",
+    },
+    "body_meter_page": {
+        "file": "body_meter_page.py", "runner": "python", "digest": ("体量", "PAGE"),
+        "purpose": "把 body_meter 的 JSON 渲成单文件 HTML（轮廓 SVG + 逐带表 + 壳归属 + 权重域），页内数字全取自 JSON，不许手抄",
+    },
     "uv_area_budget": {        "file": "uv_area_budget.py", "runner": "python", "digest": ("UV", "预算"),
         "doc": "docs/727", "what": "UV 面积预算：部件面积占比 vs 配额（技能包 s4a 在直调）",
     },
