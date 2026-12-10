@@ -19,7 +19,7 @@ import mathutils
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
-from riglib import pose_by_world, measure_poses  # noqa: E402  （唯一实现在 riglib.py）
+from riglib import pose_by_world, measure_poses, pick_arm_by_meshes  # noqa: E402  （唯一实现在 riglib.py）
 from core.xform import world_rot  # noqa: E402
 
 import measure_metrics as mm  # noqa: E402
@@ -57,12 +57,6 @@ def poses_of(spec):
         for d in [x for x in degs.split(",") if x.strip()]:
             out.append((bone.strip(), float(d)))
     return out
-
-
-def pick_arm():
-    arms = [x for x in bpy.data.objects if x.type == "ARMATURE"]
-    return max(arms, key=lambda a: sum(1 for m in bpy.data.objects
-                                       if m.type == "MESH" and m.parent == a)) if arms else None
 
 
 def skin_meshes(arm):
@@ -122,7 +116,7 @@ def apply_procedural(m, segs, sigma_mm, top):
 def main():
     o = parse_argv()
     poses = poses_of(o["poses"])
-    arm = pick_arm(); meshes = skin_meshes(arm)
+    arm = pick_arm_by_meshes(); meshes = skin_meshes(arm)
     segs = bone_segments(arm)
     for m in meshes:
         apply_procedural(m, segs, o["sigma"], o["top"])
@@ -141,7 +135,7 @@ def main():
                               use_selection=False)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(glb))
-    arm2 = pick_arm(); meshes2 = skin_meshes(arm2)
+    arm2 = pick_arm_by_meshes(); meshes2 = skin_meshes(arm2)
     gposes = [(b, (world_R[i] if world_R[i] is not None else d))
               for i, (b, d) in enumerate(poses)]
     rows = measure_poses(arm2, meshes2, gposes)

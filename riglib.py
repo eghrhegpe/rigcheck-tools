@@ -730,3 +730,20 @@ def measure_poses(arm, meshes, poses):
                      "max_disp_mm": round(disp * 1000, 1), "n": int(r["n"])})
         ps._clear(arm)
     return rows
+
+
+def pick_arm_by_meshes():
+    """选子网格最多的骨架（按 parent 计数）。
+
+    原先 6 个脚本各一份逐字相同实现：chain_gate / long_edge_cut / long_edge_probe /
+    procedural_weight_probe / spine_split_probe / weight_fix_apply。
+
+    注意与 `pick_armature()` **判据不同**：那个按 use_deform 骨数排序并要求有绑网格，
+    这个按 `m.parent == a` 的网格数排序。两者在茉子/丛雨/小春三件上选出同一骨架，
+    但语义不同，故保留为独立函数、不做合并——换判据会改变部分资产的读数。
+    """
+    import bpy
+
+    arms = [x for x in bpy.data.objects if x.type == "ARMATURE"]
+    return max(arms, key=lambda a: sum(1 for m in bpy.data.objects
+                                       if m.type == "MESH" and m.parent == a)) if arms else None

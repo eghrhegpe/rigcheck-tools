@@ -26,6 +26,7 @@ import mathutils
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
+from riglib import pick_arm_by_meshes  # noqa: E402
 
 import measure_metrics as mm  # noqa: E402
 import pose_sweep as ps  # noqa: E402
@@ -60,12 +61,6 @@ def parse_argv():
             else:
                 i += 1
     return o
-
-
-def pick_arm():
-    arms = [x for x in bpy.data.objects if x.type == "ARMATURE"]
-    return max(arms, key=lambda a: sum(1 for m in bpy.data.objects
-                                       if m.type == "MESH" and m.parent == a)) if arms else None
 
 
 def meshes_of(arm, classes=("skin",)):
@@ -116,14 +111,14 @@ def _rows(rest, edges, base, cur, part):
 def main():
     o = parse_argv()
     totals = [float(x) for x in o["totals"].split(",") if x.strip()]
-    arm0 = pick_arm(); meshes0 = meshes_of(arm0, ("skin", "cloth", "hair"))
+    arm0 = pick_arm_by_meshes(); meshes0 = meshes_of(arm0, ("skin", "cloth", "hair"))
     bpy.ops.export_scene.gltf(
         filepath="/tmp/chain_gate_rest.glb", export_format="GLB",
         export_skins=True, export_all_influences=(o["influences"] == "all"),
         export_materials="NONE", use_selection=False)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath="/tmp/chain_gate_rest.glb")
-    arm = pick_arm()
+    arm = pick_arm_by_meshes()
     meshes = meshes_of(arm, ("skin", "cloth", "hair"))
     has_extra = any(m.data.attributes.get("JOINTS_1") is not None for m in meshes)
     print("CHAIN glb %d 件｜%s｜skin+cloth+hair 顶点 %d"

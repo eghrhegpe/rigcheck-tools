@@ -17,6 +17,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
+from riglib import pick_arm_by_meshes  # noqa: E402
 
 import pose_sweep as ps  # noqa: E402
 
@@ -35,12 +36,6 @@ def parse_argv():
     return o
 
 
-def pick_arm():
-    arms = [x for x in bpy.data.objects if x.type == "ARMATURE"]
-    return max(arms, key=lambda a: sum(1 for m in bpy.data.objects
-                                       if m.type == "MESH" and m.parent == a)) if arms else None
-
-
 def weights_top(m):
     names = [g.name for g in m.vertex_groups]
     out = []
@@ -53,7 +48,7 @@ def weights_top(m):
 
 def main():
     o = parse_argv()
-    arm = pick_arm()
+    arm = pick_arm_by_meshes()
     meshes = [m for m in bpy.data.objects if m.type == "MESH" and m.parent == arm
               and ps.klass(m.name) == "skin"]
     parts, rows, dup = {}, [], defaultdict(list)

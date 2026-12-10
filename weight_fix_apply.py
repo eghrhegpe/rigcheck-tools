@@ -17,6 +17,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
+from riglib import pick_arm_by_meshes  # noqa: E402
 
 import pose_sweep as ps  # noqa: E402
 
@@ -44,12 +45,6 @@ def parse_argv():
         else:
             i += 1
     return o
-
-
-def pick_arm():
-    arms = [x for x in bpy.data.objects if x.type == "ARMATURE"]
-    return max(arms, key=lambda a: sum(1 for m in bpy.data.objects
-                                       if m.type == "MESH" and m.parent == a)) if arms else None
 
 
 def skin_meshes(arm):
@@ -109,7 +104,7 @@ def write_weights(m, w):
 
 def main():
     o = parse_argv()
-    arm = pick_arm()
+    arm = pick_arm_by_meshes()
     # 归一化/cap 是**交付口径**，必须覆盖全部变形件（只改 skin 类会漏 cloth/hair，
     # 那部分顶点的和仍会是 0.71–2.12，glb 靠导出器兜底才变 1，见 §二十.56）
     meshes = [m for m in bpy.data.objects if m.type == "MESH" and m.parent == arm

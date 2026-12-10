@@ -19,6 +19,7 @@ import mathutils
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
+from riglib import pick_arm_by_meshes  # noqa: E402
 
 import measure_metrics as mm  # noqa: E402
 import pose_sweep as ps  # noqa: E402
@@ -43,12 +44,6 @@ def parse_argv():
         else:
             i += 1
     return o
-
-
-def pick_arm():
-    arms = [x for x in bpy.data.objects if x.type == "ARMATURE"]
-    return max(arms, key=lambda a: sum(1 for m in bpy.data.objects
-                                       if m.type == "MESH" and m.parent == a)) if arms else None
 
 
 def skin_meshes(arm):
@@ -91,13 +86,13 @@ def measure(arm, meshes, rest, edges, base):
 
 def main():
     o = parse_argv()
-    arm0 = pick_arm(); meshes0 = skin_meshes(arm0)
+    arm0 = pick_arm_by_meshes(); meshes0 = skin_meshes(arm0)
     bpy.ops.export_scene.gltf(filepath="/tmp/spine_split_rest.glb", export_format="GLB",
                               export_skins=True, export_all_influences=True,
                               export_materials="NONE", use_selection=False)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath="/tmp/spine_split_rest.glb")
-    arm = pick_arm(); meshes = skin_meshes(arm)
+    arm = pick_arm_by_meshes(); meshes = skin_meshes(arm)
 
     rest = {m.name: ps._co(m) for m in meshes}
     edges = ps._edges(meshes)
