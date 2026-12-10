@@ -4,7 +4,7 @@ import { injectTwoSidedNormal } from './js/twoside.js';
 import { resBadge } from './js/resolution_tag.js';
 import { esc, fmtMm, boneName, TOGGLE_IDS, D_MODES, when, normalizeD, emptyD, deformOver,
   RENDER_ROLE, renderOf, imgTag, statusLabel, stemOf,
-  worstPose, ratioOf, deformPeak, overLinePoses, flagsBy, sevHex,
+  worstPose, ratioOf, deformPeak, overLinePoses, flagsBy, flagLevel, sevHex,
   critQueueSort, critAgeText, critAgeClass, critPlanSummary, critSettleCmd, critAssetsInline,
   boneAxisHtml, seamSlipHtml, glbGateBriefHtml } from './js/util.js';
 import { createStage } from './js/stage3d.js';
@@ -2049,8 +2049,12 @@ if (apiOK) {
       const dsum = ds ? `<div class="dsum">形变 <b>${ds.poses_run}</b> 跑${peakTag}${edgeTag}${overTag}${olpTag}${gateTag}${pk && a.gate_mm ? `（${pk.mm > a.gate_mm ? '⌈' : '✓'}${(pk.mm / a.gate_mm).toFixed(1)}× gate）` : ''}</div>` : '';
       const aflags = [...flagsBy(a, 'red'), ...flagsBy(a, 'yellow')];
       const flagTags = aflags.length ? `<div class="aflags" data-testid="vw-asset-flag-row" role="list">`
-        + aflags.map(f => `<span role="listitem" class="flag ${f.level}" title="${esc(f.msg)}">`
-          + `${f.level === 'red' ? '■' : '▲'} ${esc(f.code)}<span class="fl-dim">${esc((f.msg || '').slice(0, 42))}…</span></span>`).join('')
+        + aflags.map(f => {
+          const lvl = flagLevel(f);
+          const icon = lvl === 'red' ? '■' : lvl === 'info' ? '○' : '▲';
+          return `<span role="listitem" class="flag ${lvl}" title="${esc(f.msg)}">`
+            + `${icon} ${esc(f.code)}<span class="fl-dim">${esc((f.msg || '').slice(0, 42))}…</span></span>`;
+        }).join('')
         + `</div>` : '';
       const anim = a.anim_summary || {};
       const spark = Object.keys(anim).length ? `<div class="spark">${Object.values(anim)
@@ -2136,6 +2140,71 @@ if (apiOK) {
           });
         }, 150);
       };
+    }
+    // 台账页资产总览：搜索 + 排序
+    const assetSearch = $('assetSearch');
+    const assetSort = $('assetSort');
+    const assetCount = $('assetCount');
+    const filterAndSortAssets = () => {
+      const q = assetSearch?.value.trim().toLowerCase() || '';
+      const sortBy = assetSort?.value || 'name';
+      let assets = [...stat.assets];
+      if (q) {
+        assets = assets.filter(a => {
+          const text = [a.dir, a.status, ...(a.flags || []).map(f => f.code)].join(' ').toLowerCase();
+          return text.includes(q);
+        });
+      }
+      assets.sort((a, b) => {
+        if (sortBy === 'severity') {
+          const severity = (asset) => {
+            const flags = asset.flags || [];
+            if (flags.some(f => f.level === 'red')) return 0;
+            if (flags.some(f => f.level === 'yellow')) return 1;
+            return 2;
+          };
+          return severity(a) - severity(b);
+        } else if (sortBy === 'stage') {
+          return (a.pointer || 0) - (b.pointer || 0);
+        } else if (sortBy === 'tris') {
+          return (b.tri || 0) - (a.tri || 0);
+        } else {
+          return a.dir.localeCompare(b.dir);
+        }
+      });
+      ag.innerHTML = assets.map(cardOf).join('');
+      if (assetCount) {
+        assetCount.textContent = `${assets.length} / ${stat.assets.length} 件`;
+      }
+      ag.querySelectorAll('[data-p]').forEach(b => b.onclick = () => postPath(b));
+      ag.querySelectorAll('[data-refimg]').forEach(b => b.onclick = () => openRefImg(b.dataset.refimg));
+      ag.querySelectorAll('[data-variant]').forEach(b => b.onclick = () => {
+        setAsset(b.dataset.variant, 'reload');
+        showPane('variant');
+      });
+      ag.querySelectorAll('[data-d]').forEach(b => b.onclick = e => {
+        e.stopPropagation();
+        gotoDefect(b.dataset.d, b.dataset.dir);
+      });
+      ag.querySelectorAll('.acard').forEach(c => {
+        c.onclick = () => setAsset(c.dataset.dir, null);
+        c.classList.toggle('sel', c.dataset.dir === curAsset?.dir);
+      });
+    };
+    if (assetSearch && !assetSearch.dataset.bound) {
+      assetSearch.dataset.bound = '1';
+      let _aq = 0;
+      assetSearch.oninput = () => {
+        clearTimeout(_aq);
+        _aq = setTimeout(filterAndSortAssets, 150);
+      };
+    }
+    if (assetSort && !assetSort.dataset.bound) {
+      assetSort.dataset.bound = '1';
+      assetSort.onchange = filterAndSortAssets;
+    }
+    if (assetCount) {
+      assetCount.textContent = `${stat.assets.length} 件`;
     }
   }
 
@@ -2322,6 +2391,111 @@ if (apiOK) {
   };
   refreshStatHook = refreshStat;
   renderSourcesHook = renderSources;
+
+  /* 全局命令面板：Ctrl+K 唤起，跨资产/工具/锐评统一搜索。数据源按需 fetch，不预载。 */
+  (function initCmdPalette() {
+    const pal = $('cmdPalette'), input = $('cmdInput'), results = $('cmdResults');
+    if (!pal || !input || !results) return;
+    let _items = [], _sel = 0, _toolsCache = null, _critCache = null;
+
+    const open = () => {
+      pal.setAttribute('aria-hidden', 'false'); pal.removeAttribute('inert');
+      input.value = ''; _items = []; _sel = 0; renderResults('');
+      input.focus();
+    };
+    const close = () => {
+      pal.setAttribute('aria-hidden', 'true'); pal.setAttribute('inert', '');
+      $('btnDrawer')?.focus();
+    };
+    const hl = (text, q) => {
+      if (!q) return esc(text);
+      const i = text.toLowerCase().indexOf(q.toLowerCase());
+      if (i < 0) return esc(text);
+      return esc(text.slice(0, i) + '«' + text.slice(i, i + q.length) + '»' + text.slice(i + q.length));
+    };
+    // 搜索结果渲染：«» 标记命中段（CSS 里 mark 高亮）
+    const renderResults = (q) => {
+      results.innerHTML = '';
+      if (!q) { results.innerHTML = '<div class="cmd-empty">输入关键词搜索资产、工具或锐评…</div>'; return; }
+      if (!_items.length) { results.innerHTML = '<div class="cmd-empty">没有匹配项</div>'; return; }
+      let lastGroup = '';
+      _items.forEach((it, idx) => {
+        if (it.group !== lastGroup) {
+          lastGroup = it.group;
+          const g = document.createElement('div'); g.className = 'cmd-group'; g.textContent = it.group;
+          results.appendChild(g);
+        }
+        const el = document.createElement('div');
+        el.className = 'cmd-item' + (idx === _sel ? ' on' : '');
+        el.setAttribute('role', 'option');
+        el.innerHTML = `<span class="cmd-icon">${it.icon}</span><span>${hl(it.title, q)}</span>`
+          + (it.sub ? `<span class="cmd-sub">${esc(it.sub)}</span>` : '');
+        el.onclick = () => { _sel = idx; goto(); };
+        el.onmouseenter = () => { _sel = idx; results.querySelectorAll('.cmd-item').forEach((n, i) => n.classList.toggle('on', i === _sel)); };
+        results.appendChild(el);
+      });
+    };
+    // 搜索：资产（本地 stat）+ 工具（/api/tools 缓存）+ 锐评（/api/critique 缓存）
+    // 资产同步先渲染，工具/锐评异步补充（fetch 慢或不阻塞资产结果）
+    const searchAssets = (ql) => {
+      const out = [];
+      (stat?.assets || []).forEach(a => {
+        const hay = [a.dir, a.status, ...(a.flags || []).map(f => f.code)].join(' ').toLowerCase();
+        if (hay.includes(ql)) out.push({ group: '资产', icon: '◫', title: a.dir, sub: `S${a.pointer ?? '—'} · ${a.status}`, act: () => { setAsset(a.dir, null); showPane('overview'); } });
+      });
+      return out;
+    };
+    const doSearch = async (q) => {
+      const ql = q.toLowerCase();
+      // 1. 资产同步：立即渲染，不等网络
+      _items = searchAssets(ql);
+      _sel = 0;
+      renderResults(q);
+      // 2. 工具/锐评异步补充（缓存优先，fetch 失败静默）
+      try {
+        if (_toolsCache === null) { const j = await fetchJson('/api/tools'); _toolsCache = j.rows || j.tools || (Array.isArray(j) ? j : []); }
+        _toolsCache.forEach(t => {
+          const name = t.file || t.name || t.script || '';
+          const hay = [name, t.cap || '', (t.purpose || '').slice(0, 80)].join(' ').toLowerCase();
+          if (hay.includes(ql)) _items.push({ group: '工具', icon: '⚒', title: name, sub: t.cap || '', act: () => { showPane('tools'); toast('工具：' + name); } });
+        });
+      } catch { /* 工具不可达：只出资产结果 */ }
+      try {
+        if (_critCache === null) { const c = await fetchJson('/api/critique'); _critCache = c.items || c.rows || []; }
+        _critCache.forEach(c => {
+          const hay = [c.id || '', c.claim || '', (c.asset || '')].join(' ').toLowerCase();
+          if (hay.includes(ql)) _items.push({ group: '锐评', icon: '≋', title: (c.id || '') + ' · ' + (c.claim || '').slice(0, 40), sub: c.asset || '', act: () => { showPane('ledger'); ledTab('crit'); toast('锐评：' + (c.id || '')); } });
+        });
+      } catch { /* 锐评不可达：只出资产+工具 */ }
+      // 3. 截断：每组最多 6 条，总 18 条；重新渲染（含工具/锐评）
+      const byGroup = {};
+      _items = _items.filter(it => { byGroup[it.group] = (byGroup[it.group] || 0) + 1; return byGroup[it.group] <= 6; }).slice(0, 18);
+      _sel = 0;
+      renderResults(q);
+    };
+    const goto = () => {
+      const it = _items[_sel];
+      if (!it || !it.act) return;
+      it.act(); close();
+    };
+    // 键盘导航
+    input.addEventListener('input', () => { const q = input.value.trim(); q ? doSearch(q) : renderResults(''); });
+    input.addEventListener('keydown', e => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); _sel = Math.min(_sel + 1, _items.length - 1); renderResults(input.value.trim()); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); _sel = Math.max(_sel - 1, 0); renderResults(input.value.trim()); }
+      else if (e.key === 'Enter') { e.preventDefault(); goto(); }
+      else if (e.key === 'Escape') { e.preventDefault(); close(); }
+    });
+    // 全局 Ctrl+K / Cmd+K
+    addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        pal.getAttribute('aria-hidden') === 'true' ? open() : close();
+      }
+    });
+    // 点击背景关闭
+    pal.querySelector('[data-cmd-close]')?.addEventListener('click', close);
+  })();
 } else {
   $('astatus').textContent = '裸 http.server 模式：仅缺陷定位可用；正式启动请用 python _rigcheck\\run.py serve';
 }

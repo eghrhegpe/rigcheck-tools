@@ -356,6 +356,16 @@ window.addEventListener("error", function (ev) {
         </div>
         <div class="lsec" id="tab-assets" data-testid="vw-ledger-sec-assets" style="display:block;">
           <div id="astatus" data-testid="vw-ledger-status">加载中…</div>
+          <div class="ledger-controls" data-testid="vw-ledger-controls">
+            <input id="assetSearch" data-testid="vw-asset-search" placeholder="搜索资产名称、阶段或警告代码…" aria-label="搜索资产">
+            <select id="assetSort" data-testid="vw-asset-sort" aria-label="排序方式">
+              <option value="name">按名称</option>
+              <option value="severity">按严重度</option>
+              <option value="stage">按阶段</option>
+              <option value="tris">按面数</option>
+            </select>
+            <span id="assetCount" data-testid="vw-asset-count" class="ledger-count"></span>
+          </div>
           <div id="assetGrid" data-testid="vw-asset-grid"></div>
         </div>
         <div class="lsec" id="tab-intake" data-testid="vw-ledger-sec-intake" style="display:none;">
@@ -437,6 +447,16 @@ window.addEventListener("error", function (ev) {
     <div id="drawerGrid" data-testid="vw-drawer-list"></div>
   </div>
 </aside>
+
+<!-- 全局命令面板：Ctrl+K 唤起，跨资产/工具/锐评统一搜索 -->
+<div id="cmdPalette" data-testid="vw-cmd-palette" class="cmd-palette" role="dialog" aria-label="全局搜索" aria-hidden="true" inert>
+  <div class="cmd-backdrop" data-cmd-close></div>
+  <div class="cmd-panel">
+    <input id="cmdInput" data-testid="vw-cmd-input" type="text" placeholder="搜索资产、工具或锐评…（Ctrl+K 开关，Esc 关闭）" aria-label="全局搜索" autocomplete="off">
+    <div id="cmdResults" data-testid="vw-cmd-results" class="cmd-results" role="listbox" aria-label="搜索结果"></div>
+    <div class="cmd-hint"><span>↑↓ 选择</span><span>Enter 跳转</span><span>Esc 关闭</span></div>
+  </div>
+</div>
 
 <div id="toast" data-testid="vw-toast" role="status" aria-live="polite"></div>
 <script type="module" src="app.js"></script>

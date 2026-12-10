@@ -52,6 +52,16 @@ export const overLinePoses = ds => (ds && ds.over_line_poses != null && ds.poses
   ? { n: ds.over_line_poses, m: ds.poses_run, pct: Math.round(ds.over_line_poses / ds.poses_run * 100) }
   : null;
 export const flagsBy = (a, level) => ((a && a.flags) || []).filter(f => f.level === level);
+
+/* 信息级警告：已知历史、存量普遍缺、不是坏件——降对比度，不抢视觉焦点 */
+const INFO_LEVEL_CODES = new Set([
+  'RULE_REV_UNKNOWN',           // 判据版本未记，存量件普遍缺
+  'S3GATE_NOT_FROZEN',          // S3 白模判定缺机器证据，存量件普遍缺
+  'S35_CHECK_ABSENT',            // S5 贴图观感未登记，零 UV 直出贴图可忽略
+  'DEFORM_SOURCE_UNRECORDED',   // 形变段没记读数出处，修改器栈不导出的历史件
+]);
+export const flagLevel = (f) => f.level === 'red' ? 'red' : (INFO_LEVEL_CODES.has(f.code) ? 'info' : f.level);
+
 export function renderOf(a, role) {
   return ((a?.renders) || []).find(r => r.role === role && r.available) || null;
 }
