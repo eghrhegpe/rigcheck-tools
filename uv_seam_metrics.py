@@ -140,6 +140,56 @@ def dihedral_deg(P, F, E, e2f):
     return ang
 
 
+def visible_faces(P, F, res=512, front=True):
+    """正交投影 z-buffer：从前（+Z）看，哪些面真的露在外面。
+
+    法线朝向只是「大致朝观众」，披风挡在胸前、头发盖住后脑时它照样算「正面」。
+    这里直接画一遍：每面光栅化进 res×res，深度取三角形内最大 z，谁在最前面谁可见。
+    返回 (可见面布尔数组, 可见面积 mm²)。
+    """
+    xy = P[:, :2]
+    dep = P[:, 2]
+    lo = xy.min(0)
+    span = max(float((xy.max(0) - lo).max()), 1e-9)
+    px = (xy - lo) / span * (res - 1)
+    zbuf = np.full((res, res), -np.inf)
+    fid = np.full((res, res), -1, int)
+    for fi in range(len(F)):
+        a, b, c = F[fi]
+        xs = px[[a, b, c], 0]
+        ys = px[[a, b, c], 1]
+        x0, x1 = int(max(np.floor(xs.min()), 0)), int(min(np.ceil(xs.max()), res - 1))
+        y0, y1 = int(max(np.floor(ys.min()), 0)), int(min(np.ceil(ys.max()), res - 1))
+        if x1 < x0 or y1 < y0:
+            continue
+        gx, gy = np.meshgrid(np.arange(x0, x1 + 1) + 0.5, np.arange(y0, y1 + 1) + 0.5)
+        d = (ys[1] - ys[2]) * (xs[0] - xs[2]) + (xs[2] - xs[1]) * (ys[0] - ys[2])
+        if abs(d) < 1e-12:
+            continue
+        l0 = ((ys[1] - ys[2]) * (gx - xs[2]) + (xs[2] - xs[1]) * (gy - ys[2])) / d
+        l1 = ((ys[2] - ys[0]) * (gx - xs[2]) + (xs[0] - xs[2]) * (gy - ys[2])) / d
+        l2 = 1.0 - l0 - l1
+        ins = (l0 >= -1e-9) & (l1 >= -1e-9) & (l2 >= -1e-9)
+        if not ins.any():
+            continue
+        z = l0 * dep[a] + l1 * dep[b] + l2 * dep[c]
+        sub_z = zbuf[y0:y1 + 1, x0:x1 + 1]
+        sub_f = fid[y0:y1 + 1, x0:x1 + 1]
+        upd = ins & (z > sub_z)
+        sub_z[upd] = z[upd]
+        sub_f[upd] = fi
+    vis = np.zeros(len(F), bool)
+    vis[np.unique(fid[fid >= 0])] = True
+    return vis, float(face_areas3(P, F)[vis].sum())
+
+
+def face_normals(P, F):
+    """面积加权的面法线（未归一化就是 2×面积×单位法线）"""
+    n = np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]])
+    ln = np.linalg.norm(n, axis=1)
+    return n / np.maximum(ln, 1e-14)[:, None]
+
+
 def weld_by_position(P, F, UV, eps=1e-5):
     """按位置焊顶点，把「xatlas 按片复制出来的重复顶点」并回去。
 
@@ -151,7 +201,7 @@ def weld_by_position(P, F, UV, eps=1e-5):
     return inv.astype(int), first
 
 
-def measure(P, F, UVp, UV, crease_deg=40.0, label=""):
+def measure(P, F, UVp, UV, crease_deg=40.0, label="", front_deg=60.0):
     # 位置焊接：原件本来就共享顶点，xatlas 输出靠它把重复顶点并回去（否则缝长读 0）
     inv, first = weld_by_position(P, F, UV)
     Fw = inv[F]
@@ -198,6 +248,34 @@ def measure(P, F, UVp, UV, crease_deg=40.0, label=""):
     area = float(A3.sum())
     ang = dihedral_deg(P, F, E, e2f)
     on_crease = seam & (ang > crease_deg)
+
+    # 正面缝：OBJ 空间里正对观众的方向是 +Z（Blender -Y 经 (x,z,-y) 映射到 +Z）。
+    # 判据不是「缝多长」，而是「缝有没有堆在观众看得见的那一面」——所以用浓缩比：
+    # 缝落在正面的长度占比 / 正面面积占比。>1 表示缝往脸上/胸上跑。
+    nrm = face_normals(P, F)
+    front_face = nrm[:, 2] > math.cos(math.radians(front_deg))
+    front_len = 0.0
+    dbl = 0.0
+    for ei in np.flatnonzero(seam):
+        fs = e2f[ei]
+        nm = nrm[fs[0]] + nrm[fs[1]]
+        ln = float(np.linalg.norm(nm))
+        nm = nm / ln if ln > 1e-12 else nm
+        if nm[2] > math.cos(math.radians(front_deg)):
+            front_len += float(L[ei])
+    front_area = float(A3[front_face].sum())
+    area = float(A3.sum())
+
+    # 看得见的缝：把「法线朝观众」换成「正交投影后真的露在最前面」（挡住的也算不露）
+    try:
+        vis, vis_area = visible_faces(P, F)
+    except Exception:                                     # pragma: no cover
+        vis, vis_area = front_face, front_area
+    vis_seam_len = 0.0
+    for ei in np.flatnonzero(seam):
+        fs = e2f[ei]
+        if vis[fs[0]] and vis[fs[1]]:
+            vis_seam_len += float(L[ei])
     res = {
         "label": label,
         "faces": int(len(F)),
@@ -212,6 +290,16 @@ def measure(P, F, UVp, UV, crease_deg=40.0, label=""):
         "seam_on_crease_frac": round(float(L[on_crease].sum() / (seam_len + 1e-12)), 3),
         "seam_on_crease_mm": round(float(L[on_crease].sum()), 1),
         "crease_edges": int((ang > crease_deg).sum()),
+        "front_area_frac": round(front_area / (area + 1e-12), 3),
+        "seam_front_mm": round(front_len, 1),
+        "seam_front_frac": round(front_len / (seam_len + 1e-12), 3),
+        "seam_front_enrich": round((front_len / (seam_len + 1e-12))
+                                   / (front_area / (area + 1e-12) + 1e-12), 2),
+        "vis_area_frac": round(vis_area / (area + 1e-12), 3),
+        "seam_vis_mm": round(vis_seam_len, 1),
+        "seam_vis_frac": round(vis_seam_len / (seam_len + 1e-12), 3),
+        "seam_vis_enrich": round((vis_seam_len / (seam_len + 1e-12))
+                                 / (vis_area / (area + 1e-12) + 1e-12), 2),
     }
     return res, root, dist
 
