@@ -147,6 +147,8 @@ for side,idxs in locks.items():
             s=sum(w.values())
             for nm,ww in w.items():
                 if ww>1e-5: hair.vertex_groups[nm].add([i],ww/s,"REPLACE")
+# ④b 领内发片改跟躯干：静止态就埋在躯干壳里的顶点，跟头走只会从领子里甩出来。
+#     只改"静止已在体内"的顶点（有内外测试做依据），不动其余 Head 权重。
 # ⑤ 非长发块（刘海/鬓角/头壳）全归 Head：清空组之后必须补回来，否则这些顶点零权重 → glb 掉点
 if "Head" not in hair.vertex_groups: hair.vertex_groups.new(name="Head")
 inlock=set()
@@ -155,5 +157,33 @@ for idxs in locks.values():
 miss=[i for i in range(len(me.vertices)) if i not in inlock]
 hair.vertex_groups["Head"].add(miss, 1.0, "REPLACE")
 print("HEAD 兜底 %d 顶点"%len(miss))
+
+# ④c 顺序要点：必须排在 ⑤ 之后——⑤ 会把所有非长发束顶点 REPLACE 成 Head 1.0，
+#     放在前面等于把 seat 结果覆盖掉（实测 56 顶点被无声吃掉）。
+SEAT_TORSO = os.environ.get("SEAT_TORSO")
+if SEAT_TORSO:
+    import sys as _s2
+    _d2 = os.path.dirname(os.path.abspath(__file__))
+    if _d2 not in _s2.path:
+        _s2.path.insert(0, _d2)
+    from hair_cross import penetration_multi as _penm
+    seat_bone = os.environ.get("SEAT_BONE", "Spine02")
+    tgt = [o for o in bpy.data.objects if o.type == "MESH" and o.name == SEAT_TORSO]
+    rr = _penm(hair, "", tgt, min_w=0.05) if tgt else None
+    if rr:
+        buried = sorted(rr["inside"] | rr["onsurf"])
+        if seat_bone not in hair.vertex_groups:
+            hair.vertex_groups.new(name=seat_bone)
+        gname = {vg.index: vg.name for vg in hair.vertex_groups}
+        for i in buried:
+            for gg in list(me.vertices[i].groups):
+                hair.vertex_groups[gname[gg.group]].remove([i])
+            hair.vertex_groups[seat_bone].add([i], 1.0, "REPLACE")
+        print("SEAT %s ← 静止埋在 %s 内的 %d 顶点（归躯干后不再跟头甩）" % (
+            seat_bone, SEAT_TORSO, len(buried)))
+    else:
+        print("SEAT_SKIP 没量到（%s）" % SEAT_TORSO)
+
+
 bpy.ops.wm.save_as_mainfile(filepath=dst)
 print("SAVED",dst)

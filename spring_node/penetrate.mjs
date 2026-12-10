@@ -41,6 +41,8 @@ function inside(p){
 function step(n){for(let i=0;i<n;i++){vrm.update(1/60); vrm.scene.updateMatrixWorld(true);}}
 function count(tag){
   const v=new THREE.Vector3(); let n=0, tot=0; const ins=[];
+  const si=hair.geometry.attributes.skinIndex, sw=hair.geometry.attributes.skinWeight;
+  const boneHit = (hair.isSkinnedMesh && si && sw && hair.skeleton) ? {} : null;
   const pos=hair.geometry.attributes.position;
   for(let i=0;i<pos.count;i++){
     v.fromBufferAttribute(pos,i);
@@ -48,12 +50,21 @@ function count(tag){
     v.applyMatrix4(hair.matrixWorld);
     // 粗筛：躯干 bbox
     tot++;
-    if(inside(v)){ n++; ins.push(v.clone()); }
+    if(inside(v)){ n++; ins.push(v.clone()); if(boneHit) {
+      // 必须用 getX/getY/getZ/getW：属性可能是 InterleavedBufferAttribute，
+      // getComponent(i*4+k) 在交错布局下取到的是别的顶点的分量（实测全命中同一个骨名）。
+      const W=[sw.getX(i),sw.getY(i),sw.getZ(i),sw.getW(i)];
+      const I=[si.getX(i),si.getY(i),si.getZ(i),si.getW(i)];
+      let best=-1,bi=0; for(let k=0;k<4;k++){ if(W[k]>best){best=W[k];bi=I[k];} }
+      const nm=hair.skeleton.bones[bi]?.name||('#'+bi);
+      boneHit[nm]=(boneHit[nm]||0)+1;
+    } }
   }
-  const zs=ins.map(p=>p.y); const bands={};
-  zs.forEach(z=>{const k=(Math.floor(z*100)/100).toFixed(2); bands[k]=(bands[k]||0)+1;});
-  const top=Object.entries(bands).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([k,v])=>k+':'+v).join(' ');
-  console.log(tag+' hair_verts='+tot+' inside_torso='+n+' ('+(100*n/tot).toFixed(1)+'%) ztop['+top+']');
+  const hist=(sel)=>{const b={}; ins.forEach(p=>{const k=(Math.floor(sel(p)*100)/100).toFixed(2); b[k]=(b[k]||0)+1;});
+    return Object.entries(b).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([k,v])=>k+':'+v).join(' ');};
+  console.log(tag+' hair_verts='+tot+' inside_torso='+n+' ('+(100*n/tot).toFixed(1)+'%)'
+    +' y['+hist(p=>p.y)+'] x['+hist(p=>p.x)+'] z['+hist(p=>p.z)+']'
+    +(boneHit? ' bones['+Object.entries(boneHit).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([k,v])=>k+':'+v).join(' ')+']' : ''));
 }
 step(90); count('REST  ');
 byName['Head'].quaternion.copy(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),Number(POSE)*Math.PI/180));
