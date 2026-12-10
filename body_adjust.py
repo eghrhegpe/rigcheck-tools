@@ -138,7 +138,52 @@ def garment_idx(o):
     return sk, ztop
 
 
-def radial(o, ctrl, idx, rounds=8, damp=0.8):
+def rprof_ang(o, ids, bin=0.01, nb=36):
+    """按 (z, 角度) 分箱的最大半径：裙要按「同一方向上皮肤的半径」跟随，
+    只看 z 的最大半径会在窄方向顶穿（上一版 69→79 就是这么来的）"""
+    out = {}
+    for i in ids:
+        c = o.data.vertices[i].co
+        zb = round(c.z / bin)
+        a = int((math.atan2(c.y - AXIS.y, c.x - AXIS.x) + math.pi) / (2 * math.pi) * nb) % nb
+        r = math.hypot(c.x - AXIS.x, c.y - AXIS.y)
+        if r > out.get((zb, a), 0.0):
+            out[(zb, a)] = r
+    return out
+
+
+def _raz(prof, z, ang, bin=0.01, nb=36):
+    zb = round(z / bin)
+    a = int((math.atan2(ang[1], ang[0]) + math.pi) / (2 * math.pi) * nb) % nb
+    for dz in (0, 1, -1, 2, -2):
+        for da in (0, 1, -1, 2, -2):
+            k = (zb + dz, (a + da) % nb)
+            if k in prof:
+                return prof[k]
+    return None
+
+
+def rprof(o, ids, bin=0.01):
+    """按 z 分箱的最大半径剖面，用于让裙子按「与皮肤的间隙」跟随，而不是整件乘同一个 k"""
+    out = {}
+    for i in ids:
+        c = o.data.vertices[i].co
+        b = round(c.z / bin)
+        r = math.hypot(c.x - AXIS.x, c.y - AXIS.y)
+        if r > out.get(b, 0.0):
+            out[b] = r
+    return out
+
+
+def _rz(prof, z, bin=0.01):
+    b = round(z / bin)
+    for d in (0, 1, -1, 2, -2, 3, -3):
+        if b + d in prof:
+            return prof[b + d]
+    return None
+
+
+def radial(o, ctrl, idx, rounds=8, damp=0.8, mode="follow"):
     """ctrl = [(z_mm_target_z, target_c)]；单一连续 k(z)，迭代收敛到 ±3mm。
     两次独立 radial 会互相污染：上一版先缩腰 0.941、后放臀 ×1.305，臀的 ±60mm 锥形
     把腰又顶回 548mm（目标 500）。曲线法把顺序问题消掉。"""
@@ -151,15 +196,79 @@ def radial(o, ctrl, idx, rounds=8, damp=0.8):
             break
         knots = [(z, (t / c) ** damp) for (z, t), c in zip(ctrl, cur) if c]
         sk, ztop = garment_idx(o)
+        body_ids = [i for i in range(len(o.data.vertices)) if i not in sk]
+        pb2 = rprof_ang(o, body_ids)
+        ps = rprof(o, list(sk))
         k_gar = _k_of(ztop, knots) if ztop else 1.0
         for i, v in enumerate(o.data.vertices):
-            f = k_gar if i in sk else _k_of(v.co.z, knots)
+            if i in sk:
+                if mode == "rigid":
+                    f = k_gar
+                else:
+                    # 跟随：皮肤半径 r 变成 f*r，位移量 (f-1)*r 原样加到裙上 → 间隙不变，裙不被剪切
+                    fb = _k_of(v.co.z, knots)
+                    rs = _rz(ps, v.co.z)
+                    rb = _raz(pb2, v.co.z, (v.co.x - AXIS.x, v.co.y - AXIS.y))
+                    f = (rs + (fb - 1.0) * rb) / rs if (rb and rs) else fb
+            else:
+                f = _k_of(v.co.z, knots)
             if f == 1.0:
                 continue
             v.co.x = AXIS.x + (v.co.x - AXIS.x) * f
             v.co.y = AXIS.y + (v.co.y - AXIS.y) * f
         o.data.update()
     return hist
+
+
+def resolve_skirt(o, gap=0.0035, rounds=3):
+    """裙跟随的最后一步：按射线把每个裙顶点推到「本体表面 + gap」之外。
+    前两版按 k 曲线推（整体 ×k / 按方向 ×k）都只保证"平均位移对"，
+    窄方向仍会顶进躯干（69→249、69→79、69→96）。这里直接判几何：从轴心朝该顶点打射线，
+    命中本体表面就把顶点放到命中半径 + gap。穿模不是统计问题，是几何问题。"""
+    from mathutils import Vector as V
+    from mathutils.bvhtree import BVHTree
+    gi = {g.index: g.name for g in o.vertex_groups}
+    if not gi:
+        return 0
+    dom = []
+    for v in o.data.vertices:
+        b, bw = "", -1.0
+        for gg in v.groups:
+            if gg.weight > bw:
+                bw, b = gg.weight, gi.get(gg.group, "")
+        dom.append(b)
+    body = [not b.startswith(("DEF-skirt", "DEF-hair", "DEF-braid")) for b in dom]
+    skirt = [b.startswith("DEF-skirt") for b in dom]
+    vs = [(o.matrix_world @ v.co) for v in o.data.vertices]
+    polys = [[i for i in p.vertices] for p in o.data.polygons
+             if all(body[i] for i in p.vertices)]
+    bvh = BVHTree.FromPolygons([tuple(v) for v in vs], polys, all_triangles=False)
+    moved = 0
+    for _ in range(rounds):
+        hit_any = 0
+        for i, v in enumerate(o.data.vertices):
+            if not skirt[i]:
+                continue
+            c = o.matrix_world @ v.co
+            d = V((c.x - AXIS.x, c.y - AXIS.y, 0.0))
+            r = d.length
+            if r < 1e-5:
+                continue
+            d = d / r
+            loc, nor, idx_, dist = bvh.ray_cast(V((AXIS.x, AXIS.y, c.z)), d, 1.0)
+            if loc is None:
+                continue
+            need = dist + gap
+            if r < need:
+                k = need / r
+                v.co.x = AXIS.x + (v.co.x - AXIS.x) * k
+                v.co.y = AXIS.y + (v.co.y - AXIS.y) * k
+                moved += 1
+                hit_any += 1
+        o.data.update()
+        if not hit_any:
+            break
+    return moved
 
 
 def main():
@@ -229,6 +338,10 @@ def main():
                                   "waist_mm": round(w1 * 1000), "hip_mm": round(h1 * 1000),
                                   "waist_before": round(w0 * 1000), "hip_before": round(h0 * 1000),
                                   "src": src}, ensure_ascii=False))
+
+    if ctrl:
+        mv = resolve_skirt(o)
+        print("SKIRT_RESOLVE 推出裙顶点 %d 个（gap 3.5mm）" % mv)
 
     # 导出
     for ob in [x for x in bpy.context.scene.objects if x.type == "MESH" and x != o]:
