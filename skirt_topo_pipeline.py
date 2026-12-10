@@ -21,6 +21,7 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=glb)
 arm=[o for o in bpy.data.objects if o.type=="ARMATURE"][0]
 body=max([o for o in bpy.data.objects if o.type=="MESH" and len(o.data.vertices)>500],key=lambda o:len(o.data.vertices))
+NB_BEFORE=len(arm.data.bones)
 me=body.data; mw=body.matrix_world
 gn={g.index:g.name for g in body.vertex_groups}
 cx=sum((mw@v.co).x for v in me.vertices)/len(me.vertices)
@@ -58,17 +59,34 @@ if os.environ.get("DROP")=="inner":
             if gs:
                 n=gn[max(gs,key=lambda g:g.weight).group]
                 c["thigh" if n.startswith(("DEF-thigh","DEF-shin")) else n.split(".")[0]]+=1
-        if c["thigh"]/len(ids)>=0.70: inner.update(ids)
+        rmax=max(r[i] for i in ids)
+        outer_ok=any(len(o)>=300 and max(z[j] for j in o)<=0.85 and min(z[j] for j in o)>=0.30
+                     and max(r[j] for j in o)>rmax*1.15 for o in comps)
+        if c["thigh"]/len(ids)>=0.70 and outer_ok: inner.update(ids)
+        elif c["thigh"]/len(ids)>=0.70: print("DROP_SKIP no outer layer (n=%d rmax=%.3f)"%(len(ids),rmax))
     print("INNER verts=%d"%len(inner))
 keep=set()
+from collections import Counter as _C
+cand=[]
 for ids in comps:
     zs=[z[i] for i in ids]; rs=[r[i] for i in ids]
+    c=_C()
+    for i in ids[:400]:
+        gs=[g for g in me.vertices[i].groups]
+        if gs:
+            n=gn[max(gs,key=lambda g:g.weight).group].split(".")[0]
+            c[n]+=1
+    if sum(v for k,v in c.items() if k in ("DEF-calf","DEF-foot","DEF-toe","DEF-shin"))/max(1,sum(c.values()))>=0.40:
+        print("SKIP_LEGWEAR n=%d"%len(ids)); continue
     if len(ids)<60: continue
     if min(zs)<0.30 or max(zs)>zhi: continue
     if max(rs)<rmin: continue
     if (max(zs)-min(zs))<0.08: continue
-    keep.update(ids)
+    cand.append((len(ids),ids))
 keep -= inner
+cand.sort(key=lambda t:-t[0])
+print("CAND %s"%[(n, round(min(z[i] for i in ids),2), round(max(z[i] for i in ids),2)) for n,ids in cand[:5]])
+for n,ids in cand: keep.update(ids)
 print("KEEP n=%d  (islands=%d)"%(len(keep),len(comps)))
 print("KEEP_Z %.3f-%.3f"%(min(z[i] for i in keep),max(z[i] for i in keep)))
 
@@ -146,7 +164,7 @@ except Exception as e: print("FINISHFAIL",e)
 try: print("BUILD",bpy.ops.auto_skirt.build())
 except Exception as e: print("BUILDFAIL",e)
 bpy.ops.object.mode_set(mode="OBJECT")
-print("BONES %d -> %d"%(0,len(arm.data.bones)))
+print("BONES %d -> %d (+%d)"%(NB_BEFORE,len(arm.data.bones),len(arm.data.bones)-NB_BEFORE))
 
 # ---- 内存接管：只留 AutoSkirt/spine/pelvis，thigh 保原值 ----
 gn={g.index:g.name for g in body.vertex_groups}
@@ -244,3 +262,17 @@ n_mv=0; mx=0.0
 for i in cov: pass
 print("SAMPLE |skirtR00|deg60 -> verts %.1fmm max %.1fmm"%(0.0, 0.0))
 print("DONE d07=%d d10=%d dworld=%d drad=%d dradneg=%d rest=%d"%(d07,d10,dworld,drad,dradn,rest))
+if os.environ.get("EXPORT"):
+    if inner:
+        bm2 = bmesh.new(); bm2.from_mesh(me)
+        bm2.verts.ensure_lookup_table(); bm2.faces.ensure_lookup_table()
+        df = [f for f in bm2.faces if all(v.index in inner for v in f.verts)]
+        bmesh.ops.delete(bm2, geom=df, context="FACES")
+        bm2.to_mesh(me); bm2.free()
+        print("DELETED_FACES %d" % len(df))
+    clear_pose()
+    outp = os.environ["EXPORT"]
+    bpy.ops.object.select_all(action="DESELECT")
+    bpy.ops.export_scene.gltf(filepath=outp, export_format="GLB", use_selection=False,
+                              export_animations=False, export_skins=True, export_yup=True)
+    print("EXPORTED %s %d bytes" % (outp, os.path.getsize(outp)))
