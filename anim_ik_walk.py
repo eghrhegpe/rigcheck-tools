@@ -233,6 +233,12 @@ def main():
     ad = ao.animation_data or ao.animation_data_create()
     ad.action = act
 
+    # 裙×躯干 的绝对对数与体型绑定（腰围/腿长一变，69 就变 81）：闸门改为「相对静止位不变」，
+    # 否则比例调整后每条动作都假 FAIL——和 arm_sweep 的 BASELINE 是同一套做法
+    clear(ao)
+    bpy.context.view_layer.update()
+    base_pl, base_pt = skirt_pairs()
+    print("SKIRT_BASE 裙×腿=%d 裙×躯干=%d（静止位，闸门基准）" % (base_pl, base_pt))
     skirt_log = []
     prev_x = {"L": None, "R": None}
     slides = []
@@ -489,7 +495,10 @@ def main():
     print("EXPORTED", dst)
 
     ok = (mx_ground <= GROUND_TOL and mx_dual <= 0.012
-          and max(x[1] for x in skirt_log) == 0 and max(x[2] for x in skirt_log) <= 69)   # 双支撑只能保一只脚，放宽到 12mm
+          and max(x[1] for x in skirt_log) == 0                       # 穿模是绝对的：0 对
+          and max(x[2] for x in skirt_log) == min(x[2] for x in skirt_log) == base_pt)  # 嵌合对数恒等，不与体型绑死
+    print("SKIRT_WALK_GATE 裙×腿 max=%d（要求 0）｜裙×躯干 %d..%d（要求 = %d）" % (
+        max(x[1] for x in skirt_log), min(x[2] for x in skirt_log), max(x[2] for x in skirt_log), base_pt))
     print("VERDICT %s｜单支撑离地 %.1fmm（≤%.0f）｜双支撑离地 %.1fmm（≤12，髋只有一只）｜速度抖动 %.1fmm/帧" %
           ("PASS" if ok else "FAIL", mx_ground * 1000, GROUND_TOL * 1000,
            mx_dual * 1000, mx_slide * 1000))

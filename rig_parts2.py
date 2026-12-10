@@ -21,6 +21,8 @@ if "--list" in a:
 src, outg = a[0], a[1]
 RENDER = a[a.index("--render") + 1] if "--render" in a else None
 ONLY = a[a.index("--part") + 1] if "--part" in a else None
+# 髋先验：骨架生成器的「腿长」入口。默认 0.47 是件形先验，比例被调整过时必须显式传入
+HIP_PRIOR = float(a[a.index("--hip-prior") + 1]) if "--hip-prior" in a else 0.47
 if ONLY:
     parts.PARTS = [P for P in parts.PARTS if P().name in (ONLY, "core") or P().name.startswith(ONLY)]
     print("ONLY", [P().name for P in parts.PARTS])
@@ -66,7 +68,8 @@ for vs in isl:
                      ay=sum(abs(y) for y in ys)/len(ys)))
 def ramp(v, lo, hi): return max(0.0, min(1.0, (v-lo)/(hi-lo))) if hi != lo else 1.0
 ctx = dict(co=co, n=n, cx=cx, cy=cy, H=H, isl=INFO, ramp=ramp)
-ctx["ref"] = fit(co, n)
+ctx["ref"] = fit(co, n, hip_prior=HIP_PRIOR)
+print("HIPPRIOR %.3f -> z_hip=%.4f" % (HIP_PRIOR, ctx["ref"].z_hip))
 ctx["isl_of"] = {v: k for k, it in enumerate(INFO) for v in it["vs"]}
 ADJ = {}
 for e in me.edges:
