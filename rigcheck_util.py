@@ -1536,3 +1536,26 @@ def stretch_stats(l0, l1, min_edge_mm: float = 4.0, rel: float = 0.15) -> dict:
         "abs_max_mm": float(dmm.max()),
         "fell_back": fell_back,
     }
+
+
+# ── 「按名字选件」的静默空集护栏（2026-12-10 三十六轮） ──────────────────────
+class EmptyMatch(SystemExit):
+    """按前缀/名字筛件，筛出 0 个 → 直接失败，不许"报告照写已生效"。"""
+
+
+def require_hits(what: str, hits, where: str = "", *, allow_empty: bool = False) -> list:
+    """把「筛到的对象」包成带断言的列表。
+
+    为什么要：同一类 bug 在凌波身上犯了三次，每次都不报错、报告照写「已生效」——
+      1. `torso_only.py` 用 `pfx="Gisou"` 去匹配已经改名的 `cloth_top_Gis_01` → for 循环
+         跑了 0 次，主衣 1,369 顶点一直随臂走，上一轮却写"主衣已限躯干"。
+      2. `island_skin.py` 半径 R=0.05 让腕环两片岛取不到皮肤代理 → 权重被清空，
+         `袖子↔Metal` 375mm，脚本只打印了"changed=15"。
+      3. `part_split` 的 zone 规则改名前同理（历史）。
+    三个都是"选择器与数据对不上"，而不是算法错。凡按名字选东西，必须显式断言命中数。
+    """
+    got = list(hits)
+    if not got and not allow_empty:
+        raise EmptyMatch("EMPTY-MATCH %s%s：筛到 0 个对象/顶点，后续循环会静默跑空"
+                         % (what, (" @ " + where) if where else ""))
+    return got

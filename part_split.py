@@ -933,23 +933,35 @@ def _z_split(items):
 
 
 def verify(body, made):
-    """拆分无损：顶点数守恒 + 每件逐点对回原坐标。返回 json 片段。"""
+    """拆分无损：顶点数守恒 + 每件逐点对回原坐标。返回 json 片段。
+
+    2026-12-10 三十六轮补：原来只比 `source_verts` 的前 N 个点，件里**多出来的顶点**
+    （重算法线/加修改器/二次拆分留下的）根本不在检查范围，`verts_match` 仍会是 True。
+    现在逐件记 `extra`，任何一件多顶点即 `verts_match=False`。
+    """
     me = body.data
     total = sum(m["verts"] for _, m in made)
     maxd = 0.0
     covered = set()
+    extra = []
     for ob, m in made:
         src = list(ob["source_verts"])
         covered.update(src)
+        n_ob = len(ob.data.vertices)
+        if n_ob != len(src):
+            extra.append((ob.name, n_ob, len(src)))
         for i, gi in enumerate(src):
+            if i >= n_ob:
+                break
             a = ob.data.vertices[i].co
             b = me.vertices[gi].co
             maxd = max(maxd, max(abs(a[k] - b[k]) for k in range(3)))
     all_src = set(range(len(me.vertices)))
-    match = covered == all_src          # 去重守恒：允许块界顶点两侧各留一份
+    match = (covered == all_src) and not extra   # 去重守恒：允许块界顶点两侧各留一份
     return {"verts_src": len(me.vertices), "verts_parts": total,
             "dup_verts": total - len(covered),
             "verts_match": match,
+            "part_vert_mismatch": extra[:8],
             "max_delta_mm": round(maxd * 1000.0, 6)}
 
 
