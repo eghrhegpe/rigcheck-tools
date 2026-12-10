@@ -54,5 +54,12 @@ adj2 = build_adj(np.array([[0, 1]]), np.array([0.010]))
 res3 = fc.tip_pair_web(V2, adj2, [0, 1], [0, 1], merge_pairs=0.02)
 check("同面双凸起 ratio=1 → WARN", res3["verdict"].startswith("WARN") and res3["max_ratio"] == 1.0)
 
+
+# 手部组名正则：自建 f 骨（DEF-f1.01.R）此前不被认作手部组 → 指管读 0、G10 误报少指
+for _n in ("DEF-f1.01.R", "DEF-f7.03.L", "DEF-hand.R", "DEF-f_index.01.L"):
+    check("手部组名命中 %s" % _n, bool(fc.HAND_GROUP_PAT.search(_n)))
+for _n in ("DEF-upperarm.L", "DEF-shin.R", "sleeve_R"):
+    check("非手部组名不命中 %s" % _n, not fc.HAND_GROUP_PAT.search(_n))
+
 print("OK %d 项（tip_pair_web / web_verdict 边界）" % OK)
 raise SystemExit(1 if FAIL else 0)

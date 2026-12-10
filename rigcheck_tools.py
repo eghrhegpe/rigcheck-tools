@@ -83,6 +83,26 @@ TOOLS = {
         "file": "hand_finger_bones.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "从测地中轴自动放指骨（每管 3 节，父 DEF-hand），自验骨中点入管与摆骨零串扰",
     },
+    "hand_follow": {
+        "file": "hand_follow.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "中节跟随率三路对照（只转.03/只转.01/只转.02）+ 抓握口径中节/末端比（ADR 二十.97）",
+    },
+    "hand_accept": {
+        "file": "hand_accept.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "手部验收一条命令：指数量/蹼比/跨链串/指骨覆盖/20°动作档，五判据一表一总判（见 ADR 二十.96）",
+    },
+    "hand_web_cut": {
+        "file": "hand_web_cut.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "分离蹼实验：删掉顶点跨 ≥2 指链的面，让手指成独立筒，量屈曲 p95/自交（切口开洞，见 ADR 二十.95）",
+    },
+    "hand_web_blend": {
+        "file": "hand_web_blend.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "蹼区权重过渡：指家族内 N 轮 Laplacian 平滑，分类报同指/蹼/掌三类边 p95",
+    },
+    "hand_joint_ring": {
+        "file": "hand_joint_ring.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "指关节插支撑环（跨关节平面边细分，保 deform 层），量屈曲卫生（实验：无效，见 ADR 二十.93）",
+    },
     "hand_pose": {
         "file": "hand_pose.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "手骨姿势试跑：三段屈曲/过伸、可选弧长高斯过渡重刷指骨权重，出 p95/自交/管外位移读数并可存盘",
@@ -916,3 +936,11 @@ TOOLS["stress_shot"] = {"file": "stress_shot.py", "runner": "blender_file", "dig
                        "purpose": "极限姿态特写：把 walk 循环换不出来的破绽用深折姿态逼出来"}
 TOOLS["suspect_render"] = {"file": "suspect_render.py", "runner": "py", "digest": None, "entry": None,
                           "purpose": "可疑件定位渲染：把拓扑缺陷投影成图，供人目检/圈选局部重试"}
+TOOLS["skirt_collide"] = {"file": "skirt_collide.py", "runner": "blender_script", "digest": None, "entry": "raw",
+                          "purpose": "裙-腿 BVH 穿模探针：island 裙面 + legs= 腿面缓存 + rest/pose 双测出 delta"}
+TOOLS["skirt_weight_clip"] = {"file": "skirt_weight_clip.py", "runner": "blender_script", "digest": None, "entry": "raw",
+                              "purpose": "把自动裙骨权重裁回裙片岛；--takeover 清旧硬绑（PROTECT 腿部链不动）"}
+TOOLS["skirt_autobone"] = {"file": "skirt_autobone.py", "runner": "blender_script", "digest": None, "entry": "raw",
+                           "purpose": "无头跑 ColeHu 裙骨插件：岛筛裙片→8 链×4 节，导出带 AutoSkirt 的 GLB"}
+TOOLS["semantic_bind_audit"] = {"file": "semantic_bind_audit.py", "runner": "blender_script", "digest": None, "entry": "raw",
+                                "purpose": "岛级语义体检：裙摆绑手骨（SKIRT_ON_ARM）/头绑腿（HEAD_ON_LEG），一次扫全库"}

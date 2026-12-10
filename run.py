@@ -1002,6 +1002,31 @@ def cmd_deliver(a) -> int:
         if err_log.exists():
             err_log.unlink()
 
+    # `--hand`：五栏手部验收并联进交付（指数量/蹼比/跨链串/覆盖/20°动作档）。
+    # 只记账默认不拦：手部红格多半是「几何多指」这类改不动的资产缺陷，让它拦住交付等于逼人
+    # 跳过闸门（先例：defects 由 strict 降 auto）。出口件显式 `--hand fail`。
+    if getattr(a, "hand", ""):
+        hand_json = _rep_dir / f"{asset}{_tag}_hand.json"
+        try:
+            hand_json.unlink()
+        except FileNotFoundError:
+            pass
+        print(f"  手部验收 {a.hand} → {hand_json.name}")
+        p_h = run_blender("hand_accept.py", ["--side", "both", "--json", str(hand_json)],
+                          blend=blend, verbose=a.verbose)
+        if _crash("手部验收", p_h, hand_json):
+            if a.hand == "fail":
+                _die("手部验收崩溃（rc=%s）→ 本轮无手部读数，交付中止" % p_h.returncode)
+        else:
+            try:
+                hrep = json.loads(hand_json.read_text(encoding="utf-8"))
+                hstate, hwhy = hand_block_state(hrep, a.hand)
+            except Exception as e:      # 报告坏掉也要留痕，不能静默当 PASS
+                hstate, hwhy = "SKIP_OR_BROKEN", f"报告读不出：{type(e).__name__}: {e}"
+            print(f"  手部验收 {hstate}：{hwhy}")
+            if a.hand == "fail" and hstate in ("FAIL", "SKIP_OR_BROKEN"):
+                _die(f"hand fail：{hwhy} → 见 {hand_json.name}")
+
     # `--defects`：判词来自「印得出/看得见」两轴（defect_inv），不是内部百分位。
     # auto 只记账不拦；strict 用 render 硬线（同件 ≥2mm 自交 0、翻转 0）拦交付。
     if getattr(a, "defects", ""):
@@ -3576,6 +3601,49 @@ def cmd_genintake(a) -> int:
     return genintake.run(a)
 
 
+def hand_block_state(report, mode="warn", expect=5):
+    """hand_accept 报告的阻断判定（纯函数，供单测）。
+
+    语义与 hand_accept 一致：WARN/SKIP 不阻断，只有 FAIL 阻断，且仅在 mode="fail" 时才拦。
+    返回 (state, why)：state ∈ PASS / PASS-WARN / FAIL / SKIP_OR_BROKEN。
+    """
+    if not report:
+        return ("SKIP_OR_BROKEN", "没读到 hand_accept 报告")
+    v = str(report.get("verdict") or "")
+    if v not in ("PASS", "PASS-WARN", "FAIL"):
+        return ("SKIP_OR_BROKEN", "判词缺失：%r" % v)
+    reds = [r["row"] for side in (report.get("sides") or {}).values()
+            for r in side.get("rows", []) if r.get("state") == "FAIL"]
+    if v == "FAIL":
+        return ("FAIL", "红格：%s" % ",".join(sorted(set(reds)) or ["-"]))
+    if v == "PASS-WARN":
+        warns = [r["row"] for side in (report.get("sides") or {}).values()
+                 for r in side.get("rows", []) if r.get("state") == "WARN"]
+        return ("PASS-WARN", "告警：%s（不阻断）" % ",".join(sorted(set(warns)) or ["-"]))
+    return ("PASS", "五栏全过")
+
+
+def cmd_hand(a) -> int:
+    """手部验收一条命令（hand_accept 的 CLI 壳）：指数量/蹼比/跨链串/覆盖/动作档。"""
+    out = Path(a.out) if a.out else REPORTS / "legacy" / "hand.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        out.unlink()                     # 与 gate 同款护栏：崩溃不得复用上一轮读数
+    except FileNotFoundError:
+        pass
+    p = run_blender("hand_accept.py", ["--side", str(a.side), "--expect", str(a.expect),
+                                    "--curl", str(a.curl), "--json", str(out)],
+                    blend=a.blend, verbose=a.verbose)
+    if _crash("手部验收", p, out):
+        return 2
+    rep = json.loads(out.read_text(encoding="utf-8"))
+    state, why = hand_block_state(rep, getattr(a, "hand_mode", "warn"), a.expect)
+    print(f"  手部验收 {state}：{why} → {out.name}")
+    if getattr(a, "hand_mode", "warn") == "fail" and state in ("FAIL", "SKIP_OR_BROKEN"):
+        return 1
+    return 0
+
+
 def cmd_intake(a) -> int:
     """下载目录进门分析（`122`）：散件/zip 落 Downloads 待认领时的快速层；已知资产+批变体走 genintake。"""
     import intake_watch
@@ -5232,6 +5300,9 @@ def main(argv=None) -> int:
     d.add_argument("--step", type=int, default=4)
     d.add_argument("--poses", action="store_true",
                    help="形变步追加命名复合姿态（抬臂/步行等），对接 forge 的绑定验收口径")
+    d.add_argument("--hand", default="",
+                   choices=["auto", "warn", "fail"],
+                   help="手部验收（hand_accept）并联进交付链：auto/warn 只记账，fail 用红格阻断")
     d.add_argument("--s3gate", default="",
                    help="可选：s3gate.py --json 报告；透传 manifest 冻结 checks.s3gate。"
                         "填 auto = deliver 自己在交付 GLB 上跑一遍（3–4s，只记录不拦交付）")
@@ -5969,6 +6040,17 @@ def main(argv=None) -> int:
                     help="资产根（默认自动探测资源区 rigcheck-assets：嵌套 B / 平级 A 都认；"
                          "生成源放错仓会被落点自检拦下，显式传则覆盖，docs/740）")
     gi.set_defaults(func=cmd_genintake)
+
+    hd = sub.add_parser("hand", help="手部验收一条命令（指数量/蹼比/跨链串/覆盖/动作档）",
+                        parents=[common])
+    hd.add_argument("--blend", required=True)
+    hd.add_argument("--side", default="both")
+    hd.add_argument("--expect", type=int, default=5)
+    hd.add_argument("--curl", default="20,20,20")
+    hd.add_argument("--out")
+    hd.add_argument("--hand-mode", default="warn", choices=["warn", "fail"],
+                    help="fail=红格阻断（WARN/SKIP 仍不拦）")
+    hd.set_defaults(func=cmd_hand)
 
     it = sub.add_parser("intake",
                         help="下载目录进门分析（122）：散件/zip 待认领时快速层；已知资产+批变体走 genintake",

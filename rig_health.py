@@ -541,3 +541,67 @@ def follow_probe(rig, mesh, target_bone, region_names, delta=0.04, axis=2, min_w
             "stretch_p99": round(rr[int(len(rr) * 0.99)], 3) if rr else 0.0,
             "stretch_max": round(rr[-1], 3) if rr else 0.0,
             "verts": len(pidx), "edges": len(rr), "forced_ik": len(tokens)}
+
+
+def rigid_follow_probe(rig, mesh, target_bone, region_names, delta=0.04, axis=2,
+                       min_weight=0.2, ensure_ik=True):
+    """跟手判据（v2）：整只脚应**刚性**跟着目标走，因此量「刚性拟合残差」而不是位移比。
+
+    为什么要换：IK 只约束位置不约束朝向，挪目标 40mm 会让脚骨转，趾尖在 200mm 力臂上
+    扫出 265mm（`lian_tri_atlas_animated` 实测 ratio 6.636）。位移比因此不可用；
+    真正要看的是「脚这块蒙皮有没有被撕开/缩扁」——即 Kabsch 拟合后的残差。
+    """
+    import bpy, math
+
+    tokens = force_ik(rig) if ensure_ik else []
+    settle()
+    pidx = [i for i, v in enumerate(mesh.data.vertices)
+            if any(mesh.vertex_groups[g.group].name in region_names and g.weight >= min_weight
+                   for g in v.groups)]
+
+    def snap():
+        dg = bpy.context.evaluated_depsgraph_get()
+        dg.update()
+        ev = mesh.evaluated_get(dg)
+        me = ev.to_mesh()
+        out = [tuple(v.co) for v in me.vertices]
+        ev.to_mesh_clear()
+        return out
+
+    r0 = snap()
+    pb = rig.pose.bones[target_bone]
+    base = pb.location[:]
+    loc = list(base)
+    loc[axis] += delta
+    pb.location = loc
+    settle()
+    p0 = snap()
+    pb.location = base
+    if tokens:
+        restore_fk(rig, tokens)
+    settle()
+
+    import numpy as np
+    a = np.array([r0[i] for i in pidx], dtype=np.float64)
+    b = np.array([p0[i] for i in pidx], dtype=np.float64)
+    if len(a) < 4:
+        return {"bone": target_bone, "verts": len(a), "error": "region too small"}
+    ca, cb = a.mean(0), b.mean(0)
+    H = (a - ca).T @ (b - cb)
+    u, s, vt = np.linalg.svd(H)
+    d = np.sign(np.linalg.det(vt.T @ u.T))
+    R = vt.T @ np.diag([1, 1, d]) @ u.T
+    fit = (R @ (a - ca).T).T + cb
+    resid = np.linalg.norm(b - fit, axis=1) * 1000.0
+    ang = math.degrees(math.acos(max(-1.0, min(1.0, (np.trace(R) - 1) / 2))))
+
+    def q(p):
+        v = np.percentile(resid, p)
+        return round(float(v), 2)
+
+    return {"bone": target_bone, "verts": int(len(a)), "forced_ik": len(tokens),
+            "centroid_mm": [round(float(x), 1) for x in (cb - ca) * 1000],
+            "rotation_deg": round(ang, 1),
+            "resid_rms": round(float(np.sqrt((resid ** 2).mean())), 2),
+            "resid_p95": q(95), "resid_p99": q(99), "resid_max": round(float(resid.max()), 2),
+            "rigid": bool(q(99) <= 3.0)}

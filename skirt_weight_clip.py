@@ -7,14 +7,16 @@
 用法：blender -b -P _rigcheck/skirt_weight_clip.py -- <in.glb> <out.glb> <zmin_cap> <zmax_cap> <rmin> [keep]
   keep=island（默认，按岛筛裙片）| sel（保留原有非零权重顶点）
 """
-import bpy, sys, math, bmesh
+import bpy, sys, math, bmesh, os
+HMIN = float(os.environ.get("SKIRT_HMIN", "0.10"))
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 src, dst = argv[0], argv[1]
 zcap_lo, zcap_hi, rmin = float(argv[2]), float(argv[3]), float(argv[4])
 zfloor = float(argv[5]) if len(argv) > 5 else 0.0
 takeover = (len(argv) > 6 and argv[6] == "takeover")
-ALLOW = ("AutoSkirt_", "DEF-spine", "DEF-pelvis", "DEF-thigh")
+ALLOW = ("AutoSkirt_", "DEF-spine", "DEF-pelvis")
+PROTECT = ("DEF-thigh", "DEF-calf", "DEF-shin", "DEF-foot", "DEF-toe")
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=src)
@@ -43,7 +45,7 @@ for ids in comps:
     for i in ids:
         w = body.matrix_world @ me.vertices[i].co
         zs.append(w.z); rs.append(math.hypot(w.x - cx, w.y - cy))
-    if min(zs) <= zcap_lo and min(zs) >= zfloor and max(zs) <= zcap_hi and (max(zs) - min(zs)) >= 0.10 and max(rs) >= rmin:
+    if min(zs) <= zcap_lo and min(zs) >= zfloor and max(zs) <= zcap_hi and (max(zs) - min(zs)) >= HMIN and max(rs) >= rmin:
         keep.update(ids)
 
 sk = [g for g in body.vertex_groups if g.name.startswith("AutoSkirt")]
@@ -59,12 +61,27 @@ for v in me.vertices:
             pass
     if touched:
         cleared += 1
-        tot = sum(gg.weight for gg in v.groups)
+        keepw = sum(gg.weight for gg in v.groups
+                    if body.vertex_groups[gg.group].name.startswith(PROTECT))
+        tot = sum(gg.weight for gg in v.groups
+                  if not body.vertex_groups[gg.group].name.startswith(PROTECT))
+        free = max(0.0, 1.0 - keepw)
         if tot > 0:
             for gg in v.groups:
-                gg.weight = gg.weight / tot
+                if body.vertex_groups[gg.group].name.startswith(PROTECT):
+                    continue
+                gg.weight = gg.weight / tot * free
+
+def thigh_sum():
+    tot = 0.0
+    for v in me.vertices:
+        for g in v.groups:
+            if body.vertex_groups[g.group].name.startswith(PROTECT):
+                tot += g.weight
+    return tot
 
 if takeover:
+    tsum_before = thigh_sum()
     fixed = 0
     for v in me.vertices:
         if v.index not in keep:
@@ -73,7 +90,7 @@ if takeover:
         names = {gi: body.vertex_groups[gi].name for gi, _w in gs}
         for gi, w in gs:
             n = names[gi]
-            if n.startswith(ALLOW):
+            if n.startswith(ALLOW) or n.startswith(PROTECT):
                 continue
             body.vertex_groups[gi].remove([v.index])
             fixed += 1
@@ -87,12 +104,18 @@ if takeover:
                     body.vertex_groups[gi].add([v.index], min(w, 0.25), "REPLACE")
                 except RuntimeError:
                     pass
-        tot = sum(gg.weight for gg in v.groups)
+        keepw = sum(gg.weight for gg in v.groups
+                    if body.vertex_groups[gg.group].name.startswith(PROTECT))
+        tot = sum(gg.weight for gg in v.groups
+                  if not body.vertex_groups[gg.group].name.startswith(PROTECT))
+        free = max(0.0, 1.0 - keepw)
         if tot > 0:
             for gg in v.groups:
-                gg.weight = gg.weight / tot
+                if body.vertex_groups[gg.group].name.startswith(PROTECT):
+                    continue
+                gg.weight = gg.weight / tot * free
         fixed += 1
-    print("TAKEOVER edges %d" % fixed)
+    print("TAKEOVER edges %d  thigh_sum %.1f -> %.1f" % (fixed, tsum_before, thigh_sum()))
 
 print("KEEP %d  CLEARED %d  groups %d" % (len(keep), cleared, len(sk)))
 bpy.ops.object.select_all(action="DESELECT")

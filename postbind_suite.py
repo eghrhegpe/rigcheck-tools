@@ -82,6 +82,10 @@ def main(argv=None) -> int:
     ap.add_argument("--obj-t", default=None, help="T 姿生成源 OBJ（可选）")
     ap.add_argument("--deep", action="store_true")
     ap.add_argument("--quick", action="store_true")
+    ap.add_argument("--relax", action="store_true",
+                    help="加跑接缝自动松弛（超 --relax-baseline 才动手，产出 <stem>.relaxed.blend）")
+    ap.add_argument("--relax-baseline", type=float, default=3.69,
+                    help="接缝峰值基线 mm（人工作者 3.69）")
     ap.add_argument("--timeout", type=int, default=900)
     ap.add_argument("--clip-timeout", type=int, default=600)
     ap.add_argument("--part-gap-tol", type=float, default=25.0,
@@ -114,6 +118,10 @@ def main(argv=None) -> int:
     stages = list(CORE)
     if a.quick:
         stages = [s for s in stages if s[0] in ("splitgate", "bindgate", "partgap", "contract")]
+    if a.relax:
+        # 接缝自动松弛（2026-12-10）：探针超基线才动手，写完落 <stem>.relaxed.blend，
+        # 不改 a.blend；判词只做提示级，避免把「修好了」当 FAIL。
+        stages.append(("seamrelax", "advisory", "接缝自动定位+带平滑（超 --baseline 才动手）"))
 
     results = []
     for sid, level, desc in stages:
@@ -143,6 +151,13 @@ def main(argv=None) -> int:
                    "--tol", str(a.part_gap_tol), "--json", os.path.join(out, "part_gap.json")]
             if a.part_gap_class_tol:
                 cmd += ["--class-tol", a.part_gap_class_tol]
+        elif sid == "seamrelax":
+            stem = os.path.splitext(os.path.basename(a.blend))[0]
+            cmd = [sys.executable, os.path.join(script, "seam_relax.py"),
+                   "--blend", a.blend,
+                   "--out", os.path.join(os.path.dirname(a.blend), stem + ".relaxed.blend"),
+                   "--json", os.path.join(out, "seamrelax.json"),
+                   "--baseline", str(a.relax_baseline)]
         else:
             cmd = [sys.executable, RUN, sid, "--blend", a.blend] + EXTRA_ARGS.get(sid, [])
             if sid in ("weights", "audit", "response"):

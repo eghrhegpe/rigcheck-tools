@@ -37,7 +37,7 @@ FOLLOW = {"leftUpperLeg": ["leftLowerLeg", "leftFoot"],
           "leftLowerArm": ["leftHand"],
           "leftUpperArm": ["leftLowerArm", "leftHand"],
           "hips": ["spine", "head", "leftUpperLeg", "leftFoot"],
-          "spine": ["head", "leftUpperLeg", "leftFoot"],
+          "spine": ["head", "leftUpperArm", "leftHand", "leftUpperLeg", "leftFoot"],
           "head": []}
 SIDE = {"leftUpperLeg": "leftFoot", "leftArm": "leftHand"}
 
@@ -177,7 +177,7 @@ for slot in [s.strip() for s in a.slots.split(",") if s.strip()]:
     rec["mesh_bb_move_mm"] = None
     fol = [p for p in FOLLOW.get(slot, []) if p in dlt]
     moved = [p for p in probes if dlt.get(p, 0) > 5.0]
-    if slot in ("hips", "spine") and "leftFoot" in dlt and dlt["leftFoot"] < 5.0:
+    if slot == "hips" and "leftFoot" in dlt and dlt["leftFoot"] < 5.0:
         rec["verdict"] = "ROOT_NO_LEG"      # 骨层级扁平：根/脊柱不带动腿
     elif (rec.get("skin_avg_mm") or 0) < 2.0:
         rec["verdict"] = "NO_WEIGHT"

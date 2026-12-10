@@ -24,6 +24,8 @@
 import sys
 import json
 
+import re
+
 import numpy as np
 
 HERE = __import__("os").path.dirname(__import__("os").path.abspath(__file__))
@@ -136,7 +138,13 @@ def pick_part(bone, prefer=None):
     return name
 
 
-def count_side(side, part=None, bone=None, merge=0.018, expect=5):
+# 手部组名：Rigify 命名（finger/thumb/f_index…）+ 自建 f 骨（DEF-f1.01.R）。
+# 只用 Rigify 那串会把自建 f 骨整只漏掉（wsmooth 件指管读 0），这条是硬约束。
+HAND_GROUP_PAT = re.compile(
+    r"(hand|finger|thumb|f_index|f_middle|f_ring|f_pinky|(^|[^a-z])f\d)", re.I)
+
+
+def count_side(side, part=None, bone=None, merge=0.018, expect=5, strict_side=False):
     bone = bone or ("DEF-hand." + side)
     arm = next((o for o in bpy.data.objects if o.type == "ARMATURE" and bone in o.data.bones), None)
     if arm is None:
@@ -146,8 +154,15 @@ def count_side(side, part=None, bone=None, merge=0.018, expect=5):
     # 手部顶点 = 手骨 + 任何指骨（Rigify 的 DEF-f_index.01.L 一类）：
     # 只按 hand 权重圈，正确绑定的手会把手指全漏掉（茉子实测只剩 1 个凸起）。
     import re
-    pat = re.compile(r"(hand|finger|thumb|f_index|f_middle|f_ring|f_pinky)", re.I)
+    # 自建指骨命名 `DEF-f1.01.R` 不含 finger/thumb 字样，只用旧正则会把整只手指管漏掉
+    # （wsmooth 件实测只手骨权重 48 点、指管读成 0）。加 f\d 一支。
+    pat = HAND_GROUP_PAT
     groups = {g.index: g.name for g in m.vertex_groups if pat.search(g.name)}
+    if strict_side:
+        # 整身件里两只手都在同一网格：不按侧过滤会把 L+R 合成一只手来数（barbara 实测 0）。
+        sub = {k: v for k, v in groups.items() if v.endswith("." + side)}
+        if sub:
+            groups = sub
     V = np.array([(m.matrix_world @ v.co)[:] for v in m.data.vertices])
     W = np.zeros(len(V))
     for v in m.data.vertices:

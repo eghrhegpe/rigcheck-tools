@@ -42,7 +42,22 @@ dg = bpy.context.evaluated_depsgraph_get()
 snap = sample_world(ms, dg)
 rest = {n: v[0] for n, v in snap.items()}
 edges = {n: v[1] for n, v in snap.items()}
-mesh = ms[0]
+# 分件资产里脚不一定在第一张网格上：按「DEF-foot.L/R 权重顶点最多」挑，否则 foot_idx=0 直接崩
+# （2026-12-10 congyu_sym_animated.glb 踩到 IndexError）。挑不到就报 SKIP，不猜。
+def _foot_cnt(m):
+    gi = {g.index for g in m.vertex_groups if g.name.startswith("DEF-foot.")}
+    if not gi:
+        return 0
+    return sum(1 for v in m.data.vertices
+               if sum(g.weight for g in v.groups if g.group in gi) > 0.5)
+
+
+cands = [(m, _foot_cnt(m)) for m in ms]
+mesh, n_foot_best = max(cands, key=lambda t: t[1])
+if n_foot_best == 0:
+    print("IK_SKIP no mesh carries DEF-foot weights >0.5")
+    json.dump({"skip": "no_foot_verts"}, open(OUT, "w"), ensure_ascii=False, indent=1)
+    raise SystemExit(0)
 vg = {g.name: g.index for g in mesh.vertex_groups}
 
 def region(idx_bones, thresh=0.5):
@@ -76,7 +91,24 @@ for side in ("L", "R"):
         return (arm.matrix_world @ pb_foot.head - tgt.matrix_world.translation).length * 1000.0
 
     c_rest = closure()
+    # 自检闸（文档开头就写了「rest 时闭合应 <0.1mm」但一直没人拦）：rest 闭合超过 0.5mm 说明
+    # 目标没落在末端骨上，后面所有读数都是错的。congyu_sym 这类件 rest 闭合 5.975mm、
+    # 抬 40mm 后 45.6mm，ratio 0.271 就是这种垃圾读数（2026-12-10）。命中即整侧判 INVALID。
+    if c_rest > 0.5:
+        print("IK", side, json.dumps({"error": "SELFCHECK_FAIL", "closure_rest_mm": round(c_rest, 3)}, ensure_ascii=False))
+        res[side] = {"error": "SELFCHECK_FAIL", "closure_rest_mm": round(c_rest, 3)}
+        pb_shin.constraints.remove(c)
+        if MODE == "copyrot":
+            for cc in list(pb_foot.constraints):
+                pb_foot.constraints.remove(cc)
+        bpy.data.objects.remove(tgt, do_unlink=True)
+        clear_pose(arm); bpy.context.view_layer.update()
+        continue
     foot_idx = region([foot]); shin_idx = region([shin, foot])
+    if len(foot_idx) == 0:
+        print("IK", side, json.dumps({"error": "NO_FOOT_VERTS"}, ensure_ascii=False))
+        res[side] = {"error": "NO_FOOT_VERTS"}
+        continue
     knee_z = (arm.matrix_world @ pb_shin.head).z
     if "--knee" not in argv:
         shin_idx = shin_idx[rest[mesh.name][shin_idx][:, 2] < knee_z - 0.03]
@@ -113,6 +145,20 @@ for side in ("L", "R"):
             print("WORST", round(float(r_all[k]), 2), "l0", round(float(l0[k]) * 1000, 1), "mm",
                   "midz", round(float((pa[2] + pbb[2]) / 2), 1), "midx", round(float((pa[0] + pbb[0]) / 2), 1),
                   "midy", round(float((pa[1] + pbb[1]) / 2), 1), "A", wa, "B", wb)
+    if closure() > 5.0:
+        # 第二道闸：抬完位移后末端骨离目标 >5mm，说明裸 2 骨 IK 被上层 COPY_TRANSFORMS 覆盖，
+        # 脚根本没跟（koharu refit 上 closure 40.279 / ratio 0.085 就是这种）。整侧判 INVALID，
+        # 不把这种读数写进台账（2026-12-10）。
+        print("IK", side, json.dumps({"error": "IK_OVERRIDDEN", "closure_mm": round(closure(), 3),
+                                      "ratio": round(med / MM, 3)}, ensure_ascii=False))
+        res[side] = {"error": "IK_OVERRIDDEN", "closure_mm": round(closure(), 3)}
+        pb_shin.constraints.remove(c)
+        if MODE == "copyrot":
+            for cc in list(pb_foot.constraints):
+                pb_foot.constraints.remove(cc)
+        bpy.data.objects.remove(tgt, do_unlink=True)
+        clear_pose(arm); bpy.context.view_layer.update()
+        continue
     res[side] = {"knee_rest_deg": None, "foot_verts": int(len(foot_idx)), "shin_foot_edges": int(len(l0)),
                  "closure_rest_mm": round(c_rest, 3), "closure_mm": round(closure(), 3),
                  "ratio": round(ratio, 3), "ratio_minus_1": round(abs(ratio - 1), 3),

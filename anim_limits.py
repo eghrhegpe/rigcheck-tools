@@ -35,6 +35,9 @@ try:                      # 纯函数要给 selftest 用
 except ModuleNotFoundError:  # pragma: no cover
     bpy = None
 import numpy as np
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rig_names import resolver
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from riglib import bind_action, clear_pose, pick_armature  # noqa: E402
@@ -104,6 +107,20 @@ def _ang(a, b):
 
 
 def _hinge(arm, pb):
+    """铰链轴：按语义给固定世界轴，避免混音骨 roll 不统一导致符号翻转。
+
+    2026-12-09：原实现取 `pb.matrix` 的第 0 列（骨本地 X）。Rigify 的 DEF 骨本地 X 正好是
+    铰链轴，而 mixamo 类骨的前后摆落在本地 **Z**（实测茉子制服 UpLeg/Leg），于是同一段
+    动作左右腿被算成 `膝 −38..38`。腿在矢状面（x–z）屈伸 ⇒ 轴取世界 Y；臂在水平面
+    摆动 ⇒ 轴取世界 Z。都没命中时回落到原「本地 X」。
+    """
+    name = pb.name.split(":")[-1]
+    if any(k in name for k in ("UpLeg", "thigh", "thigh_fk", "Leg", "shin", "shin_fk")):
+        return np.array([0.0, 1.0, 0.0])
+    if any(k in name for k in ("Arm", "upper_arm", "forearm", "ForeArm", "Hand", "hand")):
+        return np.array([0.0, 0.0, 1.0])
+    if any(k in name for k in ("Foot", "foot", "Toe", "toe")):
+        return np.array([0.0, 1.0, 0.0])
     return np.array(arm.matrix_world @ pb.matrix, dtype=np.float64)[:3, 0]
 
 
@@ -113,11 +130,17 @@ def _signed(arm, a, b, pb):
 
 
 def _bones(arm, side):
+    """骨名族解析（2026-12-09）：Rigify `DEF-*` 与 mixamo `mixamorig:*` 两族都认。
+
+    原先写死 `DEF-thigh.L` 等，mixamo 类骨架 _bones 返回空 dict，measure 输出全 0、
+    判成 FROZEN（实测 fk_v1 被误判）。
+    """
     d = {}
-    for key, name in (("thigh", f"DEF-thigh.{side}"), ("shin", f"DEF-shin.{side}"),
-                      ("foot", f"DEF-foot.{side}"), ("upper", f"DEF-upper_arm.{side}"),
-                      ("fore", f"DEF-forearm.{side}")):
-        if name in arm.pose.bones:
+    r = resolver(arm)
+    for key, sem in (("thigh", "thigh"), ("shin", "shin"), ("foot", "foot"),
+                     ("upper", "upper"), ("fore", "fore")):
+        name = r(sem, side)
+        if name and name in arm.pose.bones:
             d[key] = arm.pose.bones[name]
     return d
 
@@ -158,10 +181,11 @@ def measure(arm, act, sides=("L", "R")):
         rest_len[side] = {k: float(np.linalg.norm(_vec(arm, pb)))
                           for k, pb in b.items() if k in ("thigh", "shin")}
     stretch = 0.0
-    root = arm.pose.bones.get("DEF-hips") or arm.pose.bones.get("hips") or arm.pose.bones.get("root")
-    marks = [pb for pb in (arm.pose.bones.get(n) for n in
-                           ("DEF-hand.L", "DEF-hand.R", "DEF-foot.L", "DEF-foot.R",
-                            "DEF-head", "head")) if pb is not None]
+    root = arm.pose.bones.get(resolver(arm)("hips", "L") or "hips")
+    r = resolver(arm)
+    marks = [arm.pose.bones[n] for n in (r("hand", "L"), r("hand", "R"), r("foot", "L"),
+                                         r("foot", "R"), r("head", "L"))
+             if n and n in arm.pose.bones]
     mpos = []
     root_pos = []
     for f in range(f0, f1 + 1):

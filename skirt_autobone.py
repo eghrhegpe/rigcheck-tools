@@ -13,6 +13,7 @@
    要改权重只能走 UI，或生成后自己重刷权重。
 """
 import bpy,sys,math,os
+HMIN = float(os.environ.get("SKIRT_HMIN", "0.10"))
 sys.path.insert(0,"/tmp")
 import skirt_bone_generator as addon
 addon.register()
@@ -48,7 +49,7 @@ for ids in comps:
     for i in ids:
         w=body.matrix_world@me.vertices[i].co
         zs.append(w.z); rs.append(math.hypot(w.x-cx,w.y-cy))
-    if min(zs)<=zlo and max(zs)<=zhi and (max(zs)-min(zs))>=0.10 and max(rs)>=rad:
+    if min(zs)<=zlo and max(zs)<=zhi and (max(zs)-min(zs))>=HMIN and max(rs)>=rad:
         keep.update(ids)
 cnt=0
 for v in me.vertices:
