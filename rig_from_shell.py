@@ -25,6 +25,7 @@ src = A[0]
 rdir = A[A.index("--render") + 1] if "--render" in A else None
 save = A[A.index("--save") + 1] if "--save" in A else None
 sh_d = float(A[A.index("--shoulder-d") + 1]) if "--shoulder-d" in A else 0.075
+sh_d_given = "--shoulder-d" in A   # 显式给了就必须生效，不能再被 joints 覆盖
 JNT = json.load(open(A[A.index("--joints") + 1])) if "--joints" in A else None
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -36,6 +37,16 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=src)
 ms = [x for x in bpy.data.objects if x.type == "MESH" and len(x.data.vertices)]
 n_obj = len(ms)
+# 部件身份必须在 join **前**落到顶点属性上：Tripo 的 glb 自带 103 个 tripo_part_N 对象，
+# join 之后对象名消失，只剩这一列整型能告诉我们"这块布是哪个部件"
+if n_obj > 1:
+    for x in ms:
+        name = x.name.split("_")[-1]
+        pid = int(name) if name.isdigit() else -1
+        att = x.data.attributes.get("part")
+        if att is None:
+            att = x.data.attributes.new("part", "INT", "POINT")
+        att.data.foreach_set("value", np.full(len(x.data.vertices), pid, dtype=np.int32))
 if n_obj > 1:
     bpy.ops.object.select_all(action="DESELECT")
     for x in ms:
@@ -147,7 +158,10 @@ for sgn, name in ((1, "L"), (-1, "R")):
         elbow = sh_d + span_ * U / tot
         wrist = sh_d + span_ * (U + F) / tot
         src = "proportion:17.5:15.2:10.8"
-    sh_use = sh_d_n
+    # 显式 --shoulder-d 优先；否则才用实测关节
+    sh_use = sh_d if sh_d_given else sh_d_n
+    if sh_d_given and abs(sh_d - sh_d_n) > 1e-6:
+        print("SHELL shoulder override: joints=%.4f -> cli=%.4f" % (sh_d_n, sh_d))
     span = tip - sh_use
     ks = sorted([k[1] for k in ctr if k[0] == name])
     if not ks:

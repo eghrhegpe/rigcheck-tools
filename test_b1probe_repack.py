@@ -16,6 +16,10 @@ def _vhash(v):
     return hashlib.sha256("\n".join(" ".join(x) for x in v).encode()).hexdigest()
 
 
+_NEEDS = Path(__file__).resolve().parent / ".work" / "trials" / "t3_features" / "b1_parts12.json"
+
+
+@unittest.skipUnless(_NEEDS.exists(), "依赖 .work/trials 中间产物（清空 .work 后本测试无料可跑）")
 class RepackTest(unittest.TestCase):
     def test_repack_keeps_vertices_and_uses_new_cells(self):
         with tempfile.TemporaryDirectory() as td:

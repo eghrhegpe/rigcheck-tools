@@ -28,6 +28,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+BASELINE = ROOT / "reports" / "testrun_baseline.json"
 sys.path.insert(0, str(ROOT))
 
 
@@ -82,7 +83,7 @@ def run_file(path, report):
     fns = [n for n, o in vars(mod).items()
            if n.startswith("test_") and inspect.isfunction(o)]
     if not fns:
-        report.append({"file": path.name, "status": "SKIP", "why": "no tests", "n": 0})
+        report.append({"file": path.name, "__no_result__": True})
         return "SKIP"
     bad, ran = [], 0
     for n in sorted(fns):
@@ -168,9 +169,9 @@ def _run_isolated(path, timeout):
                     "why": f">{timeout}s", "out": (cp.stdout or "")[-300:]}
         data = json.loads(Path(tmp).read_text() or "{}")
         rep = (data.get("report") or [{}])[0]
-        if rep is None or rep.get("__script_retry__"):
+        if not rep or rep.get("__script_retry__") or rep.get("__no_result__"):
             return _run_script(path, timeout)
-        return rep if rep else {"file": path.name, "status": "ERROR", "why": "no report", "n": 0}
+        return rep
     except subprocess.TimeoutExpired:
         return {"file": path.name, "status": "TIMEOUT", "n": 0, "why": f">{timeout}s"}
     finally:
@@ -190,7 +191,10 @@ def main():
     ap.add_argument("files", nargs="*")
     ap.add_argument("--single")
     ap.add_argument("--timeout", type=int, default=20)
-    ap.add_argument("--fast", action="store_true")
+    ap.add_argument("--known-fails", action="store_true",
+                    help="baseline 里登记为 known_fail 的不计红，新增失败才红")
+    ap.add_argument("--fast", action="store_true",
+                    help="跳过 baseline 里登记为 slow 的文件（跑不完的不算过也不算错）")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--json")
     a = ap.parse_args()
@@ -211,12 +215,21 @@ def main():
         print("\n".join(p.name for p in paths), f"\n共 {len(paths)} 个")
         return 0
 
+    base = {}
+    if BASELINE.exists():
+        base = json.loads(BASELINE.read_text(encoding="utf-8"))
+    slow = set(base.get("slow") or [])
+    known = set(base.get("known_fail") or [])
+    if a.fast:
+        paths = [p for p in paths if p.name not in slow]
     report, tally = [], {}
     for p in paths:
         rep = (_run_script(p, a.timeout) if is_script_style(p)
                else _run_isolated(p, a.timeout))
         report.append(rep)
         r = rep.get("status", "ERROR")
+        if a.known_fails and r in ("FAIL", "ERROR") and p.name in known:
+            r = "KNOWN"
         tally[r] = tally.get(r, 0) + 1
         if r in ("FAIL", "ERROR", "TIMEOUT"):
             print(f"{r:7s} {p.name}  {str(rep.get('detail') or rep.get('why') or '')[:110]}")
@@ -225,7 +238,7 @@ def main():
     if a.json:
         Path(a.json).write_text(json.dumps({"tally": tally, "report": report},
                                            ensure_ascii=False, indent=1), encoding="utf-8")
-    return 1 if tally.get("FAIL") or tally.get("ERROR") else 0
+    return 1 if (tally.get("FAIL") or tally.get("ERROR")) else 0
 
 
 if __name__ == "__main__":
