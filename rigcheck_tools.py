@@ -29,6 +29,10 @@ toollint 规则 6 会校验三方一致：文件在盘上存在 / entry 是真�
 from __future__ import annotations
 
 TOOLS = {
+    "skeleton_link": {"file": "skeleton_link.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "Tripo 扁平骨架缝回语义父骨（10 条边，保世界矩阵），导出 GLB；--groups legs|arms 归因"},
+    "batch_link_probe": {"file": "batch_link_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "15 件批量缝合+前后三项读数（转根脚/转腿脚/转脊柱手）对比"},
     "pose_probe": {"file": "pose_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "按槽位转一根骨，量骨尾/下游/顶点位移，判 NOT_FOUND/NO_WEIGHT/NO_FOLLOW/ROOT_NO_LEG/PASS"},
     "rename_apply": {"file": "rename_apply.py", "runner": "blender_script", "digest": None, "entry": "raw",
