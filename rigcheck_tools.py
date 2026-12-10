@@ -445,6 +445,10 @@ TOOLS = {
         "file": "head_split.py", "runner": "blender", "digest": ("头", "HEADSPLIT"),
         "purpose": "头壳分件：按面连通块拆壳，到其它对象表面 p50 < --foreign-mm 的壳判外件（本件 216 面贴在腕端）；主壳再按「沿折角区域生长」--face-split 度从正中最前一片长出前壳（刘海+脸，宽 195.6/深 101.1/z 976.8–1151.6）/后壳（侧发+后发+下颌）；--face-patch 扫参看面积平台定阈值；贴图冷暖/亮度分类均已证伪（发丝高光是暖色，与皮肤同侧），仅保留 --tex 作反例。可 --render 出材质色正/侧视图、--report 出 JSON",
     },
+    "bleed_diag": {
+        "file": "bleed_diag.py", "runner": "python", "digest": ("UV", "串色", "BLEED"),
+        "purpose": "串色类型诊断：岛内像素按离岛边像素距分层（0-2/2-4/4-8/8-16/16-32/32+），与岛核中位色比欧氏距（DEV=60）算脏占比；判码 EDGE_BLEED(padding 可修)|GHOST(内层被邻岛盖写，回生成端)|CLEAN|NOT_APPLICABLE(内层>30% 脏=岛内不止一色，判据不适用)。原在绑定区 uvfix，算法与常量未改，手撸 argv 换 argparse、写死岛 164 改 --island、判读规则落成码。局限：1024 栅格像素距，换 4096 图集阈值要÷4；一次只诊断一个岛",
+    },
     "salvage_triage": {
         "file": "salvage_triage.py", "runner": "python", "digest": ("清点", "TRIAGE"),
         "purpose": "绑定区/归档区脚本清点：按可判事实分成已上图(PROMOTED)/一次性(ONESHOT)/待抽(CANDIDATE)三档——出证用 argparse、写死资产名、写死绝对路径、写盘调用、短探针、能力词撞共享台账；撞到 ≥2 个共享工具且无写死资产路径即判已上图。桩在 test_salvage_triage.py（4 桩）",

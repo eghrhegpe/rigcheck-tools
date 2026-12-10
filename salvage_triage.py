@@ -139,13 +139,16 @@ def main():
         os.path.dirname(os.path.abspath(a.ledger)), "*.py"))}
     rows = []
     for d in a.dirs:
-        for f in glob.glob(os.path.join(d, "**", "*.py"), recursive=True):
-            if os.path.basename(f).startswith(("diag", "dbg", "tmp")):
-                pass                      # 不跳过：临时件也要进表，靠证据判 ONESHOT
-            rec = scan(f)
-            v, why = classify(rec, ledger, shared_names)
-            rec.update(verdict=v, reason=why)
-            rows.append(rec)
+        # 必须用 os.walk：glob 的 "**" 不会钻进以 "." 开头的目录，而归档区恰恰在 _archive/…/.work/ 下
+        for root, _dn, fns in os.walk(d):
+            for fn in fns:
+                if not fn.endswith(".py"):
+                    continue
+                f = os.path.join(root, fn)
+                rec = scan(f)
+                v, why = classify(rec, ledger, shared_names)
+                rec.update(verdict=v, reason=why)
+                rows.append(rec)
     cnt = {}
     for r in rows:
         cnt[r["verdict"]] = cnt.get(r["verdict"], 0) + 1
