@@ -12,6 +12,7 @@ import numpy as _np
 
 import contextlib
 import hashlib
+import re
 import os
 import time
 from functools import lru_cache
@@ -1538,3 +1539,24 @@ def require_hits(what: str, hits, where: str = "", *, allow_empty: bool = False)
         raise EmptyMatch("EMPTY-MATCH %s%s：筛到 0 个对象/顶点，后续循环会静默跑空"
                          % (what, (" @ " + where) if where else ""))
     return got
+
+TWIST_RE = re.compile(r"(twist\d*|ねじり|捩)(り)?(骨|ぼね)?([._](l|r))?([._]\d+)?$", re.I)
+
+
+def is_twist_bone(name: str) -> bool:
+    """扭骨（Twist/ねじり/捩）：职责是绕自身轴扭转，由自动扭骨约束驱动。
+
+    **不许当权重改派的目标**：扭骨只该沿轴转，任何把顶点挂上去的做法在摆 X/Z 时必然撕
+    （2026-12-11 实测：头发改派到 NeckTwist01 后 over_long 3695 → 3991、发件 0 → 1564；
+    只给 Head 则归零）。
+    """
+    return bool(TWIST_RE.search(name or ""))
+
+
+def filter_targets(names, allow_twist=False):
+    """→ (可用目标, 被剔除的扭骨)。`allow_twist` 只给「就是要挂到扭骨」的实验用。"""
+    if allow_twist:
+        return list(names), []
+    kept = [n for n in names if not is_twist_bone(n)]
+    dropped = [n for n in names if is_twist_bone(n)]
+    return kept, dropped

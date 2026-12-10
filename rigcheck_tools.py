@@ -1242,3 +1242,7 @@ TOOLS["importability_audit"] = {"file": "importability_audit.py", "runner": "pyt
 TOOLS["glb_rig_probe"] = {"file": "glb_rig_probe.py", "runner": "py",
     "digest": None, "entry": "raw",
     "purpose": "同源带骨件关节实测（只解析 glb JSON，不起 Blender）：肩/肘/腕的 d 与上下臂占比，网格侧兜底的真值源"}
+
+TOOLS["part_retarget"] = {"file": "part_retarget.py", "runner": "blender_script",
+    "digest": None, "entry": "main",
+    "purpose": "权重改派：把被外链骨吃掉的权重按距离场收回指定骨链，质量守恒；扭骨默认不作目标（§二十.168）"}

@@ -5249,6 +5249,31 @@ def cmd_views(a) -> int:
     return min(p.returncode, 2)
 
 
+def cmd_retarget(a) -> int:
+    """把「被外链骨吃掉」的权重按距离场改派回指定骨链（不回退为删除：删除会造 neutral_bone 端面）。
+
+    修的是实测问题：Tripo 把头发件 74.5% 顶点接到四肢骨（抬臂整束头发跟着飞）。
+    实测莲：改派到 Head → 发件超线 935 → 0；改派到 NeckTwist01 反而 935 → 1564
+    （扭骨绕轴转会把挂上去的顶点甩开）——所以目标骨里的扭骨默认剔除。
+    """
+    blend = Path(a.blend)
+    if not blend.exists():
+        print(f"用法错误：找不到 {blend}", file=sys.stderr)
+        return 2
+    argv = ["--parts", a.parts, "--from", a.from_re, "--to", a.to,
+            "--power", str(a.power), "--top", str(a.top)]
+    if a.out:
+        argv += ["--save", a.out]
+    if a.report:
+        argv += ["--report", a.report]
+    if a.dry_run:
+        argv.append("--dry-run")
+    if a.allow_twist:
+        argv.append("--allow-twist")
+    p = in_blender(str(blend), _script("part_retarget"), argv, verbose=a.verbose)
+    return min(p.returncode, 2)
+
+
 def cmd_partsplit(a) -> int:
     """按连通壳拆部件件（docs/1003）：整模 → N 件，权重/UV/材质/父子照搬。
 
@@ -5783,6 +5808,22 @@ def main(argv=None) -> int:
                     help="按骨权重切局部网（单件资产唯一可行的隔离），骨名逗号分隔")
     pv.add_argument("--margin", type=float, default=None, help="取景倍数（局部裁切后建议 1.8~2.4）")
     pv.set_defaults(func=cmd_views)
+
+    prt = sub.add_parser("retarget",
+                         help="权重改派：把被外链骨吃掉的权重按距离场收回指定骨链（扭骨默认不作目标）")
+    prt.add_argument("--blend", required=True)
+    prt.add_argument("--parts", required=True, help="件名，逗号分隔（如 tripo_part_0）")
+    prt.add_argument("--from", dest="from_re", required=True,
+                     help="要收走的骨名正则，如 '^(L|R)_(Clavicle|Upperarm|Forearm|Hand)'")
+    prt.add_argument("--to", required=True, help="目标骨链，逗号分隔（如 Head,Neck）")
+    prt.add_argument("--power", type=float, default=3.0, help="距离场指数（同 weight_arm 口径）")
+    prt.add_argument("--top", type=int, default=2, help="每顶点保留的目标骨数")
+    prt.add_argument("--out", default=None, help="输出 blend（不给则只打印）")
+    prt.add_argument("--report", default=None, help="JSON 报告")
+    prt.add_argument("--dry-run", dest="dry_run", action="store_true")
+    prt.add_argument("--allow-twist", dest="allow_twist", action="store_true",
+                     help="允许把扭骨当改派目标（默认禁止：实测会让发件 0 → 1564）")
+    prt.set_defaults(func=cmd_retarget)
 
     ps = sub.add_parser("skelbuild", help="无骨架→从几何建骨：T-pose 基座 → 手臂链（U2 前置）",
                         description="零骨架的资产在这里建骨位；不建 Armature、不绑权重")
