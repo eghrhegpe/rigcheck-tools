@@ -5237,6 +5237,10 @@ def cmd_views(a) -> int:
                  "--heat-mode", a.heat_mode, "--gate-mm", str(a.gate_mm)]
     if getattr(a, "states", None):
         argv += ["--states", a.states]
+    if getattr(a, "bones", None):
+        argv += ["--bones", a.bones]
+    if getattr(a, "xray", False):
+        argv += ["--xray", "--xray-alpha", str(a.xray_alpha)]
     if a.no_sheet:
         argv.append("--no-sheet")
     if getattr(a, "isolate", None):
@@ -5803,6 +5807,11 @@ def main(argv=None) -> int:
     pv.add_argument("--gate-mm", dest="gate_mm", type=float, default=0.0,
                     help="超线阈值；0=按 9mm/1m 身高自动（与 glb_probe 同源）")
     pv.add_argument("--no-sheet", dest="no_sheet", action="store_true")
+    pv.add_argument("--bones", default=None,
+                    help="骨架示意图：骨名逗号分隔或 all（DEF-*），叠在网格上；真值件请显式点名")
+    pv.add_argument("--xray", action="store_true",
+                    help="X 光：皮半透 + 骨不透明两遍合成（骨架示意图必开，否则骨被皮挡住）")
+    pv.add_argument("--xray-alpha", dest="xray_alpha", type=float, default=0.25)
     pv.add_argument("--isolate", default=None, help="按件名前缀隔离（隐藏其余件）")
     pv.add_argument("--isolate-bone", dest="isolate_bone", default=None,
                     help="按骨权重切局部网（单件资产唯一可行的隔离），骨名逗号分隔")
