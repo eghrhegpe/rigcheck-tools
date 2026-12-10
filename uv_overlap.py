@@ -181,8 +181,24 @@ def clip_area(t1, t2):
     return 0.5 * abs(s)
 
 
-def probe(path):
+MAX_TRIS = 60000   # collect_tris 是纯 python 逐三角建表，137k 面件实测会被 OOM 杀掉
+
+
+def probe(path, max_tris=MAX_TRIS):
     js, binb = load(path)
+    # 预检：先用 accessor 的 count 估三角数，别等造完表再被 OOM
+    est = 0
+    for m in js.get("meshes", []):
+        for prim in m.get("primitives", []):
+            ia = prim.get("indices")
+            if ia is not None and "TEXCOORD_0" in (prim.get("attributes") or {}):
+                est += js["accessors"][ia]["count"] // 3
+    if est == 0:
+        return {"glb": os.path.basename(path), "tris_total": 0, "verdict": "NO_UV",
+                "why": "没有任何 primitive 同时带 indices 与 TEXCOORD_0——没展开 UV 的件，重叠无从判"}
+    if est > max_tris:
+        return {"glb": os.path.basename(path), "tris_total": est, "verdict": "TOO_BIG",
+                "why": "≈%d 面 > --max-tris %d；本探针纯 python 逐三角，先抽样或调大闸门" % (est, max_tris)}
     tris = collect_tris(js, binb)
     n = len(tris)
     # 面积与 AABB
@@ -343,7 +359,12 @@ def selftest():
 
 
 def verdict(r):
-    """判码：重叠面积占比是主判据，镜像壳单列（不是重叠，是复制壳）。"""
+    """判码：重叠面积占比是主判据，镜像壳单列（不是重叠，是复制壳）。
+
+    注意 NO_UV/TOO_BIG 不是「干净」：没 UV 的件判不了，必须先过 UV 展开。
+    """
+    if r.get("verdict") in ("NO_UV", "TOO_BIG"):
+        return r["verdict"]
     af = r.get("overlap_area_frac") or 0.0
     if af <= 1e-5:
         return "NO_OVERLAP"
@@ -359,19 +380,25 @@ def main():
     ap.add_argument("--json", default=None)
     ap.add_argument("--md", default=None)
     ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--max-tris", type=int, default=MAX_TRIS)
     a = ap.parse_args()
     if a.selftest:
         selftest()
         return 0
     if not a.glb:
         ap.error("需要 GLB 路径（或用 --selftest）")
-    r = probe(a.glb)
+    r = probe(a.glb, a.max_tris)
     v = verdict(r)
-    print("UVOVL %s charts_frac_used=%.4f 重叠面=%.4f%% 重叠面积=%.5f%% 对=%d 尘埃阈=1e-6 镜像壳=%d 翻面=%d 退化=%d → %s" % (
-        a.glb.split("/")[-1], r.get("uv_bbox_area_frac", r.get("used_frac", 0.0)) or 0.0,
+    if r.get("verdict") in ("NO_UV", "TOO_BIG"):
+        print("UVOVL %s → %s：%s" % (r["glb"], r["verdict"], r.get("why", "")))
+        if a.json:
+            json.dump(r, open(a.json, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        return 0
+    print("UVOVL %s 三角=%d 占用率=%.3f 重叠面=%.4f%% 重叠面积=%.5f%% 对=%d 镜像壳=%d 翻绕=%d 退化=%d → %s" % (
+        r["glb"], r["tris_total"], r.get("utilization") or 0.0,
         100 * (r.get("overlap_tri_frac") or 0), 100 * (r.get("overlap_area_frac") or 0),
         r.get("overlap_pairs", 0), r.get("mirrored_dup_shells", 0),
-        r.get("flipped", 0), r.get("degenerate", 0), v))
+        r.get("flipped_winding", 0), r.get("degenerate", 0), v))
     r["verdict"] = v
     if a.json:
         json.dump(r, open(a.json, "w", encoding="utf-8"), ensure_ascii=False, indent=1)

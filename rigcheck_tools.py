@@ -445,6 +445,14 @@ TOOLS = {
         "file": "head_split.py", "runner": "blender", "digest": ("头", "HEADSPLIT"),
         "purpose": "头壳分件：按面连通块拆壳，到其它对象表面 p50 < --foreign-mm 的壳判外件（本件 216 面贴在腕端）；主壳再按「沿折角区域生长」--face-split 度从正中最前一片长出前壳（刘海+脸，宽 195.6/深 101.1/z 976.8–1151.6）/后壳（侧发+后发+下颌）；--face-patch 扫参看面积平台定阈值；贴图冷暖/亮度分类均已证伪（发丝高光是暖色，与皮肤同侧），仅保留 --tex 作反例。可 --render 出材质色正/侧视图、--report 出 JSON",
     },
+    "uv_overlap": {
+        "file": "uv_overlap.py", "runner": "python", "digest": ("UV", "重叠", "UVOVL"),
+        "purpose": "GLB 的 UV 壳重叠读数（uv_verdict 缺的那一条）：逐 primitive 取 TEXCOORD_0，同材质内才判重叠，网格桶 + AABB 预筛 + SAT/半平面裁剪算真实重叠面积，尘埃阈 1e-6（@4096² 约 17px²）；另报镜像复制壳与利用率。判码 NO_UV|TOO_BIG|NO_OVERLAP|DUST|OVERLAP。原在绑定区 uv_overlap_probe.py，随绑定区清理迁入，算法未改，只加 CLI 与两道闸门（无 UV / 超 --max-tris 直接拒，不静默报干净）",
+    },
+    "uv_transfer": {
+        "file": "uv_transfer.py", "runner": "blender", "digest": ("UV", "搬UV", "UVT"),
+        "purpose": "按顶点坐标把 UV 从 A 件搬到 B 件，**允许目标面数是源的子集**（uv_swap 是同拓扑装回，删过面/拆过壳会失配）。命中率 < --min-hit(0.98) 判 FAIL 不写文件。本件 head 8508→8292 面命中 1.0000，装完 uv_verdict 回 charts=1/缝0",
+    },
     "weight_move": {
         "file": "weight_move.py", "runner": "blender", "digest": ("权重", "WMOVE"),
         "purpose": "脏权重并组：把对象上指定组（支持 * 通配）的权重并到目标组并逐顶点归一（直接删会让权重和 <1 塌形变）；--min-weight 可只搬大于阈值的；--tol 闸门查归一残差。本件把 head 上 DEF-breast.*（779 权重）与 shoulder/upper_arm（200 权重）并入 DEF-spine.005，head 从 7 组降到 3 组",
