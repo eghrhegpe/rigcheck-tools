@@ -601,6 +601,8 @@ for _stem, _purpose in _BUCKET_CLI_12_05.items():
                             "digest": None, "entry": None, "purpose": _purpose})
 # gen3d_drive 有 def main，但 import bpy（条件 import，不在行首）——它只能进 Blender：
 # 登记成 py 的话，进程内 import 当场炸，toollint 的 blender-dep 也会判红（分桶按「碰不碰 bpy」优先）。
+TOOLS["weight_ops"] = {"file": "weight_ops.py", "runner": "lib", "digest": None, "entry": "-",
+    "purpose": "权重链共享算子：读/写顶点组、邻接与分岛、件内/岛内平滑、薄带混权、按前缀选件（空前缀即 EMPTY-MATCH）"}
 TOOLS["gen3d_drive"] = {"file": "gen3d_drive.py", "runner": "blender_script",
                         "digest": None, "entry": None,
                         "purpose": "通用 3D 生成驱动：本地参考图 -> WorkBuddy 内置 3D 接口（混元）"}
