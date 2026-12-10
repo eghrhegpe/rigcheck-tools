@@ -19,7 +19,7 @@
 退出码：0 = OK/PARTIAL，1 = BAD。JSON 里 reasons 逐条写清哪一层、哪个骨、实测多少。
 """
 import bpy, sys, os, json, math
-from mathutils import Vector
+from mathutils import Vector, Quaternion
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from riglib import import_model, pick_armature, clear_pose
@@ -29,31 +29,31 @@ CORE = {
     # Rigify 的 DEF 阶梯只有六段，要切出五根语义骨，唯一合法切法（2026-12-10 实测）：
     #   DEF-spine=髋 → .001=spine → .002=chest → .004=neck → .005=head（.003 是胸中段、.006 头顶收尾）
     # 所以 DEF 系五根全走推演；把 "DEF-spine" 同时当 hips 与 spine 的直名会让两根语义骨撞同一根骨。
-    "hips":      (["DEF-hips", "hips", "J_Bip_C_Hips", "mixamorig:Hips", "Hips"], ["DEF-spine"]),
-    "spine":     (["spine", "J_Bip_C_Spine", "mixamorig:Spine", "Spine"], ["DEF-spine.001"]),
-    "chest":     (["DEF-chest", "chest", "J_Bip_C_Chest", "mixamorig:Spine1", "Spine1"],
+    "hips":      (["DEF-hips", "hips", "J_Bip_C_Hips", "mixamorig:Hips", "Hips", "腰", "下半身", "センター"], ["DEF-spine"]),
+    "spine":     (["spine", "J_Bip_C_Spine", "mixamorig:Spine", "Spine", "上半身"], ["DEF-spine.001"]),
+    "chest":     (["DEF-chest", "chest", "J_Bip_C_Chest", "mixamorig:Spine1", "Spine1", "上半身2"],
                   ["DEF-spine.002", "DEF-spine.003"]),
-    "neck":      (["DEF-neck", "neck", "J_Bip_C_Neck", "mixamorig:Neck", "Neck"], ["DEF-spine.004"]),
-    "head":      (["DEF-head", "head", "J_Bip_C_Head", "mixamorig:Head", "Head"], ["DEF-spine.005"]),
-    "leftUpperArm":  (["DEF-upper_arm.L", "mixamorig:LeftArm", "J_Bip_L_UpperArm", "LeftArm"], []),
-    "leftLowerArm":  (["DEF-forearm.L", "mixamorig:LeftForeArm", "J_Bip_L_LowerArm", "LeftForeArm"], []),
-    "leftHand":      (["DEF-hand.L", "mixamorig:LeftHand", "J_Bip_L_Hand", "LeftHand"], []),
-    "rightUpperArm": (["DEF-upper_arm.R", "mixamorig:RightArm", "J_Bip_R_UpperArm", "RightArm"], []),
-    "rightLowerArm": (["DEF-forearm.R", "mixamorig:RightForeArm", "J_Bip_R_LowerArm", "RightForeArm"], []),
-    "rightHand":     (["DEF-hand.R", "mixamorig:RightHand", "J_Bip_R_Hand", "RightHand"], []),
-    "leftUpperLeg":  (["DEF-thigh.L", "mixamorig:LeftUpLeg", "J_Bip_L_UpperLeg", "LeftUpLeg"], []),
-    "leftLowerLeg":  (["DEF-shin.L", "mixamorig:LeftLeg", "J_Bip_L_LowerLeg", "LeftLeg"], []),
-    "leftFoot":      (["DEF-foot.L", "mixamorig:LeftFoot", "J_Bip_L_Foot", "LeftFoot"], []),
-    "rightUpperLeg": (["DEF-thigh.R", "mixamorig:RightUpLeg", "J_Bip_R_UpperLeg", "RightUpLeg"], []),
-    "rightLowerLeg": (["DEF-shin.R", "mixamorig:RightLeg", "J_Bip_R_LowerLeg", "RightLeg"], []),
-    "rightFoot":     (["DEF-foot.R", "mixamorig:RightFoot", "J_Bip_R_Foot", "RightFoot"], []),
+    "neck":      (["DEF-neck", "neck", "J_Bip_C_Neck", "mixamorig:Neck", "Neck", "首"], ["DEF-spine.004"]),
+    "head":      (["DEF-head", "head", "J_Bip_C_Head", "mixamorig:Head", "Head", "頭"], ["DEF-spine.005"]),
+    "leftUpperArm":  (["DEF-upper_arm.L", "mixamorig:LeftArm", "J_Bip_L_UpperArm", "LeftArm", "腕.L"], []),
+    "leftLowerArm":  (["DEF-forearm.L", "mixamorig:LeftForeArm", "J_Bip_L_LowerArm", "LeftForeArm", "ひじ.L"], []),
+    "leftHand":      (["DEF-hand.L", "mixamorig:LeftHand", "J_Bip_L_Hand", "LeftHand", "手首.L"], []),
+    "rightUpperArm": (["DEF-upper_arm.R", "mixamorig:RightArm", "J_Bip_R_UpperArm", "RightArm", "腕.R"], []),
+    "rightLowerArm": (["DEF-forearm.R", "mixamorig:RightForeArm", "J_Bip_R_LowerArm", "RightForeArm", "ひじ.R"], []),
+    "rightHand":     (["DEF-hand.R", "mixamorig:RightHand", "J_Bip_R_Hand", "RightHand", "手首.R"], []),
+    "leftUpperLeg":  (["DEF-thigh.L", "mixamorig:LeftUpLeg", "J_Bip_L_UpperLeg", "LeftUpLeg", "足.L"], []),
+    "leftLowerLeg":  (["DEF-shin.L", "mixamorig:LeftLeg", "J_Bip_L_LowerLeg", "LeftLeg", "ひざ.L"], []),
+    "leftFoot":      (["DEF-foot.L", "mixamorig:LeftFoot", "J_Bip_L_Foot", "LeftFoot", "足首.L"], []),
+    "rightUpperLeg": (["DEF-thigh.R", "mixamorig:RightUpLeg", "J_Bip_R_UpperLeg", "RightUpLeg", "足.R"], []),
+    "rightLowerLeg": (["DEF-shin.R", "mixamorig:RightLeg", "J_Bip_R_LowerLeg", "RightLeg", "ひざ.R"], []),
+    "rightFoot":     (["DEF-foot.R", "mixamorig:RightFoot", "J_Bip_R_Foot", "RightFoot", "足首.R"], []),
 }
 REQ_EXCLUDE = ("chest", "neck")
 OPT = {
-    "leftShoulder": ["DEF-shoulder.L", "mixamorig:LeftShoulder", "J_Bip_L_Shoulder"],
-    "rightShoulder": ["DEF-shoulder.R", "mixamorig:RightShoulder", "J_Bip_R_Shoulder"],
-    "leftToe": ["DEF-toe.L", "mixamorig:LeftToeBase", "J_Bip_L_ToeBase"],
-    "rightToe": ["DEF-toe.R", "mixamorig:RightToeBase", "J_Bip_R_ToeBase"],
+    "leftShoulder": ["DEF-shoulder.L", "mixamorig:LeftShoulder", "J_Bip_L_Shoulder", "肩.L"],
+    "rightShoulder": ["DEF-shoulder.R", "mixamorig:RightShoulder", "J_Bip_R_Shoulder", "肩.R"],
+    "leftToe": ["DEF-toe.L", "mixamorig:LeftToeBase", "J_Bip_L_ToeBase", "つま先.L"],
+    "rightToe": ["DEF-toe.R", "mixamorig:RightToeBase", "J_Bip_R_ToeBase", "つま先.R"],
 }
 
 # L2 每根必需骨的"期望父"，用于判父链顺序。
@@ -253,10 +253,16 @@ def check_zero_weights(arm, obj):
 
 
 def check_drive(arm, res, obj):
-    """L4：转骨头，量权重区顶点位移中位数。映射对但权重不在 = 摆不动。"""
+    """L4：转骨头，量权重区顶点位移中位数。映射对但权重不在 = 摆不动。
+
+    必须先清动画：MMD/导入件常带 NLA 或 action，每次 depsgraph 求值都会把 pose 覆盖回
+    动画姿态——赋值看似成功，读数却恒为 0（实测 足.L 转 30° 位移 0.17mm，清动画后正常）。
+    """
     out = {}
     if obj is None:
         return out
+    if arm.animation_data:
+        arm.animation_data_clear()      # 见 docstring：否则测的是动画姿态，不是我们的旋转
     vg_idx = {vg.name: vg.index for vg in obj.vertex_groups}
     me = obj.data
     dg = bpy.context.evaluated_depsgraph_get()
@@ -281,8 +287,31 @@ def check_drive(arm, res, obj):
         if not vs:
             out[sem] = {"verts": 0}
             continue
-        arm.pose.bones[bn].rotation_mode = "XYZ"
-        arm.pose.bones[bn].rotation_euler[2] += math.radians(15)
+        # 转法要实测选轴：骨局部 Y 未必指向 tail（mmd 骨常带 scale），固定用 euler Z 会
+        # 转成「沿骨长自转」→ 位移近 0（实测 足.L 仅 0.17mm / 419mm）。先试绕 X，不够再试 Z。
+        # 有 IK / DAMPED_TRACK 约束的骨直接转无效（被约束覆盖 → tail 0.00mm），要静音后再转。
+        pb = arm.pose.bones[bn]
+        muted = [(c, c.mute) for c in pb.constraints]
+        for c, _ in muted:
+            c.mute = True
+        mode_bak = pb.rotation_mode
+        q_bak = pb.rotation_quaternion.copy()
+        pb.rotation_mode = "QUATERNION"
+
+        def _try(axis):
+            pb.rotation_quaternion = q_bak @ Quaternion(axis, math.radians(15))
+            bpy.context.view_layer.update()
+            d = ((arm.matrix_world @ pb.tail) - t0).length * 1000
+            pb.rotation_quaternion = q_bak
+            bpy.context.view_layer.update()
+            return d
+
+        t0 = (arm.matrix_world @ pb.tail).copy()
+        d_x = _try((1, 0, 0))
+        d_z = _try((0, 0, 1))
+        axis = (1, 0, 0) if d_x >= d_z else (0, 0, 1)
+        tail_move = max(d_x, d_z)
+        pb.rotation_quaternion = q_bak @ Quaternion(axis, math.radians(15))
         bpy.context.view_layer.update()
         ev = obj.evaluated_get(dg)
         m2 = ev.to_mesh()
@@ -293,9 +322,13 @@ def check_drive(arm, res, obj):
                     "med_frac": round((med * 1000) / blen, 3) if blen else None,
                     "thr_mm": round(max(0.8, 0.08 * blen), 2),
                     "med_mm": round(med * 1000, 2),
+                    "tail_move_mm": round(tail_move, 2),
                     "p90_mm": round(ds[int(len(ds) * 0.9)] * 1000, 2) if ds else 0.0}
         ev.to_mesh_clear()
-        arm.pose.bones[bn].rotation_euler[2] -= math.radians(15)
+        pb.rotation_quaternion = q_bak
+        pb.rotation_mode = mode_bak
+        for c, m in muted:
+            c.mute = m
         bpy.context.view_layer.update()
     return out
 
