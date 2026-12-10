@@ -13,6 +13,7 @@ Torpedo 岛这种多链软分配的件最容易踩。
 """
 import json
 import sys
+from pathlib import Path
 
 import bpy
 
@@ -36,13 +37,20 @@ def main(argv):
             continue
         i += 1
     bpy.ops.wm.open_mainfile(filepath=src)
+    # 只数**骨**：mmd_edge_scale / mmd_vertex_order 这类元数据顶点组不算影响（docs/1071 五十四轮）
+    import sys as _sys
+    _sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from weight_ops import armature_of, bone_names
     rows, bad = [], 0
     for ob in bpy.data.objects:
         if ob.type != 'MESH' or not len(ob.data.vertices):
             continue
+        bones = bone_names(armature_of(ob))
+        gi = {g.index: g.name for g in ob.vertex_groups}
         mx, over = 0, 0
         for v in ob.data.vertices:
-            ws = [g.weight for g in v.groups if g.weight > o["floor"]]
+            ws = [g.weight for g in v.groups if g.weight > o["floor"]
+                  and gi.get(g.group, "") in bones]
             tot = sum(ws) or 1.0
             n = sum(1 for w in ws if w / tot > o["floor"])
             mx = max(mx, n)

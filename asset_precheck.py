@@ -34,8 +34,15 @@ def main(argv):
     # 件数口径（五十轮 Koharu 实测）：场景里的 MESH 含**骨形控件**（`WGT-*`，0 顶点组、
     # 无 armature 修改器），它们不进 glb、也不是件的分母。混在一列里会让"142 件"读成"导出 142 件"，
     # 而实际是 62 蒙皮件 + 80 控件。这里拆开报，并给"会进 glb 的件数"这一列。
-    meshes = [o for o in all_meshes if any(m.type == 'ARMATURE' for m in o.modifiers)]
-    widgets = [o for o in all_meshes if o not in meshes]
+    if not arms:
+        # 无骨架资产（医学生物扫描/器官标本/道具）：**所有网格都是资产**。
+        # 旧逻辑按"有 armature 修改器"分件，会把整件判成 0 件 0 顶点（=筛到 0 个还静默通过）。
+        meshes = all_meshes
+        widgets = []
+        print("PRE NO-ARMATURE 无骨架：只做网格体检与静态导出，VRM/humanoid 线不适用")
+    else:
+        meshes = [o for o in all_meshes if any(m.type == 'ARMATURE' for m in o.modifiers)]
+        widgets = [o for o in all_meshes if o not in meshes]
     # 影响数只数**骨**（mmd_edge_scale / mmd_vertex_order 是元数据组，不算骨；
     # 按全部组数会把芭芭拉 15,069 顶点误报成超 4，见 docs/1071 五十三轮）
     bones = {b.name for b in chosen.data.bones} if chosen else set()
