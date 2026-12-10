@@ -33,7 +33,7 @@ BASELINE = ROOT / "reports" / "testrun_baseline.json"
 DEFAULT_SLOW = ("test_archive.py", "test_baseline_store.py", "test_code_index.py",
                 "test_gate_snapshot.py", "test_regression.py", "test_reports_root.py",
                 "test_vrt_report.py", "test_xatlas_pack.py")
-DEFAULT_KNOWN = ("test_comment_budget.py", "test_blame_pick.py")
+DEFAULT_KNOWN = ("test_comment_budget.py",)
 sys.path.insert(0, str(ROOT))
 
 
