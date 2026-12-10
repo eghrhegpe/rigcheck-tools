@@ -15,7 +15,7 @@
   · 未定：阶跃响应（stepMaxDisp / overshoot）在莲这件上恒 0.00mm，与 rig 不符，
     不能当"没有次级摆动"读；重力垂落 12.63mm 是真的（物理在跑）。
 """
-import bpy, addon_utils, sys
+import bpy, addon_utils, os, sys
 a=sys.argv[sys.argv.index("--")+1:]
 src,out=a[0],a[1]
 
@@ -85,10 +85,24 @@ arm=bpy.data.objects['Armature']
 v1=arm.data.vrm_addon_extension.vrm1
 hb=v1.humanoid.human_bones
 hb.allow_non_humanoid_rig=True
+if os.environ.get("ADD_NECK","0")=="1" and "Neck" not in arm.data.bones:
+    # 补 neck 占位骨：Head 与 Spine02 之间。只为填 humanoid 空格，
+    # 不改权重（发根 u<0.10 仍全 Head，Neck 无顶点 = 纯传力骨）。
+    head_b=arm.data.bones["Head"]; sp_b=arm.data.bones["Spine02"]
+    bpy.context.view_layer.objects.active=arm
+    bpy.ops.object.mode_set(mode='EDIT')
+    eb=arm.data.edit_bones.new("Neck")
+    eb.head=sp_b.tail_local if hasattr(sp_b,"tail_local") else sp_b.tail
+    eb.tail=head_b.head_local if hasattr(head_b,"head_local") else head_b.head
+    eb.parent=arm.data.edit_bones[sp_b.name]
+    eb.use_connect=False
+    arm.data.edit_bones[head_b.name].parent=eb
+    arm.data.edit_bones[head_b.name].use_connect=False
+    bpy.ops.object.mode_set(mode='OBJECT')
+    print("NECK_ADDED %s" % (tuple(round(x,4) for x in eb.head),))
 map_humanoid(arm)
 sb=arm.data.vrm_addon_extension.spring_bone1
 sb.springs.clear()
-import os
 CHAINS={}
 for spec in (os.environ.get("HAIR_CHAINS") or "hairB:hairB_01,hairB_02,hairB_03;hairF:hairF_01,hairF_02,hairF_03").split(";"):
     if ":" in spec:

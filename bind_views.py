@@ -63,6 +63,15 @@ VIEW_ANGLES = {"front": (0, 0), "back": (180, 0), "left": (90, 0),
 # 老 side 只在输入边界经 view_contract.normalize_view() 归一为 right，内部表不再保留。
 
 
+import os as _os
+import sys as _sys
+
+_sd = _os.path.dirname(_os.path.abspath(__file__))
+if _sd not in _sys.path:
+    _sys.path.insert(0, _sd)
+from hair_cross import penetration as _penetration  # noqa: E402
+
+
 def preset_states(preset):
     """纯函数：预设 → [(state, bones, ax_deg, az_deg)]（单测钉住）。"""
     if preset == "probe":
@@ -151,6 +160,43 @@ def _paint_weights(objs, names, eps=1e-4):
         me.color_attributes.active_color = attr
     print("VIEWS  WCOL %s" % "  ".join("%s=%d" % kv for kv in sorted(colors.items(), key=lambda kv: -kv[1])))
     return colors
+
+
+_CROSS_A = (0.10, 0.72, 0.78)   # 青：跨束测量的 A 侧（被查的那束）
+_CROSS_B = (0.72, 0.72, 0.74)   # 浅灰：B 侧
+_CROSS_HIT = (0.95, 0.12, 0.12)  # 红：B 的顶点真的落在 A 体内
+
+
+def _paint_cross(objs, spec):
+    """穿插取证染色（--cross-mask "hairB,hairF"）：青=A 侧、灰=B 侧、红=B 真穿透 A 的顶点。
+
+    只看热力图看不出"两束在静止态就已经互穿"，这一层把穿进去的顶点直接标红。
+    """
+    import numpy as np
+    a_pre, b_pre = [x.strip() for x in str(spec).split(",")][:2]
+    n_hit, n_a, n_b = 0, 0, 0
+    for o in objs:
+        r = _penetration(o, a_pre, b_pre)
+        if r is None:
+            continue
+        me = o.data
+        col = np.zeros((len(me.vertices), 4), dtype=np.float32)
+        col[:, 0:3] = _CROSS_B
+        col[:, 3] = 1.0
+        for i in r["a"]:
+            col[i, 0:3] = _CROSS_A
+        for i in r["inside"]:
+            col[i, 0:3] = _CROSS_HIT
+        n_hit += len(r["inside"])
+        n_a += len(r["a"])
+        n_b += len(r["b"])
+        attr = me.color_attributes.get("heat")
+        if attr is None:
+            attr = me.color_attributes.new(name="heat", type="FLOAT_COLOR", domain="POINT")
+        attr.data.foreach_set("color", col.ravel())
+        me.color_attributes.active_color = attr
+    print("VIEWS  CROSS %s(%dv) 落在 %s 体内: %d v" % (a_pre, n_a, b_pre, n_hit))
+    return n_hit
 
 
 def _paint_vals(objs, vals, vmax_mm):
@@ -524,7 +570,10 @@ def main(argv=None) -> int:
     meshes = _isolate(meshes, o)
     bpy.context.view_layer.update()
     wnames = [n.strip() for n in str(o.get("weight-bones", "")).split(",") if n.strip()]
-    if wnames:
+    cross = str(o.get("cross-mask", "")).strip()
+    if cross:
+        _paint_cross(meshes, cross)
+    elif wnames:
         _paint_weights(meshes, wnames)
     os.makedirs(os.path.join(outdir, "tiles"), exist_ok=True)
 
@@ -536,7 +585,7 @@ def main(argv=None) -> int:
     sc.display.shading.background_color = (0.96, 0.96, 0.97)
     sc.render.image_settings.file_format = "PNG"
     sc.render.resolution_x, sc.render.resolution_y = rw, rh
-    sc.display.shading.color_type = "VERTEX" if (heat or wnames) else "OBJECT"
+    sc.display.shading.color_type = "VERTEX" if (heat or wnames or cross) else "OBJECT"
     if o.get("xray"):
         # 与 bone_inside 的链模式同口径：灰模半透 + 管状骨，判「骨在不在肉里」要这个，不是裁剪
         sc.display.shading.show_xray = True

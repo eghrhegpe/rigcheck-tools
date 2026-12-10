@@ -5253,6 +5253,8 @@ def cmd_views(a) -> int:
         argv += ["--isolate-bone", a.isolate_bone]
     if getattr(a, "weight_bones", None):
         argv += ["--weight-bones", a.weight_bones]
+    if getattr(a, "cross_mask", None):
+        argv += ["--cross-mask", a.cross_mask]
     if getattr(a, "margin", None):
         argv += ["--margin", str(a.margin)]
     p = in_blender(str(blend), _script("bind_views"), argv, verbose=a.verbose)
@@ -5822,6 +5824,8 @@ def main(argv=None) -> int:
     pv.add_argument("--weight-bones", dest="weight_bones", default=None,
                     help="权重归属染色：按主导骨上色（骨名逗号分隔，第 1 个当灰色兜底）；"
                          "回答「这块头发跟哪根骨」，热力图答不了")
+    pv.add_argument("--cross-mask", dest="cross_mask", default=None,
+                    help="穿插取证染色：\"A前缀,B前缀\"，A=青、B=灰、B 真穿透 A 的顶点标红")
     pv.add_argument("--isolate-bone", dest="isolate_bone", default=None,
                     help="按骨权重切局部网（单件资产唯一可行的隔离），骨名逗号分隔")
     pv.add_argument("--margin", type=float, default=None, help="取景倍数（局部裁切后建议 1.8~2.4）")
