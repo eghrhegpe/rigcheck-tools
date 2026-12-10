@@ -48,5 +48,24 @@ class T(unittest.TestCase):
     os.unlink(p)
 
 
+  def test_pending_to_built_transition(self):
+    """状态翻转本身要测：pending 时生成/验收都不碰，转 built 后才进；spring 维度独立。"""
+    p = _w({"tags": [{"tag": "chain", "status": "pending", "joints": ["j1", "j2"], "spring": True}]})
+    d = bone_tags.load(p)
+    self.assertEqual(bone_tags.built_tags(d), [])
+    self.assertEqual(bone_tags.built_tags(d, spring=True), [])
+    d2 = json.loads(open(p, encoding="utf-8").read())
+    d2["tags"][0]["status"] = "built"
+    open(p, "w", encoding="utf-8").write(json.dumps(d2))
+    d2 = bone_tags.load(p)
+    self.assertEqual([t["tag"] for t in bone_tags.built_tags(d2, spring=True)], ["chain"])
+    d2["tags"][0]["spring"] = False
+    open(p, "w", encoding="utf-8").write(json.dumps(d2))
+    d3 = bone_tags.load(p)
+    self.assertEqual(bone_tags.built_tags(d3, spring=True), [])
+    self.assertEqual([t["tag"] for t in bone_tags.built_tags(d3, spring=False)], ["chain"])
+    os.unlink(p)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -263,9 +263,9 @@ def build_spring_bone_from_tags(gltf, tags_path):
     import bone_tags
 
     data = bone_tags.load(tags_path)
-    built = bone_tags.built_tags(data)
+    built = bone_tags.built_tags(data, spring=True)
     if not built:
-        raise SystemExit("EMPTY-MATCH 标签表里没有 status=built 的链")
+        raise SystemExit("EMPTY-MATCH 标签表里没有 status=built 且 spring=true 的链")
     nodes = gltf.get("nodes", [])
     idx = {n.get("name"): i for i, n in enumerate(nodes) if n.get("name")}
     colliders, groups = [], {}

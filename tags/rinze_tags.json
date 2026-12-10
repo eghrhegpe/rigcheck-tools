@@ -20,13 +20,14 @@
         "Torpedo_L_05",
         "Torpedo_L_06"
       ],
-      "stiffness": 4.0,
-      "dragForce": 0.95,
-      "gravityPower": 0.02,
+      "stiffness": 6.0,
+      "dragForce": 0.5,
+      "gravityPower": 0.0,
       "colliderGroups": [
         "legL"
       ],
-      "note": "runtime 甩测定档：60fps 最大摆角 15.2°（stiff 4.0 / drag 0.95 / grav 0.02）；未定档时 173.8° 翻折"
+      "note": "runtime 甩测定档：60fps 最大摆角 15.2°（stiff 4.0 / drag 0.95 / grav 0.02）；未定档时 173.8° 翻折",
+      "spring": true
     },
     {
       "tag": "mount_chain_R",
@@ -41,29 +42,131 @@
         "Torpedo_R_02",
         "Torpedo_R_03"
       ],
-      "stiffness": 4.0,
-      "dragForce": 0.95,
-      "gravityPower": 0.02,
+      "stiffness": 6.0,
+      "dragForce": 0.5,
+      "gravityPower": 0.0,
       "colliderGroups": [
         "legR"
       ],
-      "note": "runtime 甩测定档：60fps 最大摆角 15.2°（stiff 4.0 / drag 0.95 / grav 0.02）；未定档时 173.8° 翻折"
+      "note": "runtime 甩测定档：60fps 最大摆角 15.2°（stiff 4.0 / drag 0.95 / grav 0.02）；未定档时 173.8° 翻折",
+      "spring": true
     },
     {
-      "tag": "accessory_chain_G01_G05_L",
-      "status": "pending",
-      "joints": []
+      "tag": "accessory_node_L",
+      "status": "built",
+      "spring": false,
+      "joints": [
+        "G01",
+        "G02",
+        "G03_L",
+        "G04_L",
+        "G05_L"
+      ],
+      "note": "零权重语义骨（+5 半边）：亲节点树、不进顶点组。旋转 30° 实测网格位移 0.0001mm，故**不进 spring**——挂上去只是空链"
     },
     {
-      "tag": "accessory_chain_G01_G05_R",
-      "status": "pending",
-      "joints": []
+      "tag": "accessory_node_R",
+      "status": "built",
+      "spring": false,
+      "joints": [
+        "G02",
+        "G03_R",
+        "G04_R",
+        "G05_R"
+      ],
+      "note": "右半（G01/G02 两骨共用无侧别）：零权重语义骨，不进 spring"
     }
   ],
   "runtime_acceptance": {
-    "engine": "three-vrm 3.0.0 + three 0.160",
-    "probe": "hips ±34.3°，2s",
-    "max_sway_deg": 15.21,
-    "leaf_note": "joints 末项只当尾参考，three-vrm 建 14 个可模拟关节（16-2）"
+    "engine": "three-vrm 3.0.0 / three 0.160 / Node 22",
+    "drive": "hips ±34.3° (0.6rad), 1.2Hz, 2s, 60fps",
+    "axes": [
+      "x(pitch)",
+      "z(roll)"
+    ],
+    "criteria": {
+      "max_sway_deg": 10.0,
+      "min_clearance_mm": 20.0,
+      "mesh_must_follow_mm": 2.0
+    },
+    "chosen": {
+      "stiffness": 6.0,
+      "dragForce": 0.5,
+      "gravityPower": 0.0,
+      "target_fps": 60
+    },
+    "grid": [
+      {
+        "stiffness": 1,
+        "dragForce": 0.5,
+        "x_deg": 37.91,
+        "z_deg": 31.72,
+        "x_clear_mm": 7.1
+      },
+      {
+        "stiffness": 1,
+        "dragForce": 0.9,
+        "x_deg": 51.92,
+        "z_deg": 40.07,
+        "x_clear_mm": 2.6
+      },
+      {
+        "stiffness": 2,
+        "dragForce": 0.5,
+        "x_deg": 18.25,
+        "z_deg": 18.52,
+        "x_clear_mm": 21.2
+      },
+      {
+        "stiffness": 2,
+        "dragForce": 0.9,
+        "x_deg": 29.59,
+        "z_deg": 26.19,
+        "x_clear_mm": 8.8
+      },
+      {
+        "stiffness": 3,
+        "dragForce": 0.5,
+        "x_deg": 12.85,
+        "z_deg": 12.53,
+        "x_clear_mm": 53.3
+      },
+      {
+        "stiffness": 3,
+        "dragForce": 0.9,
+        "x_deg": 19.96,
+        "z_deg": 19.55,
+        "x_clear_mm": 13.7
+      },
+      {
+        "stiffness": 4,
+        "dragForce": 0.2,
+        "x_deg": 10.52,
+        "z_deg": 11.08,
+        "x_clear_mm": 109.0
+      },
+      {
+        "stiffness": 4,
+        "dragForce": 0.5,
+        "x_deg": 10.52,
+        "z_deg": 9.62,
+        "x_clear_mm": 72.7
+      },
+      {
+        "stiffness": 6,
+        "dragForce": 0.2,
+        "x_deg": 7.8,
+        "z_deg": 7.42,
+        "x_clear_mm": 120.8
+      },
+      {
+        "stiffness": 6,
+        "dragForce": 0.5,
+        "x_deg": 7.8,
+        "z_deg": 7.01,
+        "x_clear_mm": 94.1
+      }
+    ],
+    "note": "drag 越大越糟（three-vrm 里尾随项乘 (1-drag)，大 drag = 惯性更小 = 更贴力）；stiffness 单调有效，到 6 才进 10° 内。单轴定档 = 只取一列，这里两轴取最坏。"
   }
 }

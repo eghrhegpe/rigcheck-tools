@@ -41,7 +41,7 @@ def _ref_rest(pmx, names):
 
 def main(argv):
     src, out, pmx = argv[0], argv[1], argv[2]
-    chains, root_map, bind_part, expect = [], {}, "", 0
+    chains, root_map, bind_part, expect, parent_auto = [], {}, "", 0, False
     i = 3
     while i < len(argv):
         if argv[i] == "--chain":
@@ -51,6 +51,9 @@ def main(argv):
             k, v = argv[i + 1].split("=")
             root_map[k] = v
             i += 2
+        elif argv[i] == "--parent-auto":
+            parent_auto = True
+            i += 1
         elif argv[i] == "--bind-part":
             bind_part = argv[i + 1]
             i += 2
@@ -76,7 +79,17 @@ def main(argv):
             h, t, ref_parent = REF[n]
             b = eb.get(n) or eb.new(n)
             b.head, b.tail = h, t
-            if prev is not None:
+            if parent_auto:
+                # 参照的父是谁就挂谁；参照父没建（如 G01 的父 `上半身`）才落 root-map。
+                # 旧版按 `--chain` 顺序父连子，遇到 G03→{G04, G05} 这种**分叉**会挂错，四十八轮改。
+                if ref_parent in eb:
+                    b.parent = eb[ref_parent]
+                elif ref_parent in root_map and root_map[ref_parent] in eb:
+                    b.parent = eb[root_map[ref_parent]]
+                else:
+                    raise SystemExit("CHAIN-ROOT %s 的参照父 %r 未建且未给 --root-map" % (n, ref_parent))
+                b.use_connect = False
+            elif prev is not None:
                 b.parent = eb[prev]
                 b.use_connect = False
             else:

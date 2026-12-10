@@ -38,12 +38,24 @@ def main(argv):
     ap.add_argument("--expect-bones", default="")
     ap.add_argument("--chain", action="append", default=[])
     ap.add_argument("--json", default="")
+    ap.add_argument("--min-meshes", type=int, default=0,
+                    help="件数下限：导出器默认只导顶点最多的一件，半份文件也会节点齐全（四十八轮实测 1/20）")
     a = ap.parse_args(argv)
     g = load_gltf_json(a.file)
     names = [n.get("name", "") for n in g.get("nodes", [])]
     miss = [b for b in [x for x in a.expect_bones.split(",") if x] if b not in names]
-    rep = {"file": a.file, "nodes": len(names), "missing_bones": miss, "chains": {}}
+    n_meshes = len(g.get("meshes") or [])
+    verts = 0
+    for m in g.get("meshes") or []:
+        for pr in m.get("primitives") or []:
+            acc = (g.get("accessors") or [])[pr.get("attributes", {}).get("POSITION", -1)] if pr.get("attributes") else None
+            if acc:
+                verts += int(acc.get("count") or 0)
+    rep = {"file": a.file, "nodes": len(names), "meshes": n_meshes, "verts": verts,
+           "missing_bones": miss, "chains": {}}
     bad = []
+    if a.min_meshes and n_meshes < a.min_meshes:
+        bad.append("MESH-MISSING %d/%d" % (n_meshes, a.min_meshes))
     if miss:
         bad.append("NODE-MISSING %d %s" % (len(miss), miss[:8]))
     sb = g.get("extensions", {}).get("VRMC_springBone", {})
@@ -68,7 +80,7 @@ def main(argv):
             bad.append("CHAIN-JOINTS %s" % cname)
         if not ok_c:
             bad.append("CHAIN-COLLIDERS %s" % cname)
-    print("VNODES nodes=%d missing=%d" % (len(names), len(miss)))
+    print("VNODES nodes=%d meshes=%d verts=%d missing=%d" % (len(names), n_meshes, verts, len(miss)))
     for c, v in rep["chains"].items():
         print("VNODES chain %-14s joints=%d colliders=%s" % (c, v["joints"], v["colliders_nonempty"]))
     print("VNODES RESULT", "OK" if not bad else "FAIL " + " | ".join(bad))

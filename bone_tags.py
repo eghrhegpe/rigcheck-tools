@@ -28,22 +28,36 @@ def load(path):
     for t in data.get("tags", []):
         st = t.get("status", "")
         js = t.get("joints", [])
+        if "spring" in t and not isinstance(t.get("spring"), bool):
+            bad.append("TAG-SPRING %s 的 spring 必须是 bool" % t.get("tag"))
         if st not in ("built", "pending"):
             bad.append("TAG-STATUS %s=%r" % (t.get("tag"), st))
             continue
         if st == "built" and not js:
             bad.append("EMPTY-MATCH %s（status=built 但没有 joints）" % t.get("tag"))
-        for j in js:
-            if j in seen and seen[j] != t.get("tag"):
-                bad.append("TAG-DUP %s 同时属于 %s 与 %s" % (j, seen[j], t.get("tag")))
-            seen[j] = t.get("tag")
+        # DUP 只对**进 spring 的链**判：VRMC_springBone 禁止两条链共用 joint（分支顺序未定义）。
+        # 纯节点标签（零权重语义骨）允许共用——G01/G02 本来就没有侧别，左右两条节点链共享。
+        if bool(t.get("spring", True)):
+            for j in js:
+                if j in seen and seen[j] != t.get("tag"):
+                    bad.append("TAG-DUP %s 同时属于 %s 与 %s" % (j, seen[j], t.get("tag")))
+                seen[j] = t.get("tag")
     if bad:
         raise SystemExit("TAGS 校验失败：" + " | ".join(bad))
     return data
 
 
-def built_tags(data):
-    return [t for t in data.get("tags", []) if t.get("status") == "built"]
+def built_tags(data, spring=None):
+    """built 标签；spring=True 只要进 spring 的，spring=False 只要不进 spring 的（None 不筛）。
+
+    `spring` 是**独立于 status** 的一个字段：零权重语义骨可以 status=built（节点树里真的有），
+    但 spring=false（挂上去只是空链：骨在转、网格不动）。两个维度混在一个字段里，
+    就会出现「pending 被记成已生效」或「built 被当成在摆」两类错。
+    """
+    out = [t for t in data.get("tags", []) if t.get("status") == "built"]
+    if spring is not None:
+        out = [t for t in out if bool(t.get("spring", True)) is bool(spring)]
+    return out
 
 
 def exempt_prefixes(data):
