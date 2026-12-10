@@ -603,6 +603,12 @@ for _stem, _purpose in _BUCKET_CLI_12_05.items():
 # 登记成 py 的话，进程内 import 当场炸，toollint 的 blender-dep 也会判红（分桶按「碰不碰 bpy」优先）。
 TOOLS["weight_ops"] = {"file": "weight_ops.py", "runner": "lib", "digest": None, "entry": "-",
     "purpose": "权重链共享算子：读/写顶点组、邻接与分岛、件内/岛内平滑、薄带混权、按前缀选件（空前缀即 EMPTY-MATCH）"}
+TOOLS["weight_influence_audit"] = {"file": "weight_influence_audit.py", "runner": "blender_script",
+    "digest": None, "entry": "raw",
+    "purpose": "逐顶点权重数审计：VRM 只解析 4 个，>max 即退出码 1（离线绿/运行态不一致的入口）"}
+TOOLS["weight_prune4"] = {"file": "weight_prune4.py", "runner": "blender_script",
+    "digest": None, "entry": "raw",
+    "purpose": "裁到每顶点 <=N 权重（默认 4）后重新归一：导出前置，不进拟合环节"}
 TOOLS["ref_static_check"] = {"file": "ref_static_check.py", "runner": "py",
     "digest": None, "entry": "main",
     "purpose": "参照快照静态区自检：量「该姿态下不该动的部位」在参照快照里的位移，POLLUTED 时先修参照再归因"}
