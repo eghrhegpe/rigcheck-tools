@@ -1,0 +1,71 @@
+"""裙-腿碰撞探针：BVH overlap 统计穿模面对，顺便看裙骨权重覆盖范围。
+
+用法：blender -b -P _rigcheck/skirt_collide.py -- <glb> <thigh_deg> [follow_deg]
+  follow_deg：同时把前侧三条链（C00/C01/C07 的 R00）转这个角度，模拟"裙随腿"。
+
+判据：pairs 就是穿模面对数，比"边长红线"直接——红线只说明网格拉伸，
+穿模在红线里可能只被算成几条。2026-12-10 实测（茉子制服）：
+抬腿60° 不跟随 537 对；前侧跟随 +30° 降到 276 对；-30° 反而涨到 1691 对，
+方向错就雪上加霜，所以跟随角度必须按扇区定，不能统一取反。
+"""
+import bpy,sys,math
+from mathutils import Matrix
+from mathutils.bvhtree import BVHTree
+argv=sys.argv[sys.argv.index("--")+1:]
+glb=argv[0]; ang=float(argv[1])
+bpy.ops.wm.read_factory_settings(use_empty=True)
+bpy.ops.import_scene.gltf(filepath=glb)
+arm=[o for o in bpy.data.objects if o.type=="ARMATURE"][0]
+body=[o for o in bpy.data.objects if o.type=="MESH" and o.name.startswith("Matsuri")][0]
+gi={g.name:g.index for g in body.vertex_groups}
+sk=[i for n,i in gi.items() if n.startswith("AutoSkirt")]
+th=[i for n,i in gi.items() if n.startswith("DEF-thigh") or n.startswith("DEF-shin")]
+ws=[];wt=[];z=[]
+for v in body.data.vertices:
+    s=sum(g.weight for g in v.groups if g.group in sk)
+    t=sum(g.weight for g in v.groups if g.group in th)
+    ws.append(s); wt.append(t); z.append((body.matrix_world@v.co).z)
+cov=[i for i in range(len(ws)) if ws[i]>0.05]
+print("COVER n=%d zmin=%.3f zmax=%.3f"%(len(cov),min(z[i] for i in cov),max(z[i] for i in cov)))
+below=[i for i in cov if z[i]<0.45]; mix=[i for i in cov if wt[i]>0.05]
+print("BELOW045 n=%d  MIX_THIGH n=%d  (share %.1f%%)"%(len(below),len(mix),100.0*len(mix)/max(1,len(cov))))
+zs=sorted(z)
+for lo in (0.30,0.40,0.45,0.50,0.55,0.60,0.65,0.70,0.75,0.80):
+    n=sum(1 for i in cov if lo<=z[i]<lo+0.05)
+    if n: print("ZBAND %.2f n=%d"%(lo,n))
+if arm.animation_data: arm.animation_data_clear()
+for pb in arm.pose.bones:
+    pb.matrix_basis=Matrix.Identity(4)
+    for c in pb.constraints: c.mute=True
+bpy.context.view_layer.update()
+pb=arm.pose.bones["DEF-thigh.L"]
+pb.rotation_mode="XYZ"; pb.rotation_euler=(math.radians(ang),0,0)
+fdeg=float(argv[2]) if len(argv)>2 else 0.0
+if fdeg:
+    for nm in ("AutoSkirt_C00_R00","AutoSkirt_C01_R00","AutoSkirt_C07_R00"):
+        q=arm.pose.bones.get(nm)
+        if q:
+            q.rotation_mode="XYZ"; q.rotation_euler=(math.radians(fdeg),0,0)
+bpy.context.view_layer.update()
+dg=bpy.context.evaluated_depsgraph_get()
+ev=body.evaluated_get(dg); m=ev.to_mesh(); mw=ev.matrix_world
+vs=[mw@v.co.copy() for v in m.vertices]
+def faces(cond):
+    out=[]
+    for p in m.polygons:
+        ok=all(cond[p.vertices[0]],) and True
+        out.append(p)
+    return out
+fs=[p for p in m.polygons if all(ws[i]>0.15 for i in p.vertices)]
+ft=[p for p in m.polygons if all(wt[i]>0.35 for i in p.vertices)]
+def tree(polys):
+    verts=[];idx=[]
+    for p in polys:
+        base=len(verts)
+        verts.extend([tuple(vs[i]) for i in p.vertices])
+        for k in range(1,len(p.vertices)-1):
+            idx.append((base,base+k,base+k+1))
+    return BVHTree.FromPolygons(verts,idx,all_triangles=True)
+a=tree(fs); b=tree(ft)
+ov=a.overlap(b)
+print("COLLIDE skirtfaces=%d legfaces=%d pairs=%d"%(len(fs),len(ft),len(ov)))

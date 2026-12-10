@@ -1,0 +1,70 @@
+"""把自动裙骨的权重裁回裙片岛内，其它顶点清零并重新归一化。
+
+背景：ColeHu/skirt_bone_generator 在「单 mesh 全身 + 只选一部分顶点」的资产上，
+会把 AutoSkirt 权重写到整张网格（实测 30578 / 30904 顶点带权重，z 跨度 0.000–0.972）。
+后果是转裙骨时上身/腿一起被拖，单链 30° 就 271 条红线。
+
+用法：blender -b -P _rigcheck/skirt_weight_clip.py -- <in.glb> <out.glb> <zmin_cap> <zmax_cap> <rmin> [keep]
+  keep=island（默认，按岛筛裙片）| sel（保留原有非零权重顶点）
+"""
+import bpy, sys, math, bmesh
+
+argv = sys.argv[sys.argv.index("--") + 1:]
+src, dst = argv[0], argv[1]
+zcap_lo, zcap_hi, rmin = float(argv[2]), float(argv[3]), float(argv[4])
+zfloor = float(argv[5]) if len(argv) > 5 else 0.0
+
+bpy.ops.wm.read_factory_settings(use_empty=True)
+bpy.ops.import_scene.gltf(filepath=src)
+body = [o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith("Matsuri")][0]
+me = body.data
+cx = sum((body.matrix_world @ v.co).x for v in me.vertices) / len(me.vertices)
+cy = sum((body.matrix_world @ v.co).y for v in me.vertices) / len(me.vertices)
+
+bm = bmesh.new(); bm.from_mesh(me); bm.verts.ensure_lookup_table()
+seen, comps = set(), []
+for v in bm.verts:
+    if v.index in seen:
+        continue
+    seen.add(v.index); stack = [v]; ids = [v.index]
+    while stack:
+        cur = stack.pop()
+        for e in cur.link_edges:
+            o = e.other_vert(cur)
+            if o.index not in seen:
+                seen.add(o.index); stack.append(o); ids.append(o.index)
+    comps.append(ids)
+
+keep = set()
+for ids in comps:
+    zs, rs = [], []
+    for i in ids:
+        w = body.matrix_world @ me.vertices[i].co
+        zs.append(w.z); rs.append(math.hypot(w.x - cx, w.y - cy))
+    if min(zs) <= zcap_lo and min(zs) >= zfloor and max(zs) <= zcap_hi and (max(zs) - min(zs)) >= 0.10 and max(rs) >= rmin:
+        keep.update(ids)
+
+sk = [g for g in body.vertex_groups if g.name.startswith("AutoSkirt")]
+cleared = 0
+for v in me.vertices:
+    if v.index in keep:
+        continue
+    touched = False
+    for g in sk:
+        try:
+            g.remove([v.index]); touched = True
+        except RuntimeError:
+            pass
+    if touched:
+        cleared += 1
+        tot = sum(gg.weight for gg in v.groups)
+        if tot > 0:
+            for gg in v.groups:
+                gg.weight = gg.weight / tot
+
+print("KEEP %d  CLEARED %d  groups %d" % (len(keep), cleared, len(sk)))
+bpy.ops.object.select_all(action="DESELECT")
+body.select_set(True); bpy.context.view_layer.objects.active = body
+bpy.ops.export_scene.gltf(filepath=dst, export_format="GLB", use_selection=False,
+                          export_animations=False, export_skins=True, export_yup=True)
+print("WROTE", dst)
