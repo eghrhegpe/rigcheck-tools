@@ -81,7 +81,6 @@ def t_counts_empty_region():
     own = np.array([0, 0, 2, 2])
     assert hv.counts_from_partition(own, np.array([True] * 4), [0, 1, 2]) == [2, 0, 2]
 import testkit  # noqa: E402
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 

@@ -31,6 +31,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402  直跑时 ✓/→ 撞 GBK 控制台（docs/143）
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 _MAX_MENTIONS = 60
 _MAX_DOCS = 12
@@ -258,4 +260,4 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(emit_rc(main()))

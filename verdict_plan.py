@@ -139,6 +139,8 @@ def main(argv=None):
     ap.add_argument("--jobs", type=int, default=6)
     ap.add_argument("--ab", nargs="+", default=None, help="已转换文件做 A/B（在 worktree 里）")
     ap.add_argument("--apply", action="store_true", help="对 reports 里 ready 的做真 A/B 后落地")
+    ap.add_argument("--tail", nargs="+", default=None,
+                    help="给「出口只在部分路径」的脚本在末尾补成功出口（要真 A/B）")
     ap.add_argument("--json", default=os.path.join(ROOT, "reports", "verdict_plan.json"))
     a = ap.parse_args(argv)
 
@@ -148,6 +150,8 @@ def main(argv=None):
         return ab(wt, a.ab, a.timeout)
     if a.apply:
         return apply_ready(wt, a.json, a.timeout, a.jobs)
+    if a.tail:
+        return apply_ready(wt, a.json, a.timeout, a.jobs, files=a.tail, mode="tail")
 
     rows = candidates(ROOT)
     runnable = [r for r in rows if not r["flags"]]
@@ -192,12 +196,16 @@ def main(argv=None):
     return 0
 
 
-def apply_ready(wt, plan_json, timeout, jobs):
-    """ready 逐个：基线跑 → 转换 → 拷进 worktree 再跑 → 逐行比。不过就回滚。"""
+def apply_ready(wt, plan_json, timeout, jobs, files=None, mode="exit"):
+    """逐个：基线跑 → 转换 → 在同一棵树里再跑 → 逐行比。不过就回滚。
+
+    mode="exit"：换出口（sys.exit→emit_rc）；mode="tail"：模块末尾补成功出口。
+    """
     sys.path.insert(0, ROOT)
     import verdictify
 
-    ready = json.load(open(plan_json, encoding="utf-8"))["ready"]
+    ready = files if files is not None else json.load(open(plan_json, encoding="utf-8"))["ready"]
+    convert = verdictify.convert if mode == "exit" else verdictify.convert_tail
     keep, drop = [], []
     # 每线程一个 worktree：并发跑同一个树会互相踩（共享 reports/、__pycache__），
     # 首版 5 线程同树跑出 89 个假"rc 0→1"，串行复测全绿——那不是代码问题，是测试台的问题。
@@ -231,6 +239,8 @@ def apply_ready(wt, plan_json, timeout, jobs):
         if not base:
             return (f, False, "基线跑不起来")
         ok, why = verdictify.classify(tp)
+        if mode == "tail":
+            ok, why = True, "tail"
         if not ok:
             return (f, False, "classify: " + why)
         if why.lstrip("sys.exit(")[:1] in ("'", '"', 'f"', "f'"):
@@ -239,7 +249,7 @@ def apply_ready(wt, plan_json, timeout, jobs):
         old_root = verdictify.ROOT
         verdictify.ROOT = t
         try:
-            verdictify.convert(tp)
+            convert(tp)
         finally:
             verdictify.ROOT = old_root
         cc = subprocess.run([sys.executable, "-m", "py_compile", tp], capture_output=True)
@@ -258,8 +268,8 @@ def apply_ready(wt, plan_json, timeout, jobs):
             selfc = bool(res) and json.loads(res[-1][7:]).get("rc") == nrc
         except ValueError:
             selfc = False
-        if brc == nrc and kept == "\n".join(bout.splitlines()) and selfc:
-            verdictify.convert(p)                       # 同样的转换落到工作区
+        if brc == nrc and kept == "\n".join(bout.splitlines()) and (selfc or mode == "tail"):
+            convert(p)                                  # 同样的转换落到工作区
             return (f, True, "rc %d / stdout 逐行同 / 末行自洽" % nrc)
         if kept == "\n".join(bout.splitlines()) and nrc == brc and not res:
             return (f, False, "出口只在部分路径（成功路径不出口），RESULT 时有时无")

@@ -14,6 +14,8 @@ sys.path.insert(0, str(HERE))
 
 import bind_views as bv  # noqa: E402
 import sheet as cs  # noqa: E402
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 OK, BAD = 0, []
 
@@ -77,5 +79,5 @@ if BAD:
     print("FAIL %d 项：" % len(BAD))
     for n, d in BAD:
         print("  -", n, d)
-    sys.exit(1)
+    raise SystemExit(emit_rc(1))
 print("OK %d 项（预设/视角/布局/标题）" % OK)

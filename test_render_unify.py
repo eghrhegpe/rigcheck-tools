@@ -12,6 +12,8 @@ sys.path.insert(0, str(HERE))
 import numpy as np          # noqa: E402
 import render_common as rc  # noqa: E402
 import toollint             # noqa: E402
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 FAIL = []
 
@@ -73,3 +75,6 @@ if FAIL:
         print("  -", n, d)
     sys.exit(1)
 print("渲染口径单源 %d 项全过" % 26)
+
+# 成功路径也出结论：上面没退出就走这条（rc 语义不变，只多一行 RESULT）
+raise SystemExit(emit_rc(emit_rc(0)))

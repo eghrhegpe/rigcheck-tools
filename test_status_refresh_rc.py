@@ -10,6 +10,8 @@ import importlib.util
 import re
 import sys
 from pathlib import Path
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -50,3 +52,6 @@ if FAIL:
         print("  -", f)
     sys.exit(1)
 print("PASS %d 项" % N[0])
+
+# 成功路径也出结论：上面没退出就走这条（rc 语义不变，只多一行 RESULT）
+raise SystemExit(emit_rc(emit_rc(0)))

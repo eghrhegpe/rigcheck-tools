@@ -17,7 +17,6 @@ def t_not_web():
     assert not hwc.is_web_face(["DEF-f6", None, None]), "单链+空权重不是蹼面"
     assert not hwc.is_web_face([None, None])
 import testkit  # noqa: E402
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 

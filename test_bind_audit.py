@@ -108,9 +108,11 @@ def test_forbid_cover_all_limbs():
         assert {"leg_L", "hair_long"} <= b.FORBID[bone]
     assert b.FORBID["neck"] == {"leg_L", "cloth_long"}
 import testkit  # noqa: E402
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 
 def main():
     return testkit.sweep_or_raise(globals(), "bind_audit", utf8=False)
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(emit_rc(main()))

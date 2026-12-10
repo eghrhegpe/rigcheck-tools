@@ -17,6 +17,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from rigcheck_util import ensure_utf8_stdio, pair_readout_name   # noqa: E402
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 ensure_utf8_stdio()
 
@@ -55,3 +57,6 @@ if FAIL:
         print("FAIL:", f)
     sys.exit(1)
 print(f"PASS pair_readout_name（4 组；长名 {len(long_name.encode('utf-8'))} 字节）")
+
+# 成功路径也出结论：上面没退出就走这条（rc 语义不变，只多一行 RESULT）
+raise SystemExit(emit_rc(emit_rc(0)))

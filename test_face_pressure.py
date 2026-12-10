@@ -55,6 +55,8 @@ check("三档常量有序", 0 < 80_000 < BIND_WARN_TRI < BIND_BLOCK_TRI,
 import unittest.mock as mock  # noqa: E402
 import s3gate  # noqa: E402
 import part_peek  # noqa: E402
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 
 def tri_row(tri, intent):
@@ -78,3 +80,6 @@ if fails:
     print(f"FAIL（{len(fails)} 项）：" + "、".join(fails))
     sys.exit(1)
 print("PASS（面数三档防呆：纯函数边界 5 + 封路文案 4 + 静态免死 3 + 版本 2 + gate 行接线 4）")
+
+# 成功路径也出结论：上面没退出就走这条（rc 语义不变，只多一行 RESULT）
+raise SystemExit(emit_rc(emit_rc(0)))

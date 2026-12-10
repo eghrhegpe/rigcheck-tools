@@ -8,6 +8,8 @@ import numpy as np
 import baseline_store as B
 import view_selfcheck as V
 import edge_diff as E
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 
 def test_stable_hash_ignores_float_jitter():
@@ -107,4 +109,4 @@ if __name__ == "__main__":
     test_duplicate_requires_force()
     test_view_signature_requires_match()
     print("test_baseline_store 6/6 ok")
-    sys.exit(0)
+    raise SystemExit(emit_rc(0))

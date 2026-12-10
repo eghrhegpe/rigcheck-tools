@@ -27,6 +27,8 @@ import part_peek   # noqa: E402
 import obj_facing  # noqa: E402
 from glbchunk import mesh_cloud  # noqa: E402
 from rigcheck_util import ledger_path, auto_bind_root, asset_dir_candidates  # noqa: E402
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 # 2026-12-03 六仓迁移 + 账本搬家：资产目录可能住主仓根 / rigcheck-assets / rigcheck-dist，
 # 权威账本按 ledger_path 跨根认（assets 侧 git rm 后从 dist 认回来），不再猜单根。
@@ -127,5 +129,5 @@ if FAILS:
     print("FAIL")
     for f in FAILS:
         print("  -", f)
-    sys.exit(1)
+    raise SystemExit(emit_rc(1))
 print(f"PASS（{len(ASSETS) * 3} 项：8 件 × 契约自洽 + golden + 两读法拓扑同源）")

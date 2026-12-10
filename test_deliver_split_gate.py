@@ -16,6 +16,8 @@ sys.path.insert(0, str(HERE))
 
 import manifest as mf  # noqa: E402
 from rigcheck_tools import DELIVER_CHAIN  # noqa: E402
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 OK, BAD = 0, []
 
@@ -76,3 +78,6 @@ if BAD:
         print("  -", n, d)
     sys.exit(1)
 print("OK %d 项（拆件环/落账/拒绝交付/步号）" % OK)
+
+# 成功路径也出结论：上面没退出就走这条（rc 语义不变，只多一行 RESULT）
+raise SystemExit(emit_rc(emit_rc(0)))

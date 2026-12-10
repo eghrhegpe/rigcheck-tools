@@ -147,6 +147,44 @@ def convert(path):
     return ast.unparse(exit_calls(ast.parse(out))[0])[:60]
 
 
+def convert_tail(path):
+    """出口只在失败路径的脚本：**在模块末尾补一条成功出口**。
+
+    原状：`if FAIL: raise SystemExit(1)` 之后就走完了，成功时 rc 0 但没有任何结论行。
+    补法：模块最后加一条 `raise SystemExit(emit_rc(0))` —— 它只在"上面都没退出"时执行，
+    所以 rc 不变（0 还是 0）、人读 stdout 不变，只多一行 RESULT。
+    这不是改判据：判据那条 sys.exit 一个字没动，只是补上它缺的另一半。
+    """
+    src = io.open(path, encoding="utf-8").read()
+    if "emit_rc(" in src:
+        raise AssertionError("%s 已接过" % path)
+    tree = ast.parse(src)
+    lines = src.splitlines(keepends=True)
+    if lines and not lines[-1].endswith("\n"):
+        lines[-1] += "\n"
+    if lines and lines[-1].strip():
+        lines.append("\n")
+    lines.append("# 成功路径也出结论：上面没退出就走这条（rc 语义不变，只多一行 RESULT）\n")
+    lines.append("raise SystemExit(emit_rc(0))\n")
+    out = "".join(lines)
+
+    tree2 = ast.parse(out)
+    imports = [n for n in tree2.body if isinstance(n, (ast.Import, ast.ImportFrom))]
+    ls = out.splitlines(keepends=True)
+    if imports:
+        at = imports[-1].end_lineno
+        add = [IMPORT] if bootstrap_ok(out) else [BOOT, IMPORT]
+        ls[at:at] = add
+    else:
+        doc = tree2.body[0] if tree2.body and isinstance(tree2.body[0], ast.Expr) else None
+        at = doc.end_lineno if doc else 0
+        ls[at:at] = [BOOT, IMPORT, "\n"]
+    out = "".join(ls)
+    io.open(path, "w", encoding="utf-8").write(out)
+    ast.parse(out)
+    return "tail: emit_rc(0)"
+
+
 def candidates(only_verdict=True):
     """仓内合格文件（按路径排序）。默认只要"自己已经印 VERDICT / PASS / FAIL"的，
     避免把 400+ 个纯 `sys.exit(main())` 的工具一次性全接上——那批要独立评审。"""

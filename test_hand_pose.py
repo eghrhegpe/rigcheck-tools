@@ -24,7 +24,6 @@ def t_pad_and_trim():
 def t_negative():
     assert hp.parse_curl("-12,-10,-8") == [-12.0, -10.0, -8.0], "负角＝过伸（张开）"
 import testkit  # noqa: E402
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 
