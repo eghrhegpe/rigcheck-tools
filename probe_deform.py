@@ -497,6 +497,7 @@ def main():
                     continue
                 e = [0.0, 0.0, 0.0]
                 e[axis] = math.radians(args.deg * sign)
+                pb.rotation_mode = "XYZ"   # R40-F2：QUATERNION 骨写 euler 会被丢弃
                 pb.rotation_euler = Euler(e, "XYZ")
                 bpy.context.view_layer.update()
                 via = None
@@ -506,6 +507,7 @@ def main():
                     proxy, chain = (None, []) if args.no_proxy else pose_proxy(arm, b.name)
                     if proxy and proxy != b.name:
                         clear_pose(arm)
+                        arm.pose.bones[proxy].rotation_mode = "XYZ"
                         arm.pose.bones[proxy].rotation_euler = Euler(e, "XYZ")
                         bpy.context.view_layer.update()
                         if pose_moved(arm, rest_mats, [b.name, proxy]):
@@ -550,6 +552,7 @@ def main():
                             continue
                         e = [0.0, 0.0, 0.0]
                         e[axis] = math.radians(args.deg * sign)
+                        pb.rotation_mode = "XYZ"
                         pb.rotation_euler = Euler(e, "XYZ")
                     bpy.context.view_layer.update()
                     if not pose_moved(arm, rest_mats, pose_bones):
@@ -614,7 +617,10 @@ def main():
         "failed_poses_spike": failed_spike,
         "deform_verdict": {
             "caliber": "p99>gate 或 max>2×gate",
-            "verdict": "FAIL" if failed_verdict else "PASS",
+            # R40-F1（2026-12-11）：0 条姿态跑完时旧写法是 PASS 0/0 —— 骨架被动画/约束
+            # 全量接管（莲的 GLB 带 3 个 action + NLA，摆哪根骨都被动画覆写）时，
+            # "什么都没量" 被印成 PASS，正是最该拦住的那种假绿。改为 BLOCKED + exit 4。
+            "verdict": "BLOCKED" if not results else ("FAIL" if failed_verdict else "PASS"),
             "failed_poses": failed_verdict,
             "failed_p99": failed_p99,
             "failed_spike": failed_spike,
@@ -650,6 +656,9 @@ def main():
     print(f"FAILED_POSES {report['failed_poses']} / {len(results)}  （旧口径：任一条边超 gate）")
     print(f"VERDICT {report['deform_verdict']['verdict']}  {failed_verdict}/{len(results)}"
           f"  （p99 {failed_p99} + spike {failed_spike}；口径 p99>gate 或 max>2×gate）")
+    if not results:
+        print("VERDICT_BLOCKED 一条姿态都没跑成（骨架被动画/约束全量接管）"
+              "——这不是 PASS；先关掉 action/NLA 或换无动画的 GLB 再量")
     if agg_obj:
         top = sorted(agg_obj.items(), key=lambda kv: -kv[1])[:3]
         print(f"OVER_EDGES long(≥{LONG_EDGE_MM:.0f}mm)={agg_long} short={agg_short}  "
@@ -680,7 +689,7 @@ def main():
             for r in unmatched:
                 print(f"  {r['pose']:>12}  no bone for {r['unmatched_keywords']}")
     print(f"report → {args.out}")
-    return 0
+    return 4 if not results else 0
 
 
 if __name__ == "__main__":

@@ -913,6 +913,10 @@ def deform_needs_glb(pd: dict) -> tuple[bool, str]:
     blocked = pd.get("poses_blocked") or 0
     nex = pd.get("non_exported_modifiers") or []
     why = []
+    # R40-F1：posres_run=0（一条都没跑）也属于「空跑」，此前只认 blocked/skipped 计数，
+    # 0 条跑完会被当成判过。
+    if (pd.get("poses_run") or 0) == 0:
+        why.append("poses_run=0（一条姿态都没跑）")
     if skipped or blocked:
         why.append(f"复合姿态空跑 skipped={skipped} blocked={blocked}")
     if nex:
