@@ -41,7 +41,30 @@ bpy.context.view_layer.update()
 pb=arm.pose.bones["DEF-thigh.L"]
 pb.rotation_mode="XYZ"; pb.rotation_euler=(math.radians(ang),0,0)
 fdeg=float(argv[2]) if len(argv)>2 else 0.0
-if fdeg:
+automap = (len(argv)>3 and argv[3]=="automap")
+if automap:
+    cbx=sum((body.matrix_world@v.co).x for v in body.data.vertices)/len(body.data.vertices)
+    cby=sum((body.matrix_world@v.co).y for v in body.data.vertices)/len(body.data.vertices)
+    side=argv[4] if len(argv)>4 else "L"
+    tban=arm.data.bones.get("DEF-thigh."+side)
+    th_ang=0.0
+    if tban:
+        lt=arm.matrix_world@tban.head_local
+        th_ang=math.atan2(lt.y-cby, lt.x-cbx)
+    mapped=[]
+    for b in arm.data.bones:
+        if not (b.name.startswith("AutoSkirt") and b.name.endswith("R00")): continue
+        h=arm.matrix_world@b.head_local
+        a=math.atan2(h.y-cby, h.x-cbx)
+        w=max(0.0, math.cos(a-th_ang))
+        if w<0.10: continue
+        q=arm.pose.bones.get(b.name)
+        if not q: continue
+        q.rotation_mode="XYZ"; q.rotation_euler=(math.radians(0.7*ang*w),0,0)
+        mapped.append((b.name, round(w,2), round(0.7*ang*w,1)))
+    print("AUTOMAP|side=%s|thigh_ang=%.0f|chains=%s"%(side, math.degrees(th_ang),
+          ", ".join("%s w=%.2f deg=%.1f"%m for m in mapped)))
+elif fdeg:
     for nm in ("AutoSkirt_C00_R00","AutoSkirt_C01_R00","AutoSkirt_C07_R00"):
         q=arm.pose.bones.get(nm)
         if q:
@@ -56,14 +79,14 @@ def faces(cond):
         ok=all(cond[p.vertices[0]],) and True
         out.append(p)
     return out
-mode_island = len(argv)>3 and argv[3]=="island"
+mode_island = "island" in argv
 if mode_island:
     cx=sum((body.matrix_world@v.co).x for v in body.data.vertices)/len(body.data.vertices)
     cy=sum((body.matrix_world@v.co).y for v in body.data.vertices)/len(body.data.vertices)
     import bmesh as _bm
     bb=_bm.new(); bb.from_mesh(body.data); bb.verts.ensure_lookup_table()
     seen=set(); keepI=set()
-    zc=float(argv[4]) if len(argv)>4 else 0.60
+    zc=float(argv[argv.index("island")+1]) if len(argv)>argv.index("island")+1 else 0.60
     for v in bb.verts:
         if v.index in seen: continue
         seen.add(v.index); st=[v]; ids=[v.index]
