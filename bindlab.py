@@ -15,6 +15,7 @@
 dict(method=..., params=...)，由调用方写进 json；不许有匿名读数。
 """
 import bmesh
+import numpy as np
 import bpy
 from mathutils import Vector
 
@@ -64,6 +65,17 @@ def import_candidate(path, min_verts=200):
     if len(cand) > 1:
         bpy.ops.object.join()
     mesh = bpy.context.view_layer.objects.active
+    # glb/obj 常带父空物体或自带位移：不先清父级并应用变换，normalize_to 的横向居中会失效，
+    # 件会整体偏在一侧，heat 就把「离骨最远的那条腿」绑成空权重——看起来像 heat 的锅。
+    if mesh.parent is not None:
+        bpy.ops.object.select_all(action="DESELECT")
+        mesh.select_set(True)
+        bpy.context.view_layer.objects.active = mesh
+        bpy.ops.object.parent_clear(type="CLEAR_KEEP_TRANSFORM")
+    bpy.ops.object.select_all(action="DESELECT")
+    mesh.select_set(True)
+    bpy.context.view_layer.objects.active = mesh
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     bm = bmesh.new()
     bm.from_mesh(mesh.data)
     n0 = len(bm.verts)
@@ -80,8 +92,41 @@ def _bbox(ob):
             Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts))))
 
 
+def _dims(ob):
+    lo, hi = _bbox(ob)
+    return np.array([hi.x - lo.x, hi.y - lo.y, hi.z - lo.z])
+
+
+def align_orientation(mesh, ref, step_deg=90):
+    """绕 Z 试四个朝向，取与参考件「正/侧向包围盒」最接近的那个并应用。
+
+    FBX/OBJ 导出常带 ±90° 朝向差：件会以 Y 为左右轴（宽 0.98m）、X 为前后轴，
+    而骨架以 X 为左右轴。朝向不对时 heat 会把左右腿的权重全绑到错的一侧，
+    表现为「一条腿 wmax 0.14、另一条 1.00」——错在导入，不在算法。
+    """
+    import math
+
+    target = _dims(ref)[:2]
+    best, best_err = 0, 1e9
+    for k in range(0, 360, step_deg):
+        mesh.rotation_euler = (0, 0, math.radians(k))
+        bpy.context.view_layer.update()
+        d = _dims(mesh)[:2]
+        err = float(abs(d[0] - target[0]) + abs(d[1] - target[1]))
+        if err < best_err - 1e-6:
+            best, best_err = k, err
+    mesh.rotation_euler = (0, 0, math.radians(best))
+    bpy.context.view_layer.update()
+    bpy.ops.object.select_all(action="DESELECT")
+    mesh.select_set(True)
+    bpy.context.view_layer.objects.active = mesh
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    return dict(rot_deg=best, bbox_err=round(best_err, 3))
+
+
 def normalize_to(mesh, ref):
-    """按参考（源网格或骨架）包围盒归一：等比缩放 → 脚底对齐 → 横向居中。"""
+    """按参考（源网格或骨架）包围盒归一：朝向对齐 → 等比缩放 → 脚底对齐 → 横向居中。"""
+    orient = align_orientation(mesh, ref)
     rlo, rhi = _bbox(ref)
     mlo, mhi = _bbox(mesh)
     rh = max(rhi.z - rlo.z, 1e-6)
@@ -94,7 +139,7 @@ def normalize_to(mesh, ref):
     mesh.location = (mesh.location.x - (mcx * s - rcx), mesh.location.y, mesh.location.z - mlo.z * s + rlo.z)
     bpy.context.view_layer.update()
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-    return dict(scale=round(s, 4))
+    return dict(scale=round(s, 4), **orient)
 
 
 def bind_heat(mesh, arm):
@@ -166,7 +211,7 @@ def bone_coverage(mesh, arm, min_wsum=60.0, min_wmax=0.5, minor_bones=("toe",)):
                                                                wmax=round(v["wmax"], 2)) for k, v in sorted(stat.items())})
 
 
-def gate(cov, max_unweighted_pct=2.0, max_thin=1, max_weak=2):
+def gate(cov, max_unweighted_pct=2.0, max_thin=1, max_weak=2, max_empty=2):
     """白模阶段就能跑的绑定风险闸。三条任一触发即 BIND_RISK。"""
     hits = []
     if cov["unweighted_pct"] > max_unweighted_pct:
@@ -175,4 +220,9 @@ def gate(cov, max_unweighted_pct=2.0, max_thin=1, max_weak=2):
         hits.append("瘦骨 %d 根（%s）" % (len(cov["thin_bones"]), ",".join(cov["thin_bones"][:4])))
     if len(cov["weak_bones"]) > max_weak:
         hits.append("弱骨 %d 根（%s）" % (len(cov["weak_bones"]), ",".join(cov["weak_bones"][:4])))
+    # 零权重骨最狠：它连瘦骨/弱骨都进不了（stat 里根本没这条记录），
+    # 光看未加权率会直接放行——「整条腿没绑上」的一半就是这么漏出去的。
+    if len(cov.get("empty_bones", [])) > max_empty:
+        hits.append("零权重骨 %d 根（%s）" % (len(cov["empty_bones"]),
+                                         ",".join(cov["empty_bones"][:4])))
     return dict(verdict="BIND_RISK" if hits else "PASS", hits=hits)

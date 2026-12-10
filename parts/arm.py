@@ -13,7 +13,7 @@ class Arm(Part):
         z = r.z_hip + 0.30 * r.H
         out = []
         for s, sg in (("L", 1), ("R", -1)):
-            ys = [self._y(ctx, k) * sg for k in (0.07, 0.37, 0.67, 0.845, 1.0)]
+            ys = [self._y(ctx, k) * sg for k in (0.07, 0.25, 0.67, 0.845, 1.0)]
             out += [("DEF-shoulder." + s, (0, ys[0], z), (0, ys[1], z), "DEF-chest"),
                     ("DEF-upper_arm." + s, (0, ys[1], z), (0, ys[2], z), "DEF-shoulder." + s),
                     ("DEF-forearm." + s, (0, ys[2], z), (0, ys[3], z), "DEF-upper_arm." + s),
@@ -35,21 +35,28 @@ class Arm(Part):
                     out[i] = "arm" + s
         return out
 
+    FLAPZ = 0.795   # 肩顶翘边起点（袖山硬边，z 高于此且近躯干者压回 shoulder）
+
     def weight(self, ctx, i, sub, W):
         r = ctx["ref"]
+        p0 = ctx["co"][i]
+        flap = p0.z > self.FLAPZ and abs(p0.y) < 0.16
         s = sub[-1]
         t = abs(ctx["co"][i].y) / r.y_arm_max   # 归一横向位置
         R = ctx["ramp"]
-        if t < 0.29:
-            k = R(t, 0.20, 0.29)
+        if t < 0.24:
+            k = R(t, 0.20, 0.24)
             W("DEF-shoulder." + s, i, k)
             W("DEF-chest", i, 1 - k)
-        elif t < 0.48:
-            k = R(t, 0.29, 0.48)
+        elif t < 0.30:
+            k = R(t, 0.24, 0.30)
             W("DEF-upper_arm." + s, i, k)
             W("DEF-shoulder." + s, i, 1 - k)
-        elif t < 0.655:
+        elif t < 0.60:
             W("DEF-upper_arm." + s, i, 1.0)
+        elif t < 0.655:
+            k = R(t, 0.60, 0.655)
+            W("DEF-upper_arm." + s, i, 1 - k); W("DEF-forearm." + s, i, k)
         elif t < 0.669:
             k = R(t, 0.655, 0.669)
             W("DEF-forearm." + s, i, k)

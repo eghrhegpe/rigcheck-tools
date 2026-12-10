@@ -144,7 +144,11 @@ if RENDER:
     sc = bpy.context.scene
     cd = bpy.data.cameras.new("C"); cam = bpy.data.objects.new("C", cd); sc.collection.objects.link(cam)
     _crop = _os.environ.get("CROP", "")
-    if _crop == "shoulder":
+    if _crop == "arm":
+        cd.type = "ORTHO"; cd.ortho_scale = 0.62; sc.camera = cam
+        cam.location = mathutils.Vector((2.4, 0.23, 0.80)); cam.rotation_euler = (math.radians(90), 0, math.radians(90))
+        sc.render.resolution_x = 900; sc.render.resolution_y = 520
+    elif _crop == "shoulder":
         cd.type = "ORTHO"; cd.ortho_scale = 0.30; sc.camera = cam
         cam.location = mathutils.Vector((2.4, 0.135, 0.775)); cam.rotation_euler = (math.radians(90), 0, math.radians(90))
     else:
@@ -177,7 +181,15 @@ if RENDER:
         pre = "".join(c for c in it if c.isalpha()); deg = float("".join(c for c in it if c.isdigit() or c == "."))
         ax = (0, 0, 1) if pre == "FWD" else (1, 0, 0)
         sg = 1 if pre == "UP" else -1
-        PL.append((it, (lambda d, a, s: (lambda: (rot("DEF-upper_arm.L", s*d, a), rot("DEF-upper_arm.R", -s*d, a))))(deg, ax, sg)))
+        shw = float(_os.environ.get("SHW", "0"))
+        def mk(d, a, s):
+            def f():
+                if shw:
+                    rot("DEF-shoulder.L", s*d*shw, a); rot("DEF-shoulder.R", -s*d*shw, a)
+                    bpy.context.view_layer.update()
+                rot("DEF-upper_arm.L", s*d, a); rot("DEF-upper_arm.R", -s*d, a)
+            return f
+        PL.append((it if not shw else it + "_sh%d" % int(shw*100), mk(deg, ax, sg)))
     for tag, fn in PL:
         for pb in ao.pose.bones: pb.matrix_basis = mathutils.Matrix.Identity(4)
         bpy.context.view_layer.update()
@@ -223,6 +235,21 @@ if RENDER:
                 w = V[i] - hd; t = w.dot(axd)
                 if 0.030 < t < 0.065: rs.append((w - axd * t).length)
             if rs: th.append("%s r%.1f/%.1fmm" % (sfx, sum(rs)/len(rs)*1000, max(rs)*1000))
+        # 位移按 rest |y| 分桶 + 支点投影
+        buckets = [(0.08,0.12),(0.12,0.16),(0.16,0.20),(0.20,0.24),(0.24,0.28),(0.28,0.34)]
+        seg = []
+        for lo, hi in buckets:
+            ids = [i for i in range(len(V0)) if lo < abs(co[i].y) < hi and 0.68 < co[i].z < 0.86]
+            if ids:
+                seg.append("%.2f-%.2f:%.0fmm" % (lo, hi, sum((V[i]-V0[i]).length for i in ids)/len(ids)*1000))
+        print("DISP %-6s %s" % (tag, " ".join(seg)))
+        try:
+            from bpy_extras.object_utils import world_to_camera_view as _w2c
+            for bn, lbl in (("DEF-upper_arm.L", "SH"), ("DEF-forearm.L", "ELB")):
+                pb = ao.pose.bones.get(bn); Mw = ao.matrix_world @ pb.matrix
+                n = _w2c(sc, cam, Mw.to_translation())
+                print("PIVOT %-6s %s %.4f %.4f" % (tag, lbl, n.x, n.y))
+        except Exception as e: print("PIVOTERR", e)
         print("THICK %-6s 臂根半径(均/最外) %s" % (tag, " | ".join(th)))
         print("SEAM %-6s %s" % (tag, " | ".join(gtxt)))
         print("STRETCH %-6s max=%.2f p99=%.3f | arm n=%d max=%.2f p99=%.3f" % (
