@@ -52,12 +52,13 @@ save = A[A.index("--save") + 1] if "--save" in A else None
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bindlab  # noqa
 from core.topo import components  # noqa
+from core.eval import rest_world_array  # noqa: E402  （唯一实现：core/eval.py）
 
 mesh = [x for x in bpy.data.objects if x.type == "MESH"][0]
 rig = [x for x in bpy.data.objects if x.type == "ARMATURE"][0]
 me = mesh.data
 Mw = mesh.matrix_world
-P = np.array([[*(Mw @ v.co)][:3] for v in me.vertices], dtype=np.float64)
+P = rest_world_array(mesh)
 n = len(P)
 
 spans = P.max(0) - P.min(0)

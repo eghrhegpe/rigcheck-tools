@@ -20,6 +20,8 @@ import bpy
 from mathutils import Vector
 
 import wnorm
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.eval import rest_world_array  # noqa: E402  （唯一实现：core/eval.py）
 
 DEF_PREFIXES = ("DEF-",)
 # 这些骨在 Tripo 件上「本来就没有几何」或只是末端细节：手指、掌、
@@ -223,7 +225,7 @@ def bone_coverage(mesh, arm, min_wsum=60.0, min_wmax=0.5, minor_bones=IGNORE_BON
     # 小壳单独计数留档，不算通过也不算失败。
     # 必须先按位置焊接再算壳：glb 在 UV 缝上复制顶点，原始边连通会得到上千个碎壳，
     # 于是所有壳都小于 big_min、counted 趋近 0，未加权率恒等于 0 —— 假绿（§二十.163）。
-    co = np.array([[*(mesh.matrix_world @ v.co)][:3] for v in mesh.data.vertices], dtype=np.float64)
+    co = rest_world_array(mesh)
     _q = np.round(co / 1e-5).astype(np.int64)
     _u, _i, inv_p = np.unique(_q, axis=0, return_index=True, return_inverse=True)
     inv_p = inv_p.reshape(-1)

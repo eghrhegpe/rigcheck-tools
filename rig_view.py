@@ -5,6 +5,8 @@
 """
 import bpy,sys,os,math
 import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.eval import rest_world_array  # noqa: E402  （唯一实现：core/eval.py）
 from mathutils import Vector
 argv=sys.argv[sys.argv.index("--")+1:]
 src,outblend,outdir=argv[0],argv[1],argv[2]
@@ -13,7 +15,7 @@ bpy.ops.wm.open_mainfile(filepath=src)
 rig=[o for o in bpy.data.objects if o.type=="ARMATURE"][0]
 mesh=[o for o in bpy.data.objects if o.type=="MESH"][0]
 me=mesh.data;Mw=mesh.matrix_world
-P=np.array([[*(Mw@v.co)][:3] for v in me.vertices])
+P=rest_world_array(mesh)
 zmin,zmax=float(P[:,2].min()),float(P[:,2].max())
 H=zmax-zmin
 rig.show_in_front=True

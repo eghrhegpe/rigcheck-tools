@@ -10,6 +10,8 @@ B 刚体残差：臂区各件相对"绕自己主骨 head 整体旋转"的偏差 
 import riglib
 import bpy, sys, os, json, math
 import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.eval import rest_world_array, vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from mathutils import Matrix, Quaternion
 
 argv = sys.argv[sys.argv.index("--") + 1:]
@@ -23,7 +25,7 @@ rig = [o for o in bpy.data.objects if o.type == "ARMATURE"][0]
 mesh = max([o for o in bpy.data.objects if o.type == "MESH"], key=lambda o: len(o.data.vertices))
 me = mesh.data
 Mw = mesh.matrix_world
-P0 = np.array([[*(Mw @ v.co)][:3] for v in me.vertices], dtype=np.float64)
+P0 = rest_world_array(mesh)
 span = P0.max(0) - P0.min(0)
 up = int(np.argmax(span))
 rest = [i for i in range(3) if i != up]
@@ -54,11 +56,7 @@ def swing(deg):
 
 
 def verts():
-    ev = mesh.evaluated_get(bpy.context.evaluated_depsgraph_get())
-    t = ev.to_mesh()
-    a = np.array([[*(Mw @ v.co)][:3] for v in t.vertices], dtype=np.float64)
-    ev.to_mesh_clear()
-    return a
+    return vert_array(mesh, world=True)           # core.eval.vert_array：唯一实现
 
 
 def arm_side():

@@ -22,6 +22,7 @@ no_isl = "--no-uv-islands" in A
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.uv_island import islands as uv_islands  # noqa
 from core.topo import components  # noqa
+from core.eval import rest_world_array  # noqa: E402  （唯一实现：core/eval.py）
 
 paths = [l.strip() for l in open(lst_p) if l.strip()]
 fh = open(out_p, "a")
@@ -50,7 +51,7 @@ for pi, p in enumerate(paths):
         for o in objs:
             me = o.data
             M = o.matrix_world
-            P.append(np.array([[*(M @ v.co)][:3] for v in me.vertices], dtype=np.float64))
+            P.append(rest_world_array(o))
             e = np.array([[x.vertices[0], x.vertices[1]] for x in me.edges], dtype=np.int64)
             if len(e):
                 E.append(e + off)

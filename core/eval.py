@@ -89,3 +89,15 @@ def sample_world(o, n=120):
     k = len(ev.data.vertices)
     step = max(1, k // n)
     return np.array([[*(mw @ ev.data.vertices[i].co)] for i in range(0, k, step)])
+
+
+def rest_world_array(o):
+    """rest（未变形）顶点的**世界坐标**快照 → float64 (N,3)。
+
+    与 `vert_array` 的区别：不碰 depsgraph、不读 evaluated mesh——读 `o.data.vertices` 原样顶点
+    再乘 `o.matrix_world`。8 个脚本各抄过一遍 `np.array([[*(Mw @ v.co)][:3] for v in me.vertices])`。
+    逐元素与那行字面量同算法（mathutils 内 float32 乘、随后转 float64），所以 maxΔ=0；
+    换成 `xform(matrix_world, rest_coords(o))`（float64 乘）会引入 ~1e-7 相对差，读数表要重标，故不那样写。
+    """
+    import numpy as np
+    return np.array([[*(o.matrix_world @ v.co)][:3] for v in o.data.vertices], dtype=np.float64)

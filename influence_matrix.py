@@ -7,6 +7,8 @@
 """
 import bpy, sys, os, json
 import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.eval import rest_world_array  # noqa: E402  （唯一实现：core/eval.py）
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 out_json = argv[argv.index("--json") + 1] if "--json" in argv else None
@@ -14,7 +16,7 @@ out_json = argv[argv.index("--json") + 1] if "--json" in argv else None
 mesh = max([o for o in bpy.data.objects if o.type == "MESH"], key=lambda o: len(o.data.vertices))
 me = mesh.data
 Mw = mesh.matrix_world
-P = np.array([[*(Mw @ v.co)][:3] for v in me.vertices], dtype=np.float64)
+P = rest_world_array(mesh)
 n = len(P)
 up = int(np.argmax(P.max(0) - P.min(0)))
 span = P.max(0) - P.min(0)
