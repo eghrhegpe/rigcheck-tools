@@ -29,6 +29,10 @@ toollint 规则 6 会校验三方一致：文件在盘上存在 / entry 是真�
 from __future__ import annotations
 
 TOOLS = {
+    "rig_name_map": {
+        "file": "rig_name_map.py", "runner": "py", "digest": None, "entry": "main",
+        "purpose": "骨名族→VRM1/Unity Humanoid 槽位别名：交付前自检必填槽覆盖，不改骨",
+    },
     "bone_trim": {
         "file": "bone_trim.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "收长骨：只缩 shoulder/breast/pelvis 尾端、方向不动；实测 GLB 不存骨长，仅 Blender 内有效",
