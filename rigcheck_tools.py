@@ -413,6 +413,10 @@ TOOLS = {
         "file": "uv_swap.py", "runner": "python", "digest": ("UV", "装回"),
         "purpose": "把重出的 UV 装回原 .blend（只改 UV 层，权重/形态键零改动），并按面把旧贴图重采样到新 UV；--verify 装完复核岛数缝长（ADR 二十.113，茉子八件全 0 失配）",
     },
+    "seam_zones": {
+        "file": "seam_zones.py", "runner": "python", "digest": ("UV", "分区", "SEAMZONES"),
+        "purpose": "把缝按头部语义分区记账（眼周/眉/鼻/嘴/发际/耳侧/头顶/后脑）：测地最近锚点，锚点按人像比例估（皮肤无独立几何）；回答「这条缝糊在脸上哪儿」（ADR 二十.116）",
+    },
     "uv_area_budget": {
         "file": "uv_area_budget.py", "runner": "python", "digest": ("UV", "预算"),
         "doc": "docs/727", "what": "UV 面积预算：部件面积占比 vs 配额（技能包 s4a 在直调）",
