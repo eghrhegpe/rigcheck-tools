@@ -274,6 +274,8 @@ def main():
                 aim(ao, "DEF-shin." + s, (A - K2))
             if planted:
                 roll_foot(s, p)
+            else:
+                roll_foot(s, p, 0.0)     # 摆动脚也压平：脚跟着小腿一起翻会趾尖扫地（一直只量支撑脚，从没看过它）
 
         def ccd(passes=2, iters=12):
             for _ in range(passes):
@@ -367,7 +369,8 @@ def main():
             M = wmat(ao, "DEF-upper_arm." + s)
             h = M.to_translation()
             q1 = Quaternion(Vector((1, 0, 0)), math.radians(-ARM_DOWN if s == "L" else ARM_DOWN))
-            q2 = Quaternion(Vector((0, 0, 1)), math.radians(sgn * ARM * sw))
+            # 摆臂是矢状前后摆 = 绕世界 Y（绕 Z 是绕竖轴扭，垂着的手臂几乎看不出动）
+            q2 = Quaternion(Vector((0, 1, 0)), math.radians(sgn * ARM * sw))
             pb.matrix = ao.matrix_world.inverted() @ (Matrix.Translation(h) @ (q2 @ q1).to_matrix().to_4x4() @ Matrix.Translation(-h) @ M)
             bpy.context.view_layer.update()
 
