@@ -29,6 +29,8 @@ toollint 规则 6 会校验三方一致：文件在盘上存在 / entry 是真�
 from __future__ import annotations
 
 TOOLS = {
+    "shot_report": {"file": "shot_report.py", "runner": "py", "digest": None, "entry": "main",
+        "purpose": "渲染帧→报告图：自动裁主体、metrics 角标、缺陷热区投影点、部位框标注"},
     "skeleton_link": {"file": "skeleton_link.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "Tripo 扁平骨架缝回语义父骨（10 条边，保世界矩阵），导出 GLB；--groups legs|arms 归因"},
     "batch_link_probe": {"file": "batch_link_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",

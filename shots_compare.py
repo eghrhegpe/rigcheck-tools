@@ -43,8 +43,10 @@ views = ["side", "front"] if vraw == "both" else [v.strip() for v in vraw.split(
 res = int(kv("res", "960"))
 scale = float(kv("scale", "0"))   # 0=按静息包围盒自动取景（三态同框）
 gate = float(kv("gate", "9.0"))
+tube_mm = float(kv("tube-mm", "5.0"))     # 高亮管半径；2.2mm 在 960px 下只有 0.7px，图上几乎看不见
 red = float(kv("red", "18.0"))
 anim = kv("anim", "0") == "1"
+alpha_bg = kv("alpha", "0") == "1"        # 透明背景出图：给 shot_report 用 alpha 通道自动裁主体
 lens = float(kv("lens", "50"))     # 透视焦段：50mm 接近人眼，远近关系比正交好读
 elev = float(kv("elev", "10"))     # 相机俯角（度）：给地面与投影留位置
 dist = float(kv("dist", "0"))      # 0=按包围盒自动推距离
@@ -369,6 +371,9 @@ sc = bpy.context.scene
 sc.render.engine = "BLENDER_EEVEE"
 sc.render.resolution_x = res
 sc.render.resolution_y = res
+if alpha_bg:
+    sc.render.film_transparent = True
+    sc.render.image_settings.color_mode = "RGBA"
 world = bpy.data.worlds.get("World") or bpy.data.worlds.new("World")
 sc.world = world
 world.use_nodes = True
@@ -447,6 +452,9 @@ def auto_dist(target):
 AZI = {"side": 90.0, "front": 0.0, "q34": 52.0}
 
 
+HL_PX = {}
+
+
 def shoot(tag2, target, d=0.0):
     if flag("no-shot"):
         return
@@ -460,6 +468,23 @@ def shoot(tag2, target, d=0.0):
             cam.location = target + dirv * (d or (dist or auto_dist(target)))
             cam.rotation_euler = (target - cam.location).to_track_quat("-Z", "Y").to_euler()
             name = "%s_%s_%s%s.png" % (tag, tag2, v, ("_" + sfx) if sfx else "")
+            # 缺陷位置投影：报告图据此自动画热区，不再依赖渲染管
+            try:
+                from bpy_extras.object_utils import world_to_camera_view
+                _r = sc.render.resolution_x; _h2 = sc.render.resolution_y
+                _rows = globals().get("rows") or []
+                _pc = globals().get("now_c") or {}
+                pts = []
+                for rr in _rows:
+                    if em.classify(rr[5], gate, red) == "ok":
+                        continue
+                    mp = (Vector(_pc[rr[0]][rr[1]]) + Vector(_pc[rr[0]][rr[2]])) * 0.5
+                    nd = world_to_camera_view(sc, cam, mp)
+                    if 0.0 <= nd.x <= 1.0 and 0.0 <= nd.y <= 1.0 and nd.z > 0:
+                        pts.append([round(nd.x, 3), round(1.0 - nd.y, 3)])
+                HL_PX[name] = pts[::40] if len(pts) > 400 else pts
+            except Exception as _e:
+                print("HLPX fail %s" % _e, file=sys.stderr)
             sc.render.filepath = os.path.join(outdir, name)
             bpy.ops.render.render(write_still=True)
             print("SHOT", sc.render.filepath)
@@ -546,14 +571,15 @@ rows = all_rows(rest_c, now_c)
 S = em.summarize(rows, gate, red)
 print("红线 %d 橙 %d max %.1fmm %s（pose_move %.1fmm，mode=%s）"
       % (S["red"], S["orange"], S["max_mm"], S["max_obj"], _dmax_mm, mode))
-t_red = tubes(rows, now_c, (1, 0.05, 0.05), "HL_red")
-t_org = tubes(rows, now_c, (1, 0.62, 0.25), "HL_org")
+t_red = tubes(rows, now_c, (1, 0.05, 0.05), "HL_red", radius=tube_mm / 1000.0)
+t_org = tubes(rows, now_c, (1, 0.62, 0.25), "HL_org", radius=tube_mm / 1000.0)
 shoot("now", target)
 for o in (t_red, t_org):
     if o:
         o.hide_render = True
 
 report = {"blend": bpy.data.filepath, "tag": tag, "pose": poses, "gate_mm": gate,
+          "hl_px": {k: v for k, v in HL_PX.items() if "_now_" in k},
           "now": S, "captions": {"now": em.caption(S, "现状")}}
 
 # ---- 3) 预期（可选）：带状加环线代理 ----
@@ -616,8 +642,8 @@ if preview:
                     os.remove(os.path.join(outdir, _f))
             report["preview_no_effect"] = True
         else:
-            tubes(rows2, exp_c, (1, 0.05, 0.05), "HL_red_p")
-            tubes(rows2, exp_c, (1, 0.62, 0.25), "HL_org_p")
+            tubes(rows2, exp_c, (1, 0.05, 0.05), "HL_red_p", radius=tube_mm / 1000.0)
+            tubes(rows2, exp_c, (1, 0.62, 0.25), "HL_org_p", radius=tube_mm / 1000.0)
             shoot("expected", target)
             report["expected"] = S2
             _cap = dict(S2)
