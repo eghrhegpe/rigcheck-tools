@@ -7,7 +7,7 @@ mask.json 只作交叉校验：门禁按冻结参数独立重算，不一致直�
 import bpy, sys, math, os, json, hashlib, subprocess
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hand_region as H
-from core.geom import bone_availableR
+from core.geom import bone_available
 from mathutils import Vector
 
 A = sys.argv[sys.argv.index("--") + 1:]
