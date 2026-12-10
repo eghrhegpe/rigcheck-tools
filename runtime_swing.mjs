@@ -7,7 +7,11 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin } from '@pixiv/three-vrm';
 
-const [file, fpsS, axis, out, secsS] = process.argv.slice(2);
+const [file, fpsS, axis, out, secsS, partPrefix, centerName, capPrefix, capRS] = process.argv.slice(2);
+const PREFIX = partPrefix && partPrefix !== '-' ? partPrefix : 'Torpedo';
+const CENTER = centerName && centerName !== '-' ? centerName : 'DEF-spine.002';
+const CAP = capPrefix && capPrefix !== '-' ? capPrefix : 'DEF-thigh';
+const CAP_R = Number(capRS || 0.085);
 const fps = Number(fpsS), seconds = Number(secsS || 2.0), dt = 1 / fps;
 const buf = fs.readFileSync(file);
 const loader = new GLTFLoader();
@@ -17,7 +21,7 @@ const vrm = gltf.userData.vrm;
 gltf.scene.updateMatrixWorld(true);
 const V = () => new THREE.Vector3();
 const find = (n) => gltf.scene.getObjectByName(n) || gltf.scene.getObjectByName(n.replace(/\./g, ''));
-const center = find('DEF-spine.002');
+const center = find(CENTER);
 const inv = new THREE.Matrix4();
 const toC = (v) => { inv.copy(center.matrixWorld).invert(); return v.applyMatrix4(inv); };
 
@@ -30,7 +34,7 @@ gltf.scene.traverse((o) => {
     let w = 0;
     for (let k = 0; k < 4; k++) {
       const b = bones[si.getComponent(i, k)];
-      if (b && b.startsWith('Torpedo')) w += sw.getComponent(i, k);
+      if (b && b.startsWith(PREFIX)) w += sw.getComponent(i, k);
     }
     if (w > 0.5) pick.push({ mesh: o, vi: i });
   }
@@ -40,8 +44,8 @@ const joints = [...vrm.springBoneManager.joints];
 const restQ = new Map(joints.map((j) => [j, j.bone.quaternion.clone()]));
 const caps = [];
 for (const side of ['L', 'R']) {
-  const a = find('DEF-thigh.' + side), b = find('DEF-shin.' + side);
-  if (a && b) caps.push([a, b, 0.085]);
+  const a = find(CAP + '.' + side), b = find(CAP.replace('thigh', 'shin') + '.' + side);
+  if (a && b) caps.push([a, b, CAP_R]);
 }
 const segClear = (p, a, b, r) => {
   const A = a.clone(), B = b.clone();
@@ -77,4 +81,4 @@ const rep = {
   angle, clear, mesh_disp_mm: meshDisp, drive_rad: drive,
 };
 fs.writeFileSync(out, JSON.stringify(rep));
-console.log(`RSWING ${axis}@${fps} joints=${joints.length} frames=${frames} delta=${dt.toFixed(6)}s written=${out}`);
+console.log(`RSWING prefix=${PREFIX} ${axis}@${fps} joints=${joints.length} frames=${frames} delta=${dt.toFixed(6)}s written=${out}`);

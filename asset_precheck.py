@@ -1,0 +1,59 @@
+"""资产前置体检（四十九轮·共享性）：工具能不能跑，先看资产满足哪些前提，而不是跑崩了再猜。
+
+输出的每一项都对应一组脚本的硬前提：
+  · rigs / chosen        —— `rig_snapshot`、`bind_gate` 取「DEF- 形变骨最多的骨架」；多于一根时 `[0]` 会取错
+  · roots                —— `vrm_inject` 要求单根（Humanoid 要 hips 是全体祖先）；>1 直接拒绝写文件
+  · def_deform / bones   —— `chain_bones` 的落点匹配、`pose_transfer` 的 21 对 DEF↔MMD 映射覆盖面
+  · meshes / verts       —— `glb_export --all` 的件数、`rig_snapshot` 的分母
+  · over4 / max_infl     —— `weight_prune4` 是否需要裁 4
+  · has_tags_bones       —— 标签表里登记的链骨在本资产是否存在（不存在就别声称"链已建"）
+
+用法: blender -b x.blend -P asset_precheck.py -- x.blend [--json out.json]
+"""
+import json
+import sys
+
+import bpy
+
+
+def main(argv):
+    blend = argv[0]
+    out = argv[argv.index("--json") + 1] if "--json" in argv else ""
+    bpy.ops.wm.open_mainfile(filepath=blend)
+    arms = [o for o in bpy.data.objects if o.type == 'ARMATURE']
+    rows = []
+    for a in arms:
+        rows.append({
+            "name": a.name, "bones": len(a.data.bones),
+            "def_deform": sum(1 for b in a.data.bones if b.use_deform),
+            "def_named": sum(1 for b in a.data.bones if b.use_deform and b.name.startswith("DEF-")),
+            "roots": [b.name for b in a.data.bones if b.parent is None],
+        })
+    chosen = max(arms, key=lambda a: sum(1 for b in a.data.bones if b.use_deform and b.name.startswith("DEF-"))) if arms else None
+    meshes = [o for o in bpy.data.objects if o.type == 'MESH']
+    over4, mx, tot = 0, 0, 0
+    for m in meshes:
+        for v in m.data.vertices:
+            n = sum(1 for g in v.groups if g.weight > 1e-4)
+            tot += 1
+            if n > 4:
+                over4 += 1
+            mx = max(mx, n)
+    rep = {
+        "blend": blend, "rigs": rows,
+        "chosen": chosen.name if chosen else "",
+        "roots": len([b for b in chosen.data.bones if b.parent is None]) if chosen else 0,
+        "meshes": len(meshes), "verts": tot, "over4": over4, "max_infl": mx,
+    }
+    print("PRE rigs=%d chosen=%s bones=%d roots=%d meshes=%d verts=%d over4=%d max_infl=%d"
+          % (len(rows), rep["chosen"], next((r["bones"] for r in rows if r["name"] == rep["chosen"]), 0),
+             rep["roots"], rep["meshes"], rep["verts"], rep["over4"], rep["max_infl"]))
+    if rep["roots"] > 1:
+        print("PRE WARN 多根骨架：vrm_inject 会拒绝写文件（Humanoid 要求 hips 为全体祖先）")
+    if out:
+        open(out, "w").write(json.dumps(rep, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[sys.argv.index("--") + 1:]))

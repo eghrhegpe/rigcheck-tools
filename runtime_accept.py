@@ -68,14 +68,16 @@ def derive(run, warn_deg=10.0, min_clear=20.0, mesh_min=2.0):
     }
 
 
-def run_one(vrm, fps, axis, out, node_dir, seconds=2.0):
+def run_one(vrm, fps, axis, out, node_dir, seconds=2.0,
+            part_prefix="Torpedo", center="DEF-spine.002", cap="DEF-thigh", cap_r=0.085):
     node_dir = Path(node_dir)
     script = HERE / "runtime_swing.mjs"
     # ESM 的 import 解析跟着**脚本所在目录**走，不跟 cwd —— 必须把脚本放进有 node_modules 的目录
     staged = node_dir / "runtime_swing.mjs"
     shutil.copy(script, staged)
     # 路径一律转绝对：node 的 cwd 是 node_dir，相对路径会在那儿找而不是调用方目录
-    cmd = ["node", str(staged), str(Path(vrm).resolve()), str(fps), axis, str(Path(out).resolve()), str(seconds)]
+    cmd = ["node", str(staged), str(Path(vrm).resolve()), str(fps), axis, str(Path(out).resolve()),
+           str(seconds), part_prefix, center, cap, str(cap_r)]
     r = subprocess.run(cmd, cwd=str(node_dir), capture_output=True, text=True)
     if r.returncode != 0:
         raise SystemExit("RSWING-FAIL " + (r.stderr or r.stdout)[-400:])
@@ -91,6 +93,10 @@ def main(argv=None):
     a1.add_argument("--out", required=True)
     a1.add_argument("--node-dir", default="/tmp/vrmtest")
     a1.add_argument("--seconds", type=float, default=2.0)
+    a1.add_argument("--part-prefix", default="Torpedo", help="要跟踪的网格件骨名前缀（资产相关）")
+    a1.add_argument("--center", default="DEF-spine.002")
+    a1.add_argument("--capsule", default="DEF-thigh")
+    a1.add_argument("--capsule-r", type=float, default=0.085)
     a2 = sub.add_parser("table")
     a2.add_argument("runs", nargs="+")
     a2.add_argument("--out", required=True)
@@ -99,7 +105,8 @@ def main(argv=None):
     a2.add_argument("--mesh-min", type=float, default=2.0)
     a = ap.parse_args(argv)
     if a.cmd == "run":
-        run_one(a.vrm, a.fps, a.axis, a.out, a.node_dir, a.seconds)
+        run_one(a.vrm, a.fps, a.axis, a.out, a.node_dir, a.seconds,
+                a.part_prefix, a.center, a.capsule, a.capsule_r)
         print("RSWING wrote", a.out)
         return 0
     rows, bad = [], []

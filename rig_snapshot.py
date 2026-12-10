@@ -24,7 +24,10 @@ def dump(blend, out):
     import bpy
 
     bpy.ops.wm.open_mainfile(filepath=blend)
-    arm = [o for o in bpy.data.objects if o.type == 'ARMATURE'][0]
+    # 多骨架资产（Koharu 有 metarig 29 骨 + refit 222 骨）取 `[0]` 会快照错骨架：
+    # 按 DEF- 形变骨数取多的那根，与 glb_export 的选件口径一致。
+    arms = [o for o in bpy.data.objects if o.type == 'ARMATURE']
+    arm = max(arms, key=lambda a: sum(1 for b in a.data.bones if b.use_deform and b.name.startswith("DEF-")))
     bones = {}
     for b in arm.data.bones:
         bones[b.name] = {
