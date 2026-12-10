@@ -1,0 +1,125 @@
+"""部位插件化绑骨驱动：parts/ 下每个模块自带骨声明 / 认领 / 权重 / 允许骨集，
+本脚本只负责建 ctx、按 ORDER 跑认领、建骨、写权重、出 selftest 表 + leak 审计。
+
+用法: blender -b -P _rigcheck/rig_parts2.py -- <v8.obj> <out.glb> [--render outdir]
+"""
+import bpy, sys, os, math, bmesh
+from collections import Counter
+from mathutils import Vector
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import parts
+from parts.base import Part
+
+a = sys.argv[sys.argv.index("--") + 1:]
+if "--list" in a:
+    for P in parts.PARTS:
+        print("PART %-10s bones=%d" % (P().name, len(P().bones({}))))
+    sys.exit(0)
+src, outg = a[0], a[1]
+RENDER = a[a.index("--render") + 1] if "--render" in a else None
+ONLY = a[a.index("--part") + 1] if "--part" in a else None
+if ONLY:
+    parts.PARTS = [P for P in parts.PARTS if P().name in (ONLY, "core") or P().name.startswith(ONLY)]
+    print("ONLY", [P().name for P in parts.PARTS])
+
+bpy.ops.wm.read_factory_settings(use_empty=True)
+if src.lower().endswith(".obj"): bpy.ops.wm.obj_import(filepath=src)
+else: bpy.ops.import_scene.gltf(filepath=src)
+o = max([x for x in bpy.data.objects if x.type == "MESH"], key=lambda x: len(x.data.vertices))
+me = o.data; MW = o.matrix_world
+bm = bmesh.new(); bm.from_mesh(me)
+bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+bm.to_mesh(me); bm.free(); me.update()
+co = [MW @ v.co for v in me.vertices]; n = len(co)
+cx = sum(c.x for c in co)/n; cy = sum(c.y for c in co)/n
+H = max(c.z for c in co) - min(c.z for c in co)
+
+bm = bmesh.new(); bm.from_mesh(me); bm.verts.ensure_lookup_table()
+seen = set(); isl = []
+for f in bm.faces:
+    if f.index in seen: continue
+    st = [f]; seen.add(f.index); vs = set()
+    while st:
+        c = st.pop()
+        for v in c.verts: vs.add(v.index)
+        for e in c.edges:
+            for nf in e.link_faces:
+                if nf.index not in seen: seen.add(nf.index); st.append(nf)
+    isl.append(sorted(vs))
+bm.free()
+INFO = []
+for vs in isl:
+    zs = [co[i].z for i in vs]; ys = [co[i].y for i in vs]
+    INFO.append(dict(vs=vs, n=len(vs), z0=min(zs), z1=max(zs),
+                     rm=max(math.hypot(co[i].x-cx, co[i].y-cy) for i in vs),
+                     ay=sum(abs(y) for y in ys)/len(ys)))
+def ramp(v, lo, hi): return max(0.0, min(1.0, (v-lo)/(hi-lo))) if hi != lo else 1.0
+ctx = dict(co=co, n=n, cx=cx, cy=cy, H=H, isl=INFO, ramp=ramp)
+print("MESH n=%d islands=%d H=%.3f" % (n, len(isl), H))
+
+# ---- 认领 ----
+taken = set(); part = {}; owner = {}; inst = {}
+for P in parts.PARTS:
+    p_ = P(); inst[P] = p_
+    got = p_.claim(ctx, taken)
+    k = 0
+    for i, sub in got.items():
+        if i in taken: continue
+        part[i] = sub; owner[i] = p_; taken.add(i); k += 1
+    print("CLAIM %-10s %5d" % (p_.name, k))
+
+# ---- 建骨 ----
+ad = bpy.data.armatures.new("PARTS"); ao = bpy.data.objects.new("PARTS", ad)
+bpy.context.scene.collection.objects.link(ao); bpy.context.view_layer.objects.active = ao
+bpy.ops.object.mode_set(mode="EDIT")
+eb = ad.edit_bones
+made = {}
+for P in parts.PARTS:
+    for nm, h, t, par in P().bones(ctx):
+        b = eb.new(nm); b.head = Vector(h); b.tail = Vector(t)
+        b.parent = made.get(par) if par else None
+        made[nm] = b
+bpy.ops.object.mode_set(mode="OBJECT")
+print("BONES", len(ad.bones))
+
+o.parent = ao
+mod = o.modifiers.new("Armature", "ARMATURE"); mod.object = ao
+G = {b.name: o.vertex_groups.new(name=b.name) for b in ad.bones}
+def W(nm, i, val):
+    if val > 1e-4: G[nm].add([i], min(1.0, val), "REPLACE")
+
+# ---- 权重 ----
+for i, sub in part.items():
+    owner[i].weight(ctx, i, sub, W)
+
+# ---- selftest + leak ----
+gname = {g.index: g.name for g in o.vertex_groups}
+allowed_all = {}
+for P in parts.PARTS:
+    for nm in P().allowed(ctx): allowed_all.setdefault(P().name, set()).add(nm)
+own = {}
+for P in parts.PARTS:
+    own.setdefault(P().name, set()).update(nm for nm, _, _, _ in P().bones(ctx))
+leak = {}; cov = {}
+for i, sub in part.items():
+    base = owner[i].name
+    ok = allowed_all[base] | own[base]
+    for ge in me.vertices[i].groups:
+        if ge.weight <= 1e-4: continue
+        nm = gname[ge.group]
+        cov[base] = cov.get(base, 0) + 1
+        if nm not in ok: leak[(base, nm)] = leak.get((base, nm), 0) + 1
+print("SELFTEST")
+for P in parts.PARTS:
+    nm = P().name
+    c = sum(1 for i in part if owner[i].name == nm)
+    print("  %-10s claimed=%5d bones=%2d allowed=%2d leak=%d" %
+          (nm, c, len(own.get(nm, ())), len(allowed_all.get(nm, ())),
+           sum(v for (b, _), v in leak.items() if b == nm)))
+print("LEAK_TOTAL", sum(leak.values()))
+for k, v in list(leak.items())[:6]: print("  LEAK", k, v)
+
+bpy.ops.export_scene.gltf(filepath=outg, export_format="GLB", use_selection=False, export_animations=False)
+print("OUT", outg)
