@@ -793,13 +793,21 @@ def main(argv=None) -> int:
                     tot[nm] = tot.get(nm, 0.0) + float(g.weight)
         rigid_rows.append((m.name, nb, n))
         s = sum(tot.values())
-        dom_rows.append((m.name, (max(tot.values()) / s) if s > 0 else 0.0, n))
+        dom_bone = max(tot, key=tot.get) if tot else ""
+        dom_rows.append((m.name, (max(tot.values()) / s) if s > 0 else 0.0, n, dom_bone))
     g6r, rigid_share, rigid_parts = rigid_part_verdict(
         rigid_rows, warn=float(o.get("rigid-warn", 0.03)),
         fail=float(o.get("rigid-fail", 0.10)))
     # 2026-12-10 补：只看「骨数≤1」会漏掉「2 根骨但 98% 集中在 1 根」——凌波 hand_L_01
     # 1229v 全条前臂 98% 绑 DEF-hand.L，G6 因此报 skin 1.00× 全绿，而它根本不弯。
-    dom_bad = [(nm, share, n) for nm, share, n in dom_rows if n >= 200 and share >= 0.90]
+    # 2026-12-10 补二：头部/面部刚性是解剖正确，不是缺陷——脸、耳、眉、睫、牙本就该随枕骨整体走。
+    # 凌波 skin_耳朵_07 526v 99%% DEF-spine.006 被 dom 判 FAIL，属假阳性。
+    HEADLIKE = ("DEF-spine.005", "DEF-spine.006", "DEF-head", "DEF-neck")
+    def _head_locked(bone):
+        b = bone or ""
+        return any(b == h or b.startswith(h + ".") or b.startswith(h) for h in HEADLIKE)
+    dom_bad = [(nm, share, n) for nm, share, n, bone in dom_rows
+               if n >= 200 and share >= 0.90 and not _head_locked(bone)]
     if dom_bad:
         g6r = "FAIL" if g6r != "FAIL" else g6r
         print("GATE G6r_dom FAIL｜件≥200v 且单骨占比≥90%% 共 %d 件：%s"
