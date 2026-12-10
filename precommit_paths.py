@@ -198,6 +198,38 @@ def docs_block_stale(repo: str, cached: list) -> tuple[bool, str]:
     return True, (r.stdout or "") + (r.stderr or "")
 
 
+def claim_gate(repo: str, cached: list) -> tuple[bool, str]:
+    """结论台账闸：只有本次 staged 动了 `docs/claims/claims.jsonl` 才跑，跑错就拦。
+
+    为什么单独一道：台账错的方式不是"文件坏了"，是**口径漂移 / 依赖已撤仍在 ACTIVE /
+    极值没给空间分布**——这些在正文里看不出来，只有 check 能看出来（docs/1126 §二十.152）。
+    只在台账被改动时触发，所以并行会话提交别的文件不会因为它被拦（已入账的错误台账
+    仍是错的，但那属于上一次提交的责任，不该让无关提交一起卡住——要全库强拦就设
+    CLAIMS_GATE=always）。
+
+    关：CLAIMS_GATE=off；只查这一次：CLAIMS_GATE=staged（默认）。
+    """
+    mode = os.environ.get("CLAIMS_GATE", "staged")
+    if mode == "off":
+        return False, ""
+    rel = "docs/claims/claims.jsonl"
+    if mode != "always" and rel not in cached:
+        return False, ""
+    f = os.environ.get("CLAIMS_FILE") or os.path.join(repo, rel)
+    if not os.path.exists(f):
+        if mode == "always":
+            return False, ""
+        return True, f"台账不见了：{f}（staged 里删了 claims.jsonl？撤回请改 status，不要删行）"
+    tool = os.path.join(repo, "_rigcheck", "claim_ledger.py")
+    if not os.path.exists(tool):
+        return False, ""
+    r = subprocess.run([sys.executable, tool, "check", "--file", f],
+                       cwd=repo, capture_output=True, text=True)
+    if r.returncode == 0:
+        return False, ""
+    return True, (r.stdout or "") + (r.stderr or "")
+
+
 def _note_once(repo: str, text: str) -> None:
     """同一条提示：该仓库首次出现时打印，之后只落日志（把「安静」与「失明」分开）。"""
     import hashlib
@@ -256,6 +288,15 @@ def main(repo: str = ".") -> int:
         if os.environ.get("SKIP_PRECOMMIT") != "1":
             return 1
         _log_skip(repo, "stale_blocks", staged_paths(repo))
+    claimbad, msg = claim_gate(repo, cached)
+    if claimbad:
+        print("[precommit] 结论台账 check 不过（口径漂移 / 依赖已撤 / 极值缺空间分布 / 证据缺失）：")
+        print(msg.strip()[-900:])
+        print("修：按上面每条改 docs/claims/claims.jsonl（撤回就标 status=WITHDRAWN 并填 superseded_by+note）；"
+              "急用 SKIP_PRECOMMIT=1（会记 precommit_skips.log）。整体关：CLAIMS_GATE=off。")
+        if os.environ.get("SKIP_PRECOMMIT") != "1":
+            return 1
+        _log_skip(repo, "claim_ledger", cached)
     allow = allowed_prefixes(os.path.join(repo, LIST_NAME))
     if not allow:
         # 没登记清单 = 路径范围闸不启用（避免空仓库/新克隆被拦）。
