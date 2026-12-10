@@ -13,6 +13,9 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 if src.lower().endswith(".obj"): bpy.ops.wm.obj_import(filepath=src)
 else: bpy.ops.import_scene.gltf(filepath=src)
 o = max([x for x in bpy.data.objects if x.type == "MESH"], key=lambda x: len(x.data.vertices))
+for ob in bpy.context.selected_objects: ob.select_set(False)
+o.select_set(True); bpy.context.view_layer.objects.active = o
+bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
 me = o.data; mw = o.matrix_world
 # 焊接（UV/法线拆开的重复顶点会干扰权重与岛判定）
 bm = bmesh.new(); bm.from_mesh(me)
@@ -20,14 +23,21 @@ bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
 bm.verts.ensure_lookup_table(); bm.faces.ensure_lookup_table()
 LOOP = int(os.environ.get("LOOP", "0"))
 LOOPGAP = float(os.environ.get("LOOPGAP", "0.013"))
+LOOPN = int(os.environ.get("LOOPN", "4"))
+SPAN = float(os.environ.get("SPAN", "0.060"))
 if LOOP:
     for sgn in (1, -1):
-        for zc in (0.278 - LOOPGAP, 0.278 + LOOPGAP):
-            geo = [f for f in bm.faces if all(abs(v.co.y) > 0.15 and v.co.z > 0.68 for v in f.verts)]
+        for zc in [0.278 - SPAN/2 + (k+1)*SPAN/(LOOPN+1) for k in range(LOOPN)]:
+            def inreg(v):
+                return (v.co.y * sgn) > 0.15 and v.co.z > 0.68
+            geo = [v for v in bm.verts if inreg(v)]
+            geo += [e for e in bm.edges if inreg(e.verts[0]) and inreg(e.verts[1])]
+            geo += [f for f in bm.faces if all(inreg(v) for v in f.verts)]
             if geo:
                 bmesh.ops.bisect_plane(bm, geom=geo, plane_co=(0, sgn*zc, 0), plane_no=(0, sgn, 0), dist=1e-5)
                 bm.verts.ensure_lookup_table(); bm.faces.ensure_lookup_table()
-    print("LOOPS added at y=±%.3f, ±%.3f" % (0.278-LOOPGAP, 0.278+LOOPGAP))
+    print("LOOPS added n=%d span=%.3f" % (LOOPN*2, SPAN))
+    BLEND = SPAN
 bm.to_mesh(me); bm.free(); me.update()
 co = [mw @ v.co for v in me.vertices]; n = len(co)
 cx = sum(c.x for c in co) / n; cy = sum(c.y for c in co) / n
@@ -165,7 +175,14 @@ for k in (os.environ.get("POSES","T,A45,UP30,FWD30,ELB90")).split(","):
     V = evl()
     rs = sorted(abs((V[i]-V[j]).length / L0[t] - 1) for t,(i,j) in enumerate(EDG) if L0[t] > 1e-6)
     arm = sorted(abs((V[i]-V[j]).length / L0[t] - 1) for t,(i,j) in enumerate(EDG) if L0[t] > 1e-6 and abs(co[i].y) > 0.18)
-    bad = sum(1 for x in arm if x > 0.20)
+    badE = [(i, j) for t,(i,j) in enumerate(EDG) if L0[t] > 1e-6 and abs(co[i].y) > 0.18
+            and abs((V[i]-V[j]).length / L0[t] - 1) > 0.20]
+    bad = len(badE)
+    if bad and k.startswith("ELB"):
+        ys = [abs(co[i].y) for i, _ in badE]; zs = [co[i].z for i, _ in badE]
+        print("   BADZONE |y| %.3f-%.3f  z %.3f-%.3f  rest_len med=%.4f" % (
+            min(ys), max(ys), min(zs), max(zs),
+            sorted(L0[t] for t,(i,j) in enumerate(EDG) if (i,j) in set(badE))[len(badE)//2]))
     print("STRETCH %-6s all max=%.2f p99=%.3f | arm n=%d max=%.2f p99=%.3f bad>20%%=%d(%.1f%%)" % (
         k, rs[-1], rs[int(len(rs)*0.99)], len(arm), arm[-1], arm[int(len(arm)*0.99)], bad, 100.0*bad/len(arm)))
 bpy.ops.export_scene.gltf(filepath=outd + "/v8_full_T.glb", export_format="GLB", use_selection=False, export_animations=False)
