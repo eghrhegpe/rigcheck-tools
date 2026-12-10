@@ -78,12 +78,19 @@ def health_issues(bones, constraint_refs, vgroup_names, used_group_names):
     """
     broken = [(o, t, s) for (o, t, s) in constraint_refs if s and s not in bones]
     orphan = sorted(n for n in bones if n.startswith("DEF-") and n not in used_group_names)
-    stray = sorted(n for n in vgroup_names if n not in bones)
-    # 顶点组存在但从未被用：也算死权重
-    dead_groups = sorted(n for n in vgroup_names if n not in used_group_names)
-    return {"broken_constraints": broken, "orphan_def": orphan,
+    stray = sorted(n for n in vgroup_names if n not in bones and not is_aux_group(n))
+    # 顶点组存在但从未被用：也算死权重。但控制骨（センター/グルーブ/両目/ＩＫ 等）
+    # 本来就不带权重，按名字排除，否则一份干净的 MMD 模型会报 23 个假死组（ADR §二十.79）
+    targets = {s for (_, _, s) in constraint_refs if s}
+    dead_groups = sorted(n for n in vgroup_names
+                         if n not in used_group_names
+                         and not is_aux_group(n)
+                         and not is_control_name(n)
+                         and n not in targets)
+    severe = [n for n in orphan if not is_secondary_name(n)]
+    return {"broken_constraints": broken, "orphan_def": orphan, "orphan_def_severe": severe,
             "stray_groups": stray, "dead_groups": dead_groups,
-            "ok": not (broken or orphan or stray)}
+            "ok": not (broken or severe or stray)}
 
 
 def mask_diff(mask_a, mask_b):
@@ -129,6 +136,23 @@ def region_box(points):
 # ---------------- bpy 适配 ----------------
 
 AUX_GROUP_PREFIXES = ("mmd_edge_scale", "mmd_vertex_order", "mmd_", "WGT-", "_aux", "aux_")
+SECONDARY_RE = r"(brow|ear|chin|eye|face|hair|ribbon|skirt|cloth|acc|breast|chest|tail|wing|skirt)"
+CONTROL_NAME_RE = r"(センター|グルーブ|両目|調整|ＩＫ|IK$|IK\.|親$|親\.|master|root|physics|dummy|コントロール)"
+
+
+def is_aux_group(name):
+    return name.startswith(AUX_GROUP_PREFIXES)
+
+
+def is_secondary_name(name):
+    """眉/耳/下巴/眼/发/裙/胸 这类次级骨：没权重属常见，直接报孤儿会把它们全算成断链。"""
+    import re
+    return bool(re.search(SECONDARY_RE, name, re.I))
+
+
+def is_control_name(name):
+    import re
+    return bool(re.search(CONTROL_NAME_RE, name, re.I))
 
 
 def mesh_weights(mesh, rig=None, skip=AUX_GROUP_PREFIXES):
@@ -429,3 +453,58 @@ def ik_reach_check(rig, frames=None, step=IK_SAMPLE_STEP, warn_ratio=1.05):
                     "ok": peak["ratio"] <= warn_ratio})
     scene.frame_set(prev)
     return out
+
+
+def follow_probe(rig, mesh, target_bone, region_names, delta=0.04, axis=2, min_weight=0.2):
+    """「跟手」探针：挪目标骨 delta 后，量蒙皮实际走了多少，并按**目标骨自身位移**折算。
+
+    旧口径假定目标骨位移恒等于 40mm（局部轴 +delta），对 rigify 的 foot_ik 成立，
+    对 MMD 的 `足ＩＫ`（受父级/DAMPED_TRACK 牵连）不成立——参照模型 p50 恰好 40、
+    p90 却 95.7，p99 拉伸被放大成 1.301（ADR §二十.78 待改项）。
+    这里 ratio = 蒙皮中位位移 / 目标骨 head 实际位移，任何骨架都能对齐口径。
+    """
+    import bpy, math
+
+    pb = rig.pose.bones[target_bone]
+    base = pb.location[:]
+    rest = pb.head.copy()
+    pidx = {i for i, v in enumerate(mesh.data.vertices)
+            if any(mesh.vertex_groups[g.group].name in region_names and g.weight >= min_weight
+                   for g in v.groups)}
+
+    def snap():
+        bpy.context.view_layer.update()
+        dg = bpy.context.evaluated_depsgraph_get()
+        dg.update()
+        ev = mesh.evaluated_get(dg)
+        me = ev.to_mesh()
+        out = [tuple(v.co) for v in me.vertices]
+        ev.to_mesh_clear()
+        return out
+
+    r0 = snap()
+    loc = list(base)
+    loc[axis] += delta
+    pb.location = loc
+    bpy.context.view_layer.update()
+    bone_move = (pb.head - rest).length * 1000.0
+    p0 = snap()
+    pb.location = base
+    bpy.context.view_layer.update()
+
+    dz = sorted(math.dist(r0[i], p0[i]) * 1000 for i in pidx) or [0.0]
+    rr = []
+    for e in mesh.data.edges:
+        x, y = e.vertices
+        if x in pidx and y in pidx:
+            l0 = math.dist(r0[x], r0[y])
+            if l0 > 1e-5:
+                rr.append(math.dist(p0[x], p0[y]) / l0)
+    rr.sort()
+    p50 = dz[len(dz) // 2]
+    return {"bone": target_bone, "bone_move_mm": round(bone_move, 1),
+            "skin_p50_mm": round(p50, 1), "skin_p90_mm": round(dz[int(len(dz) * 0.9)], 1),
+            "ratio": round(p50 / bone_move, 3) if bone_move > 1e-6 else 0.0,
+            "stretch_p99": round(rr[int(len(rr) * 0.99)], 3) if rr else 0.0,
+            "stretch_max": round(rr[-1], 3) if rr else 0.0,
+            "verts": len(pidx), "edges": len(rr)}
