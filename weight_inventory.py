@@ -39,7 +39,6 @@ for b in arm.data.bones:
                     np.array(MW @ b.tail_local, dtype=float))
 
 
-__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from core.geom import seg_dist  # noqa: E402  （唯一实现在 core/geom.py；原本地副本已删）
 
 

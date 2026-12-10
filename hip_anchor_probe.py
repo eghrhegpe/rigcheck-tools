@@ -46,7 +46,7 @@ def load(path):
 
 
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-from core.eval import evald  # noqa: E402  （唯一实现：core/eval.py；原本地副本已删）
+from core.eval import evald  # noqa: E402  （唯一实现：core/eval.py）
 
 
 def hinge(ao, name, deg, axis=(0, 1, 0)):

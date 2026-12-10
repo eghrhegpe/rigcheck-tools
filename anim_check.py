@@ -169,5 +169,12 @@ if __name__ == "__main__":
                 print("AC     HAIR %-18s verts=%-5d hand_w=%-4d hand_nearest=%d/%d" % (
                     x["obj"], x["verts"], x["hand_weighted"],
                     x.get("hand_nearest_sampled", -1), x.get("sampled", -1)))
-    json.dump(out, open("/home/user/dev/AI-3d-model-library/_rigcheck/reports/anim_check.json", "w"),
-              ensure_ascii=False, indent=1)
+    # 按文件名合并，避免分批跑时相互覆盖（首版会整份重写，已修）
+    p = "/home/user/dev/AI-3d-model-library/_rigcheck/reports/anim_check.json"
+    try:
+        old = {r["file"]: r for r in json.load(open(p))}
+    except Exception:
+        old = {}
+    for r in out:
+        old[r["file"]] = r
+    json.dump(list(old.values()), open(p, "w"), ensure_ascii=False, indent=1)

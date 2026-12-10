@@ -548,6 +548,7 @@ def parse(path: Path, detail: bool = False) -> dict:
         r.i4()                             # layer
         flag = r.u2()
         btail = None
+        btail_idx = None
         if flag & F_IK:
             flags["ik"] += 1
         if flag & F_GRANT:
@@ -559,7 +560,7 @@ def parse(path: Path, detail: bool = False) -> dict:
         if flag & F_LOCAL_AXIS:
             flags["local_axis"] += 1
         if flag & F_TAIL_INDEX:
-            r.index(i_bone)
+            btail_idx = r.index(i_bone)
         else:
             flags["tail_offset"] += 1
             btail = r.floats(3)            # 尾巴是相对偏移（PMX 单位）
@@ -585,6 +586,7 @@ def parse(path: Path, detail: bool = False) -> dict:
         if detail:
             bone_detail.append(dict(name=bn, pos=[round(v, 5) for v in bpos],
                                     parent=bparent, tail_offset=(list(btail) if btail else None),
+                                    tail_index=btail_idx,
                                     ik=bool(flag & F_IK)))
     _t(f"bones={bcount}", r)
     # ---- 表情 ----

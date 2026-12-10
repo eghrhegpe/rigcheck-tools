@@ -1200,3 +1200,16 @@ TOOLS["hand_fit"] = {"file": "hand_fit.py", "runner": "blender_script", "digest"
 
 TOOLS["mesh_struct"] = {"file": "mesh_struct.py", "runner": "blender_script", "digest": None, "entry": None,
     "purpose": "网格结构统计：壳/开口/非流形 + 每带环距与可容纳带宽(need=ring×disp/target) + 权重硬切边分带"}
+
+TOOLS["spine_probe"] = {"file": "spine_probe.py", "runner": "blender_script", "digest": None, "entry": None,
+    "purpose": "躯干骨对硬切的只读定位：骨对/左右/壳/z 跨度/边长/worst 明细（先不动权重）"}
+TOOLS["spine_blend"] = {"file": "spine_blend.py", "runner": "blender_script", "digest": None, "entry": None,
+    "purpose": "脊柱相邻两段建单带渐变（只改权重，走 add REPLACE）"}
+TOOLS["spine_chain"] = {"file": "spine_chain.py", "runner": "blender_script", "digest": None, "entry": None,
+    "purpose": "脊柱链每处骨交界 ±band 线性重分配，--only 可只对指定交界建带（只改权重，段内不动）"}
+TOOLS["lbs_bend"] = {"file": "lbs_bend.py", "runner": "blender_script", "digest": None, "entry": None,
+    "purpose": "手工 LBS 位移场量具：上半身绕枢轴旋 X，出 d_p99/d_max/over_3.69 与最差边两端权重"}
+TOOLS["arm_torso_probe"] = {"file": "arm_torso_probe.py", "runner": "blender_script", "digest": None, "entry": None,
+    "purpose": "臂×躯干硬切边只读定位：骨对/左右/壳/跨度/判 ring|strip，可导 npz"}
+TOOLS["head_reclaim"] = {"file": "head_reclaim.py", "runner": "blender_script", "digest": None, "entry": None,
+    "purpose": "头部高程却被绑在 shoulder/upper_arm 的顶点改判回颈/头骨（只改权重，按 0.859H 分 spine.005/006）"}

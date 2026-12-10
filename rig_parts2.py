@@ -4,13 +4,12 @@
 用法: blender -b -P _rigcheck/rig_parts2.py -- <v8.obj> <out.glb> [--render outdir]
 """
 import bpy, sys, os, math, bmesh
-__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-from core.eval import evald as _evald  # noqa: E402  （唯一实现：core/eval.py）
 from collections import Counter
 from mathutils import Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from core.eval import evald as _evald  # noqa: E402  （唯一实现：core/eval.py）
 import parts
 from parts.reframe import fit
 from parts.base import Part

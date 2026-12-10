@@ -121,6 +121,28 @@ for k in range(NB):
         "hard_top": dict(sorted(hard_top.items(), key=lambda t: -t[1])[:3]),
     })
 
+# ---- 全件权重梯度谱 + 硬切骨对分解 ----
+wcache = {v.index: wd(v.index) for v in me.vertices}
+tcache = {i: topn(i) for i in wcache}
+wj_all, pair_cnt, zero_w = [], {}, 0
+for a, b in E:
+    ta, wa = tcache[int(a)]
+    tb, wb = tcache[int(b)]
+    if ta == "-" or tb == "-":
+        zero_w += 1
+        continue
+    w = topo.wjump(wcache[int(a)], wcache[int(b)])
+    wj_all.append(w)
+    if ta != tb and w > 0.9:
+        key = "|".join(sorted((ta, tb)))
+        pair_cnt[key] = pair_cnt.get(key, 0) + 1
+wj = np.array(wj_all) if wj_all else np.zeros(1)
+grad = {f"p{q}": round(float(np.percentile(wj, q)), 3) for q in (10, 50, 90, 99)}
+grad.update({"share_gt0.9": round(float(np.mean(wj > 0.9)), 4),
+             "share_gt0.5": round(float(np.mean(wj > 0.5)), 4),
+             "share_lt0.2": round(float(np.mean(wj < 0.2)), 4),
+             "no_weight_edges": int(zero_w)})
+
 res = dict(file=SRC.split("/")[-1], mesh=ob.name, verts=nv, polys=npoly, edges=len(E),
            H_mm=round(H * 1000, 1), z0_mm=round(zmin * 1000, 1),
            shells_n=len(shells), shells=shells[:6],
@@ -131,6 +153,9 @@ res = dict(file=SRC.split("/")[-1], mesh=ob.name, verts=nv, polys=npoly, edges=l
            edge_len_mm={f"p{q}": round(float(np.percentile(topo.edge_lengths(co, E), q)) * 1000, 2)
                         for q in (10, 50, 90, 99)},
            bands=bands,
+           wgrad=grad,
+           hard_pairs=dict(sorted(pair_cnt.items(), key=lambda t: -t[1])[:10]),
+           hard_total=int(sum(pair_cnt.values())),
            params=dict(disp_mm=DISP, target_mm=TARGET, bands=NB))
 print("STRUCT " + json.dumps(res, ensure_ascii=False))
 for b in bands:
