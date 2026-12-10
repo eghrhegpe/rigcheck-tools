@@ -101,7 +101,7 @@ TOOLS = {
     },
     "mesh_si": {
         "file": "mesh_si.py", "runner": "blender_script", "digest": None, "entry": "raw",
-        "purpose": "真三角求交自交探针（BVH）：rest/姿势都能量，并按指对分组带穿深与跨度，补粗检漏读（ADR 二十.102）",
+        "purpose": "真三角求交自交探针（BVH）：rest/姿势都能量，并按指对分组带穿深与跨度，补粗检漏读（ADR 二十.105）",
     },
     "hand_web_cut": {
         "file": "hand_web_cut.py", "runner": "blender_script", "digest": None, "entry": "raw",
