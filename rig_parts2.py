@@ -4,6 +4,8 @@
 用法: blender -b -P _rigcheck/rig_parts2.py -- <v8.obj> <out.glb> [--render outdir]
 """
 import bpy, sys, os, math, bmesh
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.eval import evald as _evald  # noqa: E402  （唯一实现：core/eval.py）
 from collections import Counter
 from mathutils import Vector
 
@@ -173,8 +175,7 @@ if RENDER:
         pb.matrix = ao.matrix_world.inverted() @ (mathutils.Matrix.Translation(hw) @ R4 @ mathutils.Matrix.Translation(-hw) @ Mw)
     EDG = [(e.vertices[0], e.vertices[1]) for e in me.edges]
     def evl():
-        dg = bpy.context.evaluated_depsgraph_get(); ev = o.evaluated_get(dg); m2 = ev.to_mesh(); w = ev.matrix_world
-        vs = [w @ v.co.copy() for v in m2.vertices]; ev.to_mesh_clear(); return vs
+        return _evald(o)   # 唯一实现：core/eval.py
     for pb in ao.pose.bones: pb.matrix_basis = mathutils.Matrix.Identity(4)
     bpy.context.view_layer.update(); V0 = evl()
     L0 = [(V0[i]-V0[j]).length for i, j in EDG]

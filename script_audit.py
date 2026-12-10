@@ -54,6 +54,27 @@ def norm_body(node):
             return type(n).__name__ + "(" + ",".join(dump(x) for x in n.body) + ")"
         if isinstance(n, ast.If):
             return "IF(" + ",".join(dump(x) for x in n.body) + "|" + ",".join(dump(x) for x in n.orelse) + ")"
+        if isinstance(n, ast.Assign):
+            return "ASG(" + ",".join(dump(t) for t in n.targets) + "=" + dump(n.value) + ")"
+        if isinstance(n, ast.AugAssign):
+            return "AASG(" + dump(n.target) + type(n.op).__name__ + dump(n.value) + ")"
+        if isinstance(n, ast.AnnAssign):
+            return "NASG(" + dump(n.target) + (("=" + dump(n.value)) if n.value else "") + ")"
+        if isinstance(n, ast.Expr):
+            return "E(" + dump(n.value) + ")"
+        if isinstance(n, ast.With):
+            return "WITH(" + dump(n.items[0].context_expr) + "," + ",".join(dump(x) for x in n.body) + ")"
+        if isinstance(n, ast.Try):
+            return ("TRY(" + ",".join(dump(x) for x in n.body) + "|"
+                    + ",".join(dump(h) for h in n.handlers) + ")")
+        if isinstance(n, ast.ExceptHandler):
+            return "EXC(" + ",".join(dump(x) for x in n.body) + ")"
+        if isinstance(n, ast.BoolOp):
+            return "BOOL(" + ",".join(dump(v) for v in n.values) + ")"
+        if isinstance(n, ast.UnaryOp):
+            return "UN(" + dump(n.operand) + ")"
+        if isinstance(n, ast.Lambda):
+            return "LAMBDA"
         if isinstance(n, ast.Return):
             return "RET(" + (dump(n.value) if n.value else "") + ")"
         if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):

@@ -3,6 +3,8 @@
 用法: blender -b -P _rigcheck/rig_min_full.py -- <v8.obj> <outdir>
 """
 import bpy, sys, math, bmesh
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.eval import evald as _evald  # noqa: E402  （唯一实现：core/eval.py）
 from mathutils import Vector, Matrix
 
 a = sys.argv[sys.argv.index("--") + 1:]
@@ -164,8 +166,7 @@ def pose(kind):
     bpy.context.view_layer.update()
 
 def evl():
-    dg = bpy.context.evaluated_depsgraph_get(); e = o.evaluated_get(dg); m2 = e.to_mesh(); w = e.matrix_world
-    vs = [w @ v.co.copy() for v in m2.vertices]; e.to_mesh_clear(); return vs
+    return _evald(o)   # 唯一实现：core/eval.py
 EDG = [(e.vertices[0], e.vertices[1]) for e in me.edges]
 pose("T"); V0 = evl()
 L0 = [ (V0[i]-V0[j]).length for i,j in EDG ]
