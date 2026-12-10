@@ -873,3 +873,22 @@ def mesh_to_y_up(ob):
                    matrix=_mu.Matrix.Rotation(_m.radians(-90), 4, "X"))
     bm.to_mesh(ob.data)
     bm.free()
+
+
+def swing_upper_arms(rig, deg, dep=1):
+    """绕世界 lat 轴（"XYZ"[dep]）左右反号转 DEF-upper_arm.L/.R，写入局部四元数。
+
+    缺骨跳过而不是 KeyError：不同资产的 DEF 名不一定齐全（shape_gate 的口径）。
+    """
+    import math as _m
+    from mathutils import Matrix as _M
+    for sfx, sgn in ((".L", 1), (".R", -1)):
+        pb = rig.pose.bones.get("DEF-upper_arm" + sfx)
+        if not pb:
+            continue
+        R = _M.Rotation(_m.radians(deg * sgn), 4, "XYZ"[dep])
+        Mr = pb.bone.matrix_local.to_3x3()
+        pb.rotation_mode = "QUATERNION"
+        pb.rotation_quaternion = (Mr.inverted() @ R.to_3x3() @ Mr).to_quaternion()
+    import bpy as _b
+    _b.context.view_layer.update()

@@ -7,6 +7,7 @@ A 覆盖率：几何定义的臂包络（肩点外侧 + 肩带高度）里，位
 B 刚体残差：臂区各件相对"绕自己主骨 head 整体旋转"的偏差 p95/max（mm）。
            抓到"动了但被剪坏"（实测莲中袖 p95 17.9 / max 33.6；DQ 无改善 18.5）。
 """
+import riglib
 import bpy, sys, os, json, math
 import numpy as np
 from mathutils import Matrix, Quaternion
@@ -49,15 +50,7 @@ def clear():
 
 
 def swing(deg):
-    for sfx, sgn in ((".L", 1), (".R", -1)):
-        pb = rig.pose.bones.get("DEF-upper_arm" + sfx)
-        if not pb:
-            continue
-        R = Matrix.Rotation(math.radians(deg * sgn), 4, "XYZ"[dep])
-        Mr = pb.bone.matrix_local.to_3x3()
-        pb.rotation_mode = "QUATERNION"
-        pb.rotation_quaternion = (Mr.inverted() @ R.to_3x3() @ Mr).to_quaternion()
-    bpy.context.view_layer.update()
+    riglib.swing_upper_arms(rig, deg, dep)
 
 
 def verts():
