@@ -17,21 +17,14 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import kv_opts  # noqa: E402  （唯一实现：core/cli.py）
 sys.path.insert(0, r"D:/GameDev/assets-3d-model/_rigcheck")
 from riglib import (bind_action, clear_pose, mesh_children, neutralize_double_deform,  # noqa: E402
                     pick_armature, rest_arrays, xform)
 
 
-def opts():
-    a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    kv = {}
-    for i in range(0, len(a) - 1, 2):
-        kv[a[i].lstrip("-")] = a[i + 1]
-    return kv
-
-
 def main():
-    o = opts()
+    o = kv_opts()
     out = o.get("out", "anim_probe.json")
     step = int(o.get("step", 4))
     pct = float(o.get("height-pct", 0.9))

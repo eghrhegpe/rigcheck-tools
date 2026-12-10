@@ -9,6 +9,7 @@ z_end 是 f=0.5 的位置（mm，从地面量），bw 是过渡半宽，k 是 ta
 """
 import itertools
 from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
+from core.weight import weight_vec  # noqa: E402  （唯一实现：core/weight.py）
 import json
 import sys
 
@@ -96,27 +97,15 @@ for side in SIDES:
             best, n_best = m, cnt
     me = best.data
     vg = {g.name: g.index for g in best.vertex_groups}
-    xf = np.zeros(len(me.vertices))
     gi_f = vg.get(f"DEF-foot.{side}", -1)
-    if gi_f >= 0:
-        for v in me.vertices:
-            for g in v.groups:
-                if g.group == gi_f:
-                    xf[v.index] = g.weight
+    xf = weight_vec(me, gi_f)                      # core.weight.weight_vec：唯一实现
     fv = np.where(xf > 0.5)[0]
     xsign = float(np.sign(sum(np.sign(rest[best.name][i, 0]) for i in fv)) or 1.0)
     zmm = rest[best.name][:, 2] * 1000.0
     inside = ((rest[best.name][:, 0] * xsign) > 0) & (zmm >= BAND0) & (zmm < knee_z)
 
     def wget(gname):
-        gi = vg.get(gname, -1)
-        w = np.zeros(len(me.vertices))
-        if gi >= 0:
-            for v in me.vertices:
-                for g in v.groups:
-                    if g.group == gi:
-                        w[v.index] = g.weight
-        return w
+        return weight_vec(me, vg.get(gname, -1))   # core.weight.weight_vec：唯一实现
 
     ctx[side] = dict(mesh=best, me=me, vg=vg, inside=inside, z=zmm, mw=best.matrix_world, xsign=xsign, z0=float(opt("--z0", 60.0)),
                      adj=ADJ, foot=FOOT,

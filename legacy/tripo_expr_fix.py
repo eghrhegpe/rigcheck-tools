@@ -22,15 +22,9 @@ DEF 曲线本身编码了正确动作，只是被约束压死；搬到 subtarget
 import bpy, json, os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # 仓根：core.*
+from core.cli import kv_opts  # noqa: E402  （唯一实现：core/cli.py）
 from riglib import pick_armature  # noqa: E402
-
-
-def _argv():
-    a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    kv = {}
-    for i in range(0, len(a) - 1, 2):
-        kv[a[i].lstrip("-")] = a[i + 1]
-    return kv
 
 
 def _bones_in_action(act):
@@ -47,7 +41,7 @@ def _bones_in_action(act):
 
 
 def main():
-    o = _argv()
+    o = kv_opts()
     expr_name = o.get("expr")
     dry = "dry" in o
     arm = pick_armature()

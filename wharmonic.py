@@ -14,6 +14,8 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.weight import weight_matrix  # noqa: E402  （唯一实现：core/weight.py）
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUT = argv[0], argv[1]
@@ -43,14 +45,8 @@ mesh = max(ms, key=lambda m: sum(1 for g in m.vertex_groups if g.name in BONES))
 me = mesh.data
 mz = mesh.matrix_world
 co = np.array([(mz @ v.co)[:] for v in me.vertices], dtype=np.float64) * 1000.0
-order = [b for b in BONES if mesh.vertex_groups.get(b)]
-W = np.zeros((len(me.vertices), len(order)))
-for j, b in enumerate(order):
-    gi = mesh.vertex_groups[b].index
-    for v in me.vertices:
-        for gr in v.groups:
-            if gr.group == gi:
-                W[v.index, j] = gr.weight
+order, W = weight_matrix(me, {b: mesh.vertex_groups[b].index
+                              for b in BONES if mesh.vertex_groups.get(b)})  # 唯一实现
 xs, zs = co[:, 0], co[:, 2]
 gi_foot = mesh.vertex_groups[f"DEF-foot.{SIDE}"].index
 fv = [v.index for v in me.vertices if any(gr.group == gi_foot and gr.weight > 0.5 for gr in v.groups)]

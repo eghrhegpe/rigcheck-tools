@@ -2,6 +2,7 @@ import os
 import sys
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
+from core.weight import weight_vec  # noqa: E402  （唯一实现：core/weight.py）
 """neighbor_scan：抬脚时最差边到底被哪些骨牵动，以及相邻骨在腿段渗透有多深。
 
 为什么单独一支：`ik_worst_edges` 只打最差边两端权重，看不出「相邻骨（twist/thigh/toe）
@@ -101,12 +102,7 @@ prof = {}
 step = 20.0
 edges_z = np.arange(BAND[0], BAND[1] + step, step)
 for g in groups:
-    gi = g.index
-    w = np.zeros(len(me.vertices))
-    for v in me.vertices:
-        for gr in v.groups:
-            if gr.group == gi:
-                w[v.index] = gr.weight
+    w = weight_vec(me, g.index)                    # core.weight.weight_vec：唯一实现
     vals = []
     for z0 in edges_z[:-1]:
         sel = (zs >= z0) & (zs < z0 + step) & side_ok

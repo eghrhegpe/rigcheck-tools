@@ -2,6 +2,7 @@ import os
 import sys
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
+from core.weight import weight_vec  # noqa: E402  （唯一实现：core/weight.py）
 """wgeo：测地参数化 + α 混合 + 软限幅的权重注入。
 
 三处与 wprofile 不同：
@@ -81,13 +82,7 @@ for side in SIDES:
     zmm = restv[:, 2] * 1000.0
 
     def wget(name):
-        gi = vg.get(name, -1); w = np.zeros(len(me.vertices))
-        if gi >= 0:
-            for v in me.vertices:
-                for g in v.groups:
-                    if g.group == gi:
-                        w[v.index] = g.weight
-        return w
+        return weight_vec(me, vg.get(name, -1))   # core.weight.weight_vec：唯一实现
 
     Wf = wget(f"DEF-foot.{side}"); Ws = wget(f"DEF-shin.{side}"); Wt = wget(f"DEF-toe.{side}")
     fv = np.where(Wf > 0.5)[0]
