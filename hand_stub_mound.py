@@ -36,44 +36,6 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 
-def ratio_stats(P0, P1, E, moved):
-    mv = set(int(i) for i in moved)
-    L0 = np.linalg.norm(P0[E[:, 0]] - P0[E[:, 1]], axis=1)
-    L1 = np.linalg.norm(P1[E[:, 0]] - P1[E[:, 1]], axis=1)
-    t = np.array([(int(a) in mv) or (int(b) in mv) for a, b in E])
-    r = np.sort(np.maximum(L1[t] / np.maximum(L0[t], 1e-9), L0[t] / np.maximum(L1[t], 1e-9)))
-    return {"edges": int(t.sum()), "median": round(float(np.median(r)), 2),
-            "p95": round(float(r[min(int(0.95 * len(r)), len(r) - 1)]), 2),
-            "max": round(float(r[-1]), 2)}
-
-
-def near_nonadjacent(P, E, moved, tol=0.002):
-    """自交粗检：移动点到非邻接顶点过近的命中数（网格哈希，不依赖 kdtree）。"""
-    mv = [int(i) for i in moved]
-    if not mv:
-        return 0
-    adj = {}
-    for a, b in E:
-        adj.setdefault(int(a), set()).add(int(b))
-        adj.setdefault(int(b), set()).add(int(a))
-    cell = tol * 2.0
-    grid = {}
-    for i, p in enumerate(P):
-        grid.setdefault(tuple((p // cell).astype(int)), []).append(i)
-    bad = 0
-    for v in mv:
-        c = tuple((P[v] // cell).astype(int))
-        for dx in (-1, 0, 1):
-            for dy in (-1, 0, 1):
-                for dz in (-1, 0, 1):
-                    for j in grid.get((c[0] + dx, c[1] + dy, c[2] + dz), ()):
-                        if j == v or j in adj.get(v, ()):
-                            continue
-                        if np.linalg.norm(P[j] - P[v]) < tol:
-                            bad += 1
-    return bad
-
-
 def mound(V, E, tip, dist, part_verts, axis=0.32, rad=1.35):
     """纯函数：把 part_verts 那根指管按局部轴压扁，返回 (新顶点, 该件顶点下标, 基座, 轴)。"""
     S = np.array(sorted(part_verts))
@@ -96,6 +58,7 @@ def main(argv=None):
     o = parse_kv_argv(argv)
     import pose_sweep as ps
     import hand_views as hv
+    import mesh_guard as mg
     import finger_count as fc
 
     side = str(o.get("side", "R")).upper()[:1]
@@ -128,14 +91,16 @@ def main(argv=None):
     m.data.update()
     P1 = ps._co(m).astype(float)
 
-    st = ratio_stats(V, P1, E, moved)
-    selfx = near_nonadjacent(P1, E, moved)
+    st = mg.ratio_stats(V, P1, E, moved)
+    selfx = mg.near_nonadjacent(P1, E, moved)
     r2 = fc.count_side(side, pn, bone)              # 改完立刻重数
+    v = mg.verdict(st, selfx)
     res = {"side": side, "part": pn, "bone": bone, "stub_part": k,
            "stub_verts": int(len(S)), "stub_mm": round(float(1000 * np.linalg.norm(V[tips[k]] - base)), 1),
            "tips_before": len(tips), "tips_after": len(r2["points"]),
            "edge": st, "self_intersect": selfx,
-           "axis": float(o.get("axis", 0.32)), "rad": float(o.get("rad", 1.35))}
+           "axis": float(o.get("axis", 0.32)), "rad": float(o.get("rad", 1.35)),
+           "guard": v}
     print("MOUND " + side + "｜stub#" + str(k) + " " + str(len(S)) + " 顶点 " + str(res["stub_mm"])
           + "mm → 指尖 " + str(res["tips_before"]) + "→" + str(res["tips_after"])
           + "｜触边 median " + str(st.get("median")) + " p95 " + str(st.get("p95"))

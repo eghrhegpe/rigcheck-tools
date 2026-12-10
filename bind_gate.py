@@ -181,6 +181,9 @@ def finger_gate_verdict(rows, expect=5, mode="warn", web_max=0.85):
     if mode == "off" or not rows:
         return "SKIP"
     bad = [r for r in rows if int(r.get("digits", 0)) != int(expect)]
+    # 反向判据（ADR 十九补八）：把指头「做少」的处置必须同时不让几何变脏，否则等于骗闸门。
+    # rows[].geo 由 `--finger-geo-ref <基线 blend>` 算出（hand_geo_guard.compare）。
+    geo_bad = [r for r in rows if (r.get("geo") or {}).get("verdict") == "FAIL"]
     # 多报太多（> expect+3）说明不是「多指」，是蹼口凸起/低模噪声被数成指管
     # （koharu_dessert 实测 L10 / R14，截图里手就是一片薄刃）——这种读数记「低置信」，
     # 不再假装它是精确计数。
@@ -189,7 +192,7 @@ def finger_gate_verdict(rows, expect=5, mode="warn", web_max=0.85):
     # （5 处指管、最近一对指尖 29mm 只绕出 40.6mm 表面距离，蹼比 0.71）。
     web_bad = [r for r in rows
                if float((r.get("web") or {}).get("max_ratio", 0.0)) > float(web_max)]
-    if not bad and not web_bad:
+    if not bad and not web_bad and not geo_bad:
         return "OK %d" % int(expect)
     bits = []
     if wild:
@@ -199,6 +202,18 @@ def finger_gate_verdict(rows, expect=5, mode="warn", web_max=0.85):
     if bad:
         bits.append("指管 " + "，".join("%s=%d" % (r.get("side"), int(r.get("digits", 0)))
                                        for r in bad) + "（期望 %d）" % int(expect))
+    if geo_bad:
+        def _gnum(r, path, default):
+            g = r.get("geo") or {}
+            for k in path:
+                g = (g or {}).get(k)
+                if g is None:
+                    return default
+            return g
+        bits.append("改件脏 " + "，".join(
+            "%s p95=%.2f×/自交%d" % (r.get("side"), float(_gnum(r, ("edge", "p95"), 1.0)),
+                                     int(_gnum(r, ("self_intersect",), 0)))
+            for r in geo_bad))
     if web_bad:
         bits.append("连蹼 " + "，".join("%s=%.2f>%.2f" % (r.get("side"),
                                                           float((r.get("web") or {}).get("max_ratio", 0.0)),
@@ -562,6 +577,34 @@ def main(argv=None) -> int:
                     print("GATE G10 finger %s SKIP（%s）" % (side, e))
                     continue
                 finger_rows.append(r)
+    # --finger-geo-ref <基线 blend>：反向判据。把指头做少的处置必须同时保持几何卫生
+    # （触边边长比 p95 ≤ 1.30、自交 0），否则判 G10「改件脏」。基线须同拓扑。
+    geo_ref = str(o.get("finger-geo-ref", "") or "")
+    if geo_ref and finger_rows:
+        try:
+            import hand_geo_guard as hgg
+            import numpy as _np
+            for r in finger_rows:
+                part = str(r.get("part") or "")
+                m = bpy.data.objects.get(part)
+                if m is None:
+                    continue
+                P1 = _np.array([v.co[:] for v in m.data.vertices], dtype=float)
+                E = _np.array([[e.vertices[0], e.vertices[1]] for e in m.data.edges])
+                with bpy.data.libraries.load(geo_ref, link=False) as (src, dst):
+                    dst.objects = [n for n in src.objects if n == part]
+                ref = dst.objects[0] if dst.objects else None
+                if ref is None:
+                    print("GATE G10 geo SKIP %s（基线里没有 %s）" % (r.get("side"), part))
+                    continue
+                P0 = _np.array([v.co[:] for v in ref.data.vertices], dtype=float)
+                if P0.shape != P1.shape:
+                    r["geo"] = {"verdict": "SKIP", "why": "拓扑已变（%d→%d 顶点）"
+                                % (len(P0), len(P1))}
+                    continue
+                r["geo"] = hgg.compare(P0, P1, E, tol=float(o.get("finger-geo-tol", 2.0)) / 1000.0)
+        except Exception as e:
+            print("GATE G10 geo SKIP（%s）" % e)
     g10 = finger_gate_verdict(finger_rows, int(o.get("finger-expect", 5)), finger_mode)
 
 

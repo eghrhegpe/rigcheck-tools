@@ -69,6 +69,10 @@ TOOLS = {
         "file": "hand_stub_mound.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "多指临时处置：把最瘦那根指管按局部轴仿射压成肉垫，自带触边边长比/自交判据与指尖重数",
     },
+    "hand_geo_guard": {
+        "file": "hand_geo_guard.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "手部改件反向判据：与基线同拓扑比对，触边边长比 p95>1.30 或自交>0 判 FAIL（防把指头「做少」蒙过闸门）",
+    },
     "eye_island_probe": {
         "file": "eye_island_probe.py", "runner": "py", "digest": None, "entry": "eyeprobe",
         "purpose": "眼部 UV 岛准入探针：眼睛是独立件/独立岛，还是画在脸贴图的像素（docs/778）",
