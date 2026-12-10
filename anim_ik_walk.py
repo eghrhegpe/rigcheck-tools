@@ -16,10 +16,15 @@
   支撑相脚掌离地 |min z| ≤ 2mm；支撑相水平滑移 ≤ 3mm/帧；左右相位差 = 半周期。
 """
 import bpy
+import os
 import sys
 import json
 import math
 from mathutils import Vector, Matrix, Quaternion
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.geom import sole_z          # 支撑脚掌最低点，唯一实现
+from core.skirt import skirt_pairs as _skirt_pairs   # 裙穿模计数，唯一实现
 
 SKIRT = "DEF-skirt"
 GROUND_TOL = 0.002
@@ -200,11 +205,7 @@ def main():
     tr_f = [t for t in tris0 if all(dom[i].startswith(("DEF-pelvis", "DEF-spine", "DEF-chest", "DEF-neck")) for i in t)]
 
     def skirt_pairs():
-        vs, _ = evald_full(o)
-        bS = BVHTree.FromPolygons([tuple(v) for v in vs], sk_f, all_triangles=True)
-        bL = BVHTree.FromPolygons([tuple(v) for v in vs], lg_f, all_triangles=True)
-        bT = BVHTree.FromPolygons([tuple(v) for v in vs], tr_f, all_triangles=True)
-        return len(bS.overlap(bL)), len(bS.overlap(bT))
+        return _skirt_pairs(evald_full(o)[0], sk_f, lg_f, tr_f)
 
     foot_ids = [i for i in range(len(dom)) if dom[i].startswith("DEF-foot")]
     # 左右在 y 的哪一侧是量出来的，不是默认 L=负（本件 L 在 y=+0.075，之前写反了 → 量错脚）
@@ -301,10 +302,7 @@ def main():
         #    方向由解剖定：后脚可抬脚跟（正 pitch），前脚只能翘脚尖（负 pitch），
         #    不给前脚压脚尖——那会做出踮脚的接触帧，比几毫米悬空更假。
         def sole_of(s_):
-            vs_now = evald(o)
-            sg = SIDESIGN[s_]
-            pts = [vs_now[i] for i in foot_ids if (vs_now[i].y * sg) > 0]
-            return min(v.z for v in pts)
+            return sole_z(evald(o), foot_ids, SIDESIGN[s_])
 
         def set_pitch(s, deg):
             roll_foot(s, target(s, t)[2], deg)
