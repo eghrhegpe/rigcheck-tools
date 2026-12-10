@@ -103,8 +103,8 @@ export function createCritPanel(ctx) {
     }
     const rd = $('critRounds');
     if (rd) {
-      rd.innerHTML = `<table class="pt"><thead><tr><th>轮次</th><th>日期</th><th>声明域</th>
-        <th>发现</th><th>未结清</th><th>审什么</th></tr></thead><tbody>`
+      rd.innerHTML = `<table class="pt"><thead><tr><th scope="col">轮次</th><th scope="col">日期</th><th scope="col">声明域</th>
+        <th scope="col">发现</th><th scope="col">未结清</th><th scope="col">审什么</th></tr></thead><tbody>`
       + ((d.rounds || []).slice().reverse().map(r => `<tr data-testid="vw-crit-round">`
         + `<td><button type="button" class="crit-round-link" data-testid="vw-crit-round-link"`
         + ` data-round="${esc(r.id)}" title="只用这一轮筛发现">${esc(r.id)}</button></td>`
@@ -120,7 +120,7 @@ export function createCritPanel(ctx) {
       });
     }
     const cv = $('critCoverage');
-    if (cv) cv.innerHTML = `<table class="pt"><thead><tr><th>主题域</th><th>发现数</th><th>未结清</th></tr></thead><tbody>`
+    if (cv) cv.innerHTML = `<table class="pt"><thead><tr><th scope="col">主题域</th><th scope="col">发现数</th><th scope="col">未结清</th></tr></thead><tbody>`
       + ((d.coverage || []).map(c => `<tr><td>${esc(c.category)}</td><td>${c.n}</td>`
         + `${c.open ? '<span class="warn">' + c.open + '</span>' : 0}</td></tr>`).join(''))
       + '</tbody></table>'
@@ -156,8 +156,8 @@ export function createCritPanel(ctx) {
     }
     const cell = x => `<td>${esc(x ?? '—')}</td>`;
     box.innerHTML = `<table class="crit-queue"><thead><tr>
-        <th>发现</th><th>域</th><th>档位</th><th>状态</th><th>挂多久</th>
-        <th>计划</th><th>资产</th><th>结论</th><th>落地 / 证伪</th><th>证据</th><th>销账</th>
+        <th scope="col">发现</th><th scope="col">域</th><th scope="col">档位</th><th scope="col">状态</th><th scope="col">挂多久</th>
+        <th scope="col">计划</th><th scope="col">资产</th><th scope="col">结论</th><th scope="col">落地 / 证伪</th><th scope="col">证据</th><th scope="col">销账</th>
       </tr></thead><tbody>`
       + rows.map(x => {
         const plan = critPlanSummary(x.plan);

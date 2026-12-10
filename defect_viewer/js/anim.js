@@ -24,7 +24,7 @@ export function createAnimPane(ctx) {
     $('animAsset').textContent = `gate ${agate ?? '—'}mm（${a?.gate_mm ? '指针件 身高×0.9%' : '缺省'}）｜ `
       + `归属 ${animOutfit || '未登记'}${hit.meta?.outfit_inferred ? '（推定）' : ''} ｜ ${matchNote(hit.how, '动作逐帧')}`;
     body.innerHTML =
-      (keys.length ? `<table class="pt" style="max-width:560px"><tr><th>动作段</th><th>帧</th><th>最坏 mm</th><th>最坏帧</th><th>vs gate</th></tr>
+      (keys.length ? `<table class="pt" style="max-width:560px"><tr><th scope="col">动作段</th><th scope="col">帧</th><th scope="col">最坏 mm</th><th scope="col">最坏帧</th><th scope="col">vs gate</th></tr>
         ${keys.map(k => `<tr><td>${esc(k)}</td><td>${anim[k].frames ?? '—'}</td>
           <td style="color:${sevCss(anim[k].max_mm, agate)}">${anim[k].max_mm}</td>
           <td>${esc(anim[k].worst_frame ?? '—')}</td>

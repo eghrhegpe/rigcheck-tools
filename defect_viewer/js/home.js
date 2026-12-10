@@ -128,7 +128,7 @@ export function createHomePane(ctx) {
       <div class="panel-card" style="padding:16px;">
         <div class="section-title"><h3>读数摘要</h3><span>交付件预算 · 峰值与超线边成对读</span></div>
         ${assetBudgetHtml()}
-        <table class="pt"><thead><tr><th>检查</th><th>结果</th><th>说明</th></tr></thead><tbody>
+        <table class="pt"><thead><tr><th scope="col">检查</th><th scope="col">结果</th><th scope="col">说明</th></tr></thead><tbody>
           <tr><td>结构 / 绑定</td><td>${gateCell}</td><td>${a.joints ? a.joints + ' joints' : '骨数未知'}${gateNote}${gateFind ? ` · glb_gate ${gateFind} 项` : ''}</td></tr>
           <tr><td>形变峰值</td><td>${pk ? pk.mm + ' mm' : '—'}</td><td>${pk ? esc(pk.bone) + (pk.full ? '' : '（worst 首条，未取全量）') : '暂无探针读数'}${olp ? ` · ${olp.n}/${olp.m} 姿态超线` : ''}</td></tr>
           <tr><td>撕边最多</td><td>${ds.worst_mm != null ? ds.worst_mm + ' mm' : '—'}</td><td>${ds.worst_bone ? esc(ds.worst_bone) + ` · 超线边 ${ov ? ov.n.toLocaleString() : '—'}` : '—'}</td></tr>

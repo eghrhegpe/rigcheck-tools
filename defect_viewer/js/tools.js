@@ -127,7 +127,7 @@ export function renderTools() {
       ? `python _rigcheck/run.py ${r.entry}`
       : `python _rigcheck/${r.file}`;
     wrap.innerHTML = `<table class="pt tools-table" data-testid="vw-tools-table"><thead><tr>
-        <th>工具</th><th>形态</th><th>能力域</th><th>文档热度</th><th>台账</th><th>用途</th><th>运行</th></tr></thead><tbody>
+        <th scope="col">工具</th><th scope="col">形态</th><th scope="col">能力域</th><th scope="col">文档热度</th><th scope="col">台账</th><th scope="col">用途</th><th scope="col">运行</th></tr></thead><tbody>
         ${shown.map(r => `<tr>
           <td><code>${esc(r.file)}</code></td>
           <td>${esc(r.kind)}</td>

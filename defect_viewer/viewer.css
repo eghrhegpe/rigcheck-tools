@@ -297,9 +297,13 @@
     color:var(--dim); font-size:10px; }
   .part-action-legend i { display:inline-block; width:9px; height:9px; border-radius:var(--radius-xs); margin-right:4px;
     vertical-align:middle; border:1px solid #ffffff22; }
-  .vcard { background:linear-gradient(180deg,#18212d,#141b25); border:1px solid var(--line); border-radius:var(--radius); padding:11px; cursor:pointer; transition:.15s; }
+  .vcard { position:relative; background:linear-gradient(180deg,#18212d,#141b25); border:1px solid var(--line); border-radius:var(--radius); padding:11px; cursor:pointer; transition:.15s; }
   .vcard:hover { border-color:#3b4b61; transform:translateY(-1px); }
   .vcard.sel { border-color:#0e7490; box-shadow:0 0 0 1px #0e7490,0 12px 28px #0003; }
+  /* R51-F3：当前版不只靠描边色——补文字锚（R50-F6 同族：状态要有非色彩语义） */
+  .vcard .vnow { display:none; position:absolute; top:18px; left:18px; background:#0e7490cc; color:#e8fbff;
+    font-size:10px; font-weight:600; padding:2px 7px; border-radius:var(--radius-xs); pointer-events:none; }
+  .vcard.sel .vnow { display:block; }
   .vcard img { width:100%; height:180px; object-fit:contain; background:#0b1018; border-radius:var(--radius-md); }
   .vcard .nm { color:var(--tx); font-size:13px; font-weight:700; margin:9px 0 6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .bg { display:inline-block; margin:2px 4px 2px 0; padding:2px 7px; border-radius:var(--radius-pill); background:#111923; border:1px solid var(--line-soft); color:var(--dim); font-size:10px; }
@@ -314,20 +318,26 @@
   .sel-baseline { margin:6px 0 9px; padding:7px 10px; border-radius:var(--radius-sm); border:1px solid #1d5033;
     background:#12301f; color:#9ff0b8; font-size:12px; }
   .sel-baseline.warn { border-color:#6b4d1a; background:#3a2b12; color:#ffcf6b; }
-  .sel-metric { margin-top:7px; }
-  .sel-metric > .sel-lbl { color:var(--muted); font-size:10px; margin-bottom:3px; }
-  .sel-row { display:grid; grid-template-columns:minmax(120px,190px) 1fr 68px; gap:8px; align-items:center;
-    padding:2px 0; font-size:11px; cursor:pointer; }
-  .sel-row .sel-name { color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .sel-row.top .sel-name { color:var(--tx); font-weight:700; }
-  .sel-track { height:8px; border-radius:var(--radius-xs); background:#101720; border:1px solid var(--line-soft); overflow:hidden; }
-  .sel-bar { display:block; height:100%; border-radius:var(--radius-xs); background:linear-gradient(90deg,#155e75,#67e8f9); }
-  .sel-row.top .sel-bar { background:linear-gradient(90deg,#166534,#4ade80); }
-  .sel-row .sel-bar.dim, .sel-row.top .sel-bar.dim { opacity:.4; }   /* R49-F1：全批无 fresh 读数时柱子降灰，不冒充可信 */
-  .sel-row .sel-val { color:var(--muted); text-align:right; font-variant-numeric:tabular-nums; }
+  /* R51-F2：选版线索改「每版一行、指标为列」表——旧 6 块×5 行（26 行 ≈910px）版名重复六遍。 */
+  .sel-mx { width:100%; border-collapse:collapse; font-size:11px; }
+  .sel-mx th, .sel-mx td { padding:3px 6px; border-bottom:1px solid var(--line-soft); text-align:left; }
+  .sel-mx thead th { color:var(--muted); font-weight:400; font-size:10px; white-space:nowrap; }
   .sel-row { cursor:pointer; }
-  .sel-row.cur { outline:1px solid #245466; outline-offset:-1px; border-radius:6px; background:#12222b; }
+  .sel-row .sel-name { color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:170px; font-weight:inherit; }
+  .sel-row.top .sel-name { color:var(--tx); font-weight:700; }
+  .sel-mc { white-space:nowrap; }
+  .sel-mc .sel-track { display:inline-block; vertical-align:middle; width:54px; height:6px; margin-right:6px;
+    border-radius:var(--radius-xs); background:#101720; border:1px solid var(--line-soft); overflow:hidden; }
+  .sel-bar { display:block; height:100%; border-radius:var(--radius-xs); background:linear-gradient(90deg,#155e75,#67e8f9); }
+  .sel-row.top .sel-bar, .sel-bar.base { background:linear-gradient(90deg,#166534,#4ade80); }
+  .sel-row .sel-bar.dim, .sel-row.top .sel-bar.dim { opacity:.4; }   /* R49-F1：全批无 fresh 读数时柱子降灰，不冒充可信 */
+  .sel-mc .sel-val { color:var(--muted); font-variant-numeric:tabular-nums; }
+  .sel-row.cur { background:#12222b; box-shadow:inset 2px 0 0 #245466; }
   .sel-row.cur .sel-name { color:#a5f3fc; }
+  /* R51-F3：体检矩阵列头与当前版联动，点列头切版 */
+  .mx-vh { cursor:pointer; }
+  .mx-vh:hover { color:#a5f3fc; }
+  .mx-vh.cur { color:#a5f3fc; background:#12222b; box-shadow:inset 0 -2px 0 #245466; }
   .sel-foot { margin-top:9px; border-top:1px solid var(--line-soft); padding-top:6px;
     color:var(--dim); font-size:10px; }
   .sel-foot code { color:var(--accent); }

@@ -114,7 +114,7 @@ export function boneAxisHtml(ba) {
     + `<td class="bad">${fmtMm(b.max_dist_mm)} mm</td></tr>`).join('');
   return `<div class="dlvl-sec" data-testid="vw-rigframe"><span class="dlvl-sec-k">骨位体检（J2 · 报告项）</span>`
     + `<div class="dlvl-main"><b class="bad">${ba.length} 根骨越轴</b> · 骨轴采样站落在网格外侧，疑似悬空/离轴</div>`
-    + `<table class="dlvl-tab"><thead><tr><th>骨</th><th>越轴站</th><th>最远距</th></tr></thead><tbody>${rows}</tbody></table>`
+    + `<table class="dlvl-tab"><thead><tr><th scope="col">骨</th><th scope="col">越轴站</th><th scope="col">最远距</th></tr></thead><tbody>${rows}</tbody></table>`
     + `<div class="dlvl-note">口径：asset.json 固化的 bone_axis_outside（manifest 取 outside>0 前 6 条）；判据细节 docs/129 J1–J4</div>`;
 }
 

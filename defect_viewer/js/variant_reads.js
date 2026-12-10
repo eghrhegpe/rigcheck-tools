@@ -43,30 +43,37 @@ export function createVariantReads(ctx) {
           : `⚠ 已登记基准版 ${esc(base.registered_baseline)}，与读数候选分叉——未改指针（docs/717）`)
       : '尚无 asset.json 基准版指针';
     title.innerHTML = `📊 同批选版线索<span class="sel-note">${esc(sel.level || 'topology')} · 同批互比 · #名次=基准版候选序（非单项排名） · 展示映射非判据 · ⏳=读数新鲜度存疑、✱=同批内读数全等的派生件（docs/720）</span>`;
-    const metricRows = (sel.metrics || []).map(m => {
-      const max = Math.max(1, ...vs.map(v => Number(v.metrics?.[m.key] || 0)));
-      const rows = vs.map(v => {
-        const val = Number(v.metrics?.[m.key] || 0);
-        const pct = Math.max(0, Math.min(100, val / max * 100)).toFixed(1);
-        return `<div class="sel-row${v.is_baseline ? ' top' : ''}${focus() && v.name === focus() ? ' cur' : ''}" data-testid="vw-variant-selection-row"
-            data-name="${esc(v.name)}" role="button" tabindex="0" title="${esc(v.name)}：${esc(m.label)} ${val}（越低越好，同批互比）${v.freshness_note ? ' · ' + esc(v.freshness_note) : ''} · 点：切到这一版看 3D">
-            <span class="sel-name">#${v.rank}${v.rank_trusted ? '·可信#' + v.rank_trusted : ''} ${esc(stemOf(v.name))}${v.freshness && v.freshness !== 'fresh' ? ' ⏳' + (FRESH_MARK[v.freshness] || v.freshness) : ''}${v.dup_n > 1 ? ' ✱同读数×' + v.dup_n : ''}</span>
-            <span class="sel-track" aria-hidden="true"><i class="sel-bar${noFresh ? ' dim' : ''}" style="width:${pct}%"></i></span>
-            <span class="sel-val">${val.toLocaleString()}</span></div>`;
-      }).join('');
-      return `<div class="sel-metric"><div class="sel-lbl">${esc(m.label)}（越低越好 · 条长按本批最大值归一，仅展示）</div>${rows}</div>`;
-    }).join('');
+    // R51-F2：同批 5 版不再 ×6 指标块重复六遍（旧结构 26 行 ≈910px，版名/名次/⏳ 标记全列重复）。
+    // 改「每版一行、指标为列」一张表：条长按本批最大值归一画细条，值仍逐格可见，版名只占首列一次。
+    const metrics = sel.metrics || [];
+    const maxOf = {};
+    for (const m of metrics) maxOf[m.key] = Math.max(1, ...vs.map(v => Number(v.metrics?.[m.key] || 0)));
+    const metricHead = metrics.map(m => `<th scope="col" title="${esc(m.label)}（越低越好 · 同批互比）">${esc(m.label)}</th>`).join('');
+    const metricRows = `<table class="pt sel-mx"><thead><tr>
+        <th scope="col">版本（#名次=基准版候选序）</th>${metricHead}
+        <th scope="col">UV 岛数</th></tr></thead><tbody>
+      ${vs.map(v => {
+        const cur = focus() && v.name === focus();
+        const cells = metrics.map(m => {
+          const val = Number(v.metrics?.[m.key] || 0);
+          const pct = Math.max(0, Math.min(100, val / maxOf[m.key] * 100)).toFixed(1);
+          return `<td class="sel-mc" title="${esc(v.name)}：${esc(m.label)} ${val}（越低越好，同批互比）">
+            <span class="sel-track" aria-hidden="true"><i class="sel-bar${v.is_baseline ? ' base' : ''}${noFresh ? ' dim' : ''}" style="width:${pct}%"></i></span>
+            <span class="sel-val">${val.toLocaleString()}</span></td>`;
+        }).join('');
+        const uv = v.uv_islands != null
+          ? `<td class="sel-mc"><span class="sel-val" title="UV 岛数（OBJ 优先焊后口径；只随读数展示，不参与排序；判别力=同源内，跨源是不同量纲）">${Number(v.uv_islands).toLocaleString()}${v.uv_islands_basis === 'welded' ? '（焊后）' : v.uv_islands_basis === 'raw' ? '（原始）' : ''}${v.uv_freshness === 'unpinned' ? '（无指纹）' : v.uv_freshness && v.uv_freshness !== 'fresh' ? ' ⏳' + (FRESH_MARK[v.uv_freshness] || v.uv_freshness) : ''}</span></td>`
+          : `<td class="sel-mc"><span class="sel-val" title="无 UV 读数">—</span></td>`;
+        return `<tr class="sel-row${v.is_baseline ? ' top' : ''}${cur ? ' cur' : ''}" data-testid="vw-variant-selection-row"
+            data-name="${esc(v.name)}" role="button" tabindex="0"
+            title="${esc(v.name)}${v.freshness_note ? ' · ' + esc(v.freshness_note) : ''} · 点：切到这一版看 3D">
+          <th scope="row" class="sel-name">#${v.rank}${v.rank_trusted ? '·可信#' + v.rank_trusted : ''} ${esc(stemOf(v.name))}${v.freshness && v.freshness !== 'fresh' ? ' ⏳' + (FRESH_MARK[v.freshness] || v.freshness) : ''}${v.dup_n > 1 ? ' ✱同读数×' + v.dup_n : ''}</th>
+          ${cells}${uv}</tr>`;
+      }).join('')}</tbody></table>`;
     const warns = (sel.warn || []).map(w => `⏳ ${esc(w)}`).join('<br>');
-    const uvRows = vs.filter(v => v.uv_islands != null);
-    const uvBasisTag = (v) => v.uv_islands_basis === 'welded' ? '（焊后）'
-      : v.uv_islands_basis === 'raw' ? '（原始）' : '';
-    const uvBlock = uvRows.length ? `<div class="sel-metric"><div class="sel-lbl">UV 岛数（OBJ 优先焊后口径；只随读数展示，不参与排序；判别力=同源内，跨源是不同量纲）</div>${
-      uvRows.map(v => `<div class="sel-row${v.is_baseline ? ' top' : ''}${focus() && v.name === focus() ? ' cur' : ''}" data-name="${esc(v.name)}">
-        <span class="sel-name">#${v.rank} ${esc(stemOf(v.name))}${v.uv_freshness && v.uv_freshness !== 'fresh' ? ' ⏳' + (FRESH_MARK[v.uv_freshness] || v.uv_freshness) : ''}</span>
-        <span class="sel-val">${Number(v.uv_islands).toLocaleString()}${uvBasisTag(v)}${v.uv_freshness === 'unpinned' ? '（无指纹）' : ''}</span></div>`).join('')}</div>` : '';
     chart.innerHTML = `<div class="sel-baseline${(base.registered_baseline && !base.pointer_matches) || baseUntrusted ? ' warn' : ''}">
         🧭 候选基准版：<b>${esc(stemOf(base.name))}</b>${baseUntrusted ? `（⏳${FRESH_MARK[base.freshness] || base.freshness} · 名次不可信）` : ''} · ${esc(base.basis || '按落盘排序')}<br>${note}${warns ? '<br>' + warns : ''}</div>
-      ${metricRows}${uvBlock}
+      ${metricRows}
       <div class="sel-foot">${esc(sel.caveat || '')}<br>
         可复核：<code>python _rigcheck\\variant_select.py --asset "${esc(sel.asset || '')}"</code>
         · 重算逐件：<code>python _rigcheck\\variant_scan.py --asset "${esc(sel.asset || '')}" --force</code></div>`;
@@ -86,7 +93,8 @@ export function createVariantReads(ctx) {
       return { v, j };
     }));
     if (!isCurrent()) return;
-    const head = loaded.map(({ v }) => `<th title="${esc(v.name)}">${esc(stemOf(v.name))}</th>`).join('');
+    // R51-F3：列头挂 data-v，syncVariantFocus 依此标 .cur；点列头=第四切版入口。
+    const head = loaded.map(({ v }) => `<th scope="col" class="mx-vh" data-v="${esc(v.name)}" title="${esc(v.name)} · 点：切到这一版看 3D">${esc(stemOf(v.name))}</th>`).join('');
     const rows = MX_BANDS.map(([lo, hi, band]) => {
       const cells = loaded.map(({ v, j }) => {
         if (!j?.parts) return `<td class="mx-cell na" title="parts.json 不可用">—</td>`;
@@ -99,7 +107,7 @@ export function createVariantReads(ctx) {
         const tip = `${stemOf(v.name)} @${band}：可疑 ${sus.length}/${ps.length}${tags ? ' ｜ ' + tags : ''}（判据 part_peek，标签=主类别，本页只画不判）`;
         return `<td class="mx-cell ${cls}" title="${esc(tip)}"><b>${sus.length}/${ps.length}</b><small>${esc(tags || '健康')}</small></td>`;
       }).join('');
-      return `<tr><th>${band}</th>${cells}</tr>`;
+      return `<tr><th scope="row">${band}</th>${cells}</tr>`;
     }).join('');
     const diffs = await Promise.all((pm.diffs || []).slice(0, 6).map(async d => {
       const dd = await cachedJson('partjson', d.file, d.file);
@@ -112,31 +120,39 @@ export function createVariantReads(ctx) {
       return `<details><summary style="cursor:pointer;font-size:11px;color:var(--muted)">${esc(stemOf(d.a))} ↔ ${esc(stemOf(d.b))}
           ${dd.same_topology ? '<span class="bg" style="color:#7bd88f">同拓扑</span>' : ''}
           ${dd.axes_swapped ? '<span class="bg warn">⚠ 轴互换嫌疑</span>' : ''}</summary>
-        <table class="pt"><tr><th>指标</th><th>A</th><th>B</th><th>Δ(B−A)</th></tr>${trs}</table>
+        <table class="pt"><tr><th scope="col">指标</th><th scope="col">A</th><th scope="col">B</th><th scope="col">Δ(B−A)</th></tr>${trs}</table>
         <div style="color:var(--dim);font-size:10px">${dd.mode === 'variant' ? '变体对照只列差异，不判恶化。' : 'Δ 仅呈现；判优看 docs/119 §五。'}</div></details>`;
     }));
     if (!isCurrent()) return;
+    // R51-F1：信息流按「结论在前、过程在后」重排——旧结构把建议拼在矩阵之后（实测 y≈1505），
+    // 首屏 1804px 全是过程读数，行动结论要滚两屏半才见到。现在建议紧跟选版卡，矩阵/Δ 退作依据。
     const adviceHtml = await renderRedrawCandidates(pm, vs.map(v => v.name), isCurrent)
       + await renderVariantAdvice(pm, vs.map(v => v.name), null);
     if (!isCurrent()) return;
-    dbox.innerHTML = `<div style="font-size:13px;color:#fff;margin-bottom:6px">🧭 全版体检矩阵
+    dbox.innerHTML = `<div class="advice-first" style="margin-bottom:12px">${adviceHtml}</div>
+      <div style="font-size:13px;color:#fff;margin-bottom:6px">🧭 全版体检矩阵
         <span style="color:var(--dim);font-size:10px;font-weight:400">行=部位带 · 列=变体 · 格=可疑件占比（part_peek 现成读数，不新算）</span></div>
-      <div class="mx-scroll"><table class="mx"><thead><tr><th>部位</th>${head}</tr></thead><tbody>${rows}</tbody></table></div>
+      <div class="mx-scroll"><table class="mx"><thead><tr><th scope="col">部位</th>${head}</tr></thead><tbody>${rows}</tbody></table></div>
       <div class="mx-legend"><span class="mx-cell ok">✓ 0</span> 全部健康
         <span class="mx-cell warn">△ &lt;50%</span> 局部可疑
         <span class="mx-cell bad">▲ ≥50%</span> 过半可疑
         <span class="mx-cell na">—</span> 无读数/无件</div>
-      <div style="margin-top:10px">${adviceHtml}</div>
       <details style="margin-top:8px"><summary style="cursor:pointer;font-size:11px;color:var(--muted)">版间 objdiff Δ（${diffs.length} 组现成读数，折叠）</summary>
         ${diffs.join('') || '<div style="color:var(--dim);font-size:10px">无现成 Δ 读数。</div>'}</details>`;
     const toParts = $('btnAdviceToParts');
     if (toParts) toParts.onclick = () => setVariantTab('parts');
+    // R51-F3：矩阵列头点击切版，与选版表 .sel-row 同语义；当前列高亮由 syncVariantFocus 统一刷。
+    dbox.querySelectorAll('.mx-vh[data-v]').forEach(th => {
+      th.onclick = () => pickVariant?.(th.dataset.v);
+    });
   }
 
   async function renderRedrawCandidates(pm, picks, isCurrent = () => true) {
     const dir = ctx.curAsset()?.dir;
     if (!dir || !isCurrent()) return '';
-    const diag = msg => `<div data-testid="vw-redraw-diag" style="border:1px dashed #7a5a3a;background:#2a2420;color:#ffb347;border-radius:8px;padding:8px;font-size:11px;margin-bottom:8px">局部重绘候选：${esc(msg)}</div>`;
+    // R51-F4：这是数据侧格式问题不是资产判据，不该常驻橙色告警抢结论注意力——降 info 灰档，
+    // 并给修复指向（redraw_candidates.py 校验登记规范，docs/119 §五.3）。
+    const diag = msg => `<div data-testid="vw-redraw-diag" style="border:1px dashed #3a4656;background:#141b25;color:var(--muted);border-radius:8px;padding:7px 10px;font-size:11px;margin-bottom:8px">局部重绘候选：${esc(msg)}<br><span style="color:var(--dim)">属登记数据问题，不是资产判据，不影响选版读数。体检/修好后重跑 <code style="color:var(--accent)">python _rigcheck\\redraw_candidates.py --asset "${esc(ctx.curAsset()?.dir || '')}"</code></span></div>`;
     let cj = null;
     try {
       const url = '/api/auxjson?dir=' + encodeURIComponent(dir) + '&name=' + encodeURIComponent('局部重绘候选.json');
@@ -278,7 +294,7 @@ export function createVariantReads(ctx) {
         }).join('');
         const unB = pb.parts.length - usedB.size;
         items.push(`<details style="margin-top:4px"><summary style="cursor:pointer; font-size:12px">件级Δ（A→B 质心对齐，hole_ratio 增量）</summary>
-          <table class="pt" style="margin-top:4px"><tr><th>件</th><th>A顶点</th><th>B顶点</th><th>Δ碎裂</th><th>标记</th></tr>${drows}</table>
+          <table class="pt" style="margin-top:4px"><tr><th scope="col">件</th><th scope="col">A顶点</th><th scope="col">B顶点</th><th scope="col">Δ碎裂</th><th scope="col">标记</th></tr>${drows}</table>
           ${unB ? `<div style="color:#ffb347; font-size:11px">B 多出 ${unB} 件未对齐（新增件）</div>` : ''}
           <div style="color:var(--dim); font-size:10px; margin-top:2px">逐顶点位移不做：各版顶点序不对齐，比了是噪声（docs/152）。</div></details>`);
       }

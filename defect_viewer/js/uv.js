@@ -330,7 +330,7 @@ export function createUvPane(ctx) {
       <div class="uv-area-note">按占 3D 面积排序；编号对应 3D 连通块，点行可高亮。整件密度按连通块算，和判读页的岛级密度不是同一把尺。</div>
       <img class="uv-area-img" data-testid="vw-uv-area-img" src="${esc(png)}" width="520"
         alt="连通块三视图：每个 0.1mm 焊后连通块一色，蓝小黄大，上部碎块候选标红">
-      <table class="pt uv-tbl"><tr><th>连通块</th><th>占 3D 面积</th><th>占 UV</th>${hasDensity ? '<th>密度倍率</th>' : ''}<th>UV 岛</th>${hasFlags ? '<th>提示</th>' : ''}</tr>
+      <table class="pt uv-tbl"><tr><th scope="col">连通块</th><th scope="col">占 3D 面积</th><th scope="col">占 UV</th>${hasDensity ? '<th scope="col">密度倍率</th>' : ''}<th scope="col">UV 岛</th>${hasFlags ? '<th scope="col">提示</th>' : ''}</tr>
       ${top.map(row).join('')}</table>
       ${shells.length > top.length ? `<div class="uv-area-more">仅列前 ${top.length} 个，共 ${shells.length} 个连通块。</div>` : ''}
       <div class="uv-area-frag">${frags.length
@@ -376,7 +376,7 @@ export function createUvPane(ctx) {
       <div class="uv-objsrc-note">这些是生成阶段的旧读数，只用来看 UV 岛数；判断贴图糊不糊，看上方可选版本。</div>
       <details class="uv-objsrc-more"><summary>展开 ${objs.length} 份生成源读数</summary>
         <div class="uv-objsrc-groups">${gtxt}</div>
-        <table class="pt uv-tbl"><tr><th>生成源文件</th><th>UV 岛</th><th>UV 顶点</th></tr>${rows}</table>
+        <table class="pt uv-tbl"><tr><th scope="col">生成源文件</th><th scope="col">UV 岛</th><th scope="col">UV 顶点</th></tr>${rows}</table>
       </details>
     </section>`;
   }
@@ -438,8 +438,8 @@ export function createUvPane(ctx) {
       <h4>生成源先选，贴图后对照 <span class="dim">${esc(outfit || '全服装')} · ${rows.length} 版</span></h4>
       <div class="uv-objsrc-note">UV 检查默认生成源；2K/4K 是贴图后件，只用来对照密度和成本。</div>
       <table class="pt uv-tbl" data-testid="vw-uv-table"><tr>
-        <th>版本</th><th>UV 岛</th><th>岛级密度中位 (px/m)</th><th>低密度岛</th><th>大岛最糊 (px/m)</th>
-        <th>贴图</th><th>材质数</th><th>显存</th><th>结论</th><th></th></tr>
+        <th scope="col">版本</th><th scope="col">UV 岛</th><th scope="col">岛级密度中位 (px/m)</th><th scope="col">低密度岛</th><th scope="col">大岛最糊 (px/m)</th>
+        <th scope="col">贴图</th><th scope="col">材质数</th><th scope="col">显存</th><th scope="col">结论</th><th scope="col"></th></tr>
         ${bodyRows}</table>
     </section>`;
   }

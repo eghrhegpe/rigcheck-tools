@@ -342,6 +342,23 @@ def main():
                 check("锐评工作区无死 tab/孤儿面板（746 清理不回潮）",
                       dead.get("disabledTabs", 1) == 0 and dead.get("orphanPanels", 0) == 0, dead)
 
+            # 12. 表格语义：有表头的表，每个 <th> 必须带 scope（col/row），读屏器才念得出列/行含义（R50-F6）。
+            # 无头表（纯 tbody 数据行）不适用，跳过；只查当前页（台账 crit 页）已渲染的表。
+            tbl = await ev("""(function(){
+              const out=[];
+              for (const t of document.querySelectorAll('table')){
+                const ths=[...t.querySelectorAll('th')];
+                if (!ths.length) continue;               // 无头表跳过
+                const bad=ths.filter(h=>!h.hasAttribute('scope'));
+                if (bad.length) out.push({rows:ths.length, missing:bad.length,
+                  sample:(bad[0].textContent||'').trim().slice(0,20)});
+              }
+              return JSON.stringify(out);
+            })()""")
+            tbl = json.loads(tbl) if isinstance(tbl, str) else (tbl or [])
+            check("有表头的表每个 th 带 scope（R50-F6）", not tbl,
+                  f"缺 scope 的表 {tbl}" if tbl else "当前页所有有表头的表 th 均带 scope")
+
             report["url"] = url
             return True
 

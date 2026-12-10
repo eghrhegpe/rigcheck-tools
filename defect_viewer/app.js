@@ -1141,6 +1141,7 @@ function syncVariantFocus(name) {
   document.querySelectorAll('#v3dPick .chipbtn').forEach(x => x.classList.toggle('on', x.dataset.n === name));
   document.querySelectorAll('#partPick .chipbtn').forEach(x => x.classList.toggle('on', x.dataset.n === name));
   document.querySelectorAll('#variantSelectionChart .sel-row').forEach(x => x.classList.toggle('cur', x.dataset.name === name));
+  document.querySelectorAll('#variantDiff .mx-vh').forEach(x => x.classList.toggle('cur', x.dataset.v === name));   // R51-F3：矩阵列头跟当前版
 }
 /* R49-F5：数据表点行 → 切到那一版进 3D，选版线索与当前查看对象接上。 */
 function pickVariantFromData(name) {
@@ -1251,7 +1252,7 @@ async function renderVariant() {
     return `<div class="vcard ${_vFocus === v.name ? 'sel' : ''}"
       data-testid="vw-variant-card" data-name="${esc(v.name)}" data-obj="${esc(v.name)}"
       title="${esc(v.dir)}/${esc(v.name)}${v.registered && !v.broken ? ' · 点开看白模 3D' : '（未登记/损坏，不能开 3D）'}">
-      ${img}<div class="nm">${esc(stemOf(v.name))}</div>${bg}
+      ${img}<div class="vnow" aria-hidden="true">▶ 正在查看</div><div class="nm">${esc(stemOf(v.name))}</div>${bg}
     </div>`;
   }).join('') + (noBlender ? `<div class="guide" style="grid-column:1/-1">
     ⚠ <b>Blender 未找到 → 分色图渲不了</b>（数字读数不受影响）。配置三选一：

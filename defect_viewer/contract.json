@@ -249,7 +249,7 @@
     "vw-pose-hot-filter": "姿态排行筛选按钮（仅看超线 ↔ 显示全部，带 aria-pressed）",
     "vw-source-card": "数据源卡片（配 data-f）",
     "vw-variant-card": "概览页变体缩略图卡（配 data-name/data-obj，点卡进 3D tab 显示该版）",
-    "vw-variant-selection-row": "选版线索指标条行（动态，配 data-name，名次/指标值取自落盘读数）",
+    "vw-variant-selection-row": "选版线索表行（动态 tr，配 data-name；每版一行、指标为列，名次/指标值取自落盘读数，R51-F2）",
     "vw-redraw-candidate": "局部重绘候选卡（动态，红框=基准版缺、绿框=来源版可取，docs/717）",
     "vw-redraw-entry": "局部重绘候选入口条（动态，点击切到数据表 tab 看图）",
     "vw-redraw-diag": "局部重绘候选诊断条（动态，JSON 读取/结构/范围未命中时显式报错）",
