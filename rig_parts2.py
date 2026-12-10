@@ -68,6 +68,13 @@ def ramp(v, lo, hi): return max(0.0, min(1.0, (v-lo)/(hi-lo))) if hi != lo else 
 ctx = dict(co=co, n=n, cx=cx, cy=cy, H=H, isl=INFO, ramp=ramp)
 ctx["ref"] = fit(co, n)
 ctx["isl_of"] = {v: k for k, it in enumerate(INFO) for v in it["vs"]}
+ADJ = {}
+for e in me.edges:
+    a_, b_ = e.vertices
+    ADJ.setdefault(a_, []).append(b_)
+    ADJ.setdefault(b_, []).append(a_)
+ctx["adj"] = ADJ
+print("ADJ edges=%d" % len(me.edges))
 print("MESH n=%d islands=%d H=%.3f" % (n, len(isl), H))
 
 # ---- 认领 ----
@@ -133,11 +140,16 @@ print("LEAK_TOTAL", sum(leak.values()))
 for k, v in list(leak.items())[:6]: print("  LEAK", k, v)
 
 if RENDER:
-    import mathutils
+    import mathutils, os as _os
     sc = bpy.context.scene
     cd = bpy.data.cameras.new("C"); cam = bpy.data.objects.new("C", cd); sc.collection.objects.link(cam)
-    cd.type = "ORTHO"; cd.ortho_scale = 1.05; sc.camera = cam
-    cam.location = mathutils.Vector((2.4, 0, 0.52)); cam.rotation_euler = (math.radians(90), 0, math.radians(90))
+    _crop = _os.environ.get("CROP", "")
+    if _crop == "shoulder":
+        cd.type = "ORTHO"; cd.ortho_scale = 0.30; sc.camera = cam
+        cam.location = mathutils.Vector((2.4, 0.135, 0.775)); cam.rotation_euler = (math.radians(90), 0, math.radians(90))
+    else:
+        cd.type = "ORTHO"; cd.ortho_scale = 1.05; sc.camera = cam
+        cam.location = mathutils.Vector((2.4, 0, 0.52)); cam.rotation_euler = (math.radians(90), 0, math.radians(90))
     sc.render.engine = "BLENDER_WORKBENCH"
     sh = sc.display.shading; sh.light = "STUDIO"; sh.color_type = "SINGLE"
     sh.single_color = (0.72, 0.74, 0.78); sh.show_shadows = False
@@ -157,10 +169,18 @@ if RENDER:
     for pb in ao.pose.bones: pb.matrix_basis = mathutils.Matrix.Identity(4)
     bpy.context.view_layer.update(); V0 = evl()
     L0 = [(V0[i]-V0[j]).length for i, j in EDG]
-    for tag, fn in (("T", lambda: None),
-                    ("A45", lambda: (rot("DEF-upper_arm.L", -45, (1,0,0)), rot("DEF-upper_arm.R", 45, (1,0,0)))),
-                    ("ELB90", lambda: (rot("DEF-forearm.L", -90, (1,0,0)), rot("DEF-forearm.R", 90, (1,0,0))))):
+    PL = []
+    for it in _os.environ.get("POSES", "T,A45,ELB90").split(","):
+        it = it.strip()
+        if it == "T": PL.append(("T", lambda: None)); continue
+        if it == "ELB90": PL.append((it, lambda: (rot("DEF-forearm.L", -90, (1,0,0)), rot("DEF-forearm.R", 90, (1,0,0))))); continue
+        pre = "".join(c for c in it if c.isalpha()); deg = float("".join(c for c in it if c.isdigit() or c == "."))
+        ax = (0, 0, 1) if pre == "FWD" else (1, 0, 0)
+        sg = 1 if pre == "UP" else -1
+        PL.append((it, (lambda d, a, s: (lambda: (rot("DEF-upper_arm.L", s*d, a), rot("DEF-upper_arm.R", -s*d, a))))(deg, ax, sg)))
+    for tag, fn in PL:
         for pb in ao.pose.bones: pb.matrix_basis = mathutils.Matrix.Identity(4)
+        bpy.context.view_layer.update()
         fn(); bpy.context.view_layer.update()
         sc.render.filepath = "%s/%s.png" % (RENDER, tag)
         bpy.ops.render.render(write_still=True); print("R", tag)
@@ -168,8 +188,42 @@ if RENDER:
         arm = sorted(abs((V[i]-V[j]).length/L0[t]-1) for t,(i,j) in enumerate(EDG)
                      if L0[t] > 1e-6 and abs(co[i].y) > 0.18)
         rs = sorted(abs((V[i]-V[j]).length/L0[t]-1) for t,(i,j) in enumerate(EDG) if L0[t] > 1e-6)
+        band = [i for i in range(len(V0)) if 0.08 < abs(co[i].y) < 0.24 and 0.68 < co[i].z < 0.86]
+        dy = sorted(abs(V[i].y - V0[i].y) for i in band)
+        dz = sorted(abs(V[i].z - V0[i].z) for i in band)
+        tx = [abs(V[i].y) for i in range(len(V0)) if abs(co[i].y) < 0.10 and 0.70 < co[i].z < 0.84]
+        print("SHOULDER %-6s n=%d dyMax=%.0fmm dyP50=%.1fmm dzMax=%.0fmm | 躯干肩带宽 %.0fmm → %.0fmm" % (
+            tag, len(band), dy[-1]*1000, dy[len(dy)//2]*1000, dz[-1]*1000,
+            max(tx)*2*1000, max([abs(V[i].y) for i in range(len(V0)) if abs(co[i].y) < 0.10 and 0.70 < co[i].z < 0.84])*2*1000))
+        TOR = {"DEF-chest", "DEF-spine", "DEF-neck", "DEF-pelvis"}
+        ARM = {"DEF-shoulder.L", "DEF-shoulder.R", "DEF-upper_arm.L", "DEF-upper_arm.R"}
+        gi = {g.index: g.name for g in o.vertex_groups}
+        dom = []
+        for v in me.vertices:
+            best, bw = None, -1
+            for g in v.groups:
+                if g.weight > bw: bw, best = g.weight, gi.get(g.group)
+            dom.append(best)
+        gtxt = []
+        for sgn in (1, -1):
+            tor = [abs(V[i].y) for i in range(len(V)) if dom[i] in TOR and sgn*V0[i].y > 0.04 and 0.72 < V0[i].z < 0.86]
+            arm_s = [abs(V[i].y) for i in range(len(V)) if dom[i] in ARM and sgn*V0[i].y > 0.04 and 0.72 < V0[i].z < 0.86]
+            if tor and arm_s:
+                gtxt.append("%s 躯干外缘%.0f/袖内缘%.0f/躯干上沿z%.0f" % ("L" if sgn>0 else "R", max(tor)*1000, min(arm_s)*1000,
+                max([V[i].z for i in range(len(V)) if dom[i] in TOR and sgn*V[i].y > 0.04 and 0.72 < V0[i].z < 0.86])*1000))
+        th = []
+        for sgn in (1, -1):
+            sl = [V[i] for i in range(len(V)) if 0.10 < sgn*V0[i].y < 0.155 and abs(V0[i].y) > 0.10]
+            if sl:
+                th.append("z%.0f x%.0f" % ((max(p.z for p in sl)-min(p.z for p in sl))*1000,
+                                           (max(p.x for p in sl)-min(p.x for p in sl))*1000))
+        print("THICK %-6s 臂根截面(高/厚) %s" % (tag, " | ".join(th)))
+        print("SEAM %-6s %s" % (tag, " | ".join(gtxt)))
         print("STRETCH %-6s max=%.2f p99=%.3f | arm n=%d max=%.2f p99=%.3f" % (
             tag, rs[-1], rs[int(len(rs)*0.99)], len(arm), arm[-1], arm[int(len(arm)*0.99)]))
 
-bpy.ops.export_scene.gltf(filepath=outg, export_format="GLB", use_selection=False, export_animations=False)
+if outg.endswith(".blend"):
+    bpy.ops.wm.save_as_mainfile(filepath=outg)
+else:
+    bpy.ops.export_scene.gltf(filepath=outg, export_format="GLB", use_selection=False, export_animations=False)
 print("OUT", outg)

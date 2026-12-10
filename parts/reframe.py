@@ -90,12 +90,13 @@ def fit(co, n, hip_prior=0.47):
     z_hip = z0 + hip_prior * H
     z_hem = z_hip
     thr = 2.2 * r_shin
-    for k in range(2, len(prof) - 9):
+    for k in range(11, len(prof) - 9):
         z, rmax = prof[k]
-        if z < z0 + 0.25 * H or z > z_hip:
+        if z < z0 + 0.20 * H or z > z_hip:
             continue
-        win = prof[k:k + 9]
-        if rmax > thr and sum(1 for _, rv in win if rv > thr) >= 6:
+        base = sorted(rv for _, rv in prof[k - 10:k])
+        med = base[len(base) // 2]
+        if rmax > thr and med > 1e-6 and rmax > 1.30 * med:
             z_hem = z
             break
 

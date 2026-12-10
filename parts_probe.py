@@ -52,6 +52,14 @@ ramp = lambda v, lo, hi: max(0.0, min(1.0, (v-lo)/(hi-lo))) if hi != lo else 1.0
 ctx = dict(co=co, n=n, cx=cx, cy=cy, H=H, isl=INFO, ramp=ramp)
 REF = fit(co, n)
 ctx["ref"] = REF
+ctx["isl_of"] = {v: k for k, it in enumerate(INFO) for v in it["vs"]}
+ADJ = {}
+for e in me.edges:
+    a_, b_ = e.vertices
+    ADJ.setdefault(a_, []).append(b_)
+    ADJ.setdefault(b_, []).append(a_)
+ctx["adj"] = ADJ
+print("ADJ edges=%d avgdeg=%.2f" % (len(me.edges), 2.0 * len(me.edges) / max(1, n)))
 print("REF hip=%.3f hem=%.3f rshin=%.4f yL=%.3f yR=%.3f arm=%.3f" % (REF.z_hip, REF.z_hem, REF.r_shin, REF.yL, REF.yR, REF.y_arm_max))
 
 taken=set(); part={}; owner={}
