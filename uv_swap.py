@@ -30,7 +30,7 @@ BLENDER_SCRIPT = os.path.join(HERE, "uv_swap_blend.py")
 
 
 def run_swap(blend, obj, old, new, out_blend="", checker="", baked="", res=2048,
-             q=1e-4, blender=DEFAULT_BLENDER, timeout=1800):
+             q=1e-4, blender=DEFAULT_BLENDER, timeout=1800, tex=None):
     cmd = [blender, "-b", blend, "--python", BLENDER_SCRIPT, "--",
            "--object", obj, "--old", old, "--new", new, "--q", str(q), "--res", str(res)]
     if out_blend:
@@ -39,6 +39,8 @@ def run_swap(blend, obj, old, new, out_blend="", checker="", baked="", res=2048,
         cmd += ["--checker", checker]
     if baked:
         cmd += ["--baked", baked]
+    for t in (tex or []):
+        cmd += ["--tex", t]
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     out = proc.stdout + proc.stderr
     if proc.returncode != 0:
@@ -86,6 +88,8 @@ def main(argv=None):
     ap.add_argument("--new", required=True, help="重出 UV 的 obj")
     ap.add_argument("--out-blend", default="")
     ap.add_argument("--baked", default="", help="把旧 UV 贴图重采样到新 UV 并保存到该 png")
+    ap.add_argument("--tex", action="append", default=None,
+                    help="真实 PBR 贴图（可重复）：与 --baked 同用，按同一套面映射逐张搬过去")
     ap.add_argument("--checker", default="", help="顺带写一张 UV 棋盘（自测用）")
     ap.add_argument("--res", type=int, default=2048)
     ap.add_argument("--q", type=float, default=1e-4, help="面键坐标量化（米），默认 0.1mm")
@@ -97,7 +101,8 @@ def main(argv=None):
     rep = {"blend": args.blend, "object": args.object, "res": args.res}
     rep["swap"] = run_swap(args.blend, args.object, args.old, args.new,
                            out_blend=args.out_blend, checker=args.checker,
-                           baked=args.baked, res=args.res, q=args.q, blender=args.blender)
+                           baked=args.baked, res=args.res, q=args.q, blender=args.blender,
+                           tex=args.tex)
     if args.verify and args.out_blend:
         tmp = tempfile.mkdtemp(prefix="uvswap_")
         after = export_object(args.out_blend, args.object, os.path.join(tmp, "after.obj"), args.blender)

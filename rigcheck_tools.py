@@ -421,6 +421,10 @@ TOOLS = {
         "file": "uv_shot.py", "runner": "python", "digest": ("UV", "出图", "UVSHOT"),
         "purpose": "UV 变体出图（可复现）：checker = 把 UV 当棋盘渲染读「有没有切缝线/方格被拉歪」（Blender 正交，--view front|side|back），heat = 逐面面积畸变热图（口径直接调 uv_seam_metrics.measure，--json 存分位）；多 --obj 自动并排成一张对照图（ADR 二十.118）",
     },
+    "uv_tex_check": {
+        "file": "uv_tex_check.py", "runner": "python", "digest": ("UV", "保真", "UVTEX"),
+        "purpose": "真实贴图搬迁的逐面保真度：同三角在旧 UV 从源图取色、新 UV 从烘后图取色，报 Δ 分位与超阈面占比；恒等对照钉下限（p50≈0.001）。棋盘替身验不出角错配，搬迁一律用它复算（ADR 二十.118 十四）",
+    },
     "uv_area_budget": {        "file": "uv_area_budget.py", "runner": "python", "digest": ("UV", "预算"),
         "doc": "docs/727", "what": "UV 面积预算：部件面积占比 vs 配额（技能包 s4a 在直调）",
     },

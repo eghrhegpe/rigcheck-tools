@@ -40,6 +40,9 @@ def parse_args():
     ap.add_argument("--out-blend", default="")
     ap.add_argument("--checker", default="", help="生成一张 UV 空间棋盘图到该路径")
     ap.add_argument("--baked", default="", help="把旧 UV 贴图（棋盘）重采样到新 UV 并保存")
+    ap.add_argument("--tex", action="append", default=None,
+                    help="真实贴图（可重复，最多 4 张 PBR）：按同一套面映射搬到新 UV；"
+                         "输出 <baked stem>_<tag>.png，tag 取文件名里的 basecolor/metallic/normal/roughness")
     ap.add_argument("--res", type=int, default=2048)
     ap.add_argument("--q", type=float, default=1e-5, help="坐标量化步长（米）")
     return ap.parse_args(argv)
@@ -156,34 +159,67 @@ def main():
             fn = cand_n[0][0]
             vs_o, ts_o = Fo[fo]
             vs_n, ts_n = F[fn]
-            # 用「新面」的角序去取旧面的 UV（同坐标对齐）
+            # 角配对：**先按顶点索引**（同一网格重出 UV，顶点号不变；实测 8505/8508 逐角一致），
+            # 只有 bowtie 拆点的那几个面才退回按 3D 坐标最近。
+            # 早先只按坐标最近配对：岛被搬动/旋转后同面三角的角会错配，
+            # 真贴图上坏 7.6% 的面（棋盘替身看不出来，见 uv_tex_check）。
             fcoords = cand_n[0][1]
+            sost = cand_o[0][1]
             src_tri, dst_tri = [], []
-            for k, c in enumerate(fcoords):
-                # 新 UV
-                t = ts_n[k]
-                dst_tri.append(VT[t - 1])
-                # 旧 UV：在旧面里找同坐标的角
-                bo, bd = None, 1e9
-                for kk, cc in enumerate(cand_o[0][1]):
-                    d = sum(abs(c[j] - cc[j]) for j in range(3))
-                    if d < bd:
-                        bo, bd = kk, d
-                t_o = ts_o[bo]
-                src_tri.append(VTo[t_o - 1])
+            for k in range(3):
+                dst_tri.append(VT[ts_n[k] - 1])
+                bo = next((j for j in range(3) if vs_o[j] == vs_n[k]), None)
+                if bo is None:
+                    c = fcoords[k]
+                    bo, bd = 0, 1e9
+                    for j, cc in enumerate(sost):
+                        d = abs(c[0] - cc[0]) + abs(c[1] - cc[1]) + abs(c[2] - cc[2])
+                        if d < bd:
+                            bo, bd = j, d
+                src_tri.append(VTo[ts_o[bo] - 1])
             src_uv.append(src_tri)
             dst_uv.append(dst_tri)
         src_uv = np.array(src_uv, np.float32)
         dst_uv = np.array(dst_uv, np.float32)
-        checker = checker_image(a.res)
-        baked, mask = bake_by_faces(src_uv, dst_uv, checker, a.res)
-        bi = bpy.data.images.new("baked", a.res, a.res, alpha=False)
-        bi.pixels.foreach_set(to_bpy_pixels(baked))
-        bi.filepath_raw = a.baked
-        bi.file_format = "PNG"
-        bi.save()
-        stats["baked"] = a.baked
-        stats["bake_coverage"] = float(mask.mean())
+        if a.tex:
+            # 真实贴图：bpy 像素缓冲第 0 行 = 图的下边 = v0，与内部数组同向，不翻转
+            outs = []
+            for tp in a.tex:
+                im = bpy.data.images.load(tp)
+                w, h = im.size
+                px = np.empty(w * h * 4, np.float32)
+                im.pixels.foreach_get(px)
+                src = px.reshape(h, w, 4)[..., :3]
+                baked, mask = bake_by_faces(src_uv, dst_uv, src, a.res)
+                bi = bpy.data.images.new("baked", a.res, a.res, alpha=False)
+                bi.pixels.foreach_set(to_bpy_pixels(baked))
+                tag = os.path.splitext(os.path.basename(tp))[0]
+                for k in ("basecolor", "metallic", "normal", "roughness"):
+                    if k in tag.lower():
+                        tag = k
+                        break
+                else:
+                    tag = "basecolor" if not outs else tag      # 无关键字的通常是底色图
+                out = a.baked if len(a.tex) == 1 else \
+                    "%s_%s%s" % (os.path.splitext(a.baked)[0], tag, os.path.splitext(a.baked)[1])
+                bi.filepath_raw = out
+                bi.file_format = "PNG"
+                bi.save()
+                outs.append(out)
+                stats.setdefault("bake_coverage", float(mask.mean()))
+                print("SWAPBAKE %s src=%dx%d cov=%.3f" % (out, w, h, float(mask.mean())))
+            stats["baked"] = outs if len(outs) > 1 else outs[0]
+            stats["tex"] = list(a.tex)
+        else:
+            checker = checker_image(a.res)
+            baked, mask = bake_by_faces(src_uv, dst_uv, checker, a.res)
+            bi = bpy.data.images.new("baked", a.res, a.res, alpha=False)
+            bi.pixels.foreach_set(to_bpy_pixels(baked))
+            bi.filepath_raw = a.baked
+            bi.file_format = "PNG"
+            bi.save()
+            stats["baked"] = a.baked
+            stats["bake_coverage"] = float(mask.mean())
 
     if a.out_blend:
         bpy.ops.wm.save_as_mainfile(filepath=a.out_blend)

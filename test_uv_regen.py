@@ -95,4 +95,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except AssertionError as exc:          # toollint/test-exit：失败必须退非 0，否则 selftest 零判别力
+        print("FAIL %s" % exc)
+        raise SystemExit(1)
+    raise SystemExit(0)
