@@ -133,7 +133,7 @@ def main(argv=None):
     res.update(out)
     print("WEB_CUT 切面 %d（%d→%d）｜curl %s｜同指 p95 %s｜全 p95 %s｜自交 %d｜%s" % (
         n_kill, faces_before, len(m.data.polygons), ",".join(str(x) for x in segs),
-        out.get("same", {}).get("p95", "-"), out["all_p95"], out["self_int"], out["verdict"]))
+        (out.get("same") or {}).get("p95", "-"), out["all_p95"], out["self_int"], out["verdict"]))
     sp = str(o.get("save", ""))
     if sp:
         bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(sp))
