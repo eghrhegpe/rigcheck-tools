@@ -689,8 +689,9 @@ def main():
         t_ang = arm_axis(tverts, st["z"][0], st["z"][1])
         lat_ax = "y" if 45.0 < t_ang < 135.0 else "x"
         dep_ax = "x" if lat_ax == "y" else "y"
-        hL = out["joints"].get("shoulder.L", {}).get("head_mm")
-        hR = out["joints"].get("shoulder.R", {}).get("head_mm")
+        jl, jr = out["joints"].get("shoulder.L"), out["joints"].get("shoulder.R")
+        hL = jl["head_mm"] if jl else None
+        hR = jr["head_mm"] if jr else None
         li = 1 if lat_ax == "y" else 0
         lsign = "+" if (hL and hR and hL[li] >= hR[li]) else "-"
         out["axes"] = {"up": "z", "lat": lat_ax, "dep": dep_ax,
