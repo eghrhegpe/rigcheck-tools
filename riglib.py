@@ -307,7 +307,7 @@ def solo_action(arm, act, nla_map):
     return False, slot
 
 
-def export_glb(out_path, *, animation_mode=None):
+def export_glb(out_path, *, animation_mode=None, def_bones=True):
     """交付 GLB 导出（deform-only 骨、≤4 影响、Y-up、不应用修改器）。
 
     收敛 Tripo 线 5 处逐字重复的导出参数（tripo_anim_apply / tripo_finale /
@@ -315,12 +315,14 @@ def export_glb(out_path, *, animation_mode=None):
     export_def_bones 只出形变骨；export_influence_nb=4 与打键侧
     vertex_group_limit_total(4) 配套；export_apply=False 修改器栈不烘（引擎不导出，
     AGENTS「.blend 视口 ≠ GLB」）；animation_mode="ACTIONS" 仅 tripo_finale
-    （多动作分轨导出）需要，单 NLA 轨交付传默认。
+    （多动作分轨导出）需要，单 NLA 轨交付传默认。`def_bones=False` 保留全骨不剪树
+    ——deform-only 会把经 MCH/ORG 过桥的 DEF 骨变成新根（Koharu 11 根、芭芭拉多根），
+    `vrm_inject` 要单根，故 VRM 线必须走这条（五十轮）。
     """
     import bpy
 
     kw = dict(filepath=out_path, export_format="GLB", use_selection=True,
-              export_def_bones=True, export_apply=False,
+              export_def_bones=bool(def_bones), export_apply=False,
               export_animations=True, export_skins=True, export_yup=True)
     if animation_mode is not None:
         kw["export_animation_mode"] = animation_mode

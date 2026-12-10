@@ -34,6 +34,9 @@ def parse_argv():
     ap.add_argument("--all", action="store_true",
                     help="导出全部蒙皮网格（拆件件多对象交付用；默认只导顶点最多的那件）")
     ap.add_argument("--arm", default=None, help="指定骨架名（默认 DEF- 骨最多）")
+    ap.add_argument("--keep-all-bones", action="store_true",
+                    help="导出全部骨（def-form-only 会把经 MCH/ORG 过桥的 DEF 骨变成新的根："
+                         "Koharu 10 根、芭芭拉 2 根，vrm_inject 因而拒绝写文件）")
     ap.add_argument("--allow-no-tex", action="store_true",
                     help="允许「源材质有贴图、导出 glb 里 0 张」——只在确认交付件另有贴图来源时用")
     return ap.parse_args(rest)
@@ -119,7 +122,8 @@ def main():
 
     out = Path(a.out).resolve()
     out.parent.mkdir(parents=True, exist_ok=True)
-    export_glb(str(out))                    # 不在这里另写 bpy.ops.export_scene.gltf
+    # 导出参数只有 riglib 一份实现；`--keep-all-bones` 只是把 def_bones 翻掉
+    export_glb(str(out), def_bones=not a.keep_all_bones)
     print(f"EXPORT|{out.name}|{out.stat().st_size if out.exists() else 0} bytes")
 
     # 导出后对账（2026-12-07 芦花实测）：blend 材质有图、glb 里 images=0 —— glTF 把

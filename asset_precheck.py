@@ -30,7 +30,12 @@ def main(argv):
             "roots": [b.name for b in a.data.bones if b.parent is None],
         })
     chosen = max(arms, key=lambda a: sum(1 for b in a.data.bones if b.use_deform and b.name.startswith("DEF-"))) if arms else None
-    meshes = [o for o in bpy.data.objects if o.type == 'MESH']
+    all_meshes = [o for o in bpy.data.objects if o.type == 'MESH']
+    # 件数口径（五十轮 Koharu 实测）：场景里的 MESH 含**骨形控件**（`WGT-*`，0 顶点组、
+    # 无 armature 修改器），它们不进 glb、也不是件的分母。混在一列里会让"142 件"读成"导出 142 件"，
+    # 而实际是 62 蒙皮件 + 80 控件。这里拆开报，并给"会进 glb 的件数"这一列。
+    meshes = [o for o in all_meshes if any(m.type == 'ARMATURE' for m in o.modifiers)]
+    widgets = [o for o in all_meshes if o not in meshes]
     over4, mx, tot = 0, 0, 0
     for m in meshes:
         for v in m.data.vertices:
@@ -44,7 +49,11 @@ def main(argv):
         "chosen": chosen.name if chosen else "",
         "roots": len([b for b in chosen.data.bones if b.parent is None]) if chosen else 0,
         "meshes": len(meshes), "verts": tot, "over4": over4, "max_infl": mx,
+        "meshes_all": len(all_meshes), "widgets": len(widgets),
+        "widget_verts": sum(len(o.data.vertices) for o in widgets),
     }
+    print("PRE meshes=%d widgets=%d (scene_total=%d, widget_verts=%d)"
+          % (rep["meshes"], rep["widgets"], rep["meshes_all"], rep["widget_verts"]))
     print("PRE rigs=%d chosen=%s bones=%d roots=%d meshes=%d verts=%d over4=%d max_infl=%d"
           % (len(rows), rep["chosen"], next((r["bones"] for r in rows if r["name"] == rep["chosen"]), 0),
              rep["roots"], rep["meshes"], rep["verts"], rep["over4"], rep["max_infl"]))

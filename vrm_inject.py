@@ -172,6 +172,100 @@ def _bone_roots(gltf: dict):
     return [j for j in joints if parent.get(j) not in joints]
 
 
+_CT = {5120: ("b", 1), 5121: ("B", 1), 5122: ("h", 2), 5123: ("H", 2), 5125: ("I", 4), 5126: ("f", 4)}
+_NCOMP = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
+
+
+def _acc_rows(gltf, bin_chunk, idx):
+    """把 accessor 读成行列表（只支持本项目会遇到的紧凑布局）。"""
+    a = gltf["accessors"][idx]
+    n = a["count"]
+    comp = _NCOMP[a["type"]]
+    fmt, size = _CT[a["componentType"]]
+    bv = gltf["bufferViews"][a["bufferView"]]
+    base = bv.get("byteOffset", 0) + a.get("byteOffset", 0)
+    stride = bv.get("byteStride") or comp * size
+    out = []
+    for i in range(n):
+        off = base + i * stride
+        out.append(struct.unpack_from("<" + fmt * comp, bin_chunk, off))
+    return out, a.get("normalized", False), a["componentType"]
+
+
+def _dominant_counts(gltf, bin_chunk):
+    """每个 joint 节点「支配」多少顶点（最大权重落点）。
+
+    为什么要有这一列（2026-12-10 Koharu 实测）：refit 骨架里有 `DEF-forearm.L` 与
+    `DEF-forearm.L.001` 这种**重名孪生骨**，权重全在 `.001` 上；`humanoid` 按名字映射
+    会落到空的那根——15/15 必需骨命中、VRM 结构完全合法，可动画一转手臂网格不动。
+    名字命中≠承重命中，故在写文件前按权重反查一次。
+    """
+    counts = {}
+    if not bin_chunk:
+        return counts
+    skins = gltf.get("skins") or []
+    skin_joints = skins[0].get("joints", []) if skins else []   # JOINTS_0 是 joints 下标，不是节点号
+    for mesh in gltf.get("meshes", []):
+        for prim in mesh.get("primitives", []):
+            at = prim.get("attributes") or {}
+            if "JOINTS_0" not in at or "WEIGHTS_0" not in at:
+                continue
+            jrows, _, _ = _acc_rows(gltf, bin_chunk, at["JOINTS_0"])
+            weights, norm, ct = _acc_rows(gltf, bin_chunk, at["WEIGHTS_0"])
+            scale = 1.0
+            if norm:
+                scale = 1.0 / (255.0 if ct == 5121 else 65535.0)
+            for js, ws in zip(jrows, weights):
+                best, bw = -1, 0.0
+                for j, w in zip(js, ws):
+                    w = w * scale
+                    if w > bw:
+                        bw, best = w, j
+                if best >= 0 and bw > 0:
+                    node = skin_joints[best] if best < len(skin_joints) else best
+                    counts[node] = counts.get(node, 0) + 1
+    return counts
+
+
+def _base_name(nm):
+    """去掉 `.001` / `.002`（glb 里常被写成 `001`）这类 Blender 重名后缀，用于找孪生骨。"""
+    import re as _re
+    return _re.sub(r"\.?\d{3}$", "", nm or "")
+
+
+def _twin(gltf, idx, counts):
+    """同名孪生骨里挑承重最多的那根节点号（没有则 None）。"""
+    import re as _re
+    nodes = gltf.get("nodes", [])
+    base = _base_name(nodes[idx].get("name", ""))
+    cand = [i for i, n in enumerate(nodes)
+            if i != idx and counts.get(i, 0) > 0
+            and _re.fullmatch(_re.escape(base) + r"\.?\d{3}", n.get("name", ""))]
+    return max(cand, key=lambda i: counts[i]) if cand else None
+
+
+def _remap_to_weighted(gltf, human, counts, verbose=True):
+    """humanoid 映射落到空骨时，改挂到同名的承重孪生骨上。返回 (remapped, empty)。"""
+    nodes = gltf.get("nodes", [])
+    remapped, empty = [], []
+    for sem, slot in human.items():
+        idx = slot["node"]
+        if counts.get(idx, 0) > 0:
+            continue
+        best = _twin(gltf, idx, counts)
+        if best is not None:
+            remapped.append((sem, nodes[idx].get("name"), nodes[best].get("name"), counts[best]))
+            slot["node"] = best
+        else:
+            empty.append((sem, nodes[idx].get("name", "")))
+    if verbose:
+        for sem, old, new, c in remapped:
+            print(f"VRM HUMANOID-REMAP {sem}: {old}(0 支配顶点) -> {new}({c})")
+        for sem, nm in empty:
+            print(f"VRM HUMANOID-EMPTY {sem}: {nm} 0 支配顶点（转这根骨，网格不动）")
+    return remapped, empty
+
+
 def build_human_bones(gltf: dict, verbose=False):
     """返回 (humanBones dict, 已映射语义名集合, 缺失必需骨列表)。"""
     nodes = gltf.get("nodes", [])
@@ -311,10 +405,29 @@ def build_spring_bone_from_tags(gltf, tags_path):
              "colliderGroups": list(groups.values()), "springs": springs}, names)
 
 
+_LIMB_SEM = ("leftLowerArm", "rightLowerArm", "leftHand", "rightHand",
+             "leftUpperArm", "rightUpperArm", "leftLowerLeg", "rightLowerLeg",
+             "leftFoot", "rightFoot", "leftUpperLeg", "rightUpperLeg")
+
+
 def inject(glb_in: Path, glb_out: Path, name: str, author: str, verbose=False,
-           no_face_z=False, spring=False, spring_tags=None):
+           no_face_z=False, spring=False, spring_tags=None, allow_empty_humanoid=False):
     gltf, bin_chunk, ver = _read_glb(glb_in)
     human, mapped, missing = build_human_bones(gltf, verbose=verbose)
+    # 名字命中≠承重命中：先按权重把 humanoid 拉到真正带权重的孪生骨上，再判空骨
+    counts = _dominant_counts(gltf, bin_chunk)
+    _remap_to_weighted(gltf, human, counts, verbose=True)
+    empty_limb = [(sem, gltf["nodes"][h["node"]].get("name", ""))
+                  for sem, h in human.items()
+                  if sem in _LIMB_SEM and counts.get(h["node"], 0) == 0]
+    if empty_limb and not allow_empty_humanoid:
+        print("VRM HUMANOID-EMPTY %d 根肢体骨 0 支配顶点（%s）——拒写；确属资产限制请加 "
+              "--allow-empty-humanoid 并把它写进判词" % (len(empty_limb),
+                                                         ", ".join("%s=%s" % x for x in empty_limb)),
+              file=sys.stderr)
+        raise SystemExit(4)
+    if empty_limb:
+        print("VRM HUMANOID-EMPTY-ALLOWED %s" % ", ".join("%s=%s" % x for x in empty_limb))
     if missing:
         print(f"必需骨缺失 {len(missing)}/15：{', '.join(missing)} —— 拒绝写文件", file=sys.stderr)
         return 1
@@ -406,6 +519,9 @@ def main():
     ap.add_argument("--author", default="assets-3d-model", help="VRM meta.author")
     ap.add_argument("--spring-tags", default=None,
                     help="按标签表建 spring（四十五轮）：只生成 status=built 的链，缺节点/段长即 SystemExit")
+    ap.add_argument("--allow-empty-humanoid", action="store_true",
+                    help="允许肢体 humanoid 骨 0 支配顶点（资产本身缺指骨/权重时），"
+                         "放过也要留 HUMANOID-EMPTY-ALLOWED 判词")
     ap.add_argument("--spring", action="store_true",
                     help="额外注入 VRMC_springBone（DEF-skirt.* 骨链 + 双腿 capsule collider）")
     ap.add_argument("--no-face-z", action="store_true",
@@ -419,7 +535,8 @@ def main():
     try:
         return inject(src, Path(a.out), a.name or src.stem, a.author,
                       verbose=a.verbose, no_face_z=a.no_face_z, spring=a.spring,
-                      spring_tags=a.spring_tags)
+                      spring_tags=a.spring_tags,
+                      allow_empty_humanoid=a.allow_empty_humanoid)
     except Exception as e:
         print(f"错误：{e}", file=sys.stderr)
         return 2

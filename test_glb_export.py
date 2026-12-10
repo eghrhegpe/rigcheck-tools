@@ -69,8 +69,8 @@ class RiglibStub:
     payload = b"glTF-fake"
     def __init__(self, tmp):
         self.tmp = tmp; self.calls = []
-    def export_glb(self, out):
-        self.calls.append(out)
+    def export_glb(self, out, **kw):
+        self.calls.append((out, dict(kw)))     # 记 kw：`--keep-all-bones` 必须翻掉 def_bones
         Path(out).write_bytes(self.payload)
     def pick_biggest_mesh(self, meshes):
         return max(meshes, key=lambda o: len(o.data.vertices))
@@ -164,12 +164,24 @@ class GlbExport(unittest.TestCase):
 
     def test_export_uses_riglib_not_own_gltf(self):
         src = (HERE / "glb_export.py").read_text(encoding="utf-8")
-        self.assertIn("export_glb(str(out))", src)
+        self.assertIn("export_glb(str(out), def_bones=not a.keep_all_bones)", src)
         bad = [n for n in ast.walk(ast.parse(src))
                if isinstance(n, ast.Attribute) and n.attr == "export_scene"]
         self.assertFalse(bad, "导出参数必须只有 riglib 一份实现（AST 判，注释不算）")
 
     # ── --all：拆件件多对象交付（2026-12-07 芦花实测：72 件导出，单件导出会坍缩判词）──
+    def test_keep_all_bones_flips_def_bones(self):
+        """`--keep-all-bones` 的语义必须落在 riglib 参数上：def_bones=False。
+
+        五十轮 Koharu：deform-only 会把经 MCH/ORG 过桥的 DEF 骨剪成新根（10 根），
+        `vrm_inject` 要单根，于是整类资产出不了 `.vrm`。这里钉住"翻的是同一个参数"，
+        而不是在脚本里另写一份 bpy.ops 导出参数。
+        """
+        for argv, want in (([], True), (["--keep-all-bones"], False)):
+            out, riglib, _ = self._run([_arm("Rig"), _mesh("Body", verts=50)], argv)
+            kw = riglib.calls[-1][1]
+            self.assertEqual(kw.get("def_bones", True), want, "argv=%s" % argv)
+
     def test_all_exports_every_skinned_mesh(self):
         objs = [_arm("Rig"), _mesh("head_01", verts=90), _mesh("hair_long_L_01", verts=80),
                 _mesh("cloth_long_R_01", verts=70), _mesh("unskinned", skinned=False)]

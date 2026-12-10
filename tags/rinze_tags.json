@@ -189,5 +189,42 @@
       "conclusion": "stiffness÷2（用户假设）方向相反且更差（16.74°）；×2 过冲（3.97°）；9/10 又非单调。没有任何换算规则能把 120fps 拉回 60fps 的 7.80°，故参数是 **fps-locked**：换帧率必须重跑整张表，而不是套公式。"
     },
     "drag_note": "本实现里 dragForce 越大摆角越大（0.5→0.9：12.85°→19.96° @stiff3），与 three-vrm 类型注释「越大振荡越少」相反；方向解释只在当前实现成立，**不能当通则**——它恰好证明惯例值不可迁移。"
-  }
+  },
+  "root_parent_map": {
+    "上半身": "DEF-spine.001",
+    "上半身2": "DEF-spine.002"
+  },
+  "chain_parent_audit": {
+    "impulse_bone": "G03_L",
+    "fork": [
+      "G04_L",
+      "G05_L"
+    ]
+  },
+  "legacy_bone_baseline": [
+    "G01",
+    "G02",
+    "G03_L",
+    "G04_L",
+    "G05_L",
+    "G03_R",
+    "G04_R",
+    "G05_R",
+    "G06_L",
+    "G07_L",
+    "G08_L",
+    "G09_L",
+    "G10_L",
+    "Torpedo_L_04",
+    "Torpedo_L_05",
+    "Torpedo_L_06",
+    "G06_R",
+    "G07_R",
+    "G08_R",
+    "G09_R",
+    "G10_R",
+    "Torpedo_R_01",
+    "Torpedo_R_02",
+    "Torpedo_R_03"
+  ]
 }
