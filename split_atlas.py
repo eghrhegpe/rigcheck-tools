@@ -31,8 +31,18 @@ from core.topo import components  # noqa
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=src)
-o = [x for x in bpy.data.objects if x.type == "MESH"][0]
+_ms = [x for x in bpy.data.objects if x.type == "MESH" and len(x.data.vertices)]
+n_obj = len(_ms)
+if n_obj > 1:
+    # glb 常被拆成多个 mesh node；只取 [0] 会静默丢掉其余，必须合并后再量
+    bpy.ops.object.select_all(action="DESELECT")
+    for _x in _ms:
+        _x.select_set(True)
+    bpy.context.view_layer.objects.active = _ms[0]
+    bpy.ops.object.join()
+o = _ms[0]
 me = o.data
+print("ATLAS objs=%d  (joined)" % n_obj)
 M = o.matrix_world
 pts = [M @ v.co for v in me.vertices]
 n = len(pts)
@@ -87,7 +97,7 @@ pos = np.array([[p.x, p.y, p.z] for p in pts], dtype="f4")
 _valid = sum(1 for x in sizes_cc if x >= 10)
 _maxshare = round(max(sizes_cc) / n_u, 4) if len(sizes_cc) else 0.0
 _debris = len(sizes_cc) - _valid
-cnt = dict(weld_shell=int(len(sizes_cc)), weld_shell_valid=int(_valid), debris=_debris,
+cnt = dict(objs=n_obj, weld_shell=int(len(sizes_cc)), weld_shell_valid=int(_valid), debris=_debris,
            uniq_pos=n_u, max_shell_share=_maxshare, raw_shell=int(len(sizes_raw)), uv=len(order_uv),
            mat=int(len(set(lab_mat.tolist()))), band=int(NB), seam_dup=int(n - len(set(weld.tolist()))))
 
