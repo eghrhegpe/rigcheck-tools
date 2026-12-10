@@ -53,8 +53,10 @@ def main(argv):
         want = [j for j in joints.split(",") if j]
         hit = None
         for sp in springs:
-            jn = [names[i] if isinstance(i, int) and i < len(names) else str(i)
-                  for i in sp.get("joints", [])]
+            jn = []
+            for j in sp.get("joints", []):
+                nid = j.get("node") if isinstance(j, dict) else j
+                jn.append(names[nid] if isinstance(nid, int) and nid < len(names) else str(nid))
             if jn[:len(want)] == want:
                 hit = sp
                 break

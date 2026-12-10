@@ -251,8 +251,68 @@ def build_spring_bone(gltf, skirt_prefix="DEF-skirt.", stiffness=0.5, drag=0.6,
             "colliderGroups": groups, "springs": springs}, chains
 
 
+def build_spring_bone_from_tags(gltf, tags_path):
+    """按标签表建 spring（四十五轮）。标签命中 0 根或段长取不到 → 直接 SystemExit，不静默跳过。
+
+    参数来源全部是结构量或登记值：
+      hitRadius  = 0.45 × min(相邻段长)   （由节点 translation 算，不给经验常数）
+      stiffness  / dragForce / gravityPower 取标签表；target_fps 必须一起登记（Verlet 依赖 delta）。
+      colliderGroups 先建双腿 capsule（与旧实现同参），标签按名字引用。
+    """
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import bone_tags
+
+    data = bone_tags.load(tags_path)
+    built = bone_tags.built_tags(data)
+    if not built:
+        raise SystemExit("EMPTY-MATCH 标签表里没有 status=built 的链")
+    nodes = gltf.get("nodes", [])
+    idx = {n.get("name"): i for i, n in enumerate(nodes) if n.get("name")}
+    colliders, groups = [], {}
+    for side in ("L", "R"):
+        t, sh = f"DEF-thigh.{side}", f"DEF-shin.{side}"
+        if t not in idx or sh not in idx:
+            continue
+        trans = [0, 0, 0]
+        for c in nodes[idx[t]].get("children", []):
+            if c == idx[sh]:
+                trans = nodes[idx[sh]].get("translation", [0, 0, 0])
+                break
+        colliders.append({"node": idx[t],
+                          "shape": {"capsule": {"offset": [0, 0, 0], "radius": 0.085,
+                                                "tail": list(trans)}}})
+        groups["leg" + side] = {"name": "leg" + side, "colliders": [len(colliders) - 1]}
+    springs, names = [], []
+    for t in built:
+        joints = t.get("joints") or []
+        miss = [j for j in joints if j not in idx]
+        if miss:
+            raise SystemExit("EMPTY-MATCH %s：节点缺失 %s" % (t.get("tag"), miss[:4]))
+        hit = bone_tags.seg_hit_radius(gltf, joints)
+        if hit is None:
+            raise SystemExit("EMPTY-MATCH %s：取不到相邻段长，hitRadius 无法派生" % t.get("tag"))
+        jl = []
+        for k, nm in enumerate(joints):
+            jl.append({"node": idx[nm],
+                       "stiffness": float(t.get("stiffness", 0.5)) * (1.0 if k == 0 else 1.4),
+                       "gravityPower": float(t.get("gravityPower", 1.0)),
+                       "gravityDir": [0, -1, 0],
+                       "dragForce": float(t.get("dragForce", 0.6)),
+                       "hitRadius": float(hit) * (1.0 if k == 0 else 0.85)})
+        gi = [i for i, g in enumerate(groups.values())
+              if g["name"] in (t.get("colliderGroups") or [])]
+        if not gi:
+            raise SystemExit("CHAIN-COLLIDERS %s：标签没有可用 colliderGroup" % t.get("tag"))
+        springs.append({"name": t.get("tag"), "joints": jl, "colliderGroups": gi})
+        names.append(t.get("tag"))
+        print("spring[%s] joints=%d hitRadius=%.4f fps=%s" % (
+            t.get("tag"), len(jl), hit, data.get("target_fps")))
+    return ({"specVersion": "1.0", "colliders": colliders,
+             "colliderGroups": list(groups.values()), "springs": springs}, names)
+
+
 def inject(glb_in: Path, glb_out: Path, name: str, author: str, verbose=False,
-           no_face_z=False, spring=False):
+           no_face_z=False, spring=False, spring_tags=None):
     gltf, bin_chunk, ver = _read_glb(glb_in)
     human, mapped, missing = build_human_bones(gltf, verbose=verbose)
     if missing:
@@ -310,7 +370,13 @@ def inject(glb_in: Path, glb_out: Path, name: str, author: str, verbose=False,
     used = gltf.setdefault("extensionsUsed", [])
     if "VRMC_vrm" not in used:
         used.append("VRMC_vrm")
-    if spring:
+    if spring_tags:
+        sp, chains = build_spring_bone_from_tags(gltf, spring_tags)
+        exts["VRMC_springBone"] = sp
+        if "VRMC_springBone" not in used:
+            used.append("VRMC_springBone")
+        print(f"VRMC_springBone 注入（标签表）：{len(chains)} 条链 {chains}")
+    elif spring:
         sp, chains = build_spring_bone(gltf)
         if sp:
             exts["VRMC_springBone"] = sp
@@ -338,6 +404,8 @@ def main():
     ap.add_argument("--out", required=True, help="输出 VRM-ready GLB")
     ap.add_argument("--name", default="", help="VRM meta.name（资产名）")
     ap.add_argument("--author", default="assets-3d-model", help="VRM meta.author")
+    ap.add_argument("--spring-tags", default=None,
+                    help="按标签表建 spring（四十五轮）：只生成 status=built 的链，缺节点/段长即 SystemExit")
     ap.add_argument("--spring", action="store_true",
                     help="额外注入 VRMC_springBone（DEF-skirt.* 骨链 + 双腿 capsule collider）")
     ap.add_argument("--no-face-z", action="store_true",
@@ -350,7 +418,8 @@ def main():
         return 2
     try:
         return inject(src, Path(a.out), a.name or src.stem, a.author,
-                      verbose=a.verbose, no_face_z=a.no_face_z, spring=a.spring)
+                      verbose=a.verbose, no_face_z=a.no_face_z, spring=a.spring,
+                      spring_tags=a.spring_tags)
     except Exception as e:
         print(f"错误：{e}", file=sys.stderr)
         return 2

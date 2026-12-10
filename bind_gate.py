@@ -817,6 +817,26 @@ def main(argv=None) -> int:
         s = sum(tot.values())
         dom_bone = max(tot, key=tot.get) if tot else ""
         dom_rows.append((m.name, (max(tot.values()) / s) if s > 0 else 0.0, n, dom_bone))
+    # 2026-12-10 四十五轮：刚性道具按标签豁免（**不是放宽 3% 线**）。
+    # 挂架 876v 整件挂一根骨盆骨是**正确**结构（原件就是分段刚挂件），G6r 却按"单骨=缺陷"计。
+    # 豁免只对标签里登记的前缀生效，并带两条反断言：命中 0 件 → EMPTY-MATCH；
+    # 摘掉的件必须**逐个前缀匹配**，非豁免件的分子/分母逐位不变。
+    if o.get("tags"):
+        import bone_tags
+        _td = bone_tags.load(o["tags"])
+        _pref = bone_tags.exempt_prefixes(_td)
+        if _pref:
+            _ex = [r for r in rigid_rows if any(str(r[0]).startswith(p) for p in _pref)]
+            _rest = [r for r in rigid_rows if r not in _ex]
+            if not _ex:
+                raise SystemExit("EMPTY-MATCH G6r 豁免命中 0 件（前缀 %s）" % _pref)
+            if len(_rest) + len(_ex) != len(rigid_rows) or sum(r[2] for r in _rest) + sum(r[2] for r in _ex) != sum(r[2] for r in rigid_rows):
+                raise SystemExit("EXEMPT-SHAPE 豁免切分不守恒（不允许在此丢件或丢顶点）")
+            print("GATE G6r exempt %d 件 / %d v（前缀 %s）｜非豁免件分子分母 %d/%d 逐位不变"
+                  % (len(_ex), sum(r[2] for r in _ex), _pref,
+                     sum(r[1] for r in _rest), sum(r[2] for r in _rest)))
+            rigid_rows = _rest
+            dom_rows = [r for r in dom_rows if not any(str(r[0]).startswith(p) for p in _pref)]
     g6r, rigid_share, rigid_parts = rigid_part_verdict(
         rigid_rows, warn=float(o.get("rigid-warn", 0.03)),
         fail=float(o.get("rigid-fail", 0.10)))

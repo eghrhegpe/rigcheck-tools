@@ -375,6 +375,8 @@ for i, side, f3, _rad in mask:
         continue
     # 指骨/掌骨由交付件自己保留（41 骨源没有指骨），只把"非手链污染"(spine/breast/thigh…)换成 hand/forearm
     FING = ("DEF-f_index", "DEF-f_middle", "DEF-f_ring", "DEF-f_pinky", "DEF-thumb", "DEF-palm")
+    if os.environ.get("RW_KEEPFING", "1") == "0":
+        FING = ()
     keep = {k: v for k, v in cur[i].items() if k.startswith(FING)}
     tot = sum(src.values())
     if tot <= 0:
@@ -445,4 +447,11 @@ for _s, _d in DIAG.items():
 for nm in ("DEF-hand.L", "DEF-hand.R", "DEF-forearm.L"):
     a = sorted(cur[i].get(nm, 0) for i in range(n) if cur[i].get(nm, 0) > 0)
     print("PT %-13s n=%5d max=%.2f p50=%.2f >0.5=%4d" % (nm, len(a), a[-1] if a else 0, a[len(a) // 2] if a else 0, sum(1 for x in a if x > 0.5)))
+import json
+_mj = {s_: sorted(i for i, sd, *_r in mask if sd == s_) for s_ in "LR"}
+_mj["frame"] = {s_: [list(map(float, BFR[("hand", s_)][0])),
+                     list(map(float, TFR[("hand", s_)][0])),
+                     float(TFR[("hand", s_)][4])] for s_ in "LR"}
+with open(OUT + ".mask.json", "w") as f:
+    json.dump(_mj, f)
 bpy.ops.wm.save_as_mainfile(filepath=OUT); print("OUT", OUT)
