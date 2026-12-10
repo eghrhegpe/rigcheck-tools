@@ -38,6 +38,10 @@ pr = float(A[A.index("--puff-rigid") + 1]) if "--puff-rigid" in A else 0.0
 # 锁骨接管肩带：中袖内侧渐变与躯干肩带都改由 DEF-clavicle.<side> 承接，而不是 chest/upper_arm。
 # 这样锁骨转动会把整条肩带一起带走，腋下缝不靠臂骨拉扯维持。
 cb = "--clavicle-band" in A
+# 肩带白名单：只允许这些 part 吃肩带权重。按距离选必抓头发（实测 19/20 两缕长发被卷进来），
+# 且左右头发不是镜像件，会直接造成肩带左右不对称。
+bp = A[A.index("--band-parts") + 1] if "--band-parts" in A else None
+bp = set(int(x) for x in bp.split(",")) if bp else None
 scope_mode = A[A.index("--scope") + 1] if "--scope" in A else "auto"  # auto|shell|island
 rdir = A[A.index("--render") + 1] if "--render" in A else None
 save = A[A.index("--save") + 1] if "--save" in A else None
@@ -318,6 +322,8 @@ if margin > 0:
         dlat = np.abs(P[:, lat] - clat) / H
         sel = ((side_of == side) & (~in_scope) & (dax < margin)
                & (np.abs(vcoord - vsh) < 0.07) & (dlat > 0.040) & (dlat < 0.21))
+        if bp is not None:
+            sel = sel & np.isin(pid, list(bp))
         if sel.any():
             j = names.index(k_b)
             # 三个窗口都用连续衰减，硬切会在窗口边界撕出 50× 拉伸（姿态测试实测）
