@@ -26,6 +26,8 @@ idxfile=next((a.split("=",1)[1] for a in argv if a.startswith("IDX=")),None)
 tag=next((a.split("=",1)[1] for a in argv if a.startswith("TAG=")),os.path.basename(glb).split(".")[0])
 
 ACCEPT=("DEF-pelvis","DEF-thigh","DEF-spine")
+HM=float(os.environ.get("HM","0.15"))   # 岛最小高度（米）：短裙 13cm 会被 0.15 挡住
+RMIN=float(os.environ.get("RMIN","0.115"))
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=glb)
@@ -65,8 +67,8 @@ else:
     for ids in comps:
         if len(ids)<40: continue
         zs=[z[i] for i in ids]
-        if min(zs)<0.25 or max(zs)>zcap or (max(zs)-min(zs))<0.15: continue
-        if max(rr[i] for i in ids)<0.115: continue
+        if min(zs)<0.25 or max(zs)>zcap or (max(zs)-min(zs))<HM: continue
+        if max(rr[i] for i in ids)<RMIN: continue
         kept.append(ids)
     if os.environ.get("DUMP"):
         for ids in sorted(kept,key=lambda t:-len(t))[:12]:
