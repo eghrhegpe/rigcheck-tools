@@ -623,6 +623,90 @@ def merge_zones(made, quiet=False, cap_verts=0):
     return out
 
 
+def fold_small(made, *, min_verts=8, cap_verts=0, dist_rel=0.03, height=1.0, quiet=False):
+    """把小件（< `min_verts` 顶点）并入空间上最近的「宿主件」（ADR-009 实验开关，默认关）。
+
+    为什么不并进最大件：凌波 22,538 件里 93.8% 是 2-3 顶点件、占 69.79% 顶点，
+    全并一处 G1 直接 0.746（红线 0.40）。也不按 zone 整体 merge：那会跨关节、
+    并成 3 件后 G3 死骨（2026-12-10 实测）。折中是**逐件就近**，三条约束：
+
+    1. 同 zone 才允许（不许把头发碎片并进躯干）；
+    2. 宿主合并后顶点数 ≤ `cap_verts`（去掉 G1 贴线风险）；
+    3. 质心距离 ≤ `dist_rel × height`（跨半身远的件不许并）。
+
+    找不到合格宿主就**原样保留**，不硬塞——宁可留碎片，不能造跨关节件。
+    返回 (新 made, 统计 dict)；顶点守恒由调用方 verify。
+    """
+    from mathutils import kdtree
+    small = [(o, m) for o, m in made if m["verts"] < min_verts]
+    hosts = [(o, m) for o, m in made if m["verts"] >= min_verts]
+    stat = {"small": len(small), "folded": 0, "kept": 0, "hosts": len(hosts)}
+    if not small or not hosts:
+        stat["kept"] = len(small)
+        return made, stat
+
+    def centroid(o):
+        vs = o.data.vertices
+        n = len(vs)
+        acc = [0.0, 0.0, 0.0]
+        for v in vs:
+            w = o.matrix_world @ v.co
+            acc[0] += w.x; acc[1] += w.y; acc[2] += w.z
+        return (acc[0] / n, acc[1] / n, acc[2] / n)
+
+    kd = kdtree.KDTree(len(hosts))
+    for i, (o, _m) in enumerate(hosts):
+        kd.insert(centroid(o), i)
+    kd.balance()
+    cap = {i: (cap_verts - m["verts"]) if cap_verts else 10 ** 9
+           for i, (_o, m) in enumerate(hosts)}
+    bucket = {}
+    limit = dist_rel * height
+    for o, m in small:
+        c = centroid(o)
+        placed = False
+        for co, idx, dist in kd.find_n(c, 8):
+            if dist > limit:
+                break
+            if hosts[idx][1]["zone"] != m["zone"]:
+                continue
+            if cap[idx] < m["verts"]:
+                continue
+            bucket.setdefault(idx, []).append(o)
+            cap[idx] -= m["verts"]
+            placed = True
+            break
+        if not placed:
+            stat["kept"] += 1
+    stat["folded"] = len(small) - stat["kept"]
+
+    out = []
+    for i, (host, hm) in enumerate(hosts):
+        sub = bucket.get(i, [])
+        if sub:
+            for k, ob in enumerate(sub):
+                ob.name = f"tmp{k:03d}_{ob.name}"[:63]
+            bpy.ops.object.select_all(action="DESELECT")
+            for ob in sub:
+                ob.select_set(True)
+            host.select_set(True)
+            bpy.context.view_layer.objects.active = host
+            bpy.ops.object.join()
+            host = bpy.context.view_layer.objects.active
+            if not quiet:
+                print(f"FOLD {hm['name']:14s} +{len(sub):4d} 小件 → v={len(host.data.vertices)}")
+        out.append((host, dict(hm, verts=len(host.data.vertices),
+                               faces=len(host.data.polygons),
+                               shells=hm.get("shells", 1) + len(sub))))
+    # 没并进去的小件原样保留
+    kept = [(o, m) for o, m in made if m["verts"] < min_verts and
+            not any(o in b for b in bucket.values())]
+    out.extend(kept)
+    if not quiet:
+        print(f"FOLD 小件 {len(small)}：并入 {stat['folded']}，保留 {stat['kept']}")
+    return out, stat
+
+
 def _z_split(items):
     """按壳重心 z 从低到高切两段（下半段先攒到总量一半）。确定性，不随排序抖动。"""
     def cz(it):
@@ -678,6 +762,29 @@ def main(argv=None) -> int:
     if not meshes:
         print("ARMATURE|MISSING|no mesh to split", file=sys.stderr)
         return 2
+    if "fold-only" in o:
+        # 输入已经是拆件产物：只做「小件就近折叠」，不重新拆 body（拆件阶段会丢原 meta）。
+        made = []
+        for m in meshes:
+            vm = len(m.data.vertices)
+            if vm < 1:
+                continue
+            made.append((m, dict(name=m.name, zone=m.name.split("_")[0], side="-",
+                                 verts=vm, faces=len(m.data.polygons), shells=1)))
+        zs = [(m.matrix_world @ v.co).z for m in meshes for v in m.data.vertices]
+        height = (max(zs) - min(zs)) if zs else 1.0
+        tot = sum(mm["verts"] for _, mm in made)
+        mv = int(float(o.get("min-verts", 8) or 8))
+        made, fstat = fold_small(made, min_verts=mv, cap_verts=int(0.35 * tot),
+                                 height=height, quiet="quiet" in o)
+        vsum = sum(mm["verts"] for _, mm in made)
+        if vsum != tot:
+            print(f"折小件后顶点不守恒 {vsum} != {tot}", file=sys.stderr)
+            return 1
+        print(f"FOLDONLY parts={len(made)} verts={tot} folded={fstat['folded']} kept={fstat['kept']}")
+        bpy.ops.wm.save_as_mainfile(filepath=str(Path(o["out"]).resolve()))
+        return 0
+
     want = o.get("body")
     body = next((m for m in meshes if m.name == want), None) if want else None
     if body is None:
@@ -687,6 +794,20 @@ def main(argv=None) -> int:
         return 2
 
     quiet = "quiet" in o
+    # 焊接（默认关）：MMD/转换器来的网格常「每面一套顶点」，不焊就会把整模拆成每面一岛。
+    # 凌波实测 90,886 顶点里 61,232 是重复的，未焊 → 22,552 岛/中位 3 顶点 → 拆出 22,538 件，
+    # 25 格 G6 跑不完；焊 1e-4 后 29,654 顶点 / 237 岛，与芭芭拉同量级。
+    weld = float(o.get("weld", 0) or 0)
+    if weld > 0:
+        v0 = len(body.data.vertices)
+        bpy.ops.object.select_all(action="DESELECT")
+        bpy.context.view_layer.objects.active = body
+        body.select_set(True)
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.mesh.remove_doubles(threshold=weld)
+        bpy.ops.object.mode_set(mode="OBJECT")
+        print(f"SPLIT weld {weld} verts {v0}→{len(body.data.vertices)}")
     # 入口清理：导入自带/三角化留下的零面积面，先消化再拆（docs/1121 L0）
     deg_before, deg_after = clean_degenerate(body, quiet=quiet)
     if deg_before:
@@ -733,11 +854,24 @@ def main(argv=None) -> int:
         except Exception:   # 闸门模块不在时退回 45%（同一口径，仅防漂）
             cap = int(0.45 * len(body.data.vertices))
         merged = merge_zones(made, quiet=quiet, cap_verts=cap)
+        made = merged
         rows = [m for _, m in merged]
         nparts = len(merged)
         vsum = sum(r["verts"] for r in rows)
         if vsum != chk["verts_parts"]:
             print(f"合并后顶点不守恒 {vsum} != {chk['verts_parts']}", file=sys.stderr)
+            return 1
+    mv = int(float(o.get("min-verts", 0) or 0))
+    if mv > 0:
+        folded, fstat = fold_small(made, min_verts=mv,
+                                   cap_verts=int(0.35 * len(body.data.vertices)),
+                                   height=height, quiet=quiet)
+        made = folded
+        rows = [m for _, m in made]
+        nparts = len(made)
+        vsum = sum(r["verts"] for r in rows)
+        if vsum != chk["verts_parts"]:
+            print(f"折小件后顶点不守恒 {vsum} != {chk['verts_parts']}", file=sys.stderr)
             return 1
     doc = {"tool_rev": PART_SPLIT_REV, "arm": arm.name if arm else "-", "no_rig": no_rig,
            "src": body.name,
