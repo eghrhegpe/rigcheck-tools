@@ -19,7 +19,9 @@ from parts.reframe import fit
 a = sys.argv[sys.argv.index("--") + 1:]
 src, dst = a[0], a[1]
 SRCOBJ = a[a.index("--src") + 1] if "--src" in a else None
-POW, TOPK = 4.0, 4
+POW = float(os.environ.get('RW_POW', 4))
+SMOOTH = int(os.environ.get('RW_SMOOTH', 0))
+TOPK = 4
 
 
 def build(co, edges, n):
@@ -169,6 +171,11 @@ for b in rig.data.bones:
 for g in G.values():
     g.remove(list(range(n)))
 
+ADJ = {}
+for e in o.data.edges:
+    a, b = e.vertices
+    ADJ.setdefault(a, []).append(b); ADJ.setdefault(b, []).append(a)
+W = [dict() for _ in range(n)]
 for i in range(n):
     pn = owner.get(i, "torso")
     names = [x for x in allow(pn, part.get(i)) if x in seg] or ["DEF-spine"]
@@ -176,8 +183,31 @@ for i in range(n):
     ds = sorted((dseg(p, *seg[nm]), nm) for nm in names)[:TOPK]
     ws = [(1.0 / (d + 1e-4) ** POW, nm) for d, nm in ds]
     tot = sum(w for w, _ in ws)
-    for w, nm in ws:
-        G[nm].add([i], w / tot, "REPLACE")
+    W[i] = {nm: w / tot for w, nm in ws}
+
+# 部位内平滑（只和同部位的邻居平均，避免跨越部位边界再串）
+for _ in range(SMOOTH):
+    NW = [None] * n
+    for i in range(n):
+        acc = dict(W[i])
+        cnt = 1
+        for j in ADJ.get(i, ()):
+            if owner.get(j) != owner.get(i):
+                continue
+            for k, v in W[j].items():
+                acc[k] = acc.get(k, 0.0) + v
+            cnt += 1
+        ssum = sum(acc.values())
+        NW[i] = {k: v / ssum for k, v in acc.items()}
+    W = NW
+
+for i in range(n):
+    ok = set(allow(owner.get(i, "torso"), part.get(i)))
+    W[i] = {k: v for k, v in W[i].items() if k in ok and v > 0} or W[i]
+    items = sorted(W[i].items(), key=lambda kv: -kv[1])[:TOPK]
+    tot = sum(v for _, v in items) or 1.0
+    for nm, v in items:
+        G[nm].add([i], v / tot, "REPLACE")
 
 gn = {g.index: g.name for g in o.vertex_groups}
 empty = 0; bad = 0; viol = 0
