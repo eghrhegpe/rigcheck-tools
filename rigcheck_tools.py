@@ -99,6 +99,10 @@ TOOLS = {
         "file": "hand_accept.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "手部验收一条命令：指数量/蹼比/跨链串/指骨覆盖/20°动作档，五判据一表一总判（见 ADR 二十.96）",
     },
+    "mesh_si": {
+        "file": "mesh_si.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "真三角求交自交探针（BVH）：rest/姿势都能量，并按指对分组带穿深与跨度，补粗检漏读（ADR 二十.100）",
+    },
     "hand_web_cut": {
         "file": "hand_web_cut.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "分离蹼实验：删掉顶点跨 ≥2 指链的面，让手指成独立筒，量屈曲 p95/自交（切口开洞，见 ADR 二十.95）",
