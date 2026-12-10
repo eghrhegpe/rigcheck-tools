@@ -193,6 +193,29 @@ def _single(path):
     return report
 
 
+CORE_TESTS = ("test_geo_readout", "test_uv_parity", "test_split_gate")
+
+
+def staged_tests():
+    """staged 的 .py → 同名 test_*.py，外加三个核心判据测试。
+
+    提交期只跑这些：全量 296 文件要 3-4 分钟，塞进钩子只会被人 SKIP 掉。
+    """
+    cp = subprocess.run(["git", "diff", "--cached", "--name-only", "--diff-filter=ACM"],
+                        capture_output=True, text=True, cwd=ROOT)
+    stems = [Path(x).stem for x in cp.stdout.split() if x.endswith(".py")]
+    out = []
+    for st in stems:
+        for cand in (ROOT / f"test_{st}.py", ROOT / f"{st}_test.py"):
+            if cand.exists() and cand not in out:
+                out.append(cand)
+    for c in CORE_TESTS:
+        p = ROOT / f"{c}.py"
+        if p.exists() and p not in out:
+            out.append(p)
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("files", nargs="*")
@@ -203,6 +226,8 @@ def main():
     ap.add_argument("--fast", action="store_true",
                     help="跳过 baseline 里登记为 slow 的文件（跑不完的不算过也不算错）")
     ap.add_argument("--list", action="store_true")
+    ap.add_argument("--staged", action="store_true",
+                    help="只跑与 staged .py 同名的 test_*.py + 三个核心（提交期用，快）")
     ap.add_argument("--json")
     a = ap.parse_args()
 
@@ -213,7 +238,12 @@ def main():
         print(json.dumps(rep, ensure_ascii=False))
         return 0
 
-    if a.files:
+    if a.staged:
+        paths = staged_tests()
+        if not paths:
+            print("TESTRUN staged: 无需跑（staged 里没有对应的 test_*.py）")
+            return 0
+    elif a.files:
         paths = [ROOT / (f if f.endswith(".py") else f + ".py") for f in a.files]
     else:
         paths = sorted(ROOT.glob("test_*.py"))
