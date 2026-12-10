@@ -88,3 +88,40 @@ def nearest_names(co, segs, center, radius=0.45):
                 best, bn = d, n
         out.append(bn)
     return out, len(cand)
+
+
+# ---- MMD 语义段定义（head -> 下游子骨 head）----
+# 依据 §二十.143：手臂链八根骨 head 全部 0.0mm 锚在网格顶点，tail 普遍飘走；
+# head->tail 段对判定不稳定（同件 hand A1 可 1502->0）。MMD/PMX 骨架本身无 tail 语义。
+def mmd_segs(rig, deform_only=True):
+    """head -> 最远 deform 子骨 head；无子骨时退回 head->tail（并标记 fallback）。"""
+    mw = rig.matrix_world
+    out, fb = {}, set()
+    for b in rig.data.bones:
+        if deform_only and not b.use_deform:
+            continue
+        h = mw @ b.head_local
+        best = None
+        for c in b.children:
+            if deform_only and not c.use_deform:
+                continue
+            ch = mw @ c.head_local
+            d = (ch - h).length
+            if d > 1e-6 and (best is None or d > best[0]):
+                best = (d, ch)
+        if best:
+            out[b.name] = (h, best[1])
+        else:
+            out[b.name] = (h, mw @ b.tail_local)
+            fb.add(b.name)
+    return out, fb
+
+
+def prev_head(rig, bone_name):
+    """上游骨的 head（用于取前臂指向）；无父则 None。"""
+    b = rig.data.bones.get(bone_name)
+    while b is not None and b.parent is not None:
+        b = b.parent
+        if b.use_deform:
+            return rig.matrix_world @ b.head_local
+    return None
