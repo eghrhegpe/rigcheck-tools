@@ -15,8 +15,9 @@ class Arm(Part):
     name = "arm"
     SH_T = float(_os.environ.get("SH_T", "0.25"))   # 肩关节在臂长的归一位置（三选用）
     ELB = 0.278                                     # 肘位（沿 |y|，袖肘鼓包中心）
-    SPAN = 0.060                                    # 肘环分布跨度
-    LOOPN = 4                                       # 每侧环数
+    SPAN = float(_os.environ.get("SPAN", "0.060"))   # 肘环分布跨度 = 肘部权重渐变宽度
+    LOOPN = int(_os.environ.get("LOOPN", "4"))        # 每侧环数
+    ARMPIT = float(_os.environ.get("ARMPIT", "1"))    # 腋下 chest 承接强度（0=关）
     FLAPZ = 0.795                                   # 肩顶翘边起点 z
 
     def _y(self, ctx, k):
@@ -77,32 +78,50 @@ class Arm(Part):
         s = sub[-1]
         t = abs(p0.y) / r.y_arm_max      # 归一横向位置
         R = ctx["ramp"]
+        e0 = (self.ELB - self.SPAN / 2) / r.y_arm_max   # 肘渐变内缘
+        e1 = (self.ELB + self.SPAN / 2) / r.y_arm_max   # 肘渐变外缘
+        pairs = []
+
+        def P(b, w):
+            pairs.append((b, w))
+
         if t < 0.24:
             k = R(t, 0.20, 0.24)
-            W("DEF-shoulder." + s, i, k)
-            W("DEF-chest", i, 1 - k)
+            P("DEF-shoulder." + s, k)
+            P("DEF-chest", 1 - k)
         elif t < 0.30:
             k = R(t, 0.24, 0.30)
-            W("DEF-upper_arm." + s, i, k)
-            W("DEF-shoulder." + s, i, 1 - k)
-        elif t < 0.60:
-            W("DEF-upper_arm." + s, i, 1.0)
-        elif t < 0.655:
-            k = R(t, 0.60, 0.655)
-            W("DEF-upper_arm." + s, i, 1 - k)
-            W("DEF-forearm." + s, i, k)
+            P("DEF-upper_arm." + s, k)
+            P("DEF-shoulder." + s, 1 - k)
+        elif t < e0:
+            P("DEF-upper_arm." + s, 1.0)
+        elif t < e1:
+            k = R(t, e0, e1)
+            P("DEF-upper_arm." + s, 1 - k)
+            P("DEF-forearm." + s, k)
         elif t < 0.833:
-            W("DEF-forearm." + s, i, 1.0)
+            P("DEF-forearm." + s, 1.0)
         elif t < 0.852:
             k = R(t, 0.833, 0.852)
-            W("DEF-hand." + s, i, k)
-            W("DEF-forearm." + s, i, 1 - k)
+            P("DEF-hand." + s, k)
+            P("DEF-forearm." + s, 1 - k)
         else:
-            W("DEF-hand." + s, i, 1.0)
+            P("DEF-hand." + s, 1.0)
+
         # 肩顶翘边：硬边整块跟着上臂会在颈侧翻成翅膀，压回 shoulder 主导
         if p0.z > self.FLAPZ and abs(p0.y) < 0.16 and t >= 0.30:
-            W("DEF-shoulder." + s, i, 0.75)
-            W("DEF-upper_arm." + s, i, 0.25)
+            pairs = [("DEF-shoulder." + s, 0.75), ("DEF-upper_arm." + s, 0.25)]
+
+        # 腋下：袖底靠躯干那一条，整圈跟转会把腋下压成一团；交一部分给 chest
+        zarm = r.z_hip + 0.355 * r.H
+        if self.ARMPIT > 0 and p0.z < zarm and t < 0.34:
+            c = 0.65 * self.ARMPIT * (1 - R(t, 0.22, 0.34))
+            if c > 0.02:
+                pairs = [(b, w * (1 - c)) for b, w in pairs] + [("DEF-chest", c)]
+
+        for b, w in pairs:
+            if w > 1e-6:
+                W(b, i, w)
 
     def allowed(self, ctx):
         a = {"DEF-chest"}
