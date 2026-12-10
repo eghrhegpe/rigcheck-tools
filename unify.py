@@ -72,7 +72,13 @@ def audit(path):
     arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
     if not arms:
         return None
-    rig = max(arms, key=lambda r: len(r.data.bones))
+    from core.rigpick import pick_measured_rig
+    _pk = pick_measured_rig()
+    if not _pk["ok"]:
+        return dict(file=os.path.basename(path), verdict=_pk["verdict"],
+                    targets=_pk.get("targets"), max_bones_rig=_pk.get("max_bones_rig"),
+                    reason="Body 的 Armature 修改器指向不唯一/缺失，无法确定被测骨架（§二十.154）")
+    rig = _pk["rig"]
     co, src = collect(rig)
     if not co:
         return None
@@ -174,6 +180,11 @@ for f in FILES:
     if not r:
         continue
     out.append(r)
+    if "prefilter" not in r:
+        print("UF %-34s %-18s %s  %s" % (r["file"][:34], r.get("verdict", "?"),
+              r.get("pose", {}).get("pose", "-") if isinstance(r.get("pose"), dict) else "-",
+              (r.get("targets") or r.get("reason", ""))))
+        continue
     if r.get("verdict") == "POSE_BLOCKED":
         print("UF %-34s %-18s POSE_BLOCKED  %s" % (r["file"][:34], r["pose"]["pose"], r["pose"]["note"]))
         continue

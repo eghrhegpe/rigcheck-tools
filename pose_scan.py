@@ -30,8 +30,11 @@ for f in FILES:
     rigs = [o for o in bpy.data.objects if o.type == "ARMATURE"]
     if not rigs:
         continue
-    rig = max(rigs, key=lambda r: len(r.data.bones))
+    from core.rigpick import pick_measured_rig
+    _pk = pick_measured_rig()
+    rig = _pk["rig"] if _pk["ok"] else max(rigs, key=lambda r: len(r.data.bones))
     r = classify(rig)
+    r["rig_src"] = "modifier" if _pk["ok"] else _pk["verdict"]
     r["file"] = os.path.relpath(f, ROOT)
     rows.append(r)
     print("PS %-58s %-12s %-6s %-6s %s" % (r["file"][:58], r["pose"],
