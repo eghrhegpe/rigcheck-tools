@@ -44,7 +44,7 @@ for ids in comps:
     for i in ids:
         w = body.matrix_world @ me.vertices[i].co
         zs.append(w.z); rs.append(math.hypot(w.x - cx, w.y - cy))
-    if min(zs) <= zcap_lo and min(zs) >= zfloor and max(zs) <= zcap_hi and (max(zs) - min(zs)) >= 0.10 and max(rs) >= rmin:
+    if min(zs) <= zcap_lo and min(zs) >= zfloor and max(zs) <= zcap_hi and (max(zs) - min(zs)) >= HMIN and max(rs) >= rmin:
         keep.update(ids)
 
 sk = [g for g in body.vertex_groups if g.name.startswith("AutoSkirt")]
