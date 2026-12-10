@@ -8,7 +8,9 @@ import sys
 
 from PIL import Image, ImageDraw, ImageFont
 
-outdir, pose, n_inside, dmax, min_mm = sys.argv[1:6]
+args = sys.argv[1:]
+outdir, pose, n_inside, dmax, min_mm = args[:5]
+mode = args[5] if len(args) > 5 else "刚性摆姿（无弹簧）"
 views = [v for v in ("front", "side", "back") if os.path.exists(os.path.join(outdir, "pen_%s.png" % v))]
 ims = []
 for v in views:
@@ -35,7 +37,7 @@ for k, v in enumerate(views):
            font=f_small, fill=(40, 40, 48))
 head = "低头 %s · 发丝扎进躯干：%s 个顶点，最深 %s mm" % (pose.replace("Head:", "").replace("X", "°"), n_inside, dmax)
 sub = "红球=穿透点（越大越深，仅标 ≥%smm）；黄尺=最深点 %smm；灰=发件，蓝=上衣+手袖；红点走 X 光叠加（否则被壳挡住）" % (min_mm, dmax)
-sub2 = "口径：刚性摆姿（无弹簧）。弹簧模拟后的网格数另计，见 ADR 二十.177"
+sub2 = "口径：%s。弹簧数另见 spring_node/penetrate.mjs / ADR 二十.177" % mode
 d.text((18, h + 14), head, font=f_big, fill=(28, 28, 32))
 d.text((18, h + 52), sub, font=f_small, fill=(70, 70, 78))
 d.text((18, h + 80), sub2, font=f_small, fill=(120, 120, 130))

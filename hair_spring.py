@@ -25,10 +25,10 @@ src,out=a[0],a[1]
 # left_foot→L_CalfTwist01。映射错了，导出件里 humanoid 是**悬空的代理节点**
 # （名字全小写 head/spine），蒙皮骨一根都没接上，驱动 bone 时网格纹丝不动。
 _SEMANTIC = [
-    ("hips",            [r"^Hip$", r"^Hips$", r"^Pelvis$"]),
-    ("spine",           [r"^Spine0*1$", r"^Spine$", r"^Waist$"]),
+    ("hips",            [r"^Hip$", r"^Hips$", r"^Pelvis$", r"^DEF-hips$"]),
+    ("spine",           [r"^Spine0*1$", r"^Spine$", r"^Waist$", r"^DEF-spine$"]),
     ("chest",           [r"^Spine0*2$", r"^Chest$", r"^DEF-chest$"]),
-    ("neck",            [r"^Neck(?!Twist)"]),
+    ("neck",            [r"^Neck(?!Twist)", r"^DEF-neck$"]),
     ("head",            [r"^Head$", r"^head$"]),
     ("left_upper_arm",  [r"^L_Upperarm$", r"^L_UpperArm$", r"^DEF-upper_arm\.L$"]),
     ("left_lower_arm",  [r"^L_Forearm$", r"^L_LowerArm$", r"^DEF-forearm\.L$"]),
@@ -36,12 +36,12 @@ _SEMANTIC = [
     ("right_upper_arm", [r"^R_Upperarm$", r"^R_UpperArm$", r"^DEF-upper_arm\.R$"]),
     ("right_lower_arm", [r"^R_Forearm$", r"^R_LowerArm$", r"^DEF-forearm\.R$"]),
     ("right_hand",      [r"^R_Hand$", r"^DEF-hand\.R$"]),
-    ("left_upper_leg",  [r"^L_Thigh$", r"^L_UpperLeg$"]),
-    ("left_lower_leg",  [r"^L_Calf$", r"^L_LowerLeg$"]),
-    ("left_foot",       [r"^L_Foot$"]),
-    ("right_upper_leg", [r"^R_Thigh$", r"^R_UpperLeg$"]),
-    ("right_lower_leg", [r"^R_Calf$", r"^R_LowerLeg$"]),
-    ("right_foot",      [r"^R_Foot$"]),
+    ("left_upper_leg",  [r"^L_Thigh$", r"^L_UpperLeg$", r"^DEF-thigh\.L$"]),
+    ("left_lower_leg",  [r"^L_Calf$", r"^L_LowerLeg$", r"^DEF-shin\.L$"]),
+    ("left_foot",       [r"^L_Foot$", r"^DEF-foot\.L$"]),
+    ("right_upper_leg", [r"^R_Thigh$", r"^R_UpperLeg$", r"^DEF-thigh\.R$"]),
+    ("right_lower_leg", [r"^R_Calf$", r"^R_LowerLeg$", r"^DEF-shin\.R$"]),
+    ("right_foot",      [r"^R_Foot$", r"^DEF-foot\.R$"]),
 ]
 
 
@@ -159,3 +159,9 @@ try:
 except TypeError as e:
     print("ARGS fail",e); r=bpy.ops.export_scene.vrm(filepath=out)
 print("EXPORT",r,out)
+if os.environ.get("SAVE_BLEND","0")=="1":
+    # 存回 blend：Blender 侧要跑物理（spring_bone1.enable_animation）必须先有链，
+    # 而这些链只在这个脚本里注入、原来只进 .vrm，blend 一直是 0 条（实测 SPRINGS 0）。
+    bp=os.path.splitext(out)[0]+"_spring.blend"
+    bpy.ops.wm.save_as_mainfile(filepath=bp)
+    print("SAVED_BLEND", bp)

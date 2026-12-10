@@ -57,6 +57,29 @@ def make_marker(radius):
     return bpy.context.object
 
 
+def run_spring(arm, settle, hold):
+    """Blender 侧真物理：开 spring_bone1.enable_animation，用 frame_set 推进。
+
+    以前 blend 里 SPRINGS=0（链只注进 .vrm），所以永远量的是刚性；
+    要量物理必须先跑 hair_spring.py SAVE_BLEND=1 出带链的 blend。
+    """
+    sb = arm.data.vrm_addon_extension.spring_bone1
+    if not len(sb.springs):
+        print("PENSHOT_FAIL blend 里没有 spring 链（先跑 hair_spring.py SAVE_BLEND=1）")
+        return False
+    sb.enable_animation = True
+    sc = bpy.context.scene
+    for f in range(1, settle + 1):      # 先让重力把发梢垂下来
+        sc.frame_set(f)
+    return True
+
+
+def settle_frames(settle, hold):
+    sc = bpy.context.scene
+    for f in range(settle + 1, settle + hold + 1):
+        sc.frame_set(f)
+
+
 def main():
     src = sys.argv[sys.argv.index("--") + 1]
     hair_name = arg("--hair", "tripo_part_0")
@@ -66,10 +89,23 @@ def main():
     outdir = arg("--out", "/tmp/lian/pen_shot")
     os.makedirs(outdir, exist_ok=True)
 
+    spring_settle = int(arg("--spring", "0"))
+    if spring_settle:
+        import addon_utils
+        addon_utils.enable("bl_ext.user_default.vrm", default_set=True, persistent=True)
     bpy.ops.wm.open_mainfile(filepath=src)
     hair = bpy.data.objects[hair_name]
     torso = [o for o in bpy.data.objects if o.type == "MESH" and o.name == torso_name]
-    pose_arm(pose)
+    mode = "刚性摆姿（无弹簧）"
+    if spring_settle:
+        arm = [o for o in bpy.data.objects if o.type == "ARMATURE"][0]
+        if not run_spring(arm, spring_settle, 0):
+            return 2
+        pose_arm(pose)
+        settle_frames(spring_settle, 60)
+        mode = "VRM 弹簧物理（静止 %d 帧 + 摆姿后 60 帧）" % spring_settle
+    else:
+        pose_arm(pose)
     r = penetration_multi(hair, "", torso, min_w=0.05, posed=True)
     if r is None:
         print("PENSHOT_FAIL 没有穿透读数")
@@ -78,8 +114,8 @@ def main():
     depth = r["depth"]
     verts_w = r["verts_w"]
     marks = sorted([i for i in inside if depth.get(i, 0) >= min_mm], key=lambda i: -depth[i])
-    print("PENSHOT pose=%s inside=%d 标出(>=%.0fmm)=%d 最深=%.2fmm"
-          % (pose, len(inside), min_mm, len(marks), max(depth.values()) if depth else 0))
+    print("PENSHOT pose=%s mode=%s inside=%d 标出(>=%.0fmm)=%d 最深=%.2fmm"
+          % (pose, mode, len(inside), min_mm, len(marks), max(depth.values()) if depth else 0))
 
     sc = bpy.context.scene
     # 只留发件、躯干、标记球
@@ -176,7 +212,7 @@ def main():
     import subprocess
     helper = os.path.join(HERE, "make_pen_sheet.py")
     rc = subprocess.call(["python3", helper, outdir, pose, str(len(inside)),
-                          "%.1f" % (max(depth.values()) if depth else 0), "%.0f" % min_mm])
+                          "%.1f" % (max(depth.values()) if depth else 0), "%.0f" % min_mm, mode])
     print("SHEET_RC", rc)
     return 0
 
