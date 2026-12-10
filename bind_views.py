@@ -426,6 +426,34 @@ def main(argv=None) -> int:
         return 2
     tag = o.get("tag", "views")
     preset = str(o.get("preset", "arms"))
+    # 任意骨名逐条摆姿态：`骨名[=标签]:ax:az,...`。存在的理由：`preset` 里的骨名是硬编码
+    # DEF-*，同源带骨件（Tripo 的 L_CalfTwist01 一类）根本匹配不上，等于对着真值件没法取证。
+    def _parse_states(txt):
+        rows = []
+        for tok in str(txt).split(","):
+            tok = tok.strip()
+            if not tok:
+                continue
+            q = tok.split(":")
+            lab = None
+            if "=" in q[0]:
+                lab, q[0] = q[0].split("=", 1)
+            bn = q[0].strip()
+            ax = ay = az = 0.0
+            if len(q) == 2 and q[1] and q[1][-1] in "XYZxyz":
+                # 单轴写法：`L_CalfTwist01:45Y` = 只绕本地 Y（扭骨的轴向扭转）
+                v = float(q[1][:-1])
+                ax, ay, az = (v, 0.0, 0.0) if q[1][-1] in "Xx" else (
+                    (0.0, v, 0.0) if q[1][-1] in "Yy" else (0.0, 0.0, v))
+            else:
+                ax = float(q[1]) if len(q) > 1 and q[1] else 0.0
+                az = float(q[2]) if len(q) > 2 and q[2] else 0.0
+            rows.append((lab or bn, bn, ax, ay, az))
+        return rows
+    states = _parse_states(o["states"]) if o.get("states") else [
+        (a, b, x, 0.0, z) for a, b, x, z in preset_states(preset)]
+    if o.get("states"):
+        print("VIEWS  STATES 自定义 %d 条" % len(states))
     views = [VC.normalize_view(v.strip()) for v in str(o.get("views", "front,right,back")).split(",") if v.strip()]
     views = [v for v in views if v in VIEW_ANGLES] or ["front", "right", "back"]
     # tpose 并入前（papers/tpose_shot.py）默认 720x900；不给 --res 时保持旧默认，
@@ -517,7 +545,7 @@ def main(argv=None) -> int:
 
     from mathutils import Matrix
 
-    def apply_state(bones, ax, az):
+    def apply_state(bones, ax, az, ay=0.0):
         """恢复文件保存姿态，再在目标骨上叠增量；返回一次 set 之后的 depsgraph。"""
         pose_util.unmute_all()
         for pb in arm.pose.bones:
@@ -532,6 +560,7 @@ def main(argv=None) -> int:
                 m = base.get(bn)
                 m = m.copy() if m is not None else pb.matrix_basis.copy()
                 m = m @ Matrix.Rotation(math.radians(ax), 4, "X") \
+                      @ Matrix.Rotation(math.radians(ay), 4, "Y") \
                       @ Matrix.Rotation(math.radians(az), 4, "Z")
                 pb.matrix_basis = m
         bpy.context.view_layer.update()
@@ -543,10 +572,10 @@ def main(argv=None) -> int:
     # 不再是 379mm 的杠杆位移，所以粒度降到 5mm。
     if heat and vmax <= 0:
         peaks = []
-        for state, bones, ax, az in preset_states(preset):
+        for state, bones, ax, ay, az in states:
             if not bones:
                 continue
-            dg2 = apply_state(bones, ax, az)
+            dg2 = apply_state(bones, ax, az, ay)
             now2 = _pts(meshes, dg2)
             if hmode == "stretch":
                 _, pk, _ = _stretch(topo, now2, gate_mm)
@@ -566,10 +595,10 @@ def main(argv=None) -> int:
                            if hmode == "stretch" else
                            "位移 0–%.0f mm · 蓝→红（杠杆臂，非缺陷读数）" % vmax)
 
-    for state, bones, ax, az in preset_states(preset):
+    for state, bones, ax, ay, az in states:
         moved = 0
         if bones:
-            dg = apply_state(bones, ax, az)
+            dg = apply_state(bones, ax, az, ay)
             now = _pts(meshes, dg)
             if hmode == "stretch":
                 pv, maxmm, over = _stretch(topo, now, gate_mm)

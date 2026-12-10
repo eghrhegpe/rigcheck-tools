@@ -5235,6 +5235,8 @@ def cmd_views(a) -> int:
     if a.heat:
         argv += ["--heat", "--heat-max", str(a.heat_max),
                  "--heat-mode", a.heat_mode, "--gate-mm", str(a.gate_mm)]
+    if getattr(a, "states", None):
+        argv += ["--states", a.states]
     if a.no_sheet:
         argv.append("--no-sheet")
     if getattr(a, "isolate", None):
@@ -5761,6 +5763,9 @@ def main(argv=None) -> int:
     pv.add_argument("--outdir", required=True)
     pv.add_argument("--tag", default="views")
     pv.add_argument("--preset", default="arms", choices=["arms", "probe", "parts"])
+    pv.add_argument("--states", default=None,
+                    help="自定义姿态：骨名[=标签]:ax:az,...（逗号分隔）。preset 的骨名是硬编码 DEF-*，"
+                         "同源带骨件（L_CalfTwist01 一类）用它取不了证")
     pv.add_argument("--views", default="front,side", help="逗号分隔：front/side/back/left/right/q34")
     pv.add_argument("--res", default="1024x1024", help="单格画布；12-07 统一单帧 1024²")
     pv.add_argument("--heat", action="store_true", help="热力着色（口径由 --heat-mode 定）")

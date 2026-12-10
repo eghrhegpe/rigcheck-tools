@@ -36,7 +36,7 @@ CORE = ("upperarm", "forearm", "hand", "thigh", "shin", "foot", "toe",
 
 # 判据版本（R39-F1 / docs/738 方案 A）：改本文件的姿态扫描逻辑、采样角度或判词 ⇒ bump。
 # 形态同 glb_uv_peek.REV：语义日期串。冻结副本的键 = asset.json 的 checks.deform_probe.tool_rev。
-PROBE_DEFORM_REV = "2026-12-06c"
+PROBE_DEFORM_REV = "2026-12-11a"   # a = 扭骨(twist)只摆轴向 Y，不再摆 X/Z
 
 # 命名复合姿态（P2，对接 cxp-character-forge 的绑定验收口径）。
 # forge 要求验收抬臂/屈肘/握拳/抬腿/屈膝/扭腰/转头/步行这些**多骨同时动**的复合姿态，
@@ -319,6 +319,38 @@ def rest_bbox(worlds):
     return lo, hi
 
 
+def obj_info(meshes, lo, hi):
+    """件名 → 语义线索（顶点数 / 质心高度 %H / 权重最高的两根骨）。
+
+    `over_by_obj` 只给 `tripo_part_4: 3681`——这个名字对人没有意义，等于把「哪儿坏了」
+    又退回给肉眼。带上高度和主导骨，「part_4 在 55%H、主导 Waist」就能对应到裙摆。
+    """
+    H = float(hi[2] - lo[2]) or 1.0
+    out = {}
+    for ob in meshes:
+        try:
+            vs = ob.data.vertices
+            n = len(vs)
+            if not n or not getattr(ob, "vertex_groups", None):
+                continue
+            M = ob.matrix_world
+            gname = {g.index: g.name for g in ob.vertex_groups}
+            wsum, zsum = {}, 0.0
+            for v in vs:
+                zsum += (M @ v.co).z
+                for ge in v.groups:
+                    nm = gname.get(ge.group)
+                    if nm:
+                        wsum[nm] = wsum.get(nm, 0.0) + ge.weight
+            dom = [k for k, _ in sorted(wsum.items(), key=lambda kv: -kv[1])[:2]]
+            out[ob.name] = {"verts": n,
+                            "z_pct": round((zsum / n - lo[2]) / H * 100.0, 1),
+                            "dom": dom}
+        except Exception:
+            continue
+    return out
+
+
 def bone_axis_report(arm, meshes):
     """沿骨轴取样 → 到表面距离 / 是否落在体外"""
     out = []
@@ -439,10 +471,21 @@ def main():
     if args.quick and not args.bones:
         bones = [b for b in bones if any(k in b.name.lower() for k in CORE)] or bones
 
+    # 扭骨（Twist/ねじり）只测轴向 Y（2026-12-11）：它的职责是绕自身轴扭转，
+    # 被自动扭骨约束驱动，没人会去摆它的 X/Z。摆 X/Z = 把一段皮肤横向甩出去，
+    # 量到的是「摆法不成立」而不是「权重坏了」——与 spring 骨同理（见 glb_probe 注释）。
+    # 莲真值件实测：L_CalfTwist01 绕 Y 伸长峰 10.9mm/10 边，绕 X 89.8mm/355 边、
+    # 绕 Z 102.7mm/704 边；跳掉全部 18 根扭骨后 over_long 5826 → 3676（−37%）。
+    import re as _re
+    _TWIST = _re.compile(r"(twist\d*$|ねじり|捩)", _re.I)
     results = []
     blocked = []
+    n_twist = sum(1 for b in bones if _TWIST.search(b.name))
+    if n_twist:
+        print(f"TWIST_AXIAL {n_twist} 根扭骨只摆轴向 Y（X/Z 是甩，不是扭）")
     for b in bones:
-        for axis, aname in ((0, "X"), (1, "Y"), (2, "Z")):
+        _axes = ((1, "Y"),) if _TWIST.search(b.name) else ((0, "X"), (1, "Y"), (2, "Z"))
+        for axis, aname in _axes:
             for sign in (1, -1):
                 clear_pose(arm)
                 pb = arm.pose.bones.get(b.name)
@@ -585,6 +628,7 @@ def main():
         "failed_poses_via_direct": sum(1 for r in results if not r.get("posed_via") and r["verdict"] == "FAIL"),
         "poses_blocked": len(blocked),
         "blocked_bones": sorted({x["bone"] for x in blocked})[:20],
+        "obj_info": obj_info(meshes, lo, hi),
         "worst": worst,
         "bone_axis": sorted(ecc, key=lambda x: (x["outside"], x["max_dist_mm"]), reverse=True),
         "roll_flags": rolls,
