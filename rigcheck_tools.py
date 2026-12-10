@@ -473,6 +473,14 @@ TOOLS = {
         "file": "head_ratio.py", "runner": "python", "digest": ("头", "HEADRATIO"),
         "purpose": "从 body_meter 的逐带剖面读头：0.86–0.98H 宽度剖面 + 最大头宽/峰位 + 头身比（条件判据：颈缩两侧各瘦 10%、颈/头宽 ≤0.80、比值落 4–8，否则写 —）；分件件另给 head bbox 口径（含颈圈重叠，偏小）。--png 出叠图。桩在 test_head_ratio.py（4 桩：可判/纯 taper/平剖面/分件污染）",
     },
+    "eye_ruler": {
+        "file": "eye_ruler.py", "runner": "python", "digest": ("EYE",),
+        "purpose": "正视图量虹膜宽/眼距/眼线高，全部折成尺度无关比值（iris_over_dist、iris_per_mille_H、eye_y_from_top_per_mille_H）。不继承原 measure_eye_width.py 的写死像素框（L 250–410 / R 560–720、ortho 0.17634、固定 PASS 文案）——那只对一张图成立；改按连通域自动挑左右对称的一对眼。掩膜两档：dark（默认，亮度阈+开运算去睫毛眉毛，色相无关）/ blue（原 B>R+0.03 规则，复现旧读数）。--overlay 画检出框与宽度线，尺子先过眼睛再谈结论。局限：只吃正视图，侧倾>10° 读数会偏；虹膜若与睫毛同色连成一片会并成一团（调 --thr/--open）。桩用 --selftest（两档各一组同比例双分辨率）",
+    },
+    "uv_atlas_match": {
+        "file": "uv_atlas_match.py", "runner": "python", "digest": ("UVATLAS",),
+        "purpose": "判「这份 UV 和这张图集是不是一对」——uv_verdict 只看缝长/畸变/翻面，UV 可以在几何上满分却和图集完全不对应（贴上去满身黑斑错色，渲一张才知道）。把 UV 三角形栅格化得 U，图集非纯黑像素得 P，报 cover=|U∩P|/|U|（腐蚀 --erode 像素后算，避抗锯齿虚高）与 fill=|U∩P|/|P|，判码 MATCH|MISMATCH|NO_UV，另出洋红/绿/白三色叠图。局限：footprint 吻合但内容错位（例如同一团岛形、逐面偏移）时 cover 仍可能 >0.95，只靠 cover 判不出——要坐实得配镜像一致性（对称件上镜像顶点采到的色应相近，实测交付 head ΔR 0.225 vs 随机 0.272）。桩用 --selftest（自洽对 / 平移失配 / 纯黑图）",
+    },
     "uv_area_budget": {        "file": "uv_area_budget.py", "runner": "python", "digest": ("UV", "预算"),
         "doc": "docs/727", "what": "UV 面积预算：部件面积占比 vs 配额（技能包 s4a 在直调）",
     },
