@@ -2000,6 +2000,12 @@ if (apiOK) {
     $('bbNext').textContent = curNext ||
       (acts.length ? '' : (curAsset.status || '').startsWith('PASS') ? '（PASS：无待办命令）' : '（无 actions）');
     $('bbNext').dataset.more = acts.length > 1 ? `+${acts.length - 1} 条` : '';
+    // 颜色即状态（借 wem-mv 的 palette-state 思路）：底栏上沿窄色条随资产状态变色，
+    // PASS 绿 / 超标黄 / 阻断缺件红；无资产回灰。CSS 里 data-state 出样式。
+    const st = String(curAsset.status || '');
+    const state = st === 'PASS' ? 'ok'
+      : (st === 'BLOCKED' || st === 'FAIL' || st === 'MISSING') ? 'bad' : 'warn';
+    $('bottombar').dataset.state = state;
   }
 
   function renderOverview() {

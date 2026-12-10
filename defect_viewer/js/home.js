@@ -14,8 +14,29 @@ export function createHomePane(ctx) {
     const curAsset = getAsset();
     const curOutfit = getOutfit();
     if (!curAsset) {
+      // ASCII 球空态（借 wem-mv ascii.js 的亮度→字符密度 ramp，静态单帧 + CSS 呼吸，零定时器）
+      const RAMP = ' .:o0#';
+      const SPHERE = 17;
+      const grid = [];
+      for (let y = 0; y < SPHERE; y++) {
+        let row = '';
+        for (let x = 0; x < SPHERE * 2; x++) {
+          // 归一坐标：球心在中间，x 压 2:1 补偿字符宽高比
+          const nx = (x - SPHERE) / SPHERE, ny = (y - (SPHERE - 1) / 2) / ((SPHERE - 1) / 2);
+          const d = nx * nx + ny * ny;
+          if (d > 1) { row += ' '; continue; }
+          const z = Math.sqrt(1 - d);                          // 球面深度 0..1
+          // 简单平行光（左上），加两条经线纬线做 graticule
+          const lon = Math.atan2(nx, z), lat = Math.asin(ny);
+          const line = Math.abs(Math.sin(lon * 4)) < 0.08 || Math.abs(Math.sin(lat * 5)) < 0.06;
+          const lum = 0.25 + 0.75 * (z * 0.7 + (nx + ny) * -0.15) + (line ? 0.25 : 0);
+          row += RAMP[Math.max(1, Math.min(RAMP.length - 1, Math.round(lum * (RAMP.length - 1))))];
+        }
+        grid.push(row);
+      }
       body.innerHTML = `<div class="home-hero">
-        <div class="hero-visual"><div class="hero-placeholder"><strong>还没有选择资产</strong>选一件角色开始阶段检查，或直接新建一件（S0 脚手架）。</div></div>
+        <div class="hero-visual"><pre class="ascii-sphere" aria-hidden="true">${grid.join('\n')}</pre>
+          <div class="hero-placeholder"><strong>还没有选择资产</strong>选一件角色开始阶段检查，或直接新建一件（S0 脚手架）。</div></div>
         <div class="hero-info">
           <div class="hero-status panel-card"><div><div class="big">资产工作台</div><div class="sub">状态、探针读数与下一步动作会在这里汇总。</div></div></div>
           <div class="home-metrics">

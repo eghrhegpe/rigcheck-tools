@@ -147,6 +147,11 @@
   #bottombar { position:fixed; left:0; right:0; bottom:0; height:var(--bottom-h); z-index:35;
     display:flex; align-items:center; gap:14px; padding:0 16px; background:#0f151eF5; border-top:1px solid var(--line);
     color:var(--dim); font-size:11px; }
+  /* 颜色即状态（wem-mv palette-state 借鉴）：上沿 3px 色条随资产状态变——绿/黄/红，一眼读健康度 */
+  #bottombar[data-state] { border-top-color:transparent; box-shadow:inset 0 3px 0 0 var(--dim); }
+  #bottombar[data-state="ok"]   { box-shadow:inset 0 3px 0 0 var(--green); }
+  #bottombar[data-state="warn"] { box-shadow:inset 0 3px 0 0 var(--amber); }
+  #bottombar[data-state="bad"]  { box-shadow:inset 0 3px 0 0 var(--red); }
   #bbAsset { white-space:nowrap; color:var(--muted); }
   #bbNext { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#9dd9e8;
     font-family:Consolas,"Cascadia Code",monospace; }
@@ -202,6 +207,13 @@
   .hero-basis span { display:block; margin-top:3px; color:var(--muted); font-size:9px; letter-spacing:.06em; }
   .hero-visual .hero-placeholder { color:#526178; text-align:center; }
   .hero-visual .hero-placeholder strong { display:block; color:#8494a8; font-size:15px; margin-bottom:5px; }
+/* ASCII 球空态（wem-mv ascii.js 借鉴）：等宽字符网格，橙色 dim 调，呼吸透明度零定时器 */
+  .ascii-sphere { position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+    margin:0; font-family:ui-monospace,'JetBrains Mono',Consolas,monospace; font-size:13px; line-height:1.12;
+    color:#a05636; opacity:.5; animation:ascii-breathe 5.5s ease-in-out infinite;
+    pointer-events:none; user-select:none; white-space:pre; }
+  @keyframes ascii-breathe { 0%,100% { opacity:.35; } 50% { opacity:.62; } }
+  @media (prefers-reduced-motion: reduce) { .ascii-sphere { animation:none; } }
   .hero-caption { position:absolute; left:18px; right:18px; bottom:15px; z-index:2; display:flex; align-items:flex-end; justify-content:space-between; gap:12px; }
   .hero-caption h2 { margin:0; font-size:22px; }
   .hero-caption p { margin:3px 0 0; color:var(--muted); font-size:11px; }
