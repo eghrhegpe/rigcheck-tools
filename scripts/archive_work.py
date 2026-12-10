@@ -24,7 +24,9 @@ PROTECT_PREFIX = ("00_src",)
 PROTECT_IN = ("obj8k", "refit", "final", "atlas", "tex", "贴图", "_quarantine_apose")
 
 
-def sha(p):
+def sha(p, ext=""):
+    if ext in (".png", ".jpg", ".jpeg", ".exr", ".tga"):
+        return "skipped_large_binary"
     h = hashlib.sha256()
     with open(p, "rb") as f:
         for b in iter(lambda: f.read(1 << 20), b""):
@@ -39,13 +41,35 @@ def protected(p):
         return "P1_tpose_candidate"
     if b.startswith(PROTECT_PREFIX):
         return "P2_source"
-    low = rel.lower()
+    low = b.lower()           # 只看文件名，不看目录名（否则名为 *final* 的目录会保护整棵子树）
     if any(k in low for k in PROTECT_IN):
         return "P3_irreplaceable"
+    if "obj8k" in rel.lower():
+        return "P3_obj8k_tree"
     return None
 
 
+def restore():
+    """--restore：按 MANIFEST 原路搬回。"""
+    m = json.load(open(os.path.join(DEST, "MANIFEST.json")))
+    n = 0
+    for f in m["files"]:
+        src = os.path.join(DEST, f["path"])
+        dst = os.path.join(ROOT, f["path"])
+        if not os.path.exists(src):
+            continue
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        if os.path.exists(dst):
+            continue
+        shutil.move(src, dst)
+        n += 1
+    print("ARC RESTORED %d files" % n)
+
+
 def main():
+    if "--restore" in sys.argv:
+        restore()
+        return
     apply = "--apply" in sys.argv
     items, keep = [], []
     for dp, dn, fn in os.walk(ROOT):
@@ -54,7 +78,12 @@ def main():
         if ".work" not in dp.split(os.sep):
             continue
         for f in fn:
-            if not f.endswith((".blend", ".blend1", ".glb", ".fbx", ".obj")):
+            ext = os.path.splitext(f)[1].lower()
+            if ext not in (".blend", ".blend1", ".glb", ".fbx", ".obj", ".png", ".jpg",
+                           ".jpeg", ".exr", ".tga", ".json", ".md", ".log", ".txt", ".mtl", ".py"):
+                continue
+            if ext == ".json" and any(k in f.lower() for k in ("mask", "freeze", "manifest", "snapshot")):
+                keep.append((os.path.relpath(p, ROOT), "P4_state_json", os.path.getsize(p)))
                 continue
             p = os.path.join(dp, f)
             r = protected(p)
@@ -76,7 +105,7 @@ def main():
         rel = os.path.relpath(p, ROOT)
         dst = os.path.join(DEST, rel)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
-        d = sha(p)
+        d = sha(p, os.path.splitext(p)[1].lower())
         shutil.move(p, dst)
         man.append(dict(path=rel, bytes=s, sha256=d,
                         mtime=time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(os.path.getmtime(dst)))))
