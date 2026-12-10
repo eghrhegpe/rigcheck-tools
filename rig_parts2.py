@@ -212,12 +212,18 @@ if RENDER:
                 gtxt.append("%s 躯干外缘%.0f/袖内缘%.0f/躯干上沿z%.0f" % ("L" if sgn>0 else "R", max(tor)*1000, min(arm_s)*1000,
                 max([V[i].z for i in range(len(V)) if dom[i] in TOR and sgn*V[i].y > 0.04 and 0.72 < V0[i].z < 0.86])*1000))
         th = []
-        for sgn in (1, -1):
-            sl = [V[i] for i in range(len(V)) if 0.10 < sgn*V0[i].y < 0.155 and abs(V0[i].y) > 0.10]
-            if sl:
-                th.append("z%.0f x%.0f" % ((max(p.z for p in sl)-min(p.z for p in sl))*1000,
-                                           (max(p.x for p in sl)-min(p.x for p in sl))*1000))
-        print("THICK %-6s 臂根截面(高/厚) %s" % (tag, " | ".join(th)))
+        for sfx in ("L", "R"):
+            pb = ao.pose.bones.get("DEF-upper_arm." + sfx)
+            if not pb: continue
+            Mw = ao.matrix_world @ pb.matrix; hd = Mw.to_translation()
+            axd = ((ao.matrix_world @ pb.tail) - hd).normalized()
+            rs = []
+            for i in range(len(V)):
+                if dom[i] not in ("DEF-shoulder." + sfx, "DEF-upper_arm." + sfx, "DEF-forearm." + sfx): continue
+                w = V[i] - hd; t = w.dot(axd)
+                if 0.030 < t < 0.065: rs.append((w - axd * t).length)
+            if rs: th.append("%s r%.1f/%.1fmm" % (sfx, sum(rs)/len(rs)*1000, max(rs)*1000))
+        print("THICK %-6s 臂根半径(均/最外) %s" % (tag, " | ".join(th)))
         print("SEAM %-6s %s" % (tag, " | ".join(gtxt)))
         print("STRETCH %-6s max=%.2f p99=%.3f | arm n=%d max=%.2f p99=%.3f" % (
             tag, rs[-1], rs[int(len(rs)*0.99)], len(arm), arm[-1], arm[int(len(arm)*0.99)]))
