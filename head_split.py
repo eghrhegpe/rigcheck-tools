@@ -254,6 +254,42 @@ def face_patch(me, mw, faces, deg_list):
     return out, sets, seed
 
 
+def copy_faces_geom(ob, faces, name):
+    """把若干面复制成独立对象（只搬几何，不搬权重——用来留证，不参与形变）。"""
+    me, mw = ob.data, ob.matrix_world
+    vs = sorted({v for fi in faces for v in me.polygons[fi].vertices})
+    vmap = {v: i for i, v in enumerate(vs)}
+    nm = bpy.data.meshes.new(name)
+    nm.from_pydata([(mw @ me.vertices[v].co)[:] for v in vs], [],
+                   [[vmap[v] for v in me.polygons[fi].vertices] for fi in faces])
+    nm.update()
+    no = bpy.data.objects.new(name, nm)
+    bpy.context.scene.collection.objects.link(no)
+    if me.materials:
+        for m in me.materials[:1]:
+            nm.materials.append(m)
+    return no
+
+
+def drop_faces(ob, faces):
+    """从本体上删掉这些面及其孤立顶点。走 bmesh 是为了让 deform 层（顶点组权重）跟着留下。"""
+    import bmesh
+    me = ob.data
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bm.faces.ensure_lookup_table()
+    bm.verts.ensure_lookup_table()
+    dead = [bm.faces[i] for i in sorted(faces) if i < len(bm.faces)]
+    bmesh.ops.delete(bm, geom=dead, context="FACES")
+    loose = [v for v in bm.verts if not v.link_faces]
+    if loose:
+        bmesh.ops.delete(bm, geom=loose, context="VERTS")
+    bm.to_mesh(me)
+    bm.free()
+    me.update()
+    return len(me.polygons), len(me.vertices)
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     ap = argparse.ArgumentParser()
@@ -265,6 +301,8 @@ def main():
                     help="按折角区域生长直接分脸/发（度）；给了它就不再看贴图色")
     ap.add_argument("--face-patch", default=None,
                     help="按折角区域生长提取「可见脸」：给角度阈值（度，可逗号多项做扫参），从正中最前的一片种子长")
+    ap.add_argument("--apply-foreign", action="store_true",
+                    help="把外件从本体上摘下来：几何先另存成 <obj>_off_<最近件>，再从本体删面（权重跟着 bmesh 一起保留在剩余面上）")
     ap.add_argument("--out", default=None)
     ap.add_argument("--render", default=None, help="渲染目录（Workbench 按材质上色，front/side 各一张）")
     ap.add_argument("--report", default=None)
@@ -292,6 +330,31 @@ def main():
             rec["role"] = "loose"
         info["shells"].append(rec)
 
+    if a.apply_foreign and foreign:
+        info["applied"] = []
+        for k, sh in enumerate(foreign):
+            rec = next(r for r in info["shells"] if r["n_f"] == len(sh) and r["role"] == "foreign"
+                       and "applied" not in r)
+            nm = "%s_off_%s" % (a.obj, rec["nearest"])
+            copy_faces_geom(o, sh, nm)
+            rec["applied"] = nm
+            info["applied"].append({"name": nm, "n_f": len(sh)})
+            print(f"SPLIT 摘出 {nm} 面={len(sh)}（原壳到 {rec['nearest']} p50={rec['d_p50_mm']}mm）")
+        nf, nv = drop_faces(o, {fi for sh in foreign for fi in sh})
+        print(f"SPLIT 本体余 面={nf} 顶点={nv}")
+        info["after"] = {"n_faces": nf, "n_verts": nv}
+        P = np.array([mw @ v.co for v in me.vertices])
+        info["after"]["z_mm"] = [round(float(P[:, 2].min()) * 1000, 1), round(float(P[:, 2].max()) * 1000, 1)]
+        info["after"]["w_mm"] = round(float(np.ptp(P[:, 0])) * 1000, 1)
+        print("SPLIT 本体 bbox 宽=%.1fmm z=%.1f–%.1f" % (info["after"]["w_mm"],
+                                                        *info["after"]["z_mm"]))
+        # 面索引已重排：后续一切按「整件即主壳」重来，不再做色分类
+        main = list(range(len(me.polygons)))
+        foreign = []
+        shells = face_shells(me)
+        a.tex = None
+        applied = True
+
     if a.face_patch:
         degs = [float(x) for x in a.face_patch.split(",") if x.strip()]
         res, _, seed = face_patch(me, mw, main, degs)
@@ -302,6 +365,10 @@ def main():
         print("SPLIT 种子面 z=%.0fmm y=%.0fmm" % (me.polygons[seed].center[2] * 1000,
                                                   me.polygons[seed].center[1] * 1000))
 
+    lab = None
+    applied = locals().get("applied", False)
+    if applied:
+        img = None
     if a.face_split:
         deg = float(a.face_split)
         res, sets, _ = face_patch(me, mw, main, [deg])
@@ -313,9 +380,10 @@ def main():
         print(f"SPLIT 规则 折角区域生长 {deg:g}° → 脸面={len(S)} 非脸={len(main)-len(S)}")
         img = None
     else:
-        img = bpy.data.images.load(a.tex) if a.tex else load_image(o)
+        img = None if applied else (bpy.data.images.load(a.tex) if a.tex else load_image(o))
     if lab is None and img is None:
         print("SPLIT 无基色贴图，无法按色分类；只做拆壳")
+        lab = np.zeros(len(main), dtype=int)
         lab = np.zeros(len(main), dtype=int)
         thr = None
     elif lab is None:
@@ -378,6 +446,11 @@ def main():
               f"深={info['skin']['d_mm']}mm z={info['skin']['z']}")
         print(f"SPLIT 头发 面={info['hair']['n_f']} 宽={info['hair']['w_mm']}mm "
               f"深={info['hair']['d_mm']}mm z={info['hair']['z']}")
+
+    if a.out and "skin" not in info:
+        os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+        bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(a.out))
+        print("SPLIT OUT", a.out)
 
     if a.out and "skin" in info:
         skin = [fi for k, fi in enumerate(main) if lab[k] == 1]

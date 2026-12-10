@@ -445,6 +445,10 @@ TOOLS = {
         "file": "head_split.py", "runner": "blender", "digest": ("头", "HEADSPLIT"),
         "purpose": "头壳分件：按面连通块拆壳，到其它对象表面 p50 < --foreign-mm 的壳判外件（本件 216 面贴在腕端）；主壳再按「沿折角区域生长」--face-split 度从正中最前一片长出前壳（刘海+脸，宽 195.6/深 101.1/z 976.8–1151.6）/后壳（侧发+后发+下颌）；--face-patch 扫参看面积平台定阈值；贴图冷暖/亮度分类均已证伪（发丝高光是暖色，与皮肤同侧），仅保留 --tex 作反例。可 --render 出材质色正/侧视图、--report 出 JSON",
     },
+    "weight_move": {
+        "file": "weight_move.py", "runner": "blender", "digest": ("权重", "WMOVE"),
+        "purpose": "脏权重并组：把对象上指定组（支持 * 通配）的权重并到目标组并逐顶点归一（直接删会让权重和 <1 塌形变）；--min-weight 可只搬大于阈值的；--tol 闸门查归一残差。本件把 head 上 DEF-breast.*（779 权重）与 shoulder/upper_arm（200 权重）并入 DEF-spine.005，head 从 7 组降到 3 组",
+    },
     "head_ratio": {
         "file": "head_ratio.py", "runner": "python", "digest": ("头", "HEADRATIO"),
         "purpose": "从 body_meter 的逐带剖面读头：0.86–0.98H 宽度剖面 + 最大头宽/峰位 + 头身比（条件判据：颈缩两侧各瘦 10%、颈/头宽 ≤0.80、比值落 4–8，否则写 —）；分件件另给 head bbox 口径（含颈圈重叠，偏小）。--png 出叠图。桩在 test_head_ratio.py（4 桩：可判/纯 taper/平剖面/分件污染）",
