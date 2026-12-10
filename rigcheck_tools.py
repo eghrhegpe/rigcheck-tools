@@ -220,6 +220,11 @@ TOOLS = {
         "entry": None,
         "purpose": "头发跟头条件穷举：7 变体 × 7 姿势，LBS 读数 follow/lag50/str/seam（docs/1113）",
     },
+    "hair_lock": {
+        "file": "hair_lock.py", "runner": "blender_file", "digest": ("束：", "HEAD 兜底", "SAVED"),
+        "entry": None,
+        "purpose": "按束建发骨链：连通块分束(前垂发/后马尾) + 脊线弧长参数分权重，替代按 z 平面横切（505 边 → 10 边）",
+    },
     "weight_inventory": {
         "file": "weight_inventory.py", "runner": "blender_file", "digest": None,
         "entry": None,
