@@ -73,6 +73,10 @@ TOOLS = {
         "file": "hand_geo_guard.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "手部改件反向判据：与基线同拓扑比对，触边边长比 p95>1.30 或自交>0 判 FAIL（防把指头「做少」蒙过闸门）",
     },
+    "hand_stub_del": {
+        "file": "hand_stub_del.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "多指真处置：删掉多余指管全部面 + 洞口环 pointmerge 成一点封洞（改拓扑，产 5 指手）",
+    },
     "eye_island_probe": {
         "file": "eye_island_probe.py", "runner": "py", "digest": None, "entry": "eyeprobe",
         "purpose": "眼部 UV 岛准入探针：眼睛是独立件/独立岛，还是画在脸贴图的像素（docs/778）",
