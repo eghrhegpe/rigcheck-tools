@@ -314,6 +314,45 @@ def rebind_part(ob, bone: str) -> int:
     return n
 
 
+
+def weld_material_aware(ob, dist, quiet=False):
+    """只焊「材质集相同」的顶点，不跨材质缝合并。
+
+    PMX/MMD 的材质边界就是作者的件边界（发/肌/脸/服/袖/裙…）。跨材质焊会把独立件
+    熔成一个混合块：凌波焊 1e-4 后最大岛 6,254v = 发21%/肌18%/脸17%/服15%，
+    而作者原始件是 肌1229×2（两条手臂）/ 裙1032 / 发1002,884 / 袖682。
+    """
+    import bmesh
+    from collections import defaultdict
+
+    me = ob.data
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bm.verts.ensure_lookup_table()
+    tmp = [set() for _ in range(len(bm.verts))]
+    for f in bm.faces:
+        mi = f.material_index
+        for v in f.verts:
+            tmp[v.index].add(mi)
+    groups = defaultdict(list)
+    for v in bm.verts:
+        groups[tuple(sorted(tmp[v.index]))].append(v)
+    v0 = len(bm.verts)
+    merged_groups = 0
+    for _k, vs in groups.items():
+        if len(vs) > 1:
+            before = len(bm.verts)
+            bmesh.ops.remove_doubles(bm, verts=vs, dist=dist)
+            if len(bm.verts) < before:
+                merged_groups += 1
+    bm.to_mesh(me)
+    bm.free()
+    me.update()
+    if not quiet:
+        print(f"WELD-MAT groups={len(groups)} touched={merged_groups} {v0}→{len(me.vertices)}")
+    return v0, len(me.vertices)
+
+
 def drop_loose_verts(ob):
     """拆件前删孤立顶点（不连任何面）。
 
@@ -921,7 +960,11 @@ def main(argv=None) -> int:
     # 凌波实测 90,886 顶点里 61,232 是重复的，未焊 → 22,552 岛/中位 3 顶点 → 拆出 22,538 件，
     # 25 格 G6 跑不完；焊 1e-4 后 29,654 顶点 / 237 岛，与芭芭拉同量级。
     weld = float(o.get("weld", 0) or 0)
-    if weld > 0:
+    wmat = float(o.get("weld-mat", 0) or 0)
+    if wmat > 0:
+        v0, v1 = weld_material_aware(body, wmat, quiet=quiet)
+        print(f"SPLIT weld-mat {wmat} verts {v0}→{v1}")
+    elif weld > 0:
         v0 = len(body.data.vertices)
         bpy.ops.object.select_all(action="DESELECT")
         bpy.context.view_layer.objects.active = body
