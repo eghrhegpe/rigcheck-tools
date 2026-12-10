@@ -22,6 +22,7 @@ import sys
 import json
 from mathutils import Vector, Matrix
 from mathutils.bvhtree import BVHTree
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 SKIRT = "DEF-skirt"
 SELF_TOL = 0.005
@@ -180,4 +181,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(emit_rc(main()))

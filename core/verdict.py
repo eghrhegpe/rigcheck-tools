@@ -70,3 +70,32 @@ def parse(text):
             except ValueError:
                 return None
     return None
+
+
+def verdict_of_rc(rc):
+    """退出码 → 六档。`None` 按 Python 语义等价 0（`sys.exit(None)` 就是 0）。
+
+    非 0/1/2 的数字（97/124/137…）→ `input_error`：那是工具自己崩了或被信号杀，
+    既不是"资产不达标"也不是"条件缺"，归"输入/工具本身无效"最保守。
+    """
+    if rc is None:
+        return "pass"
+    if isinstance(rc, bool):
+        return "pass" if not rc else "fail"
+    if not isinstance(rc, int):
+        return "input_error"
+    return {0: "pass", 1: "fail", 2: "untested"}.get(rc, "input_error")
+
+
+def emit_rc(rc, stream=None, **fields):
+    """按**退出码**出 `RESULT {json}` 并原样返回该码。
+
+    给"不想动老逻辑"的脚本用：原语句 `sys.exit(X)` 换成 `raise SystemExit(emit_rc(X))`，
+    X 求值不变、rc 不变、人读文本不变，只是多一行机器读的结论。
+    与 `emit()` 的分工：`emit` 由结论定 rc（严格），`emit_rc` 由 rc 定结论（保真）。
+    """
+    v = verdict_of_rc(rc)
+    payload = {"verdict": v, "rc": 0 if rc is None else rc}
+    payload.update(fields)
+    (stream or _sys.stdout).write(RESULT_PREFIX + json.dumps(payload, ensure_ascii=False) + "\n")
+    return payload["rc"]

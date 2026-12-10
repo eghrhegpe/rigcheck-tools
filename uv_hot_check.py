@@ -13,6 +13,7 @@ from urllib.parse import quote
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cdp_harness import cdp_session, HERE   # 样板单源见 docs/221
 from rigcheck_util import ensure_utf8_stdio   # docs/143 修复 #6（GBK 控制台 print ✓⚠→ 会抛）
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 ensure_utf8_stdio()
 
 
@@ -139,4 +140,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(emit_rc(main()))

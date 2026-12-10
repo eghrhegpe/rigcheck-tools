@@ -14,6 +14,8 @@
 
     blender -b -P _rigcheck/probe_seg_dist_equiv.py
 """
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 import ast
 import json
 import random
@@ -124,7 +126,7 @@ def main():
     print("  %-24s maxΔ=%-10s %s" % ("N×3 向量化路径", "%.2e" % vec_delta,
                                      "PASS" if vec_delta <= 1e-12 else "FAIL"))
     print("VERDICT", "PASS" if bad == 0 else "FAIL")
-    sys.exit(0 if bad == 0 else 1)
+    raise SystemExit(emit_rc(0 if bad == 0 else 1))
 
 
 if __name__ == "__main__":

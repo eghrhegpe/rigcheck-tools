@@ -22,6 +22,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from script_audit import norm_body, walk, ROOT  # noqa: E402
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 SNAP = os.path.join(ROOT, "reports", "script_snapshot.json")
 # 默认只锁本任务链条上的文件：别人随手改的 1000 个脚本不该天天把闸门刷红
@@ -171,7 +172,7 @@ def main():
         print("  RESPEC 是规范化口径变更（原文未变）；确认后跑 --write 重设基线")
     bad = len(changed) + len(missing) + len(ro)
     print("VERDICT", "PASS" if bad == 0 else "FAIL")
-    sys.exit(0 if bad == 0 else 1)
+    raise SystemExit(emit_rc(0 if bad == 0 else 1))
 
 
 if __name__ == "__main__":

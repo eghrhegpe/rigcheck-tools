@@ -38,6 +38,7 @@ import rig_profile as rp  # noqa: E402
 import riglib  # noqa: E402
 import weight_rebind as wr  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, write_json  # noqa: E402
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 BIND_AUDIT_REV = 2
 
@@ -529,4 +530,4 @@ def main(argv=None) -> int:
 
 if __name__ == "__main__":
     ensure_utf8_stdio()
-    sys.exit(main())
+    raise SystemExit(emit_rc(main()))

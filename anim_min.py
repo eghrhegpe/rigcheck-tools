@@ -39,6 +39,7 @@ __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").
 from core.rig import dominants  # noqa: E402  （唯一实现：core/rig.py）
 from core.io import load_rig  # noqa: E402  （唯一实现：core/io.py）
 from core.eval import evald, evald_full  # noqa: E402  （唯一实现：core/eval.py）
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 
 def clear(ao):
@@ -300,4 +301,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(emit_rc(main()))

@@ -49,6 +49,7 @@ from core.io import load_rig  # noqa: E402  （唯一实现：core/io.py）
 from core.eval import evald, evald_full  # noqa: E402  （唯一实现：core/eval.py）
 from core.geom import sole_z          # 支撑脚掌最低点，唯一实现
 from core.skirt import skirt_pairs as _skirt_pairs   # 裙穿模计数，唯一实现
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 
 
@@ -457,4 +458,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(emit_rc(main()))

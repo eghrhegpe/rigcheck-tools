@@ -37,6 +37,8 @@ from PIL import Image, ImageDraw
 
 import pixlib as P
 import shot_diff as SD
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 DEBRIS_MIN_FRAC = 0.002      # 孤立块至少占前景 0.2% 才算候选（噪点不算）
 DEBRIS_MAX_FRAC = 0.010      # 且不超过主体 1%（更大的交人确认，不自动判死）
@@ -183,4 +185,4 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(emit_rc(main()))
