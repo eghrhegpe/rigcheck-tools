@@ -7,6 +7,8 @@ from mathutils import Vector, Matrix
 
 a = sys.argv[sys.argv.index("--") + 1:]
 src, outd = a[0], a[1]
+import os
+BLEND = float(os.environ.get("BLEND", "0.030"))
 bpy.ops.wm.read_factory_settings(use_empty=True)
 if src.lower().endswith(".obj"): bpy.ops.wm.obj_import(filepath=src)
 else: bpy.ops.import_scene.gltf(filepath=src)
@@ -15,6 +17,17 @@ me = o.data; mw = o.matrix_world
 # 焊接（UV/法线拆开的重复顶点会干扰权重与岛判定）
 bm = bmesh.new(); bm.from_mesh(me)
 bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+bm.verts.ensure_lookup_table(); bm.faces.ensure_lookup_table()
+LOOP = int(os.environ.get("LOOP", "0"))
+LOOPGAP = float(os.environ.get("LOOPGAP", "0.013"))
+if LOOP:
+    for sgn in (1, -1):
+        for zc in (0.278 - LOOPGAP, 0.278 + LOOPGAP):
+            geo = [f for f in bm.faces if all(abs(v.co.y) > 0.15 and v.co.z > 0.68 for v in f.verts)]
+            if geo:
+                bmesh.ops.bisect_plane(bm, geom=geo, plane_co=(0, sgn*zc, 0), plane_no=(0, sgn, 0), dist=1e-5)
+                bm.verts.ensure_lookup_table(); bm.faces.ensure_lookup_table()
+    print("LOOPS added at y=±%.3f, ±%.3f" % (0.278-LOOPGAP, 0.278+LOOPGAP))
 bm.to_mesh(me); bm.free(); me.update()
 co = [mw @ v.co for v in me.vertices]; n = len(co)
 cx = sum(c.x for c in co) / n; cy = sum(c.y for c in co) / n
@@ -85,8 +98,9 @@ for i in range(n):
     elif z > 0.68 and y > 0.155:          # 手臂
         t = y
         if t < 0.20:   w = ramp(t, 0.155, 0.20); add("DEF-upper_arm."+sg, i, w); add("DEF-shoulder."+sg, i, 1-w)
-        elif t < 0.265: add("DEF-upper_arm."+sg, i, 1.0)
-        elif t < 0.295: w = ramp(t, 0.265, 0.295); add("DEF-forearm."+sg, i, w); add("DEF-upper_arm."+sg, i, 1-w)
+        elif t < 0.278 - BLEND/2: add("DEF-upper_arm."+sg, i, 1.0)
+        elif t < 0.278 + BLEND/2:
+            w = ramp(t, 0.278 - BLEND/2, 0.278 + BLEND/2); add("DEF-forearm."+sg, i, w); add("DEF-upper_arm."+sg, i, 1-w)
         elif t < 0.345: add("DEF-forearm."+sg, i, 1.0)
         elif t < 0.370: w = ramp(t, 0.345, 0.370); add("DEF-hand."+sg, i, w); add("DEF-forearm."+sg, i, 1-w)
         else: add("DEF-hand."+sg, i, 1.0)
@@ -145,13 +159,14 @@ def evl():
 EDG = [(e.vertices[0], e.vertices[1]) for e in me.edges]
 pose("T"); V0 = evl()
 L0 = [ (V0[i]-V0[j]).length for i,j in EDG ]
-for k in ("T", "A45", "UP30", "FWD30", "ELB90"):
+for k in (os.environ.get("POSES","T,A45,UP30,FWD30,ELB90")).split(","):
     pose(k); sc.render.filepath = "%s/full_%s.png" % (outd, k)
     bpy.ops.render.render(write_still=True); print("R", k)
     V = evl()
     rs = sorted(abs((V[i]-V[j]).length / L0[t] - 1) for t,(i,j) in enumerate(EDG) if L0[t] > 1e-6)
     arm = sorted(abs((V[i]-V[j]).length / L0[t] - 1) for t,(i,j) in enumerate(EDG) if L0[t] > 1e-6 and abs(co[i].y) > 0.18)
-    print("STRETCH %-6s all max=%.2f p99=%.3f p95=%.3f | arm n=%d max=%.2f p99=%.3f p95=%.3f" % (
-        k, rs[-1], rs[int(len(rs)*0.99)], rs[int(len(rs)*0.95)], len(arm), arm[-1], arm[int(len(arm)*0.99)], arm[int(len(arm)*0.95)]))
+    bad = sum(1 for x in arm if x > 0.20)
+    print("STRETCH %-6s all max=%.2f p99=%.3f | arm n=%d max=%.2f p99=%.3f bad>20%%=%d(%.1f%%)" % (
+        k, rs[-1], rs[int(len(rs)*0.99)], len(arm), arm[-1], arm[int(len(arm)*0.99)], bad, 100.0*bad/len(arm)))
 bpy.ops.export_scene.gltf(filepath=outd + "/v8_full_T.glb", export_format="GLB", use_selection=False, export_animations=False)
 print("OUT", outd + "/v8_full_T.glb")
