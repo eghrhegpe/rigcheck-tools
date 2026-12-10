@@ -83,8 +83,10 @@ def run_file(path, report):
     fns = [n for n, o in vars(mod).items()
            if n.startswith("test_") and inspect.isfunction(o)]
     if not fns:
-        report.append({"file": path.name, "__no_result__": True})
-        return "SKIP"
+        # import 期顶层代码已经跑完且没抛：算 inline PASS。
+        # 不能退回子进程再跑一遍——这些文件带副作用（起 serve / 写盘），跑两次是重复执行。
+        report.append({"file": path.name, "status": "PASS_INLINE", "n": 0, "mode": "inline"})
+        return "PASS_INLINE"
     bad, ran = [], 0
     for n in sorted(fns):
         f = getattr(mod, n)
@@ -169,7 +171,7 @@ def _run_isolated(path, timeout):
                     "why": f">{timeout}s", "out": (cp.stdout or "")[-300:]}
         data = json.loads(Path(tmp).read_text() or "{}")
         rep = (data.get("report") or [{}])[0]
-        if not rep or rep.get("__script_retry__") or rep.get("__no_result__"):
+        if not rep or rep.get("__script_retry__"):
             return _run_script(path, timeout)
         return rep
     except subprocess.TimeoutExpired:

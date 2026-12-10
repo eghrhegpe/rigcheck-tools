@@ -162,8 +162,12 @@ for side, idxs in groups.items():
         P = V[blk]
         uu = arc_param(pts, P)
         for i, ti in zip(blk, uu):
-            if V[int(i), up] >= zcut:
-                # 头/脸区：刚性绑 Head，绝不给发链权重（否则脸被拉变形）
+            # 脸/刘海/头顶一律刚性 Head：判据是"正面且横向在脸宽内"（脸 |y|max=0.075，
+            # 侧发从 0.078 起），不再用 z 阈值——z 阈值会把整头头发都划成刚性（实测只覆盖 5.3%）。
+            latv = abs(float(V[int(i), lat]))
+            faceish = (latv <= 0.080 and float(V[int(i), dep]) > 0.0) \
+                      or V[int(i), up] >= lo + 0.895 * H
+            if faceish:
                 for gg in list(me.vertices[int(i)].groups):
                     mesh.vertex_groups[gg.group].remove([int(i)])
                 mesh.vertex_groups[head_name].add([int(i)], 1.0, "REPLACE")
@@ -174,10 +178,10 @@ for side, idxs in groups.items():
                 continue
             for gg in list(me.vertices[int(i)].groups):
                 mesh.vertex_groups[gg.group].remove([int(i)])
-            if ti < 0.10:
+            if ti < 0.16:
                 w = {head_name: 1.0}
             else:
-                w = {head_name: max(0.0, 1 - (ti - 0.10) / 0.12)}
+                w = {head_name: max(0.0, 1 - (ti - 0.16) / 0.16)}
                 rest = 1 - w[head_name]
                 k = int(np.searchsorted(anchor, ti))
                 if k <= 0:
