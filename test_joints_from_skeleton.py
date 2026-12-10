@@ -14,6 +14,8 @@ sys.path.insert(0, str(HERE))
 
 import numpy as np  # noqa: E402
 import joints_from_skeleton_core as core  # noqa: E402
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 OK, BAD = 0, []
 
@@ -207,4 +209,4 @@ _MIN = 44
 if OK + len(BAD) < _MIN:
     print("  FAIL 断言总数 %d < %d（有测试没跑到）" % (OK + len(BAD), _MIN))
     BAD.append(("count-floor", ""))
-sys.exit(1 if BAD else 0)
+raise SystemExit(emit_rc(1 if BAD else 0))

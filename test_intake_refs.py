@@ -29,6 +29,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 from rigcheck_util import ensure_utf8_stdio      # noqa: E402
 ensure_utf8_stdio()
 from genintake import _fix_refs                   # noqa: E402
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 MAP = {
     "莲-水手服三角面_副本_basecolor.jpg": "lian-ss-v1_basecolor.jpg",
@@ -110,4 +112,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(emit_rc(main()))

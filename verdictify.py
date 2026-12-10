@@ -1,17 +1,26 @@
 # -*- coding: utf-8 -*-
-"""verdictify.py — 把 `sys.exit(X)` 换成 `raise SystemExit(emit_rc(X))`（B4 批量接末行）。
+"""verdictify.py — 把出口换成 `raise SystemExit(emit_rc(X))`（B4 批量接末行）。
 
 纪律（与 §19 一致）：**X 的求值不变、rc 不变、人读文本不变**，只多一行 `RESULT {json}`。
 所以这不是"改判据"，是"补出口"。
 
-做法：AST 定位那条唯一 `sys.exit(...)` 调用，按列切片替换成 `raise SystemExit(emit_rc(...))`，
-再在 import 区补 `from core.verdict import emit_rc`。不动任何别的字符（行号会往下挪）。
+认两种写法（同一件事）：
+    sys.exit(X)              →  raise SystemExit(emit_rc(X))
+    raise SystemExit(X)      →  raise SystemExit(emit_rc(X))
+
+三个踩过的坑，都写进代码里了：
+1. import 插哪：按 **AST** 找最后一条模块级 import。文本扫会撞上 docstring 里以 `from` 开头的
+   说明行，把 `from __future__` 挤到后面 —— `composite_verdict` / `probe_deform` 当场编译失败。
+2. bootstrap 不能假定 `os`/`sys` 已导入：`rig_profile.py` 只有 `import sys`，旧 BOOT 直接 NameError
+   （模拟盘上 6 个文件 rc 0→1）。现在用 `__import__` 自给自足。
+3. 出口跨多行时不能单行切段：`raise SystemExit(testkit.sweep(globals(), ...))` 在盘上一排，
+   单行切会把字符串切断。改成**两点插字**（在左括号后插 `emit_rc(`、在原右括号后插 `)`）。
 
 用法：
     python3 verdictify.py --check            # 只体检，列出能不能接
     python3 verdictify.py --all              # 对所有合格文件接上
     python3 verdictify.py -- <file...>       # 指定文件
-    运行后必跑: probe_verdict_batch2.py
+    运行后必跑: probe_verdict_batch2.py / verdict_plan.py --apply
 """
 from __future__ import annotations
 
@@ -23,33 +32,62 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-BOOT = 'sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))\n'
+BOOT = ('__import__("sys").path.insert(0, '
+        '__import__("os").path.dirname(__import__("os").path.abspath(__file__)))\n')
 IMPORT = "from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）\n"
 
 
 def exit_calls(tree):
+    """两种出口都认：`sys.exit(X)` 与 `raise SystemExit(X)`。"""
     out = []
     for n in ast.walk(tree):
         if (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
                 and n.func.attr == "exit" and isinstance(n.func.value, ast.Name)
                 and n.func.value.id == "sys"):
             out.append(n)
+        elif (isinstance(n, ast.Raise) and isinstance(n.exc, ast.Call)
+              and getattr(n.exc.func, "id", "") == "SystemExit"):
+            out.append(n)
     return out
 
 
+def _messagey(node):
+    """实参是不是"消息"（字符串拼出来的东西）。这种退出 rc 恒为 1，接上去会把消息当 rc。"""
+    if isinstance(node, (ast.JoinedStr,)):
+        return True
+    if isinstance(node, ast.Constant):
+        return isinstance(node.value, str)
+    if isinstance(node, ast.BinOp):
+        return _messagey(node.left) or _messagey(node.right)
+    if isinstance(node, (ast.BoolOp,)):
+        return any(_messagey(v) for v in node.values)
+    if isinstance(node, ast.IfExp):
+        return _messagey(node.body) or _messagey(node.orelse)
+    return False
+
+
+def _args_of(call):
+    return call.args if isinstance(call, ast.Call) else call.exc.args
+
+
 def classify(path):
-    """→ (ok, reason)。合格条件：唯一 sys.exit、已 import emit_rc 或能补 import、有 bootstrap 或能补。"""
-    src = io.open(path, encoding="utf-8").read()
+    """→ (ok, reason)。合格条件：唯一出口、恰好一个实参且不是消息字符串、还没接过。"""
+    src = io.open(path, encoding="utf-8", errors="replace").read()
     try:
         tree = ast.parse(src)
     except SyntaxError as e:
         return False, "语法错:%s" % e.msg
     calls = exit_calls(tree)
     if len(calls) != 1:
-        return False, "sys.exit 出现 %d 次（要恰好 1 次，多处改不清）" % len(calls)
-    if len(calls[0].args) != 1:
-        return False, "sys.exit 无参数（rc 由 None 决定，接不接都一样，先不动）"
-    if src.count("emit_rc(") :
+        return False, "出口出现 %d 次（要恰好 1 次，多处改不清）" % len(calls)
+    args = _args_of(calls[0])
+    if len(args) != 1:
+        return False, "出口无参数（rc 由 None 决定，接不接都一样，先不动）"
+    a0 = args[0]
+    if _messagey(a0):
+        # sys.exit("用法说明")：字符串走 stderr、rc 记 1；emit_rc 会把这个字符串当 rc 塞进 JSON
+        return False, "实参是字符串（消息型退出），不接"
+    if "emit_rc(" in src:
         return False, "已接过"
     if IMPORT in src:
         return False, "已有 import 但没接（异常，人工看）"
@@ -57,8 +95,15 @@ def classify(path):
 
 
 def bootstrap_ok(src):
-    return ("sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))" in src
-            or "__import__(\"sys\").path.insert" in src)
+    return ('from core.verdict import emit_rc' in src
+            and '__import__("sys").path.insert' in src) or \
+           'sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))' in src
+
+
+def _insert(lines, ln, col, text):
+    """在 (行号 1 基, 列) 处插字，跨行也安全。"""
+    cur = lines[ln - 1]
+    lines[ln - 1] = cur[:col] + text + cur[col:]
 
 
 def convert(path):
@@ -66,16 +111,25 @@ def convert(path):
     tree = ast.parse(src)
     call = exit_calls(tree)[0]
     lines = src.splitlines(keepends=True)
-    ln = lines[call.lineno - 1]
-    # 该行可能整句就是 sys.exit(...)；按列精确切，保留前导缩进与行尾
-    pre, post = ln[: call.col_offset], ln[call.end_col_offset:]
-    assert pre.strip() == "", (path, "sys.exit 前面还有别的语句：%r" % pre)
-    inner = ln[call.col_offset + len("sys.exit("): call.end_col_offset - 1]
-    lines[call.lineno - 1] = pre + "raise SystemExit(emit_rc(" + inner + "))" + post
+
+    if isinstance(call, ast.Raise):
+        open_at = (call.lineno, call.col_offset + len("raise SystemExit("))
+        assert lines[call.lineno - 1][call.col_offset:].startswith("raise"), (path, "raise 行形状异常")
+        _insert(lines, open_at[0], open_at[1], "emit_rc(")
+        close_at = (call.end_lineno, call.end_col_offset - 1 + len("emit_rc("))
+    else:
+        open_at = (call.lineno, call.col_offset + len("sys.exit("))
+        line0 = lines[call.lineno - 1]
+        assert line0[call.col_offset:].startswith("sys.exit("), (path, "sys.exit 行形状异常：%r" % line0)
+        lines[call.lineno - 1] = (line0[:call.col_offset] + "raise SystemExit(emit_rc("
+                                  + line0[open_at[1]:])
+        shift = len("raise SystemExit(emit_rc(") - len("sys.exit(")
+        close_at = (call.end_lineno, call.end_col_offset - 1 + shift)
+    _insert(lines, close_at[0], close_at[1] + 1, ")")      # 补 emit_rc 的右括号（落在原右括号之后）
     out = "".join(lines)
 
-    # import：按 **AST** 找最后一条模块级 import（文本扫会撞上 docstring 里以 from/import 开头的行），
-    # 插在它后面；没有 bootstrap 就先补 bootstrap。__future__ 必须留在最前面。
+    # import：按 **AST** 找最后一条模块级 import，插在它后面；没有 bootstrap 就先补 bootstrap。
+    # __future__ 必须留在最前面（它只能出现在 docstring 之后）。
     tree2 = ast.parse(out)
     imports = [n for n in tree2.body if isinstance(n, (ast.Import, ast.ImportFrom))]
     ls = out.splitlines(keepends=True)
@@ -89,7 +143,8 @@ def convert(path):
         ls[at:at] = [BOOT, IMPORT, "\n"]
     out = "".join(ls)
     io.open(path, "w", encoding="utf-8").write(out)
-    return inner.strip()
+    ast.parse(out)                                   # 写盘后立刻自检语法，坏了当场炸
+    return ast.unparse(exit_calls(ast.parse(out))[0])[:60]
 
 
 def candidates(only_verdict=True):
@@ -145,10 +200,10 @@ def main():
             subprocess.run(["git", "checkout", "--", p])
             continue
         done.append((f, inner))
-        print("OK   %-36s sys.exit(%s)" % (f, inner))
+        print("OK   %-36s %s" % (f, inner))
     print("VERDICTIFY_DONE %d" % len(done))
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())

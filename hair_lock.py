@@ -15,7 +15,7 @@
      逐块各算 t 会让相邻发丝在同高度取到不同权重 → 颜色交错、摆动时缝隙。
   4. u<0.10 全 Head，之后 Head 斜坡退出，三锚（0.25/0.56/0.85）线性过渡。
 """
-import bpy, sys, math
+import bpy, os, sys, math
 import numpy as np
 from collections import defaultdict
 a=sys.argv[sys.argv.index("--")+1:]
@@ -73,12 +73,19 @@ def build(side, idxs):
         pts.append(P[m][:,[0,1,2]].mean(axis=0) if m.sum() else None)
     pts=[p for p in pts if p is not None]
     pts=np.array(pts)
+    # 端点用真极值带：6 箱质心会让梢端内缩（莲实测 tail z 0.709 vs 发件底 0.637 = 68mm 无骨）。
+    top=P[t<0.04]; bot=P[t>0.96]
+    if len(top): pts[0]=top.mean(axis=0)
+    if len(bot): pts[-1]=bot.mean(axis=0)
     # 按 t 区间等分 → 采样位置
     def pos(u):
         f=np.clip(u,0,1)*(len(pts)-1); i=int(np.floor(f)); j=min(i+1,len(pts)-1)
         return pts[i]*(1-(f-i))+pts[j]*(f-i)
-    names=["hair%s_%02d"%(side,i+1) for i in range(3)]
-    seg=[(0.10,0.40),(0.40,0.72),(0.72,0.98)]
+    SEG=int(os.environ.get("HAIR_SEG") or "3")
+    U0,U1=0.06,0.99          # u 是归一弧长，故等 u 步 = 等骨长（不是等 z）
+    edges=[U0+(U1-U0)*k/SEG for k in range(SEG+1)]
+    names=["hair%s_%02d"%(side,i+1) for i in range(SEG)]
+    seg=list(zip(edges[:-1],edges[1:]))
     return names,seg,pos,t,zmax,zmin,pts
 
 for side,idxs in locks.items():
@@ -116,7 +123,7 @@ for side,idxs in locks.items():
     for nm in names:
         if nm not in hair.vertex_groups: hair.vertex_groups.new(name=nm)
     gname={vg.index:vg.name for vg in hair.vertex_groups}
-    anchor=[0.25,0.56,0.85]
+    anchor=[(t0+t1)/2.0 for t0,t1 in seg]   # 每段中点当锚：段数一变锚跟着走
     for i in np.concatenate(idxs):
         ti=float(t[np.searchsorted(np.concatenate(idxs),i)]) if False else None
     # 逐顶点：弧长参数 u（整束共用脊线）

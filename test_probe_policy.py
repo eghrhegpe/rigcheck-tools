@@ -19,8 +19,11 @@ def test_bones_argument_only_clips_to_armature():
     p = pp.probes_for("accessory_sleeve", bones={"DEF-spine.003", "DEF-upper_arm.L"})
     assert p == ("DEF-spine.003", "DEF-upper_arm.L")
 import testkit  # noqa: E402
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 
 if __name__ == "__main__":
-    raise SystemExit(testkit.sweep_or_raise(globals(), "probe_policy", utf8=False,
+    raise SystemExit(emit_rc(testkit.sweep_or_raise(globals(), "probe_policy", utf8=False,
                                            summary="{total} 项全过"))
+)

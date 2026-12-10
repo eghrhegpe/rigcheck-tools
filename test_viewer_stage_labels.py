@@ -10,6 +10,8 @@
   4) 用户可见文案里不再出现 S3.5a/S3.5b（旧文件名与历史 doc 指针除外）。
 """
 from pathlib import Path
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 HERE = Path(__file__).resolve().parent
 VIEWER = HERE / "defect_viewer"
@@ -52,4 +54,4 @@ ok("uv 无 S3.5a/b（文件名 S3.5检查.json 除外）", "S3.5a" not in uv and
 print(f"{N[0] - len(FAIL)}/{N[0]} 通过")
 for name in FAIL:
     print("  FAIL " + name)
-raise SystemExit(1 if FAIL else 0)
+raise SystemExit(emit_rc(1 if FAIL else 0))

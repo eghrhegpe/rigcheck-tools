@@ -32,6 +32,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import SNAPSHOT_BACKUP_DIR  # 快照夹（docs/148）单一来源
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 # 第三方 clone 树 / 试验中间件 / 工具仓 / 引擎缓存——全排除。
 # upstream/ 尤其关键：6 个 clone 仓库 509 个 md 全是它们的，不排除则扫描是废数。
@@ -207,4 +208,4 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(emit_rc(main()))

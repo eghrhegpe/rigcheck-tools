@@ -5,6 +5,8 @@ import sys
 import numpy as np
 
 from core.part_vote import chain_of_bone, vote
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 FAIL = []
 
@@ -73,4 +75,4 @@ ck("dominance: 0.45/0.35 不过", d2 == {}, str(d2))
 
 TOT = len(cases) + 6 + 5 + 4
 print("\n%d/%d PASS" % (TOT - len(FAIL), TOT))
-sys.exit(1 if FAIL else 0)
+raise SystemExit(emit_rc(1 if FAIL else 0))

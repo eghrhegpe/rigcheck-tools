@@ -9,6 +9,8 @@ import sys
 
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
 import rigcheck_util as U  # noqa: E402
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 FAIL = []
 
@@ -60,4 +62,4 @@ if __name__ == "__main__":
     test_filter_targets()
     test_from_regex()
     print("\n结果：%s" % ("全绿" if not FAIL else "FAIL %d 项" % len(FAIL)))
-    sys.exit(1 if FAIL else 0)
+    raise SystemExit(emit_rc(1 if FAIL else 0))

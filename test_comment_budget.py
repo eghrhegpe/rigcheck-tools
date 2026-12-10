@@ -58,6 +58,8 @@ ok("每个文件开头都有一句说明", all(with_header),
 # ---- 后端：viewer_serve.py（2026-12-06 同口径处理）----
 import ast
 import re
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 vs_src = (HERE / "viewer_serve.py").read_text(encoding="utf-8")
 vs_tree = ast.parse(vs_src)
@@ -78,5 +80,5 @@ if FAIL:
     print("FAIL %d/%d:" % (len(FAIL), N[0]))
     for f in FAIL:
         print("  -", f)
-    sys.exit(1)
+    raise SystemExit(emit_rc(1))
 print(f"PASS {N[0]} 项（注释 {tot['comment_lines']} 行 / {tot['comment_chars']} 字 / 编号 {tot['refs']}）")

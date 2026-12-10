@@ -43,6 +43,8 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 from rigcheck_util import emit_json, ensure_utf8_stdio  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 # ── spec 语法（只有四种形态，够用就不再加） ────────────────────────────────
 #   "str" / "str|null"        标量，竖线分隔允许的类型
@@ -358,4 +360,4 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(emit_rc(main()))

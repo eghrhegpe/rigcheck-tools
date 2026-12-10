@@ -17,6 +17,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bone_solid import (SOLID_MIN, THIN_MIN, classify, sample_points,  # noqa: E402
                         solid_angle, winding_from_omega)
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 ensure_utf8_stdio()
 FAILS, N = [], [0]
@@ -76,4 +78,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(emit_rc(main()))

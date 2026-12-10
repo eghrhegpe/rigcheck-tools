@@ -20,6 +20,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 import script_audit as A  # noqa: E402
 import testkit  # noqa: E402
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 
 def h(src: str) -> str:
@@ -144,4 +146,4 @@ def main():
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(emit_rc(main()))

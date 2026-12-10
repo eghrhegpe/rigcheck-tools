@@ -98,8 +98,10 @@ def t_orient_width_to_x():
     W2, rot2 = C.orient(np.array([[-0.4, -0.1, 0.0], [0.4, 0.1, 1.0]]))
     assert rot2 == 0
 import testkit  # noqa: E402
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 
 if __name__ == "__main__":
-    raise SystemExit(testkit.sweep(globals(), ok="  PASS {name}", bad="  FAIL {name}: {err}",
-                                  err_fmt=str, summary="body_meter 7 项，失败 {fails}"))
+    raise SystemExit(emit_rc(testkit.sweep(globals(), ok="  PASS {name}", bad="  FAIL {name}: {err}",
+                                  err_fmt=str, summary="body_meter 7 项，失败 {fails}")))

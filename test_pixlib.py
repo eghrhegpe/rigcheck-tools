@@ -15,6 +15,8 @@ sys.path.insert(0, str(HERE))
 
 import numpy as np
 import pixlib as P
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 FAIL, N = [], [0]
 
@@ -69,4 +71,4 @@ ok("bbox_delta zero", P.bbox_delta(b, b) == 0)
 for f in FAIL:
     print("FAIL " + f)
 print("%d/%d" % (N[0] - len(FAIL), N[0]))
-raise SystemExit(1 if FAIL else 0)
+raise SystemExit(emit_rc(1 if FAIL else 0))

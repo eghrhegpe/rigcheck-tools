@@ -7,6 +7,8 @@ sys.path.insert(0, HERE)
 
 import content_energy_probe as ce  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 ROOT = os.path.join(os.path.dirname(HERE), "rigcheck-dist")
 
@@ -42,4 +44,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     ensure_utf8_stdio()
-    raise SystemExit(main())
+    raise SystemExit(emit_rc(main()))

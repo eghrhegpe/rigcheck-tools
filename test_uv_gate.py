@@ -20,6 +20,8 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 import uv_verdict as V
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 
 def _r(**kw):
@@ -79,4 +81,4 @@ if __name__ == "__main__":
             bad += 1
             print("FAIL %s: %s" % (t.__name__, e))
     print("test_uv_gate %d/%d PASS" % (len(tests) - bad, len(tests)))
-    raise SystemExit(1 if bad else 0)
+    raise SystemExit(emit_rc(1 if bad else 0))

@@ -11,6 +11,8 @@ import numpy as np
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 from core import topo  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 FAIL = []
 
@@ -104,4 +106,4 @@ uf = sorted(uf.values(), key=len)
 ck("并查集与 BFS 分区逐壳一致", [len(x) for x in uf] == [len(x) for x in bfs])
 
 print(("ALL PASS" if not FAIL else "FAILED: " + ", ".join(FAIL)))
-sys.exit(1 if FAIL else 0)
+raise SystemExit(emit_rc(1 if FAIL else 0))

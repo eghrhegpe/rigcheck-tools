@@ -8,6 +8,7 @@ import os, sys, unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import topology
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 
 class P:
@@ -60,4 +61,4 @@ class TestShellDef(unittest.TestCase):
 
 if __name__ == "__main__":
     r = unittest.main(exit=False, verbosity=2).result      # 显式给失败码，别让 selftest 零判别
-    sys.exit(0 if r.wasSuccessful() else 1)
+    raise SystemExit(emit_rc(0 if r.wasSuccessful() else 1))

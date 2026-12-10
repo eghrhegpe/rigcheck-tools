@@ -11,6 +11,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import weight_diff as wd
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 
 def case_parse_space():
@@ -57,4 +59,4 @@ if __name__ == "__main__":
         print(("  OK " if ok else "  FAIL ") + name)
         bad += 0 if ok else 1
     print("weight_diff 参数解析 %d 项%s" % (len(CASES), "全过" if not bad else "有 %d 项不过" % bad))
-    sys.exit(1 if bad else 0)
+    raise SystemExit(emit_rc(1 if bad else 0))

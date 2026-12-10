@@ -8,6 +8,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import skin_classify as sk  # noqa: E402
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 FAIL = []
 
@@ -84,4 +85,4 @@ if __name__ == "__main__":
     test_wrist_t()
     test_arm_strips()
     print("FAILED %d" % len(FAIL))
-    sys.exit(1 if FAIL else 0)
+    raise SystemExit(emit_rc(1 if FAIL else 0))

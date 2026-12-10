@@ -27,6 +27,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 from rigcheck_util import ensure_utf8_stdio      # noqa: E402
 ensure_utf8_stdio()
 from glb_uv_peek import grade                    # noqa: E402
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 KOHARU = dict(vt=179690, islands=1265, spread_x=8.9, isl_median=22675.4, isl_worst=1104.1,
               worst_major=4901.0, blur_n=0, blur_area_pct=0.0, materials=1,
@@ -95,4 +97,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(emit_rc(main()))

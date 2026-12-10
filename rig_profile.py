@@ -17,6 +17,8 @@
   - SHOT_* / TEX_* 出图与贴图：纯口径。
 """
 import sys
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 RIG_PROFILE_REV = 1
 
@@ -98,4 +100,4 @@ def main() -> int:
 if __name__ == "__main__":
     from rigcheck_util import ensure_utf8_stdio
     ensure_utf8_stdio()
-    sys.exit(main())
+    raise SystemExit(emit_rc(main()))

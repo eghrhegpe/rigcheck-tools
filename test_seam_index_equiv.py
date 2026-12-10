@@ -18,6 +18,8 @@ from seam_real_probe import seam_pairs, DIST  # noqa: E402
 from seam_index import seam_pairs_fast  # noqa: E402
 
 import numpy as np  # noqa: E402
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 ensure_utf8_stdio()
 
@@ -81,4 +83,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(emit_rc(main()))

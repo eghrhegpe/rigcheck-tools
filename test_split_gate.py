@@ -177,13 +177,15 @@ def test_uv_single_part_is_skip_not_pass():
     msg = {c["code"]: c["msg"] for c in r["codes"]}["G3"]
     assert "SKIP" in msg, msg
 import testkit  # noqa: E402
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 
 if __name__ == "__main__":
     ensure_utf8_stdio()
-    raise SystemExit(testkit.sweep(globals(), prefix="test_", bad="FAIL {name}: {err}",
+    raise SystemExit(emit_rc(testkit.sweep(globals(), prefix="test_", bad="FAIL {name}: {err}",
                                   err_fmt=str, summary="{n}/{total} 通过"))
-# ── T2 退回重生成出口（docs/1003）：破洞 / 粘连 / 缺面 ─────────────────────
+)# ── T2 退回重生成出口（docs/1003）：破洞 / 粘连 / 缺面 ─────────────────────
 def test_regen_holes():
     r = g.judge(parts(), 3, topo={"holes": 1200, "edges": 40000, "faces": 20000,
                                   "nonmanifold": 0, "degenerate": 0, "watertight": True})

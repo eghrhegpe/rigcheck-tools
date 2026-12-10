@@ -9,6 +9,8 @@
 import numpy as np
 
 import saliency as sl
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 OK = FAIL = 0
 
@@ -74,6 +76,6 @@ check("分裂岛两座都可达（无 1e9）", bool((d2 < 1e8).all()))
 
 # —— H. 真实件上的指纹（有资产才跑） ——
 print("OK %d 项（field/local_maxima/ring_mask/classify/seeds 边界）" % OK)
-raise SystemExit(1 if FAIL else 0)
+raise SystemExit(emit_rc(1 if FAIL else 0))
 
 

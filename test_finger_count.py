@@ -28,6 +28,8 @@ E = np.array([[0, 1], [1, 2], [2, 0],      # 底边把手掌连起来（绕路�
               [3, 4], [4, 5], [5, 3],
               [0, 3]])
 from saliency import build_adj  # noqa: E402
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 adj = build_adj(E, np.linalg.norm(V[E[:, 0]] - V[E[:, 1]], axis=1))
 hand = list(range(6))
@@ -62,4 +64,4 @@ for _n in ("DEF-upperarm.L", "DEF-shin.R", "sleeve_R"):
     check("非手部组名不命中 %s" % _n, not fc.HAND_GROUP_PAT.search(_n))
 
 print("OK %d 项（tip_pair_web / web_verdict 边界）" % OK)
-raise SystemExit(1 if FAIL else 0)
+raise SystemExit(emit_rc(1 if FAIL else 0))

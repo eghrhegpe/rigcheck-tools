@@ -13,6 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 import manifest  # noqa: E402
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 CASES = 0
 
@@ -80,5 +82,5 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())   # 失败靠 AssertionError 抛，这里把成功明确成 0；别让 selftest 恒退 0
+    raise SystemExit(emit_rc(main()))   # 失败靠 AssertionError 抛，这里把成功明确成 0；别让 selftest 恒退 0
     print(f"PASS {CASES} 项")

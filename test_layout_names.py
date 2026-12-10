@@ -21,6 +21,8 @@ from rigcheck_util import ensure_utf8_stdio   # noqa: E402  (docs/143 修复 #6)
 ensure_utf8_stdio()
 import run as runmod          # noqa: E402  (_is_model_dir → status_scan.is_model_dir_name)
 import status_scan as ss      # noqa: E402  (_RE_REF_REL / is_model_dir_name)
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 # ── 语料：真树在盘的名字 + 合成边界名 ──────────────────────────────────────
 # R20-B7：REAL 改为 (name, note, expected) 三元组——旧格式只写名字没期望值，
@@ -99,4 +101,4 @@ def main():
 
 if __name__ == "__main__":
     # R38-F63：main() 返回 drift 列表（非空 = 判据与期望不符），原样丢弃 ⇒ 漂移也退 0。
-    sys.exit(1 if main() else 0)
+    raise SystemExit(emit_rc(1 if main() else 0))

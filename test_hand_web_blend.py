@@ -24,9 +24,11 @@ def t_palm():
 def t_other():
     assert hw.classify_edge(None, None) == "other"
 import testkit  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 
 def main():
     return testkit.sweep(globals())
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(emit_rc(main()))

@@ -33,9 +33,11 @@ def t_short_path_no_crash():
     p = np.array([[0, 0, 0]], float)
     assert np.allclose(hb.path_point(p, 0.7), [0, 0, 0])
 import testkit  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 
 def main():
     return testkit.sweep(globals())
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(emit_rc(main()))

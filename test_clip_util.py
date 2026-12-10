@@ -11,6 +11,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import clip_util as cu  # noqa: E402
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 
 def mk(part, move, bone, dom="DEF-spine", n=400):
@@ -83,4 +85,4 @@ if __name__ == "__main__":
                 print("FAIL", name)
                 bad += 1
     print("\nclip_util 判据 %d 项，失败 %d 项" % (ok + bad, bad))
-    sys.exit(1 if bad else 0)
+    raise SystemExit(emit_rc(1 if bad else 0))

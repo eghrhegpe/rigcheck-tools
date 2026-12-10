@@ -14,6 +14,8 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 import seam_zones as Z
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 
 def grid_plate(n=9, size=240.0):
@@ -144,4 +146,4 @@ def main():
 
 if __name__ == "__main__":
     main()
-    sys.exit(0)
+    raise SystemExit(emit_rc(0))

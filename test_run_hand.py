@@ -32,9 +32,11 @@ def t_explicit_task():
     # 只用于确认 import 路径正常（mode 参数目前只影响调用方是否阻断）
     assert hand_block_state(rep("FAIL", []), mode="warn")[0] == "FAIL"
 import testkit  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 
 def main():
     return testkit.sweep(globals())
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(emit_rc(main()))

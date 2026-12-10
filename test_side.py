@@ -11,6 +11,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from rigcheck_util import side_of, side_or_x  # noqa: E402
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 RIGIFY = ["DEF-shin.L.001", "DEF-upper_arm.R", "DEF-thigh.L", "DEF-hand.R.002",
           "ORG-foot.L.001", "foot_fk.L", "thigh_ik.R", "torso", "DEF-spine.006", "spine.005"]
@@ -75,4 +77,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(emit_rc(main()))
