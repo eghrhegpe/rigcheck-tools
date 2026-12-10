@@ -3,6 +3,20 @@ export function createViewportController({ $, getTab, getVtab }) {
   let borrower = null;   // null | 'variant' | 'uv' | 'anim'；null = 视口在形变页 #dViewStage（默认家）
   let hostId = null;
 
+  // R49-F3：画布操作提示随借用方走——写死形变文案会让白模页左上说「点姿态」、左下说「点连通块」。
+  const STAGE_HINT = {
+    variant: '拖动旋转 · 滚轮缩放 · 点连通块看判据',
+    uv: '拖动旋转 · 滚轮缩放 · 顶点色 = UV 密度',
+    anim: '拖动旋转 · 滚轮缩放 · 逐帧热力着色',
+    defect: '拖动旋转 · 滚轮缩放 · 点姿态自动对准最坏边',
+  };
+  function setStageHint(who) {
+    const h = $('viewport')?.querySelector('.viewport-hint');
+    if (!h) return;
+    h.textContent = STAGE_HINT[who] || STAGE_HINT.defect;
+    h.dataset.stage = who || 'defect';
+  }
+
   const whiteStageActive = () => (getTab() === 'variant' && getVtab() === '3d') || borrower === 'uv';
 
   function borrowViewport(host, who) {
@@ -17,6 +31,7 @@ export function createViewportController({ $, getTab, getVtab }) {
     host.hidden = false;
     hostId = host.id;
     borrower = who;
+    setStageHint(who);
     if (who === 'variant') {
       $('pane-variant').classList.add('v3d-open');
       $('pane-variant').style.display = 'flex';   // showPane 的内联 block 优先级高于 class
@@ -42,6 +57,7 @@ export function createViewportController({ $, getTab, getVtab }) {
     hostId = null;
     borrower = null;
     ($('dViewStage') || $('pane-defect')).appendChild(vp);
+    setStageHint(null);   // 还回形变页：提示跟回家
   }
 
   return {

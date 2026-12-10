@@ -111,10 +111,11 @@ def resolution_stats(xs, ys, zs, tris, band=(57000, 62000), coarse_rel=0.0075):
         gen = "remesh-capped"
     else:
         gen = "adaptive"
-    rules = [f"面数 {nt}（顶带 {lo}–{hi}）" if in_band else f"面数 {nt} 不在顶带 {lo}–{hi}",
+    # R49-F7：口径写明「三角面」——part_peek 的 f 是 OBJ 多边形行数，两者同屏都叫「面数」差近一倍。
+    rules = [f"三角面数 {nt}（顶带 {lo}–{hi}）" if in_band else f"三角面数 {nt} 不在顶带 {lo}–{hi}",
              f"细节 {rel * 100:.2f}% 身高" + ("（偏粗，提示线 0.75%）" if rel >= coarse_rel else "")]
     if gen == "high-density":
-        rules.insert(0, f"高密度源：{nt} 面，不在 remesh 顶带内")
+        rules.insert(0, f"高密度源：{nt} 三角面，不在 remesh 顶带内")
     if scale != "ok":
         rules.insert(0, f"尺度 {bb:.0f}mm 出 {SCALE_BAND[0]:.0f}–{SCALE_BAND[1]:.0f}mm 带"
                         + ("（疑似 100× 单位错乱）" if scale == "unit-suspect" else "（疑似过小/贴片件）"))

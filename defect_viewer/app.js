@@ -280,7 +280,7 @@ let _vGateNote = null, _vGateState = {};
 function applyVariantTabGate(nVariants, genName) {
   const g = _vGateState = { quad: nVariants >= 2, parts: nVariants >= 1 };
   const why = {
-    quad: nVariants >= 2 ? '' : `仅 ${nVariants} 版登记，4模同框至少需 2 版`,
+    quad: nVariants >= 2 ? '' : `仅 ${nVariants} 版登记，多模同框至少需 2 版`,
     parts: nVariants >= 1 ? '' : (genName ? `生成源「${genName}」无变体读数（先跑 variant_scan）` : '尚无已登记的逐件读数'),
   };
   for (const s of V_TAB_SPECS) {
@@ -297,7 +297,7 @@ function applyVariantTabGate(nVariants, genName) {
   }
   _vGateNote = blocked;
   if (g[vTab] === false) {
-    // 当前停在 4模同框、但新资产不足 2 版：落到单版 3D，不要直接甩回概览（会丢掉“正在看模型”的上下文）。
+    // 当前停在多模同框、但新资产不足 2 版：落到单版 3D，不要直接甩回概览（会丢掉“正在看模型”的上下文）。
     const fallback = vTab === 'quad' ? '3d' : 'overview';
     vTab = fallback;
     setVariantTab(fallback);
@@ -367,11 +367,11 @@ async function openVariant3D(obj, dir) {
 }
 function setVariantTab(tab) {
   if (!V_TAB_BY_KEY[tab]) tab = 'overview';
-  // 4模不可用时优先落单版 3D，别把用户甩回概览；3D 也禁用才退 overview。
+  // 多模同框不可用时优先落单版 3D，别把用户甩回概览；3D 也禁用才退 overview。
   if (tab === 'quad' && $('quadBtn')?.disabled) tab = '3d';
   if ($(V_TAB_BY_KEY[tab].id)?.disabled) tab = 'overview';   // 门控态不接受禁用 tab（深链已退回，这里是点击兜底）
   vTab = tab;
-  const stage = V_TAB_BY_KEY[tab].stage;   // 3D / 4模同框占用借来的 #viewport
+  const stage = V_TAB_BY_KEY[tab].stage;   // 3D / 多模同框占用借来的 #viewport
   for (const s of V_TAB_SPECS) {
     const panel = $(s.panel); if (panel) panel.hidden = s.key !== tab;
     const el = $(s.id); if (!el) continue;
@@ -379,7 +379,7 @@ function setVariantTab(tab) {
     el.setAttribute('aria-selected', s.key === tab ? 'true' : 'false');
     el.tabIndex = s.key === tab ? 0 : -1;   // 154 §六：roving tabindex 随切换同步
   }
-  $('v3dPick').hidden = tab !== '3d';   // 4模同框四版同看，顶部单版切换器隐藏
+  $('v3dPick').hidden = tab !== '3d';   // 多模同框四版同看，顶部单版切换器隐藏
   syncUrl({ tab: 'variant' });
   if (!stage) {
     if (quadOn) exitQuad();          // 离开舞台：先释放四份场景
@@ -398,7 +398,7 @@ function setVariantTab(tab) {
       else ensureVariant3D();      // 没进过单版：取第一版铺上，别留空舞台
     });
   } else if (tab === 'quad' && !quadOn) {
-    toggleQuad();   // 4模同框：async 取 4 份读数后借视口铺 2×2
+    toggleQuad();   // 多模同框：async 取 4 份读数后借视口铺 2×2
   }
 }
 function takeDeepObj() {
@@ -778,6 +778,8 @@ async function renderVariantGuide(idx = _vPicked) {
     .filter(k => acts[k]).map(k => `${k} ${acts[k]}`).join(' · ') || '无';
   const longBand = cp.filter(p => bandSpan(p) >= 3).length;   // 167-2：按 bbox 跨度，不再用重心 y_band 冒充跨度
   const GUIDE = {
+    edge: `红=非流形边（≥3 面共边）· 品红=绕向翻转（2 面反向）；短边 <0.5mm 不画（投影即噪点），与服务端边级图同口径。`
+      + `点连通块看该件判据；整件分级看「分级总览」。`,
     clay: '先看整体轮廓；发现局部异常后切「判据分色」定位。',
     comp: `焊后${partTerm('component')} ${parts.length} 个（0.1mm 焊，≠${partTerm('semantic')}）。数量明显多于${partTerm('semantic')}数 = 拓扑碎块/未焊，不是真的拆成了这么多件。`,
     sus: `本版 <span class="part-hit">${sus} 个</span>可疑${partTerm('component')}（${kindText}）${(() => { const n = cp.filter(p => p.severity_tag === 'STRUCTURAL').length; return n ? `，其中<b style="color:#ffb347">结构破损 ${n} 件</b>（高密度非流形，建议局部修复或重摇，不降级）` : ''; })()}。按处置候选：${actText}（回生成端=先目检是否真缺件）；点橙红区域看具体是哪一个。${srcNote}`,
@@ -1106,7 +1108,8 @@ const wireDefectTabs = defectTabs.wireDefectTabs;
 const renderPoseBar = defectTabs.renderPoseBar;
 const renderPoseTable = defectTabs.renderPoseTable;
 
-const makeVariantReadsCtx = () => ({ $, curAsset: () => curAsset, setVariantTab: t => setVariantTab(t) });
+const makeVariantReadsCtx = () => ({ $, curAsset: () => curAsset, setVariantTab: t => setVariantTab(t),
+  focus: () => _vFocus, pickVariant: n => pickVariantFromData(n) });
 const variantReads = createVariantReads(makeVariantReadsCtx());
 const renderVariantSelection = variantReads.renderVariantSelection;
 const renderVariantDiff = variantReads.renderVariantDiff;
@@ -1137,6 +1140,15 @@ function syncVariantFocus(name) {
   document.querySelectorAll('#variantGrid .vcard').forEach(x => x.classList.toggle('sel', x.dataset.obj === name));
   document.querySelectorAll('#v3dPick .chipbtn').forEach(x => x.classList.toggle('on', x.dataset.n === name));
   document.querySelectorAll('#partPick .chipbtn').forEach(x => x.classList.toggle('on', x.dataset.n === name));
+  document.querySelectorAll('#variantSelectionChart .sel-row').forEach(x => x.classList.toggle('cur', x.dataset.name === name));
+}
+/* R49-F5：数据表点行 → 切到那一版进 3D，选版线索与当前查看对象接上。 */
+function pickVariantFromData(name) {
+  const dir = curAsset?.dir;
+  if (!dir || !name) return;
+  syncVariantFocus(name);
+  setVariantTab('3d');
+  openVariant3D(name, dir);
 }
 
 async function renderV3dPick() {
@@ -1234,7 +1246,7 @@ async function renderVariant() {
       ? `<span class="bg">连通块 <b>${v.n_parts}</b>${v.n_suspect ? ` <span class="warn">可疑 ${v.n_suspect}</span>` : ''}</span>
          <span class="bg" title="S4b 拆件节点序（multipart）；与左侧连通块不是同一口径">语义部件 <b>${v.multipart?.summary?.n_parts ?? '—'}</b></span>
          <span class="bg">v <b>${(v.verts ?? 0).toLocaleString()}</b></span>
-         <span class="bg">f <b>${(v.faces ?? 0).toLocaleString()}</b></span>`
+         <span class="bg" title="OBJ 多边形行数（四边面记 1）；预算门禁与 3D 页顶带用三角面数，两者不同口径">f <b>${(v.faces ?? 0).toLocaleString()}</b></span>`
       : `<span class="bg warn">未登记</span>`;
     return `<div class="vcard ${_vFocus === v.name ? 'sel' : ''}"
       data-testid="vw-variant-card" data-name="${esc(v.name)}" data-obj="${esc(v.name)}"
@@ -3605,7 +3617,11 @@ function exitQuad() {
   if (!quadOn) return;
   quadOn = false;
   $('viewport').classList.remove('quad-on');
+  $('v3dHost').classList.remove('quad-dock');   // R49-F4：dock 回右上角
   $('v3dSummary').innerHTML = quadMeta.length ? '已退出对比。点「3D」tab 看单版。' : '—';
+  const rb = resBadge(D?.resolution);            // R49-F4：单版分辨率行随单版视图回来
+  $('vResTag').style.display = rb.hidden ? 'none' : '';
+  $('vResTag').innerHTML = rb.html;
   disposeQuad();
   if (renderer) renderer.setScissorTest(false);
   requestAnimationFrame(resize);
@@ -3618,11 +3634,12 @@ async function toggleQuad() {
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
   const { playable } = variantPool(pm, gen?.dir);
   const vs = playable.slice(0, 4);
-  // 门控失败时如果当前还停在「四模同框」，不能把用户干留在空 2×2：
+  if (playable.length > 4) toast(`登记 ${playable.length} 版，同框取前 4 版；其余在「概览」逐版看`);   // R49-F4：静默丢第 5 版→明说
+  // 门控失败时如果当前还停在「多模同框」，不能把用户干留在空 2×2：
   // 落到单版 3D（再由 setVariantTab 的门控决定是否能进），并保留 toast 说明原因。
   const leaveQuadTo3D = () => { if (vTab === 'quad') setVariantTab('3d'); };
   if (_vGateState.quad === false) {
-    toast('当前生成源不足 2 版，无法 4模同框');
+    toast('当前生成源不足 2 版，无法多模同框');
     leaveQuadTo3D();
     return;
   }
@@ -3646,8 +3663,10 @@ async function toggleQuad() {
     quadOn = true;
     borrow3DToVariant();
     $('viewport').classList.add('quad-on');
+    $('v3dHost').classList.add('quad-dock');     // R49-F4：dock 挪到底部，别压右上象限（720p 实测挡 38%）
+    $('vResTag').style.display = 'none';         // R49-F4：单版分辨率行不属于四版对比，退出时恢复
     $('v3dSummary').innerHTML = `<b style="color:var(--tx)">四版对比</b><br>${vs.length} 版并排 · 同步转/缩<br>
-      <span style="color:var(--dim)">每版独立归一化取景；${vMode === 'edge' ? '灰模 + 红/品红缺陷边（与单版同口径）' : '颜色 = part_peek suspect（不新算指标）'}</span>`;
+      <span style="color:var(--dim)">每版独立归一化取景；${vMode === 'edge' ? '灰模 + 红/品红缺陷边（与单版同口径）' : '颜色 = part_peek suspect（不新算指标）'}；分辨率/面数判词只随单版看，点「3D」回单版。</span>`;
     requestAnimationFrame(resize);
     toast('四版同看已开：拖任一处，四版同步转');
   } catch (e) {

@@ -240,7 +240,7 @@ window.addEventListener("error", function (ev) {
             <div id="poseBar" data-testid="vw-defect-posebar" class="pose-bar">—</div>
             <canvas id="c" data-testid="vw-canvas" role="img" aria-label="3D 形变视图（读数加载中）"></canvas>
             <div id="quadLabels" data-testid="vw-quad-labels" aria-hidden="true"></div>
-            <div class="viewport-hint">拖动旋转 · 滚轮缩放 · 点姿态自动对准最坏边</div>
+            <div class="viewport-hint" data-stage="defect">拖动旋转 · 滚轮缩放 · 点姿态自动对准最坏边</div>
 <!-- UV 密度模式下，2D 岛分布与 3D 联动。 -->
             <div id="uv2dFloat" class="uv2d-float" data-testid="vw-uv2d-float" hidden>
               <div class="uv2d-hd">UV 岛分布 <span class="uv2d-x">悬停联动 3D</span></div>
@@ -343,11 +343,11 @@ window.addEventListener("error", function (ev) {
         </div>
       </section>
 
-      <section id="pane-tools" data-testid="vw-pane-tools" class="pane" style="display:none; padding:14px 16px;">
+      <section id="pane-tools" data-testid="vw-pane-tools" class="pane" style="display:none;">
         <div id="toolsBody" data-testid="vw-tools-body"></div>
       </section>
 
-      <section id="pane-ledger" data-testid="vw-pane-ledger" class="pane" style="display:none; flex-direction:column; padding:0;">
+      <section id="pane-ledger" data-testid="vw-pane-ledger" class="pane" style="display:none;">
         <div class="ltabs">
           <button data-testid="vw-ledger-tab-assets" data-sec="assets" class="on">资产总览</button>
           <button data-testid="vw-ledger-tab-intake" data-sec="intake">进门分析</button>

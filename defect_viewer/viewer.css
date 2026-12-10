@@ -141,6 +141,8 @@
   .primary-button:hover { filter:brightness(1.08); transform:translateY(-1px); }
   #paneHost { position:relative; flex:1; min-height:0; }
   .pane { position:absolute; inset:0; padding:22px 26px 28px; overflow:auto; }
+  /* 台账页：pane 当 flex 容器，边距由内部 .ltabs/.lsec 自管，pane 本身不留 padding */
+  #pane-ledger { padding:0; flex-direction:column; }
   .data-stamp { color:var(--dim); font-size:11px; margin-bottom:14px; font-variant-numeric:tabular-nums; }
   .panel-card { background:linear-gradient(180deg,#161e29,#141b25); border:1px solid var(--line); border-radius:var(--radius);
     box-shadow:0 12px 30px #0002; }
@@ -315,13 +317,17 @@
   .sel-metric { margin-top:7px; }
   .sel-metric > .sel-lbl { color:var(--muted); font-size:10px; margin-bottom:3px; }
   .sel-row { display:grid; grid-template-columns:minmax(120px,190px) 1fr 68px; gap:8px; align-items:center;
-    padding:2px 0; font-size:11px; }
+    padding:2px 0; font-size:11px; cursor:pointer; }
   .sel-row .sel-name { color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .sel-row.top .sel-name { color:var(--tx); font-weight:700; }
   .sel-track { height:8px; border-radius:var(--radius-xs); background:#101720; border:1px solid var(--line-soft); overflow:hidden; }
   .sel-bar { display:block; height:100%; border-radius:var(--radius-xs); background:linear-gradient(90deg,#155e75,#67e8f9); }
   .sel-row.top .sel-bar { background:linear-gradient(90deg,#166534,#4ade80); }
+  .sel-row .sel-bar.dim, .sel-row.top .sel-bar.dim { opacity:.4; }   /* R49-F1：全批无 fresh 读数时柱子降灰，不冒充可信 */
   .sel-row .sel-val { color:var(--muted); text-align:right; font-variant-numeric:tabular-nums; }
+  .sel-row { cursor:pointer; }
+  .sel-row.cur { outline:1px solid #245466; outline-offset:-1px; border-radius:6px; background:#12222b; }
+  .sel-row.cur .sel-name { color:#a5f3fc; }
   .sel-foot { margin-top:9px; border-top:1px solid var(--line-soft); padding-top:6px;
     color:var(--dim); font-size:10px; }
   .sel-foot code { color:var(--accent); }
@@ -474,6 +480,14 @@
   .dstage #viewport { flex:1; min-width:0; }
   .d3d-dock { position:absolute; top:12px; right:12px; z-index:4; width:250px;
     display:flex; flex-direction:column; align-items:flex-end; gap:6px; pointer-events:none; }
+  /* R49-F4：多模同框时 dock 改底部横条（单行模式 pill + 按钮，图例向上弹）——
+     右上角 250×144 浮层实测压掉 720p 下右上象限 38%，底部只压各格脚部。 */
+  .v3d-host.quad-dock .d3d-dock { top:auto; bottom:8px; left:8px; right:8px; width:auto;
+    flex-direction:row; align-items:center; justify-content:center; }
+  .v3d-host.quad-dock .d3d-pillbox { width:auto; flex:0 1 auto; min-width:0; }
+  .v3d-host.quad-dock .d3d-pillbox .d3d-modes { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; }
+  .v3d-host.quad-dock .d3d-dock-btn { flex:none; }
+  .v3d-host.quad-dock .d3d-dock-body { position:absolute; bottom:calc(100% + 6px); right:0; width:250px; }
   .d3d-dock > * { pointer-events:auto; }
   .dmode.d3d-modes { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px; grid-column:auto;
     padding:4px; border:1px solid #33415588; border-radius:var(--radius-sm); background:#0b1018cc; backdrop-filter:blur(8px); }

@@ -54,11 +54,11 @@ export const D_TAB_SPECS = [
 ];
 export const D_TAB_BY_KEY = Object.fromEntries(D_TAB_SPECS.map(s => [s.key, s]));
 
-/* 变体页五个 tab：概览、3D、四模同框、数据表、分件预期。 */
+/* 变体页五个 tab：概览、3D、多模同框（取前 4 版 2×2）、数据表、分件预期。 */
 export const V_TAB_SPECS = [
   { key: 'overview', id: 'vTabOverview', testid: 'vw-variant-tab-overview', label: '概览',     panel: 'vViewOverview', stage: false },
   { key: '3d',       id: 'vTab3D',       testid: 'vw-variant-tab-3d',       label: '3D',       panel: 'vViewStage',    stage: true  },
-  { key: 'quad',     id: 'quadBtn',      testid: 'vw-quad-btn',              label: '4模同框', panel: 'vViewStage',    stage: true  },
+  { key: 'quad',     id: 'quadBtn',      testid: 'vw-quad-btn',              label: '多模同框', panel: 'vViewStage',    stage: true  },
   { key: 'data',     id: 'vTabData',     testid: 'vw-variant-tab-data',      label: '数据表',   panel: 'vViewData',     stage: false },
   { key: 'parts',    id: 'vTabParts',    testid: 'vw-variant-tab-parts',     label: '分件预期', panel: 'vViewParts',    stage: false },
 ];

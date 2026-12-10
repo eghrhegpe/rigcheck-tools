@@ -11,7 +11,7 @@ const MX_BANDS = BAND5.map((n, i) => [BAND_EDGES[i], BAND_EDGES[i + 1], n]);
 const partPriority = p => partActionWeight(partActionOf(p)) * Math.max(1, p?.verts || 1);
 
 export function createVariantReads(ctx) {
-  const { $, curAsset, setVariantTab } = ctx;
+  const { $, curAsset, setVariantTab, focus, pickVariant } = ctx;
 
   function renderVariantSelection(pm, names) {
     const title = $('variantSelectionTitle'), chart = $('variantSelectionChart');
@@ -34,6 +34,9 @@ export function createVariantReads(ctx) {
       return;
     }
     const base = vs.find(v => v.is_baseline) || vs[0];
+    // R49-F1：候选基准版非 fresh（源件丢失/旧件读数）时不许画绿——假绿比没数更坏（docs/119 §五.2 红线⑦）。
+    const baseUntrusted = base.freshness && base.freshness !== 'fresh';
+    const noFresh = vs.every(v => v.freshness && v.freshness !== 'fresh');
     const note = base.registered_baseline
       ? (base.pointer_matches
           ? '✓ 与 asset.json 已登记基准版一致'
@@ -45,10 +48,10 @@ export function createVariantReads(ctx) {
       const rows = vs.map(v => {
         const val = Number(v.metrics?.[m.key] || 0);
         const pct = Math.max(0, Math.min(100, val / max * 100)).toFixed(1);
-        return `<div class="sel-row${v.is_baseline ? ' top' : ''}" data-testid="vw-variant-selection-row"
-            data-name="${esc(v.name)}" title="${esc(v.name)}：${esc(m.label)} ${val}（越低越好，同批互比）${v.freshness_note ? ' · ' + esc(v.freshness_note) : ''}">
+        return `<div class="sel-row${v.is_baseline ? ' top' : ''}${focus() && v.name === focus() ? ' cur' : ''}" data-testid="vw-variant-selection-row"
+            data-name="${esc(v.name)}" role="button" tabindex="0" title="${esc(v.name)}：${esc(m.label)} ${val}（越低越好，同批互比）${v.freshness_note ? ' · ' + esc(v.freshness_note) : ''} · 点：切到这一版看 3D">
             <span class="sel-name">#${v.rank}${v.rank_trusted ? '·可信#' + v.rank_trusted : ''} ${esc(stemOf(v.name))}${v.freshness && v.freshness !== 'fresh' ? ' ⏳' + (FRESH_MARK[v.freshness] || v.freshness) : ''}${v.dup_n > 1 ? ' ✱同读数×' + v.dup_n : ''}</span>
-            <span class="sel-track" aria-hidden="true"><i class="sel-bar" style="width:${pct}%"></i></span>
+            <span class="sel-track" aria-hidden="true"><i class="sel-bar${noFresh ? ' dim' : ''}" style="width:${pct}%"></i></span>
             <span class="sel-val">${val.toLocaleString()}</span></div>`;
       }).join('');
       return `<div class="sel-metric"><div class="sel-lbl">${esc(m.label)}（越低越好 · 条长按本批最大值归一，仅展示）</div>${rows}</div>`;
@@ -58,15 +61,21 @@ export function createVariantReads(ctx) {
     const uvBasisTag = (v) => v.uv_islands_basis === 'welded' ? '（焊后）'
       : v.uv_islands_basis === 'raw' ? '（原始）' : '';
     const uvBlock = uvRows.length ? `<div class="sel-metric"><div class="sel-lbl">UV 岛数（OBJ 优先焊后口径；只随读数展示，不参与排序；判别力=同源内，跨源是不同量纲）</div>${
-      uvRows.map(v => `<div class="sel-row${v.is_baseline ? ' top' : ''}" data-name="${esc(v.name)}">
+      uvRows.map(v => `<div class="sel-row${v.is_baseline ? ' top' : ''}${focus() && v.name === focus() ? ' cur' : ''}" data-name="${esc(v.name)}">
         <span class="sel-name">#${v.rank} ${esc(stemOf(v.name))}${v.uv_freshness && v.uv_freshness !== 'fresh' ? ' ⏳' + (FRESH_MARK[v.uv_freshness] || v.uv_freshness) : ''}</span>
         <span class="sel-val">${Number(v.uv_islands).toLocaleString()}${uvBasisTag(v)}${v.uv_freshness === 'unpinned' ? '（无指纹）' : ''}</span></div>`).join('')}</div>` : '';
-    chart.innerHTML = `<div class="sel-baseline${base.registered_baseline && !base.pointer_matches ? ' warn' : ''}">
-        🧭 候选基准版：<b>${esc(stemOf(base.name))}</b> · ${esc(base.basis || '按落盘排序')}<br>${note}${warns ? '<br>' + warns : ''}</div>
+    chart.innerHTML = `<div class="sel-baseline${(base.registered_baseline && !base.pointer_matches) || baseUntrusted ? ' warn' : ''}">
+        🧭 候选基准版：<b>${esc(stemOf(base.name))}</b>${baseUntrusted ? `（⏳${FRESH_MARK[base.freshness] || base.freshness} · 名次不可信）` : ''} · ${esc(base.basis || '按落盘排序')}<br>${note}${warns ? '<br>' + warns : ''}</div>
       ${metricRows}${uvBlock}
       <div class="sel-foot">${esc(sel.caveat || '')}<br>
         可复核：<code>python _rigcheck\\variant_select.py --asset "${esc(sel.asset || '')}"</code>
         · 重算逐件：<code>python _rigcheck\\variant_scan.py --asset "${esc(sel.asset || '')}" --force</code></div>`;
+    // R49-F5：点行 = 切到那一版进 3D（选版线索与当前查看对象接上，不再靠人肉对名字）。
+    chart.querySelectorAll('.sel-row[data-name]').forEach(row => {
+      const go = () => pickVariant?.(row.dataset.name);
+      row.onclick = go;
+      row.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } };
+    });
   }
 
   async function renderVariantDiff(pm, dbox, isCurrent = () => true) {

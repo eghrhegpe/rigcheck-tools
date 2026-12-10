@@ -2059,7 +2059,7 @@ def _post_render_variant(h, req):
         return h._json({"error": f"该件不在 {adir} 的登记件清单里（先跑 variant_scan）"}, 400)
     if src.lower().endswith(".glb"):
         return h._json({"error": "GLB 变体不走 Blender 分色渲染：直接看变体页 3D 诊断",
-                           "hint": "GLB 已在「变体 → 3D / 4模同框」可交互查看"}, 400)
+                           "hint": "GLB 已在「变体 → 3D / 多模同框」可交互查看"}, 400)
     if not BLENDER:
         return h._json({"error": "找不到 blender.exe",
                            "hint": _BLENDER_HINT}, 500)
