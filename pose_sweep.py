@@ -96,10 +96,32 @@ def worst_rows(rows, key="ratio", k=5, klass_filter=None):
     return sorted(pool, key=lambda r: (-r[key], r["part"]))[:k]
 
 
+def worst_rows(rows, key="ratio", k=5, klass_filter=None):
+    """按读数取最坏的 k 行（同分时按件名稳定排序）。"""
+    pool = [r for r in rows if klass_filter is None or r["class"] == klass_filter]
+    return sorted(pool, key=lambda r: (-r[key], r["part"]))[:k]
+
+
+def spike_max(rows, klass):
+    """该类别里**全部行**的最高尖刺占比（2026-12-10 三十六轮补）。
+
+    为什么要单独算：判词原来只在「p99.9 最坏的那一行」上查 spike_rate。于是
+    A 件 p99.9 2.0 / 尖刺 0、B 件 p99.9 1.2 / 尖刺 2% 时，B 永远选不中，
+    尖刺这道判据形同虚设——G6t 写着"尖刺占比≤0.50%"，实际只查了一行。
+    """
+    v = 0.0
+    for r in rows:
+        if r["class"] != klass:
+            continue
+        v = max(v, float(r.get("spike_rate", 0.0) or 0.0))
+    return v
+
+
 def verdict(rows, limits, spike_limits=None):
     """三档取最坏，返回 (worst dict, 判词)。
 
     spike_limits：可选 {class: 上限占比}，与 p99.9 双判（ADR §十六）。
+    p99.9 用「最坏那一行」判；尖刺用**该类全部行的最大值**判（见 spike_max）。
     """
     worst = {}
     for c in ("skin", "hair", "cloth"):
@@ -112,7 +134,7 @@ def verdict(rows, limits, spike_limits=None):
     sp_lim = spike_limits or {}
     bad = [c for c in ("skin", "hair", "cloth")
            if worst[c] and (worst[c]["p999"] > limits[c]
-                            or (c in sp_lim and worst[c].get("spike_rate", 0.0) > sp_lim[c]))]
+                            or (c in sp_lim and spike_max(rows, c) > sp_lim[c]))]
     return worst, ("FAIL " + "+".join(b.upper() for b in bad) if bad else "OK")
 
 
