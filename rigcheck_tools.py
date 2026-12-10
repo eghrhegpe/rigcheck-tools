@@ -83,6 +83,10 @@ TOOLS = {
         "file": "hand_finger_bones.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "从测地中轴自动放指骨（每管 3 节，父 DEF-hand），自验骨中点入管与摆骨零串扰",
     },
+    "hand_pose": {
+        "file": "hand_pose.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "手骨姿势试跑：三段屈曲/过伸、可选弧长高斯过渡重刷指骨权重，出 p95/自交/管外位移读数并可存盘",
+    },
     "weight_cross": {
         "file": "weight_cross.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "指骨串权重探针：几何判据数跨链串点、可选按 frac 搬权重并一环平滑、修后复核（台阶 p95 与姿态差）",
