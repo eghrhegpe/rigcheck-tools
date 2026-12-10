@@ -45,6 +45,21 @@ def islands():
     bm.free(); return out
 
 comps=islands()
+from collections import Counter
+inner=set()
+if os.environ.get("DROP")=="inner":
+    for ids in comps:
+        if not (400<=len(ids)<=1600): continue
+        zs=[z[i] for i in ids]
+        if max(zs)>0.66: continue
+        c=Counter()
+        for i in ids:
+            gs=[g for g in me.vertices[i].groups]
+            if gs:
+                n=gn[max(gs,key=lambda g:g.weight).group]
+                c["thigh" if n.startswith(("DEF-thigh","DEF-shin")) else n.split(".")[0]]+=1
+        if c["thigh"]/len(ids)>=0.70: inner.update(ids)
+    print("INNER verts=%d"%len(inner))
 keep=set()
 for ids in comps:
     zs=[z[i] for i in ids]; rs=[r[i] for i in ids]
@@ -53,6 +68,7 @@ for ids in comps:
     if max(rs)<rmin: continue
     if (max(zs)-min(zs))<0.08: continue
     keep.update(ids)
+keep -= inner
 print("KEEP n=%d  (islands=%d)"%(len(keep),len(comps)))
 print("KEEP_Z %.3f-%.3f"%(min(z[i] for i in keep),max(z[i] for i in keep)))
 
@@ -61,7 +77,7 @@ wt=[0.0]*len(me.vertices)
 for v in me.vertices:
     wt[v.index]=sum(g.weight for g in v.groups if gn[g.group].startswith(("DEF-thigh","DEF-shin")))
 fs_idx=[];ft_idx=[]
-fs_strict={i for i in keep if z[i]<=0.78}
+fs_strict={i for i in keep if z[i]<=0.78 and i not in inner}
 for p in me.polygons:
     if all(i in fs_strict for i in p.vertices):
         for k in range(1,len(p.vertices)-1): fs_idx.append((p.vertices[0],p.vertices[k],p.vertices[k+1]))
