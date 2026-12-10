@@ -128,11 +128,29 @@ def region_box(points):
 
 # ---------------- bpy 适配 ----------------
 
-def mesh_weights(mesh):
-    """读网格权重三数（可直接喂 weights_stats）。"""
+AUX_GROUP_PREFIXES = ("mmd_edge_scale", "mmd_vertex_order", "mmd_", "WGT-", "_aux", "aux_")
+
+
+def mesh_weights(mesh, rig=None, skip=AUX_GROUP_PREFIXES):
+    """读网格权重三数（可直接喂 weights_stats）。
+
+    rig 给了就只统计「名字能对上 deform 骨」的组——否则 mmd_tools 这类导入器
+    加的辅助组（mmd_edge_scale 恒 1.0、mmd_vertex_order 恒 0）会被算成第 5/6 个
+    影响骨、并把权重和抬到 2.0–3.0，让一份干净的参考模型 100% 判 sum_bad。
+    """
     rows = []
+    bones = {b.name for b in rig.data.bones} if rig is not None else None
     for v in mesh.data.vertices:
-        gs = [g for g in v.groups if g.weight > 0]
+        gs = []
+        for g in v.groups:
+            if g.weight <= 0:
+                continue
+            gn = mesh.vertex_groups[g.group].name
+            if bones is not None and gn not in bones:
+                continue
+            if skip and gn.startswith(skip):
+                continue
+            gs.append(g)
         rows.append({"sum": sum(g.weight for g in gs), "n": len(gs)})
     return rows
 
