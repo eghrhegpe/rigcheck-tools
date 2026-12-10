@@ -83,6 +83,14 @@ TOOLS = {
         "file": "hand_finger_bones.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "从测地中轴自动放指骨（每管 3 节，父 DEF-hand），自验骨中点入管与摆骨零串扰",
     },
+    "hand_web_blend": {
+        "file": "hand_web_blend.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "蹼区权重过渡：指家族内 N 轮 Laplacian 平滑，分类报同指/蹼/掌三类边 p95",
+    },
+    "hand_joint_ring": {
+        "file": "hand_joint_ring.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "指关节插支撑环（跨关节平面边细分，保 deform 层），量屈曲卫生（实验：无效，见 ADR 二十.93）",
+    },
     "hand_pose": {
         "file": "hand_pose.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "手骨姿势试跑：三段屈曲/过伸、可选弧长高斯过渡重刷指骨权重，出 p95/自交/管外位移读数并可存盘",
