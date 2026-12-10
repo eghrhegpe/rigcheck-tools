@@ -118,8 +118,10 @@ def main(argv=None):
                                                                    1000 * t["L"], 1000 * proj[idx]))
 
     import re as _re
-    if any(_re.match(r"^DEF-(f\d+|thumb)\.", b.name) for b in ARM.data.bones):
-        print("SKIP 该骨架已有指骨，不重复建")
+    # 按侧判：R 侧已建过不该拦住 L 侧的建骨（两侧分两趟跑是常态）
+    if any(_re.match(r"^DEF-(f\d+|thumb)\.", b.name) and b.name.endswith("." + SIDE)
+           for b in ARM.data.bones):
+        print("SKIP 该侧已有指骨，不重复建（side=%s）" % SIDE)
         sys.exit(0)
     bpy.context.view_layer.objects.active = ARM
     ARM.select_set(True)

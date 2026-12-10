@@ -38,9 +38,18 @@ def overall(rows):
     return "PASS"
 
 
-def min_cover(coverage, min_region=20):
-    """只看 ≥min_region 顶点的骨：小样本区（4–11 点）阻断不过阈值，判红要看真覆盖面。"""
-    vals = [v["cover"] for v in (coverage or {}).values() if int(v.get("region", 0)) >= min_region]
+def min_cover(coverage, min_region=20, judge_segs=(".02", ".03")):
+    """覆盖判红只看中/远节（.02/.03）且 ≥min_region 顶点的骨。
+
+    两处口径都在这里收口：
+    - 指根（`.01`）本来就该由掌骨主导，把它算进覆盖会稳定误红（v3 L 实测 f1.01 0.379）；
+    - 小样本区（4–11 点）分母太小，单独判红没有意义。
+    """
+    def _ok(name):
+        seg = "." + name.split(".")[1] if len(name.split(".")) > 1 else ""
+        return seg in judge_segs
+    vals = [v["cover"] for k, v in (coverage or {}).items()
+            if _ok(k) and int(v.get("region", 0)) >= min_region]
     return (min(vals) if vals else 0.0, float(len(vals)))
 
 
@@ -60,12 +69,14 @@ def main(argv=None):
     if sides[0] == "both":
         sides = ["L", "R"]
     merge = float(o.get("merge", 0.018))
+    merge_mode = str(o.get("merge-mode", "dist"))
     region_mm = float(o.get("region-mm", 35.0))
     web_max = float(o.get("web-max", 0.85))
     p95_max = float(o.get("p95-max", 1.30))
     curl = str(o.get("curl", "20,20,20"))
     expect = int(o.get("expect", 5))
     min_region = int(o.get("min-region", 20))
+    judge_segs = tuple(x.strip() for x in str(o.get("judge-segs", ".02,.03")).split(",") if x.strip())
     res = {"sides": {}, "merge": merge, "region_mm": region_mm, "curl": curl}
     tmpdir = "/tmp"
 
@@ -81,7 +92,7 @@ def main(argv=None):
         # 整身件（上游未拆臂的 _mesh）按侧过滤手骨组，否则两只手会被合成一只来数
         whole_body = not str(o.get("part", "")).startswith("arm_") and \
             not str(fc.pick_part("DEF-hand." + side, "arm_" + side)).startswith("arm_")
-        c = fc.count_side(side, merge=merge, strict_side=whole_body)
+        c = fc.count_side(side, merge=merge, strict_side=whole_body, merge_mode=merge_mode)
         block["part"] = c["part"]
         bad_count = c["digits"] != expect
         block["rows"].append({"row": "finger_count", "state": "FAIL" if bad_count else "PASS",
@@ -111,11 +122,11 @@ def main(argv=None):
             block["rows"].append({"row": "cross", "state": "FAIL" if nc else "PASS",
                                   "val": nc, "pairs": wj.get("pairs", []),
                                   "why": "测地最近骨≠主导骨且差 >3mm 的顶点数"})
-            cmin, nreg = min_cover(wj.get("coverage", {}), min_region)
+            cmin, nreg = min_cover(wj.get("coverage", {}), min_region, judge_segs)
             block["rows"].append({"row": "coverage", "state": "FAIL" if cmin < 0.75 else "PASS",
                                   "val": round(cmin, 3), "n_regions": int(nreg), "min": 0.75,
-                                  "why": "指区(≤%.0fmm)内主导骨归本链的比例（只算 ≥%d 点的骨）" % (
-                                      region_mm, min_region)})
+                                  "why": "指区(≤%.0fmm)内主导骨归本链的比例（只算 %s 且 ≥%d 点）" % (
+                                      region_mm, "/".join(judge_segs), min_region)})
 
         if not has_finger_bones(arm, side):
             block["rows"].append({"row": "pose", "state": "SKIP", "why": "无 .01/.02/.03 指骨，测不了动作"})
