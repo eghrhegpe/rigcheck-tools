@@ -22,6 +22,9 @@ from mathutils import Vector
 import wnorm
 
 DEF_PREFIXES = ("DEF-",)
+# 这些骨在 Tripo 件上「本来就没有几何」或只是末端细节：手指、掌、
+# 全库固定 12 根零权重。不排掉它们，任何阈值都会 6/6 全红，闸等于没有。
+IGNORE_BONES = ("toe", "f_index", "f_middle", "f_ring", "f_pinky", "f_thumb", "palm", "hand")
 
 
 def load_skeleton(src_blend):
@@ -175,7 +178,7 @@ def normalize_weights(mesh, limit=4):
     return wnorm.normalize(mesh, limit=limit)
 
 
-def bone_coverage(mesh, arm, min_wsum=60.0, min_wmax=0.5, minor_bones=("toe",)):
+def bone_coverage(mesh, arm, min_wsum=60.0, min_wmax=0.5, minor_bones=IGNORE_BONES):
     """每根形变骨的覆盖报告。判词专治：未加权率低、但某条链整段没绑上。
 
     wsum  = 该骨在所有顶点上的权重和（≈ 它实际带动的顶点量）
@@ -201,12 +204,12 @@ def bone_coverage(mesh, arm, min_wsum=60.0, min_wmax=0.5, minor_bones=("toe",)):
         wsum_total += s
         if s < 1e-6:
             unw += 1
-    empty = [b for b in bones if b not in stat]
+    empty = [b for b in bones if b not in stat and not any(k in b for k in minor_bones)]
     thin = [b for b, d in stat.items() if d["wsum"] < min_wsum and not any(k in b for k in minor_bones)]
     weak = [b for b, d in stat.items() if d["wmax"] < min_wmax and not any(k in b for k in minor_bones)]
     return dict(verts=len(mesh.data.vertices), unweighted=unw,
                 unweighted_pct=round(unw / max(len(mesh.data.vertices), 1) * 100, 2),
-                bones=len(bones), empty_bones=sorted(empty)[:12], thin_bones=sorted(thin)[:12],
+                bones=len(bones), n_empty=len(empty), empty_bones=sorted(empty)[:12], thin_bones=sorted(thin)[:12],
                 weak_bones=sorted(weak)[:12], per_bone={k: dict(n=v["n"], wsum=round(v["wsum"], 1),
                                                                wmax=round(v["wmax"], 2)) for k, v in sorted(stat.items())})
 
@@ -222,7 +225,8 @@ def gate(cov, max_unweighted_pct=2.0, max_thin=1, max_weak=2, max_empty=2):
         hits.append("弱骨 %d 根（%s）" % (len(cov["weak_bones"]), ",".join(cov["weak_bones"][:4])))
     # 零权重骨最狠：它连瘦骨/弱骨都进不了（stat 里根本没这条记录），
     # 光看未加权率会直接放行——「整条腿没绑上」的一半就是这么漏出去的。
-    if len(cov.get("empty_bones", [])) > max_empty:
-        hits.append("零权重骨 %d 根（%s）" % (len(cov["empty_bones"]),
+    n_empty = cov.get("n_empty", len(cov.get("empty_bones", [])))
+    if n_empty > max_empty:
+        hits.append("零权重骨 %d 根（%s）" % (n_empty,
                                          ",".join(cov["empty_bones"][:4])))
     return dict(verdict="BIND_RISK" if hits else "PASS", hits=hits)
