@@ -67,15 +67,7 @@ def read_weights(m):
 
 
 def write_weights(m, w):
-    for vg in m.vertex_groups:
-        vg.remove(list(range(len(m.data.vertices))))
-    names = [g.name for g in m.vertex_groups]
-    idx = {n: i for i, n in enumerate(names)}
-    for vi, d in enumerate(w):
-        for bone, wt in d.items():
-            if wt <= 1e-5 or bone not in idx:
-                continue
-            m.vertex_groups[idx[bone]].add([vi], float(wt), "REPLACE")
+    return riglib.write_weights_full(m, w)
 
 
 def normalize(w):

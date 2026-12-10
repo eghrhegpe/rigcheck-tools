@@ -792,3 +792,19 @@ def weight_vec(m, vi):
     """
     names = [g.name for g in m.vertex_groups]
     return {names[g.group]: g.weight for g in m.data.vertices[vi].groups if g.weight > 1e-4}
+
+
+def write_weights_full(m, w):
+    """全清重建权重：清空所有顶点组后按 w [{骨名: 权重}] 逐顶点写回（"REPLACE"）。
+
+    必须用 vertex_groups.add(..., "REPLACE")，不能写 v.groups[i].weight = x
+    ——后者在 Blender 5.2 不生效且不报错（§65 病根①）。
+    """
+    for vg in m.vertex_groups:
+        vg.remove(list(range(len(m.data.vertices))))
+    idx = {g.name: i for i, g in enumerate(m.vertex_groups)}
+    for vi, d in enumerate(w):
+        for bone, wt in d.items():
+            if wt <= 1e-5 or bone not in idx:
+                continue
+            m.vertex_groups[idx[bone]].add([vi], float(wt), "REPLACE")
