@@ -4096,6 +4096,34 @@ def cmd_spec(a) -> int:
     return spec.main(argv)
 
 
+def cmd_skelbuild(a) -> int:
+    """无骨架 → 从几何建骨（U2 前置，docs/.agents/skills/rig-binding/references/u2-build-from-geometry）。
+
+    为什么需要单独入口：U2a 的 cover/solid/limbprobe 都要求**已经有一具骨架**；切件零骨架时
+    没有命令可跑，历史结果是有人手搓骨链、绕开台账（2026-12-11）。本命令只做一件事：
+    按 TOOLS 台账起 builder，参数原样透传，退出码原样返回。
+    只产出骨位，不建 Armature、不绑权重——**不等于绑定完成**。
+    """
+    from rigcheck_tools import TOOLS
+    tpl = a.builder
+    meta = TOOLS.get(tpl)
+    if not meta:
+        print(f"× 未收编的 builder：{tpl}（清单见 run.py toollint）")
+        return 2
+    if tpl == "rig_stub":
+        args = [a.inp, "--preset", a.preset, "--weight", a.weight, "--out", a.out]
+        if a.chain_n:
+            args += ["--chain-n", str(a.chain_n)]
+        if a.json:
+            args += ["--json", a.json]
+        return run_blender(meta["file"], args, label=tpl, verbose=a.verbose).returncode
+    if tpl == "rig_build_lian":
+        args = [a.inp, a.out, a.render or str(Path(a.out).parent / "skel_shots")]
+    else:
+        args = [a.inp, a.out] + (["--render", a.render] if a.render else [])
+    return run_blender(meta["file"], args, label=tpl, verbose=a.verbose).returncode
+
+
 def cmd_raw_cli(argv: list[str]) -> int:
     """手写切参数（不用 argparse）：`nargs=REMAINDER` 会把 `--blend X` 吞进 rest，
     实测结果是 blend=None → Blender 静默起空场景 → 脚本 IndexError（12-06 撞了两次）。
@@ -4462,7 +4490,10 @@ def tex_absence_verdict(stdout: str, blend: Path):
 def cmd_texprobe(a) -> int:
     """blend 里的贴图还在不在（packed 或 size>0）。重导 GLB 前的门禁：
     图不在就导不出贴图，会把白模写进交付账（docs/808）。"""
-    r = run_blender("tex_probe.py", [], blend=Path(a.blend), label="tex_probe")
+    # 2026-12-11：读数落盘（--json）。此前 texprobe 是唯一跑完不留痕的 U1 门禁，
+    # 下次没人证得出"贴图验过"（skillxref 的 ledger_gaps）。
+    _args = ["--json", str(Path(a.json))] if getattr(a, "json", None) else []
+    r = run_blender("tex_probe.py", _args, blend=Path(a.blend), label="tex_probe")
     rc, msg = tex_absence_verdict(r.stdout, Path(a.blend))
     if msg:
         print("  " + msg)
@@ -4584,6 +4615,10 @@ def skill_xref_report(root: Path | None = None) -> dict:
     evid = set(re.findall(r"checks\.([a-z][a-z0-9_]+)", text))
     mf = (HERE / "manifest.py").read_text(encoding="utf-8")
     prod = set(re.findall(r'add_argument\("--([a-z0-9_-]+)"', mf))
+    # 2026-12-11：生产者判据补「代码里真的写了 out["<k>"]」，不再只认同名 CLI 旗标。
+    # 反例：checks.deform_probe 由 manifest.py `out["deform_probe"] = {` 写入，旗标却叫 --probe-*，
+    # 旧判据把真生产者判成"无"，SKILL 因此长期挂着一条假落差（skillxref ③）。
+    prod |= {k.replace("_", "-") for k in re.findall(r'out\["([a-z0-9_]+)"\]\s*=', mf)}
     evid_missing = sorted(e for e in evid if e.replace("_", "-") not in prod)
 
     # U1 四件事：哪些结果能进账。判据是「读数有没有真的写进某个 checks 域」，
@@ -4594,7 +4629,8 @@ def skill_xref_report(root: Path | None = None) -> dict:
     _reach = {
         "rigfit": "checks.s3gate" if "rigfit.fit(" in s3src else None,
         "splitgate": "manifest --split" if ("splitgate" in prod or "split" in prod) else None,
-        "texprobe": None,   # 只在 relink 链上当闸（rc=2 拦导出），不进 asset.json
+        # 只在 relink 链上当闸（rc=2 拦导出），不进 asset.json；按卡里是否要求 --json 落账判
+        "texprobe": ("tex_probe --json" if re.search(r"texprobe[^\n]*--json", text) else None),
     }
     ledger_gaps = [c for c, v in _reach.items() if v is None]
     # ④ 阶段表里写了的子命令，卡里必须提到（2026-12-07 加：G6/G7 加了、`views` 成了
@@ -5621,6 +5657,7 @@ def main(argv=None) -> int:
 
     tp = sub.add_parser("texprobe", help="blend 里的贴图还在不在（重导前门禁，docs/808）", parents=[common])
     tp.add_argument("blend")
+    tp.add_argument("--json", default=None, help="读数落盘（建议 reports/tex/<件名>.json）")
     tp.set_defaults(func=cmd_texprobe)
 
     tl = sub.add_parser("texlink", help="按 tripo「贴图生成*」包给 blend 补 PBR 四通道（默认只报，docs/809）",
@@ -5731,6 +5768,20 @@ def main(argv=None) -> int:
                     help="按骨权重切局部网（单件资产唯一可行的隔离），骨名逗号分隔")
     pv.add_argument("--margin", type=float, default=None, help="取景倍数（局部裁切后建议 1.8~2.4）")
     pv.set_defaults(func=cmd_views)
+
+    ps = sub.add_parser("skelbuild", help="无骨架→从几何建骨：T-pose 基座 → 手臂链（U2 前置）",
+                        description="零骨架的资产在这里建骨位；不建 Armature、不绑权重")
+    ps.add_argument("--in", dest="inp", required=True, help="T-pose 源件（obj/blend）")
+    ps.add_argument("--out", required=True, help="输出 blend")
+    ps.add_argument("--builder", default="rig_stub",
+                    choices=["rig_stub", "rig_build_tpose", "rig_build_lian"],
+                    help="rig_stub=整副基线骨（biped/chain）；两个 rig_build_* 是部位级细建")
+    ps.add_argument("--preset", default="auto", choices=["auto", "biped", "chain"], help="rig_stub 专用")
+    ps.add_argument("--weight", default="auto", choices=["none", "auto"], help="rig_stub 专用")
+    ps.add_argument("--chain-n", dest="chain_n", type=int, default=0, help="rig_stub chain 段数")
+    ps.add_argument("--json", default=None, help="rig_stub 关节表落盘")
+    ps.add_argument("--render", default=None, help="取证图目录")
+    ps.set_defaults(func=cmd_skelbuild)
 
     pr = sub.add_parser("repose", help="姿态重生：A 类只拉直骨架（哈希断言网格权重不变）+ B 类重绑（docs/1003）",
                         parents=[common])

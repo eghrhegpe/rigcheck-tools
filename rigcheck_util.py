@@ -1268,7 +1268,7 @@ BIND_STAGES = (
     {
         "id": "U2a", "name": "U2 绑骨",
         "entry": "U1 通过（含 checks.s3gate 已登记）",
-        "cmds": ["cover", "solid", "limbprobe"],
+        "cmds": ["skelbuild", "cover", "solid", "limbprobe"],
         "verdict": "隔离后 n>0、cover 达标、solid 包住",
         "exit": "骨偏 → 重排骨；真缺件 → 回生成端（不借件）",
     },

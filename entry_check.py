@@ -40,7 +40,9 @@ LINK_RE = re.compile(r"\]\(([^)]+?\.md)(?:#[^)]*)?\)|`([^`\s]+?\.md)`")
 UNREACHABLE_EXEMPT = ("rigcheck-assets/", "rigcheck-binding/", "rigcheck-dist/",
                       ".work/", "_rigcheck/.work/", ".zcode/",
                       "_rigcheck/reports/", "_rigcheck/archive/",
-                      "_rigcheck/baselines/", "docs/freeze/")
+                      "_rigcheck/baselines/", "docs/freeze/",
+                      "_archive/",
+                      "docs/claims/", "docs/known_limits/")  # 账与登记表，不是知识文档（同 docs/freeze）   # 2026-12-11：退役归档；归档件被清走后必然"无人链"，按可达性计是假红
 
 
 _TEXT_CACHE: dict[Path, str] = {}
@@ -268,8 +270,13 @@ def rows(root: Path = Path(".")) -> list[tuple[str, str, bool, str]]:
     # 只比「脚本总数」：docgen 的行文是「N 个脚本 / M 入库 + K 临时」，M 是入库数
     # （交付件/临时不计），拿 M 去比工具仓 HEAD 会必然差 1（2026-12-09 实测 593/592 恒红）。
     nums = {int(x) for x in re.findall(r"(\d+) 个脚本", _rd(p16) if p16 else "")}
-    A(("E20", "工具计数与工具仓同步", nt is None or not nums or nums == {nt},
-       f"文档 {sorted(nums) or '—'} / 工具仓 HEAD {nt if nt is not None else '—'}"))
+    # 2026-12-11：并行会话高频增件（实测 10 分钟 1026→1030），逐字相等必然恒红。
+    # 口径：工具仓只增不减 → 文档**滞后 ≤8 件**算同步；文档数 > HEAD 是吹牛，仍判红。
+    _lag = (nt - max(nums)) if (nt is not None and nums) else 0
+    _ok20 = nt is None or not nums or (0 <= _lag <= 8)
+    A(("E20", "工具计数与工具仓同步", _ok20,
+       f"文档 {sorted(nums) or '—'} / 工具仓 HEAD {nt if nt is not None else '—'}"
+       + ("" if _ok20 else f"（滞后 {_lag} 件，上限 8）")))
     act = _rd(root / "ACTIVE.md")
     alinks = re.findall(r"\]\(([^)#\s]+\.md)\)", act)
     amiss = [l for l in alinks if not (root / l).exists()]

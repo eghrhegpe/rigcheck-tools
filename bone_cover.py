@@ -199,7 +199,10 @@ def _main(o):
         R = float(rfix) if rfix else auto_radius(ln_mm)
         # 整根骨一次算：分段会让短段的桶空着，把「包住」误判成「露」
         if ln_mm < MIN_LEN_MM:
-            cov, med, n = None, None, 0
+            # 2026-12-11：`prof` 原来只在上面的 else 分支绑定——短骨走到这里会
+            # UnboundLocalError（整轮 cover 直接崩），或更糟：沿用上一根骨的 prof，
+            # 输出一张「有剖面但属于别的骨」的假读数。统一在这里清空。
+            cov, med, n, prof = None, None, 0, ""
             v = "THIN_BONE"
         else:
             cov, med, n, prof = azimuth_profile(pts, h, t, R, bins, with_profile=True)
