@@ -775,18 +775,37 @@ def main(argv=None) -> int:
     # G6r 刚体件（2026-12-10 加）：G6 的边长比对「绑死在单骨」完全不敏感（刚体恒 1.00×），
     # 凌波 124/257 件单骨 8,800v/29.3% 却报 G6 skin 1.00× OK。按件统计，不按顶点。
     rigid_rows = []
+    dom_rows = []
     for m in meshes:
         n = len(m.data.vertices)
         if not n:
             continue
         nb = 0
+        tot = {}
+        gi = {g.index: g.name for g in m.vertex_groups}
         for v in m.data.vertices:
-            if sum(1 for g in v.groups if g.weight > 1e-3) <= 1:
+            live = [g for g in v.groups if g.weight > 1e-3]
+            if len(live) <= 1:
                 nb += 1
+            for g in live:
+                nm = gi.get(g.group)
+                if nm:
+                    tot[nm] = tot.get(nm, 0.0) + float(g.weight)
         rigid_rows.append((m.name, nb, n))
+        s = sum(tot.values())
+        dom_rows.append((m.name, (max(tot.values()) / s) if s > 0 else 0.0, n))
     g6r, rigid_share, rigid_parts = rigid_part_verdict(
         rigid_rows, warn=float(o.get("rigid-warn", 0.03)),
         fail=float(o.get("rigid-fail", 0.10)))
+    # 2026-12-10 补：只看「骨数≤1」会漏掉「2 根骨但 98% 集中在 1 根」——凌波 hand_L_01
+    # 1229v 全条前臂 98% 绑 DEF-hand.L，G6 因此报 skin 1.00× 全绿，而它根本不弯。
+    dom_bad = [(nm, share, n) for nm, share, n in dom_rows if n >= 200 and share >= 0.90]
+    if dom_bad:
+        g6r = "FAIL" if g6r != "FAIL" else g6r
+        print("GATE G6r_dom FAIL｜件≥200v 且单骨占比≥90%% 共 %d 件：%s"
+              % (len(dom_bad), "，".join("%s %.0f%%/%dv" % (nm, 100 * sh, n)
+                                         for nm, sh, n in
+                                         sorted(dom_bad, key=lambda x: -x[2])[:5])))
     print("GATE G6r rigid_parts %s｜整件单骨 %d/%d 件、%.1f%% 顶点（阈值 WARN>3%% FAIL>10%%）%s"
           % (g6r, len(rigid_parts), len(rigid_rows), 100 * rigid_share,
              "" if not rigid_parts else "｜最大：" + "，".join(
