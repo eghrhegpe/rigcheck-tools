@@ -110,6 +110,47 @@ def _paint_heat(objs, posed, rest, vmax_mm):
         me.color_attributes.active_color = attr
 
 
+# ── 权重归属染色（--weight-bones）────────────────────────────────────────────
+# 理由：热力图只会告诉你"哪里被拉长"，回答不了"这块头发到底跟哪根骨"。
+# 旧脚本（hair_follow_sweep）是直接把主导骨打成类别的，这里补上同一种取证：
+# 一顶点一色，灰色=不在给定骨集里（=仍归 Head 之外的原骨），颜色种类=骨序。
+_WCOL = [(0.72, 0.72, 0.74),   # 1 Head / 兜底（浅灰）
+         (0.10, 0.72, 0.78),   # 2 青
+         (0.86, 0.15, 0.58),   # 3 品红
+         (0.95, 0.72, 0.10),   # 4 橙
+         (0.35, 0.55, 0.95),   # 5 蓝
+         (0.45, 0.80, 0.25)]   # 6 绿
+
+
+def _paint_weights(objs, names, eps=1e-4):
+    """按「给定骨集内的主导骨」上离散色；不在骨集里的顶点涂灰。返回每色顶点数。"""
+    import numpy as np
+    colors = {}
+    for i, o in enumerate(objs):
+        me = o.data
+        g2name = {vg.index: vg.name for vg in o.vertex_groups}
+        idx = {n: i for i, n in enumerate(names)}
+        col = np.zeros((len(me.vertices), 4), dtype=np.float32)
+        col[:, 0:3] = _WCOL[0]
+        col[:, 3] = 1.0
+        for v in me.vertices:
+            best, bw = None, eps
+            for g in v.groups:
+                nm = g2name.get(g.group)
+                if nm in idx and g.weight > bw:
+                    best, bw = nm, g.weight
+            k = idx[best] if best else 0
+            col[v.index, 0:3] = _WCOL[min(k, len(_WCOL) - 1)]
+            colors[names[k] if best else "(其他骨)"] = colors.get(names[k] if best else "(其他骨)", 0) + 1
+        attr = me.color_attributes.get("heat")
+        if attr is None:
+            attr = me.color_attributes.new(name="heat", type="FLOAT_COLOR", domain="POINT")
+        attr.data.foreach_set("color", col.ravel())
+        me.color_attributes.active_color = attr
+    print("VIEWS  WCOL %s" % "  ".join("%s=%d" % kv for kv in sorted(colors.items(), key=lambda kv: -kv[1])))
+    return colors
+
+
 def _paint_vals(objs, vals, vmax_mm):
     """按「每顶点标量 → 色阶」上色。`vals` 与 `objs` 等长，None 跳过。"""
     import numpy as np
@@ -480,6 +521,9 @@ def main(argv=None) -> int:
         return _tpose(o, outdir, arm, meshes, rw, rh)
     meshes = _isolate(meshes, o)
     bpy.context.view_layer.update()
+    wnames = [n.strip() for n in str(o.get("weight-bones", "")).split(",") if n.strip()]
+    if wnames:
+        _paint_weights(meshes, wnames)
     os.makedirs(os.path.join(outdir, "tiles"), exist_ok=True)
 
     sc = bpy.context.scene
@@ -490,7 +534,7 @@ def main(argv=None) -> int:
     sc.display.shading.background_color = (0.96, 0.96, 0.97)
     sc.render.image_settings.file_format = "PNG"
     sc.render.resolution_x, sc.render.resolution_y = rw, rh
-    sc.display.shading.color_type = "VERTEX" if heat else "OBJECT"
+    sc.display.shading.color_type = "VERTEX" if (heat or wnames) else "OBJECT"
     if o.get("xray"):
         # 与 bone_inside 的链模式同口径：灰模半透 + 管状骨，判「骨在不在肉里」要这个，不是裁剪
         sc.display.shading.show_xray = True
@@ -614,14 +658,14 @@ def main(argv=None) -> int:
             if hmode == "stretch":
                 pv, maxmm, over = _stretch(topo, now, gate_mm)
                 moved = over
-                if heat:
+                if heat and not wnames:
                     _paint_vals(meshes, pv, vmax)
             else:
                 dm = [float(np.linalg.norm(a - b, axis=1).max() * 1000.0) for a, b in zip(rest, now)]
                 moved = int(sum((np.linalg.norm(a - b, axis=1) * 1000.0 >= 2.0).sum()
                                 for a, b in zip(rest, now)))
                 maxmm = max(dm) if dm else 0.0
-                if heat:
+                if heat and not wnames:
                     _paint_heat(meshes, now, rest, vmax)
         else:
             maxmm = 0.0

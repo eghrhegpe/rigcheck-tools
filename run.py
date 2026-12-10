@@ -5251,6 +5251,8 @@ def cmd_views(a) -> int:
         argv += ["--isolate", a.isolate]
     if getattr(a, "isolate_bone", None):
         argv += ["--isolate-bone", a.isolate_bone]
+    if getattr(a, "weight_bones", None):
+        argv += ["--weight-bones", a.weight_bones]
     if getattr(a, "margin", None):
         argv += ["--margin", str(a.margin)]
     p = in_blender(str(blend), _script("bind_views"), argv, verbose=a.verbose)
@@ -5817,6 +5819,9 @@ def main(argv=None) -> int:
                     help="X 光：皮半透 + 骨不透明两遍合成（骨架示意图必开，否则骨被皮挡住）")
     pv.add_argument("--xray-alpha", dest="xray_alpha", type=float, default=0.25)
     pv.add_argument("--isolate", default=None, help="按件名前缀隔离（隐藏其余件）")
+    pv.add_argument("--weight-bones", dest="weight_bones", default=None,
+                    help="权重归属染色：按主导骨上色（骨名逗号分隔，第 1 个当灰色兜底）；"
+                         "回答「这块头发跟哪根骨」，热力图答不了")
     pv.add_argument("--isolate-bone", dest="isolate_bone", default=None,
                     help="按骨权重切局部网（单件资产唯一可行的隔离），骨名逗号分隔")
     pv.add_argument("--margin", type=float, default=None, help="取景倍数（局部裁切后建议 1.8~2.4）")
