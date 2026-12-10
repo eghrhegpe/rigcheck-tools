@@ -92,8 +92,10 @@ for s in "LR":
         if b:
             TFR[(k, s)] = frame(RW @ b.head_local, RW @ b.tail_local)
 
+BFR = dict(TFR)   # 骨轴帧快照（必须在 AXIS 改写 TFR 之前）：局部性衰减用骨轴算 r
 AXIS = A[A.index("--axis") + 1] if "--axis" in A else "bone"
-if AXIS == "pca":
+ATTEN = float(A[A.index("--atten") + 1]) if "--atten" in A else 1.0  # 骨轴局部性衰减开关
+if AXIS in ("pca", "pca2"):
     for s_ in "LR":
         fr0 = TFR.get(("hand", s_))
         if not fr0:
@@ -112,6 +114,41 @@ if AXIS == "pca":
                 u1 = -u1
             TFR[("hand", s_)] = frame_from(h0, u1, L0)
             print("PT pca %s 顶点=%d 轴偏角=%.1f°" % (s_, len(pts), math.degrees(math.acos(max(-1, min(1, u1.dot(u0)))))))
+
+if AXIS == "pca2":
+    # 估计域：只用「腕平面截出的掌区」——t_bone ≥ 0.15 且到骨段 ≤ 0.55L，袖壳/裙摆不进估计集
+    clouds, axes = {}, {}
+    for s_ in "LR":
+        fr0 = TFR[("hand", s_)]
+        h0, u0, v0, w0, L0 = fr0
+        pts = []
+        for c in co:
+            d = c - h0
+            tc = min(max(d.dot(u0), 0.0), L0)
+            if tc / L0 >= 0.15 and (d - u0 * tc).length <= 0.55 * L0:
+                pts.append(c - h0)
+        clouds[s_] = pts
+        r = pca_dir(pts)
+        axes[s_] = r[0] if r else u0
+    def mir(v):
+        return Vector((-v.x, v.y, v.z))
+    pooled = list(clouds["L"]) + [mir(q) for q in clouds["R"]]
+    r = pca_dir(pooled)
+    u_pool = r[0]
+    mean_dir = sum(pooled, Vector((0, 0, 0)))
+    if u_pool.dot(mean_dir) < 0:
+        u_pool = -u_pool
+    ang_mirror = math.degrees(math.acos(max(-1.0, min(1.0, axes["L"].dot(mir(axes["R"]))))))
+    ang_bone = {s_: math.degrees(math.acos(max(-1.0, min(1.0, u_pool.dot(TFR[("hand", s_)][1]))))) for s_ in "LR"}
+    print("PT pca2 池化 n=%d 镜像轴夹角=%.1f° 与骨轴夹角 L=%.1f° R=%.1f° 符号翻=%s" % (
+        len(pooled), ang_mirror, ang_bone["L"], ang_bone["R"], u_pool.dot(mean_dir) < 0))
+    assert ang_mirror <= 15.0, "轴稳定性失败：L/R 镜像轴夹角 %.1f° > 15°" % ang_mirror
+    assert u_pool.dot(mean_dir) >= 0, "轴稳定性失败：主轴符号朝腕"
+    for s_ in "LR":
+        h0, u0, v0, w0, L0 = TFR[("hand", s_)]
+        uu = u_pool if s_ == "L" else mir(u_pool)
+        TFR[("hand", s_)] = frame_from(h0, uu, L0)
+        print("PT pca2 %s 估计域顶点=%d" % (s_, len(clouds[s_])))
 
 before = set(bpy.data.objects.keys())
 bpy.ops.import_scene.fbx(filepath=FKP)
@@ -212,15 +249,27 @@ for i, side, f3, _rad in mask:
     new = {k: v / tot * max(0.0, 1.0 - min(tot, 1.0)) for k, v in keep.items()}
     for k, v in src.items():
         new[k] = new.get(k, 0.0) + v / tot
-    # 参数空间最近邻会把腕部权重带进来；用沿手骨 t 的几何先验兜住掌/指段（t<0.15 交给前臂）
+    # ① 几何先验：沿手骨 t 兜住掌/指段（t<0.15 交给前臂），② 局部性衰减在骨轴下算（PCA 轴只用于配 t）
     t = f3[0]
-    prior = 0.0 if t < 0.15 else min(1.0, (t - 0.15) / 0.45)
     hk = dname("hand", side)
+    prior = 0.0 if t < 0.15 else min(1.0, (t - 0.15) / 0.45)
     if prior > new.get(hk, 0.0):
         rest = {k: v for k, v in new.items() if k != hk}
         sr = sum(rest.values())
         new = {k: v / sr * (1.0 - prior) for k, v in rest.items()} if sr > 0 else {}
         new[hk] = prior
+    if ATTEN > 0:
+        _h, _u, _v, _w, _L = BFR[("hand", side)]
+        _d = co[i] - _h
+        _tc = min(max(_d.dot(_u), 0.0), _L)
+        _rb = (_d - _u * _tc).length / _L
+        _a = 1.0 if _rb <= 0.55 else max(0.0, 1.0 - (_rb - 0.55) / 0.45)
+        if _a < 1.0:
+            _hm = new.get(hk, 0.0) * _a
+            _rest = {k: v for k, v in new.items() if k != hk}
+            _sr = sum(_rest.values())
+            new = {k: v / _sr * (1.0 - _hm) for k, v in _rest.items()} if _sr > 0 else {}
+            new[hk] = _hm
     cur[i] = new
     changed += 1
 
@@ -233,6 +282,11 @@ for i in range(n):
         if v / s > 1e-4:
             G[k].add([i], v / s, "REPLACE")
 print("PT 改写=%d 径向容差=%.2fL 非局部被挡=%s" % (changed, RTOL, BLEED))
+_ms = {s_: sorted(cur[i].get(dname("hand", s_), 0.0) for i, sd, *_r in mask if sd == s_) for s_ in "LR"}
+for s_, a in _ms.items():
+    if a:
+        print("PT maskstat %s n=%d p50=%.2f p90=%.2f max=%.2f >0.5=%d" % (
+            s_, len(a), a[len(a) // 2], a[int(len(a) * 0.9)], a[-1], sum(1 for x in a if x > 0.5)))
 def _q(a, p_):
     a = sorted(a)
     return a[min(len(a) - 1, int(p_ * len(a)))] if a else 0.0
