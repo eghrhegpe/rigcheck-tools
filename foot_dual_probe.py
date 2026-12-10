@@ -47,14 +47,18 @@ def main():
         region = [i for i, v in enumerate(mesh.data.vertices)
                   if any(mesh.vertex_groups[g.group].name == grp and g.weight >= 0.2 for g in v.groups)]
         D = float(np.linalg.norm(rest_v[region].max(0) - rest_v[region].min(0))) * 1000.0
-        chain = sum(float(rig.pose.bones[b].length) for b in
-                    [n for n in (pick(names, ("DEF-shin",), sd), pick(names, ("DEF-foot",), sd),
-                                 pick(names, ("DEF-toe",), sd), pick(names, ("足",), sd),
-                                 pick(names, ("足首",), sd), pick(names, ("つま先",), sd)) if n]) * 1000.0
-        base = rig.pose.bones[ik].location[:]
-        # 分腿 0.6D
+        fams = ("DEF-shin", "DEF-foot", "DEF-toe", "足", "足首", "つま先", "かかと")
+        chain = sum(float(rig.pose.bones[f + suf].length) * 1000.0
+                    for f in fams for suf in ("." + sd, "." + sd + ".001", "." + sd + ".002")
+                    if f + suf in names)
+        ik_o = pick(names, ("足ＩＫ", "foot_ik", "ik_foot"), "R" if sd == "L" else "L")
+        b_me = rig.pose.bones[ik].location[:]
+        b_op = rig.pose.bones[ik_o].location[:] if ik_o else None
+        # 分腿：本侧 +0.6D、对侧 −0.6D（与定稿口径一致）
         sgn = 1.0 if sd == "L" else -1.0
         rig.pose.bones[ik].location = (0, sgn * 0.6 * D / 1000.0, 0)
+        if ik_o:
+            rig.pose.bones[ik_o].location = (0, -sgn * 0.6 * D / 1000.0, 0)
         rh.settle()
         l = list(rig.pose.bones[ik].location)
         l[2] += 0.15 * D / 1000.0
@@ -62,7 +66,9 @@ def main():
         rh.settle()
         ev = snap(mesh)
         pose_m = {n: np.array(rig.matrix_world @ rig.pose.bones[n].matrix) for n in names}
-        rig.pose.bones[ik].location = base
+        rig.pose.bones[ik].location = b_me
+        if ik_o:
+            rig.pose.bones[ik_o].location = b_op
         rh.settle()
         d = pose_m[fb] @ np.linalg.inv(rest_m[fb])
         own = (d[:3, :3] @ rest_v[region].T).T + d[:3, 3]
