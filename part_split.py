@@ -314,6 +314,27 @@ def rebind_part(ob, bone: str) -> int:
     return n
 
 
+def drop_loose_verts(ob):
+    """拆件前删孤立顶点（不连任何面）。
+
+    第二样本（空「夏卉」）实测：`dissolve_degenerate` 收掉 274 个零面积面后留下 **4 个
+    孤儿顶点**，这些点不属于任何壳，拆件自然带不走 → 顶点守恒检查差 4、整条链拒绝落盘。
+    孤儿点本来就不该参与蒙皮，先删比放宽守恒判定正确。
+    """
+    import bmesh
+    me = ob.data
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    loose = [v for v in bm.verts if not v.link_faces]
+    n = len(loose)
+    if n:
+        bmesh.ops.delete(bm, geom=loose, context="VERTS")
+        bm.to_mesh(me)
+        me.update()
+    bm.free()
+    return n
+
+
 def clean_degenerate(ob, dist=1e-6, thr=1e-10, quiet=True):
     """拆件入口清理：把导入自带/三角化留下的零面积面溶解掉。
     实测（丛雨 flow_t）：1e-6 即可清零且不掉面；1e-4 会掉 5 面，1e-3 掉 2,002 面。
@@ -670,6 +691,9 @@ def main(argv=None) -> int:
     deg_before, deg_after = clean_degenerate(body, quiet=quiet)
     if deg_before:
         print(f"SPLIT clean degenerate {deg_before} → {deg_after}")
+    loose = drop_loose_verts(body)
+    if loose:
+        print(f"SPLIT drop loose verts {loose}")
     made, height = split_body(body, arm, quiet=quiet, geometric=no_rig)
     hair_bone = o.get("hair-bone")
     hair_fixed = []
