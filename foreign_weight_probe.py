@@ -130,6 +130,9 @@ def _scene():
     return rig, mesh
 
 
+BOX_STATS = {}
+
+
 def _region_idx(rig, mesh, rest_v, sd, region):
     """→ (量测集, 盒内总数, 盒内本链质量中位, 低质量顶点数)
 
@@ -163,6 +166,7 @@ def _region_idx(rig, mesh, rest_v, sd, region):
                 out.append(i)
         med = float(np.median(box_mass)) if box_mass else 0.0
         low = sum(1 for m in box_mass if 0.01 <= m < 0.5)
+        BOX_STATS["L" if sd == "L" else "R"] = list(box_mass)
         return out, len(box_mass), med, low
     anchor = pick({b.name for b in rig.data.bones}, spec["anchor"], sd)
     if not anchor:
@@ -189,6 +193,7 @@ def run_probe(region="hand", sides=("L", "R")):
     out = {"file": os.path.basename(bpy.data.filepath), "region": region,
            "muted_actions": muted, "sides": {}}
 
+    BOX_STATS.clear()
     for sd in sides:
         region_idx, n_box, box_med, low_n = _region_idx(rig, mesh, rest_v, sd, region)
         meta = {"n": len(region_idx), "n_box": n_box, "box_chain_med": round(box_med, 3), "low_n": low_n}
@@ -279,7 +284,12 @@ def run_probe(region="hand", sides=("L", "R")):
         chain_mm = sum(float(rig.pose.bones[f + s].length) * 1000.0
                        for f in spec["chain"] for s in (".%s" % sd, ".%s.001" % sd, ".%s.002" % sd)
                        if f + s in names)
+        bm = np.array(BOX_STATS.get(sd) or [1.0])
         meta.update({
+            "box_n": int(len(bm)),
+            "box_p05": round(float(np.percentile(bm, 5)), 3),
+            "box_low_share": round(float((bm < 0.5).mean()), 4),
+            "box_zero_share": round(float((bm <= 0.0).mean()), 4),
             "S_mm": round(S, 1), "how": how,
             "p99_mm": round(float(np.percentile(dfor, 99)), 3),
             "p99_over_chain": (round(float(np.percentile(dfor, 99)) / chain_mm, 5) if chain_mm else None),
@@ -301,6 +311,9 @@ def run_probe(region="hand", sides=("L", "R")):
             "verts_gt2": int((mass > 0.02).sum()),
             "verts_gt5": int((mass > 0.05).sum()),
             "chain_med": round(float(np.median(chain_mass)), 3),
+            # 中位是稳健统计：15/119 的局部死区它一点不动（实测 PASS），必须补低分位与低质占比
+            "chain_p05": round(float(np.percentile(chain_mass, 5)), 3),
+            "chain_low_share": round(float((chain_mass < 0.8).mean()), 4),
             "hand_med": (round(float(np.median(hand_mass)), 3) if region == "hand" else None),
             "top_foreign": sorted(foreign.items(), key=lambda kv: -kv[1])[:4],
         })

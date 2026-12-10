@@ -3672,6 +3672,9 @@ WEIGHT_PURITY = {
     "torso_mass_warn": 0.30,
     # 本链权重中位下限：残差为零但本链没赋权 = 「假死」（koharu 手部），不是干净
     "chain_med_min": 0.80,
+    # 局部死区：中位看不见少数顶点掉权重（fixture 15/119 dead 实测 PASS），用 p05 + 低质占比兜
+    "chain_p05_min": 0.50,
+    "chain_low_share_max": 0.02,
     "min_verts": 30,
 }
 
@@ -3716,6 +3719,11 @@ def weight_purity_state(rep, cross_mass=None, limb_mass=None, chain_med_min=None
         if cmed < c:
             state = "FAIL"
             bad.append("%s 本链权重中位 %.2f < %.2f（假死）" % (sd, cmed, c))
+        p05, low = float(m.get("chain_p05") or 1.0), float(m.get("chain_low_share") or 0.0)
+        if p05 < WEIGHT_PURITY["chain_p05_min"] or low > WEIGHT_PURITY["chain_low_share_max"]:
+            state = "FAIL"
+            bad.append("%s 局部死区：本链 p05 %.2f / 低质顶点 %.1f%%（%d 个）"
+                       % (sd, p05, low * 100, int(round(low * m["n"]))))
         rows.append({"side": sd, "cross_max": cross, "limb_max": limb, "torso_max": torso,
                      "chain_med": cmed, "p99_mm": m["p99_mm"], "state": state})
         if torso > WEIGHT_PURITY["torso_mass_warn"]:
