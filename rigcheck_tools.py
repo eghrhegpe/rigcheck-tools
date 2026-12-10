@@ -83,6 +83,10 @@ TOOLS = {
         "file": "hand_finger_bones.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "从测地中轴自动放指骨（每管 3 节，父 DEF-hand），自验骨中点入管与摆骨零串扰",
     },
+    "hand_web_cut": {
+        "file": "hand_web_cut.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "分离蹼实验：删掉顶点跨 ≥2 指链的面，让手指成独立筒，量屈曲 p95/自交（切口开洞，见 ADR 二十.94）",
+    },
     "hand_web_blend": {
         "file": "hand_web_blend.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "蹼区权重过渡：指家族内 N 轮 Laplacian 平滑，分类报同指/蹼/掌三类边 p95",
