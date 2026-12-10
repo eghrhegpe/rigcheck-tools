@@ -31,7 +31,7 @@ from weight_ops import (objects_by_prefix, vertex_weights, apply_weights,  # noq
 
 a = sys.argv[sys.argv.index("--") + 1:]
 src, out = a[0], a[1]
-o = {"y0": 0.10, "sit": 0, "to": "DEF-spine.002", "prefix": "cloth_top_", "per_vert": False,
+o = {"y0": 0.10, "sit": 0, "to": "DEF-spine.002", "prefix": "cloth_top_", "per_vert": False, "dom_min": 0.5,
      "limb": ("DEF-shoulder", "DEF-upper_arm", "DEF-forearm", "DEF-hand")}
 i = 2
 while i < len(a):
@@ -42,12 +42,25 @@ while i < len(a):
         o["y0"] = float(a[i + 1])
     elif k == "--TO":
         o["to"] = a[i + 1]
+    elif k == "--DOM-MIN":
+        o["dom_min"] = float(a[i + 1])
     elif k == "--PER-VERT":
         o["per_vert"] = True
         i -= 1
     elif k == "--PREFIX":
         o["prefix"] = a[i + 1]
     i += 2
+
+def _sided(tgt, x):
+    """`.SIDE` 后缀按**该顶点自己的 x** 选 L/R。
+
+    按岛心 x 选会在跨中线的小岛上选错侧——同一岛两边顶点被灌进同一根骨，
+    形变直接反向。`.L` 在 +x（`lr_sign_from_rig` 的口径）。
+    """
+    if not tgt.endswith(".SIDE"):
+        return tgt
+    return "%s.%s" % (tgt[:-5], "L" if x >= 0 else "R")
+
 
 bpy.ops.wm.open_mainfile(filepath=src)
 parts = require_hits('back_panel_fix:目标件', [x for x in bpy.data.objects if x.name.startswith(o["prefix"])],
@@ -60,33 +73,27 @@ for p in parts:
     isl = islands(len(W), [tuple(e.vertices) for e in p.data.edges])
     fixed = []
     if o["per_vert"]:
-        # 整件都是挂件的件（Torpedo 挂架）：不看岛，只要主骨落在臂链上就改。
-        # 岛级判据在这类件上会漏——挂架被拆成 4~12 顶点的小岛，`len(vs) >= 8` 一挡就漏一半。
-        for vs in isl.values():
-            dom = {}
-            for i3 in vs:
-                live = [(b, w) for b, w in W[i3].items() if w > 0.05]
-                if len(live) != 1:
-                    break
-                dom[live[0][0]] = dom.get(live[0][0], 0) + 1
-            else:
-                b0 = next(iter(dom)) if len(dom) == 1 else ""
-                if not b0 or not b0.startswith(o["limb"]):
-                    continue
-                tgt = o["to"]
-                if tgt.endswith(".SIDE"):
-                    base, cx = tgt[:-5], sum(pts[i3].x for i3 in vs) / len(vs)
-                    tgt = "%s.%s" % (base, "L" if cx >= 0 else "R")
-                for i3 in vs:
-                    W[i3] = {tgt: 1.0}
-                fixed.append((len(vs), b0, round(sum(pts[i3].y for i3 in vs) / len(vs), 2)))
+        # 整件都是挂件的件（Torpedo 挂架）：逐顶点判，不看岛。
+        # 岛级判据在这类件上会漏——挂架被拆成 4~12 顶点的小岛，`len(vs) >= 8` 一挡就漏一半；
+        # 而且残留顶点常是「主骨 hand 0.83 + 尾巴 0.17」的多影响，`len(live) == 1` 又漏一次。
+        # 所以这里按 `--DOM-MIN`（默认 0.5）判主骨，命中就整点改绑到目标骨。
+        n_isl_small = sum(1 for vs in isl.values() if len(vs) < 8)
+        for i3 in range(len(W)):
+            live = {b: w for b, w in W[i3].items() if w > 0.05}
+            if not live:
+                continue
+            b0 = max(live.items(), key=lambda kv: kv[1])
+            if not b0[0].startswith(o["limb"]) or b0[1] < o["dom_min"]:
+                continue
+            W[i3] = {_sided(o["to"], pts[i3].x): 1.0}
+            fixed.append((1, b0[0], round(pts[i3].y, 2)))
         if fixed:
             ng = apply_weights(p, W)
-            hit_total += sum(n for n, _b, _y in fixed)
-            print("BPF %-20s per-vert islands=%s verts=%d to=%s groups=%d" % (
-                p.name, fixed[:4], sum(n for n, _b, _y in fixed), o["to"], ng))
+            hit_total += len(fixed)
+            print("BPF %-20s per_vert hit=%d blocked_lt8_islands=%d dom_min=%.2f to=%s groups=%d" % (
+                p.name, len(fixed), n_isl_small, o["dom_min"], o["to"], ng))
         else:
-            print("BPF no-hit %s" % p.name)
+            print("BPF no-hit %s per_vert islands=%d blocked_lt8=%d" % (p.name, len(isl), n_isl_small))
         continue
     for _r, vs in isl.items():
         if len(vs) < 8:
@@ -106,19 +113,15 @@ for p in parts:
             b0 = next(iter(dom))
             if not b0.startswith(o["limb"]):
                 continue
-            tgt = o["to"]
-            if tgt.endswith(".SIDE"):
-                base = tgt[:-5]
-                cx = sum(pts[i3].x for i3 in vs) / len(vs)
-                tgt = "%s.%s" % (base, "L" if cx >= 0 else "R")
             for i3 in vs:
-                W[i3] = {tgt: 1.0}
+                W[i3] = {_sided(o["to"], pts[i3].x): 1.0}
             if o["sit"]:
                 from weight_ops import smooth as _sm
                 _sm(W, nbr, o["sit"], self_w=0.85, subset=vs)
             fixed.append((len(vs), b0, round(cy, 2)))
     if not fixed:
-        print("BPF no-hit %s" % p.name)
+        small = sum(1 for vs in isl.values() if len(vs) < 8)
+        print("BPF no-hit %s islands=%d blocked_lt8=%d" % (p.name, len(isl), small))
         continue
     ng = apply_weights(p, W)
     hit_total += sum(n for n, _b, _y in fixed)
