@@ -22,10 +22,12 @@ def arg(k, d):
     return d
 ZCAP = arg("ZCAP", 0.68); BAND = arg("BAND", 0.10); FILLBODY = arg("FILLBODY", 1)
 WPZ = arg("WPZ", 0.10)
-SKB = arg("SKB", 1)      # 1=裙层绑独立裙骨（挂 pelvis 下），0=直接绑 thigh   # 腰口渐变带高度：越大越「腰固定、下摆随腿」
+SKB = arg("SKB", 1)
+HIPZ = arg("HIPZ", 0.0)   # 0=自测（腿筒最高点）；给值则强制髋高，用于跨版本可比的夹具      # 1=裙层绑独立裙骨（挂 pelvis 下），0=直接绑 thigh   # 腰口渐变带高度：越大越「腰固定、下摆随腿」
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
-bpy.ops.import_scene.gltf(filepath=src)
+if src.lower().endswith(".obj"): bpy.ops.wm.obj_import(filepath=src)
+else: bpy.ops.import_scene.gltf(filepath=src)
 o = max([x for x in bpy.data.objects if x.type == "MESH"], key=lambda x: len(x.data.vertices))
 me = o.data; mw = o.matrix_world; n = len(me.vertices)
 co = [mw @ v.co for v in me.vertices]
@@ -64,7 +66,9 @@ for vs in isl:
     if len(vs) < 300: continue
     zs = [co[i].z for i in vs]; xs = [co[i].x for i in vs]
     z0, z1 = min(zs), max(zs)
-    if z1 < 0.55 and z0 < 0.30 and (min(xs) - cx) < 0.01 < (max(xs) - cx):
+    rm_ = max(math.hypot(co[i].x - cx, co[i].y - cy) for i in vs)
+    # 腿＝细长筒：横向半径 <0.13 且顶不高于裙上缘；允许上下腿被接缝拆成多岛
+    if rm_ < 0.13 and z1 <= 0.65 and (min(xs) - cx) < 0.01 < (max(xs) - cx):
         legV |= set(vs); ztop = max(ztop, z1)
         xlo = min(xlo, min(xs)); xhi = max(xhi, max(xs))
 if not legV:
@@ -84,7 +88,7 @@ print("SKIRTGROUP islands=%d verts=%d z %.2f-%.2f" % (len(grp), len(skirtV), min
 # ---- 骨架 ----
 hipx = {"L": xhi - 0.018, "R": xlo + 0.018}   # 沿「腿筒横向」分左右
 hipy = sum(co[i].y for i in legV) / len(legV)
-hipz = ztop
+hipz = HIPZ if HIPZ else ztop
 hip = [(hipx["L"], hipy, hipz), (hipx["R"], hipy, hipz)]
 print("HIP L(%.3f,%.3f,%.3f) R(%.3f,%.3f,%.3f)" % (hip[0] + hip[1]))
 pc = Vector(((hip[0][0] + hip[1][0]) / 2, (hip[0][1] + hip[1][1]) / 2, (hip[0][2] + hip[1][2]) / 2))
@@ -124,11 +128,14 @@ for i in skirtV:
     G[DRV["L"]].add([i], wl * (1 - wp), "REPLACE")
     G[DRV["R"]].add([i], (1 - wl) * (1 - wp), "REPLACE")
 nl = nr = 0
+above = 0
 for i in legV:
     if i in skirtV: continue
+    if co[i].z > hipz:   # 腿壳越过髋高的那部分（v9 腿壳一直长到 z0.62）归骨盆，否则抬腿会把髋带走
+        G["DEF-pelvis"].add([i], 1.0, "REPLACE"); above += 1; continue
     if LRC(co[i]) >= LRC(pc): G["DEF-thigh.L"].add([i], 1.0, "REPLACE"); nl += 1
     else: G["DEF-thigh.R"].add([i], 1.0, "REPLACE"); nr += 1
-print("WEIGHTS skirt=%d legs=%d/%d" % (len(skirtV), nl, nr))
+print("WEIGHTS skirt=%d legs=%d/%d above_hip→pelvis=%d" % (len(skirtV), nl, nr, above))
 if FILLBODY:
     rest = [i for i in range(n) if i not in skirtV and i not in legV]
     G["DEF-pelvis"].add(rest, 1.0, "REPLACE")

@@ -32,6 +32,10 @@ import uv_seam_metrics as M
 ZONES = ["眼周L", "眼周R", "眉骨", "鼻", "嘴", "发际", "耳侧L", "耳侧R",
          "头顶", "后脑", "面部其余", "下颌/颈"]
 
+# 四肢/躯干没有「器官」，用「长轴三段 × 前后」这种通用带形分区：
+# 膝前、肘前这种位置就是真正会糊的地方，所以前后必须分开。
+BAND_ZONES = ["近端前", "近端后", "中段前", "中段后", "远端前", "远端后"]
+
 
 def _main_component(P, F):
     """head 里挂着两片发饰（±380mm），分区只在主壳上做"""
@@ -123,13 +127,42 @@ def label_vertices(P, F, mv, eye=0.46, brow=0.55, hair=0.74):
     return lab, dict(chin=float(chin), H=float(H), W=float(W), seeds=seeds)
 
 
-def report(path, eye=0.46, brow=0.55, hair=0.74):
+def label_bands(P, mv):
+    """长轴三等分 × 前(+Z)/后 六带；近端 = 长轴坐标最大的一端（腿=髋侧、臂=肩侧）"""
+    p = P[mv]
+    span = p.max(0) - p.min(0)
+    ax = int(np.argmax(span))
+    lo, hi = p[:, ax].min(), p[:, ax].max()
+    other = np.delete(np.arange(3), ax)
+    lab = np.full(len(P), -1, int)
+    t = (P[mv, ax] - lo) / max(hi - lo, 1e-9)
+    band = np.where(t < 1 / 3.0, 2, np.where(t < 2 / 3.0, 1, 0))   # 0=近 1=中 2=远
+    # 前后必须按「本段自己的 z 中位」分：腿是弯的，用全身中位会把小腿判反
+    zmed = float(np.median(p[:, 2]))
+    for b in (0, 1, 2):
+        m = band == b
+        if m.sum() > 4:
+            zmed_b = float(np.median(P[mv][m, 2]))
+        else:
+            zmed_b = zmed
+        lab[mv[m]] = b * 2 + (P[mv][m, 2] <= zmed_b).astype(int)
+    return lab, dict(axis="xyz"[ax], extent_mm=float(span[ax]),
+                     span_mm=[round(float(v), 1) for v in span],
+                     z_median=round(zmed, 1))
+
+
+def report(path, eye=0.46, brow=0.55, hair=0.74, profile="head"):
     V, F, UV, UVp = M.load_obj(path)
     s = 1000.0 if np.abs(V).max() < 10 else 1.0
     res, _root, _d, mk = M.measure(V * s, F, UVp, UV, return_masks=True)
     P, F, E, seam, vis = mk["P"], mk["F"], mk["E"], mk["seam"], mk["vis"]
     Fmain, mv, nkeep, nall = _main_component(P, F)
-    lab, geo = label_vertices(P, Fmain, mv, eye, brow, hair)
+    if profile == "limb":
+        lab, geo = label_bands(P, mv)
+        znames = BAND_ZONES
+    else:
+        lab, geo = label_vertices(P, Fmain, mv, eye, brow, hair)
+        znames = ZONES
 
     # e2f 必须用未裁剪的 F 建：vis 是按 F 的原始面序排的，用主壳局部序号会错位
     e2f = {}
@@ -137,39 +170,86 @@ def report(path, eye=0.46, brow=0.55, hair=0.74):
         for a, b in ((f[0], f[1]), (f[1], f[2]), (f[2], f[0])):
             e2f.setdefault((min(int(a), int(b)), max(int(a), int(b))), []).append(fi)
 
-    out = {z: {"all": 0.0, "vis": 0.0} for z in ZONES}
+    out = {z: {"all": 0.0, "vis": 0.0} for z in znames}
     for ei in np.flatnonzero(seam):
         a, b = int(E[ei, 0]), int(E[ei, 1])
         L = float(np.linalg.norm(P[a] - P[b]))
         k = lab[a] if lab[a] >= 0 else lab[b]
         if k < 0:
             continue
-        out[ZONES[k]]["all"] += L
+        out[znames[k]]["all"] += L
         fs = e2f.get((min(a, b), max(a, b)), [])
         if len(fs) == 2 and vis[fs[0]] and vis[fs[1]]:
-            out[ZONES[k]]["vis"] += L
+            out[znames[k]]["vis"] += L
     tot = sum(v["all"] for v in out.values()) or 1.0
     totv = sum(v["vis"] for v in out.values()) or 1.0
     rows = [{ "zone": z, "all_mm": round(v["all"], 1), "all_pct": round(v["all"] / tot * 100, 1),
               "vis_mm": round(v["vis"], 1), "vis_pct": round(v["vis"] / totv * 100, 1)}
             for z, v in out.items()]
     rows.sort(key=lambda r: -r["all_mm"])
-    return {"obj": os.path.basename(path), "charts": res["charts"],
+    return {"obj": os.path.basename(path), "profile": profile, "charts": res["charts"],
             "seam_mm": res["seam_len_mm"], "vis_mm": res["seam_vis_mm"],
             "main_faces": nkeep, "unit_faces": nall,
-            "geo": {"H_mm": round(geo["H"], 1), "W_mm": round(geo["W"], 1)},
+            "geo": ({k: (round(v, 1) if isinstance(v, float) else v) for k, v in geo.items()
+                     if k != "seeds"}),
             "zones": rows,
-            "note": "眼/嘴/鼻无独立几何（皮肤为贴图），锚点按人像比例估算"}
+            "note": ("眼/嘴/鼻无独立几何（皮肤为贴图），锚点按人像比例估算" if profile == "head"
+                     else "长轴三段×前后六带；近端=长轴坐标最大端")}
+
+
+def render_png(path, out, profile="head"):
+    """正面正交投影：面按分区染色，缝画黑线（只画主壳）"""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.collections import LineCollection
+    V, F, UV, UVp = M.load_obj(path)
+    s = 1000.0 if np.abs(V).max() < 10 else 1.0
+    res, _r, _d, mk = M.measure(V * s, F, UVp, UV, return_masks=True)
+    P, F, E, seam = mk["P"], mk["F"], mk["E"], mk["seam"]
+    Fmain, mv, _nk, _na = _main_component(P, F)
+    if profile == "limb":
+        lab, _g = label_bands(P, mv)
+        znames = BAND_ZONES
+    else:
+        lab, _g = label_vertices(P, Fmain, mv)
+        znames = ZONES
+    cols = ["#d62728", "#ff7f0e", "#bcbd22", "#9467bd", "#e377c2", "#1f77b4",
+            "#17becf", "#7f7f7f", "#2ca02c", "#8c564b", "#f4b6b8", "#bdbdbd"]
+    fig, ax = plt.subplots(figsize=(6.4, 6.4))
+    for k, n in enumerate(znames):
+        m = mv[lab[mv] == k]
+        if len(m):
+            ax.scatter(P[m, 0], P[m, 1], s=1.6, c=cols[k % len(cols)], label=n, linewidths=0)
+    ax.add_collection(LineCollection([P[E[ei], :2] for ei in np.flatnonzero(seam)],
+                                     colors=[(0, 0, 0, 0.6)], linewidths=0.5))
+    p = P[mv][:, :2]
+    lo, hi = p.min(0) - 6, p.max(0) + 6
+    ax.set_xlim(lo[0], hi[0]); ax.set_ylim(lo[1], hi[1])
+    ax.set_aspect("equal"); ax.axis("off")
+    ax.set_title("%s｜%d 片，缝 %.0fmm，可见 %.0fmm"
+                 % (os.path.basename(path), res["charts"], res["seam_len_mm"], res["seam_vis_mm"]),
+                 fontsize=9)
+    ax.legend(markerscale=7, fontsize=7, loc="upper center", bbox_to_anchor=(0.5, -0.01),
+              frameon=False, ncol=4)
+    fig.tight_layout()
+    fig.savefig(out, dpi=130, bbox_inches="tight")
+    plt.close(fig)
+    return out
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("obj")
+    ap.add_argument("--profile", choices=("head", "limb"), default="head")
+    ap.add_argument("--png", default="")
     ap.add_argument("--json", default="")
     a = ap.parse_args(argv)
-    rep = report(a.obj)
-    print("SEAMZONES %s｜%d 片｜缝 %.0fmm，可见 %.0fmm｜主壳 %d/%d 面"
-          % (rep["obj"], rep["charts"], rep["seam_mm"], rep["vis_mm"],
+    rep = report(a.obj, profile=a.profile)
+    if a.png:
+        render_png(a.obj, a.png, a.profile)
+    print("SEAMZONES %s｜%s｜%d 片｜缝 %.0fmm，可见 %.0fmm｜主壳 %d/%d 面"
+          % (rep["obj"], rep["profile"], rep["charts"], rep["seam_mm"], rep["vis_mm"],
              rep["main_faces"], rep["unit_faces"]))
     print("%-10s %10s %8s %10s %8s" % ("分区", "全缝mm", "占比", "可见mm", "可见占比"))
     for r in rep["zones"]:
