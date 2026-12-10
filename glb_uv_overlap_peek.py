@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # 同仓 glbchun
 from pathlib import Path
 import glbchunk  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402  (docs/143 修复 #6)
+from uv_overlap import acc_rows, collect_tris, _line_hit, clip_area  # noqa: E402  （唯一实现：uv_overlap.py）
 
 
 def load(path):
@@ -30,13 +31,6 @@ def load(path):
     return js, binb
 
 
-def acc_rows(js, binb, i):
-    if i is None:
-        return None
-    rows = glbchunk.read_accessor(js, binb, i)
-    if rows is None:
-        return None
-    return [x for row in rows for x in row]  # 扁平序列，同 glb_uv_peek.acc 口径
 
 
 def world_mats(js):
@@ -61,58 +55,6 @@ def xform(m, p):
             m[2]*x+m[6]*y+m[10]*z+m[14])
 
 
-def collect_tris(js, binb):
-    """→ list of (tri_uv6, uvid_keys3, poskey3, mat_idx)。世界位置键量化到 1e-5。"""
-    wms = world_mats(js)
-    tris = []
-    seen_v = {}  # (pos,uv) -> uvid 全局共享，与 island 口径一致
-    uvid_of = {}
-
-    def vid(pkey, ukey):
-        k = (pkey, ukey)
-        v = uvid_of.get(k)
-        if v is None:
-            v = len(seen_v)
-            uvid_of[k] = v
-            seen_v[v] = (pkey, ukey)
-        return v
-
-    meshes_nodes = {}
-    for ni, n in enumerate(js.get("nodes", [])):
-        if "mesh" in n:
-            meshes_nodes.setdefault(n["mesh"], []).append(ni)
-
-    for mi, mesh in enumerate(js.get("meshes", [])):
-        nids = meshes_nodes.get(mi, [])
-        for pi, prim in enumerate(mesh.get("primitives", [])):
-            attrs = prim.get("attributes", {})
-            mk = prim.get("material", -1)  # 缺省 = GLTF 默认材质（同一 UV 空间）
-            if "TEXCOORD_0" not in attrs or "POSITION" not in attrs:
-                continue
-            uv = acc_rows(js, binb, attrs["TEXCOORD_0"])
-            pos = acc_rows(js, binb, attrs["POSITION"])
-            idx = acc_rows(js, binb, prim.get("indices"))
-            if idx is None:
-                continue
-            # 取该节点（首个使用 mesh 的节点）世界矩阵；多节点复用时逐节点计
-            for ni in nids:
-                wm = wms.get(ni, [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]) if isinstance(wms, dict) else wms[ni]
-                for t in range(0, len(idx), 3):
-                    ii = idx[t], idx[t+1], idx[t+2]
-                    tv, pk = [], []
-                    ok = True
-                    for j in ii:
-                        u0, v0 = uv[j*2], uv[j*2+1]
-                        p = xform(wm, (pos[j*3], pos[j*3+1], pos[j*3+2]))
-                        pk.append((round(p[0],5), round(p[1],5), round(p[2],5)))
-                        tv.append(u0); tv.append(v0)
-                    if not ok:
-                        continue
-                    vid_keys = [vid(pk[q], (round(tv[q*2],6), round(tv[q*2+1],6))) for q in range(3)]
-                    if len(set(vid_keys)) < 3:
-                        continue  # 退化索引
-                    tris.append((tuple(tv), vid_keys, pk, mk))
-    return tris
 
 
 def tri_area2(ax, ay, bx, by, cx, cy):
@@ -155,48 +97,8 @@ def overlap_area(t1, t2):
     return True
 
 
-def _line_hit(p, q, a, b):
-    """直线 pq 与线段 ab 的交点（den≈0 平行时退化为端点，面积影响可忽略）。"""
-    qx, qy = q[0] - p[0], q[1] - p[1]
-    bx, by = b[0] - a[0], b[1] - a[1]
-    den = qx * by - qy * bx
-    if den == 0.0:
-        return b
-    t = ((a[0] - p[0]) * by - (a[1] - p[1]) * bx) / den
-    return (p[0] + t * qx, p[1] + t * qy)
 
 
-def clip_area(t1, t2):
-    """真实重叠面积：t1 被 t2 三条边的半平面逐一裁剪（三角形∩三角形必为凸），鞋带公式收尾。"""
-    poly = [(t1[0], t1[1]), (t1[2], t1[3]), (t1[4], t1[5])]
-    a2 = [(t2[0], t2[1]), (t2[2], t2[3]), (t2[4], t2[5])]
-    for e in range(3):
-        p, q, r = a2[e], a2[(e + 1) % 3], a2[(e + 2) % 3]
-        side = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
-        if side == 0.0:
-            continue  # t2 退化边，无约束
-        newp = []
-        n = len(poly)
-        for i in range(n):
-            a = poly[i]
-            b = poly[(i + 1) % n]
-            da = (q[0] - p[0]) * (a[1] - p[1]) - (q[1] - p[1]) * (a[0] - p[0])
-            db = (q[0] - p[0]) * (b[1] - p[1]) - (q[1] - p[1]) * (b[0] - p[0])
-            if da * side >= 0.0:
-                newp.append(a)
-                if db * side < 0.0:
-                    newp.append(_line_hit(p, q, a, b))
-            elif db * side >= 0.0:
-                newp.append(_line_hit(p, q, a, b))
-        poly = newp
-        if not poly:
-            return 0.0
-    s = 0.0
-    for i in range(len(poly)):
-        x1, y1 = poly[i]
-        x2, y2 = poly[(i + 1) % len(poly)]
-        s += x1 * y2 - x2 * y1
-    return 0.5 * abs(s)
 
 
 def probe(path):

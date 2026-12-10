@@ -1,3 +1,4 @@
+from rigcheck_util import pct  # noqa: E402
 """pmx_joint_band_summary — 关节交接带：PMX 带 vs 自家件 同位对照（docs/1085 §九）
 
 读 ours_attr/joint_band/{pmx,ours}_joint_band.json，逐关节输出 handoff_pct / hard_pct /
@@ -12,17 +13,6 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 BAND = HERE / "reports" / "pmx_baseline_band" / "ours_attr" / "joint_band"
-
-
-def pct(vals, p):
-    vals = sorted(vals)
-    if not vals:
-        return None
-    k = (len(vals) - 1) * p / 100
-    f, c = int(k), min(int(k) + 1, len(vals) - 1)
-    return round(vals[f] + (vals[c] - vals[f]) * (k - f), 2)
-
-
 def load():
     def j(p):
         f = BAND / p

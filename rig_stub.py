@@ -509,6 +509,7 @@ def weight_nearest(ob, arm, H, max_infl=4, hard=False):
         bones.append((b.name, arm.matrix_world @ b.head_local, arm.matrix_world @ b.tail_local,
                       (b.tail_local - b.head_local).length))
     forced = 0
+    W = {}   # v.index -> {bone: weight}，先攒后平滑再写组
     for v in ob.data.vertices:
         p = ob.matrix_world @ v.co
         # 不再用半径硬截断：刀的刀柄离骨架远，截断会把整段踢成"强制最近骨"（权重硬 1.0，摆起来是断的）
@@ -531,6 +532,168 @@ def weight_nearest(ob, arm, H, max_infl=4, hard=False):
         for w, n in ws:
             groups[n].add([v.index], w / tot, 'REPLACE')
     return groups, forced
+
+
+def weight_zone(ob, arm, H, roles, power=4.0, topk=2, chain_k=2.5,
+                side_band=0.06, seam_band=0.04):
+    """分区权重 v2：**软掩码**而不是硬切换。
+
+    纯距离的两个病（docs/1080 §九）：head 30° 只动 30.6mm（被 neck 稀释）、左腿转却让
+    thigh.R 当最差点（壳穿插导致最近骨跨侧）。v1 用硬锁修这两条，位移是回来了（head 45.0、
+    hand 102.7），但接缝处撕开了（arm max 164.1mm）——硬边界只是把"稀释"换成了"裂"。
+
+    v2 全部改成连续掩码，归一化前相乘：
+      · 侧别  f_side = clamp(0.5 + (d_对侧 - d_本侧)/side_band, 0, 1)，接缝处两侧各 0.5
+      · 头区  f_head = clamp((z_neck-0.02H - z)/seam_band, 0, 1)，只压"非头颈"的骨
+      · 足区  f_foot = clamp((z - (z_foot+0.04H))/seam_band, 0, 1)，只压"非足/胫"的骨
+      · 链邻近 d > chain_k × dmin 的骨直接不进候选（远处另一条链不许蹭）
+    然后在允许集合内 1/(d/r+eps)^power、top-k、归一。
+    """
+    r_ = dict(roles)
+
+    def bpos(role):
+        for b in arm.data.bones:
+            if b.name == r_.get(role):
+                return arm.matrix_world @ b.head_local
+        return None
+    z_neck, z_foot = bpos("neck"), bpos("foot.L")
+    head_set = {r_.get("head"), r_.get("neck")} - {None}
+    foot_set = {r_.get("foot.L"), r_.get("foot.R"), r_.get("shin.L"), r_.get("shin.R")} - {None}
+
+    for g in list(ob.vertex_groups):
+        ob.vertex_groups.remove(g)
+    groups = {b.name: ob.vertex_groups.new(name=b.name) for b in arm.data.bones}
+    bones = []
+    for b in arm.data.bones:
+        nm = b.name
+        sd = "L" if (nm.endswith("L") or nm.endswith(".L")) else ("R" if (nm.endswith("R") or nm.endswith(".R")) else "")
+        bones.append((nm, arm.matrix_world @ b.head_local, arm.matrix_world @ b.tail_local,
+                      (b.tail_local - b.head_local).length, sd))
+    # ---- 壳级否决（v3）：先按"最近骨链"给每个壳投票，整壳归属明确的就不许逐顶点分家。
+    # 实测病灶：袖口垂在胯侧（z 0.52H、离股骨 15mm），逐顶点判会把同一片袖子一半分给
+    # thigh.L、一半给 forearm.L，抬臂 60° 时相邻两点撕开 164.1mm。
+    parent = list(range(len(ob.data.vertices)))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(x, y):
+        rx, ry = find(x), find(y)
+        if rx != ry:
+            parent[ry] = rx
+    for e in ob.data.edges:
+        union(e.vertices[0], e.vertices[1])
+
+    def chain_of_bone(nm):
+        sd = "L" if (nm.endswith("L") or nm.endswith(".L")) else ("R" if (nm.endswith("R") or nm.endswith(".R")) else "")
+        for role in ("shoulder", "upper_arm", "forearm", "hand"):
+            if nm == role + "." + sd or nm.endswith(role + "." + sd):
+                return "arm." + sd
+        for role in ("thigh", "shin", "foot", "toe"):
+            if nm == role + "." + sd or nm.endswith(role + "." + sd):
+                return "leg." + sd
+        return "torso"
+    bchain = {nm: chain_of_bone(nm) for nm, *_ in bones}
+    shell_chain, votes = {}, {}
+    for v in ob.data.vertices:
+        p = ob.matrix_world @ v.co
+        nm = min(bones, key=lambda x: seg_dist(p, x[1], x[2]))[0]
+        r = find(v.index)
+        votes.setdefault(r, {})
+        votes[r][bchain[nm]] = votes[r].get(bchain[nm], 0) + 1
+    for r, cnt in votes.items():
+        tot = sum(cnt.values())
+        ch, k = max(cnt.items(), key=lambda x: x[1])
+        if tot >= 50 and k / tot >= 0.60:
+            shell_chain[r] = ch
+    allowed_by_chain = {}
+    for ch in ("arm.L", "arm.R", "leg.L", "leg.R"):
+        ok = {nm for nm, c in bchain.items() if c == ch}
+        ok |= {nm for nm, c in bchain.items() if c == "torso" and ("spine" in nm or "chest" in nm or "hips" in nm)}
+        allowed_by_chain[ch] = ok
+    print("STUB zone shells=%d vetoed=%d %s" % (
+        len(votes), len(shell_chain),
+        " ".join("%s=%d" % (k, sum(1 for x in shell_chain.values() if x == k)) for k in sorted(set(shell_chain.values())))))
+
+    forced = 0
+    W = {}   # v.index -> {bone: weight}，先攒后平滑再写组
+    for v in ob.data.vertices:
+        p = ob.matrix_world @ v.co
+        d = {nm: seg_dist(p, a, bb) for nm, a, bb, _L, _sd in bones}
+        dL = min((d[nm] for nm, _a, _b, _L, sd in bones if sd == "L"), default=9.9)
+        dR = min((d[nm] for nm, _a, _b, _L, sd in bones if sd == "R"), default=9.9)
+        cand, wmap = [], {}
+        for nm, a, bb, L, sd in bones:
+            dd = d[nm]
+            r = max(L * 0.6, 0.10 * H)
+            f = 1.0 / (dd / r + 1e-3) ** power
+            if sd == "L":
+                f *= min(1.0, max(0.0, 0.5 + (dR - dL) / side_band))
+            elif sd == "R":
+                f *= min(1.0, max(0.0, 0.5 + (dL - dR) / side_band))
+            if z_neck is not None and nm not in head_set:
+                f *= min(1.0, max(0.0, (z_neck.z - 0.02 * H - p.z) / seam_band))
+            if z_foot is not None and nm not in foot_set:
+                f *= min(1.0, max(0.0, (p.z - (z_foot.z + 0.04 * H)) / seam_band))
+            if f > 0.0:
+                cand.append((dd, nm, f))
+        if not cand:
+            nm = min(bones, key=lambda x: d[x[0]])[0]
+            W[v.index] = {nm: 1.0}
+            forced += 1
+            continue
+        veto = shell_chain.get(find(v.index))
+        if veto:
+            ok = allowed_by_chain.get(veto) or set()
+            keep = [c for c in cand if c[1] in ok]
+            if keep:
+                cand = keep
+            else:
+                cand = [(d[nm], nm, 1.0) for nm in ok if nm in d] or cand
+        dmin = min(c[0] for c in cand)
+        cand = [c for c in cand if c[0] <= max(dmin * chain_k, dmin + 0.02 * H)]
+        cand.sort()
+        cand = cand[:topk]
+        tot = sum(c[2] for c in cand)
+        W[v.index] = {nm: f / tot for dd, nm, f in cand}
+
+    # ---- 接缝带平滑（v3.1）：只在"主导骨与邻居不同"的接缝及其一圈上做 Laplacian。
+    # 全域平滑会把骨位精度一起抹平；接缝带内的 max 撕口才是要压的那一个数。
+    nbr = {}
+    for e in ob.data.edges:
+        a, b = e.vertices
+        nbr.setdefault(a, []).append(b)
+        nbr.setdefault(b, []).append(a)
+
+    def dom(x):
+        w = W.get(x) or {}
+        return max(w, key=w.get) if w else None
+    doms = {i: dom(i) for i in W}
+    band = {i for i in W if any(doms.get(j) != doms[i] for j in nbr.get(i, []))}
+    band |= {j for i in band for j in nbr.get(i, []) if j in W}
+    smooth = 2
+    for _ in range(max(0, smooth)):
+        newW = {}
+        for i in band:
+            acc = dict(W[i])
+            ns = nbr.get(i) or []
+            if ns:
+                for j in ns:
+                    for nm, w in (W.get(j) or {}).items():
+                        acc[nm] = acc.get(nm, 0.0) + 0.5 * w / len(ns)
+            t = sum(acc.values()) or 1.0
+            newW[i] = {nm: w / t for nm, w in acc.items() if w / t >= 0.02}
+        for i, w in newW.items():
+            W[i] = w
+    for i, w in W.items():
+        t = sum(w.values()) or 1.0
+        for nm, f in w.items():
+            groups[nm].add([i], f / t, 'REPLACE')
+    print("STUB zone seam_band_verts=%d smooth=%d" % (len(band), smooth))
+    return groups, forced, 0
 
 
 def covered_verts(ob):
@@ -561,7 +724,28 @@ def do_weight(ob, arm, mode, H):
         o.select_set(o.type == 'MESH')
     bpy.context.view_layer.objects.active = arm
     arm.select_set(True)
-    if mode == "hard":
+    if mode == "zone":
+        ro = {}
+        for b in arm.data.bones:
+            nm = b.name
+            for role in ("hips", "spine", "chest", "neck", "head"):
+                if nm == role or nm.endswith(role):
+                    ro[role] = nm
+            for role in ("shoulder", "upper_arm", "forearm", "hand", "thigh", "shin", "foot"):
+                for sd in ("L", "R"):
+                    if nm == role + "." + sd or nm == "DEF-" + role + "." + sd:
+                        ro[role + "." + sd] = nm
+        groups, forced, _sk = weight_zone(ob, arm, H, ro)
+        if not any(m.type == 'ARMATURE' for m in ob.modifiers):
+            m = ob.modifiers.new("Armature", 'ARMATURE')
+            m.object = arm
+        if ob.parent is None:
+            ob.parent = arm
+        cov = coverage(ob)
+        if forced:
+            flags.append("FORCED_NEAREST %d" % forced)
+        flags.append("WEIGHT_ZONE")
+    elif mode == "hard":
         groups, forced = weight_nearest(ob, arm, H, hard=True)
         if not any(m.type == 'ARMATURE' for m in ob.modifiers):
             m = ob.modifiers.new("Armature", 'ARMATURE')

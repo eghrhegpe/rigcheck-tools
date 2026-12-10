@@ -21,6 +21,7 @@ import json, sys
 from pathlib import Path
 
 import bpy
+from core.eval import vert_array as _vert_array  # noqa: E402
 import numpy as np
 from mathutils import kdtree
 
@@ -127,17 +128,6 @@ def seam_samples(ob, pts, names, tol):
         if hit:
             idx.append((v.index, min(hit, key=lambda h: h[2])[1]))
     return idx
-
-
-def eval_pos(ob):
-    dg = bpy.context.evaluated_depsgraph_get()
-    ev = ob.evaluated_get(dg)
-    me = ev.to_mesh()
-    P = np.array([v.co[:] for v in me.vertices])
-    ev.to_mesh_clear()
-    return P
-
-
 def measure(ob, rest, edges, l0ok, arm, bone, deg, seam=None):
     """seam=(cloth_idx, anchor_idx, anchor_rest, anchor_cur)"""
     pb = arm.pose.bones[bone]
@@ -256,3 +246,7 @@ for cfg in grid:
 if js_out:
     Path(js_out).write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
     print("SWEEP written", js_out)
+
+
+def eval_pos(ob):
+    return _vert_array(ob, world=False)

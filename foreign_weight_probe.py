@@ -16,6 +16,7 @@ from rigcheck_util import side_of  # noqa: E402  （唯一口径：rigcheck_util
   FOREIGN_OUT=/tmp/x.json 额外落 JSON，供 run.py 门禁读
 """
 import bpy
+from rigcheck_util import basename, is_local  # noqa: E402
 import json
 import math
 import os
@@ -70,20 +71,6 @@ REGIONS = {
     },
 }
 
-
-def basename(n):
-    for pre in PREFIX:
-        if n.startswith(pre):
-            n = n[len(pre):]
-            break
-    p = n.split(".")
-    if len(p) >= 3 and p[-1].isdigit():
-        return p[0]
-    if len(p) >= 3 and p[-1] in ("L", "R") and p[-2].isdigit():
-        return ".".join(p[:-2])
-    return p[0]
-
-
 def mute_actions(rig):
     """_animated 件的 action 会在 frame_set 时覆盖手动 pose，采样前必须断掉。"""
     killed = []
@@ -93,16 +80,6 @@ def mute_actions(rig):
             killed.append("%s/%s" % (o.name, ad.action.name))
             ad.action = None
     return killed
-
-
-def is_local(n, sd, region):
-    s = side_of(n)
-    if s is not None and s != sd:
-        return False
-    b = basename(n)
-    # startswith 而非 ==：MMD 的 手捩3.L / 足先EX.L 是同肢的派生链，带编号后缀
-    return any(b.startswith(f) for f in REGIONS[region]["local"])
-
 
 def pick(names, cands, sd):
     for c in cands:

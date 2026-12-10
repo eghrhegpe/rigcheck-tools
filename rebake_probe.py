@@ -1,3 +1,4 @@
+from core.sample import bilinear as _bil  # noqa: E402
 """把旧 UV 的贴图重烘焙到 xatlas 新 UV，量重采样损耗并出 1:1 对照图。
 
 用途：重打包（repack_scale_probe）换 UV 之后，贴图必须重采样一次。这个工具回答两件事：
@@ -21,19 +22,6 @@ from xatlas_pack import atlas_generate  # noqa: E402
 DEFAULT = "rigcheck-dist/永不枯萎的世界与终焉之花-莲/常服/绑定工作区（tripo-p2.0）/lian_tri_atlas_animated.glb"
 RES = 2048
 FONT = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
-
-
-def _bil(tex, u, v):
-    x = np.clip(u * tex.shape[1] - 0.5, 0, tex.shape[1] - 1.001)
-    y = np.clip((1 - v) * tex.shape[0] - 0.5, 0, tex.shape[0] - 1.001)
-    x0 = np.floor(x).astype(int)
-    y0 = np.floor(y).astype(int)
-    fx = (x - x0)[:, None]
-    fy = (y - y0)[:, None]
-    return (tex[y0, x0] * ((1 - fx) * (1 - fy)) + tex[y0, x0 + 1] * (fx * (1 - fy))
-            + tex[y0 + 1, x0] * ((1 - fx) * fy) + tex[y0 + 1, x0 + 1] * (fx * fy))
-
-
 def bake(src, src_uv, dst_uv, res):
     """逐三角仿射把 src 图集搬到 dst_uv 布局；最后用最近有效像素补缝。"""
     H = res

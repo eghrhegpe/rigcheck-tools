@@ -1,3 +1,4 @@
+from core.sample import bilinear as _bil  # noqa: E402
 """内容能量账：每件资产在 1cm 尺度上到底有多少颜色变化（跟分辨率无关）。
 
 读法：
@@ -18,19 +19,6 @@ import trimesh
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-
-
-def _bil(tex, u, v):
-    x = np.clip(u * tex.shape[1] - 0.5, 0, tex.shape[1] - 1.001)
-    y = np.clip((1 - v) * tex.shape[0] - 0.5, 0, tex.shape[0] - 1.001)
-    x0 = np.floor(x).astype(int)
-    y0 = np.floor(y).astype(int)
-    fx = (x - x0)[:, None]
-    fy = (y - y0)[:, None]
-    return (tex[y0, x0] * ((1 - fx) * (1 - fy)) + tex[y0, x0 + 1] * (fx * (1 - fy))
-            + tex[y0 + 1, x0] * ((1 - fx) * fy) + tex[y0 + 1, x0 + 1] * (fx * fy))
-
-
 def measure(path: str) -> dict | None:
     try:
         g = trimesh.load(path, process=False)

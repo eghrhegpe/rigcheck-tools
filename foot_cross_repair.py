@@ -13,6 +13,7 @@
 环境：APPLY=1 才落盘（默认 dry，只报告）；THR（默认 0.0684=4×REF）、EXCL（0.20）、SHIN_MIN（0.20）
 """
 import bpy, sys, os
+from rigcheck_util import basename, is_local  # noqa: E402
 import numpy as np
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
@@ -45,32 +46,6 @@ def side_of(n):
         if p in ("L", "R"):
             return p
     return None
-
-
-def basename(n):
-    for pre in ("DEF-", "ORG-", "MCH-", "VIS-", "WGT-"):
-        if n.startswith(pre):
-            n = n[len(pre):]; break
-    p = n.split(".")
-    if len(p) >= 3 and p[-1].isdigit():
-        return p[0]
-    if len(p) >= 3 and p[-1] in ("L", "R") and p[-2].isdigit():
-        return ".".join(p[:-2])
-    return p[0]
-
-
-LOCAL = {"foot": ("shin", "foot", "toe", "calf", "足", "足首", "つま先", "かかと"),
-         "hand": ("hand", "palm", "forearm", "手首", "手捩", "掌", "人指", "中指", "薬指", "小指", "親指",
-                  "f_index", "f_middle", "f_ring", "f_pinky", "thumb", "index", "middle", "ring", "pinky")}
-
-
-def is_local(n, sd, region):
-    s = side_of(n)
-    if s is not None and s != sd:
-        return False
-    b = basename(n)
-    return any(b == f or b.startswith(f + ".") for f in LOCAL[region])
-
 
 def pick(names, cands, sd):
     for c in cands:

@@ -1560,3 +1560,56 @@ def filter_targets(names, allow_twist=False):
     kept = [n for n in names if not is_twist_bone(n)]
     dropped = [n for n in names if is_twist_bone(n)]
     return kept, dropped
+
+def basename(name: str) -> str:
+    """去掉骨名前缀与多段后缀，得到"家族名"（`DEF-shin.L.001` → `shin`）。
+
+    与 `side_of` 配套使用：`side_of` 判左右，`basename` 判部位。两者的判据都只认**名字**，
+    不碰坐标——名字说右就以名字为准（见 docs §二十.130 的口径）。
+    """
+    n = name or ""
+    for pre in ("DEF-", "ORG-", "MCH-", "VIS-", "WGT-"):
+        if n.startswith(pre):
+            n = n[len(pre):]
+            break
+    p = n.split(".")
+    if len(p) >= 3 and p[-1].isdigit():
+        return p[0]
+    if len(p) >= 3 and p[-1] in ("L", "R") and p[-2].isdigit():
+        return ".".join(p[:-2])
+    return p[0]
+
+
+LOCAL = {
+    "foot": ("shin", "foot", "toe", "calf", "足", "足首", "つま先", "かかと"),
+    "hand": ("hand", "palm", "forearm", "手首", "手捩", "掌", "人指", "中指",
+             "薬指", "小指", "親指", "f_index", "f_middle", "f_ring", "f_pinky",
+             "thumb", "index", "middle", "ring", "pinky"),
+}
+
+
+def is_local(name: str, side, region: str) -> bool:
+    """这个骨名是否属于 `region`（foot/hand）且与 `side` 同侧。
+
+    跨侧权重（右脚骨吃到左腿权重）在绑定检查里是最常见的一类脏，判据只有名字。
+    """
+    s = side_of(name)
+    if s is not None and s != side:
+        return False
+    b = basename(name)
+    return any(b == f or b.startswith(f + ".") for f in LOCAL[region])
+
+
+def pct(vals, p):
+    """线性插值百分位，两位小数；空表返回 None（不是 0.0——0.0 会被当成"量到了零"）。
+
+    与 numpy 的 percentile 口径不同：这里 k=(n-1)*p/100 落在相邻两点之间做线性插值，
+    且结果 `round(…, 2)`。读数表的阈值按这个口径标定过。
+    """
+    vals = sorted(vals)
+    if not vals:
+        return None
+    k = (len(vals) - 1) * p / 100
+    f, c = int(k), min(int(k) + 1, len(vals) - 1)
+    return round(vals[f] + (vals[c] - vals[f]) * (k - f), 2)
+

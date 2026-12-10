@@ -1,3 +1,4 @@
+from rigcheck_util import pct  # noqa: E402
 """pmx_band_summary — 把 pmx_baseline_band/ 的 manifest 聚成「商用基线带」表
 
 读 _rigcheck/reports/pmx_baseline_band/manifest.json + 每件 *.probe.json 的 worst 明细，
@@ -39,17 +40,6 @@ def ours_from_status():
             poses=n, tri=tri,
             edge_per_ktri_pose=round(ds["over_total"] / (tri / 1000 * max(n, 1)), 3) if tri and n else None)
     return out
-
-
-def pct(vals, p):
-    vals = sorted(vals)
-    if not vals:
-        return None
-    k = (len(vals) - 1) * p / 100
-    f, c = int(k), min(int(k) + 1, len(vals) - 1)
-    return round(vals[f] + (vals[c] - vals[f]) * (k - f), 2)
-
-
 def ours_owner_audit():
     """主导骨归属：owner 远挂（ours_attr/*.owner.txt）+ response 跨区（*.response.json）。
 
