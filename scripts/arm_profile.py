@@ -40,18 +40,19 @@ def main():
                     d=p-c; ax=d.dot(u)
                     if abs(ax) < 0.006:
                         r=(d-u*ax).length
-                        n+=1; rd.append(r)
+                        if r < 0.080:   # 径向截断：只认骨轴附近 80mm，排除躯干/对侧
+                            n+=1; rd.append(r)
                 ns.append(n)
                 if n: rd.sort(); rs.append(rd[len(rd)//2])
                 else: rs.append(float("nan"))
-            cov=[i for i,n in enumerate(ns) if n>=3]
+            cov=[i for i,n in enumerate(ns) if n>=8]
             t0=cov[0]/20.0 if cov else None; t1=(cov[-1]+1)/20.0 if cov else None
             cover=(t1-t0) if cov else 0.0
             good=[r for r in rs if r==r]
             jump = (max(good)/min(good)) if len(good)>1 else 1.0
             med = sorted(good)[len(good)//2] if good else 0.0
             if cover < 0.30: cls="OUT"
-            elif med > 0.055 or jump > 2.2: cls="TRUNK"
+            elif med > 0.050 or jump > 2.2: cls="TRUNK"
             else: cls="OK"
             print("ART %s %s.%s len=%.1fmm cov=[%s,%s] cover=%.2f n@t=[%s] r50med=%.0fmm jump=%.1fx cls=%s" % (
                 tag, label, side, L*1000,
