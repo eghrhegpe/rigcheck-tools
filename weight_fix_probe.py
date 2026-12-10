@@ -19,6 +19,7 @@ import mathutils
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
+from core.xform import world_rot  # noqa: E402
 
 import measure_metrics as mm  # noqa: E402
 import pose_sweep as ps  # noqa: E402
@@ -127,11 +128,6 @@ def smooth(m, w, alpha, iters, max_inf=4, floor=0.004):
     return w
 
 
-def world_rot(arm, bone):
-    pb = arm.pose.bones[bone]
-    mr = (arm.matrix_world @ pb.bone.matrix_local).to_3x3()
-    mp = (arm.matrix_world @ pb.matrix).to_3x3()
-    return mp @ mr.inverted()
 
 
 def pose_by_world(arm, bone, rot):
@@ -246,4 +242,5 @@ def main():
     print("WBFIX -> %s" % out)
 
 
-main()
+if __name__ == "__main__":
+    main()

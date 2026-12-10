@@ -22,6 +22,7 @@ import mathutils
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
+from core.xform import world_rot  # noqa: E402
 
 import measure_metrics as mm  # noqa: E402
 import pose_sweep as ps  # noqa: E402
@@ -70,11 +71,6 @@ def meshes_of(arm, cls="skin"):
     return [m for m in ms if ps.klass(m.name) == cls]
 
 
-def world_rot(arm, bone):
-    pb = arm.pose.bones[bone]
-    m_rest = (arm.matrix_world @ pb.bone.matrix_local).to_3x3()
-    m_pose = (arm.matrix_world @ pb.matrix).to_3x3()
-    return m_pose @ m_rest.inverted()
 
 
 def pose_by_world(arm, bone, rot):
@@ -278,4 +274,5 @@ def main():
     print("WBPROBE -> %s" % out)
 
 
-main()
+if __name__ == "__main__":
+    main()
