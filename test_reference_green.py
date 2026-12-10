@@ -24,6 +24,11 @@ THRESHOLDS = {
     # 残差来自 足先EX（脚趾末端另有一根 deform 骨，没跟着挪），属参照件自身结构，
     # 阈值定 1.30 只用来抓「整段被拉长」这类回归，不做精细验收。
     "foot_stretch_p99": 1.30,
+    # 足区整体刚性（Kabsch 残差，整脚同挪 40mm）。参照件残差来自 足先EX 未同挪，
+    # 实测后再定；先给 3.0mm 的保守线。
+    # 参照实测定基线 7.19mm（n=818 足骨主导顶点，整脚同挪 40mm）。残差来自 足先EX
+    # 未同挪 + 脚踝弯折的自然混合。阈值取 20mm：能抓 96/28.8 这类撕裂，又不误杀踝部混合。
+    "foot_rigid_res_p99_mm": 20.0,
 }
 
 
@@ -108,6 +113,36 @@ def main():
     print("RIGID_STRETCH p99 %.3f max %.3f (n=%d)" % (rigid_p99, rr[-1] if rr else 0, len(rr)))
     if rigid_p99 > THRESHOLDS["foot_stretch_p99"]:
         fails.append("rigid foot stretch p99 %.3f > %.2f" % (rigid_p99, THRESHOLDS["foot_stretch_p99"]))
+
+    # 第六条：足区整体刚性（Kabsch 残差）。整脚刚性平移时，脚下垂不应被撕开。
+    # 判据用残差而非位移比：纯旋转会放大位移比（lian 实测 6.636 而残差仅 1.01mm）。
+    try:
+        import numpy as np
+    except Exception:
+        np = None
+    # 只取「足骨主导」的顶点：权重≥0.5。含 足首.L 的低权重顶点会混进小腿段，
+    # 它们本来就不该跟脚刚性平移（参照实测 p99 79mm 的假失败即此）。
+    region_rigid = {i for i, v in enumerate(mesh.data.vertices)
+                    if any(mesh.vertex_groups[g.group].name == "足.L" and g.weight >= 0.5
+                           for g in v.groups)}
+    if np is not None and region_rigid:
+        idx = sorted(region_rigid)
+        a = np.array([r0[i] for i in idx], dtype=float)
+        b = np.array([p0[i] for i in idx], dtype=float)
+        ca, cb = a.mean(0), b.mean(0)
+        h = (a - ca).T @ (b - cb)
+        u, _s, vt = np.linalg.svd(h)
+        d = np.sign(np.linalg.det(vt.T @ u.T))
+        rot = vt.T @ np.diag([1, 1, d]) @ u.T
+        fit = (rot @ (a - ca).T).T + cb
+        res = np.linalg.norm(b - fit, axis=1) * 1000.0
+        rigid_res_p99 = float(np.percentile(res, 99))
+        print("RIGID_FOOT_RES p99 %.2fmm max %.2fmm (n=%d)"
+              % (rigid_res_p99, float(res.max()), len(idx)))
+        if rigid_res_p99 > THRESHOLDS["foot_rigid_res_p99_mm"]:
+            fails.append("foot rigid residual p99 %.2fmm > %.2fmm"
+                         % (rigid_res_p99, THRESHOLDS["foot_rigid_res_p99_mm"]))
+
 
     print("REF %s" % os.path.basename(REF))
     print("W   %s" % w)
