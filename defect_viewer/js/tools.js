@@ -122,15 +122,37 @@ export function renderTools() {
       wrap.innerHTML = '<div class="empty">没有匹配的工具：把搜索词清掉，或把能力域/文档热度切回「全部」。</div>';
       return;
     }
+    /* 运行命令：有 run.py entry 走子命令，否则直跑脚本。界面只复制不执行。 */
+    const runCmd = r => r.entry
+      ? `python _rigcheck/run.py ${r.entry}`
+      : `python _rigcheck/${r.file}`;
     wrap.innerHTML = `<table class="pt tools-table" data-testid="vw-tools-table"><thead><tr>
-        <th>工具</th><th>形态</th><th>能力域</th><th>文档热度</th><th>台账</th><th>用途</th></tr></thead><tbody>
+        <th>工具</th><th>形态</th><th>能力域</th><th>文档热度</th><th>台账</th><th>用途</th><th>运行</th></tr></thead><tbody>
         ${shown.map(r => `<tr>
           <td><code>${esc(r.file)}</code></td>
           <td>${esc(r.kind)}</td>
           <td>${esc(r.cap)}</td>
           <td>${esc(r.use)}${r.refs ? ` <span class="dim">(${r.refs} 篇)</span>` : ''}</td>
           <td>${r.entry ? `<code>${esc(r.entry)}</code>` : (r.registered ? '已登记' : '—')}</td>
-          <td class="tools-purpose">${esc(r.purpose || '—')}</td></tr>`).join('')}
+          <td class="tools-purpose">${esc(r.purpose || '—')}</td>
+          <td><button type="button" class="tool-cmd-btn" data-testid="vw-tool-cmd" data-cmd="${esc(runCmd(r))}"
+            title="${esc(runCmd(r))} · 界面只复制不执行，参数自行补齐">复制命令</button></td></tr>`).join('')}
         </tbody></table>`;
+    // 复制委托：按钮只改自身文案反馈，不依赖 app.js 的 toast
+    wrap.querySelectorAll('.tool-cmd-btn').forEach(el => {
+      const b = /** @type {HTMLElement} */ (el);
+      b.onclick = async () => {
+        const cmd = b.dataset.cmd || '';
+        const old = b.textContent;
+        try { await navigator.clipboard.writeText(cmd); b.textContent = '✓ 已复制'; }
+        catch (e) {
+          const ta = document.createElement('textarea'); ta.value = cmd;
+          document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+          b.textContent = '✓ 已复制';
+        }
+        b.classList.add('copied');
+        setTimeout(() => { b.textContent = old; b.classList.remove('copied'); }, 1200);
+      };
+    });
   }
 }

@@ -1083,6 +1083,11 @@ table.pt.tools-table th, table.pt.tools-table td { text-align:left; }
 .tools-table .tools-purpose { white-space:normal; line-height:1.5; color:var(--muted); max-width:520px; }
 .tools-table code { color:#7dd3fc; }
 .tools-table .dim { color:var(--dim); }
+/* 工具页「复制运行命令」按钮：界面只复制不执行 */
+.tool-cmd-btn { background:#17212d; color:var(--muted); border:1px solid var(--line); border-radius:8px;
+  padding:4px 10px; font-size:11px; cursor:pointer; white-space:nowrap; }
+.tool-cmd-btn:hover { color:var(--tx); border-color:#245466; background:#1a2634; }
+.tool-cmd-btn.copied { color:#86efac; border-color:#1d4d31; background:#123020; }
 .tools-table { table-layout:fixed; }
 .tools-table th:nth-child(1), .tools-table td:nth-child(1) { width:220px; }
 .tools-table th:nth-child(2), .tools-table td:nth-child(2) { width:86px; }

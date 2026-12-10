@@ -186,6 +186,7 @@
     "vw-cmd-palette": "全局命令面板容器（Ctrl+K 唤起；aria-hidden 切换）",
     "vw-cmd-input": "命令面板搜索输入框",
     "vw-cmd-results": "命令面板结果列表（role=listbox；资产/工具/锐评分组）",
+    "vw-tool-cmd": "工具页每行「复制运行命令」按钮（生成式：每行一个；界面只复制不执行）",
     "vw-uvcv": "UV 预览画布",
     "vw-variant-3d-host": "变体页就地 3D 宿主（hidden 切换；R21 并行会话接线）",
     "vw-variant-3d-pick": "3D 舞台顶部模型切换器容器（静态；独立于概览卡/分件 chip，4模同框时隐藏）",

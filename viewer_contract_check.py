@@ -148,7 +148,9 @@ def main():
                         "vw-tex-q-slots", "vw-tex-q-cost",
                         # 12-04：UV 五 tab 由 page_tabs.js 按 UV_TAB_SPECS 生成，进 UV 页才在活 DOM 里
                         "vw-uv-tab-read", "vw-uv-tab-bridge", "vw-uv-tab-area",
-                        "vw-uv-tab-locate", "vw-uv-tab-texture"}
+                        "vw-uv-tab-locate", "vw-uv-tab-texture",
+                        # 12-10：工具页每行「复制运行命令」由 tools.js 按清单生成，进工具页才在活 DOM 里
+                        "vw-tool-cmd"}
             if a.fixture:
                 # 条件渲染的三项：warn 条只在「读数不精确匹配」时挂出来，refimg 两个 tab 要有
                 # 参考图在盘。夹具走的是 happy path，伪造告警去点亮它们反而违背夹具的意义。
