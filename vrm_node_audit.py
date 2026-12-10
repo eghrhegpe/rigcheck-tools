@@ -67,7 +67,7 @@ def main(argv):
         for sp in springs:
             jn = []
             for j in sp.get("joints", []):
-                nid = j.get("node") if isinstance(j, dict) else j
+                nid = (j or {}).get("node") if isinstance(j, dict) else j
                 jn.append(names[nid] if isinstance(nid, int) and nid < len(names) else str(nid))
             if jn[:len(want)] == want:
                 hit = sp
