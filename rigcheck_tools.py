@@ -51,6 +51,10 @@ TOOLS = {
         "file": "bone_fit.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "骨架贴合检查：逐骨采样点六向射线判内外 + 最近表面距离 + 骨长；可出骨管叠加图",
     },
+    "boundary_step": {
+        "file": "boundary_step.py", "runner": "blender_file", "digest": ["PAIRS"], "entry": "step",
+        "purpose": "块界/件界位移阶跃（只读）：跨件近邻对在 4 个极端姿态下的位移比与绝对 mm，按 rest 间距分桶；body 块间单独统计（docs/1071 廿五轮）",
+    },
     "mesh_health": {
         "file": "mesh_health.py", "runner": "blender_script", "digest": ["HEALTH"], "entry": "health",
         "purpose": "入口网格健康检查（只读）：顶点/面/三角比/重复顶点率/连通岛中位，判 HEALTHY-WARN-BAD，只建议 weld 不执行（docs/1071 廿三轮）",

@@ -2598,6 +2598,12 @@ def cmd_dedup(a) -> int:
     return 0
 
 
+def cmd_step(a) -> int:
+    args = [a.blend, a.json_out] if a.json_out else [a.blend]
+    p = run_blender("boundary_step.py", args, blend=a.blend, label="step")
+    return 0 if p.returncode == 0 else 2
+
+
 def cmd_health(a) -> int:
     args = [a.src] + (["--json", a.json_out] if a.json_out else []) + (["--dup", str(a.dup)] if a.dup else [])
     p = run_blender("mesh_health.py", args, label="health")
@@ -5930,6 +5936,12 @@ def main(argv=None) -> int:
     hl.add_argument("--json", dest="json_out", default=None, help="机读读数写到指定 json")
     hl.add_argument("--dup", type=float, default=None, help="重复顶点判定距离（默认 1e-4）")
     hl.set_defaults(func=cmd_health)
+
+    st = sub.add_parser("step", help="块界/件界位移阶跃（只读）：4 个极端姿态下的位移比、绝对 mm、按间距分桶",
+                        parents=[common])
+    st.add_argument("blend", help="已绑权重的 blend")
+    st.add_argument("--json", dest="json_out", default=None, help="机读读数写到指定 json")
+    st.set_defaults(func=cmd_step)
 
     mg = sub.add_parser("magnitude",
                         help="形变量级报告项：峰值mm / 超线边 / 每千面 + 同资产回归（docs/738 方案 B；只报不改判）",

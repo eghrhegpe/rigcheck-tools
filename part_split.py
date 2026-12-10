@@ -707,7 +707,7 @@ def fold_small(made, *, min_verts=8, cap_verts=0, dist_rel=0.03, height=1.0, qui
     return out, stat
 
 
-def split_tall(made, arm, ratio, height, *, min_verts=200, max_blocks=24, quiet=False):
+def split_tall(made, arm, ratio, height, *, min_verts=200, max_blocks=24, quiet=False, o_pen=None):
     """件内分块（区域生长）：只切「bbox 跨度 > ratio*身高」的长件（整身件），其余件不动。
 
     根因（docs/1071 廿三轮）：焊后凌波有 1 件 6,340 顶点 z=[0.002,1.560]=93%H，覆盖 23/27 骨，
@@ -756,6 +756,10 @@ def split_tall(made, arm, ratio, height, *, min_verts=200, max_blocks=24, quiet=
             idx = idx[np.argsort(D[idx, bone])]
             s = int(idx[0]); label[s] = bi
             heapq.heappush(h, (float(D[s, bone]), s, bi))
+        # 代价 = 到该骨段距离 + PEN×（该顶点最近骨是否与本块一致）。
+        # 只用距离定价会让块界落在骨集差异最大的关节处（实测肩部 1.2mm 紧贴对，抬臂 60° 撕 38mm）；
+        # 加惩罚把界推去「两侧最近骨相同/相近」的位置（Kavan 2010 的 prediction error 的廉价近似）。
+        PEN = float(o_pen) if o_pen else 0.03
         while h:
             cost, v, bi = heapq.heappop(h)
             if label[v] != -1 and label[v] != bi:
@@ -764,7 +768,8 @@ def split_tall(made, arm, ratio, height, *, min_verts=200, max_blocks=24, quiet=
                 if label[w] != -1:
                     continue
                 label[w] = bi
-                heapq.heappush(h, (float(D[w, order[bi]]), w, bi))
+                pen = 0.0 if int(near[w]) == int(order[bi]) else PEN
+                heapq.heappush(h, (float(D[w, order[bi]]) + pen, w, bi))
         for v in np.where(label == -1)[0]:
             label[v] = order.index(int(near[v])) if int(near[v]) in order else 0
         for _ in range(3):   # 小块并入邻块
@@ -790,14 +795,19 @@ def split_tall(made, arm, ratio, height, *, min_verts=200, max_blocks=24, quiet=
             vs = np.where(label == b)[0]
             nm = ob.copy(); nm.data = ob.data.copy()
             nm.name = "body__b%02d" % len(out)   # 长件都是身体：不继承 hair_long 等误判前缀，否则 G6 类别判错
-            keepset = set(int(v) for v in vs)
+            # 面归属众数（块界顶点在两侧各留一份 → 不丢面、无洞）；顶点因此允许重复，
+            # verify 按 source 去重守恒（2026-12-10：按顶点删会让 985 面消失成缝）
+            faces_b = [f.index for f in me.polygons
+                       if max(set(label[v] for v in f.vertices),
+                               key=[label[v] for v in f.vertices].count) == b]
             src_of = ob.get("source_verts")
             bm = bmesh.new(); bm.from_mesh(nm.data)
             bm.verts.ensure_lookup_table(); bm.faces.ensure_lookup_table()
-            orig_idx = {v: v.index for v in bm.verts}          # BMVert 对象做键，删除后仍可取
-            drop_v = [v for v in bm.verts if v.index not in keepset]
-            bmesh.ops.delete(bm, geom=drop_v, context="VERTS")
-            new_src = [src_of[orig_idx[v]] for v in bm.verts] if src_of else []
+            orig_idx = {v: v.index for v in bm.verts}
+            drop_f = [f for f in bm.faces if f.index not in set(faces_b)]
+            bmesh.ops.delete(bm, geom=drop_f, context="FACES")
+            new_src = [src_of[orig_idx[v]] for v in bm.verts if v.link_faces] if src_of else []
+            bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
             bm.to_mesh(nm.data); bm.free()
             if new_src:
                 nm["source_verts"] = new_src
@@ -838,14 +848,19 @@ def verify(body, made):
     me = body.data
     total = sum(m["verts"] for _, m in made)
     maxd = 0.0
+    covered = set()
     for ob, m in made:
         src = list(ob["source_verts"])
+        covered.update(src)
         for i, gi in enumerate(src):
             a = ob.data.vertices[i].co
             b = me.vertices[gi].co
             maxd = max(maxd, max(abs(a[k] - b[k]) for k in range(3)))
+    all_src = set(range(len(me.vertices)))
+    match = covered == all_src          # 去重守恒：允许块界顶点两侧各留一份
     return {"verts_src": len(me.vertices), "verts_parts": total,
-            "verts_match": total == len(me.vertices),
+            "dup_verts": total - len(covered),
+            "verts_match": match,
             "max_delta_mm": round(maxd * 1000.0, 6)}
 
 
@@ -953,7 +968,7 @@ def main(argv=None) -> int:
     if tall > 0 and arm is not None:
         made = split_tall(made, arm, tall, height,
                           min_verts=int(float(o.get("tall-min-verts", 200) or 200)),
-                          quiet=quiet)
+                          quiet=quiet, o_pen=o.get("tall-pen"))
     chk = verify(body, made)
     deg_parts = sum(1 for (ob, _m) in made for p in ob.data.polygons if p.area < 1e-10)
     if deg_parts:
