@@ -20,7 +20,8 @@ def arg(k, d):
         if a.startswith(k + "="):
             return type(d)(a.split("=", 1)[1])
     return d
-ZCAP = arg("ZCAP", 0.68); BAND = arg("BAND", 0.10)
+ZCAP = arg("ZCAP", 0.68); BAND = arg("BAND", 0.10); FILLBODY = arg("FILLBODY", 1)
+WPZ = arg("WPZ", 0.10)   # 腰口渐变带高度：越大越「腰固定、下摆随腿」
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=src)
@@ -104,7 +105,7 @@ zlo = min(co[i].z for i in skirtV); zhi = max(co[i].z for i in skirtV)
 for i in skirtV:
     x = co[i].x - pc.x; z = co[i].z
     wl = max(0.0, min(1.0, (x + BAND) / (2 * BAND)))     # 1=左 0=右
-    wp = max(0.0, min(1.0, (z - (zhi - 0.06)) / 0.10))   # 腰口渐变为骨盆
+    wp = max(0.0, min(1.0, (z - (zhi - WPZ)) / WPZ))     # 腰口渐变为骨盆
     G["DEF-pelvis.L"].add([i], wl * wp, "REPLACE")
     G["DEF-pelvis.R"].add([i], (1 - wl) * wp, "REPLACE")
     G["DEF-thigh.L"].add([i], wl * (1 - wp), "REPLACE")
@@ -115,6 +116,10 @@ for i in legV:
     if co[i].x >= pc.x: G["DEF-thigh.L"].add([i], 1.0, "REPLACE"); nl += 1
     else: G["DEF-thigh.R"].add([i], 1.0, "REPLACE"); nr += 1
 print("WEIGHTS skirt=%d legs=%d/%d" % (len(skirtV), nl, nr))
+if FILLBODY:
+    rest = [i for i in range(n) if i not in skirtV and i not in legV]
+    G["DEF-pelvis"].add(rest, 1.0, "REPLACE")
+    print("FILLBODY pelvis=%d (躯干/头发等刚性跟随骨盆，避免抬腿时假分离)" % len(rest))
 
 bpy.ops.export_scene.gltf(filepath=outg, export_format="GLB", use_selection=False, export_animations=False)
 print("OUT", outg)

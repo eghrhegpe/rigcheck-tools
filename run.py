@@ -3705,6 +3705,7 @@ def weight_purity_state(rep, cross_mass=None, limb_mass=None, chain_med_min=None
             continue
         cross, limb, torso, cmed = (float(m["cross_max"]), float(m["limb_max"]),
                                     float(m.get("torso_max") or 0.0), float(m["chain_med"]))
+        cloth = float(m.get("cloth_max") or 0.0)
         state = "PASS"
         if cross > cm:
             state = "FAIL"
@@ -3719,6 +3720,8 @@ def weight_purity_state(rep, cross_mass=None, limb_mass=None, chain_med_min=None
                      "chain_med": cmed, "p99_mm": m["p99_mm"], "state": state})
         if torso > WEIGHT_PURITY["torso_mass_warn"]:
             warn.append("%s 躯干扩散 %.2f（观察，不拦）" % (sd, torso))
+        if cloth > WEIGHT_PURITY["torso_mass_warn"]:
+            warn.append("%s 布料骨 %.2f（观察，不拦）" % (sd, cloth))
     if bad:
         return ("FAIL", "；".join(bad), rows)
     if skip and not rows:

@@ -33,6 +33,16 @@ PREFIX = ("DEF-", "ORG-", "MCH-", "VIS-", "WGT-")
 TORSO = ("pelvis", "spine", "chest", "neck", "head", "root", "hips", "torso", "upper_body",
          "下半身", "上半身", "センター", "首", "頭", "胸", "腰", "骨盤")
 
+# 布料/垂饰骨：MMD 商用成品的手区会被袖子、裙摆的弹簧骨分走一大块权重（实测 衣_* 占 44.6% 质量），
+# 那是设计意图（袖子跟着手臂走），不是「另一条肢体串权」。同躯干一样只报不拦。
+# 手区包围盒只用「手」这一段的骨（不是整条手臂）：把 上腕/肩 也画进盒子会把腋下与胸口圈进来，
+# 参照件手区躯干质量会从 0.16 跳到 0.50（实测），那是盒子变大了，不是权重变脏。
+HAND_BOX = ("hand", "palm", "f_index", "f_middle", "f_ring", "f_pinky", "thumb",
+            "手首", "掌", "人指", "中指", "薬指", "小指", "親指", "指")
+
+CLOTH = ("衣", "袖", "スカート", "裙", "髪", "hair", "skirt", "sleeve", "cloth", "リボン", "帯",
+         "マフラー", "ネクタイ", "紐", "ひも", "アクセ", "尻尾", "tail", "羽", "wing", "cape", "マント")
+
 # local = 「同一条肢体」的全部骨，不是只到踝/腕：脚踝会往 ひざ/すね 混、腕会往 上腕 混，
 # 这些是同肢自然过渡，算外来就会把参照件（MMD：ひざ 24.4 + 下半身 27.7 质量）也判成脏。
 # 外来 = 对侧、躯干、骨盆、另一肢——即真正的串权。
@@ -42,7 +52,8 @@ REGIONS = {
                   "足", "足首", "つま先", "かかと", "ひざ", "すね", "もも"),
         "ik": ("足ＩＫ", "foot_ik", "ik_foot"),
         "root": ("thigh_fk", "thigh", "もも", "upper_leg"),
-        "anchor": ("DEF-foot", "足", "foot"),
+        # MMD 的蒙皮骨带 D（足D / 足首D / ひざD），控制骨（足/足首）根本没有权重
+        "anchor": ("DEF-foot", "足D", "足", "foot"),
         "chain": ("DEF-shin", "DEF-foot", "DEF-toe", "足", "足首", "つま先", "かかと"),
     },
     "hand": {
@@ -51,7 +62,7 @@ REGIONS = {
                   "f_index", "f_middle", "f_ring", "f_pinky", "thumb", "index", "middle", "ring", "pinky"),
         "ik": ("hand_ik", "手ＩＫ", "handＩＫ", "左手ＩＫ"),
         "root": ("upper_arm_fk", "upper_arm", "腕", "shoulder", "肩"),
-        "anchor": ("DEF-hand", "hand", "手首"),
+        "anchor": ("DEF-hand", "手首D", "hand", "手首"),
         "chain": ("DEF-forearm", "DEF-hand", "DEF-palm.01", "DEF-f_index.01", "DEF-f_middle.01",
                   "DEF-f_ring.01", "DEF-f_pinky.01", "DEF-thumb.01",
                   "手首", "手捩", "人指１", "中指１", "薬指１", "小指１", "親指０"),
@@ -130,7 +141,9 @@ def _region_idx(rig, mesh, rest_v, sd, region):
     if region == "hand":
         pts = []
         for b in rig.data.bones:
-            if side_of(b.name) == sd and basename(b.name) in HAND_FAMS:
+            # 用 is_local（前缀匹配）而非 basename 精确相等：MMD 的手指骨叫 人指０.L / 親指２.L，
+            # 精确相等会把整只手排除，包围盒退化成只剩 手首 一根骨（实测 70→3 顶点）
+            if side_of(b.name) == sd and any(basename(b.name).startswith(h) for h in HAND_BOX):
                 pts.append(np.array(rig.matrix_world @ b.head_local))
                 pts.append(np.array(rig.matrix_world @ b.tail_local))
         if not pts:
@@ -225,6 +238,7 @@ def run_probe(region="hand", sides=("L", "R")):
         cross_mass = np.zeros(len(region_idx))
         limb_mass = np.zeros(len(region_idx))
         torso_mass = np.zeros(len(region_idx))
+        cloth_mass = np.zeros(len(region_idx))
         other_mass = np.zeros(len(region_idx))
         chain_mass = np.zeros(len(region_idx))
         hand_mass = np.zeros(len(region_idx))
@@ -251,6 +265,8 @@ def run_probe(region="hand", sides=("L", "R")):
                         cross_mass[k] += w / tot
                     elif any(basename(n).startswith(t) for t in TORSO):
                         torso_mass[k] += w / tot
+                    elif any(basename(n).startswith(t) for t in CLOTH):
+                        cloth_mass[k] += w / tot
                     else:
                         limb_mass[k] += w / tot
                     other_mass[k] += w / tot
@@ -276,6 +292,8 @@ def run_probe(region="hand", sides=("L", "R")):
             "limb_max": round(float(limb_mass.max()), 4),
             "limb_verts_gt2": int((limb_mass > 0.02).sum()),
             "torso_max": round(float(torso_mass.max()), 4),
+            "cloth_max": round(float(cloth_mass.max()), 4),
+            "cloth_verts_gt5": int((cloth_mass > 0.05).sum()),
             "torso_verts_gt5": int((torso_mass > 0.05).sum()),
             "other_max": round(float(other_mass.max()), 4),
             "mass_med": round(float(np.median(mass)), 4),
