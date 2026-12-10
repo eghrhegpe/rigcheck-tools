@@ -34,6 +34,10 @@ lb = tuple(float(x) for x in lb.split(":")) if lb else None
 
 # 中袖刚体化：渐变只在内侧 d0..pr 内完成，pr 之外一律 1.0（钟形不参与剪切）
 pr = float(A[A.index("--puff-rigid") + 1]) if "--puff-rigid" in A else 0.0
+
+# 锁骨接管肩带：中袖内侧渐变与躯干肩带都改由 DEF-clavicle.<side> 承接，而不是 chest/upper_arm。
+# 这样锁骨转动会把整条肩带一起带走，腋下缝不靠臂骨拉扯维持。
+cb = "--clavicle-band" in A
 scope_mode = A[A.index("--scope") + 1] if "--scope" in A else "auto"  # auto|shell|island
 rdir = A[A.index("--render") + 1] if "--render" in A else None
 save = A[A.index("--save") + 1] if "--save" in A else None
@@ -255,9 +259,10 @@ if scope_used == "part" and ramp.any() and anchor and anchor in names:
             d_hi_ = min(d_hi_, pr)
         t = np.clip((dlat3[m] - d_lo_) / max(1e-6, d_hi_ - d_lo_), 0, 1) ** (1.0 if pr > 0 else 1.2)
         j = names.index(k)
+        a_k = ("DEF-clavicle" + sfx) if (cb and ("DEF-clavicle" + sfx) in names) else anchor
         W[m, :] = 0.0
         W[m, j] = t
-        W[m, names.index(anchor)] = 1.0 - t
+        W[m, names.index(a_k)] = 1.0 - t
         print("WARM part_ramp %s n=%d d=%.3f-%.3f" % (sfx, int(m.sum()), d_lo_, d_hi_))
 
 # 横向羽化带：中袖/袖根焊在躯干壳上，按 d 做连续渐变（必须配锚骨）
@@ -304,6 +309,7 @@ if margin > 0:
     vcoord = (P[:, up] - lo) / H
     for side, sfx in ((1, ".L"), (-1, ".R")):
         k = "DEF-upper_arm" + sfx
+        k_b = ("DEF-clavicle" + sfx) if (cb and ("DEF-clavicle" + sfx) in segs) else k
         if k not in segs:
             continue
         h = segs[k][0]
@@ -313,7 +319,7 @@ if margin > 0:
         sel = ((side_of == side) & (~in_scope) & (dax < margin)
                & (np.abs(vcoord - vsh) < 0.07) & (dlat > 0.040) & (dlat < 0.21))
         if sel.any():
-            j = names.index(k)
+            j = names.index(k_b)
             # 三个窗口都用连续衰减，硬切会在窗口边界撕出 50× 拉伸（姿态测试实测）
             m_v = np.clip(1.0 - (np.abs(vcoord[sel] - vsh) / 0.07) ** 2, 0, 1)
             m_d = np.clip(np.minimum((dlat[sel] - 0.040) / 0.02, (0.21 - dlat[sel]) / 0.02), 0, 1)
