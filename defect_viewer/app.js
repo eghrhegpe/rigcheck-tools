@@ -2495,6 +2495,8 @@ if (apiOK) {
     });
     // 点击背景关闭
     pal.querySelector('[data-cmd-close]')?.addEventListener('click', close);
+    // 顶栏可见入口（ discoverability：不只靠快捷键）
+    $('btnCmd')?.addEventListener('click', open);
   })();
 } else {
   $('astatus').textContent = '裸 http.server 模式：仅缺陷定位可用；正式启动请用 python _rigcheck\\run.py serve';

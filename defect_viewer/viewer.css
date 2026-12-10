@@ -75,6 +75,9 @@
   .icon-button { width:34px; height:34px; padding:0; font-size:17px; }
   .top-button.primary { background:linear-gradient(135deg,#155e75,#4f46e5); border-color:#2563eb55; color:#fff; }
   .top-button.primary:hover { filter:brightness(1.12); }
+  /* 顶栏命令面板入口：低调但可见，提示 Ctrl/⌘+K 存在 */
+  .top-button.kbd { padding:6px 10px; color:var(--muted); font-size:11px; letter-spacing:.04em; }
+  .top-button.kbd:hover { color:var(--tx); }
 
   #rail { position:fixed; top:var(--topbar-h); left:0; bottom:var(--bottom-h); width:var(--rail-w); z-index:30;
     background:linear-gradient(180deg,#111822,#0f151e); border-right:1px solid var(--line);

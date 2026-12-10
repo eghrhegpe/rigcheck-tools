@@ -206,6 +206,27 @@ export const flagLevel = (f) => f.level === 'red' ? 'red' : (INFO_LEVEL_CODES.ha
 - 块箭头函数改造后闭合括号要数清：`forEach(el => { ... b.onclick = async () => { ... }; });` 两层闭合
 - 手动 `toollint --fast`（全树/HEAD 口径）报 48 个未收编脚本是上游存量债；pre-commit 钩子（增量口径）不拦——两条口径不同，别把全树读数当钩子行为
 
+## 7. 修过时 a11y 检查 + 命令面板可见入口（2026-12-10 第四轮）
+
+**问题 1（假红）**：a11y 检查最后一条红项「置灰视图面板带理由条」查 `#cViewConclusion` 带「未开放」文本。但 `cViewConclusion`/`cViewCoverage` 两个永久置灰 tab 在 746（`bd666b2`）被**故意整删**——点击被吞、键盘漫游排除、理由条渲染不到，是纯死界面对象，理由移回 docs/196。a11y 检查没跟着更新，查已删除的面板 → 假红。
+
+**修法**：不复活死面板（会回潮 746 清理），改检查口径为守清理：锐评 tablist 不得有 disabled 死 tab、不得重新挂回孤儿隐藏面板。`viewer_a11y_check.py` 该条改为「锐评工作区无死 tab/孤儿面板（746 清理不回潮）」。**a11y 检查首次全通过**（此前 16/17，最后一条是这条假红）。
+
+**问题 2（可发现性）**：命令面板只有 Ctrl/⌘+K 快捷键，界面上没有任何提示——不知道快捷键的用户永远发现不了它。
+
+**修法**：顶栏加可见入口按钮「⌘K」（`#btnCmd` / `vw-cmd-open`），点击等价于 Ctrl+K；title 与面板 placeholder 都写明快捷键。低调样式（`.top-button.kbd`，muted 色）不抢资产库按钮的视觉权重。
+
+**实现**：
+- `index.html`：顶栏 spacer 后加 `#btnCmd`
+- `viewer.css`：`.top-button.kbd` 样式
+- `app.js`：`initCmdPalette` 里 `$('btnCmd').onclick = open`
+- `contract.json`：登记 `vw-cmd-open`
+- `viewer_a11y_check.py`：死面板检查改为 746 清理守卫
+
+**验证**：顶栏 ⌘K 按钮可见、点击开面板+聚焦输入框；a11y 全通过；contract 221 声明无新增缺失（3 个条件渲染项为存量，fixture 模式豁免）；`viewer_types` tsc 0 错。
+
+**遗留说明**：contract_check 非夹具模式仍报 3 个条件渲染 testid（`vw-defect-warn`/`vw-refimg-tab-new`/`vw-refimg-tab-refs`）——这是检查的既有设计（夹具豁免），非本次引入，不在此轮范围。
+
 ## 回滚方案
 
 如需回滚，删除以下改动：
@@ -213,3 +234,5 @@ export const flagLevel = (f) => f.level === 'red' ? 'red' : (INFO_LEVEL_CODES.ha
 2. `js/util.js` 中 `INFO_LEVEL_CODES` 和 `flagLevel` 函数
 3. `js/home.js` 和 `app.js` 中对 `flagLevel` 的调用，恢复为 `f.level`
 4. `js/tools.js` 中「运行」列与 `.tool-cmd-btn` 委托；`contract.json` 的 `vw-tool-cmd`；`viewer_contract_check.py` deferred 中的 `vw-tool-cmd`
+5. 顶栏 `#btnCmd`、`.top-button.kbd` 样式、`app.js` 的 `btnCmd` 绑定、`contract.json` 的 `vw-cmd-open`
+6. `viewer_a11y_check.py` 的 746 清理守卫（如需恢复原「置灰理由条」检查须先复活死面板，不建议）

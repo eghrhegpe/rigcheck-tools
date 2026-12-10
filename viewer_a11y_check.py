@@ -273,7 +273,8 @@ def main():
 
             # 11. 锐评工作区 a11y（196，R23-F9 补：此前锐评页 0 覆盖）。
             # 深链到销账队列，验：tablist 选态 + roving 恰一个 0、筛选控件可达且有名、
-            # 搜索框有 label、销账按钮有可访问名。置灰视图只验「理由条在置灰面板里」（不做键盘漫游）。
+            # 搜索框有 label、销账按钮有可访问名。196 的「置灰视图理由条」检查已被 746 清理取代
+            # （死 tab 整删），改为守「无死 tab/孤儿面板」。
             crit_url = f"http://127.0.0.1:{a.serve_port}/?tab=ledger&sec=crit"
             await cdp.go(crit_url)
             crit_ready = await cdp.wait("!!(window.__viewerReady && window.__V)", 45, 0.5)
@@ -328,15 +329,18 @@ def main():
                 })()""")
                 settle_ok = (isinstance(settle, str) and settle.strip()) and not (isinstance(settle, dict))
                 check("销账命令按钮有可访问名", settle_ok, f"accname={settle!r}")
-                # 置灰视图的理由条写进置灰面板（不在可见 tablist，但 DOM 里该面板承载理由）
-                why = await ev("""(function(){
-                  const p=document.getElementById('cViewConclusion');
-                  const t=p ? (p.textContent||'').trim() : '';
-                  return JSON.stringify({hidden: p? p.hidden : null, hasWhy: t.includes('未开放')});
+                # 196 原查「置灰视图带理由条」（cViewConclusion/cViewCoverage 两个永久置灰 tab）。
+                # 746（bd666b2）把这两个纯死界面对象整删——点击被吞、键盘漫游排除、理由条渲染不到，
+                # 比「置灰+给理由」更干净，理由移回 docs/196。故本检查改为守 746 清理不回潮：
+                # 锐评 tablist 不得有 disabled 死 tab、不得重新挂回无 live tab 的孤儿隐藏面板。
+                dead = await ev("""(function(){
+                  const disabledTabs=[...document.querySelectorAll('.ctabs button')].filter(b=>b.disabled).length;
+                  const orphanPanels=['cViewConclusion','cViewCoverage'].filter(id=>document.getElementById(id)).length;
+                  return JSON.stringify({disabledTabs, orphanPanels});
                 })()""")
-                why = json.loads(why) if isinstance(why, str) else (why or {})
-                check("置灰视图面板带理由条（不只灰，给解释）",
-                      bool(why.get("hasWhy")) and why.get("hidden") is True, why)
+                dead = json.loads(dead) if isinstance(dead, str) else (dead or {})
+                check("锐评工作区无死 tab/孤儿面板（746 清理不回潮）",
+                      dead.get("disabledTabs", 1) == 0 and dead.get("orphanPanels", 0) == 0, dead)
 
             report["url"] = url
             return True
