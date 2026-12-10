@@ -534,6 +534,15 @@ def weight_nearest(ob, arm, H, max_infl=4, hard=False):
     return groups, forced
 
 
+
+
+
+
+
+
+
+
+
 def weight_zone(ob, arm, H, roles, power=4.0, topk=2, chain_k=2.5,
                 side_band=0.06, seam_band=0.04):
     """分区权重 v2：**软掩码**而不是硬切换。
@@ -569,54 +578,25 @@ def weight_zone(ob, arm, H, roles, power=4.0, topk=2, chain_k=2.5,
         sd = "L" if (nm.endswith("L") or nm.endswith(".L")) else ("R" if (nm.endswith("R") or nm.endswith(".R")) else "")
         bones.append((nm, arm.matrix_world @ b.head_local, arm.matrix_world @ b.tail_local,
                       (b.tail_local - b.head_local).length, sd))
-    # ---- 壳级否决（v3）：先按"最近骨链"给每个壳投票，整壳归属明确的就不许逐顶点分家。
-    # 实测病灶：袖口垂在胯侧（z 0.52H、离股骨 15mm），逐顶点判会把同一片袖子一半分给
-    # thigh.L、一半给 forearm.L，抬臂 60° 时相邻两点撕开 164.1mm。
-    parent = list(range(len(ob.data.vertices)))
-
-    def find(x):
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-
-    def union(x, y):
-        rx, ry = find(x), find(y)
-        if rx != ry:
-            parent[ry] = rx
-    for e in ob.data.edges:
-        union(e.vertices[0], e.vertices[1])
-
-    def chain_of_bone(nm):
-        sd = "L" if (nm.endswith("L") or nm.endswith(".L")) else ("R" if (nm.endswith("R") or nm.endswith(".R")) else "")
-        for role in ("shoulder", "upper_arm", "forearm", "hand"):
-            if nm == role + "." + sd or nm.endswith(role + "." + sd):
-                return "arm." + sd
-        for role in ("thigh", "shin", "foot", "toe"):
-            if nm == role + "." + sd or nm.endswith(role + "." + sd):
-                return "leg." + sd
-        return "torso"
-    bchain = {nm: chain_of_bone(nm) for nm, *_ in bones}
-    shell_chain, votes = {}, {}
+    # ---- 壳级否决（v3）：整件归属由件决定（core/part_vote 单源，判据见 test_part_vote）
+    from core.part_vote import chain_of_bone as _pv_chain, vote as _pv_vote
+    bchain = {nm: _pv_chain(nm) for nm, *_ in bones}
+    vchain = []
     for v in ob.data.vertices:
-        p = ob.matrix_world @ v.co
-        nm = min(bones, key=lambda x: seg_dist(p, x[1], x[2]))[0]
-        r = find(v.index)
-        votes.setdefault(r, {})
-        votes[r][bchain[nm]] = votes[r].get(bchain[nm], 0) + 1
-    for r, cnt in votes.items():
-        tot = sum(cnt.values())
-        ch, k = max(cnt.items(), key=lambda x: x[1])
-        if tot >= 50 and k / tot >= 0.60:
-            shell_chain[r] = ch
+        p_ = ob.matrix_world @ v.co
+        vchain.append(bchain[min(bones, key=lambda x: seg_dist(p_, x[1], x[2]))[0]])
+    lab_of, shell_chain, vstat = _pv_vote(
+        len(ob.data.vertices), [(e.vertices[0], e.vertices[1]) for e in ob.data.edges],
+        vchain, min_pts=50, min_frac=0.60)
     allowed_by_chain = {}
     for ch in ("arm.L", "arm.R", "leg.L", "leg.R"):
         ok = {nm for nm, c in bchain.items() if c == ch}
         ok |= {nm for nm, c in bchain.items() if c == "torso" and ("spine" in nm or "chest" in nm or "hips" in nm)}
         allowed_by_chain[ch] = ok
-    print("STUB zone shells=%d vetoed=%d %s" % (
-        len(votes), len(shell_chain),
-        " ".join("%s=%d" % (k, sum(1 for x in shell_chain.values() if x == k)) for k in sorted(set(shell_chain.values())))))
+    print("STUB zone shells=%d vetoed=%d %s verts_locked=%d" % (
+        vstat["shells"], vstat["vetoed"],
+        " ".join("%s=%d" % (k, v) for k, v in sorted(vstat["by_chain"].items())),
+        vstat["verts_locked"]))
 
     forced = 0
     W = {}   # v.index -> {bone: weight}，先攒后平滑再写组
@@ -645,7 +625,7 @@ def weight_zone(ob, arm, H, roles, power=4.0, topk=2, chain_k=2.5,
             W[v.index] = {nm: 1.0}
             forced += 1
             continue
-        veto = shell_chain.get(find(v.index))
+        veto = shell_chain.get(int(lab_of[v.index]))
         if veto:
             ok = allowed_by_chain.get(veto) or set()
             keep = [c for c in cand if c[1] in ok]

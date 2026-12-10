@@ -58,6 +58,25 @@ def _nearest_bone(p, arm):
     return bn
 
 
+def _dom_bone(ob, i):
+    """该顶点权重最大的骨名；没有权重就返回 '-'（不拿最近骨顶替，避免把"没绑上"说成"绑到别处"）。"""
+    try:
+        gs = sorted(ob.data.vertices[i].groups, key=lambda g: -g.weight)
+        return ob.vertex_groups[gs[0].group].name if gs else "-"
+    except Exception:
+        return "-"
+
+
+def _topw(ob, i, k=2):
+    """该顶点前 k 个权重（名字, 权重）。判词不能只给主导骨：topk=2 的次权重同样会动顶点，
+    实测 thigh.L 30° 的最差边两端主导骨都是右腿——它们各自带了 0.2~0.4 的跨侧次权重。"""
+    try:
+        gs = sorted(ob.data.vertices[i].groups, key=lambda g: -g.weight)[:k]
+        return [[ob.vertex_groups[g.group].name, round(g.weight, 3)] for g in gs]
+    except Exception:
+        return []
+
+
 def main():
     import numpy as np
     import bind_views as BV
@@ -97,6 +116,22 @@ def main():
         sv = pv[0]
         sv_sorted = sorted(float(x) for x in sv)   # _stretch 内部已换成 mm，别再乘一次
         worst_i = int(np.argmax(sv))
+        # 最差**边**：顶点读数会把同一条边的两端各记一次，判词要的是"哪两个点被拆开多少"
+        E, L0, _n0 = topo[0]
+        p1a = np.array([[p.x, p.y, p.z] for p in posed], dtype=np.float64)
+        d_edge = (np.linalg.norm(p1a[E[:, 0]] - p1a[E[:, 1]], axis=1) - L0) * 1000.0
+        order = np.argsort(d_edge)[::-1][:5]
+        edges_top = []
+        for k in order:
+            a, b = int(E[k, 0]), int(E[k, 1])
+            ra, rb = rest[a], rest[b]
+            edges_top.append({
+                "edge": [a, b], "stretch_mm": round(float(d_edge[k]), 2),
+                "rest_mm": [round(x * 1000, 1) for x in (ra.x, ra.y, ra.z)],
+                "rest_gap_mm": round((ra - rb).length * 1000, 2),
+                "z_frac": round(ra.z / H, 3),
+                "bone": [_dom_bone(ob, a), _dom_bone(ob, b)],
+                "weights": [_topw(ob, a), _topw(ob, b)]})
         # 最差点归哪根骨：直接看权重（比"最近骨"更接近判词要回答的问题）
         worst_bone = "-"
         try:
@@ -112,13 +147,19 @@ def main():
                "stretch": {"p99": sv_sorted[int(0.99 * n)], "max": peak,
                            "over_pct": 100.0 * over / max(1, n_edges), "over_edges": over},
                "worst": {"vertex": worst_i, "near_bone": worst_bone,
-                         "stretch_mm": float(sv[worst_i])}}
+                         "stretch_mm": float(sv[worst_i])},
+               "worst_edges": edges_top}
         rec["poses"][bn] = row
         print("POSEMETRIC %-12s %3d° 位移 p50=%5.1f p99=%6.1f max=%6.1f >4mm=%4.1f%% | "
               "伸长 p99=%6.1f max=%6.1f >线=%5.2f%%(%d边) | 最差顶点近 %s" % (
                   bn, float(deg), row["disp"]["p50"], row["disp"]["p99"], row["disp"]["max"],
                   row["disp"]["over4_pct"], row["stretch"]["p99"], row["stretch"]["max"],
                   row["stretch"]["over_pct"], over, worst_bone))
+        we = edges_top[0]
+        fmt = lambda ws: "+".join("%s %.2f" % (n, w) for n, w in ws) or "-"
+        print("POSEMETRIC %-12s 最差边 #%d-#%d %.1fmm 间距%.1fmm z=%.2fH | %s ⟷ %s" % (
+            bn, we["edge"][0], we["edge"][1], we["stretch_mm"], we["rest_gap_mm"], we["z_frac"],
+            fmt(we["weights"][0]), fmt(we["weights"][1])))
         ev.to_mesh_clear()
     bpy.ops.object.mode_set(mode="OBJECT")
     if o["json"]:
