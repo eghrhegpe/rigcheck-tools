@@ -152,6 +152,26 @@ def _write_glb(path: Path, gltf: dict, bin_chunk):
     path.write_bytes(blob)
 
 
+def _bone_roots(gltf: dict):
+    """骨架根骨：skin.joints 里父节点不是另一根 joint 的那些。
+
+    为什么要卡这一条（2026-12-10 实测）：VRM/Unity Humanoid 要求整个人形是**一棵树**、
+    hips 是全体骨的祖先，引擎靠这条层级去对齐 bind pose。Tripo 直出的 DEF 系交付件
+    在 glb 里就是 11 棵树（thigh/pelvis/breast/shoulder/upper_arm/spine 各自挂 armature 下），
+    骨名 15/15 全中、VRM 扩展照样写得进去，但 Unity 侧 Avatar 配置会失败或错位。
+    只查骨名存在 = 假绿灯，必须在写文件前把树形卡住。
+    """
+    skins = gltf.get("skins") or []
+    if not skins:
+        return []
+    joints = set(skins[0].get("joints", []))
+    parent = {}
+    for i, n in enumerate(gltf.get("nodes", [])):
+        for c in n.get("children", []):
+            parent[c] = i
+    return [j for j in joints if parent.get(j) not in joints]
+
+
 def build_human_bones(gltf: dict, verbose=False):
     """返回 (humanBones dict, 已映射语义名集合, 缺失必需骨列表)。"""
     nodes = gltf.get("nodes", [])
@@ -188,6 +208,13 @@ def inject(glb_in: Path, glb_out: Path, name: str, author: str, verbose=False,
     human, mapped, missing = build_human_bones(gltf, verbose=verbose)
     if missing:
         print(f"必需骨缺失 {len(missing)}/15：{', '.join(missing)} —— 拒绝写文件", file=sys.stderr)
+        return 1
+    roots = _bone_roots(gltf)
+    if len(roots) > 1:
+        nodes = gltf.get("nodes", [])
+        nm = ", ".join(nodes[r].get("name", "?") for r in roots[:8])
+        print(f"骨架不是一棵树：{len(roots)} 个根骨（{nm}{' …' if len(roots) > 8 else ''}）"
+              f"—— Humanoid 要求 hips 是全体祖先，拒绝写文件", file=sys.stderr)
         return 1
     # ── 朝向修正（2026-12-02 浏览器实渲发现，docs/737）──
     # VRM 1.0 约定模型面朝 +Z（three-vrm 默认机位在 +Z）；本仓 8/8 交付件按 docs/172

@@ -41,6 +41,10 @@ TOOLS = {
         "file": "bone_fit.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "骨架贴合检查：逐骨采样点六向射线判内外 + 最近表面距离 + 骨长；可出骨管叠加图",
     },
+    "bone_map_check": {
+        "file": "bone_map_check.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "骨骼映射五层体检：L0 单根树/L1 15 必需骨（直名-推演-副本）/L2 父链与脚链接续/L3 膝踝比例/L4 转 15° 量权重位移（docs/1071）",
+    },
     "spike_saliency": {
         "file": "spike_saliency.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "尖刺分类：测地显著度分出「贴真结构」与「孤立三角噪声」，engine 口径摆姿",
