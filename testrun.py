@@ -29,6 +29,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 BASELINE = ROOT / "reports" / "testrun_baseline.json"
+# 内置默认：reports/ 被 .gitignore 忽略，外置基线可能不随仓库走，故写死一份兜底
+DEFAULT_SLOW = ("test_archive.py", "test_baseline_store.py", "test_code_index.py",
+                "test_gate_snapshot.py", "test_regression.py", "test_reports_root.py",
+                "test_vrt_report.py", "test_xatlas_pack.py")
+DEFAULT_KNOWN = ("test_comment_budget.py", "test_blame_pick.py")
 sys.path.insert(0, str(ROOT))
 
 
@@ -217,9 +222,9 @@ def main():
         print("\n".join(p.name for p in paths), f"\n共 {len(paths)} 个")
         return 0
 
-    base = {}
+    base = {"slow": list(DEFAULT_SLOW), "known_fail": list(DEFAULT_KNOWN)}
     if BASELINE.exists():
-        base = json.loads(BASELINE.read_text(encoding="utf-8"))
+        base.update(json.loads(BASELINE.read_text(encoding="utf-8")))
     slow = set(base.get("slow") or [])
     known = set(base.get("known_fail") or [])
     if a.fast:
