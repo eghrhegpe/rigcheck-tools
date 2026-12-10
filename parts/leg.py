@@ -20,13 +20,20 @@ class Leg(Part):
     def claim(self, ctx, taken):
         r = ctx["ref"]
         zmax = r.z_hip + 0.02 * r.H
+        # 膝下（z < 髋 −0.20H）是硬属腿区：靴筒/靴内衬曾被 core 认成 pelvis，
+        # 抬腿时脚在动、这 305 个点原地不动，靴子被拉成扇片（2026-12-10 实测）。
+        low_z = r.z_hip - 0.20 * r.H
         out = {}
         for i in range(ctx["n"]):
             p = ctx["co"][i]
-            if i in taken or p.z > zmax:
+            if p.z > zmax:
+                continue
+            low = p.z < low_z
+            sole = p.z < (getattr(r, "z0", 0.0) + 0.03 * r.H)   # 触地片：只可能属脚
+            if i in taken and not low and not sole:
                 continue
             dl, dr = r.dleg(p)
-            if min(dl, dr) < 1.0 * r.r_leg(p.z):
+            if sole or min(dl, dr) < (1.35 if low else 1.0) * r.r_leg(p.z):
                 out[i] = "leg" + ("L" if dl <= dr else "R")
         return out
 
