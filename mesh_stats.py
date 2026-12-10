@@ -15,15 +15,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bpy
+
+from riglib import weight_vec  # noqa: E402
 import numpy as np
 from rigcheck_util import parse_kv_argv
 
 PQ = (50, 95, 99, 99.9)
-
-
-def wvec(m, vi):
-    names = [g.name for g in m.vertex_groups]
-    return {names[g.group]: g.weight for g in m.data.vertices[vi].groups if g.weight > 1e-4}
 
 
 def wjump(wa, wb):
@@ -66,7 +63,7 @@ def main() -> int:
             ratio = np.where(l0 > 1e-9, l1 / np.maximum(l0, 1e-9), 1.0)
             r = ratio[ok]
             elong = (l1 - l0)[ok]
-            wj = np.array([wjump(wvec(m, int(a)), wvec(m, int(b))) for a, b in e[ok]])
+            wj = np.array([wjump(weight_vec(m, int(a)), weight_vec(m, int(b))) for a, b in e[ok]])
             hist, edges = np.histogram(np.log10(np.maximum(r, 1e-3)), bins=60, range=(-0.5, 1.5))
             parts[m.name] = {
                 "edges": int(len(r)),

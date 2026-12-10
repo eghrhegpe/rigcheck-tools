@@ -1,3 +1,4 @@
+from rigcheck_util import side_of  # noqa: E402  （唯一口径：rigcheck_util.side_of）
 """手区「响应归因」探针：手骨不动时，手区顶点到底跟谁走。
 
 给「手骨族权重中位 0.15 / 0.00」这类假死件一个不依赖权重读数的判据：
@@ -32,13 +33,6 @@ def base(n):
             break
     parts = n.split(".")
     return parts[0]
-
-
-def side_of(n):
-    for p in reversed(n.split(".")[1:]):
-        if p in ("L", "R"):
-            return p
-    return None
 
 
 def main():

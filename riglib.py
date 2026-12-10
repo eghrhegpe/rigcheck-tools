@@ -763,3 +763,32 @@ def poses_of(spec):
         for d in [x for x in degs.split(",") if x.strip()]:
             out.append((bone.strip(), float(d)))
     return out
+
+
+def argv_after_dashdash():
+    """`--` 之后的参数列表；没有 `--` 就返回空列表。
+
+    fbx_rig_dump / joints_from_skeleton / pack_textures 各有一份 `_argv`。
+    """
+    import sys
+
+    a = sys.argv
+    return a[a.index("--") + 1:] if "--" in a else []
+
+
+def in_blender():
+    """当前解释器能否 import bpy。facing / joint_loops / obj_facing 各有一份 `_in_blender`。"""
+    try:
+        import bpy  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+def weight_vec(m, vi):
+    """单顶点的 {骨名: 权重}，只留 > 1e-4 的。
+
+    mesh_stats / mesh_sweep / tear_pred 各有一份 `wvec`。
+    """
+    names = [g.name for g in m.vertex_groups]
+    return {names[g.group]: g.weight for g in m.data.vertices[vi].groups if g.weight > 1e-4}

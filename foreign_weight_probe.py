@@ -1,3 +1,4 @@
+from rigcheck_util import side_of  # noqa: E402  （唯一口径：rigcheck_util.side_of）
 """肢体区「异链权重」探针：把 D_cross 从足推广到任意肢体段。
 
   local  = 该肢体段的解剖链（足：胫+足+趾；手：前臂+掌+五指），按骨名族匹配并限本侧
@@ -81,13 +82,6 @@ def basename(n):
     if len(p) >= 3 and p[-1] in ("L", "R") and p[-2].isdigit():
         return ".".join(p[:-2])
     return p[0]
-
-
-def side_of(n):
-    for p in reversed(n.split(".")[1:]):
-        if p in ("L", "R"):
-            return p
-    return None
 
 
 def mute_actions(rig):

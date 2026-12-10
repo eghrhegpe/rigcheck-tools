@@ -1,3 +1,4 @@
+from riglib import in_blender  # noqa: E402
 # AI生成
 """obj_facing.py — 无骨架白模 OBJ 的几何朝向判据（补 facing.py 覆盖不到的进门侧）
 
@@ -695,7 +696,7 @@ def _via_blender(src, extra):
 
 
 def main(argv=None):
-    argv = sys.argv[sys.argv.index("--") + 1:] if ("--" in sys.argv and _in_blender()) else (argv or [])
+    argv = sys.argv[sys.argv.index("--") + 1:] if ("--" in sys.argv and in_blender()) else (argv or [])
     if not argv:
         print("用法: python _rigcheck/obj_facing.py <obj|glb> [--json] [--in-blender]"
               " [--mode strays|main_shell|all] [--render 输出目录]")
@@ -713,7 +714,7 @@ def main(argv=None):
         mode = argv[argv.index("--mode") + 1]
     rdir = argv[argv.index("--render") + 1] if "--render" in argv else None
     as_json = "--json" in argv
-    if _in_blender():
+    if in_blender():
         r = analyze(src, in_blender=True, mode=mode, render_dir=rdir)
     elif rdir or "--in-blender" in argv:
         extra = ["--mode", mode] + (["--render", rdir] if rdir else [])
@@ -729,14 +730,6 @@ def main(argv=None):
     if r.get("refused"):
         return 2                       # 拒绝执行：输入读不出/工具没产出，没形成判据
     return 0 if r.get("ok") else 1
-
-
-def _in_blender():
-    try:
-        import bpy  # noqa: F401
-        return True
-    except ImportError:
-        return False
 
 
 if __name__ == "__main__":

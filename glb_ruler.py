@@ -20,7 +20,7 @@ import mathutils
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
-from riglib import pose_by_world, poses_of  # noqa: E402  （唯一实现在 riglib.py）
+from riglib import pose_by_world, poses_of, pick_arm_by_meshes  # noqa: E402  （唯一实现在 riglib.py）
 
 import measure_metrics as mm  # noqa: E402
 import pose_sweep as ps  # noqa: E402
@@ -44,14 +44,6 @@ def parse_argv():
         else:
             i += 1
     return o
-
-
-def pick_arm():
-    arms = [x for x in bpy.data.objects if x.type == "ARMATURE"]
-    if not arms:
-        return None
-    return max(arms, key=lambda a: sum(1 for m in bpy.data.objects
-                                       if m.type == "MESH" and m.parent == a))
 
 
 def meshes_of(arm):
@@ -137,7 +129,7 @@ def main():
     poses = poses_of(o["poses"])
     out = Path(o["out"]); out.parent.mkdir(parents=True, exist_ok=True)
 
-    arm = pick_arm()
+    arm = pick_arm_by_meshes()
     meshes = meshes_of(arm)
     blend_rows, blend_meta = measure(arm, meshes, poses)
     # 记录每格的「世界旋转增量」：导入骨轴向会被 glTF importer 重估，按局部欧拉角复现会走样
@@ -153,7 +145,7 @@ def main():
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(glb_path))
-    arm2 = pick_arm()
+    arm2 = pick_arm_by_meshes()
     meshes2 = meshes_of(arm2)
     glb_poses = [(b, (world_R[i] if world_R[i] is not None else d))
                  for i, (b, d) in enumerate(poses)]

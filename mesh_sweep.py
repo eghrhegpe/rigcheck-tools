@@ -16,17 +16,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bpy
+
+from riglib import weight_vec  # noqa: E402
 import numpy as np
 from rigcheck_util import parse_kv_argv
 
 DEFAULT_BONES = ("DEF-upper_arm.L", "DEF-upper_arm.R", "DEF-forearm.L", "DEF-forearm.R",
                  "DEF-thigh.L", "DEF-thigh.R", "DEF-shin.L", "DEF-shin.R", "DEF-spine.006")
 DEFAULT_ANGLES = (20, 45, 70, 90)
-
-
-def wvec(m, vi):
-    names = [g.name for g in m.vertex_groups]
-    return {names[g.group]: g.weight for g in m.data.vertices[vi].groups if g.weight > 1e-4}
 
 
 def wjump(wa, wb):
@@ -53,7 +50,7 @@ def main() -> int:
         names = [g.name for g in m.vertex_groups]
         cover = sum(1 for v in m.data.vertices if sum(g.weight for g in v.groups) >= 0.9) / max(1, len(m.data.vertices))
         maxinf = max((len([g for g in v.groups if g.weight > 1e-4]) for v in m.data.vertices), default=0)
-        wj = np.array([wjump(wvec(m, int(a)), wvec(m, int(b))) for a, b in e]) if len(e) else np.array([0.0])
+        wj = np.array([wjump(weight_vec(m, int(a)), weight_vec(m, int(b))) for a, b in e]) if len(e) else np.array([0.0])
         static[m.name] = {"verts": len(m.data.vertices), "edges": int(len(e)),
                           "groups": len(names), "max_influences": int(maxinf),
                           "coverage": round(float(cover), 4),

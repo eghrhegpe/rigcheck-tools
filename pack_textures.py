@@ -25,16 +25,13 @@ import sys
 
 import bpy
 
+from riglib import argv_after_dashdash  # noqa: E402
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import render_common   # noqa: E402  （relink_missing_images：先接链再判断能不能包）
 
 _SCRIPT_ROOTS = os.path.dirname(HERE)   # 主仓根
-
-
-def _argv():
-    a = sys.argv
-    return a[a.index("--") + 1:] if "--" in a else []
 
 
 def _opt(argv, name):
@@ -89,7 +86,7 @@ def apply_pack(blend: str) -> dict:
 
 
 def main(argv=None) -> int:
-    argv = _argv() if argv is None else argv
+    argv = argv_after_dashdash() if argv is None else argv
     apply = "--apply" in argv
     only = _opt(argv, "--only")
     root = os.environ.get("RIGCHECK_DIST") or os.path.join(_SCRIPT_ROOTS, "rigcheck-dist")

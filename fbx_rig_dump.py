@@ -15,12 +15,9 @@ import sys
 from pathlib import Path
 
 import bpy
+
+from riglib import argv_after_dashdash  # noqa: E402
 from mathutils import Vector
-
-
-def _argv():
-    a = sys.argv
-    return a[a.index("--") + 1:] if "--" in a else []
 
 
 def reset():
@@ -122,7 +119,7 @@ def action_report():
 
 
 def main():
-    args = _argv()
+    args = argv_after_dashdash()
     if not args:
         raise SystemExit("用法: blender -b --python fbx_rig_dump.py -- <file.fbx> [--json out]")
     src = Path(args[0])

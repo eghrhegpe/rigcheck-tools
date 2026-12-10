@@ -21,12 +21,9 @@ import json
 import math
 
 import bpy
+
+from riglib import argv_after_dashdash  # noqa: E402
 from mathutils import Vector
-
-
-def _argv():
-    a = sys.argv
-    return a[a.index("--") + 1:] if "--" in a else []
 
 
 def _parse(argv):
@@ -103,7 +100,7 @@ def main(argv=None):
     import numpy as np
     import joints_from_skeleton_core as core
 
-    a = _parse(argv if argv is not None else _argv())
+    a = _parse(argv if argv is not None else argv_after_dashdash())
     bones = fbx_bones(a["fbx"])
     raw = core.build_raw(bones)
 
@@ -177,4 +174,4 @@ def main(argv=None):
 if __name__ == "__main__":
     import os as _os
     sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-    main(_argv())
+    main(argv_after_dashdash())

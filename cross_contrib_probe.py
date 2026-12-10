@@ -1,3 +1,4 @@
+from rigcheck_util import side_of  # noqa: E402  （唯一口径：rigcheck_util.side_of）
 """跨侧贡献探针：直接量化「对侧权重把顶点挪动了多少」，不依赖「单骨刚性」前提。
 
 对每个足区顶点 v：
@@ -20,13 +21,6 @@ SUF = lambda sd: (".%s" % sd, ".%s.001" % sd, ".%s.002" % sd)
 
 def fam_of(n):
     return n.rsplit(".", 2)[0] if n.count(".") >= 2 and n.rsplit(".", 1)[-1].isdigit() else n.rsplit(".", 1)[0]
-
-
-def side_of(n):
-    for p in reversed(n.split(".")[1:]):
-        if p in ("L", "R"):
-            return p
-    return None
 
 
 def pick(names, cands, sd):

@@ -1,3 +1,4 @@
+
 """tear_pred.py — 撕裂预判：不动画、先摆探针骨，按边拉伸 + 权重跳变给风险读数
 
 为什么要它：撕裂不是「网格坏」，是**同一条边两端权重差太大**——摆姿势时两端走不同
@@ -16,16 +17,13 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from riglib import weight_vec  # noqa: E402
 try:
     import bpy
 except ModuleNotFoundError:  # pragma: no cover
     bpy = None
 import numpy as np
 from rigcheck_util import parse_kv_argv
-
-def wvec(m, vi):
-    names = [g.name for g in m.vertex_groups]
-    return {names[g.group]: g.weight for g in m.data.vertices[vi].groups if g.weight > 1e-4}
 
 
 def wjump(wa, wb):
@@ -87,9 +85,9 @@ def main() -> int:
                 ratio_k = float(ratio_all[k])
                 rows.append({
                     "probe": probe, "part": m.name, "ratio": ratio_k,
-                    "wjump": float(wjump(wvec(m, a), wvec(m, b))),
-                    "wa": max(wvec(m, a), key=wvec(m, a).get) if wvec(m, a) else "-",
-                    "wb": max(wvec(m, b), key=wvec(m, b).get) if wvec(m, b) else "-",
+                    "wjump": float(wjump(weight_vec(m, a), weight_vec(m, b))),
+                    "wa": max(weight_vec(m, a), key=weight_vec(m, a).get) if weight_vec(m, a) else "-",
+                    "wb": max(weight_vec(m, b), key=weight_vec(m, b).get) if weight_vec(m, b) else "-",
                 })
             disp = float(np.abs(posed - rest).max())
             stats[m.name] = max(stats.get(m.name, {"max": 0, "hard": 0}),

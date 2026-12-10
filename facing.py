@@ -1,3 +1,4 @@
+from riglib import in_blender  # noqa: E402
 # AI生成
 """facing.py — 判定角色的「正面轴」（面朝哪边）与 rig 约定是否 canonical
 
@@ -227,14 +228,6 @@ def analyze_scene():
     return r
 
 
-def _in_blender():
-    try:
-        import bpy  # noqa: F401
-        return True
-    except ImportError:
-        return False
-
-
 def _find_blender():
     """Blender 发现已收敛到 blender_path（R9-F4）。保留本函数名与 None 语义。"""
     from blender_path import try_find
@@ -242,7 +235,7 @@ def _find_blender():
 
 
 def main(argv):
-    if _in_blender():
+    if in_blender():
         # Blender 里 sys.argv 含 blender 自身参数，只取 "--" 之后的部分
         argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else argv
     args = [a for a in argv if not a.startswith("--")]
@@ -255,7 +248,7 @@ def main(argv):
         print(f"文件不存在: {src}")
         return 2
 
-    if _in_blender():
+    if in_blender():
         import bpy
         if src.lower().endswith(".blend"):
             bpy.ops.wm.open_mainfile(filepath=src)

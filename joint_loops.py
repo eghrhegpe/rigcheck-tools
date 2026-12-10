@@ -1,3 +1,4 @@
+from riglib import in_blender  # noqa: E402
 # AI生成
 """joint_loops.py — 关节带布线体检（把 `docs/002` §三「肩肘膝内侧 ≥3 圈循环边」变成能跑的数）
 
@@ -302,7 +303,7 @@ def render(r):
 
 
 def main(argv=None):
-    argv = sys.argv[sys.argv.index("--") + 1:] if ("--" in sys.argv and _in_blender()) else \
+    argv = sys.argv[sys.argv.index("--") + 1:] if ("--" in sys.argv and in_blender()) else \
         (argv if argv is not None else sys.argv[1:])
     ap = argparse.ArgumentParser(prog="joint_loops.py", add_help=True,
                                  description="白模关节带布线体检（002 §三 的可测化）")
@@ -322,14 +323,6 @@ def main(argv=None):
         print(f"JSON      : {a.json_out}")
     print(render(r))
     return 0 if r.get("ok") else 1
-
-
-def _in_blender():
-    try:
-        import bpy  # noqa: F401
-        return True
-    except ImportError:
-        return False
 
 
 if __name__ == "__main__":
