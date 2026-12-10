@@ -1,0 +1,155 @@
+# -*- coding: utf-8 -*-
+"""anthropometry.py — 未绑定源网格的人体测量（只吃几何，不碰绑定）
+
+新阶段口径（§58）：**网格侧**可以做人体测量，**骨架侧**仍按 §二十.141 禁止外部公式。
+两者分开量、分开报，不得互相套用 —— 这正是 §54–§57 连翻四次的根因。
+
+可测量（全部按件自身 H 归一）：
+  head_h    头顶到颈部最窄处
+  shoulder  0.74–0.80H 处的最大横向宽度
+  crotch    裆高（0.18–0.34H 内仍分腿的最高层）
+  knee      0.22–0.34H 内腿柱宽度局部最大（膝）
+  ankle     0.02–0.10H 内宽度局部最小（踝）
+  hip_girth / waist_girth  复用 body_metrics.girth
+
+参考带（成人女性近似，教科书级，**只做 sanity，不入任何门禁**）：
+  head_h  0.125–0.135 | shoulder 0.220–0.245 | crotch 0.450–0.480
+  knee    0.275–0.295 | ankle    0.035–0.045
+
+用法：
+  blender -b -P anthropometry.py -- a.obj [b.obj ...] [--json out.json]
+"""
+import bpy
+import sys
+import os
+import json
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import body_metrics as BM
+
+BAND = dict(head_h=(0.125, 0.135), shoulder=(0.220, 0.245), crotch=(0.450, 0.480),
+            knee=(0.275, 0.295), ankle=(0.035, 0.045))
+
+
+def layer_extent(co, z0, H, pct, band=0.006):
+    seg = [abs(c.x) / H for c in co if z0 + (pct - band) * H <= c.z < z0 + (pct + band) * H]
+    if len(seg) < 12:
+        return None
+    return max(seg) * 2.0
+
+
+def argmin_pct(co, z0, H, lo, hi, n=40):
+    best = None
+    for i in range(n + 1):
+        p = lo + (hi - lo) * i / n
+        w = layer_extent(co, z0, H, p)
+        if w is None:
+            continue
+        if best is None or w < best[1]:
+            best = (p, w)
+    return best
+
+
+def argmax_pct(co, z0, H, lo, hi, n=40):
+    best = None
+    for i in range(n + 1):
+        p = lo + (hi - lo) * i / n
+        w = layer_extent(co, z0, H, p)
+        if w is None:
+            continue
+        if best is None or w > best[1]:
+            best = (p, w)
+    return best
+
+
+def crotch_pct(co, z0, H):
+    got = None
+    for lo in [0.16 + 0.01 * i for i in range(20)]:
+        seg = sorted(c.x for c in co if z0 + (lo - 0.006) * H <= c.z < z0 + (lo + 0.006) * H)
+        if len(seg) < 20:
+            continue
+        gaps = [(seg[i + 1] - seg[i], i) for i in range(len(seg) - 1)]
+        g, i = max(gaps)
+        if 0.012 * H < g < 0.14 * H and abs((seg[i] + seg[i + 1]) / 2) < 0.10 * H:
+            got = lo
+        elif got is not None:
+            break
+    return got
+
+
+def load_co(path):
+    """obj 走 BM.load；.blend 直接开档取顶点最多的 mesh（BM.load 无 blend 分支）"""
+    if path.lower().endswith(".blend"):
+        bpy.ops.wm.open_mainfile(filepath=path)
+        ms = [o for o in bpy.data.objects if o.type == 'MESH' and len(o.data.vertices)]
+        o = max(ms, key=lambda x: len(x.data.vertices))
+        return o, [o.matrix_world @ v.co for v in o.data.vertices]
+    o = BM.load(path)
+    return o, [o.matrix_world @ v.co for v in o.data.vertices]
+
+
+def one(path):
+    o, co = load_co(path)
+    zs = [c.z for c in co]
+    z0, z1 = min(zs), max(zs)
+    H = z1 - z0
+    r = dict(file=os.path.basename(path), H=round(H, 4), n=len(co))
+    neck = argmin_pct(co, z0, H, 0.72, 0.88)
+    if neck:
+        r["neck_pct"] = round(neck[0], 3)
+        r["head_h"] = round(1.0 - neck[0], 3)
+    sh = argmax_pct(co, z0, H, 0.72, 0.82)
+    if sh:
+        r["shoulder_pct"] = round(sh[0], 3)
+        r["shoulder"] = round(sh[1], 3)
+    cp = crotch_pct(co, z0, H)
+    if cp:
+        r["crotch"] = round(cp, 3)
+    kn = argmax_pct(co, z0, H, 0.20, 0.36)
+    if kn:
+        r["knee_pct"] = round(kn[0], 3)
+        r["knee_w"] = round(kn[1], 3)
+    an = argmin_pct(co, z0, H, 0.02, 0.12)
+    if an:
+        r["ankle"] = round(an[0], 3)
+    idx = list(range(len(co)))
+    for nm, pct in (("hip", 0.52), ("waist", 0.60)):
+        try:
+            g = BM.girth(o, idx, z0 + pct * H, half=0.05 * H)
+            if g:
+                r[nm + "_girth"] = round(g / H, 3)
+        except Exception as e:
+            print("WARN girth " + str(nm) + ": " + str(e))
+    dev = {}
+    for k, (lo, hi) in BAND.items():
+        v = r.get(k)
+        if v is None:
+            continue
+        dev[k] = "IN" if lo <= v <= hi else ("LOW" if v < lo else "HIGH")
+    r["band"] = dev
+    return r
+
+
+def main():
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    out = argv[argv.index("--json") + 1] if "--json" in argv else None
+    files = [x for x in argv if not x.startswith("--") and x != out]
+    res = []
+    for p in files:
+        try:
+            r = one(p)
+        except Exception as e:
+            print("SKIP %s (%s)" % (os.path.basename(p), e))
+            continue
+        res.append(r)
+        print("ANTH %-30s H=%6.1fmm 头%.3f 肩%.3f 裆%.3f 膝%.3f 踝%.3f" % (
+            r["file"][:30], r["H"] * 1000, r.get("head_h", 0), r.get("shoulder", 0),
+            r.get("crotch", 0), r.get("knee_pct", 0), r.get("ankle", 0)))
+        print("     带:%s" % r["band"])
+    if out:
+        open(out, "w").write(json.dumps(res, ensure_ascii=False, indent=1))
+
+
+if __name__ == "__main__":
+    main()

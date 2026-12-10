@@ -1135,3 +1135,10 @@ TOOLS["hand_dead_probe"] = {"file": "hand_dead_probe.py", "runner": "blender_scr
 TOOLS["foreign_clean"] = {"file": "foreign_clean.py", "runner": "blender_script", "digest": None, "entry": "raw",
                           "purpose": "异链权重定点清理 REGION/SIDE/APPLY：按质量（非残差）移对侧+他肢→归一→空则回填锚骨，"
                                      "与探针共用 local 定义，专治「修完不绿」的个位数漏点"}
+
+TOOLS["src_vs_bind"] = {"file": "src_vs_bind.py", "runner": "blender_script", "digest": None, "entry": "main",
+    "purpose": "源件/绑定件同口径形状差：裆高、可见腿长拉长比、臂高、逐层宽度差（顶点不配对，只走形状）"}
+TOOLS["anthropometry"] = {"file": "anthropometry.py", "runner": "blender_script", "digest": None, "entry": "main",
+    "purpose": "未绑定源网格人体测量：头高/肩宽/裆高/膝/踝/臀腰围，对参考带只做 sanity 不入闸"}
+TOOLS["hand_fit"] = {"file": "hand_fit.py", "runner": "blender_script", "digest": None, "entry": "run",
+    "purpose": "手部骨-顶点错配：hand 骨 head 到权重质心距离 + >0.5/>0.2 覆盖计数"}

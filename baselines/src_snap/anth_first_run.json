@@ -1,0 +1,44 @@
+[
+ {
+  "file": "matsuri_school4_src.obj",
+  "H": 0.9995,
+  "n": 25817,
+  "neck_pct": 0.816,
+  "head_h": 0.184,
+  "shoulder_pct": 0.72,
+  "shoulder": 0.209,
+  "crotch": 0.33,
+  "knee_pct": 0.2,
+  "knee_w": 0.105,
+  "ankle": 0.087,
+  "hip_girth": 1.358,
+  "waist_girth": 1.161,
+  "band": {
+   "head_h": "HIGH",
+   "shoulder": "LOW",
+   "crotch": "LOW",
+   "ankle": "HIGH"
+  }
+ },
+ {
+  "file": "congyu_private_00_src.blend",
+  "H": 0.9995,
+  "n": 25574,
+  "neck_pct": 0.796,
+  "head_h": 0.204,
+  "shoulder_pct": 0.72,
+  "shoulder": 0.776,
+  "crotch": 0.32,
+  "knee_pct": 0.36,
+  "knee_w": 0.272,
+  "ankle": 0.05,
+  "hip_girth": 1.274,
+  "waist_girth": 1.429,
+  "band": {
+   "head_h": "HIGH",
+   "shoulder": "HIGH",
+   "crotch": "LOW",
+   "ankle": "HIGH"
+  }
+ }
+]
