@@ -398,11 +398,11 @@ TOOLS = {
         "doc": "docs/727", "what": "UV 岛统计：岛数/面积占比/密度（技能包在直调）",
     },
     "uv_regen": {
-        "file": "uv_regen.py", "runner": "python", "digest": ("UV", "重出"),
+        "file": "uv_regen.py", "runner": "python", "digest": ("UV", "重出", "UVREGEN"),
         "purpose": "一条命令重出 UV：清点孤立点/退化面 → optcuts|xatlas|smart → pack → 当场出读数；--protect \"y0:y1[:front]\" 写 OptCuts 的 _weights sidecar（-s 权重上限）做缝规避带（ADR 二十.109/118）",
     },
     "uv_chart_shape": {
-        "file": "uv_chart_shape.py", "runner": "python", "digest": ("UV", "形状"),
+        "file": "uv_chart_shape.py", "runner": "python", "digest": ("UV", "形状", "UVSHAPE"),
         "purpose": "量岛的胖瘦：紧凑度 4πA/P²、包围盒填充率、PCA 细长比、图集利用率——片少不等于好打包",
     },
     "uv_seam_metrics": {
@@ -417,8 +417,11 @@ TOOLS = {
         "file": "seam_zones.py", "runner": "python", "digest": ("UV", "分区", "SEAMZONES"),
         "purpose": "把缝按分区记账并出图（含浓缩比＝可见缝占比÷可见面积占比）：head 档走器官语义（眼/眉/鼻/嘴/发际/耳侧，测地最近锚点，锚点按人像比例估）；limb 档走长轴三段×前后六带；body 档走领口/胸/腹/髋摆/下缘五段×前后；回答「这条缝糊在哪儿」（ADR 二十.118）",
     },
-    "uv_area_budget": {
-        "file": "uv_area_budget.py", "runner": "python", "digest": ("UV", "预算"),
+    "uv_shot": {
+        "file": "uv_shot.py", "runner": "python", "digest": ("UV", "出图", "UVSHOT"),
+        "purpose": "UV 变体出图（可复现）：checker = 把 UV 当棋盘渲染读「有没有切缝线/方格被拉歪」（Blender 正交，--view front|side|back），heat = 逐面面积畸变热图（口径直接调 uv_seam_metrics.measure，--json 存分位）；多 --obj 自动并排成一张对照图（ADR 二十.118）",
+    },
+    "uv_area_budget": {        "file": "uv_area_budget.py", "runner": "python", "digest": ("UV", "预算"),
         "doc": "docs/727", "what": "UV 面积预算：部件面积占比 vs 配额（技能包 s4a 在直调）",
     },
     "glb_texture_peek": {
@@ -630,6 +633,8 @@ TOOLS["armpit_constraint_probe"] = {"file": "armpit_constraint_probe.py", "runne
     "purpose": "腋下推离约束证伪：拆 P(parity raycast+推离) 与 S(袖壳 BVH 自交)，判「约束有没有作用面」；--paint 染自交面"}
 TOOLS["anim_min"] = {"file": "anim_min.py", "runner": "blender_script", "digest": None, "entry": "main",
     "purpose": "动作层最小验证：建 walk_cycle/idle + 逐帧几何断言（裙×腿 0 对、裙骨不动）+ 导出 + 重载校验"}
+TOOLS["anim_ik_walk"] = {"file": "anim_ik_walk.py", "runner": "blender_script", "digest": None, "entry": "main",
+    "purpose": "真踩地步态：CCD 两骨 IK + 实测脚掌 z 闭环压髋 + 脚掌 basis 旋转压平；含裙×腿/裙×躯干逐帧断言"}
 TOOLS["anim_shots"] = {"file": "anim_shots.py", "runner": "blender_script", "digest": None, "entry": "main",
     "purpose": "动画逐帧出图：按 action:frames 规格渲染 front ortho 序列，供拼对比带"}
 TOOLS["skirt_constraint_probe"] = {"file": "skirt_constraint_probe.py", "runner": "blender_script",
