@@ -48,7 +48,7 @@ for ids in comps:
     for i in ids:
         w=body.matrix_world@me.vertices[i].co
         zs.append(w.z); rs.append(math.hypot(w.x-cx,w.y-cy))
-    if min(zs)<=zlo and max(zs)<=zhi and (max(zs)-min(zs))>=0.10 and max(rs)>=rad:
+    if min(zs)<=zlo and max(zs)<=zhi and (max(zs)-min(zs))>=HMIN and max(rs)>=rad:
         keep.update(ids)
 cnt=0
 for v in me.vertices:

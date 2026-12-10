@@ -85,7 +85,7 @@ TOOLS = {
     },
     "hand_web_cut": {
         "file": "hand_web_cut.py", "runner": "blender_script", "digest": None, "entry": "raw",
-        "purpose": "分离蹼实验：删掉顶点跨 ≥2 指链的面，让手指成独立筒，量屈曲 p95/自交（切口开洞，见 ADR 二十.94）",
+        "purpose": "分离蹼实验：删掉顶点跨 ≥2 指链的面，让手指成独立筒，量屈曲 p95/自交（切口开洞，见 ADR 二十.95）",
     },
     "hand_web_blend": {
         "file": "hand_web_blend.py", "runner": "blender_script", "digest": None, "entry": "raw",

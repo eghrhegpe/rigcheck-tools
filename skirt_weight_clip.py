@@ -7,7 +7,8 @@
 用法：blender -b -P _rigcheck/skirt_weight_clip.py -- <in.glb> <out.glb> <zmin_cap> <zmax_cap> <rmin> [keep]
   keep=island（默认，按岛筛裙片）| sel（保留原有非零权重顶点）
 """
-import bpy, sys, math, bmesh
+import bpy, sys, math, bmesh, os
+HMIN = float(os.environ.get("SKIRT_HMIN", "0.10"))
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 src, dst = argv[0], argv[1]
