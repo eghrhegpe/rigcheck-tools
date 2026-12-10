@@ -108,8 +108,13 @@ def protect_mask(P, spec):
       ① 高度带 ``"y0:y1"`` / ``"y0:y1:front"``——front = 只取本带内 z 大于带中位的半边；
       ② 三向盒 ``"x0:x1,y0:y1,z0:z1"``——任一维可写 ``*`` 表示不限，也可写成
          ``"x=-95:-50,y=1025:1140,z=10:95"``（带轴名）；逗号分隔顺序按 x,y,z。
+      ③ 上面任一写法前加 ``!`` = **取反**——保护带之外全保护，只留这条带给引擎切。
+         四肢是「两个开口的环带」，唯一的切必须连两个口；用它把切限制在内侧窄条。
     """
     spec = str(spec)
+    negate = spec.startswith("!")
+    if negate:
+        spec = spec[1:]
     if "," in spec:
         rng = {}
         clauses = spec.split(",")
@@ -127,13 +132,13 @@ def protect_mask(P, spec):
         for axis, (lo, hi) in rng.items():
             idx = {"x": 0, "y": 1, "z": 2}[axis]
             band &= (P[:, idx] >= lo) & (P[:, idx] <= hi)
-        return band
+        return ~band if negate else band
     parts = spec.split(":")
     y0, y1 = float(parts[0]), float(parts[1])
     band = (P[:, 1] >= y0) & (P[:, 1] <= y1)
     if len(parts) > 2 and parts[2].lower() == "front" and band.any():
         band &= P[:, 2] > float(np.median(P[band, 2]))
-    return band
+    return ~band if negate else band
 
 
 def write_seam_weights(src, protect, seam_weight=8, workdir=None):

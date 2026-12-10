@@ -144,7 +144,7 @@ def border_distance(owner, mask, steps=None, rounds=6):
     return dist
 
 
-def bake_by_faces(src_uv, dst_uv, src_img, res, pad_iters=3, aniso=(1, 1), blend=0,
+def bake_by_faces(src_uv, dst_uv, src_img, res, pad_iters=8, aniso=(1, 1), blend=0,
                   return_diag=False):
     """同一批面在两套 UV 下的逐面重采样：像素的 (a,b) 直接搬到旧 UV 上取样。
 

@@ -425,6 +425,14 @@ TOOLS = {
         "file": "uv_tex_check.py", "runner": "python", "digest": ("UV", "保真", "UVTEX"),
         "purpose": "真实贴图搬迁的逐面保真度：同三角在旧 UV 从源图取色、新 UV 从烘后图取色，报 Δ 分位与超阈面占比；恒等对照钉下限（p50≈0.001）。棋盘替身验不出角错配，搬迁一律用它复算（ADR 二十.118 十四）",
     },
+    "uv_topology": {
+        "file": "uv_topology.py", "runner": "python", "digest": ("UV", "拓扑", "TOPO"),
+        "purpose": "拓扑底账：按面连通块分壳，报边界环数/环长/环围面积占壳面积比/非流形边/蝴蝶结顶点，判 OPEN|MIXED|PINHOLE。判开口只用「围面积÷壳面积」，不数边界边（二十.118 曾把 234 条边界边当脖口，翻成「主壳是圆盘」）",
+    },
+    "uv_verdict": {
+        "file": "uv_verdict.py", "runner": "python", "digest": ("UV", "判决", "UVDEC"),
+        "purpose": "UV 缝/畸变轨的共享判决：一条命令出八件一张表（片数/缝与可见缝除√A/p95/p99/逐面纹素密度/翻面），码 SEAM_CLEAN|OK|KNOWN|WARN|FAIL_GEOM|INVALID_SCALE；闸门值一律取 mesh_guard，--base 加回归轨（二十.118 十五）",
+    },
     "uv_area_budget": {        "file": "uv_area_budget.py", "runner": "python", "digest": ("UV", "预算"),
         "doc": "docs/727", "what": "UV 面积预算：部件面积占比 vs 配额（技能包 s4a 在直调）",
     },

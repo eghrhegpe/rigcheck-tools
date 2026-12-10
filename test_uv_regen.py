@@ -84,6 +84,11 @@ def t_protect_mask_band_and_box():
     # 三向盒（带轴名 + 顺序打乱）
     named = R.protect_mask(P, "z=0:20,y=1000:1100")
     assert named.tolist() == [True, False, False], "带轴名应等价，实读 %s" % named.tolist()
+    # 取反：整件保护，只留这条带交给引擎切（四肢唯一那条环要压到袖口/踝口）
+    inv = R.protect_mask(P, "!1000:1100")
+    assert inv.tolist() == [False, False, True], "取反应等于补集，实读 %s" % inv.tolist()
+    inv_box = R.protect_mask(P, "!*:*,1000:1100,0:20")
+    assert inv_box.tolist() == [False, True, True], "盒式取反实读 %s" % inv_box.tolist()
 
 
 def main():

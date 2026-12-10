@@ -44,6 +44,8 @@ def parse_args():
                     help="真实贴图（可重复，最多 4 张 PBR）：按同一套面映射搬到新 UV；"
                          "输出 <baked stem>_<tag>.png，tag 取文件名里的 basecolor/metallic/normal/roughness")
     ap.add_argument("--res", type=int, default=2048)
+    ap.add_argument("--pad", type=int, default=8,
+                    help="烘焙外扩像素（4K 建议 4-8，低于 mip 滤波脚印会跨岛渗色）")
     ap.add_argument("--q", type=float, default=1e-5, help="坐标量化步长（米）")
     return ap.parse_args(argv)
 
@@ -190,7 +192,7 @@ def main():
                 px = np.empty(w * h * 4, np.float32)
                 im.pixels.foreach_get(px)
                 src = px.reshape(h, w, 4)[..., :3]
-                baked, mask = bake_by_faces(src_uv, dst_uv, src, a.res)
+                baked, mask = bake_by_faces(src_uv, dst_uv, src, a.res, pad_iters=a.pad)
                 bi = bpy.data.images.new("baked", a.res, a.res, alpha=False)
                 bi.pixels.foreach_set(to_bpy_pixels(baked))
                 tag = os.path.splitext(os.path.basename(tp))[0]
@@ -212,7 +214,7 @@ def main():
             stats["tex"] = list(a.tex)
         else:
             checker = checker_image(a.res)
-            baked, mask = bake_by_faces(src_uv, dst_uv, checker, a.res)
+            baked, mask = bake_by_faces(src_uv, dst_uv, checker, a.res, pad_iters=a.pad)
             bi = bpy.data.images.new("baked", a.res, a.res, alpha=False)
             bi.pixels.foreach_set(to_bpy_pixels(baked))
             bi.filepath_raw = a.baked
