@@ -94,21 +94,10 @@ def t_compare_wrapper():
     res = gg.compare(P, P1, E)
     assert res["verdict"] == "FAIL" and res["moved"] == 1, res
     assert res["edge"]["p95"] > 1.30, res
+import testkit  # noqa: E402
 
 
 def main():
-    names = [k for k, v in sorted(globals().items()) if k.startswith("t_") and callable(v)]
-    fails = 0
-    for n in names:
-        try:
-            globals()[n]()
-            print("PASS " + n)
-        except AssertionError as e:
-            fails += 1
-            print("FAIL " + n + " -> " + repr(e))
-    print(str(len(names) - fails) + "/" + str(len(names)) + " PASS")
-    return 1 if fails else 0
-
-
+    return testkit.sweep(globals())
 if __name__ == "__main__":
     sys.exit(main())

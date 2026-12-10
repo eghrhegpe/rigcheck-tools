@@ -67,19 +67,10 @@ def t_dist_to_seg():
     assert abs(d[0]) < 1e-9 and abs(d[1]) < 1e-9 and abs(d[2]) < 1e-9
     assert abs(d[3] - 0.2) < 1e-9, "垂距应精确"
     assert abs(d[4] - 0.5) < 1e-9, "超端点要按端点算（不是投影到延长线）"
+import testkit  # noqa: E402
 
 
 def main():
-    names = [k for k, v in sorted(globals().items()) if k.startswith("t_") and callable(v)]
-    fails = 0
-    for n in names:
-        try:
-            globals()[n](); print("PASS " + n)
-        except AssertionError as e:
-            fails += 1; print("FAIL " + n + " -> " + repr(e))
-    print(str(len(names) - fails) + "/" + str(len(names)) + " PASS")
-    return 1 if fails else 0
-
-
+    return testkit.sweep(globals())
 if __name__ == "__main__":
     sys.exit(main())

@@ -1,0 +1,100 @@
+# -*- coding: utf-8 -*-
+"""probe_testkit_equiv.py — 把 25 个 test_*.py 的 runner 换成 testkit 之后，逐字节对账。
+
+钉的是**可观测行为**，不是源码长相：同一份文件的两个版本（git HEAD 与工作区），
+在同一 cwd、同一真实路径下各跑一次，比较 stdout+stderr+退出码，必须逐字节相同。
+
+两个必须踩过的坑（都曾让这个探针假绿/假红）：
+1. **cwd 与 `__file__` 位置都会改结果**。`test_eye_island` 用
+   `Path(__file__).resolve().parents[1]` 找真树资产——把 HEAD 版本丢到 `/tmp` 跑，
+   它会走"跳过"分支，diff 只报一行缺失，看起来像改坏了。所以基线副本必须放回
+   `_rigcheck/` 下（`_abh_<name>.py`），跑完即删。
+2. **临时目录名每次都变**。`test_shell_slice` 把 tmpdir 路径打进 stdout，
+   必须先把 `/tmp/tmpXXXXXXXX` 归一成 `/tmp/TMP` 再比。
+
+用法：
+    python _rigcheck/probe_testkit_equiv.py            # 全量
+    python _rigcheck/probe_testkit_equiv.py -- <name…>  # 只比这几件（不带 .py）
+退出码：0 全同 / 1 有差异 / 3 git 取不到基线。
+"""
+from __future__ import annotations
+
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+BASE = "HEAD"
+TMPDIR_RE = re.compile(r"/tmp/tmp[A-Za-z0-9_]+")
+
+CASES = """test_hand_accept test_hand_pose test_hand_web_blend test_hand_web_cut test_weight_cross
+test_bone_views test_hand_finger_bones test_mesh_guard test_run_hand test_hand_views
+test_uv_hot_view test_body_meter test_split_gate test_metrics_pure test_shot_pixgate
+test_eye_island test_glb_morph test_bind_audit test_bind_flow test_defrig_build
+test_head_follow test_part_split test_shell_slice test_weight_rebind test_probe_policy""".split()
+
+TIMEOUT = 300
+
+
+def _run(path: Path):
+    try:
+        p = subprocess.run([sys.executable, str(path)], cwd=str(HERE),
+                           capture_output=True, text=True, timeout=TIMEOUT)
+        out, code = p.stdout + p.stderr, p.returncode
+    except subprocess.TimeoutExpired:
+        out, code = "<timeout>", -9
+    return TMPDIR_RE.sub("/tmp/TMP", out), code
+
+
+def _head_text(name: str):
+    try:
+        return subprocess.run(["git", "show", f"{BASE}:{name}.py"], cwd=str(HERE),
+                              capture_output=True, text=True, check=True).stdout
+    except subprocess.CalledProcessError:
+        return None
+
+
+def check(name: str):
+    src = _head_text(name)
+    if src is None:
+        return "NOBASE", "git 无 %s:%s.py" % (BASE, name)
+    tmp = HERE / ("_abh_" + name + ".py")
+    tmp.write_text(src, encoding="utf-8")
+    try:
+        a = _run(tmp)
+    finally:
+        tmp.unlink(missing_ok=True)
+    b = _run(HERE / (name + ".py"))
+    if a == b:
+        return "SAME", "exit=%d 行=%d" % (a[1], len(a[0].splitlines()))
+    la, lb = a[0].splitlines(), b[0].splitlines()
+    first = next((i for i in range(max(len(la), len(lb)))
+                  if (la[i] if i < len(la) else None) != (lb[i] if i < len(lb) else None)), -1)
+    detail = "exit %d→%d，首个差异行 %d: %r → %r" % (
+        a[1], b[1], first + 1,
+        la[first] if 0 <= first < len(la) else "<EOF>",
+        lb[first] if 0 <= first < len(lb) else "<EOF>")
+    return "DIFF", detail
+
+
+def main(argv=None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    names = argv or CASES
+    bad = nobase = 0
+    for n in names:
+        st, detail = check(n)
+        if st == "DIFF":
+            bad += 1
+        elif st == "NOBASE":
+            nobase += 1
+        print("%-6s %-24s %s" % (st, n, detail))
+    print("\n%d/%d 逐字节相同，%d 差异，%d 取不到基线" % (len(names) - bad - nobase, len(names), bad, nobase))
+    if nobase:
+        return 3
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

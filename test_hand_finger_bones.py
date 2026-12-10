@@ -32,19 +32,10 @@ def t_segments_cover_tip_to_base():
 def t_short_path_no_crash():
     p = np.array([[0, 0, 0]], float)
     assert np.allclose(hb.path_point(p, 0.7), [0, 0, 0])
+import testkit  # noqa: E402
 
 
 def main():
-    names = [k for k, v in sorted(globals().items()) if k.startswith("t_") and callable(v)]
-    fails = 0
-    for n in names:
-        try:
-            globals()[n](); print("PASS " + n)
-        except AssertionError as e:
-            fails += 1; print("FAIL " + n + " -> " + repr(e))
-    print(str(len(names) - fails) + "/" + str(len(names)) + " PASS")
-    return 1 if fails else 0
-
-
+    return testkit.sweep(globals())
 if __name__ == "__main__":
     sys.exit(main())

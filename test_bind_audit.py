@@ -107,16 +107,10 @@ def test_forbid_cover_all_limbs():
     for bone in ("f_pinky.03.R", "hand_fk.R", "upper_arm_fk.R"):
         assert {"leg_L", "hair_long"} <= b.FORBID[bone]
     assert b.FORBID["neck"] == {"leg_L", "cloth_long"}
+import testkit  # noqa: E402
 
 
-def main() -> int:
-    fns = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
-    for fn in fns:
-        fn()
-        print(f"ok  {fn.__name__}")
-    print(f"\nbind_audit 判据 {len(fns)} 项全过")
-    return 0
-
-
+def main():
+    return testkit.sweep_or_raise(globals(), "bind_audit", utf8=False)
 if __name__ == "__main__":
     sys.exit(main())

@@ -254,19 +254,11 @@ def test_hair_verdict_thresholds():
     assert w.hair_verdict(0.95, 2.27) == "DISTORT"
     assert w.hair_verdict(0.80, 1.16) == "DISTORT"
     assert w.hair_verdict(None, 1.0) == "NA"
+import testkit  # noqa: E402
 
 
 def main():
-    from rigcheck_util import ensure_utf8_stdio
-    ensure_utf8_stdio()
-    fns = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
-    for fn in fns:
-        fn()
-        print(f"ok  {fn.__name__}")
-    print(f"\nweight_rebind 判据 {len(fns)} 项全过")
-    return 0
-
-
+    return testkit.sweep_or_raise(globals(), "weight_rebind")
 import unittest  # noqa: E402
 
 

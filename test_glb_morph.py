@@ -189,22 +189,11 @@ def t_extra_is_warn(d: Path):
     r = gm.probe_morphs(p, EXPECT)
     assert r["verdict"] == "PASS", r["findings"]
     assert any(f["code"] == "MORPH_EXTRA" and f["level"] == "WARN" for f in r["findings"])
+import testkit  # noqa: E402
 
 
-def main() -> int:
-    bad = 0
-    with tempfile.TemporaryDirectory() as td:
-        d = Path(td)
-        for fn in CASES:
-            try:
-                fn(d)
-                print(f"  ok   {fn.__name__}")
-            except AssertionError as e:
-                bad += 1
-                print(f"  FAIL {fn.__name__}: {e}")
-    print(f"test_glb_morph: {len(CASES) - bad}/{len(CASES)} 通过")
-    return 1 if bad else 0
-
-
+def main():
+    return testkit.run_cases(CASES, ok="  ok   {name}",
+                            summary="test_glb_morph: {n}/{total} 通过")
 if __name__ == "__main__":
     sys.exit(main())

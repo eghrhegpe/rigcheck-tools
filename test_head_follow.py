@@ -31,18 +31,10 @@ def test_torso_and_head_regressions():
 
 def test_rev_pinned():
     assert h.HEAD_FOLLOW_REV == 1
+import testkit  # noqa: E402
 
 
 def main():
-    from rigcheck_util import ensure_utf8_stdio
-    ensure_utf8_stdio()
-    fns = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
-    for fn in fns:
-        fn()
-        print(f"ok  {fn.__name__}")
-    print(f"\nhead_follow 判据 {len(fns)} 项全过")
-    return 0
-
-
+    return testkit.sweep_or_raise(globals(), "head_follow")
 if __name__ == "__main__":
     raise SystemExit(main())

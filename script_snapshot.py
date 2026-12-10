@@ -49,8 +49,11 @@ def struct_snapshot():
             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 body = norm_body(n)
                 h = hashlib.sha1(body.encode()).hexdigest()[:12]
+                # 原文哈希：与规范化口径无关。CHANGED 时用它归因——
+                # src 同、body 变 ⇒ 是 norm_body 改了（口径变更），不是有人动了代码。
+                src = hashlib.sha1(ast.unparse(n).encode()).hexdigest()[:12]
                 args = ",".join(a.arg for a in n.args.args)
-                funcs[n.name] = [h, len(n.body), args]
+                funcs[n.name] = [h, len(n.body), args, src]
         out[rel] = funcs
     return out
 
@@ -118,19 +121,25 @@ def main():
     # 函数体哈希 → 位置索引，识别"搬家"
     old_body = {}
     for f, funcs in old["struct"].items():
-        for name, (h, n, args) in funcs.items():
+        for name, t in funcs.items():
+            h = t[0]
             old_body.setdefault(h, set()).add(f + "::" + name)
-    changed, moved, missing, added = [], [], [], []
+    changed, moved, missing, added, respec = [], [], [], [], []
     for f, funcs in cur["struct"].items():
         of = old["struct"].get(f)
         if of is None:
             added.append(f)
             continue
-        for name, (h, n, args) in funcs.items():
+        for name, (h, n, args, src) in funcs.items():
             if name not in of:
                 added.append(f + "::" + name)
             elif of[name][0] != h:
-                if old_body.get(h) and a.allow_move:
+                osrc = (list(of[name]) + [None])[3]
+                if osrc is not None and osrc == src:
+                    # 原文一模一样、只有规范化哈希变了 ⇒ 是 norm_body 口径变更，不是有人改代码。
+                    # 这类不算红，但必须显式列出来并重设基线（否则等于闸门悄悄失效）。
+                    respec.append("%s::%s (body %s→%s, 原文未变)" % (f, name, of[name][0], h))
+                elif old_body.get(h) and a.allow_move:
                     moved.append(f + "::" + name)
                 else:
                     changed.append("%s::%s (body %s→%s)" % (f, name, of[name][0], h))
@@ -150,14 +159,16 @@ def main():
         elif cv != v:
             ro.append("%s %s→%s" % (k, v, cv))
 
-    print("SNAPSHOT_CHECK changed=%d missing=%d added=%d moved=%d readout_drift=%d" % (
-        len(changed), len(missing), len(added), len(moved), len(ro)))
-    for tag, rows in (("CHANGED", changed), ("MISSING", missing), ("READOUT", ro)):
+    print("SNAPSHOT_CHECK changed=%d respec=%d missing=%d added=%d moved=%d readout_drift=%d" % (
+        len(changed), len(respec), len(missing), len(added), len(moved), len(ro)))
+    for tag, rows in (("RESPEC", respec), ("CHANGED", changed), ("MISSING", missing), ("READOUT", ro)):
         for r in rows[:12]:
             print("  %-8s %s" % (tag, r))
     if added:
         print("  ADDED(不判红) %d，例：%s" % (len(added), ", ".join(added[:3])))
     # ADDED 只提示不判红：其他会话随时在抽入新脚本，新件不该把闸门打开
+    if respec:
+        print("  RESPEC 是规范化口径变更（原文未变）；确认后跑 --write 重设基线")
     bad = len(changed) + len(missing) + len(ro)
     print("VERDICT", "PASS" if bad == 0 else "FAIL")
     sys.exit(0 if bad == 0 else 1)

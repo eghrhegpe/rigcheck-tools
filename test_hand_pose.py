@@ -23,19 +23,10 @@ def t_pad_and_trim():
 
 def t_negative():
     assert hp.parse_curl("-12,-10,-8") == [-12.0, -10.0, -8.0], "负角＝过伸（张开）"
+import testkit  # noqa: E402
 
 
 def main():
-    names = [k for k, v in sorted(globals().items()) if k.startswith("t_") and callable(v)]
-    fails = 0
-    for n in names:
-        try:
-            globals()[n](); print("PASS " + n)
-        except AssertionError as e:
-            fails += 1; print("FAIL " + n + " -> " + repr(e))
-    print("%d/%d PASS" % (len(names) - fails, len(names)))
-    return 1 if fails else 0
-
-
+    return testkit.sweep(globals())
 if __name__ == "__main__":
     sys.exit(main())

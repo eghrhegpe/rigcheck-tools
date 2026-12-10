@@ -198,18 +198,10 @@ def test_midline_epsilon_scales_with_height():
     tiny = np.array([[-0.004, 0, 0.5], [0.004, 0, 0.5]])   # 只跨 ±4 mm
     assert p.crosses_midline(tiny, 1.0) is False            # 1 m 角色 eps=10 mm → 属噪声
     assert p.crosses_midline(tiny, 0.05) is True            # 5 cm 角色 eps=0.5 mm → 真跨线
+import testkit  # noqa: E402
 
 
 def main():
-    from rigcheck_util import ensure_utf8_stdio
-    ensure_utf8_stdio()
-    fns = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
-    for fn in fns:
-        fn()
-        print(f"ok  {fn.__name__}")
-    print(f"\npart_split 判据 {len(fns)} 项全过")
-    return 0
-
-
+    return testkit.sweep_or_raise(globals(), "part_split")
 if __name__ == "__main__":
     raise SystemExit(main())

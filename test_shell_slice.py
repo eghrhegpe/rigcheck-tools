@@ -71,18 +71,10 @@ def test_切片面守恒且uv保留():
         assert man["p1"]["ok"] and man["p1"]["group_faces"] == 2
         a = s.read_obj(str(out / "A.obj"))
         assert len(a["faces"]) == 1 and a["vts"] and a["faces"][0][0].split("/")[1] == "1"
+import testkit  # noqa: E402
 
 
 def main():
-    from rigcheck_util import ensure_utf8_stdio
-    ensure_utf8_stdio()
-    fns = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
-    for fn in fns:
-        fn()
-        print(f"ok  {fn.__name__}")
-    print(f"\nshell_slice 判据 {len(fns)} 项全过")
-    return 0
-
-
+    return testkit.sweep_or_raise(globals(), "shell_slice")
 if __name__ == "__main__":
     raise SystemExit(main())

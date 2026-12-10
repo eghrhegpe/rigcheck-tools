@@ -44,13 +44,26 @@ def norm_body(node):
         if isinstance(n, ast.Attribute):
             return dump(n.value) + "." + n.attr      # 属性名保留：o.scale 与 o.rotation 不是一回事
         if isinstance(n, ast.Call):
-            return "CALL(" + dump(n.func) + "," + ",".join(dump(a) for a in n.args) + ")"
+            # 关键字实参必须留名：`snap(o)` 与 `snap(o, world=False)` 是两段逻辑，
+            # 早先 keywods 统一掉成 `keyword()`，这类差异被抹平成了"同一段代码"。
+            return ("CALL(" + dump(n.func) + "," + ",".join(dump(a) for a in n.args)
+                    + ("," + ",".join("KW:%s=%s" % (k.arg, dump(k.value)) for k in n.keywords)
+                       if n.keywords else "") + ")")
+        if isinstance(n, ast.Assert):
+            # 断言必须带载荷：否则「四条 assert 的测试」全部塌成 ASSERT()，
+            # 互不相干的两个测试会被判成一份副本（2026-12-11 实证：8 个测试并成一组）。
+            return "ASSERT(" + dump(n.test) + (("," + dump(n.msg)) if n.msg else "") + ")"
+        if isinstance(n, ast.JoinedStr):
+            return "F(" + ",".join(dump(v) for v in n.values) + ")"
+        if isinstance(n, ast.FormattedValue):
+            return "FV(" + dump(n.value) + ")"
         if isinstance(n, ast.BinOp):
             return "B(" + dump(n.left) + type(n.op).__name__ + dump(n.right) + ")"
         if isinstance(n, ast.Compare):
             return "CMP(" + ",".join(dump(x) for x in [n.left] + n.comparators) + ")"
         if isinstance(n, ast.Subscript):
-            return "SUB(" + dump(n.value) + ")"
+            # 下标要留：a["head"] 与 a["tail"] 不是同一处取值
+            return "SUB(" + dump(n.value) + "," + dump(n.slice) + ")"
         if isinstance(n, (ast.For, ast.While)):
             return type(n).__name__ + "(" + ",".join(dump(x) for x in n.body) + ")"
         if isinstance(n, ast.If):
@@ -261,7 +274,9 @@ def main():
     out = os.path.join(ROOT, a.json)
     with io.open(out, "w", encoding="utf-8") as f:
         json.dump(dict(report=rep, unregistered=unregistered, ledger_missing=missing,
-                       dup_groups=[dict(func=g[0][1], n=len(g), files=sorted({x[0] for x in g}))
+                       dup_groups=[dict(func=(_nm := Counter(x[1] for x in g).most_common(1)[0][0]),
+                                        n=len(g), names=[k for k, _ in Counter(x[1] for x in g).most_common(4)],
+                                        files=sorted({x[0] for x in g}))
                                    for g in rows[:200]]), f, ensure_ascii=False, indent=1)
     print("JSON", out)
 

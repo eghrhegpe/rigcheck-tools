@@ -70,23 +70,10 @@ def test_load_mask_roundtrip():
 def test_deltae_zero_for_same_color():
     lab = M.rgb_to_lab(np.array([[200.0, 120.0, 90.0], [10.0, 200.0, 30.0]]))
     assert float(M.deltae2000(lab, lab).max()) < 1e-9
+import testkit  # noqa: E402
 
 
 def main():
-    tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
-    fail = []
-    for t in tests:
-        try:
-            t()
-        except AssertionError as e:
-            fail.append("%s → %s" % (t.__name__, e))
-        except Exception as e:  # noqa: BLE001
-            fail.append("%s → %r" % (t.__name__, e))
-    print("%d/%d 通过" % (len(tests) - len(fail), len(tests)))
-    for f in fail:
-        print("  × " + f)
-    return 1 if fail else 0
-
-
+    return testkit.sweep_collect(globals(), catch_all="  × {name} → {err}")
 if __name__ == "__main__":
     sys.exit(main())

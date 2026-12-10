@@ -31,19 +31,10 @@ def t_broken_report():
 def t_explicit_task():
     # 只用于确认 import 路径正常（mode 参数目前只影响调用方是否阻断）
     assert hand_block_state(rep("FAIL", []), mode="warn")[0] == "FAIL"
+import testkit  # noqa: E402
 
 
 def main():
-    names = [k for k, v in sorted(globals().items()) if k.startswith("t_") and callable(v)]
-    bad = 0
-    for n in names:
-        try:
-            globals()[n](); print("PASS " + n)
-        except AssertionError as e:
-            bad += 1; print("FAIL " + n + " -> " + repr(e))
-    print("%d/%d PASS" % (len(names) - bad, len(names)))
-    return 1 if bad else 0
-
-
+    return testkit.sweep(globals())
 if __name__ == "__main__":
     sys.exit(main())

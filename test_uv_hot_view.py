@@ -201,21 +201,11 @@ def test_uvmap_fallback_fills_path_without_touching_source():
             assert vs._uv_map_fallback("assetX", "part_uv.json", {"uvmap": "kept"})["uvmap"] == "kept"
     finally:
         vs.REPORTS = old_reports
+import testkit  # noqa: E402
 
 
 def main():
-    tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
-    failed = 0
-    for t in tests:
-        try:
-            t()
-            print("PASS", t.__name__)
-        except Exception as e:
-            failed += 1
-            print("FAIL", t.__name__, repr(e))
-    print(f"{len(tests) - failed}/{len(tests)} tests passed")
-    return 1 if failed else 0           # toollint/test-exit：selftest 要能判红
-
-
+    return testkit.sweep(globals(), prefix="test_", catch=(Exception,), ok="PASS {name}",
+                         bad="FAIL {name} {err}", summary="{n}/{total} tests passed")
 if __name__ == "__main__":
     sys.exit(main())

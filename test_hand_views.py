@@ -80,22 +80,10 @@ def t_counts_empty_region():
     """某个指尖拿不到顶点时要出 0，不能少一格导致后面的区号串位。"""
     own = np.array([0, 0, 2, 2])
     assert hv.counts_from_partition(own, np.array([True] * 4), [0, 1, 2]) == [2, 0, 2]
+import testkit  # noqa: E402
 
 
 def main():
-    fails = 0
-    for name, fn in sorted(globals().items()):
-        if name.startswith("t_") and callable(fn):
-            try:
-                fn()
-                print("PASS %s" % name)
-            except AssertionError as e:
-                fails += 1
-                print("FAIL %s -> %r" % (name, e))
-    print("%d/%d PASS" % (sum(1 for k, v in globals().items() if k.startswith("t_") and callable(v)) - fails,
-                          sum(1 for k, v in globals().items() if k.startswith("t_") and callable(v))))
-    return 1 if fails else 0
-
-
+    return testkit.sweep(globals())
 if __name__ == "__main__":
     sys.exit(main())

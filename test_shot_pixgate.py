@@ -67,21 +67,10 @@ def test_no_shift_on_identical():
     a = _img()
     r = SS.best_shift(a, a.copy(), r=3)
     assert r["shift"] == [0, 0] and r["gate"] == "pass", r
+import testkit  # noqa: E402
 
 
 def main():
-    tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
-    fail = []
-    for t in tests:
-        try:
-            t()
-        except AssertionError as e:
-            fail.append("%s → %s" % (t.__name__, e))
-    print("%d/%d 通过" % (len(tests) - len(fail), len(tests)))
-    for f in fail:
-        print("  × " + f)
-    return 1 if fail else 0
-
-
+    return testkit.sweep_collect(globals())
 if __name__ == "__main__":
     sys.exit(main())

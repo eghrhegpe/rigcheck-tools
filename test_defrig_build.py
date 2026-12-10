@@ -73,16 +73,10 @@ def test_resample_count_and_order():
     assert len(R) == 12
     z = np.diff(R[:, 2])
     assert np.all(z > -1e-6) or np.all(z < 1e-6), "沿主轴单调（SVD 主轴正负不定）"
+import testkit  # noqa: E402
 
 
-def main() -> int:
-    fns = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
-    for fn in fns:
-        fn()
-        print("ok  " + fn.__name__)
-    print("\ndefrig_build 判据 %d 项全过" % len(fns))
-    return 0
-
-
+def main():
+    return testkit.sweep_or_raise(globals(), "defrig_build", utf8=False)
 if __name__ == "__main__":
     sys.exit(main())

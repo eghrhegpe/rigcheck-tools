@@ -97,17 +97,9 @@ def t_orient_width_to_x():
     assert rot == 90 and np.ptp(W[:, 0]) > np.ptp(W[:, 1]), (rot, W)
     W2, rot2 = C.orient(np.array([[-0.4, -0.1, 0.0], [0.4, 0.1, 1.0]]))
     assert rot2 == 0
+import testkit  # noqa: E402
 
 
 if __name__ == "__main__":
-    fails = 0
-    for name, fn in sorted(globals().items()):
-        if name.startswith("t_") and callable(fn):
-            try:
-                fn()
-                print(f"  PASS {name}")
-            except AssertionError as e:
-                fails += 1
-                print(f"  FAIL {name}: {e}")
-    print(f"body_meter 7 项，失败 {fails}")
-    sys.exit(1 if fails else 0)
+    raise SystemExit(testkit.sweep(globals(), ok="  PASS {name}", bad="  FAIL {name}: {err}",
+                                  err_fmt=str, summary="body_meter 7 项，失败 {fails}"))

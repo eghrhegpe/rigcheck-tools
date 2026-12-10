@@ -152,22 +152,10 @@ def t_snapshot_koharu(d: Path):
     assert r["verdict"] == "EYE_PAINTED_NO_ISLAND", r["verdict"]
     parts = {p["name"] for p in r["readings"][0]["eye_parts"]}
     assert "iris_L" in parts and "iris_R" in parts, parts
+import testkit  # noqa: E402
 
 
-def main() -> int:
-    bad = 0
-    with tempfile.TemporaryDirectory() as td:
-        d = Path(td)
-        for fn in CASES:
-            try:
-                fn(d)
-                print(f"  PASS {fn.__name__}")
-            except AssertionError as e:
-                bad += 1
-                print(f"  FAIL {fn.__name__}: {e}")
-    print(f"{len(CASES) - bad}/{len(CASES)} 过")
-    return 1 if bad else 0
-
-
+def main():
+    return testkit.run_cases(CASES)
 if __name__ == "__main__":
     raise SystemExit(main())

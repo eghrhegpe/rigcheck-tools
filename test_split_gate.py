@@ -176,23 +176,13 @@ def test_uv_single_part_is_skip_not_pass():
     assert r["ok"]
     msg = {c["code"]: c["msg"] for c in r["codes"]}["G3"]
     assert "SKIP" in msg, msg
+import testkit  # noqa: E402
 
 
 if __name__ == "__main__":
     ensure_utf8_stdio()
-    fns = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
-    bad = 0
-    for fn in fns:
-        try:
-            fn()
-        except AssertionError as e:
-            bad += 1
-            print(f"FAIL {fn.__name__}: {e}")
-            continue
-        print(f"PASS {fn.__name__}")
-    print(f"{len(fns) - bad}/{len(fns)} 通过")
-    sys.exit(1 if bad else 0)
-
+    raise SystemExit(testkit.sweep(globals(), prefix="test_", bad="FAIL {name}: {err}",
+                                  err_fmt=str, summary="{n}/{total} 通过"))
 # ── T2 退回重生成出口（docs/1003）：破洞 / 粘连 / 缺面 ─────────────────────
 def test_regen_holes():
     r = g.judge(parts(), 3, topo={"holes": 1200, "edges": 40000, "faces": 20000,

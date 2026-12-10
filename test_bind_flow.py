@@ -147,16 +147,10 @@ def test_parse_warn_does_not_flip_gate_classify():
     log = "FLOW split -> x.blend\n[WARN][PARSER] D2 基线行解析失败：…（ValueError）\n"
     assert gate_rc.classify(0, log) == "ok"
     assert gate_rc.classify(2, log) == "usage_error"
+import testkit  # noqa: E402
 
 
-def main() -> int:
-    fns = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
-    for fn in fns:
-        fn()
-        print(f"ok  {fn.__name__}")
-    print(f"\nbind_flow 判据 {len(fns)} 项全过")
-    return 0
-
-
+def main():
+    return testkit.sweep_or_raise(globals(), "bind_flow", utf8=False)
 if __name__ == "__main__":
     sys.exit(main())

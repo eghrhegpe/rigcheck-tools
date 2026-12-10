@@ -18,11 +18,9 @@ def test_non_arm_roles_stay_torso_only():
 def test_bones_argument_only_clips_to_armature():
     p = pp.probes_for("accessory_sleeve", bones={"DEF-spine.003", "DEF-upper_arm.L"})
     assert p == ("DEF-spine.003", "DEF-upper_arm.L")
+import testkit  # noqa: E402
 
 
 if __name__ == "__main__":
-    fns = [(k, v) for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
-    for k, v in fns:
-        v()
-        print("ok  " + k)
-    print(f"{len(fns)} 项全过")
+    raise SystemExit(testkit.sweep_or_raise(globals(), "probe_policy", utf8=False,
+                                           summary="{total} 项全过"))
