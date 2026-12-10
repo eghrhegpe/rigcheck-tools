@@ -430,7 +430,7 @@ TOOLS = {
         "purpose": "拓扑底账：按面连通块分壳，报边界环数/环长/环围面积占壳面积比/非流形边/蝴蝶结顶点，判 OPEN|MIXED|PINHOLE。判开口只用「围面积÷壳面积」，不数边界边（二十.118 曾把 234 条边界边当脖口，翻成「主壳是圆盘」）",
     },
     "uv_verdict": {
-        "file": "uv_verdict.py", "runner": "python", "digest": ("UV", "判决", "UVDEC"),
+        "file": "uv_verdict.py", "runner": "python", "digest": ("UV", "判决", "UVDEC", "UVDENS"),
         "purpose": "UV 缝/畸变轨的共享判决：一条命令出八件一张表（片数/缝与可见缝除√A/p95/p99/逐面纹素密度/翻面），码 SEAM_CLEAN|OK|KNOWN|WARN|FAIL_GEOM|INVALID_SCALE；闸门值一律取 mesh_guard，--base 加回归轨（二十.118 十五）",
     },
     "uv_area_budget": {        "file": "uv_area_budget.py", "runner": "python", "digest": ("UV", "预算"),
@@ -652,6 +652,8 @@ TOOLS["anim_ik_walk"] = {"file": "anim_ik_walk.py", "runner": "blender_script", 
 TOOLS["anim_diag_suite"] = {"file": "anim_diag_suite.py", "runner": "blender_script", "digest": None, "entry": "main",
     "purpose": "部位归因套件：一档一 DOF（髋屈/外展/膝/踝/肩下放/肩前屈/肘/脊柱扭转前屈/骨盆/颈转），"
                "逐档读裙×腿/腰口/袖自交/腋下/发丝/腿顶，AXIS_CHECK 自校准，自动 DIFF 归因，可渲染姿态"}
+TOOLS["proportion_rings"] = {"file": "proportion_rings.py", "runner": "blender_script", "digest": None, "entry": "main",
+    "purpose": "三围光环：按主导骨剔裙/发后量腰围/臀围/腿长，画光环标量点，--apply 按目标围长做径向平滑缩放并复量"}
 TOOLS["anim_shots"] = {"file": "anim_shots.py", "runner": "blender_script", "digest": None, "entry": "main",
     "purpose": "动画逐帧出图：按 action:frames 规格渲染 front ortho 序列，供拼对比带"}
 TOOLS["skirt_constraint_probe"] = {"file": "skirt_constraint_probe.py", "runner": "blender_script",
