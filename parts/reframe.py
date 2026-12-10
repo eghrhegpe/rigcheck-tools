@@ -14,7 +14,7 @@ import math
 
 class Ref:
     __slots__ = ("z0", "z1", "H", "cx", "cy", "yL", "yR", "r_shin", "z_shin",
-                 "z_hip", "z_hem", "y_arm_max", "notes")
+                 "z_hip", "z_hem", "y_arm_max", "waist_r", "notes")
 
     def __init__(self, **kw):
         for k, v in kw.items():
@@ -74,6 +74,11 @@ def fit(co, n, hip_prior=0.47):
     yR, rR = _axis(Rc)
     r_shin = max(1e-4, 0.5 * (rL + rR))
 
+    # 腰部中位外径：取髋上 0.20H 的一层（此高度在裙摆之上、肩之下，只剩躯干）
+    zw = z_hip_prior = z0 + (hip_prior + 0.20) * H
+    wr = sorted(math.hypot(c.x - cx, c.y - cy) for c in co if abs(c.z - zw) < 0.012 * H)
+    waist_r = wr[int(0.6 * len(wr))] if wr else 3.0 * r_shin
+
     # r_max(z) 剖面 → 裙摆（外壳半径首次持续 3 层超过 2.2×r_shin）
     step = 0.01 * H
     prof = []
@@ -95,6 +100,6 @@ def fit(co, n, hip_prior=0.47):
             break
 
     return Ref(z0=z0, z1=z1, H=H, cx=cx, cy=cy, yL=yL, yR=yR, r_shin=r_shin,
-               z_shin=z_shin, z_hip=z_hip, z_hem=z_hem, y_arm_max=y_arm_max,
-               notes=dict(rL=round(rL, 4), rR=round(rR, 4),
+               z_shin=z_shin, z_hip=z_hip, z_hem=z_hem, y_arm_max=y_arm_max, waist_r=waist_r,
+               notes=dict(rL=round(rL, 4), rR=round(rR, 4), waist_r=round(waist_r, 4),
                           hem_ratio=round((z_hem - z0) / H, 3)))

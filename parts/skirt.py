@@ -14,7 +14,7 @@ class Skirt(Part):
         r = ctx["ref"]
         lo = r.z_hem - 0.01 * r.H
         hi = r.z_hip + 0.16 * r.H
-        rout = 2.2 * r.r_shin
+        rout = 1.25 * r.waist_r
         out = {}
         for i in range(ctx["n"]):
             if i in taken:
