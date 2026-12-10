@@ -409,4 +409,5 @@ def main():
         wire_and_save(a["save_blend"], a["out_tex"])
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -190,4 +190,5 @@ def main():
     print("→ %s（verdict=%s，预警器不阻塞交付）" % (out, report["verdict"]))
 
 
-main()
+if __name__ == "__main__":
+    main()

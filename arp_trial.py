@@ -329,4 +329,5 @@ def main():
         log(f"exported {out_glb}")
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -102,4 +102,5 @@ def main():
     print("MOVE_DONE")
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -83,4 +83,5 @@ def main():
     if out_path:
         with open(out_path,"w") as f: json.dump(r,f,ensure_ascii=False,indent=2)
 
-main()
+if __name__ == "__main__":
+    main()

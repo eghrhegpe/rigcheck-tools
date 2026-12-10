@@ -58,4 +58,5 @@ def main():
                 tag, label, side, L*1000,
                 ("%.2f"%t0) if t0 is not None else "None", ("%.2f"%t1) if t1 is not None else "None",
                 cover, ",".join(str(min(n,99)) for n in ns), med*1000, jump, cls))
-main()
+if __name__ == "__main__":
+    main()

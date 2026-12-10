@@ -138,4 +138,5 @@ def main():
     ev.to_mesh_clear()
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -137,4 +137,5 @@ def main():
     print("WFIX -> %s" % out.resolve())
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -210,4 +210,5 @@ def main():
                  b_row["min_edge_mm"]["2.0"]["abs_p999_mm"], g_row["min_edge_mm"]["2.0"]["abs_p999_mm"]))
 
 
-main()
+if __name__ == "__main__":
+    main()

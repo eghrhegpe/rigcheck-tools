@@ -286,4 +286,5 @@ def render_md(out):
     return "\n".join(L) + "\n"
 
 
-main()
+if __name__ == "__main__":
+    main()

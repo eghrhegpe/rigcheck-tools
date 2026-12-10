@@ -207,4 +207,5 @@ def main():
     print(f"SAVED {a['out']}  action={name}  frames=1..{n}  mapped={len(mapping)}")
 
 
-main()
+if __name__ == "__main__":
+    main()

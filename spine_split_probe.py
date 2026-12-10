@@ -126,4 +126,5 @@ def main():
     print("SPLIT -> %s" % out)
 
 
-main()
+if __name__ == "__main__":
+    main()

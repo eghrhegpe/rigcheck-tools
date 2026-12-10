@@ -103,4 +103,5 @@ def main():
     print("RENDERED", a.out)
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -130,4 +130,5 @@ def main():
         print(f"report → {out}")
 
 
-main()
+if __name__ == "__main__":
+    main()

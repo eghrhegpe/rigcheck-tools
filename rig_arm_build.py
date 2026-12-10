@@ -201,4 +201,5 @@ def render(rig, body, co, comps, plan, rdir):
         print("RB RENDER %s" % sc.render.filepath)
 
 
-main()
+if __name__ == "__main__":
+    main()

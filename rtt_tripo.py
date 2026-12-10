@@ -17,13 +17,20 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from riglib import retarget_fbx_onto  # noqa: E402  （重定向编排唯一实现，R14-F4）
 
-ARGS = sys.argv[sys.argv.index("--") + 1:]
-FBX, OUT, MAPJ = ARGS[0], ARGS[1], ARGS[2]
+FBX = OUT = MAPJ = None
+MAP = {}
 
-MAP = json.load(open(MAPJ, encoding="utf-8"))
+
+def _parse_args():
+    """argv 与映射表只在运行时解析——import 时不得碰 sys.argv。"""
+    global FBX, OUT, MAPJ, MAP
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    FBX, OUT, MAPJ = argv[0], argv[1], argv[2]
+    MAP = json.load(open(MAPJ, encoding="utf-8"))
 
 
 def main():
+    _parse_args()
     arm_names = {o.name for o in bpy.data.objects}
     before_act = set(bpy.data.actions)
     bpy.ops.import_scene.fbx(filepath=FBX)
@@ -56,4 +63,5 @@ def main():
     print("SAVED", OUT, "acts", act_names)
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -119,4 +119,5 @@ def main():
         print("RULER %s%+.0f p999[%s] %s" % (row["bone"], row["deg"], ",".join(row["min_edge_mm"]), line))
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -160,4 +160,5 @@ def main():
     print("LH_ANIM_DONE", OUT_GLB, os.path.getsize(OUT_GLB), "bytes")
 
 
-main()
+if __name__ == "__main__":
+    main()

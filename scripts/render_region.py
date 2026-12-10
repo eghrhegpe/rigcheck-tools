@@ -161,4 +161,5 @@ def main():
           % (tag, len(co), nv1, nv2, cnt["uarm"], cnt["farm"], cnt["hand"]))
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -1213,3 +1213,25 @@ TOOLS["arm_torso_probe"] = {"file": "arm_torso_probe.py", "runner": "blender_scr
     "purpose": "臂×躯干硬切边只读定位：骨对/左右/壳/跨度/判 ring|strip，可导 npz"}
 TOOLS["head_reclaim"] = {"file": "head_reclaim.py", "runner": "blender_script", "digest": None, "entry": None,
     "purpose": "头部高程却被绑在 shoulder/upper_arm 的顶点改判回颈/头骨（只改权重，按 0.859H 分 spine.005/006）"}
+
+# 2026-12-11：零骨架建骨线此前无台账（TOOLS/run.py/skill 全 0），precommit 一直判"未收编"，
+# 结果是这条线没人走、有人手搓。入口统一收在 run.py skel（U2 前置）。
+TOOLS["rig_build_tpose"] = {"file": "rig_build_tpose.py", "runner": "blender_script",
+    "digest": None, "entry": "raw",
+    "purpose": "T-pose 分件基座 → 手臂骨位（分件跨度认件，医学比例只取段间比例不取绝对长度）"}
+TOOLS["rig_build_lian"] = {"file": "rig_build_lian.py", "runner": "blender_script",
+    "digest": None, "entry": "raw",
+    "purpose": "未分件单件 → 手臂链：端点实测 + 关节按 joint_prior 比例 + 截面/宽厚比互证腕位"}
+TOOLS["joint_prior"] = {"file": "joint_prior.py", "runner": "lib",
+    "digest": None, "entry": "none",
+    "purpose": "关节落点口径模块：肘 0.560 / 膝 0.499（按肢体内部比例，不按 z 高度），容差 ±0.10"}
+TOOLS["pose_render"] = {"file": "pose_render.py", "runner": "blender_script",
+    "digest": None, "entry": "raw",
+    "purpose": "指定姿态/帧出多视图（u2-bind-core 第 2 步取证）；出图口径归 shotlib"}
+
+TOOLS["rig_stub"] = {"file": "rig_stub.py", "runner": "blender_script",
+    "digest": None, "entry": "raw",
+    "purpose": "凭空立骨：biped 19 骨 / chain n 段，关节全部由网格测量派生（docs/1073）；stub:true 不宣称 humanoid 合规"}
+
+TOOLS["importability_audit"] = {"file": "importability_audit.py", "runner": "python", "digest": None, "entry": "main",
+    "purpose": "全仓脚本可 import 性审计：GUARDED/BARE_MAIN/RUNNER/LIBRARY/NOMAIN + 顶层裸取 argv 标记，只读"}

@@ -287,4 +287,5 @@ python3 _rigcheck/body_meter_page.py --json out.json --out body_meter.html</pre>
     print("PAGE", a.out, len(doc), "bytes")
 
 
-main()
+if __name__ == "__main__":
+    main()

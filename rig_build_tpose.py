@@ -191,4 +191,5 @@ def render(rdir, plan, H):
         print("TB RENDER %s" % sc.render.filepath)
 
 
-main()
+if __name__ == "__main__":
+    main()

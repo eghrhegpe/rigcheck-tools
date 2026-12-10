@@ -106,4 +106,5 @@ def main():
     print("LONGE -> %s" % out)
 
 
-main()
+if __name__ == "__main__":
+    main()

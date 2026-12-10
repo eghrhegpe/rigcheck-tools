@@ -188,4 +188,5 @@ def main():
         bpy.ops.render.render(write_still=True)
         print("OBJ render " + sc.render.filepath)
 
-main()
+if __name__ == "__main__":
+    main()
