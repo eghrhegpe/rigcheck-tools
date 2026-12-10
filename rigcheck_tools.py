@@ -455,6 +455,10 @@ TOOLS = {
         "file": "head_split.py", "runner": "blender", "digest": ("头", "HEADSPLIT"),
         "purpose": "头壳分件：按面连通块拆壳，到其它对象表面 p50 < --foreign-mm 的壳判外件（本件 216 面贴在腕端）；主壳再按「沿折角区域生长」--face-split 度从正中最前一片长出前壳（刘海+脸，宽 195.6/深 101.1/z 976.8–1151.6）/后壳（侧发+后发+下颌）；--face-patch 扫参看面积平台定阈值；贴图冷暖/亮度分类均已证伪（发丝高光是暖色，与皮肤同侧），仅保留 --tex 作反例。可 --render 出材质色正/侧视图、--report 出 JSON",
     },
+    "head_ratio": {
+        "file": "head_ratio.py", "runner": "python", "digest": ("头", "HEADRATIO"),
+        "purpose": "从 body_meter 的逐带剖面读头：0.86–0.98H 宽度剖面 + 最大头宽/峰位 + 头身比（条件判据：颈缩两侧各瘦 10%、颈/头宽 ≤0.80、比值落 4–8，否则写 —）；分件件另给 head bbox 口径（含颈圈重叠，偏小）。--png 出叠图。桩在 test_head_ratio.py（4 桩：可判/纯 taper/平剖面/分件污染）",
+    },
     "uv_area_budget": {        "file": "uv_area_budget.py", "runner": "python", "digest": ("UV", "预算"),
         "doc": "docs/727", "what": "UV 面积预算：部件面积占比 vs 配额（技能包 s4a 在直调）",
     },
