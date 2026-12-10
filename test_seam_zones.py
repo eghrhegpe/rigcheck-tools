@@ -77,7 +77,7 @@ def tube(rings=11, seg=24, h=550.0, r=90.0, lean=260.0):
 def t_body_bands_use_own_z_median():
     P, F = tube()
     mv = np.arange(len(P))
-    lab, geo = Z.label_body(P, mv)
+    lab, geo = Z.label_body(P, F, mv)
     assert lab.min() >= 0, "躯干存在未分区顶点（-1）"
     assert geo["height_mm"] == 550.0, "量到高度 %.1f" % geo["height_mm"]
     names = Z.BODY_ZONES
@@ -104,15 +104,42 @@ def t_body_bands_use_own_z_median():
     band_front = np.isin(lab, [1, 3, 5, 7])
     wrong = int((global_front != band_front).sum())
     assert wrong > 0, "反证失败：全身中位与逐段中位没分歧，这根桩没测到东西"
-    print("   全身中位会判反 %d/%d 顶点（%.0f%%），逐段中位判对"
+    print("   全身中位会判反 %d/%d 顶点（约 %.0f pct），逐段中位判对"
           % (wrong, len(P), 100.0 * wrong / len(P)))
 
 
+def t_zone_stats_shared_path():
+    """共用记账：缝全落在一个小区、面积却在大区 —— enrich 必须 >1，且总量对得上"""
+    P, F, _b = grid_plate(n=7)
+    F = F
+    # 边表（去重）+ 全 seam、全可见
+    E = set()
+    for f in F:
+        for a, b in ((f[0], f[1]), (f[1], f[2]), (f[2], f[0])):
+            E.add((min(int(a), int(b)), max(int(a), int(b))))
+    E = np.array(sorted(E), int)
+    # 缝只走在窄条里（窄条面积小、缝多）——模拟「缝挤在一小块上」
+    cut = 60.0     # 落在 x=80 与 x=120 两列之间：面按多数顶点归属才不会两边都算不到
+    seam = (P[E[:, 0], 0] > cut) & (P[E[:, 1], 0] > cut)   # 两端都在窄条里才算窄条的缝
+    vis = np.ones(len(F), bool)
+    # 右半竖条判成 1 区（面积小），其余 0 区
+    lab = (P[:, 0] > cut).astype(int)
+    rows, tot = Z.zone_stats(P, F, E, seam, vis, lab, ["全区", "窄条"])
+    d = {r["zone"]: r for r in rows}
+    L = float(np.linalg.norm(P[E[seam, 0]] - P[E[seam, 1]], axis=1).sum())
+    assert abs(tot["seam_mm"] - L) < 1e-6, "总缝长 " + repr(tot["seam_mm"]) + " ≠ 边表长 " + repr(L)
+    assert abs(sum(r["all_mm"] for r in rows) - L) < 0.2, "分区加起来不等于总缝长"
+    assert d["窄条"]["enrich"] > 1.0, "窄条面积小、缝全在它上面，enrich 应 >1，实读 " + repr(d["窄条"]["enrich"])
+    assert d["全区"]["all_mm"] == 0.0, "大区不该吃缝，实读 " + repr(d["全区"]["all_mm"])
+    assert abs(sum(r["vis_area_pct"] for r in rows) - 100.0) < 0.11, "可见面积占比不合计 100%"
+
+
 def main():
-    for fn in (t_main_component_drops_shard, t_anchor_picks_frontmost, t_body_bands_use_own_z_median):
+    for fn in (t_main_component_drops_shard, t_anchor_picks_frontmost,
+               t_body_bands_use_own_z_median, t_zone_stats_shared_path):
         fn()
         print("PASS %s" % fn.__name__)
-    print("3/3 PASS")
+    print("4/4 PASS")
 
 
 if __name__ == "__main__":

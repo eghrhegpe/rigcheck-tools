@@ -132,7 +132,7 @@ def label_vertices(P, F, mv, eye=0.46, brow=0.55, hair=0.74):
     return lab, dict(chin=float(chin), H=float(H), W=float(W), seeds=seeds)
 
 
-def label_bands(P, mv):
+def label_bands(P, F, mv):
     """长轴三等分 × 前(+Z)/后 六带；近端 = 长轴坐标最大的一端（腿=髋侧、臂=肩侧）"""
     p = P[mv]
     span = p.max(0) - p.min(0)
@@ -156,7 +156,7 @@ def label_bands(P, mv):
                      z_median=round(zmed, 1))
 
 
-def label_body(P, mv):
+def label_body(P, F, mv):
     """躯干五段（领口/胸/腹/髋摆/下缘）× 前后；领口整段不分前后（它是绕颈一圈）"""
     ys = P[:, 1]
     lo, hi = ys[mv].min(), ys[mv].max()
@@ -180,68 +180,76 @@ def label_body(P, mv):
                      z_median=round(zmed, 1))
 
 
-def report(path, eye=0.46, brow=0.55, hair=0.74, profile="head"):
-    V, F, UV, UVp = M.load_obj(path)
-    s = 1000.0 if np.abs(V).max() < 10 else 1.0
-    res, _root, _d, mk = M.measure(V * s, F, UVp, UV, return_masks=True)
-    P, F, E, seam, vis = mk["P"], mk["F"], mk["E"], mk["seam"], mk["vis"]
-    Fmain, mv, nkeep, nall = _main_component(P, F)
-    if profile == "limb":
-        lab, geo = label_bands(P, mv)
-        znames = BAND_ZONES
-    elif profile == "body":
-        lab, geo = label_body(P, mv)
-        znames = BODY_ZONES
-    else:
-        lab, geo = label_vertices(P, Fmain, mv, eye, brow, hair)
-        znames = ZONES
+def profiles(eye=0.46, brow=0.55, hair=0.74):
+    """档案注册表：新增一档只在这里挂一行（分区名表 + 打标函数 + 说明）"""
+    return {
+        "head": {"zones": ZONES, "note": "眼/嘴/鼻无独立几何（皮肤为贴图），锚点按人像比例估算",
+                 "label": lambda P, F, mv: label_vertices(P, F, mv, eye, brow, hair)},
+        "limb": {"zones": BAND_ZONES, "note": "长轴三段×前后六带；近端=长轴坐标最大端",
+                 "label": label_bands},
+        "body": {"zones": BODY_ZONES, "note": "领口/胸/腹/髋摆/下缘五段×前后；领口整段不分前后",
+                 "label": label_body},
+    }
 
-    # e2f 必须用未裁剪的 F 建：vis 是按 F 的原始面序排的，用主壳局部序号会错位
+
+def zone_labels(P, Fmain, mv, profile, eye=0.46, brow=0.55, hair=0.74):
+    """统一入口：返回 (顶点标签, 几何摘要, 分区名表, 说明)"""
+    spec = profiles(eye, brow, hair)[profile]
+    lab, geo = spec["label"](P, Fmain, mv)
+    return lab, geo, spec["zones"], spec["note"]
+
+
+def zone_stats(P, F, E, seam, vis, lab, znames):
+    """缝/面积按分区记账（纯函数，head/limb/body 共用）：返回行表 + 合计"""
     e2f = {}
-    for fi, f in enumerate(F):
+    for fi, f in enumerate(F):                      # 必须用未裁剪的 F：vis 按原始面序排
         for a, b in ((f[0], f[1]), (f[1], f[2]), (f[2], f[0])):
             e2f.setdefault((min(int(a), int(b)), max(int(a), int(b))), []).append(fi)
 
-    out = {z: {"all": 0.0, "vis": 0.0} for z in znames}
+    acc = {z: {"all": 0.0, "vis": 0.0, "area": 0.0} for z in znames}
     for ei in np.flatnonzero(seam):
         a, b = int(E[ei, 0]), int(E[ei, 1])
         L = float(np.linalg.norm(P[a] - P[b]))
         k = lab[a] if lab[a] >= 0 else lab[b]
         if k < 0:
             continue
-        out[znames[k]]["all"] += L
+        acc[znames[k]]["all"] += L
         fs = e2f.get((min(a, b), max(a, b)), [])
         if len(fs) == 2 and vis[fs[0]] and vis[fs[1]]:
-            out[znames[k]]["vis"] += L
-    # 面级面积占比（只算可见面）：浓缩比 = 可见缝占比 ÷ 可见面积占比，>1 = 缝往看得见的一面堆
-    A3 = M.face_areas3(P, F)
-    area = {z: 0.0 for z in znames}
-    for fi in np.flatnonzero(vis):
-        f = F[fi]
-        ks = [lab[int(v)] for v in f if lab[int(v)] >= 0]
-        if not ks:
-            continue
-        k = max(set(ks), key=ks.count)
-        area[znames[k]] += float(A3[fi])
-    tot_area = sum(area.values()) or 1.0
+            acc[znames[k]]["vis"] += L
 
-    tot = sum(v["all"] for v in out.values()) or 1.0
-    totv = sum(v["vis"] for v in out.values()) or 1.0
+    A3 = M.face_areas3(P, F)                        # 面积只算可见面
+    for fi in np.flatnonzero(vis):
+        ks = [lab[int(v)] for v in F[fi] if lab[int(v)] >= 0]
+        if ks:
+            acc[znames[max(set(ks), key=ks.count)]]["area"] += float(A3[fi])
+
+    tot = sum(v["all"] for v in acc.values()) or 1.0
+    totv = sum(v["vis"] for v in acc.values()) or 1.0
+    tota = sum(v["area"] for v in acc.values()) or 1.0
     rows = [{"zone": z, "all_mm": round(v["all"], 1), "all_pct": round(v["all"] / tot * 100, 1),
              "vis_mm": round(v["vis"], 1), "vis_pct": round(v["vis"] / totv * 100, 1),
-             "vis_area_pct": round(area[z] / tot_area * 100, 1),
-             "enrich": round((v["vis"] / totv) / (area[z] / tot_area + 1e-9), 2)}
-            for z, v in out.items()]
+             "vis_area_pct": round(v["area"] / tota * 100, 1),
+             "enrich": round((v["vis"] / totv) / (v["area"] / tota + 1e-9), 2)}
+            for z, v in acc.items()]
     rows.sort(key=lambda r: -r["all_mm"])
+    return rows, {"seam_mm": tot, "vis_mm": totv, "area_mm2": tota}
+
+
+def report(path, eye=0.46, brow=0.55, hair=0.74, profile="head"):
+    V, F, UV, UVp = M.load_obj(path)
+    s = 1000.0 if np.abs(V).max() < 10 else 1.0
+    res, _root, _d, mk = M.measure(V * s, F, UVp, UV, return_masks=True)
+    P, F, E, seam, vis = mk["P"], mk["F"], mk["E"], mk["seam"], mk["vis"]
+    Fmain, mv, nkeep, nall = _main_component(P, F)
+    lab, geo, znames, note = zone_labels(P, Fmain, mv, profile, eye, brow, hair)
+    rows, _tot = zone_stats(P, F, E, seam, vis, lab, znames)
     return {"obj": os.path.basename(path), "profile": profile, "charts": res["charts"],
             "seam_mm": res["seam_len_mm"], "vis_mm": res["seam_vis_mm"],
             "main_faces": nkeep, "unit_faces": nall,
             "geo": ({k: (round(v, 1) if isinstance(v, float) else v) for k, v in geo.items()
                      if k != "seeds"}),
-            "zones": rows,
-            "note": {"head": "眼/嘴/鼻无独立几何（皮肤为贴图），锚点按人像比例估算",
-                     "limb": "长轴三段×前后六带；近端=长轴坐标最大端",
-                     "body": "领口/胸/腹/髋摆/下缘五段×前后；领口整段不分前后"}[profile]}
+            "zones": rows, "note": note}
 
 
 def render_png(path, out, profile="head"):
@@ -255,15 +263,7 @@ def render_png(path, out, profile="head"):
     res, _r, _d, mk = M.measure(V * s, F, UVp, UV, return_masks=True)
     P, F, E, seam = mk["P"], mk["F"], mk["E"], mk["seam"]
     Fmain, mv, _nk, _na = _main_component(P, F)
-    if profile == "limb":
-        lab, _g = label_bands(P, mv)
-        znames = BAND_ZONES
-    elif profile == "body":
-        lab, _g = label_body(P, mv)
-        znames = BODY_ZONES
-    else:
-        lab, _g = label_vertices(P, Fmain, mv)
-        znames = ZONES
+    lab, _g, znames, _n = zone_labels(P, Fmain, mv, profile)
     cols = ["#d62728", "#ff7f0e", "#bcbd22", "#9467bd", "#e377c2", "#1f77b4",
             "#17becf", "#7f7f7f", "#2ca02c", "#8c564b", "#f4b6b8", "#bdbdbd"]
     fig, ax = plt.subplots(figsize=(6.4, 6.4))
