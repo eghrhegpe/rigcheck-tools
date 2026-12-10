@@ -239,6 +239,13 @@ def main():
     bpy.context.view_layer.update()
     base_pl, base_pt = skirt_pairs()
     print("SKIRT_BASE 裙×腿=%d 裙×躯干=%d（静止位，闸门基准）" % (base_pl, base_pt))
+    # 基线相对闸门有个漏洞：静止位本身就穿模 249 对时，"恒等于 249" 也会 PASS。
+    # 所以再钉一条绝对线——静止位不得比参考件（69 对）更差，除非 --force 显式放行。
+    REF_PT = 69
+    force = "--force" in argv
+    if base_pt > REF_PT:
+        print("SKIRT_BASE_RISK 静止位 %d 对 > 参考件 %d 对（比例改动把裙顶进躯干）%s" % (
+            base_pt, REF_PT, "；--force 已放行" if force else ""))
     skirt_log = []
     prev_x = {"L": None, "R": None}
     slides = []
@@ -494,7 +501,7 @@ def main():
                               export_force_sampling=True, export_apply=False)
     print("EXPORTED", dst)
 
-    ok = (mx_ground <= GROUND_TOL and mx_dual <= 0.012
+    ok = (base_pt <= REF_PT and mx_ground <= GROUND_TOL and mx_dual <= 0.012
           and max(x[1] for x in skirt_log) == 0                       # 穿模是绝对的：0 对
           and max(x[2] for x in skirt_log) == min(x[2] for x in skirt_log) == base_pt)  # 嵌合对数恒等，不与体型绑死
     print("SKIRT_WALK_GATE 裙×腿 max=%d（要求 0）｜裙×躯干 %d..%d（要求 = %d）" % (
