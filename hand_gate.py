@@ -6,7 +6,7 @@ mask.json 只作交叉校验：门禁按冻结参数独立重算，不一致直�
 """
 import bpy, sys, math, os, json, hashlib, subprocess
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import hand_region as H
+import hand_region as HR
 from core.geom import bone_available
 from mathutils import Vector
 
@@ -61,6 +61,21 @@ if os.path.exists(mp):
     if meta.get("generator_commit") and meta["generator_commit"] != H and not ALLOW_SKEW:
         print("GATE INCOMPARABLE commit 不一致：mask=%s HEAD=%s" % (meta["generator_commit"][:8], H[:8]))
         sys.exit(0)
+
+# —— A0 前置门（§二十.132）：远端手链骨段是否真的贴着网格 ——
+_A0LIST = [b for b in rig.data.bones.keys()
+            if b in ("DEF-hand.L", "DEF-hand.R") or b.startswith(FING_PRE)]
+_bad = []
+for _bn in _A0LIST:
+    _b = rig.data.bones[_bn]
+    _r = bone_available(co, rig.matrix_world @ _b.head_local, rig.matrix_world @ _b.tail_local)
+    if not _r["ok"]:
+        _bad.append((_bn, _r["a0"], round(_r["ratio"], 2)))
+if len(_bad) >= 8:
+    print("GATE HAND_RIG_UNUSABLE A0 判红 %d/%d 远端手链骨（例：%s）" % (
+        len(_bad), len(_A0LIST), ", ".join("%s(a0=%d,r=%.2f)" % b for b in _bad[:3])))
+    sys.exit(3)
+print("GATE A0 ok 判红=%d/%d" % (len(_bad), len(_A0LIST)))
 
 res = {}
 for side in "LR":
