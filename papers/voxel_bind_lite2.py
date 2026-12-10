@@ -14,6 +14,7 @@
       [--voxel 0.01] [--band 1.2] [--pow 3] [--max-inf 4] [--seed-radius 2]
 """
 import bpy
+from core.topo import dilate_mask as dilate  # noqa: E402
 import json
 import math
 import sys
@@ -39,16 +40,6 @@ def kv(args):
         else:
             i += 1
     return out
-
-
-def dilate(m):
-    o = m.copy()
-    o[1:, :, :] |= m[:-1, :, :]; o[:-1, :, :] |= m[1:, :, :]
-    o[:, 1:, :] |= m[:, :-1, :]; o[:, :-1, :] |= m[:, 1:, :]
-    o[:, :, 1:] |= m[:, :, :-1]; o[:, :, :-1] |= m[:, :, 1:]
-    return o
-
-
 def field(seed_mask, occ, shape):
     INF = np.int16(30000)
     d = np.full(shape, INF, dtype=np.int16)

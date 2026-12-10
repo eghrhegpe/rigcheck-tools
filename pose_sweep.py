@@ -1,3 +1,4 @@
+from core.eval import vert_array32 as _co  # noqa: E402
 # -*- coding: utf-8 -*-
 """pose_sweep.py — 摇摆扫描：把一条手臂绕肩「上下 × 前后」扫一遍，找最坏的那一格。
 
@@ -144,18 +145,6 @@ def _flush(n=3):
     for _ in range(n):
         bpy.context.view_layer.update()
         bpy.context.evaluated_depsgraph_get().update()
-
-
-def _co(ob):
-    dg = bpy.context.evaluated_depsgraph_get()
-    ev = ob.evaluated_get(dg)
-    me = ev.to_mesh()
-    a = np.empty(len(me.vertices) * 3, dtype=np.float32)
-    me.vertices.foreach_get("co", a)
-    ev.to_mesh_clear()
-    return a.reshape(-1, 3)
-
-
 def _clear(arm):
     pose_util.unmute_all()          # 先还原约束，再清姿势（顺序反了会把静音状态带进下一格）
     for pb in arm.pose.bones:

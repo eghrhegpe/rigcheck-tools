@@ -120,3 +120,18 @@ def band_capacity(ring_mm, disp_mm=40.0, target_mm=3.69):
     need = ring_mm * disp_mm / target_mm
     return {"ring_mm": round(float(ring_mm), 2), "need_band_mm": round(float(need), 1),
             "rings": round(float(need / ring_mm), 2)}
+
+
+def dilate_mask(mask):
+    """6 邻域膨胀一格（体素掩码，bool (X,Y,Z) 或任意 3 维）。
+
+    只膨胀不腐蚀：体素绑定里这一格是"给薄壁留安全边"，收边界会重新开洞。
+    """
+    out = mask.copy()
+    out[1:, :, :] |= mask[:-1, :, :]
+    out[:-1, :, :] |= mask[1:, :, :]
+    out[:, 1:, :] |= mask[:, :-1, :]
+    out[:, :-1, :] |= mask[:, 1:, :]
+    out[:, :, 1:] |= mask[:, :, :-1]
+    out[:, :, :-1] |= mask[:, :, 1:]
+    return out

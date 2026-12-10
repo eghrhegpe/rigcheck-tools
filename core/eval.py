@@ -58,3 +58,34 @@ def vert_array(o, world=True):
 def vert_map(objs, world=True):
     """多件快照：{物体名: ndarray}。顺序按传入顺序，不排序——`snap` 老实现也是这个语义。"""
     return {m.name: vert_array(m, world=world) for m in objs}
+
+
+def vert_array32(o):
+    """局部坐标 **float32** 快照（N,3）——与 `vert_array(world=False)` 只差精度。
+
+    为什么要留一份 float32：`pose_sweep._co` 与 `bind_audit._co` 下游全是 float32 阈值判定，
+    换成 float64 会把"刚好卡在阈值上"的读数挪一点点，读数表就整片要重标。
+    """
+    import numpy as np
+    dg = bpy.context.evaluated_depsgraph_get()
+    ev = o.evaluated_get(dg)
+    me = ev.to_mesh()
+    a = np.empty(len(me.vertices) * 3, dtype=np.float32)
+    me.vertices.foreach_get("co", a)
+    ev.to_mesh_clear()
+    return a.reshape(-1, 3)
+
+
+def sample_world(o, n=120):
+    """抽稀采样：世界坐标下等步长取 ~n 个顶点（(N',3) float64）。
+
+    `papers/part_sweep` 与 `response_probe` 都是"抽 120 个点看轮廓/响应"，
+    步长 `max(1, n//120)`——**先算步长再按整数下标取**，不是随机、也不是等分点。
+    """
+    import numpy as np
+    dg = bpy.context.evaluated_depsgraph_get()
+    ev = o.evaluated_get(dg)
+    mw = ev.matrix_world
+    k = len(ev.data.vertices)
+    step = max(1, k // n)
+    return np.array([[*(mw @ ev.data.vertices[i].co)] for i in range(0, k, step)])

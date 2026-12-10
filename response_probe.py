@@ -30,6 +30,7 @@ import sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 
 import bpy  # noqa: E402
+from core.eval import sample_world as sample  # noqa: E402
 import numpy as np  # noqa: E402
 from mathutils import Matrix, Vector  # noqa: E402
 
@@ -84,16 +85,6 @@ for pb in ARM.pose.bones:
     if (t - h).length < 1e-5:
         continue
     BONES[pb.name] = (np.array(h), np.array(t), float((t - h).length))
-
-
-def sample(ob, step=40):
-    dg = bpy.context.evaluated_depsgraph_get()
-    ev = ob.evaluated_get(dg)
-    mw = ev.matrix_world
-    n = len(ev.data.vertices)
-    return np.array([[*(mw @ ev.data.vertices[i].co)] for i in range(0, n, max(1, n // step))])
-
-
 def clear():
     for pb in ARM.pose.bones:
         pb.rotation_mode = "XYZ"

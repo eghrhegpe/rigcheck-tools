@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """test_shot_track.py — 两目录截图的配对与汇总（系统 python + PIL，不需要 Blender）"""
 import json
+from testkit import save_png as save  # noqa: E402
 import sys
 import tempfile
 from pathlib import Path
@@ -19,15 +20,6 @@ def ok(name, cond, extra=""):
     N[0] += 1
     if not cond:
         FAIL.append(f"{name}{('：' + extra) if extra else ''}")
-
-
-def save(path, block=True, dx=0):
-    a = np.zeros((20, 20, 4), np.uint8)
-    a[..., 3] = 255
-    if block:
-        a[6:10, 6 + dx:10 + dx, :3] = 255
-    Image.fromarray(a, "RGBA").save(path)
-    return str(path)
 
 
 with tempfile.TemporaryDirectory() as td:

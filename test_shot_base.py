@@ -6,6 +6,7 @@
   ② 基线本体：accept 落盘 / check 通过 / 漂移拒收 / 基线被手改 / 缺基线 / 新帧未入基线。
 """
 import json
+from testkit import save_png as save  # noqa: E402
 import sys
 import tempfile
 from pathlib import Path
@@ -24,15 +25,6 @@ def ok(name, cond, extra=""):
     N[0] += 1
     if not cond:
         FAIL.append(f"{name}{('：' + extra) if extra else ''}")
-
-
-def save(path, block=True, dx=0):
-    a = np.zeros((20, 20, 4), np.uint8)
-    a[..., 3] = 255
-    if block:
-        a[6:12, 6 + dx:12 + dx, :3] = 255
-    Image.fromarray(a, "RGBA").save(path)
-    return str(path)
 
 
 def manifest(dir_path, stem):

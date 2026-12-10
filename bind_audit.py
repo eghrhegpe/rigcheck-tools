@@ -1,3 +1,4 @@
+from core.eval import vert_array32 as _co  # noqa: E402
 # -*- coding: utf-8 -*-
 """bind_audit.py — 一条命令跑完绑定体检，给判词而不是给一堆数（docs/1003 §十二）
 
@@ -63,18 +64,6 @@ def _flush(n=3):
     for _ in range(n):
         bpy.context.view_layer.update()
         bpy.context.evaluated_depsgraph_get().update()
-
-
-def _co(ob):
-    dg = bpy.context.evaluated_depsgraph_get()
-    ev = ob.evaluated_get(dg)
-    me = ev.to_mesh()
-    a = np.empty(len(me.vertices) * 3, dtype=np.float32)
-    me.vertices.foreach_get("co", a)
-    ev.to_mesh_clear()
-    return a.reshape(-1, 3)
-
-
 def _world_co(ob):
     """静态（不动形变）世界坐标：foreach_get 一次拿完，别在 Python 里逐点乘矩阵。"""
     me = ob.data

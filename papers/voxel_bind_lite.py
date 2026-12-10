@@ -12,6 +12,7 @@
       [--voxel 0.01] [--band 1.2] [--pow 3] [--max-inf 4]
 """
 import bpy
+from core.topo import dilate_mask as dilate  # noqa: E402
 import json
 import math
 import sys
@@ -37,19 +38,6 @@ def kv(args):
         else:
             i += 1
     return out
-
-
-def dilate(mask):
-    out = mask.copy()
-    out[1:, :, :] |= mask[:-1, :, :]
-    out[:-1, :, :] |= mask[1:, :, :]
-    out[:, 1:, :] |= mask[:, :-1, :]
-    out[:, :-1, :] |= mask[:, 1:, :]
-    out[:, :, 1:] |= mask[:, :, :-1]
-    out[:, :, :-1] |= mask[:, :, 1:]
-    return out
-
-
 def main():
     o = kv(argv_after_dd())
     step = float(o.get("voxel", "0.01"))

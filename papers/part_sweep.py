@@ -21,6 +21,7 @@ import sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 
 import bpy  # noqa: E402
+from core.eval import sample_world as sample  # noqa: E402
 import numpy as np  # noqa: E402
 from mathutils import Vector  # noqa: E402
 
@@ -105,16 +106,6 @@ def apply_pose():
         bone, axis, deg = [x.strip() for x in part.split(":")]
         if not S.twist_world(ARM, bone, axis, float(deg)):
             print("NO_BONE", bone)
-
-
-def sample(ob):
-    dg = bpy.context.evaluated_depsgraph_get()
-    ev = ob.evaluated_get(dg)
-    mw = ev.matrix_world
-    n = len(ev.data.vertices)
-    return np.array([[*(mw @ ev.data.vertices[i].co)] for i in range(0, n, max(1, n // 120))])
-
-
 def dominant_of(ob):
     """件级主导骨：被最多顶点当成主导的那根（唯一实现在 weight_util.dominant_name）。"""
     return W.dominant_name([vg.name for vg in ob.vertex_groups], ob.data.vertices)

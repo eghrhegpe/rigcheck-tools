@@ -23,7 +23,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # 同仓 glbchun
 from pathlib import Path
 import glbchunk  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402  (docs/143 修复 #6)
-from uv_overlap import acc_rows, collect_tris, _line_hit, clip_area  # noqa: E402  （唯一实现：uv_overlap.py）
+from uv_overlap import (acc_rows, collect_tris, _line_hit, clip_area,  # noqa: E402 -- 唯一实现：uv_overlap.py
+                        selftest)
 
 
 def load(path):
@@ -249,39 +250,6 @@ def probe(path):
         "mirrored_dup_shells": mirrored,
         "pairs_tested": pairs_tested,
     }
-
-
-def selftest():
-    """合成已知答案验证 overlap_area/clip_area 的契约：
-    - 布尔与裁剪面积必须同向（bool True ⇒ 有交叠；bool False ⇒ 面积必 < 尘埃阈）；
-    - 两种尘埃都不得计病：厚 < 触摸余量 1e-7（SAT 吸收）/ 厚 > 余量但面积 < 1e-6（尘埃阈过滤）。"""
-    T = lambda *p: tuple(v for pt in p for v in pt)
-    t1 = T((0, 0), (1, 0), (0, 1))   # 参考直角三角形
-    cases = [  # (名, t2, 期望布尔, 期望面积; None = 尘埃，只要求「不得计病」)
-        ("same",         T((0, 0), (1, 0), (0, 1)),              True,  0.5),
-        ("half_over",    T((0.5, -0.5), (1.5, -0.5), (0.5, 0.5)), True,  0.125),
-        ("vertex_touch", T((1, 0), (2, 0), (1, 1)),              False, 0.0),
-        ("edge_opp",     T((0, 0), (1, 0), (1, -1)),             False, 0.0),
-        ("edge_same",    T((0, 0), (1, 0), (1, 1)),              True,  0.25),
-        ("dust_thin",    T((0, 0), (0.5, 5e-8), (0, 5e-8)),      None,  None),  # 厚 5e-8 < 余量
-        ("dust_strip",   T((0, 0), (0.5, 3e-6), (0, 3e-6)),      None,  None),  # 厚 3e-6 > 余量, 面积 7.5e-7 < 阈
-        ("apart",        T((2, 2), (3, 2), (2, 3)),              False, 0.0),
-        ("mirror",       T((0, 1), (1, 0), (0, 0)),              True,  0.5),
-    ]
-    ok = True
-    for name, t2, wbool, warea in cases:
-        b = overlap_area(t1, t2)
-        a = clip_area(t1, t2)
-        if wbool is None:
-            good = not (b and a >= 1e-6)  # 尘埃契约：布尔真也必须被面积阈拦下
-        else:
-            good = (b == wbool) and abs(a - warea) < 1e-9
-        if not good:
-            ok = False
-        print(f"  {name}: bool={b} area={a:.3e} want=bool {wbool} / area {warea} {'PASS' if good else 'FAIL'}")
-    assert ok, "selftest FAIL"
-    print("selftest PASS")
-
 
 if __name__ == "__main__":
     ensure_utf8_stdio()

@@ -28,7 +28,8 @@ from __future__ import annotations
 import tempfile
 from pathlib import Path
 
-__all__ = ["sweep", "sweep_collect", "sweep_or_raise", "sweep_fixed", "run_cases", "collect"]
+__all__ = ["sweep", "sweep_collect", "sweep_or_raise", "sweep_fixed", "run_cases",
+           "collect", "save_png"]
 
 
 def collect(scope, prefix="t_"):
@@ -127,3 +128,19 @@ def run_cases(cases, *, ok="  PASS {name}", bad_line="  FAIL {name}: {err}",
             print(ok.format(name=fn.__name__))
     print(summary.format(n=len(cases) - fails, total=len(cases)))
     return 1 if fails else 0
+
+
+def save_png(path, block=True, dx=0):
+    """造一张 20×20 的测试 PNG：透明底 +（可选）一块白方块，`dx` 平移几像素。
+
+    快照/机位测试要的是"图变了/没变"，不是真实渲染；像素级可控比渲染快两个数量级。
+    """
+    import numpy as _np
+    from PIL import Image
+
+    a = _np.zeros((20, 20, 4), _np.uint8)
+    a[..., 3] = 255
+    if block:
+        a[6:12, 6 + dx:12 + dx, :3] = 255
+    Image.fromarray(a, "RGBA").save(path)
+    return str(path)
