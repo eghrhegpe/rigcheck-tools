@@ -707,6 +707,114 @@ def fold_small(made, *, min_verts=8, cap_verts=0, dist_rel=0.03, height=1.0, qui
     return out, stat
 
 
+def split_tall(made, arm, ratio, height, *, min_verts=200, max_blocks=24, quiet=False):
+    """件内分块（区域生长）：只切「bbox 跨度 > ratio*身高」的长件（整身件），其余件不动。
+
+    根因（docs/1071 廿三轮）：焊后凌波有 1 件 6,340 顶点 z=[0.002,1.560]=93%H，覆盖 23/27 骨，
+    「一件一候选骨集」不成立 → G1 21.4%、腿顶点被上身骨抢。件内按骨段做连通区域生长，
+    块界沿表面走（不切几何，避免 bisect 新边界 = 已知硬台阶）。
+    参考 Kavan 2010 多源区域生长（0.13s/件）。
+    """
+    import numpy as np, heapq, bmesh
+    mw = arm.matrix_world
+    bones = [b for b in arm.data.bones if b.use_deform]
+    names = [b.name for b in bones]
+    seg = [(np.array((mw @ b.head_local)[:]), np.array((mw @ b.tail_local)[:])) for b in bones]
+
+    def segd(P, a, b):
+        ab = b - a; L = ab @ ab
+        t = np.clip(((P - a) @ ab) / (L + 1e-12), 0, 1)
+        return np.linalg.norm(P - (a + np.outer(t, ab)), axis=1)
+
+    out, info = [], []
+    for ob, m in made:
+        me = ob.data
+        n = len(me.vertices)
+        if n == 0:
+            out.append((ob, m)); continue
+        P = np.array([(ob.matrix_world @ v.co)[:] for v in me.vertices])
+        span = float(P[:, 2].max() - P[:, 2].min())
+        if n < 2 * min_verts or span <= ratio * height:
+            out.append((ob, m)); continue
+        D = np.stack([segd(P, a, b) for a, b in seg], axis=1)
+        near = np.argmin(D, axis=1)
+        cnt = np.bincount(near, minlength=len(names))
+        k = int(min(max_blocks, max(4, (cnt >= max(15, n * 0.01)).sum())))
+        order = [i for i in np.argsort(-cnt) if cnt[i] >= max(15, n * 0.01)][:k]
+        if len(order) < 2:
+            out.append((ob, m)); continue
+        adj = [[] for _ in range(n)]
+        for e in me.edges:
+            a, b = e.vertices
+            adj[a].append(b); adj[b].append(a)
+        label = np.full(n, -1, dtype=np.int32)
+        h = []
+        for bi, bone in enumerate(order):
+            idx = np.where(near == bone)[0]
+            if len(idx) == 0:
+                continue
+            idx = idx[np.argsort(D[idx, bone])]
+            s = int(idx[0]); label[s] = bi
+            heapq.heappush(h, (float(D[s, bone]), s, bi))
+        while h:
+            cost, v, bi = heapq.heappop(h)
+            if label[v] != -1 and label[v] != bi:
+                continue
+            for w in adj[v]:
+                if label[w] != -1:
+                    continue
+                label[w] = bi
+                heapq.heappush(h, (float(D[w, order[bi]]), w, bi))
+        for v in np.where(label == -1)[0]:
+            label[v] = order.index(int(near[v])) if int(near[v]) in order else 0
+        for _ in range(3):   # 小块并入邻块
+            sz = np.bincount(label)
+            small = [b for b in range(len(sz)) if 0 < sz[b] < min_verts]
+            if not small:
+                break
+            for b in small:
+                vs = np.where(label == b)[0]
+                nb = {}
+                for v in vs:
+                    for w in adj[v]:
+                        if label[w] != b:
+                            nb[int(label[w])] = nb.get(int(label[w]), 0) + 1
+                if nb:
+                    label[vs] = max(nb, key=nb.get)
+                else:
+                    label[vs] = -1
+        for v in np.where(label == -1)[0]:
+            label[v] = 0
+        keep = [b for b in range(int(label.max()) + 1) if (label == b).sum() >= min_verts]
+        for b in keep:
+            vs = np.where(label == b)[0]
+            nm = ob.copy(); nm.data = ob.data.copy()
+            nm.name = "body__b%02d" % len(out)   # 长件都是身体：不继承 hair_long 等误判前缀，否则 G6 类别判错
+            keepset = set(int(v) for v in vs)
+            src_of = ob.get("source_verts")
+            bm = bmesh.new(); bm.from_mesh(nm.data)
+            bm.verts.ensure_lookup_table(); bm.faces.ensure_lookup_table()
+            orig_idx = {v: v.index for v in bm.verts}          # BMVert 对象做键，删除后仍可取
+            drop_v = [v for v in bm.verts if v.index not in keepset]
+            bmesh.ops.delete(bm, geom=drop_v, context="VERTS")
+            new_src = [src_of[orig_idx[v]] for v in bm.verts] if src_of else []
+            bm.to_mesh(nm.data); bm.free()
+            if new_src:
+                nm["source_verts"] = new_src
+            nm.parent = arm
+            nm.matrix_parent_inverse = ob.matrix_parent_inverse
+            bpy.context.collection.objects.link(nm)
+            out.append((nm, dict(name=nm.name, zone="body", side=m.get("side", "-"),
+                                 verts=len(nm.data.vertices), faces=len(nm.data.polygons),
+                                 shells=1)))
+        info.append((m["name"], n, len(keep)))
+        bpy.data.objects.remove(ob, do_unlink=True)
+    if not quiet:
+        for nm, nv, nb in info:
+            print("SPLIT-tall %s v=%d → %d 块（件内区域生长）" % (nm, nv, nb))
+    return out
+
+
 def _z_split(items):
     """按壳重心 z 从低到高切两段（下半段先攒到总量一半）。确定性，不随排序抖动。"""
     def cz(it):
@@ -841,6 +949,11 @@ def main(argv=None) -> int:
                 hair_fixed.append((m["name"], cleared))
                 if not quiet:
                     print(f"REBIND {m['name']} → {hair_bone}（清 {cleared} 组）")
+    tall = float(o.get("split-tall", 0) or 0)
+    if tall > 0 and arm is not None:
+        made = split_tall(made, arm, tall, height,
+                          min_verts=int(float(o.get("tall-min-verts", 200) or 200)),
+                          quiet=quiet)
     chk = verify(body, made)
     deg_parts = sum(1 for (ob, _m) in made for p in ob.data.polygons if p.area < 1e-10)
     if deg_parts:
