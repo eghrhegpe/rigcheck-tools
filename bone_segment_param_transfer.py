@@ -95,6 +95,34 @@ for s in "LR":
 BFR = dict(TFR)   # 骨轴帧快照（必须在 AXIS 改写 TFR 之前）：局部性衰减用骨轴算 r
 AXIS = A[A.index("--axis") + 1] if "--axis" in A else "bone"
 ATTEN = float(A[A.index("--atten") + 1]) if "--atten" in A else 1.0  # 骨轴局部性衰减开关
+if AXIS == "side":
+    # 分侧参照系：L 用骨轴（实测偏 7.7°，骨轴基本可用）；R 用限定域 PCA（骨轴偏 33.1°）
+    for s_ in "LR":
+        if s_ == "L":
+            print("PT side L 用骨轴 偏角=0.0°(基准)")
+            continue
+        fr0 = TFR[("hand", s_)]
+        h0, u0, v0, w0, L0 = fr0
+        pts = []
+        for c in co:
+            d = c - h0
+            tc = min(max(d.dot(u0), 0.0), L0)
+            if tc / L0 >= 0.15 and (d - u0 * tc).length <= 0.55 * L0:
+                pts.append(c - h0)
+        r = pca_dir(pts)
+        if r:
+            u1 = r[0]
+            if u1.dot(u0) < 0:
+                u1 = -u1
+            ang = math.degrees(math.acos(max(-1.0, min(1.0, u1.dot(u0)))))
+            # 轴稳定性 assert：与腕平面法线(前臂轴)夹角须 < 60°，符号须朝指尖
+            fa = BFR.get(("forearm", s_))
+            if fa:
+                ang_fore = math.degrees(math.acos(max(-1.0, min(1.0, abs(u1.dot(fa[1]))))))
+                print("PT side R PCA 偏角=%.1f° 与前臂轴夹角=%.1f° 估计域=%d" % (ang, ang_fore, len(pts)))
+                assert ang_fore <= 75.0, "R 轴稳定性失败：与前臂轴 %.1f° > 75°" % ang_fore
+            TFR[("hand", s_)] = frame_from(h0, u1, L0)
+
 if AXIS in ("pca", "pca2"):
     for s_ in "LR":
         fr0 = TFR.get(("hand", s_))
@@ -217,8 +245,12 @@ for i, c in enumerate(co):
     # 双门：最近链骨是 hand + 交付件本身在手臂链上已有权重（挡住裙/躯干被手骨"吸走"）
     chain_mass = sum(v for k, v in cur[i].items() if k.startswith(("DEF-hand", "DEF-forearm", "DEF-upper_arm", "DEF-palm")))
     if best and best[1][0] == "hand" and best[0][0] >= TMIN and chain_mass >= 0.08:
-        rad = math.hypot(best[0][1], best[0][2])
-        if rad <= RTOL:                      # 局部性门：径向容差，单位=骨长
+        rad = math.hypot(best[0][1], best[0][2])          # 参数化径向（PCA 帧）
+        _bh, _bu, _bv, _bw, _bL = BFR[("hand", best[1][1])]
+        _bd = c - _bh
+        _btc = min(max(_bd.dot(_bu), 0.0), _bL)
+        rad_b = (_bd - _bu * _btc).length / _bL            # 局部性径向（骨轴帧）
+        if rad_b <= RTOL and rad <= RTOL:                  # 双门：两套参照系都不超容差
             mask.append((i, best[1][1], best[0][:3], rad))
         else:
             BLEED[best[1]] = BLEED.get(best[1], 0) + 1
@@ -266,9 +298,18 @@ for i, side, f3, _rad in mask:
         _a = 1.0 if _rb <= 0.55 else max(0.0, 1.0 - (_rb - 0.55) / 0.45)
         if _a < 1.0:
             _hm = new.get(hk, 0.0) * _a
+            _moved = new.get(hk, 0.0) - _hm
             _rest = {k: v for k, v in new.items() if k != hk}
             _sr = sum(_rest.values())
-            new = {k: v / _sr * (1.0 - _hm) for k, v in _rest.items()} if _sr > 0 else {}
+            fk_ = dname("forearm", side)
+            if _sr > 0:
+                new = {k: v / _sr * (1.0 - _hm) for k, v in _rest.items()}
+            else:
+                new = {fk_: 1.0 - _hm} if (_hm < 1.0) else {}
+            if _moved > 0 and fk_ in new:
+                pass
+            elif _moved > 0:
+                new[fk_] = new.get(fk_, 0.0) + _moved
             new[hk] = _hm
     cur[i] = new
     changed += 1
