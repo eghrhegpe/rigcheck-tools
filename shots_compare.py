@@ -467,6 +467,7 @@ def shoot(tag2, target, d=0.0):
             dirv = Vector((math.sin(a), -math.cos(a), math.tan(e))).normalized()
             cam.location = target + dirv * (d or (dist or auto_dist(target)))
             cam.rotation_euler = (target - cam.location).to_track_quat("-Z", "Y").to_euler()
+            bpy.context.view_layer.update()      # 相机位姿必须先落到矩阵，否则投影用的是旧相机
             name = "%s_%s_%s%s.png" % (tag, tag2, v, ("_" + sfx) if sfx else "")
             # 缺陷位置投影：报告图据此自动画热区，不再依赖渲染管
             try:
