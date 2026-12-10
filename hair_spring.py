@@ -81,7 +81,8 @@ def map_humanoid(arm):
 
 addon_utils.enable("bl_ext.user_default.vrm", default_set=True, persistent=True)
 bpy.ops.wm.open_mainfile(filepath=src)
-arm=bpy.data.objects['Armature']
+arm=[o for o in bpy.data.objects if o.type=='ARMATURE'][0]
+print('SPRING arm',arm.name)
 v1=arm.data.vrm_addon_extension.vrm1
 hb=v1.humanoid.human_bones
 hb.allow_non_humanoid_rig=True
@@ -104,9 +105,18 @@ map_humanoid(arm)
 sb=arm.data.vrm_addon_extension.spring_bone1
 sb.springs.clear()
 CHAINS={}
-for spec in (os.environ.get("HAIR_CHAINS") or "hairB:hairB_01,hairB_02,hairB_03;hairF:hairF_01,hairF_02,hairF_03").split(";"):
-    if ":" in spec:
-        k,v=spec.split(":",1); CHAINS[k]=[x for x in v.split(",") if x]
+_spec=os.environ.get("HAIR_CHAINS")
+if _spec:
+    for spec in _spec.split(";"):
+        if ":" in spec:
+            k,v=spec.split(":",1); CHAINS[k]=[x for x in v.split(",") if x]
+else:
+    # 自动按 `hair<side>_<nn>` 归链并按编号排序——段数会变（3/4/5），写死名字会在换段数时静默漏骨
+    import re as _re
+    for b in arm.data.bones:
+        m=_re.match(r"^(hair[A-Za-z]+)_(\d+)$", b.name)
+        if m: CHAINS.setdefault(m.group(1), []).append((int(m.group(2)), b.name))
+    CHAINS={k:[n for _i,n in sorted(v)] for k,v in CHAINS.items()}
 for cname,joints in CHAINS.items():
     sp=sb.springs.add(); sp.name=cname
     if hasattr(sp,"vrm_name"): sp.vrm_name=cname

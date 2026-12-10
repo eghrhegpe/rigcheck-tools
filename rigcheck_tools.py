@@ -230,6 +230,11 @@ TOOLS = {
         "entry": None,
         "purpose": "发束穿插测量：内外测试（+X 射线奇偶）判 A 组顶点是否落进 B 组壳内，贴面单列；--pose 走 evaluated mesh 量摆姿后",
     },
+    "spring_penetrate": {
+        "file": "spring_node/penetrate.mjs", "runner": "node", "digest": ("MESH", "REST", "HEAD", "FATAL"),
+        "entry": None,
+        "purpose": "网格级穿插：蒙皮后头发顶点 vs 躯干壳（射线奇偶），含弹簧模拟；collider 只推骨，这一层才能证明顶点脱出",
+    },
     "hair_spring": {
         "file": "hair_spring.py", "runner": "blender_file", "digest": ("HUMANOID", "HUMANOID_MISSING", "COLLIDERS", "SPRINGS", "ARGS", "EXPORT"),
         "entry": None,
