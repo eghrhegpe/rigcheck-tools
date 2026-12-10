@@ -317,9 +317,14 @@ def find_blender() -> str:
     return blender_path.find()
 
 
-def run(cmd: list[str], label: str, keep=None, verbose=False) -> subprocess.CompletedProcess:
+def run(cmd: list[str], label: str, keep=None, verbose=False, env=None) -> subprocess.CompletedProcess:
     t0 = time.time()
-    p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    penv = None
+    if env:
+        import os as _os
+        penv = dict(_os.environ)
+        penv.update({str(k): str(v) for k, v in env.items()})
+    p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", env=penv)
     print(f"  [{label}] {time.time() - t0:5.1f}s  exit={p.returncode}")
     shown = 0
     if verbose:
@@ -374,7 +379,7 @@ def _gate(name: str, a, fn) -> int:
     return gate_cache.cached(name, fn)
 
 
-def run_blender(script: str, args=(), blend=None, keep=_UNSET, label=None, verbose=False):
+def run_blender(script: str, args=(), blend=None, keep=_UNSET, label=None, verbose=False, env=None):
     """Blender -b 脚本族公共执行器（147 B1：此前 [find_blender(), "-b", …] 样板 4 处散抄）。
 
     blend=None = 无场景启动（脚本自己 open_mainfile）；keep 缺省取 DIGEST[script]，
@@ -392,7 +397,7 @@ def run_blender(script: str, args=(), blend=None, keep=_UNSET, label=None, verbo
         cmd += ["--"] + [str(x) for x in args]
     if keep is _UNSET:
         keep = DIGEST.get(script)
-    return run(cmd, label or script, keep=keep, verbose=verbose)
+    return run(cmd, label or script, keep=keep, verbose=verbose, env=env)
 
 
 def in_blender(blend: str, script: str, args: list[str] | None = None, verbose=False):
@@ -3656,6 +3661,105 @@ def cmd_hand(a) -> int:
     return 0
 
 
+WEIGHT_PURITY = {
+    # 对侧权重质量上限：与修复口径 CROSS_MIN 同源（参照件实测 0.0002，硬零可行）
+    "cross_mass": 0.005,
+    # 同侧非本肢（骨盆/躯干）质量上限：参照件髋侧有 22% 的 下半身，硬零不可达，
+    # 由全库分布标定（.work/wforeign_gate/sweep2.log）
+    # 同侧他肢（手区里的 thigh、足区里的 upper_arm）：这个桶是真实缺陷，硬拦
+    "limb_mass": 0.02,
+    # 躯干/根骨扩散（下半身、spine）：MMD 参照自身 0.792，硬拦会把干净参照判脏，只报
+    "torso_mass_warn": 0.30,
+    # 本链权重中位下限：残差为零但本链没赋权 = 「假死」（koharu 手部），不是干净
+    "chain_med_min": 0.80,
+    "min_verts": 30,
+}
+
+
+def weight_purity_state(rep, cross_mass=None, limb_mass=None, chain_med_min=None):
+    """wforeign 判词：返回 (state, why, rows)。
+
+    判定分两轴，因为「外来权重」不是一个东西（ADR §二十.104）：
+      · 对侧（cross）—— 真串权，参照件实测 0.0002，硬零可行，且这正是修复口径能清的那类；
+      · 同侧非本肢（other：骨盆/躯干）—— 参照件自身就有 22% 的 下半身 混在髋侧顶点上，
+        硬零不可达；改为按全库分布标定的质量上限。
+    旧口径的「D_foreign p99 == 0mm」被数据否掉：mm = 外来质量 × 探针位移，参照件
+    5% 的下半身权重在 620mm 探针下就量出 34mm，把干净的参照判成脏（同 §二十.103 的
+    2×/4× 教训：判据必须与探针幅度无关，质量分数才是内禀量）。
+    """
+    cm = WEIGHT_PURITY["cross_mass"] if cross_mass is None else cross_mass
+    lm = WEIGHT_PURITY["limb_mass"] if limb_mass is None else limb_mass
+    c = WEIGHT_PURITY["chain_med_min"] if chain_med_min is None else chain_med_min
+    rows, bad, skip, warn = [], [], [], []
+    for sd in ("L", "R"):
+        m = (rep.get("sides") or {}).get(sd) or {}
+        if "error" in m or int(m.get("n") or 0) < WEIGHT_PURITY["min_verts"]:
+            box_med = m.get("box_chain_med")
+            if box_med is not None and int(m.get("n_box") or 0) >= WEIGHT_PURITY["min_verts"] \
+                    and float(box_med) < c:
+                # 有几何、没权重 = 假死（koharu 型），是 FAIL 不是采样失败
+                bad.append("%s 盒内%d顶点本链权重中位 %.2f < %.2f（假死）"
+                           % (sd, int(m["n_box"]), float(box_med), c))
+            else:
+                skip.append("%s:%s" % (sd, m.get("error") or "n=%s" % m.get("n")))
+            continue
+        cross, limb, torso, cmed = (float(m["cross_max"]), float(m["limb_max"]),
+                                    float(m.get("torso_max") or 0.0), float(m["chain_med"]))
+        state = "PASS"
+        if cross > cm:
+            state = "FAIL"
+            bad.append("%s 对侧权重 %.4f > %.3f（%d 顶点）" % (sd, cross, cm, m.get("cross_verts", -1)))
+        if limb > lm:
+            state = "FAIL"
+            bad.append("%s 同侧他肢权重 %.3f > %.2f（%d 顶点）" % (sd, limb, lm, m.get("limb_verts_gt2", -1)))
+        if cmed < c:
+            state = "FAIL"
+            bad.append("%s 本链权重中位 %.2f < %.2f（假死）" % (sd, cmed, c))
+        rows.append({"side": sd, "cross_max": cross, "limb_max": limb, "torso_max": torso,
+                     "chain_med": cmed, "p99_mm": m["p99_mm"], "state": state})
+        if torso > WEIGHT_PURITY["torso_mass_warn"]:
+            warn.append("%s 躯干扩散 %.2f（观察，不拦）" % (sd, torso))
+    if bad:
+        return ("FAIL", "；".join(bad), rows)
+    if skip and not rows:
+        return ("SKIP_OR_BROKEN", "两侧都取不到样本：%s" % "，".join(skip), rows)
+    why = "，".join("%s 对侧 %.4f/他肢 %.3f/本链 %.2f" % (
+        r["side"], r["cross_max"], r["limb_max"], r["chain_med"]) for r in rows)
+    if warn:
+        why += "；" + "，".join(warn)
+    if skip:
+        return ("PASS-WARN", why + "；跳过 " + "，".join(skip), rows)
+    return ("PASS", why, rows)
+
+
+def cmd_wforeign(a) -> int:
+    """肢体异链权重门禁（D_foreign 数值零 + 本链权重中位下限）。
+
+    为什么不能只看 D_foreign：koharu 手部「手骨族权重中位 0.15、D_foreign 却是 0」——
+    手根本没由手骨驱动，这时零残差是假绿（ADR §二十.103 五）。
+    """
+    out = Path(a.out) if a.out else REPORTS / "legacy" / ("wforeign_%s.json" % a.region)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        out.unlink()
+    except FileNotFoundError:
+        pass
+    env_note = "（采样前静音 action）"
+    p = run_blender("foreign_weight_probe.py", [],
+                    blend=a.blend, verbose=a.verbose, env={"REGION": a.region, "FOREIGN_OUT": str(out)})
+    if _crash("异链权重探针", p, out):
+        return 2
+    rep = json.loads(out.read_text(encoding="utf-8"))
+    state, why, rows = weight_purity_state(rep, a.cross_mass, a.limb_mass, a.chain_med)
+    print(f"  异链权重[{a.region}] {state}：{why} → {out.name}{env_note}")
+    if rows:
+        print("    旁证 D_foreign p99 " + "/".join("%s %.2fmm" % (r["side"], r["p99_mm"]) for r in rows)
+              + "（mm 随探针幅度变化，只作可读旁证，不进判据）")
+    if state in ("FAIL", "SKIP_OR_BROKEN") and getattr(a, "mode", "fail") == "fail":
+        return 1
+    return 0
+
+
 def cmd_intake(a) -> int:
     """下载目录进门分析（`122`）：散件/zip 落 Downloads 待认领时的快速层；已知资产+批变体走 genintake。"""
     import intake_watch
@@ -6076,6 +6180,18 @@ def main(argv=None) -> int:
     hd.add_argument("--hand-mode", default="warn", choices=["warn", "fail"],
                     help="fail=红格阻断（WARN/SKIP 仍不拦）")
     hd.set_defaults(func=cmd_hand)
+
+    wf = sub.add_parser("wforeign",
+                        help="肢体异链权重门禁：D_foreign 数值零 + 本链权重中位下限（码内 §二十.103）",
+                        parents=[common])
+    wf.add_argument("--blend", required=True)
+    wf.add_argument("--region", default="hand", choices=["hand", "foot"])
+    wf.add_argument("--cross-mass", type=float, default=None, help="对侧权重质量上限（默认 0.005）")
+    wf.add_argument("--limb-mass", type=float, default=None, help="同侧他肢质量上限（默认 0.02）")
+    wf.add_argument("--chain-med", type=float, default=None, help="本链权重中位下限（默认 0.80）")
+    wf.add_argument("--mode", default="fail", choices=["warn", "fail"])
+    wf.add_argument("--out")
+    wf.set_defaults(func=cmd_wforeign)
 
     it = sub.add_parser("intake",
                         help="下载目录进门分析（122）：散件/zip 待认领时快速层；已知资产+批变体走 genintake",

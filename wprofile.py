@@ -67,16 +67,35 @@ def snap():
 
 
 rest = snap()
+sys.path.insert(0, __file__.rsplit("/", 1)[0])
+import chain as CH                                        # BoneChainResolver：不再硬编码 DEF-shin
+
+_bgeo = {}
+for _b in arm.data.bones:
+    _hz = (arm.matrix_world @ _b.head_local).z * 1000.0
+    _tz = (arm.matrix_world @ _b.tail_local).z * 1000.0
+    _bgeo[_b.name] = (_hz, _tz)
+
+
+def adj_seg(side):
+    """与脚相邻的那一段小腿骨（head→tail 排序后最靠下的段）；芦花是 shin.001，小春是 shin。"""
+    segs = CH.resolve("shin", side, _bgeo, {})
+    return segs[-1]["name"] if segs else "DEF-shin.%s" % side
+
+
 knee_z = (arm.matrix_world @ arm.pose.bones["DEF-shin.L"].head).z * 1000.0 - 30.0
 
 ctx = {}
 for side in SIDES:
     best, n_best = None, -1
+    ADJ = adj_seg(side)
+    FOOT = f"DEF-foot.{side}"
+    print("ADJSEG", side, ADJ)
     for m in ms:
         gi = {g.name: g.index for g in m.vertex_groups}
-        if not {f"DEF-foot.{side}", f"DEF-shin.{side}"} & set(gi):
+        if not {FOOT, ADJ} & set(gi):
             continue
-        idx = {gi[n] for n in (f"DEF-foot.{side}", f"DEF-shin.{side}") if n in gi}
+        idx = {gi[n] for n in (FOOT, ADJ) if n in gi}
         cnt = sum(1 for v in m.data.vertices if sum(g.weight for g in v.groups if g.group in idx) > 0.5)
         if cnt > n_best:
             best, n_best = m, cnt
@@ -105,7 +124,9 @@ for side in SIDES:
         return w
 
     ctx[side] = dict(mesh=best, me=me, vg=vg, inside=inside, z=zmm, mw=best.matrix_world, xsign=xsign, z0=float(opt("--z0", 60.0)),
-                     Wf=wget(f"DEF-foot.{side}"), Ws=wget(f"DEF-shin.{side}"),
+                     adj=ADJ, foot=FOOT,
+                     others=[x["name"] for x in CH.resolve("shin", side, _bgeo, {}) if x["name"] != ADJ],
+                     Wf=wget(FOOT), Ws=wget(ADJ),
                      Wt=wget(f"DEF-toe.{side}"), Wf0=wget(f"DEF-foot.{side}").copy(),
                      E=np.array([e.vertices[:] for e in me.edges], dtype=np.int64))
     E = ctx[side]["E"]
@@ -138,18 +159,32 @@ for side in SIDES:
     ctx[side]["be"] = be
     ctx[side]["shells"] = shells
     ctx[side]["bl0"] = np.linalg.norm(rest[best.name][be[:, 0]] - rest[best.name][be[:, 1]], axis=1)
+    # 每顶点侧别（+.R / -.L），用于把「同侧可修」与「跨侧必然」的峰值拆开
+    sg = np.zeros(len(me.vertices))
+    for v in me.vertices:
+        for g in v.groups:
+            nm = best.vertex_groups[g.group].name
+            if nm.endswith(".R"):
+                sg[v.index] += g.weight
+            elif nm.endswith(".L"):
+                sg[v.index] -= g.weight
+    sgn = np.sign(sg)
+    ctx[side]["sgn"] = sgn
+    ctx[side]["same"] = (sgn[be[:, 0]] * sgn[be[:, 1]]) >= 0
 
 
 def apply_profile(side, zend, bw, k):
     """逐顶点读现值再写回：不依赖缓存数组，避开组索引/类型的坑。"""
     c = ctx[side]
     me = c["me"]
-    names = {f"DEF-foot.{side}": 0, f"DEF-shin.{side}": 1, f"DEF-toe.{side}": 2}
+    names = {c["foot"]: 0, c["adj"]: 1, f"DEF-toe.{side}": 2}
     gi = {n: c["vg"][n] for n in names if n in c["vg"]}
     idx = np.where(c["inside"] & (c["shell_ok"] if ONLY_SHELL else True))[0].tolist()
     vals = []
+    others = {c["vg"][n]: n for n in c.get("others", []) if n in c["vg"]}
     for i in idx:
         w = [0.0, 0.0, 0.0]
+        wu = 0.0
         for g in me.vertices[i].groups:
             for n, j in names.items():
                 if g.group == gi.get(n, -1):
@@ -162,13 +197,18 @@ def apply_profile(side, zend, bw, k):
         f = 1.0 - float(np.clip((sg - s0) / max(1.0 - s0, 1e-6), 0.0, 1.0))
         if wz < z0:
             f = 1.0
-        free = max(0.0, 1.0 - w[2])
+        # 除 foot/adj/toe 之外的全部权重（thigh、其余小腿段…）原样保留，
+        # 否则 thigh 那部分没被扣掉，写入后顶点权重和会超过 1（实测到 2.77）
+        tot_all = sum(g.weight for g in me.vertices[i].groups)
+        wu = tot_all - w[0] - w[1] - w[2]
+        wu = max(wu, 0.0)
+        free = max(0.0, 1.0 - w[2] - wu)
         nf, ns = free * f, free * (1.0 - f)
         if CLAMP > 0:                      # 与现状逐骨比较，超限就按限幅贴边
             nf = float(np.clip(nf, w[0] - CLAMP, w[0] + CLAMP))
             ns = float(np.clip(ns, w[1] - CLAMP, w[1] + CLAMP))
         vals.append((i, nf, ns))
-    for n, col in ((f"DEF-foot.{side}", 1), (f"DEF-shin.{side}", 2)):
+    for n, col in ((c["foot"], 1), (c["adj"], 2)):
         if n not in gi:
             continue
         vg = c["mesh"].vertex_groups[gi[n]]
@@ -201,7 +241,12 @@ def measure(side):
     wr = float(ratio[ok_e].max()) if ok_e.any() else 0.0
     zmid = ((c["mw"] @ Vector((0, 0, 0)))  # 占位
             if False else (rest[c["mesh"].name][be[:, 0], 2] + rest[c["mesh"].name][be[:, 1], 2]) / 2.0 * 1000.0)
-    return dict(max=round(float(inc.max()), 3),
+    sm = c["same"]
+    inc_s = inc[sm] if sm.any() else inc
+    return dict(max_same=round(float(inc_s.max()), 3),
+                z_same=round(float(zmid[sm][np.argmax(inc_s)]) if sm.any() else -1.0, 1),
+                cross=round(float(inc[~sm].max()) if (~sm).any() else 0.0, 3),
+                max=round(float(inc.max()), 3),
                 p99=round(float(np.percentile(inc, 99)), 3),
                 short=round(float(inc[l0mm < 4].max()) if (l0mm < 4).any() else 0.0, 3),
                 l0_at_max=round(float(l0mm[np.argmax(inc)]), 2),
@@ -235,6 +280,10 @@ for zend, bw, k in itertools.product(ZENDS, BWS, KS):
 print("PROFSWEEP", json.dumps({"src": SRC.split("/")[-1], "sides": SIDES, "rows": rows}, ensure_ascii=False))
 
 if SAVE:
+    sys.path.insert(0, __file__.rsplit("/", 1)[0])
+    import wnorm
+    for _o in ms:
+        wnorm.enforce(_o, tag=_o.name)
     # --best：取两侧绝对值之和最小的参数重放到目标文件
     if BEST and rows:
         def score(r):

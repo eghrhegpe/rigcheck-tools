@@ -165,8 +165,13 @@ for side in ("L", "R"):
     if len(foot_idx) == 0:
         side_res[side] = {"error": "NO_FOOT_VERTS", "foot_max_w": foot_max_w}
         continue
+    # 骨链段名必须全量枚举：Rigify 两段链的踝段叫 DEF-shin.{side}.001，
+    # 只写 DEF-shin.{side} 会让「踝后 foot 1.0 | shin.001 1.0」这类硬切整段落在 band 外。
+    def segs(kind):
+        return [n for n in (f"DEF-{kind}.{side}", f"DEF-{kind}.{side}.001", f"DEF-{kind}.{side}.002")
+                if n in vg]
     band = np.zeros(len(restv), dtype=bool)
-    band[region([f"DEF-shin.{side}", f"DEF-foot.{side}"])] = True
+    band[region(segs("shin") + segs("foot"))] = True
     # 膝上 30mm 带不计（与 ik_accept 同口径：膝带属几何，另行判）
     knee_z = (arm.matrix_world @ ds.head).z
     band &= restv[:, 2] < knee_z - 0.03

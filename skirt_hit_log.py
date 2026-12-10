@@ -20,6 +20,9 @@ def arg(k, d):
 tag = arg("TAG", "x")
 DEG = arg("DEG", 60)
 COLOR = arg("COLOR", 0)
+ARMS = arg("ARMS", "A")
+ACT = arg("ACT", "")      # 播放指定 action（如 idle / walk_cycle）
+ACTF = arg("ACTF", 1)   # A=资产原姿态(垂手) T=抬到水平做对照
 RL = arg("RL", 0.0)   # 0=全身体面（推荐）；>0 会按骨距裁掉臀部外皮，产生假深度
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -100,11 +103,31 @@ for fi in bodyF:
         ft_idx.append((p.vertices[0], p.vertices[k], p.vertices[k + 1]))
 print("SETS bodyV=%d bodyF=%d skirtF=%d" % (len(bodyV), len(ft_idx), len(fs_idx)))
 
+if ACT:
+    ad = arm.animation_data or arm.animation_data_create()
+    ad.action = bpy.data.actions.get(ACT)
+    print("ACTION", ACT, "frames", ad.action.frame_range[:] if ad.action else None)
+
 def setpose(deg):
+    if ACT:
+        bpy.context.scene.frame_set(ACTF)
+        bpy.context.view_layer.update()
+        return
     for pb in arm.pose.bones:
         pb.matrix_basis = Matrix.Identity(4)
         for c in pb.constraints:
             c.mute = True
+    if ARMS == "T":
+        for nm, sx in (("DEF-upper_arm.L", 1.0), ("DEF-upper_arm.R", -1.0)):
+            pb = arm.pose.bones.get(nm)
+            if not pb: continue
+            M = pb.matrix.copy()
+            head = M.to_translation()
+            v = (M.to_3x3() @ Vector((0, 1, 0))).normalized() * pb.bone.length
+            des = Vector((sx, 0, 0)).normalized() * pb.bone.length
+            R = v.rotation_difference(des).to_matrix().to_4x4()
+            pb.matrix = Matrix.Translation(head) @ R @ Matrix.Translation(-head) @ M
+            bpy.context.view_layer.update()
     t = arm.pose.bones.get("DEF-thigh.L")
     if t:
         t.rotation_mode = "XYZ"; t.rotation_euler = (math.radians(deg), 0, 0)

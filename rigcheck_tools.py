@@ -984,4 +984,8 @@ TOOLS["foot_cross_repair"] = {"file": "foot_cross_repair.py", "runner": "blender
                               "purpose": "足区跨侧权重定点修复：关段量 D_cross→移对侧组→本侧归一→限 4 影响，APPLY=1 落盘"}
 
 TOOLS["foreign_weight_probe"] = {"file": "foreign_weight_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
-                                 "purpose": "肢体异链权重探针 REGION=foot|hand：D_foreign=|p_all−p_local|，干净件恒 0"}
+                                 "purpose": "肢体异链权重探针 REGION=foot|hand：D_foreign=|p_all−p_local| + 三桶质量（对侧/他肢/躯干），"
+                                            "run_probe() 返 dict 供 run.py wforeign 与参照回归共用"}
+TOOLS["foreign_clean"] = {"file": "foreign_clean.py", "runner": "blender_script", "digest": None, "entry": "raw",
+                          "purpose": "异链权重定点清理 REGION/SIDE/APPLY：按质量（非残差）移对侧+他肢→归一→空则回填锚骨，"
+                                     "与探针共用 local 定义，专治「修完不绿」的个位数漏点"}

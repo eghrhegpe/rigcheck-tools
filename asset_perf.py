@@ -36,6 +36,7 @@ KNEE_MIN_DEG = 5.0
 NOSTRETCH_DELTA = 2.00   # 关拉伸后峰值变化超过这个 → 视作拉伸耦合
 REACH_MIN_MM = 30.0      # 关拉伸时可达上限低于正常步幅线 → 记可达不足（不是接缝问题）
 BIN_ORDER = ["claim", "ankle_up", "calf_low", "calf_up"]
+ALLOW_UNBALANCED = False  # 默认 UNBALANCED 也拦；--allow-unbalanced 放行（仅用于已建档观察件）
 
 E_RE = re.compile(r"^E (\S+) mm\s+l0 (\S+)\s+mid\(x,y,z\)mm \[(\S+), (\S+), (\S+)\]")
 STRAIN_TOL = 0.15        # 15% 应变是视觉可接受上限；超过就要算权重问题
@@ -55,6 +56,26 @@ def probe(blend, tmpdir, tag, extra=()):
         if line.startswith("IKM "):
             return json.loads(line[4:])
     return {"verdict": "ERROR", "why": "probe 未产出 IKM 行"}
+
+
+def chain_gate(blend):
+    """CHAIN 前置门：先判骨链覆盖，烂链不再进探针循环（第 39 块）。"""
+    txt = sh("chain_scan.py", blend)
+    for line in txt.splitlines():
+        if line.startswith("CHAINSCAN "):
+            d = json.loads(line.split(" ", 1)[1])
+            hard, soft, warn = [], [], []
+            for side, res in d["sides"].items():
+                # 只对 shin（决定踝部形变）做硬判；thigh 段失衡很常见，降为警告，避免误杀全过件
+                v = res["shin"]["verdict"]
+                if v in ("CHAIN_BROKEN", "CHAIN_ABSENT"):
+                    hard.append("shin/%s=%s(%s)" % (side, v, res["shin"]["why"]))
+                elif v == "CHAIN_UNBALANCED":
+                    soft.append("shin/%s=%s(%s)" % (side, v, res["shin"]["why"]))
+                if res["thigh"]["verdict"] != "CHAIN_OK":
+                    warn.append("thigh/%s=%s(%s)" % (side, res["thigh"]["verdict"], res["thigh"]["why"]))
+            return {"hard": hard, "soft": soft, "warn": warn, "raw": d}
+    return {"hard": ["CHAINSCAN 未产出"], "soft": [], "raw": {}}
 
 
 def worst_edges(blend, side, top=24):
@@ -106,6 +127,21 @@ def perf(blend, outdir, fast=False):
         runs["nostretch40"] = probe(blend, tmp, "nostretch40", ["--mm", "40", "--nostretch"])
 
     rec = {"file": Path(blend).name, "scales": {}, "worst": {}, "ankle": {}}
+    gate = chain_gate(blend)
+    rec["chain"] = {"hard": gate["hard"], "soft": gate["soft"], "warn": gate.get("warn", []),
+                    "sides": {k: {kk: vv["verdict"] for kk, vv in v.items()}
+                              for k, v in (gate["raw"].get("sides") or {}).items()}}
+    if gate["hard"] or (gate["soft"] and not ALLOW_UNBALANCED):
+        code = 6 if gate["hard"] else 7
+        verdict = "REJECT_CHAIN" if gate["hard"] else "REJECT_UNBALANCED"
+        why = (gate["hard"] or gate["soft"])
+        rec.update({"verdict": verdict, "exit_code": code, "warnings": [], "struct_why": why,
+                    "seam40_worst": None,
+                    "note": "骨链前置门拦截，未进探针循环；修链或拆件后重跑"})
+        print("PERF", json.dumps({"file": rec["file"], "verdict": verdict, "exit_code": code,
+                                  "chain": rec["chain"], "struct_why": why}, ensure_ascii=False))
+        (Path(outdir) / f"{stem}.perf.json").write_text(json.dumps(rec, ensure_ascii=False, indent=1))
+        return rec
     for tag, r in runs.items():
         rec["scales"][tag] = {"mm": r.get("mm"), "verdict": r.get("verdict"),
                               "sides": {s: {k: (v.get(k) if isinstance(v, dict) else None)
@@ -261,8 +297,11 @@ def main():
     ap.add_argument("--outdir", default=".work/perf")
     ap.add_argument("--fast", action="store_true")
     ap.add_argument("--json", default="")
+    ap.add_argument("--allow-unbalanced", action="store_true", help="放行 CHAIN_UNBALANCED（仅已建档观察件）")
     ap.add_argument("--reeval", default="", help="不开 blender：读既有 perf.json 重算判据")
     a = ap.parse_args()
+    global ALLOW_UNBALANCED
+    ALLOW_UNBALANCED = a.allow_unbalanced
     if a.reeval:
         rec = json.loads(Path(a.reeval).read_text())
         decide(rec, fast=a.fast)
