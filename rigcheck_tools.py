@@ -226,7 +226,7 @@ TOOLS = {
         "purpose": "按束建发骨链：连通块分束(前垂发/后马尾) + 脊线弧长参数分权重，替代按 z 平面横切（505 边 → 10 边）",
     },
     "hair_spring": {
-        "file": "hair_spring.py", "runner": "blender_file", "digest": ("SPRINGS", "ARGS", "EXPORT"),
+        "file": "hair_spring.py", "runner": "blender_file", "digest": ("HUMANOID", "HUMANOID_MISSING", "SPRINGS", "ARGS", "EXPORT"),
         "entry": None,
         "purpose": "发骨链接 VRM SpringBone 并导出 .vrm（joint.node.bone_name 才是导出读的字段；非人形骨架要放行）",
     },
