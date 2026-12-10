@@ -58,6 +58,34 @@ def run_one(asset, param, val, pose, outdir, shw, crop, extra):
     return rec
 
 
+def baseline_stretch(asset, pose, shw, crop, extra):
+    """先量一次「不加任何环」的最坏边拉伸：没有应变可摊时，环只会把面切碎。
+    判据来自 2026-12-10 腋下环证伪（docs §11.36）：肘 2.19× 值得加环，腋下 0.03× 不值得。"""
+    env = dict(os.environ)
+    env.update({"POSES": "T," + pose, "SHW": str(shw), "CROP": crop,
+                "ARMPITN": "0", "LOOPN": "0", "SPAN": "0.012"})
+    env.update(extra)
+    base_dir = Path("/tmp/arm_sweep/_base")
+    base_dir.mkdir(parents=True, exist_ok=True)
+    p = subprocess.run([BLENDER, "-b", "-P", str(HERE / "rig_parts2.py"), "--",
+                        asset, str(base_dir / "b.glb"), "--render", str(base_dir)],
+                       env=env, capture_output=True, text=True, timeout=1800)
+    txt = p.stdout + p.stderr
+    arm_max = gmax = None
+    for ln in txt.splitlines():
+        if not ln.startswith("STRETCH "):
+            continue
+        parts = ln.split()
+        tag = parts[1]
+        if not tag.startswith(pose):
+            continue
+        mg = re.search(r"max=" + NUM, ln)
+        ma = re.search(r"arm n=\d+ max=" + NUM, ln)
+        gmax = float(mg.group(1)) if mg else gmax
+        arm_max = float(ma.group(1)) if ma else arm_max
+    return arm_max, gmax
+
+
 def montage(rows, pose, title, out_png):
     from PIL import Image, ImageDraw, ImageFont
     fp = "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc"
@@ -101,6 +129,9 @@ def main():
     ap.add_argument("--out", default="/tmp/arm_sweep")
     ap.add_argument("--title", default="参数扫掠")
     ap.add_argument("--extra", default="", help="额外 env，形如 A=1,B=2")
+    ap.add_argument("--stretch-gate", type=float, default=0.30,
+                    help="环类参数前置判据：基线最坏边低于此值则跳过（默认 0.30）")
+    ap.add_argument("--force", action="store_true", help="无视前置判据")
     a = ap.parse_args()
 
     extra = {}
@@ -109,6 +140,14 @@ def main():
         extra[k.strip()] = v.strip()
 
     root = Path(a.out)
+    if a.param in ("ARMPITN", "LOOPN", "SPAN") and not a.force:
+        arm_max, gmax = baseline_stretch(a.asset, a.pose, a.shw, a.crop, extra)
+        print("BASELINE 臂部最坏边=%s 全局=%s（阈值 %.2f）" % (arm_max, gmax, a.stretch_gate))
+        if arm_max is not None and arm_max < a.stretch_gate:
+            print("SKIP 无拉伸可摊：%s 在 %s 下最坏边仅 %.2f× < %.2f×——加环只会把面切碎"
+                  "（见 docs §11.36 腋下环证伪）。确要验请加 --force。"
+                  % (a.param, a.pose, arm_max, a.stretch_gate))
+            return
     rows = []
     for v in a.values.split(","):
         v = v.strip()
