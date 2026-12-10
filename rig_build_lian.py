@@ -280,6 +280,9 @@ if __name__ == "__main__":
         print("LB %-14s 半径 min=%.1f med=%.1f max=%.1f mm" % (bn["name"], radii[0], radii[len(radii) // 2], radii[-1]))
     print("LB 全链 半径中位 = %.1fmm（判据 8–25mm = 骨在肢体中轴）" % (sum(x["r_med"] for x in stats) / len(stats)))
     render(ob, None, bones, rdir, "lian_arm")
+    # 渲染用骨柱体不入交付件：交付 blend 只留 103 个分件 + 骨段记录（柱体进 glTF 会变成多余几何）
+    for o in [x for x in bpy.data.objects if x.name.startswith("Cylinder")]:
+        bpy.data.objects.remove(o, do_unlink=True)
     bpy.ops.wm.save_as_mainfile(filepath=dst)
     print("LB SAVED", dst)
     json.dump(dict(tip=tip, wrist=wr[0], wrist_r=wr[1], shoulder=sh, elbow=elbow,
