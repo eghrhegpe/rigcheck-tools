@@ -29,6 +29,10 @@ toollint 规则 6 会校验三方一致：文件在盘上存在 / entry 是真�
 from __future__ import annotations
 
 TOOLS = {
+    "pose_probe": {"file": "pose_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "按槽位转一根骨，量骨尾/下游/顶点位移，判 NOT_FOUND/NO_WEIGHT/NO_FOLLOW/ROOT_NO_LEG/PASS"},
+    "rename_apply": {"file": "rename_apply.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "按槽位表把骨与顶点组改成 vrm1/mmd 命名导出 GLB，用于换名驱动实测"},
     "rig_name_map": {
         "file": "rig_name_map.py", "runner": "py", "digest": None, "entry": "main",
         "purpose": "骨名族→VRM1/Unity Humanoid 槽位别名：交付前自检必填槽覆盖，不改骨",

@@ -13,6 +13,20 @@
 """
 import sys, json, re, argparse
 
+CANON = {   # 各族"标准名"，优先于家族正则：改名半途时旧名不得抢槽
+ "hips": ["hips", "Hips", "下半身", "センター"], "spine": ["spine", "Spine", "上半身"],
+ "chest": ["chest", "Chest", "上半身2"], "upperChest": ["upperChest", "UpperChest"],
+ "neck": ["neck", "Neck", "首"], "head": ["head", "Head", "頭"],
+ "leftUpperArm": ["leftUpperArm", "左腕"], "leftLowerArm": ["leftLowerArm", "左ひじ"],
+ "leftHand": ["leftHand", "左手首"], "rightUpperArm": ["rightUpperArm", "右腕"],
+ "rightLowerArm": ["rightLowerArm", "右ひじ"], "rightHand": ["rightHand", "右手首"],
+ "leftUpperLeg": ["leftUpperLeg", "左足"], "leftLowerLeg": ["leftLowerLeg", "左ひざ"],
+ "leftFoot": ["leftFoot", "左足首"], "leftToes": ["leftToes", "左つま先"],
+ "rightUpperLeg": ["rightUpperLeg", "右足"], "rightLowerLeg": ["rightLowerLeg", "右ひざ"],
+ "rightFoot": ["rightFoot", "右足首"], "rightToes": ["rightToes", "右つま先"],
+ "leftShoulder": ["leftShoulder", "左肩"], "rightShoulder": ["rightShoulder", "右肩"],
+}
+
 REQUIRED = ["hips", "spine", "head",
             "leftUpperArm", "leftLowerArm", "leftHand",
             "rightUpperArm", "rightLowerArm", "rightHand",
@@ -23,9 +37,9 @@ OPTIONAL = ["chest", "upperChest", "neck", "leftShoulder", "rightShoulder",
 
 # 每个槽位按家族优先级给候选正则；族名会同时覆盖 Tripo(DEF-)、Rigify、Mixamo、VRM0、VRM1、Unity generic、MMD 日文
 SLOTS = {
- "hips": [r"^DEF-spine$", r"^DEF-hips$", r"^hips$", r"^Hips$", r"^mixamorig:Hips$", r"^J_Bip_C_Hips$", r"センター"],
- "spine": [r"^DEF-spine\.003$", r"^DEF-spine\.002$", r"^DEF-spine\.001$", r"^spine$", r"^Spine$", r"^mixamorig:Spine$", r"^J_Bip_C_Spine$"],
- "chest": [r"^DEF-spine\.004$", r"^chest$", r"^Chest$", r"^mixamorig:Spine1$", r"^J_Bip_C_Chest$"],
+ "hips": [r"^DEF-spine$", r"^DEF-hips$", r"^hips$", r"^Hips$", r"^mixamorig:Hips$", r"^J_Bip_C_Hips$", r"センター", r"下半身"],
+ "spine": [r"^DEF-spine\.003$", r"^DEF-spine\.002$", r"^DEF-spine\.001$", r"^spine$", r"^Spine$", r"^mixamorig:Spine$", r"^J_Bip_C_Spine$", r"上半身"],
+ "chest": [r"^DEF-spine\.004$", r"^chest$", r"^Chest$", r"^mixamorig:Spine1$", r"^J_Bip_C_Chest$", r"上半身2"],
  "upperChest": [r"^DEF-spine\.005$", r"^upperChest$", r"^UpperChest$", r"^mixamorig:Spine2$", r"^J_Bip_C_UpperChest$"],
  "neck": [r"^DEF-neck$", r"^neck$", r"^Neck$", r"^mixamorig:Neck$", r"^J_Bip_C_Neck$", r"首"],
  "head": [r"^DEF-head$", r"^DEF-spine\.006$", r"^head$", r"^Head$", r"^mixamorig:Head$", r"^J_Bip_C_Head$", r"頭"],
@@ -46,13 +60,27 @@ SLOTS = {
 }
 
 
-def map_names(names):
+def map_names(names, warn=None):
+    """槽位名优先：先认标准裸名（hips / leftUpperLeg / 下半身），再走家族正则。
+
+    改名半途的资产会同时留着 `spine` 和 `DEF-spine.003`，此时必须让标准名赢，
+    否则旧名会把槽抢走（实测踩过）。warn 传入 dict 可收集多命中冲突。
+    """
     out = {}
     for slot, pats in SLOTS.items():
+        cand = CANON.get(slot, [slot, slot[0].upper() + slot[1:]])
+        std = [n for n in names if n in cand]
+        if std:
+            out[slot] = std[0]; continue
+        hits = []
         for pat in pats:
-            hit = next((n for n in names if re.fullmatch(pat, n)), None)
-            if hit:
-                out[slot] = hit; break
+            h = next((n for n in names if re.fullmatch(pat, n)), None)
+            if h and h not in hits:
+                hits.append(h)
+        if hits:
+            out[slot] = hits[0]
+            if warn is not None and len(hits) > 1:
+                warn[slot] = hits
     return out
 
 
