@@ -1160,5 +1160,9 @@ TOOLS["src_vs_bind"] = {"file": "src_vs_bind.py", "runner": "blender_script", "d
     "purpose": "源件/绑定件同口径形状差：裆高、可见腿长拉长比、臂高、逐层宽度差（顶点不配对，只走形状）"}
 TOOLS["anthropometry"] = {"file": "anthropometry.py", "runner": "blender_script", "digest": None, "entry": "main",
     "purpose": "未绑定源网格人体测量：头高/肩宽/裆高/膝/踝/臀腰围，对参考带只做 sanity 不入闸"}
+TOOLS["script_audit"] = {"file": "script_audit.py", "runner": "python", "digest": None, "entry": "main",
+    "purpose": "工具仓现状盘点：脚本数/LOC、函数体哈希副本组、入口方言、台账覆盖；出 reports/script_unify.json"}
+TOOLS["script_snapshot"] = {"file": "script_snapshot.py", "runner": "python", "digest": None, "entry": "main",
+    "purpose": "重构安全绳：7452 个函数体哈希 + 关键读数快照，--check 报 CHANGED/MISSING/READOUT 漂移"}
 TOOLS["hand_fit"] = {"file": "hand_fit.py", "runner": "blender_script", "digest": None, "entry": "run",
     "purpose": "手部骨-顶点错配：hand 骨 head 到权重质心距离 + >0.5/>0.2 覆盖计数"}

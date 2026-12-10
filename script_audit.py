@@ -1,0 +1,221 @@
+# -*- coding: utf-8 -*-
+"""script_audit.py — 工具仓「大统一」用的现状盘点（纯 python，不需要 Blender）
+
+数的是四件事，别猜：
+1. **规模**：脚本数 / LOC / 有无 docstring / 是否要 bpy（能不能离开 Blender 跑）
+2. **重复实现**：把每个函数体规范化（去注释、去 docstring、压空白、抹掉局部变量名）
+   后做哈希；同哈希跨文件出现 = 真副本，不是"看着像"
+3. **入口方言**：`sys.argv.index("--")` / argparse / 自定义 / 无入口 各多少种；
+   判决输出（VERDICT/PASS/FAIL/JSON/RESULT）有多少种写法——这是能不能统一收口的硬指标
+4. **账实一致性**：台账 TOOLS 里登记了但文件不在、文件在但没登记
+
+用法：
+    python3 _rigcheck/script_audit.py [--json reports/script_unify.json] [--top 20]
+"""
+import argparse
+import ast
+import io
+import json
+import os
+import re
+import sys
+from collections import Counter, defaultdict
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+SKIP_DIRS = {"reports", ".git", "__pycache__", ".work", "_archive", "rigcheck-dist"}
+
+
+def walk(root):
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS and not d.startswith(".")]
+        for f in filenames:
+            if f.endswith(".py"):
+                yield os.path.join(dirpath, f)
+
+
+def norm_body(node):
+    """函数体规范化：抹掉名字/常量细节，只留结构 + 调用，用于跨文件比对"同一段逻辑" """
+    def dump(n):
+        if isinstance(n, ast.Name):
+            return "ID"
+        if isinstance(n, ast.Constant):
+            return "C" if not isinstance(n.value, str) else "S"
+        if isinstance(n, ast.Attribute):
+            return dump(n.value) + ".A"
+        if isinstance(n, ast.Call):
+            return "CALL(" + dump(n.func) + "," + ",".join(dump(a) for a in n.args) + ")"
+        if isinstance(n, ast.BinOp):
+            return "B(" + dump(n.left) + type(n.op).__name__ + dump(n.right) + ")"
+        if isinstance(n, ast.Compare):
+            return "CMP(" + ",".join(dump(x) for x in [n.left] + n.comparators) + ")"
+        if isinstance(n, ast.Subscript):
+            return "SUB(" + dump(n.value) + ")"
+        if isinstance(n, (ast.For, ast.While)):
+            return type(n).__name__ + "(" + ",".join(dump(x) for x in n.body) + ")"
+        if isinstance(n, ast.If):
+            return "IF(" + ",".join(dump(x) for x in n.body) + "|" + ",".join(dump(x) for x in n.orelse) + ")"
+        if isinstance(n, ast.Return):
+            return "RET(" + (dump(n.value) if n.value else "") + ")"
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            return "DEF(" + ",".join(dump(x) for x in n.body) + ")"
+        if isinstance(n, (ast.List, ast.Tuple, ast.Set)):
+            return "SEQ(" + ",".join(dump(x) for x in n.elts) + ")"
+        if isinstance(n, ast.Dict):
+            return "DICT(" + ",".join(dump(v) for v in n.values) + ")"
+        if isinstance(n, ast.comprehension):
+            return "COMP"
+        if isinstance(n, ast.arguments):
+            return "ARGS"
+        body = []
+        for field in ("body", "orelse", "finalbody", "handlers"):
+            v = getattr(n, field, None)
+            if isinstance(v, list):
+                for x in v:
+                    body.append(dump(x))
+        return type(n).__name__ + "(" + ",".join(body) + ")"
+    return dump(node)
+
+
+def analyse(path):
+    src = open(path, encoding="utf-8", errors="replace").read()
+    info = dict(file=os.path.relpath(path, ROOT), loc=len(src.splitlines()), ok=True)
+    try:
+        tree = ast.parse(src)
+    except SyntaxError as e:
+        info.update(ok=False, err=str(e))
+        return info, []
+    info["doc"] = (ast.get_docstring(tree) or "").strip().split("\n")[0][:120]
+    info["bpy"] = bool(re.search(r"^\s*import bpy|^\s*from bpy", src, re.M))
+    info["argparse"] = "argparse" in src
+    info["dashdash"] = 'sys.argv.index("--")' in src or 'sys.argv.index(\'--\')' in src
+    info["argv"] = "sys.argv" in src
+    info["main"] = any(isinstance(n, ast.FunctionDef) and n.name == "main" for n in tree.body)
+    info["verdict_words"] = sorted(set(re.findall(r"\b(VERDICT|PASS|FAIL|SKIP|OK|RESULT|JSON|GATE|RISK)\b", src)))
+    info["writes"] = bool(re.search(r"open\([^)]*[\"']w|write_text|save_as_mainfile|export_scene", src))
+    funcs = []
+    for n in ast.walk(tree):
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and len(n.body) >= 4:
+            funcs.append((n.name, hash(norm_body(n)), len(n.body)))
+    return info, funcs
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--json", default="reports/script_unify.json")
+    ap.add_argument("--top", type=int, default=15)
+    a = ap.parse_args()
+
+    infos, fhash = [], defaultdict(list)
+    for p in sorted(walk(ROOT)):
+        info, funcs = analyse(p)
+        infos.append(info)
+        for name, h, n in funcs:
+            fhash[h].append((info["file"], name, n))
+
+    files = [i for i in infos if i["ok"]]
+    total_loc = sum(i["loc"] for i in files)
+    dup_groups = {h: v for h, v in fhash.items() if len({x[0] for x in v}) >= 2}
+    dup_files = {x[0] for v in dup_groups.values() for x in v}
+    dup_loc = sum(i["loc"] for i in files if i["file"] in dup_files)
+
+    ledger = {}
+    try:
+        led = open(os.path.join(ROOT, "rigcheck_tools.py"), encoding="utf-8").read()
+        ledger = dict(re.findall(r'TOOLS\["([^"]+)"\]\s*=\s*\{[^}]*?"file":\s*"([^"]+)"', led, re.S))
+    except (OSError, re.error) as e:
+        print("WARN 台账解析失败: %s" % e)
+    led_files = {v for v in ledger.values()}
+    on_disk = {i["file"] for i in files}
+    unregistered = sorted(on_disk - led_files)
+    missing = sorted(led_files - on_disk)
+
+    # 同名函数跨文件出现（能力重复的直接证据）
+    same_name = defaultdict(set)
+    for h, v in fhash.items():
+        for f, n, _ in v:
+            same_name[n].add(f)
+    # 类别划分：测试 / 渲染 / probe / 动画 / 文档台账 / 核心库(无 main)
+    def cat(f):
+        b = os.path.basename(f)
+        if b.startswith("test_") or "/tests/" in f:
+            return "test"
+        if re.match(r"(render|shot|view|draw|viz|sheet)", b):
+            return "render"
+        if re.match(r"(probe|diag|dbg|scan|inspect|dump|audit|check|chk)", b):
+            return "probe"
+        if re.match(r"(anim|ik|walk|run_|pose|fk)", b):
+            return "anim"
+        if re.match(r"(doc|ledger|table|index|archive|skill|adr)", b):
+            return "docs"
+        return "tool"
+    bycat = Counter(cat(i["file"]) for i in files)
+    loc_cat = Counter()
+    for i in files:
+        loc_cat[cat(i["file"])] += i["loc"]
+    prefix = Counter(os.path.basename(i["file"]).split("_")[0] for i in files)
+
+    # 核心几何/权重函数的副本（真正该合的那批，排除测试脚手架）
+    CORE = ("seg_dist", "nearest_bone", "point_seg", "dist_seg", "bone_segs", "bone_A0",
+            "world_co", "evald", "eval_verts", "ramp", "pick", "skirt_pairs", "sole_of",
+            "wmat", "bone_available", "dom_group", "ownership")
+    core_dup = {}
+    for h, v in fhash.items():
+        fs = sorted({x[0] for x in v})
+        nm = v[0][1]
+        if nm in CORE and len(fs) >= 2:
+            core_dup.setdefault(nm, set()).update(fs)
+    hot = sorted(((n, len(fs)) for n, fs in same_name.items() if len(fs) >= 3),
+                 key=lambda x: -x[1])[:a.top]
+
+    rep = dict(
+        files=len(files), parse_fail=len(infos) - len(files), loc=total_loc,
+        no_doc=sum(1 for i in files if not i.get("doc")),
+        need_bpy=sum(1 for i in files if i["bpy"]),
+        pure_python=sum(1 for i in files if not i["bpy"]),
+        dashdash=sum(1 for i in files if i["dashdash"]),
+        argparse=sum(1 for i in files if i["argparse"]),
+        has_main=sum(1 for i in files if i["main"]),
+        verdict_vocab=dict(Counter(w for i in files for w in i["verdict_words"]).most_common()),
+        dup_func_groups=len(dup_groups),
+        dup_files=len(dup_files),
+        dup_loc=dup_loc,
+        dup_ratio=round(dup_loc / max(1, total_loc), 3),
+        unregistered=len(unregistered),
+        ledger_missing_files=len(missing),
+        hot_same_name=[dict(name=n, files=k) for n, k in hot],
+        by_category=dict(bycat), loc_by_category=dict(loc_cat),
+        prefix_top=dict(prefix.most_common(18)),
+        core_dup={k: sorted(v) for k, v in core_dup.items()},
+    )
+    print("SCALE files=%d loc=%d need_bpy=%d pure_python=%d no_doc=%d parse_fail=%d" % (
+        rep["files"], rep["loc"], rep["need_bpy"], rep["pure_python"], rep["no_doc"], rep["parse_fail"]))
+    print("ENTRY dashdash=%d argparse=%d has_main=%d（口径互不覆盖，说明至少有 %d 种入口写法）" % (
+        rep["dashdash"], rep["argparse"], rep["has_main"],
+        len({(i["dashdash"], i["argparse"], i["main"]) for i in files})))
+    print("DUP 函数级真副本组=%d 涉及文件=%d 这些文件共 %d 行（占 %.0f%%）" % (
+        rep["dup_func_groups"], rep["dup_files"], rep["dup_loc"], rep["dup_ratio"] * 100))
+    print("LEDGER 台账 %d 条，盘上 %d 个脚本：未登记 %d，登记了但文件不在 %d" % (
+        len(ledger), len(on_disk), rep["unregistered"], rep["ledger_missing_files"]))
+    print("CATEGORY %s（行数 %s）" % (rep["by_category"], rep["loc_by_category"]))
+    print("PREFIX %s" % rep["prefix_top"])
+    print("CORE_DUP " + ", ".join("%s×%d" % (k, len(v)) for k, v in sorted(core_dup.items(), key=lambda x: -len(x[1]))[:10]))
+    print("VOCAB 判决词频：%s" % rep["verdict_vocab"])
+    print("HOT 同名函数跨文件出现 top：")
+    for n, k in hot:
+        print("   %-24s %d 个文件" % (n, k))
+    print("TOP 副本组（同一段函数体出现在多个文件）")
+    rows = sorted(dup_groups.values(), key=lambda v: -len(v))
+    for g in rows[:8]:
+        names = Counter(x[1] for x in g).most_common(1)[0][0]
+        print("   %-22s × %d 处：%s" % (names, len(g), ", ".join(sorted({x[0] for x in g})[:4])))
+    os.makedirs(os.path.join(ROOT, "reports"), exist_ok=True)
+    out = os.path.join(ROOT, a.json)
+    with io.open(out, "w", encoding="utf-8") as f:
+        json.dump(dict(report=rep, unregistered=unregistered, ledger_missing=missing,
+                       dup_groups=[dict(func=g[0][1], n=len(g), files=sorted({x[0] for x in g}))
+                                   for g in rows[:200]]), f, ensure_ascii=False, indent=1)
+    print("JSON", out)
+
+
+if __name__ == "__main__":
+    main()
