@@ -760,6 +760,24 @@ def main(argv=None) -> int:
     weighted = {n for n in wcnt if n in bones_all}
     chain_bad = [[b, parent_of.get(b), wcnt.get(b, 0)] for b in sorted(weighted)
                  if parent_of.get(b) not in weighted and parent_of.get(b) not in ("root", None)]
+    # 2026-12-10 四十六轮：G9 也按同一张标签表豁免——「分段刚性 + 零权重过桥」是**结构形状**，
+    # 不是绑错：中间 G06–G10 只做关节树，承重只在段骨上。判据收窄到「断点两端都在同一条 built 链里」，
+    # 跨链的断点照样报（防止拿一张宽标签把真断链一起免掉）。
+    if o.get("tags"):
+        import bone_tags as _bt
+        _td = _bt.load(o["tags"])
+        _structural = set()
+        for _t in _bt.built_tags(_td):
+            _structural |= set(_t.get("joints") or [])
+        _ex9 = [r for r in chain_bad if r[0] in _structural and r[1] in _structural]
+        if _ex9 and len(_ex9) + len([r for r in chain_bad if r not in _ex9]) != len(chain_bad):
+            print("EXEMPT-SHAPE G9 豁免切分不守恒", file=sys.stderr)
+            raise SystemExit(2)
+        if _ex9:
+            print("GATE G9 exempt %d 条（built 链内零权重过桥）：%s｜非豁免断链 %d 条"
+                  % (len(_ex9), "，".join("%s←%s" % (b, p) for b, p, _n in _ex9),
+                     len(chain_bad) - len(_ex9)))
+            chain_bad = [r for r in chain_bad if r not in _ex9]
     g9 = chain_verdict(len(chain_bad), chain_mode)
     print("GATE G9 skeleton_chain %s｜带权重骨 %d｜断链 %d%s%s"
           % (g9, len(weighted), len(chain_bad),

@@ -3,15 +3,67 @@
   "spec": "VRM 1.0 / VRMC_springBone",
   "target_fps": 60,
   "note": "标签单数据源：G6r 豁免 / spring 链生成 / vrm_inject --spring 三处共读。status=built 才验、才生成；pending 只登记不生效。",
-  "g6r_exempt_prefixes": ["Torpedo"],
+  "g6r_exempt_prefixes": [
+    "Torpedo"
+  ],
   "tags": [
-    {"tag": "mount_chain_L", "status": "built",
-     "joints": ["G06_L", "G07_L", "G08_L", "G09_L", "G10_L", "Torpedo_L_04", "Torpedo_L_05", "Torpedo_L_06"],
-     "stiffness": 0.5, "dragForce": 0.6, "gravityPower": 1.0, "colliderGroups": ["legL"]},
-    {"tag": "mount_chain_R", "status": "built",
-     "joints": ["G06_R", "G07_R", "G08_R", "G09_R", "G10_R", "Torpedo_R_01", "Torpedo_R_02", "Torpedo_R_03"],
-     "stiffness": 0.5, "dragForce": 0.6, "gravityPower": 1.0, "colliderGroups": ["legR"]},
-    {"tag": "accessory_chain_G01_G05_L", "status": "pending", "joints": []},
-    {"tag": "accessory_chain_G01_G05_R", "status": "pending", "joints": []}
-  ]
+    {
+      "tag": "mount_chain_L",
+      "status": "built",
+      "joints": [
+        "G06_L",
+        "G07_L",
+        "G08_L",
+        "G09_L",
+        "G10_L",
+        "Torpedo_L_04",
+        "Torpedo_L_05",
+        "Torpedo_L_06"
+      ],
+      "stiffness": 4.0,
+      "dragForce": 0.95,
+      "gravityPower": 0.02,
+      "colliderGroups": [
+        "legL"
+      ],
+      "note": "runtime 甩测定档：60fps 最大摆角 15.2°（stiff 4.0 / drag 0.95 / grav 0.02）；未定档时 173.8° 翻折"
+    },
+    {
+      "tag": "mount_chain_R",
+      "status": "built",
+      "joints": [
+        "G06_R",
+        "G07_R",
+        "G08_R",
+        "G09_R",
+        "G10_R",
+        "Torpedo_R_01",
+        "Torpedo_R_02",
+        "Torpedo_R_03"
+      ],
+      "stiffness": 4.0,
+      "dragForce": 0.95,
+      "gravityPower": 0.02,
+      "colliderGroups": [
+        "legR"
+      ],
+      "note": "runtime 甩测定档：60fps 最大摆角 15.2°（stiff 4.0 / drag 0.95 / grav 0.02）；未定档时 173.8° 翻折"
+    },
+    {
+      "tag": "accessory_chain_G01_G05_L",
+      "status": "pending",
+      "joints": []
+    },
+    {
+      "tag": "accessory_chain_G01_G05_R",
+      "status": "pending",
+      "joints": []
+    }
+  ],
+  "runtime_acceptance": {
+    "engine": "three-vrm 3.0.0 + three 0.160",
+    "probe": "hips ±34.3°，2s",
+    "max_sway_deg": 15.21,
+    "leaf_note": "joints 末项只当尾参考，three-vrm 建 14 个可模拟关节（16-2）"
+  }
 }
