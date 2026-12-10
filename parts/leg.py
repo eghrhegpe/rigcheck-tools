@@ -12,7 +12,9 @@ class Leg(Part):
         out = []
         for s, sg in (("L", 1), ("R", -1)):
             y = r.yL if s == "L" else r.yR
-            out += [("DEF-thigh." + s, (0.01, y, r.z_hip - 0.05 * r.H), (0.01, y, r.z_hip - 0.23 * r.H), "DEF-pelvis"),
+            # 股骨头上提到髋褶线（z_hip−0.02H=0.45）：原来在 −0.05H=0.42，比大腿顶面/盆底(0.455)低 33mm，
+            # 屈髋时转轴在肉里、可见的大腿顶面却半锚在骨盆上 → 出现一道横台阶、膝盖看着往下沉（§11.46 实测）
+            out += [("DEF-thigh." + s, (0.01, y, r.z_hip - 0.02 * r.H), (0.01, y, r.z_hip - 0.23 * r.H), "DEF-pelvis"),
                     ("DEF-shin." + s, (0.01, y, r.z_hip - 0.23 * r.H), (0.01, y, r.z_hip - 0.40 * r.H), "DEF-thigh." + s),
                     ("DEF-foot." + s, (0.01, y, r.z_hip - 0.40 * r.H), (0.10, y, r.z0 + 0.02 * r.H), "DEF-shin." + s)]
         return out
@@ -43,8 +45,10 @@ class Leg(Part):
         z = ctx["co"][i].z
         R = ctx["ramp"]
         hip = r.z_hip
-        if z > hip - 0.05 * r.H:
-            k = R(z, hip + 0.02 * r.H, hip - 0.05 * r.H)
+        if z > hip - 0.022 * r.H:
+            # 过渡带收在髋褶两侧各 1cm：褶上归骨盆（臀部曲线不动），褶下归腿。
+            # 旧带宽 7cm 且最低点比转轴还低，等于让褶子以下的肉跟着骨盆走 → 台阶
+            k = R(z, hip - 0.002 * r.H, hip - 0.022 * r.H)
             W("DEF-thigh." + s, i, k)
             W("DEF-pelvis", i, 1 - k)
         elif z > hip - 0.21 * r.H:
