@@ -948,3 +948,12 @@ TOOLS["skirt_autobone"] = {"file": "skirt_autobone.py", "runner": "blender_scrip
                            "purpose": "无头跑 ColeHu 裙骨插件：岛筛裙片→8 链×4 节，导出带 AutoSkirt 的 GLB"}
 TOOLS["semantic_bind_audit"] = {"file": "semantic_bind_audit.py", "runner": "blender_script", "digest": None, "entry": "raw",
                                 "purpose": "岛级语义体检：裙摆绑手骨（SKIRT_ON_ARM）/头绑腿（HEAD_ON_LEG），一次扫全库"}
+
+TOOLS["stride_probe"] = {"file": "stride_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+                         "purpose": "分腿探针：±0.6D 分腿 + 单挪本侧足 IK，逐顶点对本侧足骨 pose∘rest⁻¹ 残差（比站立口径灵敏约 3×）"}
+TOOLS["foot_scale_probe"] = {"file": "foot_scale_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+                             "purpose": "足区对角线归一口径：分腿 ±0.6D 抬脚 0.15D，输出 p99/D 供跨尺寸比较"}
+TOOLS["foot_dual_probe"] = {"file": "foot_dual_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+                            "purpose": "足部双口径：shipped（B-Bone 生效）与 lbs（关段纯 LBS）同件对照，附 e_full 量化 B-Bone 干扰"}
+TOOLS["bbone_strip_test"] = {"file": "bbone_strip_test.py", "runner": "blender_script", "digest": None, "entry": "raw",
+                             "purpose": "B-Bone 剥离单侧实验：原状 vs bbone_segments=1 的 e_own/e_full 对照，验证关段后 e_full→0"}
