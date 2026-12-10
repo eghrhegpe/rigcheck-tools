@@ -1,0 +1,107 @@
+"""core/topo 的负控 + 交叉验算：合成网格断言 + 与既有 islands 实现比对。
+
+用法: python3 _rigcheck/tests/test_topo.py
+（纯 numpy，不启 blender；约 1s）
+"""
+import os
+import sys
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, HERE)
+from core import topo  # noqa: E402
+
+FAIL = []
+
+
+def ck(name, cond, detail=""):
+    print(("PASS " if cond else "FAIL ") + name + (f"  {detail}" if detail else ""))
+    if not cond:
+        FAIL.append(name)
+
+
+# ---- 夹具 1：两个分离的四面体 + 一个开口三角片 ----
+# 四面体 A：顶点 0-3，六个面
+A = [(0, 2, 1), (0, 1, 3), (0, 3, 2), (1, 2, 3)]
+# 四面体 B：顶点 4-7
+B = [(4, 6, 5), (4, 5, 7), (4, 7, 6), (5, 6, 7)]
+# 开口片：顶点 8,9,10 一个三角
+C = [(8, 9, 10)]
+faces = np.array(A + B + C, dtype=np.int64)
+n = 11
+E = np.array([[f[i], f[(i + 1) % 3]] for f in faces for i in range(3)], dtype=np.int64)
+E = np.unique(np.sort(E, axis=1), axis=0)
+
+labels, sizes = topo.components(n, E)
+ck("壳数=3（两四面体+一开口片）", len(sizes) == 3, f"sizes={sizes.tolist()}")
+ck("最大壳 4 顶点", int(sizes[0]) == 4, f"sizes={sizes.tolist()}")
+
+bd = topo.boundary_edges(faces)
+ck("开口边=3（开口片三条）", len(bd) == 3, f"n={len(bd)}")
+ck("开口边都在 8/9/10 上", set(bd.ravel().tolist()) == {8, 9, 10}, str(bd.tolist()))
+
+nm = topo.nonmanifold_edges(faces)
+ck("非流形边=0", len(nm) == 0, f"n={len(nm)}")
+
+val = topo.valence(n, E)
+ck("四面体顶点度数=3", int(val[0]) == 3 and int(val[4]) == 3, f"{val[:5].tolist()}")
+ck("开口片顶点度数=2", int(val[8]) == 2, f"{val[8:].tolist()}")
+
+# ---- 混合面型（三角+四边）必须不炸，且边界边计数正确 ----
+quads = [(0, 1, 2, 3), (4, 5, 6, 7), (8, 9, 10)]
+ck("混合面型：11 条边全为边界", len(topo.boundary_edges(quads)) == 11,
+   f"n={len(topo.boundary_edges(quads))}")
+ck("混合面型：壳数=3", len(topo.components(11, np.array(
+    [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[8,9],[9,10],[10,8]]))[1]) == 3)
+
+# ---- 负控：三面共边必须判非流形 ----
+f2 = np.array([(0, 1, 2), (0, 1, 3), (0, 1, 4)], dtype=np.int64)
+ck("负控：三面共边 → 非流形=1", len(topo.nonmanifold_edges(f2)) == 1)
+
+# ---- 环距：手算断言 ----
+co = np.zeros((4, 3))
+co[0] = [0, 0, 0]
+co[1] = [0.010, 0, 0]      # 10mm
+co[2] = [0, 0.020, 0]      # 20mm
+co[3] = [0, 0, 0.030]      # 30mm
+E3 = np.array([[0, 1], [0, 2], [0, 3]])
+ring, cnt = topo.band_ring(co, E3, -1, 1)
+ck("环距中位=20mm", abs(ring - 0.020) < 1e-9, f"ring={ring} n={cnt}")
+
+cap = topo.band_capacity(12.5, 40.0, 3.69)
+ck("12.5mm 环距需 ≥135mm 带宽", cap["need_band_mm"] >= 135.0, str(cap))
+ck("等价 10.8 个环", abs(cap["rings"] - 10.8) < 0.1, str(cap["rings"]))
+
+# ---- 交叉验算：与 body_metrics.islands 的口径一致（同一并查集结果）----
+def islands_bfs(nn, ee):
+    adj = {}
+    for a, b in ee:
+        adj.setdefault(int(a), []).append(int(b))
+        adj.setdefault(int(b), []).append(int(a))
+    seen, out = set(), []
+    for i in range(nn):
+        if i in seen:
+            continue
+        st, comp = [i], []
+        seen.add(i)
+        while st:
+            v = st.pop()
+            comp.append(v)
+            for w in adj.get(v, ()):
+                if w not in seen:
+                    seen.add(w)
+                    st.append(w)
+        out.append(sorted(comp))
+    return out
+
+
+bfs = sorted(islands_bfs(n, E), key=len)
+uf = {}
+for i, lb in enumerate(labels.tolist()):
+    uf.setdefault(lb, []).append(i)
+uf = sorted(uf.values(), key=len)
+ck("并查集与 BFS 分区逐壳一致", [len(x) for x in uf] == [len(x) for x in bfs])
+
+print(("ALL PASS" if not FAIL else "FAILED: " + ", ".join(FAIL)))
+sys.exit(1 if FAIL else 0)

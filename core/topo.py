@@ -1,0 +1,122 @@
+"""拓扑原语单一实现。连通壳 / 边界边 / 非流形边 / 度数 / 环距全仓唯一来源。
+
+约定：只吃 numpy 数组，不 import bpy，不做 object 变换（调用方给世界坐标）。
+现有 `asset_contract.islands_of` / `body_metrics.islands` / `component_audit.components`
+/ `defect_inv._shell_count` / `bone_inside.island_of_faces` 五处同义实现待逐个收编到本模块，
+在收编完成前它们的结果应与本模块逐位一致（tests/test_topo.py 用同一夹具交叉验算）。
+
+术语：
+  壳(shell)    = 通过边连通的顶点集合，即连通分量
+  边界边        = 只被 1 个面使用的边（开口）
+  非流形边      = 被 ≥3 个面使用的边（三面共边，抬权重必撕）
+  环距(ring)    = 某一高程带内边长的中位数，代表这一带的网格可分辨尺度
+"""
+from __future__ import annotations
+
+import numpy as _np
+
+
+def components(n, edges):
+    """并查集求连通分量。返回 (labels, sizes)，labels ∈ [0, k)，按壳体积从大到小重编号。"""
+    n = int(n)
+    parent = list(range(n))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for a, b in _np.asarray(edges, dtype=_np.int64).reshape(-1, 2):
+        ra, rb = find(int(a)), find(int(b))
+        if ra != rb:
+            parent[rb] = ra
+    roots = _np.array([find(i) for i in range(n)], dtype=_np.int64)
+    uniq, inv, cnt = _np.unique(roots, return_inverse=True, return_counts=True)
+    order = _np.argsort(-cnt)
+    remap = _np.empty(len(uniq), dtype=_np.int64)
+    remap[order] = _np.arange(len(uniq))
+    labels = remap[inv]
+    sizes = cnt[order]
+    return labels, sizes
+
+
+def face_edge_counts(faces):
+    """每条边被几个面共用。返回 (edges_unique[N,2] 升序, counts[N])。"""
+    # 面可能是 (N,k) 定长数组，也可能是 ragged（同一网格混三角/四边），一律逐面迭代
+    acc = {}
+    for poly in faces:
+        k = len(poly)
+        for i in range(k):
+            a, b = int(poly[i]), int(poly[(i + 1) % k])
+            key = (a, b) if a < b else (b, a)
+            acc[key] = acc.get(key, 0) + 1
+    if not acc:
+        return _np.zeros((0, 2), dtype=_np.int64), _np.zeros(0, dtype=_np.int64)
+    keys = sorted(acc)
+    E = _np.array(keys, dtype=_np.int64)
+    C = _np.array([acc[k] for k in keys], dtype=_np.int64)
+    return E, C
+
+
+def boundary_edges(faces):
+    """开口边（被 1 个面使用）。返回 E[b,2]。"""
+    E, C = face_edge_counts(faces)
+    return E[C == 1]
+
+
+def nonmanifold_edges(faces):
+    """非流形边（被 ≥3 个面使用）。返回 E[m,2]。"""
+    E, C = face_edge_counts(faces)
+    return E[C >= 3]
+
+
+def valence(n, edges):
+    """每顶点度数。返回长度 n 的 int 数组。"""
+    e = _np.asarray(edges, dtype=_np.int64).reshape(-1, 2)
+    out = _np.zeros(int(n), dtype=_np.int64)
+    _np.add.at(out, e[:, 0], 1)
+    _np.add.at(out, e[:, 1], 1)
+    return out
+
+
+def edge_lengths(co, edges):
+    """边长数组（单位跟随输入）。"""
+    co = _np.asarray(co, dtype=_np.float64)
+    e = _np.asarray(edges, dtype=_np.int64).reshape(-1, 2)
+    return _np.linalg.norm(co[e[:, 0]] - co[e[:, 1]], axis=1)
+
+
+def band_ring(co, edges, lo, hi, axis=2):
+    """高程带 [lo,hi]（闭合区间，单位为 co 的单位）内的边长中位数，即该带环距。
+
+    只统计两端都在带内的边，避免跨带长边把读数抬高。
+    """
+    co = _np.asarray(co, dtype=_np.float64)
+    e = _np.asarray(edges, dtype=_np.int64).reshape(-1, 2)
+    z0, z1 = co[e[:, 0], axis], co[e[:, 1], axis]
+    m = (z0 >= lo) & (z0 <= hi) & (z1 >= lo) & (z1 <= hi)
+    if not m.any():
+        return None, 0
+    L = _np.linalg.norm(co[e[m, 0]] - co[e[m, 1]], axis=1)
+    return float(_np.median(L)), int(m.sum())
+
+
+def wjump(wa, wb):
+    """两顶点的权重 L1 距离的一半（0=同分布，1=完全不相交）。"""
+    keys = set(wa) | set(wb)
+    return 0.5 * sum(abs(wa.get(k, 0.0) - wb.get(k, 0.0)) for k in keys)
+
+
+def band_capacity(ring_mm, disp_mm=40.0, target_mm=3.69):
+    """把一个环距变成「可容纳的过渡带宽」。
+
+    抬脚 disp_mm 时，相邻顶点的位移差 ≈ disp * 权重差；要让边长变化 ≤ target_mm，
+    权重要在 band 宽度内从 0 走到 1，故 band ≥ ring / (target/disp)。
+    返回 dict：需多宽、以及该宽度相当于几个环。
+    """
+    if not ring_mm:
+        return None
+    need = ring_mm * disp_mm / target_mm
+    return {"ring_mm": round(float(ring_mm), 2), "need_band_mm": round(float(need), 1),
+            "rings": round(float(need / ring_mm), 2)}

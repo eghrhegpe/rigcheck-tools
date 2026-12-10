@@ -1197,3 +1197,6 @@ TOOLS["script_snapshot"] = {"file": "script_snapshot.py", "runner": "python", "d
     "purpose": "重构安全绳：7452 个函数体哈希 + 关键读数快照，--check 报 CHANGED/MISSING/READOUT 漂移"}
 TOOLS["hand_fit"] = {"file": "hand_fit.py", "runner": "blender_script", "digest": None, "entry": "run",
     "purpose": "手部骨-顶点错配：hand 骨 head 到权重质心距离 + >0.5/>0.2 覆盖计数"}
+
+TOOLS["mesh_struct"] = {"file": "mesh_struct.py", "runner": "blender_script", "digest": None, "entry": None,
+    "purpose": "网格结构统计：壳/开口/非流形 + 每带环距与可容纳带宽(need=ring×disp/target) + 权重硬切边分带"}
