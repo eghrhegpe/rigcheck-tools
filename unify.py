@@ -8,7 +8,7 @@ import bpy, sys, os, json, glob, hashlib
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import hand_region as HR
-from core.rig import pick, world_co, bone_segs, ownership, side_verdict, chain_names
+from core.rig import pick, world_co, bone_segs, ownership, side_verdict, chain_names, nearest_names
 
 A = sys.argv[sys.argv.index("--") + 1:]
 ALL = "--all" in A
@@ -47,33 +47,36 @@ def audit(path):
     gname = {g.index: g.name for g in mesh.vertex_groups}
     res = dict(file=os.path.basename(path), mesh=mesh.name, verts=len(co), rig_bones=len(rig.data.bones),
                sides=sides, gates={})
+    names, ncan = nearest_names(co, segs, center)
     for s in "LR":
+        hn = "DEF-hand." + s
+        chain = chain_names(set(gname.values()), s)
+        hand_idx = [vi for vi, bn in enumerate(names) if bn == hn]
+        chain_idx = [vi for vi, bn in enumerate(names) if bn in chain]
+
+        def stat(idx):
+            ws, t1 = [], 0
+            for vi in idx:
+                d = {gname[ge.group]: ge.weight for ge in mesh.data.vertices[vi].groups}
+                ws.append(d.get(hn, 0.0))
+                if d and max(d, key=d.get) in chain:
+                    t1 += 1
+            n = len(idx)
+            return dict(n=n, p10=round(pct(ws, .10), 3), p50=round(pct(ws, .50), 3),
+                        max=round(max(ws) if ws else 0.0, 3),
+                        top1=round(t1 / n, 3) if n else 0.0)
+
+        hand = stat(hand_idx)
+        full = stat(chain_idx)
         b = rig.data.bones["DEF-hand." + s]
         fr = HR.palm_frame(co, rig.matrix_world @ b.head_local, rig.matrix_world @ b.tail_local)
-        if not fr:
-            res["gates"][s] = dict(mask=0, err="palm_frame_none")
-            continue
-        idx = HR.mask_indices(co, fr)
-        hn = "DEF-hand." + s
-        gi = mesh.vertex_groups.get(hn)
-        ws, top1 = [], 0
-        chain = chain_names(gname.values(), s)
-        for vi in idx:
-            d = {}
-            for ge in mesh.data.vertices[vi].groups:
-                d[gname[ge.group]] = ge.weight
-            ws.append(d.get(hn, 0.0))
-            if d:
-                bn = max(d, key=d.get)
-                if bn in chain:
-                    top1 += 1
-        n = len(idx)
+        mv1 = len(HR.mask_indices(co, fr)) if fr else 0
         res["gates"][s] = dict(
-            mask=n, mask_sha=HR.digest(idx),
-            p10=round(pct(ws, 0.10), 3), p50=round(pct(ws, 0.50), 3), max=round(max(ws) if ws else 0.0, 3),
-            top1_chain=round(top1 / n, 3) if n else 0.0,
-            G1=(pct(ws, 0.50) >= G1_P50 and pct(ws, 0.10) >= G1_P10),
-            G3=(max(ws) if ws else 0) >= G3_MAX and (top1 / n if n else 0) >= G3_TOP1)
+            dom_a1=hand["n"], dom_chain=full["n"], mask_v1=mv1,
+            p10=hand["p10"], p50=hand["p50"], max=hand["max"],
+            top1_chain=full["top1"],
+            G1=(hand["p50"] >= G1_P50 and hand["p10"] >= G1_P10 and hand["n"] >= 50),
+            G3=(hand["max"] >= G3_MAX and full["top1"] >= G3_TOP1))
     a = [res["gates"][s].get("p50", 0) for s in "LR"]
     b = [res["gates"][s].get("p10", 0) for s in "LR"]
     res["gates"]["G2"] = abs(a[0] - a[1]) <= G2_MAXDLT and abs(b[0] - b[1]) <= G2_MAXDLT
@@ -83,18 +86,18 @@ def audit(path):
 
 
 out = []
-print("UF file|verts|rigOK_L/R|A1_hand_L/R|mask_L/R|p50_L/R|G1|G3|G2|verdict")
+print("UF file|verts|rigOK|domL/R|p50L/R|t1L/R|G1L/R|G3L/R|G2|verdict")
 for f in FILES:
     r = audit(f)
     if not r or r.get("skip"):
         continue
     out.append(r)
     s = r["sides"]; g = r["gates"]
-    print("UF %-32s %6d %d/%d %4d/%-4d %5d/%-5d %.2f/%-5.2f %d/%d %d/%d %s %s" % (
-        r["file"][:32], r["verts"], s["L"]["ok"], s["R"]["ok"],
-        s["L"]["a1_hand"], s["R"]["a1_hand"],
-        g["L"].get("mask", 0), g["R"].get("mask", 0),
+    print("UF %-30s %6d %d%d %4d/%-4d %.2f/%-5.2f %.2f/%-5.2f %d/%d %d/%d %d %s" % (
+        r["file"][:30], r["verts"], s["L"]["ok"], s["R"]["ok"],
+        g["L"].get("dom_a1", 0), g["R"].get("dom_a1", 0),
         g["L"].get("p50", 0), g["R"].get("p50", 0),
+        g["L"].get("top1_chain", 0), g["R"].get("top1_chain", 0),
         g["L"].get("G1", 0), g["R"].get("G1", 0),
         g["L"].get("G3", 0), g["R"].get("G3", 0),
         g["G2"], r["verdict"]))

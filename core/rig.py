@@ -74,3 +74,17 @@ def side_verdict(rig, co, side, own, segs):
     ok = (a1_hand > 0) and (a1_chain == 0 or a1_hand >= 0.5 * a1_fing)
     return dict(side=side, ok=ok, a0=a0, a1_hand=a1_hand, a1_fing=a1_fing,
                 a1_chain=a1_chain, ratio=round(a1_hand / max(a1_fing, 1), 2))
+
+
+def nearest_names(co, segs, center, radius=0.45):
+    """逐顶点最近骨名（A1 归属向量）。返回 (names, cand_count)。"""
+    cand = {n: s for n, s in segs.items() if min((s[0] - center).length, (s[1] - center).length) < radius}
+    out = []
+    for c in co:
+        best, bn = 1e9, None
+        for n, (a, b) in cand.items():
+            d = seg_dist(c, a, b)
+            if d < best:
+                best, bn = d, n
+        out.append(bn)
+    return out, len(cand)
