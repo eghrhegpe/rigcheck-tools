@@ -132,48 +132,51 @@ def bone_stats(arm, mesh_ob):
     return out
 
 
-def render(ob, arm, bones, outdir, tag):
+def render(ob, arm, bones, outdir, tag, xray=False):
+    """两遍取证：body=不透明体表（骨该被遮住，只在指端露头）；bones=隐藏体表看链条。"""
     os.makedirs(outdir, exist_ok=True)
-    # 网格顶点已是规范坐标，必须清掉导入遗留的对象旋转，否则整只模型被转出画面
-    for o in [x for x in bpy.data.objects if x.type == "MESH"]:
-        o.matrix_world = Matrix()
-    gray = bpy.data.materials.new("skin_gray"); gray.diffuse_color = (0.72, 0.72, 0.74, 1)
-    for o in [x for x in bpy.data.objects if x.type == "MESH"]:
-        if not o.data.materials:
-            o.data.materials.append(gray)
-    # 骨用细柱体画出来（Workbench 不渲染 armature）
+    meshes = [x for x in bpy.data.objects if x.type == "MESH"]
+    for o in meshes:
+        o.matrix_world = Matrix()          # 顶点已是规范坐标，清掉导入遗留旋转
+        o.hide_render = False
+        mat = bpy.data.materials.new("skin"); mat.diffuse_color = (0.72, 0.73, 0.76, 1)
+        o.data.materials.clear(); o.data.materials.append(mat)
     cols = []
     for b in bones:
         h, t = Vector(b["h"]), Vector(b["t"])
         d = t - h
         if d.length < 1e-6:
             continue
-        bpy.ops.mesh.primitive_cylinder_add(radius=0.0022, depth=d.length,
-                                            location=(h + t) / 2)
+        bpy.ops.mesh.primitive_cylinder_add(radius=0.0022, depth=d.length, location=(h + t) / 2)
         c = bpy.context.active_object
         c.rotation_mode = "QUATERNION"
         c.rotation_quaternion = d.to_track_quat("Z", "Y")
+        mat = bpy.data.materials.new("bone"); mat.diffuse_color = (0.9, 0.12, 0.08, 1)
+        c.data.materials.clear(); c.data.materials.append(mat)
         cols.append(c)
-    for c in cols:
-        c.select_set(True)
-    mat = bpy.data.materials.new("bone_red"); mat.diffuse_color = (0.9, 0.15, 0.1, 1)
-    for c in cols:
-        c.data.materials.append(mat)
     sc = bpy.context.scene
     sc.render.engine = "BLENDER_WORKBENCH"
-    sc.display.shading.color_type = "MATERIAL"
     sc.display.shading.light = "STUDIO"
+    sc.display.shading.color_type = "MATERIAL"
+    sc.display.shading.background_type = "VIEWPORT"
+    sc.display.shading.background_color = (1, 1, 1)
     sc.render.resolution_x = 900; sc.render.resolution_y = 700
     cam_d = bpy.data.cameras.new("C"); cam_d.type = "ORTHO"; cam_d.ortho_scale = 0.55
     cam = bpy.data.objects.new("C", cam_d); sc.collection.objects.link(cam); sc.camera = cam
     ctr = Vector((0.26, 0.0, 0.752))
-    for name, loc, rot in (
-            ("front", ctr + Vector((0, -3, 0)), (math.pi / 2, 0, 0)),
-            ("top", ctr + Vector((0, 0, 3)), (0, 0, 0))):
+    for name, loc, rot in (("front", ctr + Vector((0, -3, 0)), (math.pi / 2, 0, 0)),
+                           ("top", ctr + Vector((0, 0, 3)), (0, 0, 0))):
         cam.location = loc; cam.rotation_euler = rot
         sc.render.filepath = os.path.join(outdir, "%s_%s.png" % (tag, name))
         bpy.ops.render.render(write_still=True)
         print("LB RENDER", sc.render.filepath)
+    for o in meshes:
+        o.hide_render = True
+    sc.render.filepath = os.path.join(outdir, "%s_bones.png" % tag)
+    bpy.ops.render.render(write_still=True)
+    print("LB RENDER", sc.render.filepath)
+    for o in meshes:
+        o.hide_render = False
 
 
 if __name__ == "__main__":
@@ -280,7 +283,7 @@ if __name__ == "__main__":
     bpy.ops.wm.save_as_mainfile(filepath=dst)
     print("LB SAVED", dst)
     json.dump(dict(tip=tip, wrist=wr[0], wrist_r=wr[1], shoulder=sh, elbow=elbow,
-                   hand_len=hand_len, stats=stats, reach_p50_max=reach,
+                   hand_len=hand_len, stats=stats,
                    parts=len(parts), sources=dict(wrist="measured", tip="measured",
                                                   shoulder="assumed 0.10H", elbow="inferred midpoint")),
               open("/home/user/dev/AI-3d-model-library/_rigcheck/reports/lian_arm.json", "w"),
