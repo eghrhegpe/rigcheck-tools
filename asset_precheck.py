@@ -36,24 +36,36 @@ def main(argv):
     # 而实际是 62 蒙皮件 + 80 控件。这里拆开报，并给"会进 glb 的件数"这一列。
     meshes = [o for o in all_meshes if any(m.type == 'ARMATURE' for m in o.modifiers)]
     widgets = [o for o in all_meshes if o not in meshes]
-    over4, mx, tot = 0, 0, 0
+    # 影响数只数**骨**（mmd_edge_scale / mmd_vertex_order 是元数据组，不算骨；
+    # 按全部组数会把芭芭拉 15,069 顶点误报成超 4，见 docs/1071 五十三轮）
+    bones = {b.name for b in chosen.data.bones} if chosen else set()
+    gname = {}
+    over4, mx, tot, over4_all = 0, 0, 0, 0
     for m in meshes:
+        gi = {g.index: g.name for g in m.vertex_groups}
         for v in m.data.vertices:
-            n = sum(1 for g in v.groups if g.weight > 1e-4)
+            live = [gi[g.group] for g in v.groups if g.weight > 1e-4]
+            n = sum(1 for b in live if b in bones)
             tot += 1
             if n > 4:
                 over4 += 1
+            if len(live) > 4:
+                over4_all += 1
             mx = max(mx, n)
     rep = {
         "blend": blend, "rigs": rows,
         "chosen": chosen.name if chosen else "",
         "roots": len([b for b in chosen.data.bones if b.parent is None]) if chosen else 0,
         "meshes": len(meshes), "verts": tot, "over4": over4, "max_infl": mx,
+        "over4_all_groups": over4_all,
         "meshes_all": len(all_meshes), "widgets": len(widgets),
         "widget_verts": sum(len(o.data.vertices) for o in widgets),
     }
     print("PRE meshes=%d widgets=%d (scene_total=%d, widget_verts=%d)"
           % (rep["meshes"], rep["widgets"], rep["meshes_all"], rep["widget_verts"]))
+    if over4_all != over4:
+        print("PRE over4_bones=%d over4_all_groups=%d（差值是 mmd_* 元数据组，'=%d' 不是骨影响数）"
+              % (over4, over4_all, over4_all))
     print("PRE rigs=%d chosen=%s bones=%d roots=%d meshes=%d verts=%d over4=%d max_infl=%d"
           % (len(rows), rep["chosen"], next((r["bones"] for r in rows if r["name"] == rep["chosen"]), 0),
              rep["roots"], rep["meshes"], rep["verts"], rep["over4"], rep["max_infl"]))

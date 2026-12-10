@@ -106,6 +106,25 @@ def smooth(W, nbr, iters, self_w=0.8, floor=WEIGHT_FLOOR, subset=None):
     return W
 
 
+def bone_names(arm):
+    """骨架骨名集合：**判影响数只能用这个**。
+
+    2026-12-10 芭芭拉实测：MMD 件带 `mmd_edge_scale`（每顶点恒 0.5）/`mmd_vertex_order`
+    这种元数据顶点组，按"全部顶点组"数影响会把它们当骨——38,281 顶点里 15,069 被误报
+    超过 4 影响，`weight_prune4` 随之把这个常数 0.5 挤进前 4、把一根真骨踢掉，
+    于是"裁完更合规、形变更差"（60° 时最大 24.5mm）。按骨名过滤后真实 over4 = 0。
+    """
+    return {b.name for b in arm.data.bones} if arm else set()
+
+
+def armature_of(ob):
+    """对象绑定的骨架（取第一个 ARMATURE 修改器）；没有返回 None。"""
+    for m in ob.modifiers:
+        if m.type == 'ARMATURE' and m.object is not None:
+            return m.object
+    return None
+
+
 def vertex_weights(ob, floor=WEIGHT_FLOOR):
     """对象 → list[dict[骨名, 权重]]（按下标对齐，空组丢弃）。"""
     gi = {g.index: g.name for g in ob.vertex_groups}
