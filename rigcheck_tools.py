@@ -1246,3 +1246,8 @@ TOOLS["glb_rig_probe"] = {"file": "glb_rig_probe.py", "runner": "py",
 TOOLS["part_retarget"] = {"file": "part_retarget.py", "runner": "blender_script",
     "digest": None, "entry": "main",
     "purpose": "权重改派：把被外链骨吃掉的权重按距离场收回指定骨链，质量守恒；扭骨默认不作目标（§二十.168）"}
+
+TOOLS["dupfunc_scan"] = {"file": "dupfunc_scan.py", "runner": "python", "digest": None, "entry": "main",
+    "purpose": "函数体级重复实现现算扫描（同名+归一化体哈希），对 core/riglib 已有同名函数标 HOISTED，只读"}
+TOOLS["samename_scan"] = {"file": "samename_scan.py", "runner": "python", "digest": None, "entry": "main",
+    "purpose": "同名函数分叉扫描：体近似但不同 → SPLIT，按改动行数分 LOGIC/COSMETIC/ENTRY，抓「一份修了另一份没跟上」，只读"}
