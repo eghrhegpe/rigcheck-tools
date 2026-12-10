@@ -66,6 +66,68 @@ def frame_from(origin, u, L):
     return origin, u, v, w, L
 
 
+
+def palm_frame(pts, ref_dir, fallback):
+    """掌区点云 -> (origin, u, v, w, Lu, scales)。u 取最大方差方向（线向），
+    Lu = 沿 u 的投影跨度；scales 给出 sqrt(λ2)/sqrt(λ1) 与 sqrt(λ3)/sqrt(λ1)。"""
+    n = len(pts)
+    if n < 20:
+        return None
+    c = sum(pts, Vector((0, 0, 0))) / n
+    M = [[0.0] * 3 for _ in range(3)]
+    for q in pts:
+        d = q - c
+        for a in range(3):
+            for b in range(3):
+                M[a][b] += d[a] * d[b] / n
+
+    def jacobi(A0):
+        A = [row[:] for row in A0]
+        V = [[1.0 if i == j else 0.0 for j in range(3)] for i in range(3)]
+        for _ in range(60):
+            if abs(A[0][1]) + abs(A[0][2]) + abs(A[1][2]) < 1e-15:
+                break
+            for p_, q_ in ((0, 1), (0, 2), (1, 2)):
+                if abs(A[p_][q_]) < 1e-17:
+                    continue
+                th = (A[q_][q_] - A[p_][p_]) / (2 * A[p_][q_])
+                t = (1 if th >= 0 else -1) / (abs(th) + math.sqrt(th * th + 1))
+                cc = 1 / math.sqrt(t * t + 1)
+                ss = t * cc
+                for k in range(3):
+                    akp, akq = A[k][p_], A[k][q_]
+                    A[k][p_] = cc * akp - ss * akq
+                    A[k][q_] = ss * akp + cc * akq
+                for k in range(3):
+                    apk, aqk = A[p_][k], A[q_][k]
+                    A[p_][k] = cc * apk - ss * aqk
+                    A[q_][k] = ss * apk + cc * aqk
+                for k in range(3):
+                    vkp, vkq = V[k][p_], V[k][q_]
+                    V[k][p_] = cc * vkp - ss * vkq
+                    V[k][q_] = ss * vkp + cc * vkq
+        vals = [A[i][i] for i in range(3)]
+        vecs = [Vector((V[0][i], V[1][i], V[2][i])).normalized() for i in range(3)]
+        idx = sorted(range(3), key=lambda i: -vals[i])
+        return [vals[i] for i in idx], [vecs[i] for i in idx]
+
+    vals, vecs = jacobi(M)
+    if vals[2] <= 0:
+        return None
+    u = vecs[0]
+    if u.dot(ref_dir) < 0:
+        u = -u
+    v = vecs[1]
+    w = u.cross(v).normalized()
+    proj = [(q - c).dot(u) for q in pts]
+    lo, hi = min(proj), max(proj)
+    Lu = (hi - lo) or 1e-6
+    origin = c + u * lo
+    sv = math.sqrt(max(vals[1], 1e-12) / vals[0])
+    sw = math.sqrt(max(vals[2], 1e-12) / vals[0])
+    return origin, u, v, w, Lu, (sv, sw, vals)
+
+
 def feat(p, fr):
     """(沿链 t 归一, 骨局部 v/w 归一, 到骨段真实距离)——t 必须夹到 [0,L]，
     否则骨段尾部之外的顶点会被算成"贴着这根骨"，手区 mask 会膨胀十倍。"""
@@ -95,6 +157,29 @@ for s in "LR":
 BFR = dict(TFR)   # 骨轴帧快照（必须在 AXIS 改写 TFR 之前）：局部性衰减用骨轴算 r
 AXIS = A[A.index("--axis") + 1] if "--axis" in A else "bone"
 ATTEN = float(A[A.index("--atten") + 1]) if "--atten" in A else 1.0  # 骨轴局部性衰减开关
+if AXIS in ("palm", "whit"):
+    RAD = float(A[A.index("--rad") + 1]) if "--rad" in A else 0.65
+    for s_ in "LR":
+        h0, u0, v0, w0, L0 = TFR[("hand", s_)]
+        pts = []
+        for c in co:
+            d = c - h0
+            tc = min(max(d.dot(u0), 0.0), L0)
+            if tc / L0 >= 0.15 and (d - u0 * tc).length <= RAD * L0:
+                pts.append(c)
+        pf = palm_frame(pts, u0, None)
+        if not pf:
+            continue
+        o1, u1, v1, w1, Lu, (sv, sw, vals) = pf
+        if AXIS == "whit":
+            v1 = v1 * (Lu / math.sqrt(max(vals[1], 1e-12)))
+            w1 = w1 * (Lu / math.sqrt(max(vals[2], 1e-12)))
+        TFR[("hand", s_)] = (o1, u1, v1, w1, Lu)
+        print("PT %s %s n=%d Lu=%.3f lam=%.5f/%.5f/%.5f lam2/3=%.2f cond=%.1f 线角u-bone=%.1f° sigma=%.4f/%.4f" % (
+            AXIS, s_, len(pts), Lu, vals[0], vals[1], vals[2], vals[1] / max(vals[2], 1e-12),
+            vals[0] / max(vals[2], 1e-12),
+            math.degrees(math.acos(max(-1.0, min(1.0, abs(u1.dot(u0)))))), sv, sw))
+
 if AXIS == "side":
     # 分侧参照系：L 用骨轴（实测偏 7.7°，骨轴基本可用）；R 用限定域 PCA（骨轴偏 33.1°）
     for s_ in "LR":
@@ -215,6 +300,20 @@ for x in (sm, fkarm):
     if x is not None:
         bpy.data.objects.remove(x, do_unlink=True)
 
+if AXIS in ("palm", "whit"):
+    for s_ in "LR":
+        hk = dname("hand", s_)
+        pts = [sc[i] for i in range(len(sc)) if sw[i].get(hk, 0.0) > 0.5]
+        fb = SFR.get(("hand", s_))
+        pf = palm_frame(pts, fb[1], None) if fb else None
+        if pf:
+            o1, u1, v1, w1, Lu, (sv, sw_, vals) = pf
+            if AXIS == "whit":
+                v1 = v1 * (Lu / math.sqrt(max(vals[1], 1e-12)))
+                w1 = w1 * (Lu / math.sqrt(max(vals[2], 1e-12)))
+            SFR[("hand", s_)] = (o1, u1, v1, w1, Lu)
+            print("PT src %s n=%d Lu=%.3f lam2/3=%.2f" % (s_, len(pts), Lu, vals[1] / max(vals[2], 1e-12)))
+
 buckets = {}
 for i, c in enumerate(sc):
     best = None
@@ -274,13 +373,17 @@ for i, side, f3, _rad in mask:
     _d["sw"].append(src.get(dname("hand", side), 0.0)); _d["pd"].append(dist)
     if not src:
         continue
-    keep = {k: v for k, v in cur[i].items() if not k.startswith("DEF-hand") and not k.startswith("DEF-forearm") and not k.startswith("DEF-upper_arm")}
+    # 指骨/掌骨由交付件自己保留（41 骨源没有指骨），只把"非手链污染"(spine/breast/thigh…)换成 hand/forearm
+    FING = ("DEF-f_index", "DEF-f_middle", "DEF-f_ring", "DEF-f_pinky", "DEF-thumb", "DEF-palm")
+    keep = {k: v for k, v in cur[i].items() if k.startswith(FING)}
     tot = sum(src.values())
     if tot <= 0:
         continue
-    new = {k: v / tot * max(0.0, 1.0 - min(tot, 1.0)) for k, v in keep.items()}
+    fm = sum(keep.values())
+    fm = min(fm, 0.85)                      # 指骨质量原样保留，但不许吃满整只手
+    new = {k: v for k, v in keep.items()}
     for k, v in src.items():
-        new[k] = new.get(k, 0.0) + v / tot
+        new[k] = new.get(k, 0.0) + (v / tot) * (1.0 - fm)
     # ① 几何先验：沿手骨 t 兜住掌/指段（t<0.15 交给前臂），② 局部性衰减在骨轴下算（PCA 轴只用于配 t）
     t = f3[0]
     hk = dname("hand", side)
