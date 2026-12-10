@@ -132,6 +132,7 @@ def analyse(path):
         if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and len(n.body) >= 4:
             funcs.append((n.name, hash(norm_body(n)), len(n.body), n.lineno))
     info["nested"] = nested_closure(tree)
+    info["dead"] = dead_after_terminal(tree)
     return info, funcs
 
 
@@ -174,6 +175,22 @@ def nested_closure(tree):
     return out
 
 
+def dead_after_terminal(tree):
+    """函数体顶层里 `return`/`raise` 之后还有语句 → 死代码。
+
+    收敛时代的典型副作用：把一份实现搬进 core，删了定义却留下函数体（缩进没动，
+    于是变成别人 `return` 之后的尸体）。语法合法、`py_compile` 全绿、跑起来也不报错，
+    只有 AST 看得见。只查函数体顶层语句，不下探分支——`if/else` 各带 return 是正常多出口。
+    """
+    out = []
+    for fn in [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]:
+        for i, st in enumerate(fn.body[:-1]):
+            if isinstance(st, (ast.Return, ast.Raise)):
+                out.append((fn.name, fn.lineno, fn.body[i + 1].lineno))
+                break
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--json", default="reports/script_unify.json")
@@ -213,6 +230,8 @@ def main():
             fhash[h].append((info["file"], name, n, bool(cap)))   # 末位 = 闭包（读外层局部量）
 
     files = [i for i in infos if i["ok"]]
+    dead_code = [dict(file=i["file"], func=d[0], def_line=d[1], dead_line=d[2])
+                 for i in infos for d in i.get("dead") or []]
     total_loc = sum(i["loc"] for i in files)
     all_groups = {h: v for h, v in fhash.items() if len({x[0] for x in v}) >= 2}
     # 闭包档：组内每一处都读外层局部量 ⇒ 不是"能搬走的一份副本"，搬走就得改调用约定。
@@ -286,6 +305,7 @@ def main():
         dup_files=len(dup_files),
         dup_loc=dup_loc,
         dup_ratio=round(dup_loc / max(1, total_loc), 3),
+        dead_code=dead_code,
         unregistered=len(unregistered),
         ledger_missing_files=len(missing),
         hot_same_name=[dict(name=n, files=k) for n, k in hot],
@@ -306,6 +326,8 @@ def main():
         len(ledger), len(on_disk), rep["unregistered"], rep["ledger_missing_files"]))
     print("IMPORT_GUARD 用了 core API 但没 import 的：%d %s" % (
         len(import_guard), import_guard[:6]))
+    print("DEAD_CODE return/raise 之后还有语句的函数：%d %s" % (
+        len(dead_code), [(d["file"], d["func"]) for d in dead_code[:6]]))
     print("CATEGORY %s（行数 %s）" % (rep["by_category"], rep["loc_by_category"]))
     print("PREFIX %s" % rep["prefix_top"])
     print("CORE_DUP " + ", ".join("%s×%d" % (k, len(v)) for k, v in sorted(core_dup.items(), key=lambda x: -len(x[1]))[:10]))

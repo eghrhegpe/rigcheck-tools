@@ -36,3 +36,13 @@ def set_orientation(ao, name, rest_q):
     R = rest_q.to_matrix().to_4x4()
     pb.matrix = ao.matrix_world.inverted() @ (Matrix.Translation(h) @ R)
     bpy.context.view_layer.update()
+
+
+def bone_world_matrix(ao, name):
+    """骨头在世界系的 4×4 姿态矩阵（`ao.matrix_world @ pose_bone.matrix`）。
+
+    原先 `anim_ik_run.py` / `anim_ik_walk.py` 各一份 `wmat`，两处都用它取
+    `.to_translation()` / `.to_quaternion()` 做骨点读数。
+    **不做 `view_layer.update()`**：历史实现也没有，调用方自己按需刷。
+    """
+    return ao.matrix_world @ ao.pose.bones[name].matrix

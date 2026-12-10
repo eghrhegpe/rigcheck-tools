@@ -2691,8 +2691,6 @@ class Handler(SimpleHTTPRequestHandler):
             _oplog("404 POST %s — 前端调了不存在的端点", self.path)
             return self._json({"error": "unknown endpoint"}, 404)
         return fn(self, req)
-        _oplog("404 POST %s — 前端调了不存在的端点", self.path)
-        return self._json({"error": "unknown endpoint"}, 404)
 
 def _port_busy(port):
     """端口是否已被本机另一个进程听着"""

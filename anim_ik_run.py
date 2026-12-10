@@ -17,6 +17,7 @@
 """
 import bpy
 from core.ik import aim, set_orientation  # noqa: E402  （唯一实现在 core/ik.py）
+from core.ik import bone_world_matrix as wmat  # noqa: E402  （唯一实现：core/ik.py）
 import os
 import sys
 import json
@@ -59,18 +60,6 @@ def clear(ao):
         pb.rotation_quaternion = (1, 0, 0, 0)
         pb.location = (0, 0, 0)
         pb.scale = (1, 1, 1)
-    bpy.context.view_layer.update()
-
-
-def wmat(ao, name):
-    pb = ao.pose.bones[name]
-    return ao.matrix_world @ pb.matrix
-
-
-    M = ao.matrix_world @ pb.matrix
-    h = M.to_translation()
-    R = rest_q.to_matrix().to_4x4()
-    pb.matrix = ao.matrix_world.inverted() @ (Matrix.Translation(h) @ R)
     bpy.context.view_layer.update()
 
 
