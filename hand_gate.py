@@ -8,6 +8,7 @@ import bpy, sys, math, os, json, hashlib, subprocess
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hand_region as HR
 from core.geom import bone_available
+from core.geom import seg_dist as core_seg_dist
 from mathutils import Vector
 
 A = sys.argv[sys.argv.index("--") + 1:]
@@ -45,10 +46,8 @@ def chain_static(rig, side):
 
 
 def seg_dist(p, h, t):
-    d = t - h
-    L2 = d.length_squared or 1e-12
-    s = max(0.0, min(1.0, (p - h).dot(d) / L2))
-    return (p - (h + d * s)).length, (d.length or 1e-9)
+    """兼容包装：距离计算走 core.geom 唯一实现，额外返回骨长（本文件历史签名）。"""
+    return core_seg_dist(p, h, t), ((t - h).length or 1e-9)
 
 
 o, rig, W, co = load(CAND)
