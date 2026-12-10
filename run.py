@@ -5935,7 +5935,7 @@ def main(argv=None) -> int:
     fz = sub.add_parser("freeze",
                         help="冻结名单体检：缺项率判失真 / --prune 删已失效条目（D12）",
                         parents=[common])
-    fz.add_argument("--check", action="store_true", help="只报数与失真判词（缺项率 >80% 红、>50% 黄）")
+    fz.add_argument("--check", action="store_true", help="只报数与失真判词（缺项率 >80%% 红、>50%% 黄）")
     fz.add_argument("--prune", action="store_true", help="删失效条目（默认 dry-run）")
     fz.add_argument("--write", action="store_true", help="配合 --prune：真改 baseline 文件")
     fz.add_argument("--json-out", default=None, help="三份名单读数落盘 json")

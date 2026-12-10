@@ -38,7 +38,8 @@ LINK_RE = re.compile(r"\]\(([^)]+?\.md)(?:#[^)]*)?\)|`([^`\s]+?\.md)`")
 #   _rigcheck/archive/  _rigcheck/baselines/  冻结读数与基线快照（料，不是知识）
 #   docs/freeze/        冻结快照（时间点读数，不进阅读路径）
 UNREACHABLE_EXEMPT = ("rigcheck-assets/", "rigcheck-binding/", "rigcheck-dist/",
-                      ".work/", "_rigcheck/reports/", "_rigcheck/archive/",
+                      ".work/", "_rigcheck/.work/", ".zcode/",
+                      "_rigcheck/reports/", "_rigcheck/archive/",
                       "_rigcheck/baselines/", "docs/freeze/")
 
 
