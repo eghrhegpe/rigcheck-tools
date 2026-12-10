@@ -19,6 +19,7 @@ import mathutils
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
+from riglib import pose_by_world  # noqa: E402  （唯一实现在 riglib.py）
 from core.xform import world_rot  # noqa: E402
 
 import measure_metrics as mm  # noqa: E402
@@ -116,21 +117,6 @@ def apply_procedural(m, segs, sigma_mm, top):
         vg = m.vertex_groups[n]
         for vi, w in lst:
             vg.add([vi], w, "REPLACE")
-
-
-
-
-def pose_by_world(arm, bone, rot):
-    pb = arm.pose.bones.get(bone)
-    if pb is None:
-        return False
-    ps._clear(arm)
-    pose_util.mute(pb)
-    m = (arm.matrix_world @ pb.bone.matrix_local).to_3x3()
-    pb.rotation_mode = "QUATERNION"
-    pb.rotation_quaternion = (m.inverted() @ rot @ m).to_quaternion()
-    ps._flush()
-    return True
 
 
 def measure(arm, meshes, poses):

@@ -20,6 +20,7 @@ import mathutils
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
+from riglib import pose_by_world  # noqa: E402  （唯一实现在 riglib.py）
 
 import measure_metrics as mm  # noqa: E402
 import pose_sweep as ps  # noqa: E402
@@ -78,20 +79,6 @@ def world_rot(arm, bone):
     m_rest = (arm.matrix_world @ pb.bone.matrix_local).to_3x3()
     m_pose = (arm.matrix_world @ pb.matrix).to_3x3()
     return m_pose @ m_rest.inverted()
-
-
-def pose_by_world(arm, bone, rot):
-    """把世界旋转增量落到 pose bone 的局部 basis（导入骨轴向被重估时用它复现同一姿势）。"""
-    pb = arm.pose.bones.get(bone)
-    if pb is None:
-        return False
-    ps._clear(arm)
-    pose_util.mute(pb)          # 与大姿势扫描同源：不静音约束，COPY_TRANSFORMS 会把姿势盖回去
-    m = (arm.matrix_world @ pb.bone.matrix_local).to_3x3()
-    pb.rotation_mode = "QUATERNION"
-    pb.rotation_quaternion = (m.inverted() @ rot @ m).to_quaternion()
-    ps._flush()
-    return True
 
 
 def measure(arm, meshes, poses, world=False):

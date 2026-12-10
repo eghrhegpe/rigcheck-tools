@@ -655,3 +655,26 @@ def to_canonical(ob, *, quiet=True):
     if not quiet:
         print(f"CANON {ob.name} y→x（绕 z +90°）")
     return 90.0
+
+
+def pose_by_world(arm, bone, rot):
+    """把骨头摆成世界系旋转 rot（3x3），其余骨归零。
+
+    原先 5 个脚本各有一份逐字相同的实现（long_edge_cut / procedural_weight_probe /
+    weight_bind_probe / weight_fix_probe / glb_ruler）。`ps._clear` 与 `pose_util.mute`
+    是运行环境准备（清 pose、静音 Rigify 的 COPY_TRANSFORMS），不是判据，故随函数一起收。
+    依赖延迟导入，避免与 pose_sweep 形成 import 环。
+    """
+    import pose_sweep as ps
+    import pose_util
+
+    pb = arm.pose.bones.get(bone)
+    if pb is None:
+        return False
+    ps._clear(arm)
+    pose_util.mute(pb)
+    m = (arm.matrix_world @ pb.bone.matrix_local).to_3x3()
+    pb.rotation_mode = "QUATERNION"
+    pb.rotation_quaternion = (m.inverted() @ rot @ m).to_quaternion()
+    ps._flush()
+    return True
