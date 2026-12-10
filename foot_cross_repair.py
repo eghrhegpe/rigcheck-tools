@@ -23,6 +23,7 @@ THR = float(os.environ.get("THR", 0.0684))
 EXCL = float(os.environ.get("EXCL", 0.20))
 SHIN_MIN = float(os.environ.get("SHIN_MIN", 0.20))
 CROSS_MIN = float(os.environ.get("CROSS_MIN", 0.005))
+OWN_MIN = float(os.environ.get("OWN_MIN", 0.5))
 APPLY = os.environ.get("APPLY") == "1"
 
 FAM = ("DEF-shin", "DEF-foot", "DEF-toe", "足", "足首", "つま先", "かかと", "foot", "toe", "shin")
@@ -150,7 +151,7 @@ def main():
         if EXCL > 0 and d_ankle[k] < EXCL * D and cmass < 0.05:
             skipped_ankle += 1; continue
         own = sum(v for n, v in w.items() if side_of(n) not in (None, OD)) / tot
-        if own < 0.5:
+        if own < OWN_MIN:
             weak_own += 1; continue
         if not cross:
             no_cross += 1; continue
