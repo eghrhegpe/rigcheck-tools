@@ -633,6 +633,8 @@ TOOLS["armpit_constraint_probe"] = {"file": "armpit_constraint_probe.py", "runne
     "purpose": "腋下推离约束证伪：拆 P(parity raycast+推离) 与 S(袖壳 BVH 自交)，判「约束有没有作用面」；--paint 染自交面"}
 TOOLS["anim_min"] = {"file": "anim_min.py", "runner": "blender_script", "digest": None, "entry": "main",
     "purpose": "动作层最小验证：建 walk_cycle/idle + 逐帧几何断言（裙×腿 0 对、裙骨不动）+ 导出 + 重载校验"}
+TOOLS["anim_idle_control"] = {"file": "anim_idle_control.py", "runner": "blender_script", "digest": None, "entry": "main",
+    "purpose": "idle 零抬腿负控：逐帧比裙×腿/裙×躯干/袖壳自交/裙骨相对骨盆/形变，判「恒等」而非「好看」"}
 TOOLS["anim_ik_walk"] = {"file": "anim_ik_walk.py", "runner": "blender_script", "digest": None, "entry": "main",
     "purpose": "真踩地步态：CCD 两骨 IK + 实测脚掌 z 闭环压髋 + 脚掌 basis 旋转压平；含裙×腿/裙×躯干逐帧断言"}
 TOOLS["anim_shots"] = {"file": "anim_shots.py", "runner": "blender_script", "digest": None, "entry": "main",

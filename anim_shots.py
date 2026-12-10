@@ -15,6 +15,9 @@ def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     src, outdir = argv[0], argv[1]
     spec = argv[argv.index("--frames") + 1] if "--frames" in argv else "walk:0,6,12,18 idle:0,24"
+    # 默认侧视：走/跑的前后摆沿 X，正视相机沿 X 看会把 stride 压平（§11.40 的坑）。
+    view = argv[argv.index("--view") + 1] if "--view" in argv else "side"
+    allow_front = "--allow-front" in argv
     os.makedirs(outdir, exist_ok=True)
 
     for o in list(bpy.data.objects):
@@ -32,8 +35,12 @@ def main():
     cd.type = "ORTHO"
     cd.ortho_scale = 1.05
     sc.camera = cam
-    cam.location = mathutils.Vector((2.4, 0, 0.52))
-    cam.rotation_euler = (math.radians(90), 0, math.radians(90))
+    if view == "side":
+        cam.location = mathutils.Vector((0, 2.4, 0.52))
+        cam.rotation_euler = (math.radians(90), 0, math.radians(180))
+    else:
+        cam.location = mathutils.Vector((2.4, 0, 0.52))
+        cam.rotation_euler = (math.radians(90), 0, math.radians(90))
     sc.render.engine = "BLENDER_WORKBENCH"
     sh = sc.display.shading
     sh.light = "STUDIO"
@@ -54,6 +61,9 @@ def main():
     out = []
     for grp in spec.split(" "):
         name, fl = grp.split(":")
+        if view == "front" and not allow_front:
+            print("SIDE_REQUIRED 动作读数不接受正视（stride 沿 X 会被压平）；要出正视请显式 --allow-front")
+            sys.exit(3)
         act = None
         for k in acts:
             if k.startswith(name) or name in k:
