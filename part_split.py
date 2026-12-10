@@ -44,7 +44,8 @@ from mesh_topo import component_labels  # noqa: E402  并查集唯一实现
 from rig_profile import (GEOM_HEAD_GAP, GEOM_HEAD_GAP_BAND, GEOM_SPAN_LONG,
                          GEOM_SPAN_SECOND, GEOM_TOP_HIGH, HAIR_ROOT_ANCHOR,
                          HAIR_SEGMENTS)
-from rigcheck_util import side_or_x as _side_or_x, ensure_utf8_stdio, parse_kv_argv, write_json
+from rigcheck_util import (side_or_x as _side_or_x, lr_sign_from_rig,
+                           ensure_utf8_stdio, parse_kv_argv, write_json)
 from weight_util import dominant as _wu_dominant  # noqa: E402
 
 ensure_utf8_stdio()
@@ -187,9 +188,12 @@ def head_gap_of(co_a, co_head) -> float:
     return float(np.sqrt(d2.min()))
 
 
+_LR_SIGN = -1   # 由 main() 按骨架覆盖（.L 在 +x 还是 −x）
+
+
 def side_of(bone: str, x_mean: float) -> str:
     """左右：优先认名字（`.L`/`_L_`），没有才用重心 x 符号（唯一口径见 rigcheck_util）。"""
-    return _side_or_x(bone, x_mean)
+    return _side_or_x(bone, x_mean, l_sign=_LR_SIGN)
 
 
 def _dominant(ob):
@@ -312,6 +316,45 @@ def rebind_part(ob, bone: str) -> int:
         n += 1
     ob.vertex_groups.new(name=bone).add(list(range(len(ob.data.vertices))), 1.0, "REPLACE")
     return n
+
+
+
+def weld_material_aware(ob, dist, quiet=False):
+    """只焊「材质集相同」的顶点，不跨材质缝合并。
+
+    PMX/MMD 的材质边界就是作者的件边界（发/肌/脸/服/袖/裙…）。跨材质焊会把独立件
+    熔成一个混合块：凌波焊 1e-4 后最大岛 6,254v = 发21%/肌18%/脸17%/服15%，
+    而作者原始件是 肌1229×2（两条手臂）/ 裙1032 / 发1002,884 / 袖682。
+    """
+    import bmesh
+    from collections import defaultdict
+
+    me = ob.data
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bm.verts.ensure_lookup_table()
+    tmp = [set() for _ in range(len(bm.verts))]
+    for f in bm.faces:
+        mi = f.material_index
+        for v in f.verts:
+            tmp[v.index].add(mi)
+    groups = defaultdict(list)
+    for v in bm.verts:
+        groups[tuple(sorted(tmp[v.index]))].append(v)
+    v0 = len(bm.verts)
+    merged_groups = 0
+    for _k, vs in groups.items():
+        if len(vs) > 1:
+            before = len(bm.verts)
+            bmesh.ops.remove_doubles(bm, verts=vs, dist=dist)
+            if len(bm.verts) < before:
+                merged_groups += 1
+    bm.to_mesh(me)
+    bm.free()
+    me.update()
+    if not quiet:
+        print(f"WELD-MAT groups={len(groups)} touched={merged_groups} {v0}→{len(me.vertices)}")
+    return v0, len(me.vertices)
 
 
 def drop_loose_verts(ob):
@@ -623,6 +666,208 @@ def merge_zones(made, quiet=False, cap_verts=0):
     return out
 
 
+def fold_small(made, *, min_verts=8, cap_verts=0, dist_rel=0.03, height=1.0, quiet=False):
+    """把小件（< `min_verts` 顶点）并入空间上最近的「宿主件」（ADR-009 实验开关，默认关）。
+
+    为什么不并进最大件：凌波 22,538 件里 93.8% 是 2-3 顶点件、占 69.79% 顶点，
+    全并一处 G1 直接 0.746（红线 0.40）。也不按 zone 整体 merge：那会跨关节、
+    并成 3 件后 G3 死骨（2026-12-10 实测）。折中是**逐件就近**，三条约束：
+
+    1. 同 zone 才允许（不许把头发碎片并进躯干）；
+    2. 宿主合并后顶点数 ≤ `cap_verts`（去掉 G1 贴线风险）；
+    3. 质心距离 ≤ `dist_rel × height`（跨半身远的件不许并）。
+
+    找不到合格宿主就**原样保留**，不硬塞——宁可留碎片，不能造跨关节件。
+    返回 (新 made, 统计 dict)；顶点守恒由调用方 verify。
+    """
+    from mathutils import kdtree
+    small = [(o, m) for o, m in made if m["verts"] < min_verts]
+    hosts = [(o, m) for o, m in made if m["verts"] >= min_verts]
+    stat = {"small": len(small), "folded": 0, "kept": 0, "hosts": len(hosts)}
+    if not small or not hosts:
+        stat["kept"] = len(small)
+        return made, stat
+
+    def centroid(o):
+        vs = o.data.vertices
+        n = len(vs)
+        acc = [0.0, 0.0, 0.0]
+        for v in vs:
+            w = o.matrix_world @ v.co
+            acc[0] += w.x; acc[1] += w.y; acc[2] += w.z
+        return (acc[0] / n, acc[1] / n, acc[2] / n)
+
+    kd = kdtree.KDTree(len(hosts))
+    for i, (o, _m) in enumerate(hosts):
+        kd.insert(centroid(o), i)
+    kd.balance()
+    cap = {i: (cap_verts - m["verts"]) if cap_verts else 10 ** 9
+           for i, (_o, m) in enumerate(hosts)}
+    bucket = {}
+    limit = dist_rel * height
+    for o, m in small:
+        c = centroid(o)
+        placed = False
+        for co, idx, dist in kd.find_n(c, 8):
+            if dist > limit:
+                break
+            if hosts[idx][1]["zone"] != m["zone"]:
+                continue
+            if cap[idx] < m["verts"]:
+                continue
+            bucket.setdefault(idx, []).append(o)
+            cap[idx] -= m["verts"]
+            placed = True
+            break
+        if not placed:
+            stat["kept"] += 1
+    stat["folded"] = len(small) - stat["kept"]
+
+    out = []
+    for i, (host, hm) in enumerate(hosts):
+        sub = bucket.get(i, [])
+        if sub:
+            for k, ob in enumerate(sub):
+                ob.name = f"tmp{k:03d}_{ob.name}"[:63]
+            bpy.ops.object.select_all(action="DESELECT")
+            for ob in sub:
+                ob.select_set(True)
+            host.select_set(True)
+            bpy.context.view_layer.objects.active = host
+            bpy.ops.object.join()
+            host = bpy.context.view_layer.objects.active
+            if not quiet:
+                print(f"FOLD {hm['name']:14s} +{len(sub):4d} 小件 → v={len(host.data.vertices)}")
+        out.append((host, dict(hm, verts=len(host.data.vertices),
+                               faces=len(host.data.polygons),
+                               shells=hm.get("shells", 1) + len(sub))))
+    # 没并进去的小件原样保留
+    kept = [(o, m) for o, m in made if m["verts"] < min_verts and
+            not any(o in b for b in bucket.values())]
+    out.extend(kept)
+    if not quiet:
+        print(f"FOLD 小件 {len(small)}：并入 {stat['folded']}，保留 {stat['kept']}")
+    return out, stat
+
+
+def split_tall(made, arm, ratio, height, *, min_verts=200, max_blocks=24, quiet=False, o_pen=None):
+    """件内分块（区域生长）：只切「bbox 跨度 > ratio*身高」的长件（整身件），其余件不动。
+
+    根因（docs/1071 廿三轮）：焊后凌波有 1 件 6,340 顶点 z=[0.002,1.560]=93%H，覆盖 23/27 骨，
+    「一件一候选骨集」不成立 → G1 21.4%、腿顶点被上身骨抢。件内按骨段做连通区域生长，
+    块界沿表面走（不切几何，避免 bisect 新边界 = 已知硬台阶）。
+    参考 Kavan 2010 多源区域生长（0.13s/件）。
+    """
+    import numpy as np, heapq, bmesh
+    mw = arm.matrix_world
+    bones = [b for b in arm.data.bones if b.use_deform]
+    names = [b.name for b in bones]
+    seg = [(np.array((mw @ b.head_local)[:]), np.array((mw @ b.tail_local)[:])) for b in bones]
+
+    def segd(P, a, b):
+        ab = b - a; L = ab @ ab
+        t = np.clip(((P - a) @ ab) / (L + 1e-12), 0, 1)
+        return np.linalg.norm(P - (a + np.outer(t, ab)), axis=1)
+
+    out, info = [], []
+    for ob, m in made:
+        me = ob.data
+        n = len(me.vertices)
+        if n == 0:
+            out.append((ob, m)); continue
+        P = np.array([(ob.matrix_world @ v.co)[:] for v in me.vertices])
+        span = float(P[:, 2].max() - P[:, 2].min())
+        if n < 2 * min_verts or span <= ratio * height:
+            out.append((ob, m)); continue
+        D = np.stack([segd(P, a, b) for a, b in seg], axis=1)
+        near = np.argmin(D, axis=1)
+        cnt = np.bincount(near, minlength=len(names))
+        k = int(min(max_blocks, max(4, (cnt >= max(15, n * 0.01)).sum())))
+        order = [i for i in np.argsort(-cnt) if cnt[i] >= max(15, n * 0.01)][:k]
+        if len(order) < 2:
+            out.append((ob, m)); continue
+        adj = [[] for _ in range(n)]
+        for e in me.edges:
+            a, b = e.vertices
+            adj[a].append(b); adj[b].append(a)
+        label = np.full(n, -1, dtype=np.int32)
+        h = []
+        for bi, bone in enumerate(order):
+            idx = np.where(near == bone)[0]
+            if len(idx) == 0:
+                continue
+            idx = idx[np.argsort(D[idx, bone])]
+            s = int(idx[0]); label[s] = bi
+            heapq.heappush(h, (float(D[s, bone]), s, bi))
+        # 代价 = 到该骨段距离 + PEN×（该顶点最近骨是否与本块一致）。
+        # 只用距离定价会让块界落在骨集差异最大的关节处（实测肩部 1.2mm 紧贴对，抬臂 60° 撕 38mm）；
+        # 加惩罚把界推去「两侧最近骨相同/相近」的位置（Kavan 2010 的 prediction error 的廉价近似）。
+        PEN = float(o_pen) if o_pen else 0.03
+        while h:
+            cost, v, bi = heapq.heappop(h)
+            if label[v] != -1 and label[v] != bi:
+                continue
+            for w in adj[v]:
+                if label[w] != -1:
+                    continue
+                label[w] = bi
+                pen = 0.0 if int(near[w]) == int(order[bi]) else PEN
+                heapq.heappush(h, (float(D[w, order[bi]]) + pen, w, bi))
+        for v in np.where(label == -1)[0]:
+            label[v] = order.index(int(near[v])) if int(near[v]) in order else 0
+        for _ in range(3):   # 小块并入邻块
+            sz = np.bincount(label)
+            small = [b for b in range(len(sz)) if 0 < sz[b] < min_verts]
+            if not small:
+                break
+            for b in small:
+                vs = np.where(label == b)[0]
+                nb = {}
+                for v in vs:
+                    for w in adj[v]:
+                        if label[w] != b:
+                            nb[int(label[w])] = nb.get(int(label[w]), 0) + 1
+                if nb:
+                    label[vs] = max(nb, key=nb.get)
+                else:
+                    label[vs] = -1
+        for v in np.where(label == -1)[0]:
+            label[v] = 0
+        keep = [b for b in range(int(label.max()) + 1) if (label == b).sum() >= min_verts]
+        for b in keep:
+            vs = np.where(label == b)[0]
+            nm = ob.copy(); nm.data = ob.data.copy()
+            nm.name = "body__b%02d" % len(out)   # 长件都是身体：不继承 hair_long 等误判前缀，否则 G6 类别判错
+            # 面归属众数（块界顶点在两侧各留一份 → 不丢面、无洞）；顶点因此允许重复，
+            # verify 按 source 去重守恒（2026-12-10：按顶点删会让 985 面消失成缝）
+            faces_b = [f.index for f in me.polygons
+                       if max(set(label[v] for v in f.vertices),
+                               key=[label[v] for v in f.vertices].count) == b]
+            src_of = ob.get("source_verts")
+            bm = bmesh.new(); bm.from_mesh(nm.data)
+            bm.verts.ensure_lookup_table(); bm.faces.ensure_lookup_table()
+            orig_idx = {v: v.index for v in bm.verts}
+            drop_f = [f for f in bm.faces if f.index not in set(faces_b)]
+            bmesh.ops.delete(bm, geom=drop_f, context="FACES")
+            new_src = [src_of[orig_idx[v]] for v in bm.verts if v.link_faces] if src_of else []
+            bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+            bm.to_mesh(nm.data); bm.free()
+            if new_src:
+                nm["source_verts"] = new_src
+            nm.parent = arm
+            nm.matrix_parent_inverse = ob.matrix_parent_inverse
+            bpy.context.collection.objects.link(nm)
+            out.append((nm, dict(name=nm.name, zone="body", side=m.get("side", "-"),
+                                 verts=len(nm.data.vertices), faces=len(nm.data.polygons),
+                                 shells=1)))
+        info.append((m["name"], n, len(keep)))
+        bpy.data.objects.remove(ob, do_unlink=True)
+    if not quiet:
+        for nm, nv, nb in info:
+            print("SPLIT-tall %s v=%d → %d 块（件内区域生长）" % (nm, nv, nb))
+    return out
+
+
 def _z_split(items):
     """按壳重心 z 从低到高切两段（下半段先攒到总量一半）。确定性，不随排序抖动。"""
     def cz(it):
@@ -646,14 +891,19 @@ def verify(body, made):
     me = body.data
     total = sum(m["verts"] for _, m in made)
     maxd = 0.0
+    covered = set()
     for ob, m in made:
         src = list(ob["source_verts"])
+        covered.update(src)
         for i, gi in enumerate(src):
             a = ob.data.vertices[i].co
             b = me.vertices[gi].co
             maxd = max(maxd, max(abs(a[k] - b[k]) for k in range(3)))
+    all_src = set(range(len(me.vertices)))
+    match = covered == all_src          # 去重守恒：允许块界顶点两侧各留一份
     return {"verts_src": len(me.vertices), "verts_parts": total,
-            "verts_match": total == len(me.vertices),
+            "dup_verts": total - len(covered),
+            "verts_match": match,
             "max_delta_mm": round(maxd * 1000.0, 6)}
 
 
@@ -671,6 +921,10 @@ def main(argv=None) -> int:
         print("ARMATURE|MISSING|scene has no armature; 无骨架件请加 --no-rig（ADR-009 L0）",
               file=sys.stderr)
         return 2
+    global _LR_SIGN
+    if arm is not None:
+        _LR_SIGN = lr_sign_from_rig(arm)
+        print(f"SPLIT side-convention .L在{'+x' if _LR_SIGN > 0 else '-x'}")
     if arm is None:
         meshes = [ob for ob in bpy.context.scene.objects if ob.type == "MESH" and ob.data]
     else:
@@ -678,6 +932,29 @@ def main(argv=None) -> int:
     if not meshes:
         print("ARMATURE|MISSING|no mesh to split", file=sys.stderr)
         return 2
+    if "fold-only" in o:
+        # 输入已经是拆件产物：只做「小件就近折叠」，不重新拆 body（拆件阶段会丢原 meta）。
+        made = []
+        for m in meshes:
+            vm = len(m.data.vertices)
+            if vm < 1:
+                continue
+            made.append((m, dict(name=m.name, zone=m.name.split("_")[0], side="-",
+                                 verts=vm, faces=len(m.data.polygons), shells=1)))
+        zs = [(m.matrix_world @ v.co).z for m in meshes for v in m.data.vertices]
+        height = (max(zs) - min(zs)) if zs else 1.0
+        tot = sum(mm["verts"] for _, mm in made)
+        mv = int(float(o.get("min-verts", 8) or 8))
+        made, fstat = fold_small(made, min_verts=mv, cap_verts=int(0.35 * tot),
+                                 height=height, quiet="quiet" in o)
+        vsum = sum(mm["verts"] for _, mm in made)
+        if vsum != tot:
+            print(f"折小件后顶点不守恒 {vsum} != {tot}", file=sys.stderr)
+            return 1
+        print(f"FOLDONLY parts={len(made)} verts={tot} folded={fstat['folded']} kept={fstat['kept']}")
+        bpy.ops.wm.save_as_mainfile(filepath=str(Path(o["out"]).resolve()))
+        return 0
+
     want = o.get("body")
     body = next((m for m in meshes if m.name == want), None) if want else None
     if body is None:
@@ -687,6 +964,24 @@ def main(argv=None) -> int:
         return 2
 
     quiet = "quiet" in o
+    # 焊接（默认关）：MMD/转换器来的网格常「每面一套顶点」，不焊就会把整模拆成每面一岛。
+    # 凌波实测 90,886 顶点里 61,232 是重复的，未焊 → 22,552 岛/中位 3 顶点 → 拆出 22,538 件，
+    # 25 格 G6 跑不完；焊 1e-4 后 29,654 顶点 / 237 岛，与芭芭拉同量级。
+    weld = float(o.get("weld", 0) or 0)
+    wmat = float(o.get("weld-mat", 0) or 0)
+    if wmat > 0:
+        v0, v1 = weld_material_aware(body, wmat, quiet=quiet)
+        print(f"SPLIT weld-mat {wmat} verts {v0}→{v1}")
+    elif weld > 0:
+        v0 = len(body.data.vertices)
+        bpy.ops.object.select_all(action="DESELECT")
+        bpy.context.view_layer.objects.active = body
+        body.select_set(True)
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.mesh.remove_doubles(threshold=weld)
+        bpy.ops.object.mode_set(mode="OBJECT")
+        print(f"SPLIT weld {weld} verts {v0}→{len(body.data.vertices)}")
     # 入口清理：导入自带/三角化留下的零面积面，先消化再拆（docs/1121 L0）
     deg_before, deg_after = clean_degenerate(body, quiet=quiet)
     if deg_before:
@@ -720,6 +1015,11 @@ def main(argv=None) -> int:
                 hair_fixed.append((m["name"], cleared))
                 if not quiet:
                     print(f"REBIND {m['name']} → {hair_bone}（清 {cleared} 组）")
+    tall = float(o.get("split-tall", 0) or 0)
+    if tall > 0 and arm is not None:
+        made = split_tall(made, arm, tall, height,
+                          min_verts=int(float(o.get("tall-min-verts", 200) or 200)),
+                          quiet=quiet, o_pen=o.get("tall-pen"))
     chk = verify(body, made)
     deg_parts = sum(1 for (ob, _m) in made for p in ob.data.polygons if p.area < 1e-10)
     if deg_parts:
@@ -733,11 +1033,24 @@ def main(argv=None) -> int:
         except Exception:   # 闸门模块不在时退回 45%（同一口径，仅防漂）
             cap = int(0.45 * len(body.data.vertices))
         merged = merge_zones(made, quiet=quiet, cap_verts=cap)
+        made = merged
         rows = [m for _, m in merged]
         nparts = len(merged)
         vsum = sum(r["verts"] for r in rows)
         if vsum != chk["verts_parts"]:
             print(f"合并后顶点不守恒 {vsum} != {chk['verts_parts']}", file=sys.stderr)
+            return 1
+    mv = int(float(o.get("min-verts", 0) or 0))
+    if mv > 0:
+        folded, fstat = fold_small(made, min_verts=mv,
+                                   cap_verts=int(0.35 * len(body.data.vertices)),
+                                   height=height, quiet=quiet)
+        made = folded
+        rows = [m for _, m in made]
+        nparts = len(made)
+        vsum = sum(r["verts"] for r in rows)
+        if vsum != chk["verts_parts"]:
+            print(f"折小件后顶点不守恒 {vsum} != {chk['verts_parts']}", file=sys.stderr)
             return 1
     doc = {"tool_rev": PART_SPLIT_REV, "arm": arm.name if arm else "-", "no_rig": no_rig,
            "src": body.name,

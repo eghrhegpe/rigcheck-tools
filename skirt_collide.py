@@ -78,8 +78,23 @@ else:
         co=[[round(me.vertices[i].co.x,4),round(me.vertices[i].co.y,4),round(me.vertices[i].co.z,4)] for i in idx]
         json.dump({"n":len(me.vertices),"idx":idx,"co":co},open(legcache,"w"))
         print("LEGSET saved %s faces=%d verts=%d"%(legcache,len(ft),len(idx)))
-fs_idx=[tuple(p.vertices) for p in fs]
-ft_idx=[tuple(p.vertices) for p in ft]
+fs_idx=[];ft_idx=[]
+fs_owner=[];ft_owner=[]
+_legname={}
+for n,i in gi.items():
+    if n.startswith(("DEF-thigh","DEF-shin")): _legname[i]=n
+for pi,p in enumerate(fs):
+    for k in range(1,len(p.vertices)-1):
+        fs_idx.append((p.vertices[0],p.vertices[k],p.vertices[k+1])); fs_owner.append(pi)
+for pi,p in enumerate(ft):
+    for k in range(1,len(p.vertices)-1):
+        ft_idx.append((p.vertices[0],p.vertices[k],p.vertices[k+1])); ft_owner.append(pi)
+def domleg(poly_index):
+    p=ft[poly_index]; best=(None,-1.0)
+    for vi in p.vertices:
+        for g in me.vertices[vi].groups:
+            if g.group in _legname and g.weight>best[1]: best=(_legname[g.group],g.weight)
+    return best[0] or "none"
 
 # ---- 测量：同一套面索引，只换顶点坐标 ----
 def build():
@@ -94,7 +109,7 @@ def build():
             for k in range(1,len(idxt)-1):
                 idx.append((base,base+k,base+k+1))
         return BVHTree.FromPolygons(verts,idx,all_triangles=True)
-    out=len(tr(fs_idx).overlap(tr(ft_idx)))
+    out=set(tr(fs_idx).overlap(tr(ft_idx)))
     ev.to_mesh_clear()
     return out
 
@@ -103,16 +118,17 @@ for pb in arm.pose.bones:
     pb.matrix_basis=Matrix.Identity(4)
     for c in pb.constraints: c.mute=True
 bpy.context.view_layer.update()
-pairs_rest=build()
+set_rest=build(); pairs_rest=len(set_rest)
 
 pb=arm.pose.bones["DEF-thigh.L"]
-pb.rotation_mode="XYZ"; pb.rotation_euler=(math.radians(ang),0,0)
+if not os.environ.get("SKIRT_ONLY"):
+    pb.rotation_mode="XYZ"; pb.rotation_euler=(math.radians(ang),0,0)
 fdeg=float(argv[2]) if len(argv)>2 else 0.0
-automap=(len(argv)>3 and argv[3]=="automap")
+automap=("automap" in argv)
 if automap:
     cbx=sum((body.matrix_world@v.co).x for v in me.vertices)/len(me.vertices)
     cby=sum((body.matrix_world@v.co).y for v in me.vertices)/len(me.vertices)
-    side=argv[4] if len(argv)>4 else "L"
+    side=next((a.split("=",1)[1] for a in argv if a.startswith("side=")),"L")
     tban=arm.data.bones.get("DEF-thigh."+side)
     th_ang=0.0
     if tban:
@@ -124,11 +140,12 @@ if automap:
         h=arm.matrix_world@b.head_local
         a=math.atan2(h.y-cby,h.x-cbx)
         w=max(0.0,math.cos(a-th_ang))
-        if w<0.10: continue
+        if w<0.10: w=0.10  # 未驱动扇区停在原位会把裙摆按住，给底线跟随
         q=arm.pose.bones.get(b.name)
         if not q: continue
-        q.rotation_mode="XYZ"; q.rotation_euler=(math.radians(0.7*ang*w),0,0)
-        mapped.append((b.name,round(w,2),round(0.7*ang*w,1)))
+        LR=float(os.environ.get("SKIRT_FOLLOW","0.7"))
+        q.rotation_mode="XYZ"; q.rotation_euler=(math.radians(LR*ang*w),0,0)
+        mapped.append((b.name,round(w,2),round(LR*ang*w,1)))
     print("AUTOMAP|side=%s|thigh_ang=%.0f|chains=%s"%(side,math.degrees(th_ang),
           ", ".join("%s w=%.2f deg=%.1f"%m for m in mapped)))
 elif fdeg:
@@ -137,6 +154,18 @@ elif fdeg:
         if q:
             q.rotation_mode="XYZ"; q.rotation_euler=(math.radians(fdeg),0,0)
 bpy.context.view_layer.update()
-pairs_pose=build()
+set_pose=build(); pairs_pose=len(set_pose)
 print("COLLIDE skirtfaces=%d legfaces=%d rest=%d pose=%d delta=%d"%(
     len(fs),len(ft),pairs_rest,pairs_pose,pairs_pose-pairs_rest))
+new=[q for q in set_pose if q not in set_rest]
+if new:
+    zb={};bb={}
+    for ti,tj in new:
+        ps=fs_idx[ti]; zm=sum(z[vi] for vi in ps)/3.0
+        kb="%.2f"%(math.floor(zm*10)/10.0); zb[kb]=zb.get(kb,0)+1
+        nm=domleg(ft_owner[tj]); bb[nm]=bb.get(nm,0)+1
+    top=", ".join("%s n=%d"%(k,v) for k,v in sorted(zb.items(),key=lambda t:-t[1])[:4])
+    print("DELTA_Z %s"%top)
+    print("DELTA_BONE %s"%", ".join("%s n=%d"%(k,v) for k,v in sorted(bb.items(),key=lambda t:-t[1])[:4]))
+    sk_w=sum(1 for ti,_ in new if all(ws[vi]>0.05 for vi in fs_idx[ti]))
+    print("DELTA_SKWEIGHT covered=%d/%d"%(sk_w,len(new)))

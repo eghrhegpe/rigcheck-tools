@@ -148,7 +148,7 @@ def geodesic_partition(V, E, hand, tips):
 
 
 def render_side(side, part=None, modes=MODES, az=8, out_dir="", ortho=0.13, px=(1100, 800),
-                merge=0.018):
+                merge=0.018, merge_mode="dist"):
     import finger_count as fc
     import saliency as sl
     bone = "DEF-hand." + side
@@ -162,7 +162,7 @@ def render_side(side, part=None, modes=MODES, az=8, out_dir="", ortho=0.13, px=(
     hand = _hand_verts(m, bone)
     if not hand:
         return {"side": side, "skip": "%s 无手部权重" % pn}
-    r = fc.count_side(side, pn, bone, merge)
+    r = fc.count_side(side, pn, bone, merge, merge_mode=merge_mode)
     tips = [int(np.argmin(np.linalg.norm(V - np.array(p), axis=1))) for _d, p in r["points"]]
     own, D = geodesic_partition(V, E, hand, tips)
     c, n = part_matrix(V[hand])
@@ -260,7 +260,8 @@ def main(argv=None):
     out = str(o.get("out", "/tmp/hand_views"))
     ortho = float(o.get("ortho", 0.13))
     res = [render_side(s, o.get("part") if s == "L" else o.get("part-r"), modes, az, out, ortho,
-                       merge=float(o.get("merge", 0.018)))
+                       merge=float(o.get("merge", 0.018)),
+                       merge_mode=str(o.get("merge-mode", "ratio")).lower())
            for s in sides]
     for r in res:
         if r.get("skip"):

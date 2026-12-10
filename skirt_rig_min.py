@@ -1,0 +1,125 @@
+"""给新生成源做「最小承载骨 + 裙层权重」：只建 pelvis/thigh 四根骨，只给裙岛和腿岛权重。
+
+定位全部从网格自己量（不继承旧骨架）：
+- 腿岛 = z 在 0.10–0.52、bins≤14、rmax<0.16 的两个大岛，按 x 中心分左右；
+- 髋点 = 腿岛最高点；膝/踝 = 腿岛最低点；
+- 骨盆中心 = 两髋中点。
+
+裙权重：环向 36 bins 判群体 → 角向 10cm 过渡带线性混合绑 thigh.L/R，靠近腰口的部分渐变为 pelvis。
+
+用法：blender -b -P _rigcheck/skirt_rig_min.py -- <mesh.glb> <out.glb> [ZCAP=0.68] [BAND=0.10]
+"""
+import bpy, sys, math, bmesh
+from collections import Counter
+from mathutils import Vector, Matrix
+
+argv = sys.argv[sys.argv.index("--") + 1:]
+src, outg = argv[0], argv[1]
+def arg(k, d):
+    for a in argv:
+        if a.startswith(k + "="):
+            return type(d)(a.split("=", 1)[1])
+    return d
+ZCAP = arg("ZCAP", 0.68); BAND = arg("BAND", 0.10); FILLBODY = arg("FILLBODY", 1)
+WPZ = arg("WPZ", 0.10)   # 腰口渐变带高度：越大越「腰固定、下摆随腿」
+
+bpy.ops.wm.read_factory_settings(use_empty=True)
+bpy.ops.import_scene.gltf(filepath=src)
+o = max([x for x in bpy.data.objects if x.type == "MESH"], key=lambda x: len(x.data.vertices))
+me = o.data; mw = o.matrix_world; n = len(me.vertices)
+co = [mw @ v.co for v in me.vertices]
+cx = sum(c.x for c in co) / n; cy = sum(c.y for c in co) / n
+H = max(c.z for c in co) - min(c.z for c in co)
+
+bm = bmesh.new(); bm.from_mesh(me); bm.verts.ensure_lookup_table()
+seen = set(); isl = []
+for f in bm.faces:
+    if f.index in seen: continue
+    st = [f]; seen.add(f.index); fs = [f.index]
+    while st:
+        c = st.pop()
+        for e in c.edges:
+            for nf in e.link_faces:
+                if nf.index not in seen: seen.add(nf.index); st.append(nf); fs.append(nf.index)
+    isl.append(sorted({vi for fi in fs for vi in me.polygons[fi].vertices}))
+bm.free()
+
+def stat(vs):
+    zs = [co[i].z for i in vs]; xs = [co[i].x for i in vs]; ys = [co[i].y for i in vs]
+    rs = [math.hypot(co[i].x - cx, co[i].y - cy) for i in vs]
+    b = len({int((math.atan2(co[i].y - cy, co[i].x - cx) + math.pi) / (2 * math.pi) * 36) % 36 for i in vs})
+    return min(zs), max(zs), sum(xs) / len(xs), sum(ys) / len(ys), max(rs), b
+
+# 腿：竖筒状、z 低、横向跨过中心（这件的两条腿并得很近，用整筒 + 按 x 分左右）
+legV = set(); ztop = 0.0; xlo = 9.0; xhi = -9.0
+for vs in isl:
+    if len(vs) < 300: continue
+    zs = [co[i].z for i in vs]; xs = [co[i].x for i in vs]
+    z0, z1 = min(zs), max(zs)
+    if z1 < 0.55 and z0 < 0.30 and (min(xs) - cx) < 0.01 < (max(xs) - cx):
+        legV |= set(vs); ztop = max(ztop, z1)
+        xlo = min(xlo, min(xs)); xhi = max(xhi, max(xs))
+if not legV:
+    print("LEG_NOT_FOUND"); sys.exit(1)
+print("LEGTUBE n=%d z1=%.3f x[%.3f,%.3f]" % (len(legV), ztop, xlo, xhi))
+
+SR = 0.12
+grp = []
+for vs in isl:
+    if len(vs) < 300: continue
+    z0, z1, mx, my, rm, b = stat(vs)
+    if z0 > 0.38 and z1 <= ZCAP and rm >= SR: grp.append(vs)
+skirtV = {i for vs in grp for i in vs}
+zs = [co[i].z for i in skirtV]
+print("SKIRTGROUP islands=%d verts=%d z %.2f-%.2f" % (len(grp), len(skirtV), min(zs), max(zs)))
+
+# ---- 骨架 ----
+hipx = {"L": xhi - 0.018, "R": xlo + 0.018}
+hipy = sum(co[i].y for i in legV) / len(legV)
+hipz = ztop
+hip = [(hipx["L"], hipy, hipz), (hipx["R"], hipy, hipz)]
+print("HIP L(%.3f,%.3f,%.3f) R(%.3f,%.3f,%.3f)" % (hip[0] + hip[1]))
+pc = Vector(((hip[0][0] + hip[1][0]) / 2, (hip[0][1] + hip[1][1]) / 2, (hip[0][2] + hip[1][2]) / 2))
+
+ad = bpy.data.armatures.new("SKEL_MIN"); ao = bpy.data.objects.new("SKEL_MIN", ad)
+bpy.context.scene.collection.objects.link(ao)
+bpy.context.view_layer.objects.active = ao
+bpy.ops.object.mode_set(mode="EDIT")
+eb = ad.edit_bones
+def mk(nm, h, t, par=None):
+    b = eb.new(nm); b.head = Vector(h); b.tail = Vector(t); b.parent = par; return b
+pel = mk("DEF-pelvis", (pc.x, pc.y, pc.z), (pc.x, pc.y, pc.z + 0.05))
+for i, side in enumerate("LR"):
+    h = Vector(hip[i])
+    mk("DEF-pelvis." + side, (pc.x, pc.y, pc.z), h, pel)
+    mk("DEF-thigh." + side, h, Vector((h.x, h.y, h.z - 0.20)), pel)
+bpy.ops.object.mode_set(mode="OBJECT")
+print("BONES", [b.name for b in ad.bones])
+
+# ---- 父子关系 + 权重 ----
+o.parent = ao
+mod = o.modifiers.new("Armature", "ARMATURE"); mod.object = ao
+G = {nm: o.vertex_groups.new(name=nm) for nm in ("DEF-pelvis", "DEF-pelvis.L", "DEF-pelvis.R", "DEF-thigh.L", "DEF-thigh.R")}
+
+zlo = min(co[i].z for i in skirtV); zhi = max(co[i].z for i in skirtV)
+for i in skirtV:
+    x = co[i].x - pc.x; z = co[i].z
+    wl = max(0.0, min(1.0, (x + BAND) / (2 * BAND)))     # 1=左 0=右
+    wp = max(0.0, min(1.0, (z - (zhi - WPZ)) / WPZ))     # 腰口渐变为骨盆
+    G["DEF-pelvis.L"].add([i], wl * wp, "REPLACE")
+    G["DEF-pelvis.R"].add([i], (1 - wl) * wp, "REPLACE")
+    G["DEF-thigh.L"].add([i], wl * (1 - wp), "REPLACE")
+    G["DEF-thigh.R"].add([i], (1 - wl) * (1 - wp), "REPLACE")
+nl = nr = 0
+for i in legV:
+    if i in skirtV: continue
+    if co[i].x >= pc.x: G["DEF-thigh.L"].add([i], 1.0, "REPLACE"); nl += 1
+    else: G["DEF-thigh.R"].add([i], 1.0, "REPLACE"); nr += 1
+print("WEIGHTS skirt=%d legs=%d/%d" % (len(skirtV), nl, nr))
+if FILLBODY:
+    rest = [i for i in range(n) if i not in skirtV and i not in legV]
+    G["DEF-pelvis"].add(rest, 1.0, "REPLACE")
+    print("FILLBODY pelvis=%d (躯干/头发等刚性跟随骨盆，避免抬腿时假分离)" % len(rest))
+
+bpy.ops.export_scene.gltf(filepath=outg, export_format="GLB", use_selection=False, export_animations=False)
+print("OUT", outg)

@@ -53,6 +53,27 @@ def dedupe_tips(points, dists, merge=0.018):
     return kept
 
 
+def dedupe_tips_by_ratio(points, dists, ratios, same_ratio=0.90):
+    """按「绕行比」去重（纯函数）：只有 geo/euclid ≥ same_ratio 才算同一指的重复凸起。
+
+    为什么放弃距离阈值：koharu 两侧都是「5 长 + 2 短（拇指侧）」共 7 个凸起，近对只隔
+    14–18mm，但它们的测地绕行比只有 0.18–0.71——中间隔着蹼，是两根真指。按 18mm 去重会
+    把真指并掉（数成 5/6），而且阈值在 14–18mm 区间来回抖。`ratios[(i,j)]` 取 tip i/j 的
+    geo/euclid；缺项按 0（视为分指，宁可多数不可漏数）。
+    """
+    kept = []
+    for i in np.argsort(-np.asarray(dists)):
+        dup = False
+        for k, _ in kept:
+            r = ratios.get((min(int(i), int(k)), max(int(i), int(k))), 0.0)
+            if r >= same_ratio:
+                dup = True
+                break
+        if not dup:
+            kept.append((int(i), float(dists[i])))
+    return kept
+
+
 def finger_verdict(n_digits, expect=5):
     """判词（纯函数）：少指/多指/正常。"""
     if n_digits < expect:
@@ -144,7 +165,8 @@ HAND_GROUP_PAT = re.compile(
     r"(hand|finger|thumb|f_index|f_middle|f_ring|f_pinky|(^|[^a-z])f\d)", re.I)
 
 
-def count_side(side, part=None, bone=None, merge=0.018, expect=5, strict_side=False):
+def count_side(side, part=None, bone=None, merge=0.018, expect=5, strict_side=False,
+               merge_mode="dist", same_ratio=0.90):
     bone = bone or ("DEF-hand." + side)
     arm = next((o for o in bpy.data.objects if o.type == "ARMATURE" and bone in o.data.bones), None)
     if arm is None:
@@ -237,7 +259,12 @@ def count_side(side, part=None, bone=None, merge=0.018, expect=5, strict_side=Fa
         if prom > prom_min and d[g] > 0.35 * dmax:   # 腕环侧也有浅凸起，按测地深度滤掉
             tips.append(g)
             dd.append(d[g])
-    kept = dedupe_tips([V[i] for i in tips], dd, merge)
+    if merge_mode == "ratio":
+        wp = tip_pair_web(V, adj, hand, tips, merge_pairs=1.0)
+        rat = {(min(p["i"], p["j"]), max(p["i"], p["j"])): float(p["ratio"]) for p in wp["pairs"]}
+        kept = dedupe_tips_by_ratio([V[i] for i in tips], dd, rat, same_ratio)
+    else:
+        kept = dedupe_tips([V[i] for i in tips], dd, merge)
     digits = [(float(dd[k]), [round(float(x), 3) for x in V[tips[k]]]) for k, _ in kept]
     digits.sort(key=lambda t: -t[0])
     tip_ids = [tips[k] for k, _ in kept]
@@ -245,7 +272,7 @@ def count_side(side, part=None, bone=None, merge=0.018, expect=5, strict_side=Fa
     return {"side": side, "part": part, "bone": bone, "hand_verts": len(hand),
             "web": web,
             "geo_max_mm": round(float(max(d[i] for i in hand)) * 1000.0, 1),
-            "tip_candidates": len(tips), "digits": len(digits),
+            "tip_candidates": len(tips), "digits": len(digits), "merge_mode": merge_mode,
             "points": digits, "verdict": finger_verdict(len(digits), expect)}
 
 
@@ -255,12 +282,15 @@ def main(argv=None):
     o = parse_kv_argv(argv)
     sides = ["L", "R"] if str(o.get("side", "both")).lower() in ("both", "lr") else [str(o.get("side")).upper()[:1]]
     merge = float(o.get("merge", 0.018))
+    merge_mode = str(o.get("merge-mode", "dist"))
+    same_ratio = float(o.get("same-ratio", 0.90))
     expect = int(o.get("expect", 5))
     out = []
     for s in sides:
         try:
             r = count_side(s, o.get("part") if s == "L" else o.get("part-r"),
-                           o.get("bone") if s == "L" else o.get("bone-r"), merge, expect)
+                           o.get("bone") if s == "L" else o.get("bone-r"), merge, expect,
+                           merge_mode=merge_mode, same_ratio=same_ratio)
         except Exception as e:                       # 半身像/无手件：记 SKIP 不判死
             print("FINGER %s SKIP %s" % (s, e))
             continue

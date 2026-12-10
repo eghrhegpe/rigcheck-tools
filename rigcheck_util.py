@@ -1413,12 +1413,34 @@ def side_of(name: str, default=None):
     return m.group(1) if m else default
 
 
-def side_or_x(name: str, x_mean: float) -> str:
-    """先认名字，认不出才用重心 x 符号（`part_split` 的绑前口径；中线件 x≈0 → R）。"""
+def side_or_x(name: str, x_mean: float, l_sign: int = -1) -> str:
+    """先认名字，认不出才用重心 x 符号（`part_split` 的绑前口径；中线件 x≈0 → R）。
+
+    `l_sign` 说明该骨架的 `.L` 在 +x（+1）还是 −x（−1）。**不能写死**：MMD/PMX 与
+    Rigify 来源的骨架两边都见过，凌波实测 `DEF-upper_arm.L` 头 x=+0.090，而旧口径
+    按 `x<0 → L` 兜底，把 42 件 `arm_L_*` 判到了右侧（件名 L、主导骨 `DEF-forearm.R`）。
+    默认 −1 保持历史行为，只有调用方显式传入才改变。
+    """
     s = side_of(name)
     if s:
         return s
-    return "L" if x_mean < 0 else "R"
+    if x_mean == 0:
+        return "R"
+    return "L" if (x_mean * (1 if l_sign >= 0 else -1)) > 0 else "R"
+
+
+def lr_sign_from_rig(arm) -> int:
+    """从骨架自身判定 `.L` 在 +x(+1) 还是 −x(−1)；找不到带侧骨就回 −1（历史默认）。"""
+    import bpy  # noqa: F401  （只为了与同模块其他 blender 辅助保持一致）
+
+    for b in arm.data.bones:
+        n = side_of(b.name)
+        if n != "L":
+            continue
+        x = float(b.head_local.x)
+        if abs(x) > 0.01:
+            return 1 if x > 0 else -1
+    return -1
 
 
 IK_P99_GATE = 1.20

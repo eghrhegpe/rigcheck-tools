@@ -51,6 +51,14 @@ TOOLS = {
         "file": "bone_fit.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "骨架贴合检查：逐骨采样点六向射线判内外 + 最近表面距离 + 骨长；可出骨管叠加图",
     },
+    "boundary_step": {
+        "file": "boundary_step.py", "runner": "blender_file", "digest": ["PAIRS"], "entry": "step",
+        "purpose": "块界/件界位移阶跃（只读）：跨件近邻对在 4 个极端姿态下的位移比与绝对 mm，按 rest 间距分桶；body 块间单独统计（docs/1071 廿五轮）",
+    },
+    "mesh_health": {
+        "file": "mesh_health.py", "runner": "blender_script", "digest": ["HEALTH"], "entry": "health",
+        "purpose": "入口网格健康检查（只读）：顶点/面/三角比/重复顶点率/连通岛中位，判 HEALTHY-WARN-BAD，只建议 weld 不执行（docs/1071 廿三轮）",
+    },
     "bone_map_check": {
         "file": "bone_map_check.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "骨骼映射五层体检：L0 单根树/L1 15 必需骨（直名-推演-副本）/L2 父链与脚链接续/L3 膝踝比例/L4 转 15° 量权重位移（docs/1071）",
@@ -90,6 +98,10 @@ TOOLS = {
     "hand_accept": {
         "file": "hand_accept.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "手部验收一条命令：指数量/蹼比/跨链串/指骨覆盖/20°动作档，五判据一表一总判（见 ADR 二十.96）",
+    },
+    "mesh_si": {
+        "file": "mesh_si.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "真三角求交自交探针（BVH）：rest/姿势都能量，并按指对分组带穿深与跨度，补粗检漏读（ADR 二十.105）",
     },
     "hand_web_cut": {
         "file": "hand_web_cut.py", "runner": "blender_script", "digest": None, "entry": "raw",
@@ -384,6 +396,22 @@ TOOLS = {
     "uv_peek": {
         "file": "uv_peek.py", "runner": "python", "digest": ("UV", "岛"),
         "doc": "docs/727", "what": "UV 岛统计：岛数/面积占比/密度（技能包在直调）",
+    },
+    "uv_regen": {
+        "file": "uv_regen.py", "runner": "python", "digest": ("UV", "重出"),
+        "purpose": "一条命令重出 UV：清点孤立点/退化面 → optcuts|xatlas|smart → pack → 当场出读数（ADR 二十.109）",
+    },
+    "uv_chart_shape": {
+        "file": "uv_chart_shape.py", "runner": "python", "digest": ("UV", "形状"),
+        "purpose": "量岛的胖瘦：紧凑度 4πA/P²、包围盒填充率、PCA 细长比、图集利用率——片少不等于好打包",
+    },
+    "uv_seam_metrics": {
+        "file": "uv_seam_metrics.py", "runner": "python", "digest": ("UV", "缝"),
+        "purpose": "缝/UV 质量读数：岛数（走 uv_peek 唯一口径）、面积畸变分位、缝长密度、缝压折边比例；--xatlas 可现场对照一轮（ADR 二十.107）",
+    },
+    "uv_swap": {
+        "file": "uv_swap.py", "runner": "python", "digest": ("UV", "装回"),
+        "purpose": "把重出的 UV 装回原 .blend（只改 UV 层，权重/形态键零改动），并按面把旧贴图重采样到新 UV；--verify 装完复核岛数缝长（ADR 二十.110）",
     },
     "uv_area_budget": {
         "file": "uv_area_budget.py", "runner": "python", "digest": ("UV", "预算"),
@@ -944,3 +972,27 @@ TOOLS["skirt_autobone"] = {"file": "skirt_autobone.py", "runner": "blender_scrip
                            "purpose": "无头跑 ColeHu 裙骨插件：岛筛裙片→8 链×4 节，导出带 AutoSkirt 的 GLB"}
 TOOLS["semantic_bind_audit"] = {"file": "semantic_bind_audit.py", "runner": "blender_script", "digest": None, "entry": "raw",
                                 "purpose": "岛级语义体检：裙摆绑手骨（SKIRT_ON_ARM）/头绑腿（HEAD_ON_LEG），一次扫全库"}
+
+TOOLS["stride_probe"] = {"file": "stride_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+                         "purpose": "分腿探针：±0.6D 分腿 + 单挪本侧足 IK，逐顶点对本侧足骨 pose∘rest⁻¹ 残差（比站立口径灵敏约 3×）"}
+TOOLS["foot_scale_probe"] = {"file": "foot_scale_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+                             "purpose": "足区对角线归一口径：分腿 ±0.6D 抬脚 0.15D，输出 p99/D 供跨尺寸比较"}
+TOOLS["foot_dual_probe"] = {"file": "foot_dual_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+                            "purpose": "足部双口径：shipped（B-Bone 生效）与 lbs（关段纯 LBS）同件对照，附 e_full 量化 B-Bone 干扰"}
+TOOLS["bbone_strip_test"] = {"file": "bbone_strip_test.py", "runner": "blender_script", "digest": None, "entry": "raw",
+                             "purpose": "B-Bone 剥离单侧实验：原状 vs bbone_segments=1 的 e_own/e_full 对照，验证关段后 e_full→0"}
+
+TOOLS["cross_contrib_probe"] = {"file": "cross_contrib_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+                                "purpose": "足区跨侧贡献 D_cross=|p_all−p_same|：纯权重项，干净件恒 0，与足骨段数/B-Bone 无关"}
+TOOLS["foot_cross_repair"] = {"file": "foot_cross_repair.py", "runner": "blender_script", "digest": None, "entry": "raw",
+                              "purpose": "足区跨侧权重定点修复：关段量 D_cross→移对侧组→本侧归一→限 4 影响，APPLY=1 落盘"}
+
+TOOLS["foreign_weight_probe"] = {"file": "foreign_weight_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+                                 "purpose": "肢体异链权重探针 REGION=foot|hand：D_foreign=|p_all−p_local| + 三桶质量（对侧/他肢/躯干），"
+                                            "run_probe() 返 dict 供 run.py wforeign 与参照回归共用"}
+TOOLS["hand_dead_probe"] = {"file": "hand_dead_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+                            "purpose": "手区响应归因 SIDE/DISP：走 rigify 控制骨平移，量盒内顶点位移，反查不动顶点的实际绑定；"
+                                       "用于区分「本链赋权少」与「本链零权重、几何被别人接管」"}
+TOOLS["foreign_clean"] = {"file": "foreign_clean.py", "runner": "blender_script", "digest": None, "entry": "raw",
+                          "purpose": "异链权重定点清理 REGION/SIDE/APPLY：按质量（非残差）移对侧+他肢→归一→空则回填锚骨，"
+                                     "与探针共用 local 定义，专治「修完不绿」的个位数漏点"}

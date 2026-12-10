@@ -29,6 +29,10 @@ THRESHOLDS = {
     # 参照实测定基线 7.19mm（n=818 足骨主导顶点，整脚同挪 40mm）。残差来自 足先EX
     # 未同挪 + 脚踝弯折的自然混合。阈值取 20mm：能抓 96/28.8 这类撕裂，又不误杀踝部混合。
     "foot_rigid_res_p99_mm": 20.0,
+    # 异链权重：判据是质量分数，不是 mm（§二十.104：mm = 质量 × 探针位移）
+    "foreign_cross_max": 0.01,
+    "foreign_limb_max": 0.02,
+    "chain_med_min": 0.80,
 }
 
 
@@ -143,6 +147,33 @@ def main():
             fails.append("foot rigid residual p99 %.2fmm > %.2fmm"
                          % (rigid_res_p99, THRESHOLDS["foot_rigid_res_p99_mm"]))
 
+
+    # 第 7 条（ADR §二十.104）：异链权重必须数值零，且手区必须真由手骨驱动。
+    # 单看 D_foreign 会漏 koharu 型「假死」（本链中位 0.15、残差却是 0）。
+    # 放最后：run_probe 会静音 action / 强制 IK，别影响前面几条的姿态基线。
+    try:
+        import foreign_weight_probe as fwp
+        rep = fwp.run_probe("hand")
+        for sd in ("L", "R"):
+            m = rep["sides"].get(sd) or {}
+            if "error" in m:
+                fails.append("异链权重 %s 取不到样本：%s" % (sd, m["error"]))
+                continue
+            if m["cross_max"] > THRESHOLDS["foreign_cross_max"]:
+                fails.append("异链权重 %s 对侧 %.4f > %.3f"
+                             % (sd, m["cross_max"], THRESHOLDS["foreign_cross_max"]))
+            if m["limb_max"] > THRESHOLDS["foreign_limb_max"]:
+                fails.append("异链权重 %s 同侧他肢 %.3f > %.2f"
+                             % (sd, m["limb_max"], THRESHOLDS["foreign_limb_max"]))
+            if m["chain_med"] < THRESHOLDS["chain_med_min"]:
+                fails.append("异链权重 %s 本链权重中位 %.2f < %.2f（假死）"
+                             % (sd, m["chain_med"], THRESHOLDS["chain_med_min"]))
+        print("FOREIGN %s" % " ".join("%s 对侧 %.4f/他肢 %.3f/躯干 %.2f/本链 %.2f" % (
+            sd, rep["sides"][sd].get("cross_max", -1), rep["sides"][sd].get("limb_max", -1),
+            rep["sides"][sd].get("torso_max", -1), rep["sides"][sd].get("chain_med", -1))
+            for sd in ("L", "R")))
+    except Exception as exc:      # 探针自身崩了也是回归，不许静默通过
+        fails.append("异链权重探针异常：%s" % exc)
 
     print("REF %s" % os.path.basename(REF))
     print("W   %s" % w)

@@ -35,6 +35,7 @@ def main(argv=None):
     from rigcheck_util import ensure_utf8_stdio, parse_kv_argv
     ensure_utf8_stdio()
     o = parse_kv_argv(argv)
+    mmode = str(o.get("merge-mode", "dist"))
     import bmesh
     from mathutils import Vector
     import pose_sweep as ps
@@ -48,7 +49,7 @@ def main(argv=None):
     V = ps._co(m).astype(float)
     E = np.array([[e.vertices[0], e.vertices[1]] for e in m.data.edges])
     hand = hv._hand_verts(m, bone)
-    r = fc.count_side(side, pn, bone)
+    r = fc.count_side(side, pn, bone, merge_mode=mmode)
     tips = [int(np.argmin(np.linalg.norm(V - np.array(p), axis=1))) for _d, p in r["points"]]
     own, D = hv.geodesic_partition(V, E, hand, tips)
     counts = hv.counts_from_partition(own, np.isin(np.arange(len(V)), hand), tips)
@@ -83,10 +84,11 @@ def main(argv=None):
 
     tips10 = len(fc.count_side(side, pn, bone, 0.010)["points"])
     tips18 = len(fc.count_side(side, pn, bone, 0.018)["points"])
+    tipsr = len(fc.count_side(side, pn, bone, merge_mode="ratio")["points"])
     res = {"side": side, "part": pn, "stub_part": k, "stub_verts": len(S),
            "faces_deleted": len(kill), "ring_verts": len(ring_verts),
            "verts": [nv0, len(m.data.vertices)], "polys": [np0, len(m.data.polygons)],
-           "tips_merge10": tips10, "tips_merge18": tips18}
+           "tips_merge10": tips10, "tips_merge18": tips18, "tips_ratio": tipsr}
     print("STUBDEL " + side + "｜stub#" + str(k) + " " + str(len(S)) + " 顶点｜删面 "
           + str(len(kill)) + "｜洞口环 " + str(len(ring_verts)) + " 点塌成 1｜顶点 "
           + str(nv0) + "→" + str(len(m.data.vertices)) + "｜指管 merge10=" + str(tips10)

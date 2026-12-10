@@ -20,9 +20,18 @@ def t_overall_skip_only():
 
 
 def t_min_cover_drops_small_region():
-    cov = {"a": {"region": 40, "cover": 0.92}, "b": {"region": 11, "cover": 0.50}}
+    cov = {"DEF-f1.02.L": {"region": 40, "cover": 0.92},
+           "DEF-f2.03.L": {"region": 11, "cover": 0.50}}
     v, n = ha.min_cover(cov)
     assert abs(v - 0.92) < 1e-9 and n == 1.0, "11 点的小区不该判红"
+
+
+def t_min_cover_skips_proximal_seg():
+    # 指根（.01）天然由掌骨主导：把它算进覆盖会稳定误红（v3 L 实测 f1.01 0.379）
+    cov = {"DEF-f1.01.L": {"region": 29, "cover": 0.379},
+           "DEF-f5.02.L": {"region": 46, "cover": 0.522}}
+    v, n = ha.min_cover(cov)
+    assert abs(v - 0.522) < 1e-9 and n == 1.0, ".01 应退出覆盖判定"
 
 
 def t_min_cover_empty():
