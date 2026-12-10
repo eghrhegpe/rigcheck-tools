@@ -85,6 +85,24 @@ def _dup_bases(arm):
     return {k: v for k, v in bases.items() if len(v) > 1}
 
 
+def classify_dups(arm, dup):
+    """同基名组里，若一个的父链上出现另一个 → 同链分段（Tripo 把骨拆主段+续段），合法；
+    只有共享同一父的平行兄弟才算真歧义。"""
+    seg, par = [], []
+    for base, names in dup.items():
+        nameset = set(names)
+        related = False
+        for n in names:
+            p, depth = arm.data.bones[n].parent, 0
+            while p and depth < 6:
+                if p.name in nameset:
+                    related = True
+                    break
+                p, depth = p.parent, depth + 1
+        (seg if related else par).append({"base": base, "names": names})
+    return seg, par
+
+
 def resolve_all(arm):
     out = {}
     for sem, (direct, derived) in CORE.items():
@@ -209,6 +227,31 @@ def check_ratio(arm, res):
     return out
 
 
+def check_zero_weights(arm, obj):
+    """空权重骨：骨架里有这根骨，但一个顶点都不归它 → 这根骨永远动不了网格。
+    DEF 两件实测：手指骨 27 / 38 根全空（CharaKit 件连 .001 续段也有 4 根空）。"""
+    if obj is None:
+        return {"n_zero": 0, "bones": [], "ringers": []}
+    vgname = {vg.index: vg.name for vg in obj.vertex_groups}
+    cnt = {}
+    for v in obj.data.vertices:
+        for g in v.groups:
+            if g.weight >= 0.3:
+                cnt[g.group] = cnt.get(g.group, 0) + 1
+    zero, no_vg, fingers = [], [], 0
+    for b in arm.data.bones:
+        gi = next((i for i, n in vgname.items() if n == b.name), None)
+        if gi is None:
+            no_vg.append(b.name)
+            continue
+        if cnt.get(gi, 0) == 0:
+            zero.append(b.name)
+            if any(k in b.name for k in ("f_", "thumb", "palm")):
+                fingers += 1
+    return {"n_zero": len(zero) + len(no_vg), "bones": (zero + no_vg)[:40],
+            "fingers": fingers, "no_vgroup": no_vg}
+
+
 def check_drive(arm, res, obj):
     """L4：转骨头，量权重区顶点位移中位数。映射对但权重不在 = 摆不动。"""
     out = {}
@@ -245,7 +288,11 @@ def check_drive(arm, res, obj):
         m2 = ev.to_mesh()
         ds = sorted((m2.vertices[i].co - rest[i]).length for i in vs if i < len(m2.vertices))
         med = ds[len(ds) // 2] if ds else 0.0
-        out[sem] = {"bone": bn, "verts": len(vs), "med_mm": round(med * 1000, 2),
+        blen = arm.data.bones[bn].length * 1000
+        out[sem] = {"bone": bn, "verts": len(vs), "bone_len_mm": round(blen, 1),
+                    "med_frac": round((med * 1000) / blen, 3) if blen else None,
+                    "thr_mm": round(max(0.8, 0.08 * blen), 2),
+                    "med_mm": round(med * 1000, 2),
                     "p90_mm": round(ds[int(len(ds) * 0.9)] * 1000, 2) if ds else 0.0}
         ev.to_mesh_clear()
         arm.pose.bones[bn].rotation_euler[2] -= math.radians(15)
@@ -268,17 +315,20 @@ def main(argv=None):
     clear_pose(arm)
     bpy.context.view_layer.update()
 
+    verbose_dups = True
     res = resolve_all(arm)
     miss = [s for s in CORE if s not in res and s not in REQ_EXCLUDE]
     miss_opt = [s for s in CORE if s not in res and s in REQ_EXCLUDE]
     derived = [s for s, (_, how) in res.items() if how == "derived"]
     dup = _dup_bases(arm)
-    dup_hit = sorted({b for v in dup.values() for b in v if b in {r[0] for r in res.values()}})
+    seg, par = classify_dups(arm, dup)
+    dup_hit = sorted(b for g in par for b in g["names"] if b in {r[0] for r in res.values()})
 
     roots, tree_probs = check_tree(arm)
     struct = check_structure(arm, res)
     ratio = check_ratio(arm, res)
     drive = check_drive(arm, res, obj)
+    zero = check_zero_weights(arm, obj)
     opt_hit = {k: next((c for c in v if c in arm.data.bones), None) for k, v in OPT.items()}
 
     reasons, verdict = [], "OK"
@@ -291,13 +341,20 @@ def main(argv=None):
     if struct:
         verdict = "BAD"
         reasons += struct
+    if seg and verbose_dups:
+        reasons.append(f"同链分段（合法，非歧义）：{len(seg)} 组 "
+                       f"{[g['base'] for g in seg][:6]}")
     if dup_hit:
         verdict = "PARTIAL" if verdict != "BAD" else verdict
-        reasons.append(f"同基名多副本且被选中：{dup_hit}（可能取到空转链）")
+        reasons.append(f"同基名平行兄弟且被选中：{dup_hit}（可能取到空转链）")
     if derived:
         if verdict == "OK":
             verdict = "PARTIAL"
         reasons.append(f"靠推演命名（非直名）：{derived}")
+    if zero["fingers"] >= 8:
+        verdict = "PARTIAL" if verdict == "OK" else verdict
+        reasons.append(f"空权重骨 {zero['n_zero']} 根，其中手指/掌 {zero['fingers']} 根——"
+                       f"手指骨在骨架里但没权重，抓握动作做不了")
     pair = {}
     for sem, d in drive.items():
         if sem.endswith("UpperArm") or sem.endswith("UpperLeg"):
@@ -315,9 +372,10 @@ def main(argv=None):
         if d.get("verts", 0) == 0:
             verdict = "BAD"
             reasons.append(f"驱动 {sem}={d.get('bone')}：权重区 0 顶点")
-        elif d["med_mm"] < 1.0:
+        elif d["med_mm"] < d["thr_mm"]:
             verdict = "BAD"
-            reasons.append(f"驱动 {sem}={d.get('bone')}：转 15° 中位位移仅 {d['med_mm']}mm（权重没跟）")
+            reasons.append(f"驱动 {sem}={d.get('bone')}：转 15° 中位位移 {d['med_mm']}mm "
+                           f"= 骨长 {d['bone_len_mm']}mm 的 {d['med_frac']:.1%}（门槛 {d['thr_mm']}mm / 8%）")
     r = ratio
     if r.get("ankle_h_frac") is not None and not (0.02 <= r["ankle_h_frac"] <= 0.10):
         reasons.append(f"踝高占比 {r['ankle_h_frac']} 出常（0.02–0.10）")
@@ -335,6 +393,7 @@ def main(argv=None):
         "L1_resolved": {k: {"bone": v[0], "how": v[1]} for k, v in res.items()},
         "L1_optional": opt_hit,
         "L0": {"roots": roots, "n_roots": len(roots)},
+        "L4_zero_weight": zero,
         "L2": struct, "L3": ratio, "L4": drive,
         "verdict": verdict, "reasons": reasons,
     }
