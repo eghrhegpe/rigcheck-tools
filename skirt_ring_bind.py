@@ -18,8 +18,10 @@ from mathutils.bvhtree import BVHTree
 
 argv=sys.argv[sys.argv.index("--")+1:]
 glb=argv[0]; zcap=float(argv[1]); outd=argv[2]
-pos=[a for a in argv[3:] if not a.startswith(("IDX=","TAG="))]
+pos=[a for a in argv[3:] if not a.startswith(("IDX=","TAG=","EXPORT=","MODE="))]
 TOPN=int(pos[0]) if pos else 8
+expPath=next((a.split('=',1)[1] for a in argv if a.startswith('EXPORT=')),None)
+forceMode=next((a.split('=',1)[1] for a in argv if a.startswith('MODE=')),None)
 idxfile=next((a.split("=",1)[1] for a in argv if a.startswith("IDX=")),None)
 tag=next((a.split("=",1)[1] for a in argv if a.startswith("TAG=")),os.path.basename(glb).split(".")[0])
 
@@ -66,6 +68,18 @@ else:
         if min(zs)<0.25 or max(zs)>zcap or (max(zs)-min(zs))<0.15: continue
         if max(rr[i] for i in ids)<0.115: continue
         kept.append(ids)
+    if os.environ.get("DUMP"):
+        for ids in sorted(kept,key=lambda t:-len(t))[:12]:
+            bins=set()
+            for i in ids:
+                q=mw@me.vertices[i].co
+                bins.add(int((math.atan2(q.y-cy,q.x-cx)+math.pi)/(2*math.pi)*36)%36)
+            mix=Counter((top1[i] or "-").split(".")[0] for i in ids).most_common(3)
+            print("ISL n=%d z %.2f-%.2f rmax %.3f bins=%d top1=%s"%(
+                len(ids),min(z[i] for i in ids),max(z[i] for i in ids),
+                max(rr[i] for i in ids),len(bins),dict(mix)))
+        for ids in sorted(kept,key=lambda t:-len(t))[:12]:
+            pass
     sel=set(); picked=[]
     for ids in sorted(kept,key=lambda t:-len(t))[:TOPN]:
         bins=set()
@@ -180,7 +194,8 @@ best=min(res.items(),key=lambda kv:kv[1][2])
 print("AB SUMMARY %s sel=%d d_orig=%d best=%s d_best=%d %s"%(
     tag,len(sel),a_pose-a_rest,best[0],best[1][2],
     "BETTER" if best[1][2]<a_pose-a_rest else "WORSE"))
-MODE=best[0]
+MODE=forceMode or best[0]
+if forceMode: print("MODE_FORCED",MODE)
 for i in sel:
     wipe(i)
     if MODE=="SPLIT":
@@ -197,6 +212,10 @@ for i in sel:
 
 open(os.path.join(outd,"sel_%s.txt"%tag),"w").write(" ".join(map(str,sorted(sel))))
 print("SELDUMP",os.path.join(outd,"sel_%s.txt"%tag),"n=",len(sel))
+if expPath:
+    setpose(0)
+    bpy.ops.export_scene.gltf(filepath=expPath, export_format="GLB", use_selection=False)
+    print("EXPORT",expPath,"mode=",MODE)
 scn=bpy.context.scene; scn.render.engine="BLENDER_WORKBENCH"
 scn.display.shading.light="STUDIO"; scn.display.shading.color_type="SINGLE"
 scn.display.shading.single_color=(0.80,0.79,0.77)
