@@ -226,12 +226,12 @@ TOOLS = {
         "purpose": "按束建发骨链：连通块分束(前垂发/后马尾) + 脊线弧长参数分权重，替代按 z 平面横切（505 边 → 10 边）",
     },
     "hair_cross": {
-        "file": "hair_cross.py", "runner": "blender_file", "digest": ("CROSS", "CROSS_POSE", "CROSS_FAIL"),
+        "file": "hair_cross.py", "runner": "blender_file", "digest": ("CROSS", "CROSS_POSE", "CROSS_BANDS", "CROSS_FAIL"),
         "entry": None,
         "purpose": "发束穿插测量：内外测试（+X 射线奇偶）判 A 组顶点是否落进 B 组壳内，贴面单列；--pose 走 evaluated mesh 量摆姿后",
     },
     "hair_spring": {
-        "file": "hair_spring.py", "runner": "blender_file", "digest": ("HUMANOID", "HUMANOID_MISSING", "SPRINGS", "ARGS", "EXPORT"),
+        "file": "hair_spring.py", "runner": "blender_file", "digest": ("HUMANOID", "HUMANOID_MISSING", "COLLIDERS", "SPRINGS", "ARGS", "EXPORT"),
         "entry": None,
         "purpose": "发骨链接 VRM SpringBone 并导出 .vrm（joint.node.bone_name 才是导出读的字段；非人形骨架要放行）",
     },
