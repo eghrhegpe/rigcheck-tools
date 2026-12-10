@@ -24,6 +24,8 @@ HERE = Path(__file__).resolve().parent
 # 绑定阶段核心：换资产（人形/鱼/鸟/四足/医学生物）都要用的那一套
 CORE = [
     ("asset_precheck", "asset_precheck.py", "blender", "资产前置体检：骨/根/件/顶点/影响数（只数骨）"),
+    ("source_scan", "source_scan.py", "py", "未绑定源网格全扫：连通块/边界/UV/skin 逐件登记"),
+    ("rig_stub", "rig_stub.py", "blender", "无骨架时凭空生成基线骨架（biped/chain）+ 距离权重兜底"),
     ("tree_join", "tree_join.py", "blender", "多根骨架并一棵：只动非承重根骨"),
     ("glb_export", "glb_export.py", "blender", "blend→glb（--all/--keep-all-bones）"),
     ("vrm_inject", "vrm_inject.py", "py", "VRM 注入：humanoid 子树承重 + 名字表 + spring 标签"),
