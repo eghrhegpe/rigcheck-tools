@@ -201,7 +201,7 @@ def weld_by_position(P, F, UV, eps=1e-5):
     return inv.astype(int), first
 
 
-def measure(P, F, UVp, UV, crease_deg=40.0, label="", front_deg=60.0):
+def measure(P, F, UVp, UV, crease_deg=40.0, label="", front_deg=60.0, return_masks=False):
     # 位置焊接：原件本来就共享顶点，xatlas 输出靠它把重复顶点并回去（否则缝长读 0）
     inv, first = weld_by_position(P, F, UV)
     Fw = inv[F]
@@ -301,6 +301,8 @@ def measure(P, F, UVp, UV, crease_deg=40.0, label="", front_deg=60.0):
         "seam_vis_enrich": round((vis_seam_len / (seam_len + 1e-12))
                                  / (vis_area / (area + 1e-12) + 1e-12), 2),
     }
+    if return_masks:
+        return res, root, dist, {"P": P, "F": F, "E": E, "seam": seam, "vis": vis}
     return res, root, dist
 
 
@@ -391,10 +393,12 @@ def main(argv=None):
         if "error" in r:
             print("UVSEAM %s｜xatlas 失败 %s" % (name, r["error"]))
             continue
-        print("UVSEAM %s｜片 %d｜缝 %.0fmm(密度 %.2f/√mm)｜畸变 p50 %.2f p95 %.2f p99 %.2f max %.2f"
-              "｜缝压折边 %.1f%%" % (r["label"], r["charts"], r["seam_len_mm"],
-                                   r["seam_per_sqrt_area"], r["dist_p50"], r["dist_p95"],
-                                   r["dist_p99"], r["dist_max"], r["seam_on_crease_frac"] * 100))
+        print("UVSEAM %s｜片 %d｜缝 %.0fmm(密度 %.2f/√mm)｜可见缝 %.0fmm(%.0f%%，浓缩 %.2f)"
+              "｜畸变 p50 %.2f p95 %.2f p99 %.2f max %.2f｜缝压折边 %.1f%%"
+              % (r["label"], r["charts"], r["seam_len_mm"], r["seam_per_sqrt_area"],
+                 r["seam_vis_mm"], r["seam_vis_frac"] * 100, r["seam_vis_enrich"],
+                 r["dist_p50"], r["dist_p95"], r["dist_p99"], r["dist_max"],
+                 r["seam_on_crease_frac"] * 100))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
             json.dump(rows, fh, ensure_ascii=False, indent=1)
