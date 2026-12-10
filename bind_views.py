@@ -546,10 +546,16 @@ def main(argv=None) -> int:
     from mathutils import Matrix
 
     def apply_state(bones, ax, az, ay=0.0):
-        """恢复文件保存姿态，再在目标骨上叠增量；返回一次 set 之后的 depsgraph。"""
+        """恢复文件保存姿态，再在目标骨上叠增量；返回 (depsgraph, 真正摆到的骨名)。
+
+        返回第二项是为了一次「静默假绿」：preset 里的骨名是硬编码 DEF-*，
+        同源带骨件叫 L_Upperarm 之类时一根都匹配不上，函数照常返回、姿态纹丝不动，
+        8 格全报 +0.0mm / 0 边——看上去像完美绑定。实测 2026-12-11 莲真值件即如此。
+        """
         pose_util.unmute_all()
         for pb in arm.pose.bones:
             pb.matrix_basis = base.get(pb.name, pb.matrix_basis).copy()
+        applied = []
         if bones:
             for bn in [b for b in str(bones).split("+") if b]:
                 pb = arm.pose.bones.get(bn)
@@ -563,8 +569,9 @@ def main(argv=None) -> int:
                       @ Matrix.Rotation(math.radians(ay), 4, "Y") \
                       @ Matrix.Rotation(math.radians(az), 4, "Z")
                 pb.matrix_basis = m
+                applied.append(bn)
         bpy.context.view_layer.update()
-        return bpy.context.evaluated_depsgraph_get()
+        return bpy.context.evaluated_depsgraph_get(), applied
 
     # 12-07：热力量程改为自动（--heat-max 0）。固定 60mm 在抬臂 90° 时整片截顶、
     # 固定 200mm 时小位移全糊成蓝；先扫一遍所有状态取峰值向上取整。
@@ -575,7 +582,9 @@ def main(argv=None) -> int:
         for state, bones, ax, ay, az in states:
             if not bones:
                 continue
-            dg2 = apply_state(bones, ax, az, ay)
+            dg2, _ap2 = apply_state(bones, ax, az, ay)
+            if not _ap2:
+                continue
             now2 = _pts(meshes, dg2)
             if hmode == "stretch":
                 _, pk, _ = _stretch(topo, now2, gate_mm)
@@ -597,8 +606,10 @@ def main(argv=None) -> int:
 
     for state, bones, ax, ay, az in states:
         moved = 0
+        unmatched = False
         if bones:
-            dg = apply_state(bones, ax, az, ay)
+            dg, applied = apply_state(bones, ax, az, ay)
+            unmatched = not applied
             now = _pts(meshes, dg)
             if hmode == "stretch":
                 pv, maxmm, over = _stretch(topo, now, gate_mm)
@@ -620,9 +631,13 @@ def main(argv=None) -> int:
                                          for m in meshes], vmax)
                 else:
                     _paint_heat(meshes, rest, rest, vmax)   # rest 恒 0mm（全是蓝），用来比色阶
-        read = None if not bones else (
-            "+%.1f mm · %s 边超线" % (maxmm, format(moved, ",")) if hmode == "stretch"
-            else "max %.1f mm · %s v" % (maxmm, format(moved, ",")))
+        if unmatched:
+            maxmm = None
+            read = "骨名不匹配（该 preset 对本骨架不适用）"
+        else:
+            read = None if not bones else (
+                "+%.1f mm · %s 边超线" % (maxmm, format(moved, ",")) if hmode == "stretch"
+                else "max %.1f mm · %s v" % (maxmm, format(moved, ",")))
         tiles = {}
         for v in views:
             aim(v)
@@ -659,7 +674,9 @@ def main(argv=None) -> int:
             tiles[v] = path
         doc["rows"].append({"state": state, "bone": bones, "deg": ax if bones else None,
                             "az": az if bones else None, "read": read,
-                            "max_mm": round(float(maxmm), 1), "tiles": tiles})
+                            "unmatched": unmatched,
+                            "max_mm": (None if maxmm is None else round(float(maxmm), 1)),
+                            "tiles": tiles})
         print("TILE %-10s %s" % (state, read or "rest"))
 
     pose_util.unmute_all()
@@ -673,6 +690,12 @@ def main(argv=None) -> int:
         sc.display.shading.color_type = "OBJECT"
 
     # 抬头信息（关掉会话后仍要能看懂）：哪件、哪一版、最坏一格多少 mm、骨架规模
+    _n_bone = sum(1 for r in doc["rows"] if r.get("bone"))
+    _n_unm = sum(1 for r in doc["rows"] if r.get("unmatched"))
+    _misall = bool(_n_bone) and _n_unm == _n_bone
+    if _misall:
+        print("PRESET_MISMATCH 全部 %d 个姿态一根骨都没匹配上——这张图不能当「全零=绑得好」读，"
+              "改用 --states \"骨名:45X\"" % _n_bone, file=sys.stderr)
     rows_mm = [(r.get("max_mm") or 0.0, r.get("state")) for r in doc["rows"] if r.get("bone")]
     worst_mm, worst_state = max(rows_mm) if rows_mm else (0.0, "")
     _unit = "伸长" if hmode == "stretch" else "位移"
@@ -703,8 +726,12 @@ def main(argv=None) -> int:
         "extra": "heat 量程 %s mm · 口径 %s" % ((("%.0f" % vmax) if heat else "关"),
                                               hmode if heat else "-"),
     }
-    print("VIEWS  META worst%s=%.1fmm@%s gate=%.1fmm bones=%s"
-          % (_unit, worst_mm, worst_state or "-", gate_mm, rig.get("bones", "-")))
+    if _misall:
+        print("VIEWS  META PRESET_MISMATCH（骨名全不匹配，读数无效）bones=%s"
+              % rig.get("bones", "-"))
+    else:
+        print("VIEWS  META worst%s=%.1fmm@%s gate=%.1fmm bones=%s"
+              % (_unit, worst_mm, worst_state or "-", gate_mm, rig.get("bones", "-")))
 
     idx = os.path.join(outdir, "%s_index.json" % tag)
     with open(idx, "w", encoding="utf-8") as f:
@@ -724,7 +751,8 @@ def main(argv=None) -> int:
                   res=(rw, rh), extra={"heat": heat, "verts": total, "parts": len(meshes)})
     print("VIEWS  MANIFEST %s" % man)
     print("VIEWS %s" % outdir)
-    return 0
+    # 骨名全不匹配 = 这张图不能作为判据，非零退出让调用方（postbind_suite / CI）别当绿过
+    return 3 if _misall else 0
 
 
 if __name__ == "__main__":
